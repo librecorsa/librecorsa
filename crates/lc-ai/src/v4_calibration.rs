@@ -77,14 +77,33 @@
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
 //! **Drag** ([`drag_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `drag` and every wing's
-//! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift, the cooling openings' drag and
-//! the tow stay the config's:
+//! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift (but for [`lift_scale`]), the
+//! cooling openings' drag and the tow stay the config's:
 //!
 //! | Car | Drag | Low-drag package CdA (m², ρ 1.20, terminal) |
 //! |---|---|---|
 //! | lc-lmdh | ×0.88 | 0.874, config's 0.993 |
 //! | liana | ×1.09 | 0.863 (the body; it has no wings), config's 0.792 |
 //! | vw-scirocco-gtx | ×2.02 | 0.669 (body and its two small wings; the published 0.66–0.68), config's 0.331 |
+//! | zonda-c12r | ×1.049 | 0.906 (its wings and floor; the class analogue's, the module's **Zonda aero**), config's 0.864 |
+//!
+//! **Lift** ([`lift_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `front_lift` and
+//! `rear_lift` and every wing's `lutAOA_CL`, so the balance between the axles stays the config's:
+//!
+//! | Car | Lift | ClA (m², ρ 1.225, 150 mph) |
+//! |---|---|---|
+//! | zonda-c12r | ×0.477 | 1.993, front 44.9 % (the config's share); config's 4.177 |
+//!
+//! **Zonda aero** [analogue: McLaren F1 GTR, 1997 long-tail, high-downforce trim]. The Zonda's data makes ClA 4.18 m² at
+//! CdA 0.86 (L/D 4.8), 12.3 kN at 250 km/h: about twice a GT1 car's. No downforce, drag or Cl/Cd of the Zonda GR (the
+//! car's racing version, 2003-04) is published, and its top speed is given anywhere from 295 to 338 km/h, by fan and
+//! game sites only. The class analogue, chosen as the closed GT1 coupé of its years with a published, measured pair:
+//! the F1 GTR long-tail, 1234 lbf of downforce with 561 lbf of drag at 150 mph (L/D 2.2; Simon McBeath, *Competition Car
+//! Downforce*, as collected at http://www.mulsannescorner.com/data.html), so ClA 1.993 and CdA 0.906 m² at ρ 1.225 (the
+//! figures name no air; the standard sea-level air, which is also this sim's). The same page gives the range of the
+//! class: the Panoz GTR-1 (1997) 1654 lbf, the Toyota GT-One (1999) 1980 lbf with 596 lbf of drag, all at 150 mph. Its
+//! front share is not published, so the Zonda keeps its data's 44.9 %. Both scales are one figure each across every
+//! element, the floor's included, so the data's balance, pitch response and wing clicks stay as they are.
 //!
 //! **Power and shift point** ([`crank_torque_data`] and [`power_scale`] on the engine's `powerCurve` and
 //! `outputPowerCap` curve, [`upshift_rpm`] on `gearbox.gears.upshift_rpm`, applied by [`apply_grip_and_brakes`]):
@@ -321,6 +340,8 @@ pub struct AppliedCalibration {
     pub cure_compounds: Vec<PhysicsTyreCompound>,
     /// The fuel flow in place of the profile's.
     pub fuel_flow: Option<FuelFlow>,
+    /// The scale on the body's and the wings' lift ([`lift_scale`]).
+    pub lift_scale: Option<f64>,
     /// The scale on the body's and the wings' drag.
     pub drag_scale: Option<f64>,
     /// The aero element added to the config's wings.
@@ -361,6 +382,7 @@ impl AppliedCalibration {
                 tyre_dx_curve: tyre_dx_curve(id).is_some(),
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
+                lift_scale: lift_scale(id),
                 drag_scale: drag_scale(id),
                 aero_kit: aero_kit(id),
                 power_scale: power_scale(id),
@@ -379,7 +401,7 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || self.tyre_dx_curve || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || self.tyre_dx_curve || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.lift_scale.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
             || self.power_scale.is_some()
             || self.crank_torque_data
@@ -390,7 +412,7 @@ impl AppliedCalibration {
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
-    /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
+    /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
     /// rear], tyreConstruction, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
@@ -417,6 +439,7 @@ impl AppliedCalibration {
             "tyreDxCurve": self.tyre_dx_curve,
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
+            "liftScale": self.lift_scale,
             "dragScale": self.drag_scale,
             "aeroKit": self.aero_kit.map(|k| lc_sim::serde_json::json!({"clA": k.cl_a, "cdA": k.cd_a, "frontShare": k.front_share})),
             "powerScale": self.power_scale,
@@ -842,6 +865,18 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
         // weight and tyre size, would take CdA 0.76; the published 0.66–0.68 (Katz, *Race Car Aerodynamics*, the module's
         // **Scirocco**) is used instead, 0.669 here, and the 213 km/h it gives is left open
         "vw-scirocco-gtx" => Some(2.02),
+        // CdA 0.906 m², the McLaren F1 GTR long-tail's, over its data's 0.864 (the module's **Zonda aero**)
+        "zonda-c12r" => Some(1.049),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 scale on its config's body and wing lift.
+#[must_use]
+pub fn lift_scale(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        // ClA 1.993 m², the McLaren F1 GTR long-tail's, over its data's 4.177 (the module's **Zonda aero**)
+        "zonda-c12r" => Some(0.477),
         _ => None,
     }
 }
@@ -1101,6 +1136,19 @@ fn apply_aero_kit(car_id: &str, config: &mut CarPhysicsConfig) {
     }
 }
 
+/// Car `car_id`'s V4 lift on `config` ([`lift_scale`]): the body's lift at each axle and every wing's lift table.
+fn apply_lift(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some(k) = lift_scale(car_id) {
+        config.aero.front_lift *= k;
+        config.aero.rear_lift *= k;
+        for w in &mut config.aero.wings {
+            for p in &mut w.lut_aoa_cl {
+                p[1] *= k;
+            }
+        }
+    }
+}
+
 /// Car `car_id`'s V4 drag on `config` ([`drag_scale`]): the body's drag and every wing's drag table.
 fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(k) = drag_scale(car_id) {
@@ -1113,9 +1161,10 @@ fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
     }
 }
 
-/// Car `car_id`'s V4 tyre load curve, grip scales, brake torque, drag, aero kit, power and upshift point on `config`:
-/// every dry compound's curve past its knee ([`tyre_load_curve`]) and friction across and along (front, and the rear
-/// override's own), the FFB reference with the lateral, the drag ([`drag_scale`]), the kit ([`aero_kit`]), the power
+/// Car `car_id`'s V4 tyre load curve, grip scales, brake torque, lift, drag, aero kit, power and upshift point on
+/// `config`: every dry compound's curve past its knee ([`tyre_load_curve`]) and friction across and along (front, and
+/// the rear override's own), the FFB reference with the lateral, the lift ([`lift_scale`]), the drag ([`drag_scale`]),
+/// the kit ([`aero_kit`]), the power
 /// ([`power_scale`]) and the upshift ([`upshift_rpm`]). A car not listed is left as it is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     apply_load_curve(car_id, config);
@@ -1142,6 +1191,7 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(share) = brake_front_share(car_id) {
         config.brakes.front_bias = share;
     }
+    apply_lift(car_id, config);
     apply_drag(car_id, config);
     apply_aero_kit(car_id, config);
     if crank_torque_data(car_id) {

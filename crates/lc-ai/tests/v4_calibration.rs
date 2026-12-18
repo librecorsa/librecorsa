@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -717,4 +717,29 @@ fn the_zondas_tyres_grip_along_the_tyre_as_the_amg_gt3s_soft_slick_on_v4_only() 
     let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
     assert_eq!(j["tyreDxCurve"].as_bool(), Some(true));
     assert!(tyre_dx_curve("amg-gt3").is_none());
+}
+
+#[test]
+fn the_zonda_carries_the_mclaren_f1_gtr_long_tails_downforce_and_drag_on_v4_only() {
+    assert_eq!((lift_scale("zonda-c12r"), drag_scale("zonda-c12r")), (Some(0.477), Some(1.049)));
+    for id in ["amg-gt3", "nissan-gtr-gt1", "lc-lmdh", "oreca-07", "f1-2007", "vw-scirocco-gtx", "unlisted"] {
+        assert_eq!(lift_scale(id), None, "{id}");
+    }
+    // On the AMG's envelope as `zonda-c12r`: the body's lift and every element's lift table ×0.477, its drag table
+    // ×1.049, so each element's share of the lift (the balance) is the config's; nothing else in the aero moves
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (zonda, _) = spawned_config(SimWorld::on_flat_ground(), "zonda-c12r");
+    let (a, b) = (&zonda.aero, &plain.aero);
+    assert_eq!((a.front_lift, a.rear_lift, a.drag), (b.front_lift * 0.477, b.rear_lift * 0.477, b.drag * 1.049));
+    assert_eq!(a.wings.len(), b.wings.len());
+    for (w, o) in a.wings.iter().zip(&b.wings) {
+        let scaled = |t: &[[f64; 2]], k: f64| t.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>();
+        assert_eq!((&w.lut_aoa_cl, &w.lut_aoa_cd), (&scaled(&o.lut_aoa_cl, 0.477), &scaled(&o.lut_aoa_cd, 1.049)), "{:?}", w.name);
+        assert_eq!((w.position_z, w.area, w.angle_deg, &w.lut_gh_cl_mult, &w.lut_gh_cd_mult), (o.position_z, o.area, o.angle_deg, &o.lut_gh_cl_mult, &o.lut_gh_cd_mult));
+    }
+    assert_eq!((&a.cooling, a.tow_drag_mult), (&b.cooling, b.tow_drag_mult));
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "zonda-c12r"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "the Zonda on V3");
+    let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
+    assert_eq!((j["liftScale"].as_f64(), j["dragScale"].as_f64()), (Some(0.477), Some(1.049)));
+    assert!(AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V3).to_json()["liftScale"].is_null());
 }
