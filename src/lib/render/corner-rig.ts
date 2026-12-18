@@ -223,6 +223,15 @@ export function drawnTyreScale(modelR: number, r0M: number | undefined): number 
 }
 
 /**
+ * Car-frame height (m) of the hub of a wheel seated on the road under it (no physics hub: a replay, the AI field): the
+ * road plus the wheel's drawn radius `drawnRadiusM` (its model's × `drawnTyreScale`: a tyre drawn at V4's size stands
+ * on it, not sunk by the difference), less the physics' deflection while on the road, along the road's normal (`ny`)
+ */
+export function roadSeatedHubHeight(roadY: number, drawnRadiusM: number, deflectionM: number, ny: number, onRoad: boolean): number {
+  return onRoad ? roadY + (drawnRadiusM - deflectionM) / ny : roadY + drawnRadiusM;
+}
+
+/**
  * Car-frame height (m) of a rig corner's hub from the physics' own (`TyreVisualState.hubInCar`), or NaN when its tyre
  * gives none. The hub rides on the tyre's spring and damper in the physics, so the drawn wheel moves as it does, never
  * by a road probe sliding across a kerb's edge. Carried forward by `leadS` at the hub's rate, then to the model's own
@@ -450,7 +459,7 @@ function seatTyre(
   } else {
     d = tyre.deflectionOf(state);
     onRoad = state.onRoad;
-    steer.position.y = onRoad ? roadY + (R - d) / ny : roadY + R;
+    steer.position.y = roadSeatedHubHeight(roadY, R * scale, d, ny, onRoad);
   }
 
   _contact.set(steer.position.x, roadY, steer.position.z);

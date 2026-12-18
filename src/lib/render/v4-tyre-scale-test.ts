@@ -6,7 +6,7 @@
  * Run: npx tsx src/lib/render/v4-tyre-scale-test.ts
  */
 import type { TyreVisualState } from "@/lib/sim/simulator-car";
-import { drawnTyreScale, physicsHubHeight, TYRE_SCALE_TOLERANCE_M } from "./corner-rig";
+import { drawnTyreScale, physicsHubHeight, roadSeatedHubHeight, TYRE_SCALE_TOLERANCE_M } from "./corner-rig";
 
 let checks = 0;
 let failures = 0;
@@ -73,6 +73,17 @@ const corner = { isLeft: true, isFront: true, steer: { position: { x: 0.8, z: 1.
   const t = tyres(0.34, 0.332, 0.008);
   const hub = physicsHubHeight(corner, t, t[1], 0.3404 * drawnTyreScale(0.3404, t[1].r0M), 0);
   check("a TS car: unchanged", Math.abs(hub - (0.34 + 0.3404 - 0.34)) < 1e-12, `${hub}`);
+}
+
+// The AI field's wheels are seated on the road (no physics hub): a scaled tyre stands on it at its drawn size
+{
+  const model = 0.2538, r0 = 0.2888, defl = 0.01;
+  const k = drawnTyreScale(model, r0);
+  const hub = roadSeatedHubHeight(0, model * k, defl, 1, true);
+  check("road-seated, scaled: the hub at the drawn radius less the deflection over the road", Math.abs(hub - (r0 - defl)) < 1e-12, `${hub}`);
+  check("road-seated, before: the model's radius sank the scaled tyre 35 mm into the road", Math.abs(r0 - defl - roadSeatedHubHeight(0, model, defl, 1, true) - 0.035) < 1e-12);
+  check("road-seated, off the road: the drawn radius over it", Math.abs(roadSeatedHubHeight(0.1, model * k, defl, 1, false) - (0.1 + r0)) < 1e-12);
+  check("road-seated, unscaled: unchanged", Math.abs(roadSeatedHubHeight(0, 0.3404, 0.008, 0.98, true) - (0.3404 - 0.008) / 0.98) < 1e-12);
 }
 
 console.log(`\n${failures === 0 ? `All ${checks} tyre scale checks passed.` : `${failures} of ${checks} checks failed.`}`);
