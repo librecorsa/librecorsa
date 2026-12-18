@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -696,4 +696,25 @@ fn three_cars_relax_over_their_wheel_radius_on_v4_only() {
         assert_eq!(v3, spawned_config(SimWorld::on_flat_ground_v3(), "unlisted").0, "{id} on V3");
     }
     assert_eq!(relaxation_length_y("amg-gt3"), None);
+}
+
+#[test]
+fn the_zondas_tyres_grip_along_the_tyre_as_the_amg_gt3s_soft_slick_on_v4_only() {
+    let [front, rear] = tyre_dx_curve("zonda-c12r").expect("the Zonda's analogue");
+    // The class slick's μ falls with load, of the order of its lateral
+    assert!(front.windows(2).all(|w| w[1][1] <= w[0][1]) && rear.windows(2).all(|w| w[1][1] <= w[0][1]));
+    assert_eq!((front[0][1], rear[0][1]), (2.3745, 2.3512));
+    let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "zonda-c12r");
+    let (v3, _) = spawned_config(SimWorld::on_flat_ground_v3(), "zonda-c12r");
+    let dry = *v3.tyre_compounds.keys().find(|c| !format!("{c:?}").contains("Wet") && !format!("{c:?}").contains("Intermediate")).expect("a dry compound");
+    for (c, d) in &v4.tyre_compounds {
+        let k = d.model_data.dx0 / v4.tyre_compounds[&dry].model_data.dx0;
+        let want = |cv: &[[f64; 2]]| cv.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>();
+        let r = d.rear_override.as_ref().and_then(|o| o.model_data.as_ref()).and_then(|m| m.dx_curve.clone());
+        assert_eq!((d.model_data.dx_curve.clone(), r, d.model_data.brake_dx_mod), (Some(want(front)), Some(want(rear)), Some(0.0)), "{c:?}");
+    }
+    assert_eq!(v3, spawned_config(SimWorld::on_flat_ground_v3(), "unlisted").0, "the Zonda on V3");
+    let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
+    assert_eq!(j["tyreDxCurve"].as_bool(), Some(true));
+    assert!(tyre_dx_curve("amg-gt3").is_none());
 }

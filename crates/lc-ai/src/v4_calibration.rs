@@ -315,6 +315,8 @@ pub struct AppliedCalibration {
     pub brake_front_share: Option<f64>,
     /// The tyres' relaxation length, front and rear ([`relaxation_length_y`]).
     pub relaxation_length_y: Option<[f64; 2]>,
+    /// The tyres' μ along the tyre is a class analogue's ([`tyre_dx_curve`]).
+    pub tyre_dx_curve: bool,
     /// The compounds with their own curing law.
     pub cure_compounds: Vec<PhysicsTyreCompound>,
     /// The fuel flow in place of the profile's.
@@ -356,6 +358,7 @@ impl AppliedCalibration {
                 brake_disc_material: brake_disc_material(id),
                 brake_front_share: brake_front_share(id),
                 relaxation_length_y: relaxation_length_y(id),
+                tyre_dx_curve: tyre_dx_curve(id).is_some(),
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
                 drag_scale: drag_scale(id),
@@ -376,7 +379,7 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || self.tyre_dx_curve || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
             || self.power_scale.is_some()
             || self.crank_torque_data
@@ -387,7 +390,7 @@ impl AppliedCalibration {
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
-    /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
+    /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
     /// rear], tyreConstruction, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
@@ -411,6 +414,7 @@ impl AppliedCalibration {
             "brakeDiscMaterial": self.brake_disc_material.map(|m| format!("{m:?}")),
             "brakeFrontShare": self.brake_front_share,
             "relaxationLengthY": self.relaxation_length_y,
+            "tyreDxCurve": self.tyre_dx_curve,
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
             "dragScale": self.drag_scale,
@@ -645,6 +649,48 @@ pub fn brake_front_share(car_id: &str) -> Option<f64> {
         // give together: 63.5 % at 1.58 g
         "copa-montana" => Some(0.635),
         _ => None,
+    }
+}
+
+/// The AMG GT3's soft slick's peak μ along the tyre against load (N, μ), front and rear (`dxCurve`, AmgGt3Config.ts:
+/// D_REF 1.69 at FZ0 3787 N, LS_EXPX 0.8017; the rear's 1.2 % more at 3910 N, 0.8144).
+const AMG_GT3_SOFT_DX_FRONT: [[f64; 2]; 16] = [[0.0, 2.3745], [500.0, 2.3745], [1000.0, 2.2007], [1500.0, 2.0307], [2000.0, 1.9181], [2500.0, 1.8351], [3000.0, 1.7699], [3500.0, 1.7166], [4000.0, 1.6718], [4500.0, 1.6332], [5000.0, 1.5994], [6000.0, 1.5426], [7500.0, 1.4731], [9000.0, 1.4144], [11000.0, 1.3487], [14000.0, 1.2675]];
+const AMG_GT3_SOFT_DX_REAR: [[f64; 2]; 16] = [[0.0, 2.3512], [500.0, 2.3512], [1000.0, 2.2028], [1500.0, 2.0431], [2000.0, 1.9369], [2500.0, 1.8583], [3000.0, 1.7965], [3500.0, 1.7458], [4000.0, 1.7031], [4500.0, 1.6663], [5000.0, 1.634], [6000.0, 1.5796], [7500.0, 1.5127], [9000.0, 1.4558], [11000.0, 1.3917], [14000.0, 1.3119]];
+
+/// Car `car_id`'s tyres' peak μ along the tyre against load on V4, front and rear (`dxCurve`), in place of its data's,
+/// with no extra grip under braking (`brakeDxMod` 0): a labelled class analogue where the car's own longitudinal data is
+/// not a real tyre's. The dry compound takes the curve as it is; a wet one keeps its data's ratio to the dry one.
+///
+/// **Zonda C12R** [analogue: the AMG GT3's soft slick, μ along the tyre and its load law]. Its data's "Gripcade Slick"
+/// peaks at μ 4.0 along the tyre at FZ0 and rises with load (LS_EXPX 1.2), with 7 % more under braking: 4.1-5.1 at
+/// 3-8 kN. Every published tyre measurement has the longitudinal μ of the same order as the lateral and falling with
+/// load (H. B. Pacejka, Tyre and Vehicle Dynamics, 2nd ed., 2006, ch. 4; W. F. and D. L. Milliken, Race Car Vehicle
+/// Dynamics, 1995, ch. 2), and no braking figure is published for the race car, so it runs the class slick its config
+/// already borrows from (its thermal constants are the AMG's): 1.77 at 3 kN falling to 1.45 at 8 kN. Sideways its
+/// data (μ 2.0 at FZ0, LS_EXPY 0.6) stays: 1.82-1.90 at 3 kN and 1.38-1.44 at 6 kN, inside the fleet's GT and
+/// prototype slicks (1.64-2.04 at 3 kN, 1.43-1.78 at 6 kN; the rear 3.6 % under the lowest at 6 kN). The TS model keeps
+/// the data's
+#[must_use]
+pub fn tyre_dx_curve(car_id: &str) -> Option<[&'static [[f64; 2]]; 2]> {
+    match physics_model(car_id) {
+        "zonda-c12r" => Some([&AMG_GT3_SOFT_DX_FRONT, &AMG_GT3_SOFT_DX_REAR]),
+        _ => None,
+    }
+}
+
+/// [`tyre_dx_curve`] on every compound of `config`, the rear's through its rear override.
+fn apply_dx_curve(car_id: &str, config: &mut CarPhysicsConfig) {
+    let Some([front, rear]) = tyre_dx_curve(car_id) else { return };
+    let Some(dx_dry) = config.tyre_compounds.iter().find(|(c, _)| !is_wet_weather(**c)).map(|(_, d)| d.model_data.dx0) else {
+        return;
+    };
+    for data in config.tyre_compounds.values_mut() {
+        let k = data.model_data.dx0 / dx_dry;
+        let scaled = |c: &[[f64; 2]]| c.iter().map(|p| [p[0], p[1] * k]).collect::<LutPoints>();
+        data.model_data.dx_curve = Some(scaled(front));
+        data.model_data.brake_dx_mod = Some(0.0);
+        let o = data.rear_override.get_or_insert_with(|| lc_sim::serde_json::from_str("{}").expect("an empty rear override"));
+        o.model_data.get_or_insert_with(|| lc_sim::serde_json::from_str("{}").expect("an empty model override")).dx_curve = Some(scaled(rear));
     }
 }
 
@@ -1074,6 +1120,7 @@ fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     apply_load_curve(car_id, config);
     apply_relaxation(car_id, config);
+    apply_dx_curve(car_id, config);
     if let Some(k) = grip_scale(car_id) {
         for (compound, data) in &mut config.tyre_compounds {
             if is_wet_weather(*compound) {
