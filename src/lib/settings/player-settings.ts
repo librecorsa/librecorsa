@@ -348,6 +348,11 @@ export interface KeyboardTuning extends Omit<DeviceAssistTuning, "selfSteerStren
    * loads unset
    */
   selfSteerStrength?: number;
+  /**
+   * The save leaves an unset self-steer out rather than writing 0.5 (every save since V4's default): a 0.5 in it is the
+   * player's own. Without it (an older save) a 0.5 is the old default and loads unset
+   */
+  selfSteerUnsetKept: boolean;
   /** Pedal ramp times 0 → 1 (s) */
   throttleRiseS: number;
   brakeRiseS: number;
@@ -708,6 +713,7 @@ export const DEFAULT_KEYBOARD_TUNING: KeyboardTuning = {
   pedalAssistStrength: 0.5,
   ...DEFAULT_DEVICE_ASSIST_TUNING,
   selfSteerStrength: undefined,
+  selfSteerUnsetKept: true,
 };
 
 /** The fields each settings card shows: its Reset restores exactly these (the steering assist card's: ASSIST_SLIDERS) */
@@ -1297,8 +1303,12 @@ function parseKeyboardTuning(v: unknown): KeyboardTuning {
     brakeAssist: bool(v.brakeAssist, d.brakeAssist),
     pedalAssistStrength: num(v.pedalAssistStrength, 0, 1, d.pedalAssistStrength),
     ...sanitizeAssistTuning(v),
-    // Unset while the save has none, or the old default (0.5: saved before an unset one was kept unset)
-    selfSteerStrength: v.selfSteerStrength === undefined || v.selfSteerStrength === OLD_KEYBOARD_SELF_STEER_DEFAULT ? undefined : sanitizeAssistTuning(v).selfSteerStrength,
+    // Unset while the save has none, or in an older save the old default (0.5: written before an unset one was kept out)
+    selfSteerStrength:
+      v.selfSteerStrength === undefined || (v.selfSteerUnsetKept !== true && v.selfSteerStrength === OLD_KEYBOARD_SELF_STEER_DEFAULT)
+        ? undefined
+        : sanitizeAssistTuning(v).selfSteerStrength,
+    selfSteerUnsetKept: true,
   };
 }
 

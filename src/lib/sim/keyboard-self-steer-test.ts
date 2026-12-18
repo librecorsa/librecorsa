@@ -123,6 +123,19 @@ check(
     JSON.stringify(parsePlayerSettings(saved).keyboardTuning) ===
       JSON.stringify(kbDefault),
 );
+const own50 = { ...DEFAULT_PLAYER_SETTINGS, keyboardTuning: { ...kbDefault, selfSteerStrength: 0.5 } };
+const own50Saved = JSON.parse(JSON.stringify(own50)) as { keyboardTuning: Record<string, unknown> };
+check(
+  "2. a 50 % the player set keeps 50 % through a save (the save marks itself), an older save's 0.5 still loads unset",
+  own50Saved.keyboardTuning.selfSteerUnsetKept === true &&
+    own50Saved.keyboardTuning.selfSteerStrength === 0.5 &&
+    parsePlayerSettings(own50Saved).keyboardTuning.selfSteerStrength === 0.5 &&
+    resolveKeyboardSelfSteer(parsePlayerSettings(own50Saved).keyboardTuning, true).selfSteerStrength === 0.5 &&
+    parsePlayerSettings({ keyboardTuning: { selfSteerStrength: 0.5, selfSteerUnsetKept: false } }).keyboardTuning.selfSteerStrength === undefined &&
+    parsePlayerSettings({ keyboardTuning: { selfSteerStrength: 0.5 } }).keyboardTuning.selfSteerUnsetKept === true &&
+    parsePlayerSettings(undefined).keyboardTuning.selfSteerUnsetKept === true,
+  JSON.stringify(own50Saved.keyboardTuning)
+);
 const pad = parsePlayerSettings({ padTuning: { selfSteerStrength: 0.5 } })
   .padTuning.selfSteerStrength;
 check(
