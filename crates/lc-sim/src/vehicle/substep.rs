@@ -127,6 +127,7 @@ fn v4_belt(
     rim_radius: f64,
     width: f64,
     tyre_kg: Option<f64>,
+    construction: crate::v4::belt::TyreConstruction,
     unsprung_kg: f64,
     wheel_inertia: f64,
     psi: f64,
@@ -135,7 +136,7 @@ fn v4_belt(
     vertical_damping: f64,
     tie: Option<BeltRelaxationTie>,
 ) -> (BeltParams, [f64; 6]) {
-    let mut p = BeltParams::for_tyre_of_mass(radius, rim_radius, width, tyre_kg);
+    let mut p = BeltParams::for_tyre_of_mass(radius, rim_radius, width, tyre_kg, construction);
     let cap = V4_BELT_MAX_UNSPRUNG_SHARE * unsprung_kg;
     let spin_cap = (1.0 - V4_RIM_MIN_SPIN_SHARE) * wheel_inertia;
     let f = js::min(if p.mass_kg > cap { cap / p.mass_kg } else { 1.0 }, if wheel_inertia > 0.0 && p.inertia[1] > spin_cap { spin_cap / p.inertia[1] } else { 1.0 });
@@ -224,7 +225,7 @@ impl VehiclePhysics {
         let opt = tyre.data.pressure_data.optimal_psi;
         let axle = &self.axles[ax_i];
         let tyre_kg = self.v4_tyre_mass_kg.map(|m| m[ax_i]);
-        let belt = |tie| v4_belt(geo.radius, geo.rim_radius, geo.width, tyre_kg, axle.unsprung_mass, axle.wheel_inertia, opt, opt, rate, tyre.data.model_data.vertical_damping, tie).0;
+        let belt = |tie| v4_belt(geo.radius, geo.rim_radius, geo.width, tyre_kg, self.v4_tyre_construction, axle.unsprung_mass, axle.wheel_inertia, opt, opt, rate, tyre.data.model_data.vertical_damping, tie).0;
         let (untied, tied) = (belt(None), belt(Some(t)));
         // The tread, the cornering stiffness and the loaded radius at this load, on the springs set at the static one
         let fz = load_share * fz_static;
@@ -548,6 +549,7 @@ impl VehiclePhysics {
                     geo.rim_radius,
                     geo_width,
                     self.v4_tyre_mass_kg.map(|m| m[ax_i]),
+                    self.v4_tyre_construction,
                     unsprung_mass,
                     wheel_inertia,
                     w.pressure_psi,

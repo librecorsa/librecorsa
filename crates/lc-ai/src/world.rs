@@ -2170,6 +2170,7 @@ impl SimWorld {
                 v.set_v4_cure(compound, Some(cure));
             }
             v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
+            v.set_v4_tyre_construction(crate::v4_calibration::tyre_construction(id));
         }
         v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_deref().map(|w| w as &dyn WallQuery));
         // The set's cold pressures over the compound's own, and a cold start spent once the car is out (`resetToStartGrid`)

@@ -2,12 +2,13 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26, builtin_car};
+use lc_sim::v4::belt::TyreConstruction;
 use lc_sim::v4::thermal_v4::CureParams;
 
 /// The AMG's V4 mass with the driver and no fuel: IMSA's GTD balance-of-performance weight and an 80 kg driver.
@@ -494,6 +495,38 @@ fn the_ts_parity_cars_get_nothing_and_say_so() {
     // The readout of a car registered under one of them
     let readout = driven(Some("mtr-496r")).1;
     assert!(readout.contains(r#""calibrated":false"#) && readout.contains(r#""tsParity":true"#), "{readout}");
+}
+
+#[test]
+fn every_car_runs_its_tyres_construction_on_v4() {
+    use TyreConstruction::{BiasSlick, F1Slick, RadialSlick, Treaded};
+    let fleet: [(&str, TyreConstruction); 30] = [
+        ("amg-gt3", RadialSlick), ("aston-vantage-gte", RadialSlick), ("audi-r8-hit", RadialSlick), ("bmw-m1-procar", BiasSlick),
+        ("bmw-m6-gt3", RadialSlick), ("cat04", RadialSlick), ("chaparral-2d", BiasSlick), ("chaparral-2d-67", BiasSlick),
+        ("copa-montana", RadialSlick), ("f1-2007", F1Slick), ("f12026-car", F1Slick), ("ferrari-488-gte", RadialSlick),
+        ("ka100", BiasSlick), ("lc-gt3", RadialSlick), ("lc-lmdh", RadialSlick), ("lc25", F1Slick), ("lc26", F1Slick),
+        ("liana", Treaded), ("ligier-jsp4", RadialSlick), ("mtr-496r", RadialSlick), ("mx5-gt4", RadialSlick),
+        ("nissan-gtr-gt1", RadialSlick), ("nissan-r32-jtcc", RadialSlick), ("nissan-r33-jgtc", RadialSlick), ("oreca-07", RadialSlick),
+        ("porsche-911-rsr", RadialSlick), ("porsche-934-rsr", BiasSlick), ("vanwall-680", RadialSlick), ("vw-scirocco-gtx", Treaded),
+        ("zonda-c12r", RadialSlick),
+    ];
+    for (id, kind) in fleet {
+        assert_eq!(tyre_construction(id), kind, "{id}");
+    }
+    assert_eq!((tyre_construction("unlisted"), tyre_construction("bmw-m4-gt3")), (RadialSlick, RadialSlick));
+    assert_eq!([RadialSlick, F1Slick, BiasSlick, Treaded].map(TyreConstruction::areal_density_kg_m2), [10.0, 8.5, 9.0, 11.5]);
+    // Carried onto the car on V4 (a registered car by its id), as the readout's own value, which applies nothing
+    for (id, kind) in [("liana", Treaded), ("unlisted", RadialSlick)] {
+        let mut w = SimWorld::on_flat_ground();
+        let cfg = builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+        w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{id}"}}"#)).unwrap();
+        w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        assert_eq!(w.cars()[0].vehicle.v4_tyre_construction, kind, "{id}");
+    }
+    let j = AppliedCalibration::of(Some("unlisted"), lc_sim::PhysicsModel::V4).to_json().to_string();
+    assert!(j.contains(r#""tyreConstruction":"radialSlick""#) && j.contains(r#""calibrated":false"#), "{j}");
+    let j = AppliedCalibration::of(Some("liana"), lc_sim::PhysicsModel::V3).to_json().to_string();
+    assert!(j.contains(r#""tyreConstruction":null"#), "{j}");
 }
 
 #[test]

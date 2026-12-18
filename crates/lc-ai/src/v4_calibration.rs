@@ -236,6 +236,19 @@
 //! 0.030 there at 2 bar, enough to take most of the 2.9 %. The second is the driveline's fixed 0.92, which has no loss
 //! growing with speed.
 //!
+//! **Tyre construction** ([`tyre_construction`]): how a car's tyres are built sets V4's belt mass where the tyre's own
+//! mass is not known ([`tyre_mass_kg`]), at its type's mass per square metre of tread and sidewall
+//! ([`lc_sim::v4::belt::TyreConstruction`]: radial slick 10.0, F1 slick 8.5, bias-ply 9.0, treaded 11.5 kg/m²). By
+//! class and era: racing moved from bias-ply to radial from the late 1970s (F1 in the early 1980s, sports and touring
+//! cars through the 1980s):
+//!
+//! | Construction | Cars |
+//! |---|---|
+//! | bias-ply slick | bmw-m1-procar (1979-80 Procar), porsche-934-rsr (1976 Group 4), chaparral-2d, chaparral-2d-67 (1966-67 racing cross-plies), ka100 (kart slicks; its own masses rule) |
+//! | F1 slick | f1-2007, lc25, lc26, f12026-car |
+//! | treaded | vw-scirocco-gtx (185/60 R14), liana (a road car) |
+//! | radial slick | every other car (cat04: the 2011 car's 205/55 R13 radials), and a car not known |
+//!
 //! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
 //! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
 //! to 214; and the Chaparral 2D 427 (chaparral-2d-67), whose AI on V4 leaves the road at a plan the TS model drives
@@ -297,6 +310,8 @@ pub struct AppliedCalibration {
     pub rotating_inertia: Option<RotatingInertia>,
     /// Each front and each rear tyre's own mass (kg), V4's belt its share ([`tyre_mass_kg`]).
     pub tyre_mass_kg: Option<[f64; 2]>,
+    /// How its tyres are built ([`tyre_construction`]); every identified car has one, so it is no value applied.
+    pub tyre_construction: Option<lc_sim::v4::belt::TyreConstruction>,
     /// `gearbox.gears.upshift_rpm`.
     pub upshift_rpm: Option<f64>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
@@ -324,6 +339,7 @@ impl AppliedCalibration {
                 tyre_size: tyre_size(id),
                 rotating_inertia: rotating_inertia(id),
                 tyre_mass_kg: tyre_mass_kg(id),
+                tyre_construction: Some(tyre_construction(id)),
                 upshift_rpm: upshift_rpm(id),
                 ts_parity: ts_parity(id),
             },
@@ -347,7 +363,7 @@ impl AppliedCalibration {
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
-    /// rear], upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
+    /// rear], tyreConstruction, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -374,6 +390,7 @@ impl AppliedCalibration {
             "tyreSize": self.tyre_size.map(|t| t.map(|s| lc_sim::serde_json::json!({"width": s.width, "radius": s.radius, "rimRadius": s.rim_radius}))),
             "rotatingInertia": self.rotating_inertia.map(|r| lc_sim::serde_json::json!({"wheelFront": r.wheel_front, "wheelRear": r.wheel_rear, "engine": r.engine})),
             "tyreMassKg": self.tyre_mass_kg,
+            "tyreConstruction": self.tyre_construction.map(lc_sim::v4::belt::TyreConstruction::as_str),
             "upshiftRpm": self.upshift_rpm,
             "tsParity": self.ts_parity,
         })
@@ -768,14 +785,26 @@ pub fn rotating_inertia(car_id: &str) -> Option<RotatingInertia> {
 }
 
 /// Car `car_id`'s tyres' own masses (kg), each front and each rear, on every compound: V4's belt is its share of the
-/// tyre, out of the wheel's spin inertia, in place of a racing slick's mass for the tyre's area.
+/// tyre, out of the wheel's spin inertia, in place of its construction's mass for the tyre's area ([`tyre_construction`]).
 #[must_use]
 pub fn tyre_mass_kg(car_id: &str) -> Option<[f64; 2]> {
     match physics_model(car_id) {
         // The KA100's Kenda K404 10x4.50-5 and 11x7.10-5, 1.23 and 2.04 kg (the distributor's, linked at
-        // [`rotating_inertia`]); the slick's 8.5 kg/m² made them 1.6 and 2.2 kg
+        // [`rotating_inertia`]); a bias-ply slick's 9.0 kg/m² would make them 1.7 and 2.3 kg
         "ka100" => Some([1.23, 2.04]),
         _ => None,
+    }
+}
+
+/// How car `car_id`'s tyres are built (see the module's table): a radial slick unless listed.
+#[must_use]
+pub fn tyre_construction(car_id: &str) -> lc_sim::v4::belt::TyreConstruction {
+    use lc_sim::v4::belt::TyreConstruction;
+    match physics_model(car_id) {
+        "bmw-m1-procar" | "porsche-934-rsr" | "chaparral-2d" | "chaparral-2d-67" | "ka100" => TyreConstruction::BiasSlick,
+        "f1-2007" | "lc25" | "lc26" | "f12026-car" => TyreConstruction::F1Slick,
+        "vw-scirocco-gtx" | "liana" => TyreConstruction::Treaded,
+        _ => TyreConstruction::RadialSlick,
     }
 }
 

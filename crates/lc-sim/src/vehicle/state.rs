@@ -699,8 +699,11 @@ pub struct VehiclePhysics {
     /// V4: the compounds that cure by their own law rather than the default ([`Self::set_v4_cure`]).
     pub v4_cure_by_compound: Vec<(PhysicsTyreCompound, crate::v4::thermal_v4::CureParams)>,
     /// V4: each front and each rear tyre's own mass (kg), where it is known ([`Self::set_v4_tyre_mass_kg`]): its belt
-    /// is its share of it, on every compound (else of a racing slick's mass for the tyre's size).
+    /// is its share of it, on every compound (else of its construction's mass for the tyre's size).
     pub v4_tyre_mass_kg: Option<[f64; 2]>,
+    /// V4: how the tyres are built ([`Self::set_v4_tyre_construction`]), which sets a belt's mass where the tyre's own
+    /// is not known.
+    pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
     pub tyre_index: usize,
     pub inertia_body: Vec3,
     pub dry_inertia_body: Vec3,
@@ -1321,6 +1324,7 @@ impl VehiclePhysics {
             tyre_by_compound: alloc::vec![(compound, tyre_pair)].into(),
             v4_cure_by_compound: Vec::new(),
             v4_tyre_mass_kg: None,
+            v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
             tyre_index: 0,
             inertia_body: dry_inertia_body,
             dry_inertia_body,
@@ -1869,6 +1873,11 @@ impl VehiclePhysics {
     /// placed; V3 has no belt.
     pub fn set_v4_tyre_mass_kg(&mut self, mass_kg: Option<[f64; 2]>) {
         self.v4_tyre_mass_kg = mass_kg;
+    }
+
+    /// V4: how the tyres are built (a radial slick unless set), set before the car is placed; V3 has no belt.
+    pub fn set_v4_tyre_construction(&mut self, construction: crate::v4::belt::TyreConstruction) {
+        self.v4_tyre_construction = construction;
     }
 
     /// V4: the differential's ramp angles turned from the car's (°, power and coast; each −20..20); V3 ignores them.

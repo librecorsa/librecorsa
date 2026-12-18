@@ -25,8 +25,48 @@
 
 use lc_math::det64;
 
-/// Tyre mass per square metre of tread and sidewall (kg/m²): a racing slick's carcass, belts and tread.
-pub const TYRE_AREAL_DENSITY_KG_M2: f64 = 8.5;
+/// How a tyre is built, which sets its mass per square metre of tread and sidewall where its own mass is not known
+/// ([`Self::areal_density_kg_m2`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TyreConstruction {
+    /// A radial racing slick (a modern racing car's; the default).
+    #[default]
+    RadialSlick,
+    /// A bias-ply (cross-ply) racing tyre: a 1960s-70s racing car's, a kart's.
+    BiasSlick,
+    /// A Formula One slick: lighter for its size than other radial slicks.
+    F1Slick,
+    /// A treaded road or historic tyre.
+    Treaded,
+}
+
+impl TyreConstruction {
+    /// Mass per square metre of tread and sidewall (kg/m²), from published tyre weights against the area
+    /// `2π r w + 2π (r² − r_rim²)`: Hoosier radial slicks 9.9–10.0, bias-ply slicks 8.7–9.1, treaded DOT and road
+    /// tyres 11.1–11.7 (hoosiertire.com circuit racing; summitracing.com 295/30-18; five 185/60 R14 retail listings);
+    /// Pirelli's 13-inch F1 tyres without the rim, 9.5 kg front (305/670) and 11.5 kg rear (405/670) as Motorsport.com
+    /// reports them, 8.1–8.3 (the 18-inch tyre alone is not published, so it is carried at that figure).
+    #[must_use]
+    pub fn areal_density_kg_m2(self) -> f64 {
+        match self {
+            Self::RadialSlick => 10.0,
+            Self::BiasSlick => 9.0,
+            Self::F1Slick => 8.5,
+            Self::Treaded => 11.5,
+        }
+    }
+
+    /// The name the coverage readout gives it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::RadialSlick => "radialSlick",
+            Self::BiasSlick => "biasSlick",
+            Self::F1Slick => "f1Slick",
+            Self::Treaded => "treaded",
+        }
+    }
+}
 /// The belt's share of the tyre's mass (the rest is sidewall and bead, moving with the rim).
 pub const BELT_MASS_SHARE: f64 = 0.7;
 /// Damping ratio of each sidewall mode.
@@ -74,23 +114,23 @@ pub fn base_frequency_hz(aspect: f64) -> f64 {
 }
 
 impl BeltParams {
-    /// The belt of a tyre of unloaded `radius`, `rim_radius` and tread `width` (m).
+    /// The belt of a radial slick of unloaded `radius`, `rim_radius` and tread `width` (m).
     #[must_use]
     pub fn for_tyre(radius: f64, rim_radius: f64, width: f64) -> Self {
-        Self::for_tyre_of_mass(radius, rim_radius, width, None)
+        Self::for_tyre_of_mass(radius, rim_radius, width, None, TyreConstruction::RadialSlick)
     }
 
     /// As [`Self::for_tyre`], the belt [`BELT_MASS_SHARE`] of a tyre of `tyre_mass_kg` where that is known; else of a
-    /// racing slick's mass for its area ([`TYRE_AREAL_DENSITY_KG_M2`]).
+    /// tyre built as `construction`'s mass for its area ([`TyreConstruction::areal_density_kg_m2`]).
     #[must_use]
-    pub fn for_tyre_of_mass(radius: f64, rim_radius: f64, width: f64, tyre_mass_kg: Option<f64>) -> Self {
+    pub fn for_tyre_of_mass(radius: f64, rim_radius: f64, width: f64, tyre_mass_kg: Option<f64>, construction: TyreConstruction) -> Self {
         let r = radius.max(0.1);
         let rim = rim_radius.clamp(0.05, r - 0.02);
         let w = width.max(0.05);
         let tau = 2.0 * core::f64::consts::PI;
         let tyre_kg = match tyre_mass_kg {
             Some(m) if m > 0.0 && m.is_finite() => m,
-            _ => TYRE_AREAL_DENSITY_KG_M2 * (tau * r * w + tau * (r * r - rim * rim)),
+            _ => construction.areal_density_kg_m2() * (tau * r * w + tau * (r * r - rim * rim)),
         };
         let mass = BELT_MASS_SHARE * tyre_kg;
         // A thin ring of the belt's radius: spin axis m r², diameters half that
