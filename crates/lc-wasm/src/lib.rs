@@ -335,8 +335,8 @@ impl WasmSimWorld {
     /// tyre: [front, rear], aeroMap4d, wishbone: [front, rear], drivelineCn, heaveInerter: [front, rear], calibration}`,
     /// as text. `calibration` is what V4 applied to the car: `{physicsModel, identified, calibrated, massKg, lateral,
     /// longitudinal, loadCurve, brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit, powerScale, crankTorqueData,
-    /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, upshiftRpm,
-    /// tsParity}`.
+    /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
+    /// rear], upshiftRpm, tsParity}`.
     ///
     /// # Errors
     /// A bad index, or no car there.

@@ -295,6 +295,8 @@ pub struct AppliedCalibration {
     pub tyre_size: Option<[TyreSize; 2]>,
     /// The wheels' and the engine's inertias ([`rotating_inertia`]).
     pub rotating_inertia: Option<RotatingInertia>,
+    /// Each front and each rear tyre's own mass (kg), V4's belt its share ([`tyre_mass_kg`]).
+    pub tyre_mass_kg: Option<[f64; 2]>,
     /// `gearbox.gears.upshift_rpm`.
     pub upshift_rpm: Option<f64>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
@@ -321,6 +323,7 @@ impl AppliedCalibration {
                 crank_torque_data: crank_torque_data(id),
                 tyre_size: tyre_size(id),
                 rotating_inertia: rotating_inertia(id),
+                tyre_mass_kg: tyre_mass_kg(id),
                 upshift_rpm: upshift_rpm(id),
                 ts_parity: ts_parity(id),
             },
@@ -337,12 +340,14 @@ impl AppliedCalibration {
             || self.crank_torque_data
             || self.tyre_size.is_some()
             || self.rotating_inertia.is_some()
+            || self.tyre_mass_kg.is_some()
             || self.upshift_rpm.is_some()
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale, crankTorqueData,
-    /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
+    /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
+    /// rear], upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -368,6 +373,7 @@ impl AppliedCalibration {
             "crankTorqueData": self.crank_torque_data,
             "tyreSize": self.tyre_size.map(|t| t.map(|s| lc_sim::serde_json::json!({"width": s.width, "radius": s.radius, "rimRadius": s.rim_radius}))),
             "rotatingInertia": self.rotating_inertia.map(|r| lc_sim::serde_json::json!({"wheelFront": r.wheel_front, "wheelRear": r.wheel_rear, "engine": r.engine})),
+            "tyreMassKg": self.tyre_mass_kg,
             "upshiftRpm": self.upshift_rpm,
             "tsParity": self.ts_parity,
         })
@@ -757,6 +763,18 @@ pub fn rotating_inertia(car_id: &str) -> Option<RotatingInertia> {
         // So 0.019 front and 0.042 rear; the data's 0.15 / 0.20 are 8× and 5× that. V4 holds them (it broke at 0.015 /
         // 0.025, lighter still)
         "ka100" => Some(RotatingInertia { wheel_front: 0.019, wheel_rear: 0.042, engine: 0.003 }),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s tyres' own masses (kg), each front and each rear, on every compound: V4's belt is its share of the
+/// tyre, out of the wheel's spin inertia, in place of a racing slick's mass for the tyre's area.
+#[must_use]
+pub fn tyre_mass_kg(car_id: &str) -> Option<[f64; 2]> {
+    match physics_model(car_id) {
+        // The KA100's Kenda K404 10x4.50-5 and 11x7.10-5, 1.23 and 2.04 kg (the distributor's, linked at
+        // [`rotating_inertia`]); the slick's 8.5 kg/m² made them 1.6 and 2.2 kg
+        "ka100" => Some([1.23, 2.04]),
         _ => None,
     }
 }

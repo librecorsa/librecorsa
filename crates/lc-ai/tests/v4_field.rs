@@ -8,6 +8,7 @@
 //! - A cap of 0 brings a driven car to rest on its line; lifting it, the car pulls away again. A cap holds its speed.
 //! - A `FieldCommand` is latched only whole and new; the recorded stream replayed headless gives the same digest.
 //! - A standing start from GRID: the car launches on release, from the step the page chose.
+//! - On the page's racecraft, a car let back to its line from wide keeps out of a car overlapping it there (V4).
 
 // Grid places index the readout and the test's own tables alike
 #![allow(clippy::needless_range_loop)]
@@ -532,4 +533,43 @@ fn a_car_the_page_commands_drives_the_pages_racecraft_alone() {
     assert!(car(&w, 1).driver.as_ref().unwrap().own_traffic && !car(&w, 1).field.page_driven);
     assert_eq!(flags(&sab, 1) & flag::PAGE_RACECRAFT, 0);
     assert!(w.set_page_racecraft(5, true).is_err(), "no car there");
+}
+
+#[test]
+fn a_car_let_back_to_its_line_from_wide_keeps_out_of_one_overlapping_it_on_the_inside() {
+    // RISE, lap 1, lap m 505: a car held 4.6 m outside its line, let back to it (bias 0) as a faster car drew alongside
+    // on that line, steered straight across it (impact 3.2-3.5 m/s). Here: car 0 ahead at 38 m/s held 4 m right of
+    // its line by the page's bias, car 1 on the line 9 m behind at 42 m/s; car 0 is let back once car 1 overlaps it
+    let mut w = stadium_world();
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    w.spawn_car(0, VEHICLE_CODE_AMG_GT3, -5.0, 0.0, 60.0, 0.0, 38.0).unwrap();
+    w.spawn_car(1, VEHICLE_CODE_AMG_GT3, -1.0, 0.0, 51.0, 0.0, 42.0).unwrap();
+    for i in 0..2 {
+        w.enable_ai_driver_on_line(i, 1, r#"{"skill":1.0,"aggression":0.5}"#).unwrap();
+    }
+    let mut t = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [f32::NAN; MAX_GRID_CARS] };
+    (t.cap_ms[0], t.cap_ms[1], t.line_bias_m[0], t.line_bias_m[1]) = (38.0, 42.0, 4.0, 0.0);
+    w.apply_field_command(&t);
+    w.step_sab_image(&mut sab, 5).unwrap();
+    let lat = |w: &SimWorld, i: usize| car(w, i).road.lateral_m;
+    let along = |w: &SimWorld| car(w, 0).road.s_m - car(w, 1).road.s_m;
+    while along(&w) > 4.6 {
+        w.step_sab_image(&mut sab, 5).unwrap();
+        assert!(w.steps() < 2000, "car 1 never drew up to car 0");
+    }
+    eprintln!("let back at {:.2} m along: lateral {:.2} (car 0), {:.2} (car 1)", along(&w), lat(&w, 0), lat(&w, 1));
+    assert!(lat(&w, 0) - lat(&w, 1) > 3.0, "car 0 wide of car 1 when it is let back");
+    t.line_bias_m[0] = 0.0;
+    w.apply_field_command(&t);
+    let contacts = w.incident_count();
+    let mut closest = f64::INFINITY;
+    for _ in 0..300 {
+        w.step_sab_image(&mut sab, 5).unwrap();
+        if along(&w).abs() < 4.6 {
+            closest = closest.min((lat(&w, 0) - lat(&w, 1)).abs());
+        }
+    }
+    eprintln!("overlapping, closest across {closest:.2} m; car 0 at {:.2} m, car 1 at {:.2} m", lat(&w, 0), lat(&w, 1));
+    assert_eq!(w.incident_count(), contacts, "the cars touched");
+    assert!(closest > 2.2, "car 0 came within {closest:.2} m across of the car overlapping it");
 }

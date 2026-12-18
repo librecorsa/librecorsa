@@ -424,9 +424,10 @@ impl SimWorld {
     }
 
     /// Grid place `car_idx`'s driver on the page's racecraft alone (`on`: its cap and bias, the driver's own following
-    /// and passing off, the bias taken as sent) or on its own (`!on`: the page's cap and bias still apply, the bias
-    /// eased in). The first field command a driven car gets turns it on; [`Self::disable_ai_driver`] and a spawn turn
-    /// it off. Shown as `PAGE_RACECRAFT` in the car's field flags; in the digest and every snapshot.
+    /// and passing off, the bias taken as sent; on V4 it still keeps out of a car alongside) or on its own (`!on`: the
+    /// page's cap and bias still apply, the bias eased in). The first field command a driven car gets turns it on;
+    /// [`Self::disable_ai_driver`] and a spawn turn it off. Shown as `PAGE_RACECRAFT` in the car's field flags; in the
+    /// digest and every snapshot.
     ///
     /// # Errors
     /// No car or no driver there.
@@ -503,7 +504,9 @@ impl SimWorld {
             if let Some(d) = slot.driver.as_mut() {
                 d.line_bias_m = f.bias_now_m;
                 d.own_traffic = !f.page_driven;
+                d.fences_page_racecraft = v4;
                 d.gives_up_closed_passes = v4;
+                d.follows_into_its_lane = v4;
                 d.slows_for_its_line = v4;
             }
         }

@@ -254,7 +254,7 @@ impl VehiclePhysics {
     /// accumulated and clamped to each element's torque capacity), the motors and the energy store.
     /// `brake_ahead` is the TS `ersBrakeAheadAt` callback, passed per call.
     #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
-    pub fn solve_drivetrain(&mut self, h: f64, inp: &VehicleInputs, tyre_torque: &[f64; 4], brake_ahead: Option<&dyn Fn(f64) -> f64>) {
+    pub fn solve_drivetrain(&mut self, h: f64, inp: &VehicleInputs, tyre_torque: &[f64; 4], rim_damping: &[f64; 4], brake_ahead: Option<&dyn Fn(f64) -> f64>) {
         let omega_at_start = self.engine_omega;
         let ratio = self.total_ratio();
         let rpm = self.rpm();
@@ -1111,7 +1111,9 @@ impl VehiclePhysics {
         let mut iw = [0.0; 4];
         let mut w_w = [0.0; 4];
         for i in 0..4 {
-            iw[i] = self.axles[if self.wheels[i].is_front { 0 } else { 1 }].wheel_inertia;
+            // V4: the rim, the belt spinning its part of the wheel on its own wind-up spring, with the belt's damping on
+            // the rim's spin over the step (`rim_damping`, from its wind-up and the patch's grip) taken implicitly
+            iw[i] = self.axles[if self.wheels[i].is_front { 0 } else { 1 }].wheel_inertia - self.v4.belt_spin_inertia[i] + h * rim_damping[i];
             w_w[i] = self.wheels[i].omega + (tyre_torque[i] / iw[i]) * h;
         }
         // The electric axle (`EAxleData`): its table at the axle's wheel speed, by the throttle in the forward gears,
@@ -1565,7 +1567,9 @@ impl VehiclePhysics {
             p
         } else {
             let shaft = self.config.differential.halfshaft.as_ref().map(|s| (s.stiffness_nm_per_rad, s.damping_nms_per_rad));
-            let p = DrivelineV4Params::for_car(self.config.engine.inertia, self.total_mass_kg, 0.5 * (iw[dl] + iw[dr]), shaft);
+            // On the whole wheel's inertia (the config's), not the step's
+            let whole = |i: usize| self.axles[if self.wheels[i].is_front { 0 } else { 1 }].wheel_inertia;
+            let p = DrivelineV4Params::for_car(self.config.engine.inertia, self.total_mass_kg, 0.5 * (whole(dl) + whole(dr)), shaft);
             self.v4_drive.params = Some(p);
             p
         };

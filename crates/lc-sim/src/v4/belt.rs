@@ -9,7 +9,8 @@
 //!
 //! - Stiffness: each axis's from a natural frequency of the belt on its sidewall (rim held), in the measured
 //!   51–85 Hz band of rigid-ring tyre models: a tall, soft sidewall (a 13-inch rim) at the low end, a short, stiff one
-//!   (an 18-inch rim) at the high end. Mass and moments from the tyre's size.
+//!   (an 18-inch rim) at the high end. Mass and moments from the tyre's own mass where known, else from its size; the
+//!   belt's spin moment is part of the wheel's (the rim spins the rest), not added to it.
 //! - Pressure: the inflation gas carries most of the sidewall's stiffness, so each spring scales with the pressure
 //!   against the optimum, `k_i = k_i0 · clamp((1 + c_i p_rel) · collapse, 0.20, 1.45)`; a puncture (pressure under
 //!   [`COLLAPSE_SHARE`] of the optimum) collapses the carcass to the floor without a division by zero.
@@ -76,12 +77,22 @@ impl BeltParams {
     /// The belt of a tyre of unloaded `radius`, `rim_radius` and tread `width` (m).
     #[must_use]
     pub fn for_tyre(radius: f64, rim_radius: f64, width: f64) -> Self {
+        Self::for_tyre_of_mass(radius, rim_radius, width, None)
+    }
+
+    /// As [`Self::for_tyre`], the belt [`BELT_MASS_SHARE`] of a tyre of `tyre_mass_kg` where that is known; else of a
+    /// racing slick's mass for its area ([`TYRE_AREAL_DENSITY_KG_M2`]).
+    #[must_use]
+    pub fn for_tyre_of_mass(radius: f64, rim_radius: f64, width: f64, tyre_mass_kg: Option<f64>) -> Self {
         let r = radius.max(0.1);
         let rim = rim_radius.clamp(0.05, r - 0.02);
         let w = width.max(0.05);
         let tau = 2.0 * core::f64::consts::PI;
-        let area = tau * r * w + tau * (r * r - rim * rim);
-        let mass = BELT_MASS_SHARE * TYRE_AREAL_DENSITY_KG_M2 * area;
+        let tyre_kg = match tyre_mass_kg {
+            Some(m) if m > 0.0 && m.is_finite() => m,
+            _ => TYRE_AREAL_DENSITY_KG_M2 * (tau * r * w + tau * (r * r - rim * rim)),
+        };
+        let mass = BELT_MASS_SHARE * tyre_kg;
         // A thin ring of the belt's radius: spin axis m r², diameters half that
         let rb = r - 0.01;
         let i_spin = mass * rb * rb;
@@ -208,6 +219,21 @@ pub struct PatchCoupling {
     pub r_loaded: f64,
 }
 
+/// The belt's longitudinal step as a line in the rim's spin change over it, `d = ω' − ω` (rad/s): what the rim's own
+/// step solves with, so the belt's wind-up spring and the patch's grip on the rim's spin are taken implicitly.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LongitudinalLink {
+    /// The rim's spin the step started from (rad/s).
+    pub omega: f64,
+    /// The belt's forward velocity after the step, `vel[0] + vel[1] d` (m/s).
+    pub vel: [f64; 2],
+    /// Its wind-up rate against the rim after the step, `ang_vel[0] + ang_vel[1] d` (rad/s).
+    pub ang_vel: [f64; 2],
+    /// The torque the belt puts on the rim after the step, `torque[0] + torque[1] d` (N m; `torque[1]` ≤ 0, the
+    /// rim's damping on its own spin in N m s).
+    pub torque: [f64; 2],
+}
+
 /// One belt's state against its rim.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RigidRingBelt {
@@ -264,34 +290,30 @@ impl RigidRingBelt {
     /// along `[1, −r_roll]`; `y` with roll, along `[1, r_loaded]`, roll itself turning with yaw), solved in closed form
     /// (Sherman–Morrison), so a stiff patch cannot drive the light belt unstable at any step.
     pub fn step_coupled(&mut self, p: &BeltParams, k: &[f64; 6], loads: &BeltLoads, omega: f64, dt: f64, pc: &PatchCoupling) -> RimReaction {
+        let (_, link) = self.step_coupled_rim(p, k, loads, omega, dt, pc);
+        if let Some(link) = link {
+            self.finish_longitudinal(&link, omega, dt);
+        }
+        self.rim_reaction(p, k)
+    }
+
+    /// [`Self::step_coupled`] with the longitudinal pair left to the rim's own step: the radial and lateral axes
+    /// stepped, and the longitudinal pair's [`LongitudinalLink`] (none for no step), which
+    /// [`Self::finish_longitudinal`] takes once the rim's spin at the step's end is known. The rim's reaction returned
+    /// has the longitudinal pair at the rim's spin unchanged.
+    pub fn step_coupled_rim(&mut self, p: &BeltParams, k: &[f64; 6], loads: &BeltLoads, omega: f64, dt: f64, pc: &PatchCoupling) -> (RimReaction, Option<LongitudinalLink>) {
         if dt.is_nan() || dt <= 0.0 {
-            return self.rim_reaction(p, k);
+            return (self.rim_reaction(p, k), None);
         }
         let th = BELT_THETA_IMPLICIT;
         let diag = |m: f64, c: f64, kk: f64| m + dt * c + th * dt * dt * kk;
-        let c_long = if pc.c_long.is_finite() { pc.c_long.max(0.0) } else { 0.0 };
         let c_lat = if pc.c_lat.is_finite() { pc.c_lat.max(0.0) } else { 0.0 };
 
         // Radial: one axis
         axis(&mut self.disp[2], &mut self.vel[2], loads.force[2], k[2], p.c[2], p.mass_kg, dt);
 
-        // Longitudinal and wind-up: A v' = b + dt c u (uᵀ v) − dt c u uᵀ v', A diagonal, u = [1, −r_roll]
-        {
-            let u = [1.0, -pc.r_roll];
-            let a = [diag(p.mass_kg, p.c[0], k[0]), diag(p.inertia[1], p.c[4], k[4])];
-            let uv = u[0] * self.vel[0] + u[1] * self.ang_vel[1];
-            let b = [
-                p.mass_kg * self.vel[0] + dt * (loads.force[0] - k[0] * self.disp[0]) + dt * c_long * u[0] * uv,
-                p.inertia[1] * self.ang_vel[1] + dt * (loads.moment[1] - k[4] * self.rot[1]) + dt * c_long * u[1] * uv,
-            ];
-            let y = [b[0] / a[0], b[1] / a[1]];
-            let z = [u[0] / a[0], u[1] / a[1]];
-            let s = dt * c_long * (u[0] * y[0] + u[1] * y[1]) / (1.0 + dt * c_long * (u[0] * z[0] + u[1] * z[1]));
-            self.vel[0] = y[0] - s * z[0];
-            self.ang_vel[1] = y[1] - s * z[1];
-            self.disp[0] += dt * self.vel[0];
-            self.rot[1] += dt * self.ang_vel[1];
-        }
+        // Longitudinal and wind-up: a line in the rim's spin at the step's end
+        let link = self.longitudinal_link(p, k, loads, omega, dt, pc);
 
         // Lateral, roll and yaw: roll and yaw coupled by the spinning ring's precession,
         //   (I_x + dt c_x + θ dt² k_x) ω_x' − dt G ω_z' = I_x ω_x + dt (M_x − k_x ϕ_x)
@@ -324,7 +346,47 @@ impl RigidRingBelt {
             self.rot[0] += dt * self.ang_vel[0];
             self.rot[2] += dt * self.ang_vel[2];
         }
-        self.rim_reaction(p, k)
+        let mut rr = self.rim_reaction(p, k);
+        let (v, w) = (link.vel[0], link.ang_vel[0]);
+        rr.fx_rim = k[0] * (self.disp[0] + dt * v) + p.c[0] * v;
+        rr.my_rim = k[4] * (self.rot[1] + dt * w) + p.c[4] * w;
+        (rr, Some(link))
+    }
+
+    /// The longitudinal pair (`x` and the wind-up against the rim) over a step of `dt`, solved as a line in the rim's
+    /// spin at the step's end (see [`LongitudinalLink`]): the road's force falls by `c_long` per m/s the patch gains,
+    /// along `u = [1, −r_roll, −r_roll]` on (`x`, wind-up, the rim), and the belt's spin is the rim's and its wind-up's
+    /// together, so its inertia turns with the rim's own spin as much as with the wind-up. The state is left as it was;
+    /// [`Self::finish_longitudinal`] takes the step once the rim's spin is known.
+    #[must_use]
+    pub fn longitudinal_link(&self, p: &BeltParams, k: &[f64; 6], loads: &BeltLoads, omega: f64, dt: f64, pc: &PatchCoupling) -> LongitudinalLink {
+        let th = BELT_THETA_IMPLICIT;
+        let c = if pc.c_long.is_finite() { pc.c_long.max(0.0) } else { 0.0 };
+        let r = pc.r_roll;
+        let (m, ib) = (p.mass_kg, p.inertia[1]);
+        let a0 = m + dt * p.c[0] + th * dt * dt * k[0];
+        let a1 = ib + dt * p.c[4] + th * dt * dt * k[4];
+        let (v0, w0) = (self.vel[0], self.ang_vel[1]);
+        let s0 = v0 - r * w0;
+        // [[a0 + h c, −h c r], [−h c r, a1 + h c r²]] (v', w') = b + e (ω' − ω)
+        let (m00, m01, m11) = (a0 + dt * c, -dt * c * r, a1 + dt * c * r * r);
+        let b = [m * v0 + dt * (loads.force[0] - k[0] * self.disp[0]) + dt * c * s0, ib * w0 + dt * (loads.moment[1] - k[4] * self.rot[1]) - dt * c * r * s0];
+        let e = [dt * c * r, -ib - dt * c * r * r];
+        let det = m00 * m11 - m01 * m01;
+        let solve = |v: [f64; 2]| [(m11 * v[0] - m01 * v[1]) / det, (m00 * v[1] - m01 * v[0]) / det];
+        let (y, z) = (solve(b), solve(e));
+        // What the rim feels after the step: the wind-up's spring and damper, `k φ' + c φ̇'` with `φ' = φ + h φ̇'`
+        let lever = p.c[4] + dt * k[4];
+        LongitudinalLink { omega, vel: [y[0], z[0]], ang_vel: [y[1], z[1]], torque: [k[4] * self.rot[1] + lever * y[1], lever * z[1]] }
+    }
+
+    /// Takes the longitudinal step [`Self::longitudinal_link`] solved, the rim spinning at `omega` at its end.
+    pub fn finish_longitudinal(&mut self, link: &LongitudinalLink, omega: f64, dt: f64) {
+        let d = if (omega - link.omega).is_finite() { omega - link.omega } else { 0.0 };
+        self.vel[0] = link.vel[0] + link.vel[1] * d;
+        self.ang_vel[1] = link.ang_vel[0] + link.ang_vel[1] * d;
+        self.disp[0] += dt * self.vel[0];
+        self.rot[1] += dt * self.ang_vel[1];
     }
 
     /// Kinetic plus spring energy (J), for stability checks.
