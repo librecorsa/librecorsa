@@ -9,6 +9,8 @@
  *
  * Run: npx tsx src/components/hud/v4-hud-live-test.ts
  */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { CarTelemetry, RaceStatus } from "@/types/f1";
 import { HudFrame, HudFrameView } from "@/lib/sim/transport/abi";
 import { REACT_READ_MS, SabHudRuntime } from "./sab-hud-source";
@@ -181,6 +183,35 @@ run("before the fix: a gate by object alone never reads the mirror again (the bu
     frame();
   }
   check("without `version` the count is stuck: why the store must carry one", read() === v0);
+});
+
+run("no HUD hook is keyed on the telemetry object itself (it is one object, updated in place, under V4)", () => {
+  // Build 11's MFD: the Relative sheet memoised on `t` kept its first reading all race ("No cars on track", or frozen
+  // gaps) and the lap history's effect on `t` never recorded a lap. A hook's dependency list that starts with the bare
+  // telemetry object is the same mistake; key on the fields read (or run each render) instead
+  const root = new URL("./", import.meta.url).pathname;
+  const files: string[] = [new URL("../F1TelemetryHud.tsx", import.meta.url).pathname];
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const f = join(dir, e.name);
+      if (e.isDirectory()) walk(f);
+      else if (/\.tsx?$/.test(e.name) && !/-test\.tsx?$/.test(e.name)) files.push(f);
+    }
+  };
+  walk(root);
+  const bad: string[] = [];
+  const deps = /\[\s*(t|telemetry|snapshot|liveSnapshot)\s*(,[^\]]*)?\]\s*\)/g;
+  for (const f of files) {
+    const src = readFileSync(f, "utf8");
+    for (const m of src.matchAll(deps)) {
+      // Only a hook's dependency list: the nearest call opened before it is a React hook's
+      const before = src.slice(Math.max(0, m.index - 4000), m.index);
+      const lastHook = Math.max(before.lastIndexOf("useMemo("), before.lastIndexOf("useEffect("), before.lastIndexOf("useCallback("), before.lastIndexOf("useLayoutEffect("));
+      const lastFn = Math.max(before.lastIndexOf("\nexport function "), before.lastIndexOf("\nfunction "), before.lastIndexOf("\nconst "));
+      if (lastHook > -1 && lastHook > lastFn) bad.push(`${f.slice(root.length)}:${src.slice(0, m.index).split("\n").length}`);
+    }
+  }
+  check(`${files.length} HUD files: none`, bad.length === 0, bad.join(" "));
 });
 
 console.log(`\n${failures === 0 ? `All ${checks} checks passed.` : `${failures} of ${checks} checks failed.`}`);
