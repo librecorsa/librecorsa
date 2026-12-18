@@ -25,6 +25,9 @@ use lc_sim::abi::SAB_TOTAL_BYTES;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+#[path = "support/circuit.rs"]
+mod circuit;
+
 /// The circuit's files: kind, bytes, SHA-256 (`track_data.json` as hosted on 18 Dec 2026).
 const FILES: [(&str, usize, &str); 3] = [
     ("lctg", 33_745_736, "63caad46d218ce88063bcc9075c9e6accea1832464e962d5efb3bff0c99fadd2"),
@@ -88,6 +91,8 @@ fn lc26_on_pole(f: &[Vec<u8>; 3], cfg: &str) -> SimWorld {
     w.load_walls_lctw(&f[1]).unwrap();
     w.set_air_density(circuit_air_density_at(td["metadata"]["baseAltitudeM"].as_f64().unwrap(), 27.0));
     w.load_ai_track_json(text).unwrap();
+    // The circuit as the page loads it: the LC26's lap energy resets at the line
+    w.load_circuit_json(&circuit::circuit_json(&dir("LC_TRACK_ORACLE_DIR", "lc-track-oracle"), "spielberg", &td).0).unwrap();
     let line: Vec<f64> = td["samples"].as_array().unwrap().iter().flat_map(|s| [s["s"].as_f64().unwrap(), s["ro"].as_f64().unwrap()]).collect();
     w.load_ai_line(1, &line).unwrap();
     w.register_car_config_json(CODE, &format!(r#"{{"config": {cfg}, "carId": "lc26"}}"#)).unwrap();
