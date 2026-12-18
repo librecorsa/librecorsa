@@ -93,6 +93,7 @@
 //! | ka100 | ×1.096 | 16.2 (22 hp, dealers and press) | config's | 14.8 kW |
 //! | chaparral-2d | ×1.108 | 313.2 (420 hp, the car's museum) | config's | 282.7 kW |
 //! | oreca-07 | ×0.959 | 400.0 (the ACO and FIA's LMP2 limit since 2021) | config's | 417.0 kW |
+//! | nissan-r32-jtcc | ×1.048 | 397.2 at 7600 (the maker's 405 kW at 7600 and 490 Nm at 6000 disagree; split) | config's | 379.0 kW at 7600 |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
@@ -195,7 +196,6 @@
 //! | Car | Lap V4/TS | Top speed V4, TS (km/h) | Real reference |
 //! |---|---|---|---|
 //! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
-//! | nissan-r32-jtcc | +0.30 % | 303.6, 303.5 | none |
 //! | nissan-r33-jgtc | +0.21 % | 272.9, 273.0 | none |
 //! | copa-montana | +0.13 % | 243.7, 243.6 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
@@ -688,6 +688,13 @@ pub fn power_scale(car_id: &str) -> Option<f64> {
         // https://lemans.org/en/news/aco/lmp2-performance-level-refined-54970), against its data's 417.0 kW peak at
         // 8500 rpm, so 399.9 kW. Its lap fit (the module's **Oreca**) was made at the data's 417 kW
         "oreca-07" => Some(0.959),
+        // The Group A car's 550 PS (405 kW) at 7600 rpm and 50 kgm (490 Nm) at 6000, Nissan's own figures for the No. 12
+        // Calsonic car of 1990 (Nissan Heritage Collection No. 249,
+        // https://www.nissan-global.com/EN/HERITAGE_COLLECTION/249_skyline_gt-r.html; No. 327, the 1991 Spa car, gives
+        // the same). They contradict each other (405 kW at 7600 rpm is 509 Nm, over the 490 Nm maximum), so no one
+        // scale meets both on its data's 379.0 kW at 7600 and 477 Nm at 6000: ×1.048 splits the gap, 397 kW (−2 %)
+        // and 500 Nm (+2 %)
+        "nissan-r32-jtcc" => Some(1.048),
         _ => None,
     }
 }
@@ -749,6 +756,9 @@ pub fn tyre_size(car_id: &str) -> Option<[TyreSize; 2]> {
         // 08/85–12/88, https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/scirocco/ii/251956); the
         // data's 195 tyre of 0.2475 m on a 0.19 m rim is no size the car had, and 14 % small
         "vw-scirocco-gtx" => Some([TyreSize::marked(185.0, 60.0, 14.0); 2]),
+        // 265/700-18 on 10J × 18 at both ends, the Group A car's (Nissan Heritage Collection No. 249 and No. 327):
+        // 0.350 m on a 0.2286 m rim, from the data's 0.342 m on a 19" rim, so its gearing is 2.3 % longer
+        "nissan-r32-jtcc" => Some([TyreSize { width: 0.265, radius: 0.350, rim_radius: 0.2286 }; 2]),
         _ => None,
     }
 }
@@ -854,7 +864,6 @@ pub fn ts_parity(car_id: &str) -> bool {
         physics_model(car_id),
         // TS parity, no real reference: this model's own check against the TS model, not a fit to the car
         "mtr-496r"
-            | "nissan-r32-jtcc"
             | "nissan-r33-jgtc"
             | "copa-montana"
             | "audi-r8-hit"

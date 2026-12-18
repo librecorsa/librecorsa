@@ -454,9 +454,8 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 11] = [
+const TS_PARITY: [&str; 10] = [
     "mtr-496r",
-    "nissan-r32-jtcc",
     "nissan-r33-jgtc",
     "copa-montana",
     "audi-r8-hit",
@@ -536,6 +535,22 @@ fn the_ligier_brakes_with_what_its_hardware_makes_on_v4_only() {
     let (c, _) = spawned_config(SimWorld::on_flat_ground(), "ligier-jsp4");
     assert_eq!(c.brakes.max_torque_nm, 3300.0 / 0.57);
     assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "ligier-jsp4"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
+#[test]
+fn the_r32_runs_its_makers_split_power_and_its_group_a_tyres_on_v4_only() {
+    let id = "nissan-r32-jtcc";
+    let tyre = TyreSize { width: 0.265, radius: 0.350, rim_radius: 0.2286 };
+    assert_eq!((power_scale(id), tyre_size(id), ts_parity(id), chassis_mass_kg(id)), (Some(1.048), Some([tyre; 2]), false, None));
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
+    assert_eq!(c.engine.power_curve, plain.engine.power_curve.iter().map(|p| [p[0], p[1] * 1.048]).collect::<Vec<_>>());
+    for data in c.tyre_compounds.values() {
+        for g in [&data.front, &data.rear] {
+            assert_eq!((g.width, g.radius, g.rim_radius), (0.265, 0.350, 0.2286));
+        }
+    }
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
 
 #[test]
