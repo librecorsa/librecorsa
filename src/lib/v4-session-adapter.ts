@@ -1196,10 +1196,11 @@ export class V4PlaySession {
       this.visual.tyreR0 = null;
       await drive.spawnCar(0, code, { x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 });
       this.stats.spawns++;
-      // Its tyres' size as V4 runs them, for the drawn wheels (not waited for; a sim without the call keeps the TS car's)
+      // Its tyres' size as V4 runs them, for the drawn wheels (not waited for; a sim without the call keeps the TS car's,
+      // and a transport without field calls throws as it is asked, so the ask goes in the promise chain too)
       const tyreSpawn = ++this.tyreSpawn;
-      void drive
-        .fieldCall("tyre_radii_m", [0])
+      void Promise.resolve()
+        .then(() => drive.fieldCall("tyre_radii_m", [0]))
         .then((r) => {
           const rr = r.applied ? r.result : null;
           if (tyreSpawn === this.tyreSpawn && rr instanceof Float64Array && rr.length >= 2 && rr[0] > 0.05 && rr[1] > 0.05) this.visual.tyreR0 = [rr[0], rr[1]];
