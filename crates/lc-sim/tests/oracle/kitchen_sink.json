@@ -379,7 +379,7 @@
         "diameterMm": 380,
         "thicknessMm": 36,
         "vented": true,
-        "ducted": false
+        "duct": 0
       },
       "rear": {
         "diameterMm": 355,

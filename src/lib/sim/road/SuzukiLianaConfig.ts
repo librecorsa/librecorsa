@@ -569,8 +569,8 @@ export const SUZUKI_LIANA_CONFIG = {
     // A vented 246 × 20 mm disc at the front [spec Brembo's parts catalogue, Liana 1.6]; at the rear a 200 mm drum (the
     // same catalogue's 1.3), taken as a solid disc of its diameter, 10 mm thick [est]. A road car's, with no ducts
     discGeometry: {
-      front: { diameterMm: 246, thicknessMm: 20, vented: true, ducted: false },
-      rear: { diameterMm: 200, thicknessMm: 10, vented: false, ducted: false },
+      front: { diameterMm: 246, thicknessMm: 20, vented: true, duct: 0 },
+      rear: { diameterMm: 200, thicknessMm: 10, vented: false, duct: 0 },
     },
     migration: { amount: 0, rampStart: 0 },
   },

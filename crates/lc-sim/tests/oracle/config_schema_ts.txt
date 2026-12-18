@@ -206,7 +206,7 @@ I DeliveryStage filterS opt
 I BrakeDiscSize diameterMm req
 I BrakeDiscSize thicknessMm req
 I BrakeDiscSize vented req
-I BrakeDiscSize ducted opt
+I BrakeDiscSize duct opt
 I BrakeDiscGeometry front req
 I BrakeDiscGeometry rear req
 I BrakesData.discThicknessMm front req

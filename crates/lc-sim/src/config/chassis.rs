@@ -106,7 +106,7 @@ config_struct! {
         pub diameter_mm: f64,
         pub thickness_mm: f64,
         pub vented: bool,
-        pub ducted: Option<bool>,
+        pub duct: Option<f64>,
     }
 }
 

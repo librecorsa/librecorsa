@@ -14,9 +14,10 @@
 //! - vanes: h = 1.86 (Re·Pr)^(1/3) (d_h/l)^(1/3) k/d_h below Re = 10⁴, 0.023 [1 + (d_h/l)^0.67] Re^0.8 Pr^0.33 k/d_h
 //!   above, Re on the mean air speed through the vanes and their hydraulic diameter (Limpert, 1999);
 //! - the air through the vanes: the rotor's own pumping and the duct's, as two pressure heads in series,
-//!   v = √(v_pump² + v_duct²). The duct's is the car's air speed × the duct share: a duct share of 1 is a lossless
-//!   ram duct, the most a passive forward-facing duct can deliver, so a real duct gives less and its disc runs
-//!   hotter than this. `BrakesData.ductShare` is the one place a duct's loss goes;
+//!   v = √(v_pump² + v_duct²). The duct's is the car's air speed × the disc's duct share × the garage's duct
+//!   setting: a duct share of 1 is a lossless ram duct, the most a passive forward-facing duct can deliver, so a real
+//!   duct gives less and its disc runs hotter than this. `BrakeDiscSize.duct` (`BrakesData.discGeometry`) is the one
+//!   place a duct's loss goes; the legacy `ductShare` / `rearDuctShare` stay V3's;
 //! - radiation off the faces and rim, ε = 0.78 as in V3;
 //! - air properties (kinematic viscosity, conductivity, Prandtl number) at the film temperature, from the
 //!   Engineering ToolBox tables for air at 1 atm.
@@ -58,8 +59,8 @@ const EMISSIVITY: f64 = 0.78;
 
 /// The disc a car without `BrakesData.discGeometry` gets: a GT3's, 390 × 36 mm front and 355 × 32 mm rear, vented
 /// and ducted.
-pub const DEFAULT_FRONT: BrakeDiscSize = BrakeDiscSize { diameter_mm: 390.0, thickness_mm: 36.0, vented: true, ducted: None };
-pub const DEFAULT_REAR: BrakeDiscSize = BrakeDiscSize { diameter_mm: 355.0, thickness_mm: 32.0, vented: true, ducted: None };
+pub const DEFAULT_FRONT: BrakeDiscSize = BrakeDiscSize { diameter_mm: 390.0, thickness_mm: 36.0, vented: true, duct: None };
+pub const DEFAULT_REAR: BrakeDiscSize = BrakeDiscSize { diameter_mm: 355.0, thickness_mm: 32.0, vented: true, duct: None };
 
 /// Air at 1 atm against temperature (°C): kinematic viscosity (10⁻⁶ m²/s) and thermal conductivity (10⁻³ W/(m·K)).
 const AIR_NU_K: [[f64; 3]; 14] = [
@@ -126,7 +127,8 @@ pub struct IronDisc {
     pub diameter_m: f64,
     pub ring_inner_m: f64,
     pub vented: bool,
-    pub ducted: bool,
+    /// The duct's air against a lossless ram duct's (0 = no duct).
+    pub duct: f64,
     pub mass_kg: f64,
     /// Faces (both) and outer rim (m²): convection to the face node and radiation.
     pub face_area_m2: f64,
@@ -167,7 +169,7 @@ impl IronDisc {
             diameter_m: d,
             ring_inner_m: di,
             vented: s.vented,
-            ducted: s.ducted.unwrap_or(true),
+            duct: js::max(0.0, s.duct.unwrap_or(1.0)),
             mass_kg,
             face_area_m2,
             vane_area_m2,
@@ -213,8 +215,9 @@ impl IronDisc {
 }
 
 /// Steps one corner's iron disc over `dt`: as `brake_physics::step_brake_disc_thermal` (wear, glazing, pad
-/// friction), with this module's heat capacity and convection. `duct_share` is the car's duct share × the garage's
-/// duct setting (× `rearDuctShare` at the rear).
+/// friction), with this module's heat capacity and convection. `garage_duct` is the garage's duct setting for this
+/// axle; the car's own duct is the disc's `duct`. V4's iron discs read no `ductShare` or `rearDuctShare` (V3's, set
+/// against V3's disc model).
 #[allow(clippy::too_many_arguments)]
 pub fn step_iron_disc_v4(
     state: &mut BrakeDiscState,
@@ -224,7 +227,7 @@ pub fn step_iron_disc_v4(
     air_speed_ms: f64,
     ambient_c: f64,
     dt: f64,
-    duct_share: f64,
+    garage_duct: f64,
     wetness: f64,
     pad_curve: Option<BrakePadMuCurve<'_>>,
 ) {
@@ -239,7 +242,7 @@ pub fn step_iron_disc_v4(
     let disc_power_w = DISC_HEAT_SHARE * brake_power_w;
     let v = air_speed_ms.abs();
     let wet_spray = 1.0 + 0.38 * js::min(1.0, js::max(0.0, wetness));
-    let v_duct = if disc.ducted { js::max(0.0, duct_share) * v } else { 0.0 };
+    let v_duct = disc.duct * js::max(0.0, garage_duct) * v;
 
     let film_surf = 0.5 * (state.surface_temp_c + ambient_c);
     let film_core = 0.5 * (state.core_temp_c + ambient_c);
@@ -289,7 +292,7 @@ mod tests {
 
     #[test]
     fn a_solid_disc_weighs_its_ring() {
-        let s = IronDisc::new(&BrakeDiscSize { diameter_mm: 226.0, thickness_mm: 10.0, vented: false, ducted: Some(false) });
+        let s = IronDisc::new(&BrakeDiscSize { diameter_mm: 226.0, thickness_mm: 10.0, vented: false, duct: Some(0.0) });
         // 7200 × π/4 × (0.226² − 0.1356²) × 0.010
         assert!((s.mass_kg - 1.848).abs() < 0.01, "{}", s.mass_kg);
         assert_eq!(s.vane_area_m2, 0.0);

@@ -831,8 +831,11 @@ export interface BrakeDiscSize {
   thicknessMm: number;
   /** Internally vented (vanes between two friction rings) rather than one solid ring */
   vented: boolean;
-  /** A brake duct feeds this disc. Absent: true. A road car, a kart and a Formula Student car have none */
-  ducted?: boolean;
+  /**
+   * The air its brake duct delivers against a lossless ram duct's (0..1; 0: no duct, as on a road car, a kart or a
+   * Formula Student car). V4's iron discs read this, not `ductShare` / `rearDuctShare`. Absent: 1
+   */
+  duct?: number;
 }
 
 /** The discs' size, front and rear (`BrakesData.discGeometry`). */
@@ -877,19 +880,21 @@ export interface BrakesData {
   /**
    * The cooling air the rear discs get against the front's (0..1), on top of the garage's duct setting: rear ducts
    * blanked down on a car whose MGU-K takes most of the rear axle's braking, so the rear discs keep the heat of the
-   * little work left to them. Absent: 1, the front's airflow
+   * little work left to them. V4's iron discs don't read it (their duct is `discGeometry`'s). Absent: 1, the front's
+   * airflow
    */
   rearDuctShare?: number;
   /**
    * The cooling air both axles' discs get against the material's own ducts (0..1, on top of the garage's duct setting
    * and `rearDuctShare`): a car with smaller ducts than the ones the material's model is set for, so its discs run in
-   * the temperature range its pads are made for. Absent: 1
+   * the temperature range its pads are made for. V4's iron discs don't read it (their duct is `discGeometry`'s).
+   * Absent: 1
    */
   ductShare?: number;
   /**
    * The discs' size, front and rear, for V4's iron-disc heat model (V3 and the TS physics do not read it): its heat
-   * capacity, the convection off its faces and through its vanes, and whether a duct feeds it. Absent: a GT3's discs
-   * (390 × 36 mm front, 355 × 32 mm rear, both vented and ducted)
+   * capacity, the convection off its faces and through its vanes, and the air its duct delivers. Absent: a GT3's
+   * discs (390 × 36 mm front, 355 × 32 mm rear, both vented, each on a lossless ram duct)
    */
   discGeometry?: BrakeDiscGeometry;
   /**
