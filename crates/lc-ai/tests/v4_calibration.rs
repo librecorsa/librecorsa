@@ -463,10 +463,8 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 7] = [
+const TS_PARITY: [&str; 5] = [
     "mtr-496r",
-    "nissan-r33-jgtc",
-    "copa-montana",
     "audi-r8-hit",
     "nissan-gtr-gt1",
     "mx5-gt4",
@@ -535,11 +533,24 @@ fn every_car_runs_its_tyres_construction_on_v4() {
 }
 
 #[test]
-fn the_ligier_brakes_with_what_its_hardware_makes_on_v4_only() {
-    // 3.3 kNm at each front corner over the front's 0.57 share
-    assert_eq!(brake_torque_nm("ligier-jsp4"), Some(3300.0 / 0.57));
+fn the_r33_and_the_copa_brake_to_their_tyre_limit_on_v4_only() {
+    for (id, nm, share) in [("nissan-r33-jgtc", 6882.0, None), ("copa-montana", 4240.0, Some(0.635))] {
+        assert_eq!((brake_torque_nm(id), brake_front_share(id), ts_parity(id)), (Some(nm), share, false), "{id}");
+        let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
+        let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+        assert_eq!((c.brakes.max_torque_nm, c.brakes.front_bias), (nm, share.unwrap_or(plain.brakes.front_bias)), "{id}");
+        let j = lc_ai::v4_calibration::AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4).to_json();
+        assert_eq!((j["brakeTorqueNm"].as_f64(), j["brakeFrontShare"].as_f64()), (Some(nm), share), "{id}");
+        assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
+    }
+}
+
+#[test]
+fn the_ligier_brakes_sized_to_its_tyre_limit_on_v4_only() {
+    // Each axle's brakes reach its grip to the top speed, at the config's 0.57 front share
+    assert_eq!(brake_torque_nm("ligier-jsp4"), Some(4726.0));
     let (c, _) = spawned_config(SimWorld::on_flat_ground(), "ligier-jsp4");
-    assert_eq!(c.brakes.max_torque_nm, 3300.0 / 0.57);
+    assert_eq!(c.brakes.max_torque_nm, 4726.0);
     assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "ligier-jsp4"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
 

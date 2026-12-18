@@ -40,8 +40,10 @@
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
 //! | oreca-07 | config's | config's | 5500 | 3900 |
 //! | f1-2007 | config's | config's | 5000 | 4200 |
-//! | ligier-jsp4 | config's | config's | 5790 | 3045 |
-//! | nissan-r32-jtcc | config's | config's | 5000 | 2800 |
+//! | ligier-jsp4 | config's | config's | 4726 | 3045 |
+//! | nissan-r32-jtcc | config's | config's | 4313 | 2800 |
+//! | nissan-r33-jgtc | config's | config's | 6882 | 3500 |
+//! | copa-montana | config's | config's | 4240 | 2221 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR. The Oreca's is fitted to its lap ratio to the AMG instead (below).
@@ -209,8 +211,6 @@
 //! | Car | Lap V4/TS | Top speed V4, TS (km/h) | Real reference |
 //! |---|---|---|---|
 //! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
-//! | nissan-r33-jgtc | +0.21 % | 272.9, 273.0 | none |
-//! | copa-montana | +0.13 % | 243.7, 243.6 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
 //! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
@@ -220,6 +220,10 @@
 //! discs in both models and met it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best Porsche 963's lap,
 //! 1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same tool, it ran 1.038.
 //! No factor. It is off the list now that V4 runs its carbon discs ([`brake_disc_material`]).
+//!
+//! The R33 JGTC (+0.21 %, 272.9 against 273.0 km/h) and the Copa Montana (+0.13 %, 243.7 against 243.6) were checked
+//! the same way and are off the list now: their brakes are V4's own (**Grip and brakes**), the data's having stopped
+//! them on torque rather than grip.
 //!
 //! **Scirocco** (vw-scirocco-gtx; [`crank_torque_data`], [`tyre_size`], [`chassis_mass_kg`], [`drag_scale`]): the
 //! VW Scirocco 1.8 16V GTX of 08/85–12/88 at its maker's figures (ADAC Autokatalog,
@@ -570,23 +574,36 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // With its kit's load the config's 4200 Nm stopped it on torque from 250 km/h (4.72 g at full pedal); 5000 Nm
         // gives 4.92 g there, and more torque no more. Part of its fit (the module's **Aero kit**)
         "f1-2007" => Some(5000.0),
-        // What its hardware makes, 3.3 kNm at each front corner at full pedal, over the front's 0.57 share. Ligier gives
-        // 355 × 32 mm discs and 6-piston LMP3 calipers front and rear (technical sheet,
-        // https://ligierautomotive.com/en/vehicles/sports-prototypes/ligier-js-p4); the pistons aren't published, so a
-        // GT 6-piston's 30/34/38 mm (27.5 cm² a side) at 80 bar, a race pad's μ 0.5 on both faces, at 0.150 m (the
-        // disc's radius less half the pad): 2 × 0.5 × 8 MPa × 2.75e-3 m² × 0.150 m ≈ 3.3 kNm. The config's 3045 Nm
-        // (1.74 kNm a front corner) stopped it on torque, not grip, from 150 km/h
-        "ligier-jsp4" => Some(3300.0 / 0.57),
-        // What its Group A hardware makes, 3.5 kNm at each front corner at full pedal, over the config's 0.70 front share.
-        // FIA homologation 5405 (Nissan Skyline GT-R BNR32, Group A), extension 02/01 VO, art. 803, front type A: four
-        // pistons, 44.5 × 2 and 41.3 × 2 mm, on a 355.6 × 35.6 mm vented disc whose pads rub from 251.6 to 355.6 mm
-        // (https://historicdb.fia.com/taxonomy/term/1282). At the Ligier's 80 bar and a race pad's μ 0.5 on both faces, at
-        // the rubbing ring's mean radius 0.1518 m: 0.5 × 8 MPa × 57.9 cm² × 0.1518 m ≈ 3.5 kNm. The line pressure and the
-        // pad's μ are not the form's. The config's 2800 Nm (1.96 kNm a front corner) stopped it on torque at every speed
-        "nissan-r32-jtcc" => Some(3500.0 / 0.70),
+        // [derived: brakes sized to the tyre limit] for the four cars below, whose caliper bores, or the line pressure and
+        // pad μ that make bores a torque, are not published. Each axle's brakes reach that axle's grip at full
+        // pedal ("match the brake torque supplied by the system to the braking capacity of each axle", HP Academy,
+        // Brake System Design and Optimization, "Calculating braking capacity",
+        // https://hpacademy.com/courses/brake-system-design-and-optimization/calculating-braking-capacity; no margin
+        // over the match is published, so none): at every 10 km/h to the car's top speed, the wheel loads with the
+        // aero's, the load moved forward under braking m·a·h/L (the same course's brake-bias module), the tyre data's
+        // peak μ along the tyre at each wheel's load, times the wheel's loaded radius, over the axle's share of the
+        // torque; the largest over speeds and axles. The car's own data throughout, no table read.
+        //
+        // Ligier gives Brembo brakes, 355 × 32 mm discs and 6-piston LMP3 calipers front and rear (technical sheet,
+        // https://ligierautomotive.com/en/vehicles/sports-prototypes/ligier-js-p4) but no caliper model or bores, and no
+        // LMP3 of its era publishes them. At the config's 0.57 front share: 4726 Nm, set by the rear at 240 km/h
+        "ligier-jsp4" => Some(4726.0),
+        // The Group A hardware's bores and disc are published (FIA homologation 5405, Nissan Skyline GT-R BNR32,
+        // extension 02/01 VO, art. 803: front pistons 44.5 × 2 and 41.3 × 2 mm on a 355.6 × 35.6 mm vented disc,
+        // https://historicdb.fia.com/taxonomy/term/1282), but not the line pressure or the pad's μ that make them a
+        // torque (AP Racing's caliper data sheets rate a maximum working pressure, 130–200 bar, not an operating one).
+        // At the config's 0.70 front share: 4313 Nm, set by the rear at 280 km/h
+        "nissan-r32-jtcc" => Some(4313.0),
+        // No JGTC GT500 car of its time publishes its brakes (its data's 3500 Nm stopped it on torque, not grip, from
+        // 100 km/h). At the config's 0.59 front share: 6882 Nm, set by the front at 260 km/h
+        "nissan-r33-jgtc" => Some(6882.0),
+        // No Copa Montana or Stock Car Brasil brake data is published. At its V4 front share ([`brake_front_share`]):
+        // 4240 Nm, set by the rear at 220 km/h
+        "copa-montana" => Some(4240.0),
         _ => None,
     }
 }
+
 
 /// Car `car_id`'s disc and pad material on V4 (`brakes.discMaterial`), in place of its config's, which the TS model reads.
 #[must_use]
@@ -615,6 +632,13 @@ pub fn brake_front_share(car_id: &str) -> Option<f64> {
         // CG height / wheelbase × the deceleration, 0.5 + (h / 2.8 m) × 1.36 g = 0.66, at its braking at 15 m/s (1.36 g,
         // below where the wings add load, read from its V4 table). The config keeps the data's 0 for the TS model
         "zonda-c12r" => Some(0.66),
+        // [derived: ideal braking distribution] Its data's 79 % comes from the mod's line pressure and pistons (no Copa
+        // Montana brake data is published), and at 79 % the rears could reach their grip only with 7.4 kNm, the fronts
+        // locked long before. The front axle's share of the grip when both axles brake at their peak: the car's static
+        // axle loads, the load moved forward m·a·h/L (HP Academy, Brake System Design and Optimization, the brake-bias
+        // module), and the tyre data's peak μ along the tyre at each wheel's load, solved for the deceleration they
+        // give together: 63.5 % at 1.58 g
+        "copa-montana" => Some(0.635),
         _ => None,
     }
 }
@@ -947,8 +971,6 @@ pub fn ts_parity(car_id: &str) -> bool {
         physics_model(car_id),
         // TS parity, no real reference: this model's own check against the TS model, not a fit to the car
         "mtr-496r"
-            | "nissan-r33-jgtc"
-            | "copa-montana"
             | "audi-r8-hit"
             | "nissan-gtr-gt1"
             | "mx5-gt4"
