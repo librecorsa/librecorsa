@@ -342,8 +342,9 @@ impl AiDriverState {
     /// `drift` (m per m, + right), must turn at to stay on the outside of a bend that turns the way `bend` does (its
     /// sign): its offset outward, carried on by its drift and by the road bending away under it at a straight steer,
     /// held from [`ROAD_LOOK_MIN_M`] to [`ROAD_LOOK_M`] ahead inside the usable road (or its line, where that runs
-    /// outside it, or where it already is, further out than either).
-    fn road_hold_curvature(&self, t: &AiTrack, s: f64, lateral_m: f64, bend: f64, drift: f64) -> f64 {
+    /// outside it, or where it already is, further out than either). Without `with_bend` the road is taken as straight:
+    /// only its drift and the road's edges ahead count.
+    fn road_hold_curvature(&self, t: &AiTrack, s: f64, lateral_m: f64, bend: f64, drift: f64, with_bend: bool) -> f64 {
         let sigma = if bend > 0.0 { 1.0 } else { -1.0 };
         // Outward across the road (m): left in a right-hander, right in a left-hander
         let u0 = -sigma * lateral_m;
@@ -352,7 +353,7 @@ impl AiDriverState {
         let mut d = 0.0;
         while d < ROAD_LOOK_M {
             // The road's bend at the car's offset (a wider radius outside) turns the road away under it
-            let kb = sigma * t.at(&t.kappa, s + d);
+            let kb = if with_bend { sigma * t.at(&t.kappa, s + d) } else { 0.0 };
             du += kb / js::max(0.5, 1.0 + kb * u0) * ROAD_STEP_M;
             u += du * ROAD_STEP_M;
             d += ROAD_STEP_M;
@@ -596,13 +597,15 @@ impl AiDriverState {
                 })
             };
             let drift = (vx * t.at(&t.rx, p.s) + vz * t.at(&t.rz, p.s)) / js::max(1.0, speed);
-            // Only while it drifts further out, away from its line: one held steady out wide (the page's bias, a pass)
-            // follows its own target round a bend, and a turn read over 72 m at the road's bend from there is more
-            // than that target needs (an LC26 held 2.5 m left spun out of Spielberg's Turn 3 on it); and never while a
+            // Only while it drifts further out, away from its line, and with the road taken as straight (its own drift
+            // and the edges ahead): the road's bend is the pursuit's to follow, and a turn read over 72 m at the road's
+            // bend from where it is, is more than its target needs. With the bend, in 16 RISE races it steered 1 % of
+            // the time, 98 % on cars with no car within 15 m, 2-4 m wide in the middle of a bend, and clean passes fell
+            // 123 -> 116 (held 79 -> 68); an LC26 held 2.5 m left spun out of Spielberg's Turn 3 on it. Never while a
             // rear is past its peak: drifting out on a power slide, more turn feeds the slide
             let rears_hold = v.wheels[2..].iter().all(|q| q.slip_angle_rad.abs() < q.peak_slip_angle_rad);
             if off_line.abs() > ROAD_WIDE_M && off_line * drift < 0.0 && rears_hold && speed > ROAD_HOLD_STEER_MIN_MS && clear() {
-                let k_hold = self.road_hold_curvature(t, p.s, p.lateral_m, off_line, drift);
+                let k_hold = self.road_hold_curvature(t, p.s, p.lateral_m, off_line, drift, false);
                 // `kappa` is + left: back to a line on its right is a right turn (none needed: the pursuit's own)
                 if k_hold > 0.0 {
                     road_hold_k = k_hold;
@@ -714,7 +717,7 @@ impl AiDriverState {
                 // ... and the turn it must make to stay on the road at all: held out wide (a car alongside, a pass)
                 // it follows the road's own bend, tighter than a line that uses the road's width
                 let drift = (vx * t.at(&t.rx, p.s) + vz * t.at(&t.rz, p.s)) / js::max(1.0, speed);
-                let k_road = if off_line > ROAD_WIDE_M { self.road_hold_curvature(t, p.s, p.lateral_m, line_k, drift) } else { 0.0 };
+                let k_road = if off_line > ROAD_WIDE_M { self.road_hold_curvature(t, p.s, p.lateral_m, line_k, drift, true) } else { 0.0 };
                 let v_road = if k_road > 1e-4 { (js::max(0.5, a) / k_road).sqrt() } else { f64::INFINITY };
                 let v_turn = js::min(v_line, v_road);
                 if v_turn < v_target {
