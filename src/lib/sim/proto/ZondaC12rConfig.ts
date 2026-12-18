@@ -12,8 +12,9 @@
  * No hybrid, turbo, DRS, ABS (electronics.ini PRESENT 0) or traction control (none in the data). Double wishbones at
  * both ends with no heave springs, one dry tyre, and five aero elements: the body (no lift or drag: both its gains are
  * 0), a front and a rear wing, and two diffuser elements under the car that make most of its downforce. Half the
- * weight on each axle. The brakes work on the rear wheels alone: the data puts none of their torque on the front
- * (brakes.ini FRONT_SHARE 0) and its setup offers no adjuster (setup.ini is empty).
+ * weight on each axle. The data puts none of the brakes' torque on the front (brakes.ini FRONT_SHARE 0); the real car
+ * brakes on all four wheels, so the front share here is derived (see `brakes`). The setup offers no adjuster (setup.ini
+ * is empty).
  *
  * Not carried: the tyres' heat flow (this sim's own model; the data's grip doesn't change with temperature or wear
  * anyway), the fuel-economy hint and the AI's hints (ai.ini).
@@ -323,6 +324,13 @@ const FRONT_TARGET_HEIGHT = Number((FRONT_BODY_HEIGHT + FLOOR_Y).toFixed(4));
 const REAR_TARGET_HEIGHT = Number((REAR_BODY_HEIGHT + FLOOR_Y).toFixed(4));
 /** The body's pitch at rest (deg, + nose down) [derived] */
 const STATIC_RAKE_DEG = (Math.asin((REAR_TARGET_HEIGHT - FRONT_TARGET_HEIGHT) / WHEELBASE) * 180) / Math.PI;
+/** The slick's braking at 15 m/s, below where the wings add load (g) [derived: the car's V4 table] */
+const LOW_SPEED_BRAKE_G = 1.36;
+/**
+ * The front axle's share of the braking torque when both axles reach their grip together at [`LOW_SPEED_BRAKE_G`]:
+ * the static front share plus the load moved forward, CG height / wheelbase × g [derived, ideal braking distribution]
+ */
+const IDEAL_FRONT_BRAKE_SHARE = Number((FRONT_WEIGHT + (CG_HEIGHT / WHEELBASE) * LOW_SPEED_BRAKE_G).toFixed(2));
 
 // ---------------------------------------------------------------------------
 // Aero [spec aero.ini, the *.lut files]: each element's CHORD × SPAN, POSITION and ANGLE, its tables × CL_GAIN / CD_GAIN
@@ -691,12 +699,16 @@ export const ZONDA_C12R_CONFIG = {
     // Steel transaxle halfshafts with CV joints, as the 496R's [est]
     halfshaft: { stiffnessNmPerRad: 12_500, dampingNmsPerRad: 65 },
   },
-  // 5000 Nm at full pedal, all of it on the rear wheels [spec brakes.ini MAX_TORQUE, FRONT_SHARE 0]: the setup has no
-  // bias adjuster to move it (setup.ini is empty), so there is no bias to dial, as on the kart. A 5000 Nm handbrake
-  // [spec HANDBRAKE_TORQUE]. No [TEMPS_*] in the data: the pads grip the same at every temperature. Iron discs [est]
+  // 5000 Nm per wheel at full pedal [spec brakes.ini MAX_TORQUE]. The data puts all of it on the rear (FRONT_SHARE 0),
+  // but the real car brakes on all four wheels: Brembo ventilated discs, 355 front and 335 rear, a four-piston caliper
+  // on each [spec Pagani's Zonda C12-S data]. Its bias isn't published, so the front share is the ideal braking
+  // distribution at the car's tyre-limited low-speed braking, static front share + CG height / wheelbase × deceleration
+  // in g [derived]. The setup has no bias adjuster (setup.ini is empty). A 5000 Nm handbrake [spec HANDBRAKE_TORQUE].
+  // No [TEMPS_*] in the data: the pads grip the same at every temperature. Iron discs [est: Pagani names no material;
+  // carbon-ceramic came with the Zonda F]
   brakes: {
     maxTorqueNm: 5000,
-    front_bias: 0,
+    front_bias: IDEAL_FRONT_BRAKE_SHARE,
     handbrakeTorqueNm: 5000,
     // No adjuster: the step a dialled bias would take [est as the kart's]
     ebbStep: 0.01,
