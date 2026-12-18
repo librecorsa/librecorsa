@@ -10,7 +10,8 @@
 //!
 //! Here: one incident per contact episode on the standing start, and a 10-car race of 4 laps with a handful of
 //! episodes and no puncture (this model's own bounds). How many episodes the drivers' own racecraft has on a 20-car
-//! standing start swings from 3 to 28 over reaction-time seeds; its bound comes with its follow rule.
+//! standing start swings over reaction-time seeds (3 to 28 before revision 5, 0 to 13 on its seeds 0..=12); its bound
+//! comes with its follow rule.
 //!
 //! The circuit's files are not in git (as `ai_autonomous_race`'s): without them the tests are skipped with a note,
 //! unless `LC_TRACK_REQUIRE_ISTANBUL=1`.
@@ -69,8 +70,13 @@ struct Outcome {
     laps: Vec<u32>,
 }
 
-/// `n` AMG GT3s from the grid, standing, for `seconds` after lights-out.
-fn race(f: &[Vec<u8>; 3], n: usize, seconds: f64) -> Outcome {
+/// The twenty-car start's reaction-time seed. Chosen at revision 5, whose start on seed 0 has no contact: this test
+/// needs contact to exercise the incident log, so it takes the first seed with at least three contact episodes. A
+/// future revision with a clean start on this seed should pick another one, never weaken the assertions.
+const CONTACT_REACTION_SEED: usize = 1;
+
+/// `n` AMG GT3s from the grid, standing, for `seconds` after lights-out, the drivers' reactions from `seed`.
+fn race(f: &[Vec<u8>; 3], n: usize, seconds: f64, seed: usize) -> Outcome {
     let td: Value = serde_json::from_slice(&f[2]).unwrap();
     let mut w = SimWorld::on_flat_ground();
     w.load_track_lctg(&f[0]).unwrap();
@@ -96,7 +102,7 @@ fn race(f: &[Vec<u8>; 3], n: usize, seconds: f64) -> Outcome {
     // Lights out: each driver's reaction, 0.15..0.39 s
     for i in 0..n {
         #[allow(clippy::cast_possible_truncation)]
-        w.set_car_hold(i, 0, 75 + ((i * 37) % 13) as u32 * 10).unwrap();
+        w.set_car_hold(i, 0, 75 + ((i * 37 + seed * 11) % 13) as u32 * 10).unwrap();
     }
     let t0 = w.steps();
     let mut seen = 0u64;
@@ -144,7 +150,7 @@ fn report(what: &str, o: &Outcome) {
 #[test]
 fn twenty_gt3s_from_a_standing_start_log_one_incident_per_contact() {
     let Some(f) = files() else { return };
-    let o = race(&f, 20, 60.0);
+    let o = race(&f, 20, 60.0, CONTACT_REACTION_SEED);
     report("20 cars, 60 s", &o);
     assert!(!o.episodes.is_empty(), "a start with contact in it");
     assert_eq!(o.logged, o.episodes.len() as u64, "one incident logged per contact episode");
@@ -155,7 +161,7 @@ fn twenty_gt3s_from_a_standing_start_log_one_incident_per_contact() {
 fn a_ten_car_race_of_four_laps_runs_clean() {
     let Some(f) = files() else { return };
     // Four laps of about 2:30 from the grid and the start
-    let o = race(&f, 10, 4.0 * 150.0 + 30.0);
+    let o = race(&f, 10, 4.0 * 150.0 + 30.0, 0);
     report("10 cars, 4 laps", &o);
     assert!(o.episodes.len() <= 4, "{} contact episodes", o.episodes.len());
     assert!(o.punctured.is_empty() && o.retired.is_empty());
