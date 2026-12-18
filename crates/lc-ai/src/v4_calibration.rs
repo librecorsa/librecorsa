@@ -69,6 +69,7 @@
 //! | liana | 1130 | 1250 |
 //! | vw-scirocco-gtx | 963 | 1020 |
 //! | cat04 | 304 | 319 |
+//! | porsche-934-rsr | 1195 | 1165 |
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
@@ -213,7 +214,6 @@
 //! | vanwall-680 | +0.49 % | 340.9, 340.8 | WEC Sebring 2023, met |
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
 //! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
-//! | porsche-934-rsr | −0.18 % | 305.3, 305.3 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
 //! The one with a reference, the Vanwall 680, meets it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best
@@ -601,6 +601,10 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
         // ETSEIB Motorsport's 2011 CAT04 weighed 297 kg with a 68 kg driver (Formula Student Germany, team page, the
         // 2011 table, https://www.formulastudent.de/teams/fsc/details/tid/158), so 229 kg, and a 75 kg driver
         "cat04" => Some(229.0 + 75.0),
+        // Group 4's minimum for the 934, 1120 kg (Porsche Newsroom, "Porsche and turbo technology in motorsport",
+        // https://newsroom.porsche.com/en/press-kits/50-years-porsche-turbo/Porsche-and-turbo-technology-in-motorsport--from-pioneer-to-world-champion.html),
+        // and a 75 kg driver; the config's 1165 is 30 kg under it
+        "porsche-934-rsr" => Some(1120.0 + 75.0),
         _ => None,
     }
 }
@@ -900,7 +904,6 @@ pub fn ts_parity(car_id: &str) -> bool {
             | "audi-r8-hit"
             | "nissan-gtr-gt1"
             | "mx5-gt4"
-            | "porsche-934-rsr"
             | "f12026-car"
             // TS parity, and its real reference (WEC Sebring 2023 qualifying) met
             | "vanwall-680"

@@ -463,14 +463,13 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 9] = [
+const TS_PARITY: [&str; 8] = [
     "mtr-496r",
     "nissan-r33-jgtc",
     "copa-montana",
     "audi-r8-hit",
     "nissan-gtr-gt1",
     "mx5-gt4",
-    "porsche-934-rsr",
     "f12026-car",
     "vanwall-680",
 ];
@@ -595,6 +594,17 @@ fn the_oreca_and_the_kart_roll_on_their_real_tyre_sizes_on_v4_only() {
         assert!(j.contains(r#""tyreSize""#), "{id}: {j}");
         assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
     }
+}
+
+#[test]
+fn the_934_weighs_its_group_4_minimum_with_a_driver_on_v4_only() {
+    assert_eq!((chassis_mass_kg("porsche-934-rsr"), ts_parity("porsche-934-rsr")), (Some(1195.0), false));
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), "porsche-934-rsr");
+    let m = 1195.0 / plain.chassis.total_mass_kg;
+    assert_eq!(c.chassis.total_mass_kg, 1195.0);
+    assert_eq!([c.chassis.inertia.pitch, c.chassis.inertia.roll, c.chassis.inertia.yaw], [plain.chassis.inertia.pitch * m, plain.chassis.inertia.roll * m, plain.chassis.inertia.yaw * m]);
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "porsche-934-rsr"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
 
 #[test]
