@@ -508,6 +508,7 @@ impl SimWorld {
                 d.gives_up_closed_passes = v4;
                 d.follows_into_its_lane = v4;
                 d.slows_for_its_line = v4;
+                d.abs_when_held = v4;
             }
         }
     }

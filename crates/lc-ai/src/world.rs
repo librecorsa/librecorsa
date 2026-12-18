@@ -53,7 +53,7 @@ pub use snapshot::{MAX_SNAPSHOT_SLOTS, SnapshotRing};
 
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
-use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
+use crate::control::{AiCarControl, AiControlCarState, AiControlMode, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
 use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::energy_rules::{EnergyButtons, EnergyRules, Lines, RaceControl, judge};
@@ -383,7 +383,17 @@ impl CarSlot {
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);
             ai_energy = Some((out.speed_cap_ms, skill));
             if !out.autopilot {
-                vin = VehicleInputs { throttle: out.inputs.throttle, brake: out.inputs.brake, steer: out.inputs.analog_steer, ..VehicleInputs::default() };
+                // Startled, its pedals held as they were for its reaction time: its ABS still works the brake. Spinning
+                // or stopped, both feet in, locked: a spinning car sliding on locked wheels goes straight on, and one
+                // whose ABS let its wheels roll kept turning (RISE, seed 8: 5.9 m past the edge at lap m 572)
+                let brake_wheel_scale = if ctl.mode == AiControlMode::Startled { self.driver.as_mut().and_then(|d| d.held_abs(&self.vehicle, FIXED_DT)) } else { None };
+                vin = VehicleInputs {
+                    throttle: out.inputs.throttle,
+                    brake: out.inputs.brake,
+                    brake_wheel_scale,
+                    steer: out.inputs.analog_steer,
+                    ..VehicleInputs::default()
+                };
             } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
                 vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, crate::js::min(out.speed_cap_ms, field_cap), FIXED_DT);
                 vin.drs = Some(ai_flap_press(&self.vehicle, &vin));
