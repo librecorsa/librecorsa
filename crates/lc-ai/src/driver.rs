@@ -83,6 +83,12 @@ const ROAD_WIDE_M: f64 = 2.0;
 const ROAD_LOOK_MIN_M: f64 = 16.0;
 const ROAD_LOOK_M: f64 = 72.0;
 const ROAD_STEP_M: f64 = 4.0;
+/// Above this speed (m/s) a V4 driver held wide steers at least the turn that keeps it on the road (this model's own:
+/// slower, the pursuit's own look-ahead is short and that look, 16-72 m ahead, is seconds away; off the grid it steered
+/// cars side by side into each other).
+const ROAD_HOLD_STEER_MIN_MS: f64 = 20.0;
+/// ... and only with no car between it and its line from just behind to this far ahead (m; this model's own).
+const ROAD_HOLD_CLEAR_AHEAD_M: f64 = 30.0;
 /// The least share of its braking a driver slowing for its line keeps when its turn takes all its grip (this model's
 /// own).
 const LINE_BRAKE_MIN_SHARE: f64 = 0.25;
@@ -570,6 +576,40 @@ impl AiDriverState {
             self.track_i = js::clamp(self.track_i + TRACK_KI * err_left * dt, -TRACK_I_MAX_MS2, TRACK_I_MAX_MS2);
             kappa += self.track_i / js::max(100.0, speed * speed);
         }
+        // The turn (1/m) that keeps it on the road, when it needs one (below)
+        let mut road_hold_k = 0.0;
+        if self.slows_for_its_line {
+            // V4, more than [`ROAD_WIDE_M`] wide of its plan's own line (the page's bias or not: a bias may be what
+            // carried it there) and drifting at the road's edge: it turns back at least as tight as it must to stay on
+            // the road. From wide the pursuit aims far ahead, and its gentle arc toward that point can cross an edge
+            // on the way: at RISE a car let out wide of the lap m 440-570 right-hander drifted left at 4 m/s, steered
+            // 0.04 and crossed the edge by 1.2-1.4 m where the road narrows into the next bend. Never across a car on
+            // the road between it and its line from just behind to [`ROAD_HOLD_CLEAR_AHEAD_M`] ahead: there the line
+            // guard slows it, as before
+            let line_here = sample_grid(&plan.n, p.s, plan.ds) + self.cfg.line_offset_m;
+            let off_line = line_here - p.lateral_m;
+            let (a, b) = if off_line > 0.0 { (p.lateral_m, line_here) } else { (line_here, p.lateral_m) };
+            let clear = || {
+                !cars.iter().enumerate().any(|(j, o)| {
+                    let d = t.delta_s(p.s, o.s);
+                    j != me && d > -LANE_CLEAR_BEHIND_M && d < ROAD_HOLD_CLEAR_AHEAD_M && o.lateral_m > a - LANE_OVERLAP_M && o.lateral_m < b + LANE_OVERLAP_M
+                })
+            };
+            let drift = (vx * t.at(&t.rx, p.s) + vz * t.at(&t.rz, p.s)) / js::max(1.0, speed);
+            // Only while it drifts further out, away from its line: one held steady out wide (the page's bias, a pass)
+            // follows its own target round a bend, and a turn read over 72 m at the road's bend from there is more
+            // than that target needs (an LC26 held 2.5 m left spun out of Spielberg's Turn 3 on it); and never while a
+            // rear is past its peak: drifting out on a power slide, more turn feeds the slide
+            let rears_hold = v.wheels[2..].iter().all(|q| q.slip_angle_rad.abs() < q.peak_slip_angle_rad);
+            if off_line.abs() > ROAD_WIDE_M && off_line * drift < 0.0 && rears_hold && speed > ROAD_HOLD_STEER_MIN_MS && clear() {
+                let k_hold = self.road_hold_curvature(t, p.s, p.lateral_m, off_line, drift);
+                // `kappa` is + left: back to a line on its right is a right turn (none needed: the pursuit's own)
+                if k_hold > 0.0 {
+                    road_hold_k = k_hold;
+                    kappa = if off_line > 0.0 { js::min(kappa, -k_hold) } else { js::max(kappa, k_hold) };
+                }
+            }
+        }
         let yaw_err = speed * kappa - yaw_rate;
         let k_yaw = v.wheelbase_m / js::max(10.0, speed);
         let k_yaw_p = 0.5 + 3.0 * js::clamp((speed - 65.0) / 30.0, 0.0, 1.0);
@@ -692,7 +732,8 @@ impl AiDriverState {
                         } else {
                             0.0
                         };
-                        let pull = js::min(1.0, js::max(need, speed * v.angular_velocity.y.abs() / a));
+                        // (and the turn it must make to stay on the road at all, above, which its braking must leave it)
+                        let pull = js::min(1.0, js::max(js::max(need, speed * speed * road_hold_k / js::max(0.5, a)), speed * v.angular_velocity.y.abs() / a));
                         line_brake_cap = js::max(LINE_BRAKE_MIN_SHARE, (1.0 - pull * pull).sqrt());
                     }
                 }
