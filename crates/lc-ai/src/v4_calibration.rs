@@ -218,7 +218,8 @@
 //! The one with a reference, the Vanwall 680 (+0.49 %, 340.9 against 340.8 km/h), was checked the same way on steel
 //! discs in both models and met it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best Porsche 963's lap,
 //! 1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same tool, it ran 1.038.
-//! No factor. It is off the list now that V4 runs its carbon discs ([`brake_disc_material`]).
+//! No factor. It is off the list now that V4 runs its carbon discs ([`brake_disc_material`]); re-checked on them in the
+//! same tool (18 Dec 2026), it runs 1.037 (107.608 s against the LC-LMDh's 103.735 s), still inside the real 1.020–1.041.
 //!
 //! The R33 JGTC (+0.21 %, 272.9 against 273.0 km/h) was checked the same way and is off the list now: its brakes are V4's
 //! own (**Grip and brakes**), the data's having stopped it on torque rather than grip. So are the Copa Montana (+0.13 %,
