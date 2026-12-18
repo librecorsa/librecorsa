@@ -3,8 +3,11 @@
 //! Through Spielberg's Turn 1 the open-wheel line (`ro`) cuts the corner: at lap m 325-330 the centre bends at
 //! R 20 m, so 1.97 rad/s at the LC26's 39 m/s, while the car on its line turned at 0.36 rad/s. On c328f5eb0 that read
 //! as 1.6 rad/s of slide, the control's spin limit: a lone LC26 braked to a stop on the run-off every lap and lost
-//! ~17 s of it. Held further than the driver's `ROAD_WIDE_M` (2 m) off its line, the control reads the road's bend as
-//! before; a V3 car always does.
+//! ~17 s of it. The control now reads the slide against whichever of the two bends, its line's or the road's, is
+//! nearer the car's own turn; a V3 car reads the road's alone. Read against its line within 2 m of it and the road's
+//! further off, an LC26 held 2.5 m left of its line by the page ran the last corner (lap m 3868-3873) near the road's
+//! centre at -0.05 to 0.23 rad/s against the centre's 1.64-1.82, and was read as a spin twice in two laps; one held
+//! 3.5 m right at plan grip 1.0 followed the road's bend along the edge at Turn 1, 1.7 rad/s past its line's.
 //!
 //! The circuit's files are not in git (as RISE's, `v4_rise_lap_one`): `LC_TRACK_ORACLE_DIR` (default
 //! `target/lc-track-oracle`) holds `spielberg.{lctg,lctw,track_data.json}` (the colliders `gen_collider.mts` writes and
@@ -14,8 +17,9 @@
 
 use std::path::{Path, PathBuf};
 
-use lc_ai::SimWorld;
 use lc_ai::control::AiControlMode;
+use lc_ai::world::FieldTargets;
+use lc_ai::{MAX_GRID_CARS, SimWorld};
 use lc_ai::spline::{circuit_air_density_at, sample_grid};
 use lc_sim::abi::SAB_TOTAL_BYTES;
 use serde_json::Value;
@@ -37,6 +41,8 @@ const T1: (f64, f64) = (250.0, 450.0);
 /// How far off its line the car may be through Turn 1 (m): the driver's own `ROAD_WIDE_M`, where it stops following
 /// its line's bend.
 const OFF_LINE_MAX_M: f64 = 2.0;
+/// The last corner: the stretch watched with the car held off its line, lap m.
+const LAST_CORNER: (f64, f64) = (3840.0, 3900.0);
 
 fn dir(var: &str, default: &str) -> PathBuf {
     std::env::var_os(var).map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/")).join(default), PathBuf::from)
@@ -146,6 +152,40 @@ fn a_lone_lc26_on_its_line_through_spielbergs_turn_one_is_not_read_as_a_spin() {
     for (lap, (gap, s)) in off.iter().enumerate() {
         assert!(*gap <= OFF_LINE_MAX_M, "lap {lap}: {gap:.2} m off its line at lap m {s:.0} through Turn 1");
     }
+}
+
+/// Held off its line by the page (2.5 m left, as race control or a pass may hold it), the car runs the last corner
+/// (lap m 3840-3900) near the road's centre, turning far less than the centre's bend, as its line does: not a spin.
+#[test]
+fn a_lone_lc26_held_wide_of_its_line_through_spielbergs_last_corner_is_not_read_as_a_spin() {
+    let Some((f, cfg)) = files() else { return };
+    let mut w = lc26_on_pole(&f, &cfg);
+    w.set_page_racecraft(0, true).unwrap();
+    let mut held = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [f32::NAN; MAX_GRID_CARS] };
+    held.line_bias_m[0] = -2.5;
+    w.apply_field_command(&held);
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    lights_out(&mut w, &mut sab);
+    let mut spun = None;
+    let mut wide = f64::INFINITY;
+    // Lap 0 from the grid to the line (at most 150 s)
+    for _ in 0..7500 {
+        w.step_sab_image(&mut sab, 10).unwrap();
+        let (laps, r) = (w.cars()[0].lap.laps, w.cars()[0].road);
+        if spun.is_none() && spinning(&w) {
+            spun = Some((laps, r.s_m, w.cars()[0].vehicle.speed_ms()));
+        }
+        if laps == 0 && r.s_m >= LAST_CORNER.0 && r.s_m <= LAST_CORNER.1 {
+            wide = wide.min(off_line(&w));
+        }
+        if laps >= 1 && r.s_m > 50.0 {
+            break;
+        }
+    }
+    eprintln!("held 2.5 m left: spin (lap, lap m, m/s) {spun:?}; nearest its line through the last corner {wide:.2} m");
+    assert!(w.cars()[0].lap.laps >= 1, "the car never finished lap 0");
+    assert!(wide > 2.0 && wide.is_finite(), "not held off its line through the last corner ({wide:.2} m at least)");
+    assert!(spun.is_none(), "the control read a spin (lap, lap m, m/s) {spun:?}");
 }
 
 /// A car that really rotates is still read as a spin on its line: the same LC26 on the run to Turn 1, kicked to
