@@ -41,6 +41,7 @@
 //! | oreca-07 | config's | config's | 5500 | 3900 |
 //! | f1-2007 | config's | config's | 5000 | 4200 |
 //! | ligier-jsp4 | config's | config's | 5790 | 3045 |
+//! | nissan-r32-jtcc | config's | config's | 5000 | 2800 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR. The Oreca's is fitted to its lap ratio to the AMG instead (below).
@@ -567,6 +568,13 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // disc's radius less half the pad): 2 × 0.5 × 8 MPa × 2.75e-3 m² × 0.150 m ≈ 3.3 kNm. The config's 3045 Nm
         // (1.74 kNm a front corner) stopped it on torque, not grip, from 150 km/h
         "ligier-jsp4" => Some(3300.0 / 0.57),
+        // What its Group A hardware makes, 3.5 kNm at each front corner at full pedal, over the config's 0.70 front share.
+        // FIA homologation 5405 (Nissan Skyline GT-R BNR32, Group A), extension 02/01 VO, art. 803, front type A: four
+        // pistons, 44.5 × 2 and 41.3 × 2 mm, on a 355.6 × 35.6 mm vented disc whose pads rub from 251.6 to 355.6 mm
+        // (https://historicdb.fia.com/taxonomy/term/1282). At the Ligier's 80 bar and a race pad's μ 0.5 on both faces, at
+        // the rubbing ring's mean radius 0.1518 m: 0.5 × 8 MPa × 57.9 cm² × 0.1518 m ≈ 3.5 kNm. The line pressure and the
+        // pad's μ are not the form's. The config's 2800 Nm (1.96 kNm a front corner) stopped it on torque at every speed
+        "nissan-r32-jtcc" => Some(3500.0 / 0.70),
         _ => None,
     }
 }
