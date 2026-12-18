@@ -184,6 +184,12 @@ const F_ABS_VENT_DUTY: f64 = 0.16;
 const F_ABS_VENT_DEPTH_DRY: f64 = 0.52;
 const F_ABS_ANTICIPATION_DRY: f64 = 0.82;
 const F_ABS_ANTICIPATION_WET: f64 = 1.0;
+/// A car's own ABS on V4: the V4 valve's shallow vent and deceleration gate ([`NF_ABS_V4`]'s), in place of V3's
+/// 0.52-deep vent and ungated deceleration. On V4's tyre the V3 cycle cut the pressure while the wheels were well short
+/// of their target, from the wheel's own speed changes and the vent: it stopped the BMW M6 GT3 6.6 % short of its best
+/// constant pedal from 60 km/h (the car check, check 3). V3 keeps its cycle.
+const F_ABS_V4_VENT_DEPTH_DRY: f64 = NF_ABS_V4.vent_depth;
+const F_ABS_V4_DECEL_GATE_SHARE: Option<f64> = NF_ABS_V4.decel_gate_share;
 /// `DEFAULT_FRICTION_LIMIT_ANGLE_DEG`.
 const DEFAULT_FRICTION_LIMIT_ANGLE_DEG: f64 = 7.5;
 
@@ -1687,7 +1693,8 @@ impl DriverAids {
         let abs_wet_blend = js::clamp(js::max(v.wetness, v.water_mm / 1.0), 0.0, 1.0);
         let min_front_grip = js::min(w[0].grip_state, w[1].grip_state);
         let factory_low_grip_blend = js::max(abs_wet_blend, js::clamp((0.95 - min_front_grip) / 0.08, 0.0, 1.0));
-        let nf = if v.model == PhysicsModel::V4 { &NF_ABS_V4 } else { &NF_ABS_V3 };
+        let v4 = v.model == PhysicsModel::V4;
+        let nf = if v4 { &NF_ABS_V4 } else { &NF_ABS_V3 };
         let abs_map = (li > 0).then(|| {
             let base_share = ABS_LEVEL_PEAK_SHARE[li - 1];
             let share = if factory_abs { base_share } else { nf.peak_share[li - 1] + (base_share - nf.peak_share[li - 1]) * abs_wet_blend };
@@ -1713,7 +1720,7 @@ impl DriverAids {
                 ctl.abs_anticipation_s * (NF_ABS_ANTICIPATION_DRY + (NF_ABS_ANTICIPATION_WET - NF_ABS_ANTICIPATION_DRY) * wet_blend)
             };
             let (pulse_hz, vent_duty, vent_depth_dry) =
-                if factory_abs { (F_ABS_PULSE_HZ, F_ABS_VENT_DUTY, F_ABS_VENT_DEPTH_DRY) } else { (NF_ABS_PULSE_HZ, NF_ABS_VENT_DUTY, nf.vent_depth) };
+                if factory_abs { (F_ABS_PULSE_HZ, F_ABS_VENT_DUTY, if v4 { F_ABS_V4_VENT_DEPTH_DRY } else { F_ABS_VENT_DEPTH_DRY }) } else { (NF_ABS_PULSE_HZ, NF_ABS_VENT_DUTY, nf.vent_depth) };
             let vent_depth = vent_depth_dry * (1.0 - wet_blend);
             let in_vent_window = pulse_hz > 0.0 && vent_depth > 0.0 && self.abs_cut < 0.995 && self.abs_pulse_phase < vent_duty;
             let mut min_cut = 1.0;
@@ -1748,7 +1755,7 @@ impl DriverAids {
                         abs_anticipation_s: anticipation,
                         h,
                         hold_band_share: None,
-                        decel_gate_share: if factory_abs { None } else { nf.decel_gate_share },
+                        decel_gate_share: if !factory_abs { nf.decel_gate_share } else if v4 { F_ABS_V4_DECEL_GATE_SHARE } else { None },
                     },
                     &mut step_out,
                 );
