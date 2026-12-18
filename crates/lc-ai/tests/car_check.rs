@@ -30,7 +30,9 @@
 //! when it fails. `LC_CAR_CHECK_JSON=<path>` writes the same as JSON. Any `FAIL` fails the test (a non-zero exit).
 //!
 //! **Parameters** (environment): `LC_CAR_CHECK_ABS_PCT` (5: how far below the best constant pedal the player's ABS may
-//! stop; the AI's ABS is `INFO` until its own bound lands), `LC_CAR_CHECK_TORQUE_KMH` (150: a full-pedal stop may be
+//! stop; the AI's ABS is `INFO` until its own bound lands), `LC_CAR_CHECK_FACTORY_ABS` (1 or 0: whether the real car has
+//! ABS, for a car not in the page's `FACTORY_PRO_DIALS`; check 3 runs the car's own ABS, or the game's added one on a
+//! car without), `LC_CAR_CHECK_TORQUE_KMH` (150: a full-pedal stop may be
 //! limited by brake torque rather than grip only above this speed), `LC_CAR_CHECK_DRIFT_PCT` (2: lap 3 against lap 1 on
 //! the ring), `LC_CAR_CHECK_LAPS` (3), `LC_CAR_CHECK_LINE` (`roGt3` or `ro`; default: `roGt3` where the circuit has it),
 //! `LC_CAR_CHECK_BRAKE_TEMP_PCT` (3: how far the table's braking read may fall with the discs at their lap temperature).
@@ -377,6 +379,30 @@ fn table_brake_read(car: &Car, v: f64, discs: Option<[f64; 2]>) -> f64 {
 
 /// The driver layer without ABS (the semi-pro preset's TC, ABS off): the player's constant-pedal stops.
 const NO_ABS: &str = r#"{"enabled": true, "tc_level": 3, "tc2_level": 4, "abs_level": 0}"#;
+/// The semi-pro preset on a car with no ABS of its own: the game's added ABS at the same level, as the page runs it
+/// (`F12026CarSim.electronicAids`: no factory ABS when the car's Pro dial is 0).
+const SEMI_PRO_ADDED_ABS: &str = r#"{"enabled": true, "tc_level": 3, "tc2_level": 4, "abs_level": 3, "is_non_factory_abs": true}"#;
+
+/// Whether the real car has ABS: its factory Pro ABS dial over 0, read from the page's table (`FACTORY_PRO_DIALS` in
+/// `src/lib/sim/effective-assists.ts`, which `scripts/verify/verify-assist-enforcement.ts` holds to every car's
+/// profile), or `LC_CAR_CHECK_FACTORY_ABS` (1 or 0) for a car not in it. `None`: not known.
+fn factory_abs(car: &Car) -> Option<bool> {
+    if let Ok(s) = std::env::var("LC_CAR_CHECK_FACTORY_ABS") {
+        return Some(s.trim() != "0");
+    }
+    let id = car.id.as_deref()?;
+    let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/sim/effective-assists.ts")).ok()?;
+    let block = ts.split("FACTORY_PRO_DIALS").nth(1)?.split("\n};").next()?;
+    block.lines().find_map(|line| {
+        let (key, rest) = line.trim().split_once(':')?;
+        if key.trim_matches('"') != id {
+            return None;
+        }
+        let level = rest.split("absLevel:").nth(1)?.trim_start();
+        let digits: String = level.chars().take_while(char::is_ascii_digit).collect();
+        Some(digits.parse::<u32>().ok()? > 0)
+    })
+}
 
 /// A stop from `v` through the player's driver layer `aids` at a constant `pedal`, settled 1 s at `v` first: the mean
 /// deceleration (g) from 0.15 s to 0.5 s and the deepest lock of any wheel (slip ratio over the tyre's peak) meanwhile.
@@ -1094,11 +1120,18 @@ fn car_check() {
     );
 
     // 3. The same stops through the player's ABS and the AI's, against the best constant pedal
+    //    The ABS a player has on this car: its own, or (the real car has none) the game's added one
     let abs_pct = env_f("LC_CAR_CHECK_ABS_PCT", 5.0);
+    let own_abs = factory_abs(&car);
+    let (player_abs, abs_kind) = match own_abs {
+        Some(true) => (SEMI_PRO, "the car's own ABS"),
+        Some(false) => (SEMI_PRO_ADDED_ABS, "the added ABS: the real car has none"),
+        None => (SEMI_PRO, "the car's own ABS: factory ABS not known, set LC_CAR_CHECK_FACTORY_ABS"),
+    };
     let (mut p_worst, mut a_worst) = ((0.0, f64::INFINITY), (0.0, f64::INFINITY));
     let mut psum = Vec::new();
     for (k, &kmh) in speeds.iter().enumerate() {
-        let p = stop_player(&car, kmh / 3.6, 1.0, SEMI_PRO).0 / best_const[k].1;
+        let p = stop_player(&car, kmh / 3.6, 1.0, player_abs).0 / best_const[k].1;
         let a = stop_ai_abs(&car, kmh / 3.6) / best_const[k].0;
         psum.push(format!("{kmh:.0}: player {:+.1} % AI {:+.1} %", (p - 1.0) * 100.0, (a - 1.0) * 100.0));
         if p < p_worst.1 {
@@ -1112,7 +1145,7 @@ fn car_check() {
         3,
         "player ABS vs best constant pedal",
         p_worst.1 >= 1.0 - abs_pct / 100.0,
-        format!("worst {:+.1} % at {:.0} km/h", (p_worst.1 - 1.0) * 100.0, p_worst.0),
+        format!("worst {:+.1} % at {:.0} km/h ({abs_kind})", (p_worst.1 - 1.0) * 100.0, p_worst.0),
         format!("≥ −{abs_pct} % (LC_CAR_CHECK_ABS_PCT)"),
         "the ABS releases too much or too late for this tyre's peak slip",
     );
