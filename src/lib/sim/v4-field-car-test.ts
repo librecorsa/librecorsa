@@ -392,5 +392,37 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   given = null;
 }
 
+// 14. The drawn lead is the car's own (finding 4, measured at 60 Hz with 20 cars: one frame whose poses no car took
+// drew the whole field ~0.7 m back, at the field's lead of poses newer than the ones they had). A car takes the field's
+// lead with a pose, carries it on by the frame's time without one, and turns its drawn heading by its pose's yaw rate
+// over it, as the player's V4 car is drawn
+{
+  const lc = V4FieldCar.of(createLc26Sim(track, null), 5, port);
+  lc.resetToStartGrid(false, 3, 12, true);
+  const mport = port as { leadS: number };
+  given = pose;
+  poseAt(800, 0, 50);
+  pose.yawRate = 0.5;
+  mport.leadS = 0.012;
+  lc.step(DT, NO_INPUT);
+  check("14. with a pose: the field's lead", Math.abs(lc.renderLeadS - 0.012) < 1e-12, `${lc.renderLeadS}`);
+  check("14. its heading turned by the pose's yaw rate over it", Math.abs(lc.renderYawLeadRad - 0.006) < 1e-12, `${lc.renderYawLeadRad}`);
+  // A frame without its pose, while the field's lead moved to a newer pose's
+  given = null;
+  mport.leadS = 0.004;
+  lc.step(DT, NO_INPUT);
+  check("14. without one: its own lead carried on by the frame (not the field's)", Math.abs(lc.renderLeadS - (0.012 + DT)) < 1e-12, `${lc.renderLeadS}`);
+  for (let i = 0; i < 10; i++) lc.step(DT, NO_INPUT);
+  check("14. capped at 50 ms ahead of the pose it has", Math.abs(lc.renderLeadS - 0.05) < 1e-12, `${lc.renderLeadS}`);
+  given = pose;
+  lc.step(DT, NO_INPUT);
+  check("14. the next pose: the field's lead again", Math.abs(lc.renderLeadS - 0.004) < 1e-12, `${lc.renderLeadS}`);
+  lc.teleportToDistance(1200, 20);
+  check("14. a placement draws it at the pose (no lead)", lc.renderLeadS === 0 && lc.renderYawLeadRad === 0);
+  mport.leadS = 0.012;
+  pose.yawRate = 0;
+  given = null;
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field car checks passed.`);
 process.exit(failures ? 1 : 0);

@@ -159,6 +159,8 @@ function offQualifyingTyres(sim: SimulatorCar): void {
   const next = slots[slots.indexOf(q) + 1];
   if (next && next !== 'intermediate' && next !== 'wet') sim.tireCompound = next;
 }
+/** The drawn heading's turn over the render lead (`renderYawLeadRad`) */
+const _leadTurn = new THREE.Quaternion();
 const _aiSampleBuf = createTrackSampleBuffer();
 /**
  * Samples read at once and dropped, one buffer per use so none overwrites a sample another still reads: planTraffic's
@@ -5704,6 +5706,8 @@ export class AiOpponentField implements AiRace {
     // and the last whole step drawn as is lurched every few frames (#65). A field in the worker steps whole steps: none
     p.position.copy(sim.worldPosition).addScaledVector(sim.worldVelocity ?? p.linearVelocity, sim.renderLeadS ?? 0);
     p.quaternion.copy(sim.worldQuaternion);
+    const turn = sim.renderYawLeadRad;
+    if (turn) p.quaternion.multiply(_leadTurn.set(0, Math.sin(0.5 * turn), 0, Math.cos(0.5 * turn)));
     // The rig seats the wheels on the road under each corner, as the player's: the body keeps its heave
     if (sim.tyreVisuals) {
       p.wheels ??= { tyres: sim.tyreVisuals, ground: null };

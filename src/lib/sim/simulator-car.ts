@@ -107,6 +107,11 @@ export interface SimulatorCar {
   /** Fixed-step models: simulated time not yet stepped this frame (s); the pose is drawn carried forward by it */
   readonly renderLeadS?: number;
   /**
+   * The turn (rad, + left, about the car's own up) its drawn heading takes over `renderLeadS`: a car followed from
+   * another sim is drawn as far ahead in heading as in place (the drawn player's V4 car is, `drawnPose`). Absent: 0
+   */
+  readonly renderYawLeadRad?: number;
+  /**
    * Time into the lap (s) at the instant the car is drawn: the lap clock carried forward as the pose is, for drawing
    * the lap ghost beside it. The telemetry's lap time moves in whole physics steps (and, from the worker, arrives with
    * every other state): a ghost placed by it jumped back and forth against the car. Absent: the telemetry's lap time

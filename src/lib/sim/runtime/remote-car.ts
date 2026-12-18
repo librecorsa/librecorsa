@@ -155,6 +155,8 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   raceFuelLap: "localCall",
 
   renderLeadS: "own",
+  // (a V4 field car's: no worker car has one)
+  renderYawLeadRad: "local",
   drawLapTimeS: "own",
   steeringAssist: "own",
   step: "own",

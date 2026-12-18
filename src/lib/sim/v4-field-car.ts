@@ -61,10 +61,21 @@ export interface V4FieldPort {
   setCarFuel?(slot: number, kg: number): void;
 }
 
+/** The most a car is drawn ahead of a pose it has not been given a newer one after (s; as the player's, POSE_LEAD_MAX_S) */
+const DRAWN_LEAD_MAX_S = 0.05;
+
 export class V4FieldCar extends F12026CarSim {
   private readonly inPitLane = { laneM: 0, offsetM: 0, inLimitZone: true };
   /** The speed cap last handed to V4's driver (m/s; Infinity: none since the car was last placed) */
   private capSentMs = Infinity;
+  /**
+   * How far the drawn car is carried forward from the pose it last took (s): the field's lead when it takes one, and
+   * that lead plus the frame's time when it takes none. The field's lead is of the newest poses; a car drawn from an
+   * older one at that lead jumped back (a whole field ~0.7 m at 60 Hz when a frame's poses were not taken)
+   */
+  private drawnLeadS = 0;
+  /** Its last pose's yaw rate (rad/s, + left), for the drawn heading over `drawnLeadS` */
+  private poseYawRate = 0;
 
   constructor(
     track: BuiltTrackData,
@@ -83,7 +94,12 @@ export class V4FieldCar extends F12026CarSim {
   }
 
   override get renderLeadS(): number {
-    return this.port.leadS;
+    return this.drawnLeadS;
+  }
+
+  /** The heading carried forward as the place is, by its pose's yaw rate (as the player's V4 car is drawn) */
+  get renderYawLeadRad(): number {
+    return this.poseYawRate * this.drawnLeadS;
   }
 
   /**
@@ -98,8 +114,13 @@ export class V4FieldCar extends F12026CarSim {
     port.capMs[this.slot] = this.capSentMs;
     port.biasM[this.slot] = this.aiLineBiasM;
     const p = port.pose(this.slot);
-    if (p === null || !p.valid) return this.telemetry;
+    if (p === null || !p.valid) {
+      if (Number.isFinite(dtSeconds) && dtSeconds > 0) this.drawnLeadS = Math.min(this.drawnLeadS + dtSeconds, DRAWN_LEAD_MAX_S);
+      return this.telemetry;
+    }
     this.followExternalPose(p, dtSeconds);
+    this.drawnLeadS = Math.max(0, port.leadS);
+    this.poseYawRate = Number.isFinite(p.yawRate) ? p.yawRate : 0;
     // In V4's pit lane: where along it is V4's to say (not yet in the frame), so only that it is
     this.telemetry.pitLane = (p.flags & POSE_IN_PIT) !== 0 ? this.inPitLane : null;
     return this.telemetry;
@@ -113,6 +134,7 @@ export class V4FieldCar extends F12026CarSim {
   override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {
     super.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
     this.capSentMs = Infinity;
+    this.drawnLeadS = 0;
     // (not from the TS car's own constructor, which places it before this car has its port)
     this.port?.place(this.slot, this);
   }
@@ -120,12 +142,14 @@ export class V4FieldCar extends F12026CarSim {
   override teleportToDistance(sMeters: number, speedMs = 0, lateral = 0, keepTyres = false): void {
     super.teleportToDistance(sMeters, speedMs, lateral, keepTyres);
     this.capSentMs = Infinity;
+    this.drawnLeadS = 0;
     this.port?.place(this.slot, this);
   }
 
   override teleportToTurn(turnNumber: number): void {
     super.teleportToTurn(turnNumber);
     this.capSentMs = Infinity;
+    this.drawnLeadS = 0;
     this.port?.place(this.slot, this);
   }
 
@@ -133,6 +157,7 @@ export class V4FieldCar extends F12026CarSim {
   override restorePose(pose: RestoredPose): void {
     super.restorePose(pose);
     this.capSentMs = Infinity;
+    this.drawnLeadS = 0;
     this.port?.place(this.slot, this);
   }
 
