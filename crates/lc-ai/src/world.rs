@@ -53,7 +53,7 @@ pub use snapshot::{MAX_SNAPSHOT_SLOTS, SnapshotRing};
 
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
-use crate::control::{AiCarControl, AiControlCarState, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
+use crate::control::{AiCarControl, AiControlCarState, AiControlMode, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
 use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
 use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::energy_rules::{EnergyButtons, EnergyRules, Lines, RaceControl, judge};
@@ -111,6 +111,9 @@ pub struct RoadFrame {
     pub s_m: f64,
     pub lateral_m: f64,
     pub racing_line_lat_m: f64,
+    /// A V4 driven car: its line's own curvature here (1/m, + right), the other bend its AI control may read a slide
+    /// against ([`bend_yaw_rate`]). `None` (V3, no driver): the road's alone.
+    pub line_curvature: Option<f64>,
 }
 
 /// Steps two cars must be apart before their next touch is a new contact episode (1 s): one incident is logged per
@@ -383,7 +386,17 @@ impl CarSlot {
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);
             ai_energy = Some((out.speed_cap_ms, skill));
             if !out.autopilot {
-                vin = VehicleInputs { throttle: out.inputs.throttle, brake: out.inputs.brake, steer: out.inputs.analog_steer, ..VehicleInputs::default() };
+                // Startled, its pedals held as they were for its reaction time: its ABS still works the brake. Spinning
+                // or stopped, both feet in, locked: a spinning car sliding on locked wheels goes straight on, and one
+                // whose ABS let its wheels roll kept turning (RISE, seed 8: 5.9 m past the edge at lap m 572)
+                let brake_wheel_scale = if ctl.mode == AiControlMode::Startled { self.driver.as_mut().and_then(|d| d.held_abs(&self.vehicle, FIXED_DT)) } else { None };
+                vin = VehicleInputs {
+                    throttle: out.inputs.throttle,
+                    brake: out.inputs.brake,
+                    brake_wheel_scale,
+                    steer: out.inputs.analog_steer,
+                    ..VehicleInputs::default()
+                };
             } else if let (Some(d), Some(a)) = (self.driver.as_mut(), ai) {
                 vin = d.compute_ai_input(a.track, &self.vehicle, a.me, a.cars, crate::js::min(out.speed_cap_ms, field_cap), FIXED_DT);
                 vin.drs = Some(ai_flap_press(&self.vehicle, &vin));
@@ -1394,7 +1407,14 @@ impl SimWorld {
             f.emitters[i] = WakeEmitterCar { s_meters: p.s, lateral_offset_m: p.lateral_m, speed_ms: speed };
             f.hinted[i] = true;
             let line = slot.driver.as_ref().map_or(0.0, |d| crate::spline::sample_grid(&d.plan.n, p.s, d.plan.ds) + d.cfg.line_offset_m);
-            slot.road = RoadFrame { heading_rad: lc_math::det64::atan2(p.tx, p.tz), curvature: p.kappa, s_m: p.s, lateral_m: p.lateral_m, racing_line_lat_m: line };
+            // A V4 driver on its line turns as the line does, not as the road's centre: through a corner its line
+            // cuts, the centre's bend is far tighter (Spielberg's Turn 1, R 20 m on the centre at lap m 325, read as
+            // 1.6 rad/s of slide at 39 m/s, a spin each lap). Its control reads against the nearer bend (bend_yaw_rate)
+            let line_curvature = match slot.driver.as_ref() {
+                Some(d) if slot.vehicle.model == PhysicsModel::V4 => Some(crate::spline::sample_grid(&d.plan.kappa, p.s, d.plan.ds)),
+                _ => None,
+            };
+            slot.road = RoadFrame { heading_rad: lc_math::det64::atan2(p.tx, p.tz), curvature: p.kappa, s_m: p.s, lateral_m: p.lateral_m, racing_line_lat_m: line, line_curvature };
         }
         let len = f.track.length_m;
         let v4 = self.physics_model == PhysicsModel::V4;
@@ -1431,6 +1451,19 @@ fn v4_aero_wake(w: &WakeSampleV4) -> AeroWakeState {
     }
 }
 
+/// The yaw rate of the bend a car on `road` turning at `yaw_rate` follows at `vx`: the road's, or (a V4 driven car)
+/// its line's where that is nearer its own. A slide is read against the nearer: on its line through a corner the line
+/// cuts, the road's centre turns far tighter (Spielberg's Turn 1); held out wide of its line, or along the road's edge
+/// inside a line drawn near it, the car follows the road's bend, not the line's. Either alone read 1.6 rad/s of slide
+/// in a car turning as the other bend does, and the pick by the nearer has no step as the car moves across the road.
+fn bend_yaw_rate(yaw_rate: f64, vx: f64, road: &RoadFrame) -> f64 {
+    let on_road = vx * road.curvature;
+    match road.line_curvature {
+        Some(k) if (yaw_rate - vx * k).abs() < (yaw_rate - on_road).abs() => vx * k,
+        _ => on_road,
+    }
+}
+
 /// `controlState` of a car on `road`, last driven with `steer`.
 fn control_state_of(v: &VehiclePhysics, road: &RoadFrame, steer: f64) -> AiControlCarState {
     let s = ObbCarState::of(v);
@@ -1441,7 +1474,7 @@ fn control_state_of(v: &VehiclePhysics, road: &RoadFrame, steer: f64) -> AiContr
         vx_ms: s.vx_ms,
         vy_ms: s.vy_ms,
         yaw_rate_rad_s: s.yaw_rate_rad_s,
-        road_yaw_rate_rad_s: s.vx_ms * road.curvature,
+        road_yaw_rate_rad_s: bend_yaw_rate(s.yaw_rate_rad_s, s.vx_ms, road),
         heading_err_rad: lc_math::det64::atan2(lc_math::det64::sin(err), lc_math::det64::cos(err)),
         lateral_m: road.lateral_m,
         steer,

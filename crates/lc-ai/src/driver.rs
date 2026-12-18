@@ -216,6 +216,11 @@ pub struct AiDriverState {
     /// or off the road, slows until it can turn back onto it, as a driver lifts when the car won't make the corner; the
     /// V3 drivers run the plan's speeds, as their digests lock).
     pub slows_for_its_line: bool,
+    /// Its ABS ([`ai_abs`]) also works the brake its control holds as it was while the driver is startled
+    /// ([`Self::held_abs`]; V4: a knock mid-braking held the pedal at 1 with no ABS for the reaction time, all four
+    /// wheels locked, and the car slid into a spin; the V3 drivers' control holds the bare pedal, as their digests
+    /// lock). Spinning, its brakes stay locked.
+    pub abs_when_held: bool,
     /// Its tyres' grip as it first drove ([`tyre_condition_grip`]; 0 until then), kept through a reset.
     pub tyre_grip_ref: f64,
 }
@@ -249,6 +254,7 @@ impl AiDriverState {
             gives_up_closed_passes: false,
             follows_into_its_lane: false,
             slows_for_its_line: false,
+            abs_when_held: false,
             tyre_grip_ref: 0.0,
         }
     }
@@ -724,6 +730,14 @@ impl AiDriverState {
             steer: if self.steer.is_finite() { self.steer } else { 0.0 },
             ..VehicleInputs::default()
         }
+    }
+}
+
+impl AiDriverState {
+    /// Each wheel's brake share its ABS lets through this step while its control holds its pedals as they were
+    /// ([`Self::abs_when_held`]); `None` when it doesn't.
+    pub fn held_abs(&mut self, v: &VehiclePhysics, dt: f64) -> Option<[f64; 4]> {
+        self.abs_when_held.then(|| ai_abs(&mut self.abs, &v.wheels, v.speed_ms(), v.model, dt))
     }
 }
 
