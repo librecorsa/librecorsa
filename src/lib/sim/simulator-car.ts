@@ -118,6 +118,8 @@ export interface SimulatorCar {
    * another sim is drawn as far ahead in heading as in place (the drawn player's V4 car is, `drawnPose`). Absent: 0
    */
   readonly renderYawLeadRad?: number;
+  /** Its drawn wheels are held under the model's arches (arch-room.ts): a V4 car, whose travel and tyre are the real car's */
+  readonly drawnArchClamp?: boolean;
   /**
    * Time into the lap (s) at the instant the car is drawn: the lap clock carried forward as the pose is, for drawing
    * the lap ghost beside it. The telemetry's lap time moves in whole physics steps (and, from the worker, arrives with

@@ -157,6 +157,7 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   renderLeadS: "own",
   // (a V4 field car's: no worker car has one)
   renderYawLeadRad: "local",
+  drawnArchClamp: "local",
   drawLapTimeS: "own",
   steeringAssist: "own",
   step: "own",

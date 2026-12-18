@@ -5712,6 +5712,7 @@ export class AiOpponentField implements AiRace {
     if (sim.tyreVisuals) {
       p.wheels ??= { tyres: sim.tyreVisuals, ground: null };
       p.wheels.ground = sim.groundQuery ?? null;
+      p.wheels.archClamp = sim.drawnArchClamp === true;
     }
     p.steerAngle = steerAngleOf(sim.steerAngleNorm);
     for (let i = 0; i < 4; i++) p.wheelRPMs[i] = wheelRpmOf(sim.wheels[i].spinVel);

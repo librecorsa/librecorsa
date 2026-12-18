@@ -1061,6 +1061,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       selectTrack: (id: string) => onSelectTrack?.(id, { remember: false }),
       changeCar: (id: CarId) => changeCar(id, { remember: false }),
       patchSettings: (fn: (prev: PlayerSettings) => PlayerSettings) => setSettings(fn),
+      // The player's car's arch limits (scripts/render/arch-room-table.mjs)
+      archRoom: () => session?.measureArchRoom() ?? null,
       // What the switches changed, so the harness can check each took effect
       state: () => ({
         car: carIdRef.current,

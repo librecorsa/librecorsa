@@ -105,6 +105,9 @@ export class V4FieldCar extends F12026CarSim {
     return r ? r[front ? 0 : 1] : Number.NaN;
   }
 
+  /** Its drawn wheels held under the model's arches: V4's travel and tyre are the real car's (arch-room.ts) */
+  readonly drawnArchClamp = true;
+
   /** The heading carried forward as the place is, by its pose's yaw rate (as the player's V4 car is drawn) */
   get renderYawLeadRad(): number {
     return this.poseYawRate * this.drawnLeadS;

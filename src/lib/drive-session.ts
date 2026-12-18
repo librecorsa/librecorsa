@@ -14,6 +14,8 @@ import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
 import { trackColliders } from "@/lib/sim/track-colliders";
 import { hotLapStartPoint, type SimulatorCar } from "@/lib/sim/simulator-car";
 import { setCornerRigContext, setCornerRigRenderer, type WheelSeating } from "@/lib/render/corner-rig";
+import { measureArchRoom, type ArchCorner, type ArchRoomMeasure } from "@/lib/render/arch-room";
+import { archRoomOf } from "@/lib/render/arch-room-table";
 import { meanTyreLook, setFieldTyreLook, tyreLooksFromTelemetry, type TyreLook } from "@/lib/render/tyre-look";
 import { F1AudioEngine2026 } from "@/lib/f1-audio-2026";
 import { setHudCueSink } from "@/lib/audio/hud-cues";
@@ -1286,6 +1288,11 @@ export class DriveSession {
    * headset's request needs.
    */
   readonly onWebGPU: boolean;
+  /**
+   * The player's car's arch limits measured from its drawn model as it stands (arch-room.ts), null before its wheels
+   * are drawn: for scripts/render/arch-room-table.mjs, through `?profile`
+   */
+  readonly measureArchRoom: () => ArchRoomMeasure | null;
   /** Asks the headset for a VR session (one request at a time; none on WebGPU) */
   readonly enterVr: () => void;
   /** Ends the headset session (the page's pause menu takes over) */
@@ -4849,6 +4856,14 @@ export class DriveSession {
     };
     this.exitVr = () => vr.exit();
     this.recenterVr = () => vr.recenter();
+    this.measureArchRoom = () => {
+      let corners: readonly ArchCorner[] | null = null;
+      carRig.root.traverse((o) => {
+        const c = o.userData.lcRigCorners as readonly ArchCorner[] | undefined;
+        if (c) corners = c;
+      });
+      return corners ? measureArchRoom(corners, carRig.root) : null;
+    };
 
     // Sparks from under the floor of the cars that throw them
     const floorSparks = new FloorSparks(camera);
@@ -10467,6 +10482,8 @@ export class DriveSession {
           // lead), or on V4's hubs at V4's pose (no lead: that pose is the sim's own); a replay draws a pose the
           // tyres' hubs are not from, and seats them on the road
           playerWheels.hubs = v4Vis !== null || (!replaying && !v4Drawn);
+          // Under V4 its drawn hubs are held under the model's arches (its travel and real tyre the physics')
+          playerWheels.archRoom = v4Vis ? archRoomOf(vehicleNow) : null;
           playerWheels.leadS = replaying || v4Vis ? 0 : (physics.renderLeadS ?? 0) + displayLead;
           // (once a frame: a second view drawn in it keeps the frame's squash)
           playerWheels.timeS = performance.now() / 1000;

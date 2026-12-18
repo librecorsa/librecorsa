@@ -186,7 +186,12 @@ export interface InterpolatedPeerState {
    * pose as it does the player's, so the body keeps its heave (a replayed AI car, without tyres, rests its wheels on
    * the road). Absent (remote players, the ghost): the wheels stay on the car frame's origin plane.
    */
-  wheels?: { tyres?: readonly TyreVisualState[]; ground: GroundQuery | null };
+  wheels?: {
+    tyres?: readonly TyreVisualState[];
+    ground: GroundQuery | null;
+    /** The car's drawn hubs are held under its model's arches (`SimulatorCar.drawnArchClamp`: a V4 car) */
+    archClamp?: boolean;
+  };
   /**
    * From the AI field, per wheel (FR, FL, RR, RL), for the track's state map (render/track-state-map.ts): the skid
    * mark the tyre lays (0..1, `tyreMarkLevel`) and what it stands on (`wheelSurfaceCode`, -1 off the ground). Visual

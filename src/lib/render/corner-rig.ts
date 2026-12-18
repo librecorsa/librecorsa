@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { drawnHubLimit, softArchHub, type ArchRoom } from "./arch-room";
 import type { TyreVisualState } from "@/lib/sim/simulator-car";
 import { createGroundHit, type GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { setLevelProfile, type TyreDeformationHandle, type TyreRoad, type TyreRoadProfile } from "./tyre-deformation";
@@ -65,6 +66,12 @@ export interface WheelSeating {
   hubs?: boolean;
   /** How far the drawn pose is carried forward past the tyres' state (s): the hubs move on by their own rate */
   leadS?: number;
+  /**
+   * The car's arch limits (arch-room.ts): each drawn hub is held softly under its axle's, so the tyre doesn't show
+   * through the bodywork where V4's travel (or its real tyre) takes it past what the model was drawn for. V4 cars only;
+   * absent: the wheels go where the physics or the road puts them
+   */
+  archRoom?: ArchRoom | null;
   /**
    * The frame's time (s, one value for every view drawn in the frame): each tyre's patch squash is eased toward the new
    * one over it (a 30 Hz low-pass, `TyreDeformationHandle.update`). Absent: taken as it is
@@ -444,7 +451,9 @@ function seatTyre(
   hubY: number,
   roadFound: boolean,
   /** The wheel's drawn scale (`drawnTyreScale`): the tyre's own sizes are its model's, the road's are the car frame's */
-  scale = 1
+  scale = 1,
+  /** The highest the hub is drawn (`WheelSeating.archRoom`, car frame, m; NaN: no limit), held to softly */
+  archLimitY = Number.NaN
 ): void {
   const R = tyre.unloadedRadiusM;
   const ny = Math.max(0.5, normal.y);
@@ -452,14 +461,16 @@ function seatTyre(
   let d: number;
   let onRoad: boolean;
   if (!Number.isNaN(hubY)) {
-    steer.position.y = hubY;
-    // Flattened against whatever road it reaches: a tyre clear of it keeps its shape
+    const y = softArchHub(hubY, archLimitY);
+    steer.position.y = y;
+    // Flattened against whatever road it reaches: a tyre clear of it keeps its shape (held under its arch: a little
+    // more, at most ARCH_SINK_MAX_M)
     onRoad = roadFound;
-    d = onRoad ? tyre.squashOf(R - ((hubY - roadY) * ny) / scale) : 0;
+    d = onRoad ? tyre.squashOf(R - ((y - roadY) * ny) / scale) : 0;
   } else {
     d = tyre.deflectionOf(state);
     onRoad = state.onRoad;
-    steer.position.y = roadSeatedHubHeight(roadY, R * scale, d, ny, onRoad);
+    steer.position.y = softArchHub(roadSeatedHubHeight(roadY, R * scale, d, ny, onRoad), archLimitY);
   }
 
   _contact.set(steer.position.x, roadY, steer.position.z);
@@ -579,6 +590,9 @@ export function updateCorners(
   speedMs?: number
 ): void {
   if (wheels) _carQInv.copy(wheels.quaternion).invert();
+  // The rig's corners on their body, for `measureArchRoom` (the arch limits' generator: scripts/render/arch-room-table.mjs)
+  const body = corners[0]?.steer.parent;
+  if (body && body.userData.lcRigCorners !== corners) body.userData.lcRigCorners = corners;
   let detail = wheels?.detail ?? 2;
   if (
     !cornerRigWebGPU &&
@@ -629,6 +643,7 @@ export function updateCorners(
     // The ground under the corner, or else the physics' own contact on the road there
     const roadFound = _normal.lengthSq() > 0 || state.onRoad;
     if (_normal.lengthSq() === 0) contactsNormal(c, wheels.tyres, _normal);
-    seatTyre(c, c.tyre, state, wheels, roadY, _normal, detail, cornerSpin, hubY, roadFound, scale);
+    const arch = wheels.archRoom ? (c.isFront ? wheels.archRoom.front : wheels.archRoom.rear) : null;
+    seatTyre(c, c.tyre, state, wheels, roadY, _normal, detail, cornerSpin, hubY, roadFound, scale, arch ? drawnHubLimit(arch, c.isLeft, radius) : Number.NaN);
   }
 }
