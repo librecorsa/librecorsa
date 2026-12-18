@@ -530,6 +530,15 @@ fn every_car_runs_its_tyres_construction_on_v4() {
 }
 
 #[test]
+fn the_ligier_brakes_with_what_its_hardware_makes_on_v4_only() {
+    // 3.3 kNm at each front corner over the front's 0.57 share
+    assert_eq!(brake_torque_nm("ligier-jsp4"), Some(3300.0 / 0.57));
+    let (c, _) = spawned_config(SimWorld::on_flat_ground(), "ligier-jsp4");
+    assert_eq!(c.brakes.max_torque_nm, 3300.0 / 0.57);
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "ligier-jsp4"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
+#[test]
 fn a_cars_tyre_radii_are_the_ones_its_physics_runs() {
     let s = "vw-scirocco-gtx";
     let r = TyreSize::marked(185.0, 60.0, 14.0).radius;

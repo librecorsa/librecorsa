@@ -40,6 +40,7 @@
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
 //! | oreca-07 | config's | config's | 5500 | 3900 |
 //! | f1-2007 | config's | config's | 5000 | 4200 |
+//! | ligier-jsp4 | config's | config's | 5790 | 3045 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR. The Oreca's is fitted to its lap ratio to the AMG instead (below).
@@ -549,6 +550,13 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // With its kit's load the config's 4200 Nm stopped it on torque from 250 km/h (4.72 g at full pedal); 5000 Nm
         // gives 4.92 g there, and more torque no more. Part of its fit (the module's **Aero kit**)
         "f1-2007" => Some(5000.0),
+        // What its hardware makes, 3.3 kNm at each front corner at full pedal, over the front's 0.57 share. Ligier gives
+        // 355 × 32 mm discs and 6-piston LMP3 calipers front and rear (technical sheet,
+        // https://ligierautomotive.com/en/vehicles/sports-prototypes/ligier-js-p4); the pistons aren't published, so a
+        // GT 6-piston's 30/34/38 mm (27.5 cm² a side) at 80 bar, a race pad's μ 0.5 on both faces, at 0.150 m (the
+        // disc's radius less half the pad): 2 × 0.5 × 8 MPa × 2.75e-3 m² × 0.150 m ≈ 3.3 kNm. The config's 3045 Nm
+        // (1.74 kNm a front corner) stopped it on torque, not grip, from 150 km/h
+        "ligier-jsp4" => Some(3300.0 / 0.57),
         _ => None,
     }
 }
