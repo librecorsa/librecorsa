@@ -68,6 +68,13 @@ jobs:
       - name: Test
         run: cargo test --workspace -- --nocapture
 
+      # Release-only tests: ignored in the debug suite, each run by name in release and reported as passed by name.
+      # ten_gt3s_keep_to_the_road_through_lap_one_at_rise needs RISE's files (not in git) and skips here without them.
+      - name: Release-only tests
+        run: |
+          cargo test --release -p lc-sim --test v4_thermal -- --ignored --exact stefan_boltzmann_disc_rim_gas_belt_loop --nocapture
+          cargo test --release -p lc-ai --test v4_rise_lap_one -- --ignored --exact ten_gt3s_keep_to_the_road_through_lap_one_at_rise --nocapture
+
   wasm32:
     name: wasm32 (st + mt bundles)
     runs-on: ubuntu-latest

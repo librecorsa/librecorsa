@@ -3,6 +3,10 @@
 //! leak to a collapsed belt, a locked wheel's flat spot and its re-lock, strip-by-strip hydroplaning under camber,
 //! the asphalt's skin and subsurface, and the whole V4 car's heap and determinism.
 //!
+//! The disc-rim-gas loop runs 40 stops twice, about 30 s in release and most of an hour in a debug build, so it is
+//! ignored in the debug suite and run by name in release (`cargo test --release -p lc-sim --test v4_thermal --
+//! --ignored --exact stefan_boltzmann_disc_rim_gas_belt_loop`), as the CI workflow does.
+//!
 //! The allocation count is per thread (the test harness runs the tests side by side), so only the counted car's own
 //! steps are seen.
 
@@ -126,6 +130,7 @@ const STEADY_STOPS: usize = 40;
 const RISING_STOPS: usize = 6;
 
 #[test]
+#[ignore = "release-only: run by name with --ignored, as the physics-v4 skill's gate does"]
 fn stefan_boltzmann_disc_rim_gas_belt_loop() {
     let blanked = disc_loop(0.15, STEADY_STOPS);
     // The control: the same stops with the ducts open keep the disc cool; the tyre warms on its own work alone
