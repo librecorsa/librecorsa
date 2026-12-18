@@ -109,9 +109,9 @@ const ROOT = path.resolve(here, "../../../..");
 
 /** The digests crates/lc-wasm/tests/world_determinism.rs locks for the V4 scenario (the default physics) */
 const LOCKED_V4 = {
-  state_sha256: "3ecee318c518d8325c2838d0121ad74fe8e626e35b393045dfeb73b3ef3ae66d",
-  sab_sha256: "239501c63e9c499eef5dd57284ca22b20ba506701f33cd35e2da45bb8168b1c5",
-  sab_chain_sha256: "5f8ee84788c3c71a87c6b61434f1cd8cdaddb3cc8ad377f60726011dad9cc1b7",
+  state_sha256: "5f80ae62a09186842781fa40fc91b5a000c43c9e8865be351464e982c2746f2d",
+  sab_sha256: "48c79bd0718701c3d365197f13c5b4f9072ace9c7c302b5dc5b73c67774d3bd6",
+  sab_chain_sha256: "a29414c164f130740c0fcd5c26a154cc0fdc8bfa0d784d5c6342865783e33f3d",
 };
 /** A digest as the checks name it: its first 8 and last 4 hex digits */
 const short = (h: string): string => `${h.slice(0, 8)}…${h.slice(-4)}`;
