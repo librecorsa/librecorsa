@@ -6,7 +6,7 @@ import { CONTACT_EMAIL, REPO_URL, SITE_NAME, TAKEDOWN_URL } from "@/lib/site";
 // Plain-language terms for librecorsa.org, its online features and the apps.
 // Keep this page in sync with what the site and online API actually do.
 const DESCRIPTION = "Terms for using LibreCorsa, its online boards, open races, accounts and apps.";
-const UPDATED = "1 December 2026";
+const UPDATED = "19 December 2026";
 
 export const metadata: Metadata = {
   title: "Terms",
@@ -45,6 +45,15 @@ export default function TermsPage() {
           ), and the LibreCorsa name and logos are covered by the{" "}
           <a href={`${REPO_URL}/blob/main/TRADEMARK.md`} className={TEXT_LINK}>
             trademark policy
+          </a>
+          .
+        </p>
+        <p className={READ}>
+          Anthropic, PBC, its affiliates and its crawlers, models and products may not crawl, scrape or mine
+          librecorsa.org, and get no licence to the works I hold all rights to, such as RISE Motordrome. The code stays
+          under the AGPL for everyone. See the{" "}
+          <a href={`${REPO_URL}/blob/main/docs/licenses/anthropic-exclusion.md`} className={TEXT_LINK}>
+            reservation of rights against Anthropic
           </a>
           .
         </p>
