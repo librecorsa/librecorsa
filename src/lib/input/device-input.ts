@@ -29,7 +29,7 @@ import {
   isThrustmasterWheel,
   logitechClassicModel,
 } from "./wheel-support";
-import { knownDevice, type KnownDevice, type PedalLayout } from "./wheel-devices";
+import { knownDevice, wheelMakerOf, type KnownDevice, type PedalLayout } from "./wheel-devices";
 import { isDualSensePadId } from "./dualsense-protocol";
 import { isDualShock4PadId } from "./dualshock4-protocol";
 import { isGyroPadId } from "./gyro-source";
@@ -227,6 +227,12 @@ export interface WheelSettings {
    * (webhid-ffb.ts). Other Logitech wheels start on the bridge (see autoConfigureWheel), since WebHID cannot drive them
    */
   hidFfb: boolean;
+  /**
+   * Compatibility mode for browser force feedback: the page plays it, as before it moved to the simulation worker
+   * (8 Dec 2026), for any wheel. A way back if a wheel goes limp or misbehaves once handed over (#144). `?hidffb=` in
+   * the address wins over it
+   */
+  hidFfbOnPage: boolean;
   /** Rev lights on the rim (Logitech G27 / G29 / G923 for PlayStation over WebHID force feedback), from the car's shift-light range */
   revLeds: boolean;
   /** Stream telemetry over UDP through the bridge (SimHub, bass shakers, dashboards) */
@@ -402,6 +408,7 @@ export const DEFAULT_WHEEL_SETTINGS: WheelSettings = {
   ffbPerCar: {},
   steerLockPerCar: {},
   hidFfb: true,
+  hidFfbOnPage: false,
   revLeds: true,
   telemetryOut: false,
   telemetryPort: DEFAULT_TELEMETRY_PORT,
@@ -541,8 +548,52 @@ export function knownPad(id: string): KnownDevice | null {
 export const isWheelId = (id: string) => {
   const known = knownPad(id);
   if (known) return known.kind !== "flight";
-  return WHEEL_ID.test(id) || isLogitechClassicPad(id) || isLogitechHidppPad(id) || isThrustmasterWheelPad(id);
+  return isNamedWheelId(id) || wheelMakerPad(id) !== null;
 };
+
+/** Wheel gear by its name, or a listed Logitech or Thrustmaster wheel by its USB ids */
+const isNamedWheelId = (id: string) =>
+  WHEEL_ID.test(id) || isLogitechClassicPad(id) || isLogitechHidppPad(id) || isThrustmasterWheelPad(id);
+
+/**
+ * The maker of an unlisted device whose vendor id only a sim-racing maker uses (wheel-devices.ts WHEEL_MAKER_VENDORS),
+ * or null: the vendor fallback that recognises a new MOZA, Fanatec, Simagic, Asetek, Cammus or Conspit device before
+ * it has a row of its own. Only for an id the table does not list in any mode
+ */
+export function wheelMakerPad(id: string): string | null {
+  const ids = padUsbIds(id);
+  // A listed id is never a fallback: one left to its name on purpose (a console-mode base) stays so
+  if (ids === null || knownDevice(ids.vendorId, ids.productId) !== null) return null;
+  return wheelMakerOf(ids.vendorId);
+}
+
+/**
+ * How sure we are that a pad is the wheel base to steer with, 0 when it is not one: 3 a base listed by its USB ids,
+ * 2 wheel gear known by its name, 1 a device known only by its maker's vendor id. Virtual pads (vJoy) and a pad with
+ * no axes never are
+ */
+export function wheelBaseRank(pad: { id: string; axes?: readonly number[] }): number {
+  if (isVirtualPad(pad.id) || pad.axes?.length === 0 || !isWheelId(pad.id) || !isWheelBaseId(pad.id)) return 0;
+  if (knownPad(pad.id)?.kind === "base") return 3;
+  return isNamedWheelId(pad.id) ? 2 : 1;
+}
+
+/**
+ * The wheel base among the connected pads: the surest by {@link wheelBaseRank}, the first of equals (the order the
+ * browser lists them in), so pedals or a button box that come first never take its place
+ */
+export function bestWheelBase<P extends { id: string; axes?: readonly number[] }>(pads: readonly P[]): P | undefined {
+  let best: P | undefined;
+  let bestRank = 0;
+  for (const pad of pads) {
+    const rank = wheelBaseRank(pad);
+    if (rank > bestRank) {
+      best = pad;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
 
 registerWheelIdPredicate(isWheelId);
 
@@ -917,7 +968,7 @@ export function inputWithWheel(device: InputDevice): InputDevice {
 
 export function autoConfigureWheel(pads: readonly PadLike[], current: WheelSettings): Partial<WheelSettings> | null {
   if (current.steer) return null;
-  const wheelPad = pads.find((p) => isWheelId(p.id) && isWheelBaseId(p.id) && !isVirtualPad(p.id) && p.axes.length > 0);
+  const wheelPad = bestWheelBase(pads);
   if (!wheelPad) return null;
   const known = knownPad(wheelPad.id);
   const type: WheelType =
@@ -1117,6 +1168,43 @@ export function strongestAxisChange(
     if (moved >= 0.1 || moved >= Math.abs(bestAny.delta) * 0.8) return bestPhysical;
   }
   return bestAny;
+}
+
+/**
+ * A released pedal resting nearer the middle of its axis than this is one half of combined pedals: throttle and brake
+ * on one axis, each moving it its own way from the middle (a Logitech wheel in compatibility mode, c294, #610; the
+ * combined-pedals options of G HUB and Thrustmaster's control panel). Separate pedals rest at an end
+ */
+export const COMBINED_PEDAL_REST = 0.5;
+
+/** The axis a throttle or brake calibration may share with the other pedal, and the way that pedal moves it */
+export interface SharedPedalAxis {
+  padId: string;
+  axis: number;
+  /** +1: the other pedal pushes the axis up from its rest, −1 down */
+  dir: 1 | -1;
+}
+
+/**
+ * For calibrating the throttle or the brake: the other one's axis when it is half of combined pedals (it rests mid-axis,
+ * {@link COMBINED_PEDAL_REST}), so this pedal may bind the same axis, moved the other way. Null for anything else
+ */
+export function combinedPedalPartner(
+  target: PedalTarget | "handbrake",
+  wheel: Pick<WheelSettings, "throttle" | "brake">,
+): SharedPedalAxis | null {
+  const other = target === "throttle" ? wheel.brake : target === "brake" ? wheel.throttle : null;
+  if (!other || Math.abs(other.idle) >= COMBINED_PEDAL_REST || Math.abs(other.full - other.idle) < 1e-3) return null;
+  return { padId: other.padId, axis: other.axis, dir: other.full > other.idle ? 1 : -1 };
+}
+
+/**
+ * The strongest axis change for a pedal calibration with the other pedal's combined axis in play: a move on that axis
+ * the way the other pedal moves it is that pedal, never this one, so it counts as no change
+ */
+export function pedalAxisChange(found: AxisChange | null, shared: SharedPedalAxis | null): AxisChange | null {
+  if (!found || !shared || found.padId !== shared.padId || found.axis !== shared.axis) return found;
+  return Math.sign(found.delta) === shared.dir ? null : found;
 }
 
 /** A pedal axis that moves this far (of the −1..1 axis) during calibration is the pedal at once */

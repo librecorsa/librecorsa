@@ -8,10 +8,8 @@ import { padUsbIds } from "./menu-gamepad";
 import { knownDevice } from "./wheel-devices";
 import {
   WHEEL_TYPE_DEFAULTS,
-  isVirtualPad,
+  bestWheelBase,
   wheelTypeMinForce,
-  isWheelBaseId,
-  isWheelId,
   rebindWheelButton,
   sameButtonBinding,
   type ButtonBinding,
@@ -51,13 +49,14 @@ export function padButtonIsGearForNeutral(action: PadAction, button: number, bou
 
 /**
  * The device the menus name as the player's: the one that steers (a rim or button box enumerated first is not the
- * wheel, #11), else a wheel base known by name, else a controller, else the first device there.
+ * wheel, #11), else the surest wheel base (bestWheelBase: by its USB ids, then its name, then its maker's vendor id),
+ * else a controller, else the first device there.
  */
 export function playerPad<P extends { id: string; mapping: string }>(pads: readonly P[], steerPadId: string | null | undefined): P | undefined {
   if (pads.length === 0) return undefined;
   const steering = steerPadId ? pads.find((p) => p.id === steerPadId) : undefined;
   if (steering) return steering;
-  const base = pads.find((p) => isWheelId(p.id) && isWheelBaseId(p.id) && !isVirtualPad(p.id));
+  const base = bestWheelBase(pads);
   if (base) return base;
   return pads.find((p) => p.mapping === "standard") ?? pads[0];
 }

@@ -73,7 +73,9 @@ import {
   anyButtonOrHatDown,
   areBoundWheelDevicesPresent,
   autoConfigureWheel,
+  bestWheelBase,
   buttonBindingDown,
+  combinedPedalPartner,
   CAR_WHEEL_LOCK_DEG,
   carWheelLockDeg,
   clearWheelButton,
@@ -91,6 +93,7 @@ import {
   PAD_SENSITIVITY,
   padPedals,
   PEDAL_HOLD_MS,
+  pedalAxisChange,
   pedalLockStep,
   pedalReleased,
   pedalValue,
@@ -103,6 +106,8 @@ import {
   strongestAxisChange,
   wheelSteerValue,
   isWheelId,
+  wheelBaseRank,
+  wheelMakerPad,
   documentedPedalAxes,
   knownPad,
   browserAxesByUsage,
@@ -128,12 +133,13 @@ import {
   ffbStrengthFor,
   unapplyFfbKnee,
 } from '../../src/lib/input/ffb-shaper';
-import { wheelNotInOwnMode, wheelTypePatch } from '../../src/lib/input/wheel-setup';
+import { playerPad, wheelNotInOwnMode, wheelTypePatch } from '../../src/lib/input/wheel-setup';
 import { KNOWN_DEVICES, MOZA_DEVICES, MOZA_DPAD_BUTTONS, MOZA_PADDLE_BUTTONS } from '../../src/lib/input/wheel-devices';
 import {
   DIRECTION_TEST_S,
   directionTestForce,
   HID_WATCHDOG_MS,
+  hidWorkerRoute,
   linkHidSink,
   applyFfbCurve,
   revLedMask,
@@ -1357,6 +1363,72 @@ check('auto-setup binds the wheel base, never the pedals', () => {
   assert.equal(patch.type, 'direct_drive');
   assert.equal(autoConfigureWheel([pad(MOZA_PEDALS, '', [-1, -1, -1])], DEFAULT_WHEEL_SETTINGS), null, 'pedals alone are not a wheel');
   assert.equal(autoConfigureWheel([pad('Xbox Wireless Controller', 'standard', [0, 0])], DEFAULT_WHEEL_SETTINGS), null);
+});
+check('vendor fallback: an unlisted id of a wheel-only maker is wheel gear; a shared or listed vendor id is not', () => {
+  // A Conspit base newer than the table, named without a brand word
+  const ares = 'Ares 500 (Vendor: 3514 Product: 0999)';
+  assert.equal(wheelMakerPad(ares), 'Conspit');
+  assert.equal(isWheelId(ares), true);
+  const patch = autoConfigureWheel([pad(ares, '', [0])], DEFAULT_WHEEL_SETTINGS);
+  assert.equal(patch?.steer?.padId, ares, 'binds by its maker alone');
+  assert.equal(patch?.type, 'direct_drive');
+  // Its pedals still never steer: the name decides whether it is a base
+  assert.equal(autoConfigureWheel([pad('Load Cell Pedals (Vendor: 3514 Product: 0998)', '', [0, 0])], DEFAULT_WHEEL_SETTINGS), null);
+  // STMicroelectronics' shared id: never by vendor alone
+  const st = 'USB Joystick (Vendor: 0483 Product: 1234)';
+  assert.equal(wheelMakerPad(st), null);
+  assert.equal(isWheelId(st), false);
+  // Logitech makes gamepads too
+  assert.equal(wheelMakerPad('Gamepad F310 (Vendor: 046d Product: c216)'), null);
+  // A listed id is never a fallback (a MOZA in Xbox mode is left to its name)
+  assert.equal(wheelMakerPad('Controller (Vendor: 346e Product: 001a)'), null);
+});
+check('the surest wheel base steers: listed ids, then a name, then a maker\'s vendor id, whatever order the browser lists them in', () => {
+  const fallback = pad('Ares 500 (Vendor: 3514 Product: 0999)', '', [0]);
+  const named = pad('Some Racing Wheel', '', [0]);
+  const listed = pad('USB device (Vendor: 346e Product: 0002)', '', [0]);
+  const vjoy = pad('vJoy Device (Vendor: 1234 Product: bead)', '', [0]);
+  assert.equal(wheelBaseRank(listed), 3);
+  assert.equal(wheelBaseRank(named), 2);
+  assert.equal(wheelBaseRank(fallback), 1);
+  assert.equal(wheelBaseRank(vjoy), 0);
+  assert.equal(bestWheelBase([fallback, named, listed]), listed);
+  assert.equal(bestWheelBase([fallback, named]), named);
+  assert.equal(bestWheelBase([vjoy, fallback]), fallback);
+  assert.equal(autoConfigureWheel([fallback, named, listed], DEFAULT_WHEEL_SETTINGS)?.steer?.padId, listed.id);
+  assert.equal(playerPad([fallback, named, listed], null), listed);
+});
+check('combined pedals (#610): the brake may share the throttle\'s mid-resting axis, moved the other way', () => {
+  const COMBO = 'Driving Force GT (Vendor: 046d Product: c294)';
+  // Throttle calibrated on the combined Y axis: rests mid-axis, pressed it goes to −1
+  const throttle = { padId: COMBO, axis: 1, idle: -0.004, full: -1 };
+  const shared = combinedPedalPartner('brake', { throttle, brake: null });
+  assert.deepEqual(shared, { padId: COMBO, axis: 1, dir: -1 });
+  // The throttle's own move is not the brake; the other way is
+  const move = (delta: number) => ({ padId: COMBO, axis: 1, base: -0.004, value: -0.004 + delta, delta });
+  assert.equal(pedalAxisChange(move(-0.8), shared), null);
+  assert.deepEqual(pedalAxisChange(move(0.8), shared), move(0.8));
+  // Another axis is never touched
+  const other = { padId: COMBO, axis: 2, base: 0, value: 0.5, delta: 0.5 };
+  assert.equal(pedalAxisChange(other, shared), other);
+  // Separate pedals rest at an end: nothing shared
+  assert.equal(combinedPedalPartner('brake', { throttle: { padId: COMBO, axis: 2, idle: -1, full: 1 }, brake: null }), null);
+  assert.equal(combinedPedalPartner('clutch', { throttle, brake: null }), null);
+  // Bound that way, each pedal reads only its own half of the axis
+  const brake = { padId: COMBO, axis: 1, idle: -0.004, full: 1 };
+  assert.equal(pedalValue(-1, throttle), 1);
+  assert.equal(pedalValue(-1, brake), 0);
+  assert.equal(pedalValue(1, brake), 1);
+  assert.equal(pedalValue(1, throttle), 0);
+  assert.equal(pedalValue(-0.004, throttle) + pedalValue(-0.004, brake), 0);
+});
+check('Compatibility mode keeps WebHID force feedback on the page; ?hidffb= in the address wins over it', () => {
+  assert.equal(hidWorkerRoute(0x346e, 0x0002, null, false).worker, true);
+  assert.deepEqual(hidWorkerRoute(0x346e, 0x0002, null, true), { worker: false, reason: 'Compatibility mode' });
+  assert.equal(hidWorkerRoute(0x346e, 0x0002, 'worker', true).worker, true);
+  assert.equal(DEFAULT_WHEEL_SETTINGS.hidFfbOnPage, false);
+  assert.equal(parsePlayerSettings({ wheel: { hidFfbOnPage: true } }).wheel.hidFfbOnPage, true);
+  assert.equal(parsePlayerSettings({ wheel: { hidFfbOnPage: 'yes' } }).wheel.hidFfbOnPage, false);
 });
 check('auto-setup binds a base sold with its pedals (MOZA R3 bundle, #206), not the shifter beside it', () => {
   const R3 = 'R3 Racing Wheel and Pedals (Vendor: 346e Product: 0005)';

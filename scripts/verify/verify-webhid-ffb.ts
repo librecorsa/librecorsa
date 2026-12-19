@@ -3180,6 +3180,38 @@ async function main() {
     assert.match(warnings[1] ?? "", /stream sendReport id 0x60 \(63B\) failed \(#1\)/);
   });
 
+  await check("of two granted force-feedback devices, the wheel that steers is set up (preferDevice), else the richest", async () => {
+    const pidDevice = (vendorId: number, productId: number, name: string) => {
+      const cols = pidCollections();
+      const d = new FakeHidDevice(cols, asLayout(cols).blockLoad);
+      d.vendorId = vendorId;
+      d.productId = productId;
+      d.productName = name;
+      return d;
+    };
+    // Active pedals with their own force feedback, granted and listed before the base
+    const pedals = pidDevice(0x3670, 0x0905, "Active pedals");
+    const base = pidDevice(0x346e, 0x0002, "R9 Base");
+    const plain = new WebHidFfb(fakeHid([pedals, base], [pedals, base]).api, new FakeClock().deps);
+    assert.equal(await plain.reconnect(), "Active pedals", "with no steering wheel known, the first of equal layouts, as before");
+    await plain.dispose();
+    pedals.opened = false;
+    const steering = new WebHidFfb(fakeHid([pedals, base], [pedals, base]).api, new FakeClock().deps);
+    steering.preferDevice({ vendorId: 0x346e, productId: 0x0002 });
+    assert.equal(await steering.reconnect(), "R9 Base", "the base bound to steering");
+    assert.equal(pedals.opened, false, "the pedals are left alone");
+    assert.match(await steering.diagnose(), /Steering wheel: 346e:0002/);
+    await steering.dispose();
+    // The steering wheel's own interface cannot be driven (no PID): another granted wheel still is
+    const gamepadOnly = new FakeHidDevice([{ usagePage: 0x01, usage: 0x04, inputReports: [{ reportId: 1, items: [variable([X], 16, 1, 0, 65535)] }] }]);
+    gamepadOnly.vendorId = 0x3514;
+    gamepadOnly.productId = 0x0999;
+    const fallback = new WebHidFfb(fakeHid([gamepadOnly, base], [gamepadOnly, base]).api, new FakeClock().deps);
+    fallback.preferDevice({ vendorId: 0x3514, productId: 0x0999 });
+    assert.equal(await fallback.reconnect(), "R9 Base");
+    await fallback.dispose();
+  });
+
   console.log(`\n${passed} checks passed`);
 }
 
