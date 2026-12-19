@@ -27,7 +27,9 @@
  * With points, the black-and-white flag comes one point before `pointsAllowed`, +5 s at it, +10 s at twice it, and
  * disqualification at three times it; a single cut big enough (`IMMEDIATE_*`) is a time penalty at once instead.
  * A position gained off the track is watched for `PASS_MONITOR_S`, then has to be handed back within
- * `POSITION_GIVE_BACK_S`, or it is +5 s (+10 s for more than one place).
+ * `POSITION_GIVE_BACK_S`, or it is +5 s (+10 s for more than one place). Only a place taken from a car that was racing
+ * is owed: one in the pit lane, retired, finished or crawling (spun, stopped) may be passed, and a place owed to a car
+ * that goes into the pits or out of the race before it is handed back is no further action (`TrackLimitsFrame.standings`).
  *
  * A course cut (the car jumps round the lap off its road, course-limits.ts) is no excursion to judge: the lap is
  * deleted, and in a race, once the car is back on the track, a time penalty takes back more than it gained: the time
@@ -48,7 +50,7 @@
  * still deleted, with no strike. The pit lane is not judged (`TrackLimitsFrame.active`).
  */
 import { text as t } from "@/lib/text";
-import type { TrackLimitsReason, TrackLimitsStatus } from "@/types/f1";
+import type { RaceStandingEntry, TrackLimitsReason, TrackLimitsStatus } from "@/types/f1";
 import { CourseCutWatch } from "./course-limits";
 import type { TrackLimitsScoring } from "./race-rules";
 
@@ -106,6 +108,60 @@ export const LADDER_PENALTIES_S = [5, 10] as const;
 /** Braking zone: the brake over this at over this speed while off the track (m/s) */
 const BRAKING_ZONE_BRAKE = 0.15;
 const BRAKING_ZONE_MS = 18;
+
+/**
+ * A car ahead that covered less than this share of the player's distance while the player was off the track was
+ * crawling (spun, stopped, slowed with a problem): passing it is no offence, as under yellow (yellow-passes.ts)
+ */
+const CRAWLING_SHARE = 0.5;
+/** … judged only once the player itself covered this much (m): a shorter way says nothing about the other's pace */
+const CRAWLING_MIN_M = 15;
+
+/** A car racing on the track: one in the pit lane, retired, disqualified or finished is not */
+function racing(row: RaceStandingEntry): boolean {
+  return !row.inPit && !row.retired && !row.dq && !row.finished && row.raceDistM !== undefined;
+}
+
+/** The cars ahead of the player in a running order (code → race distance, m), and the player's own distance */
+function entryOrder(standings: readonly RaceStandingEntry[] | null | undefined): { ahead: Map<string, number>; meDistM: number } | null {
+  const me = standings?.find((r) => r.isPlayer);
+  if (!standings || me?.raceDistM === undefined) return null;
+  const ahead = new Map<string, number>();
+  for (const row of standings) {
+    if (!row.isPlayer && racing(row) && (row.raceDistM as number) > (me.raceDistM as number)) ahead.set(row.driverCode, row.raceDistM as number);
+  }
+  return { ahead, meDistM: me.raceDistM };
+}
+
+/**
+ * The cars an excursion passed that were racing: ahead when the car left the track, behind it now, and neither out of
+ * the race nor crawling meanwhile. Null without the running order (judged by position alone then)
+ */
+function passedRacing(e: Excursion, standings: readonly RaceStandingEntry[] | undefined): string[] | null {
+  const me = standings?.find((r) => r.isPlayer);
+  if (!standings || !e.entryAhead || e.entryMeDistM === null || me?.raceDistM === undefined) return null;
+  const meCovered = me.raceDistM - e.entryMeDistM;
+  const passed: string[] = [];
+  for (const row of standings) {
+    const before = e.entryAhead.get(row.driverCode);
+    if (before === undefined || row.isPlayer || !racing(row) || (row.raceDistM as number) >= me.raceDistM) continue;
+    const crawling = meCovered >= CRAWLING_MIN_M && (row.raceDistM as number) - before < CRAWLING_SHARE * meCovered;
+    if (!crawling) passed.push(row.driverCode);
+  }
+  return passed;
+}
+
+/** How many of the cars a place is owed to are still racing and behind the player */
+function owedStillBehind(owed: readonly string[], standings: readonly RaceStandingEntry[]): number {
+  const me = standings.find((r) => r.isPlayer);
+  if (me?.raceDistM === undefined) return owed.length;
+  let n = 0;
+  for (const code of owed) {
+    const row = standings.find((r) => r.driverCode === code);
+    if (row && racing(row) && (row.raceDistM as number) < me.raceDistM) n++;
+  }
+  return n;
+}
 
 /** How a race scores its excursions (race-rules.ts) */
 export interface TrackLimitsRules {
@@ -235,6 +291,12 @@ export interface TrackLimitsFrame {
   deltaS: number | null;
   /** Current race position (1 = leader) when in a race; used to detect illegal off-track overtakes */
   racePosition?: number;
+  /**
+   * The race's running order (`RaceStatus.standings`, the player's row among them): with it, a place gained off the
+   * track is owed back only to a car that was racing. Passing a car that went into the pit lane, retired, finished, or
+   * crawled (spun, stopped, slowed with a problem) is no offence (issue #564). Without it, any place gained is owed
+   */
+  standings?: readonly RaceStandingEntry[];
   /** Racing (judging on) or not (lights, finished, autopilot, paused) */
   active: boolean;
   /** Speed (m/s), world position (m) and the road's half width here (m), for the points ladders' measures of a cut */
@@ -292,6 +354,14 @@ interface Excursion {
   giveBackTarget: number | null;
   /** Race position the driver must cede back to if a car was passed off-track */
   giveBackPosition: number | null;
+  /**
+   * With the running order (`TrackLimitsFrame.standings`): the cars ahead when the car left the track, by code, with
+   * their race distance then (m), and the car's own; null without it
+   */
+  entryAhead: Map<string, number> | null;
+  entryMeDistM: number | null;
+  /** The cars passed off the track that were racing, by code: the places owed back to them. Null: judged by position */
+  owed: string[] | null;
   liftOwedS: number;
   liftDoneS: number;
   windowS: number;
@@ -333,6 +403,8 @@ export class TrackLimitsMonitor {
   private limitPenalties = 0;
   private penaltyS = 0;
   private lastOnTrackPosition: number | null = null;
+  /** The running order the last frame on the track saw: who was ahead when the car left it */
+  private lastOnTrackStandings: readonly RaceStandingEntry[] | null = null;
   private exc: Excursion | null = null;
   /**
    * Strict limits: the car was off the track last frame. The next lap is to be deleted too (strict limits' excursions,
@@ -395,6 +467,7 @@ export class TrackLimitsMonitor {
     this.limitPenalties = 0;
     this.penaltyS = 0;
     this.lastOnTrackPosition = null;
+    this.lastOnTrackStandings = null;
     this.exc = null;
     this.wasOff = false;
     this.nextLapDeleted = false;
@@ -575,13 +648,15 @@ export class TrackLimitsMonitor {
       if (this.exc?.stage === "off") this.exc = null;
       return null;
     }
+    // Where the car stood on the track, every frame on it (a verdict pending too): the next excursion's entry, also one
+    // that starts the frame after a verdict
+    if (!f.offTrack) {
+      if (f.racePosition !== undefined) this.lastOnTrackPosition = f.racePosition;
+      if (f.standings) this.lastOnTrackStandings = f.standings;
+    }
     const e = this.exc;
     if (!e) {
-      if (f.offTrack) {
-        this.exc = this.startExcursion(f);
-      } else if (f.racePosition !== undefined) {
-        this.lastOnTrackPosition = f.racePosition;
-      }
+      if (f.offTrack) this.exc = this.startExcursion(f);
       return null;
     }
 
@@ -843,7 +918,11 @@ export class TrackLimitsMonitor {
   }
 
   private startExcursion(f: TrackLimitsFrame): Excursion {
+    const entry = entryOrder(this.lastOnTrackStandings ?? f.standings);
     return {
+      entryAhead: entry?.ahead ?? null,
+      entryMeDistM: entry?.meDistM ?? null,
+      owed: null,
       startLap: f.lapCount,
       startedAtClockS: this.clockS,
       offS: 0,
@@ -938,11 +1017,19 @@ export class TrackLimitsMonitor {
     // Judged afresh: an earlier verdict on this excursion (it went off again while giving back) no longer applies
     e.giveBackPosition = null;
 
-    // Off-track overtake check: if the player gained a race position during the excursion, require handing the position back
-    if (e.entryPosition !== null && f.racePosition !== undefined && f.racePosition < e.entryPosition) {
+    // Off-track overtake check: if the player gained a race position during the excursion, require handing the position back.
+    // With the running order, only the places taken from cars that were racing count: a car ahead that went into the
+    // pits, retired or crawled meanwhile (spun, stopped) cost the player nothing to pass, and is owed nothing (#564)
+    e.owed = null;
+    const gained = e.entryPosition !== null && f.racePosition !== undefined ? e.entryPosition - f.racePosition : 0;
+    const owed = gained > 0 ? passedRacing(e, f.standings) : null;
+    const places = owed ? Math.min(gained, owed.length) : gained;
+    if (places > 0 && f.racePosition !== undefined) {
       e.reason = "illegal_overtake";
-      e.giveBackPosition = e.entryPosition;
-      e.placesGained = e.entryPosition - f.racePosition;
+      e.owed = owed;
+      // Handed back once the player is as many places down as it took from racing cars
+      e.giveBackPosition = f.racePosition + places;
+      e.placesGained = places;
       e.giveBackTarget = null;
       e.stage = "give_back";
       // The points ladders watch the pass first, then start the hand-back clock
@@ -1000,6 +1087,9 @@ export class TrackLimitsMonitor {
       if (f.racePosition !== undefined && f.racePosition >= e.giveBackPosition) {
         return this.close("cleared", f);
       }
+      // By the running order: each car owed is behind the player still, or no longer racing (it pitted, retired or
+      // finished meanwhile: the place can't be handed back to it, no further action)
+      if (e.owed && f.standings && owedStillBehind(e.owed, f.standings) === 0) return this.close("cleared", f);
       if (e.windowS > 0) return null;
       return this.strike("illegal_overtake", f);
     }
