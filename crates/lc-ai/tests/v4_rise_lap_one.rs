@@ -4,9 +4,8 @@
 //!
 //! On 7e262f356 cars two or three abreast into the long left-hander at lap 380-530 m left the road at 52-58 m/s, in six
 //! starts of eight: held 2-8 m outside their line by a car alongside, they ran the road's own bend (R 133 m), tighter
-//! than a line that uses the road's width (R 222 m), at the line's speed. The seeds here are three of those six that
-//! now finish lap 1 on the road; over all eight, ten cars still put a centre past the edge 9 times on lap 1 (35 on
-//! 7e262f356): at most 0.8 m at speed, two abreast, the rest a spin after contact or a car already stopped there.
+//! than a line that uses the road's width (R 222 m), at the line's speed. The first-bends test replays three of those starts.
+//! The whole-lap test checks all eight starts for excursions and unfinished laps.
 //!
 //! On the page's racecraft (20d9c9913, a weekly's lap 1) a car 6 m left of its line, with no bias and no cap, ran
 //! 1.9 m past the left edge at lap m 607-652 at 57 m/s: its fence against a car alongside counted one 5.5 m behind it,
@@ -75,7 +74,7 @@ fn files() -> Option<[Vec<u8>; 3]> {
 type Off = (usize, f64, f64, f64);
 
 /// The seeds: three of the starts where 7e262f356 left the road in the left-hander at 520 m.
-const SEEDS: [usize; 3] = [4, 6, 8];
+const FIRST_BEND_SEEDS: [usize; 3] = [4, 6, 8];
 
 /// Each car's furthest past the road's edge on its first lap, within `seconds` of lights-out, worst first; and the grid
 /// places that never finished it.
@@ -131,7 +130,8 @@ fn lap_one(f: &[Vec<u8>; 3], seed: usize, seconds: f64) -> (Vec<Off>, Vec<usize>
 /// The seeds whose start put a car's centre past the edge (or, `whole`, left a car short of the line).
 fn failing(f: &[Vec<u8>; 3], seconds: f64, whole: bool) -> Vec<usize> {
     let mut failed = Vec::new();
-    for seed in SEEDS {
+    let seeds: &[usize] = if whole { &[1, 2, 3, 4, 5, 6, 7, 8] } else { &FIRST_BEND_SEEDS };
+    for &seed in seeds {
         let (off, unfinished) = lap_one(f, seed, seconds);
         eprintln!("seed {seed}: past the edge (place, m, lap m, m/s) {off:.2?}, lap 1 unfinished {unfinished:?}");
         if !off.is_empty() || (whole && !unfinished.is_empty()) {

@@ -484,6 +484,9 @@ impl SimWorld {
     pub(super) fn step_field(&mut self) {
         let steps = self.steps;
         let v4 = self.physics_model == lc_sim::PhysicsModel::V4;
+        // A multi-car grid keeps its lane geometry even if a rival withdraws mid-pass.
+        // A single slot only merges from its spawn position and needs no passing margin.
+        let multi_car_grid = self.slots.len() > 1;
         for slot in &mut self.slots {
             let f = &mut slot.field;
             if f.release_at.is_some_and(|at| steps >= at) {
@@ -504,6 +507,7 @@ impl SimWorld {
             if let Some(d) = slot.driver.as_mut() {
                 d.line_bias_m = f.bias_now_m;
                 d.own_traffic = !f.page_driven;
+                d.plans_passing_lanes = v4 && multi_car_grid && d.own_traffic;
                 d.fences_page_racecraft = v4;
                 d.gives_up_closed_passes = v4;
                 d.follows_into_its_lane = v4;

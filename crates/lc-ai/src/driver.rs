@@ -206,6 +206,9 @@ pub struct AiDriverState {
     /// Its own passing and following ([`Self::traffic`]); off when the page's racecraft drives the car through its cap
     /// and bias, as a TS field car has none of its own.
     pub own_traffic: bool,
+    /// V4's passing margins are for racing other cars. A lone car's initial offset is just
+    /// its grid position, and the page plans its own passes.
+    pub(crate) plans_passing_lanes: bool,
     /// With its own passing and following off, still keeps out of a car alongside ([`Self::alongside_fence`]; V4: a
     /// car the page lets back to its line from wide must not steer across one overlapping it there before the page's
     /// racecraft sees it; only a car overlapping it counts, [`PAGE_ALONGSIDE_M`]; the V3 drivers take the page's bias
@@ -256,6 +259,7 @@ impl AiDriverState {
             traffic_cap_ms: f64::INFINITY,
             line_bias_m: 0.0,
             own_traffic: true,
+            plans_passing_lanes: false,
             fences_page_racecraft: false,
             gives_up_closed_passes: false,
             follows_into_its_lane: false,
@@ -296,8 +300,38 @@ impl AiDriverState {
     /// widened to take the line where the line runs outside it.
     fn line_and_road(&self, t: &AiTrack, s: f64) -> (f64, f64, f64) {
         let n = self.line_n(t, s);
-        let (lo, hi) = Self::road_range(t, s);
+        let (lo, hi) = self.passing_range(t, s);
         (n, js::min(n, lo), js::max(n, hi))
+    }
+
+    /// Share of an extra half width to keep for tracking a V4 passing lane. Project the midpoint
+    /// of the chord between the road centres 30 m either way onto the local right axis. Where
+    /// that bend uses up the room left beside two cars, keep the excess as tracking margin.
+    /// The page drives its own passes and V3 keeps its original lanes.
+    fn lane_reserve(&self, t: &AiTrack, s: f64) -> f64 {
+        if !self.plans_passing_lanes {
+            return 0.0;
+        }
+        let d = ROAD_HOLD_CLEAR_AHEAD_M;
+        let dx = t.at(&t.x, s + d) + t.at(&t.x, s - d) - 2.0 * t.at(&t.x, s);
+        let dz = t.at(&t.z, s + d) + t.at(&t.z, s - d) - 2.0 * t.at(&t.z, s);
+        let sag = 0.5 * (dx * t.at(&t.rx, s) + dz * t.at(&t.rz, s)).abs();
+        let room = 0.5 * t.at(&t.width, s) - SIDE_GAP_M - EDGE_MARGIN_M;
+        js::clamp((sag - room) / EDGE_MARGIN_M, 0.0, 1.0)
+    }
+
+    /// Leave a tracking margin on the approach to a bend. The pass decision, lane fraction
+    /// and the curve used to plan speed all have to describe the same strip of road.
+    fn passing_range(&self, t: &AiTrack, s: f64) -> (f64, f64) {
+        let reserve = self.lane_reserve(t, s);
+        if reserve == 0.0 {
+            return Self::road_range(t, s);
+        }
+        let edge = js::max(0.0, 0.5 * t.at(&t.width, s) - EDGE_MARGIN_M * (1.0 + reserve));
+        // Withdraw the kerb allowance progressively as the bend consumes the spare road.
+        let (lo, hi) = Self::road_range(t, s);
+        let outer = 0.5 * t.at(&t.width, s) - EDGE_MARGIN_M;
+        (-edge + (lo + outer) * (1.0 - reserve), edge + (hi - outer) * (1.0 - reserve))
     }
 
     /// The lateral place (m, + right) of the lane `lane` at `s`.
@@ -330,7 +364,9 @@ impl AiDriverState {
                 for _ in 0..6 {
                     v = js::min(150.0, (self.plan.limits.lateral(v, G) / k).sqrt());
                 }
-                let v_here = (v * v * pace * pace + 2.0 * brake * d).sqrt();
+                // On the way across, keep the same lateral grip in hand as for a return to the line.
+                let reserve = self.lane_reserve(t, s + d) * LINE_REJOIN_SHARE_MAX * lane.abs();
+                let v_here = (v * v * (1.0 - reserve) * pace * pace + 2.0 * brake * d).sqrt();
                 cap = js::min(cap, v_here);
             }
             d += LANE_STEP_M;
@@ -376,11 +412,11 @@ impl AiDriverState {
 
     /// The least room (m) a car at `lat` leaves on its left and right, from `s` to `reach` m on, every 10 m: the
     /// road beyond its side and a side gap.
-    fn room_beside(t: &AiTrack, s: f64, reach: f64, lat: f64) -> (f64, f64) {
+    fn room_beside(&self, t: &AiTrack, s: f64, reach: f64, lat: f64) -> (f64, f64) {
         let (mut l, mut r) = (f64::INFINITY, f64::INFINITY);
         let mut d = 0.0;
         loop {
-            let (lo, hi) = Self::road_range(t, s + d);
+            let (lo, hi) = self.passing_range(t, s + d);
             l = js::min(l, (lat - SIDE_GAP_M) - lo);
             r = js::min(r, hi - (lat + SIDE_GAP_M));
             if d >= reach {
@@ -453,7 +489,8 @@ impl AiDriverState {
                 }
             }
         }
-        let (lo, hi) = Self::road_range(t, my.s);
+        let (lo, hi) = self.passing_range(t, my.s);
+        let lateral_speed = 1.2 + 1.5 * self.cfg.aggression;
         let mut lane_target = 0.0;
         let mut cap_ms = f64::INFINITY;
         match blocker {
@@ -464,7 +501,7 @@ impl AiDriverState {
                     // The room beside it on each side, the least the road leaves from where it is to where this car
                     // would draw alongside (it runs out where the road narrows into a corner)
                     let reach = js::clamp(b.speed_ms * ds / js::max(0.5, closing) + 10.0, 10.0, horizon);
-                    let (l, r) = Self::room_beside(t, b.s, reach, b.lateral_m);
+                    let (l, r) = self.room_beside(t, b.s, reach, b.lateral_m);
                     // A pass under way whose side has closed is given up: it follows instead
                     if (self.pass_side > 0.0 && r < need) || (self.pass_side < 0.0 && l < need) {
                         self.pass_side = 0.0;
@@ -497,7 +534,13 @@ impl AiDriverState {
                 }
                 // Still in its way: hold a gap behind it (V4, following: also when its own lane runs into it there)
                 let overlap = LANE_OVERLAP_M + SLOW_CAR_EXTRA_M * js::clamp((speed - b.speed_ms - 5.0) / 10.0, 0.0, 1.0);
-                let lane_into_it = self.follows_into_its_lane && self.pass_side == 0.0 && (b.lateral_m - self.lane_at(t, b.s, self.lane)).abs() < overlap;
+                // When the bend leaves little room, follow through a pass to the far side
+                // if we would draw alongside before we could finish moving across.
+                let across = self.pass_side * (b.lateral_m - my.lateral_m);
+                let crossing = across > 0.0
+                    && (across + SIDE_GAP_M) * closing > (ds - ALONGSIDE_M) * lateral_speed
+                    && self.lane_reserve(t, my.s) > 0.0;
+                let lane_into_it = self.follows_into_its_lane && (self.pass_side == 0.0 || crossing) && (b.lateral_m - self.lane_at(t, b.s, self.lane)).abs() < overlap;
                 if (b.lateral_m - my.lateral_m).abs() < overlap || lane_into_it {
                     // A headway as well as a gap, and room for the car ahead braking as hard as this one can
                     let gap = 6.0 + 5.0 * (1.0 - self.cfg.aggression) + 0.3 * speed;
@@ -523,8 +566,14 @@ impl AiDriverState {
         }
         // Into the lane across the road at a rate the aggression sets (m/s), in shares of the road on the side it is on
         let (n, lo_n, hi_n) = self.line_and_road(t, my.s);
-        let side_m = if self.lane + lane_target < 0.0 { n - lo_n } else { hi_n - n };
-        let rate = (1.2 + 1.5 * self.cfg.aggression) * dt / js::max(2.0, side_m);
+        // Crossing the line into a closing gap, use the wider side for the rate until the car
+        // changes sides. Dividing by the narrow side while still on the wide side can send the
+        // target across several times faster than the driver can follow it.
+        let mut side_m = if self.lane + lane_target < 0.0 { n - lo_n } else { hi_n - n };
+        if self.plans_passing_lanes && self.lane * lane_target < 0.0 && side_m < SIDE_GAP_M && self.lane_reserve(t, my.s + LANE_LOOK_M) > 0.0 {
+            side_m = js::max(n - lo_n, hi_n - n);
+        }
+        let rate = lateral_speed * dt / js::max(2.0, side_m);
         self.lane += js::clamp(lane_target - self.lane, -rate, rate);
         Traffic { side_lo, side_hi, cap_ms }
     }
@@ -793,5 +842,129 @@ mod tests {
     fn config_is_held_to_its_ranges() {
         let c = AiDriverConfig { skill: 2.0, aggression: -1.0, line_offset_m: f64::NAN, look_s: 0.22 }.clamped();
         assert_eq!((c.skill, c.aggression, c.line_offset_m), (1.05, 0.0, 0.0));
+    }
+
+    fn tight_bend() -> AiTrack {
+        use crate::spline::CenterlineSample;
+
+        let radius = 60.0;
+        let samples: Vec<_> = (0..180)
+            .map(|i| {
+                let a = std::f64::consts::TAU * f64::from(i) / 180.0;
+                let (x, z) = (radius * det64::sin(a), radius * det64::cos(a));
+                CenterlineSample { x, y: 0.0, z, width: 12.0, bank_rad: 0.0, kerb_l: true, kerb_r: true }
+            })
+            .collect();
+        AiTrack::from_centerline(&samples, std::f64::consts::TAU * radius).unwrap()
+    }
+
+    #[test]
+    fn the_field_plans_passing_lanes_only_for_its_own_v4_drivers_on_a_multi_car_grid() {
+        use crate::{MAX_GRID_CARS, SimWorld};
+        use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
+
+        for model in [PhysicsModel::V3, PhysicsModel::V4] {
+            let mut world = SimWorld::on_flat_ground().with_physics_model(model);
+            world.load_ai_track(tight_bend());
+            let step = |w: &mut SimWorld| {
+                w.step_500hz(&[VehicleInputs::default(); MAX_GRID_CARS]);
+                let d = w.cars()[0].driver.as_ref().unwrap();
+                (d.own_traffic, d.plans_passing_lanes)
+            };
+            world.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 60.0, std::f64::consts::FRAC_PI_2, 0.0).unwrap();
+            world.enable_ai_driver_on_line(0, 0, "{}").unwrap();
+            assert_eq!(step(&mut world), (true, false));
+            world.spawn_car(1, VEHICLE_CODE_AMG_GT3, 60.0, 0.0, 0.0, std::f64::consts::PI, 0.0).unwrap();
+            let own = (true, model == PhysicsModel::V4);
+            assert_eq!(step(&mut world), own);
+            world.set_page_racecraft(0, true).unwrap();
+            assert_eq!(step(&mut world), (false, false));
+            world.set_page_racecraft(0, false).unwrap();
+            assert_eq!(step(&mut world), own);
+            world.retire_car(1).unwrap();
+            assert_eq!(step(&mut world), own);
+        }
+    }
+
+    #[test]
+    fn a_pass_across_the_leader_in_a_bend_keeps_a_following_gap() {
+        use crate::planner::{CarLimits, GgvTable};
+
+        let mut t = tight_bend();
+        let limits = CarLimits::new(GgvTable::for_model("amg-gt3").unwrap(), 1.0);
+        let plan = Arc::new(DrivePlan::new(&t, &vec![0.0; t.n], limits));
+        let mut driver = AiDriverState::new(plan, AiDriverConfig::default());
+        driver.follows_into_its_lane = true;
+        driver.gives_up_closed_passes = true;
+        driver.plans_passing_lanes = true;
+        let s = t.length_m - 1.0;
+        for side in [-1.0, 1.0] {
+            driver.pass_side = side;
+            driver.lane = 0.0;
+            let cars = [
+                CarProjection { s, lateral_m: -side * 3.5, speed_ms: 35.0 },
+                CarProjection { s: t.wrap(s + 9.0), lateral_m: 0.0, speed_ms: 32.0 },
+            ];
+            assert!(driver.traffic(&t, 0, &cars, 35.0, 0.002).cap_ms < 32.0);
+            assert_eq!(driver.pass_side, side);
+            // Given enough time to cross, the driver can continue the pass.
+            let further = [cars[0], CarProjection { s: t.wrap(s + 30.0), ..cars[1] }];
+            assert!(driver.traffic(&t, 0, &further, 35.0, 0.002).cap_ms.is_infinite());
+            driver.lane = side;
+            assert!(driver.traffic(&t, 0, &cars, 35.0, 0.002).cap_ms.is_infinite());
+        }
+
+        // At partial reserve a kerb still contributes its unused share on that side only.
+        t.width.fill(21.4);
+        t.kerb_l.fill(0);
+        let reserve = driver.lane_reserve(&t, s);
+        assert!(reserve > 0.0 && reserve < 1.0);
+        let (lo, hi) = driver.passing_range(&t, s);
+        assert!((hi + lo - KERB_ALLOW_M * (1.0 - reserve)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_passing_lane_keeps_room_for_tracking_on_a_tight_bend() {
+        use crate::planner::{CarLimits, GgvTable};
+
+        let t = tight_bend();
+        let limits = CarLimits::new(GgvTable::for_model("amg-gt3").unwrap(), 1.0);
+        let plan = Arc::new(DrivePlan::new(&t, &vec![0.0; t.n], limits));
+        let mut driver = AiDriverState::new(plan, AiDriverConfig::default());
+        let s = t.length_m - 1.0;
+        let old_cap = driver.lane_speed_cap(&t, s, 1.0, 30.0, 1.0);
+        assert_eq!(driver.lane_at(&t, s, 1.0), 6.0 - EDGE_MARGIN_M + KERB_ALLOW_M);
+        driver.slows_for_its_line = true;
+        assert_eq!(driver.lane_speed_cap(&t, s, 1.0, 30.0, 1.0), old_cap);
+        driver.plans_passing_lanes = true;
+        assert_eq!(driver.lane_at(&t, s, 0.0), 0.0);
+        for side in [-1.0, 1.0] {
+            let offset = side * driver.lane_at(&t, s, side);
+            assert!((SIDE_GAP_M..=6.0 - 2.0 * EDGE_MARGIN_M).contains(&offset));
+            let beside = side * SIDE_GAP_M;
+            let lane = driver.lane_of(&t, s, beside);
+            assert!((driver.lane_at(&t, s, lane) - beside).abs() < 1e-12);
+            let (left, right) = driver.room_beside(&t, s, 30.0, 0.0);
+            assert!((left - (offset - SIDE_GAP_M)).abs() < 1e-12);
+            assert!((right - left).abs() < 1e-12);
+        }
+        assert!(driver.lane_speed_cap(&t, s, 1.0, 30.0, 1.0) < old_cap);
+        assert!(driver.lane_speed_cap(&t, s, 0.0, 30.0, 1.0).is_infinite());
+
+        // The driver is on the wide side of an off-centre line and wants to pass on the narrow
+        // side. Its first step across must still respect its lateral speed on the wide side.
+        driver.cfg.line_offset_m = -2.5;
+        driver.lane = 0.2;
+        driver.pass_side = -1.0;
+        driver.gives_up_closed_passes = true;
+        let start = driver.lane_at(&t, s, driver.lane);
+        let cars = [
+            CarProjection { s, lateral_m: start, speed_ms: 30.0 },
+            CarProjection { s: t.wrap(s + 15.0), lateral_m: 0.0, speed_ms: 29.0 },
+        ];
+        let dt = 0.002;
+        driver.traffic(&t, 0, &cars, 30.0, dt);
+        let moved = start - driver.lane_at(&t, s, driver.lane);
+        assert!(moved > 0.0 && moved <= (1.2 + 1.5 * driver.cfg.aggression) * dt + 1e-12);
     }
 }
