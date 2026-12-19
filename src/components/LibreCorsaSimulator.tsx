@@ -161,6 +161,8 @@ import { probeWebGPU } from "@/lib/render/webgpu-support";
 import { noteUsageRecovery } from "@/lib/net/usage-render";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { notify } from "@/components/ui/notifications";
+import { takeLinkedGhostId } from "@/lib/net/ghost-link";
+import { formatLapTime } from "@/components/hud/hud-format";
 import type { NotificationOver } from "@/components/ui/NotificationCentre";
 import { ShellNotificationCentre, SoundOnInputPrompt, wrapping } from "@/components/ShellNotifications";
 import { UiSound } from "@/components/ui/sound/UiSound";
@@ -2134,6 +2136,28 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     },
     [raceGhost]
   );
+
+  // A shared lap's link (`?ghost=<lap id>`, ghost-link.ts): its ghost, from the online board, raced on the circuit the
+  // link opened. Taken once per page; a lap from another circuit, or one the board no longer has, is said and skipped
+  useEffect(() => {
+    if (!session) return;
+    const id = takeLinkedGhostId();
+    if (!id) return;
+    void fetchRemoteGhost(id)
+      .catch(() => null)
+      .then((rec) => {
+        // The player moved on (another circuit, a new session) while it downloaded: nothing to race it on
+        if (sessionRef.current !== session) return;
+        if (rec && rec.trackId === trackId) {
+          raceGhost(rec);
+          const text = tx("linkedGhost", { driver: rec.driverName, time: formatLapTime(rec.lapTimeMs) });
+          notify({ id: "linked-ghost", tone: "success", title: wrapping(text), announce: text, duration: 8000 });
+        } else {
+          const text = tx("linkedGhostFailed");
+          notify({ id: "linked-ghost", tone: "caution", title: wrapping(text), announce: text, duration: 8000 });
+        }
+      });
+  }, [session, trackId, raceGhost, tx]);
 
   const handleImportGhost = useCallback(
     async (file: File) => {
