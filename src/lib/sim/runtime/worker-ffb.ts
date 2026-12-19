@@ -19,6 +19,7 @@ import {
   FfbShaper,
   type FfbShapeSettings,
   KERB_BUZZ_HZ,
+  scaleFfbShaped,
   ZERO_FORCE_PACKET,
 } from "@/lib/input/ffb-shaper";
 import { WebHidFfb, type FfbDeps, type HidApiLike, type HidDeviceLike } from "@/lib/input/webhid-ffb";
@@ -150,6 +151,8 @@ export class WorkerFfb {
   /** The page's last frame: it drives with the wheel, the rim's angle, the force feedback's time since its last frame */
   private active = false;
   private rimDeg: number | null = null;
+  /** The page's fade on the force (a flying lap's lead-in, sim/lead-in.ts): 1 = full */
+  private scale = 1;
   private frameDtS = 0;
   /** The frame's time is used by its first step: steps after it (the worker running on while the page is late) are their own */
   private frameDtUsed = false;
@@ -279,6 +282,7 @@ export class WorkerFfb {
       case "frame":
         this.active = command.active;
         this.rimDeg = command.rimDeg;
+        this.scale = command.scale ?? 1;
         this.frameDtS = command.dtS;
         this.frameDtUsed = false;
         if (command.active) this.stopped = false;
@@ -357,15 +361,18 @@ export class WorkerFfb {
     // The rim is read once a frame: the worker running on while the page is late sees it still
     const rimDeg = this.rimDeg;
     const hwDamper = useHid && this.hidDriver!.hasHardwareDamper();
-    const out = this.shaper.shape({
-      telemetry,
-      wheel: this.settings,
-      dtS: ffbDtS,
-      rimDeg,
-      carLockDeg: this.carLockDeg,
-      hwDamper,
-      vehicle: this.vehicle,
-    });
+    const out = scaleFfbShaped(
+      this.shaper.shape({
+        telemetry,
+        wheel: this.settings,
+        dtS: ffbDtS,
+        rimDeg,
+        carLockDeg: this.carLockDeg,
+        hwDamper,
+        vehicle: this.vehicle,
+      }),
+      this.scale
+    );
     this.frameDtUsed = true;
     this.shaping = true;
     this.meter = { force: out.force, shaped: out.shaped, downforceMult: out.downforceMult, collisionGuard: out.collisionGuard };

@@ -158,6 +158,8 @@ export interface InlineFfbFrame {
   active: boolean;
   rimDeg: number | null;
   dtS: number;
+  /** The force faded to this share (0..1) after a flying lap's lead-in (sim/lead-in.ts); absent: full */
+  scale?: number;
 }
 
 /**
@@ -173,7 +175,7 @@ export type FfbCommand =
    * Before a driving frame's controls: the rim as the page read it, and the time since the force feedback's last frame
    * (s, as the page's own client counts it). `active`: the frame drives with the wheel (its force is played)
    */
-  | { type: "ffb"; op: "frame"; active: boolean; rimDeg: number | null; dtS: number }
+  | { type: "ffb"; op: "frame"; active: boolean; rimDeg: number | null; dtS: number; scale?: number }
   /** Zero the wheel now and forget the driving state (a pause, a hidden tab, a reset) */
   | { type: "ffb"; op: "stop" }
   /** Page unload / emergency kill: send immediate zero force + Stop All / disable motors on the worker's WebHID wheel */

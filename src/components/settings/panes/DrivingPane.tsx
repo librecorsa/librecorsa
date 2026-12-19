@@ -16,6 +16,7 @@ import {
   ghost,
   pedalHelpStrength,
   pitGuide,
+  startCountdown,
   practiceDamage,
   RACING_LINE_OPTION_ROWS,
   racingLine,
@@ -34,7 +35,7 @@ export function AssistsTab() {
   const tx = useTranslations("settings.driving");
   const onPad = env.settings.device === "controller";
   // The racing line's options open under it; the rest of the card's rows follow, all under the card's one Reset
-  const afterLine: readonly RowDef[] = [pitGuide, autoGearbox, autoClutch, autoOvertake, launch, { ...controllerSteerAssist, advanced: !onPad }];
+  const afterLine: readonly RowDef[] = [pitGuide, startCountdown, autoGearbox, autoClutch, autoOvertake, launch, { ...controllerSteerAssist, advanced: !onPad }];
   const below = [...RACING_LINE_OPTION_ROWS, ...afterLine].map((r) => rowState(r, env));
   return (
     <>

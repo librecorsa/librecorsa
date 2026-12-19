@@ -106,6 +106,11 @@ export interface PlayerSettings {
   racingLineStyle: RacingLineStyle;
   /** The way into the player's pit box, drawn once a stop is called (pit-guide.ts); its own switch, not the racing line's */
   pitGuide: boolean;
+  /**
+   * A flying lap starts with a lead-in (sim/lead-in.ts): the car drives itself for a 3-2-1 countdown, the wheel's force
+   * feedback limp, before it is the driver's
+   */
+  startCountdown: boolean;
   gamepadAssist: boolean;
   /** Automatic gearbox; off = shift with Gear up / Gear down */
   autoGearbox: boolean;
@@ -987,6 +992,7 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   racingLine: true,
   racingLineStyle: DEFAULT_RACING_LINE_STYLE,
   pitGuide: true,
+  startCountdown: true,
   gamepadAssist: true,
   autoGearbox: true,
   autoOvertake: true,
@@ -1497,6 +1503,7 @@ export function parsePlayerSettings(raw: unknown): PlayerSettings {
     racingLine: bool(raw.racingLine, d.racingLine),
     racingLineStyle: parseRacingLineStyle(raw.racingLineStyle),
     pitGuide: bool(raw.pitGuide, d.pitGuide),
+    startCountdown: bool(raw.startCountdown, d.startCountdown),
     gamepadAssist: bool(raw.gamepadAssist, d.gamepadAssist),
     autoGearbox: bool(raw.autoGearbox, d.autoGearbox),
     autoOvertake: bool(raw.autoOvertake, d.autoOvertake),

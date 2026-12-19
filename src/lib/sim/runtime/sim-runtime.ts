@@ -278,6 +278,7 @@ export class SimRuntime {
             active: command.ffbFrame.active,
             rimDeg: command.ffbFrame.rimDeg,
             dtS: command.ffbFrame.dtS,
+            scale: command.ffbFrame.scale,
           });
         }
         if (command.frame) {

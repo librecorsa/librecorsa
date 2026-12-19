@@ -3096,7 +3096,7 @@ export class F12026CarSim implements SimulatorCar {
    * Standing start from grid slot `gridSlot` (0 = pole), or a flying lap from the run-up of the main
    * straight (further slots queue 28 m apart, alternating sides), as the LC26 does.
    */
-  public resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, _fairStart = false): void {
+  public resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, _fairStart = false, runUpM = 0): void {
     // A point-to-point course is driven from a standing start: its road ends behind the start line
     const pointToPoint = !!this.track.pointToPoint;
     if (pointToPoint) flyingStart = false;
@@ -3122,7 +3122,7 @@ export class F12026CarSim implements SimulatorCar {
       const hot = hotLapStartPoint(this.track);
       const s = rolling
         ? rollingStartSlots(this.track, flyingStartPoint(this.track), gridSlot + 1)[gridSlot]
-        : wrap(hot.s - gridSlot * FLYING_SLOT_SPACING_M, L);
+        : wrap(hot.s - gridSlot * FLYING_SLOT_SPACING_M - Math.max(0, runUpM), L);
       const stagger = gridSlot === 0 ? 0 : gridSlot % 2 === 1 ? -2.6 : 2.6;
       const rangeAt = (at: number) =>
         autopilotLateralRange(this.track, this.track.getSampleAtDistance(at), at, this.autopilotEdges(), this.profile);
