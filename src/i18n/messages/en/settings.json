@@ -513,6 +513,10 @@
     "revLeds": {
       "label": "Rev lights"
     },
+    "hidFfbOnPage": {
+      "label": "Compatibility mode",
+      "hint": "Runs browser force feedback the way it did before 8 December. Try it if your wheel goes limp or acts up"
+    },
     "quality": {
       "label": "Quality",
       "options": {

@@ -9,12 +9,14 @@ import {
   CAR_WHEEL_LOCKS_DEG,
   clearWheelButton,
   connectedPads,
+  combinedPedalPartner,
   emptyWheelButtons,
   findPad,
   HAT_ARROW,
   inputWithWheel,
   isLikelyWheel,
   padDisplayName,
+  pedalAxisChange,
   pedalLockStep,
   pedalReleased,
   pedalValue,
@@ -28,6 +30,7 @@ import {
   type ButtonBinding,
   type PedalBinding,
   type PedalHold,
+  type SharedPedalAxis,
   type WheelSettings,
   type WheelType,
 } from "@/lib/input/device-input";
@@ -53,6 +56,7 @@ import {
   ffbOn,
   ffbStrength,
   revLights,
+  hidFfbOnPage,
   wheelBrakeCurve,
   wheelSteerFilters,
 } from "@/components/settings/defs";
@@ -73,16 +77,18 @@ type WheelText = ReturnType<typeof useTranslations<"setup.wheel">>;
 
 /**
  * Guided axis detection: a resting snapshot, then the axis that moves furthest. Steering records the
- * centre and direction; pedals record released and fully-pressed values (so inverted and combined-axis
- * pedals just work).
+ * centre and direction; pedals record released and fully-pressed values (so inverted pedals just work).
+ * Combined pedals (throttle and brake on one axis, #610): `shared` is the other pedal's axis, which this one may
+ * take when it moves it the other way.
  */
 const AxisCalibrator: React.FC<{
   target: CalTarget;
   exclude: { padId: string; axis: number }[];
+  shared: SharedPedalAxis | null;
   onSteer: (b: AxisBinding) => void;
   onPedal: (target: PedalTarget, b: PedalBinding) => void;
   onCancel: () => void;
-}> = ({ target, exclude, onSteer, onPedal, onCancel }) => {
+}> = ({ target, exclude, shared, onSteer, onPedal, onCancel }) => {
   // rest: waiting for Continue · act: watching for the axis that moves · locked: a pedal's axis found, followed to its
   // peak (Save offered). The locked axis itself stays in a ref: the frame loop updates its peak every frame.
   const [stage, setStage] = useState<"rest" | "act" | "locked">("rest");
@@ -151,7 +157,7 @@ const AxisCalibrator: React.FC<{
 
       // Pedals: lock onto the first axis that clearly moves (or moves a little and holds), follow it to its peak and back
       if (!locked.current) {
-        const found = strongestAxisChange(base, pads, excluded);
+        const found = pedalAxisChange(strongestAxisChange(base, pads, excluded), shared);
         const step = pedalLockStep(found, pedalHold.current, t);
         pedalHold.current = step.hold;
         if (found && step.lock) {
@@ -177,7 +183,7 @@ const AxisCalibrator: React.FC<{
       window.removeEventListener("keydown", onKey, { capture: true });
       resume();
     };
-  }, [measuring, target, exclude, onSteer, onPedal]);
+  }, [measuring, target, exclude, shared, onSteer, onPedal]);
 
   return (
     <div role="status" className="flex flex-col gap-2.5 rounded-lc-row border border-lc-info/50 bg-lc-info/8 p-3.5">
@@ -774,9 +780,15 @@ export function WheelSetup({ first }: { first?: boolean }) {
   useButtonCapture(capturing, onButton, onCancelCapture, { axes: captureAxes });
 
   // Axes already taken, so the next calibration ignores them
+  // The other pedal's axis, when throttle and brake are combined on one: the calibration may share it (#610)
+  const sharedFor = useCallback(
+    (target: CalTarget) => (target === "steer" ? null : combinedPedalPartner(target, { throttle: w.throttle, brake: w.brake })),
+    [w.throttle, w.brake],
+  );
   const excludeFor = useCallback(
-    (target: CalTarget) =>
-      [
+    (target: CalTarget) => {
+      const shared = sharedFor(target);
+      return [
         target !== "steer" ? w.steer : null,
         target !== "throttle" ? w.throttle : null,
         target !== "brake" ? w.brake : null,
@@ -784,10 +796,13 @@ export function WheelSetup({ first }: { first?: boolean }) {
         target !== "handbrake" ? w.handbrake : null,
       ]
         .filter((b): b is AxisBinding | PedalBinding => Boolean(b))
-        .map((b) => ({ padId: b.padId, axis: b.axis })),
-    [w.steer, w.throttle, w.brake, w.clutch, w.handbrake],
+        .filter((b) => !(shared && b.padId === shared.padId && b.axis === shared.axis))
+        .map((b) => ({ padId: b.padId, axis: b.axis }));
+    },
+    [w.steer, w.throttle, w.brake, w.clutch, w.handbrake, sharedFor],
   );
   const exclude = React.useMemo(() => (calibrating ? excludeFor(calibrating) : []), [calibrating, excludeFor]);
+  const shared = React.useMemo(() => (calibrating ? sharedFor(calibrating) : null), [calibrating, sharedFor]);
 
   const steer = liveSteer(pads, w);
   const throttle = livePedal(pads, w.throttle);
@@ -824,7 +839,7 @@ export function WheelSetup({ first }: { first?: boolean }) {
         {opts.extra}
       </SettingRow>
       {calibrating === target ? (
-        <AxisCalibrator key={target} target={target} exclude={exclude} onSteer={onSteer} onPedal={onPedal} onCancel={onCancelCal} />
+        <AxisCalibrator key={target} target={target} exclude={exclude} shared={shared} onSteer={onSteer} onPedal={onPedal} onCancel={onCancelCal} />
       ) : bound && live ? (
         <div className="px-2 pb-1">{live}</div>
       ) : null}
@@ -1295,7 +1310,14 @@ export function ForceFeedbackSetup({ first, pairedAbove = false }: { first?: boo
       {/* Off, the connection and the effects have nothing to say: they come back with the switch */}
       {w.ffbEnabled ? (
         <>
-      <SettingsCard title={tx("connection")} rows={[hidRow, ...(hidActive && webHidFfb.hasRevLeds() ? [withFfb(revLights)] : [])]}>
+      <SettingsCard
+        title={tx("connection")}
+        rows={[
+          hidRow,
+          ...(w.hidFfb && !hidBrowserUnsupported ? [withFfb(hidFfbOnPage)] : []),
+          ...(hidActive && webHidFfb.hasRevLeds() ? [withFfb(revLights)] : []),
+        ]}
+      >
         {hidBrowserUnsupported ? null : <HidFfbStatusLine status={hid} on={w.hidFfb} />}
         {bridgeHelps && (!w.hidFfb || hidBrowserUnsupported || isFatalHidStatus(hid) || ffb.connection === "connected") ? <FfbBridgeStatus status={ffb} /> : null}
       </SettingsCard>

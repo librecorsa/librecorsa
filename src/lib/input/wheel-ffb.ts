@@ -174,15 +174,18 @@ export function hidFfbHostFlag(search: string | null = typeof window !== "undefi
  * Whether a paired WebHID wheel is handed to the simulation worker, and why. The Thrustmaster T150 and TMX stay on the
  * page (#144): handed to the worker, a T150 was left limp, with the worker setting it up again right after the page's
  * teardown, while every force the page has sent it shows in Copy diagnostics. `?hidffb=page` keeps any wheel on the
- * page, `?hidffb=worker` hands any wheel over (the T150 too, to compare)
+ * page, `?hidffb=worker` hands any wheel over (the T150 too, to compare). Without either, `onPage` (the wheel setup's
+ * Compatibility mode, WheelSettings.hidFfbOnPage) keeps any wheel on the page
  */
 export function hidWorkerRoute(
   vendorId: number | undefined,
   productId: number | undefined,
-  flag: HidFfbHostFlag = hidFfbHostFlag()
+  flag: HidFfbHostFlag = hidFfbHostFlag(),
+  onPage = false
 ): { worker: boolean; reason: string } {
   if (flag === "page") return { worker: false, reason: "?hidffb=page" };
   if (flag === "worker") return { worker: true, reason: "?hidffb=worker" };
+  if (onPage) return { worker: false, reason: "Compatibility mode" };
   if (vendorId !== undefined && productId !== undefined && isThrustmasterPidWheel(vendorId, productId)) {
     return { worker: false, reason: "Thrustmaster T150 / TMX stay on the page (#144)" };
   }
@@ -284,6 +287,8 @@ export class WheelFfbClient {
   private workerBlocked = false;
   /** Worker-side WebHID ownership: mirrors bridge handover, falling back cleanly to the page on `hidFallback` */
   private hidLinked: WebHidFfb | null = null;
+  /** The wheel setup's Compatibility mode (WheelSettings.hidFfbOnPage): WebHID force feedback is not handed to the worker */
+  private hidOnPagePref = false;
   private hidOwner: "page" | "worker" = "page";
   private hidWorkerBlocked = false;
   private hidWorkerDevice: string | null = null;
@@ -366,6 +371,17 @@ export class WheelFfbClient {
     if ((!wheelSettings.hidFfb || !wheelSettings.ffbEnabled) && this.hidOwner === "worker") {
       this.worker?.post({ type: "ffb", op: "hidDisconnect" });
       this.releaseHidFromWorker(false);
+    }
+    const onPagePref = wheelSettings.hidFfbOnPage === true;
+    if (onPagePref !== this.hidOnPagePref) {
+      this.hidOnPagePref = onPagePref;
+      if (onPagePref && this.hidOwner === "worker" && hidFfbHostFlag() !== "worker") {
+        // Compatibility mode switched on while the worker plays the force: the page takes the wheel back for the session
+        this.logRoute("Compatibility mode: the page takes the wheel back");
+        this.worker?.post({ type: "ffb", op: "hidDisconnect" });
+        this.hidWorkerBlocked = true;
+        this.releaseHidFromWorker(true);
+      }
     }
     const useHidOnPage = this.usesHid();
     const useHidInWorker = this.hidFfbOn && this.hidOwner === "worker";
@@ -627,7 +643,7 @@ export class WheelFfbClient {
     const rawDev = (hid as unknown as { device?: HidDeviceLike | null }).device ?? null;
     const vendorId = rawDev?.vendorId ?? hid.lastVendorId() ?? undefined;
     const productId = rawDev?.productId ?? undefined;
-    const route = hidWorkerRoute(vendorId, productId);
+    const route = hidWorkerRoute(vendorId, productId, hidFfbHostFlag(), this.hidOnPagePref);
     if (!route.worker) {
       // Kept on the page for this worker: the page plays the force, as when the worker cannot open WebHID
       this.logRoute(`kept on the page: ${route.reason}`);
@@ -704,7 +720,8 @@ export class WheelFfbClient {
     out.push(
       `  force played by: ${this.hidOwner}${this.hidOwner === "page" && this.hidWorkerBlocked ? " (kept there for this session)" : ""}; ` +
         `simulation worker ${this.worker ? "attached" : "none"}; Browser connection ${this.hidFfbOn ? "on" : "off"}` +
-        (flag ? `; ?hidffb=${flag}` : "")
+        (flag ? `; ?hidffb=${flag}` : "") +
+        (this.hidOnPagePref ? "; Compatibility mode on" : "")
     );
     out.push(`  Handover log (last ${HID_ROUTE_LOG_SIZE} lines):`);
     out.push(...(this.hidRouteLog.length > 0 ? this.hidRouteLog.map((l) => `    ${l}`) : ["    (none yet)"]));

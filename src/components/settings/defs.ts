@@ -1127,6 +1127,15 @@ export const collisionGuard = toggle({
   ...wheel("ffbCollisionGuard"),
 });
 
+/** Compatibility mode: browser force feedback stays on the page instead of the simulation worker, for any wheel */
+export const hidFfbOnPage = toggle({
+  id: "hidFfbOnPage",
+  get label() { return rt("hidFfbOnPage.label"); },
+  hint: () => rt("hidFfbOnPage.hint"),
+  advanced: true,
+  ...wheel("hidFfbOnPage"),
+});
+
 export const revLights = toggle({
   id: "revLeds",
   get label() { return rt("revLeds.label"); },

@@ -2059,9 +2059,20 @@ function pidLayoutScore(layout: PidLayout): number {
  * lg4ff's output report, else the first listed HID++ wheel interface with a HID++ long report, else a listed
  * Thrustmaster base preferring an interface that explicitly declares report 0x60 before falling back to any interface
  * with an output report long enough for its commands. Null when there is none, e.g. only a DualSense, a gamepad, an
- * unlisted Logitech wheel or a T500RS.
+ * unlisted Logitech wheel or a T500RS. With `prefer` (the USB ids of the wheel that steers), that wheel's interfaces
+ * are picked from first, and the rest only when none of them can be driven.
  */
-function pickFfbDevice(devices: readonly HidDeviceLike[]): FfbPick | null {
+function pickFfbDevice(devices: readonly HidDeviceLike[], prefer: UsbIds | null = null): FfbPick | null {
+  // The steering wheel's own interfaces first: a rig can grant more than one force-feedback device (active pedals, a
+  // second base), and the force belongs on the one that steers
+  if (prefer) {
+    const own = devices.filter((d) => isPreferred(d, prefer));
+    if (own.length > 0 && own.length < devices.length) {
+      const pick = pickFfbDevice(own);
+      if (pick) return pick;
+      return pickFfbDevice(devices.filter((d) => !isPreferred(d, prefer)));
+    }
+  }
   let bestPid: { device: HidDeviceLike; layout: PidLayout; score: number } | null = null;
   for (const device of devices) {
     // The T500RS and start-up ids stay on the bridge even if the browser shows a HID PID collection for them (#189);
@@ -2091,6 +2102,16 @@ function pickFfbDevice(devices: readonly HidDeviceLike[]): FfbPick | null {
   }
   return null;
 }
+
+/** A device's USB vendor and product ids */
+export interface UsbIds {
+  vendorId: number;
+  productId: number;
+}
+
+const hex4 = (n: number) => n.toString(16).padStart(4, "0");
+
+const isPreferred = (d: HidDeviceLike, ids: UsbIds) => d.vendorId === ids.vendorId && d.productId === ids.productId;
 
 /** Why a picked device cannot be driven */
 function unsupportedMessage(device: HidDeviceLike): string {
@@ -2176,6 +2197,12 @@ export class WebHidFfb {
     changes: string[];
   } | null = null;
 
+  /**
+   * The USB ids of the wheel bound to steering ({@link preferDevice}): of several granted force-feedback devices, the
+   * one that steers is set up. Null: none bound, or its ids are not known
+   */
+  private preferIds: UsbIds | null = null;
+
   /** `hid` and `deps` exist for tests; the app uses the defaults */
   constructor(
     private readonly hidOverride?: HidApiLike,
@@ -2185,6 +2212,15 @@ export class WebHidFfb {
       ? { state: "idle", device: null, message: null }
       : { state: "unsupported", device: null, message: UNSUPPORTED_BROWSER };
     this.trace = new HidTrace(deps.now);
+  }
+
+  /**
+   * Tells the driver which wheel steers (its USB ids, from the steering binding's Gamepad.id), so that a connect or a
+   * re-open picks that wheel's force-feedback interface over any other granted device. Cheap to call every frame
+   */
+  preferDevice(ids: UsbIds | null): void {
+    if (ids?.vendorId === this.preferIds?.vendorId && ids?.productId === this.preferIds?.productId) return;
+    this.preferIds = ids ? { vendorId: ids.vendorId, productId: ids.productId } : null;
   }
 
   /**
@@ -2225,7 +2261,7 @@ export class WebHidFfb {
         return null;
       }
       if (this.disposals === disposals) this.want(hid);
-      const pick = pickFfbDevice(picked.devices);
+      const pick = pickFfbDevice(picked.devices, this.preferIds);
       await this.release();
       if (!pick) return this.fail("unsupported", deviceName(first), unsupportedMessage(first));
       return this.attach(hid, pick);
@@ -2254,7 +2290,7 @@ export class WebHidFfb {
       } catch (e) {
         return this.fail("error", null, errorMessage(e));
       }
-      const pick = pickFfbDevice(devices);
+      const pick = pickFfbDevice(devices, this.preferIds);
       if (!pick) {
         this.setStatus("idle", null, PAIR_MESSAGE);
         return null;
@@ -2433,7 +2469,9 @@ export class WebHidFfb {
     }
     const current = this.device ?? this.lastDevice;
     if (current && !devices.includes(current)) devices = [current, ...devices];
-    const picked = pickFfbDevice(devices)?.device ?? null;
+    const picked = pickFfbDevice(devices, this.preferIds)?.device ?? null;
+    const pref = this.preferIds;
+    out.push(`Steering wheel: ${pref ? `${hex4(pref.vendorId)}:${hex4(pref.productId)} (its interfaces are picked first)` : "none bound by USB id"}`);
     out.push(`Granted devices: ${devices.length}${devices.length === 0 ? " (pair the wheel with Connect first)" : ""}`);
     for (const d of devices) {
       const tags = [d === current ? (ses ? "in use" : "last tried") : "", d === picked ? "the one reconnect picks" : ""].filter(Boolean);
