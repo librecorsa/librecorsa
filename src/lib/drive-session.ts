@@ -8920,6 +8920,7 @@ export class DriveSession {
               halfWidthM: here.width / 2,
               deltaS: lapDelta.delta(t),
               racePosition: raceNow?.position,
+              standings: raceNow?.standings,
               speedMs: physics.vxMs,
               posX: physics.worldPosition.x,
               posZ: physics.worldPosition.z,
