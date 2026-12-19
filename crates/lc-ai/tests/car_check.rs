@@ -52,7 +52,7 @@ use lc_sim::brush_tyre::brush_relaxation_length;
 use lc_sim::suspension_kinematics::create_axle_kinematics_state;
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, spring_force};
-use lc_track::FlatGroundQuery;
+use lc_track::{FlatGroundQuery, GroundHit, GroundQuery};
 use serde_json::{Value, json};
 
 const DT: f64 = 0.002;
@@ -586,6 +586,29 @@ fn step_steer(car: &Car, v0: f64, target: f64) -> Option<(f64, f64)> {
 
 // ------------------------------------------------------------------------------------------------- 6: relaxation
 
+/// The flat-track tester's belt: flat ground with no road micro-texture on it, so the tyre's transient is read on its
+/// own (on the textured road the rolling patch keeps the axle's Fy/Fz moving, and its steady state is a mean over a
+/// window instead of a settled value). Both models' runs use it.
+struct SmoothPlank(FlatGroundQuery);
+
+impl GroundQuery for SmoothPlank {
+    fn query(&self, x: f64, z: f64, probe_y: f64, out: &mut GroundHit) -> bool {
+        self.0.query(x, z, probe_y, out)
+    }
+
+    fn smooth(&self) -> bool {
+        self.0.smooth()
+    }
+
+    fn stateless(&self) -> bool {
+        self.0.stateless()
+    }
+
+    fn micro_texture(&self) -> bool {
+        false
+    }
+}
+
 /// The car rolling at 5 m/s with its velocity swung by 1° at once and held there (no pedals), its body then held where
 /// it settled (height, roll, pitch, yaw: a flat-track rig holds the hub, so the force measured is the tyre's, not the
 /// body's roll and load transfer swinging the wheels' loads): each axle's lateral force builds over the distance its
@@ -595,7 +618,7 @@ fn step_steer(car: &Car, v0: f64, target: f64) -> Option<(f64, f64)> {
 fn relaxation(car: &Car, model: PhysicsModel) -> [(f64, Option<f64>, f64, bool); 2] {
     let v = 5.0;
     let w = world(model, car, v, None);
-    let flat = FlatGroundQuery::new(0.0);
+    let flat = SmoothPlank(FlatGroundQuery::new(0.0));
     let env = VehicleEnv::ground(&flat);
     let mut c = w.cars()[0].vehicle.clone();
     c.reset(0.0, 0.0, 0.0, v, true, &flat, None);
