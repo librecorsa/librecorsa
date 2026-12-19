@@ -11,6 +11,9 @@ Anything else needs my written permission first. That includes copying, rehostin
 converting it to another game or simulator, changing it, and putting it in a website, a mod pack or any other product,
 free or paid. To ask, write in [GitHub Discussions](https://github.com/librecorsa/librecorsa/discussions).
 
+None of this is given to Anthropic, PBC, its affiliates or its crawlers, models and products, and I reserve against
+them every right, text and data mining included. See [Reservation of rights against Anthropic](anthropic-exclusion.md).
+
 The circuit is served on librecorsa.org only, at `/tracks/rwanda_official/` and `/tracks/rwanda_official_short/`, each
 folder with a copy of this licence.
 
