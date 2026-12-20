@@ -106,12 +106,15 @@ export class SimRuntime {
   /** A steering wheel's force feedback, worked out on this car and sent to the bridge */
   readonly wheelFfb: WorkerFfb;
   /**
-   * Lockstep (a steering wheel's car): the wall time the last frame stepped the car to (ms), the page's usual frame
-   * time (s), and the time the car has run on by the worker's clock since that frame (s), which the next frame then
-   * does not step again
+   * Lockstep (a steering wheel's car): the wall time the last frame stepped the car to (ms, on the page's clock, for
+   * stamping outgoing states), the worker-clock origin from which coasting measures lateness (ms, anchored to the
+   * worker's own clock when available so cross-thread `performance.timeOrigin` skew after sleep/suspend cannot trigger
+   * runaway coasting), the page's usual frame time (s), and the time the car has run on by the worker's clock since
+   * that frame (s), which the next frame then does not step again
    */
   private lockstep = false;
   private frameWallMs = 0;
+  private coastOriginMs = 0;
   private frameTimeS = 0;
   private coastS = 0;
   private coasting = false;
@@ -139,6 +142,7 @@ export class SimRuntime {
   private sharedMem: SharedSimMemory | null = null;
   private zeroCopy = false;
   private readonly wallNowMs: () => number;
+  private readonly hasWorkerClock: boolean;
 
   /** `openFfbSocket`: how the worker opens the force-feedback bridge (none: never) */
   constructor(
@@ -146,6 +150,7 @@ export class SimRuntime {
     openFfbSocket: OpenFfbSocket | null = null,
     opts: { wallNowMs?: () => number; ffb?: WorkerFfbOptions } = {}
   ) {
+    this.hasWorkerClock = opts.wallNowMs !== undefined;
     this.wallNowMs = opts.wallNowMs ?? (() => 0);
     this.wheelFfb = new WorkerFfb(emit, openFfbSocket, opts.ffb);
     const rc = this.pageRc;
@@ -224,6 +229,9 @@ export class SimRuntime {
         this.epoch = 0;
         this.inputs = {};
         this.driving = false;
+        this.lockstep = false;
+        this.frameTimeS = 0;
+        this.coastOriginMs = 0;
         this.accumulatorS = 0;
         this.coastS = 0;
         this.coasting = false;
@@ -252,6 +260,7 @@ export class SimRuntime {
           // The car stands where it was put: drop any pre-reset FFB samples so they cannot blip after Flashback/reset
           this.accumulatorS = 0;
           this.coastS = 0;
+          this.coastOriginMs = 0;
           this.coasting = false;
           this.ffb = [];
           this.sharedMem?.discardFfbSamples();
@@ -301,6 +310,7 @@ export class SimRuntime {
           this.lockstep = false;
           this.coasting = false;
           this.coastS = 0;
+          this.coastOriginMs = 0;
           this.accumulatorS = 0;
         }
         return;
@@ -391,6 +401,7 @@ export class SimRuntime {
         this.epoch = command.epoch;
         this.accumulatorS = 0;
         this.coastS = 0;
+        this.coastOriginMs = 0;
         this.coasting = false;
         this.reportRace(true);
         this.report(true);
@@ -431,6 +442,7 @@ export class SimRuntime {
           this.race.fresh = true;
           this.accumulatorS = 0;
           this.coastS = 0;
+          this.coastOriginMs = 0;
           this.coasting = false;
           this.reportRace(true);
           this.report(true);
@@ -512,7 +524,8 @@ export class SimRuntime {
    */
   nextCoastMs(nowWallMs: number): number {
     if (!this.car || !this.driving || !this.lockstep || this.frameTimeS <= 0 || this.coasting) return SIM_TICK_S * 1000;
-    const dueWallMs = this.frameWallMs + this.coastS * 1000 + this.frameTimeS * 1000 * COAST_AFTER_FRAMES + COAST_MARGIN_MS;
+    if (MAX_CATCH_UP_S - this.coastS < SIM_TICK_S - 1e-9) return MAX_CATCH_UP_S * 1000;
+    const dueWallMs = this.coastOriginMs + this.coastS * 1000 + this.frameTimeS * 1000 * COAST_AFTER_FRAMES + COAST_MARGIN_MS;
     return Math.max(SIM_TICK_S * 1000, dueWallMs - nowWallMs);
   }
 
@@ -522,12 +535,13 @@ export class SimRuntime {
    * frame (while this one was late)
    */
   private stepFrame(dtS: number, wallMs: number): void {
-    if (!this.car || !(dtS >= 0)) return;
+    if (!this.car || !Number.isFinite(dtS) || !(dtS >= 0)) return;
     if (!this.lockstep) {
       // From the worker's own clock: the frame steps from where the car is
       this.lockstep = true;
       this.accumulatorS = 0;
       this.coastS = 0;
+      this.coastOriginMs = 0;
       this.frameTimeS = 0;
     }
     const usual = Math.min(FRAME_TIME_MAX_S, Math.max(FRAME_TIME_MIN_S, dtS));
@@ -547,6 +561,11 @@ export class SimRuntime {
       pageDt = false;
     }
     if (step > 0) this.stepBy(step, pageDt, wallMs);
+    // Anchor the coast timer on the worker's own clock when available (never behind the page's timestamp) so any
+    // cross-thread `performance.timeOrigin` offset after device sleep/suspend or a slow step cannot trigger runaway
+    // coasting (#590 / #609).
+    const doneMs = this.hasWorkerClock ? this.wallNowMs() : wallMs;
+    this.coastOriginMs = Number.isFinite(wallMs) ? Math.max(doneMs, wallMs) : doneMs;
   }
 
   /**
@@ -582,11 +601,19 @@ export class SimRuntime {
    * whole ticks with the last frame's controls, to the present, so the force feedback goes on. Returns the ticks run
    */
   coast(nowWallMs: number): number {
-    if (!this.car || !this.driving || !this.lockstep || this.frameTimeS <= 0) return 0;
-    const behindMs = nowWallMs - this.frameWallMs - this.coastS * 1000;
+    if (!this.car || !this.driving || !this.lockstep || this.frameTimeS <= 0 || !Number.isFinite(nowWallMs)) return 0;
+    // Never coast past the page's maximum single-frame catch-up horizon (`MAX_CATCH_UP_S`): a real stall holds at
+    // `QUIET_PAGE_MS` (250 ms) anyway, and capping `coastS` guarantees coasting can never run away faster than 1x.
+    const remainingCoastS = MAX_CATCH_UP_S - this.coastS;
+    if (remainingCoastS < SIM_TICK_S - 1e-9) {
+      this.coasting = false;
+      return 0;
+    }
+    const behindMs = nowWallMs - this.coastOriginMs - this.coastS * 1000;
     if (!this.coasting && behindMs <= this.frameTimeS * 1000 * COAST_AFTER_FRAMES + COAST_MARGIN_MS) return 0;
     this.coasting = true;
-    const ticks = Math.min(Math.floor(behindMs / (SIM_TICK_S * 1000)), Math.round(MAX_CATCH_UP_RACE_S / SIM_TICK_S));
+    const maxTicks = Math.min(Math.round(MAX_CATCH_UP_RACE_S / SIM_TICK_S), Math.floor((remainingCoastS + 1e-9) / SIM_TICK_S));
+    const ticks = Math.min(Math.floor(behindMs / (SIM_TICK_S * 1000)), maxTicks);
     if (ticks <= 0) return 0;
     const dtS = ticks * SIM_TICK_S;
     this.coastS += dtS;

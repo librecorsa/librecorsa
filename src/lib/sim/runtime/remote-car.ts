@@ -401,17 +401,18 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
   };
 
   const step = (dtSeconds: number, inputs: Partial<ControlInputs>): unknown => {
+    const dt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
     if (!remote) {
       if (awaitingWorker && !failed) return twin.telemetry;
       twinFresh = false;
-      return twin.step(dtSeconds, inputs);
+      return twin.step(dt, inputs);
     }
     stepped = true;
     const ffbFrame = link.ffbFrame?.() ?? null;
     if (link.lockstep?.()) {
-      if ((link.unanswered?.() ?? 0) > MAX_UNANSWERED_FRAMES && heldS + dtSeconds <= MAX_HELD_S) {
+      if ((link.unanswered?.() ?? 0) > MAX_UNANSWERED_FRAMES && heldS + dt <= MAX_HELD_S) {
         // The worker is behind: this frame waits for the next one sent, which steps its time too
-        heldS += dtSeconds;
+        heldS += dt;
         heldFrames++;
         framesHeld++;
         heldInputs = inputs;
@@ -433,12 +434,12 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
                 dtS: Math.min(0.1, heldFfbDtS + (ffbFrame ? ffbFrame.dtS : 0)),
               }
             : null;
-        postFrame(withOwedPresses(inputs), heldS + dtSeconds, wallNowMs(), heldFrames, mergedFfb);
+        postFrame(withOwedPresses(inputs), heldS + dt, wallNowMs(), heldFrames, mergedFfb);
         heldS = 0;
         heldFrames = 0;
         heldFfbDtS = 0;
         hasHeldFfb = false;
-      } else postFrame(inputs, dtSeconds, wallNowMs(), 0, ffbFrame);
+      } else postFrame(inputs, dt, wallNowMs(), 0, ffbFrame);
     } else {
       sendHeld();
       link.post(ffbFrame ? { type: "inputs", inputs, ffbFrame } : { type: "inputs", inputs });

@@ -141,6 +141,7 @@ scope.onmessage = (event) => {
   // A lockstep frame steps the simulation here: timed with the clock's own steps for `?perf=1`
   const framed = perf !== null && command.type === "inputs" && command.frame !== undefined;
   const startMs = framed ? performance.now() : 0;
+  const wasLockstep = runtime.inLockstep;
   try {
     runtime.handle(command);
   } catch (error) {
@@ -149,6 +150,9 @@ scope.onmessage = (event) => {
   }
   if (command.type === "inputs") {
     lastInputsMs = performance.now();
+    // Leaving lockstep for the worker's own clock: reset `lastWakeMs` so the first wake doesn't catch up across
+    // lockstep driving time where steady frames never ran `wake()`.
+    if (wasLockstep && !runtime.inLockstep) lastWakeMs = lastInputsMs;
     const lockstepIdleDelay =
       runtime.inLockstep && !runtime.coastingNow ? Math.min(QUIET_PAGE_MS, runtime.nextCoastMs(performance.timeOrigin + lastInputsMs)) : SIM_TICK_S * 1000;
     // The clock starts with the first controls after a stop

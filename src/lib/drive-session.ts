@@ -8130,24 +8130,26 @@ export class DriveSession {
         console.info(`[load] long frame: ${(nowMs - lastTimeMs).toFixed(0)} ms (${appPhaseNow})`);
       }
       // A hitch (GC, shader compile, a slow commit) is caught up in full, up to a quarter second, so the car never
-      // drops into slow motion; a longer stall (hidden tab, debugger) is not
-      const rawDtSeconds = (nowMs - lastTimeMs) / 1000;
-      const dtSeconds = Math.min(rawDtSeconds, MAX_FRAME_CATCH_UP_S);
+      // drops into slow motion; a longer stall (hidden tab, debugger) is not. Non-monotonic timestamps clamp to 0.
+      const rawDtSeconds = Number.isFinite(nowMs) ? (nowMs - lastTimeMs) / 1000 : 0;
+      const dtSeconds = rawDtSeconds > 0 ? Math.min(rawDtSeconds, MAX_FRAME_CATCH_UP_S) : 0;
       // The race's time this frame: V4's own while it runs the cars, so a V4 starved of CPU shows as slow motion, never
       // as slower laps (the field's clock, its laps, gaps and bests, the timed race, the flashback's reach, the pit, tow
       // and penalty timers, the replay's timeline); the page's otherwise, as the game's own physics (v4-sim-clock.ts)
       const simDtS = v4SimClock.frameDt(v4Play?.simTimeS() ?? NaN, dtSeconds);
       // The frame's raw time for the watches that time the driving (frame-gap.ts): a long frame is not the driver's.
       // Kept per frame: online, a frame's judging runs in the next (`afterStep`)
-      const frameGap = frameGapGuard.update(rawDtSeconds, pageAwaySinceFrame);
+      const frameGap = frameGapGuard.update(Math.max(0, rawDtSeconds), pageAwaySinceFrame);
       pageAwaySinceFrame = false;
-      displayRate.add(nowMs - lastTimeMs);
-      lastTimeMs = nowMs;
+      if (Number.isFinite(nowMs)) {
+        if (nowMs > lastTimeMs) displayRate.add(nowMs - lastTimeMs);
+        lastTimeMs = nowMs;
+      }
       // Pull the latest zero-copy SAB snapshot before `onlineTail` runs so high-Hz displays don't wait for `onmessage`
       simHost?.syncShared();
       // Online, the last frame's work on its car after the step, now the worker's state of it is here (`onlineTail`)
       runOnlineTail();
-      frameWallMs = performance.timeOrigin + nowMs;
+      frameWallMs = performance.timeOrigin + (Number.isFinite(nowMs) ? nowMs : performance.now());
       // The frame-rate cap: this frame draws, or only runs input, the simulation, the network and the laps. The
       // drawing catches up with the time since the last drawn frame. Never in a headset, which sets its own rate. With
       // the GPU context lost nothing is drawn at all.
