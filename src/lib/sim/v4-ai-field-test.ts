@@ -416,6 +416,52 @@ async function fuelFromTs(): Promise<void> {
   check("15. on the page's own time the starved run's laps read 1/0.76 longer (what the clock fixes)", onPage[1] !== null && Math.abs(onPage[1]! / full[1]! - 1 / 0.76) < 0.02, `${onPage.join()}`);
 }
 
+// 16. VSC pace & no-overtaking in V4AiField: V4 ignores aiPaceScale so FieldCommand cap_ms carries both slow-corner VSC
+// pace (< 18 m/s) and behind-car-ahead station hold (strictly > 0), releasing to Infinity on green
+{
+  const { field, link } = rig(1);
+  field.startRace(false);
+  type VscInside = {
+    phase: string;
+    raceTimeS: number;
+    rollingFormation: boolean;
+    vsc: { _phase: "none" | "deployed" | "ending" };
+    cars: { isPlayer: boolean; launched: boolean; startLaneM: number | null; sim: { sMeters: number; vxMs: number; racingLineId: string; teleportToDistance(s: number, v?: number, lat?: number): void }; ai: { slot?: number; step(dt: number, inp: object): void } | null }[];
+    planTraffic(dt: number): void;
+  };
+  const f = field as unknown as VscInside;
+  f.phase = "racing";
+  f.raceTimeS = 60;
+  f.rollingFormation = false;
+  for (const c of f.cars) {
+    c.startLaneM = null;
+    c.launched = true;
+  }
+  const me = f.cars.find((c) => c.isPlayer)!;
+  const ai = f.cars.find((c) => !c.isPlayer)!;
+  const slot = ai.ai!.slot!;
+  const L = track.totalLengthM;
+  // Find a straight
+  let S = 0;
+  for (let s = 0; s < L; s += 10) {
+    if (Math.abs(track.getSampleAtDistance(s).curvature) < 0.001 && Math.abs(track.getSampleAtDistance((s + 40) % L).curvature) < 0.001 && track.getSampleAtDistance(s).width > 11) {
+      S = s;
+      break;
+    }
+  }
+  me.sim.teleportToDistance((S + 20) % L, 20, 4.2);
+  ai.sim.teleportToDistance(S, 35, 0);
+  f.vsc._phase = "deployed";
+  f.planTraffic(1 / 60);
+  ai.ai!.step(1 / 60, {});
+  const capHeld = link.capMs[slot];
+  f.vsc._phase = "none";
+  f.planTraffic(1 / 60);
+  ai.ai!.step(1 / 60, {});
+  const capGreen = link.capMs[slot];
+  check("16. VSC deployed: V4 AI holds station behind slower off-line player with cap_ms > 0, and uncaps on green", capHeld > 0 && capHeld < 20 && capGreen === Infinity, `held=${capHeld} green=${capGreen}`);
+}
+
 void (async () => {
   await fuelFromV4();
   await fuelFromTs();

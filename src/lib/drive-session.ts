@@ -10059,7 +10059,7 @@ export class DriveSession {
         flagCarPoses.length = poses;
         flagPanels.update(frozen ? 0 : dtSeconds, performance.now() / 1000, {
           racing: raceStatus?.phase === "racing" && !replaying,
-          vsc: raceStatus?.vsc?.phase === "deployed",
+          vsc: raceStatus?.vsc !== undefined,
           blue: Boolean(raceStatus?.blueFlag),
           playerS: physics.sMeters,
           cars: flagCarPoses,

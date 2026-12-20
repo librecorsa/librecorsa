@@ -23,6 +23,7 @@ import { AI_PIT_MOVE_OVER_M, type AiPitOrder } from "./pit/ai-pit";
 import { tyreChangeS, repairS } from "./pit/pit-stop";
 import { aiLineOffsetM } from "./speed-profile";
 import { v4LateralSlackM } from "./v4-cap-limits";
+import { VSC_PACE_SHARE, vscReferenceSpeedMs } from "./vsc";
 import type { FieldCarRestorePose } from "./ai-race";
 import type { SimulatorCar } from "./simulator-car";
 import type { TrackEnvironment } from "./track-environment";
@@ -583,6 +584,15 @@ export class V4AiField extends AiOpponentField {
   /** V4's driver holds the line the field asks for less tightly than the game's own: more room beside and ahead of it */
   protected override lateralSlackM(sim: SimulatorCar): number {
     return v4LateralSlackM(sim.vehicleId);
+  }
+
+  /**
+   * Under the VSC, V4's AI driver follows `FieldCommand.cap_ms` only (not `aiPaceScale`): cap it to `VSC_PACE_SHARE`
+   * of its own racing speed even through slow corners below `VSC_MIN_SPEED_MS`, floored strictly positive so
+   * `cap_ms <= 0` stays reserved for pit-exit / stop holds
+   */
+  protected override vscPaceCapMs(ownMs: number): number {
+    return Math.min(vscReferenceSpeedMs(ownMs * 3.6), Math.max(6, ownMs * VSC_PACE_SHARE));
   }
 
   /**
