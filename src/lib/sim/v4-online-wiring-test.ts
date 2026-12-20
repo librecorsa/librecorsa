@@ -86,6 +86,14 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
     "5. with `?v4remote` the solid ones go to V4 (set_remote_cars), not as a push on the TS shadow",
     has(tail, "v4Feed: v4Remote ? { feed: v4RemoteFeed,") && has(tail, "if (v4Remote) v4Remote.setRemoteCars(v4RemoteFeed.end());")
   );
+  check(
+    "5. with `?v4remote` and no AI field, car-0 remote incidents drain before begin() into the shared onPeerHit callback and carContact",
+    has(tail, "if (v4Remote && !aiField)") &&
+      has(tail, "v4RemoteIncidents.drain(v4Remote.controller.transport?.view, v4RemoteFeed,") &&
+      tail.indexOf("v4RemoteIncidents.drain(") < tail.indexOf("if (v4Remote) v4RemoteFeed.begin();") &&
+      has(tail, "v4RemoteIncidents.reset();") &&
+      has(src, "field instanceof V4AiField ? field.playerCarContact : v4RemoteIncidents.carContact")
+  );
   check("5. a V4 host's car is a ghost to the room's AI cars too, bodies or not", has(tail, "hostSafetyGhost: localSafety.ghost || away || otc.fromV4,"));
   check("5. a room's qualifying and practice laps are the driven car's", (src.match(/const t = v4Reads\(\) \? v4CarTel! : physics\.telemetry;/g) ?? []).length >= 2);
   const panel = readFileSync(new URL("../../components/hud/MultiplayerPanel.tsx", import.meta.url), "utf8");

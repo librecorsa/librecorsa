@@ -10,8 +10,9 @@ import { remoteContactBox, remoteContactMass } from "./ai-opponents";
 import type { InterpolatedPeerState } from "./multiplayer-sync";
 import { touchOtherPlayers, type OnlineContactFrame } from "./online-contacts";
 import type { SimulatorCar } from "./simulator-car";
+import { FIELD_INCIDENTS, FieldFrame, IncidentEntry, SimSharedBufferView } from "./transport/abi";
 import { applySessionInput, REMOTE_FEED_LEN, sessionInputOf, V4_SESSION_INPUT_TYPES } from "./transport/session-inputs";
-import { MAX_REMOTE_CARS, REMOTE_CAR_FLOATS, REMOTE_FEED_FLOATS, REMOTE_INCIDENT_BASE, V4RemoteFeed } from "./v4-remote-cars";
+import { MAX_REMOTE_CARS, REMOTE_CAR_FLOATS, REMOTE_FEED_FLOATS, REMOTE_INCIDENT_BASE, V4RemoteFeed, V4RemoteIncidentReader } from "./v4-remote-cars";
 
 let failures = 0;
 let checks = 0;
@@ -169,6 +170,110 @@ const slotOf = (f: Float32Array, k: number) => f.subarray(k * REMOTE_CAR_FLOATS,
   touchOtherPlayers(car, peers, { ...frame({ feed: parked, ageS: 0 }), driving: false }, { x: 0, z: 40 });
   parked.end();
   check("5. a car not driven this frame feeds none", parked.count === 0);
+}
+
+// 6. V4RemoteIncidentReader: decodes 32 + k in either car_a/car_b order, ignores walls/AI/ghost/unknown slots, tracks
+// cursor across duplicate frames, ring wraps, snapshot rewinds, and resets cleanly
+{
+  const view = SimSharedBufferView.create(false);
+  const feed = new V4RemoteFeed();
+  feed.begin();
+  feed.add(peer("anna", 0, 0), 0); // slot 0 -> 32
+  feed.add(peer("ben", 5, 0), 0); // slot 1 -> 33
+  feed.end();
+
+  interface Rec { a: number; b: number; kind?: number; impactMs: number }
+  const publish = (total: number, entries: readonly Rec[], startIndex = 0) => {
+    const fSlot = view.backSlot("field");
+    const base = view.fieldOffset(fSlot);
+    const dv = view.view;
+    new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+    dv.setUint32(base + FieldFrame.f.incident_total.offset, total, true);
+    for (let i = 0; i < entries.length; i++) {
+      const r = entries[i];
+      const e = base + FieldFrame.f.incidents.offset + ((startIndex + i) % FIELD_INCIDENTS) * IncidentEntry.size;
+      dv.setUint8(e + IncidentEntry.f.car_a.offset, r.a);
+      dv.setUint8(e + IncidentEntry.f.car_b.offset, r.b);
+      dv.setUint8(e + IncidentEntry.f.kind.offset, r.kind ?? 0);
+      dv.setFloat32(e + IncidentEntry.f.impact_ms.offset, r.impactMs, true);
+    }
+    view.publish("field", fSlot);
+  };
+
+  const reader = new V4RemoteIncidentReader();
+  const hits: [string, number][] = [];
+  const onHit = (id: string, ms: number) => void hits.push([id, ms]);
+
+  check("6. no FieldFrame published yet: 0 routed, carContact undefined", reader.drain(view, feed, onHit) === 0 && reader.carContact === undefined);
+
+  // Mix valid (both orders), wall, AI-car, other-pair, out-of-range, and empty slot 2
+  publish(7, [
+    { a: 0, b: REMOTE_INCIDENT_BASE, kind: 0, impactMs: 4.5 }, // anna
+    { a: REMOTE_INCIDENT_BASE + 1, b: 0, kind: 0, impactMs: 7.25 }, // ben (reversed operand order)
+    { a: 0, b: 255, kind: 1, impactMs: 9 }, // wall
+    { a: 0, b: REMOTE_INCIDENT_BASE, kind: 1, impactMs: 3 }, // non-car kind
+    { a: 0, b: 3, kind: 0, impactMs: 6 }, // AI grid car
+    { a: 2, b: REMOTE_INCIDENT_BASE, kind: 0, impactMs: 8 }, // not car 0
+    { a: 0, b: REMOTE_INCIDENT_BASE + 2, kind: 0, impactMs: 5 }, // empty/ghosted slot 2
+  ]);
+  const n1 = reader.drain(view, feed, onHit);
+  check("6. routes both car_a/car_b orders and skips walls/AI/non-zero/empty slots", n1 === 2 && hits.length === 2 && hits[0][0] === "anna" && near(hits[0][1], 4.5) && hits[1][0] === "ben" && near(hits[1][1], 7.25), JSON.stringify(hits));
+  check("6. carContact tracks latest impact speed and bumps seq", reader.carContact?.seq === 2 && near(reader.carContact?.speedMs ?? -1, 7.25), JSON.stringify(reader.carContact));
+
+  // Duplicate FieldFrame seq: nothing delivered twice
+  check("6. same FieldFrame seq ignored", reader.drain(view, feed, onHit) === 0 && hits.length === 2);
+
+  // Out-of-range slot (32 + 19) ignored
+  publish(8, [{ a: 0, b: REMOTE_INCIDENT_BASE + MAX_REMOTE_CARS, kind: 0, impactMs: 11 }], 7);
+  check("6. out-of-range remote slot ignored", reader.drain(view, feed, onHit) === 0 && hits.length === 2 && reader.carContact?.seq === 2);
+
+  // Ring wrap past 32 entries: oldest unread entries in ring delivered oldest first
+  const wrapped: Rec[] = [];
+  for (let k = 12; k < 44; k++) wrapped.push({ a: 0, b: REMOTE_INCIDENT_BASE, kind: 0, impactMs: k });
+  publish(44, wrapped, 12);
+  const nWrap = reader.drain(view, feed, onHit);
+  check("6. ring wrap past 32 delivers the 32 entries in ring oldest-first", nWrap === 32 && near(hits[2][1], 12) && near(hits.at(-1)![1], 43), `${nWrap} ${hits[2]?.[1]} ${hits.at(-1)?.[1]}`);
+
+  // Cursor rewind (total < incidentsRead, e.g. reset or snapshot restore)
+  publish(2, [
+    { a: 0, b: REMOTE_INCIDENT_BASE + 1, kind: 0, impactMs: 2.5 },
+    { a: 0, b: REMOTE_INCIDENT_BASE, kind: 0, impactMs: 6.5 },
+  ], 0);
+  const nRewind = reader.drain(view, feed, onHit);
+  check("6. cursor rewind reads again from ring start", nRewind === 2 && hits.at(-2)![0] === "ben" && near(hits.at(-2)![1], 2.5) && hits.at(-1)![0] === "anna" && near(hits.at(-1)![1], 6.5), `${nRewind}`);
+
+  // Peer removed/ghosted between frames: empty slot ignored after feed updates
+  feed.begin();
+  feed.add(peer("ben", 5, 0), 0); // anna gone (slot 0 empty), ben stays in slot 1
+  feed.end();
+  publish(3, [{ a: 0, b: REMOTE_INCIDENT_BASE, kind: 0, impactMs: 5 }], 2);
+  check("6. cleared/ghosted slot ignored", reader.drain(view, feed, onHit) === 0 && hits.length === 36);
+
+  // reset() clears cursor and carContact; empty feed skips old incidents while advancing cursor
+  reader.reset();
+  check("6. reset clears carContact", reader.carContact === undefined);
+  const emptyFeed = new V4RemoteFeed();
+  emptyFeed.begin();
+  emptyFeed.end();
+  publish(1, [{ a: 0, b: REMOTE_INCIDENT_BASE, kind: 0, impactMs: 99 }], 0);
+  check("6. empty feed skips stale prior-session incident and advances cursor", reader.drain(view, emptyFeed, onHit) === 0 && hits.length === 36);
+  feed.begin();
+  feed.add(peer("carol", 0, 0), 0);
+  feed.end();
+  publish(1, [{ a: 0, b: REMOTE_INCIDENT_BASE, kind: 0, impactMs: 99 }], 0);
+  check("6. stale incident not misattributed after new peer joins slot 0", reader.drain(view, feed, onHit) === 0 && hits.length === 36);
+  publish(2, [{ a: 0, b: REMOTE_INCIDENT_BASE, kind: 0, impactMs: 3.5 }], 1);
+  check("6. new incident routed to new peer carol", reader.drain(view, feed, onHit) === 1 && hits.at(-1)![0] === "carol" && near(hits.at(-1)![1], 3.5));
+
+  // Route into a touchOtherPlayers-style onHit callback using peer lookup
+  const peers = [peer("anna", 0, 0), peer("carol", 2, 0)];
+  const routed: string[] = [];
+  publish(3, [{ a: 0, b: REMOTE_INCIDENT_BASE, kind: 0, impactMs: 8.5 }], 2);
+  reader.drain(view, feed, (peerId, impactMs) => {
+    const p = peers.find((x) => x.peerId === peerId);
+    if (p) routed.push(`${p.driverCode}:${impactMs}`);
+  });
+  check("6. routes decoded peerId and impactMs into peer onHit callback", routed.join() === "CAR:8.5", routed.join());
 }
 
 console.log(failures === 0 ? `All ${checks} V4 remote car checks passed.` : `${failures} of ${checks} checks failed.`);

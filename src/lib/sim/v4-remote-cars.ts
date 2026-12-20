@@ -12,6 +12,15 @@
  */
 import { remoteContactBox, remoteContactMass } from "./ai-opponents";
 import type { InterpolatedPeerState } from "./multiplayer-sync";
+import {
+  FIELD_INCIDENTS,
+  FieldFrame,
+  FieldFrameView,
+  IncidentEntry,
+  IncidentEntryView,
+  type AcquiredSlot,
+  type SimSharedBufferView,
+} from "./transport/abi";
 import { REMOTE_FEED_LEN } from "./transport/session-inputs";
 
 /** Remote cars V4 takes: a room of 20 less this car */
@@ -124,5 +133,69 @@ export class V4RemoteFeed {
     this.feed.fill(0);
     this.count = 0;
     this.open = false;
+  }
+}
+
+/**
+ * Reads car 0's remote-car contact incidents (`REMOTE_INCIDENT_BASE + k`, `kind === 0`) out of V4's triple-buffered
+ * `FieldFrame` ring once a frame, resolving each slot through `feed.peerAt(k)` and handling cursor rewind after a
+ * snapshot restore or reset.
+ */
+export class V4RemoteIncidentReader {
+  private readonly fieldSlot: AcquiredSlot = { slot: 0, seq: 0 };
+  private lastFieldSeq = 0;
+  private incidentsRead = -1;
+  private fieldView: FieldFrameView | null = null;
+  private incidentView: IncidentEntryView | null = null;
+  /** Latest remote contact for `CarTelemetry.carContact` (pad haptic pulse, replay, pushed-off-track judge) */
+  carContact: { speedMs: number; seq: number } | undefined = undefined;
+
+  /**
+   * Acquires the newest `FieldFrame` (if newer than last read) and invokes `onHit(peerId, impactMs)` for each new
+   * car-0 vs remote-car contact whose slot maps to a known peer in `feed`. Returns the number of routed contacts.
+   */
+  drain(
+    view: SimSharedBufferView | null | undefined,
+    feed: Pick<V4RemoteFeed, "peerAt">,
+    onHit: (peerId: string, impactMs: number) => void
+  ): number {
+    if (!view || !view.acquire("field", this.fieldSlot) || this.fieldSlot.seq === this.lastFieldSeq) return 0;
+    const base = view.fieldOffset(this.fieldSlot.slot);
+    const f = (this.fieldView ??= new FieldFrameView(view.view, base));
+    f.base = base;
+    this.lastFieldSeq = this.fieldSlot.seq;
+    const total = f.get(FieldFrame.f.incident_total);
+    // First read or fewer than last read (a reset or snapshot restore): start from the ring's oldest entry
+    if (this.incidentsRead < 0 || total < this.incidentsRead) this.incidentsRead = Math.max(0, total - FIELD_INCIDENTS);
+    const from = Math.max(this.incidentsRead, total - FIELD_INCIDENTS);
+    const inc = (this.incidentView ??= new IncidentEntryView(view.view, base));
+    let routed = 0;
+    for (let k = from; k < total; k++) {
+      inc.base = f.incidentOffset(k);
+      if (inc.get(IncidentEntry.f.kind) !== 0) continue;
+      const carA = inc.get(IncidentEntry.f.car_a);
+      const carB = inc.get(IncidentEntry.f.car_b);
+      let remoteCar = -1;
+      if (carA === 0 && carB >= REMOTE_INCIDENT_BASE) remoteCar = carB;
+      else if (carB === 0 && carA >= REMOTE_INCIDENT_BASE) remoteCar = carA;
+      else continue;
+      const peerId = feed.peerAt(remoteCar - REMOTE_INCIDENT_BASE);
+      if (peerId === null) continue;
+      const impactMs = inc.get(IncidentEntry.f.impact_ms);
+      this.carContact = { speedMs: impactMs, seq: (this.carContact?.seq ?? 0) + 1 };
+      routed++;
+      onHit(peerId, impactMs);
+    }
+    this.incidentsRead = total;
+    return routed;
+  }
+
+  /** Resets sequence and incident cursors and clears the last remote contact (session change or feed stopped) */
+  reset(): void {
+    this.fieldSlot.slot = 0;
+    this.fieldSlot.seq = 0;
+    this.lastFieldSeq = 0;
+    this.incidentsRead = -1;
+    this.carContact = undefined;
   }
 }

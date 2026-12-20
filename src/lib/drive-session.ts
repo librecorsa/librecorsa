@@ -58,7 +58,7 @@ import { trackGeometryKey } from "@/lib/sim/ghost-align";
 import type { GuardBody } from "@/lib/sim/contact-guard";
 import { LocalContactSafety, type LocalSafetyState } from "@/lib/sim/mp-contact";
 import { HeldContacts, touchOtherPlayers } from "@/lib/sim/online-contacts";
-import { V4RemoteFeed } from "@/lib/sim/v4-remote-cars";
+import { V4RemoteFeed, V4RemoteIncidentReader } from "@/lib/sim/v4-remote-cars";
 import type { GroundHit } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { DEFAULT_SURFACE_TABLE } from "@/lib/sim/track-surfaces";
 import { carPhysics } from "@/lib/cars/f1-mod-physics";
@@ -2263,6 +2263,7 @@ export class DriveSession {
      */
     const v4RemoteOn = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("v4remote");
     const v4RemoteFeed = new V4RemoteFeed();
+    const v4RemoteIncidents = new V4RemoteIncidentReader();
     let v4RemoteFedTo: V4PlaySession | null = null;
     /** A flashback is bringing V4's whole world back (its car 0 with it): the player's car put back is not respawned */
     let v4WorldRestoring = false;
@@ -2519,7 +2520,7 @@ export class DriveSession {
             // The player's car-to-car contacts in a V4 field (the pad's pulse, the replay, the pushed-off-track judge)
             carContact: () => {
               const field = aiFieldOf(raceNow());
-              return field instanceof V4AiField ? field.playerCarContact : undefined;
+              return field instanceof V4AiField ? field.playerCarContact : v4RemoteIncidents.carContact;
             },
             // The road's temperature the TS track evolution starts from (the session's weather)
             baseTrackTempC: () => getTrackEnv().trackEvolution.baseTrackTempC,
@@ -9846,7 +9847,28 @@ export class DriveSession {
             v4RemoteFedTo.setRemoteCars(v4RemoteFeed.feed);
           }
           v4RemoteFeed.reset();
+          v4RemoteIncidents.reset();
           v4RemoteFedTo = v4Remote;
+        }
+        const onPeerHit = (p: InterpolatedPeerState, closingMs: number) => {
+          // A moment of the race's replay (its recording, never while a replay is open)
+          if (mpRace && replayRecordingNow && !replay.active) replay.buffer.pushEvent(replayS, "contact", "player", p.peerId, closingMs);
+          if (!mpRace || mpFrame?.phase !== "racing") return;
+          if (mpRace.damage && closingMs > 2) mpRace.damage.registerImpact({ localX: 0, localZ: 2.0, speedMs: closingMs, source: "car" });
+          if (!contactsJudged || p.race?.id !== mpRace.start.id) return;
+          if (hostMs - (contactReportedAt.get(p.peerId) ?? -Infinity) <= CONTACT_REPORT_GAP_MS) return;
+          contactReportedAt.set(p.peerId, hostMs);
+          reportMoments.push({ raceId: mpRace.start.id, code: p.driverCode, replayS, raceS: mpFrame.raceTimeS });
+          if (reportMoments.length > 40) reportMoments.splice(0, reportMoments.length - 40);
+          if (mpRace.stewardHost) mpRace.stewardContact(multiplayerSync.localPeerId, p.peerId, hostMs, closingMs, hostMs);
+          else multiplayerSync.sendContact({ type: "contact", id: mpRace.start.id, other: p.peerId, t: hostMs, closing: Math.round(closingMs * 100) / 100 });
+        };
+        // Read V4's car-0 remote incidents before begin() clears last frame's slot map
+        if (v4Remote && !aiField) {
+          v4RemoteIncidents.drain(v4Remote.controller.transport?.view, v4RemoteFeed, (peerId, impactMs) => {
+            const p = tailPeers.find((peer) => peer.peerId === peerId);
+            if (p) onPeerHit(p, impactMs);
+          });
         }
         if (v4Remote) v4RemoteFeed.begin();
         const pos = otc.fromV4 ? otc.pos : physics.worldPosition;
@@ -9938,19 +9960,7 @@ export class DriveSession {
             v4Feed: v4Remote ? { feed: v4RemoteFeed, ageS: Math.max(0, (performance.now() - nowMs) / 1000) } : null,
           },
           vel,
-          (p, closingMs) => {
-            // A moment of the race's replay (its recording, never while a replay is open)
-            if (mpRace && replayRecordingNow && !replay.active) replay.buffer.pushEvent(replayS, "contact", "player", p.peerId, closingMs);
-            if (!mpRace || mpFrame?.phase !== "racing") return;
-            if (mpRace.damage && closingMs > 2) mpRace.damage.registerImpact({ localX: 0, localZ: 2.0, speedMs: closingMs, source: "car" });
-            if (!contactsJudged || p.race?.id !== mpRace.start.id) return;
-            if (hostMs - (contactReportedAt.get(p.peerId) ?? -Infinity) <= CONTACT_REPORT_GAP_MS) return;
-            contactReportedAt.set(p.peerId, hostMs);
-            reportMoments.push({ raceId: mpRace.start.id, code: p.driverCode, replayS, raceS: mpFrame.raceTimeS });
-            if (reportMoments.length > 40) reportMoments.splice(0, reportMoments.length - 40);
-            if (mpRace.stewardHost) mpRace.stewardContact(multiplayerSync.localPeerId, p.peerId, hostMs, closingMs, hostMs);
-            else multiplayerSync.sendContact({ type: "contact", id: mpRace.start.id, other: p.peerId, t: hostMs, closing: Math.round(closingMs * 100) / 100 });
-          }
+          onPeerHit
         );
         if (v4Remote) v4Remote.setRemoteCars(v4RemoteFeed.end());
         // (drawn see-through as the tail judged them)
