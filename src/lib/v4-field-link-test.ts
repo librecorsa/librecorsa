@@ -486,6 +486,23 @@ async function main(): Promise<void> {
     link.dispose();
   }
 
+  // 12. startRaceClock calls start_race_clock with no args and degrades gracefully on older sims
+  {
+    const { link, calls } = rig(new Set([...ALL, "start_race_clock"]));
+    link.startRaceClock();
+    await settle();
+    check("12. startRaceClock sends start_race_clock(0)", calls.includes("start_race_clock(0)") && link.stats.lacking.length === 0, JSON.stringify(calls));
+    link.dispose();
+
+    const old = rig(ALL);
+    old.link.startRaceClock();
+    await settle();
+    old.link.startRaceClock();
+    await settle();
+    check("12b. sim without start_race_clock records it lacking once", old.link.stats.lacking.filter((n) => n === "start_race_clock").length === 1, JSON.stringify(old.link.stats.lacking));
+    old.link.dispose();
+  }
+
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);
   process.exit(failures ? 1 : 0);
 }

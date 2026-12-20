@@ -67,6 +67,7 @@ import { type CarDamageEffects, withDamage } from '../car-damage';
 import type { TrackEvolutionSample } from '../track-evolution';
 import type { WeatherContactSample } from '../weather';
 import type { V4CircuitRules, V4SessionState } from '@/lib/v4-session-inputs';
+import { sectorStartsOf } from '../v4-lap-clock';
 import { SLICK_TRAITS, evaluateWlfGripMultiplier, wetGripFactor, wetnessFromWater } from '../wet-tyres';
 import { tyreGaugePressureAtTemperature } from '../tyre-pressure';
 import { FULL_REALISM, type SimRealismFlags } from '../sim-realism';
@@ -3123,6 +3124,9 @@ export class F12026CarSim implements SimulatorCar {
     const track = this.track;
     const L = track.totalLengthM;
     const windows = straightModeWindows(track);
+    const rawSectors = track.samples.length > 0 ? sectorStartsOf(track.samples) : null;
+    const sectorStartsM =
+      rawSectors && rawSectors[0] > 0 && rawSectors[0] < rawSectors[1] && rawSectors[1] < L ? rawSectors : null;
     return {
       lapLengthM: L,
       drsZones: RWANDA_DRS_ZONES,
@@ -3131,6 +3135,7 @@ export class F12026CarSim implements SimulatorCar {
       ersCircuit: track.samples.length > 0 ? f1EnergyCircuit(track.id ?? '', track.samples, L, windows, RWANDA_DRS_ZONES) : null,
       // The limit the page's pit limiter holds (pit-stop.ts `limitKmh`), so both physics hold the same speed
       pitLimitKmh: track.pitLane?.limitKmh ?? PIT_LIMIT_KMH_DEFAULT,
+      ...(sectorStartsM ? { sectorStartsM } : {}),
     };
   }
 

@@ -313,6 +313,13 @@ export class V4FieldLink implements V4FieldPort {
     void this.call(play.controller, "start_race", [seed >>> 0, raceCount >>> 0]).catch(() => undefined);
   }
 
+  /** Lights out: syncs Rust's lap-1 race clock to the green-flag moment (`start_race_clock`) */
+  startRaceClock(): void {
+    const play = this.session();
+    if (this.disposed || !play?.ready) return;
+    void this.call(play.controller, "start_race_clock", []).catch(() => undefined);
+  }
+
   /** Grid place `slot`'s car is out of the race: V4 parks it (no contacts, no wake), once */
   retire(slot: number): void {
     if (this.disposed || slot <= 0 || slot >= MAX_GRID_CARS || this.retiredSent[slot] || !this.spawned[slot]) return;

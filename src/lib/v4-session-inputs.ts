@@ -132,6 +132,8 @@ export interface V4CircuitRules {
   ersCircuit: unknown;
   /** The pit lane's speed limit (km/h), the one the page's own limiter holds; absent or null: the sim's default */
   pitLimitKmh?: number | null;
+  /** Where sectors 2 and 3 begin along the lap (m), when 0 < s2 < s3 < lapLengthM; absent or null: unset */
+  sectorStartsM?: [number, number] | null;
 }
 
 const finiteOrNull = (x: number): number | null => (Number.isFinite(x) ? x : null);
@@ -140,6 +142,17 @@ const r4 = (x: number): number => Math.round(x * 1e4) / 1e4;
 /** The `load_circuit_json` text: only the fields the sim reads, the braking table's Infinity as null */
 export function circuitJson(c: V4CircuitRules): string {
   const brake = c.brakeAheadM ? Array.from(c.brakeAheadM, (d) => (Number.isFinite(d) ? Math.max(0, Math.round(d * 10) / 10) : null)) : [];
+  const rawSectors = c.sectorStartsM;
+  const sectorStartsM =
+    rawSectors &&
+    rawSectors.length === 2 &&
+    Number.isFinite(rawSectors[0]) &&
+    Number.isFinite(rawSectors[1]) &&
+    rawSectors[0] > 0 &&
+    rawSectors[0] < rawSectors[1] &&
+    rawSectors[1] < c.lapLengthM
+      ? [rawSectors[0], rawSectors[1]]
+      : null;
   return JSON.stringify({
     lapLengthM: c.lapLengthM,
     drsZones: c.drsZones.map((z) => ({ id: z.id, detection: z.detection, start: z.start, end: z.end })),
@@ -148,6 +161,7 @@ export function circuitJson(c: V4CircuitRules): string {
     ersCircuit: c.ersCircuit ?? null,
     // The sim takes (0, 400] km/h or null
     pitLimitKmh: c.pitLimitKmh != null && Number.isFinite(c.pitLimitKmh) && c.pitLimitKmh > 0 && c.pitLimitKmh <= 400 ? c.pitLimitKmh : null,
+    ...(sectorStartsM ? { sectorStartsM } : {}),
   });
 }
 

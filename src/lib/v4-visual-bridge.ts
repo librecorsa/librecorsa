@@ -29,7 +29,7 @@ import type { CarTelemetry } from "@/types/f1";
 import type { SimulatorWheel, TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery, TrackSurfaceKind } from "./sim/f12026-car/TrackColliderQuery";
 import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
-import { AERO_MODE, HUD_FLAG } from "./sim/transport/abi";
+import { AERO_MODE, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
 import { lockShareOf } from "./sim/tyre-slide-fx";
 
@@ -124,6 +124,16 @@ export interface V4HudRaw {
    * is placed (HudFrame `wall_contact_s`, from 693ec1962). Absent: the bridge sums it from the frames' flag
    */
   readonly wallContactS?: number;
+  /** `HUD_TRACK_LIMIT_FLAG` bits: latched wheel-off flags for car 0 (absent: fall back to pose `OFF_CODES`) */
+  readonly trackLimitFlags?: number;
+  /** Max signed metres each wheel's inboard edge exceeded track limits [FL, FR, RL, RR] */
+  readonly wheelOffEdgeM?: ArrayLike<number>;
+  /** Bitmask (bits 0..2) for valid completed sector entries in `sectorTimesMs` */
+  readonly sectorTimesMsValid?: number;
+  /** Completed sector times from the sim's HudFrame (ms; 0 when bit unset) */
+  readonly sectorTimesMs?: ArrayLike<number>;
+  /** Best sector times from the sim's HudFrame (ms; 0 when none) */
+  readonly bestSectorTimesMs?: ArrayLike<number>;
 }
 
 /** lc-track `SurfaceKind` codes (`SURFACE_CODES`) as the TS car names its wheels' surfaces (F12026CarSim's `surfaceType`) */
@@ -350,6 +360,9 @@ export class V4VisualBridge {
   private readonly tireSlip: [number, number, number, number] = [0, 0, 0, 0];
   private readonly suspVelMs: [number, number, number, number] = [0, 0, 0, 0];
   private readonly lastTravelMm = new Float64Array(4);
+  private readonly sectorTimes: [number, number, number] = [0, 0, 0];
+  private readonly bestSectorTimes: [number | null, number | null, number | null] = [null, null, null];
+  private readonly bestSectorCache = new Float64Array([-1, -1, -1]);
   /**
    * The clocks and filters (a typed array: a double kept in a field is boxed again on each store): the suspension
    * travel's sim time; Σ wheel load / weight slow (`verticalG`: 1 + downforce / weight) and fast (`chassisVerticalG`),
@@ -499,10 +512,10 @@ export class V4VisualBridge {
     t.brakeTempsC = this.brakeTempsC;
     t.mgukPowerKw = hud ? hud.mgukPowerKw : base.telemetry.mgukPowerKw;
     t.ersBatteryPercent = hud ? hud.ersBatteryPercent : base.telemetry.ersBatteryPercent;
-    this.surfaces(t, pose);
+    this.surfaces(t, pose, raw ?? null);
     this.hudFields(t, base, hud ?? null, raw ?? null);
     this.fxWheels(pose, quat, hud ?? null);
-    if (hud) this.hudLapAndTyres(t, hud);
+    if (hud) this.hudLapAndTyres(t, hud, raw ?? null);
     this.wallTime(t, raw ?? null);
     this.neutral(t, base.telemetry, raw ?? null);
     return tyres;
@@ -547,9 +560,11 @@ export class V4VisualBridge {
     }
   }
 
-  /** Each wheel's surface from V4's codes, and from them the kerb sides, the surface and off the track (the TS rules) */
-  private surfaces(t: CarTelemetry, pose: V4PoseLike): void {
+  /** Each wheel's surface from V4's codes, and from them the kerb sides, the surface and off the track (latched HudFrame flags when available) */
+  private surfaces(t: CarTelemetry, pose: V4PoseLike, raw: V4HudRaw | null): void {
     const codes = pose.surfaceCodes;
+    const hasLatched = raw !== null && raw.trackLimitFlags !== undefined;
+    const latchedAllFourOff = hasLatched ? ((raw.trackLimitFlags! & HUD_TRACK_LIMIT_FLAG.ALL_FOUR_OFF) !== 0) : false;
     if (codes && codes.length >= 4) {
       const ws = this.wheelSurfaces;
       let off = 0;
@@ -562,8 +577,11 @@ export class V4VisualBridge {
       t.onKerbLeft = ws[0] === "kerb" || ws[2] === "kerb";
       t.onKerbRight = ws[1] === "kerb" || ws[3] === "kerb";
       t.surface = t.onKerbLeft || t.onKerbRight ? "kerb" : ws[0] === "grass" || ws[1] === "grass" ? "grass" : ws[0] === "runoff" || ws[1] === "runoff" ? "runoff" : "asphalt";
-      // Every wheel past the edge (the TS car also checks each tread's edges; V4 gives one surface a wheel)
-      t.offTrack = off === 4;
+      // Prefer Rust's latched tread-edge flag when HudFrame provides it (catches brief 2 ms spikes and spares wheels
+      // whose inboard tread is still on kerb/asphalt); fall back to pose centre-point OFF_CODES when no HudFrame is given.
+      t.offTrack = hasLatched ? latchedAllFourOff : off === 4;
+    } else if (hasLatched) {
+      t.offTrack = latchedAllFourOff;
     }
     const slip = pose.wheelSlipNorm;
     if (slip && slip.length >= 4) {
@@ -621,7 +639,7 @@ export class V4VisualBridge {
    * The lap's count, times, sectors and validity, fuel, tyre temperatures, wear and pressures and the force feedback's torque from the HUD
    * frame (a method of its own: one long one stopped being optimised whole, and boxed its numbers)
    */
-  private hudLapAndTyres(t: CarTelemetry, hud: V4HudReadings): void {
+  private hudLapAndTyres(t: CarTelemetry, hud: V4HudReadings, raw: V4HudRaw | null): void {
     if (hud.ffbTorqueNorm !== undefined && Number.isFinite(hud.ffbTorqueNorm)) t.ffbTorqueNorm = hud.ffbTorqueNorm;
     if (hud.fuelKg !== undefined && Number.isFinite(hud.fuelKg)) t.fuelKg = hud.fuelKg;
     if (hud.tireTempsC) t.tireTempsC = hud.tireTempsC;
@@ -632,8 +650,30 @@ export class V4VisualBridge {
     // (number | null: stored only when it changes, about once a lap, as the HUD runtime does: a store boxes a number)
     if (hud.lastLapTimeMs !== undefined && t.lastLapTimeMs !== hud.lastLapTimeMs) t.lastLapTimeMs = hud.lastLapTimeMs;
     if (hud.bestLapTimeMs !== undefined && t.bestLapTimeMs !== hud.bestLapTimeMs) t.bestLapTimeMs = hud.bestLapTimeMs;
-    if (hud.sectorTimesMs) t.sectorTimesMs = hud.sectorTimesMs;
-    if (hud.bestSectorTimesMs) t.bestSectorTimesMs = hud.bestSectorTimesMs;
+    if (raw && raw.sectorTimesMsValid !== undefined && raw.sectorTimesMsValid !== 0 && raw.sectorTimesMs && raw.sectorTimesMs.length >= 3) {
+      const valid = raw.sectorTimesMsValid;
+      const st = this.sectorTimes;
+      const bs = this.bestSectorTimes;
+      const bc = this.bestSectorCache;
+      const rawBest = raw.bestSectorTimesMs;
+      for (let i = 0; i < 3; i++) {
+        st[i] = (valid & (1 << i)) !== 0 ? raw.sectorTimesMs[i] : 0;
+        if (rawBest && rawBest.length >= 3) {
+          const val = rawBest[i];
+          const key = Number.isFinite(val) && val > 0 ? val : -1;
+          if (key !== bc[i]) {
+            bc[i] = key;
+            bs[i] = key < 0 ? null : val;
+          }
+        }
+      }
+      t.sectorTimesMs = st;
+      if (rawBest && rawBest.length >= 3) t.bestSectorTimesMs = bs;
+      else if (hud.bestSectorTimesMs) t.bestSectorTimesMs = hud.bestSectorTimesMs;
+    } else {
+      if (hud.sectorTimesMs) t.sectorTimesMs = hud.sectorTimesMs;
+      if (hud.bestSectorTimesMs) t.bestSectorTimesMs = hud.bestSectorTimesMs;
+    }
     if (hud.lastLapValid !== undefined) t.lastLapValid = hud.lastLapValid;
     if (hud.outLap !== undefined) t.outLap = hud.outLap;
   }

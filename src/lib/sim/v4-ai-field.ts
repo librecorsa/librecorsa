@@ -46,6 +46,8 @@ export interface V4FieldLinkLike {
   onIncident: ((carA: number, carB: number, kind: number, severity: number, impactMs: number, trackSM: number) => void) | null;
   /** A race starts: V4's cars repaired, their dice from the field's seed and race count, its contact log cleared */
   startRace?(seed: number, raceCount: number): void;
+  /** Lights out: syncs V4's lap-1 race clock to the green-flag moment */
+  startRaceClock?(): void;
   /** Grid place `slot`'s driver for V4: pace (0.85..1.05) and aggression (0..1) */
   setDriver(slot: number, skill: number, aggression: number): void;
   /** Grid place `slot`'s car has V4's driver and no hold on it: the field may stop it and have it put back when stuck */
@@ -440,12 +442,15 @@ export class V4AiField extends AiOpponentField {
     this.v4Player.step(dt, NO_INPUT);
     if (this.link.pits === "lacking") this.dropPits();
     super.update(dt);
-    // Lights out: every AI car let go in this frame, each after its own reaction (in V4 steps, so the start is the same
-    // from the lights-out step on)
+    // Lights out: sync Rust's lap-1 race clock, and on a standing start let every AI car go after its own reaction
+    // (in V4 steps, so the start is the same from the lights-out step on)
     const phase = this.phaseNow;
-    if (this.standingStart && this.lastPhase === "lights" && phase === "racing") {
-      for (const c of this.fieldCars) {
-        if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, 0, Math.max(0, Math.round(c.launchReactS / V4_STEP_S)));
+    if (this.lastPhase === "lights" && phase === "racing") {
+      this.link.startRaceClock?.();
+      if (this.standingStart) {
+        for (const c of this.fieldCars) {
+          if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, 0, Math.max(0, Math.round(c.launchReactS / V4_STEP_S)));
+        }
       }
     }
     this.lastPhase = phase;

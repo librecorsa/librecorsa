@@ -538,6 +538,24 @@ function skySurfaceChecks(): void {
   const overhead = solarIrradianceWm2(90, 0);
   check(`7. sunlight: 0 at night, ${overhead.toFixed(0)} W/m² overhead and clear, x0.25 under full cloud, rising with the sun`, solarIrradianceWm2(-5, 0) === 0 && solarIrradianceWm2(0, 0) === 0 && overhead > 1000 && overhead < 1100 && Math.abs(solarIrradianceWm2(90, 1) / overhead - 0.25) < 1e-12 && solarIrradianceWm2(30, 0) < solarIrradianceWm2(60, 0) && solarIrradianceWm2(30, 0.5) < solarIrradianceWm2(30, 0));
   check("7. the sun's elevation read with nothing allocated is sunPosition's", [0, 6, 9.5, 12, 15.25, 18, 21].every((h) => sunElevationDeg(h) === sunPosition(h).elevationDeg));
+
+  // Circuit sector gates (`sectorStartsM`): included only when 0 < s2 < s3 < lapLengthM
+  const baseCircuit = { lapLengthM: 5000, drsZones: [], straightZones: [], brakeAheadM: null, ersCircuit: null };
+  const validCircuit = JSON.parse(circuitJson({ ...baseCircuit, sectorStartsM: [1500, 3200] })) as { sectorStartsM?: [number, number] };
+  const absentCircuit = JSON.parse(circuitJson(baseCircuit)) as { sectorStartsM?: unknown };
+  const invalidCircuitA = JSON.parse(circuitJson({ ...baseCircuit, sectorStartsM: [0, 3200] })) as { sectorStartsM?: unknown };
+  const invalidCircuitB = JSON.parse(circuitJson({ ...baseCircuit, sectorStartsM: [3500, 3200] })) as { sectorStartsM?: unknown };
+  const invalidCircuitC = JSON.parse(circuitJson({ ...baseCircuit, sectorStartsM: [1500, 5000] })) as { sectorStartsM?: unknown };
+  check(
+    "7. circuitJson includes sectorStartsM when 0 < s2 < s3 < lapLengthM and omits otherwise",
+    validCircuit.sectorStartsM?.[0] === 1500 &&
+      validCircuit.sectorStartsM?.[1] === 3200 &&
+      !("sectorStartsM" in absentCircuit) &&
+      !("sectorStartsM" in invalidCircuitA) &&
+      !("sectorStartsM" in invalidCircuitB) &&
+      !("sectorStartsM" in invalidCircuitC),
+    JSON.stringify({ validCircuit, absentCircuit, invalidCircuitA, invalidCircuitB, invalidCircuitC })
+  );
 }
 
 async function todaysWorldTakesThem(): Promise<void> {

@@ -155,6 +155,16 @@ export interface SabHudSnapshot {
   wallContactS: number;
   /** Times car 0 was put back after its state blew up or it fell through the world */
   lostRecoveries: number;
+  /** `HUD_TRACK_LIMIT_FLAG` bits: latched wheel-off flags for car 0 */
+  trackLimitFlags: number;
+  /** Max signed metres each wheel's inboard edge exceeded track limits [FL, FR, RL, RR] */
+  wheelOffEdgeM: Float32Array;
+  /** Bitmask (bits 0..2) for valid entries in `sectorTimesMs` */
+  sectorTimesMsValid: number;
+  /** Completed sector times from the sim's HudFrame (ms; 0 when bit unset) */
+  sectorTimesMs: Float32Array;
+  /** Best sector times from the sim's HudFrame (ms; 0 when none) */
+  bestSectorTimesMs: Float32Array;
   radar: RadarContact[];
   /** Valid radar slots this tick */
   radarCount: number;
@@ -220,6 +230,11 @@ export function createSabHudSnapshot(traces: HudTraces = createHudTraces()): Sab
     brakeBiasFront: 0,
     wallContactS: 0,
     lostRecoveries: 0,
+    trackLimitFlags: 0,
+    wheelOffEdgeM: new Float32Array(4),
+    sectorTimesMsValid: 0,
+    sectorTimesMs: new Float32Array(3),
+    bestSectorTimesMs: new Float32Array(3),
     radar: Array.from({ length: RADAR_CONTACTS }, () => ({ valid: false, relX: 0, relZ: 0, relYaw: 0, pos: 0, lapped: false, lapping: false, sameLapAhead: false, blueFlagged: false, bits: 0 })),
     radarCount: 0,
     traces,
@@ -727,6 +742,13 @@ export class SabHudRuntime implements HotTelemetrySource {
       m.lateralOffsetM = dv.getFloat32(fb + F.lateral_offset_m.offset, true);
     }
     const flags = dv.getUint32(fb + F.flag_bits.offset, true);
+    const sectorValid = dv.getUint32(fb + F.sector_times_ms_valid.offset, true);
+    r.sectorTimesMsValid = sectorValid;
+    for (let i = 0; i < 3; i++) {
+      r.sectorTimesMs[i] = sectorValid & (1 << i) ? dv.getFloat32(fb + F.sector_times_ms.offset + i * F.sector_times_ms.stride, true) : 0;
+      const bestS = dv.getFloat32(fb + F.best_sector_times_ms.offset + i * F.best_sector_times_ms.stride, true);
+      r.bestSectorTimesMs[i] = hasLap(bestS) ? bestS : 0;
+    }
     if (clock) this.lapFromClock(clock);
     else {
       m.lapCount = dv.getUint16(fb + F.lap_count.offset, true);
@@ -734,11 +756,10 @@ export class SabHudRuntime implements HotTelemetrySource {
       // These slots hold number | null: every store, and even comparing a double with one, boxes a number. Compare
       // with the last values as doubles instead (-1 for none) and store only on a change, about once a lap
       this.lapTimes(dv.getFloat64(fb + F.last_lap_ms.offset, true), dv.getFloat64(fb + F.best_lap_ms.offset, true));
-      const valid = dv.getUint32(fb + F.sector_times_ms_valid.offset, true);
       const laps = this.lapCache;
       for (let i = 0; i < 3; i++) {
-        m.sectorTimesMs[i] = valid & (1 << i) ? dv.getFloat32(fb + F.sector_times_ms.offset + i * F.sector_times_ms.stride, true) : 0;
-        const sector = dv.getFloat32(fb + F.best_sector_times_ms.offset + i * F.best_sector_times_ms.stride, true);
+        m.sectorTimesMs[i] = r.sectorTimesMs[i];
+        const sector = r.bestSectorTimesMs[i];
         const sectorKey = hasLap(sector) ? sector : -1;
         if (sectorKey !== laps[2 + i]) {
           laps[2 + i] = sectorKey;
@@ -815,6 +836,10 @@ export class SabHudRuntime implements HotTelemetrySource {
     r.brakeBiasFront = dv.getFloat32(fb + F.brake_bias_front.offset, true);
     r.wallContactS = dv.getFloat32(fb + F.wall_contact_s.offset, true);
     r.lostRecoveries = dv.getUint32(fb + F.lost_recoveries.offset, true);
+    r.trackLimitFlags = dv.getUint32(fb + F.track_limit_flags.offset, true);
+    for (let c = 0; c < 4; c++) {
+      r.wheelOffEdgeM[c] = dv.getFloat32(fb + F.wheel_off_edge_m.offset + c * F.wheel_off_edge_m.stride, true);
+    }
     damageStatusFromFrame(r, this.damageNow);
 
     r.redlineRpm = dv.getFloat32(fb + F.redline_rpm.offset, true);

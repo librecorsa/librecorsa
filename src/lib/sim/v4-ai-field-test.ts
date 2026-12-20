@@ -40,6 +40,7 @@ function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" =
   const restores: number[] = [];
   const prepared: number[] = [];
   const holds: { frame: number; slot: number; mode: number; steps: number }[] = [];
+  const raceClockStarts: number[] = [];
   const places: number[] = [];
   const infos: string[] = [];
   const retired: number[] = [];
@@ -53,6 +54,7 @@ function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" =
     frame: () => void frame++,
     dispose: () => undefined,
     setHold: (slot, mode, steps = 0) => void holds.push({ frame, slot, mode, steps }),
+    startRaceClock: () => void raceClockStarts.push(frame),
     recoverable: () => false,
     carFlags: new Uint32Array(20),
     onIncident: null,
@@ -75,14 +77,14 @@ function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" =
   const defs = aiDriversFor(nAi);
   const cars = defs.map((_, i) => V4FieldCar.of(base, i + 1, link));
   const field = new V4AiField(link, track, player, defs, new TrackEnvironment(track), cars, 80, { info: (m: string) => void infos.push(m) });
-  return { field, holds, places, infos, retired, link, drivers, saves, restores, prepared, pitAsks, pitCancels, fuel, player, base, frameNow: () => frame };
+  return { field, holds, raceClockStarts, places, infos, retired, link, drivers, saves, restores, prepared, pitAsks, pitCancels, fuel, player, base, frameNow: () => frame };
 }
 const phaseOf = (f: V4AiField) => (f as unknown as { phase: string }).phase;
 const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number } | null; launchReactS: number }[] }).cars.filter((c) => c.ai).map((c) => ({ slot: c.ai!.slot!, react: c.launchReactS }));
 
 // 1. A standing start: every AI car on the grid hold, then let go at lights out after its own reaction
 {
-  const { field, holds, places, frameNow } = rig(7);
+  const { field, holds, raceClockStarts, places, frameNow } = rig(7);
   field.startRace(true);
   const grid = holds.filter((h) => h.mode === 1).map((h) => h.slot).sort((a, b) => a - b);
   check("1. every AI car's V4 car placed on the grid", [1, 2, 3, 4, 5, 6, 7].every((s) => places.includes(s)), places.join());
@@ -104,6 +106,7 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   const before = holds.length;
   for (let i = 0; i < 120; i++) field.update(1 / 60);
   check("1. no hold sent while racing", holds.length === before);
+  check("1. startRaceClock called once on the lights-out frame", raceClockStarts.length === 1 && raceClockStarts[0] === lightsOutFrame, `${JSON.stringify(raceClockStarts)} vs ${lightsOutFrame}`);
 }
 
 // 2. A rolling start: no car held (the formation's pace caps hold the field)

@@ -39,7 +39,7 @@ import type { CarTelemetry } from "@/types/f1";
 import { PHYSICS_TO_TELEMETRY } from "./render/brake-glow";
 import type { TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
-import { AERO_MODE, HUD_FLAG } from "./sim/transport/abi";
+import { AERO_MODE, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { bodyVelocity, steeringOf, VF_ORDER, V4VisualBridge, type V4HudRaw, type V4HudReadings, type V4PoseLike, type V4VisualBase } from "./v4-visual-bridge";
 
 let failures = 0;
@@ -606,6 +606,37 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   check("12. not the frame's flag times its sim time", near(frame(0.016, 0.004, true), 0.004, 1e-7));
   check("12. the sim's sum grows on", near(frame(0.016, 0.02, true), 0.02, 1e-7));
   check("12. placed again: the sim's 0", frame(0.016, 0) === 0);
+}
+
+// 13. Latched track limits (HudFrame `track_limit_flags`) and Rust valid sector times
+{
+  const b = new V4VisualBridge();
+  const base = tsBase();
+  const hud = {
+    mgukPowerKw: 0,
+    ersBatteryPercent: 0,
+    sectorTimesMs: [1000, 2000, 3000],
+    bestSectorTimesMs: [900, 1900, 2900],
+  } as unknown as V4HudReadings;
+  const run = (codes: number[], raw: V4HudRaw | null) => {
+    b.update(pose([0.36, 0.36, 0.36, 0.36], { surfaceCodes: new Uint8Array(codes) }), { x: 0, y: 0, z: 0 }, ID, base, null, 1 / 60, hud, raw);
+    return b.telemetry!;
+  };
+  // Inboard tread still on kerb/asphalt: centre points are all off, but ALL_FOUR_OFF is clear -> on-track!
+  let t = run([5, 5, 5, 5], { simTimeS: 1, flagBits: 0, trackLimitFlags: HUD_TRACK_LIMIT_FLAG.WHEEL_OFF_FL | HUD_TRACK_LIMIT_FLAG.WHEEL_OFF_FR | HUD_TRACK_LIMIT_FLAG.WHEEL_OFF_RL });
+  check("13. latched trackLimitFlags clear overrides centre-point OFF_CODES (inboard tread still on kerb)", t.offTrack === false && t.surface === "grass");
+  // Brief 2 ms excursion latched by Rust: end-of-frame centre points are all asphalt, but ALL_FOUR_OFF is set -> off-track!
+  t = run([0, 0, 0, 0], { simTimeS: 1.016, flagBits: 0, trackLimitFlags: HUD_TRACK_LIMIT_FLAG.ALL_FOUR_OFF });
+  check("13. latched ALL_FOUR_OFF catches brief excursion even when end-of-frame codes are asphalt", t.offTrack === true && t.surface === "asphalt");
+  // Fallback when no HudFrame trackLimitFlags is attached
+  t = run([5, 5, 5, 5], null);
+  check("13. no HudFrame attached: falls back to centre-point OFF_CODES", t.offTrack === true);
+  // Sector times: when sectorTimesMsValid is 0, preserves hud (V4LapClock) sectors
+  t = run([0, 0, 0, 0], { simTimeS: 2, flagBits: 0, trackLimitFlags: 0, sectorTimesMsValid: 0, sectorTimesMs: new Float32Array([999, 888, 777]), bestSectorTimesMs: new Float32Array([111, 222, 333]) });
+  check("13. sectorTimesMsValid === 0 preserves fallback HUD sectors", t.sectorTimesMs[0] === 1000 && t.bestSectorTimesMs[0] === 900);
+  // When sectorTimesMsValid !== 0, exposes Rust's valid sector times (zeroing invalid bits) and best sectors (null when 0)
+  t = run([0, 0, 0, 0], { simTimeS: 2.016, flagBits: 0, trackLimitFlags: 0, sectorTimesMsValid: 0b101, sectorTimesMs: new Float32Array([31200, 33400, 35600]), bestSectorTimesMs: new Float32Array([31000, 0, 35000]) });
+  check("13. sectorTimesMsValid !== 0 exposes Rust valid sectors and best sectors", t.sectorTimesMs[0] === 31200 && t.sectorTimesMs[1] === 0 && t.sectorTimesMs[2] === 35600 && t.bestSectorTimesMs[0] === 31000 && t.bestSectorTimesMs[1] === null && t.bestSectorTimesMs[2] === 35000);
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 visual bridge checks passed.`);
