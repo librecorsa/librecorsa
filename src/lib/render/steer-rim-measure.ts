@@ -19,11 +19,13 @@ export interface SteerRimMeasurement {
   sampleCount: number;
 }
 
-const MIN_RADIUS_M = 0.11;
+const MIN_RADIUS_M = 0.105;
 const MAX_RADIUS_M = 0.21;
 const MIN_TUBE_RADIUS_M = 0.011;
-const MAX_TUBE_RADIUS_M = 0.025;
+const MAX_TUBE_RADIUS_M = 0.022;
 const DEFAULT_TUBE_RADIUS_M = 0.016;
+/** Maximum axial offset from the grip median Z still considered part of the grip cross-section (excludes rear paddles/stalks). */
+const GRIP_Z_INLIER_TOL_M = 0.032;
 
 function makeFallback(sampleCount = 0): SteerRimMeasurement {
   const radiusM = 0.145;
@@ -114,23 +116,33 @@ export function measureSteerRim(steerNode: THREE.Object3D): SteerRimMeasurement 
   }
   if (outerIdx.length === 0) return makeFallback(sampleCount);
 
-  // Widest 9-and-3 band gives a robust vertical grip center even on flat-bottom wheels.
+  // Outermost 9-and-3 handle band excludes dense faceplate buttons/rotaries that sit slightly inboard.
+  const rimEdgeThreshold = 0.9 * maxAbsX;
   const wideThreshold = 0.85 * maxAbsX;
+  const rimEdgeIdx: number[] = [];
   const wideIdx: number[] = [];
   for (let i = 0; i < outerIdx.length; i++) {
     const idx = outerIdx[i];
-    if (absXs[idx] > wideThreshold) wideIdx.push(idx);
+    if (absXs[idx] > wideThreshold) {
+      wideIdx.push(idx);
+      if (absXs[idx] > rimEdgeThreshold) rimEdgeIdx.push(idx);
+    }
   }
-  const gripBandIdx = wideIdx.length >= 8 ? wideIdx : outerIdx;
+  const gripBandIdx = rimEdgeIdx.length >= 8 ? rimEdgeIdx : wideIdx.length >= 8 ? wideIdx : outerIdx;
 
-  const gripY = median(gripBandIdx.map((i) => ys[i]));
+  // Reject rear paddles or column housings that extend out laterally but sit far behind the grip plane.
+  const roughZ = median(gripBandIdx.map((i) => zs[i]));
+  const zInliers = gripBandIdx.filter((i) => Math.abs(zs[i] - roughZ) <= GRIP_Z_INLIER_TOL_M);
+  const cleanBandIdx = zInliers.length >= 8 ? zInliers : gripBandIdx;
 
-  // Use the widest 9-and-3 grip band for depth and tube thickness so off-band paddles,
-  // rear column housings, or display bezels cannot skew the palm depth plane.
-  const gripZSorted = gripBandIdx.map((i) => zs[i]).sort((a, b) => a - b);
+  // Use the [q15, q85] vertical midpoint so dense bevels/dials near one end of a handle cannot pull gripY off center.
+  const cleanYSorted = cleanBandIdx.map((i) => ys[i]).sort((a, b) => a - b);
+  const gripY = 0.5 * (quantile(cleanYSorted, 0.15) + quantile(cleanYSorted, 0.85));
+
+  const gripZSorted = cleanBandIdx.map((i) => zs[i]).sort((a, b) => a - b);
   const gripZ = quantile(gripZSorted, 0.5);
 
-  // Half tube thickness from the grip cross-section depth span (clamped for safety).
+  // Half tube thickness from the cleaned grip cross-section depth span (clamped for safety).
   let rimTubeRadiusM = DEFAULT_TUBE_RADIUS_M;
   if (gripZSorted.length >= 8) {
     const zSpan = quantile(gripZSorted, 0.95) - quantile(gripZSorted, 0.05);
@@ -139,8 +151,10 @@ export function measureSteerRim(steerNode: THREE.Object3D): SteerRimMeasurement 
     }
   }
 
-  const outerAbsXSorted = outerIdx.map((i) => absXs[i]).sort((a, b) => a - b);
-  const rawRadiusM = quantile(outerAbsXSorted, 0.92) - rimTubeRadiusM;
+  // Grip centerline radius = outer lateral surface of the cleaned handle band minus tube half-thickness.
+  const cleanAbsXSorted = cleanBandIdx.map((i) => absXs[i]).sort((a, b) => a - b);
+  const outerEdgeX = quantile(cleanAbsXSorted, 0.98);
+  const rawRadiusM = outerEdgeX - rimTubeRadiusM;
   const radiusM = THREE.MathUtils.clamp(rawRadiusM, MIN_RADIUS_M, MAX_RADIUS_M);
 
   // Round vs butterfly/yoke: require rim vertices near both top and bottom center
