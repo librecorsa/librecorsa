@@ -440,7 +440,12 @@ export function loadTemplate(url: string): Promise<THREE.Group | null> {
         const extras = (car.userData ?? {}) as PortedExtras;
         const variantNodes = new Set(Object.keys(extras.partVariants ?? {}));
         // Shift lights on the body (a dash's) or wheel stay nodes of their own, for the dash to light
-        const ledNodes = new Set(((extras.revLeds as { leds?: { node: string }[] } | undefined)?.leds ?? []).map((l) => l.node));
+        const rawLeds = (extras.revLeds as { leds?: { node?: unknown }[] } | undefined)?.leds;
+        const ledNodes = new Set(
+          Array.isArray(rawLeds)
+            ? rawLeds.map((l) => l?.node).filter((n): n is string => typeof n === "string" && n.length > 0)
+            : [],
+        );
         // The car extension effects' nodes and materials (lamps, displays, needles, wipers...) stay apart on BODY and STEER
         const extFxNodes = collectExtFxPreservedNodes(extras.extFx);
         const extFxMats = collectExtFxPreservedMaterials(extras.extFx);
@@ -453,7 +458,7 @@ export function loadTemplate(url: string): Promise<THREE.Group | null> {
             disposeSources: true,
             skip: (obj) => {
               // (the GLB's own name too: three's loader strips reserved characters, as on STEER below)
-              const glbName = (obj.userData?.name as string | undefined) ?? obj.name;
+              const glbName = typeof obj.userData?.name === "string" ? obj.userData.name : obj.name;
               if (obj.name === "STEER" || variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
               if (extFxNodes.has(obj.name) || extFxNodes.has(glbName) || extNodeNameKeys(obj.name).some((k) => extFxNodes.has(k))) return true;
               if (obj.name.startsWith("PART_")) return true;
@@ -471,7 +476,7 @@ export function loadTemplate(url: string): Promise<THREE.Group | null> {
             disposeSources: true,
             skip: (obj) => {
               // three's loader strips reserved characters ("ren_wheel.008" -> "ren_wheel008") and keeps the GLB's name
-              const glbName = (obj.userData?.name as string | undefined) ?? obj.name;
+              const glbName = typeof obj.userData?.name === "string" ? obj.userData.name : obj.name;
               if (variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
               if (extFxNodes.has(obj.name) || extFxNodes.has(glbName)) return true;
               if (obj.name.startsWith("PART_") || PRESERVED_STEER_NODE_RE.test(obj.name)) return true;
