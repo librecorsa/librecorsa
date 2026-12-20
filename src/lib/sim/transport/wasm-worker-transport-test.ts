@@ -57,7 +57,7 @@ import { decodeTrackCollider, decodeTrackWalls } from "./track-codec";
 import { detectWasmCapabilities, type SimWasmModule, type WasmSimWorldLike } from "./wasm-loader";
 import { createWasmWorkerCore, type WorkerPortLike } from "./wasm-sim-worker";
 import { WasmWorkerError, WasmWorkerTransport, type WorkerLike } from "./wasm-worker-transport";
-import { noteV4PhysicsRevision, v4PhysicsRevision, V4_PHYSICS_REVISION } from "../v4-realism";
+import { noteV4GridCap, noteV4PhysicsRevision, v4PhysicsRevision, v4ReportedGridCap, V4_PHYSICS_REVISION } from "../v4-realism";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 let checks = 0;
@@ -273,13 +273,14 @@ interface Rig {
   end(): void;
 }
 
-function rig(opts: { shared: boolean; mode: "mt" | "st"; autoStep: boolean; module?: SimWasmModule; now?: () => number }): Rig {
+function rig(opts: { shared: boolean; mode: "mt" | "st"; autoStep: boolean; module?: SimWasmModule; now?: () => number; hardwareConcurrency?: number }): Rig {
   const ch = new MessageChannel();
   let closed = 0;
   let terminated = false;
   const mod = opts.module ?? fakeModule();
+  const baseCaps = opts.hardwareConcurrency === undefined ? MT_CAPS : { ...MT_CAPS, hardwareConcurrency: opts.hardwareConcurrency };
   createWasmWorkerCore(ch.port2 as unknown as WorkerPortLike, {
-    loadOptions: { importModule: async () => mod, capabilities: opts.mode === "mt" ? MT_CAPS : { ...MT_CAPS, mtCapable: false, simd128: false }, threads: 4 },
+    loadOptions: { importModule: async () => mod, capabilities: opts.mode === "mt" ? baseCaps : { ...baseCaps, mtCapable: false, simd128: false }, threads: 4 },
     ...(opts.now ? { now: opts.now } : {}),
     close: () => {
       closed++;
@@ -701,6 +702,29 @@ async function main(): Promise<void> {
       await r.transport.dispose();
     } finally {
       r.end();
+    }
+  });
+
+  await run("6. worker gridCap propagates on wasm-st (4 cores -> 12) and wasm-mt (8 cores -> 20)", async () => {
+    noteV4GridCap(null);
+    const stLow = rig({ shared: false, mode: "st", autoStep: false, hardwareConcurrency: 4 });
+    try {
+      const ready = await stLow.transport.init();
+      check("wasm-st 4 cores reports gridCap 12", ready.mode === "st" && ready.gridCap === 12 && stLow.transport.ready?.gridCap === 12, JSON.stringify(ready));
+      check("v4ReportedGridCap updated to 12", v4ReportedGridCap() === 12, String(v4ReportedGridCap()));
+      await stLow.transport.dispose();
+    } finally {
+      stLow.end();
+    }
+    const mtHigh = rig({ shared: true, mode: "mt", autoStep: false, hardwareConcurrency: 8 });
+    try {
+      const ready = await mtHigh.transport.init();
+      check("wasm-mt 8 cores reports gridCap 20", ready.mode === "mt" && ready.gridCap === 20 && mtHigh.transport.ready?.gridCap === 20, JSON.stringify(ready));
+      check("v4ReportedGridCap updated to 20", v4ReportedGridCap() === 20, String(v4ReportedGridCap()));
+      await mtHigh.transport.dispose();
+    } finally {
+      mtHigh.end();
+      noteV4GridCap(null);
     }
   });
 
