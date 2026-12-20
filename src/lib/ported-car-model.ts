@@ -43,6 +43,13 @@ import {
 import { installPortedDriver, type PortedDriver } from "@/lib/render/ported-driver";
 import { createDriverHelmet, type DriverHelmet } from "@/lib/render/driver-helmet";
 import { createDriverFigure, type DriverFigure } from "@/lib/render/driver-figure";
+import {
+  captureWheelPoseInFrame,
+  createSharedDriverHands,
+  loadSharedDriverTemplate,
+  type SharedDriverHands,
+} from "@/lib/render/shared-driver-hands";
+import { measureSteerRim } from "@/lib/render/steer-rim-measure";
 import { whenNodePatchesStart } from "@/lib/render/node-patches";
 import type { CarExtFx } from "@/lib/render/car-ext-fx-types";
 import {
@@ -709,9 +716,13 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   let lastLod: 0 | 1 = 0;
   // The mod's driver, when the model has one, and an opponent's steering wheel it holds
   let driver: PortedDriver | null = null;
-  // A model without one: the 2026 car's helmet where the driver's eye is, and the figure holding the player's wheel
+  // A model without one: the 2026 car's helmet where the driver's eye is, and the shared skinned F1 2007 hands/arms
+  // (with the procedural figure as an immediate/offline fallback) holding the player's wheel
   let standInHelmet: DriverHelmet | null = null;
   let standInFigure: DriverFigure | null = null;
+  let standInHands: SharedDriverHands | null = null;
+  let lastRimRad = 0;
+  let lastTelemetry: CarTelemetry | null = null;
   let extFxCtrl: CarExtFxController | null = null;
   let opponentWheel: THREE.Object3D | null = null;
   let disposed = false;
@@ -1110,6 +1121,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       standInHelmet?.group.removeFromParent();
       standInHelmet?.dispose();
       standInHelmet = null;
+      standInHands?.dispose();
+      standInHands = null;
       standInFigure?.dispose();
       standInFigure = null;
       opponentWheel = null;
@@ -1179,8 +1192,30 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       };
       if (options.opponent) disableCarCastShadow(standInHelmet.group);
       else if (steerNode) {
+        const helmetPos = standInHelmet.group.position.clone();
+        const rim = measureSteerRim(steerNode);
+        const wheelPose = captureWheelPoseInFrame(steerNode, bodyGroup);
+        const openCockpit = Math.abs(eye.x) < 0.08 && eye.y < 0.85;
+        const loadGen = bodyLoad;
         standInFigure = createDriverFigure({ helmet: standInHelmet.group.position, wheel: steerNode, frame: bodyGroup });
         bodyGroup.add(standInFigure.group);
+        void loadSharedDriverTemplate().then((sharedTemplate) => {
+          if (!sharedTemplate || disposed || loadGen !== bodyLoad) return;
+          const hands = createSharedDriverHands(sharedTemplate, {
+            helmet: helmetPos,
+            wheel: steerNode,
+            frame: bodyGroup,
+            rim,
+            wheelPose,
+            opponent: false,
+            openCockpit,
+          });
+          bodyGroup.add(hands.group);
+          standInFigure?.dispose();
+          standInFigure = null;
+          standInHands = hands;
+          hands.update(lastRimRad, lastTelemetry, 0);
+        });
       }
     }
     return skinned;
@@ -1215,9 +1250,14 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       // The stand-in helmet goes where a mod's driver would (past the tyres' flattening reach)
       if (standInHelmet) standInHelmet.group.visible = (wheels?.detail ?? 1) !== 0;
     }
-    driver?.update(t.steering * options.steerLockDeg, t, _dtSeconds ?? 1 / 60);
-    standInFigure?.update(t.steering * steerLockRad, _dtSeconds ?? 1 / 60);
-    extFxCtrl?.update(t, _dtSeconds ?? 1 / 60);
+    const rimRad = t.steering * steerLockRad;
+    lastRimRad = rimRad;
+    lastTelemetry = t;
+    const dt = _dtSeconds ?? 1 / 60;
+    driver?.update(t.steering * options.steerLockDeg, t, dt);
+    if (standInHands) standInHands.update(rimRad, t, dt);
+    else standInFigure?.update(rimRad, dt);
+    extFxCtrl?.update(t, dt);
   };
 
   return {
@@ -1272,6 +1312,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       driver = null;
       standInHelmet?.dispose();
       standInHelmet = null;
+      standInHands?.dispose();
+      standInHands = null;
       standInFigure?.dispose();
       standInFigure = null;
       proceduralLivery?.dispose();
