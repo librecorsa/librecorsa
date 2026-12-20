@@ -984,6 +984,11 @@ export const HEAD_LOCKED_V1_KEY = "bugesera.head_locked_v1";
  * (hud-parts.ts `keepHiddenPhoneTyres`). One never touched shows.
  */
 export const PHONE_TYRES_SHOWN_V1_KEY = "bugesera.phone_tyres_shown_v1";
+/**
+ * Set once the wheel brake curve default moved from 2.4 to 1.5 (`DEFAULT_WHEEL_SETTINGS.brakeGamma`): an older save
+ * still at the old 2.4 stock default is moved to 1.5 once. Any custom value is left alone.
+ */
+export const WHEEL_BRAKE_GAMMA_V1_KEY = "bugesera.wheel_brake_gamma_v1";
 
 /** Driver's-eye vertical FOV range (a calculated single-screen FOV is often near 30°) */
 export const COCKPIT_FOV_MIN_DEG = 25;
@@ -1604,6 +1609,7 @@ export function loadPlayerSettings(): PlayerSettings {
     const beltMinV1 = localStorage.getItem(FFB_BELT_MIN_FORCE_V1_KEY) === "1";
     const headLockedV1 = localStorage.getItem(HEAD_LOCKED_V1_KEY) === "1";
     const tyresShownV1 = localStorage.getItem(PHONE_TYRES_SHOWN_V1_KEY) === "1";
+    const brakeGammaV1 = localStorage.getItem(WHEEL_BRAKE_GAMMA_V1_KEY) === "1";
     if (raw) {
       const json: unknown = JSON.parse(raw);
       rawProfile = isObj(json) ? json.profile : undefined;
@@ -1650,6 +1656,13 @@ export function loadPlayerSettings(): PlayerSettings {
         settings = { ...settings, hud: { ...settings.hud, parts: parseHudParts(json.hud.parts) } };
         migrated = true;
       }
+      if (!brakeGammaV1 && Math.abs(settings.wheel.brakeGamma - 2.4) < 1e-6) {
+        settings = { ...settings, wheel: { ...settings.wheel, brakeGamma: DEFAULT_WHEEL_SETTINGS.brakeGamma } };
+        if (isObj(json) && isObj(json.wheel)) {
+          json.wheel.brakeGamma = DEFAULT_WHEEL_SETTINGS.brakeGamma;
+          migrated = true;
+        }
+      }
       // The reset is stored before the flag that says it was done (just the migrated field(s), the rest of the save as
       // it was): a load that no save follows must not stamp the flag over a save that still says true
       if (migrated) {
@@ -1665,6 +1678,7 @@ export function loadPlayerSettings(): PlayerSettings {
     if (!beltMinV1) localStorage.setItem(FFB_BELT_MIN_FORCE_V1_KEY, "1");
     if (!headLockedV1) localStorage.setItem(HEAD_LOCKED_V1_KEY, "1");
     if (!tyresShownV1) localStorage.setItem(PHONE_TYRES_SHOWN_V1_KEY, "1");
+    if (!brakeGammaV1) localStorage.setItem(WHEEL_BRAKE_GAMMA_V1_KEY, "1");
   } catch {
     // Storage unavailable or corrupt JSON: defaults
   }
@@ -1707,6 +1721,7 @@ export function savePlayerSettings(settings: PlayerSettings) {
     localStorage.setItem(FFB_BELT_MIN_FORCE_V1_KEY, "1");
     localStorage.setItem(HEAD_LOCKED_V1_KEY, "1");
     localStorage.setItem(PHONE_TYRES_SHOWN_V1_KEY, "1");
+    localStorage.setItem(WHEEL_BRAKE_GAMMA_V1_KEY, "1");
   } catch {
     // Storage unavailable: the settings last for this session only
   }

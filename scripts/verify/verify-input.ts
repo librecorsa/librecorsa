@@ -160,6 +160,7 @@ import {
   AUTO_QUALITY_ON_V2_KEY,
   FFB_BELT_MIN_FORCE_V1_KEY,
   HEAD_LOCKED_V1_KEY,
+  WHEEL_BRAKE_GAMMA_V1_KEY,
   KEYBOARD_FEEL_FIELDS,
   KEYBOARD_PEDAL_HELP_FIELDS,
   loadPlayerSettings,
@@ -2564,6 +2565,45 @@ check('head movement (4 Dec 2026): Locked by default, a save still on Natural mo
     store.clear();
     store.set(SETTINGS_STORAGE_KEY, JSON.stringify({ ...natural, hud: { ...natural.hud, helmetCam: true } }));
     assert.equal(loadPlayerSettings().hud.headMovement, 'natural', 'a save with the helmet cam on: left on Natural');
+  } finally {
+    if (prevStorage === undefined) delete g.localStorage;
+    else g.localStorage = prevStorage;
+  }
+});
+check('wheel brake curve: 1.5 by default, a save still at legacy 2.4 moves to 1.5 once, custom values and a later 2.4 are kept', () => {
+  assert.equal(DEFAULT_WHEEL_SETTINGS.brakeGamma, 1.5, 'new wheel default is 1.5');
+  assert.equal(DEFAULT_PAD_TUNING.brakeGamma, 1.8, 'controller trigger brake curve stays 1.8');
+  const store = new Map<string, string>();
+  const g = globalThis as unknown as { localStorage?: Storage };
+  const prevStorage = g.localStorage;
+  g.localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+    clear: () => store.clear(),
+    key: () => null,
+    length: 0,
+  };
+  try {
+    const legacy = { ...DEFAULT_PLAYER_SETTINGS, wheel: { ...DEFAULT_PLAYER_SETTINGS.wheel, brakeGamma: 2.4, ffbGain: 0.85 } };
+    store.set(SETTINGS_STORAGE_KEY, JSON.stringify(legacy));
+    const migrated = loadPlayerSettings();
+    assert.equal(migrated.wheel.brakeGamma, 1.5);
+    assert.equal(migrated.wheel.ffbGain, 0.85, 'the rest of the wheel kept');
+    assert.equal(JSON.parse(store.get(SETTINGS_STORAGE_KEY)!).wheel.brakeGamma, 1.5, 'the move is stored');
+    assert.equal(store.get(WHEEL_BRAKE_GAMMA_V1_KEY), '1');
+
+    savePlayerSettings({ ...migrated, wheel: { ...migrated.wheel, brakeGamma: 2.4 } });
+    assert.equal(loadPlayerSettings().wheel.brakeGamma, 2.4, 'set to 2.4 after the move: kept');
+
+    for (const custom of [1.0, 1.8]) {
+      store.clear();
+      store.set(SETTINGS_STORAGE_KEY, JSON.stringify({ ...DEFAULT_PLAYER_SETTINGS, wheel: { ...DEFAULT_PLAYER_SETTINGS.wheel, brakeGamma: custom } }));
+      const loaded = loadPlayerSettings();
+      assert.equal(loaded.wheel.brakeGamma, custom, `custom brakeGamma ${custom} preserved`);
+      assert.equal(JSON.parse(store.get(SETTINGS_STORAGE_KEY)!).wheel.brakeGamma, custom);
+      assert.equal(store.get(WHEEL_BRAKE_GAMMA_V1_KEY), '1');
+    }
   } finally {
     if (prevStorage === undefined) delete g.localStorage;
     else g.localStorage = prevStorage;
