@@ -38,6 +38,10 @@ export const VF_ORDER = [1, 0, 3, 2] as const;
 
 /** What the bridge reads of a V4 pose (`CarPoseSlot`) */
 export interface V4PoseLike {
+  /** Un-extrapolated world position `[x, y, z]` (m) at the physics tick `wheelHubY` was sampled */
+  readonly pos?: ArrayLike<number>;
+  /** Un-extrapolated orientation `[x, y, z, w]` at the physics tick `wheelHubY` was sampled */
+  readonly quat?: ArrayLike<number>;
   readonly vel: ArrayLike<number>;
   steerAngle: number;
   speedKmh: number;
@@ -411,6 +415,18 @@ export class V4VisualBridge {
       const upY = 1 - 2 * (qx * qx + qz * qz);
       const upZ = 2 * (qy * qz + qw * qx);
       const upClamped = Math.max(0.5, upY);
+      // Un-extrapolated snapshot pose (`pose.pos` / `pose.quat`) matching `pose.wheelHubY` so car-local hub height
+      // (`hubInCar.y`) is immune to `vel.y * ΔleadS` extrapolation jitter on slopes and crests
+      const pPos = pose.pos;
+      const pQuat = pose.quat;
+      const hasPosePos = pPos !== undefined && pPos.length >= 3 && Number.isFinite(pPos[0] + pPos[1] + pPos[2]);
+      const hasPoseQuat = pQuat !== undefined && pQuat.length >= 4 && Number.isFinite(pQuat[0] + pQuat[1] + pQuat[2] + pQuat[3]);
+      const py0 = hasPosePos ? pPos[1] : pos.y;
+      const pqx = hasPoseQuat ? pQuat[0] : qx;
+      const pqy = hasPoseQuat ? pQuat[1] : qy;
+      const pqz = hasPoseQuat ? pQuat[2] : qz;
+      const pqw = hasPoseQuat ? pQuat[3] : qw;
+      const poseUpClamped = Math.max(0.5, 1 - 2 * (pqx * pqx + pqz * pqz));
       const rate = dtS > 0 && Number.isFinite(dtS) ? 1 / dtS : 0;
       for (let k = 0; k < 4; k++) {
         const i = VF_ORDER[k];
@@ -421,6 +437,8 @@ export class V4VisualBridge {
         const wx = pos.x + rotX(qx, qy, qz, qw, hp.x, hp.z);
         const wy = pos.y + rotY(qx, qy, qz, qw, hp.x, hp.z);
         const wz = pos.z + rotZ(qx, qy, qz, qw, hp.x, hp.z);
+        // The corner's mounting point height at the un-extrapolated physics tick (same tick as `pose.wheelHubY`)
+        const pwy = py0 + rotY(pqx, pqy, pqz, pqw, hp.x, hp.z);
         // The tyre's undeflected radius: V4's where it has said (the car's real tyre), else as the TS car has it (its
         // loaded radius and deflection back together)
         const v4R0 = this.tyreR0 ? this.tyreR0[k < 2 ? 0 : 1] : Number.NaN;
@@ -429,10 +447,13 @@ export class V4VisualBridge {
         const hubWorldY = pose.wheelHubY[i];
         out.hubInCar.x = hp.x;
         out.hubInCar.z = hp.z;
-        out.hubInCar.y = (hubWorldY - wy) / upClamped;
+        out.hubInCar.y = (hubWorldY - pwy) / poseUpClamped;
         out.hubRateInCarMs = 0;
+        // Carry the wheel hub vertically with the drawn corner extrapolation so road queries and tyre contact
+        // stay consistent with the extrapolated chassis on slopes and crests
+        const drawnHubY = hubWorldY + (wy - pwy);
         // The bottom of the tyre: on the road under the hub while the road is within the tyre's radius
-        let bottomY = hubWorldY - r0;
+        let bottomY = drawnHubY - r0;
         let onRoad = false;
         const fx = this.wheels[k] as FxWheel;
         fx.surfaceKind = undefined;
@@ -445,13 +466,13 @@ export class V4VisualBridge {
           const at = this.groundAt;
           at[0] = hx;
           at[1] = hz;
-          at[2] = hubWorldY + 0.5;
-          const found = ground.queryAt ? ground.queryAt(at, this.hit) : ground.query(hx, hz, hubWorldY + 0.5, this.hit);
+          at[2] = drawnHubY + 0.5;
+          const found = ground.queryAt ? ground.queryAt(at, this.hit) : ground.query(hx, hz, drawnHubY + 0.5, this.hit);
           if (found) {
             fx.zRoad = this.hit.height;
             fx.surfaceKind = this.hit.surface;
           }
-          if (found && (hubWorldY - this.hit.height) * Math.max(0.5, this.hit.ny) < r0) {
+          if (found && (drawnHubY - this.hit.height) * Math.max(0.5, this.hit.ny) < r0) {
             bottomY = this.hit.height;
             onRoad = true;
           }
@@ -466,8 +487,8 @@ export class V4VisualBridge {
         fx.worldPos.y = wy + upY * cy;
         fx.worldPos.z = wz + upZ * cy;
         if (!(fx.zRoad === fx.zRoad)) fx.zRoad = bottomY;
-        out.loadedRadiusM = onRoad ? Math.max(0.05, hubWorldY - bottomY) : r0;
-        out.verticalDeflectionM = onRoad ? Math.max(0, r0 - (hubWorldY - bottomY)) : 0;
+        out.loadedRadiusM = onRoad ? Math.max(0.05, drawnHubY - bottomY) : r0;
+        out.verticalDeflectionM = onRoad ? Math.max(0, r0 - (drawnHubY - bottomY)) : 0;
         out.camberRad = from.camberRad;
         out.lateralForceN = 0;
         out.carcassDeflectionXM = 0;

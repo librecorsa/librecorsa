@@ -639,5 +639,84 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   check("13. sectorTimesMsValid !== 0 exposes Rust valid sectors and best sectors", t.sectorTimesMs[0] === 31200 && t.sectorTimesMs[1] === 0 && t.sectorTimesMs[2] === 35600 && t.bestSectorTimesMs[0] === 31000 && t.bestSectorTimesMs[1] === null && t.bestSectorTimesMs[2] === 35000);
 }
 
+// 14. Slope/grade extrapolation invariance: climbing and descending a 6% slope at 60 m/s (`vel.y = ±3.6 m/s`)
+//     across `leadS = 0, 0.015, 0.035, 0.05` leaves `hubInCar.y` completely invariant (`Δ < 1e-6 m`).
+{
+  const grade = 0.06;
+  const speedZ = 60;
+  const leads = [0, 0.015, 0.035, 0.05];
+  const base = tsBase();
+
+  for (const dir of [1, -1] as const) {
+    const label = dir > 0 ? "climbing +6% slope" : "descending -6% slope";
+    const slope = dir * grade;
+    const vy = speedZ * slope; // ±3.6 m/s
+    // Pitch car along slope (`-atan(slope)` about +X tips +Z upward for positive slope)
+    const pitchRad = -Math.atan(slope);
+    const yawRate = 0.25 * dir;
+    const qBase = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitchRad);
+    const pBase = new THREE.Vector3(12, 10 + slope * 40, 40);
+    // Exact road height at world (x, z): y = 10 + slope * z, car model sits 0.02 m above road
+    const ny = 1 / Math.sqrt(1 + slope * slope);
+    const slopedGround: GroundQuery = {
+      query(_x: number, z: number, _y: number, out: GroundHit) {
+        out.height = 10 + slope * z;
+        out.nx = 0;
+        out.ny = ny;
+        out.nz = -slope * ny;
+        return true;
+      },
+    } as unknown as GroundQuery;
+
+    // Place each wheel hub 0.345 m along car up from its mounting point at the un-extrapolated pose
+    const upBase = new THREE.Vector3(0, 1, 0).applyQuaternion(qBase);
+    const hubWorldYSim = [0, 0, 0, 0];
+    for (let k = 0; k < 4; k++) {
+      const hp = base.tyreVisuals[k].hubInCar!;
+      const cornerW = new THREE.Vector3(hp.x, 0, hp.z).applyQuaternion(qBase).add(pBase);
+      hubWorldYSim[VF_ORDER[k]] = cornerW.y + upBase.y * (0.34 + 0.002 * k);
+    }
+
+    const pSlope = pose(hubWorldYSim, {
+      pos: new Float64Array([pBase.x, pBase.y, pBase.z]),
+      quat: new Float64Array([qBase.x, qBase.y, qBase.z, qBase.w]),
+      vel: new Float32Array([0, vy, speedZ]),
+    });
+
+    const b = new V4VisualBridge();
+    let refHubs: number[] | null = null;
+    let maxHubDelta = 0;
+    let allOnRoad = true;
+    for (const leadS of leads) {
+      const extPos = {
+        x: pBase.x,
+        y: pBase.y + vy * leadS,
+        z: pBase.z + speedZ * leadS,
+      };
+      // Match `v4-session-adapter.ts:drawnPose` yaw-rate lead extrapolation
+      const h = 0.5 * yawRate * leadS;
+      const s = Math.sin(h), c = Math.cos(h);
+      const extQuat = {
+        x: qBase.x * c - qBase.z * s,
+        y: qBase.w * s + qBase.y * c,
+        z: qBase.x * s + qBase.z * c,
+        w: qBase.w * c - qBase.y * s,
+      };
+      b.update(pSlope, extPos, extQuat, base, slopedGround, 1 / 60);
+      const hubs = b.tyres.map((t) => t.hubInCar!.y);
+      if (refHubs === null) {
+        refHubs = hubs;
+      } else {
+        for (let k = 0; k < 4; k++) {
+          maxHubDelta = Math.max(maxHubDelta, Math.abs(hubs[k] - refHubs[k]));
+        }
+      }
+      if (!b.tyres.every((t) => t.onRoad)) allOnRoad = false;
+    }
+    check(`14. ${label}: hubInCar.y invariant across leadS=0..0.05 (Δ < 1e-6 m)`, maxHubDelta < 1e-6, `maxDelta=${maxHubDelta.toExponential(2)}`);
+    check(`14. ${label}: all 4 tyres remain onRoad across leadS=0..0.05`, allOnRoad);
+  }
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 visual bridge checks passed.`);
 process.exit(failures ? 1 : 0);
