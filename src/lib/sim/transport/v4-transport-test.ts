@@ -202,6 +202,24 @@ class FakeSocket implements WebSocketLike {
     const extra: Record<string, unknown> = {};
     if (msg.type === "step") extra.tickSeq = this.stepTick += msg.steps as number;
     if (msg.type === "stateHash") extra.hex = "a".repeat(64);
+    if (msg.type === "fieldCall") {
+      if (msg.name === "ai_plan_limits") {
+        extra.applied = true;
+        extra.result = { __typed: "f32", data: [0.97, 1, 50, 2.5, 3.0, 1.2] };
+      } else if (msg.name === "tyre_radii_m") {
+        extra.applied = true;
+        extra.result = { __typed: "f64", data: [0.33, 0.34] };
+      } else if (msg.name === "load_ai_line") {
+        extra.applied = true;
+        extra.result = null;
+      } else if (msg.name === "snapshot_capacity") {
+        extra.applied = true;
+        extra.result = 140;
+      } else {
+        extra.applied = false;
+        extra.result = null;
+      }
+    }
     setImmediate(() => this.reply({ type: "ack", id: msg.id, ...extra }));
   }
   close(code?: number): void {
@@ -536,9 +554,55 @@ async function main(): Promise<void> {
       const fuelUse = await v.sessionInput({ type: "setFuelUse", carIdx: 0, on: true });
       const raceFuel = await v.sessionInput({ type: "setRaceFuel", carIdx: 0, needKg: 40, ownOffset: true });
       const realism = await v.sessionInput({ type: "setSimRealism", json: '"standard"' });
+      const feed = new Float32Array(304);
+      feed[0] = 1;
+      feed[1] = 12.5;
+      feed[303] = -3.25;
+      const remoteCars = await v.sessionInput({ type: "setRemoteCars", feed });
+      const remoteSent = of("setRemoteCars");
       check(
-        "session inputs go out by name; the two the sidecar has no request for (race fuel, realism) are told missing, not sent",
-        fuelUse && of("setFuelUse")?.on === true && !raceFuel && !realism && !texts.some((m) => m.type === "setRaceFuel" || m.type === "setSimRealism")
+        "session inputs including setRaceFuel, setSimRealism, and setRemoteCars (as a JSON array) go out by name",
+        fuelUse &&
+          of("setFuelUse")?.on === true &&
+          raceFuel &&
+          of("setRaceFuel")?.needKg === 40 &&
+          of("setRaceFuel")?.ownOffset === true &&
+          realism &&
+          of("setSimRealism")?.json === '"standard"' &&
+          remoteCars &&
+          Array.isArray(remoteSent?.feed) &&
+          (remoteSent.feed as number[]).length === 304 &&
+          (remoteSent.feed as number[])[0] === 1 &&
+          (remoteSent.feed as number[])[1] === 12.5 &&
+          (remoteSent.feed as number[])[303] === -3.25,
+        JSON.stringify({ raceFuel, realism, remoteCars, isArray: Array.isArray(remoteSent?.feed) })
+      );
+      const lineRes = await v.fieldCall!("load_ai_line", [1, new Float64Array([0, 0.5, 5, -0.25])]);
+      const limRes = await v.fieldCall!("ai_plan_limits", [2]);
+      const radRes = await v.fieldCall!("tyre_radii_m", [2]);
+      const capRes = await v.fieldCall!("snapshot_capacity", []);
+      const missRes = await v.fieldCall!("unknown_call", ["x"]);
+      const lineSent = texts.find((m) => m.type === "fieldCall" && m.name === "load_ai_line");
+      check(
+        "SidecarV4.fieldCall encodes Float64Array args, decodes f32/f64/scalar results, and reports applied: false",
+        lineRes.applied === true &&
+          lineRes.result === null &&
+          Array.isArray(lineSent?.args) &&
+          (lineSent.args as unknown[])[0] === 1 &&
+          JSON.stringify((lineSent.args as unknown[])[1]) === JSON.stringify({ __typed: "f64", data: [0, 0.5, 5, -0.25] }) &&
+          limRes.applied === true &&
+          limRes.result instanceof Float32Array &&
+          limRes.result.length === 6 &&
+          Math.abs(limRes.result[0] - 0.97) < 1e-6 &&
+          radRes.applied === true &&
+          radRes.result instanceof Float64Array &&
+          radRes.result[0] === 0.33 &&
+          radRes.result[1] === 0.34 &&
+          capRes.applied === true &&
+          capRes.result === 140 &&
+          missRes.applied === false &&
+          missRes.result === null,
+        JSON.stringify({ lineSent, limRes, radRes, capRes, missRes })
       );
       const later = [
         await v.sessionInput({ type: "setSky", solarWm2: 500, cloud: 0.2, humidity: 0.5, airC: 25 }),

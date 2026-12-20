@@ -923,7 +923,7 @@ async function main(): Promise<void> {
       await settle();
       const kinds = sock.texts.map((m) => m.type).filter((t) => t !== "hello");
       const of = (t: string) => sock.texts.find((m) => m.type === t);
-      check("6c. in order: track, the track evolution, lc25's config (code 2), its setup on car 0, its spawn", kinds.join() === "loadTrack,initTrackEvolution,registerCarConfig,applySetup,spawnCar", kinds.join());
+      check("6c. in order: track, the track evolution, lc25's config (code 2), its setup on car 0, its spawn, then tyre_radii_m fieldCall", kinds.join() === "loadTrack,initTrackEvolution,registerCarConfig,applySetup,spawnCar,fieldCall" && of("fieldCall")?.name === "tyre_radii_m", kinds.join());
       check("6c. the track by its id, with its colliders as LCTG / LCTW in base64", of("loadTrack")?.trackId === "valencia" && of("loadTrack")?.lctg === Buffer.from(encodeTrackCollider(ground)).toString("base64") && of("loadTrack")?.lctw === Buffer.from(encodeTrackWalls(walls)).toString("base64"));
       check("6c. the track evolution over the circuit's lap, the road at the default 30 °C", of("initTrackEvolution")?.trackLengthM === 4000 && of("initTrackEvolution")?.baseTrackTempC === DEFAULT_BASE_TRACK_TEMP_C && DEFAULT_BASE_TRACK_TEMP_C === 30 && v4.stats.evolutions === 1);
       check(
@@ -991,7 +991,7 @@ async function main(): Promise<void> {
       v4.frame({}, 1 / 60, 834);
       await settle();
       const re = sock.texts.slice(n1);
-      check("6c. respawn: setup and spawn at the new pose, no track, no register", re.map((m) => m.type).join() === "applySetup,spawnCar" && re[1].x === -40 && re[1].y === 6 && re[1].z === 2);
+      check("6c. respawn: setup and spawn at the new pose, then tyre_radii_m fieldCall (no track, no register)", re.map((m) => m.type).join() === "applySetup,spawnCar,fieldCall" && re[1].x === -40 && re[1].y === 6 && re[1].z === 2 && re[2].name === "tyre_radii_m", re.map((m) => `${m.type}:${m.name ?? ""}`).join());
       v4.frame({}, 1 / 60, 851);
       check("6c. spawned, but no pose published since: still not drawn", !v4.drawnPose(pos, quat));
       simTick(31);

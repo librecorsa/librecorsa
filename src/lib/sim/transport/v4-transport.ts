@@ -81,7 +81,7 @@ export interface V4SimTransport {
   setWaterMm(waterMm: number): Promise<void>;
   /**
    * One of the V4 field's world calls by name (wasm-sim-worker.ts `FIELD_CALLS`): `applied` false where the sim lacks
-   * it (nothing done). Absent: a transport that has none (the native sidecar, for now)
+   * it (nothing done)
    */
   fieldCall?(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: FieldCallResult }>;
   /**
@@ -113,9 +113,6 @@ const realTimers: SidecarTimers = {
   set: (cb, ms) => setTimeout(cb, ms),
   clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
-
-/** Session inputs the native sidecar has no request for yet (crates/lc-desktop sidecar.rs): told as missing, not sent */
-const SIDECAR_LACKS: ReadonlySet<V4SessionInput["type"]> = new Set(["setRaceFuel", "setSimRealism", "setRemoteCars"]);
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -224,6 +221,21 @@ class SidecarV4 implements V4SimTransport {
     return r.applied !== false;
   }
 
+  async fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: FieldCallResult }> {
+    const encoded = args.map((arg) => (arg instanceof Float64Array ? { __typed: "f64", data: Array.from(arg) } : arg));
+    const r = await this.sc.control("fieldCall", { name, args: encoded });
+    const raw = r.result;
+    let result: FieldCallResult = null;
+    if (raw && typeof raw === "object" && "__typed" in raw && Array.isArray((raw as { data?: unknown }).data)) {
+      const typed = raw as { __typed: unknown; data: number[] };
+      if (typed.__typed === "f32") result = new Float32Array(typed.data);
+      else if (typed.__typed === "f64") result = new Float64Array(typed.data);
+    } else if (typeof raw === "number" || typeof raw === "string") {
+      result = raw;
+    }
+    return { applied: r.applied === true, result };
+  }
+
   async setWaterMm(waterMm: number): Promise<void> {
     await this.sc.control("setWaterMm", { waterMm });
   }
@@ -233,8 +245,10 @@ class SidecarV4 implements V4SimTransport {
   }
 
   async sessionInput(input: V4SessionInput): Promise<boolean> {
-    // (inputs the sidecar does not read yet: it answers an unknown request with an error)
-    if (SIDECAR_LACKS.has(input.type)) return false;
+    if (input.type === "setRemoteCars") {
+      await this.sc.control("setRemoteCars", { feed: Array.from(input.feed) });
+      return true;
+    }
     const { type, ...body } = input;
     await this.sc.control(type, body);
     return true;
