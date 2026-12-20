@@ -487,32 +487,31 @@ impl TrackSurface {
 /// ```
 ///
 /// `newSet` fits a new set of `compound` (a slot, as [`TyreChoice`]'s), or of the car's own compound when it is left
-/// out, even when it is the compound already on the car. `repair` takes the damage off. Both are required. No fuel
-/// goes in and no battery is charged: `fuelKg` is kept for a later refuelling and refused until then.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// out, even when it is the compound already on the car. `repair` takes the damage off. Both flags are required.
+/// On V4, `fuelKg` adds fuel at service completion up to the tank limit. The battery keeps its charge.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PitService {
     pub new_set: bool,
     pub compound: Option<CompoundSlot>,
     pub repair: bool,
+    pub fuel_kg: Option<f64>,
 }
 
 impl PitService {
     /// # Errors
-    /// Not JSON, a field missing, of the wrong shape or unknown, a compound without a new set, or `fuelKg`.
+    /// Not JSON, a field missing, of the wrong shape or unknown, a compound without a new set, or a negative fuel amount.
     pub fn from_json_str(json: &str) -> Result<Self, String> {
         const WHAT: &str = "pit service";
         let o = object(json, WHAT)?;
         known(&o, WHAT, &["newSet", "compound", "repair", "fuelKg"])?;
-        if o.contains_key("fuelKg") {
-            return Err(format!("{WHAT}: fuelKg is not taken yet (no refuelling in a stop)"));
-        }
+        let fuel_kg = o.contains_key("fuelKg").then(|| at_least(&o, WHAT, "fuelKg", 0.0)).transpose()?;
         let flag = |key: &str| optional_bool(&o, WHAT, key)?.ok_or_else(|| format!("{WHAT}: {key} is not a boolean"));
         let (new_set, repair) = (flag("newSet")?, flag("repair")?);
         let compound = optional_compound(&o, WHAT)?;
         if compound.is_some() && !new_set {
             return Err(format!("{WHAT}: a compound without a new set"));
         }
-        Ok(Self { new_set, compound, repair })
+        Ok(Self { new_set, compound, repair, fuel_kg })
     }
 }
 

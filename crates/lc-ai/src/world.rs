@@ -235,6 +235,14 @@ pub struct CarSlot {
 }
 
 impl CarSlot {
+    fn fill_v4_tank(&mut self, kg: f64) {
+        let g = self.garage.get_or_insert_with(|| SlotGarage { base: SetupBase::of(&self.vehicle.config), tables: None, chassis: ChassisSetup::default(), race_fuel: false });
+        let tank = g.tables.unwrap_or(GarageTables::REGISTERED_DEFAULT).fuel_max_kg;
+        g.race_fuel = true;
+        self.vehicle.set_fuel_mass(kg.min(tank));
+        self.vehicle.refresh_static_geometry();
+    }
+
     /// A slot for `vehicle` (placed by the caller): its box from its own outline, its damage dice from `code`.
     #[must_use]
     pub fn new(vehicle: VehiclePhysics, code: &str, ai: bool, damage_level: DamageLevel) -> Self {
@@ -417,8 +425,8 @@ impl CarSlot {
         if self.pit_limiter {
             vin = crate::pit_limiter::speed_limited(&vin, self.vehicle.speed_ms(), pit_limit_ms);
         }
-        // A dry tank: no power
-        if self.burns_fuel && self.vehicle.fuel_mass_kg() <= 0.0 {
+        // V4 field cars keep driving on an empty tank. The player and V3 still lose power.
+        if self.burns_fuel && self.vehicle.fuel_mass_kg() <= 0.0 && (self.car_index == 0 || self.vehicle.model == PhysicsModel::V3) {
             vin.ignition_cut = Some(0.0);
         }
         // The 2026 energy rules this step (V4)
@@ -2317,18 +2325,45 @@ impl SimWorld {
         Ok(())
     }
 
-    /// A pit stop's work on grid place `car_idx`'s car ([`PitService`]): a new set of tyres
-    /// ([`VehiclePhysics::fit_new_tyre_set`]), its compound also the place's for a later spawn, and the damage repaired,
-    /// the car back in the race if the damage had retired it. No fuel and no charge.
+    /// Restore a V4 field car's remaining fuel, including amounts below the garage minimum.
     ///
     /// # Errors
-    /// A bad index or JSON, or no car at the place; nothing changes.
+    /// The place is empty, outside the field or the player's, the car is V3, or the load is negative or nonfinite.
+    pub fn set_car_fuel(&mut self, car_idx: usize, kg: f64, burns: bool) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        if idx == 0 || !kg.is_finite() || kg < 0.0 {
+            return Err("field fuel requires a field slot and a finite nonnegative load".into());
+        }
+        let s = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx).ok_or_else(|| format!("field fuel: no car at grid place {idx}"))?;
+        if s.vehicle.model != PhysicsModel::V4 {
+            return Err("field fuel requires V4".into());
+        }
+        s.fill_v4_tank(kg);
+        s.burns_fuel = burns;
+        self.fuel_use[idx] = burns;
+        Ok(())
+    }
+
+    /// A pit stop's work on grid place `car_idx`'s car ([`PitService`]): a new set of tyres
+    /// ([`VehiclePhysics::fit_new_tyre_set`]), its compound also the place's for a later spawn, and the damage repaired,
+    /// the car back in the race if the damage had retired it. V4 can also add fuel. The battery keeps its charge.
+    ///
+    /// # Errors
+    /// A bad index or JSON, no car at the place or refuelling on V3. A refusal changes nothing.
     pub fn pit_service_json(&mut self, car_idx: usize, json: &str) -> Result<(), String> {
         let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
         let work = PitService::from_json_str(json)?;
         let Some(s) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) else {
             return Err(format!("pit service: no car at grid place {idx}"));
         };
+        if let Some(kg) = work.fuel_kg {
+            if s.vehicle.model != PhysicsModel::V4 {
+                return Err("refuelling requires V4".into());
+            }
+            if kg > 0.0 {
+                s.fill_v4_tank(s.vehicle.fuel_mass_kg() + kg);
+            }
+        }
         if work.new_set {
             let v = &mut s.vehicle;
             let compound = work.compound.map_or(v.compound, |c| v.config.compound_for_slot(c));

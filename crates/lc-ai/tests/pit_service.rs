@@ -156,7 +156,11 @@ fn the_json_is_checked_whole_and_a_refusal_changes_nothing() {
         (0, r#"{"newSet": "yes", "repair": false}"#),
         (0, r#"{"newSet": false, "compound": "soft", "repair": false}"#),
         (0, r#"{"newSet": true, "compound": "slick", "repair": false}"#),
-        (0, r#"{"newSet": true, "repair": false, "fuelKg": 20}"#),
+        (0, r#"{"newSet": true, "repair": true, "fuelKg": -1}"#),
+        (0, r#"{"newSet": true, "repair": true, "fuelKg": null}"#),
+        (0, r#"{"newSet": true, "repair": true, "fuelKg": "10"}"#),
+        (0, r#"{"newSet": true, "repair": true, "fuelKg": 1e999}"#),
+        (0, r#"{"newSet": true, "repair": true, "fuelKg": 20, "compound": "bad"}"#),
         (0, r#"{"newSet": true, "repair": false, "brakes": true}"#),
         (0, "[]"),
         (1, r#"{"newSet": true, "repair": true}"#),
@@ -170,4 +174,42 @@ fn the_json_is_checked_whole_and_a_refusal_changes_nothing() {
     w.pit_service_json(0, r#"{"newSet": true, "compound": "medium", "repair": true}"#).unwrap();
     again.pit_service_json(0, r#"{"newSet": true, "compound": "medium", "repair": true}"#).unwrap();
     assert_eq!(w.state_sha256_hex(), again.state_sha256_hex(), "the same stop gives the same bits");
+}
+
+#[test]
+fn a_stop_adds_fuel_once_up_to_the_cars_tank_limit() {
+    for (code, cap) in [(VEHICLE_CODE_AMG_GT3, 74.0), (VEHICLE_CODE_LC26, 110.0)] {
+        let mut w = used_car(code);
+        let before = &w.cars()[0].vehicle;
+        let (fuel, mass) = (before.fuel_mass_kg(), before.total_mass_kg);
+        w.pit_service_json(0, r#"{"newSet":false,"repair":false,"fuelKg":2.5}"#).unwrap();
+        let v = &w.cars()[0].vehicle;
+        assert_eq!(v.fuel_mass_kg(), fuel + 2.5);
+        assert_eq!(v.total_mass_kg, mass + 2.5);
+        assert_eq!(v.wheels[0].wear, 0.4);
+        w.step_500hz(&idle());
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), fuel + 2.5);
+        w.pit_service_json(0, r#"{"newSet":true,"repair":true,"fuelKg":200}"#).unwrap();
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), cap);
+        assert_eq!(w.cars()[0].vehicle.wheels[0].wear, 0.0);
+    }
+}
+
+#[test]
+fn rejected_fuel_preserves_damage_tyres_and_mass() {
+    for model in [PhysicsModel::V3, PhysicsModel::V4] {
+        let mut w = SimWorld::on_flat_ground().with_physics_model(model);
+        w.spawn_car(3, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        w.cars_mut()[0].damage.front = 0.6;
+        w.cars_mut()[0].vehicle.wheels[0].wear = 0.4;
+        let mass = w.cars()[0].vehicle.total_mass_kg;
+        let kg = if model == PhysicsModel::V3 { 20.0 } else { -1.0 };
+        assert!(w.set_car_fuel(3, kg, true).is_err());
+        assert!(w.pit_service_json(3, &format!(r#"{{"newSet":true,"repair":true,"fuelKg":{kg}}}"#)).is_err());
+        let s = &w.cars()[0];
+        assert_eq!(s.damage.front, 0.6);
+        assert_eq!(s.vehicle.wheels[0].wear, 0.4);
+        assert_eq!(s.vehicle.total_mass_kg, mass);
+        assert!(!s.burns_fuel);
+    }
 }

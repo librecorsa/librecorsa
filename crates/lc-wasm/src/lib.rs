@@ -207,6 +207,14 @@ impl WasmSimWorld {
         self.world.set_fuel_use(car_idx as usize, on).map_err(|e| js_err(&e))
     }
 
+    /// Restore a V4 field car's remaining fuel and whether it burns.
+    ///
+    /// # Errors
+    /// An invalid load or a slot without a V4 field car.
+    pub fn set_car_fuel(&mut self, car_idx: u32, kg: f64, burns: bool) -> Result<(), JsValue> {
+        self.world.set_car_fuel(car_idx as usize, kg, burns).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// A race's fuel load in the car at grid place `car_idx` (`SimWorld::set_race_fuel`, the TS's `setRaceFuel`): `need_kg`
     /// (kg) plus, with `own_offset`, the garage's `fuelDeltaKg`, within the car's tank. `need_kg` undefined or null takes
     /// the race's load out and fills the garage's.
@@ -323,7 +331,7 @@ impl WasmSimWorld {
         self.world.set_damage_level(car_idx as usize, level).map_err(|e| JsValue::from_str(&e))
     }
 
-    /// A pit stop's work on grid place `car_idx`'s car (`SimWorld::pit_service_json`): `{newSet, compound?, repair}`.
+    /// A pit stop's work on grid place `car_idx`'s car (`SimWorld::pit_service_json`): `{newSet, compound?, repair, fuelKg?}`.
     ///
     /// # Errors
     /// A bad index or JSON, or no car there.
