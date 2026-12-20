@@ -9,10 +9,12 @@
 //! - The latched feeds, recorded, replay a run bit for bit.
 
 use lc_ai::SimWorld;
-use lc_ai::world::{MAX_REMOTE_CARS, REMOTE_ENTRY_F32, REMOTE_FEED_F32, REMOTE_INCIDENT_BASE, RemoteBody};
+use lc_ai::spline::{AiTrack, CenterlineSample};
+use lc_ai::world::{MAX_REMOTE_CARS, PitState, REMOTE_ENTRY_F32, REMOTE_FEED_F32, REMOTE_INCIDENT_BASE, RemoteBody, SnapshotRing};
 use lc_math::det64;
-use lc_sim::abi::SAB_TOTAL_BYTES;
+use lc_sim::abi::{self, FieldFrame, SAB_TOTAL_BYTES};
 use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
+use serde_json::{Value, json};
 
 struct Entry {
     tag: f32,
@@ -205,4 +207,268 @@ fn recorded_feeds_replay_a_run_bit_for_bit() {
     }
     assert_eq!(hashes, replay);
     assert!(a.incident_count() > 0);
+}
+
+fn stadium() -> AiTrack {
+    const PI: f64 = core::f64::consts::PI;
+    let (ls, rs, m) = (460.0, 80.0, 480);
+    let length = 2.0 * ls + 2.0 * PI * rs;
+    let arc = PI * rs;
+    #[allow(clippy::cast_precision_loss)]
+    let points: Vec<CenterlineSample> = (0..m)
+        .map(|i| {
+            let u = i as f64 * length / m as f64;
+            let (x, z) = if u < ls {
+                (0.0, u)
+            } else if u < ls + arc {
+                let a = (u - ls) / rs;
+                (rs - rs * det64::cos(a), ls + rs * det64::sin(a))
+            } else if u < 2.0 * ls + arc {
+                (2.0 * rs, ls - (u - ls - arc))
+            } else {
+                let a = (u - 2.0 * ls - arc) / rs;
+                (rs + rs * det64::cos(a), -rs * det64::sin(a))
+            };
+            CenterlineSample { x, y: 0.0, z, width: 14.0, bank_rad: 0.0, kerb_l: false, kerb_r: false }
+        })
+        .collect();
+    AiTrack::from_centerline(&points, length).unwrap()
+}
+
+fn stadium_pit_lane_json() -> String {
+    let smooth = |t: f64| {
+        let u = t.clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    };
+    let mut pts: Vec<(f64, f64)> = Vec::new();
+    for i in 0..=200 {
+        let z = 20.0 + f64::from(i) * 2.0;
+        let x = if z < 70.0 {
+            -14.0 * smooth((z - 20.0) / 50.0)
+        } else if z <= 350.0 {
+            -14.0
+        } else {
+            -14.0 * (1.0 - smooth((z - 350.0) / 70.0))
+        };
+        pts.push((x, z));
+    }
+    let mut cum = vec![0.0_f64; pts.len()];
+    for i in 1..pts.len() {
+        let dx = pts[i].0 - pts[i - 1].0;
+        let dz = pts[i].1 - pts[i - 1].1;
+        cum[i] = cum[i - 1] + (dx * dx + dz * dz).sqrt();
+    }
+    let m_at_z = |z_target: f64| -> f64 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let idx = (((z_target - 20.0) / 2.0).round() as usize).min(pts.len() - 1);
+        cum[idx]
+    };
+    let path: Vec<Value> = pts.iter().zip(&cum).map(|(&(x, z), &m)| json!({"m": m, "x": x, "y": 0.0, "z": z})).collect();
+    let box_a_m = m_at_z(170.0);
+    json!({
+        "entryS": 20.0,
+        "exitS": 390.0,
+        "leaveM": 0.0,
+        "rejoinM": m_at_z(390.0),
+        "limitKmh": 60.0,
+        "limitStartM": m_at_z(80.0),
+        "limitEndM": m_at_z(340.0),
+        "path": path,
+        "boxes": [
+            {"x": -17.0, "y": 0.0, "z": 170.0, "yawRad": 0.0, "laneM": box_a_m, "offsetM": 3.0},
+        ],
+    })
+    .to_string()
+}
+
+#[test]
+fn field_ai_perceives_and_avoids_stopped_remote_car_ahead() {
+    let mut base = SimWorld::on_flat_ground();
+    base.load_ai_track(stadium());
+    base.spawn_car(0, VEHICLE_CODE_AMG_GT3, 160.0, 0.0, 200.0, core::f64::consts::PI, 0.0).unwrap();
+    base.retire_car(0).unwrap();
+    base.spawn_car(1, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 40.0, 0.0, 35.0).unwrap();
+    base.enable_ai_driver_on_line(1, 0, "{}").unwrap();
+    base.start_race(1, 1);
+    #[allow(clippy::cast_possible_truncation)]
+    let y = base.cars()[1].vehicle.position.y as f32;
+
+    let mut with_remote = base.clone();
+    let blocker = Entry::at(11.0, [0.0, y, 160.0]);
+    let mut sab_base = vec![0u8; SAB_TOTAL_BYTES];
+    let mut sab_rem = vec![0u8; SAB_TOTAL_BYTES];
+
+    let mut max_abs_x_base = 0.0_f64;
+    let mut max_abs_x_rem = 0.0_f64;
+    let mut saw_traffic_cap = false;
+    let mut passed_blocker = false;
+
+    for _ in 0..750 {
+        with_remote.set_remote_cars(&feed(&[(2, &blocker)])).unwrap();
+        base.step_sab_image(&mut sab_base, 8).unwrap();
+        with_remote.step_sab_image(&mut sab_rem, 8).unwrap();
+        assert_eq!(with_remote.car_projections().len(), with_remote.cars().len(), "car_projections exposes only grid slots");
+        let c_base = &base.cars()[1];
+        let c_rem = &with_remote.cars()[1];
+        if c_base.vehicle.position.z <= 180.0 {
+            max_abs_x_base = max_abs_x_base.max(c_base.vehicle.position.x.abs());
+        }
+        max_abs_x_rem = max_abs_x_rem.max(c_rem.vehicle.position.x.abs());
+        if c_rem.driver.as_ref().is_some_and(|d| d.traffic_cap_ms.is_finite()) {
+            saw_traffic_cap = true;
+        }
+        if c_rem.vehicle.position.z > 180.0 {
+            passed_blocker = true;
+            break;
+        }
+    }
+
+    let c_rem = &with_remote.cars()[1];
+    assert!(
+        passed_blocker,
+        "field AI car never reached past the stopped remote car: pos=({:.2}, {:.2}), speed={:.2}, max_x={max_abs_x_rem:.2}, saw_cap={saw_traffic_cap}, incidents={}",
+        c_rem.vehicle.position.x,
+        c_rem.vehicle.position.z,
+        c_rem.vehicle.speed_ms(),
+        with_remote.incident_count(),
+    );
+    assert_eq!(with_remote.incident_count(), 0, "field AI should pass stopped remote car cleanly without colliding");
+    assert!(max_abs_x_base < 0.6, "baseline car stayed near centerline: {max_abs_x_base:.2}");
+    assert!(
+        max_abs_x_rem > 1.8 || saw_traffic_cap,
+        "field AI should steer around or slow for the stopped remote car: max_x={max_abs_x_rem:.2}, saw_cap={saw_traffic_cap}"
+    );
+}
+
+#[test]
+fn field_ai_collides_with_remote_car_respects_budget_and_snapshot_restore() {
+    let mut w = SimWorld::on_flat_ground();
+    w.spawn_car(0, VEHICLE_CODE_AMG_GT3, -30.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    w.spawn_car(1, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    w.start_race(1, 1);
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    w.step_sab_image(&mut sab, 50).unwrap();
+
+    #[allow(clippy::cast_possible_truncation)]
+    let y1 = w.cars()[1].vehicle.position.y as f32;
+    let x0_before = w.cars()[0].vehicle.position.x;
+    let x1_before = w.cars()[1].vehicle.position.x;
+
+    // Remote car in slot k = 6 overlaps field car (slot 1) on its left, closing at 3 m/s
+    let k = 6usize;
+    let e = Entry { vel: [-3.0, 0.0, 0.0], ..Entry::at(77.0, [1.8, y1, 0.0]) };
+    w.set_remote_cars(&feed(&[(k, &e)])).unwrap();
+    w.step_sab_image(&mut sab, 1).unwrap();
+
+    assert!(w.cars()[1].vehicle.velocity.x < -0.5, "slot 1 pushed right: {}", w.cars()[1].vehicle.velocity.x);
+    assert!(w.cars()[1].vehicle.position.x < x1_before, "slot 1 displaced");
+    assert!((w.cars()[0].vehicle.position.x - x0_before).abs() < 1e-3, "car 0 untouched");
+
+    // Incident recorded in ring and in FieldFrame as (car_a = 1, car_b = 32 + k, kind = 0)
+    assert_eq!(w.incident_count(), 1);
+    let last = w.incidents().last().copied().unwrap();
+    assert_eq!((last.a, last.b), (1, REMOTE_INCIDENT_BASE + 6));
+    let field = FieldFrame::read_le(&sab[abi::sab_field_offset(0)..]);
+    assert_eq!(field.incident_total, 1);
+    let inc = field.incidents[0];
+    assert_eq!((inc.car_a, inc.car_b, inc.kind), (1, REMOTE_INCIDENT_BASE + 6, 0));
+    assert!(inc.impact_ms > 0.5);
+
+    // Snapshot save/restore preserves expanded per-slot RemoteCars contact state bit-identically
+    let mut ring = SnapshotRing::new(4);
+    ring.save(0, &w).unwrap();
+    let snap_hash = w.state_sha256_hex();
+    let mut sab_a = vec![0u8; SAB_TOTAL_BYTES];
+    for step_idx in 0..4u8 {
+        #[allow(clippy::cast_possible_truncation)]
+        let x = w.cars()[1].vehicle.position.x as f32 + 1.8;
+        let fresh = Entry { pos: [x, y1, 0.0], vel: [-3.0 - f32::from(step_idx) * 0.2, 0.0, 0.0], ..e };
+        w.set_remote_cars(&feed(&[(k, &fresh)])).unwrap();
+        w.step_sab_image(&mut sab_a, 8).unwrap();
+    }
+    let after_a = w.state_sha256_hex();
+    assert_eq!(w.incident_count(), 1, "still one episode for slot 1");
+
+    ring.restore(0, &mut w).unwrap();
+    assert_eq!(w.state_sha256_hex(), snap_hash);
+    let mut sab_b = vec![0u8; SAB_TOTAL_BYTES];
+    for step_idx in 0..4u8 {
+        #[allow(clippy::cast_possible_truncation)]
+        let x = w.cars()[1].vehicle.position.x as f32 + 1.8;
+        let fresh = Entry { pos: [x, y1, 0.0], vel: [-3.0 - f32::from(step_idx) * 0.2, 0.0, 0.0], ..e };
+        w.set_remote_cars(&feed(&[(k, &fresh)])).unwrap();
+        w.step_sab_image(&mut sab_b, 8).unwrap();
+    }
+    assert_eq!(w.state_sha256_hex(), after_a, "snapshot restore replays slot-1 remote contact bit-identically");
+
+    // Per-slot budget cap on slot 1 does not leak into car 0's budget
+    let mut bw = SimWorld::on_flat_ground();
+    bw.spawn_car(0, VEHICLE_CODE_AMG_GT3, -30.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    bw.spawn_car(1, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+    bw.start_race(1, 1);
+    bw.step_sab_image(&mut sab, 50).unwrap();
+    #[allow(clippy::cast_possible_truncation)]
+    let by = bw.cars()[1].vehicle.position.y as f32;
+    let v1_0 = bw.cars()[1].vehicle.velocity.x;
+    let ram = Entry { vel: [-40.0, 0.0, 0.0], ..Entry::at(99.0, [1.7, by, 0.0]) };
+    let mut f = feed(&[(0, &ram)]);
+    f[13] = 3000.0;
+    bw.set_remote_cars(&f).unwrap();
+    bw.step_sab_image(&mut sab, 8).unwrap();
+    let dv1 = (bw.cars()[1].vehicle.velocity.x - v1_0).abs();
+    let cap = 6.0 + 6.0 * 60.0 * 0.002 * 8.0;
+    assert!(dv1 > 5.0, "{dv1}");
+    assert!(dv1 <= cap + 0.2, "{dv1} > {cap}");
+}
+
+#[test]
+fn pit_lane_cars_skip_remote_contacts() {
+    let mut w = SimWorld::on_flat_ground();
+    w.load_ai_track(stadium());
+    w.load_pit_lane_json(&stadium_pit_lane_json()).unwrap();
+    w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 160.0, 0.0, 200.0, core::f64::consts::PI, 0.0).unwrap();
+    w.retire_car(0).unwrap();
+    w.spawn_car(1, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 10.0, 0.0, 20.0).unwrap();
+    w.enable_ai_driver_on_line(1, 0, "{}").unwrap();
+    w.start_race(1, 1);
+    w.ai_pit_request(1, 0, r#"{"compound":"medium","serviceS":2.5,"repair":false,"fuelKg":0.0}"#).unwrap();
+
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    let mut tested_in_lane = false;
+    let mut tested_in_box = false;
+
+    for _ in 0..4000 {
+        w.step_sab_image(&mut sab, 5).unwrap();
+        let pit_state = w.cars()[1].pit.state;
+        if pit_state == PitState::InLane && !tested_in_lane {
+            let p = w.cars()[1].vehicle.position;
+            #[allow(clippy::cast_possible_truncation)]
+            let e = Entry { vel: [-5.0, 0.0, 0.0], ..Entry::at(51.0, [p.x as f32 + 0.5, p.y as f32, p.z as f32]) };
+            w.set_remote_cars(&feed(&[(1, &e)])).unwrap();
+            w.step_sab_image(&mut sab, 10).unwrap();
+            assert_eq!(w.cars()[1].pit.state, PitState::InLane);
+            assert!(!w.cars()[1].contact, "InLane car must skip remote contacts");
+            assert_eq!(w.cars()[1].contact_steps, 0);
+            assert_eq!(w.incident_count(), 0);
+            // Clear feed so it doesn't interfere after exit
+            w.set_remote_cars(&feed(&[])).unwrap();
+            tested_in_lane = true;
+        }
+        if pit_state == PitState::InBox && !tested_in_box {
+            let p = w.cars()[1].vehicle.position;
+            #[allow(clippy::cast_possible_truncation)]
+            let e = Entry { vel: [-5.0, 0.0, 0.0], ..Entry::at(52.0, [p.x as f32 + 0.5, p.y as f32, p.z as f32]) };
+            w.set_remote_cars(&feed(&[(1, &e)])).unwrap();
+            w.step_sab_image(&mut sab, 10).unwrap();
+            assert_eq!(w.cars()[1].pit.state, PitState::InBox);
+            assert!(!w.cars()[1].contact, "InBox car must skip remote contacts");
+            assert_eq!(w.cars()[1].contact_steps, 0);
+            assert_eq!(w.incident_count(), 0);
+            tested_in_box = true;
+            break;
+        }
+    }
+
+    assert!(tested_in_lane, "car 1 never reached PitState::InLane");
+    assert!(tested_in_box, "car 1 never reached PitState::InBox");
 }

@@ -617,7 +617,9 @@ struct AiView<'a> {
 struct AiField {
     /// Shared: a world's clone (a snapshot) does not copy the track
     track: Arc<AiTrack>,
-    cars: [CarProjection; MAX_GRID_CARS],
+    cars: [CarProjection; MAX_GRID_CARS + MAX_REMOTE_CARS],
+    /// Active non-expired remote cars appended into `cars[slots.len()..slots.len() + remote_count]`.
+    remote_count: usize,
     emitters: [WakeEmitterCar; MAX_GRID_CARS],
     /// Whether `cars[i].s` is slot `i`'s last place (a hint for its next projection).
     hinted: [bool; MAX_GRID_CARS],
@@ -715,7 +717,7 @@ pub struct SimWorld {
     /// The last `FieldCommand` latched, and the record of them when one is kept.
     field_cmd_seq: Option<u32>,
     field_cmd_log: Option<Vec<(u64, FieldTargets)>>,
-    /// Online: the other players' cars against car 0 ([`remote`]); none until the page first sends them.
+    /// Online: the other players' cars against grid cars ([`remote`]); none until the page first sends them.
     remote: Option<Box<remote::RemoteCars>>,
     /// The record of the remote feeds latched, when one is kept.
     remote_log: Option<Vec<(u64, RemoteFeed)>>,
@@ -929,7 +931,7 @@ impl SimWorld {
         let evo = self.track_evolution.as_ref().map(|e| (e, self.wetness, self.wet_severity));
         let full = self.all_full_2khz;
         let n = self.slots.len();
-        let field = self.ai.as_deref().map(|f| (&f.track, &f.cars[..n]));
+        let field = self.ai.as_deref().map(|f| (&f.track, &f.cars[..n + f.remote_count]));
         let pit_lane = self.pit_lane.as_deref();
         let circuit = self.circuit.as_deref();
         let pit_limit_ms = circuit.map_or(DEFAULT_PIT_LIMIT_KMH, |c| c.pit_limit_kmh) / 3.6;
@@ -1202,7 +1204,8 @@ impl SimWorld {
         self.forget_field_lines();
         self.ai = Some(Box::new(AiField {
             track: Arc::new(track),
-            cars: [CarProjection::default(); MAX_GRID_CARS],
+            cars: [CarProjection::default(); MAX_GRID_CARS + MAX_REMOTE_CARS],
+            remote_count: 0,
             emitters: [WakeEmitterCar::default(); MAX_GRID_CARS],
             hinted: [false; MAX_GRID_CARS],
         }));
@@ -1628,13 +1631,30 @@ impl SimWorld {
             };
             slot.road = RoadFrame { heading_rad: lc_math::det64::atan2(p.tx, p.tz), curvature: p.kappa, s_m: p.s, lateral_m: p.lateral_m, racing_line_lat_m: line, line_curvature };
         }
+        f.remote_count = 0;
         let len = f.track.length_m;
         let v4 = self.physics_model == PhysicsModel::V4;
+        if v4 && let Some(r) = self.remote.as_deref() {
+            #[allow(clippy::cast_precision_loss)]
+            let since = (self.steps - r.latched_step()) as f64 * FIXED_DT;
+            for body in r.bodies().iter().flatten() {
+                let t = body.age_s + since;
+                if t > REMOTE_MAX_AGE_S {
+                    continue;
+                }
+                let (pos, _) = body.at(t);
+                let p = f.track.project(pos[0], pos[2], None);
+                let speed = crate::js::hypot(body.vel[0], body.vel[2]);
+                f.cars[n + f.remote_count] = CarProjection { s: p.s, lateral_m: p.lateral_m, speed_ms: speed };
+                f.remote_count += 1;
+            }
+        }
+        let total_cars = n + f.remote_count;
         for i in 0..n {
             let me = f.cars[i];
             let wake = evaluate_aero_wake_deficit(me.s, f.emitters[i].lateral_offset_m, me.speed_ms, &f.emitters[..n], len, Some(i), self.wetness);
             let mut clear = true;
-            for (j, o) in f.cars[..n].iter().enumerate() {
+            for (j, o) in f.cars[..total_cars].iter().enumerate() {
                 let d = f.track.delta_s(me.s, o.s);
                 if j != i && d < 0.0 && d > -CLEAR_BEHIND_M && o.speed_ms > CLEAR_BEHIND_MS {
                     clear = false;
