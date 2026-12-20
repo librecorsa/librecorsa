@@ -361,6 +361,14 @@ impl WasmSimWorld {
         self.world.load_ai_line(line_id, s_n).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Measure a private V4 flying lap from `{fuelKg, waterMm?}`, returning `{lapS, fuelKgPerLap}`.
+    ///
+    /// # Errors
+    /// Invalid inputs, missing track, line or car, or no complete flying lap.
+    pub fn measure_lap(&self, vehicle_code: u32, line_id: u32, json: &str) -> Result<String, JsValue> {
+        self.world.measure_lap(vehicle_code, line_id, json).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Grid place `car_idx`'s car driven by an autonomous driver on line `line_id` (0: the AI track's centre), its plan
     /// on the car's measured limits (`SimWorld::enable_ai_driver_on_line`): `{skill?, aggression?, lineOffsetM?, lookS?,
     /// gripScale?}`, as text.
