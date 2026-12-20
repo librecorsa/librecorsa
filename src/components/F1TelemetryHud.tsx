@@ -165,7 +165,7 @@ const HUD_STYLES: Partial<Record<HudPreset, HudStyleDef>> = {
   tinypedal: { component: TinyPedalHud, ...TINYPEDAL_STYLE },
   irdashies: { component: IrDashiesHud, bottomClearance: 200, ownTrace: true, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownRadar: true },
   racevision: { component: RaceVisionHud, bottomClearance: 200, ownTrace: true, ownsBottomLeft: true, mfdFolded: true, topClearance: 80, ownDeltaBar: true, ownRadar: true },
-  h2h: { component: HeadToHeadHud, bottomClearance: 200, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownRadar: true },
+  h2h: { component: HeadToHeadHud, bottomClearance: 216, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownRadar: true },
   retro: { component: RetroHud, bottomClearance: 292, ownsBottomLeft: true, mfdFolded: true, topClearance: 120, ownDeltaBar: true, ownRadar: true, ownDamage: true },
   blocks: { component: BlocksHud, bottomClearance: 200, ownsBottomLeft: true, mfdFolded: true, topClearance: 124, ownDeltaBar: true, ownRadar: true },
   "grand-prix": { component: GrandPrixHud, bottomClearance: 120, ownsBottomLeft: true, ownTrace: true, mfdFolded: true, ownDeltaBar: true, ownRadar: true },
@@ -1318,13 +1318,13 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       </div>
       ) : null}
 
-      {/* Bottom-centre: the optional input trace (above the style's strip or dash) */}
-      <div
-        className="absolute bottom-3 left-1/2 -translate-x-1/2 sm:bottom-4"
-        style={style ? { bottom: Math.round(style.bottomClearance * scale) } : undefined}
-      >
-        <div className="flex flex-col items-center gap-2" style={anchor(scale, "bottom center")}>
-          {showTrace ? (
+      {/* Bottom-centre: the optional input trace (above the style's strip or dash), independently movable in the HUD editor */}
+      {showTrace ? (
+        <div
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 sm:bottom-4"
+          style={style ? { bottom: Math.round(style.bottomClearance * scale) } : undefined}
+        >
+          <div className="flex flex-col items-center gap-2" style={anchor(scale, "bottom center", "input-trace")}>
             <div className="hidden sm:block">
               {/* The trace takes a sample on every commit: it follows the car itself */}
               {live(LIVE_KEYS, (t) => {
@@ -1346,9 +1346,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
                 );
               })}
             </div>
-          ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
       </>
       )}
 

@@ -99,7 +99,10 @@ console.log(`\n${HUD_LAYOUTS.length} layouts (${THIRD_PARTY_HUD_LAYOUTS.length} 
   check('a layout is moved only with a part off its spot', layoutMoved(parts, 'endurance') && !layoutMoved(parts, 'touring'));
   const reset = withLayoutParts(parts, 'endurance', {});
   check('resetting one layout leaves the others', !('endurance' in reset) && reset.blade !== undefined);
-  check('every anchor origin names a part', ['top left', 'top center', 'top right', 'center right', 'center left', 'center', 'bottom left', 'bottom center', 'bottom right'].every((o) => hudPartOfOrigin(o) !== null) && HUD_PART_IDS.length === 9);
+  check('every anchor origin names a part', ['top left', 'top center', 'top right', 'center right', 'center left', 'center', 'bottom left', 'bottom center', 'bottom right'].every((o) => hudPartOfOrigin(o) !== null) && HUD_PART_IDS.length === 10 && HUD_PART_IDS.includes('input-trace'));
+  // Input trace can be moved and scaled independently of bottom-center (e.g. HeadToHeadHud CarCells)
+  const h2hMoved = parseHudParts({ h2h: { 'input-trace': { x: 20, y: -12, scale: 0.9 }, 'bottom-center': { x: 0, y: 0, scale: 1 } } });
+  check('h2h input-trace position is stored independently of bottom-center', h2hMoved.h2h?.['input-trace']?.x === 20 && h2hMoved.h2h?.['input-trace']?.y === -12 && h2hMoved.h2h?.['bottom-center'] === undefined);
   // The Phone HUD's tyres (#288): shown by default since 8 Dec 2026; hidden by the player, kept hidden
   check('every part starts shown, the tyres too', HUD_PART_IDS.every((id) => !hudPartHidden(undefined, id)));
   const hid = parseHudParts({ phone: { 'center-left': { x: 0, y: 0, scale: 1, hidden: true } } });

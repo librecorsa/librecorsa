@@ -8,7 +8,7 @@ import type { GtLikeSettings } from "@/lib/settings/gt-like-hud";
 import type { PeerNetStats } from "@/lib/sim/multiplayer-sync";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
 import { inDeadZone, type BuiltTrackData, type PointToPointDef } from "@/lib/track-data";
-import { hudPartHidden, hudPartOfOrigin, type HudLayoutParts } from "@/lib/settings/hud-parts";
+import { hudPartHidden, hudPartOfOrigin, type HudLayoutParts, type HudPartId } from "@/lib/settings/hud-parts";
 import type { OwnNotices } from "@/lib/settings/hud-layouts";
 import { localMapTransform, localMapViewBox } from "./local-map";
 import type { HudSettings } from "@/lib/settings/player-settings";
@@ -237,8 +237,8 @@ export function setActiveHudParts(parts: HudLayoutParts | undefined, editMode = 
  * A corner group of the HUD, scaled about its corner by the HUD size, and moved (% of the window) and resized where
  * the player has put it (hud-parts.ts). `--lc-hud-part` marks it for the layout editor.
  */
-export const anchor = (scale: number | undefined, origin: string): React.CSSProperties => {
-  const id = hudPartOfOrigin(origin);
+export const anchor = (scale: number | undefined, origin: string, partId?: HudPartId): React.CSSProperties => {
+  const id = partId ?? hudPartOfOrigin(origin);
   const part = id ? activeHudParts[id] : undefined;
   const hidden = hudPartHidden(part, id);
   const s = (scale ?? 1) * (part?.scale ?? 1);

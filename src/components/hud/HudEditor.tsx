@@ -53,6 +53,7 @@ const HANDLE: Record<HudPartId, Dir> = {
   "bottom-left": { x: 1, y: -1 },
   "bottom-center": { x: 1, y: -1 },
   "bottom-right": { x: -1, y: -1 },
+  "input-trace": { x: 1, y: -1 },
 };
 /** A touch cluster grows from its bottom corner on its side: the handle is on the top corner away from it */
 const touchHandle = (side: "left" | "right" | undefined): Dir => ({ x: side === "right" ? -1 : 1, y: -1 });
@@ -234,6 +235,7 @@ const BUTTON_LABEL: Record<TouchButtonId, "activeAero" | "boost" | "overtake" | 
 export function HudEditor({ parts, hudRootRef, onChange, touch, onDone, onCancel }: HudEditorProps) {
   const tx = useTranslations("hud.hudEditor");
   const tb = useTranslations("hud.touchControls");
+  const ti = useTranslations("hud.inputTrace");
   const [boxes, setBoxes] = useState<Partial<Record<HudPartId, Box>>>({});
   const [active, setActive] = useState<string | null>(null);
   const [selected, setSelected] = useState<Target | null>(null);
@@ -643,7 +645,8 @@ export function HudEditor({ parts, hudRootRef, onChange, touch, onDone, onCancel
   const describe = (t: Target) => {
     if (t.kind === "hud") {
       const part = parts[t.id];
-      return { name: tx(`parts.${t.id}`), scale: (part ?? NO_HUD_PART).scale, changed: part !== undefined, hidden: hudPartHidden(part, t.id) };
+      const name = t.id === "input-trace" ? ti("region") : tx(`parts.${t.id}`);
+      return { name, scale: (part ?? NO_HUD_PART).scale, changed: part !== undefined, hidden: hudPartHidden(part, t.id) };
     }
     const part = touchParts?.[t.id];
     const name = isTouchButtonId(t.id) ? tb(BUTTON_LABEL[t.id]) : tx(`touchParts.${t.id as Exclude<TouchPartId, TouchButtonId>}`);

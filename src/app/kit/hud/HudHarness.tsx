@@ -71,7 +71,7 @@ const STYLES: Record<string, { component: React.FC<HudDesignProps>; options: Hud
   tinypedal: { component: TinyPedalHud, options: TINYPEDAL_STYLE },
   irdashies: { component: IrDashiesHud, options: { bottomClearance: 200, mfdFolded: true } },
   racevision: { component: RaceVisionHud, options: { bottomClearance: 200, mfdFolded: true, topClearance: 80 } },
-  h2h: { component: HeadToHeadHud, options: { bottomClearance: 200, mfdFolded: true } },
+  h2h: { component: HeadToHeadHud, options: { bottomClearance: 216, mfdFolded: true } },
   retro: { component: RetroHud, options: { bottomClearance: 292, mfdFolded: true, topClearance: 120 } },
   blocks: { component: BlocksHud, options: { bottomClearance: 200, mfdFolded: true, topClearance: 124 } },
   "grand-prix": { component: GrandPrixHud, options: { bottomClearance: 120, mfdFolded: true } },
