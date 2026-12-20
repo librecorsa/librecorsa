@@ -590,7 +590,7 @@ async function todaysWorldTakesThem(): Promise<void> {
   const bad = answer(w, { type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: false, compound: "soft", repair: false }) });
   const fuel = answer(w, { type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: true, repair: false, fuelKg: 10 }) });
   check("7. with a car and an evolution: all five taken", full.every((a) => a === "true"), full.join(" | "));
-  check("7. a compound without a new set, and fuel, refused by the sim (the page never sends either)", bad.startsWith("refused") && fuel.startsWith("refused"), `${bad} | ${fuel}`);
+  check("7. a compound without a new set is refused by the sim, and additive fuel is taken", bad.startsWith("refused") && fuel === "true", `${bad} | ${fuel}`);
 }
 
 async function main(): Promise<void> {
