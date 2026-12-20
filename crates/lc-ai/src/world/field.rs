@@ -452,6 +452,7 @@ impl SimWorld {
         slot.wall_hit = None;
         slot.wall_contact_s = 0.0;
         slot.lap.forget_place();
+        slot.track_limits = super::TrackLimitLatch::default();
         if slot.pit.in_pit_lane() {
             slot.pit_limiter = false;
         }
@@ -482,6 +483,7 @@ impl SimWorld {
         slot.field.withdrawn = true;
         slot.retired = true;
         slot.contact = false;
+        slot.track_limits = super::TrackLimitLatch::default();
         if slot.pit.in_pit_lane() {
             slot.pit_limiter = false;
         }
@@ -726,6 +728,24 @@ impl SimWorld {
             ] {
                 if on {
                     flags |= b;
+                }
+            }
+            if v.model == lc_sim::PhysicsModel::V4 {
+                let m = slot.track_limits.wheel_off_mask;
+                if m & (1 << 0) != 0 {
+                    flags |= car_status_flag::WHEEL_OFF_FL;
+                }
+                if m & (1 << 1) != 0 {
+                    flags |= car_status_flag::WHEEL_OFF_FR;
+                }
+                if m & (1 << 2) != 0 {
+                    flags |= car_status_flag::WHEEL_OFF_RL;
+                }
+                if m & (1 << 3) != 0 {
+                    flags |= car_status_flag::WHEEL_OFF_RR;
+                }
+                if slot.track_limits.all_four_off {
+                    flags |= car_status_flag::ALL_FOUR_OFF;
                 }
             }
             e.flags = flags;

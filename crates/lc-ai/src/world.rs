@@ -171,6 +171,17 @@ pub struct ContactIncident {
     pub s_m: f64,
 }
 
+/// Per-wheel tread-edge track-limit state latched across every 500 Hz V4 step since the last SAB publish.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TrackLimitLatch {
+    /// Bits 0..3 (FL, FR, RL, RR): set if that wheel was fully off-track on any step since last publish.
+    pub wheel_off_mask: u8,
+    /// Set if all 4 wheels were simultaneously off-track (and not in pit lane) on any single step since last publish.
+    pub all_four_off: bool,
+    /// Max inboard tread distance past the track edge (m) per wheel (FL, FR, RL, RR) since last publish.
+    pub wheel_off_m: [f32; 4],
+}
+
 /// One car of the grid.
 #[derive(Clone, Debug)]
 pub struct CarSlot {
@@ -236,6 +247,8 @@ pub struct CarSlot {
     watch: field::FieldWatch,
     /// The 2026 energy rules the car is driven under on V4 ([`crate::energy_rules`]).
     pub energy: EnergyRules,
+    /// V4 per-wheel tread-edge track-limit latch since the last SAB publish.
+    pub track_limits: TrackLimitLatch,
 }
 
 impl CarSlot {
@@ -294,6 +307,7 @@ impl CarSlot {
             burns_fuel: false,
             calibration: crate::v4_calibration::AppliedCalibration::default(),
             energy: EnergyRules::default(),
+            track_limits: TrackLimitLatch::default(),
             field: FieldCar::default(),
             pit: PitCarState::default(),
             watch: field::FieldWatch::default(),
@@ -363,6 +377,7 @@ impl CarSlot {
         self.last_steer = 0.0;
         self.wall_hit = None;
         self.lap.forget_place();
+        self.track_limits = TrackLimitLatch::default();
         if self.pit.in_pit_lane() {
             self.pit_limiter = false;
         }
@@ -454,6 +469,7 @@ impl CarSlot {
         if self.recover_if_lost(env, ai) {
             return;
         }
+        self.observe_track_limits_v4(env.ground, ai.map(|a| a.track));
         // Fuel burnt this step: the car gets lighter step by step
         let fuel = self.vehicle.fuel_mass_kg();
         if self.burns_fuel && fuel > 0.0 {
@@ -475,6 +491,62 @@ impl CarSlot {
             }
         });
         self.wall_hit = hit;
+    }
+
+    /// Evaluates per-wheel tread-edge track limits on this 500 Hz V4 step and latches them into `self.track_limits`.
+    fn observe_track_limits_v4(&mut self, ground: &dyn GroundQuery, track: Option<&AiTrack>) {
+        let v = &self.vehicle;
+        if v.model != PhysicsModel::V4 {
+            return;
+        }
+        let mut mask: u8 = 0;
+        let mut off_m = [0.0f32; 4];
+        let mut pitlane_wheels: u8 = 0;
+        let mut hit = lc_track::GroundHit::default();
+        let mut edges = [0.0f64; 4];
+        for (i, w) in v.wheels.iter().enumerate() {
+            let probe_y = w.hardpoint_world.y + 2.0;
+            let centre_hit = if w.grounded {
+                w.ground
+            } else if ground.query(w.hardpoint_world.x, w.hardpoint_world.z, probe_y, &mut hit) {
+                hit
+            } else {
+                w.ground
+            };
+            if centre_hit.surface == SurfaceKind::Pitlane {
+                pitlane_wheels += 1;
+            }
+            if centre_hit.props.valid_track {
+                continue;
+            }
+            // Tread-edge grace: a tyre is off only once its whole tread (±0.42 * width) is past the track edge.
+            v.tread_edges_xz(i, &mut edges);
+            let edge0_valid = ground.query(edges[0], edges[1], probe_y, &mut hit) && hit.props.valid_track;
+            let edge1_valid = !edge0_valid && ground.query(edges[2], edges[3], probe_y, &mut hit) && hit.props.valid_track;
+            if edge0_valid || edge1_valid {
+                continue;
+            }
+            mask |= 1u8 << i;
+            if let Some(track) = track {
+                let geo = if w.is_front { &v.tyre(0).data.front } else { &v.tyre(1).data.rear };
+                let half_tread = lc_sim::vehicle::TREAD_HALF_WIDTH_SHARE * geo.width;
+                let wp = track.project(w.hardpoint_world.x, w.hardpoint_world.z, Some(self.road.s_m));
+                let gi = crate::spline::grid_index(wp.s, track.ds, track.n);
+                let has_kerb = if wp.lateral_m >= 0.0 { track.kerb_r[gi] != 0 } else { track.kerb_l[gi] != 0 };
+                let track_edge_half_width = 0.5 * wp.width + if has_kerb { lc_track::surfaces::KERB_PROFILE_L[4] } else { 0.0 };
+                let past = crate::js::max(0.0, (wp.lateral_m.abs() - half_tread) - track_edge_half_width);
+                off_m[i] = finite32(past);
+            }
+        }
+        let in_pit = pitlane_wheels >= 2 || self.pit.in_pit_lane() || self.energy.control.pit_lane;
+        let all_four = mask == 0x0f && !in_pit;
+        self.track_limits.wheel_off_mask |= mask;
+        self.track_limits.all_four_off |= all_four;
+        for i in 0..4 {
+            if off_m[i] > self.track_limits.wheel_off_m[i] {
+                self.track_limits.wheel_off_m[i] = off_m[i];
+            }
+        }
     }
 
     /// `setDamageEffects`: the damage onto the car (its wheels mapped FR, FL, RR, RL → LF, RF, LR, RR) and through
@@ -769,6 +841,7 @@ impl SimWorld {
             s.retired = false;
             s.contact = false;
             s.contact_steps = 0;
+            s.track_limits = TrackLimitLatch::default();
             if s.pit.in_pit_lane() {
                 s.pit_limiter = false;
             }
@@ -2120,6 +2193,12 @@ fn write_hud_v4(h: &mut HudFrame, slot: &CarSlot) {
     h.sector_times_ms_valid = slot.lap.sector_valid_mask;
     h.sector_times_ms = slot.lap.sector_times_ms.map(finite32);
     h.best_sector_times_ms = slot.lap.best_sector_times_ms.map(finite32);
+    let mut tl_flags = u32::from(slot.track_limits.wheel_off_mask & 0x0f);
+    if slot.track_limits.all_four_off {
+        tl_flags |= abi::hud_track_limit_flag::ALL_FOUR_OFF;
+    }
+    h.track_limit_flags = tl_flags;
+    h.wheel_off_edge_m = slot.track_limits.wheel_off_m;
 }
 
 impl SimWorld {
@@ -2805,6 +2884,9 @@ impl SimWorld {
         self.write_field(sab, tick);
         self.write_hud(sab, tick, &cmd, player_slot);
         self.write_flux(sab, tick);
+        for slot in &mut self.slots {
+            slot.track_limits = TrackLimitLatch::default();
+        }
         for k in 0..self.ffb_len {
             let at = SAB_FFB_RING_OFFSET + k * 4;
             sab[at..at + 4].copy_from_slice(&self.ffb[(self.ffb_head + k) % FFB_RING_LEN].to_le_bytes());
