@@ -486,10 +486,11 @@ async fn every_request_the_page_sends() {
     page.control("loadAiTrack", json!({"json": {"metadata": {"lengthMeters": 628.3}, "samples": ring}})).await;
     let r = page.ask("loadAiTrack", json!({"json": {"metadata": {"lengthMeters": 628.3}, "samples": []}})).await;
     assert_eq!(r["type"], "error", "{r}");
-    // A pit stop's work, as text or the object; a stop with fuel is refused, as is an empty place
+    // A pit stop's work, as text or the object; V4 accepts non-negative fuelKg, while negative fuel or an empty place is refused
     page.control("servicePit", json!({"carIdx": 0, "json": "{\"newSet\": true, \"compound\": \"medium\", \"repair\": true}"})).await;
     page.control("servicePit", json!({"carIdx": 3, "json": {"newSet": false, "repair": true}})).await;
-    let r = page.ask("servicePit", json!({"carIdx": 0, "json": {"newSet": true, "repair": false, "fuelKg": 10.0}})).await;
+    page.control("servicePit", json!({"carIdx": 0, "json": {"newSet": true, "repair": false, "fuelKg": 10.0}})).await;
+    let r = page.ask("servicePit", json!({"carIdx": 0, "json": {"newSet": true, "repair": false, "fuelKg": -1.0}})).await;
     assert_eq!(r["type"], "error", "{r}");
     let r = page.ask("servicePit", json!({"carIdx": 5, "json": {"newSet": true, "repair": false}})).await;
     assert_eq!(r["type"], "error", "{r}");
