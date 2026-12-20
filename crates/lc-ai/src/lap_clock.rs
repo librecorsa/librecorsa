@@ -9,9 +9,9 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::energy_rules::{crossed_forward, forward_step};
+use crate::energy_rules::forward_step;
 
-/// One car's lap clock.
+/// One car's lap clock and optional 3-sector split timer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LapClock {
     /// Lap fraction at the last observation (NaN: none yet).
@@ -29,6 +29,16 @@ pub struct LapClock {
     /// The last completed lap and the best (s); 0 until the first.
     pub last_s: f64,
     pub best_s: f64,
+    /// Sim time when the current sector started (s); NaN before the timed lap starts.
+    sector_started_s: f64,
+    /// Which sector (1, 2, or 3) the car is currently timing.
+    current_sector: u8,
+    /// Last completed sector times (ms); 0 until that sector finishes.
+    pub sector_times_ms: [f64; 3],
+    /// Best completed sector times (ms); 0 until that sector finishes.
+    pub best_sector_times_ms: [f64; 3],
+    /// Bitmask of valid completed sectors: bit 0 = S1, bit 1 = S2, bit 2 = S3.
+    pub sector_valid_mask: u32,
 }
 
 impl Default for LapClock {
@@ -42,6 +52,11 @@ impl Default for LapClock {
             laps: 0,
             last_s: 0.0,
             best_s: 0.0,
+            sector_started_s: f64::NAN,
+            current_sector: 1,
+            sector_times_ms: [0.0; 3],
+            best_sector_times_ms: [0.0; 3],
+            sector_valid_mask: 0,
         }
     }
 }
@@ -63,6 +78,11 @@ impl LapClock {
         self.best_s = 0.0;
         self.lap_started_s = now_s;
         self.race_clock = true;
+        self.sector_started_s = now_s;
+        self.current_sector = 1;
+        self.sector_times_ms = [0.0; 3];
+        self.best_sector_times_ms = [0.0; 3];
+        self.sector_valid_mask = 0;
         if initial_progress.is_finite() {
             let p = initial_progress.rem_euclid(1.0);
             self.prev_progress = p;
@@ -75,8 +95,24 @@ impl LapClock {
         }
     }
 
-    /// The car at lap fraction `p` at sim time `now_s`, `dt` after the last observation.
+    /// Clears recorded sector splits when sector gates change, keeping the current lap timer anchored.
+    pub fn reset_sectors(&mut self) {
+        self.sector_times_ms = [0.0; 3];
+        self.best_sector_times_ms = [0.0; 3];
+        self.sector_valid_mask = 0;
+        self.current_sector = 1;
+        self.sector_started_s = self.lap_started_s;
+    }
+
+    /// The car at lap fraction `p` at sim time `now_s`, `dt` after the last observation (no sector gates).
     pub fn observe(&mut self, p: f64, now_s: f64, dt: f64) {
+        self.observe_with_sectors(p, now_s, dt, None, 0.0);
+    }
+
+    /// The car at lap fraction `p` at sim time `now_s`, `dt` after the last observation, with optional sector gates
+    /// `[g2, g3]` (lap fractions `0 < g2 < g3 < 1`) and minimum sector duration `min_sector_ms` (ms) to reject
+    /// spurious bounce crossings.
+    pub fn observe_with_sectors(&mut self, p: f64, now_s: f64, dt: f64, sector_fracs: Option<[f64; 2]>, min_sector_ms: f64) {
         if self.pending_grid_side {
             if p.is_finite() {
                 let wrapped = p.rem_euclid(1.0);
@@ -88,23 +124,76 @@ impl LapClock {
         }
         let prev = self.prev_progress;
         self.prev_progress = p;
-        if !crossed_forward(prev, p, 0.0) {
+        if !prev.is_finite() || !p.is_finite() {
             return;
         }
-        // The crossing's moment within the step: the share of the step's forward travel that reaches the line
-        let ahead = (1.0 - prev).rem_euclid(1.0);
-        let at_s = (now_s - dt) + dt * ahead / forward_step(prev, p);
-        if self.awaiting_grid_line {
-            self.awaiting_grid_line = false;
+        let step = forward_step(prev, p);
+        if !(step > 0.0 && step < 0.05) {
             return;
         }
-        if self.lap_started_s.is_finite() {
-            let lap = at_s - self.lap_started_s;
-            self.laps += 1;
-            self.last_s = lap;
-            self.best_s = if self.best_s > 0.0 && self.best_s <= lap { self.best_s } else { lap };
+        let crossing_time = |gate: f64| -> Option<f64> {
+            let ahead = (gate - prev).rem_euclid(1.0);
+            if ahead > 0.0 && ahead <= step {
+                Some((now_s - dt) + dt * ahead / step)
+            } else {
+                None
+            }
+        };
+        if let Some(at_s) = crossing_time(0.0) {
+            if self.awaiting_grid_line {
+                self.awaiting_grid_line = false;
+            } else if self.lap_started_s.is_finite() {
+                if sector_fracs.is_some() && self.current_sector == 3 {
+                    self.record_sector(2, at_s, min_sector_ms);
+                }
+                let lap = at_s - self.lap_started_s;
+                self.laps += 1;
+                self.last_s = lap;
+                self.best_s = if self.best_s > 0.0 && self.best_s <= lap { self.best_s } else { lap };
+                self.lap_started_s = at_s;
+                self.sector_started_s = at_s;
+                self.current_sector = 1;
+            } else {
+                self.lap_started_s = at_s;
+                self.sector_started_s = at_s;
+                self.current_sector = 1;
+            }
         }
-        self.lap_started_s = at_s;
+        if let Some([g2, g3]) = sector_fracs
+            && self.lap_started_s.is_finite()
+            && !self.awaiting_grid_line
+        {
+            if self.current_sector == 1
+                && let Some(at_s) = crossing_time(g2)
+            {
+                self.record_sector(0, at_s, min_sector_ms);
+                self.current_sector = 2;
+            }
+            if self.current_sector == 2
+                && let Some(at_s) = crossing_time(g3)
+            {
+                self.record_sector(1, at_s, min_sector_ms);
+                self.current_sector = 3;
+            }
+        }
+    }
+
+    fn record_sector(&mut self, idx: usize, at_s: f64, min_sector_ms: f64) {
+        if !self.sector_started_s.is_finite() {
+            self.sector_started_s = at_s;
+            return;
+        }
+        let ms = (at_s - self.sector_started_s) * 1000.0;
+        self.sector_started_s = at_s;
+        if !(ms > 0.0 && ms > min_sector_ms) {
+            return;
+        }
+        self.sector_times_ms[idx] = ms;
+        let best = self.best_sector_times_ms[idx];
+        if best <= 0.0 || ms < best {
+            self.best_sector_times_ms[idx] = ms;
+        }
+        self.sector_valid_mask |= 1u32 << idx;
     }
 
     /// The car was put somewhere else: the next observation crosses nothing. The lap in progress keeps its time.
@@ -137,6 +226,19 @@ impl LapClock {
         h.update(canonical_f64_bits(self.last_s).to_le_bytes());
         h.update(canonical_f64_bits(self.best_s).to_le_bytes());
         h.update([u8::from(self.awaiting_grid_line), u8::from(self.pending_grid_side)]);
+    }
+
+    /// Deterministic hash of sector timing state (only called when sector gates are configured).
+    pub fn digest_sectors(&self, h: &mut Sha256) {
+        h.update(canonical_f64_bits(self.sector_started_s).to_le_bytes());
+        h.update([self.current_sector]);
+        h.update(self.sector_valid_mask.to_le_bytes());
+        for x in self.sector_times_ms {
+            h.update(canonical_f64_bits(x).to_le_bytes());
+        }
+        for x in self.best_sector_times_ms {
+            h.update(canonical_f64_bits(x).to_le_bytes());
+        }
     }
 }
 
@@ -237,5 +339,54 @@ mod tests {
         assert!(!ahead.awaiting_grid_line());
         ahead.observe(0.03, 2.002, 0.002);
         assert_eq!(ahead.laps, 0);
+    }
+
+    #[test]
+    fn sectors_time_interpolated_crossings_and_track_bests() {
+        let mut c = LapClock::default();
+        let gates = Some([0.30, 0.70]);
+        let dt = 0.5;
+        // Out-lap starts at 0.25: crossing g2=0.30 and g3=0.70 on out-lap must NOT record sectors
+        let mut t = 0.0;
+        let mut p: f64 = 0.25;
+        for _ in 0..70 {
+            c.observe_with_sectors(p, t, dt, gates, 500.0);
+            t += dt;
+            p = (p + 0.01).rem_euclid(1.0);
+        }
+        assert_eq!(c.sector_valid_mask, 0, "out-lap must not populate sectors");
+        assert_eq!(c.laps, 0);
+
+        // Continue through timed lap 1 (1% per 0.5 s -> 50 s lap: S1=15 s, S2=20 s, S3=15 s)
+        while c.laps < 1 {
+            c.observe_with_sectors(p, t, dt, gates, 500.0);
+            t += dt;
+            p = (p + 0.01).rem_euclid(1.0);
+        }
+        assert_eq!(c.laps, 1);
+        assert_eq!(c.sector_valid_mask, 0b111);
+        assert!((c.sector_times_ms[0] - 15_000.0).abs() < 1e-6, "S1 {:?}", c.sector_times_ms);
+        assert!((c.sector_times_ms[1] - 20_000.0).abs() < 1e-6, "S2 {:?}", c.sector_times_ms);
+        assert!((c.sector_times_ms[2] - 15_000.0).abs() < 1e-6, "S3 {:?}", c.sector_times_ms);
+        assert_eq!(c.best_sector_times_ms, c.sector_times_ms);
+
+        // Lap 2: faster S1 (2% per 0.5 s = 7.5 s), slower S2 (0.5% per 0.5 s = 40 s), faster S3 (2% per 0.5 s = 7.5 s).
+        // Start from p = 0.0 after completing lap 1 at exact boundary (t - dt).
+        p = 0.0;
+        t -= dt;
+        while c.laps < 2 {
+            let dp = if (0.30..0.70).contains(&p) { 0.005 } else { 0.02 };
+            t += dt;
+            p = (p + dp).rem_euclid(1.0);
+            c.observe_with_sectors(p, t, dt, gates, 500.0);
+        }
+        assert_eq!(c.laps, 2);
+        assert!((c.sector_times_ms[0] - 7_500.0).abs() < 1e-3, "lap 2 S1 {}", c.sector_times_ms[0]);
+        assert!((c.sector_times_ms[1] - 40_000.0).abs() < 1e-3, "lap 2 S2 {}", c.sector_times_ms[1]);
+        assert!((c.sector_times_ms[2] - 7_500.0).abs() < 1e-3, "lap 2 S3 {}", c.sector_times_ms[2]);
+        // Bests: S1 improved to 7.5 s, S2 kept 20 s, S3 improved to 7.5 s
+        assert!((c.best_sector_times_ms[0] - 7_500.0).abs() < 1e-3);
+        assert!((c.best_sector_times_ms[1] - 20_000.0).abs() < 1e-3);
+        assert!((c.best_sector_times_ms[2] - 7_500.0).abs() < 1e-3);
     }
 }

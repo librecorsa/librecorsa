@@ -190,6 +190,14 @@ impl WasmSimWorld {
         self.world.load_circuit_json(json).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Sets the V4 sector split gates along the lap (`s2_m` starts S2, `s3_m` starts S3; `SimWorld::set_sector_gates`).
+    ///
+    /// # Errors
+    /// Invalid or out-of-range gate distances.
+    pub fn set_sector_gates(&mut self, s2_m: f64, s3_m: f64) -> Result<(), JsValue> {
+        self.world.set_sector_gates(s2_m, s3_m).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// The overtaking aids of grid place `car_idx` (`SimWorld::set_overtaking_rules`): `"straight-mode-2026"`,
     /// `"drs-rear"` or `"none"`.
     ///

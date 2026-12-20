@@ -607,6 +607,9 @@ pub struct SimWorld {
     evolution_auto: bool,
     /// The circuit as the cars are told of it (lap, zones, straights, braking points, 2026 energy rules), when loaded.
     circuit: Option<Arc<CircuitRules>>,
+    /// Optional V4 sector split gates `[s2_m, s3_m]` along the lap (m), from `CircuitRules::sector_starts_m` or
+    /// [`Self::set_sector_gates`].
+    sector_gates: Option<[f64; 2]>,
     /// The first grid place whose car finished a lap with a per-lap energy limit and no circuit loaded
     /// ([`Self::lap_energy_without_circuit`]). A diagnostic: nothing reads it back into the physics.
     lap_energy_unreset: Option<u8>,
@@ -682,6 +685,7 @@ impl SimWorld {
             full_grip_held: false,
             evolution_auto: false,
             circuit: None,
+            sector_gates: None,
             lap_energy_unreset: None,
             overtaking: [OvertakingRules::None; MAX_GRID_CARS],
             fuel_flows: Vec::new(),
@@ -1103,6 +1107,15 @@ impl SimWorld {
                 }
             }
         }
+        // V4 sector timing gates and per-slot sector splits, only when configured (preserves all locked digests)
+        if let Some([s2, s3]) = self.sector_gates {
+            h.update(s2.to_bits().to_le_bytes());
+            h.update(s3.to_bits().to_le_bytes());
+            for s in &self.slots {
+                h.update(u64::from(s.car_index).to_le_bytes());
+                s.lap.digest_sectors(&mut h);
+            }
+        }
         h.finalize().into()
     }
 }
@@ -1454,13 +1467,24 @@ impl SimWorld {
     }
 
     /// Phase 0, after the cars are placed: each car's lap clock reads its place on the lap.
+    #[allow(clippy::cast_precision_loss)]
     fn time_laps(&mut self) {
         let Some(f) = self.ai.as_deref() else { return };
         let lap_m = f.track.length_m;
         let now_s = self.steps as f64 * FIXED_DT;
+        let sector_fracs = if self.physics_model == PhysicsModel::V4 {
+            self.sector_gates.and_then(|[s2, s3]| {
+                let (g2, g3) = (s2 / lap_m, s3 / lap_m);
+                (g2 > 0.0 && g2 < g3 && g3 < 1.0).then_some([g2, g3])
+            })
+        } else {
+            None
+        };
+        let min_lap_ms = crate::js::min(45_000.0, (lap_m / 90.0) * 1000.0);
+        let min_sector_ms = crate::js::min(8_000.0, min_lap_ms / 5.0);
         for slot in &mut self.slots {
             let laps = slot.lap.laps;
-            slot.lap.observe(slot.road.s_m / lap_m, now_s, FIXED_DT);
+            slot.lap.observe_with_sectors(slot.road.s_m / lap_m, now_s, FIXED_DT, sector_fracs, min_sector_ms);
             if slot.lap.laps != laps && self.circuit.is_none() && self.lap_energy_unreset.is_none() && lap_energy_limited(&slot.vehicle) {
                 self.lap_energy_unreset = Some(slot.car_index);
                 #[cfg(not(target_arch = "wasm32"))]
@@ -2093,6 +2117,9 @@ fn write_hud_v4(h: &mut HudFrame, slot: &CarSlot) {
     let wk = &v.v4_wake;
     h.wake_df_deficit = finite32(1.0 - 0.5 * (wk.front_downforce_multiplier + wk.rear_downforce_multiplier));
     h.wake_cooling_deficit = finite32(1.0 - wk.cooling_airflow_multiplier);
+    h.sector_times_ms_valid = slot.lap.sector_valid_mask;
+    h.sector_times_ms = slot.lap.sector_times_ms.map(finite32);
+    h.best_sector_times_ms = slot.lap.best_sector_times_ms.map(finite32);
 }
 
 impl SimWorld {
@@ -2345,11 +2372,48 @@ impl SimWorld {
     /// JSON that is not a circuit; nothing changes.
     pub fn load_circuit_json(&mut self, json: &str) -> Result<(), String> {
         let c = Arc::new(CircuitRules::from_json_str(json)?);
+        let gates_changed = self.sector_gates != c.sector_starts_m;
         for s in &mut self.slots {
             CircuitRules::apply_to(Some(&c), self.overtaking[usize::from(s.car_index)], &mut s.vehicle);
+            if gates_changed {
+                s.lap.reset_sectors();
+            }
         }
+        self.sector_gates = c.sector_starts_m;
         self.circuit = Some(c);
         Ok(())
+    }
+
+    /// Sets the V4 sector split gates along the lap (`s2_m` completes S1 / starts S2, `s3_m` completes S2 / starts S3).
+    ///
+    /// # Errors
+    /// Non-finite values, `!(0 < s2_m < s3_m)`, or `s3_m >= track_length` when an AI track or circuit is loaded;
+    /// nothing changes on error.
+    pub fn set_sector_gates(&mut self, s2_m: f64, s3_m: f64) -> Result<(), String> {
+        if !(s2_m.is_finite() && s3_m.is_finite() && s2_m > 0.0 && s2_m < s3_m) {
+            return Err(format!("sector gates: [{s2_m}, {s3_m}] must be finite with 0 < s2_m < s3_m"));
+        }
+        if let Some(f) = self.ai.as_deref()
+            && s3_m >= f.track.length_m
+        {
+            return Err(format!("sector gates: s3_m ({s3_m}) must be < track length ({})", f.track.length_m));
+        }
+        if let Some(c) = self.circuit.as_deref()
+            && s3_m >= c.lap_length_m
+        {
+            return Err(format!("sector gates: s3_m ({s3_m}) must be < circuit lapLengthM ({})", c.lap_length_m));
+        }
+        self.sector_gates = Some([s2_m, s3_m]);
+        for s in &mut self.slots {
+            s.lap.reset_sectors();
+        }
+        Ok(())
+    }
+
+    /// Configured sector split gates `[s2_m, s3_m]` (m), if any.
+    #[must_use]
+    pub const fn sector_gates(&self) -> Option<[f64; 2]> {
+        self.sector_gates
     }
 
     /// Whether grid place `car_idx`'s fuel burns (`burnsFuel`: the realism's fuel use, or a race's fuel load), for
