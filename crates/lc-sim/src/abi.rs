@@ -1146,6 +1146,10 @@ pub enum WsFrameKind {
     Flux = 4,
     /// `f32` FFB samples, oldest first.
     Ffb = 5,
+    /// One [`FieldFrame`].
+    Field = 6,
+    /// One [`FieldCommand`].
+    FieldCmd = 7,
 }
 
 impl WsFrameKind {
@@ -1158,6 +1162,8 @@ impl WsFrameKind {
             3 => Some(Self::Hud),
             4 => Some(Self::Flux),
             5 => Some(Self::Ffb),
+            6 => Some(Self::Field),
+            7 => Some(Self::FieldCmd),
             _ => None,
         }
     }
@@ -1172,6 +1178,8 @@ impl WsFrameKind {
             Self::Hud => size_of::<HudFrame>(),
             Self::Flux => size_of::<TrackSectorFluxBuffer>(),
             Self::Ffb => size_of::<f32>(),
+            Self::Field => size_of::<FieldFrame>(),
+            Self::FieldCmd => size_of::<FieldCommand>(),
         }
     }
 
@@ -1185,6 +1193,8 @@ impl WsFrameKind {
             Self::Hud => size_of::<HudFrame>(),
             Self::Flux => size_of::<TrackSectorFluxBuffer>(),
             Self::Ffb => FFB_RING_LEN * size_of::<f32>(),
+            Self::Field => size_of::<FieldFrame>(),
+            Self::FieldCmd => size_of::<FieldCommand>(),
         }
     }
 
@@ -1542,15 +1552,34 @@ mod tests {
             (WsFrameKind::Hud, 1536, 1536),
             (WsFrameKind::Flux, 2112, 2112),
             (WsFrameKind::Ffb, 4, 1024),
+            (WsFrameKind::Field, 1216, 1216),
+            (WsFrameKind::FieldCmd, 192, 192),
         ];
         for (k, stride, max) in kinds {
             assert_eq!((k.payload_stride(), k.payload_max()), (stride, max), "{k:?}");
             assert_eq!(WsFrameKind::from_u8(k as u8), Some(k));
         }
+        // Field and FieldCmd round-trip at their exact sizes.
+        let mut field_out = vec![0u8; WS_FRAME_HEADER_BYTES + FieldFrame::SIZE];
+        let field_payload = vec![0xA5u8; FieldFrame::SIZE];
+        assert_eq!(encode_ws_frame(&mut field_out, WsFrameKind::Field, 42, &field_payload), Ok(WS_FRAME_HEADER_BYTES + FieldFrame::SIZE));
+        assert_eq!(
+            decode_ws_frame(&field_out),
+            Ok(WsFrameHeader { kind: WsFrameKind::Field, seq: 42, payload_len: 1216, payload_offset: 16 })
+        );
+        let mut cmd_out = vec![0u8; WS_FRAME_HEADER_BYTES + FieldCommand::SIZE];
+        let cmd_payload = vec![0x5Au8; FieldCommand::SIZE];
+        assert_eq!(encode_ws_frame(&mut cmd_out, WsFrameKind::FieldCmd, 99, &cmd_payload), Ok(WS_FRAME_HEADER_BYTES + FieldCommand::SIZE));
+        assert_eq!(
+            decode_ws_frame(&cmd_out),
+            Ok(WsFrameHeader { kind: WsFrameKind::FieldCmd, seq: 99, payload_len: 192, payload_offset: 16 })
+        );
         // A zero-length payload is valid, as in abi.ts.
         let mut out = [0u8; 16];
         assert_eq!(encode_ws_frame(&mut out, WsFrameKind::Input, 1, &[]), Ok(16));
         assert_eq!(decode_ws_frame(&out).unwrap().payload_len, 0);
+        // Layout fingerprint stays unchanged.
+        assert_eq!(hex(&layout_fingerprint_sha256()), PINNED_LAYOUT_SHA256);
     }
 
     #[test]
@@ -1567,7 +1596,7 @@ mod tests {
         assert_eq!(decode_ws_frame(&with(5, 1)), Err(WsFrameError::BadAbiVersion(258)));
         assert_eq!(decode_ws_frame(&with(7, 2)), Err(WsFrameError::BadFrameVersion(2)));
         assert_eq!(decode_ws_frame(&with(6, 0)), Err(WsFrameError::UnknownKind(0)));
-        assert_eq!(decode_ws_frame(&with(6, 6)), Err(WsFrameError::UnknownKind(6)));
+        assert_eq!(decode_ws_frame(&with(6, 8)), Err(WsFrameError::UnknownKind(8)));
         // Frame version is checked before kind, as in decodeWsFrame.
         let mut m = with(6, 9);
         m[7] = 0;
