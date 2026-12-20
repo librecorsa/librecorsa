@@ -128,7 +128,7 @@ import { V4AiField } from "@/lib/sim/v4-ai-field";
 import { followPlacements, V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
 import { V4FieldLink } from "@/lib/v4-field-link";
 import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
-import { rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
+import { raceOpponentCap, rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
 import { raceSetupFor } from "@/lib/sim/session-race-setup";
 import { applySpeedLimiter, JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
 import { peerWakeEmitters, TrackEnvironment, type CarPlace } from "@/lib/sim/track-environment";
@@ -362,7 +362,7 @@ import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
 import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
-import { realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested } from "@/lib/sim/v4-realism";
+import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
 import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
@@ -1719,7 +1719,12 @@ export class DriveSession {
     let raceOverride: RaceOverride | null = null;
     const raceSetupNow = (): RaceSetup => raceSetupFor(raceOverride?.setup ?? settings.race, this.currentRace);
     const aiSkillNow = (): number => raceOverride?.skill ?? settings.aiSkill;
-    const driversNow = (opponents: number): AiDriverDef[] => raceOverride?.drivers ?? raceDriversFor(opponents);
+    const v4FieldWanted = v4FieldRequested(window.location.search);
+    const quickRaceCapNow = (): number =>
+      raceOpponentCap(v4FieldWanted, activeGridCap(mobileClassGpu(), v4Play?.gridCap ?? v4ReportedGridCap()));
+    const quickRaceOpponentsNow = (opponents: number): number => Math.max(1, Math.min(opponents, quickRaceCapNow()));
+    const driversNow = (opponents: number): AiDriverDef[] =>
+      raceOverride?.drivers ?? raceDriversFor(quickRaceOpponentsNow(opponents));
     this.setRaceOverride = (override) => {
       raceOverride = override;
       // The spare field was built for the player's own race
@@ -2617,7 +2622,7 @@ export class DriveSession {
         aiPrepQueued = false;
         // Never while driving: the build would be a hitch on track instead; and not for a career round (built at its start)
         if (disposed || raceOverride || appPhaseNow === "driving" || appPhaseNow === "loading") return;
-        const opponents = settings.race.opponents;
+        const opponents = quickRaceOpponentsNow(settings.race.opponents);
         // A race in the worker is built there, off this thread: only the request goes from here
         const link = workerRaceLink();
         if (link) {
@@ -2659,7 +2664,6 @@ export class DriveSession {
      * A race on V4 with V4's own AI cars (`?sim=v4&v4field=1`): the game's field on the page, every car in it V4's
      * (v4-ai-field.ts). Null when the player's car is not one V4 can field (no TS car of its profile to stand in)
      */
-    const v4FieldWanted = v4FieldRequested(window.location.search);
     const buildV4Field = (car: SimulatorCar): V4AiField | null => {
       const base = (car as { twin?: SimulatorCar }).twin ?? car;
       if (!(base instanceof F12026CarSim)) return null;
@@ -2697,7 +2701,7 @@ export class DriveSession {
       const spare = aiFieldSpare;
       aiFieldSpare = null;
       const skill = aiSkillNow();
-      if (!raceOverride && spare && spare.physics === physics && spare.opponents === settings.race.opponents) {
+      if (!raceOverride && spare && spare.physics === physics && spare.opponents === quickRaceOpponentsNow(settings.race.opponents)) {
         if (spare.field.skill !== skill) spare.field.setSkill(skill);
         return spare.field;
       }
@@ -4691,7 +4695,7 @@ export class DriveSession {
       }
       if (g.driverBody !== pg.driverBody) setDriverBodyShown(g.driverBody);
       // Another field size needs another field: a race running restarts from the lights with it
-      if (next.race.opponents !== prev.race.opponents && !raceOverride) {
+      if (!raceOverride && quickRaceOpponentsNow(next.race.opponents) !== quickRaceOpponentsNow(prev.race.opponents)) {
         aiFieldSpare = null;
         const race = raceNow();
         if (race.kind === "ai") {

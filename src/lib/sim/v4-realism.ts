@@ -72,3 +72,83 @@ export function physicsApart(theirs: number | undefined, ours: number): boolean 
 export function realismInForce(chosen: SimRealism, v4: boolean): SimRealism {
   return v4 ? "full" : chosen;
 }
+
+/** The grid cap (total cars including player) the loaded V4 build reported (`noteV4GridCap`); null before */
+let reportedV4GridCap: number | null = null;
+
+/**
+ * The loaded V4 build's grid cap (`ready.gridCap` from the WASM worker, or `MAX_GRID_CARS` from the native sidecar).
+ * Ignored unless a finite number >= 2; passing `null` clears it.
+ */
+export function noteV4GridCap(gridCap: unknown): void {
+  if (gridCap === null) {
+    reportedV4GridCap = null;
+    return;
+  }
+  if (typeof gridCap === "number" && Number.isFinite(gridCap) && gridCap >= 2) {
+    reportedV4GridCap = Math.floor(gridCap);
+  }
+}
+
+/** The grid cap (total cars including player) reported by the loaded V4 build, or null before it has said */
+export function v4ReportedGridCap(): number | null {
+  return reportedV4GridCap;
+}
+
+/** Device signals used to estimate the grid cap before the WASM worker reports `ready.gridCap` */
+export interface DeviceGridCapEnv {
+  /** Touch-primary device (phone/tablet) or standalone headset */
+  mobileClass?: boolean;
+  /** `navigator.hardwareConcurrency` when reported */
+  cores?: number | null;
+  /** `navigator.deviceMemory` in GB when reported */
+  deviceMemoryGb?: number | null;
+  /** Whether the page is cross-origin isolated (can run the threaded WASM build) */
+  crossOriginIsolated?: boolean;
+}
+
+/** Total cars (including player) a device allows before the worker reports its own `gridCap` */
+export function estimateDeviceGridCap(env: DeviceGridCapEnv): number {
+  const lowRam =
+    typeof env.deviceMemoryGb === "number" &&
+    Number.isFinite(env.deviceMemoryGb) &&
+    env.deviceMemoryGb > 0 &&
+    env.deviceMemoryGb < 4;
+  if (env.mobileClass) return lowRam ? 5 : 10;
+  if (lowRam) return 10;
+  if (env.crossOriginIsolated === true) return 20;
+  const cores = typeof env.cores === "number" && Number.isFinite(env.cores) && env.cores > 0 ? env.cores : undefined;
+  return (cores ?? 4) >= 6 ? 20 : 12;
+}
+
+/** Reads `DeviceGridCapEnv` from the current runtime (`globalThis` / `navigator`) */
+export function readDeviceGridCapEnv(mobileClass = false): DeviceGridCapEnv {
+  const g = globalThis as { crossOriginIsolated?: unknown };
+  const nav = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { deviceMemory?: number });
+  const cores =
+    typeof nav?.hardwareConcurrency === "number" && Number.isFinite(nav.hardwareConcurrency) && nav.hardwareConcurrency > 0
+      ? nav.hardwareConcurrency
+      : null;
+  const mem =
+    typeof nav?.deviceMemory === "number" && Number.isFinite(nav.deviceMemory) && nav.deviceMemory > 0
+      ? nav.deviceMemory
+      : null;
+  return {
+    mobileClass,
+    cores,
+    deviceMemoryGb: mem,
+    crossOriginIsolated: g.crossOriginIsolated === true,
+  };
+}
+
+/**
+ * Active grid cap (total cars including player): the tighter of the estimated device cap and the cap reported by the
+ * loaded V4 worker/sidecar (`noteV4GridCap`). A lower worker cap (e.g. 12 on `wasm-st` fallback) always wins.
+ */
+export function activeGridCap(mobileClass = false, workerGridCap: number | null = reportedV4GridCap): number {
+  const deviceCap = estimateDeviceGridCap(readDeviceGridCapEnv(mobileClass));
+  if (typeof workerGridCap === "number" && Number.isFinite(workerGridCap) && workerGridCap >= 2) {
+    return Math.min(deviceCap, Math.floor(workerGridCap));
+  }
+  return deviceCap;
+}

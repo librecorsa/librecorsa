@@ -442,6 +442,10 @@ export class V4PlaySession {
   get backend(): string | null {
     return this.drive.backend;
   }
+  /** The backend's total grid cap (including the player), or null when unreported */
+  get gridCap(): number | null {
+    return this.drive.gridCap;
+  }
   /** Car 0 is spawned and the sim drives the drawn car */
   get ready(): boolean {
     return this.phase === "ready" && !this.flatGround && this.drive.failed === null;

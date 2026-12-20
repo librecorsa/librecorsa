@@ -81,6 +81,8 @@ export interface V4DriveStartOptions {
 export interface V4DriveStartResult {
   backend: SimBackend;
   backendMode: number;
+  /** The backend's total grid cap (including the player), or null when unreported */
+  gridCap: number | null;
   fallbackReason: string | undefined;
   /** The mode `search` asked for (null: none) */
   requested: V4SimMode;
@@ -115,6 +117,10 @@ export class V4DriveController {
   }
   get backendMode(): number | null {
     return this.t ? this.t.backendMode : null;
+  }
+  /** The backend's total grid cap (including the player), or null before start / when unreported */
+  get gridCap(): number | null {
+    return this.t?.gridCap ?? null;
   }
   get fallbackReason(): string | undefined {
     return this.t?.fallbackReason;
@@ -161,7 +167,7 @@ export class V4DriveController {
         this.unlinkHid = linkNativeFfbSuppression(this.t, opts.webHidFfb);
       }
       if (this.hud && hudOpts.scheduler) this.hud.start();
-      return { backend: this.t.backend, backendMode: this.t.backendMode, fallbackReason: this.t.fallbackReason, requested };
+      return { backend: this.t.backend, backendMode: this.t.backendMode, gridCap: this.t.gridCap ?? null, fallbackReason: this.t.fallbackReason, requested };
     } catch (err) {
       await this.teardown();
       throw err;

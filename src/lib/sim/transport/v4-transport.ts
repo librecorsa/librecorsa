@@ -19,7 +19,7 @@
  *
  * Worker-safe: no DOM, no three.js.
  */
-import { BACKEND_MODE, type FieldCommandView, type InputCommandView, type SimSharedBufferView } from "./abi";
+import { BACKEND_MODE, MAX_GRID_CARS, type FieldCommandView, type InputCommandView, type SimSharedBufferView } from "./abi";
 import type { ChassisSetup } from "../car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { encodeTrackCollider, encodeTrackWalls } from "./track-codec";
@@ -28,6 +28,7 @@ import { encodeChassisSetupWire } from "./setup-wire";
 import { SidecarAbiMismatchError, SidecarTransport, type FfbStatus, type SidecarOptions, type SidecarState, type SidecarTimers } from "./sidecar-transport";
 import type { V4SessionInput } from "./session-inputs";
 import { missingForMt } from "./wasm-loader";
+import { noteV4GridCap } from "../v4-realism";
 import { WasmWorkerTransport, type FieldCallResult, type SpawnPose, type WasmWorkerTransportOptions } from "./wasm-worker-transport";
 
 export type { FfbStatus, SimBackend, SpawnPose };
@@ -57,6 +58,8 @@ export interface V4SimTransport {
   readonly backend: SimBackend;
   /** `HudFrame.backend_mode` of the backend */
   readonly backendMode: number;
+  /** The backend's total grid cap (including the player), when reported */
+  readonly gridCap?: number;
   /** Why a backend asked for, or a better one, isn't the one running */
   readonly fallbackReason: string | undefined;
   /** The buffer the HUD, the renderer and the FFB writer read */
@@ -167,6 +170,7 @@ export function sidecarTrackBody(track: V4TrackLoad, maxMessageBytes = SIDECAR_M
 class SidecarV4 implements V4SimTransport {
   readonly backend: SimBackend = "native-sidecar";
   readonly backendMode = BACKEND_MODE.NATIVE_SIDECAR;
+  readonly gridCap = MAX_GRID_CARS;
   private failure: string | null = null;
   private disposed = false;
 
@@ -278,6 +282,10 @@ class WasmV4 implements V4SimTransport {
     return this.backend === "wasm-mt" ? BACKEND_MODE.WASM_MT : BACKEND_MODE.WASM_ST;
   }
 
+  get gridCap(): number | undefined {
+    return this.t.ready?.gridCap;
+  }
+
   get view(): SimSharedBufferView {
     return this.t.sab;
   }
@@ -384,6 +392,7 @@ export async function createV4SimTransport(opts: V4TransportOptions = {}): Promi
     const sc = new SidecarTransport({ ...opts.sidecar, url: choice.sidecarUrl });
     try {
       await connectWithin(sc, opts.sidecarConnectTimeoutMs ?? 3000, opts.sidecar?.timers ?? realTimers);
+      noteV4GridCap(MAX_GRID_CARS);
       return new SidecarV4(sc, undefined);
     } catch (err) {
       sc.dispose();
