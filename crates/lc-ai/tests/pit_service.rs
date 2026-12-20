@@ -213,3 +213,54 @@ fn rejected_fuel_preserves_damage_tyres_and_mass() {
         assert!(!s.burns_fuel);
     }
 }
+
+#[test]
+fn registered_car_fuel_respects_custom_tank_and_round_trips_snapshots() {
+    use lc_ai::world::SnapshotRing;
+    let reg_code = 9002;
+    let amg_json = lc_sim::config::builtin::builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+    let envelope = format!(r#"{{"config":{amg_json},"garage":{{"fuel_default_kg":20,"fuel_min_kg":5,"fuel_max_kg":55}}}}"#);
+    let mut w = SimWorld::on_flat_ground();
+    w.register_car_config_json(reg_code, &envelope).unwrap();
+    w.spawn_car(4, reg_code, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+
+    // set_car_fuel restores sub-minimum fuel and clamps to the registered car's 55 kg tank.
+    w.set_car_fuel(4, 0.25, true).unwrap();
+    assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 0.25);
+    let mass_at_quarter = w.cars()[0].vehicle.total_mass_kg;
+    w.set_car_fuel(4, 90.0, true).unwrap();
+    assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 55.0);
+
+    // Pit refuelling adds on top of restored fuel and clamps to the registered car's 55 kg tank.
+    w.set_car_fuel(4, 0.25, true).unwrap();
+    w.pit_service_json(4, r#"{"newSet":false,"repair":false,"fuelKg":10.0}"#).unwrap();
+    assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 10.25);
+    assert_eq!(w.cars()[0].vehicle.total_mass_kg, mass_at_quarter + 10.0);
+
+    // Snapshot save/restore preserves exact fuel, mass, burn flag and stepped digest.
+    let mut ring = SnapshotRing::new(4);
+    ring.save(0, &w).unwrap();
+    let saved_hash = w.state_sha256_hex();
+    let mut inputs = idle();
+    inputs[0].throttle = 0.8;
+    for _ in 0..250 {
+        w.step_500hz(&inputs);
+    }
+    let after_hash = w.state_sha256_hex();
+    let after_fuel = w.cars()[0].vehicle.fuel_mass_kg();
+    assert!(after_fuel < 10.25);
+
+    w.pit_service_json(4, r#"{"newSet":true,"repair":true,"fuelKg":200}"#).unwrap();
+    assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 55.0);
+
+    ring.restore(0, &mut w).unwrap();
+    assert_eq!(w.state_sha256_hex(), saved_hash);
+    assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 10.25);
+    assert_eq!(w.cars()[0].vehicle.total_mass_kg, mass_at_quarter + 10.0);
+    assert!(w.cars()[0].burns_fuel);
+    for _ in 0..250 {
+        w.step_500hz(&inputs);
+    }
+    assert_eq!(w.state_sha256_hex(), after_hash);
+    assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), after_fuel);
+}
