@@ -339,6 +339,31 @@ impl WasmSimWorld {
         self.world.pit_service_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Loads the circuit's pit lane geometry, speed-limit zone, and pit boxes (`SimWorld::load_pit_lane_json`).
+    ///
+    /// # Errors
+    /// Invalid JSON or pit lane parameters.
+    pub fn load_pit_lane_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.world.load_pit_lane_json(json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Schedules an AI pit stop for grid place `car_idx` into pit box `box_idx` (`SimWorld::ai_pit_request`):
+    /// `{compound, serviceS, repair, fuelKg}`.
+    ///
+    /// # Errors
+    /// Requires V4, a loaded pit lane, a valid active AI car not already in the pit lane, valid `box_idx`, and valid JSON.
+    pub fn ai_pit_request(&mut self, car_idx: u32, box_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.ai_pit_request(car_idx as usize, box_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Cancels a pending AI pit request for grid place `car_idx` (`SimWorld::ai_pit_cancel`).
+    ///
+    /// # Errors
+    /// Invalid grid slot or no spawned car at `car_idx`.
+    pub fn ai_pit_cancel(&mut self, car_idx: u32) -> Result<(), JsValue> {
+        self.world.ai_pit_cancel(car_idx as usize).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Which V4 parts grid place `car_idx`'s car runs, for a debug readout (`SimWorld::v4_coverage_json`): `{v4,
     /// tyre: [front, rear], aeroMap4d, wishbone: [front, rear], drivelineCn, heaveInerter: [front, rear], calibration}`,
     /// as text. `calibration` is what V4 applied to the car: `{physicsModel, identified, calibrated, massKg, lateral,
