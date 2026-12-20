@@ -296,6 +296,22 @@ impl AiDriverState {
         }
     }
 
+    /// Resets transient controller integrators after a pit exit so the driver rejoins smoothly from its current lane
+    /// without stale pre-stop state, while preserving its field/mode configuration flags.
+    pub fn reset_for_rejoin(&mut self, t: &AiTrack, s: f64, lateral_m: f64, steer: f64, throttle: f64) {
+        self.track_i = 0.0;
+        self.yaw_i = 0.0;
+        self.pedal_i = 0.0;
+        self.steer = if steer.is_finite() { js::clamp(steer, -1.0, 1.0) } else { 0.0 };
+        self.throttle = if throttle.is_finite() { js::clamp(throttle, 0.0, 1.0) } else { 0.0 };
+        self.pass_side = 0.0;
+        self.tc = 1.0;
+        self.abs = [1.0; 4];
+        self.traffic_cap_ms = f64::INFINITY;
+        self.tyre_grip_ref = 0.0;
+        self.hold_lane(t, s, lateral_m);
+    }
+
     /// The plan's line at `s` and the road either side of it there: `(line, left, right)` (m, + right), the road
     /// widened to take the line where the line runs outside it.
     fn line_and_road(&self, t: &AiTrack, s: f64) -> (f64, f64, f64) {

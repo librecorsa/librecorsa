@@ -564,7 +564,7 @@ pub fn sim_realism_from_json(json: &str) -> Result<SimRealismFlags, String> {
 }
 
 /// `compound`, a slot by its TS name, when given.
-fn optional_compound(o: &Map<String, Value>, what: &str) -> Result<Option<CompoundSlot>, String> {
+pub(crate) fn optional_compound(o: &Map<String, Value>, what: &str) -> Result<Option<CompoundSlot>, String> {
     Ok(match o.get("compound") {
         None | Some(Value::Null) => None,
         Some(c) => Some(match c.as_str() {
@@ -590,11 +590,11 @@ pub(crate) fn known(o: &Map<String, Value>, what: &str, keys: &[&str]) -> Result
     o.keys().find(|k| !keys.contains(&k.as_str())).map_or(Ok(()), |k| Err(format!("{what}: no field {k:?}")))
 }
 
-fn num(o: &Map<String, Value>, what: &str, key: &str) -> Result<f64, String> {
+pub(crate) fn num(o: &Map<String, Value>, what: &str, key: &str) -> Result<f64, String> {
     o.get(key).and_then(Value::as_f64).filter(|x| x.is_finite()).ok_or_else(|| format!("{what}: {key} is not a number"))
 }
 
-fn at_least(o: &Map<String, Value>, what: &str, key: &str, lo: f64) -> Result<f64, String> {
+pub(crate) fn at_least(o: &Map<String, Value>, what: &str, key: &str, lo: f64) -> Result<f64, String> {
     num(o, what, key).and_then(|x| if x >= lo { Ok(x) } else { Err(format!("{what}: {key} is below {lo}")) })
 }
 
@@ -605,7 +605,7 @@ fn optional_num(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<
     }
 }
 
-fn optional_bool(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<bool>, String> {
+pub(crate) fn optional_bool(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<bool>, String> {
     match o.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),

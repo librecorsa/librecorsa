@@ -335,7 +335,7 @@ impl SimWorld {
         for b in &mut r.budget {
             b.refill();
         }
-        let Some(k0) = self.slots.iter().position(|s| s.car_index == 0 && !s.retired && !s.field.withdrawn) else { return };
+        let Some(k0) = self.slots.iter().position(|s| s.car_index == 0 && !s.retired && !s.field.withdrawn && !s.pit.skips_contacts()) else { return };
         #[allow(clippy::cast_precision_loss)]
         let since = (self.steps - r.latched_step) as f64 * FIXED_DT;
         let slot = &mut self.slots[k0];

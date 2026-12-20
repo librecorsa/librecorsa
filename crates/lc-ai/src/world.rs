@@ -46,9 +46,11 @@ use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCod
 use sha2::{Digest, Sha256};
 
 mod field;
+mod pit;
 mod remote;
 mod snapshot;
 pub use field::{AI_LINES, DEFAULT_PLAN_GRIP, FieldCar, FieldTargets, HoldMode, contact_severity};
+pub use pit::{PitBox, PitCarState, PitLane, PitLanePoint, PitOrder, PitState};
 pub use remote::{MAX_REMOTE_CARS, REMOTE_ENTRY_F32, REMOTE_FEED_F32, REMOTE_INCIDENT_BASE, REMOTE_MAX_AGE_S, RemoteBody, RemoteCars, RemoteFeed};
 pub use snapshot::{MAX_SNAPSHOT_SLOTS, SnapshotRing};
 
@@ -229,6 +231,8 @@ pub struct CarSlot {
     pub calibration: crate::v4_calibration::AppliedCalibration,
     /// What the field calls set on the car ([`field`]).
     pub field: FieldCar,
+    /// V4 AI pit-stop state ([`pit`]).
+    pub pit: PitCarState,
     watch: field::FieldWatch,
     /// The 2026 energy rules the car is driven under on V4 ([`crate::energy_rules`]).
     pub energy: EnergyRules,
@@ -291,6 +295,7 @@ impl CarSlot {
             calibration: crate::v4_calibration::AppliedCalibration::default(),
             energy: EnergyRules::default(),
             field: FieldCar::default(),
+            pit: PitCarState::default(),
             watch: field::FieldWatch::default(),
         }
     }
@@ -358,6 +363,10 @@ impl CarSlot {
         self.last_steer = 0.0;
         self.wall_hit = None;
         self.lap.forget_place();
+        if self.pit.in_pit_lane() {
+            self.pit_limiter = false;
+        }
+        self.pit.clear();
         self.recoveries += 1;
         true
     }
@@ -371,6 +380,7 @@ impl CarSlot {
         env: &VehicleEnv<'_>,
         evo: Option<(&TrackEvolution, f64, f64)>,
         ai: Option<AiView<'_>>,
+        pit_lane: Option<&PitLane>,
         pit_limit_ms: f64,
     ) {
         self.contact = false;
@@ -386,10 +396,14 @@ impl CarSlot {
         let mut ai_energy = (self.control.is_some() || self.driver.is_some()).then_some((f64::INFINITY, skill));
         // The page's cap on a driven car's target speed (∞ none: the min leaves the driver's own as it was); a car it
         // holds (on the grid, parked) is on the hold's inputs, its driver and control idle until let go
-        let field_cap = self.field.cap_ms;
+        let field_cap = crate::js::min(self.field.cap_ms, self.pit.approach_cap_ms);
         let held = self.field.hold_inputs(&self.vehicle);
         if let Some(h) = held {
             vin = h;
+        } else if self.pit.in_pit_lane()
+            && let Some(lane) = pit_lane
+        {
+            vin = lane.compute_pit_inputs(&mut self.pit, &self.vehicle, self.field.cap_ms, FIXED_DT);
         } else if let Some(ctl) = self.control.as_mut() {
             let state = control_state_of(&self.vehicle, &self.road, self.last_steer);
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);
@@ -423,7 +437,12 @@ impl CarSlot {
         self.last_steer = if vin.steer.is_finite() { vin.steer } else { 0.0 };
         // The pit limiter has the last word on the pedals, after the driver layer
         if self.pit_limiter {
-            vin = crate::pit_limiter::speed_limited(&vin, self.vehicle.speed_ms(), pit_limit_ms);
+            let active_limit_ms = if self.pit.in_pit_lane() {
+                pit_lane.map_or(pit_limit_ms, PitLane::hard_limit_ms)
+            } else {
+                pit_limit_ms
+            };
+            vin = crate::pit_limiter::speed_limited(&vin, self.vehicle.speed_ms(), active_limit_ms);
         }
         // V4 field cars keep driving on an empty tank. The player and V3 still lose power.
         if self.burns_fuel && self.vehicle.fuel_mass_kg() <= 0.0 && (self.car_index == 0 || self.vehicle.model == PhysicsModel::V3) {
@@ -616,6 +635,8 @@ pub struct SimWorld {
     live: [LiveControls; MAX_GRID_CARS],
     /// The page's class lines on the AI track and the plans built on them ([`field`]).
     field_lines: field::FieldLines,
+    /// The circuit's pit lane geometry and pit boxes ([`pit`]), shared cheaply across snapshots.
+    pit_lane: Option<Arc<PitLane>>,
     /// The last `FieldCommand` latched, and the record of them when one is kept.
     field_cmd_seq: Option<u32>,
     field_cmd_log: Option<Vec<(u64, FieldTargets)>>,
@@ -676,6 +697,7 @@ impl SimWorld {
             damage_levels: [DamageLevel::default(); MAX_GRID_CARS],
             engine_wear: [false; MAX_GRID_CARS],
             field_lines: field::FieldLines::default(),
+            pit_lane: None,
             field_cmd_seq: None,
             field_cmd_log: None,
             remote: None,
@@ -743,6 +765,10 @@ impl SimWorld {
             s.retired = false;
             s.contact = false;
             s.contact_steps = 0;
+            if s.pit.in_pit_lane() {
+                s.pit_limiter = false;
+            }
+            s.pit.clear();
             if let Some(c) = s.control.as_mut() {
                 c.reset();
             }
@@ -789,6 +815,9 @@ impl SimWorld {
         } else if self.track_evolution.is_some() {
             self.place_cars_by_odometer();
         }
+        if self.pit_lane.is_some() {
+            self.step_pit_lanes();
+        }
         if self.physics_model == PhysicsModel::V4 {
             self.step_wakes_v4();
         }
@@ -808,6 +837,7 @@ impl SimWorld {
         let full = self.all_full_2khz;
         let n = self.slots.len();
         let field = self.ai.as_deref().map(|f| (&f.track, &f.cars[..n]));
+        let pit_lane = self.pit_lane.as_deref();
         let circuit = self.circuit.as_deref();
         let pit_limit_ms = circuit.map_or(DEFAULT_PIT_LIMIT_KMH, |c| c.pit_limit_kmh) / 3.6;
         let run = |i: usize, slot: &mut CarSlot| {
@@ -827,7 +857,7 @@ impl SimWorld {
                 env.ers_brake_ahead_at = Some(&brake_ahead);
             }
             let ai = field.map(|(track, cars)| AiView { track, cars, me: i });
-            slot.step_alone(&inputs[i], full, &env, evo, ai, pit_limit_ms);
+            slot.step_alone(&inputs[i], full, &env, evo, ai, pit_lane, pit_limit_ms);
         };
         #[cfg(feature = "parallel")]
         {
@@ -852,7 +882,7 @@ impl SimWorld {
             for b in (a + 1)..n {
                 let (left, right) = self.slots.split_at_mut(b);
                 let (sa, sb) = (&mut left[a], &mut right[0]);
-                if sa.field.withdrawn || sb.field.withdrawn {
+                if sa.field.withdrawn || sb.field.withdrawn || sa.pit.skips_contacts() || sb.pit.skips_contacts() {
                     continue;
                 }
                 let oa = ObbCarState::of(&sa.vehicle);
@@ -917,6 +947,10 @@ impl SimWorld {
             // A failed engine (V4) puts the car out
             if slot.vehicle.engine_health.failed.is_some() && !slot.retired {
                 slot.retired = true;
+                if slot.pit.in_pit_lane() {
+                    slot.pit_limiter = false;
+                }
+                slot.pit.clear();
                 if let Some(c) = slot.control.as_mut() {
                     c.retire();
                 }
@@ -929,6 +963,10 @@ impl SimWorld {
             let wrecked = slot.control.is_some() && slot.damage.overall() >= WRECKED_OVERALL;
             if (slot.damage.terminal || wrecked) && !slot.retired {
                 slot.retired = true;
+                if slot.pit.in_pit_lane() {
+                    slot.pit_limiter = false;
+                }
+                slot.pit.clear();
                 if let Some(c) = slot.control.as_mut() {
                     c.retire();
                 }
@@ -1032,6 +1070,13 @@ impl SimWorld {
         // Online's remote bodies, once the page has sent any
         if let Some(r) = &self.remote {
             r.digest(&mut h);
+        }
+        // V4 pit lane and per-slot pit state, only once a pit lane is loaded (preserves all locked digests)
+        if let Some(lane) = &self.pit_lane {
+            lane.digest(&mut h);
+            for s in &self.slots {
+                s.pit.digest(s.car_index, &mut h);
+            }
         }
         h.finalize().into()
     }
@@ -1445,9 +1490,9 @@ impl SimWorld {
             let hint = f.hinted[i].then_some(f.cars[i].s);
             let p = f.track.project(v.position.x, v.position.z, hint);
             let speed = v.speed_ms();
-            // A car withdrawn from the race is off the road for the other drivers: nothing beside, ahead or in a lane
-            // is ever at an infinite offset (its own road frame below is its real one)
-            let seen_lat = if slot.field.withdrawn { f64::INFINITY } else { p.lateral_m };
+            // A car withdrawn from the race or in the pit lane/box is off the road for the other drivers: nothing
+            // beside, ahead or in a lane is ever at an infinite offset (its own road frame below is its real one)
+            let seen_lat = if slot.field.withdrawn || slot.pit.skips_contacts() { f64::INFINITY } else { p.lateral_m };
             f.cars[i] = CarProjection { s: p.s, lateral_m: seen_lat, speed_ms: speed };
             f.emitters[i] = WakeEmitterCar { s_meters: p.s, lateral_offset_m: p.lateral_m, speed_ms: speed };
             f.hinted[i] = true;
@@ -1926,8 +1971,8 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
     if slot.retired {
         flags |= pose_flag::RETIRED;
     }
-    // In the pit lane: half the car or more (two wheels) on its surface
-    if t.surface.iter().filter(|k| **k == SurfaceKind::Pitlane).count() >= 2 {
+    // In the pit lane: half the car or more (two wheels) on its surface, or driven by the AI pit-lane state machine
+    if t.surface.iter().filter(|k| **k == SurfaceKind::Pitlane).count() >= 2 || slot.pit.in_pit_lane() {
         flags |= pose_flag::IN_PIT;
     }
     if t.brake > 0.05 {

@@ -216,7 +216,7 @@ fn driver_config(o: &Map<String, Value>, what: &str, mut cfg: AiDriverConfig) ->
 }
 
 impl SimWorld {
-    fn slot_index(&self, car_idx: usize) -> Result<usize, WorldError> {
+    pub(super) fn slot_index(&self, car_idx: usize) -> Result<usize, WorldError> {
         let idx = grid_place(car_idx)?;
         self.slots.iter().position(|s| usize::from(s.car_index) == idx).ok_or(WorldError::CarIndex(u32::try_from(car_idx).unwrap_or(u32::MAX)))
     }
@@ -393,6 +393,10 @@ impl SimWorld {
     pub fn disable_ai_driver(&mut self, car_idx: usize) -> Result<(), WorldError> {
         let k = self.slot_index(car_idx)?;
         let slot = &mut self.slots[k];
+        if slot.pit.in_pit_lane() {
+            slot.pit_limiter = false;
+        }
+        slot.pit.clear();
         if slot.driver.take().is_none() {
             return Ok(());
         }
@@ -448,6 +452,10 @@ impl SimWorld {
         slot.wall_hit = None;
         slot.wall_contact_s = 0.0;
         slot.lap.forget_place();
+        if slot.pit.in_pit_lane() {
+            slot.pit_limiter = false;
+        }
+        slot.pit.clear();
         slot.watch = FieldWatch::default();
         if let Some(f) = self.ai.as_deref_mut() {
             f.hinted[k] = false;
@@ -474,6 +482,10 @@ impl SimWorld {
         slot.field.withdrawn = true;
         slot.retired = true;
         slot.contact = false;
+        if slot.pit.in_pit_lane() {
+            slot.pit_limiter = false;
+        }
+        slot.pit.clear();
         if let Some(c) = slot.control.as_mut() {
             c.retire();
         }
@@ -691,6 +703,7 @@ impl SimWorld {
                 (crate::js::clamp(worst, 0.0, 1.0) * 255.0 + 0.5) as u8
             });
             e.tyre_compound = self.tyres[i].compound.map_or(255, |c| c as u8);
+            e.pit_state = slot.pit.state as u8;
             e.laps = u16::try_from(slot.lap.laps).unwrap_or(u16::MAX);
             e.last_lap_s = slot.lap.last_s as f32;
             e.best_lap_s = slot.lap.best_s as f32;
@@ -703,9 +716,9 @@ impl SimWorld {
                 (slot.driver.is_some() && slot.field.page_driven, car_status_flag::PAGE_RACECRAFT),
                 (slot.retired, car_status_flag::RETIRED),
                 (d.terminal, car_status_flag::TERMINAL_DAMAGE),
-                // Not a car standing because it was told to: held, retired or capped to a stop
+                // Not a car standing because it was told to: held, retired, capped to a stop, or in the pit lane/box
                 (
-                    slot.watch.stuck && slot.field.hold == HoldMode::Free && !slot.retired && slot.field.cap_ms > 0.0,
+                    slot.watch.stuck && slot.field.hold == HoldMode::Free && !slot.retired && slot.field.cap_ms > 0.0 && !slot.pit.in_pit_lane(),
                     car_status_flag::STUCK,
                 ),
                 (d.punctured.iter().any(|&p| p), car_status_flag::PUNCTURE_ANY),
