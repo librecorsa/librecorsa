@@ -28,14 +28,15 @@
 //! sidecar {type:"ffbStatus", nativeFfbActive, suppressWebHid, errorCode?}   whenever the wheel changes
 //! ```
 //!
-//! Binary frames (`lc_sim::abi::encode_ws_frame`): INPUT from the page. As the WASM worker's `autoStep` does
-//! (`wasm-sim-worker.ts`), each INPUT advances the world by its command's `frame_dt_s` (whole fixed steps, the rest
-//! carried, at most [`MAX_COMMAND_DT_S`] a command): that is how the page's live loop drives it, one INPUT per display
-//! frame. A hello with `autoStep: false` turns that off, and only `step` requests move the world (replays, headless
-//! checks). After each advance or `step` (before the `step`'s ack): POSES (the grid up to its last car), HUD
-//! (`backend_mode` NATIVE_SIDECAR), FLUX and FFB (the steps' samples, oldest first). The player's newest FFB sample of
-//! each advance also goes to the wheel ([`crate::wheel`]); a session that ends or sends `stop {zeroForce:true}`
-//! leaves it at zero.
+//! Binary frames (`lc_sim::abi::encode_ws_frame`): INPUT and FIELD_CMD from the page. As the WASM worker's `autoStep`
+//! does (`wasm-sim-worker.ts`), each INPUT advances the world by its command's `frame_dt_s` (whole fixed steps, the
+//! rest carried, at most [`MAX_COMMAND_DT_S`] a command): that is how the page's live loop drives it, one INPUT per
+//! display frame. FIELD_CMD copies the 192-byte [`FieldCommand`] into `SAB_FIELD_CMD_OFFSET` without advancing. A hello
+//! with `autoStep: false` turns auto-step off, and only `step` requests move the world (replays, headless checks).
+//! After each advance or `step` (before the `step`'s ack): POSES (the grid up to its last car), FIELD (the
+//! [`FieldFrame`]), HUD (`backend_mode` NATIVE_SIDECAR), FLUX and FFB (the steps' samples, oldest first). The player's
+//! newest FFB sample of each advance also goes to the wheel ([`crate::wheel`]); a session that ends or sends
+//! `stop {zeroForce:true}` leaves it at zero.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,10 +47,11 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use lc_ai::SimWorld;
+use lc_ai::world::SnapshotRing;
 use lc_input::ring::FfbSample;
 use lc_sim::abi::{
-    self, ABI_VERSION, CarPoseFrame, HudFrame, InputCommand, MAX_GRID_CARS, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES, TrackSectorFluxBuffer,
-    WS_FRAME_HEADER_BYTES, WS_FRAME_VERSION, WsFrameKind, backend_mode, pose_flag,
+    self, ABI_VERSION, CarPoseFrame, FieldCommand, FieldFrame, HudFrame, InputCommand, MAX_GRID_CARS, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES,
+    TrackSectorFluxBuffer, WS_FRAME_HEADER_BYTES, WS_FRAME_VERSION, WsFrameKind, backend_mode, pose_flag,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -62,6 +64,8 @@ pub const CLOSE_ABI_MISMATCH: u16 = 4400;
 pub const MAX_COMMAND_DT_S: f64 = 0.1;
 /// Most fixed steps one command or one `step` runs.
 pub const MAX_STEPS_PER_CALL: u32 = 1000;
+/// Default flashback snapshot ring capacity (matching `lc-wasm`).
+const DEFAULT_SNAPSHOT_SLOTS: usize = 140;
 
 /// The ABI layout fingerprint, lower-case hex (the page's `EXPECTED_ABI_SHA256`).
 #[must_use]
@@ -170,6 +174,7 @@ pub async fn serve_socket(socket: WebSocket, config: SidecarConfig) {
 struct Session {
     config: SidecarConfig,
     world: SimWorld,
+    snapshots: SnapshotRing,
     image: Vec<u8>,
     out: UnboundedSender<FromSim>,
     greeted: Arc<AtomicBool>,
@@ -189,6 +194,7 @@ impl Session {
         Self {
             config,
             world,
+            snapshots: SnapshotRing::new(DEFAULT_SNAPSHOT_SLOTS),
             image: vec![0; SAB_TOTAL_BYTES],
             out,
             greeted,
@@ -283,14 +289,28 @@ impl Session {
             return;
         }
         let Ok(h) = abi::decode_ws_frame(msg) else { return };
-        if h.kind != WsFrameKind::Input {
-            return;
-        }
-        let at = abi::sab_cmd_offset(0);
-        let n = size_of::<InputCommand>();
-        self.image[at..at + n].copy_from_slice(&msg[h.payload_offset..h.payload_offset + n]);
-        if self.auto_step {
-            self.advance();
+        let payload = &msg[h.payload_offset..h.payload_offset + h.payload_len as usize];
+        match h.kind {
+            WsFrameKind::Input => {
+                let n = size_of::<InputCommand>();
+                if payload.len() != n {
+                    return;
+                }
+                let at = abi::sab_cmd_offset(0);
+                self.image[at..at + n].copy_from_slice(payload);
+                if self.auto_step {
+                    self.advance();
+                }
+            }
+            WsFrameKind::FieldCmd => {
+                let n = size_of::<FieldCommand>();
+                if payload.len() != n {
+                    return;
+                }
+                let at = abi::SAB_FIELD_CMD_OFFSET;
+                self.image[at..at + n].copy_from_slice(payload);
+            }
+            _ => {}
         }
     }
 
@@ -426,6 +446,38 @@ impl Session {
                 w.set_fuel_use(index(m, "carIdx")?, on).map_err(|e| e.to_string())?;
                 Ok(json!({}))
             }
+            "setRaceFuel" => {
+                let car_idx = index(m, "carIdx")?;
+                let need_kg = match m.get("needKg") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(v.as_f64().ok_or("setRaceFuel: needKg not a number")?),
+                };
+                let own_offset = match m.get("ownOffset") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(b)) => *b,
+                    _ => return Err("setRaceFuel: ownOffset not a bool".to_owned()),
+                };
+                w.set_race_fuel(car_idx, need_kg.map(|kg| (kg, own_offset)))?;
+                Ok(json!({}))
+            }
+            "setSimRealism" => {
+                w.set_sim_realism_json(&json_text(m, "setSimRealism")?)?;
+                Ok(json!({}))
+            }
+            "setRemoteCars" => {
+                let feed = f32_vec_val(m.get("feed").ok_or("setRemoteCars: feed missing")?, "setRemoteCars: feed")?;
+                w.set_remote_cars(&feed)?;
+                Ok(json!({}))
+            }
+            "setSectorGates" => {
+                w.set_sector_gates(num(m, "s2M")?, num(m, "s3M")?)?;
+                Ok(json!({}))
+            }
+            "startRaceClock" => {
+                w.start_race_clock();
+                Ok(json!({}))
+            }
+            "fieldCall" => self.field_call(m),
             "setWaterMm" => {
                 w.set_water_mm(num(m, "waterMm")?);
                 Ok(json!({}))
@@ -468,6 +520,7 @@ impl Session {
             let at = abi::sab_pose_offset(0, 0);
             self.send_frame(WsFrameKind::Poses, tick, at, cars * size_of::<CarPoseFrame>(), None);
         }
+        self.send_frame(WsFrameKind::Field, tick, abi::sab_field_offset(0), size_of::<FieldFrame>(), None);
         let hud = abi::sab_hud_offset(0);
         self.send_frame(WsFrameKind::Hud, tick, hud, size_of::<HudFrame>(), Some(core::mem::offset_of!(HudFrame, backend_mode)));
         self.send_frame(WsFrameKind::Flux, tick, abi::sab_flux_offset(0), size_of::<TrackSectorFluxBuffer>(), None);
@@ -495,6 +548,127 @@ impl Session {
             self.frame[p..p + 4].copy_from_slice(&backend_mode::NATIVE_SIDECAR.to_le_bytes());
         }
         let _ = self.out.send(FromSim::Binary(self.frame[..total].to_vec()));
+    }
+
+    /// Generic field RPC dispatch matching `WasmV4` / `SidecarV4`.
+    #[allow(clippy::too_many_lines)]
+    fn field_call(&mut self, m: &Value) -> Result<Value, String> {
+        let name = text(m, "name")?;
+        let args = match m.get("args") {
+            None | Some(Value::Null) => &[][..],
+            Some(Value::Array(a)) => a.as_slice(),
+            _ => return Err("fieldCall: args must be an array".to_owned()),
+        };
+        let result = match name {
+            "load_ai_track_json" => {
+                self.world.load_ai_track_json(&arg_json(args, 0, name)?)?;
+                Value::Null
+            }
+            "load_ai_line" => {
+                let n = self.world.load_ai_line(arg_u32(args, 0, name)?, &arg_f64_vec(args, 1, name)?)?;
+                json!(n)
+            }
+            "enable_ai_driver" => {
+                self.world.enable_ai_driver_on_line(arg_usize(args, 0, name)?, arg_u32(args, 1, name)?, &arg_json(args, 2, name)?)?;
+                Value::Null
+            }
+            "set_ai_driver_json" => {
+                self.world.set_ai_driver_json(arg_usize(args, 0, name)?, &arg_json(args, 1, name)?)?;
+                Value::Null
+            }
+            "disable_ai_driver" => {
+                self.world.disable_ai_driver(arg_usize(args, 0, name)?).map_err(|e| e.to_string())?;
+                Value::Null
+            }
+            "set_page_racecraft" => {
+                self.world.set_page_racecraft(arg_usize(args, 0, name)?, arg_bool(args, 1, name)?)?;
+                Value::Null
+            }
+            "start_race" => {
+                self.world.start_race(arg_u32(args, 0, name)?, arg_u32(args, 1, name)?);
+                Value::Null
+            }
+            "start_race_clock" => {
+                self.world.start_race_clock();
+                Value::Null
+            }
+            "place_car" => {
+                self.world
+                    .place_car(
+                        arg_usize(args, 0, name)?,
+                        arg_f64(args, 1, name)?,
+                        arg_f64(args, 2, name)?,
+                        arg_f64(args, 3, name)?,
+                        arg_f64(args, 4, name)?,
+                        arg_f64(args, 5, name)?,
+                    )
+                    .map_err(|e| e.to_string())?;
+                Value::Null
+            }
+            "retire_car" => {
+                self.world.retire_car(arg_usize(args, 0, name)?).map_err(|e| e.to_string())?;
+                Value::Null
+            }
+            "set_car_hold" => {
+                self.world.set_car_hold(arg_usize(args, 0, name)?, arg_u32(args, 1, name)?, arg_u32(args, 2, name)?)?;
+                Value::Null
+            }
+            "snapshot_capacity" => json!(u32::try_from(self.snapshots.capacity()).unwrap_or(u32::MAX)),
+            "snapshot_save" => json!(self.snapshots.save(arg_usize(args, 0, name)?, &self.world)?),
+            "snapshot_restore" => json!(self.snapshots.restore(arg_usize(args, 0, name)?, &mut self.world)?),
+            "snapshot_set_capacity" => {
+                self.snapshots.set_capacity(arg_usize(args, 0, name)?)?;
+                Value::Null
+            }
+            "snapshot_step" => self.snapshots.step_of(arg_usize(args, 0, name)?).map_or_else(|| json!(-1), |s| json!(s)),
+            "snapshot_clear" => {
+                self.snapshots.clear();
+                Value::Null
+            }
+            "load_pit_lane_json" => {
+                self.world.load_pit_lane_json(&arg_json(args, 0, name)?)?;
+                Value::Null
+            }
+            "ai_pit_request" => {
+                self.world.ai_pit_request(arg_usize(args, 0, name)?, arg_usize(args, 1, name)?, &arg_json(args, 2, name)?)?;
+                Value::Null
+            }
+            "ai_pit_cancel" => {
+                self.world.ai_pit_cancel(arg_usize(args, 0, name)?)?;
+                Value::Null
+            }
+            "set_car_fuel" => {
+                self.world.set_car_fuel(arg_usize(args, 0, name)?, arg_f64(args, 1, name)?, arg_bool(args, 2, name)?)?;
+                Value::Null
+            }
+            "measure_lap" => {
+                let out = self.world.measure_lap(arg_u32(args, 0, name)?, arg_u32(args, 1, name)?, &arg_json(args, 2, name)?)?;
+                json!(out)
+            }
+            "set_sector_gates" => {
+                self.world.set_sector_gates(arg_f64(args, 0, name)?, arg_f64(args, 1, name)?)?;
+                Value::Null
+            }
+            "ai_plan_limits" => {
+                let data: Vec<f32> = match self.world.ai_plan_limits(arg_usize(args, 0, name)?) {
+                    Some((grip, rows)) => {
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+                        let mut out = vec![grip as f32, rows.len() as f32];
+                        #[allow(clippy::cast_possible_truncation)]
+                        out.extend(rows.iter().flat_map(|r| r.map(|x| x as f32)));
+                        out
+                    }
+                    None => Vec::new(),
+                };
+                json!({ "__typed": "f32", "data": data })
+            }
+            "tyre_radii_m" => {
+                let data: Vec<f64> = self.world.tyre_radii_m(arg_usize(args, 0, name)?).map(Vec::from).unwrap_or_default();
+                json!({ "__typed": "f64", "data": data })
+            }
+            _ => return Ok(json!({ "applied": false, "result": Value::Null })),
+        };
+        Ok(json!({ "applied": true, "result": result }))
     }
 
     /// Zero force and the wheel let go of, if this session drives it (a probe that only traded hellos leaves force
@@ -537,6 +711,76 @@ fn json_text(m: &Value, request: &str) -> Result<String, String> {
         Some(v @ Value::Object(_)) => Ok(v.to_string()),
         _ => Err(format!("{request}: json missing")),
     }
+}
+
+fn arg_val<'a>(args: &'a [Value], idx: usize, name: &str) -> Result<&'a Value, String> {
+    args.get(idx).ok_or_else(|| format!("fieldCall {name}: arg {idx} missing"))
+}
+
+fn arg_u32(args: &[Value], idx: usize, name: &str) -> Result<u32, String> {
+    arg_val(args, idx, name)?
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or_else(|| format!("fieldCall {name}: arg {idx} not a u32"))
+}
+
+fn arg_usize(args: &[Value], idx: usize, name: &str) -> Result<usize, String> {
+    arg_val(args, idx, name)?
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or_else(|| format!("fieldCall {name}: arg {idx} not an index"))
+}
+
+fn arg_f64(args: &[Value], idx: usize, name: &str) -> Result<f64, String> {
+    arg_val(args, idx, name)?
+        .as_f64()
+        .ok_or_else(|| format!("fieldCall {name}: arg {idx} not a number"))
+}
+
+fn arg_bool(args: &[Value], idx: usize, name: &str) -> Result<bool, String> {
+    match arg_val(args, idx, name)? {
+        Value::Bool(b) => Ok(*b),
+        Value::Number(n) if n.as_u64() == Some(0) || n.as_f64() == Some(0.0) => Ok(false),
+        Value::Number(n) if n.as_u64() == Some(1) || n.as_f64() == Some(1.0) => Ok(true),
+        _ => Err(format!("fieldCall {name}: arg {idx} not a bool")),
+    }
+}
+
+fn arg_json(args: &[Value], idx: usize, name: &str) -> Result<String, String> {
+    match arg_val(args, idx, name)? {
+        Value::String(s) => Ok(s.clone()),
+        v @ Value::Object(_) => Ok(v.to_string()),
+        _ => Err(format!("fieldCall {name}: arg {idx} not JSON text or object")),
+    }
+}
+
+fn typed_array_slice<'a>(v: &'a Value, what: &str) -> Result<&'a [Value], String> {
+    match v {
+        Value::Array(a) => Ok(a.as_slice()),
+        Value::Object(o) => match o.get("data") {
+            Some(Value::Array(a)) => Ok(a.as_slice()),
+            _ => Err(format!("{what}: typed array missing data array")),
+        },
+        _ => Err(format!("{what}: expected number array")),
+    }
+}
+
+fn arg_f64_vec(args: &[Value], idx: usize, name: &str) -> Result<Vec<f64>, String> {
+    let what = format!("fieldCall {name}: arg {idx}");
+    let slice = typed_array_slice(arg_val(args, idx, name)?, &what)?;
+    slice
+        .iter()
+        .map(|v| v.as_f64().ok_or_else(|| format!("{what}: element not a number")))
+        .collect()
+}
+
+fn f32_vec_val(v: &Value, what: &str) -> Result<Vec<f32>, String> {
+    let slice = typed_array_slice(v, what)?;
+    #[allow(clippy::cast_possible_truncation)]
+    slice
+        .iter()
+        .map(|x| x.as_f64().map(|n| n as f32).ok_or_else(|| format!("{what}: element not a number")))
+        .collect()
 }
 
 /// A track id that is one safe path segment.

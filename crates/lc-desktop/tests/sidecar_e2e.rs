@@ -12,9 +12,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::{SinkExt, StreamExt};
 use lc_ai::SimWorld;
+use lc_ai::world::{REMOTE_ENTRY_F32, REMOTE_FEED_F32, REMOTE_INCIDENT_BASE};
 use lc_input::backend::dry_run::DryEvent;
 use lc_sim::abi::{
-    self, CarPoseFrame, HudFrame, InputCommand, MAX_GRID_CARS, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES, TrackSectorFluxBuffer, WsFrameKind, backend_mode,
+    self, CarPoseFrame, FieldCommand, FieldFrame, HudFrame, InputCommand, MAX_GRID_CARS, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES,
+    TrackSectorFluxBuffer, WsFrameKind, backend_mode, car_status_flag,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -115,6 +117,7 @@ struct Page {
     texts: Vec<Value>,
     image: Vec<u8>,
     frames: usize,
+    frame_kinds: Vec<WsFrameKind>,
     hud_modes: Vec<u32>,
 }
 
@@ -126,7 +129,15 @@ impl Page {
             h["autoStep"] = json!(false);
         }
         ws.send(Message::text(h.to_string())).await.unwrap();
-        let mut page = Self { ws, next_id: 1, texts: Vec::new(), image: vec![0; SAB_TOTAL_BYTES], frames: 0, hud_modes: Vec::new() };
+        let mut page = Self {
+            ws,
+            next_id: 1,
+            texts: Vec::new(),
+            image: vec![0; SAB_TOTAL_BYTES],
+            frames: 0,
+            frame_kinds: Vec::new(),
+            hud_modes: Vec::new(),
+        };
         let h = page.wait_text(|v| v["type"] == "hello").await;
         assert_eq!((h["abiSha256"].as_str(), h["abiVersion"].as_u64(), h["wsFrameVersion"].as_u64()), (Some(ABI), Some(2), Some(1)));
         page.wait_text(|v| v["type"] == "ffbStatus").await;
@@ -154,6 +165,7 @@ impl Page {
         let h = abi::decode_ws_frame(b).expect("a frame the page takes");
         let payload = &b[h.payload_offset..h.payload_offset + h.payload_len as usize];
         self.frames += 1;
+        self.frame_kinds.push(h.kind);
         match h.kind {
             WsFrameKind::Poses => {
                 let n = payload.len() / size_of::<CarPoseFrame>();
@@ -161,6 +173,11 @@ impl Page {
                 let at = abi::sab_pose_offset(0, 0);
                 self.image[at..at + payload.len()].copy_from_slice(payload);
                 self.image[at + payload.len()..at + MAX_GRID_CARS * size_of::<CarPoseFrame>()].fill(0);
+            }
+            WsFrameKind::Field => {
+                assert_eq!(payload.len(), size_of::<FieldFrame>());
+                let at = abi::sab_field_offset(0);
+                self.image[at..at + payload.len()].copy_from_slice(payload);
             }
             WsFrameKind::Hud => {
                 assert_eq!(payload.len(), size_of::<HudFrame>());
@@ -178,6 +195,7 @@ impl Page {
                 abi::write_header_ffb_write_idx(&mut self.image, u32::try_from(payload.len() / 4).unwrap());
             }
             WsFrameKind::Input => panic!("INPUT goes the other way"),
+            WsFrameKind::FieldCmd => panic!("FIELD_CMD goes the other way"),
         }
     }
 
@@ -221,6 +239,19 @@ impl Page {
         // The page keeps the command it sent in its own command slot
         cmd.write_le(&mut self.image[abi::sab_cmd_offset(0)..]);
     }
+
+    async fn field_cmd(&mut self, cmd: &FieldCommand) {
+        let mut payload = vec![0u8; size_of::<FieldCommand>()];
+        cmd.write_le(&mut payload);
+        let mut frame = vec![0u8; 16 + size_of::<FieldCommand>()];
+        let n = abi::encode_ws_frame(&mut frame, WsFrameKind::FieldCmd, cmd.seq, &payload).unwrap();
+        self.ws.send(Message::binary(frame[..n].to_vec())).await.unwrap();
+        cmd.write_le(&mut self.image[abi::SAB_FIELD_CMD_OFFSET..]);
+    }
+
+    async fn field_call(&mut self, name: &str, args: Value) -> Value {
+        self.control("fieldCall", json!({"name": name, "args": args})).await
+    }
 }
 
 /// The scenario over the socket: the images the frames rebuilt (one per call), and the state digest.
@@ -252,10 +283,20 @@ async fn replay(page: &mut Page, f: &Value, drive: Drive) -> (Vec<Vec<u8>>, Stri
         if drive == Drive::Lockstep {
             let ack = page.control("step", json!({"steps": STEPS})).await;
             assert_eq!(ack["tickSeq"].as_u64(), Some(tick));
-            assert_eq!(page.frames - before, 4, "POSES, HUD, FLUX and FFB before the step's ack");
+            assert_eq!(page.frames - before, 5, "POSES, FIELD, HUD, FLUX and FFB before the step's ack");
+            assert_eq!(
+                &page.frame_kinds[before..],
+                &[WsFrameKind::Poses, WsFrameKind::Field, WsFrameKind::Hud, WsFrameKind::Flux, WsFrameKind::Ffb],
+                "exact binary frame order",
+            );
         } else {
             // The command's 25 fixed steps (frame_dt_s = 0.05 s), and nothing more
-            page.wait_frames(before + 4).await;
+            page.wait_frames(before + 5).await;
+            assert_eq!(
+                &page.frame_kinds[before..],
+                &[WsFrameKind::Poses, WsFrameKind::Field, WsFrameKind::Hud, WsFrameKind::Flux, WsFrameKind::Ffb],
+                "exact binary frame order",
+            );
         }
         let hud = HudFrame::read_le(&page.image[abi::sab_hud_offset(0)..]);
         assert_eq!(u64::from(hud.tick_seq), tick);
@@ -322,14 +363,12 @@ async fn v4_scenario_live_on_the_hybrid_cadence_is_the_locked_digest() {
     assert_eq!(local_state, state);
     let sim_mode = HudFrame::read_le(&local[0][abi::sab_hud_offset(0)..]).backend_mode;
     let rebuilt: Vec<Vec<u8>> = images.iter().map(|i| with_mode(i, sim_mode)).collect();
-    // The socket carries every region up to the field's (ABI v1's image); the field readout and command (ABI v2)
-    // have no frame kind yet, so those bytes are the in-process image's
+    // The socket now carries POSES, FIELD, HUD, FLUX and FFB: the entire SAB image matches in-process bit for bit
     for (k, (a, b)) in rebuilt.iter().zip(&local).enumerate() {
-        assert!(a[..abi::SAB_FIELD_OFFSET] == b[..abi::SAB_FIELD_OFFSET], "call {k}: the frames rebuilt another image");
-        assert!(a[abi::SAB_FIELD_OFFSET..].iter().all(|&x| x == 0), "call {k}: no field bytes over the socket");
+        assert!(a == b, "call {k}: the frames rebuilt another image");
     }
-    assert_eq!(hex(&Sha256::digest(local.last().unwrap())), expect["sab_sha256"].as_str().unwrap());
-    assert_eq!(chain(&local), expect["sab_chain_sha256"].as_str().unwrap(), "bit for bit, every call");
+    assert_eq!(hex(&Sha256::digest(rebuilt.last().unwrap())), expect["sab_sha256"].as_str().unwrap());
+    assert_eq!(chain(&rebuilt), expect["sab_chain_sha256"].as_str().unwrap(), "bit for bit, every call");
 
     let hud = HudFrame::read_le(&images.last().unwrap()[abi::sab_hud_offset(0)..]);
     assert_eq!(hud.state_hash_lo, u64::from_le_bytes(unhex(&state)[..8].try_into().unwrap()));
@@ -349,8 +388,8 @@ async fn v4_scenario_full_2khz_matches_in_process_and_zeroes_the_wheel() {
     assert_eq!(state, local_state, "full 2 kHz over the socket = in process");
     assert_ne!(state, f["expect"]["state_sha256"].as_str().unwrap(), "full 2 kHz is not the hybrid cadence");
     let sim_mode = HudFrame::read_le(&local[0][abi::sab_hud_offset(0)..]).backend_mode;
-    // Every region the socket carries (the field's has no frame kind yet)
-    assert!(images.iter().zip(&local).all(|(a, b)| with_mode(a, sim_mode)[..abi::SAB_FIELD_OFFSET] == b[..abi::SAB_FIELD_OFFSET]));
+    // Every region the socket carries matches in-process bit for bit (including FieldFrame)
+    assert!(images.iter().zip(&local).all(|(a, b)| with_mode(a, sim_mode) == *b));
     let hud = HudFrame::read_le(&images.last().unwrap()[abi::sab_hud_offset(0)..]);
     assert_eq!((hud.backend_mode, hud.state_hash_lo), (backend_mode::NATIVE_SIDECAR, u64::from_le_bytes(unhex(&state)[..8].try_into().unwrap())));
     assert_eq!(TrackSectorFluxBuffer::read_le(&images.last().unwrap()[abi::sab_flux_offset(0)..]).sector_count, 64);
@@ -612,4 +651,221 @@ async fn at_most_four_pages_hold_the_sidecar() {
             Err(e) => panic!("{} of {MAX_SIM_SESSIONS} places came back: {e:?}", again.len()),
         }
     }
+}
+
+fn ring_track_json(radius: f64) -> Value {
+    let length = std::f64::consts::TAU * radius;
+    let ring: Vec<Value> = (0..64)
+        .map(|i| {
+            let a = f64::from(i) * std::f64::consts::TAU / 64.0;
+            json!({"p": [radius * lc_math::det64::cos(a), 0.0, radius * lc_math::det64::sin(a)], "w": 14.0})
+        })
+        .collect();
+    json!({"metadata": {"lengthMeters": length}, "samples": ring})
+}
+
+fn simple_pit_lane_json(radius: f64) -> Value {
+    let pts: Vec<Value> = (0..=20)
+        .map(|i| {
+            let a = f64::from(i) * 0.05;
+            let r = radius - 6.0;
+            json!({"m": f64::from(i) * 5.0, "x": r * lc_math::det64::cos(a), "y": 0.0, "z": r * lc_math::det64::sin(a)})
+        })
+        .collect();
+    json!({
+        "entryS": 5.0,
+        "exitS": 95.0,
+        "leaveM": 0.0,
+        "rejoinM": 95.0,
+        "limitKmh": 60.0,
+        "limitStartM": 15.0,
+        "limitEndM": 85.0,
+        "path": pts,
+        "boxes": [
+            {"x": radius - 8.0, "y": 0.0, "z": 50.0, "yawRad": 0.0, "laneM": 50.0, "offsetM": 2.0},
+        ],
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn field_cmd_binary_delivery_and_remote_car_incident_in_field_frame() {
+    let g = common::game();
+    let s = common::start(&g, true).await;
+    let mut page = Page::open(s.port, Drive::Lockstep).await;
+
+    // Load ring track and spawn car 0 (player) and car 1 (AI driven)
+    let track = ring_track_json(100.0);
+    page.control("loadAiTrack", json!({"json": track})).await;
+    page.control("spawnCar", json!({"carIdx": 0, "vehicleCode": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yawRad": 0.0, "speedMs": 0.0})).await;
+    page.control("spawnCar", json!({"carIdx": 1, "vehicleCode": 0, "x": 100.0, "y": 0.0, "z": 0.0, "yawRad": 0.0, "speedMs": 20.0})).await;
+    let r = page.field_call("enable_ai_driver", json!([1, 0, "{}"])).await;
+    assert_eq!(r["applied"], true);
+    let r = page.field_call("start_race", json!([1, 1])).await;
+    assert_eq!(r["applied"], true);
+
+    // Settle 50 steps so car 0 sits cleanly on flat ground
+    page.control("step", json!({"steps": 50})).await;
+    #[allow(clippy::cast_possible_truncation)]
+    let y0 = CarPoseFrame::read_le(&page.image[abi::sab_pose_offset(0, 0)..]).pos[1] as f32 + 0.35;
+
+    // Send binary FieldCmd (192 B) capping car 1 to 15 m/s; must NOT trigger auto-step
+    let mut fcmd = FieldCommand::zeroed();
+    fcmd.seq = 1;
+    fcmd.seq_end = 1;
+    fcmd.cap_ms = [f32::NAN; MAX_GRID_CARS];
+    fcmd.line_bias_m = [f32::NAN; MAX_GRID_CARS];
+    fcmd.cap_ms[1] = 15.0;
+    fcmd.line_bias_m[1] = 0.5;
+    let frames_before_cmd = page.frames;
+    page.field_cmd(&fcmd).await;
+
+    // Also send setRemoteCars placing remote body at slot 0 overlapping car 0's left, closing at -3 m/s
+    let mut feed = vec![0.0_f64; REMOTE_FEED_F32];
+    let entry: [f64; REMOTE_ENTRY_F32] = [42.0, 1.8, f64::from(y0), 0.0, 0.0, 1.0, -3.0, 0.0, 0.0, 0.0, 2.3, 1.0, 0.0, 1300.0, 2000.0, 0.0];
+    feed[..REMOTE_ENTRY_F32].copy_from_slice(&entry);
+    page.control("setRemoteCars", json!({"feed": feed})).await;
+    assert_eq!(page.frames, frames_before_cmd, "FieldCmd and setRemoteCars must not advance the sim");
+
+    // Step 1 tick: FieldFrame arrives right after Poses, reflecting both FieldCmd and remote contact incident
+    let before = page.frames;
+    page.control("step", json!({"steps": 1})).await;
+    assert_eq!(
+        &page.frame_kinds[before..before + 2],
+        &[WsFrameKind::Poses, WsFrameKind::Field],
+        "FIELD frame follows POSES directly",
+    );
+    let field = FieldFrame::read_le(&page.image[abi::sab_field_offset(0)..]);
+    assert_eq!(field.cars_live & 0b11, 0b11);
+    assert_ne!(field.cars[1].flags & car_status_flag::PACE_CAPPED, 0, "FieldCmd cap applied to car 1");
+    assert_ne!(field.cars[1].flags & car_status_flag::PAGE_RACECRAFT, 0, "FieldCmd switched car 1 to page racecraft");
+    assert_eq!(field.incident_total, 1, "remote contact incident reported in FieldFrame");
+    let inc = field.incidents[0];
+    assert_eq!((inc.car_a, inc.car_b, inc.kind), (0, REMOTE_INCIDENT_BASE, 0));
+    assert!(inc.impact_ms > 0.5);
+
+    // Invalid feed length returns error
+    let err = page.ask("setRemoteCars", json!({"feed": [0.0, 1.0]})).await;
+    assert_eq!(err["type"], "error");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn control_session_parity_and_field_call_rpc() {
+    let g = common::game();
+    let s = common::start(&g, true).await;
+    let mut page = Page::open(s.port, Drive::Lockstep).await;
+
+    // load_ai_track_json via fieldCall
+    let track = ring_track_json(100.0);
+    let r = page.field_call("load_ai_track_json", json!([track.to_string()])).await;
+    assert_eq!((r["applied"].as_bool(), r["result"].is_null()), (Some(true), true));
+
+    // load_ai_line: plain JSON array AND __typed f64 object
+    let r = page.field_call("load_ai_line", json!([1, [0.0, 0.0, 200.0, 0.5, 400.0, -0.5]])).await;
+    assert_eq!(r["applied"], true);
+    assert!(r["result"].as_u64().unwrap() > 10);
+    let r = page
+        .field_call("load_ai_line", json!([2, {"__typed": "f64", "data": [0.0, 0.2, 300.0, -0.2]}]))
+        .await;
+    assert_eq!(r["applied"], true);
+    assert!(r["result"].as_u64().unwrap() > 10);
+
+    // Spawn car 0 (player) and car 1 (AI) on the ring
+    page.control("spawnCar", json!({"carIdx": 0, "vehicleCode": 0, "x": 100.0, "y": 0.0, "z": 0.0, "yawRad": 0.0, "speedMs": 10.0})).await;
+    page.control("spawnCar", json!({"carIdx": 1, "vehicleCode": 0, "x": 96.0, "y": 0.0, "z": 25.0, "yawRad": 0.0, "speedMs": 15.0})).await;
+
+    // Direct session control parity: setRaceFuel, setSimRealism, setSectorGates, startRaceClock
+    page.control("setRaceFuel", json!({"carIdx": 0, "needKg": 42.5, "ownOffset": true})).await;
+    page.control("setRaceFuel", json!({"carIdx": 0, "needKg": null, "ownOffset": false})).await;
+    page.control("setSimRealism", json!({"json": "\"casual\""})).await;
+    page.control(
+        "setSimRealism",
+        json!({"json": {"tyreWearScale": 1.0, "thermalGripScale": 1.0, "fuelUse": true, "coldGarageStart": false, "wetSeverity": 1.0}}),
+    )
+    .await;
+    page.control("setSectorGates", json!({"s2M": 200.0, "s3M": 420.0})).await;
+    page.control("startRaceClock", json!({})).await;
+
+    // fieldCall: enable_ai_driver, set_ai_driver_json, set_page_racecraft (int & bool), set_car_hold, set_car_fuel
+    page.field_call("enable_ai_driver", json!([1, 1, {"skill": 0.98, "aggression": 0.6}])).await;
+    page.field_call("set_ai_driver_json", json!([1, "{\"skill\": 1.0}"])).await;
+    page.field_call("set_page_racecraft", json!([1, 1])).await;
+    page.field_call("set_page_racecraft", json!([1, false])).await;
+    page.field_call("set_car_hold", json!([1, 1, 0])).await;
+    page.field_call("set_car_hold", json!([1, 0, 0])).await;
+    page.field_call("set_car_fuel", json!([1, 18.5, 1])).await;
+
+    // ai_plan_limits returns {"__typed":"f32","data":[...]}
+    let r = page.field_call("ai_plan_limits", json!([1])).await;
+    assert_eq!(r["applied"], true);
+    assert_eq!(r["result"]["__typed"], "f32");
+    let limits = r["result"]["data"].as_array().unwrap();
+    assert!(limits.len() >= 6, "expected [grip, n, rows...], got len {}", limits.len());
+
+    // tyre_radii_m returns {"__typed":"f64","data":[front, rear]}
+    let r = page.field_call("tyre_radii_m", json!([0])).await;
+    assert_eq!(r["applied"], true);
+    assert_eq!(r["result"]["__typed"], "f64");
+    let radii = r["result"]["data"].as_array().unwrap();
+    assert_eq!(radii.len(), 2);
+    assert!(radii[0].as_f64().unwrap() > 0.2 && radii[1].as_f64().unwrap() > 0.2);
+
+    // Step and verify set_car_fuel took effect in FieldFrame
+    page.control("step", json!({"steps": 5})).await;
+    let field = FieldFrame::read_le(&page.image[abi::sab_field_offset(0)..]);
+    assert!((field.cars[1].fuel_kg - 18.5).abs() < 0.2, "car 1 fuel_kg={}", field.cars[1].fuel_kg);
+
+    // Pit lane fieldCalls: load_pit_lane_json, ai_pit_request, ai_pit_cancel
+    page.field_call("load_pit_lane_json", json!([simple_pit_lane_json(100.0)])).await;
+    page.field_call("ai_pit_request", json!([1, 0, {"compound": "medium", "serviceS": 2.5, "repair": false, "fuelKg": 0.0}])).await;
+    page.field_call("ai_pit_cancel", json!([1])).await;
+
+    // Sector gates & race clock via fieldCall
+    page.field_call("set_sector_gates", json!([180.0, 400.0])).await;
+    page.field_call("start_race_clock", json!([])).await;
+
+    // Snapshot ring round-trip via fieldCall
+    let r = page.field_call("snapshot_capacity", json!([])).await;
+    assert_eq!(r["result"].as_u64(), Some(140));
+    page.field_call("snapshot_set_capacity", json!([8])).await;
+    assert_eq!(page.field_call("snapshot_capacity", json!([])).await["result"].as_u64(), Some(8));
+    assert_eq!(page.field_call("snapshot_step", json!([0])).await["result"].as_i64(), Some(-1));
+
+    let hash_before = page.control("stateHash", json!({})).await["hex"].as_str().unwrap().to_owned();
+    let saved = page.field_call("snapshot_save", json!([0])).await;
+    assert_eq!(saved["result"].as_u64(), Some(5));
+    assert_eq!(page.field_call("snapshot_step", json!([0])).await["result"].as_u64(), Some(5));
+
+    page.control("step", json!({"steps": 15})).await;
+    let hash_later = page.control("stateHash", json!({})).await["hex"].as_str().unwrap().to_owned();
+    assert_ne!(hash_later, hash_before);
+
+    let restored = page.field_call("snapshot_restore", json!([0])).await;
+    assert_eq!(restored["result"].as_u64(), Some(5));
+    let hash_restored = page.control("stateHash", json!({})).await["hex"].as_str().unwrap().to_owned();
+    assert_eq!(hash_restored, hash_before, "snapshot_restore restored exact canonical state");
+
+    page.field_call("snapshot_clear", json!([])).await;
+    assert_eq!(page.field_call("snapshot_step", json!([0])).await["result"].as_i64(), Some(-1));
+
+    // measure_lap via fieldCall on the 100 m ring
+    let measured = page.field_call("measure_lap", json!([0, 1, {"fuelKg": 20.0}])).await;
+    assert_eq!(measured["applied"], true);
+    let lap_json: Value = serde_json::from_str(measured["result"].as_str().unwrap()).unwrap();
+    assert!(lap_json["lapS"].as_f64().unwrap() > 5.0, "{lap_json}");
+    assert!(lap_json["fuelKgPerLap"].as_f64().unwrap() > 0.0, "{lap_json}");
+
+    // place_car, disable_ai_driver, retire_car
+    page.field_call("place_car", json!([1, 100.0, 0.0, 10.0, 0.0, 12.0])).await;
+    page.field_call("disable_ai_driver", json!([1])).await;
+    page.field_call("retire_car", json!([1])).await;
+
+    // Unknown fieldCall returns ack with applied: false, result: null
+    let unknown = page.control("fieldCall", json!({"name": "no_such_call", "args": []})).await;
+    assert_eq!(unknown["applied"], false);
+    assert!(unknown["result"].is_null());
+
+    // World error inside fieldCall returns type: "error"
+    let err = page.ask("fieldCall", json!({"name": "set_sector_gates", "args": [500.0, 200.0]})).await;
+    assert_eq!(err["type"], "error");
+    assert!(err["message"].as_str().is_some_and(|m| !m.is_empty()));
 }
