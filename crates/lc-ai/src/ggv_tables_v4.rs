@@ -105,7 +105,7 @@ pub const GGV4_CAT04: GgvTable = GgvTable {
 pub const GGV4_CHAPARRAL_2D: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
     lat_g: &[0.886, 0.93, 0.931, 0.926, 0.913, 0.886, 0.851, 0.83],
-    brake_g: &[1.103, 1.104, 1.116, 1.138, 1.163, 1.191, 1.226, 1.266],
+    brake_g: &[1.101, 1.104, 1.117, 1.139, 1.163, 1.191, 1.226, 1.266],
     accel_g: &[0.527, 0.558, 0.587, 0.2, 0.288, 0.235, 0.15, -0.034],
     compression_gain: 1.0,
     lock_road_deg: 360.0 / 14.1,
@@ -116,7 +116,7 @@ pub const GGV4_CHAPARRAL_2D: GgvTable = GgvTable {
 pub const GGV4_CHAPARRAL_2D_67: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
     lat_g: &[0.915, 0.991, 1.003, 1.004, 1.004, 0.976, 0.947, 0.925],
-    brake_g: &[1.031, 1.063, 1.095, 1.123, 1.145, 1.176, 1.207, 1.25],
+    brake_g: &[1.03, 1.064, 1.096, 1.124, 1.145, 1.176, 1.208, 1.25],
     accel_g: &[0.605, 0.622, 0.595, 0.277, 0.343, 0.115, 0.142, 0.071],
     compression_gain: 1.0,
     lock_road_deg: 360.0 / 14.1,
@@ -379,8 +379,8 @@ const MEASURED_ON: &[(&str, &str)] = &[
     ("bmw-m1-procar", "d3b28e4315e9027a"),
     ("bmw-m6-gt3", "c915963bb9648b1a"),
     ("cat04", "db68082a676e0ca9"),
-    ("chaparral-2d", "47dc18ecd0bbf000"),
-    ("chaparral-2d-67", "c1824fa0f5512e27"),
+    ("chaparral-2d", "cb561bf7184d4495"),
+    ("chaparral-2d-67", "150196166deee9a2"),
     ("copa-montana", "f053ea75d3979af2"),
     ("f1-2007", "87469acb93b9db1a"),
     ("f12026-car", "f37089ed82347706"),

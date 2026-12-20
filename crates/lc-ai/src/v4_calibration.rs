@@ -293,14 +293,47 @@
 //! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
 //! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
 //! to 214; and the Chaparral 2D 427 (chaparral-2d-67), whose AI on V4 leaves the road at a plan the TS model drives
-//! cleanly (0.88 of its limits), and runs clean at 0.78. Neither is a factor's to fix; both get nothing here.
+//! cleanly (0.88 of its limits), and runs clean at 0.78. Neither is a factor's to fix; neither gets a factor for it.
+//!
+//! **Brake discs** ([`disc_geometry`], applied by [`apply_grip_and_brakes`] on `brakes.discGeometry`, which only V4's
+//! iron discs read): a car whose data has no `discGeometry` gets a GT3's (390 × 36 mm front, 355 × 32 mm rear,
+//! vented). Each disc's source is the car's own record where there is one, else a **labelled analogue**, a named
+//! real car of the class and era:
+//!
+//! | Car | Front | Rear | Solid / vented | Duct |
+//! |---|---|---|---|---|
+//! | chaparral-2d, chaparral-2d-67 | 304.8 × 15.9 mm | 302.3 × 15.9 mm | solid | ducted (the field's 1) |
+//!
+//! The Chaparral 2D (1966; the 2D 427 of 1967 is the same car with the 427 engine): its own record is solid Girling
+//! discs on 15" wheels (Petroleum Museum, which keeps the cars, https://petroleummuseum.org/chaparral-2d/), and no
+//! size is published, so every size below is an analogue or derived from one, never the 2D's own. Each value takes
+//! the closest analogue: the Lola T70 Mk II (1966, a Chevrolet V8 sports-racer on 15" wheels with solid Girling
+//! discs), else the same builder's Chaparral 2E (1966):
+//! - front 12 in × 5/8 in: `[analogue: Lola T70 Mk II]`, the Girling CR listing's "Applications include AC Cobra
+//!   front, Ford GT40 Mk1 front and Lola T70 race cars, using a 5/8" x 12" diameter disc"
+//!   (https://www.race-parts.com/girling-cr-alloy-racing-brake-calipers; the same words at
+//!   https://www.circuitsupplies.com/racing-brake-calipers/girling-cr-alloy-racing-brake-caliper), with the T70
+//!   Mk II's "12" solid discs with Girling two piston hydraulic callipers" (Broadley Automotive, who build it to the
+//!   1966 spec from its period moulds, http://broadleyautomotive.co.uk/broadley-t70-mk2). Conflicting, for the
+//!   GT40 Mk I (1964, Ford): 11.5 in across (a GT40 owners' thread,
+//!   https://www.gt40s.com/threads/originals-brake-specification-and-development.50196/) and "solid 1/2" rotors"
+//!   (RK Motors' history of GT40 P/1046, http://gt40.rkmotorscharlotte.com/car/);
+//! - rear 11.9 in across: `[analogue: Chaparral 2E]`, the same builder's 1966 car
+//!   (https://petroleummuseum.org/chaparral-2e/);
+//! - rear 5/8 in thick: `[derived: the T70 analogue's disc thickness, same all round]`. No source names a car of the
+//!   class and era with its rear disc's thickness (the listing's "For 3/8" thickness rear discs" is what the caliper
+//!   fits, not what a car ran);
+//! - the ducts: the T70 Mk II's ("Brake cooling ducts fitted", Broadley). How much air they bring is
+//!   `[est, unsourced]`: the field's default, a lossless ram duct, so a check that turns on the discs' heat passes
+//!   only on that value. The data's `ductShare` 0.4 stays as it is, `[est, basis was default disc; unsourced]`: V3's
+//!   own fit, which V4's iron discs do not read.
 //!
 //! **Which car**: a car is known by its physics model ([`physics_model`]), so a car drawn as another but driven on that
 //! car's physics gets the same values. What a car was given is in the coverage readout
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
 //! not identified, and runs its config as given.
 
-use lc_sim::config::{CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresCompoundData, TyresModelData, TyresModelDataPartial};
+use lc_sim::config::{BrakeDiscGeometry, BrakeDiscSize, CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresCompoundData, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::thermal_v4::CureParams;
 
@@ -365,6 +398,8 @@ pub struct AppliedCalibration {
     pub tyre_construction: Option<lc_sim::v4::belt::TyreConstruction>,
     /// `gearbox.gears.upshift_rpm`.
     pub upshift_rpm: Option<f64>,
+    /// `brakes.discGeometry` ([`disc_geometry`]).
+    pub disc_geometry: Option<BrakeDiscGeometry>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
     pub ts_parity: bool,
 }
@@ -397,6 +432,7 @@ impl AppliedCalibration {
                 tyre_mass_kg: tyre_mass_kg(id),
                 tyre_construction: Some(tyre_construction(id)),
                 upshift_rpm: upshift_rpm(id),
+                disc_geometry: disc_geometry(id),
                 ts_parity: ts_parity(id),
             },
             _ => Self { physics_model, ..Self::default() },
@@ -414,13 +450,14 @@ impl AppliedCalibration {
             || self.rotating_inertia.is_some()
             || self.tyre_mass_kg.is_some()
             || self.upshift_rpm.is_some()
+            || self.disc_geometry.is_some()
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
-    /// rear], tyreConstruction, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
+    /// rear], tyreConstruction, upshiftRpm, discGeometry: [{diameterMm, thicknessMm, vented, duct}, …], tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -454,6 +491,7 @@ impl AppliedCalibration {
             "tyreMassKg": self.tyre_mass_kg,
             "tyreConstruction": self.tyre_construction.map(lc_sim::v4::belt::TyreConstruction::as_str),
             "upshiftRpm": self.upshift_rpm,
+            "discGeometry": self.disc_geometry.as_ref().map(|g| [&g.front, &g.rear].map(|d| lc_sim::serde_json::json!({"diameterMm": d.diameter_mm, "thicknessMm": d.thickness_mm, "vented": d.vented, "duct": d.duct}))),
             "tsParity": self.ts_parity,
         })
     }
@@ -927,6 +965,22 @@ pub fn power_scale(car_id: &str) -> Option<f64> {
     }
 }
 
+/// Car `car_id`'s brake discs on V4 (`brakes.discGeometry`, which V3 and the TS physics do not read), where its data
+/// has none (see the module's **Brake discs**).
+#[must_use]
+pub fn disc_geometry(car_id: &str) -> Option<BrakeDiscGeometry> {
+    match physics_model(car_id) {
+        // Solid (the car's own record): 12 in front [analogue: Lola T70 Mk II], 11.9 in rear [analogue: Chaparral 2E],
+        // 5/8 in thick [analogue: Lola T70 Mk II] (the rear's [derived: the T70 analogue's disc thickness, same all
+        // round]); ducted, the duct's air [est, unsourced]
+        "chaparral-2d" | "chaparral-2d-67" => {
+            let disc = |diameter_in: f64| BrakeDiscSize { diameter_mm: diameter_in * 25.4, thickness_mm: 5.0 / 8.0 * 25.4, vented: false, duct: None };
+            Some(BrakeDiscGeometry { front: disc(12.0), rear: disc(11.9) })
+        }
+        _ => None,
+    }
+}
+
 /// Car `car_id`'s V4 auto upshift point (rpm; `gearbox.gears.upshift_rpm`), in place of its config's.
 #[must_use]
 pub fn upshift_rpm(car_id: &str) -> Option<f64> {
@@ -1227,5 +1281,8 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     }
     if let Some(rpm) = upshift_rpm(car_id) {
         config.gearbox.gears.upshift_rpm = rpm;
+    }
+    if let Some(g) = disc_geometry(car_id) {
+        config.brakes.disc_geometry = Some(g);
     }
 }
