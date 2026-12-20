@@ -577,8 +577,8 @@
       "off": "Nécessite la Qualité automatique"
     },
     "driverBody": {
-      "label": "Corps du pilote",
-      "hint": "Dans les vues depuis l’intérieur de la voiture. De l’extérieur, dans les replays et sur la TV piste, le pilote est toujours visible."
+      "label": "Mains du pilote",
+      "hint": "Affiche les mains et les bras du pilote sur le volant dans les vues depuis l’intérieur de la voiture. De l’extérieur, dans les replays et sur la TV piste, le pilote est toujours visible."
     },
     "carMirrors": {
       "label": "Rétroviseurs",

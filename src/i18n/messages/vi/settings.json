@@ -577,8 +577,8 @@
       "off": "Cần bật Chất lượng tự động"
     },
     "driverBody": {
-      "label": "Thân tay đua",
-      "hint": "Trong các góc nhìn từ trong xe. Từ bên ngoài, khi phát lại và trên TV ven đường đua, tay đua luôn hiện ra."
+      "label": "Bàn tay của tay đua",
+      "hint": "Hiển thị bàn tay và cánh tay của tay đua trên vô lăng trong các góc nhìn từ trong xe. Từ bên ngoài, khi phát lại và trên TV ven đường đua, tay đua luôn hiện ra."
     },
     "carMirrors": {
       "label": "Gương xe",

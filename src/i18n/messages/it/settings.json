@@ -577,8 +577,8 @@
       "off": "Richiede la Qualità automatica attiva"
     },
     "driverBody": {
-      "label": "Corpo del pilota",
-      "hint": "Nelle visuali dall’interno dell’auto. Dall’esterno, nei replay e sulla TV a bordo pista il pilota si vede sempre."
+      "label": "Mani del pilota",
+      "hint": "Mostra le mani e le braccia del pilota sul volante nelle visuali dall’interno dell’auto. Dall’esterno, nei replay e sulla TV a bordo pista il pilota si vede sempre."
     },
     "carMirrors": {
       "label": "Specchietti",

@@ -577,8 +577,8 @@
       "off": "Otomatik kalite açık olmalı"
     },
     "driverBody": {
-      "label": "Pilot gövdesi",
-      "hint": "Araç içi görünümlerde. Dışarıdan, tekrarlarda ve Pist Kenarı TV’de pilot her zaman görünür."
+      "label": "Pilot elleri",
+      "hint": "Araç içi görünümlerde pilotun direksiyondaki ellerini ve kollarını gösterir. Dışarıdan, tekrarlarda ve Pist Kenarı TV’de pilot her zaman görünür."
     },
     "carMirrors": {
       "label": "Aynalar",

@@ -577,8 +577,8 @@
       "off": "Benötigt automatische Qualität"
     },
     "driverBody": {
-      "label": "Fahrerkörper",
-      "hint": "In den Ansichten aus dem Auto. Von außen, im Replay und im Trackside-TV ist der Fahrer immer zu sehen."
+      "label": "Fahrerhände",
+      "hint": "Zeigt Hände und Arme des Fahrers am Lenkrad in den Ansichten aus dem Auto. Von außen, im Replay und im Trackside-TV ist der Fahrer immer zu sehen."
     },
     "carMirrors": {
       "label": "Spiegel",

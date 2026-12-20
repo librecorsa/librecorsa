@@ -577,8 +577,8 @@
       "off": "Requiere calidad automática activada"
     },
     "driverBody": {
-      "label": "Cuerpo del piloto",
-      "hint": "En las vistas desde dentro del auto. Desde fuera, en las repeticiones y en la TV de pista, el piloto siempre se ve."
+      "label": "Manos del piloto",
+      "hint": "Muestra las manos y los brazos del piloto en el volante en las vistas desde dentro del auto. Desde fuera, en las repeticiones y en la TV de pista, el piloto siempre se ve."
     },
     "carMirrors": {
       "label": "Retrovisores",

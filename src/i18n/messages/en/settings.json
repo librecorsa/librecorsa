@@ -578,8 +578,8 @@
       "off": "Requires Automatic quality"
     },
     "driverBody": {
-      "label": "Driver body",
-      "hint": "Applies to in-car views only. The driver is always shown in exterior, replay and Trackside TV views."
+      "label": "Driver hands",
+      "hint": "Show the driver's hands and arms on the steering wheel in in-car views. The driver is always shown in exterior, replay and Trackside TV views."
     },
     "carMirrors": {
       "label": "Car mirrors (3D)",
