@@ -6095,6 +6095,22 @@ export class AiOpponentField implements AiRace {
     return this.cars.filter((c) => c.ai !== null && !c.removed).map((c) => c.peer);
   }
 
+  /** Live eligibility flags for each non-player car keyed by standing `driverCode` (`car.label`) */
+  public competitorStates(): ReadonlyMap<string, { inPit: boolean; retired: boolean; offTrack: boolean; hazard: boolean; speedMs: number }> {
+    const out = new Map<string, { inPit: boolean; retired: boolean; offTrack: boolean; hazard: boolean; speedMs: number }>();
+    for (const c of this.cars) {
+      if (c.isPlayer) continue;
+      out.set(c.label, {
+        inPit: c.pitRun !== null || Boolean(c.sim.telemetry.pitLane),
+        retired: c.retired,
+        offTrack: Boolean(c.sim.telemetry.offTrack),
+        hazard: this.hazardNow(c),
+        speedMs: Math.abs(c.sim.vxMs),
+      });
+    }
+    return out;
+  }
+
   /** Time penalties the player serves at the flag (track limits), in seconds */
   public playerPenaltyS = 0;
   public manualStart = false;

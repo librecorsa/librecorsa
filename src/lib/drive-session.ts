@@ -116,7 +116,7 @@ import { cameraFeelFrame, type CameraFeelFrame } from "@/lib/render/camera-feel"
 import { setGamepadEvents } from "@/lib/input/gamepad-events";
 import { DISPLAY_FRAMES_AHEAD, DISPLAY_FRAMES_AHEAD_LOW_LATENCY, displayLeadS, LedPlayer, leadPeers } from "@/lib/render/display-lead";
 import { LapDeltaTracker } from "@/lib/sim/lap-delta";
-import { finalCornerZoneStartS, LEGACY_TRACK_LIMITS, limitsJudged, TrackLimitsMonitor, type TrackLimitsRules } from "@/lib/sim/track-limits";
+import { finalCornerZoneStartS, LEGACY_TRACK_LIMITS, limitsJudged, TrackLimitsMonitor, type TrackLimitsCompetitor, type TrackLimitsRules } from "@/lib/sim/track-limits";
 import { stretchTimeS } from "@/lib/sim/course-limits";
 import { LiveBrakingGuide } from "@/lib/sim/live-braking-guide";
 import { sampleProfile, type BrakingGuide } from "@/lib/sim/speed-profile";
@@ -9455,6 +9455,36 @@ export class DriveSession {
             const here = track.getSampleAtDistance(sNow);
             const waitedS = trackLimitsWaitS;
             trackLimitsWaitS = 0;
+            const standings = raceNow?.standings;
+            let tlCompetitors: TrackLimitsCompetitor[] | undefined;
+            if (standings && standings.length > 0) {
+              const aiStates = aiField?.competitorStates?.() ?? null;
+              const peerList = aiField && !aiStates ? aiField.peers() : latestRemotePeers;
+              const peersById = new Map<string, InterpolatedPeerState>();
+              const peersByCode = new Map<string, InterpolatedPeerState>();
+              for (const p of peerList) {
+                peersById.set(p.peerId, p);
+                peersByCode.set(p.driverCode, p);
+              }
+              tlCompetitors = [];
+              for (let i = 0; i < standings.length; i++) {
+                const s = standings[i];
+                if (s.isPlayer) continue;
+                const ai = aiStates?.get(s.driverCode);
+                const peer = s.peerId ? peersById.get(s.peerId) : peersByCode.get(s.driverCode);
+                const speedMs = ai?.speedMs ?? (peer ? Math.abs(peer.speedKmh) / 3.6 : undefined);
+                tlCompetitors.push({
+                  id: s.peerId ?? s.driverCode,
+                  position: i + 1,
+                  inPit: s.inPit || ai?.inPit || peer?.inPit || undefined,
+                  retired: s.retired || ai?.retired || undefined,
+                  dq: s.dq || undefined,
+                  offTrack: ai?.offTrack ?? peer?.offTrack,
+                  hazard: ai?.hazard ?? peer?.hazard,
+                  speedMs,
+                });
+              }
+            }
             const tlEvent = trackLimits.update({
               nowMs,
               dtS: simDtS + waitedS,
@@ -9473,6 +9503,7 @@ export class DriveSession {
               halfWidthM: here.width / 2,
               deltaS: lapDelta.delta(tl),
               racePosition: raceNow?.position,
+              competitors: tlCompetitors,
               speedMs: fromV4 ? tl.speedMs : physics.vxMs,
               posX: fromV4 ? v4Pos.x : physics.worldPosition.x,
               posZ: fromV4 ? v4Pos.z : physics.worldPosition.z,

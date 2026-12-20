@@ -126,6 +126,11 @@ export interface AiRace {
    * null until measured). Absent: the session's (the line check's lap, or a copy of the car on its autopilot)
    */
   readonly refLapS?: number | null;
+  /**
+   * Live eligibility flags for each non-player car keyed by standing `driverCode` (`car.label`), used by track-limits
+   * illegal-overtake checks so pitting, retired, off-track, or spun/crawling cars are never counted as racing passes.
+   */
+  competitorStates?(): ReadonlyMap<string, { inPit: boolean; retired: boolean; offTrack: boolean; hazard: boolean; speedMs: number }>;
   /** The session has left the race (another race, practice) */
   dispose?(): void;
 }
