@@ -421,9 +421,15 @@ impl WasmSimWorld {
     }
 
     /// A race's start (`SimWorld::start_race`): every car's damage repaired and reseeded from `field_seed` and
-    /// `race_count`, its AI control reset, the contact log cleared.
+    /// `race_count`, its AI control reset, its race lap-1 clock started, the contact log cleared.
     pub fn start_race(&mut self, field_seed: u32, race_count: u32) {
         self.world.start_race(field_seed, race_count);
+    }
+
+    /// Starts lap-1 race timing simultaneously for every spawned car at the current sim clock without resetting
+    /// damage or seeds (`SimWorld::start_race_clock`).
+    pub fn start_race_clock(&mut self) {
+        self.world.start_race_clock();
     }
 
     /// Moves grid place `car_idx`'s car (`SimWorld::place_car`): world m, rad, m/s; its damage, fuel and tyres kept.

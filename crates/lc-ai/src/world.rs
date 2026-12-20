@@ -779,6 +779,22 @@ impl SimWorld {
         }
         self.incident_count = 0;
         *self.pair_touch = [[PairTouch::default(); MAX_GRID_CARS]; MAX_GRID_CARS];
+        self.start_race_clock();
+    }
+
+    /// Starts lap-1 race timing simultaneously for every spawned car at the current sim clock without resetting
+    /// damage, dice seeds, or incident logs (for lights-out green-flag timing).
+    #[allow(clippy::cast_precision_loss)]
+    pub fn start_race_clock(&mut self) {
+        let now_s = self.steps as f64 * FIXED_DT;
+        let track = self.ai.as_deref().map(|f| &f.track);
+        for s in &mut self.slots {
+            let initial_progress = track.map_or(f64::NAN, |t| {
+                let p = t.project(s.vehicle.position.x, s.vehicle.position.z, None);
+                p.s / t.length_m
+            });
+            s.lap.start_race_lap(now_s, initial_progress);
+        }
     }
 
     /// Fixed steps run.
@@ -1076,6 +1092,15 @@ impl SimWorld {
             lane.digest(&mut h);
             for s in &self.slots {
                 s.pit.digest(s.car_index, &mut h);
+            }
+        }
+        // Race-clock state on an AI track, only when race timing is active (preserves all locked digests)
+        if self.ai.is_some() {
+            for s in &self.slots {
+                if s.lap.is_race_clock() {
+                    h.update(u64::from(s.car_index).to_le_bytes());
+                    s.lap.digest_race_clock(&mut h);
+                }
             }
         }
         h.finalize().into()
