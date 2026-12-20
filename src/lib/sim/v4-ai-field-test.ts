@@ -462,6 +462,99 @@ async function fuelFromTs(): Promise<void> {
   check("16. VSC deployed: V4 AI holds station behind slower off-line player with cap_ms > 0, and uncaps on green", capHeld > 0 && capHeld < 20 && capGreen === Infinity, `held=${capHeld} green=${capGreen}`);
 }
 
+// 17. VSC give-back in V4AiField: when the player owes the AI a place back and stays on the racing line lifting
+// slightly, FieldCommand lifts the player-follow cap and commands a clear off-line lateral passing bias away from the
+// player; once returned, normal VSC hold resumes immediately.
+{
+  const { field, link } = rig(1);
+  field.startRace(false);
+  type GiveBackCar = {
+    id: string;
+    code: string;
+    isPlayer: boolean;
+    launched: boolean;
+    startLaneM: number | null;
+    biasM: number;
+    biasTargetM: number;
+    clock: { distM: number; startDistM: number };
+    craft: { passTargetId: string | null };
+    sim: { sMeters: number; vxMs: number; racingLineId: string; teleportToDistance(s: number, v?: number, lat?: number): void };
+    ai: { slot?: number; step(dt: number, inp: object): void } | null;
+  };
+  type GiveBackInside = {
+    phase: string;
+    raceTimeS: number;
+    rollingFormation: boolean;
+    vsc: { _phase: "none" | "deployed" | "ending" };
+    yellowPasses: {
+      owes(code: string): boolean;
+      update(dtS: number, meDistM: number, cars: readonly { code: string; distM: number; exempt: boolean; gone: boolean }[], level: 0 | 1 | 2, active: boolean): unknown[];
+    };
+    cars: GiveBackCar[];
+    planTraffic(dt: number): void;
+  };
+  const f = field as unknown as GiveBackInside;
+  f.phase = "racing";
+  f.raceTimeS = 60;
+  f.rollingFormation = false;
+  for (const c of f.cars) {
+    c.startLaneM = null;
+    c.launched = true;
+    c.clock.startDistM = 0;
+  }
+  const me = f.cars.find((c) => c.isPlayer)!;
+  const ai = f.cars.find((c) => !c.isPlayer)!;
+  const slot = ai.ai!.slot!;
+  const L = track.totalLengthM;
+  let S = 0;
+  for (let s = 0; s < L; s += 10) {
+    if (Math.abs(track.getSampleAtDistance(s).curvature) < 0.001 && Math.abs(track.getSampleAtDistance((s + 40) % L).curvature) < 0.001 && track.getSampleAtDistance(s).width > 11) {
+      S = s;
+      break;
+    }
+  }
+  const dt = 1 / 60;
+  f.vsc._phase = "deployed";
+  // No place owed: stays behind player on racing line
+  me.sim.teleportToDistance((S + 18) % L, 24, 0);
+  ai.sim.teleportToDistance(S, 28, 0);
+  f.planTraffic(dt);
+  ai.ai!.step(dt, {});
+  const biasControl = link.biasM[slot];
+  const passControl = ai.craft.passTargetId;
+
+  // Player owes ai a position back (overtook under VSC)
+  f.yellowPasses.update(dt, 3990, [{ code: ai.code, distM: 4010, exempt: false, gone: false }], 2, true);
+  f.yellowPasses.update(dt, 4015, [{ code: ai.code, distM: 4000, exempt: false, gone: false }], 2, true);
+  let lastBias = 0;
+  let lastCap = 0;
+  for (let i = 0; i < 90; i++) {
+    me.sim.teleportToDistance((S + 18) % L, 24, 0);
+    ai.sim.teleportToDistance(S, 28, lastBias);
+    f.planTraffic(dt);
+    ai.ai!.step(dt, {});
+    lastBias = link.biasM[slot];
+    lastCap = link.capMs[slot];
+  }
+  const passedOk = f.yellowPasses.owes(ai.code) && ai.craft.passTargetId === me.id && Math.abs(lastBias) > 2.8 && lastCap > 26;
+
+  // Once returned, normal VSC hold resumes
+  for (let i = 0; i < 60; i++) {
+    f.yellowPasses.update(dt, 4000, [{ code: ai.code, distM: 4005, exempt: false, gone: false }], 2, true);
+  }
+  me.sim.teleportToDistance((S + 18) % L, 24, 0);
+  ai.sim.teleportToDistance(S, 28, 0);
+  f.planTraffic(dt);
+  ai.ai!.step(dt, {});
+  const resumedOk = !f.yellowPasses.owes(ai.code) && ai.craft.passTargetId === null && link.capMs[slot] < 26;
+
+  check(
+    "17. VSC give-back: V4 AI pulls off-line & lifts cap when owed, holds when not owed, and resumes hold once returned",
+    passControl === null && Math.abs(biasControl) < 0.01 && passedOk && resumedOk,
+    `ctrlPass=${passControl} ctrlBias=${biasControl.toFixed(2)} bias=${lastBias.toFixed(2)} cap=${lastCap.toFixed(2)} passedOk=${passedOk} resumedOk=${resumedOk}`
+  );
+}
+
 void (async () => {
   await fuelFromV4();
   await fuelFromTs();

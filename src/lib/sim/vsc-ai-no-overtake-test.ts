@@ -69,7 +69,14 @@ interface InternalCar {
   pitRun: unknown;
   clock: { distM: number; startDistM: number };
   craft: { passTargetId: string | null; passSide: number; commitSide: number; commitUntilS: number; backOffId: string | null };
+  biasM: number;
+  biasTargetM: number;
   distM: number;
+}
+
+interface InternalYellowPasses {
+  owes(code: string): boolean;
+  update(dtS: number, meDistM: number, cars: readonly { code: string; distM: number; exempt: boolean; gone: boolean }[], level: 0 | 1 | 2, active: boolean): unknown[];
 }
 
 interface InternalField {
@@ -79,10 +86,17 @@ interface InternalField {
   rollingFormation: boolean;
   rollingGreenAtS: number;
   vsc: { _phase: "none" | "deployed" | "ending"; deltaS: number; graceS: number };
+  yellowPasses: InternalYellowPasses;
   planTraffic(dt: number): void;
   updateYellows(dt: number): void;
   updateSlowCars(dt: number): void;
   ownSpeedMs(car: InternalCar, hazard?: boolean): number;
+}
+
+function triggerOwedOrder(f: InternalField, me: InternalCar, owed: InternalCar): void {
+  // Seed judge with owed ahead of player, then advance player ahead under double yellow / VSC
+  f.yellowPasses.update(1 / 60, 3990, [{ code: owed.code, distM: 4010, exempt: false, gone: false }], 2, true);
+  f.yellowPasses.update(1 / 60, 4015, [{ code: owed.code, distM: 4000, exempt: false, gone: false }], 2, true);
 }
 
 function lineAt(s: number, sim: { racingLineId: string }): number {
@@ -513,6 +527,180 @@ function makeV4Rig(nAi: number, pits: "none" | "sent" | "lacking" = "sent") {
     "V4 Green flag: FieldCommand cap_ms returns to uncapped (Infinity)",
     capGreenV4 === Infinity,
     `cap=${capGreenV4}`
+  );
+}
+
+// ============================================================================
+// 7. TS AI: VSC give-back — player owes position while holding the racing line
+// ============================================================================
+{
+  // 7a. Control: player does NOT owe a position and holds normal VSC pace on the racing line -> AI stays behind
+  const { f, me, ais } = makeTsRig(2);
+  const [ai1, ai2] = ais;
+  const vscPace = Math.min(60, f.ownSpeedMs(ai1) * VSC_PACE_SHARE);
+  placeCar(me, STRAIGHT_S, 20, vscPace, 0);
+  placeCar(ai1, STRAIGHT_S, 0, vscPace, 0);
+  placeCar(ai2, STRAIGHT_S, -18, vscPace, 0);
+  f.vsc._phase = "deployed";
+  f.updateYellows(1 / 60);
+  f.planTraffic(1 / 60);
+  check(
+    "TS VSC control (no place owed): AI stays behind player on racing line without initiating pass",
+    !f.yellowPasses.owes(ai1.code) && ai1.craft.passTargetId === null && Math.abs(ai1.biasTargetM) < 0.01,
+    `owes=${f.yellowPasses.owes(ai1.code)} pass=${ai1.craft.passTargetId} biasTarget=${ai1.biasTargetM.toFixed(2)}`
+  );
+
+  // 7b. Player DOES owe ai1 a position back, stays right on the racing line and lifts slightly:
+  //     ai1 commits lateral pass off-line while ai2 (not owed) stays behind ai1
+  triggerOwedOrder(f, me, ai1);
+  placeCar(me, STRAIGHT_S, 18, vscPace - 2, 0);
+  placeCar(ai1, STRAIGHT_S, 0, vscPace, 0);
+  placeCar(ai2, STRAIGHT_S, -16, vscPace, 0);
+  f.planTraffic(1 / 60);
+  check(
+    "TS VSC give-back: owed AI commits off-line pass on player holding racing line while non-owed AI stays behind",
+    f.yellowPasses.owes(ai1.code) &&
+      ai1.craft.passTargetId === me.id &&
+      Math.abs(ai1.biasTargetM) > 2.4 &&
+      ai2.craft.passTargetId === null,
+    `owes=${f.yellowPasses.owes(ai1.code)} pass1=${ai1.craft.passTargetId} biasTarget1=${ai1.biasTargetM.toFixed(2)} pass2=${ai2.craft.passTargetId}`
+  );
+
+  // 7c. Once owed state clears while still behind, normal VSC no-overtaking resumes immediately
+  for (let i = 0; i < 60; i++) {
+    f.yellowPasses.update(1 / 60, 4000, [{ code: ai1.code, distM: 4005, exempt: false, gone: false }], 2, true);
+  }
+  placeCar(me, STRAIGHT_S, 18, vscPace - 2, 0);
+  placeCar(ai1, STRAIGHT_S, 0, vscPace, 0);
+  f.planTraffic(1 / 60);
+  check(
+    "TS VSC give-back cleared: normal VSC no-overtaking resumes immediately once place is no longer owed",
+    !f.yellowPasses.owes(ai1.code) && ai1.craft.passTargetId === null && ai1.craft.commitSide === 0,
+    `owes=${f.yellowPasses.owes(ai1.code)} pass=${ai1.craft.passTargetId} commit=${ai1.craft.commitSide}`
+  );
+}
+
+// ============================================================================
+// 8. TS AI: Live multi-second VSC give-back — player holds racing line & lifts slightly, owed AI pulls out and retakes
+// ============================================================================
+{
+  const { field, f, player, me, ais } = makeTsRig(1);
+  const [ai1] = ais;
+  const vscPace = Math.min(60, f.ownSpeedMs(ai1) * VSC_PACE_SHARE);
+  const yieldSpeed = vscPace - 3.5;
+
+  placeCar(me, STRAIGHT_S, 18, yieldSpeed, 0);
+  placeCar(ai1, STRAIGHT_S, 0, vscPace, 0);
+  f.vsc._phase = "deployed";
+  f.vsc.deltaS = 0.2;
+  triggerOwedOrder(f, me, ai1);
+
+  let maxLatFromLine = 0;
+  let passedPlayer = false;
+  let orderCleared = false;
+  const dt = 1 / 60;
+  for (let i = 0; i < 60 * 12; i++) {
+    const nextS = (me.sim.sMeters + yieldSpeed * dt) % L;
+    player.teleportToDistance(nextS, yieldSpeed, lineAt(nextS, me.sim));
+    field.update(dt);
+    f.vsc._phase = "deployed";
+    const latFromLine = Math.abs(ai1.sim.lateralOffsetM - lineAt(ai1.sim.sMeters, ai1.sim));
+    maxLatFromLine = Math.max(maxLatFromLine, latFromLine);
+    if (ai1.distM > me.distM + 2) passedPlayer = true;
+    if (passedPlayer && !f.yellowPasses.owes(ai1.code)) {
+      orderCleared = true;
+      break;
+    }
+  }
+  check(
+    "TS VSC give-back live physics: owed AI pulls off-line, overtakes player on racing line, and clears give-back order",
+    passedPlayer && orderCleared && maxLatFromLine > 2.2,
+    `passed=${passedPlayer} orderCleared=${orderCleared} maxLatFromLine=${maxLatFromLine.toFixed(2)} aiDist=${ai1.distM.toFixed(1)} meDist=${me.distM.toFixed(1)}`
+  );
+}
+
+// ============================================================================
+// 9. TS AI: Player owing a place back who slows below 70% VSC pace is NOT suppressed in slowedNow
+// ============================================================================
+{
+  const { f, me, ais } = makeTsRig(1);
+  const [ai1] = ais;
+  f.vsc._phase = "deployed";
+  f.vsc.deltaS = 0.0;
+  triggerOwedOrder(f, me, ai1);
+  const own = f.ownSpeedMs(me, true);
+  const vscPace = Math.min(60, own * VSC_PACE_SHARE);
+  const liftSpeed = 0.55 * vscPace;
+
+  for (let i = 0; i < 60 * 4.5; i++) {
+    placeCar(me, STRAIGHT_S, 25, liftSpeed, 0);
+    placeCar(ai1, STRAIGHT_S, 0, liftSpeed + 10, 0);
+    f.updateYellows(1 / 60);
+    f.updateSlowCars(1 / 60);
+  }
+  check(
+    "TS VSC give-back slowedNow: player owing a place back who slows well below VSC pace is not suppressed from slowFlag",
+    me.slowFlag,
+    `slowFlag=${me.slowFlag} slowS=${me.slowS.toFixed(2)}`
+  );
+}
+
+// ============================================================================
+// 10. V4 Field AI: VSC give-back — FieldCommand lifts player-follow cap & commands off-line bias away from player
+// ============================================================================
+{
+  const { f, link, me, ais } = makeV4Rig(1);
+  const [ai1] = ais;
+  const slot = ai1.ai!.slot!;
+  const vscPace = Math.min(60, f.ownSpeedMs(ai1) * VSC_PACE_SHARE);
+
+  // 10a. No place owed: holds behind player on racing line with zero lateral offset
+  placeCar(me, STRAIGHT_S, 18, vscPace - 3, 0);
+  placeCar(ai1, STRAIGHT_S, 0, vscPace, 0);
+  f.vsc._phase = "deployed";
+  f.planTraffic(1 / 60);
+  ai1.ai!.step(1 / 60, {});
+  const capNoOwe = link.capMs[slot];
+  const biasNoOwe = link.biasM[slot];
+  check(
+    "V4 VSC control (no place owed): FieldCommand holds behind player on racing line with ~0 lateral bias",
+    capNoOwe < vscPace - 0.5 && Math.abs(biasNoOwe) < 0.01 && ai1.craft.passTargetId === null,
+    `cap=${capNoOwe.toFixed(2)} bias=${biasNoOwe.toFixed(2)} pass=${ai1.craft.passTargetId}`
+  );
+
+  // 10b. Place IS owed: FieldCommand ramps clear off-line bias away from player and lifts player-follow cap once clear
+  triggerOwedOrder(f, me, ai1);
+  const dt = 1 / 60;
+  let lastCap = 0;
+  let lastBias = 0;
+  for (let i = 0; i < 60 * 1.5; i++) {
+    const aiLat = lineAt(STRAIGHT_S, ai1.sim) + lastBias;
+    placeCar(me, STRAIGHT_S, 18, vscPace - 2, 0);
+    ai1.ai!.teleportToDistance(STRAIGHT_S, vscPace, aiLat);
+    ai1.clock.distM = 4000;
+    f.planTraffic(dt);
+    ai1.ai!.step(dt, {});
+    lastCap = link.capMs[slot];
+    lastBias = link.biasM[slot];
+  }
+  check(
+    "V4 VSC give-back: FieldCommand commands clear off-line bias away from player and lifts player-follow cap to VSC pace",
+    ai1.craft.passTargetId === me.id && Math.abs(lastBias) > 2.8 && lastCap >= vscPace - 0.5,
+    `pass=${ai1.craft.passTargetId} bias=${lastBias.toFixed(2)} cap=${lastCap.toFixed(2)} vscPace=${vscPace.toFixed(2)}`
+  );
+
+  // 10c. Once place is returned (owes becomes false), VSC hold resumes immediately
+  for (let i = 0; i < 60; i++) {
+    f.yellowPasses.update(dt, 4000, [{ code: ai1.code, distM: 4005, exempt: false, gone: false }], 2, true);
+  }
+  placeCar(me, STRAIGHT_S, 18, vscPace - 3, 0);
+  placeCar(ai1, STRAIGHT_S, 0, vscPace, 0);
+  f.planTraffic(dt);
+  ai1.ai!.step(dt, {});
+  check(
+    "V4 VSC give-back cleared: resumes normal VSC hold behind player immediately",
+    !f.yellowPasses.owes(ai1.code) && ai1.craft.passTargetId === null && link.capMs[slot] < vscPace - 0.5,
+    `owes=${f.yellowPasses.owes(ai1.code)} pass=${ai1.craft.passTargetId} cap=${link.capMs[slot].toFixed(2)}`
   );
 }
 

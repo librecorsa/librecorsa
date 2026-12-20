@@ -3292,6 +3292,7 @@ export class AiOpponentField implements AiRace {
 
       let ahead: FieldCar | null = null;
       let aheadGap = Infinity;
+      let aheadExtraLat = 0;
       let attacker: FieldCar | null = null;
       let attackerGap = Infinity;
       let rivalBehindGap = Infinity;
@@ -3383,11 +3384,13 @@ export class AiOpponentField implements AiRace {
         if (ds > 0 && ds < 90 && Math.abs(dLat) < CAR_WID_M + 0.4 + extraLat && ds < aheadGap) {
           ahead = other;
           aheadGap = ds;
+          aheadExtraLat = extraLat;
         }
         // A pass under way: the car being passed stays the one to pass once we are out of its wake, until we are by
         if (craft.passTargetId === other.id && ds > 0 && ds < 90 && ds < aheadGap) {
           ahead = other;
           aheadGap = ds;
+          aheadExtraLat = extraLat;
         }
         // Closing in from behind, not yet alongside. Only a car that is closing: one sitting behind at our speed or
         // dropping back can't strike, and covering it spent the one move on nothing
@@ -3479,9 +3482,13 @@ export class AiOpponentField implements AiRace {
       craft.wasInCorner = inCorner;
       if (craft.commitSide !== 0 && wrapHalf(me.sMeters - craft.commitUntilS, L) > 0) craft.commitSide = 0;
 
-      // Under the VSC or in a yellow no pass is started, but on a car slowed with an obvious problem (B5.12.2.c iv: a
-      // hazard is passed as one, never `ahead`) or off the circuit
-      const noPass = yellow && !(ahead !== null && ((this.rc.problemPass > 0 && this.slowProblem(ahead)) || this.isOffTrack(ahead)));
+      // Under the VSC or in a yellow no pass is started, except on a car slowed with an obvious problem (B5.12.2.c iv: a
+      // hazard is passed as one, never `ahead`), off the circuit, or the player when they owe this car a place back
+      const owedToCar = ahead !== null && ahead.isPlayer && this.yellowPasses.owes(car.code);
+      const noPass =
+        yellow &&
+        !owedToCar &&
+        !(ahead !== null && ((this.rc.problemPass > 0 && this.slowProblem(ahead)) || this.isOffTrack(ahead)));
       if (noPass || (stationHold && stationOn !== null)) {
         // Drop any corner-pass commitment and abort an in-flight overtake on a car holding its place under VSC/yellow,
         // even when side-by-side room (`targetLat !== null`) skips the normal overtaking branch below
@@ -3529,7 +3536,7 @@ export class AiOpponentField implements AiRace {
           minClosing = Math.min(minClosing, -2);
           passSpacing *= 0.85;
         }
-        if (aheadGap < reactGap) {
+        if (aheadGap < reactGap || (owedToCar && aheadGap < 45)) {
           const aLat = ahead.sim.lateralOffsetM;
           // Its wake runs down its line: where it is off its own line, carried onto ours here. The line swings across the
           // road between two cars 15 m apart, and the raw offset pulled the follower off its line through a kink and
@@ -3549,6 +3556,7 @@ export class AiOpponentField implements AiRace {
           if (
             !pilot &&
             !noPass &&
+            !yellow &&
             !corridorNoPass &&
             !anyAlongside &&
             !lapping &&
@@ -3627,6 +3635,7 @@ export class AiOpponentField implements AiRace {
           // passing car ran down the inside a few metres behind and the other car turned in across its nose
           if (craft.commitSide !== 0 && holding && (inCorner || distToCorner <= 10) && aheadGap > 0.5 * CAR_LEN_M) craft.commitSide = 0;
           const feasible =
+            owedToCar ||
             craft.commitSide !== 0 ||
             passFeasible({
               gapM: aheadGap,
@@ -3638,12 +3647,14 @@ export class AiOpponentField implements AiRace {
               brakingShare: clamp(0.35 + 0.3 * Math.max(0, this.aggressionOf(car)) + classStyle.brakingShareAdd, 0.15, 0.85),
               brakeGainM: itsZone - brakingZone,
             });
-          const coolingDown = this.rc.passCooldownS > 0 && craft.passRetryId === ahead.id && this.raceTimeS < craft.passRetryAtS;
+          const coolingDown = !owedToCar && this.rc.passCooldownS > 0 && craft.passRetryId === ahead.id && this.raceTimeS < craft.passRetryAtS;
+          // When retaking a place owed under VSC/yellow, pull off-line cleanly even on a modest lift (or within 25 m)
+          const owedReady = owedToCar && (closing > 0.5 || aheadGap < 25);
           // (the autopilot follows: it makes no pass of its own; tight single-lane corridors hold position)
-          if (!pilot && !noPass && !corridorNoPass && !coolingDown && room >= passSpacing && (closing > minClosing || (holding && closing > minClosing - 2.5)) && feasible) {
+          if (!pilot && !noPass && !corridorNoPass && !coolingDown && room >= passSpacing && (owedReady || closing > minClosing || (holding && closing > minClosing - 2.5)) && feasible) {
             // Use the tow first: stay in the car's wake until close, then pull out with the speed it gave. Out of
             // the wake too early, the passing car lost the tow and never had the speed to get by. Already out (or
-            // alongside), the move is held
+            // alongside), the move is held. When retaking an owed place, pull out right away instead of sitting in the tow
             const noseToTail = aheadGap - CAR_LEN_M;
             // The move across takes time, the gap closing all the while: it starts that much sooner. Started at the
             // pull-out distance alone, the car was still in line when it ran up to the gearbox, and the follow cap took
@@ -3653,10 +3664,12 @@ export class AiOpponentField implements AiRace {
               (this.rc.pullOutBaseM + Math.max(0, closing) * (this.rc.pullOutClosingS + moveS) + (Number.isFinite(distToCorner) ? 6 : 0)) *
               classStyle.pullOutScale;
             const out = Math.abs(me.lateralOffsetM - aLatHere) > CAR_WID_M * 0.75;
-            if (noseToTail > pullOut && !out && !holding) {
+            if (!owedToCar && noseToTail > pullOut && !out && !holding) {
               targetLat = aLatHere;
             } else {
-              targetLat = aLat + side * passSpacing;
+              // Ensure an owed retake clears the player's in-path band and pathCheck's lateral spread cone when room allows
+              const moveSpacing = owedToCar ? Math.min(room, Math.max(passSpacing, alongsideSpace + aheadExtraLat)) : passSpacing;
+              targetLat = aLat + side * moveSpacing;
               craft.passTargetId = ahead.id;
               craft.passSide = side;
               if (!out) biasRate = PULL_OUT_RATE_MS * wetBiasScale;
@@ -3741,7 +3754,7 @@ export class AiOpponentField implements AiRace {
       }
       // Two cars can't take one corner side by side: the one behind on the way in gives the place up and tucks in
       // behind, unless the corner is its own (on the inside, nose at least at the other's middle)
-      if (alongsideAhead && kAbs > 0.006) {
+      if (alongsideAhead && kAbs > 0.006 && !(alongsideAhead.isPlayer && this.yellowPasses.owes(car.code))) {
         const dsA = wrapHalf(alongsideAhead.sim.sMeters - me.sMeters, L);
         const owns = ownsCorner(dsA, me.lateralOffsetM, alongsideAhead.sim.lateralOffsetM, insideSign, CAR_LEN_M);
         // Tuck in behind: drop back by the overlap before the turn-in, not just ease off (1.5 m/s slower took a second
@@ -3960,7 +3973,7 @@ export class AiOpponentField implements AiRace {
       // How far off its line the corner lets this car go before the room for a car alongside or an active inside defence
       // (keeping `cornerReach` at the natural reach ensures a defending car slows appropriately for the tighter inside apex)
       const cornerReach = maxBias;
-      if (car.defending && pos !== null) {
+      if ((car.defending || (owedToCar && craft.passTargetId === ahead?.id)) && pos !== null) {
         maxBias = Math.max(maxBias, Math.min(half * 2, Math.abs(pos - line)));
       }
       // Side by side: the room for the other car may take us past the corner's reach (and costs speed there, below).
@@ -4756,6 +4769,7 @@ export class AiOpponentField implements AiRace {
       this.vscActive &&
       car.isPlayer &&
       !this.player.aiAutopilot &&
+      !this.yellowPasses.hasOrders &&
       damagedGrip(car.damage) >= SLOW_PROBLEM_DAMAGED_GRIP &&
       (this.vsc.status()?.deltaS ?? 0) < 2.0 &&
       !crawling
