@@ -75,7 +75,7 @@ const run = (name: string, body: () => void) => {
 run('layout fingerprint SHA-256 equals abi.rs PINNED_LAYOUT_SHA256', () => {
   const text = layoutFingerprintText();
   const sha = createHash('sha256').update(text, 'utf8').digest('hex');
-  check('sha256', sha === EXPECTED_ABI_SHA256 && sha === '60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9', `${sha} (${text.length} bytes)`);
+  check('sha256', sha === EXPECTED_ABI_SHA256 && sha === '34ca9719a6198fe7dde2fd7bdbbafc40e6a5a0d76599fb842ecd7722be070966', `${sha} (${text.length} bytes)`);
 });
 
 // ---- 2. field round trips

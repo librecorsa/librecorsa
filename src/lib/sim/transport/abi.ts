@@ -46,7 +46,7 @@ export const SAB_FIELD_CMD_OFFSET = 27_456;
 export const SAB_TOTAL_BYTES = 27_648;
 
 /** SHA-256 of `layoutFingerprintText()`, pinned in abi.rs (`PINNED_LAYOUT_SHA256`) */
-export const EXPECTED_ABI_SHA256 = '60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9';
+export const EXPECTED_ABI_SHA256 = '34ca9719a6198fe7dde2fd7bdbbafc40e6a5a0d76599fb842ecd7722be070966';
 
 // ---- field tables
 
@@ -275,7 +275,11 @@ export const HudFrame = defineStruct('HudFrame', 1536, 64, [
   ['lost_recoveries', 1168, 'u32', 1],
   /** Seconds car 0 spent against a barrier above 2 m/s (the TS `WALL_CONTACT_MIN_SPEED_MS`), back to 0 when it is placed */
   ['wall_contact_s', 1172, 'f32', 1],
-  ['_reserved', 1176, 'u8', 360],
+  /** `HUD_TRACK_LIMIT_FLAG` bits: latched wheel-off flags for car 0 */
+  ['track_limit_flags', 1176, 'u32', 1],
+  /** Max signed metres each wheel's inboard edge exceeded track limits [FL, FR, RL, RR] */
+  ['wheel_off_edge_m', 1180, 'f32', 4],
+  ['_reserved', 1196, 'u8', 340],
 ] as const);
 
 export const TrackSectorEntry = defineStruct('TrackSectorEntry', 32, 4, [
@@ -510,6 +514,20 @@ export const CAR_STATUS_FLAG = {
   STUCK: 1 << 6,
   PUNCTURE_ANY: 1 << 7,
   IN_CONTACT: 1 << 8,
+  WHEEL_OFF_FL: 1 << 9,
+  WHEEL_OFF_FR: 1 << 10,
+  WHEEL_OFF_RL: 1 << 11,
+  WHEEL_OFF_RR: 1 << 12,
+  ALL_FOUR_OFF: 1 << 13,
+} as const;
+
+/** `HudFrame.track_limit_flags` (abi.rs `hud_track_limit_flag`) */
+export const HUD_TRACK_LIMIT_FLAG = {
+  WHEEL_OFF_FL: 1 << 0,
+  WHEEL_OFF_FR: 1 << 1,
+  WHEEL_OFF_RL: 1 << 2,
+  WHEEL_OFF_RR: 1 << 3,
+  ALL_FOUR_OFF: 1 << 4,
 } as const;
 
 export const POSE_FLAG = {
