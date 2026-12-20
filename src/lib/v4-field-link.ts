@@ -122,6 +122,8 @@ export class V4FieldLink implements V4FieldPort {
   private readonly wantReleaseSteps = new Uint32Array(MAX_GRID_CARS);
   /** Each grid place's race fuel for V4 (kg; NaN: none asked) */
   private readonly wantFuelKg = new Float64Array(MAX_GRID_CARS).fill(NaN);
+  /** Grid places whose fuel has been reported by a live `FieldFrame` (`cars_live & (1 << i)`) since last reset/set */
+  private readonly hasFieldStatus = new Uint8Array(MAX_GRID_CARS);
   private readonly registered = new Set<number>();
   /** World calls this sim lacks (not sent again) */
   private readonly lacks = new Set<string>();
@@ -393,6 +395,8 @@ export class V4FieldLink implements V4FieldPort {
     this.fieldFrom = Infinity;
     this.carFlags.fill(0);
     this.carPitState.fill(0);
+    this.carFuelKg.fill(0);
+    this.hasFieldStatus.fill(0);
     const drive = play.controller;
     void this.call(drive, "snapshot_restore", [slot]).then(
       () => {
@@ -422,6 +426,7 @@ export class V4FieldLink implements V4FieldPort {
     }
     this.lastFieldSeq = this.fieldSlot.seq;
     this.stats.fieldFrames++;
+    const carsLive = f.get(FieldFrame.f.cars_live);
     const st = (this.statusView ??= new CarStatusEntryView(view.view, base));
     for (let i = 0; i < MAX_GRID_CARS; i++) {
       st.base = f.carOffset(i);
@@ -432,7 +437,10 @@ export class V4FieldLink implements V4FieldPort {
       this.carBestLapS[i] = st.get(CarStatusEntry.f.best_lap_s);
       this.carCurrentLapS[i] = st.get(CarStatusEntry.f.current_lap_s);
       this.carPitState[i] = st.get(CarStatusEntry.f.pit_state);
-      this.carFuelKg[i] = st.get(CarStatusEntry.f.fuel_kg);
+      if ((carsLive & (1 << i)) !== 0) {
+        this.carFuelKg[i] = st.get(CarStatusEntry.f.fuel_kg);
+        this.hasFieldStatus[i] = 1;
+      }
       for (let w = 0; w < 4; w++) this.carTyreWear[i * 4 + w] = st.get(CarStatusEntry.f.tyre_wear, w);
     }
     const total = f.get(FieldFrame.f.incident_total);
@@ -462,6 +470,7 @@ export class V4FieldLink implements V4FieldPort {
     this.disposed = true;
     this.pending.fill(null);
     this.followFrom.fill(-1);
+    this.hasFieldStatus.fill(0);
     const play = this.session();
     if (!play) return;
     for (let slot = 1; slot < MAX_GRID_CARS; slot++) {
@@ -538,7 +547,7 @@ export class V4FieldLink implements V4FieldPort {
     // The hold the race wants it under (the grid's, until the lights), and its fuel (a car put back keeps what it had)
     if (this.pending[slot] === null) {
       this.sendHold(slot);
-      if (this.carFuelKg[slot] > 0 && !Number.isNaN(this.wantFuelKg[slot])) this.wantFuelKg[slot] = this.carFuelKg[slot];
+      if (this.hasFieldStatus[slot] && !Number.isNaN(this.wantFuelKg[slot])) this.wantFuelKg[slot] = this.carFuelKg[slot];
       this.sendFuel(slot);
     }
   }
@@ -584,6 +593,7 @@ export class V4FieldLink implements V4FieldPort {
   setCarFuel(slot: number, kg: number): void {
     if (this.disposed || slot <= 0 || slot >= MAX_GRID_CARS || !(kg >= 0)) return;
     this.wantFuelKg[slot] = kg;
+    this.hasFieldStatus[slot] = 0;
     if (this.spawned[slot] && this.pending[slot] === null) this.sendFuel(slot);
   }
 

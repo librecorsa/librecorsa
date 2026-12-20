@@ -33,6 +33,8 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   const limitAsks: number[] = [];
   /** `tyre_radii_m` asks, kept apart too: every sim here has the call, unless `has` names "!tyre_radii_m" */
   const radiusAsks: number[] = [];
+  /** `set_car_fuel` calls, kept apart to inspect slot, kg, and mode */
+  const fuelCalls: [number, number, number][] = [];
   const warned: string[] = [];
   // A real buffer: the field command is written into it, field frames are published from it
   const view = SimSharedBufferView.create(false);
@@ -56,6 +58,10 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
         limitAsks.push(args[0] as number);
         return has.has(name) ? { applied: true, result: results[name] ?? null } : { applied: false, result: null };
       }
+      if (name === "set_car_fuel") {
+        fuelCalls.push([args[0] as number, args[1] as number, args[2] as number]);
+        return has.has(name) ? { applied: true, result: null } : { applied: false, result: null };
+      }
       // The first number given (a grid place, a line id), else how many arguments
       calls.push(`${name}(${typeof args[0] === "number" ? args[0] : args.length})`);
       if (refuses.has(name)) throw new Error("RuntimeError: memory access out of bounds");
@@ -70,7 +76,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, warned, view, limitAsks, radiusAsks, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
+  return { calls, warned, view, limitAsks, radiusAsks, fuelCalls, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -416,6 +422,68 @@ async function main(): Promise<void> {
     old.link.frame();
     for (let k = 0; k < 3; k++) await settle();
     check("10b. a sim without the calls: its own count, as asked", old.link.snapshotSlots === 140, String(old.link.snapshotSlots));
+  }
+
+  // 11. Zero-fuel respawn sentinel: respawn before any live FieldFrame keeps wantFuelKg; respawn after a live FieldFrame
+  // reporting 0 kg preserves 0 kg; respawn after 12.5 kg preserves 12.5 kg; non-live frames do not clobber fuel status
+  {
+    const FUEL_ALL = new Set([...ALL, "set_car_fuel"]);
+    const { link, view, fuelCalls } = rig(FUEL_ALL);
+    const publishFuel = (carsLive: number, slot: number, fuelKg: number) => {
+      const fSlot = view.backSlot("field");
+      const base = view.fieldOffset(fSlot);
+      new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+      view.view.setUint32(base + FieldFrame.f.cars_live.offset, carsLive, true);
+      const entry = base + FieldFrame.f.cars.offset + slot * CarStatusEntry.size;
+      view.view.setFloat32(entry + CarStatusEntry.f.fuel_kg.offset, fuelKg, true);
+      view.publish("field", fSlot);
+    };
+
+    link.place(3, car(100));
+    link.setCarFuel(3, 50);
+    for (let k = 0; k < 4; k++) await settle();
+    check("11. initial spawn sends configured race fuel", fuelCalls.length === 1 && fuelCalls[0][0] === 3 && fuelCalls[0][1] === 50 && fuelCalls[0][2] === 1, JSON.stringify(fuelCalls));
+
+    // 11a. Respawn BEFORE any FieldFrame arrives keeps wantFuelKg (50), does not overwrite with 0
+    link.place(3, car(200));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11a. respawn before any FieldFrame keeps wantFuelKg (50)", fuelCalls.length === 2 && fuelCalls[1][1] === 50, JSON.stringify(fuelCalls));
+
+    // 11b. A FieldFrame where slot 3 is NOT live (cars_live bit clear) does not mark fuel as reported
+    publishFuel(0, 3, 0);
+    link.frame();
+    link.place(3, car(250));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11b. respawn after non-live FieldFrame still keeps wantFuelKg (50)", fuelCalls.length === 3 && fuelCalls[2][1] === 50, JSON.stringify(fuelCalls));
+
+    // 11c. Respawn AFTER a live FieldFrame reports 0.0 kg preserves 0 kg
+    publishFuel(1 << 3, 3, 0);
+    link.frame();
+    link.place(3, car(300));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11c. respawn after live FieldFrame reporting 0 kg sends set_car_fuel(3, 0, 1)", fuelCalls.length === 4 && fuelCalls[3][0] === 3 && fuelCalls[3][1] === 0 && fuelCalls[3][2] === 1, JSON.stringify(fuelCalls));
+
+    // 11d. Respawn AFTER a live FieldFrame reports 12.5 kg preserves 12.5 kg
+    publishFuel(1 << 3, 3, 12.5);
+    link.frame();
+    link.place(3, car(350));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11d. respawn after live FieldFrame reporting 12.5 kg sends set_car_fuel(3, 12.5, 1)", fuelCalls.length === 5 && fuelCalls[4][0] === 3 && fuelCalls[4][1] === 12.5 && fuelCalls[4][2] === 1, JSON.stringify(fuelCalls));
+
+    // 11e. A subsequent non-live FieldFrame does not clobber the last live 12.5 kg reading
+    publishFuel(0, 3, 0);
+    link.frame();
+    link.place(3, car(400));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11e. non-live FieldFrame does not overwrite reported 12.5 kg", fuelCalls.length === 6 && fuelCalls[5][1] === 12.5, JSON.stringify(fuelCalls));
+
+    // 11f. setCarFuel clears hasFieldStatus so a fresh fuel load is not overwritten before the next live frame
+    link.setCarFuel(3, 40);
+    for (let k = 0; k < 2; k++) await settle();
+    link.place(3, car(450));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11f. respawn after new setCarFuel(40) keeps 40 until next live FieldFrame", fuelCalls.length === 8 && fuelCalls[6][1] === 40 && fuelCalls[7][1] === 40, JSON.stringify(fuelCalls));
+    link.dispose();
   }
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);
