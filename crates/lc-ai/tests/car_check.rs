@@ -19,6 +19,9 @@
 //! circuit takes the page's circuit JSON (`LC_CAR_CHECK_CIRCUIT_JSON=<circuit.json>`), else its laps after the first
 //! run on a drained store.
 //!
+//! Check 12 uses the requested circuit, or the ring only when no circuit was requested. Incomplete laps,
+//! missing braking samples and invalid speed tables fail the check with any partial measurements retained.
+//!
 //! **The reference** (`LC_CAR_CHECK_REF`, optional): what the car is judged against, with the source string printed in
 //! the header; without it the header says `none: parity only` and the reference halves of check 1 are `INFO`.
 //!
@@ -281,7 +284,10 @@ struct Report {
 
 impl Report {
     fn add(&mut self, n: u8, name: impl Into<String>, status: Status, measured: impl Into<String>, bound: impl Into<String>, hint: impl Into<String>) {
-        let l = Line { n, name: name.into(), status, measured: measured.into(), bound: bound.into(), hint: hint.into() };
+        self.record(Line { n, name: name.into(), status, measured: measured.into(), bound: bound.into(), hint: hint.into() });
+    }
+
+    fn record(&mut self, l: Line) {
         let hint = if l.status == Status::Fail || l.status == Status::Skip || l.status == Status::Info { format!(" | {}", l.hint) } else { String::new() };
         println!("{} {:>2} {:<34} {} | bound {}{hint}", l.status.tag(), l.n, l.name, l.measured, l.bound);
         self.lines.push(l);
@@ -1093,6 +1099,95 @@ fn ai_laps(mut w: SimWorld, car: &Car, grip: f64, n: usize, out_laps: usize, own
     out
 }
 
+/// Check 12 uses one run throughout. A partial run can explain a braking deficit, but cannot
+/// certify the requested laps. The braking comparison is independent of check 11's incidents.
+fn lap_braking(
+    laps: &Laps,
+    source: &str,
+    requested: usize,
+    speeds: &[f64],
+    start: f64,
+    temp_pct: f64,
+    read: impl Fn(f64, Option<[f64; 2]>) -> f64,
+) -> Line {
+    let mut line = Line {
+        n: 12,
+        name: "braking read at lap disc temperature".into(),
+        status: Status::Fail,
+        measured: format!("{source}: {}/{requested} laps", laps.laps.len()),
+        bound: format!("≥ −{temp_pct} % (LC_CAR_CHECK_BRAKE_TEMP_PCT)"),
+        hint: "insufficient evidence: complete the requested laps with braking samples and a valid speed table".into(),
+    };
+    if let Some(fault) = &laps.fault {
+        line.measured.push_str(&format!(" ({fault})"));
+    }
+    let Some(d) = laps.brake_discs else {
+        line.measured.push_str("; no braking samples above half pedal");
+        return line;
+    };
+    line.measured.push_str(&format!("; discs braking on {source}: F {:.0} °C, R {:.0} °C (table read at {start:.0} °C)", d[0], d[1]));
+    if !d.iter().all(|t| t.is_finite()) {
+        line.measured.push_str("; invalid disc temperature");
+        return line;
+    }
+    if speeds.is_empty() || !speeds.iter().all(|v| v.is_finite() && *v > 0.0) || speeds.windows(2).any(|w| w[0] >= w[1]) {
+        line.measured.push_str("; missing or invalid speed table");
+        return line;
+    }
+    let mut worst = (0.0, f64::INFINITY);
+    let mut readings = Vec::new();
+    for &v in speeds {
+        let hot = read(v, Some(d));
+        let cold = read(v, None);
+        let ratio = hot / cold;
+        if !ratio.is_finite() || cold <= 0.0 || !cold.is_finite() {
+            line.measured.push_str(&format!("; invalid braking read at {v:.0} m/s"));
+            return line;
+        }
+        readings.push(format!("{v:.0}: {:+.1} %", (ratio - 1.0) * 100.0));
+        if ratio < worst.1 {
+            worst = (v, ratio);
+        }
+    }
+    line.measured = format!("worst {:+.1} % at {:.0} m/s; {}; {}", (worst.1 - 1.0) * 100.0, worst.0, line.measured, readings.join(", "));
+    if laps.fault.is_none() && laps.laps.len() == requested && requested > 0 {
+        line.status = if worst.1 >= 1.0 - temp_pct / 100.0 { Status::Pass } else { Status::Fail };
+        line.hint = "the brakes are short of torque and the pads are cooler on a lap than when the table was read: the plan brakes later than the car can (brakes.maxTorqueNm against the hardware, or the discs' cooling)".into();
+    } else {
+        line.measured.push_str("; incomplete run, diagnostic only");
+    }
+    line
+}
+
+#[test]
+fn lap_braking_needs_complete_laps_from_the_requested_run() {
+    let mut laps = Laps { laps: vec![90.0; 3], brake_discs: Some([290.0, 250.0]), ..Laps::default() };
+    let check = |laps: &Laps, on: &str, speeds: &[f64], ratio: f64| {
+        lap_braking(laps, on, 3, speeds, 380.0, 3.0, |_, discs| if discs.is_some() { ratio } else { 1.0 })
+    };
+    let speeds = &[15.0, 25.0];
+    assert!(check(&laps, "the ring", speeds, 0.97).status == Status::Pass);
+    let deficit = check(&laps, "circuit", speeds, 0.96);
+    assert!(deficit.status == Status::Fail && deficit.hint.contains("short of torque"));
+    assert!(check(&laps, "circuit", &[], 1.0).status == Status::Fail);
+    assert!(check(&laps, "circuit", &[f64::NAN], 1.0).status == Status::Fail);
+    assert!(check(&laps, "circuit", speeds, f64::NAN).status == Status::Fail);
+    let zero_reference = lap_braking(&laps, "circuit", 3, speeds, 380.0, 3.0, |_, _| 0.0);
+    assert!(zero_reference.status == Status::Fail && zero_reference.measured.contains("invalid braking read"));
+    laps.laps.truncate(1);
+    let partial = check(&laps, "circuit", speeds, 0.99);
+    assert!(partial.status == Status::Fail && partial.hint.contains("insufficient evidence"));
+    assert!(partial.measured.contains("circuit: 1/3 laps") && partial.measured.contains("worst -1.0 %"));
+    laps.laps.clear();
+    assert!(check(&laps, "circuit", speeds, 0.96).status == Status::Fail);
+    laps.laps = vec![90.0; 3];
+    laps.brake_discs = None;
+    let dry = check(&laps, "circuit", speeds, 1.0);
+    assert!(dry.status == Status::Fail && dry.measured.contains("no braking samples"));
+    laps.brake_discs = Some([f64::NAN, 300.0]);
+    assert!(check(&laps, "circuit", speeds, 1.0).status == Status::Fail);
+}
+
 /// The circuit given: its AI track, line 1 (`roGt3` where it has it, else `ro`, or `LC_CAR_CHECK_LINE`), its
 /// collider and walls; and the line's plan grip (the circuit's, else the game's).
 fn circuit(spec: &str) -> (SimWorld, f64, String) {
@@ -1376,7 +1471,6 @@ fn car_check() {
     rw.load_ai_line(1, &s_n).expect("ring line");
     rw.load_circuit_json(&ring_json).expect("the ring's circuit JSON");
     let r = ai_laps(rw, &car, PLAN_GRIP, n_laps, 1, own);
-    let mut lap_discs = r.brake_discs.map(|d| (d, "the ring".to_string()));
     let window = {
         let c = &w0.cars()[0].vehicle;
         let t = &c.tyre_by_compound[c.tyre_index].1;
@@ -1400,19 +1494,17 @@ fn car_check() {
     }
 
     // 11. A circuit: the AI alone
-    match circuit_spec.as_deref() {
+    let (brake_laps, source) = match circuit_spec.as_deref() {
         None => {
             rep.add(11, "circuit: AI lone laps", Status::Skip, "skipped: no circuit", "LC_CAR_CHECK_CIRCUIT", "give a circuit's track_data.json, collider and walls to run it");
             if reference.as_ref().is_some_and(|r| r["lap"].is_object()) {
                 rep.add(1, "lap vs reference", Status::Skip, "skipped: no circuit", "a circuit", "the reference lap needs its circuit");
             }
+            (r, "the ring".to_owned())
         }
         Some(spec) => {
             let (cw, grip, name) = circuit(spec);
             let r = ai_laps(cw, &car, grip, n_laps, 0, own);
-            if let Some(d) = r.brake_discs {
-                lap_discs = Some((d, name.clone()));
-            }
             let best = r.laps.iter().copied().fold(f64::INFINITY, f64::min);
             let clean = r.fault.is_none() && r.exits.is_empty() && r.walls.is_empty() && r.spins.is_empty() && r.punctures.is_empty() && r.recoveries == 0;
             let fmt = |v: &[f64]| v.iter().map(|s| format!("{s:.0}")).collect::<Vec<_>>().join(",");
@@ -1451,44 +1543,16 @@ fn car_check() {
                     }
                 }
             }
+            (r, name)
         }
-    }
+    };
 
-    // 12. The table's braking read on discs at the temperature they run at on a lap (check 11's circuit, else the ring)
-    // against the same read at the start temperature, which the table is measured at: brakes that are short of torque
-    // brake less on cooler pads, and the plan then brakes later than the car can
+    // 12. Compare the lap temperatures with the start temperature used to measure the table.
     let temp_pct = env_f("LC_CAR_CHECK_BRAKE_TEMP_PCT", 3.0);
-    let speeds12: Vec<f64> = stored.or(own).map_or_else(Vec::new, |t| t.speeds_ms.to_vec());
-    match lap_discs {
-        Some((d, on)) if !speeds12.is_empty() => {
-            let start = car.cfg["brakes"]["discStartTempC"].as_f64().unwrap_or(380.0);
-            let mut worst = (0.0, f64::INFINITY);
-            let mut sum = Vec::new();
-            for &v in &speeds12 {
-                let r = table_brake_read(&car, v, Some(d)) / table_brake_read(&car, v, None);
-                sum.push(format!("{v:.0}: {:+.1} %", (r - 1.0) * 100.0));
-                if r < worst.1 {
-                    worst = (v, r);
-                }
-            }
-            rep.check(
-                12,
-                "braking read at lap disc temperature",
-                worst.1 >= 1.0 - temp_pct / 100.0,
-                format!(
-                    "worst {:+.1} % at {:.0} m/s; discs braking on {on}: F {:.0} °C, R {:.0} °C (table read at {start:.0} °C); {}",
-                    (worst.1 - 1.0) * 100.0,
-                    worst.0,
-                    d[0],
-                    d[1],
-                    sum.join(", ")
-                ),
-                format!("≥ −{temp_pct} % (LC_CAR_CHECK_BRAKE_TEMP_PCT)"),
-                "the brakes are short of torque and the pads are cooler on a lap than when the table was read: the plan brakes later than the car can (brakes.maxTorqueNm against the hardware, or the discs' cooling)",
-            );
-        }
-        _ => rep.add(12, "braking read at lap disc temperature", Status::Skip, "skipped: no braking on the laps, or no table", "laps that brake", "the ring or circuit laps did not complete"),
-    }
+    // A table estimated for the lap planner cannot certify the stored braking data.
+    let speeds = stored.map_or(&[][..], |t| t.speeds_ms);
+    let start = car.cfg["brakes"]["discStartTempC"].as_f64().unwrap_or(380.0);
+    rep.record(lap_braking(&brake_laps, &source, n_laps, speeds, start, temp_pct, |v, discs| table_brake_read(&car, v, discs)));
 
     let fails = rep.lines.iter().filter(|l| l.status == Status::Fail).count();
     println!("{} checks: {} PASS, {fails} FAIL, {} SKIP, {} INFO", rep.lines.len(), rep.lines.iter().filter(|l| l.status == Status::Pass).count(), rep.lines.iter().filter(|l| l.status == Status::Skip).count(), rep.lines.iter().filter(|l| l.status == Status::Info).count());
