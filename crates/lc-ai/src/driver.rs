@@ -137,6 +137,10 @@ const AI_ABS_V4_TARGET_REAR: f64 = 0.85;
 const AI_ABS_V4_KP: f64 = 0.3;
 const AI_ABS_V4_KI: f64 = 10.0;
 const AI_ABS_V4_FLOOR: f64 = 0.2;
+/// Reference speed (m/s) for V4 AI-ABS plant-gain scheduling: wheel slip rate per unit brake scales as μ / v,
+/// so scaling the PI gain down with speed below this and inversely with pad μ keeps loop gain uniform.
+const AI_ABS_V4_REF_SPEED_MS: f64 = 20.0;
+const AI_ABS_V4_SPEED_GAIN_MIN: f64 = 0.4;
 
 /// The share of its tyres' grip a V4 driver loses before its pace feels it (this model's own; its line guard reads
 /// every bit). Read whole, the 0-3 % a field's tyres move through on a start changed every car's pace, and on a 20-car
@@ -187,9 +191,11 @@ pub fn ai_abs(state: &mut [f64; 4], wheels: &[WheelState; 4], speed: f64, model:
         let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
         if model == PhysicsModel::V4 {
             let lock = if speed > 3.0 && wi.slip_ratio < 0.0 && wi.combined_slip.is_finite() { js::max(lock, wi.combined_slip) } else { lock };
+            let mu = if wi.brake_disc.mu_factor.is_finite() { js::clamp(wi.brake_disc.mu_factor, 0.5, 1.5) } else { 1.0 };
+            let gain = js::clamp(speed / AI_ABS_V4_REF_SPEED_MS, AI_ABS_V4_SPEED_GAIN_MIN, 1.0) / mu;
             let e = js::clamp(lock - if wi.is_front { AI_ABS_V4_TARGET } else { AI_ABS_V4_TARGET_REAR }, -1.0, 1.0);
-            state[i] = js::clamp(state[i] - AI_ABS_V4_KI * e * dt, AI_ABS_V4_FLOOR, 1.0);
-            out[i] = js::clamp(state[i] - AI_ABS_V4_KP * e, AI_ABS_V4_FLOOR, 1.0);
+            state[i] = js::clamp(state[i] - AI_ABS_V4_KI * gain * e * dt, AI_ABS_V4_FLOOR, 1.0);
+            out[i] = js::clamp(state[i] - AI_ABS_V4_KP * gain * e, AI_ABS_V4_FLOOR, 1.0);
         } else {
             state[i] = if lock > ABS_LOCK { js::max(0.25, state[i] - 25.0 * dt) } else { js::min(1.0, state[i] + 8.0 * dt) };
             out[i] = state[i];
@@ -1023,6 +1029,47 @@ mod tests {
         let blocked = [cars[0], CarProjection { s: 4.0, lateral_m: -4.2, speed_ms: 45.0 }];
         let blocked_out = v4_driver.compute_ai_input(&t, v, 0, &blocked, f64::INFINITY, 0.002);
         assert_eq!(blocked_out.steer, v3_out.steer);
+    }
+
+    #[test]
+    fn v4_ai_abs_schedules_pi_gain_with_speed_and_pad_friction_while_v3_stays_unchanged() {
+        use crate::SimWorld;
+        use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
+
+        let mut world = SimWorld::on_flat_ground().with_physics_model(PhysicsModel::V4);
+        world.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 20.0).unwrap();
+        let mut wheels = world.cars()[0].vehicle.wheels.clone();
+        for w in &mut wheels {
+            w.peak_brake_slip_ratio = 0.1;
+            w.slip_ratio = -0.12; // 1.2x peak -> positive lock error
+            w.combined_slip = 1.2;
+            w.brake_disc.mu_factor = 1.0;
+        }
+        // Lower speed reduces V4 PI step so loop gain stays bounded as 1/v grows.
+        let mut s_hi = [1.0; 4];
+        let mut s_lo = [1.0; 4];
+        let out_hi = ai_abs(&mut s_hi, &wheels, 40.0, PhysicsModel::V4, 0.002);
+        let out_lo = ai_abs(&mut s_lo, &wheels, 12.5, PhysicsModel::V4, 0.002);
+        assert!(out_lo[0] > out_hi[0] && s_lo[0] > s_hi[0]);
+
+        // Higher pad friction reduces V4 PI step inversely with mu_factor.
+        let mut wheels_cold = wheels.clone();
+        for w in &mut wheels_cold {
+            w.brake_disc.mu_factor = 0.8;
+        }
+        let mut s_hot = [1.0; 4];
+        let mut s_cold = [1.0; 4];
+        let out_hot = ai_abs(&mut s_hot, &wheels, 20.0, PhysicsModel::V4, 0.002);
+        let out_cold = ai_abs(&mut s_cold, &wheels_cold, 20.0, PhysicsModel::V4, 0.002);
+        assert!(out_hot[0] > out_cold[0] && s_hot[0] > s_cold[0]);
+
+        // V3 bang-bang ignores speed (> 3 m/s) and pad mu_factor completely.
+        let mut v3_a = [1.0; 4];
+        let mut v3_b = [1.0; 4];
+        assert_eq!(
+            ai_abs(&mut v3_a, &wheels, 40.0, PhysicsModel::V3, 0.002),
+            ai_abs(&mut v3_b, &wheels_cold, 12.5, PhysicsModel::V3, 0.002)
+        );
     }
 
     #[test]
