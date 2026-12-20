@@ -1173,15 +1173,6 @@ impl SimWorld {
                 s.pit.digest(s.car_index, &mut h);
             }
         }
-        // Race-clock state on an AI track, only when race timing is active (preserves all locked digests)
-        if self.ai.is_some() {
-            for s in &self.slots {
-                if s.lap.is_race_clock() {
-                    h.update(u64::from(s.car_index).to_le_bytes());
-                    s.lap.digest_race_clock(&mut h);
-                }
-            }
-        }
         // V4 sector timing gates and per-slot sector splits, only when configured (preserves all locked digests)
         if let Some([s2, s3]) = self.sector_gates {
             h.update(s2.to_bits().to_le_bytes());

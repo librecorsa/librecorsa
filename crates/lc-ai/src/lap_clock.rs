@@ -219,15 +219,6 @@ impl LapClock {
         self.awaiting_grid_line
     }
 
-    /// Deterministic hash of race-clock state (only called when race clock is active on an AI track).
-    pub fn digest_race_clock(&self, h: &mut Sha256) {
-        h.update(self.laps.to_le_bytes());
-        h.update(canonical_f64_bits(self.lap_started_s).to_le_bytes());
-        h.update(canonical_f64_bits(self.last_s).to_le_bytes());
-        h.update(canonical_f64_bits(self.best_s).to_le_bytes());
-        h.update([u8::from(self.awaiting_grid_line), u8::from(self.pending_grid_side)]);
-    }
-
     /// Deterministic hash of sector timing state (only called when sector gates are configured).
     pub fn digest_sectors(&self, h: &mut Sha256) {
         h.update(canonical_f64_bits(self.sector_started_s).to_le_bytes());
