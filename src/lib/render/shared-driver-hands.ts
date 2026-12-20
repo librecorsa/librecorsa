@@ -290,8 +290,8 @@ const COARSE_STEP = 2 * DEG;
 /** Anatomical hand-on-rim roll, wrist-bend clamp, skin-delta limit, and forearm pronation/supination twist split */
 const RIM_ROLL_BLEND = 0.65;
 const MAX_RIM_ROLL_RAD = 38 * DEG;
-const MAX_WRIST_BEND_RAD = 54 * DEG;
-const MAX_WRIST_SKIN_DELTA_RAD = 40 * DEG;
+const MAX_WRIST_BEND_RAD = 50 * DEG;
+const MAX_WRIST_SKIN_DELTA_RAD = 34 * DEG;
 const FOREARM_END_TWIST_SHARE = 0.42;
 const MAX_FOREARM_END_TWIST_RAD = 36 * DEG;
 const MAX_FOREARM_TWIST_RAD = 135 * DEG;

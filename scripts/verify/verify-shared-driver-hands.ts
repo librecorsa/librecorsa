@@ -286,6 +286,133 @@ function measureMaxSkinnedKneeFootY(suit: THREE.SkinnedMesh): number {
   return maxY;
 }
 
+const CURLED_FINGERS_L = new Set([
+  "DRV_HAND_Index1", "DRV_HAND_Index2", "DRV_HAND_Index3",
+  "DRV_HAND_Middle1", "DRV_HAND_Middle2", "DRV_HAND_Middle3",
+  "DRV_HAND_Ring1", "DRV_HAND_Ring2", "DRV_HAND_Ring3",
+  "DRV_HAND_Pinkie1", "DRV_HAND_Pinkie2", "DRV_HAND_Pinkie3",
+]);
+const CURLED_FINGERS_R = new Set([
+  "DRV_HAND_Index4", "DRV_HAND_Index5", "DRV_HAND_Index6",
+  "DRV_HAND_Middle4", "DRV_HAND_Middle5", "DRV_HAND_Middle6",
+  "DRV_HAND_Ring4", "DRV_HAND_Ring5", "DRV_HAND_Ring6",
+  "DRV_HAND_Pinkie4", "DRV_HAND_Pinkie5", "DRV_HAND_Pinkie6",
+]);
+const IMR_FINGERS_ALL = new Set([
+  "DRV_HAND_Index1", "DRV_HAND_Index2", "DRV_HAND_Index3",
+  "DRV_HAND_Middle1", "DRV_HAND_Middle2", "DRV_HAND_Middle3",
+  "DRV_HAND_Ring1", "DRV_HAND_Ring2", "DRV_HAND_Ring3",
+  "DRV_HAND_Index4", "DRV_HAND_Index5", "DRV_HAND_Index6",
+  "DRV_HAND_Middle4", "DRV_HAND_Middle5", "DRV_HAND_Middle6",
+  "DRV_HAND_Ring4", "DRV_HAND_Ring5", "DRV_HAND_Ring6",
+]);
+
+interface SkinnedFistMetrics {
+  fistOffsetLMm: THREE.Vector3;
+  fistOffsetRMm: THREE.Vector3;
+  maxFistDistMm: number;
+  maxFistZMm: number;
+  fistLRAsymYMm: number;
+  fingMedDistMm: number;
+}
+
+/**
+ * Evaluates actual skinned `DRV_GLOVES` curled-finger geometry directly against the car's `STEER`
+ * wheel-local grip targets and actual `STEER` mesh vertices at straight-ahead (0°).
+ */
+function measureSkinnedFistToSteer(
+  gloves: THREE.SkinnedMesh,
+  invSteerWorld: THREE.Matrix4,
+  rim: SteerRimMeasurement,
+  steerVertsLocal: readonly THREE.Vector3[] | null
+): SkinnedFistMetrics {
+  const skel = gloves.skeleton;
+  skel.update();
+  const boneMats = skel.bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, skel.boneInverses[i]));
+  const idxL = new Set<number>();
+  const idxR = new Set<number>();
+  const idxImr = new Set<number>();
+  skel.bones.forEach((b, i) => {
+    if (CURLED_FINGERS_L.has(b.name)) idxL.add(i);
+    if (CURLED_FINGERS_R.has(b.name)) idxR.add(i);
+    if (IMR_FINGERS_ALL.has(b.name)) idxImr.add(i);
+  });
+
+  const posAttr = gloves.geometry.getAttribute("position");
+  const jIdxAttr = gloves.geometry.getAttribute("skinIndex");
+  const jWtAttr = gloves.geometry.getAttribute("skinWeight");
+  const sumL = new THREE.Vector3();
+  const sumR = new THREE.Vector3();
+  let nL = 0;
+  let nR = 0;
+  const imrDistsMm: number[] = [];
+  const v = new THREE.Vector3();
+  const tmp = new THREE.Vector3();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const j0 = jIdxAttr.getX(i), j1 = jIdxAttr.getY(i), j2 = jIdxAttr.getZ(i), j3 = jIdxAttr.getW(i);
+    const w0 = jWtAttr.getX(i), w1 = jWtAttr.getY(i), w2 = jWtAttr.getZ(i), w3 = jWtAttr.getW(i);
+    let wL = 0;
+    let wR = 0;
+    let wImr = 0;
+    if (idxL.has(j0)) wL += w0;
+    if (idxL.has(j1)) wL += w1;
+    if (idxL.has(j2)) wL += w2;
+    if (idxL.has(j3)) wL += w3;
+    if (idxR.has(j0)) wR += w0;
+    if (idxR.has(j1)) wR += w1;
+    if (idxR.has(j2)) wR += w2;
+    if (idxR.has(j3)) wR += w3;
+    if (idxImr.has(j0)) wImr += w0;
+    if (idxImr.has(j1)) wImr += w1;
+    if (idxImr.has(j2)) wImr += w2;
+    if (idxImr.has(j3)) wImr += w3;
+    if (wL < 0.5 && wR < 0.5) continue;
+
+    v.set(0, 0, 0);
+    if (w0 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(gloves.bindMatrix).applyMatrix4(boneMats[j0]); v.addScaledVector(tmp, w0); }
+    if (w1 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(gloves.bindMatrix).applyMatrix4(boneMats[j1]); v.addScaledVector(tmp, w1); }
+    if (w2 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(gloves.bindMatrix).applyMatrix4(boneMats[j2]); v.addScaledVector(tmp, w2); }
+    if (w3 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(gloves.bindMatrix).applyMatrix4(boneMats[j3]); v.addScaledVector(tmp, w3); }
+    v.applyMatrix4(invSteerWorld);
+
+    if (wL >= 0.5) {
+      sumL.add(v);
+      nL++;
+    }
+    if (wR >= 0.5) {
+      sumR.add(v);
+      nR++;
+    }
+    if (wImr >= 0.5 && steerVertsLocal && steerVertsLocal.length > 0) {
+      let bestSq = Infinity;
+      for (let k = 0; k < steerVertsLocal.length; k++) {
+        const dSq = v.distanceToSquared(steerVertsLocal[k]);
+        if (dSq < bestSq) bestSq = dSq;
+      }
+      imrDistsMm.push(Math.sqrt(bestSq) * 1000);
+    }
+  }
+
+  const fistL = nL > 0 ? sumL.divideScalar(nL) : new THREE.Vector3();
+  const fistR = nR > 0 ? sumR.divideScalar(nR) : new THREE.Vector3();
+  const gripL = new THREE.Vector3(rim.radiusM, rim.gripY, rim.gripZ);
+  const gripR = new THREE.Vector3(-rim.radiusM, rim.gripY, rim.gripZ);
+  const fistOffsetLMm = fistL.clone().sub(gripL).multiplyScalar(1000);
+  const fistOffsetRMm = fistR.clone().sub(gripR).multiplyScalar(1000);
+  imrDistsMm.sort((a, b) => a - b);
+  const fingMedDistMm = imrDistsMm.length > 0 ? imrDistsMm[Math.floor(imrDistsMm.length / 2)] : 0;
+
+  return {
+    fistOffsetLMm,
+    fistOffsetRMm,
+    maxFistDistMm: Math.max(fistOffsetLMm.length(), fistOffsetRMm.length()),
+    maxFistZMm: Math.max(Math.abs(fistOffsetLMm.z), Math.abs(fistOffsetRMm.z)),
+    fistLRAsymYMm: Math.abs(fistOffsetLMm.y - fistOffsetRMm.y),
+    fingMedDistMm,
+  };
+}
+
 function measurePose(
   frame: THREE.Group,
   hands: SharedDriverHands,
@@ -501,8 +628,12 @@ function runSyntheticSuite(tpl: SharedDriverTemplate): void {
       if (!m.finite) allFinite = false;
     }
 
-    // Check neck clearance below eye/helmet and seated knees/feet below steering wheel
+    // Check skinned fist-to-rim pocket alignment at straight-ahead (0°), neck clearance, and knees/feet below wheel
+    settle(hands, 0);
     frame.updateMatrixWorld(true);
+    const gloves = hands.group.getObjectByName("DRV_GLOVES") as THREE.SkinnedMesh;
+    const invWheelWorld = wheel.matrixWorld.clone().invert();
+    const fist = measureSkinnedFistToSteer(gloves, invWheelWorld, rim, null);
     const neck = hands.group.getObjectByName(tpl.metadata.boneNames.neck)!;
     const neckY = new THREE.Vector3().setFromMatrixPosition(neck.matrixWorld).y;
     const neckClearance = cfg.helmet.y - neckY;
@@ -515,6 +646,11 @@ function runSyntheticSuite(tpl: SharedDriverTemplate): void {
       `synthetic ${cfg.name} grip <= 0.010 m`,
       maxGripErr <= 0.01,
       `maxGripErr=${(maxGripErr * 1000).toFixed(2)} mm`
+    );
+    check(
+      `synthetic ${cfg.name} skinned fist pocket <= 24 mm, |dz| <= 22 mm & L/R dy <= 6 mm`,
+      fist.maxFistDistMm <= 24 && fist.maxFistZMm <= 22 && fist.fistLRAsymYMm <= 6,
+      `fistL=(${fist.fistOffsetLMm.x.toFixed(1)},${fist.fistOffsetLMm.y.toFixed(1)},${fist.fistOffsetLMm.z.toFixed(1)}) mm |fist|=${fist.maxFistDistMm.toFixed(1)} mm dyLR=${fist.fistLRAsymYMm.toFixed(1)} mm`
     );
     check(
       `synthetic ${cfg.name} bone lengths < 1e-4 m`,
@@ -755,6 +891,11 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
     err45Mm: number;
     err90Mm: number;
     maxErrMm: number;
+    fistOffsetLMm: [number, number, number];
+    maxFistDistMm: number;
+    maxFistZMm: number;
+    fistLRAsymYMm: number;
+    fingMedDistMm: number;
     maxEndToHandDeg: number;
     maxWristBendDeg: number;
     minSeamRadiusMm: number;
@@ -869,6 +1010,21 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
       const steerNode = buildNode(steerIdx);
       const rim = measureSteerRim(steerNode);
 
+      // Collect actual STEER mesh vertices in wheel-local space for direct skinned-finger-to-STEER distance checks
+      steerNode.updateMatrixWorld(true);
+      const invSteerNodeRoot = steerNode.matrixWorld.clone().invert();
+      const steerVertsLocal: THREE.Vector3[] = [];
+      steerNode.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const posAttr = mesh.geometry.getAttribute("position");
+        if (!posAttr) return;
+        const toWheel = new THREE.Matrix4().multiplyMatrices(invSteerNodeRoot, mesh.matrixWorld);
+        for (let i = 0; i < posAttr.count; i++) {
+          steerVertsLocal.push(new THREE.Vector3().fromBufferAttribute(posAttr, i).applyMatrix4(toWheel));
+        }
+      });
+
       const frame = new THREE.Group();
       const wheelProxy = new THREE.Group();
       wheelProxy.position.copy(wheelPos);
@@ -895,13 +1051,18 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
       let seamVertCount = 0;
       let maxBoneErr = 0;
       let allFinite = true;
+      let fistMetrics: SkinnedFistMetrics | null = null;
+      const gloves = hands.group.getObjectByName("DRV_GLOVES") as THREE.SkinnedMesh;
+      const invSteerWorld = steerWorld.clone().invert();
 
       for (const deg of testDegs) {
         settle(hands, deg);
         const m = measurePose(frame, hands, tpl, wheelPos, wheelQuat, rim, deg, false);
         const e = Math.max(m.errL, m.errR);
-        if (deg === 0) err0 = Math.max(err0, e);
-        else if (Math.abs(deg) === 45) err45 = Math.max(err45, e);
+        if (deg === 0) {
+          err0 = Math.max(err0, e);
+          fistMetrics = measureSkinnedFistToSteer(gloves, invSteerWorld, rim, steerVertsLocal);
+        } else if (Math.abs(deg) === 45) err45 = Math.max(err45, e);
         else if (Math.abs(deg) === 90) err90 = Math.max(err90, e);
         maxEndToHandDeg = Math.max(maxEndToHandDeg, m.maxEndToHandDeg);
         maxWristBendDeg = Math.max(maxWristBendDeg, m.maxWristBendDeg);
@@ -911,6 +1072,7 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
         if (!m.finite) allFinite = false;
       }
 
+      const fist = fistMetrics!;
       const maxErr = Math.max(err0, err45, err90);
       frame.updateMatrixWorld(true);
       const neck = hands.group.getObjectByName(tpl.metadata.boneNames.neck)!;
@@ -926,6 +1088,11 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
         err45Mm: err45 * 1000,
         err90Mm: err90 * 1000,
         maxErrMm: maxErr * 1000,
+        fistOffsetLMm: [fist.fistOffsetLMm.x, fist.fistOffsetLMm.y, fist.fistOffsetLMm.z],
+        maxFistDistMm: fist.maxFistDistMm,
+        maxFistZMm: fist.maxFistZMm,
+        fistLRAsymYMm: fist.fistLRAsymYMm,
+        fingMedDistMm: fist.fingMedDistMm,
         maxEndToHandDeg,
         maxWristBendDeg,
         minSeamRadiusMm,
@@ -936,6 +1103,10 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
 
       const ok =
         maxErr <= 0.01 &&
+        fist.maxFistDistMm <= 24 &&
+        fist.maxFistZMm <= 22 &&
+        fist.fistLRAsymYMm <= 6 &&
+        fist.fingMedDistMm <= 22 &&
         maxEndToHandDeg <= 70 &&
         maxWristBendDeg <= 70 &&
         seamVertCount === 75 &&
@@ -947,7 +1118,7 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
       check(
         `real-car ${carId}`,
         ok,
-        `grip=${(maxErr * 1000).toFixed(2)} mm E->H=${maxEndToHandDeg.toFixed(1)}° bend=${maxWristBendDeg.toFixed(1)}° seamMin=${minSeamRadiusMm.toFixed(1)} mm(n=${seamVertCount}) kfBelowWheel=${kneeFootBelowMm.toFixed(0)} mm neckBelow=${neckBelowMm.toFixed(0)} mm`
+        `grip=${(maxErr * 1000).toFixed(2)} mm fistL=(${fist.fistOffsetLMm.x.toFixed(1)},${fist.fistOffsetLMm.y.toFixed(1)},${fist.fistOffsetLMm.z.toFixed(1)}) mm |fist|=${fist.maxFistDistMm.toFixed(1)} mm dyLR=${fist.fistLRAsymYMm.toFixed(1)} mm fingMed=${fist.fingMedDistMm.toFixed(1)} mm E->H=${maxEndToHandDeg.toFixed(1)}° bend=${maxWristBendDeg.toFixed(1)}° seamMin=${minSeamRadiusMm.toFixed(1)} mm(n=${seamVertCount}) kfBelowWheel=${kneeFootBelowMm.toFixed(0)} mm`
       );
 
       hands.dispose();
@@ -955,11 +1126,17 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
   }
 
   console.log("\nReal-car shared-driver-hands audit table:");
-  console.log("carId                | grip mm | E->H deg | bend deg | seamMin mm | kfBelow mm | neckBelow mm");
-  console.log("---------------------+---------+----------+----------+------------+------------+-------------");
+  console.log(
+    "carId                | fistL (dx,dy,dz) mm | |fist| | dyLR | fingMed | E->H deg | bend deg | seamMin | kfBelow"
+  );
+  console.log(
+    "---------------------+---------------------+--------+------+---------+----------+----------+---------+--------"
+  );
   for (const r of rows) {
+    const [fx, fy, fz] = r.fistOffsetLMm;
+    const fStr = `(${fx.toFixed(1).padStart(5)},${fy.toFixed(1).padStart(5)},${fz.toFixed(1).padStart(5)})`;
     console.log(
-      `${r.carId.padEnd(20)} | ${r.maxErrMm.toFixed(2).padStart(7)} | ${r.maxEndToHandDeg.toFixed(1).padStart(8)} | ${r.maxWristBendDeg.toFixed(1).padStart(8)} | ${r.minSeamRadiusMm.toFixed(1).padStart(10)} | ${r.kneeFootBelowMm.toFixed(1).padStart(10)} | ${r.neckBelowMm.toFixed(1).padStart(12)}`
+      `${r.carId.padEnd(20)} | ${fStr} | ${r.maxFistDistMm.toFixed(1).padStart(6)} | ${r.fistLRAsymYMm.toFixed(1).padStart(4)} | ${r.fingMedDistMm.toFixed(1).padStart(7)} | ${r.maxEndToHandDeg.toFixed(1).padStart(8)} | ${r.maxWristBendDeg.toFixed(1).padStart(8)} | ${r.minSeamRadiusMm.toFixed(1).padStart(7)} | ${r.kneeFootBelowMm.toFixed(1).padStart(7)}`
     );
   }
 }

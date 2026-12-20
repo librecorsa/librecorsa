@@ -25,8 +25,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kart_driver import Figure, copy_accessor, m2q, q2m
-from port_sketchfab_gt3 import GlbWriter, SourceGlb, local_matrix
+from kart_driver import Figure, copy_accessor, m2q
+from port_sketchfab_gt3 import GlbWriter, SourceGlb
 
 DEFAULT_SRC = '/Users/alpyalay/Documents/GitHub/librecorsa/public/cars/f1-2007/model/f1-2007-honda.glb'
 DEFAULT_OUTS = (
@@ -63,6 +63,24 @@ BONE_NAMES = {
 
 KEEP_ANIMATIONS = ('steer', 'shift_up', 'shift_dw')
 
+# Nominal steering-rim tube radius (m) fitted inside the C-shaped fist pocket of DRV_GLOVES
+TARGET_RIM_TUBE_RADIUS_M = 0.016
+
+FINGER_BONES = {
+    'L': {
+        'f1': ('DRV_HAND_Index1', 'DRV_HAND_Middle1', 'DRV_HAND_Ring1', 'DRV_HAND_Pinkie1'),
+        'f2': ('DRV_HAND_Index2', 'DRV_HAND_Middle2', 'DRV_HAND_Ring2', 'DRV_HAND_Pinkie2'),
+        'f3': ('DRV_HAND_Index3', 'DRV_HAND_Middle3', 'DRV_HAND_Ring3', 'DRV_HAND_Pinkie3'),
+        'thumb': ('DRV_HAND_L_Thumb1', 'DRV_HAND_L_Thumb2', 'DRV_HAND_L_Thumb3'),
+    },
+    'R': {
+        'f1': ('DRV_HAND_Index4', 'DRV_HAND_Middle4', 'DRV_HAND_Ring4', 'DRV_HAND_Pinkie4'),
+        'f2': ('DRV_HAND_Index5', 'DRV_HAND_Middle5', 'DRV_HAND_Ring5', 'DRV_HAND_Pinkie5'),
+        'f3': ('DRV_HAND_Index6', 'DRV_HAND_Middle6', 'DRV_HAND_Ring6', 'DRV_HAND_Pinkie6'),
+        'thumb': ('DRV_HAND_R_Thumb1', 'DRV_HAND_R_Thumb2', 'DRV_HAND_R_Thumb3'),
+    },
+}
+
 
 def _r6(v):
     return [round(float(x), 6) for x in v]
@@ -74,62 +92,152 @@ def _unit(v):
     return v / n
 
 
-def sample_steer_at(src, fig, u=0.5):
-    """Evaluate the DRIVER world rotations and translations at normalized steer clip time u."""
-    anim = next(a for a in src.j['animations'] if a.get('name') == 'steer')
-    R = {i: r.copy() for i, r in fig.R0.items()}
-    t = {i: v.copy() for i, v in fig.t.items()}
-    for ch in anim['channels']:
-        s = anim['samplers'][ch['sampler']]
-        assert s.get('interpolation', 'LINEAR') != 'CUBICSPLINE'
-        times = src.accessor(s['input']).astype(np.float64)
-        vals = src.accessor(s['output']).astype(np.float64)
-        tq = float(np.clip(u, times[0], times[-1]))
-        k = int(np.searchsorted(times, tq, side='right')) - 1
-        k = max(0, min(len(times) - 2, k))
-        dt = float(times[k + 1] - times[k])
-        a = (tq - float(times[k])) / dt if dt > 1e-12 else 0.0
-        node = ch['target']['node']
-        path = ch['target']['path']
-        if path == 'translation':
-            t[node] = (1.0 - a) * vals[k] + a * vals[k + 1]
-        elif path == 'rotation':
-            q0 = vals[k]
-            q1 = vals[k + 1]
-            if float(np.dot(q0, q1)) < 0.0:
-                q1 = -q1
-            q = (1.0 - a) * q0 + a * q1
-            R[node] = q2m(q / np.linalg.norm(q))
-    return fig.worlds(R, t)
-
-
-def collect_steer_local_verts(src, steer_id):
-    """Return (M_steer, verts_in_steer_local) for all mesh primitives under STEER."""
+def skin_gloves_bind_pose(src, fig, WR0, Wt0):
+    """Evaluate skinned world positions and dominant joint names of DRV_GLOVES in bind pose."""
     N = src.j['nodes']
-    M_steer = local_matrix(N[steer_id])
-    inv_steer = np.linalg.inv(M_steer)
-    chunks = []
+    skin = src.j['skins'][0]
+    joints = skin['joints']
+    ibms = src.accessor(skin['inverseBindMatrices']).astype(np.float64).reshape(-1, 4, 4)
+    # glTF stores 4x4 matrices column-major; transpose each into row-major for numpy
+    ibms = np.transpose(ibms, (0, 2, 1))
+    joint_mats = np.empty((len(joints), 4, 4), dtype=np.float64)
+    for k, (j_idx, ibm) in enumerate(zip(joints, ibms)):
+        M = np.eye(4, dtype=np.float64)
+        M[:3, :3] = WR0[j_idx]
+        M[:3, 3] = Wt0[j_idx]
+        joint_mats[k] = M @ ibm
 
-    def walk(node_idx, parent_m):
-        n = N[node_idx]
-        m = parent_m @ local_matrix(n)
-        if 'mesh' in n:
-            for prim in src.j['meshes'][n['mesh']]['primitives']:
-                pos = src.accessor(prim['attributes']['POSITION']).astype(np.float64)
-                hom = np.c_[pos, np.ones(len(pos))]
-                world = (hom @ m.T)[:, :3]
-                local = (np.c_[world, np.ones(len(world))] @ inv_steer.T)[:, :3]
-                chunks.append(local)
-        for c in n.get('children', []):
-            walk(c, m)
+    joint_names = [N[j].get('name', '') for j in joints]
+    gloves_node = fig.by_name['DRV_GLOVES']
+    gloves_mesh = src.j['meshes'][N[gloves_node]['mesh']]
 
-    walk(steer_id, np.eye(4, dtype=np.float64))
-    assert chunks, 'No mesh geometry found under STEER'
-    return M_steer, np.concatenate(chunks, axis=0)
+    world_chunks = []
+    dom_chunks = []
+    for prim in gloves_mesh['primitives']:
+        pos = src.accessor(prim['attributes']['POSITION']).astype(np.float64)
+        ji = src.accessor(prim['attributes']['JOINTS_0']).astype(np.int64)
+        jw = src.accessor(prim['attributes']['WEIGHTS_0']).astype(np.float64)
+        hom = np.c_[pos, np.ones(len(pos))]
+        out = np.zeros((len(pos), 3), dtype=np.float64)
+        for k in range(4):
+            out += jw[:, k:k + 1] * np.einsum('nij,nj->ni', joint_mats[ji[:, k]], hom)[:, :3]
+        world_chunks.append(out)
+        dom_idx = ji[np.arange(len(pos)), np.argmax(jw, axis=1)]
+        dom_chunks.append(np.array([joint_names[i] for i in dom_idx], dtype=object))
+
+    assert world_chunks, 'No skinned primitives found on DRV_GLOVES'
+    return np.concatenate(world_chunks, axis=0), np.concatenate(dom_chunks, axis=0)
+
+
+def fit_hand_fist_pocket(fig, WR0, Wt0, gloves_world, dom_names, side, sign):
+    """Measure the hollow curled-finger grip pocket center and anatomical orthonormal basis
+    (`rimAxisInHand`, `radialInHand`, `columnInHand`) directly from skinned DRV_GLOVES vertices
+    and finger bones in `DRV_RIG_HAND_{side}` local space."""
+    hand_name = BONE_NAMES[f'hand{side}']
+    h_id = fig.by_name[hand_name]
+    hr, ht = WR0[h_id], Wt0[h_id]
+    bones = FINGER_BONES[side]
+    f1, f2, f3 = bones['f1'], bones['f2'], bones['f3']
+
+    def bpos(name):
+        return hr.T @ (Wt0[fig.by_name[name]] - ht)
+
+    p1 = np.array([bpos(n) for n in f1])  # Index, Middle, Ring, Pinkie MCP
+    p2 = np.array([bpos(n) for n in f2])  # Index, Middle, Ring, Pinkie PIP
+    p3 = np.array([bpos(n) for n in f3])  # Index, Middle, Ring, Pinkie DIP
+
+    # 1. rimAxisInHand: finger-stack cylinder axis (Pinkie -> Index averaged across MCP + PIP knuckles)
+    e_rim = _unit((p1[0] - p1[3]) + (p2[0] - p2[3]))
+    ang_p1 = np.degrees(np.arccos(np.clip(float(np.dot(e_rim, _unit(p1[0] - p1[3]))), -1.0, 1.0)))
+    ang_p2 = np.degrees(np.arccos(np.clip(float(np.dot(e_rim, _unit(p2[0] - p2[3]))), -1.0, 1.0)))
+    assert ang_p1 < 6.0 and ang_p2 < 6.0, f'Finger stack axis misaligned on side {side}: {ang_p1:.1f}°/{ang_p2:.1f}°'
+
+    # 2. Preliminary cross-section plane perpendicular to e_rim:
+    #    u0 = wrist-to-knuckles forward (-Y_hand projected perp to e_rim)
+    #    r0 = outward radial from palm toward back of hand (sign * (e_rim x u0))
+    neg_y = np.array([0.0, -1.0, 0.0], dtype=np.float64)
+    u0 = _unit(neg_y - float(np.dot(neg_y, e_rim)) * e_rim)
+    r0 = _unit(sign * np.cross(e_rim, u0))
+    B0 = np.vstack([r0, e_rim, u0])
+
+    v_h = (gloves_world - ht) @ hr
+    v_b = v_h @ B0.T  # (rad, rim, col) in metres
+
+    # 4-finger grip vertical center along e_rim (symmetric between L and R)
+    rim_vals = np.array([float(np.dot(p, e_rim)) for p in np.vstack([p1, p2])])
+    rim_lo = float(min(p1[3] @ e_rim, p2[3] @ e_rim))
+    rim_hi = float(max(p1[0] @ e_rim, p2[0] @ e_rim))
+    rim_center = float(rim_vals.mean())
+
+    # 3. Fit a TARGET_RIM_TUBE_RADIUS_M rim cylinder snugly inside the 3-wall C-curl cavity:
+    #    palm inner wall (+rad/-col), proximal+middle finger wall (+col), distal fingertip wall (-rad)
+    is_palm = (dom_names == hand_name) & (v_b[:, 1] >= rim_lo) & (v_b[:, 1] <= rim_hi + 0.010)
+    is_front = np.isin(dom_names, f1[:3] + f2[:3])
+    is_tip = np.isin(dom_names, f3[:3])
+    p_palm = v_b[is_palm][:, [0, 2]]
+    p_front = v_b[is_front][:, [0, 2]]
+    p_tip = v_b[is_tip][:, [0, 2]]
+    assert len(p_palm) > 0 and len(p_front) > 0 and len(p_tip) > 0, f'Missing C-curl glove vertices on side {side}'
+
+    imr1_b = p1[:3] @ B0.T
+    imr2_b = p2[:3] @ B0.T
+    imr3_b = p3[:3] @ B0.T
+    r_min = float(imr3_b[:, 0].mean()) + 0.006
+    r_max = float(imr1_b[:, 0].mean()) - 0.008
+    c_min = 0.085
+    c_max = float(imr2_b[:, 2].mean()) - 0.008
+
+    r_grid = np.linspace(r_min, r_max, 141)
+    c_grid = np.linspace(c_min, c_max, 141)
+    rr, cc = np.meshgrid(r_grid, c_grid)
+    cand = np.column_stack([rr.ravel(), cc.ravel()])
+
+    d_palm = np.linalg.norm(cand[:, None, :] - p_palm[None, :, :], axis=2).min(axis=1)
+    d_front = np.linalg.norm(cand[:, None, :] - p_front[None, :, :], axis=2).min(axis=1)
+    d_tip = np.linalg.norm(cand[:, None, :] - p_tip[None, :, :], axis=2).min(axis=1)
+    err = np.maximum(
+        np.maximum(np.abs(d_palm - TARGET_RIM_TUBE_RADIUS_M), np.abs(d_front - TARGET_RIM_TUBE_RADIUS_M)),
+        np.abs(d_tip - TARGET_RIM_TUBE_RADIUS_M),
+    )
+    best = int(np.argmin(err))
+    rc, cc_val = float(cand[best, 0]), float(cand[best, 1])
+    w_palm, w_front, w_tip = float(d_palm[best]), float(d_front[best]), float(d_tip[best])
+    assert 0.0135 <= w_palm <= 0.0195 and 0.0135 <= w_front <= 0.0195 and 0.0135 <= w_tip <= 0.0195, (
+        f'Unexpected C-curl pocket walls on side {side}: palm={w_palm * 1e3:.1f}mm '
+        f'front={w_front * 1e3:.1f}mm tip={w_tip * 1e3:.1f}mm'
+    )
+
+    grip_h = rc * r0 + rim_center * e_rim + cc_val * u0
+
+    # 4. columnInHand & radialInHand:
+    #    columnInHand (+steerZ forward) points from the enclosed rim center straight through the
+    #    curled 4-finger centroid (projected perp to e_rim), so the curled fingers wrap cleanly
+    #    around the front (+Z) face of the rim and the palm heel rests on the back/outer side.
+    all4_v_h = v_h[np.isin(dom_names, f1 + f2 + f3)].mean(axis=0)
+    fwd_raw = all4_v_h - grip_h
+    e_col = _unit(fwd_raw - float(np.dot(fwd_raw, e_rim)) * e_rim)
+    e_rad = _unit(sign * np.cross(e_rim, e_col))
+    det = float(np.linalg.det(np.column_stack([sign * e_rad, e_rim, e_col])))
+    assert det > 0.999999, f'Hand basis not right-handed on side {side}: det={det}'
+
+    B = np.vstack([e_rad, e_rim, e_col])
+    f_rel = (B @ (all4_v_h - grip_h)) * 1000.0
+    print(
+        f'Fist pocket {side}: walls=(palm={w_palm * 1e3:.1f}, front={w_front * 1e3:.1f}, tip={w_tip * 1e3:.1f}) mm, '
+        f'stackErr=(MCP={ang_p1:.1f}°, PIP={ang_p2:.1f}°), '
+        f'all4Verts-grip=({f_rel[0]:+.1f}, {f_rel[1]:+.1f}, {f_rel[2]:+.1f}) mm, det={det:+.6f}'
+    )
+
+    return {
+        f'gripInHand{side}': _r6(grip_h),
+        f'rimAxisInHand{side}': _r6(e_rim),
+        f'radialInHand{side}': _r6(e_rad),
+        f'columnInHand{side}': _r6(e_col),
+    }
 
 
 def compute_shared_hands(src, fig):
-    """Compute exact retargeting metadata from bind pose + STEER node + steer clip u=0.5."""
+    """Compute exact retargeting metadata from bind-pose skeleton and skinned DRV_GLOVES fist pocket."""
     N = src.j['nodes']
     by_name = fig.by_name
     WR0, Wt0 = fig.worlds(fig.R0, fig.t)
@@ -158,29 +266,12 @@ def compute_shared_hands(src, fig):
     }
     head_in_chest = _r6(cest_r.T @ (head_t - cest_t))
 
-    # Measure grip points and orthonormal steering basis in each hand's local frame at u = 0.5
-    steer_id = by_name['STEER']
-    M_steer, steer_verts = collect_steer_local_verts(src, steer_id)
-    steer_R = M_steer[:3, :3]
-    steer_R = np.column_stack([_unit(steer_R[:, 0]), _unit(steer_R[:, 1]), _unit(steer_R[:, 2])])
-    max_abs_x = float(np.abs(steer_verts[:, 0]).max())
-
-    WR_mid, Wt_mid = sample_steer_at(src, fig, u=0.5)
+    # Measure hollow fist pocket center and anatomical rim/radial/column basis directly from
+    # skinned DRV_GLOVES vertices and finger bones in each hand's local frame (independent L & R)
+    gloves_world, dom_names = skin_gloves_bind_pose(src, fig, WR0, Wt0)
     grips = {}
     for side, sign in (('L', 1.0), ('R', -1.0)):
-        # Outer lateral handle band around the 9-and-3 straight-ahead grip zone
-        mask = (steer_verts[:, 0] * sign > 0.78 * max_abs_x) & (np.abs(steer_verts[:, 1]) < 0.04)
-        band = steer_verts[mask]
-        assert len(band) > 0, f'No STEER grip vertices found on side {side}'
-        grip_steer = band.mean(axis=0)
-        grip_world = (M_steer @ np.append(grip_steer, 1.0))[:3]
-
-        h_id = by_name[BONE_NAMES[f'hand{side}']]
-        hr, ht = WR_mid[h_id], Wt_mid[h_id]
-        grips[f'gripInHand{side}'] = _r6(hr.T @ (grip_world - ht))
-        grips[f'rimAxisInHand{side}'] = _r6(_unit(hr.T @ steer_R[:, 1]))
-        grips[f'radialInHand{side}'] = _r6(_unit(hr.T @ (steer_R[:, 0] * sign)))
-        grips[f'columnInHand{side}'] = _r6(_unit(hr.T @ steer_R[:, 2]))
+        grips.update(fit_hand_fist_pocket(fig, WR0, Wt0, gloves_world, dom_names, side, sign))
 
     drv_extras = N[fig.root].get('extras', {})
     src_shift = drv_extras.get('shift', {})
