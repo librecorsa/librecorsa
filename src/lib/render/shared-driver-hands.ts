@@ -40,6 +40,14 @@ export interface SharedHandsBoneNames {
   forearmEndR: string;
   handL: string;
   handR: string;
+  legL?: string;
+  legR?: string;
+  shinL?: string;
+  shinR?: string;
+  heelL?: string;
+  heelR?: string;
+  footL?: string;
+  footR?: string;
 }
 
 export interface SharedHandsMetadata {
@@ -226,17 +234,31 @@ export function loadSharedDriverTemplate(): Promise<SharedDriverTemplate | null>
 // ---------------------------------------------------------------------------------------------------------------------
 
 const DEG = Math.PI / 180;
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const NEG_Y_AXIS = new THREE.Vector3(0, -1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const BACK = new THREE.Vector3(0, 0, -1);
+
+/** Default F1 2007 leg bone names (not always present in legacy GLB metadata) */
+const DEFAULT_LEG_BONES = {
+  legL: "DRV_RIG_Leg_L",
+  legR: "DRV_RIG_Leg_R",
+  shinL: "DRV_RIG_Shin_L",
+  shinR: "DRV_RIG_Shin_R",
+  heelL: "DRV_RIG_Hill_L",
+  heelR: "DRV_RIG_Hill_R",
+  footL: "DRV_RIG_Foot_L",
+  footR: "DRV_RIG_Foot_R",
+} as const;
 
 /** Head-pivot vertical offset below the helmet visor/centre so the suit collar sits well below the cockpit eye */
 const HEAD_PIVOT_BELOW_HELMET_M = 0.08;
 /** Minimum vertical clearance between suit neck joint and cockpit helmet/eye centre */
 const MIN_NECK_BELOW_HELMET_M = 0.115;
-/** Maximum upright torso pitch delta from the reclined F1 2007 bind pose */
-const MAX_UPRIGHT_PITCH_RAD = 24 * DEG;
+/** Maximum upright torso/pelvis pitch delta from the reclined F1 2007 bind pose */
+const MAX_UPRIGHT_PITCH_RAD = 32 * DEG;
 /** Ideal shoulder-to-wheel axial distance window (m) */
 const MIN_COMFORT_REACH_Z = 0.24;
 const MAX_COMFORT_REACH_Z = 0.39;
@@ -265,16 +287,26 @@ const REGRIP_S = 0.26;
 const REGRIP_LIFT_M = 0.03;
 const COARSE_STEP = 2 * DEG;
 
-/** Forearm pronation/supination twist split across ForeArm and ForeArm_END */
-const FOREARM_TWIST_SHARE = 0.35;
-const FOREARM_END_TWIST_SHARE = 0.5;
-const MAX_FOREARM_TWIST_RAD = 110 * DEG;
+/** Anatomical hand-on-rim roll, wrist-bend clamp, skin-delta limit, and forearm pronation/supination twist split */
+const RIM_ROLL_BLEND = 0.65;
+const MAX_RIM_ROLL_RAD = 38 * DEG;
+const MAX_WRIST_BEND_RAD = 54 * DEG;
+const MAX_WRIST_SKIN_DELTA_RAD = 40 * DEG;
+const FOREARM_END_TWIST_SHARE = 0.42;
+const MAX_FOREARM_END_TWIST_RAD = 36 * DEG;
+const MAX_FOREARM_TWIST_RAD = 135 * DEG;
 
 // Pre-allocated scratch math objects (single-threaded synchronous `update`, never escape)
 const _v0 = new THREE.Vector3();
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
-const _v3 = new THREE.Vector3();
+const _targetRimDir = new THREE.Vector3();
+const _handMinusY = new THREE.Vector3();
+const _p0 = new THREE.Vector3();
+const _pT = new THREE.Vector3();
+const _bendAxis = new THREE.Vector3();
+const _refN = new THREE.Vector3();
+const _refT = new THREE.Vector3();
 const _shoulder = new THREE.Vector3();
 const _wrist = new THREE.Vector3();
 const _elbow = new THREE.Vector3();
@@ -289,14 +321,16 @@ const _hinge = new THREE.Vector3();
 const _ortho = new THREE.Vector3();
 const _qTurn = new THREE.Quaternion();
 const _qSteer = new THREE.Quaternion();
+const _qHandBase = new THREE.Quaternion();
 const _qHandTarget = new THREE.Quaternion();
+const _qRoll = new THREE.Quaternion();
+const _qBend = new THREE.Quaternion();
 const _qClavFrame = new THREE.Quaternion();
 const _qArmFrame = new THREE.Quaternion();
 const _qForeBase = new THREE.Quaternion();
 const _qForeFrame = new THREE.Quaternion();
 const _qForeEndFrame = new THREE.Quaternion();
 const _qHandNeutral = new THREE.Quaternion();
-const _qDiff = new THREE.Quaternion();
 const _qTwist = new THREE.Quaternion();
 const _qInv = new THREE.Quaternion();
 const _qSwing = new THREE.Quaternion();
@@ -352,18 +386,25 @@ function swingTwistAboutAxis(
   return angle;
 }
 
-/** Extracts the signed twist angle in `[-pi, pi]` of quaternion `q` about unit axis `axis`. */
-function twistAngleAboutAxis(q: THREE.Quaternion, axis: THREE.Vector3): number {
-  const dot = q.x * axis.x + q.y * axis.y + q.z * axis.z;
-  const w = q.w;
-  const len = Math.hypot(dot, w);
-  if (len < 1e-10) return 0;
-  const sinHalf = (w < 0 ? -dot : dot) / len;
-  const cosHalf = (w < 0 ? -w : w) / len;
-  let angle = 2 * Math.atan2(sinHalf, cosHalf);
-  if (angle > Math.PI) angle -= 2 * Math.PI;
-  else if (angle < -Math.PI) angle += 2 * Math.PI;
-  return angle;
+/** Wraps an angle in radians to `(-pi, pi]`. */
+function wrapAngleRad(rad: number): number {
+  let a = (rad + Math.PI) % (2 * Math.PI);
+  if (a <= 0) a += 2 * Math.PI;
+  return a - Math.PI;
+}
+
+/**
+ * Turns a skeleton joint about the driver-frame lateral axis (`+X`, where positive tips forward `+Z` down
+ * and raises `+Y` toward `+Z`), preserving its parent's world frame — matching `kart_driver.py:Figure.turn`.
+ */
+function turnBoneWorldX(node: THREE.Object3D, angleRad: number): void {
+  if (Math.abs(angleRad) < 1e-6 || !node.parent) return;
+  node.parent.updateMatrixWorld(true);
+  const qParent = new THREE.Quaternion().setFromRotationMatrix(node.parent.matrixWorld).normalize();
+  const qParentInv = qParent.clone().invert();
+  const qRx = new THREE.Quaternion().setFromAxisAngle(X_AXIS, angleRad);
+  node.quaternion.premultiply(qParent).premultiply(qRx).premultiply(qParentInv).normalize();
+  node.updateMatrixWorld(true);
 }
 
 /**
@@ -372,6 +413,7 @@ function twistAngleAboutAxis(q: THREE.Quaternion, axis: THREE.Vector3): number {
  *   - `radialInHand -> side * steerX`
  *   - `rimAxisInHand -> steerY`
  *   - `columnInHand -> steerZ`
+ * Guarantees a proper right-handed rotation matrix (`det = +1`).
  */
 function buildHandInSteerQuat(
   side: 1 | -1,
@@ -384,10 +426,13 @@ function buildHandInSteerQuat(
   // Re-orthonormalize via Gram-Schmidt + cross product to guarantee det = +1
   by.addScaledVector(bx, -by.dot(bx)).normalize();
   const bz = new THREE.Vector3().crossVectors(bx, by).normalize();
-  // Ensure bz agrees with authored column vector
+  // Ensure bz agrees with authored column vector while strictly preserving det = +1 (never flip bz alone)
   const colAuth = new THREE.Vector3(column[0], column[1], column[2]);
-  if (bz.dot(colAuth) < 0) bz.negate();
-  // M_hand_to_steer has columns [bx, by, bz]; we want its transpose (inverse) as a quaternion
+  if (bz.dot(colAuth) < 0) {
+    bx.negate();
+    bz.negate();
+  }
+  // M_hand_to_steer has columns [bx, by, bz] with det = +1; its transpose is the inverse rotation
   const m = new THREE.Matrix4().makeBasis(bx, by, bz).transpose();
   return new THREE.Quaternion().setFromRotationMatrix(m).normalize();
 }
@@ -429,6 +474,8 @@ interface ArmIkData {
   foreEndSwing: THREE.Quaternion;
   /** Rest twist angle (rad) of ForeArm_END about `uHandLocal` */
   foreEndTwistRest: number;
+  /** Sign (+1 or -1) aligning `foreEndSwing * uHandLocal` with `uForeLocal` */
+  foreEndTwistSign: number;
   /** Rest local rotation of ForeArm_END */
   foreEndRest: THREE.Quaternion;
   /** Rest local rotation of HAND */
@@ -473,7 +520,8 @@ export function createSharedDriverHands(
   const wheelQuat = capturedPose.quaternion.clone().normalize();
   const rim = options.rim ?? measureSteerRim(options.wheel);
 
-  // Locate required bones
+  // Locate required bones (plus legs for seated cockpit posture)
+  const center = group.getObjectByName(bn.center);
   const hips = group.getObjectByName(bn.hips);
   const chest = group.getObjectByName(bn.chest);
   const neck = group.getObjectByName(bn.neck);
@@ -487,6 +535,14 @@ export function createSharedDriverHands(
   const foreEndR = group.getObjectByName(bn.forearmEndR);
   const handL = group.getObjectByName(bn.handL);
   const handR = group.getObjectByName(bn.handR);
+  const legL = group.getObjectByName(bn.legL ?? DEFAULT_LEG_BONES.legL);
+  const legR = group.getObjectByName(bn.legR ?? DEFAULT_LEG_BONES.legR);
+  const shinL = group.getObjectByName(bn.shinL ?? DEFAULT_LEG_BONES.shinL);
+  const shinR = group.getObjectByName(bn.shinR ?? DEFAULT_LEG_BONES.shinR);
+  const heelL = group.getObjectByName(bn.heelL ?? DEFAULT_LEG_BONES.heelL);
+  const heelR = group.getObjectByName(bn.heelR ?? DEFAULT_LEG_BONES.heelR);
+  const footL = group.getObjectByName(bn.footL ?? DEFAULT_LEG_BONES.footL);
+  const footR = group.getObjectByName(bn.footR ?? DEFAULT_LEG_BONES.footR);
 
   // 2. Capture bind-pose elbow hinge axes in Arm and ForeArm local spaces BEFORE seating/pitching
   group.updateMatrixWorld(true);
@@ -533,6 +589,8 @@ export function createSharedDriverHands(
     const vForeLocal = foreEnd.position.clone().add(hand.position.clone().applyQuaternion(foreEndSwing));
     const foreLen = vForeLocal.length();
     const uForeLocal = vForeLocal.clone().normalize();
+    const uHandInFore = uHandLocal.clone().applyQuaternion(foreEndSwing);
+    const foreEndTwistSign = uHandInFore.dot(uForeLocal) < 0 ? -1 : 1;
 
     const uHingeFore = nBind.clone().applyQuaternion(qFore.clone().invert());
     uHingeFore.addScaledVector(uForeLocal, -uHingeFore.dot(uForeLocal)).normalize();
@@ -550,6 +608,7 @@ export function createSharedDriverHands(
       uHandLocal,
       foreEndSwing,
       foreEndTwistRest,
+      foreEndTwistSign,
       foreEndRest,
       handRestLocal: hand.quaternion.clone(),
     };
@@ -563,22 +622,21 @@ export function createSharedDriverHands(
   const helmet = options.helmet.clone();
   const seatX = helmet.x + THREE.MathUtils.clamp(gripMid.x - helmet.x, -0.03, 0.03);
 
-  // Smoothly pitch Hips + Chest upright for GT / road / classic cockpits where the wheel sits well below the helmet
+  // Smoothly pitch pelvis (Center) + Hips + Chest upright for GT / road / classic cockpits where the wheel sits well
+  // below the helmet. Including Center lowers the hip sockets naturally into the seat and keeps the pelvis crease clean.
   const dropY = gripMid.y - helmet.y;
   const uprightFrac = THREE.MathUtils.clamp((-dropY - 0.14) / 0.14, 0, 1);
   const uprightRad = uprightFrac * MAX_UPRIGHT_PITCH_RAD;
-  if (hips && uprightRad > 1e-4) {
-    hips.quaternion.multiply(_qTurn.setFromAxisAngle(X_AXIS, uprightRad * 0.45));
-  }
-  if (chest && uprightRad > 1e-4) {
-    chest.quaternion.multiply(_qTurn.setFromAxisAngle(X_AXIS, uprightRad * 0.55));
-  }
-  if (neck && uprightRad > 1e-4) {
-    neck.quaternion.multiply(_qTurn.setFromAxisAngle(X_AXIS, -uprightRad * 0.5));
+  group.position.set(0, 0, 0);
+  group.updateMatrixWorld(true);
+  if (uprightRad > 1e-4) {
+    if (center) turnBoneWorldX(center, uprightRad * 0.35);
+    if (hips) turnBoneWorldX(hips, uprightRad * 0.3);
+    if (chest) turnBoneWorldX(chest, uprightRad * 0.35);
+    if (neck) turnBoneWorldX(neck, -uprightRad * 0.65);
   }
 
   // Seat DRIVER so DRV_RIG_Head (via headInChest) aligns below the helmet centre without poking into the eye camera
-  group.position.set(0, 0, 0);
   group.updateMatrixWorld(true);
 
   const headInChest = new THREE.Vector3().fromArray(metadata.headInChest);
@@ -622,6 +680,69 @@ export function createSharedDriverHands(
       }
     }
   }
+
+  // 3b. Pose legs cleanly down to the floor pan / pedals via 2-bone YZ-plane IK (matches kart_driver.py:206-228).
+  // DRV_RIG_Leg_L/R are direct children of DRV_RIG_Center (siblings of DRV_RIG_Hips), so rotating them leaves the
+  // torso/shoulders/arms unchanged while removing the F1 bathtub raised-knee posture from all cockpits.
+  const steerBottomY = Math.min(wheelPos.y, gripMid.y) - rim.radiusM;
+  const poseSeatedLeg = (
+    leg: THREE.Object3D | undefined,
+    shin: THREE.Object3D | undefined,
+    heel: THREE.Object3D | undefined,
+    foot: THREE.Object3D | undefined
+  ) => {
+    if (!leg || !shin || !heel || !foot) return;
+    group.updateMatrixWorld(true);
+    const hipW = new THREE.Vector3().setFromMatrixPosition(leg.matrixWorld);
+    const kneeW = new THREE.Vector3().setFromMatrixPosition(shin.matrixWorld);
+    const heelW = new THREE.Vector3().setFromMatrixPosition(heel.matrixWorld);
+
+    const aLen = Math.hypot(kneeW.y - hipW.y, kneeW.z - hipW.z);
+    const bLen = Math.hypot(heelW.y - kneeW.y, heelW.z - kneeW.z);
+    if (aLen < 1e-4 || bLen < 1e-4) return;
+
+    // Heel sits down on the floor pan ahead of the seat; knees stay well beneath the steering wheel rim and column.
+    const heelDrop = THREE.MathUtils.lerp(0.24, 0.34, uprightFrac);
+    const heelFwd = THREE.MathUtils.lerp(0.7, 0.62, uprightFrac);
+    const targetHeelY = Math.min(hipW.y - heelDrop, steerBottomY - 0.34);
+    const targetHeelZ = hipW.z + heelFwd;
+
+    const dy = targetHeelY - hipW.y;
+    const dz = targetHeelZ - hipW.z;
+    const d = THREE.MathUtils.clamp(Math.hypot(dy, dz), Math.abs(aLen - bLen) + 0.02, 0.992 * (aLen + bLen));
+    const cosBend = THREE.MathUtils.clamp((aLen * aLen + d * d - bLen * bLen) / (2 * aLen * d), -1, 1);
+    let thighElev = Math.atan2(dy, dz) + Math.acos(cosBend);
+
+    // Enforce generous knee joint clearance below the steering wheel bottom (accounts for ~65 mm thigh/knee suit radius)
+    const maxKneeJointY = Math.min(hipW.y - 0.03, steerBottomY - 0.16);
+    const maxThighElev = Math.asin(THREE.MathUtils.clamp((maxKneeJointY - hipW.y) / aLen, -0.85, 0.45));
+    if (thighElev > maxThighElev) thighElev = maxThighElev;
+
+    const kneeNewY = hipW.y + aLen * Math.sin(thighElev);
+    const kneeNewZ = hipW.z + aLen * Math.cos(thighElev);
+    let shinElev = Math.atan2(targetHeelY - kneeNewY, targetHeelZ - kneeNewZ);
+    // Keep shins angling downward toward the floor pan
+    const maxShinElev = -20 * DEG;
+    if (shinElev > maxShinElev) shinElev = maxShinElev;
+
+    const curThighElev = Math.atan2(kneeW.y - hipW.y, kneeW.z - hipW.z);
+    const curShinElev = Math.atan2(heelW.y - kneeW.y, heelW.z - kneeW.z);
+    const dLeg = wrapAngleRad(curThighElev - thighElev);
+    const dShin = wrapAngleRad(curShinElev - dLeg - shinElev);
+
+    turnBoneWorldX(leg, dLeg);
+    turnBoneWorldX(shin, dShin);
+
+    group.updateMatrixWorld(true);
+    const heelAfter = new THREE.Vector3().setFromMatrixPosition(heel.matrixWorld);
+    const footAfter = new THREE.Vector3().setFromMatrixPosition(foot.matrixWorld);
+    const curFootElev = Math.atan2(footAfter.y - heelAfter.y, footAfter.z - heelAfter.z);
+    const targetFootElev = THREE.MathUtils.lerp(22 * DEG, 14 * DEG, uprightFrac);
+    turnBoneWorldX(heel, wrapAngleRad(curFootElev - targetFootElev));
+  };
+  poseSeatedLeg(legL, shinL, heelL, footL);
+  poseSeatedLeg(legR, shinR, heelR, footR);
+  group.updateMatrixWorld(true);
 
   // 4. Freeze fitted chest/clavicle reference frames and assemble per-arm IK structures
   const chestQuatFrame = new THREE.Quaternion();
@@ -676,6 +797,7 @@ export function createSharedDriverHands(
       uHandLocal: bind.uHandLocal,
       foreEndSwing: bind.foreEndSwing,
       foreEndTwistRest: bind.foreEndTwistRest,
+      foreEndTwistSign: bind.foreEndTwistSign,
       foreEndRest: bind.foreEndRest,
       handRestLocal: bind.handRestLocal,
       gripInHand,
@@ -720,21 +842,8 @@ export function createSharedDriverHands(
   let lastGear: number | null = null;
 
   // 6. Analytical 2-bone IK solver for one arm (zero allocations)
-  const solveArm = (a: ArmIkData, handRad: number, liftM: number) => {
+  const solveArmChain = (a: ArmIkData, handRad: number) => {
     const side = a.side;
-    const c = Math.cos(handRad);
-    const s = Math.sin(handRad);
-
-    // Target 3D grip centre on the steering rim in `frame` space
-    const gx = side * rim.radiusM;
-    const gy = rim.gripY;
-    const gz = rim.gripZ - liftM;
-    _grip.set(gx * c - gy * s, gx * s + gy * c, gz).applyQuaternion(wheelQuat).add(wheelPos);
-
-    // Target hand orientation in `frame` space: wheelQuat * rotZ(handRad) * handInSteer
-    _qSteer.copy(wheelQuat).multiply(_qTurn.setFromAxisAngle(Z_AXIS, handRad));
-    _qHandTarget.copy(_qSteer).multiply(a.handInSteer);
-
     // Target wrist joint position: gripPos - R(targetHandQuat) * gripInHand
     _v0.copy(a.gripInHand).applyQuaternion(_qHandTarget);
     _wrist.copy(_grip).sub(_v0);
@@ -765,8 +874,7 @@ export function createSharedDriverHands(
       _qClavFrame.copy(a.clavRestFrame);
     }
 
-    // Apply clavicle local rotation and compute updated shoulder joint position in `frame`
-    a.clavicle.quaternion.copy(chestQuatFrameInv).multiply(_qClavFrame);
+    // Updated shoulder joint position in `frame`
     _shoulder.copy(a.arm.position).applyQuaternion(_qClavFrame).add(a.clavPosFrame);
 
     // Clamp shoulder-to-wrist reach cleanly within physical arm bounds
@@ -826,42 +934,135 @@ export function createSharedDriverHands(
     _dUpper.subVectors(_elbow, _shoulder).normalize();
     _dFore.subVectors(_wrist, _elbow).normalize();
     _hinge.crossVectors(_pole, _chord).normalize();
+  };
 
-    // Upper arm orientation in `frame` -> local quaternion
+  /**
+   * Computes an anatomically natural hand orientation on the steering rim:
+   *  1. Keeps `rimAxisInHand` aligned with `_targetRimDir` (the wheel tangent at the grip point) and rolls smoothly
+   *     around `_targetRimDir` to align the palm (`hand -Y`) with the incoming forearm `_dFore` (clamped so the
+   *     thumb stays on the front/inside of the rim and the palm never inverts).
+   *  2. Applies a minimal swing toward `_dFore` if residual anatomical wrist bend still exceeds `MAX_WRIST_BEND_RAD`
+   *     (e.g., underhand 6-o'clock grip), matching how a real driver's hand pivots slightly across the rim.
+   */
+  const refineHandTarget = () => {
+    // 1. Optimal roll around `_targetRimDir` from `_qHandBase` toward `_dFore`, weighted by sin(angle(fore, rim))
+    //    so near-parallel straight-ahead grips stay faithfully aligned with `columnDir` without sideways thumb roll.
+    _handMinusY.copy(NEG_Y_AXIS).applyQuaternion(_qHandBase);
+    _p0.copy(_handMinusY).addScaledVector(_targetRimDir, -_handMinusY.dot(_targetRimDir));
+    _pT.copy(_dFore).addScaledVector(_targetRimDir, -_dFore.dot(_targetRimDir));
+    const p0LenSq = _p0.lengthSq();
+    const pTLenSq = _pT.lengthSq();
+    if (p0LenSq > 1e-6 && pTLenSq > 1e-6) {
+      const pTLen = Math.sqrt(pTLenSq);
+      _p0.divideScalar(Math.sqrt(p0LenSq));
+      _pT.divideScalar(pTLen);
+      _v0.crossVectors(_p0, _pT);
+      const phiFore = Math.atan2(_targetRimDir.dot(_v0), _p0.dot(_pT));
+      const rollWeight = RIM_ROLL_BLEND * THREE.MathUtils.clamp(pTLen, 0, 1);
+      const phi = THREE.MathUtils.clamp(phiFore * rollWeight, -MAX_RIM_ROLL_RAD, MAX_RIM_ROLL_RAD);
+      _qRoll.setFromAxisAngle(_targetRimDir, phi);
+      _qHandTarget.copy(_qRoll).multiply(_qHandBase);
+    } else {
+      _qHandTarget.copy(_qHandBase);
+    }
+
+    // 2. Clamp residual anatomical wrist bend `angle(foreDir, hand -Y)` cleanly within physiological limits
+    _handMinusY.copy(NEG_Y_AXIS).applyQuaternion(_qHandTarget).normalize();
+    const bendCos = THREE.MathUtils.clamp(_handMinusY.dot(_dFore), -1, 1);
+    const bendAngle = Math.acos(bendCos);
+    if (bendAngle > MAX_WRIST_BEND_RAD) {
+      _bendAxis.crossVectors(_handMinusY, _dFore);
+      const axisLenSq = _bendAxis.lengthSq();
+      if (axisLenSq > 1e-8) {
+        _bendAxis.divideScalar(Math.sqrt(axisLenSq));
+        _qBend.setFromAxisAngle(_bendAxis, bendAngle - MAX_WRIST_BEND_RAD);
+        _qHandTarget.premultiply(_qBend);
+      }
+    }
+    _qHandTarget.normalize();
+  };
+
+  const solveForearmTwist = (a: ArmIkData) => {
+    // Upper arm orientation in `frame`
     _ortho.crossVectors(_dUpper, _hinge).normalize();
     quatFromBasis(_dUpper, _hinge, _ortho, _qArmFrame).multiply(a.armBasisInv);
-    a.arm.quaternion.copy(_qClavFrame).invert().multiply(_qArmFrame);
 
     // Untwisted forearm orientation in `frame`
     _ortho.crossVectors(_dFore, _hinge).normalize();
     quatFromBasis(_dFore, _hinge, _ortho, _qForeBase).multiply(a.foreBasisInv);
 
-    // Distribute forearm pronation/supination twist across ForeArm and ForeArm_END without moving the wrist
+    // True forearm pronation/supination twist about `_dFore` via projected knuckle/dorsal reference vector
+    // (immune to large wrist flexion angles where quaternion-axis dot product collapses).
     _qHandNeutral.copy(_qForeBase).multiply(a.foreEndRest).multiply(a.handRestLocal);
-    _qDiff
-      .copy(_qForeBase)
-      .invert()
-      .multiply(_qHandTarget)
-      .multiply(_qInv.copy(_qHandNeutral).invert())
-      .multiply(_qForeBase);
-    const totalTwist = THREE.MathUtils.clamp(
-      twistAngleAboutAxis(_qDiff, a.uForeLocal),
-      -MAX_FOREARM_TWIST_RAD,
-      MAX_FOREARM_TWIST_RAD
-    );
+    _refN.copy(X_AXIS).applyQuaternion(_qHandNeutral);
+    _refN.addScaledVector(_dFore, -_refN.dot(_dFore));
+    _refT.copy(X_AXIS).applyQuaternion(_qHandTarget);
+    _refT.addScaledVector(_dFore, -_refT.dot(_dFore));
 
-    const foreTwist = totalTwist * FOREARM_TWIST_SHARE;
-    const endTwist = totalTwist * FOREARM_END_TWIST_SHARE;
+    let totalTwist = 0;
+    if (_refN.lengthSq() > 1e-6 && _refT.lengthSq() > 1e-6) {
+      _refN.normalize();
+      _refT.normalize();
+      _v0.crossVectors(_refN, _refT);
+      totalTwist = THREE.MathUtils.clamp(
+        Math.atan2(_dFore.dot(_v0), _refN.dot(_refT)),
+        -MAX_FOREARM_TWIST_RAD,
+        MAX_FOREARM_TWIST_RAD
+      );
+    }
+
+    const endTwist = THREE.MathUtils.clamp(
+      totalTwist * FOREARM_END_TWIST_SHARE,
+      -MAX_FOREARM_END_TWIST_RAD,
+      MAX_FOREARM_END_TWIST_RAD
+    );
+    const foreTwist = totalTwist - endTwist;
 
     _qForeFrame.copy(_qForeBase).multiply(_qTwist.setFromAxisAngle(a.uForeLocal, foreTwist));
-    a.foreArm.quaternion.copy(_qArmFrame).invert().multiply(_qForeFrame);
-
     a.foreArmEnd.quaternion
       .copy(a.foreEndSwing)
-      .multiply(_qTwist.setFromAxisAngle(a.uHandLocal, a.foreEndTwistRest + endTwist));
-
-    // Exact hand local quaternion locking palm orientation to the steering wheel rim
+      .multiply(_qTwist.setFromAxisAngle(a.uHandLocal, a.foreEndTwistRest + endTwist * a.foreEndTwistSign));
     _qForeEndFrame.copy(_qForeFrame).multiply(a.foreArmEnd.quaternion);
+    // Zero-pinch bind-pose hand orientation at the current twisted forearm pose
+    _qHandNeutral.copy(_qForeEndFrame).multiply(a.handRestLocal);
+  };
+
+  const solveArm = (a: ArmIkData, handRad: number, liftM: number) => {
+    const side = a.side;
+    const c = Math.cos(handRad);
+    const s = Math.sin(handRad);
+
+    // Target 3D grip centre on the steering rim in `frame` space
+    const gx = side * rim.radiusM;
+    const gy = rim.gripY;
+    const gz = rim.gripZ - liftM;
+    _grip.set(gx * c - gy * s, gx * s + gy * c, gz).applyQuaternion(wheelQuat).add(wheelPos);
+
+    // Rest hand-on-rim orientation and rim tangent direction in `frame` space
+    _qSteer.copy(wheelQuat).multiply(_qTurn.setFromAxisAngle(Z_AXIS, handRad));
+    _qHandBase.copy(_qSteer).multiply(a.handInSteer);
+    _targetRimDir.copy(Y_AXIS).applyQuaternion(_qSteer).normalize();
+
+    // Three lightweight zero-alloc fixed-point iterations coupling wrist pose, forearm direction, and LBS wrist-seam
+    // twist limit, followed by a final IK pass so the palm stays dead-on `_grip` (`0.00 mm` grip error).
+    _qHandTarget.copy(_qHandBase);
+    for (let iter = 0; iter < 3; iter++) {
+      solveArmChain(a, handRad);
+      refineHandTarget();
+      solveForearmTwist(a);
+      // Keep hand rotation within physiological LBS wrist-seam range of the bind pose (prevents glove cuff pinch)
+      const skinDelta = _qHandNeutral.angleTo(_qHandTarget);
+      if (skinDelta > MAX_WRIST_SKIN_DELTA_RAD) {
+        _qHandTarget.slerp(_qHandNeutral, 1 - MAX_WRIST_SKIN_DELTA_RAD / skinDelta).normalize();
+      }
+    }
+    solveArmChain(a, handRad);
+    solveForearmTwist(a);
+
+    // Apply clavicle, upper arm, forearm, and hand local quaternions
+    a.clavicle.quaternion.copy(chestQuatFrameInv).multiply(_qClavFrame);
+    a.arm.quaternion.copy(_qClavFrame).invert().multiply(_qArmFrame);
+    a.foreArm.quaternion.copy(_qArmFrame).invert().multiply(_qForeFrame);
     a.hand.quaternion.copy(_qForeEndFrame).invert().multiply(_qHandTarget);
   };
 

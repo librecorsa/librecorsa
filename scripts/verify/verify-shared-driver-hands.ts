@@ -183,7 +183,107 @@ interface RigMetrics {
   errL: number;
   errR: number;
   boneLenErr: number;
+  maxEndToHandDeg: number;
+  maxWristBendDeg: number;
+  minSeamRadiusMm: number;
+  seamVertCount: number;
   finite: boolean;
+}
+
+/**
+ * Computes minimum 3D distance from the wrist-seam centroid across the 75 shared glove wrist-cuff vertices
+ * (`w(ForeArm_END) > 0.15 && w(HAND) > 0.15`) skinned with `DRV_GLOVES` bind matrices and bone weights.
+ */
+function measureWristSeamMinRadiusMm(
+  gloves: THREE.SkinnedMesh,
+  endBoneName: string,
+  handBoneName: string
+): { count: number; minRMm: number } {
+  const skel = gloves.skeleton;
+  skel.update();
+  const endIdx = skel.bones.findIndex((b) => b.name === endBoneName);
+  const handIdx = skel.bones.findIndex((b) => b.name === handBoneName);
+  if (endIdx < 0 || handIdx < 0) return { count: 0, minRMm: 0 };
+
+  const posAttr = gloves.geometry.getAttribute("position");
+  const jIdxAttr = gloves.geometry.getAttribute("skinIndex");
+  const jWtAttr = gloves.geometry.getAttribute("skinWeight");
+  const boneMats = skel.bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, skel.boneInverses[i]));
+
+  const verts: THREE.Vector3[] = [];
+  const v = new THREE.Vector3();
+  const tmp = new THREE.Vector3();
+  for (let i = 0; i < posAttr.count; i++) {
+    const j0 = jIdxAttr.getX(i), j1 = jIdxAttr.getY(i), j2 = jIdxAttr.getZ(i), j3 = jIdxAttr.getW(i);
+    const w0 = jWtAttr.getX(i), w1 = jWtAttr.getY(i), w2 = jWtAttr.getZ(i), w3 = jWtAttr.getW(i);
+    let wEnd = 0;
+    let wHand = 0;
+    if (j0 === endIdx) wEnd += w0;
+    if (j1 === endIdx) wEnd += w1;
+    if (j2 === endIdx) wEnd += w2;
+    if (j3 === endIdx) wEnd += w3;
+    if (j0 === handIdx) wHand += w0;
+    if (j1 === handIdx) wHand += w1;
+    if (j2 === handIdx) wHand += w2;
+    if (j3 === handIdx) wHand += w3;
+    if (wEnd > 0.15 && wHand > 0.15) {
+      v.set(0, 0, 0);
+      if (w0 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(gloves.bindMatrix).applyMatrix4(boneMats[j0]); v.addScaledVector(tmp, w0); }
+      if (w1 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(gloves.bindMatrix).applyMatrix4(boneMats[j1]); v.addScaledVector(tmp, w1); }
+      if (w2 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(gloves.bindMatrix).applyMatrix4(boneMats[j2]); v.addScaledVector(tmp, w2); }
+      if (w3 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(gloves.bindMatrix).applyMatrix4(boneMats[j3]); v.addScaledVector(tmp, w3); }
+      verts.push(v.clone());
+    }
+  }
+  if (verts.length === 0) return { count: 0, minRMm: 0 };
+  const centroid = new THREE.Vector3();
+  for (const p of verts) centroid.add(p);
+  centroid.divideScalar(verts.length);
+  let minR = Infinity;
+  for (const p of verts) {
+    const r = p.distanceTo(centroid);
+    if (r < minR) minR = r;
+  }
+  return { count: verts.length, minRMm: minR * 1000 };
+}
+
+/**
+ * Computes maximum skinned world `Y` across all `DRV_SUIT` knee/shin/heel/foot vertices
+ * (combined weight >= 0.2 on `DRV_RIG_Shin_*`, `DRV_RIG_Hill_*`, `DRV_RIG_Foot_*`).
+ */
+function measureMaxSkinnedKneeFootY(suit: THREE.SkinnedMesh): number {
+  const skel = suit.skeleton;
+  skel.update();
+  const lowerLegBones = new Set<number>();
+  skel.bones.forEach((b, i) => {
+    if (b.name.includes("Shin_") || b.name.includes("Hill_") || b.name.includes("Foot_")) {
+      lowerLegBones.add(i);
+    }
+  });
+  const posAttr = suit.geometry.getAttribute("position");
+  const jIdxAttr = suit.geometry.getAttribute("skinIndex");
+  const jWtAttr = suit.geometry.getAttribute("skinWeight");
+  const boneMats = skel.bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, skel.boneInverses[i]));
+  const v = new THREE.Vector3();
+  const tmp = new THREE.Vector3();
+  let maxY = -Infinity;
+  for (let i = 0; i < posAttr.count; i++) {
+    const j0 = jIdxAttr.getX(i), j1 = jIdxAttr.getY(i), j2 = jIdxAttr.getZ(i), j3 = jIdxAttr.getW(i);
+    const w0 = jWtAttr.getX(i), w1 = jWtAttr.getY(i), w2 = jWtAttr.getZ(i), w3 = jWtAttr.getW(i);
+    let wLeg = 0;
+    if (lowerLegBones.has(j0)) wLeg += w0;
+    if (lowerLegBones.has(j1)) wLeg += w1;
+    if (lowerLegBones.has(j2)) wLeg += w2;
+    if (lowerLegBones.has(j3)) wLeg += w3;
+    if (wLeg < 0.2) continue;
+    v.set(0, 0, 0);
+    if (w0 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(suit.bindMatrix).applyMatrix4(boneMats[j0]); v.addScaledVector(tmp, w0); }
+    if (w1 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(suit.bindMatrix).applyMatrix4(boneMats[j1]); v.addScaledVector(tmp, w1); }
+    if (w2 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(suit.bindMatrix).applyMatrix4(boneMats[j2]); v.addScaledVector(tmp, w2); }
+    if (w3 > 0) { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(suit.bindMatrix).applyMatrix4(boneMats[j3]); v.addScaledVector(tmp, w3); }
+    if (v.y > maxY) maxY = v.y;
+  }
+  return maxY;
 }
 
 function measurePose(
@@ -202,8 +302,11 @@ function measurePose(
   const armR = hands.group.getObjectByName(bn.armR)!;
   const foreL = hands.group.getObjectByName(bn.forearmL)!;
   const foreR = hands.group.getObjectByName(bn.forearmR)!;
+  const endL = hands.group.getObjectByName(bn.forearmEndL)!;
+  const endR = hands.group.getObjectByName(bn.forearmEndR)!;
   const handL = hands.group.getObjectByName(bn.handL)!;
   const handR = hands.group.getObjectByName(bn.handR)!;
+  const gloves = hands.group.getObjectByName("DRV_GLOVES") as THREE.SkinnedMesh;
 
   const pArmL = new THREE.Vector3().setFromMatrixPosition(armL.matrixWorld);
   const pForeL = new THREE.Vector3().setFromMatrixPosition(foreL.matrixWorld);
@@ -227,7 +330,37 @@ function measurePose(
     Math.abs(pForeR.distanceTo(pHandR) - tpl.metadata.armLengthsM.forearmR)
   );
 
-  return { errL, errR, boneLenErr, finite: checkAllMatricesFinite(hands.group) };
+  // Anatomical wrist angles: END -> HAND relative rotation and angle(foreDir, hand -Y)
+  const foreDirL = pHandL.clone().sub(pForeL).normalize();
+  const foreDirR = pHandR.clone().sub(pForeR).normalize();
+  const qEndL = new THREE.Quaternion().setFromRotationMatrix(endL.matrixWorld).normalize();
+  const qHandL = new THREE.Quaternion().setFromRotationMatrix(handL.matrixWorld).normalize();
+  const qEndR = new THREE.Quaternion().setFromRotationMatrix(endR.matrixWorld).normalize();
+  const qHandR = new THREE.Quaternion().setFromRotationMatrix(handR.matrixWorld).normalize();
+  const maxEndToHandDeg = Math.max(qEndL.angleTo(qHandL), qEndR.angleTo(qHandR)) / DEG;
+  const handMinusYL = new THREE.Vector3(0, -1, 0).applyQuaternion(qHandL).normalize();
+  const handMinusYR = new THREE.Vector3(0, -1, 0).applyQuaternion(qHandR).normalize();
+  const maxWristBendDeg =
+    Math.max(
+      Math.acos(THREE.MathUtils.clamp(foreDirL.dot(handMinusYL), -1, 1)),
+      Math.acos(THREE.MathUtils.clamp(foreDirR.dot(handMinusYR), -1, 1))
+    ) / DEG;
+
+  const seamL = measureWristSeamMinRadiusMm(gloves, bn.forearmEndL, bn.handL);
+  const seamR = measureWristSeamMinRadiusMm(gloves, bn.forearmEndR, bn.handR);
+  const minSeamRadiusMm = Math.min(seamL.minRMm, seamR.minRMm);
+  const seamVertCount = Math.min(seamL.count, seamR.count);
+
+  return {
+    errL,
+    errR,
+    boneLenErr,
+    maxEndToHandDeg,
+    maxWristBendDeg,
+    minSeamRadiusMm,
+    seamVertCount,
+    finite: checkAllMatricesFinite(hands.group),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -338,6 +471,9 @@ function runSyntheticSuite(tpl: SharedDriverTemplate): void {
 
     let maxGripErr = 0;
     let maxBoneErr = 0;
+    let maxEndToHandDeg = 0;
+    let maxWristBendDeg = 0;
+    let minSeamRadiusMm = Infinity;
     let allFinite = true;
 
     // Also test smooth mid-regrip transition (non-settled ramp) on the round wheel
@@ -357,24 +493,43 @@ function runSyntheticSuite(tpl: SharedDriverTemplate): void {
       const m = measurePose(frame, hands, tpl, wheel.position, wheel.quaternion, rim, deg, allowHalf);
       maxGripErr = Math.max(maxGripErr, m.errL, m.errR);
       maxBoneErr = Math.max(maxBoneErr, m.boneLenErr);
+      if (Math.abs(deg) <= 90) {
+        maxEndToHandDeg = Math.max(maxEndToHandDeg, m.maxEndToHandDeg);
+        maxWristBendDeg = Math.max(maxWristBendDeg, m.maxWristBendDeg);
+        minSeamRadiusMm = Math.min(minSeamRadiusMm, m.minSeamRadiusMm);
+      }
       if (!m.finite) allFinite = false;
     }
 
-    // Check neck clearance below eye/helmet
+    // Check neck clearance below eye/helmet and seated knees/feet below steering wheel
     frame.updateMatrixWorld(true);
     const neck = hands.group.getObjectByName(tpl.metadata.boneNames.neck)!;
     const neckY = new THREE.Vector3().setFromMatrixPosition(neck.matrixWorld).y;
     const neckClearance = cfg.helmet.y - neckY;
+    const suit = hands.group.getObjectByName("DRV_SUIT") as THREE.SkinnedMesh;
+    const maxKneeFootY = measureMaxSkinnedKneeFootY(suit);
+    const wheelBottomY = wheel.position.y - rim.radiusM;
+    const kneeFootClearanceMm = (wheelBottomY - maxKneeFootY) * 1000;
 
     check(
-      `synthetic ${cfg.name} grip <= 0.025 m`,
-      maxGripErr <= 0.025,
+      `synthetic ${cfg.name} grip <= 0.010 m`,
+      maxGripErr <= 0.01,
       `maxGripErr=${(maxGripErr * 1000).toFixed(2)} mm`
     );
     check(
       `synthetic ${cfg.name} bone lengths < 1e-4 m`,
       maxBoneErr < 1e-4,
       `maxBoneErr=${maxBoneErr.toExponential(2)} m`
+    );
+    check(
+      `synthetic ${cfg.name} wrist angles <= 70° & seam >= 18.5 mm`,
+      maxEndToHandDeg <= 70 && maxWristBendDeg <= 70 && minSeamRadiusMm >= 18.5,
+      `E->H=${maxEndToHandDeg.toFixed(1)}° bend=${maxWristBendDeg.toFixed(1)}° minSeam=${minSeamRadiusMm.toFixed(1)} mm`
+    );
+    check(
+      `synthetic ${cfg.name} knees/feet below steering wheel (>= 50 mm)`,
+      kneeFootClearanceMm >= 50,
+      `belowWheelBot=${kneeFootClearanceMm.toFixed(1)} mm`
     );
     check(`synthetic ${cfg.name} all matrices finite`, allFinite);
     check(
@@ -600,6 +755,10 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
     err45Mm: number;
     err90Mm: number;
     maxErrMm: number;
+    maxEndToHandDeg: number;
+    maxWristBendDeg: number;
+    minSeamRadiusMm: number;
+    kneeFootBelowMm: number;
     boneErrMm: number;
     neckBelowMm: number;
   }> = [];
@@ -620,8 +779,8 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
       const bin = new Uint8Array(buf.buffer, buf.byteOffset + 28 + jLen, bLen);
       const nodes = j.nodes ?? [];
 
-      // Skip cars with built-in DRIVER nodes (f1-2007, ka100)
-      if (nodes.some((n) => n.name === "DRIVER")) continue;
+      // Skip cars with built-in DRIVER nodes except f1-2007-honda (included as reference baseline)
+      if (nodes.some((n) => n.name === "DRIVER") && carId !== "f1-2007-honda") continue;
       const steerIdx = nodes.findIndex((n) => n.name === "STEER" || n.name === "STEER_BASE");
       if (steerIdx < 0) continue;
 
@@ -730,6 +889,10 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
       let err0 = 0;
       let err45 = 0;
       let err90 = 0;
+      let maxEndToHandDeg = 0;
+      let maxWristBendDeg = 0;
+      let minSeamRadiusMm = Infinity;
+      let seamVertCount = 0;
       let maxBoneErr = 0;
       let allFinite = true;
 
@@ -740,6 +903,10 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
         if (deg === 0) err0 = Math.max(err0, e);
         else if (Math.abs(deg) === 45) err45 = Math.max(err45, e);
         else if (Math.abs(deg) === 90) err90 = Math.max(err90, e);
+        maxEndToHandDeg = Math.max(maxEndToHandDeg, m.maxEndToHandDeg);
+        maxWristBendDeg = Math.max(maxWristBendDeg, m.maxWristBendDeg);
+        minSeamRadiusMm = Math.min(minSeamRadiusMm, m.minSeamRadiusMm);
+        seamVertCount = m.seamVertCount;
         maxBoneErr = Math.max(maxBoneErr, m.boneLenErr);
         if (!m.finite) allFinite = false;
       }
@@ -748,6 +915,10 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
       frame.updateMatrixWorld(true);
       const neck = hands.group.getObjectByName(tpl.metadata.boneNames.neck)!;
       const neckBelowMm = (helmet.y - new THREE.Vector3().setFromMatrixPosition(neck.matrixWorld).y) * 1000;
+      const suit = hands.group.getObjectByName("DRV_SUIT") as THREE.SkinnedMesh;
+      const maxKneeFootY = measureMaxSkinnedKneeFootY(suit);
+      const wheelBottomY = wheelPos.y - rim.radiusM;
+      const kneeFootBelowMm = (wheelBottomY - maxKneeFootY) * 1000;
 
       rows.push({
         carId,
@@ -755,27 +926,40 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
         err45Mm: err45 * 1000,
         err90Mm: err90 * 1000,
         maxErrMm: maxErr * 1000,
+        maxEndToHandDeg,
+        maxWristBendDeg,
+        minSeamRadiusMm,
+        kneeFootBelowMm,
         boneErrMm: maxBoneErr * 1000,
         neckBelowMm,
       });
 
-      const ok = maxErr <= 0.03 && maxBoneErr < 1e-4 && allFinite && neckBelowMm >= 95;
+      const ok =
+        maxErr <= 0.01 &&
+        maxEndToHandDeg <= 70 &&
+        maxWristBendDeg <= 70 &&
+        seamVertCount === 75 &&
+        minSeamRadiusMm >= 18.5 &&
+        kneeFootBelowMm >= 50 &&
+        maxBoneErr < 1e-4 &&
+        allFinite &&
+        neckBelowMm >= 95;
       check(
         `real-car ${carId}`,
         ok,
-        `maxGrip=${(maxErr * 1000).toFixed(2)} mm (0°:${(err0 * 1000).toFixed(2)} ±45°:${(err45 * 1000).toFixed(2)} ±90°:${(err90 * 1000).toFixed(2)}) boneErr=${maxBoneErr.toExponential(1)} neckBelow=${neckBelowMm.toFixed(0)} mm`
+        `grip=${(maxErr * 1000).toFixed(2)} mm E->H=${maxEndToHandDeg.toFixed(1)}° bend=${maxWristBendDeg.toFixed(1)}° seamMin=${minSeamRadiusMm.toFixed(1)} mm(n=${seamVertCount}) kfBelowWheel=${kneeFootBelowMm.toFixed(0)} mm neckBelow=${neckBelowMm.toFixed(0)} mm`
       );
 
       hands.dispose();
     }
   }
 
-  console.log("\nReal-car shared-driver-hands grip accuracy table:");
-  console.log("carId                |   0° mm | ±45° mm | ±90° mm | max mm | bone mm | neckBelow mm");
-  console.log("---------------------+---------+---------+---------+--------+---------+-------------");
+  console.log("\nReal-car shared-driver-hands audit table:");
+  console.log("carId                | grip mm | E->H deg | bend deg | seamMin mm | kfBelow mm | neckBelow mm");
+  console.log("---------------------+---------+----------+----------+------------+------------+-------------");
   for (const r of rows) {
     console.log(
-      `${r.carId.padEnd(20)} | ${r.err0Mm.toFixed(2).padStart(7)} | ${r.err45Mm.toFixed(2).padStart(7)} | ${r.err90Mm.toFixed(2).padStart(7)} | ${r.maxErrMm.toFixed(2).padStart(6)} | ${r.boneErrMm.toFixed(4).padStart(7)} | ${r.neckBelowMm.toFixed(1).padStart(12)}`
+      `${r.carId.padEnd(20)} | ${r.maxErrMm.toFixed(2).padStart(7)} | ${r.maxEndToHandDeg.toFixed(1).padStart(8)} | ${r.maxWristBendDeg.toFixed(1).padStart(8)} | ${r.minSeamRadiusMm.toFixed(1).padStart(10)} | ${r.kneeFootBelowMm.toFixed(1).padStart(10)} | ${r.neckBelowMm.toFixed(1).padStart(12)}`
     );
   }
 }
