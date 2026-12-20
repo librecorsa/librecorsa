@@ -34,8 +34,8 @@
 //! |---|---|---|---|---|
 //! | amg-gt3 | config's | config's | 5600 | 4850 |
 //! | ferrari-488-gte | ×1.25 | ×0.95 | 4940 | 3800 |
-//! | porsche-911-rsr | ×1.13 | ×0.90 | 4940 | 3900 |
-//! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
+//! | porsche-911-rsr | ×1.13 | ×0.90 | 4700 | 3900 |
+//! | aston-vantage-gte | ×1.15 | ×0.92 | 5200 | 3750 |
 //! | lc-lmdh | ×0.95 | ×1.00 | config's | 6400 |
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
 //! | oreca-07 | config's | config's | 5500 | 3900 |
@@ -44,7 +44,7 @@
 //! | nissan-r32-jtcc | config's | config's | 4313 | 2800 |
 //! | nissan-r33-jgtc | config's | config's | 6882 | 3500 |
 //! | copa-montana | config's | config's | 4240 | 2221 |
-//! | zonda-c12r | config's | config's | 6330 | 5000 |
+//! | zonda-c12r | config's | config's | config's | 5000 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR. The Oreca's is fitted to its lap ratio to the AMG instead (below).
@@ -637,9 +637,13 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // 5 % under P6-A4b's, with the longitudinal scale's 5 %, so the full stops stay shorter than the AMG's by about
         // the class's braking edge at the AMG's real weight
         "ferrari-488-gte" => Some(4940.0),
-        "porsche-911-rsr" => Some(4940.0),
-        // The Vantage at its real weight: full stops from 280, 200 and 120 km/h 8–9 % shorter than the AMG's
-        "aston-vantage-gte" => Some(5700.0),
+        // Trimmed from 4940 Nm alongside the RSR's 0.67 front bias and ×0.90 longitudinal grip scale: keeps high-speed
+        // braking capacity above the AMG GT3 and beside the Ferrari 488 GTE while lifting mid-speed and cold-tyre
+        // front-lock thresholds into the 80–95 % band
+        "porsche-911-rsr" => Some(4700.0),
+        // The Vantage at its real weight (0.66 front bias, ×0.92 longitudinal grip): trimmed from 5700 Nm so mid-speed
+        // braking stays progressive without losing its high-speed GTE braking edge over the AMG GT3
+        "aston-vantage-gte" => Some(5200.0),
         // The AMG's torque for its mass, over the M6's mass and tyre radius: the config's 4046 Nm stopped it 0.2 g short of
         // the AMG at 250 km/h, where both stop on torque rather than grip
         "bmw-m6-gt3" => Some(4600.0),
@@ -675,10 +679,8 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // No Copa Montana or Stock Car Brasil brake data is published. At its V4 front share ([`brake_front_share`]):
         // 4240 Nm, set by the rear at 220 km/h
         "copa-montana" => Some(4240.0),
-        // Its data's 5000 Nm (brakes.ini MAX_TORQUE) is the mod's; Pagani publishes the discs and calipers, not the
-        // pressure or the pads. At its V4 front share, tyre and aero ([`brake_front_share`], [`tyre_dx_curve`],
-        // [`lift_scale`]): 6330 Nm, set by the rear at 300 km/h (2.75 g with the wings' load)
-        "zonda-c12r" => Some(6330.0),
+        // The Zonda keeps its config's 5000 Nm: at its V4 front share (0.673), tyre and aero, 5000 Nm already locks the
+        // fronts past 250 km/h (within 0.1 m of 6330 Nm from 180 km/h) without triggering 51–57 % mid-speed lockups
         _ => None,
     }
 }
