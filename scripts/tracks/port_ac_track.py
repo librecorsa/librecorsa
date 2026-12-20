@@ -4455,7 +4455,7 @@ DRAWN_KERB_SHARE = 0.75
 MODELLED_KERB_COVER_M = 0.3
 MODELLED_KERB_CLEAR_M = 0.003
 DRAWN_KERB_SHARE_NAMED = 0.55
-DRAWN_KERB_NAME_RE = re.compile(r'kerb|curb|rumble|ripple', re.I)
+DRAWN_KERB_NAME_RE = re.compile(r'kerb|curb|rumble|ripple|cordol|vibreur', re.I)
 
 
 # Physics nodes whose patch-table vertices may sit up to PATCH_NEAR_M off the table's height in a rebuild (the grass
@@ -4746,8 +4746,8 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
     k_lo = T_k.reshape(-1, 3).min(0) - 1.0
     k_hi = T_k.reshape(-1, 3).max(0) + 1.0
 
-    def on_kerb_share(P, idx):
-        """The share of the mesh's area lying on the physics kerb (its faces' centres within 5 cm of it)"""
+    def on_kerb_share(P, idx, tol=0.05):
+        """The share of the mesh's area lying on the physics kerb (its faces' centres within `tol` m of it)"""
         inside = (P[:, 0] > k_lo[0]) & (P[:, 0] < k_hi[0]) & (P[:, 2] > k_lo[2]) & (P[:, 2] < k_hi[2])
         if inside.sum() < max(3, 0.2 * len(P)):
             return 0.0
@@ -4755,7 +4755,7 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
         area = 0.5 * np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
         pick = np.arange(0, len(T), max(1, len(T) // 600))
         C = T[pick].mean(1)
-        on = np.array([any(abs(h - y) < 0.05 for h, _, _ in soup_k.hits(x, z)) for x, y, z in C])
+        on = np.array([any(abs(h - y) < tol for h, _, _ in soup_k.hits(x, z)) for x, y, z in C])
         a = area[pick]
         return float(a[on].sum() / a.sum()) if a.sum() > 0 else 0.0
 
@@ -4768,7 +4768,8 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
             pass
         elif it.get('physics') is None:
             named = bool(DRAWN_KERB_NAME_RE.search(f"{it.get('name', '')} {it.get('matName', '')}"))
-            share = on_kerb_share(it['pos'].astype(np.float64), it['idx'])
+            # A kerb-named 3D visual mesh may sit up to 15 cm proud of a flat hidden 1KERB physics strip
+            share = on_kerb_share(it['pos'].astype(np.float64), it['idx'], tol=0.15 if named else 0.05)
             if share < (DRAWN_KERB_SHARE_NAMED if named else DRAWN_KERB_SHARE):
                 continue
             n_drawn += 1
