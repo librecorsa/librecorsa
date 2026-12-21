@@ -31,6 +31,7 @@ pub mod session;
 pub mod sidecar;
 pub mod steam;
 pub mod steamvdf;
+pub mod telemetry;
 pub mod toolchain;
 pub mod update;
 pub mod userfolders;

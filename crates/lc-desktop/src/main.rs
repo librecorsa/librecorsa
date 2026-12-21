@@ -31,6 +31,7 @@ use lc_desktop::sidecar::{self, SidecarConfig};
 use lc_desktop::steam::{Os, Steam};
 use lc_desktop::toolchain::Toolchain;
 use lc_desktop::update::{self, Handoff, Updater, UpdaterConfig};
+use lc_desktop::telemetry::{StintRules, TelemetryLog};
 use lc_desktop::userfolders::UserFolders;
 use lc_desktop::wheel::{Wheel, WheelSource};
 use lc_desktop::wheelwatch::{self, WheelWatch};
@@ -351,6 +352,22 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         Presence::start(PresenceConfig::new(id), move |l| log(l))
     });
     let user_folders = Arc::new(UserFolders::for_player(&data_root));
+    // Every stint driven, saved as a MoTeC log in the player's Telemetry folder (on until the player turns it off)
+    let telemetry = {
+        let log = Arc::clone(&log);
+        match TelemetryLog::start(&cfg, Arc::clone(&user_folders), StintRules::default(), move |l| log(l)) {
+            Ok((t, note)) => {
+                if let Some(n) = note {
+                    eprintln!("{n}");
+                }
+                Some(t)
+            }
+            Err(e) => {
+                eprintln!("The telemetry export can't start its thread ({e}): no telemetry is saved this run");
+                None
+            }
+        }
+    };
     // Every car at 2 kHz on the native sidecar
     let full_2khz = true;
     // The window's preferences, and what the game's Desktop app settings show
@@ -389,6 +406,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     app.presence = presence.clone();
     app.window = Some(Arc::clone(&window_control));
     app.ffb = Some(Arc::clone(&ffb_control));
+    app.telemetry = telemetry.clone();
     let api = Arc::new(LauncherApi::new(Arc::clone(&session), import_dir.clone(), Arc::clone(&jobs), Some(app)));
 
     let relay_up = Arc::new(AtomicBool::new(false));
@@ -405,7 +423,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         port: opts.port,
         game_dir: game_dir.clone(),
         mods_dir: Some(mods_dir.clone()),
-        sidecar: SidecarConfig { full_2khz, game_dir: Some(game_dir.clone()), pool, wheel: Arc::clone(&wheel) },
+        sidecar: SidecarConfig { full_2khz, game_dir: Some(game_dir.clone()), pool, wheel: Arc::clone(&wheel), telemetry: telemetry.clone() },
         ffb_relay: relay_up,
     });
     let services = Services { site, session: Some(Arc::clone(&session)), api: Some(api), mods: Some(Arc::clone(&mods_folder)) };
@@ -519,6 +537,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         r = &mut served => {
             eprintln!("{}", r.map_or_else(|e| e.to_string(), |r| r.err().map(|e| e.to_string()).unwrap_or_default()));
             wheel.shutdown();
+            save_telemetry(telemetry.clone()).await;
             return ExitCode::FAILURE;
         }
         _ = tokio::signal::ctrl_c() => println!("Quitting."),
@@ -535,6 +554,8 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     relay.store(true, Ordering::SeqCst);
     // The pages' waits on the wheel end now, so the server can stop
     wheel_watch.close();
+    // The stint being driven is saved before anything else stops
+    save_telemetry(telemetry).await;
     let _ = quit_tx.send(true);
     if let Some(p) = &presence {
         // Discord stops showing LibreCorsa
@@ -574,6 +595,13 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         let _ = tokio::task::spawn_blocking(move || p.shutdown()).await;
     }
     if gave_up { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+/// Every stint still being logged saved, and the export's thread stopped (the launcher is quitting or restarting).
+async fn save_telemetry(telemetry: Option<Arc<TelemetryLog>>) {
+    if let Some(t) = telemetry {
+        let _ = tokio::task::spawn_blocking(move || t.shutdown(Duration::from_secs(20))).await;
+    }
 }
 
 fn set<T>(m: &Mutex<T>, v: T) {
