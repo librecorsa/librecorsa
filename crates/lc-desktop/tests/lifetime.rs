@@ -347,6 +347,30 @@ fn a_crash_with_a_page_open_is_handed_on_not_quit() {
 }
 
 #[test]
+fn one_page_closing_while_another_is_open_doesnt_hide_a_crash() {
+    // A second tab gone: the window still has a page, so its crash is still a crash
+    let (l, _now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, exit) = exiting_browser(7);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    l.beat_seen("page-two-id", false, Some(false));
+    l.beat_seen("page-one-id", true, Some(false));
+    *exit.lock().unwrap() = Some(Exit::Abnormal("signal: 9 (SIGKILL)".into()));
+    assert_eq!(l.step().recover, Some(Recover::Crashed("signal: 9 (SIGKILL)".into())));
+    // A reload: the page went, the new one called, then the crash
+    let (l, _now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, exit) = exiting_browser(8);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    l.beat_seen("page-one-id", true, Some(false));
+    l.beat_seen("page-new-id", false, Some(false));
+    *exit.lock().unwrap() = Some(Exit::Abnormal("exit status: 1".into()));
+    assert_eq!(l.step().recover, Some(Recover::Crashed("exit status: 1".into())));
+}
+
+#[test]
 fn a_close_is_never_a_crash() {
     // The page said it closed, then the browser ended abnormally
     let (l, _now) = clock_lifetime(false, None, false);
