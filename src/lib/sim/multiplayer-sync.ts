@@ -646,6 +646,8 @@ export class MultiplayerSyncManager {
   private guestToken = '';
   /** The room password's key (room-key.ts) for the room hosted or joined; null: none */
   private roomKey: string | null = null;
+  /** Host: the signaling socket the room server or the broker took the room's code on (hostRoomOpen) */
+  private roomUpOn: WebSocket | null = null;
   private raceRetry: ReturnType<typeof setTimeout> | null = null;
   /** The wait for an opened race socket's welcome (`RACE_WELCOME_TIMEOUT_MS`) */
   private raceWelcomeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1043,6 +1045,15 @@ export class MultiplayerSyncManager {
     return this.roomKey !== null;
   }
 
+  /**
+   * Host: the room is up under its code now, so a guest who has the code finds it: the room server or the broker took
+   * the code on the signaling socket still open. False while it opens, is put back after a drop, or is gone
+   */
+  public get hostRoomOpen(): boolean {
+    const ws = this.roomUpOn;
+    return this.isHost && ws !== null && ws === this.signalingWs && ws.readyState === WebSocket.OPEN;
+  }
+
   /** `&key=…` for a room socket's address when the room has a password */
   private roomKeyParam(): string {
     return this.roomKey ? `&key=${this.roomKey}` : '';
@@ -1151,6 +1162,7 @@ export class MultiplayerSyncManager {
           opened = true;
           attempt = 0;
           joinRetried = false;
+          this.roomUpOn = ws;
           this.roomIce = sanitizeIceServers(msg.iceServers);
           // Bind our game peerId and current lobby settings on the room server
           this.sendRoomServer({ t: 'join', peerId: this.localPeerId, ...(this.localVehicle ? { vehicle: this.localVehicle } : {}) });
@@ -1249,6 +1261,7 @@ export class MultiplayerSyncManager {
         if (msg.type === 'OPEN') {
           opened = true;
           attempt = 0;
+          this.roomUpOn = ws;
           if (this.openPeerCount() === 0) {
             this.emitStatus({ state: 'signaling', statusText: tx('game.connection.roomOpen', { code: roomCode }) });
           }

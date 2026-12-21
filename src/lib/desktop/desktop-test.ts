@@ -101,12 +101,14 @@ const open: JoinRoomView = {
   watching: false,
   scheduled: false,
   connection: { mode: "room_host", state: "connected", roomCode: "K7Q2XD" },
+  hostRoomOpen: true,
   password: false,
 };
 
 function joinOffer() {
   check("join: an open room hosted", joinableRoom(open) === "K7Q2XD");
-  check("join: an open room joined as a driver", joinableRoom({ ...open, connection: { ...open.connection, mode: "room_guest" } }) === "K7Q2XD");
+  check("join: a host alone in its open room, waiting for a guest", joinableRoom({ ...open, connection: { ...open.connection, state: "signaling" } }) === "K7Q2XD");
+  check("join: an open room joined as a driver", joinableRoom({ ...open, hostRoomOpen: false, connection: { ...open.connection, mode: "room_guest" } }) === "K7Q2XD");
   check("join: a custom code", joinableRoom({ ...open, connection: { ...open.connection, roomCode: "LC1" } }) === "LC1");
   // Each condition alone takes it away
   const none: [string, JoinRoomView][] = [
@@ -118,7 +120,10 @@ function joinOffer() {
     ["presence off", { ...open, presence: false }],
     ["a scheduled race", { ...open, scheduled: true }],
     ["a scheduled race's connection", { ...open, connection: { mode: "race_server", state: "connected", roomCode: "" } }],
-    ["still connecting", { ...open, connection: { ...open.connection, state: "signaling" } }],
+    ["a host's room still opening", { ...open, hostRoomOpen: false, connection: { ...open.connection, state: "signaling" } }],
+    ["a host's room dropped by the server, put back shortly", { ...open, hostRoomOpen: false }],
+    ["a host whose last guest failed", { ...open, connection: { ...open.connection, state: "error" } }],
+    ["a guest still connecting", { ...open, connection: { ...open.connection, mode: "room_guest", state: "signaling" } }],
     ["a refused join", { ...open, connection: { mode: "room_guest", state: "error", roomCode: "K7Q2XD" } }],
     ["the room left (its code still in the status)", { ...open, connection: { mode: "local", state: "idle", roomCode: "K7Q2XD" } }],
     ["the browser tabs' own room", { ...open, connection: { mode: "local", state: "connected", roomCode: "" } }],

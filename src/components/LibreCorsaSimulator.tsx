@@ -4651,6 +4651,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           watching: watchingRoom || getMultiplayerManager().watching,
           scheduled: inScheduledRace || getMultiplayerManager().inScheduledRace,
           connection: p2pStatus,
+          hostRoomOpen: getMultiplayerManager().hostRoomOpen,
           password: getMultiplayerManager().hasRoomPassword,
         }}
         covered={loadingVisible}

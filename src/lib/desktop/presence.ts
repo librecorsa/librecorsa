@@ -149,21 +149,25 @@ export interface JoinRoomView {
   scheduled: boolean;
   /** The room connection (multiplayer-sync.ts P2PConnectionStatus) */
   connection: { mode: string; state: string; roomCode: string };
+  /** A host's room is up under its code now (multiplayer-sync.ts hostRoomOpen): a host waits there for its first guest */
+  hostRoomOpen: boolean;
   /** The room has a password (multiplayer-sync.ts hasRoomPassword) */
   password: boolean;
 }
 
 /**
  * The room code a friend who sees the player's Discord profile may join, or null. Only a room anyone could join with
- * its code: one the player hosts or is in as a driver, connected, under a room code as the room server takes it, with
- * no password; never a scheduled race, a broadcast feed or a spectator's place, never in streamer mode, and only while
- * presence and the Join button are both on. Anything else, or anything unknown, is no room.
+ * its code: one the player hosts while it is up under its code (alone in it or not), or is in as a driver, connected;
+ * under a room code as the room server takes it, with no password; never a scheduled race, a broadcast feed or a
+ * spectator's place, never in streamer mode, and only while presence and the Join button are both on. Anything else,
+ * or anything unknown, is no room.
  */
 export function joinableRoom(v: JoinRoomView): string | null {
   if (!v.presence || !v.joinButton || v.streamer || v.broadcast || v.watching || v.scheduled || v.password) return null;
   const { mode, state, roomCode } = v.connection;
-  if (mode !== "room_host" && mode !== "room_guest") return null;
-  if (state !== "connected") return null;
+  // A host alone in its open room is still "signaling" (waiting for a guest); one whose last peer failed says "error"
+  const open = mode === "room_host" ? v.hostRoomOpen && (state === "signaling" || state === "connected") : mode === "room_guest" && state === "connected";
+  if (!open) return null;
   return CUSTOM_ROOM_CODE_RE.test(roomCode) ? roomCode : null;
 }
 
