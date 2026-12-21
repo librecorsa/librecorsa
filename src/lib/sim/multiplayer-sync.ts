@@ -2109,6 +2109,11 @@ export class MultiplayerSyncManager {
     this.nextRelayDueMs = -Infinity;
   }
 
+  /** In a room relayed by its room server alone (no WebRTC here: the Discord Activity), for the Activity's test panel */
+  public get roomRelayedByServer(): boolean {
+    return this.serverOnlyRoom();
+  }
+
   /** In a room (hosting or a guest) that goes through its room server alone */
   private serverOnlyRoom(): boolean {
     return this.serverOnly && this.signalVia === 'server' && !this.inScheduledRace && (this.status.mode === 'room_host' || this.status.mode === 'room_guest');
