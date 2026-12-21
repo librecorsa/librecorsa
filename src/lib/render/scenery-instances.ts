@@ -133,6 +133,9 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
     mesh.frustumCulled = true;
     mesh.userData.sceneryFullCount = mesh.count;
     mesh.computeBoundingSphere();
+    // Solid scenery (a city's buildings and street furniture: `extras.solid` on its node) keeps its own materials and
+    // every instance: no leaf shading, and no thinning at lower quality
+    if (isSolid(mesh)) return;
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       // Leaf cards are alpha-tested and seen from both sides
       mat.side = THREE.DoubleSide;
@@ -155,6 +158,9 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
   scenery.name = scenery.name || "Scenery_Instances";
   trackRoot.add(scenery);
 }
+
+/** A mesh of solid scenery: its node, or the node of the group its primitives are under, carries `extras.solid` */
+const isSolid = (o: THREE.Object3D): boolean => o.userData.solid === true || o.parent?.userData.solid === true;
 
 /** One level of a foliage tile, with its node extras from scripts/tracks/rwanda-official/foliage.mjs */
 interface TileLevel {
@@ -431,7 +437,7 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
       level.obj.traverse((o) => {
         const m = o as THREE.InstancedMesh;
         if (!m.isMesh) return;
-        if (!m.isInstancedMesh || Array.isArray(m.material) || m.layers.mask !== level.obj.layers.mask) {
+        if (!m.isInstancedMesh || Array.isArray(m.material) || m.layers.mask !== level.obj.layers.mask || isSolid(m)) {
           eligible = false;
           return;
         }
