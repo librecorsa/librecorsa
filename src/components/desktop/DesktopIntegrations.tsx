@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useTranslations } from "use-intl/react";
 import { notify } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
-import { desktopHas, openPlayerFolder, readWheel, sendPresence, type DesktopFeature, type PresenceUpdate, type WheelView } from "@/lib/desktop/desktop-api";
+import { desktopHas, openPlayerFolder, readWheel, sendPresence, sendWheelRange, type DesktopFeature, type PresenceUpdate, type WheelView } from "@/lib/desktop/desktop-api";
 import { onPlayerFile } from "@/lib/desktop/player-files";
 import {
   getTitlePanel,
@@ -16,11 +16,13 @@ import {
   type PresenceInput,
 } from "@/lib/desktop/presence";
 import { wheelNotices } from "@/lib/desktop/wheel-notices";
+import { noteWheelRange, wheelRangeRequest } from "@/lib/desktop/wheel-range";
 
 /*
  * What the desktop app (lc-desktop) adds around the game, mounted once by the simulator: Discord presence fed with
  * what the player is doing, notices for a wheel plugged in or out (or held by another app), notices for files saved in
- * the player's folders, and an archive dropped on the window going to the Mods panel. Each runs only when the desktop
+ * the player's folders, an archive dropped on the window going to the Mods panel, and the car's steering rotation set on
+ * the wheel while it is driven. Each runs only when the desktop
  * app lists its feature; on the web and in the older Go launcher this draws and sends nothing.
  */
 
@@ -29,7 +31,7 @@ function useDesktopFeatures(): ReadonlySet<DesktopFeature> {
   const [features, setFeatures] = useState<ReadonlySet<DesktopFeature>>(() => new Set());
   useEffect(() => {
     let live = true;
-    const all: DesktopFeature[] = ["save-file", "user-folders", "wheel", "drop-install", "presence"];
+    const all: DesktopFeature[] = ["save-file", "user-folders", "wheel", "drop-install", "presence", "wheel-range"];
     void Promise.all(all.map(async (f) => ((await desktopHas(f)) ? f : null))).then((has) => {
       if (live) setFeatures(new Set(has.filter((f): f is DesktopFeature => f !== null)));
     });
@@ -50,13 +52,16 @@ export interface DesktopIntegrationsProps {
   /** An archive dropped now goes to the Mods panel: the title menu is up, nothing over it, not loading */
   dropHere: boolean;
   onDropArchive: (file: File) => void;
+  /** A drive with the wheel loads or runs: the car's steering lock and the player's own rotation (deg); null otherwise */
+  wheelRange: { carLockDeg: number; playerDeg: number } | null;
 }
 
-export function DesktopIntegrations({ activity, covered, dropHere, onDropArchive }: DesktopIntegrationsProps) {
+export function DesktopIntegrations({ activity, covered, dropHere, onDropArchive, wheelRange }: DesktopIntegrationsProps) {
   const features = useDesktopFeatures();
   const t = useTranslations("game.desktop");
   usePlayerFileNotices(features.has("save-file"));
   useWheelNotices(features.has("wheel") && !covered);
+  useCarRotation(features.has("wheel-range"), wheelRange);
   usePresenceFeed(features.has("presence"), activity);
   const dropping = useArchiveDrop(features.has("drop-install"), dropHere, onDropArchive);
   if (!dropping) return null;
@@ -135,16 +140,56 @@ function useWheelNotices(on: boolean) {
             }
           }
           last.current = next;
+          // The rotation the wheel turns now: the steering axis is read over it (desktop/wheel-range.ts)
+          noteWheelRange(next.closing ? null : next.rangeDeg);
           // The app is quitting, or restarting for an update (the page stays): asked again once it is back
           if (next.closing) await new Promise((r) => setTimeout(r, 5000));
         } catch {
           if (stop.signal.aborted) return;
+          noteWheelRange(null);
           // The app is restarting, or a call failed: asked again a little later
           await new Promise((r) => setTimeout(r, 5000));
         }
       }
     })();
     return () => stop.abort();
+  }, [on]);
+}
+
+/**
+ * The car's steering rotation, asked for as a drive with the wheel loads (before its first force, so the wheel opens with
+ * it) and whenever the car, its lock or the player's rotation changes; nothing asked for otherwise, and as the page goes.
+ * The app answers with the rotation set now; the wheel's long poll above follows it from there.
+ */
+function useCarRotation(on: boolean, drive: { carLockDeg: number; playerDeg: number } | null) {
+  const want = drive ? wheelRangeRequest(drive.carLockDeg, drive.playerDeg) : null;
+  const key = want ? `${want.carDeg}/${want.playerDeg}` : "none";
+  const latest = useRef(want);
+  latest.current = want;
+  const sent = useRef<string | null>(null);
+  useEffect(() => {
+    if (!on || sent.current === key) return;
+    // Sent at once on the first run too: a car left from a page before this one (reloaded, or its window reopened) goes
+    sent.current = key;
+    void sendWheelRange(latest.current)
+      .then((info) => {
+        // An answer to an older ask is left to the long poll
+        if (sent.current === key) noteWheelRange(info.rangeDeg);
+      })
+      .catch(() => {
+        // Asked again with the next change
+        if (sent.current === key) sent.current = null;
+      });
+  }, [on, key]);
+  useEffect(() => {
+    if (!on) return;
+    const onHide = () => {
+      if (sent.current !== null && sent.current !== "none") void sendWheelRange(null, true).catch(() => {});
+      sent.current = null;
+      noteWheelRange(null);
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
   }, [on]);
 }
 

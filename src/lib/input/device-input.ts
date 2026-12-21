@@ -36,6 +36,7 @@ import { isGyroPadId } from "./gyro-source";
 import { dualShock4Hid } from "./webhid-dualshock4";
 import { dualSenseHid } from "./webhid-dualsense";
 import { gamepadEvents } from "./gamepad-events";
+import { steeringAxis } from "@/lib/desktop/wheel-range";
 import {
   browserLaysOutPads,
   browserSplitsHats,
@@ -773,11 +774,13 @@ export class DeviceInputReader {
     if (wheel.steer && wheelPad) {
       frame.source = "wheel";
       source = "wheel";
+      // The axis over the rotation the desktop app set for this car, while it has (desktop/wheel-range.ts)
+      const axis = steeringAxis(wheel.rotationDeg, wheel.steerDeadzone);
       const target = wheelSteerValue(
         wheelPad.axes[wheel.steer.axis] ?? wheel.steer.center,
         wheel.steer,
-        wheel.rotationDeg,
-        wheel.steerDeadzone,
+        axis.rotationDeg,
+        axis.deadzone,
         carWheelLockDeg(vehicle, wheel.steerLockPerCar)
       );
       if (wheel.steerSmoothingS > 0 && dtSeconds > 0) {
