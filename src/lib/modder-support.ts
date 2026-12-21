@@ -42,7 +42,7 @@ export const MODDER_SUPPORT: Readonly<Record<string, SupportLink>> = {
   // His Patreon, which his cars link and where he gave his permission for all of them (issue #436): the Oreca 07,
   // Vanwall Vandervell 680, Aston Martin V8 Vantage GTE, Porsche 911 RSR, Ferrari 488 GTE Evo and Nissan GT-R NISMO GT1
   Yezhrod: { url: "https://www.patreon.com/cw/yezhrod", via: "Patreon" },
-  // His PayPal tip link, for the Manthey EMA "Grello" livery on the 911 RSR
+  // ozim06's PayPal tip link, for the Manthey EMA "Grello" livery on the 911 RSR
   ozim06: { url: "https://paypal.me/ozim06", via: "PayPal" },
 };
 
