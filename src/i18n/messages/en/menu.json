@@ -515,6 +515,39 @@
     "body": "Another site is embedding LibreCorsa. Play on {site} (the only official site) so your laps, settings and wheel work properly.",
     "open": "Open {site}"
   },
+  "discordActivity": {
+    "toggle": "Discord test",
+    "title": "Discord test",
+    "close": "Close",
+    "frame": "Discord frame",
+    "frameRefused": "Refused: {origins}",
+    "origin": "Origin",
+    "sdk": "Discord SDK",
+    "sdkOff": "Off",
+    "sdkStarting": "Connecting…",
+    "sdkReady": "Ready",
+    "sdkTimeout": "No answer from Discord",
+    "sdkFailed": "Failed: {error}",
+    "room": "Room",
+    "yes": "Yes",
+    "no": "No",
+    "noAdapter": "No adapter",
+    "checking": "Checking…",
+    "fps": "Frames per second",
+    "physics": "Physics",
+    "physicsNotYet": "Not started yet",
+    "physicsShared": "Game physics, shared memory",
+    "physicsMessages": "Game physics, messages",
+    "v4": "V4 would use",
+    "blocked": "Blocked requests ({count})",
+    "blockedNone": "None so far",
+    "blockedKind": {
+      "policy": "Policy",
+      "http": "Error",
+      "failed": "No answer",
+      "socket": "Socket"
+    }
+  },
   "liveLine": {
     "online": "<n>{count}</n> online",
     "drivers": "{total, plural, one {<n>{count}</n> driver} other {<n>{count}</n> drivers}}"

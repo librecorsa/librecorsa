@@ -515,6 +515,39 @@
     "body": "يعرض موقع آخر اللعبة داخل إطار. {site} هو الموقع الرسمي الوحيد: العب هناك لتُحفظ لفّاتك وإعداداتك ويعمل مقودك.",
     "open": "افتح {site}"
   },
+  "discordActivity": {
+    "toggle": "اختبار Discord",
+    "title": "اختبار Discord",
+    "close": "إغلاق",
+    "frame": "إطار Discord",
+    "frameRefused": "مرفوض: {origins}",
+    "origin": "المصدر",
+    "sdk": "Discord SDK",
+    "sdkOff": "متوقف",
+    "sdkStarting": "جارٍ الاتصال…",
+    "sdkReady": "جاهز",
+    "sdkTimeout": "لا رد من Discord",
+    "sdkFailed": "فشل: {error}",
+    "room": "الغرفة",
+    "yes": "نعم",
+    "no": "لا",
+    "noAdapter": "لا يوجد محوّل",
+    "checking": "جارٍ التحقق…",
+    "fps": "الإطارات في الثانية",
+    "physics": "الفيزياء",
+    "physicsNotYet": "لم تبدأ بعد",
+    "physicsShared": "فيزياء اللعبة، ذاكرة مشتركة",
+    "physicsMessages": "فيزياء اللعبة، رسائل",
+    "v4": "سيستخدم V4",
+    "blocked": "طلبات محظورة ({count})",
+    "blockedNone": "لا شيء حتى الآن",
+    "blockedKind": {
+      "policy": "السياسة",
+      "http": "خطأ",
+      "failed": "لا رد",
+      "socket": "مقبس"
+    }
+  },
   "liveLine": {
     "online": "<n>{count}</n> متصل",
     "drivers": "{total, plural, zero {<n>{count}</n> سائق} one {<n>{count}</n> سائق} two {<n>{count}</n> سائقان} few {<n>{count}</n> سائقين} many {<n>{count}</n> سائقًا} other {<n>{count}</n> سائق}}"

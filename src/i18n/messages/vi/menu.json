@@ -515,6 +515,39 @@
     "body": "Một trang web khác đang hiển thị trò chơi trong khung. {site} là trang chính thức duy nhất: hãy chơi ở đó để lưu vòng chạy và cài đặt, và để vô lăng hoạt động.",
     "open": "Mở {site}"
   },
+  "discordActivity": {
+    "toggle": "Thử trên Discord",
+    "title": "Thử trên Discord",
+    "close": "Đóng",
+    "frame": "Khung Discord",
+    "frameRefused": "Bị từ chối: {origins}",
+    "origin": "Nguồn gốc",
+    "sdk": "Discord SDK",
+    "sdkOff": "Tắt",
+    "sdkStarting": "Đang kết nối…",
+    "sdkReady": "Sẵn sàng",
+    "sdkTimeout": "Discord không phản hồi",
+    "sdkFailed": "Thất bại: {error}",
+    "room": "Phòng",
+    "yes": "Có",
+    "no": "Không",
+    "noAdapter": "Không có adapter",
+    "checking": "Đang kiểm tra…",
+    "fps": "Khung hình mỗi giây",
+    "physics": "Vật lý",
+    "physicsNotYet": "Chưa bắt đầu",
+    "physicsShared": "Vật lý của game, bộ nhớ dùng chung",
+    "physicsMessages": "Vật lý của game, tin nhắn",
+    "v4": "V4 sẽ dùng",
+    "blocked": "Yêu cầu bị chặn ({count})",
+    "blockedNone": "Chưa có",
+    "blockedKind": {
+      "policy": "Chính sách",
+      "http": "Lỗi",
+      "failed": "Không phản hồi",
+      "socket": "Socket"
+    }
+  },
   "liveLine": {
     "online": "<n>{count}</n> trực tuyến",
     "drivers": "{total, plural, other {<n>{count}</n> tay đua}}"

@@ -515,6 +515,39 @@
     "body": "其他網站正把本遊戲嵌在框架中顯示。{site} 是唯一的官方網站：請到那裡遊玩，你的圈速與設定才會保存，方向盤也才能正常運作。",
     "open": "開啟 {site}"
   },
+  "discordActivity": {
+    "toggle": "Discord 測試",
+    "title": "Discord 測試",
+    "close": "關閉",
+    "frame": "Discord 框架",
+    "frameRefused": "已拒絕：{origins}",
+    "origin": "來源",
+    "sdk": "Discord SDK",
+    "sdkOff": "關閉",
+    "sdkStarting": "正在連線…",
+    "sdkReady": "就緒",
+    "sdkTimeout": "Discord 沒有回應",
+    "sdkFailed": "失敗：{error}",
+    "room": "房間",
+    "yes": "是",
+    "no": "否",
+    "noAdapter": "沒有介面卡",
+    "checking": "正在檢查…",
+    "fps": "每秒影格數",
+    "physics": "物理",
+    "physicsNotYet": "尚未開始",
+    "physicsShared": "遊戲物理，共用記憶體",
+    "physicsMessages": "遊戲物理，訊息",
+    "v4": "V4 會用",
+    "blocked": "被封鎖的請求（{count}）",
+    "blockedNone": "目前沒有",
+    "blockedKind": {
+      "policy": "政策",
+      "http": "錯誤",
+      "failed": "沒有回應",
+      "socket": "通訊端"
+    }
+  },
   "liveLine": {
     "online": "<n>{count}</n> 人在線上",
     "drivers": "{total, plural, other {<n>{count}</n> 位車手}}"
