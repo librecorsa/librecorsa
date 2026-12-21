@@ -682,5 +682,7 @@
   "connection.passwordNeedsServer": "Error when hosting or joining a private room with a password while the room server (which checks passwords) can't be used.",
   "connection.roomPasswordNeeded": "Shown when joining a private room that has a password without giving one. {code}: the room code.",
   "connection.roomPasswordWrong": "Shown when the password typed for a private room is wrong. {code}: the room code.",
-  "connection.passwordCaseSensitive": "Shown right after 'That password is wrong for room {code}.', as a second sentence: a room's password distinguishes capital from small letters, so the player should check how they typed it."
+  "connection.passwordCaseSensitive": "Shown right after 'That password is wrong for room {code}.', as a second sentence: a room's password distinguishes capital from small letters, so the player should check how they typed it.",
+  "trackGate.recoveredCrash": "Notice at start after the desktop app reopened its window because the browser crashed. WebGL is the older, safer graphics interface; Low is the graphics quality preset.",
+  "trackGate.recoveredHang": "Notice at start after the desktop app reopened its window because the page stopped responding (froze)."
 }

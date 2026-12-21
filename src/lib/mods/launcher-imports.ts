@@ -166,13 +166,15 @@ export class LauncherError extends Error {
 const onLoopback = (): boolean =>
   typeof window !== "undefined" && process.env.NODE_ENV === "production" && /^(127\.0\.0\.1|localhost)$/.test(window.location.hostname);
 
-async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function call<T>(method: "GET" | "POST", path: string, body?: unknown, keepalive = false): Promise<T> {
   const res = await fetch(path, {
     method,
     headers: method === "POST" ? { ...HEADER, "Content-Type": "application/json" } : HEADER,
     body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
     cache: "no-store",
     credentials: "same-origin",
+    // A page that is going still gets its last word out
+    keepalive,
   });
   const data = (await res.json().catch(() => null)) as (T & { code?: string; error?: string }) | null;
   if (!res.ok || !data) throw new LauncherError(data?.code ?? String(res.status), data?.error ?? res.statusText);
@@ -192,6 +194,8 @@ interface LauncherIdentity {
   session?: boolean;
   /** It runs the force feedback bridge itself (launcher/ffbrelay.go) and has the bridge's port */
   ffb?: boolean;
+  /** What its API does, as `GET /__launcher/imports` lists it: lc-desktop says it here too ("window", "quit", …) */
+  features?: string[];
 }
 
 /** Asked once per page: the answer can't change while it is open, and a dev server would log a 404 at each ask */
@@ -238,6 +242,13 @@ async function askLauncher(): Promise<LauncherIdentity | null> {
     return null;
   }
 }
+
+/** What the launcher's API does, from its identity: empty in a browser, and under a launcher that doesn't say */
+export const launcherFeatures = (): Promise<readonly string[]> =>
+  launcherIdentity().then((id) => (Array.isArray(id?.features) ? id.features.filter((f): f is string => typeof f === "string") : []));
+
+/** A call to the launcher's API (the guard's header, the session's cookie); refused calls throw a LauncherError */
+export const launcherCall = call;
 
 export const readImports = (): Promise<LauncherImports> => call("GET", "/__launcher/imports");
 
@@ -416,6 +427,11 @@ export const changeLauncherDataFolder = async (dir: string, mode: "move" | "swit
 
 /** How often an open page of the game tells the launcher so (it quits 2 minutes after the last; launcher/lifetime.go) */
 const HEARTBEAT_MS = 30_000;
+/**
+ * How often under lc-desktop, which opens its window again when a page that can be seen stops calling for 45 s (a
+ * GPU hang; crates/lc-desktop/src/lifetime.rs)
+ */
+const WATCHED_HEARTBEAT_MS = 5_000;
 
 const pageId = (): string => {
   const bytes = new Uint8Array(12);
@@ -426,18 +442,22 @@ const pageId = (): string => {
 /**
  * Tells the launcher, while the game runs under it, that this page is open: at once and every 30 s, and that it
  * goes when it closes or reloads (pagehide). The launcher quits once no page of the game is left, when it has no
- * browser window of its own to watch. Returns the stop.
+ * browser window of its own to watch. Under lc-desktop (the "window" feature) every 5 s instead, saying whether the
+ * page is hidden, and at once when that changes: a hidden page's timers are slowed, so only a page that can be seen
+ * is taken as hung when it goes quiet. Returns the stop.
  */
 export function startLauncherHeartbeat(): () => void {
   if (!onLoopback()) return () => {};
   const page = pageId();
   let timer: number | undefined;
   let stopped = false;
+  let watched = false;
   const beat = (closing: boolean): void => {
     void fetch("/__launcher/alive", {
       method: "POST",
       headers: { ...HEADER, "Content-Type": "application/json" },
-      body: JSON.stringify({ page, closing }),
+      // An older launcher refuses a field it doesn't know
+      body: JSON.stringify(watched ? { page, closing, hidden: document.visibilityState === "hidden" } : { page, closing }),
       cache: "no-store",
       credentials: "same-origin",
       // A page that is going still gets its last word out
@@ -449,17 +469,21 @@ export function startLauncherHeartbeat(): () => void {
     // Back from the browser's page cache: open again
     if (e.persisted) beat(false);
   };
-  void launcherPresence().then((p) => {
+  const onVisibility = (): void => beat(false);
+  void Promise.all([launcherPresence(), launcherFeatures()]).then(([p, features]) => {
     if (stopped || p === "none") return;
+    watched = features.includes("window");
     beat(false);
-    timer = window.setInterval(() => beat(false), HEARTBEAT_MS);
+    timer = window.setInterval(() => beat(false), watched ? WATCHED_HEARTBEAT_MS : HEARTBEAT_MS);
     window.addEventListener("pagehide", onHide);
     window.addEventListener("pageshow", onShow);
+    if (watched) document.addEventListener("visibilitychange", onVisibility);
   });
   return () => {
     stopped = true;
     window.clearInterval(timer);
     window.removeEventListener("pagehide", onHide);
     window.removeEventListener("pageshow", onShow);
+    document.removeEventListener("visibilitychange", onVisibility);
   };
 }

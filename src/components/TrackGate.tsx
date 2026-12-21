@@ -58,6 +58,7 @@ import { adviceOpen, markAdviceSaid, preferredBrowserNote } from "@/lib/render/b
 import { BrowserAdviceNotice, type PageStartAdvice } from "@/components/menu/BrowserAdviceNotice";
 import { inDesktopApp } from "@/components/account/format";
 import { isStoreBuild } from "@/lib/store-mode";
+import { takeDesktopRecovery } from "@/lib/desktop/desktop-recovery";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { loadPlayerSettings, savePlayerSettings } from "@/lib/settings/player-settings";
 import { askForControllerInput, assessBrowser, readBrowserEnv, type BrowserFeature, type BrowserSupport } from "@/lib/browser-support";
@@ -344,8 +345,13 @@ export const TrackGate: React.FC = () => {
     const store = browserStore();
     const touch = mobileClassGpu();
     const gpu = pageStartGpu(store, touch);
+    // The desktop app opened this window again after a crash or a hang: the safe start below takes it, and the line
+    // that says what happened says that too
+    const recovered = takeDesktopRecovery(store, Date.now());
     const notice = applySafeStart(store, gpu, touch, support.xbox);
-    const notices = [...(notice ? [notice] : []), ...browserNotices(support)];
+    const recoveredLine = recovered === "crash" ? tr("game.trackGate.recoveredCrash") : recovered === "hang" ? tr("game.trackGate.recoveredHang") : null;
+    const first = recoveredLine ?? notice;
+    const notices = [...(first ? [first] : []), ...browserNotices(support)];
     // Added to, not replaced: a second run of this effect (React's dev double run) finds the one-time start already taken
     if (notices.length) setStartNotices((prev) => [...new Set([...prev, ...notices])]);
     const advice = pageStartAdvice(store, gpu, touch);

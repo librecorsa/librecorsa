@@ -376,6 +376,18 @@ export function clearWebGPUFailure(store: KeyValueStore | null): void {
   trySet(store, WEBGPU_FAIL_KEY, null);
 }
 
+/**
+ * The desktop app opened its window again after the browser crashed or the page stopped responding (lc-desktop's
+ * `?recovered=`, src/lib/desktop/desktop-window.ts). The next start takes the same safe path as after a lost
+ * context (the gentle start, Low once) and keeps off WebGPU for a while. It isn't a loss on this page, so this page's
+ * GPU line on the bug form is left alone, and the page says what happened itself, so the WebGPU notice counts as told.
+ */
+export function recordWindowRecovery(store: KeyValueStore | null, nowMs: number): void {
+  const prev = readLossMemory(store, nowMs);
+  trySet(store, GPU_LOSS_KEY, JSON.stringify({ atMs: nowMs, count: (prev?.count ?? 0) + 1, settled: false } satisfies GpuLossMemory));
+  trySet(store, WEBGPU_FAIL_KEY, JSON.stringify({ atMs: nowMs, kind: "lost", told: true } satisfies WebGPUFailure));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Track load crash-loop guard (discussion #369: OOM kill on low-memory devices mid-load)
 // ---------------------------------------------------------------------------------------------

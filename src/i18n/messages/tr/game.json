@@ -1208,6 +1208,8 @@
   "trackGate": {
     "safeStart": "GPU sıfırlaması sonrası güvenli başlangıç etkin.",
     "graphicsLow": "GPU sıfırlaması sonrası grafikler Düşük olarak ayarlandı.",
+    "recoveredCrash": "LibreCorsa çöktü, bu yüzden masaüstü uygulaması onu yeniden açtı. Bu başlatma daha güvenli grafikler kullanıyor: WebGL ve Düşük kalite. Bunları Ayarlar’dan değiştirebilirsin.",
+    "recoveredHang": "LibreCorsa yanıt vermeyi bıraktı, bu yüzden masaüstü uygulaması onu yeniden açtı. Bu başlatma daha güvenli grafikler kullanıyor: WebGL ve Düşük kalite. Bunları Ayarlar’dan değiştirebilirsin.",
     "weakGpu": "Bu ekran kartı için grafikler Düşük olarak ayarlandı ve Otomatik kalite açıldı. Ayarlar'dan değiştirebilirsin.",
     "loadFailedStaying": "Pist yüklenemedi. {circuit} pistinde kalınıyor.",
     "loadFailedDefault": "Pist yüklenemedi. {circuit} yüklendi.",

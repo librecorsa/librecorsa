@@ -1208,6 +1208,8 @@
   "trackGate": {
     "safeStart": "Đang khởi động chế độ an toàn sau sự cố GPU.",
     "graphicsLow": "Đồ họa đã chuyển về Thấp sau sự cố GPU.",
+    "recoveredCrash": "LibreCorsa bị sập, nên ứng dụng máy tính đã mở lại. Lần chạy này dùng đồ họa an toàn hơn: WebGL và chất lượng Thấp. Bạn có thể đổi lại trong Cài đặt.",
+    "recoveredHang": "LibreCorsa không phản hồi, nên ứng dụng máy tính đã mở lại. Lần chạy này dùng đồ họa an toàn hơn: WebGL và chất lượng Thấp. Bạn có thể đổi lại trong Cài đặt.",
     "weakGpu": "Đồ họa đã chuyển về Thấp và bật Chất lượng tự động cho card đồ họa này. Bạn có thể đổi lại trong Cài đặt.",
     "loadFailedStaying": "Tải đường đua thất bại. Tiếp tục ở {circuit}.",
     "loadFailedDefault": "Tải đường đua thất bại. Đã tải {circuit}.",
