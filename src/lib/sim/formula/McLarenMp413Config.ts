@@ -209,11 +209,14 @@ const GEARBOX = {
   gears: {
     redline_rpm: LIMITER_RPM,
     // The power peaks at 16 000-16 500 rpm and each gear drops the engine ≈ 15 % (≈ 14 500 rpm from 17 000), where it
-    // makes 4 % less: the auto box changes up just short of the limiter [est]. ai.ini's 16 400 / 8900 are the mod's AI's
+    // makes 4 % less: the auto box changes up just short of the limiter [est]. Down at the mod's AI's 8900 rpm [spec
+    // ai.ini GEARS DOWN]: first lands at 13 300 rpm from second
     upshift_rpm: 16_800,
-    downshift_rpm: 11_000,
-    // Into a braking zone the auto box clicks down while the lower gear lands under 16 000 rpm [est]
-    brake_downshift_rpm: 16_000,
+    downshift_rpm: 8900,
+    // Into a braking zone the auto box clicks down once the lower gear lands under 14 500 rpm, where the overrun is
+    // 92 Nm: landing at 16 000 rpm, first gear's overrun alone took the grooved rears past their peak slip into the Red
+    // Bull Ring's turn 3 (13 % against 7.6 %), the car 8-9° sideways [est]
+    brake_downshift_rpm: 14_500,
   },
 };
 
