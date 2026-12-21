@@ -346,6 +346,26 @@ async function main() {
     m.setIdentity({ name, code: c, color: '#112233' }, 'lc26', 'test_pad');
     return m;
   };
+  type Manager = InstanceType<typeof MultiplayerSyncManager>;
+  const drivePacket = (m: Manager) =>
+    ({ peerId: m.localPeerId, driverCode: 'ABC', teamColorHex: '#112233', pos: [1, 2, 3], quat: [0, 0, 0, 1], linVel: [10, 0, 0], angVel: [0, 0, 0], steerAngle: 0.1, wheelRPMs: [100, 100, 100, 100], throttle: 1, brake: 0, trackS: 50, speedKmh: 36 }) as never;
+  /**
+   * What the players' sockets send the room server a second, the game's frame loop running (`update`, at about 60 fps)
+   * in the menus (no car) or driving: control messages (text) and car states (binary). The runtime's own ping and pong
+   * (every 30 s, answered without waking the object) aren't counted
+   */
+  async function measure(ms: number, players: Manager[], driving: boolean): Promise<{ text: number; states: number }> {
+    const text0 = traffic.toServer - traffic.binaryToServer;
+    const states0 = traffic.binaryToServer;
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms) {
+      for (const m of players) m.update(performance.now(), driving ? drivePacket(m) : null);
+      await sleep(16);
+    }
+    const s = (performance.now() - t0) / 1000;
+    return { text: (traffic.toServer - traffic.binaryToServer - text0) / s, states: (traffic.binaryToServer - states0) / s };
+  }
+  const rate = (r: { text: number; states: number }, n: number) => `${(r.text / n).toFixed(2)} control + ${(r.states / n).toFixed(1)} states a second a player`;
   const A = player('Ana', 'ANA');
   const B = player('Ben', 'BEN');
   const C = player('Cem', 'CEM');
@@ -353,6 +373,11 @@ async function main() {
   if (process.env.DEBUG) for (const [n, m] of [['A', A], ['B', B], ['C', C]] as const) m.onStatusChange = (st) => console.log(`      ${n} ${st.mode} ${st.state}: ${st.statusText}`);
   A.joinOrHostRoom(code);
   check('the first player finds no host, and hosts the room', await until(() => A.isHost && A.status.mode === 'room_host' && /open/i.test(A.status.statusText)), `${A.status.mode} · ${A.status.statusText}`);
+  // Every Activity launch hosts or joins its call's room: a player alone is a host with nobody in its room
+  const soloMenu = await measure(4000, [A], false);
+  const soloDriving = await measure(2000, [A], true);
+  console.log(`      cost, alone in the menus: ${rate(soloMenu, 1)}`);
+  console.log(`      cost, alone and driving:  ${rate(soloDriving, 1)}`);
   B.joinOrHostRoom(code);
   await until(() => inLobby(B, 2));
   C.joinOrHostRoom(code);
@@ -362,6 +387,10 @@ async function main() {
   check('nobody built an RTCPeerConnection', rtcBuilt === 0, `${rtcBuilt}`);
   check('every socket went to the room server, with rtc=0; none to the public broker', opened.length >= 3 && opened.every((u) => u.startsWith(`${ACTIVITY.replace('https', 'wss')}/api/rooms/${code}?`) && u.includes('&rtc=0')), opened.join(' '));
   check('no connection servers were fetched', iceCalls === 0, `${iceCalls}`);
+
+  const lobbyRate = await measure(4000, [A, B, C], false);
+  console.log(`      cost, three in the lobby: ${rate(lobbyRate, 3)}`);
+  check('three in the lobby: about one control message a second a player or less, no states', lobbyRate.text / 3 <= 1.5 && lobbyRate.states === 0, rate(lobbyRate, 3));
 
   B.setReady(true);
   const readyOf = (m: InstanceType<typeof MultiplayerSyncManager>, id: string) => m.lobby?.players.find((p) => p.peerId === id)?.ready === true;
@@ -375,15 +404,10 @@ async function main() {
   const start = A.startRace(500);
   check('the host starts the race: both guests get the start', start !== null && (await until(() => started === 2)), `${started}`);
 
-  const before = traffic.binaryToServer;
   // (the game's frame clock, the managers' own: performance.now)
-  const t0 = performance.now();
-  while (performance.now() - t0 < 1000) {
-    for (const m of [A, B, C]) m.update(performance.now(), { peerId: m.localPeerId, driverCode: 'ABC', teamColorHex: '#112233', pos: [1, 2, 3], quat: [0, 0, 0, 1], linVel: [10, 0, 0], angVel: [0, 0, 0], steerAngle: 0.1, wheelRPMs: [100, 100, 100, 100], throttle: 1, brake: 0, trackS: 50, speedKmh: 36 } as never);
-    await sleep(16);
-  }
-  const sent = traffic.binaryToServer - before;
-  check('racing, every car goes to the room server at about 20 a second', sent >= 3 * 15 && sent <= 3 * 22, `${sent} states from 3 cars in 1 s`);
+  const raceRate = await measure(3000, [A, B, C], true);
+  console.log(`      cost, three racing:       ${rate(raceRate, 3)}`);
+  check('racing, every car goes to the room server at about 20 a second', raceRate.states / 3 >= 15 && raceRate.states / 3 <= 22, rate(raceRate, 3));
 
   // The host takes a guest out
   let kicked = false;
@@ -392,13 +416,22 @@ async function main() {
   check('a kick reaches the guest through the room server', await until(() => kicked));
   check('and the room counts one guest', await until(() => A.status.connectedWebRtcPeers === 1 && !(A.lobby?.players ?? []).some((p) => p.peerId === C.localPeerId)), `${A.status.connectedWebRtcPeers}`);
 
-  // The host goes: its guest tries again for the room, and the Activity's room is hosted again
+  // Another player joins, so two guests are left when the host goes (the usual case in a call)
+  const D = player('Dan', 'DAN');
+  D.joinOrHostRoom(code);
+  check('another player joins: three in the lobby again', await until(() => [A, B, D].every((m) => inLobby(m, 3))), [A, B, D].map((m) => m.lobby?.players.length ?? 0).join('/'));
+
+  // The host goes: its guests try again for the room, and after the retries one of them hosts it and the other joins
   A.dispose();
-  check('the host gone: its guest says it is reconnecting', await until(() => /reconnect/i.test(B.status.statusText), 3000), B.status.statusText);
-  check('after the retries (about 19 s) the guest hosts the Activity room itself', await until(() => B.isHost && B.status.mode === 'room_host', 30_000), `${B.status.mode} · ${B.status.statusText}`);
+  check('the host gone: its guests say they are reconnecting', await until(() => [B, D].every((m) => /reconnect/i.test(m.status.statusText)), 3000), `${B.status.statusText} / ${D.status.statusText}`);
+  const rehosted = () => {
+    const [h, g] = B.isHost ? [B, D] : [D, B];
+    return h.isHost && h.status.mode === 'room_host' && !g.isHost && g.status.mode === 'room_guest' && inLobby(h, 2) && inLobby(g, 2);
+  };
+  check('after the retries (about 19 s) one guest hosts the Activity room and the other is in it', await until(rehosted, 45_000), `${B.isHost ? 'B' : D.isHost ? 'D' : 'nobody'} hosts · ${B.status.statusText} / ${D.status.statusText}`);
   check('still no RTCPeerConnection, no broker', rtcBuilt === 0 && opened.every((u) => u.includes(`/api/rooms/${code}?`)), `${rtcBuilt}`);
 
-  for (const m of [A, B, C]) m.dispose();
+  for (const m of [A, B, C, D]) m.dispose();
   console.log(failures.length === 0 ? '\nAll passed' : `\n${failures.length} failed:\n  ${failures.join('\n  ')}`);
   process.exit(failures.length === 0 ? 0 : 1);
 }
