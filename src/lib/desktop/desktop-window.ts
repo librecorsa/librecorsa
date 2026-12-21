@@ -235,6 +235,15 @@ const REPORT_DEBOUNCE_MS = 1500;
 /** A move has no event: the place is looked at this often while the page can be seen */
 const MOVE_POLL_MS = 2000;
 
+/**
+ * Chrome on macOS opens an app window at the size it was given even with `--start-maximized`, so there a window that
+ * should open maximised fills its screen's work area from the page. Elsewhere the flag does it; the command line's
+ * full screen wins over the saved mode.
+ */
+export function fillsByHand(info: Pick<DesktopWindowInfo, "os" | "window" | "prefs" | "overrides">): boolean {
+  return info.window && info.os === "macos" && info.prefs.mode === "maximized" && !info.overrides.fullscreen;
+}
+
 function liveGeometry(): WindowGeometry {
   const s = window.screen as Screen & { availLeft?: number; availTop?: number };
   return {
@@ -318,6 +327,11 @@ export function startDesktopWindowReporter(): () => void {
     if (prefs.mode === "windowed") {
       const to = moveOnScreen(liveGeometry());
       if (to) window.moveTo(to.x, to.y);
+    }
+    if (fillsByHand(info)) {
+      const area = availOf(liveGeometry());
+      window.moveTo(area.left, area.top);
+      window.resizeTo(area.width, area.height);
     }
     // The chosen screen is no longer there: the window opens where the browser puts it until another is chosen
     if (prefs.screen && (await screenPermission()) === "granted") {

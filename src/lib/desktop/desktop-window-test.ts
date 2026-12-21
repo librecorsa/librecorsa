@@ -12,13 +12,15 @@
  *  4. The status words: where the last drive's physics ran (nothing claimed before one), and the wheel
  *  5. Under an lc-desktop with "window": the heartbeat every 5 s saying whether the page is hidden, at once when that
  *     changes, keepalive as the page goes; the reporter sends the window's place once it keeps still, never while it
- *     fills the screen, and as the page goes
+ *     fills the screen, and as the page goes; maximised on macOS, where Chrome's flag doesn't do it, the page fills its
+ *     screen's work area
  */
 import { readLossMemory, readWebGPUFailure, takeSafeStart, takeWebGPUFailureNotice, type KeyValueStore } from "@/lib/render/gpu-health";
 import { recoveredFlag, resetDesktopRecovery, takeDesktopRecovery, withoutRecoveredFlag } from "./desktop-recovery";
 import { physicsState, wheelState } from "./desktop-status";
 import {
   centreIn,
+  fillsByHand,
   moveOnScreen,
   placementChange,
   placementOf,
@@ -103,6 +105,8 @@ const timers = new Map<number, Timer>();
 let nextTimer = 1;
 const posted: Posted[] = [];
 const moved: [number, number][] = [];
+const resized: [number, number][] = [];
+let serverOs = "linux";
 let serverPrefs = prefs();
 
 const on = (m: Map<string, Set<Handler>>) => (type: string, fn: Handler) => void (m.get(type) ?? m.set(type, new Set()).get(type)!).add(fn);
@@ -132,6 +136,7 @@ const fakeWindow = {
   },
   clearInterval: (id?: number) => void (id !== undefined && timers.delete(id)),
   moveTo: (x: number, y: number) => void moved.push([x, y]),
+  resizeTo: (w: number, h: number) => void resized.push([w, h]),
 };
 const fakeDocument = {
   visibilityState: "visible" as "visible" | "hidden",
@@ -142,7 +147,7 @@ const fakeDocument = {
 const info = () => ({
   prefs: serverPrefs,
   modes: ["windowed", "maximized", "fullscreen"],
-  os: "linux",
+  os: serverOs,
   webgpuSwitch: true,
   overrides: { fullscreen: false, uncappedFps: null, webgpu: null },
   window: true,
@@ -317,6 +322,36 @@ async function main(): Promise<void> {
     check("the same place isn't sent twice", sent().length === 2);
     stop();
     check("stopped: no timer, no listener", timersOf(2000, true).length === 0 && (winListeners.get("resize")?.size ?? 0) === 0);
+  });
+
+  await run("maximised on macOS: the page fills the work area", async () => {
+    const base = { os: "macos", window: true, prefs: { ...prefs(), mode: "maximized" as const }, overrides: { fullscreen: false, uncappedFps: null, webgpu: null } };
+    check("macOS, maximised: by hand", fillsByHand(base));
+    check("elsewhere the flag does it", !fillsByHand({ ...base, os: "windows" }) && !fillsByHand({ ...base, os: "linux" }));
+    check("windowed or full screen: no", !fillsByHand({ ...base, prefs: prefs() }) && !fillsByHand({ ...base, prefs: { ...prefs(), mode: "fullscreen" } }));
+    check("--fullscreen wins over the saved mode", !fillsByHand({ ...base, overrides: { ...base.overrides, fullscreen: true } }));
+    check("in the player's default browser: no", !fillsByHand({ ...base, window: false }));
+    posted.length = 0;
+    moved.length = 0;
+    timers.clear();
+    serverOs = "macos";
+    serverPrefs = { ...prefs(), mode: "maximized" };
+    const stop = startDesktopWindowReporter();
+    await settle();
+    check("moved to the work area's corner and sized to it", same(moved, [[0, 25]]) && same(resized, [[2560, 1415]]), JSON.stringify({ moved, resized }));
+    fakeWindow.screenX = 0;
+    fakeWindow.screenY = 25;
+    fakeWindow.outerWidth = 2560;
+    fakeWindow.outerHeight = 1415;
+    timersOf(2000, true).forEach((t) => t.fn());
+    timersOf(1500, false).forEach((t) => t.fn());
+    fire(winListeners, "pagehide");
+    await settle();
+    check("its place isn't kept", posted.filter((p) => p.path === "/__launcher/window").length === 0);
+    stop();
+    serverOs = "linux";
+    serverPrefs = prefs();
+    Object.assign(fakeWindow, { screenX: 100, screenY: 80, outerWidth: 1280, outerHeight: 720 });
   });
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} desktop window checks passed.`);
