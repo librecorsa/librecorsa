@@ -10,6 +10,9 @@
  *      6-character Room Code. The players of a code are introduced by this site's room server when it has one
  *      switched on (cloudflare/api/room.ts, which also hands out relay servers for networks that block a direct
  *      link), else by the public PeerJS Cloud Signaling Broker (`wss://0.peerjs.com/peerjs`).
+ *      Without WebRTC (the Discord Activity, whose frame has none; any browser without RTCPeerConnection) a room goes
+ *      through the room server alone from the start: every car and every control message (room.ts `serverOnly`), no
+ *      offers and no broker.
  *   2. Manual Copy-Paste SDP Offer/Answer Mode: 100% brokerless WebRTC P2P connection via base64 SDP tokens.
  *   3. Local Same-Machine Mode: Zero-config `BroadcastChannel` across browser tabs/windows.
  * - Dead-reckoning state buffer with Cubic Hermite position/velocity spline interpolation
@@ -53,6 +56,7 @@ import {
   dedupeDriverCodes,
   encodeState,
   normalizeDriverCode,
+  GUEST_RELAYED_CONTROL,
   startTypeForClass,
   stateInfoJson,
   statePacketsOf,
@@ -94,6 +98,7 @@ import { RACE_SCHEDULE_VERSION, START_GRID_MS } from '@/lib/net/race-schedule';
 import { parseScheduledRace, type ScheduledRaceInfo } from '@/lib/net/race-results';
 import { StateRelay } from '@/lib/net/state-relay';
 import { CUSTOM_ROOM_CODE_RE, normalizeRoomCode, roomKeyFor } from '@/lib/net/room-key';
+import { discordActivity } from '@/lib/discord/activity';
 import { maxCarsOn } from '@/lib/net/grid-slots';
 import { loadRoomConfig, saveRoomConfig } from '@/lib/net/room-config';
 import { timedRaceLapEstimate } from './race-length';
@@ -437,7 +442,7 @@ const P2P_FALLBACK_MS = 1000;
 /** Host: a guest sending more control messages than this per second is flooding (state: MAX_STATE_PACKETS_PER_S) */
 const MAX_CONTROL_MESSAGES_PER_S = 20;
 /** Only these control messages are passed between guests; the lobby, start and abort come from the host alone */
-const RELAYED_CONTROL: ReadonlySet<ControlMessage['type']> = new Set(['hello', 'ready', 'ping', 'pong']);
+const RELAYED_CONTROL = GUEST_RELAYED_CONTROL;
 /**
  * What a spectator who sees the room late (LobbySettings.watchDelayS) gets late along with the cars: the race as it
  * was then. Pings and pongs stay live (they set its clock), and so does a refusal
@@ -453,6 +458,15 @@ const DISCONNECT_GRACE_MS = 5000;
 const STATE_CHANNEL = 'f1-telemetry';
 const CONTROL_CHANNEL = 'f1-control';
 
+/**
+ * Whether this page can link to other players over WebRTC. Not in the Discord Activity (its frame has no
+ * RTCPeerConnection, and Discord says Activities don't support WebRTC), nor in any browser without RTCPeerConnection.
+ * Without it a room goes through this site's room server alone (`&rtc=0`, room.ts `serverOnly`), never the broker
+ */
+export function webRtcAvailable(): boolean {
+  return typeof RTCPeerConnection !== 'undefined' && discordActivity().kind !== 'activity';
+}
+
 /** The public PeerJS broker that pairs room codes (it only passes the connection offers; races run peer to peer) */
 const BROKER_URL = 'wss://0.peerjs.com/peerjs?key=peerjs';
 /**
@@ -463,6 +477,12 @@ const BROKER_HEARTBEAT_MS = 5000;
 const BROKER_HEARTBEAT = JSON.stringify({ type: 'HEARTBEAT' });
 /** Host: waits before putting the room back on the broker after losing it (ms, then the last one each time) */
 const BROKER_RETRY_MS = [1000, 3000, 5000, 10000];
+/**
+ * Guest of a room relayed by its server alone: times the room server may say "no host" after the guest's socket was
+ * lost before the host counts as gone (the retries wait BROKER_RETRY_MS, about 19 s in all: a host reopening its own
+ * socket after a network change is back well within it)
+ */
+const SERVER_ONLY_HOST_TRIES = 4;
 /** Guest: an offer with no answer in this long means no host is there (the broker doesn't reliably say so) */
 const JOIN_TIMEOUT_MS = 15000;
 
@@ -683,6 +703,11 @@ export class MultiplayerSyncManager {
   public onRaceStatusChange?: (status: ScheduledRaceStatus) => void;
   /** Who introduces this room's players: this site's room server, or the public PeerJS broker */
   private signalVia: 'server' | 'broker' = 'broker';
+  /**
+   * This room goes through its room server alone: its host has no WebRTC (the Discord Activity), so every car and every
+   * control message takes the room server's socket (room.ts `serverOnly`). Set by the room server's welcome
+   */
+  private serverOnly = false;
   /** Counts every closed signalling socket: a room opened after an await checks it is still the one wanted */
   private signalGen = 0;
   /** Connection servers the room server sent for this room (relays for networks that block a direct link) */
@@ -872,8 +897,15 @@ export class MultiplayerSyncManager {
     this.initTransports();
   }
 
-  /** WebRTC peers whose state channel is open */
+  /**
+   * WebRTC peers whose state channel is open. In a room relayed by its server alone (no WebRTC), the players linked
+   * through it: the host's guests in the lobby, or a guest's host once its lobby came
+   */
   private openPeerCount(): number {
+    if (this.serverOnlyRoom()) {
+      if (this.signalingWs?.readyState !== WebSocket.OPEN) return 0;
+      return this.isHost ? this.members.size : this.hostId !== null ? 1 : 0;
+    }
     let openCount = 0;
     for (const entry of this.rtcPeers.values()) {
       if (entry.dc && entry.dc.readyState === 'open') {
@@ -984,10 +1016,11 @@ export class MultiplayerSyncManager {
    * and Google Public STUN (`stun:stun.l.google.com:19302`).
    */
   public hostRoom(customCode?: string, password = ''): string {
-    if (typeof window === 'undefined' || typeof RTCPeerConnection === 'undefined') {
+    if (typeof window === 'undefined') {
       return '';
     }
     this.closeSignaling();
+    this.serverOnly = false;
     this.setRoomRelay('direct');
     this.becomeHost();
     const picked = customCode ? normalizeRoomCode(customCode) : '';
@@ -1002,7 +1035,11 @@ export class MultiplayerSyncManager {
       passwordRefused: undefined,
       passwordRoom: undefined,
     });
-    this.withRoomKey(roomCode, password, (server) => (server ? this.connectHostServer(roomCode, 0) : this.connectHostBroker(roomCode, 0)));
+    this.withRoomKey(roomCode, password, (server) => {
+      if (server) this.connectHostServer(roomCode, 0);
+      else if (webRtcAvailable()) this.connectHostBroker(roomCode, 0);
+      else this.emitStatus({ state: 'error', roomCode: '', statusText: tx('game.connection.roomsNeedServer') });
+    });
     return roomCode;
   }
 
@@ -1114,7 +1151,9 @@ export class MultiplayerSyncManager {
   private connectHostServer(roomCode: string, attempt: number): void {
     let ws: WebSocket;
     try {
-      ws = this.openRoomServer(`/rooms/${encodeURIComponent(roomCode)}?role=host&token=${this.hostToken()}&v=${PROTOCOL_VERSION}${this.roomKeyParam()}`);
+      ws = this.openRoomServer(
+        `/rooms/${encodeURIComponent(roomCode)}?role=host&token=${this.hostToken()}&v=${PROTOCOL_VERSION}${this.roomKeyParam()}${webRtcAvailable() ? '' : '&rtc=0'}`,
+      );
     } catch {
       this.emitStatus({ state: 'error', roomCode: '', statusText: BROKER_UNREACHABLE() });
       return;
@@ -1143,13 +1182,18 @@ export class MultiplayerSyncManager {
           opened = true;
           attempt = 0;
           joinRetried = false;
+          this.serverOnly = msg.serverOnly === true;
           this.roomIce = sanitizeIceServers(msg.iceServers);
           // Bind our game peerId and current lobby settings on the room server
           this.sendRoomServer({ t: 'join', peerId: this.localPeerId, ...(this.localVehicle ? { vehicle: this.localVehicle } : {}) });
           this.sendRoomServer({ t: 'settings', settings: this.lobbySettings });
-          if (this.openPeerCount() === 0) {
+          if (this.serverOnly) this.emitServerOnlyStatus();
+          else if (this.openPeerCount() === 0) {
             this.emitStatus({ state: 'signaling', statusText: tx('game.connection.roomOpen', { code: roomCode }) });
           }
+        } else if (msg.t === 'left' && this.serverOnly && typeof msg.peerId === 'string') {
+          // A guest's socket closed, in a room with no WebRTC link to say so: out of the lobby, remembered for its return
+          this.serverGuestLeft(msg.peerId);
         } else if (msg.t === 'error' && msg.code === 'car_class_mismatch') {
           const s = sanitizeLobbySettings({ carClass: msg.carClass, vehicle: msg.vehicle });
           this.onRoomCarRule?.({ carClass: s.carClass, vehicle: s.vehicle }, this.lobby?.settings.trackId);
@@ -1325,7 +1369,7 @@ export class MultiplayerSyncManager {
    * Joins an existing 6-character WebRTC P2P Room via the public PeerJS Cloud Broker.
    */
   public joinRoom(rawCode: string, password = ''): void {
-    if (typeof window === 'undefined' || typeof RTCPeerConnection === 'undefined') {
+    if (typeof window === 'undefined') {
       return;
     }
     // A bare code or the invite's LC- form: the same code, and the same password key, as the host's
@@ -1333,6 +1377,7 @@ export class MultiplayerSyncManager {
     if (!roomCode) return;
 
     this.closeSignaling();
+    this.serverOnly = false;
     this.becomeGuest();
     this.keepGuestPeerId();
     this.emitStatus({
@@ -1344,7 +1389,11 @@ export class MultiplayerSyncManager {
       passwordRefused: undefined,
       passwordRoom: undefined,
     });
-    this.withRoomKey(roomCode, password, (server) => (server ? this.joinRoomServer(roomCode) : this.joinRoomBroker(roomCode)));
+    this.withRoomKey(roomCode, password, (server) => {
+      if (server) this.joinRoomServer(roomCode);
+      else if (webRtcAvailable()) this.joinRoomBroker(roomCode);
+      else this.emitStatus({ state: 'error', roomCode: '', statusText: tx('game.connection.roomsNeedServer') });
+    });
   }
 
   /**
@@ -1406,15 +1455,20 @@ export class MultiplayerSyncManager {
     }
     let ws: WebSocket;
     try {
-      ws = this.openRoomServer(`/rooms/${encodeURIComponent(roomCode)}?role=guest&token=${this.guestToken}&v=${PROTOCOL_VERSION}${this.roomKeyParam()}${this.localWatch ? '&watch=1' : ''}`);
+      ws = this.openRoomServer(
+        `/rooms/${encodeURIComponent(roomCode)}?role=guest&token=${this.guestToken}&v=${PROTOCOL_VERSION}${this.roomKeyParam()}${this.localWatch ? '&watch=1' : ''}${webRtcAvailable() ? '' : '&rtc=0'}`,
+      );
     } catch {
       this.emitStatus({ state: 'error', roomCode: '', statusText: BROKER_UNREACHABLE() });
       return;
     }
     /** The host answered: from here the connection is peer to peer, and losing the room server is only a pause */
     let answered = false;
-    /** This guest is linked to the host already (a socket opened again): no new offer */
-    const linked = () => this.rtcPeers.get(ROOM_HOST_ID)?.dc?.readyState === 'open';
+    /**
+     * This guest is linked to the host already (a socket opened again): no new offer. In a room relayed by its server
+     * alone the link is the socket itself, so once in, a lost socket is opened again
+     */
+    const linked = () => (this.serverOnly && (answered || attempt > 0)) || this.rtcPeers.get(ROOM_HOST_ID)?.dc?.readyState === 'open';
     /** Opened again while linked: a refusal now (the host's own socket being reopened) is retried, not the end */
     const retryLater = () => {
       if (this.signalingWs !== ws) return;
@@ -1450,6 +1504,21 @@ export class MultiplayerSyncManager {
             if (isVehicleRestricted(s)) this.onRoomCarRule?.({ carClass: s.carClass, vehicle: s.vehicle }, s.trackId);
           }
           this.sendRoomServer({ t: 'join', peerId: this.localPeerId, ...(this.localVehicle ? { vehicle: this.localVehicle } : {}) });
+          if (msg.serverOnly === true) {
+            // A room relayed by its server alone: no offer; the hello goes through the server, and the host's lobby back
+            this.serverOnly = true;
+            answered = true;
+            attempt = 0;
+            this.emitStatus({ state: 'signaling', statusText: tx('game.connection.joiningRoom', { code: roomCode }) });
+            this.sendControl(this.helloMessage());
+            if (this.localReady) this.sendControl({ type: 'ready', ready: true });
+            return;
+          }
+          if (!webRtcAvailable()) {
+            // A room linked over WebRTC (or a room server from before rooms without it): no way in from here
+            fail(tx('game.connection.roomNeedsDirect', { code: roomCode }));
+            return;
+          }
           if (linked()) {
             // Back on the room server, still linked to the host: nothing to offer
             answered = true;
@@ -1480,6 +1549,25 @@ export class MultiplayerSyncManager {
           }
         } else if (msg.t === 'kicked') {
           this.leaveForKick();
+        } else if (msg.t === 'needs_rtc') {
+          fail(tx('game.connection.roomNeedsDirect', { code: roomCode }));
+        } else if (msg.t === 'no_watch') {
+          fail(tx('game.connection.roomNoSpectators', { code: roomCode }));
+        } else if (msg.t === 'host_left' && this.serverOnly) {
+          // The host's socket, the room itself, closed: back in a moment if it only lost its network (the retries
+          // find it), or gone (they find nobody: see 'nohost' below)
+          this.emitStatus({ state: 'signaling', statusText: tx('game.connection.reconnectingRoom', { code: roomCode }) });
+          retryLater();
+        } else if (msg.t === 'nohost' && this.serverOnly && attempt > 0) {
+          // Back after losing the socket, and the host's socket (the room itself) isn't there: a host reopening its own
+          // is back within the retries. After them it has gone: the Discord Activity's room is then hosted here (the
+          // others' retries find it, as everyone in the call names the same room), any other room is over
+          if (attempt < SERVER_ONLY_HOST_TRIES) retryLater();
+          else if (!this.hostInstead(roomCode)) {
+            this.closeSignaling();
+            this.emitStatus({ state: 'error', statusText: tx('game.connection.lostHost') });
+            this.noteLeft({ why: 'lost_host' });
+          }
         } else if ((msg.t === 'nohost' || msg.t === 'full') && linked()) {
           retryLater();
         } else if (msg.t === 'nohost') {
@@ -1518,6 +1606,7 @@ export class MultiplayerSyncManager {
     ws.onclose = () => {
       if (this.signalingWs !== ws) return; // Closed on purpose
       if (answered && linked()) {
+        if (this.serverOnly) this.emitStatus({ state: 'signaling', statusText: tx('game.connection.reconnectingRoom', { code: roomCode }) });
         retryLater();
         return;
       }
@@ -1996,6 +2085,12 @@ export class MultiplayerSyncManager {
       return msg.t === 'relay';
     }
     if (msg.ctl !== undefined && typeof msg.from === 'string') {
+      // A room relayed by its server alone: every control message comes this way, under the id its sender joined with,
+      // and only the host's reach a guest unless they are a guest's hello, ready, ping or pong (room.ts relayControl)
+      if (this.serverOnlyRoom()) {
+        this.handleEnvelope(msg as unknown as ControlEnvelope, null, true);
+        return true;
+      }
       // Only the clock's pings and pongs come this way: the lobby, the start and race control stay on the host's link
       const type = (msg.ctl as { type?: unknown } | null)?.type;
       if (type === 'ping' || type === 'pong') this.handleEnvelope(msg as unknown as ControlEnvelope, null);
@@ -2012,6 +2107,29 @@ export class MultiplayerSyncManager {
     this.nextSendDueMs = -Infinity;
     this.nextBotSendDueMs = -Infinity;
     this.nextRelayDueMs = -Infinity;
+  }
+
+  /** In a room (hosting or a guest) that goes through its room server alone */
+  private serverOnlyRoom(): boolean {
+    return this.serverOnly && this.signalVia === 'server' && !this.inScheduledRace && (this.status.mode === 'room_host' || this.status.mode === 'room_guest');
+  }
+
+  /**
+   * Host of a room relayed by its server alone: the connection line from the guests in the lobby. `onlyIfChanged`: said
+   * again only when their number did change (the lobby goes out often)
+   */
+  private emitServerOnlyStatus(onlyIfChanged = false): void {
+    const count = this.members.size;
+    if (onlyIfChanged && count === this.status.connectedWebRtcPeers && this.status.state !== 'error') return;
+    if (count > 0) this.emitStatus({ state: 'connected', statusText: tx('game.connection.connectedPlayers', { count }) });
+    else this.emitStatus({ state: 'signaling', statusText: tx('game.connection.roomOpen', { code: this.status.roomCode }) });
+  }
+
+  /** Host of a room relayed by its server alone: a guest's socket closed. Out of the lobby, back as it was if it returns */
+  private serverGuestLeft(peerId: string): void {
+    if (!this.isHost || !PEER_ID_RE.test(peerId) || peerId === this.localPeerId) return;
+    this.lapseMember(peerId);
+    this.emitServerOnlyStatus();
   }
 
   /** True while this player's car goes through a big room's server (its socket open), not over WebRTC */
@@ -2172,6 +2290,9 @@ export class MultiplayerSyncManager {
       }
       const refused = via;
       setTimeout(() => this.losePeer(refused), REFUSED_CLOSE_MS);
+    } else if (!via && this.serverOnlyRoom()) {
+      // Told through the room server, which passes the host's messages on to the guest it names
+      this.sendControl({ type: 'refuse', reason }, from);
     }
   }
 
@@ -3022,6 +3143,8 @@ export class MultiplayerSyncManager {
     if (ai.length > 0) lobby.ai = ai.map((a) => ({ ...a }));
     this.setLobby(lobby);
     this.sendControl({ type: 'lobby', lobby });
+    // Who is in the room changes with the lobby when no WebRTC link says so
+    if (this.serverOnlyRoom()) this.emitServerOnlyStatus(true);
   }
 
   private setLobby(lobby: LobbyState | null): void {
@@ -3072,6 +3195,17 @@ export class MultiplayerSyncManager {
       return;
     }
     const serialized = JSON.stringify(env);
+    if (this.serverOnlyRoom()) {
+      // A room relayed by its server alone: everything goes through it (room.ts relayControl passes it on)
+      if (this.signalingWs?.readyState === WebSocket.OPEN) {
+        try {
+          this.signalingWs.send(serialized);
+        } catch {
+          // Ignore send failure
+        }
+      }
+      return;
+    }
     // A room relayed by its server: the clock's pings and pongs take the cars' path, so the delays they measure are
     // the cars'. Over WebRTC they go only to guests on the fallback (their socket down)
     const viaServer = (msg.type === 'ping' || msg.type === 'pong') && this.stateViaServer();
@@ -3108,7 +3242,11 @@ export class MultiplayerSyncManager {
     }
   }
 
-  private handleEnvelope(env: ControlEnvelope, via: WebRtcPeerEntry | null): void {
+  /**
+   * `viaRoomServer`: it came through a room relayed by its server alone, which passes on only what its sender may send
+   * (a guest gets the host's messages and the other guests' hello, ready, ping and pong): as good as the host's link
+   */
+  private handleEnvelope(env: ControlEnvelope, via: WebRtcPeerEntry | null, viaRoomServer = false): void {
     // Nobody speaks as an AI driver: its host files its finishes and contacts itself
     if (typeof env.from !== 'string' || env.from === this.localPeerId || isRoomAiId(env.from)) return;
     const from = env.from.slice(0, 64);
@@ -3221,9 +3359,9 @@ export class MultiplayerSyncManager {
       case 'refuse':
         // From the host this guest dialled (a guest's refusal is never relayed: it is not a guest's to send)
         if (!this.isHost) {
-          if (msg.reason === 'version' && via) {
+          if (msg.reason === 'version' && (via || viaRoomServer)) {
             this.leaveForVersion();
-          } else if (msg.reason === 'physics' && via) {
+          } else if (msg.reason === 'physics' && (via || viaRoomServer)) {
             this.leaveForPhysics();
           } else if (msg.reason === 'kicked' && (via || from === this.hostId)) {
             this.leaveForKick();
@@ -3278,6 +3416,8 @@ export class MultiplayerSyncManager {
           if (this.inScheduledRace) this.sendControl({ type: 'identify', driverKey: getOrCreateDriverKey() });
         }
         this.setLobby(msg.lobby);
+        // In a room relayed by its server alone, the host's lobby is what says this guest is in
+        if (viaRoomServer && this.status.state !== 'connected') this.emitStatus({ state: 'connected', statusText: tx('game.connection.connected') });
         // The host moved to a mod circuit this copy hasn't got (or has in another version): not ready for that one
         if (this.localReady && roomTrackStatus(msg.lobby.settings.trackId, msg.lobby.settings.trackMod) !== 'ok') this.setReady(false);
         if (dropped) this.onRaceAbort?.(dropped.id);
