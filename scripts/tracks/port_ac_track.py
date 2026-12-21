@@ -5315,8 +5315,12 @@ def build_ac_track(tid, cfg, args):
     if cfg.get('fixedWidthM'):
         sh_ai = np.zeros(n_ai)
         w_ai = np.full(n_ai, float(cfg['fixedWidthM']))
-    elif ex_ai is None and '_auto' in cfg:
-        # A mod's lane with no side distances of its own (Content Manager's ideal line, a traced course): the road's
+    elif (ex_ai is None and '_auto' in cfg) or cfg.get('laneSidesFromRoad'):
+        # A mod's lane with no side distances of its own (Content Manager's ideal line, a traced course): the road's.
+        # `laneSidesFromRoad`: the road's too for a lane whose side distances don't follow the road (Lusail's run 6-9 m
+        # where the road is 12-14 m, and put the road's middle up to 3.5 m to one side)
+        if '_auto' not in cfg:
+            road_map = ac_mod_lane.RoadMap(np.concatenate(phys_tris['road'], 0))
         sh_ai, w_ai = ac_mod_lane.lane_widths(xz_ai, road_map, 'nearest' if cfg.get('pointToPoint') else 'wrap')
     else:
         sl = ex_ai[:, 5].astype(float)
