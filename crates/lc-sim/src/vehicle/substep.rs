@@ -1296,7 +1296,9 @@ impl VehiclePhysics {
     /// part, explicit link force and mass), their dampers, bump-rubber damping and heave inerter implicit. Each body
     /// hardpoint takes the force that changed its hub's momentum.
     fn v4_step_hubs(&mut self, h: f64, twisting: bool, loads: &[[f64; 3]; 4], strut_scales: &[f64; 4]) {
-        let ey_y = self.ey.y;
+        // How upright the car is, held to the same 0.3 the strut's geometry above uses: past 72° of tilt the two must
+        // agree, or a hub's spring drives it away from its place instead of back to it
+        let ey_y = js::max(0.3, self.ey.y);
         // The hardpoints' vertical acceleration over the last sub-step: what the inerter passes on from the body
         let mut a_hp = [0.0f64; 4];
         let dy = &mut self.v4_susp.dynamics;
