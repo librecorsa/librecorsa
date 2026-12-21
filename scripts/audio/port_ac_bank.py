@@ -908,9 +908,10 @@ def inspect_fmod_pmlb(bank_path: str | Path) -> list[dict[str, Any]]:
     walk(pos, end)
 
     # Newer banks link an interval to a waveform instrument (WAIB: its GUID, then the waveform's) and the waveform
-    # resource (WAV , 30 bytes: its GUID, then the subsound index at byte 22)
+    # resource (WAV , 30 bytes: its GUID, then the subsound index at byte 22). The waveform's GUID ends the WAIB: older
+    # banks (their WAIB 36 bytes) put a u32 before it
     wav_index = {d[:16]: struct.unpack("<H", d[22:24])[0] for _, d in riff_chunks.get("WAV ", []) if len(d) >= 24}
-    waib_sample = {d[:16]: wav_index.get(d[16:32]) for _, d in riff_chunks.get("WAIB", []) if len(d) >= 32}
+    waib_sample = {d[:16]: wav_index.get(d[-16:]) for _, d in riff_chunks.get("WAIB", []) if len(d) >= 32}
 
     # Scan raw for each PMLB entry's instrument GUID
     results: list[dict[str, Any]] = []
@@ -1172,7 +1173,8 @@ class FmodEventTables:
             d = ch["INST"][0]
             head = ch["WAIB" if t == "WAIT" else "MUIB"][0]
             self.insts[head[:16]] = {
-                "wav": head[16:32] if t == "WAIT" else None,
+                # The waveform's GUID ends the WAIB (32 bytes; 36 in older banks, a u32 before it)
+                "wav": head[-16:] if t == "WAIT" else None,
                 # A multi instrument plays one of its playlist's instruments each time it is triggered
                 "playlist": _fmod_playlist(ch["PLST"][0]) if t == "MUIT" else [],
                 "volumeDb": struct.unpack_from("<f", d, 16)[0],
