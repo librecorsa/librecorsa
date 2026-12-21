@@ -194,7 +194,9 @@ class FarTileBatch {
     hasColors: boolean,
     viewOnly: boolean,
     name: string,
-    castShadow = false
+    castShadow = false,
+    /** Solid scenery's batch: every instance drawn at every quality */
+    private readonly solid = false
   ) {
     const pool = new THREE.InstancedMesh(geometry, material, capacity);
     pool.name = name;
@@ -216,7 +218,7 @@ class FarTileBatch {
     this.dirty = false;
     const matDst = this.mesh.instanceMatrix.array as Float32Array;
     const colDst = this.mesh.instanceColor ? (this.mesh.instanceColor.array as Float32Array) : null;
-    const density = DENSITY[quality] * densityScale;
+    const density = this.solid ? 1 : DENSITY[quality] * densityScale;
     let written = 0;
     for (const slot of this.slots) {
       if (!slot.active) continue;
@@ -437,7 +439,7 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
       level.obj.traverse((o) => {
         const m = o as THREE.InstancedMesh;
         if (!m.isMesh) return;
-        if (!m.isInstancedMesh || Array.isArray(m.material) || m.layers.mask !== level.obj.layers.mask || isSolid(m)) {
+        if (!m.isInstancedMesh || Array.isArray(m.material) || m.layers.mask !== level.obj.layers.mask) {
           eligible = false;
           return;
         }
@@ -449,7 +451,7 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
       const casts = level.extras.shadow !== false;
       for (const m of insts) {
         const mat = m.material as THREE.Material;
-        const key = `${m.geometry.uuid}|${mat.uuid}|${viewOnly ? 1 : 0}|${casts && m.castShadow ? 1 : 0}`;
+        const key = `${m.geometry.uuid}|${mat.uuid}|${viewOnly ? 1 : 0}|${casts && m.castShadow ? 1 : 0}|${isSolid(m) ? 1 : 0}`;
         let list = buckets.get(key);
         if (!list) {
           list = [];
@@ -509,7 +511,8 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
         hasColors,
         viewOnly,
         `${sample.name || "Scenery"}${suffix}`,
-        castShadow
+        castShadow,
+        isSolid(sample)
       );
 
       for (const c of list) {
