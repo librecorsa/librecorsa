@@ -911,6 +911,45 @@
       "shift": { "style": "sequential", "cutS": 0.06, "throttleCut": true, "blip": { "level": 0.3, "riseS": 0.01, "holdS": 0.09, "endS": 0.16 } }
     }
   },
+  "mx5-cup": {
+    "outDir": "public/cars/mx5-cup/audio",
+    "limiterRpm": 7500,
+    "idleRpm": 780,
+    "sourceDescription": "PedroW.C's Global Mazda MX-5 Cup (its sfx/ks_mazda_mx5_cup_pwc.bank), used with permission",
+    "intBank": "librecorsa-src/mx5_cup_pwc_src/content/cars/ks_mazda_mx5_cup_pwc/sfx/ks_mazda_mx5_cup_pwc.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 }, "trackRpmDb": { "e7eb4fbe": [[5148.46, 0.0], [5900, 3.75], [6400, 2.25], [7100, 6.0]] }, "trackDb": { "bf785cd4": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true
+    },
+    "eventsFromBank": {
+      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed", "auto": true, "liveEq": true },
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext", "trackEffects": true },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "trackEffects": true,
+      "spatialDb": { "transmission": -5.89, "gear_int": -4.94, "gear_ext": -1.94, "backfire_int": 1.62, "backfire_ext": 1.35, "skid_int": -2.34, "skid_ext": -3.09, "tractioncontrol_int": -0.66, "tractioncontrol_ext": -0.56, "wind": -0.84, "wheel": -6.15, "bodywork": 0.45 },
+      "outsideDb": { "transmission": 0.24, "wind": 0.87, "wheel": -4.22, "bodywork": 0.09 },
+      "silent": { "limiter": { "decay": 0.0 } }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.62,
+      "backfire": { "maxGas": 0.6, "minRpm": 5800, "maxRpm": 12000, "triggerGas": 0.8, "volumeIn": 1.0, "volumeOut": 1.0 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.0003, "volumeGain": 0.7 },
+      "tyreRolling": { "speedGain0": 0.0015, "speedGain1": 0.0001, "volumeGain": 0.8 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.05, "throttleCut": true, "blip": { "level": 0.8, "riseS": 0.02, "holdS": 0.14, "endS": 0.2 } }
+    }
+  },
   "ferrari-488-gte": {
     "outDir": "public/cars/ferrari-488-gte/audio",
     "limiterRpm": 6810,
