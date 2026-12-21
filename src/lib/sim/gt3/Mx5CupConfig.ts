@@ -755,8 +755,8 @@ export const MX5_CUP_CONFIG = {
     ffbMechanicalTrailM: 0.026,
     // The road car's electric power steering on the 15.5:1 rack [est, as the GT3s']
     powerSteering: { steeringRatio: 15.5, deadbandNm: 2, rampNm: 15, maxRatio: 1.4, speedFadeMs: [20 / 3.6, 80 / 3.6] },
-    // A 300 Nm full-force scale puts an autopilot lap of RISE Motordrome's short lap at p98 0.67 with its most at 0.82,
-    // beside the GT4's 0.63 and 0.83, so it never clips [est]
+    // A 300 Nm full-force scale puts an autopilot lap of RISE Motordrome's short lap at p98 0.66, never clipped, in the
+    // GT cars' 0.5-0.7; at the autopilot's full pace 0.82, beside the GT4's 0.86 [est]
     ffbReferenceNm: 300,
     // The body's plan at barrier height, measured from mx5-cup.glb (`scripts/cars/measure-car-plans.ts`): 3.91 m long
     bodyPlan: [[0.00, 1.91], [0.43, 1.89], [0.82, 1.53], [0.94, -0.04], [0.86, -1.45], [0.45, -1.98], [0.00, -2.00]],

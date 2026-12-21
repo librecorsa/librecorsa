@@ -24,7 +24,8 @@ const tyreRadius = (axle: 'front' | 'rear') => C.tyreCompounds[C.compoundSlots.s
  * The MX-5 Cup's planning model for its lap-time line, braking zones, braking urgency and HUD target speed. Its aero at ρ
  * 1.06, as the GT cars' plans are: next to no downforce and CD·A 0.85 m² (drag 0.45 v²); brake force and power at the
  * wheels from the car's data. With no downforce its grip per g stays near flat, warm on the flat at sea level
- * (measure-ggv): 1.08 lateral at 54 km/h, 1.13-1.14 from 126 to 234 km/h; it brakes at 1.23 g from 54 km/h
+ * (measure-ggv): 1.07 lateral at 54 km/h, 1.12-1.13 from 126 to 234 km/h; it brakes at 1.21 g from 54 km/h. The plan
+ * corners on the slowest corner's grip, so it never asks more than the car holds (95-100 % of it up to its top speed)
  */
 export const MX5_CUP_PROFILE_CAR: SpeedProfileCarModel = {
   massKg: C.chassis.totalMassKg,
@@ -32,8 +33,8 @@ export const MX5_CUP_PROFILE_CAR: SpeedProfileCarModel = {
   dragCoef: 0.45,
   rearDownforceShare: 0.5,
   rearWeightFraction: 1 - C.chassis.frontWeightFraction,
-  muLat: 1.12,
-  muLong: 1.23,
+  muLat: 1.074,
+  muLong: 1.21,
   muLoadExp: 0.25,
   maxBrakeForceN:
     2 *
@@ -51,22 +52,24 @@ export const MX5_CUP_SIM_PROFILE: CarSimProfile = {
   hasErs: false,
   hasDrs: false,
   turbo: false,
-  // [spec setup.ini]: pressures 15–40 psi; front camber −3.5…+0.5°, rear −2.2…+1.5°
+  // [spec setup.ini]: pressures 15–40 psi; front camber −3.5…+0.5°, rear −2.2…+1.5°. The rear's static −3.0° [spec
+  // suspensions.ini STATIC_CAMBER] sits under that floor, so the rear range starts there and the car as delivered stays
+  // settable
   coldPsiRange: [15, 40],
   frontCamberRange: [-3.5, 0.5],
-  rearCamberRange: [-2.2, 1.5],
+  rearCamberRange: [-3.0, 1.5],
   // 486° of rim lock each way on a 15.5:1 rack [spec car.ini STEER_LOCK, STEER_RATIO]
   steerRatio: 15.5,
   tcMinSpeedMs: E.tcMinSpeedKmh / 3.6,
   electronics: E,
   // No aero to adjust: every package is the car as it is
   aeroPackagesDeg: { low_downforce: [0, 0], balanced: [0, 0], high_downforce: [0, 0] },
-  // Its grip on the flat per g of weight, warm, from 54 to 126 km/h: 1.08-1.13 (measure-ggv)
-  padLateralMu: 1.12,
-  // The autopilot plans on 85 % of this and corners on 1.1 × that. It brakes at 1.23 g from 54 km/h to 1.45 g from
+  // Its grip on the flat per g of weight, warm, from 54 to 126 km/h: 1.07-1.12 (measure-ggv)
+  padLateralMu: 1.1,
+  // The autopilot plans on 85 % of this and corners on 1.1 × that. It brakes at 1.21 g from 54 km/h to 1.45 g from
   // 234 km/h at sea level, the rise nearly all its drag (measure-ggv); this follows it within ≈2.5 %, under it, its
   // drag part at ρ 1.06
-  braking: { lowG: 1.225, aeroG: 0.16, refMs: 65 },
+  braking: { lowG: 1.2, aeroG: 0.205, refMs: 65 },
   // The GT cars' [est]
   understeerRadPerMs2: 0.0007,
   speedProfile: MX5_CUP_PROFILE_CAR,
@@ -75,14 +78,15 @@ export const MX5_CUP_SIM_PROFILE: CarSimProfile = {
   // CONSUMPTION]
   fuelLPerS1000Rpm: 0.0027,
   // Levels index the electronics tables from the most intrusive (12). No TC in the data: Pro and semi-pro race without
-  // it, on the ABS level nearest the data's 10.5 %; the assisted preset adds TC and the tighter ABS of a damp track
+  // it, on the loosest ABS level at or under the data's 10.5 % (9.2 %); the assisted preset adds TC and the tighter ABS
+  // of a damp track
   assistDials: {
-    pro: { tcLevel: 0, tc2Level: 6, absLevel: 2 },
-    semi_pro: { tcLevel: 0, tc2Level: 6, absLevel: 2 },
+    pro: { tcLevel: 0, tc2Level: 6, absLevel: 3 },
+    semi_pro: { tcLevel: 0, tc2Level: 6, absLevel: 3 },
     assisted: { tcLevel: 5, tc2Level: 9, absLevel: 6 },
   },
   autopilotTc: { semi_pro: 0, assisted: 5 },
-  autopilotAbs: { semi_pro: 2, assisted: 6 },
+  autopilotAbs: { semi_pro: 3, assisted: 6 },
   // Planted keyboard steer-in, as the GT cars' [est]
   keyboardSteer: { lowSpeedRate: 1.18, highSpeedRate: 0.78, returnRate: 1.0 },
 };
