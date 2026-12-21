@@ -9900,7 +9900,7 @@ export class DriveSession {
             // screen (compileForComposer below), so its material is compiled with the loading
             wheelDisplay.setChoice(settings.hud.wheelScreen);
           }
-          wingMirrors = new WingMirrors(renderer, scene, lc26Body, { screenTarget: mirrorScreenTarget, reach: mirrorReach });
+          wingMirrors = new WingMirrors(renderer, scene, lc26Body, { screenTarget: mirrorScreenTarget, sceneCompileToCome: !warmupSettled, reach: mirrorReach });
           armLiveMirrorsFrame();
         }
         // Probe ported wheel and GT3 cockpit dashes as soon as the GLB attaches (anchors become non-null on load),
@@ -9920,6 +9920,7 @@ export class DriveSession {
                 eyeInModel: anchors.cockpit.pos,
                 glassPatches,
                 screenTarget: mirrorScreenTarget,
+                sceneCompileToCome: !warmupSettled,
                 reach: mirrorReach,
               });
               armLiveMirrorsFrame();
@@ -9954,6 +9955,7 @@ export class DriveSession {
                 hide: carRig.root,
                 outside: true,
                 screenTarget: mirrorScreenTarget,
+                sceneCompileToCome: !warmupSettled,
                 reach: mirrorReach,
                 extMirrorOverrides,
               });
