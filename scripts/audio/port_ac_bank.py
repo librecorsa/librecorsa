@@ -2290,7 +2290,8 @@ def port_engine_from_bank(
                                                           track_db=vs.get("trackDb"), pitch_st=view_pitch_st(vs),
                                                           in_step=bool(spec.get("voicesInStep")),
                                                           multi_loops=bool(spec.get("multiLoops")),
-                                                          wrapped_loops=bool(spec.get("wrappedLoops"))),
+                                                          wrapped_loops=bool(spec.get("wrappedLoops")),
+                                                          looped_playlists=bool(spec.get("loopedPlaylists"))),
                                          join_paces=bool(spec.get("joinPaces")))
         else:
             mix = bank_engine_view(FmodEventTables(bank.bank_path, bank_volume_cap(cfg), bank.eq3_parallel), vs["event"], vs.get("fixed", {}))
@@ -4372,6 +4373,23 @@ def multi_as_loop(tables: FmodEventTables, rec: dict[str, Any]) -> dict[str, Any
             "volumeDb": float(rec["volumeDb"]) + float(sub["volumeDb"]), "pitch": float(rec["pitch"]) + float(sub["pitch"])}
 
 
+def playlist_as_loop(tables: FmodEventTables, rec: dict[str, Any]) -> dict[str, Any] | None:
+    """A looping multi instrument whose playlist is one-shot takes, as its first take looped on the multi's sheet
+    (`engineFromBank.loopedPlaylists`): the runtime plays the takes one after another for as long as the multi plays, so
+    the first take stands for them, looped, on the multi's ranges, curves, autopitch, fades and tracks, the take's
+    volume and pitch added to the multi's. The McLaren MP4-13's outside engine has one, three 25 s takes of its
+    high-rpm pull on 10 400-15 800 rpm whose levels sit within 0.1 dB of each other. None for any other instrument"""
+    playlist = rec.get("playlist") or []
+    if rec["wav"] is not None or not playlist or rec.get("loop", 0) == 0:
+        return None
+    subs = [tables.insts.get(g) for g in playlist]
+    if any(not sub or sub.get("wav") is None or sub["wav"] not in tables.wav_index or sub.get("loop", 0) != 0 for sub in subs):
+        return None
+    sub = subs[0]
+    return {**rec, "wav": sub["wav"], "loop": -1, "playlist": [],
+            "volumeDb": float(rec["volumeDb"]) + float(sub["volumeDb"]), "pitch": float(rec["pitch"]) + float(sub["pitch"])}
+
+
 def event_sheet_instruments(tables: FmodEventTables, ev_guid: bytes, gates: dict[str, list[tuple[float, float]]] | None = None,
                             depth: int = 0) -> list[dict[str, Any]]:
     """Every instrument an event plays from its parameter sheets, and those of the events it nests (event instruments,
@@ -4481,7 +4499,7 @@ def _points_on(tables: FmodEventTables, rec: dict[str, Any], param: str) -> list
 def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, float] | None = None,
                      effects: bool = False, bus_pitch: bool = False, track_db: dict[str, float] | None = None,
                      pitch_st: float = 0.0, in_step: bool = False, multi_loops: bool = False,
-                     wrapped_loops: bool = False) -> dict[str, Any]:
+                     wrapped_loops: bool = False, looped_playlists: bool = False) -> dict[str, Any]:
     """One view's engine as its event mixes it (see the section above), in bank_engine_view's shape: per layer its
     throttle gain and its recordings (sample, root, gain over rpm, start offset; `rate` for one that does not follow the
     revs), with `notes` on what was left out or approximated. Raises ValueError when nothing on the event loops with rpm.
@@ -4499,7 +4517,9 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
     recordings) and its cockpit's from 6000 to 8300. The runtime starts the entry from its top each time the revs enter
     and picks one of a multi's entries each time; the loop plays on through the range.
     `wrapped_loops` (`wrappedLoops`): a multi instrument whose playlist is looping recordings is its first recording's
-    loop (multi_as_loop); other multis are left out"""
+    loop (multi_as_loop); other multis are left out.
+    `looped_playlists` (`loopedPlaylists`): a looping multi instrument whose playlist is one-shot takes is its first take's
+    loop (playlist_as_loop)"""
     guid_of = {id(b): g.hex() for g, b in tables.buses.items()}
 
     def track_gain_db(rec: dict[str, Any]) -> float:
@@ -4517,6 +4537,8 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
     recs = event_sheet_instruments(tables, ev_guid)
     if wrapped_loops:
         recs = [multi_as_loop(tables, r) or r for r in recs]
+    if looped_playlists:
+        recs = [playlist_as_loop(tables, r) or r for r in recs]
     # The throttle axis: every curve point and range edge on it, and steps between
     t_marks = {round(float(t), 4) for t in np.linspace(0.0, 1.0, 41)}
     for rec in recs:
