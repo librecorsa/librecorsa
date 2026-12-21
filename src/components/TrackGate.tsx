@@ -59,6 +59,7 @@ import { BrowserAdviceNotice, type PageStartAdvice } from "@/components/menu/Bro
 import { inDesktopApp } from "@/components/account/format";
 import { isStoreBuild } from "@/lib/store-mode";
 import { takeDesktopRecovery } from "@/lib/desktop/desktop-recovery";
+import { startDesktopWindowReporter } from "@/lib/desktop/desktop-window";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { loadPlayerSettings, savePlayerSettings } from "@/lib/settings/player-settings";
 import { askForControllerInput, assessBrowser, readBrowserEnv, type BrowserFeature, type BrowserSupport } from "@/lib/browser-support";
@@ -427,6 +428,10 @@ export const TrackGate: React.FC = () => {
 
   // A newer build deployed while the game is open: the menus offer the reload (build-update.ts)
   useEffect(() => watchForUpdates(), []);
+
+  // The desktop app's window: where it is, so it opens there next time (only the game's page says; another page of
+  // the site open in a second window isn't the game's window)
+  useEffect(() => startDesktopWindowReporter(), []);
 
   // A failed circuit load is said wherever the player is, over the menus too, at once; a new pick takes it back
   useEffect(() => {
