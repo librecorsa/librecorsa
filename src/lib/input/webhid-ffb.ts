@@ -2501,6 +2501,9 @@ export class WebHidFfb {
       this.unwant();
       void this.guard(
         async () => {
+          // The desktop app sets a classic Logitech wheel's rotation from now on (the car's, while one is driven) and
+          // puts the player's back itself: letting go here leaves the range alone rather than resetting it to 900°
+          if (this.session?.kind === "logitech-classic") this.session.rangeChanged = false;
           await this.release();
           if (this.status.state !== "unsupported") this.setStatus("idle", null, null);
           return null;
