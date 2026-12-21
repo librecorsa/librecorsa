@@ -1,5 +1,7 @@
+import { LoaderUtils } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder as ThreeMeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { takeEarly } from "@/lib/loading/early-files";
 import { activeKtx2Loader, ktx2ReleaseTexels, ktx2TextureCheck } from "@/lib/render/ktx2";
 import { isSealed, openSealed } from "@/lib/sealed-content";
 
@@ -100,6 +102,27 @@ export const MeshoptDecoder: typeof ThreeMeshoptDecoder = {
  * `load`, `loadAsync`, `parse` and `parseAsync` all take sealed and plain files alike.
  */
 class SealedGltfLoader extends GLTFLoader {
+  /** A file the page's start asked for already (loading/early-files.ts) is taken over instead of asked for again */
+  override load(url: string, onLoad: (gltf: GLTF) => void, onProgress?: (event: ProgressEvent) => void, onError?: (err: unknown) => void): void {
+    const early = takeEarly(url);
+    if (!early) {
+      super.load(url, onLoad, onProgress, onError);
+      return;
+    }
+    if (onProgress) early.onProgress((p) => onProgress(p as ProgressEvent));
+    early.bytes.then(
+      (data) => {
+        // (as three's load() does around parse: a file that throws fails its load rather than leaving it waiting)
+        try {
+          this.parse(data, LoaderUtils.extractUrlBase(url), onLoad, onError);
+        } catch (err) {
+          onError?.(err);
+        }
+      },
+      () => super.load(url, onLoad, onProgress, onError)
+    );
+  }
+
   override parse(data: ArrayBuffer | string, path: string, onLoad: (gltf: GLTF) => void, onError?: (event: ErrorEvent) => void): void {
     if (typeof data === "string" || !isSealed(data)) {
       super.parse(data, path, onLoad, onError);
