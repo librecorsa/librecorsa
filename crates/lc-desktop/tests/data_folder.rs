@@ -42,6 +42,9 @@ fn fixture() -> Fixture {
             ("launcher.log", "log"),
             ("update/state.json", "{}"),
             ("converter/converter.json", "{}"),
+            ("window.json", "{}"),
+            ("ffb.json", "{}"),
+            ("telemetry.json", "{}"),
         ],
     );
     #[cfg(unix)]
@@ -315,7 +318,7 @@ fn a_move_copies_the_saves_and_the_site_files() {
         for p in ["browser", "site"] {
             assert!(!exists(&f.cfg.join(p)), "the old {p} stayed");
         }
-        for p in ["launcher.log", "update/state.json", "converter/converter.json"] {
+        for p in ["launcher.log", "update/state.json", "converter/converter.json", "window.json", "ffb.json", "telemetry.json"] {
             assert!(exists(&f.cfg.join(p)), "the launcher's own {p} went");
         }
         for p in [MOVING_MARKER.to_owned(), format!("{STAGING_PREFIX}browser"), format!("{STAGING_PREFIX}site")] {
