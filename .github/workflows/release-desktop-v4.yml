@@ -96,6 +96,9 @@ jobs:
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
+          # LibreCorsa's Discord application (public id, no secret) turns Rich Presence on in official builds only; a
+          # fork's build leaves it empty, and presence stays off until the fork sets its own application's id
+          LIBRECORSA_DISCORD_CLIENT_ID: ${{ github.repository == 'librecorsa/librecorsa' && '1574463884960600114' || '' }}
         run: |
           LIBRECORSA_VERSION="$VERSION" cargo build -p lc-desktop --release --target "$TARGET"
           ls -l "target/$TARGET/release/${{ matrix.exe }}"
