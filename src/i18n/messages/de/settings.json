@@ -1363,6 +1363,13 @@
     "notNow": "Nicht jetzt",
     "restartFailed": "Fenster konnte nicht neu gestartet werden: {error}",
     "saveFailed": "Speichern fehlgeschlagen: {error}",
+    "ffb": "Force Feedback",
+    "ffbNote": "Für ein Lenkrad, dessen Force Feedback die Desktop-App selbst steuert (der Status zeigt es an).",
+    "playout": "500-Hz-Force-Feedback",
+    "playoutHint": "Schickt dem Lenkrad die Kraft jedes Physikschritts, 500-mal pro Sekunde, statt nur die neueste jedes Bildes: feinere Details, etwa ein Bild später. Ich teste es noch, deshalb ist es zunächst aus.",
+    "matchRotation": "Lenkwinkel des Autos übernehmen",
+    "matchRotationHint": "Wenn die Lenkung des Autos weniger weit dreht als dein Lenkrad, stoppt dein Lenkrad dort, wo das des Autos stoppt; nach der Fahrt gilt wieder deine eigene Rotation. Die Lenkung bleibt genauso direkt. Klassische Logitech-Lenkräder: G25, G27, G29, G923 für PlayStation, Driving Force GT.",
+    "matchRotationNow": "Dein Lenkrad steht jetzt auf den {deg}° des Autos.",
     "status": "Status",
     "physics": "Physik",
     "physicsState": {

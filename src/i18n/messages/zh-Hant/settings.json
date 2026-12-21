@@ -1363,6 +1363,13 @@
     "notNow": "稍後再說",
     "restartFailed": "無法重新啟動視窗：{error}",
     "saveFailed": "無法儲存：{error}",
+    "ffb": "力回饋",
+    "ffbNote": "適用於由桌面應用程式直接驅動力回饋的方向盤（「狀態」中會顯示）。",
+    "playout": "500 Hz 力回饋",
+    "playoutHint": "把每個物理步的力以每秒 500 次傳送給方向盤，而不只是每影格最新的那個：細節更豐富，約晚一影格。我還在測試，所以預設關閉。",
+    "matchRotation": "配合賽車的轉向角度",
+    "matchRotationHint": "當賽車的轉向角度小於你的方向盤時，方向盤會停在賽車方向盤停止的位置，駕駛結束後恢復你自己的角度。轉向速度不變。經典羅技方向盤：G25、G27、G29、PlayStation 版 G923、Driving Force GT。",
+    "matchRotationNow": "你的方向盤現在設為賽車的 {deg}°。",
     "status": "狀態",
     "physics": "物理",
     "physicsState": {

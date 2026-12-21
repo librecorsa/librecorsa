@@ -1363,6 +1363,13 @@
     "notNow": "稍后再说",
     "restartFailed": "无法重新启动视窗：{error}",
     "saveFailed": "无法保存：{error}",
+    "ffb": "力反馈",
+    "ffbNote": "适用于由桌面应用直接驱动力反馈的方向盘（“状态”中会显示）。",
+    "playout": "500 Hz 力反馈",
+    "playoutHint": "把每个物理步的力以每秒 500 次发送给方向盘，而不只是每帧最新的那个：细节更丰富，约晚一帧。我还在测试，所以默认关闭。",
+    "matchRotation": "匹配赛车的转向角度",
+    "matchRotationHint": "当赛车的转向角度小于你的方向盘时，方向盘会停在赛车方向盘停止的位置，驾驶结束后恢复你自己的角度。转向速度不变。经典罗技方向盘：G25、G27、G29、PlayStation 版 G923、Driving Force GT。",
+    "matchRotationNow": "你的方向盘现在设为赛车的 {deg}°。",
     "status": "状态",
     "physics": "物理",
     "physicsState": {

@@ -1363,6 +1363,13 @@
     "notNow": "Şimdi değil",
     "restartFailed": "Pencere yeniden başlatılamadı: {error}",
     "saveFailed": "Kaydedilemedi: {error}",
+    "ffb": "Force feedback",
+    "ffbNote": "Force feedback’ini masaüstü uygulamasının kendisinin sürdüğü bir direksiyon için (Durum bunu gösterir).",
+    "playout": "500 Hz force feedback",
+    "playoutHint": "Direksiyona her kare için yalnızca en yeni kuvveti değil, her fizik adımının kuvvetini saniyede 500 kez gönderir: daha ince ayrıntı, yaklaşık bir kare sonra. Hâlâ deniyorum, bu yüzden kapalı başlar.",
+    "matchRotation": "Aracın direksiyon dönüşüne uy",
+    "matchRotationHint": "Aracın direksiyonu senin direksiyonundan daha az döndüğünde, direksiyonun aracınkinin durduğu yerde durur; sürüşten sonra kendi dönüş açın geri gelir. Direksiyon aynı hızda kalır. Klasik Logitech direksiyonları: G25, G27, G29, PlayStation için G923, Driving Force GT.",
+    "matchRotationNow": "Direksiyonun şu an aracın {deg}° değerine ayarlı.",
     "status": "Durum",
     "physics": "Fizik",
     "physicsState": {
