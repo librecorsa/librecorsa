@@ -2852,3 +2852,20 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 </details>
+
+## MoTeC i2 log files
+
+The desktop app's telemetry export (`crates/lc-desktop/src/motec.rs`, `crates/lc-desktop/src/telemetry.rs`) saves MoTeC
+i2 `.ld` and `.ldx` files. MoTeC and i2 are trademarks of MoTeC Pty Ltd, and LibreCorsa isn't connected with MoTeC. The
+writer is LibreCorsa's own code, written from the files' byte layout (where each field is, its size and what it holds).
+No code from another project was copied, translated or adapted into it. The layout was read from these files, used as
+data and not included in LibreCorsa:
+
+- The sample `.ld` file in motec-file-parser by JBonifay (https://github.com/JBonifay/motec-file-parser, Apache License
+  2.0): the head, event, venue and vehicle blocks and the channel records. The head's fixed values (the logger's type,
+  serial number and version) are the sample's.
+- The `.ldx` test files in motorsport-telemetry-rs by tobi (https://github.com/tobi/motorsport-telemetry-rs, MIT): the
+  lap markers and the details.
+
+The files the export writes were checked by reading them back with ldparser by gotzl (https://github.com/gotzl/ldparser,
+GPL-3.0), run on its own as a separate program. None of its code is in LibreCorsa.
