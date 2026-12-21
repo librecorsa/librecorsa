@@ -171,6 +171,7 @@
       "banned": "Bu sürücü çevrimiçi sıralamalara gönderemez",
       "impliedSpeed": "Konumlar 420 km/h üzerinde bir hız gösteriyor",
       "nameTakenApp": "Bu ad alınmış. librecorsa.org’daki adın buysa pilot anahtarını orada kaydet ve burada Süreler altında yükle ya da anahtarın bağlı olduğu hesapla giriş yap. Ya da başka bir adla yarış",
+      "nameTakenActivity": "Bu isim alınmış. Pilot anahtarını Tur zamanları bölümünden içe aktar ya da başka bir isimle yarış",
       "serverProblem": "Tabloda bir sorun oluştu. Birazdan tekrar dene",
       "tooManyRequests": "Çok fazla istek, daha sonra tekrar dene",
       "originRefused": "Çevrimiçi tablolar oyunun bu kopyasından tur kabul etmiyor. librecorsa.org’da oyna ya da uygulamayı güncelle",

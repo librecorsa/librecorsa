@@ -171,6 +171,7 @@
       "banned": "Este piloto não pode publicar nos rankings online",
       "impliedSpeed": "As posições indicam uma velocidade acima de 420 km/h",
       "nameTakenApp": "Este nome já está em uso. Se for o seu do librecorsa.org, salve sua chave do piloto lá e carregue-a aqui em Tempos, ou entre na conta que a guarda. Ou corra com outro nome",
+      "nameTakenActivity": "Este nome já está em uso. Importe sua chave do piloto em Tempos de volta ou corra com outro nome",
       "serverProblem": "O ranking teve um problema. Tente de novo daqui a pouco",
       "tooManyRequests": "Solicitações demais, tente de novo mais tarde",
       "originRefused": "Os rankings online não aceitam voltas desta cópia do jogo. Jogue no librecorsa.org ou atualize o app",

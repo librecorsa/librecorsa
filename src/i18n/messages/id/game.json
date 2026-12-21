@@ -171,6 +171,7 @@
       "banned": "Pembalap ini tidak bisa mengirim ke papan peringkat online",
       "impliedSpeed": "Posisi yang direkam menunjukkan kecepatan di atas 420 km/h",
       "nameTakenApp": "Nama ini sudah dipakai. Kalau itu namamu dari librecorsa.org, simpan kunci pembalapmu di sana lalu muat di sini lewat Waktu Lap, atau masuk ke akun yang menyimpannya. Atau balapan dengan nama lain",
+      "nameTakenActivity": "Nama ini sudah dipakai. Impor kunci pembalapmu di Waktu Lap, atau balapan dengan nama lain",
       "serverProblem": "Papan waktu lap mengalami masalah. Coba lagi sebentar lagi",
       "tooManyRequests": "Terlalu banyak permintaan, coba lagi nanti",
       "originRefused": "Papan daring tidak menerima lap dari salinan game ini. Main di librecorsa.org atau perbarui aplikasinya",

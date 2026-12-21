@@ -171,6 +171,7 @@
       "banned": "此车手无法发布到线上排行榜",
       "impliedSpeed": "位置纪录显示速度超过 420 km/h",
       "nameTakenApp": "这个名称已被使用。如果它是你在 librecorsa.org 的名称，请在那里保存车手密钥，再到这里的“圈速纪录”加载，或登录持有密钥的账号。也可以改用其他名称比赛",
+      "nameTakenActivity": "此名称已被使用。请在圈速纪录中汇入你的车手密钥，或改用其他名称参赛",
       "serverProblem": "圈速榜出现问题，请稍后再试",
       "tooManyRequests": "请求次数过多，请稍后再试",
       "originRefused": "在线圈速榜不接受这个游戏副本的单圈。请在 librecorsa.org 游玩，或更新应用",

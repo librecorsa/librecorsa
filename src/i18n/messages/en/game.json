@@ -171,6 +171,7 @@
       "banned": "This driver can't post to the online boards",
       "impliedSpeed": "Recorded positions imply a speed over 420 km/h",
       "nameTakenApp": "This name is taken. If it's yours on librecorsa.org, sign in to that account, or export your driver key there and import it under Lap times. Otherwise, pick another name",
+      "nameTakenActivity": "This name is taken. Import your driver key under Lap times, or pick another name",
       "serverProblem": "The online board ran into a problem. Try again in a moment",
       "tooManyRequests": "Too many requests. Try again later",
       "originRefused": "This copy of the game can't post to the online boards. Play on librecorsa.org or update the app",

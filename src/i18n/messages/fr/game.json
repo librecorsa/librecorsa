@@ -171,6 +171,7 @@
       "banned": "Ce pilote ne peut pas publier dans les classements en ligne",
       "impliedSpeed": "Les positions indiquent une vitesse supérieure à 420 km/h",
       "nameTakenApp": "Ce nom est déjà pris. Si c’est le vôtre sur librecorsa.org, enregistrez-y votre clé de pilote et chargez-la ici dans Chronos, ou connectez-vous au compte qui la détient. Sinon, courez sous un autre nom",
+      "nameTakenActivity": "Ce nom est déjà pris. Importez votre clé de pilote dans Temps au tour, ou courez sous un autre nom",
       "serverProblem": "Le classement a rencontré un problème. Réessayez dans un instant",
       "tooManyRequests": "Trop de requêtes, réessayez plus tard",
       "originRefused": "Les classements en ligne n’acceptent pas les tours de cette copie du jeu. Jouez sur librecorsa.org ou mettez l’application à jour",
