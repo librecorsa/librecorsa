@@ -6428,8 +6428,9 @@ export class DriveSession {
           });
       });
     };
+    // (not online, where the others race on behind the menu: the garage does it behind its cover)
     warmGarageBeside = () => {
-      if (prepared || menuWarmupStarted || !warmupSettled) return;
+      if (prepared || menuWarmupStarted || !warmupSettled || raceNow().kind === "mp") return;
       window.setTimeout(() => {
         if (disposed || gpuLost || menuWarmupStarted || appPhaseNow !== "driving" || !this.snapshot.paused) return;
         startMenuWarmup(true);
