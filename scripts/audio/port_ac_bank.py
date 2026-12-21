@@ -1959,11 +1959,15 @@ REVERB_WET_DB_1S, REVERB_WET_DB_PER_DECADE = 2.84, 7.7
 
 
 def chain_effects(tables: FmodEventTables, chain: list[dict[str, Any]], values: dict[str, float],
-                  distortion: bool = False) -> list[dict[str, Any]]:
+                  distortion: bool = False, curves_add: bool = False) -> list[dict[str, Any]]:
     """The effects this port follows on a track's chain (track first, master last), their parameters at these values
     (an automated one at its curve's value): `eq3`, `reverb`, `lowpass` (only where it closes below 20 kHz) and `peq` (a
     parametric EQ's one band: its centre, its width in octaves and its gain parameter in dB, left out at 0 dB).
-    `distortion` (`engineFromBank.distortion`): also `distortion`, its level, left out at 0"""
+    `distortion` (`engineFromBank.distortion`): also `distortion`, its level, left out at 0. `curves_add`
+    (`engineFromBank.effectCurvesAdd`): a parameter several curves automate is their values' sum, as the runtime plays
+    it, not the first curve's alone (the Euro NASCAR's outside tracks' mid-band gain: a curve over the revs plus one over
+    the throttle, -0.09 dB + -8.45 dB = -8.54 dB at 4800 rpm shut and 0.41 - 8.44 = -8.03 at 6000 in the runtime's DSP
+    graph)"""
     out: list[dict[str, Any]] = []
     for bus in chain:
         for guid in bus["effects"]:
@@ -1973,11 +1977,14 @@ def chain_effects(tables: FmodEventTables, chain: list[dict[str, Any]], values: 
             vals = list(fx.get("values", []))
             for pr in fx["props"]:
                 k = pr["prop"] - 1000
-                for c in pr["ctrls"][:1]:
+                summed: list[float] = []
+                for c in pr["ctrls"] if curves_add else pr["ctrls"][:1]:
                     ct = tables.ctrls[c]
                     pname = tables.param_name(ct["param"])
                     if 0 <= k < len(vals) and pname in values:
-                        vals[k] = fmod_map(tables.maps[pr["map"]], fmod_curve_at(tables.curves[ct["curve"]], tables.curve_kinds[ct["curve"]], values[pname]))
+                        summed.append(fmod_map(tables.maps[pr["map"]], fmod_curve_at(tables.curves[ct["curve"]], tables.curve_kinds[ct["curve"]], values[pname])))
+                if summed:
+                    vals[k] = sum(summed)
             if fx["dsp"] == FX_THREE_EQ and len(vals) >= 6:
                 out.append({"kind": "eq3", "db": vals[0:3], "hz": vals[3:5], "slope": int(vals[5]), "id": guid.hex(),
                             **({"bands": "parallel"} if tables.eq3_parallel and int(vals[5]) in (0, 2) else {})})
@@ -2311,7 +2318,8 @@ def port_engine_from_bank(
                                                           in_step=bool(spec.get("voicesInStep")),
                                                           multi_loops=bool(spec.get("multiLoops")),
                                                           wrapped_loops=bool(spec.get("wrappedLoops")),
-                                                          distortion=bool(spec.get("distortion"))),
+                                                          distortion=bool(spec.get("distortion")),
+                                                          curves_add=bool(spec.get("effectCurvesAdd"))),
                                          join_paces=bool(spec.get("joinPaces")))
         else:
             mix = bank_engine_view(FmodEventTables(bank.bank_path, bank_volume_cap(cfg), bank.eq3_parallel), vs["event"], vs.get("fixed", {}))
@@ -4507,7 +4515,7 @@ def _points_on(tables: FmodEventTables, rec: dict[str, Any], param: str) -> list
 def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, float] | None = None,
                      effects: bool = False, bus_pitch: bool = False, track_db: dict[str, float] | None = None,
                      pitch_st: float = 0.0, in_step: bool = False, multi_loops: bool = False,
-                     wrapped_loops: bool = False, distortion: bool = False) -> dict[str, Any]:
+                     wrapped_loops: bool = False, distortion: bool = False, curves_add: bool = False) -> dict[str, Any]:
     """One view's engine as its event mixes it (see the section above), in bank_engine_view's shape: per layer its
     throttle gain and its recordings (sample, root, gain over rpm, start offset; `rate` for one that does not follow the
     revs), with `notes` on what was left out or approximated. Raises ValueError when nothing on the event loops with rpm.
@@ -4528,7 +4536,8 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
     loop (multi_as_loop); other multis are left out.
     `distortion` (`distortion`): its tracks' distortion is followed (chain_effects), its chains held at the revs the
     instrument is typically heard at and its loudest throttle (its throttle steps at those revs), each distortion with
-    `inDb`, the instrument's level into its track there: its own volume and curves without its buses'"""
+    `inDb`, the instrument's level into its track there: its own volume and curves without its buses'. `curves_add`
+    (`effectCurvesAdd`): an effect parameter's curves add (chain_effects)"""
     guid_of = {id(b): g.hex() for g, b in tables.buses.items()}
 
     def track_gain_db(rec: dict[str, Any]) -> float:
@@ -4595,10 +4604,10 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
         s_db = np.array([level(x_ref, t) for t in ts])
         peak = float(max(g_db.max(), s_db.max()))
         # (`effects`: its tracks' EQ and reverb dry gains count, a track's +10 dB EQ bringing a quiet one in)
-        fx = chain_effects(tables, rec["chain"], values0) if effects else None
+        fx = chain_effects(tables, rec["chain"], values0, curves_add=curves_add) if effects else None
         # A chain effect the throttle automates (the CAT04's masters' parametric EQ) is baked at the held throttle; its
         # chains over the pedal (`fxThrottle`) let the bake carry what it does to the loop's level in the throttle gain
-        fx_t = [(float(t), chain_effects(tables, rec["chain"], {**values0, "throttle": float(t)})) for t in FX_THROTTLE_STEPS] if effects else []
+        fx_t = [(float(t), chain_effects(tables, rec["chain"], {**values0, "throttle": float(t)}, curves_add=curves_add)) for t in FX_THROTTLE_STEPS] if effects else []
         if effects and distortion:
             # (`distortion`: held at the revs it is typically heard at, its gain's power-weighted log mean over its range,
             # and at its loudest throttle: a waveshaper's sound depends on how hard it is driven, and the tracks' EQ the
@@ -4609,7 +4618,7 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
             def driven(t: float, rec: dict[str, Any] = rec, x_fx: float = x_fx) -> list[dict[str, Any]]:
                 at_t = {**values0, rpm: x_fx, "throttle": t}
                 in_db = _auto_level_db(tables, rec, at_t, buses=False)
-                return [{**s, "inDb": in_db} if s["kind"] == "distortion" else s for s in chain_effects(tables, rec["chain"], at_t, distortion=True)]
+                return [{**s, "inDb": in_db} if s["kind"] == "distortion" else s for s in chain_effects(tables, rec["chain"], at_t, distortion=True, curves_add=curves_add)]
             fx = driven(t_ref)
             fx_t = [(float(t), driven(float(t))) for t in FX_THROTTLE_STEPS]
         fx_t = fx_t if any(st != fx for _t, st in fx_t) else []
