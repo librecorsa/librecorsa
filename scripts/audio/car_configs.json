@@ -1371,6 +1371,46 @@
       "shift": { "style": "sequential", "cutS": 0.06, "throttleCut": true, "blip": { "level": 0.3, "riseS": 0.01, "holdS": 0.09, "endS": 0.16 } }
     }
   },
+  "euronascar": {
+    "outDir": "public/cars/euronascar/audio",
+    "limiterRpm": 6000,
+    "idleRpm": 1200,
+    "sourceDescription": "Pessio Garage's Euro NASCAR mod (sfx/pg_euronascar.bank), used with permission",
+    "intBank": "librecorsa-src/pg_euronascar_src/pg_euronascar/sfx/pg_euronascar.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "rpmShots": true,
+      "rpmShotDelayS": 0.168,
+      "distortion": true
+    },
+    "eventsFromBank": {
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "limiter": { "int": "limiter", "ext": "limiter" },
+      "muted": ["wind"],
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "trackEffects": true,
+      "spatialDb": { "gear_int": -8.76, "gear_ext": -5.27, "backfire_int": -1.95, "backfire_ext": 2.07, "skid_int": -1.71, "skid_ext": -2.76, "wheel": -9.94, "bodywork": -3.82 },
+      "outsideDb": { "wheel": -4.48, "bodywork": 0.49 }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.6,
+      "backfire": { "maxGas": 0.4, "minRpm": 1500, "maxRpm": 7000, "triggerGas": 0.8, "volumeIn": 1.0, "volumeOut": 0.5 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.0003, "volumeGain": 0.7 },
+      "tyreRolling": { "speedGain0": 0.0015, "speedGain1": 0.0001, "volumeGain": 0.8 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.21, "throttleCut": true, "blip": { "level": 0.8, "riseS": 0.02, "holdS": 0.14, "endS": 0.2 } }
+    }
+  },
   "cat04": {
     "outDir": "public/cars/cat04/audio",
     "limiterRpm": 12000,
