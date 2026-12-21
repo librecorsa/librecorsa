@@ -486,7 +486,7 @@ impl VehiclePhysics {
         // V4: each hub's road load, explicit link force and mass, for the axle solve
         let mut v4_hub_loads = [[0.0f64; 3]; 4];
         let mut ffb_mz = 0.0;
-        let road_texture = !(self.ai_lite_physics && AI_LITE_LEVERS.skip_road_texture);
+        let road_texture = ground.micro_texture() && !(self.ai_lite_physics && AI_LITE_LEVERS.skip_road_texture);
         let (ex, ey, ez) = (self.ex, self.ey, self.ez);
         for i in 0..4 {
             let mut w = self.wheels[i].clone();

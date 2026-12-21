@@ -34,14 +34,17 @@
 //! |---|---|---|---|---|
 //! | amg-gt3 | config's | config's | 5600 | 4850 |
 //! | ferrari-488-gte | ×1.25 | ×0.95 | 4940 | 3800 |
-//! | porsche-911-rsr | ×1.13 | ×0.90 | 4940 | 3900 |
-//! | aston-vantage-gte | ×1.15 | ×0.92 | 5700 | 3750 |
+//! | porsche-911-rsr | ×1.13 | ×0.90 | 4700 | 3900 |
+//! | aston-vantage-gte | ×1.15 | ×0.92 | 5200 | 3750 |
 //! | lc-lmdh | ×0.95 | ×1.00 | config's | 6400 |
 //! | bmw-m6-gt3 | ×1.15 | ×1.00 | 4600 | 4046 |
 //! | oreca-07 | config's | config's | 5500 | 3900 |
 //! | f1-2007 | config's | config's | 5000 | 4200 |
-//! | ligier-jsp4 | config's | config's | 5790 | 3045 |
-//! | nissan-r32-jtcc | config's | config's | 5000 | 2800 |
+//! | ligier-jsp4 | config's | config's | 4726 | 3045 |
+//! | nissan-r32-jtcc | config's | config's | 4313 | 2800 |
+//! | nissan-r33-jgtc | config's | config's | 6882 | 3500 |
+//! | copa-montana | config's | config's | 4240 | 2221 |
+//! | zonda-c12r | config's | config's | config's | 5000 |
 //!
 //! The scales put each car's limit lap 0.5–1.5 % under the real IMSA qualifying pole of its class, on the mean of
 //! Sebring, Watkins Glen, Road America and VIR. The Oreca's is fitted to its lap ratio to the AMG instead (below).
@@ -75,14 +78,33 @@
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
 //! **Drag** ([`drag_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `drag` and every wing's
-//! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift, the cooling openings' drag and
-//! the tow stay the config's:
+//! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift (but for [`lift_scale`]), the
+//! cooling openings' drag and the tow stay the config's:
 //!
 //! | Car | Drag | Low-drag package CdA (m², ρ 1.20, terminal) |
 //! |---|---|---|
 //! | lc-lmdh | ×0.88 | 0.874, config's 0.993 |
 //! | liana | ×1.09 | 0.863 (the body; it has no wings), config's 0.792 |
 //! | vw-scirocco-gtx | ×2.02 | 0.669 (body and its two small wings; the published 0.66–0.68), config's 0.331 |
+//! | zonda-c12r | ×1.049 | 0.906 (its wings and floor; the class analogue's, the module's **Zonda aero**), config's 0.864 |
+//!
+//! **Lift** ([`lift_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `front_lift` and
+//! `rear_lift` and every wing's `lutAOA_CL`, so the balance between the axles stays the config's:
+//!
+//! | Car | Lift | ClA (m², ρ 1.225, 150 mph) |
+//! |---|---|---|
+//! | zonda-c12r | ×0.477 | 1.993, front 44.9 % (the config's share); config's 4.177 |
+//!
+//! **Zonda aero** [analogue: McLaren F1 GTR, 1997 long-tail, high-downforce trim]. The Zonda's data makes ClA 4.18 m² at
+//! CdA 0.86 (L/D 4.8), 12.3 kN at 250 km/h: about twice a GT1 car's. No downforce, drag or Cl/Cd of the Zonda GR (the
+//! car's racing version, 2003-04) is published, and its top speed is given anywhere from 295 to 338 km/h, by fan and
+//! game sites only. The class analogue, chosen as the closed GT1 coupé of its years with a published, measured pair:
+//! the F1 GTR long-tail, 1234 lbf of downforce with 561 lbf of drag at 150 mph (L/D 2.2; Simon McBeath, *Competition Car
+//! Downforce*, as collected at http://www.mulsannescorner.com/data.html), so ClA 1.993 and CdA 0.906 m² at ρ 1.225 (the
+//! figures name no air; the standard sea-level air, which is also this sim's). The same page gives the range of the
+//! class: the Panoz GTR-1 (1997) 1654 lbf, the Toyota GT-One (1999) 1980 lbf with 596 lbf of drag, all at 150 mph. Its
+//! front share is not published, so the Zonda keeps its data's 44.9 %. Both scales are one figure each across every
+//! element, the floor's included, so the data's balance, pitch response and wing clicks stay as they are.
 //!
 //! **Power and shift point** ([`crank_torque_data`] and [`power_scale`] on the engine's `powerCurve` and
 //! `outputPowerCap` curve, [`upshift_rpm`] on `gearbox.gears.upshift_rpm`, applied by [`apply_grip_and_brakes`]):
@@ -179,8 +201,12 @@
 //! Both tables were measured on the data's 0.355 m front tyre. The real 30/68-18's 0.340 m ([`tyre_size`], 18 Dec)
 //! has not been re-run on them; on the same 5500 Nm it brakes the fronts 4 % harder.
 //!
-//! The F1 2007's is **this model's own fit** (17 Dec 2026) to the 2007 Q2 bests (Monaco 75.431 s, Istanbul 86.936 s),
-//! on the supersoft with 15 kg of fuel at ρ 1.16. On its config (680 kg, 4200 Nm) the limit lap is 4.5 % (Monaco) and
+//! The F1 2007's is **this model's own fit** (17 Dec 2026) to two 2007 Q2 laps: Monaco 75.431 s, the session's best
+//! (Alonso, McLaren), and Istanbul 86.936 s, which is Hamilton's McLaren and not the session's best (Alonso's 86.841 s;
+//! the Ferraris' best, Räikkönen's, 86.902 s; formula1.com, 2007 Monaco and Turkish GP qualifying,
+//! https://www.formula1.com/en/results/2007/races/812/monaco/qualifying and
+//! https://www.formula1.com/en/results/2007/races/819/turkey/qualifying), on the supersoft with 15 kg of fuel at ρ
+//! 1.16. On its config (680 kg, 4200 Nm) the limit lap is 4.5 % (Monaco) and
 //! 6.6 % (Istanbul) slow of them, on the TS model about as much: the car's data, not V4's. The fit:
 //! - its mass, 605 kg: the 2007 F1 minimum with the driver (FIA 2007 Formula One Technical Regulations, art. 4.1);
 //! - a kit of ClA 1.5 m² at L/D 12.5, the efficient underbody load the config's wings and four floor elements do not
@@ -188,9 +214,9 @@
 //! - 5000 Nm of brake torque: with the kit's load the config's 4200 Nm stopped it on torque, not grip, from 250 km/h
 //!   (4.72 g at full pedal); 5000 gives 4.92 g there, and more torque no more.
 //!
-//! The limit lap then runs 1.3 % under the Q2 best at Monaco and 0.7 % over it at Istanbul; no grip scale is needed.
+//! The limit lap then runs 1.3 % under the Q2 lap at Monaco and 0.7 % over it at Istanbul; no grip scale is needed.
 //! Monaco's lead over Istanbul is the circuit's, not the kit's: on its config it already sits 2.1 points quicker against
-//! its Q2 best than Istanbul, and 2.0–2.3 with every kit tried (ClA 2.0 / CdA 0.15: −2.3 % and −0.3 %; 2.5 / 0.20: −3.1
+//! its Q2 lap than Istanbul, and 2.0–2.3 with every kit tried (ClA 2.0 / CdA 0.15: −2.3 % and −0.3 %; 2.5 / 0.20: −3.1
 //! % and −0.9 %); the smallest kit that keeps Istanbul under +1 % keeps Monaco inside −1.5 %. The car at its ride height
 //! at speed (11 and 29 mm): ClA 4.76 m², CdA 1.50 m², L/D 3.2 (config's 3.33, 1.39, 2.4); 4.35 g across at 281 km/h
 //! (3.3 on its config); 295.8 km/h flat out at ρ 1.16 (304.5 on its config). Published figures for F1 cars of the period
@@ -209,17 +235,20 @@
 //! | Car | Lap V4/TS | Top speed V4, TS (km/h) | Real reference |
 //! |---|---|---|---|
 //! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
-//! | nissan-r33-jgtc | +0.21 % | 272.9, 273.0 | none |
-//! | copa-montana | +0.13 % | 243.7, 243.6 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
-//! | mx5-gt4 | +0.20 % | 258.2, 258.2 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
 //! The one with a reference, the Vanwall 680 (+0.49 %, 340.9 against 340.8 km/h), was checked the same way on steel
 //! discs in both models and met it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best Porsche 963's lap,
 //! 1.031 the best LMDh's and 1.041 the pole (a Ferrari 499P); on V4, against the LC-LMDh in the same tool, it ran 1.038.
-//! No factor. It is off the list now that V4 runs its carbon discs ([`brake_disc_material`]).
+//! No factor. It is off the list now that V4 runs its carbon discs ([`brake_disc_material`]); re-checked on them in the
+//! same tool (18 Dec 2026), it runs 1.037 (107.608 s against the LC-LMDh's 103.735 s), still inside the real 1.020–1.041.
+//!
+//! The R33 JGTC (+0.21 %, 272.9 against 273.0 km/h) was checked the same way and is off the list now: its brakes are V4's
+//! own (**Grip and brakes**), the data's having stopped it on torque rather than grip. So are the Copa Montana (+0.13 %,
+//! 243.7 against 243.6; its brakes, and its tyres' relaxation length, [`relaxation_length_y`]) and the MX-5 GT4 (+0.20 %,
+//! 258.2 against 258.2 km/h; its tyres' relaxation length).
 //!
 //! **Scirocco** (vw-scirocco-gtx; [`crank_torque_data`], [`tyre_size`], [`chassis_mass_kg`], [`drag_scale`]): the
 //! VW Scirocco 1.8 16V GTX of 08/85–12/88 at its maker's figures (ADAC Autokatalog,
@@ -264,14 +293,47 @@
 //! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
 //! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
 //! to 214; and the Chaparral 2D 427 (chaparral-2d-67), whose AI on V4 leaves the road at a plan the TS model drives
-//! cleanly (0.88 of its limits), and runs clean at 0.78. Neither is a factor's to fix; both get nothing here.
+//! cleanly (0.88 of its limits), and runs clean at 0.78. Neither is a factor's to fix; neither gets a factor for it.
+//!
+//! **Brake discs** ([`disc_geometry`], applied by [`apply_grip_and_brakes`] on `brakes.discGeometry`, which only V4's
+//! iron discs read): a car whose data has no `discGeometry` gets a GT3's (390 × 36 mm front, 355 × 32 mm rear,
+//! vented). Each disc's source is the car's own record where there is one, else a **labelled analogue**, a named
+//! real car of the class and era:
+//!
+//! | Car | Front | Rear | Solid / vented | Duct |
+//! |---|---|---|---|---|
+//! | chaparral-2d, chaparral-2d-67 | 304.8 × 15.9 mm | 302.3 × 15.9 mm | solid | ducted (the field's 1) |
+//!
+//! The Chaparral 2D (1966; the 2D 427 of 1967 is the same car with the 427 engine): its own record is solid Girling
+//! discs on 15" wheels (Petroleum Museum, which keeps the cars, https://petroleummuseum.org/chaparral-2d/), and no
+//! size is published, so every size below is an analogue or derived from one, never the 2D's own. Each value takes
+//! the closest analogue: the Lola T70 Mk II (1966, a Chevrolet V8 sports-racer on 15" wheels with solid Girling
+//! discs), else the same builder's Chaparral 2E (1966):
+//! - front 12 in × 5/8 in: `[analogue: Lola T70 Mk II]`, the Girling CR listing's "Applications include AC Cobra
+//!   front, Ford GT40 Mk1 front and Lola T70 race cars, using a 5/8" x 12" diameter disc"
+//!   (https://www.race-parts.com/girling-cr-alloy-racing-brake-calipers; the same words at
+//!   https://www.circuitsupplies.com/racing-brake-calipers/girling-cr-alloy-racing-brake-caliper), with the T70
+//!   Mk II's "12" solid discs with Girling two piston hydraulic callipers" (Broadley Automotive, who build it to the
+//!   1966 spec from its period moulds, http://broadleyautomotive.co.uk/broadley-t70-mk2). Conflicting, for the
+//!   GT40 Mk I (1964, Ford): 11.5 in across (a GT40 owners' thread,
+//!   https://www.gt40s.com/threads/originals-brake-specification-and-development.50196/) and "solid 1/2" rotors"
+//!   (RK Motors' history of GT40 P/1046, http://gt40.rkmotorscharlotte.com/car/);
+//! - rear 11.9 in across: `[analogue: Chaparral 2E]`, the same builder's 1966 car
+//!   (https://petroleummuseum.org/chaparral-2e/);
+//! - rear 5/8 in thick: `[derived: the T70 analogue's disc thickness, same all round]`. No source names a car of the
+//!   class and era with its rear disc's thickness (the listing's "For 3/8" thickness rear discs" is what the caliper
+//!   fits, not what a car ran);
+//! - the ducts: the T70 Mk II's ("Brake cooling ducts fitted", Broadley). How much air they bring is
+//!   `[est, unsourced]`: the field's default, a lossless ram duct, so a check that turns on the discs' heat passes
+//!   only on that value. The data's `ductShare` 0.4 stays as it is, `[est, basis was default disc; unsourced]`: V3's
+//!   own fit, which V4's iron discs do not read.
 //!
 //! **Which car**: a car is known by its physics model ([`physics_model`]), so a car drawn as another but driven on that
 //! car's physics gets the same values. What a car was given is in the coverage readout
 //! ([`crate::SimWorld::v4_coverage_json`]'s `calibration`), which also shows a car registered without a `carId`: it is
 //! not identified, and runs its config as given.
 
-use lc_sim::config::{CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresModelData, TyresModelDataPartial};
+use lc_sim::config::{BrakeDiscGeometry, BrakeDiscSize, CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresCompoundData, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::thermal_v4::CureParams;
 
@@ -308,10 +370,16 @@ pub struct AppliedCalibration {
     pub brake_disc_material: Option<DiscMaterial>,
     /// `brakes.front_bias` ([`brake_front_share`]).
     pub brake_front_share: Option<f64>,
+    /// The tyres' relaxation length, front and rear ([`relaxation_length_y`]).
+    pub relaxation_length_y: Option<[f64; 2]>,
+    /// The tyres' μ along the tyre is a class analogue's ([`tyre_dx_curve`]).
+    pub tyre_dx_curve: bool,
     /// The compounds with their own curing law.
     pub cure_compounds: Vec<PhysicsTyreCompound>,
     /// The fuel flow in place of the profile's.
     pub fuel_flow: Option<FuelFlow>,
+    /// The scale on the body's and the wings' lift ([`lift_scale`]).
+    pub lift_scale: Option<f64>,
     /// The scale on the body's and the wings' drag.
     pub drag_scale: Option<f64>,
     /// The aero element added to the config's wings.
@@ -330,6 +398,8 @@ pub struct AppliedCalibration {
     pub tyre_construction: Option<lc_sim::v4::belt::TyreConstruction>,
     /// `gearbox.gears.upshift_rpm`.
     pub upshift_rpm: Option<f64>,
+    /// `brakes.discGeometry` ([`disc_geometry`]).
+    pub disc_geometry: Option<BrakeDiscGeometry>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
     pub ts_parity: bool,
 }
@@ -348,8 +418,11 @@ impl AppliedCalibration {
                 brake_torque_nm: brake_torque_nm(id),
                 brake_disc_material: brake_disc_material(id),
                 brake_front_share: brake_front_share(id),
+                relaxation_length_y: relaxation_length_y(id),
+                tyre_dx_curve: tyre_dx_curve(id).is_some(),
                 cure_compounds: cure_laws(id).into_iter().map(|(c, _)| c).collect(),
                 fuel_flow: fuel_flow(id),
+                lift_scale: lift_scale(id),
                 drag_scale: drag_scale(id),
                 aero_kit: aero_kit(id),
                 power_scale: power_scale(id),
@@ -359,6 +432,7 @@ impl AppliedCalibration {
                 tyre_mass_kg: tyre_mass_kg(id),
                 tyre_construction: Some(tyre_construction(id)),
                 upshift_rpm: upshift_rpm(id),
+                disc_geometry: disc_geometry(id),
                 ts_parity: ts_parity(id),
             },
             _ => Self { physics_model, ..Self::default() },
@@ -368,7 +442,7 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.drag_scale.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || self.tyre_dx_curve || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.lift_scale.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
             || self.power_scale.is_some()
             || self.crank_torque_data
@@ -376,13 +450,14 @@ impl AppliedCalibration {
             || self.rotating_inertia.is_some()
             || self.tyre_mass_kg.is_some()
             || self.upshift_rpm.is_some()
+            || self.disc_geometry.is_some()
     }
 
     /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
-    /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, cureCompounds, fuelFlow, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
+    /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
-    /// rear], tyreConstruction, upshiftRpm, tsParity}`, a value not applied as `null`. `tsParity` is
+    /// rear], tyreConstruction, upshiftRpm, discGeometry: [{diameterMm, thicknessMm, vented, duct}, …], tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -402,8 +477,11 @@ impl AppliedCalibration {
             "brakeTorqueNm": self.brake_torque_nm,
             "brakeDiscMaterial": self.brake_disc_material.map(|m| format!("{m:?}")),
             "brakeFrontShare": self.brake_front_share,
+            "relaxationLengthY": self.relaxation_length_y,
+            "tyreDxCurve": self.tyre_dx_curve,
             "cureCompounds": self.cure_compounds.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
             "fuelFlow": flow,
+            "liftScale": self.lift_scale,
             "dragScale": self.drag_scale,
             "aeroKit": self.aero_kit.map(|k| lc_sim::serde_json::json!({"clA": k.cl_a, "cdA": k.cd_a, "frontShare": k.front_share})),
             "powerScale": self.power_scale,
@@ -413,6 +491,7 @@ impl AppliedCalibration {
             "tyreMassKg": self.tyre_mass_kg,
             "tyreConstruction": self.tyre_construction.map(lc_sim::v4::belt::TyreConstruction::as_str),
             "upshiftRpm": self.upshift_rpm,
+            "discGeometry": self.disc_geometry.as_ref().map(|g| [&g.front, &g.rear].map(|d| lc_sim::serde_json::json!({"diameterMm": d.diameter_mm, "thicknessMm": d.thickness_mm, "vented": d.vented, "duct": d.duct}))),
             "tsParity": self.ts_parity,
         })
     }
@@ -558,9 +637,13 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // 5 % under P6-A4b's, with the longitudinal scale's 5 %, so the full stops stay shorter than the AMG's by about
         // the class's braking edge at the AMG's real weight
         "ferrari-488-gte" => Some(4940.0),
-        "porsche-911-rsr" => Some(4940.0),
-        // The Vantage at its real weight: full stops from 280, 200 and 120 km/h 8–9 % shorter than the AMG's
-        "aston-vantage-gte" => Some(5700.0),
+        // Trimmed from 4940 Nm alongside the RSR's 0.67 front bias and ×0.90 longitudinal grip scale: keeps high-speed
+        // braking capacity above the AMG GT3 and beside the Ferrari 488 GTE while lifting mid-speed and cold-tyre
+        // front-lock thresholds into the 80–95 % band
+        "porsche-911-rsr" => Some(4700.0),
+        // The Vantage at its real weight (0.66 front bias, ×0.92 longitudinal grip): trimmed from 5700 Nm so mid-speed
+        // braking stays progressive without losing its high-speed GTE braking edge over the AMG GT3
+        "aston-vantage-gte" => Some(5200.0),
         // The AMG's torque for its mass, over the M6's mass and tyre radius: the config's 4046 Nm stopped it 0.2 g short of
         // the AMG at 250 km/h, where both stop on torque rather than grip
         "bmw-m6-gt3" => Some(4600.0),
@@ -570,23 +653,38 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // With its kit's load the config's 4200 Nm stopped it on torque from 250 km/h (4.72 g at full pedal); 5000 Nm
         // gives 4.92 g there, and more torque no more. Part of its fit (the module's **Aero kit**)
         "f1-2007" => Some(5000.0),
-        // What its hardware makes, 3.3 kNm at each front corner at full pedal, over the front's 0.57 share. Ligier gives
-        // 355 × 32 mm discs and 6-piston LMP3 calipers front and rear (technical sheet,
-        // https://ligierautomotive.com/en/vehicles/sports-prototypes/ligier-js-p4); the pistons aren't published, so a
-        // GT 6-piston's 30/34/38 mm (27.5 cm² a side) at 80 bar, a race pad's μ 0.5 on both faces, at 0.150 m (the
-        // disc's radius less half the pad): 2 × 0.5 × 8 MPa × 2.75e-3 m² × 0.150 m ≈ 3.3 kNm. The config's 3045 Nm
-        // (1.74 kNm a front corner) stopped it on torque, not grip, from 150 km/h
-        "ligier-jsp4" => Some(3300.0 / 0.57),
-        // What its Group A hardware makes, 3.5 kNm at each front corner at full pedal, over the config's 0.70 front share.
-        // FIA homologation 5405 (Nissan Skyline GT-R BNR32, Group A), extension 02/01 VO, art. 803, front type A: four
-        // pistons, 44.5 × 2 and 41.3 × 2 mm, on a 355.6 × 35.6 mm vented disc whose pads rub from 251.6 to 355.6 mm
-        // (https://historicdb.fia.com/taxonomy/term/1282). At the Ligier's 80 bar and a race pad's μ 0.5 on both faces, at
-        // the rubbing ring's mean radius 0.1518 m: 0.5 × 8 MPa × 57.9 cm² × 0.1518 m ≈ 3.5 kNm. The line pressure and the
-        // pad's μ are not the form's. The config's 2800 Nm (1.96 kNm a front corner) stopped it on torque at every speed
-        "nissan-r32-jtcc" => Some(3500.0 / 0.70),
+        // [derived: brakes sized to the tyre limit] for the four cars below, whose caliper bores, or the line pressure and
+        // pad μ that make bores a torque, are not published. Each axle's brakes reach that axle's grip at full
+        // pedal ("match the brake torque supplied by the system to the braking capacity of each axle", HP Academy,
+        // Brake System Design and Optimization, "Calculating braking capacity",
+        // https://hpacademy.com/courses/brake-system-design-and-optimization/calculating-braking-capacity; no margin
+        // over the match is published, so none): at every 10 km/h to the car's top speed, the wheel loads with the
+        // aero's, the load moved forward under braking m·a·h/L (the same course's brake-bias module), the tyre data's
+        // peak μ along the tyre at each wheel's load, times the wheel's loaded radius, over the axle's share of the
+        // torque; the largest over speeds and axles. The car's own data throughout, no table read.
+        //
+        // Ligier gives Brembo brakes, 355 × 32 mm discs and 6-piston LMP3 calipers front and rear (technical sheet,
+        // https://ligierautomotive.com/en/vehicles/sports-prototypes/ligier-js-p4) but no caliper model or bores, and no
+        // LMP3 of its era publishes them. At the config's 0.57 front share: 4726 Nm, set by the rear at 240 km/h
+        "ligier-jsp4" => Some(4726.0),
+        // The Group A hardware's bores and disc are published (FIA homologation 5405, Nissan Skyline GT-R BNR32,
+        // extension 02/01 VO, art. 803: front pistons 44.5 × 2 and 41.3 × 2 mm on a 355.6 × 35.6 mm vented disc,
+        // https://historicdb.fia.com/taxonomy/term/1282), but not the line pressure or the pad's μ that make them a
+        // torque (AP Racing's caliper data sheets rate a maximum working pressure, 130–200 bar, not an operating one).
+        // At the config's 0.70 front share: 4313 Nm, set by the rear at 280 km/h
+        "nissan-r32-jtcc" => Some(4313.0),
+        // No JGTC GT500 car of its time publishes its brakes (its data's 3500 Nm stopped it on torque, not grip, from
+        // 100 km/h). At the config's 0.59 front share: 6882 Nm, set by the front at 260 km/h
+        "nissan-r33-jgtc" => Some(6882.0),
+        // No Copa Montana or Stock Car Brasil brake data is published. At its V4 front share ([`brake_front_share`]):
+        // 4240 Nm, set by the rear at 220 km/h
+        "copa-montana" => Some(4240.0),
+        // The Zonda keeps its config's 5000 Nm: at its V4 front share (0.673), tyre and aero, 5000 Nm already locks the
+        // fronts past 250 km/h (within 0.1 m of 6330 Nm from 180 km/h) without triggering 51–57 % mid-speed lockups
         _ => None,
     }
 }
+
 
 /// Car `car_id`'s disc and pad material on V4 (`brakes.discMaterial`), in place of its config's, which the TS model reads.
 #[must_use]
@@ -611,11 +709,104 @@ pub fn brake_front_share(car_id: &str) -> Option<f64> {
     match physics_model(car_id) {
         // The data puts all of the torque on the rear wheels (brakes.ini FRONT_SHARE 0); the real car brakes on all
         // four: Brembo ventilated discs, 355 mm front and 335 mm rear, a four-piston caliper on each (Pagani's Zonda
-        // C12-S data). Its bias isn't published, so [derived: ideal braking distribution]: the static front share plus
-        // CG height / wheelbase × the deceleration, 0.5 + (h / 2.8 m) × 1.36 g = 0.66, at its braking at 15 m/s (1.36 g,
-        // below where the wings add load, read from its V4 table). The config keeps the data's 0 for the TS model
-        "zonda-c12r" => Some(0.66),
+        // C12-S data). Its bias isn't published, so [derived: ideal braking distribution], as the Copa's below: on its
+        // V4 tyre ([`tyre_dx_curve`]), 67.3 % at 1.82 g. The config keeps the data's 0 for the TS model
+        "zonda-c12r" => Some(0.673),
+        // [derived: ideal braking distribution] Its data's 79 % comes from the mod's line pressure and pistons (no Copa
+        // Montana brake data is published), and at 79 % the rears could reach their grip only with 7.4 kNm, the fronts
+        // locked long before. The front axle's share of the grip when both axles brake at their peak: the car's static
+        // axle loads, the load moved forward m·a·h/L (HP Academy, Brake System Design and Optimization, the brake-bias
+        // module), and the tyre data's peak μ along the tyre at each wheel's load, solved for the deceleration they
+        // give together: 63.5 % at 1.58 g
+        "copa-montana" => Some(0.635),
         _ => None,
+    }
+}
+
+/// The AMG GT3's soft slick's peak μ along the tyre against load (N, μ), front and rear (`dxCurve`, AmgGt3Config.ts:
+/// D_REF 1.69 at FZ0 3787 N, LS_EXPX 0.8017; the rear's 1.2 % more at 3910 N, 0.8144).
+const AMG_GT3_SOFT_DX_FRONT: [[f64; 2]; 16] = [[0.0, 2.3745], [500.0, 2.3745], [1000.0, 2.2007], [1500.0, 2.0307], [2000.0, 1.9181], [2500.0, 1.8351], [3000.0, 1.7699], [3500.0, 1.7166], [4000.0, 1.6718], [4500.0, 1.6332], [5000.0, 1.5994], [6000.0, 1.5426], [7500.0, 1.4731], [9000.0, 1.4144], [11000.0, 1.3487], [14000.0, 1.2675]];
+const AMG_GT3_SOFT_DX_REAR: [[f64; 2]; 16] = [[0.0, 2.3512], [500.0, 2.3512], [1000.0, 2.2028], [1500.0, 2.0431], [2000.0, 1.9369], [2500.0, 1.8583], [3000.0, 1.7965], [3500.0, 1.7458], [4000.0, 1.7031], [4500.0, 1.6663], [5000.0, 1.634], [6000.0, 1.5796], [7500.0, 1.5127], [9000.0, 1.4558], [11000.0, 1.3917], [14000.0, 1.3119]];
+
+/// Car `car_id`'s tyres' peak μ along the tyre against load on V4, front and rear (`dxCurve`), in place of its data's,
+/// with no extra grip under braking (`brakeDxMod` 0): a labelled class analogue where the car's own longitudinal data is
+/// not a real tyre's. The dry compound takes the curve as it is; a wet one keeps its data's ratio to the dry one.
+///
+/// **Zonda C12R** [analogue: the AMG GT3's soft slick, μ along the tyre and its load law]. Its data's "Gripcade Slick"
+/// peaks at μ 4.0 along the tyre at FZ0 and rises with load (LS_EXPX 1.2), with 7 % more under braking: 4.1-5.1 at
+/// 3-8 kN. Every published tyre measurement has the longitudinal μ of the same order as the lateral and falling with
+/// load (H. B. Pacejka, Tyre and Vehicle Dynamics, 2nd ed., 2006, ch. 4; W. F. and D. L. Milliken, Race Car Vehicle
+/// Dynamics, 1995, ch. 2), and no braking figure is published for the race car, so it runs the class slick its config
+/// already borrows from (its thermal constants are the AMG's): 1.77 at 3 kN falling to 1.45 at 8 kN. Sideways its
+/// data (μ 2.0 at FZ0, LS_EXPY 0.6) stays: 1.82-1.90 at 3 kN and 1.38-1.44 at 6 kN, inside the fleet's GT and
+/// prototype slicks (1.64-2.04 at 3 kN, 1.43-1.78 at 6 kN; the rear 3.6 % under the lowest at 6 kN). The TS model keeps
+/// the data's
+#[must_use]
+pub fn tyre_dx_curve(car_id: &str) -> Option<[&'static [[f64; 2]]; 2]> {
+    match physics_model(car_id) {
+        "zonda-c12r" => Some([&AMG_GT3_SOFT_DX_FRONT, &AMG_GT3_SOFT_DX_REAR]),
+        _ => None,
+    }
+}
+
+/// [`tyre_dx_curve`] on every compound of `config`, the rear's through its rear override.
+fn apply_dx_curve(car_id: &str, config: &mut CarPhysicsConfig) {
+    let Some([front, rear]) = tyre_dx_curve(car_id) else { return };
+    let Some(dx_dry) = config.tyre_compounds.iter().find(|(c, _)| !is_wet_weather(**c)).map(|(_, d)| d.model_data.dx0) else {
+        return;
+    };
+    for data in config.tyre_compounds.values_mut() {
+        let k = data.model_data.dx0 / dx_dry;
+        let scaled = |c: &[[f64; 2]]| c.iter().map(|p| [p[0], p[1] * k]).collect::<LutPoints>();
+        data.model_data.dx_curve = Some(scaled(front));
+        data.model_data.brake_dx_mod = Some(0.0);
+        let o = data.rear_override.get_or_insert_with(|| lc_sim::serde_json::from_str("{}").expect("an empty rear override"));
+        o.model_data.get_or_insert_with(|| lc_sim::serde_json::from_str("{}").expect("an empty model override")).dx_curve = Some(scaled(rear));
+    }
+}
+
+/// Car `car_id`'s tyre relaxation length on V4 (`relaxationLengthY`, the brush model's length at its reference load;
+/// front, rear), in place of its config's, which the TS model reads.
+///
+/// [derived: σ ≈ r, Pacejka 2006 p.22] Where no relaxation length is published for the tyre, "at nominal vertical load
+/// the relaxation length is of the order of magnitude of the wheel radius" (H. B. Pacejka, Tyre and Vehicle Dynamics,
+/// 2nd ed., SAE 2006, p. 22). Each axle's length is set so the brush model's length at the car's static wheel load
+/// (`brush_relaxation_length` at zero slip, `2 L (1 + 0.3 (Fz / 2000 − 1))`) is that axle's own loaded tyre radius
+/// there, both read from the car itself on V4 (the car check's relaxation rig at 1× load). The values are the dry
+/// compound's; the wet ones keep their data's ratio to it. For the three cars below, whose data's lengths (mod data, no
+/// source) made 527–758 mm at that load, 1.7–2.5 times the wheel radius (car check 6 holds them to 100–700 mm):
+///
+/// | Car | Static wheel load F / R (N) | Loaded radius F / R (mm) | Data's L F / R (m), its length there (mm) | L here F / R (m) |
+/// |---|---|---|---|---|
+/// | ligier-jsp4 | 2254 / 2804 | 316.4 / 334.2 | 0.327 / 0.338, 679 / 758 | 0.15239 / 0.14912 |
+/// | mx5-gt4 | 3038 / 3013 | 305.7 / 313.3 | 0.327 / 0.2288, 756 / 527 | 0.13226 / 0.13599 |
+/// | copa-montana | 3276 / 3254 | 311.2 / 311.3 | 0.2862 / 0.2862, 682 / 680 | 0.13060 / 0.13102 |
+#[must_use]
+pub fn relaxation_length_y(car_id: &str) -> Option<[f64; 2]> {
+    match physics_model(car_id) {
+        "ligier-jsp4" => Some([0.15239, 0.14912]),
+        "mx5-gt4" => Some([0.13226, 0.13599]),
+        "copa-montana" => Some([0.13060, 0.13102]),
+        _ => None,
+    }
+}
+
+/// [`relaxation_length_y`] on `config`'s dry compound, front and rear (the rear through its rear override); each
+/// other compound keeps its data's ratio to the dry one's length.
+fn apply_relaxation(car_id: &str, config: &mut CarPhysicsConfig) {
+    fn rear_of(d: &TyresCompoundData) -> f64 {
+        d.rear_override.as_ref().and_then(|r| r.model_data.as_ref()).and_then(|m| m.relaxation_length_y).unwrap_or(d.model_data.relaxation_length_y)
+    }
+    let Some([front, rear]) = relaxation_length_y(car_id) else { return };
+    let Some((f0, r0)) = config.tyre_compounds.iter().find(|(c, _)| !is_wet_weather(**c)).map(|(_, d)| (d.model_data.relaxation_length_y, rear_of(d))) else {
+        return;
+    };
+    for data in config.tyre_compounds.values_mut() {
+        let r = front * (data.model_data.relaxation_length_y / f0);
+        let rr = rear * (rear_of(data) / r0);
+        data.model_data.relaxation_length_y = r;
+        let o = data.rear_override.get_or_insert_with(|| lc_sim::serde_json::from_str("{}").expect("an empty rear override"));
+        o.model_data.get_or_insert_with(|| lc_sim::serde_json::from_str("{}").expect("an empty model override")).relaxation_length_y = Some(rr);
     }
 }
 
@@ -636,7 +827,7 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
         // and the same 80 kg
         "bmw-m6-gt3" => Some(1325.0 + 80.0),
         // The 2007 F1 minimum with the driver (FIA 2007 Formula One Technical Regulations, art. 4.1), in place of its
-        // config's 680; part of the F1 2007's fit to the 2007 Q2 bests (the module's **Aero kit**)
+        // config's 680; part of the F1 2007's fit to two 2007 Q2 laps (the module's **Aero kit**)
         "f1-2007" => Some(605.0),
         // With a driver and no fuel, inside the 1090–1165 kg its published 1125 kg kerb weight (the sedan's) gives
         // whether or not that counts a driver and fuel; part of its fit to its published figures (the module's **Power
@@ -722,6 +913,18 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
         // weight and tyre size, would take CdA 0.76; the published 0.66–0.68 (Katz, *Race Car Aerodynamics*, the module's
         // **Scirocco**) is used instead, 0.669 here, and the 213 km/h it gives is left open
         "vw-scirocco-gtx" => Some(2.02),
+        // CdA 0.906 m², the McLaren F1 GTR long-tail's, over its data's 0.864 (the module's **Zonda aero**)
+        "zonda-c12r" => Some(1.049),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 scale on its config's body and wing lift.
+#[must_use]
+pub fn lift_scale(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        // ClA 1.993 m², the McLaren F1 GTR long-tail's, over its data's 4.177 (the module's **Zonda aero**)
+        "zonda-c12r" => Some(0.477),
         _ => None,
     }
 }
@@ -760,6 +963,22 @@ pub fn power_scale(car_id: &str) -> Option<f64> {
         // scale meets both on its data's 379.0 kW at 7600 and 477 Nm at 6000: ×1.048 splits the gap, 397 kW (−2 %)
         // and 500 Nm (+2 %)
         "nissan-r32-jtcc" => Some(1.048),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s brake discs on V4 (`brakes.discGeometry`, which V3 and the TS physics do not read), where its data
+/// has none (see the module's **Brake discs**).
+#[must_use]
+pub fn disc_geometry(car_id: &str) -> Option<BrakeDiscGeometry> {
+    match physics_model(car_id) {
+        // Solid (the car's own record): 12 in front [analogue: Lola T70 Mk II], 11.9 in rear [analogue: Chaparral 2E],
+        // 5/8 in thick [analogue: Lola T70 Mk II] (the rear's [derived: the T70 analogue's disc thickness, same all
+        // round]); ducted, the duct's air [est, unsourced]
+        "chaparral-2d" | "chaparral-2d-67" => {
+            let disc = |diameter_in: f64| BrakeDiscSize { diameter_mm: diameter_in * 25.4, thickness_mm: 5.0 / 8.0 * 25.4, vented: false, duct: None };
+            Some(BrakeDiscGeometry { front: disc(12.0), rear: disc(11.9) })
+        }
         _ => None,
     }
 }
@@ -932,7 +1151,7 @@ pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
     match physics_model(car_id) {
         // IMSA's sprint kit on the Oreca: this model's own fit (the module's **Aero kit**)
         "oreca-07" => Some(AeroKit { cl_a: 2.0, cd_a: 0.18, front_share: 0.3699 }),
-        // The underbody load the F1 2007's config does not carry, fitted to the 2007 Q2 bests: this model's own fit (the
+        // The underbody load the F1 2007's config does not carry, fitted to two 2007 Q2 laps: this model's own fit (the
         // module's **Aero kit**)
         "f1-2007" => Some(AeroKit { cl_a: 1.5, cd_a: 0.12, front_share: 0.42 }),
         _ => None,
@@ -947,11 +1166,8 @@ pub fn ts_parity(car_id: &str) -> bool {
         physics_model(car_id),
         // TS parity, no real reference: this model's own check against the TS model, not a fit to the car
         "mtr-496r"
-            | "nissan-r33-jgtc"
-            | "copa-montana"
             | "audi-r8-hit"
             | "nissan-gtr-gt1"
-            | "mx5-gt4"
             | "f12026-car"
     )
 }
@@ -984,6 +1200,19 @@ fn apply_aero_kit(car_id: &str, config: &mut CarPhysicsConfig) {
     }
 }
 
+/// Car `car_id`'s V4 lift on `config` ([`lift_scale`]): the body's lift at each axle and every wing's lift table.
+fn apply_lift(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some(k) = lift_scale(car_id) {
+        config.aero.front_lift *= k;
+        config.aero.rear_lift *= k;
+        for w in &mut config.aero.wings {
+            for p in &mut w.lut_aoa_cl {
+                p[1] *= k;
+            }
+        }
+    }
+}
+
 /// Car `car_id`'s V4 drag on `config` ([`drag_scale`]): the body's drag and every wing's drag table.
 fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(k) = drag_scale(car_id) {
@@ -996,12 +1225,15 @@ fn apply_drag(car_id: &str, config: &mut CarPhysicsConfig) {
     }
 }
 
-/// Car `car_id`'s V4 tyre load curve, grip scales, brake torque, drag, aero kit, power and upshift point on `config`:
-/// every dry compound's curve past its knee ([`tyre_load_curve`]) and friction across and along (front, and the rear
-/// override's own), the FFB reference with the lateral, the drag ([`drag_scale`]), the kit ([`aero_kit`]), the power
+/// Car `car_id`'s V4 tyre load curve, grip scales, brake torque, lift, drag, aero kit, power and upshift point on
+/// `config`: every dry compound's curve past its knee ([`tyre_load_curve`]) and friction across and along (front, and
+/// the rear override's own), the FFB reference with the lateral, the lift ([`lift_scale`]), the drag ([`drag_scale`]),
+/// the kit ([`aero_kit`]), the power
 /// ([`power_scale`]) and the upshift ([`upshift_rpm`]). A car not listed is left as it is.
 pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     apply_load_curve(car_id, config);
+    apply_relaxation(car_id, config);
+    apply_dx_curve(car_id, config);
     if let Some(k) = grip_scale(car_id) {
         for (compound, data) in &mut config.tyre_compounds {
             if is_wet_weather(*compound) {
@@ -1023,6 +1255,7 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     if let Some(share) = brake_front_share(car_id) {
         config.brakes.front_bias = share;
     }
+    apply_lift(car_id, config);
     apply_drag(car_id, config);
     apply_aero_kit(car_id, config);
     if crank_torque_data(car_id) {
@@ -1050,5 +1283,8 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
     }
     if let Some(rpm) = upshift_rpm(car_id) {
         config.gearbox.gears.upshift_rpm = rpm;
+    }
+    if let Some(g) = disc_geometry(car_id) {
+        config.brakes.disc_geometry = Some(g);
     }
 }

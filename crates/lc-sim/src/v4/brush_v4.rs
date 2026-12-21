@@ -47,6 +47,17 @@ pub const SLIDE_REF_MS: f64 = 10.0;
 const STRIP_CENTROID_LEVER_SHARE: f64 = 0.18;
 /// Floor of a strip's share of the load after the road's unevenness.
 const MIN_STRIP_SHARE: f64 = 0.02;
+/// Saturation scale for the V4 post-peak braking falloff drop `(1 - falloff_level)`: moderates steep compound drops
+/// into a realistic dry-slick locked plateau (~5.5–8 % before sliding-speed and flash-thermal loss) while preserving
+/// small-drop compounds.
+const BRAKE_DROP_SAT: f64 = 0.13;
+/// Knee share of `brake_drop` for the initial post-peak breakaway (`d_std / (1 + d_std / d_knee)`): preserves the
+/// compound's peak-slip ABS feedback right past `theta = 1`, then flattens into a broad, strictly monotonic scrub
+/// plateau across `-15..-50 %` slip before converging quadratically (`eta²`) to the locked floor for brisk unlock
+/// recovery.
+const BRAKE_BREAKAWAY_SHARE: f64 = 0.45;
+/// Sliding-speed friction sensitivity (per m/s) applied to excess sliding velocity beyond the braking peak.
+const BRAKE_POST_PEAK_SPEED_SENS: f64 = 0.0004;
 
 /// The patch and tread of one tyre this step.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -195,10 +206,48 @@ pub fn brush_v4_curve(p: &BrushV4Params, curve: Option<&BrushTyre>, inp: &BrushV
     let slip = combined_theta(sx, sy, exponent);
     let slide_dir = if slip > 1e-12 { (sx / slip, sy / slip) } else { (0.0, 0.0) };
     // The compound's curve: its fall past the peak over the tyre's normalised slip and its grip loss with sliding speed,
-    // on the whole patch
+    // on the whole patch. Under braking past the peak (`kappa < 0`, `theta > 1`), theoretical slip `kappa / (1 + kappa)`
+    // diverges hyperbolically as the wheel approaches lock; map the braking excess onto the bounded practical progress
+    // `eta = (theta - 1) * peak_x / (1 + theta * peak_x)` in `[0, 1)` so incipient lock (`-10..-25 %` slip) forms a
+    // progressive, catchable scrub band and full lock retains a realistic ~8–12 % grip drop without trapping the wheel
+    // in extreme unlock hysteresis. Blended smoothly by longitudinal braking share so lateral slip and throttle wheelspin
+    // stay exact.
     let curve_scale = curve.map(|t| {
-        let post = if theta > 1.0 { brush_curve(t, theta, 1.0) } else { 1.0 };
-        post * brush_speed_grip(t, v_slide, theta)
+        if theta <= 1.0 {
+            return brush_speed_grip(t, v_slide, theta);
+        }
+        let post_std = brush_curve(t, theta, 1.0);
+        let scale_std = post_std * brush_speed_grip(t, v_slide, theta);
+        // Activate the braking post-peak blend only once longitudinal braking slip exceeds its own peak (`tx < -1`),
+        // smoothly weighted against lateral slip `ty`: pure braking gets 1.0 immediately past `theta = 1`, while
+        // cornering and trail braking below longitudinal lock keep the exact V4 lateral falloff balance.
+        let ex = (-tx - 1.0).max(0.0);
+        let brake_share = if ex > 0.0 {
+            let ex2 = ex * ex;
+            ex2 / (ex2 + ty * ty)
+        } else {
+            0.0
+        };
+        if brake_share <= 0.0 {
+            return scale_std;
+        }
+        let eta = ((theta - 1.0) * peak_x) / (1.0 + theta * peak_x);
+        let raw_drop = (1.0 - t.falloff_level).clamp(0.0, 1.0);
+        let post_brake = if t.falloff_speed > 0.0 && raw_drop > 0.0 {
+            let brake_drop = raw_drop / (1.0 + raw_drop / BRAKE_DROP_SAT);
+            let d_knee = BRAKE_BREAKAWAY_SHARE * brake_drop;
+            let d_std = (1.0 - post_std).max(0.0);
+            let d_step = d_std / (1.0 + d_std / d_knee);
+            let d_step_max = raw_drop / (1.0 + raw_drop / d_knee);
+            1.0 - (d_step + (brake_drop - d_step_max) * eta * eta)
+        } else {
+            1.0
+        };
+        let v_slide_peak = v_slide * (1.0 + theta * peak_x) / (theta * (1.0 + peak_x));
+        let v_slide_excess = (v_slide - v_slide_peak).max(0.0);
+        let speed_brake = 1.0 / (1.0 + t.speed_sensitivity * v_slide_peak + BRAKE_POST_PEAK_SPEED_SENS * v_slide_excess);
+        let scale_brake = post_brake * speed_brake;
+        scale_std + brake_share * (scale_brake - scale_std)
     });
     let a = p.half_length_m;
     let mut mz = 0.0;
@@ -375,5 +424,108 @@ mod tests {
         let l = strip_loads(4000.0, &[1.0 / 3.0; 3], &[0.004, 0.0, -0.004], 90_000.0);
         assert!(l[0] > l[1] && l[1] > l[2]);
         assert!((l[0] + l[1] + l[2] - 4000.0).abs() < 1e-9);
+    }
+
+    fn slick_curve() -> BrushTyre {
+        BrushTyre {
+            tan_peak0: 0.1104,
+            tan_peak_per_ref_load: 0.0,
+            peak_load_ref_n: 4000.0,
+            peak_pressure_gain: 0.0,
+            long_stiffness_mult: 1.12,
+            exponent: 2.0,
+            fullness: 0.17,
+            falloff_level: 0.84,
+            falloff_speed: 3.0,
+            speed_sensitivity: 0.002632,
+            relaxation_length: 0.1,
+        }
+    }
+
+    #[test]
+    fn v4_braking_preserves_pre_peak_and_is_continuous_at_boundaries() {
+        use crate::brush_tyre::{BrushForces, brush_forces};
+        let t = slick_curve();
+        let p = BrushV4Params { tan_peak: t.tan_peak0, long_stiffness_mult: t.long_stiffness_mult, ..params() };
+        let peak_x = p.tan_peak / p.long_stiffness_mult;
+        let k_peak = -peak_x / (1.0 + peak_x);
+        let speed = 50.0;
+
+        // Pre-peak braking matches V3 brush_forces * brush_speed_grip exactly
+        for frac in [0.1, 0.4, 0.75, 0.99] {
+            let k = k_peak * frac;
+            let i = BrushV4Input { kappa: k, vsx: speed * k, ..input(0.0) };
+            let mut o = BrushV4Output::default();
+            brush_v4_curve(&p, Some(&t), &i, &mut o);
+            let mut b = BrushForces::default();
+            brush_forces(&t, k, 0.0, p.tan_peak, &mut b);
+            let fx3 = 1.7 * 4000.0 * b.fx * brush_speed_grip(&t, (speed * k).abs(), b.slip_norm);
+            assert!((o.fx - fx3).abs() < 1e-9 * 4000.0, "pre-peak k={k}: {} vs {fx3}", o.fx);
+        }
+
+        // Continuous across theta = 1.0 in pure braking and in trail braking
+        for ta in [0.0, 0.05, 0.08] {
+            // Find kappa where theta = 1.0
+            let ty_at = |k: f64| ta / ((1.0 + k) * p.tan_peak);
+            let tx_at = |k: f64| k / ((1.0 + k) * peak_x);
+            let mut lo = k_peak;
+            let mut hi = 0.0;
+            for _ in 0..50 {
+                let mid = 0.5 * (lo + hi);
+                let th = combined_theta(tx_at(mid), ty_at(mid), t.exponent);
+                if th > 1.0 { lo = mid; } else { hi = mid; }
+            }
+            let k0 = 0.5 * (lo + hi);
+            let (mut below, mut above) = (BrushV4Output::default(), BrushV4Output::default());
+            let ib = BrushV4Input { kappa: k0 + 1e-6, tan_alpha: ta, vsx: speed * (k0 + 1e-6), vsy: speed * ta, ..input(0.0) };
+            let ia = BrushV4Input { kappa: k0 - 1e-6, tan_alpha: ta, vsx: speed * (k0 - 1e-6), vsy: speed * ta, ..input(0.0) };
+            brush_v4_curve(&p, Some(&t), &ib, &mut below);
+            brush_v4_curve(&p, Some(&t), &ia, &mut above);
+            assert!((below.fx - above.fx).abs() < 1e-3 * 4000.0, "ta={ta}: fx {} vs {}", below.fx, above.fx);
+            assert!((below.fy - above.fy).abs() < 1e-3 * 4000.0, "ta={ta}: fy {} vs {}", below.fy, above.fy);
+        }
+
+        // Continuous across kappa = 0.0 while sliding laterally (theta > 1.0)
+        let ta = 0.22;
+        let (mut neg, mut zero, mut pos) = (BrushV4Output::default(), BrushV4Output::default(), BrushV4Output::default());
+        brush_v4_curve(&p, Some(&t), &BrushV4Input { kappa: -1e-6, tan_alpha: ta, vsx: -5e-5, vsy: speed * ta, ..input(0.0) }, &mut neg);
+        brush_v4_curve(&p, Some(&t), &BrushV4Input { kappa: 0.0, tan_alpha: ta, vsx: 0.0, vsy: speed * ta, ..input(0.0) }, &mut zero);
+        brush_v4_curve(&p, Some(&t), &BrushV4Input { kappa: 1e-6, tan_alpha: ta, vsx: 5e-5, vsy: speed * ta, ..input(0.0) }, &mut pos);
+        assert!((neg.fx - zero.fx).abs() < 0.1 && (neg.fy - zero.fy).abs() < 1e-2, "kappa=0-: {:?} vs {:?}", (neg.fx, neg.fy), (zero.fx, zero.fy));
+        assert!((pos.fx - zero.fx).abs() < 0.1 && (pos.fy - zero.fy).abs() < 1e-2, "kappa=0+: {:?} vs {:?}", (pos.fx, pos.fy), (zero.fx, zero.fy));
+        assert!((neg.fx + pos.fx).abs() < 1e-4, "smooth slope across kappa=0: {} vs {}", neg.fx, pos.fx);
+    }
+
+    #[test]
+    fn v4_braking_has_progressive_scrub_plateau_and_meaningful_lock_penalty() {
+        let t = slick_curve();
+        let p = BrushV4Params { tan_peak: t.tan_peak0, long_stiffness_mult: t.long_stiffness_mult, ..params() };
+        let peak_x = p.tan_peak / p.long_stiffness_mult;
+        let k_peak = -peak_x / (1.0 + peak_x);
+        let speed = 50.0;
+
+        let eval = |k: f64| -> f64 {
+            let mut o = BrushV4Output::default();
+            brush_v4_curve(&p, Some(&t), &BrushV4Input { kappa: k, vsx: speed * k, ..input(0.0) }, &mut o);
+            assert!(o.fx.is_finite() && o.fy.is_finite());
+            -o.fx
+        };
+
+        let f_peak = eval(k_peak);
+        let f_15 = eval(-0.15);
+        let f_25 = eval(-0.25);
+        let f_50 = eval(-0.50);
+        let f_lock = eval(-1.00);
+        let f_over = eval(-1.40);
+
+        // Broad, catchable incipient-lock plateau (-15%..-25% slip retains ~96-99% of peak)
+        assert!(f_15 / f_peak > 0.975 && f_15 / f_peak < 1.0, "-15% ratio {:.4}", f_15 / f_peak);
+        assert!(f_25 / f_peak > 0.955 && f_25 / f_peak < 0.99, "-25% ratio {:.4}", f_25 / f_peak);
+        // Monotonic fall past peak toward locked plateau
+        assert!(f_peak >= f_15 && f_15 >= f_25 && f_25 >= f_50 && f_50 >= f_lock);
+        // Full lock still imposes a meaningful ~7-12% dry-slick penalty
+        let lock_ratio = f_lock / f_peak;
+        assert!((0.88..=0.93).contains(&lock_ratio), "locked ratio {:.4} (drop {:.1}%)", lock_ratio, (1.0 - lock_ratio) * 100.0);
+        assert!(f_over > 0.0 && f_over <= f_lock);
     }
 }

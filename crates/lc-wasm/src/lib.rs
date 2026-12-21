@@ -190,6 +190,14 @@ impl WasmSimWorld {
         self.world.load_circuit_json(json).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Sets the V4 sector split gates along the lap (`s2_m` starts S2, `s3_m` starts S3; `SimWorld::set_sector_gates`).
+    ///
+    /// # Errors
+    /// Invalid or out-of-range gate distances.
+    pub fn set_sector_gates(&mut self, s2_m: f64, s3_m: f64) -> Result<(), JsValue> {
+        self.world.set_sector_gates(s2_m, s3_m).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// The overtaking aids of grid place `car_idx` (`SimWorld::set_overtaking_rules`): `"straight-mode-2026"`,
     /// `"drs-rear"` or `"none"`.
     ///
@@ -205,6 +213,14 @@ impl WasmSimWorld {
     /// A bad index.
     pub fn set_fuel_use(&mut self, car_idx: u32, on: bool) -> Result<(), JsValue> {
         self.world.set_fuel_use(car_idx as usize, on).map_err(|e| js_err(&e))
+    }
+
+    /// Restore a V4 field car's remaining fuel and whether it burns.
+    ///
+    /// # Errors
+    /// An invalid load or a slot without a V4 field car.
+    pub fn set_car_fuel(&mut self, car_idx: u32, kg: f64, burns: bool) -> Result<(), JsValue> {
+        self.world.set_car_fuel(car_idx as usize, kg, burns).map_err(|e| JsValue::from_str(&e))
     }
 
     /// A race's fuel load in the car at grid place `car_idx` (`SimWorld::set_race_fuel`, the TS's `setRaceFuel`): `need_kg`
@@ -323,12 +339,37 @@ impl WasmSimWorld {
         self.world.set_damage_level(car_idx as usize, level).map_err(|e| JsValue::from_str(&e))
     }
 
-    /// A pit stop's work on grid place `car_idx`'s car (`SimWorld::pit_service_json`): `{newSet, compound?, repair}`.
+    /// A pit stop's work on grid place `car_idx`'s car (`SimWorld::pit_service_json`): `{newSet, compound?, repair, fuelKg?}`.
     ///
     /// # Errors
     /// A bad index or JSON, or no car there.
     pub fn pit_service_json(&mut self, car_idx: u32, json: &str) -> Result<(), JsValue> {
         self.world.pit_service_json(car_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Loads the circuit's pit lane geometry, speed-limit zone, and pit boxes (`SimWorld::load_pit_lane_json`).
+    ///
+    /// # Errors
+    /// Invalid JSON or pit lane parameters.
+    pub fn load_pit_lane_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.world.load_pit_lane_json(json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Schedules an AI pit stop for grid place `car_idx` into pit box `box_idx` (`SimWorld::ai_pit_request`):
+    /// `{compound, serviceS, repair, fuelKg}`.
+    ///
+    /// # Errors
+    /// Requires V4, a loaded pit lane, a valid active AI car not already in the pit lane, valid `box_idx`, and valid JSON.
+    pub fn ai_pit_request(&mut self, car_idx: u32, box_idx: u32, json: &str) -> Result<(), JsValue> {
+        self.world.ai_pit_request(car_idx as usize, box_idx as usize, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Cancels a pending AI pit request for grid place `car_idx` (`SimWorld::ai_pit_cancel`).
+    ///
+    /// # Errors
+    /// Invalid grid slot or no spawned car at `car_idx`.
+    pub fn ai_pit_cancel(&mut self, car_idx: u32) -> Result<(), JsValue> {
+        self.world.ai_pit_cancel(car_idx as usize).map_err(|e| JsValue::from_str(&e))
     }
 
     /// Which V4 parts grid place `car_idx`'s car runs, for a debug readout (`SimWorld::v4_coverage_json`): `{v4,
@@ -351,6 +392,14 @@ impl WasmSimWorld {
     /// No AI track, a bad id, or points that are not a line.
     pub fn load_ai_line(&mut self, line_id: u32, s_n: &[f64]) -> Result<u32, JsValue> {
         self.world.load_ai_line(line_id, s_n).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Measure a private V4 flying lap from `{fuelKg, waterMm?}`, returning `{lapS, fuelKgPerLap}`.
+    ///
+    /// # Errors
+    /// Invalid inputs, missing track, line or car, or no complete flying lap.
+    pub fn measure_lap(&self, vehicle_code: u32, line_id: u32, json: &str) -> Result<String, JsValue> {
+        self.world.measure_lap(vehicle_code, line_id, json).map_err(|e| JsValue::from_str(&e))
     }
 
     /// Grid place `car_idx`'s car driven by an autonomous driver on line `line_id` (0: the AI track's centre), its plan
@@ -380,9 +429,15 @@ impl WasmSimWorld {
     }
 
     /// A race's start (`SimWorld::start_race`): every car's damage repaired and reseeded from `field_seed` and
-    /// `race_count`, its AI control reset, the contact log cleared.
+    /// `race_count`, its AI control reset, its race lap-1 clock started, the contact log cleared.
     pub fn start_race(&mut self, field_seed: u32, race_count: u32) {
         self.world.start_race(field_seed, race_count);
+    }
+
+    /// Starts lap-1 race timing simultaneously for every spawned car at the current sim clock without resetting
+    /// damage or seeds (`SimWorld::start_race_clock`).
+    pub fn start_race_clock(&mut self) {
+        self.world.start_race_clock();
     }
 
     /// Moves grid place `car_idx`'s car (`SimWorld::place_car`): world m, rad, m/s; its damage, fuel and tyres kept.
@@ -526,7 +581,7 @@ mod tests {
         );
         assert_eq!(
             abi_layout_fingerprint_hex(),
-            "60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9"
+            "34ca9719a6198fe7dde2fd7bdbbafc40e6a5a0d76599fb842ecd7722be070966"
         );
         assert_eq!(abi_total_bytes(), 27_648);
         assert_eq!(wasm_has_threads(), cfg!(feature = "wasm-threads"));

@@ -13,6 +13,7 @@
 //! | `brakeAheadM` | `brakeAheadTable(track.samples, L)` | one number per sample (m), `null` for none ahead |
 //! | `ersCircuit` | `f1EnergyCircuit(track.id, track.samples, L, straightModeWindows(track), RWANDA_DRS_ZONES)` | the `F1EnergyCircuit` object, or `null` |
 //! | `pitLimitKmh` | the track's `pitLane.limitKmh` | km/h, > 0 and at most 400, or `null` for [`DEFAULT_PIT_LIMIT_KMH`] |
+//! | `sectorStartsM` | `sectorStartsOf(track.samples)` | `[s2M, s3M]` with `0 < s2M < s3M < lapLengthM`, or `null` |
 //!
 //! `ersCircuit` also takes what the FIA's Power Unit Information sheet gives beyond the TS builder's fields, each
 //! optional (left out: the rule as before):
@@ -73,6 +74,8 @@ pub struct CircuitRules {
     pub ers_circuit: Option<F1EnergyCircuit>,
     /// The pit lane's speed limit (km/h), which the pit limiter holds.
     pub pit_limit_kmh: f64,
+    /// Where sectors 2 and 3 begin along the lap (m), with `0 < s2 < s3 < lap_length_m`.
+    pub sector_starts_m: Option<[f64; 2]>,
 }
 
 impl CircuitRules {
@@ -122,7 +125,20 @@ impl CircuitRules {
             None | Some(Value::Null) => DEFAULT_PIT_LIMIT_KMH,
             Some(k) => k.as_f64().filter(|k| *k > 0.0 && *k <= 400.0).ok_or("circuit: pitLimitKmh is not a speed > 0 and <= 400 (km/h)")?,
         };
-        Ok(Self { lap_length_m, drs_zones, straight_zones, brake_ahead_m, ers_circuit, pit_limit_kmh })
+        let sector_starts_m = match o.get("sectorStartsM") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(a)) if a.len() == 2 => {
+                let s2 = a[0].as_f64().filter(|x| x.is_finite()).ok_or("circuit: sectorStartsM[0] is not a finite number")?;
+                let s3 = a[1].as_f64().filter(|x| x.is_finite()).ok_or("circuit: sectorStartsM[1] is not a finite number")?;
+                if s2 > 0.0 && s2 < s3 && s3 < lap_length_m {
+                    Some([s2, s3])
+                } else {
+                    return Err(format!("circuit: sectorStartsM [{s2}, {s3}] must satisfy 0 < s2 < s3 < lapLengthM ({lap_length_m})"));
+                }
+            }
+            Some(_) => return Err("circuit: sectorStartsM is not [s2M, s3M]".to_string()),
+        };
+        Ok(Self { lap_length_m, drs_zones, straight_zones, brake_ahead_m, ers_circuit, pit_limit_kmh, sector_starts_m })
     }
 
     /// `brakeAheadM`: from lap distance `s` (m) on to the next braking zone (m; infinite without the table).
@@ -233,4 +249,32 @@ fn energy_circuit(c: &Map<String, Value>) -> Result<F1EnergyCircuit, String> {
             g => g,
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sector_starts_m_is_optional_and_strictly_validated() {
+        let bare = CircuitRules::from_json_str(r#"{"lapLengthM": 5000}"#).unwrap();
+        assert_eq!(bare.sector_starts_m, None);
+        let null = CircuitRules::from_json_str(r#"{"lapLengthM": 5000, "sectorStartsM": null}"#).unwrap();
+        assert_eq!(null.sector_starts_m, None);
+        let valid = CircuitRules::from_json_str(r#"{"lapLengthM": 5000, "sectorStartsM": [1600.5, 3400.25]}"#).unwrap();
+        assert_eq!(valid.sector_starts_m, Some([1600.5, 3400.25]));
+        for bad in [
+            r#"{"lapLengthM": 5000, "sectorStartsM": [0, 3000]}"#,
+            r#"{"lapLengthM": 5000, "sectorStartsM": [-10, 3000]}"#,
+            r#"{"lapLengthM": 5000, "sectorStartsM": [3000, 3000]}"#,
+            r#"{"lapLengthM": 5000, "sectorStartsM": [3200, 3000]}"#,
+            r#"{"lapLengthM": 5000, "sectorStartsM": [1500, 5000]}"#,
+            r#"{"lapLengthM": 5000, "sectorStartsM": [1500, 5500]}"#,
+            r#"{"lapLengthM": 5000, "sectorStartsM": [1500]}"#,
+            r#"{"lapLengthM": 5000, "sectorStartsM": [1500, 3000, 4500]}"#,
+            r#"{"lapLengthM": 5000, "sectorStartsM": "bad"}"#,
+        ] {
+            assert!(CircuitRules::from_json_str(bad).is_err(), "{bad}");
+        }
+    }
 }

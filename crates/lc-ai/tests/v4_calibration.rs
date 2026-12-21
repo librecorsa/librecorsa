@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -88,7 +88,8 @@ fn spawned_config(mut w: SimWorld, id: &str) -> (CarPhysicsConfig, f64) {
 fn the_gt_cars_get_their_v4_grip_and_brakes_on_v4_only() {
     let base = CarPhysicsConfig::from_json_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
     assert_eq!(base.chassis.ffb_reference_nm, None);
-    for (id, ky, kx, nm) in [("ferrari-488-gte", 1.25, 0.95, 4940.0), ("porsche-911-rsr", 1.13, 0.90, 4940.0), ("aston-vantage-gte", 1.15, 0.92, 5700.0), ("bmw-m6-gt3", 1.15, 1.00, 4600.0)] {
+    // GTE brake torques calibrated to front-axle grip capacity alongside each car's front bias and longitudinal grip scale
+    for (id, ky, kx, nm) in [("ferrari-488-gte", 1.25, 0.95, 4940.0), ("porsche-911-rsr", 1.13, 0.90, 4700.0), ("aston-vantage-gte", 1.15, 0.92, 5200.0), ("bmw-m6-gt3", 1.15, 1.00, 4600.0)] {
         assert_eq!((grip_scale(id), brake_torque_nm(id)), (Some(GripScale { lateral: ky, longitudinal: kx }), Some(nm)));
         let (c, ffb) = spawned_config(SimWorld::on_flat_ground(), id);
         assert_eq!(c.brakes.max_torque_nm, nm, "{id}");
@@ -392,6 +393,12 @@ fn the_published_power_cars_run_it_on_v4_only() {
                 }
             }
         }
+        // The Ligier's tyres relax over its own length ([`relaxation_length_y`], checked on its own)
+        if relaxation_length_y(id).is_some() {
+            for (c, t) in c.tyre_compounds.values().zip(tyres.values_mut()) {
+                (t.model_data.relaxation_length_y, t.rear_override) = (c.model_data.relaxation_length_y, c.rear_override.clone());
+            }
+        }
         assert_eq!((c.chassis.total_mass_kg, c.aero.drag, &c.tyre_compounds), (plain.chassis.total_mass_kg, plain.aero.drag, &tyres), "{id}");
         // The kart's wheels and engine, the others' the config's
         let r = rotating_inertia(id).map_or((plain.chassis.wheel_inertia_front, plain.chassis.wheel_inertia_rear, plain.engine.inertia), |r| (r.wheel_front, r.wheel_rear, r.engine));
@@ -463,13 +470,10 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 7] = [
+const TS_PARITY: [&str; 4] = [
     "mtr-496r",
-    "nissan-r33-jgtc",
-    "copa-montana",
     "audi-r8-hit",
     "nissan-gtr-gt1",
-    "mx5-gt4",
     "f12026-car",
 ];
 
@@ -535,11 +539,24 @@ fn every_car_runs_its_tyres_construction_on_v4() {
 }
 
 #[test]
-fn the_ligier_brakes_with_what_its_hardware_makes_on_v4_only() {
-    // 3.3 kNm at each front corner over the front's 0.57 share
-    assert_eq!(brake_torque_nm("ligier-jsp4"), Some(3300.0 / 0.57));
+fn the_r33_and_the_copa_brake_to_their_tyre_limit_on_v4_only() {
+    for (id, nm, share) in [("nissan-r33-jgtc", 6882.0, None), ("copa-montana", 4240.0, Some(0.635))] {
+        assert_eq!((brake_torque_nm(id), brake_front_share(id), ts_parity(id)), (Some(nm), share, false), "{id}");
+        let (c, _) = spawned_config(SimWorld::on_flat_ground(), id);
+        let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+        assert_eq!((c.brakes.max_torque_nm, c.brakes.front_bias), (nm, share.unwrap_or(plain.brakes.front_bias)), "{id}");
+        let j = lc_ai::v4_calibration::AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4).to_json();
+        assert_eq!((j["brakeTorqueNm"].as_f64(), j["brakeFrontShare"].as_f64()), (Some(nm), share), "{id}");
+        assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
+    }
+}
+
+#[test]
+fn the_ligier_brakes_sized_to_its_tyre_limit_on_v4_only() {
+    // Each axle's brakes reach its grip to the top speed, at the config's 0.57 front share
+    assert_eq!(brake_torque_nm("ligier-jsp4"), Some(4726.0));
     let (c, _) = spawned_config(SimWorld::on_flat_ground(), "ligier-jsp4");
-    assert_eq!(c.brakes.max_torque_nm, 3300.0 / 0.57);
+    assert_eq!(c.brakes.max_torque_nm, 4726.0);
     assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "ligier-jsp4"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
 
@@ -643,16 +660,89 @@ fn the_oreca_brakes_on_its_carbon_discs_on_v4_only() {
 fn the_vanwall_brakes_on_carbon_and_the_zonda_on_all_four_wheels_on_v4_only() {
     use lc_sim::config::DiscMaterial;
     assert_eq!((brake_disc_material("vanwall-680"), ts_parity("vanwall-680")), (Some(DiscMaterial::EnduranceCarbon), false));
-    assert_eq!(brake_front_share("zonda-c12r"), Some(0.66));
+    // The Zonda keeps its config's 5000 Nm brake torque alongside its V4 0.673 front bias
+    assert_eq!((brake_front_share("zonda-c12r"), brake_torque_nm("zonda-c12r")), (Some(0.673), None));
     assert_eq!((brake_front_share("amg-gt3"), brake_disc_material("amg-gt3")), (None, None));
     let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "vanwall-680");
     assert_eq!(v4.brakes.disc_material, Some(DiscMaterial::EnduranceCarbon));
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
     let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "zonda-c12r");
-    assert_eq!(v4.brakes.front_bias, 0.66);
+    assert_eq!((v4.brakes.front_bias, v4.brakes.max_torque_nm), (0.673, plain.brakes.max_torque_nm));
     // V3 runs the config it is given as it is
     for id in ["vanwall-680", "zonda-c12r"] {
         assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id} on V3");
     }
     let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
-    assert_eq!(j["brakeFrontShare"].as_f64(), Some(0.66));
+    assert_eq!(j["brakeFrontShare"].as_f64(), Some(0.673));
+}
+
+#[test]
+fn three_cars_relax_over_their_wheel_radius_on_v4_only() {
+    fn rear_of(d: &lc_sim::config::TyresCompoundData) -> f64 {
+        d.rear_override.as_ref().and_then(|r| r.model_data.as_ref()).and_then(|m| m.relaxation_length_y).unwrap_or(d.model_data.relaxation_length_y)
+    }
+    for (id, want) in [("ligier-jsp4", [0.15239, 0.14912]), ("mx5-gt4", [0.13226, 0.13599]), ("copa-montana", [0.13060, 0.13102])] {
+        assert_eq!((relaxation_length_y(id), ts_parity(id)), (Some(want), false), "{id}");
+        let (v4, _) = spawned_config(SimWorld::on_flat_ground(), id);
+        let (v3, _) = spawned_config(SimWorld::on_flat_ground_v3(), id);
+        let dry = *v3.tyre_compounds.keys().find(|c| !format!("{c:?}").contains("Wet") && !format!("{c:?}").contains("Intermediate")).expect("a dry compound");
+        let (f0, r0) = (v3.tyre_compounds[&dry].model_data.relaxation_length_y, rear_of(&v3.tyre_compounds[&dry]));
+        assert_eq!((v4.tyre_compounds[&dry].model_data.relaxation_length_y, rear_of(&v4.tyre_compounds[&dry])), (want[0], want[1]), "{id}");
+        for (c, d) in &v4.tyre_compounds {
+            let data = &v3.tyre_compounds[c];
+            let got = [d.model_data.relaxation_length_y / want[0], rear_of(d) / want[1]];
+            let had = [data.model_data.relaxation_length_y / f0, rear_of(data) / r0];
+            assert!((got[0] - had[0]).abs() < 1e-12 && (got[1] - had[1]).abs() < 1e-12, "{id} {c:?}: {got:?} against the data's {had:?}");
+        }
+        let j = AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4).to_json();
+        assert_eq!(j["relaxationLengthY"], lc_sim::serde_json::json!(want), "{id}");
+        assert_eq!(v3, spawned_config(SimWorld::on_flat_ground_v3(), "unlisted").0, "{id} on V3");
+    }
+    assert_eq!(relaxation_length_y("amg-gt3"), None);
+}
+
+#[test]
+fn the_zondas_tyres_grip_along_the_tyre_as_the_amg_gt3s_soft_slick_on_v4_only() {
+    let [front, rear] = tyre_dx_curve("zonda-c12r").expect("the Zonda's analogue");
+    // The class slick's μ falls with load, of the order of its lateral
+    assert!(front.windows(2).all(|w| w[1][1] <= w[0][1]) && rear.windows(2).all(|w| w[1][1] <= w[0][1]));
+    assert_eq!((front[0][1], rear[0][1]), (2.3745, 2.3512));
+    let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "zonda-c12r");
+    let (v3, _) = spawned_config(SimWorld::on_flat_ground_v3(), "zonda-c12r");
+    let dry = *v3.tyre_compounds.keys().find(|c| !format!("{c:?}").contains("Wet") && !format!("{c:?}").contains("Intermediate")).expect("a dry compound");
+    for (c, d) in &v4.tyre_compounds {
+        let k = d.model_data.dx0 / v4.tyre_compounds[&dry].model_data.dx0;
+        let want = |cv: &[[f64; 2]]| cv.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>();
+        let r = d.rear_override.as_ref().and_then(|o| o.model_data.as_ref()).and_then(|m| m.dx_curve.clone());
+        assert_eq!((d.model_data.dx_curve.clone(), r, d.model_data.brake_dx_mod), (Some(want(front)), Some(want(rear)), Some(0.0)), "{c:?}");
+    }
+    assert_eq!(v3, spawned_config(SimWorld::on_flat_ground_v3(), "unlisted").0, "the Zonda on V3");
+    let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
+    assert_eq!(j["tyreDxCurve"].as_bool(), Some(true));
+    assert!(tyre_dx_curve("amg-gt3").is_none());
+}
+
+#[test]
+fn the_zonda_carries_the_mclaren_f1_gtr_long_tails_downforce_and_drag_on_v4_only() {
+    assert_eq!((lift_scale("zonda-c12r"), drag_scale("zonda-c12r")), (Some(0.477), Some(1.049)));
+    for id in ["amg-gt3", "nissan-gtr-gt1", "lc-lmdh", "oreca-07", "f1-2007", "vw-scirocco-gtx", "unlisted"] {
+        assert_eq!(lift_scale(id), None, "{id}");
+    }
+    // On the AMG's envelope as `zonda-c12r`: the body's lift and every element's lift table ×0.477, its drag table
+    // ×1.049, so each element's share of the lift (the balance) is the config's; nothing else in the aero moves
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    let (zonda, _) = spawned_config(SimWorld::on_flat_ground(), "zonda-c12r");
+    let (a, b) = (&zonda.aero, &plain.aero);
+    assert_eq!((a.front_lift, a.rear_lift, a.drag), (b.front_lift * 0.477, b.rear_lift * 0.477, b.drag * 1.049));
+    assert_eq!(a.wings.len(), b.wings.len());
+    for (w, o) in a.wings.iter().zip(&b.wings) {
+        let scaled = |t: &[[f64; 2]], k: f64| t.iter().map(|p| [p[0], p[1] * k]).collect::<Vec<_>>();
+        assert_eq!((&w.lut_aoa_cl, &w.lut_aoa_cd), (&scaled(&o.lut_aoa_cl, 0.477), &scaled(&o.lut_aoa_cd, 1.049)), "{:?}", w.name);
+        assert_eq!((w.position_z, w.area, w.angle_deg, &w.lut_gh_cl_mult, &w.lut_gh_cd_mult), (o.position_z, o.area, o.angle_deg, &o.lut_gh_cl_mult, &o.lut_gh_cd_mult));
+    }
+    assert_eq!((&a.cooling, a.tow_drag_mult), (&b.cooling, b.tow_drag_mult));
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "zonda-c12r"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "the Zonda on V3");
+    let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
+    assert_eq!((j["liftScale"].as_f64(), j["dragScale"].as_f64()), (Some(0.477), Some(1.049)));
+    assert!(AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V3).to_json()["liftScale"].is_null());
 }
