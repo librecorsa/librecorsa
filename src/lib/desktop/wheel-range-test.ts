@@ -9,11 +9,12 @@
  *     over the rotation the app set equals the steering read today over the player's own, up to the wheel's stop;
  *     with a dead zone, it stays as wide in degrees and full lock comes at the stop
  *  3. What the app says it set is what the axis is read over (an older app, none set, a bad value: the player's own)
- *  4. A classic Logitech wheel the page held over WebHID: when the desktop app takes it, letting go leaves its range
- *     alone (the app's car rotation), where a plain release still puts 900° back
+ *  4. A classic Logitech wheel the page held over WebHID: when the desktop app takes it with the car's rotation set
+ *     (its ffbStatus says rangeDeg), letting go leaves the range alone; taken without one (no rotation to set, Windows,
+ *     another program holding it), and on a plain release, 900° goes back as before
  */
 import { wheelSteerValue } from "@/lib/input/device-input";
-import { WebHidFfb, type FfbDeps, type HidApiLike, type HidCollectionLike, type HidDeviceLike } from "@/lib/input/webhid-ffb";
+import { linkNativeFfbSuppression, WebHidFfb, type FfbDeps, type HidApiLike, type HidCollectionLike, type HidDeviceLike, type NativeFfbStatusSource } from "@/lib/input/webhid-ffb";
 import { appliedWheelRangeDeg, noteWheelRange, steeringAxis, wheelRangeRequest, WHEEL_RANGE_MAX_DEG, WHEEL_RANGE_MIN_DEG } from "./wheel-range";
 
 let failures = 0;
@@ -148,23 +149,60 @@ async function handover(): Promise<void> {
   };
   const settle = () => new Promise((r) => setTimeout(r, 30));
 
-  // The page set the player's rotation as it took the wheel; the desktop app takes it: the range is left as it is
+  /** The sidecar's ffbStatus, by hand */
+  const sidecar = () => {
+    let status: { nativeFfbActive: boolean; suppressWebHid: boolean; rangeDeg?: number } = { nativeFfbActive: false, suppressWebHid: false };
+    const listeners: ((s: typeof status) => void)[] = [];
+    const source: NativeFfbStatusSource = {
+      isWebHidSuppressed: () => status.suppressWebHid,
+      onFfbStatus: (l) => {
+        listeners.push(l);
+        return () => listeners.splice(listeners.indexOf(l), 1);
+      },
+    };
+    const say = (s: typeof status) => {
+      status = s;
+      for (const l of listeners) l(s);
+    };
+    return { source, say };
+  };
+
+  // The page set the player's rotation as it took the wheel; the desktop app takes it with the car's: left as it is
   const a = g29();
   const hid = new WebHidFfb(api(a), deps);
+  const side = sidecar();
+  const unlink = linkNativeFfbSuppression(side.source, hid);
   hid.setRotationDeg(540);
   await hid.connect();
   check("WebHID set the player's rotation", a.writes.some((w) => isRange(w) && w[2] === 0x1c && w[3] === 0x02), JSON.stringify(a.writes));
   a.writes.length = 0;
-  hid.setNativeFfbSuppressed(true);
+  side.say({ nativeFfbActive: true, suppressWebHid: true, rangeDeg: 360 });
   await settle();
   check("the app takes it: let go", !a.opened && a.writes.length > 0, JSON.stringify(a.writes));
   check("the app takes it: the range left alone", !a.writes.some(isRange), JSON.stringify(a.writes));
   // The app lets go: the page takes the wheel back and sets the player's rotation again
   a.writes.length = 0;
-  hid.setNativeFfbSuppressed(false);
+  side.say({ nativeFfbActive: false, suppressWebHid: false });
   await settle();
   check("the app lets go: WebHID sets the player's rotation again", a.opened && a.writes.some((w) => isRange(w) && w[2] === 0x1c && w[3] === 0x02), JSON.stringify(a.writes));
+  // Taken again without a rotation set (match off, nothing narrower): 900° back, as before
+  a.writes.length = 0;
+  side.say({ nativeFfbActive: true, suppressWebHid: true });
+  await settle();
+  check("taken without a rotation: 900° back", !a.opened && a.writes.some((w) => JSON.stringify(w) === JSON.stringify(range900)), JSON.stringify(a.writes));
+  unlink();
   await hid.dispose();
+
+  // Another program holds it (Windows' ERROR_BUSY): 900° back, as before
+  const c = g29();
+  const busy = new WebHidFfb(api(c), deps);
+  busy.setRotationDeg(540);
+  await busy.connect();
+  c.writes.length = 0;
+  busy.setNativeFfbSuppressed(true);
+  await settle();
+  check("another program: 900° back", !c.opened && c.writes.some((w) => JSON.stringify(w) === JSON.stringify(range900)), JSON.stringify(c.writes));
+  await busy.dispose();
 
   // A plain release still puts 900° back
   const b = g29();
