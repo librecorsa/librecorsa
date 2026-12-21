@@ -6,7 +6,8 @@
  *  1. One application id: the Worker's constant equals the page's (src/lib/discord/activity.ts)
  *  2. The API (cloudflare/api/index.ts): the Activity's POSTs and its /api/live and /api/rooms sockets pass; look-alikes
  *     (another application, http, a longer or shorter host, another port, `null`) get 403 as before; the account routes
- *     still refuse the Activity; the Activity host's own pages are its same origin
+ *     refuse the Activity (no accounts in it; activity-host-test.ts refuses them on its host from any Origin); the
+ *     Activity host's own pages are its same origin
  *  3. The hosted files' guard (cloudflare/proxy-guard.js) and its WAF rule, which must agree on every request: the
  *     Activity's Referer or Origin and Discord's proxy for it pass; Discord's proxy Worker passes only with this
  *     Activity's Referer or Origin; look-alikes stay refused
@@ -102,7 +103,7 @@ async function apiChecks(): Promise<void> {
     const upper = await api(site, "/api/rooms/2F9HXB", "GET", DISCORD_ACTIVITY_ORIGIN.toUpperCase(), true);
     check(`${on}: the Activity's origin in capitals is refused`, upper.status === 403, `status ${upper.status}`);
 
-    // The account routes still refuse the Activity (its sign-in is not decided), preflight included
+    // The account routes refuse the Activity (no accounts in it), preflight included
     for (const path of ["/api/account/save", "/api/auth/passkey/start", "/api/account"]) {
       const post = await api(site, path, "POST", DISCORD_ACTIVITY_ORIGIN);
       const pre = await api(site, path, "OPTIONS", DISCORD_ACTIVITY_ORIGIN);

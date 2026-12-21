@@ -13,6 +13,12 @@
  *  3. The Worker's own answers outside /api (R2 files, the 404 page, /__migrate): on librecorsa.org exactly the headers
  *     they had; on discord.librecorsa.org the same plus the Activity's frame headers; with COEP_REPORT_ONLY off and on
  *     (on: both hosts get the report-only header, each naming its own origin). /api answers are left alone
+ *  4. The API on discord.librecorsa.org, accounts switched on (both databases, Discord's and Google's secrets): every
+ *     account and sign-in route is refused there (403, preflights too), whatever the request's Origin, while
+ *     librecorsa.org still answers them; the lap boards' GETs, /api/config, the room and live sockets and the live
+ *     heartbeat answer there as on librecorsa.org
+ *
+ * Not run by CI (the verify suites are discovered from scripts/verify).
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -22,6 +28,9 @@ import worker from "./worker.js";
 import { ACTIVITY_FRAME_ANCESTORS, isActivityHost, withActivityFrameHeaders } from "./activity-host.js";
 import { ACTIVITY_SITE_HOST, DISCORD_ACTIVITY_ORIGIN } from "./activity-origin.js";
 import { DISCORD_ACTIVITY_SITE_HOST, DISCORD_CLIENT_ORIGINS } from "../src/lib/discord/activity";
+import { handleApi } from "./api/index";
+import type { Env } from "./api/types";
+import { fakeD1, fakeR2 } from "../scripts/lib/fake-cloudflare";
 
 let failures = 0;
 let checks = 0;
@@ -291,10 +300,114 @@ async function workerChecks(): Promise<void> {
   check("withActivityFrameHeaders sets one frame-ancestors", wrapped.headers.get("content-security-policy") === ACTIVITY_FRAME_ANCESTORS && !wrapped.headers.has("x-frame-options"));
 }
 
+// ---- 4. The API on the Activity's host
+
+/** A Durable Object namespace whose objects answer 200 "reached": the request got past the API's checks */
+const reachingNamespace = () => ({
+  idFromName: (name: string) => ({ name }),
+  get: () => ({ fetch: async () => new Response("reached", { status: 200 }) }),
+});
+
+const LAP_ID = "0b6f3c2e-8d4a-4f1b-9c7e-2a5d8e1f4b3c";
+
+function apiEnv(): Env {
+  const migrations = path.join(ROOT, "cloudflare", "migrations");
+  const boardSchema = fs
+    .readdirSync(migrations)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .map((f) => fs.readFileSync(path.join(migrations, f), "utf8"))
+    .join("\n");
+  const ghosts = fakeR2();
+  ghosts.objects.set(`laps/${LAP_ID}.json`, '{"samples":[]}');
+  return {
+    ONLINE_ACCOUNTS: "on",
+    ONLINE_BOARD: "on",
+    ONLINE_ROOMS: "on",
+    ONLINE_LIVE: "on",
+    BOARD_DB: fakeD1(boardSchema),
+    ACCOUNTS_DB: fakeD1(fs.readFileSync(path.join(ROOT, "cloudflare", "migrations-accounts", "0001_accounts.sql"), "utf8")),
+    GHOSTS: ghosts,
+    ROOMS: reachingNamespace(),
+    PRESENCE: reachingNamespace(),
+    DISCORD_CLIENT_ID: "disc-id",
+    DISCORD_CLIENT_SECRET: "disc-secret",
+    GOOGLE_CLIENT_ID: "goog-id.apps",
+    GOOGLE_CLIENT_SECRET: "goog-secret",
+  } as unknown as Env;
+}
+
+async function apiChecks(): Promise<void> {
+  const env = apiEnv();
+  const call = async (host: string, route: string, method: string, origin: string | null, socket = false) => {
+    const url = new URL(route, `https://${host}`);
+    const headers = new Headers({ "CF-Connecting-IP": "10.0.0.1" });
+    if (origin !== null) headers.set("Origin", origin);
+    if (socket) headers.set("Upgrade", "websocket");
+    const body = method === "POST" ? "{}" : undefined;
+    if (body) headers.set("Content-Type", "application/json");
+    const res = await handleApi(new Request(url, { method, headers, body }), env, url);
+    return { status: res.status, headers: res.headers, text: await res.text() };
+  };
+
+  // Every account and sign-in route: on the Activity's host refused, from no Origin (a page opened in the frame), its
+  // own pages' Origin and the Activity's
+  const ACCOUNT_ROUTES: [string, string][] = [
+    ["GET", "/api/auth/start/discord"],
+    ["GET", "/api/auth/start/google"],
+    ["GET", "/api/auth/start/steam"],
+    ["GET", "/api/auth/callback/discord?code=c&state=s"],
+    ["POST", "/api/auth/passkey/options"],
+    ["POST", "/api/auth/passkey/verify"],
+    ["POST", "/api/auth/link-code/preview"],
+    ["POST", "/api/auth/link-code/redeem"],
+    ["POST", "/api/auth/signout"],
+    ["GET", "/api/account"],
+    ["POST", "/api/account/save"],
+    ["GET", "/api/account/ghosts/missing"],
+    ["GET", "/api/auth"],
+  ];
+  const origins = [null, `https://${ACTIVITY_SITE_HOST}`, DISCORD_ACTIVITY_ORIGIN];
+  for (const [method, route] of ACCOUNT_ROUTES) {
+    const answers = [];
+    for (const origin of origins) {
+      answers.push(await call(ACTIVITY_SITE_HOST, route, method, origin));
+      answers.push(await call(ACTIVITY_SITE_HOST, route, "OPTIONS", origin));
+    }
+    const refused = answers.every((a) => a.status === 403 && !a.headers.has("access-control-allow-origin") && !a.headers.has("set-cookie") && !a.headers.has("location"));
+    check(`${ACTIVITY_SITE_HOST}: ${method} ${route} refused, preflight too, from any Origin`, refused, answers.map((a) => a.status).join(" "));
+  }
+  // librecorsa.org still answers them: the sign-in starts there, and the account routes get their own answers
+  const start = await call("librecorsa.org", "/api/auth/start/discord", "GET", null);
+  check("librecorsa.org: GET /api/auth/start/discord still goes to Discord", start.status === 302 && /discord\.com/.test(start.headers.get("location") ?? ""), `${start.status} ${start.headers.get("location")}`);
+  const account = await call("librecorsa.org", "/api/account", "GET", "https://librecorsa.org");
+  check("librecorsa.org: GET /api/account answers as before (not signed in)", account.status === 200 && JSON.parse(account.text).signedOut === true, `${account.status} ${account.text}`);
+  const config = await call("librecorsa.org", "/api/config", "GET", null);
+  check("librecorsa.org: accounts are on in this check", JSON.parse(config.text).accounts === true, config.text);
+
+  // What the Activity uses: the same answers on its host as on librecorsa.org
+  const ALIKE: [string, string, string | null, boolean][] = [
+    ["GET", "/api/config", null, false],
+    ["GET", "/api/laps?track=test_pad&vehicle=lc26&physics=1", null, false],
+    ["GET", "/api/laps?track=test_pad&vehicle=lc26&physics=1&name=Ana", DISCORD_ACTIVITY_ORIGIN, false],
+    ["GET", `/api/laps/${LAP_ID}`, null, false],
+    ["GET", "/api/rooms/2F9HXB", DISCORD_ACTIVITY_ORIGIN, true],
+    ["GET", "/api/live", DISCORD_ACTIVITY_ORIGIN, true],
+    ["POST", "/api/live", DISCORD_ACTIVITY_ORIGIN, false],
+  ];
+  for (const [method, route, origin, socket] of ALIKE) {
+    const main = await call("librecorsa.org", route, method, origin, socket);
+    const act = await call(ACTIVITY_SITE_HOST, route, method, origin, socket);
+    const works = main.status === 200 || main.status === 204;
+    check(`${ACTIVITY_SITE_HOST}: ${method} ${route} answers as on librecorsa.org`, works && act.status === main.status && act.text === main.text, `${act.status} ${act.text.slice(0, 80)} vs ${main.status} ${main.text.slice(0, 80)}`);
+  }
+}
+
 void (async () => {
   headersFile();
   await assetChecks();
   await workerChecks();
+  await apiChecks();
   console.log(`\n${checks - failures}/${checks} passed`);
   process.exit(failures ? 1 : 0);
 })();

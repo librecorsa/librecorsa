@@ -66,7 +66,7 @@ import { accountProviders, accountsOn, handleAccounts, isAccountsPath, type Acco
 import { adminClearDriverCareers, adminDeleteCareer, careerDetail, listCareers, submitCareer } from "./career-board";
 import type { AccountProvider } from "../../src/lib/account/api-types";
 import type { DurableObjectNamespace, Env, RateLimit } from "./types";
-import { DISCORD_ACTIVITY_ORIGIN } from "../activity-origin.js";
+import { ACTIVITY_SITE_HOST, DISCORD_ACTIVITY_ORIGIN } from "../activity-origin.js";
 
 export { RaceServer } from "./race";
 export { RoomServer } from "./room";
@@ -438,11 +438,13 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   // A browser on another site gets no answer it can read, and no socket
   const foreign = request.headers.has("Origin") && origin === null;
   const path = url.pathname.replace(/\/+$/, "");
-  // Player accounts (accounts/): their own answers, preflights included (a development origin sends its cookies). Not
-  // to the Discord Activity: its sign-in is the owner's call, so its account requests stay refused as before
-  if (origin === DISCORD_ACTIVITY_ORIGIN && isAccountsPath(path)) {
+  // Player accounts (accounts/): their own answers, preflights included (a development origin sends its cookies). None
+  // in the Discord Activity: not to its origin, and not on its host (discord.librecorsa.org, which Discord's proxy
+  // fetches for it), whatever the request says it comes from. A sign-in there would leave the player on a provider's
+  // page inside Discord's frame
+  if ((origin === DISCORD_ACTIVITY_ORIGIN || url.hostname === ACTIVITY_SITE_HOST) && isAccountsPath(path)) {
     if (request.method === "OPTIONS") return new Response(null, { status: 403, headers: headersFor(null) });
-    return json({ ok: false, error: "Origin not allowed" }, 403, null);
+    return json({ ok: false, error: "No accounts in the Discord Activity" }, 403, null);
   }
   if (!foreign && isAccountsPath(path)) {
     const answer = await handleAccounts(request, env, url, path, origin, inject.accounts);
