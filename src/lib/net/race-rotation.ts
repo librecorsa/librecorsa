@@ -109,7 +109,7 @@ export const RACE_MIN_SEATS = 12;
  * Las Vegas and the Copa Montana's on Daytona's oval, 10 Dec; the modern-racecar rebalance pairs, 11 Dec, all 0 barrier
  * hits and 0 off-track frames, for the list from RACE_PAIRS_FROM_MS).
  */
-export const RACE_PAIRS: readonly RacePair[] = [
+export const RACE_PAIRS_2026_W51: readonly RacePair[] = [
   // GT3: AMG, BMW M4 and BMW M6
   { trackId: "spielberg", vehicle: "amg-gt3", lapS: 89.4 },
   { trackId: "daytona", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 105.4, ownDriver: true },
@@ -202,6 +202,24 @@ export const RACE_PAIRS: readonly RacePair[] = [
 ];
 
 /**
+ * The Monday the Euro NASCAR joins the list (RACE_PAIRS): 28 December 2026 00:00 UTC (2026-W53), the week after the one
+ * it was added in, so no week already dealt is dealt again. The weeks from RACE_PAIRS_FROM_MS to it deal from
+ * RACE_PAIRS_2026_W51 as they did. A deploy after this Monday starts its week's new deal at the deploy instead: move it
+ * to the Monday after the deploy then
+ */
+export const RACE_PAIRS_FROM_2026_W53_MS = Date.UTC(2026, 11, 28);
+
+/**
+ * The pairs the races are dealt from as the list stands (from RACE_PAIRS_FROM_2026_W53_MS): RACE_PAIRS_2026_W51 and the
+ * Euro NASCAR at the Glen's short course, on its own driver (scripts/ai/check-lines.ts --own on the hosted track file,
+ * 21 Dec 2026: 83.9 s, 0 barrier hits, 0 off-track frames)
+ */
+export const RACE_PAIRS: readonly RacePair[] = [
+  ...RACE_PAIRS_2026_W51,
+  { trackId: "watkins_glen_short", vehicle: "euronascar", lapS: 83.9, ownDriver: true },
+];
+
+/**
  * The venue a circuit is at: layouts of one venue (Okayama and its Piper course, the Glen's two) count as one circuit
  * for "not twice in a row". Every id's first word is its venue's, and no two venues share one (checked)
  */
@@ -247,7 +265,8 @@ export const WEEKLY_PAIRS_WITHOUT_PLAN: ReadonlySet<string> = new Set([
 export const planKeyOf = (p: Pick<RacePair, "trackId" | "vehicle">): string => `${p.trackId}|${p.vehicle}`;
 
 /**
- * The Monday the races go to RACE_PAIRS as it stands, dealt in week-long decks: 14 December 2026 00:00 UTC (2026-W51).
+ * The Monday the races go to RACE_PAIRS_2026_W51 (RACE_PAIRS from RACE_PAIRS_FROM_2026_W53_MS), dealt in week-long
+ * decks: 14 December 2026 00:00 UTC (2026-W51).
  * The races before it are dealt as they were, from RACE_PAIRS_BEFORE_2026_W51 in day-long decks, because a change to
  * the list (a pair in or out, even its order) reshuffles every race the list deals: the races players already see on
  * the Races card, and any they planned for, would change under them mid-day. verify-race-schedule.ts holds the races
@@ -334,10 +353,12 @@ export interface RaceList {
   readonly deal: "day" | "week";
 }
 const LIST_BEFORE_2026_W51: RaceList = { pairs: RACE_PAIRS_BEFORE_2026_W51, deal: "day" };
-const LIST_FROM_2026_W51: RaceList = { pairs: RACE_PAIRS, deal: "week" };
+const LIST_FROM_2026_W51: RaceList = { pairs: RACE_PAIRS_2026_W51, deal: "week" };
+const LIST_FROM_2026_W53: RaceList = { pairs: RACE_PAIRS, deal: "week" };
 
-/** The list the race starting at `startsMs` is dealt from, and its deal (RACE_PAIRS_FROM_MS) */
+/** The list the race starting at `startsMs` is dealt from, and its deal (RACE_PAIRS_FROM_MS, RACE_PAIRS_FROM_2026_W53_MS) */
 export function raceListAt(startsMs: number): RaceList {
+  if (startsMs >= RACE_PAIRS_FROM_2026_W53_MS) return LIST_FROM_2026_W53;
   return startsMs >= RACE_PAIRS_FROM_MS ? LIST_FROM_2026_W51 : LIST_BEFORE_2026_W51;
 }
 
