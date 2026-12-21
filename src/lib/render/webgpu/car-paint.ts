@@ -211,10 +211,13 @@ function own<T>(name: string, init: T, type: string): THREE.Node {
   }) as unknown as THREE.Node;
 }
 
-/** The drawn material's car's atlas, sampled at `at` (`tile`: the instanced pool's livery sheet tile, offset and scale) */
+/**
+ * The drawn material's car's atlas, sampled at `at` (`tile`: the instanced pool's livery sheet tile, offset and scale;
+ * a negative width marks a livery that draws its wing in its own panel, pool-livery.ts)
+ */
 function atlas(name: string, at: V2, tile?: V4): V3 {
   const blankAtlas = placeholderTexture([255, 255, 255, 255], THREE.SRGBColorSpace);
-  const uv = tile ? (tile.xy.add(at.mul(tile.zw)) as unknown as V2) : at;
+  const uv = tile ? (tile.xy.add(at.mul(abs(tile.zw))) as unknown as V2) : at;
   const node = texture(blankAtlas, uv).onObjectUpdate(({ material }) => {
     const s = surfaces.get(material as THREE.Material);
     return (s?.shared[name].value as THREE.Texture | undefined) ?? blankAtlas;
@@ -378,6 +381,8 @@ interface PortedVariant {
   wingMinY: number | null;
   hoodWyMul: number;
   flipBackfacing: boolean;
+  /** Reads the profile's wing panel for a livery that asks for it (`CarSkin.wingPanel`; the ported shader's only) */
+  wingPanel?: boolean;
 }
 
 registerNodePatch("ported-livery", (material, ...args) => {
@@ -404,7 +409,17 @@ registerNodePatch("ported-livery", (material, ...args) => {
       // 1) Top
       const uvTop = vec2(lp.z.sub(min.z).div(span.z), maxB.x.sub(lp.x).div(span.x)) as unknown as V2;
       const [tO, tS] = rect(p.panels.top, s);
-      const colTop = atlas(`${v.prefix}Atlas`, atlasClamp(uvTop, tO, tS, pad), tile);
+      const wingMinY = v.wingMinY === null ? (u("WingMinY", 0, "float") as unknown as F) : float(v.wingMinY);
+      const wing = lp.z.lessThan(u("WingRearZ", 0, "float") as unknown as F).and(lp.y.greaterThan(wingMinY));
+      let atTop = atlasClamp(uvTop, tO, tS, pad);
+      if (v.wingPanel) {
+        // A livery that draws its rear wing in the profile's wing panel: the wing reads it, not the boot lid's texels below
+        const panel = u("WingPanel", new THREE.Vector4(), "vec4") as unknown as V4;
+        const on = (tile ? tile.z.lessThan(0.0) : (u("WingPanelOn", 0, "float") as unknown as F).greaterThan(0.5)).and(wing);
+        const uvWing = vec2(uvTop.y, lp.z.sub(min.z).div(max((u("WingRearZ", 0, "float") as unknown as F).sub(min.z), 0.001))) as unknown as V2;
+        atTop = select(on, atlasClamp(uvWing, panel.xy as unknown as V2, panel.zw as unknown as V2, pad), atTop) as unknown as V2;
+      }
+      const colTop = atlas(`${v.prefix}Atlas`, atTop, tile);
       // 2) Left (+X) or right (-X)
       const sideV = maxB.y.sub(lp.y).div(span.y).toVar();
       const isLeft = ln.x.greaterThanEqual(0.0);
@@ -437,8 +452,6 @@ registerNodePatch("ported-livery", (material, ...args) => {
         .and(ln.y.greaterThan(w.hoodNyMin));
       const wy1 = select(hood, wy0.mul(v.hoodWyMul), wy0);
       // The rear wing: mainplane top / rear and endplate sides crisp
-      const wingMinY = v.wingMinY === null ? (u("WingMinY", 0, "float") as unknown as F) : float(v.wingMinY);
-      const wing = lp.z.lessThan(u("WingRearZ", 0, "float") as unknown as F).and(lp.y.greaterThan(wingMinY));
       const mainplane = wing.and(abs(lp.x).lessThan(w.wingAbsXMax));
       const facesRear = ln.z.lessThan(w.wingRearNzMax);
       const wz = select(mainplane.and(facesRear), max(wz0, w.wingMainMinWeight), wz0);

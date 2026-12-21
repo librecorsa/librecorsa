@@ -222,6 +222,11 @@ export interface CarSkin {
   atlas?: string;
   /** Paint finish profile for an atlas livery (absent: "gloss") */
   finish?: LiveryFinish;
+  /**
+   * The atlas draws the rear wing's top in a panel of its own (the car's `wingPanel` rect, `ported-procedural-livery.ts`),
+   * so the wing and the boot lid below it, which share the top panel's texels, can each wear their own design
+   */
+  wingPanel?: boolean;
   /** Explicitly keeps the GLB's built-in factory paint (even when this skin is not `skins[0]`) */
   useModelPaint?: boolean;
   /** Where its files are, when not beside the car's model (a mod package's livery: `/mods/<package>/…`) */
@@ -1367,7 +1372,9 @@ export const carSkinBaseUrl = (id: CarId, skinId: string): string => `/cars/${id
  */
 export function portedSkinFor(id: CarId, skin: CarSkin | null | undefined): PortedSkin | null {
   if (!skin) return null;
-  if (skin.atlas) return { baseUrl: "", atlas: skin.atlas, finish: skin.finish, variant: skin.variant };
+  if (skin.atlas) {
+    return { baseUrl: "", atlas: skin.atlas, finish: skin.finish, variant: skin.variant, ...(skin.wingPanel ? { wingPanel: true } : {}) };
+  }
   if (skin.procedural) return { baseUrl: "", procedural: skin.procedural, variant: skin.variant };
   // Another body's own paint: that body, no livery files over it
   if (skin.modelUrl && skin.useModelPaint) return { baseUrl: "", files: [], variant: skin.variant, modelUrl: skin.modelUrl };

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { withBasePath } from "@/lib/base-path";
 import { chooseAtlasResolution, LIVERY_FINISH_PROFILES } from "@/lib/render/f1-livery-painter";
-import { PORTED_LIVERY_SHADERS, PORTED_PROJECTION, portedLiveryTaps } from "@/lib/render/livery-projection";
+import { PORTED_LIVERY_SHADERS, PORTED_PROJECTION, portedLiveryTaps, type AtlasPanelRect } from "@/lib/render/livery-projection";
 import { applyNodePatch } from "@/lib/render/node-patches";
 import { POOL_LIVERY_VERTEX, poolLiveryFragment, registerPoolLivery } from "@/lib/render/pool-livery";
 import {
@@ -48,6 +48,8 @@ export interface ProceduralBodyProfile {
   splitterMaxY: number;
   splitterMinZ: number;
   flipBackfacing?: boolean;
+  /** Where a livery that asks for it draws its rear wing (`PortedProjectionProfile.wingPanel`, `CarSkin.wingPanel`) */
+  wingPanel?: AtlasPanelRect;
 }
 
 export const PROCEDURAL_BODY_PROFILES: Readonly<Record<ProceduralPortedCar, ProceduralBodyProfile>> = {
@@ -61,6 +63,8 @@ export const PROCEDURAL_BODY_PROFILES: Readonly<Record<ProceduralPortedCar, Proc
     hoodMinY: 0.50,
     splitterMaxY: GT3_BODY_PROFILES["amg-gt3"].splitterMaxY,
     splitterMinZ: GT3_BODY_PROFILES["amg-gt3"].splitterMinZ,
+    // The left panel's corner above the bonnet, ahead of the windscreen: no surface of the model faces it
+    wingPanel: { x: 24, y: 846, w: 840, h: 124 },
   },
   "bmw-m4-gt3": {
     car: "bmw-m4-gt3",
@@ -317,12 +321,19 @@ export interface ProceduralLiverySurface {
   frameMatrix?: THREE.Matrix4;
 }
 
+/** A profile's wing panel in atlas uv units (origin, size); none: zero */
+function wingPanelUv(r: AtlasPanelRect | undefined): THREE.Vector4 {
+  const s = PORTED_PROJECTION.atlasSize;
+  return r ? new THREE.Vector4(r.x / s, r.y / s, r.w / s, r.h / s) : new THREE.Vector4();
+}
+
 const PORTED_NODE_VARIANT = {
   prefix: "uProc",
   hoodMinY: null,
   wingMinY: null,
   hoodWyMul: PORTED_PROJECTION.weights.hoodWyMul,
   flipBackfacing: true,
+  wingPanel: true,
 };
 
 /**
@@ -358,7 +369,11 @@ function portedPoolMaterial(
         .replace("#include <map_fragment>", PORTED_FRAGMENT_MAP)
         .replace("#include <roughnessmap_fragment>", PORTED_FRAGMENT_ROUGHNESS),
       { atlas: "uProcAtlas", enabled: "uProcEnabled", carbon: "uProcCarbonStrength", clamp: "procAtlasClamp" }
-    );
+    )
+      // Whether the instance's livery draws its wing in the wing panel: its tile's width carries it, negative
+      .replace("uniform float uProcWingPanelOn;\n", "")
+      .split("uProcWingPanelOn")
+      .join("( vLcLivTile.z < 0.0 ? 1.0 : 0.0 )");
   };
   m.customProgramCacheKey = () => "ported-procedural-livery-v1|lcpool-paint";
   // WebGPU: the finish per instance first (the livery's carbon and the dirt then adjust it), then the projection
@@ -369,7 +384,8 @@ function portedPoolMaterial(
 
 export interface ProceduralLiveryController {
   set: (liveryId: string | null) => boolean;
-  setAtlas: (url: string | null, finish?: LiveryFinish) => Promise<boolean>;
+  /** `wingPanel`: the atlas draws the rear wing in the profile's wing panel (`CarSkin.wingPanel`) */
+  setAtlas: (url: string | null, finish?: LiveryFinish, wingPanel?: boolean) => Promise<boolean>;
   dispose: () => void;
 }
 
@@ -390,6 +406,8 @@ export function installPortedProceduralLivery(
     uProcSplitterMaxY: { value: profile.splitterMaxY },
     uProcSplitterMinZ: { value: profile.splitterMinZ },
     uProcFlipBackfacing: { value: profile.flipBackfacing ? 1.0 : 0.0 },
+    uProcWingPanel: { value: wingPanelUv(profile.wingPanel) },
+    uProcWingPanelOn: { value: 0.0 },
   };
   const identity = new THREE.Matrix4();
 
@@ -428,6 +446,7 @@ export function installPortedProceduralLivery(
       atlas: sharedUniforms.uProcAtlas,
       enabled: sharedUniforms.uProcEnabled,
       carbon: sharedUniforms.uProcCarbonStrength,
+      wingPanel: sharedUniforms.uProcWingPanelOn,
       frame: frameUniform,
       // The model's profile shapes the projection: only its own cars share
       family: `ported:${profile.min.join(",")}:${profile.max.join(",")}:${profile.wingRearZ}:${profile.hoodStartZ}`,
@@ -458,14 +477,16 @@ export function installPortedProceduralLivery(
 
   const disableAtlas = () => {
     sharedUniforms.uProcEnabled.value = 0.0;
+    sharedUniforms.uProcWingPanelOn.value = 0.0;
     sharedUniforms.uProcCarbonStrength.value = 0.0;
     restoreOriginals();
   };
 
-  const applyAtlas = (atlas: THREE.Texture, finishName: LiveryFinish, carbonExposure: number) => {
+  const applyAtlas = (atlas: THREE.Texture, finishName: LiveryFinish, carbonExposure: number, wingPanel = false) => {
     const finish = LIVERY_FINISH_PROFILES[finishName] ?? LIVERY_FINISH_PROFILES.gloss;
     sharedUniforms.uProcAtlas.value = atlas;
     sharedUniforms.uProcEnabled.value = 1.0;
+    sharedUniforms.uProcWingPanelOn.value = wingPanel && profile.wingPanel ? 1.0 : 0.0;
     sharedUniforms.uProcCarbonStrength.value = carbonExposure;
 
     for (let i = 0; i < surfaces.length; i++) {
@@ -505,7 +526,7 @@ export function installPortedProceduralLivery(
       applyAtlas(resolved.atlas, resolved.finish, resolved.carbonExposure);
       return true;
     },
-    setAtlas: (url, finishName = "gloss") => {
+    setAtlas: (url, finishName = "gloss", wingPanel = false) => {
       const seq = ++loadSeq;
       if (disposed || !url) {
         disableAtlas();
@@ -513,7 +534,7 @@ export function installPortedProceduralLivery(
       }
       const cached = getCachedPortedImageAtlas(url);
       if (cached) {
-        applyAtlas(cached, finishName, 0.7);
+        applyAtlas(cached, finishName, 0.7, wingPanel);
         return Promise.resolve(true);
       }
       disableAtlas();
@@ -523,7 +544,7 @@ export function installPortedProceduralLivery(
           disableAtlas();
           return false;
         }
-        applyAtlas(tex, finishName, 0.7);
+        applyAtlas(tex, finishName, 0.7, wingPanel);
         return true;
       });
     },
