@@ -18,6 +18,7 @@ pub mod ffb_relay;
 pub mod ffbprefs;
 pub mod folderpicker;
 pub mod imports;
+pub mod instance;
 pub mod jobs;
 pub mod lifetime;
 pub mod links;
