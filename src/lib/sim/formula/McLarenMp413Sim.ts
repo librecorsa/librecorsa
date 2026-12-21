@@ -42,8 +42,8 @@ const PLAN_AIR = 1.06;
  * fuel, the wings on 18 / 18). At sea level it carries 1.52 N of downforce per (m/s)² at 54 km/h, rising to 1.85 at
  * 306 km/h as the floor nears the road, 55-58 % of it on the rear, and 0.614 N of drag. It corners at 1.60 g at 54 km/h
  * and 4.30 g at 306: its grip falls little with load (DY1 −0.04 per 2 kN), so a μ of 1.5 with a load exponent of 0.2
- * stays under every speed's limit. It brakes at 1.56-1.87 g up to 126 km/h on its ABS (the data's 55 % front bias on
- * 43 % of the weight leaves the rears doing less) and 3.98 g at 306, drag included: a braking μ of 1.3 never plans a
+ * stays under every speed's limit. It brakes at 1.56-1.91 g up to 126 km/h on its ABS (the data's 55 % front bias on
+ * 43 % of the weight leaves the rears doing less) and 4.03 g at 306, drag included: a braking μ of 1.3 never plans a
  * stop shorter than it makes
  */
 export const MCLAREN_MP4_13_PROFILE_CAR: SpeedProfileCarModel = {
@@ -90,7 +90,7 @@ export const MCLAREN_MP4_13_SIM_PROFILE: CarSimProfile = {
   // What it holds at low speed, where the downforce is small (measure-ggv: 1.60 g at 54 km/h on 1.06 g of load)
   padLateralMu: 1.5,
   // The autopilot brakes on 85 % of this and corners on 1.1 × that. The car corners at 1.60–4.30 g and brakes at
-  // 1.56–3.98 g (measure-ggv, at sea level), so the envelope is held under both: at sea level, where its aero part is
+  // 1.56–4.03 g (measure-ggv, at sea level), so the envelope is held under both: at sea level, where its aero part is
   // × 1.156 of the stored one, 0.85 × it is 1.40 g at 54 km/h, 1.75 g at 126 and 3.87 g at 306, and 1.1 × that 1.54 g,
   // 1.93 g and 4.26 g
   braking: { lowG: 1.55, aeroG: 2.6, refMs: 85 },

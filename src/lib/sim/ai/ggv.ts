@@ -308,8 +308,8 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
   'mclaren-mp4-13': {
     speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
     latG: [1.6, 1.81, 2.07, 2.38, 2.78, 3.28, 3.83, 4.3],
-    brakeG: [1.56, 1.72, 1.87, 2.18, 2.45, 2.94, 3.68, 3.98],
-    accelG: [0.94, 1.02, 1.01, 0.69, 0.72, 0.59, 0.35, 0.1],
+    brakeG: [1.56, 1.72, 1.91, 2.18, 2.45, 2.95, 3.7, 4.03],
+    accelG: [1.13, 1.07, 1.16, 1.0, 0.72, 0.59, 0.35, 0.1],
     lockKappa: Math.tan((200 / 13.6) * (Math.PI / 180)) / 2.985,
   },
   // Measured 2026-12-02 with `scripts/ai/measure-ggv.ts --car ka100` (warm tyres, 3 l of fuel, semi-pro aids: a light

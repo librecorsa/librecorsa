@@ -213,10 +213,10 @@ const GEARBOX = {
     // ai.ini GEARS DOWN]: first lands at 13 300 rpm from second
     upshift_rpm: 16_800,
     downshift_rpm: 8900,
-    // Into a braking zone the auto box clicks down once the lower gear lands under 14 500 rpm, where the overrun is
-    // 92 Nm: landing at 16 000 rpm, first gear's overrun alone took the grooved rears past their peak slip into the Red
-    // Bull Ring's turn 3 (13 % against 7.6 %), the car 8-9° sideways [est]
-    brake_downshift_rpm: 14_500,
+    // Into a braking zone the auto box clicks down once the lower gear lands under 13 000 rpm: landing higher, first
+    // gear's overrun alone took the grooved rears past their peak into the Red Bull Ring's turn 3 and the autopilot
+    // slid or spun there on a cold first lap (19° at 14 500 rpm, 11° at 13 000) [est]
+    brake_downshift_rpm: 13_000,
   },
 };
 
@@ -958,9 +958,12 @@ export const MCLAREN_MP4_13_CONFIG = {
   },
 } satisfies CarPhysicsConfig;
 
-/** The tyre's peak brake and drive slip as the tyre model reads them on the rear (`nominalPeakBrakeSlip`, `nominalPeakDriveSlip`) */
-const PEAK_BRAKE_SLIP = 0.0761;
-const PEAK_DRIVE_SLIP = 0.0898;
+/**
+ * The tyre's peak brake and drive slip as the tyre model reads them on the rear (`nominalPeakBrakeSlip`,
+ * `nominalPeakDriveSlip`): its 9.5° peak slip angle on the brush curve's unit stiffness [derived]
+ */
+const PEAK_BRAKE_SLIP = 0.1434;
+const PEAK_DRIVE_SLIP = 0.201;
 const TC_LEVELS = tcLevelsForPeak(PEAK_DRIVE_SLIP);
 
 /**
