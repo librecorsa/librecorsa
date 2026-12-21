@@ -79,10 +79,11 @@ export const MX5_CUP_SIM_PROFILE: CarSimProfile = {
   fuelLPerS1000Rpm: 0.0027,
   // Levels index the electronics tables from the most intrusive (12). No TC in the data: Pro and semi-pro race without
   // it, on the loosest ABS level at or under the data's 10.5 % (9.2 %); the assisted preset adds TC 3, the least the
-  // assisted presets run, and the tighter ABS of a damp track. Not the GT cars' TC 5: under 20 km/h in first the engine
-  // turns under the auto clutch's 1800 rpm lock, and a TC cut takes the ramp diff's lock with it (0.85 x the torque, 1 Nm
-  // preload), so the inside rear spins again before the revs rise to close the clutch and the car bogs out of a
-  // hairpin: 0-50 km/h on a 0.3 steer takes 8.0 s on TC 5, 6.7 s on TC 3 and 4.3 s with TC off
+  // assisted presets run, and the tighter ABS of a damp track. Not the GT cars' TC 5: under power the ramp diff locks
+  // (0.85 x the torque), so through a tight turn the inside rear scrubs faster than the ground, and the TC reads that as
+  // wheelspin and cuts; under 20 km/h in first the cut also takes the revs below the auto clutch's 1800 rpm lock, and
+  // the clutch opens with them. Out of a hairpin the car bogs: 0-50 km/h on a 0.3 steer takes 8.0 s on TC 5, 6.7 s on
+  // TC 3 and 4.3 s with TC off
   assistDials: {
     pro: { tcLevel: 0, tc2Level: 6, absLevel: 3 },
     semi_pro: { tcLevel: 0, tc2Level: 6, absLevel: 3 },
