@@ -1,6 +1,6 @@
 /**
  * The desktop app's own calls (crates/lc-desktop/src/api.rs): a file saved in the player's folders, those folders
- * opened, Discord presence, the wheel's state, and its force-feedback choices and the car's rotation. Only the desktop app (lc-desktop) answers them, in the window it
+ * opened, Discord presence, the wheel's state, its force-feedback choices and the car's rotation, and the telemetry export. Only the desktop app (lc-desktop) answers them, in the window it
  * opened, and only those its identity lists as features (`launcherFeatures`): on the web and in the older Go launcher
  * nothing here is called.
  *
@@ -12,7 +12,7 @@ import { LauncherError, launcherFeatures, launcherFeaturesNow } from "@/lib/mods
 const HEADER = { "X-LibreCorsa-Launcher": "1" } as const;
 
 /** What the desktop app adds, each listed by its identity only when it has it */
-export type DesktopFeature = "save-file" | "user-folders" | "wheel" | "drop-install" | "presence" | "ffb-playout" | "wheel-range";
+export type DesktopFeature = "save-file" | "user-folders" | "wheel" | "drop-install" | "presence" | "ffb-playout" | "wheel-range" | "telemetry";
 
 /** Whether the desktop app does `feature` in this window */
 export const desktopHas = async (feature: DesktopFeature): Promise<boolean> => (await launcherFeatures()).includes(feature);
@@ -61,10 +61,10 @@ export async function saveToPlayerFolder(folder: PlayerFolder, name: string, blo
 }
 
 /**
- * Opens one of the player's folders in Finder, Explorer or the file manager ("documents": Documents/LibreCorsa itself),
- * with `file` (a name in it) selected when it is there
+ * Opens one of the player's folders in Finder, Explorer or the file manager ("documents": Documents/LibreCorsa itself;
+ * "telemetry": the logs the app writes itself), with `file` (a name in it) selected when it is there
  */
-export async function openPlayerFolder(folder: PlayerFolder | "documents", file?: string): Promise<void> {
+export async function openPlayerFolder(folder: PlayerFolder | "telemetry" | "documents", file?: string): Promise<void> {
   await answer(await post("/__launcher/open-folder", file ? { folder, file } : { folder }));
 }
 
@@ -153,4 +153,57 @@ export async function sendWheelRange(range: { carDeg: number; playerDeg: number 
     keepalive,
   });
   return answer<FfbInfo>(res);
+}
+
+/** The telemetry export's choice (telemetry.rs), kept in the app's config folder */
+export interface TelemetryPrefs {
+  /** Every stint driven saved as a MoTeC i2 log (.ld and .ldx) in Documents/LibreCorsa/Telemetry */
+  enabled: boolean;
+}
+
+export interface TelemetryInfo {
+  prefs: TelemetryPrefs;
+  /** The Telemetry folder */
+  dir: string;
+  /** A stint is being logged now */
+  recording: boolean;
+  /** The last file saved this run, null when none */
+  last: string | null;
+}
+
+export async function readTelemetry(): Promise<TelemetryInfo> {
+  const res = await fetch("/__launcher/telemetry", { headers: HEADER, cache: "no-store", credentials: "same-origin" });
+  return answer<TelemetryInfo>(res);
+}
+
+export async function changeTelemetry(change: Partial<TelemetryPrefs>): Promise<TelemetryInfo> {
+  return answer<TelemetryInfo>(await post("/__launcher/telemetry", change));
+}
+
+/**
+ * The drive the telemetry export logs: what the file's head says (the car's and circuit's names, the session, the name
+ * the player chose, the computer's time zone). Only while `driving`: the app logs nothing otherwise.
+ */
+export interface TelemetryDrive {
+  driving: boolean;
+  car?: string;
+  circuit?: string;
+  session?: string;
+  /** Only a name the player chose (the one the leaderboards show), never an account's id */
+  driver?: string | null;
+  /** Minutes east of UTC */
+  utcOffsetMin?: number;
+}
+
+/** Says a drive starts, changes or ends; `keepalive` as the page goes */
+export async function sendTelemetryDrive(drive: TelemetryDrive, keepalive = false): Promise<void> {
+  const res = await fetch("/__launcher/telemetry/drive", {
+    method: "POST",
+    headers: { ...HEADER, "Content-Type": "application/json" },
+    body: JSON.stringify(drive),
+    cache: "no-store",
+    credentials: "same-origin",
+    keepalive,
+  });
+  if (!res.ok) await answer(res);
 }
