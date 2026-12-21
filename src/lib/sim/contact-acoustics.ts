@@ -36,6 +36,7 @@ const GT_MODELS: ReadonlySet<string> = new Set<VehicleModelId>([
   'chaparral-2d-67',
   'porsche-934-rsr',
   'copa-montana',
+  'euronascar',
 ]);
 
 /** Squeal pitch factor per wheel (FL, FR, RL, RR): the larger front discs ring a little lower */

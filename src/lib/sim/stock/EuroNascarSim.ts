@@ -24,7 +24,9 @@ const tyreRadius = (axle: 'front' | 'rear') => C.tyreCompounds[C.compoundSlots.s
  * The Euro NASCAR's planning model for its lap-time line, braking zones, braking urgency and HUD target speed. Its aero
  * at ρ 1.06, as the closed-wheel cars' plans are: CL·A 0.27 m² (downforce 0.14 v², about half of it on the rear axle)
  * and CD·A 0.70 m² (drag 0.37 v²), as the car measures on the flat; brake force and power at the wheels from the car's
- * data. Its grip per g of weight and downforce on the flat at sea level comes from measure-ggv (below).
+ * data. Its grip per g of weight and downforce on the flat at sea level (measure-ggv), on slicks that warm as they
+ * work: 1.12 at 54 km/h, 1.16 at 126 and 1.18 at 234 km/h, so a flat μ of 1.12 stays at 95-100 % of it. On the brakes,
+ * less the drag, 1.04 at 54 km/h and 1.10-1.12 above: a μ of 1.02 never plans a stop shorter than the car makes
  */
 export const EURO_NASCAR_PROFILE_CAR: SpeedProfileCarModel = {
   massKg: C.chassis.totalMassKg,
@@ -32,8 +34,8 @@ export const EURO_NASCAR_PROFILE_CAR: SpeedProfileCarModel = {
   dragCoef: 0.37,
   rearDownforceShare: 0.5,
   rearWeightFraction: 1 - C.chassis.frontWeightFraction,
-  muLat: 1.0,
-  muLong: 0.95,
+  muLat: 1.12,
+  muLong: 1.02,
   muLoadExp: 0,
   maxBrakeForceN:
     2 *
@@ -61,13 +63,16 @@ export const EURO_NASCAR_SIM_PROFILE: CarSimProfile = {
   electronics: E,
   // Nothing in the setup moves the aero [spec setup.ini]
   aeroPackagesDeg: { low_downforce: [0, 0], balanced: [0, 0], high_downforce: [0, 0] },
-  padLateralMu: 1.0,
-  braking: { lowG: 0.95, aeroG: 0.1, refMs: 60 },
+  // Its grip on the flat per g of weight and downforce from 54 to 126 km/h: 1.12-1.16 (measure-ggv)
+  padLateralMu: 1.14,
+  // The autopilot plans on 85 % of this and corners on 1.1 × that. It brakes at 1.05 g from 54 km/h to 1.27 g from
+  // 234 km/h at sea level (measure-ggv), torque-limited on warm slicks; this meets both ends and stays under it between
+  braking: { lowG: 1.03, aeroG: 0.28, refMs: 70 },
   // The steer the autopilot puts in ahead of its yaw loop [est]
   understeerRadPerMs2: 0.004,
   speedProfile: EURO_NASCAR_PROFILE_CAR,
-  // The road cars' line where a circuit has one for it, else the GT3's: grip well short of a GT3's
-  racingLine: 'road',
+  // The GT3's line, as the Copa Montana's
+  racingLine: 'gt3',
   // Fuel flow with the engine's speed: 0.0073 l/s per 1000 rpm flat out, ≈ 0.044 l/s at 6000 rpm [spec car.ini FUEL
   // CONSUMPTION]
   fuelLPerS1000Rpm: 0.0073,

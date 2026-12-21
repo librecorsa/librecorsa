@@ -94,6 +94,8 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   "porsche-934-rsr": 1.0,
   // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv), as the Zonda's
   "copa-montana": 0.9,
+  // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv), as the Copa Montana's
+  euronascar: 0.9,
   "chaparral-2d": 0.9,
   "chaparral-2d-67": 1.1,
   liana: 0.6,

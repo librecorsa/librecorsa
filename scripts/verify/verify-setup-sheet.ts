@@ -240,6 +240,7 @@ console.log("Fuel load");
     "chaparral-2d-67": 22,
     "porsche-934-rsr": 22,
     "copa-montana": 15,
+    euronascar: 22,
     "f1-2007": 35,
     // Their own garages began with the fuel setting
     ka100: 2.2,

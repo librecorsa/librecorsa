@@ -37,6 +37,7 @@ import { BMW_M1_PROCAR_SOUND } from "../../src/lib/sim/classic/BmwM1ProcarSim";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "../../src/lib/sim/classic/Chaparral2dSim";
 import { PORSCHE_934_RSR_SOUND } from "../../src/lib/sim/classic/Porsche934RsrSim";
 import { COPA_MONTANA_SOUND } from "../../src/lib/sim/stock/CopaMontanaSim";
+import { EURO_NASCAR_SOUND } from "../../src/lib/sim/stock/EuroNascarSim";
 import { F12007_SOUND } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { CAT04_SOUND } from "../../src/lib/sim/fs/Cat04Sim";
 import { VW_SCIROCCO_SOUND } from "../../src/lib/sim/road/VwSciroccoSim";
@@ -113,6 +114,8 @@ const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
   "porsche-934-rsr": { sound: PORSCHE_934_RSR_SOUND, maxIdleRpm: 1400 },
   // Its idle at 1730 rpm [spec engine.ini MINIMUM]
   "copa-montana": { sound: COPA_MONTANA_SOUND, maxIdleRpm: 1900 },
+  // Its idle at 1200 rpm [spec engine.ini MINIMUM]
+  euronascar: { sound: EURO_NASCAR_SOUND, maxIdleRpm: 1400 },
   // A 2007 V8 idles at 4000 rpm [spec engine.ini MINIMUM]
   "f1-2007": { sound: F12007_SOUND, maxIdleRpm: 4500 },
   // Its idle at 3400 rpm [spec engine.ini MINIMUM]

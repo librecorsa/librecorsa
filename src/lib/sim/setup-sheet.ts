@@ -60,6 +60,7 @@ import { BMW_M1_PROCAR_CONFIG } from "./classic/BmwM1ProcarConfig";
 import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG, CHAPARRAL_ENGINE_BRAKING } from "./classic/Chaparral2dConfig";
 import { PORSCHE_934_RSR_CONFIG } from "./classic/Porsche934RsrConfig";
 import { COPA_MONTANA_CONFIG } from "./stock/CopaMontanaConfig";
+import { EURO_NASCAR_CONFIG } from "./stock/EuroNascarConfig";
 import { F12007_CONFIG } from "./f1-2007/F12007Config";
 import { VW_SCIROCCO_CONFIG } from "./road/VwSciroccoConfig";
 import { KA100_KART_CONFIG } from "./kart/Ka100Config";
@@ -89,6 +90,8 @@ export const SETUP_CLASS: Record<VehicleModelId, SetupClassId> = {
   "vanwall-680": "gt3",
   // A closed-wheel car on a rear wing: the GT3 sheet
   "copa-montana": "gt3",
+  // A closed-wheel car with no wings: the GT3 sheet
+  euronascar: "gt3",
   // No wings, no ERS: the GT3 sheet
   cat04: "gt3",
   "nissan-r33-jgtc": "classic",
@@ -270,6 +273,7 @@ const CONFIGS: Record<VehicleModelId, CarPhysicsConfig> = {
   "chaparral-2d-67": CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig,
   "porsche-934-rsr": PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
   "copa-montana": COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig,
+  euronascar: EURO_NASCAR_CONFIG as unknown as CarPhysicsConfig,
   "f1-2007": F12007_CONFIG as unknown as CarPhysicsConfig,
   cat04: CAT04_CONFIG as unknown as CarPhysicsConfig,
   ka100: KA100_KART_CONFIG as unknown as CarPhysicsConfig,
@@ -385,6 +389,8 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
   // the bigger front pistons 61.6-90.6 % of the torque, here on the 0.2 % clicks through the default 79.0; the rear
   // wing in 0–10 clicks (base 5)
   "copa-montana": { ...rigidBaseline(CONFIGS["copa-montana"], "copa-montana"), brakeBiasRangePct: [61.6, 90.6], rearWing: { base: 5, min: 0, max: 10, step: 1, unit: "click" } },
+  // Euro NASCAR: its adjuster [spec setup.ini FRONT_BIAS] 52–80 % in 1 % steps; no wings
+  euronascar: { ...rigidBaseline(CONFIGS.euronascar, "euronascar"), brakeBiasRangePct: [52, 80] },
   // ETSEIB CAT04: its adjuster [spec setup.ini FRONT_BIAS]; no wings
   cat04: { ...rigidBaseline(CONFIGS.cat04, "cat04"), brakeBiasRangePct: [55, 71] },
   // Nissan Skyline R33 JGTC GT500: front splitter 0–6° (base 2°), rear wing 0–10° (base 4°) [spec setup.ini WING_0/1]

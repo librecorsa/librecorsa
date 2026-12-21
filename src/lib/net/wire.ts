@@ -920,6 +920,7 @@ export const VEHICLE_CLASS_BY_MODEL: Readonly<Record<VehicleModelId, CarClassId>
   'chaparral-2d-67': 'classic',
   'porsche-934-rsr': 'classic',
   'copa-montana': 'stock',
+  euronascar: 'stock',
   'f1-2007': 'f1',
   cat04: 'fs',
   ka100: 'road',
