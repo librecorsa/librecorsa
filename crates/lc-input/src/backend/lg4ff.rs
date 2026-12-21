@@ -27,6 +27,22 @@ pub fn level_for_force(force: f64) -> u8 {
 /// The level as a PID field: 8 bits, 0..255, unsigned.
 const LEVEL_FIELD: FieldLayout = FieldLayout { bit_offset: 0, bit_size: 8, min: 0, max: 255, signed: false, usages: None };
 
+/// The rotations `lg4ff_set_range_g25` takes (deg, lock to lock).
+pub const RANGE_MIN_DEG: u16 = 40;
+pub const RANGE_MAX_DEG: u16 = 900;
+
+/// `deg` as these wheels take it: clamped to [`RANGE_MIN_DEG`]..[`RANGE_MAX_DEG`], as `lg4ff_set_range` does.
+#[must_use]
+pub const fn range_deg(deg: u16) -> u16 {
+    if deg < RANGE_MIN_DEG {
+        RANGE_MIN_DEG
+    } else if deg > RANGE_MAX_DEG {
+        RANGE_MAX_DEG
+    } else {
+        deg
+    }
+}
+
 /// `lg4ff_set_range_g25`: rotation lock to lock, 40..900°.
 #[must_use]
 pub const fn range(deg: u16) -> Command {
@@ -62,6 +78,7 @@ mod tests {
         assert_eq!(constant_force(0x80), [0x13, 0, 0, 0, 0, 0, 0]);
         assert_eq!(constant_force(0xc0), [0x11, 0x08, 0xc0, 0x80, 0, 0, 0]);
         assert_eq!(range(900), [0xf8, 0x81, 0x84, 0x03, 0, 0, 0]);
+        assert_eq!((range_deg(360), range_deg(1080), range_deg(10)), (360, 900, 40));
         assert_eq!(leds(0b1_0101), [0xf8, 0x12, 0x15, 0, 0, 0, 0]);
         assert_eq!(leds(0xff), [0xf8, 0x12, 0x1f, 0, 0, 0, 0]);
         assert_eq!(autocenter(0), vec![[0xf5, 0, 0, 0, 0, 0, 0]]);
