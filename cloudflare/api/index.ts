@@ -456,7 +456,11 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   const config = onlineConfig(env);
 
   if (path === "/api/config" && request.method === "GET") {
-    return new Response(JSON.stringify(config), {
+    // The Activity's host has no accounts (refused above), so it doesn't offer them either: someone who opens
+    // discord.librecorsa.org directly sees no Sign in that could only be refused. By host only, never by Origin, so a
+    // cached librecorsa.org answer is the same for every page that asks
+    const shown = url.hostname === ACTIVITY_SITE_HOST ? { ...config, accounts: false, accountProviders: [] } : config;
+    return new Response(JSON.stringify(shown), {
       status: 200,
       headers: { ...headersFor(origin, 0, 60), "Content-Type": "application/json; charset=utf-8" },
     });

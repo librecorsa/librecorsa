@@ -386,8 +386,17 @@ async function apiChecks(): Promise<void> {
   check("librecorsa.org: accounts are on in this check", JSON.parse(config.text).accounts === true, config.text);
 
   // What the Activity uses: the same answers on its host as on librecorsa.org
+  // /api/config: the same, except that the Activity's host offers no accounts
+  const mainConfig = JSON.parse(config.text) as Record<string, unknown>;
+  for (const origin of [null, DISCORD_ACTIVITY_ORIGIN]) {
+    const act = await call(ACTIVITY_SITE_HOST, "/api/config", "GET", origin);
+    const seen = JSON.parse(act.text) as Record<string, unknown>;
+    const same = JSON.stringify({ ...mainConfig, accounts: false, accountProviders: [] }) === JSON.stringify(seen);
+    check(`${ACTIVITY_SITE_HOST}: GET /api/config (Origin ${origin ?? "none"}) is librecorsa.org's with accounts off`, act.status === 200 && same, act.text);
+  }
+  const mainFromActivity = await call("librecorsa.org", "/api/config", "GET", DISCORD_ACTIVITY_ORIGIN);
+  check("librecorsa.org: GET /api/config is the same whatever the Origin (one answer to cache)", mainFromActivity.text === config.text, mainFromActivity.text);
   const ALIKE: [string, string, string | null, boolean][] = [
-    ["GET", "/api/config", null, false],
     ["GET", "/api/laps?track=test_pad&vehicle=lc26&physics=1", null, false],
     ["GET", "/api/laps?track=test_pad&vehicle=lc26&physics=1&name=Ana", DISCORD_ACTIVITY_ORIGIN, false],
     ["GET", `/api/laps/${LAP_ID}`, null, false],
