@@ -132,14 +132,29 @@ fn lg4ff_range_file(node: &Path, info: &DeviceInfo) -> Option<PathBuf> {
         .then(|| sysfs_of(node).join("device/device/range"))
 }
 
-/// Sets `want` through `file`; the rotation set and the one to put back (the file's own before, else the player's).
+/// Sets `want` through `file`; the rotation set, as the driver reads it back, and the one to put back (the file's own
+/// before, else the player's). `None` when the driver didn't take it: the driver ignores a rotation it can't apply.
 fn set_range_file(file: &Path, want: RangeRequest, name: &str, notes: &mut Vec<String>) -> Option<(u16, u16)> {
-    let before = fs::read_to_string(file).ok().and_then(|s| s.trim().parse::<u16>().ok());
+    let read = || fs::read_to_string(file).ok().and_then(|s| s.trim().parse::<u16>().ok());
+    let before = read();
     let deg = super::lg4ff::range_deg(want.deg);
     match fs::write(file, format!("{deg}\n")) {
         Ok(()) => {
-            notes.push(format!("Set the {name} to {deg}° of rotation for this car"));
-            Some((deg, before.unwrap_or_else(|| super::lg4ff::range_deg(want.restore_deg))))
+            let restore = before.unwrap_or_else(|| super::lg4ff::range_deg(want.restore_deg));
+            match read() {
+                Some(now) if now == deg || before.is_some_and(|b| b != now) => {
+                    notes.push(format!("Set the {name} to {now}° of rotation for this car"));
+                    Some((now, restore))
+                }
+                now => {
+                    notes.push(format!("The {name}'s driver didn't take {deg}° of rotation (it reads {now:?}); it keeps its own"));
+                    // Whatever it did, put the rotation back as it was
+                    if now.is_some_and(|n| n != restore) {
+                        let _ = fs::write(file, format!("{restore}\n"));
+                    }
+                    None
+                }
+            }
         }
         Err(e) => {
             notes.push(format!(
@@ -391,6 +406,23 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_range_file_is_set_read_back_and_kept_to_put_back() {
+        let dir = std::env::temp_dir().join(format!("lc-input-range-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("range");
+        let mut notes = Vec::new();
+        fs::write(&file, "900\n").unwrap();
+        assert_eq!(set_range_file(&file, RangeRequest { deg: 540, restore_deg: 720 }, "G29", &mut notes), Some((540, 900)));
+        assert_eq!(fs::read_to_string(&file).unwrap().trim(), "540");
+        // Clamped as the driver does; no rotation read before: the player's to put back
+        fs::write(&file, "x\n").unwrap();
+        assert_eq!(set_range_file(&file, RangeRequest { deg: 1080, restore_deg: 720 }, "G29", &mut notes), Some((900, 720)));
+        // A file that can't be written: nothing set
+        assert_eq!(set_range_file(&dir.join("none/range"), RangeRequest { deg: 540, restore_deg: 900 }, "G29", &mut notes), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     /// Drives a connected wheel for two seconds: `cargo test -p lc-input -- --ignored real_wheel`.
     #[test]
