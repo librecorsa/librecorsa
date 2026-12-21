@@ -1447,7 +1447,17 @@
       "dataProblemNotWritable": "Tôi không thể ghi vào thư mục đó. Hãy chọn thư mục khác, hoặc kiểm tra quyền truy cập của nó.",
       "dataProblemHasData": "Thư mục đó đã có sẵn dữ liệu LibreCorsa. Hãy dùng nguyên dữ liệu đó, hoặc chọn một thư mục trống để chuyển dữ liệu của bạn vào.",
       "dataProblemNotEmpty": "Thư mục đó đang có tệp bên trong. Dữ liệu của bạn chỉ có thể chuyển sang thư mục trống hoặc mới, nhưng bạn vẫn có thể bắt đầu mới tại đó.",
-      "dataProblemNoSpace": "Ổ đĩa đó còn trống {free}, trong khi dữ liệu của bạn cần {need}."
+      "dataProblemNoSpace": "Ổ đĩa đó còn trống {free}, trong khi dữ liệu của bạn cần {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Hoạt động trên Discord",
+        "discordHint": "Hồ sơ Discord của bạn hiển thị đường đua, xe và phiên đua khi bạn lái. Tên và tài khoản của bạn không bao giờ được gửi đi.",
+        "files": "Tệp của bạn",
+        "filesLabel": "Thư mục LibreCorsa",
+        "filesHint": "Ảnh chụp màn hình, clip phát lại, vòng xe bóng ma, thiết lập xe và kết quả đua được lưu trong Documents/LibreCorsa.",
+        "openFolder": "Mở thư mục",
+        "openFailed": "Không thể mở thư mục: {error}"
+      }
     }
   },
   "hudPicker": {

@@ -1447,7 +1447,17 @@
       "dataProblemNotWritable": "我無法寫入該資料夾。請選擇其他資料夾，或檢查其權限。",
       "dataProblemHasData": "該資料夾中已有 LibreCorsa 資料。你可以直接使用它，或選擇一個空資料夾來移入你的資料。",
       "dataProblemNotEmpty": "該資料夾中已有檔案。資料只能移至空資料夾或新資料夾，但你可以選擇在此重新開始。",
-      "dataProblemNoSpace": "該磁碟剩餘空間為 {free}，而你的資料需要 {need}。"
+      "dataProblemNoSpace": "該磁碟剩餘空間為 {free}，而你的資料需要 {need}。",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Discord 動態",
+        "discordHint": "駕駛時，你的 Discord 個人檔案會顯示賽道、車輛和賽段。你的名字和帳號絕不會被傳送。",
+        "files": "你的檔案",
+        "filesLabel": "LibreCorsa 資料夾",
+        "filesHint": "螢幕截圖、重播片段、幽靈車單圈、調校和比賽成績都會儲存在「文件/LibreCorsa」中。",
+        "openFolder": "開啟資料夾",
+        "openFailed": "無法開啟資料夾：{error}"
+      }
     }
   },
   "hudPicker": {

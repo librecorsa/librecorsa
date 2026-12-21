@@ -1448,7 +1448,17 @@
       "dataProblemNotWritable": "Cannot write to that folder. Choose another or check its permissions.",
       "dataProblemHasData": "That folder already contains LibreCorsa data. Use the existing data, or choose an empty folder to move yours.",
       "dataProblemNotEmpty": "That folder isn't empty. Moving data requires a new or empty folder, though you can start fresh there.",
-      "dataProblemNoSpace": "Not enough space: {free} free on that drive, {need} required."
+      "dataProblemNoSpace": "Not enough space: {free} free on that drive, {need} required.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Activity on Discord",
+        "discordHint": "Your Discord profile shows the circuit, the car and the session while you drive. Your name and account are never sent.",
+        "files": "Your files",
+        "filesLabel": "LibreCorsa folder",
+        "filesHint": "Screenshots, replay clips, ghost laps, setups and race results are saved in Documents/LibreCorsa.",
+        "openFolder": "Open folder",
+        "openFailed": "The folder couldn't be opened: {error}"
+      }
     }
   },
   "hudPicker": {

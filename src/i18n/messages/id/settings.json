@@ -1447,7 +1447,17 @@
       "dataProblemNotWritable": "Aku tidak bisa menulis ke folder itu. Pilih yang lain, atau periksa izinnya.",
       "dataProblemHasData": "Folder itu sudah berisi data LibreCorsa. Pakai apa adanya, atau pilih folder kosong untuk memindahkan datamu.",
       "dataProblemNotEmpty": "Folder itu berisi file. Datamu hanya bisa dipindahkan ke folder kosong atau baru, tapi kamu bisa mulai baru di sana.",
-      "dataProblemNoSpace": "Drive itu memiliki ruang kosong {free}, sedangkan datamu memerlukan {need}."
+      "dataProblemNoSpace": "Drive itu memiliki ruang kosong {free}, sedangkan datamu memerlukan {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Aktivitas di Discord",
+        "discordHint": "Profil Discord kamu menampilkan sirkuit, mobil, dan sesi saat kamu mengemudi. Nama dan akun kamu tidak pernah dikirim.",
+        "files": "File kamu",
+        "filesLabel": "Folder LibreCorsa",
+        "filesHint": "Tangkapan layar, klip tayangan ulang, lap ghost, setup, dan hasil balapan disimpan di Documents/LibreCorsa.",
+        "openFolder": "Buka folder",
+        "openFailed": "Folder tidak bisa dibuka: {error}"
+      }
     }
   },
   "hudPicker": {
