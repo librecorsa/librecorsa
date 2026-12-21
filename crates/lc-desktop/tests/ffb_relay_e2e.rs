@@ -110,6 +110,25 @@ async fn force_drives_the_wheel_and_idle_lets_it_go() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_playout_takes_each_packets_subframes() {
+    let r = relay("").await;
+    r._wheel.set_playout(true);
+    let mut ws = connect(r.port, Some("http://127.0.0.1:47826")).await.unwrap();
+    wait_status(&mut ws, |v| v["code"] == "waiting").await;
+    // A page at 60 fps: about eight 2 ms physics steps a packet
+    for k in 0..30 {
+        let s: Vec<String> = (0..8).map(|i| format!("{:.3}", 0.2 + 0.01 * f64::from(i + k % 3))).collect();
+        ws.send(Message::text(format!(r#"{{"t":"f","f":0.3,"k":0,"a":0,"s":[{}]}}"#, s.join(",")))).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(16)).await;
+    }
+    wait_status(&mut ws, |v| v["code"] == "driving").await;
+    let w = Arc::clone(&r._wheel);
+    eventually("every subframe queued", 5, || w.playout_stats().pushed == 240).await;
+    let st = w.playout_stats();
+    assert!(st.on && st.played > 0, "{st:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn direction_test_pulls_left_first_when_inverted() {
     let r = relay("").await;
     let mut ws = connect(r.port, Some("http://127.0.0.1:47826")).await.unwrap();
