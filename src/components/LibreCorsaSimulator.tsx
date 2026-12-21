@@ -526,6 +526,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   useEffect(() => {
     session?.setPreferMenu(preferMenu);
   }, [session, preferMenu]);
+  // A drive waits behind the loading screen (the home page's Drive, a challenge, a career round): the driving HUD's
+  // script comes in beside the circuit, not once the circuit is ready (there it was the last thing waited for)
+  useEffect(() => {
+    if (session && !preferMenu) void loadTelemetryHud();
+  }, [session, preferMenu]);
   /**
    * The player's own settings: the only ones saved, and the ones every edit changes (`setSettings`). A drive on rules of
    * its own (a scheduled race, a time trial, a career round) lays them over these for the drive only (`rulesOverlay`,
