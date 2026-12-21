@@ -1410,5 +1410,45 @@
     "manifestExtras": {
       "shift": { "style": "sequential", "cutS": 0.115, "throttleCut": true, "blip": { "level": 0.6, "riseS": 0.02, "holdS": 0.12, "endS": 0.14 } }
     }
+  },
+  "lamborghini-diablo-se30-jota": {
+    "outDir": "public/cars/lamborghini-diablo-se30-jota/audio",
+    "limiterRpm": 7750,
+    "idleRpm": 1100,
+    "sourceDescription": "A3DR's Lamborghini Diablo SE30 Jota mod (sfx/a3dr_lambo_diablo_se30_jota.bank), used with permission",
+    "intBank": "A3DR_LAMBORGHINI_DIABLO_SE30_JOTA_2026-02-15/content/cars/a3dr_lambo_diablo_se30_jota/sfx/a3dr_lambo_diablo_se30_jota.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "rpmShots": true,
+      "rpmShotDelayS": 0.168,
+      "levelDb": 7.1
+    },
+    "eventsFromBank": {
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "skid": { "int": "skid_int", "ext": "skid_ext" },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "deriveLimiter": true,
+      "trackEffects": true,
+      "spatialDb": { "backfire_int": 4.0, "backfire_ext": -0.78, "gear_int": -4.74, "gear_ext": -2.54, "skid_int": 0.7, "skid_ext": -1.2, "wind": -0.3, "wheel": -5.61, "bodywork": 0.98 },
+      "outsideDb": { "wind": -0.26, "wheel": -5.36, "bodywork": -1.05 }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.75,
+      "backfire": { "maxGas": 0.4, "minRpm": 5500, "maxRpm": 7000, "triggerGas": 0.8, "volumeIn": 1.0, "volumeOut": 1.0 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.00008, "volumeGain": 0.9 },
+      "tyreRolling": { "speedGain0": 0.0008, "speedGain1": 0.0001, "volumeGain": 0.9 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.25, "throttleCut": true, "blip": { "level": 0.5, "riseS": 0.1, "holdS": 0.2, "endS": 0.3 } }
+    }
   }
 }
