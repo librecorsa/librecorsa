@@ -701,7 +701,8 @@ impl Stint {
             vehicle_type: "Car".to_owned(),
             vehicle_comment: String::new(),
         };
-        let name = |s: &str| if s.is_empty() { None } else { Some(s.to_owned()) };
+        // A name with a slash ("488 GT3/GTE") would otherwise lose all before it, the date too, as the folder cleans it
+        let name = |s: &str| if s.is_empty() { None } else { Some(s.replace(['/', '\\'], "-")) };
         let label = [name(&self.drive.circuit), name(&self.drive.car)].into_iter().flatten().collect::<Vec<_>>().join(" - ");
         let stem = format!("{y:04}-{mo:02}-{da:02} {h:02}-{mi:02}-{s:02}{}{label}", if label.is_empty() { "" } else { " " });
         (stem, motec::ld_bytes(&info, &channels), motec::ldx_text(&beacons, &details))
@@ -1311,6 +1312,24 @@ mod tests {
         assert_eq!(fs::read(t.join(format!("{stem}.ldx"))).unwrap(), b"LDX");
         assert_eq!(fs::read(t.join("run.ldx")).unwrap(), b"x", "nothing replaced");
         assert!(!t.join("run.ld").exists(), "the half pair was taken away");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn names_with_separators_keep_the_date() {
+        let dir = temp("names");
+        let (mut w, shared) = writer(&dir, rules());
+        lock(&shared).drive = Some(DriveInfo { driving: true, car: "488 GT3/GTE".into(), circuit: "A: B\\C.".into(), ..DriveInfo::default() });
+        for k in 0..400 {
+            w.frame(1, &frame(k * 5, 120.0));
+        }
+        w.end_all();
+        let saved = lock(&shared).saved.clone();
+        assert_eq!(saved.len(), 1);
+        let stem = saved[0].file_stem().unwrap().to_string_lossy().into_owned();
+        assert!(stem.ends_with(" A- B-C. - 488 GT3-GTE"), "{stem}");
+        assert!(stem.as_bytes()[..10].iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() }), "{stem}");
+        assert!(saved[0].with_extension("ldx").is_file());
         let _ = fs::remove_dir_all(dir);
     }
 
