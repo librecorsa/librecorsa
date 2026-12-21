@@ -368,7 +368,7 @@ impl FfbBackend for MacBackend {
         found_wheels().into_iter().map(|f| f.info).collect()
     }
 
-    fn open(&self, filter: &DeviceFilter, _opts: &OpenOptions) -> Result<Box<dyn FfbDevice>, BackendError> {
+    fn open(&self, filter: &DeviceFilter, opts: &OpenOptions) -> Result<Box<dyn FfbDevice>, BackendError> {
         let (mut found, mut busy, mut last_err) = (false, false, 0u32);
         for mut f in found_wheels().into_iter().filter(|f| filter.matches(&f.info)) {
             found = true;
@@ -383,7 +383,9 @@ impl FfbBackend for MacBackend {
             let link = MacHidLink { dev: f.dev };
             return match f.kind {
                 Kind::Kf(_) => KfWheel::open(link, f.info, exclusive, self.rate_hz, self.max).map(|w| Box::new(w) as Box<dyn FfbDevice>),
-                Kind::Lg4ff { report, rev_leds } => Lg4ffWheel::open(link, f.info, report, rev_leds).map(|w| Box::new(w) as Box<dyn FfbDevice>),
+                Kind::Lg4ff { report, rev_leds } => {
+                    Lg4ffWheel::open(link, f.info, report, rev_leds).map(|w| Box::new(w.with_range(opts.range)) as Box<dyn FfbDevice>)
+                }
                 Kind::Pid => match PidLayout::from_descriptor(&f.descriptor) {
                     Some(layout) => PidWheel::open(link, f.info, layout).map(|w| Box::new(w) as Box<dyn FfbDevice>),
                     None => Err(BackendError::Refused(format!("The {} reports no constant force", f.info.name))),

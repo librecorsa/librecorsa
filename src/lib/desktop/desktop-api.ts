@@ -1,6 +1,6 @@
 /**
  * The desktop app's own calls (crates/lc-desktop/src/api.rs): a file saved in the player's folders, those folders
- * opened, Discord presence, and the wheel's state. Only the desktop app (lc-desktop) answers them, in the window it
+ * opened, Discord presence, the wheel's state, and its force-feedback choices and the car's rotation. Only the desktop app (lc-desktop) answers them, in the window it
  * opened, and only those its identity lists as features (`launcherFeatures`): on the web and in the older Go launcher
  * nothing here is called.
  *
@@ -12,7 +12,7 @@ import { LauncherError, launcherFeatures, launcherFeaturesNow } from "@/lib/mods
 const HEADER = { "X-LibreCorsa-Launcher": "1" } as const;
 
 /** What the desktop app adds, each listed by its identity only when it has it */
-export type DesktopFeature = "save-file" | "user-folders" | "wheel" | "drop-install" | "presence";
+export type DesktopFeature = "save-file" | "user-folders" | "wheel" | "drop-install" | "presence" | "ffb-playout" | "wheel-range";
 
 /** Whether the desktop app does `feature` in this window */
 export const desktopHas = async (feature: DesktopFeature): Promise<boolean> => (await launcherFeatures()).includes(feature);
@@ -101,6 +101,8 @@ export interface WheelView {
   code: string;
   /** The app is quitting */
   closing: boolean;
+  /** The rotation the app set on the wheel for the car driven (deg, lock to lock); null or absent when none */
+  rangeDeg?: number | null;
 }
 
 /** The wheel now, or (with `after`, a version) once it has changed, waiting at most `waitS` seconds */
@@ -108,4 +110,47 @@ export async function readWheel(after?: number, waitS = 0, signal?: AbortSignal)
   const q = after === undefined ? "" : `?after=${after}&wait=${waitS}`;
   const res = await fetch(`/__launcher/wheel${q}`, { headers: HEADER, cache: "no-store", credentials: "same-origin", signal });
   return answer<WheelView>(res);
+}
+
+/** The desktop app's force-feedback choices (ffbprefs.rs), kept in its config folder */
+export interface FfbPrefs {
+  /** Every physics step's force played on the wheel at 500 Hz, not the newest of each frame */
+  playout: boolean;
+  /** The wheel turned down to the car's steering lock while driving (desktop/wheel-range.ts) */
+  matchCarRotation: boolean;
+}
+
+export interface FfbInfo {
+  prefs: FfbPrefs;
+  /** What the command line sets for this run (`--ffb-playout`), null when it doesn't */
+  overrides: { playout: boolean | null };
+  /** Whether the playout runs now */
+  playout: boolean;
+  /** Whether this app can set a wheel's rotation at all (macOS and Linux) */
+  rangeSupported: boolean;
+  /** The rotation set on the wheel now (deg), null when none */
+  rangeDeg: number | null;
+}
+
+export async function readFfb(): Promise<FfbInfo> {
+  const res = await fetch("/__launcher/ffb", { headers: HEADER, cache: "no-store", credentials: "same-origin" });
+  return answer<FfbInfo>(res);
+}
+
+/** Changes and saves one choice or both */
+export async function changeFfb(change: Partial<FfbPrefs>): Promise<FfbInfo> {
+  return answer<FfbInfo>(await post("/__launcher/ffb", change));
+}
+
+/** The car's rotation as a drive starts (or changes), null as it ends; `keepalive` as the page goes */
+export async function sendWheelRange(range: { carDeg: number; playerDeg: number } | null, keepalive = false): Promise<FfbInfo> {
+  const res = await fetch("/__launcher/wheel-range", {
+    method: "POST",
+    headers: { ...HEADER, "Content-Type": "application/json" },
+    body: JSON.stringify(range ?? { carDeg: null }),
+    cache: "no-store",
+    credentials: "same-origin",
+    keepalive,
+  });
+  return answer<FfbInfo>(res);
 }

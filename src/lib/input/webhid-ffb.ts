@@ -2490,9 +2490,11 @@ export class WebHidFfb {
    * The native sidecar holds the wheel (its FFB is running, or Windows reported ERROR_BUSY for the device): WebHID
    * keeps off it. On: the open session is released, hotplug disarmed, the status set to a plain idle (not an error),
    * and connect() / reconnect() / hotplug resolve to null without asking for, listing or opening any device. Off again:
-   * a driver that was armed before reconnects to a wheel granted earlier (no prompt). False unless set
+   * a driver that was armed before reconnects to a wheel granted earlier (no prompt). False unless set.
+   * `appSetsRange`: the desktop app set the wheel's rotation for the car as it took it, and puts the player's back
+   * itself, so a classic Logitech wheel's range is left alone as WebHID lets go (it is reset to 900° otherwise)
    */
-  setNativeFfbSuppressed(suppressed: boolean): void {
+  setNativeFfbSuppressed(suppressed: boolean, appSetsRange = false): void {
     if (suppressed === this.nativeSuppressed) return;
     this.nativeSuppressed = suppressed;
     if (suppressed) {
@@ -2501,6 +2503,7 @@ export class WebHidFfb {
       this.unwant();
       void this.guard(
         async () => {
+          if (appSetsRange && this.session?.kind === "logitech-classic") this.session.rangeChanged = false;
           await this.release();
           if (this.status.state !== "unsupported") this.setStatus("idle", null, null);
           return null;
@@ -2860,14 +2863,15 @@ export class WebHidFfb {
 /** What {@link linkNativeFfbSuppression} needs of the native sidecar's transport (SidecarTransport has it) */
 export interface NativeFfbStatusSource {
   isWebHidSuppressed(): boolean;
-  onFfbStatus(listener: (s: { nativeFfbActive: boolean; suppressWebHid: boolean; errorCode?: string }) => void): () => void;
+  onFfbStatus(listener: (s: { nativeFfbActive: boolean; suppressWebHid: boolean; errorCode?: string; rangeDeg?: number }) => void): () => void;
 }
 
 /**
  * Keeps `hid` off the wheel while the native sidecar holds it: synced now, then on every `ffbStatus` (an
- * `ERROR_BUSY` / `0x800700AA` error code included, as `isWebHidSuppressed()` reads it). Returns the unsubscribe
+ * `ERROR_BUSY` / `0x800700AA` error code included, as `isWebHidSuppressed()` reads it), saying whether the app set the
+ * wheel's rotation as it took it (`rangeDeg`). Returns the unsubscribe
  */
 export function linkNativeFfbSuppression(source: NativeFfbStatusSource, hid: Pick<WebHidFfb, "setNativeFfbSuppressed">): () => void {
   hid.setNativeFfbSuppressed(source.isWebHidSuppressed());
-  return source.onFfbStatus(() => hid.setNativeFfbSuppressed(source.isWebHidSuppressed()));
+  return source.onFfbStatus((s) => hid.setNativeFfbSuppressed(source.isWebHidSuppressed(), s.nativeFfbActive && s.rangeDeg !== undefined));
 }

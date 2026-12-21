@@ -42,6 +42,8 @@ pub struct WheelView {
     pub code: BridgeCode,
     /// The launcher is quitting
     pub closing: bool,
+    /// The rotation set on the wheel for the car (deg, lock to lock), while native force feedback drives it
+    pub range_deg: Option<u16>,
 }
 
 impl WheelView {
@@ -53,7 +55,7 @@ impl WheelView {
 
 impl Default for WheelView {
     fn default() -> Self {
-        Self { version: 0, device: None, active: false, busy: false, code: BridgeCode::Waiting, closing: false }
+        Self { version: 0, device: None, active: false, busy: false, code: BridgeCode::Waiting, closing: false, range_deg: None }
     }
 }
 
@@ -64,7 +66,7 @@ impl Default for WheelView {
 pub fn apply_state(prev: &WheelView, st: &WheelState) -> WheelView {
     let code = code_of_status(&st.status);
     let busy = if code == BridgeCode::Opening { prev.busy } else { st.error_busy || code == BridgeCode::Busy };
-    let mut next = WheelView { active: st.active, busy, code, ..prev.clone() };
+    let mut next = WheelView { active: st.active, busy, code, range_deg: st.range_deg.filter(|_| st.active), ..prev.clone() };
     if st.active {
         next.device = st.status.device.clone().filter(|d| !d.is_empty()).or_else(|| prev.device.clone());
     } else if code == BridgeCode::Lost {
@@ -200,7 +202,20 @@ mod tests {
     use lc_input::protocol::HelperStatus;
 
     fn st(status: HelperStatus, active: bool, busy: bool) -> WheelState {
-        WheelState { status, active, error_busy: busy }
+        WheelState { status, active, error_busy: busy, range_deg: None }
+    }
+
+    #[test]
+    fn the_rotation_set_is_a_change_while_driving_only() {
+        let driving = |range_deg| WheelState { range_deg, ..st(HelperStatus::driving("Logitech G29", 1), true, false) };
+        let plain = apply_state(&WheelView::default(), &driving(None));
+        let set = apply_state(&plain, &driving(Some(540)));
+        assert_eq!(set.range_deg, Some(540));
+        assert!(!set.same(&plain), "a new rotation is a new version");
+        assert!(!apply_state(&set, &driving(Some(360))).same(&set));
+        // Not driving: none, whatever the state says
+        let released = apply_state(&set, &WheelState { range_deg: Some(540), ..WheelState::default() });
+        assert_eq!(released.range_deg, None);
     }
 
     #[test]

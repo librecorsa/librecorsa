@@ -2,7 +2,8 @@
 //! `launcher/appapi.go`, `launcher/dataapi.go`): the import folder's list, the converter's jobs, an archive put in the
 //! import folder, the folders, the pages' alive beats, the update, Steam, the data folder, the game's window
 //! ([`crate::window`]: its preferences, opening it again, and quitting from the game); and the desktop app's own:
-//! a file saved in the player's folders, Discord presence, and the wheel's state.
+//! a file saved in the player's folders, Discord presence, the wheel's state, and its force-feedback choices and the
+//! car's rotation ([`crate::ffbprefs`]).
 //!
 //! Only the game's own page, in the window the launcher opened, may call it:
 //!
@@ -33,6 +34,7 @@ use serde_json::{Value, json};
 
 use crate::archives::{ConfinedDir, sniff_archive};
 use crate::datafolder::{DataFolders, PickAnswer};
+use crate::ffbprefs::{CarRange, FfbChange, FfbControl};
 use crate::imports;
 use crate::jobs::{JobError, Jobs};
 use crate::lifetime::{Lifetime, valid_page_id};
@@ -70,6 +72,10 @@ pub const FEATURE_USER_FOLDERS: &str = "user-folders";
 pub const FEATURE_WHEEL: &str = "wheel";
 pub const FEATURE_DROP_INSTALL: &str = "drop-install";
 pub const FEATURE_PRESENCE: &str = "presence";
+/// The force-feedback choices ([`FFB_PATH`]): the 500 Hz playout and matching the car's rotation
+pub const FEATURE_FFB_PLAYOUT: &str = "ffb-playout";
+/// The car's rotation set on the wheel ([`WHEEL_RANGE_PATH`]), where this launcher can set one (macOS, Linux)
+pub const FEATURE_WHEEL_RANGE: &str = "wheel-range";
 /// The name `open-folder` takes for the folder the player's folders are in (`Documents/LibreCorsa`).
 pub const USER_ROOT_FOLDER: &str = "documents";
 /// What the player may be doing, as the page says it to Discord ("off" clears it).
@@ -92,6 +98,8 @@ pub const DATA_CHECK_PATH: &str = "/__launcher/data-folder/check";
 pub const SAVE_FILE_PATH: &str = "/__launcher/save-file";
 pub const PRESENCE_PATH: &str = "/__launcher/presence";
 pub const WHEEL_PATH: &str = "/__launcher/wheel";
+pub const WHEEL_RANGE_PATH: &str = "/__launcher/wheel-range";
+pub const FFB_PATH: &str = "/__launcher/ffb";
 pub const WINDOW_PATH: &str = "/__launcher/window";
 pub const QUIT_PATH: &str = "/__launcher/quit";
 
@@ -111,9 +119,9 @@ pub fn methods(p: &str) -> Option<&'static str> {
 pub fn app_methods(p: &str) -> Option<&'static str> {
     Some(match p {
         OPEN_FOLDER_PATH | ALIVE_PATH | RESTART_PATH | DATA_PICK_PATH | DATA_CHECK_PATH | SAVE_FILE_PATH | PRESENCE_PATH
-        | QUIT_PATH => "POST",
+        | QUIT_PATH | WHEEL_RANGE_PATH => "POST",
         UPDATE_PATH | WHEEL_PATH => "GET",
-        STEAM_PATH | DATA_FOLDER_PATH | WINDOW_PATH => "GET, POST",
+        STEAM_PATH | DATA_FOLDER_PATH | WINDOW_PATH | FFB_PATH => "GET, POST",
         _ => return None,
     })
 }
@@ -157,6 +165,8 @@ pub struct AppApi {
     pub wheel: Option<Arc<WheelWatch>>,
     /// The game's window: its preferences, opening it again, quitting
     pub window: Option<Arc<WindowControl>>,
+    /// The force-feedback choices and the car's rotation
+    pub ffb: Option<Arc<FfbControl>>,
     adding_to_steam: tokio::sync::Mutex<()>,
 }
 
@@ -183,6 +193,7 @@ impl AppApi {
             presence: None,
             wheel: None,
             window: None,
+            ffb: None,
             adding_to_steam: tokio::sync::Mutex::new(()),
         }
     }
@@ -469,6 +480,12 @@ impl LauncherApi {
             }
             if app.presence.is_some() {
                 f.push(FEATURE_PRESENCE);
+            }
+            if let Some(ffb) = &app.ffb {
+                f.push(FEATURE_FFB_PLAYOUT);
+                if ffb.range_supported() {
+                    f.push(FEATURE_WHEEL_RANGE);
+                }
             }
         }
         f
@@ -764,6 +781,7 @@ impl LauncherApi {
                 write_api(StatusCode::OK, &view)
             }
             WINDOW_PATH | QUIT_PATH => Self::serve_window(app, req, p).await,
+            FFB_PATH | WHEEL_RANGE_PATH => Self::serve_ffb(app, req, p).await,
             _ => self.serve_data(app, req, p).await,
         }
     }
@@ -837,6 +855,35 @@ impl LauncherApi {
             let mut v = window.info();
             v["restarting"] = Value::Bool(restart);
             write_api(status, &v)
+        })
+        .await)
+    }
+
+    /// The force-feedback choices (GET, POST [`FFB_PATH`]) and the car's rotation ([`WHEEL_RANGE_PATH`]).
+    async fn serve_ffb(app: &AppApi, req: Request<Body>, p: &str) -> Response {
+        let Some(ffb) = app.ffb.clone() else {
+            return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+        };
+        if p == WHEEL_RANGE_PATH {
+            let b = body!(req, CarRange);
+            let want = match b.request() {
+                Ok(w) => w,
+                Err(m) => return write_api_error(StatusCode::BAD_REQUEST, "body", &m),
+            };
+            // A new rotation lets go of an open wheel (its loop thread is joined): off the async threads
+            return tryr!(blocking(move || {
+                ffb.set_car(want);
+                write_api(StatusCode::OK, &ffb.info())
+            })
+            .await);
+        }
+        if req.method() == Method::GET {
+            return tryr!(blocking(move || write_api(StatusCode::OK, &ffb.info())).await);
+        }
+        let change = body!(req, FfbChange);
+        tryr!(blocking(move || match ffb.update(change) {
+            Ok(()) => write_api(StatusCode::OK, &ffb.info()),
+            Err((code, which, message)) => write_api_error(status(code), which, &message),
         })
         .await)
     }

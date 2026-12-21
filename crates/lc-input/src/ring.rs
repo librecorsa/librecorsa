@@ -1,6 +1,7 @@
 //! The lock-free hand-over from the simulation (or the bridge's page socket) to the real-time force loop: an `rtrb`
 //! single-producer single-consumer ring of [`FfbSample`]s. The producer never blocks (a full ring drops the sample);
-//! the consumer takes everything queued each tick and keeps the newest, with the one-shot flags of all of them.
+//! the consumer takes everything queued each tick and keeps the newest, with the one-shot flags of all of them, or,
+//! with the 500 Hz playout on ([`crate::playout`]), takes them one by one in order ([`FfbConsumer::pop`]).
 
 #![forbid(unsafe_code)]
 
@@ -16,6 +17,9 @@ pub struct FfbSample {
     pub rev_leds: u16,
     /// [`FfbSample::FLAG_TEST`] and the rest
     pub flags: u16,
+    /// The simulation step it came from, when the feeder knows it (the native sidecar does; a page's bridge packet
+    /// doesn't): the playout starts over when the steps stop following on ([`crate::playout`])
+    pub tick: Option<u32>,
 }
 
 impl FfbSample {
@@ -31,7 +35,14 @@ impl FfbSample {
     /// A plain force sample.
     #[must_use]
     pub const fn force(force: f32, kerb: f32, abs: f32) -> Self {
-        Self { force, kerb, abs, rev_leds: 0, flags: 0 }
+        Self { force, kerb, abs, rev_leds: 0, flags: 0, tick: None }
+    }
+
+    /// This sample, from simulation step `tick`.
+    #[must_use]
+    pub const fn at_tick(mut self, tick: u32) -> Self {
+        self.tick = Some(tick);
+        self
     }
 }
 
@@ -78,6 +89,11 @@ impl FfbConsumer {
         })
     }
 
+    /// Takes the oldest queued sample; `None` when the ring is empty.
+    pub fn pop(&mut self) -> Option<FfbSample> {
+        self.0.pop().ok()
+    }
+
     /// True once the producer is gone.
     #[must_use]
     pub fn is_abandoned(&self) -> bool {
@@ -110,5 +126,16 @@ mod tests {
         assert_eq!(c.drain_latest().map(|s| s.force), Some(0.2));
         drop(p);
         assert!(c.is_abandoned());
+    }
+
+    #[test]
+    fn pops_in_order_with_ticks() {
+        let (mut p, mut c) = ffb_ring(4);
+        assert!(p.push(FfbSample::force(0.1, 0.0, 0.0).at_tick(7)));
+        assert!(p.push(FfbSample::force(0.2, 0.0, 0.0).at_tick(8)));
+        assert_eq!(c.pop().map(|s| (s.force, s.tick)), Some((0.1, Some(7))));
+        assert_eq!(c.pop().map(|s| (s.force, s.tick)), Some((0.2, Some(8))));
+        assert_eq!(c.pop(), None);
+        assert_eq!(FfbSample::force(0.3, 0.0, 0.0).tick, None);
     }
 }

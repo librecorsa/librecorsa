@@ -1364,6 +1364,13 @@
     "notNow": "Not now",
     "restartFailed": "Couldn't restart the window: {error}",
     "saveFailed": "Couldn't save: {error}",
+    "ffb": "Force feedback",
+    "ffbNote": "For a wheel whose force feedback the desktop app drives itself (Status says so).",
+    "playout": "500 Hz force feedback",
+    "playoutHint": "Sends the wheel the force of every physics step, 500 times a second, rather than the newest of each frame: finer detail, about one frame later. I'm still testing it, so it starts off.",
+    "matchRotation": "Match the car's steering rotation",
+    "matchRotationHint": "When the car's steering turns less than your wheel, your wheel stops where the car's does, and your own rotation comes back after the drive. Steering stays as quick. Classic Logitech wheels: G25, G27, G29, G923 for PlayStation, Driving Force GT.",
+    "matchRotationNow": "Your wheel is set to the car's {deg}° now.",
     "status": "Status",
     "physics": "Physics",
     "physicsState": {

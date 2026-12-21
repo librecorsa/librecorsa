@@ -1363,6 +1363,13 @@
     "notNow": "Để sau",
     "restartFailed": "Không thể khởi động lại cửa sổ: {error}",
     "saveFailed": "Không thể lưu: {error}",
+    "ffb": "Phản hồi lực",
+    "ffbNote": "Dành cho vô lăng mà ứng dụng máy tính tự điều khiển phản hồi lực (mục Trạng thái cho biết điều này).",
+    "playout": "Phản hồi lực 500 Hz",
+    "playoutHint": "Gửi tới vô lăng lực của mọi bước vật lý, 500 lần mỗi giây, thay vì chỉ lực mới nhất của mỗi khung hình: chi tiết hơn, chậm khoảng một khung hình. Tôi vẫn đang thử nghiệm nên mặc định tắt.",
+    "matchRotation": "Theo góc quay lái của xe",
+    "matchRotationHint": "Khi tay lái của xe quay ít hơn vô lăng của bạn, vô lăng sẽ dừng ở chỗ tay lái xe dừng, và góc quay của riêng bạn được trả lại sau khi lái. Độ nhạy lái vẫn như cũ. Vô lăng Logitech đời cũ: G25, G27, G29, G923 cho PlayStation, Driving Force GT.",
+    "matchRotationNow": "Vô lăng của bạn hiện đặt theo {deg}° của xe.",
     "status": "Tình trạng",
     "physics": "Vật lý",
     "physicsState": {

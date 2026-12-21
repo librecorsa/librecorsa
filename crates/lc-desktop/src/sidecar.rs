@@ -35,8 +35,9 @@
 //! with `autoStep: false` turns auto-step off, and only `step` requests move the world (replays, headless checks).
 //! After each advance or `step` (before the `step`'s ack): POSES (the grid up to its last car), FIELD (the
 //! [`FieldFrame`]), HUD (`backend_mode` NATIVE_SIDECAR), FLUX and FFB (the steps' samples, oldest first). The player's
-//! newest FFB sample of each advance also goes to the wheel ([`crate::wheel`]); a session that ends or sends
-//! `stop {zeroForce:true}` leaves it at zero.
+//! FFB samples of each advance also go to the wheel ([`crate::wheel`], [`Wheel::push_steps`]): the newest, or with the
+//! 500 Hz playout on every one with its simulation step; a session that ends or sends `stop {zeroForce:true}` leaves
+//! it at zero.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,7 +49,6 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use lc_ai::SimWorld;
 use lc_ai::world::SnapshotRing;
-use lc_input::ring::FfbSample;
 use lc_sim::abi::{
     self, ABI_VERSION, CarPoseFrame, FieldCommand, FieldFrame, HudFrame, InputCommand, MAX_GRID_CARS, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES,
     TrackSectorFluxBuffer, WS_FRAME_HEADER_BYTES, WS_FRAME_VERSION, WsFrameKind, backend_mode, pose_flag,
@@ -185,6 +185,8 @@ struct Session {
     /// Sim time asked for and not yet stepped (s)
     carry_s: f64,
     frame: Vec<u8>,
+    /// The player's force samples of the last advance
+    ffb: Vec<f32>,
 }
 
 impl Session {
@@ -202,6 +204,7 @@ impl Session {
             auto_step: true,
             carry_s: 0.0,
             frame: vec![0; WS_FRAME_HEADER_BYTES + size_of::<CarPoseFrame>() * MAX_GRID_CARS],
+            ffb: Vec::with_capacity(abi::FFB_RING_LEN),
         }
     }
 
@@ -527,13 +530,15 @@ impl Session {
         let samples = abi::read_header_ffb_write_idx(&self.image) as usize;
         if samples > 0 {
             self.send_frame(WsFrameKind::Ffb, tick, SAB_FFB_RING_OFFSET, samples * 4, None);
-            let at = SAB_FFB_RING_OFFSET + (samples - 1) * 4;
-            let newest = f32::from_le_bytes([self.image[at], self.image[at + 1], self.image[at + 2], self.image[at + 3]]);
+            let ring = &self.image[SAB_FFB_RING_OFFSET..SAB_FFB_RING_OFFSET + samples * 4];
+            self.ffb.clear();
+            self.ffb.extend(ring.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
             if !self.holds_wheel {
                 self.config.wheel.hold();
                 self.holds_wheel = true;
             }
-            self.config.wheel.push(Feeder::Sidecar, FfbSample::force(newest, 0.0, 0.0));
+            // The samples are the advance's last steps: the newest is step `tick`
+            self.config.wheel.push_steps(Feeder::Sidecar, &self.ffb, tick);
         }
         Ok(tick)
     }

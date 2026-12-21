@@ -50,6 +50,8 @@ pub struct Options {
     pub ffb_port: u16,
     /// Drive no wheel: record the force instead (tests, and checking a setup without one)
     pub dry_run_ffb: bool,
+    /// Play every physics step's force at the wheel's own 2 ms tick; only counts when given (see [`Options::given`])
+    pub ffb_playout: bool,
     /// The options given on the command line, by name (Go's `flag.Visit`)
     pub given: BTreeSet<&'static str>,
 }
@@ -76,6 +78,7 @@ impl Default for Options {
             version: false,
             ffb_port: DEFAULT_FFB_PORT,
             dry_run_ffb: false,
+            ffb_playout: false,
             given: BTreeSet::new(),
         }
     }
@@ -142,6 +145,11 @@ const SPEC: &[(&str, Kind, &str)] = &[
     ("version", Kind::Switch, "print the version and exit"),
     ("ffb-port", Kind::Port { zero_ok: true }, "port of the force feedback relay on 127.0.0.1 (default 18500); 0 turns it off"),
     ("dry-run-ffb", Kind::Switch, "drive no wheel: record the force instead"),
+    (
+        "ffb-playout",
+        Kind::Switch,
+        "play every physics step's force to the wheel at its own 2 ms tick (500 Hz), not the newest of each frame; =false for the old way. Overrides the game's setting for this run",
+    ),
 ];
 
 /// The help text.
@@ -232,6 +240,7 @@ fn set(o: &mut Options, key: &'static str, kind: Kind, value: &str) -> Result<()
                 "webgpu" => &mut o.webgpu,
                 "uncapped-fps" => &mut o.uncapped_fps,
                 "version" => &mut o.version,
+                "ffb-playout" => &mut o.ffb_playout,
                 _ => &mut o.dry_run_ffb,
             };
             *slot = on;
@@ -290,10 +299,20 @@ mod tests {
         for name in ["game", "mods", "import", "converter", "art", "toolchain", "site", "data", "cache"] {
             assert!(run(&[&format!("--{name}=x")]).given(name), "{name}");
         }
-        for name in ["offline", "no-browser", "fullscreen", "no-update", "webgpu", "uncapped-fps", "version", "dry-run-ffb"] {
+        for name in ["offline", "no-browser", "fullscreen", "no-update", "webgpu", "uncapped-fps", "version", "dry-run-ffb", "ffb-playout"] {
             assert!(run(&[&format!("-{name}")]).given(name), "{name}");
         }
         assert_eq!(run(&["--site="]).site, "");
+    }
+
+    #[test]
+    fn the_playout_switch_counts_only_when_given() {
+        let o = run(&[]);
+        assert!(!o.ffb_playout && !o.given("ffb-playout"));
+        let o = run(&["--ffb-playout"]);
+        assert!(o.ffb_playout && o.given("ffb-playout"));
+        let o = run(&["--ffb-playout=false"]);
+        assert!(!o.ffb_playout && o.given("ffb-playout"));
     }
 
     #[test]

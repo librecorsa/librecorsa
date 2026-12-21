@@ -1363,6 +1363,13 @@
     "notNow": "Nanti saja",
     "restartFailed": "Tidak bisa memulai ulang jendela: {error}",
     "saveFailed": "Tidak bisa menyimpan: {error}",
+    "ffb": "Force feedback",
+    "ffbNote": "Untuk setir yang force feedback-nya dijalankan langsung oleh aplikasi desktop (Status menunjukkannya).",
+    "playout": "Force feedback 500 Hz",
+    "playoutHint": "Mengirim gaya dari setiap langkah fisika ke setir, 500 kali per detik, bukan hanya yang terbaru dari tiap frame: detail lebih halus, sekitar satu frame lebih lambat. Saya masih mengujinya, jadi awalnya mati.",
+    "matchRotation": "Samakan rotasi kemudi mobil",
+    "matchRotationHint": "Saat kemudi mobil berputar lebih sedikit dari setirmu, setirmu berhenti di tempat setir mobil berhenti, dan rotasimu sendiri kembali setelah berkendara. Kemudi tetap secepat sebelumnya. Setir Logitech klasik: G25, G27, G29, G923 untuk PlayStation, Driving Force GT.",
+    "matchRotationNow": "Setirmu sekarang diatur ke {deg}° milik mobil.",
     "status": "Status",
     "physics": "Fisika",
     "physicsState": {

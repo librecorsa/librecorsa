@@ -1363,6 +1363,13 @@
     "notNow": "Pas maintenant",
     "restartFailed": "Impossible de redémarrer la fenêtre : {error}",
     "saveFailed": "Impossible d’enregistrer : {error}",
+    "ffb": "Force Feedback",
+    "ffbNote": "Pour un volant dont l’application de bureau pilote elle-même le Force Feedback (le Statut l’indique).",
+    "playout": "Force Feedback à 500 Hz",
+    "playoutHint": "Envoie au volant la force de chaque pas de physique, 500 fois par seconde, au lieu de la plus récente de chaque image : plus de détail, environ une image plus tard. Je le teste encore, il est donc désactivé au départ.",
+    "matchRotation": "Reprendre la rotation de direction de la voiture",
+    "matchRotationHint": "Quand la direction de la voiture tourne moins que votre volant, votre volant s’arrête là où s’arrête celui de la voiture, et votre propre rotation revient après la session. La direction reste aussi directe. Volants Logitech classiques : G25, G27, G29, G923 pour PlayStation, Driving Force GT.",
+    "matchRotationNow": "Votre volant est réglé sur les {deg}° de la voiture.",
     "status": "État",
     "physics": "Physique",
     "physicsState": {

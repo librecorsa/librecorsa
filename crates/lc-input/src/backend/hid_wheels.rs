@@ -11,7 +11,7 @@ use crate::dualsense::{
     self, CommonBlockOptions, DS_FIRMWARE_FEATURE_REPORT_ID, DualSenseOutput, OutputReport, TriggerEffect, Transport,
 };
 use super::logitech_kf::{self, KfEncoder, LossTracker, PacketOutcome};
-use super::{BackendError, DeviceInfo, FfbDevice, lg4ff};
+use super::{BackendError, DeviceInfo, FfbDevice, RangeRequest, lg4ff};
 
 /// One HID connection. Report ids are passed apart from the data, which never carries the id byte; an OS error is
 /// its code (an `IOReturn` on macOS).
@@ -132,7 +132,8 @@ pub fn lg4ff_output_report(descriptor: &[u8]) -> Option<(u8, usize)> {
 }
 
 /// A classic Logitech wheel (G25, G27, DFGT, G29, G923 for PlayStation): centring spring off at open, a constant
-/// force level per change, rev LEDs, and on stop force off, LEDs off and the spring back on.
+/// force level per change, rev LEDs, the rotation when asked ([`Lg4ffWheel::with_range`]), and on stop force off,
+/// LEDs off, the spring back on and the player's rotation back.
 pub struct Lg4ffWheel<L: HidLink> {
     link: L,
     report_id: u8,
@@ -145,6 +146,8 @@ pub struct Lg4ffWheel<L: HidLink> {
     info: DeviceInfo,
     notes: Vec<String>,
     released: bool,
+    /// The rotation set (deg) and the one to put back
+    range: Option<(u16, u16)>,
 }
 
 impl<L: HidLink> Lg4ffWheel<L> {
@@ -165,6 +168,7 @@ impl<L: HidLink> Lg4ffWheel<L> {
             info,
             notes: Vec::new(),
             released: false,
+            range: None,
         };
         for c in lg4ff::autocenter(0) {
             w.send(&c).map_err(|code| {
@@ -172,6 +176,23 @@ impl<L: HidLink> Lg4ffWheel<L> {
             })?;
         }
         Ok(w)
+    }
+
+    /// Sets the rotation `range` asks for (`lg4ff_set_range_g25`, clamped to 40..900°) until the wheel is let go of;
+    /// a refused command is a note, and the wheel keeps its own.
+    #[must_use]
+    pub fn with_range(mut self, range: Option<RangeRequest>) -> Self {
+        if let Some(r) = range {
+            let deg = lg4ff::range_deg(r.deg);
+            match self.send(&lg4ff::range(deg)) {
+                Ok(()) => {
+                    self.range = Some((deg, lg4ff::range_deg(r.restore_deg)));
+                    self.notes.push(format!("Set the {} to {deg}° of rotation for this car", self.info.name));
+                }
+                Err(code) => self.notes.push(format!("The {} refused the rotation command (0x{code:08x}); it keeps its own", self.info.name)),
+            }
+        }
+        self
     }
 
     fn send(&mut self, cmd: &lg4ff::Command) -> Result<(), u32> {
@@ -217,11 +238,18 @@ impl<L: HidLink> FfbDevice for Lg4ffWheel<L> {
         for c in lg4ff::autocenter(0xffff) {
             let _ = self.send(&c);
         }
+        if let Some((_, restore)) = self.range {
+            let _ = self.send(&lg4ff::range(restore));
+        }
         Ok(())
     }
 
     fn info(&self) -> &DeviceInfo {
         &self.info
+    }
+
+    fn range_deg(&self) -> Option<u16> {
+        self.range.map(|(deg, _)| deg)
     }
 
     fn take_notes(&mut self) -> Vec<String> {
@@ -519,6 +547,36 @@ mod tests {
         let mut want = vec![Sent::Out(0, lg4ff::constant_force(0x80).to_vec()), Sent::Out(0, lg4ff::leds(0).to_vec())];
         want.extend(lg4ff::autocenter(0xffff).iter().map(|c| Sent::Out(0, c.to_vec())));
         assert_eq!(link.sent(), want);
+    }
+
+    #[test]
+    fn lg4ff_wheel_sets_the_cars_rotation_and_puts_the_players_back() {
+        let link = Fake::default();
+        let range = Some(RangeRequest { deg: 1080, restore_deg: 540 });
+        let mut w = Lg4ffWheel::open(link.clone(), info("G29"), (0, 7), false).unwrap().with_range(range);
+        assert_eq!(w.range_deg(), Some(900), "clamped to what the wheel takes");
+        assert_eq!(link.sent(), [Sent::Out(0, lg4ff::autocenter(0)[0].to_vec()), Sent::Out(0, lg4ff::range(900).to_vec())]);
+        w.write_force(0.5).unwrap();
+        link.sent();
+        drop(w);
+        // The zero first, then the spring, then the player's rotation
+        let mut want = vec![Sent::Out(0, lg4ff::constant_force(0x80).to_vec())];
+        want.extend(lg4ff::autocenter(0xffff).iter().map(|c| Sent::Out(0, c.to_vec())));
+        want.push(Sent::Out(0, lg4ff::range(540).to_vec()));
+        assert_eq!(link.sent(), want);
+        // No rotation asked: none sent, none put back
+        let link = Fake::default();
+        let w = Lg4ffWheel::open(link.clone(), info("G29"), (0, 7), false).unwrap().with_range(None);
+        assert_eq!(w.range_deg(), None);
+        drop(w);
+        assert!(!link.sent().iter().any(|s| matches!(s, Sent::Out(_, d) if d[..2] == [0xf8, 0x81])));
+        // A refused command leaves the wheel's own
+        let link = Fake::default();
+        let w = Lg4ffWheel::open(link.clone(), info("G29"), (0, 7), false).unwrap();
+        link.fail(Some(0xe000_02c0));
+        let mut w = w.with_range(range);
+        assert_eq!(w.range_deg(), None);
+        assert!(w.take_notes()[0].contains("refused the rotation command"));
     }
 
     #[test]

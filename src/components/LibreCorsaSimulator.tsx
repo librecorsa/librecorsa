@@ -143,6 +143,7 @@ import { useKeyLayout } from "@/lib/input/use-key-layout";
 import {
   autoConfigureWheel,
   browserAxesByUsage,
+  carWheelLockDeg,
   connectedPads,
   DocumentedPedalBinder,
   inputWithWheel,
@@ -4647,6 +4648,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         covered={loadingVisible}
         dropHere={phase === "title" && !settingsOpen && !career.open && !loadingVisible}
         onDropArchive={(file) => setTitleOpenRequest({ panel: "mods", file, seq: Date.now() })}
+        wheelRange={
+          (phase === "loading" || phase === "driving") && settings.device === "wheel" && settings.wheel.steer !== null
+            ? { carLockDeg: carWheelLockDeg(vehicleModel, settings.wheel.steerLockPerCar), playerDeg: settings.wheel.rotationDeg }
+            : null
+        }
       />
 
       {/* Wheel force feedback over WebHID waits for one pairing click: offered on the title and the pause menu (not over
