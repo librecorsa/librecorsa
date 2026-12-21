@@ -3,7 +3,8 @@
 //!
 //! An option takes one dash or two (`-port`, `--port`). A value follows `=` or comes as the next argument
 //! (`--port=47826`, `--port 47826`); a switch takes `=true` / `=false` only after `=`. `--` ends the options. Words
-//! after the options are left alone, as the Go launcher leaves them.
+//! after the options are kept as they are ([`Options::words`]): a `librecorsa://` link the system opens the app with
+//! comes there, after `--` so nothing in it can be read as an option ([`crate::links`]).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -54,6 +55,10 @@ pub struct Options {
     pub ffb_playout: bool,
     /// The options given on the command line, by name (Go's `flag.Visit`)
     pub given: BTreeSet<&'static str>,
+    /// The words after the options (a link the app was opened with), never read as options
+    pub words: Vec<String>,
+    /// How many of the arguments were options: after them come `--`, if given, and [`Options::words`]
+    pub options_end: usize,
 }
 
 impl Default for Options {
@@ -80,6 +85,8 @@ impl Default for Options {
             dry_run_ffb: false,
             ffb_playout: false,
             given: BTreeSet::new(),
+            words: Vec::new(),
+            options_end: 0,
         }
     }
 }
@@ -90,6 +97,13 @@ impl Options {
     pub fn given(&self, name: &str) -> bool {
         self.given.contains(name)
     }
+}
+
+/// `args` without the words after the options: what a launcher started again (an update, a data folder's move) is
+/// given, so a link it was opened with isn't opened a second time.
+#[must_use]
+pub fn options_only<S: Clone>(args: &[S], opts: &Options) -> Vec<S> {
+    args[..opts.options_end.min(args.len())].to_vec()
 }
 
 /// What parsing found.
@@ -174,14 +188,17 @@ pub fn usage() -> String {
 pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Parsed, CliError> {
     let mut o = Options::default();
     let mut i = 0;
+    let mut words_from = args.len();
     while i < args.len() {
         let arg = args[i].as_ref();
         i += 1;
         if arg == "--" {
+            words_from = i;
             break;
         }
         let Some(body) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
             // The first word that isn't an option ends them
+            words_from = i - 1;
             break;
         };
         if body.is_empty() || body.starts_with('-') || body.starts_with('=') {
@@ -211,6 +228,9 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Parsed, CliError> {
         set(&mut o, key, kind, &value)?;
         o.given.insert(key);
     }
+    // Neither `--` nor the word that ended the options is one
+    o.options_end = if words_from > 0 && args.get(words_from - 1).is_some_and(|a| a.as_ref() == "--") { words_from - 1 } else { words_from };
+    o.words = args.get(words_from..).unwrap_or_default().iter().map(|a| a.as_ref().to_owned()).collect();
     Ok(Parsed::Run(Box::new(o)))
 }
 
@@ -335,5 +355,30 @@ mod tests {
         assert!(o.offline && o.port == DEFAULT_PORT);
         let o = run(&["--", "--port=1"]);
         assert_eq!(o.port, DEFAULT_PORT);
+    }
+
+    #[test]
+    fn the_words_after_the_options_are_kept_and_never_read_as_options() {
+        let args = ["--port=50000", "--", "librecorsa://join/K7Q2XD", "--data=/evil"];
+        let o = run(&args);
+        assert_eq!((o.port, o.data.as_str()), (50_000, ""));
+        assert_eq!(o.words, ["librecorsa://join/K7Q2XD", "--data=/evil"]);
+        assert_eq!(options_only(&args, &o), ["--port=50000"]);
+        let args = ["--offline", "librecorsa://join/ABC", "x"];
+        let o = run(&args);
+        assert_eq!((o.words.len(), options_only(&args, &o)), (2, vec!["--offline"]));
+        let o = run(&["--no-browser"]);
+        assert!(o.words.is_empty());
+        assert_eq!(options_only(&["--no-browser"], &o), ["--no-browser"]);
+        let o = run(&[]);
+        assert!(o.words.is_empty() && o.options_end == 0);
+        let o = run(&["--"]);
+        assert!(o.words.is_empty());
+        assert!(options_only(&["--"], &o).is_empty());
+        // A value that looks like a word is the option's
+        let args = ["--data", "librecorsa://join/ABC"];
+        let o = run(&args);
+        assert!(o.words.is_empty() && o.data == "librecorsa://join/ABC");
+        assert_eq!(options_only(&args, &o), args);
     }
 }
