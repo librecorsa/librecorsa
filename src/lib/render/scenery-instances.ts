@@ -36,6 +36,8 @@ const QUADRANT_SPLIT_TILES = 16;
  * one per tile. `?treePool=0` keeps them per tile (checks)
  */
 const POOL_MID_LEVELS = typeof window === "undefined" || new URLSearchParams(window.location.search).get("treePool") !== "0";
+/** Solid scenery (a city's buildings and street furniture) pools its far and middle levels too; `?solidPool=0` keeps them per tile (checks) */
+const POOL_SOLID = typeof window === "undefined" || new URLSearchParams(window.location.search).get("solidPool") !== "0";
 
 const MAIN_CAMERA_LAYERS = new THREE.Layers();
 MAIN_CAMERA_LAYERS.set(DETAIL_LAYER);
@@ -439,7 +441,7 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
       level.obj.traverse((o) => {
         const m = o as THREE.InstancedMesh;
         if (!m.isMesh) return;
-        if (!m.isInstancedMesh || Array.isArray(m.material) || m.layers.mask !== level.obj.layers.mask) {
+        if (!m.isInstancedMesh || Array.isArray(m.material) || m.layers.mask !== level.obj.layers.mask || (!POOL_SOLID && isSolid(m))) {
           eligible = false;
           return;
         }
