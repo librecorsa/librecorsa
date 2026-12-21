@@ -210,6 +210,13 @@ export interface CarElectronicsProfile {
    */
   tcDryRearSlide?: { gain: number; from: number };
   /**
+   * The TC reads the driven axle's signed mean slip instead of the faster wheel's (`AidControlProfile.tcSlipMaxWeight`):
+   * the inside wheel running ahead of the ground and the outside one behind it, as a locked diff makes them through a
+   * tight turn, cancel, and only the axle's own wheelspin counts. For a car whose diff locks hard under power, where the
+   * inside wheel's scrub read as wheelspin and the TC cut the drive out of every hairpin. Absent: the weighted reading
+   */
+  tcAxleMeanSlip?: boolean;
+  /**
    * TC1 slip target tightening with the steering: × 1 − (1 − `floor`)·min(1, rim angle / `fullAtRimDeg`), so the more
    * lock the driver holds the less wheelspin the control lets through (a 963's TC reads the steering), held over the
    * lateral tightening's floor. Absent: no steering term
@@ -3807,7 +3814,10 @@ export class F12026CarSim implements SimulatorCar {
       const lowSpeed = speed < TC_BLEND_MS;
       const wheelSlip = (i: number) =>
         lowSpeed ? Math.max(0, W[i].omega * W[i].rollingRadius - W[i].vx) / TC_BLEND_MS : Math.max(0, W[i].slipRatio);
+      const signedWheelSlip = (i: number) =>
+        lowSpeed ? (W[i].omega * W[i].rollingRadius - W[i].vx) / TC_BLEND_MS : W[i].slipRatio;
       const axleSlip = (l: number, r: number) => {
+        if (elec.tcAxleMeanSlip) return Math.max(0, 0.5 * (signedWheelSlip(l) + signedWheelSlip(r)));
         const kL = wheelSlip(l);
         const kR = wheelSlip(r);
         return ctl.tcSlipMaxWeight * Math.max(kL, kR) + ctl.tcSlipMeanWeight * (0.5 * (kL + kR));
