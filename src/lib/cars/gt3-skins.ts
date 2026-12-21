@@ -23,6 +23,8 @@ export const AMG_GT3_SKINS: readonly CarSkin[] = [
     name: "#3 Verstappen Racing 24HN",
     swatch: ["#0d1c45", "#dc143c", "#f6c915"],
     atlas: amgAtlas("verstappen_3"),
+    // Its wing's AMG logo is drawn in the wing's own panel, so the boot lid below the wing stays navy
+    wingPanel: true,
   },
   {
     id: "amg_mamba_48",

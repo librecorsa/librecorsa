@@ -9,7 +9,8 @@ read correctly as stored. Each side kept a different half of its plate: Ru its r
 The whole plate is spliced in Ru's frame band by band (header, digits, sponsor strip), each band at its own pair of
 columns, missing letters redrawn where the config says (`draw`), and put on both sides; with `plateAtMirror` the left
 side's copy goes where the right side's plate is, mirrored across the car. The left door behind the plate takes the
-right side's graphics, mirrored (`polyFillL`), so its two halves match.
+right side's graphics, mirrored (`polyFillL`), so its two halves match. With `wingPanel`, the rear wing's art moves to the
+wing's own panel and the boot lid below it takes its paint (see the step at the end).
 """
 
 import sys, json, numpy as np, cv2
@@ -99,5 +100,25 @@ for _ in range(2):
                 similar += (np.abs(pad[1 + dy:1 + dy + Hh, 1 + dx:1 + dx + Ww] - img).sum(-1) < 60)
     med = cv2.medianBlur(img.astype(np.uint8), 3).astype(np.int16)
     img[similar <= 2] = med[similar <= 2]
+
+# The rear wing in its own panel (`wingPanel`, for a skin with `wingPanel: true` in src/lib/cars/gt3-skins.ts): the top
+# panel paints the wing and the boot lid below it from the same texels, so the wing's art is copied, as stored, into the
+# profile's wing panel (`PROCEDURAL_BODY_PROFILES["amg-gt3"].wingPanel` in src/lib/render/ported-procedural-livery.ts:
+# across, the top panel's v; down, min z to wingRearZ), with a gutter of its edge pixels, and the boot gets its paint
+wp = cfg.get('wingPanel')
+if wp:
+    px, py, pw, ph = wp['panel']; g = wp['gutter']; pad = 2
+    minZ, maxZ, wingRearZ = wp['minZ'], wp['maxZ'], wp['wingRearZ']
+    topW, topH = 2048, 832
+    yy, xx = np.mgrid[py - g:py + ph + g, px - g:px + pw + g].astype(np.float64)
+    b = np.clip((xx + 0.5 - px - pad) / (pw - 2 * pad), 0, 1)
+    a = np.clip((yy + 0.5 - py - pad) / (ph - 2 * pad), 0, 1)
+    u = a * (wingRearZ - minZ) / (maxZ - minZ)
+    srcX = pad + u * (topW - 2 * pad) - 0.5
+    srcY = pad + b * (topH - 2 * pad) - 0.5
+    art = sample(img.astype(np.uint8), srcX, srcY)
+    img[py - g:py + ph + g, px - g:px + pw + g] = art
+    x0, y0, x1, y1 = wp['boot']['rect']
+    img[y0:y1, x0:x1] = wp['boot']['colour'][::-1]
 cv2.imwrite(out_path, img.astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 90])
 print('→', out_path)
