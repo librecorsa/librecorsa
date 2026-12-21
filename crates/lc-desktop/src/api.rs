@@ -1,6 +1,7 @@
 //! The launcher's API under `/__launcher/`, for the game's Mods panel and settings (`launcher/api.go`,
 //! `launcher/appapi.go`, `launcher/dataapi.go`): the import folder's list, the converter's jobs, an archive put in the
-//! import folder, the folders, the pages' alive beats, the update, Steam and the data folder.
+//! import folder, the folders, the pages' alive beats, the update, Steam and the data folder; and the desktop app's own:
+//! a file saved in the player's folders, Discord presence, and the wheel's state.
 //!
 //! Only the game's own page, in the window the launcher opened, may call it:
 //!
@@ -35,13 +36,18 @@ use crate::imports;
 use crate::jobs::{JobError, Jobs};
 use crate::lifetime::{Lifetime, valid_page_id};
 use crate::session::Session;
+use crate::presence::{Activity, Presence};
 use crate::steam::Steam;
 use crate::update::Updater;
+use crate::userfolders::{PlayerFolder, SaveError, UserFolders};
+use crate::wheelwatch::WheelWatch;
 
 /// The header every call carries, with the value `1`.
 pub const API_HEADER: &str = "x-librecorsa-launcher";
 /// The header carrying an uploaded archive's file name, URI-encoded (a header holds ASCII only).
 pub const UPLOAD_NAME_HEADER: &str = "x-librecorsa-file";
+/// The header naming the player's folder a saved file goes in ([`PlayerFolder::key`]).
+pub const FOLDER_HEADER: &str = "x-librecorsa-folder";
 /// The largest archive put in the import folder.
 pub const MAX_UPLOAD_BYTES: u64 = 32 << 30;
 /// The largest JSON body a call takes.
@@ -52,6 +58,18 @@ pub const LIST_WAIT: Duration = Duration::from_secs(2);
 
 /// What this API does beyond what the first launchers did, as the imports list says (`apiFeatures`).
 pub const FEATURES: [&str; 4] = ["items", "upload", "lines", "test"];
+/// The desktop app's own features, each listed ([`LauncherApi::features`]) only when this launcher has it: a file
+/// saved in the player's folders, those folders opened (a file shown in its folder), the wheel's state, an archive
+/// dropped on the window, and Discord presence (only in a build with a Discord application id).
+pub const FEATURE_SAVE_FILE: &str = "save-file";
+pub const FEATURE_USER_FOLDERS: &str = "user-folders";
+pub const FEATURE_WHEEL: &str = "wheel";
+pub const FEATURE_DROP_INSTALL: &str = "drop-install";
+pub const FEATURE_PRESENCE: &str = "presence";
+/// The name `open-folder` takes for the folder the player's folders are in (`Documents/LibreCorsa`).
+pub const USER_ROOT_FOLDER: &str = "documents";
+/// What the player may be doing, as the page says it to Discord ("off" clears it).
+pub const PRESENCE_ACTIVITIES: [&str; 11] = ["off", "menu", "garage", "practice", "hotlap", "qualifying", "race", "online", "career", "replay", "spectating"];
 
 pub const IMPORTS_PATH: &str = "/__launcher/imports";
 pub const CONVERT_PATH: &str = "/__launcher/convert";
@@ -67,6 +85,9 @@ pub const STEAM_PATH: &str = "/__launcher/steam";
 pub const DATA_FOLDER_PATH: &str = "/__launcher/data-folder";
 pub const DATA_PICK_PATH: &str = "/__launcher/data-folder/pick";
 pub const DATA_CHECK_PATH: &str = "/__launcher/data-folder/check";
+pub const SAVE_FILE_PATH: &str = "/__launcher/save-file";
+pub const PRESENCE_PATH: &str = "/__launcher/presence";
+pub const WHEEL_PATH: &str = "/__launcher/wheel";
 
 /// The methods each path takes: the import folder's, then the app's.
 #[must_use]
@@ -83,8 +104,8 @@ pub fn methods(p: &str) -> Option<&'static str> {
 #[must_use]
 pub fn app_methods(p: &str) -> Option<&'static str> {
     Some(match p {
-        OPEN_FOLDER_PATH | ALIVE_PATH | RESTART_PATH | DATA_PICK_PATH | DATA_CHECK_PATH => "POST",
-        UPDATE_PATH => "GET",
+        OPEN_FOLDER_PATH | ALIVE_PATH | RESTART_PATH | DATA_PICK_PATH | DATA_CHECK_PATH | SAVE_FILE_PATH | PRESENCE_PATH => "POST",
+        UPDATE_PATH | WHEEL_PATH => "GET",
         STEAM_PATH | DATA_FOLDER_PATH => "GET, POST",
         _ => return None,
     })
@@ -100,6 +121,8 @@ pub fn is_api_path(p: &str) -> bool {
 pub type BusyFn = Arc<dyn Fn() -> bool + Send + Sync>;
 /// Opens a folder in the system's file manager.
 pub type OpenFn = Arc<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
+/// Shows a file selected in the system's file manager.
+pub type RevealFn = Arc<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
 
 /// The API for the app around the game (`appAPI`). Each part is optional, as a server in a test has none.
 pub struct AppApi {
@@ -117,6 +140,14 @@ pub struct AppApi {
     pub steam: Option<Arc<Steam>>,
     /// The data folder
     pub data: Option<Arc<DataFolders>>,
+    /// The player's own folders (screenshots, replays, setups, results, telemetry)
+    pub user: Option<Arc<UserFolders>>,
+    /// Shows a saved file in its folder (a field so the tests can see what is shown)
+    pub reveal: RevealFn,
+    /// Discord presence, in a build with a Discord application id
+    pub presence: Option<Arc<Presence>>,
+    /// The wheel, as the page's notices need it
+    pub wheel: Option<Arc<WheelWatch>>,
     adding_to_steam: tokio::sync::Mutex<()>,
 }
 
@@ -138,6 +169,10 @@ impl AppApi {
             open: Arc::new(|d: &Path| crate::folderpicker::open_folder(&d.to_string_lossy())),
             steam: None,
             data: None,
+            user: None,
+            reveal: Arc::new(crate::userfolders::reveal_file),
+            presence: None,
+            wheel: None,
             adding_to_steam: tokio::sync::Mutex::new(()),
         }
     }
@@ -279,6 +314,23 @@ struct ToolchainBody {
 struct FolderBody {
     #[serde(default)]
     folder: String,
+    /// A file in one of the player's folders, shown selected (the folders of a launcher with "user-folders")
+    #[serde(default)]
+    file: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct PresenceBody {
+    #[serde(default)]
+    activity: String,
+    #[serde(default)]
+    details: String,
+    #[serde(default)]
+    state: String,
+    /// When the session started, Unix ms
+    #[serde(default)]
+    started_at: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -389,6 +441,25 @@ impl LauncherApi {
         Self { session, import_dir, mods_dir, jobs, app, uploading: tokio::sync::Mutex::new(()) }
     }
 
+    /// What this launcher's API does beyond the first launchers': [`FEATURES`], and the desktop app's features it has.
+    #[must_use]
+    pub fn features(&self) -> Vec<&'static str> {
+        let mut f = FEATURES.to_vec();
+        if let Some(app) = &self.app {
+            f.push(FEATURE_DROP_INSTALL);
+            if app.user.is_some() {
+                f.extend([FEATURE_SAVE_FILE, FEATURE_USER_FOLDERS]);
+            }
+            if app.wheel.is_some() {
+                f.push(FEATURE_WHEEL);
+            }
+            if app.presence.is_some() {
+                f.push(FEATURE_PRESENCE);
+            }
+        }
+        f
+    }
+
     /// Answers a call to `p`, one of [`is_api_path`]'s.
     pub async fn serve(self: Arc<Self>, req: Request<Body>, p: &str) -> Response {
         let mut res = self.answer(req, p).await;
@@ -455,6 +526,7 @@ impl LauncherApi {
     async fn serve_imports(&self) -> Response {
         let (jobs, dir) = (Arc::clone(&self.jobs), self.import_dir.clone());
         let mods_dir = self.mods_dir.clone();
+        let features = self.features();
         tryr!(
             blocking(move || {
                 let (importers, converter) = match jobs.converter() {
@@ -467,7 +539,7 @@ impl LauncherApi {
                 write_api(
                     StatusCode::OK,
                     &json!({
-                        "features": FEATURES,
+                        "features": features,
                         "importDir": dir,
                         "modsDir": mods_dir,
                         "converter": converter,
@@ -606,7 +678,7 @@ impl LauncherApi {
             OPEN_FOLDER_PATH => {
                 let b = body!(req, FolderBody);
                 let Some(dir) = app.folders.get(&b.folder).cloned() else {
-                    return write_api_error(StatusCode::BAD_REQUEST, "bad-folder", "no such folder");
+                    return self.open_user_folder(app, b).await;
                 };
                 let open = Arc::clone(&app.open);
                 let d = dir.clone();
@@ -641,7 +713,76 @@ impl LauncherApi {
                 write_api(StatusCode::ACCEPTED, &json!({"restarting": true}))
             }
             STEAM_PATH => self.serve_steam(app, req).await,
+            SAVE_FILE_PATH => serve_save_file(app, req).await,
+            PRESENCE_PATH => {
+                let Some(presence) = app.presence.as_ref() else {
+                    return write_api_error(StatusCode::NOT_FOUND, "not-found", "Discord presence is off in this build");
+                };
+                let b = body!(req, PresenceBody);
+                if !PRESENCE_ACTIVITIES.contains(&b.activity.as_str()) {
+                    return write_api_error(StatusCode::BAD_REQUEST, "body", "activity is not one the launcher knows");
+                }
+                if b.activity == "off" {
+                    presence.set(None);
+                } else {
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+                    presence.set(Some(Activity::new(&b.details, &b.state, b.started_at, now)));
+                }
+                StatusCode::NO_CONTENT.into_response()
+            }
+            WHEEL_PATH => {
+                let Some(wheel) = app.wheel.as_ref() else {
+                    return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+                };
+                // `?after=<version>&wait=<s>`: waits up to that long for another version (a long poll)
+                let (mut after, mut wait) = (None, 0u64);
+                for (k, v) in req.uri().query().unwrap_or_default().split('&').filter_map(|kv| kv.split_once('=')) {
+                    match k {
+                        "after" => after = v.parse::<u64>().ok(),
+                        "wait" => wait = v.parse::<u64>().unwrap_or(0),
+                        _ => {}
+                    }
+                }
+                let view = match after {
+                    Some(a) if wait > 0 => wheel.view_after(a, Duration::from_secs(wait)).await,
+                    _ => wheel.view(),
+                };
+                write_api(StatusCode::OK, &view)
+            }
             _ => self.serve_data(app, req, p).await,
+        }
+    }
+
+    /// Opens one of the player's folders (`documents` for the one they are in), or shows a file in it selected.
+    async fn open_user_folder(&self, app: &AppApi, b: FolderBody) -> Response {
+        let Some(user) = app.user.clone() else {
+            return write_api_error(StatusCode::BAD_REQUEST, "bad-folder", "no such folder");
+        };
+        let kind = PlayerFolder::from_key(&b.folder);
+        if kind.is_none() && b.folder != USER_ROOT_FOLDER {
+            return write_api_error(StatusCode::BAD_REQUEST, "bad-folder", "no such folder");
+        }
+        let (open, reveal) = (Arc::clone(&app.open), Arc::clone(&app.reveal));
+        let done = tryr!(
+            blocking(move || -> std::io::Result<Value> {
+                let Some(kind) = kind else {
+                    let dir = user.ensure_root()?;
+                    open(&dir)?;
+                    return Ok(json!({"opened": dir}));
+                };
+                if let Some(file) = (!b.file.is_empty()).then(|| user.file_in(kind, &b.file)).flatten() {
+                    reveal(&file)?;
+                    return Ok(json!({"opened": file.parent(), "revealed": file}));
+                }
+                let dir = user.ensure(kind)?;
+                open(&dir)?;
+                Ok(json!({"opened": dir}))
+            })
+            .await
+        );
+        match done {
+            Ok(v) => write_api(StatusCode::OK, &v),
+            Err(e) => write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "open-failed", &e.to_string()),
         }
     }
 
@@ -706,6 +847,96 @@ impl LauncherApi {
     }
 }
 
+/// A piece of a saved file for its writer: data, or the end of a body that arrived whole.
+enum Piece {
+    Data(axum::body::Bytes),
+    End,
+}
+
+/// Saves the body as a new file in one of the player's folders (`x-librecorsa-folder`), under the name
+/// `x-librecorsa-file` asks for (URI-encoded), made safe and never over another file ([`UserFolders::create_new`]).
+/// The body is written as it arrives, up to the folder's size; a body that doesn't arrive whole leaves nothing.
+async fn serve_save_file(app: &AppApi, req: Request<Body>) -> Response {
+    let Some(user) = app.user.clone() else {
+        return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+    };
+    // Read out first: the request's body isn't Sync, so nothing may borrow the request across an await
+    let [media, folder, raw_name, length] = [header::CONTENT_TYPE.as_str(), FOLDER_HEADER, UPLOAD_NAME_HEADER, header::CONTENT_LENGTH.as_str()]
+        .map(|k| req.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned());
+    if !media.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("application/octet-stream") {
+        return write_api_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content-type", "the body must be application/octet-stream");
+    }
+    let Some(kind) = PlayerFolder::from_key(&folder) else {
+        return write_api_error(StatusCode::BAD_REQUEST, "bad-folder", "no such folder");
+    };
+    let name = crate::server::percent_decode(&raw_name).unwrap_or_default();
+    let too_big = || write_api_error(StatusCode::PAYLOAD_TOO_LARGE, "too-big", &SaveError::TooBig.to_string());
+    if length.trim().parse::<u64>().is_ok_and(|n| n > kind.max_bytes()) {
+        return too_big();
+    }
+    let created = tryr!(blocking(move || user.create_new(kind, &name)).await);
+    let new = match created {
+        Ok(n) => n,
+        Err(e @ SaveError::BadName) => return write_api_error(StatusCode::BAD_REQUEST, e.code(), &e.to_string()),
+        Err(e) => return write_api_error(StatusCode::INTERNAL_SERVER_ERROR, e.code(), &e.to_string()),
+    };
+    let (file, path, saved_name) = (new.file, new.path.clone(), new.name.clone());
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Piece>(16);
+    // The writer removes the file unless the whole body reached it: also when this handler is dropped mid-way, which
+    // drops the sender before its end
+    let writer = std::thread::spawn(move || -> std::io::Result<()> {
+        let written = (move || -> std::io::Result<()> {
+            let mut f = std::io::BufWriter::with_capacity(1 << 20, file);
+            for piece in rx {
+                match piece {
+                    Piece::Data(b) => f.write_all(&b)?,
+                    Piece::End => return f.into_inner().map_err(std::io::IntoInnerError::into_error)?.sync_all(),
+                }
+            }
+            Err(std::io::Error::other("the file didn't arrive whole"))
+        })();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&path);
+        }
+        written
+    });
+    let mut body = req.into_body().into_data_stream();
+    let mut total = 0u64;
+    let mut failure: Option<Response> = None;
+    loop {
+        match futures_util::StreamExt::next(&mut body).await {
+            None => {
+                let _ = tx.send(Piece::End);
+                break;
+            }
+            Some(Ok(chunk)) => {
+                total += chunk.len() as u64;
+                if total > kind.max_bytes() {
+                    failure = Some(too_big());
+                    break;
+                }
+                if tx.send(Piece::Data(chunk)).is_err() {
+                    failure = Some(write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "write", "the file couldn't be written"));
+                    break;
+                }
+            }
+            Some(Err(e)) => {
+                failure = Some(write_api_error(StatusCode::BAD_REQUEST, "write", &format!("the file didn't arrive whole: {e}")));
+                break;
+            }
+        }
+    }
+    drop(tx);
+    let written = tryr!(blocking(move || writer.join().unwrap_or_else(|_| Err(std::io::Error::other("the writer stopped")))).await);
+    if let Some(r) = failure {
+        return r;
+    }
+    match written {
+        Ok(()) => write_api(StatusCode::CREATED, &json!({"folder": kind.key(), "name": saved_name, "path": new.path, "dir": new.path.parent()})),
+        Err(e) => write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "write", &e.to_string()),
+    }
+}
+
 /// Answers a request that started a job (202 with its status) or couldn't (`answerStart`).
 fn answer_start(r: Result<crate::jobs::JobStatus, JobError>) -> Response {
     match r {
@@ -720,8 +951,9 @@ fn answer_start(r: Result<crate::jobs::JobStatus, JobError>) -> Response {
 /// The identity's extra fields for a launcher with the API: the Mods panel offers conversion only from a launcher
 /// that has the import folder, and only in the window that holds its session.
 #[must_use]
-pub fn identity_fields(api: &LauncherApi, headers: &HeaderMap) -> [(&'static str, Value); 2] {
-    [("imports", Value::Bool(true)), ("session", Value::Bool(api.session.valid(headers)))]
+pub fn identity_fields(api: &LauncherApi, headers: &HeaderMap) -> [(&'static str, Value); 3] {
+    // The features here too, so the page knows them from the identity it reads once, without listing the import folder
+    [("imports", Value::Bool(true)), ("session", Value::Bool(api.session.valid(headers))), ("features", json!(api.features()))]
 }
 
 #[cfg(test)]
@@ -738,6 +970,7 @@ mod tests {
         assert_eq!(methods(CONVERT_PATH), Some("GET, POST"));
         assert_eq!(methods(STEAM_PATH), Some("GET, POST"));
         assert_eq!(methods(ALIVE_PATH), Some("POST"));
+        assert_eq!((methods(SAVE_FILE_PATH), methods(PRESENCE_PATH), methods(WHEEL_PATH)), (Some("POST"), Some("POST"), Some("GET")));
         assert_eq!(methods("/__launcher/nope"), None);
         assert!(is_api_path(DATA_CHECK_PATH));
         assert!(!is_api_path("/__launcher"));

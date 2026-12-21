@@ -22,13 +22,16 @@ use lc_desktop::lifetime::{self, Lifetime};
 use lc_desktop::mirror::{self, MirrorConfig, SiteCache};
 use lc_desktop::mods::{self, ModsFolder};
 use lc_desktop::paths::{self, DataError, DataSource};
+use lc_desktop::presence::{self, Presence, PresenceConfig};
 use lc_desktop::server::{self, ServerConfig, Services, Site};
 use lc_desktop::session::Session;
 use lc_desktop::sidecar::{self, SidecarConfig};
 use lc_desktop::steam::{Os, Steam};
 use lc_desktop::toolchain::Toolchain;
 use lc_desktop::update::{self, Handoff, Updater, UpdaterConfig};
+use lc_desktop::userfolders::UserFolders;
 use lc_desktop::wheel::{Wheel, WheelSource};
+use lc_desktop::wheelwatch::{self, WheelWatch};
 use lc_desktop::{RELEASE_VERSION, folderpicker, imports};
 
 /// How long the browser has to end before its data moves.
@@ -317,6 +320,21 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         d.profile = Box::new(move || p.lock().map(|s| s.clone()).unwrap_or_default());
         Arc::new(d)
     };
+    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|line: &str| println!("{line}"));
+    let source = if opts.dry_run_ffb { WheelSource::DryRun(Arc::default()) } else { WheelSource::Native };
+    let wheel = {
+        let log = Arc::clone(&log);
+        Wheel::new(source.clone(), move |l| log(l))
+    };
+    wheel.spawn_poller();
+    // The wheel for the page's notices (plugged in or out, another app has it), menus included
+    let wheel_watch = WheelWatch::start(&wheel, Some(wheelwatch::enumerator(&source)), wheelwatch::ENUMERATE_EVERY);
+    // Discord presence, in a build with a Discord application id
+    let presence = presence::client_id().map(|id| {
+        let log = Arc::clone(&log);
+        Presence::start(PresenceConfig::new(id), move |l| log(l))
+    });
+    let user_folders = Arc::new(UserFolders::for_player(&data_root));
     let mut app = AppApi::new(BTreeMap::from([
         ("mods".to_owned(), mods_dir.clone()),
         ("import".to_owned(), import_dir.clone()),
@@ -330,15 +348,11 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     });
     app.steam = Some(Arc::new(Steam::new(Os::host(), &exe.to_string_lossy(), Some(art_dir.clone()), clone)));
     app.data = Some(Arc::clone(&data));
+    app.user = Some(Arc::clone(&user_folders));
+    app.wheel = Some(Arc::clone(&wheel_watch));
+    app.presence = presence.clone();
     let api = Arc::new(LauncherApi::new(Arc::clone(&session), import_dir.clone(), Arc::clone(&jobs), Some(app)));
 
-    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|line: &str| println!("{line}"));
-    let source = if opts.dry_run_ffb { WheelSource::DryRun(Arc::default()) } else { WheelSource::Native };
-    let wheel = {
-        let log = Arc::clone(&log);
-        Wheel::new(source, move |l| log(l))
-    };
-    wheel.spawn_poller();
     let relay_up = Arc::new(AtomicBool::new(false));
     let relay = start_relay(&opts, &wheel, &log, &relay_up);
 
@@ -380,13 +394,15 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     let open_url = session.open_url(&origin);
     let shown = if opts.no_browser { format!("{open_url}\n        (once; then {play_url})") } else { play_url.clone() };
     println!(
-        "LibreCorsa {RELEASE_VERSION}\n  site: {site_note}\n  game: {}\n  data: {} ({})\n  mods: {}\n  import: {}\n  converter: {conv_note}\n  art: {art_note}\n  sim: ws://127.0.0.1:{}/sim (native, all cars at 2 kHz)\n  open: {shown}",
+        "LibreCorsa {RELEASE_VERSION}\n  site: {site_note}\n  game: {}\n  data: {} ({})\n  mods: {}\n  import: {}\n  files: {}\n  converter: {conv_note}\n  art: {art_note}\n  sim: ws://127.0.0.1:{}/sim (native, all cars at 2 kHz)\n  discord: {}\n  open: {shown}",
         game_dir.display(),
         data_root.display(),
         datafolder::source_name(data_from),
         mods_dir.display(),
         import_dir.display(),
-        opts.port
+        user_folders.root().display(),
+        opts.port,
+        if presence.is_some() { "on" } else { "off (no Discord application id in this build)" }
     );
 
     let browser_proc: Arc<Mutex<Option<BrowserProcess>>> = Arc::new(Mutex::new(None));
@@ -430,7 +446,13 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     // update starts
     wheel.shutdown();
     relay.store(true, Ordering::SeqCst);
+    // The pages' waits on the wheel end now, so the server can stop
+    wheel_watch.close();
     let _ = quit_tx.send(true);
+    if let Some(p) = &presence {
+        // Discord stops showing LibreCorsa
+        p.shutdown(Duration::from_secs(1)).await;
+    }
     let _ = tokio::time::timeout(Duration::from_secs(3), &mut served).await;
     jobs.close();
     mods_folder.close();
