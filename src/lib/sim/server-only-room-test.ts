@@ -471,12 +471,13 @@ async function main() {
   const quiet = await measure(1000, [A], true);
   check('and the host goes silent too', quiet.text === 0 && quiet.states === 0, rate(quiet, 1));
   hibernate(code);
-  hostStates = [];
-  const binToE0 = traffic.binaryToGuests;
-  // The page is free again: what waited comes in first
+  const opened0 = opened.length;
+  // The page is free again: what waited comes in first (from before the host fell silent); only what comes after counts
   const waited = eSocket.held;
   eSocket.held = null;
   for (const m of waited) eSocket.deliver(m);
+  hostStates = [];
+  const binToE0 = traffic.binaryToGuests;
   const backT0 = performance.now();
   let backMs = -1;
   while (performance.now() - backT0 < 5000 && backMs < 0) {
@@ -487,6 +488,7 @@ async function main() {
   }
   check('the guest speaks again: back in the host\'s lobby, and the host\'s car reaches it again', backMs >= 0 && backMs <= 500, `${Math.round(backMs)} ms`);
   check("the host's first car state after this silence carries its slow fields too", hostStates[0] !== undefined && decodeState(hostStates[0], new StateInfoMemory()).ok);
+  check('on the same socket: the guest never left or reconnected', E.status.mode === 'room_guest' && E.status.state === 'connected' && opened.length === opened0, `${E.status.mode} ${E.status.state} · ${opened.length - opened0} new sockets`);
   const eBack = E.update(performance.now(), null).find((c) => c.peerId === A.localPeerId);
   check("and the guest has the host's car, with its code, car and circuit", eBack !== undefined && eBack.driverCode === 'ABC' && eBack.vehicle === 'lc26' && eBack.trackId === 'test_pad', eBack ? `${eBack.driverCode} ${eBack.vehicle}` : 'none');
   hostStates = null;
