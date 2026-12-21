@@ -56,3 +56,16 @@
 # The KTX2 transcoder (src/lib/render/ktx2.ts), which runs in a worker of the isolated page (COEP from /*, once)
 /basis/*
   Cross-Origin-Resource-Policy: same-origin
+
+# discord.librecorsa.org, the Discord Activity's host (cloudflare/activity-origin.js): the same build and the same /api,
+# shown in Discord's frame on https://1574463884960600114.discordsays.com. Its pages carry no X-Frame-Options, and their
+# frame-ancestors names Discord's client pages and the Activity's own origin: DISCORD_CLIENT_ORIGINS in
+# src/lib/discord/activity.ts plus that origin (cloudflare/activity-host-test.ts checks this line matches). COOP and
+# COEP stay from /*. Last on purpose: it detaches what /* set (and / and /play detached already), then sets its own, so
+# every page here has one frame-ancestors and never 'self' alone. noindex: librecorsa.org is the site to find. The
+# Worker gives what it answers on this host the same headers (cloudflare/activity-host.js)
+https://discord.librecorsa.org/*
+  ! Content-Security-Policy
+  ! X-Frame-Options
+  Content-Security-Policy: frame-ancestors https://discord.com https://ptb.discord.com https://canary.discord.com https://discordapp.com https://ptb.discordapp.com https://canary.discordapp.com https://pax.discord.com https://1574463884960600114.discordsays.com
+  X-Robots-Tag: noindex
