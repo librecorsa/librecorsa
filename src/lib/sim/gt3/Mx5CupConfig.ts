@@ -839,4 +839,8 @@ export const MX5_CUP_ELECTRONICS = {
   tcMinSpeedKmh: 35,
   tcLateralTightening: { gain: 0.055, exponent: 1.3, floor: 0.5 },
   tcDryRearSlide: { gain: 1.0, from: 0.65 },
+  // The ramp diff locks at 0.85 x the torque under power: through a tight turn it drives the inside rear ahead of the
+  // ground and the outside one behind it. Read on the faster wheel, that scrub was wheelspin to the TC, which cut the
+  // drive out of every hairpin (0-50 km/h on a 0.3 steer: 8.0 s on TC 5, 4.3 s off); on the axle's mean it is not
+  tcAxleMeanSlip: true,
 };

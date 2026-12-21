@@ -27,6 +27,8 @@ import { buildDoubleWishboneHardpoints, solveCornerKinematics3D } from '../../sr
 import { GGV_TABLES } from '../../src/lib/sim/ai/ggv';
 import { plannedMu } from '../../src/lib/sim/speed-profile';
 import { CARS } from '../../src/lib/cars/car-registry';
+import { createVehicleSim } from '../../src/lib/cars/vehicle-models';
+import { VEHICLE_MODEL_IDS } from '../../src/types/f1';
 import { createFlatTestTrack } from '../lib/flat-track';
 import { steadyRamp } from '../lib/handling-tests';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
@@ -316,6 +318,12 @@ console.log("\n== Fuel and aids from the car's data");
   const abs = E.absLevels[12 - P.absLevel];
   check("Pro has no TC, its ABS the loosest level at or under the data's", P.tcLevel === 0 && abs === Math.max(...E.absLevels.filter((x) => x <= E.absDefault)),
     `TC ${P.tcLevel}, ABS ${fmt(abs * 100, 1)} % (data ${fmt(E.absDefault * 100, 1)} %)`);
+  // The TC's axle-mean reading (`tcAxleMeanSlip`) is this car's alone: every other car's TC reads as it did
+  const axleMean = VEHICLE_MODEL_IDS.filter(
+    (id) => (createVehicleSim(id, pad, null) as F12026CarSim).profile.electronics?.tcAxleMeanSlip === true,
+  );
+  check("the TC reads the axle's mean slip on this car, and on no other", axleMean.length === 1 && axleMean[0] === 'mx5-cup',
+    `${axleMean.join(', ') || 'none'} of ${VEHICLE_MODEL_IDS.length} cars`);
 }
 
 console.log('\n== Gear changes');
