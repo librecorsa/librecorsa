@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "Kamera",
         "interface": "Arayüz",
+        "desktop": "Masaüstü uygulaması",
         "screens": "Ekranlar"
       },
       "audio": {
@@ -1327,6 +1328,58 @@
       "extraTitle": "TinyPedal · Telemetri ve şasi",
       "extraDescription": "G kuvveti, lastik basınçları, tekerlek yükü, süspansiyon, hibrit güç ve pit stoplar için isteğe bağlı mühendislik bileşenleri."
     }
+  },
+  "desktop": {
+    "window": "Pencere",
+    "windowNote": "Masaüstü uygulamasının penceresini nasıl açtığı. Değişiklikler pencere bir sonraki açıldığında geçerli olur.",
+    "mode": "Pencere modu",
+    "modeHint": "Tam ekran, tüm ekranı kaplayan çerçevesiz bir penceredir: Chromium’da özel tam ekran yoktur.",
+    "modes": {
+      "windowed": "Pencereli",
+      "maximized": "Büyütülmüş",
+      "fullscreen": "Tam ekran"
+    },
+    "screen": "Ekran",
+    "screenHint": "Pencerenin açıldığı ekran.",
+    "screenAsk": "Ekranlarını listelemek için tarayıcı, LibreCorsa’nın onları görüp göremeyeceğini bir kez sorar.",
+    "screenDenied": "Ekranlarına erişim reddedildi, bu yüzden burada ekran seçilemez.",
+    "screenFind": "Ekranları bul",
+    "screenAuto": "Otomatik",
+    "screenMain": "ana",
+    "screenSaved": "Kayıtlı ekran",
+    "screenNumber": "Ekran {number}",
+    "uncapped": "Sınırsız kare hızı",
+    "uncappedHint": "GPU’nun çizebildiği kadar kare çizer, VSync olmadan. Daha fazla güç kullanır ve görüntüde yırtılma olabilir.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Chrome’u, Ultra kalitenin kullandığı WebGPU açık olarak başlatır. Linux’ta Chrome bunu varsayılan olarak kapalı tutar.",
+    "fixedByOption": "Bu çalıştırma için bir komut satırı seçeneğiyle ayarlandı.",
+    "restartLabel": "Uygulamak için pencereyi yeniden başlat",
+    "restartHint": "Pencereyi kapatır ve bu ayarlarla yeniden açar.",
+    "restartPending": "Kaydedildi. Uygulamak için pencereyi yeniden başlat.",
+    "restartNoWindow": "Oyun varsayılan tarayıcında açık, bu yüzden uygulama onu yeniden açamaz. Değişiklikler bir sonraki başlatmada geçerli olur.",
+    "restart": "Pencereyi yeniden başlat",
+    "restartTitle": "Pencere yeniden başlatılsın mı?",
+    "restartBody": "Pencere kapanır ve bu ayarlarla yeniden açılır. Devam eden bir sürüş veya oda sona erer.",
+    "notNow": "Şimdi değil",
+    "restartFailed": "Pencere yeniden başlatılamadı: {error}",
+    "saveFailed": "Kaydedilemedi: {error}",
+    "status": "Durum",
+    "physics": "Fizik",
+    "physicsState": {
+      "native2k": "V4, yerel, tüm araçlar 2 kHz’de",
+      "native": "V4, yerel",
+      "wasm": "Tarayıcıda V4 (WebAssembly)",
+      "page": "Oyunun kendi fiziği, tarayıcıda",
+      "notYet": "İlk sürüşten sonra gösterilir"
+    },
+    "wheel": "Direksiyon",
+    "wheelState": {
+      "none": "Direksiyon bulunamadı",
+      "native": "{device}, yerel force feedback",
+      "notNative": "{device}, yerel force feedback kapalı",
+      "busy": "{device} başka bir program tarafından kullanılıyor"
+    },
+    "version": "Sürüm"
   },
   "audio": {
     "sound": "Ses",

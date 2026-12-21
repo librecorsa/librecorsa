@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "Cámara",
         "interface": "Interfaz",
+        "desktop": "Aplicación de escritorio",
         "screens": "Pantallas"
       },
       "audio": {
@@ -1327,6 +1328,58 @@
       "extraTitle": "TinyPedal · Telemetría y chasis",
       "extraDescription": "Widgets opcionales de ingeniería para fuerza G, presión de neumáticos, carga de ruedas, suspensión, potencia híbrida y pit stops."
     }
+  },
+  "desktop": {
+    "window": "Ventana",
+    "windowNote": "Cómo abre su ventana la aplicación de escritorio. Los cambios se aplican la próxima vez que se abra.",
+    "mode": "Modo de ventana",
+    "modeHint": "La pantalla completa es una ventana sin bordes que cubre toda la pantalla: Chromium no tiene pantalla completa exclusiva.",
+    "modes": {
+      "windowed": "En ventana",
+      "maximized": "Maximizada",
+      "fullscreen": "Pantalla completa"
+    },
+    "screen": "Pantalla",
+    "screenHint": "La pantalla en la que se abre la ventana.",
+    "screenAsk": "Para mostrar tus pantallas, el navegador pregunta una vez si LibreCorsa puede verlas.",
+    "screenDenied": "Se rechazó el acceso a tus pantallas, así que aquí no se puede elegir una pantalla.",
+    "screenFind": "Buscar pantallas",
+    "screenAuto": "Automática",
+    "screenMain": "principal",
+    "screenSaved": "Pantalla guardada",
+    "screenNumber": "Pantalla {number}",
+    "uncapped": "Tasa de fotogramas sin límite",
+    "uncappedHint": "Dibuja tantos fotogramas como pueda la GPU, sin VSync. Consume más energía y la imagen puede presentar cortes (tearing).",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Inicia Chrome con WebGPU, que usa la calidad Ultra. Chrome en Linux lo tiene desactivado por defecto.",
+    "fixedByOption": "Definido por una opción de línea de comandos en este inicio.",
+    "restartLabel": "Reiniciar la ventana para aplicar",
+    "restartHint": "Cierra la ventana y la vuelve a abrir con estos ajustes.",
+    "restartPending": "Guardado. Reinicia la ventana para aplicarlo.",
+    "restartNoWindow": "El juego está abierto en tu navegador predeterminado, así que la aplicación no puede volver a abrirlo. Los cambios se aplican en el próximo inicio.",
+    "restart": "Reiniciar ventana",
+    "restartTitle": "¿Reiniciar la ventana?",
+    "restartBody": "La ventana se cierra y se vuelve a abrir con estos ajustes. Termina la sesión o la sala en curso.",
+    "notNow": "Ahora no",
+    "restartFailed": "No se pudo reiniciar la ventana: {error}",
+    "saveFailed": "No se pudo guardar: {error}",
+    "status": "Estado",
+    "physics": "Física",
+    "physicsState": {
+      "native2k": "V4, nativa, todos los autos a 2 kHz",
+      "native": "V4, nativa",
+      "wasm": "V4 en el navegador (WebAssembly)",
+      "page": "La propia del juego, en el navegador",
+      "notYet": "Se muestra después de la primera salida a pista"
+    },
+    "wheel": "Volante",
+    "wheelState": {
+      "none": "No se encontró ningún volante",
+      "native": "{device}, force feedback nativo",
+      "notNative": "{device}, force feedback nativo desactivado",
+      "busy": "{device} está en uso por otro programa"
+    },
+    "version": "Versión"
   },
   "audio": {
     "sound": "Sonido",

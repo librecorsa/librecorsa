@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "Kamera",
         "interface": "Antarmuka",
+        "desktop": "Aplikasi desktop",
         "screens": "Layar"
       },
       "audio": {
@@ -1327,6 +1328,58 @@
       "extraTitle": "TinyPedal · Telemetri & sasis",
       "extraDescription": "Widget teknis opsional untuk G-force, tekanan ban, beban roda, suspensi, tenaga hibrida, dan pit stop."
     }
+  },
+  "desktop": {
+    "window": "Jendela",
+    "windowNote": "Cara aplikasi desktop membuka jendelanya. Perubahan berlaku saat jendela dibuka berikutnya.",
+    "mode": "Mode jendela",
+    "modeHint": "Layar penuh adalah jendela tanpa bingkai yang menutupi seluruh layar: Chromium tidak punya layar penuh eksklusif.",
+    "modes": {
+      "windowed": "Berjendela",
+      "maximized": "Dimaksimalkan",
+      "fullscreen": "Layar penuh"
+    },
+    "screen": "Layar",
+    "screenHint": "Layar tempat jendela dibuka.",
+    "screenAsk": "Untuk menampilkan daftar layarmu, browser akan bertanya sekali apakah LibreCorsa boleh melihatnya.",
+    "screenDenied": "Akses ke layarmu ditolak, jadi layar tidak bisa dipilih di sini.",
+    "screenFind": "Cari layar",
+    "screenAuto": "Otomatis",
+    "screenMain": "utama",
+    "screenSaved": "Layar tersimpan",
+    "screenNumber": "Layar {number}",
+    "uncapped": "Frame rate tanpa batas",
+    "uncappedHint": "Menggambar frame sebanyak yang bisa dilakukan GPU, tanpa VSync. Memakai lebih banyak daya, dan gambar bisa sobek (tearing).",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Menjalankan Chrome dengan WebGPU aktif, yang dipakai kualitas Ultra. Chrome di Linux mematikannya secara default.",
+    "fixedByOption": "Diatur oleh opsi baris perintah untuk sesi ini.",
+    "restartLabel": "Mulai ulang jendela untuk menerapkan",
+    "restartHint": "Menutup jendela lalu membukanya lagi dengan pengaturan ini.",
+    "restartPending": "Tersimpan. Mulai ulang jendela untuk menerapkan.",
+    "restartNoWindow": "Game terbuka di browser default-mu, jadi aplikasi tidak bisa membukanya lagi. Perubahan berlaku saat dijalankan berikutnya.",
+    "restart": "Mulai ulang jendela",
+    "restartTitle": "Mulai ulang jendela?",
+    "restartBody": "Jendela akan ditutup lalu dibuka lagi dengan pengaturan ini. Sesi mengemudi atau ruang yang sedang berjalan akan berakhir.",
+    "notNow": "Nanti saja",
+    "restartFailed": "Tidak bisa memulai ulang jendela: {error}",
+    "saveFailed": "Tidak bisa menyimpan: {error}",
+    "status": "Status",
+    "physics": "Fisika",
+    "physicsState": {
+      "native2k": "V4, native, semua mobil di 2 kHz",
+      "native": "V4, native",
+      "wasm": "V4 di browser (WebAssembly)",
+      "page": "Fisika bawaan game, di browser",
+      "notYet": "Ditampilkan setelah mengemudi pertama kali"
+    },
+    "wheel": "Setir",
+    "wheelState": {
+      "none": "Setir tidak ditemukan",
+      "native": "{device}, force feedback native",
+      "notNative": "{device}, force feedback native mati",
+      "busy": "{device} sedang dipakai program lain"
+    },
+    "version": "Versi"
   },
   "audio": {
     "sound": "Suara",

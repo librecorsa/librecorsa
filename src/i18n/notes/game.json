@@ -702,5 +702,7 @@
   "desktop.drop.title": "Large text over the whole window while the player drags an archive file over it: letting go adds it to the Mods panel.",
   "desktop.drop.hint": "Second line under it: what can be dropped. Keep .zip, .7z and .rar as written.",
   "desktop.drop.notAccepted": "Notice after dropping a folder or a file that isn't an archive. Keep .zip, .7z, .rar and ZIP as written.",
-  "desktop.drop.oneAtATime": "Notice after dropping several files at once."
+  "desktop.drop.oneAtATime": "Notice after dropping several files at once.",
+  "trackGate.recoveredCrash": "Notice at start after the desktop app reopened its window because the browser crashed. WebGL is the older, safer graphics interface; Low is the graphics quality preset.",
+  "trackGate.recoveredHang": "Notice at start after the desktop app reopened its window because the page stopped responding (froze)."
 }

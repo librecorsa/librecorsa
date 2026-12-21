@@ -1208,6 +1208,8 @@
   "trackGate": {
     "safeStart": "GPU 재설정 후 안전 시작 모드가 활성화되었습니다.",
     "graphicsLow": "GPU 재설정 후 그래픽 품질이 낮음으로 설정되었습니다.",
+    "recoveredCrash": "LibreCorsa가 비정상 종료되어 데스크톱 앱이 다시 열었습니다. 이번 실행은 더 안전한 그래픽(WebGL, 낮음 품질)을 사용합니다. 설정에서 바꿀 수 있습니다.",
+    "recoveredHang": "LibreCorsa가 응답하지 않아 데스크톱 앱이 다시 열었습니다. 이번 실행은 더 안전한 그래픽(WebGL, 낮음 품질)을 사용합니다. 설정에서 바꿀 수 있습니다.",
     "weakGpu": "이 그래픽 카드에 맞춰 그래픽 품질을 낮음으로, 자동 품질을 켜짐으로 설정했습니다. 설정에서 바꿀 수 있습니다.",
     "loadFailedStaying": "서킷을 불러오지 못했습니다. 현재 서킷({circuit})을 유지합니다.",
     "loadFailedDefault": "서킷을 불러오지 못했습니다. 대신 {circuit}을 불러왔습니다.",

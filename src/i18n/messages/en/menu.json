@@ -46,7 +46,16 @@
     "career": "Career",
     "careerDetail": "Climb from club racing to Grand Prix",
     "careerDetailRound": "{series} · round {round} of {rounds}",
-    "careerDetailPreseason": "{series} · pre-season"
+    "careerDetailPreseason": "{series} · pre-season",
+    "desktopApp": "Desktop app",
+    "desktopVersion": "Desktop app {version}",
+    "desktopPhysics": {
+      "native2k": "V4 physics, native, 2 kHz for all cars",
+      "native": "V4 physics, native",
+      "wasm": "V4 physics in the browser",
+      "page": "Physics in the browser"
+    },
+    "desktopWheel": "{device}: native force feedback"
   },
   "prompts": {
     "move": "Move",
@@ -538,6 +547,16 @@
     "confirmTitle": "Restart LibreCorsa to update?",
     "confirmRestart": "Restart",
     "notNow": "Not now"
+  },
+  "quitDesktop": {
+    "label": "Quit to desktop",
+    "title": "Quit LibreCorsa?",
+    "stay": "Stay",
+    "leavesRoom": "Quitting leaves the current room.",
+    "leavesRace": "Quitting leaves the race you joined.",
+    "closing": "Closing LibreCorsa…",
+    "busy": "LibreCorsa is converting, downloading or installing an update. Quit once it has finished.",
+    "failed": "Couldn't quit: {error}"
   },
   "retiredApp": {
     "title": "This desktop app is retired",

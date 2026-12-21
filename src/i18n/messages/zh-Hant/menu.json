@@ -46,7 +46,16 @@
     "career": "生涯模式",
     "careerDetail": "從俱樂部賽一路挑戰到大獎賽",
     "careerDetailRound": "{series} · 第 {round} 站（共 {rounds} 站）",
-    "careerDetailPreseason": "{series} · 季前準備"
+    "careerDetailPreseason": "{series} · 季前準備",
+    "desktopApp": "桌面應用程式",
+    "desktopVersion": "桌面應用程式 {version}",
+    "desktopPhysics": {
+      "native2k": "V4 物理，原生，所有車輛 2 kHz",
+      "native": "V4 物理，原生",
+      "wasm": "瀏覽器中的 V4 物理",
+      "page": "瀏覽器物理"
+    },
+    "desktopWheel": "{device}：原生力回饋"
   },
   "prompts": {
     "move": "移動",
@@ -538,6 +547,16 @@
     "confirmTitle": "要重新啟動 LibreCorsa 以安裝更新嗎？",
     "confirmRestart": "重新啟動",
     "notNow": "稍後再說"
+  },
+  "quitDesktop": {
+    "label": "離開至桌面",
+    "title": "要離開 LibreCorsa 嗎？",
+    "stay": "留下",
+    "leavesRoom": "離開會退出目前的房間。",
+    "leavesRace": "離開會退出你加入的賽事。",
+    "closing": "正在關閉 LibreCorsa…",
+    "busy": "LibreCorsa 正在轉換、下載或安裝更新。完成後再離開。",
+    "failed": "無法離開：{error}"
   },
   "retiredApp": {
     "title": "此桌面應用程式已停止維護",

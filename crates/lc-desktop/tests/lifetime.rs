@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use lc_desktop::folderpicker::{folder_dialog_command, folder_dialog_prompt, open_folder_command};
 use lc_desktop::lifetime::{
-    BEAT_TIMEOUT, Browser, CLOSE_GRACE, Clock, END_GRACE, Lifetime, MAX_PAGES, QUIT_BROWSER_WONT_END, QUIT_WINDOW_CLOSED, Timings,
-    valid_page_id,
+    BEAT_TIMEOUT, Browser, CLOSE_GRACE, Clock, END_GRACE, Exit, Lifetime, MAX_PAGES, QUIT_BROWSER_WONT_END, QUIT_WINDOW_CLOSED, Recover, Step,
+    Timings, valid_page_id,
 };
 
 /// A clock the test moves.
@@ -314,4 +314,185 @@ fn open_folder_command_per_system() {
         Ok((PathBuf::from("/usr/bin/xdg-open"), vec![dir.to_owned()]))
     );
     assert_eq!(open_folder_command("linux", dir, &no_env, &none), Err(format!("no xdg-open to open {dir} with")));
+}
+
+/// A browser whose end, and how, the test says.
+fn exiting_browser(pid: u32) -> (Browser, Arc<Mutex<Option<Exit>>>) {
+    let exit: Arc<Mutex<Option<Exit>>> = Arc::default();
+    let e = Arc::clone(&exit);
+    (Browser::with_exit(pid, move || e.lock().unwrap().clone()), exit)
+}
+
+/// Steps once a second for `secs` seconds, returning the first recovery.
+fn step_for(l: &Lifetime, now: &TestClock, secs: u64) -> Option<Recover> {
+    for _ in 0..secs {
+        now.advance(Duration::from_secs(1));
+        if let Some(r) = l.step().recover {
+            return Some(r);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_crash_with_a_page_open_is_handed_on_not_quit() {
+    let (l, _now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, exit) = exiting_browser(7);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    *exit.lock().unwrap() = Some(Exit::Abnormal("signal: 11 (SIGSEGV)".into()));
+    let s = l.step();
+    assert_eq!((s.recover, s.quit), (Some(Recover::Crashed("signal: 11 (SIGSEGV)".into())), None));
+}
+
+#[test]
+fn one_page_closing_while_another_is_open_doesnt_hide_a_crash() {
+    // A second tab gone: the window still has a page, so its crash is still a crash
+    let (l, _now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, exit) = exiting_browser(7);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    l.beat_seen("page-two-id", false, Some(false));
+    l.beat_seen("page-one-id", true, Some(false));
+    *exit.lock().unwrap() = Some(Exit::Abnormal("signal: 9 (SIGKILL)".into()));
+    assert_eq!(l.step().recover, Some(Recover::Crashed("signal: 9 (SIGKILL)".into())));
+    // A reload: the page went, the new one called, then the crash
+    let (l, _now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, exit) = exiting_browser(8);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    l.beat_seen("page-one-id", true, Some(false));
+    l.beat_seen("page-new-id", false, Some(false));
+    *exit.lock().unwrap() = Some(Exit::Abnormal("exit status: 1".into()));
+    assert_eq!(l.step().recover, Some(Recover::Crashed("exit status: 1".into())));
+}
+
+#[test]
+fn a_close_is_never_a_crash() {
+    // The page said it closed, then the browser ended abnormally
+    let (l, _now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, exit) = exiting_browser(7);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    l.beat_seen("page-one-id", true, Some(false));
+    *exit.lock().unwrap() = Some(Exit::Abnormal("exit status: 1".into()));
+    assert_eq!(l.step().quit.as_deref(), Some(QUIT_WINDOW_CLOSED));
+    // A clean end, with a page open (a hung window the player closed)
+    let (l, _now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, exit) = exiting_browser(8);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    *exit.lock().unwrap() = Some(Exit::Clean);
+    let s = l.step();
+    assert_eq!((s.quit.as_deref(), s.recover), (Some(QUIT_WINDOW_CLOSED), None));
+    // Recovery off (no window of its own): a crash quits, as before
+    let (l, _now) = clock_lifetime(false, None, false);
+    let (b, exit) = exiting_browser(9);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    *exit.lock().unwrap() = Some(Exit::Abnormal("exit status: 1".into()));
+    assert_eq!(l.step().quit.as_deref(), Some(QUIT_WINDOW_CLOSED));
+}
+
+#[test]
+fn a_browser_asked_to_end_is_a_close_however_it_ends() {
+    let (l, now) = clock_lifetime(false, None, true);
+    l.set_recovery(true);
+    let (b, exit) = exiting_browser(7);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    // The page went quiet without saying so (pruned), then the launcher asked the browser to end
+    now.advance(BEAT_TIMEOUT);
+    assert_eq!(l.step().end_pid, None);
+    now.advance(CLOSE_GRACE);
+    // (Steps this far apart count as a sleep, which changes nothing here: no page is left)
+    let mut asked = false;
+    for _ in 0..40 {
+        now.advance(Duration::from_secs(1));
+        asked |= l.step().end_pid.is_some();
+    }
+    assert!(asked, "never asked the browser to end");
+    *exit.lock().unwrap() = Some(Exit::Abnormal("signal: 15 (SIGTERM)".into()));
+    assert_eq!(l.step().quit.as_deref(), Some(QUIT_WINDOW_CLOSED));
+}
+
+#[test]
+fn a_quiet_visible_page_is_hung_once() {
+    let (l, now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, _exit) = exiting_browser(7);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    assert_eq!(step_for(&l, &now, 44), None);
+    assert_eq!(step_for(&l, &now, 2), Some(Recover::Hung));
+    assert_eq!(step_for(&l, &now, 30), None, "told twice");
+    // Opened again: watched afresh
+    let (b, _exit) = exiting_browser(8);
+    l.replace_browser(Some(b));
+    l.beat_seen("page-two-id", false, Some(false));
+    assert_eq!(step_for(&l, &now, 46), Some(Recover::Hung));
+}
+
+#[test]
+fn hidden_pages_and_pages_that_dont_say_are_never_hung() {
+    let (l, now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, _exit) = exiting_browser(7);
+    l.watch(Some(b));
+    // A page of an older build (no hidden field) and a minimised one
+    l.beat("page-old-build", false);
+    l.beat_seen("page-minimised", false, Some(true));
+    assert_eq!(step_for(&l, &now, 100), None);
+    // Recovery off: nothing is watched
+    let (l, now) = clock_lifetime(false, None, false);
+    let (b, _exit) = exiting_browser(7);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    assert_eq!(step_for(&l, &now, 100), None);
+}
+
+#[test]
+fn after_a_sleep_the_pages_count_as_just_heard() {
+    let (l, now) = clock_lifetime(false, None, false);
+    l.set_recovery(true);
+    let (b, _exit) = exiting_browser(7);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    assert_eq!(step_for(&l, &now, 10), None);
+    // The computer sleeps for 10 minutes; the first look after it isn't a hang
+    now.advance(Duration::from_secs(600));
+    assert_eq!(l.step().recover, None);
+    assert_eq!(step_for(&l, &now, 40), None);
+    assert_eq!(step_for(&l, &now, 10), Some(Recover::Hung));
+}
+
+#[test]
+fn replacing_the_browser_forgets_the_window_before() {
+    let (l, now) = clock_lifetime(false, None, true);
+    l.set_recovery(true);
+    let (b, exit) = exiting_browser(7);
+    l.watch(Some(b));
+    l.beat_seen("page-one-id", false, Some(false));
+    l.beat_seen("page-one-id", true, Some(false));
+    // The launcher closes the window itself to open it again: not the player quitting
+    l.replace_browser(None);
+    *exit.lock().unwrap() = Some(Exit::Clean);
+    for _ in 0..20 {
+        now.advance(Duration::from_secs(1));
+        let s = l.step();
+        assert_eq!((s.quit, s.end_pid), (None, None));
+    }
+    let (b, _exit) = exiting_browser(8);
+    l.replace_browser(Some(b));
+    assert_eq!(l.browser_pid(), 8);
+    assert_eq!(l.open_pages(), 0);
+    for _ in 0..20 {
+        now.advance(Duration::from_secs(1));
+        assert_eq!(l.step(), Step::default());
+    }
 }

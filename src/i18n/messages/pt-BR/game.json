@@ -1208,6 +1208,8 @@
   "trackGate": {
     "safeStart": "Início seguro ativo após reinício da GPU.",
     "graphicsLow": "Qualidade gráfica definida como Baixa após reinício da GPU.",
+    "recoveredCrash": "O LibreCorsa fechou inesperadamente, então o app de desktop o abriu de novo. Esta execução usa gráficos mais seguros: WebGL e qualidade Baixa. Você pode mudar isso nos Ajustes.",
+    "recoveredHang": "O LibreCorsa parou de responder, então o app de desktop o abriu de novo. Esta execução usa gráficos mais seguros: WebGL e qualidade Baixa. Você pode mudar isso nos Ajustes.",
     "weakGpu": "Qualidade gráfica definida como Baixa com Qualidade automática para esta placa de vídeo. Você pode mudar isso em Configurações.",
     "loadFailedStaying": "Falha ao carregar a pista. Continuando em {circuit}.",
     "loadFailedDefault": "Falha ao carregar a pista. {circuit} carregado.",

@@ -46,7 +46,16 @@
     "career": "Kariyer",
     "careerDetail": "Kulüp yarışlarından Grand Prix’ye yüksel",
     "careerDetailRound": "{series} · ayak {round}/{rounds}",
-    "careerDetailPreseason": "{series} · sezon öncesi"
+    "careerDetailPreseason": "{series} · sezon öncesi",
+    "desktopApp": "Masaüstü uygulaması",
+    "desktopVersion": "Masaüstü uygulaması {version}",
+    "desktopPhysics": {
+      "native2k": "V4 fizik, yerel, tüm araçlar için 2 kHz",
+      "native": "V4 fizik, yerel",
+      "wasm": "Tarayıcıda V4 fizik",
+      "page": "Tarayıcıda fizik"
+    },
+    "desktopWheel": "{device}: yerel force feedback"
   },
   "prompts": {
     "move": "Gezin",
@@ -538,6 +547,16 @@
     "confirmTitle": "Güncelleme için LibreCorsa yeniden başlatılsın mı?",
     "confirmRestart": "Yeniden başlat",
     "notNow": "Şimdi değil"
+  },
+  "quitDesktop": {
+    "label": "Masaüstüne çık",
+    "title": "LibreCorsa’dan çıkılsın mı?",
+    "stay": "Kal",
+    "leavesRoom": "Çıkarsan mevcut odadan ayrılırsın.",
+    "leavesRace": "Çıkarsan katıldığın yarıştan ayrılırsın.",
+    "closing": "LibreCorsa kapatılıyor…",
+    "busy": "LibreCorsa dönüştürüyor, indiriyor veya bir güncelleme yüklüyor. Bitince çık.",
+    "failed": "Çıkılamadı: {error}"
   },
   "retiredApp": {
     "title": "Bu masaüstü uygulaması artık desteklenmiyor",

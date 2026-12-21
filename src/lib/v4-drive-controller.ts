@@ -33,6 +33,7 @@ import type { FieldCallResult } from "./sim/transport/wasm-worker-transport";
 import { createV4SimTransport, type FfbStatus, type SpawnPose, type V4SimTransport, type V4TrackLoad, type V4TransportOptions } from "./sim/transport/v4-transport";
 import { V4FrameCoordinator, type TrackFluxFactory, type V4FrameTick } from "./render/v4-session-hook";
 import type { TrackFluxOptions } from "./render/webgpu/track-flux";
+import { noteSimBackend } from "./desktop/sim-backend";
 
 /** A backend asked for by `?sim=`, `auto` to let the page choose, or null: not a V4 session */
 export type V4SimMode = SimBackend | "auto" | null;
@@ -147,6 +148,7 @@ export class V4DriveController {
     if (requested !== null && requested !== "auto") env.override = requested;
     try {
       this.t = await createV4SimTransport({ ...opts.transportOptions, env });
+      noteSimBackend(this.t.backend);
       if (this.isDisposed) throw new Error("V4DriveController: disposed while starting");
       const view = this.t.view;
       const hudOpts = opts.hudOptions ?? {};

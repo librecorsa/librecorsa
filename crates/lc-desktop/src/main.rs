@@ -1,7 +1,8 @@
 //! `librecorsa`: serves the game (the live site mirrored and kept on disk, else the bundled export), runs the native
 //! sidecar, the force feedback relay and the launcher's API, and opens the game's window, as the Go launcher's
-//! `main.go` does step by step. It quits when the game's window closes (or its pages do), or on Ctrl+C with
-//! `--no-browser`; the wheel is left at zero force either way.
+//! `main.go` does step by step. It quits when the game's window closes (or its pages do), when the player chooses Quit
+//! to desktop, or on Ctrl+C with `--no-browser`; the wheel is left at zero force either way. A window that crashes or
+//! hangs is opened once more ([`lc_desktop::window`]).
 
 #![deny(unsafe_code)]
 
@@ -32,6 +33,7 @@ use lc_desktop::update::{self, Handoff, Updater, UpdaterConfig};
 use lc_desktop::userfolders::UserFolders;
 use lc_desktop::wheel::{Wheel, WheelSource};
 use lc_desktop::wheelwatch::{self, WheelWatch};
+use lc_desktop::window::{self, Ending, OpenRequest, Opened, Recovery, Supervisor, WindowControl};
 use lc_desktop::{RELEASE_VERSION, folderpicker, imports};
 
 /// How long the browser has to end before its data moves.
@@ -151,7 +153,8 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
 
     let origin = format!("http://127.0.0.1:{}", opts.port);
     let play_url = format!("{origin}/play");
-    let switches = [browser::webgpu_args(std::env::consts::OS, opts.webgpu), browser::uncapped_fps_args(opts.uncapped_fps)].concat();
+    // The window's mode, screen, placement and switches: the saved preferences, the command line's over them
+    let overrides = window::Overrides::from_cli(&opts);
 
     let mut listener = match server::bind(opts.port).await {
         Ok(l) => l,
@@ -159,7 +162,8 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             if server::is_launcher(opts.port).await {
                 println!("LibreCorsa is already running at {play_url}");
                 if !opts.no_browser {
-                    let _ = browser::open_game(&play_url, &data_root, opts.fullscreen, &switches);
+                    let plan = window::launch_plan(&window::read_prefs(&cfg).0, &overrides, std::env::consts::OS);
+                    let _ = browser::open_game(&play_url, &data_root, plan.fullscreen, &plan.args);
                 }
                 return ExitCode::SUCCESS;
             }
@@ -335,6 +339,26 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         Presence::start(PresenceConfig::new(id), move |l| log(l))
     });
     let user_folders = Arc::new(UserFolders::for_player(&data_root));
+    // Every car at 2 kHz on the native sidecar
+    let full_2khz = true;
+    // The window's preferences, and what the game's Desktop app settings show
+    let status: window::StatusFn = {
+        let w = Arc::clone(&wheel);
+        Box::new(move || {
+            let s = w.state();
+            serde_json::json!({
+                "version": RELEASE_VERSION,
+                "sidecar": true,
+                "full2khz": full_2khz,
+                "wheel": {"device": s.status.device, "ok": s.status.ok, "nativeFfb": s.active, "busy": s.error_busy, "error": s.status.error},
+            })
+        })
+    };
+    let (window_control, window_actions, window_note) = WindowControl::new(&cfg, std::env::consts::OS, overrides, status);
+    if let Some(n) = window_note {
+        eprintln!("{n}");
+    }
+    let window_control = Arc::new(window_control);
     let mut app = AppApi::new(BTreeMap::from([
         ("mods".to_owned(), mods_dir.clone()),
         ("import".to_owned(), import_dir.clone()),
@@ -351,6 +375,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     app.user = Some(Arc::clone(&user_folders));
     app.wheel = Some(Arc::clone(&wheel_watch));
     app.presence = presence.clone();
+    app.window = Some(Arc::clone(&window_control));
     let api = Arc::new(LauncherApi::new(Arc::clone(&session), import_dir.clone(), Arc::clone(&jobs), Some(app)));
 
     let relay_up = Arc::new(AtomicBool::new(false));
@@ -367,7 +392,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         port: opts.port,
         game_dir: game_dir.clone(),
         mods_dir: Some(mods_dir.clone()),
-        sidecar: SidecarConfig { full_2khz: true, game_dir: Some(game_dir.clone()), pool, wheel: Arc::clone(&wheel) },
+        sidecar: SidecarConfig { full_2khz, game_dir: Some(game_dir.clone()), pool, wheel: Arc::clone(&wheel) },
         ffb_relay: relay_up,
     });
     let services = Services { site, session: Some(Arc::clone(&session)), api: Some(api), mods: Some(Arc::clone(&mods_folder)) };
@@ -406,31 +431,77 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     );
 
     let browser_proc: Arc<Mutex<Option<BrowserProcess>>> = Arc::new(Mutex::new(None));
+    // Opens the game's window: a Chromium's profile forgets its own placement first when the launcher places it
+    let opener: window::Opener = {
+        let root = data_root.clone();
+        Arc::new(move |req: OpenRequest| {
+            let clear = req.plan.clear_saved_placement;
+            let prepare = |profile: &Path| {
+                if clear {
+                    if let Err(e) = window::clear_saved_placement(profile) {
+                        eprintln!("Couldn't clear the browser's own window placement in {}: {e}", profile.display());
+                    }
+                }
+            };
+            let (process, profile) = browser::open_game_with(&req.url, &root, req.plan.fullscreen, &req.plan.args, &prepare);
+            Opened { process, profile }
+        })
+    };
     if handed_over.keep_window {
         // The game's window stayed open through the update: this launcher lives with its browser
-        life.watch(u32::try_from(handed_over.browser_pid).ok().and_then(lifetime::watch_pid));
+        let watched = u32::try_from(handed_over.browser_pid).ok().and_then(lifetime::watch_pid);
+        // How it ends isn't known (not this process's child), so only a hang opens it again
+        life.set_recovery(watched.is_some());
+        window_control.set_managed(watched.is_some());
+        life.watch(watched);
         if let Some(b) = browser::find_chromiums().first() {
             let profile = browser::browser_profile_dir(b, dirs::home_dir().as_deref(), &data_root);
             set(&opened_profile, profile.to_string_lossy().into_owned());
         }
     } else if !opts.no_browser {
-        let (url, root, fullscreen, sw) = (open_url.clone(), data_root.clone(), opts.fullscreen, switches.clone());
-        let opened = tokio::task::spawn_blocking(move || browser::open_game(&url, &root, fullscreen, &sw)).await.unwrap_or((None, None));
-        if let Some(profile) = opened.1 {
+        let req = OpenRequest { url: open_url.clone(), plan: window_control.plan() };
+        let open = Arc::clone(&opener);
+        let opened = tokio::task::spawn_blocking(move || open(req)).await.unwrap_or_default();
+        if let Some(profile) = opened.profile {
             set(&opened_profile, profile.to_string_lossy().into_owned());
         }
-        if let Some(p) = opened.0 {
+        if let Some(p) = opened.process {
             let pid = p.pid();
             set(&browser_proc, Some(p));
-            let watched = Arc::clone(&browser_proc);
-            life.watch(Some(lifetime::Browser::new(pid, move || watched.lock().map_or(true, |mut b| b.as_mut().is_none_or(BrowserProcess::exited)))));
+            life.watch(Some(window::watch_process(pid, &browser_proc)));
+            life.set_recovery(true);
+            window_control.set_managed(true);
         }
     }
     println!("{}", if opts.no_browser { "Press Ctrl+C to stop." } else { "Close the game's window to quit." });
 
+    let supervisor = Supervisor {
+        life: Arc::clone(&life),
+        control: Arc::clone(&window_control),
+        browser: Arc::clone(&browser_proc),
+        open_url: {
+            let (s, o) = (Arc::clone(&session), origin.clone());
+            Box::new(move |recovered| s.open_url_after(&o, recovered))
+        },
+        opener,
+        on_profile: {
+            let p = Arc::clone(&opened_profile);
+            Box::new(move |profile: PathBuf| set(&p, profile.to_string_lossy().into_owned()))
+        },
+        end_pid: Box::new(datafolder::ask_browser_to_end),
+        show_log: Box::new(|log: &Path| {
+            if let Some(dir) = log.parent() {
+                if let Err(e) = folderpicker::open_folder(&dir.to_string_lossy()) {
+                    eprintln!("Couldn't open {} ({e})", dir.display());
+                }
+            }
+        }),
+        log_path: window::log_path(&cfg),
+        end_wait: window::END_WAIT,
+        recovery: Recovery::default(),
+    };
     let mut data_restart = data.restart_requested();
-    let (mut restart, mut moving) = (false, false);
-    let life_run = Arc::clone(&life);
+    let (mut restart, mut moving, mut gave_up) = (false, false, false);
     tokio::select! {
         r = &mut served => {
             eprintln!("{}", r.map_or_else(|e| e.to_string(), |r| r.err().map(|e| e.to_string()).unwrap_or_default()));
@@ -438,7 +509,10 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             return ExitCode::FAILURE;
         }
         _ = tokio::signal::ctrl_c() => println!("Quitting."),
-        reason = async move { life_run.run().await } => println!("Quitting: {reason}"),
+        ending = supervisor.run(window_actions) => match ending {
+            Ending::Quit(reason) => println!("Quitting: {reason}"),
+            Ending::GaveUp(_) => gave_up = true,
+        },
         () = updates.restart_requested() => restart = true,
         _ = data_restart.wait_for(|v| *v) => moving = true,
     }
@@ -486,7 +560,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     if let Some(p) = proc {
         let _ = tokio::task::spawn_blocking(move || p.shutdown()).await;
     }
-    ExitCode::SUCCESS
+    if gave_up { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 fn set<T>(m: &Mutex<T>, v: T) {

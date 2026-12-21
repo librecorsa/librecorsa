@@ -1208,6 +1208,8 @@
   "trackGate": {
     "safeStart": "Mode aman aktif setelah reset GPU.",
     "graphicsLow": "Grafis diatur ke Rendah setelah reset GPU.",
+    "recoveredCrash": "LibreCorsa crash, jadi aplikasi desktop membukanya lagi. Sesi ini memakai grafis yang lebih aman: WebGL dan kualitas Rendah. Kamu bisa mengubahnya di Pengaturan.",
+    "recoveredHang": "LibreCorsa berhenti merespons, jadi aplikasi desktop membukanya lagi. Sesi ini memakai grafis yang lebih aman: WebGL dan kualitas Rendah. Kamu bisa mengubahnya di Pengaturan.",
     "weakGpu": "Grafis diatur ke Rendah dengan Kualitas otomatis untuk kartu grafis ini. Kamu bisa mengubahnya di Pengaturan.",
     "loadFailedStaying": "Gagal memuat sirkuit. Tetap di {circuit}.",
     "loadFailedDefault": "Gagal memuat sirkuit. Memuat {circuit}.",

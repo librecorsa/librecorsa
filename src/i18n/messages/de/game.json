@@ -1208,6 +1208,8 @@
   "trackGate": {
     "safeStart": "Sicherer Start aktiv nach GPU-Reset.",
     "graphicsLow": "Grafik nach GPU-Reset auf Niedrig gesetzt.",
+    "recoveredCrash": "LibreCorsa ist abgestürzt, daher hat die Desktop-App es neu geöffnet. Dieser Start nutzt sicherere Grafik: WebGL und die Qualität Niedrig. Du kannst das in den Optionen ändern.",
+    "recoveredHang": "LibreCorsa hat nicht mehr reagiert, daher hat die Desktop-App es neu geöffnet. Dieser Start nutzt sicherere Grafik: WebGL und die Qualität Niedrig. Du kannst das in den Optionen ändern.",
     "weakGpu": "Grafik für diese Grafikkarte auf Niedrig mit Automatischer Qualität gesetzt. Du kannst das in den Einstellungen ändern.",
     "loadFailedStaying": "Laden der Strecke fehlgeschlagen. {circuit} bleibt geladen.",
     "loadFailedDefault": "Laden der Strecke fehlgeschlagen. {circuit} geladen.",

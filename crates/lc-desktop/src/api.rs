@@ -1,6 +1,7 @@
 //! The launcher's API under `/__launcher/`, for the game's Mods panel and settings (`launcher/api.go`,
 //! `launcher/appapi.go`, `launcher/dataapi.go`): the import folder's list, the converter's jobs, an archive put in the
-//! import folder, the folders, the pages' alive beats, the update, Steam and the data folder; and the desktop app's own:
+//! import folder, the folders, the pages' alive beats, the update, Steam, the data folder, the game's window
+//! ([`crate::window`]: its preferences, opening it again, and quitting from the game); and the desktop app's own:
 //! a file saved in the player's folders, Discord presence, and the wheel's state.
 //!
 //! Only the game's own page, in the window the launcher opened, may call it:
@@ -41,6 +42,7 @@ use crate::steam::Steam;
 use crate::update::Updater;
 use crate::userfolders::{PlayerFolder, SaveError, UserFolders};
 use crate::wheelwatch::WheelWatch;
+use crate::window::{WindowAction, WindowChange, WindowControl};
 
 /// The header every call carries, with the value `1`.
 pub const API_HEADER: &str = "x-librecorsa-launcher";
@@ -56,8 +58,10 @@ pub const MAX_BODY_BYTES: usize = 4096;
 /// still being read, and the panel asks again.
 pub const LIST_WAIT: Duration = Duration::from_secs(2);
 
-/// What this API does beyond what the first launchers did, as the imports list says (`apiFeatures`).
-pub const FEATURES: [&str; 4] = ["items", "upload", "lines", "test"];
+/// What this API does beyond what the first launchers did, as the imports list and the identity say (`apiFeatures`):
+/// "window" is the game's window's preferences and "Restart window" ([`WINDOW_PATH`]), "quit" is Quit to desktop
+/// ([`QUIT_PATH`]).
+pub const FEATURES: [&str; 6] = ["items", "upload", "lines", "test", "window", "quit"];
 /// The desktop app's own features, each listed ([`LauncherApi::features`]) only when this launcher has it: a file
 /// saved in the player's folders, those folders opened (a file shown in its folder), the wheel's state, an archive
 /// dropped on the window, and Discord presence (only in a build with a Discord application id).
@@ -88,6 +92,8 @@ pub const DATA_CHECK_PATH: &str = "/__launcher/data-folder/check";
 pub const SAVE_FILE_PATH: &str = "/__launcher/save-file";
 pub const PRESENCE_PATH: &str = "/__launcher/presence";
 pub const WHEEL_PATH: &str = "/__launcher/wheel";
+pub const WINDOW_PATH: &str = "/__launcher/window";
+pub const QUIT_PATH: &str = "/__launcher/quit";
 
 /// The methods each path takes: the import folder's, then the app's.
 #[must_use]
@@ -104,9 +110,10 @@ pub fn methods(p: &str) -> Option<&'static str> {
 #[must_use]
 pub fn app_methods(p: &str) -> Option<&'static str> {
     Some(match p {
-        OPEN_FOLDER_PATH | ALIVE_PATH | RESTART_PATH | DATA_PICK_PATH | DATA_CHECK_PATH | SAVE_FILE_PATH | PRESENCE_PATH => "POST",
+        OPEN_FOLDER_PATH | ALIVE_PATH | RESTART_PATH | DATA_PICK_PATH | DATA_CHECK_PATH | SAVE_FILE_PATH | PRESENCE_PATH
+        | QUIT_PATH => "POST",
         UPDATE_PATH | WHEEL_PATH => "GET",
-        STEAM_PATH | DATA_FOLDER_PATH => "GET, POST",
+        STEAM_PATH | DATA_FOLDER_PATH | WINDOW_PATH => "GET, POST",
         _ => return None,
     })
 }
@@ -148,6 +155,8 @@ pub struct AppApi {
     pub presence: Option<Arc<Presence>>,
     /// The wheel, as the page's notices need it
     pub wheel: Option<Arc<WheelWatch>>,
+    /// The game's window: its preferences, opening it again, quitting
+    pub window: Option<Arc<WindowControl>>,
     adding_to_steam: tokio::sync::Mutex<()>,
 }
 
@@ -173,6 +182,7 @@ impl AppApi {
             reveal: Arc::new(crate::userfolders::reveal_file),
             presence: None,
             wheel: None,
+            window: None,
             adding_to_steam: tokio::sync::Mutex::new(()),
         }
     }
@@ -340,6 +350,8 @@ struct AliveBody {
     page: String,
     #[serde(default)]
     closing: bool,
+    #[serde(default)]
+    hidden: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -441,10 +453,12 @@ impl LauncherApi {
         Self { session, import_dir, mods_dir, jobs, app, uploading: tokio::sync::Mutex::new(()) }
     }
 
-    /// What this launcher's API does beyond the first launchers': [`FEATURES`], and the desktop app's features it has.
+    /// What this launcher's API does beyond the first launchers': [`FEATURES`] (without the window's two where this
+    /// launcher has no window control, a test's server), and the desktop app's features it has.
     #[must_use]
     pub fn features(&self) -> Vec<&'static str> {
-        let mut f = FEATURES.to_vec();
+        let window = self.app.as_ref().is_some_and(|a| a.window.is_some());
+        let mut f: Vec<&'static str> = FEATURES.iter().copied().filter(|f| window || !matches!(*f, "window" | "quit")).collect();
         if let Some(app) = &self.app {
             f.push(FEATURE_DROP_INSTALL);
             if app.user.is_some() {
@@ -693,7 +707,7 @@ impl LauncherApi {
                     return write_api_error(StatusCode::BAD_REQUEST, "body", "page is not a page's id");
                 }
                 if let Some(life) = &app.life {
-                    life.beat(&b.page, b.closing);
+                    life.beat_seen(&b.page, b.closing, b.hidden);
                 }
                 StatusCode::NO_CONTENT.into_response()
             }
@@ -749,6 +763,7 @@ impl LauncherApi {
                 };
                 write_api(StatusCode::OK, &view)
             }
+            WINDOW_PATH | QUIT_PATH => Self::serve_window(app, req, p).await,
             _ => self.serve_data(app, req, p).await,
         }
     }
@@ -784,6 +799,46 @@ impl LauncherApi {
             Ok(v) => write_api(StatusCode::OK, &v),
             Err(e) => write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "open-failed", &e.to_string()),
         }
+    }
+
+    /// The game's window: its preferences (GET), a change and "Restart window" (POST), and Quit to desktop.
+    async fn serve_window(app: &AppApi, req: Request<Body>, p: &str) -> Response {
+        let Some(window) = app.window.clone() else {
+            return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+        };
+        if p == QUIT_PATH {
+            body!(req);
+            // The same wait as the window closing: a conversion, a download or an update's install isn't cut off
+            if app.busy.as_ref().is_some_and(|b| b()) || app.updates.as_ref().is_some_and(|u| u.is_installing()) {
+                return write_api_error(StatusCode::CONFLICT, "busy", &JobError::Busy.to_string());
+            }
+            if !window.request(WindowAction::Quit) {
+                return write_api_error(StatusCode::CONFLICT, "stopping", "LibreCorsa is already stopping");
+            }
+            return write_api(StatusCode::ACCEPTED, &json!({"quitting": true}));
+        }
+        if req.method() == Method::GET {
+            return tryr!(blocking(move || write_api(StatusCode::OK, &window.info())).await);
+        }
+        let change = body!(req, WindowChange);
+        if change.restart && !window.managed() {
+            return write_api_error(StatusCode::CONFLICT, "no-window", "LibreCorsa has no window of its own to open again (it opened your default browser)");
+        }
+        let restart = change.restart;
+        let w = Arc::clone(&window);
+        if let Err((code, which, message)) = tryr!(blocking(move || w.update(&change)).await) {
+            return write_api_error(status(code), which, &message);
+        }
+        if restart && !window.request(WindowAction::Restart) {
+            return write_api_error(StatusCode::CONFLICT, "stopping", "LibreCorsa is stopping");
+        }
+        let status = if restart { StatusCode::ACCEPTED } else { StatusCode::OK };
+        tryr!(blocking(move || {
+            let mut v = window.info();
+            v["restarting"] = Value::Bool(restart);
+            write_api(status, &v)
+        })
+        .await)
     }
 
     /// Whether LibreCorsa is in Steam (GET), and adding it (POST).
@@ -949,7 +1004,9 @@ fn answer_start(r: Result<crate::jobs::JobStatus, JobError>) -> Response {
 }
 
 /// The identity's extra fields for a launcher with the API: the Mods panel offers conversion only from a launcher
-/// that has the import folder, and only in the window that holds its session.
+/// that has the import folder, and only in the window that holds its session; `features` says what else it does (the
+/// window's and Quit to desktop's controls show only where it says so), without the session or the import folder's
+/// scan the imports list waits on.
 #[must_use]
 pub fn identity_fields(api: &LauncherApi, headers: &HeaderMap) -> [(&'static str, Value); 3] {
     // The features here too, so the page knows them from the identity it reads once, without listing the import folder
@@ -971,6 +1028,8 @@ mod tests {
         assert_eq!(methods(STEAM_PATH), Some("GET, POST"));
         assert_eq!(methods(ALIVE_PATH), Some("POST"));
         assert_eq!((methods(SAVE_FILE_PATH), methods(PRESENCE_PATH), methods(WHEEL_PATH)), (Some("POST"), Some("POST"), Some("GET")));
+        assert_eq!(methods(WINDOW_PATH), Some("GET, POST"));
+        assert_eq!(methods(QUIT_PATH), Some("POST"));
         assert_eq!(methods("/__launcher/nope"), None);
         assert!(is_api_path(DATA_CHECK_PATH));
         assert!(!is_api_path("/__launcher"));

@@ -1208,6 +1208,8 @@
   "trackGate": {
     "safeStart": "Safe start active after GPU reset.",
     "graphicsLow": "Graphics set to Low after GPU reset.",
+    "recoveredCrash": "LibreCorsa crashed, so the desktop app opened it again. This start uses safer graphics: WebGL and Low quality. You can change them in Settings.",
+    "recoveredHang": "LibreCorsa stopped responding, so the desktop app opened it again. This start uses safer graphics: WebGL and Low quality. You can change them in Settings.",
     "weakGpu": "Graphics set to Low (Automatic quality) for this GPU. You can change this in Settings.",
     "loadFailedStaying": "Track load failed. Staying on {circuit}.",
     "loadFailedDefault": "Track load failed. Loaded {circuit}.",

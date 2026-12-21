@@ -36,6 +36,8 @@ import { DataTab, DriverTab } from "./panes/ProfilePane";
 import { AccountPanel } from "@/components/account/AccountPanel";
 import { accountActions, useAccountState } from "@/lib/account/account-store";
 import { ForceFeedbackSetup } from "@/components/menu/steps/WheelStep";
+import { DesktopSettings } from "./DesktopSettings";
+import { useDesktopFeature } from "@/components/launcher/useDesktopFeature";
 
 export type SettingsCategory = "driving" | "controls" | "ffb" | "display" | "audio" | "profile";
 
@@ -46,6 +48,8 @@ interface TabDef {
   advancedOnly?: string;
   /** Shown only while accounts are on (src/lib/account): with them off, nothing about accounts appears */
   accounts?: boolean;
+  /** Shown only in the desktop app (lc-desktop's "window" feature): nothing about it appears anywhere else */
+  desktop?: boolean;
   render: () => React.ReactNode;
 }
 
@@ -103,6 +107,7 @@ const CATEGORIES: readonly CategoryDef[] = [
       { id: "camera", get label() { return t("settings.screen.tabs.display.camera"); }, render: () => <CameraTab /> },
       { id: "screens", get label() { return t("settings.screen.tabs.display.screens"); }, render: () => <ScreensTab /> },
       { id: "interface", get label() { return t("settings.screen.tabs.display.interface"); }, render: () => <InterfaceTab /> },
+      { id: "desktop", get label() { return t("settings.screen.tabs.display.desktop"); }, desktop: true, render: () => <DesktopSettings /> },
     ],
   },
   {
@@ -172,8 +177,9 @@ export function SettingsScreen({ env, initialCategory = "driving", initialTab, o
     initialTab ? { [initialCategory]: initialTab } : {},
   );
   const accountsOn = useAccountState().phase !== "off";
+  const desktopOn = useDesktopFeature("window");
   const found = CATEGORIES.find((c) => c.id === category) ?? CATEGORIES[0];
-  const cat = { ...found, tabs: found.tabs.filter((t) => !t.accounts || accountsOn) };
+  const cat = { ...found, tabs: found.tabs.filter((t) => (!t.accounts || accountsOn) && (!t.desktop || desktopOn)) };
   const tab = cat.tabs.find((t) => t.id === tabFor[category]) ?? cat.tabs[0];
   const hasTabs = cat.tabs.length > 1;
   const detail = env.settings.ui.detail;

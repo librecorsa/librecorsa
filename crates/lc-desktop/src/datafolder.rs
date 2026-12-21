@@ -42,7 +42,8 @@ pub const MOVE_MARGIN: i64 = 256 << 20;
 pub const DATA_PARTS: [&str; 3] = [PART_BROWSER, PART_SITE, PART_TOOLCHAIN];
 /// What the launcher itself keeps in the config folder beside the data: they never move, and don't make that folder
 /// count as holding anything when the data goes back there.
-const LAUNCHER_OWN_FILES: [&str; 7] = ["launcher.log", "launcher.log.1", "update", "converter", DATA_CHOICE_FILE, MOVE_LOCK_FILE, MOD_HASHES_CACHE_FILE];
+const LAUNCHER_OWN_FILES: [&str; 8] =
+    ["launcher.log", "launcher.log.1", "update", "converter", DATA_CHOICE_FILE, MOVE_LOCK_FILE, MOD_HASHES_CACHE_FILE, crate::window::WINDOW_PREFS_FILE];
 /// What a busy launcher says (a conversion, download or update's install runs).
 pub const BUSY_MESSAGE: &str = "a conversion or download is already running";
 

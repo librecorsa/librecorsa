@@ -46,7 +46,16 @@
     "career": "Carriera",
     "careerDetail": "Dalle corse club al Grand Prix",
     "careerDetailRound": "{series} · round {round} di {rounds}",
-    "careerDetailPreseason": "{series} · pre-stagione"
+    "careerDetailPreseason": "{series} · pre-stagione",
+    "desktopApp": "App desktop",
+    "desktopVersion": "App desktop {version}",
+    "desktopPhysics": {
+      "native2k": "Fisica V4, nativa, 2 kHz per tutte le auto",
+      "native": "Fisica V4, nativa",
+      "wasm": "Fisica V4 nel browser",
+      "page": "Fisica nel browser"
+    },
+    "desktopWheel": "{device}: force feedback nativo"
   },
   "prompts": {
     "move": "Muovi",
@@ -538,6 +547,16 @@
     "confirmTitle": "Riavviare LibreCorsa per l’aggiornamento?",
     "confirmRestart": "Riavvia",
     "notNow": "Non ora"
+  },
+  "quitDesktop": {
+    "label": "Esci al desktop",
+    "title": "Uscire da LibreCorsa?",
+    "stay": "Resta",
+    "leavesRoom": "Uscendo abbandoni la stanza attuale.",
+    "leavesRace": "Uscendo abbandoni la gara a cui ti sei unito.",
+    "closing": "Chiusura di LibreCorsa…",
+    "busy": "LibreCorsa sta convertendo, scaricando o installando un aggiornamento. Esci quando ha finito.",
+    "failed": "Impossibile uscire: {error}"
   },
   "retiredApp": {
     "title": "Questa app desktop è stata dismessa",

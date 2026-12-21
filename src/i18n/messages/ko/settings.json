@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "카메라",
         "interface": "인터페이스",
+        "desktop": "데스크톱 앱",
         "screens": "화면"
       },
       "audio": {
@@ -1327,6 +1328,58 @@
       "extraTitle": "TinyPedal · 텔레메트리 및 섀시",
       "extraDescription": "G-포스, 타이어 공기압, 휠 하중, 서스펜션, 하이브리드 출력, 피트 스톱용 선택형 엔지니어링 위젯입니다."
     }
+  },
+  "desktop": {
+    "window": "창",
+    "windowNote": "데스크톱 앱이 창을 여는 방식입니다. 변경 사항은 다음에 창을 열 때 적용됩니다.",
+    "mode": "창 모드",
+    "modeHint": "전체 화면은 화면 전체를 덮는 테두리 없는 창입니다. Chromium에는 독점 전체 화면이 없습니다.",
+    "modes": {
+      "windowed": "창",
+      "maximized": "최대화",
+      "fullscreen": "전체 화면"
+    },
+    "screen": "화면",
+    "screenHint": "창이 열리는 화면입니다.",
+    "screenAsk": "화면 목록을 보려면 브라우저가 LibreCorsa가 화면을 볼 수 있는지 한 번 묻습니다.",
+    "screenDenied": "화면 접근이 거부되어 여기서 화면을 고를 수 없습니다.",
+    "screenFind": "화면 찾기",
+    "screenAuto": "자동",
+    "screenMain": "기본",
+    "screenSaved": "저장된 화면",
+    "screenNumber": "화면 {number}",
+    "uncapped": "프레임 제한 해제",
+    "uncappedHint": "수직 동기화 없이 GPU가 그릴 수 있는 만큼 프레임을 그립니다. 전력을 더 쓰고 화면 찢어짐이 생길 수 있습니다.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Ultra 품질이 사용하는 WebGPU를 켠 상태로 Chrome을 시작합니다. Linux의 Chrome은 기본적으로 꺼 둡니다.",
+    "fixedByOption": "이번 실행에서는 명령줄 옵션으로 설정되었습니다.",
+    "restartLabel": "적용하려면 창 다시 시작",
+    "restartHint": "창을 닫고 이 설정으로 다시 엽니다.",
+    "restartPending": "저장했습니다. 적용하려면 창을 다시 시작하세요.",
+    "restartNoWindow": "게임이 기본 브라우저에서 열려 있어 앱이 다시 열 수 없습니다. 변경 사항은 다음 실행 때 적용됩니다.",
+    "restart": "창 다시 시작",
+    "restartTitle": "창을 다시 시작할까요?",
+    "restartBody": "창이 닫혔다가 이 설정으로 다시 열립니다. 진행 중인 주행이나 방은 끝납니다.",
+    "notNow": "나중에",
+    "restartFailed": "창을 다시 시작할 수 없습니다: {error}",
+    "saveFailed": "저장할 수 없습니다: {error}",
+    "status": "상태",
+    "physics": "물리",
+    "physicsState": {
+      "native2k": "V4, 네이티브, 모든 차량 2 kHz",
+      "native": "V4, 네이티브",
+      "wasm": "브라우저의 V4 (WebAssembly)",
+      "page": "게임 자체 물리, 브라우저에서",
+      "notYet": "첫 주행 후에 표시됩니다"
+    },
+    "wheel": "휠",
+    "wheelState": {
+      "none": "휠을 찾을 수 없음",
+      "native": "{device}, 네이티브 포스 피드백",
+      "notNative": "{device}, 네이티브 포스 피드백 꺼짐",
+      "busy": "다른 프로그램이 {device}을(를) 사용 중"
+    },
+    "version": "버전"
   },
   "audio": {
     "sound": "사운드",
