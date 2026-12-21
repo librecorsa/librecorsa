@@ -142,6 +142,7 @@
     "gearboxBy": "摩托车变速箱作者 {name}",
     "workSoundDataAnimations": "{car} 作者 {author}，声音与物理数据由 {by1} 和 {by2} 制作，动画由 {animations} 制作",
     "workDataSoundLiveries": "{car} 作者 {author}，物理数据由 {data} 制作，声音由 {sound} 制作，涂装由 {liveries} 制作",
+    "liveryBy": "{livery} 涂装：{author}",
     "lianaWork": "物理取自“<t>{title}</t>”（<s>{site}</s>），作者 <a>{author}</a>",
     "sceneryTitle": "场边景观（RISE Motordrome）",
     "sceneryNote": "经简化与重新编码材质后配置于赛道旁的树木、灌木与直升机点位。看台与其余物件则为本专案原创。",

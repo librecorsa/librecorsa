@@ -142,6 +142,7 @@
     "gearboxBy": "Motosiklet şanzımanı: {name}",
     "workSoundDataAnimations": "{car}, {author} tarafından; sesi ve fizik verileri {by1} ve {by2}, animasyonları {animations} tarafından",
     "workDataSoundLiveries": "{car}, {author} tarafından; fizik verileri {data}, sesi {sound}, kaplamaları {liveries} tarafından",
+    "liveryBy": "{livery} kaplaması {author} tarafından",
     "lianaWork": "Fizik: “<t>{title}</t>” (<s>{site}</s>), <a>{author}</a> tarafından",
     "sceneryTitle": "Pist kenarı çevresi (RISE Motordrome)",
     "sceneryNote": "Basitleştirildi, dokular yeniden kodlandı, pistin ağaç, çalı ve helikopter noktalarına yerleştirildi. Tribünler ve diğer nesneler projenin kendisine aittir.",

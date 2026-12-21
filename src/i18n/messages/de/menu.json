@@ -142,6 +142,7 @@
     "gearboxBy": "Motorradgetriebe von {name}",
     "workSoundDataAnimations": "{car} von {author}, Sound und Physikdaten von {by1} und {by2}, Animationen von {animations}",
     "workDataSoundLiveries": "Der {car} von {author}, seine Physikdaten von {data}, sein Sound von {sound} und seine Lackierungen von {liveries}",
+    "liveryBy": "Seine Lackierung {livery} von {author}",
     "lianaWork": "Physik aus „<t>{title}</t>“ (<s>{site}</s>) von <a>{author}</a>",
     "sceneryTitle": "Streckenumgebung (RISE Motordrome)",
     "sceneryNote": "Vereinfacht, Texturen neu kodiert, an den Baum-, Busch- und Hubschrauberplätzen der Strecke platziert. Die Tribünen und andere Props stammen vom Projekt selbst.",

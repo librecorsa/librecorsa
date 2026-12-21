@@ -142,6 +142,7 @@
     "gearboxBy": "모터사이클 변속기 제작: {name}",
     "workSoundDataAnimations": "{car} 제작: {author}, 사운드 및 물리 데이터: {by1}, {by2}, 애니메이션: {animations}",
     "workDataSoundLiveries": "{car} 제작: {author}, 물리 데이터: {data}, 사운드: {sound}, 리버리: {liveries}",
+    "liveryBy": "{livery} 리버리: {author}",
     "lianaWork": "물리: “<t>{title}</t>” (<s>{site}</s>), 제작: <a>{author}</a>",
     "sceneryTitle": "트랙 주변 풍경(RISE Motordrome)",
     "sceneryNote": "단순화 및 텍스처 재인코딩 후 서킷의 나무, 덤불, 헬리콥터 위치에 배치되었습니다. 관중석 및 기타 소품은 프로젝트 자체 제작입니다.",

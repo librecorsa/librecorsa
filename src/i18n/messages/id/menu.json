@@ -142,6 +142,7 @@
     "gearboxBy": "Girboks motor oleh {name}",
     "workSoundDataAnimations": "{car} oleh {author}, suara dan data fisika oleh {by1} dan {by2}, animasi oleh {animations}",
     "workDataSoundLiveries": "{car} oleh {author}, data fisikanya oleh {data}, suaranya oleh {sound}, dan livery-nya oleh {liveries}",
+    "liveryBy": "Livery {livery}-nya oleh {author}",
     "lianaWork": "Fisika dari “<t>{title}</t>” (<s>{site}</s>) oleh <a>{author}</a>",
     "sceneryTitle": "Lanskap sisi trek (RISE Motordrome)",
     "sceneryNote": "Disederhanakan, tekstur dikodekan ulang, ditempatkan di titik pohon, semak, dan helikopter sirkuit. Tribun dan properti lainnya adalah karya proyek ini sendiri.",

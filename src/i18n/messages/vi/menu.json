@@ -142,6 +142,7 @@
     "gearboxBy": "Hộp số mô tô của {name}",
     "workSoundDataAnimations": "{car} do {author} thực hiện, âm thanh và dữ liệu vật lý của {by1} và {by2}, hoạt ảnh của {animations}",
     "workDataSoundLiveries": "{car} do {author} thực hiện, dữ liệu vật lý của {data}, âm thanh của {sound} và màu sơn của {liveries}",
+    "liveryBy": "Livery {livery} của xe do {author} thực hiện",
     "lianaWork": "Vật lý từ “<t>{title}</t>” (<s>{site}</s>) của <a>{author}</a>",
     "sceneryTitle": "Cảnh quan ven đường đua (RISE Motordrome)",
     "sceneryNote": "Đã tối giản, mã hóa lại vân bề mặt và đặt tại các vị trí cây cối, bụi rậm và trực thăng của đường đua. Khán đài và các đạo cụ khác là tài nguyên riêng của dự án.",
