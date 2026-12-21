@@ -1354,5 +1354,35 @@
     "leftForAi": "Désinscrit de la course en ligne : vous courez contre l’IA",
     "leftForCareer": "Désinscrit de la course en ligne pour votre sortie en carrière",
     "gridSoon": "Grille dans 30 s : la course vous place sur votre emplacement de départ"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "Dans les menus",
+      "garage": "Au garage",
+      "practice": "Essais libres à {circuit}",
+      "qualifying": "Qualifications à {circuit}",
+      "race": "Course à {circuit}",
+      "onlineRace": "Course en ligne à {circuit}",
+      "replay": "Regarde un replay à {circuit}",
+      "lap": "Tour {lap}",
+      "lapOf": "Tour {lap}/{total}",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "{name} enregistré",
+      "showInFolder": "Afficher dans le dossier",
+      "failed": "Le fichier n’a pas pu être enregistré dans votre dossier LibreCorsa, il a donc été téléchargé."
+    },
+    "wheel": {
+      "connected": "Volant connecté : {name}. Le Force Feedback natif est activé.",
+      "disconnected": "Volant déconnecté.",
+      "busy": "Une autre application utilise le Force Feedback du volant."
+    },
+    "drop": {
+      "title": "Déposez-le pour l’ajouter aux mods",
+      "hint": "Une archive .zip, .7z ou .rar d’un circuit, d’une voiture ou d’un pack de mods",
+      "notAccepted": "Seules les archives .zip, .7z et .rar peuvent être déposées ici. Compressez d’abord un dossier en ZIP.",
+      "oneAtATime": "Déposez une seule archive à la fois."
+    }
   }
 }

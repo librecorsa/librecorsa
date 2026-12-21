@@ -166,6 +166,7 @@ import { mobileClassGpu } from "@/lib/vr/headset";
 import { notify } from "@/components/ui/notifications";
 import type { NotificationOver } from "@/components/ui/NotificationCentre";
 import { ShellNotificationCentre, SoundOnInputPrompt, wrapping } from "@/components/ShellNotifications";
+import { DesktopIntegrations } from "@/components/desktop/DesktopIntegrations";
 import { UiSound } from "@/components/ui/sound/UiSound";
 import { GpuLostNotice } from "@/components/menu/GpuLostNotice";
 import { BrowserAdviceNotice } from "@/components/menu/BrowserAdviceNotice";
@@ -4621,6 +4622,27 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           padJump={menusUp && !loadingVisible}
         />
       )}
+
+      {/* The desktop app's own: Discord presence, wheel and saved-file notices, and an archive dropped on the window going
+          to the Mods panel (only on the title menu). Draws and sends nothing on the web */}
+      <DesktopIntegrations
+        activity={{
+          phase,
+          raceKind,
+          qualifying: Boolean(qualifying),
+          replay: replayUi.active,
+          career: career.driving,
+          circuit: getTrackInfo(trackId).name,
+          car: carById(carId).title,
+          lap: telemetry.race?.lap,
+          totalLaps: telemetry.race?.totalLaps,
+          position: telemetry.race?.position,
+          field: telemetry.race?.standings.length,
+        }}
+        covered={loadingVisible}
+        dropHere={phase === "title" && !settingsOpen && !career.open && !loadingVisible}
+        onDropArchive={(file) => setTitleOpenRequest({ panel: "mods", file, seq: Date.now() })}
+      />
 
       {/* Wheel force feedback over WebHID waits for one pairing click: offered on the title and the pause menu (not over
           Settings, which offers it itself), never mid-lap; driving off unpaired gets a short notice pointing there */}

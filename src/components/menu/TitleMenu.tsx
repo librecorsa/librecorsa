@@ -1,6 +1,7 @@
 "use client";
 import { seriesById } from "@/lib/career/ladder";
 import { useBackGesture } from "@/lib/back-gesture";
+import { setTitlePanel } from "@/lib/desktop/presence";
 import { seriesName } from "@/components/career/career-ui";
 import { useTranslations } from "use-intl/react";
 
@@ -158,9 +159,9 @@ export interface TitleMenuProps extends PauseMenuProps {
   initialPanel?: TitlePanel | null;
   /**
    * A panel asked for while the menu is up (the career's keep racing links): the race setup, or the lap board on a
-   * circuit and car. A new `seq` opens it again
+   * circuit and car; or Mods with an archive dropped on the desktop app's window (`file`). A new `seq` opens it again
    */
-  openRequest?: { panel: "race" | "leaderboard"; board?: { trackId: string; vehicle: VehicleModelId }; seq: number } | null;
+  openRequest?: { panel: "race" | "leaderboard" | "mods"; board?: { trackId: string; vehicle: VehicleModelId }; file?: File; seq: number } | null;
   /** Active circuit id */
   trackId?: string;
   /** Switches circuit (reloads the scene); settles when the load fails or lands */
@@ -976,6 +977,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     seenRequest.current = openRequest.seq;
     const board = openRequest.board;
     if (board) setLeaderboardJump((prev) => ({ trackId: board.trackId, vehicle: board.vehicle, seq: (prev?.seq ?? 0) + 1 }));
+    const file = openRequest.file;
+    if (openRequest.panel === "mods" && (!file || !modsHere)) return;
+    if (file) setModsDrop({ file, seq: openRequest.seq });
     // Plain state updates (no flushSync inside an effect); the rail's entry takes the focus after the commit
     returnToRef.current = null;
     setShowroomOpen(false);
@@ -1097,6 +1101,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   // Mods are for the offline launcher and a clone's dev server (mod-loader.ts modsAvailable); the page is built without
   // a window, so the entry comes in after the first render
   const modsHere = useSyncExternalStore(noSubscription, modsAvailable, () => false);
+  /** An archive dropped on the desktop app's window, for the Mods panel to take */
+  const [modsDrop, setModsDrop] = useState<{ file: File; seq: number } | null>(null);
   const careerLine = (status: TitleMenuProps["careerStatus"]): string => {
     const series = status ? seriesById(status.seriesId) : undefined;
     if (!status || !series) return t("careerDetail");
@@ -1281,6 +1287,11 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   // <html data-title-panel> while a panel is open: its footer (Race AI's Start race) is where the title's bottom
   // prompts sit on a wide screen, so they wait until it closes
   const panelOpen = panel !== null;
+  // The garage is told apart for Discord presence (desktop/presence.ts)
+  useEffect(() => {
+    setTitlePanel(panel);
+    return () => setTitlePanel(null);
+  }, [panel]);
   useEffect(() => {
     if (!panelOpen) return;
     const root = document.documentElement;
@@ -1731,7 +1742,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                   ) : null}
                   {panel === "credits" ? <Credits /> : null}
                   {panel === "whatsNew" ? <WhatsNewPanel days={whatsNew.days} /> : null}
-                  {panel === "mods" && modsHere ? <ModsPanel /> : null}
+                  {panel === "mods" && modsHere ? <ModsPanel dropped={modsDrop} /> : null}
                   {panel === "request" ? (
                     // The frame above names it, with Close beside the name: the panel leaves out its own heading
                     <RequestPanel

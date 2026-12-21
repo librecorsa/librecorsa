@@ -72,7 +72,15 @@ const formatSize = (bytes: number | undefined): string | null => {
  * imported from a zip or a folder, and removed. What a package adds joins the game's lists when it starts
  * (mod-loader.ts), so a change asks for a restart rather than reshuffling the menus under the player.
  */
-export const ModsPanel: React.FC = () => {
+/** The last archive dropped on the window that a panel took: one taken is never taken again by a panel opened later */
+let takenDrop = 0;
+
+/**
+ * `dropped`: an archive dropped on the desktop app's window (DesktopIntegrations.tsx). A zip is imported as the Import
+ * button does it, and another game's content or a .7z / .rar goes straight into the import folder, where its conversion
+ * is listed below
+ */
+export const ModsPanel: React.FC<{ dropped?: { file: File; seq: number } | null }> = ({ dropped }) => {
   const tx = useTranslations("menu.mods");
   const [packages, setPackages] = useState<LoadedPackage[]>(() => modsState().packages);
   const [busy, setBusy] = useState<Busy | null>(null);
@@ -171,7 +179,9 @@ export const ModsPanel: React.FC = () => {
       .catch(() => mounted.current && setUploads(false));
   };
 
-  const install = async (next: Busy, source: () => PackageSource | Promise<PackageSource>, file?: File) => {
+  const install = async (next: Busy, source: () => PackageSource | Promise<PackageSource>, file?: File, toImportFolder = false) => {
+    /** Another game's content: offered for the import folder, or (dropped on the window) put there at once */
+    const foreignFound = (found: Foreign) => (toImportFolder ? void putInImport(found) : showForeign(found));
     const release = holdModsStore();
     if (!release) return;
     setBusy(next);
@@ -185,12 +195,12 @@ export const ModsPanel: React.FC = () => {
         setNote({ tone: "good", text: tx(result.replaced ? "replaced" : "imported", values) });
         setChanged(true);
       } else if (result.foreign && file) {
-        showForeign({ file, kind: result.foreign });
+        foreignFound({ file, kind: result.foreign });
       } else {
         setNote({ tone: "bad", text: tx("importFailed", { name }), errors: result.errors });
       }
     } catch (err) {
-      if (err instanceof ZipError && err.format && file) showForeign({ file, kind: err.format });
+      if (err instanceof ZipError && err.format && file) foreignFound({ file, kind: err.format });
       else setNote({ tone: "bad", text: tx("importFailed", { name }), errors: [err instanceof ZipError || err instanceof Error ? err.message : String(err)] });
     } finally {
       release();
@@ -224,6 +234,18 @@ export const ModsPanel: React.FC = () => {
       if (mounted.current) setPutting(false);
     }
   };
+
+  // An archive dropped on the window, taken once
+  useEffect(() => {
+    if (!dropped || dropped.seq <= takenDrop) return;
+    takenDrop = dropped.seq;
+    const file = dropped.file;
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".zip")) void install({ kind: "zip", name: file.name }, () => zipSource(file), file, true);
+    else void putInImport({ file, kind: lower.endsWith(".7z") ? "7z" : "rar" });
+    // The drop alone starts it (its seq); the handlers are this render's
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dropped?.seq]);
 
   const foreignTitle = (f: Foreign): string => {
     const name = f.file.name;

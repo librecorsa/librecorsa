@@ -1354,5 +1354,35 @@
     "leftForAi": "Keluar dari antrean balapan daring: kamu balapan melawan AI",
     "leftForCareer": "Keluar dari antrean balapan daring untuk sesi Karier",
     "gridSoon": "Grid dalam 30 dtk: balapan menempatkanmu di posisi grid-mu"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "Di menu",
+      "garage": "Di garasi",
+      "practice": "Latihan di {circuit}",
+      "qualifying": "Kualifikasi di {circuit}",
+      "race": "Balapan di {circuit}",
+      "onlineRace": "Balapan online di {circuit}",
+      "replay": "Menonton tayangan ulang di {circuit}",
+      "lap": "Lap {lap}",
+      "lapOf": "Lap {lap}/{total}",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "{name} tersimpan",
+      "showInFolder": "Tampilkan di folder",
+      "failed": "File tidak bisa disimpan di folder LibreCorsa kamu, jadi file diunduh sebagai gantinya."
+    },
+    "wheel": {
+      "connected": "Setir terhubung: {name}. Force feedback native aktif.",
+      "disconnected": "Setir terputus.",
+      "busy": "Aplikasi lain sedang memakai force feedback setir."
+    },
+    "drop": {
+      "title": "Lepaskan untuk menambahkannya ke Mod",
+      "hint": "Arsip .zip, .7z, atau .rar berisi sirkuit, mobil, atau paket mod",
+      "notAccepted": "Hanya arsip .zip, .7z, dan .rar yang bisa dilepas di sini. Kompres folder ke ZIP dulu.",
+      "oneAtATime": "Lepaskan satu arsip saja dalam sekali waktu."
+    }
   }
 }

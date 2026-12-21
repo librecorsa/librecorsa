@@ -1354,5 +1354,35 @@
     "leftForAi": "Saliste de la cola de la carrera en línea: corres contra la IA",
     "leftForCareer": "Saliste de la cola de la carrera en línea por tu sesión de Trayectoria",
     "gridSoon": "Parrilla en 30 s: la carrera te coloca en tu puesto de salida"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "En los menús",
+      "garage": "En el garaje",
+      "practice": "Práctica libre en {circuit}",
+      "qualifying": "Clasificación en {circuit}",
+      "race": "Carrera en {circuit}",
+      "onlineRace": "Carrera en línea en {circuit}",
+      "replay": "Viendo una repetición en {circuit}",
+      "lap": "Vuelta {lap}",
+      "lapOf": "Vuelta {lap}/{total}",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "{name} guardado",
+      "showInFolder": "Mostrar en la carpeta",
+      "failed": "No se pudo guardar el archivo en tu carpeta de LibreCorsa, así que se descargó."
+    },
+    "wheel": {
+      "connected": "Volante conectado: {name}. El force feedback nativo está activado.",
+      "disconnected": "Volante desconectado.",
+      "busy": "Otra aplicación está usando el force feedback del volante."
+    },
+    "drop": {
+      "title": "Suelta para añadirlo a Mods",
+      "hint": "Un archivo .zip, .7z o .rar de un circuito, un auto o un paquete de mods",
+      "notAccepted": "Aquí solo se pueden soltar archivos .zip, .7z y .rar. Comprime primero la carpeta en ZIP.",
+      "oneAtATime": "Suelta un solo archivo a la vez."
+    }
   }
 }
