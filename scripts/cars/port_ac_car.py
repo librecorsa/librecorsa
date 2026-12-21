@@ -792,6 +792,13 @@ AUTO_EXTRAS = {
         maps_alpha_coverage=True,
     ),
     'ib13_copa_montana': dict(maps_alpha_coverage=True),
+    # Pessio Garage's Euro NASCAR: four bodies on one chassis, each a folder of its own whose liveries go into one
+    # entry's skins folder (`euronascar`), so each livery's id names its body
+    **{folder: dict(skin_ids={n: f'{body}-{n}' for n in numbers})
+       for folder, body, numbers in (('pg_euronascar', 'chevrolet', ('48', '54', '8', '88', '89')),
+                                     ('pg_euronascarford', 'ford', ('18', '23', '4', '56', '64', '69')),
+                                     ('pg_euronascarfj', 'fj', ('2', '3', '5')),
+                                     ('pg_euronascarshadow', 'shadow', ('17', '42')))},
     'ib13_ligier_jsp4': dict(maps_alpha_coverage=True),
     # iballobar13's Audi R8 Hypercar in the High Downforce kit its physics runs (setup.ini WING_0 at 0, aero.ini
     # MAP_0): the rear element at its default 42 of 0-60 (aero.ini WING_5 ANGLE, wing_animations.ini ANIMATION_2),
