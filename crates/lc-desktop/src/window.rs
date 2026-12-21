@@ -180,7 +180,7 @@ pub fn write_prefs(cfg: &Path, prefs: &WindowPrefs) -> io::Result<()> {
 }
 
 /// Writes `path` whole: into a new file beside it (this user's alone), then renamed over it.
-fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(dir)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

@@ -15,6 +15,7 @@ pub mod browser;
 pub mod cli;
 pub mod datafolder;
 pub mod ffb_relay;
+pub mod ffbprefs;
 pub mod folderpicker;
 pub mod imports;
 pub mod jobs;

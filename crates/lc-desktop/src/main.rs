@@ -18,6 +18,7 @@ use lc_desktop::browser::{self, BrowserProcess};
 use lc_desktop::cli::{self, Parsed};
 use lc_desktop::datafolder::{self, ChangeError, DataFolders, DataPlace};
 use lc_desktop::ffb_relay::{self, RelayConfig};
+use lc_desktop::ffbprefs::{self, FfbControl};
 use lc_desktop::jobs::{Jobs, JobsConfig};
 use lc_desktop::lifetime::{self, Lifetime};
 use lc_desktop::mirror::{self, MirrorConfig, SiteCache};
@@ -331,6 +332,17 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         Wheel::new(source.clone(), move |l| log(l))
     };
     wheel.spawn_poller();
+    // The force-feedback choices: the 500 Hz playout (off until the player turns it on) and the car's rotation
+    let (ffb_control, ffb_note) = FfbControl::new(
+        &cfg,
+        Arc::clone(&wheel),
+        opts.given("ffb-playout").then_some(opts.ffb_playout),
+        ffbprefs::RANGE_SUPPORTED || opts.dry_run_ffb,
+    );
+    if let Some(n) = ffb_note {
+        eprintln!("{n}");
+    }
+    let ffb_control = Arc::new(ffb_control);
     // The wheel for the page's notices (plugged in or out, another app has it), menus included
     let wheel_watch = WheelWatch::start(&wheel, Some(wheelwatch::enumerator(&source)), wheelwatch::ENUMERATE_EVERY);
     // Discord presence, in a build with a Discord application id
@@ -376,6 +388,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     app.wheel = Some(Arc::clone(&wheel_watch));
     app.presence = presence.clone();
     app.window = Some(Arc::clone(&window_control));
+    app.ffb = Some(Arc::clone(&ffb_control));
     let api = Arc::new(LauncherApi::new(Arc::clone(&session), import_dir.clone(), Arc::clone(&jobs), Some(app)));
 
     let relay_up = Arc::new(AtomicBool::new(false));
