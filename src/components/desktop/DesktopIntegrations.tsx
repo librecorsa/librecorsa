@@ -11,6 +11,7 @@ import {
   sendPresence,
   sendTelemetryDrive,
   sendWheelRange,
+  takeLink,
   type DesktopFeature,
   type PresenceUpdate,
   type TelemetryDrive,
@@ -37,7 +38,8 @@ import { noteWheelRange, wheelRangeRequest } from "@/lib/desktop/wheel-range";
  * What the desktop app (lc-desktop) adds around the game, mounted once by the simulator: Discord presence fed with
  * what the player is doing, notices for a wheel plugged in or out (or held by another app), notices for files saved in
  * the player's folders, an archive dropped on the window going to the Mods panel, the car's steering rotation set on
- * the wheel while it is driven, and the drive the telemetry export logs. Each runs only when the desktop
+ * the wheel while it is driven, the drive the telemetry export logs, and the room a `librecorsa://join/<code>` link
+ * asks to join. Each runs only when the desktop
  * app lists its feature; on the web and in the older Go launcher this draws and sends nothing.
  */
 
@@ -46,7 +48,7 @@ function useDesktopFeatures(): ReadonlySet<DesktopFeature> {
   const [features, setFeatures] = useState<ReadonlySet<DesktopFeature>>(() => new Set());
   useEffect(() => {
     let live = true;
-    const all: DesktopFeature[] = ["save-file", "user-folders", "wheel", "drop-install", "presence", "presence-join", "wheel-range", "telemetry"];
+    const all: DesktopFeature[] = ["save-file", "user-folders", "wheel", "drop-install", "presence", "presence-join", "wheel-range", "telemetry", "links"];
     void Promise.all(all.map(async (f) => ((await desktopHas(f)) ? f : null))).then((has) => {
       if (live) setFeatures(new Set(has.filter((f): f is DesktopFeature => f !== null)));
     });
@@ -73,9 +75,11 @@ export interface DesktopIntegrationsProps {
   wheelRange: { carLockDeg: number; playerDeg: number } | null;
   /** The drive the telemetry export logs (telemetry-drive.ts): `driving: false` when none runs */
   telemetryDrive: TelemetryDrive;
+  /** A `librecorsa://join/<code>` link opened while the game runs: the room's code, to take as a `?room=` invite */
+  onJoinLink: (room: string) => void;
 }
 
-export function DesktopIntegrations({ activity, room, covered, dropHere, onDropArchive, wheelRange, telemetryDrive }: DesktopIntegrationsProps) {
+export function DesktopIntegrations({ activity, room, covered, dropHere, onDropArchive, wheelRange, telemetryDrive, onJoinLink }: DesktopIntegrationsProps) {
   const features = useDesktopFeatures();
   const t = useTranslations("game.desktop");
   usePlayerFileNotices(features.has("save-file"));
@@ -83,6 +87,7 @@ export function DesktopIntegrations({ activity, room, covered, dropHere, onDropA
   useCarRotation(features.has("wheel-range"), wheelRange);
   useTelemetryDrive(features.has("telemetry"), telemetryDrive);
   usePresenceFeed(features.has("presence"), features.has("presence-join"), activity, room);
+  useJoinLinks(features.has("links") && !covered, onJoinLink);
   const dropping = useArchiveDrop(features.has("drop-install"), dropHere, onDropArchive);
   if (!dropping) return null;
   return (
@@ -168,6 +173,34 @@ function useWheelNotices(on: boolean) {
           if (stop.signal.aborted) return;
           noteWheelRange(null);
           // The app is restarting, or a call failed: asked again a little later
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+      }
+    })();
+    return () => stop.abort();
+  }, [on]);
+}
+
+/**
+ * Rooms `librecorsa://join/<code>` links ask to join while the game runs (the app hands them over, links.rs), waited on
+ * with a long poll. Each is given once; the simulator takes it as it takes a `?room=` invite. Paused while the loading
+ * screen covers the game: a link handed over meanwhile waits in the app.
+ */
+function useJoinLinks(on: boolean, onJoin: (room: string) => void) {
+  const onJoinRef = useRef(onJoin);
+  onJoinRef.current = onJoin;
+  useEffect(() => {
+    if (!on) return;
+    const stop = new AbortController();
+    void (async () => {
+      while (!stop.signal.aborted) {
+        try {
+          const taken = await takeLink(25, stop.signal);
+          if (taken.join) onJoinRef.current(taken.join);
+          // The app is quitting, or restarting for an update (the page stays): asked again once it is back
+          if (taken.closing) await new Promise((r) => setTimeout(r, 5000));
+        } catch {
+          if (stop.signal.aborted) return;
           await new Promise((r) => setTimeout(r, 5000));
         }
       }

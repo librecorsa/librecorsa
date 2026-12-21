@@ -1,6 +1,7 @@
 /**
  * The desktop app's own calls (crates/lc-desktop/src/api.rs): a file saved in the player's folders, those folders
- * opened, Discord presence, the wheel's state, its force-feedback choices and the car's rotation, and the telemetry export. Only the desktop app (lc-desktop) answers them, in the window it
+ * opened, Discord presence, the wheel's state, its force-feedback choices and the car's rotation, the telemetry export, and
+ * the rooms `librecorsa://` links ask to join. Only the desktop app (lc-desktop) answers them, in the window it
  * opened, and only those its identity lists as features (`launcherFeatures`): on the web and in the older Go launcher
  * nothing here is called.
  *
@@ -22,7 +23,9 @@ export type DesktopFeature =
   | "presence-join"
   | "ffb-playout"
   | "wheel-range"
-  | "telemetry";
+  | "telemetry"
+  /** `librecorsa://join/<code>` links the app was opened with while it ran: the room to join, as an invite */
+  | "links";
 
 /** Whether the desktop app does `feature` in this window */
 export const desktopHas = async (feature: DesktopFeature): Promise<boolean> => (await launcherFeatures()).includes(feature);
@@ -103,6 +106,27 @@ export async function sendPresence(update: PresenceUpdate, keepalive = false): P
     keepalive,
   });
   if (!res.ok) await answer(res);
+}
+
+/** What the desktop app was handed by a `librecorsa://` link while it ran (links.rs): a room to join, given once */
+export interface LinkTaken {
+  /** The room's code, as a `?room=` invite gives it */
+  join: string | null;
+  /** The app is quitting */
+  closing: boolean;
+}
+
+/** A room a link asked to join, taken once; waits at most `waitS` seconds for one */
+export async function takeLink(waitS: number, signal?: AbortSignal): Promise<LinkTaken> {
+  const res = await fetch("/__launcher/links", {
+    method: "POST",
+    headers: { ...HEADER, "Content-Type": "application/json" },
+    body: JSON.stringify({ wait: waitS }),
+    cache: "no-store",
+    credentials: "same-origin",
+    signal,
+  });
+  return answer<LinkTaken>(res);
 }
 
 /** The wheel as the desktop app sees it (wheelwatch.rs) */
