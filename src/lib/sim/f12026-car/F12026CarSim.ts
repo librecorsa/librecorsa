@@ -2564,6 +2564,7 @@ export class F12026CarSim implements SimulatorCar {
       id === 'nissan-r32-jtcc' ||
       id === 'bmw-m1-procar' ||
       id === 'vw-scirocco-gtx' ||
+      id === 'lamborghini-diablo-se30-jota' ||
       id === 'chaparral-2d' ||
       id === 'chaparral-2d-67' ||
       id === 'porsche-934-rsr' ||

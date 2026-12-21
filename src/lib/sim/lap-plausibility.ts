@@ -98,6 +98,8 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   "chaparral-2d-67": 1.1,
   liana: 0.6,
   "vw-scirocco-gtx": 0.7,
+  // No board laps yet: about 30 % over the 0.83 g it pulls at 54 and 90 km/h (measure-ggv)
+  "lamborghini-diablo-se30-jota": 1.1,
   // No board laps (a preview kart posts none): about 0.3 g off the clutch, 0–60 km/h in 6.6 s, so the Liana's limit
   ka100: 0.6,
 };

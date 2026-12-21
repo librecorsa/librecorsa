@@ -750,6 +750,19 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     rearFlareSizeM: 0.22,
     measured: true,
   },
+  // The pop-up lamps (their glass 0.18 m wide, centred 0.54 m out), at the height the lights' own position puts them
+  // when raised; the tail lamps' brake lenses, centred 0.61 m out
+  "lamborghini-diablo-se30-jota": {
+    halfWidthM: 0.54,
+    heightM: 0.54,
+    frontZM: 2.22,
+    rearHalfWidthM: 0.61,
+    rearHeightM: 0.65,
+    rearZM: -1.82,
+    flareSizeM: 0.2,
+    rearFlareSizeM: 0.17,
+    measured: true,
+  },
   "chaparral-2d": {
     halfWidthM: 0.58,
     heightM: 0.50,

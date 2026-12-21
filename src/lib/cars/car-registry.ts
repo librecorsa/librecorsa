@@ -25,6 +25,7 @@ import { BMW_M1_PROCAR_SOUND } from "@/lib/sim/classic/BmwM1ProcarSim";
 import { PORSCHE_934_RSR_SOUND } from "@/lib/sim/classic/Porsche934RsrSim";
 import { COPA_MONTANA_SOUND } from "@/lib/sim/stock/CopaMontanaSim";
 import { VW_SCIROCCO_SOUND } from "@/lib/sim/road/VwSciroccoSim";
+import { DIABLO_SE30_JOTA_SOUND } from "@/lib/sim/road/DiabloSe30JotaSim";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "@/lib/sim/classic/Chaparral2dSim";
 import { F12007_SOUND } from "@/lib/sim/f1-2007/F12007Sim";
 import { CAT04_SOUND } from "@/lib/sim/fs/Cat04Sim";
@@ -35,6 +36,7 @@ import { CHAPARRAL_2D_67_SKINS, CHAPARRAL_2D_SKINS } from "./chaparral-skins";
 import { F1_2007_SKINS, f12007BodyUrl } from "./f1-2007-skins";
 import { AMG_GT3_SKINS, BMW_M4_GT3_SKINS, BMW_M6_GT3_SKINS, PORSCHE_911_RSR_SKINS, FERRARI_488_GTE_SKINS } from "./gt3-skins";
 import { ORECA_07_SKINS } from "./oreca-07-skins";
+import { DIABLO_SE30_JOTA_SKINS } from "./lamborghini-diablo-se30-jota-skins";
 import { LC_LMDH_SKINS } from "./lmdh-skins";
 import { LIANA_SKINS } from "./liana-skins";
 import { LC_GT3_SKINS } from "./lc-gt3-skins";
@@ -158,6 +160,7 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "nissan-r32-jtcc": "modRelease",
   "bmw-m1-procar": "modRelease",
   "vw-scirocco-gtx": "modRelease",
+  "lamborghini-diablo-se30-jota": "modRelease",
   "chaparral-2d": "modRelease",
   "chaparral-2d-67": "modRelease",
   "porsche-934-rsr": "modRelease",
@@ -1118,6 +1121,28 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: "/cars/vw-scirocco-gtx/model/vw-scirocco-gtx.glb",
     skins: VW_SCIROCCO_SKINS,
     sound: VW_SCIROCCO_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["lamborghini-diablo-se30-jota"],
+    classId: "road",
+    // The SE30 with its Jota kit: Lamborghini's 5.7 L V12, five speeds, rear-wheel drive [spec drivetrain.ini TRACTION
+    // TYPE RWD]
+    sub: "1995 · 5.7 L V12 · rear-wheel drive",
+    badge: "SE30 JOTA",
+    quality: "own",
+    // A3DR's car, model, liveries, sound and physics, used with the author's permission (CREDITS.md, issue #591)
+    credit: {
+      title: "Lamborghini Diablo SE30 Jota",
+      author: "A3DR",
+      url: "https://www.overtake.gg/downloads/lamborghini-diablo-se30-jota.15708/",
+      authorUrl: "https://www.overtake.gg/members/a3dr.235463/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://github.com/librecorsa/librecorsa/issues/591",
+    },
+    year: 1995,
+    modelUrl: "/cars/lamborghini-diablo-se30-jota/model/lamborghini-diablo-se30-jota.glb",
+    skins: DIABLO_SE30_JOTA_SKINS,
+    sound: DIABLO_SE30_JOTA_SOUND,
   },
   {
     ...CAR_META_BY_ID["chaparral-2d"],

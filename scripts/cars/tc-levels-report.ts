@@ -59,6 +59,7 @@ import { createFerrari488GteSim } from "../../src/lib/sim/gt3/Ferrari488GteSim";
 import { createNissanGtrGt1Sim } from "../../src/lib/sim/gt3/NissanGtrGt1Sim";
 import { createKa100KartSim } from "../../src/lib/sim/kart/Ka100Sim";
 import { createVwSciroccoSim } from "../../src/lib/sim/road/VwSciroccoSim";
+import { createDiabloSe30JotaSim } from "../../src/lib/sim/road/DiabloSe30JotaSim";
 
 const DT = 1 / 120;
 const flat = createFlatTestTrack(30_000, 3000);
@@ -91,6 +92,7 @@ export const TC_CARS: Record<VehicleModelId, (t: BuiltTrackData, root?: THREE.Ob
   "copa-montana": (t, r) => createCopaMontanaSim(t, r),
   liana: (t, r) => createSuzukiLianaSim(t, r),
   "vw-scirocco-gtx": (t, r) => createVwSciroccoSim(t, r),
+  "lamborghini-diablo-se30-jota": (t, r) => createDiabloSe30JotaSim(t, r),
   ka100: (t, r) => createKa100KartSim(t, r),
   lc26: (t, r) => createLc26Sim(t, r),
   lc25: (t, r) => createLc25Sim(t, r),

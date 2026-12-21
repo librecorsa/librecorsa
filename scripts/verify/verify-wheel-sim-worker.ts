@@ -182,6 +182,7 @@ const MODELS: [string, VehicleModelId, boolean][] = [
   ['Nissan R32 JTCC', 'nissan-r32-jtcc', false],
   ['BMW M1 Procar', 'bmw-m1-procar', false],
   ['VW Scirocco GTX 16V', 'vw-scirocco-gtx', false],
+  ['Lamborghini Diablo SE30 Jota', 'lamborghini-diablo-se30-jota', false],
   ['Chaparral 2D', 'chaparral-2d', false],
   ['Chaparral 2D 1967', 'chaparral-2d-67', false],
   ['Porsche 934 Turbo RSR', 'porsche-934-rsr', false],

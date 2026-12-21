@@ -62,6 +62,7 @@ import { PORSCHE_934_RSR_CONFIG } from "./classic/Porsche934RsrConfig";
 import { COPA_MONTANA_CONFIG } from "./stock/CopaMontanaConfig";
 import { F12007_CONFIG } from "./f1-2007/F12007Config";
 import { VW_SCIROCCO_CONFIG } from "./road/VwSciroccoConfig";
+import { DIABLO_SE30_JOTA_CONFIG } from "./road/DiabloSe30JotaConfig";
 import { KA100_KART_CONFIG } from "./kart/Ka100Config";
 import { CAT04_CONFIG } from "./fs/Cat04Config";
 
@@ -99,6 +100,7 @@ export const SETUP_CLASS: Record<VehicleModelId, SetupClassId> = {
   "porsche-934-rsr": "classic",
   liana: "road",
   "vw-scirocco-gtx": "road",
+  "lamborghini-diablo-se30-jota": "road",
   ka100: "kart",
 };
 
@@ -266,6 +268,7 @@ const CONFIGS: Record<VehicleModelId, CarPhysicsConfig> = {
   "nissan-r32-jtcc": NISSAN_R32_CONFIG as unknown as CarPhysicsConfig,
   "bmw-m1-procar": BMW_M1_PROCAR_CONFIG as unknown as CarPhysicsConfig,
   "vw-scirocco-gtx": VW_SCIROCCO_CONFIG as unknown as CarPhysicsConfig,
+  "lamborghini-diablo-se30-jota": DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig,
   "chaparral-2d": CHAPARRAL_2D_CONFIG as unknown as CarPhysicsConfig,
   "chaparral-2d-67": CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig,
   "porsche-934-rsr": PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
@@ -418,6 +421,7 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
   // Production road cars: no cockpit brake bias, no wings
   liana: rigidBaseline(CONFIGS.liana, "liana"),
   "vw-scirocco-gtx": rigidBaseline(CONFIGS["vw-scirocco-gtx"], "vw-scirocco-gtx"),
+  "lamborghini-diablo-se30-jota": rigidBaseline(CONFIGS["lamborghini-diablo-se30-jota"], "lamborghini-diablo-se30-jota"),
   // KA100 Senior sprint kart: no wings, rear brake only, solid live axle
   ka100: rigidBaseline(CONFIGS.ka100, "ka100"),
 };

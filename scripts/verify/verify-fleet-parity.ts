@@ -42,6 +42,7 @@ import { NISSAN_R32_CONFIG } from '../../src/lib/sim/classic/NissanR32Config';
 import { NISSAN_R33_CONFIG } from '../../src/lib/sim/classic/NissanR33Config';
 import { SUZUKI_LIANA_CONFIG } from '../../src/lib/sim/road/SuzukiLianaConfig';
 import { VW_SCIROCCO_CONFIG } from '../../src/lib/sim/road/VwSciroccoConfig';
+import { DIABLO_SE30_JOTA_CONFIG } from '../../src/lib/sim/road/DiabloSe30JotaConfig';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
@@ -94,6 +95,7 @@ const FLEET: readonly FleetEntry[] = [
   { id: 'chaparral-2d-67', cfg: CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
   { id: 'liana', cfg: SUZUKI_LIANA_CONFIG as unknown as CarPhysicsConfig, carClass: 'road', assisted: true },
   { id: 'vw-scirocco-gtx', cfg: VW_SCIROCCO_CONFIG as unknown as CarPhysicsConfig, carClass: 'road', assisted: true },
+  { id: 'lamborghini-diablo-se30-jota', cfg: DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig, carClass: 'road', assisted: false },
 ];
 
 // ---------------------------------------------------------------------------

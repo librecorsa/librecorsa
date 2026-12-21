@@ -32,6 +32,7 @@ import { createCopaMontanaSim } from "../../src/lib/sim/stock/CopaMontanaSim";
 import { createF12007Sim } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { createCat04Sim } from "../../src/lib/sim/fs/Cat04Sim";
 import { createVwSciroccoSim } from "../../src/lib/sim/road/VwSciroccoSim";
+import { createDiabloSe30JotaSim } from "../../src/lib/sim/road/DiabloSe30JotaSim";
 import { createKa100KartSim } from "../../src/lib/sim/kart/Ka100Sim";
 import { F1Physics2026 } from "../../src/lib/f1-physics-2026";
 import { getActiveTrackData } from "../../src/lib/track-data";
@@ -66,6 +67,7 @@ export const makers: Record<VehicleModelId, (t: TestTrack) => SimulatorCar> = {
   "nissan-r32-jtcc": (t) => createNissanR32Sim(t),
   "bmw-m1-procar": (t) => createBmwM1ProcarSim(t),
   "vw-scirocco-gtx": (t) => createVwSciroccoSim(t),
+  "lamborghini-diablo-se30-jota": (t) => createDiabloSe30JotaSim(t),
   "chaparral-2d": (t) => createChaparral2dSim(t),
   "chaparral-2d-67": (t) => createChaparral2d67Sim(t),
   "porsche-934-rsr": (t) => createPorsche934RsrSim(t),
