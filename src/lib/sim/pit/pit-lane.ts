@@ -205,6 +205,7 @@ export const PIT_LIMIT_LINES: Readonly<Record<string, PitLimitLines>> = {
   jeddah: { kmh: 80, start: [160.7, 833.6], end: [21.1, 423.2] },
   las_vegas: { kmh: 80, start: [300, 924.6], end: [541.3, 682.5] },
   le_mans_82: { kmh: 60, start: [-1364.2, -1299.6], end: [-1356.3, -1722.5] },
+  lusail: { kmh: 80, start: [363.7, 444.2], end: [-141.9, 441.8] },
   monaco: { kmh: 60, start: [-204.9, 470.5], end: [-332.9, 201.4] },
   norisring: { kmh: 40, start: [-334.4, 64.8], end: [82, 72.4] },
   okayama: { kmh: 80, start: [441.8, 206.5], end: [136.7, 230.8] },

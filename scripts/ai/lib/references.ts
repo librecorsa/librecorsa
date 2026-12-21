@@ -63,6 +63,7 @@ const FAST_LANE: Record<string, string> = {
   sebring: 'librecorsa-src/circuit_sebring2021',
   speedvegas: 'assettocorsa/content/tracks/speedvegas',
   willow_springs: 'librecorsa-src/willow_springs/assettocorsa/content/tracks/willow_springs/big_willow_real',
+  lusail: 'AC-Losail2023_v1.4/content/tracks/losail23',
 };
 
 export function fastLanePath(trackId: string): string | null {

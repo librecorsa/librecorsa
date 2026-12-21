@@ -1722,6 +1722,52 @@ AC_TRACKS = {
             'licenseUrl': 'https://www.overtake.gg/downloads/sebring-2021.51408/',
         },
     },
+    'lusail': {
+        'folder': 'losail23',
+        'layout_dir': '',
+        'models_ini': 'models.ini',
+        'name': 'Lusail International Circuit',
+        'layout': 'Grand Prix circuit',
+        'country': 'Qatar',
+        'city': 'Lusail',
+        'baseAltitudeM': 13,
+        'pitboxes': 46,
+        'modelledKerbs': True,
+        # Its AI lane's side distances run 6-9 m through most of the lap, where the road is 12-14 m, and put the road's
+        # middle up to 3.5 m to one side at Turn 1: the road's own width and middle are the start the edges are found from
+        'laneSidesFromRoad': True,
+        # A flat kerb runs out past Turn 12's exit: the racing line keeps the car's centre on the road, or the drivers
+        # following it run off past the kerb
+        'lineMarginM': 0.2,
+        # Its materials are numbered (ROADA0001...), so the road's are told by their textures
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: CARPET is the green painted strip past the kerbs and ROFF the paved run-off, neither one track
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?CARPET', 'runoff'),
+            (r'^\d+_?ROFF', 'runoff'),
+            # Road pieces laid with the run-off's fill, its red paint and the sponsor logo by the main straight: run-off
+            (r'^1road_(07_SUB[01]|12|13|15_SUB[01]|32|34|new_01_2_SUB[01])$', 'runoff'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the giant screens and the clock tower by the pit straight, and the
+        # footbridge's banner
+        'hideTextures': r'^(ac_crew|props_pitlane|commiss01|commissario\w*|marshal+\w*|abu_brid)\.dds$',
+        'hideMaterials': r'^ROADA(3124|3159|3161|3287|3288)$',
+        'hideMaterialsIn': ['losail23_objects.kn5', 'losail23_buildings.kn5'],
+        # The mod's two-triangle white end of one kerb has no texture coordinates (all NaN): left undrawn, still a kerb
+        'hideNodes': r'^1kerb_end_242_s1$',
+        'description': 'Lusail International Circuit north of Doha, Qatar: a 5.4 km floodlit desert circuit of fast, flowing medium- and high-speed corners off a kilometre-long main straight, home of the Qatar Grand Prix and the opening MotoGP round.',
+        'credit': {
+            'title': 'Losail 2023',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/downloads/losail-2023.54547/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/downloads/losail-2023.54547/',
+        },
+    },
 }
 
 

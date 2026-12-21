@@ -656,5 +656,22 @@
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/downloads/sebring-2021.51408/"
     }
+  },
+  "lusail": {
+    "folder": "losail23",
+    "name": "Lusail International Circuit",
+    "layout": "Grand Prix circuit",
+    "country": "Qatar",
+    "city": "Lusail",
+    "baseAltitudeM": 13,
+    "credit": {
+      "title": "Losail 2023",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/losail-2023.54547/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/losail-2023.54547/"
+    }
   }
 }
