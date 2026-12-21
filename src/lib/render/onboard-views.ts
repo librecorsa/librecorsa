@@ -29,6 +29,7 @@ const OVER_WHEEL: Readonly<Record<CarId, OverWheelView>> = {
   "bmw-m6-gt3": { fromEye: [0, 0, 0.62], pitchDeg: -5, fovDeg: 58 },
   // Past its wheel, under the windscreen's top edge [est, checked in the car]
   "mx5-gt4": { fromEye: [0, 0.02, 0.7], pitchDeg: -4, fovDeg: 58 },
+  "mx5-cup": { fromEye: [0, 0.02, 0.7], pitchDeg: -4, fovDeg: 58 },
   // Past its wheel (whose rim reaches 0.58 m ahead of the eye), 13 cm under the roof's front edge; the dash top 14 cm
   // below the lens takes about a third of the picture
   "aston-vantage-gte": { fromEye: [0, 0.02, 0.62], pitchDeg: -4, fovDeg: 58 },
@@ -106,6 +107,7 @@ const COCKPIT_FORWARD_M: Readonly<Partial<Record<CarId, number>>> = {
   "bmw-m4-gt3": 0.1,
   "bmw-m6-gt3": 0.1,
   "mx5-gt4": 0.08,
+  "mx5-cup": 0.08,
   "mtr-496r": 0.06,
   "zonda-c12r": 0.1,
   "ligier-jsp4": 0.09,

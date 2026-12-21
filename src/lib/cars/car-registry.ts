@@ -6,6 +6,7 @@ import { LC25_SOUND } from "@/lib/sim/f12025-car/Lc25Sim";
 import { AMG_GT3_SOUND } from "@/lib/sim/gt3/AmgGt3Sim";
 import { BMW_M6_GT3_SOUND } from "@/lib/sim/gt3/BmwM6Gt3Sim";
 import { MX5_GT4_SOUND } from "@/lib/sim/gt3/Mx5Gt4Sim";
+import { MX5_CUP_SOUND } from "@/lib/sim/gt3/Mx5CupSim";
 import { ASTON_VANTAGE_GTE_SOUND } from "@/lib/sim/gt3/AstonVantageGteSim";
 import { PORSCHE_911_RSR_SOUND } from "@/lib/sim/gt3/Porsche911RsrSim";
 import { FERRARI_488_GTE_SOUND } from "@/lib/sim/gt3/Ferrari488GteSim";
@@ -139,6 +140,7 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "lc-gt3": "lcGt3",
   "bmw-m6-gt3": "modRelease",
   "mx5-gt4": "modRelease",
+  "mx5-cup": "modRelease",
   "aston-vantage-gte": "modRelease",
   "porsche-911-rsr": "modRelease",
   "ferrari-488-gte": "modRelease",
@@ -357,6 +359,104 @@ const MX5_GT4_SKINS: readonly CarSkin[] = [
   { id: "67_mazdaspeed", name: "#67 Mazdaspeed", swatch: ["#f8f8f8", "#080868"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
   { id: "70_mazdaspeed", name: "#70 Mazdaspeed", swatch: ["#780808", "#f8f8f8"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
   { id: "77_katayama", name: "#77 Katayama", swatch: ["#f8d808", "#08a858"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
+];
+
+/**
+ * The MX-5 Cup's 16 liveries, from PedroW.C's mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]: the
+ * GLB's own #55 first, which changes nothing
+ */
+const MX5_CUP_SKINS: readonly CarSkin[] = [
+  { id: "00_official", name: "Official #55", swatch: ["#680808", "#e8e8e8"], files: [] },
+  {
+    id: "01_cup_07",
+    name: "#07 Cup",
+    swatch: ["#f8f8f8", "#888888"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "02_cup_23",
+    name: "#23 Cup",
+    swatch: ["#180818", "#383838"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "03_cup_24",
+    name: "#24 Cup",
+    swatch: ["#080808", "#383838"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "04_cup_29",
+    name: "#29 Cup",
+    swatch: ["#082828", "#186868"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "05_cup_36",
+    name: "#36 Cup",
+    swatch: ["#f83808", "#781808"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "06_cup_55",
+    name: "#55 Cup",
+    swatch: ["#f8f8f8", "#080818"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg"],
+  },
+  {
+    id: "07_cup_56",
+    name: "#56 Cup",
+    swatch: ["#f8f8f8", "#787878"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "08_cup_57",
+    name: "#57 Cup",
+    swatch: ["#a8a8a8", "#181818"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "09_cup_58",
+    name: "#58 Cup",
+    swatch: ["#f88808", "#784808"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "10_cup_60",
+    name: "#60 Cup",
+    swatch: ["#68c808", "#386808"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "11_cup_61",
+    name: "#61 Cup",
+    swatch: ["#887858", "#181808"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "12_cup_62",
+    name: "#62 Cup",
+    swatch: ["#f8f8f8", "#787878"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "13_cup_70",
+    name: "#70 Cup",
+    swatch: ["#f8f8f8", "#787878"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "14_cup_87",
+    name: "#87 Cup",
+    swatch: ["#f8f8f8", "#181818"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "15_speedsource_71",
+    name: "#71 SpeedSource",
+    swatch: ["#f8f8f8", "#384838"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png", "t1.jpg"],
+  },
 ];
 
 /**
@@ -786,6 +886,27 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: "/cars/mx5-gt4/model/mx5-gt4.glb",
     skins: MX5_GT4_SKINS,
     sound: MX5_GT4_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["mx5-cup"],
+    classId: "gt3",
+    sub: "2026 · 2.0 L four · Cup",
+    badge: "MX-5 Cup",
+    quality: "own",
+    // PedroW.C's mod: model, liveries, sound and physics, used with the author's permission (CREDITS.md)
+    credit: {
+      title: "Global Mazda MX-5 Cup",
+      author: "PedroW.C",
+      url: "https://www.overtake.gg/downloads/mazda-mx-5-cup-%E2%80%94-revamped.87654/",
+      authorUrl: "https://www.overtake.gg/members/pedrocomqueijo.3466697/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://www.overtake.gg/downloads/mazda-mx-5-cup-%E2%80%94-revamped.87654/",
+    },
+    // The mod's year [spec ui_car.json]
+    year: 2026,
+    modelUrl: "/cars/mx5-cup/model/mx5-cup.glb",
+    skins: MX5_CUP_SKINS,
+    sound: MX5_CUP_SOUND,
   },
   {
     ...CAR_META_BY_ID["aston-vantage-gte"],

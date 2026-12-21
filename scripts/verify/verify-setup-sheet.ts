@@ -220,6 +220,7 @@ console.log("Fuel load");
     "lc-gt3": 30,
     "bmw-m6-gt3": 22,
     "mx5-gt4": 15,
+    "mx5-cup": 22,
     "aston-vantage-gte": 22,
     "porsche-911-rsr": 22,
     "ferrari-488-gte": 22,

@@ -18,6 +18,7 @@ import { LC25_CAR_CONFIG } from '../../src/lib/sim/f12025-car/Lc25Config';
 import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from '../../src/lib/sim/gt3/BmwM6Gt3Config';
 import { MX5_GT4_CONFIG } from '../../src/lib/sim/gt3/Mx5Gt4Config';
+import { MX5_CUP_CONFIG } from '../../src/lib/sim/gt3/Mx5CupConfig';
 import { ASTON_VANTAGE_GTE_CONFIG } from '../../src/lib/sim/gt3/AstonVantageGteConfig';
 import { PORSCHE_911_RSR_CONFIG } from '../../src/lib/sim/gt3/Porsche911RsrConfig';
 import { FERRARI_488_GTE_CONFIG } from '../../src/lib/sim/gt3/Ferrari488GteConfig';
@@ -63,6 +64,7 @@ const CARS: Record<string, CarPhysicsConfig> = {
   'copa-montana': COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig,
   'bmw-m6-gt3': BMW_M6_GT3_CONFIG as unknown as CarPhysicsConfig,
   'mx5-gt4': MX5_GT4_CONFIG as unknown as CarPhysicsConfig,
+  'mx5-cup': MX5_CUP_CONFIG as unknown as CarPhysicsConfig,
   'aston-vantage-gte': ASTON_VANTAGE_GTE_CONFIG as unknown as CarPhysicsConfig,
   'porsche-911-rsr': PORSCHE_911_RSR_CONFIG as unknown as CarPhysicsConfig,
   'ferrari-488-gte': FERRARI_488_GTE_CONFIG as unknown as CarPhysicsConfig,

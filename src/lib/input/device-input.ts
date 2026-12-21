@@ -253,6 +253,8 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "bmw-m6-gt3": 566,
   // 450° each way [spec car.ini STEER_LOCK]
   "mx5-gt4": 900,
+  // 486° each way [spec car.ini STEER_LOCK]
+  "mx5-cup": 972,
   // 240° of rim lock each way [spec car.ini STEER_LOCK]
   "aston-vantage-gte": 480,
   // 240° each way [spec car.ini STEER_LOCK]

@@ -23,6 +23,7 @@ import { F12007_CONFIG } from '../../src/lib/sim/f1-2007/F12007Config';
 import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from '../../src/lib/sim/gt3/BmwM6Gt3Config';
 import { MX5_GT4_CONFIG } from '../../src/lib/sim/gt3/Mx5Gt4Config';
+import { MX5_CUP_CONFIG } from '../../src/lib/sim/gt3/Mx5CupConfig';
 import { ASTON_VANTAGE_GTE_CONFIG } from '../../src/lib/sim/gt3/AstonVantageGteConfig';
 import { PORSCHE_911_RSR_CONFIG } from '../../src/lib/sim/gt3/Porsche911RsrConfig';
 import { FERRARI_488_GTE_CONFIG } from '../../src/lib/sim/gt3/Ferrari488GteConfig';
@@ -81,6 +82,7 @@ const FLEET: readonly FleetEntry[] = [
   { id: 'amg-gt3', cfg: AMG_GT3_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'bmw-m6-gt3', cfg: BMW_M6_GT3_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'mx5-gt4', cfg: MX5_GT4_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
+  { id: 'mx5-cup', cfg: MX5_CUP_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'aston-vantage-gte', cfg: ASTON_VANTAGE_GTE_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'porsche-911-rsr', cfg: PORSCHE_911_RSR_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'ferrari-488-gte', cfg: FERRARI_488_GTE_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },

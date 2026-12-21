@@ -67,6 +67,7 @@ const CLOSED_CARS: readonly CarId[] = [
   "porsche-934-rsr",
   "bmw-m6-gt3",
   "mx5-gt4",
+  "mx5-cup",
   "aston-vantage-gte",
   "porsche-911-rsr",
   "ferrari-488-gte",

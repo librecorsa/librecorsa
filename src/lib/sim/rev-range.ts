@@ -60,6 +60,8 @@ export function revRangeFor(carId: string | undefined): [number, number] {
   if (carId === "bmw-m6-gt3") return [4900, 6500];
   // The MX-5's data has no shift lights: up to its 7250 rpm up-shift [spec drivetrain.ini AUTO_SHIFTER UP], from 1000 below [est]
   if (carId === "mx5-gt4") return [6250, 7250];
+  // The MX-5 Cup's five dash LEDs, the first at 4400 rpm, all lit at 7050 [spec digital_instruments.ini]
+  if (carId === "mx5-cup") return [4400, 7050];
   // The Vantage GTE's wheel LEDs, the first at 6700 rpm, all eight lit at 7450, flashing from 7500 [spec digital_instruments.ini]
   if (carId === "aston-vantage-gte") return [6700, 7450];
   // The RSR's shift lights run from 6500 rpm to its limiter light at 8600 [spec digital_instruments.ini]

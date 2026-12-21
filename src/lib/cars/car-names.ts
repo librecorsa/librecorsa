@@ -13,6 +13,7 @@ export type BuiltInCarId =
   | "bmw-m4-gt3"
   | "bmw-m6-gt3"
   | "mx5-gt4"
+  | "mx5-cup"
   | "aston-vantage-gte"
   | "porsche-911-rsr"
   | "ferrari-488-gte"
@@ -58,6 +59,7 @@ export const BUILT_IN_CAR_META: readonly CarDisplayMeta[] = [
   { id: "bmw-m4-gt3", physics: "amg-gt3", title: "BMW M4 GT3 Evo" },
   { id: "bmw-m6-gt3", physics: "bmw-m6-gt3", title: "BMW M6 GT3" },
   { id: "mx5-gt4", physics: "mx5-gt4", title: "Mazda MX-5 NE GT4" },
+  { id: "mx5-cup", physics: "mx5-cup", title: "Global Mazda MX-5 Cup" },
   { id: "aston-vantage-gte", physics: "aston-vantage-gte", title: "Aston Martin V8 Vantage GTE" },
   { id: "porsche-911-rsr", physics: "porsche-911-rsr", title: "Porsche 911 RSR" },
   { id: "ferrari-488-gte", physics: "ferrari-488-gte", title: "Ferrari 488 GTE Evo" },

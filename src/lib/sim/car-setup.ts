@@ -237,6 +237,8 @@ export const WING_CLICK_DEG: Record<VehicleModelId, { front: number; rear: numbe
   "bmw-m6-gt3": { front: 0, rear: 1 },
   // The rear wing only, in 10° steps of its angle [spec setup.ini WING_2]
   "mx5-gt4": { front: 0, rear: 10 },
+  // No wing to adjust [spec setup.ini: no WING section]
+  "mx5-cup": { front: 0, rear: 0 },
   // The splitter and the rear wing in their 1° setup clicks [spec setup.ini WING_1, WING_2]
   "aston-vantage-gte": { front: 1, rear: 1 },
   // The splitter and the rear wing in their 1° setup clicks [spec setup.ini WING_1, WING_2]
@@ -301,6 +303,8 @@ export const FUEL_LOAD: Record<VehicleModelId, { defaultKg: number; minKg: numbe
   "bmw-m6-gt3": { defaultKg: 22, minKg: 4, maxKg: 89 },
   // 20 l of a 100 l tank [spec car.ini FUEL / MAX_FUEL]
   "mx5-gt4": { defaultKg: 15, minKg: 4, maxKg: 74 },
+  // 30 l of a 45 l tank [spec car.ini FUEL / MAX_FUEL]
+  "mx5-cup": { defaultKg: 22, minKg: 4, maxKg: 33 },
   // 30 l of a 110 l tank [spec car.ini FUEL / MAX_FUEL]
   "aston-vantage-gte": { defaultKg: 22, minKg: 4, maxKg: 81 },
   // 30 l of a 120 l tank [spec car.ini FUEL / MAX_FUEL]
@@ -395,6 +399,8 @@ export const STEER_RATIO_BASE: Record<VehicleModelId, number> = {
   "bmw-m6-gt3": 15,
   // [spec car.ini STEER_RATIO]
   "mx5-gt4": 15.3,
+  // [spec car.ini STEER_RATIO]
+  "mx5-cup": 15.5,
   // [spec car.ini STEER_RATIO]
   "aston-vantage-gte": 15.5,
   // [spec car.ini STEER_RATIO]

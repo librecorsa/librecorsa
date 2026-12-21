@@ -47,6 +47,8 @@ import { BMW_M6_GT3_SIM_PROFILE, createBmwM6Gt3Sim } from "@/lib/sim/gt3/BmwM6Gt
 import { BMW_M6_GT3_CONFIG } from "@/lib/sim/gt3/BmwM6Gt3Config";
 import { MX5_GT4_SIM_PROFILE, createMx5Gt4Sim } from "@/lib/sim/gt3/Mx5Gt4Sim";
 import { MX5_GT4_CONFIG } from "@/lib/sim/gt3/Mx5Gt4Config";
+import { MX5_CUP_SIM_PROFILE, createMx5CupSim } from "@/lib/sim/gt3/Mx5CupSim";
+import { MX5_CUP_CONFIG } from "@/lib/sim/gt3/Mx5CupConfig";
 import { ASTON_VANTAGE_GTE_SIM_PROFILE, createAstonVantageGteSim } from "@/lib/sim/gt3/AstonVantageGteSim";
 import { ASTON_VANTAGE_GTE_CONFIG } from "@/lib/sim/gt3/AstonVantageGteConfig";
 import { PORSCHE_911_RSR_SIM_PROFILE, createPorsche911RsrSim } from "@/lib/sim/gt3/Porsche911RsrSim";
@@ -411,6 +413,19 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     tyreSetupRanges: MX5_GT4_SIM_PROFILE,
     simProfile: MX5_GT4_SIM_PROFILE,
     rigConfig: MX5_GT4_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: false,
+  },
+  // PedroW.C's MX-5 Cup: its only body is its ported GLB, which brings its own cameras
+  "mx5-cup": {
+    id: "mx5-cup",
+    classId: "gt3",
+    createSim: (track, trackRoot, bodyPlan) => createMx5CupSim(track, trackRoot, bodyPlan),
+    limiterRpm: MX5_CUP_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 8000,
+    tyreSetupRanges: MX5_CUP_SIM_PROFILE,
+    simProfile: MX5_CUP_SIM_PROFILE,
+    rigConfig: MX5_CUP_CONFIG,
     gt3Cockpit: false,
     floorSparks: false,
   },

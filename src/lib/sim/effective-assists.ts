@@ -52,6 +52,8 @@ export const FACTORY_PRO_DIALS: Readonly<Record<VehicleModelId, { readonly tcLev
   "zonda-c12r": { tcLevel: 0, absLevel: 0 },
   ka100: { tcLevel: 0, absLevel: 0 },
   "mx5-gt4": { tcLevel: 2, absLevel: 2 },
+  // ABS and no traction control [spec electronics.ini TRACTION_CONTROL PRESENT=0]
+  "mx5-cup": { tcLevel: 0, absLevel: 2 },
   "aston-vantage-gte": { tcLevel: 3, absLevel: 0 },
   "porsche-911-rsr": { tcLevel: 3, absLevel: 0 },
   // Traction control and no ABS [spec electronics.ini ABS PRESENT=0]
