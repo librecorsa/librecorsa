@@ -343,8 +343,8 @@ export const FUEL_LOAD: Record<VehicleModelId, { defaultKg: number; minKg: numbe
   "porsche-934-rsr": { defaultKg: 22, minKg: 4, maxKg: 89 },
   // 20 l of an 88 l tank at 0.75 kg/l [spec car.ini FUEL / MAX_FUEL, FUEL_EXT KG_PER_LITER]
   "copa-montana": { defaultKg: 15, minKg: 4, maxKg: 66 },
-  // 30 l of a 100 l tank at 0.75 kg/l, down to the setup's 5 l [spec car.ini FUEL / MAX_FUEL, setup.ini FUEL]
-  euronascar: { defaultKg: 22, minKg: 4, maxKg: 75 },
+  // 30 l of a 100 l tank at 0.74 kg/l, down to the setup's 5 l [spec car.ini FUEL / MAX_FUEL, setup.ini FUEL]
+  euronascar: { defaultKg: 22, minKg: 4, maxKg: 74 },
   // A 2007 race stint's start, as the LC25's [est]; 10 l to the 130 l tank at 0.74 kg/l [spec car.ini FUEL / MAX_FUEL]
   "f1-2007": { defaultKg: 35, minKg: 7, maxKg: 96 },
   // 5 l of an 8 l tank at 0.74 kg/l [spec car.ini FUEL / MAX_FUEL], down to 1 l; the garage's 1 kg steps from 3.7 kg
