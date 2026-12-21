@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/icons";
 import { cx } from "@/components/ui/styles";
 import { SettingsCard } from "@/components/settings/fields";
 import { DesktopFfbSettings } from "@/components/settings/DesktopFfbSettings";
+import { DesktopTelemetrySettings } from "@/components/settings/DesktopTelemetrySettings";
 import {
   canListScreens,
   changeDesktopWindow,
@@ -32,10 +33,11 @@ const messageOf = (err: unknown): string => (err instanceof Error ? err.message 
 
 /**
  * Settings > Display > Desktop app, under lc-desktop only (its "window" feature; SettingsScreen leaves the tab out
- * elsewhere): how the window opens (mode, screen, uncapped frame rate, and WebGPU on Linux), Restart window to put
- * that in place, the force-feedback choices (DesktopFfbSettings), and a short status of what the app does natively.
- * The window's choices are lc-desktop's (window.json in its config folder), not the page's: they change the next time
- * the window opens. A command-line option the app was started with holds its setting for that run.
+ * elsewhere): how the window opens (mode, screen, uncapped frame rate, and WebGPU on Linux), Restart window to put that
+ * in place, the force-feedback choices (DesktopFfbSettings), the telemetry logs (DesktopTelemetrySettings), and a short
+ * status of what the app does natively. The window's choices are lc-desktop's (window.json in its config folder), not
+ * the page's: they change the next time the window opens. A command-line option the app was started with holds its
+ * setting for that run.
  */
 export function DesktopSettings() {
   const tx = useTranslations("settings.desktop");
@@ -192,6 +194,8 @@ export function DesktopSettings() {
       </SettingsCard>
 
       <DesktopFfbSettings />
+
+      <DesktopTelemetrySettings />
 
       <SettingsCard title={tx("status")}>
         <SettingRow label={tx("physics")}>
