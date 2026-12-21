@@ -653,6 +653,8 @@ const WET_BEAM_DAY_SHARE = 0.15;
 const CAR_MODEL_WATCH_MS = 6000;
 /** ...and at most this long for its model to come in at all (ms) */
 const CAR_MODEL_WAIT_MS = 60_000;
+/** A pause has stood this long (its menu is in) before the garage's warm-up starts beside it (ms) */
+const GARAGE_BESIDE_PAUSE_MS = 600;
 /** On a gentle start the warm-up frame is drawn in parts first, each with this many materials' first draws at most */
 const WARMUP_GENTLE_NEW_MATERIALS = 3;
 
@@ -1346,6 +1348,8 @@ export class DriveSession {
     let recheckAssets = () => {};
     /** Starts the deferred circuit GLB download if it has not begun yet */
     let triggerTrackLoad = () => {};
+    /** A drive that never came through the garage is paused: its warm-up runs now, beside the paused frames (startMenuWarmup) */
+    let warmGarageBeside = () => {};
     const setP2pStatus = (p2pStatus: P2PConnectionStatus) => this.publish({ p2pStatus });
     const setVrState = (vr: VrState) => this.publish({ vr });
     const setPauseNotice = (pauseNotice: string) => this.publish({ pauseNotice });
@@ -1567,6 +1571,7 @@ export class DriveSession {
       if (paused) {
         wheelFfb.stop();
         releaseHeldKeys();
+        warmGarageBeside();
       }
     };
     this.endPause = () => {
@@ -6298,7 +6303,16 @@ export class DriveSession {
      */
     let menuWarmupStarted = false;
     let menuWarmupSettled = false;
-    const startMenuWarmup = () => {
+    /**
+     * WebGL, straight out on track (the home page's Drive, a challenge): the garage never shows on that way, so its
+     * warm-up waits for the first pause, or the menus themselves (it was a third of such a start's programs, and held
+     * the circuit's parse back). `beside`: under a paused drive's frames, a few materials a frame, and stopped by a drive
+     * that goes on (the next pause carries on: what it compiled is kept)
+     */
+    const garageWaits = () => !prepared && (!preferMenuNow || warmupSettled) && !inGarage();
+    /** The garage is up before its warm-up is done: the picture holds behind the "Preparing car" cover (`animate`) */
+    const garageHolds = () => !prepared && warmupSettled && menuWarmupStarted && !menuWarmupSettled && inGarage();
+    const startMenuWarmup = (beside = false) => {
       menuWarmupStarted = true;
       noteLoadStep("menus: car and garage warm-up");
       // One frame later the car model has been swapped in by its own (earlier) listener
@@ -6371,15 +6385,18 @@ export class DriveSession {
             prepareCarForShowroom();
             showroomGarage.place(carRig.root.position, carRig.root.quaternion);
             showroomGarage.begin(carRig.root);
-            const stop = () => disposed || gpuLost || warmupSettled;
+            // (after the loading: under a paused drive until it goes on, or with the garage's first picture held for it)
+            const late = warmupSettled;
+            const stop = late ? () => disposed || gpuLost || drivingNow() : () => disposed || gpuLost || warmupSettled;
             const target = postFx.composer.inputBuffer;
             const probeView = reflectionProbe.filmingView();
+            const pace = beside ? { sliced: true, budgetMs: 4 } : {};
             const jobs: Promise<unknown>[] = [
-              compileView(renderer, scene, camera, { target, only: showroomGarage.root, stop }),
-              compileView(renderer, scene, camera, { target, only: carRig.root, stop }),
+              compileView(renderer, scene, camera, { target, only: showroomGarage.root, stop, ...pace }),
+              compileView(renderer, scene, camera, { target, only: carRig.root, stop, ...pace }),
             ];
             if (probeView) {
-              jobs.push(compileView(renderer, scene, probeView.camera, { target: probeView.target, only: showroomGarage.root, leaveOut: carRig.root, stop }));
+              jobs.push(compileView(renderer, scene, probeView.camera, { target: probeView.target, only: showroomGarage.root, leaveOut: carRig.root, stop, ...pace }));
             }
             compiled = Promise.all(jobs);
           } catch (err) {
@@ -6392,6 +6409,11 @@ export class DriveSession {
           .catch((err) => console.warn("Garage warm-up failed (its first frames will compile instead)", err))
           .finally(() => {
             if (!disposed) {
+              // A paused drive went on before it was done: the next pause, or the garage, does the rest
+              if (beside && drivingNow()) {
+                menuWarmupStarted = false;
+                return;
+              }
               menuWarmupSettled = true;
               setMenuReady(true);
               // An early circuit's parse waited for this (checkAssets)
@@ -6399,6 +6421,13 @@ export class DriveSession {
             }
           });
       });
+    };
+    warmGarageBeside = () => {
+      if (prepared || menuWarmupStarted || !warmupSettled) return;
+      window.setTimeout(() => {
+        if (disposed || gpuLost || menuWarmupStarted || appPhaseNow !== "driving" || !this.snapshot.paused) return;
+        startMenuWarmup(true);
+      }, GARAGE_BESIDE_PAUSE_MS);
     };
     /**
      * Background circuit warm-up while the player is in the showroom (`appPhase === "title"`, or the first-run setup
@@ -6576,7 +6605,7 @@ export class DriveSession {
         // Early bytes already coming in: heading for the menus, the circuit's parse waits for the garage's warm-up so the
         // two never share the main thread; else (or a drive waiting for it) it goes now, as the deferred download does
         if (!builtCircuit.modelBytesEarly || menuWarmupSettled || !preferMenuNow) triggerTrackLoad();
-        if (!menuWarmupStarted) startMenuWarmup();
+        if (!menuWarmupStarted && !garageWaits()) startMenuWarmup();
       }
       if (warmupStarted) return;
       const settled = tasks.filter((t) => t.id !== "shaders").every(settledTask);
@@ -7680,10 +7709,11 @@ export class DriveSession {
       const clip = clipRun && !clipRun.sound ? clipRun : null;
       // A car switch on the title screen: the car kept on screen and the new one change places once its model is in
       releaseOutgoingCar(nowMs);
+      if (!showroomCarCover && garageHolds()) showroomCarCover = { fromMs: nowMs, untilMs: nowMs + CAR_MODEL_WAIT_MS, shown: false };
       let draw =
         !gpuLost &&
         relighting === null &&
-        !(prepared ? compileHoldsPicture() || precompileCarModel(nowMs) : precompileCarModel(nowMs)) &&
+        !(prepared ? compileHoldsPicture() || precompileCarModel(nowMs) : garageHolds() || precompileCarModel(nowMs)) &&
         (clip ? !clip.sink.busy() && !this.snapshot.paused && !this.snapshot.seatPanel : renderer.xr.isPresenting || pacer.shouldDraw(nowMs));
       // The showroom's "Preparing car" cover (light car memory, WebGPU): up once the switch has taken a moment, down
       // with the first frame that draws the new car
