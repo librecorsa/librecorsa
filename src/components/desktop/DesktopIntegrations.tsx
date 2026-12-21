@@ -91,10 +91,13 @@ function usePlayerFileNotices(on: boolean) {
           detail: dir,
           icon: <Icon name="downloaded" size="md" />,
           duration: 8000,
+          // Clips and results are saved over a replay or the results, where the centre is quiet: it shows there too, as
+          // its compact line (no folder, no button), rather than waiting for a pause
+          driving: true,
           actions: [{ label: tx("showInFolder"), onPress: () => void openPlayerFolder(folder, name).catch(() => {}) }],
         });
       } else {
-        notify({ tone: "caution", title: tx("failed"), detail: e.error, duration: 8000 });
+        notify({ tone: "caution", title: tx("failed"), detail: e.error, duration: 8000, driving: true });
       }
     });
   }, [on]);
@@ -132,7 +135,8 @@ function useWheelNotices(on: boolean) {
             }
           }
           last.current = next;
-          if (next.closing) return;
+          // The app is quitting, or restarting for an update (the page stays): asked again once it is back
+          if (next.closing) await new Promise((r) => setTimeout(r, 5000));
         } catch {
           if (stop.signal.aborted) return;
           // The app is restarting, or a call failed: asked again a little later

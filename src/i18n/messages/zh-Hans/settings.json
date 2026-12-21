@@ -1454,7 +1454,7 @@
         "discordHint": "驾驶时，你的 Discord 个人资料会显示赛道、车辆和会话。你的名字和账号绝不会被发送。",
         "files": "你的文件",
         "filesLabel": "LibreCorsa 文件夹",
-        "filesHint": "截图、回放片段、幽灵圈、调校和比赛成绩都保存在“文稿/LibreCorsa”中。",
+        "filesHint": "截图、回放片段、幽灵圈、调校和比赛成绩都保存在“文档/LibreCorsa”中。",
         "openFolder": "打开文件夹",
         "openFailed": "无法打开文件夹：{error}"
       }
