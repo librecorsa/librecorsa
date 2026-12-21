@@ -58,11 +58,13 @@ impl Default for WheelView {
 }
 
 /// The view after the force loop's state changed: a drive names the device, a lost wheel is no longer there, and a
-/// wheel let go of (no force) stays known until the next listing says otherwise.
+/// wheel let go of (no force) stays known until the next listing says otherwise. A wheel being opened again keeps
+/// what the last try found (another program has it), so a drive retrying a busy wheel says so once.
 #[must_use]
 pub fn apply_state(prev: &WheelView, st: &WheelState) -> WheelView {
     let code = code_of_status(&st.status);
-    let mut next = WheelView { active: st.active, busy: st.error_busy || code == BridgeCode::Busy, code, ..prev.clone() };
+    let busy = if code == BridgeCode::Opening { prev.busy } else { st.error_busy || code == BridgeCode::Busy };
+    let mut next = WheelView { active: st.active, busy, code, ..prev.clone() };
     if st.active {
         next.device = st.status.device.clone().filter(|d| !d.is_empty()).or_else(|| prev.device.clone());
     } else if code == BridgeCode::Lost {
@@ -175,11 +177,21 @@ pub fn enumerator(source: &crate::wheel::WheelSource) -> Enumerate {
     match source {
         crate::wheel::WheelSource::DryRun(b) => {
             let b = Arc::clone(b);
-            Arc::new(move || b.enumerate().into_iter().map(|d| d.name).collect())
+            Arc::new(move || wheels_first(b.enumerate()))
         }
         // The backend is made on the listing's own thread each time (DirectInput's objects belong to their thread)
-        crate::wheel::WheelSource::Native => Arc::new(|| lc_input::backend::native().map(|b| b.enumerate().into_iter().map(|d| d.name).collect()).unwrap_or_default()),
+        crate::wheel::WheelSource::Native => Arc::new(|| lc_input::backend::native().map(|b| wheels_first(b.enumerate())).unwrap_or_default()),
     }
+}
+
+/// The devices' names, the wheel bases the game knows first (as the force loop opens a wheel before another
+/// force-feedback device), the rest in the order listed.
+#[must_use]
+pub fn wheels_first(devices: Vec<lc_input::backend::DeviceInfo>) -> Vec<String> {
+    let base = |d: &lc_input::backend::DeviceInfo| lc_input::devices::known_device(d.vendor_id, d.product_id).is_some_and(|k| k.kind == lc_input::devices::DeviceKind::Base);
+    let (mut wheels, others): (Vec<_>, Vec<_>) = devices.into_iter().partition(base);
+    wheels.extend(others);
+    wheels.into_iter().map(|d| d.name).collect()
 }
 
 #[cfg(test)]
@@ -202,9 +214,30 @@ mod tests {
         // Lost while driving: gone
         let lost = apply_state(&driving, &st(HelperStatus::failed(None, "Lost the wheel (unplugged)"), false, false));
         assert_eq!((lost.device, lost.code), (None, BridgeCode::Lost));
-        // Another program has it
+        // Another program has it, and a drive retrying it keeps saying so (no flip at each try)
         let busy = apply_state(&released, &st(HelperStatus::failed(None, "x (0x800700AA)"), false, true));
         assert!(busy.busy && !busy.active);
+        let retrying = apply_state(&busy, &st(HelperStatus::failed(None, crate::wheel::OPENING), false, false));
+        assert!(retrying.busy && retrying.same(&WheelView { code: BridgeCode::Opening, ..busy.clone() }));
+        let again = apply_state(&retrying, &st(HelperStatus::failed(None, "x (0x800700AA)"), false, true));
+        assert!(again.busy && again.same(&busy));
+        // Let go of: no longer busy
+        assert!(!apply_state(&again, &WheelState::default()).busy);
+    }
+
+    #[test]
+    fn known_wheel_bases_come_first() {
+        let d = |name: &str, vendor_id: u16, product_id: u16| lc_input::backend::DeviceInfo {
+            name: name.to_owned(),
+            vendor_id,
+            product_id,
+            axes: 1,
+            backend: "dry-run",
+            path: String::new(),
+        };
+        let base = lc_input::devices::KNOWN_DEVICES.iter().find(|k| k.kind == lc_input::devices::DeviceKind::Base).expect("a known base");
+        let names = wheels_first(vec![d("Some joystick", 1, 2), d("The base", base.vendor_id, base.product_id), d("Another", 3, 4)]);
+        assert_eq!(names, ["The base", "Some joystick", "Another"]);
     }
 
     #[test]
