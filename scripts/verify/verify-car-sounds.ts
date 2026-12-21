@@ -73,6 +73,12 @@ interface ExpectedSound {
    * overrun layer is checked from there to the limiter
    */
   quietShutIntToRpm?: number;
+  /**
+   * A bank with no overrun recordings, whose outside overrun layer is one loop: the Euro NASCAR's (its source bank's
+   * outside shut-throttle track plays a single recording across the revs). The layer still has to sound from idle to the
+   * limiter with no rpm where nothing sounds; only the two-loop minimum is waived, for that layer of this car alone
+   */
+  oneLoopExtOff?: true;
 }
 
 const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
@@ -115,7 +121,7 @@ const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
   // Its idle at 1730 rpm [spec engine.ini MINIMUM]
   "copa-montana": { sound: COPA_MONTANA_SOUND, maxIdleRpm: 1900 },
   // Its idle at 1200 rpm [spec engine.ini MINIMUM]
-  euronascar: { sound: EURO_NASCAR_SOUND, maxIdleRpm: 1400 },
+  euronascar: { sound: EURO_NASCAR_SOUND, maxIdleRpm: 1400, oneLoopExtOff: true },
   // A 2007 V8 idles at 4000 rpm [spec engine.ini MINIMUM]
   "f1-2007": { sound: F12007_SOUND, maxIdleRpm: 4500 },
   // Its idle at 3400 rpm [spec engine.ini MINIMUM]
@@ -164,7 +170,7 @@ const repoBanks = new Set(
   [...REPO_CAR_IDS].flatMap((id) => [carById(id as CarId).sound.id, ...(carById(id as CarId).skins ?? []).flatMap((s) => (s.sound ? [s.sound.id] : []))])
 );
 const gitIgnored = (path: string): boolean => spawnSync("git", ["check-ignore", "-q", path]).status === 0;
-for (const [bankId, { sound, maxIdleRpm, authorLevels, quietShutIntToRpm }] of seenBanks) {
+for (const [bankId, { sound, maxIdleRpm, authorLevels, quietShutIntToRpm, oneLoopExtOff }] of seenBanks) {
   const relDir = join("public", sound.assetDir.replace(/^\/+|\/+$/g, ""));
   const manifestPath = join(relDir, "manifest.json");
   if (!existsSync(manifestPath) && (!repoBanks.has(bankId) || gitIgnored(manifestPath))) {
@@ -231,7 +237,8 @@ for (const [bankId, { sound, maxIdleRpm, authorLevels, quietShutIntToRpm }] of s
         );
         check(
           `${bankId} engine.${view}.${layer}: loops with their own gains sound from idle (${maxIdleRpm}) to the limiter (${sound.limiterRpm}), no recording twice at one pitch`,
-          layerEntries.length >= 2 && strictlyIncreasing && valid && holes.length === 0 && !unison,
+          (layerEntries.length >= 2 || (!!oneLoopExtOff && view === "ext" && layer === "off" && layerEntries.length === 1)) &&
+            strictlyIncreasing && valid && holes.length === 0 && !unison,
           `roots=[${rpms.join(", ")}]${holes.length ? `, silent at ${holes.slice(0, 5).join(", ")}` : ""}`
         );
       } else {
