@@ -2,10 +2,12 @@ import * as THREE from "three";
 import { setStaticShadowLevelSource } from "./static-shadow-epoch";
 import { withBasePath } from "@/lib/base-path";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { acquireKtx2Loader, ktx2Ready, releaseKtx2Loader } from "@/lib/render/ktx2";
 import { DETAIL_LAYER, SHADOW_PROXY_LAYER } from "@/lib/render/layers";
 import { applySceneryDetail, sceneryKind } from "@/lib/render/scenery-detail";
 import { leafShading } from "./leaf-shading";
 import { registerCutout } from "./alpha-coverage";
+import { attachCityScenery, isCityScenery, resetCityScenery, setCityReach } from "./city-scenery";
 
 /**
  * Trackside scenery that replaces some of a circuit's own (public/tracks/<id>/scenery/*.glb). Each file's root
@@ -24,6 +26,8 @@ type Quality = "low" | "medium" | "high";
 
 /** Share of each tile drawn per graphics quality */
 const DENSITY: Record<Quality, number> = { high: 1, medium: 0.8, low: 0.5 };
+/** How far out a city's models keep their detail per graphics quality (every one is drawn, none thinned out) */
+const CITY_REACH: Record<Quality, number> = { high: 1, medium: 0.8, low: 0.6 };
 
 /** Far-level tiles at or beyond this distance sit outside probe (350 m) and mirrors (250-300 m), so they stay on DETAIL_LAYER */
 const VIEW_ONLY_FAR_M = 360;
@@ -36,8 +40,6 @@ const QUADRANT_SPLIT_TILES = 16;
  * one per tile. `?treePool=0` keeps them per tile (checks)
  */
 const POOL_MID_LEVELS = typeof window === "undefined" || new URLSearchParams(window.location.search).get("treePool") !== "0";
-/** Solid scenery (a city's buildings and street furniture) pools its far and middle levels too; `?solidPool=0` keeps them per tile (checks) */
-const POOL_SOLID = typeof window === "undefined" || new URLSearchParams(window.location.search).get("solidPool") !== "0";
 
 const MAIN_CAMERA_LAYERS = new THREE.Layers();
 MAIN_CAMERA_LAYERS.set(DETAIL_LAYER);
@@ -65,6 +67,7 @@ function applyDensity(mesh: THREE.InstancedMesh): void {
 /** Graphics quality: how many of the trees and shrubs to draw (remembered for scenery that loads later) */
 export function setSceneryDensity(q: Quality): void {
   quality = q;
+  setCityReach(reach * CITY_REACH[q]);
   for (const m of meshes) applyDensity(m);
   for (const b of farBatches) b.dirty = true;
 }
@@ -81,14 +84,31 @@ export function setSceneryDensityScale(scale: number): void {
 export function setSceneryReach(scale: number): void {
   if (scale === reach) return;
   reach = scale;
+  setCityReach(scale * CITY_REACH[quality]);
   for (const lod of tileLods) lod.applyReach();
 }
+
+/** A scenery file with KTX2 textures; the same name without the `.ktx2` holds WebP, for a device that can't take them */
+const KTX2_FILE = /\.ktx2\.glb$/;
 
 /**
  * The scenery GLB's root, or null when it is missing or fails to load (the circuit's own scenery stays). The deploy
  * meshopt-compresses the props and stands (scripts/tracks/compress-track-glb.mjs), so the loader takes both kinds.
  */
 export async function loadSceneryInstances(url: string): Promise<THREE.Object3D | null> {
+  if (KTX2_FILE.test(url)) {
+    if (acquireKtx2Loader()) {
+      try {
+        const [gltf] = await Promise.all([createGltfLoader().loadAsync(withBasePath(url)), ktx2Ready()]);
+        return gltf.scene;
+      } catch (err) {
+        console.warn("[scenery] %s did not load; trying its WebP file:", url, err);
+      } finally {
+        releaseKtx2Loader();
+      }
+    }
+    return loadSceneryInstances(url.replace(KTX2_FILE, ".glb"));
+  }
   try {
     const gltf = await createGltfLoader().loadAsync(withBasePath(url));
     return gltf.scene;
@@ -105,6 +125,10 @@ export async function loadSceneryInstances(url: string): Promise<THREE.Object3D 
  * height (the stands stand between 20 and 90 m up the hill).
  */
 export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE.Object3D): void {
+  if (isCityScenery(scenery)) {
+    attachCityScenery(trackRoot, scenery);
+    return;
+  }
   let replaces: string[] = [];
   scenery.updateMatrixWorld(true);
   const box = new THREE.Box3();
@@ -135,9 +159,6 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
     mesh.frustumCulled = true;
     mesh.userData.sceneryFullCount = mesh.count;
     mesh.computeBoundingSphere();
-    // Solid scenery (a city's buildings and street furniture: `extras.solid` on its node) keeps its own materials and
-    // every instance: no leaf shading, and no thinning at lower quality
-    if (isSolid(mesh)) return;
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       // Leaf cards are alpha-tested and seen from both sides
       mat.side = THREE.DoubleSide;
@@ -160,9 +181,6 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
   scenery.name = scenery.name || "Scenery_Instances";
   trackRoot.add(scenery);
 }
-
-/** A mesh of solid scenery: its node, or the node of the group its primitives are under, carries `extras.solid` */
-const isSolid = (o: THREE.Object3D): boolean => o.userData.solid === true || o.parent?.userData.solid === true;
 
 /** One level of a foliage tile, with its node extras from scripts/tracks/rwanda-official/foliage.mjs */
 interface TileLevel {
@@ -196,9 +214,7 @@ class FarTileBatch {
     hasColors: boolean,
     viewOnly: boolean,
     name: string,
-    castShadow = false,
-    /** Solid scenery's batch: every instance drawn at every quality */
-    private readonly solid = false
+    castShadow = false
   ) {
     const pool = new THREE.InstancedMesh(geometry, material, capacity);
     pool.name = name;
@@ -220,7 +236,7 @@ class FarTileBatch {
     this.dirty = false;
     const matDst = this.mesh.instanceMatrix.array as Float32Array;
     const colDst = this.mesh.instanceColor ? (this.mesh.instanceColor.array as Float32Array) : null;
-    const density = this.solid ? 1 : DENSITY[quality] * densityScale;
+    const density = DENSITY[quality] * densityScale;
     let written = 0;
     for (const slot of this.slots) {
       if (!slot.active) continue;
@@ -441,7 +457,7 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
       level.obj.traverse((o) => {
         const m = o as THREE.InstancedMesh;
         if (!m.isMesh) return;
-        if (!m.isInstancedMesh || Array.isArray(m.material) || m.layers.mask !== level.obj.layers.mask || (!POOL_SOLID && isSolid(m))) {
+        if (!m.isInstancedMesh || Array.isArray(m.material) || m.layers.mask !== level.obj.layers.mask) {
           eligible = false;
           return;
         }
@@ -453,7 +469,7 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
       const casts = level.extras.shadow !== false;
       for (const m of insts) {
         const mat = m.material as THREE.Material;
-        const key = `${m.geometry.uuid}|${mat.uuid}|${viewOnly ? 1 : 0}|${casts && m.castShadow ? 1 : 0}|${isSolid(m) ? 1 : 0}`;
+        const key = `${m.geometry.uuid}|${mat.uuid}|${viewOnly ? 1 : 0}|${casts && m.castShadow ? 1 : 0}`;
         let list = buckets.get(key);
         if (!list) {
           list = [];
@@ -513,8 +529,7 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
         hasColors,
         viewOnly,
         `${sample.name || "Scenery"}${suffix}`,
-        castShadow,
-        isSolid(sample)
+        castShadow
       );
 
       for (const c of list) {
@@ -622,4 +637,5 @@ export function resetSceneryInstances(): void {
   meshes.clear();
   tileLods.clear();
   farBatches.clear();
+  resetCityScenery();
 }
