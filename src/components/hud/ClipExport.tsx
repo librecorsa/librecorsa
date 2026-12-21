@@ -26,6 +26,7 @@ import {
   type ClipFormat,
 } from "@/lib/replay-clip/clip-codec";
 import { clipFrameCount, clipSampleCount, type ClipSink } from "@/lib/replay-clip/clip-sink";
+import { deliverFile } from "@/lib/desktop/player-files";
 
 type ClipModule = typeof import("@/lib/replay-clip/clip-export");
 
@@ -350,14 +351,17 @@ function ClipExportDialog({
     onClose();
   }, [onClose]);
 
+  // The desktop app saves it in Documents/LibreCorsa/Replays; the browser downloads it
   const save = useCallback((file: File, url: string) => {
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = file.name;
-    a.rel = "noopener";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    deliverFile("replays", file.name, file, () => {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = file.name;
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
   }, []);
 
   const share = useCallback(
