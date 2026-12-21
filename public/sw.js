@@ -18,6 +18,10 @@
  * The check asks the plain URL, so it gets Cloudflare's edge copy. A re-uploaded file reaches the edge at the next
  * deploy (cloudflare/worker.js), and a player gets it then, like a player without this worker.
  *
+ * On a first visit the page starts its downloads before this worker controls it (on a busy machine all of them), so
+ * nothing of that visit is kept here. The browser's own cache has them: the next visit asks the server with that copy's
+ * ETag, and a 304 moves the copy here instead of downloading it a second time (browserCopy).
+ *
  * Offline, or with no answer within CHECK_TIMEOUT_MS, the kept copy is served. A file the server no longer has (404)
  * is dropped. Files unused for MAX_IDLE_MS are dropped, and once the kept files pass the budget (MAX_BYTES, or
  * QUOTA_SHARE of the site's storage quota if that is smaller) the least recently used go first.
@@ -144,6 +148,19 @@ async function serve(event, key, later) {
   const immutable = IMMUTABLE_ASSET.test(key);
   const files = await caches.open(FILES);
   const kept = await files.match(key);
+  if (!kept) {
+    const copy = await browserCopy(key, immutable);
+    // (no answer to the check: asked again below, as for a file never seen)
+    const now = copy && !immutable ? await check(key, copy).catch(() => null) : null;
+    if (copy && (immutable || now?.status === 304 || (now?.status === 200 && sameVersion(now, copy)))) {
+      discard(now);
+      return keep(later, files, key, copy, false, seen, immutable);
+    }
+    discard(copy);
+    // Replaced on the server since: that answer is the new file
+    if (now?.status === 200 && now.type === "basic") return keep(later, files, key, now, false, seen);
+    discard(now);
+  }
   // Downloaded past the browser's own cache: a copy from there would keep the headers of when it was stored (an older
   // server's, without X-File-Size for the loading bar), and the file would sit on disk twice
   if (!kept || (!immutable && !validator(kept))) return keep(later, files, key, await fetch(event.request, { cache: "no-store" }), !!kept, seen, immutable);
@@ -179,6 +196,21 @@ async function serve(event, key, later) {
   }
   // A new file under the same name
   return keep(later, files, key, res, true, seen);
+}
+
+/**
+ * The browser's own copy of a file not kept here, without asking the network, or null: what a page downloaded before
+ * this worker controlled it. Only one that can be kept; a model must say its size too (the loading bar reads it)
+ */
+async function browserCopy(key, immutable) {
+  try {
+    const res = await fetch(new Request(key, { cache: "only-if-cached", mode: "same-origin", credentials: "same-origin" }));
+    if (keepable(res, immutable) && (!/\.glb$/i.test(key) || declaredSize(res) > 0)) return res;
+    res.body?.cancel().catch(() => {});
+  } catch {
+    // Not in it
+  }
+  return null;
 }
 
 /** Asks the server whether the kept copy is current: a 304 when it is */
