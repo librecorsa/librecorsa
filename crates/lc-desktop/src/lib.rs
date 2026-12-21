@@ -23,6 +23,7 @@ pub mod mirror;
 pub mod mods;
 pub mod net;
 pub mod paths;
+pub mod presence;
 pub mod server;
 pub mod session;
 pub mod sidecar;
@@ -30,7 +31,9 @@ pub mod steam;
 pub mod steamvdf;
 pub mod toolchain;
 pub mod update;
+pub mod userfolders;
 pub mod wheel;
+pub mod wheelwatch;
 
 /// The crate's name.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

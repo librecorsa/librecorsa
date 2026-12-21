@@ -1447,7 +1447,17 @@
       "dataProblemNotWritable": "그 폴더에는 기록할 수 없습니다. 다른 폴더를 선택하거나 권한을 확인해 주십시오.",
       "dataProblemHasData": "해당 폴더에는 이미 LibreCorsa 데이터가 있습니다. 그대로 사용하거나, 내 데이터를 옮길 빈 폴더를 선택하십시오.",
       "dataProblemNotEmpty": "해당 폴더에 파일이 들어 있습니다. 데이터를 이동하려면 비어 있거나 새로 만든 폴더여야 하지만, 여기서 새로 시작할 수는 있습니다.",
-      "dataProblemNoSpace": "해당 드라이브의 남은 공간은 {free}이며, 내 데이터 크기는 {need}입니다."
+      "dataProblemNoSpace": "해당 드라이브의 남은 공간은 {free}이며, 내 데이터 크기는 {need}입니다.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Discord 활동",
+        "discordHint": "주행하는 동안 Discord 프로필에 서킷, 차량, 세션이 표시됩니다. 이름과 계정은 절대 전송되지 않습니다.",
+        "files": "내 파일",
+        "filesLabel": "LibreCorsa 폴더",
+        "filesHint": "스크린샷, 리플레이 클립, 고스트 랩, 셋업, 레이스 결과는 문서/LibreCorsa에 저장됩니다.",
+        "openFolder": "폴더 열기",
+        "openFailed": "폴더를 열지 못했습니다: {error}"
+      }
     }
   },
   "hudPicker": {

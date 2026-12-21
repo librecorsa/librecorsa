@@ -1447,7 +1447,17 @@
       "dataProblemNotWritable": "Non riesco a scrivere in quella cartella. Scegline un’altra o controlla i permessi.",
       "dataProblemHasData": "Quella cartella contiene già dati di LibreCorsa. Usala così com’è, oppure scegli una cartella vuota dove spostare i tuoi.",
       "dataProblemNotEmpty": "Quella cartella contiene dei file. I tuoi dati possono essere spostati solo in una cartella vuota o nuova, ma puoi ricominciare da zero lì.",
-      "dataProblemNoSpace": "Quell’unità ha {free} liberi e i tuoi dati occupano {need}."
+      "dataProblemNoSpace": "Quell’unità ha {free} liberi e i tuoi dati occupano {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Attività su Discord",
+        "discordHint": "Il tuo profilo Discord mostra il circuito, l’auto e la sessione mentre guidi. Il tuo nome e il tuo account non vengono mai inviati.",
+        "files": "I tuoi file",
+        "filesLabel": "Cartella LibreCorsa",
+        "filesHint": "Screenshot, clip dei replay, giri ghost, setup e risultati delle gare vengono salvati in Documenti/LibreCorsa.",
+        "openFolder": "Apri cartella",
+        "openFailed": "Non è stato possibile aprire la cartella: {error}"
+      }
     }
   },
   "hudPicker": {

@@ -1447,7 +1447,17 @@
       "dataProblemNotWritable": "Bu klasöre yazamıyorum. Başka bir klasör seç ya da izinlerini kontrol et.",
       "dataProblemHasData": "Bu klasörde zaten LibreCorsa verileri var. Olduğu gibi kullan ya da kendi verilerini taşımak için boş bir klasör seç.",
       "dataProblemNotEmpty": "Bu klasörde dosyalar var. Verilerin yalnızca boş veya yeni bir klasöre taşınabilir, ancak orada sıfırdan başlayabilirsin.",
-      "dataProblemNoSpace": "Bu sürücüde {free} boş alan var, verilerin ise {need} yer kaplıyor."
+      "dataProblemNoSpace": "Bu sürücüde {free} boş alan var, verilerin ise {need} yer kaplıyor.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Discord etkinliği",
+        "discordHint": "Sen sürerken Discord profilin pisti, aracı ve oturumu gösterir. Adın ve hesabın asla gönderilmez.",
+        "files": "Dosyaların",
+        "filesLabel": "LibreCorsa klasörü",
+        "filesHint": "Ekran görüntüleri, tekrar klipleri, hayalet turlar, araç ayarları ve yarış sonuçları Belgeler/LibreCorsa klasörüne kaydedilir.",
+        "openFolder": "Klasörü aç",
+        "openFailed": "Klasör açılamadı: {error}"
+      }
     }
   },
   "hudPicker": {

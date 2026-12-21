@@ -1447,7 +1447,17 @@
       "dataProblemNotWritable": "Je ne peux pas écrire dans ce dossier. Choisissez-en un autre ou vérifiez ses autorisations.",
       "dataProblemHasData": "Ce dossier contient déjà des données LibreCorsa. Utilisez-le tel quel ou choisissez un dossier vide pour y déplacer les vôtres.",
       "dataProblemNotEmpty": "Ce dossier contient déjà des fichiers. Vos données ne peuvent être déplacées que vers un dossier vide ou nouveau, mais vous pouvez repartir de zéro là-bas.",
-      "dataProblemNoSpace": "Ce disque dispose de {free} libres, et vos données occupent {need}."
+      "dataProblemNoSpace": "Ce disque dispose de {free} libres, et vos données occupent {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Activité sur Discord",
+        "discordHint": "Votre profil Discord affiche le circuit, la voiture et la session pendant que vous roulez. Votre nom et votre compte ne sont jamais envoyés.",
+        "files": "Vos fichiers",
+        "filesLabel": "Dossier LibreCorsa",
+        "filesHint": "Les captures d’écran, clips de replay, tours fantômes, réglages et résultats de course sont enregistrés dans Documents/LibreCorsa.",
+        "openFolder": "Ouvrir le dossier",
+        "openFailed": "Impossible d’ouvrir le dossier : {error}"
+      }
     }
   },
   "hudPicker": {

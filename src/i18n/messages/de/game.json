@@ -1354,5 +1354,35 @@
     "leftForAi": "Vom Online-Rennen abgemeldet: du fährst gegen die KI",
     "leftForCareer": "Für deine Karrierefahrt vom Online-Rennen abgemeldet",
     "gridSoon": "Startaufstellung in 30 s: das Rennen setzt dich auf deinen Startplatz"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "In den Menüs",
+      "garage": "In der Garage",
+      "practice": "Training in {circuit}",
+      "qualifying": "Qualifying in {circuit}",
+      "race": "Rennen in {circuit}",
+      "onlineRace": "Online-Rennen in {circuit}",
+      "replay": "Wiederholung in {circuit}",
+      "lap": "Runde {lap}",
+      "lapOf": "Runde {lap}/{total}",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "{name} gespeichert",
+      "showInFolder": "Im Ordner zeigen",
+      "failed": "Die Datei konnte nicht in deinem LibreCorsa-Ordner gespeichert werden, deshalb wurde sie heruntergeladen."
+    },
+    "wheel": {
+      "connected": "Lenkrad verbunden: {name}. Natives Force Feedback ist an.",
+      "disconnected": "Lenkrad getrennt.",
+      "busy": "Eine andere App nutzt das Force Feedback des Lenkrads."
+    },
+    "drop": {
+      "title": "Ablegen, um es zu Mods hinzuzufügen",
+      "hint": "Ein .zip-, .7z- oder .rar-Archiv mit einer Strecke, einem Auto oder einem Mod-Paket",
+      "notAccepted": "Hier lassen sich nur .zip-, .7z- und .rar-Archive ablegen. Packe einen Ordner vorher als ZIP.",
+      "oneAtATime": "Lege jeweils nur ein Archiv ab."
+    }
   }
 }

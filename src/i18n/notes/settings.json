@@ -643,5 +643,13 @@
   "display.tinyPedal.extraTitle": "Heading of the optional TinyPedal engineering & chassis widgets settings card.",
   "display.tinyPedal.extraDescription": "Short description under the optional TinyPedal telemetry & chassis card heading.",
   "rows.tinyPedal.list.label": "Segmented control choosing which race timing list TinyPedal shows top-left.",
-  "rows.tinyPedal.radarSize.label": "Segmented control choosing the diameter of TinyPedal's proximity radar."
+  "rows.tinyPedal.radarSize.label": "Segmented control choosing the diameter of TinyPedal's proximity radar.",
+  "profile.data.desktop.discord": "Settings card title in the desktop app. Discord is a brand name, not translated.",
+  "profile.data.desktop.discordLabel": "Setting that shows what the player is doing on their Discord profile (Discord Rich Presence). Short label.",
+  "profile.data.desktop.discordHint": "Hint under that setting.",
+  "profile.data.desktop.files": "Settings card title: the player's own saved files.",
+  "profile.data.desktop.filesLabel": "Setting row: the folder those files are saved in. LibreCorsa is the game's name.",
+  "profile.data.desktop.filesHint": "Hint under it. Documents is the system's Documents folder: use the name the player's system shows for it.",
+  "profile.data.desktop.openFolder": "Button: opens that folder in the file manager. Short.",
+  "profile.data.desktop.openFailed": "Shown when the folder couldn't be opened. {error}: the system's reason, in English."
 }

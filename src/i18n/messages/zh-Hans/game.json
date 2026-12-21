@@ -1354,5 +1354,35 @@
     "leftForAi": "已取消线上赛事报名：你正在与 AI 比赛",
     "leftForCareer": "已取消线上赛事报名，进入生涯模式",
     "gridSoon": "30 秒后就位：赛事会将你送上发车位"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "在菜单中",
+      "garage": "在车库中",
+      "practice": "{circuit} 练习赛",
+      "qualifying": "{circuit} 排位赛",
+      "race": "{circuit} 正赛",
+      "onlineRace": "{circuit} 在线比赛",
+      "replay": "正在观看 {circuit} 的回放",
+      "lap": "第 {lap} 圈",
+      "lapOf": "第 {lap}/{total} 圈",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "已保存 {name}",
+      "showInFolder": "在文件夹中显示",
+      "failed": "无法将文件保存到你的 LibreCorsa 文件夹，因此已改为下载。"
+    },
+    "wheel": {
+      "connected": "方向盘已连接：{name}。原生力反馈已开启。",
+      "disconnected": "方向盘已断开。",
+      "busy": "另一个应用正在使用方向盘的力反馈。"
+    },
+    "drop": {
+      "title": "松开即可添加到模组",
+      "hint": "包含赛道、车辆或模组包的 .zip、.7z 或 .rar 压缩包",
+      "notAccepted": "这里只能拖放 .zip、.7z 和 .rar 压缩包。请先把文件夹压缩为 ZIP。",
+      "oneAtATime": "一次只能拖放一个压缩包。"
+    }
   }
 }

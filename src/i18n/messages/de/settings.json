@@ -1447,7 +1447,17 @@
       "dataProblemNotWritable": "Ich kann nicht in diesen Ordner schreiben. Wähle einen anderen oder prüfe die Berechtigungen.",
       "dataProblemHasData": "In diesem Ordner liegen bereits LibreCorsa-Daten. Verwende sie wie sie sind oder wähle einen leeren Ordner, um deine dorthin zu verschieben.",
       "dataProblemNotEmpty": "In diesem Ordner liegen bereits Dateien. Deine Daten können nur in einen leeren oder neuen Ordner verschoben werden, aber du kannst dort neu beginnen.",
-      "dataProblemNoSpace": "Auf diesem Laufwerk sind {free} frei, deine Daten brauchen aber {need}."
+      "dataProblemNoSpace": "Auf diesem Laufwerk sind {free} frei, deine Daten brauchen aber {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Aktivität auf Discord",
+        "discordHint": "Dein Discord-Profil zeigt beim Fahren die Strecke, das Auto und die Session. Dein Name und dein Konto werden nie gesendet.",
+        "files": "Deine Dateien",
+        "filesLabel": "LibreCorsa-Ordner",
+        "filesHint": "Screenshots, Wiederholungsclips, Ghost-Runden, Setups und Rennergebnisse werden in Dokumente/LibreCorsa gespeichert.",
+        "openFolder": "Ordner öffnen",
+        "openFailed": "Der Ordner konnte nicht geöffnet werden: {error}"
+      }
     }
   },
   "hudPicker": {

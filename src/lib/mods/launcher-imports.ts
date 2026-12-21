@@ -192,6 +192,8 @@ interface LauncherIdentity {
   session?: boolean;
   /** It runs the force feedback bridge itself (launcher/ffbrelay.go) and has the bridge's port */
   ffb?: boolean;
+  /** What its API does beyond the first launchers' (the desktop app lists them here too; older launchers don't) */
+  features?: string[];
 }
 
 /** Asked once per page: the answer can't change while it is open, and a dev server would log a 404 at each ask */
@@ -199,14 +201,28 @@ let identity: Promise<LauncherIdentity | null> | null = null;
 
 /** Known once `GET /__launcher` has answered (the title menu asks at start-up, LauncherUpdate.tsx) */
 let knownInApp = false;
+let knownIdentity: LauncherIdentity | null = null;
 
 function launcherIdentity(): Promise<LauncherIdentity | null> {
   identity ??= askLauncher().then((id) => {
     knownInApp = id !== null;
+    knownIdentity = id;
     return id;
   });
   return identity;
 }
+
+/** The features the launcher's identity lists, in the window that holds its session only; none anywhere else */
+const featuresOf = (id: LauncherIdentity | null): readonly string[] => (id?.session === true && Array.isArray(id.features) ? id.features : []);
+
+/** The launcher's features in this window (`GET /__launcher`): none on the web, in another window, or a launcher that lists none */
+export const launcherFeatures = (): Promise<readonly string[]> => launcherIdentity().then(featuresOf);
+
+/** launcherFeatures() for code that can't wait: none until the launcher has answered (the first call asks it) */
+export const launcherFeaturesNow = (): readonly string[] => {
+  void launcherIdentity();
+  return featuresOf(knownIdentity);
+};
 
 /** Whether the game runs in the desktop app (any release of it), whose storage is its own and starts empty */
 export const desktopApp = (): Promise<boolean> => launcherIdentity().then((id) => id !== null);

@@ -1447,7 +1447,17 @@
       "dataProblemNotWritable": "Não consigo gravar nessa pasta. Escolha outra ou verifique as permissões dela.",
       "dataProblemHasData": "Essa pasta já contém dados do LibreCorsa. Use como está ou escolha uma pasta vazia para mover os seus.",
       "dataProblemNotEmpty": "Essa pasta contém arquivos. Seus dados só podem ser movidos para uma pasta vazia ou nova, mas você pode começar do zero lá.",
-      "dataProblemNoSpace": "Essa unidade tem {free} livres, e seus dados ocupam {need}."
+      "dataProblemNoSpace": "Essa unidade tem {free} livres, e seus dados ocupam {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Atividade no Discord",
+        "discordHint": "Seu perfil do Discord mostra o circuito, o carro e a sessão enquanto você pilota. Seu nome e sua conta nunca são enviados.",
+        "files": "Seus arquivos",
+        "filesLabel": "Pasta do LibreCorsa",
+        "filesHint": "Capturas de tela, clipes de replay, voltas ghost, setups e resultados de corrida são salvos em Documentos/LibreCorsa.",
+        "openFolder": "Abrir pasta",
+        "openFailed": "Não foi possível abrir a pasta: {error}"
+      }
     }
   },
   "hudPicker": {
