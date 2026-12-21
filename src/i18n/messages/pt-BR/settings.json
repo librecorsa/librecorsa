@@ -1366,9 +1366,11 @@
     "status": "Estado",
     "physics": "Física",
     "physicsState": {
-      "native2k": "Nativa, todos os carros a 2 kHz",
-      "native": "Nativa",
-      "browser": "No navegador (WebAssembly)"
+      "native2k": "V4, nativa, todos os carros a 2 kHz",
+      "native": "V4, nativa",
+      "wasm": "V4 no navegador (WebAssembly)",
+      "page": "A própria do jogo, no navegador",
+      "notYet": "Aparece depois da primeira pilotagem"
     },
     "wheel": "Volante",
     "wheelState": {

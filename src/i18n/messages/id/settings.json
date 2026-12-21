@@ -1366,9 +1366,11 @@
     "status": "Status",
     "physics": "Fisika",
     "physicsState": {
-      "native2k": "Native, semua mobil di 2 kHz",
-      "native": "Native",
-      "browser": "Di browser (WebAssembly)"
+      "native2k": "V4, native, semua mobil di 2 kHz",
+      "native": "V4, native",
+      "wasm": "V4 di browser (WebAssembly)",
+      "page": "Fisika bawaan game, di browser",
+      "notYet": "Ditampilkan setelah mengemudi pertama kali"
     },
     "wheel": "Setir",
     "wheelState": {

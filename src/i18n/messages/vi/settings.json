@@ -1366,9 +1366,11 @@
     "status": "Tình trạng",
     "physics": "Vật lý",
     "physicsState": {
-      "native2k": "Chạy trực tiếp, mọi xe ở 2 kHz",
-      "native": "Chạy trực tiếp",
-      "browser": "Trong trình duyệt (WebAssembly)"
+      "native2k": "V4, chạy trực tiếp, mọi xe ở 2 kHz",
+      "native": "V4, chạy trực tiếp",
+      "wasm": "V4 trong trình duyệt (WebAssembly)",
+      "page": "Vật lý riêng của trò chơi, trong trình duyệt",
+      "notYet": "Hiển thị sau lượt lái đầu tiên"
     },
     "wheel": "Vô lăng",
     "wheelState": {

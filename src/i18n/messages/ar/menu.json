@@ -50,9 +50,10 @@
     "desktopApp": "تطبيق سطح المكتب",
     "desktopVersion": "تطبيق سطح المكتب {version}",
     "desktopPhysics": {
-      "native2k": "فيزياء أصلية، 2 kHz لكل السيارات",
-      "native": "فيزياء أصلية",
-      "browser": "الفيزياء في المتصفح"
+      "native2k": "فيزياء V4، أصلية، 2 kHz لكل السيارات",
+      "native": "فيزياء V4، أصلية",
+      "wasm": "فيزياء V4 في المتصفح",
+      "page": "الفيزياء في المتصفح"
     },
     "desktopWheel": "{device}: رد فعل قسري أصلي"
   },

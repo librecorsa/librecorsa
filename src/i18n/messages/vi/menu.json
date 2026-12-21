@@ -50,9 +50,10 @@
     "desktopApp": "Ứng dụng máy tính",
     "desktopVersion": "Ứng dụng máy tính {version}",
     "desktopPhysics": {
-      "native2k": "Vật lý chạy trực tiếp, 2 kHz cho mọi xe",
-      "native": "Vật lý chạy trực tiếp",
-      "browser": "Vật lý trong trình duyệt"
+      "native2k": "Vật lý V4 chạy trực tiếp, 2 kHz cho mọi xe",
+      "native": "Vật lý V4 chạy trực tiếp",
+      "wasm": "Vật lý V4 trong trình duyệt",
+      "page": "Vật lý trong trình duyệt"
     },
     "desktopWheel": "{device}: phản hồi lực trực tiếp"
   },

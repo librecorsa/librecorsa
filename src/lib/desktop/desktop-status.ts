@@ -1,16 +1,17 @@
-import type { SimBackend } from "@/lib/sim/transport/select-transport";
+import type { SimEngine } from "./sim-backend";
 import type { DesktopStatus, DesktopWheel } from "./desktop-window";
 
 /**
- * Where the physics runs, for the desktop app's status: natively with every car at 2 kHz, natively, or in the
- * browser (WebAssembly) when the last drive fell back there
+ * Where the last drive's physics ran, for the desktop app's status: V4 natively (every car at 2 kHz, or not), V4 in
+ * the browser (WebAssembly), the game's own physics in the page, or not known before the first drive. Only a drive
+ * says: the app offering the native physics doesn't mean the page used it.
  */
-export type PhysicsState = "native2k" | "native" | "browser";
+export type PhysicsState = "native2k" | "native" | "wasm" | "page" | "notYet";
 
-export function physicsState(status: DesktopStatus, lastBackend: SimBackend | null): PhysicsState {
-  if (lastBackend === "wasm-mt" || lastBackend === "wasm-st") return "browser";
-  if (lastBackend === "native-sidecar" || status.sidecar === true) return status.full2khz === true ? "native2k" : "native";
-  return "browser";
+export function physicsState(status: DesktopStatus, last: SimEngine | null): PhysicsState {
+  if (last === "native-sidecar") return status.full2khz === true ? "native2k" : "native";
+  if (last === "wasm-mt" || last === "wasm-st") return "wasm";
+  return last === "page" ? "page" : "notYet";
 }
 
 /** The wheel as the desktop app sees it: none found, its force feedback run by the app, not, or held by another program */

@@ -1366,9 +1366,11 @@
     "status": "الحالة",
     "physics": "الفيزياء",
     "physicsState": {
-      "native2k": "أصلية، كل السيارات بتردد 2 kHz",
-      "native": "أصلية",
-      "browser": "في المتصفح (WebAssembly)"
+      "native2k": "V4، أصلية، كل السيارات بتردد 2 kHz",
+      "native": "V4، أصلية",
+      "wasm": "V4 في المتصفح (WebAssembly)",
+      "page": "فيزياء اللعبة نفسها، في المتصفح",
+      "notYet": "تظهر بعد أول قيادة"
     },
     "wheel": "المقود",
     "wheelState": {

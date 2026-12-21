@@ -1366,9 +1366,11 @@
     "status": "Durum",
     "physics": "Fizik",
     "physicsState": {
-      "native2k": "Yerel, tüm araçlar 2 kHz’de",
-      "native": "Yerel",
-      "browser": "Tarayıcıda (WebAssembly)"
+      "native2k": "V4, yerel, tüm araçlar 2 kHz’de",
+      "native": "V4, yerel",
+      "wasm": "Tarayıcıda V4 (WebAssembly)",
+      "page": "Oyunun kendi fiziği, tarayıcıda",
+      "notYet": "İlk sürüşten sonra gösterilir"
     },
     "wheel": "Direksiyon",
     "wheelState": {

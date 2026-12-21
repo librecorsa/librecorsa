@@ -50,9 +50,10 @@
     "desktopApp": "App de desktop",
     "desktopVersion": "App de desktop {version}",
     "desktopPhysics": {
-      "native2k": "Física nativa, 2 kHz para todos os carros",
-      "native": "Física nativa",
-      "browser": "Física no navegador"
+      "native2k": "Física V4, nativa, 2 kHz para todos os carros",
+      "native": "Física V4, nativa",
+      "wasm": "Física V4 no navegador",
+      "page": "Física no navegador"
     },
     "desktopWheel": "{device}: force feedback nativo"
   },

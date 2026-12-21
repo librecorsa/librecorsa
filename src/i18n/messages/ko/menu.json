@@ -50,9 +50,10 @@
     "desktopApp": "데스크톱 앱",
     "desktopVersion": "데스크톱 앱 {version}",
     "desktopPhysics": {
-      "native2k": "네이티브 물리, 모든 차량 2 kHz",
-      "native": "네이티브 물리",
-      "browser": "브라우저 물리"
+      "native2k": "V4 물리, 네이티브, 모든 차량 2 kHz",
+      "native": "V4 물리, 네이티브",
+      "wasm": "브라우저의 V4 물리",
+      "page": "브라우저 물리"
     },
     "desktopWheel": "{device}: 네이티브 포스 피드백"
   },

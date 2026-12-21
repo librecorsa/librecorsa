@@ -35,8 +35,8 @@ export function useQuitToDesktop(): { available: boolean; quit: () => void } {
 }
 
 /**
- * One quiet line on the title screen, in the desktop app only: its version, where the physics runs, and the wheel when
- * the app drives its force feedback. Read when the title screen opens.
+ * One quiet line on the title screen, in the desktop app only: its version, where the last drive's physics ran, and
+ * the wheel when the app drives its force feedback. Read when the title screen opens.
  */
 export function DesktopStatusLine({ className }: { className?: string }) {
   const tx = useTranslations("menu.title");
@@ -58,7 +58,8 @@ export function DesktopStatusLine({ className }: { className?: string }) {
   const wheel = wheelState(info.status.wheel);
   const parts = [
     info.status.version ? tx("desktopVersion", { version: info.status.version }) : tx("desktopApp"),
-    tx(`desktopPhysics.${physics}`),
+    // Said once a drive has shown where the physics runs
+    ...(physics === "notYet" ? [] : [tx(`desktopPhysics.${physics}`)]),
     ...(wheel.kind === "native" ? [tx("desktopWheel", { device: wheel.device })] : []),
   ];
   return <p className={cx("m-0 min-w-0 truncate text-lc-ui-sm text-lc-slate", className)}>{parts.join(" · ")}</p>;

@@ -1367,9 +1367,11 @@
     "status": "Status",
     "physics": "Physics",
     "physicsState": {
-      "native2k": "Native, all cars at 2 kHz",
-      "native": "Native",
-      "browser": "In the browser (WebAssembly)"
+      "native2k": "V4, native, all cars at 2 kHz",
+      "native": "V4, native",
+      "wasm": "V4 in the browser (WebAssembly)",
+      "page": "The game's own, in the browser",
+      "notYet": "Shown after the first drive"
     },
     "wheel": "Wheel",
     "wheelState": {

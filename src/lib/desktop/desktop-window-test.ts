@@ -9,7 +9,7 @@
  *  2. The screens from the Window Management API as lc-desktop takes them (names trimmed and capped, current, main)
  *  3. `?recovered=`: only lc-desktop's two values, only on the loopback address, once a page; it records the safe start
  *     (gentle, Low once, WebGL for a while, the WebGPU notice told) and takes the flag off the address
- *  4. The status words: where the physics runs, and the wheel
+ *  4. The status words: where the last drive's physics ran (nothing claimed before one), and the wheel
  *  5. Under an lc-desktop with "window": the heartbeat every 5 s saying whether the page is hidden, at once when that
  *     changes, keepalive as the page goes; the reporter sends the window's place once it keeps still, never while it
  *     fills the screen, and as the page goes
@@ -248,9 +248,11 @@ async function main(): Promise<void> {
   });
 
   await run("the status words", () => {
-    check("native, every car at 2 kHz", physicsState({ sidecar: true, full2khz: true }, null) === "native2k");
-    check("native", physicsState({ sidecar: true, full2khz: false }, "native-sidecar") === "native");
-    check("the last drive fell back to the browser", physicsState({ sidecar: true, full2khz: true }, "wasm-mt") === "browser");
+    check("V4 native, every car at 2 kHz", physicsState({ sidecar: true, full2khz: true }, "native-sidecar") === "native2k");
+    check("V4 native", physicsState({ sidecar: true, full2khz: false }, "native-sidecar") === "native");
+    check("V4 fell back to WebAssembly", physicsState({ sidecar: true, full2khz: true }, "wasm-mt") === "wasm");
+    check("the game's own physics", physicsState({ sidecar: true, full2khz: true }, "page") === "page");
+    check("no drive yet: not claimed native, even with the sidecar on offer", physicsState({ sidecar: true, full2khz: true }, null) === "notYet");
     check("no wheel", wheelState({ device: null, ok: false }).kind === "none" && wheelState(undefined).kind === "none");
     check("native force feedback", same(wheelState({ device: " CSL DD ", nativeFfb: true }), { kind: "native", device: "CSL DD" }));
     check("held by another program", wheelState({ device: "G29", nativeFfb: false, busy: true }).kind === "busy");

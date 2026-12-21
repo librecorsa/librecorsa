@@ -1366,9 +1366,11 @@
     "status": "상태",
     "physics": "물리",
     "physicsState": {
-      "native2k": "네이티브, 모든 차량 2 kHz",
-      "native": "네이티브",
-      "browser": "브라우저에서 (WebAssembly)"
+      "native2k": "V4, 네이티브, 모든 차량 2 kHz",
+      "native": "V4, 네이티브",
+      "wasm": "브라우저의 V4 (WebAssembly)",
+      "page": "게임 자체 물리, 브라우저에서",
+      "notYet": "첫 주행 후에 표시됩니다"
     },
     "wheel": "휠",
     "wheelState": {

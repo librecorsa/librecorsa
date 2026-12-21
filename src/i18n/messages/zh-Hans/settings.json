@@ -1366,9 +1366,11 @@
     "status": "状态",
     "physics": "物理",
     "physicsState": {
-      "native2k": "原生，所有车辆 2 kHz",
-      "native": "原生",
-      "browser": "在浏览器中（WebAssembly）"
+      "native2k": "V4，原生，所有车辆 2 kHz",
+      "native": "V4，原生",
+      "wasm": "浏览器中的 V4（WebAssembly）",
+      "page": "游戏本身的物理，在浏览器中",
+      "notYet": "第一次驾驶后显示"
     },
     "wheel": "方向盘",
     "wheelState": {

@@ -678,13 +678,15 @@
   "desktop.saveFailed": "Error when a window setting couldn't be saved. {error}: the desktop app's own words (English).",
   "desktop.status": "Card heading on the Desktop app tab: a short readout of what the app does.",
   "desktop.physics": "Status row label: where the car physics runs.",
-  "desktop.physicsState.native2k": "Status value: the physics runs in the desktop app itself (natively), and every car is simulated at 2 kHz (2000 steps a second).",
-  "desktop.physicsState.native": "Status value: the physics runs in the desktop app itself (natively).",
-  "desktop.physicsState.browser": "Status value: the physics runs in the browser page (WebAssembly), the fallback.",
+  "desktop.physicsState.native2k": "Status value: the last drive's physics was V4 (the game's newer physics) running in the desktop app itself (natively), with every car at 2 kHz (2000 steps a second). Keep 'V4'.",
+  "desktop.physicsState.native": "Status value: the last drive's physics was V4 running in the desktop app itself (natively). Keep 'V4'.",
   "desktop.wheel": "Status row label: the steering wheel.",
   "desktop.wheelState.none": "Status value: no steering wheel is connected or found.",
   "desktop.wheelState.native": "Status value: the desktop app drives the wheel's force feedback itself. {device}: the wheel's name, e.g. 'Fanatec CSL DD'.",
   "desktop.wheelState.notNative": "Status value: a wheel is found but the desktop app isn't driving its force feedback. {device}: the wheel's name.",
   "desktop.wheelState.busy": "Status value: Windows reports another program holds the wheel. {device}: the wheel's name.",
-  "desktop.version": "Status row label: the desktop app's version number."
+  "desktop.version": "Status row label: the desktop app's version number.",
+  "desktop.physicsState.wasm": "Status value: the last drive's physics was V4 running in the browser page (WebAssembly), the fallback. Keep 'V4' and 'WebAssembly'.",
+  "desktop.physicsState.page": "Status value: the last drive used the game's own physics in the browser page, not V4.",
+  "desktop.physicsState.notYet": "Status value before any drive on this page: where the physics runs is known once the player drives."
 }

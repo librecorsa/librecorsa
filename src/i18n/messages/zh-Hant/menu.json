@@ -50,9 +50,10 @@
     "desktopApp": "桌面應用程式",
     "desktopVersion": "桌面應用程式 {version}",
     "desktopPhysics": {
-      "native2k": "原生物理，所有車輛 2 kHz",
-      "native": "原生物理",
-      "browser": "瀏覽器物理"
+      "native2k": "V4 物理，原生，所有車輛 2 kHz",
+      "native": "V4 物理，原生",
+      "wasm": "瀏覽器中的 V4 物理",
+      "page": "瀏覽器物理"
     },
     "desktopWheel": "{device}：原生力回饋"
   },
