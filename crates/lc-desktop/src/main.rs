@@ -39,7 +39,7 @@ use lc_desktop::userfolders::UserFolders;
 use lc_desktop::wheel::{Wheel, WheelSource};
 use lc_desktop::wheelwatch::{self, WheelWatch};
 use lc_desktop::window::{self, Ending, OpenRequest, Opened, Recovery, Supervisor, WindowControl};
-use lc_desktop::{RELEASE_VERSION, folderpicker, imports};
+use lc_desktop::{RELEASE_VERSION, folderpicker, imports, register};
 
 /// How long the browser has to end before its data moves.
 const BROWSER_END_WAIT: Duration = Duration::from_secs(20);
@@ -465,6 +465,12 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             None => "off (no Discord application id in this build)",
         }
     );
+
+    // librecorsa:// links open this launcher (Windows' registry, Linux's app menu; never from a clone)
+    {
+        let (exe, log) = (exe.clone(), Arc::clone(&log));
+        let _ = tokio::task::spawn_blocking(move || register::register_scheme(&exe, clone, &|l| log(l))).await;
+    }
 
     let browser_proc: Arc<Mutex<Option<BrowserProcess>>> = Arc::new(Mutex::new(None));
     // Opens the game's window: a Chromium's profile forgets its own placement first when the launcher places it

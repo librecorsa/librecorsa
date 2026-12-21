@@ -28,6 +28,7 @@ pub mod motec;
 pub mod net;
 pub mod paths;
 pub mod presence;
+pub mod register;
 pub mod server;
 pub mod session;
 pub mod sidecar;
