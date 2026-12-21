@@ -1035,6 +1035,14 @@ export class MultiplayerSyncManager {
     });
   }
 
+  /**
+   * The room hosted or joined has a password: the host set one, or this guest got in with one (a guest without one is
+   * only let into a room without). Set before the room's socket opens, so before its status says connected
+   */
+  public get hasRoomPassword(): boolean {
+    return this.roomKey !== null;
+  }
+
   /** `&key=…` for a room socket's address when the room has a password */
   private roomKeyParam(): string {
     return this.roomKey ? `&key=${this.roomKey}` : '';

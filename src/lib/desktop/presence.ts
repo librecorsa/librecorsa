@@ -1,13 +1,19 @@
 /**
  * Discord presence from the page's side: whether the player wants it (Settings, on by default, kept on this device),
  * and the words for what they are doing, in their language. The desktop app (presence.rs) shows them on the player's
- * Discord profile. Only the circuit, the car, the session and the lap and place are said: never a name, an account or
- * a room code.
+ * Discord profile. Only the circuit, the car, the session and the lap and place are said: never a name or an account.
+ *
+ * A room's code is said only for the Join button, which the player turns on themselves (off by default), and only
+ * while the room is one anyone may join with its code (`joinableRoom`). The page sends the code alone; the desktop app
+ * builds the link.
  */
+import { CUSTOM_ROOM_CODE_RE } from "../net/room-key";
 import type { PresenceUpdate } from "./desktop-api";
 
 /** "off" when the player turned presence off; anything else (nothing) is on */
 export const PRESENCE_SETTING_KEY = "librecorsa.discordPresence";
+/** "on" when the player wants the Join button on their Discord profile; anything else (nothing) is off */
+export const JOIN_BUTTON_SETTING_KEY = "librecorsa.discordJoinButton";
 
 const listeners = new Set<() => void>();
 
@@ -29,11 +35,33 @@ export function setPresenceWanted(on: boolean): void {
   for (const l of listeners) l();
 }
 
-/** For useSyncExternalStore: this page's changes (and another tab's, through the storage event) */
+/** The Join button on the player's Discord profile: off until they turn it on */
+export function joinButtonWanted(): boolean {
+  try {
+    return localStorage.getItem(JOIN_BUTTON_SETTING_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setJoinButtonWanted(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(JOIN_BUTTON_SETTING_KEY, "on");
+    else localStorage.removeItem(JOIN_BUTTON_SETTING_KEY);
+  } catch {
+    // Storage unavailable: it holds for this page only
+  }
+  for (const l of listeners) l();
+}
+
+/**
+ * For useSyncExternalStore: this page's changes to presence or the Join button (and another tab's, through the storage
+ * event)
+ */
 export function subscribePresenceWanted(onChange: () => void): () => void {
   listeners.add(onChange);
   const onStorage = (e: StorageEvent) => {
-    if (e.key === PRESENCE_SETTING_KEY) onChange();
+    if (e.key === PRESENCE_SETTING_KEY || e.key === JOIN_BUTTON_SETTING_KEY) onChange();
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -103,6 +131,40 @@ export function presenceFor(input: PresenceInput, t: Translate): Omit<PresenceUp
   if (input.qualifying) return { activity: "qualifying", details: t("qualifying", at), state: join(input.car, place) };
   if (input.raceKind === "mp") return { activity: "online", details: t("onlineRace", at), state: join(input.car, lap, place) };
   return { activity: input.career ? "career" : "race", details: t("race", at), state: join(input.car, lap, place) };
+}
+
+/** What decides whether the player's room is offered on their Discord profile */
+export interface JoinRoomView {
+  /** Discord presence is on (the player's setting, and the desktop app has it) */
+  presence: boolean;
+  /** The player turned the Join button on (and the desktop app can show it: its "presence-join" feature) */
+  joinButton: boolean;
+  /** Streamer mode (invite-room.ts loadStreamerMode) */
+  streamer: boolean;
+  /** This page is a league's broadcast feed (broadcast-feed.ts) */
+  broadcast: boolean;
+  /** The player watches the room rather than drives in it: a spectator, or a host running it from outside */
+  watching: boolean;
+  /** A scheduled race (the race server pairs it, no code) */
+  scheduled: boolean;
+  /** The room connection (multiplayer-sync.ts P2PConnectionStatus) */
+  connection: { mode: string; state: string; roomCode: string };
+  /** The room has a password (multiplayer-sync.ts hasRoomPassword) */
+  password: boolean;
+}
+
+/**
+ * The room code a friend who sees the player's Discord profile may join, or null. Only a room anyone could join with
+ * its code: one the player hosts or is in as a driver, connected, under a room code as the room server takes it, with
+ * no password; never a scheduled race, a broadcast feed or a spectator's place, never in streamer mode, and only while
+ * presence and the Join button are both on. Anything else, or anything unknown, is no room.
+ */
+export function joinableRoom(v: JoinRoomView): string | null {
+  if (!v.presence || !v.joinButton || v.streamer || v.broadcast || v.watching || v.scheduled || v.password) return null;
+  const { mode, state, roomCode } = v.connection;
+  if (mode !== "room_host" && mode !== "room_guest") return null;
+  if (state !== "connected") return null;
+  return CUSTOM_ROOM_CODE_RE.test(roomCode) ? roomCode : null;
 }
 
 /**

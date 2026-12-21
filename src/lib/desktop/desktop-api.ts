@@ -12,7 +12,17 @@ import { LauncherError, launcherFeatures, launcherFeaturesNow } from "@/lib/mods
 const HEADER = { "X-LibreCorsa-Launcher": "1" } as const;
 
 /** What the desktop app adds, each listed by its identity only when it has it */
-export type DesktopFeature = "save-file" | "user-folders" | "wheel" | "drop-install" | "presence" | "ffb-playout" | "wheel-range" | "telemetry";
+export type DesktopFeature =
+  | "save-file"
+  | "user-folders"
+  | "wheel"
+  | "drop-install"
+  | "presence"
+  /** The Join button on the player's Discord profile: `joinRoom` in a presence update */
+  | "presence-join"
+  | "ffb-playout"
+  | "wheel-range"
+  | "telemetry";
 
 /** Whether the desktop app does `feature` in this window */
 export const desktopHas = async (feature: DesktopFeature): Promise<boolean> => (await launcherFeatures()).includes(feature);
@@ -75,6 +85,12 @@ export interface PresenceUpdate {
   state?: string;
   /** When the session started (ms since 1970) */
   startedAt?: number;
+  /**
+   * The online room a friend who sees the profile may join (presence.ts joinableRoom): its code only, never a link.
+   * The desktop app builds the link to the site it was made for, and a build without one shows no button. Sent only
+   * where the app lists "presence-join"
+   */
+  joinRoom?: string;
 }
 
 export async function sendPresence(update: PresenceUpdate, keepalive = false): Promise<void> {
