@@ -401,6 +401,20 @@ async function apiChecks(): Promise<void> {
     const works = main.status === 200 || main.status === 204;
     check(`${ACTIVITY_SITE_HOST}: ${method} ${route} answers as on librecorsa.org`, works && act.status === main.status && act.text === main.text, `${act.status} ${act.text.slice(0, 80)} vs ${main.status} ${main.text.slice(0, 80)}`);
   }
+  // A lap posted from the Activity reaches the board's own checks there, as on librecorsa.org (an empty one is refused
+  // by them, not by the host or the Origin): board laps go up under the device's driver key, with no account
+  const lapMain = await call("librecorsa.org", "/api/laps", "POST", DISCORD_ACTIVITY_ORIGIN);
+  const lapAct = await call(ACTIVITY_SITE_HOST, "/api/laps", "POST", DISCORD_ACTIVITY_ORIGIN);
+  check(
+    `${ACTIVITY_SITE_HOST}: POST /api/laps from the Activity reaches the board, as on librecorsa.org`,
+    lapAct.status !== 403 && lapAct.status === lapMain.status && lapAct.text === lapMain.text && lapAct.headers.get("access-control-allow-origin") === DISCORD_ACTIVITY_ORIGIN,
+    `${lapAct.status} ${lapAct.text.slice(0, 80)} vs ${lapMain.status} ${lapMain.text.slice(0, 80)}`,
+  );
+  // Through the Worker's own entry (worker.js), as Cloudflare calls it
+  const fetchWorker = (worker as unknown as { fetch(r: Request, env: unknown): Promise<Response> }).fetch;
+  const viaMain = await fetchWorker(new Request("https://librecorsa.org/api/auth/start/discord"), env);
+  const viaAct = await fetchWorker(new Request(`https://${ACTIVITY_SITE_HOST}/api/auth/start/discord`), env);
+  check("through worker.js: the sign-in starts on librecorsa.org and is refused on the Activity's host", viaMain.status === 302 && viaAct.status === 403, `${viaMain.status} / ${viaAct.status}`);
 }
 
 void (async () => {

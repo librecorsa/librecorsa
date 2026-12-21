@@ -233,6 +233,7 @@ async function main() {
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, String(v)), removeItem: (k: string) => void m.delete(k), clear: () => m.clear(), key: () => null, length: 0 };
   };
   const g = globalThis as Record<string, unknown>;
+  const fetched: string[] = [];
   Object.assign(g, {
     window: globalThis,
     self: globalThis,
@@ -246,12 +247,22 @@ async function main() {
     localStorage: store(),
     RTCPeerConnection: NoRtc,
     fetch: async (url: string) => {
-      if (String(url).endsWith('/config')) return new Response(JSON.stringify({ rooms: true, relay: true, board: false, races: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      fetched.push(String(url));
+      // (accounts on, as on librecorsa.org: the Activity must keep them off itself)
+      if (String(url).endsWith('/config')) return new Response(JSON.stringify({ rooms: true, relay: true, board: false, races: false, accounts: true, accountProviders: ['discord', 'google', 'steam'] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       return new Response('{}', { status: 404 });
     },
   });
   const { discordActivity, discordActivityRoom } = await import('../discord/activity');
   check('the page reads as the Activity', discordActivity().kind === 'activity');
+
+  // No accounts in the Activity, though /api/config says they are on: the account side never starts, so nothing offers a
+  // sign-in (the settings' Account tab, the lap card's note and the boards' button all follow its phase)
+  const { accountActions, getAccountState } = await import('../account/account-store');
+  accountActions.start();
+  await sleep(300);
+  check('the account side stays off in the Activity, with accounts on in /api/config', getAccountState().phase === 'off' && getAccountState().providers.length === 0, getAccountState().phase);
+  check('and nothing asks the account routes', !fetched.some((u) => /\/api\/(account|auth)\b/.test(u)), fetched.join(' '));
   check('in it, nobody links over WebRTC, even with RTCPeerConnection there', !webRtcAvailable());
 
   // The browser's WebSocket, carried to the room server in this process
@@ -259,7 +270,7 @@ async function main() {
   const roomStates = new Map<string, ReturnType<typeof fakeState>>();
   const sockets: BrowserSocket[] = [];
   const opened: string[] = [];
-  const traffic = { toServer: 0, binaryToServer: 0 };
+  const traffic = { toServer: 0, binaryToServer: 0, binaryToGuests: 0 };
   /** The car states the hosts' sockets send, while it is set */
   let hostStates: ArrayBuffer[] | null = null;
   class ServerEnd extends FakeSocket {
@@ -289,6 +300,8 @@ async function main() {
     server = new ServerEnd();
     room: InstanceType<typeof RoomServer> | null = null;
     role = '';
+    /** Set: what comes in waits, as on a page whose main thread is busy (loading a circuit) */
+    held: (string | ArrayBuffer)[] | null = null;
     constructor(public url: string) {
       opened.push(url);
       sockets.push(this);
@@ -342,6 +355,11 @@ async function main() {
       setTimeout(() => this.onclose?.({ code }), 1);
     }
     deliver(message: string | ArrayBuffer): void {
+      if (this.held) {
+        this.held.push(message);
+        return;
+      }
+      if (this.readyState === 1 && this.role === 'guest' && typeof message !== 'string') traffic.binaryToGuests++;
       if (this.readyState === 1) this.onmessage?.({ data: message });
     }
     closedByServer(code: number): void {
@@ -440,6 +458,39 @@ async function main() {
   const withGuest = await measure(2000, [A, E], true);
   check('with a guest in the room the host sends its car again, about 20 a second', withGuest.states / 2 >= 15 && withGuest.states / 2 <= 22, rate(withGuest, 2));
 
+  // The guest goes quiet without leaving (a phone loading a circuit): after 8 s the host counts it gone and goes silent
+  // as well. The guest's next message (its clock ping, overdue by then) brings it back, and the host's car with it
+  const eSocket = sockets.find((x) => x.role === 'guest' && x.readyState === 1)!;
+  eSocket.held = [];
+  const quietT0 = performance.now();
+  while (performance.now() - quietT0 < 9000) {
+    A.update(performance.now(), drivePacket(A));
+    await sleep(16);
+  }
+  check('a guest silent for 8 s counts as gone in the host\'s lobby', inLobby(A, 1), `${A.lobby?.players.length}`);
+  const quiet = await measure(1000, [A], true);
+  check('and the host goes silent too', quiet.text === 0 && quiet.states === 0, rate(quiet, 1));
+  hibernate(code);
+  hostStates = [];
+  const binToE0 = traffic.binaryToGuests;
+  // The page is free again: what waited comes in first
+  const waited = eSocket.held;
+  eSocket.held = null;
+  for (const m of waited) eSocket.deliver(m);
+  const backT0 = performance.now();
+  let backMs = -1;
+  while (performance.now() - backT0 < 5000 && backMs < 0) {
+    A.update(performance.now(), drivePacket(A));
+    E.update(performance.now(), null);
+    if (inLobby(A, 2) && hostStates.length > 0 && traffic.binaryToGuests > binToE0) backMs = performance.now() - backT0;
+    await sleep(16);
+  }
+  check('the guest speaks again: back in the host\'s lobby, and the host\'s car reaches it again', backMs >= 0 && backMs <= 500, `${Math.round(backMs)} ms`);
+  check("the host's first car state after this silence carries its slow fields too", hostStates[0] !== undefined && decodeState(hostStates[0], new StateInfoMemory()).ok);
+  const eBack = E.update(performance.now(), null).find((c) => c.peerId === A.localPeerId);
+  check("and the guest has the host's car, with its code, car and circuit", eBack !== undefined && eBack.driverCode === 'ABC' && eBack.vehicle === 'lc26' && eBack.trackId === 'test_pad', eBack ? `${eBack.driverCode} ${eBack.vehicle}` : 'none');
+  hostStates = null;
+
   // The guest goes: the host is alone again, and goes silent again
   E.dispose();
   check('the guest gone, the host is alone again', await until(() => inLobby(A, 1) && A.status.connectedWebRtcPeers === 0), `${A.lobby?.players.length}`);
@@ -499,6 +550,16 @@ async function main() {
   check('still no RTCPeerConnection, no broker', rtcBuilt === 0 && opened.every((u) => u.includes(`/api/rooms/${code}?`)), `${rtcBuilt}`);
 
   for (const m of [A, B, C, D, E]) m.dispose();
+
+  // (last: it binds the game's words to their keys)
+  const { boardWords } = await import('../net/board-words');
+  const { bindText } = await import('../text');
+  bindText((key) => `[${key}]`, () => 'en');
+  check(
+    'a taken driver name says only the driver key\'s way in the Activity',
+    boardWords('This name is taken. Sign in to the account that holds it, import your driver key under Lap Times, or race under another name') === '[game.board.errors.nameTakenActivity]',
+  );
+
   console.log(failures.length === 0 ? '\nAll passed' : `\n${failures.length} failed:\n  ${failures.join('\n  ')}`);
   process.exit(failures.length === 0 ? 0 : 1);
 }
