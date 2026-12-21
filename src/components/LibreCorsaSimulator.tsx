@@ -109,6 +109,7 @@ import { parseTiltZero } from "@/lib/input/tilt-steer";
 import { isFatalHidStatus } from "@/lib/input/webhid-ffb";
 import { SIM_REALISM_FLAGS, type SimRealism } from "@/lib/sim/sim-realism";
 import { realismInForce, v4PhysicsRequested } from "@/lib/sim/v4-realism";
+import { brakeSetupOf } from "@/lib/input/v4-brake-map";
 import { applyConditionsChoice, effectiveConditions, resolveTimeOfDay, type RoomConditionsOverride, type SessionConditions } from "@/lib/sim/weather";
 import { getTrackInfo, LISTED_TRACKS, trackDefaultTimeOfDay, TRACKS } from "@/lib/track-registry";
 import { roomTrackStatus } from "@/lib/mods/room-content";
@@ -469,6 +470,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
    * (race-fixed-setup.ts), which holds the setup and aero package but leaves the tyre, assists and conditions alone
    */
   const setupLock = useMemo(() => trialLock ?? (raceFixedSetup ? raceSetupLock() : null), [trialLock, raceFixedSetup]);
+  /** The brakes as they are set now, for the controller's brake curve in Settings (the drive reads its own) */
+  const brakePowerPct = (setupLock?.setup ? DEFAULT_CHASSIS_SETUP : chassisSetup).brakePowerPct;
+  const brakeBiasPct = telemetry.liveTuner?.brakeBiasPct;
+  const brakeSetup = useMemo(() => brakeSetupOf(brakePowerPct, brakeBiasPct), [brakePowerPct, brakeBiasPct]);
   const setupLockRef = useRef(setupLock);
   setupLockRef.current = setupLock;
   const [gamepadRumble, setGamepadRumble] = useState<boolean>(loadRumble);
@@ -4100,6 +4105,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     update: handleChangeSettings,
     rulesFixed: rulesFixedHint,
     v4Physics,
+    brakeSetup,
     racingLineRule,
     rumble: gamepadRumble,
     onToggleRumble: handleToggleGamepadRumble,
@@ -4524,6 +4530,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
             settings={settings}
             onChangeSettings={handleChangeSettings}
             steerLockDeg={steerLockDeg}
+            v4Physics={v4Physics}
+            brakeSetup={brakeSetup}
             carId={carId}
             vehicleModel={vehicleModel}
             onChangeCar={handleChangeCar}

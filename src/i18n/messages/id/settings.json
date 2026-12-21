@@ -313,8 +313,17 @@
       "label": "Kurva gas",
       "hint": "Di atas 1 melembutkan input rendah"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Kurva rem",
+      "hintCar": "Disesuaikan dengan rem mobil ini",
+      "hintStandard": "Kurva standar untuk semua mobil",
+      "options": {
+        "car": "Mobil",
+        "custom": "Kustom"
+      }
+    },
+    "brakeGamma": {
+      "label": "Kurva rem kustom",
       "hint": "Di atas 1 melembutkan pengereman ringan"
     },
     "stickPedalDeadzone": {

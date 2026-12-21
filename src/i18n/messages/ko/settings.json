@@ -313,8 +313,17 @@
       "label": "스로틀 곡선",
       "hint": "1보다 높으면 약한 입력이 부드러워집니다"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "브레이크 곡선",
+      "hintCar": "이 차량의 브레이크에 맞춤",
+      "hintStandard": "모든 차량에 적용되는 표준 곡선",
+      "options": {
+        "car": "차량",
+        "custom": "사용자 지정"
+      }
+    },
+    "brakeGamma": {
+      "label": "사용자 지정 브레이크 곡선",
       "hint": "1보다 높으면 약한 제동이 부드러워집니다"
     },
     "stickPedalDeadzone": {

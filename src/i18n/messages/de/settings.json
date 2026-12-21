@@ -313,8 +313,17 @@
       "label": "Gaskurve",
       "hint": "Über 1 werden kleine Eingaben weicher"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Bremskurve",
+      "hintCar": "Auf die Bremsen dieses Autos abgestimmt",
+      "hintStandard": "Die Standardkurve für alle Autos",
+      "options": {
+        "car": "Fahrzeug",
+        "custom": "Eigene"
+      }
+    },
+    "brakeGamma": {
+      "label": "Eigene Bremskurve",
       "hint": "Über 1 wird leichtes Bremsen weicher"
     },
     "stickPedalDeadzone": {

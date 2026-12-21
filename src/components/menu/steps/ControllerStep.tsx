@@ -31,6 +31,8 @@ import {
 } from "@/lib/input/bindings";
 import { padButtonIsGearForNeutral } from "@/lib/input/wheel-setup";
 import { connectedPads, PAD_SENSITIVITY, padDisplayName, padPedals, type PadSensitivity } from "@/lib/input/device-input";
+import { padBrakePedal } from "@/lib/input/pad-brake";
+import { carBrakeCurve } from "@/lib/input/v4-brake-map";
 import { Button, IconButton, SettingRow } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/Badge";
@@ -453,14 +455,16 @@ export function ControllerButtonsCard() {
 
 /** Dead zones, curves and trigger rumble, with the live stick and trigger curves beside them (advanced) */
 export function ControllerFineTuningCard() {
-  const { settings } = useSettingsEnv();
+  const { settings, v4Physics, vehicleModel, brakeSetup } = useSettingsEnv();
   const tx = useTranslations("setup.fineTuning");
   const t = settings.padTuning;
+  // The brake as the game reads it: on V4 the car's own curve with its setup as it is now
+  const carBrake = useMemo(() => (v4Physics ? carBrakeCurve(vehicleModel, brakeSetup) : null), [v4Physics, vehicleModel, brakeSetup]);
   return (
     <SettingsCard title={tx("title")} rows={[...controllerFineTuning, triggerRumble, triggerSlip, gamepadEvents]}>
       <div className="grid gap-3 pt-2 sm:grid-cols-2">
         <StickCurve deadzone={t.deadzone} outerDeadzone={t.outerDeadzone} linearity={t.linearity} axis={padSteerAxis(t.steerStick)} />
-        <PedalCurveBars tuning={t} throttleGamma={t.throttleGamma} brakeGamma={t.brakeGamma} />
+        <PedalCurveBars tuning={t} throttle={(x) => Math.pow(x, t.throttleGamma)} brake={(x) => padBrakePedal(x, t, carBrake)} />
       </div>
     </SettingsCard>
   );

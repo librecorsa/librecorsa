@@ -314,8 +314,17 @@
       "label": "Throttle curve",
       "hint": "Above 1 softens low input"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Brake curve",
+      "hintCar": "Fitted to this car’s brakes",
+      "hintStandard": "The standard curve for every car",
+      "options": {
+        "car": "Car",
+        "custom": "Custom"
+      }
+    },
+    "brakeGamma": {
+      "label": "Custom brake curve",
       "hint": "Above 1 softens light braking"
     },
     "stickPedalDeadzone": {

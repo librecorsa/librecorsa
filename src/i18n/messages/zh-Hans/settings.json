@@ -313,8 +313,17 @@
       "label": "油门曲线",
       "hint": "大于 1 会使轻踩区段更柔和"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "刹车曲线",
+      "hintCar": "按这款车的刹车调校",
+      "hintStandard": "所有车款通用的标准曲线",
+      "options": {
+        "car": "车款",
+        "custom": "自定义"
+      }
+    },
+    "brakeGamma": {
+      "label": "自定义刹车曲线",
       "hint": "大于 1 会使轻煞区段更柔和"
     },
     "stickPedalDeadzone": {

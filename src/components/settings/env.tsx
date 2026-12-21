@@ -3,6 +3,7 @@
 import React, { createContext, useContext } from "react";
 import type { PlayerSettings } from "@/lib/settings/player-settings";
 import type { CarId } from "@/lib/cars/car-registry";
+import type { BrakeSetup } from "@/lib/input/v4-brake-map";
 import type { VehicleModelId } from "@/types/f1";
 import type { MpRacingLineRule } from "@/lib/net/wire";
 import type { SettingsCategory } from "./SettingsScreen";
@@ -33,6 +34,8 @@ export interface SettingsEnv {
   steerLockDeg?: number;
   carId: CarId;
   vehicleModel: VehicleModelId;
+  /** The driven car's brake pressure and bias, which the controller's brake curve on V4 follows; absent: the car's own */
+  brakeSetup?: BrakeSetup;
   /** A car's name from its vehicle model id (the per-car force feedback list) */
   vehicleLabel?: (vehicle: string) => string;
   /** The car's own driver's-eye field of view (degrees) */

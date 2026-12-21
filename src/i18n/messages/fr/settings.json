@@ -313,8 +313,17 @@
       "label": "Courbe d’accélérateur",
       "hint": "Au-dessus de 1, adoucit les faibles entrées"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Courbe de frein",
+      "hintCar": "Adaptée aux freins de cette voiture",
+      "hintStandard": "La courbe standard pour toutes les voitures",
+      "options": {
+        "car": "Voiture",
+        "custom": "Personnalisée"
+      }
+    },
+    "brakeGamma": {
+      "label": "Courbe de frein personnalisée",
       "hint": "Au-dessus de 1, adoucit le freinage léger"
     },
     "stickPedalDeadzone": {

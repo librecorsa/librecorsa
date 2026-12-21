@@ -313,8 +313,17 @@
       "label": "Curva del acelerador",
       "hint": "Más de 1 suaviza entradas bajas"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Curva del freno",
+      "hintCar": "Ajustada a los frenos de este auto",
+      "hintStandard": "La curva estándar para todos los autos",
+      "options": {
+        "car": "Del auto",
+        "custom": "Personalizada"
+      }
+    },
+    "brakeGamma": {
+      "label": "Curva del freno personalizada",
       "hint": "Más de 1 suaviza frenadas suaves"
     },
     "stickPedalDeadzone": {

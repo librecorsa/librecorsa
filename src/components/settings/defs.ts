@@ -1,6 +1,7 @@
 import { keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOnTriggers, syncPedalsForSteerStick, type PadSteerStick } from "@/lib/input/bindings";
 import { PAD_SENSITIVITY } from "@/lib/input/device-input";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/input/free-look";
+import { PAD_BRAKE_CURVES } from "@/lib/input/pad-brake";
 import { ffbCurveFromSlider, ffbCurveSliderValue } from "@/lib/input/ffb-shaper";
 import { presetChosen } from "@/lib/sim/player-aids";
 import { HELMET_CAM_STRENGTH_MAX, HELMET_CAM_STRENGTH_MIN } from "@/lib/render/head-motion";
@@ -630,6 +631,8 @@ export const steerStick = choice("segmented", {
   initial: () => DEFAULT_PLAYER_SETTINGS.padTuning.steerStick,
 });
 
+const customBrakeCurve = (env: SettingsEnv) => env.settings.padTuning.brakeCurve === "custom";
+
 export const controllerFineTuning: RowDef[] = [
   slider({
     id: "steeringRate",
@@ -676,10 +679,20 @@ export const controllerFineTuning: RowDef[] = [
     format: (v) => curve(v),
     ...pad("throttleGamma"),
   }),
+  // (the car's curve is fitted to its brakes on V4 only, input/v4-brake-map.ts: elsewhere it is the standard one)
+  choice("segmented", {
+    id: "brakeCurve",
+    get label() { return rt("brakeCurve.label"); },
+    hint: (env) => (customBrakeCurve(env) ? undefined : rt(env.v4Physics ? "brakeCurve.hintCar" : "brakeCurve.hintStandard")),
+    advanced: true,
+    options: () => PAD_BRAKE_CURVES.map((id) => ({ id, label: rt(`brakeCurve.options.${id}`) })),
+    ...pad("brakeCurve"),
+  }),
   slider({
     id: "brakeGamma",
     get label() { return rt("brakeGamma.label"); },
     hint: () => rt("brakeGamma.hint"),
+    hidden: (env) => !customBrakeCurve(env),
     advanced: true,
     min: 0.5,
     max: 3,
