@@ -754,6 +754,10 @@ export const EURO_NASCAR_CONFIG = {
     // The kingpin (WBTYRE_BOTTOM → WBTYRE_TOP) leans back 4.8° and meets the ground 25 mm ahead of the contact patch
     // [derived]
     ffbMechanicalTrailM: 0.025,
+    // The short trail puts little through the rack (a 150 km/h steady corner peaks at 0.55 and parked lock at 0.54 on
+    // 600 Nm); a 560 Nm full-force scale brings it into line with the rest of the fleet without clipping, as the Copa
+    // Montana's 540 [est]
+    ffbReferenceNm: 560,
     // Hydraulic power steering on the 14:1 rack, as the Copa Montana's [est]
     powerSteering: { steeringRatio: 14, deadbandNm: 2, rampNm: 15, maxRatio: 1.4, speedFadeMs: [20 / 3.6, 80 / 3.6] },
     // Torsional stiffness between the axle structures: a welded steel tube frame, as the Copa Montana's [est]
