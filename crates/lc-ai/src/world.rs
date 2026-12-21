@@ -70,7 +70,7 @@ use crate::damage::{
     SteeringPull, damage_seed, race_damage_seed, vehicle_wheel_effects, with_damage_wake,
 };
 use crate::obb::{
-    ObbCarState, ObbDeltas, OBB_FRICTION, OBB_RESTITUTION, RigidBodyCollisionCar, apply_obb_deltas, field_contact_dv_cap, field_contact_yaw_cap, fill_obb,
+    ObbCarState, ObbDeltas, OBB_FRICTION, OBB_RESTITUTION, RigidBodyCollisionCar, V4_CONTACT_MAX_DYAW_RADS, apply_obb_deltas, field_contact_dv_cap, field_contact_yaw_cap, fill_obb,
     resolve_car_to_car_obb_collision, world_to_car_local,
 };
 
@@ -1003,7 +1003,7 @@ impl SimWorld {
                 let (pa, pb) = (usize::from(sa.car_index), usize::from(sb.car_index));
                 let pt = self.pair_touch.get_mut(pa.min(pb)).and_then(|r| r.get_mut(pa.max(pb)));
                 let (record, feel) = pt.map_or((hit.impact_speed_ms > 0.5, true), |pt| pt.touch(self.steps, hit.impact_speed_ms, v4));
-                let yaw_cap = field_contact_yaw_cap(hit.impact_speed_ms);
+                let yaw_cap = if v4 { V4_CONTACT_MAX_DYAW_RADS } else { field_contact_yaw_cap(hit.impact_speed_ms) };
                 let dv_cap = field_contact_dv_cap(hit.impact_speed_ms);
                 let state_a = sa.control.is_some().then(|| sa.control_state());
                 let state_b = sb.control.is_some().then(|| sb.control_state());

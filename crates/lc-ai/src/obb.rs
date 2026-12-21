@@ -248,6 +248,11 @@ pub fn field_contact_yaw_cap(impact_ms: f64) -> f64 {
     js::clamp(0.25 + 0.09 * impact_ms, CONTACT_MAX_DYAW_RADS, 2.5)
 }
 
+/// V4: the most a hit between two cars may change a car's yaw rate in one step (rad/s). A sanity limit, not a model:
+/// the pair's impulse gives both cars their turn, and cutting one side of it makes angular momentum out of nothing. A
+/// 10 m/s corner hit gives about 1.2 rad/s, a T-bone behind the rear axle about 2.4; no real one reaches this.
+pub const V4_CONTACT_MAX_DYAW_RADS: f64 = 10.0;
+
 /// `fieldContactDvCap`: the impulse's own speed change (at most (1 + e) × the closing speed) is never cut.
 #[must_use]
 pub fn field_contact_dv_cap(impact_ms: f64) -> f64 {
