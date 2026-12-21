@@ -28,6 +28,9 @@ use tokio::sync::watch;
 
 /// Samples the ring holds (the loop keeps the newest each 2 ms tick, or plays them one a tick).
 const RING_CAPACITY: usize = 1024;
+/// How often the poller reads the force loop's events, and while a wheel opens
+const POLL_MS: u64 = 50;
+const POLL_OPENING_MS: u64 = 10;
 /// The most samples of one advance handed to the playout: more than its queue keeps (a long `step` request).
 const MAX_STEPS_PER_PUSH: usize = 64;
 /// The status while the wheel opens (the relay's wording, `ffbcore.go`).
@@ -440,18 +443,21 @@ impl Wheel {
         self.set_state(&mut inner, WheelState::default());
     }
 
-    /// Runs [`Wheel::poll`] every 50 ms on the current tokio runtime until the wheel is dropped.
+    /// Runs [`Wheel::poll`] every 50 ms on the current tokio runtime until the wheel is dropped; every 10 ms while the
+    /// wheel opens, so the page learns the rotation set as it opens ([`WheelState::range_deg`]) within a frame or so.
     pub fn spawn_poller(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
+            let mut wait = POLL_MS;
             loop {
-                tick.tick().await;
+                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
                 let Some(w) = weak.upgrade() else { return };
                 if lock(&w.inner).closed {
                     return;
                 }
                 w.poll();
+                let opening = lock(&w.inner).running.as_ref().is_some_and(|r| !r.active);
+                wait = if opening { POLL_OPENING_MS } else { POLL_MS };
             }
         });
     }

@@ -481,6 +481,7 @@ async fn the_playout_gets_every_step_at_60_fps() {
         frames += 1;
         tokio::time::sleep_until((started + frame * frames).into()).await;
     }
+    let took = started.elapsed();
     let steps = u64::from(HudFrame::read_le(&page.image[abi::sab_hud_offset(0)..]).tick_seq);
     assert!((990..=1010).contains(&steps), "2 s at 500 Hz: {steps}");
     // The queue plays out (under the 50 ms idle zero), then nothing moves
@@ -493,7 +494,9 @@ async fn the_playout_gets_every_step_at_60_fps() {
     // A loaded test machine sends some frames late; the playout catches up by cutting, never by reordering
     assert!(st.played * 4 >= st.pushed * 3, "most steps played: {st:?}");
     assert!(st.in_order * 10 >= st.played * 9, "in order: {st:?}");
-    eprintln!("playout at 60 fps over the socket: {st:?}");
+    // Every tick of the loop either played a step or held one: a page slower than real time (a debug build) holds more
+    assert!(st.played + st.held <= u64::try_from(took.as_millis()).unwrap() / 2 + 60, "{took:?} {st:?}");
+    eprintln!("playout at 60 fps over the socket, {took:?} for 120 frames: {st:?}");
     drop(page);
     let log = s.backend.log().unwrap();
     let until = Instant::now() + Duration::from_secs(5);

@@ -206,6 +206,19 @@ mod tests {
     }
 
     #[test]
+    fn the_rotation_set_is_a_change_while_driving_only() {
+        let driving = |range_deg| WheelState { range_deg, ..st(HelperStatus::driving("Logitech G29", 1), true, false) };
+        let plain = apply_state(&WheelView::default(), &driving(None));
+        let set = apply_state(&plain, &driving(Some(540)));
+        assert_eq!(set.range_deg, Some(540));
+        assert!(!set.same(&plain), "a new rotation is a new version");
+        assert!(!apply_state(&set, &driving(Some(360))).same(&set));
+        // Not driving: none, whatever the state says
+        let released = apply_state(&set, &WheelState { range_deg: Some(540), ..WheelState::default() });
+        assert_eq!(released.range_deg, None);
+    }
+
+    #[test]
     fn drives_name_the_wheel_and_a_release_keeps_it() {
         let v0 = WheelView::default();
         let driving = apply_state(&v0, &st(HelperStatus::driving("Fanatec CSL DD", 1), true, false));
