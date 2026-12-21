@@ -22,6 +22,7 @@ pub mod jobs;
 pub mod lifetime;
 pub mod mirror;
 pub mod mods;
+pub mod motec;
 pub mod net;
 pub mod paths;
 pub mod presence;
