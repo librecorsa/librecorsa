@@ -192,6 +192,7 @@ import { V4SimClock } from "@/lib/sim/v4-sim-clock";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
 import { padBrakePedal } from "@/lib/input/pad-brake";
 import { CarBrakeCurve } from "@/lib/input/v4-brake-map";
+import { v4BrakePeaks } from "@/lib/sim/v4-tyre-peak";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4PitLane } from "@/lib/v4-pit-lane";
@@ -9083,9 +9084,11 @@ export class DriveSession {
       const triggerPedals = pedalsOnTriggers(padTuning.pedalSources);
       // (V4's drawn car as last drawn, when V4 drives it)
       const feltTel = v4CarTel ?? physics.telemetry;
+      const brakePeaks = v4CarTel ? v4BrakePeaks(vehicleNow) : undefined;
       haptics.update(feltTel, dtSeconds, rumbleEnabled && driving, {
         triggerRumble: padTuning.triggerRumble && triggerPedals,
         triggerSlipAlwaysOn: padTuning.triggerSlipAlwaysOn,
+        brakePeaks,
         skipPad: ownedByDualSense,
       });
       dualSense.update(feltTel, dtSeconds, {
@@ -9093,6 +9096,7 @@ export class DriveSession {
         rumbleOn: rumbleEnabled,
         settings: settingsNow.dualSense,
         triggerSlipAlwaysOn: padTuning.triggerSlipAlwaysOn,
+        brakePeaks,
         triggerPedals,
         driverColor: settingsNow.profile.color,
         vehicle: vehicleNow,

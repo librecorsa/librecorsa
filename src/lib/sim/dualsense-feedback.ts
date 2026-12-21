@@ -78,6 +78,8 @@ export interface DualSenseFrameInput {
   settings: DualSenseSettings;
   /** Trigger limit buzz even with ABS / traction control on */
   triggerSlipAlwaysOn: boolean;
+  /** The tyres' own braking peaks on a car V4 drives (`TriggerCueOptions.brakePeaks`) */
+  brakePeaks?: readonly [number, number];
   /** False when the pedals are on the right stick: L2 / R2 shift gears then, so they get no resistance or buzz */
   triggerPedals?: boolean;
   /** The driver colour (#RRGGBB) */
@@ -301,7 +303,7 @@ export class DualSenseFeedback {
 
     const range = revRangeFor(t.f12026?.carId ?? input.vehicle);
     const { weak, strong } = hapticMagnitudes(t, this.timeS, this.mix, this.cues);
-    const tc = triggerCues(t, { triggerSlipAlwaysOn: input.triggerSlipAlwaysOn });
+    const tc = triggerCues(t, { triggerSlipAlwaysOn: input.triggerSlipAlwaysOn, brakePeaks: input.brakePeaks });
 
     // Directional kerb climb / drop lip impulses: even a brief 1-wheel apex clip kicks the grip on that side
     let kerbEdgeL = 0;

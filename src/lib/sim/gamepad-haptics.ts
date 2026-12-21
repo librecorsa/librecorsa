@@ -1,6 +1,6 @@
 import type { CarTelemetry } from "@/types/f1";
 import { CRASH_G, handlingCues, pastPeak } from "./handling-cues";
-import { axleSlipFromTelemetry, brakeSlipMargin, createAxleSlipSample, throttleSlipAllowance } from "./tyre-slip";
+import { axleSlipFromTelemetry, brakeSlipMargin, createAxleSlipSample, throttleSlipAllowance, worstBrakingSlip } from "./tyre-slip";
 import { DEFAULT_SURFACE_TABLE } from "./track-surfaces";
 
 /**
@@ -289,7 +289,13 @@ export function layerRumble(acc: number, effect: number): number {
  * shortest running half-period (s; 0 with no pulse). The kerb pulse is where `kerbPhase` has it, at the rate the motors
  * play it
  */
-function pulseState(t: CarTelemetry, timeS: number, triggers: boolean, kerbPhase: number): { key: number; halfS: number } {
+function pulseState(
+  t: CarTelemetry,
+  timeS: number,
+  triggers: boolean,
+  kerbPhase: number,
+  brakePeaks?: readonly [number, number]
+): { key: number; halfS: number } {
   let key = 0;
   let halfS = 0;
   const add = (bit: number, hz: number, phase = (timeS * hz) % 1) => {
@@ -300,11 +306,37 @@ function pulseState(t: CarTelemetry, timeS: number, triggers: boolean, kerbPhase
   };
   if (t.onKerbLeft || t.onKerbRight || t.wheelSurfaces?.includes("kerb")) add(0, kerbPulseHz(kerbHitRateHz(t)), kerbPhase);
   if (triggers) {
-    const minSlip = Math.min(...t.wheelSlipRatios);
-    if (t.brake > 0.05 && (t.f12026?.absActive === true || (t.speedKmh > 30 && minSlip < -0.12))) add(1, ABS_PULSE_HZ);
+    if (t.brake > 0.05 && (t.f12026?.absActive === true || (t.speedKmh > 30 && pastBrakingPeak(t, brakePeaks)))) add(1, ABS_PULSE_HZ);
     if (t.throttle > 0.1 && t.f12026?.tcActive === true) add(2, TC_PULSE_HZ);
   }
   return { key, halfS };
+}
+
+/** Slip ratio at which the lock-up pulse starts on the game's own physics, whatever the tyre */
+const LOCK_PULSE_SLIP = -0.12;
+/**
+ * On a car with `brakePeaks` (V4): the braking slip, as a share of the tyre's own peak, at which the lock-up pulse
+ * starts (just past the peak), and the one its warning buzz starts at. Choices about the cue, not data about a tyre
+ */
+const LOCK_PULSE_FROM_PEAK = 1.1;
+const LIMIT_BUZZ_FROM_PEAK = 0.5;
+/** The warning buzz at the tyre's peak (0..1) */
+const LIMIT_BUZZ_MAX = 0.4;
+
+/** A wheel is locking under braking: past its own tyre's peak where that is known, else past a fixed slip */
+function pastBrakingPeak(t: CarTelemetry, brakePeaks?: readonly [number, number]): boolean {
+  return brakePeaks ? worstBrakingSlip(t, brakePeaks) > LOCK_PULSE_FROM_PEAK : Math.min(...t.wheelSlipRatios) < LOCK_PULSE_SLIP;
+}
+
+/** What the triggers' cues can be told besides the car's telemetry */
+export interface TriggerCueOptions {
+  /** Buzz near the grip limit with ABS / traction control on too */
+  triggerSlipAlwaysOn?: boolean;
+  /**
+   * The front and rear tyres' braking peaks in normalised slip (v4-tyre-peak.ts), given for a car V4 drives: its brake
+   * cues then follow the wheel nearest to locking, against its own tyre's peak. Without them they are as they always were
+   */
+  brakePeaks?: readonly [number, number];
 }
 
 /** The cues behind the two motor levels, for a pad that plays them apart (the DualSense's haptics) */
@@ -449,10 +481,11 @@ export interface TriggerCues {
  * The trigger cues for the car. The brake cue reads only the braking part of the tyres' slip, so cornering at the
  * limit does not buzz it, and only one of the two limit cues is live at a time (wheelspin picks the throttle's).
  */
-export function triggerCues(t: CarTelemetry, options?: { triggerSlipAlwaysOn?: boolean }): TriggerCues {
+export function triggerCues(t: CarTelemetry, options?: TriggerCueOptions): TriggerCues {
   const minSlip = Math.min(...t.wheelSlipRatios);
   const absActive = t.f12026?.absActive === true;
-  const locking = t.brake > 0.05 && (absActive || (t.speedKmh > 30 && minSlip < -0.12));
+  const brakePeaks = options?.brakePeaks;
+  const locking = t.brake > 0.05 && (absActive || (t.speedKmh > 30 && pastBrakingPeak(t, brakePeaks)));
   const rearSlip = Math.max(t.wheelSlipRatios[2], t.wheelSlipRatios[3]);
   const tcActive = t.f12026?.tcActive === true;
   const spinning = t.throttle > 0.1 && (tcActive || rearSlip > 0.12);
@@ -465,7 +498,10 @@ export function triggerCues(t: CarTelemetry, options?: { triggerSlipAlwaysOn?: b
     const wheelspin = rearSlip > 0.02;
     if ((alwaysOn || aids?.absLevel === 0) && t.brake > 0.2 && !wheelspin) {
       // Braking slip only: a car cornering at its limit while braking lightly is not about to lock a wheel
-      brakeLimit = limitBuzz(slip.brakeNdSlip + brakeSlipMargin());
+      // (with the tyres' own peaks known: the wheel nearest to locking, and an even ramp, so it is felt before the peak)
+      brakeLimit = brakePeaks
+        ? LIMIT_BUZZ_MAX * clamp01((worstBrakingSlip(t, brakePeaks) - LIMIT_BUZZ_FROM_PEAK) / (1 - LIMIT_BUZZ_FROM_PEAK))
+        : limitBuzz(slip.brakeNdSlip + brakeSlipMargin());
     }
     if ((alwaysOn || aids?.tcLevel === 0) && t.throttle > 0.2 && wheelspin) {
       throttleLimit = limitBuzz(slip.rearNdSlip - throttleSlipAllowance(t.speedKmh));
@@ -494,7 +530,7 @@ export function triggerCues(t: CarTelemetry, options?: { triggerSlipAlwaysOn?: b
 export function triggerMagnitudes(
   t: CarTelemetry,
   timeS: number,
-  options?: { triggerSlipAlwaysOn?: boolean }
+  options?: TriggerCueOptions
 ): { left: number; right: number } {
   const cues = triggerCues(t, options);
   // Left trigger: a locked or ABS-releasing front axle pushes back through the brake
@@ -588,7 +624,7 @@ export class GamepadHaptics {
     t: CarTelemetry,
     dtSeconds: number,
     enabled: boolean,
-    options?: { triggerRumble?: boolean; triggerSlipAlwaysOn?: boolean; skipPad?: (padId: string) => boolean }
+    options?: TriggerCueOptions & { triggerRumble?: boolean; skipPad?: (padId: string) => boolean }
   ): void {
     this.timeS += dtSeconds;
     if (!enabled) {
@@ -615,7 +651,7 @@ export class GamepadHaptics {
       this.outputs.set(key, out);
 
       const useTriggers = wantTriggers && supportsTriggerRumble(actuator);
-      const pulse = pulseState(t, this.timeS, useTriggers, this.mix.kerbPhase);
+      const pulse = pulseState(t, this.timeS, useTriggers, this.mix.kerbPhase, options?.brakePeaks);
       // A pulse edge or a hit goes out when it happens: the gate below would otherwise alias 12-25 Hz pulses and
       // hold a hit back by up to a send interval
       const impact = this.mix.impactEnvelope;
