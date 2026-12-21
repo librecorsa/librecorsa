@@ -242,6 +242,26 @@ const DEV_TRACKS: readonly TrackInfo[] =
           },
           quality: "original",
         },
+        {
+          // A downtown loop cut from CARLA's Town13, built locally and never hosted: for judging the city's looks and frame time
+          id: "carla_town13_slice",
+          name: "Town13 Downtown",
+          layout: "City loop",
+          country: "CARLA",
+          city: "Town13",
+          lengthM: 5153,
+          turns: 14,
+          direction: "clockwise",
+          dataUrl: "/tracks/carla_town13_slice/track_data.json",
+          credit: {
+            title: "Town13",
+            author: "CARLA Team (CVC, UAB)",
+            url: "https://carla.org",
+            license: "CC BY 4.0",
+            licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
+          },
+          quality: "sim",
+        },
       ]
     : [];
 
