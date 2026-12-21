@@ -46,7 +46,15 @@
     "career": "Karriere",
     "careerDetail": "Vom Clubsport bis zum Grand Prix",
     "careerDetailRound": "{series} · Lauf {round} von {rounds}",
-    "careerDetailPreseason": "{series} · Vorsaison"
+    "careerDetailPreseason": "{series} · Vorsaison",
+    "desktopApp": "Desktop-App",
+    "desktopVersion": "Desktop-App {version}",
+    "desktopPhysics": {
+      "native2k": "Native Physik, 2 kHz für alle Autos",
+      "native": "Native Physik",
+      "browser": "Physik im Browser"
+    },
+    "desktopWheel": "{device}: natives Force Feedback"
   },
   "prompts": {
     "move": "Bewegen",
@@ -538,6 +546,16 @@
     "confirmTitle": "LibreCorsa für das Update neu starten?",
     "confirmRestart": "Neu starten",
     "notNow": "Nicht jetzt"
+  },
+  "quitDesktop": {
+    "label": "Zum Desktop",
+    "title": "LibreCorsa beenden?",
+    "stay": "Bleiben",
+    "leavesRoom": "Beim Beenden verlässt du den aktuellen Raum.",
+    "leavesRace": "Beim Beenden verlässt du das Rennen, dem du beigetreten bist.",
+    "closing": "LibreCorsa wird beendet…",
+    "busy": "LibreCorsa konvertiert, lädt herunter oder installiert ein Update. Beende es, wenn das fertig ist.",
+    "failed": "Beenden fehlgeschlagen: {error}"
   },
   "retiredApp": {
     "title": "Diese Desktop-App wurde eingestellt",

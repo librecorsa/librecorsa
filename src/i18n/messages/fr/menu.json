@@ -46,7 +46,15 @@
     "career": "Carrière",
     "careerDetail": "Des courses de club au Grand Prix",
     "careerDetailRound": "{series} · manche {round} sur {rounds}",
-    "careerDetailPreseason": "{series} · pré-saison"
+    "careerDetailPreseason": "{series} · pré-saison",
+    "desktopApp": "Application de bureau",
+    "desktopVersion": "Application de bureau {version}",
+    "desktopPhysics": {
+      "native2k": "Physique native, 2 kHz pour toutes les voitures",
+      "native": "Physique native",
+      "browser": "Physique dans le navigateur"
+    },
+    "desktopWheel": "{device} : Force Feedback natif"
   },
   "prompts": {
     "move": "Déplacer",
@@ -538,6 +546,16 @@
     "confirmTitle": "Redémarrer LibreCorsa pour la mise à jour ?",
     "confirmRestart": "Redémarrer",
     "notNow": "Pas maintenant"
+  },
+  "quitDesktop": {
+    "label": "Quitter vers le bureau",
+    "title": "Quitter LibreCorsa ?",
+    "stay": "Rester",
+    "leavesRoom": "Quitter vous fait sortir du salon actuel.",
+    "leavesRace": "Quitter vous fait sortir de la course que vous avez rejointe.",
+    "closing": "Fermeture de LibreCorsa…",
+    "busy": "LibreCorsa convertit, télécharge ou installe une mise à jour. Quittez une fois l’opération terminée.",
+    "failed": "Impossible de quitter : {error}"
   },
   "retiredApp": {
     "title": "Cette application de bureau n’est plus maintenue",

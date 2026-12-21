@@ -35,7 +35,7 @@ import { useGamepads, type PadState } from "./useMenuNav";
 import { usePlayerPad } from "./usePlayerPad";
 import { focusInZone, focusZone, useFocusNav } from "./useFocusNav";
 import { useInputMode } from "./input-mode";
-import { Button, IconButton, ScreenTransition, Sheet, type TransitionDirection } from "@/components/ui";
+import { Button, ConfirmDialog, IconButton, ScreenTransition, Sheet, type TransitionDirection } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
@@ -82,6 +82,7 @@ import { InstallAppButton } from "./InstallAppButton";
 import { LiveLine } from "./LiveLine";
 import { UpdateReady } from "./UpdateReady";
 import { LauncherUpdate } from "@/components/launcher/LauncherUpdate";
+import { DesktopStatusLine, useQuitToDesktop } from "@/components/launcher/QuitToDesktop";
 import { RetiredAppNotice } from "./RetiredAppNotice";
 import { TitleMusic } from "./TitleMusic";
 import { Showroom } from "./showroom/Showroom";
@@ -940,6 +941,15 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const tcommon = useTranslations("common");
   const tstate = useTranslations("common.state");
   const storeBuild = useStoreBuild();
+  // Quit to desktop, in the desktop app only; in a room or a race joined it asks first, as leaving one does
+  const tq = useTranslations("menu.quitDesktop");
+  const desktopQuit = useQuitToDesktop();
+  const [askingQuit, setAskingQuit] = useState(false);
+  const quitEnds = props.lobby
+    ? tq("leavesRoom")
+    : props.races?.entry.state === "joined" || props.races?.entry.state === "joining"
+      ? tq("leavesRace")
+      : undefined;
   // The home page's patch notes, loaded once the menu is up; a chip on the entry while they hold something unread
   const whatsNew = useWhatsNewNotes();
   // The panel the circuit, car or conditions panel was opened from (the race setup's Event card, the room's Circuit
@@ -1258,6 +1268,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     ...(storeBuild
       ? []
       : [{ id: "support", label: t("support"), icon: "support" as const, href: withBasePath("/support"), run: () => countSupportPress("title-menu", "page") }]),
+    ...(desktopQuit.available
+      ? [{ id: "quit-desktop", label: tq("label"), icon: "close" as const, run: () => (quitEnds ? setAskingQuit(true) : desktopQuit.quit()) } satisfies MenuItem]
+      : []),
     {
       id: "whatsNew",
       label: th("tabs.whatsNew"),
@@ -1543,12 +1556,30 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
             </span>
             {/* Beside the logo: who is driving now and how many have (gone with the online side) */}
             <LiveLine className="short:hidden" />
+            {/* The desktop app: its version, where the physics runs, the wheel it drives */}
+            <DesktopStatusLine className="short:hidden" />
             {/* Not in a frame, which can't install (another site's frame shows no game at all: OfficialSiteGate) */}
             <InstallAppButton />
             {/* A newer build is out: from the title screen a reload loses nothing, unless it leaves a room or a race */}
             <UpdateReady endsSession={updateEnds} />
             {/* The desktop app's own update (the offline launcher): installed with a restart that keeps this window */}
             <LauncherUpdate endsSession={updateEnds} />
+            {quitEnds ? (
+              <ConfirmDialog
+                open={askingQuit}
+                title={tq("title")}
+                confirmLabel={tq("label")}
+                cancelLabel={tq("stay")}
+                icon={<Icon name="close" size="lg" />}
+                onConfirm={() => {
+                  setAskingQuit(false);
+                  desktopQuit.quit();
+                }}
+                onCancel={() => setAskingQuit(false)}
+              >
+                {quitEnds}
+              </ConfirmDialog>
+            ) : null}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
             <InputHint pad={pad} />

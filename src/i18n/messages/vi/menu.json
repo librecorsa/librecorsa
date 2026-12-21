@@ -46,7 +46,15 @@
     "career": "Sự nghiệp",
     "careerDetail": "Leo từ đua câu lạc bộ lên Grand Prix",
     "careerDetailRound": "{series} · chặng {round}/{rounds}",
-    "careerDetailPreseason": "{series} · tiền mùa giải"
+    "careerDetailPreseason": "{series} · tiền mùa giải",
+    "desktopApp": "Ứng dụng máy tính",
+    "desktopVersion": "Ứng dụng máy tính {version}",
+    "desktopPhysics": {
+      "native2k": "Vật lý chạy trực tiếp, 2 kHz cho mọi xe",
+      "native": "Vật lý chạy trực tiếp",
+      "browser": "Vật lý trong trình duyệt"
+    },
+    "desktopWheel": "{device}: phản hồi lực trực tiếp"
   },
   "prompts": {
     "move": "Di chuyển",
@@ -538,6 +546,16 @@
     "confirmTitle": "Khởi động lại LibreCorsa để cập nhật?",
     "confirmRestart": "Khởi động lại",
     "notNow": "Để sau"
+  },
+  "quitDesktop": {
+    "label": "Thoát ra màn hình nền",
+    "title": "Thoát LibreCorsa?",
+    "stay": "Ở lại",
+    "leavesRoom": "Thoát sẽ rời khỏi phòng hiện tại.",
+    "leavesRace": "Thoát sẽ rời khỏi cuộc đua bạn đã tham gia.",
+    "closing": "Đang đóng LibreCorsa…",
+    "busy": "LibreCorsa đang chuyển đổi, tải xuống hoặc cài đặt bản cập nhật. Hãy thoát khi xong.",
+    "failed": "Không thể thoát: {error}"
   },
   "retiredApp": {
     "title": "Ứng dụng máy tính này đã ngừng hỗ trợ",
