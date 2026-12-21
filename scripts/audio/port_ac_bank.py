@@ -2274,7 +2274,8 @@ def port_engine_from_bank(
             tables = FmodEventTables(bank.bank_path, bank_volume_cap(cfg), bank.eq3_parallel)
             mix = merge_one_pitch_voices(auto_engine_view(tables, tables.event(vs["event"]), vs.get("fixed", {}),
                                                           effects=bool(spec.get("trackEffects")), bus_pitch=bool(spec.get("busPitch")),
-                                                          track_db=vs.get("trackDb"), pitch_st=view_pitch_st(vs),
+                                                          track_db=vs.get("trackDb"), track_rpm_db=vs.get("trackRpmDb"),
+                                                          pitch_st=view_pitch_st(vs),
                                                           in_step=bool(spec.get("voicesInStep")),
                                                           multi_loops=bool(spec.get("multiLoops")),
                                                           wrapped_loops=bool(spec.get("wrappedLoops"))),
@@ -2412,6 +2413,7 @@ def port_engine_from_bank(
         if spec.get("rpmShots") and vs.get("auto"):
             shots, shot_notes = engine_rpm_shots(tables, tables.event(vs["event"]), vs.get("fixed", {}),
                                                  bus_pitch=bool(spec.get("busPitch")), track_db=vs.get("trackDb"),
+                                                 track_rpm_db=vs.get("trackRpmDb"),
                                                  pitch_st=view_pitch_st(vs))
             for n, sh in enumerate(sorted(shots, key=lambda s: s["range"][1]), start=1):
                 sname, raw = bank.get(int(sh["sample"]))
@@ -4465,8 +4467,19 @@ def _points_on(tables: FmodEventTables, rec: dict[str, Any], param: str) -> list
     ]
 
 
+def _track_rpm_gain(rec: dict[str, Any], track_rpm_db: dict[str, list[list[float]]] | None,
+                    guid_of: dict[int, str]) -> Callable[[float], float]:
+    """`trackRpmDb`'s dB at an rpm for an instrument: the sum of the tables of the buses on its chain whose guid (hex)
+    starts with a key, each interpolated over rpm and held at its ends; 0 without any"""
+    tabs = [t for key, t in (track_rpm_db or {}).items() for b in rec["chain"] if guid_of.get(id(b), "").startswith(key)]
+    if not tabs:
+        return lambda _x: 0.0
+    return lambda x: float(sum(np.interp(x, [p[0] for p in t], [p[1] for p in t]) for t in tabs))
+
+
 def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, float] | None = None,
                      effects: bool = False, bus_pitch: bool = False, track_db: dict[str, float] | None = None,
+                     track_rpm_db: dict[str, list[list[float]]] | None = None,
                      pitch_st: float = 0.0, in_step: bool = False, multi_loops: bool = False,
                      wrapped_loops: bool = False) -> dict[str, Any]:
     """One view's engine as its event mixes it (see the section above), in bank_engine_view's shape: per layer its
@@ -4477,7 +4490,9 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
     throttle automates an effect on them, `fxThrottle`: the chains at each of FX_THROTTLE_STEPS. An instrument's silence
     is judged with its chain's gain. `bus_pitch`: the buses' own pitches count (_auto_pitch_st). `track_db`: dB added to every instrument routed
     through a bus whose guid (hex, as the tables print it) starts with the key: what a track's own panner does to its
-    level, which this port does not read, measured against the runtime. `pitch_st`: the event instance's own pitch
+    level, which this port does not read, measured against the runtime. `track_rpm_db` (`trackRpmDb`): dB over rpm
+    (`[[rpm, dB], ...]`, held at its ends) added the same way: what a plugin on a bus does to its level with the revs,
+    which this port does not run, measured against the runtime. `pitch_st`: the event instance's own pitch
     (semitones, a view's `pitch`), which transposes every recording on it. `in_step` (`voicesInStep`): each voice carries
     its `startKey`, so merge_one_pitch_voices adds the copies of a recording that start together as amplitudes.
     `multi_loops` (`multiLoops`): a non-looping multi instrument pitched by the revs plays as a loop of its first entry
@@ -4491,6 +4506,9 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
 
     def track_gain_db(rec: dict[str, Any]) -> float:
         return sum(db for key, db in (track_db or {}).items() for b in rec["chain"] if guid_of.get(id(b), "").startswith(key))
+
+    def rpm_gain(rec: dict[str, Any]) -> Callable[[float], float]:
+        return _track_rpm_gain(rec, track_rpm_db, guid_of)
 
     pinfo: dict[str, dict[str, Any]] = {}
     for p in tables.params.values():
@@ -4538,10 +4556,12 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
         xs = [x for x in xs if x <= top]
 
         extra_db = track_gain_db(rec)
+        by_rpm = rpm_gain(rec)
 
-        def level(x: float, t: float, rec: dict[str, Any] = rec, extra_db: float = extra_db) -> float:
+        def level(x: float, t: float, rec: dict[str, Any] = rec, extra_db: float = extra_db,
+                  by_rpm: Callable[[float], float] = by_rpm) -> float:
             v = _auto_level_db(tables, rec, {**values0, rpm: x, "throttle": t})
-            return v + extra_db if v > -79.9 else v
+            return v + extra_db + by_rpm(x) if v > -79.9 else v
 
         # Where it is loudest (a coarse search), then its curve over rpm there and over the throttle there: in dB the
         # curves on each parameter add, so the two make its whole level
@@ -4667,6 +4687,7 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
 
 def engine_rpm_shots(tables: FmodEventTables, ev_guid: bytes, held: dict[str, float] | None = None,
                      bus_pitch: bool = False, track_db: dict[str, float] | None = None,
+                     track_rpm_db: dict[str, list[list[float]]] | None = None,
                      pitch_st: float = 0.0) -> tuple[list[dict[str, Any]], list[str]]:
     """The one-shots on an engine event's rpm sheet (`engineFromBank.rpmShots`): non-looping instruments the runtime plays
     once each time the revs enter their range, which auto_engine_view leaves out. Each autopitched one, with the
@@ -4694,10 +4715,12 @@ def engine_rpm_shots(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
         hi = min(e for _s, e in rec["gates"][rpm])
         top = max(lo, min(hi - 0.5, rpm_hi))
         extra_db = sum(db for key, db in (track_db or {}).items() for b in rec["chain"] if guid_of.get(id(b), "").startswith(key))
+        by_rpm = _track_rpm_gain(rec, track_rpm_db, guid_of)
 
-        def level(x: float, t: float, rec: dict[str, Any] = rec, extra_db: float = extra_db) -> float:
+        def level(x: float, t: float, rec: dict[str, Any] = rec, extra_db: float = extra_db,
+                  by_rpm: Callable[[float], float] = by_rpm) -> float:
             v = _auto_level_db(tables, rec, {**values0, rpm: x, "throttle": t})
-            return v + extra_db if v > -79.9 else v
+            return v + extra_db + by_rpm(x) if v > -79.9 else v
 
         xs = sorted({round(float(x), 1) for x in _curve_grid(lo, top, _points_on(tables, rec, rpm) or [(lo, 0, 0), (top, 0, 0)])}
                     | {round(float(x), 1) for x in np.linspace(lo, top, 17)})
