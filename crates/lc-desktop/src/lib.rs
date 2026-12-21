@@ -30,6 +30,7 @@ pub mod steam;
 pub mod steamvdf;
 pub mod toolchain;
 pub mod update;
+pub mod userfolders;
 pub mod wheel;
 
 /// The crate's name.
