@@ -17,6 +17,12 @@
 //!
 //! It is on only in a build with a Discord application id (`LIBRECORSA_DISCORD_CLIENT_ID` at compile time). The page
 //! builds the words in the player's language; nothing personal is sent (no name, no account).
+//!
+//! The activity may carry one button, "Join race", when the player asks for it and is in an online room anyone may join
+//! with its code: a friend who sees the profile opens the site's invite link to that room. The page hands over the
+//! room's code only; the link is built here ([`join_url`]), from the code checked against the room codes' alphabet and
+//! length and the site's origin this build was made with (`LIBRECORSA_SITE_ORIGIN` at compile time). A build without
+//! that origin, a fork's, shows no button. Discord shows a profile's buttons to other people only, never to the player.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -41,6 +47,48 @@ pub fn client_id() -> Option<&'static str> {
 pub fn valid_client_id(s: &str) -> bool {
     (1..=20).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
 }
+
+/// The site the Join button links to (`https://librecorsa.org` in builds of librecorsa/librecorsa), if any.
+pub const BUILD_SITE_ORIGIN: Option<&str> = option_env!("LIBRECORSA_SITE_ORIGIN");
+
+/// The build's site origin when it is one ([`valid_site_origin`]): no Join button without it.
+#[must_use]
+pub fn site_origin() -> Option<&'static str> {
+    BUILD_SITE_ORIGIN.map(str::trim).filter(|s| valid_site_origin(s))
+}
+
+/// Whether `s` is an https origin: `https://` and a lower-case host name (labels of letters, digits and inner
+/// hyphens), with no port, path, query or anything else.
+#[must_use]
+pub fn valid_site_origin(s: &str) -> bool {
+    let Some(host) = s.strip_prefix("https://") else {
+        return false;
+    };
+    let label = |l: &str| {
+        (1..=63).contains(&l.len())
+            && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+    };
+    (1..=253).contains(&host.len()) && host.contains('.') && host.split('.').all(label)
+}
+
+/// Whether `s` is a room code as the room server takes it (`ROOM_CODE_RE` in cloudflare/api/room.ts): three to six
+/// capital letters and digits, nothing else (no invite prefix, no lower case, no spaces).
+#[must_use]
+pub fn valid_room_code(s: &str) -> bool {
+    (3..=6).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
+/// The invite link to `room` on the site at `origin`, as the game's own invites and `roomFromUrl` read it
+/// (`<origin>/play?room=<code>`); `None` unless both are valid.
+#[must_use]
+pub fn join_url(origin: &str, room: &str) -> Option<String> {
+    (valid_site_origin(origin) && valid_room_code(room)).then(|| format!("{origin}/play?room={room}"))
+}
+
+/// The Join button's label (Discord takes 1 to 32 characters).
+pub const JOIN_LABEL: &str = "Join race";
 
 /// The art asset the activity shows, uploaded with the Discord application.
 pub const LARGE_IMAGE: &str = "logo";
@@ -73,6 +121,8 @@ pub struct Activity {
     pub state: String,
     /// When it started (Unix ms): Discord counts up from it
     pub start_ms: Option<i64>,
+    /// The Join button's link, only ever made by [`join_url`] ([`Activity::with_join`])
+    join: Option<String>,
 }
 
 impl Activity {
@@ -81,7 +131,21 @@ impl Activity {
     pub fn new(details: &str, state: &str, start_ms: Option<i64>, now_ms: i64) -> Self {
         // Between 2020 and a day from now, in ms (a time in seconds is left out)
         let start_ms = start_ms.filter(|t| *t >= 1_577_836_800_000 && *t <= now_ms + 86_400_000);
-        Self { details: clean_text(details), state: clean_text(state), start_ms }
+        Self { details: clean_text(details), state: clean_text(state), start_ms, join: None }
+    }
+
+    /// The activity with a Join button to `room` on the site at `origin`; without one when there is no origin (a build
+    /// without `LIBRECORSA_SITE_ORIGIN`) or either isn't valid.
+    #[must_use]
+    pub fn with_join(mut self, origin: Option<&str>, room: &str) -> Self {
+        self.join = origin.and_then(|o| join_url(o, room));
+        self
+    }
+
+    /// The Join button's link, when it has one.
+    #[must_use]
+    pub fn join_url(&self) -> Option<&str> {
+        self.join.as_deref()
     }
 
     /// The activity object `SET_ACTIVITY` takes.
@@ -100,6 +164,9 @@ impl Activity {
         }
         if let Some(t) = self.start_ms {
             a["timestamps"] = json!({"start": t});
+        }
+        if let Some(url) = &self.join {
+            a["buttons"] = json!([{"label": JOIN_LABEL, "url": url}]);
         }
         a
     }
@@ -193,10 +260,12 @@ pub struct PresenceConfig {
     pub retry_max: Duration,
     /// The process id Discord ties the activity to
     pub pid: u32,
+    /// The site the Join button links to; no button without it
+    pub join_origin: Option<String>,
 }
 
 impl PresenceConfig {
-    /// The launcher's: this system's endpoints and Discord's limits.
+    /// The launcher's: this system's endpoints, Discord's limits and the build's site origin.
     #[must_use]
     pub fn new(client_id: &str) -> Self {
         Self {
@@ -206,6 +275,7 @@ impl PresenceConfig {
             retry_min: RETRY_MIN,
             retry_max: RETRY_MAX,
             pid: std::process::id(),
+            join_origin: site_origin().map(str::to_owned),
         }
     }
 }
@@ -215,6 +285,7 @@ pub struct Presence {
     want: watch::Sender<Option<Activity>>,
     stop: watch::Sender<bool>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    join_origin: Option<String>,
 }
 
 impl std::fmt::Debug for Presence {
@@ -229,8 +300,15 @@ impl Presence {
     pub fn start(config: PresenceConfig, log: impl Fn(&str) + Send + Sync + 'static) -> Arc<Self> {
         let (want, want_rx) = watch::channel(None);
         let (stop, stop_rx) = watch::channel(false);
+        let join_origin = config.join_origin.clone().filter(|o| valid_site_origin(o));
         let task = tokio::spawn(run(config, want_rx, stop_rx, Arc::new(log)));
-        Arc::new(Self { want, stop, task: Mutex::new(Some(task)) })
+        Arc::new(Self { want, stop, task: Mutex::new(Some(task)), join_origin })
+    }
+
+    /// The site the Join button links to: `None` in a build without one, which shows no button.
+    #[must_use]
+    pub fn join_origin(&self) -> Option<&str> {
+        self.join_origin.as_deref()
     }
 
     /// Shows `activity` (`None` clears it): handed to the task, which sends the newest one when it may.
@@ -564,9 +642,66 @@ mod tests {
         assert!(clear["args"].get("activity").is_none(), "{clear}");
         // A start in seconds, or far ahead, is left out; a short text too
         let b = Activity::new("x", "", Some(1_766_300_000), now);
-        assert_eq!(b, Activity { details: String::new(), state: String::new(), start_ms: None });
+        assert_eq!(b, Activity { details: String::new(), state: String::new(), start_ms: None, join: None });
         assert!(b.to_json().get("details").is_none() && b.to_json().get("timestamps").is_none());
         assert_eq!(Activity::new("ok", "ok", Some(now + 2 * 86_400_000), now).start_ms, None);
+    }
+
+    const ORIGIN: &str = "https://librecorsa.org";
+
+    #[test]
+    fn join_button_payload() {
+        let now = 1_766_300_000_000;
+        let race = Activity::new("Online race at Monza", "LC26 · Lap 2/8 · P7/16", Some(now - 60_000), now);
+        // Without the button: no buttons at all
+        assert!(race.to_json().get("buttons").is_none(), "{}", race.to_json());
+        assert_eq!(race.join_url(), None);
+        // With it: one button, its link built here from the code
+        let joined = race.clone().with_join(Some(ORIGIN), "K7Q2XD");
+        assert_eq!(joined.join_url(), Some("https://librecorsa.org/play?room=K7Q2XD"));
+        let v = set_activity(42, Some(&joined), 9);
+        let buttons = &v["args"]["activity"]["buttons"];
+        assert_eq!(buttons, &json!([{"label": "Join race", "url": "https://librecorsa.org/play?room=K7Q2XD"}]));
+        // Discord's limits: at most two buttons, a label of 1 to 32 characters, a link of 1 to 512
+        assert!((1..=32).contains(&JOIN_LABEL.chars().count()));
+        assert!(joined.join_url().unwrap().len() <= 512);
+        // The rest of the activity is as it was without the button
+        let mut without = v["args"]["activity"].clone();
+        without.as_object_mut().unwrap().remove("buttons");
+        assert_eq!(without, race.to_json());
+        // A button changes the activity: it is sent again when the button comes or goes
+        assert_ne!(joined, race);
+    }
+
+    #[test]
+    fn join_needs_the_builds_origin() {
+        let a = Activity::new("Online race at Monza", "LC26", None, 1_766_300_000_000);
+        // A build without LIBRECORSA_SITE_ORIGIN (a fork's): no button, whatever the code
+        let none = a.clone().with_join(None, "K7Q2XD");
+        assert_eq!(none.join_url(), None);
+        assert!(none.to_json().get("buttons").is_none());
+        // An origin that isn't one is no origin
+        for bad in ["", "http://librecorsa.org", "https://librecorsa.org/", "https://librecorsa.org/play", "https://LibreCorsa.org", "https://librecorsa.org:8443", "https://user@librecorsa.org", "https://evil.example?x=", "https://-a.org", "https://localhost", "javascript:alert(1)"] {
+            assert!(!valid_site_origin(bad), "{bad}");
+            assert_eq!(a.clone().with_join(Some(bad), "K7Q2XD").join_url(), None, "{bad}");
+        }
+        assert!(valid_site_origin(ORIGIN) && valid_site_origin("https://play.my-fork.example"));
+        // The workflow's fork case sets the variable empty: the same as none
+        assert!(!valid_site_origin(""));
+    }
+
+    #[test]
+    fn room_codes() {
+        for good in ["ABC", "K7Q2XD", "LC2026", "123"] {
+            assert!(valid_room_code(good), "{good}");
+            assert_eq!(join_url(ORIGIN, good), Some(format!("{ORIGIN}/play?room={good}")));
+        }
+        // Bad characters, the wrong length, empty, and anything that would add to the link
+        for bad in ["", "AB", "ABCDEFG", "abc123", "LC-ABC", "K7Q 2X", "K7Q2X\n", "K7&x=1", "ÄBC", "ABC/..", "https://evil.example", "AB%20C", "ABC#"] {
+            assert!(!valid_room_code(bad), "{bad:?}");
+            assert_eq!(join_url(ORIGIN, bad), None, "{bad:?}");
+            assert_eq!(Activity::default().with_join(Some(ORIGIN), bad).join_url(), None, "{bad:?}");
+        }
     }
 
     #[test]

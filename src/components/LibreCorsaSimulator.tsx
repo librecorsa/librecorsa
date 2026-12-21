@@ -4646,6 +4646,14 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           position: telemetry.race?.position,
           field: telemetry.race?.standings.length,
         }}
+        room={{
+          broadcast: broadcast || isBroadcastFeed(),
+          watching: watchingRoom || getMultiplayerManager().watching,
+          scheduled: inScheduledRace || getMultiplayerManager().inScheduledRace,
+          connection: p2pStatus,
+          hostRoomOpen: getMultiplayerManager().hostRoomOpen,
+          password: getMultiplayerManager().hasRoomPassword,
+        }}
         covered={loadingVisible}
         dropHere={phase === "title" && !settingsOpen && !career.open && !loadingVisible}
         onDropArchive={(file) => setTitleOpenRequest({ panel: "mods", file, seq: Date.now() })}

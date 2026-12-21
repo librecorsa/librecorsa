@@ -7,11 +7,24 @@
  *  2. Wheel notices: plugged in, unplugged, held by another app; a drive's end says nothing
  *  3. A player's file: downloaded at once on the web and where the launcher lists no "save-file"; saved in the desktop
  *     app (with the folder and name in the headers); downloaded after all when the app refuses it
+ *  4. The Join button: the room offered only when it is open to anyone with its code (connected, hosted or joined as a
+ *     driver, no password, no broadcast feed or spectator, not a scheduled race), streamer mode is off, and presence and
+ *     the setting are both on; the setting off until turned on
  */
 import { spawnSync } from "node:child_process";
 import { launcherFeatures } from "../mods/launcher-imports";
 import { deliverFile, onPlayerFile } from "./player-files";
-import { presenceFor, presenceSessionKey, type PresenceInput } from "./presence";
+import {
+  JOIN_BUTTON_SETTING_KEY,
+  joinableRoom,
+  joinButtonWanted,
+  presenceFor,
+  presenceSessionKey,
+  presenceWanted,
+  setJoinButtonWanted,
+  type JoinRoomView,
+  type PresenceInput,
+} from "./presence";
 import { wheelNotices } from "./wheel-notices";
 
 let failures = 0;
@@ -77,6 +90,75 @@ function presenceWords() {
   check("clock: kept over laps", k({ ...base, raceKind: "ai", lap: 1 }) === k({ ...base, raceKind: "ai", lap: 2 }));
   check("clock: a new session", k({ ...base, raceKind: "ai" }) !== k(base) && k(base) !== k({ ...base, circuit: "Spa" }));
   check("clock: menus and garage share it", k({ ...base, phase: "title" }) === k({ ...base, phase: "title", titlePanel: "garage", circuit: "Spa" }));
+}
+
+/** A room open to anyone with its code, everything on: the room is offered */
+const open: JoinRoomView = {
+  presence: true,
+  joinButton: true,
+  streamer: false,
+  broadcast: false,
+  watching: false,
+  scheduled: false,
+  connection: { mode: "room_host", state: "connected", roomCode: "K7Q2XD" },
+  hostRoomOpen: true,
+  password: false,
+};
+
+function joinOffer() {
+  check("join: an open room hosted", joinableRoom(open) === "K7Q2XD");
+  check("join: a host alone in its open room, waiting for a guest", joinableRoom({ ...open, connection: { ...open.connection, state: "signaling" } }) === "K7Q2XD");
+  check("join: an open room joined as a driver", joinableRoom({ ...open, hostRoomOpen: false, connection: { ...open.connection, mode: "room_guest" } }) === "K7Q2XD");
+  check("join: a custom code", joinableRoom({ ...open, connection: { ...open.connection, roomCode: "LC1" } }) === "LC1");
+  // Each condition alone takes it away
+  const none: [string, JoinRoomView][] = [
+    ["a password", { ...open, password: true }],
+    ["a broadcast feed", { ...open, broadcast: true }],
+    ["a spectator (or a host running it from outside)", { ...open, watching: true }],
+    ["streamer mode", { ...open, streamer: true }],
+    ["the setting off", { ...open, joinButton: false }],
+    ["presence off", { ...open, presence: false }],
+    ["a scheduled race", { ...open, scheduled: true }],
+    ["a scheduled race's connection", { ...open, connection: { mode: "race_server", state: "connected", roomCode: "" } }],
+    ["a host's room still opening", { ...open, hostRoomOpen: false, connection: { ...open.connection, state: "signaling" } }],
+    ["a host's room dropped by the server, put back shortly", { ...open, hostRoomOpen: false }],
+    ["a host whose last guest failed", { ...open, connection: { ...open.connection, state: "error" } }],
+    ["a guest still connecting", { ...open, connection: { ...open.connection, mode: "room_guest", state: "signaling" } }],
+    ["a refused join", { ...open, connection: { mode: "room_guest", state: "error", roomCode: "K7Q2XD" } }],
+    ["the room left (its code still in the status)", { ...open, connection: { mode: "local", state: "idle", roomCode: "K7Q2XD" } }],
+    ["the browser tabs' own room", { ...open, connection: { mode: "local", state: "connected", roomCode: "" } }],
+    ["a pasted offer", { ...open, connection: { mode: "manual_sdp", state: "connected", roomCode: "" } }],
+    ["no code", { ...open, connection: { ...open.connection, roomCode: "" } }],
+    ["the invite's prefix", { ...open, connection: { ...open.connection, roomCode: "LC-K7Q2XD" } }],
+    ["lower case", { ...open, connection: { ...open.connection, roomCode: "k7q2xd" } }],
+    ["too long", { ...open, connection: { ...open.connection, roomCode: "K7Q2XDA" } }],
+    ["a link for a code", { ...open, connection: { ...open.connection, roomCode: "https://evil.example" } }],
+  ];
+  for (const [name, view] of none) check(`join: none with ${name}`, joinableRoom(view) === null, String(joinableRoom(view)));
+
+  // The setting: off until turned on, on this device only, and apart from presence itself
+  const store = new Map<string, string>();
+  const fake = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, String(v)),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  const g = globalThis as { localStorage?: unknown };
+  const had = Object.getOwnPropertyDescriptor(g, "localStorage");
+  Object.defineProperty(g, "localStorage", { value: fake, configurable: true, writable: true });
+  try {
+    check("join setting: off by default", !joinButtonWanted() && presenceWanted());
+    setJoinButtonWanted(true);
+    check("join setting: turned on", joinButtonWanted() && store.get(JOIN_BUTTON_SETTING_KEY) === "on");
+    setJoinButtonWanted(false);
+    check("join setting: turned off leaves nothing", !joinButtonWanted() && !store.has(JOIN_BUTTON_SETTING_KEY));
+    store.set(JOIN_BUTTON_SETTING_KEY, "1");
+    check("join setting: only \"on\" is on", !joinButtonWanted());
+  } finally {
+    if (had) Object.defineProperty(g, "localStorage", had);
+    else delete g.localStorage;
+  }
+  check("join setting: off without storage", !joinButtonWanted());
 }
 
 function wheelChanges() {
@@ -191,6 +273,7 @@ async function main() {
     process.exit(failures ? 1 : 0);
   }
   presenceWords();
+  joinOffer();
   wheelChanges();
   for (const name of Object.keys(SCENARIOS)) {
     const r = spawnSync(process.execPath, [...process.execArgv, process.argv[1], name], { encoding: "utf8" });

@@ -19,13 +19,17 @@ import {
 import { onPlayerFile } from "@/lib/desktop/player-files";
 import {
   getTitlePanel,
+  joinableRoom,
+  joinButtonWanted,
   presenceFor,
   presenceSessionKey,
   presenceWanted,
   subscribePresenceWanted,
   subscribeTitlePanel,
+  type JoinRoomView,
   type PresenceInput,
 } from "@/lib/desktop/presence";
+import { loadStreamerMode, subscribeStreamerMode } from "@/lib/net/invite-room";
 import { wheelNotices } from "@/lib/desktop/wheel-notices";
 import { noteWheelRange, wheelRangeRequest } from "@/lib/desktop/wheel-range";
 
@@ -42,7 +46,7 @@ function useDesktopFeatures(): ReadonlySet<DesktopFeature> {
   const [features, setFeatures] = useState<ReadonlySet<DesktopFeature>>(() => new Set());
   useEffect(() => {
     let live = true;
-    const all: DesktopFeature[] = ["save-file", "user-folders", "wheel", "drop-install", "presence", "wheel-range", "telemetry"];
+    const all: DesktopFeature[] = ["save-file", "user-folders", "wheel", "drop-install", "presence", "presence-join", "wheel-range", "telemetry"];
     void Promise.all(all.map(async (f) => ((await desktopHas(f)) ? f : null))).then((has) => {
       if (live) setFeatures(new Set(has.filter((f): f is DesktopFeature => f !== null)));
     });
@@ -58,6 +62,8 @@ const ARCHIVE = /\.(zip|7z|rar)$/i;
 export interface DesktopIntegrationsProps {
   /** What the player is doing, for Discord (the title menu's panel is read here) */
   activity: Omit<PresenceInput, "titlePanel">;
+  /** The online room the player is in, for the Join button (the settings and streamer mode are read here) */
+  room: Omit<JoinRoomView, "presence" | "joinButton" | "streamer">;
   /** The loading screen covers the game: the wheel's wait pauses so the page's own downloads have every connection */
   covered: boolean;
   /** An archive dropped now goes to the Mods panel: the title menu is up, nothing over it, not loading */
@@ -69,14 +75,14 @@ export interface DesktopIntegrationsProps {
   telemetryDrive: TelemetryDrive;
 }
 
-export function DesktopIntegrations({ activity, covered, dropHere, onDropArchive, wheelRange, telemetryDrive }: DesktopIntegrationsProps) {
+export function DesktopIntegrations({ activity, room, covered, dropHere, onDropArchive, wheelRange, telemetryDrive }: DesktopIntegrationsProps) {
   const features = useDesktopFeatures();
   const t = useTranslations("game.desktop");
   usePlayerFileNotices(features.has("save-file"));
   useWheelNotices(features.has("wheel") && !covered);
   useCarRotation(features.has("wheel-range"), wheelRange);
   useTelemetryDrive(features.has("telemetry"), telemetryDrive);
-  usePresenceFeed(features.has("presence"), activity);
+  usePresenceFeed(features.has("presence"), features.has("presence-join"), activity, room);
   const dropping = useArchiveDrop(features.has("drop-install"), dropHere, onDropArchive);
   if (!dropping) return null;
   return (
@@ -235,14 +241,22 @@ function useTelemetryDrive(on: boolean, drive: TelemetryDrive) {
   }, [on]);
 }
 
-/** What the player is doing, sent to Discord when it changes (and while they want it); cleared when they don't */
-function usePresenceFeed(on: boolean, activity: Omit<PresenceInput, "titlePanel">) {
+/**
+ * What the player is doing, sent to Discord when it changes (and while they want it); cleared when they don't. With the
+ * Join button on (and the app able to show it), the room's code goes with it while the room is open to anyone with the
+ * code; the next update leaves it out once it isn't
+ */
+function usePresenceFeed(on: boolean, canJoin: boolean, activity: Omit<PresenceInput, "titlePanel">, room: DesktopIntegrationsProps["room"]) {
   const t = useTranslations("game.desktop.presence");
   const wanted = useSyncExternalStore(subscribePresenceWanted, presenceWanted, () => false);
+  const joinWanted = useSyncExternalStore(subscribePresenceWanted, joinButtonWanted, () => false);
+  // Unknown is on: no room is said until streamer mode is known to be off
+  const streamer = useSyncExternalStore(subscribeStreamerMode, () => loadStreamerMode(), () => true);
   const titlePanel = useSyncExternalStore(subscribeTitlePanel, getTitlePanel, () => null);
   const input: PresenceInput = { ...activity, titlePanel };
   const live = on && wanted;
-  const update = presenceFor(input, (key, values) => t(key as Parameters<typeof t>[0], values));
+  const joinRoom = joinableRoom({ ...room, presence: live, joinButton: canJoin && joinWanted, streamer });
+  const update = { ...presenceFor(input, (key, values) => t(key as Parameters<typeof t>[0], values)), ...(joinRoom ? { joinRoom } : {}) };
   const sessionKey = presenceSessionKey(update, input);
   // What to say, as one string: the effect runs only when it changes
   const words = live ? JSON.stringify(update) : "off";

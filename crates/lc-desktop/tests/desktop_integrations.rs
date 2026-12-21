@@ -35,8 +35,15 @@ struct Launcher {
     _game: common::Game,
 }
 
-/// A launcher with the player's folders and the wheel; with presence (reaching no Discord) when `presence`.
+/// A launcher with the player's folders and the wheel; with presence (reaching no Discord) when `presence`, without a
+/// site origin for the Join button.
 async fn launcher(presence: bool) -> Launcher {
+    launcher_with(presence, None).await
+}
+
+/// [`launcher`], its presence's Join button linking to `join_origin`.
+async fn launcher_with(presence: bool, join_origin: Option<&str>) -> Launcher {
+    let join_origin = join_origin.map(str::to_owned);
     let g = game();
     let import_dir = g.root.0.join("import");
     let files = g.root.0.join("Documents").join("LibreCorsa");
@@ -74,6 +81,8 @@ async fn launcher(presence: bool) -> Launcher {
         if presence {
             let mut cfg = PresenceConfig::new("123456789012345678");
             cfg.endpoints = vec![nowhere.join("discord-ipc-0")];
+            // As the test says, whatever site origin this test was built with
+            cfg.join_origin.clone_from(&join_origin);
             app.presence = Some(Presence::start(cfg, |_| {}));
         }
         let api = Arc::new(LauncherApi::new(Arc::clone(&session), imp, jobs, Some(app)));
@@ -140,9 +149,10 @@ impl Launcher {
 async fn every_new_call_is_guarded() {
     let l = launcher(true).await;
     let origin = l.origin();
-    let calls: [(&str, &str, &str, &str); 4] = [
+    let calls: [(&str, &str, &str, &str); 5] = [
         ("POST", "/__launcher/save-file", "application/octet-stream", "x"),
         ("POST", "/__launcher/presence", "application/json", r#"{"activity":"menu"}"#),
+        ("POST", "/__launcher/presence", "application/json", r#"{"activity":"online","joinRoom":"K7Q2XD"}"#),
         ("POST", "/__launcher/open-folder", "application/json", r#"{"folder":"screenshots"}"#),
         ("GET", "/__launcher/wheel", "", ""),
     ];
@@ -296,6 +306,66 @@ async fn presence_is_handed_over_only_where_it_is_on() {
     assert_eq!(features, serde_json::json!(["items", "upload", "lines", "test", "drop-install", "save-file", "user-folders", "wheel"]));
     let a = off.call("POST", "/__launcher/presence", r#"{"activity":"menu"}"#).await;
     assert_eq!((a.status, code(&a)), (404, "not-found".to_owned()));
+}
+
+/// The features the launcher's identity lists.
+async fn features(l: &Launcher) -> serde_json::Value {
+    json(&request(l.port, "GET", "/__launcher", &[("Cookie", &l.cookie)], b"").await)["features"].clone()
+}
+
+#[tokio::test]
+async fn the_join_button_takes_a_room_code_only() {
+    let l = launcher_with(true, Some("https://librecorsa.org")).await;
+    let f = features(&l).await;
+    assert!(f.as_array().unwrap().iter().any(|f| f == "presence-join"), "{f}");
+    let ok = l.call("POST", "/__launcher/presence", r#"{"activity":"online","details":"Online race at Monza","state":"LC26","joinRoom":"K7Q2XD"}"#).await;
+    assert_eq!(ok.status, 204, "{}", ok.text());
+    // A room's code and nothing else: a link, a link's pieces, a typed code's prefix or lower case, the wrong length
+    for bad in [
+        r#""https://evil.example/play?room=K7Q2XD""#,
+        r#""//evil.example""#,
+        r#""K7Q2XD&x=1""#,
+        r#""K7Q2XD#a""#,
+        r#""LC-K7Q2XD""#,
+        r#""k7q2xd""#,
+        r#""AB""#,
+        r#""ABCDEFG""#,
+        r#""""#,
+        r#"42"#,
+        r#"["K7Q2XD"]"#,
+        r#"{"code":"K7Q2XD"}"#,
+    ] {
+        let a = l.call("POST", "/__launcher/presence", &format!(r#"{{"activity":"online","joinRoom":{bad}}}"#)).await;
+        assert_eq!((a.status, code(&a)), (400, "body".to_owned()), "{bad}");
+    }
+    // A link in a field of its own, in place of the code or beside it, isn't taken either
+    for extra in [
+        r#"{"activity":"online","joinUrl":"https://evil.example"}"#,
+        r#"{"activity":"online","joinRoom":"K7Q2XD","url":"https://evil.example"}"#,
+        r#"{"activity":"online","joinRoom":"K7Q2XD","buttons":[{"label":"Free","url":"https://evil.example"}]}"#,
+        r#"{"activity":"online","joinRoom":"K7Q2XD","origin":"https://evil.example"}"#,
+    ] {
+        let a = l.call("POST", "/__launcher/presence", extra).await;
+        assert_eq!((a.status, code(&a)), (400, "body".to_owned()), "{extra}");
+    }
+    // Without the room: as before
+    assert_eq!(l.call("POST", "/__launcher/presence", r#"{"activity":"online","joinRoom":null}"#).await.status, 204);
+}
+
+#[tokio::test]
+async fn no_site_origin_no_join_button() {
+    // A build with presence but without LIBRECORSA_SITE_ORIGIN (a fork's): not listed, and a code sent anyway shows nothing
+    let l = launcher_with(true, None).await;
+    let f = features(&l).await;
+    assert!(f.as_array().unwrap().iter().any(|f| f == "presence") && !f.as_array().unwrap().iter().any(|f| f == "presence-join"), "{f}");
+    assert_eq!(l.call("POST", "/__launcher/presence", r#"{"activity":"online","joinRoom":"K7Q2XD"}"#).await.status, 204);
+    // Still checked: a link is refused all the same
+    let a = l.call("POST", "/__launcher/presence", r#"{"activity":"online","joinRoom":"https://evil.example"}"#).await;
+    assert_eq!((a.status, code(&a)), (400, "body".to_owned()));
+    // An origin that isn't one is none
+    let bad = launcher_with(true, Some("http://evil.example/x")).await;
+    let f = features(&bad).await;
+    assert!(!f.as_array().unwrap().iter().any(|f| f == "presence-join"), "{f}");
 }
 
 #[tokio::test]
