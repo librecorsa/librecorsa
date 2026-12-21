@@ -324,6 +324,33 @@ async function main(): Promise<void> {
     check("stopped: no timer, no listener", timersOf(2000, true).length === 0 && (winListeners.get("resize")?.size ?? 0) === 0);
   });
 
+  await run("a window not shown yet (no size) is placed once it has one", async () => {
+    posted.length = 0;
+    moved.length = 0;
+    timers.clear();
+    Object.assign(fakeWindow, { screenX: 0, screenY: 0, outerWidth: 0, outerHeight: 0 });
+    const stop = startDesktopWindowReporter();
+    await settle();
+    check("no size at the start: not moved", moved.length === 0);
+    // Shown, on the screen: nothing to do, and nothing done again later
+    Object.assign(fakeWindow, { screenX: 100, screenY: 80, outerWidth: 1280, outerHeight: 720 });
+    timersOf(2000, true).forEach((t) => t.fn());
+    fakeWindow.screenX = 9000;
+    timersOf(2000, true).forEach((t) => t.fn());
+    check("placed once, when it has a size", moved.length === 0, JSON.stringify(moved));
+    stop();
+    // Shown off every screen: moved onto one then
+    Object.assign(fakeWindow, { screenX: 0, screenY: 0, outerWidth: 0, outerHeight: 0 });
+    const again = startDesktopWindowReporter();
+    await settle();
+    Object.assign(fakeWindow, { screenX: 9000, screenY: 80, outerWidth: 1280, outerHeight: 720 });
+    timersOf(2000, true).forEach((t) => t.fn());
+    check("shown off every screen: moved onto it", same(moved, [[640, 373]]), JSON.stringify(moved));
+    again();
+    Object.assign(fakeWindow, { screenX: 100, screenY: 80, outerWidth: 1280, outerHeight: 720 });
+    timers.clear();
+  });
+
   await run("maximised on macOS: the page fills the work area", async () => {
     const base = { os: "macos", window: true, prefs: { ...prefs(), mode: "maximized" as const }, overrides: { fullscreen: false, uncappedFps: null, webgpu: null } };
     check("macOS, maximised: by hand", fillsByHand(base));
@@ -349,6 +376,12 @@ async function main(): Promise<void> {
     await settle();
     check("its place isn't kept", posted.filter((p) => p.path === "/__launcher/window").length === 0);
     stop();
+    // The game's page shown again (mounted again) after the player made the window smaller: left as it is
+    Object.assign(fakeWindow, { screenX: 100, screenY: 80, outerWidth: 1280, outerHeight: 720 });
+    const again = startDesktopWindowReporter();
+    await settle();
+    check("filled once a page only", resized.length === 1 && moved.length === 1, JSON.stringify({ moved, resized }));
+    again();
     serverOs = "linux";
     serverPrefs = prefs();
     Object.assign(fakeWindow, { screenX: 100, screenY: 80, outerWidth: 1280, outerHeight: 720 });

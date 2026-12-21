@@ -244,6 +244,9 @@ export function fillsByHand(info: Pick<DesktopWindowInfo, "os" | "window" | "pre
   return info.window && info.os === "macos" && info.prefs.mode === "maximized" && !info.overrides.fullscreen;
 }
 
+/** Filled by hand once this page: shown again later (the game's page mounted again), the window stays as the player left it */
+let filledThisPage = false;
+
 function liveGeometry(): WindowGeometry {
   const s = window.screen as Screen & { availLeft?: number; availTop?: number };
   return {
@@ -262,7 +265,8 @@ function liveGeometry(): WindowGeometry {
 /**
  * In the app's own window, windowed: tells lc-desktop where the window is, once it has kept still for a moment and
  * as the page goes, so the next start opens it there. At the start, a window that opened off every screen is moved
- * onto one, and a chosen screen that is gone is forgotten. Returns the stop.
+ * onto one, one that should open maximised on macOS fills the screen (once a page), and a chosen screen that is gone is
+ * forgotten. Returns the stop.
  */
 export function startDesktopWindowReporter(): () => void {
   if (typeof window === "undefined") return () => {};
@@ -307,8 +311,28 @@ export function startDesktopWindowReporter(): () => void {
     window.clearTimeout(debounce);
     debounce = window.setTimeout(() => void reportSettled(), REPORT_DEBOUNCE_MS);
   };
+  // Once the window has a size (none until the browser shows it, and a window of no size is nowhere): a window off every
+  // screen is moved onto one, and one that should open maximised on macOS fills its screen's work area
+  let toPlace: DesktopWindowInfo | null = null;
+  const place = (): void => {
+    const g = liveGeometry();
+    const info = toPlace;
+    if (!info || g.outerWidth <= 0 || g.outerHeight <= 0) return;
+    toPlace = null;
+    if (info.prefs.mode === "windowed") {
+      const to = moveOnScreen(g);
+      if (to) window.moveTo(to.x, to.y);
+    }
+    if (fillsByHand(info) && !filledThisPage) {
+      filledThisPage = true;
+      const area = availOf(g);
+      window.moveTo(area.left, area.top);
+      window.resizeTo(area.width, area.height);
+    }
+  };
   const look = (): void => {
     if (document.visibilityState !== "visible") return;
+    place();
     const now = `${window.screenX},${window.screenY},${window.outerWidth},${window.outerHeight}`;
     if (now !== seen) {
       seen = now;
@@ -324,15 +348,8 @@ export function startDesktopWindowReporter(): () => void {
     prefs = info.prefs;
     sent = JSON.stringify(info.prefs.placement);
     seen = `${window.screenX},${window.screenY},${window.outerWidth},${window.outerHeight}`;
-    if (prefs.mode === "windowed") {
-      const to = moveOnScreen(liveGeometry());
-      if (to) window.moveTo(to.x, to.y);
-    }
-    if (fillsByHand(info)) {
-      const area = availOf(liveGeometry());
-      window.moveTo(area.left, area.top);
-      window.resizeTo(area.width, area.height);
-    }
+    toPlace = info;
+    place();
     // The chosen screen is no longer there: the window opens where the browser puts it until another is chosen
     if (prefs.screen && (await screenPermission()) === "granted") {
       const list = await listScreens().catch(() => null);
