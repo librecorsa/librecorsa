@@ -33,6 +33,7 @@ pub mod toolchain;
 pub mod update;
 pub mod userfolders;
 pub mod wheel;
+pub mod wheelwatch;
 
 /// The crate's name.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
