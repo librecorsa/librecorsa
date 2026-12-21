@@ -31,6 +31,7 @@ import re
 import struct
 import subprocess
 import sys
+import types
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -5045,8 +5046,25 @@ def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fa
     return yc, yprof, bank
 
 
+def road_to_kerbs(T_road, T_kerb, cuts=(), res=0.25):
+    """The road's raster with its kerbs cut out of it, finer than ac_mod_lane.RoadMap's so no kerb leaves a gap, as
+    lane_widths reads it. `cuts` are lines of raw model (x, z) that end the road as a kerb does, where only paint
+    marks its edge; each runs the way the cars do, with what lies past it on its right"""
+    xz = T_road[cl.horizontal(T_road)][:, :, [0, 2]]
+    R = srf.Raster(xz.reshape(-1, 2).min(0) - 30.0, xz.reshape(-1, 2).max(0) + 30.0, res)
+    road = cv2.morphologyEx(R.fill(R.zeros(), xz), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    road[R.fill(R.zeros(), T_kerb[:, :, [0, 2]]) > 0] = 0
+    for line in cuts:
+        # 2 m of verge to the line's right: cl.edge_distances walks over anything under 1 m wide
+        a = np.asarray(line, float)
+        d = np.gradient(a, axis=0)
+        out = a + 2.0 * np.stack([-d[:, 1], d[:, 0]], 1) / np.linalg.norm(d, axis=1)[:, None]
+        cv2.fillPoly(road, [np.round(R.to_px(np.concatenate([a, out[::-1]]))).astype(np.int32)], 0)
+    return types.SimpleNamespace(R=R, road=road, res=res)
+
+
 def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, max_w, w3d=None,
-                    med_samples=7, smooth_sigma=1.8, modelled_kerbs=False):
+                    med_samples=7, smooth_sigma=1.8, modelled_kerbs=False, cuts=()):
     """Find the true asphalt-to-kerb/verge boundary on each side of `xz` and return `(new_width, edge_shift)`."""
     n = len(xz)
     half = width / 2
@@ -5054,6 +5072,9 @@ def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, 
     span = 4.0
     offs = np.arange(-span, span + 1e-9, step)
     eshift = np.zeros((n, 2))
+    # `cuts` (lines of raw model x, z: a painted edge on wider asphalt) end the road as a kerb does
+    cut_pts = cKDTree(np.concatenate([np.linspace(a, b, int(math.dist(a, b) / 0.1) + 2)
+                                      for line in cuts for a, b in zip(line, line[1:])])) if cuts else None
     for i in range(n):
         for si, side in enumerate((-1.0, 1.0)):
             h0 = half[i]
@@ -5073,6 +5094,8 @@ def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, 
                     hk = soup.height_near(p[0], p[1], pred, 0.45, prefer=kerb_mats)
                     if hk is not None and hk[1] in kerb_mats:
                         kb[k] = True
+                if cut_pts is not None and cut_pts.query(p)[0] < step:
+                    kb[k] = True
             if kb.any():
                 fk = int(np.argmax(kb))
                 eshift[i, si] = offs[fk] - 0.5 * step
@@ -5517,7 +5540,18 @@ def build_ac_track(tid, cfg, args):
         # where the road is 12-14 m, and put the road's middle up to 3.5 m to one side)
         if '_auto' not in cfg:
             road_map = ac_mod_lane.RoadMap(np.concatenate(phys_tris['road'], 0))
-        sh_ai, w_ai = ac_mod_lane.lane_widths(xz_ai, road_map, 'nearest' if cfg.get('pointToPoint') else 'wrap')
+        fmode = 'nearest' if cfg.get('pointToPoint') else 'wrap'
+        sh_ai, w_ai = ac_mod_lane.lane_widths(xz_ai, road_map, fmode)
+        # `laneSidesStopAtKerbs`: a kerb ends the road where the asphalt carries on past it (Korea's pit exit road)
+        if cfg.get('laneSidesStopAtKerbs'):
+            cut = road_to_kerbs(np.concatenate(phys_tris['road'], 0), np.concatenate(phys_tris['kerb'], 0),
+                                cfg.get('roadCutLines', ()))
+            sh_cut, w_cut = ac_mod_lane.lane_widths(xz_ai, cut, fmode)
+            # where the lane itself runs off that road (the Short lane over the green strip) it has no width to read:
+            # the whole road's stands there, and for as far as the smoothing reaches
+            off = cl.edge_distances(cut.R, cut.road, xz_ai, cl.rights(cl.tangents(xz_ai)), max_m=15.0).sum(1) < 1.0
+            off = ndimage.maximum_filter1d(off, 41, mode=fmode)
+            sh_ai, w_ai = np.where(off, sh_ai, sh_cut), np.where(off, w_ai, w_cut)
     else:
         sl = ex_ai[:, 5].astype(float)
         sr = ex_ai[:, 6].astype(float)
@@ -6692,6 +6726,7 @@ def build_from_sources(tid, cfg, args, src):
             width, eshift = refine_ac_width(
                 soup, road_set, kerb_mats, xz, rgt2, yc, bank, width, min_w, max_w, w3d_pass,
                 med_samples=r_med, smooth_sigma=r_sig, modelled_kerbs=bool(cfg.get('modelledKerbs')),
+                cuts=cfg.get('roadCutLines', ()),
             )
             if cfg.get('recentre', True):
                 sh = ndimage.gaussian_filter1d(0.5 * (eshift[:, 1] - eshift[:, 0]), r_sh_sig, mode='wrap')
