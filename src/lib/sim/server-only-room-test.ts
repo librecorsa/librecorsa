@@ -59,6 +59,7 @@ async function main() {
   const wire = await import('../net/wire');
   const { PROTOCOL_VERSION, encodeState, stateInfoJson, GUEST_RELAYED_CONTROL } = wire;
   const { SERVER_RELAY_INTERVAL_MS } = await import('../net/state-relay');
+  const { decodeState, StateInfoMemory } = await import('../net/state-codec');
   const sync = await import('./multiplayer-sync');
   const { MultiplayerSyncManager, webRtcAvailable } = sync;
 
@@ -186,11 +187,15 @@ async function main() {
     `      cost: ${incoming / players.length} incoming messages a second a player (billed 20:1; outgoing bundles are free), plus a clock ping every 5 s once synced`,
   );
 
-  // Leaving
+  // Leaving: a state it sent just before goes nowhere after (to its host it would read as the guest back)
   clear();
+  t += 1000 / STATES_PER_S;
+  await room.webSocketMessage(g3.ws, encodeState(carPacket('peer_g3', STATES_PER_S)));
   await room.webSocketClose(g3.ws, 1001);
+  while (ticks.length > 0) ticks.shift()!();
   const left = host.sent.find((m) => m.t === 'left');
   check('a guest leaves: the host is told, with its peer id', left?.id === g3SocketId && left?.peerId === 'peer_g3', JSON.stringify(left));
+  check('and its last state, not yet passed on, is not passed on after', !host.sent.some((m) => m.binary && m.peerId === 'peer_g3'), `${host.sent.filter((m) => m.binary).length} cars`);
   clear();
   const hostAgain = new FakeSocket();
   await room.connect('host', TOKEN, hostAgain, 'private', PROTOCOL_VERSION, undefined, false, true);
@@ -251,8 +256,12 @@ async function main() {
 
   // The browser's WebSocket, carried to the room server in this process
   const rooms = new Map<string, InstanceType<typeof RoomServer>>();
+  const roomStates = new Map<string, ReturnType<typeof fakeState>>();
+  const sockets: BrowserSocket[] = [];
   const opened: string[] = [];
   const traffic = { toServer: 0, binaryToServer: 0 };
+  /** The car states the hosts' sockets send, while it is set */
+  let hostStates: ArrayBuffer[] | null = null;
   class ServerEnd extends FakeSocket {
     browser!: BrowserSocket;
     send(message: string | ArrayBuffer): void {
@@ -279,8 +288,10 @@ async function main() {
     onerror: ((ev: unknown) => void) | null = null;
     server = new ServerEnd();
     room: InstanceType<typeof RoomServer> | null = null;
+    role = '';
     constructor(public url: string) {
       opened.push(url);
+      sockets.push(this);
       this.server.browser = this;
       const u = new URL(url);
       const m = /^\/api\/rooms\/([A-Z0-9]+)$/.exec(u.pathname);
@@ -293,9 +304,14 @@ async function main() {
         return;
       }
       let r = rooms.get(m[1]);
-      if (!r) rooms.set(m[1], (r = new RoomServer(fakeState(), env, async () => (iceCalls++, ICE))));
+      if (!r) {
+        const st = fakeState();
+        roomStates.set(m[1], st);
+        rooms.set(m[1], (r = new RoomServer(st, env, async () => (iceCalls++, ICE))));
+      }
       this.room = r;
       const q = u.searchParams;
+      this.role = q.get('role') ?? '';
       const v = Number(q.get('v'));
       setTimeout(async () => {
         this.readyState = 1;
@@ -310,7 +326,10 @@ async function main() {
         return;
       }
       traffic.toServer++;
-      if (typeof data !== 'string') traffic.binaryToServer++;
+      if (typeof data !== 'string') {
+        traffic.binaryToServer++;
+        if (hostStates && this.role === 'host') hostStates.push(data);
+      }
       void this.room!.webSocketMessage(this.server, data);
     }
     close(code = 1000): void {
@@ -332,6 +351,16 @@ async function main() {
     }
   }
   g.WebSocket = BrowserSocket;
+  /**
+   * The room's Durable Object sleeps and wakes: a new object on the same storage and the same open sockets (their
+   * attachments kept), with nothing of the old one's memory, as the runtime brings it back for the next message
+   */
+  const hibernate = (roomCode: string) => {
+    const old = rooms.get(roomCode)!;
+    const fresh = new RoomServer(roomStates.get(roomCode)!, env, async () => (iceCalls++, ICE));
+    rooms.set(roomCode, fresh);
+    for (const s of sockets) if (s.room === old) s.room = fresh;
+  };
   // Each player is another device: no same-browser channel between them (Node has one across the whole process), and
   // no tab storage shared between them (a guest's peer id and token are kept there): each keeps its own in memory
   delete g.BroadcastChannel;
@@ -348,7 +377,7 @@ async function main() {
   };
   type Manager = InstanceType<typeof MultiplayerSyncManager>;
   const drivePacket = (m: Manager) =>
-    ({ peerId: m.localPeerId, driverCode: 'ABC', teamColorHex: '#112233', pos: [1, 2, 3], quat: [0, 0, 0, 1], linVel: [10, 0, 0], angVel: [0, 0, 0], steerAngle: 0.1, wheelRPMs: [100, 100, 100, 100], throttle: 1, brake: 0, trackS: 50, speedKmh: 36 }) as never;
+    ({ peerId: m.localPeerId, driverCode: 'ABC', teamColorHex: '#112233', vehicle: 'lc26', trackId: 'test_pad', pos: [1, 2, 3], quat: [0, 0, 0, 1], linVel: [10, 0, 0], angVel: [0, 0, 0], steerAngle: 0.1, wheelRPMs: [100, 100, 100, 100], throttle: 1, brake: 0, trackS: 50, speedKmh: 36 }) as never;
   /**
    * What the players' sockets send the room server a second, the game's frame loop running (`update`, at about 60 fps)
    * in the menus (no car) or driving: control messages (text) and car states (binary). The runtime's own ping and pong
@@ -372,12 +401,50 @@ async function main() {
   iceCalls = 0;
   if (process.env.DEBUG) for (const [n, m] of [['A', A], ['B', B], ['C', C]] as const) m.onStatusChange = (st) => console.log(`      ${n} ${st.mode} ${st.state}: ${st.statusText}`);
   A.joinOrHostRoom(code);
-  check('the first player finds no host, and hosts the room', await until(() => A.isHost && A.status.mode === 'room_host' && /open/i.test(A.status.statusText)), `${A.status.mode} · ${A.status.statusText}`);
-  // Every Activity launch hosts or joins its call's room: a player alone is a host with nobody in its room
+  // (its room server's welcome in: the room is open, relayed by the server alone)
+  check('the first player finds no host, and hosts the room', await until(() => A.isHost && A.status.mode === 'room_host' && A.roomRelayedByServer && /is open/i.test(A.status.statusText)), `${A.status.mode} · ${A.status.statusText}`);
+  // Every Activity launch hosts or joins its call's room: a player alone is a host with nobody in its room, and sends
+  // its room server nothing, so the room's Durable Object sleeps (only the socket's own ping, answered by the runtime)
   const soloMenu = await measure(4000, [A], false);
-  const soloDriving = await measure(2000, [A], true);
+  const soloDriving = await measure(3000, [A], true);
   console.log(`      cost, alone in the menus: ${rate(soloMenu, 1)}`);
   console.log(`      cost, alone and driving:  ${rate(soloDriving, 1)}`);
+  check('alone in the menus, the host sends the room server nothing', soloMenu.text === 0 && soloMenu.states === 0, rate(soloMenu, 1));
+  check('alone and driving, nothing either: no car states, no lobby, no clock', soloDriving.text === 0 && soloDriving.states === 0, rate(soloDriving, 1));
+  check('and its room is still open, its status unchanged', A.isHost && A.status.mode === 'room_host' && /is open/i.test(A.status.statusText), A.status.statusText);
+
+  // The room slept meanwhile. A guest comes while the host drives: its first state carries the car's slow fields (the
+  // server forgot them, and the guest never had them), so the guest has the host's car at once
+  hibernate(code);
+  const E = player('Eda', 'EDA');
+  hostStates = [];
+  E.joinOrHostRoom(code);
+  let eLobbyMs = -1;
+  let eCarMs = -1;
+  let eCar: ReturnType<Manager['update']>[number] | undefined;
+  const eT0 = performance.now();
+  while (performance.now() - eT0 < 5000 && eCarMs < 0) {
+    A.update(performance.now(), drivePacket(A));
+    const seen = E.update(performance.now(), null);
+    if (eLobbyMs < 0 && inLobby(E, 2)) eLobbyMs = performance.now();
+    eCar = seen.find((c) => c.peerId === A.localPeerId);
+    if (eCar) eCarMs = performance.now();
+    await sleep(16);
+  }
+  check('a guest joins the silent host: both in each lobby', inLobby(A, 2) && inLobby(E, 2), `${A.lobby?.players.length}/${E.lobby?.players.length}`);
+  const firstHostState = hostStates[0];
+  check("the host's first car state after the silence carries its slow fields", firstHostState !== undefined && decodeState(firstHostState, new StateInfoMemory()).ok, `${hostStates.length} sent`);
+  check("the guest has the host's car, with its code, car and circuit", eCar !== undefined && eCar.driverCode === 'ABC' && eCar.vehicle === 'lc26' && eCar.trackId === 'test_pad', eCar ? `${eCar.driverCode} ${eCar.vehicle} ${eCar.trackId}` : 'none');
+  check('within half a second of being in the lobby', eLobbyMs >= 0 && eCarMs >= 0 && eCarMs - eLobbyMs <= 500, `${Math.round(eCarMs - eLobbyMs)} ms`);
+  hostStates = null;
+  const withGuest = await measure(2000, [A, E], true);
+  check('with a guest in the room the host sends its car again, about 20 a second', withGuest.states / 2 >= 15 && withGuest.states / 2 <= 22, rate(withGuest, 2));
+
+  // The guest goes: the host is alone again, and goes silent again
+  E.dispose();
+  check('the guest gone, the host is alone again', await until(() => inLobby(A, 1) && A.status.connectedWebRtcPeers === 0), `${A.lobby?.players.length}`);
+  const aloneAgain = await measure(2000, [A], true);
+  check('and sends nothing again', aloneAgain.text === 0 && aloneAgain.states === 0, rate(aloneAgain, 1));
   B.joinOrHostRoom(code);
   await until(() => inLobby(B, 2));
   C.joinOrHostRoom(code);
@@ -431,7 +498,7 @@ async function main() {
   check('after the retries (about 19 s) one guest hosts the Activity room and the other is in it', await until(rehosted, 45_000), `${B.isHost ? 'B' : D.isHost ? 'D' : 'nobody'} hosts · ${B.status.statusText} / ${D.status.statusText}`);
   check('still no RTCPeerConnection, no broker', rtcBuilt === 0 && opened.every((u) => u.includes(`/api/rooms/${code}?`)), `${rtcBuilt}`);
 
-  for (const m of [A, B, C, D]) m.dispose();
+  for (const m of [A, B, C, D, E]) m.dispose();
   console.log(failures.length === 0 ? '\nAll passed' : `\n${failures.length} failed:\n  ${failures.join('\n  ')}`);
   process.exit(failures.length === 0 ? 0 : 1);
 }

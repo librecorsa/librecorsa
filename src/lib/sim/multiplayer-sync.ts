@@ -852,6 +852,8 @@ export class MultiplayerSyncManager {
   private sentInfoJson = '';
   private sentInfoMs = -Infinity;
   private infoRepeats = 0;
+  /** Host of a room relayed by its server alone: nobody else was in it at the last send (serverSendsAlone) */
+  private hostWasAlone = false;
   /** The slow fields last heard from each car: binary packets carry them only every so often */
   private stateInfo = new StateInfoMemory();
   private lastPingMs = 0;
@@ -2120,6 +2122,37 @@ export class MultiplayerSyncManager {
   }
 
   /**
+   * Host of a room relayed by its server alone, with no guest in it: it sends the server nothing (no car states, no
+   * lobby, no clock), as the server would pass it to nobody, so the room's Durable Object can sleep through a long solo
+   * session. The socket stays open on its own ping, which the runtime answers without waking the room. A guest's hello
+   * still comes through, and the lobby goes out at once in answer (broadcastLobby)
+   */
+  private serverOnlyHostAlone(): boolean {
+    return this.isHost && this.members.size === 0 && this.serverOnlyRoom();
+  }
+
+  /**
+   * The state sends' view of serverOnlyHostAlone. When the first guest comes the next states carry the slow fields
+   * (name, car, race progress) again, the host's and its AI cars': the guest never had them, and the server forgot them
+   * if it slept meanwhile (it would refuse the cars' packets until they came). They go out at once, not on the schedule
+   */
+  private serverSendsAlone(): boolean {
+    const alone = this.serverOnlyHostAlone();
+    if (this.hostWasAlone && !alone) {
+      this.infoRepeats = 3;
+      this.sentInfoMs = -Infinity;
+      this.nextSendDueMs = -Infinity;
+      this.nextBotSendDueMs = -Infinity;
+      for (const sent of this.botSends.values()) {
+        sent.repeats = 3;
+        sent.infoMs = -Infinity;
+      }
+    }
+    this.hostWasAlone = alone;
+    return alone;
+  }
+
+  /**
    * Host of a room relayed by its server alone: the connection line from the guests in the lobby. `onlyIfChanged`: said
    * again only when their number did change (the lobby goes out often)
    */
@@ -2133,6 +2166,8 @@ export class MultiplayerSyncManager {
   /** Host of a room relayed by its server alone: a guest's socket closed. Out of the lobby, back as it was if it returns */
   private serverGuestLeft(peerId: string): void {
     if (!this.isHost || !PEER_ID_RE.test(peerId) || peerId === this.localPeerId) return;
+    // Its last state, come before the news and waiting for the next frame, would read as the guest back
+    this.serverInbox.delete(peerId);
     this.lapseMember(peerId);
     this.emitServerOnlyStatus();
   }
@@ -3201,7 +3236,9 @@ export class MultiplayerSyncManager {
     }
     const serialized = JSON.stringify(env);
     if (this.serverOnlyRoom()) {
-      // A room relayed by its server alone: everything goes through it (room.ts relayControl passes it on)
+      // A room relayed by its server alone: everything goes through it (room.ts relayControl passes it on). With no
+      // guest in it, nothing for everyone goes (serverOnlyHostAlone); one for a guest still does (a refusal, a pong)
+      if (!to && this.serverOnlyHostAlone()) return;
       if (this.signalingWs?.readyState === WebSocket.OPEN) {
         try {
           this.signalingWs.send(serialized);
@@ -4330,6 +4367,7 @@ export class MultiplayerSyncManager {
       activeRule !== null &&
       !isVehicleAllowed(localPacket.vehicle ?? this.localVehicle, activeRule, { allowUnspecified: false });
     const canSendState = !this.inScheduledRace || (this.activeRace !== null && this.raceWs?.readyState === WebSocket.OPEN);
+    const serverAlone = this.serverSendsAlone();
     if (localPacket && canSendState && !localVehicleBlocked && nowMs >= this.nextSendDueMs - intervalMs / 4) {
       this.nextSendDueMs = nowMs - this.nextSendDueMs >= intervalMs ? nowMs + intervalMs : this.nextSendDueMs + intervalMs;
       // Stamped with the frame's time, the moment its pose is from; how much later it leaves goes with it, so a
@@ -4380,8 +4418,8 @@ export class MultiplayerSyncManager {
           // Ignore send failure
         }
       }
-      if (viaServer) {
-        // A big room: to its server, which passes it on to everyone
+      if (viaServer && !serverAlone) {
+        // A big room: to its server, which passes it on to everyone (nobody to pass it to: kept, serverOnlyHostAlone)
         try {
           this.signalingWs?.send(binary);
         } catch {
@@ -4473,6 +4511,7 @@ export class MultiplayerSyncManager {
     const listed = this.roomAiIds();
     const viaServer = this.stateViaServer();
     const fallback = viaServer && this.p2pFallbackGuests();
+    const serverAlone = this.serverSendsAlone();
     for (const pkt of packets) {
       if (!listed.has(pkt.peerId)) continue;
       let sent = this.botSends.get(pkt.peerId);
@@ -4511,7 +4550,7 @@ export class MultiplayerSyncManager {
         }
       }
       // As the host's own car: to a big room's server, and in the guests' bundles (the next tick's)
-      if (viaServer) {
+      if (viaServer && !serverAlone) {
         try {
           this.signalingWs?.send(encodeState(full, withInfo ? infoJson : undefined));
         } catch {

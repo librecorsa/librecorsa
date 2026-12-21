@@ -1216,6 +1216,9 @@ export class RoomServer {
 
   async webSocketClose(ws: ServerSocket, code: number): Promise<void> {
     const who = attachmentOf(ws);
+    // The states of its cars not yet passed on are forgotten: one passed on after the host was told the player left
+    // would read, to the host, as the player back (a guest gone would stay in its lobby until it fell silent)
+    this.relayed.dropFrom(ws);
     if (who && who.role !== "refused") {
       const peerId = senderPeerId(who);
       const stillOwnedElsewhere = this.state.getWebSockets().some((other) => {
