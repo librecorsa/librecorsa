@@ -951,5 +951,71 @@
       "licenseUrl": "https://www.overtake.gg/downloads/losail-2023.54547/"
     },
     "quality": "sim"
+  },
+  {
+    "id": "hokkaido",
+    "name": "Hokkaido SpeedWorld",
+    "layout": "Grand Prix circuit",
+    "country": "Japan",
+    "city": "Hokkaido",
+    "lengthM": 5464.96,
+    "turns": 17,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/hokkaido/track_data.json",
+    "credit": {
+      "title": "Hokkaido SpeedWorld",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "hokkaido_east",
+    "name": "Hokkaido SpeedWorld",
+    "layout": "East circuit",
+    "country": "Japan",
+    "city": "Hokkaido",
+    "lengthM": 2905.82,
+    "turns": 7,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/hokkaido_east/track_data.json",
+    "credit": {
+      "title": "Hokkaido SpeedWorld",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "hokkaido_west",
+    "name": "Hokkaido SpeedWorld",
+    "layout": "West circuit",
+    "country": "Japan",
+    "city": "Hokkaido",
+    "lengthM": 2536.6,
+    "turns": 9,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/hokkaido_west/track_data.json",
+    "credit": {
+      "title": "Hokkaido SpeedWorld",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
+    },
+    "quality": "sim"
   }
 ]

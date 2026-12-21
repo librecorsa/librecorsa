@@ -42,6 +42,7 @@ People whose pull requests are in the game (the list the home page's About secti
   | Sebring International Raceway (`public/tracks/sebring/`) | Sebring 2021 v1.2 by **MadBrain** ([PayPal](https://www.paypal.com/donate?hosted_button_id=8GVWVWLED9UUL)) (Used with permission) |
   | Daytona International Speedway (`public/tracks/daytona/`, `public/tracks/daytona_oval/`) | Daytona by **joaozinfilipin373** (Used with permission) |
   | Lusail International Circuit (`public/tracks/lusail/`) | Losail 2023 v1.4 by **chilenaoexiste** ([PayPal](https://www.paypal.com/donate/?hosted_button_id=SR4P8Q2KYJBJ6)) (Used with permission) |
+  | Hokkaido SpeedWorld (`public/tracks/hokkaido/`, `public/tracks/hokkaido_east/`, `public/tracks/hokkaido_west/`) | Hokkaido SpeedWorld v1.0 by **chilenaoexiste** ([PayPal](https://www.paypal.com/donate/?hosted_button_id=SR4P8Q2KYJBJ6)), a fictional circuit designed by **Browners055** (Used with permission) |
   | 2025 Pirelli tyre textures of the F1 cars (`public/cars/shared/tyres/pirelli-2025-ps-*.webp`) | By **Purple Sector** ([https://www.overtake.gg/members/purple-sector.3636642/](https://www.overtake.gg/members/purple-sector.3636642/), [https://www.patreon.com/cw/PurpleSector](https://www.patreon.com/cw/PurpleSector)) (Used with permission) |
   | Full-wet Pirelli tyre tread (`public/cars/shared/tyres/pirelli-2025-wet-nuzzi.webp`) and LC25 rain-tyre water-clearing / thermal ratios (`NUZZI_RAIN_TYRE_DESIGN` in `src/lib/sim/wet-tyres.ts`) | By **Nuzzi**, from an F1 tyre pack with wet physics on OverTake (Used with permission) |
   | 2026 Pirelli tyre sidewall texture (`public/cars/shared/tyres/pirelli-2026-sidewall-cx.webp`) and F1 rain-tyre temperature / wear curves | By **Cxjovich** ([https://www.overtake.gg/members/cxjovich.4261212/](https://www.overtake.gg/members/cxjovich.4261212/)), CC BY-NC-SA 4.0 (used with permission; non-commercial, share-alike) |
@@ -374,6 +375,10 @@ Each circuit below is created by **Nukedrop** ([https://www.patreon.com/cw/nuked
 #### Lusail International Circuit (`public/tracks/lusail/`)
 
 * `"Losail 2023"` v1.4 ([https://www.overtake.gg/downloads/losail-2023.54547/](https://www.overtake.gg/downloads/losail-2023.54547/)) by **[chilenaoexiste](https://www.overtake.gg/members/chilenaoexiste.913634/)** ([PayPal](https://www.paypal.com/donate/?hosted_button_id=SR4P8Q2KYJBJ6)) (`lusail`), used with permission. Converted the same way as the Mitja Bonca circuits (`scripts/tracks/port_ac_track.py`), with its 3D modelled kerbs kept as modelled, its road's edges found from the road itself, its painted strips past the kerbs, paved run-off and the run-off fill, red paint and sponsor logo laid beside the road driven as run-off, and its marshals and pit crew omitted.
+
+#### Hokkaido SpeedWorld (`public/tracks/hokkaido/`, `public/tracks/hokkaido_east/`, `public/tracks/hokkaido_west/`)
+
+* `"Hokkaido SpeedWorld"` v1.0 by **[chilenaoexiste](https://www.overtake.gg/members/chilenaoexiste.913634/)** ([PayPal](https://www.paypal.com/donate/?hosted_button_id=SR4P8Q2KYJBJ6)) (`hokkaido`, the Grand Prix circuit, and `hokkaido_east` and `hokkaido_west`, its East and West circuits), used with permission: a fictional circuit designed by **Browners055** and built by chilenaoexiste, as the mod credits them. Converted the same way as the Mitja Bonca circuits (`scripts/tracks/port_ac_track.py`), each layout with its own kerbs, lines and timing gates, its 3D modelled kerbs kept as modelled, and its painted strips past the kerbs, its run-off fill and the kart track beside the pits driven as run-off. Its marshals and pit crew are omitted.
 
 ### Surface detail textures (`public/surface/`)
 

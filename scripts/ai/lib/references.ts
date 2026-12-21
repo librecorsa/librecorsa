@@ -64,6 +64,9 @@ const FAST_LANE: Record<string, string> = {
   speedvegas: 'assettocorsa/content/tracks/speedvegas',
   willow_springs: 'librecorsa-src/willow_springs/assettocorsa/content/tracks/willow_springs/big_willow_real',
   lusail: 'AC-Losail2023_v1.4/content/tracks/losail23',
+  hokkaido: 'AC-Hokkaido_v1.0.0/content/tracks/74_hokkaido/gp',
+  hokkaido_east: 'AC-Hokkaido_v1.0.0/content/tracks/74_hokkaido/east',
+  hokkaido_west: 'AC-Hokkaido_v1.0.0/content/tracks/74_hokkaido/west',
 };
 
 export function fastLanePath(trackId: string): string | null {

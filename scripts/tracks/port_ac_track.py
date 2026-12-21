@@ -1768,6 +1768,156 @@ AC_TRACKS = {
             'licenseUrl': 'https://www.overtake.gg/downloads/losail-2023.54547/',
         },
     },
+    'hokkaido': {
+        'folder': '74_hokkaido',
+        'layout_dir': 'gp',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (hokkaido_layout_<layout>.kn5) and sector gates
+        # (actime_<layout>.kn5)
+        'kn5_files': [
+            '74_hokkaido.kn5', 'actime_gp.kn5', 'hokkaido_walls.kn5', 'hokkaido_walls_inv.kn5', 'hokkaido_col.kn5',
+            'hokkaido_signs.kn5', 'hokkaido_layout_gp.kn5', 'hokkaido_buildings.kn5', 'hokkaido_buildings_inv.kn5',
+            'hokkaido_objects.kn5', 'startlights.kn5', 'hokkaido_digiflags.kn5', 'hokkaido_sponsors.kn5',
+            'hokkaido_trees.kn5', 'hokkaido_trees2.kn5', 'hokkaido_groove.kn5', 'hokkaido_buildings_exterior.kn5',
+            'hokkaido_buildings_ferris.kn5',
+        ],
+        'name': 'Hokkaido SpeedWorld',
+        'layout': 'Grand Prix circuit',
+        'country': 'Japan',
+        'city': 'Hokkaido',
+        # A fictional circuit: no real site, so sea level
+        'baseAltitudeM': 0,
+        'pitboxes': 40,
+        'modelledKerbs': True,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
+        # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, the East and
+        # West circuits' links (1road_s0_road_fill_0102, 1road_s2_road_fill_0102) too
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?ASTRO', 'runoff'),
+            (r'^1road_(kart_\w+|01|alt_01|fill_0101|(\d+|ta27|s0|s2)_road_fill_\d+)$', 'runoff'),
+            (r'^\d+_?WATER', 'grass'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, one banner, and
+        # the photo on the pit building's screens
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|browners_mobile|spo_assetto'
+            r'|spo_startlights|cyclon|cyclon_live)\.dds$'),
+        'description': 'Hokkaido SpeedWorld, a fictional circuit in northern Japan: the 5.4 km Grand Prix circuit, anti-clockwise, joining the East and West loops past the lake and the ferris wheel.',
+        'credit': {
+            'title': 'Hokkaido SpeedWorld',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'note': 'A fictional circuit designed by Browners055 and built by chilenaoexiste.',
+        },
+    },
+    'hokkaido_east': {
+        'folder': '74_hokkaido',
+        'layout_dir': 'east',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (hokkaido_layout_<layout>.kn5) and sector gates
+        # (actime_<layout>.kn5)
+        'kn5_files': [
+            '74_hokkaido.kn5', 'actime_east.kn5', 'hokkaido_walls.kn5', 'hokkaido_walls_inv.kn5', 'hokkaido_col.kn5',
+            'hokkaido_signs.kn5', 'hokkaido_layout_east.kn5', 'hokkaido_buildings.kn5', 'hokkaido_buildings_inv.kn5',
+            'hokkaido_objects.kn5', 'startlights.kn5', 'hokkaido_digiflags.kn5', 'hokkaido_sponsors.kn5',
+            'hokkaido_trees.kn5', 'hokkaido_trees2.kn5', 'hokkaido_groove.kn5', 'hokkaido_buildings_exterior.kn5',
+            'hokkaido_buildings_ferris.kn5',
+        ],
+        'name': 'Hokkaido SpeedWorld',
+        'layout': 'East circuit',
+        'country': 'Japan',
+        'city': 'Hokkaido',
+        # A fictional circuit: no real site, so sea level
+        'baseAltitudeM': 0,
+        'pitboxes': 40,
+        'modelledKerbs': True,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
+        # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, but for the
+        # link this circuit runs on (1road_s0_road_fill_0102)
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?ASTRO', 'runoff'),
+            (r'^1road_(kart_\w+|01|alt_01|fill_0101|(\d+|ta27|s2)_road_fill_\d+)$', 'runoff'),
+            (r'^\d+_?WATER', 'grass'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, one banner, and
+        # the photo on the pit building's screens
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|browners_mobile|spo_assetto'
+            r'|spo_startlights|cyclon|cyclon_live)\.dds$'),
+        'description': 'Hokkaido SpeedWorld, a fictional circuit in northern Japan: the 2.9 km East circuit, anti-clockwise.',
+        'credit': {
+            'title': 'Hokkaido SpeedWorld',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'note': 'A fictional circuit designed by Browners055 and built by chilenaoexiste.',
+        },
+    },
+    'hokkaido_west': {
+        'folder': '74_hokkaido',
+        'layout_dir': 'west',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (hokkaido_layout_<layout>.kn5) and sector gates
+        # (actime_<layout>.kn5)
+        'kn5_files': [
+            '74_hokkaido.kn5', 'actime_west.kn5', 'hokkaido_walls.kn5', 'hokkaido_walls_inv.kn5', 'hokkaido_col.kn5',
+            'hokkaido_signs.kn5', 'hokkaido_layout_west.kn5', 'hokkaido_buildings.kn5', 'hokkaido_buildings_inv.kn5',
+            'hokkaido_objects.kn5', 'startlights.kn5', 'hokkaido_digiflags.kn5', 'hokkaido_sponsors.kn5',
+            'hokkaido_trees.kn5', 'hokkaido_trees2.kn5', 'hokkaido_groove.kn5', 'hokkaido_buildings_exterior.kn5',
+            'hokkaido_buildings_ferris.kn5',
+        ],
+        'name': 'Hokkaido SpeedWorld',
+        'layout': 'West circuit',
+        'country': 'Japan',
+        'city': 'Hokkaido',
+        # A fictional circuit: no real site, so sea level
+        'baseAltitudeM': 0,
+        'pitboxes': 40,
+        'modelledKerbs': True,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
+        # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, but for the
+        # link this circuit runs on (1road_s2_road_fill_0102)
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?ASTRO', 'runoff'),
+            (r'^1road_(kart_\w+|01|alt_01|fill_0101|(\d+|ta27|s0)_road_fill_\d+)$', 'runoff'),
+            (r'^\d+_?WATER', 'grass'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, one banner, and
+        # the photo on the pit building's screens
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|browners_mobile|spo_assetto'
+            r'|spo_startlights|cyclon|cyclon_live)\.dds$'),
+        'description': 'Hokkaido SpeedWorld, a fictional circuit in northern Japan: the 2.5 km West circuit, anti-clockwise.',
+        'credit': {
+            'title': 'Hokkaido SpeedWorld',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'note': 'A fictional circuit designed by Browners055 and built by chilenaoexiste.',
+        },
+    },
 }
 
 
