@@ -6320,6 +6320,8 @@ export class DriveSession {
     const garageHolds = () => !prepared && warmupSettled && menuWarmupStarted && !menuWarmupSettled && inGarage();
     const startMenuWarmup = (beside = false) => {
       menuWarmupStarted = true;
+      // After the loading: under a paused drive until it goes on, or with the garage's first picture held for it
+      let late = false;
       noteLoadStep("menus: car and garage warm-up");
       // One frame later the car model has been swapped in by its own (earlier) listener
       requestAnimationFrame(() => {
@@ -6391,8 +6393,7 @@ export class DriveSession {
             prepareCarForShowroom();
             showroomGarage.place(carRig.root.position, carRig.root.quaternion);
             showroomGarage.begin(carRig.root);
-            // (after the loading: under a paused drive until it goes on, or with the garage's first picture held for it)
-            const late = warmupSettled;
+            late = warmupSettled;
             const stop = late ? () => disposed || gpuLost || drivingNow() : () => disposed || gpuLost || warmupSettled;
             const target = postFx.composer.inputBuffer;
             const probeView = reflectionProbe.filmingView();
@@ -6415,8 +6416,8 @@ export class DriveSession {
           .catch((err) => console.warn("Garage warm-up failed (its first frames will compile instead)", err))
           .finally(() => {
             if (!disposed) {
-              // A paused drive went on before it was done: the next pause, or the garage, does the rest
-              if (beside && drivingNow()) {
+              // A drive went on, or out of the garage, before it was done: the next pause, or the garage, does the rest
+              if (late && drivingNow()) {
                 menuWarmupStarted = false;
                 return;
               }
