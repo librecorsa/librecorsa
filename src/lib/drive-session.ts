@@ -190,6 +190,8 @@ import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, typ
 import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
 import { V4SimClock } from "@/lib/sim/v4-sim-clock";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
+import { padBrakePedal } from "@/lib/input/pad-brake";
+import { CarBrakeCurve } from "@/lib/input/v4-brake-map";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4PitLane } from "@/lib/v4-pit-lane";
@@ -2327,6 +2329,8 @@ export class DriveSession {
     // A trial pad-steering variant (`?padsteer=a` to `e`, input/v4-pad-steer.ts): V4 only, today's steering unless asked for
     const v4PadSteer = v4Requested ? v4PadSteerVariant(window.location.search) : null;
     if (v4PadSteer) console.info(`[sim] V4: pad steering variant ${v4PadSteer}`);
+    /** The controller's brake on the car's own curve (`padTuning.brakeCurve`), from the car and its setup alone */
+    const v4PadBrake = new CarBrakeCurve();
     const v4DrawWait = new V4DrawWait();
     const v4LatePos = new THREE.Vector3();
     const v4LateQuat = new THREE.Quaternion();
@@ -8328,7 +8332,11 @@ export class DriveSession {
       const kbTuning = settingsNow.keyboardTuning;
       const isPad = device.source === "controller";
       const gamepadThrottle = driving && !freeCamControl ? (isPad ? Math.pow(device.throttle, padTuning.throttleGamma) : device.throttle) : 0;
-      const gamepadBrake = driving && !freeCamControl ? (isPad ? Math.pow(device.brake, padTuning.brakeGamma) : device.brake) : 0;
+      // (the car's own curve only while V4 drives: its brakes are what the curve is fitted to)
+      const v4BrakeCurve = isPad && v4Play !== null && v4Play.failed === null
+        ? v4PadBrake.of(vehicleNow, v4EffectiveChassis().brakePowerPct, physics.telemetry.liveTuner?.brakeBiasPct)
+        : null;
+      const gamepadBrake = driving && !freeCamControl ? (isPad ? padBrakePedal(device.brake, padTuning, v4BrakeCurve) : device.brake) : 0;
       // Phone tilt takes its straight ahead from how the phone is held as the car is handed back, as gyro steering does.
       // While it steers a controller (device.analogSteer, straight to the rack like touch tilt), the touch overlay's own
       // tilt reads the same sensor from another zero and must not take turns with it
