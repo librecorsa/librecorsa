@@ -20,6 +20,7 @@ pub mod folderpicker;
 pub mod imports;
 pub mod jobs;
 pub mod lifetime;
+pub mod links;
 pub mod mirror;
 pub mod mods;
 pub mod motec;
