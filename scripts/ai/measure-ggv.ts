@@ -3,7 +3,7 @@
  * (a g-g-v table), on the flat test pad with the aids the AI drives with.
  *
  *   npx tsx scripts/ai/measure-ggv.ts [--car f12026-car|amg-gt3|lc26|liana|mtr-496r|zonda-c12r|ligier-jsp4|audi-r8-hit|oreca-07|vanwall-680|lc-lmdh|
- *     nissan-r33-jgtc|nissan-r32-jtcc|bmw-m1-procar|vw-scirocco-gtx|chaparral-2d|chaparral-2d-67|porsche-934-rsr|
+ *     nissan-r33-jgtc|nissan-r32-jtcc|bmw-m1-procar|vw-scirocco-gtx|lamborghini-diablo-se30-jota|chaparral-2d|chaparral-2d-67|porsche-934-rsr|
  *     copa-montana|bmw-m6-gt3|lc-gt3|mx5-gt4|aston-vantage-gte|porsche-911-rsr|ferrari-488-gte|nissan-gtr-gt1|f1-2007|ka100|cat04|all] [--out public/ai/ggv.json]
  *
  * Cornering: an ISO 4138-style slow steer ramp at each held speed, the best 1 s mean lateral g (scripts/lib/handling-
@@ -37,6 +37,7 @@ import { createFerrari488GteSim } from '../../src/lib/sim/gt3/Ferrari488GteSim';
 import { createNissanGtrGt1Sim } from '../../src/lib/sim/gt3/NissanGtrGt1Sim';
 import { createF12007Sim } from '../../src/lib/sim/f1-2007/F12007Sim';
 import { createVwSciroccoSim } from '../../src/lib/sim/road/VwSciroccoSim';
+import { createDiabloSe30JotaSim } from '../../src/lib/sim/road/DiabloSe30JotaSim';
 import { createKa100KartSim } from '../../src/lib/sim/kart/Ka100Sim';
 import { createCat04Sim } from '../../src/lib/sim/fs/Cat04Sim';
 import { createLc26Sim } from '../../src/lib/sim/f12026-car/Lc26Sim';
@@ -63,6 +64,7 @@ type CarId =
   | 'nissan-r32-jtcc'
   | 'bmw-m1-procar'
   | 'vw-scirocco-gtx'
+  | 'lamborghini-diablo-se30-jota'
   | 'chaparral-2d'
   | 'chaparral-2d-67'
   | 'porsche-934-rsr'
@@ -105,6 +107,7 @@ const makers: Record<CarId, () => SimulatorCar> = {
   'nissan-r32-jtcc': () => createNissanR32Sim(pad),
   'bmw-m1-procar': () => createBmwM1ProcarSim(pad),
   'vw-scirocco-gtx': () => createVwSciroccoSim(pad),
+  'lamborghini-diablo-se30-jota': () => createDiabloSe30JotaSim(pad),
   'chaparral-2d': () => createChaparral2dSim(pad),
   'chaparral-2d-67': () => createChaparral2d67Sim(pad),
   'porsche-934-rsr': () => createPorsche934RsrSim(pad),
