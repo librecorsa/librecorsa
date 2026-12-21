@@ -51,6 +51,7 @@ export const STORAGE_KEYS: readonly { key: string; holds: string }[] = [
   { key: "librecorsa.vf26Engine", holds: "older engine model key, read once" },
   { key: "librecorsa.syncState", holds: "when each synced value last changed, and the last account sync" },
   { key: "librecorsa.discordPresence", holds: "Discord presence turned off in the desktop app" },
+  { key: "librecorsa.discordJoinButton", holds: "the Join button on the Discord profile turned on in the desktop app" },
 ];
 
 /**
