@@ -244,6 +244,7 @@ console.log("Fuel load");
     // Their own garages began with the fuel setting
     ka100: 2.2,
     cat04: 3.7,
+    "mclaren-mp4-13": 37,
   };
   // A setup saved before the fuel setting: no fuel field at all
   const { fuelDeltaKg: _drop, ...modern } = DEFAULT_CHASSIS_SETUP;

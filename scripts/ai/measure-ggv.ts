@@ -4,7 +4,7 @@
  *
  *   npx tsx scripts/ai/measure-ggv.ts [--car f12026-car|amg-gt3|lc26|liana|mtr-496r|zonda-c12r|ligier-jsp4|audi-r8-hit|oreca-07|vanwall-680|lc-lmdh|
  *     nissan-r33-jgtc|nissan-r32-jtcc|bmw-m1-procar|vw-scirocco-gtx|chaparral-2d|chaparral-2d-67|porsche-934-rsr|
- *     copa-montana|bmw-m6-gt3|lc-gt3|mx5-gt4|aston-vantage-gte|porsche-911-rsr|ferrari-488-gte|nissan-gtr-gt1|f1-2007|ka100|cat04|all] [--out public/ai/ggv.json]
+ *     copa-montana|bmw-m6-gt3|lc-gt3|mx5-gt4|aston-vantage-gte|porsche-911-rsr|ferrari-488-gte|nissan-gtr-gt1|f1-2007|mclaren-mp4-13|ka100|cat04|all] [--out public/ai/ggv.json]
  *
  * Cornering: an ISO 4138-style slow steer ramp at each held speed, the best 1 s mean lateral g (scripts/lib/handling-
  * tests.ts). Braking: full pedal with the AI's ABS from each speed, the mean deceleration from 0.15 s to 0.5 s.
@@ -39,6 +39,7 @@ import { createF12007Sim } from '../../src/lib/sim/f1-2007/F12007Sim';
 import { createVwSciroccoSim } from '../../src/lib/sim/road/VwSciroccoSim';
 import { createKa100KartSim } from '../../src/lib/sim/kart/Ka100Sim';
 import { createCat04Sim } from '../../src/lib/sim/fs/Cat04Sim';
+import { createMcLarenMp413Sim } from '../../src/lib/sim/formula/McLarenMp413Sim';
 import { createLc26Sim } from '../../src/lib/sim/f12026-car/Lc26Sim';
 import { createLc25Sim } from '../../src/lib/sim/f12025-car/Lc25Sim';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
@@ -68,6 +69,7 @@ type CarId =
   | 'porsche-934-rsr'
   | 'copa-montana'
   | 'f1-2007'
+  | 'mclaren-mp4-13'
   | 'bmw-m6-gt3'
   | 'mx5-gt4'
   | 'aston-vantage-gte'
@@ -116,6 +118,7 @@ const makers: Record<CarId, () => SimulatorCar> = {
   'ferrari-488-gte': () => createFerrari488GteSim(pad),
   'nissan-gtr-gt1': () => createNissanGtrGt1Sim(pad),
   'f1-2007': () => createF12007Sim(pad),
+  'mclaren-mp4-13': () => createMcLarenMp413Sim(pad),
   ka100: () => createKa100KartSim(pad),
   cat04: () => createCat04Sim(pad),
 };

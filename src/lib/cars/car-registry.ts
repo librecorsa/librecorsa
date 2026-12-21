@@ -27,6 +27,7 @@ import { COPA_MONTANA_SOUND } from "@/lib/sim/stock/CopaMontanaSim";
 import { VW_SCIROCCO_SOUND } from "@/lib/sim/road/VwSciroccoSim";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "@/lib/sim/classic/Chaparral2dSim";
 import { F12007_SOUND } from "@/lib/sim/f1-2007/F12007Sim";
+import { MCLAREN_MP4_13_SOUND } from "@/lib/sim/formula/McLarenMp413Sim";
 import { CAT04_SOUND } from "@/lib/sim/fs/Cat04Sim";
 import { KA100_KART_SOUND } from "@/lib/sim/kart/Ka100Sim";
 import { NISSAN_R32_SKINS, NISSAN_R33_SKINS } from "./classic-skins";
@@ -163,6 +164,7 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "porsche-934-rsr": "modRelease",
   "copa-montana": "modRelease",
   "f1-2007": "modReleaseTeams",
+  "mclaren-mp4-13": "modRelease",
   cat04: "modRelease",
   ka100: "kart",
 };
@@ -299,6 +301,50 @@ const CIMMERIAN_ITER_F1_2007: CarCredit = {
   license: "Used with the author's permission",
   licenseUrl: CIMMERIAN_ITER_URL,
 };
+
+/**
+ * Virtua Simulazioni's cars, model, liveries, sound and physics, used with the author's permission (CREDITS.md): David
+ * Dominguez, the team's physics lead, gave it. The team's site is the source; each car's readme names everyone whose
+ * work is in it, which the car card shows with the source
+ */
+const VIRTUA_SIMULAZIONI_URL = "http://www.virtuasimulazioni.com/";
+const virtuaSimulazioni = (title: string, note: string): CarCredit => ({
+  title,
+  author: "Virtua Simulazioni",
+  url: VIRTUA_SIMULAZIONI_URL,
+  authorUrl: VIRTUA_SIMULAZIONI_URL,
+  note,
+  license: "Used with the author's permission",
+  licenseUrl: VIRTUA_SIMULAZIONI_URL,
+});
+
+/**
+ * The MP4-13's five liveries, from the mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]: the GLB's
+ * own Häkkinen car first, which changes nothing. The mod's three liveries in tobacco paint are left out, and the two
+ * small tobacco logos its no-tobacco cars kept on the engine cover are painted over in their textures
+ */
+const MCLAREN_MP4_13_SKINS: readonly CarSkin[] = [
+  { id: "1998_hakkinen_nt", name: "#8 Häkkinen 1998", swatch: ["#080818", "#888888"], files: [] },
+  { id: "1998_coulthard_nt", name: "#7 Coulthard 1998", swatch: ["#080818", "#888888"], files: ["material_001_testi_png.jpg", "paint.png"] },
+  {
+    id: "test_1998_hakkinen",
+    name: "#8 Häkkinen launch livery",
+    swatch: ["#e86808", "#984808"],
+    files: ["material_001_testi_png.jpg", "paint.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+  },
+  {
+    id: "test_1998_coulthard",
+    name: "#7 Coulthard launch livery",
+    swatch: ["#e86808", "#883808"],
+    files: ["material_001_testi_png.jpg", "paint.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+  },
+  {
+    id: "virtua_simulazioni",
+    name: "#99 Virtua Simulazioni",
+    swatch: ["#384838", "#181818"],
+    files: ["material_001_testi_png.jpg", "paint.png", "plaque.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+  },
+];
 
 /** The 496R's 20 skins, the GLB's own MTR Green first [scripts/cars/port_ac_car.py --skins-out skins.json] */
 const MTR_496R_SKINS: readonly CarSkin[] = [
@@ -678,6 +724,21 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: f12007BodyUrl("ferrari"),
     skins: F1_2007_SKINS,
     sound: F12007_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["mclaren-mp4-13"],
+    classId: "f1",
+    sub: "1998 season · 3.0 L V10 · grooved tyres",
+    badge: "MP4-13",
+    quality: "own",
+    credit: virtuaSimulazioni(
+      "McLaren MP4-13",
+      "Physics by David Dominguez, physics testing and web content by Eduard Mallorquí, sound by NeverKrash, 3D by Andrea Isgro and Jormapaappa1235, 2D by SimonTek, Rickne and Niels Tieman, textures by Garry Vale, community by Joel Rautavaraa, expert advice by Filippo Tocco."
+    ),
+    year: 1998,
+    modelUrl: "/cars/mclaren-mp4-13/model/mclaren-mp4-13.glb",
+    skins: MCLAREN_MP4_13_SKINS,
+    sound: MCLAREN_MP4_13_SOUND,
   },
   {
     ...CAR_META_BY_ID["cat04"],

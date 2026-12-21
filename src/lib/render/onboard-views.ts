@@ -77,6 +77,8 @@ const OVER_WHEEL: Readonly<Record<CarId, OverWheelView>> = {
   "copa-montana": { fromEye: [0, 0, 0.76], pitchDeg: -4, fovDeg: 58 },
   // As the other F1 cars' [est]
   "f1-2007": { fromEye: [0, -0.03, 0.18], pitchDeg: -14, fovDeg: 58 },
+  // As the other F1 cars' [est]
+  "mclaren-mp4-13": { fromEye: [0, -0.03, 0.18], pitchDeg: -14, fovDeg: 58 },
   // Just past a kart's wheel, which sits low and about 0.45 m ahead of the upright driver's eye, over the nose [est:
   // to be placed on the body once it is in]
   ka100: { fromEye: [0, -0.1, 0.55], pitchDeg: -8, fovDeg: 58 },

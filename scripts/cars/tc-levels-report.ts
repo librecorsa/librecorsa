@@ -51,6 +51,7 @@ import { createPorsche934RsrSim } from "../../src/lib/sim/classic/Porsche934RsrS
 import { createCopaMontanaSim } from "../../src/lib/sim/stock/CopaMontanaSim";
 import { createF12007Sim } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { createCat04Sim } from "../../src/lib/sim/fs/Cat04Sim";
+import { createMcLarenMp413Sim } from "../../src/lib/sim/formula/McLarenMp413Sim";
 import { createBmwM6Gt3Sim } from "../../src/lib/sim/gt3/BmwM6Gt3Sim";
 import { createMx5Gt4Sim } from "../../src/lib/sim/gt3/Mx5Gt4Sim";
 import { createAstonVantageGteSim } from "../../src/lib/sim/gt3/AstonVantageGteSim";
@@ -81,6 +82,7 @@ export const TC_CARS: Record<VehicleModelId, (t: BuiltTrackData, root?: THREE.Ob
   "oreca-07": (t, r) => createOreca07Sim(t, r),
   "vanwall-680": (t, r) => createVanwall680Sim(t, r),
   "f1-2007": (t, r) => createF12007Sim(t, r),
+  "mclaren-mp4-13": (t, r) => createMcLarenMp413Sim(t, r),
   cat04: (t, r) => createCat04Sim(t, r),
   "bmw-m1-procar": (t, r) => createBmwM1ProcarSim(t, r),
   "chaparral-2d": (t, r) => createChaparral2dSim(t, r),

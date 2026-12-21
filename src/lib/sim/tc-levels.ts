@@ -93,6 +93,8 @@ export const OLD_TC_LEVEL_ON_SCALE: Readonly<Record<VehicleModelId, readonly num
   "copa-montana": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   "f1-2007": [0, 1, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10],
   // Built on this scale: no old levels to convert
+  "mclaren-mp4-13": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  // Built on this scale: no old levels to convert
   cat04: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   "bmw-m6-gt3": [0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 6, 8],
   "mx5-gt4": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],

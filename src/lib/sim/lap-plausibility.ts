@@ -60,6 +60,8 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   lc25: 1.9,
   "f12026-car": 1.9,
   "f1-2007": 1.9,
+  // No board laps yet: an F1 car, the LC26's limit
+  "mclaren-mp4-13": 1.9,
   // No board laps yet: a light car on slicks, ≈ 1 g off the line [est]
   cat04: 1.4,
   "lc-lmdh": 1.9,

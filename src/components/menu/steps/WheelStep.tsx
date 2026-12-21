@@ -255,6 +255,7 @@ const STEER_LOCK_CLASSES = [
   { name: "Suzuki Liana", models: ["liana"] },
   { name: "VW Scirocco", models: ["vw-scirocco-gtx"] },
   { name: "CAT04", models: ["cat04"] },
+  { name: "McLaren MP4-13", models: ["mclaren-mp4-13"] },
 ] as const;
 
 
