@@ -23,6 +23,7 @@ pub mod mirror;
 pub mod mods;
 pub mod net;
 pub mod paths;
+pub mod presence;
 pub mod server;
 pub mod session;
 pub mod sidecar;
