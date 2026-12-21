@@ -515,6 +515,39 @@
     "body": "Situs lain sedang menampilkan game ini di dalam bingkai. {site} adalah satu-satunya situs resmi: mainkan di sana agar lap dan pengaturanmu tersimpan dan setirmu berfungsi.",
     "open": "Buka {site}"
   },
+  "discordActivity": {
+    "toggle": "Uji Discord",
+    "title": "Uji Discord",
+    "close": "Tutup",
+    "frame": "Bingkai Discord",
+    "frameRefused": "Ditolak: {origins}",
+    "origin": "Asal",
+    "sdk": "SDK Discord",
+    "sdkOff": "Mati",
+    "sdkStarting": "Menyambung…",
+    "sdkReady": "Siap",
+    "sdkTimeout": "Tidak ada jawaban dari Discord",
+    "sdkFailed": "Gagal: {error}",
+    "room": "Room",
+    "yes": "Ya",
+    "no": "Tidak",
+    "noAdapter": "Tidak ada adaptor",
+    "checking": "Memeriksa…",
+    "fps": "Frame per detik",
+    "physics": "Fisika",
+    "physicsNotYet": "Belum dimulai",
+    "physicsShared": "Fisika game, memori bersama",
+    "physicsMessages": "Fisika game, pesan",
+    "v4": "V4 akan memakai",
+    "blocked": "Permintaan diblokir ({count})",
+    "blockedNone": "Belum ada",
+    "blockedKind": {
+      "policy": "Kebijakan",
+      "http": "Galat",
+      "failed": "Tidak ada jawaban",
+      "socket": "Soket"
+    }
+  },
   "liveLine": {
     "online": "<n>{count}</n> online",
     "drivers": "{total, plural, other {<n>{count}</n> pembalap}}"

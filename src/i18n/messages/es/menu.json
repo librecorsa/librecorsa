@@ -515,6 +515,39 @@
     "body": "Otro sitio web está mostrando el juego dentro de un marco. {site} es el único sitio oficial: juega allí para que se guarden tus vueltas y ajustes y funcione tu volante.",
     "open": "Abrir {site}"
   },
+  "discordActivity": {
+    "toggle": "Prueba de Discord",
+    "title": "Prueba de Discord",
+    "close": "Cerrar",
+    "frame": "Marco de Discord",
+    "frameRefused": "Rechazado: {origins}",
+    "origin": "Origen",
+    "sdk": "SDK de Discord",
+    "sdkOff": "Desactivado",
+    "sdkStarting": "Conectando…",
+    "sdkReady": "Listo",
+    "sdkTimeout": "Discord no responde",
+    "sdkFailed": "Error: {error}",
+    "room": "Sala",
+    "yes": "Sí",
+    "no": "No",
+    "noAdapter": "Sin adaptador",
+    "checking": "Comprobando…",
+    "fps": "Fotogramas por segundo",
+    "physics": "Física",
+    "physicsNotYet": "Aún no ha empezado",
+    "physicsShared": "Física del juego, memoria compartida",
+    "physicsMessages": "Física del juego, mensajes",
+    "v4": "V4 usaría",
+    "blocked": "Peticiones bloqueadas ({count})",
+    "blockedNone": "Ninguna por ahora",
+    "blockedKind": {
+      "policy": "Política",
+      "http": "Error",
+      "failed": "Sin respuesta",
+      "socket": "Socket"
+    }
+  },
   "liveLine": {
     "online": "<n>{count}</n> en línea",
     "drivers": "{total, plural, one {<n>{count}</n> piloto} other {<n>{count}</n> pilotos}}"

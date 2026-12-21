@@ -515,6 +515,39 @@
     "body": "Eine andere Website zeigt das Spiel in einem Rahmen. {site} ist die einzige offizielle Seite: Spiel dort, damit deine Runden und Einstellungen gespeichert werden und dein Lenkrad funktioniert.",
     "open": "{site} öffnen"
   },
+  "discordActivity": {
+    "toggle": "Discord-Test",
+    "title": "Discord-Test",
+    "close": "Schließen",
+    "frame": "Discord-Rahmen",
+    "frameRefused": "Abgelehnt: {origins}",
+    "origin": "Herkunft",
+    "sdk": "Discord SDK",
+    "sdkOff": "Aus",
+    "sdkStarting": "Verbinde…",
+    "sdkReady": "Bereit",
+    "sdkTimeout": "Keine Antwort von Discord",
+    "sdkFailed": "Fehlgeschlagen: {error}",
+    "room": "Raum",
+    "yes": "Ja",
+    "no": "Nein",
+    "noAdapter": "Kein Adapter",
+    "checking": "Wird geprüft…",
+    "fps": "Bilder pro Sekunde",
+    "physics": "Physik",
+    "physicsNotYet": "Noch nicht gestartet",
+    "physicsShared": "Spielphysik, gemeinsamer Speicher",
+    "physicsMessages": "Spielphysik, Nachrichten",
+    "v4": "V4 würde nutzen",
+    "blocked": "Blockierte Anfragen ({count})",
+    "blockedNone": "Bisher keine",
+    "blockedKind": {
+      "policy": "Richtlinie",
+      "http": "Fehler",
+      "failed": "Keine Antwort",
+      "socket": "Socket"
+    }
+  },
   "liveLine": {
     "online": "<n>{count}</n> online",
     "drivers": "{total, plural, one {<n>{count}</n> Fahrer} other {<n>{count}</n> Fahrer}}"

@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl/react";
 import { Button } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
+import { DiscordActivity } from "@/components/discord/DiscordActivity";
 import { inForeignEmbed } from "@/lib/embed";
 import { SITE_URL } from "@/lib/site";
 
@@ -21,13 +22,18 @@ const notYet = (): Where => "pending";
 /**
  * The game, unless another site holds it in a frame: then a card sends the player to librecorsa.org instead, before
  * any of the game loads (src/lib/embed.ts says why). The game draws nothing in the static page either, so waiting for
- * the browser's answer costs no first paint.
+ * the browser's answer costs no first paint. This application's Discord Activity is not another site's frame
+ * (src/lib/discord/activity.ts), and gets its test panel beside the game (or beside the card, when its check refused).
  */
 export function OfficialSiteGate({ children }: { children: React.ReactNode }) {
   const state = useSyncExternalStore(subscribe, where, notYet);
   if (state === "pending") return null;
-  if (state === "own") return <>{children}</>;
-  return <EmbeddedNotice />;
+  return (
+    <>
+      {state === "own" ? children : <EmbeddedNotice />}
+      <DiscordActivity />
+    </>
+  );
 }
 
 const EmbeddedNotice: React.FC = () => {
