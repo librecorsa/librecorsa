@@ -685,10 +685,13 @@ impl SecondStart<'_> {
             let _ = instance::focus_process(pid);
         }
         if a.window || a.managed || !body.open {
-            println!(
-                "{}",
-                if a.links > 0 { "LibreCorsa is already running: it has the link." } else { "LibreCorsa is already running: its window is brought to the front." }
-            );
+            if a.links > 0 {
+                println!("LibreCorsa is already running: it has the link.");
+            } else if a.window && body.open {
+                println!("LibreCorsa is already running: its window is brought to the front.");
+            } else {
+                println!("LibreCorsa is already running at {}", self.play_url);
+            }
             return ExitCode::SUCCESS;
         }
         println!("LibreCorsa is already running at {}", self.play_url);
