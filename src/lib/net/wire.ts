@@ -702,6 +702,13 @@ export type ControlMessage =
   /** The host's answer to `rejoin`: where the car had got to, or no `car` when it can't come back */
   | { type: 'resume'; id: string; car?: RejoinRecord };
 
+/**
+ * The control messages a room's guest may send the other guests (passed on by the host over WebRTC, or by the room
+ * server in a room relayed by it alone). The lobby, the start, the abort, refusals and the results come from the host
+ * only: no guest ever reaches another with one
+ */
+export const GUEST_RELAYED_CONTROL: ReadonlySet<ControlMessage['type']> = new Set(['hello', 'ready', 'ping', 'pong']);
+
 /** What a car's own judging under a race director's flag found */
 export type FlagPenaltyWhy = 'fcy' | 'vsc' | 'red' | 'pass';
 

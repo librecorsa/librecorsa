@@ -5,8 +5,8 @@
  * CONTRACT FILE: the exported names and types below are what the account UI (src/components/account) builds on.
  * Keep every export and its signature.
  *
- * Nothing happens until `start()` (the play shell calls it on mount), and nothing at all without an online side,
- * while /api/config says accounts are off, or on the server. When the cloud save brings values the running game holds
+ * Nothing happens until `start()` (the play shell calls it on mount), and nothing at all without an online side, in
+ * the Discord Activity, while /api/config says accounts are off, or on the server. When the cloud save brings values the running game holds
  * in memory (settings, setups, liveries), the page reloads once to use them, and only where nothing is running that a
  * reload would cut short: the loading screen, or the title menu (never the pause menu or a session, Settings open over
  * them or not). A first sync (a join, the first-sync choice) reloads there; a sync on start does so within
@@ -24,6 +24,7 @@ import {
   type SignInIntent,
   type SignInProvider,
 } from "./api-types";
+import { discordActivity } from "../discord/activity";
 import { createAccountApi, type AccountApi } from "./account-api";
 import { AUTH_NOTICES, deviceLabelFor, readAuthReturn, type Notice } from "./account-text";
 import { RELOAD_MARK_KEY, SETTINGS_KEY } from "./save-model";
@@ -672,9 +673,14 @@ function browserStorage(name: "localStorage" | "sessionStorage"): Storage | null
   }
 }
 
-/** The browser's environment; null on the server and in a build without an online side */
+/**
+ * The browser's environment; null on the server, in a build without an online side, and in the Discord Activity: a
+ * sign-in there would leave the player on a provider's page inside Discord's frame, and the Activity's host refuses
+ * the account routes (cloudflare/api/index.ts). So accounts stay "off" in it, and nothing offers a sign-in (the
+ * settings' Account tab, the lap card's note, the boards' button); board laps go up under the device's driver key
+ */
 function browserEnv(): AccountStoreEnv | null {
-  if (typeof window === "undefined" || !onlineApiBase) return null;
+  if (typeof window === "undefined" || !onlineApiBase || discordActivity().kind === "activity") return null;
   const api = createAccountApi({ base: onlineApiBase, fetch: (url, init) => fetch(url, init) });
   const deviceLabel = () => deviceLabelFor(navigator.userAgent, { maxTouchPoints: navigator.maxTouchPoints ?? 0, storeBuild: isStoreBuild() });
   const storage = browserStorage("localStorage");

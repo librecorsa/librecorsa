@@ -27,6 +27,10 @@
  *   guest -> server  { t: "signal", data }
  *   either -> server { t: "join", peerId }                    bind game peerId to this socket
  *                    { t: "progress", race } | { t: "lap", bestLapMs, sessionId? }  report valid qualifying best lap
+ * A browser without WebRTC (the Discord Activity: Discord's frame has none) adds `&rtc=0`. A host's makes the room one
+ * this object relays alone (`serverOnly`): every car and every control message goes through it, nobody offers WebRTC,
+ * and spectators are refused ({ t: "no_watch" }). A guest without WebRTC gets into such a room only ({ t: "needs_rtc" }
+ * otherwise). When such a room's host socket closes, its guests are told ({ t: "host_left" }): no WebRTC link tells them.
  *   server -> all    { t: "relay", mode }                     how the cars go: "direct" (WebRTC, the host passing them on) or
  *                                                             "server" (past DIRECT_MAX_CARS cars: through this object); also
  *                                                             in every welcome as `relay`
@@ -59,6 +63,7 @@ import {
   sanitizePacket,
   StateInfoMemory,
   sanitizeRace,
+  GUEST_RELAYED_CONTROL,
   sortQualifyingTimes,
   withLobbyDefaults,
   type LobbySettings,
@@ -90,6 +95,15 @@ export const MAX_WATCHERS = 4;
 export const DIRECT_BACK_CARS = 6;
 /** Pings and pongs one socket may send per second in a server-relayed room (each car pings every 2 s, all answer) */
 const MAX_CLOCK_PER_S = 40;
+/**
+ * Other control messages one socket may send per second in a room this object relays alone: a guest as many as a host
+ * takes from a guest over WebRTC (multiplayer-sync.ts MAX_CONTROL_MESSAGES_PER_S); the host more (the lobby goes out
+ * again on every change, the results to everyone)
+ */
+const MAX_CONTROL_PER_S = 20;
+const MAX_HOST_CONTROL_PER_S = 60;
+/** Set while the room's host has no WebRTC: this object relays the room alone */
+const SERVER_ONLY_KEY = "serverOnly";
 const AI_ID_RE = /^bot_[A-Za-z0-9]{1,8}$/;
 type RelayMode = "direct" | "server";
 const RELAY_KEY = "relay";
@@ -220,8 +234,8 @@ function cleanPeerList(raw: unknown): string[] | null {
 export class RoomServer {
   /** Per socket: messages in the current ten-second window (in memory: starts again when the object wakes) */
   private rates = new WeakMap<ServerSocket, { windowStartMs: number; count: number }>();
-  /** Per socket: car states and clock messages in the current second (in memory) */
-  private stateRates = new WeakMap<ServerSocket, { windowStartMs: number; state: number; clock: number }>();
+  /** Per socket: car states, clock and other control messages in the current second (in memory) */
+  private stateRates = new WeakMap<ServerSocket, { windowStartMs: number; state: number; clock: number; control: number }>();
   /** Per socket: the slow fields its binary states carried (name, car), which come only every so often */
   private stateInfo = new WeakMap<ServerSocket, StateInfoMemory>();
   /** The cars' states of this tick, sent to every player in one bundle each every SERVER_RELAY_INTERVAL_MS */
@@ -230,6 +244,8 @@ export class RoomServer {
   private lastFlushMs = -Infinity;
   /** How the cars go now (also in storage, so a woken object says the same) */
   private relayMode: RelayMode | undefined;
+  /** The room is relayed by this object alone, its host having no WebRTC (also in storage) */
+  private serverOnlyCache: boolean | undefined;
   /** The room's car rule, for the states it passes on (kept with the room state) */
   private carRule: LobbySettings | undefined;
   /** Write-through caches of DO SQLite storage fields to avoid repeated storage.get() reads per message/join */
@@ -273,8 +289,9 @@ export class RoomServer {
     const v = Number(url.searchParams.get("v"));
     const key = url.searchParams.get("key") ?? "";
     const watch = role === "guest" && kind === "private" && url.searchParams.get("watch") === "1";
+    const noRtc = url.searchParams.get("rtc") === "0";
     const pair = new workers.WebSocketPair();
-    await this.connect(role, token, pair[1], kind, Number.isInteger(v) && v > 0 && v < 256 ? v : undefined, ROOM_KEY_RE.test(key) ? key : undefined, watch);
+    await this.connect(role, token, pair[1], kind, Number.isInteger(v) && v > 0 && v < 256 ? v : undefined, ROOM_KEY_RE.test(key) ? key : undefined, watch, noRtc);
     return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
   }
 
@@ -426,7 +443,10 @@ export class RoomServer {
     return merged;
   }
 
-  /** Takes a new socket into the room as its host or a guest, or tells it why not and closes it */
+  /**
+   * Takes a new socket into the room as its host or a guest, or tells it why not and closes it. `noRtc`: the browser
+   * has no WebRTC (`&rtc=0`): a host's room is then relayed by this object alone, and a guest gets into such a room only
+   */
   async connect(
     role: "host" | "guest",
     token: string,
@@ -435,6 +455,7 @@ export class RoomServer {
     proto?: number,
     key?: string,
     watch = false,
+    noRtc = false,
   ): Promise<void> {
     const refuse = (message: unknown) => {
       this.state.acceptWebSocket(server, ["refused"]);
@@ -485,9 +506,12 @@ export class RoomServer {
       }
       this.state.acceptWebSocket(server, [HOST_TAG]);
       server.serializeAttachment({ role: "host", ...(proto !== undefined ? { proto } : {}) } satisfies Attachment);
+      // A host without WebRTC: this object relays the room alone, from now until a host with WebRTC opens it again
+      await this.setServerOnly(noRtc);
       if (freshHost) await this.setRelayMode("direct", false);
-      const [relay, servers] = await Promise.all([this.updateRelayMode(), this.getIceServers()]);
-      send(server, { t: "welcome", iceServers: servers, relay, ...(key ? { locked: true } : {}) });
+      // (no connection servers for a room nobody links to over WebRTC: none are fetched)
+      const [relay, servers] = await Promise.all([this.updateRelayMode(), noRtc ? [] : this.getIceServers()]);
+      send(server, { t: "welcome", iceServers: servers, relay, ...(noRtc ? { serverOnly: true } : {}), ...(key ? { locked: true } : {}) });
       return;
     }
 
@@ -498,6 +522,11 @@ export class RoomServer {
     const guestToken = TOKEN_RE.test(token) ? token : undefined;
     // A guest the host kicked stays out while the room lasts
     if (guestToken && (await this.getBarred()).includes(guestToken)) return refuse({ t: "kicked", reason: "host_kicked" });
+    // Without WebRTC a guest can only be in a room relayed here alone; in one, nobody can watch (spectators get the
+    // cars from the host over WebRTC)
+    const serverOnly = await this.getServerOnly();
+    if (noRtc && !serverOnly) return refuse({ t: "needs_rtc" });
+    if (serverOnly && watch) return refuse({ t: "no_watch" });
     // A spectator counts against the spectators, a driver against the grid's seats
     const activeGuests = this.state.getWebSockets().filter((ws) => {
       const a = attachmentOf(ws);
@@ -562,6 +591,11 @@ export class RoomServer {
         for (const oldId of replacedIds) send(host, { t: "left", id: oldId });
       }
     }
+    if (serverOnly) {
+      const relay = await this.updateRelayMode();
+      send(server, { t: "welcome", id, iceServers: [], settings: roomState.settings, relay, serverOnly: true });
+      return;
+    }
     const [relay, servers] = await Promise.all([this.updateRelayMode(), this.getIceServers()]);
     send(server, { t: "welcome", id, iceServers: servers, settings: roomState.settings, relay });
   }
@@ -591,9 +625,22 @@ export class RoomServer {
     if (announce) this.broadcast({ t: "relay", mode });
   }
 
+  private async getServerOnly(): Promise<boolean> {
+    this.serverOnlyCache ??= (await this.state.storage.get<boolean>(SERVER_ONLY_KEY)) === true;
+    return this.serverOnlyCache;
+  }
+
+  private async setServerOnly(on: boolean): Promise<void> {
+    if ((await this.getServerOnly()) === on) return;
+    this.serverOnlyCache = on;
+    if (on) await this.state.storage.put(SERVER_ONLY_KEY, true);
+    else await this.state.storage.delete(SERVER_ONLY_KEY);
+  }
+
   /**
    * Past DIRECT_MAX_CARS cars (players and the host's AI cars) the room goes through this object, everyone told at
-   * once; back to direct at DIRECT_BACK_CARS. A host of an older game never hears of it, so its room stays direct
+   * once; back to direct at DIRECT_BACK_CARS. A host of an older game never hears of it, so its room stays direct. A
+   * room whose host has no WebRTC goes through this object whatever its size
    */
   private async updateRelayMode(gone?: ServerSocket): Promise<RelayMode> {
     const players = this.playerSockets(gone);
@@ -602,21 +649,30 @@ export class RoomServer {
     const cars = players.length + ai;
     const current = await this.getRelayMode();
     const canServe = host?.role === "host" && host.proto === PROTOCOL_VERSION;
-    const next: RelayMode = !canServe ? "direct" : cars > DIRECT_MAX_CARS ? "server" : cars <= DIRECT_BACK_CARS ? "direct" : current;
+    const next: RelayMode = (await this.getServerOnly())
+      ? "server"
+      : !canServe
+        ? "direct"
+        : cars > DIRECT_MAX_CARS
+          ? "server"
+          : cars <= DIRECT_BACK_CARS
+            ? "direct"
+            : current;
     await this.setRelayMode(next, true);
     return next;
   }
 
-  /** Counts a socket's car state or clock message against its per-second budget; false once it is flooding */
-  private withinStateRate(ws: ServerSocket, kind: "state" | "clock", host: boolean): boolean {
+  /** Counts a socket's car state, clock or other control message against its per-second budget; false once it is flooding */
+  private withinStateRate(ws: ServerSocket, kind: "state" | "clock" | "control", host: boolean): boolean {
     const now = this.now();
     let r = this.stateRates.get(ws);
     if (!r || now - r.windowStartMs >= 1000) {
-      r = { windowStartMs: now, state: 0, clock: 0 };
+      r = { windowStartMs: now, state: 0, clock: 0, control: 0 };
       this.stateRates.set(ws, r);
     }
     // The host sends its AI cars' states too
-    const cap = kind === "state" ? MAX_STATE_PACKETS_PER_S * (host ? 1 + MAX_ROOM_AI : 1) : MAX_CLOCK_PER_S;
+    const cap =
+      kind === "state" ? MAX_STATE_PACKETS_PER_S * (host ? 1 + MAX_ROOM_AI : 1) : kind === "clock" ? MAX_CLOCK_PER_S : host ? MAX_HOST_CONTROL_PER_S : MAX_CONTROL_PER_S;
     return ++r[kind] <= cap;
   }
 
@@ -684,6 +740,36 @@ export class RoomServer {
       if (other === ws) continue;
       const a = attachmentOf(other);
       if (!a || a.role === "refused" || a.peerId === undefined || (to !== undefined && a.peerId !== to)) continue;
+      try {
+        other.send(text);
+      } catch {
+        // The socket closed meanwhile
+      }
+    }
+  }
+
+  /**
+   * A control message in a room this object relays alone (its host has no WebRTC), passed on the way the host passes
+   * them on over WebRTC: a guest's goes to the host, and a hello, ready, ping or pong also to the other guests
+   * (GUEST_RELAYED_CONTROL; to `to` alone when it names one); the host's goes to the guests (to `to` alone). Each goes
+   * under the peer id its socket joined with, read again (sanitizeControl), within its socket's budget. So no guest
+   * can reach another with the lobby, a start, an abort or a refusal, or speak as anyone else
+   */
+  private relayControl(ws: ServerSocket, who: Exclude<Attachment, { role: "refused" }>, data: Record<string, unknown>): void {
+    if (who.peerId === undefined || data.from !== who.peerId) return;
+    const msg = sanitizeControl(data.ctl);
+    if (!msg) return;
+    const fromHost = who.role === "host";
+    if (!this.withinStateRate(ws, msg.type === "ping" || msg.type === "pong" ? "clock" : "control", fromHost)) return;
+    const to = typeof data.to === "string" && PEER_ID_RE.test(data.to) ? data.to : undefined;
+    const text = JSON.stringify(to ? { ctl: msg, from: who.peerId, to } : { ctl: msg, from: who.peerId });
+    const toGuests = fromHost || GUEST_RELAYED_CONTROL.has(msg.type);
+    for (const other of this.playerSockets()) {
+      if (other === ws) continue;
+      const a = attachmentOf(other);
+      if (!a || a.role === "refused" || a.peerId === undefined) continue;
+      // The host hears every guest (as over WebRTC: a sign of life, also when addressed to another guest)
+      if (a.role === "guest" && (!toGuests || (to !== undefined && a.peerId !== to))) continue;
       try {
         other.send(text);
       } catch {
@@ -798,14 +884,18 @@ export class RoomServer {
     if (typeof message !== "string" || message.length > MAX_MESSAGE_CHARS) return;
     const who = attachmentOf(ws);
     if (!who || who.role === "refused") return;
-    // A clock ping or pong (a server-relayed room's): counted on a budget of its own, as cars' states are
+    // A clock ping or pong (a server-relayed room's): counted on a budget of its own, as cars' states are. In a room
+    // relayed here alone, any control message (relayControl)
     if (message.startsWith('{"ctl"')) {
+      let parsed: unknown;
       try {
-        const parsed = JSON.parse(message);
-        if (parsed && typeof parsed === "object") this.relayClock(ws, who, parsed as Record<string, unknown>);
+        parsed = JSON.parse(message);
       } catch {
-        // Ignore a malformed message
+        return;
       }
+      if (!parsed || typeof parsed !== "object") return;
+      if (await this.getServerOnly()) this.relayControl(ws, who, parsed as Record<string, unknown>);
+      else this.relayClock(ws, who, parsed as Record<string, unknown>);
       return;
     }
     if (!this.withinRate(ws)) return;
@@ -820,7 +910,8 @@ export class RoomServer {
 
     switch (msg.t) {
       case "signal": {
-        if (typeof msg.data !== "object" || msg.data === null) return;
+        // Nobody offers WebRTC in a room relayed here alone (an older game's guest might)
+        if (typeof msg.data !== "object" || msg.data === null || (await this.getServerOnly())) return;
         if (who.role === "guest") {
           for (const host of this.state.getWebSockets(HOST_TAG)) {
             if (attachmentOf(host)?.role !== "host") continue;
@@ -1125,6 +1216,9 @@ export class RoomServer {
 
   async webSocketClose(ws: ServerSocket, code: number): Promise<void> {
     const who = attachmentOf(ws);
+    // The states of its cars not yet passed on are forgotten: one passed on after the host was told the player left
+    // would read, to the host, as the player back (a guest gone would stay in its lobby until it fell silent)
+    this.relayed.dropFrom(ws);
     if (who && who.role !== "refused") {
       const peerId = senderPeerId(who);
       const stillOwnedElsewhere = this.state.getWebSockets().some((other) => {
@@ -1140,10 +1234,21 @@ export class RoomServer {
           await this.saveRoomState(roomState);
         }
       }
+      if (who.role === "host" && (await this.getServerOnly())) {
+        // A room relayed here alone: its guests learn the host has gone only from here (a host taking its room back on
+        // a new socket has it already: then nobody is told)
+        const hostStays = this.state.getWebSockets(HOST_TAG).some((other) => other !== ws && attachmentOf(other)?.role === "host");
+        if (!hostStays) {
+          for (const guest of this.playerSockets(ws)) if (attachmentOf(guest)?.role === "guest") send(guest, { t: "host_left" });
+        }
+      }
       if (who.role === "guest") {
+        // With its peer id once no other socket holds it: a room relayed here alone has no WebRTC link whose end
+        // tells the host the guest has gone
+        const gonePeer = !stillOwnedElsewhere && who.peerId !== undefined ? { peerId: who.peerId } : {};
         for (const host of this.state.getWebSockets(HOST_TAG)) {
           if (attachmentOf(host)?.role !== "host") continue;
-          send(host, { t: "left", id: who.id });
+          send(host, { t: "left", id: who.id, ...gonePeer });
         }
       }
       await this.updateRelayMode(ws);

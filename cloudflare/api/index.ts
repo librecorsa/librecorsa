@@ -66,6 +66,7 @@ import { accountProviders, accountsOn, handleAccounts, isAccountsPath, type Acco
 import { adminClearDriverCareers, adminDeleteCareer, careerDetail, listCareers, submitCareer } from "./career-board";
 import type { AccountProvider } from "../../src/lib/account/api-types";
 import type { DurableObjectNamespace, Env, RateLimit } from "./types";
+import { ACTIVITY_SITE_HOST, DISCORD_ACTIVITY_ORIGIN } from "../activity-origin.js";
 
 export { RaceServer } from "./race";
 export { RoomServer } from "./room";
@@ -130,13 +131,15 @@ async function liveCount(ns: DurableObjectNamespace, url: URL): Promise<number |
 const APP_ORIGINS: readonly string[] = ["librecorsa://app"];
 
 /**
- * The request's Origin when it may call the API: the site itself, the App Store app, or a development origin from
- * DEV_ORIGINS
+ * The request's Origin when it may call the API: the site itself, the App Store app, the Discord Activity
+ * (DISCORD_ACTIVITY_ORIGIN, exactly: its POSTs and its /api/live and /api/rooms sockets), or a development origin from
+ * DEV_ORIGINS. The account routes refuse the Activity's origin all the same (handleApi): signing in inside Discord is
+ * not decided yet
  */
-function allowedOrigin(request: Request, url: URL, env: Env): string | null {
+export function allowedOrigin(request: Request, url: URL, env: Env): string | null {
   const origin = request.headers.get("Origin");
   if (!origin) return null;
-  if (origin === url.origin || APP_ORIGINS.includes(origin)) return origin;
+  if (origin === url.origin || APP_ORIGINS.includes(origin) || origin === DISCORD_ACTIVITY_ORIGIN) return origin;
   const extra = (env.DEV_ORIGINS ?? "").split(",").map((o) => o.trim());
   return extra.includes(origin) ? origin : null;
 }
@@ -435,7 +438,14 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   // A browser on another site gets no answer it can read, and no socket
   const foreign = request.headers.has("Origin") && origin === null;
   const path = url.pathname.replace(/\/+$/, "");
-  // Player accounts (accounts/): their own answers, preflights included (a development origin sends its cookies)
+  // Player accounts (accounts/): their own answers, preflights included (a development origin sends its cookies). None
+  // in the Discord Activity: not to its origin, and not on its host (discord.librecorsa.org, which Discord's proxy
+  // fetches for it), whatever the request says it comes from. A sign-in there would leave the player on a provider's
+  // page inside Discord's frame
+  if ((origin === DISCORD_ACTIVITY_ORIGIN || url.hostname === ACTIVITY_SITE_HOST) && isAccountsPath(path)) {
+    if (request.method === "OPTIONS") return new Response(null, { status: 403, headers: headersFor(null) });
+    return json({ ok: false, error: "No accounts in the Discord Activity" }, 403, null);
+  }
   if (!foreign && isAccountsPath(path)) {
     const answer = await handleAccounts(request, env, url, path, origin, inject.accounts);
     if (answer) return answer;
@@ -446,7 +456,11 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   const config = onlineConfig(env);
 
   if (path === "/api/config" && request.method === "GET") {
-    return new Response(JSON.stringify(config), {
+    // The Activity's host has no accounts (refused above), so it doesn't offer them either: someone who opens
+    // discord.librecorsa.org directly sees no Sign in that could only be refused. By host only, never by Origin, so a
+    // cached librecorsa.org answer is the same for every page that asks
+    const shown = url.hostname === ACTIVITY_SITE_HOST ? { ...config, accounts: false, accountProviders: [] } : config;
+    return new Response(JSON.stringify(shown), {
       status: 200,
       headers: { ...headersFor(origin, 0, 60), "Content-Type": "application/json; charset=utf-8" },
     });

@@ -125,7 +125,13 @@
   // Workers Logs: what the code logs (refused laps, errors) is kept; the log Cloudflare writes for every request is not.
   // The race servers' messages alone were tens of millions of those a day, and logs are billed by volume
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
-  "routes": [{ "pattern": "librecorsa.org", "custom_domain": true }],
+  // discord.librecorsa.org: the Discord Activity's URL mapping points here (the same build and /api, with frame headers
+  // Discord's client accepts: public/_headers, cloudflare/activity-host.js). Check the zone's DNS for that name before
+  // the deploy: the dashboard won't add a Custom Domain over a CNAME record, and Wrangler can replace an existing one
+  "routes": [
+    { "pattern": "librecorsa.org", "custom_domain": true },
+    { "pattern": "discord.librecorsa.org", "custom_domain": true }
+  ],
   "workers_dev": false,
   "preview_urls": false
 }
