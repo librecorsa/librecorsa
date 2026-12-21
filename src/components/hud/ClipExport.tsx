@@ -353,14 +353,17 @@ function ClipExportDialog({
 
   // The desktop app saves it in Documents/LibreCorsa/Replays; the browser downloads it
   const save = useCallback((file: File, url: string) => {
-    deliverFile("replays", file.name, file, () => {
+    deliverFile("replays", file.name, file, (late) => {
+      // Late (the desktop app refused it), the dialog's address may be gone with it: a new one
+      const href = late ? URL.createObjectURL(file) : url;
       const a = document.createElement("a");
-      a.href = url;
+      a.href = href;
       a.download = file.name;
       a.rel = "noopener";
       document.body.appendChild(a);
       a.click();
       a.remove();
+      if (late) setTimeout(() => URL.revokeObjectURL(href), 10_000);
     });
   }, []);
 

@@ -128,9 +128,9 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
   // The web: downloaded at once, nothing asked
   async web() {
     const calls = page("web", [], { ok: true });
-    let downloaded = 0;
-    deliverFile("setups", "setup-x.json", new Blob(["{}"]), () => downloaded++);
-    check("web: downloaded at once", downloaded === 1);
+    const lates: boolean[] = [];
+    deliverFile("setups", "setup-x.json", new Blob(["{}"]), (late) => lates.push(late));
+    check("web: downloaded at once (not late)", lates.length === 1 && lates[0] === false, JSON.stringify(lates));
     await settle();
     check("web: the launcher never asked", calls.length === 0, JSON.stringify(calls));
   },
@@ -166,9 +166,13 @@ const SCENARIOS: Record<string, () => Promise<void>> = {
     let downloaded = 0;
     const heard: string[] = [];
     onPlayerFile((e) => heard.push(e.kind));
-    deliverFile("setups", "setup-x.json", new Blob(["{}"]), () => downloaded++);
+    let late = false;
+    deliverFile("setups", "setup-x.json", new Blob(["{}"]), (l) => {
+      downloaded++;
+      late = l;
+    });
     await settle();
-    check("app refused: downloaded after all", downloaded === 1 && heard[0] === "failed", JSON.stringify({ downloaded, heard }));
+    check("app refused: downloaded after all, late", downloaded === 1 && late && heard[0] === "failed", JSON.stringify({ downloaded, late, heard }));
   },
   // Another window of the app (no session): its features don't count
   async nosession() {

@@ -28,18 +28,19 @@ const tell = (e: PlayerFileEvent) => {
 export const savesToPlayerFolders = (): boolean => desktopHasNow("save-file");
 
 /**
- * Hands a file over: into `folder` in the desktop app, else `download()` (the page's own download, run at once so the
- * press that started it still counts). When the desktop app refuses it, it is downloaded after all.
+ * Hands a file over: into `folder` in the desktop app, else `download(false)` (the page's own download, run at once so
+ * the press that started it still counts). When the desktop app refuses it, it is downloaded after all:
+ * `download(true)`, late, when an address the caller made for it may already be gone (make a new one from the blob).
  */
-export function deliverFile(folder: PlayerFolder, name: string, blob: Blob, download: () => void): void {
+export function deliverFile(folder: PlayerFolder, name: string, blob: Blob, download: (late: boolean) => void): void {
   if (!savesToPlayerFolders()) {
-    download();
+    download(false);
     return;
   }
   void saveToPlayerFolder(folder, name, blob).then(
     (file) => tell({ kind: "saved", file }),
     (err: unknown) => {
-      download();
+      download(true);
       tell({ kind: "failed", folder, name, error: err instanceof Error ? err.message : String(err) });
     },
   );
