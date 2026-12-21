@@ -487,32 +487,31 @@ impl TrackSurface {
 /// ```
 ///
 /// `newSet` fits a new set of `compound` (a slot, as [`TyreChoice`]'s), or of the car's own compound when it is left
-/// out, even when it is the compound already on the car. `repair` takes the damage off. Both are required. No fuel
-/// goes in and no battery is charged: `fuelKg` is kept for a later refuelling and refused until then.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// out, even when it is the compound already on the car. `repair` takes the damage off. Both flags are required.
+/// On V4, `fuelKg` adds fuel at service completion up to the tank limit. The battery keeps its charge.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PitService {
     pub new_set: bool,
     pub compound: Option<CompoundSlot>,
     pub repair: bool,
+    pub fuel_kg: Option<f64>,
 }
 
 impl PitService {
     /// # Errors
-    /// Not JSON, a field missing, of the wrong shape or unknown, a compound without a new set, or `fuelKg`.
+    /// Not JSON, a field missing, of the wrong shape or unknown, a compound without a new set, or a negative fuel amount.
     pub fn from_json_str(json: &str) -> Result<Self, String> {
         const WHAT: &str = "pit service";
         let o = object(json, WHAT)?;
         known(&o, WHAT, &["newSet", "compound", "repair", "fuelKg"])?;
-        if o.contains_key("fuelKg") {
-            return Err(format!("{WHAT}: fuelKg is not taken yet (no refuelling in a stop)"));
-        }
+        let fuel_kg = o.contains_key("fuelKg").then(|| at_least(&o, WHAT, "fuelKg", 0.0)).transpose()?;
         let flag = |key: &str| optional_bool(&o, WHAT, key)?.ok_or_else(|| format!("{WHAT}: {key} is not a boolean"));
         let (new_set, repair) = (flag("newSet")?, flag("repair")?);
         let compound = optional_compound(&o, WHAT)?;
         if compound.is_some() && !new_set {
             return Err(format!("{WHAT}: a compound without a new set"));
         }
-        Ok(Self { new_set, compound, repair })
+        Ok(Self { new_set, compound, repair, fuel_kg })
     }
 }
 
@@ -565,7 +564,7 @@ pub fn sim_realism_from_json(json: &str) -> Result<SimRealismFlags, String> {
 }
 
 /// `compound`, a slot by its TS name, when given.
-fn optional_compound(o: &Map<String, Value>, what: &str) -> Result<Option<CompoundSlot>, String> {
+pub(crate) fn optional_compound(o: &Map<String, Value>, what: &str) -> Result<Option<CompoundSlot>, String> {
     Ok(match o.get("compound") {
         None | Some(Value::Null) => None,
         Some(c) => Some(match c.as_str() {
@@ -591,11 +590,11 @@ pub(crate) fn known(o: &Map<String, Value>, what: &str, keys: &[&str]) -> Result
     o.keys().find(|k| !keys.contains(&k.as_str())).map_or(Ok(()), |k| Err(format!("{what}: no field {k:?}")))
 }
 
-fn num(o: &Map<String, Value>, what: &str, key: &str) -> Result<f64, String> {
+pub(crate) fn num(o: &Map<String, Value>, what: &str, key: &str) -> Result<f64, String> {
     o.get(key).and_then(Value::as_f64).filter(|x| x.is_finite()).ok_or_else(|| format!("{what}: {key} is not a number"))
 }
 
-fn at_least(o: &Map<String, Value>, what: &str, key: &str, lo: f64) -> Result<f64, String> {
+pub(crate) fn at_least(o: &Map<String, Value>, what: &str, key: &str, lo: f64) -> Result<f64, String> {
     num(o, what, key).and_then(|x| if x >= lo { Ok(x) } else { Err(format!("{what}: {key} is below {lo}")) })
 }
 
@@ -606,7 +605,7 @@ fn optional_num(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<
     }
 }
 
-fn optional_bool(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<bool>, String> {
+pub(crate) fn optional_bool(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<bool>, String> {
     match o.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),

@@ -573,3 +573,92 @@ fn a_car_let_back_to_its_line_from_wide_keeps_out_of_one_overlapping_it_on_the_i
     assert_eq!(w.incident_count(), contacts, "the cars touched");
     assert!(closest > 2.2, "car 0 came within {closest:.2} m across of the car overlapping it");
 }
+
+#[test]
+fn private_flying_lap_leaves_the_race_untouched() {
+    let mut w = stadium_world();
+    w.spawn_car(0, VEHICLE_CODE_LC26, 0.0, 0.0, 80.0, 0.0, 20.0).unwrap();
+    w.enable_ai_driver_on_line(0, 1, "{}").unwrap();
+    let inputs = core::array::from_fn(|_| lc_sim::vehicle::VehicleInputs::default());
+    w.step_500hz(&inputs);
+    let mut control = w.clone();
+    let before = w.state_sha256_hex();
+    let dry_omitted = r#"{"fuelKg":30}"#;
+    let dry_explicit = r#"{"fuelKg":30,"waterMm":0}"#;
+    let result = w.measure_lap(VEHICLE_CODE_AMG_GT3, 1, dry_explicit).unwrap();
+    println!("private AMG flying lap {result}");
+    let lap: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(&result).unwrap();
+    let dry_lap_s = lap["lapS"].as_f64().unwrap();
+    let dry_fuel = lap["fuelKgPerLap"].as_f64().unwrap();
+    assert!(dry_lap_s > 10.0);
+    assert!((0.0..30.0).contains(&dry_fuel) && dry_fuel > 0.0);
+    assert_eq!(w.measure_lap(VEHICLE_CODE_AMG_GT3, 1, dry_omitted).unwrap(), result);
+
+    for bad in [
+        "not json",
+        "[]",
+        "{}",
+        r#"{"fuelKg":0}"#,
+        r#"{"fuelKg":-1}"#,
+        r#"{"fuelKg":null}"#,
+        r#"{"fuelKg":"30"}"#,
+        r#"{"fuelKg":1e999}"#,
+        r#"{"fuelKg":30,"extra":1}"#,
+        r#"{"fuelKg":1,"waterMm":-0.1}"#,
+        r#"{"fuelKg":1,"waterMm":1e999}"#,
+        r#"{"fuelKg":0.000001}"#,
+    ] {
+        assert!(w.measure_lap(VEHICLE_CODE_AMG_GT3, 1, bad).is_err(), "{bad} should fail");
+    }
+    assert!(w.measure_lap(VEHICLE_CODE_AMG_GT3, 2, dry_explicit).is_err());
+    assert!(w.measure_lap(u32::MAX, 1, dry_explicit).is_err());
+    assert_eq!(w.state_sha256_hex(), before);
+
+    // Wet live world: omitted waterMm still measures dry and leaves live water_mm and digest untouched.
+    let mut wet_live = w.clone();
+    wet_live.set_water_mm(2.0);
+    let wet_world_before = wet_live.state_sha256_hex();
+    assert_eq!(wet_live.measure_lap(VEHICLE_CODE_AMG_GT3, 1, dry_omitted).unwrap(), result);
+    assert_eq!(wet_live.water_mm(), 2.0);
+    assert_eq!(wet_live.state_sha256_hex(), wet_world_before);
+
+    // V3 world and trackless V4 world both refuse measure_lap.
+    let mut v3 = stadium_world().with_physics_model(lc_sim::PhysicsModel::V3);
+    v3.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 80.0, 0.0, 20.0).unwrap();
+    assert!(v3.measure_lap(VEHICLE_CODE_AMG_GT3, 1, dry_omitted).is_err());
+    let no_track = SimWorld::on_flat_ground();
+    assert!(no_track.measure_lap(VEHICLE_CODE_AMG_GT3, 0, dry_omitted).is_err());
+
+    w.step_500hz(&inputs);
+    control.step_500hz(&inputs);
+    assert_eq!(w.state_sha256_hex(), control.state_sha256_hex());
+}
+
+#[test]
+fn private_flying_lap_honors_explicit_water_and_centre_line() {
+    let w = stadium_world();
+    let dry: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(&w.measure_lap(VEHICLE_CODE_AMG_GT3, 1, r#"{"fuelKg":30,"waterMm":0}"#).unwrap()).unwrap();
+    let damp: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(&w.measure_lap(VEHICLE_CODE_AMG_GT3, 1, r#"{"fuelKg":30,"waterMm":0.2}"#).unwrap()).unwrap();
+    assert!(damp["lapS"].as_f64().unwrap() > dry["lapS"].as_f64().unwrap(), "damp {damp} should be slower than dry {dry}");
+    assert!(damp["fuelKgPerLap"].as_f64().unwrap() > 0.0);
+    let centre: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(&w.measure_lap(VEHICLE_CODE_AMG_GT3, 0, r#"{"fuelKg":30}"#).unwrap()).unwrap();
+    assert!(centre["lapS"].as_f64().unwrap() > 10.0 && centre["fuelKgPerLap"].as_f64().unwrap() > 0.0);
+}
+
+#[test]
+fn private_flying_lap_clones_registered_car_and_fuel_flow() {
+    let mut w = stadium_world();
+    let base: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(&w.measure_lap(VEHICLE_CODE_AMG_GT3, 1, r#"{"fuelKg":30}"#).unwrap()).unwrap();
+    let reg_code = 9001;
+    let amg_json = lc_sim::config::builtin::builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+    let envelope = format!(
+        r#"{{"config":{amg_json},"garage":{{"fuel_default_kg":20,"fuel_min_kg":5,"fuel_max_kg":60}},"fuel":{{"fuelFlowKgS":0.06}},"carId":"custom-gt3"}}"#
+    );
+    w.register_car_config_json(reg_code, &envelope).unwrap();
+    let reg: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(&w.measure_lap(reg_code, 1, r#"{"fuelKg":30}"#).unwrap()).unwrap();
+    assert!(reg["lapS"].as_f64().unwrap() > 10.0);
+    assert!(
+        reg["fuelKgPerLap"].as_f64().unwrap() > base["fuelKgPerLap"].as_f64().unwrap() * 1.5,
+        "registered fuelFlowKgS should lift fuel burn: reg={reg}, base={base}"
+    );
+}

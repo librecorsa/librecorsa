@@ -275,6 +275,19 @@ impl VehiclePhysics {
         } else {
             road
         };
+        // Tyre slip can push the engine over the shift point while the next gear would still ask for a
+        // downshift once its hold expires. On ordinary V4 shifts, cap the reading at road rpm until
+        // either the next gear clears its downshift point or this gear reaches the downshift margin.
+        let engine_rpm = if self.model == PhysicsModel::V4
+            && !by_spin
+            && self.gear < top_gear
+            && road < sched.upshift_rpm - sched.downshift_margin_rpm
+            && self.road_rpm(self.gear + 1, None) < sched.downshift_rpm
+        {
+            js::min(engine_rpm, road)
+        } else {
+            engine_rpm
+        };
         let lower = self.road_rpm(self.gear - 1, None);
         // Every driven wheel: a four-wheel-drive car's coupled axle too
         let mut grounded = false;

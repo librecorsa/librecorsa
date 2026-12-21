@@ -243,3 +243,45 @@ fn an_ai_laps_fuel_is_the_ts_sims() {
         assert!((kg / ts.0 - 1.0).abs() <= 0.05, "{model}: {kg:.3} kg a lap against the TS lap's {:.3}", ts.0);
     }
 }
+
+#[test]
+fn field_respawn_restores_even_the_last_fraction_of_a_kilogram() {
+    let mut w = SimWorld::on_flat_ground();
+    for kg in [0.25, 0.0, 80.0] {
+        w.spawn_car(5, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        w.set_car_fuel(5, kg, true).unwrap();
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), kg.min(74.0));
+        assert!(w.cars()[0].burns_fuel);
+    }
+    for (idx, kg) in [(0, 1.0), (1, 1.0), (5, f64::NAN), (5, f64::INFINITY), (5, -1.0)] {
+        assert!(w.set_car_fuel(idx, kg, false).is_err());
+        assert_eq!(w.cars()[0].vehicle.fuel_mass_kg(), 74.0);
+        assert!(w.cars()[0].burns_fuel);
+    }
+    w.set_car_fuel(5, 1.0, false).unwrap();
+    assert!(!w.cars()[0].burns_fuel);
+}
+
+#[test]
+fn only_the_v4_field_keeps_driving_when_dry() {
+    for model in [PhysicsModel::V3, PhysicsModel::V4] {
+        for idx in [0, 5] {
+            let mut w = SimWorld::on_flat_ground().with_physics_model(model);
+            w.spawn_car(idx, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+            w.set_fuel_use(idx, true).unwrap();
+            w.cars_mut()[0].vehicle.set_fuel_mass(0.0);
+            let mut inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs::default());
+            inputs[0].throttle = 1.0;
+            for _ in 0..1500 {
+                w.step_500hz(&inputs);
+            }
+            let v = &w.cars()[0].vehicle;
+            assert_eq!(v.fuel_mass_kg(), 0.0);
+            if model == PhysicsModel::V4 && idx != 0 {
+                assert!(v.speed_ms() > 10.0);
+            } else {
+                assert!(v.speed_ms() < 0.5);
+            }
+        }
+    }
+}

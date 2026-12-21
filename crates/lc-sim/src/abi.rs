@@ -617,8 +617,13 @@ abi_struct! {
         lost_recoveries: u32 = 1168,
         /// s: car 0's time against a barrier above 2 m/s since it was spawned or placed (the TS car's `wallContactS`).
         wall_contact_s: f32 = 1172,
+        /// [`hud_track_limit_flag`] bits: per-wheel off-track (FL, FR, RL, RR) and all-four-off, latched across every
+        /// 500 Hz V4 step since the last publish.
+        track_limit_flags: u32 = 1176,
+        /// m: max inboard tread distance past the track edge per wheel (FL, FR, RL, RR) since the last publish.
+        wheel_off_edge_m: [f32; 4] = 1180,
         /// Reserved.
-        _reserved: [u8; 360] = 1176,
+        _reserved: [u8; 340] = 1196,
     }
 }
 
@@ -978,6 +983,22 @@ pub mod car_status_flag {
     pub const STUCK: u32 = 1 << 6;
     pub const PUNCTURE_ANY: u32 = 1 << 7;
     pub const IN_CONTACT: u32 = 1 << 8;
+    /// Latched per-wheel tread-edge off-track bits since the last publish (FL, FR, RL, RR).
+    pub const WHEEL_OFF_FL: u32 = 1 << 9;
+    pub const WHEEL_OFF_FR: u32 = 1 << 10;
+    pub const WHEEL_OFF_RL: u32 = 1 << 11;
+    pub const WHEEL_OFF_RR: u32 = 1 << 12;
+    /// Latched: all 4 wheels were simultaneously off-track (and not in pit lane) on any step since the last publish.
+    pub const ALL_FOUR_OFF: u32 = 1 << 13;
+}
+
+/// [`HudFrame::track_limit_flags`].
+pub mod hud_track_limit_flag {
+    pub const WHEEL_OFF_FL: u32 = 1 << 0;
+    pub const WHEEL_OFF_FR: u32 = 1 << 1;
+    pub const WHEEL_OFF_RL: u32 = 1 << 2;
+    pub const WHEEL_OFF_RR: u32 = 1 << 3;
+    pub const ALL_FOUR_OFF: u32 = 1 << 4;
 }
 
 /// `CarPoseFrame.flags`.
@@ -1125,6 +1146,10 @@ pub enum WsFrameKind {
     Flux = 4,
     /// `f32` FFB samples, oldest first.
     Ffb = 5,
+    /// One [`FieldFrame`].
+    Field = 6,
+    /// One [`FieldCommand`].
+    FieldCmd = 7,
 }
 
 impl WsFrameKind {
@@ -1137,6 +1162,8 @@ impl WsFrameKind {
             3 => Some(Self::Hud),
             4 => Some(Self::Flux),
             5 => Some(Self::Ffb),
+            6 => Some(Self::Field),
+            7 => Some(Self::FieldCmd),
             _ => None,
         }
     }
@@ -1151,6 +1178,8 @@ impl WsFrameKind {
             Self::Hud => size_of::<HudFrame>(),
             Self::Flux => size_of::<TrackSectorFluxBuffer>(),
             Self::Ffb => size_of::<f32>(),
+            Self::Field => size_of::<FieldFrame>(),
+            Self::FieldCmd => size_of::<FieldCommand>(),
         }
     }
 
@@ -1164,6 +1193,8 @@ impl WsFrameKind {
             Self::Hud => size_of::<HudFrame>(),
             Self::Flux => size_of::<TrackSectorFluxBuffer>(),
             Self::Ffb => FFB_RING_LEN * size_of::<f32>(),
+            Self::Field => size_of::<FieldFrame>(),
+            Self::FieldCmd => size_of::<FieldCommand>(),
         }
     }
 
@@ -1294,7 +1325,7 @@ mod tests {
 
     /// Pinned so any layout change is a deliberate, reviewed edit (an [`ABI_VERSION`] bump unless it only takes
     /// reserved bytes; see there). NEON-ARCH cross-checks this hash against the TS mirror.
-    const PINNED_LAYOUT_SHA256: &str = "60e5d51fa10fdb2e77bc06559287b97b41104a40d51da1049685619c5998a8c9";
+    const PINNED_LAYOUT_SHA256: &str = "34ca9719a6198fe7dde2fd7bdbbafc40e6a5a0d76599fb842ecd7722be070966";
 
     #[test]
     fn layout_fingerprint() {
@@ -1388,6 +1419,29 @@ mod tests {
             (hud_damage_flag::ENGINE_DAMAGED, 128),
             (hud_damage_flag::ENGINE_FAILED, 256),
         ];
+        let track_limit = [
+            (hud_track_limit_flag::WHEEL_OFF_FL, 1),
+            (hud_track_limit_flag::WHEEL_OFF_FR, 2),
+            (hud_track_limit_flag::WHEEL_OFF_RL, 4),
+            (hud_track_limit_flag::WHEEL_OFF_RR, 8),
+            (hud_track_limit_flag::ALL_FOUR_OFF, 16),
+        ];
+        let car_status = [
+            (car_status_flag::AI_DRIVEN, 1),
+            (car_status_flag::HELD, 2),
+            (car_status_flag::PACE_CAPPED, 4),
+            (car_status_flag::PAGE_RACECRAFT, 8),
+            (car_status_flag::RETIRED, 16),
+            (car_status_flag::TERMINAL_DAMAGE, 32),
+            (car_status_flag::STUCK, 64),
+            (car_status_flag::PUNCTURE_ANY, 128),
+            (car_status_flag::IN_CONTACT, 256),
+            (car_status_flag::WHEEL_OFF_FL, 512),
+            (car_status_flag::WHEEL_OFF_FR, 1024),
+            (car_status_flag::WHEEL_OFF_RL, 2048),
+            (car_status_flag::WHEEL_OFF_RR, 4096),
+            (car_status_flag::ALL_FOUR_OFF, 8192),
+        ];
         let aero_queue = [
             (aero_queue_flag::ZONE, 1),
             (aero_queue_flag::AVAILABLE, 2),
@@ -1408,7 +1462,7 @@ mod tests {
             (backend_mode::WASM_MT, 2),
             (backend_mode::NATIVE_SIDECAR, 3),
         ];
-        for table in [&input[..], &pose, &hud, &damage, &aero_queue, &radar, &backend] {
+        for table in [&input[..], &pose, &hud, &damage, &track_limit, &car_status, &aero_queue, &radar, &backend] {
             for &(got, want) in table {
                 assert_eq!(got, want);
             }
@@ -1498,15 +1552,34 @@ mod tests {
             (WsFrameKind::Hud, 1536, 1536),
             (WsFrameKind::Flux, 2112, 2112),
             (WsFrameKind::Ffb, 4, 1024),
+            (WsFrameKind::Field, 1216, 1216),
+            (WsFrameKind::FieldCmd, 192, 192),
         ];
         for (k, stride, max) in kinds {
             assert_eq!((k.payload_stride(), k.payload_max()), (stride, max), "{k:?}");
             assert_eq!(WsFrameKind::from_u8(k as u8), Some(k));
         }
+        // Field and FieldCmd round-trip at their exact sizes.
+        let mut field_out = vec![0u8; WS_FRAME_HEADER_BYTES + FieldFrame::SIZE];
+        let field_payload = vec![0xA5u8; FieldFrame::SIZE];
+        assert_eq!(encode_ws_frame(&mut field_out, WsFrameKind::Field, 42, &field_payload), Ok(WS_FRAME_HEADER_BYTES + FieldFrame::SIZE));
+        assert_eq!(
+            decode_ws_frame(&field_out),
+            Ok(WsFrameHeader { kind: WsFrameKind::Field, seq: 42, payload_len: 1216, payload_offset: 16 })
+        );
+        let mut cmd_out = vec![0u8; WS_FRAME_HEADER_BYTES + FieldCommand::SIZE];
+        let cmd_payload = vec![0x5Au8; FieldCommand::SIZE];
+        assert_eq!(encode_ws_frame(&mut cmd_out, WsFrameKind::FieldCmd, 99, &cmd_payload), Ok(WS_FRAME_HEADER_BYTES + FieldCommand::SIZE));
+        assert_eq!(
+            decode_ws_frame(&cmd_out),
+            Ok(WsFrameHeader { kind: WsFrameKind::FieldCmd, seq: 99, payload_len: 192, payload_offset: 16 })
+        );
         // A zero-length payload is valid, as in abi.ts.
         let mut out = [0u8; 16];
         assert_eq!(encode_ws_frame(&mut out, WsFrameKind::Input, 1, &[]), Ok(16));
         assert_eq!(decode_ws_frame(&out).unwrap().payload_len, 0);
+        // Layout fingerprint stays unchanged.
+        assert_eq!(hex(&layout_fingerprint_sha256()), PINNED_LAYOUT_SHA256);
     }
 
     #[test]
@@ -1523,7 +1596,7 @@ mod tests {
         assert_eq!(decode_ws_frame(&with(5, 1)), Err(WsFrameError::BadAbiVersion(258)));
         assert_eq!(decode_ws_frame(&with(7, 2)), Err(WsFrameError::BadFrameVersion(2)));
         assert_eq!(decode_ws_frame(&with(6, 0)), Err(WsFrameError::UnknownKind(0)));
-        assert_eq!(decode_ws_frame(&with(6, 6)), Err(WsFrameError::UnknownKind(6)));
+        assert_eq!(decode_ws_frame(&with(6, 8)), Err(WsFrameError::UnknownKind(8)));
         // Frame version is checked before kind, as in decodeWsFrame.
         let mut m = with(6, 9);
         m[7] = 0;

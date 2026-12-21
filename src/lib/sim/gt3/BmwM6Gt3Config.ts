@@ -983,6 +983,15 @@ export const BMW_M6_GT3_CONFIG = {
     ],
     garageDiscTempC: 35,
     discStartTempC: 195,
+    // AP Racing's calipers on BMW Motorsport's M6 GT3 brake kits (rear CP6480-2S7L / -3S7L [spec AP Motorsport's
+    // M6 GT3 rear brake kit]). The rear CP6480 suits a Ø355 × 32 mm iron disc [spec AP Racing 2019 caliper catalogue,
+    // CP6480]. The front caliper and pad are the M4 GT4's, on a 390 mm disc [spec BimmerWorld's F8x brake parts
+    // guide]; AP's iron disc for that pad (CP6276 / CP6277) is Ø390 × 35.6 mm [spec AP Racing 2019 caliper
+    // catalogue, CP6277]
+    discGeometry: {
+      front: { diameterMm: 390, thicknessMm: 35.6, vented: true },
+      rear: { diameterMm: 355, thicknessMm: 32, vented: true },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

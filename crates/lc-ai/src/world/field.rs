@@ -216,7 +216,7 @@ fn driver_config(o: &Map<String, Value>, what: &str, mut cfg: AiDriverConfig) ->
 }
 
 impl SimWorld {
-    fn slot_index(&self, car_idx: usize) -> Result<usize, WorldError> {
+    pub(super) fn slot_index(&self, car_idx: usize) -> Result<usize, WorldError> {
         let idx = grid_place(car_idx)?;
         self.slots.iter().position(|s| usize::from(s.car_index) == idx).ok_or(WorldError::CarIndex(u32::try_from(car_idx).unwrap_or(u32::MAX)))
     }
@@ -286,6 +286,90 @@ impl SimWorld {
         Ok(())
     }
 
+    /// One flying lap at the page's race fuel pace. The private field shares the road and plans but has
+    /// its own car, clock, wake and track evolution. The out lap warms the car before the first crossing.
+    /// `waterMm` defaults to `0` (dry) when omitted so wet live sessions do not bias slick-tyre fuel estimates.
+    ///
+    /// # Errors
+    /// Requires V4, a track, a known car and line, and `{fuelKg, waterMm?}`. An incomplete or fuel-starved
+    /// lap cannot supply a consumption estimate.
+    pub fn measure_lap(&self, vehicle_code: u32, line_id: u32, json: &str) -> Result<String, String> {
+        const WHAT: &str = "measure lap";
+        if self.physics_model != lc_sim::PhysicsModel::V4 {
+            return Err("measure lap requires V4".into());
+        }
+        let o = object(json, WHAT)?;
+        known(&o, WHAT, &["fuelKg", "waterMm"])?;
+        let kg = optional(&o, WHAT, "fuelKg")?.filter(|&x| x > 0.0).ok_or("measure lap needs a positive fuel load")?;
+        let water = optional(&o, WHAT, "waterMm")?.unwrap_or(0.0);
+        if water < 0.0 {
+            return Err("measure lap: negative water depth".into());
+        }
+        let track = self.ai_track().ok_or("measure lap: no AI track")?;
+        let s = 30.0_f64.min(track.length_m * 0.25);
+        let line = self.field_lines.lines.get(line_id as usize).and_then(Option::as_ref);
+        let n = match (line_id, line) {
+            (0, _) => 0.0,
+            (_, Some(line)) => crate::spline::sample_grid(line, s, track.ds),
+            _ => return Err(format!("measure lap: line {line_id} is not loaded")),
+        };
+        let (x, y, z) = track.world_pos(s, n);
+        let mut w = Self::on_flat_ground();
+        w.physics_model = self.physics_model;
+        w.all_full_2khz = self.all_full_2khz;
+        w.ground = self.ground.clone();
+        w.walls.clone_from(&self.walls);
+        w.configs.clone_from(&self.configs);
+        w.car_ids.clone_from(&self.car_ids);
+        w.fuel_flows.clone_from(&self.fuel_flows);
+        w.circuit.clone_from(&self.circuit);
+        w.air_density = self.air_density;
+        w.wind_xz = self.wind_xz;
+        w.sky = self.sky;
+        w.realism = self.realism;
+        w.wet_severity = self.wet_severity;
+        w.track_surface = self.track_surface;
+        w.track_evolution.clone_from(&self.track_evolution);
+        w.full_grip_held = self.full_grip_held;
+        w.set_water_mm(water);
+        w.load_ai_track(track.clone());
+        w.field_lines.clone_from(&self.field_lines);
+        w.spawn_car(1, vehicle_code, x, y, z, track.heading_rad(s), 20.0).map_err(|e| e.to_string())?;
+        w.set_car_fuel(1, kg, true)?;
+        w.enable_ai_driver_on_line(1, line_id, r#"{"skill":1.03}"#)?;
+        let inputs = core::array::from_fn(|_| VehicleInputs::default());
+        let mut start_kg = None;
+        let mut prev = f64::NAN;
+        let mut progress = 0.0;
+        // Bound the synchronous worker call, including the out lap, even if the car gets stuck.
+        for _ in 0..600_000 {
+            w.step_500hz(&inputs);
+            let car = &w.slots[0];
+            let fuel = car.vehicle.fuel_mass_kg();
+            if car.retired || car.recoveries != 0 || fuel <= 0.0 {
+                return Err("measure lap: car retired, recovered or ran dry".into());
+            }
+            let p = car.road.s_m / track.length_m;
+            if start_kg.is_some() {
+                progress += crate::energy_rules::forward_step(prev, p);
+            }
+            if crate::energy_rules::crossed_forward(prev, p, 0.0) {
+                if let Some(start) = start_kg {
+                    let used: f64 = start - fuel;
+                    let lap = car.lap.last_s;
+                    // A reverse crossing followed by a forward one doesn't complete a lap.
+                    if progress.round() != 1.0 || !lap.is_finite() || lap <= 0.0 || !used.is_finite() || used < 0.0 {
+                        return Err("measure lap: invalid flying lap".into());
+                    }
+                    return Ok(format!(r#"{{"lapS":{lap},"fuelKgPerLap":{used}}}"#));
+                }
+                start_kg = Some(fuel);
+            }
+            prev = p;
+        }
+        Err("measure lap: no flying lap within 1200 seconds".into())
+    }
+
     /// Changes grid place `car_idx`'s autonomous driver live: `json` is `{skill?, aggression?, lineOffsetM?, lookS?}`
     /// (held to [`AiDriverConfig::clamped`]); its plan stays.
     ///
@@ -309,6 +393,10 @@ impl SimWorld {
     pub fn disable_ai_driver(&mut self, car_idx: usize) -> Result<(), WorldError> {
         let k = self.slot_index(car_idx)?;
         let slot = &mut self.slots[k];
+        if slot.pit.in_pit_lane() {
+            slot.pit_limiter = false;
+        }
+        slot.pit.clear();
         if slot.driver.take().is_none() {
             return Ok(());
         }
@@ -364,6 +452,11 @@ impl SimWorld {
         slot.wall_hit = None;
         slot.wall_contact_s = 0.0;
         slot.lap.forget_place();
+        slot.track_limits = super::TrackLimitLatch::default();
+        if slot.pit.in_pit_lane() {
+            slot.pit_limiter = false;
+        }
+        slot.pit.clear();
         slot.watch = FieldWatch::default();
         if let Some(f) = self.ai.as_deref_mut() {
             f.hinted[k] = false;
@@ -390,6 +483,11 @@ impl SimWorld {
         slot.field.withdrawn = true;
         slot.retired = true;
         slot.contact = false;
+        slot.track_limits = super::TrackLimitLatch::default();
+        if slot.pit.in_pit_lane() {
+            slot.pit_limiter = false;
+        }
+        slot.pit.clear();
         if let Some(c) = slot.control.as_mut() {
             c.retire();
         }
@@ -484,6 +582,9 @@ impl SimWorld {
     pub(super) fn step_field(&mut self) {
         let steps = self.steps;
         let v4 = self.physics_model == lc_sim::PhysicsModel::V4;
+        // A multi-car grid keeps its lane geometry even if a rival withdraws mid-pass.
+        // A single slot only merges from its spawn position and needs no passing margin.
+        let multi_car_grid = self.slots.len() > 1;
         for slot in &mut self.slots {
             let f = &mut slot.field;
             if f.release_at.is_some_and(|at| steps >= at) {
@@ -504,6 +605,7 @@ impl SimWorld {
             if let Some(d) = slot.driver.as_mut() {
                 d.line_bias_m = f.bias_now_m;
                 d.own_traffic = !f.page_driven;
+                d.plans_passing_lanes = v4 && multi_car_grid && d.own_traffic;
                 d.fences_page_racecraft = v4;
                 d.gives_up_closed_passes = v4;
                 d.follows_into_its_lane = v4;
@@ -603,6 +705,7 @@ impl SimWorld {
                 (crate::js::clamp(worst, 0.0, 1.0) * 255.0 + 0.5) as u8
             });
             e.tyre_compound = self.tyres[i].compound.map_or(255, |c| c as u8);
+            e.pit_state = slot.pit.state as u8;
             e.laps = u16::try_from(slot.lap.laps).unwrap_or(u16::MAX);
             e.last_lap_s = slot.lap.last_s as f32;
             e.best_lap_s = slot.lap.best_s as f32;
@@ -615,9 +718,9 @@ impl SimWorld {
                 (slot.driver.is_some() && slot.field.page_driven, car_status_flag::PAGE_RACECRAFT),
                 (slot.retired, car_status_flag::RETIRED),
                 (d.terminal, car_status_flag::TERMINAL_DAMAGE),
-                // Not a car standing because it was told to: held, retired or capped to a stop
+                // Not a car standing because it was told to: held, retired, capped to a stop, or in the pit lane/box
                 (
-                    slot.watch.stuck && slot.field.hold == HoldMode::Free && !slot.retired && slot.field.cap_ms > 0.0,
+                    slot.watch.stuck && slot.field.hold == HoldMode::Free && !slot.retired && slot.field.cap_ms > 0.0 && !slot.pit.in_pit_lane(),
                     car_status_flag::STUCK,
                 ),
                 (d.punctured.iter().any(|&p| p), car_status_flag::PUNCTURE_ANY),
@@ -625,6 +728,24 @@ impl SimWorld {
             ] {
                 if on {
                     flags |= b;
+                }
+            }
+            if v.model == lc_sim::PhysicsModel::V4 {
+                let m = slot.track_limits.wheel_off_mask;
+                if m & (1 << 0) != 0 {
+                    flags |= car_status_flag::WHEEL_OFF_FL;
+                }
+                if m & (1 << 1) != 0 {
+                    flags |= car_status_flag::WHEEL_OFF_FR;
+                }
+                if m & (1 << 2) != 0 {
+                    flags |= car_status_flag::WHEEL_OFF_RL;
+                }
+                if m & (1 << 3) != 0 {
+                    flags |= car_status_flag::WHEEL_OFF_RR;
+                }
+                if slot.track_limits.all_four_off {
+                    flags |= car_status_flag::ALL_FOUR_OFF;
                 }
             }
             e.flags = flags;
