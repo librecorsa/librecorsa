@@ -202,7 +202,7 @@ People whose pull requests are in the game (the list the home page's About secti
 ### Porsche 911 RSR Manthey EMA "Grello" livery (`public/cars/porsche-911-rsr/skins/manthey_grello/`)
 
 * **2023 #911 Manthey EMA Grello** (`manthey_grello`): the 24h Nürburgring 2023 #911 car from `"Manthey EMA 992 GT3 R Grello"` v1.5 by **ozim06** ([https://www.overtake.gg/members/ozim06.1814324/](https://www.overtake.gg/members/ozim06.1814324/), support them at [https://paypal.me/ozim06](https://paypal.me/ozim06)), a livery set made for a Porsche 911 GT3 R (992).
-* **Changes for the simulator**: the set's decals and sponsors layers redrawn onto the 911 RSR's own paint texture, following the body's surface from one car to the other, with the 992's carbon trims, vents and arch liners left out and the rear-deck lettering turned to read from behind. The design stays its creator's; its sponsor and team logos are their owners' trademarks.
+* **Changes for the simulator**: the set's decals and sponsors layers redrawn onto the 911 RSR's own paint texture (`scripts/cars/livery-redraw/redraw_porsche_911_rsr.py`), following the body's surface from one car to the other, with the 992's carbon trims, vents and arch liners left out and the rear-deck lettering turned to read from behind. The design stays its creator's; its sponsor and team logos are their owners' trademarks.
 
 ### Ferrari 488 GTE Evo (`public/cars/ferrari-488-gte/`, `src/lib/sim/gt3/Ferrari488Gte*.ts`)
 
