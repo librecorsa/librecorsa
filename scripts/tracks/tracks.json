@@ -727,5 +727,56 @@
       "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
       "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
     }
+  },
+  "korea": {
+    "folder": "korea23",
+    "name": "Korea International Circuit",
+    "layout": "Grand Prix circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "baseAltitudeM": 2,
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    }
+  },
+  "korea_national": {
+    "folder": "korea23",
+    "name": "Korea International Circuit",
+    "layout": "National circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "baseAltitudeM": 2,
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    }
+  },
+  "korea_short": {
+    "folder": "korea23",
+    "name": "Korea International Circuit",
+    "layout": "Short Grand Prix circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "baseAltitudeM": 2,
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    }
   }
 }

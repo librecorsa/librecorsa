@@ -1017,5 +1017,68 @@
       "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
     },
     "quality": "sim"
+  },
+  {
+    "id": "korea",
+    "name": "Korea International Circuit",
+    "layout": "Grand Prix circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "lengthM": 5611.65,
+    "turns": 17,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/korea/track_data.json",
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "korea_national",
+    "name": "Korea International Circuit",
+    "layout": "National circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "lengthM": 3071.83,
+    "turns": 10,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/korea_national/track_data.json",
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "korea_short",
+    "name": "Korea International Circuit",
+    "layout": "Short Grand Prix circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "lengthM": 3313.73,
+    "turns": 12,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/korea_short/track_data.json",
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    },
+    "quality": "sim"
   }
 ]

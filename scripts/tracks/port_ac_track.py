@@ -77,6 +77,16 @@ PHYS_COLOURS = {
 # Silverstone. scripts/tracks/strip-track-props.mjs takes the same props out of built GLBs.
 SPIELBERG_AC_TEXTURES = r'^(ac_crew|misc|misc1|misc_silver_2|commissario_NEW|DRIVER_Suit2|driver_face|props_pitlane)\.dds$'
 
+# Korea's track edge past the ends of two kerbs (Turn 1 and the Turn 4 hairpin) is a line painted on wider asphalt
+KOREA_PAINTED_EDGES = (
+    ((966.5, 599.9), (974.9, 602.8), (982.9, 605.7), (986.5, 607.1),
+     (989.0, 608.5), (992.5, 609.4), (996.6, 610.2), (1000.7, 610.7), (1004.7, 610.7), (1007.9, 610.5),
+     (1010.8, 609.7), (1013.5, 608.4), (1016.3, 606.5), (1018.5, 604.3), (1020.5, 601.3)),
+    ((827.6, -340.9), (834.8, -341.2), (842.0, -341.5), (847.2, -341.7),
+     (851.6, -341.7), (855.6, -342.2), (860.3, -343.2), (866.2, -344.6), (871.1, -347.1), (874.4, -349.8),
+     (877.5, -353.3), (879.6, -356.7), (881.2, -360.8), (883.0, -366.6), (883.6, -370.7)),
+)
+
 AC_TRACKS = {
     'chang': {
         'folder': 'chang',
@@ -1767,6 +1777,186 @@ AC_TRACKS = {
             'short': None,
             'license': 'Used with permission',
             'licenseUrl': 'https://www.overtake.gg/downloads/losail-2023.54547/',
+        },
+    },
+    'korea': {
+        'folder': 'korea23',
+        'layout_dir': 'gp',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (korea_<layout>.kn5: the layout's kerbs, lines
+        # and barriers) and sector gates (actime_<layout>.kn5)
+        'kn5_files': [
+            'korea23.kn5', 'korea_walls.kn5', 'korea_wallsinv.kn5', 'korea_buildings.kn5', 'korea_buildingsinv.kn5',
+            'korea_col.kn5', 'korea_trees.kn5', 'korea_objects.kn5', 'korea_groove.kn5', 'korea_digiflags.kn5',
+            'startlights.kn5', 'actime_gp.kn5', 'korea_gp.kn5', 'korea_people.kn5', 'korea_peopleinv.kn5',
+        ],
+        'name': 'Korea International Circuit',
+        'layout': 'Grand Prix circuit',
+        'country': 'South Korea',
+        'city': 'Yeongam',
+        'baseAltitudeM': 2,
+        'pitboxes': 32,
+        'modelledKerbs': True,
+        # Its tallest kerbs stand just over 20 cm over the ground behind them, past what a modelled kerb may: their tops
+        # are eased down (the tallest to about 16 cm)
+        'kerbMaxRiseM': 0.25,
+        # Its AI lanes' side distances put the road at 8.5-9.5 m through Turn 1, where it is 17 m: the road's own width
+        # and middle are the start the edges are found from
+        'laneSidesFromRoad': True,
+        # ... as far as a kerb: past some of its kerbs the same asphalt carries on (the pit exit road past Turn 1)
+        'laneSidesStopAtKerbs': True,
+        'roadCutLines': KOREA_PAINTED_EDGES,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROLD (the first asphalt) and RNEW (the resurfaced stretches) are road, CARPET is the green
+        # painted strip past the kerbs and ROFF the paved run-off. ROLD and RNEW share one section of the file, so the
+        # shared names don't find ROLD. The file counts its ROLDOFF pieces as track too, but they are the turf past the
+        # kerbs, and some ROLD pieces lie beyond the road's edge (the run-off's asphalt out to 39 m, green paint and a
+        # sponsor logo): run-off. One of them (1rold_25) is the Short circuit's link, run-off to the other layouts
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROLDOFF', 'runoff'),
+            ('^1rold_(01_2|03_2|25|262|ff_34|46|54|55|57_2|58_2|60_2)$', 'runoff'),
+            (r'^\d+_?ROLD', 'road'),
+            (r'^\d+_?RNEW', 'road'),
+            (r'^\d+_?CARPET', 'runoff'),
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, the pit entry
+        # and exit lights (their housings, and the lamps by name), and the curved roof over the tent by the paddock
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|kor_building_curvedroof_a_d'
+            r'|lg_pit_exit_light_a_01_d|core_start_lights_a_01_d)\.dds$'),
+        'hideNodes': r'^pitlight(in|out)_SUB\d+$',
+        'description': 'Korea International Circuit at Yeongam, South Korea: the 5.6 km Grand Prix circuit, a 1.2 km back straight into a tight hairpin, then a long run of slow and medium-speed corners round the lake, raced anti-clockwise. Home of the Korean Grand Prix from 2010 to 2013.',
+        'credit': {
+            'title': 'Korea 2024',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+        },
+    },
+    'korea_national': {
+        'folder': 'korea23',
+        'layout_dir': 'nat',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (korea_<layout>.kn5: the layout's kerbs, lines
+        # and barriers) and sector gates (actime_<layout>.kn5)
+        'kn5_files': [
+            'korea23.kn5', 'korea_walls.kn5', 'korea_wallsinv.kn5', 'korea_buildings.kn5', 'korea_buildingsinv.kn5',
+            'korea_col.kn5', 'korea_trees.kn5', 'korea_objects.kn5', 'korea_groove.kn5', 'korea_digiflags.kn5',
+            'startlights.kn5', 'actime_nat.kn5', 'korea_nat.kn5',
+        ],
+        'name': 'Korea International Circuit',
+        'layout': 'National circuit',
+        'country': 'South Korea',
+        'city': 'Yeongam',
+        'baseAltitudeM': 2,
+        'pitboxes': 32,
+        'modelledKerbs': True,
+        # Its tallest kerbs stand just over 20 cm over the ground behind them, past what a modelled kerb may: their tops
+        # are eased down (the tallest to about 16 cm)
+        'kerbMaxRiseM': 0.25,
+        # Its AI lanes' side distances put the road at 8.5-9.5 m through Turn 1, where it is 17 m: the road's own width
+        # and middle are the start the edges are found from
+        'laneSidesFromRoad': True,
+        # ... as far as a kerb: past some of its kerbs the same asphalt carries on (the pit exit road past Turn 1)
+        'laneSidesStopAtKerbs': True,
+        'roadCutLines': KOREA_PAINTED_EDGES,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROLD (the first asphalt) and RNEW (the resurfaced stretches) are road, CARPET is the green
+        # painted strip past the kerbs and ROFF the paved run-off. ROLD and RNEW share one section of the file, so the
+        # shared names don't find ROLD. The file counts its ROLDOFF pieces as track too, but they are the turf past the
+        # kerbs, and some ROLD pieces lie beyond the road's edge (the run-off's asphalt out to 39 m, green paint and a
+        # sponsor logo): run-off. One of them (1rold_25) is the Short circuit's link, run-off to the other layouts
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROLDOFF', 'runoff'),
+            ('^1rold_(01_2|03_2|25|262|ff_34|46|54|55|57_2|58_2|60_2)$', 'runoff'),
+            (r'^\d+_?ROLD', 'road'),
+            (r'^\d+_?RNEW', 'road'),
+            (r'^\d+_?CARPET', 'runoff'),
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, the pit entry
+        # and exit lights (their housings, and the lamps by name), and the curved roof over the tent by the paddock
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|kor_building_curvedroof_a_d'
+            r'|lg_pit_exit_light_a_01_d|core_start_lights_a_01_d)\.dds$'),
+        'hideNodes': r'^pitlight(in|out)_SUB\d+$',
+        'description': "Korea International Circuit at Yeongam, South Korea: the 3.0 km National circuit, the Grand Prix circuit's twisty second half closed into a lap of its own by a link across the infield.",
+        'credit': {
+            'title': 'Korea 2024',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+        },
+    },
+    'korea_short': {
+        'folder': 'korea23',
+        'layout_dir': 'short',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (korea_<layout>.kn5: the layout's kerbs, lines
+        # and barriers) and sector gates (actime_<layout>.kn5)
+        'kn5_files': [
+            'korea23.kn5', 'korea_walls.kn5', 'korea_wallsinv.kn5', 'korea_buildings.kn5', 'korea_buildingsinv.kn5',
+            'korea_col.kn5', 'korea_trees.kn5', 'korea_objects.kn5', 'korea_groove.kn5', 'korea_digiflags.kn5',
+            'startlights.kn5', 'actime_short.kn5', 'korea_short.kn5', 'korea_people.kn5', 'korea_peopleinv.kn5',
+        ],
+        'name': 'Korea International Circuit',
+        'layout': 'Short Grand Prix circuit',
+        'country': 'South Korea',
+        'city': 'Yeongam',
+        'baseAltitudeM': 2,
+        'pitboxes': 32,
+        'modelledKerbs': True,
+        # Its tallest kerbs stand just over 20 cm over the ground behind them, past what a modelled kerb may: their tops
+        # are eased down (the tallest to about 16 cm)
+        'kerbMaxRiseM': 0.25,
+        # Its AI lanes' side distances put the road at 8.5-9.5 m through Turn 1, where it is 17 m: the road's own width
+        # and middle are the start the edges are found from
+        'laneSidesFromRoad': True,
+        # ... as far as a kerb: past some of its kerbs the same asphalt carries on (the pit exit road past Turn 1)
+        'laneSidesStopAtKerbs': True,
+        'roadCutLines': KOREA_PAINTED_EDGES,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROLD (the first asphalt) and RNEW (the resurfaced stretches) are road, CARPET is the green
+        # painted strip past the kerbs and ROFF the paved run-off. ROLD and RNEW share one section of the file, so the
+        # shared names don't find ROLD. The file counts its ROLDOFF pieces as track too, but they are the turf past the
+        # kerbs, and some ROLD pieces lie beyond the road's edge (the run-off's asphalt out to 39 m, green paint and a
+        # sponsor logo): run-off. One of them (1rold_25) is the Short circuit's link, run-off to the other layouts
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROLDOFF', 'runoff'),
+            ('^1rold_(01_2|03_2|262|ff_34|46|54|55|57_2|58_2|60_2)$', 'runoff'),
+            (r'^\d+_?ROLD', 'road'),
+            (r'^\d+_?RNEW', 'road'),
+            (r'^\d+_?CARPET', 'runoff'),
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, the pit entry
+        # and exit lights (their housings, and the lamps by name), and the curved roof over the tent by the paddock
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|kor_building_curvedroof_a_d'
+            r'|lg_pit_exit_light_a_01_d|core_start_lights_a_01_d)\.dds$'),
+        'hideNodes': r'^pitlight(in|out)_SUB\d+$',
+        'description': "Korea International Circuit at Yeongam, South Korea: the 3.3 km Short Grand Prix circuit, the opening hairpin and back straight cut short by a link to the lap's second half.",
+        'credit': {
+            'title': 'Korea 2024',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/downloads/korea-2024.61197/',
         },
     },
     'hokkaido': {
