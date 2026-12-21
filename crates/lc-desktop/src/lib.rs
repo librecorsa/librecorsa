@@ -31,6 +31,7 @@ pub mod steamvdf;
 pub mod toolchain;
 pub mod update;
 pub mod wheel;
+pub mod window;
 
 /// The crate's name.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
