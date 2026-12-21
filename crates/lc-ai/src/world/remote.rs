@@ -4,17 +4,18 @@
 //! predictions of where their packets put them. The page hands them in once a frame ([`SimWorld::set_remote_cars`]),
 //! latched at the start of the next step batch as the field command is. Every step, each body moves on from its latched
 //! pose by its velocity and yaw rate (as TS `predictPeer` does with one packet), so a 60 Hz feed neither jumps nor
-//! tunnels, and drops out 0.25 s after its data was taken. Contact is TS `resolvePlayerVsRemoteCar`: the boxes' impulse
-//! with the remote's mass, the local car taking its own half (its share of the overlap, paced), the body never moved.
+//! tunnels, and drops out 0.25 s after its data was taken. Contact is the field pairs' own impulse (the boxes, both
+//! masses, the same restitution): the local car takes its end, and the body answers with the other until data newer than
+//! the hit arrives ([`Pushes`]); the feed's own pose is never moved. The overlap is the local car's half, paced.
 //! On top, as for the field's pairs, one incident per contact episode and the damage felt at most every
 //! [`super::CONTACT_FEEL_STEPS`] steps, and what one remote may hand each grid slot held to TS's per-frame caps spread
-//! over the frame's steps.
+//! over the frame's steps (the turn to V4's sanity limit).
 //!
 //! On V4, field AI cars also perceive active non-expired remote bodies in phase 0 and resolve OBB contacts against them.
 
 use super::{ContactIncident, FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, PairTouch, PhysicsModel, SimWorld, after_contact, apply_obb_deltas, fill_obb, resolve_car_to_car_obb_collision};
 use crate::js;
-use crate::obb::{CONTACT_MAX_DV_MS, CONTACT_MAX_DYAW_RADS, CONTACT_MAX_POS_M, OBB_FRICTION, ObbCarState, RigidBodyCollisionCar};
+use crate::obb::{CONTACT_MAX_DV_MS, CONTACT_MAX_POS_M, OBB_FRICTION, OBB_RESTITUTION, ObbCarState, RigidBodyCollisionCar, V4_CONTACT_MAX_DYAW_RADS};
 use lc_math::det64;
 
 /// The most remote cars (a room of 20 less this car).
@@ -51,12 +52,17 @@ const NO_TRACK_EXTENT_M: f64 = 100_000.0;
 const NEAR_M: f64 = 30.0;
 
 /// TS `resolvePlayerVsRemoteCar`'s constants (`ai-opponents.ts`).
-const REMOTE_RESTITUTION: f64 = 0.1;
 const REMOTE_CONTACT_SLOP_M: f64 = 0.03;
 const REMOTE_SLOP_M: f64 = 0.02;
 const REMOTE_SEP_RATE_MS: f64 = 1.5;
 /// The TS caps (`CONTACT_MAX_*`) are per 60 Hz frame; here each refills at that much per 1/60 s, holding one frame's.
 const CAP_FRAMES_PER_S: f64 = 60.0;
+/// Steps whose hits on one body are kept as one push, and the pushes kept: together longer than a body's data lives.
+const PUSH_STEPS: u64 = 8;
+const PUSHES: usize = 24;
+/// s: data this much newer than a push ends it even if it doesn't show it. The other world has its own hit when its cars
+/// touch, and where each world puts the other's car is good to about a decimetre: 0.1 s at 1 m/s of closing [est].
+const PUSH_HOLD_S: f64 = 0.1;
 
 /// One remote car as the page last gave it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -91,19 +97,20 @@ impl RemoteBody {
         (pos, fwd)
     }
 
-    /// The box the contact solver takes at `t`.
-    fn obb(&self, t: f64) -> RigidBodyCollisionCar {
-        let (p, f) = self.at(t);
+    /// The box the contact solver takes at `t`, with what this world's hits have changed since its data (`p`).
+    fn obb(&self, t: f64, p: &PushSum) -> RigidBodyCollisionCar {
+        let (pos, f) = self.at(t);
+        let (s, c) = (det64::sin(p.turn), det64::cos(p.turn));
         // The heading turns, the velocity is the packet's (the yaw rate turns it within a frame by under a degree)
         RigidBodyCollisionCar {
-            x: p[0],
-            y: p[1],
-            z: p[2],
-            fwd_x: f[0],
-            fwd_z: f[1],
-            vx: self.vel[0],
-            vz: self.vel[2],
-            yaw_rate_rad_s: -self.yaw_rate_right,
+            x: pos[0] + p.moved[0],
+            y: pos[1],
+            z: pos[2] + p.moved[1],
+            fwd_x: f[0] * c + f[1] * s,
+            fwd_z: -f[0] * s + f[1] * c,
+            vx: self.vel[0] + p.dv[0],
+            vz: self.vel[2] + p.dv[1],
+            yaw_rate_rad_s: -self.yaw_rate_right + p.dyaw,
             mass_kg: self.mass_kg,
             yaw_inertia_kg_m2: self.yaw_inertia_kg_m2,
             half_length_m: self.half_length_m,
@@ -117,6 +124,71 @@ impl RemoteBody {
     }
 }
 
+/// What this world's hits gave one remote body over [`PUSH_STEPS`] steps from `step`: its end of each impulse, as a
+/// speed (m/s, world x and z) and a yaw rate (rad/s, + turning left).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Push {
+    /// The steps of its first hit plus one, 0 for none, and of its last.
+    step: u64,
+    last: u64,
+    /// The body's speed by its data at the first hit.
+    from: [f64; 2],
+    dv: [f64; 2],
+    dyaw: f64,
+}
+
+/// A body's [`Push`]es, newest over oldest. A hit is one impulse with two ends, and the body's end is only in data the
+/// other player's world took after its own side of the hit: until that arrives the body carries it here, or the next step
+/// would find it still closing and hit it again, until the local car had all of the closing speed and not its share.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Pushes([Push; PUSHES]);
+
+/// What a body's pushes come to now: its speed and yaw rate, and how far they have moved and turned it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct PushSum {
+    dv: [f64; 2],
+    dyaw: f64,
+    moved: [f64; 2],
+    turn: f64,
+}
+
+impl Pushes {
+    /// A hit at `step` that gave the body, `from` its data's speed, `dv` and `dyaw`.
+    fn add(&mut self, step: u64, from: [f64; 2], dv: [f64; 2], dyaw: f64) {
+        #[allow(clippy::cast_possible_truncation)]
+        let p = &mut self.0[(step / PUSH_STEPS % PUSHES as u64) as usize];
+        if p.step == 0 || (p.step - 1) / PUSH_STEPS != step / PUSH_STEPS {
+            *p = Push { step: step + 1, from, ..Push::default() };
+        }
+        p.last = step;
+        p.dv = [p.dv[0] + dv[0], p.dv[1] + dv[1]];
+        p.dyaw += dyaw;
+    }
+
+    /// The pushes that data taken `t` s ago with the body at `vel` doesn't have yet, at `step`: those of older data, and
+    /// of data up to [`PUSH_HOLD_S`] newer that doesn't show half of the push.
+    fn since(&self, step: u64, t: f64, vel: [f64; 2]) -> PushSum {
+        let mut sum = PushSum::default();
+        for p in &self.0 {
+            if p.step == 0 {
+                continue;
+            }
+            #[allow(clippy::cast_precision_loss)]
+            let [ago, last] = [p.step - 1, p.last].map(|s| (step - s) as f64 * FIXED_DT);
+            let shown = (vel[0] - p.from[0]) * p.dv[0] + (vel[1] - p.from[1]) * p.dv[1];
+            let newer = last > t + 0.5 * FIXED_DT;
+            if newer && (last > t + PUSH_HOLD_S || shown > 0.5 * (p.dv[0] * p.dv[0] + p.dv[1] * p.dv[1])) {
+                continue;
+            }
+            sum.dv = [sum.dv[0] + p.dv[0], sum.dv[1] + p.dv[1]];
+            sum.dyaw += p.dyaw;
+            sum.moved = [sum.moved[0] + p.dv[0] * ago, sum.moved[1] + p.dv[1] * ago];
+            sum.turn += p.dyaw * ago;
+        }
+        sum
+    }
+}
+
 /// What one remote may still hand car 0: position (m), speed (m/s), yaw rate (rad/s).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Budget {
@@ -126,13 +198,13 @@ struct Budget {
 }
 
 impl Budget {
-    const FULL: Self = Self { pos: CONTACT_MAX_POS_M, dv: CONTACT_MAX_DV_MS, dyaw: CONTACT_MAX_DYAW_RADS };
+    const FULL: Self = Self { pos: CONTACT_MAX_POS_M, dv: CONTACT_MAX_DV_MS, dyaw: V4_CONTACT_MAX_DYAW_RADS };
 
     fn refill(&mut self) {
         let k = CAP_FRAMES_PER_S * FIXED_DT;
         self.pos = js::min(CONTACT_MAX_POS_M, self.pos + CONTACT_MAX_POS_M * k);
         self.dv = js::min(CONTACT_MAX_DV_MS, self.dv + CONTACT_MAX_DV_MS * k);
-        self.dyaw = js::min(CONTACT_MAX_DYAW_RADS, self.dyaw + CONTACT_MAX_DYAW_RADS * k);
+        self.dyaw = js::min(V4_CONTACT_MAX_DYAW_RADS, self.dyaw + V4_CONTACT_MAX_DYAW_RADS * k);
     }
 }
 
@@ -145,6 +217,7 @@ pub struct RemoteCars {
     latched_step: u64,
     touch: [[PairTouch; MAX_REMOTE_CARS]; MAX_GRID_CARS],
     budget: [[Budget; MAX_REMOTE_CARS]; MAX_GRID_CARS],
+    pushes: [Pushes; MAX_REMOTE_CARS],
 }
 
 impl Default for RemoteCars {
@@ -155,6 +228,7 @@ impl Default for RemoteCars {
             latched_step: 0,
             touch: [[PairTouch::default(); MAX_REMOTE_CARS]; MAX_GRID_CARS],
             budget: [[Budget::FULL; MAX_REMOTE_CARS]; MAX_GRID_CARS],
+            pushes: [Pushes::default(); MAX_REMOTE_CARS],
         }
     }
 }
@@ -180,6 +254,7 @@ impl RemoteCars {
                     self.touch[car_idx][k] = PairTouch::default();
                     self.budget[car_idx][k] = Budget::FULL;
                 }
+                self.pushes[k] = Pushes::default();
             }
         }
         self.bodies = *bodies;
@@ -206,6 +281,13 @@ impl RemoteCars {
             let g = &self.budget[0][k];
             for x in [g.pos, g.dv, g.dyaw] {
                 h.update(x.to_bits().to_le_bytes());
+            }
+            for p in self.pushes[k].0.iter().filter(|p| p.step != 0) {
+                h.update(p.step.to_le_bytes());
+                h.update(p.last.to_le_bytes());
+                for x in [p.from[0], p.from[1], p.dv[0], p.dv[1], p.dyaw] {
+                    h.update(x.to_bits().to_le_bytes());
+                }
             }
             for car_idx in 1..MAX_GRID_CARS {
                 let t = &self.touch[car_idx][k];
@@ -359,8 +441,10 @@ impl SimWorld {
                 b.refill();
             }
         }
+        // The cars have taken this step already, and the bodies must have too: a step behind, a body at 50 m/s is 10 cm
+        // back, so the car behind touches it early and the car in front late, after the other world's hit is over
         #[allow(clippy::cast_precision_loss)]
-        let since = (self.steps - r.latched_step) as f64 * FIXED_DT;
+        let since = (self.steps + 1 - r.latched_step) as f64 * FIXED_DT;
         let mut box_a = RigidBodyCollisionCar::default();
         for (slot_pos, slot) in self.slots.iter_mut().enumerate() {
             if slot.retired || slot.field.withdrawn || slot.pit.skips_contacts() {
@@ -376,7 +460,7 @@ impl SimWorld {
                 if t > REMOTE_MAX_AGE_S {
                     continue;
                 }
-                let ob = body.obb(t);
+                let ob = body.obb(t, &r.pushes[k].since(self.steps + 1, t, [body.vel[0], body.vel[2]]));
                 let oa = ObbCarState::of(&slot.vehicle);
                 // Broad phase: the boxes' reaches, and a car above or below is no contact
                 let (dx, dz) = (ob.x - oa.world_x, ob.z - oa.world_z);
@@ -385,7 +469,7 @@ impl SimWorld {
                     continue;
                 }
                 fill_obb(&oa, &slot.contact_box, &mut box_a);
-                let hit = resolve_car_to_car_obb_collision(&box_a, &ob, REMOTE_RESTITUTION, OBB_FRICTION);
+                let hit = resolve_car_to_car_obb_collision(&box_a, &ob, OBB_RESTITUTION, OBB_FRICTION);
                 // The body is a prediction, good to about a decimetre: an overlap within the slop is no contact
                 if !hit.collided || hit.penetration_m <= REMOTE_CONTACT_SLOP_M {
                     continue;
@@ -395,14 +479,18 @@ impl SimWorld {
                 let sep = js::min(js::min(js::max(0.0, 0.5 * hit.penetration_m - REMOTE_SLOP_M), REMOTE_SEP_RATE_MS * FIXED_DT), g.pos);
                 let pos = [-hit.nx * sep, -hit.nz * sep];
                 let dv = js::hypot(hit.vel_delta_a[0], hit.vel_delta_a[1]);
+                // One share for the whole impulse, both cars' ends of it
                 let kv = if dv > g.dv { g.dv / dv } else { 1.0 };
-                let vel = [hit.vel_delta_a[0] * kv, hit.vel_delta_a[1] * kv];
-                let yaw = js::clamp(hit.yaw_delta_a, -g.dyaw, g.dyaw);
+                let ky = if hit.yaw_delta_a.abs() > g.dyaw { g.dyaw / hit.yaw_delta_a.abs() } else { 1.0 };
+                let share = js::min(kv, ky);
+                let vel = [hit.vel_delta_a[0] * share, hit.vel_delta_a[1] * share];
+                let yaw = hit.yaw_delta_a * share;
                 let state = slot.control.is_some().then(|| slot.control_state());
-                let d = apply_obb_deltas(&mut slot.vehicle, pos, vel, yaw, CONTACT_MAX_DV_MS, CONTACT_MAX_DYAW_RADS);
+                let d = apply_obb_deltas(&mut slot.vehicle, pos, vel, yaw, CONTACT_MAX_DV_MS, V4_CONTACT_MAX_DYAW_RADS);
                 g.pos -= js::hypot(d.dx, d.dz);
                 g.dv -= js::hypot(d.dvx, d.dvz);
                 g.dyaw -= d.dyaw.abs();
+                r.pushes[k].add(self.steps, [body.vel[0], body.vel[2]], [hit.vel_delta_b[0] * share, hit.vel_delta_b[1] * share], hit.yaw_delta_b * share);
                 slot.contact = true;
                 slot.contact_steps += 1;
                 let (record, feel) = r.touch[car_idx][k].touch(self.steps, hit.impact_speed_ms, true);
