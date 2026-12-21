@@ -169,6 +169,7 @@ import { notify } from "@/components/ui/notifications";
 import type { NotificationOver } from "@/components/ui/NotificationCentre";
 import { ShellNotificationCentre, SoundOnInputPrompt, wrapping } from "@/components/ShellNotifications";
 import { DesktopIntegrations } from "@/components/desktop/DesktopIntegrations";
+import { telemetryDriveFor } from "@/lib/desktop/telemetry-drive";
 import { UiSound } from "@/components/ui/sound/UiSound";
 import { GpuLostNotice } from "@/components/menu/GpuLostNotice";
 import { BrowserAdviceNotice } from "@/components/menu/BrowserAdviceNotice";
@@ -4653,6 +4654,18 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
             ? { carLockDeg: carWheelLockDeg(vehicleModel, settings.wheel.steerLockPerCar), playerDeg: settings.wheel.rotationDeg }
             : null
         }
+        telemetryDrive={telemetryDriveFor({
+          phase,
+          replay: replayUi.active,
+          raceKind,
+          qualifying: Boolean(qualifying),
+          career: career.driving,
+          circuit: getTrackInfo(trackId).name,
+          car: carById(carId).title,
+          driverName: settings.profile.name,
+          driverNameGenerated: settings.profile.generated,
+          timezoneOffsetMin: new Date().getTimezoneOffset(),
+        })}
       />
 
       {/* Wheel force feedback over WebHID waits for one pairing click: offered on the title and the pause menu (not over

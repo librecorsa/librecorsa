@@ -4,7 +4,18 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useTranslations } from "use-intl/react";
 import { notify } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
-import { desktopHas, openPlayerFolder, readWheel, sendPresence, sendWheelRange, type DesktopFeature, type PresenceUpdate, type WheelView } from "@/lib/desktop/desktop-api";
+import {
+  desktopHas,
+  openPlayerFolder,
+  readWheel,
+  sendPresence,
+  sendTelemetryDrive,
+  sendWheelRange,
+  type DesktopFeature,
+  type PresenceUpdate,
+  type TelemetryDrive,
+  type WheelView,
+} from "@/lib/desktop/desktop-api";
 import { onPlayerFile } from "@/lib/desktop/player-files";
 import {
   getTitlePanel,
@@ -21,8 +32,8 @@ import { noteWheelRange, wheelRangeRequest } from "@/lib/desktop/wheel-range";
 /*
  * What the desktop app (lc-desktop) adds around the game, mounted once by the simulator: Discord presence fed with
  * what the player is doing, notices for a wheel plugged in or out (or held by another app), notices for files saved in
- * the player's folders, an archive dropped on the window going to the Mods panel, and the car's steering rotation set on
- * the wheel while it is driven. Each runs only when the desktop
+ * the player's folders, an archive dropped on the window going to the Mods panel, the car's steering rotation set on
+ * the wheel while it is driven, and the drive the telemetry export logs. Each runs only when the desktop
  * app lists its feature; on the web and in the older Go launcher this draws and sends nothing.
  */
 
@@ -31,7 +42,7 @@ function useDesktopFeatures(): ReadonlySet<DesktopFeature> {
   const [features, setFeatures] = useState<ReadonlySet<DesktopFeature>>(() => new Set());
   useEffect(() => {
     let live = true;
-    const all: DesktopFeature[] = ["save-file", "user-folders", "wheel", "drop-install", "presence", "wheel-range"];
+    const all: DesktopFeature[] = ["save-file", "user-folders", "wheel", "drop-install", "presence", "wheel-range", "telemetry"];
     void Promise.all(all.map(async (f) => ((await desktopHas(f)) ? f : null))).then((has) => {
       if (live) setFeatures(new Set(has.filter((f): f is DesktopFeature => f !== null)));
     });
@@ -54,14 +65,17 @@ export interface DesktopIntegrationsProps {
   onDropArchive: (file: File) => void;
   /** A drive with the wheel loads or runs: the car's steering lock and the player's own rotation (deg); null otherwise */
   wheelRange: { carLockDeg: number; playerDeg: number } | null;
+  /** The drive the telemetry export logs (telemetry-drive.ts): `driving: false` when none runs */
+  telemetryDrive: TelemetryDrive;
 }
 
-export function DesktopIntegrations({ activity, covered, dropHere, onDropArchive, wheelRange }: DesktopIntegrationsProps) {
+export function DesktopIntegrations({ activity, covered, dropHere, onDropArchive, wheelRange, telemetryDrive }: DesktopIntegrationsProps) {
   const features = useDesktopFeatures();
   const t = useTranslations("game.desktop");
   usePlayerFileNotices(features.has("save-file"));
   useWheelNotices(features.has("wheel") && !covered);
   useCarRotation(features.has("wheel-range"), wheelRange);
+  useTelemetryDrive(features.has("telemetry"), telemetryDrive);
   usePresenceFeed(features.has("presence"), activity);
   const dropping = useArchiveDrop(features.has("drop-install"), dropHere, onDropArchive);
   if (!dropping) return null;
@@ -187,6 +201,34 @@ function useCarRotation(on: boolean, drive: { carLockDeg: number; playerDeg: num
       if (sent.current !== null && sent.current !== "none") void sendWheelRange(null, true).catch(() => {});
       sent.current = null;
       noteWheelRange(null);
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+  }, [on]);
+}
+
+/**
+ * The drive the telemetry export logs, told when it starts, changes or ends; ended as the page goes (the app also ends
+ * the stint when the page's connection closes)
+ */
+function useTelemetryDrive(on: boolean, drive: TelemetryDrive) {
+  const key = JSON.stringify(drive);
+  const latest = useRef(drive);
+  latest.current = drive;
+  const sent = useRef<string | null>(null);
+  useEffect(() => {
+    if (!on || sent.current === key) return;
+    sent.current = key;
+    void sendTelemetryDrive(latest.current).catch(() => {
+      // Told again with the next change
+      if (sent.current === key) sent.current = null;
+    });
+  }, [on, key]);
+  useEffect(() => {
+    if (!on) return;
+    const onHide = () => {
+      if (sent.current !== null && latest.current.driving) void sendTelemetryDrive({ driving: false }, true).catch(() => {});
+      sent.current = null;
     };
     window.addEventListener("pagehide", onHide);
     return () => window.removeEventListener("pagehide", onHide);
