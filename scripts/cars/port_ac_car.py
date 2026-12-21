@@ -823,6 +823,9 @@ AUTO_EXTRAS = {
     'etseibmotorsport_cat04': dict(skin_flats=True, maps_alpha_coverage=True),
     # Yezhrod's Oreca 07 (2022): the one livery folder whose name is not ASCII keeps its umlaut in its id
     'yzd_oreca_07_2022': dict(skin_ids={'2022 #21 M\u00fchlner Motorsport ELMS': '2022_21_muehlner_motorsport_elms'}),
+    # A3DR's Lamborghini Diablo SE30 Jota: its rear number plate (the License node) is left out; every livery's plate
+    # carries a stock registration
+    'a3dr_lambo_diablo_se30_jota': dict(skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'License')),
 }
 # The car folders the presets were written for
 PRESET_BY_FOLDER = {'suzuki_liana': 'liana', 'mt_mtr_496r': 'mtr-496r',
