@@ -1429,14 +1429,15 @@
     "eventsFromBank": {
       "gear": { "int": "gear_int", "ext": "gear_ext" },
       "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
-      "limiter": { "int": "limiter", "ext": "limiter" },
+      "limiter": { "int": "limiter", "ext": "limiter", "release": true },
       "skid": { "int": "skid_int", "ext": "skid_ext", "distanceM": { "int": 1.5, "ext": 3.25 }, "trackEffects": true },
       "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext" },
       "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0, "Distance": 1.5 } },
       "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0, "Distance": 1.5 } },
       "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "spatialDb": { "engine_int": -2.3, "engine_ext": -6.55, "gear_int": -0.15, "gear_ext": 0.2, "backfire_int": 1.9, "backfire_ext": 3.9, "limiter": -2.3, "skid_int": -2.1, "skid_ext": -2.15, "tractioncontrol_int": 0.35, "tractioncontrol_ext": -7.3, "wind": 0.0, "wheel": 0.0, "bodywork": 1.2 },
       "trackEffects": true,
-      "silent": { "turbo": { "boost": 0.0 } }
+      "silent": { "turbo": { "boost": 0.0 }, "transmission": {} }
     },
     "soundsIni": {
       "skidMixVolume": 0.9,
