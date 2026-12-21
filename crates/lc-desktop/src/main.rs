@@ -458,7 +458,11 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         import_dir.display(),
         user_folders.root().display(),
         opts.port,
-        if presence.is_some() { "on" } else { "off (no Discord application id in this build)" }
+        match &presence {
+            Some(p) if p.join_origin().is_some() => "on (with the Join button the player can turn on)",
+            Some(_) => "on (no Join button: no site origin in this build)",
+            None => "off (no Discord application id in this build)",
+        }
     );
 
     let browser_proc: Arc<Mutex<Option<BrowserProcess>>> = Arc::new(Mutex::new(None));

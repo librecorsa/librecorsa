@@ -39,7 +39,7 @@ use crate::imports;
 use crate::jobs::{JobError, Jobs};
 use crate::lifetime::{Lifetime, valid_page_id};
 use crate::session::Session;
-use crate::presence::{Activity, Presence};
+use crate::presence::{Activity, Presence, valid_room_code};
 use crate::steam::Steam;
 use crate::telemetry::{DriveInfo, TelemetryChange, TelemetryLog};
 use crate::update::Updater;
@@ -73,6 +73,9 @@ pub const FEATURE_USER_FOLDERS: &str = "user-folders";
 pub const FEATURE_WHEEL: &str = "wheel";
 pub const FEATURE_DROP_INSTALL: &str = "drop-install";
 pub const FEATURE_PRESENCE: &str = "presence";
+/// The Join button on the player's Discord profile ([`PRESENCE_PATH`]'s `joinRoom`), in a build with presence and the
+/// site's origin (`LIBRECORSA_SITE_ORIGIN`)
+pub const FEATURE_PRESENCE_JOIN: &str = "presence-join";
 /// The force-feedback choices ([`FFB_PATH`]): the 500 Hz playout and matching the car's rotation
 pub const FEATURE_FFB_PLAYOUT: &str = "ffb-playout";
 /// The car's rotation set on the wheel ([`WHEEL_RANGE_PATH`]), where this launcher can set one (macOS, Linux)
@@ -360,6 +363,10 @@ struct PresenceBody {
     /// When the session started, Unix ms
     #[serde(default)]
     started_at: Option<i64>,
+    /// The online room a friend who sees the profile may join: its code only (the link is built here), sent only when
+    /// the player asked for the Join button and the room is open to anyone with its code
+    #[serde(default)]
+    join_room: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -486,8 +493,11 @@ impl LauncherApi {
             if app.wheel.is_some() {
                 f.push(FEATURE_WHEEL);
             }
-            if app.presence.is_some() {
+            if let Some(p) = &app.presence {
                 f.push(FEATURE_PRESENCE);
+                if p.join_origin().is_some() {
+                    f.push(FEATURE_PRESENCE_JOIN);
+                }
             }
             if let Some(ffb) = &app.ffb {
                 f.push(FEATURE_FFB_PLAYOUT);
@@ -764,11 +774,20 @@ impl LauncherApi {
                 if !PRESENCE_ACTIVITIES.contains(&b.activity.as_str()) {
                     return write_api_error(StatusCode::BAD_REQUEST, "body", "activity is not one the launcher knows");
                 }
+                // A room's code and nothing else: a link, or anything a link could be made of, is refused
+                if b.join_room.as_deref().is_some_and(|r| !valid_room_code(r)) {
+                    return write_api_error(StatusCode::BAD_REQUEST, "body", "joinRoom is not a room code");
+                }
                 if b.activity == "off" {
                     presence.set(None);
                 } else {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-                    presence.set(Some(Activity::new(&b.details, &b.state, b.started_at, now)));
+                    let mut activity = Activity::new(&b.details, &b.state, b.started_at, now);
+                    if let Some(room) = &b.join_room {
+                        // No button in a build without the site's origin
+                        activity = activity.with_join(presence.join_origin(), room);
+                    }
+                    presence.set(Some(activity));
                 }
                 StatusCode::NO_CONTENT.into_response()
             }

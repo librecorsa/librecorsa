@@ -66,7 +66,7 @@ fn config(sock: &Path) -> PresenceConfig {
 }
 
 fn race(lap: u32) -> Activity {
-    Activity { details: "Race at Monza".to_owned(), state: format!("LC26 · Lap {lap}/10 · P4/20"), start_ms: Some(1_766_300_000_000) }
+    Activity::new("Race at Monza", &format!("LC26 · Lap {lap}/10 · P4/20"), Some(1_766_300_000_000), 1_766_300_060_000)
 }
 
 #[tokio::test]
@@ -113,6 +113,29 @@ async fn presence_talks_to_discord() {
     let (a, _) = next_activity(&mut s).await;
     assert_eq!(a, Value::Null);
     done.await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn the_join_button_comes_and_goes() {
+    let dir = short_dir();
+    let sock = dir.join("discord-ipc-0");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let mut cfg = config(&sock);
+    cfg.join_origin = Some("https://librecorsa.org".to_owned());
+    let p = Presence::start(cfg, |_| {});
+    assert_eq!(p.join_origin(), Some("https://librecorsa.org"));
+    p.set(Some(race(1).with_join(p.join_origin(), "K7Q2XD")));
+    let mut s = accept(&listener).await;
+    let (a, _) = next_activity(&mut s).await;
+    assert_eq!(a["buttons"], json!([{"label": "Join race", "url": "https://librecorsa.org/play?room=K7Q2XD"}]));
+    assert_eq!(a["state"].as_str(), Some("LC26 · Lap 1/10 · P4/20"));
+    // The room is no longer open (a password, streamer mode, the setting off): the next update has no button
+    p.set(Some(race(1)));
+    let (a, _) = next_activity(&mut s).await;
+    assert!(a.get("buttons").is_none(), "{a}");
+    assert_eq!(a["state"].as_str(), Some("LC26 · Lap 1/10 · P4/20"));
+    p.shutdown(Duration::from_secs(2)).await;
     let _ = std::fs::remove_dir_all(&dir);
 }
 
