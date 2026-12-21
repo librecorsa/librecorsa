@@ -47,6 +47,15 @@ No. LibreCorsa is an independent fan project, unaffiliated with Formula 1, the F
 
 See [System requirements](PERFORMANCE.md#system-requirements) for minimum and recommended desktop, mobile, and VR hardware specs.
 
+### LibreCorsa is blocked at my school. Can you unblock it?
+
+No. School and work networks use web filters that sort sites into categories, and they list librecorsa.org as a game, which is correct. If your network blocks games, it blocks LibreCorsa too, and only the network's IT admin can change that.
+
+- **Ask your teacher or IT admin** whether they will allow it, and send them this page.
+- **Don't use "unblocked" copies.** Sites that offer LibreCorsa "unblocked" are not mine. They run ads, some show fake virus warnings, and many host the cars and circuits without permission (see [Is librecorsa.com, or another site with the name, official?](#is-librecorsacom-or-another-site-with-the-name-official)). Getting around the filter with a VPN or proxy usually breaks school rules, so ask first.
+
+**For IT admins:** LibreCorsa is a free, open-source racing simulator with no ads and no paid content, and no account is needed to play. To allow it without unblocking other games, allow `librecorsa.org` and `*.librecorsa.org`, for example as a static URL filter entry with the Allow or Exempt action on a FortiGate. That covers the game, its cars and circuits, lap times, and the scheduled online races. Private multiplayer rooms connect players' browsers directly over WebRTC, which some networks block; everything else works without it. Optional sign-in goes through Discord, Google, or Steam. The source code is at [github.com/librecorsa/librecorsa](https://github.com/librecorsa/librecorsa).
+
 ### Can I play offline?
 
 Yes, in the desktop app. It bundles the game and caches every car and circuit you load, so offline sessions play anything you have previously opened. Because most circuits and cars are licensed for hosting on librecorsa.org rather than redistribution inside installers, load each one once while online to cache it. Online multiplayer still requires a connection.
