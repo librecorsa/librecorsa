@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "Camera",
         "interface": "Interface",
+        "desktop": "Desktop app",
         "screens": "Screens"
       },
       "audio": {
@@ -1328,6 +1329,56 @@
       "extraTitle": "TinyPedal · Telemetry & chassis",
       "extraDescription": "Optional engineering widgets for G-force, tyre pressures, wheel load, suspension, hybrid power and pit stops."
     }
+  },
+  "desktop": {
+    "window": "Window",
+    "windowNote": "How the desktop app opens its window. Changes apply the next time it opens.",
+    "mode": "Window mode",
+    "modeHint": "Full screen is a borderless window over the whole screen: Chromium has no exclusive full screen.",
+    "modes": {
+      "windowed": "Windowed",
+      "maximized": "Maximised",
+      "fullscreen": "Full screen"
+    },
+    "screen": "Screen",
+    "screenHint": "The screen the window opens on.",
+    "screenAsk": "To list your screens, the browser asks once whether LibreCorsa may see them.",
+    "screenDenied": "Access to your screens was refused, so a screen can't be picked here.",
+    "screenFind": "Find screens",
+    "screenAuto": "Automatic",
+    "screenMain": "main",
+    "screenSaved": "Saved screen",
+    "screenNumber": "Screen {number}",
+    "uncapped": "Uncapped frame rate",
+    "uncappedHint": "Draws as many frames as the GPU can, without vsync. Uses more power, and the picture can tear.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Starts Chrome with WebGPU on, which Ultra quality uses. Chrome on Linux keeps it off by default.",
+    "fixedByOption": "Set by a command-line option for this run.",
+    "restartLabel": "Restart window to apply",
+    "restartHint": "Closes the window and opens it again with these settings.",
+    "restartPending": "Saved. Restart the window to apply.",
+    "restartNoWindow": "The game is open in your default browser, so the app can't reopen it. Changes apply at the next start.",
+    "restart": "Restart window",
+    "restartTitle": "Restart the window?",
+    "restartBody": "The window closes and opens again with these settings. A drive or a room in progress ends.",
+    "notNow": "Not now",
+    "restartFailed": "Couldn't restart the window: {error}",
+    "saveFailed": "Couldn't save: {error}",
+    "status": "Status",
+    "physics": "Physics",
+    "physicsState": {
+      "native2k": "Native, all cars at 2 kHz",
+      "native": "Native",
+      "browser": "In the browser (WebAssembly)"
+    },
+    "wheel": "Wheel",
+    "wheelState": {
+      "none": "No wheel found",
+      "native": "{device}, native force feedback",
+      "notNative": "{device}, native force feedback off",
+      "busy": "{device} is in use by another program"
+    },
+    "version": "Version"
   },
   "audio": {
     "sound": "Sound",

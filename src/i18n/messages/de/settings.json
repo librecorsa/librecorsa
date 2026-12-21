@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "Kamera",
         "interface": "Oberfläche",
+        "desktop": "Desktop-App",
         "screens": "Bildschirme"
       },
       "audio": {
@@ -1327,6 +1328,56 @@
       "extraTitle": "TinyPedal · Telemetrie & Fahrwerk",
       "extraDescription": "Optionale Technik-Widgets für G-Kraft, Reifendrücke, Radlast, Fahrwerk, Hybridleistung und Boxenstopps."
     }
+  },
+  "desktop": {
+    "window": "Fenster",
+    "windowNote": "Wie die Desktop-App ihr Fenster öffnet. Änderungen gelten beim nächsten Öffnen.",
+    "mode": "Fenstermodus",
+    "modeHint": "Vollbild ist ein randloses Fenster über den ganzen Bildschirm: Chromium hat kein exklusives Vollbild.",
+    "modes": {
+      "windowed": "Im Fenster",
+      "maximized": "Maximiert",
+      "fullscreen": "Vollbild"
+    },
+    "screen": "Bildschirm",
+    "screenHint": "Der Bildschirm, auf dem sich das Fenster öffnet.",
+    "screenAsk": "Um deine Bildschirme aufzulisten, fragt der Browser einmal, ob LibreCorsa sie sehen darf.",
+    "screenDenied": "Der Zugriff auf deine Bildschirme wurde abgelehnt, daher kann hier kein Bildschirm gewählt werden.",
+    "screenFind": "Bildschirme suchen",
+    "screenAuto": "Automatisch",
+    "screenMain": "Hauptbildschirm",
+    "screenSaved": "Gespeicherter Bildschirm",
+    "screenNumber": "Bildschirm {number}",
+    "uncapped": "Unbegrenzte Bildrate",
+    "uncappedHint": "Zeichnet so viele Bilder, wie die GPU schafft, ohne VSync. Braucht mehr Strom, und das Bild kann reißen.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Startet Chrome mit WebGPU, das die Qualität Ultra nutzt. Chrome unter Linux hat es standardmäßig aus.",
+    "fixedByOption": "Für diesen Start durch eine Befehlszeilenoption festgelegt.",
+    "restartLabel": "Fenster neu starten, um anzuwenden",
+    "restartHint": "Schließt das Fenster und öffnet es mit diesen Einstellungen neu.",
+    "restartPending": "Gespeichert. Starte das Fenster neu, um es anzuwenden.",
+    "restartNoWindow": "Das Spiel läuft in deinem Standardbrowser, daher kann die App es nicht neu öffnen. Änderungen gelten beim nächsten Start.",
+    "restart": "Fenster neu starten",
+    "restartTitle": "Fenster neu starten?",
+    "restartBody": "Das Fenster schließt sich und öffnet sich mit diesen Einstellungen neu. Eine laufende Fahrt oder ein offener Raum endet.",
+    "notNow": "Nicht jetzt",
+    "restartFailed": "Fenster konnte nicht neu gestartet werden: {error}",
+    "saveFailed": "Speichern fehlgeschlagen: {error}",
+    "status": "Status",
+    "physics": "Physik",
+    "physicsState": {
+      "native2k": "Nativ, alle Autos mit 2 kHz",
+      "native": "Nativ",
+      "browser": "Im Browser (WebAssembly)"
+    },
+    "wheel": "Lenkrad",
+    "wheelState": {
+      "none": "Kein Lenkrad gefunden",
+      "native": "{device}, natives Force Feedback",
+      "notNative": "{device}, natives Force Feedback aus",
+      "busy": "{device} wird von einem anderen Programm verwendet"
+    },
+    "version": "Version"
   },
   "audio": {
     "sound": "Sound",

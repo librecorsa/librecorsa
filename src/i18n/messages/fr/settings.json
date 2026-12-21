@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "Caméra",
         "interface": "Interface",
+        "desktop": "Application de bureau",
         "screens": "Écrans"
       },
       "audio": {
@@ -1327,6 +1328,56 @@
       "extraTitle": "TinyPedal · Télémétrie et châssis",
       "extraDescription": "Widgets d’ingénierie optionnels pour les forces G, les pressions des pneus, la charge des roues, la suspension, la puissance hybride et les arrêts aux stands."
     }
+  },
+  "desktop": {
+    "window": "Fenêtre",
+    "windowNote": "La façon dont l’application de bureau ouvre sa fenêtre. Les changements s’appliquent à sa prochaine ouverture.",
+    "mode": "Mode de fenêtre",
+    "modeHint": "Le plein écran est une fenêtre sans bordure qui couvre tout l’écran : Chromium n’a pas de plein écran exclusif.",
+    "modes": {
+      "windowed": "Fenêtré",
+      "maximized": "Agrandie",
+      "fullscreen": "Plein écran"
+    },
+    "screen": "Écran",
+    "screenHint": "L’écran sur lequel la fenêtre s’ouvre.",
+    "screenAsk": "Pour lister vos écrans, le navigateur demande une fois si LibreCorsa peut les voir.",
+    "screenDenied": "L’accès à vos écrans a été refusé, aucun écran ne peut donc être choisi ici.",
+    "screenFind": "Chercher les écrans",
+    "screenAuto": "Automatique",
+    "screenMain": "principal",
+    "screenSaved": "Écran enregistré",
+    "screenNumber": "Écran {number}",
+    "uncapped": "Fréquence d’images illimitée",
+    "uncappedHint": "Affiche autant d’images que le GPU le permet, sans VSync. Consomme plus d’énergie, et l’image peut se déchirer.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Lance Chrome avec WebGPU, que la qualité Ultra utilise. Chrome sous Linux le laisse désactivé par défaut.",
+    "fixedByOption": "Défini par une option de ligne de commande pour ce lancement.",
+    "restartLabel": "Redémarrer la fenêtre pour appliquer",
+    "restartHint": "Ferme la fenêtre et la rouvre avec ces paramètres.",
+    "restartPending": "Enregistré. Redémarrez la fenêtre pour appliquer.",
+    "restartNoWindow": "Le jeu est ouvert dans votre navigateur par défaut, l’application ne peut donc pas le rouvrir. Les changements s’appliquent au prochain lancement.",
+    "restart": "Redémarrer la fenêtre",
+    "restartTitle": "Redémarrer la fenêtre ?",
+    "restartBody": "La fenêtre se ferme et se rouvre avec ces paramètres. Une session ou un salon en cours prend fin.",
+    "notNow": "Pas maintenant",
+    "restartFailed": "Impossible de redémarrer la fenêtre : {error}",
+    "saveFailed": "Impossible d’enregistrer : {error}",
+    "status": "État",
+    "physics": "Physique",
+    "physicsState": {
+      "native2k": "Native, toutes les voitures à 2 kHz",
+      "native": "Native",
+      "browser": "Dans le navigateur (WebAssembly)"
+    },
+    "wheel": "Volant",
+    "wheelState": {
+      "none": "Aucun volant trouvé",
+      "native": "{device}, Force Feedback natif",
+      "notNative": "{device}, Force Feedback natif désactivé",
+      "busy": "{device} est utilisé par un autre programme"
+    },
+    "version": "Version"
   },
   "audio": {
     "sound": "Son",

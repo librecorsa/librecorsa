@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "视角",
         "interface": "界面",
+        "desktop": "桌面应用程序",
         "screens": "屏幕"
       },
       "audio": {
@@ -1327,6 +1328,56 @@
       "extraTitle": "TinyPedal · 遥测与底盘",
       "extraDescription": "可选工程组件，用于显示 G 值、胎压、车轮载荷、悬架、混合动力与进站信息。"
     }
+  },
+  "desktop": {
+    "window": "视窗",
+    "windowNote": "桌面应用程序打开视窗的方式。更改会在下次打开时生效。",
+    "mode": "视窗模式",
+    "modeHint": "全屏是覆盖整个屏幕的无边框视窗：Chromium 没有独占全屏。",
+    "modes": {
+      "windowed": "视窗化",
+      "maximized": "最大化",
+      "fullscreen": "全屏"
+    },
+    "screen": "屏幕",
+    "screenHint": "视窗打开所在的屏幕。",
+    "screenAsk": "要列出你的屏幕，浏览器会询问一次是否允许 LibreCorsa 查看。",
+    "screenDenied": "已拒绝访问你的屏幕，因此无法在这里选择屏幕。",
+    "screenFind": "查找屏幕",
+    "screenAuto": "自动",
+    "screenMain": "主屏幕",
+    "screenSaved": "已保存的屏幕",
+    "screenNumber": "屏幕 {number}",
+    "uncapped": "不限制帧率",
+    "uncappedHint": "在不开启垂直同步的情况下，尽 GPU 所能绘制帧。耗电较多，画面可能撕裂。",
+    "webgpu": "WebGPU",
+    "webgpuHint": "以开启 WebGPU 的方式启动 Chrome，Ultra 画质会使用它。Linux 上的 Chrome 默认关闭。",
+    "fixedByOption": "本次运行由命令行选项设置。",
+    "restartLabel": "重新启动视窗以应用",
+    "restartHint": "关闭视窗，并以这些设置重新打开。",
+    "restartPending": "已保存。重新启动视窗以应用。",
+    "restartNoWindow": "游戏是在你的默认浏览器中打开的，因此应用程序无法重新打开。更改会在下次启动时生效。",
+    "restart": "重新启动视窗",
+    "restartTitle": "要重新启动视窗吗？",
+    "restartBody": "视窗会关闭，并以这些设置重新打开。进行中的驾驶或房间会结束。",
+    "notNow": "稍后再说",
+    "restartFailed": "无法重新启动视窗：{error}",
+    "saveFailed": "无法保存：{error}",
+    "status": "状态",
+    "physics": "物理",
+    "physicsState": {
+      "native2k": "原生，所有车辆 2 kHz",
+      "native": "原生",
+      "browser": "在浏览器中（WebAssembly）"
+    },
+    "wheel": "方向盘",
+    "wheelState": {
+      "none": "找不到方向盘",
+      "native": "{device}，原生力反馈",
+      "notNative": "{device}，原生力反馈已关闭",
+      "busy": "{device} 正被其他程序使用"
+    },
+    "version": "版本"
   },
   "audio": {
     "sound": "音效",

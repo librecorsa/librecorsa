@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "Camera",
         "interface": "Interfaccia",
+        "desktop": "App desktop",
         "screens": "Schermi"
       },
       "audio": {
@@ -1327,6 +1328,56 @@
       "extraTitle": "TinyPedal · Telemetria e telaio",
       "extraDescription": "Widget tecnici opzionali per forza G, pressioni gomme, carico ruote, sospensioni, potenza ibrida e soste ai box."
     }
+  },
+  "desktop": {
+    "window": "Finestra",
+    "windowNote": "Come l’app desktop apre la sua finestra. Le modifiche valgono alla prossima apertura.",
+    "mode": "Modalità finestra",
+    "modeHint": "Lo schermo intero è una finestra senza bordi su tutto lo schermo: Chromium non ha uno schermo intero esclusivo.",
+    "modes": {
+      "windowed": "In finestra",
+      "maximized": "Massimizzata",
+      "fullscreen": "Schermo intero"
+    },
+    "screen": "Schermo",
+    "screenHint": "Lo schermo su cui si apre la finestra.",
+    "screenAsk": "Per elencare i tuoi schermi, il browser chiede una volta se LibreCorsa può vederli.",
+    "screenDenied": "L’accesso ai tuoi schermi è stato negato, quindi qui non puoi scegliere uno schermo.",
+    "screenFind": "Trova schermi",
+    "screenAuto": "Automatico",
+    "screenMain": "principale",
+    "screenSaved": "Schermo salvato",
+    "screenNumber": "Schermo {number}",
+    "uncapped": "Frame rate illimitato",
+    "uncappedHint": "Disegna tutti i fotogrammi che la GPU riesce, senza VSync. Consuma più energia e l’immagine può strapparsi (tearing).",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Avvia Chrome con WebGPU, usato dalla qualità Ultra. Chrome su Linux lo tiene disattivato di default.",
+    "fixedByOption": "Impostato da un’opzione della riga di comando per questo avvio.",
+    "restartLabel": "Riavvia la finestra per applicare",
+    "restartHint": "Chiude la finestra e la riapre con queste impostazioni.",
+    "restartPending": "Salvato. Riavvia la finestra per applicare.",
+    "restartNoWindow": "Il gioco è aperto nel tuo browser predefinito, quindi l’app non può riaprirlo. Le modifiche valgono al prossimo avvio.",
+    "restart": "Riavvia finestra",
+    "restartTitle": "Riavviare la finestra?",
+    "restartBody": "La finestra si chiude e si riapre con queste impostazioni. Una sessione o una stanza in corso termina.",
+    "notNow": "Non ora",
+    "restartFailed": "Impossibile riavviare la finestra: {error}",
+    "saveFailed": "Impossibile salvare: {error}",
+    "status": "Stato",
+    "physics": "Fisica",
+    "physicsState": {
+      "native2k": "Nativa, tutte le auto a 2 kHz",
+      "native": "Nativa",
+      "browser": "Nel browser (WebAssembly)"
+    },
+    "wheel": "Volante",
+    "wheelState": {
+      "none": "Nessun volante trovato",
+      "native": "{device}, force feedback nativo",
+      "notNative": "{device}, force feedback nativo disattivato",
+      "busy": "{device} è usato da un altro programma"
+    },
+    "version": "Versione"
   },
   "audio": {
     "sound": "Suono",

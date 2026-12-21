@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "Camera",
         "interface": "Giao diện",
+        "desktop": "Ứng dụng máy tính",
         "screens": "Màn hình"
       },
       "audio": {
@@ -1327,6 +1328,56 @@
       "extraTitle": "TinyPedal · Đo từ xa & khung gầm",
       "extraDescription": "Các tiện ích kỹ thuật tùy chọn cho lực G, áp suất lốp, tải trọng bánh, hệ thống treo, động cơ hybrid và dừng pit."
     }
+  },
+  "desktop": {
+    "window": "Cửa sổ",
+    "windowNote": "Cách ứng dụng máy tính mở cửa sổ. Thay đổi có hiệu lực ở lần mở tiếp theo.",
+    "mode": "Chế độ cửa sổ",
+    "modeHint": "Toàn màn hình là một cửa sổ không viền phủ kín màn hình: Chromium không có chế độ toàn màn hình độc quyền.",
+    "modes": {
+      "windowed": "Dạng cửa sổ",
+      "maximized": "Phóng to",
+      "fullscreen": "Toàn màn hình"
+    },
+    "screen": "Màn hình",
+    "screenHint": "Màn hình mà cửa sổ mở trên đó.",
+    "screenAsk": "Để liệt kê các màn hình của bạn, trình duyệt sẽ hỏi một lần xem LibreCorsa có được xem chúng không.",
+    "screenDenied": "Quyền truy cập màn hình đã bị từ chối, nên không thể chọn màn hình ở đây.",
+    "screenFind": "Tìm màn hình",
+    "screenAuto": "Tự động",
+    "screenMain": "chính",
+    "screenSaved": "Màn hình đã lưu",
+    "screenNumber": "Màn hình {number}",
+    "uncapped": "Không giới hạn tốc độ khung hình",
+    "uncappedHint": "Vẽ nhiều khung hình nhất mà GPU có thể, không có VSync. Tốn điện hơn và hình có thể bị xé.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Khởi động Chrome với WebGPU, thứ mà chất lượng Ultra dùng. Chrome trên Linux mặc định tắt nó.",
+    "fixedByOption": "Được đặt bằng tùy chọn dòng lệnh cho lần chạy này.",
+    "restartLabel": "Khởi động lại cửa sổ để áp dụng",
+    "restartHint": "Đóng cửa sổ và mở lại với các cài đặt này.",
+    "restartPending": "Đã lưu. Khởi động lại cửa sổ để áp dụng.",
+    "restartNoWindow": "Trò chơi đang mở trong trình duyệt mặc định của bạn nên ứng dụng không thể mở lại. Thay đổi có hiệu lực ở lần chạy tiếp theo.",
+    "restart": "Khởi động lại cửa sổ",
+    "restartTitle": "Khởi động lại cửa sổ?",
+    "restartBody": "Cửa sổ sẽ đóng và mở lại với các cài đặt này. Lượt lái hoặc phòng đang diễn ra sẽ kết thúc.",
+    "notNow": "Để sau",
+    "restartFailed": "Không thể khởi động lại cửa sổ: {error}",
+    "saveFailed": "Không thể lưu: {error}",
+    "status": "Tình trạng",
+    "physics": "Vật lý",
+    "physicsState": {
+      "native2k": "Chạy trực tiếp, mọi xe ở 2 kHz",
+      "native": "Chạy trực tiếp",
+      "browser": "Trong trình duyệt (WebAssembly)"
+    },
+    "wheel": "Vô lăng",
+    "wheelState": {
+      "none": "Không tìm thấy vô lăng",
+      "native": "{device}, phản hồi lực trực tiếp",
+      "notNative": "{device}, phản hồi lực trực tiếp đang tắt",
+      "busy": "{device} đang được chương trình khác sử dụng"
+    },
+    "version": "Phiên bản"
   },
   "audio": {
     "sound": "Âm thanh",

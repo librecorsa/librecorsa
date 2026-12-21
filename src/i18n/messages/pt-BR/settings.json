@@ -40,6 +40,7 @@
         "hud": "HUD",
         "camera": "Câmera",
         "interface": "Interface",
+        "desktop": "App de desktop",
         "screens": "Telas"
       },
       "audio": {
@@ -1327,6 +1328,56 @@
       "extraTitle": "TinyPedal · Telemetria e chassi",
       "extraDescription": "Widgets opcionais de engenharia para força G, pressões dos pneus, carga das rodas, suspensão, potência híbrida e pit stops."
     }
+  },
+  "desktop": {
+    "window": "Janela",
+    "windowNote": "Como o app de desktop abre a janela. As mudanças valem na próxima vez que ela abrir.",
+    "mode": "Modo da janela",
+    "modeHint": "A tela cheia é uma janela sem bordas sobre a tela inteira: o Chromium não tem tela cheia exclusiva.",
+    "modes": {
+      "windowed": "Em janela",
+      "maximized": "Maximizada",
+      "fullscreen": "Tela cheia"
+    },
+    "screen": "Tela",
+    "screenHint": "A tela em que a janela abre.",
+    "screenAsk": "Para listar suas telas, o navegador pergunta uma vez se o LibreCorsa pode vê-las.",
+    "screenDenied": "O acesso às suas telas foi negado, então não dá para escolher uma tela aqui.",
+    "screenFind": "Procurar telas",
+    "screenAuto": "Automática",
+    "screenMain": "principal",
+    "screenSaved": "Tela salva",
+    "screenNumber": "Tela {number}",
+    "uncapped": "Taxa de quadros sem limite",
+    "uncappedHint": "Desenha quantos quadros a GPU conseguir, sem VSync. Gasta mais energia, e a imagem pode rasgar (tearing).",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Abre o Chrome com WebGPU, que a qualidade Ultra usa. O Chrome no Linux deixa desligado por padrão.",
+    "fixedByOption": "Definido por uma opção de linha de comando nesta execução.",
+    "restartLabel": "Reiniciar a janela para aplicar",
+    "restartHint": "Fecha a janela e abre de novo com estes ajustes.",
+    "restartPending": "Salvo. Reinicie a janela para aplicar.",
+    "restartNoWindow": "O jogo está aberto no seu navegador padrão, então o app não pode reabri-lo. As mudanças valem na próxima execução.",
+    "restart": "Reiniciar janela",
+    "restartTitle": "Reiniciar a janela?",
+    "restartBody": "A janela fecha e abre de novo com estes ajustes. Uma sessão ou sala em andamento termina.",
+    "notNow": "Agora não",
+    "restartFailed": "Não foi possível reiniciar a janela: {error}",
+    "saveFailed": "Não foi possível salvar: {error}",
+    "status": "Estado",
+    "physics": "Física",
+    "physicsState": {
+      "native2k": "Nativa, todos os carros a 2 kHz",
+      "native": "Nativa",
+      "browser": "No navegador (WebAssembly)"
+    },
+    "wheel": "Volante",
+    "wheelState": {
+      "none": "Nenhum volante encontrado",
+      "native": "{device}, force feedback nativo",
+      "notNative": "{device}, force feedback nativo desligado",
+      "busy": "{device} está em uso por outro programa"
+    },
+    "version": "Versão"
   },
   "audio": {
     "sound": "Som",
