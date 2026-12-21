@@ -168,6 +168,34 @@ class ActivitySdk extends DiscordSDK {
   }
 }
 
+/** The SDK's own fields for where its messages go (Discord.mjs: getRPCServerSource, handshake) */
+interface SdkWiring {
+  sourceOrigin: string;
+  handshake(): void;
+}
+
+/**
+ * Sends the SDK's handshake to the page around the Activity. The SDK addresses it to document.referrer's origin,
+ * which is Discord's only on the page Discord opened: the game opens at "/" and the root page forwards to /play
+ * (forward-to-game.ts), so on /play the referrer is the Activity's own host and the browser drops the message.
+ * `parent`: the origin the browser lists around the page, or "*" when it lists none and the referrer can't tell
+ * (Firefox after the forward): the handshake carries only the application and frame ids, both in the address already
+ */
+function aimHandshake(instance: DiscordSDK, parent: string | null): void {
+  const wiring = instance as unknown as Partial<SdkWiring>;
+  if (typeof wiring.sourceOrigin !== "string" || typeof wiring.handshake !== "function") return;
+  const target = parent ?? "*";
+  let sent: string;
+  try {
+    sent = wiring.sourceOrigin === "*" ? "*" : new URL(wiring.sourceOrigin).origin;
+  } catch {
+    sent = wiring.sourceOrigin;
+  }
+  if (sent === target) return;
+  wiring.sourceOrigin = target;
+  wiring.handshake.call(instance);
+}
+
 /** Kept so the SDK's message listener stays with the page */
 let sdk: DiscordSDK | null = null;
 let started = false;
@@ -198,6 +226,7 @@ export function startDiscordActivity(check: ActivityCheck, early: readonly Secur
     set({ sdk: { failed: err instanceof Error ? err.message : String(err) } });
     return;
   }
+  aimHandshake(sdk, check.parent);
   let timer: ReturnType<typeof setTimeout> | undefined;
   void Promise.race([
     sdk.ready().then(() => "ready" as const),

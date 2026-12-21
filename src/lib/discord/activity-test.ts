@@ -47,28 +47,34 @@ function launchParams() {
 }
 
 function hosts() {
-  check("the Activity: Discord's client around this application's host", checkDiscordActivity(ctx()).kind === "activity");
+  const own = checkDiscordActivity(ctx());
+  check("the Activity: Discord's client around this application's host", own.kind === "activity" && own.parent === "https://discord.com", JSON.stringify(own));
   check("the host in capitals still reads as it", checkDiscordActivity(ctx({ hostname: DISCORD_ACTIVITY_HOST.toUpperCase() })).kind === "activity");
   check("librecorsa.org with the parameters: an ordinary page", checkDiscordActivity(ctx({ origin: "https://librecorsa.org", hostname: "librecorsa.org" })).kind === "none");
   check("the desktop app: an ordinary page", checkDiscordActivity(ctx({ origin: "http://127.0.0.1:47826", hostname: "127.0.0.1", framed: false })).kind === "none");
   check("another application's Activity: an ordinary page", checkDiscordActivity(ctx({ hostname: "1234567890.discordsays.com" })).kind === "none");
   check("a look-alike host: an ordinary page", checkDiscordActivity(ctx({ hostname: `${DISCORD_APP_ID}.discordsays.com.evil.example` })).kind === "none");
   check("the host without parameters: an ordinary page", checkDiscordActivity(ctx({ search: "" })).kind === "none");
-  check("not framed (a phone client's own view): the Activity", checkDiscordActivity(ctx({ framed: false, ancestorOrigins: [] })).kind === "activity");
+  const alone = checkDiscordActivity(ctx({ framed: false, ancestorOrigins: [] }));
+  check("not framed (a phone client's own view): the Activity", alone.kind === "activity" && alone.parent === null);
 }
 
 function frames() {
   for (const origin of ["https://ptb.discord.com", "https://canary.discord.com", "https://discordapp.com"]) {
     check(`framed by ${origin}`, checkDiscordActivity(ctx({ ancestorOrigins: [origin] })).kind === "activity");
   }
-  check("Discord's own frame of the same host inside the client", checkDiscordActivity(ctx({ ancestorOrigins: [HOST, "https://discord.com"] })).kind === "activity");
+  const nested = checkDiscordActivity(ctx({ ancestorOrigins: [HOST, "https://discord.com"] }));
+  check("Discord's own frame of the same host inside the client: the SDK talks to the nearest", nested.kind === "activity" && nested.parent === HOST, JSON.stringify(nested));
   const foreign = checkDiscordActivity(ctx({ ancestorOrigins: ["https://evil.example"] }));
   check("another site's frame: refused, with what was seen", foreign.kind === "refused" && foreign.seen.join() === "https://evil.example", JSON.stringify(foreign));
   check("Discord inside another site's frame: refused", checkDiscordActivity(ctx({ ancestorOrigins: ["https://discord.com", "https://evil.example"] })).kind === "refused");
   check("http discord.com: refused", checkDiscordActivity(ctx({ ancestorOrigins: ["http://discord.com"] })).kind === "refused");
   check("a discord.com look-alike: refused", checkDiscordActivity(ctx({ ancestorOrigins: ["https://discord.com.evil.example"] })).kind === "refused");
   check("an opaque ancestor: refused", checkDiscordActivity(ctx({ ancestorOrigins: ["null"] })).kind === "refused");
-  check("no list, Discord's referrer: the Activity", checkDiscordActivity(ctx({ ancestorOrigins: null, referrer: "https://discord.com/channels/111/222" })).kind === "activity");
+  const byReferrer = checkDiscordActivity(ctx({ ancestorOrigins: null, referrer: "https://discord.com/channels/111/222" }));
+  check("no list, Discord's referrer: the Activity, talking to it", byReferrer.kind === "activity" && byReferrer.parent === "https://discord.com", JSON.stringify(byReferrer));
+  const forwarded = checkDiscordActivity(ctx({ ancestorOrigins: null, referrer: `${HOST}/?frame_id=f` }));
+  check("no list, forwarded from the root page: the Activity, parent unknown", forwarded.kind === "activity" && forwarded.parent === null, JSON.stringify(forwarded));
   check("no list, another site's referrer: refused", checkDiscordActivity(ctx({ ancestorOrigins: null, referrer: "https://evil.example/page" })).kind === "refused");
   const hidden = checkDiscordActivity(ctx({ ancestorOrigins: null, referrer: "" }));
   check("no list, no referrer: refused", hidden.kind === "refused" && hidden.seen.join() === "(no referrer)", JSON.stringify(hidden));

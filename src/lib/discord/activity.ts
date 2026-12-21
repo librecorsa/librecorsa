@@ -69,8 +69,11 @@ export interface DiscordLaunch {
 export type ActivityCheck =
   /** Not Discord's host for this application, or no launch parameters: an ordinary page */
   | { kind: "none" }
-  /** The Activity */
-  | { kind: "activity"; launch: DiscordLaunch }
+  /**
+   * The Activity. `parent`: the origin of the page around it, where the SDK's messages go: the browser's list names it,
+   * or a Discord referrer does; null when neither can (Firefox once the root page has forwarded to /play)
+   */
+  | { kind: "activity"; launch: DiscordLaunch; parent: string | null }
   /** Discord's host and launch parameters, in a frame of a page that isn't Discord's: the game stays behind the gate */
   | { kind: "refused"; launch: DiscordLaunch; seen: readonly string[] };
 
@@ -100,16 +103,19 @@ export function checkDiscordActivity(ctx: ActivityContext): ActivityCheck {
   const launch = parseDiscordLaunch(ctx.search);
   if (!launch) return { kind: "none" };
   // Opened as a page of its own (a phone client can): nobody frames it, and the host is Discord's
-  if (!ctx.framed) return { kind: "activity", launch };
+  if (!ctx.framed) return { kind: "activity", launch, parent: null };
   const discord = (origin: string | null) => origin !== null && (origin === ctx.origin || DISCORD_CLIENT_ORIGINS.includes(origin));
   if (ctx.ancestorOrigins && ctx.ancestorOrigins.length > 0) {
-    return ctx.ancestorOrigins.every(discord) ? { kind: "activity", launch } : { kind: "refused", launch, seen: ctx.ancestorOrigins };
+    return ctx.ancestorOrigins.every(discord)
+      ? { kind: "activity", launch, parent: ctx.ancestorOrigins[0] }
+      : { kind: "refused", launch, seen: ctx.ancestorOrigins };
   }
   // No list of frames (Firefox): the referrer, which a framing page can hide but not forge. It is weak here: once the
   // root page has forwarded to /play the referrer is this host itself, whoever framed it. What keeps other sites out
   // there is the frame-ancestors the Activity's pages are served with
   const from = originOf(ctx.referrer);
-  return discord(from) ? { kind: "activity", launch } : { kind: "refused", launch, seen: [from ?? "(no referrer)"] };
+  if (!discord(from)) return { kind: "refused", launch, seen: [from ?? "(no referrer)"] };
+  return { kind: "activity", launch, parent: from !== null && DISCORD_CLIENT_ORIGINS.includes(from) ? from : null };
 }
 
 /** The browser's answer for this page */
