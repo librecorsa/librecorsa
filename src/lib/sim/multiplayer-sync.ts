@@ -632,6 +632,11 @@ export class MultiplayerSyncManager {
   private brokerHeartbeat: ReturnType<typeof setInterval> | null = null;
   private brokerRetry: ReturnType<typeof setTimeout> | null = null;
   private joinTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * joinOrHostRoom's room: hosted instead when the room server finds no host for it, joined instead when another
+   * host took the code meanwhile; each once. Null for every other room
+   */
+  private eitherRoom: { code: string; hosted: boolean; joined: boolean } | null = null;
   /** The socket to a scheduled race's server, which stands in for a host and passes every car's state on */
   private raceWs: WebSocket | null = null;
   /** The entered race's number (to get back into it after a lost socket) and this page's secret for it */
@@ -1167,6 +1172,7 @@ export class MultiplayerSyncManager {
           }
         } else if (msg.t === 'taken') {
           this.closeSignaling();
+          if (this.joinInstead(roomCode)) return;
           this.emitStatus({
             state: 'error',
             roomCode: '',
@@ -1281,6 +1287,38 @@ export class MultiplayerSyncManager {
       }
       putBack();
     };
+  }
+
+  /**
+   * Joins a room on this site's room server, or hosts it under the same code when nobody hosts it yet: the Discord
+   * Activity's room (src/lib/discord/activity.ts), which everyone in a voice channel names alike and whoever comes
+   * first hosts. Two arriving together both find no host, both try to host, and the one told "taken" joins
+   */
+  public joinOrHostRoom(rawCode: string): void {
+    const code = normalizeRoomCode(rawCode);
+    if (!code) return;
+    this.eitherRoom = { code, hosted: false, joined: false };
+    this.joinRoom(code);
+  }
+
+  /** joinOrHostRoom's room has no host: host it instead (true), once */
+  private hostInstead(roomCode: string): boolean {
+    const either = this.eitherRoom;
+    if (!either || either.code !== roomCode || either.hosted) return false;
+    either.hosted = true;
+    this.closeSignaling();
+    this.dropUnansweredPeer(ROOM_HOST_ID);
+    this.hostRoom(roomCode);
+    return true;
+  }
+
+  /** joinOrHostRoom's room got another host first: join it instead (true), once */
+  private joinInstead(roomCode: string): boolean {
+    const either = this.eitherRoom;
+    if (!either || either.code !== roomCode || either.joined) return false;
+    either.joined = true;
+    this.joinRoom(roomCode);
+    return true;
   }
 
   /**
@@ -1445,6 +1483,7 @@ export class MultiplayerSyncManager {
         } else if ((msg.t === 'nohost' || msg.t === 'full') && linked()) {
           retryLater();
         } else if (msg.t === 'nohost') {
+          if (this.hostInstead(roomCode)) return;
           notFound();
         } else if (msg.t === 'full') {
           fail(tx('game.connection.roomFull', { code: roomCode }));
