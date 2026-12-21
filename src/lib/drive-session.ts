@@ -601,6 +601,12 @@ const WARMUP_UPLOAD_BYTES_WEBGPU = 96 * 1024 * 1024;
  * hidden tab draws none); once drawn, it waits for the GPU to finish that frame however long it takes
  */
 const READY_FRAME_WAIT_MS = 4000;
+/**
+ * WebGL: how many of the drive's own frames the loading screen stays up for after the warm-up. The first ones still bring
+ * a few first draws the warm-up's frame has not (the crowd's seats, a caster of the sun's slower cascades, the marks'
+ * fade): with an empty shader cache each held the picture, 1.5 to 9 s of a circuit standing still
+ */
+const READY_FRAMES_WEBGL = 3;
 const WARMUP_UPLOAD_BYTES_WEBGPU_GENTLE = 24 * 1024 * 1024;
 /** A context loss heard of this soon after the page came back into view counts as one in the background (ms) */
 const BACKGROUND_LOSS_GRACE_MS = 5000;
@@ -6259,29 +6265,29 @@ export class DriveSession {
       );
       markLoad("ready", programCount());
       endPoolWarmUp();
-      // WebGPU: ready once the first frame drawn after the warm-up is on screen (readyAfterFrame), not before it. That
+      // WebGPU: ready once the first frame drawn after the warm-up is on screen (readyFramesLeft), not before it. That
       // frame is the first the loading screen leaves to show; drawn while it fades, any pipeline the warm-up missed
       // compiled behind a picture already gone (a renderer swap to Ultra on Windows: an empty page for seconds, then the
       // half-built frames). A frame that never comes (a hidden tab) lets it go after READY_FRAME_WAIT_MS
-      if (prepared) {
-        readyAfterFrame = true;
+      // WebGL: the same behind the loading screen, after its first few frames (READY_FRAMES_WEBGL)
+      if (prepared || (appPhaseNow === "loading" && !gpuLost)) {
+        readyFramesLeft = prepared ? 1 : READY_FRAMES_WEBGL;
         readyFrameTimer = window.setTimeout(publishReady, READY_FRAME_WAIT_MS);
       } else setAssetsReady(true);
       // A warm-up given up on before it began: the sky starts now
       startSkyForWarmUp();
     };
-    /** WebGPU: the next drawn frame lets the loading screen go once the GPU has finished it (settleWarmup) */
-    let readyAfterFrame = false;
+    /** The frames still to be drawn before the loading screen goes, the last one finished by the GPU (settleWarmup) */
+    let readyFramesLeft = 0;
     let readyFrameTimer: number | undefined;
     const publishReady = () => {
       if (readyFrameTimer !== undefined) window.clearTimeout(readyFrameTimer);
       readyFrameTimer = undefined;
-      readyAfterFrame = false;
+      readyFramesLeft = 0;
       if (!disposed && !this.snapshot.assetsReady) setAssetsReady(true);
     };
     const readyOnFrameDone = () => {
-      if (!readyAfterFrame) return;
-      readyAfterFrame = false;
+      if (readyFramesLeft === 0 || --readyFramesLeft > 0) return;
       // Drawn: the wait is the GPU's now, however long its pipelines take
       if (readyFrameTimer !== undefined) window.clearTimeout(readyFrameTimer);
       readyFrameTimer = undefined;
@@ -7538,6 +7544,7 @@ export class DriveSession {
           }
         });
         if (stop()) return;
+        if (!prepared) trackState.drawForWarmUp(renderer);
         // WebGPU Ultra: the stages switched off for now (the lamps' beams, the sun's rays, a replay's focus, the rain's
         // splashes) draw once too, so switching one on later builds nothing
         // (and what shows later shown, for its passes: the scene's, the see-through one, the shadow, its own)
@@ -7786,6 +7793,8 @@ export class DriveSession {
       );
       const appPhase = appPhaseNow;
       const inMenu = appPhase !== "driving";
+      // The last frames behind the loading screen (settleWarmup): drawn as the drive's first ones, with nothing stepped
+      const settling = appPhase === "loading" && readyFramesLeft > 0;
       // Only the title screen counts its idle time: back on it from anywhere else, the clock starts over
       const menuIdleMs = menuIdle.idleMs(nowMs, pads);
       if (appPhase !== "title") menuIdle.reset(nowMs);
@@ -9822,7 +9831,7 @@ export class DriveSession {
       const resultsBackdrop = resultsBackdropOn({ shown: resultsShown, driving: !inMenu, replaying, watching });
       const resultsOrbit = resultsOrbitOn(resultsBackdrop, inVr) && !podium.playing;
       const mode: CameraMode =
-        inVr ? "cockpit" : inMenu || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
+        inVr ? "cockpit" : (inMenu && !settling) || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
       const view = CAMERA_MODES[mode];
       const lc26Cams = carRig.getCameraAnchors();
       const carFovDeg = lc26Cams ? lc26Cams.cockpit.fovDeg : FALLBACK_COCKPIT_FOV_DEG;
@@ -10267,7 +10276,7 @@ export class DriveSession {
         const feelSettings = settingsNow.cameraFeel;
         cameraFeelFrame(
           feelSettings,
-          { mode, speedKmh: camCar.telemetry.speedKmh, inVr, triple: screensNow !== null, menu: inMenu || showCamera },
+          { mode, speedKmh: camCar.telemetry.speedKmh, inVr, triple: screensNow !== null, menu: (inMenu && !settling) || showCamera },
           camFeel
         );
         postFx.setSpeedFx?.(camFeel.vignette, camFeel.radialBlur, feelSettings.vignette > 0 || feelSettings.radialBlur > 0);
@@ -10289,7 +10298,7 @@ export class DriveSession {
           freeLook,
           helmetCam,
           feel: camFeel,
-          menu: inMenu
+          menu: inMenu && !settling
             ? {
                 close: appPhase === "wizard" && wizardStep === "car",
                 // On three screens the menu is on the centre one: the car is framed beside it there
@@ -10504,8 +10513,9 @@ export class DriveSession {
         if (blueCue.voice && spotterLive) spotter.say("blue_flag", spotterConfig, spotterOut, 0.4);
       }
 
-      // Nothing to draw behind the opaque loading screen (the shaders are compiled separately), or with no GPU context
-      if (appPhase === "loading" || gpuLost) return;
+      // Nothing to draw behind the opaque loading screen (the shaders are compiled separately) but its last frames, or
+      // with no GPU context
+      if ((appPhase === "loading" && !settling) || gpuLost) return;
 
       // Weather: sun, sky, fill and fog, the wet look of the road, spray, and rain around the camera
       const wx = trackEnv.weather;
