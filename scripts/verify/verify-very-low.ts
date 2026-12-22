@@ -1,0 +1,140 @@
+/**
+ * The Very Low graphics preset (render/graphics-preset.ts): Low drawn straight to the screen. Everything Low has off is
+ * off, it draws straight only with one view (three screens and a headset keep Low's chain), an older reader falls back,
+ * and the choice survives the save, the Save-all file and account sync.
+ *
+ * Run: node --import tsx scripts/verify/verify-very-low.ts
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as THREE from "three";
+import { GRAPHICS_QUALITIES, presetName, renderQuality, straightToScreen } from "../../src/lib/render/graphics-preset";
+import { ladderFor, pixelRatioCap, presetPlan, spatialUpscaleFor, weakGpuStartLevel } from "../../src/lib/render/adaptive-quality";
+import { headlightSpotCountFor } from "../../src/lib/render/car-headlights";
+import { MAX_BEAMS } from "../../src/lib/render/opponent-beams";
+import { WET_BEAMS_BY_QUALITY, WET_LAMPS_BY_QUALITY } from "../../src/lib/render/wet-road-lamps";
+import { rainStreakCountFor, RAIN_STREAK_BUDGET } from "../../src/lib/render/rain-fx";
+import { WINDSCREEN_DROP_BUDGET } from "../../src/lib/render/windscreen-water";
+import { autoMaxVisibleCars } from "../../src/lib/render/visible-cars";
+import { chaseOutsideMirrors } from "../../src/lib/render/camera-modes";
+import { createStraightPostFx } from "../../src/lib/render/straight-post";
+import {
+  carMirrorsOn,
+  DEFAULT_PLAYER_SETTINGS,
+  loadPlayerSettings,
+  parsePlayerSettings,
+  savePlayerSettings,
+} from "../../src/lib/settings/player-settings";
+import { SETTINGS_KEY, SETTINGS_SPLIT } from "../../src/lib/account/save-model";
+import { applyProfileEntries, collectProfileEntries, profileFileBody, readProfileEntries } from "../../src/lib/net/profile-file";
+import { USAGE_EXTRAS } from "../../src/lib/net/usage-modes";
+
+let failed = 0;
+function check(name: string, ok: boolean, detail = "") {
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${ok || !detail ? "" : `  ${detail}`}`);
+  if (!ok) failed++;
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---- the helpers
+check("five presets, Very Low first", same(GRAPHICS_QUALITIES, ["verylow", "low", "medium", "high", "ultra"]));
+check("Very Low draws Low, Ultra draws High, the rest themselves", same(GRAPHICS_QUALITIES.map(renderQuality), ["low", "low", "medium", "high", "high"]));
+check("reports name it Very Low", presetName("verylow") === "Very Low" && presetName("low") === "Low");
+check("only Very Low draws straight to the screen", GRAPHICS_QUALITIES.filter((q) => straightToScreen(q)).join() === "verylow");
+check("with three screens it keeps Low's chain", !straightToScreen("verylow", { triple: true }));
+check("in a headset it keeps Low's chain", !straightToScreen("verylow", { headset: true }));
+
+// ---- everything Low has off is off
+for (const touch of [false, true]) {
+  for (const extra of [{}, { sharpLow: true }, { sharpen: true }, { weakGpu: true }]) {
+    for (const scale of [0.5, 1, 1.3]) {
+      const opts = { touch, ...extra };
+      const tag = `${touch ? "touch" : "desktop"} ${JSON.stringify(extra)} x${scale}`;
+      const low = presetPlan("low", scale, opts);
+      const very = presetPlan("verylow", scale, opts);
+      check(`plan as Low's: ${tag}`, same(very, low), JSON.stringify(very));
+      check(`automatic quality's ladder as Low's: ${tag}`, same(ladderFor("verylow", scale, opts).map((r) => r.id), ladderFor("low", scale, opts).map((r) => r.id)));
+      check(`a weak GPU's start as Low's: ${tag}`, weakGpuStartLevel("verylow", scale, opts) === weakGpuStartLevel("low", scale, opts));
+    }
+  }
+}
+const plan = presetPlan("verylow", 1, { touch: false });
+check("no reflections, MSAA target, bloom, shadows, occlusion or soft shadows", !plan.reflections && !plan.msaa && !plan.bloom && plan.shadows === "off" && !plan.ao && !plan.softShadows);
+check("1x pixel ratio and no EASU", pixelRatioCap(plan) === 1 && !spatialUpscaleFor(plan, false));
+check("car mirrors off by default, a player's On kept", !carMirrorsOn({ quality: "verylow", carMirrors: null }) && carMirrorsOn({ quality: "verylow", carMirrors: true }));
+const rainNight = { timeOfDay: "night", weather: "rain" } as unknown as Parameters<typeof headlightSpotCountFor>[0];
+check("headlights as Low's", headlightSpotCountFor(rainNight, "verylow") === headlightSpotCountFor(rainNight, "low"));
+check("the other cars' beams and the wet road's lamps as Low's", MAX_BEAMS.verylow === MAX_BEAMS.low && WET_LAMPS_BY_QUALITY.verylow === WET_LAMPS_BY_QUALITY.low && WET_BEAMS_BY_QUALITY.verylow === WET_BEAMS_BY_QUALITY.low);
+check("rain streaks and drops on the glass as Low's", RAIN_STREAK_BUDGET.verylow === RAIN_STREAK_BUDGET.low && rainStreakCountFor(1, "verylow") === rainStreakCountFor(1, "low") && WINDSCREEN_DROP_BUDGET.verylow === WINDSCREEN_DROP_BUDGET.low);
+check("max visible cars as Low's", autoMaxVisibleCars("verylow", false) === autoMaxVisibleCars("low", false) && autoMaxVisibleCars("verylow", true) === autoMaxVisibleCars("low", true));
+check("no outside mirrors in chase", !chaseOutsideMirrors("verylow"));
+
+// ---- reading, saving, sync
+const parsed = (quality: unknown) => parsePlayerSettings({ ...structuredClone(DEFAULT_PLAYER_SETTINGS), graphics: { ...DEFAULT_PLAYER_SETTINGS.graphics, quality } }).graphics.quality;
+check("the save's verylow is read", parsed("verylow") === "verylow");
+// An older copy reads the preset with the same rule over its own list: a name it doesn't know is its device's default
+check("a preset a reader doesn't know falls back to the default, quietly", parsed("ultralow") === DEFAULT_PLAYER_SETTINGS.graphics.quality);
+
+const memory = () => {
+  const data = new Map<string, string>();
+  return {
+    get length() {
+      return data.size;
+    },
+    key: (i: number) => [...data.keys()][i] ?? null,
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, String(v)),
+    removeItem: (k: string) => void data.delete(k),
+  };
+};
+const store = memory();
+Object.assign(globalThis, { localStorage: store });
+savePlayerSettings({ ...DEFAULT_PLAYER_SETTINGS, graphics: { ...DEFAULT_PLAYER_SETTINGS.graphics, quality: "verylow" } });
+check("the choice survives save and load", loadPlayerSettings().graphics.quality === "verylow");
+const file = profileFileBody(collectProfileEntries(store), "driver", undefined, null);
+const other = memory();
+const entries = readProfileEntries(JSON.parse(JSON.stringify(file)).entries);
+check("the Save-all file carries it", entries !== null && applyProfileEntries(other, entries) && JSON.parse(other.getItem(SETTINGS_KEY) ?? "{}").graphics?.quality === "verylow");
+check("account sync leaves graphics with the device", SETTINGS_SPLIT.graphics === "device");
+
+check("usage counts it", (USAGE_EXTRAS.quality as readonly string[]).includes("verylow") && (USAGE_EXTRAS.fps_quality as readonly string[]).includes("verylow_60_90"));
+
+// ---- the straight drawing
+const calls: string[] = [];
+const fake = {
+  autoClear: true,
+  setRenderTarget: (t: unknown) => void calls.push(`target ${t}`),
+  clear: () => void calls.push("clear"),
+  render: () => void calls.push("render"),
+  setSize: () => {},
+  getDrawingBufferSize: (v: THREE.Vector2) => v.set(640, 360),
+  getContextAttributes: () => ({ antialias: true }),
+};
+const straight = createStraightPostFx(fake as unknown as THREE.WebGLRenderer, new THREE.Scene(), new THREE.PerspectiveCamera());
+let passSize = "";
+straight.addScenePass({ renderOnScreen: () => void calls.push("glass"), setSize: (w: number, h: number) => (passSize = `${w}x${h}`) } as never);
+straight.render(0.016);
+check("one draw to the canvas, the rain on the glass over it", calls.join() === "target null,clear,render,glass", calls.join());
+straight.setSize(320, 180);
+check("the glass pass takes the canvas's size", passSize === "640x360", passSize);
+check("the canvas's anti-aliasing stands in for the chain's", straight.multisampled === true);
+check("no target for the loading's compiles to stand in for", straight.composer.inputBuffer === null);
+
+// ---- the wiring
+const read = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");
+const session = read("src/lib/drive-session.ts");
+check("the session draws a copy that says Low", /s\.graphics\.quality === "verylow" \? "low"/.test(session));
+check("the canvas is anti-aliased when straight", /antialias: headset \|\| direct,/.test(session));
+check("no physical sky or depth prepass when straight", /&& !direct && !gentle/.test(session) && /!bare && !direct && !tightMemory/.test(session));
+check("the virtual mirror still works (only ?bare strips the off-screen views)", /const offscreenBare = bareRequested\(\);/.test(session));
+const sim = read("src/components/LibreCorsaSimulator.tsx");
+check("a change to or from it rebuilds the session, held while in the car", /straightWanted\(next\) !== s\.straight/.test(sim) && /straight: straightChoice,/.test(sim));
+for (const shader of ["src/lib/render/headlight-cones.ts", "src/lib/render/tyre-spray.ts", "src/lib/render/rain-fx.ts", "src/lib/sim/visual-fx.ts", "src/lib/render/windscreen-water.ts"]) {
+  check(`tone mapped and sRGB on the canvas: ${shader.split("/").pop()}`, /#include <tonemapping_fragment>\s*\n\s*#include <colorspace_fragment>/.test(read(shader)));
+}
+
+if (failed) {
+  console.log(`\n${failed} check(s) failed`);
+  process.exit(1);
+}
+console.log("\nall Very Low checks passed");
