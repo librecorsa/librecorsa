@@ -488,6 +488,8 @@ impl VehiclePhysics {
         let mut ffb_mz = 0.0;
         let road_texture = ground.micro_texture() && !(self.ai_lite_physics && AI_LITE_LEVERS.skip_road_texture);
         let (ex, ey, ez) = (self.ex, self.ey, self.ez);
+        // V4: the road's plane under the car, which each patch lies square below its wheel on
+        let road_normal = if v4_hubs { self.v4_road_normal() } else { None };
         for i in 0..4 {
             let mut w = self.wheels[i].clone();
             let ax_i = if w.is_front { 0 } else { 1 };
@@ -641,7 +643,15 @@ impl VehiclePhysics {
             fw.add_scaled_vector(n, -fw.dot(n)).normalize();
             let mut lw = Vec3::default();
             lw.cross_vectors(n, fw);
-            let p = Vec3::new(w.hardpoint_world.x, if w.grounded { g.height } else { w.hub_y - r0 }, w.hardpoint_world.z);
+            let mut p = Vec3::new(w.hardpoint_world.x, if w.grounded { g.height } else { w.hub_y - r0 }, w.hardpoint_world.z);
+            if let Some(road) = road_normal {
+                // The patch's force acts square below the wheel, not plumb below it
+                let mut d = Vec3::default();
+                d.sub_vectors(w.hardpoint_world, p);
+                let off = d.dot(road);
+                d.add_scaled_vector(road, -off);
+                p.add(d);
+            }
             let mut r = Vec3::default();
             r.sub_vectors(p, self.position);
             let mut v = Vec3::default();
@@ -1292,11 +1302,32 @@ impl VehiclePhysics {
         });
     }
 
+    /// V4: the normal of the road under the car, from the ground heights under its four wheels: square to both diagonals
+    /// between them. One plane for the four, not each patch's own normal, which on a kerb's edge would throw the patch
+    /// 15-20 cm sideways. `None` on a level road, and for a car so far over that its wheels span no road.
+    fn v4_road_normal(&self) -> Option<Vec3> {
+        let at = |i: usize| {
+            let w = &self.wheels[i];
+            Vec3::new(w.hardpoint_world.x, if w.grounded { w.ground.height } else { w.hub_y - self.tyre_radius_of(w) }, w.hardpoint_world.z)
+        };
+        let (mut a, mut b, mut n) = (Vec3::default(), Vec3::default(), Vec3::default());
+        a.sub_vectors(at(1), at(2));
+        b.sub_vectors(at(0), at(3));
+        n.cross_vectors(a, b);
+        if (n.x == 0.0 && n.z == 0.0) || n.y <= 0.3 * n.length() {
+            return None;
+        }
+        n.normalize();
+        Some(n)
+    }
+
     /// V4: steps each axle's two hubs together over `h` (`loads`: each hub's road load along the normal's vertical
     /// part, explicit link force and mass), their dampers, bump-rubber damping and heave inerter implicit. Each body
     /// hardpoint takes the force that changed its hub's momentum.
     fn v4_step_hubs(&mut self, h: f64, twisting: bool, loads: &[[f64; 3]; 4], strut_scales: &[f64; 4]) {
-        let ey_y = self.ey.y;
+        // How upright the car is, held to the same 0.3 the strut's geometry above uses: past 72° of tilt the two must
+        // agree, or a hub's spring drives it away from its place instead of back to it
+        let ey_y = js::max(0.3, self.ey.y);
         // The hardpoints' vertical acceleration over the last sub-step: what the inerter passes on from the body
         let mut a_hp = [0.0f64; 4];
         let dy = &mut self.v4_susp.dynamics;

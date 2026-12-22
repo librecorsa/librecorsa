@@ -1,0 +1,136 @@
+//! V4's rigid body and its contacts with the road: where each force acts, and that nothing blows up when the car is
+//! not on its wheels.
+
+use lc_math::det64;
+use lc_sim::PhysicsModel;
+use lc_sim::config::CarPhysicsConfig;
+use lc_sim::vehicle::step::VehicleEnv;
+use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
+use lc_track::{FlatGroundQuery, GroundHit, GroundQuery};
+
+const DT: f64 = 0.002;
+
+type CarCase = (&'static str, fn() -> CarPhysicsConfig);
+const CARS: [CarCase; 2] = [("LC26", CarPhysicsConfig::lc26_tuned), ("AMG GT3", CarPhysicsConfig::amg_gt3)];
+
+fn car(config: CarPhysicsConfig, v0: f64, ground: &dyn GroundQuery) -> VehiclePhysics {
+    let mut options = VehiclePhysicsOptions::new(config);
+    options.air_density = Some(1.2);
+    options.model = PhysicsModel::V4;
+    let mut c = VehiclePhysics::new(options);
+    c.reset(0.0, 0.0, 0.0, v0, false, ground, None);
+    c
+}
+
+/// Lifts the whole car, hubs and all, by `dy`.
+fn lift(c: &mut VehiclePhysics, dy: f64) {
+    c.position.y += dy;
+    for w in &mut c.wheels {
+        w.hub_y += dy;
+        w.hardpoint_world.y += dy;
+    }
+}
+
+// ---- a car past 90°
+
+/// Rolling over in the air, nothing touching, each hub stays on its suspension: nothing but gravity, the springs and
+/// the air act, so no travel can pass a few centimetres beyond the stops.
+#[test]
+fn a_car_rolling_over_in_the_air_keeps_its_wheels() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (name, cfg) in CARS {
+        let mut c = car(cfg(), 0.0, &flat);
+        lift(&mut c, 60.0);
+        c.angular_velocity.set(0.0, 0.0, 4.0);
+        let mut least_up = 1.0f64;
+        let mut most_travel = 0.0f64;
+        for _ in 0..1250 {
+            c.step(DT, &VehicleInputs::default(), &env);
+            least_up = least_up.min(c.ey.y);
+            for w in &c.wheels {
+                assert!(w.compression.is_finite() && w.hub_vy.is_finite(), "{name}: not a number at {} up", c.ey.y);
+                most_travel = most_travel.max(w.compression.abs());
+            }
+        }
+        assert!(least_up < -0.99, "{name}: only rolled to {least_up}");
+        assert!(most_travel < 0.25, "{name}: a hub travelled {most_travel} m");
+    }
+}
+
+// ---- where a patch's force acts
+
+/// A road falling away to the car's left (+x) at `slope` (rise over run).
+struct Bank {
+    flat: FlatGroundQuery,
+    slope: f64,
+}
+
+impl GroundQuery for Bank {
+    fn query(&self, x: f64, z: f64, probe_y: f64, out: &mut GroundHit) -> bool {
+        let hit = self.flat.query(x, z, probe_y, out);
+        let l = (1.0 + self.slope * self.slope).sqrt();
+        out.height -= self.slope * x;
+        (out.nx, out.ny, out.nz) = (self.slope / l, 1.0 / l, 0.0);
+        hit
+    }
+}
+
+/// Runs `c` for `steps` steps on a level road with gravity leaning `lean` radians to the car's left: to the car the same
+/// thing as a road banked by `lean`. The step's own gravity is straight down, so each step first gives the car the rest.
+fn step_leaning(c: &mut VehiclePhysics, lean: f64, inp: &VehicleInputs, env: &VehicleEnv) {
+    let (side, up) = (9.81 * det64::sin(lean) * DT, 9.81 * (1.0 - det64::cos(lean)) * DT);
+    c.velocity.x += side;
+    c.velocity.y += up;
+    for w in &mut c.wheels {
+        w.hub_vy += up;
+    }
+    c.step(DT, inp, env);
+}
+
+/// A banked road is a level one with gravity leaning to the side, so the brakes must turn the car alike on both. With
+/// each patch plumb below its wheel instead of square to the road, the braking force F acted h·tan θ downhill of the
+/// centre of mass, a yaw moment F·h·tan θ out of nothing: the car pulled down the bank.
+#[test]
+fn braking_on_a_bank_turns_the_car_as_leaning_gravity_does() {
+    let flat = FlatGroundQuery::new(0.0);
+    let mut wrong = Vec::new();
+    for (name, cfg) in CARS {
+        for degrees in [6.0f64, 18.0] {
+            let lean = degrees.to_radians();
+            let bank = Bank { flat: FlatGroundQuery::new(0.0), slope: det64::tan(lean) };
+            // Along the road, held straight, then on the brakes for a tenth of a second against off them: the yaw rate
+            // (about the road's normal) and the speed the brakes made
+            let braked = |banked: bool| {
+                let env = VehicleEnv::ground(if banked { &bank } else { &flat });
+                let step = |c: &mut VehiclePhysics, inp: &VehicleInputs| {
+                    if banked { c.step(DT, inp, &env) } else { step_leaning(c, lean, inp, &env) };
+                };
+                let turning = |c: &VehiclePhysics| c.angular_velocity.dot(c.ey);
+                let mut c = car(cfg(), 45.0, if banked { &bank } else { &flat });
+                let mut steer = 0.0;
+                for _ in 0..1500 {
+                    steer = (0.15 * c.position.x + c.ez.x + 0.1 * turning(&c)).clamp(-0.2, 0.2);
+                    let throttle = (0.3 + 0.5 * (45.0 - c.velocity.z)).clamp(0.0, 1.0);
+                    step(&mut c, &VehicleInputs { throttle, steer, ..Default::default() });
+                }
+                let (mut on, mut off) = (c.clone(), c);
+                for _ in 0..50 {
+                    step(&mut on, &VehicleInputs { brake: 0.35, steer, ..Default::default() });
+                    step(&mut off, &VehicleInputs { steer, ..Default::default() });
+                }
+                (turning(&on) - turning(&off), off.velocity.z - on.velocity.z, on)
+            };
+            let ((on_bank, slowed, end), (leaning, ..)) = (braked(true), braked(false));
+            // The yaw rate the false moment would make of the brakes' own push, with no tyre holding against it
+            let false_turn = end.total_mass_kg * slowed * end.config.chassis.cg_height * bank.slope / end.inertia_body.y;
+            let line = format!("{name} at {degrees}°: turned {on_bank:.4} rad/s, {leaning:.4} with gravity leaning; the false moment's {false_turn:.4}");
+            println!("{line} (slowed by {slowed:.2} m/s)");
+            assert!(slowed > 0.3, "{name} at {degrees}°: hardly braked ({slowed:.2} m/s)");
+            if (on_bank - leaning).abs() > 0.1 * false_turn {
+                wrong.push(line);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
