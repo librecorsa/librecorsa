@@ -15,4 +15,8 @@ export const CARS_ON_HOLD: ReadonlySet<string> = new Set([
   // Off hold only once both bounds verify-lamborghini-diablo-se30-jota.ts prints as HELD pass (spin, body slip)
   "lamborghini-diablo-se30-jota",
   "legends-car",
+  // Off hold once, on a drive, the MP4-13 no longer spins at Lusail's last turn on a hot-lap start and neither car
+  // sounds rough
+  "fr35-2014",
+  "mclaren-mp4-13",
 ]);
