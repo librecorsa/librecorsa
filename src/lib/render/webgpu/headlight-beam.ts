@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { clamp, exp, float, Fn, length, lightPosition, max, normalWorld, positionWorld, pow, renderGroup, smoothstep, sqrt, uniform } from "three/tsl";
+import { abs, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, Fn, length, lightPosition, max, normalWorld, positionView, positionWorld, pow, renderGroup, smoothstep, sqrt, uniform, vec4 } from "three/tsl";
 import { BEAM_IRRADIANCE_MAX, type HeadlightSpotParams } from "../car-headlights";
 import {
   CUTOFF_DEG,
@@ -55,6 +55,8 @@ function lowBeamNode(h: Node, v: Node): Node {
 
 /** How far a surface leans from level ground before the beam's limit holds it in full (its normal's height) */
 const LEVEL_NORMAL_Y = [0.6, 0.9] as const;
+/** The same of the face itself: one this level is ground, whatever its normals say (painted lines have odd ones) */
+const LEVEL_FACE_Y = [0.8, 0.95] as const;
 
 /**
  * Shapes a headlight spot light as a low beam: its light times the profile at each lit point's angles off the beam's
@@ -77,7 +79,13 @@ export function shapeHeadlightSpot(light: THREE.SpotLight): void {
     const toLamp = lightPosition(light).sub(positionWorld);
     const dist = max(length(toLamp), 0.1);
     const facing = max(normalWorld.dot(toLamp).div(dist), 0);
-    const upright = float(1).sub(smoothstep(LEVEL_NORMAL_Y[0], LEVEL_NORMAL_Y[1], normalWorld.y));
+    // The face's own normal, from the view's positions: near the camera, so exact anywhere on the circuit. Its length
+    // goes to 0 on a face seen edge-on: held above it (0/0 is a black block once bloom spreads it), such a face isn't level
+    const face = cross(dFdx(positionView), dFdy(positionView)).toVar();
+    const faceY = abs(dot(face, cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz)).div(max(length(face), 1e-12));
+    const upright = float(1)
+      .sub(smoothstep(LEVEL_NORMAL_Y[0], LEVEL_NORMAL_Y[1], normalWorld.y))
+      .mul(float(1).sub(smoothstep(LEVEL_FACE_Y[0], LEVEL_FACE_Y[1], faceY)));
     const over = strength.mul(beam).mul(facing).mul(upright).div(pow(dist, light.decay)).div(BEAM_IRRADIANCE_MAX);
     return beam.div(sqrt(over.mul(over).add(1)));
   });
