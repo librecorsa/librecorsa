@@ -130,6 +130,55 @@ fn on_a_dry_road_the_driver_keeps_the_plan_it_was_given() {
     assert!(Arc::ptr_eq(plan_of(&w, 0), &given), "still on {:?} after two dry minutes", plan_of(&w, 0).limits.wet);
 }
 
+/// Cars raced on road tyres have a tread on their dry tyres: on a dry road that is no rain tyre, and the driver keeps the
+/// plan it was given; in the rain it plans on that tread; and dry again, it is back on the plan it was given.
+///
+/// The fleet the generator exported (`$LC_SIM_ORACLE_DIR/fleet`, else `target/lc-sim-oracle/fleet`); without it the test
+/// skips, unless `LC_SIM_REQUIRE_FLEET` is set, which fails it instead.
+#[test]
+fn a_road_tyres_tread_is_no_rain_tyre() {
+    const CODE: u32 = 90;
+    let dir = std::env::var_os("LC_SIM_ORACLE_DIR")
+        .map_or_else(|| std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/lc-sim-oracle")), Into::into)
+        .join("fleet");
+    if !dir.is_dir() {
+        assert!(std::env::var_os("LC_SIM_REQUIRE_FLEET").is_none(), "LC_SIM_REQUIRE_FLEET set but {} is missing", dir.display());
+        println!("SKIP  fleet: not exported here");
+        return;
+    }
+    for id in ["liana", "vw-scirocco-gtx"] {
+        let json = std::fs::read_to_string(dir.join(format!("{id}.json"))).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let track = stadium();
+        let mut w = SimWorld::on_flat_ground();
+        w.load_ai_track(track.clone());
+        w.register_car_config_json(CODE, &format!(r#"{{"config": {json}, "carId": "{id}"}}"#)).unwrap();
+        let (x, y, z) = track.world_pos(20.0, 0.0);
+        w.spawn_car(0, CODE, x, y, z, track.heading_rad(20.0), 20.0).unwrap();
+        w.enable_ai_driver_on_line(0, 0, r#"{"skill": 1.0}"#).unwrap();
+        w.start_race(1, 1);
+        let tread = w.cars()[0].vehicle.tyre(0).data.wet_traits.as_ref().and_then(|t| t.tread_depth_mm);
+        assert!(tread > Some(0.0), "{id}: a tread of {tread:?} mm");
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let given = Arc::clone(plan_of(&w, 0));
+        for _ in 0..2500 {
+            w.step_sab_image(&mut sab, 1).unwrap();
+        }
+        assert!(Arc::ptr_eq(plan_of(&w, 0), &given) && given.limits.wet.is_none(), "{id}: on {:?} on a dry road", plan_of(&w, 0).limits.wet);
+        w.set_water_mm(0.3);
+        for _ in 0..5000 {
+            w.step_sab_image(&mut sab, 1).unwrap();
+        }
+        let wet = Arc::clone(plan_of(&w, 0));
+        assert!(wet.limits.wet.is_some() && wet.v.iter().zip(&given.v).all(|(a, b)| a <= b), "{id} in the rain");
+        assert!(wet.v.iter().zip(&given.v).any(|(a, b)| *a < 0.95 * b), "{id} doesn't slow for the rain");
+        w.set_water_mm(0.0);
+        for _ in 0..60_000 {
+            w.step_sab_image(&mut sab, 1).unwrap();
+        }
+        assert!(Arc::ptr_eq(plan_of(&w, 0), &given), "{id}: still on {:?} after two dry minutes", plan_of(&w, 0).limits.wet);
+    }
+}
+
 #[test]
 fn cars_alike_share_one_wet_plan_and_the_page_reads_it() {
     let (w, _) = grid(3, 0.5, Some("intermediate"));
