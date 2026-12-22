@@ -692,6 +692,39 @@ function main(): void {
     check("an MFD change shows on the next frame (the page's new tuner object)", m.liveTuner?.absLevel === 5 && m.liveTuner?.tcLevel === 4);
     check("the car's channels are the page's (no ERS on a car without it)", m.f12026?.hasErs === false && m.f12026?.hasBattery === false && m.f12026?.carId === "ferrari-488-gte");
     check("with the sim's TC / ABS lamps over them", m.f12026?.absActive === true && m.f12026?.tcActive === false);
+    // Where the driven car is, who is round it and its controls: the driven car's (V4's), not the page's own car's
+    const peers = [{ peerId: "a" }] as unknown as CarTelemetry["peers"];
+    const radar = [{ id: "a" }] as unknown as CarTelemetry["radar"];
+    const lane = { laneM: 40, offsetM: 0, inLimitZone: true };
+    const own = { ...page, currentSector: 1, currentTurnName: "One", pitLane: null, offTrack: false } as CarTelemetry;
+    const driven = { ...page, currentSector: 3, currentTurnNumber: 9, currentTurnName: "Nine", slopePercent: -4, pitLane: lane, offTrack: true, peers, radar, ersBoostActive: true, overtakeRace: true, overtakeAvailable: true, brakingUrgency: 0.75, steerInput: 0.5 } as unknown as CarTelemetry;
+    rt.setSessionSource(() => own, () => driven);
+    writeFrame(fv, 13);
+    rt.poll();
+    check(
+      "its sector, corner, slope and pit lane, off the track, the others and its boost are the driven car's",
+      m.currentSector === 3 && m.currentTurnNumber === 9 && m.currentTurnName === "Nine" && m.slopePercent === -4 && m.pitLane === lane && m.offTrack === true && m.peers === peers && m.radar === radar && m.ersBoostActive === true && m.overtakeAvailable === true && m.brakingUrgency === 0.75 && m.steerInput === 0.5,
+      `${m.currentSector} ${m.currentTurnName} ${m.offTrack}`,
+    );
+    // With the lap clock the sector moves with the sector's time, not a frame after it
+    const clock = new V4LapClock({ lapLengthM: 3000, sectorStartsM: [1000, 2000] });
+    rt.setLapClock(clock);
+    let told = 0;
+    let late = 0;
+    for (let k = 0; k <= 60 * 62; k++) {
+      writeFrame(fv, 5000 + k);
+      fv.set(F.sim_time_s, 1000 + k / 60);
+      rt.poll();
+      rt.lapPlace[0] = (2700 + (60 * k) / 60) % 3000;
+      const was = m.currentSector;
+      rt.placeOnLap();
+      if (m.currentSector === was || m.outLap) continue;
+      told++;
+      if (was < m.currentSector && !(m.sectorTimesMs[was - 1] > 16_000)) late++;
+    }
+    // (the driven car's own sector is 3 on every frame here: the clock's stands over it)
+    check("with a lap clock, the clock's sector, its time there with it", told > 0 && late === 0 && m.currentSector === clock.currentSector, `${told} ${late} ${m.currentSector}`);
+    rt.setLapClock(null);
     rt.setSessionSource(null);
   });
 
