@@ -75,6 +75,9 @@ export const FR35_SIM_PROFILE: CarSimProfile = {
   coldPsiRange: [12, 24],
   frontCamberRange: [-4.1, -0.6],
   rearCamberRange: [-3.1, -0.5],
+  // −0.21° (toe-out) front, +0.05° (toe-in) rear [derived suspensions.ini TOE_OUT]: each tie rod that much longer, 0.35 mm
+  // on a 95 mm steering arm ahead of the front hub's kingpin axis, 0.15 mm on a 171 mm one behind the rear's
+  staticToeDeg: { front: -0.21, rear: 0.05 },
   // 270° of rim lock each way on a 14.3:1 rack [spec car.ini STEER_LOCK, STEER_RATIO]
   steerRatio: 14.3,
   tcMinSpeedMs: E.tcMinSpeedKmh / 3.6,
