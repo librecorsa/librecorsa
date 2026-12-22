@@ -105,7 +105,8 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 
 - Open **Lap times** from the main menu or pause menu (the same boards appear on the home page).
 - Each circuit and car pair has its own board. Every driver appears once with their fastest lap and metadata tags: realism (every lap since 22 December 2026 is **Full**; the V1 to V3 boards also hold **Standard** and **Casual**), assists (**Pro**, **Semi**, or **Assisted**), **Wet** (if any part of the lap was wet), and an input-device icon.
-- Switch between **My car** and **All cars** (every driver's fastest lap in any car), and use **Filters** for **No assists** or **Wet laps** (and **Full realism** on the older boards). Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
+- In the game the board shows the car you are driving, and a record set in another car opens that car's board, with a switch back to yours. On the home page, pick the car. There is no board of every car.
+- Use **Filters** for **No assists** or **Wet laps** (and **Full realism** on the older boards). Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
 - Click **Race ghost** on any row for your loaded circuit to drive against that ghost, or **Apply setup** (on rows for your current car) to load the exact setup used.
 
 ### Uploading laps
