@@ -5615,7 +5615,10 @@ def build_ac_track(tid, cfg, args):
                 and not non_road_mat_re.search(mat_name)
             )
             if pcat is not None:
-                phys_tris[pcat].append(tris)
+                # `physicsSinkNodes`: [(node regex, m)]: a surface the mod lays a few millimetres over the road, lowered
+                # to lie under it where the two overlap
+                sink = next((float(d) for rx, d in cfg.get('physicsSinkNodes', ()) if re.match(rx, name, re.I)), 0.0)
+                phys_tris[pcat].append(tris - np.array([0.0, sink, 0.0]) if sink else tris)
                 phys_names[pcat].append((name, mat_name if as_road else None))
                 if pcat == 'road' and as_road:
                     road_mat_names.add(mat_name)
