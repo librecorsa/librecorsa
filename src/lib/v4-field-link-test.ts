@@ -9,6 +9,7 @@ import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "./track-d
 import type { V4FieldCar } from "./sim/v4-field-car";
 import type { V4DriveController } from "./v4-drive-controller";
 import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
+import { LINE_MOVE_STEP_M, V4_LINE_MOVES } from "./sim/v4-line-moves";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import { newV4SessionState, type V4SessionState } from "./v4-session-inputs";
 import { CarStatusEntry, FieldCommand, FieldCommandView, FieldFrame, IncidentEntry, MAX_GRID_CARS, SAB_FIELD_CMD_OFFSET, SimSharedBufferView } from "./sim/transport/abi";
@@ -329,24 +330,36 @@ async function main(): Promise<void> {
     check("6. the line: [s, n] pairs, s rising, n finite", ok);
   }
 
-  // 6b. A line V4's driver is moved off (v4-line-moves.ts, VIR's climbing esses): its own stretch and line alone
+  // 6b. A line V4's driver is moved off (v4-line-moves.ts): each circuit's own stretches alone, each on its own line
   {
     const at = (trackId: string, line: "f1" | "gt3" | "road") => fieldLine(Object.assign(Object.create(track) as typeof track, { id: trackId }), line);
-    const own = at("elsewhere", "gt3");
-    const moved = at("vir", "gt3");
-    let most = 0;
-    let jump = 0;
-    let outside = 0;
-    for (let i = 0; i < own.length / 2; i++) {
-      const move = (k: number) => moved[k * 2 + 1] - own[k * 2 + 1];
-      if (own[i * 2] <= 1930 || own[i * 2] >= 2390) outside = Math.max(outside, Math.abs(move(i)));
-      most = Math.max(most, Math.abs(move(i)));
-      if (i > 0) jump = Math.max(jump, Math.abs(move(i) - move(i - 1)));
+    for (const [id, stretches] of Object.entries(V4_LINE_MOVES)) {
+      for (const line of ["f1", "gt3"] as const) {
+        const mine = stretches.filter((st) => st.line === line);
+        const own = at("elsewhere", line);
+        const moved = at(id, line);
+        if (mine.length === 0) {
+          check(`6b. ${id}: the ${line} line as it is`, moved.join() === own.join());
+          continue;
+        }
+        let most = 0;
+        let jump = 0;
+        let outside = 0;
+        for (let i = 0; i < own.length / 2; i++) {
+          const move = (k: number) => moved[k * 2 + 1] - own[k * 2 + 1];
+          const s = own[i * 2];
+          if (!mine.some((st) => s > st.from && s < st.from + (st.moves.length - 1) * LINE_MOVE_STEP_M)) outside = Math.max(outside, Math.abs(move(i)));
+          most = Math.max(most, Math.abs(move(i)));
+          if (i > 0) jump = Math.max(jump, Math.abs(move(i) - move(i - 1)));
+        }
+        check(`6b. ${id}'s ${line} line on V4: moved, by 3 m at most, eased`, most > 0.1 && most <= 3.01 && jump < 0.5, `${most.toFixed(3)} m, ${jump.toFixed(3)} m a sample`);
+        check(`6b. ${id}'s ${line} line: and nowhere else`, outside === 0, `${outside}`);
+        check(`6b. ${id}'s ${line} line: each stretch starts and ends on it`, mine.every((st) => st.moves[0] === 0 && st.moves.at(-1) === 0));
+      }
+      // (this circuit has no road line: a stretch on one would go unchecked here)
+      check(`6b. ${id}: no stretch on a line this check doesn't drive`, stretches.every((st) => st.line !== "road"));
+      check(`6b. ${id}: the road cars' line, the GT3s' there, moved with it`, at(id, "road").join() === at(id, "gt3").join());
     }
-    check("6b. VIR's GT3 line on V4: moved in the esses, by 3 m at most, eased", most > 2.9 && most <= 3 && jump < 0.5, `${most.toFixed(3)} m, ${jump.toFixed(3)} m a sample`);
-    check("6b. and nowhere else", outside === 0, `${outside}`);
-    check("6b. the F1 line as it is", at("vir", "f1").join() === at("elsewhere", "f1").join());
-    check("6b. the road cars', the GT3s' there, moved with it", at("vir", "road").join() === moved.join());
   }
 
   // 10. Flashback (M3): the slots asked once, saves held once V4 has them (a newer save supersedes), a restore drops
