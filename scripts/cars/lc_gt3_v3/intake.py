@@ -151,6 +151,23 @@ def mouth(p):
                 bend=lambda y, z, s=s, y0=y0, turn=turn: s * turn * np.maximum(y - y0 - 0.03, 0) ** 1.6 * 2.6, taper=lambda f, y0=y0: np.interp(f[:, 0] - y0, [0.02, 0.045, 0.175], [0.9, 1.0, 0.22]))
 
 
+TOW_X, TOW_Z = -0.235, 0.172         # the middle of the towing strap's box
+
+
+def tow_box(p):
+    """A box of its own for the towing strap, between two of the mouth's vanes: a frame flush with their front ends, and dark inside"""
+    w, z0, z1 = 0.0690, 0.1175, MOUTH + 0.001
+    out = [(TOW_X - w, z0), (TOW_X + w, z0), (TOW_X + w, z1), (TOW_X - w, z1)]
+    hole = drawn([(TOW_X + a * 0.0500, z, "c") for a, z in ((-1, 0.1345), (1, 0.1345), (1, 0.2075), (-1, 0.2075))], 0.0120)
+    face = lambda f: on_front(f) + [0, 0.0330, 0]
+    plate(p, out, face, 0.0040, BLACK, r=0.0014, holes=[hole], h=0.06, edge_h=0.03, corner=0, round_n=2)
+    A = face(hole) + [0, 0.0010, 0]
+    B = np.concatenate([A[:, :1], np.full((len(A), 1), A[:, 1].max() + 0.048), A[:, 2:]], 1)
+    grid(p, np.stack([A, B]), BLACK, closed_v=True, out=A.mean(0) - A)
+    cap(p, B, "liner_black", (0, -1.0, 0))
+    return face(np.array([[TOW_X, TOW_Z]]))[0]
+
+
 def brake_duct(p):
     """The mouth's outer end: it narrows from the opening to a round ribbed hose"""
     q = grow(flat_loop(FRONTV, side_slot(), h=0.016), -0.0004)

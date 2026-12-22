@@ -89,7 +89,7 @@ def dive_plane(p, root, width, thick=0.0055):
         P[:, 2] = A[:, 2] + 0.004 * np.maximum(u, 0) + 0.0125 * step(u, 0.66, 1.04) * step(t, 0.012, 0.150)
         return P
     plate(p, path([(0.0, -0.016, "c"), (0.008, wide, "c"), (total - 0.004, wide, "c"), (total, -0.016, "c")], per=8), embed, thick, CARBON,
-          h=0.035, corner=0.0070, edge_h=0.016, angle=7, round_n=3)
+          h=0.050, corner=0.0070, edge_h=0.026, angle=9, round_n=2)
     foot(p, r, total, thick / 2)
     # the fillet under it: a quarter round of 5 mm that runs out at both ends
     n = 16
@@ -109,7 +109,7 @@ def foot(p, root, total, up, high=0.0170, thick=0.0026):
         S = land(BASE, RIM, RIM.flat(P))
         return S + BASE.normal(S) * thick / 2
     a, b = 0.014, total - 0.010
-    plate(p, [(a, -0.0010), (b, -0.0010), (b, high), (a, high)], embed, thick, CARBON, r=0.0010, h=0.030, edge_h=0.024, corner=lambda c: 0.0080 if c[1] > 0.01 else 0.0, round_n=2, angle=6, bottom=False)
+    plate(p, [(a, -0.0010), (b, -0.0010), (b, high), (a, high)], embed, thick, CARBON, r=0.0010, h=0.050, edge_h=0.036, corner=lambda c: 0.0080 if c[1] > 0.01 else 0.0, round_n=1, angle=8, bottom=False)
     q = np.array([(a + (b - a) * k, 0.0094) for k in (0.10, 0.50, 0.90)])
     P = embed(q)
     for c, n in zip(P, BASE.normal(P)):

@@ -42,7 +42,7 @@ def guides():
     end = float(RIM.flat(land(BASE, SIDEV, np.array([[-1.93, 0.55]])))[0, 0])
     sh = F.shoulder_guide(BASE, RIM, 0.0, end)
     rows = sh + [r * [-1, 1, 1] for r in sh], F.shoulder_mask(BASE, -2.4, -1.94)
-    return {"nose": [cheek_guide(), side_guide()], "bonnet": [rows], "wing": [rows]}
+    return {"nose": [fold_guide(), cheek_guide(), side_guide()], "bonnet": [rows], "wing": [rows]}
 
 
 AT = (-0.10, 0.02, 0.14, 0.34, 0.60, 0.84, 0.98, 1.12)          # how far down the cheek's sides its rows run
@@ -66,6 +66,16 @@ def cheek_guide():
         t = np.minimum(np.minimum(u, v), w)
         return (P[:, 1] < -1.96) & (t > AT[0] - 0.10) & (t < AT[-1] + 0.10)
     return rows, mask
+
+
+def fold_guide():
+    """Rows along the fold in the cheek, close on both sides of it"""
+    t = np.diff(C.RIDGE, axis=0)[0]
+    n = np.array([-t[1], t[0]]) / np.linalg.norm(t)
+    k = np.linspace(0.0, 1.0, 10)[:, None]
+    rows = [on_front(C.RIDGE[0] + n * d + (t - 0 * t) * (0.215 + 0.785 * k)) for d in (-0.018, -0.0070, -0.0032, 0.0, 0.0032, 0.0070, 0.018)]
+    top = float(C.RIDGE[0, 1] + 0.215 * t[1])
+    return rows + [r * [-1, 1, 1] for r in rows], lambda P: (P[:, 1] < -1.96) & (np.abs(C.past(P[:, 2], P[:, 0])) < 0.024) & (P[:, 2] < top + 0.004)
 
 
 def side_guide():
@@ -123,6 +133,7 @@ def build(P, L):
     p = P["front_openings"] = Part("front_openings")
     intake.grille(p)
     intake.mouth(p)
+    intake.tow_box(p)
     q = Part("tmp")
     intake.brake_duct(q)
     corner.duct(q)

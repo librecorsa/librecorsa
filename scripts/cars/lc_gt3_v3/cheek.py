@@ -12,6 +12,8 @@ LEDGE, DEEP = 0.428, 0.050           # the edge the cheeks are cut in under, and
 DOWN = 0.036                         # how far under it they are that deep
 SNOUT, FLANK = (0.612, 0.10), 0.070  # half the width of the middle that stays, at the ledge, and how much it gains per metre down; how far past it the cheek is that deep
 POST, FACE = (0.892, 0.05), 0.042    # the same for the inner edge of the corner's post
+RIDGE = np.array([(0.798, 0.428), (0.738, 0.236)])      # the cheek's floor is folded along this line, from under the lamp's kink down to the mouth
+PROUD, FALL = 0.0125, (0.115, 0.225) # how far the fold stands out of the floor, and how fast that falls away from it, to the snout and to the duct
 
 
 def under(z, x):
@@ -34,8 +36,15 @@ def share(*edges):
     return smin(smax(t, np.zeros_like(t), 0.14), np.ones_like(t), 0.22)
 
 
+def past(z, x):
+    """How far a point lies past the fold, to the outside, square to it"""
+    t = np.diff(RIDGE, axis=0)[0] / np.linalg.norm(np.diff(RIDGE, axis=0))
+    return -(np.abs(x) - RIDGE[0, 0]) * t[1] + (z - RIDGE[0, 1]) * t[0]
+
+
 def nose(z, x):
-    return DEEP * share(*across(x, z)) + under(z, x)
+    d = np.clip(past(z, x), -0.16, 0.13)
+    return (DEEP - PROUD + smax(FALL[1] * d, -FALL[0] * d, 0.0022)) * share(*across(x, z)) + under(z, x)
 
 
 def side(y, z):
