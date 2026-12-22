@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use lc_math::det64;
 use lc_sim::PhysicsModel;
+use lc_sim::brake_hydraulics::abs_wheel_slip;
 use lc_sim::vehicle::state::WheelState;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics};
 
@@ -197,7 +198,8 @@ fn tyre_condition_grip(w: &[WheelState; 4]) -> Option<f64> {
 pub fn ai_abs(state: &mut [f64; 4], wheels: &[WheelState; 4], speed: f64, model: PhysicsModel, dt: f64) -> [f64; 4] {
     let mut out = [1.0; 4];
     for (i, wi) in wheels.iter().enumerate() {
-        let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
+        let slip = if model == PhysicsModel::V4 { abs_wheel_slip(wi) } else { -wi.slip_ratio };
+        let lock = if speed > 3.0 { js::max(0.0, slip) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
         if model == PhysicsModel::V4 {
             let lock = if speed > 3.0 && wi.slip_ratio < 0.0 && wi.slip_of_peak.is_finite() { js::max(lock, wi.slip_of_peak) } else { lock };
             let mu = if wi.brake_disc.mu_factor.is_finite() { js::clamp(wi.brake_disc.mu_factor, 0.5, 1.5) } else { 1.0 };

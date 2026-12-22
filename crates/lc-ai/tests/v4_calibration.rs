@@ -368,7 +368,7 @@ fn the_scirocco_runs_its_makers_power_tyres_weight_and_drag_on_v4_only() {
 
 #[test]
 fn the_published_power_cars_run_it_on_v4_only() {
-    assert_eq!(rotating_inertia("ka100"), Some(RotatingInertia { wheel_front: 0.019, wheel_rear: 0.042, engine: 0.003 }));
+    assert_eq!(rotating_inertia("ka100"), Some(RotatingInertia { wheel_front: 0.019, wheel_rear: 0.042, engine: Some(0.003) }));
     assert_eq!(tyre_mass_kg("ka100"), Some([1.23, 2.04]));
     for id in ["bmw-m1-procar", "amg-gt3", "lc26", "unlisted"] {
         assert_eq!((rotating_inertia(id), tyre_mass_kg(id)), (None, None), "{id}");
@@ -400,7 +400,7 @@ fn the_published_power_cars_run_it_on_v4_only() {
         }
         assert_eq!((c.chassis.total_mass_kg, c.aero.drag, &c.tyre_compounds), (plain.chassis.total_mass_kg, plain.aero.drag, &tyres), "{id}");
         // The kart's wheels and engine, the others' the config's
-        let r = rotating_inertia(id).map_or((plain.chassis.wheel_inertia_front, plain.chassis.wheel_inertia_rear, plain.engine.inertia), |r| (r.wheel_front, r.wheel_rear, r.engine));
+        let r = rotating_inertia(id).map_or((plain.chassis.wheel_inertia_front, plain.chassis.wheel_inertia_rear, plain.engine.inertia), |r| (r.wheel_front, r.wheel_rear, r.engine.unwrap_or(plain.engine.inertia)));
         assert_eq!((c.chassis.wheel_inertia_front, c.chassis.wheel_inertia_rear, c.engine.inertia), r, "{id}");
         assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
     }
@@ -559,6 +559,20 @@ fn the_f12026_locks_its_fronts_first_on_v4_only() {
     let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
     assert_eq!((v4.brakes.front_bias, v4.brakes.max_torque_nm), (0.565, plain.brakes.max_torque_nm));
     assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "f12026-car"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
+/// The 2026 car's wheels at the inertia of the parts the 2026 rules size, in place of its data's 1.802 / 2.063; its
+/// engine's stays the data's.
+#[test]
+fn the_f12026_turns_the_wheels_its_rules_size_on_v4_only() {
+    let id = "f12026-car";
+    let (v4, _) = spawned_config(SimWorld::on_flat_ground(), id);
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    assert_eq!((v4.chassis.wheel_inertia_front, v4.chassis.wheel_inertia_rear, v4.engine.inertia), (1.38, 1.63, plain.engine.inertia));
+    let j = AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4).to_json().to_string();
+    assert!(j.contains(r#""rotatingInertia":{"engine":null,"wheelFront":1.38,"wheelRear":1.63}"#), "{j}");
+    assert_eq!(rotating_inertia("lc26"), None);
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
 
 #[test]

@@ -1578,8 +1578,8 @@ pub struct RotatingInertia {
     pub wheel_front: f64,
     /// Each rear wheel (`chassis.wheelInertiaRear`).
     pub wheel_rear: f64,
-    /// The engine (`engine.inertia`).
-    pub engine: f64,
+    /// The engine (`engine.inertia`); `None` keeps the config's.
+    pub engine: Option<f64>,
 }
 
 /// Car `car_id`'s rotating inertias on V4, in place of its config's.
@@ -1605,7 +1605,24 @@ pub fn rotating_inertia(car_id: &str) -> Option<RotatingInertia> {
         //   219 sprocket and carrier, 0.0014 (an estimate): half each, 0.0060.
         // So 0.019 front and 0.042 rear; the data's 0.15 / 0.20 are 8× and 5× that. V4 holds them (it broke at 0.015 /
         // 0.025, lighter still)
-        "ka100" => Some(RotatingInertia { wheel_front: 0.019, wheel_rear: 0.042, engine: 0.003 }),
+        "ka100" => Some(RotatingInertia { wheel_front: 0.019, wheel_rear: 0.042, engine: Some(0.003) }),
+        // The 2026 car's wheels, from the parts the FIA F1 2026 Technical Regulations size (Section C, Issue 21, 19 October
+        // 2026, https://www.fia.com/regulation/category/110), each part's mass times its radius of gyration squared:
+        //
+        // | Part | Front | Rear | kg m² |
+        // |---|---|---|---|
+        // | Tyre, 280/705 and 375/710 on 18" rims: 65 % a tread band 10 mm in from its outside, 35 % two flat sidewalls down to the rim | 10.2 kg | 12.3 kg | 1.090 / 1.338 |
+        // | Rim, AZ80 magnesium (1800 kg/m³), 334 / 420.3 mm wide, 496 mm over its lips (Art. C10.7.2): a 3 mm barrel and a 5.5 mm face | 5.5 kg | 6.2 kg | 0.220 / 0.254 |
+        // | Carbon disc (1750 kg/m³), 345 / 280 mm, 34 mm thick (Art. C11.3), on a 210 / 170 mm bore, 75 % full | 2.6 kg | 1.7 kg | 0.054 / 0.023 |
+        // | Wheel cover and hub | | | 0.013 / 0.018 |
+        //
+        // So 1.38 front and 1.63 rear. Two inputs are estimates, no published figure having been found:
+        // - ESTIMATE, the rim's thickness: Art. C10.7.2 f sets 2.5 mm at least; 3 mm and 5.5 mm are assumed;
+        // - ESTIMATE, the split of the mass: the four tyres' 44-46 kg is the usually quoted 768-770 kg car less the 724 kg
+        //   Art. C4.1 sets without them, shared over the tyres by their area (9.5 kg/m²), 65 % of each in its tread.
+        // The two together leave 1.29-1.52 front and 1.54-1.81 rear. The data's 1.802 / 2.063 lie outside that: they need
+        // another 3.6 kg at each tyre's tread. The engine's inertia stays the data's
+        "f12026-car" => Some(RotatingInertia { wheel_front: 1.38, wheel_rear: 1.63, engine: None }),
         _ => None,
     }
 }
@@ -1865,7 +1882,8 @@ pub fn apply_grip_and_brakes(car_id: &str, config: &mut CarPhysicsConfig) {
         }
     }
     if let Some(r) = rotating_inertia(car_id) {
-        (config.chassis.wheel_inertia_front, config.chassis.wheel_inertia_rear, config.engine.inertia) = (r.wheel_front, r.wheel_rear, r.engine);
+        (config.chassis.wheel_inertia_front, config.chassis.wheel_inertia_rear) = (r.wheel_front, r.wheel_rear);
+        config.engine.inertia = r.engine.unwrap_or(config.engine.inertia);
     }
     if let Some(k) = power_scale(car_id) {
         let e = &mut config.engine;
