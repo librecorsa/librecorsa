@@ -1,6 +1,6 @@
 /**
  * Headless checks for the Euro NASCAR (`src/lib/sim/stock/EuroNascar*`): the f12026-car vehicle model on the data of
- * Pessio Garage's Assetto Corsa car, a V8 in front through a four-speed H-pattern box to a live rear axle, double
+ * Pessio Garage's mod car, a V8 in front through a four-speed H-pattern box to a live rear axle, double
  * wishbones in front, slicks, no driver aids, and four bodies on the one chassis.
  *
  *   npx tsx scripts/verify/verify-euronascar.ts
