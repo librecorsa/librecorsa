@@ -12,6 +12,7 @@
  */
 export const CARS_ON_HOLD: ReadonlySet<string> = new Set([
   "ka100",
+  // Off hold only once both bounds verify-lamborghini-diablo-se30-jota.ts prints as HELD pass (spin, body slip)
   "lamborghini-diablo-se30-jota",
   "mx5-cup",
   "mclaren-mp4-13",
