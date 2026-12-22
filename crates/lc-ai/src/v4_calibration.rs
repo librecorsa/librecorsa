@@ -1790,6 +1790,17 @@ pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
     }
 }
 
+/// How much of the grip share it is given (the race's, the circuit's) the AI plans car `car_id` on, on V4: `None` for
+/// all of it. The MP4-13 and the FR3.5 run out of grip at the rear first, as their data has them on either physics, so
+/// the limit their tables measure ends in a slide the AI's driver doesn't hold. The player's car is not touched.
+#[must_use]
+pub fn ai_plan_share(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        "mclaren-mp4-13" | "fr35-2014" => Some(0.93),
+        _ => None,
+    }
+}
+
 /// Car `car_id`'s static toe at its front and rear wheels (°, + in), from its own data, the Liana's rear from its
 /// maker's setting (the module's **Static toe**);
 /// `None` for a car with none.

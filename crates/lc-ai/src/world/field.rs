@@ -21,6 +21,7 @@ use crate::ggv_tables_v4::ggv_table_v4;
 use crate::planner::{CarLimits, DrivePlan};
 use crate::session::{known, object};
 use crate::spline::AiTrack;
+use crate::v4_calibration::ai_plan_share;
 
 /// Line ids: 0 is the AI track's centre (built in), `1..AI_LINES` the page's class lines.
 pub const AI_LINES: usize = 16;
@@ -291,11 +292,14 @@ impl SimWorld {
         let slot = &self.slots[k];
         let model = slot.calibration.physics_model.clone().unwrap_or_else(|| "f12026-car".to_string());
         // A V4 car plans on its V4 table where it has one: V4's car brakes and corners as V4 measures it
-        let v4_table = if slot.vehicle.model == lc_sim::PhysicsModel::V4 { ggv_table_v4(&model) } else { None };
-        let limits = CarLimits::new(v4_table.unwrap_or_else(|| ggv_table(&model)), grip).with_lock_of(&slot.vehicle.config);
+        let v4 = slot.vehicle.model == lc_sim::PhysicsModel::V4;
+        let v4_table = if v4 { ggv_table_v4(&model) } else { None };
+        // … and on the share of its grip its driver can hold
+        let planned = if v4 { ai_plan_share(&model).map_or(grip, |share| grip * share) } else { grip };
+        let limits = CarLimits::new(v4_table.unwrap_or_else(|| ggv_table(&model)), planned).with_lock_of(&slot.vehicle.config);
         let model = if v4_table.is_some() { format!("{model} (V4)") } else { model };
         #[allow(clippy::cast_possible_truncation)]
-        let key = (id as u8, model, grip.to_bits(), limits.lock_kappa.to_bits());
+        let key = (id as u8, model, planned.to_bits(), limits.lock_kappa.to_bits());
         let plan = match self.field_lines.plans.iter().find(|p| p.0 == key.0 && p.1 == key.1 && p.2 == key.2 && p.3 == key.3) {
             Some(p) => Arc::clone(&p.4),
             None => {
