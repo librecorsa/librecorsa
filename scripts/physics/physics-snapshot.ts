@@ -37,6 +37,7 @@ import { VW_SCIROCCO_CONFIG } from '../../src/lib/sim/road/VwSciroccoConfig';
 import { CHAPARRAL_2D_CONFIG, CHAPARRAL_2D_67_CONFIG } from '../../src/lib/sim/classic/Chaparral2dConfig';
 import { PORSCHE_934_RSR_CONFIG } from '../../src/lib/sim/classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from '../../src/lib/sim/stock/CopaMontanaConfig';
+import { LEGENDS_CAR_CONFIG } from '../../src/lib/sim/stock/LegendsCarConfig';
 import { F12007_CONFIG } from '../../src/lib/sim/f1-2007/F12007Config';
 import { CAT04_CONFIG } from '../../src/lib/sim/fs/Cat04Config';
 
@@ -61,6 +62,7 @@ const CARS: Record<string, CarPhysicsConfig> = {
   'chaparral-2d-67': CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig,
   'porsche-934-rsr': PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
   'copa-montana': COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig,
+  'legends-car': LEGENDS_CAR_CONFIG as unknown as CarPhysicsConfig,
   'bmw-m6-gt3': BMW_M6_GT3_CONFIG as unknown as CarPhysicsConfig,
   'mx5-gt4': MX5_GT4_CONFIG as unknown as CarPhysicsConfig,
   'aston-vantage-gte': ASTON_VANTAGE_GTE_CONFIG as unknown as CarPhysicsConfig,

@@ -83,6 +83,7 @@ export const PROFILE_RACING_LINE: Readonly<Record<VehicleModelId, RacingLineId>>
   'chaparral-2d-67': 'road',
   'porsche-934-rsr': 'road',
   'copa-montana': 'gt3',
+  'legends-car': 'gt3',
   'f1-2007': 'f1',
   cat04: 'road',
   ka100: 'road',

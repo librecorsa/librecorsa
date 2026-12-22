@@ -60,6 +60,7 @@ import { BMW_M1_PROCAR_CONFIG } from "./classic/BmwM1ProcarConfig";
 import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG, CHAPARRAL_ENGINE_BRAKING } from "./classic/Chaparral2dConfig";
 import { PORSCHE_934_RSR_CONFIG } from "./classic/Porsche934RsrConfig";
 import { COPA_MONTANA_CONFIG } from "./stock/CopaMontanaConfig";
+import { LEGENDS_CAR_CONFIG } from "./stock/LegendsCarConfig";
 import { F12007_CONFIG } from "./f1-2007/F12007Config";
 import { VW_SCIROCCO_CONFIG } from "./road/VwSciroccoConfig";
 import { KA100_KART_CONFIG } from "./kart/Ka100Config";
@@ -89,6 +90,7 @@ export const SETUP_CLASS: Record<VehicleModelId, SetupClassId> = {
   "vanwall-680": "gt3",
   // A closed-wheel car on a rear wing: the GT3 sheet
   "copa-montana": "gt3",
+  "legends-car": "gt3",
   // No wings, no ERS: the GT3 sheet
   cat04: "gt3",
   "nissan-r33-jgtc": "classic",
@@ -270,6 +272,7 @@ const CONFIGS: Record<VehicleModelId, CarPhysicsConfig> = {
   "chaparral-2d-67": CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig,
   "porsche-934-rsr": PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
   "copa-montana": COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig,
+  "legends-car": LEGENDS_CAR_CONFIG as unknown as CarPhysicsConfig,
   "f1-2007": F12007_CONFIG as unknown as CarPhysicsConfig,
   cat04: CAT04_CONFIG as unknown as CarPhysicsConfig,
   ka100: KA100_KART_CONFIG as unknown as CarPhysicsConfig,
@@ -418,6 +421,8 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
   // Production road cars: no cockpit brake bias, no wings
   liana: rigidBaseline(CONFIGS.liana, "liana"),
   "vw-scirocco-gtx": rigidBaseline(CONFIGS["vw-scirocco-gtx"], "vw-scirocco-gtx"),
+  // Legends Car: no wing and no anti-roll bars, bias 60-70 % [spec setup.ini FRONT_BIAS]
+  "legends-car": { ...rigidBaseline(CONFIGS["legends-car"], "legends-car"), brakeBiasRangePct: [60, 70] },
   // KA100 Senior sprint kart: no wings, rear brake only, solid live axle
   ka100: rigidBaseline(CONFIGS.ka100, "ka100"),
 };

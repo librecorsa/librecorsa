@@ -39,6 +39,8 @@ export const MODDER_SUPPORT: Readonly<Record<string, SupportLink>> = {
   MadBrain: { url: "https://www.paypal.com/donate?hosted_button_id=8GVWVWLED9UUL", via: "PayPal" },
   // The link he gave with his permission for his MX-5 GT4, Copa Montana, Ligier JS P4 and CAT04
   iballobar13: { url: "https://www.paypal.com/paypalme/iballobar13", via: "PayPal" },
+  // The tip link on their Legends Car's page
+  David125_ITA: { url: "https://paypal.me/David125ITA", via: "PayPal" },
   // His Patreon, which his cars link and where he gave his permission for all of them (issue #436): the Oreca 07,
   // Vanwall Vandervell 680, Aston Martin V8 Vantage GTE, Porsche 911 RSR, Ferrari 488 GTE Evo and Nissan GT-R NISMO GT1
   Yezhrod: { url: "https://www.patreon.com/cw/yezhrod", via: "Patreon" },

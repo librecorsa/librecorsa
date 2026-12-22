@@ -2568,6 +2568,7 @@ export class F12026CarSim implements SimulatorCar {
       id === 'chaparral-2d-67' ||
       id === 'porsche-934-rsr' ||
       id === 'copa-montana' ||
+      id === 'legends-car' ||
       id === 'f1-2007' ||
       id === 'cat04' ||
       id === 'ka100'

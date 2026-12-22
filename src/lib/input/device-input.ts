@@ -285,6 +285,8 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "porsche-934-rsr": 1080,
   // 230° each way [spec car.ini STEER_LOCK]
   "copa-montana": 460,
+  // 315° of lock each way [spec car.ini STEER_LOCK]
+  "legends-car": 630,
   // 225° of rim lock each way [spec car.ini STEER_LOCK]
   "f1-2007": 450,
   // 100° of rim lock each way [spec car.ini STEER_LOCK]

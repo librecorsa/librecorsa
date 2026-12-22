@@ -19,6 +19,8 @@ import { AUDI_R8_HIT_SOUND } from "@/lib/sim/proto/AudiR8HitSim";
 import { ORECA_07_SOUND } from "@/lib/sim/proto/Oreca07Sim";
 import { VANWALL_680_SOUND } from "@/lib/sim/proto/Vanwall680Sim";
 import { LC_LMDH_SOUND } from "@/lib/sim/proto/LcLmdhSim";
+import { LEGENDS_CAR_SOUND } from "@/lib/sim/stock/LegendsCarSim";
+import { LEGENDS_CAR_SKINS } from "./legends-car-skins";
 import { NISSAN_R33_SOUND } from "@/lib/sim/classic/NissanR33Sim";
 import { NISSAN_R32_SOUND } from "@/lib/sim/classic/NissanR32Sim";
 import { BMW_M1_PROCAR_SOUND } from "@/lib/sim/classic/BmwM1ProcarSim";
@@ -162,6 +164,7 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "chaparral-2d-67": "modRelease",
   "porsche-934-rsr": "modRelease",
   "copa-montana": "modRelease",
+  "legends-car": "modRelease",
   "f1-2007": "modReleaseTeams",
   cat04: "modRelease",
   ka100: "kart",
@@ -1179,6 +1182,37 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: "/cars/copa-montana/model/copa-montana.glb",
     skins: COPA_MONTANA_SKINS,
     sound: COPA_MONTANA_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["legends-car"],
+    classId: "stock",
+    sub: "2026 · Yamaha triple · six-speed sequential · rear-wheel drive",
+    badge: "Legend",
+    quality: "own",
+    // David125_ITA's Legends Car mod, built on Juise's, used with the authors' permission (CREDITS.md): the physics
+    // credit leads, as the model is another author's
+    credit: {
+      label: "Physics by",
+      title: "Legends Car 2026",
+      author: "David125_ITA",
+      url: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/",
+      authorUrl: "https://www.overtake.gg/members/david125_ita.1973644/",
+      license: "Used with the authors' permission",
+      licenseUrl: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/",
+    },
+    modelSource: {
+      title: "Legends '34 Ford coupe",
+      author: "dauntless",
+      url: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/",
+      license: "Used with the authors' permission",
+      licenseUrl: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/",
+      note: "David125_ITA's rework, physics and data, on the original physics by Juise (Juha Mikkola) and Eero Forsblom. Model by dauntless, engine sounds by Venom34, liveries by Shadow118, roq, dauntless, Huuhkaja, Pasi Kovanen and Nrde.",
+    },
+    soundCredit: { author: "Venom34", url: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/" },
+    year: 2026,
+    modelUrl: "/cars/legends-car/model/legends-car.glb",
+    skins: LEGENDS_CAR_SKINS,
+    sound: LEGENDS_CAR_SOUND,
   },
   // A preview, reached only by its link (`?car=ka100`): no class of its own yet, no online board (lap-types.ts
   // OFF_BOARD_VEHICLES), no liveries (its body's licence allows no changes to it), and the Liana's engine sound as a
