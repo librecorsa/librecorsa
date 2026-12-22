@@ -509,6 +509,12 @@ function main(): void {
     lapFv.set(F.tick_seq, 2);
     lapRt.poll();
     check("trackProgress: 0 on a base without it, kept without a lap, track_s_m / lap (wrapped) with one", startProgress === 0 && noLap === 0 && Math.abs(lapRt.getSnapshot().trackProgress - 0.25) < 1e-9, `${startProgress} ${noLap} ${lapRt.getSnapshot().trackProgress}`);
+    // The brake slip the page reads off the drawn pose (the frame has none): kept from frame to frame
+    const noSlip = lapRt.getSnapshot().brakeSlipOfPeak;
+    lapRt.setBrakeSlip(1.25);
+    lapFv.set(F.tick_seq, 3);
+    lapRt.poll();
+    check("brakeSlipOfPeak: none (NaN) until the page gives it, then the page's", Number.isNaN(noSlip) && lapRt.getSnapshot().brakeSlipOfPeak === 1.25);
     check("too short a buffer refused", (() => {
       try {
         new SabHudRuntime(new ArrayBuffer(100), baseTelemetry(), { scheduler: null });

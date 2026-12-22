@@ -92,6 +92,8 @@ import { MAX_COMMAND_DT_S, MAX_STEPS_PER_CALL } from "./sim/transport/wasm-sim-w
 import { WorkerCarry } from "./v4-worker-carry";
 import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import { tyreGripLayers, type TyreGripLayers } from "./sim/tyre-grip-temp";
+import { V4_BRAKE_PEAKS } from "./sim/gamepad-haptics";
+import { worstBrakingSlip } from "./sim/tyre-slip";
 import type { CarPoseSlot } from "./render/v4-sab-bridge";
 import type { V4FfbFeed } from "./input/v4-ffb";
 import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
@@ -1046,6 +1048,7 @@ export class V4PlaySession {
     vb.drivenWheels = config?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
     const tyres = this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null);
     this.drawnTel = this.visual.telemetry;
+    if (this.drawnTel) this.hudTold?.setBrakeSlip(worstBrakingSlip(this.drawnTel, V4_BRAKE_PEAKS));
     this.fxReady = tyres;
     return tyres ? this.visual : null;
   }

@@ -460,6 +460,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.bestSectorTimesMs = [null, null, null];
     // (the map layouts read it: never undefined, even on a base that has none)
     if (!Number.isFinite(m.trackProgress)) m.trackProgress = 0;
+    // (a number from the start: a field that comes later, or changes type, has the polls allocate)
+    m.brakeSlipOfPeak = NaN;
     this.mirror = m;
 
     this.raw = createSabHudSnapshot();
@@ -513,6 +515,11 @@ export class SabHudRuntime implements HotTelemetrySource {
    */
   setTyreGrip(layers: TyreGripLayers | null): void {
     this.gripBrush = layers?.brush ?? true;
+  }
+
+  /** The braking slip of the wheel nearest to locking over its own tyre's peak: the drawn pose's, as the frame has none */
+  setBrakeSlip(ofPeak: number): void {
+    this.mirror.brakeSlipOfPeak = ofPeak;
   }
 
   /** The circuit's lap length (m), for `trackProgress`; not positive or not finite: none (progress stays where it is) */

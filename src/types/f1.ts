@@ -722,6 +722,11 @@ export interface CarTelemetry {
   // 4-Corner Tires, Suspension & Brakes (Ordered FL, FR, RL, RR for HUD display)
   tireSlipRatio: [number, number, number, number]; // FL, FR, RL, RR combined normalized slip (0..1.5)
   wheelSlipRatios: [number, number, number, number]; // FL, FR, RL, RR signed longitudinal slip ratio
+  /**
+   * The braking slip of the wheel nearest to locking over the slip its own tyre brakes hardest at (1: the most braking it
+   * has). Only in the HUD's telemetry while V4 drives the car, whose sim knows each tyre's peak (NaN: not known yet)
+   */
+  brakeSlipOfPeak?: number;
   wheelSlipAnglesDeg: [number, number, number, number]; // FL, FR, RL, RR lateral slip angle (deg)
   wheelLoadsN: [number, number, number, number]; // FL, FR, RL, RR vertical contact load Fz (N)
   /**
