@@ -43,9 +43,9 @@ def build(P, L):
     recess(p, ARC, w, lambda q: np.full(len(q), 0.026), "liner_black", h=0.08)
     louvres(p, ARC, w, 1, 7, 0.012, 0.016, CARBON, corner=0.0)
     P["side_aero"] = p.both()
-    p = Part("mirrors")
-    mirror(p)
-    P["mirrors"] = p.both()
+    p, glass = Part("mirrors"), Part("MIRROR_1")
+    mirror(p, glass)
+    P["mirrors"], P["MIRROR_1"], P["MIRROR_2"] = p.both(), glass, glass.mirrored("MIRROR_2")
 
 
 def flank(form, y, z):
@@ -138,7 +138,7 @@ def exhausts(p):
         cap(p, ring(-0.115, 0.0014), "liner_black", d)
 
 
-def mirror(p):
+def mirror(p, glass):
     """A door mirror: a thin wedge of a pod, square across the back round its glass, on a flat blade of an arm that comes
     straight out from the foot of the window"""
     c = np.array([1.005, -0.300, 0.958])
@@ -166,7 +166,7 @@ def mirror(p):
     grid(p, np.stack([r0, r1]), CARBON, closed_v=True, out=(0, 1, 0))
     grid(p, np.stack([r1, r2]), BLACK, closed_v=True, out=-(r1 - r1.mean(0)))
     grid(p, np.stack([r2, r3]), BLACK, closed_v=True, out=(0, 1, 0))
-    cap(p, r3, "mirror_glass", unit(np.array([-0.20, 1, 0])))
+    cap(glass, r3, "mirror_glass", unit(np.array([-0.20, 1, 0])))
     # the arm: an aerofoil on its side, 50 mm from nose to tail, out of a plate on the door's shoulder
     foot = land(BASE, TOPV, np.array([[0.822, -0.236]]))[0]
     n = BASE.normal(foot[None])[0]

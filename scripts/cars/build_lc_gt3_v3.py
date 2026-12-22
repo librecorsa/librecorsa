@@ -7,7 +7,9 @@ Builds the LC-GT3, version 3 (docs/cars/lc-gt3.md): run inside Blender.
 --only builds just these panels and modules, while working on them; --front picks one of the front ends (car.FRONTS).
 
 The modules are in scripts/cars/lc_gt3_v3/: form.py is the body's shape, skin.py cuts panels and makes parts from it,
-panels.py has the shut lines, and the aero, openings and glass have a module each. studio.py renders the result.
+panels.py has the shut lines, and the aero, openings and glass have a module each. The cabin is in cabin_shell, cabin_cage,
+cabin_dash, cabin_seat and cabin_kit, the steering wheel in steering.py. studio.py renders the result, from the driver's eye
+too; check.py measures the body against its rules, cabin_check.py what the driver can see.
 """
 import argparse
 import json

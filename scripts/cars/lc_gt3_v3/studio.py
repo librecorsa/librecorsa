@@ -98,7 +98,7 @@ CABIN = {
 # the steering wheel by itself: (eye, target) in its own frame (cockpit.WHEEL), and the lens
 WHEEL_VIEWS = {
     "steer": ((0, 0.86, 0.006), (0, 0, 0.006), 90),
-    "steer34": ((0.40, 0.62, 0.26), (0.0, -0.02, 0.004), 84),
+    "steer34": ((0.40, 0.62, 0.26), (0.0, -0.02, 0.004), 74),
     "steerback": ((-0.36, -0.60, 0.30), (0.0, -0.02, 0.0), 78),
     "steerback2": ((0.30, -0.52, -0.22), (0.02, -0.03, 0.0), 78),
     "steerclose": ((0.185, 0.21, 0.125), (0.088, 0.005, 0.045), 70),
@@ -146,6 +146,10 @@ def cabin_scene(name, clay):
         glass.surface_render_method = "BLENDED"
         undo.append(lambda: setattr(glass.node_tree.nodes["Principled BSDF"].inputs["Alpha"], "default_value", 1.0))
         undo.append(lambda: setattr(glass, "surface_render_method", "DITHERED"))
+    for m in bpy.data.materials:                    # what faces away isn't drawn in the game either
+        if m.name.startswith("clay") and not m.use_backface_culling:
+            m.use_backface_culling = True
+            undo.append(lambda m=m: setattr(m, "use_backface_culling", False))
     bg = scene.world.node_tree.nodes["Background"].inputs[1]
     before, exposure = bg.default_value, scene.view_settings.exposure
     bg.default_value, scene.view_settings.exposure = 0.9, exposure + (0.7 if clay else 0.9)
@@ -319,6 +323,7 @@ def look_lit(scene, samples, clay, night=False):
             b.inputs["Roughness"].default_value = rough
             return m
         cm, glass, dark = flat("clay", (0.42, 0.41, 0.395), 0.38), flat("clay_glass", (0.05, 0.055, 0.062), 0.1), flat("clay_dark", (0.12, 0.12, 0.123), 0.5)
+        half, soft = flat("clay_half", (0.235, 0.232, 0.225), 0.45), flat("clay_soft", (0.075, 0.075, 0.078), 0.8)
         mesh = flat("clay_mesh", (0.12, 0.12, 0.123), 0.5)
         honeycomb = bpy.data.images.get("honeycomb")
         if honeycomb:
@@ -328,8 +333,10 @@ def look_lit(scene, samples, clay, night=False):
             mesh.node_tree.links.new(t.outputs["Alpha"], cut.inputs[0])
             mesh.node_tree.links.new(cut.outputs[0], mesh.node_tree.nodes["Principled BSDF"].inputs["Alpha"])
         # one grey for the body, a darker one for whatever is trim, tyre or mesh, so the shapes still read apart
-        swap_materials(lambda n: mesh if "mesh_sheet" in n else glass if ("glass" in n or "lens" in n) and "mirror" not in n
-                       else dark if any(k in n for k in ("tyre", "carbon", "trim", "grille", "interior", "rim_alloy", "seat", "belt", "grip", "liner", "steel")) else cm)
+        lit = {m.name.lower(): m for m in bpy.data.materials if "DISPLAY" in m.name or "lcd_page" in m.name or "rev_led" in m.name}
+        tones = [(mesh, ("mesh_sheet",)), (soft, ("flock", "foam", "cloth", "suede", "nylon", "cable")), (cm, ("cage", "mirror", "alloy_bare")), (glass, ("glass", "lens")), (half, ("interior", "twill", "anodised", "steer_print", "belt")),
+                 (dark, ("tyre", "carbon", "trim", "grille", "rim_alloy", "seat", "grip", "liner", "steel"))]
+        swap_materials(lambda n: lit[n] if n in lit else next((m for m, names in tones if any(k in n for k in names)), cm))
         fl.material_slots[0].material = fm
     return fl
 

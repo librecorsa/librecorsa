@@ -28,7 +28,7 @@ def main():
     parts = {o.name: o for o in bpy.data.objects if o.type == "MESH"}
     body = {k: o for k, o in parts.items() if not k.startswith(("WHEEL", "HUB"))}
     P = {k: points(o) for k, o in body.items()}
-    allp = np.concatenate([v for k, v in P.items() if not k.startswith("mirrors")])
+    allp = np.concatenate([v for k, v in P.items() if not k.lower().startswith("mirror")])
     print("width without mirrors %.4f m (limit 2.05)" % np.ptp(allp[:, 0]))
     print("length %.3f m, y %.3f to %.3f" % (np.ptp(allp[:, 1]), allp[:, 1].min(), allp[:, 1].max()))
     print("lowest point %.4f m (limit 0.050):" % allp[:, 2].min(), min(P, key=lambda k: P[k][:, 2].min()))

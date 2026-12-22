@@ -4,6 +4,12 @@ import time
 
 import bpy
 
+import blocks
+import cabin_cage
+import cabin_dash
+import cabin_kit
+import cabin_seat
+import cabin_shell
 import cockpit
 import floor
 import palette
@@ -14,7 +20,8 @@ import steering
 import top
 import wheels
 
-MODULES = (top, sides, rear, floor)
+CABIN = (cabin_shell, cabin_cage, cabin_dash, cabin_seat, cabin_kit)
+MODULES = (top, sides, rear, floor) + CABIN
 FRONTS = {"round2": "front", "low": "face_low", "framed": "face_framed", "ring": "face_ring"}       # until one is chosen
 SIDED = ("wing", "cove", "door", "cheek", "quarter", "side_glass", "side_post", "side_rear")     # drawn on the left only
 
@@ -45,7 +52,10 @@ def build(with_wheels=True, only=None, front="round2"):
     tris = {}
     for name, p in P.items():
         if p.n:
-            tris[name] = len(p.emit(mats).data.polygons)
+            o = (blocks.weave(p) if name.startswith("cabin_") else p).emit(mats)
+            tris[name] = len(o.data.polygons)
+            if name.startswith("MIRROR_"):
+                o["mirror"] = {"node": name, "kn5": []}          # the game draws a live picture on these
     if with_wheels:
         tris.update(wheels.place(mats))
     if only is None or "steering" in only:
@@ -53,6 +63,7 @@ def build(with_wheels=True, only=None, front="round2"):
         tris.update(made)
         root = bpy.data.objects.new("CAR", None)
         bpy.context.scene.collection.objects.link(root)
-        for k, v in cockpit.extras(lights).items():
+        cowl = sorted(k for k in P if k.startswith("REVLED_COWL"))
+        for k, v in cockpit.extras([cockpit.rev_light(n, i, len(cowl)) for i, n in enumerate(cowl)] + lights).items():
             root[k] = v
     return {"triangles": tris, "total": sum(tris.values())}
