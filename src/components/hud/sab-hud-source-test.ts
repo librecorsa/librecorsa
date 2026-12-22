@@ -841,6 +841,7 @@ function main(): void {
       FIELDS.telemetry.length > 120 && FIELDS.channels.length > 30 && FIELDS.tuner.length > 25 && read.length > 90 && names.has("wheelRideHeightsMm") && names.has("hasErs"),
       `${FIELDS.telemetry.length} ${FIELDS.channels.length} ${FIELDS.tuner.length} ${read.length}`,
     );
+    let marbles: ArrayLike<number> = [];
     const shown = (from: number, page: number): CarTelemetry => {
       const buf = new ArrayBuffer(HudFrame.size);
       const fv = new HudFrameView(buf, 0);
@@ -864,6 +865,7 @@ function main(): void {
         rt.lapPlace[0] = i % 3000;
         rt.placeOnLap();
       }
+      marbles = rt.raw.marblePickup;
       return rt.getSnapshot();
     };
     const flat = (t: CarTelemetry): Record<string, string> => {
@@ -884,8 +886,9 @@ function main(): void {
     check("the fields from the page's own car are the named ones", page.length === 0, page.join(" "));
     check("the ride heights are the frame's, each axle's on both its wheels", m.wheelRideHeightsMm.join() === "31,31,48,48", m.wheelRideHeightsMm.join());
     check("the front's share of the downforce is the frame's", Math.abs((m.aeroCopFrontPct ?? NaN) - 37.5) < 1e-6, String(m.aeroCopFrontPct));
-    check("a flat spot of half the deepest drop is half, and the pickup the frame's", Math.abs(m.tireFlatSpotSeverity![2] - 0.5) < 1e-6 && m.tireFlatSpotSeverity![0] === 0 && m.tireDirtyLevel![1] === 0.25);
-    check("no reading of the boost, the engine's power and the discs' cores", Number.isNaN(m.turboBoostBar) && Number.isNaN(m.totalPowerKw) && m.brakeCoreTempsC === undefined);
+    check("a flat spot of half the deepest drop is half; the marbles the frame's, and the tyres' dirt the driven car's", Math.abs(m.tireFlatSpotSeverity![2] - 0.5) < 1e-6 && m.tireFlatSpotSeverity![0] === 0 && marbles[1] === 0.25 && String(m.tireDirtyLevel) === String(telemetryOf(4).tireDirtyLevel));
+    check("the boost is the driven car's", m.turboBoostBar === telemetryOf(4).turboBoostBar, String(m.turboBoostBar));
+    check("no reading of the engine's power and the discs' cores", Number.isNaN(m.totalPowerKw) && m.brakeCoreTempsC === undefined);
   });
 
   run("no DOM, no three.js in the runtime or the canvas layer", () => {
