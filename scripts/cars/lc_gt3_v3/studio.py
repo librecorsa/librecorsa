@@ -91,7 +91,7 @@ CABIN = {
     "lock": (DRIVER, 0, -4, 58, 180),                # full lock: half a turn
     "lock90": (DRIVER, 0, -4, 58, 90),
     "dash": ((0.362, -0.170, 0.935), 0, -5, 58, 0),  # the game's dash view, 56 cm ahead of the eye
-    "dashnext": ((0.362, -0.230, 0.995), 0, -5, 58, 0),   # where it would show the road over a quarter of dash
+    "dashnext": ((0.362, -0.230, 0.995), 0, -5, 58, 0),    # from where the dash would fill a quarter of the picture
     "shoulder": ((0.162, 0.610, 1.165), 0, -9, 61, 0),
     "door": ((1.75, 0.02, 1.02), -97, -16, 46, 0),
     "door34": ((1.45, -0.62, 1.22), -128, -26, 50, 0),
@@ -103,7 +103,7 @@ DETAILS = {
     "d_panel": ((0.180, 0.150, 0.900), (0.062, -0.040, 0.610), 46, ("STEER", "ROT_", "REVLED_WHEEL", "nets")),
     "d_dash": ((0.300, 0.300, 0.985), (0.215, -0.330, 0.800), 44, ("STEER", "ROT_", "REVLED_WHEEL")),
     "d_dashleft": ((0.420, 0.120, 0.960), (0.640, -0.360, 0.800), 40, ("STEER", "ROT_", "REVLED_WHEEL")),
-    "d_seat": ((-0.300, -0.420, 1.080), (0.350, 0.470, 0.500), 44, ("STEER", "ROT_", "REVLED_WHEEL", "nets", "interior_dash", "MIRROR_0", "dash_display", "REVLED_COWL", "interior_switches")),
+    "d_seat": ((-0.300, -0.420, 1.080), (0.350, 0.470, 0.500), 44, ("windscreen", "STEER", "ROT_", "REVLED_WHEEL", "nets", "interior_dash", "MIRROR_0", "dash_display", "REVLED_COWL", "interior_switches")),
     "d_seatfoot": ((-0.020, -0.330, 0.720), (0.330, 0.040, 0.350), 40, ("STEER", "ROT_", "REVLED_WHEEL", "nets", "interior_dash", "MIRROR_0", "dash_display", "REVLED_COWL", "interior_switches")),
     "d_pedals": ((0.330, 0.020, 0.640), (0.345, -0.640, 0.230), 50, ("STEER", "ROT_", "REVLED_WHEEL", "interior_dash", "dash_display", "REVLED_COWL", "MIRROR_0")),
     "d_door": ((0.260, 0.180, 0.900), (0.860, 0.080, 0.560), 74, ("STEER", "ROT_", "REVLED_WHEEL")),

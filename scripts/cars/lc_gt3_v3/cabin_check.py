@@ -6,7 +6,8 @@ What the driver can and can't see: the cabin's rules, checked by casting rays fr
 Faces that look away aren't drawn in the game, so rays pass through them here too. Checked: no line of sight leaves the cabin
 except through glass, from the eye and from everywhere the head moves to; nothing comes near enough to be cut by the
 camera's near plane; both displays and both rows of shift lights can be read past the wheel; the bonnet and both front wings
-show over the dash; how much the front leg of the cage hides; the wheel turns to full lock without touching anything.
+show over the dash; how much the front leg of the cage hides; the wheel turns to full lock without touching anything. Then the same for the game's
+dash view: how much of its picture the dash fills, and what comes near its lens.
 """
 import argparse
 import math
@@ -26,6 +27,10 @@ NEAR = 0.18                         # a point this close to the eye can be cut o
 GLASS = ("glass_window", "lens")
 CABIN = ("interior", "seat", "STEER", "ROT_", "REVLED", "dash_display", "MIRROR_0")
 FRAMES = ("windscreen", "side_glass", "rear_screen", "side_post")         # the glass's own edges
+PILLAR = {-3: 8.0, 0: 8.0, 5: 10.5}                                       # the most the front leg may hide, degrees, at these heights
+# the dash view: ahead of the eye, up from it, tilt, vertical view: as the game has it (OVER_WHEEL in onboard-views.ts), and
+# from where the dash fills a quarter of the picture
+DASH_VIEWS = {"as the game has it": (0.56, -0.03, -5, 58), "for a quarter of dash": (0.62, 0.03, -5, 58)}
 
 
 class Scene:
@@ -165,6 +170,25 @@ def sweep(S):
     return dict(sorted(out.items(), key=lambda q: q[1])[:4]), round(float(most.max()), 4)
 
 
+def dash_view(S, ahead, up, pitch, fov, shape=16 / 9):
+    """The share of the picture's rows that the car's inside fills, from its left edge to its right, how much of the picture that
+    is, the nearest thing in it, along the middle of the view, and how near the wheel comes to the lens as it turns"""
+    at = C.EYE + np.array([0, -ahead, up])
+    a, t = math.radians(pitch), math.tan(math.radians(fov / 2))
+    f, u, r = np.array([0, -math.cos(a), math.sin(a)]), np.array([0, math.sin(a), math.cos(a)]), np.array([-1.0, 0, 0])
+    own, near = np.zeros((40, 33), bool), 9.0
+    for i, v in enumerate(np.linspace(1, -1, 81)[1::2]):
+        for j, h in enumerate(np.linspace(-1, 1, 33)):
+            d = f + u * v * t + r * h * t * shape
+            who, k, _glass = S.look(at, d)
+            if who and who.startswith(CABIN + FRAMES + ("cowl", "backing")):
+                own[i, j], near = True, min(near, k / float(np.linalg.norm(d)))
+    wheel = np.array([w.startswith(("STEER", "ROT_", "REVLED_WHEEL")) for w in S.who])
+    W, p = (S.V[S.T[wheel]].reshape(-1, 3) - C.PIVOT) @ C.WHEEL, (at - C.PIVOT) @ C.WHEEL
+    turning = np.hypot(np.hypot(W[:, 0], W[:, 2]) - math.hypot(p[0], p[2]), W[:, 1] - p[1]).min()
+    return [round(float(own[:, j].mean()), 2) for j in range(0, 33, 8)], round(float(own.mean()), 2), round(near, 3), round(float(turning), 3)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--glb", required=True)
@@ -182,8 +206,15 @@ def main():
     print("degrees to the right: the cabin's top edge, degrees of bonnet and wing over it")
     for k in range(-24, 45, 4):
         print("  ", k, O[k][0], O[k][1], sorted(O[k][2]))
-    print("the front leg and pillar (from, degrees wide) at -3, 0 and +5 degrees, left and right:", [pillar(S, u) for u in (-3, 0, 5)])
+    for up, most in PILLAR.items():
+        wide = pillar(S, up)
+        print(f"the front leg and pillar at {up:+d} degrees, left and right (from, degrees wide):", wide, "ok" if max(w for _a, w in wide) <= most else f"MORE THAN {most}")
     print("room round the turning wheel, m, and its greatest radius:", sweep(S))
+    for name, view in DASH_VIEWS.items():
+        rows, share, near, turning = dash_view(S, *view)
+        print(f"dash view {name} {view}: rows filled, left to right", rows, "of the picture", share, "; nearest in view", near, "ok" if near > 0.12 else "CUT", "; the turning wheel stays", turning, "m from the lens")
+    n = sum(w.startswith(CABIN) for w in S.who)
+    print("triangles in the cockpit:", n, "ok" if n <= 130_000 else "TOO MANY", "of", len(S.who))
 
 
 if __name__ == "__main__":
