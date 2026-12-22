@@ -369,9 +369,7 @@ impl CarSlot {
         self.vehicle.reset(x, z, yaw, 0.0, true, env.ground, env.walls);
         // What steered it carried the blow-up in its integrators: the driver starts again from the centre of the road
         if let Some(d) = self.driver.as_mut() {
-            let (tyre_grip_ref, water) = (d.tyre_grip_ref, core::mem::take(&mut d.water));
-            *d = AiDriverState::new(Arc::clone(&d.plan), d.cfg);
-            (d.tyre_grip_ref, d.water) = (tyre_grip_ref, water);
+            d.start_over();
             if let Some(a) = ai {
                 d.hold_lane(a.track, s, 0.0);
             }

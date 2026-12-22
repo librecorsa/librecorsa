@@ -191,10 +191,24 @@ impl<'a> WetAxle<'a> {
 const LEVELS_MM: [f64; 28] = [
     0.0, 0.03, 0.06, 0.1, 0.14, 0.18, 0.23, 0.28, 0.34, 0.41, 0.49, 0.58, 0.68, 0.8, 0.95, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.1, 3.6, 5.0,
 ];
-/// The share of its tyres' grip on the water a driver plans on (this model's own). The slicks' plan runs at the limit
-/// their table was measured at; on water the grip moves from metre to metre, with less load on the outer wheels the
-/// rears of a car set up for the dry let go first, and what a slide costs is a spin.
-const DRIVEN_SHARE: f64 = 0.93;
+/// How much of its tyres' grip on the water a driver plans on (this model's own): the table's, and none of what it was
+/// found to have over that on a dry road; on full wets, and on any tyre in standing water (from the second depth, mm; all
+/// of it up to the first), this share of it. There the rears of a car set up for the dry let go first, and what a slide
+/// costs is a spin. Lone AMG GT3s at Spielberg: on intermediates in 0.45 mm on the road, and still faster, up to 1.10 of
+/// the table, off it at 1.15; on wets in 2.3 mm no faster at 0.97 of it than at 0.93, and at 1.0 five spins in three laps.
+const WETS_SHARE: f64 = 0.93;
+const FILM_MM: f64 = 1.2;
+const STANDING_MM: f64 = 2.4;
+/// Full wets have more tread than this (mm); intermediates are cut to 2.5, full wets to 5.5 and more.
+const FULL_WETS_TREAD_MM: f64 = 3.5;
+
+/// The share of `grip_scale` (the driver's on a dry road) it plans on, on tyres of `traits` in `water_mm` of water.
+fn driven_share(traits: Option<&WetTyreTraits>, water_mm: f64, grip_scale: f64) -> f64 {
+    let full_wets = traits.and_then(|t| t.tread_depth_mm).unwrap_or(0.0) > FULL_WETS_TREAD_MM;
+    let standing = if full_wets { 1.0 } else { js::clamp((water_mm - FILM_MM) / (STANDING_MM - FILM_MM), 0.0, 1.0) };
+    (1.0 - (1.0 - WETS_SHARE) * standing) * js::min(1.0, 1.0 / js::max(0.1, grip_scale))
+}
+
 /// A driver's sense of the water: up to more of it in this time constant (s), back to less in the longer one, so it
 /// holds the wettest part of a lap round the lap (this model's own).
 const WETTER_S: f64 = 4.0;
@@ -233,7 +247,7 @@ impl WetKey {
 
     /// The limits it leaves `v` of `dry`.
     pub(crate) fn limits(self, v: &VehiclePhysics, dry: &CarLimits) -> CarLimits {
-        dry.on_water(WetShare::of(v, dry.table, self.water_mm(), self.wear()).of_it(DRIVEN_SHARE))
+        dry.on_water(WetShare::of(v, dry.table, self.water_mm(), self.wear()).of_it(driven_share(v.tyre(0).data.wet_traits.as_ref(), self.water_mm(), dry.grip_scale)))
     }
 }
 

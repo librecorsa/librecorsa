@@ -116,6 +116,11 @@ fn on_a_dry_road_the_driver_keeps_the_plan_it_was_given() {
     let wet = Arc::clone(plan_of(&w, 0));
     assert!(wet.limits.wet.is_some() && wet.n == given.n && wet.kappa == given.kappa);
     assert!(wet.v.iter().zip(&given.v).all(|(a, b)| a <= b) && wet.v.iter().zip(&given.v).any(|(a, b)| *a < 0.95 * b));
+    // Put back on the road, it drives the same wet plan, not one made on it
+    let c = &w.cars()[0].vehicle;
+    let (x, y, z) = (c.position.x, c.position.y, c.position.z);
+    w.place_car(0, x, y, z, 0.0, 10.0).unwrap();
+    assert!(Arc::ptr_eq(plan_of(&w, 0), &wet));
     w.set_water_mm(0.0);
     for _ in 0..60_000 {
         w.step_sab_image(&mut sab, 1).unwrap();
@@ -130,8 +135,7 @@ fn cars_alike_share_one_wet_plan_and_the_page_reads_it() {
     assert!(Arc::ptr_eq(plan_of(&w, 0), plan_of(&w, 1)) && Arc::ptr_eq(plan_of(&w, 1), plan_of(&w, 2)));
     let (dry, _) = grid(1, 0.0, None);
     let ((g, wet_rows), (h, dry_rows)) = (w.ai_plan_limits(0).unwrap(), dry.ai_plan_limits(0).unwrap());
-    // (what a driver was found to have over the table on a dry road is not taken for granted on a wet one)
-    assert!(g == h.min(1.0), "{g} {h}");
+    assert_eq!(g, h);
     for (a, b) in wet_rows.iter().zip(&dry_rows) {
         assert!(a[0] == b[0] && a[1] < 0.9 * b[1] && a[2] < 0.9 * b[2] && a[3] <= b[3].max(0.0), "{a:?} {b:?}");
     }

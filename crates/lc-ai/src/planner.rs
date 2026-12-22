@@ -165,11 +165,10 @@ impl CarLimits {
         js::max(t.accel_g[0] * brake / js::max(0.1, t.brake_g[0]), 0.5 * brake) * G
     }
 
-    /// These limits on the water that leaves `wet` of their grip. A grip share over 1 is what a driver was found to have
-    /// left over the table on a dry road; none of that is known of a wet one, so there it plans on the table's own.
+    /// These limits on the water that leaves `wet` of their grip.
     #[must_use]
     pub fn on_water(self, wet: WetShare) -> Self {
-        Self { wet: Some(wet), grip_scale: js::min(1.0, self.grip_scale), ..self }
+        Self { wet: Some(wet), ..self }
     }
 
     /// These limits on a dry road: what the pedals are measured against, wet or dry (the brakes' and the engine's
@@ -242,13 +241,13 @@ pub struct SpeedPlan {
     pub geometry: PathGeometry,
 }
 
-const COMBINED_EXP: f64 = 2.0;
 const OPEN_TOP_SHARE: f64 = 1.2;
 
-/// `longShare`: grip left along the road while `a_lat_used` of `a_lat_max` corners (friction ellipse).
+/// `longShare`: grip left along the road while `a_lat_used` of `a_lat_max` corners (friction ellipse, the exponent
+/// `COMBINED_EXP` 2: a square and a root give a correctly rounded `pow`'s bits).
 fn long_share(a_lat_used: f64, a_lat_max: f64) -> f64 {
     let r = js::min(1.0, a_lat_used.abs() / js::max(1e-6, a_lat_max));
-    js::pow(js::max(0.0, 1.0 - js::pow(r, COMBINED_EXP)), 1.0 / COMBINED_EXP)
+    js::max(0.0, 1.0 - r * r).sqrt()
 }
 
 struct PlanCtx<'a> {
@@ -256,24 +255,34 @@ struct PlanCtx<'a> {
     l: &'a CarLimits,
     kappa: &'a [f64],
     seg: &'a [f64],
+    /// Gravity's part into the road at each point, along it (+ uphill), and across it: + where it is banked into the turn
+    /// (m/s²). Once per point: the passes read each of them dozens of times.
+    g_road: Vec<f64>,
+    g_grade: Vec<f64>,
+    g_bank: Vec<f64>,
 }
 
-impl PlanCtx<'_> {
+impl<'a> PlanCtx<'a> {
+    fn new(t: &'a AiTrack, l: &'a CarLimits, geometry: &'a PathGeometry) -> Self {
+        let kappa = &geometry.kappa;
+        Self {
+            t,
+            l,
+            kappa,
+            seg: &geometry.seg,
+            g_road: t.slope.iter().zip(&t.bank).map(|(s, b)| G * det64::cos(*s) * det64::cos(*b)).collect(),
+            g_grade: t.slope.iter().map(|s| G * det64::sin(*s)).collect(),
+            g_bank: t.bank.iter().zip(kappa).map(|(b, &k)| G * det64::sin(*b) * if k < 0.0 { -1.0 } else { 1.0 }).collect(),
+        }
+    }
+
     fn g_eff(&self, i: usize, v: f64) -> f64 {
-        G * det64::cos(self.t.slope[i]) * det64::cos(self.t.bank[i]) + v * v * self.t.vcurv[i]
+        self.g_road[i] + v * v * self.t.vcurv[i]
     }
 
     /// Banking's lateral gravity, + where the road is banked into the turn.
     fn bank_help(&self, i: usize) -> f64 {
-        let k = self.kappa[i];
-        let sign = if k > 0.0 {
-            1.0
-        } else if k < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
-        G * det64::sin(self.t.bank[i]) * sign
+        self.g_bank[i]
     }
 
     fn corner_limit(&self, i: usize, v_max: f64) -> f64 {
@@ -300,7 +309,7 @@ impl PlanCtx<'_> {
             let j = (i + 1) % n;
             let vj = v[j];
             let a_lat_max = self.l.lateral(vj, self.g_eff(j, vj)) + self.bank_help(j);
-            let a_brake = self.l.braking(vj, self.g_eff(j, vj)) * long_share(vj * vj * self.kappa[j], a_lat_max) + G * det64::sin(self.t.slope[i]);
+            let a_brake = self.l.braking(vj, self.g_eff(j, vj)) * long_share(vj * vj * self.kappa[j], a_lat_max) + self.g_grade[i];
             let v_max = (vj * vj + 2.0 * js::max(0.5, a_brake) * self.seg[i]).sqrt();
             if v_max < v[i] {
                 v[i] = v_max;
@@ -315,7 +324,7 @@ impl PlanCtx<'_> {
             let j = (i + 1) % n;
             let vi = v[i];
             let a_lat_max = self.l.lateral(vi, self.g_eff(i, vi)) + self.bank_help(i);
-            let a_acc = self.l.traction(vi) * long_share(vi * vi * self.kappa[i], a_lat_max) - G * det64::sin(self.t.slope[i]);
+            let a_acc = self.l.traction(vi) * long_share(vi * vi * self.kappa[i], a_lat_max) - self.g_grade[i];
             let v_max = js::max(0.0, vi * vi + 2.0 * a_acc * self.seg[i]).sqrt();
             if v_max < v[j] {
                 v[j] = js::max(v_max, 1.0);
@@ -329,7 +338,7 @@ impl PlanCtx<'_> {
 #[must_use]
 pub fn plan_speeds(t: &AiTrack, limits: &CarLimits, geometry: PathGeometry) -> SpeedPlan {
     let n = t.n;
-    let ctx = PlanCtx { t, l: limits, kappa: &geometry.kappa, seg: &geometry.seg };
+    let ctx = PlanCtx::new(t, limits, &geometry);
     let v_top = limits.top_speed_ms();
     let v_lat: Vec<f64> = (0..n).map(|i| ctx.corner_limit(i, v_top)).collect();
     let mut v_limit = v_lat.clone();
@@ -402,6 +411,15 @@ impl DrivePlan {
 mod tests {
     use super::*;
     use crate::spline::CenterlineSample;
+
+    #[test]
+    fn the_friction_ellipse_is_the_same_to_the_bit_as_its_powers() {
+        for k in 0..200_000 {
+            let used = f64::from(k) * 7.3e-5 + 1e-7;
+            let r = js::min(1.0, used / 14.2);
+            assert_eq!(long_share(-used, 14.2).to_bits(), js::pow(js::max(0.0, 1.0 - js::pow(r, 2.0)), 0.5).to_bits(), "{used}");
+        }
+    }
 
     #[test]
     fn limits_read_the_tables() {

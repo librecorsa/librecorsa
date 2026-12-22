@@ -312,6 +312,14 @@ impl AiDriverState {
         }
     }
 
+    /// Starts over, its car put back on the road: it keeps its plan and settings, its tyres' grip as it first drove, and
+    /// the water it plans on.
+    pub fn start_over(&mut self) {
+        let (tyre_grip_ref, water) = (self.tyre_grip_ref, core::mem::take(&mut self.water));
+        *self = Self::new(Arc::clone(&self.plan), self.cfg);
+        (self.tyre_grip_ref, self.water) = (tyre_grip_ref, water);
+    }
+
     /// Its line at `s` (m, + right): the plan's, its standing offset, and its owner's bias held to the road (or to
     /// where the line already runs, outside it).
     fn line_n(&self, t: &AiTrack, s: f64) -> f64 {
@@ -797,11 +805,13 @@ impl AiDriverState {
         // On a wet plan, its rubber's grip at the temperature the water has it at: all of it, in its pace and its guard
         let rubber = if plan.limits.wet.is_some() { rubber_grip(v) } else { 1.0 };
         let (tyre_grip_now, tyre_grip) = if rubber < 1.0 { (tyre_grip_now * rubber, tyre_grip * rubber) } else { (tyre_grip_now, tyre_grip) };
+        // No push past its plan on a wet road: there the plan is at the limit already
+        let skill = if plan.limits.wet.is_some() { js::min(1.0, self.cfg.skill) } else { self.cfg.skill };
         let pace = if df_lost > 0.0 && df_lost.is_finite() {
             let aero_share = js::max(0.0, 1.0 - plan.limits.lateral(0.0, G) / plan.limits.lateral(speed, G));
-            self.cfg.skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()
+            skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()
         } else {
-            self.cfg.skill
+            skill
         };
         let pace = if tyre_grip < 1.0 { pace * tyre_grip.sqrt() } else { pace };
         let alien = js::clamp((self.cfg.skill - 0.95) / 0.1, 0.0, 1.0);

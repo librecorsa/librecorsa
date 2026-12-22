@@ -21,6 +21,7 @@ use crate::ggv_tables_v4::ggv_table_v4;
 use crate::planner::{CarLimits, DrivePlan};
 use crate::session::{known, object};
 use crate::spline::AiTrack;
+use crate::wet_plan::WetKey;
 
 /// Line ids: 0 is the AI track's centre (built in), `1..AI_LINES` the page's class lines.
 pub const AI_LINES: usize = 16;
@@ -65,6 +66,8 @@ pub enum HoldMode {
 /// A driver of the field looks at the water its car is on once in this many steps (50 ms; [`SimWorld::look_at_water`]):
 /// a field of 20 has all looked in a second.
 const WATER_LOOK_STEPS: u64 = 25;
+/// The wet plans kept, about 0.15 MB each on a 6 km circuit: a grid of several classes on changing water.
+const WET_PLANS: usize = 48;
 /// A line bias eases towards the page's at this rate (m/s across). This model's own.
 const BIAS_RATE_MS: f64 = 2.0;
 /// The page's line bias is held to this (m).
@@ -165,6 +168,9 @@ pub(super) struct FieldLines {
     lines: [Option<Arc<[f64]>>; AI_LINES],
     /// `(line, model id, grip bits, full-lock curvature bits)` → its plan.
     plans: Vec<(u8, String, u64, u64, Arc<DrivePlan>)>,
+    /// `(the plan it is made from, water, compound and wear)` → the wet plan ([`crate::wet_plan`]), newest last, at most
+    /// [`WET_PLANS`]: a field meets the same water lap after lap.
+    wet_plans: Vec<(Arc<DrivePlan>, WetKey, Arc<DrivePlan>)>,
 }
 
 /// A line given as `[s0, n0, s1, n1, …]` (s along the lap, ascending in `0..length`; n across, + right) read onto the
@@ -327,7 +333,7 @@ impl SimWorld {
 
     /// Slot `k`'s AI driver, `dt` after it last looked, plans on what the water its V4 car is on leaves of its limits
     /// ([`crate::wet_plan`]): the line it was given at the speeds that leaves it. Back on a dry road (on slicks) it has
-    /// the plan it was given again. A car of its model on its line, water and tyres already has the same plan: shared.
+    /// the plan it was given again. Cars of one model on one line, water and tyres drive one plan, made once.
     fn plan_for_water(&mut self, k: usize, dt: f64) {
         let Some(track) = self.ai.as_deref().map(|f| &f.track) else { return };
         let slot = &mut self.slots[k];
@@ -342,16 +348,19 @@ impl SimWorld {
             d.plan = given;
             return;
         };
-        let shared = self.slots.iter().enumerate().find_map(|(i, s)| {
-            let o = s.driver.as_ref().filter(|_| i != k)?;
-            let same = o.water.on == Some(key) && o.water.given.as_ref().is_some_and(|g| Arc::ptr_eq(g, &given));
-            same.then(|| Arc::clone(&o.plan))
-        });
-        let slot = &mut self.slots[k];
-        let plan = shared.unwrap_or_else(|| Arc::new(DrivePlan::new(track, &given.n, key.limits(&slot.vehicle, &given.limits))));
-        if let Some(d) = slot.driver.as_mut() {
-            (d.plan, d.water.given) = (plan, Some(given));
-        }
+        let made = &mut self.field_lines.wet_plans;
+        d.plan = match made.iter().find(|p| Arc::ptr_eq(&p.0, &given) && p.1 == key) {
+            Some(p) => Arc::clone(&p.2),
+            None => {
+                let plan = Arc::new(DrivePlan::new(track, &given.n, key.limits(&slot.vehicle, &given.limits)));
+                if made.len() >= WET_PLANS {
+                    made.remove(0);
+                }
+                made.push((Arc::clone(&given), key, Arc::clone(&plan)));
+                plan
+            }
+        };
+        d.water.given = Some(given);
     }
 
     /// One flying lap at the page's race fuel pace. The private field shares the road and plans but has
@@ -617,9 +626,7 @@ impl SimWorld {
         let slot = &mut self.slots[k];
         slot.vehicle.reset(x, z, yaw_rad, speed_ms, true, ground, walls);
         if let Some(d) = slot.driver.as_mut() {
-            let tyre_grip_ref = d.tyre_grip_ref;
-            *d = AiDriverState::new(Arc::clone(&d.plan), d.cfg);
-            d.tyre_grip_ref = tyre_grip_ref;
+            d.start_over();
             if let Some(t) = track {
                 let p = t.project(x, z, None);
                 d.hold_lane(t, p.s, p.lateral_m);
