@@ -173,6 +173,7 @@
       "trialLimits": "Ce tour a dépassé les limites de piste",
       "trialWall": "Ce tour a été supprimé après un contact avec la barrière",
       "wallHit": "Ce tour a heurté un mur violemment, il ne figure donc pas dans les classements en ligne",
+      "slowSim": "Sur cet appareil, ce tour a tourné plus lentement que le temps réel : il reste hors des classements en ligne",
       "trialAutopilot": "Le pilote automatique a conduit une partie de ce tour"
     }
   },

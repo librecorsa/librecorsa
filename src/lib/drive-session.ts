@@ -9831,10 +9831,10 @@ export class DriveSession {
       v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : soloDamageOn() ? settingsNow.practiceDamage : "off";
       // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. While V4 drives the drawn car
       // they are V4's (its lap clock, its pose, last frame's as drawn): the TS car under V4 is a shadow on the same
-      // inputs, off V4's line, and its laps are not the ones driven. V4 laps are marked so (`sim: "v4"`): a board class
-      // of their own and never sent to a board (`lapGoesOnBoards`). The first time V4 draws the car the recorder starts over
-      // and V4's clock is on an out lap. While it draws none (the frames after a replay, or a car put back) nothing is
-      // recorded: never the TS car's laps
+      // inputs, off V4's line, and its laps are not the ones driven. No lap is recorded unless V4 drove it, and it is
+      // marked so (`sim: "v4"`), which a board asks of every lap (`lapGoesOnBoards`). The first time V4 draws the car the
+      // recorder starts over and V4's clock is on an out lap. While it draws none (the frames after a replay, or a car put
+      // back) nothing is recorded: never the TS car's laps
       const v4Laps = v4DrewCar && v4CarTel !== null && v4Lap !== null;
       const lapsRun = driving && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);
       if (lapsRun && v4DrewCar && !lapsFromV4) {
@@ -9843,22 +9843,26 @@ export class DriveSession {
         // (on the lap the TS car, driven until now, numbers it: the two number laps alike from there, v4-lap-clock.ts)
         v4Lap?.restart(physics.telemetry.lapCount);
       }
-      if (lapsRun && v4DrewCar && !v4Laps) {
+      if (lapsRun && !v4Laps) {
         // (V4 draws the car on a course its clock does not time: nothing recorded)
         lapRecorder.invalidateCurrentLap();
       } else if (lapsRun) {
         // Strict track limits, as the TS car's (F12026CarSim `updateTelemetry`): every wheel past the edge cuts the lap
-        if (v4Laps && physics.trackLimitsMode === "strict" && v4CarTel!.offTrack) v4Lap!.invalidate();
+        if (physics.trackLimitsMode === "strict" && v4CarTel!.offTrack) v4Lap!.invalidate();
         // A wheel in the pit lane (V4's surface code 4): a lap through it never counts (V4 has no pit limiter yet)
-        const v4Codes = v4Laps ? v4Play?.pose?.surfaceCodes : undefined;
+        const v4Codes = v4Play?.pose?.surfaceCodes;
         if (v4Codes && (v4Codes[0] === 4 || v4Codes[1] === 4 || v4Codes[2] === 4 || v4Codes[3] === 4)) v4Lap!.invalidate();
-        // The pose the telemetry's lap time is from, not the one drawn this frame (`telemetryPose`)
-        const lapPose = physics.telemetryPose;
+        // A hit that ends the car (damage on) takes the lap too: V4 puts the car out in the step of the hit, and a car
+        // out has no barrier time counted (lc-ai `world.rs`), so the wall rule above never hears of it
+        if (v4Play?.damageStatus()?.terminal) {
+          v4Lap!.invalidate();
+          wallDeletedLaps.add(v4CarTel!.lapCount);
+        }
         const liveTunerNow = physics.telemetry.liveTuner ?? physics.getLiveTunerState?.();
         const done = lapRecorder.update({
-          telemetry: v4Laps ? v4CarTel! : physics.telemetry,
-          position: v4Laps ? v4Pos : (lapPose?.position ?? physics.worldPosition),
-          quaternion: v4Laps ? v4Quat : (lapPose?.quaternion ?? physics.worldQuaternion),
+          telemetry: v4CarTel!,
+          position: v4Pos,
+          quaternion: v4Quat,
           // Laps are ranked only against laps driven with the same assists, realism, surface and physics revision;
           // an autopilot lap never ranks
           conditions: {
@@ -9881,15 +9885,12 @@ export class DriveSession {
               fixedSetup: timeTrialOn() && runsFixedSetup(timeTrial, trackEnv.weather),
               // Shown with the lap on the boards: damage the car actually took, not the setting alone
               damage: soloDamageOn(),
-              // (every lap of a page that asked for V4, V4's or the TS car's: never a board's, v4-realism.ts)
-              ...v4LapMark(v4Requested),
+              // (V4 drove it, and on which revision: v4-realism.ts)
+              ...v4LapMark(v4Laps),
             }),
             autopilot: physics.aiAutopilot,
           },
           input: inputNow,
-          // A hard barrier hit keeps the lap off the online boards (wall-hit.ts), whatever the damage setting; the
-          // autopilot's laps never go up anyway. (V4 publishes no hard-hit count; its laps never go up either)
-          wallHardHits: v4Laps ? undefined : physics.telemetry.f12026?.wallHardHits,
         });
         if (done) {
           if (!done.summary.valid && wallDeletedLaps.has(done.summary.lapNumber)) done.summary.wallContact = true;

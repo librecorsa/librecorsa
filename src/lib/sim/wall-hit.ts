@@ -32,5 +32,8 @@ export const HARD_WALL_HIT_MS = 6;
  */
 export const WALL_HIT_OFF_BOARDS = "This lap hit a wall hard, so it stays off the online boards";
 
+/** Why a lap driven in slow motion (`LapRecording.slowSim`) stays off the boards, said the same way */
+export const SLOW_SIM_OFF_BOARDS = "This lap ran slower than real time on this device, so it stays off the online boards";
+
 /** Whether an impact at `speedMs` into the wall is a hard hit */
 export const isHardWallHit = (speedMs: number): boolean => Number.isFinite(speedMs) && speedMs >= HARD_WALL_HIT_MS;

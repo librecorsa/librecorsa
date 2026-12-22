@@ -419,7 +419,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
   useEffect(() => {
     const session = d.session;
     if (!session) return;
-    return session.onLapCompleted((lap) => {
+    return session.onLapCompleted((lap, recording) => {
       const cur = careerDrive;
       const test = cur?.mode === "test" ? cur.test : null;
       const run = cur ? runOf(cur.runId) : undefined;
@@ -428,7 +428,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
       commit(
         withRun(
           saveRef.current,
-          recordTestDay(run, { trackId: test.trackId, car: test.car, laps: 1, bestMs: own ? lap.lapTimeMs : null, targetMs: test.targetMs, cleanLaps: own ? 1 : 0 })
+          recordTestDay(run, { trackId: test.trackId, car: test.car, laps: 1, bestMs: own ? lap.lapTimeMs : null, targetMs: test.targetMs, cleanLaps: own ? 1 : 0, ...(recording.conditions?.sim === "v4" ? { v4: true as const } : {}) })
         )
       );
       if (own) calibrateTest();
