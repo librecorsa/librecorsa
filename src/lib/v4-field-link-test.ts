@@ -535,7 +535,7 @@ async function main(): Promise<void> {
     check("13. placed again after it: its slicks, then the car", calls.join().includes("ai_pit_request(3),set_tyres_json(3),spawn(3)"), calls.join());
     link.place(3, on("wet", 100));
     for (let k = 0; k < 3; k++) await settle();
-    check("13. rain tyres are V4's own stop's", calls.filter((c) => c === "set_tyres_json(3)").length === 1, calls.join());
+    check("13. on rain tyres: told them before the car", calls.join().endsWith("spawn(3)") === false && calls.filter((c) => c === "set_tyres_json(3)").length === 2 && calls.lastIndexOf("set_tyres_json(3)") < calls.lastIndexOf("spawn(3)"), calls.join());
     link.dispose();
   }
 
@@ -569,6 +569,57 @@ async function main(): Promise<void> {
     check("14. a change goes, alone", inputs.length === n + 1 && inputs[n].type === "setDamageLevel", JSON.stringify(inputs.slice(n)));
     link.tellSession(3, told(100, { waterMm: 1.5 }));
     check("14. its weather at most once a second", inputs.length === n + 1, JSON.stringify(inputs.slice(n)));
+    link.dispose();
+  }
+
+  // 15. V4's car on the rain tyres the field has it on, and in a wet race its driver's limits as the water leaves them
+  {
+    const limits = Float32Array.from([1, 1, 20, 1.4, 1.3, 0.5]);
+    const { link, calls, view, limitAsks } = rig(new Set([...ALL, "session", "set_tyres_json"]), new Set(), { ai_plan_limits: limits });
+    const on = (tireCompound: string, waterMm: number) =>
+      ({ ...car(100), tireCompound, v4SessionState: (out: V4SessionState) => void Object.assign(out, newV4SessionState(), { hasWeather: true, waterMm }) }) as unknown as V4FieldCar;
+    /** A field frame: grid place 3 on V4's compound slot `compound` (255: none told), in pit state `pit` */
+    const publish = (compound: number, pit = 0) => {
+      const slot = view.backSlot("field");
+      const base = view.fieldOffset(slot);
+      new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+      view.view.setUint32(base + FieldFrame.f.cars_live.offset, 1 << 3, true);
+      const entry = base + FieldFrame.f.cars.offset + 3 * CarStatusEntry.size;
+      view.view.setUint8(entry + CarStatusEntry.f.tyre_compound.offset, compound);
+      view.view.setUint8(entry + CarStatusEntry.f.pit_state.offset, pit);
+      view.publish("field", slot);
+    };
+    const run = (tyre: string, waterMm: number, frames: number) => {
+      const c = on(tyre, waterMm);
+      for (let k = 0; k < frames; k++) {
+        link.frame();
+        link.tellSession(3, c);
+      }
+    };
+    const told = () => calls.filter((c) => c === "set_tyres_json(3)").length;
+    link.place(3, on("medium", 0));
+    for (let k = 0; k < 6; k++) await settle();
+    publish(255);
+    run("medium", 0, 200);
+    check("15. on slicks: V4 is told none, and its limits are read once", told() === 0 && limitAsks.length === 1, `${calls.join()} ${limitAsks.length}`);
+    run("wet", 2.4, 10);
+    check("15. the field's car on wets: not at once", told() === 0, calls.join());
+    run("wet", 2.4, 25);
+    check("15. told, once the difference has lasted", told() === 1, calls.join());
+    publish(5);
+    run("wet", 2.4, 200);
+    check("15. not again once V4 has them on", told() === 1, calls.join());
+    for (let k = 0; k < 6; k++) await settle();
+    check("15. in a wet race its driver's limits are read again as it goes", limitAsks.length > 3 && link.planLimits[3] === limits, String(limitAsks.length));
+    publish(5, 3);
+    run("intermediate", 0.5, 200);
+    check("15. nothing while it is in its stop: V4 fits the stop's own", told() === 1, calls.join());
+    publish(2, 0);
+    run("soft", 0.1, 200);
+    check("15. other slicks than the field's stay as V4 has them", told() === 1, calls.join());
+    publish(4, 0);
+    run("soft", 0, 40);
+    check("15. slicks for rain tyres are told too", told() === 2, calls.join());
     link.dispose();
   }
 

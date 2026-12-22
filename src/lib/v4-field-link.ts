@@ -10,6 +10,8 @@
  *   were put, and the race still runs round the player;
  * - tells V4 what the session told each car, as it tells the player's (`tellSession`): its overtaking aids, the weather
  *   on its stretch of road, the race's energy session, its fuel use and the damage level;
+ * - keeps V4's cars on the rain tyres the field has them on (`fitTyres`: at the start, off a stop, and where the field
+ *   changes them without one), and in a wet race the braking the field plans with as V4's drivers have it on the water;
  * - keeps the field's racecraft for each car (`capMs` / `biasM`), for the sim's per-frame targets once it reads them.
  *
  * World calls by name go through the worker's `fieldCall`: one this sim lacks answers `applied: false`, is noted once
@@ -81,9 +83,15 @@ interface PendingPlace {
   z: number;
   yawRad: number;
   speedMs: number;
-  /** The slicks the field has it on (absent: rain tyres) */
-  slicks?: TireCompound;
 }
+
+/** `CarStatusEntry.tyre_compound`'s slots, in its order (255: none told, the car's own start) */
+const COMPOUND_SLOTS: readonly TireCompound[] = ["supersoft", "soft", "medium", "hard", "intermediate", "wet"];
+const NO_COMPOUND = 255;
+/** Frames V4's car is on other tyres than the field's before it is given them: a stop's go on a frame or two apart */
+const TYRES_OFF_FRAMES = 30;
+/** In a wet race, frames between two readings of what V4's drivers plan on, one car after another */
+const WET_LIMITS_FRAMES = 30;
 
 export class V4FieldLink implements V4FieldPort {
   readonly capMs = new Float64Array(MAX_GRID_CARS).fill(NaN);
@@ -105,9 +113,11 @@ export class V4FieldLink implements V4FieldPort {
   readonly carPitState = new Uint8Array(MAX_GRID_CARS);
   readonly carFuelKg = new Float32Array(MAX_GRID_CARS);
   readonly carTyreWear = new Uint8Array(MAX_GRID_CARS * 4);
+  /** The compound V4 was told for each grid place (`CarStatusEntry.tyre_compound`'s slot; 255: none, its own start) */
+  readonly carCompound = new Uint8Array(MAX_GRID_CARS).fill(NO_COMPOUND);
   /**
-   * The limits each grid place's V4 driver plans on (`ai_plan_limits`, read once its driver is on after each spawn): grip,
-   * rows, then per row speed (m/s), cornering, braking and full-throttle acceleration (g). Null: none (no driver yet,
+   * The limits each grid place's V4 driver plans on (`ai_plan_limits`, read once its driver is on after each spawn, and
+   * now and then in a wet race, where they are what the water leaves of its tyres' grip): grip, rows, then per row speed (m/s), cornering, braking and full-throttle acceleration (g). Null: none (no driver yet,
    * or a sim without the call)
    */
   readonly planLimits: (Float32Array | null)[] = new Array(MAX_GRID_CARS).fill(null);
@@ -149,8 +159,14 @@ export class V4FieldLink implements V4FieldPort {
   /** Each grid place's driver for V4 (`enable_ai_driver`'s json): pace 0.5..1.05, aggression 0..1 */
   private readonly driverSkill = new Float64Array(MAX_GRID_CARS).fill(0.97);
   private readonly driverAggression = new Float64Array(MAX_GRID_CARS).fill(0.5);
-  /** Grid places that were asked in for a stop: V4 keeps the last stop's compound for the place, so a spawn says its own */
-  private readonly stopAsked = new Uint8Array(MAX_GRID_CARS);
+  /** Grid places V4 was told a compound for (a stop's, rain tyres): it keeps it for the place, so a spawn says its own */
+  private readonly compoundTold = new Uint8Array(MAX_GRID_CARS);
+  /** Frames each grid place's car has been on other tyres in V4 than in the field ({@link fitTyres}) */
+  private readonly tyresOffFrames = new Uint8Array(MAX_GRID_CARS);
+  /** The race has been wet: V4's drivers' limits are read again as it goes, and the frame and place of the last reading */
+  private wetRace = false;
+  private limitsFrame = 0;
+  private limitsSlot = 0;
   /** What each grid place's car was last told of the session, and the damage level the race runs */
   private readonly told: (V4SessionSync | null)[] = new Array(MAX_GRID_CARS).fill(null);
   private readonly toldState: V4SessionState = newV4SessionState();
@@ -232,7 +248,7 @@ export class V4FieldLink implements V4FieldPort {
     // Heading about world up from the quaternion: the model's nose is +Z
     const yawRad = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
     const p = car.worldPosition;
-    this.pending[slot] = { car, vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs), ...(isRainCompound(car.tireCompound) ? {} : { slicks: car.tireCompound }) };
+    this.pending[slot] = { car, vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs) };
     // Not followed until V4 has it there, and driven only once its driver is on again
     this.followFrom[slot] = -1;
     this.driven[slot] = 0;
@@ -293,6 +309,7 @@ export class V4FieldLink implements V4FieldPort {
         () => undefined
       );
     }
+    if (this.wetRace) this.readWetLimits(play!.controller);
     if (t.writeFieldCommand && this.stats.spawns > 0 && t.writeFieldCommand(this.writeTargets)) this.stats.commands++;
     this.readField(t.view);
   }
@@ -311,6 +328,46 @@ export class V4FieldLink implements V4FieldPort {
     const play = this.session();
     if (this.disposed || !play?.ready || !this.spawned[slot]) return;
     void this.sendSession(play.controller, slot, car);
+    this.fitTyres(play.controller, slot, car);
+  }
+
+  /**
+   * V4's car on the tyres the field has `car` on, where one of them is a rain tyre: the field puts those on at once at a
+   * wet race's start and where there is no pit lane, with no stop V4 would hear of. Not on its way through a stop (V4 fits
+   * the stop's own), nor before the difference has lasted {@link TYRES_OFF_FRAMES}. Slicks stay as V4 has them
+   */
+  private fitTyres(drive: V4DriveController, slot: number, car: V4FieldCar): void {
+    const want = car.tireCompound;
+    const has = COMPOUND_SLOTS[this.carCompound[slot]];
+    const rain = isRainCompound(want) || (has !== undefined && isRainCompound(has));
+    if (!rain || want === has || !this.hasFieldStatus[slot] || this.carPitState[slot] > 1 || this.pending[slot] !== null || this.retiredSent[slot]) {
+      this.tyresOffFrames[slot] = 0;
+      return;
+    }
+    if (++this.tyresOffFrames[slot] < TYRES_OFF_FRAMES) return;
+    this.tyresOffFrames[slot] = 0;
+    void this.tellCompound(drive, slot, want).catch(() => undefined);
+  }
+
+  private tellCompound(drive: V4DriveController, slot: number, compound: TireCompound): Promise<boolean> {
+    this.compoundTold[slot] = 1;
+    return this.call(drive, "set_tyres_json", [slot, JSON.stringify({ compound })]);
+  }
+
+  /** What one more car's V4 driver plans on now ({@link planLimits}), a car every {@link WET_LIMITS_FRAMES} */
+  private readWetLimits(drive: V4DriveController): void {
+    if (++this.limitsFrame < WET_LIMITS_FRAMES) return;
+    this.limitsFrame = 0;
+    for (let i = 0; i < MAX_GRID_CARS; i++) {
+      this.limitsSlot = (this.limitsSlot + 1) % MAX_GRID_CARS;
+      if (this.driven[this.limitsSlot] && this.pending[this.limitsSlot] === null) break;
+    }
+    if (this.driven[this.limitsSlot]) void this.readLimits(drive, this.limitsSlot);
+  }
+
+  private async readLimits(drive: V4DriveController, slot: number): Promise<void> {
+    const limits = await this.callFor(drive, "ai_plan_limits", [slot]).catch(() => undefined);
+    if (limits instanceof Float32Array && limits.length >= 2 + 4 * Math.max(1, limits[1])) this.planLimits[slot] = limits;
   }
 
   private async sendSession(drive: V4DriveController, slot: number, car: V4FieldCar): Promise<void> {
@@ -319,6 +376,7 @@ export class V4FieldLink implements V4FieldPort {
     const out = this.toTell;
     out.length = 0;
     car.v4SessionState(this.toldState);
+    if (this.toldState.waterMm > 0) this.wetRace = true;
     sync.collect(this.toldState, this.damage, performance.now(), out);
     if (out.length === 0) return;
     // (posted in order, and copied, before the first wait: the next car's go into the same list)
@@ -506,6 +564,7 @@ export class V4FieldLink implements V4FieldPort {
       this.carPitState[i] = st.get(CarStatusEntry.f.pit_state);
       if ((carsLive & (1 << i)) !== 0) {
         this.carFuelKg[i] = st.get(CarStatusEntry.f.fuel_kg);
+        this.carCompound[i] = st.get(CarStatusEntry.f.tyre_compound);
         this.hasFieldStatus[i] = 1;
       }
       for (let w = 0; w < 4; w++) this.carTyreWear[i * 4 + w] = st.get(CarStatusEntry.f.tyre_wear, w);
@@ -581,7 +640,9 @@ export class V4FieldLink implements V4FieldPort {
     }
     await this.sendAiTrack(drive);
     await this.sendSession(drive, slot, p.car);
-    if (this.stopAsked[slot] && p.slicks) await this.call(drive, "set_tyres_json", [slot, JSON.stringify({ compound: p.slicks })]);
+    // (V4 starts it on its own slicks unless told: rain tyres, and the field's own where the place was told others)
+    const tyres = p.car.tireCompound;
+    if (tyres && (this.compoundTold[slot] || isRainCompound(tyres))) await this.tellCompound(drive, slot, tyres);
     const view = drive.transport?.view;
     const seq = view ? view.load("pose_seq") : 0;
     await drive.spawnCar(slot, code, { x: p.x, y: p.y, z: p.z, yawRad: p.yawRad, speedMs: p.speedMs }).catch((err: unknown) => {
@@ -607,8 +668,8 @@ export class V4FieldLink implements V4FieldPort {
         // a spawn turns it off, so it is set after each one rather than left to the first command
         if (await this.call(drive, "set_page_racecraft", [slot, 1])) this.stats.pageRacecraft++;
         // What the driver plans on, so the field's caps for the car read the same numbers
-        const limits = await this.callFor(drive, "ai_plan_limits", [slot]).catch(() => undefined);
-        this.planLimits[slot] = limits instanceof Float32Array && limits.length >= 2 + 4 * Math.max(1, limits[1]) ? limits : null;
+        this.planLimits[slot] = null;
+        await this.readLimits(drive, slot);
         // (placed again meanwhile: driven once that place's driver is on)
         if (this.pending[slot] === null) this.driven[slot] = 1;
       }
@@ -644,7 +705,7 @@ export class V4FieldLink implements V4FieldPort {
   pitRequest(slot: number, box: number, order: { compound: string; serviceS: number; repair: boolean; fuelKg: number }): boolean {
     const play = this.session();
     if (this.disposed || !play?.ready || this.pits !== "sent" || !this.spawned[slot] || slot <= 0) return false;
-    this.stopAsked[slot] = 1;
+    this.compoundTold[slot] = 1;
     void this.call(play.controller, "ai_pit_request", [slot, Math.max(0, box), JSON.stringify(order)]).catch(() => undefined);
     return true;
   }
@@ -685,7 +746,7 @@ export class V4FieldLink implements V4FieldPort {
    * One flying lap of `vehicle` on its AI driver, alone in a world of V4's own (`measure_lap`): its time (s) and the
    * fuel it burns (kg); null where the sim can't. For the race's fuel loads and the qualifying grid's reference
    */
-  async measureLap(vehicle: VehicleModelId, opts: { fuelKg: number; waterMm?: number }): Promise<{ lapS: number; fuelKgPerLap: number } | null> {
+  async measureLap(vehicle: VehicleModelId, opts: { fuelKg: number; waterMm?: number; compound?: TireCompound }): Promise<{ lapS: number; fuelKgPerLap: number } | null> {
     const play = this.session();
     if (this.disposed || !play?.ready) return null;
     const drive = play.controller;
