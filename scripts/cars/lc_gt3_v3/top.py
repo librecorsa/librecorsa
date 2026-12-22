@@ -49,6 +49,13 @@ def hatch_loop():
     return land(BASE, TOPV, round_corners(np.concatenate([P, (P[::-1] * [-1, 1])[1:-1]]), 0.034, n=7))
 
 
+def vent_loop():
+    """The mouth of the cabin's vent in the hatch: flush with the roof, narrow in front and widening to the rear"""
+    half = np.array([(0.0110, 0.300), (0.0135, 0.328), (0.0205, 0.354), (0.0320, 0.379), (0.0435, 0.401), (0.0500, 0.428)])
+    x = curve(half, 3)
+    return np.concatenate([x, x[::-1] * [-1, 1]])
+
+
 def holes(L):
     e = land(BASE, TOPV, exit_frame())
     return {"bonnet": ([e, e * MIRROR], [(GAP, 0.0022, 0.012)] * 2),
@@ -64,7 +71,13 @@ def build(P, L):
     wheel_louvres(p)
     P["arch_louvres"] = p.both()
     p = P["hatch"] = Part("roof_hatch")
-    panel(p, BASE, ARC, [hatch_loop()], PAINT, gap=GAP, r=0.0022, flange=0.012, corner=0)
+    v = vent_loop()
+    panel(p, BASE, ARC, [hatch_loop(), land(BASE, TOPV, v)], PAINT, corner=0, edges=[(GAP, 0.0022, 0.012), (0.0, 0.0016, 0.006)])
+    deep = lambda q: 0.0004 + 0.0205 * np.clip((q[:, 1] - 0.300) / 0.122, 0, 1) ** 1.15
+    floor = recess(p, TOPV, v, deep, CARBON, corner=0, start=0.003, h=0.02)
+    x = np.linspace(-0.047, 0.047, 7)                              # the dark hole at its rear end
+    q = np.stack([x, np.full(7, 0.4255)], 1)
+    grid(p, np.stack([land(BASE, TOPV, q) - BASE.normal(land(BASE, TOPV, q)) * 0.0045, floor(q) + [0, 0, 0.0012]]), "liner_black", out=(0, -1.0, 0))
     fasteners(p, BASE, land(BASE, TOPV, np.array([[s * x, y] for s in (1, -1) for x, y in ((0.215, 0.295), (0.208, 0.688))])), segs=10)
     wiper(P)
 
@@ -106,9 +119,9 @@ def wiper(P):
     """One arm, parked across the foot of the screen"""
     p = P["wiper"] = Part("wiper")
     off = lambda x, y, d: land(BASE, TOPV, np.array([[x, y]]))[0] + BASE.normal(land(BASE, TOPV, np.array([[x, y]])))[0] * d
-    root = off(0.045, -0.693, -0.016)
-    tube(p, [root - [0, 0, 0.012], root + [0, 0, 0.036]], 0.013, BLACK, segs=12)
-    keys = [(0.045, -0.693, 0.018), (0.052, -0.625, 0.034), (0.066, -0.50, 0.030), (0.090, -0.345, 0.024)]
+    root = off(0.045, -0.716, -0.016)
+    tube(p, [root - [0, 0, 0.012], root + [0, 0, 0.036]], 0.0105, BLACK, segs=12)
+    keys = [(0.045, -0.716, 0.018), (0.052, -0.625, 0.034), (0.066, -0.50, 0.030), (0.090, -0.345, 0.024)]
     arm = curve([off(*k) for k in keys], 5)
     tube(p, arm, np.linspace(0.0075, 0.0045, len(arm)), BLACK, segs=7)
     a, b = (0.052, -0.620), (0.150, -0.080)
