@@ -1,0 +1,181 @@
+{
+  "newTab": "（新しいタブで開きます）",
+  "confirm": {
+    "cancel": "キャンセル",
+    "busy": "処理が完了するまでお待ちください"
+  },
+  "toggle": {
+    "on": "オン",
+    "off": "オフ"
+  },
+  "disclosure": {
+    "more": "詳細",
+    "less": "閉じる"
+  },
+  "select": {
+    "placeholder": "選択",
+    "labelValue": "{label}: {value}"
+  },
+  "settingRow": {
+    "changed": "初期値から変更済み",
+    "resetNamed": "{setting}を初期値に戻す",
+    "resetThis": "この設定を初期値に戻す",
+    "reset": "初期値に戻す"
+  },
+  "mediaTile": {
+    "chosen": "選択中"
+  },
+  "keys": {
+    "up": "上",
+    "down": "下",
+    "left": "左",
+    "right": "右",
+    "wheelButton": "ボタン {button}"
+  },
+  "pad": {
+    "namedButton": "{name}ボタン",
+    "shapeButton": "{shape, select, cross {バツボタン} circle {マルボタン} square {シカクボタン} other {サンカクボタン}}",
+    "faceButton": "{position, select, bottom {下ボタン} right {右ボタン} left {左ボタン} other {上ボタン}}",
+    "dpad": "方向キー",
+    "dpadDirection": "{direction, select, up {方向キー上} down {方向キー下} left {方向キー左} right {方向キー右} horizontal {方向キー左右} other {方向キー上下}}",
+    "shoulder": "{button, select, lb {左バンパー} rb {右バンパー} lt {左トリガー} other {右トリガー}}（{name}）",
+    "touchpad": "タッチパッド",
+    "stick": "{side, select, left {左スティック} other {右スティック}}",
+    "stickPress": "{side, select, left {左スティック押し込み} other {右スティック押し込み}}（{name}）",
+    "stickDirection": "{side, select, left {左スティック} other {右スティック}}{direction, select, up {上} down {下} left {左} right {右} horizontal {左右} other {上下}}"
+  },
+  "badges": {
+    "you": "あなた",
+    "ai": "AI",
+    "position": "{position}位",
+    "qualityDescription": ": {description}"
+  },
+  "standings": {
+    "placesGained": "{places, plural, other {#つ順位アップ}}",
+    "placesLost": "{places, plural, other {#つ順位ダウン}}",
+    "placesHeld": "変動なし",
+    "medal": "{place, select, 1 {金メダル} 2 {銀メダル} other {銅メダル}}",
+    "locked": "未獲得",
+    "medalLocked": "{place, select, 1 {金メダル（未獲得）} 2 {銀メダル（未獲得）} other {銅メダル（未獲得）}}",
+    "achievementLocked": "<title></title><sr>（未獲得）</sr>",
+    "fastestLap": "ファステストラップ",
+    "streakHistory": "直近{total}回中{kept}回維持",
+    "progress": "{total}中{done}"
+  },
+  "delta": {
+    "spoken": "{trend, select, level {同タイム} faster {{seconds}秒速い} other {{seconds}秒遅い}}{best, select, yes {、最速} other {}}",
+    "best": "最速"
+  },
+  "penalty": {
+    "time": "+{seconds} s",
+    "driveThrough": "ドライブスルー",
+    "warning": "警告",
+    "trackLimits": "トラックリミット {strikes}/{of}",
+    "disqualified": "失格"
+  },
+  "flags": {
+    "green": "グリーンフラッグ",
+    "yellow": "イエローフラッグ",
+    "doubleYellow": "ダブルイエロー",
+    "blue": "ブルーフラッグ",
+    "red": "レッドフラッグ",
+    "white": "ホワイトフラッグ",
+    "black": "ブラックフラッグ",
+    "blackWhite": "黒白旗",
+    "chequered": "チェッカーフラッグ"
+  },
+  "compounds": {
+    "name": {
+      "supersoft": "スーパーソフト",
+      "soft": "ソフト",
+      "medium": "ミディアム",
+      "hard": "ハード",
+      "intermediate": "インターミディエイト",
+      "wet": "ウェット"
+    },
+    "short": {
+      "supersoft": "Sソフト",
+      "soft": "ソフト",
+      "medium": "ミディアム",
+      "hard": "ハード",
+      "intermediate": "インター",
+      "wet": "ウェット"
+    },
+    "long": {
+      "supersoft": "スーパーソフトタイヤ",
+      "soft": "ソフトタイヤ",
+      "medium": "ミディアムタイヤ",
+      "hard": "ハードタイヤ",
+      "intermediate": "インターミディエイトタイヤ（ウェット路面）",
+      "wet": "フルウェットタイヤ（水たまり路面）"
+    },
+    "tyres": {
+      "supersoft": "スーパーソフトタイヤ",
+      "soft": "ソフトタイヤ",
+      "medium": "ミディアムタイヤ",
+      "hard": "ハードタイヤ",
+      "intermediate": "インターミディエイトタイヤ",
+      "wet": "ウェットタイヤ"
+    }
+  },
+  "carClass": {
+    "openWheel": "オープンホイール",
+    "gt3": "GT",
+    "hypercar": "ハイパーカー",
+    "proto": "プロト",
+    "stock": "ストックカー",
+    "classic": "クラシック",
+    "road": "ロード",
+    "formulaStudent": "フォーミュラ・スチューデント"
+  },
+  "session": {
+    "practice": "プラクティス",
+    "race": "レース",
+    "timeAttack": "タイムトライアル",
+    "hillClimb": "ヒルクライム",
+    "online": "オンライン",
+    "offline": "オフライン",
+    "host": "ホスト"
+  },
+  "state": {
+    "new": "新着",
+    "beta": "ベータ",
+    "wip": "開発中",
+    "experimental": "実験的",
+    "downloaded": "ダウンロード済み",
+    "downloading": "ダウンロード中",
+    "updateAvailable": "アップデートあり",
+    "inUse": "選択中"
+  },
+  "surface": {
+    "dry": "ドライ",
+    "damp": "ダンプ",
+    "wet": "ウェット",
+    "flooded": "ヘビーウェット"
+  },
+  "dialog": {
+    "close": "閉じる"
+  },
+  "tooltip": {
+    "about": "{label}について"
+  },
+  "modderWork": {
+    "physics": "{title}（物理）",
+    "tyres": "{title}（タイヤ）",
+    "engineSound": "{title}（エンジン音）",
+    "sound": "{title}（サウンド）"
+  },
+  "notifications": {
+    "region": "通知",
+    "promptsRegion": "ヒントと案内",
+    "screenRegion": "この画面のメッセージ",
+    "dismiss": "閉じる",
+    "notNow": "あとで",
+    "countShort": "×{count}",
+    "countSpoken": "{count, plural, other {#回}}"
+  },
+  "hold": {
+    "again": "もう一度押して確定",
+    "spoken": "長押し、または2回押して確定します。"
+  }
+}

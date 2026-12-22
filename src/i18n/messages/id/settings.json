@@ -2,23 +2,18 @@
   "screen": {
     "title": "Pengaturan",
     "dialogLabel": "Pengaturan",
-    "detailLabel": "Jumlah pengaturan yang ditampilkan",
-    "simple": "Sederhana",
-    "advanced": "Lanjutan",
     "close": "Tutup",
     "categoriesLabel": "Kategori pengaturan",
     "sectionsLabel": "Bagian {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Tidak ada pengaturan lanjutan di halaman ini",
-    "moreInAdvanced": "Pengaturan lainnya di Lanjutan",
-    "steeringInAdvanced": "Bantuan kemudi ada di Lanjutan",
     "categories": {
       "driving": "Mengemudi",
       "controls": "Kontrol",
       "ffb": "Force feedback",
       "display": "Tampilan",
       "audio": "Audio",
-      "profile": "Profil dan data"
+      "profile": "Profil dan data",
+      "wheel": "Setir & FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Ubah",
       "tabs": "Tab",
       "resetRow": "Reset baris",
-      "showAdvanced": "Tampilkan lanjutan",
-      "showSimple": "Tampilkan sederhana",
       "back": "Kembali"
-    }
+    },
+    "search": "Cari pengaturan",
+    "instruments": "Instrumen",
+    "timing": "Waktu dan data",
+    "presentation": "Tampilan balapan",
+    "performance": "Performa",
+    "imageQuality": "Kualitas gambar",
+    "steeringPedals": "Kemudi dan pedal",
+    "desktopLayouts": "Tata letak desktop",
+    "touchHud": "HUD sentuh"
   },
   "field": {
     "resetRow": "Reset {setting} ke bawaan",
@@ -67,8 +69,7 @@
     "resetTitle": "Reset {card}?",
     "resetConfirm": "Reset",
     "resetBody": "Mengembalikan {what} ke bawaan.",
-    "resetBodyDefault": "Mengembalikan pengaturan ini ke bawaan.",
-    "showAdvanced": "Tampilkan lanjutan"
+    "resetBodyDefault": "Mengembalikan pengaturan ini ke bawaan."
   },
   "values": {
     "off": "Mati",
@@ -192,14 +193,14 @@
       "hint": "Mengatur kopling untukmu, jadi mesin tidak pernah mati · Nonaktif: kopling manual. Mobil balap lama dengan pedal kopling akan mati setiap kali kamu berhenti dalam keadaan masuk gigi tanpa menginjaknya",
       "off": {
         "gearbox": "Memerlukan transmisi manual",
-        "wheel": "Tetapkan kopling di Kontrol > Setir",
+        "wheel": "Tetapkan kopling di Setir & FFB > Setir",
         "controller": "Tetapkan kopling di Kontrol > Kontroler",
         "touch": "Tidak tersedia dengan kontrol sentuh",
         "keyboard": "Tetapkan Kopling di Kontrol > Keyboard"
       },
       "overridden": {
         "gearbox": "Diabaikan sementara (memerlukan transmisi manual); aktifkan untuk mengembalikan bawaan",
-        "wheel": "Diabaikan sementara (tetapkan kopling di kontrol > setir); aktifkan untuk mengembalikan bawaan",
+        "wheel": "Diabaikan sementara (tetapkan kopling di Setir & FFB > Setir); aktifkan untuk mengembalikan bawaan",
         "controller": "Diabaikan sementara (tetapkan kopling di kontrol > kontroler); aktifkan untuk mengembalikan bawaan",
         "touch": "Diabaikan sementara (tidak tersedia dengan kontrol sentuh); aktifkan untuk mengembalikan bawaan",
         "keyboard": "Diabaikan sementara (tetapkan kopling di kontrol > keyboard); aktifkan untuk mengembalikan bawaan"
@@ -1493,7 +1494,8 @@
       "createHint": "Tanpa cara masuk lain",
       "create": "Buat",
       "needsBrowserCode": "Masuk dengan {providers} membutuhkan browser. Masuk di librecorsa.org/account, pilih Tampilkan kode, lalu ketik di sini.",
-      "needsBrowser": "Masuk dengan {providers} membutuhkan browser."
+      "needsBrowser": "Masuk dengan {providers} membutuhkan browser.",
+      "ageNote": "Akun diperuntukkan bagi pemain berusia 13+ tahun (atau usia minimum persetujuan digital di negaramu)."
     },
     "signedIn": {
       "yourAccount": "Akunmu",

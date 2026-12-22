@@ -2,23 +2,18 @@
   "screen": {
     "title": "Configurações",
     "dialogLabel": "Configurações",
-    "detailLabel": "Quantas configurações mostrar",
-    "simple": "Simples",
-    "advanced": "Avançado",
     "close": "Fechar",
     "categoriesLabel": "Categorias de configurações",
     "sectionsLabel": "Seções de {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Sem configurações avançadas nesta página",
-    "moreInAdvanced": "Mais configurações em Avançado",
-    "steeringInAdvanced": "A ajuda de direção está em Avançado",
     "categories": {
       "driving": "Pilotagem",
       "controls": "Controles",
       "ffb": "Force feedback",
       "display": "Tela",
       "audio": "Áudio",
-      "profile": "Perfil e dados"
+      "profile": "Perfil e dados",
+      "wheel": "Volante e FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Alterar",
       "tabs": "Abas",
       "resetRow": "Redefinir linha",
-      "showAdvanced": "Mostrar avançado",
-      "showSimple": "Mostrar simples",
       "back": "Voltar"
-    }
+    },
+    "search": "Buscar configurações",
+    "instruments": "Instrumentos",
+    "timing": "Tempos e dados",
+    "presentation": "Apresentação da corrida",
+    "performance": "Desempenho",
+    "imageQuality": "Qualidade da imagem",
+    "steeringPedals": "Direção e pedais",
+    "desktopLayouts": "Layouts para computador",
+    "touchHud": "HUD de toque"
   },
   "field": {
     "resetRow": "Redefinir {setting} para o padrão",
@@ -67,8 +69,7 @@
     "resetTitle": "Redefinir {card}?",
     "resetConfirm": "Redefinir",
     "resetBody": "Redefine {what} para o padrão.",
-    "resetBodyDefault": "Redefine estas configurações para o padrão.",
-    "showAdvanced": "Mostrar avançado"
+    "resetBodyDefault": "Redefine estas configurações para o padrão."
   },
   "values": {
     "off": "Desl.",
@@ -192,14 +193,14 @@
       "hint": "Cuida da embreagem para você, e o motor nunca apaga · Desligado: embreagem manual. Os carros de corrida antigos com pedal de embreagem apagam sempre que você para engatado sem pisar nela",
       "off": {
         "gearbox": "Exige câmbio manual",
-        "wheel": "Atribua a embreagem em Controles > Volante",
+        "wheel": "Atribua a embreagem em Volante e FFB > Volante",
         "controller": "Atribua a embreagem em Controles > Controle",
         "touch": "Indisponível com controles por toque",
         "keyboard": "Atribua a embreagem em Controles > Teclado"
       },
       "overridden": {
         "gearbox": "Mantida ativa temporariamente (exige câmbio manual); ative para restaurar o padrão",
-        "wheel": "Mantida ativa temporariamente (atribua a embreagem em controles > volante); ative para restaurar o padrão",
+        "wheel": "Mantida ativa temporariamente (atribua a embreagem em Volante e FFB > Volante); ative para restaurar o padrão",
         "controller": "Mantida ativa temporariamente (atribua a embreagem em controles > controle); ative para restaurar o padrão",
         "touch": "Mantida ativa temporariamente (indisponível com controles por toque); ative para restaurar o padrão",
         "keyboard": "Mantida ativa temporariamente (atribua a embreagem em controles > teclado); ative para restaurar o padrão"
@@ -1493,7 +1494,8 @@
       "createHint": "Não precisa de outro login",
       "create": "Criar",
       "needsBrowserCode": "Entrar com {providers} exige um navegador. Entre em librecorsa.org/account, escolha Mostrar um código e digite aqui.",
-      "needsBrowser": "Entrar com {providers} exige um navegador."
+      "needsBrowser": "Entrar com {providers} exige um navegador.",
+      "ageNote": "As contas são para jogadores com 13 anos ou mais (ou a idade mínima de consentimento digital no seu país)."
     },
     "signedIn": {
       "yourAccount": "Sua conta",

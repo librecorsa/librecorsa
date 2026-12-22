@@ -13,11 +13,11 @@ Two primary groups, both first-class (confirmed 13 Nov 2026):
 - **Newcomers.** Players who open a link on a keyboard, gamepad, or phone. They want to reach the track in seconds and adjust a few essentials (car, circuit, assists, HUD).
 - **Sim racers.** Wheel-and-pedal drivers who expect full PC sim controls: force feedback, calibration, bindings, car setup, and telemetry output.
 
-Settings serve both via a Simple / Advanced toggle: Simple surfaces the essentials, Advanced exposes everything.
+Settings group common tasks first. Search takes a driver straight to a control, including detailed tuning.
 
 ## Product Purpose
 
-LibreCorsa is a free, open-source browser racing simulator with no install required (plus optional desktop and Android apps). It features 500 Hz vehicle dynamics, a thermal tyre model, 15 cars across five classes (2026, 2025, and 2007 open-wheelers, GT3s, prototypes, classic racers, and road cars), 20 circuits (35 layouts) and two hill climbs, career mode, time trials, AI races with pit stops, ghosts, lap telemetry, replays, peer-to-peer multiplayer, and 12 languages.
+LibreCorsa is a free, open-source browser racing simulator with no install required (plus optional desktop and Android apps). It features 500 Hz vehicle dynamics, a thermal tyre model, 15 cars across five classes (2026, 2025, and 2007 open-wheelers, GT3s, prototypes, classic racers, and road cars), 20 circuits (35 layouts) and two hill climbs, career mode, time trials, AI races with pit stops, ghosts, lap telemetry, replays, peer-to-peer multiplayer, and 14 languages.
 
 ## Positioning
 
@@ -34,7 +34,7 @@ A genuine simulator (500 Hz physics, force feedback, car setup) that launches fr
 
 - Next.js 16, React 19, Tailwind 4, Three.js. No external component library.
 - Fully navigable by gamepad and keyboard alone; Esc pauses a session.
-- Settings (decided 13 Nov 2026): one unified Settings screen shared by the title and pause menus, organised into six categories (Driving, Controls, Force feedback, Display, Audio, Profile and data) with sub-tabs. Race rules stay under Race, weather under Conditions, and car setup under Garage.
+- Settings (decided 13 Nov 2026): one unified Settings screen shared by the title and pause menus, organised into eight categories (Driving, Controls, Wheel & FFB, Display, HUD, Audio, Interface, Profile and data) with sub-tabs. Race rules stay under Race, weather under Conditions, and car setup under Garage.
 - Includes master volume and persistent mute, units, UI scale, colour-blind palettes, reset all settings, clear saved data, rerun first-time setup, and per-car force feedback gain.
 
 ## Brand Commitments
@@ -61,5 +61,5 @@ A genuine simulator (500 Hz physics, force feedback, car setup) that launches fr
 ## Accessibility & Inclusion
 
 - Colour never conveys meaning alone.
-- Colour-blind palettes (`docs/DESIGN.md`) live in Settings > Display > Interface and swap semantic HUD and UI tokens immediately.
+- Colour-blind palettes (`docs/DESIGN.md`) live in Settings > Interface and swap semantic HUD and UI tokens immediately.
 - Minimum 44 px touch targets on phones; minimum 9 px HUD text and 11 px menu labels.

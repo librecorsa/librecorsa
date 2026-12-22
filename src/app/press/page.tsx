@@ -19,7 +19,7 @@ import {
   RISE_PRESS_KIT_ZIP,
   RISE_RENDERS,
 } from "@/lib/press";
-import { DOCS_URL, PRESS_EMAIL, REPO_URL, SITE_NAME, SUBREDDIT_NAME, SUBREDDIT_URL } from "@/lib/site";
+import { DISCORD_NAME, DISCORD_URL, DOCS_URL, PRESS_EMAIL, REPO_URL, SITE_NAME, SUBREDDIT_NAME, SUBREDDIT_URL } from "@/lib/site";
 import { CoverageList } from "./CoverageList";
 import { CreatorList } from "./CreatorList";
 import { PlayerNumbers } from "./PlayerNumbers";
@@ -81,9 +81,15 @@ const FACTS: [string, React.ReactNode][] = [
   ],
   [
     "Community",
-    <a key="reddit" href={SUBREDDIT_URL} translate="no" className={TEXT_LINK}>
-      {SUBREDDIT_NAME}
-    </a>,
+    <span key="community">
+      <a href={SUBREDDIT_URL} translate="no" className={TEXT_LINK}>
+        {SUBREDDIT_NAME}
+      </a>
+      {" · "}
+      <a href={DISCORD_URL} translate="no" className={TEXT_LINK}>
+        {DISCORD_NAME}
+      </a>
+    </span>,
   ],
   [
     "Support",

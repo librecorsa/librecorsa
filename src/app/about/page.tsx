@@ -4,7 +4,7 @@ import { GAME_FACTS } from "@/components/home/home-data";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
 import { PoweredByLibreCorsa } from "@/components/ui/PoweredByLibreCorsa";
 import enHome from "@/i18n/messages/en/home.json";
-import { CONTACT_EMAIL, DOCS_URL, REPO_URL, SITE_NAME } from "@/lib/site";
+import { CONTACT_EMAIL, DISCORD_NAME, DISCORD_URL, DOCS_URL, REPO_URL, SITE_NAME } from "@/lib/site";
 
 // What LibreCorsa is and what signing in is for, as a page that reads the same without running any script: the home
 // page's About tab says the same only once the page runs. It is also the home page link on Google's sign-in consent
@@ -47,7 +47,7 @@ export default function AboutPage() {
             return (
               <div key={fact} className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-5 border-t border-lc-line py-3.5 max-sm:grid-cols-1 max-sm:gap-y-1">
                 <dt className="lc-lbl pt-0.5">{label}</dt>
-                <dd className="lc-body m-0 text-[16px] text-lc-chalk">{text}</dd>
+                <dd className="lc-body m-0 text-lc-row-lg text-lc-chalk">{text}</dd>
               </div>
             );
           })}
@@ -89,6 +89,26 @@ export default function AboutPage() {
           librecorsa.org is the only official site. librecorsa.com and other third-party guide sites are unaffiliated.
         </p>
         <p className={READ}>
+          <Link href="/guides" className={TEXT_LINK}>
+            Guides
+          </Link>
+          {" · "}
+          <Link href="/safe" className={TEXT_LINK}>
+            Is LibreCorsa safe?
+          </Link>
+          {" · "}
+          <Link href="/f1-browser-game" className={TEXT_LINK}>
+            F1 browser game
+          </Link>
+          {" · "}
+          <Link href="/browser-racing-simulator" className={TEXT_LINK}>
+            Browser racing simulator
+          </Link>
+          {" · "}
+          <Link href="/open-source-racing-sim" className={TEXT_LINK}>
+            Open-source racing sim
+          </Link>
+          {" · "}
           <Link href="/stats" className={TEXT_LINK}>
             Public stats
           </Link>
@@ -100,6 +120,10 @@ export default function AboutPage() {
           <Link href="/privacy" className={TEXT_LINK}>
             Privacy policy
           </Link>
+          {" · "}
+          <a href={DISCORD_URL} className={TEXT_LINK}>
+            {DISCORD_NAME}
+          </a>
           {" · "}
           <Link href="/terms" className={TEXT_LINK}>
             Terms of service

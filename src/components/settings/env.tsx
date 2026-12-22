@@ -61,7 +61,7 @@ export interface SettingsEnv {
   onOpenSeatPanel?: () => void;
   /**
    * Opens the live layout editor (the HUD's panels, and the touch controls where they are up) in place of Settings,
-   * which comes back on `back` after (Display > HUD without one). Absent where there is no HUD to show, as in setup.
+   * which comes back on `back` after (HUD > Layout without one). Absent where there is no HUD to show, as in setup.
    */
   onEditHudLayout?: (back?: { category: SettingsCategory; tab: string }) => void;
   /** Opens first-run setup again */

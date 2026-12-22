@@ -89,7 +89,7 @@
     "bothPhysics": "Du bist {circuit} von <maker>{circuitMaker}</maker> gefahren, im {car}, Physik von <maker>{carMaker}</maker>.",
     "close": "Schließen",
     "thanks": "Sie machen das kostenlos. Wenn dir die Fahrt gefallen hat, kannst du dich direkt bei ihnen bedanken.",
-    "own": "LibreCorsa ist kostenlos und wird von einer einzigen Person gemacht. Wenn du oft spielst, hält ein monatlicher Kaffee die Server am Laufen.",
+    "own": "LibreCorsa ist kostenlos und wird von einer einzigen Person gemacht. Wenn du oft spielst, hält ein monatlicher Kaffee die Server am Laufen (verlängert sich auf Buy Me a Coffee jeden Monat automatisch, bis du kündigst).",
     "ownButton": "LibreCorsa unterstützen"
   },
   "credits": {

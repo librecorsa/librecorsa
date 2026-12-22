@@ -119,7 +119,18 @@ async function main(): Promise<void> {
     } finally {
       console.error = realError;
     }
-    check('admin: a fault while reading, past the right key, is a 503 "Busy"', faulty.startsWith('503') && faulty.endsWith('{"ok":false,"error":"Busy"}'), faulty.split('\n')[0]);
+    const faultyBody = JSON.parse(faulty.split('\n').at(-1) ?? 'null') as Record<string, unknown> | null;
+    check(
+      'admin: a fault while reading, past the right key, is a 503 "Busy"',
+      faulty.startsWith('503\n') &&
+        faultyBody?.ok === false &&
+        faultyBody.error === 'Busy' &&
+        faultyBody.code === 'SERVICE_UNAVAILABLE' &&
+        faultyBody.message === 'Busy' &&
+        typeof faultyBody.hint === 'string' &&
+        faultyBody.hint.length > 0,
+      faulty.split('\n')[0],
+    );
     check('admin: the fault is logged without the key', logged.length === 1 && logged[0].includes('D1 is down') && !logged.join().includes(KEY), logged.join(' | '));
 
     check('admin: the key goes as "Authorization: Bearer"', bearerKey(new Request('https://x.test', { headers: { Authorization: `Bearer ${KEY}` } })) === KEY && bearerKey(new Request('https://x.test', { headers: { Authorization: KEY } })) === null && bearerKey(new Request('https://x.test')) === null);
@@ -369,7 +380,18 @@ async function main(): Promise<void> {
       console.error = realError2;
       globalThis.setTimeout = realTimeout;
     }
-    check('numbers: a database still busy after the tries is a 503 "Busy" for the page', busyAnswer.status === 503 && (await busyAnswer.text()) === '{"ok":false,"error":"Busy"}', String(busyAnswer.status));
+    const busyBody = (await busyAnswer.json()) as Record<string, unknown>;
+    check(
+      'numbers: a database still busy after the tries is a 503 "Busy" for the page',
+      busyAnswer.status === 503 &&
+        busyBody.ok === false &&
+        busyBody.error === 'Busy' &&
+        busyBody.code === 'SERVICE_UNAVAILABLE' &&
+        busyBody.message === 'Busy' &&
+        typeof busyBody.hint === 'string' &&
+        busyBody.hint.length > 0,
+      String(busyAnswer.status),
+    );
 
     // The 7, 30 and 90 day ranges all read
     const ranges = await Promise.all(['?days=7', '?days=30', '?days=90'].map((q) => read(db, q)));

@@ -2,6 +2,7 @@
  * Checks the input layer and saved settings without a browser:
  *   npx tsx scripts/verify/verify-input.ts
  */
+import { menuNavState } from '../../src/lib/input/menu-gamepad';
 import assert from 'node:assert/strict';
 import { ScreenWakeLock, shouldHoldWakeLock, type WakeLockSentinelLike } from '../../src/lib/screen-wake-lock';
 import { FlashTimer, HeadlightButton, LIGHTS_HOLD_MS, MIN_FLASH_MS } from '../../src/lib/input/headlight-button';
@@ -217,6 +218,19 @@ const pad = (id: string, mapping: string, axes: number[], pressed: number[] = []
   mapping,
   axes,
   buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), value: values[i] ?? (pressed.includes(i) ? 1 : 0) })),
+});
+
+check('wheel menus use the documented D-pad, face buttons and paddles without reading pedals', () => {
+  const actions = (id: string, pressed: number[]) =>
+    menuNavState(pad(id, '', [0, 1, -1, 0, 0, 1], pressed))?.flatMap((on, i) => on ? [i] : []);
+  assert.deepEqual(actions('046d-c24f-G29', []), []);
+  assert.deepEqual(actions('046d-c24f-G29', [2, 4]), [5, 8]);
+  assert.deepEqual(actions('046d-c266-G923', [1, 3]), [9, 10]);
+  assert.deepEqual(actions('046d-c262-G920', [1, 5]), [5, 7]);
+  assert.deepEqual(actions('346e-0002-R9', [4, 5, 0, 12]), [0, 3, 4, 7]);
+  assert.deepEqual(actions('346e-0002-R9', [6, 7, 13]), [1, 2, 8]);
+  assert.equal(actions('346e-0003-SR-P Pedals', [0]), undefined);
+  assert.deepEqual(actions('044f-b66e-T300', [0, 1]), [4, 5]);
 });
 
 console.log('Keyboard bindings');

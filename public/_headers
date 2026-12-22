@@ -21,6 +21,21 @@
   Content-Type: text/plain; charset=utf-8
   Cache-Control: public, max-age=3600
 
+# RFC 9727 API catalog
+/.well-known/api-catalog
+  Content-Type: application/linkset+json; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+# Agent guide (llmstxt.org)
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+# OpenAPI 3.1 specification for public read-only endpoints
+/openapi.json
+  Content-Type: application/openapi+json; charset=utf-8
+  Cache-Control: public, max-age=3600
+
 # Every page is cross-origin isolated (COOP same-origin + COEP require-corp), so SharedArrayBuffer and Atomics work
 # wherever the game starts, offline shell included (public/sw.js keeps these on the pages it serves). COOP is ignored
 # inside a frame. Only librecorsa.org may show its pages in a frame. In another site's frame they sit among its ads,
