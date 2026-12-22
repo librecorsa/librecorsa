@@ -6,12 +6,11 @@ One line runs from the front wheel opening to the rear intake and everything und
 air into the hollow behind it; the board keeps that air off the ground and it runs on along the undercut into the intake,
 which feeds the rear brake.
 """
-import math
 
 import numpy as np
 
 import form as F
-from form import ARC, RIM, SIDEV, TOPV, land, line
+from form import ARC, SIDEV, TOPV, land, line
 from panels import BASE, BLACK, CARBON, DOOR, quarter_window, shrink, sill_z
 from parts import duct, fin, louvres, recess
 from skin import Part, cap, grid, plate
@@ -68,7 +67,7 @@ def sill(p):
     def on(q):
         S = land(BASE, SIDEV, q)
         return S - BASE.normal(S) * 0.0035
-    plate(p, outline, on, 0.0070, CARBON, h=0.12, corner=lambda k: 0.012 if k[0] < -0.9 else 0.003, edge_h=0.045, angle=9, round_n=2, holes=[pipes_loop()[:, 1:]])
+    plate(p, outline, on, 0.0070, CARBON, h=0.12, corner=lambda k: 0.028 if k[0] < -0.9 and k[1] > 0.2 else 0.004, edge_h=0.045, angle=9, round_n=2, holes=[pipes_loop()[:, 1:]])
 
 
 def trough(p):
@@ -77,7 +76,7 @@ def trough(p):
     y = np.concatenate([np.linspace(-0.940, -0.42, 12), np.linspace(-0.30, 0.55, 7), np.linspace(0.64, 0.922, 7)])
     low = sill_z(y) - 0.0045
     z = np.where(y < -0.42, 0.076 + (low - 0.076) * step(y, -0.92, -0.42), low)
-    inner, outer = flank(DOOR, y, z) - [0.006, 0, 0], flank(BASE, y, z) - [0.005, 0, 0]
+    inner, outer = flank(DOOR, y, z) - [0.040, 0, 0], flank(BASE, y, z) - [0.005, 0, 0]
     grid(p, np.stack([inner, outer]), CARBON, out=(0, 0, 1))
     # the dark at the back of the intake, where its duct turns in to the brake
     z = np.linspace(low[-1], float(F.CREASE(0.922)) - 0.004, 9)

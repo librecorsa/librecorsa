@@ -136,7 +136,6 @@ def round_corners(P, r, angle=22.0, n=5):
     P = np.asarray(P, float)
     keep = np.linalg.norm(P - np.roll(P, 1, 0), axis=1) > 1e-7
     P = P[keep]
-    m = len(P)
     a, b = P - np.roll(P, 1, 0), np.roll(P, -1, 0) - P
     turn = np.degrees(np.abs(np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(1))))
     corners = np.nonzero(turn > angle)[0]

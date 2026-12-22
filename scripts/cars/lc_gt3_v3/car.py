@@ -1,6 +1,5 @@
 """Puts the LC-GT3 v3 together: body panels, openings, aero, glass and wheels, as Blender objects."""
 import os
-import sys
 import time
 
 import bpy

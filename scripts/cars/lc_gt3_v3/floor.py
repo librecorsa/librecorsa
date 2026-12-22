@@ -1,5 +1,4 @@
 """The LC-GT3 v3's underside: the flat floor, the wheel arches' liners, and the dark strips behind the shut lines."""
-import math
 
 import numpy as np
 
@@ -53,8 +52,8 @@ def front_liner(p, L):
     x_in, y_wall = 0.575, -0.943
     D = drum(p, "F", x_in, 52, 196, open_above=True)
     e = L["wing_trail"]
-    y = np.linspace(D[0, 0], y_wall, 8)
-    z = np.minimum(np.interp(y, e[:, 1], e[:, 2]) + 0.012, np.linspace(D[0, 1], 9, 8))
+    y = np.r_[D[0, 0], np.linspace(e[0, 1] + 0.004, y_wall, 7)]
+    z = np.r_[D[0, 1], np.interp(y[1:], e[:, 1], e[:, 2]) + 0.012]
     roof = np.stack([y, z], 1)
     xb = land(BASE, SIDEV, roof)[:, 0] - 0.008
     grid(p, np.stack([np.stack([np.full(8, x_in), y, z], 1), np.stack([xb, y, z], 1)]), "liner_black", out=(0, 0, -1))
@@ -71,9 +70,8 @@ def rear_liner(p, L):
     x_in = 0.622
     D = drum(p, "R", x_in, 52, 205)
     e = L["quarter_low"]
-    y = np.linspace(D[0, 0], 2.120, 14)
-    z = np.interp(y, e[:, 1], e[:, 2]) + 0.012
-    z[0] = D[0, 1]
+    y = np.r_[D[0, 0], np.linspace(e[0, 1] + 0.004, 2.092, 13)]
+    z = np.r_[D[0, 1], np.interp(y[1:], e[:, 1], e[:, 2]) + 0.012]
     xb = land(BASE, SIDEV, np.stack([y, z], 1))[:, 0] - 0.008
     grid(p, np.stack([np.stack([np.full(len(y), x_in), y, z], 1), np.stack([xb, y, z], 1)]), "liner_black", out=(0, 0, -1))
     k = y < 1.75

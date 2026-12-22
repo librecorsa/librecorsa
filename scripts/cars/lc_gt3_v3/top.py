@@ -12,10 +12,10 @@ from form import ARC, RIM, TOPV, land, line
 from panels import BASE, BLACK, CARBON, GAP, PAINT
 from parts import fasteners, fin, flat_loop, grow, lip, louvres, recess
 from skin import Part, densify, grid, panel, tube
-from smooth import curve, path, round_corners, step, unit
+from smooth import curve, path, round_corners, unit
 
 MIRROR = np.array([-1.0, 1.0, 1.0])
-LOUVRE_X, LOUVRE_Y = (0.785, 0.893), (-1.565, -1.085)          # where the wheel arch's roof is open under the louvres
+LOUVRE_X, LOUVRE_Y = (0.790, 0.858), (-1.560, -1.090)          # where the wheel arch's roof is open under the louvres
 
 
 def exit_front(x):
@@ -85,14 +85,14 @@ def radiator_exit(p):
         fin(p, np.concatenate([low, top[::-1]]), x, 0.0050, CARBON, bend=lambda yy, zz, y0=y[0], fan=fan: fan * (yy - y0), corner=0.002, h=0.12)
     # a small upstand ahead of the exit, that pulls the air out
     x = np.linspace(0.085, 0.368, 10)
-    lip(p, BASE, land(BASE, TOPV, np.stack([x, exit_front(x) - 0.0085], 1)), [0.002, 0.010, 0.012, 0.010, 0.002], 0.0035, CARBON, lean=(0, 0.35, 0), root=0.012)
+    lip(p, BASE, land(BASE, TOPV, np.stack([x, exit_front(x) - 0.0085], 1)), [-0.003, 0.009, 0.012, 0.009, -0.003], 0.0035, CARBON, lean=(0, 0.35, 0), root=0.012)
 
 
 def wheel_louvres(p):
     """Thin blades with open slots between them, over a shaft that goes down to the wheel arch. Each blade's front edge is
     tucked under the one before it, so straight from above the tyre stays covered"""
     a = arch_loop()
-    louvres(p, RIM, a, 0, 9, 0.007, 0.034, CARBON, corner=0.012, thick=0.0028, drop=0.0020)
+    louvres(p, RIM, a, 0, 9, 0.011, 0.034, CARBON, corner=0.012, thick=0.0028, drop=0.0020, end=0.55)
     q = grow(flat_loop(RIM, a, 0.012, h=0.04), -0.0015)
     top = land(BASE, RIM, q)
     c = F.ARCH["F"]

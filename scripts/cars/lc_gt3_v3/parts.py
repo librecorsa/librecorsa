@@ -119,9 +119,10 @@ def across(q, axis, t):
     return (x.min(), x.max()) if len(x) >= 2 else None
 
 
-def louvres(part, fam, L, axis, n, overlap, rise, material, clear=0.0035, thick=0.0035, form=BASE, drop=0.0035, corner=0.02):
+def louvres(part, fam, L, axis, n, overlap, rise, material, clear=0.0035, thick=0.0035, form=BASE, drop=0.0035, corner=0.02, end=0.12):
     """n blades across an opening, stacked along coordinate `axis`. Each one climbs `rise` from its front edge, which is
-    tucked under the blade before it, to its rear edge just under the skin, so the slots between them open to the rear"""
+    tucked under the blade before it, to its rear edge just under the skin, so the slots between them open to the rear. The
+    last blade keeps the width it has `end` of a blade ahead of the opening's rear edge"""
     q = flat_loop(fam, L, corner)
     lo, hi = q[:, axis].min() + clear, q[:, axis].max() - clear
     pitch = (hi - lo) / n
@@ -129,7 +130,7 @@ def louvres(part, fam, L, axis, n, overlap, rise, material, clear=0.0035, thick=
     for k in range(n):
         rear = lo + pitch * (k + 1) - (0.0 if k < n - 1 else 0.002)
         ts = np.linspace(rear - chord, rear, 7)
-        ends = [across(q, axis, float(np.clip(t, lo + 0.25 * pitch, hi - 0.12 * pitch))) for t in ts]
+        ends = [across(q, axis, float(np.clip(t, lo + 0.25 * pitch, hi - end * pitch))) for t in ts]
         a = np.array([e[0] + clear for e in ends])
         b = np.array([e[1] - clear for e in ends])
 
@@ -145,7 +146,7 @@ def louvres(part, fam, L, axis, n, overlap, rise, material, clear=0.0035, thick=
             return P - N * (drop + rise * (1 - v) ** 1.35)[:, None]
 
         w = float((b - a).mean())
-        plate(part, [(0, 0), (w, 0), (w, chord), (0, chord)], lambda p, e=embed, w=w: e(p / [w, 1.0]), thick, material, h=0.08, edge_h=0.06, corner=0.002, round_n=1, angle=9)
+        plate(part, [(0, 0), (w, 0), (w, chord), (0, chord)], lambda p, e=embed, w=w: e(p / [w, 1.0]), thick, material, h=0.045, edge_h=0.035, corner=0.002, round_n=1, angle=9)
     return part
 
 

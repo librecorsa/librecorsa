@@ -3,6 +3,7 @@ Contact sheets from studio.py's pictures (needs Pillow: `uv run --with pillow py
 
   sheet.py OUT.jpg --cols 2 --width 1000 a.jpg b.jpg ...          any pictures in a grid, each with its file name
   sheet.py OUT.jpg --old DIR --new DIR --look clay --width 1000   the eight fixed views, old on the left, new on the right
+                                                                  (--tags "round 1,round 2" names the two sides)
 """
 import argparse
 import os
@@ -28,13 +29,14 @@ def main():
     ap.add_argument("--old")
     ap.add_argument("--new")
     ap.add_argument("--look", default="clay")
+    ap.add_argument("--tags", default="old,new")
     ap.add_argument("--views", default=",".join(VIEWS))
     a = ap.parse_args()
     items = [(p, os.path.basename(p).rsplit(".", 1)[0]) for p in a.images]
     if a.old:
         a.cols = 2
         for v in a.views.split(","):
-            for d, tag in ((a.old, "old"), (a.new, "new")):
+            for d, tag in zip((a.old, a.new), a.tags.split(",")):
                 items.append((os.path.join(d, f"{a.look}_{v}.jpg"), f"{tag}  {v}"))
     pics = []
     for p, label in items:

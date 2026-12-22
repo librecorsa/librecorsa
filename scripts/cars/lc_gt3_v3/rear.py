@@ -23,7 +23,7 @@ BEZEL = (0.842, 0.1275)
 
 def cooler_loop():
     """The gearbox cooler's exit, across the middle of the tail panel's foot"""
-    half = [("rear", 0.0, 0.417), ("rear", 0.350, 0.417, "c"), ("rear", 0.388, 0.476, "c"), ("rear", 0.0, 0.472)]
+    half = [("rear", 0.0, 0.402), ("rear", 0.350, 0.402, "c"), ("rear", 0.392, 0.468, "c"), ("rear", 0.0, 0.464)]
     r = line(BASE, RIMT, half)
     return np.concatenate([r, (r[::-1] * [-1, 1, 1])[1:-1]])
 
@@ -53,6 +53,7 @@ def light(p):
             (-0.0365, -0.0030, CARBON), (-0.0390, -0.0070, CARBON), (-0.0390, -0.0480, BLACK)]
     pts = [at(d, y) for d, y, _m in runs]
     wall(p, at(-0.0035, -0.020), pts[0], BLACK, inwards=(0, 1, 0))
+    wall(p, at(0.0060, -0.0100), at(-0.0040, -0.0100), "liner_black", inwards=(0, 1, 0))          # the dark behind the frame's gap
     for a, b, (_d, _y, m) in zip(pts[:-1], pts[1:], runs[1:]):
         grid(p, np.stack([a, b]), m, closed_v=True, out=(np.array([0, 1.0, 0]) - 0.6 * unit(a - a.mean(0))))
     tube(p, at(-0.0168, -0.0085), 0.0058, "lc_taillight_ring", segs=8, closed=True)
@@ -98,10 +99,13 @@ def diffuser(L):
         fin(q, np.concatenate([top, foot]), x0, 0.0050, CARBON, bend=lambda yy, zz, a=x1 - x0, y0=y0: a * ((np.maximum(yy - y0, 0)) / (2.17 - y0)) ** 1.6, corner=0.006, h=0.16)
     # the side walls: on the floor's plane below, up to the roof beside the wheel and to the bumper's corner behind it
     edge = L["quarter_low"]
-    y = np.linspace(2.080, 1.745, 8)
-    up = np.stack([y, np.interp(y, edge[:, 1], edge[:, 2]) + 0.010], 1)
+    z = np.linspace(0.312, 0.500, 7)
+    up = np.stack([F.TAIL(z, np.full(7, 0.780)) - TAIL_SINK - 0.004, z], 1)
+    y = np.linspace(up[-1, 0], 1.745, 8)[1:]
+    up = np.concatenate([up, np.stack([y, np.interp(y, edge[:, 1], edge[:, 2]) + 0.010], 1)])
     along = np.linspace(1.735, Y0 + 0.03, 8)
-    out = np.concatenate([path([(Y0 + 0.05, FLOOR, "c"), (1.850, FLOOR, "c"), (1.980, 0.090), (2.085, 0.150), (2.146, 0.245), (2.168, 0.372, "c"), (2.098, 0.384, "c")], per=5), up, np.stack([along, ramp(along)], 1)])
+    shelf = np.linspace(2.150, 2.050, 5)
+    out = np.concatenate([path([(Y0 + 0.05, FLOOR, "c"), (1.850, FLOOR, "c"), (1.980, 0.090), (2.085, 0.150), (2.146, 0.245), (2.168, 0.374, "c")], per=5), np.stack([shelf, ramp(shelf) + 0.0075], 1), up, np.stack([along, ramp(along)], 1)])
     plate(q, out, lambda f: np.stack([WALL_X(f[:, 0]), f[:, 0], f[:, 1]], 1), 0.0060, CARBON, h=0.14, edge_h=0.05, corner=0.005, angle=7, round_n=1)
     p.merge(q.both())
     return p
@@ -193,8 +197,9 @@ def neck(p):
     side, so the air under it stays clean"""
     on = np.array([wing_top(NECK_X, s)[1:] for s in np.linspace(0.18, 0.88, 7)]) - [0, 0.003]
     base = lambda y: land(BASE, TOPV, np.array([[NECK_X, y]]))[0, 2] - 0.012
-    y0, y1 = 1.752, 1.852                                # the blade's front and rear edge at the deck
-    loop = np.concatenate([[(y1, base(y1)), (1.944, 1.083), (1.972, 1.128), (2.024, 1.146)], on, [(on[-1][0] + 0.006, on[-1][1] + 0.010), (2.160, 1.186), (1.985, 1.186), (1.925, 1.150), (y0, base(y0))]])
+    y0, y1 = 1.766, 1.846                                # the blade's front and rear edge at the deck
+    top = np.array([(on[-1][0] + 0.004, on[-1][1] + 0.009), (2.150, 1.180), (1.990, 1.180)])
+    loop = np.concatenate([[(y1, base(y1)), (1.948, 1.088), (1.974, 1.126), (2.022, 1.141)], on, top, [(1.935, 1.148), (y0, base(y0))]])
     fin(p, loop, NECK_X, 0.0090, CARBON, corner=lambda c: 0.030 if c[1] > 1.07 and c[0] < 2.03 else 0.004, h=0.3)
     # its foot on the deck
     foot = [(-0.026, y0 - 0.022), (0.026, y0 - 0.022), (0.026, y1 + 0.024), (-0.026, y1 + 0.024)]
@@ -206,7 +211,8 @@ def neck(p):
     F_ = np.array([[NECK_X + s * 0.0165, yy] for s in (1, -1) for yy in (y0 - 0.004, 0.5 * (y0 + y1), y1 + 0.006)])
     S = land(BASE, TOPV, F_)
     fasteners(p, BASE, S + BASE.normal(S) * 0.0058, r=0.0050, segs=8)
-    # where the plane's angle is set: two bolts
-    for y_, z_ in ((2.080, 1.163), (2.215, 1.169)):
+    # where the plane's angle is set: two bolts half way up the arm
+    for y_ in (2.095, 2.190):
+        z_ = 0.5 * (np.interp(y_, on[:, 0], on[:, 1]) + np.interp(y_, top[::-1, 0], top[::-1, 1]))
         for s in (1, -1):
             tube(p, [[NECK_X + s * 0.004, y_, z_], [NECK_X + s * 0.0085, y_, z_]], 0.0058, "alloy_bare", segs=10)

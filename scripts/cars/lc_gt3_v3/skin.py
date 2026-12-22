@@ -1,5 +1,5 @@
 """
-Panels cut from the body's form (form.py), and the plates, lofts and tubes everything else is made of.
+Panels cut from the body's form (form.py), and the plates and tubes everything else is made of.
 
 A panel is a region of the surface bounded by shut lines. Its points are found on the form itself and carry the form's
 own normals, so two panels either side of a gap reflect as one surface and nothing pinches at a cut. Its edge is a real
@@ -12,7 +12,7 @@ import math
 import numpy as np
 
 import form as F
-from smooth import unit, inside, loop_distance, round_corners, polyline_resample, area2
+from smooth import unit, inside, loop_distance, round_corners, area2
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -284,7 +284,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         Q.append(q)
 
     land = lambda q: F.land(form, fam, q)
-    held, frames = [], []
+    held = []
     e = 1e-4
     for i, q in enumerate(Q):
         g, rr, _f = edges[i] if edges else (gap, r, flange)
@@ -376,17 +376,8 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
     return rims
 
 
-def offset_loop(form, fam, L, d):
-    """A loop on the surface grown (d > 0) or shrunk by d along the surface"""
-    q = fam.flat(np.asarray(L, float)) if np.shape(L)[1] == 3 else np.asarray(L, float)
-    if area2(q) < 0:
-        q = q[::-1]
-    t = unit(np.roll(q, -1, 0) - np.roll(q, 1, 0))
-    return F.land(form, fam, q + np.stack([t[:, 1], -t[:, 0]], 1) * d)
-
-
 # ---------------------------------------------------------------------------------------------------------------------
-# Walls, tubes, lofts and plates
+# Walls, tubes and plates
 # ---------------------------------------------------------------------------------------------------------------------
 def grid_normals(G, closed_u=False, closed_v=False):
     """Normals of a grid of points G[i, j] by central differences"""
@@ -550,42 +541,4 @@ def plate(part, outline, embed, thick, material, r=None, h=0.05, angle=7.0, corn
         if (np.cross(B - A, C - A) * NN[TT].mean(1)).sum() < 0:
             TT = TT[:, ::-1]
         part.add(VV, NN, TT, edge_material or material)
-    return part
-
-
-def flat_embed(origin, u, v):
-    """The plane through origin along u and v"""
-    O, U, V = (np.asarray(k, float) for k in (origin, u, v))
-    return lambda q: O + np.asarray(q)[:, 0:1] * U + np.asarray(q)[:, 1:2] * V
-
-
-def loft(part, sections, material, closed=True, caps=True, sharp=()):
-    """A skin over sections of as many points each (closed rings unless told otherwise); `sharp` point numbers get an
-    edge instead of a smooth turn"""
-    S = np.asarray(sections, float)
-    m = S.shape[1]
-    centre = S.mean(1, keepdims=True)
-    if not sharp:
-        N = grid_normals(S, closed_v=closed)
-        if (N * (S - centre)).sum() < 0:
-            N = -N
-        grid(part, S, material, closed_v=closed, N=N)
-    else:
-        cuts = sorted(sharp)
-        for a, b in zip(cuts, cuts[1:] + [cuts[0] + m]):
-            idx = [k % m for k in range(a, b + 1)]
-            if len(idx) < 2:
-                continue
-            G = S[:, idx]
-            N = grid_normals(G)
-            if (N * (G - centre)).sum() < 0:
-                N = -N
-            grid(part, G, material, N=N)
-    if caps and closed:
-        d = S[-1].mean(0) - S[0].mean(0)
-        for ring, s in ((S[0], -1), (S[-1], 1)):
-            nr = unit(np.cross(ring[m // 3] - ring[0], ring[2 * m // 3] - ring[0]))
-            if nr @ d * s < 0:
-                nr = -nr
-            cap(part, ring, material, nr)
     return part

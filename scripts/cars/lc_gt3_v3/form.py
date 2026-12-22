@@ -15,10 +15,9 @@ import math
 
 import numpy as np
 
-from smooth import Spline, Table, smax, smin, step, band, unit
+from smooth import Spline, Table, smax, smin, step, unit
 
 WHEEL_Y = 1.35
-TYRE_R = {"F": 0.340, "R": 0.3525}
 HUB_Z = {"F": 0.340, "R": 0.3525}
 # the openings: their radius, and how far their centre stands above and behind the hub
 ARCH = {"F": dict(r=0.369, dy=0.004, dz=0.008), "R": dict(r=0.381, dy=0.0, dz=0.005)}
@@ -34,14 +33,14 @@ SIDE = Table(
      [0.996, 0.995, 0.988, 0.974, 0.940, 0.89],
      [1.009, 1.011, 1.009, 1.001, 0.975, 0.92],
      [1.006, 1.009, 1.011, 1.010, 0.999, 0.955],
-     [0.996, 1.002, 1.006, 1.001, 0.981, 0.937],
+     [0.998, 1.005, 1.010, 1.006, 0.985, 0.939],
      [0.965, 0.970, 0.973, 0.963, 0.934, 0.888],
      [0.930, 0.936, 0.940, 0.934, 0.908, 0.866],
      [0.920, 0.927, 0.932, 0.929, 0.906, 0.865],
-     [0.946, 0.955, 0.963, 0.962, 0.936, 0.890],
-     [0.990, 0.998, 1.006, 1.007, 0.989, 0.940],
+     [0.946, 0.956, 0.965, 0.963, 0.937, 0.890],
+     [0.992, 1.001, 1.009, 1.009, 0.991, 0.941],
      [1.002, 1.007, 1.011, 1.012, 1.008, 0.965],
-     [1.000, 1.004, 1.007, 1.006, 0.990, 0.941],
+     [1.002, 1.007, 1.010, 1.009, 0.992, 0.942],
      [0.980, 0.984, 0.987, 0.984, 0.961, 0.914],
      [0.952, 0.956, 0.958, 0.953, 0.928, 0.880]])
 
@@ -55,14 +54,14 @@ TOP = Table(
      [0.793, 0.788, 0.770, 0.756, 0.780, 0.820, 0.813, 0.771],
      [0.841, 0.836, 0.817, 0.798, 0.806, 0.834, 0.826, 0.787],
      [0.879, 0.875, 0.859, 0.840, 0.831, 0.836, 0.823, 0.786],
-     [0.900, 0.896, 0.884, 0.868, 0.850, 0.839, 0.822, 0.788],
-     [0.905, 0.901, 0.891, 0.878, 0.862, 0.849, 0.832, 0.800],
-     [0.915, 0.911, 0.903, 0.894, 0.884, 0.877, 0.863, 0.830],
-     [0.925, 0.922, 0.916, 0.911, 0.913, 0.921, 0.911, 0.874],
-     [0.922, 0.920, 0.916, 0.913, 0.918, 0.931, 0.920, 0.878],
-     [0.908, 0.907, 0.905, 0.903, 0.905, 0.913, 0.900, 0.857],
-     [0.902, 0.902, 0.901, 0.899, 0.898, 0.901, 0.887, 0.846],
-     [0.914, 0.914, 0.912, 0.910, 0.906, 0.902, 0.888, 0.852]], even=True)
+     [0.900, 0.896, 0.884, 0.868, 0.849, 0.838, 0.825, 0.798],
+     [0.905, 0.901, 0.891, 0.877, 0.858, 0.846, 0.836, 0.814],
+     [0.915, 0.911, 0.903, 0.892, 0.876, 0.873, 0.870, 0.851],
+     [0.925, 0.922, 0.915, 0.906, 0.904, 0.914, 0.917, 0.898],
+     [0.922, 0.920, 0.915, 0.908, 0.909, 0.923, 0.926, 0.905],
+     [0.908, 0.907, 0.904, 0.900, 0.900, 0.909, 0.910, 0.889],
+     [0.902, 0.902, 0.901, 0.899, 0.897, 0.899, 0.896, 0.874],
+     [0.914, 0.914, 0.912, 0.910, 0.906, 0.902, 0.893, 0.868]], even=True)
 
 
 def _face(z, centre, sweep):
@@ -72,12 +71,19 @@ def _face(z, centre, sweep):
 
 # the y of the front face over z and x: it leans back from the oval's foot up to the crease over the lamps
 NOSE = _face([0.05, 0.20, 0.35, 0.50, 0.62, 0.75],
-             [(-2.158, 0.95), (-2.184, 1.0), (-2.188, 1.0), (-2.150, 0.98), (-2.074, 0.94), (-1.935, 0.88)],
+             [(-2.164, 0.96), (-2.190, 1.0), (-2.182, 1.0), (-2.131, 0.98), (-2.045, 0.93), (-1.900, 0.87)],
              [0.0, 0.015, 0.060, 0.142, 0.249, 0.392, 0.545])
-# the y of the rear face: nearly flat, cut in under the deck's lip
-TAIL = _face([0.05, 0.20, 0.38, 0.52, 0.66, 0.80, 0.92],
+# the y of the rear face: nearly flat, cut in under the deck's lip, and under TAIL_FOOT leaning in to the diffuser's roof
+_TAIL = _face([0.05, 0.20, 0.38, 0.52, 0.66, 0.80, 0.92],
              [(2.040, 1.0), (2.092, 1.0), (2.136, 1.0), (2.150, 1.0), (2.156, 1.0), (2.170, 1.0), (2.222, 1.0)],
              [0.0, -0.003, -0.013, -0.031, -0.058, -0.110, -0.165])
+
+TAIL_FOOT = 0.503
+
+
+def TAIL(z, x):
+    return _TAIL(z, x) - 0.55 * smin(smax(TAIL_FOOT - z, np.zeros_like(z), 0.010), np.full_like(z, 0.20), 0.05)
+
 
 GLASS_SIDE = Table(
     [-0.9, -0.5, -0.1, 0.3, 0.7, 1.1, 1.5, 1.9],
@@ -105,7 +111,7 @@ ROOF = Table(_ROOF_Y, [0.0, 0.2, 0.4, 0.55, 0.70, 0.85],
 # How soft the shoulder is along the car (the blend between the side and the top), over y: one line runs from the lamps
 # over the front wing and the door, and sharpens over the rear wheel until it runs out in the tail's corner
 _K_SHOULDER = Table([-2.33, -2.02, -1.77, -1.35, -0.9, -0.5, 0.1, 0.7, 1.05, 1.4, 1.8, 2.23], [0.0, 1.0],
-                    [[v, v] for v in (0.034, 0.034, 0.036, 0.036, 0.038, 0.042, 0.042, 0.036, 0.030, 0.026, 0.021, 0.016)])
+                    [[v, v] for v in (0.018, 0.019, 0.028, 0.034, 0.036, 0.038, 0.036, 0.032, 0.028, 0.025, 0.021, 0.016)])
 
 # the line the flank is cut in under, from the front wheel to the intake ahead of the rear one (its height over y), how
 # deep the cut goes and over what height it gets there
@@ -427,6 +433,23 @@ def shoulder_mask(form, y0, y1):
     return lambda P: (np.abs(form.shoulder(P) + 0.075) < 1.02) & (P[:, 1] > y0) & (P[:, 1] < y1) & (P[:, 2] < 1.0)
 
 
+def under_guide(form, row, y0, y1, drops=((0.013, 0.018), (0.032, 0.030)), clear=0.056):
+    """Rows a little under the shoulder's lowest one (`row`), their points further and further apart (each drop comes with
+    its spacing), so the close stations of the shoulder don't run straight into the side's big triangles; and the mask that
+    goes with them. They stop short of the wheel openings' rings"""
+    row = row[np.argsort(row[:, 1])]
+    edge = lambda y: np.interp(y, row[:, 1], row[:, 2])
+    free = lambda y, z: np.minimum(*(arch_r(y, z, end) - ARCH[end]["r"] for end in "FR")) > clear
+    out = []
+    for d, h in drops:
+        y = np.linspace(y0, y1, int((y1 - y0) / h) + 1)
+        z = edge(y) - d
+        ok = free(y, z)
+        out.append(land(form, SIDEV, np.stack([y[ok], z[ok]], 1)))
+    low = drops[-1][0] + 0.012
+    return out, lambda P: (P[:, 1] > y0) & (P[:, 1] < y1) & (P[:, 2] < edge(P[:, 1])) & (P[:, 2] > edge(P[:, 1]) - low) & (np.abs(P[:, 0]) > 0.6) & free(P[:, 1], P[:, 2])
+
+
 def ledge_guide(form, fam, foot, y0, y1, shares=(0.17, 0.34, 0.51, 0.67, 0.82, 0.94), h=0.020):
     """Rows along the ledge between the shoulder and the foot of the side window, where the body turns up to the glass"""
     y = np.linspace(y0, y1, int((y1 - y0) / h) + 1)
@@ -473,6 +496,13 @@ def crease_guide(form, y0, y1, drops=(-0.030, -0.009, -0.003, 0.003, 0.009, 0.02
 
 def crease_mask(y0, y1, over=0.036, under=0.100):
     return lambda P: (P[:, 1] > y0) & (P[:, 1] < y1) & (P[:, 2] < CREASE(P[:, 1]) + over) & (P[:, 2] > CREASE(P[:, 1]) - under) & (np.abs(P[:, 0]) > 0.6)
+
+
+def across_guide(form, z, drops, half, h=0.040):
+    """Rows straight across the tail, each a `drop` under the height z(|x|); and the mask that goes with them"""
+    x = np.linspace(-half, half, 2 * int(half / h) + 1)
+    rows = [land(form, REARV, np.stack([x, z(np.abs(x)) - d], 1)) for d in drops]
+    return rows, lambda P: (P[:, 1] > 1.9) & (np.abs(P[:, 0]) < half) & (P[:, 2] < z(np.abs(P[:, 0])) - drops[0] + 0.004) & (P[:, 2] > z(np.abs(P[:, 0])) - drops[-1] - 0.006)
 
 
 TAIL_K = 0.050         # the blend round the tail's corners

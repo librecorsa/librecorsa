@@ -5,7 +5,6 @@ dive planes.
 Where the air goes: the duct over the splitter and the oval feed the radiator, which leans forward behind them and empties
 through the bonnet's two exits (top.py). Each corner duct feeds the brake behind it, and its outer slot blows along the wheel.
 """
-import math
 
 import numpy as np
 
@@ -212,7 +211,8 @@ def edge_x(y):
 
 def dive_plane(p, root, width, thick=0.0055):
     """A dive plane: a blade that follows a line on the nose's corner and stands out from it by `width` (along the line),
-    never past the splitter's edge, with its outer edge turned up and a fillet where it meets the skin"""
+    never past the splitter's edge, with its outer edge turned up and a fillet where it meets the skin. Blade, edge and
+    fillet all start from nothing at the front, so its tip grows out of the bumper"""
     R = polyline_resample(line(BASE, SIDEV, [("side", *k) for k in root], per=8), n=60)
     s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=1))]
     total = s[-1]
@@ -229,7 +229,7 @@ def dive_plane(p, root, width, thick=0.0055):
         t, u = np.clip(q[:, 0], -0.01, total + 0.01), q[:, 1] / wide
         A, B = r(t), e(t)
         P = A + (B - A) * u[:, None]
-        P[:, 2] = A[:, 2] + 0.004 * np.maximum(u, 0) + 0.0125 * step(u, 0.70, 1.02)
+        P[:, 2] = A[:, 2] + 0.004 * np.maximum(u, 0) + 0.0125 * step(u, 0.70, 1.02) * step(t, 0.004, 0.075)
         return P
     plate(p, path([(0.0, -0.016, "c"), (0.022, wide, "c"), (total - 0.004, wide, "c"), (total, -0.016, "c")], per=8), embed, thick, CARBON,
           h=0.05, corner=0.008, edge_h=0.030, angle=8, round_n=2)
@@ -238,7 +238,7 @@ def dive_plane(p, root, width, thick=0.0055):
     t = np.linspace(0.010, total - 0.004, n)
     A, B = r(t), e(t)
     o = unit((B - A) * [1, 1, 0])
-    rad = 0.007
+    rad = 0.007 * np.minimum(1, np.minimum((t - t[0]) / 0.030, (t[-1] - t) / 0.012))[:, None]
     a = np.linspace(0, np.pi / 2, 4)
     for s_ in (1, -1):
         G = np.stack([A + o * rad * (1 - np.cos(k)) + np.array([0, 0, s_]) * (thick / 2 + rad * (1 - np.sin(k))) for k in a])
@@ -247,5 +247,5 @@ def dive_plane(p, root, width, thick=0.0055):
 
 
 def dive_planes(p):
-    dive_plane(p, [(-1.898, 0.214), (-1.858, 0.232), (-1.812, 0.264), (-1.764, 0.312)], [0.034, 0.056, 0.060, 0.050])
-    dive_plane(p, [(-1.890, 0.362), (-1.850, 0.380), (-1.802, 0.411), (-1.756, 0.456)], [0.030, 0.050, 0.055, 0.046])
+    dive_plane(p, [(-1.898, 0.214), (-1.858, 0.232), (-1.812, 0.264), (-1.764, 0.312)], [0.010, 0.050, 0.060, 0.052])
+    dive_plane(p, [(-1.890, 0.362), (-1.850, 0.380), (-1.802, 0.411), (-1.756, 0.456)], [0.010, 0.045, 0.055, 0.048])
