@@ -7,7 +7,7 @@ import { withBasePath } from "@/lib/base-path";
 import { AUTHOR_LINKS, DISCORD_NAME, DISCORD_URL, DOCS_URL, REPO_URL, SITE_NAME, SITE_URL, SUBREDDIT_NAME, SUBREDDIT_URL } from "@/lib/site";
 
 const DESCRIPTION =
-  "Is LibreCorsa safe? Yes—when you play on librecorsa.org, the only official site. Zero ads, zero pop-ups, zero trackers, and no browser install required. Avoid copycat domains.";
+  "Is LibreCorsa safe? Yes—when you play on librecorsa.org, the only official site. Zero ads, zero pop-ups, zero trackers, and no browser install required. Avoid unofficial domains.";
 const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 
 export const metadata: Metadata = {
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     "is librecorsa.org safe",
     "is libre corsa safe",
     "official librecorsa site",
-    "librecorsa.com fake",
+    "is librecorsa.com official",
   ],
   alternates: { canonical: "/safe" },
   openGraph: {
@@ -47,7 +47,7 @@ const FAQS = [
   },
   {
     q: "Why did a site using the LibreCorsa name show pop-ups or fake virus warnings?",
-    a: "Those pop-ups and “your phone is hacked” alerts come from ads on unofficial copycat sites using the name without permission. Close those tabs, do not install anything they offer, and play directly at librecorsa.org.",
+    a: "Those pop-ups and “your phone is hacked” alerts come from ads on unofficial sites using the name. Close those tabs, do not install anything they offer, and play directly at librecorsa.org.",
   },
   {
     q: "Where can I safely download the desktop or Android apps?",
@@ -164,7 +164,7 @@ export default function SafePage() {
         </ul>
       </SiteSection>
 
-      <SiteSection id="copycats" title="Watch out for unofficial copycat sites">
+      <SiteSection id="copycats" title="Unofficial sites using the name">
         <p className={READ}>
           Every other website with {SITE_NAME} in its address or title is unofficial, regardless of what it claims. I do
           not run or endorse any of them, including <span className="lc-mono text-lc-chalk">librecorsa.com</span>,{" "}
@@ -174,16 +174,12 @@ export default function SafePage() {
           “unblocked” sites.
         </p>
         <p className={READ}>
-          Many unofficial sites use the name without permission to serve ads that trigger pop-ups or fake virus
-          warnings. {SITE_NAME} has no ads and earns nothing from those sites. If you encounter pop-ups or warnings that
-          claim your device is hacked, close the tab immediately and do not install anything it offers.
+          Some sites using the name run ads. {SITE_NAME} has no ads and earns nothing from them. If a page shows a
+          pop-up or a warning that your device is hacked, close the tab and do not install anything it offers.
         </p>
         <p className={READ}>
           Sites that rehost {SITE_NAME}’s cars and circuits without permission—or run ads around non-commercial modder
-          assets and RISE Motordrome (all rights reserved)—violate their creators’ licences and copyright. In December
-          2026, <span className="lc-mono">librecorsaplay.com</span> ran ads around a copy of RISE Motordrome (since
-          taken offline), and <span className="lc-mono">librecorsa.games</span> began running ads on a page hosting its
-          own copy of RISE Motordrome.
+          assets and RISE Motordrome (all rights reserved)—violate their creators’ licences and copyright.
         </p>
       </SiteSection>
 

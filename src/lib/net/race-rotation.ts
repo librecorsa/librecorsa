@@ -16,6 +16,7 @@
  * No three.js, no DOM: the Worker imports this file.
  */
 import { CARS_ON_HOLD } from "../cars/cars-on-hold";
+import { CIRCUITS_ON_HOLD } from "../circuits-on-hold";
 import { DEFAULT_RACE_SLOT_S, raceSlot } from "./race-schedule";
 import { timedRaceLapEstimate } from "../sim/race-length";
 import { challengeAt, challengeRaceLapS, WEEKLY_FIXED_SETUP_FROM_MS } from "./weekly-challenge";
@@ -238,10 +239,10 @@ const RACE_PAIRS_ALL: readonly RacePair[] = [
  * The pairs the races are dealt from as the list stands (from RACE_PAIRS_FROM_2027_W02_MS): RACE_PAIRS_2026_W51 and the
  * cars and circuits added since, each on its own driver (scripts/ai/check-lines.ts --own on the track files, 21 and 22
  * Dec 2026: 0 barrier hits, 0 off-track frames). Each pair is where the car's series raced, or the closest there is.
- * Not on it yet: the Diablo SE30 Jota and the Legends Car. A car on hold (cars/cars-on-hold.ts) is dealt no race: one
- * let back in after that Monday deals the week it returns in again
+ * Not on it yet: the Diablo SE30 Jota and the Legends Car. A car on hold (cars/cars-on-hold.ts) or a circuit on hold
+ * (circuits-on-hold.ts) is dealt no race: one let back in after that Monday deals the week it returns in again
  */
-export const RACE_PAIRS: readonly RacePair[] = RACE_PAIRS_ALL.filter((p) => !CARS_ON_HOLD.has(p.vehicle));
+export const RACE_PAIRS: readonly RacePair[] = RACE_PAIRS_ALL.filter((p) => !CARS_ON_HOLD.has(p.vehicle) && !CIRCUITS_ON_HOLD.has(p.trackId));
 
 /**
  * The venue a circuit is at: layouts of one venue (Okayama and its Piper course, the Glen's two) count as one circuit

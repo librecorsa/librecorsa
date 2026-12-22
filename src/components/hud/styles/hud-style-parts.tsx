@@ -124,6 +124,8 @@ export interface HudDesignProps {
   revRange: [number, number];
   /** HUD size (each corner group scales about its own corner) */
   scale?: number;
+  /** The same safe-area geometry used by the shared notices on a phone. */
+  phoneLayout?: import("@/lib/settings/phone-hud").PhoneHudLayout;
   /** Short circuit code for the tower header */
   trackCode?: string;
   /** Wheel force meter, when the in-race HUD has one */

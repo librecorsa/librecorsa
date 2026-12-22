@@ -179,7 +179,7 @@
             "name": "realism",
             "in": "query",
             "required": false,
-            "description": "Simulation realism filter for driver count (defaults to `full`; `all` counts across every level).",
+            "description": "Realism filter for the driver count (defaults to `full`, which every Physics V4 lap is; `all` also counts `casual` and `standard` laps of earlier revisions).",
             "schema": { "type": "string", "enum": ["casual", "standard", "full", "all"], "default": "full" }
           }
         ],
@@ -204,7 +204,7 @@
         "operationId": "listLaps",
         "tags": ["Leaderboards"],
         "summary": "Query online lap leaderboard entries",
-        "description": "Lists ranked personal-best laps on a circuit leaderboard (one row per driver). Pass `vehicle=all` for the cross-car board, or pass a specific `vehicle` plus `physics` revision. Open boards default to `realism=full`. Supports filtering by assists, surface, damage, weekly/permanent event, pagination (`limit`/`offset`), and looking up a driver's position (`name` and optional `near`).",
+        "description": "Lists ranked personal-best laps on a circuit leaderboard (one row per driver). Each board is one car's: pass `vehicle` and its `physics` revision. Open boards default to `realism=full`, which every lap on Physics V4 (revision 10 and later) is. Supports filtering by assists, surface, damage, weekly/permanent event, pagination (`limit`/`offset`), and looking up a driver's position (`name` and optional `near`).",
         "parameters": [
           {
             "name": "track",
@@ -217,21 +217,14 @@
             "name": "vehicle",
             "in": "query",
             "required": true,
-            "description": "Vehicle model ID (e.g. `lc26`) or `all` for every car on its revision under `version`.",
+            "description": "Vehicle model ID (e.g. `lc26`).",
             "schema": { "type": "string", "minLength": 1 }
           },
           {
             "name": "physics",
             "in": "query",
             "required": false,
-            "description": "Required when `vehicle` is not `all`. Integer lap physics revision.",
-            "schema": { "type": "integer", "minimum": 1 }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "required": false,
-            "description": "Optional board base revision when `vehicle=all` (defaults to the current board base).",
+            "description": "Integer lap physics revision.",
             "schema": { "type": "integer", "minimum": 1 }
           },
           {
@@ -252,7 +245,7 @@
             "name": "realism",
             "in": "query",
             "required": false,
-            "description": "Filter by simulation realism level. Open boards default to `full`; pass `all` to combine levels.",
+            "description": "Only boards from before Physics V4 (revision 10) hold `casual` and `standard` laps; every V4 lap is `full`. Open boards default to `full`; pass `all` to combine levels.",
             "schema": { "type": "string", "enum": ["casual", "standard", "full", "all"] }
           },
           {
@@ -403,7 +396,7 @@
         "operationId": "getDriverProfile",
         "tags": ["Drivers"],
         "summary": "Get a driver's cross-circuit lap profile and rating",
-        "description": "Returns a driver's best laps on official current Full-realism open boards along with their 1-based position, board size, and Bayesian percentile rating (0–100, or null if no laps on current official boards).",
+        "description": "Returns a driver's best laps on official current open boards along with their 1-based position, board size, and Bayesian percentile rating (0–100, or null if no laps on current official boards).",
         "parameters": [
           {
             "name": "name",
@@ -874,11 +867,6 @@
               "pos": { "type": "integer", "minimum": 1 },
               "laps": { "type": "array", "items": { "$ref": "#/components/schemas/LapEntry" } }
             }
-          },
-          "current": {
-            "type": "object",
-            "additionalProperties": { "type": "integer" },
-            "description": "Map of vehicle IDs to their physics revision on this board (returned when `vehicle=all`)."
           }
         }
       },

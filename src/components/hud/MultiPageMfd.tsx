@@ -52,7 +52,7 @@ import { useUnits } from "@/lib/settings/ui-prefs";
 import { formatGap, formatTemp } from "./hud-format";
 import { computeNearestRelatives, computeRelatives, fuelStrategy, useLapHistory, type LapRecord } from "./mfd-data";
 import { useHudModeRef } from "./hud-mode";
-import { useLiveTelemetry } from "./hot-hud";
+import { HotEl, HotHudProvider, HotText, useGatedTelemetry, useHotLayer, useHudWriter } from "./hot-hud";
 import type { HotTelemetrySource } from "./hot-hud-writer";
 import { SkinButton, SkinPanel, useHudSkin } from "./styles/third-party-skin";
 import { mfdLook, MFD_BODY_H, MFD_W, type MfdLook } from "./mfd/look";
@@ -64,6 +64,8 @@ import { EnergySheet, RadarSheet, RelativeSheet, StandingsSheet, TyresSheet, use
 
 /** Opened by a press (not by the driver asking for the MFD), it closes again after this long without one (ms) */
 const AUTO_FOLD_MS = 3500;
+/** Open, its gaps, temperatures and fuel are read this often (ms): a press, a new lap or a pit call shows at once */
+const OPEN_READ_MS = 200;
 /** The tab and sheet last open, remembered across sessions */
 const NAV_KEY = "lc.mfd";
 const PLANS_KEY = "lc.mfdPitPlans";
@@ -124,17 +126,14 @@ function readPlans(): PitPlan[] | null {
  * Fuel is being burnt: every car carries its garage load, but fuel use is off at every realism level (sim-realism.ts),
  * so the MFD shows fuel only once the load has gone down in this run
  */
-function useFuelInUse(t: CarTelemetry): boolean {
-  const [on, setOn] = useState(false);
-  const first = useRef<{ runId: number; kg: number } | null>(null);
-  const runId = t.runId ?? 0;
-  useEffect(() => {
-    if (!first.current || first.current.runId !== runId) {
-      first.current = { runId, kg: t.fuelKg };
-      setOn(false);
-    } else if (first.current.kg - t.fuelKg > 0.05) setOn(true);
-  }, [runId, t.fuelKg]);
-  return on;
+function useFuelInUse() {
+  const first = useRef<{ run: number; kg: number; used: boolean } | null>(null);
+  return (t: CarTelemetry) => {
+    const run = t.runId ?? 0;
+    if (!first.current || first.current.run !== run) first.current = { run, kg: t.fuelKg, used: false };
+    if (first.current.kg - t.fuelKg > 0.05) first.current.used = true;
+    return first.current.used;
+  };
 }
 
 /** The car runs from a battery: an F1 car's ERS, a hybrid's or an electric car's own (`F12026Channels.hasBattery`) */
@@ -163,8 +162,8 @@ export interface MultiPageMfdProps {
   onRadarShown?: (shown: boolean) => void;
   /**
    * The telemetry store, where the HUD runs the hot writer (hot-hud.tsx): the layer around this panel then renders
-   * only on a structural change, so the panel follows the car itself. Everything it shows moves, so it renders on
-   * every commit as it always did -- only its own subtree now, instead of the whole HUD's.
+   * only on a structural change. A folded panel only follows its summary and lap history, an open one reads the rest
+   * a few times a second (`OPEN_READ_MS`).
    */
   source?: HotTelemetrySource | null;
 }
@@ -195,7 +194,27 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
   onRadarShown,
   source,
 }) => {
-  const t = useLiveTelemetry(source, telemetry);
+  const [navState, setNav] = useState<MfdNav>(() => readNav(defaultFolded));
+  const writer = useHudWriter();
+  const fuelUsed = useFuelInUse();
+  const t = useGatedTelemetry(source, telemetry, (sample) => {
+    if (!writer) return null;
+    const u = sample.liveTuner;
+    const pit = sample.pit;
+    const shown: unknown[] = [
+      sample.runId, sample.lapCount, sample.race?.phase, sample.race?.position, sample.race?.fieldSize,
+      fuelUsed(sample), hasBattery(sample, u ?? FALLBACK_TUNER), u?.driveMode,
+      u?.tcLevel, u?.tc2Level, u?.absAllowed, u?.absLevel, u?.brakeBiasPct,
+      pit?.strategy.nextCompound, pit?.strategy.boxRequested, pit?.stopsMade,
+    ];
+    if (navState.folded) return shown;
+    shown.push(
+      u?.tcSlipAngleLevel, u?.brakeMigrationPct, u?.diffEntry, u?.diffMid, u?.diffExit, u?.engineMap, u?.ersMode,
+      u?.motorDeployKw, u?.regenKw, pit?.strategy.repairDamage, pit?.phase, Math.floor(performance.now() / OPEN_READ_MS),
+    );
+    return shown;
+  });
+  const layer = useHotLayer({ t, deltaS: null, lapInvalid: false });
   const skin = useHudSkin();
   const look = mfdLook(skin !== null);
   const text = useMfdText();
@@ -203,7 +222,7 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
   const tuner = t.liveTuner ?? FALLBACK_TUNER;
   const laps = useLapHistory(t);
   const battery = hasBattery(t, tuner);
-  const fuelInUse = useFuelInUse(t);
+  const fuelInUse = fuelUsed(t);
 
   // MPS presets: a row on the Car tab while there are any
   const [presets, setPresets] = useState<readonly LiveTunerPreset[]>(DEFAULT_LIVE_TUNER_PRESETS);
@@ -225,7 +244,6 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
 
-  const [navState, setNav] = useState<MfdNav>(() => readNav(defaultFolded));
   const nav = fitNav(navState, ctx);
   const navRef = useRef(nav);
   navRef.current = nav;
@@ -411,17 +429,19 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
         </span>
         <span className={`${look.label} ${look.dim}`}>{nav.tab === "info" ? text.sheets[nav.sheet] : text.tabs[nav.tab]}</span>
         <span className="flex min-w-0 flex-1 overflow-hidden">
-          <PillSummary
-            t={t}
-            nav={nav}
-            tuner={tuner}
-            tracker={tracker}
-            trackLengthM={trackLengthM}
-            look={look}
-            text={text}
-            laps={laps.length}
-            fuelInUse={fuelInUse}
-          />
+          <HotHudProvider value={layer}>
+            <PillSummary
+              t={t}
+              nav={nav}
+              tuner={tuner}
+              tracker={tracker}
+              trackLengthM={trackLengthM}
+              look={look}
+              text={text}
+              laps={laps.length}
+              fuelInUse={fuelInUse}
+            />
+          </HotHudProvider>
         </span>
         <button type="button" onClick={() => point({ folded: false })} className="flex shrink-0 items-center gap-1" title={text.open} aria-label={text.open}>
           <ControlGlyph control="page" />
@@ -855,27 +875,43 @@ const PillSummary: React.FC<{
     );
   }
   if (nav.sheet === "rel") {
-    const { ahead, behind } = computeNearestRelatives(t, tracker, trackLengthM);
+    // Both sides share one nearest-car search per sample. The identities
+    // and gaps move without remounting the pill or the MFD input handlers.
+    let seen: CarTelemetry | undefined;
+    let pair: ReturnType<typeof computeNearestRelatives>;
+    const nearest = (sample: CarTelemetry) => {
+      if (seen !== sample) {
+        seen = sample;
+        pair = computeNearestRelatives(sample, tracker, trackLengthM);
+      }
+      return pair;
+    };
     return (
       <span className={cls}>
-        {ahead ? <span className="inline-flex items-center gap-1"><Trend direction="up" />{ahead.code} {formatGap(ahead.gapS)}</span> : null}
-        {behind ? <span className="inline-flex items-center gap-1"><Trend direction="down" />{behind.code} {formatGap(behind.gapS)}</span> : null}
-        {!ahead && !behind ? <span className={look.dim}>{text.rel.clear}</span> : null}
+        {(["ahead", "behind"] as const).map((side) => (
+          <HotEl key={side} className="inline-flex items-center gap-1"
+            fields={[{ to: "style:display", read: ({ t }) => nearest(t)[side] ? null : "none" }]}>
+            <Trend direction={side === "ahead" ? "up" : "down"} />
+            <HotText read={({ t }) => {
+              const car = nearest(t)[side];
+              return car ? `${car.code} ${formatGap(car.gapS)}` : "";
+            }} />
+          </HotEl>
+        ))}
+        <HotText className={look.dim} read={({ t }) => nearest(t).ahead || nearest(t).behind ? "" : text.rel.clear} />
       </span>
     );
   }
   if (nav.sheet === "tyre") {
-    return (
-      <span className={cls}>
-        {formatTemp(Math.min(...t.tireTempsC), units)}–{formatTemp(Math.max(...t.tireTempsC), units, true)} · {Math.round(100 - Math.max(...t.tireWearPct))}%
-      </span>
-    );
+    return <HotText className={cls} read={({ t }) =>
+      `${formatTemp(Math.min(...t.tireTempsC), units)}–${formatTemp(Math.max(...t.tireTempsC), units, true)} · ${Math.round(100 - Math.max(...t.tireWearPct))}%`
+    } />;
   }
   if (nav.sheet === "energy") {
     return (
       <span className={cls}>
-        {fuelInUse ? <span>{t.fuelKg.toFixed(1)} kg</span> : null}
-        <span className={look.info}>{Math.round(t.ersBatteryPercent)}%</span>
+        {fuelInUse ? <HotText read={({ t }) => `${t.fuelKg.toFixed(1)} kg`} /> : null}
+        <HotText className={look.info} read={({ t }) => `${Math.round(t.ersBatteryPercent)}%`} />
       </span>
     );
   }

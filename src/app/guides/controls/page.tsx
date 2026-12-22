@@ -154,7 +154,7 @@ export default function ControlsGuidePage() {
           </table>
         </div>
         <p className={READ}>
-          Press <span className="lc-mono">V</span> to toggle mouse steering alongside optional mouse pedals (height or left/right click) and click-to-shift. Steering keys automatically cap front lock to available grip, and pedal rise/smoothing can be tuned in Advanced mode.
+          Press <span className="lc-mono">V</span> to toggle mouse steering alongside optional mouse pedals (height or left/right click) and click-to-shift. Steering keys automatically cap front lock to available grip, and pedal rise and smoothing can be tuned under <strong>Settings &gt; Controls &gt; Keyboard</strong>.
         </p>
       </SiteSection>
 

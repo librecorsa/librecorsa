@@ -96,7 +96,7 @@ Highlights below. See the [full feature list](docs/FEATURES.md) for details and 
 - **Thermal tyre model**: a three-strip brush tyre on a sprung tread band that heats and grips strip by strip, with temperature-driven pressure changes and progressive wear. Includes soft, medium, and hard slicks plus intermediates and full wets that aquaplane when standing water exceeds clearance capacity.
 - **Hardpoint suspension and steering**: double-wishbone geometry modelling camber, Ackermann, and bump steer, with steering rack torque derived from front tyre forces around the kingpin axes.
 - **Dynamic aerodynamics**: ride-height sensitivity, air density, dirty air, 2026 active aero (Z-mode / X-mode), and 2025 DRS.
-- **Weather and time of day**: rain that pools, drains, and dries on the racing line first, tyre spray, windscreen rain and wipers on closed-cockpit cars, dynamic rubbering-in, seven times of day, and a physically based sky with volumetric clouds on Medium and High graphics.
+- **Weather and time of day**: rain that pools, drains, and dries on the racing line first, tyre spray, windscreen rain and wipers on closed-cockpit cars, dynamic rubbering-in, eight times of day, and a physically based sky with volumetric clouds on Medium and High graphics.
 - **Driving aids**: tunable traction control, ABS, and keyboard/gamepad steering assist. Tyre wear, tyre heat and weather are always simulated in full.
 
 ### Cars
@@ -169,7 +169,7 @@ Twenty-nine circuits (50 layouts) and two hill climbs. **RISE Motordrome** (defa
 - **Time trials and leaderboards**: Weekly Trial, Middle Gear Lap Board, and per-circuit/car online leaderboards where any lap can be loaded as a ghost.
 - **Multiplayer**: private peer-to-peer rooms with full race rules and collisions, plus scheduled open races every 15 minutes (30 to 45 minute endurance races on the hour, weekly combo at half past).
 - **Practice tools**: live delta, lap telemetry analysis, ghosts, flashback rewind, instant replay (up to 20 minutes), and shareable setups.
-- **HUD, cameras, and languages**: 15 HUD layouts with a live editor and colour-blind palettes, cockpit, chase, and trackside TV cameras, and 14 languages.
+- **HUD, cameras, and languages**: 17 HUD layouts with a live editor and colour-blind palettes, cockpit, chase, and trackside TV cameras, and 14 languages.
 - **Optional accounts** (Discord, Google, Steam, or passkey) sync your driver names, settings, setups, and personal bests. Anonymous daily totals power the public [stats page](https://librecorsa.org/stats); see the [privacy page](https://librecorsa.org/privacy) for details.
 
 ### Hardware

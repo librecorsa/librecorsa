@@ -7,7 +7,7 @@
  *    (c) Deep-dish classic road wheel (r = 0.18, z = -0.09 + column stalk at z = +0.15 -> stalk ignored)
  *    (d) Empty node fallback
  * 2. Real-car audit (skipped gracefully if public/cars/ is absent):
- *    Loads STEER / STEER_BASE from every car GLB under /Users/alpyalay/Documents/GitHub/librecorsa/public/cars/
+ *    Loads STEER / STEER_BASE from every car GLB under public/cars/
  *    (direct glTF JSON + binary buffer parse, fast, zero browser required).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -337,7 +337,7 @@ function extractSteerObject(j: GltfJson, binBytes: Uint8Array, meshopt: any | nu
 }
 
 async function runRealCarAudit(): Promise<void> {
-  const carsRoot = "/Users/alpyalay/Documents/GitHub/librecorsa/public/cars";
+  const carsRoot = join(process.cwd(), "public/cars");
   if (!existsSync(carsRoot)) {
     console.log(`SKIP  real-car audit (${carsRoot} not present)`);
     return;

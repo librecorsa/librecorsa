@@ -128,7 +128,7 @@ export default function Rules2026GuidePage() {
         <p className={READ}>
           The 2026 power unit pairs a 1.6 L V6 turbo with a <strong>350 kW MGU-K</strong>, a{" "}
           <strong>4 MJ usable battery window</strong>, and an <strong>8.5 MJ per-lap harvest limit</strong> (with
-          full-throttle superclipping up to 350 kW on long straights). Deployment unlocks above 50 km/h:
+          full-throttle superclipping up to 350 kW on long straights). From a standing start, deployment begins above 50 km/h:
         </p>
         <ul className="lc-body m-0 flex max-w-[68ch] list-disc flex-col gap-2.5 ps-5 leading-[1.6] marker:text-lc-dim">
           <li>

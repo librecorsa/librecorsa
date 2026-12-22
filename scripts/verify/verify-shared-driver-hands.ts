@@ -15,8 +15,10 @@
  *    paddle-shift finger animation deltas, player vs opponent visibility governance, and disposal.
  * 3. Real-car audit (skipped gracefully if public/cars/ is absent):
  *    Fits SharedDriverHands onto every non-DRIVER car GLB under
- *    `/Users/alpyalay/Documents/GitHub/librecorsa/public/cars/` and verifies left/right palm
- *    grip accuracy <= 0.03 m at 0°, ±45°, ±90° with zero NaN/Inf.
+ *    `public/cars/` and verifies left/right palm grip accuracy <= 0.03 m at 0°, ±45°, ±90°
+ *    with zero NaN/Inf.
+ *
+ * The driver GLB is hosted, not in the repository: without it the suite skips and checks nothing.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -99,14 +101,10 @@ function stripImagesFromGlb(buf: Buffer): ArrayBuffer {
   return out.buffer;
 }
 
+const DRIVER_GLB = "public/cars/shared/driver/f1-2007-driver.glb";
+
 async function loadLocalSharedDriverTemplate(): Promise<SharedDriverTemplate> {
-  const candidates = [
-    join(process.cwd(), "public/cars/shared/driver/f1-2007-driver.glb"),
-    "/Users/alpyalay/Documents/GitHub/lc-wt-circ/public/cars/shared/driver/f1-2007-driver.glb",
-    "/Users/alpyalay/Documents/GitHub/librecorsa/public/cars/shared/driver/f1-2007-driver.glb",
-  ];
-  const path = candidates.find((p) => existsSync(p));
-  if (!path) throw new Error(`Shared driver GLB not found in any of: ${candidates.join(", ")}`);
+  const path = join(process.cwd(), DRIVER_GLB);
   const stripped = stripImagesFromGlb(readFileSync(path));
   const loader = new GLTFLoader();
   const gltf = await loader.parseAsync(stripped, "");
@@ -779,7 +777,7 @@ function runSyntheticSuite(tpl: SharedDriverTemplate): void {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// 2. Real-car GLB audit (every non-DRIVER car under /Users/alpyalay/Documents/GitHub/librecorsa/public/cars/)
+// 2. Real-car GLB audit (every non-DRIVER car under public/cars/)
 // ---------------------------------------------------------------------------------------------------------------------
 
 interface GltfJson {
@@ -861,7 +859,7 @@ function readVec3(dv: DataView, off: number, ct: number, norm: boolean): [number
 }
 
 async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
-  const carsRoot = "/Users/alpyalay/Documents/GitHub/librecorsa/public/cars";
+  const carsRoot = join(process.cwd(), "public/cars");
   if (!existsSync(carsRoot)) {
     console.log(`SKIP  real-car audit (${carsRoot} not present)`);
     return;
@@ -1142,6 +1140,10 @@ async function runRealCarAudit(tpl: SharedDriverTemplate): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (!existsSync(join(process.cwd(), DRIVER_GLB))) {
+    console.log(`SKIP  shared driver: ${DRIVER_GLB} isn't here (a hosted file not downloaded): nothing was checked`);
+    return;
+  }
   const tpl = await loadLocalSharedDriverTemplate();
   runSyntheticSuite(tpl);
   await runRealCarAudit(tpl);

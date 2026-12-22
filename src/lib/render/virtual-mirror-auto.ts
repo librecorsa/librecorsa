@@ -13,11 +13,14 @@ export interface VirtualMirrorScene {
   racing: boolean;
   /** Other players driving the circuit (an online room's practice) */
   peersOnTrack: number;
+  /** The Phone HUD is drawn: its gear and speed sit in the mirror's place */
+  phoneHud: boolean;
 }
 
 /**
  * Whether the HUD mirror shows. Always: in every view near the car, chase views and cockpits included, even one whose
- * own mirrors cover the sides (a player who picks Always wants it there: #367, the LC26's cockpit). Auto: only with other cars
+ * own mirrors cover the sides (a player who picks Always wants it there: #367, the LC26's cockpit). Auto: never under the
+ * Phone HUD, whose gear and speed would cover most of it; otherwise only with other cars
  * about (a race, or other players in the room; practice, the hotlap and qualifying are driven alone), in the views
  * whose own mirrors are off screen or missing (T-cam, shoulder, dash, nose, a cockpit whose mirrors don't cover the
  * sides), and in the chase views during a race, where the car's own mirrors are too small to read. Never in the views
@@ -26,6 +29,7 @@ export interface VirtualMirrorScene {
 export function virtualMirrorWanted(s: VirtualMirrorScene): boolean {
   if (s.setting === "off" || s.view === "never") return false;
   if (s.setting === "always") return true;
+  if (s.phoneHud) return false;
   const othersAbout = s.racing || s.peersOnTrack > 0;
   switch (s.view) {
     case "always":

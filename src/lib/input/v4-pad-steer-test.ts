@@ -8,7 +8,7 @@
  *     the pad's steadying helper is added (full strength, half, full with a 1.5 return ratio): the keyboard, its curve,
  *     the dials, the car's tables and the rest of the pad's settings are byte for byte as without it.
  *  4. Variant `a` steers as quickly as today at 300 km/h, quicker below (1.3× at 100 km/h, at most 1.7× at 60 km/h and
- *     3.6× at walking pace, on the car with the most lock), never more than 2 % slower up to 340 km/h, for every car and for the slowest, quickest, least and most speed-sensitive pad tunings.
+ *     3.6× at walking pace, 3.9× for the Legends car's 42° of lock; each car as its lock makes it), never more than 2 % slower up to 340 km/h, for every car and for the slowest, quickest, least and most speed-sensitive pad tunings.
  *     Variant `b` is 1.4× today at every speed. (The rate as V4 has it: lc-ai `steering_rate_mult`, mirrored here.)
  *  5. The page asks for the variant only when V4 is requested, and hands it to the one place the driver aids are made.
  *
@@ -25,6 +25,7 @@ import {
   V4_PAD_RETURN_FIELD,
   V4_PAD_STEADY_FIELD,
   V4_PAD_STEER_A_SAME_KMH,
+  V4_PAD_STEER_A_SPEED_EXP,
   V4_PAD_STEER_B_SCALE,
 } from "./v4-pad-steer";
 import type { AssistPreset, VehicleModelId } from "@/types/f1";
@@ -109,6 +110,10 @@ function v4RateMult(speedMs: number, lockDeg: number, rate: number, rateIncrease
   const speedAdjusted = lockDeg / Math.min(65 / (Math.max(speedMs, 8) - 7.3) + 3.5, lockDeg);
   return Math.pow(speedAdjusted, rateIncreaseWithSpeed) * rate;
 }
+/** The most variant `a` may quicken a car at walking pace */
+const A_MOST_AT_REST = 3.6;
+/** But for the Legends car: its data gives it 42° of road-wheel lock (315° of rim on a 7.5:1 rack), the others at most 36° */
+const A_MOST_OF: Partial<Record<VehicleModelId, number>> = { "legends-car": 3.9 };
 const tunings = [
   { steeringRate: 0.5, speedSensitivity: 0.5 },
   { steeringRate: 0.2, speedSensitivity: 0 },
@@ -116,6 +121,7 @@ const tunings = [
 ];
 let aSame = true;
 let aQuicker = true;
+let aByLock = true;
 let aSlower = 1;
 let bScaled = true;
 let aDetail = "";
@@ -137,9 +143,15 @@ for (const v of vehicles) {
       aDetail ||= `${v} at ${V4_PAD_STEER_A_SAME_KMH} km/h`;
     }
     const at = (kmh: number) => mult(a, kmh) / mult(today, kmh);
-    if (!(at(100) > 1.28 && at(100) < 1.31 && at(60) < 1.71 && at(0) < 3.6)) {
+    if (!(at(100) > 1.28 && at(100) < 1.31 && at(60) < 1.71 && at(0) < (A_MOST_OF[v] ?? A_MOST_AT_REST))) {
       aQuicker = false;
       aDetail ||= `${v}: ${at(0).toFixed(3)}× at 0, ${at(60).toFixed(3)}× at 60, ${at(100).toFixed(3)}× at 100 km/h`;
+    }
+    // As its lock makes it: (lock / the lock it needs at 300 km/h) to the power of the speed term `a` takes away
+    const byLock = Math.pow(lock / (65 / (V4_PAD_STEER_A_SAME_KMH / 3.6 - 7.3) + 3.5), V4_PAD_STEER_A_SPEED_EXP);
+    if (Math.abs(at(0) / byLock - 1) > 1e-3) {
+      aByLock = false;
+      aDetail ||= `${v}: ${at(0).toFixed(3)}× at 0, ${byLock.toFixed(3)}× by its ${lock.toFixed(1)}° of lock`;
     }
     for (let kmh = 0; kmh <= 340; kmh += 5) {
       aSlower = Math.min(aSlower, mult(a, kmh) / mult(today, kmh));
@@ -148,7 +160,8 @@ for (const v of vehicles) {
   }
 }
 check(`a: as quick as today at ${V4_PAD_STEER_A_SAME_KMH} km/h, every car and tuning`, aSame, aDetail);
-check("a: 1.3× today at 100 km/h, at most 1.7× at 60 and 3.6× at walking pace", aQuicker, aDetail);
+check("a: 1.3× today at 100 km/h, at most 1.7× at 60 and 3.6× at walking pace (the Legends car 3.9×)", aQuicker, aDetail);
+check("a: at walking pace as each car's lock makes it, within 0.1 %", aByLock, aDetail);
 check("a: never more than 2 % slower than today up to 340 km/h", aSlower > 0.98, `${aSlower.toFixed(4)}×`);
 check(`b: ${V4_PAD_STEER_B_SCALE}× today at every speed`, bScaled);
 check("a: a car with no lock keeps today's rate", JSON.stringify(padSteerController({ steering_rate: 0.5, rate_increase_with_speed: 0 }, "a", 0)) === '{"steering_rate":0.5,"rate_increase_with_speed":0}');

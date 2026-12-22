@@ -34,9 +34,9 @@ const landing: LocalizedLanding = {
   contentTitle: "Koleksi mobil, sirkuit & lisensi",
   contentBody:
     "Tersedia beragam mobil open-wheel bergaya F1, GT3, prototipe ketahanan, mobil klasik, dan mobil jalan raya di berbagai sirkuit permanen serta rute hill climb. Kode sumber simulator berlisensi GNU AGPL v3.0 di GitHub, sementara setiap mobil dan sirkuit tetap membawa kredit serta lisensi masing-masing dari pembuat komunitasnya. LibreCorsa adalah proyek independen dan tidak berafiliasi dengan Formula 1, FIA, maupun pabrikan atau tim mana pun.",
-  officialTitle: "Situs resmi & peringatan situs tiruan",
+  officialTitle: "Situs resmi & situs tidak resmi",
   officialBody:
-    "librecorsa.org adalah SATU-SATUNYA situs resmi LibreCorsa — bebas iklan, bebas pop-up, dan aman dimainkan langsung di browser. Waspadai situs tiruan tidak resmi penuh iklan dan pop-up seperti librecorsa.com, librecorsa.shop, librecorsa.games, dan librecorsaplay.com. Tutup tab tersebut dan pastikan kamu selalu bermain langsung di librecorsa.org.",
+    "librecorsa.org adalah SATU-SATUNYA situs resmi LibreCorsa — bebas iklan, bebas pop-up, dan aman dimainkan langsung di browser. librecorsa.com, librecorsa.shop, librecorsa.games, dan librecorsaplay.com bukan situs resmi dan tidak saya kelola. Sebagian situs yang memakai nama ini menampilkan iklan: kalau sebuah halaman menampilkan peringatan atau unduhan, tutup dan buka langsung librecorsa.org.",
   faqTitle: "Pertanyaan yang sering diajukan",
   faqs: [
     {
