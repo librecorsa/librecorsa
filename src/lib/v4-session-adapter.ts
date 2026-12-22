@@ -55,7 +55,7 @@ import type { LedPlayerCar } from "@/lib/render/display-lead";
 import type { WebHidFfb } from "./input/webhid-ffb";
 import type { TrackFluxCoords, TrackFluxLine, V4AsphaltFlux } from "./render/webgpu";
 import type { TrackFluxFactory } from "./render/v4-session-hook";
-import type { ChassisSetup } from "./sim/car-setup";
+import { pctScale, type ChassisSetup } from "./sim/car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
 import { type CarPhysicsConfig, F12026_CAR_CONFIG } from "./sim/f12026-car/F12026CarConfig";
 import { LC26_TUNED_CONFIG } from "./sim/f12026-car/Lc26Tune";
@@ -103,10 +103,13 @@ import type { CarPoseSlot } from "./render/v4-sab-bridge";
 import type { V4FfbFeed } from "./input/v4-ffb";
 import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
 import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } from "./v4-visual-bridge";
+import { VEHICLE_MODELS } from "./cars/vehicle-models";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { circuitJson, newV4SessionState, V4SessionSync, type V4CircuitRules, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DrawWaitSlot } from "./v4-draw-wait";
+import { V4Driveline } from "./v4-driveline";
+import { V4Turbo } from "./v4-turbo";
 import { V4DriveController, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
 const DRIVEN_REAR: readonly [number, number] = [2, 3];
@@ -238,6 +241,12 @@ export interface V4PlayOptions {
    * had them
    */
   hudSession?: () => CarTelemetry | null;
+  /**
+   * The driven car's telemetry as the page has it now (V4's, as drawn last), for what the HUD shows and the sim's frame
+   * does not carry: its sector, corner and slope, the pit lane, the others round it, the Boost and Overtake controls;
+   * absent: `hudSession`'s
+   */
+  hudDriven?: () => CarTelemetry | null;
   /**
    * The player's car-to-car contact counter as V4 has it (a V4 field's contacts of car 0), for the drawn car's
    * `telemetry.carContact`; absent or undefined: none
@@ -483,11 +492,18 @@ export class V4PlaySession {
    * layer, or one that refuses it, is told once in the log and keeps driving on raw inputs
    */
   setDriverAids(json: string): void {
+    if (json !== this.aidsJson) {
+      // (`DriverAidsJson`'s two flags, read out of the text this session otherwise only passes on)
+      this.manualClutch = json.includes('"auto_shift":false') && json.includes('"auto_clutch":false');
+      if (this.visual.driveline) this.visual.driveline.manualClutch = this.manualClutch;
+    }
     this.aidsJson = json;
     this.pushDriverAids();
   }
 
   private aidsJson: string | null = null;
+  /** The driver works the clutch (the last aids') */
+  private manualClutch = false;
   /** The driver aids the sim has for the car spawned now (null: none since the spawn) */
   private aidsSent: string | null = null;
   private aidsInFlight = false;
@@ -745,7 +761,7 @@ export class V4PlaySession {
     }
     if (hud === this.hudTold) return;
     this.hudTold?.setSessionSource(null);
-    hud?.setSessionSource(this.opts.hudSession ?? null);
+    hud?.setSessionSource(this.opts.hudSession ?? null, this.opts.hudDriven ?? null);
     this.hudTold = hud;
     this.opts.onSabHud?.(hud);
   }
@@ -1211,6 +1227,13 @@ export class V4PlaySession {
     }
     await drive.applySetup(0, chassis, vehicle);
     this.stats.setups++;
+    if (vehicle !== this.spawnedVehicle || this.visual.driveline === null) {
+      const config = CAR_CONFIGS[vehicle];
+      this.visual.turbo = config?.engine.turbo ? new V4Turbo(config) : null;
+      this.visual.driveline = config ? new V4Driveline(config, VEHICLE_MODELS[vehicle].simProfile?.motorOnGearbox === true) : null;
+      if (this.visual.driveline) this.visual.driveline.manualClutch = this.manualClutch;
+    }
+    this.visual.wastegateShare = Math.min(1, Math.max(0.4, pctScale(chassis.turboBoostPct ?? 0)));
     const respawn = this.phase !== "ready" || this.respawnWanted || vehicle !== this.spawnedVehicle;
     if (respawn) {
       // The session's inputs for the place before the car is spawned there (a cold start is the spawn's; a race's fuel

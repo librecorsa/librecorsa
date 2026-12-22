@@ -70,6 +70,16 @@ export function withoutProceduralWipers(extFx: CarExtFx): CarExtFx {
   };
 }
 
+/**
+ * The extension without a scripted display it brings no widgets for, on a car whose own digital_instruments.ini
+ * (`items`) fills that LCD with readings (the MX-5 Cup's): the page drawn for it covered the model's lit LCD with a dark
+ * one, and the LCD's black digits were lost on it
+ */
+export function withoutCoveredScreen(extFx: CarExtFx, items: readonly { type: string }[] | undefined): CarExtFx {
+  if (!extFx.displays?.length || !items?.some((i) => i.type === "SPEED")) return extFx;
+  return { ...extFx, displays: extFx.displays.filter((d) => d.kind !== "custom" || Boolean(d.widgets?.length)) };
+}
+
 /** Collects all GLB node names targeted by `extFx` so template static-mesh merging keeps them unmerged */
 export function collectExtFxPreservedNodes(extFx: CarExtFx | null | undefined): Set<string> {
   const out = new Set<string>();

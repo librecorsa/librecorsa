@@ -34,6 +34,7 @@ import {
   revisionOnBoard,
   type LapRecording,
 } from '../../src/lib/sim/lap-types';
+import { setLc26OnRigidBody } from '../../src/lib/cars/lc26-engine';
 import { CIRCUIT_BOARD_RESETS, type CircuitBoardReset } from '../../src/lib/circuit-board-resets';
 import { VEHICLE_MODEL_IDS, type VehicleModelId } from '../../src/types/f1';
 import { readFileSync } from 'node:fs';
@@ -51,7 +52,7 @@ import { DEFAULT_DRIVER_PROFILE } from '../../src/lib/settings/player-settings';
 import type { D1Database, D1PreparedStatement, Env } from '../../cloudflare/api/types';
 import { fakeD1, fakeR2 } from '../lib/fake-cloudflare';
 import { planImport, type SupabaseDriver, type SupabaseLap } from '../online/migrate-supabase-board';
-import { activeChallenges, CHALLENGE_MISS_TEXT, challengeMiss, challengeMissOf, CHALLENGE_ROTATION, challengeAt, challengeById, WEEKLY_FIXED_SETUP_FROM_MS, WEEKLY_MIDDAY_FROM_MS, weekTimeOfDayAt, challengeCompound, challengeProblem, challengesSoFar, fitsChallenge, isPermanentChallenge, isoWeekId, MIDDLE_GEAR_CHALLENGE, MIDDLE_GEAR_CHALLENGE_ID, permanentChallengeById, timeLeftLabel } from '../../src/lib/net/weekly-challenge';
+import { activeChallenges, CHALLENGE_MISS_TEXT, challengeMiss, challengeMissOf, CHALLENGE_ROTATION, challengeAt, challengeById, WEEKLY_FIXED_SETUP_FROM_MS, WEEKLY_MIDDAY_FROM_MS, weekTimeOfDayAt, challengeCompound, challengeProblem, challengesSoFar, fitsChallenge, isPermanentChallenge, isoWeekId, MIDDLE_GEAR_CHALLENGE, MIDDLE_GEAR_CHALLENGE_ID, permanentChallengeById, timeLeftLabel, V4_LAUNCH_MS } from '../../src/lib/net/weekly-challenge';
 import { challengeOf } from '../../src/lib/net/board-queue';
 import { runsFixedSetup, timeTrialRulesFor, weeklyTimeOfDay, weekTimeHeld } from '../../src/lib/sim/time-trial';
 import { holdTimeTrialSettings, timeTrialConditions, timeTrialLockOf } from '../../src/lib/sim/time-trial-lock';
@@ -102,6 +103,9 @@ for (let f = 0; f < 60 * 600 && !autopilotLap; f++) {
       surface: 'dry',
       realism: laps === 1 && moment ? 'casual' : 'full',
       physicsVersion: CURRENT,
+      // Driven as V4 drives it: the boards take no other lap of today's physics
+      sim: 'v4',
+      simRev: 1,
       autopilot: laps === 2 && moment,
     },
     // Lap 2 is driven on a wheel with a moment of touch and stretches of nothing pressed: it keeps the wheel
@@ -124,8 +128,8 @@ check('a moment on assists makes it an assisted lap', real.conditions?.assists =
 check('a moment on Casual makes it a Casual lap', real.conditions?.realism === 'casual', real.conditions?.realism);
 check('board class', real.conditions !== undefined && lapBoardClass(real.conditions) === `p${CURRENT}-assisted-casual-dry`);
 {
-  // The LC26 ships on the rigid-body engine, with a board of its own; on its older engine (a choice kept in the
-  // browser) its laps go on the board they always went on
+  // The LC26 runs on the rigid-body engine, with a board of its own. Its older engine is for scripts only: no address,
+  // and no choice an older version saved in the browser, puts a player on it
   const g = globalThis as { window?: unknown; localStorage?: unknown };
   const kept = new Map<string, string>();
   const inBrowser = (search: string, stored?: string) => {
@@ -147,6 +151,15 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
       delete RESETS.restarted_circuit;
     }
   };
+  /** On the LC26's older engine, as a script that compares the two asks for it */
+  const onOlderEngine = <T,>(read: () => T): T => {
+    setLc26OnRigidBody(false);
+    try {
+      return read();
+    } finally {
+      setLc26OnRigidBody(true);
+    }
+  };
   const shipped = lapPhysicsVersion('lc26', TRACK);
   const fresh = inBrowser('');
   const older = inBrowser('', 'classic');
@@ -158,9 +171,9 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
     `p${shipped}`
   );
   check(
-    'on its older engine its laps keep the board they had: asked for in the address, kept for the browser, and undone the same way',
-    older.lc26 === PHYSICS_VERSION && asked.lc26 === PHYSICS_VERSION && asked.kept === 'classic' && back.lc26 === shipped && back.kept === 'rigid',
-    `p${older.lc26} / p${back.lc26}`
+    'no address and no saved choice puts a player on its older engine: the same board every way',
+    older.lc26 === shipped && asked.lc26 === shipped && asked.kept === undefined && back.lc26 === shipped,
+    `p${older.lc26} / p${asked.lc26} / p${back.lc26}`
   );
   check('the other cars keep one board whichever engine the LC26 is on', fresh.others === PHYSICS_VERSION && older.others === PHYSICS_VERSION && carPhysicsVersion() === PHYSICS_VERSION);
 
@@ -187,14 +200,7 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
       boardPhysicsVersion(9, 'lc26') === 539 && boardPhysicsVersion(9, 'amg-gt3') === 9 && PHYSICS_VERSION === 10 && shipped === 540,
     `p${boardPhysicsVersion(v1.physics, 'lc26')} / p${boardPhysicsVersion(8, 'lc26')} / p${boardPhysicsVersion(9, 'lc26')} / p${shipped}`
   );
-  const classicV1 = (() => {
-    g.window = { location: { search: '' } };
-    g.localStorage = { getItem: (k: string) => (k === 'librecorsa.lc26Engine' ? 'classic' : null), setItem: () => {} };
-    const out = boardPhysicsVersion(v1.physics, 'lc26');
-    delete g.window;
-    delete g.localStorage;
-    return out;
-  })();
+  const classicV1 = onOlderEngine(() => boardPhysicsVersion(v1.physics, 'lc26'));
   check('versions: the LC26 on its older engine reads its V1 laps on revision 7', classicV1 === 7, `p${classicV1}`);
   check(
     'versions: a lap\'s revision finds its board, on either LC26 engine',
@@ -256,7 +262,8 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
       circuitRevision(TRACK) === 1 && lapPhysicsVersion('amg-gt3', TRACK) === 1010 && lapPhysicsVersion('lc26', TRACK) === 1540 && currentBoardBase(TRACK) === 1010,
       `p${lapPhysicsVersion('amg-gt3', TRACK)} / p${lapPhysicsVersion('lc26', TRACK)}`
     );
-    check('circuits: on the LC26\'s older engine too', older.restarted === 1010 && fresh.restarted === 1540, `p${older.restarted} / p${fresh.restarted}`);
+    const olderRestarted = onOlderEngine(inRestart);
+    check('circuits: a restart moves the LC26 the same whichever engine a browser chose (V4 drives the one LC26)', olderRestarted === 1540 && fresh.restarted === 1540 && older.restarted === 1540, `p${olderRestarted} / p${fresh.restarted}`);
     check('circuits: the other circuits keep their boards', lapPhysicsVersion('amg-gt3', 'spielberg') === 10 && lapPhysicsVersion('lc26', 'spielberg') === 540 && circuitRevision('spielberg') === 0);
     const choices = boardChoices(TRACK);
     check(
@@ -734,6 +741,32 @@ async function main(): Promise<void> {
       mgWrongCar.body.ok === true && mgWrongCar.body.eventRank === undefined && mgWrongCar.body.eventError === CHALLENGE_MISS_TEXT.circuit,
       mgWrongCar.body.eventError
     );
+    // The boards' launch week under Physics V4: realism is no rule. An honest V4 lap (always Full) under that week's rules,
+    // and one on Middle Gear, is taken by the page and the server, though both name the Standard they were written with
+    {
+      const before = nowMs;
+      nowMs = V4_LAUNCH_MS + 3_600_000;
+      for (const [k, event] of [challengeAt(nowMs), MIDDLE_GEAR_CHALLENGE].entries()) {
+        const honest: LapRecording = {
+          ...slowed(2),
+          trackId: event.trackId,
+          vehicle: event.vehicle,
+          driverName: `Launch Driver ${k}`,
+          driverCode: 'LCH',
+          conditions: lapConditionsNow({
+            assists: event.assists, compound: challengeCompound(event.vehicle), lineWaterMm: 0, realism: 'full',
+            vehicle: event.vehicle, trackId: event.trackId, fixedSetup: true, sim: 'v4', simRev: 7,
+          }),
+        };
+        const sent = await post(honest, String(k + 1).repeat(43), { event: event.id });
+        check(
+          `launch: an honest V4 lap on ${event.id} is taken by the page and the server`,
+          event.realism === 'standard' && fitsChallenge(honest, event) && challengeOf(honest, nowMs, event.id) === event.id && sent.body.ok === true && sent.body.eventError === undefined && sent.body.eventRank !== undefined,
+          sent.body.error ?? sent.body.eventError ?? `rank ${sent.body.eventRank} of ${sent.body.eventTotal}`
+        );
+      }
+      nowMs = before;
+    }
     // Multi-trial localStorage challenge bests (both weekly and middle-gear kept independently)
     {
       const g = globalThis as { localStorage?: unknown };
@@ -1572,7 +1605,8 @@ async function main(): Promise<void> {
         challengeMiss({ ...base, conditions: { ...k, surface: 'wet' } }, w50) === 'surface' &&
         challengeMiss({ ...base, conditions: { ...k, compound: 'medium' } }, w50) === 'compound' &&
         challengeMiss({ ...base, conditions: { ...k, assists: 'assisted' } }, w50) === 'assists' &&
-        challengeMiss({ ...base, conditions: { ...k, realism: w50.realism === 'full' ? 'standard' : 'full' } }, w50) === 'realism' &&
+        // (realism is no rule under Physics V4)
+        challengeMiss({ ...base, conditions: { ...k, realism: w50.realism === 'full' ? 'standard' : 'full' } }, w50) === null &&
         challengeProblem(base, w49.id, w50.startsMs + DAY) === CHALLENGE_MISS_TEXT.ended
     );
 

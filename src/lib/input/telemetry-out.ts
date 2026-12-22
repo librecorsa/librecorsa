@@ -45,9 +45,9 @@ export interface TelemetryOutPacket {
   gVert: number;
   /** Yaw rate (rad/s, + = turning right) */
   yawRate: number;
-  /** Pitch (rad) */
+  /** Pitch from level (rad, + = nose up): the road's slope and the car's on its springs */
   pitch: number;
-  /** Roll (rad) */
+  /** Roll from level (rad, + = right side down): the road's bank and the car's on its springs */
   roll: number;
   /** ERS battery charge (%, 0..100) */
   ersPct: number;
@@ -115,9 +115,8 @@ export interface TelemetryOutExtra {
   gearCount?: number;
   /** Yaw rate (rad/s) */
   yawRateRadS: number;
-  /** Pitch (rad) */
+  /** Pitch and roll from level (rad, `chassisAngles`) */
   pitchRad: number;
-  /** Roll (rad) */
   rollRad: number;
   /** Milliseconds since page load */
   nowMs: number;
@@ -144,6 +143,20 @@ const surfaces = (a: readonly unknown[] | undefined): [string, string, string, s
   const s = (v: unknown) => (typeof v === "string" ? v : "");
   return [s(a?.[0]), s(a?.[1]), s(a?.[2]), s(a?.[3])];
 };
+
+/**
+ * A car's pitch (+ nose up) and roll (+ right side down) from level (rad), from its orientation: forward is its +Z, up
+ * its +Y, right its -X
+ */
+export function chassisAngles<T extends { pitchRad: number; rollRad: number }>(q: { x: number; y: number; z: number; w: number }, out: T): T {
+  // The world heights of the car's forward and right axes and of its up axis, each a unit long
+  const forwardY = 2 * (q.y * q.z - q.w * q.x);
+  const rightY = -2 * (q.x * q.y + q.w * q.z);
+  const upY = 1 - 2 * (q.x * q.x + q.z * q.z);
+  out.pitchRad = Math.asin(Math.max(-1, Math.min(1, forwardY)));
+  out.rollRad = Math.atan2(-rightY, upY);
+  return out;
+}
 
 const _cues = { understeer: 0, oversteer: 0 };
 

@@ -26,6 +26,10 @@ const HotHudContext = createContext<HotLayer | null>(null);
 
 export const HotHudProvider = HotHudContext.Provider;
 
+export function useHudWriter(): HotHudWriter | null {
+  return useContext(HotHudContext)?.writer ?? null;
+}
+
 const nowMs = (): number => (typeof performance === "undefined" ? Date.now() : performance.now());
 
 /**
@@ -68,11 +72,11 @@ function reactStyleName(property: string): string {
   return property.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
-type HotElProps = {
+type HotElProps<Field = HotField> = {
   /** The tag to draw ("span" by default); an SVG tag works the same way */
   as?: string;
   /** The values this leaf carries. Fixed by the code: the same fields in the same order on every render */
-  fields: readonly HotField[];
+  fields: readonly Field[];
   className?: string;
   style?: React.CSSProperties;
   children?: React.ReactNode;
@@ -97,7 +101,22 @@ export const HotEl: React.FC<HotElProps> = ({ as = "span", fields, className, st
     [writer],
   );
 
-  const props: Record<string, unknown> = { ...rest, ref: bind };
+  return renderFields(as, { ...rest, ref: bind }, className, style, children, fields, ctx);
+};
+
+/** Shared widgets also appear in previews with no telemetry provider. Their
+ * readers can use the supplied prop when there is no active writer. */
+export const HudReading: React.FC<HotElProps<{ to: HotField["to"]; read: () => HotValue }>> = ({ as = "span", fields, className, style, children, ...rest }) => {
+  const writer = useHudWriter();
+  if (writer) return <HotEl {...rest} as={as} fields={fields} className={className} style={style}>{children}</HotEl>;
+  return renderFields(as, rest, className, style, children, fields, undefined);
+};
+
+function renderFields<C>(
+  as: string, props: Record<string, unknown>, className: string | undefined,
+  style: React.CSSProperties | undefined, children: React.ReactNode,
+  fields: readonly { to: HotField["to"]; read: (ctx: C) => HotValue }[], ctx: C,
+) {
   let text: React.ReactNode = children;
   let cls = className;
   let css: React.CSSProperties | undefined = style;
@@ -118,7 +137,7 @@ export const HotEl: React.FC<HotElProps> = ({ as = "span", fields, className, st
   if (cls !== undefined) props.className = cls;
   if (css !== undefined) props.style = css;
   return React.createElement(as, props, text);
-};
+}
 
 /**
  * A part of a layout that still renders, because what moves there is its shape and not a value: an arrow that turns
@@ -136,6 +155,35 @@ export const HotSlot: React.FC<{ keys: (c: HotCtx) => readonly unknown[]; childr
   }, [writer]);
   return <>{children(ctx)}</>;
 };
+
+/**
+ * Stateful notices must observe every sample, including while invisible. Run the
+ * detector on the writer and wake React only when the displayed result changes.
+ * Layout previews have no writer and use the sample passed in by the harness.
+ */
+export function useHudCue<T, Result>(
+  fallback: T,
+  read: (value: T) => Result,
+  sample: (t: CarTelemetry) => T,
+  equal: (a: Result, b: Result) => boolean = Object.is,
+): Result {
+  const writer = useHudWriter();
+  const [, render] = useReducer((n: number) => n + 1, 0);
+  const shown = read(writer ? sample(writer.ctx.t) : fallback);
+  useLayoutEffect(() => {
+    if (!writer) return;
+    let last = shown;
+    const tick = ({ t }: HotCtx) => {
+      const next = read(sample(t));
+      if (equal(last, next)) return;
+      last = next;
+      render();
+    };
+    tick(writer.ctx);
+    return writer.onTick(tick);
+  }, [writer, shown, read, sample, equal]);
+  return shown;
+}
 
 /** A leaf that carries one piece of text and nothing else */
 export const HotText: React.FC<{ read: (c: HotCtx) => HotValue; as?: string; className?: string } & Record<string, unknown>> = ({ read, ...rest }) => {
@@ -201,7 +249,7 @@ export function useGatedTelemetry(source: HotTelemetrySource | null | undefined,
   const getVersion = useMemo(() => (source ? createGateReader(source, () => keysRef.current) : () => 0), [source]);
   const serverVersion = useCallback(() => 0, []);
   useSyncExternalStore(subscribe, getVersion, serverVersion);
-  return source ? source.getSnapshot() : fallback;
+  return source ? (source.commit ?? source.getSnapshot)() : fallback;
 }
 
 /**

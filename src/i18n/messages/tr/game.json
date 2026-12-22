@@ -173,6 +173,7 @@
       "trialLimits": "Bu tur pist sınırlarını aştı",
       "trialWall": "Bu tur bariyere temas ettiği için silindi",
       "wallHit": "Bu turda duvara sert çarpıldı, bu yüzden çevrimiçi tablolara girmez",
+      "slowSim": "Bu tur bu cihazda gerçek zamandan yavaş aktı, bu yüzden çevrim içi tablolara girmiyor",
       "trialAutopilot": "Bu turun bir kısmını otopilot sürdü"
     }
   },
@@ -1055,8 +1056,6 @@
     "raceUpdate": "LibreCorsa güncellendi. Yarışa katılmak için sayfayı yenile.",
     "raceBanned": "Çevrimiçi yarışlara katılamazsın.",
     "versionMismatch": "Bu oda LibreCorsa’nın farklı bir sürümünü çalıştırıyor. Odadaki herkesin sayfayı yenilemesi gerekiyor.",
-    "physicsMismatch": "Bu oda seninkinden farklı bir fizik motoruyla yarışıyor, bu yüzden katılamazsın.",
-    "raceV4": "Açık yarışlar oyunun kendi fiziğiyle çalışır. Katılmak için adresten ?sim= kısmını kaldır.",
     "roomServerUnreachable": "Oda sunucusuna ulaşılamadı. Bağlantını kontrol edip tekrar dene veya Gelişmiş altından manuel bağlantı kullan.",
     "idle": "Bir oda kurup bağlantıyı gönder ya da arkadaşının koduyla katıl.",
     "openingRoom": "{code} odası açılıyor…",
@@ -1171,6 +1170,8 @@
     "racingLineHeld": "Oda kurucusu bu oda için yarış çizgisini belirledi",
     "webgpuFallback": "Ultra burada WebGPU'yu başlatamadı, şimdilik Yüksek kullanılıyor",
     "webgpuFirefox": "Ultra'nın WebGPU'su henüz Firefox'ta çalışmıyor, bu yüzden Yüksek kullanılıyor",
+    "slowDevice": "Bu cihaz bu kadar araca yetişemiyor. Grafikleri düşürmek yardımcı olabilir.",
+    "slowDeviceCustom": "Bu cihaz bu kadar araca yetişemiyor. Daha az araçla yarışın.",
     "preparingLights": "Işıklar yeni koşullar için hazırlanıyor…",
     "preparingCar": "Araç hazırlanıyor…",
     "preparingGraphics": "Yeni grafikler hazırlanıyor…",

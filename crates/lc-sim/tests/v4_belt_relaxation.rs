@@ -92,7 +92,7 @@ fn v4s_belt_carries_the_tyres_relaxation_length() {
     }
     let cars = fleet();
     if std::env::var_os("LC_SIM_REQUIRE_FLEET").is_some() {
-        assert_eq!(cars.len(), 30, "the fleet is 30 cars");
+        assert_eq!(cars.len(), 36, "the fleet is 36 cars");
     }
     for (id, cfg) in &cars {
         check(id, cfg);

@@ -13,13 +13,17 @@ use sha2::Sha256;
 
 use lc_sim::vehicle::VehicleInputs;
 
+use super::pit::PitCarState;
 use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, PitState, SimWorld, WorldError, grid_place};
 use crate::driver::{AiDriverConfig, AiDriverState};
+use crate::energy_rules::ErsIntent;
 use crate::ggv_tables::ggv_table;
 use crate::ggv_tables_v4::ggv_table_v4;
-use crate::planner::{CarLimits, DrivePlan};
+use crate::planner::{CarLimits, DrivePlan, PlanWork};
 use crate::session::{known, object};
 use crate::spline::AiTrack;
+use crate::v4_calibration::ai_plan_share;
+use crate::wet_plan::WetKey;
 
 /// Line ids: 0 is the AI track's centre (built in), `1..AI_LINES` the page's class lines.
 pub const AI_LINES: usize = 16;
@@ -44,6 +48,9 @@ const STALL_S: f64 = 3.0;
 /// Under this (m/s) a car coasting on an empty tank has stopped: before a field that takes a car under [`STALL_MS`] for
 /// stuck (the page's, over 12 s later) would put it back on the road.
 const DRY_STOPPED_MS: f64 = 1.0;
+/// A car stalled this long (s) on its way through the pit lane is put back on the lane's line: longer than the slowest
+/// pull-away and the crawl to the box marks.
+const LANE_STALL_S: f64 = 8.0;
 /// The marshals leave this much between the car they put back and one standing beside it (m).
 const MARSHAL_GAP_M: f64 = 0.6;
 /// A measured lap is given up when the car had to be put back this many times.
@@ -61,6 +68,17 @@ pub enum HoldMode {
     Parked,
 }
 
+/// A driver of the field looks at the water its car is on once in this many steps (50 ms; [`SimWorld::look_at_water`]):
+/// a field of 20 has all looked in a second.
+const WATER_LOOK_STEPS: u64 = 25;
+/// A wet plan is made this many readings of the car's limits a step ([`PlanWork::go_on`]), some 0.05 ms on a laptop: a
+/// 4 km circuit's in half a second, Le Mans's in a second and a half. Its driver keeps the plan it has till then.
+const PLAN_READINGS: usize = 1000;
+/// ... but on more water than this level's, a driver still on its dry plan has its wet one made at once: a car put on a
+/// wet road (a race's grid) must not set off on it. Rain that starts is felt long before.
+const PUT_ON_WATER_LEVEL: u8 = 3;
+/// The wet plans kept, about 0.15 MB each on a 6 km circuit: a grid of several classes on changing water.
+const WET_PLANS: usize = 48;
 /// A line bias eases towards the page's at this rate (m/s across). This model's own.
 const BIAS_RATE_MS: f64 = 2.0;
 /// The page's line bias is held to this (m).
@@ -161,6 +179,29 @@ pub(super) struct FieldLines {
     lines: [Option<Arc<[f64]>>; AI_LINES],
     /// `(line, model id, grip bits, full-lock curvature bits)` → its plan.
     plans: Vec<(u8, String, u64, u64, Arc<DrivePlan>)>,
+    /// `(the plan it is made from, water, compound and wear)` → the wet plan ([`crate::wet_plan`]), newest last, at most
+    /// [`WET_PLANS`]: a field meets the same water lap after lap.
+    wet_plans: Vec<(Arc<DrivePlan>, WetKey, Arc<DrivePlan>)>,
+    /// The next of them, being made: one at a time, and driven only from [`Self::wet_plans`], whole.
+    making: Option<(WetKey, PlanWork)>,
+}
+
+impl FieldLines {
+    /// The wet plan made for `key` of `given`; failing that, the one made for the same tyres whose water is the nearest to
+    /// it, if that is nearer than `now`'s (none: the dry plan, no water).
+    fn wet_plan(&self, given: &Arc<DrivePlan>, key: WetKey, now: Option<WetKey>) -> Option<(WetKey, Arc<DrivePlan>)> {
+        let made = self.wet_plans.iter().filter(|p| Arc::ptr_eq(&p.0, given));
+        let near = made.filter_map(|p| Some((p.1.levels_from(key)?, p))).min_by_key(|(d, _)| *d)?;
+        let now = now.map_or(Some(key.level), |k| k.levels_from(key));
+        (near.0 == 0 || now.is_none_or(|d| near.0 < d)).then(|| (near.1.1, Arc::clone(&near.1.2)))
+    }
+
+    fn keep_wet_plan(&mut self, given: Arc<DrivePlan>, key: WetKey, plan: DrivePlan) {
+        if self.wet_plans.len() >= WET_PLANS {
+            self.wet_plans.remove(0);
+        }
+        self.wet_plans.push((given, key, Arc::new(plan)));
+    }
 }
 
 /// A line given as `[s0, n0, s1, n1, …]` (s along the lap, ascending in `0..length`; n across, + right) read onto the
@@ -212,7 +253,7 @@ fn optional(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<f64>
     }
 }
 
-/// `{skill?, aggression?, lineOffsetM?, lookS?}` over `cfg`.
+/// `{skill?, aggression?, lineOffsetM?, lookS?, ersIntent?}` over `cfg`.
 fn driver_config(o: &Map<String, Value>, what: &str, mut cfg: AiDriverConfig) -> Result<AiDriverConfig, String> {
     if let Some(x) = optional(o, what, "skill")? {
         cfg.skill = x;
@@ -225,6 +266,14 @@ fn driver_config(o: &Map<String, Value>, what: &str, mut cfg: AiDriverConfig) ->
     }
     if let Some(x) = optional(o, what, "lookS")? {
         cfg.look_s = x;
+    }
+    match o.get("ersIntent") {
+        None => {}
+        Some(Value::Null) => cfg.ers_intent = None,
+        Some(Value::String(s)) if s == "conserve" => cfg.ers_intent = Some(ErsIntent::Conserve),
+        Some(Value::String(s)) if s == "balanced" => cfg.ers_intent = Some(ErsIntent::Balanced),
+        Some(Value::String(s)) if s == "attack" => cfg.ers_intent = Some(ErsIntent::Attack),
+        Some(_) => return Err(format!("{what}: ersIntent is not \"conserve\", \"balanced\" or \"attack\"")),
     }
     Ok(cfg.clamped())
 }
@@ -282,11 +331,14 @@ impl SimWorld {
         let slot = &self.slots[k];
         let model = slot.calibration.physics_model.clone().unwrap_or_else(|| "f12026-car".to_string());
         // A V4 car plans on its V4 table where it has one: V4's car brakes and corners as V4 measures it
-        let v4_table = if slot.vehicle.model == lc_sim::PhysicsModel::V4 { ggv_table_v4(&model) } else { None };
-        let limits = CarLimits::new(v4_table.unwrap_or_else(|| ggv_table(&model)), grip).with_lock_of(&slot.vehicle.config);
+        let v4 = slot.vehicle.model == lc_sim::PhysicsModel::V4;
+        let v4_table = if v4 { ggv_table_v4(&model) } else { None };
+        // … and on the share of its grip its driver can hold
+        let planned = if v4 { ai_plan_share(&model).map_or(grip, |share| grip * share) } else { grip };
+        let limits = CarLimits::new(v4_table.unwrap_or_else(|| ggv_table(&model)), planned).with_lock_of(&slot.vehicle.config);
         let model = if v4_table.is_some() { format!("{model} (V4)") } else { model };
         #[allow(clippy::cast_possible_truncation)]
-        let key = (id as u8, model, grip.to_bits(), limits.lock_kappa.to_bits());
+        let key = (id as u8, model, planned.to_bits(), limits.lock_kappa.to_bits());
         let plan = match self.field_lines.plans.iter().find(|p| p.0 == key.0 && p.1 == key.1 && p.2 == key.2 && p.3 == key.3) {
             Some(p) => Arc::clone(&p.4),
             None => {
@@ -297,15 +349,83 @@ impl SimWorld {
         };
         self.enable_ai_driver(car_idx, plan, cfg).map_err(|e| e.to_string())?;
         self.slots[k].field.line = Some((key.0, grip));
+        self.plan_for_water(k, 0.0);
         Ok(())
+    }
+
+    /// V4: goes on with the wet plan being made, and one of the field's drivers a [`WATER_LOOK_STEPS`], in turn, looks at
+    /// the water its car is on. The work of a step is counted, never timed, so every machine has a plan at the same step.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    pub(super) fn look_at_water(&mut self) {
+        if let (Some((key, work)), Some(ai)) = (self.field_lines.making.as_mut(), self.ai.as_deref())
+            && let Some(plan) = work.go_on(&ai.track, PLAN_READINGS)
+        {
+            let (key, given) = (*key, Arc::clone(&work.line));
+            self.field_lines.making = None;
+            self.field_lines.keep_wet_plan(given, key, plan);
+        }
+        let n = self.slots.len() as u64;
+        if n == 0 || self.steps % WATER_LOOK_STEPS != 0 {
+            return;
+        }
+        let k = (self.steps / WATER_LOOK_STEPS % n) as usize;
+        self.plan_for_water(k, (WATER_LOOK_STEPS * n) as f64 * FIXED_DT);
+    }
+
+    /// Whether a wet plan is being made.
+    #[must_use]
+    pub fn makes_wet_plan(&self) -> bool {
+        self.field_lines.making.is_some()
+    }
+
+    /// Slot `k`'s AI driver, `dt` after it last looked, plans on what the water its V4 car is on leaves of its limits
+    /// ([`crate::wet_plan`]): the line it was given at the speeds that leaves it. Back on a dry road (on slicks) it has
+    /// the plan it was given again. Cars of one model on one line, water and tyres drive one plan, made once, one plan
+    /// after the other: a driver whose plan is not made yet keeps the one it has, or has the nearest there is, and asks
+    /// again at its next look.
+    fn plan_for_water(&mut self, k: usize, dt: f64) {
+        let Some(track) = self.ai.as_deref().map(|f| &f.track) else { return };
+        let slot = &mut self.slots[k];
+        let Some(d) = slot.driver.as_mut().filter(|_| slot.vehicle.model == lc_sim::PhysicsModel::V4 && !slot.retired) else { return };
+        let on = d.water.look(&slot.vehicle, dt);
+        if on == d.water.on {
+            return;
+        }
+        let Some(key) = on else {
+            d.water.on = None;
+            if let Some(given) = d.water.given.take() {
+                d.plan = given;
+            }
+            return;
+        };
+        let given = d.water.given.clone().unwrap_or_else(|| Arc::clone(&d.plan));
+        let lines = &mut self.field_lines;
+        let mut plan = lines.wet_plan(&given, key, d.water.on);
+        if plan.as_ref().is_none_or(|p| p.0 != key) {
+            let at_once = d.water.given.is_none() && key.level > PUT_ON_WATER_LEVEL;
+            if at_once || lines.making.is_none() {
+                let most = slot.calibration.physics_model.as_deref().and_then(ai_plan_share).unwrap_or(1.0);
+                let mut work = PlanWork::new(&given, key.limits(&slot.vehicle, &given.limits, most));
+                if at_once && let Some(whole) = work.go_on(track, usize::MAX) {
+                    lines.keep_wet_plan(Arc::clone(&given), key, whole);
+                    plan = lines.wet_plan(&given, key, None);
+                } else {
+                    lines.making = Some((key, work));
+                }
+            }
+        }
+        if let Some((key, plan)) = plan {
+            (d.water.on, d.water.given, d.plan) = (Some(key), Some(given), plan);
+        }
     }
 
     /// One flying lap at the page's race fuel pace. The private field shares the road and plans but has
     /// its own car, clock, wake and track evolution. The out lap warms the car before the first crossing.
-    /// `waterMm` defaults to `0` (dry) when omitted so wet live sessions do not bias slick-tyre fuel estimates.
+    /// `waterMm` defaults to `0` (dry) when omitted so wet live sessions do not bias slick-tyre fuel estimates; `compound`
+    /// to the slicks a car starts on, so a lap on water names the rain tyre it is driven on.
     ///
     /// # Errors
-    /// Requires V4, a track, a known car and line, and `{fuelKg, waterMm?}`. An incomplete or fuel-starved
+    /// Requires V4, a track, a known car and line, and `{fuelKg, waterMm?, compound?}`. An incomplete or fuel-starved
     /// lap cannot supply a consumption estimate.
     pub fn measure_lap(&self, vehicle_code: u32, line_id: u32, json: &str) -> Result<String, String> {
         const WHAT: &str = "measure lap";
@@ -313,7 +433,7 @@ impl SimWorld {
             return Err("measure lap requires V4".into());
         }
         let o = object(json, WHAT)?;
-        known(&o, WHAT, &["fuelKg", "waterMm"])?;
+        known(&o, WHAT, &["fuelKg", "waterMm", "compound"])?;
         let kg = optional(&o, WHAT, "fuelKg")?.filter(|&x| x > 0.0).ok_or("measure lap needs a positive fuel load")?;
         let water = optional(&o, WHAT, "waterMm")?.unwrap_or(0.0);
         if water < 0.0 {
@@ -343,11 +463,16 @@ impl SimWorld {
         w.realism = self.realism;
         w.wet_severity = self.wet_severity;
         w.track_surface = self.track_surface;
+        // The player's car's session: the page measures the car the player and the field drive
+        (w.overtaking[1], w.race[1]) = (self.overtaking[0], self.race[0]);
         w.track_evolution.clone_from(&self.track_evolution);
         w.full_grip_held = self.full_grip_held;
         w.set_water_mm(water);
         w.load_ai_track(track.clone());
         w.field_lines.clone_from(&self.field_lines);
+        if let Some(c) = o.get("compound") {
+            w.set_tyres_json(1, &format!(r#"{{"compound": {c}}}"#))?;
+        }
         w.spawn_car(1, vehicle_code, x, y, z, track.heading_rad(s), 20.0).map_err(|e| e.to_string())?;
         w.set_car_fuel(1, kg, true)?;
         w.enable_ai_driver_on_line(1, line_id, r#"{"skill":1.03}"#)?;
@@ -423,8 +548,9 @@ impl SimWorld {
     /// `recoverStuckCars`: a driven V4 car stalled while racing (on the throttle and not moving: nose against a barrier,
     /// beached without a spin) stops and rejoins as a spun one does, and one that then cannot get going again
     /// ([`AiCarControl::needs_marshal`]) is put back on the road by the marshals once no car is coming up behind. A car
-    /// on the page's racecraft is the page's to put back, by the same rule; one held, told to stop, out of fuel, in the
-    /// pit lane or out of the race stands where it should.
+    /// on the page's racecraft is the page's to put back, by the same rule; one held, told to stop, out of fuel or out of
+    /// the race stands where it should. In the pit lane the lane drives every car, so a car that has spun there and
+    /// stands against the wall is put back on the lane's line here, whoever's its racecraft is.
     ///
     /// [`AiCarControl::needs_marshal`]: crate::control::AiCarControl::needs_marshal
     pub(super) fn recover_stuck_cars(&mut self) {
@@ -434,6 +560,19 @@ impl SimWorld {
         for k in 0..self.slots.len() {
             let slot = &mut self.slots[k];
             let f = &slot.field;
+            if matches!(slot.pit.state, PitState::InLane | PitState::Leaving) {
+                let told_to_stand = slot.dry() || slot.retired || f.withdrawn || f.hold != HoldMode::Free || f.cap_ms < STALL_MS;
+                if told_to_stand || slot.vehicle.speed_ms() >= STALL_MS {
+                    slot.stalled_s = 0.0;
+                } else if slot.vehicle.last_inputs.throttle > STALL_THROTTLE {
+                    slot.stalled_s += super::FIXED_DT;
+                }
+                if slot.stalled_s > LANE_STALL_S {
+                    slot.stalled_s = 0.0;
+                    self.marshal_back_in_lane(k);
+                }
+                continue;
+            }
             let races = slot.driver.is_some() && !slot.dry() && !slot.retired && !f.withdrawn && !f.page_driven && f.hold == HoldMode::Free && f.cap_ms >= STALL_MS && !slot.pit.in_pit_lane();
             let Some(ctl) = slot.control.as_mut().filter(|_| races) else {
                 slot.stalled_s = 0.0;
@@ -452,6 +591,24 @@ impl SimWorld {
                 self.marshal_back(k);
             }
         }
+    }
+
+    /// The marshals set slot `k`'s car down at a standstill where it is along the pit lane, on the lane's line and heading
+    /// along it. Its stop goes on: the order, the box and what is done of it stay.
+    fn marshal_back_in_lane(&mut self, k: usize) {
+        let Some(lane) = self.pit_lane.clone() else { return };
+        let mut pit = PitCarState { start_offset_m: 0.0, pedal_i: 0.0, steer: 0.0, throttle: 0.0, tc: 1.0, abs: [1.0; 4], ..self.slots[k].pit };
+        let (_, y, _, tx, tz) = lane.point_at(pit.lane_m);
+        let (x, z) = lane.target_point(&pit, pit.lane_m);
+        let (place, limiter) = (usize::from(self.slots[k].car_index), self.slots[k].pit_limiter);
+        if self.place_car(place, x, y, z, lc_math::det64::atan2(tx, tz), 0.0).is_err() {
+            return;
+        }
+        pit.offset_m = lane.offset_at(&pit, pit.lane_m);
+        let slot = &mut self.slots[k];
+        slot.pit = pit;
+        slot.pit_limiter = limiter;
+        slot.marshal_recoveries += 1;
     }
 
     /// The marshals set slot `k`'s car down at a standstill where it is along the lap, heading along the road: on its
@@ -504,7 +661,7 @@ impl SimWorld {
         const WHAT: &str = "AI driver";
         let k = self.slot_index(car_idx).map_err(|e| e.to_string())?;
         let o = object(json, WHAT)?;
-        known(&o, WHAT, &["skill", "aggression", "lineOffsetM", "lookS"])?;
+        known(&o, WHAT, &["skill", "aggression", "lineOffsetM", "lookS", "ersIntent"])?;
         let d = self.slots[k].driver.as_mut().ok_or("AI driver: the car has none")?;
         d.cfg = driver_config(&o, WHAT, d.cfg)?;
         Ok(())
@@ -557,9 +714,7 @@ impl SimWorld {
         let slot = &mut self.slots[k];
         slot.vehicle.reset(x, z, yaw_rad, speed_ms, true, ground, walls);
         if let Some(d) = slot.driver.as_mut() {
-            let tyre_grip_ref = d.tyre_grip_ref;
-            *d = AiDriverState::new(Arc::clone(&d.plan), d.cfg);
-            d.tyre_grip_ref = tyre_grip_ref;
+            d.start_over();
             if let Some(t) = track {
                 let p = t.project(x, z, None);
                 d.hold_lane(t, p.s, p.lateral_m);

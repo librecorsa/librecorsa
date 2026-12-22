@@ -21,7 +21,7 @@ const CODE: u32 = 90;
 /// Today's list: `(car, row)`. No car falls back on the tyre. The 4D aero map gives way to the car's own ride-height
 /// map on four; the front wishbone to a strut on three; the implicit driveline to four-wheel drive on one; and only
 /// the cars with a working heave spring whose rules don't ban inerters (three) carry them.
-const FLEET: [(&str, &str); 30] = [
+const FLEET: [(&str, &str); 36] = [
     ("amg-gt3", "T11 A1 W11 D1 H00"),
     ("aston-vantage-gte", "T11 A1 W11 D1 H00"),
     ("audi-r8-hit", "T11 A0 W11 D1 H11"),
@@ -31,17 +31,24 @@ const FLEET: [(&str, &str); 30] = [
     ("chaparral-2d", "T11 A1 W11 D1 H00"),
     ("chaparral-2d-67", "T11 A1 W11 D1 H00"),
     ("copa-montana", "T11 A1 W11 D1 H00"),
+    ("euronascar", "T11 A1 W11 D1 H00"),
     ("f1-2007", "T11 A1 W11 D1 H11"),
     ("f12026-car", "T11 A0 W11 D1 H00"),
     ("ferrari-488-gte", "T11 A1 W11 D1 H00"),
+    ("fr35-2014", "T11 A1 W11 D1 H00"),
     ("ka100", "T11 A1 W11 D1 H00"),
+    // Not calibrated yet, so hidden from the game: it runs its config as given
+    ("lamborghini-diablo-se30-jota", "T11 A1 W11 D1 H00"),
     ("lc-gt3", "T11 A1 W11 D1 H00"),
     ("lc-lmdh", "T11 A1 W11 D1 H00"),
     ("lc25", "T11 A0 W11 D1 H00"),
     ("lc26", "T11 A1 W11 D1 H00"),
+    ("legends-car", "T11 A1 W11 D1 H00"),
     ("liana", "T11 A1 W01 D1 H00"),
     ("ligier-jsp4", "T11 A1 W11 D1 H00"),
+    ("mclaren-mp4-13", "T11 A1 W11 D1 H00"),
     ("mtr-496r", "T11 A1 W11 D1 H11"),
+    ("mx5-cup", "T11 A1 W11 D1 H00"),
     ("mx5-gt4", "T11 A1 W11 D1 H00"),
     ("nissan-gtr-gt1", "T11 A1 W11 D1 H00"),
     ("nissan-r32-jtcc", "T11 A1 W11 D0 H00"),

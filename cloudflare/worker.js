@@ -81,9 +81,9 @@ async function serveSite(request, env, url) {
 }
 
 // ---- COEP report-only staging (COEP_REPORT_ONLY "on")
-export const COEP_REPORT_PATH = "/api/coep-report";
+const COEP_REPORT_PATH = "/api/coep-report";
 /** The most a report POST may carry (bytes) */
-export const COEP_REPORT_MAX_BYTES = 16 * 1024;
+const COEP_REPORT_MAX_BYTES = 16 * 1024;
 /** Reports summarised per POST (a browser batches several) */
 const COEP_REPORTS_LOGGED = 20;
 

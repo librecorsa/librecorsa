@@ -6,10 +6,14 @@
 //! half fuel, default setup), not a separate hand-set model. The full-lock curvature comes from the car's own config
 //! where one is given.
 
+use std::ops::Range;
+use std::sync::Arc;
+
 use lc_math::det64;
 
 use crate::js;
 use crate::spline::AiTrack;
+use crate::wet_plan::WetShare;
 use lc_sim::config::CarPhysicsConfig;
 
 /// `G`.
@@ -60,7 +64,7 @@ impl GgvTable {
 }
 
 /// `interp`: piecewise linear in `xs`, held at the ends (or extrapolated past the last on the last segment's slope).
-fn interp(xs: &[f64], ys: &[f64], x: f64, extrapolate_tail: bool) -> f64 {
+pub(crate) fn interp(xs: &[f64], ys: &[f64], x: f64, extrapolate_tail: bool) -> f64 {
     let n = xs.len();
     if x <= xs[0] {
         return ys[0];
@@ -90,6 +94,8 @@ pub struct CarLimits {
     mu_brake: f64,
     /// Full-lock path curvature, `tan(lock) / wheelbase` (1/m).
     pub lock_kappa: f64,
+    /// What the water on the road leaves of the table's grip ([`crate::wet_plan`]); `None` on a dry road.
+    pub wet: Option<WetShare>,
 }
 
 impl CarLimits {
@@ -97,7 +103,7 @@ impl CarLimits {
     #[must_use]
     pub fn new(table: &'static GgvTable, grip_scale: f64) -> Self {
         let lock_kappa = det64::tan(table.lock_road_deg * (core::f64::consts::PI / 180.0)) / table.wheelbase_m;
-        Self { table, grip_scale, mu_lat: table.lat_g[0], mu_brake: table.brake_g[0], lock_kappa }
+        Self { table, grip_scale, mu_lat: table.lat_g[0], mu_brake: table.brake_g[0], lock_kappa, wet: None }
     }
 
     /// The limits of `config` driving as model `model_id` (`None` for a car with no measured table): the measured
@@ -131,20 +137,48 @@ impl CarLimits {
     /// `lateral(v, gEff)`.
     #[must_use]
     pub fn lateral(&self, v: f64, g_eff: f64) -> f64 {
-        js::max(0.5, interp(self.table.speeds_ms, self.table.lat_g, v, false) * G + self.mu_lat * self.extra_load(g_eff)) * self.grip_scale
+        let dry = js::max(0.5, interp(self.table.speeds_ms, self.table.lat_g, v, false) * G + self.mu_lat * self.extra_load(g_eff)) * self.grip_scale;
+        self.wet.as_ref().map_or(dry, |w| dry * w.lateral(v))
     }
 
     /// `braking(v, gEff)`.
     #[must_use]
     pub fn braking(&self, v: f64, g_eff: f64) -> f64 {
-        js::max(0.5, interp(self.table.speeds_ms, self.table.brake_g, v, false) * G + self.mu_brake * self.extra_load(g_eff)) * self.grip_scale
+        let dry = js::max(0.5, interp(self.table.speeds_ms, self.table.brake_g, v, false) * G + self.mu_brake * self.extra_load(g_eff)) * self.grip_scale;
+        self.wet.as_ref().map_or(dry, |w| dry * w.braking(v))
     }
 
     /// `traction(v)`: forward acceleration at full throttle on level ground; 0 at top speed.
     #[must_use]
     pub fn traction(&self, v: f64) -> f64 {
-        let base = js::max(0.0, interp(self.table.speeds_ms, self.table.accel_g, v, true) * G);
+        let mut base = js::max(0.0, interp(self.table.speeds_ms, self.table.accel_g, v, true) * G);
+        if let Some(w) = self.wet.as_ref() {
+            base = js::min(base, w.braking(v) * self.dry_traction_grip(v));
+        }
         if self.grip_scale < 1.0 { base * js::pow(js::max(0.25, self.grip_scale), 0.75) } else { base }
+    }
+
+    /// What the driven tyres could put down at `v` on a dry road with the power to spin them (m/s²), for a wet one's
+    /// share of it: at the table's lowest speed the car's own drive (its tyres' limit in most cars, its engine's in the
+    /// rest, so never more than they have), grown with its braking as its downforce is; and never under half its
+    /// braking, the driven axle's part of a car's weight.
+    fn dry_traction_grip(&self, v: f64) -> f64 {
+        let t = self.table;
+        let brake = interp(t.speeds_ms, t.brake_g, v, false);
+        js::max(t.accel_g[0] * brake / js::max(0.1, t.brake_g[0]), 0.5 * brake) * G
+    }
+
+    /// These limits on the water that leaves `wet` of their grip.
+    #[must_use]
+    pub fn on_water(self, wet: WetShare) -> Self {
+        Self { wet: Some(wet), ..self }
+    }
+
+    /// These limits on a dry road: what the pedals are measured against, wet or dry (the brakes' and the engine's
+    /// torque goes with the pedal, not with the road).
+    #[must_use]
+    pub fn dry(&self) -> Self {
+        Self { wet: None, ..*self }
     }
 
     /// `topSpeedMs`: where traction falls to 0 on level ground.
@@ -210,13 +244,33 @@ pub struct SpeedPlan {
     pub geometry: PathGeometry,
 }
 
-const COMBINED_EXP: f64 = 2.0;
 const OPEN_TOP_SHARE: f64 = 1.2;
 
-/// `longShare`: grip left along the road while `a_lat_used` of `a_lat_max` corners (friction ellipse).
+/// `longShare`: grip left along the road while `a_lat_used` of `a_lat_max` corners (friction ellipse, the exponent
+/// `COMBINED_EXP` 2: a square and a root give a correctly rounded `pow`'s bits).
 fn long_share(a_lat_used: f64, a_lat_max: f64) -> f64 {
     let r = js::min(1.0, a_lat_used.abs() / js::max(1e-6, a_lat_max));
-    js::pow(js::max(0.0, 1.0 - js::pow(r, COMBINED_EXP)), 1.0 / COMBINED_EXP)
+    js::max(0.0, 1.0 - r * r).sqrt()
+}
+
+/// Gravity's part into the road at each point, along it (+ uphill), and across it: + where it is banked into the turn
+/// (m/s²). Once per point: the passes read each of them dozens of times.
+#[derive(Clone, Debug, Default)]
+struct RoadGravity {
+    into: Vec<f64>,
+    along: Vec<f64>,
+    across: Vec<f64>,
+}
+
+impl RoadGravity {
+    /// Adds the points `at`, the next ones.
+    fn read(&mut self, t: &AiTrack, kappa: &[f64], at: Range<usize>) {
+        for i in at {
+            self.into.push(G * det64::cos(t.slope[i]) * det64::cos(t.bank[i]));
+            self.along.push(G * det64::sin(t.slope[i]));
+            self.across.push(G * det64::sin(t.bank[i]) * if kappa[i] < 0.0 { -1.0 } else { 1.0 });
+        }
+    }
 }
 
 struct PlanCtx<'a> {
@@ -224,24 +278,17 @@ struct PlanCtx<'a> {
     l: &'a CarLimits,
     kappa: &'a [f64],
     seg: &'a [f64],
+    g: &'a RoadGravity,
 }
 
 impl PlanCtx<'_> {
     fn g_eff(&self, i: usize, v: f64) -> f64 {
-        G * det64::cos(self.t.slope[i]) * det64::cos(self.t.bank[i]) + v * v * self.t.vcurv[i]
+        self.g.into[i] + v * v * self.t.vcurv[i]
     }
 
     /// Banking's lateral gravity, + where the road is banked into the turn.
     fn bank_help(&self, i: usize) -> f64 {
-        let k = self.kappa[i];
-        let sign = if k > 0.0 {
-            1.0
-        } else if k < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
-        G * det64::sin(self.t.bank[i]) * sign
+        self.g.across[i]
     }
 
     fn corner_limit(&self, i: usize, v_max: f64) -> f64 {
@@ -261,14 +308,15 @@ impl PlanCtx<'_> {
         lo
     }
 
-    fn backward(&self, v: &mut [f64]) {
+    /// The `steps` of a braking pass, twice round the lap against its direction: `0..2 * n` is a whole one.
+    fn backward(&self, v: &mut [f64], steps: Range<usize>) {
         let n = v.len();
-        for step in 0..2 * n {
+        for step in steps {
             let i = (2 * n - 1 - step) % n;
             let j = (i + 1) % n;
             let vj = v[j];
             let a_lat_max = self.l.lateral(vj, self.g_eff(j, vj)) + self.bank_help(j);
-            let a_brake = self.l.braking(vj, self.g_eff(j, vj)) * long_share(vj * vj * self.kappa[j], a_lat_max) + G * det64::sin(self.t.slope[i]);
+            let a_brake = self.l.braking(vj, self.g_eff(j, vj)) * long_share(vj * vj * self.kappa[j], a_lat_max) + self.g.along[i];
             let v_max = (vj * vj + 2.0 * js::max(0.5, a_brake) * self.seg[i]).sqrt();
             if v_max < v[i] {
                 v[i] = v_max;
@@ -276,14 +324,15 @@ impl PlanCtx<'_> {
         }
     }
 
-    fn forward(&self, v: &mut [f64]) {
+    /// The `steps` of a traction pass, twice round the lap: `0..2 * n` is a whole one.
+    fn forward(&self, v: &mut [f64], steps: Range<usize>) {
         let n = v.len();
-        for step in 0..2 * n {
+        for step in steps {
             let i = step % n;
             let j = (i + 1) % n;
             let vi = v[i];
             let a_lat_max = self.l.lateral(vi, self.g_eff(i, vi)) + self.bank_help(i);
-            let a_acc = self.l.traction(vi) * long_share(vi * vi * self.kappa[i], a_lat_max) - G * det64::sin(self.t.slope[i]);
+            let a_acc = self.l.traction(vi) * long_share(vi * vi * self.kappa[i], a_lat_max) - self.g.along[i];
             let v_max = js::max(0.0, vi * vi + 2.0 * a_acc * self.seg[i]).sqrt();
             if v_max < v[j] {
                 v[j] = js::max(v_max, 1.0);
@@ -297,26 +346,35 @@ impl PlanCtx<'_> {
 #[must_use]
 pub fn plan_speeds(t: &AiTrack, limits: &CarLimits, geometry: PathGeometry) -> SpeedPlan {
     let n = t.n;
-    let ctx = PlanCtx { t, l: limits, kappa: &geometry.kappa, seg: &geometry.seg };
+    let mut g = RoadGravity::default();
+    g.read(t, &geometry.kappa, 0..n);
+    let ctx = PlanCtx { t, l: limits, kappa: &geometry.kappa, seg: &geometry.seg, g: &g };
     let v_top = limits.top_speed_ms();
     let v_lat: Vec<f64> = (0..n).map(|i| ctx.corner_limit(i, v_top)).collect();
     let mut v_limit = v_lat.clone();
-    ctx.backward(&mut v_limit);
-    ctx.backward(&mut v_limit);
+    ctx.backward(&mut v_limit, 0..2 * n);
+    ctx.backward(&mut v_limit, 0..2 * n);
     let v_ceil = OPEN_TOP_SHARE * v_top;
     let mut v_open: Vec<f64> = (0..n).map(|i| if v_lat[i] < v_top - 0.01 { v_lat[i] } else { ctx.corner_limit(i, v_ceil) }).collect();
-    ctx.backward(&mut v_open);
-    ctx.backward(&mut v_open);
+    ctx.backward(&mut v_open, 0..2 * n);
+    ctx.backward(&mut v_open, 0..2 * n);
     let mut v = v_limit.clone();
     for _ in 0..2 {
-        ctx.forward(&mut v);
-        ctx.backward(&mut v);
+        ctx.forward(&mut v, 0..2 * n);
+        ctx.backward(&mut v, 0..2 * n);
     }
+    let lap_s = lap_time(&geometry.seg, &v);
+    SpeedPlan { v, v_limit, v_open, lap_s, geometry }
+}
+
+/// The time (s) round the lap at `v`, its steps `seg` long.
+fn lap_time(seg: &[f64], v: &[f64]) -> f64 {
+    let n = seg.len();
     let mut lap_s = 0.0;
     for i in 0..n {
-        lap_s += geometry.seg[i] / js::max(1.0, 0.5 * (v[i] + v[(i + 1) % n]));
+        lap_s += seg[i] / js::max(1.0, 0.5 * (v[i] + v[(i + 1) % n]));
     }
-    SpeedPlan { v, v_limit, v_open, lap_s, geometry }
+    lap_s
 }
 
 /// `AiDrivePlan`: what an AI car is asked to drive, per AI grid point.
@@ -366,10 +424,105 @@ impl DrivePlan {
     }
 }
 
+/// [`DrivePlan::new`] for the line of a plan already made, on other limits, a little at a time, so a race that plans
+/// again as it rains never waits for it. The plan comes out the same to the bit.
+#[derive(Clone, Debug)]
+pub struct PlanWork {
+    /// The plan whose line it is.
+    pub(crate) line: Arc<DrivePlan>,
+    limits: CarLimits,
+    v_top: f64,
+    seg: Vec<f64>,
+    g: RoadGravity,
+    v_lat: Vec<f64>,
+    v_limit: Vec<f64>,
+    v_open: Vec<f64>,
+    v: Vec<f64>,
+    /// Where it is: which part ([`Self::go_on`]), and how far through it.
+    part: u8,
+    at: usize,
+}
+
+impl PlanWork {
+    #[must_use]
+    pub fn new(line: &Arc<DrivePlan>, limits: CarLimits) -> Self {
+        let empty = Vec::new;
+        let (seg, v_lat, v_limit, v_open, v) = (empty(), empty(), empty(), empty(), empty());
+        Self { line: Arc::clone(line), limits, v_top: limits.top_speed_ms(), seg, g: RoadGravity::default(), v_lat, v_limit, v_open, v, part: 0, at: 0 }
+    }
+
+    /// Goes on with it for about `readings` of the car's limits (1000 are some 0.05 ms on a laptop); the plan, once it is
+    /// done. `t` is the track its line is on.
+    pub fn go_on(&mut self, t: &AiTrack, mut readings: usize) -> Option<DrivePlan> {
+        let Self { line, limits, v_top, seg, g, v_lat, v_limit, v_open, v, part, at } = self;
+        let (n, v_top) = (t.n, *v_top);
+        while *part < 11 {
+            if readings == 0 {
+                return None;
+            }
+            let (len, each) = match *part {
+                0 => (n, 4),
+                1 | 4 => (n, 30),
+                _ => (2 * n, 2),
+            };
+            let now = *at..len.min(*at + (readings / each).max(1));
+            readings = readings.saturating_sub(now.len() * each);
+            *at = now.end;
+            if *part == 0 {
+                let p = |i: usize| (t.x[i] + t.rx[i] * line.n[i], t.z[i] + t.rz[i] * line.n[i]);
+                seg.extend(now.clone().map(|i| {
+                    let (a, b) = (p(i), p((i + 1) % n));
+                    js::hypot(b.0 - a.0, b.1 - a.1)
+                }));
+                g.read(t, &line.kappa, now);
+            } else {
+                let ctx = PlanCtx { t, l: limits, kappa: &line.kappa, seg, g };
+                match *part {
+                    1 => v_lat.extend(now.map(|i| ctx.corner_limit(i, v_top))),
+                    2 | 3 => ctx.backward(v_limit, now),
+                    4 => v_open.extend(now.map(|i| if v_lat[i] < v_top - 0.01 { v_lat[i] } else { ctx.corner_limit(i, OPEN_TOP_SHARE * v_top) })),
+                    5 | 6 => ctx.backward(v_open, now),
+                    7 | 9 => ctx.forward(v, now),
+                    _ => ctx.backward(v, now),
+                }
+            }
+            if *at == len {
+                (*part, *at) = (*part + 1, 0);
+                match *part {
+                    2 => v_limit.clone_from(v_lat),
+                    7 => v.clone_from(v_limit),
+                    _ => {}
+                }
+            }
+        }
+        Some(DrivePlan {
+            n: line.n.clone(),
+            v: core::mem::take(v_limit),
+            v_open: core::mem::take(v_open),
+            lap_s: lap_time(seg, v),
+            v_expected: core::mem::take(v),
+            kappa: line.kappa.clone(),
+            dnds: line.dnds.clone(),
+            limits: *limits,
+            ds: line.ds,
+            length_m: line.length_m,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::spline::CenterlineSample;
+
+    #[test]
+    fn the_friction_ellipse_is_the_same_to_the_bit_as_its_powers() {
+        for k in 0..200_000 {
+            let used = f64::from(k) * 7.3e-5 + 1e-7;
+            let r = js::min(1.0, used / 14.2);
+            assert_eq!(long_share(-used, 14.2).to_bits(), js::pow(js::max(0.0, 1.0 - js::pow(r, 2.0)), 0.5).to_bits(), "{used}");
+        }
+    }
 
     #[test]
     fn limits_read_the_tables() {
@@ -422,6 +575,39 @@ mod tests {
         assert!(plan.lap_s > len / 80.0 && plan.lap_s < len / 30.0, "{}", plan.lap_s);
         for i in 0..t.n {
             assert!(plan.v_expected[i] <= plan.v[i] + 1e-9 && plan.v[i] <= plan.v_open[i] + 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_plan_made_a_little_at_a_time_is_the_same_to_the_bit() {
+        // A lumpy, banked ring with a dip: every part of the plan has something to do
+        #[allow(clippy::cast_precision_loss)]
+        let samples: Vec<CenterlineSample> = (0..700)
+            .map(|i| {
+                let a = core::f64::consts::TAU * f64::from(i) / 700.0;
+                let r = 220.0 + 90.0 * det64::cos(3.0 * a) + 25.0 * det64::sin(7.0 * a);
+                CenterlineSample { x: r * det64::cos(a), y: 6.0 * det64::sin(2.0 * a), z: r * det64::sin(a), width: 12.0, bank_rad: 0.05 * det64::sin(5.0 * a), kerb_l: false, kerb_r: false }
+            })
+            .collect();
+        let len = 1900.0;
+        let t = AiTrack::from_centerline(&samples, len).unwrap();
+        #[allow(clippy::cast_precision_loss)]
+        let line: Vec<f64> = (0..t.n).map(|i| 2.0 * det64::sin(i as f64 * 0.05)).collect();
+        let dry = Arc::new(DrivePlan::new(&t, &line, CarLimits::new(&GGV_AMG_GT3, 1.08)));
+        let limits = CarLimits::new(&GGV_AMG_GT3, 0.71);
+        let whole = DrivePlan::new(&t, &line, limits);
+        for readings in [1, 37, 1000, usize::MAX] {
+            let mut work = PlanWork::new(&dry, limits);
+            let mut goes = 0;
+            let made = loop {
+                goes += 1;
+                if let Some(plan) = work.go_on(&t, readings) {
+                    break plan;
+                }
+            };
+            assert_eq!(made, whole, "{readings} readings at a time");
+            // 4 a point for the road, 30 for each corner limit, 2 for each step of eight passes twice round
+            assert!(readings != 1000 || (96 * t.n / 1000..=96 * t.n / 1000 + 11).contains(&goes), "{readings} readings at a time took {goes} goes");
         }
     }
 

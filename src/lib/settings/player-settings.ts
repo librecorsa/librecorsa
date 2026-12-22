@@ -1056,7 +1056,15 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
  * shared defaults themselves, so copy before editing.
  */
 export function defaultPlayerSettings(): PlayerSettings {
-  return { ...DEFAULT_PLAYER_SETTINGS, graphics: defaultGraphicsSettings(), hud: defaultHudSettings() };
+  return { ...DEFAULT_PLAYER_SETTINGS, graphics: defaultGraphicsSettings(), hud: defaultHudSettings(), race: defaultRaceSetup() };
+}
+
+/**
+ * A phone's first race has 4 AI cars, 5 in all, not 6: what a slow one carries in real time on V4 (a saved choice
+ * always wins, and the picker offers up to the device's cap)
+ */
+export function defaultRaceSetup(): RaceSetup {
+  return mobileClassGpu() ? { ...DEFAULT_RACE_SETUP, opponents: 4 } : DEFAULT_RACE_SETUP;
 }
 
 type Obj = Record<string, unknown>;
@@ -1571,7 +1579,7 @@ export function parsePlayerSettings(raw: unknown): PlayerSettings {
     aiSkill: Math.round(num(raw.aiSkill, 0, 100, d.aiSkill)),
     // A V4 race's grid takes up to 19 AI cars (`?sim=v4&v4field=1`); both respect the device/worker grid cap
     race: parseRaceSetup(
-      raw.race,
+      raw.race ?? defaultRaceSetup(),
       raceOpponentCap(v4FieldRequested(typeof location === "undefined" ? null : location.search), activeGridCap(mobileClassGpu())),
     ),
     realism: oneOf(raw.realism, SIM_REALISM_LEVELS, d.realism),

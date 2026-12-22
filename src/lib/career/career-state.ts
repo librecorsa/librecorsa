@@ -196,6 +196,8 @@ export interface TestDayResult {
   targetMs: number | null;
   /** Clean laps the player drove themselves (absent in test days kept before it was counted) */
   cleanLaps?: number;
+  /** The best is from V4 laps; absent: from the physics before it, and the first V4 lap starts it again */
+  v4?: true;
 }
 
 export interface SeasonRecord {
@@ -840,14 +842,17 @@ export function recordTestDay(run: CareerRun, add: TestDayResult): CareerRun {
   if (!season || add.laps <= 0) return run;
   const tests = season.tests ?? [];
   const had = seasonTest(season, add.trackId, add.car);
+  // A best the old physics timed is never set beside V4's: the first V4 lap starts the day's best and clean laps again
+  const fresh = add.v4 === true && had?.v4 !== true;
   const merged: TestDayResult = had
     ? {
         ...had,
         laps: had.laps + add.laps,
-        bestMs: better(had.bestMs, add.bestMs),
+        bestMs: fresh ? add.bestMs : better(had.bestMs, add.bestMs),
         targetMs: add.targetMs ?? had.targetMs,
         // Counted only from the build that counts them: an older test day's laps before it stay uncounted
-        ...(add.cleanLaps !== undefined ? { cleanLaps: (typeof had.cleanLaps === "number" ? had.cleanLaps : 0) + add.cleanLaps } : {}),
+        ...(add.cleanLaps !== undefined ? { cleanLaps: (!fresh && typeof had.cleanLaps === "number" ? had.cleanLaps : 0) + add.cleanLaps } : {}),
+        ...(add.v4 ? { v4: true } : {}),
       }
     : { ...add };
   return touch({ ...run, season: { ...season, tests: had ? tests.map((t) => (t === had ? merged : t)) : [...tests, merged] } });

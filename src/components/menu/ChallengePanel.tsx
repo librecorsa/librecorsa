@@ -10,6 +10,7 @@ import { withBasePath } from "@/lib/base-path";
 import { driverNameKey, type RemoteBoard } from "@/lib/net/leaderboard";
 import { boardChoiceOf, boardChoices } from "@/lib/sim/lap-types";
 import {
+  boardRestartNoted,
   challengeById,
   challengeConditionsLabel,
   isPermanentChallenge,
@@ -239,11 +240,12 @@ const TrialColumn: React.FC<{
 
         {/* Rules */}
         <div className="relative z-10 flex flex-wrap items-center gap-1.5" aria-label={tx("rules")}>
-          <LapConditionBadges assists={event.assists} realism={event.realism} />
+          <LapConditionBadges assists={event.assists} />
           <span className="lc-mono text-[12px] text-lc-fog">{challengeConditionsLabel(event.vehicle)}</span>
         </div>
         {/* What is the same for everyone: from 2026-W50 a week's setup too */}
         <p className="lc-hint relative z-10 m-0">{permanent ? tx("aboutMiddleGear") : event.fixedSetup ? tx("about") : tx("aboutOwnSetup")}</p>
+        {boardRestartNoted(event, now) ? <p className="lc-hint relative z-10 m-0">{tx("restarted")}</p> : null}
 
         {/* Primary CTA */}
         <div className="relative z-10">

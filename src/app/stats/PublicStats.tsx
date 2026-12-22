@@ -418,14 +418,9 @@ function StatsBody({
                 <Tile label={`Times set (${stats.days} days)`} value={count(boards.lapsInRange)} note="Still standing on the boards" />
                 <Tile label="Weekly challenges" value={count(boards.challenges.length)} note="Recent weeks with times" />
               </Tiles>
-              <div className="grid gap-4 md:grid-cols-2">
-                <Card title="Board realism" aside={`Times set in the last ${stats.days} days`}>
-                  <ShareList rows={boards.lapsBy.realism.map((r) => ({ id: r.id, value: r.n }))} total={countsOf(boards.lapsBy.realism)} unit={count} />
-                </Card>
-                <Card title="Board tyres" aside={`Times set in the last ${stats.days} days`}>
-                  <ShareList rows={boards.lapsBy.compound.map((r) => ({ id: r.id, value: r.n }))} total={countsOf(boards.lapsBy.compound)} unit={count} />
-                </Card>
-              </div>
+              <Card title="Board tyres" aside={`Times set in the last ${stats.days} days`}>
+                <ShareList rows={boards.lapsBy.compound.map((r) => ({ id: r.id, value: r.n }))} total={countsOf(boards.lapsBy.compound)} unit={count} />
+              </Card>
               {boards.challenges.length > 0 ? (
                 <Card title="Weekly challenges" aside="Newest first">
                   <NumberTable

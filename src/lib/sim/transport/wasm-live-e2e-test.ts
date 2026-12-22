@@ -109,9 +109,9 @@ const ROOT = path.resolve(here, "../../../..");
 
 /** The digests crates/lc-wasm/tests/world_determinism.rs locks for the V4 scenario (the default physics) */
 const LOCKED_V4 = {
-  state_sha256: "5f80ae62a09186842781fa40fc91b5a000c43c9e8865be351464e982c2746f2d",
-  sab_sha256: "48c79bd0718701c3d365197f13c5b4f9072ace9c7c302b5dc5b73c67774d3bd6",
-  sab_chain_sha256: "a29414c164f130740c0fcd5c26a154cc0fdc8bfa0d784d5c6342865783e33f3d",
+  state_sha256: "08d0d4fc344a74b20c24113e6a3a3e3cc0c9458ae91ddab18f362ce9971c8927",
+  sab_sha256: "62d35afcb19f876fb35dac818577a391bae78485d0ac8691f3ba7615e7c8769b",
+  sab_chain_sha256: "9fe78f8b2b415f42516a92a7e97039b24cab471294e7be0005d00e8bcaf5ff51",
 };
 /** A digest as the checks name it: its first 8 and last 4 hex digits */
 const short = (h: string): string => `${h.slice(0, 8)}…${h.slice(-4)}`;
@@ -813,7 +813,7 @@ async function main(): Promise<void> {
       const state = await t.stateHash();
       fleet.push(state);
       console.log(`      6. ${mode}: ${all.length} cars, ${registered} registered from serializeCarConfigEnvelopeJson, V4 fleet state ${state}`);
-      check(`6. ${mode}: 30 cars, 28 registered (all but codes 0 and 1)`, all.length === 30 && registered === 28);
+      check(`6. ${mode}: 36 cars, 34 registered (all but codes 0 and 1)`, all.length === 36 && registered === 34);
       check(`6. ${mode}: each one on the ground, moving forward, finite`, bad.length === 0, bad.join("; "));
       await t.dispose();
     } finally {

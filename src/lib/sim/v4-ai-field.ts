@@ -18,12 +18,14 @@ import type { BuiltTrackData } from "@/lib/track-data";
 import type { CarTelemetry, DnfReason, TireCompound, VehicleModelId } from "@/types/f1";
 import { RACE_FUEL_MEASURE_MARGIN, type RaceFuelLap } from "./race-fuel";
 import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
+import { aiSkillModifiers } from "./ai-tuning";
 import { LapClock } from "./race-session";
 import { AI_PIT_MOVE_OVER_M, type AiPitOrder } from "./pit/ai-pit";
 import { tyreChangeS, repairS } from "./pit/pit-stop";
 import { aiLineOffsetM } from "./speed-profile";
 import { v4LateralSlackM } from "./v4-cap-limits";
 import { VSC_PACE_SHARE, vscReferenceSpeedMs } from "./vsc";
+import { recommendedCompound } from "./wet-tyres";
 import type { FieldCarRestorePose } from "./ai-race";
 import type { SimulatorCar } from "./simulator-car";
 import type { TrackEnvironment } from "./track-environment";
@@ -52,7 +54,9 @@ export interface V4FieldLinkLike {
   startRace?(seed: number, raceCount: number): void;
   /** Lights out: syncs V4's lap-1 race clock to the green-flag moment */
   startRaceClock?(): void;
-  /** Grid place `slot`'s driver for V4: pace (0.85..1.05) and aggression (0..1) */
+  /** The race's damage level, for every AI car */
+  setDamageLevel?(level: "off" | "reduced" | "full"): void;
+  /** Grid place `slot`'s driver for V4: pace (0.5..1.05) and aggression (0..1) */
   setDriver(slot: number, skill: number, aggression: number): void;
   /** Grid place `slot`'s car has V4's driver and no hold on it: the field may stop it and have it put back when stuck */
   recoverable(slot: number): boolean;
@@ -65,7 +69,7 @@ export interface V4FieldLinkLike {
   /** Grid place `slot`'s stop is off (before it is in the lane) */
   pitCancel(slot: number): void;
   /** One flying lap of `vehicle` in V4 (its time, s, and fuel, kg) in `waterMm` of water; null where it can't. Absent: never asked */
-  measureLap?(vehicle: VehicleModelId, opts: { fuelKg: number; waterMm?: number }): Promise<V4MeasuredLap | null>;
+  measureLap?(vehicle: VehicleModelId, opts: { fuelKg: number; waterMm?: number; compound?: TireCompound }): Promise<V4MeasuredLap | null>;
   /** Snapshot slots V4 keeps for flashback (0: none, or not known yet) */
   readonly snapshotSlots: number;
   /**
@@ -184,6 +188,15 @@ const V4_STEP_S = 0.002;
 const V4_WRECKED = 1 << 5;
 const V4_OUT_OF_RACE = (1 << 4) | V4_WRECKED;
 
+/** The smallest change of pace worth telling V4's driver */
+const PACE_STEP = 0.002;
+
+/**
+ * Whether the page slows V4's drivers for the wet itself (the TS field's `weatherPaceScale`). Off: V4's own plan is for
+ * the grip of the road and tyres it has, and the two together would slow them twice
+ */
+const PAGE_WET_PACE: boolean = false;
+
 /** What V4AiField reads and sets of the field's own cars (`FieldCar`, private to it) */
 interface FieldCarView {
   code: string;
@@ -198,6 +211,8 @@ interface FieldCarView {
   launchReactS: number;
   /** Driver × skill × tuning: the share of the car's limit it races at */
   basePace: number;
+  /** ... and this lap's, its form and form of the day in it */
+  pace: number;
   retired: boolean;
   retiredAtS: number | null;
   retiredReason: DnfReason | null;
@@ -215,6 +230,8 @@ export class V4AiField extends AiOpponentField {
    */
   readonly contactCheck = { v4: 0, v4Walls: 0, field: 0, told: 0 };
   private standingStart = false;
+  /** The pace each V4 driver was last given, by grid place */
+  private readonly paceSent: number[] = [];
   private lastPhase = "";
   /** V4's car-to-car contacts since the field last told race control (grid places a, b and the closing speed) */
   private readonly v4Contacts: number[] = [];
@@ -240,14 +257,14 @@ export class V4AiField extends AiOpponentField {
     private readonly v4Track: BuiltTrackData,
     private readonly v4Player: V4FieldPlayerCar,
     drivers: AiDriverDef[],
-    environment: TrackEnvironment,
+    private readonly v4Environment: TrackEnvironment,
     cars: readonly V4FieldCar[],
     skill: number,
     private readonly log: Pick<Console, "info"> = console,
     /** The field's seed (its grid, its dice: `AiOpponentFieldOptions.seed`); unset, it draws one */
     seed?: number
   ) {
-    super(v4Track, v4Player, drivers, environment, { skill, peers: cars, ...(seed !== undefined ? { seed } : {}) });
+    super(v4Track, v4Player, drivers, v4Environment, { skill, peers: cars, ...(seed !== undefined ? { seed } : {}) });
     this.sendDrivers();
     // V4's own lap of this car here, for the fuel loads and the qualifying grid: driven now, so it is there by the lights
     this.askForLap(0);
@@ -269,11 +286,29 @@ export class V4AiField extends AiOpponentField {
   private sendDrivers(): void {
     // (from the base constructor's own setSkill, before this field has its link)
     if (!this.link) return;
-    const self = this as unknown as { aggressionOf(c: FieldCarView): number };
-    for (const c of this.fieldCars) {
-      const slot = c.ai?.slot;
-      if (slot !== undefined) this.link.setDriver(slot, c.basePace, (self.aggressionOf(c) + 1) / 2);
-    }
+    for (const c of this.fieldCars) this.sendDriver(c, c.basePace, 0);
+  }
+
+  /** ... at `pace`, when that is at least `step` from what it was last given */
+  private sendDriver(c: FieldCarView, pace: number, step: number): void {
+    const slot = c.ai?.slot;
+    if (slot === undefined) return;
+    // The easy levels take their corners slower too (the TS field's limit profile has it; V4's plan is the car's own)
+    const easy = Math.min(1, aiSkillModifiers(this.skill).apexMult);
+    const skill = Math.max(0.5, Math.min(1.05, pace * easy));
+    if (Math.abs(skill - (this.paceSent[slot] ?? Infinity)) < step) return;
+    this.paceSent[slot] = skill;
+    this.link.setDriver(slot, skill, ((this as unknown as { aggressionOf(c: FieldCarView): number }).aggressionOf(c) + 1) / 2);
+  }
+
+  /**
+   * V4's driver runs at the pace the field gives it this moment (its lap's, a push to finish a pass, a mistake, a flag's
+   * lift), told when it changes: V4 reads no `aiPaceScale`, so each of them ran every lap at its one base pace
+   */
+  protected override driverPaceNow(carIn: object, share: number): void {
+    const car = carIn as FieldCarView & { sim: Parameters<TrackEnvironment["weatherPaceScale"]>[0] };
+    const wet = PAGE_WET_PACE ? this.v4Environment.weatherPaceScale(car.sim) : 1;
+    this.sendDriver(car, car.pace * share * wet, PACE_STEP);
   }
 
   override startRace(standing: boolean): void {
@@ -281,6 +316,7 @@ export class V4AiField extends AiOpponentField {
     this.pitsDropped = false;
     this.gridWaterMm = null;
     for (const [key, ask] of this.lapAsks) if (!ask.driving) this.lapAsks.delete(key);
+    this.link.setDamageLevel?.(this.damageLevel);
     super.startRace(standing);
     // Only before the lights: a lap driven in V4's worker holds up the cars it is stepping
     if (this.fuelUse && this.phaseNow === "lights") {
@@ -339,7 +375,7 @@ export class V4AiField extends AiOpponentField {
       asked.retryInS = LAP_RETRY_S;
       if (asked.failed >= 2) this.log.info(`[sim] V4 race: V4 has not driven a lap of ${vehicle} here (${waterMm} mm of water); its fuel is from the table`);
     };
-    void this.link.measureLap(vehicle, { fuelKg: this.v4Player.telemetry.fuelKg, ...(waterMm > 0 ? { waterMm } : {}) }).then(answered, () => answered(null));
+    void this.link.measureLap(vehicle, { fuelKg: this.v4Player.telemetry.fuelKg, ...(waterMm > 0 ? { waterMm, compound: recommendedCompound(waterMm, this.v4Player.v4StartCompound) } : {}) }).then(answered, () => answered(null));
   }
 
   /** A failed lap's second try, before the lights too */

@@ -291,6 +291,7 @@
     "aboutWithRaces": "Fixed car, factory setup and aero, spec tyre, locked assists, dry track at the week's time of day. Electronics start at factory settings and can be adjusted in-car. Flying laps, strict track limits. Weekly races are also in Multiplayer.",
     "aboutOwnSetup": "Fixed car, spec tyre, locked assists on a dry track. Open setup. Flying laps, strict track limits.",
     "aboutMiddleGear": "Fixed car on factory chassis setup and tyre pressures, spec tyre, locked assists, dry track. Flying laps, strict track limits.",
+    "restarted": "This board started again with Physics V4. Earlier times are on the V3 board.",
     "drive": "Drive challenge",
     "driveShort": "Drive",
     "unavailable": "Circuit or car unavailable in this build. Play on librecorsa.org.",

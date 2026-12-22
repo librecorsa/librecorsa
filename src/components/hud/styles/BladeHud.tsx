@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import type { CarTelemetry, TireCompound } from "@/types/f1";
 import { CompoundGlyph } from "@/components/ui/badges/CompoundBadge";
 import { Icon } from "@/components/ui/icons/Icon";
@@ -37,7 +37,7 @@ import { type ErsState } from "./game-style-parts";
 import { HotEl, HotHudProvider, HotSlot, useHotCtx, useHotLayer } from "../hot-hud";
 import type { HotCtx, HotField } from "../hot-hud-writer";
 import { anchor, gearLabel, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
-import { BLADE_W, CORNER_EDGE, DEEP, EDGE, HARD, LBL, LBL_TYPE, NONE, PLATE, scaleOf, useBladeFit, useBladeWords, useOwnWidth, type Words } from "./BladeParts";
+import { BLADE_W, CORNER_EDGE, DEEP, EDGE, HARD, LBL, LBL_TYPE, NONE, PLATE, scaleOf, useBladeFit, useBladeWords, useOwnWidth, useRoomUnder, type Words } from "./BladeParts";
 import { cornerBeside } from "./corner-beside";
 import { BladeMap, BladeOrder } from "./BladeOrder";
 
@@ -102,7 +102,7 @@ const LapTiming: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
   return (
     <section aria-label={w.timing} className={`w-full text-lc-chalk ${PLATE}`}>
       <div className="flex items-end justify-between gap-3 px-4 pt-[13px] pb-[11px]">
-        <HotEl fields={clockFields} />
+        <HotEl data-hud-clock="" fields={clockFields} />
         <span className="flex flex-col items-end gap-[7px] pb-px">
           <span className={TIME_LBL}>{w.lapTime}</span>
           {/* Invalid, out-lap, or on for a personal best: a word that comes and goes, not a reading. A word beside an
@@ -376,7 +376,7 @@ const SpeedCell: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
   return (
     <div className={`${CELL} items-end pr-[22px]!`} aria-label={w.speed}>
       <Rule />
-      <HotEl className={`${VAL} text-[52px] tracking-[-0.03em]`} fields={[{ to: "text", read: (c) => formatSpeed(c.t.speedKmh, units) }]} />
+      <HotEl className={`${VAL} text-[52px] tracking-[-0.03em]`} data-hud-speed="" fields={[{ to: "text", read: (c) => formatSpeed(c.t.speedKmh, units) }]} />
       <div className="mt-[5px] flex items-center gap-2">
         {showAero ? (
           <span
@@ -435,36 +435,45 @@ const HARVESTING: ReadonlySet<ErsState> = new Set(["braking", "liftCoast", "supe
 const TAG = "lc-mono min-w-0 truncate text-[10px] leading-none font-extrabold tracking-[0.08em] uppercase";
 
 /** The energy cell's tag: Overtake or the Boost as the driver has them, else what the store is doing */
-const EnergyTag: React.FC<{ t: CarTelemetry; state: ErsState; w: Words }> = ({ t, state, w }) => {
-  const ctl = ersButtons(t);
+const EnergyTag: React.FC<{ w: Words }> = ({ w }) => {
   const solid = `${TAG} bg-lc-info px-1 py-0.5 text-lc-void`;
-  if (ctl.overtake === "lowGrip") return <span className={`${TAG} text-lc-caution`}>{w.lowGrip}</span>;
-  if (ctl.overtake === "on" || ctl.overtake === "auto") {
-    return (
-      <span className={solid} title={w.overtakeOn}>
-        {w.overtake}
-      </span>
-    );
-  }
-  if (ctl.boostOn) return <span className={solid}>{t.ersBoostActive !== undefined ? w.boost : w.overtake}</span>;
-  if (ctl.overtake === "available") {
-    return (
-      <span className={`${TAG} px-1 py-0.5 text-lc-info inset-ring inset-ring-lc-info`} title={w.overtakeReady}>
-        {w.overtake}
-      </span>
-    );
-  }
-  if (ctl.overtake === "locked" || ctl.boostLocked) {
-    return (
-      <span className={`${TAG} text-lc-dim line-through`} title={w.overtakeLocked}>
-        {w.overtake}
-      </span>
-    );
-  }
-  if (state === "deploy" || state === "boost" || state === "overtake") return <span className={`${TAG} text-lc-info`}>{w.deploy}</span>;
-  if (HARVESTING.has(state)) return <span className={`${TAG} text-lc-gain`}>{w.harvest}</span>;
-  if (state === "clipped") return <span className={`${TAG} text-lc-caution`}>{w.clip}</span>;
-  return null;
+  let previous: CarTelemetry | undefined;
+  let buttons: ReturnType<typeof ersButtons>;
+  const controls = (t: CarTelemetry) => {
+    if (t !== previous) {
+      previous = t;
+      buttons = ersButtons(t);
+    }
+    return buttons;
+  };
+  const label = (c: HotCtx) => {
+    const ctl = controls(c.t);
+    if (ctl.overtake === "lowGrip") return w.lowGrip;
+    if (ctl.overtake === "on" || ctl.overtake === "auto") return w.overtake;
+    if (ctl.boostOn) return c.t.ersBoostActive !== undefined ? w.boost : w.overtake;
+    if (ctl.overtake === "available" || ctl.overtake === "locked" || ctl.boostLocked) return w.overtake;
+    if (HARVESTING.has(c.ersState)) return w.harvest;
+    if (c.ersState === "clipped") return w.clip;
+    return c.ersState === "neutral" ? "" : w.deploy;
+  };
+  return <HotEl fields={[
+    { to: "text", read: label },
+    { to: "class", read: (c) => {
+      const ctl = controls(c.t);
+      if (ctl.overtake === "lowGrip") return `${TAG} text-lc-caution`;
+      if (ctl.overtake === "on" || ctl.overtake === "auto" || ctl.boostOn) return solid;
+      if (ctl.overtake === "available") return `${TAG} px-1 py-0.5 text-lc-info inset-ring inset-ring-lc-info`;
+      if (ctl.overtake === "locked" || ctl.boostLocked) return `${TAG} text-lc-dim line-through`;
+      return `${TAG} ${HARVESTING.has(c.ersState) ? "text-lc-gain" : c.ersState === "clipped" ? "text-lc-caution" : "text-lc-info"}`;
+    } },
+    { to: "attr:title", read: (c) => {
+      const ctl = controls(c.t);
+      if (ctl.overtake === "on" || ctl.overtake === "auto") return w.overtakeOn;
+      if (ctl.boostOn) return null;
+      if (ctl.overtake === "available") return w.overtakeReady;
+      return ctl.overtake === "locked" || ctl.boostLocked ? w.overtakeLocked : null;
+    } },
+  ]} />;
 };
 
 const socOf = (t: CarTelemetry): number => Math.min(1, Math.max(0, t.ersBatteryPercent / 100));
@@ -486,9 +495,7 @@ const EnergyCell: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
         <span className={UNIT}>%</span>
         <span className="ml-auto flex min-w-0 self-center">
           {/* A word that comes and goes with what the store is doing */}
-          <HotSlot keys={(c) => [c.ersState, ersButtons(c.t).overtake, ersButtons(c.t).boostOn, ersButtons(c.t).boostLocked, c.t.ersBoostActive !== undefined]}>
-            {(c) => <EnergyTag t={c.t} state={c.ersState} w={w} />}
-          </HotSlot>
+          <EnergyTag w={w} />
         </span>
       </div>
       <div aria-hidden className="relative mt-auto h-[5px] overflow-hidden bg-lc-titanium">
@@ -703,6 +710,14 @@ export const BladeHud: React.FC<HudDesignProps> = ({
   const w = useBladeWords();
   const { s, half } = useBladeFit(scale);
   const [leftRef, leftW] = useOwnWidth();
+  const headRef = useRef<HTMLDivElement | null>(null);
+  const extraRef = useRef<HTMLDivElement | null>(null);
+  const cornerRef = useRef<HTMLDivElement | null>(null);
+  const bottomLeftRef = useCallback((el: HTMLDivElement | null) => {
+    leftRef(el);
+    cornerRef.current = el;
+  }, [leftRef]);
+  const roomLeft = useRoomUnder(headRef, extraRef, cornerRef);
   const inputs = !ffb || Boolean(showTrace);
   const [rightRef, rightW] = useOwnWidth();
   const centre = anchor(s, "bottom center");
@@ -722,26 +737,37 @@ export const BladeHud: React.FC<HudDesignProps> = ({
   };
   // Drawn out here so the trace's own render never redraws them: they keep themselves up to date
   const pedals = <PedalBars t={t} showFfb={false} showClutch={false} />;
+  // A race's split gaps and damage: under the circuit, or where the inputs leave no room for them under the lap timing,
+  // side by side there to stay clear of an open MFD
+  const extrasRight = Boolean(t.race) && !roomLeft;
+  const extras = leftExtra ? (
+    <div ref={extraRef} className={`mt-3 flex gap-2 ${extrasRight ? "w-[408px] flex-wrap [&>*:first-child]:w-auto! [&>*:first-child]:flex-1" : "w-full flex-col"} ${HARD}`}>
+      {leftExtra}
+    </div>
+  ) : null;
 
   return (
     <HotHudProvider value={layer}>
     <div className="pointer-events-none absolute inset-0 select-none">
       {/* Top left: the order window, the circuit under it, then the split gaps, damage and lap board */}
       <div className="absolute flex w-[408px] flex-col items-start" style={{ top: EDGE, left: EDGE, ...anchor(s, "top left") }}>
-        <BladeOrder t={t} w={w} compound={compound} lapInvalid={lapInvalid} gaps={towerGaps === "leader" ? "leader" : "you"} weather={weather} />
-        <BladeMap map={map} t={t} local={mapMode === "local"} label={w.map} className="mt-6 ml-2" />
-        {leftExtra ? <div className={`mt-3 flex w-full flex-col gap-2 ${HARD}`}>{leftExtra}</div> : null}
+        <div ref={headRef} className="flex w-full flex-col items-start">
+          <BladeOrder t={t} w={w} compound={compound} lapInvalid={lapInvalid} gaps={towerGaps === "leader" ? "leader" : "you"} weather={weather} />
+          <BladeMap map={map} t={t} local={mapMode === "local"} label={w.map} className="mt-6 ml-2" />
+        </div>
+        {extrasRight ? null : extras}
       </div>
 
       {/* Top right: lap timing. The weather is in the order window's footer, so the shared weather panel is not drawn */}
       <div className="absolute flex w-[392px] flex-col items-end" style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
         <LapTiming t={t} w={w} />
+        {extrasRight ? extras : null}
       </div>
 
       {/* Bottom left: the driver's inputs without a force-feedback wheel (or with the Input trace setting on), the
           wheel's force meter with one; under the touch controls, their steering pad's */}
       {!touch && (ffb || inputs) ? (
-        <div ref={leftRef} className={`absolute flex flex-col items-start gap-2 ${HARD}`} style={{ bottom: cornerBottom("left", leftW, left), left: CORNER_EDGE, ...left }}>
+        <div ref={bottomLeftRef} className={`absolute flex flex-col items-start gap-2 ${HARD}`} style={{ bottom: cornerBottom("left", leftW, left), left: CORNER_EDGE, ...left }}>
           {inputs ? <BladeInputs pedals={pedals} /> : null}
           {ffb}
         </div>

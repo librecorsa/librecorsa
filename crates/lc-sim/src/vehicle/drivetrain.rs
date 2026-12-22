@@ -21,7 +21,7 @@ use crate::js;
 use crate::lut::Lut;
 use crate::stall_controller::{StallStepInput, clutch_pedal_engagement, stall_speed_rpm};
 use crate::v4::PhysicsModel;
-use crate::v4::brake_by_wire_v4::{SpinInput, rear_disc_nm};
+use crate::v4::brake_by_wire_v4::{SpinInput, abs_hold, rear_disc_nm};
 use crate::v4::driveline_v4::{DrivelineV4Input, DrivelineV4Params, solve as solve_driveline_v4_rows};
 use super::config_ext::{turbo_boost_asked, turbo_steady_boost};
 
@@ -827,6 +827,14 @@ impl VehiclePhysics {
         let gb_efficiency = self.config.gearbox.efficiency;
         let br_max_torque_nm = self.config.brakes.max_torque_nm;
 
+        // V4: an ABS lets go of the axle, the motor's braking with the discs'
+        let harvest_hold = match inp.brake_wheel_scale {
+            Some(s) if self.model == PhysicsModel::V4 && by_wire && inp.brake > 0.05 => {
+                let [dl, dr] = self.driven_wheels;
+                abs_hold(inp.brake, [s[dl], s[dr]], [self.wheels[dl].brake_pressure, self.wheels[dr].brake_pressure])
+            }
+            _ => 1.0,
+        };
         let mut t_k = 0.0;
         // Under the 2026 rules the motor's torque is sized on the engine speed this step ends at
         let k_omega = if self.ers2026.is_some() { omega_e + js::max(0.0, self.ers_omega_step) } else { omega_e };
@@ -836,7 +844,7 @@ impl VehiclePhysics {
             let mut cap = self.luts.mguk_harvest.evaluate(rpm);
             // On the pedal the brake-by-wire never lets the drivetrain brake the rear axle past its share of the demand
             if inp.brake > 0.05 && by_wire && ratio != 0.0 {
-                let rear_demand = 2.0 * inp.brake * br_max_torque_nm * (1.0 - bias);
+                let rear_demand = 2.0 * inp.brake * br_max_torque_nm * (1.0 - bias) * harvest_hold;
                 cap = js::min(cap, js::max(0.0, rear_demand / (ratio.abs() * gb_efficiency) - js::max(0.0, -t_ice)));
             }
             t_k = -js::min(-p_k / omega_e, cap);
@@ -845,7 +853,7 @@ impl VehiclePhysics {
                 && lift_w > 0.0
                 && ratio != 0.0
             {
-                let lift = js::min(js::min(lift_w / omega_e, self.luts.mguk_harvest.evaluate(rpm)), eg.max_axle_torque_nm / ratio.abs());
+                let lift = js::min(js::min(lift_w / omega_e, self.luts.mguk_harvest.evaluate(rpm)), eg.max_axle_torque_nm / ratio.abs()) * harvest_hold;
                 t_k = if inp.brake > 0.05 { js::min(t_k, -lift) } else { -lift };
             }
         }
