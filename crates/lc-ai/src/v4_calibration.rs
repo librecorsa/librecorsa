@@ -15,14 +15,27 @@
 //! | amg-gt3 | GT3 medium | default | default | 0.04 |
 //! | lc-lmdh | prototype medium | default | default | 0.015 |
 //!
-//! **Fuel** ([`fuel_flow`]), in place of the profile's flow (real burn a lap: the LC26 ≈ 0.97 kg at Spielberg, GT3s
-//! 2.4–2.6 kg and LMP2s 2.1–2.35 kg on IMSA stints):
+//! **Fuel** ([`fuel_flow`]), in place of the profile's flow. Two cars measured on IMSA stints (real burn a lap: GT3s
+//! 2.4–2.6 kg, LMP2s 2.1–2.35 kg) burn at a full-throttle flow:
 //!
 //! | Car | Flow | Profile's |
 //! |---|---|---|
-//! | lc26 | 0.0163 kg/s × throttle | none (0.0278 default) |
 //! | amg-gt3 | 0.028 kg/s × throttle | 0.036 |
 //! | oreca-07 | 0.005 l/s per 1000 rpm × throttle | 0.002 |
+//!
+//! The others burn what their engine's work takes: the crank's power over the engine's efficiency × the fuel's lower
+//! heating value, and at least 0.7 g/s while it runs [estimate; under 2 % of any lap]. No car here publishes its own
+//! consumption, so the efficiency is its engine's class's:
+//!
+//! | Cars | Efficiency × MJ/kg | From |
+//! |---|---|---|
+//! | lc26 | 50.6 % × 39.5 | the 2026 F1 rules' fuel energy flow, 3000 MJ/h (833.3 kW; C5.2.3, issue 17), at the car's own full 421.3 kW at the crank; the fuel between the rules' 38.0 and 41.0 MJ/kg (C16.2) |
+//! | f12026-car | 51.2 % × 39.5 | the same at its 426.7 kW |
+//! | lc-lmdh, audi-r8-hit | 37 % × 43.5 | the LMDh profile's own; the Audi [class analogue] |
+//! | nissan-r32-jtcc, nissan-r33-jgtc, porsche-934-rsr | 27 % × 43 | [class analogue, ± 4 points] turbo race engines of their years: between a street-strip turbo's 0.60 lb/hp·h (23 %; https://help.summitracing.com/app/answers/detail/a_id/5134) and the 1988 Honda RA168E's 272 g/kWh (31.6 %; SAE 890877, as cited at https://en.wikipedia.org/wiki/Brake-specific_fuel_consumption) |
+//! | every other fleet car but lc25 and ka100 | 30 % × 43 | [class analogue] naturally aspirated race engines and modern GT turbos, 0.44–0.48 lb/hp·h (28.7–31.3 %; https://epi-eng.com/piston_engine_technology/thermal_efficiency.htm). On the AMG and the Oreca it gives 2.41 and 2.20 kg a lap of Sebring, inside their stints' range. For the F1 2007's V8 it is the least sure; the Caterham, the Liana and the Scirocco take the race engines' figure for want of one of their own |
+//!
+//! The LC25 keeps the 0.0278 kg/s default: 100 kg/h, its rules' limit.
 //!
 //! **Grip and brakes** ([`grip_scale`], [`brake_torque_nm`], applied by [`apply_grip_and_brakes`]), over the config the
 //! car is given (for the RSR and the Aston that already holds the class balance's ×1.13 and ×1.12, along and across).
@@ -377,6 +390,8 @@ pub struct AppliedCalibration {
     /// The compounds with their own curing law.
     pub cure_compounds: Vec<PhysicsTyreCompound>,
     /// The fuel flow in place of the profile's.
+    ///
+    /// By its engine's work at its class's efficiency it is no measurement of the car, and no value applied.
     pub fuel_flow: Option<FuelFlow>,
     /// The scale on the body's and the wings' lift ([`lift_scale`]).
     pub lift_scale: Option<f64>,
@@ -442,7 +457,7 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || self.tyre_dx_curve || !self.cure_compounds.is_empty() || self.fuel_flow.is_some() || self.lift_scale.is_some() || self.drag_scale.is_some()
+        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || self.tyre_dx_curve || !self.cure_compounds.is_empty() || matches!(self.fuel_flow, Some(FuelFlow::Constant(_) | FuelFlow::PerRpm(_))) || self.lift_scale.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
             || self.power_scale.is_some()
             || self.crank_torque_data
@@ -464,7 +479,8 @@ impl AppliedCalibration {
         let flow = self.fuel_flow.as_ref().map(|f| match f {
             FuelFlow::Constant(kg_s) => format!("{kg_s} kg/s x throttle"),
             FuelFlow::PerRpm(l_s) => format!("{l_s} l/s per 1000 rpm x throttle"),
-            other => format!("{other:?}"),
+            FuelFlow::EngineWork { fuel_j_per_kg, idle_kg_s } => format!("{:.2} MJ/kg at the crank, idle {idle_kg_s} kg/s", fuel_j_per_kg / 1e6),
+            FuelFlow::Curve(_) => "a curve x throttle".to_string(),
         });
         lc_sim::serde_json::json!({
             "physicsModel": self.physics_model,
@@ -515,13 +531,27 @@ pub fn cure_laws(car_id: &str) -> Vec<(PhysicsTyreCompound, CureParams)> {
     }
 }
 
-/// Car `car_id`'s fuel flow on V4, where it differs from its profile's.
+/// The fuel power a 2026 F1 engine may use (kW): 3000 MJ/h.
+pub const F1_2026_FUEL_KW: f64 = 3.0e6 / 3600.0;
+
+/// What an engine burns while it runs, at least (kg/s).
+const IDLE_FUEL_KG_S: f64 = 0.0007;
+
+/// Car `car_id`'s fuel flow on V4 in place of its profile's (the module's **Fuel**).
 #[must_use]
 pub fn fuel_flow(car_id: &str) -> Option<FuelFlow> {
+    // The engine's efficiency and its fuel's lower heating value (MJ/kg)
+    let by_work = |efficiency: f64, mj_per_kg: f64| Some(FuelFlow::EngineWork { fuel_j_per_kg: efficiency * mj_per_kg * 1e6, idle_kg_s: IDLE_FUEL_KG_S });
     match physics_model(car_id) {
-        "lc26" => Some(FuelFlow::Constant(0.0163)),
         "amg-gt3" => Some(FuelFlow::Constant(0.028)),
         "oreca-07" => Some(FuelFlow::PerRpm(0.005)),
+        // The efficiency the rules' limit gives at the car's own full power, so part throttle burns by the work done
+        "lc26" => by_work(421.3 / F1_2026_FUEL_KW, 39.5),
+        "f12026-car" => by_work(426.7 / F1_2026_FUEL_KW, 39.5),
+        "lc-lmdh" | "audi-r8-hit" => by_work(0.37, 43.5),
+        "nissan-r32-jtcc" | "nissan-r33-jgtc" | "porsche-934-rsr" => by_work(0.27, 43.0),
+        "aston-vantage-gte" | "bmw-m1-procar" | "bmw-m6-gt3" | "cat04" | "chaparral-2d" | "chaparral-2d-67" | "copa-montana" | "f1-2007" | "ferrari-488-gte" | "lc-gt3" | "liana"
+        | "ligier-jsp4" | "mtr-496r" | "mx5-gt4" | "nissan-gtr-gt1" | "porsche-911-rsr" | "vanwall-680" | "vw-scirocco-gtx" | "zonda-c12r" => by_work(0.30, 43.0),
         _ => None,
     }
 }

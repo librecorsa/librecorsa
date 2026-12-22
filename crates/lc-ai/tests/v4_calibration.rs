@@ -483,8 +483,8 @@ fn the_ts_parity_cars_get_nothing_and_say_so() {
         assert!(ts_parity(id), "{id}");
         // No value of any kind
         assert_eq!(
-            (grip_scale(id), brake_torque_nm(id), chassis_mass_kg(id), drag_scale(id), aero_kit(id), fuel_flow(id), cure_laws(id).len()),
-            (None, None, None, None, None, None, 0),
+            (grip_scale(id), brake_torque_nm(id), chassis_mass_kg(id), drag_scale(id), aero_kit(id), cure_laws(id).len()),
+            (None, None, None, None, None, 0),
             "{id}"
         );
         let applied = AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4);
@@ -742,4 +742,42 @@ fn the_zonda_carries_the_mclaren_f1_gtr_long_tails_downforce_and_drag_on_v4_only
     let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
     assert_eq!((j["liftScale"].as_f64(), j["dragScale"].as_f64()), (Some(0.477), Some(1.049)));
     assert!(AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V3).to_json()["liftScale"].is_null());
+}
+
+/// The fleet that races on V4 (the kart does not).
+const V4_FLEET: [&str; 29] = [
+    "amg-gt3", "aston-vantage-gte", "audi-r8-hit", "bmw-m1-procar", "bmw-m6-gt3", "cat04", "chaparral-2d", "chaparral-2d-67", "copa-montana", "f1-2007", "f12026-car", "ferrari-488-gte", "lc-gt3",
+    "lc-lmdh", "lc25", "lc26", "liana", "ligier-jsp4", "mtr-496r", "mx5-gt4", "nissan-gtr-gt1", "nissan-r32-jtcc", "nissan-r33-jgtc", "oreca-07", "porsche-911-rsr", "porsche-934-rsr", "vanwall-680",
+    "vw-scirocco-gtx", "zonda-c12r",
+];
+
+#[test]
+fn every_fleet_car_burns_by_its_engines_work_or_a_measured_flow() {
+    use lc_ai::fuel::FuelFlow;
+    for id in V4_FLEET {
+        let (efficiency, mj_kg) = match id {
+            // Measured on real stints, and the 2025 rules' 100 kg/h (the default)
+            "amg-gt3" => {
+                assert_eq!(fuel_flow(id), Some(FuelFlow::Constant(0.028)));
+                continue;
+            }
+            "oreca-07" => {
+                assert_eq!(fuel_flow(id), Some(FuelFlow::PerRpm(0.005)));
+                continue;
+            }
+            "lc25" => {
+                assert_eq!(fuel_flow(id), None);
+                continue;
+            }
+            "lc26" => (421.3 * 3600.0 / 3.0e6, 39.5),
+            "f12026-car" => (426.7 * 3600.0 / 3.0e6, 39.5),
+            "lc-lmdh" | "audi-r8-hit" => (0.37, 43.5),
+            "nissan-r32-jtcc" | "nissan-r33-jgtc" | "porsche-934-rsr" => (0.27, 43.0),
+            _ => (0.30, 43.0),
+        };
+        let Some(FuelFlow::EngineWork { fuel_j_per_kg, idle_kg_s }) = fuel_flow(id) else { panic!("{id}: {:?}", fuel_flow(id)) };
+        assert!((fuel_j_per_kg / (efficiency * mj_kg * 1e6) - 1.0).abs() < 1e-9 && idle_kg_s == 0.0007, "{id}: {fuel_j_per_kg} J/kg");
+    }
+    // A car of no id keeps its profile's, the kart too
+    assert_eq!((fuel_flow("unlisted"), fuel_flow("ka100")), (None, None));
 }
