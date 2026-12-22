@@ -621,7 +621,7 @@ async function main(): Promise<void> {
     for (let k = 0; k < 12; k++) await settle();
     const of = (type: string) => inputs.filter((m) => m.type === type) as (V4SessionInput & { carIdx: number })[];
     const sent = inputs.map((m) => m.type).sort().join();
-    check("15. its aids, fuel use, race, damage and weather, not its tyres or the world's road", sent === "setDamageLevel,setFuelUse,setOvertakingRules,setRaceSession,setWeather", sent);
+    check("15. its aids, fuel use, race, race control, damage and weather, not its tyres or the world's road", sent === "setDamageLevel,setFuelUse,setOvertakingRules,setRaceControl,setRaceSession,setWeather", sent);
     check("15. for its own grid place", inputs.every((m) => (m as { carIdx?: number }).carIdx === 3), JSON.stringify(inputs));
     check("15. before its spawn", calls.indexOf("session") >= 0 && calls.lastIndexOf("session") < calls.indexOf("spawn(3)"), calls.join());
     check("15. the race's damage level and its own rules", JSON.stringify(of("setDamageLevel")).includes('"off"') && JSON.stringify(of("setOvertakingRules")).includes("straight-mode-2026"), JSON.stringify(inputs));
