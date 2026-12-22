@@ -253,6 +253,29 @@ files the bank is hosted, not committed (`public/cars/` is ignored).
    `--scenario hairpin` on the trace script is a second drive on the paddles, with down-shifts from 3750 to 6550 rpm.
 7. `npm run upload-hosted`
 
+### Mixed with recordings
+
+23 December 2026, at the owner's request: the engine above is the voice, and recorded engines are laid under it
+(`scripts/audio/mix_lc_gt3_bank.py`; the bank stays hosted, never in the repository). Against the recorded cars'
+banks, played through the game's own player at steady revs, ours had three faults: the cockpit was 15-35 dB darker over
+1.5 kHz, nearly all of a loop sat in one or two orders, and on load its level moved by 0.4-0.8 dB where theirs move by
+0.7-2.6. It also had no skid, wind, tyre, bodywork or traction control recording.
+
+- **Locked to our crank.** Every recorded loop is read in the crank's domain, its revs' wobble taken out, and played back
+  at our cycle rate and in phase with our firing, so nothing beats like a second engine. The Ligier's six sounds only its
+  1.5th, 3rd, 4.5th and 6th orders; at 4/3 the speed they are a flat-plane V8's 2nd, 4th, 6th and 8th. The Euro NASCAR's
+  cross-plane V8 brings the half orders and its overrun's gurgle.
+- **Not either car.** Cycles are taken out of order, the two cars are pitched and weighted differently from their own banks,
+  our own harmonics carry the top end on load, and every loop is brought most of the way to a spectrum of its own
+  (`TARGET`). The orders' balance is evened along the revs.
+- **Off throttle.** The made flow noise gives way to the recorded one, and a lift plays one burst of recorded overrun
+  bangs (ten a view, each cut from both cars) through the player's `backfire` gate, in place of the short pops.
+- **Added:** skid, wind, tyre rolling, bodywork and traction control loops, and recorded gear changes under our own.
+
+The loudness along both drives stays within 0.4 LU of the old bank's. `scripts/audio/render-bank-node.ts` renders a bank
+through the game's player without a browser. Not blind-tested against the old bank yet. The skid and the tyre rolling
+recordings are the same in both mods, so they come from Assetto Corsa and not from either author.
+
 ### Engine script
 
 Every number is tagged: [sourced] from published engine data or engineering texts, [calibrated] set so the
