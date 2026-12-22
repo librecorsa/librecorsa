@@ -32,10 +32,10 @@ SIDE = Table(
      [1.002, 1.003, 0.997, 0.983, 0.949, 0.90],
      [1.002, 1.007, 1.007, 0.999, 0.970, 0.92],
      [0.998, 1.003, 1.004, 0.995, 0.966, 0.915],
-     [0.976, 0.979, 0.979, 0.969, 0.940, 0.892],
-     [0.930, 0.938, 0.945, 0.943, 0.917, 0.873],
-     [0.922, 0.931, 0.940, 0.939, 0.914, 0.870],
-     [0.944, 0.952, 0.962, 0.962, 0.937, 0.890],
+     [0.958, 0.963, 0.966, 0.959, 0.932, 0.886],
+     [0.905, 0.916, 0.928, 0.930, 0.907, 0.866],
+     [0.894, 0.906, 0.920, 0.924, 0.903, 0.863],
+     [0.926, 0.936, 0.949, 0.951, 0.928, 0.884],
      [0.984, 0.991, 0.999, 0.997, 0.970, 0.922],
      [1.000, 1.006, 1.010, 1.006, 0.981, 0.933],
      [0.996, 1.001, 1.004, 1.000, 0.976, 0.930],
@@ -64,12 +64,12 @@ TOP = Table(
 NOSE = Table(    # the y of the front face, over z (rows) and x
     [0.05, 0.20, 0.35, 0.50, 0.62, 0.75],
     [0.0, 0.25, 0.50, 0.70, 0.85, 1.0, 1.1],
-    [[-2.315, -2.305, -2.270, -2.195, -2.085, -1.915, -1.765],
-     [-2.335, -2.325, -2.290, -2.213, -2.100, -1.930, -1.780],
-     [-2.335, -2.325, -2.288, -2.210, -2.096, -1.926, -1.776],
-     [-2.312, -2.302, -2.264, -2.186, -2.074, -1.908, -1.760],
-     [-2.255, -2.245, -2.208, -2.132, -2.024, -1.864, -1.722],
-     [-2.130, -2.120, -2.085, -2.012, -1.910, -1.762, -1.632]], even=True)
+    [[-2.315, -2.304, -2.265, -2.182, -2.060, -1.868, -1.690],
+     [-2.335, -2.324, -2.285, -2.200, -2.075, -1.883, -1.705],
+     [-2.335, -2.324, -2.283, -2.197, -2.071, -1.880, -1.702],
+     [-2.312, -2.301, -2.259, -2.173, -2.050, -1.864, -1.690],
+     [-2.255, -2.244, -2.203, -2.119, -2.000, -1.822, -1.656],
+     [-2.130, -2.119, -2.080, -2.000, -1.890, -1.726, -1.575]], even=True)
 
 TAIL = Table(    # the y of the rear face, over z and x
     [0.05, 0.20, 0.38, 0.52, 0.66, 0.80, 0.92],
@@ -146,18 +146,21 @@ class Form:
         z = z + 0.014 * step(np.abs(x), xb + 0.055, xb) * band(y, -2.0, -0.62, 0.32)
         return z
 
+    @staticmethod
+    def shoulder_k(x, y):
+        ks = _K_SHOULDER(y, np.zeros_like(y))
+        # over the nose the roll from the face to the bonnet is softer in the middle than at the lamps
+        ks = ks + 0.05 * step(y, -1.95, -2.25) * step(x, 0.75, 0.35)
+        # the tail's lip is crisp
+        return ks * (1 - 0.20 * step(y, 2.0, 2.2))
+
     def f(self, P):
         x, y, z = np.abs(P[..., 0]), P[..., 1], P[..., 2]
         fs = x - self.side(y, z)
         fn = NOSE(z, x) - y
         ft = y - TAIL(z, x)
         a = smax(smax(fs, fn, 0.16), ft, 0.10)
-        ks = _K_SHOULDER(y, np.zeros_like(y))
-        # over the nose the roll from the face to the bonnet is softer in the middle than at the lamps
-        ks = ks + 0.05 * step(y, -1.95, -2.25) * step(x, 0.75, 0.35)
-        # the tail's lip is crisp
-        ks = ks * (1 - 0.35 * step(y, 2.0, 2.2))
-        body = smax(a, z - self.top(x, y), ks)
+        body = smax(a, z - self.top(x, y), self.shoulder_k(x, y))
         if not self.cabin:
             return body + self.inset
         gx = x - GLASS_SIDE(y, z)
@@ -167,6 +170,12 @@ class Form:
         g = smax(g, y - 1.84, 0.12)
         ku = 0.030 + 0.170 * step(y, 0.72, 1.30)
         return smin(body, g, ku) + self.inset
+
+    def shoulder(self, P):
+        """Where a point lies across the blend between the side and the top: -1 at its top edge, 1 at its side edge"""
+        x, y, z = np.abs(P[..., 0]), P[..., 1], P[..., 2]
+        a = smax(smax(x - self.side(y, z), NOSE(z, x) - y, 0.16), y - TAIL(z, x), 0.10)
+        return (a - (z - self.top(x, y))) / self.shoulder_k(x, y)
 
     def grad(self, P, e=4e-4):
         G = np.empty_like(P)
@@ -314,32 +323,107 @@ def line(form, fam, keys, per=10):
     return land(form, fam, path(flat, per))
 
 
-def land(form, fam, q, coarse=26, fine=10):
+def land(form, fam, q):
     """Where the family's rays through the flat points q meet the surface"""
     q = np.asarray(q, float)
     out = np.empty((len(q), 3))
     for i in range(0, len(q), 60000):
         O, D = fam.rays(q[i:i + 60000])
-        t0, t1 = np.zeros(len(O)), np.full(len(O), np.nan)
-        found = np.zeros(len(O), bool)
-        for t in np.linspace(0.0, fam.reach, coarse + 1)[1:]:
-            todo = ~found
-            if not todo.any():
-                break
-            v = form.f(O[todo] + D[todo] * t)
-            k = np.nonzero(todo)[0]
-            hit = v > 0
-            t1[k[hit]] = t
-            found[k[hit]] = True
-            t0[k[~hit]] = t
-        if not found.all():
-            bad = O[~found][:4], q[i:i + 60000][~found][:4]
-            raise ValueError(f"{(~found).sum()} rays never leave the body, e.g. {bad}")
-        for _ in range(fine):
-            tm = 0.5 * (t0 + t1)
-            up = form.f(O + D * tm[:, None]) > 0
-            t1, t0 = np.where(up, tm, t1), np.where(up, t0, tm)
-        f0, f1 = form.f(O + D * t0[:, None]), form.f(O + D * t1[:, None])
-        tm = t0 + (t1 - t0) * np.clip(-f0 / np.maximum(f1 - f0, 1e-15), 0, 1)
-        out[i:i + 60000] = O + D * tm[:, None]
+        out[i:i + 60000] = O + D * walk_out(form, fam, O, D, q[i:i + 60000])[:, None]
     return out
+
+
+def walk_out(form, fam, O, D, q):
+    """How far along each ray the surface is. The function never climbs faster than about 1.8 per metre, so a step of
+    -f / 1.8 can't pass through the surface; once close, secant steps finish it"""
+    t = np.zeros(len(O))
+    f = form.f(O)
+    live = np.arange(len(O))
+    for _ in range(14):
+        live = live[(f[live] < -2e-3) & (t[live] < fam.reach)]
+        if len(live) == 0:
+            break
+        t[live] += np.minimum(-f[live] / 1.8, 0.12)
+        f[live] = form.f(O[live] + D[live] * t[live, None])
+    a, fa = t.copy(), f.copy()
+    b = a + np.maximum(-fa, 1e-5) * 1.1
+    fb = form.f(O + D * b[:, None])
+    for _ in range(5):
+        d = fb - fa
+        c = b - fb * (b - a) / np.where(np.abs(d) < 1e-14, 1e-14, d)
+        a, fa, b = b, fb, c
+        live = np.abs(b - a) > 1e-9
+        if not live.any():
+            break
+        fb = fb.copy()
+        fb[live] = form.f(O[live] + D[live] * b[live, None])
+        a, fa = np.where(live, a, b), np.where(live, fa, fb * 0 - 1e-12)
+    bad = np.nonzero(~(np.abs(form.f(O + D * b[:, None])) < 1e-6) | (b < 0) | (b > fam.reach + 0.05) | (np.abs(b - t) > 0.02))[0]
+    if len(bad):
+        b[bad] = search(form, fam, O[bad], D[bad], q[bad])
+    return b
+
+
+def search(form, fam, O, D, q, coarse=40, fine=22):
+    """The slow way, for rays that graze the surface: small steps, then halving"""
+    t0, t1 = np.zeros(len(O)), np.full(len(O), np.nan)
+    found = np.zeros(len(O), bool)
+    for t in np.linspace(0.0, fam.reach, coarse + 1)[1:]:
+        todo = np.nonzero(~found)[0]
+        if len(todo) == 0:
+            break
+        hit = form.f(O[todo] + D[todo] * t) > 0
+        t1[todo[hit]], found[todo[hit]] = t, True
+        t0[todo[~hit]] = t
+    if not found.all():
+        raise ValueError(f"{(~found).sum()} rays never leave the body, e.g. {O[~found][:4]}, {q[~found][:4]}")
+    for _ in range(fine):
+        tm = 0.5 * (t0 + t1)
+        up = form.f(O + D * tm[:, None]) > 0
+        t1, t0 = np.where(up, tm, t1), np.where(up, t0, tm)
+    return 0.5 * (t0 + t1)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Guides: rows of points along the form's quick turns, for the panels' meshes to follow (skin.panel)
+# ---------------------------------------------------------------------------------------------------------------------
+def shoulder_guide(form, fam, s0, s1, rows=(-1.0, -0.72, -0.48, -0.26, -0.06, 0.14, 0.34, 0.58, 0.85)):
+    """Rows along the shoulder between two stations of a rim family, the stations closer where the shoulder is crisper"""
+    def crest(s, r):
+        lo, hi = np.full(len(s), 0.02), np.full(len(s), 0.52)
+        for _ in range(18):
+            w = 0.5 * (lo + hi)
+            low = form.shoulder(land(form, fam, np.stack([s, w], 1))) > r        # still on the side's half
+            lo, hi = np.where(low, w, lo), np.where(low, hi, w)
+        return land(form, fam, np.stack([s, w], 1))
+
+    s = np.linspace(s0, s1, int(abs(s1 - s0) / 0.02) + 1)
+    P = crest(s, 0.0)
+    k = form.shoulder_k(np.abs(P[:, 0]), P[:, 1])
+    count = np.r_[0.0, np.cumsum(np.diff(s) / np.clip(0.45 * 0.5 * (k[1:] + k[:-1]), 0.008, 0.028))]
+    s = np.interp(np.linspace(0, count[-1], int(count[-1]) + 1), count, s)
+    out = []
+    for r in rows:
+        P = crest(s, r)
+        out.append(P[np.abs(form.shoulder(P) - r) < 0.02])
+    return np.concatenate(out)
+
+
+def shoulder_mask(form, y0, y1):
+    return lambda P: (np.abs(form.shoulder(P) + 0.075) < 1.02) & (P[:, 1] > y0) & (P[:, 1] < y1) & (P[:, 2] < 1.0)
+
+
+def arch_guide(form, end, radii, step_deg=2.4):
+    """Rings round a wheel opening, over its flare"""
+    c = ARCH[end]
+    yc, zc = (-WHEEL_Y if end == "F" else WHEEL_Y) + c["dy"], HUB_Z[end] + c["dz"]
+    out = []
+    for i, r in enumerate(radii):
+        a = np.radians(np.arange(-28, 208, step_deg) + (i % 2) * 0.0)
+        q = np.stack([yc + r * np.cos(a), zc + r * np.sin(a)], 1)
+        out.append(land(form, SIDEV, q[q[:, 1] > 0.10]))
+    return np.concatenate(out)
+
+
+def arch_mask(end, r0, r1):
+    return lambda P: (np.abs(P[:, 0]) > 0.80) & (arch_r(P[:, 1], P[:, 2], end) > r0) & (arch_r(P[:, 1], P[:, 2], end) < r1)

@@ -58,13 +58,13 @@ def build(P, L):
     radiator_exit(p)
     h = heat_loop()
     recess(p, TOPV, h, lambda q: np.full(len(q), 0.050), "liner_black", corner=0.018)
-    louvres(p, TOPV, h, 1, 6, 0.062, 0.022, CARBON, margin=0.030)
+    louvres(p, TOPV, h, 1, 6, 0.016, 0.022, CARBON, corner=0.018)
     P["bonnet_openings"] = p.both()
 
     p = Part("arch_louvres")
     a = arch_loop()
     recess(p, RIM, a, lambda q: np.full(len(q), 0.030), "liner_black", corner=0.012)
-    louvres(p, RIM, a, 0, 8, 0.074, 0.021, CARBON, margin=0.034)
+    louvres(p, RIM, a, 0, 8, 0.016, 0.021, CARBON, corner=0.012)
     P["arch_louvres"] = p.both()
 
     p = P["hatch"] = Part("roof_hatch")

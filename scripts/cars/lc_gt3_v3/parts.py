@@ -110,41 +110,66 @@ def lip(part, form, run, height, thick, material, lean=(0.0, 0.0, 0.0), root=0.0
     plate(part, [(0, -root), (s[-1], -root), (s[-1], top), (0, top)], embed, thick, material, h=h, corner=min(0.004, top * 0.4), edge_h=0.03, angle=9)
 
 
-def slat_rows(q, axis, n, margin):
-    """n even bands across a flat loop along coordinate `axis`: (position, lo, hi of the other coordinate)"""
-    lo, hi = q[:, axis].min() + margin, q[:, axis].max() - margin
-    out = []
-    for t in np.linspace(lo, hi, n):
-        r = np.roll(q, -1, 0)
-        a, b = q[:, axis] - t, r[:, axis] - t
-        hit = (a > 0) != (b > 0)
-        x = q[hit, 1 - axis] + (r[hit, 1 - axis] - q[hit, 1 - axis]) * (a[hit] / (a[hit] - b[hit]))
-        if len(x) >= 2:
-            out.append((t, x.min(), x.max()))
-    return out
+def across(q, axis, t):
+    """Where a flat loop starts and ends along the other coordinate, at `t` on coordinate `axis`; None outside it"""
+    r = np.roll(q, -1, 0)
+    a, b = q[:, axis] - t, r[:, axis] - t
+    hit = (a > 0) != (b > 0)
+    x = q[hit, 1 - axis] + (r[hit, 1 - axis] - q[hit, 1 - axis]) * (a[hit] / (a[hit] - b[hit]))
+    return (x.min(), x.max()) if len(x) >= 2 else None
 
 
-def louvres(part, fam, L, axis, n, chord, rise, material, margin=0.012, clear=0.003, thick=0.004, form=BASE, drop=0.004, bow=0.18):
-    """Louvre blades across an opening: each climbs `rise` over its `chord` (along coordinate `axis`), its rear edge just
-    under the panel's skin, so the slots between them open to the rear"""
-    q = flat_loop(fam, L)
-    for t, a, b in slat_rows(q, axis, n, margin):
-        a, b = a + clear, b - clear
-        if b - a < 0.02:
-            continue
-        w = b - a
+def louvres(part, fam, L, axis, n, overlap, rise, material, clear=0.0035, thick=0.0035, form=BASE, drop=0.0035, corner=0.02):
+    """n blades across an opening, stacked along coordinate `axis`. Each one climbs `rise` from its front edge, which is
+    tucked under the blade before it, to its rear edge just under the skin, so the slots between them open to the rear"""
+    q = flat_loop(fam, L, corner)
+    lo, hi = q[:, axis].min() + clear, q[:, axis].max() - clear
+    pitch = (hi - lo) / n
+    chord = pitch + overlap
+    for k in range(n):
+        rear = lo + pitch * (k + 1) - (0.0 if k < n - 1 else 0.002)
+        ts = np.linspace(rear - chord, rear, 7)
+        ends = [across(q, axis, float(np.clip(t, lo + 0.25 * pitch, hi - 0.12 * pitch))) for t in ts]
+        a = np.array([e[0] + clear for e in ends])
+        b = np.array([e[1] - clear for e in ends])
 
-        def embed(p, t=t, a=a):
+        def embed(p, ts=ts, a=a, b=b, rear=rear):
+            t = rear - chord + p[:, 1]
             f = np.empty((len(p), 2))
-            f[:, 1 - axis] = np.clip(a + p[:, 0], a, a + w)
-            f[:, axis] = t + (p[:, 1] - chord)
+            f[:, axis] = np.clip(t, lo - 0.02, hi)
+            u, A, B = p[:, 0], np.interp(t, ts, a), np.interp(t, ts, b)
+            f[:, 1 - axis] = A + (B - A) * np.clip(u, 0, 1)
             P = land(form, fam, f)
             N = form.normal(P)
-            u = np.clip(p[:, 1] / chord, -0.1, 1.1)
-            h = -rise * (1 - u) - bow * rise * 4 * u * (1 - u) * -0.5
-            return P + N * (h - drop)[:, None]
+            v = np.clip(p[:, 1] / chord, 0, 1)
+            return P - N * (drop + rise * (1 - v) ** 1.35)[:, None]
 
-        plate(part, [(0, 0), (w, 0), (w, chord), (0, chord)], embed, thick, material, h=0.06, edge_h=0.05, corner=0.004, round_n=2, angle=9)
+        w = float((b - a).mean())
+        plate(part, [(0, 0), (w, 0), (w, chord), (0, chord)], lambda p, e=embed, w=w: e(p / [w, 1.0]), thick, material, h=0.06, edge_h=0.04, corner=0.003, round_n=2, angle=9)
+    return part
+
+
+def shelves(part, fam, L, axis, n, depth, material, clear=0.0, thick=0.0042, form=BASE, proud=-0.0025, corner=0.02, tilt=0.0):
+    """n thin fins across an opening at even steps of coordinate `axis`, standing square to the skin from `proud` over it
+    (negative: under it) to `depth` below; `tilt` moves their inner edge along `axis`"""
+    q = flat_loop(fam, L, corner)
+    lo, hi = q[:, axis].min(), q[:, axis].max()
+    for k in range(n):
+        t = lo + (hi - lo) * (k + 1) / (n + 1)
+        a, b = across(q, axis, t)
+        a, b = a + clear, b - clear
+
+        def embed(p, t=t, a=a, b=b):
+            f = np.empty((len(p), 2))
+            f[:, axis] = t
+            f[:, 1 - axis] = np.clip(a + p[:, 0], a, b)
+            P = land(form, fam, f)
+            g = f.copy()
+            g[:, axis] += tilt * p[:, 1] / (depth + proud)
+            Q = land(form, fam, g)
+            return Q + form.normal(P) * (proud - p[:, 1])[:, None]
+        w = b - a
+        plate(part, [(0, 0), (w, 0), (w, depth + proud), (0, depth + proud)], embed, thick, material, h=0.06, edge_h=0.03, corner=0.002, round_n=2, angle=8)
     return part
 
 

@@ -12,9 +12,9 @@ import numpy as np
 import form as F
 from form import FRONTV, RIM, land, line
 from panels import BASE, BLACK, CARBON, PAINT, lamp_loop, oval
-from parts import duct, fin, flat_loop, grow, hexmesh
-from skin import Part, cap, grid, plate, tube, wall
-from smooth import curve, path, step, unit, round_corners
+from parts import across, duct, fin, flat_loop, grow, hexmesh, recess
+from skin import Part, grid, panel, plate, tube, wall
+from smooth import Spline, path, round_corners, step
 
 GRILLE = dict(a=0.560, b=0.082, z=0.432, p=3.2, q=2.4)
 
@@ -124,19 +124,20 @@ def corner(p):
 def lamp(p):
     """The lamp's housing: a dark bowl behind a flush lens, with the two light bars' carriers standing in it"""
     L = lamp_loop()
-    duct(p, RIM, L, (-0.10, 1.0, -0.12), 0.085, "lc_headlight_housing", taper=0.12, start=0.018, inset=0.003, corner=0.006,
-         back_material="lc_headlight_housing")
-    from skin import panel
+    recess(p, RIM, L, lambda q: np.full(len(q), 0.050), "lc_headlight_housing", corner=0.008, start=0.012, inset=0.003, h=0.025)
     panel(p, BASE, RIM, [L], "lc_headlight_lens", gap=0.0065, r=0.0014, flange=0.006, corner=0.008, sink=0.0012)
-    # two light bars, one above the other, running with the lamp's own sweep
-    for a, b, dz in ((0.10, 0.52, 0.0), (0.58, 0.93, 0.0)):
-        t = np.linspace(a, b, 22)
-        x = 0.475 + t * 0.435
-        z = np.interp(x, [0.455, 0.60, 0.74, 0.86, 0.95], [0.541, 0.5435, 0.561, 0.580, 0.600]) + 0.0045
-        c = land(BASE, RIM, RIM.flat(land(BASE, FRONTV, np.stack([np.minimum(x, 0.90), z], 1)))) + [-0.004, 0.022, -0.002]
-        r = 0.0062 * np.minimum(1, np.minimum(t - a, b - t) / 0.012 + 0.45)
-        tube(p, c, r, "lc_headlight_ring", segs=10)
-        tube(p, c + [0, 0.012, 0], 0.0115, "steel_dark", segs=10)
+    # two light bars standing in the bowl, on its middle line, each on a dark carrier
+    q = flat_loop(RIM, L)
+    for a, b in ((0.16, 0.56), (0.62, 0.93)):
+        t = np.linspace(a, b, 24)
+        s = q[:, 0].min() + t * np.ptp(q[:, 0])
+        ends = [across(q, 0, k) for k in s]
+        w = np.array([0.46 * hi + 0.54 * lo for lo, hi in ends])
+        S = land(BASE, RIM, np.stack([s, w], 1))
+        n = BASE.normal(S)
+        r = np.minimum(0.0058, 0.26 * np.array([hi - lo for lo, hi in ends])) * np.minimum(1, np.minimum(t - a, b - t) / 0.02 + 0.5)
+        tube(p, S - n * 0.022, r, "lc_headlight_ring", segs=10)
+        tube(p, S - n * 0.034, r * 1.9, "steel_dark", segs=10)
 
 
 def splitter():
@@ -170,32 +171,30 @@ def splitter():
     return p
 
 
-def dive_plane(p, keys, widths, up, outline, thick=0.0055):
-    """A dive plane: a curved blade whose root follows the corner of the nose. widths: along its length; up: how far its
-    outer edge curls up"""
-    root = line(BASE, RIM, keys, per=12)
-    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(root, axis=0), axis=1))]
-    N = BASE.normal(root)
-    N[:, 2] = 0
-    N = unit(N)
-    from smooth import Spline
-    kk = np.linspace(0, s[-1], 9)
-    cp, cn = Spline(kk, np.stack([np.interp(kk, s, root[:, i]) for i in range(3)], 1)), Spline(kk, np.stack([np.interp(kk, s, N[:, i]) for i in range(3)], 1))
+def dive_plane(p, root, tip, lift, thick=0.0055):
+    """A dive plane: a blade whose root follows the corner of the nose and whose edge is a line of its own, seen from
+    above (`tip`: x, y), curling up by `lift` over the root's height"""
+    R = line(BASE, RIM, root, per=12)
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=1))]
     total = s[-1]
+    k = np.linspace(0, total, 7)
+    r = Spline(k, np.stack([np.interp(k, s, R[:, i]) for i in range(3)], 1))
+    kt = np.linspace(0, total, len(tip))
+    e = Spline(kt, np.column_stack([np.array(tip), np.interp(kt, s, R[:, 2]) + np.array(lift)]))
+    wide = 0.09
 
     def embed(q):
-        t, u = q[:, 0] * total, q[:, 1]
-        w = np.interp(q[:, 0], np.linspace(0, 1, len(widths)), widths)
-        return cp(t) + unit(cn(t)) * (u * w - 0.012)[:, None] + np.stack([0 * u, 0 * u, up * np.maximum(u, 0) ** 2.4], 1)
-
-    # the outline is drawn in (length, width) shares; scale it so the plate's rounding is even
-    L = path(outline, per=8)
-    sc = np.array([total, max(widths)])
-    plate(p, L * sc, lambda q: embed(q / sc), thick, CARBON, h=0.05, corner=0.012, edge_h=0.022, angle=6)
+        t, u = np.clip(q[:, 0], -0.01, total + 0.01), q[:, 1] / wide
+        A, B = r(t), e(t)
+        P = A + (B - A) * u[:, None]
+        P[:, 2] = A[:, 2] + (B[:, 2] - A[:, 2]) * np.maximum(u, 0) ** 1.8 - 0.004 * np.sin(np.pi * np.clip(u, 0, 1))
+        return P
+    plate(p, path([(0.0, -0.022, "c"), (0.004, 0.55 * wide), (0.030, wide, "c"), (0.5 * total, wide), (total, wide, "c"), (total, -0.022, "c")], per=8), embed, thick, CARBON,
+          h=0.05, corner=0.010, edge_h=0.022, angle=6)
 
 
 def dive_planes(p):
-    dive_plane(p, [("front", 0.930, 0.205), ("side", -1.93, 0.232), ("side", -1.84, 0.272), ("side", -1.735, 0.336)], [0.030, 0.060, 0.085, 0.092], 0.020,
-               [(0.0, 0.0, "c"), (0.03, 0.55), (0.12, 0.93), (0.40, 1.0), (0.985, 1.0, "c"), (1.0, 0.0, "c")])
-    dive_plane(p, [("front", 0.950, 0.385), ("side", -1.90, 0.405), ("side", -1.82, 0.436), ("side", -1.735, 0.488)], [0.020, 0.042, 0.058, 0.062], 0.014,
-               [(0.0, 0.0, "c"), (0.04, 0.55), (0.14, 0.93), (0.42, 1.0), (0.985, 1.0, "c"), (1.0, 0.0, "c")])
+    dive_plane(p, [("front", 0.930, 0.196), ("side", -1.93, 0.226), ("side", -1.84, 0.268), ("side", -1.768, 0.314)],
+               [(0.952, -2.058), (0.996, -1.985), (1.016, -1.878), (1.0215, -1.772)], [0.000, 0.004, 0.012, 0.024])
+    dive_plane(p, [("front", 0.948, 0.372), ("side", -1.92, 0.392), ("side", -1.84, 0.420), ("side", -1.758, 0.462)],
+               [(0.966, -2.020), (1.000, -1.950), (1.016, -1.855), (1.0205, -1.762)], [0.000, 0.003, 0.009, 0.018])

@@ -257,10 +257,11 @@ def thin(L, h_min, angle=4.0):
 
 
 def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h=0.045, angle=7.0, edge_h=0.030,
-          corner=0.006, edge_material=None, sink=0.0, flat_edge=False, roll=2, edges=None, flange_out=0.0):
+          corner=0.006, edge_material=None, sink=0.0, roll=2, edges=None, guides=()):
     """A panel of `form` bounded by `loops`: 3D polylines on the surface, the first the outline, the rest holes. Each is
     held back by gap/2 and rolled over r into a flange. `edges` gives (gap, r, flange) per loop where they differ;
-    `sink` drops the whole panel below the surface (glass). Returns the finished rims (3D, normals) per loop"""
+    `sink` drops the whole panel below the surface (glass). `guides`: (points, mask) pairs, rows of points that follow a
+    feature of the form, and the region they look after by themselves. Returns the finished rims (3D, normals) per loop"""
     Q = []
     for i, L in enumerate(loops):
         L = np.asarray(L, float)
@@ -294,6 +295,14 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         dq *= np.minimum(1.0, 3 * (g / 2 + rr) / np.maximum(lim, 1e-12))
         held.append(q + dq)
     pts = lattice(land, form.normal, held, h=h, angle=angle)
+    if len(guides):
+        P = land(pts)
+        for _rows, mask in guides:
+            keep = ~mask(P)
+            pts, P = pts[keep], P[keep]
+        extra = fam.flat(np.concatenate([rows for rows, _mask in guides]))
+        extra = extra[inside(extra, held)]
+        pts = np.concatenate([pts, extra[loop_distance(extra, held) > 0.0035]])
     P2, T, back = fill(held, pts)
     V = land(P2)
     N = form.normal(V)
@@ -338,7 +347,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
             nors.append(o)
             rows[0], nors[0] = p, o
         if fl > 0:
-            rows.append(rows[-1] - n * fl + o * flange_out)
+            rows.append(rows[-1] - n * fl)
             nors.append(o)
         VV, NN = np.concatenate(rows), np.concatenate(nors)
         TT = np.concatenate([ring_faces(k * m, (k + 1) * m, m) for k in range(len(rows) - 1)])

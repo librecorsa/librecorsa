@@ -10,11 +10,11 @@ import math
 import numpy as np
 
 import form as F
-from form import REARV, RIMT, TOPV, land
-from panels import BASE, BLACK, CARBON, PAINT, bezel_flat
-from parts import fasteners, fin, flat_loop, grow, hexmesh, lip
+from form import REARV, TOPV, land
+from panels import BASE, BLACK, CARBON, bezel_flat
+from parts import fasteners, fin, flat_loop, grow, hexmesh
 from skin import Part, cap, grid, plate, tube, wall
-from smooth import Spline, path, polyline_resample, step, unit
+from smooth import path, step, unit
 
 BEZEL = (0.868, 0.150)
 
@@ -68,28 +68,28 @@ Y0, Y1 = 1.10, 2.345
 def ramp(x, y):
     """The height of the diffuser's roof"""
     t = np.clip((y - Y0) / (Y1 - Y0), 0, 1)
-    z = 0.068 + 0.235 * (t ** 1.55) * (1 - 0.10 * t ** 4)
+    z = 0.068 + 0.262 * (t ** 1.55) * (1 - 0.10 * t ** 4)
     return z + 0.014 * step(np.abs(x), 0.55, 0.80) * step(y, 1.95, 2.35) - 0.012 * step(np.abs(x), 0.28, 0.0) * step(y, 1.5, 2.2)
 
 
 def diffuser():
     p = Part("diffuser")
-    half = path([(0.0, Y0), (0.640, Y0, "c"), (0.648, 1.60), (0.655, 1.735, "c"), (0.76, 1.765), (0.900, 1.790, "c"), (0.905, 2.00), (0.885, 2.190, "c"), (0.80, 2.265),
+    half = path([(0.0, Y0), (0.640, Y0, "c"), (0.648, 1.60), (0.655, 1.735, "c"), (0.76, 1.765), (0.897, 1.790, "c"), (0.894, 2.00), (0.876, 2.200, "c"), (0.80, 2.265),
                  (0.60, 2.325), (0.30, 2.342), (0.0, 2.345)], per=7)
     loop = np.concatenate([half, (half[::-1] * [-1, 1])[1:-1]])
     plate(p, loop, lambda q: np.stack([q[:, 0], q[:, 1], ramp(q[:, 0], q[:, 1]) + 0.004], 1), 0.008, CARBON, h=0.09, corner=0.014, angle=7)
     q = Part("tmp")
-    # strakes: they start one after another and lean out with the flow
-    for x, y0, low, out in ((0.125, 1.62, 0.088, 0.02), (0.315, 1.52, 0.080, 0.06), (0.500, 1.46, 0.076, 0.10), (0.672, 1.76, 0.078, 0.08)):
-        y = np.linspace(y0, 2.325, 14)
-        bend = lambda yy, zz, out=out, y0=y0: out * step(yy, y0, 2.6) * 1.6
+    # strakes: they start one after another and turn out with the flow
+    for x, y0, out in ((0.125, 1.62, 0.02), (0.315, 1.52, 0.05), (0.500, 1.46, 0.08), (0.690, 1.77, 0.05)):
+        y = np.linspace(y0, 2.336, 14)
+        bend = lambda yy, zz, out=out, y0=y0: out * ((np.maximum(yy - y0, 0)) / (2.34 - y0)) ** 2
         top = np.stack([y, ramp(x + bend(y, 0), y) + 0.002], 1)
-        foot = path([(2.352, float(ramp(np.array(x), np.array(2.345))) - 0.030), (2.368, 0.215), (2.350, 0.150, "c"), (2.20, 0.112), (1.95, low + 0.006), (y0 + 0.10, low)], per=5)
-        fin(q, np.concatenate([top, foot]), x, 0.0060, CARBON, bend=bend, corner=0.010)
-    # the end fences
-    fence = path([(1.782, 0.095, "c"), (1.792, 0.215), (1.90, 0.262), (2.03, 0.302), (2.140, 0.372, "c"), (2.215, 0.360), (2.262, 0.290), (2.268, 0.200), (2.225, 0.135, "c"),
-                  (2.05, 0.102)], per=6)
-    fin(q, fence, 0.905, 0.0065, CARBON, bend=lambda y, z: -0.030 * step(y, 1.95, 2.30) + 0.35 * np.maximum(z - 0.27, 0) ** 1.2 * step(y, 1.95, 2.15), corner=0.014)
+        end = float(top[-1, 1])
+        foot = path([(2.336, end, "c"), (2.340, 0.5 * end + 0.06), (2.326, 0.108, "c"), (2.10, 0.088), (1.90, 0.080), (y0 + 0.07, 0.076, "c")], per=5)
+        fin(q, np.concatenate([top[:-1], foot]), x, 0.0060, CARBON, bend=bend, corner=0.016)
+    # the end fences: they carry the car's side on down behind the wheel
+    fence = path([(1.785, 0.090, "c"), (1.785, 0.215, "c"), (1.95, 0.248), (2.10, 0.296), (2.225, 0.352, "c"), (2.282, 0.346, "c"), (2.270, 0.23), (2.240, 0.112, "c"), (2.05, 0.096)], per=6)
+    fin(q, fence, 0.905, 0.0065, CARBON, bend=lambda y, z: -0.034 * step(y, 1.90, 2.32) + 0.10 * np.maximum(z - 0.26, 0), corner=0.012)
     # two stays to the body
     for x in (0.42,):
         a = land(BASE, REARV, np.array([[x, 0.385]]))[0]
@@ -172,9 +172,8 @@ def wing():
 
 
 def end_plate(p):
-    outline = path([(2.020, 1.150, "c"), (2.10, 1.188), (2.25, 1.212), (2.425, 1.222, "c"), (2.440, 1.12), (2.405, 1.020, "c"), (2.330, 1.000), (2.265, 0.985, "c"),
-                    (2.215, 1.030), (2.12, 1.062), (2.030, 1.078, "c")], per=7)
-    fin(p, outline, HALF + 0.004, 0.0080, CARBON, bend=lambda y, z: 0.010 * step(z, 1.09, 0.99), corner=0.014)
+    outline = path([(2.030, 1.066, "c"), (2.022, 1.168, "c"), (2.22, 1.203), (2.428, 1.218, "c"), (2.432, 1.10), (2.402, 0.982, "c"), (2.300, 0.968, "c"), (2.16, 1.022)], per=7)
+    fin(p, outline, HALF + 0.004, 0.0080, CARBON, bend=lambda y, z: 0.012 * step(z, 1.09, 0.97), corner=0.018)
     # the bolts that hold the plane
     for s in (0.22, 0.68):
         c = place(HALF, np.array([[s, -0.055]]))[0]
@@ -197,16 +196,15 @@ def neck(p):
     slot = path([(1.858, 0.965), (1.862, 1.035), (1.900, 1.100), (1.885, 1.108), (1.835, 1.040), (1.825, 0.970)], per=5, closed=True)
     fin(p, loop, NECK_X, 0.0085, CARBON, corner=0.006, holes=[slot])
     # its foot on the deck
-    y = np.linspace(1.672, 1.958, 12)
-    for s in (1, -1):
-        a = land(BASE, TOPV, np.stack([np.full(12, NECK_X + s * 0.030), y], 1))
-        b = land(BASE, TOPV, np.stack([np.full(12, NECK_X + s * 0.0043), y], 1))
-        n = BASE.normal(a)
-        G = np.stack([a + n * 0.0005, a + n * 0.0035, a * 0.72 + b * 0.28 + n * 0.0042, b + n * 0.0065, b + n * 0.016])
-        grid(p, G, "steel_dark", out=np.array([s * 0.6, 0, 1.0]))
-    F_ = np.array([[NECK_X + s * 0.021, yy] for s in (1, -1) for yy in (1.70, 1.79, 1.88, 1.935)])
+    foot = [(-0.028, 1.668), (0.028, 1.668), (0.028, 1.962), (-0.028, 1.962)]
+
+    def on_deck(q):
+        S = land(BASE, TOPV, q + [NECK_X, 0])
+        return S + BASE.normal(S) * 0.0028
+    plate(p, foot, on_deck, 0.0060, "steel_dark", r=0.0018, h=0.08, corner=0.016, angle=8, bottom=False)
+    F_ = np.array([[NECK_X + s * 0.0165, yy] for s in (1, -1) for yy in (1.695, 1.780, 1.865, 1.940)])
     S = land(BASE, TOPV, F_)
-    fasteners(p, type("Flat", (), {"normal": staticmethod(BASE.normal)}), S + BASE.normal(S) * 0.0036, r=0.0055, segs=10)
+    fasteners(p, BASE, S + BASE.normal(S) * 0.0058, r=0.0050, segs=10)
     # where the plane's angle is set: a row of holes with one bolt in it
     for y_, z_, m in ((2.150, 1.171, "alloy_bare"), (2.265, 1.166, "alloy_bare"), (2.285, 1.174, BLACK), (2.245, 1.160, BLACK)):
         for s in (1, -1):

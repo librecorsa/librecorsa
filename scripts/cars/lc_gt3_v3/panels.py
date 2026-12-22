@@ -10,8 +10,8 @@ import numpy as np
 
 import form as F
 from form import RIM, RIMT, ARC, TOPV, SIDEV, line, land
-from skin import Part, panel, wall, cap, grid, tube, ring_faces
-from smooth import polyline_resample, path, unit
+from skin import Part, densify, panel, thin
+from smooth import area2, inside, loop_distance, unit
 
 BASE, DOOR = F.Form(), F.Form(door=True)
 GAP = 0.0040           # between two panels
@@ -87,18 +87,18 @@ def shut_lines():
     L["rear_side"] = line(B, TOPV, [("top", 0.475, 1.010), ("top", 0.512, 1.20), ("top", 0.522, 1.42), ("top", 0.505, 1.60)])
     L["rear_foot"] = line(B, TOPV, [("top", 0, 1.640), ("top", 0.28, 1.632), ("top", 0.505, 1.60)])
     # the side glass's opening: its top edge from the front tip to the rear one, its bottom edge
-    L["dlo_top"] = line(B, ARC, [("side", -0.345, 0.874), ("side", -0.20, 0.948), ("side", -0.05, 1.024), ("side", 0.10, 1.080), ("side", 0.30, 1.113),
+    L["dlo_top"] = line(B, ARC, [("side", -0.318, 0.868), ("side", -0.302, 0.887), ("side", -0.262, 0.914), ("side", -0.20, 0.947), ("side", -0.05, 1.024), ("side", 0.10, 1.080), ("side", 0.30, 1.113),
                                  ("side", 0.50, 1.117), ("side", 0.70, 1.094), ("side", 0.90, 1.036), ("side", 1.09, 0.945)])
-    L["dlo_foot"] = line(B, ARC, [("side", -0.345, 0.874), ("side", -0.10, 0.873), ("side", 0.20, 0.879), ("side", 0.50, 0.888), ("side", 0.80, 0.903),
+    L["dlo_foot"] = line(B, ARC, [("side", -0.318, 0.868), ("side", -0.22, 0.869), ("side", -0.10, 0.873), ("side", 0.20, 0.879), ("side", 0.50, 0.888), ("side", 0.80, 0.903),
                                   ("side", 1.09, 0.945)])
     # from the cowl to the screen's lower corner, and over the A-pillar's foot to the side glass's tip
     L["cowl_corner"] = line(B, RIM, [("top", 0.672, -0.515), ("top", 0.695, -0.44), ("top", 0.705, -0.362)])
-    L["pillar_foot"] = line(B, ARC, [("top", 0.705, -0.362), ("top", 0.748, -0.352), ("side", -0.345, 0.874)])
+    L["pillar_foot"] = line(B, ARC, [("top", 0.705, -0.362), ("top", 0.750, -0.350), ("side", -0.318, 0.868)])
     # nose clip to front wing: from the bonnet's corner over the lamp to the wheel arch
     L["clip"] = line(B, RIM, [("top", 0.585, -2.035), ("top", 0.70, -1.978), ("top", 0.80, -1.915), ("top", 0.885, -1.845),
                               ("side", -1.765, 0.630), ("side", -1.717, 0.565), ("side", *arch_point("F", 0.50, True))])
     # doors
-    L["door_front"] = line(B, RIM, [("side", -0.345, 0.874), ("side", -0.375, 0.815), ("side", -0.425, 0.74), ("side", -0.462, 0.655)])
+    L["door_front"] = line(B, RIM, [("side", -0.318, 0.868), ("side", -0.362, 0.812), ("side", -0.425, 0.74), ("side", -0.462, 0.655)])
     L["door_front_low"] = line(DOOR, RIM, [("side", -0.462, 0.655), ("side", -0.478, 0.52), ("side", -0.468, 0.34), ("side", -0.440, SILL_Z)])
     rear_top = split_at(L["dlo_foot"], 0.585)[0][-1]
     L["door_rear"] = line(B, RIM, [("side", rear_top[1], rear_top[2]), ("side", 0.618, 0.80), ("side", 0.642, 0.64), ("side", 0.625, 0.45),
@@ -175,15 +175,39 @@ def whole(half):
     return np.concatenate([half, (half[::-1] * [-1, 1, 1])[1:-1]])
 
 
+def guides(only=None):
+    """The rows of points each panel follows over the shoulders and round the wheel openings"""
+    G = {}
+    fl = np.array([-1, 1, 1])
+    B = BASE
+    want = lambda *names: only is None or any(n in only for n in names)
+    front_r, rear_r = (0.4085, 0.4125, 0.4175, 0.4220, 0.4265, 0.4315, 0.4370, 0.4420), (0.4200, 0.4245, 0.4300, 0.4350, 0.4400, 0.4445, 0.4500, 0.4555)
+    if want("wing", "nose"):
+        r = F.arch_guide(B, "F", front_r)
+        m = F.arch_mask("F", front_r[0] - 0.004, front_r[-1] + 0.006)
+        G["nose"] = [(np.concatenate([r, r * fl]), m)]
+        sh = F.shoulder_guide(B, RIM, float(RIM.flat(np.array([[0.9, -1.88, 0.62]]))[0, 0]), float(RIM.flat(np.array([[0.9, -0.30, 0.8]]))[0, 0]))
+        G["wing"] = [(r, m), (sh, F.shoulder_mask(B, -1.90, -0.29))]
+    if want("quarter", "tail"):
+        r = F.arch_guide(B, "R", rear_r)
+        m = F.arch_mask("R", rear_r[0] - 0.004, rear_r[-1] + 0.006)
+        G["tail"] = [(np.concatenate([r, r * fl]), m)]
+        a = float(RIM.flat(np.array([[0.9, 0.62, 0.8]]))[0, 0])
+        sh = F.shoulder_guide(B, RIM, a, RIM.TOTAL - 0.05)
+        G["quarter"] = [(r, m), (sh, F.shoulder_mask(B, 0.61, 2.5))]
+    return G
+
+
 def build_panels(L, H, only=None):
     """Every body panel as a dict of Parts. H: the holes cut in them (loops on the surface) and those holes' edges, from
     the modules that fill them. `only`: just the panels named"""
-    P = {}
+    P, G = {}, guides(only)
 
     def cut(name, title, form, fam, loop, material, corner, flange, r=0.0025, **kw):
         if only is None or name in only:
             p = P[name] = Part(title)
-            panel(p, form, fam, [loop] + H.get(name, []), material, corner=corner, edges=[(GAP, r, flange)] + H.get(name + "_edges", []), **kw)
+            panel(p, form, fam, [loop] + H.get(name, []), material, corner=corner, edges=[(GAP, r, flange)] + H.get(name + "_edges", []),
+                  guides=G.get(name, ()), **kw)
 
     B, D = BASE, DOOR
     foot, rside = split_at(L["dlo_foot"], 0.585), split_at(L["rear_side"], 1.44)
@@ -203,7 +227,7 @@ def build_panels(L, H, only=None):
 
     b0, b1 = arch_angle("F", 0.468, False), arch_angle("F", 0.50, True)
     loop = chain(L["clip"][::-1], L["bonnet_side"], L["cowl_corner"], L["pillar_foot"], L["door_front"], L["wing_trail"], arch_run("F", b0, b1, 80))
-    cut("wing", "front_wing", B, RIM, loop, PAINT, 0.012, 0.022, r=0.0028)
+    cut("wing", "front_wing", B, RIM, loop, PAINT, 0.007, 0.022, r=0.0028)
 
     # the skin under the wing's trailing edge, behind the wheel
     loop = line(D, RIM, [("side", -0.462, 0.655, "c"), ("side", -0.60, 0.648), ("side", -0.78, 0.625), ("side", -0.94, 0.590, "c"), ("side", -0.965, 0.40),
@@ -221,7 +245,7 @@ def build_panels(L, H, only=None):
     cut("quarter", "rear_quarter", B, RIM, loop, PAINT, 0.012, 0.022, r=0.0028)
 
     half = chain_open(L["screen_top"], L["screen_side"][::-1], L["pillar_foot"], L["dlo_top"], L["pillar_rear"], rside[0][::-1], L["rear_top"][::-1])
-    cut("roof", "roof", B, ARC, whole(half), PAINT, 0.012, 0.014)
+    cut("roof", "roof", B, ARC, whole(half), PAINT, 0.007, 0.014)
 
     top_run = bez[np.arange(k, n // 4 - 1, -1)] if k > n // 4 else bez[np.arange(k, n // 4 + 1)]
     cut("deck", "deck", B, RIMT, whole(chain_open(L["rear_foot"], L["deck_side"], top_run)), PAINT, 0.012, 0.014)
@@ -251,17 +275,16 @@ def chain_open(*runs):
 
 
 def shrink(form, fam, L, d):
-    from smooth import area2
+    """A loop drawn in by d all round; where it is too narrow for that the ends pull back"""
     q = fam.flat(np.asarray(L, float))
-    keep = np.linalg.norm(q - np.roll(q, 1, 0), axis=1) > 1e-6
-    q = q[keep]
+    q = q[np.linalg.norm(q - np.roll(q, 1, 0), axis=1) > 1e-6]
     if area2(q) < 0:
         q = q[::-1]
-    from skin import densify
-    from smooth import round_corners
-    q = densify(round_corners(q, 2.2 * abs(d) + 0.004, n=6), 0.02)
+    q = densify(q, 0.006)
     t = unit(np.roll(q, -1, 0) - np.roll(q, 1, 0))
-    return land(form, fam, q - np.stack([t[:, 1], -t[:, 0]], 1) * d)
+    r = q - np.stack([t[:, 1], -t[:, 0]], 1) * d
+    r = r[inside(r, [q]) & (loop_distance(r, [q]) > 0.985 * d)]
+    return land(form, fam, thin(r, 0.012))
 
 
 def glazing(P, L):
