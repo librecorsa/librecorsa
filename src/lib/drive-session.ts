@@ -151,7 +151,7 @@ import { ImmobileCarDetector, RECOVERY_EVENT, type ImmobileState, type RecoveryA
 import { RetireConfirm, TowToPit, towPlan } from "@/lib/sim/car-recovery";
 import { followedCarOvertakingRules } from "@/lib/sim/replay-focus-rules";
 import { damageStatusOf, PlayerDamageFeed, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M, repairPlayerDamage } from "@/lib/sim/player-damage";
-import { CoolDown } from "@/lib/sim/cool-down";
+import { COOL_DOWN_CAP_MS, CoolDown } from "@/lib/sim/cool-down";
 import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
@@ -2433,6 +2433,15 @@ export class DriveSession {
     const playerPitLane = () => (v4Reads() ? v4PitLane.pitLane : physics.telemetry.pitLane);
     /** The driven car's place on the lap, as the pit stop reads it (in the lane, the lane's): V4's while it draws the car */
     const playerPitS = (): number => (v4Reads() ? v4PitLane.lapS : physics.sMeters);
+    /**
+     * What puts V4's own driver in the player's car (the Autopilot key, the cool-down after the flag): the race's link to
+     * V4, or one of its own where no race has one
+     */
+    let v4DriverLink: V4FieldLink | null = null;
+    const v4PlayerDriver = (): V4FieldLink => {
+      if (v4DriverLink === null || v4DriverLink.over) v4DriverLink = new V4FieldLink(() => v4Play, track);
+      return v4DriverLink;
+    };
     /** The driven car's place on the lap: V4's (its pose projected on the circuit) while V4 drives it, else the TS car's */
     const playerLapS = (): number => (v4Reads() ? v4OnLap.s : physics.sMeters);
     /**
@@ -2735,6 +2744,7 @@ export class DriveSession {
       const base = (car as { twin?: SimulatorCar }).twin ?? car;
       if (!(base instanceof F12026CarSim)) return null;
       const link = new V4FieldLink(() => v4Play, track);
+      v4DriverLink = link;
       const drivers = driversNow(raceSetupNow().opponents);
       const cars = drivers.map((_, i) => V4FieldCar.of(base, i + 1, link));
       // The player's place is V4's car 0; the car the player drives goes where the field puts it, and V4's car with it
@@ -9114,6 +9124,13 @@ export class DriveSession {
             v4CarTel ? v4CarTel.gear !== 0 : false
           );
           v4Play.frame(v4Inputs, dtSeconds, nowMs);
+          // The autopilot, and the cool-down with it, is V4's driver (nothing is asked of V4 until one is first wanted)
+          if (physics.aiAutopilot || v4DriverLink !== null) {
+            v4PlayerDriver().drivePlayer(
+              physics.aiAutopilot ? { vehicle: vehicleNow, line: physics.racingLineId ?? "f1", coolDownCapMs: coolDown.active ? COOL_DOWN_CAP_MS : null } : null,
+              v4Play.stats.spawns
+            );
+          }
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car
         heldContacts.release(physics);
