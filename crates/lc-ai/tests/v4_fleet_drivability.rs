@@ -3,8 +3,7 @@
 //! 80 and 180 km/h and a stamp on the brakes through the player's driver layer (TC 3, TC2 4, ABS 3, the keyboard's
 //! steering assist), the same run twice giving the same digest; and on the cars most prone to it, the throttle at
 //! which the raw car, no aids, spins out of a half-lock 80 km/h corner on V4 against V3's. The held turn is also run
-//! on V3, and V4 may slide no further and must straighten up as well. Two cars' 180 km/h turns are held to ceilings at
-//! today's numbers instead ([`LIMIT_GAPS`]).
+//! on V3, and V4 may slide no further and must straighten up as well.
 //!
 //! The cars are the fleet the generator exported (`$LC_SIM_ORACLE_DIR/fleet`, else `target/lc-sim-oracle/fleet`, as
 //! `lc-sim`'s `v4_multiclass_calibration` reads them), registered on the world through `register_car_config_json`.
@@ -45,13 +44,6 @@ const CODE: u32 = 60;
 const SEMI_PRO: &str = r#"{"enabled": true, "tc_level": 3, "tc2_level": 4, "abs_level": 3}"#;
 /// The cars whose raw power-on limit is held to V3's.
 const POWER_ON_CARS: [&str; 9] = ["lc26", "lc25", "amg-gt3", "lc-lmdh", "audi-r8-hit", "mtr-496r", "vanwall-680", "cat04", "chaparral-2d-67"];
-
-/// The held 180 km/h turn past the limit, where V4 slides further than V3 and does not straighten up: `(car, β ceiling)`.
-/// With V4's tyre on the compound's own stiffness (it was 1.3 to 1.9 times stiffer at small slip, which held these two),
-/// both run their tyres well past the peak here, where V4's own suspension and tread heat leave the inner rear a few
-/// per cent less load and grip than V3's: porsche-934-rsr β 0.233 against V3's 0.168 (at its Group 4 1195 kg, on V4's
-/// unset keyboard self-steer of 0.7), chaparral-2d-67 0.400 against 0.308 (V3 does not straighten that one up either). Held to turning the right way, staying finite and these ceilings.
-const LIMIT_GAPS: [(&str, f64); 2] = [("porsche-934-rsr", 0.27), ("chaparral-2d-67", 0.42)];
 
 /// How long the scenarios run: release in full, debug shorter.
 struct Budget {
@@ -323,10 +315,6 @@ fn every_car_turns_right_on_a_held_key_and_recovers() {
             );
             // Right is − yaw about +y
             check!(fails, v4.yaw_mean < -0.05, "{id} {kmh}: mean yaw {} on a right turn", v4.yaw_mean);
-            if let Some(&(_, ceiling)) = LIMIT_GAPS.iter().find(|g| g.0 == id && kmh > 100.0) {
-                check!(fails, v4.beta_max <= ceiling, "{id} {kmh}: slid to β {}, past its ceiling {ceiling} (V3 {})", v4.beta_max, v3.beta_max);
-                continue;
-            }
             // No spin, and no more slide than V3's on the same run
             check!(fails, v4.beta_max < 0.35, "{id} {kmh}: spun (β {})", v4.beta_max);
             check!(fails, v4.beta_max <= v3.beta_max.max(0.1) + 0.05, "{id} {kmh}: slid to β {} where V3 reached {}", v4.beta_max, v3.beta_max);
