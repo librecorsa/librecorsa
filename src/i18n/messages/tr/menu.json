@@ -98,7 +98,7 @@
     "supportModdersBody": "Pistler ve araçlar onların emeği. Emeği Geçenler bölümü her birinin oyuna nasıl dahil edildiğini söylüyor: yapımcısının izniyle, yayımlandığı lisansla ya da belirtilmiş bir lisans olmadan. Beğendiğin bir iş varsa yapımcısına doğrudan teşekkür edebilirsin.",
     "moreWorks": "{works} ve {count} tane daha",
     "physicsTitle": "Fizik ve dinamikler",
-    "physicsBody": "500 Hz 6-DOF katı gövde çözücüsü, 9 düğümlü ısıl dinamikli Pacejka Magic Formula ve normalize kayma lastik modelleri, aktif aerodinamik ve hibrit ERS.",
+    "physicsBody": "Rust ile yazılmış 500 Hz 6-DOF katı gövde fiziği: fırça lastik modeli, lastik sıcaklığı ve aşınması, aktif aerodinamik ve hibrit ERS.",
     "graphicsTitle": "Grafikler ve ses",
     "graphicsBody": "GPU lastik deformasyonlu WebGL2 PBR işleme, şafaktan geceye günün saatleri, ıslak ve kuruyan pistlerle yağmur, gece yarışları için farlar ve pist lambaları ile çok katmanlı Web Audio sentezi.",
     "hudTitle": "HUD düzenleri",

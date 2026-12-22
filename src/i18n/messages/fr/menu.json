@@ -98,7 +98,7 @@
     "supportModdersBody": "Les circuits et les voitures sont leur travail. Les crédits indiquent comment chacun est inclus : avec l’autorisation de son auteur, sous la licence avec laquelle il a été publié, ou sans licence indiquée. Si l’un d’eux vous plaît, vous pouvez remercier directement son auteur.",
     "moreWorks": "{works} et {count} de plus",
     "physicsTitle": "Physique et dynamique",
-    "physicsBody": "Solveur de corps rigides 6-DOF à 500 Hz, modèles de pneus Pacejka Magic Formula et à glissement normalisé avec dynamique thermique à 9 nœuds, aérodynamique active et ERS hybride.",
+    "physicsBody": "Physique de corps rigide 6-DOF à 500 Hz écrite en Rust, avec un modèle de pneu à brosse, température et usure des pneus, aérodynamique active et ERS hybride.",
     "graphicsTitle": "Graphismes et audio",
     "graphicsBody": "Rendu WebGL2 PBR avec déformation des pneus sur GPU, heures de la journée de l’aube à la nuit, pluie avec pistes mouillées puis séchantes, phares et lampadaires de circuit pour les courses de nuit, et synthèse Web Audio multicouche.",
     "hudTitle": "Dispositions du HUD",

@@ -1,5 +1,41 @@
 [
   {
+    "date": "2026-12-22",
+    "title": "New physics for every car, lap times start again, new cars and circuits, a better picture, faster loading, a redesigned interface and Japanese",
+    "items": [
+      "LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI cars now run on it. The old physics is gone.",
+      "All lap times start again: the online leaderboards, your personal bests and this week's challenge. The cars drive differently, so old times can't be compared. The new boards are Physics V4, and the V1, V2 and V3 boards are still there to read in each board's version picker.",
+      "In your first laps you will notice that tyres heat up and wear in full, and that a hard lock-up leaves a flat spot that stays until you change tyres, which in a race means a pit stop. A setup you saved is still there but may need another look.",
+      "If a car feels too hard to drive, turn ABS and TC up: in Settings, under Driving, set the assist level to Intermediate or Beginner. The driving aids are now the way to make a car easier, because the realism levels are gone.",
+      "I checked the new physics against real telemetry and published figures (weights, power, top speeds and pole laps) for the cars that have them. It will still have faults: please report the ones you find.",
+      "With ABS off, or in a car without it, a controller now warns you in the brake trigger before a wheel locks and pulses when it does (without trigger motors, in the small motor). Each car also gets a brake curve fitted to its brakes (Brake curve, set to Car, in the controller's advanced settings). On a Mac, an Xbox controller only vibrates over Bluetooth.",
+      "Added Lusail International Circuit in Qatar (5.36 km) by chilenaoexiste and Lucho (LFT), used with permission. It opens at night, lit by its floodlight masts.",
+      "Added the Korea International Circuit in Yeongam by chilenaoexiste and macci dESIGN, used with permission, in three layouts: Grand Prix (5.62 km), National (3.08 km) and Short Grand Prix (3.32 km).",
+      "Added Hokkaido SpeedWorld, a fictional circuit designed by Browners055 and built by chilenaoexiste, used with permission, in three layouts: Grand Prix (5.47 km), East (2.91 km) and West (2.54 km).",
+      "Added the McLaren MP4-13 (1998, 3.0 L V10, grooved tyres, no ABS or traction control, five liveries) by Virtua Simulazioni, used with permission: physics by David Dominguez, physics testing and web content by Eduard Mallorquí, sound by NeverKrash, 3D by Andrea Isgro and Jormapaappa1235, 2D by SimonTek, Rickne and Niels Tieman, textures by Garry Vale, community by Joel Rautavaraa and expert advice by Filippo Tocco.",
+      "Added the Formula Renault 3.5 2014 (3.4 L V8, paddle shift, no ABS or traction control, three downforce packages, 16 liveries) by Virtua Simulazioni, used with permission: physics by David Dominguez, physics testing by Eduard Mallorquí, sound by NeverKrash, 3D by Yagami93 and Jormapaappa12355, 2D by Rickne and Simontek27 with Juandi Sanchez, btk150 and DOC, textures by Garry Vale, community by Jrv01 and expert advice by Filippo94.",
+      "Added the Global Mazda MX-5 Cup (2.0 L four, 16 liveries) by PedroW.C, used with permission, to the GT class.",
+      "Added the Euro NASCAR (V8, four-speed manual, no driver aids, 16 liveries on Camaro, Mustang, FJ 2020 and Shadow DNM8 bodies) by Pessio Garage, used with permission, to the Stock Car class.",
+      "Added the Legends Car '34 coupe (no driver aids, 78 liveries) to the Stock Car class, used with its authors' permission: rework, physics and data by David125_ITA on the original physics by Juise (Juha Mikkola) and Eero Forsblom, 3D model and textures by dauntless, engine sounds by Venom34, and liveries by Shadow118, roq, dauntless, Huuhkaja, Pasi Kovanen and Nrde.",
+      "Most of the new cars and circuits join the open races from 11 January 2027, several get weekly challenge weeks from March 2027, and several are in career mode.",
+      "Added the Manthey EMA \"Grello\" livery (2023 #911) by ozim06 to the Porsche 911 RSR.",
+      "Added two Verstappen Racing liveries to the Mercedes-AMG GT3 Evo, #03 Daytona (now its default) by overwu after Road Rhym's design and #3 24HN by Simon Getz, with whole number plates and the wing logo on the wing.",
+      "New driver hands in the cockpit: in most cars, gloved hands and arms now hold that car's own steering wheel and work the shift paddles where it has them (Driver hands, under Display).",
+      "Added a Telemetry HUD layout with tyre, car, hybrid, driver aid and lap readings along the edges of the screen.",
+      "Loading: a return visit should rarely download the car and circuit again, large models no longer crawl in, a first run shows the controls setup as soon as the car is in, and Ultra no longer sits idle for four seconds at the end of its loading.",
+      "Picture: haze on the horizon and a glow round the sun, warmer golden hour, brighter rain by day, a grey sky behind overcast cloud, smoother volumetric clouds, a shadow under every car even on Low, better lit tree crowns, and headlights that no longer burn barriers and the wet road white. The white grains on car paint are gone.",
+      "Redesigned the home page, the title menu, Settings (now with a search box), the circuit and car browsers and the race notices on the HUD.",
+      "Added Japanese.",
+      "New on librecorsa.org: a page for each car and circuit, short guides on controls, force feedback wheels, frame rate and the 2026 F1 rules, and a page on telling the official site from copies. There is now an official Discord as well.",
+      "On a steering wheel, the brake pedal's default curve is now 1.5 instead of 2.4, so there is more pedal travel to hold it just short of locking. A curve you set yourself is kept.",
+      "Racing: race control no longer counts passing a pitting, retired or spun car as an illegal overtake, AI drivers no longer overtake under the Virtual Safety Car, except to take back a place you owe them, pulling out to overtake online no longer turns cars into ghosts by mistake, and a race with Fuel use on now says on the grid whether it burns fuel, and why not if it doesn't.",
+      "Fixed the game sometimes running several times too fast (#590, #609), browser page translation stopping the game mid-race (#336, #349) and a white panel on the Mercedes-AMG GT3 Evo with mirrors off (#535). Force feedback on Thrustmaster T150 and TMX wheels now stays on the page, which may help wheels that went limp once driving began (#144).",
+      "The lap boards now refuse laps that do not cover the circuit's length or whose average speed is impossible."
+    ],
+    "commits": 892,
+    "lastSha": "fd2f0a56e7b608e2c20977a2d89e78192c78e089"
+  },
+  {
     "date": "2026-12-14",
     "title": "UI polish and fixes: smoother menus and notifications, optional interface sound, faster loading, keyboard layouts with rebindable MFD keys, physics fixes and a long list of playtest fixes",
     "items": [
