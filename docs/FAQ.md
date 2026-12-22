@@ -22,9 +22,9 @@ Whenever I have time. Because LibreCorsa is a hobby alongside my job, updates ar
 
 ### Is librecorsa.com, or another site with the name, official?
 
-No. **[librecorsa.org](https://librecorsa.org/) is the only official LibreCorsa website**, and the code lives at [github.com/librecorsa/librecorsa](https://github.com/librecorsa/librecorsa). Every other site with LibreCorsa in its address or title is unofficial, regardless of what it claims. I do not run or endorse any of them, including librecorsa.com, librecorsa.games, librecorsaplay.com, and "guide", "play", or "unblocked" sites. Many use the name without permission to serve ads that trigger pop-ups and fake virus warnings. LibreCorsa has no ads, and I earn nothing from those sites.
+No. **[librecorsa.org](https://librecorsa.org/) is the only official LibreCorsa website**, and the code lives at [github.com/librecorsa/librecorsa](https://github.com/librecorsa/librecorsa). Every other site with LibreCorsa in its address or title is unofficial, regardless of what it claims. I do not run or endorse any of them, including librecorsa.com, librecorsa.games, librecorsaplay.com, and "guide", "play", or "unblocked" sites. Some sites using the name run ads. LibreCorsa has no ads, and I earn nothing from those sites.
 
-**Sites that copy LibreCorsa's cars and circuits without permission, or run ads around non-commercial assets, are breaking the law.** LibreCorsa's code is open source, but most of its cars and circuits are not. Modders granted permission for LibreCorsa only, many models are licensed for non-commercial use only, and RISE Motordrome is all rights reserved. Rehosting those files without permission, or monetising them with ads, violates their licences and infringes their creators' copyright. I report offending sites to their hosts and ad networks. In December 2026, librecorsaplay.com ran ads around a copy of RISE Motordrome (since taken offline), and librecorsa.games began running ads on a page hosting its own copy of RISE Motordrome.
+**Sites that copy LibreCorsa's cars and circuits without permission, or run ads around non-commercial assets, are breaking the law.** LibreCorsa's code is open source, but most of its cars and circuits are not. Modders granted permission for LibreCorsa only, many models are licensed for non-commercial use only, and RISE Motordrome is all rights reserved. Rehosting those files without permission, or monetising them with ads, violates their licences and infringes their creators' copyright. I report offending sites to their hosts and ad networks.
 
 Play on librecorsa.org so your laps, settings, and garage save reliably, and so wheel support and full screen work properly. Rules for using the name and logo are in the [trademark policy](../TRADEMARK.md).
 
@@ -92,7 +92,7 @@ LibreCorsa has a new physics engine, written in Rust, and every car, every mode 
 
 ### Where did my lap times go?
 
-All lap times started again with the new physics: the online leaderboards, personal bests and the weekly challenge. The cars drive differently, so old times can't be compared. The earlier boards are still there to read: pick **Physics V1**, **V2** or **V3** in a board's version picker. New laps go on **Physics V4**.
+All lap times started again with the new physics: the online leaderboards, personal bests and the weekly challenge. The cars drive differently, so old times can't be compared. The earlier boards are still there to read: pick **Physics V1**, **V2** or **V3** in a board's version picker. New laps go on **Physics V4**, and each board is now one car’s: there is no board of every car.
 
 ### Do I need an account? What do you collect?
 

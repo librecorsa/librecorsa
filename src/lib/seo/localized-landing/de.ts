@@ -34,9 +34,9 @@ const landing: LocalizedLanding = {
   contentTitle: "Fahrzeuge, Strecken & Lizenzen",
   contentBody:
     "LibreCorsa vereint Open-Wheeler im F1-Stil, GT3-Rennwagen, Langstrecken-Prototypen, Klassiker und Straßenfahrzeuge auf permanenten Rennstrecken und Bergrennstrecken. Der Code der Engine ist auf GitHub unter GNU AGPL v3.0 lizenziert; Autos und Strecken behalten jeweils ihre eigenen Credits und Lizenzen ihrer Community-Autoren. LibreCorsa ist ein unabhängiges Projekt und steht in keiner Verbindung zur Formula 1, zur FIA oder zu irgendeinem Fahrzeughersteller oder Team.",
-  officialTitle: "Offizielle Website & Warnung vor Kopien",
+  officialTitle: "Offizielle Website & inoffizielle Seiten",
   officialBody:
-    "librecorsa.org ist die EINZIGE offizielle Website von LibreCorsa — ohne Werbung, ohne Pop-ups und ohne fragwürdige Browser-Downloads. Meide inoffizielle Kopien mit Werbung und Pop-ups wie librecorsa.com, librecorsa.shop, librecorsa.games oder librecorsaplay.com. Schließe solche Seiten sofort und rufe immer direkt librecorsa.org auf.",
+    "librecorsa.org ist die EINZIGE offizielle Website von LibreCorsa — ohne Werbung, ohne Pop-ups und ohne fragwürdige Browser-Downloads. librecorsa.com, librecorsa.shop, librecorsa.games und librecorsaplay.com sind inoffiziell und werden nicht von mir betrieben. Manche Seiten, die den Namen verwenden, schalten Werbung: Zeigt eine Seite eine Warnung oder einen Download, schließe sie und rufe direkt librecorsa.org auf.",
   faqTitle: "Häufige Fragen",
   faqs: [
     {
