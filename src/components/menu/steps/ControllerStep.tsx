@@ -32,7 +32,7 @@ import {
 import { padButtonIsGearForNeutral } from "@/lib/input/wheel-setup";
 import { connectedPads, PAD_SENSITIVITY, padDisplayName, padPedals, type PadSensitivity } from "@/lib/input/device-input";
 import { padBrakePedal } from "@/lib/input/pad-brake";
-import { carBrakeCurve } from "@/lib/input/v4-brake-map";
+import { v4BrakeTrial } from "@/lib/input/v4-brake-trial";
 import { Button, IconButton, SettingRow } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/Badge";
@@ -458,8 +458,11 @@ export function ControllerFineTuningCard() {
   const { settings, v4Physics, vehicleModel, brakeSetup } = useSettingsEnv();
   const tx = useTranslations("setup.fineTuning");
   const t = settings.padTuning;
-  // The brake as the game reads it: on V4 the car's own curve with its setup as it is now
-  const carBrake = useMemo(() => (v4Physics ? carBrakeCurve(vehicleModel, brakeSetup) : null), [v4Physics, vehicleModel, brakeSetup]);
+  // The brake as the game reads it: on V4 the car's own curve with its setup as it is now (or one asked for by the address)
+  const carBrake = useMemo(
+    () => (v4Physics ? v4BrakeTrial(window.location.search).curve(vehicleModel, brakeSetup) : null),
+    [v4Physics, vehicleModel, brakeSetup]
+  );
   return (
     <SettingsCard title={tx("title")} rows={[...controllerFineTuning, triggerRumble, triggerSlip, gamepadEvents]}>
       <div className="grid gap-3 pt-2 sm:grid-cols-2">

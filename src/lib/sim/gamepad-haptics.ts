@@ -21,6 +21,9 @@ import { DEFAULT_SURFACE_TABLE } from "./track-surfaces";
  * happens, with an effect that lasts one half-period, so the 12–25 Hz pulses are felt at their rate rather than
  * aliased by the 60 ms send gate. So does the onset of a hit, so it lands when it happens.
  *
+ * On a car V4 drives, the brake's warning before a lock-up is its own (`brakeWarning`), read off the wheel's real slip,
+ * and a pad whose triggers can't rumble has it on the weak motor.
+ *
  * The triggers' grip-limit buzz with ABS / traction control off is adapted from AC-Advanced-Gamepad-Assist v1.5.5 by
  * Adam D. (https://github.com/adam10603/AC-Advanced-Gamepad-Assist), MIT License — see CREDITS.md.
  */
@@ -61,6 +64,8 @@ interface PadOutput {
   pulseKey: number;
   /** Impact envelope the last effect was sent with */
   impact: number;
+  /** The brake warning the last effect was sent with (V4) */
+  warning: number;
   /** Duration of the last effect sent (s) */
   durationS: number;
   right: number;
@@ -71,6 +76,8 @@ const SEND_INTERVAL_S = 0.06;
 const EFFECT_DURATION_MS = 90;
 /** Magnitude change that counts as a new effect while the previous one is still running */
 const MAGNITUDE_EPS = 0.03;
+/** On V4 an effect is sent again this long before it ends (s), so a steady warning has no gaps to be taken for a pulse */
+const RENEW_BEFORE_END_S = 0.03;
 const KERB_PULSE_HZ = 12;
 /** A pad's motors follow pulses up to about this rate (Hz): faster kerb hits pulse at it */
 const KERB_PULSE_MAX_HZ = 15;
@@ -111,6 +118,8 @@ export function kerbSides(t: CarTelemetry): [number, number] {
 /** The rate the tyres are being hit (Hz, the busier side), 0 without it */
 export const kerbHitRateHz = (t: CarTelemetry): number => (t.kerbHitHz ? Math.max(t.kerbHitHz[0], t.kerbHitHz[1]) : 0);
 const ABS_PULSE_HZ = 20;
+/** The lock-up pulse on V4, slower than the ABS's so the two are told apart (as on the DualSense) */
+const LOCK_PULSE_HZ = 12;
 const TC_PULSE_HZ = 25;
 
 /**
@@ -306,7 +315,8 @@ function pulseState(
   };
   if (t.onKerbLeft || t.onKerbRight || t.wheelSurfaces?.includes("kerb")) add(0, kerbPulseHz(kerbHitRateHz(t)), kerbPhase);
   if (triggers) {
-    if (t.brake > 0.05 && (t.f12026?.absActive === true || (t.speedKmh > 30 && pastBrakingPeak(t, brakePeaks)))) add(1, ABS_PULSE_HZ);
+    const brakeHz = brakePulseHz(t, brakePeaks);
+    if (brakeHz > 0) add(brakeHz === LOCK_PULSE_HZ ? 3 : 1, brakeHz);
     if (t.throttle > 0.1 && t.f12026?.tcActive === true) add(2, TC_PULSE_HZ);
   }
   return { key, halfS };
@@ -316,22 +326,58 @@ function pulseState(
 const LOCK_PULSE_SLIP = -0.12;
 /**
  * On a car with `brakePeaks` (V4): the braking slip, as a share of the tyre's own peak, at which the lock-up pulse
- * starts (just past the peak), and the one its warning buzz starts at. Choices about the cue, not data about a tyre
+ * starts (just past the peak), and the one its warning starts at. Choices about the cue, not data about a tyre: at 0.45 a
+ * driver holding 95 % of the brake that locks a wheel already feels it, and the last tenth of the brake lies between
+ * 0.45 and 0.55, so it has to start there, strongly enough to be noticed, and firm up quickest right after
  */
 const LOCK_PULSE_FROM_PEAK = 1.1;
-const LIMIT_BUZZ_FROM_PEAK = 0.5;
+const WARNING_FROM_PEAK = 0.45;
+/** The warning's strength where it starts, and at the peak and past it (0..1) */
+export const BRAKE_WARNING_START = 0.15;
+export const BRAKE_WARNING_MAX = 0.5;
+/** Its share on the weak motor, on a pad whose triggers can't rumble */
+const WEAK_WARNING_SHARE = 0.5;
+
+/**
+ * The warning before a wheel locks on V4 (0..BRAKE_WARNING_MAX), from the braking slip of the wheel nearest to it as a
+ * share of its tyre's peak (`worstBrakingSlip`) and nothing else; `from`: its strength where it starts, 0 for none
+ */
+export function brakeWarning(slipOfPeak: number, from = BRAKE_WARNING_START): number {
+  if (!(from > 0) || !(slipOfPeak >= WARNING_FROM_PEAK)) return 0;
+  const start = Math.min(from, BRAKE_WARNING_MAX);
+  return start + (BRAKE_WARNING_MAX - start) * Math.sqrt(clamp01((slipOfPeak - WARNING_FROM_PEAK) / (1 - WARNING_FROM_PEAK)));
+}
+
 /**
  * `brakePeaks` for a car V4 drives: 1 front and rear, since V4 publishes each wheel's normalised slip over the slip its
  * own tyre brakes hardest at (`slip_of_peak`, crates/lc-sim/src/vehicle/state.rs)
  */
 export const V4_BRAKE_PEAKS: readonly [number, number] = [1, 1];
-/** The warning buzz at the tyre's peak (0..1) */
-const LIMIT_BUZZ_MAX = 0.4;
 
 /** A wheel is locking under braking: past its own tyre's peak where that is known, else past a fixed slip */
 function pastBrakingPeak(t: CarTelemetry, brakePeaks?: readonly [number, number]): boolean {
   return brakePeaks ? worstBrakingSlip(t, brakePeaks) > LOCK_PULSE_FROM_PEAK : Math.min(...t.wheelSlipRatios) < LOCK_PULSE_SLIP;
 }
+
+/**
+ * The rate of the brake trigger's pulse (Hz), 0 with none: ABS letting go, or a wheel locking. On the game's own physics
+ * the two are one pulse. On V4 (`brakePeaks`) a lock-up has a slower one, and with ABS on the pulse is the ABS's alone
+ */
+function brakePulseHz(t: CarTelemetry, brakePeaks?: readonly [number, number]): number {
+  if (!(t.brake > 0.05)) return 0;
+  if (t.f12026?.absActive === true) return ABS_PULSE_HZ;
+  if (brakePeaks && (t.liveTuner?.absLevel ?? 0) > 0) return 0;
+  if (!(t.speedKmh > 30 && pastBrakingPeak(t, brakePeaks))) return 0;
+  return brakePeaks ? LOCK_PULSE_HZ : ABS_PULSE_HZ;
+}
+
+/** The brake's warning on V4 is live: braking, moving, and no ABS to do it for the driver (or the cue set to always on) */
+const brakeWarns = (t: CarTelemetry, options?: TriggerCueOptions): boolean =>
+  options?.brakePeaks !== undefined &&
+  (options.brakeWarnFrom ?? BRAKE_WARNING_START) > 0 &&
+  t.brake > 0.05 &&
+  t.speedKmh > 2 &&
+  (options.triggerSlipAlwaysOn === true || t.liveTuner?.absLevel === 0);
 
 /** What the triggers' cues can be told besides the car's telemetry */
 export interface TriggerCueOptions {
@@ -342,6 +388,8 @@ export interface TriggerCueOptions {
    * cues then follow the wheel nearest to locking, against its own tyre's peak. Without them they are as they always were
    */
   brakePeaks?: readonly [number, number];
+  /** With `brakePeaks`: the warning's strength where it starts (`brakeWarning`); 0: no warning */
+  brakeWarnFrom?: number;
 }
 
 /** The cues behind the two motor levels, for a pad that plays them apart (the DualSense's haptics) */
@@ -476,7 +524,7 @@ export interface TriggerCues {
   spinScale: number;
   /**
    * Grip-limit buzz (0..0.4) as the tyres approach their peak with ABS / traction control off (or always, with
-   * `triggerSlipAlwaysOn`); 0 when there is nothing to feel
+   * `triggerSlipAlwaysOn`); 0 when there is nothing to feel. The brake's on V4 is `brakeWarning` (0..0.5)
    */
   brakeLimit: number;
   throttleLimit: number;
@@ -490,7 +538,7 @@ export function triggerCues(t: CarTelemetry, options?: TriggerCueOptions): Trigg
   const minSlip = Math.min(...t.wheelSlipRatios);
   const absActive = t.f12026?.absActive === true;
   const brakePeaks = options?.brakePeaks;
-  const locking = t.brake > 0.05 && (absActive || (t.speedKmh > 30 && pastBrakingPeak(t, brakePeaks)));
+  const locking = brakePulseHz(t, brakePeaks) > 0;
   const rearSlip = Math.max(t.wheelSlipRatios[2], t.wheelSlipRatios[3]);
   const tcActive = t.f12026?.tcActive === true;
   const spinning = t.throttle > 0.1 && (tcActive || rearSlip > 0.12);
@@ -501,17 +549,15 @@ export function triggerCues(t: CarTelemetry, options?: TriggerCueOptions): Trigg
   if ((alwaysOn || (aids && (aids.absLevel === 0 || aids.tcLevel === 0))) && t.speedKmh > 2) {
     const slip = axleSlipFromTelemetry(t, _triggerSlip);
     const wheelspin = rearSlip > 0.02;
-    if ((alwaysOn || aids?.absLevel === 0) && t.brake > 0.2 && !wheelspin) {
+    if (!brakePeaks && (alwaysOn || aids?.absLevel === 0) && t.brake > 0.2 && !wheelspin) {
       // Braking slip only: a car cornering at its limit while braking lightly is not about to lock a wheel
-      // (with the tyres' own peaks known: the wheel nearest to locking, and an even ramp, so it is felt before the peak)
-      brakeLimit = brakePeaks
-        ? LIMIT_BUZZ_MAX * clamp01((worstBrakingSlip(t, brakePeaks) - LIMIT_BUZZ_FROM_PEAK) / (1 - LIMIT_BUZZ_FROM_PEAK))
-        : limitBuzz(slip.brakeNdSlip + brakeSlipMargin());
+      brakeLimit = limitBuzz(slip.brakeNdSlip + brakeSlipMargin());
     }
     if ((alwaysOn || aids?.tcLevel === 0) && t.throttle > 0.2 && wheelspin) {
       throttleLimit = limitBuzz(slip.rearNdSlip - throttleSlipAllowance(t.speedKmh));
     }
   }
+  if (brakePeaks && brakeWarns(t, options)) brakeLimit = brakeWarning(worstBrakingSlip(t, brakePeaks), options?.brakeWarnFrom);
   return {
     locking,
     absActive,
@@ -530,7 +576,8 @@ export function triggerCues(t: CarTelemetry, options?: TriggerCueOptions): Trigg
  * off, the brake (throttle) trigger also buzzes lightly as the tyres approach their grip, firming up toward the peak,
  * so the player feels the limit coming before a lock-up or a spin; only one trigger buzzes at a time. The brake
  * trigger reads only the braking part of the tyres' slip, so cornering at the limit does not buzz it. Zero when there
- * is nothing to feel.
+ * is nothing to feel. On V4 (`brakePeaks`) a lock-up pulses at 12 Hz, harder than the warning before it, with nothing
+ * between the pulses.
  */
 export function triggerMagnitudes(
   t: CarTelemetry,
@@ -541,8 +588,9 @@ export function triggerMagnitudes(
   // Left trigger: a locked or ABS-releasing front axle pushes back through the brake
   let left = 0;
   if (cues.locking) {
-    const pulseOn = (timeS * ABS_PULSE_HZ) % 1 < 0.5;
-    left = pulseOn ? 0.35 + 0.45 * cues.lockScale : 0;
+    const hz = brakePulseHz(t, options?.brakePeaks);
+    const level = hz === LOCK_PULSE_HZ ? 0.6 + 0.2 * cues.lockScale : 0.35 + 0.45 * cues.lockScale;
+    left = (timeS * hz) % 1 < 0.5 ? level : 0;
   }
   // Right trigger: spinning rear wheels push back through the throttle; TC cuts the throttle in pulses
   let right = 0;
@@ -550,8 +598,9 @@ export function triggerMagnitudes(
     const pulseOn = cues.tcActive ? (timeS * TC_PULSE_HZ) % 1 < 0.5 : true;
     right = pulseOn ? 0.25 + 0.45 * cues.spinScale : 0;
   }
-  // Approaching the grip limit, between the pulses or with nothing else on that trigger
-  if (left === 0) left = cues.brakeLimit;
+  // Approaching the grip limit, between the pulses or with nothing else on that trigger (on V4 the brake's pulse has
+  // nothing between: filled with the warning, as strong as that is by then, it would not be felt as a pulse)
+  if (left === 0 && !(options?.brakePeaks && cues.locking)) left = cues.brakeLimit;
   if (right === 0) right = cues.throttleLimit;
   return { left: magnitude01(left), right: magnitude01(right) };
 }
@@ -575,6 +624,20 @@ function send(call: () => Promise<unknown> | undefined) {
   } catch {
     // Device rejected the call; ignore
   }
+}
+
+/**
+ * Chrome 148 to 159 on a Mac plays a pad's rumble through a player made at the first strength it is given, and takes
+ * every later one as a share of that: a buzz that starts at 0.15 and grows to 0.5 is played at 0.075, until it stops.
+ * Chrome 160 has it right (https://github.com/chromium/chromium/commit/977ad014772688624a7c54d21b2886e803ac52bf). There,
+ * stopping the pad just before each effect makes the player anew, at the strength asked for. By version, as a page can't
+ * tell how strong a rumble came out; on a browser without the bug it would only play the same effect again, never a
+ * stronger one
+ */
+export function rumbleKeepsFirstStrength(userAgent: string | undefined): boolean {
+  if (!userAgent?.includes("Macintosh")) return false;
+  const major = Number(/\bChrome\/(\d+)/.exec(userAgent)?.[1]);
+  return major >= 148 && major <= 159;
 }
 
 function playDualRumble(actuator: VibrationActuatorLike, weak: number, strong: number, durationMs = EFFECT_DURATION_MS) {
@@ -619,17 +682,21 @@ export class GamepadHaptics {
   private active = false;
   private outputs = new Map<string, PadOutput>();
   private mix = createRumbleMixState();
+  /** The cues behind the weak motor's level, for the pads that have the brake's warning there (V4) */
+  private cues = createRumbleCues();
+  private readonly stopsFirst = rumbleKeepsFirstStrength(typeof navigator === "undefined" ? undefined : navigator.userAgent);
 
   /**
    * Call once per frame after the physics step; `enabled` is false while paused or when the toggle is off.
    * `options.triggerRumble` also drives the Xbox impulse triggers on pads that support them (default off).
+   * `options.warnWithoutTriggers` (V4) gives the brake's warning to the weak motor of a pad whose triggers can't have it.
    * `options.skipPad` leaves out pads another driver writes to (a DualSense over WebHID).
    */
   update(
     t: CarTelemetry,
     dtSeconds: number,
     enabled: boolean,
-    options?: TriggerCueOptions & { triggerRumble?: boolean; skipPad?: (padId: string) => boolean }
+    options?: TriggerCueOptions & { triggerRumble?: boolean; warnWithoutTriggers?: boolean; skipPad?: (padId: string) => boolean }
   ): void {
     this.timeS += dtSeconds;
     if (!enabled) {
@@ -638,9 +705,13 @@ export class GamepadHaptics {
     }
     this.active = true;
 
-    const { weak, strong } = hapticMagnitudes(t, this.timeS, this.mix);
+    const v4 = options?.brakePeaks !== undefined;
+    const { weak: weakAsIs, strong } = hapticMagnitudes(t, this.timeS, this.mix, v4 ? this.cues : undefined);
     const wantTriggers = options?.triggerRumble === true;
     const trig = wantTriggers ? triggerMagnitudes(t, this.timeS, options) : { left: 0, right: 0 };
+    // V4: how strong the brake's warning is, where a pad has it: on the trigger (not under its pulse), or on the weak motor
+    const brake = v4 ? triggerCues(t, options) : undefined;
+    const weakWarns = options?.warnWithoutTriggers === true && brakeWarns(t, options);
     const pads = connectedPads(options?.skipPad);
     for (const { key, actuator } of pads) {
       const out = this.outputs.get(key) ?? {
@@ -651,6 +722,7 @@ export class GamepadHaptics {
         right: 0,
         pulseKey: 0,
         impact: 0,
+        warning: 0,
         durationS: EFFECT_DURATION_MS / 1000,
       };
       this.outputs.set(key, out);
@@ -660,10 +732,14 @@ export class GamepadHaptics {
       // A pulse edge or a hit goes out when it happens: the gate below would otherwise alias 12-25 Hz pulses and
       // hold a hit back by up to a send interval
       const impact = this.mix.impactEnvelope;
-      const edge = pulse.key !== out.pulseKey || impact - out.impact >= IMPACT_ONSET_EDGE;
+      // (and so does the start of the brake's warning: a driver has a few tenths from it to a locked wheel)
+      const onWeak = weakWarns && !useTriggers;
+      const warning = brake && (onWeak || (useTriggers && !brake.locking)) ? brake.brakeLimit : 0;
+      const edge = pulse.key !== out.pulseKey || impact - out.impact >= IMPACT_ONSET_EDGE || (warning > 0 && out.warning === 0);
       const sinceS = this.timeS - out.lastSentS;
       if (sinceS < SEND_INTERVAL_S && !edge) continue;
 
+      const weak = onWeak ? this.weakWithWarning(warning) : weakAsIs;
       const left = useTriggers ? trig.left : 0;
       const right = useTriggers ? trig.right : 0;
       const changed =
@@ -671,18 +747,20 @@ export class GamepadHaptics {
         Math.abs(strong - out.strong) >= MAGNITUDE_EPS ||
         Math.abs(left - out.left) >= MAGNITUDE_EPS ||
         Math.abs(right - out.right) >= MAGNITUDE_EPS;
-      const running = sinceS < out.durationS;
+      const running = sinceS < out.durationS - (v4 ? RENEW_BEFORE_END_S : 0);
       if (!changed && running && !edge) continue;
       // Nothing to feel and the motors are already off: no need to send zeros
       if (weak === 0 && strong === 0 && left === 0 && right === 0 && out.weak === 0 && out.strong === 0 && out.left === 0 && out.right === 0) continue;
 
       // While a pulse runs, each effect lasts one half-period, so the motors stop at the off edge by themselves
       const durationMs = pulse.halfS > 0 ? Math.round(pulse.halfS * 1000) : EFFECT_DURATION_MS;
+      if (v4 && this.stopsFirst && actuator.reset) send(() => actuator.reset?.());
       if (useTriggers) playTriggerRumble(actuator, weak, strong, left, right, durationMs);
       else playDualRumble(actuator, weak, strong, durationMs);
       out.lastSentS = this.timeS;
       out.pulseKey = pulse.key;
       out.impact = impact;
+      out.warning = warning;
       out.durationS = durationMs / 1000;
       out.weak = weak;
       out.strong = strong;
@@ -696,6 +774,12 @@ export class GamepadHaptics {
         if (!pads.some((p) => p.key === key)) this.outputs.delete(key);
       }
     }
+  }
+
+  /** The weak motor with the brake's warning in place of the fronts' scrub, which starts too near the lock to warn of it */
+  private weakWithWarning(warning: number): number {
+    const weak = layerRumble(0, this.mix.kerbPhase < 0.5 ? this.cues.kerb : 0);
+    return layerRumble(layerRumble(weak, WEAK_WARNING_SHARE * warning), this.cues.texture);
   }
 
   /** Silences every pad this instance has been driving (pause, toggle off, unmount) */

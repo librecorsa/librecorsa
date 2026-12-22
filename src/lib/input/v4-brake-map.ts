@@ -56,10 +56,10 @@ const TRIGGER_FREE = 0.45;
 const TRIGGER_FROM = 0.55;
 const TRIGGER_LOCK = 0.92;
 /** The margin under the start of full braking, and over the lock */
-const UNDER_FROM = 0.93;
-const OVER_LOCK = 1.03;
+export const UNDER_FROM = 0.93;
+export const OVER_LOCK = 1.03;
 /** The last of the pedal is kept for the end of the trigger */
-const LOCK_MAX = 0.98;
+export const LOCK_MAX = 0.98;
 /** The steepest the curve gets on the way to a freed wheel, and from there to full braking (pedal per trigger) */
 const FIRST_SLOPE = 1.2;
 const MID_SLOPE = 2;
@@ -147,13 +147,16 @@ export class CarBrakeCurve {
   private biasPct: number | undefined;
   private curve: PedalCurve = standard;
 
+  /** `make`: another curve for the car, to compare (v4-brake-trial.ts) */
+  constructor(private readonly make: (vehicle: string, setup: BrakeSetup) => PedalCurve = carBrakeCurve) {}
+
   /** The arguments: the car's vehicle model, and what `brakeSetupOf` takes */
   of(vehicle: string, brakePowerPct: number, brakeBiasPct: number | undefined): PedalCurve {
     if (vehicle !== this.vehicle || brakePowerPct !== this.powerPct || brakeBiasPct !== this.biasPct) {
       this.vehicle = vehicle;
       this.powerPct = brakePowerPct;
       this.biasPct = brakeBiasPct;
-      this.curve = carBrakeCurve(vehicle, brakeSetupOf(brakePowerPct, brakeBiasPct));
+      this.curve = this.make(vehicle, brakeSetupOf(brakePowerPct, brakeBiasPct));
     }
     return this.curve;
   }

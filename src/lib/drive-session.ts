@@ -192,6 +192,7 @@ import { V4SimClock } from "@/lib/sim/v4-sim-clock";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
 import { padBrakePedal } from "@/lib/input/pad-brake";
 import { CarBrakeCurve } from "@/lib/input/v4-brake-map";
+import { V4_BRAKE_DEFAULTS, v4BrakeTrial } from "@/lib/input/v4-brake-trial";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4PitLane } from "@/lib/v4-pit-lane";
@@ -2329,8 +2330,12 @@ export class DriveSession {
     // A trial pad-steering variant (`?padsteer=a` to `e`, input/v4-pad-steer.ts): V4 only, today's steering unless asked for
     const v4PadSteer = v4Requested ? v4PadSteerVariant(window.location.search) : null;
     if (v4PadSteer) console.info(`[sim] V4: pad steering variant ${v4PadSteer}`);
+    // Another brake curve or warning before a lock-up to compare with the game's own (`?v4brake=`, `?v4warn=`,
+    // input/v4-brake-trial.ts): V4 only, the game's own unless asked for
+    const v4Brake = v4BrakeTrial(v4Requested ? window.location.search : null);
+    if (v4Brake !== V4_BRAKE_DEFAULTS) console.info(`[sim] V4: brake curve "${v4Brake.name}", warning from ${v4Brake.warnFrom}`);
     /** The controller's brake on the car's own curve (`padTuning.brakeCurve`), from the car and its setup alone */
-    const v4PadBrake = new CarBrakeCurve();
+    const v4PadBrake = new CarBrakeCurve(v4Brake.curve);
     const v4DrawWait = new V4DrawWait();
     const v4LatePos = new THREE.Vector3();
     const v4LateQuat = new THREE.Quaternion();
@@ -9086,8 +9091,10 @@ export class DriveSession {
       const brakePeaks = v4CarTel ? V4_BRAKE_PEAKS : undefined;
       haptics.update(feltTel, dtSeconds, rumbleEnabled && driving, {
         triggerRumble: padTuning.triggerRumble && triggerPedals,
+        warnWithoutTriggers: padTuning.triggerRumble,
         triggerSlipAlwaysOn: padTuning.triggerSlipAlwaysOn,
         brakePeaks,
+        brakeWarnFrom: v4Brake.warnFrom,
         skipPad: ownedByDualSense,
       });
       dualSense.update(feltTel, dtSeconds, {
@@ -9096,6 +9103,7 @@ export class DriveSession {
         settings: settingsNow.dualSense,
         triggerSlipAlwaysOn: padTuning.triggerSlipAlwaysOn,
         brakePeaks,
+        brakeWarnFrom: v4Brake.warnFrom,
         triggerPedals,
         driverColor: settingsNow.profile.color,
         vehicle: vehicleNow,
