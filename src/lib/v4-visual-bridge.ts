@@ -29,7 +29,7 @@ import type { CarTelemetry } from "@/types/f1";
 import type { SimulatorWheel, TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery, TrackSurfaceKind } from "./sim/f12026-car/TrackColliderQuery";
 import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
-import { AERO_MODE, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
+import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
 import { lockShareOf } from "./sim/tyre-slide-fx";
 
@@ -121,6 +121,8 @@ export interface V4HudRaw {
   readonly simTimeS: number;
   /** `HUD_FLAG` bits */
   readonly flagBits: number;
+  /** `AERO_QUEUE_FLAG` bits: V4's own DRS zone, whether its flaps may open, are open, or wait for the zone */
+  readonly aeroQueueBits?: number;
   /** Each wheel's spin (rpm, + rolling forward), sim order */
   readonly wheelRpm?: ArrayLike<number>;
   /**
@@ -238,15 +240,20 @@ function newTyre(): TyreVisualState {
   };
 }
 
+/** No wheel's brake released by the ABS (V4 publishes its lamp, not the cut per wheel) */
+const NO_ABS_CUT: readonly [number, number, number, number] = [0, 0, 0, 0];
+
 /**
- * The TS car's tuner state as it is now with no TC throttle cut (V4 publishes none): a view, read through, since that
- * car makes a new state object each step and copying one a frame boxed its numbers
+ * The TS car's tuner state as it is now with no TC throttle cut or ABS release (V4 publishes neither): a view, read
+ * through, since that car makes a new state object each step and copying one a frame boxed its numbers
  */
 class TunerView implements ProxyHandler<object> {
   src: LiveTunerState | null = null;
   readonly view = new Proxy({}, this) as LiveTunerState;
   get(_target: object, key: string | symbol): unknown {
     if (key === "tcCutFraction") return 0;
+    // (the ABS lamp is V4's; the shadow's own ABS would light the dashes' lamp with it)
+    if (key === "absCutPerWheel") return NO_ABS_CUT;
     return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
   }
   has(_target: object, key: string | symbol): boolean {
@@ -276,6 +283,8 @@ const WALL_GAP_MAX_S = 0.25;
 class ChannelsView implements ProxyHandler<object> {
   src: F12026Channels | null = null;
   bits = 0;
+  /** V4's flap state (`AERO_QUEUE_FLAG`); -1: the frame gives none */
+  aeroBits = -1;
   /** V4's barrier time (`wallContactS`), summed by the bridge */
   wallS = 0;
   readonly view = new Proxy({}, this) as F12026Channels;
@@ -288,6 +297,13 @@ class ChannelsView implements ProxyHandler<object> {
     if (key === "wallContactS") return this.wallS;
     // (V4 has no barrier impact event: the TS car's would be the shadow's, arming the FFB's protection on its knocks)
     if (key === "wallImpact") return undefined;
+    if (this.aeroBits >= 0) {
+      // (V4's flaps and zone: the sound cues and the cockpits' lamps)
+      if (key === "CHANGED_DRS_OPEN") return (this.aeroBits & AERO_QUEUE_FLAG.OPEN) !== 0;
+      if (key === "drsAvailable") return (this.aeroBits & AERO_QUEUE_FLAG.AVAILABLE) !== 0;
+      if (key === "drsQueued") return (this.aeroBits & AERO_QUEUE_FLAG.QUEUED) !== 0;
+      if (key === "drsZone") return (this.aeroBits & AERO_QUEUE_FLAG.ZONE) !== 0;
+    }
     return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
   }
   has(_target: object, key: string | symbol): boolean {
@@ -750,6 +766,7 @@ export class V4VisualBridge {
     if (ch) {
       this.channels.src = ch;
       this.channels.bits = raw ? raw.flagBits : 0;
+      this.channels.aeroBits = raw?.aeroQueueBits ?? -1;
       t.f12026 = this.channels.view;
     } else {
       this.channels.src = null;
