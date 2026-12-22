@@ -30,15 +30,16 @@ check("the API refuses one sent anyway", !refused.ok && /V4/.test(refused.ok ? "
 const plain = checkLap(rec());
 check("a lap on the game's physics is not refused for that", plain.ok || !/V4/.test(plain.error), JSON.stringify(plain).slice(0, 160));
 
-// Every lap of a page that asked for V4 is marked, whichever car drew it; a page that did not marks none
+// Every lap is marked, however V4 runs
 for (const mode of V4_SIM_MODES) {
   const marked = { ...rec(), conditions: { ...conditions, ...v4LapMark(v4PhysicsRequested(`?sim=${mode}&car=lc26`)) } };
   const sent = checkLap(marked);
   check(`?sim=${mode}: the lap is marked V4, the game does not send it and the API refuses it`, "sim" in marked.conditions && marked.conditions.sim === "v4" && !lapGoesOnBoards(marked as unknown as LapRecording) && !sent.ok);
 }
-for (const search of ["", "?car=lc26", "?sim=ts", "?v4field=1"]) {
+// V4 is the physics on every page: no address makes a lap one of the old physics
+for (const search of ["", "?car=lc26", "?sim=ts", "?sim=main", "?v4field=1"]) {
   const lap = { ...rec(), conditions: { ...conditions, ...v4LapMark(v4PhysicsRequested(search)) } };
-  check(`"${search}": not marked, not kept off for it`, !("sim" in lap.conditions) && lapGoesOnBoards(lap as unknown as LapRecording));
+  check(`"${search}": the lap is marked V4 too`, "sim" in lap.conditions && lap.conditions.sim === "v4");
 }
 
 // The upload itself: a V4 lap (and a weekly challenge's) is never sent, nor kept to send again

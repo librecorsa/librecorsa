@@ -1,8 +1,7 @@
 /**
- * The V4 sim on `/play`, opt-in by address only: `?sim=v4` (the page chooses), `?sim=sidecar`, `?sim=wasm-mt` or
- * `?sim=wasm-st`. drive-session.ts imports this module on demand, and only when one of them is in the address, so a
- * page without one loads none of it, starts no worker and no socket, and runs exactly as before. Nothing is stored:
- * the choice lives in the address.
+ * The V4 sim on `/play`: the game's physics, on every page. `?sim=sidecar`, `?sim=wasm-mt` or `?sim=wasm-st` in the
+ * address picks how it runs, for testing (else the page chooses: `selectSimBackend`). drive-session.ts imports this
+ * module on demand. Nothing is stored.
  *
  * While V4 runs, its player car (car 0) is the car that is drawn and that the camera follows, and the HUD reads its
  * shared buffer (`sabHud`, SabHudRuntime). The session's listeners of the drawn car read V4's telemetry too: the
@@ -108,7 +107,7 @@ import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { circuitJson, newV4SessionState, V4SessionSync, type V4CircuitRules, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DrawWaitSlot } from "./v4-draw-wait";
-import { V4DriveController, parseV4SimOverride, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
+import { V4DriveController, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
 const DRIVEN_REAR: readonly [number, number] = [2, 3];
 const DRIVEN_FRONT: readonly [number, number] = [0, 1];
@@ -175,11 +174,6 @@ export function v4HudTyreGrip(vehicle: VehicleModelId): TyreGripLayers | null {
     tyreGripByCar.set(vehicle, layers);
   }
   return layers;
-}
-
-/** `?sim=` names a V4 backend (the gate drive-session.ts checks before importing this module) */
-export function v4SimRequested(search: string | null | undefined): boolean {
-  return parseV4SimOverride(search) !== null;
 }
 
 export interface Vec3Like {
@@ -334,9 +328,8 @@ export function steerOf(inputs: Partial<ControlInputs>): number {
 type Phase = "waiting" | "configuring" | "ready" | "failed";
 
 export class V4PlaySession {
-  /** Starts V4 when `?sim=` asks for it: null when it doesn't, or when it could not start (logged, nothing left over) */
+  /** Starts V4: null when it could not start (logged, nothing left over) */
   static async start(opts: V4PlayOptions): Promise<V4PlaySession | null> {
-    if (!v4SimRequested(opts.search)) return null;
     const log = opts.log ?? console;
     const car = opts.car();
     const drive = opts.controller ?? new V4DriveController();
