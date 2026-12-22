@@ -60,6 +60,8 @@ export interface V4FieldPort {
   readonly tyreR0?: readonly (ArrayLike<number> | null)[];
   /** Tread gone of each grid place's tyres at V4's newest field frame (FL FR RL RR, 0..255; absent: none) */
   readonly carTyreWear?: Uint8Array;
+  /** What the session has told `car` goes to V4's car of grid place `slot`, where it changed */
+  tellSession?(slot: number, car: V4FieldCar): void;
   /** Grid place `slot`'s race fuel for V4 (kg, burnt as it drives), sent once its car is there */
   setCarFuel?(slot: number, kg: number): void;
 }
@@ -132,6 +134,7 @@ export class V4FieldCar extends F12026CarSim {
     this.capSentMs = v4CapToSend(cap, v, this.capSentMs, dtSeconds, cap < v ? this.planBrakingMs2(v) : null);
     port.capMs[this.slot] = this.capSentMs;
     port.biasM[this.slot] = this.aiLineBiasM;
+    port.tellSession?.(this.slot, this);
     const p = port.pose(this.slot);
     if (p === null || !p.valid) {
       if (Number.isFinite(dtSeconds) && dtSeconds > 0) this.drawnLeadS = Math.min(this.drawnLeadS + dtSeconds, DRAWN_LEAD_MAX_S);

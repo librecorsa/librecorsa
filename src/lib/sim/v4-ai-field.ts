@@ -49,7 +49,9 @@ export interface V4FieldLinkLike {
   startRace?(seed: number, raceCount: number): void;
   /** Lights out: syncs V4's lap-1 race clock to the green-flag moment */
   startRaceClock?(): void;
-  /** Grid place `slot`'s driver for V4: pace (0.85..1.05) and aggression (0..1) */
+  /** The race's damage level, for every AI car */
+  setDamageLevel?(level: "off" | "reduced" | "full"): void;
+  /** Grid place `slot`'s driver for V4: pace (0.5..1.05) and aggression (0..1) */
   setDriver(slot: number, skill: number, aggression: number): void;
   /** Grid place `slot`'s car has V4's driver and no hold on it: the field may stop it and have it put back when stuck */
   recoverable(slot: number): boolean;
@@ -262,6 +264,7 @@ export class V4AiField extends AiOpponentField {
     this.guarded.length = 0;
     this.pitsDropped = false;
     if (this.fuelUse && !this.v4FuelLap) this.log.info("[sim] V4 race: fuel loads from the TS car's lap (V4 has not measured one)");
+    this.link.setDamageLevel?.(this.damageLevel);
     super.startRace(standing);
     for (const c of this.pitCars) c.v4PitAsk = null;
     const dice = this as unknown as { seed: number; raceCount: number };
