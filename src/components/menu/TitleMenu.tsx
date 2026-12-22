@@ -680,6 +680,15 @@ const Credits: React.FC = () => {
               {tx("usedWithPermission")}
             </CreditRow>
           ) : null}
+          {carListed("mx5-cup") ? (
+            <CreditRow title="Global Mazda MX-5 Cup">
+              {tx("m6Work", { car: "Global Mazda MX-5 Cup", author: "PedroW.C" })} (
+              {out("https://www.overtake.gg/members/pedrocomqueijo.3466697/")("OverTake")}
+              {store ? null : <>, {out("https://www.patreon.com/u108806898")("Patreon")}</>})
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
           {carListed("zonda-c12r") ? (
             <CreditRow title="Pagani Zonda C12R">
               {tx("m6Work", { car: "Pagani Zonda C12R", author: "Exzzeria" })} (

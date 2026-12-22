@@ -70,6 +70,16 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     // 450° of rim lock on its 15.3:1 rack, on a 2.39 m wheelbase
     lockKappa: Math.tan((450 / 15.3) * (Math.PI / 180)) / 2.39,
   },
+  // Measured 2026-12-21 on the mod's own tyre tables: no downforce, so it corners at 1.08-1.14 g, 12-21 % under the GT4,
+  // and brakes at 1.23-1.45 g. It tops out near 223 km/h in fifth, so it slows at 65 m/s and above
+  'mx5-cup': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.069, 1.097, 1.121, 1.127, 1.13, 1.132, 1.131, 1.208],
+    brakeG: [1.214, 1.266, 1.297, 1.337, 1.38, 1.449, 1.522, 1.603],
+    accelG: [0.427, 0.369, 0.253, 0.147, 0.048, -0.037, -0.109, -0.429],
+    // 486° of rim lock on its 15.5:1 rack, on a 2.31 m wheelbase
+    lockKappa: Math.tan((486 / 15.5) * (Math.PI / 180)) / 2.31,
+  },
   // Measured 2026-12-11 on the soft slicks it starts on, on its balance of performance (gt-bop.ts: 12 % more grip than
   // the mod's tyres). Its braking on the AI's own ABS (autopilotAbs 3 on the car's switch positions): the tool's
   // semi-pro preset brakes on the driver's ladder for a car with no ABS of its own, which stops it at 1.11 g from 54 km/h

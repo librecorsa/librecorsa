@@ -192,6 +192,7 @@ const MODELS: [string, VehicleModelId, boolean][] = [
   ['ETSEIB Motorsport CAT04', 'cat04', false],
   ['BMW M6 GT3', 'bmw-m6-gt3', false],
   ['Mazda MX-5 NE GT4', 'mx5-gt4', false],
+  ['Global Mazda MX-5 Cup', 'mx5-cup', false],
   ['Aston Martin V8 Vantage GTE', 'aston-vantage-gte', false],
   ['Porsche 911 RSR', 'porsche-911-rsr', false],
   ['Ferrari 488 GTE Evo', 'ferrari-488-gte', false],

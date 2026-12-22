@@ -55,6 +55,7 @@ import { createMcLarenMp413Sim } from "../../src/lib/sim/formula/McLarenMp413Sim
 import { createFr35Sim } from "../../src/lib/sim/formula/Fr35Sim";
 import { createBmwM6Gt3Sim } from "../../src/lib/sim/gt3/BmwM6Gt3Sim";
 import { createMx5Gt4Sim } from "../../src/lib/sim/gt3/Mx5Gt4Sim";
+import { createMx5CupSim } from "../../src/lib/sim/gt3/Mx5CupSim";
 import { createAstonVantageGteSim } from "../../src/lib/sim/gt3/AstonVantageGteSim";
 import { createPorsche911RsrSim } from "../../src/lib/sim/gt3/Porsche911RsrSim";
 import { createFerrari488GteSim } from "../../src/lib/sim/gt3/Ferrari488GteSim";
@@ -71,6 +72,7 @@ export const TC_CARS: Record<VehicleModelId, (t: BuiltTrackData, root?: THREE.Ob
   "lc-gt3": (t, r) => createLcGt3Sim(t, r),
   "bmw-m6-gt3": (t, r) => createBmwM6Gt3Sim(t, r),
   "mx5-gt4": (t, r) => createMx5Gt4Sim(t, r),
+  "mx5-cup": (t, r) => createMx5CupSim(t, r),
   "aston-vantage-gte": (t, r) => createAstonVantageGteSim(t, r),
   "porsche-911-rsr": (t, r) => createPorsche911RsrSim(t, r),
   "ferrari-488-gte": (t, r) => createFerrari488GteSim(t, r),

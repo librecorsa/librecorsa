@@ -4,7 +4,7 @@
  *
  *   npx tsx scripts/ai/measure-ggv.ts [--car f12026-car|amg-gt3|lc26|liana|mtr-496r|zonda-c12r|ligier-jsp4|audi-r8-hit|oreca-07|vanwall-680|lc-lmdh|
  *     nissan-r33-jgtc|nissan-r32-jtcc|bmw-m1-procar|vw-scirocco-gtx|chaparral-2d|chaparral-2d-67|porsche-934-rsr|
- *     copa-montana|bmw-m6-gt3|lc-gt3|mx5-gt4|aston-vantage-gte|porsche-911-rsr|ferrari-488-gte|nissan-gtr-gt1|f1-2007|mclaren-mp4-13|fr35-2014|ka100|cat04|all] [--out public/ai/ggv.json]
+ *     copa-montana|bmw-m6-gt3|lc-gt3|mx5-gt4|mx5-cup|aston-vantage-gte|porsche-911-rsr|ferrari-488-gte|nissan-gtr-gt1|f1-2007|mclaren-mp4-13|fr35-2014|ka100|cat04|all] [--out public/ai/ggv.json]
  *
  * Cornering: an ISO 4138-style slow steer ramp at each held speed, the best 1 s mean lateral g (scripts/lib/handling-
  * tests.ts). Braking: full pedal with the AI's ABS from each speed, the mean deceleration from 0.15 s to 0.5 s.
@@ -31,6 +31,7 @@ import { createPorsche934RsrSim } from '../../src/lib/sim/classic/Porsche934RsrS
 import { createCopaMontanaSim } from '../../src/lib/sim/stock/CopaMontanaSim';
 import { createBmwM6Gt3Sim } from '../../src/lib/sim/gt3/BmwM6Gt3Sim';
 import { createMx5Gt4Sim } from '../../src/lib/sim/gt3/Mx5Gt4Sim';
+import { createMx5CupSim } from '../../src/lib/sim/gt3/Mx5CupSim';
 import { createAstonVantageGteSim } from '../../src/lib/sim/gt3/AstonVantageGteSim';
 import { createPorsche911RsrSim } from '../../src/lib/sim/gt3/Porsche911RsrSim';
 import { createFerrari488GteSim } from '../../src/lib/sim/gt3/Ferrari488GteSim';
@@ -74,6 +75,7 @@ type CarId =
   | 'fr35-2014'
   | 'bmw-m6-gt3'
   | 'mx5-gt4'
+  | 'mx5-cup'
   | 'aston-vantage-gte'
   | 'porsche-911-rsr'
   | 'ferrari-488-gte'
@@ -115,6 +117,7 @@ const makers: Record<CarId, () => SimulatorCar> = {
   'copa-montana': () => createCopaMontanaSim(pad),
   'bmw-m6-gt3': () => createBmwM6Gt3Sim(pad),
   'mx5-gt4': () => createMx5Gt4Sim(pad),
+  'mx5-cup': () => createMx5CupSim(pad),
   'aston-vantage-gte': () => createAstonVantageGteSim(pad),
   'porsche-911-rsr': () => createPorsche911RsrSim(pad),
   'ferrari-488-gte': () => createFerrari488GteSim(pad),

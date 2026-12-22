@@ -47,6 +47,7 @@ import { createMcLarenMp413Sim } from "../../src/lib/sim/formula/McLarenMp413Sim
 import { createFr35Sim } from "../../src/lib/sim/formula/Fr35Sim";
 import { createBmwM6Gt3Sim } from "../../src/lib/sim/gt3/BmwM6Gt3Sim";
 import { createMx5Gt4Sim } from "../../src/lib/sim/gt3/Mx5Gt4Sim";
+import { createMx5CupSim } from "../../src/lib/sim/gt3/Mx5CupSim";
 import { createAstonVantageGteSim } from "../../src/lib/sim/gt3/AstonVantageGteSim";
 import { createPorsche911RsrSim } from "../../src/lib/sim/gt3/Porsche911RsrSim";
 import { createFerrari488GteSim } from "../../src/lib/sim/gt3/Ferrari488GteSim";
@@ -92,6 +93,7 @@ const MAKERS: Record<VehicleModelId, (t: BuiltTrackData) => F12026CarSim> = {
   cat04: (t) => createCat04Sim(t),
   "bmw-m6-gt3": (t) => createBmwM6Gt3Sim(t),
   "mx5-gt4": (t) => createMx5Gt4Sim(t),
+  "mx5-cup": (t) => createMx5CupSim(t),
   "aston-vantage-gte": (t) => createAstonVantageGteSim(t),
   "porsche-911-rsr": (t) => createPorsche911RsrSim(t),
   "ferrari-488-gte": (t) => createFerrari488GteSim(t),
@@ -206,6 +208,7 @@ const BASELINE: Record<VehicleModelId, { t100: number }> = {
   "fr35-2014": { t100: 2.9333333333333256 },
   "bmw-m6-gt3": { t100: 3.4999999999999902 },
   "mx5-gt4": { t100: 4.516666666666681 },
+  "mx5-cup": { t100: 7.508333333333496 },
   "aston-vantage-gte": { t100: 4.074999999999992 },
   "porsche-911-rsr": { t100: 4.250000000000001 },
   "ferrari-488-gte": { t100: 3.033333333333325 },

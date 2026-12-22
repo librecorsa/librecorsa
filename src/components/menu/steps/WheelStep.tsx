@@ -232,6 +232,7 @@ const STEER_LOCK_CLASSES = [
   { name: "GT3", models: ["amg-gt3"] },
   { name: "BMW M6 GT3", models: ["bmw-m6-gt3"] },
   { name: "Mazda MX-5 NE GT4", models: ["mx5-gt4"] },
+  { name: "Global Mazda MX-5 Cup", models: ["mx5-cup"] },
   { name: "Aston Martin V8 Vantage GTE", models: ["aston-vantage-gte"] },
   { name: "Porsche 911 RSR", models: ["porsche-911-rsr"] },
   { name: "Ferrari 488 GTE Evo", models: ["ferrari-488-gte"] },

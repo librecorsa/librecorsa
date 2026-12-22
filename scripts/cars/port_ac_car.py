@@ -821,6 +821,9 @@ AUTO_EXTRAS = {
     # (Rim_Detail.dds) as well as the bodywork. Its Skin_MAP's alpha is 1 on the UV islands and 0 off them, which
     # marks no chrome
     'etseibmotorsport_cat04': dict(skin_flats=True, maps_alpha_coverage=True),
+    # PedroW.C's Global Mazda MX-5 Cup: the number plate (EXT_PLATE) is left out with the broken glass; a cup car
+    # races without one
+    'ks_mazda_mx5_cup_pwc': dict(skip_materials={'DAMAGE_GLASS', 'EXT_PLATE'}),
     # Yezhrod's Oreca 07 (2022): the one livery folder whose name is not ASCII keeps its umlaut in its id
     'yzd_oreca_07_2022': dict(skin_ids={'2022 #21 M\u00fchlner Motorsport ELMS': '2022_21_muehlner_motorsport_elms'}),
     # Virtua Simulazioni's McLaren MP4-13: the display plaque and the shadow it casts, on the ground beside the car, sit

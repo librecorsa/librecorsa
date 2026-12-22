@@ -73,6 +73,8 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   "bmw-m6-gt3": 1.2,
   // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv)
   "mx5-gt4": 0.9,
+  // No board laps yet: about 30 % over the 0.43 g it pulls at 54 km/h (measure-ggv)
+  "mx5-cup": 0.6,
   // No board laps yet: about 30 % over the 0.76 g it pulls at 54 km/h (measure-ggv)
   "aston-vantage-gte": 1.0,
   // No board laps yet: about 30 % over the 0.88 g it pulls at 54 km/h (measure-ggv)
