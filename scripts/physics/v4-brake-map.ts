@@ -4,6 +4,7 @@
  * `verify-v4-brake-table` fails until the table is of the physics it ships with.
  *
  *   npx tsx scripts/physics/v4-brake-map.ts            measure every car (about 15 minutes) and write both files
+ *     --cars <a,b>      measure these cars only and keep every other car's rows as they are
  *     --engine <dir>    the checkout whose crates are measured (default: this one)
  *     --test <name>     the measuring test's name there (default: v4_brake_window)
  *     --raw <file>      take a finished measurement (the JSON the test writes) instead of running it
@@ -44,6 +45,10 @@ const opt = (name: string) => {
   return i < 0 ? undefined : args[i + 1];
 };
 
+const chosen = opt("cars")?.split(",");
+const unknown = chosen?.filter((id) => !(id in VEHICLE_CODES));
+if (unknown?.length) throw new Error(`no such car: ${unknown.join(", ")}`);
+
 function measure(): Raw {
   const engine = path.resolve(opt("engine") ?? root);
   // (left in the system's temporary folder: the raw JSON is what `--raw` takes)
@@ -57,7 +62,13 @@ function measure(): Raw {
   const run = spawnSync("cargo", ["test", "-j", "4", "--release", "-p", "lc-ai", "--test", opt("test") ?? "v4_brake_window", "--", "--nocapture"], {
     cwd: engine,
     stdio: "inherit",
-    env: { ...process.env, LC_BRAKE_WINDOW_FLEET: fleet, LC_BRAKE_WINDOW_CASES: JSON.stringify(CASES), LC_BRAKE_WINDOW_OUT: out },
+    env: {
+      ...process.env,
+      LC_BRAKE_WINDOW_FLEET: fleet,
+      LC_BRAKE_WINDOW_CASES: JSON.stringify(CASES),
+      LC_BRAKE_WINDOW_OUT: out,
+      ...(chosen && { LC_BRAKE_WINDOW_CARS: chosen.join(",") }),
+    },
   });
   if (run.status !== 0) throw new Error(`the measurement failed (exit ${run.status ?? run.signal})`);
   console.log(`raw measurement: ${out}`);
@@ -90,8 +101,20 @@ function kept(raw: Raw): MeasuredFleet {
   };
 }
 
+/** The measured rows of the cars `ids`, among the rows kept of every other car */
+function merged(now: MeasuredFleet, ids: string[]): MeasuredFleet {
+  const was = JSON.parse(fs.readFileSync(path.join(root, WINDOWS_FILE), "utf8")) as MeasuredFleet;
+  if (was.physicsRevision !== now.physicsRevision) {
+    throw new Error(`the other cars were measured on V4 revision ${was.physicsRevision}, these on ${now.physicsRevision}: measure every car`);
+  }
+  return { ...was, cars: was.cars.map((c) => (ids.includes(c.id) ? now.cars.find((n) => n.id === c.id)! : c)) };
+}
+
 const rawFile = opt("raw");
-const fleet = kept(rawFile ? (JSON.parse(fs.readFileSync(rawFile, "utf8")) as Raw) : measure());
+const measured = kept(rawFile ? (JSON.parse(fs.readFileSync(rawFile, "utf8")) as Raw) : measure());
+const notMeasured = chosen?.filter((id) => !measured.cars.some((c) => c.id === id));
+if (notMeasured?.length) throw new Error(`not measured: ${notMeasured.join(", ")}`);
+const fleet = chosen ? merged(measured, chosen) : measured;
 const missing = Object.keys(VEHICLE_CODES).filter((id) => !fleet.cars.some((c) => c.id === id));
 if (missing.length) throw new Error(`not measured: ${missing.join(", ")}`);
 fs.writeFileSync(path.join(root, WINDOWS_FILE), windowsSource(fleet));

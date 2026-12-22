@@ -26,7 +26,7 @@ export const V4_BRAKE_WINDOWS: Readonly<Record<string, V4BrakeWindow>> = {
   "lc-gt3": { free: 0.516, from: 0.752, lock: 0.956, bias: 0.635, front: 0.556, rear: 0.372 },
   "lc-lmdh": { free: 0.359, from: 0.487, lock: 0.827, bias: 0.58, front: 0.364, rear: 0.361 },
   "lc25": { free: 0.29, from: 0.398, lock: 0.781, bias: 0.58, front: 0.315, rear: 0.329 },
-  "lc26": { free: 0.303, from: 0.411, lock: 0.815, bias: 0.56, front: 0.319, rear: 0.368 },
+  "lc26": { free: 0.315, from: 0.445, lock: 0.856, bias: 0.56, front: 0.342, rear: 0.331 },
   "liana": { free: 0.808, from: 0.91, lock: 0.994, bias: 0.75, front: null, rear: 0.272 },
   "ligier-jsp4": { free: 0.255, from: 0.571, lock: 0.751, bias: 0.57, front: 0.379, rear: 0.369 },
   "mtr-496r": { free: 0.42, from: 0.601, lock: 0.94, bias: 0.58, front: 0.429, rear: 0.343 },
