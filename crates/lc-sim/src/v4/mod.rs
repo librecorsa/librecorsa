@@ -73,6 +73,9 @@ pub struct V4TyreState {
     /// The wheels' spin about the body's left and forward axes at the last sub-step's end (kg m²/s); none on a car just
     /// placed.
     pub wheel_spin: Option<[f64; 2]>,
+    /// A wheel under the ground that carries it: it stands on ground held down to it (its `contact_y`) until that has
+    /// come up to the real one (`VehiclePhysics::raise_sunk_ground`).
+    pub sunk: [bool; 4],
 }
 
 /// The V4 tyre's lasting state: what a tyre carries through a placement and across a stint (heat beyond the V3
