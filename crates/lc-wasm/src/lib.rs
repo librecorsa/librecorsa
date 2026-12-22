@@ -321,8 +321,8 @@ impl WasmSimWorld {
     }
 
     /// Grid place `car_idx`'s cockpit dials turned while driving (`SimWorld::set_live_controls_json`), as text:
-    /// `{brakeBiasPct?, brakeBiasRangePct?, brakeMigrationPct?, engineMap?, ersMode?, tcLevel?, tc2Level?,
-    /// tcSlipAngleLevel?, absLevel?, diffEntry?, diffMid?, diffExit?}`.
+    /// `{brakeBiasPct?, brakeBiasRangePct?, brakeMigrationPct?, engineMap?, ersMode?, motorDeployKw?, regenKw?,
+    /// driveMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?, diffEntry?, diffMid?, diffExit?}`.
     /// On the car at once and kept for the place.
     ///
     /// # Errors
