@@ -476,8 +476,6 @@ export interface LapRecording {
   slowSim?: true;
 }
 
-/** Why a slow-motion lap (`LapRecording.slowSim`) stays off the boards */
-export const SLOW_SIM_OFF_BOARDS = "This lap ran slower than real time on this device, so it stays off the online boards";
 
 /**
  * Vehicle models with no online board: a preview car's (`CarDefinition.preview`), driven only by its link while it is

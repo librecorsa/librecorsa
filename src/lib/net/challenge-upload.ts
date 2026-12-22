@@ -6,7 +6,7 @@
  * No React: scripts/verify/verify-leaderboard.ts checks every state.
  */
 import type { LapRecording, LapSummaryData } from "@/lib/sim/lap-types";
-import { SLOW_SIM_OFF_BOARDS } from "@/lib/sim/lap-types";
+import { SLOW_SIM_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { WALL_HIT_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { challengeMissOf, challengeProblem, type TimeTrialEvent } from "./weekly-challenge";
 import type { SubmitResult } from "./leaderboard";

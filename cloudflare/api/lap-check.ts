@@ -4,9 +4,9 @@
  */
 import { lapPlausibilityProblem } from "../../src/lib/sim/lap-plausibility";
 import { isPointToPointTrack } from "../../src/lib/track-kinds";
-import { LAP_SAMPLE_STRIDE, lapOffPhysics, OFF_BOARD_VEHICLES, parseLapConditions, SLOW_SIM_OFF_BOARDS, type LapConditions, type LapRecording } from "../../src/lib/sim/lap-types";
+import { LAP_SAMPLE_STRIDE, lapOffPhysics, OFF_BOARD_VEHICLES, parseLapConditions, type LapConditions, type LapRecording } from "../../src/lib/sim/lap-types";
 import { parseSharedSetup, type SharedCarSetup } from "../../src/lib/sim/setup-share";
-import { WALL_HIT_OFF_BOARDS } from "../../src/lib/sim/wall-hit";
+import { SLOW_SIM_OFF_BOARDS, WALL_HIT_OFF_BOARDS } from "../../src/lib/sim/wall-hit";
 import { isVehicleModelId } from "../../src/types/f1";
 import trackIndex from "../../public/tracks/index.json";
 
