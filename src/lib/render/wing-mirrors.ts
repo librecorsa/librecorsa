@@ -7,6 +7,7 @@ import { applyNodePatch } from "./node-patches";
 import { aimMirrorCamera, fitMirrorView, reflectingGeometry, reflectingMirrorMaterial, type MirrorIsland } from "./mirror-reflection";
 import { darkenForOffscreen } from "./offscreen-lights";
 import { hasParallelCompile } from "./compile-slices";
+import { CITY_AROUND_LAYER } from "./layers";
 import type { ExtMirrorConfigEntry } from "./car-ext-fx-types";
 import { resolveMirrorOverride } from "./car-ext-displays";
 
@@ -309,6 +310,7 @@ export class WingMirrors {
     this.coversSides = options.coversSides ?? true;
     const materials = options.materials ?? MIRROR_MATERIALS;
     this.cam = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, RT_ASPECT, CAMERA_NEAR, CAMERA_FAR);
+    this.cam.layers.enable(CITY_AROUND_LAYER);
 
     // Reflecting glass: its surfaces and the rear view fitted to them
     const reflecting: { mesh: THREE.Mesh; geometry: THREE.BufferGeometry; model: Float32Array; islands: MirrorIsland[] }[] = [];

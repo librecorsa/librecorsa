@@ -77,6 +77,7 @@ import { BAKED_AO, FLOOD, PROBES, lightingOn } from "@/lib/render/lighting-look"
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
 import { installProbeGrid, type CorridorLine, type ProbeBakeJob } from "@/lib/render/probe-grid";
 import { ProbeGrid } from "@/lib/render/probe-grid-host";
+import { cityCoversSky, updateCityScenery } from "@/lib/render/city-scenery";
 import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-screens";
 import { applyCircuitNightLights, circuitNightSpec } from "@/lib/render/circuit-night-lights";
 import { createCrowds, crowdsRequested, type CrowdTier, type Crowds } from "@/lib/render/crowds";
@@ -3066,14 +3067,15 @@ export class DriveSession {
         xyz.push(p.position.x, p.position.y, p.position.z);
         hw.push((p.width ?? 12) / 2);
       }
-      lines.push({ xyz, halfWidth: hw, marginM: PROBES.marginM });
+      const canyon = cityCoversSky();
+      lines.push({ xyz, halfWidth: hw, marginM: canyon ? PROBES.canyonMarginM : PROBES.marginM });
       const pit = track.pitLane;
       if (pit) {
         const pxyz: number[] = [];
         for (let i = 0; i < pit.px.length; i++) pxyz.push(pit.px[i], pit.py[i], pit.pz[i]);
         lines.push({ xyz: pxyz, halfWidth: 6, marginM: PROBES.pitMarginM });
       }
-      const grid = new ProbeGrid(lines);
+      const grid = new ProbeGrid(lines, canyon);
       probeGrid = grid;
       const seen = new Set<THREE.Material>();
       root.traverse((obj) => {
@@ -10993,6 +10995,7 @@ export class DriveSession {
                     vr.showingPauseHint(nowMs) ? tx("game.vr.pauseHint") : null,
                     Boolean(track.pointToPoint)
                   );
+          updateCityScenery(camera, true);
           vr.render(scene, camera.position, camera.quaternion, hudModel, nowMs);
         } else if (!warmupSettled && prepared && !(garageUp && menuWarmupSettled)) {
           // WebGPU: nothing is drawn behind the loading screen until the warm-up is done with it (settleWarmup): these
@@ -11015,6 +11018,7 @@ export class DriveSession {
           const unlive = liveMirrors?.showLiveForWarmUp();
           if (garageUp) showroomGarage.begin(carRig.root);
           try {
+            updateCityScenery(camera, screensNow !== null);
             postFx.render(drawDtS);
           } finally {
             showroomGarage.end();

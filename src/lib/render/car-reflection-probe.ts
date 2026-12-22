@@ -6,6 +6,7 @@ import { ShadowHold } from "./shadow-hold";
 import { ProbeReach } from "./probe-reach";
 import type { NodeSkyKit } from "./golden-hour-environment";
 import { darkenForOffscreen } from "./offscreen-lights";
+import { CITY_AROUND_LAYER } from "./layers";
 import { probeEnvIntensityFor } from "./probe-env-gain";
 
 /**
@@ -147,6 +148,7 @@ export class CarReflectionProbe {
     // Both classic Sky and PhysicalSky pin their vertices to the far plane (frustumCulled = false), so clipping
     // at 300-350 m drops distant trackside clutter and far opponents while the full sky dome still films cleanly.
     this.cubeCamera = new THREE.CubeCamera(0.3, this.farDistanceM, this.cubeTarget);
+    for (const face of this.cubeCamera.children) face.layers.enable(CITY_AROUND_LAYER);
     this.pmrem = gpu?.createPmrem(renderer) ?? new THREE.PMREMGenerator(renderer);
     // A NaN or infinite texel filmed on one face would spread through the prefilter's mipmaps into every car's whole
     // lighting, black until the next turn (issue #244): the prefilter takes such a texel as black (finite-guard.ts).
