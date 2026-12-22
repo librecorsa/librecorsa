@@ -1,6 +1,6 @@
 """
 The dash and what stands in it: the flocked top with the hood that grows out of it over the driver's display, the carbon face
-in five panels under its brow, the outlets, the rear camera's screen on its bracket, the fire pull, the car's plate; and the
+in five panels under its brow, the outlets, the rear camera's screen on its bracket, the fire pull and the battery's switch, the car's plate; and the
 steering column. The shape itself is in dash_form.py, the switch panel in cabin_switches.py, the pedals in cabin_pedals.py.
 """
 import math
@@ -96,24 +96,28 @@ def fittings(p, form):
     label(p, "plate", M, at + n * 0.0026, 0.104)
     for x, z in ((0.047, 0.0155), (-0.047, 0.0155), (0.047, -0.0155), (-0.047, -0.0155)):
         K.stud(p, at + n * 0.0028 + M @ [x, 0, z], M, 0.0018, 0.0008, "rivet", 8)
-    # the demister's slots along the foot of the glass
+    # the demister's slots along the foot of the glass, as dull as the dash's cover: anything brighter glints there in the driver's view
     for x in (0.10, -0.14, -0.38):
         q, m = form.on_top(x, form.front(np.array(x))[0] + 0.050)
         M = np.stack([[1, 0, 0], m, np.cross([1, 0, 0], m)], 1)
-        K.box(p, q, (0.170, 0.004, 0.020), K.NYLON, M, r=0.008, bevel=0.0012)
+        K.box(p, q, (0.170, 0.0024, 0.020), K.FLOCK, M, r=0.008, bevel=0.0008, back=False)
         for i in range(8):
-            K.brick(p, q + M @ [(i - 3.5) * 0.019, 0.0021, 0], (0.013, 0.0004, 0.010), K.BLACK, M)
-    # the pull for the fire system and the marks beside it, where a marshal reaches in through the window net
-    at, n = form.on_face(0.118, 0.728)
+            K.brick(p, q + M @ [(i - 3.5) * 0.019, 0.0013, 0], (0.013, 0.0004, 0.010), K.BLACK, M)
+    # under their marks, where a marshal reaches in through the window net: the pull for the fire system, and the battery's switch
+    at, n = form.on_face(0.142, 0.727)
     M = standing(n)
     K.spin(p, [(0, 0.014), (0.004, 0.014), (0.006, 0.012), (0.006, 0.0075), (0.024, 0.0075), (0.024, 0.0)], M, at, segs=16, colour="alloy")
     c = at + n * 0.040
     tube(p, [at + n * 0.022, c], 0.0022, K.BARE, segs=8)
     first = len(p.V)
-    tube(p, np.array([c + M @ [k * 0.026, 0, 0] for k in (-1, -0.86, -0.4, 0, 0.4, 0.86, 1)]), [0.0052, 0.0072, 0.0068, 0.0062, 0.0068, 0.0072, 0.0052], K.DETAIL, segs=12)
+    tube(p, np.array([c + M @ [k * 0.024, 0, 0] for k in (-1, -0.86, -0.4, 0, 0.4, 0.86, 1)]), [0.0052, 0.0072, 0.0068, 0.0062, 0.0068, 0.0072, 0.0052], K.DETAIL, segs=12)
     K.coloured(p, first, "red")
-    label(p, "exit", M, at + n * 0.0002 + M @ [0.040, 0, 0.006], 0.030)
-    label(p, "cutoff", M, at + n * 0.0002 + M @ [-0.040, 0, 0.006], 0.030)
+    at, n = form.on_face(0.084, 0.727)
+    K.spin(p, [(0, 0.0165), (0.0030, 0.0165), (0.0045, 0.0150), (0.0045, 0.0110), (0.0130, 0.0100), (0.0140, 0.0085)], M, at, segs=20, colour="dark", crisp=30)
+    K.box(p, at + n * 0.0215, (0.0085, 0.0190, 0.0330), K.DETAIL, M, r=0.0035, bevel=0.0018, colour="red")                 # its key
+    for x, name in ((0.142, "exit"), (0.084, "cutoff")):
+        at, n = form.on_face(x, 0.764)
+        label(p, name, standing(n), at + n * 0.0002, 0.027)
 
 
 def vent(p, at, M, aim, r=0.0385):

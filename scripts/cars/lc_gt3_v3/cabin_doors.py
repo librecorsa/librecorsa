@@ -1,12 +1,11 @@
 """
 The doors from inside: one carbon moulding each, with a box of crash foam bolted to it beside the driver's hips, a strap to
-pull it shut, the lever that opens it, two catches that let the window go, the boot its wiring runs through, and a rubber seal
-all round. The passenger's door is the same but for the strap.
+pull it shut, the lever that opens it, two catches that let the window go, and the boot its wiring runs through. The passenger's door is the same but for the strap.
 """
 import numpy as np
 
 import blocks as K
-from cabin_print import label
+from cabin_print import opens
 from cabin_shell import DOOR_SKIN
 from form import RIM, SIDEV, land, line
 from milled import slab
@@ -53,9 +52,9 @@ def build(P, L):
     boot(p)
     p.both()
     strap(p)
-    for s in (1, -1):
+    for s in (1, -1):                               # the arrow points the way the lever does: to the nose
         c, M = flat(LEVER[0], LEVER[1] - 0.056, 0.075, 0.018, s)
-        label(p, "open", M, c + M[:, 1] * 0.0004, 0.075)
+        opens(p, M, c + M[:, 1] * 0.0004, 0.075, s < 0)
     P["cabin_doors"] = p
 
 
@@ -76,13 +75,8 @@ def shell(p, L):
     G = G - (1 - U) * (1 - V) * corner(a, 0) - U * (1 - V) * corner(b, 0) - (1 - U) * V * corner(a, -1) - U * V * corner(b, -1)
     A = land(DOOR, SIDEV, G.reshape(-1, 2))
     A = (A - DOOR.normal(A) * DOOR_SKIN).reshape(len(u), len(v), 3)
-    K.draped(p, A.transpose(1, 0, 2), K.TUBS, out=(-1.0, 0, 0))
+    K.draped(p, A.transpose(1, 0, 2), K.CARBON, out=(-1.0, 0, 0))
     K.reveal(p, BASE, foot, 0.003, DOOR_SKIN, K.CARBON)
-    # the rubber seal, on the door's edge below the window
-    edge = np.concatenate([L["door_rear"], L["door_rear_low"][1:], low[1:], L["door_front_low"][::-1][1:], L["door_front"][::-1][1:]])
-    edge = polyline_resample(edge, spacing=0.045)
-    inwards = unit(np.array([0, 0.09, 0.55]) - edge * [0, 1, 1])
-    K.pipe(p, edge + inwards * 0.012 - DOOR.normal(edge) * (DOOR_SKIN + 0.003), 0.0065, "seal", 6)
 
 
 def crash_box(p):

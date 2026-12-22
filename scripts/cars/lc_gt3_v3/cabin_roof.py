@@ -6,7 +6,7 @@ import numpy as np
 
 import blocks as K
 from cabin_dash import vent as outlet
-from cabin_print import label
+from cabin_print import label, opens
 from cabin_shell import SKIN
 from form import TOPV, land
 from panels import BASE
@@ -58,7 +58,7 @@ def hatch(p):
         K.spin(p, [(-0.026, 0.0055), (0.026, 0.0055)], M @ K.turn("z", 90), c + M @ [0, 0.0070, 0.0], segs=10, colour="alloy")
         for x in (-0.020, 0.020):
             K.stud(p, c + M @ [x, 0.0050, -0.010], M, 0.0042, 0.0026, "socket", 8)
-        label(p, "open", M @ K.turn("y", 180), under(s * 0.105, 0.665, SKIN + 0.0070)[0], 0.070)
+        opens(p, M @ K.turn("y", 180), under(s * 0.105, 0.665, SKIN + 0.0070)[0], 0.070, s > 0)          # the arrow points to its latch
     c, M = under(0.0, 0.575, SKIN + 0.005)
     K.box(p, c + M[:, 1] * 0.009, (0.220, 0.0160, 0.110), K.CLOTH, M, r=0.022, bevel=0.0070)
     K.weave(p)

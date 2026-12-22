@@ -9,6 +9,7 @@ import math
 
 import numpy as np
 
+import lettering as A
 from prints import Sheet
 from skin import Part
 
@@ -19,7 +20,7 @@ COLUMNS = (60.0, 20.0, -20.0, -60.0)                  # x of the panel's four co
 # colour, whether it's on), from the driver's left
 PANEL = {
     "POWER": ("red", 85, 130.5, 107.5, 89.5, (("FIRE", "covered", "red", False), ("MASTER", "toggle", None, True), ("IGN", "toggle", None, True), ("START", "start", "green", False))),
-    "ENGINE": ("yellow", 40, 79.5, 63.5, 45, (("PUMP 1", "toggle", None, True), ("PUMP 2", "toggle", None, False), ("FAN", "toggle", None, True), ("ALT", "toggle", None, True))),
+    "ENGINE": ("yellow", 38, 82, 61, 42.5, (("PUMP 1", "toggle", None, True), ("PUMP 2", "toggle", None, False), ("FAN", "toggle", None, True), ("ALT", "toggle", None, True))),
     "LIGHTS": ("white", -3, 34, 18, 3, (("HEAD", "key", "white", True), ("RAIN", "key", "red", False), ("HAZARD", "key", "orange", False), ("CABIN", "key", "white", True))),
     "AIR": ("blue", -47, -10, -26, -41, (("BLOWER", "key", "blue", True), ("HELMET", "key", "blue", True), ("DEMIST", "key", "blue", False), ("DRINK", "key", "green", False))),
 }
@@ -52,15 +53,22 @@ def corners(name, a=(0.0, 0.0), b=(1.0, 1.0)):
     return np.stack([(x0 + x * w) / (SIZE[0] * TEXEL), (y0 + y * h) / (SIZE[1] * TEXEL)], -1)
 
 
-def label(part, name, M, at, wide=None, off=0.0003, a=(0.0, 0.0), b=(1.0, 1.0)):
+def label(part, name, M, at, wide=None, off=0.0003, a=(0.0, 0.0), b=(1.0, 1.0), turned=False):
     """A label, or the part of it from share a to share b, stuck on a face: `at` its middle, M the face's frame (x to the
-    reader's left, y out of it, z up)"""
+    reader's left, y out of it, z up). `turned`: its left and right exchanged, for an arrow that points the other way"""
     _x, _y, w, h = PLACES[name]
     w, h = w * (b[0] - a[0]), h * (b[1] - a[1])
     w, h = (wide or w * 1e-3), (wide or w * 1e-3) * h / w
     V = np.array([(w / 2, off, -h / 2), (-w / 2, off, -h / 2), (-w / 2, off, h / 2), (w / 2, off, h / 2)])
-    q = Part("label").add(V, np.tile([0, 1.0, 0], (4, 1)), [[0, 1, 2], [0, 2, 3]], "interior_print", uv=corners(name, a, b))
+    q = Part("label").add(V, np.tile([0, 1.0, 0], (4, 1)), [[0, 1, 2], [0, 2, 3]], "interior_print", uv=corners(name, (b[0], a[1]), (a[0], b[1])) if turned else corners(name, a, b))
     return part.merge(q.moved(M, at))
+
+
+def opens(part, M, at, wide, left):
+    """The word OPEN with an arrow after it that points to the reader's right, or before it and to the left"""
+    share, side = 0.556, -1 if left else 1               # the word takes this much of the label
+    label(part, "open", M, at + M[:, 0] * side * wide * (1 - share) / 2, wide * share, b=(share, 1.0))
+    label(part, "open", M, at - M[:, 0] * side * wide * share / 2, wide * (1 - share), a=(share, 0.0), turned=left)
 
 
 def wrapped(part, name, axis_at, r, span, a0, a1, M, segs=14):
@@ -100,9 +108,9 @@ def panel(s):
     s.col[k] = (0.0115 + 0.0045 * grain)[..., None]
     s.rough[k], s.high[k] = 0.50, 0.010 * grain
     for name, (colour, z0, z1, _z, zl, items) in PANEL.items():
-        half = len(name) * 1.45 + 2.0                     # the group's name stands in its frame, between the first two columns
-        s.frame(at(0, (z0 + z1) / 2), (FACE[0] - 14, z1 - z0), 0.9, colour, r=5, gap=(at(45 + half, 0)[0], at(45 - half, 0)[0]))
-        s.text(name, 3.6, at(45, z1 - 0.45), WHITE, glow=NIGHT * 0.6)
+        # the group's name stands in the left end of its frame, over the rods and levers of its switches
+        s.frame(at(0, (z0 + z1) / 2), (FACE[0] - 14, z1 - z0), 0.9, colour, r=5, gap=(at(76, 0)[0], at(72.5 - A.strokes(name, 3.6, stroke=0.17, gap=0.27)[1], 0)[0]))
+        s.text(name, 3.6, at(74.2, z1 - 0.45), WHITE, side=1, glow=NIGHT * 0.6)
         for x, (legend, kind, _c, on) in zip(COLUMNS, items):
             s.text(legend, 4.5, at(x, zl), WHITE, stroke=0.17, glow=NIGHT)
             if kind == "key":                       # the small light over each key
