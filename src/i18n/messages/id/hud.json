@@ -221,7 +221,7 @@
       "aiDrivers": "Pembalap AI",
       "aiDriversNone": "Tidak ada",
       "aiDriversOff": "Nonaktif sementara",
-      "aiDriversOffHint": "Mobil AI belum bisa melaju dengan fisika baru, jadi untuk sementara tidak ada di ruang online.",
+      "aiDriversOffHint": "Untuk sementara ruang online tidak punya mobil AI: di sana mereka belum berfungsi dengan fisika baru.",
       "aiDriversHintMax": "Hanya di balapan, tidak pernah di latihan atau kualifikasi. Mereka berjalan di perangkatmu: maksimal {max}.",
       "aiDriversHintPhoneMax": "Hanya di balapan, tidak pernah di latihan atau kualifikasi. Mereka berjalan di perangkatmu: maksimal {max} di ponsel atau tablet.",
       "start": "Start",

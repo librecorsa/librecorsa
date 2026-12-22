@@ -221,7 +221,7 @@
       "aiDrivers": "AI 드라이버",
       "aiDriversNone": "없음",
       "aiDriversOff": "지금은 꺼짐",
-      "aiDriversOffHint": "AI 차량은 아직 새 물리 엔진으로 주행할 수 없어, 지금은 온라인 방에 나오지 않습니다.",
+      "aiDriversOffHint": "지금은 온라인 방에 AI 차량이 없습니다. 새 물리 엔진에서는 아직 온라인 방에서 작동하지 않기 때문입니다.",
       "aiDriversHintMax": "레이스에만 참가하며 연습이나 예선에는 참가하지 않습니다. 이 기기에서 실행되며 최대 {max}명까지입니다.",
       "aiDriversHintPhoneMax": "레이스에만 참가하며 연습이나 예선에는 참가하지 않습니다. 이 기기에서 실행되며 스마트폰이나 태블릿에서는 최대 {max}명까지입니다.",
       "start": "스타트",

@@ -221,7 +221,7 @@
       "aiDrivers": "Pilotes IA",
       "aiDriversNone": "Aucun",
       "aiDriversOff": "Désactivés pour l'instant",
-      "aiDriversOffHint": "Les voitures IA ne savent pas encore rouler avec la nouvelle physique : il n'y en a pas dans les salons en ligne pour l'instant.",
+      "aiDriversOffHint": "Pas de voitures IA dans les salons en ligne pour l'instant : elles n'y fonctionnent pas encore avec la nouvelle physique.",
       "aiDriversHintMax": "En course uniquement, jamais en essais libres ni en qualifications. Ils tournent sur votre appareil : {max} au maximum.",
       "aiDriversHintPhoneMax": "En course uniquement, jamais en essais libres ni en qualifications. Ils tournent sur votre appareil : {max} au maximum sur téléphone ou tablette.",
       "start": "Départ",

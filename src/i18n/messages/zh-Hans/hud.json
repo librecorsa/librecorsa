@@ -221,7 +221,7 @@
       "aiDrivers": "AI 车手",
       "aiDriversNone": "无",
       "aiDriversOff": "暂时关闭",
-      "aiDriversOffHint": "AI 赛车暂时还不能使用新物理引擎，因此在线房间目前没有 AI 赛车。",
+      "aiDriversOffHint": "在线房间暂时没有 AI 赛车：换用新物理引擎后，它们在房间里还无法运行。",
       "aiDriversHintMax": "仅参与正赛，不参与练习赛或排位赛。AI 在你的设备上运行，最多 {max} 辆。",
       "aiDriversHintPhoneMax": "仅参与正赛，不参与练习赛或排位赛。AI 在你的设备上运行，手机或平板上最多 {max} 辆。",
       "start": "起跑方式",

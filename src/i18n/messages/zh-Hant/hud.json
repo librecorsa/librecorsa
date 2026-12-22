@@ -221,7 +221,7 @@
       "aiDrivers": "AI 車手",
       "aiDriversNone": "無",
       "aiDriversOff": "暫時關閉",
-      "aiDriversOffHint": "AI 賽車暫時還無法使用新物理引擎，因此線上房間目前沒有 AI 賽車。",
+      "aiDriversOffHint": "線上房間暫時沒有 AI 賽車：換用新物理引擎後，它們在房間裡還無法運作。",
       "aiDriversHintMax": "僅參與正賽，不參與練習賽或排位賽。AI 在你的裝置上執行，最多 {max} 輛。",
       "aiDriversHintPhoneMax": "僅參與正賽，不參與練習賽或排位賽。AI 在你的裝置上執行，手機或平板上最多 {max} 輛。",
       "start": "起跑方式",

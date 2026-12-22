@@ -221,7 +221,7 @@
       "aiDrivers": "Tay đua AI",
       "aiDriversNone": "Không có",
       "aiDriversOff": "Tạm thời tắt",
-      "aiDriversOffHint": "Xe AI chưa chạy được với vật lý mới, nên hiện các phòng trực tuyến chưa có xe AI.",
+      "aiDriversOffHint": "Hiện các phòng trực tuyến không có xe AI: ở đó chúng chưa hoạt động được với vật lý mới.",
       "aiDriversHintMax": "Chỉ tham gia đua chính, không tham gia luyện tập hay phân hạng. Chúng chạy trên thiết bị của bạn: tối đa {max} xe.",
       "aiDriversHintPhoneMax": "Chỉ tham gia đua chính, không tham gia luyện tập hay phân hạng. Chúng chạy trên thiết bị của bạn: tối đa {max} xe trên điện thoại hoặc máy tính bảng.",
       "start": "Kiểu xuất phát",

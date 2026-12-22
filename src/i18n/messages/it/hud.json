@@ -221,7 +221,7 @@
       "aiDrivers": "Piloti IA",
       "aiDriversNone": "Nessuno",
       "aiDriversOff": "Disattivati per ora",
-      "aiDriversOffHint": "Le auto IA non sanno ancora guidare con la nuova fisica, quindi per ora nelle stanze online non ci sono.",
+      "aiDriversOffHint": "Per ora le stanze online non hanno auto IA: lì non funzionano ancora con la nuova fisica.",
       "aiDriversHintMax": "Solo in gara, mai nelle prove libere o in qualifica. Girano sul tuo dispositivo: al massimo {max}.",
       "aiDriversHintPhoneMax": "Solo in gara, mai nelle prove libere o in qualifica. Girano sul tuo dispositivo: al massimo {max} su telefono o tablet.",
       "start": "Partenza",

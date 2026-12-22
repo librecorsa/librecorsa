@@ -221,7 +221,7 @@
       "aiDrivers": "KI-Fahrer",
       "aiDriversNone": "Keine",
       "aiDriversOff": "Vorerst aus",
-      "aiDriversOffHint": "KI-Autos können mit der neuen Physik noch nicht fahren, deshalb gibt es sie in Online-Räumen vorerst nicht.",
+      "aiDriversOffHint": "Online-Räume haben vorerst keine KI-Autos: Dort funktionieren sie mit der neuen Physik noch nicht.",
       "aiDriversHintMax": "Nur im Rennen, nie im Training oder Qualifying. Sie laufen auf deinem Gerät: höchstens {max}.",
       "aiDriversHintPhoneMax": "Nur im Rennen, nie im Training oder Qualifying. Sie laufen auf deinem Gerät: auf Handy oder Tablet höchstens {max}.",
       "start": "Start",
