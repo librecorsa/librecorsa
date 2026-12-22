@@ -172,6 +172,7 @@ import { UiSound } from "@/components/ui/sound/UiSound";
 import { GpuLostNotice } from "@/components/menu/GpuLostNotice";
 import { PhysicsLostNotice } from "@/components/menu/PhysicsLostNotice";
 import type { PhysicsLostKind } from "@/lib/sim/v4-start-wait";
+import { testHooksOn } from "@/lib/sim/test-hooks";
 import { BrowserAdviceNotice } from "@/components/menu/BrowserAdviceNotice";
 import { markAdviceSaid } from "@/lib/render/browser-advice";
 import { noteLoadMilestone, noteShell, noteSimulatorMounted } from "@/lib/render/load-profiler";
@@ -1079,7 +1080,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   // `?profile`: the switches the player makes from the menus, for the perf harness to time (a circuit, a car, the
   // settings: conditions, graphics)
   useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has("profile")) return;
+    if (!testHooksOn(window.location.search)) return;
     (window as unknown as { __lcSim?: unknown }).__lcSim = {
       session,
       selectTrack: (id: string) => onSelectTrack?.(id, { remember: false }),

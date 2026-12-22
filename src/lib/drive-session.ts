@@ -201,7 +201,7 @@ import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4PitLane } from "@/lib/v4-pit-lane";
 import { V4GridHold } from "@/lib/sim/v4-grid-hold";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
-import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
+import { buildNeutralTelemetryPacket, buildTelemetryPacket, chassisAngles, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
 import { telemetryCarFigures } from "@/lib/input/telemetry-car";
 import { clearTouchInputs, touchInput } from "@/lib/input/touch-input";
 import { autoBrakeDemand, autoThrottleHeld } from "@/lib/input/touch-drive-assist";
@@ -371,6 +371,9 @@ import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJs
 import { v4BodyLength, v4RigConfig } from "@/lib/sim/v4-wheelbase";
 import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
 import { V4StartWait, type PhysicsLostKind } from "@/lib/sim/v4-start-wait";
+import { testHooksOn } from "@/lib/sim/test-hooks";
+import { PILOT_STUCK_S, PilotRescue } from "@/lib/sim/pilot-rescue";
+import { aiLineOffsetM } from "@/lib/sim/speed-profile";
 import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
@@ -1460,7 +1463,10 @@ export class DriveSession {
       ghostPlayer = ghost;
     };
     const lapListeners = new Set<(summary: LapSummaryData, recording: LapRecording) => void>();
+    // `?profile` hands test scripts the car: such a session's laps are told to nobody, so none counts or is kept
+    const testHooks = testHooksOn(window.location.search);
     this.onLapCompleted = (listener) => {
+      if (testHooks) return () => undefined;
       lapListeners.add(listener);
       return () => lapListeners.delete(listener);
     };
@@ -2446,6 +2452,13 @@ export class DriveSession {
      * V4, or one of its own where no race has one
      */
     let v4DriverLink: V4FieldLink | null = null;
+    const pilotRescue = new PilotRescue();
+    /** Where the others are along the lap from the player's car (m, + ahead) */
+    const pilotOthers = function* (): Iterable<number> {
+      const s = playerLapS();
+      const L = track.totalLengthM;
+      for (const p of physics.telemetry.peers ?? []) yield ((((p.trackDistanceM - s + L / 2) % L) + L) % L) - L / 2;
+    };
     const v4PlayerDriver = (): V4FieldLink => {
       if (v4DriverLink === null || v4DriverLink.over) v4DriverLink = new V4FieldLink(() => v4Play, track);
       return v4DriverLink;
@@ -3054,15 +3067,16 @@ export class DriveSession {
     // `?perf=inspector` (WebGPU): three's Inspector panel
     if (prepared?.kit.inspectorRequested()) void prepared.kit.openInspector(renderer).catch((reason) => console.warn("[gpu] Inspector unavailable:", reason));
     // The perf harness reads the renderer's own counters (draws, triangles) through this
-    const profiling = new URLSearchParams(window.location.search).has("profile");
+    const profiling = testHooks;
     if (profiling) {
+      console.info("[profile] test hooks are on: this session's laps are not kept");
       // The physics driving the car, for the page checks: V4's session, whether it drew the car last frame, its telemetry
       (window as unknown as { __lcV4?: unknown }).__lcV4 = { play: () => v4Play, reads: () => v4Reads(), telemetry: () => v4CarTel, drawn: () => carRig.root.position, shadow: () => physics,
         // For the pit checks: the lane, the stop, and the car put on the lane `m` metres along it
         pit: () => ({ stop: pitStop, lane: pitStop.lane, at: playerPitLane(), s: playerPitS() }),
         toPit: (m: number, speedMs: number) => {
           const lane = pitStop.lane;
-          if (!lane || !physics.restorePose) return false;
+          if (!lane || !physics.restorePose || raceNow().kind === "mp") return false;
           const p = lane.pointAt(m);
           physics.restorePose({ x: p.x, z: p.z, yawRad: Math.atan2(p.tx, p.tz), speedMs, s: lane.trackSAt(m), pitLane: true });
           v4Play?.respawn();
@@ -5700,6 +5714,7 @@ export class DriveSession {
     let frameSimMs = 0;
     let lastHudSyncMs = 0;
     const telemetryOutScheduler = new TelemetryOutScheduler(TELEMETRY_OUT_HZ);
+    const telemetryAngles = { pitchRad: 0, rollRad: 0 };
     /** The last live telemetry packet sent: the rest packet on leaving the track is built from it */
     let lastTelemetryOutPacket: TelemetryOutPacket | null = null;
     // Instant / full-race replay: session clock while driving, live pose saved while replaying, and camera target adapter
@@ -9150,6 +9165,18 @@ export class DriveSession {
               physics.aiAutopilot ? { vehicle: vehicleNow, line: physics.racingLineId ?? "f1", coolDownCapMs: coolDown.active ? COOL_DOWN_CAP_MS : null } : null,
               v4Play.stats.spawns
             );
+            // Standing with that driver at the wheel, past its own try to rejoin: back on the road, on its line
+            if (
+              pilotRescue.step(dtSeconds, {
+                driven: v4Reads() && v4DriverLink!.drivesPlayer(v4Play.stats.spawns) && carStepped && !gridHeld && !playerPitLane() && !(drivenTel().race?.damage?.terminal ?? false),
+                speedMs: drivenSpeedMs(),
+                others: pilotOthers(),
+              })
+            ) {
+              const s = playerLapS();
+              physics.teleportToDistance(s, 0, aiLineOffsetM(track.getSampleAtDistance(s), physics.racingLineId ?? "f1"), true);
+              console.info(`[sim] V4: the car stood ${PILOT_STUCK_S} s on its own driver; put back on the road at ${Math.round(s)} m`);
+            }
           }
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car
@@ -9898,14 +9925,15 @@ export class DriveSession {
       if (telAction === "live") {
         // V4's car while it is the one drawn: its telemetry, and its yaw rate (+ right, as the TS car's: the sim's is + left)
         const outPose = v4CarTel ? v4Play?.pose : null;
+        const outAngles = chassisAngles(drivenQuat(), telemetryAngles);
         lastTelemetryOutPacket = buildTelemetryPacket(v4CarTel ?? physics.telemetry, {
           car: vehicleNow,
           track: trackId,
           maxRpm: vehicleModelSpec(vehicleNow).telemetryMaxRpm,
           ...telemetryCarFigures(vehicleNow, carById(carIdNow).simProfile),
           yawRateRadS: outPose && Number.isFinite(outPose.yawRate) ? -outPose.yawRate : physics.yawRateRadS,
-          pitchRad: physics.pitchRad,
-          rollRad: physics.rollRad,
+          pitchRad: outAngles.pitchRad,
+          rollRad: outAngles.rollRad,
           nowMs,
         });
         wheelFfb.sendTelemetry(settingsNow.wheel.telemetryPort, lastTelemetryOutPacket);
