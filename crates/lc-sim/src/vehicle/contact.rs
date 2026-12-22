@@ -15,8 +15,8 @@ use crate::js;
 use crate::v4::PhysicsModel;
 
 /// V4, a wheel under the ground ([`VehiclePhysics::raise_sunk_ground`]): how fast the ground held down to it comes up
-/// (m/s), as bodywork in the road is brought up (`body_ground.rs`), and the load it lifts with, as a share of the wheel's
-/// at rest.
+/// (m/s), as bodywork in the road is brought up (`body_ground.rs`), and the load it lifts with, as a share of what the
+/// wheel carries at a steady speed.
 const SUNK_RISE_MS: f64 = 0.5;
 const SUNK_LOAD_SHARE: f64 = 1.5;
 /// A wheel that meets ground again deeper than this (m) in one sub-step was under it: one that falls 4 m onto a road meets
@@ -461,8 +461,8 @@ impl VehiclePhysics {
     /// hole in the mesh, over the end of one layer and under another, rolled back onto its treads, at a step it can't
     /// climb. The tyre's spring took the whole depth at once (0.4 m is 200 kN) and threw the car 15 m up. The ground is
     /// held down to the wheel instead and comes up at [`SUNK_RISE_MS`] while the tyre carries less than
-    /// [`SUNK_LOAD_SHARE`] of its load at rest: the car is lifted out gently, and given no more than that. True while the
-    /// wheel is held.
+    /// [`SUNK_LOAD_SHARE`] of its share of the car's weight and downforce: the car is lifted out gently, and given no more
+    /// than that. True while the wheel is held.
     fn raise_sunk_ground(&mut self, i: usize, r0: f64, h: f64) -> bool {
         let most = self.sunk_most_m(i, r0);
         let w = &self.wheels[i];
@@ -470,7 +470,8 @@ impl VehiclePhysics {
         let (ground, bottom) = (g.height, w.hub_y - r0);
         // The held ground runs on with the road's own slope
         let was = w.contact_y - (g.nx * v.x + g.nz * v.z) * h / js::max(0.2, g.ny);
-        let lifting_n = SUNK_LOAD_SHARE * self.static_corner_load(w.is_front);
+        let aero_n = if w.is_front { self.aero_front_n } else { self.aero_down_n - self.aero_front_n };
+        let lifting_n = SUNK_LOAD_SHARE * (self.static_corner_load(w.is_front) + 0.5 * js::max(0.0, aero_n));
         let soft = js::min(most, lifting_n / js::max(1.0, self.tyre_vertical_rate(w)));
         let held = if was.is_nan() {
             bottom + soft

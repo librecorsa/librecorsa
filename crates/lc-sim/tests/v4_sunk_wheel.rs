@@ -191,7 +191,7 @@ fn a_car_under_the_ground_is_lifted_onto_it() {
     let flat = FlatGroundQuery::new(0.0);
     for (name, cfg) in CARS {
         for ai in [false, true] {
-            for ms in [0.0, 30.0] {
+            for ms in [0.0, 30.0, 80.0] {
                 for (down, degrees) in [(0.2, 0.0), (0.4, 0.0), (0.6, 0.0), (0.0, 30.0), (0.2, 60.0), (0.0, 85.0)] {
                     let mut c = rolling(cfg(), ai, ms, &flat);
                     place(&mut c, -down, degrees);
