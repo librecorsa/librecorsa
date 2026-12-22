@@ -17,6 +17,7 @@
 //!   dampers and packers, and the setup that scales them.
 //! - [`aero_v4`]: the 4D aero map over both ride heights, yaw and roll, with the floor's stall and the wing clicks.
 //! - [`aero_yaw`]: the side force of a car sliding past the map's 15° of yaw.
+//! - [`brake_by_wire_v4`]: the torque that slows the engine with the car, made up by a brake-by-wire car's rear discs.
 //! - [`driveline_v4`]: the engine's stiff shaft, the clutch, the Salisbury differential and compliant half-shafts,
 //!   every spring Crank-Nicolson, solved together each sub-step.
 //! - [`coverage`]: which of these parts a car runs, and which it falls back to V3 for.
@@ -25,6 +26,7 @@
 pub mod aero_v4;
 pub mod aero_yaw;
 pub mod belt;
+pub mod brake_by_wire_v4;
 pub mod brake_disc_v4;
 pub mod brush_v4;
 pub mod coverage;

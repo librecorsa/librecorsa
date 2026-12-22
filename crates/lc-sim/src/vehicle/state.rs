@@ -461,6 +461,8 @@ pub struct V4DriveState {
     pub diff_cache: SalisburyCache,
     /// An automatic's down-shift is on ([`VehiclePhysics::auto_request_shift`]): the clutch waits for the engine.
     pub rev_match: bool,
+    /// The engine's inertia in a brake-by-wire car's rear brakes.
+    pub engine_spin: crate::v4::brake_by_wire_v4::EngineSpin,
 }
 
 /// A [`SalisburyDiff`] kept with the bits of the inputs it was built from, so a car rebuilds it (and its ramp
@@ -2273,6 +2275,7 @@ impl VehiclePhysics {
         self.v4_susp.dynamics = V4SuspensionDynamics::default();
         self.v4_aero.clear_dynamic();
         self.v4_drive.state = DrivelineV4State::default();
+        self.v4_drive.engine_spin = crate::v4::brake_by_wire_v4::EngineSpin::default();
         for w in &mut self.wheels {
             w.compression = 0.0;
             w.compression_vel = 0.0;

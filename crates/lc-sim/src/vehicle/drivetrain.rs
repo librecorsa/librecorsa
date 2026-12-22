@@ -21,6 +21,7 @@ use crate::js;
 use crate::lut::Lut;
 use crate::stall_controller::{StallStepInput, clutch_pedal_engagement, stall_speed_rpm};
 use crate::v4::PhysicsModel;
+use crate::v4::brake_by_wire_v4::{SpinInput, rear_disc_nm};
 use crate::v4::driveline_v4::{DrivelineV4Input, DrivelineV4Params, solve as solve_driveline_v4_rows};
 use super::config_ext::{turbo_boost_asked, turbo_steady_boost};
 
@@ -1068,12 +1069,33 @@ impl VehiclePhysics {
         let acct = self.config.electric_drive.as_ref().and_then(|ed| ed.accounting.as_ref());
         let rear_correction = acct.and_then(|a| a.brake_rear_correction_nm);
         let correction_set = rear_correction.is_some_and(|c| c != 0.0 && !c.is_nan());
+        // The solver hands a braking crank's torque on whole (`t_driveline` below): V4 takes all of it off the discs
+        let brake_eff = if self.model == PhysicsModel::V4 { 1.0 } else { gb_efficiency };
         let drive_brake = if (inp.brake > 0.05 || lift_w > 0.0) && by_wire && !correction_set {
-            (crank_brake * engage * ratio.abs() * gb_efficiency) / 2.0
+            (crank_brake * engage * ratio.abs() * brake_eff) / 2.0
         } else {
             0.0
         };
         let [dl, dr] = self.driven_wheels;
+        // V4: a brake-by-wire's rear discs also make up the torque that slows the engine with the car
+        let mut engine_spin_nm = 0.0;
+        if self.model == PhysicsModel::V4 && by_wire && !correction_set {
+            let shifting = self.shift_timer > 0.0 || shift_cut || downshifting;
+            let spin = self.v4_drive.engine_spin.step(
+                h,
+                &SpinInput {
+                    decel_ms2: -self.telemetry.lon_g * G,
+                    forward_ms: self.velocity.dot(self.ez),
+                    clutch: if self.gear > 0 && !shifting && !stalled { engage } else { 0.0 },
+                    ratio,
+                    engine_inertia: self.config.engine.inertia,
+                    radius_m: 0.5 * (self.wheels[dl].rolling_radius + self.wheels[dr].rolling_radius),
+                },
+            );
+            if inp.brake > 0.05 {
+                engine_spin_nm = 0.5 * spin;
+            }
+        }
         let mut braking_w = 0.0;
         let mut brakes_nm = 0.0;
         // Such a battery's rear brake correction: each rear brake gives back this much, in the forward gears
@@ -1090,7 +1112,16 @@ impl VehiclePhysics {
                 demand = js::max(0.0, demand - rear_give_nm);
             }
             // Pad μ(T) of the disc
-            let friction = (if i == dl || i == dr { js::max(0.0, demand - drive_brake) } else { demand }) * w.brake_disc.mu_factor;
+            let friction = (if i == dl || i == dr {
+                if engine_spin_nm > 0.0 {
+                    // Let go with the wheel's own pressure when an ABS cuts it
+                    rear_disc_nm(demand, drive_brake, engine_spin_nm * js::min(1.0, w.brake_pressure / inp.brake))
+                } else {
+                    js::max(0.0, demand - drive_brake)
+                }
+            } else {
+                demand
+            }) * w.brake_disc.mu_factor;
             w.brake_friction_torque_nm = friction;
             braking_w += friction * w.omega.abs();
             brakes_nm += friction;

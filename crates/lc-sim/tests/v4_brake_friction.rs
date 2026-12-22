@@ -1,6 +1,9 @@
 //! V4's brake friction is V3's: the pad curves (the TS car data) are written against the disc's surface temperature,
 //! so V4 reads them there too, not at its pad node's interface. Four stops from 75 to 25 m/s at 0.8 pedal on flat
-//! ground, each car under both physics: the mean friction factor of each axle, stop by stop, within 0.01.
+//! ground, each car under both physics: the mean friction factor of each axle, stop by stop, within 0.01. The rear
+//! axle of a car with brake-by-wire within 0.015: V4's makes up for what the engine's spin takes from it
+//! (`v4/brake_by_wire_v4.rs`), so its rear discs do more of the stop and run a little hotter than V3's. Friction read at
+//! the pad node was 0.02 to 0.04 short.
 
 use lc_sim::PhysicsModel;
 use lc_sim::config::CarPhysicsConfig;
@@ -47,9 +50,11 @@ fn v4_brake_friction_is_v3s() {
         let (v3, v4) = (stops(b.json, upshift, PhysicsModel::V3), stops(b.json, upshift, PhysicsModel::V4));
         let f = |s: &[[f64; 2]]| s.iter().map(|[a, b]| format!("{a:.3}/{b:.3}")).collect::<Vec<_>>().join(" ");
         println!("{}: friction front/rear by stop, V3 {}; V4 {}", b.model_id, f(&v3), f(&v4));
+        let by_wire = CarPhysicsConfig::from_json_str(b.json).unwrap().brakes.brake_by_wire != Some(false);
+        let within = [0.01, if by_wire { 0.015 } else { 0.01 }];
         for (k, (a, b4)) in v3.iter().zip(&v4).enumerate() {
             for ax in 0..2 {
-                assert!((a[ax] - b4[ax]).abs() < 0.01, "{} stop {k} axle {ax}: V4 {:.3} against V3 {:.3}", b.model_id, b4[ax], a[ax]);
+                assert!((a[ax] - b4[ax]).abs() < within[ax], "{} stop {k} axle {ax}: V4 {:.3} against V3 {:.3}", b.model_id, b4[ax], a[ax]);
             }
         }
     }
