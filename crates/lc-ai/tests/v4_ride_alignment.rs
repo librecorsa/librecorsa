@@ -217,7 +217,9 @@ fn the_liana_and_the_scirocco_stand_on_their_makers_toe() {
     assert!((rear - 2.6).abs() < 0.1 && front.abs() < 2.0, "the Liana's total toe is {front} and {rear} mm");
     assert!((liana.camber[1] - 0.6).abs() < 1.0 && (liana.camber[0] - 0.17).abs() < 1.0, "{:?}", liana.camber);
     let [front, rear] = scirocco.toe.map(|deg| 2.0 * 60.0 * deg);
-    assert!((front + 15.0).abs() < 0.6 && (rear - 20.0).abs() < 20.0, "the Scirocco's total toe is {front}′ and {rear}′");
+    // (Volkswagen gives +10′ and −15′ about its −15′. The standing tyres push the steering's own give about 1′ in: the
+    // links and the static toe alone are at −15.4′)
+    assert!((front + 15.0).abs() < 2.0 && (rear - 20.0).abs() < 20.0, "the Scirocco's total toe is {front}′ and {rear}′");
     assert!((60.0 * scirocco.camber[0] - 20.0).abs() < 30.0 && (60.0 * scirocco.camber[1] + 75.0).abs() < 35.0, "{:?}", scirocco.camber);
 }
 
