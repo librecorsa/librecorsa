@@ -6,11 +6,11 @@
  *
  * Four ladders:
  * - Road: Club Cup (Suzuki Liana) or Coupé Cup (VW Scirocco GTX) → Touring Cup (Nissan R32) or Stock Cup (Chevrolet Copa
- *   Montana) → Classic GT (Nissan R33) or Prototype Cup (MTRacing 496R) → GT3 (BMW M4 / Mercedes-AMG / BMW M6) →
+ *   Montana or Euro NASCAR) → Classic GT (Nissan R33) or Prototype Cup (MTRacing 496R) → GT3 (BMW M4 / Mercedes-AMG / BMW M6) →
  *   Endurance Prototypes (LC-LMDH / Vanwall 680) → Grand Prix (2026 Prototype).
  * - Historic: Procar Series (BMW M1 Procar) → Group 4 Classic (Porsche 934 RSR) → Can-Am Legends (Chaparral 2D).
  * - Formula: Formula Student (ETSEIB CAT04) → Formula Classic (2007 F1) → Formula 25 (LC25) → Formula 26 (LC26).
- * - Sports Car: GT4 Cup (Mazda MX-5 GT4) or Prototype Sprint (Ligier JS P4) → GT Challenge (GT3 cars, by region) →
+ * - Sports Car: GT4 Cup (Mazda MX-5 GT4 or MX-5 Cup) or Prototype Sprint (Ligier JS P4) → GT Challenge (GT3 cars, by region) →
  *   GTE (Porsche 911 RSR / Ferrari 488 GTE / Aston Martin Vantage GTE), LMP2 (Oreca 07) or GT1 Legends (Pagani Zonda
  *   C12R / Nissan GT-R GT1) → Hypercar (LC-LMDH / Vanwall 680).
  *
@@ -191,7 +191,7 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
     family: "stockCup",
     discipline: "road",
     tier: 1,
-    cars: ["copa-montana"],
+    cars: ["copa-montana", "euronascar"],
     // Raced headless to the Coupé Cup's standard (9 Dec 2026); Bridgehampton left out (3 spins in 14). Daytona's oval
     // (still to be ported) is not raced yet
     calendar: ["riverside_nascar", "watkins_glen_short", "willow_springs", "sebring", "road_america", "vir", "riverside", "daytona_oval", "korea_national"],
@@ -399,15 +399,15 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
   // pair of theirs stays only if it passes them, as above
   ...(
     [
-      ["gt4Cup", "mx5-gt4", ["okayama", "oschersleben", "watkins_glen_short", "grobnik", "chang", "vir_north", "barbagallo", "hokkaido_west"]],
-      ["protoSprint", "ligier-jsp4", ["okayama", "grobnik", "vir_north", "barbagallo", "rwanda_official_short", "sachsenring", "korea_short"]],
+      ["gt4Cup", ["mx5-gt4", "mx5-cup"], ["okayama", "oschersleben", "watkins_glen_short", "grobnik", "chang", "vir_north", "barbagallo", "hokkaido_west"]],
+      ["protoSprint", ["ligier-jsp4"], ["okayama", "grobnik", "vir_north", "barbagallo", "rwanda_official_short", "sachsenring", "korea_short"]],
     ] as const
-  ).map<CareerSeries>(([id, car, calendar]) => ({
+  ).map<CareerSeries>(([id, cars, calendar]) => ({
     id,
     family: id,
     discipline: "sportsCar",
     tier: 0,
-    cars: [car],
+    cars,
     calendar,
     raceKm: 60,
     grid: 10,
