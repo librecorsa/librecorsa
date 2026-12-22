@@ -27,7 +27,7 @@
  *   tests/oracle/kitchen_sink.json            The AMG GT3 with every field the presets leave out: grafted from the
  *                                             first fleet car that has it, made up where no car has it. Every field
  *                                             of every interface is in a committed config.
- *   <fleet dir>/<car>.json, fleet_schema.txt  With a second argument: all 30 cars of the fleet (ai-opponents.ts
+ *   <fleet dir>/<car>.json, fleet_schema.txt  With a second argument: all 36 cars of the fleet (ai-opponents.ts
  *                                             MODEL_CONFIGS) and their objects, for tests/config_ts.rs's fleet test
  *                                             (target/lc-sim-oracle/fleet, or $LC_SIM_ORACLE_DIR/fleet; outside
  *                                             git; LC_SIM_REQUIRE_FLEET=1 makes its absence a failure).
@@ -343,6 +343,12 @@ const FLEET: [string, string, string][] = [
   ['f1-2007', 'f1-2007/F12007Config', 'F12007_CONFIG'],
   ['cat04', 'fs/Cat04Config', 'CAT04_CONFIG'],
   ['ka100', 'kart/Ka100Config', 'KA100_KART_CONFIG'],
+  ['mx5-cup', 'gt3/Mx5CupConfig', 'MX5_CUP_CONFIG'],
+  ['mclaren-mp4-13', 'formula/McLarenMp413Config', 'MCLAREN_MP4_13_CONFIG'],
+  ['fr35-2014', 'formula/Fr35Config', 'FR35_CONFIG'],
+  ['euronascar', 'stock/EuroNascarConfig', 'EURO_NASCAR_CONFIG'],
+  ['legends-car', 'stock/LegendsCarConfig', 'LEGENDS_CAR_CONFIG'],
+  ['lamborghini-diablo-se30-jota', 'road/DiabloSe30JotaConfig', 'DIABLO_SE30_JOTA_CONFIG'],
 ];
 const fleetDir = process.argv[3];
 const fleet: [string, unknown][] = [];
