@@ -1730,6 +1730,7 @@ fn control_state_of(v: &VehiclePhysics, road: &RoadFrame, steer: f64) -> AiContr
         steer,
         throttle: v.telemetry.throttle,
         brake: v.telemetry.brake,
+        v4: v.model == PhysicsModel::V4,
     }
 }
 

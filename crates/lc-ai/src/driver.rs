@@ -161,6 +161,8 @@ const AI_ABS_V4_SPEED_GAIN_MIN: f64 = 0.4;
 /// every bit). Read whole, the 0-3 % a field's tyres move through on a start changed every car's pace, and on a 20-car
 /// Istanbul start one car ran into another at 3.4 m/s.
 const TYRE_GRIP_UNFELT: f64 = 0.01;
+/// The share of an axle's load on its outside wheel in a fast turn (this model's own, a GT3's at about 1.5 g).
+const OUTSIDE_LOAD: f64 = 0.75;
 
 /// Extra width (m) a car moving outward will need to arrest its speed away from the line.
 /// The steering rejoin acceleration applies on the road. Fade it out as the wheels straddle
@@ -191,6 +193,17 @@ fn tyre_condition_grip(w: &[WheelState; 4]) -> Option<f64> {
     };
     let g = js::min(axle(0, 1)?, axle(2, 3)?);
     if g.is_finite() && g > 0.0 { Some(g) } else { None }
+}
+
+/// The share of its grip the worse axle of a damaged V4 car keeps, its worse wheel on the outside of the turn with
+/// [`OUTSIDE_LOAD`] of the axle's load; exactly 1 with nothing damaged. A GT3 with a flat front tyre raced on at full
+/// pace and left RISE by 48 m at Turn 8.
+fn damaged_axle_grip(grip: &[f64; 4]) -> f64 {
+    if *grip == [1.0; 4] {
+        return 1.0;
+    }
+    let axle = |a: f64, b: f64| js::max(a, b) * (1.0 - OUTSIDE_LOAD) + js::min(a, b) * OUTSIDE_LOAD;
+    js::clamp(js::min(axle(grip[0], grip[1]), axle(grip[2], grip[3])), 0.3, 1.0)
 }
 
 /// The AI driver's own ABS: each wheel's brake share this step from its slip, `state` carried step to step (start at
@@ -789,6 +802,8 @@ impl AiDriverState {
             _ => 1.0,
         };
         let tyre_grip = js::min(1.0, tyre_grip_now + TYRE_GRIP_UNFELT);
+        // A flat tyre or a bent corner: at the grip its worse axle has left with that wheel on the outside of the turn
+        let tyre_grip = if v.model == PhysicsModel::V4 { tyre_grip * damaged_axle_grip(&v.damage_grip) } else { tyre_grip };
         let pace = if df_lost > 0.0 && df_lost.is_finite() {
             let aero_share = js::max(0.0, 1.0 - plan.limits.lateral(0.0, G) / plan.limits.lateral(speed, G));
             self.cfg.skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()
