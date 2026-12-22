@@ -937,7 +937,7 @@
     "layout": "Grand Prix circuit",
     "country": "Qatar",
     "city": "Lusail",
-    "lengthM": 5364.13,
+    "lengthM": 5364.09,
     "turns": 15,
     "direction": "clockwise",
     "dataUrl": "/tracks/lusail/track_data.json",
@@ -947,10 +947,15 @@
       "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
       "url": "https://www.overtake.gg/downloads/losail-2023.54547/",
       "short": null,
-      "license": "Used with permission",
+      "coAuthors": [
+        "Lucho (LFT)"
+      ],
+      "note": "The mod also credits Lucho from LFT rFactor Tracks.",
+      "license": "Used with the authors' permission",
       "licenseUrl": "https://www.overtake.gg/downloads/losail-2023.54547/"
     },
-    "quality": "sim"
+    "quality": "sim",
+    "defaultTimeOfDay": "night"
   },
   {
     "id": "hokkaido",
@@ -958,7 +963,7 @@
     "layout": "Grand Prix circuit",
     "country": "Japan",
     "city": "Hokkaido",
-    "lengthM": 5464.96,
+    "lengthM": 5465.75,
     "turns": 17,
     "direction": "anticlockwise",
     "dataUrl": "/tracks/hokkaido/track_data.json",
@@ -970,7 +975,8 @@
       "short": null,
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
-      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
     },
     "quality": "sim"
   },
@@ -980,7 +986,7 @@
     "layout": "East circuit",
     "country": "Japan",
     "city": "Hokkaido",
-    "lengthM": 2905.82,
+    "lengthM": 2905.54,
     "turns": 7,
     "direction": "anticlockwise",
     "dataUrl": "/tracks/hokkaido_east/track_data.json",
@@ -992,7 +998,8 @@
       "short": null,
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
-      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
     },
     "quality": "sim"
   },
@@ -1002,7 +1009,7 @@
     "layout": "West circuit",
     "country": "Japan",
     "city": "Hokkaido",
-    "lengthM": 2536.6,
+    "lengthM": 2534.77,
     "turns": 9,
     "direction": "anticlockwise",
     "dataUrl": "/tracks/hokkaido_west/track_data.json",
@@ -1014,7 +1021,8 @@
       "short": null,
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
-      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
     },
     "quality": "sim"
   },
@@ -1024,7 +1032,7 @@
     "layout": "Grand Prix circuit",
     "country": "South Korea",
     "city": "Yeongam",
-    "lengthM": 5611.65,
+    "lengthM": 5616.7,
     "turns": 17,
     "direction": "anticlockwise",
     "dataUrl": "/tracks/korea/track_data.json",
@@ -1034,7 +1042,11 @@
       "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
       "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
       "short": null,
-      "license": "Used with permission",
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
       "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
     },
     "quality": "sim"
@@ -1045,7 +1057,7 @@
     "layout": "National circuit",
     "country": "South Korea",
     "city": "Yeongam",
-    "lengthM": 3071.83,
+    "lengthM": 3075.28,
     "turns": 10,
     "direction": "anticlockwise",
     "dataUrl": "/tracks/korea_national/track_data.json",
@@ -1055,7 +1067,11 @@
       "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
       "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
       "short": null,
-      "license": "Used with permission",
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
       "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
     },
     "quality": "sim"
@@ -1066,7 +1082,7 @@
     "layout": "Short Grand Prix circuit",
     "country": "South Korea",
     "city": "Yeongam",
-    "lengthM": 3313.73,
+    "lengthM": 3320.58,
     "turns": 12,
     "direction": "anticlockwise",
     "dataUrl": "/tracks/korea_short/track_data.json",
@@ -1076,7 +1092,11 @@
       "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
       "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
       "short": null,
-      "license": "Used with permission",
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
       "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
     },
     "quality": "sim"

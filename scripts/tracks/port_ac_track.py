@@ -87,6 +87,74 @@ KOREA_PAINTED_EDGES = (
      (877.5, -353.3), (879.6, -356.7), (881.2, -360.8), (883.0, -366.6), (883.6, -370.7)),
 )
 
+# Where the Short Circuit's road triangles give no edge, its painted lines' outer edges are: the link drawn across a
+# wide apron, and the bulge past it where the mod's AI lane runs on the green strip beside the road
+KOREA_SHORT_PAINTED_EDGES = (
+    ('left', ((-115.1, 7.3), (-121.2, 7.5), (-128.3, 7.7), (-133.5, 8.2), (-138.9, 8.8), (-144.6, 9.7),
+              (-150.4, 10.9), (-153.2, 12.0), (-155.8, 13.4), (-158.2, 15.2), (-160.3, 17.2), (-162.1, 19.6),
+              (-163.7, 22.0), (-165.1, 24.5), (-167.5, 29.6), (-169.2, 34.6), (-170.5, 39.5), (-171.4, 44.6),
+              (-171.7, 47.3))),
+    ('right', ((-107.3, -6.4), (-112.3, -6.2), (-117.4, -5.8), (-122.6, -5.4), (-130.1, -4.8), (-136.7, -4.1),
+               (-143.4, -3.0), (-150.1, -1.4), (-156.4, 1.0), (-162.3, 4.2), (-167.3, 8.8), (-171.7, 14.1),
+               (-173.5, 17.2), (-181.1, 28.9), (-185.1, 42.2))),
+    ('right', ((5.9, 349.1), (5.2, 352.3), (4.4, 355.4), (3.6, 358.6), (2.6, 361.7), (1.8, 364.8), (1.0, 367.7),
+               (0.3, 370.4), (-0.3, 373.1), (-0.8, 375.6), (-1.3, 378.3), (-1.7, 381.2), (-2.0, 384.2),
+               (-2.3, 387.5), (-2.7, 390.7), (-2.9, 394.1), (-3.1, 396.1))),
+    # a junction's mouth, where the edge bowed inside the continuous line
+    ('right', ((291.7, -166.5), (290.1, -167.9), (288.3, -169.3), (286.5, -170.8), (284.5, -172.5), (282.4, -174.0),
+               (280.0, -175.2), (277.3, -175.9), (274.6, -176.5), (271.8, -176.6), (269.1, -176.4), (266.3, -175.9),
+               (263.7, -175.0), (261.1, -173.9), (258.8, -172.5), (256.5, -171.0), (254.5, -169.4), (252.9, -167.5),
+               (251.5, -165.6), (250.1, -163.9))),
+)
+
+# ... and where a junction's mouth lies beside the continuous line that is the lap's edge (the Short's link joining, a lane
+# splitting off), the line
+KOREA_GP_PAINTED_EDGES = (
+    ('left', ((166.2, -262.5), (163.3, -265.3), (160.5, -268.1), (157.7, -270.8), (155.0, -273.4), (152.2, -276.2),
+              (149.2, -279.1), (146.0, -282.2), (142.9, -285.7), (140.0, -289.9), (138.0, -294.8), (137.2, -300.3),
+              (138.2, -306.1), (141.3, -311.2), (144.5, -314.1))),
+    ('right', ((205.7, -307.8), (209.5, -308.1), (213.4, -308.2), (217.4, -308.4), (221.5, -308.6), (225.8, -308.6),
+              (230.1, -308.9), (234.2, -309.1), (238.2, -309.2), (242.1, -309.4), (245.9, -309.7), (249.7, -309.7))),
+    ('right', ((882.0, -383.8), (880.1, -388.4), (877.5, -392.6), (874.4, -396.5), (870.8, -399.8), (866.6, -402.4),
+              (862.1, -404.2), (857.5, -405.4), (852.9, -406.3), (848.7, -406.9), (844.8, -407.5), (842.0, -408.0))),
+    ('left', ((-241.6, -23.6), (-237.8, -23.3), (-233.9, -23.0), (-229.8, -22.7), (-225.5, -22.1), (-221.1, -21.2),
+              (-216.8, -20.1), (-212.5, -18.8), (-208.4, -17.3), (-204.5, -15.5), (-200.7, -13.5))),
+)
+# The National Circuit passes two of them
+KOREA_NATIONAL_PAINTED_EDGES = KOREA_GP_PAINTED_EDGES[1:3]
+
+# Hokkaido East's two links and West's one: the lines, where the road's triangles run on into the other circuits' asphalt
+HOKKAIDO_EAST_PAINTED_EDGES = (
+    ('left', ((-160.0, 311.9), (-163.1, 311.2), (-166.4, 310.7), (-169.6, 310.9), (-172.9, 311.4), (-176.0, 312.4),
+              (-178.9, 314.0), (-181.4, 315.8), (-183.7, 317.9), (-185.8, 320.1), (-187.9, 322.8), (-190.0, 325.8),
+              (-192.2, 328.8), (-194.4, 332.0), (-196.7, 335.2), (-198.9, 338.6), (-201.2, 342.0), (-203.5, 345.4),
+              (-205.5, 349.0), (-207.4, 352.4))),
+    ('right', ((-154.3, 300.5), (-158.8, 299.0), (-163.6, 298.1), (-168.4, 297.8), (-173.3, 298.3), (-177.9, 299.5),
+              (-182.3, 301.5), (-186.2, 304.3), (-189.6, 307.6), (-192.6, 311.2), (-195.5, 314.5), (-198.3, 317.8),
+              (-200.8, 321.2), (-202.9, 324.7), (-205.0, 328.2), (-207.4, 331.4), (-209.6, 334.7), (-211.8, 337.9),
+              (-214.0, 341.2), (-216.3, 344.5), (-217.4, 346.2))),
+    ('left', ((-112.5, 428.9), (-108.6, 430.3), (-104.6, 431.8), (-100.6, 433.3), (-96.7, 434.8), (-93.0, 436.1), (-89.4, 437.4),
+              (-85.8, 438.7), (-82.1, 440.1), (-78.4, 441.4), (-74.6, 442.7), (-70.8, 444.0), (-67.2, 445.3), (-63.9, 446.5),
+              (-61.1, 447.6), (-58.0, 448.5), (-54.4, 449.8), (-50.3, 451.1), (-46.0, 452.6), (-41.8, 454.0), (-37.8, 455.4),
+              (-34.0, 456.8))),
+    ('right', ((-116.3, 439.2), (-112.6, 440.5), (-109.2, 441.9), (-105.6, 443.2), (-101.9, 444.6), (-98.1, 446.1),
+              (-94.3, 447.5), (-90.5, 449.0), (-86.7, 450.4), (-82.9, 451.9), (-79.2, 453.3), (-75.5, 454.8), (-71.7, 456.2),
+              (-67.9, 457.8), (-63.9, 459.4), (-59.8, 460.8), (-55.8, 462.2), (-52.1, 463.5), (-48.6, 464.5), (-45.2, 465.6),
+              (-41.7, 466.8), (-38.0, 468.1))),
+)
+HOKKAIDO_WEST_PAINTED_EDGES = (
+    ('left', ((-301.3, 317.6), (-300.5, 313.7), (-299.8, 310.0), (-299.3, 306.5), (-299.2, 303.0), (-299.5, 299.8),
+              (-300.3, 296.6), (-301.6, 293.6), (-303.2, 290.6), (-305.2, 287.7), (-307.4, 285.0), (-309.8, 282.5),
+              (-312.4, 280.4), (-315.5, 278.9), (-318.5, 277.3), (-321.8, 275.8), (-325.3, 274.5), (-328.7, 273.1),
+              (-332.2, 272.4), (-335.5, 272.0), (-338.1, 271.6), (-340.3, 271.7), (-342.9, 271.9), (-346.1, 272.2),
+              (-349.9, 272.8), (-353.8, 273.8), (-357.5, 275.1), (-361.2, 276.6))),
+    ('right', ((-288.5, 311.6), (-287.9, 307.2), (-287.7, 302.6), (-288.2, 297.9), (-289.3, 293.3), (-291.1, 288.9),
+              (-293.2, 284.8), (-295.7, 281.1), (-298.4, 277.6), (-301.6, 274.4), (-305.2, 271.6), (-308.9, 269.1),
+              (-312.7, 266.9), (-316.5, 265.1), (-320.4, 263.6), (-324.4, 262.3), (-328.5, 261.4), (-332.8, 260.8),
+              (-337.1, 260.4), (-341.5, 260.4), (-346.0, 260.7), (-350.4, 261.1), (-354.6, 261.9), (-358.6, 262.7),
+              (-362.8, 263.0), (-364.9, 263.2))),
+)
+
 AC_TRACKS = {
     'chang': {
         'folder': 'chang',
@@ -1753,6 +1821,9 @@ AC_TRACKS = {
         # Its materials are numbered (ROADA0001...), so the road's are told by their textures
         'roadMaterialsByTexture': True,
         # surfaces.ini: CARPET is the green painted strip past the kerbs and ROFF the paved run-off, neither one track
+        # About 1.5 km round the lap the run-off's fill lies 6-9 mm over the road's outer two metres, which read as
+        # run-off there: lowered 2 cm, under the road
+        'physicsSinkNodes': [(r'^1roff_new_35$', 0.02)],
         'physicsOverridesFirst': True,
         'physicsNodeOverrides': [
             (r'^\d+_?CARPET', 'runoff'),
@@ -1769,13 +1840,20 @@ AC_TRACKS = {
         # The mod's two-triangle white end of one kerb has no texture coordinates (all NaN): left undrawn, still a kerb
         'hideNodes': r'^1kerb_end_242_s1$',
         'description': 'Lusail International Circuit north of Doha, Qatar: a 5.4 km floodlit desert circuit of fast, flowing medium- and high-speed corners off a kilometre-long main straight, home of the Qatar Grand Prix and the opening MotoGP round.',
+        'backCopyFiles': [
+            'losail23_wallsinv.kn5', 'losail23_treesinv.kn5', 'losail23_buildingsinv.kn5', 'losail23_buildingsinv2.kn5',
+        ],
+        # A night race: the lap is floodlit (src/lib/render/circuit-night-lights.ts)
+        'defaultTimeOfDay': 'night',
         'credit': {
             'title': 'Losail 2023',
             'author': 'chilenaoexiste',
             'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
             'url': 'https://www.overtake.gg/downloads/losail-2023.54547/',
             'short': None,
-            'license': 'Used with permission',
+            'coAuthors': ['Lucho (LFT)'],
+            'note': 'The mod also credits Lucho from LFT rFactor Tracks.',
+            'license': "Used with the authors' permission",
             'licenseUrl': 'https://www.overtake.gg/downloads/losail-2023.54547/',
         },
     },
@@ -1806,6 +1884,11 @@ AC_TRACKS = {
         # ... as far as a kerb: past some of its kerbs the same asphalt carries on (the pit exit road past Turn 1)
         'laneSidesStopAtKerbs': True,
         'roadCutLines': KOREA_PAINTED_EDGES,
+        'paintedEdges': KOREA_GP_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
         'roadMaterialsByTexture': True,
         # surfaces.ini: ROLD (the first asphalt) and RNEW (the resurfaced stretches) are road, CARPET is the green
         # painted strip past the kerbs and ROFF the paved run-off. ROLD and RNEW share one section of the file, so the
@@ -1829,13 +1912,16 @@ AC_TRACKS = {
             r'|lg_pit_exit_light_a_01_d|core_start_lights_a_01_d)\.dds$'),
         'hideNodes': r'^pitlight(in|out)_SUB\d+$',
         'description': 'Korea International Circuit at Yeongam, South Korea: the 5.6 km Grand Prix circuit, a 1.2 km back straight into a tight hairpin, then a long run of slow and medium-speed corners round the lake, raced anti-clockwise. Home of the Korean Grand Prix from 2010 to 2013.',
+        'backCopyFiles': ['korea_wallsinv.kn5', 'korea_buildingsinv.kn5', 'korea_peopleinv.kn5'],
         'credit': {
             'title': 'Korea 2024',
             'author': 'chilenaoexiste',
             'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
             'url': 'https://www.overtake.gg/downloads/korea-2024.61197/',
             'short': None,
-            'license': 'Used with permission',
+            'coAuthors': ['macci dESIGN'],
+            'note': 'The mod also credits macci dESIGN.',
+            'license': "Used with the authors' permission",
             'licenseUrl': 'https://www.overtake.gg/downloads/korea-2024.61197/',
         },
     },
@@ -1866,6 +1952,11 @@ AC_TRACKS = {
         # ... as far as a kerb: past some of its kerbs the same asphalt carries on (the pit exit road past Turn 1)
         'laneSidesStopAtKerbs': True,
         'roadCutLines': KOREA_PAINTED_EDGES,
+        'paintedEdges': KOREA_NATIONAL_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
         'roadMaterialsByTexture': True,
         # surfaces.ini: ROLD (the first asphalt) and RNEW (the resurfaced stretches) are road, CARPET is the green
         # painted strip past the kerbs and ROFF the paved run-off. ROLD and RNEW share one section of the file, so the
@@ -1889,13 +1980,16 @@ AC_TRACKS = {
             r'|lg_pit_exit_light_a_01_d|core_start_lights_a_01_d)\.dds$'),
         'hideNodes': r'^pitlight(in|out)_SUB\d+$',
         'description': "Korea International Circuit at Yeongam, South Korea: the 3.0 km National circuit, the Grand Prix circuit's twisty second half closed into a lap of its own by a link across the infield.",
+        'backCopyFiles': ['korea_wallsinv.kn5', 'korea_buildingsinv.kn5'],
         'credit': {
             'title': 'Korea 2024',
             'author': 'chilenaoexiste',
             'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
             'url': 'https://www.overtake.gg/downloads/korea-2024.61197/',
             'short': None,
-            'license': 'Used with permission',
+            'coAuthors': ['macci dESIGN'],
+            'note': 'The mod also credits macci dESIGN.',
+            'license': "Used with the authors' permission",
             'licenseUrl': 'https://www.overtake.gg/downloads/korea-2024.61197/',
         },
     },
@@ -1926,6 +2020,11 @@ AC_TRACKS = {
         # ... as far as a kerb: past some of its kerbs the same asphalt carries on (the pit exit road past Turn 1)
         'laneSidesStopAtKerbs': True,
         'roadCutLines': KOREA_PAINTED_EDGES,
+        'paintedEdges': KOREA_SHORT_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
         'roadMaterialsByTexture': True,
         # surfaces.ini: ROLD (the first asphalt) and RNEW (the resurfaced stretches) are road, CARPET is the green
         # painted strip past the kerbs and ROFF the paved run-off. ROLD and RNEW share one section of the file, so the
@@ -1949,13 +2048,16 @@ AC_TRACKS = {
             r'|lg_pit_exit_light_a_01_d|core_start_lights_a_01_d)\.dds$'),
         'hideNodes': r'^pitlight(in|out)_SUB\d+$',
         'description': "Korea International Circuit at Yeongam, South Korea: the 3.3 km Short Grand Prix circuit, the opening hairpin and back straight cut short by a link to the lap's second half.",
+        'backCopyFiles': ['korea_wallsinv.kn5', 'korea_buildingsinv.kn5', 'korea_peopleinv.kn5'],
         'credit': {
             'title': 'Korea 2024',
             'author': 'chilenaoexiste',
             'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
             'url': 'https://www.overtake.gg/downloads/korea-2024.61197/',
             'short': None,
-            'license': 'Used with permission',
+            'coAuthors': ['macci dESIGN'],
+            'note': 'The mod also credits macci dESIGN.',
+            'license': "Used with the authors' permission",
             'licenseUrl': 'https://www.overtake.gg/downloads/korea-2024.61197/',
         },
     },
@@ -1980,6 +2082,10 @@ AC_TRACKS = {
         'baseAltitudeM': 0,
         'pitboxes': 40,
         'modelledKerbs': True,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
         'roadMaterialsByTexture': True,
         # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
         # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, the East and
@@ -1998,6 +2104,7 @@ AC_TRACKS = {
             r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|browners_mobile|spo_assetto'
             r'|spo_startlights|cyclon|cyclon_live)\.dds$'),
         'description': 'Hokkaido SpeedWorld, a fictional circuit in northern Japan: the 5.4 km Grand Prix circuit, anti-clockwise, joining the East and West loops past the lake and the ferris wheel.',
+        'backCopyFiles': ['hokkaido_walls_inv.kn5', 'hokkaido_buildings_inv.kn5'],
         'credit': {
             'title': 'Hokkaido SpeedWorld',
             'author': 'chilenaoexiste',
@@ -2006,7 +2113,8 @@ AC_TRACKS = {
             'short': None,
             'license': 'Used with permission',
             'licenseUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
-            'note': 'A fictional circuit designed by Browners055 and built by chilenaoexiste.',
+            'note': "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+            'noteInCredits': True,
         },
     },
     'hokkaido_east': {
@@ -2030,6 +2138,11 @@ AC_TRACKS = {
         'baseAltitudeM': 0,
         'pitboxes': 40,
         'modelledKerbs': True,
+        'paintedEdges': HOKKAIDO_EAST_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
         'roadMaterialsByTexture': True,
         # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
         # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, but for the
@@ -2048,6 +2161,7 @@ AC_TRACKS = {
             r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|browners_mobile|spo_assetto'
             r'|spo_startlights|cyclon|cyclon_live)\.dds$'),
         'description': 'Hokkaido SpeedWorld, a fictional circuit in northern Japan: the 2.9 km East circuit, anti-clockwise.',
+        'backCopyFiles': ['hokkaido_walls_inv.kn5', 'hokkaido_buildings_inv.kn5'],
         'credit': {
             'title': 'Hokkaido SpeedWorld',
             'author': 'chilenaoexiste',
@@ -2056,7 +2170,8 @@ AC_TRACKS = {
             'short': None,
             'license': 'Used with permission',
             'licenseUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
-            'note': 'A fictional circuit designed by Browners055 and built by chilenaoexiste.',
+            'note': "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+            'noteInCredits': True,
         },
     },
     'hokkaido_west': {
@@ -2080,6 +2195,11 @@ AC_TRACKS = {
         'baseAltitudeM': 0,
         'pitboxes': 40,
         'modelledKerbs': True,
+        'paintedEdges': HOKKAIDO_WEST_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
         'roadMaterialsByTexture': True,
         # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
         # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, but for the
@@ -2098,6 +2218,7 @@ AC_TRACKS = {
             r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|browners_mobile|spo_assetto'
             r'|spo_startlights|cyclon|cyclon_live)\.dds$'),
         'description': 'Hokkaido SpeedWorld, a fictional circuit in northern Japan: the 2.5 km West circuit, anti-clockwise.',
+        'backCopyFiles': ['hokkaido_walls_inv.kn5', 'hokkaido_buildings_inv.kn5'],
         'credit': {
             'title': 'Hokkaido SpeedWorld',
             'author': 'chilenaoexiste',
@@ -2106,7 +2227,8 @@ AC_TRACKS = {
             'short': None,
             'license': 'Used with permission',
             'licenseUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
-            'note': 'A fictional circuit designed by Browners055 and built by chilenaoexiste.',
+            'note': "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+            'noteInCredits': True,
         },
     },
 }

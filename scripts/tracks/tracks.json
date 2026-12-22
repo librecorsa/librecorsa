@@ -670,7 +670,11 @@
       "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
       "url": "https://www.overtake.gg/downloads/losail-2023.54547/",
       "short": null,
-      "license": "Used with permission",
+      "coAuthors": [
+        "Lucho (LFT)"
+      ],
+      "note": "The mod also credits Lucho from LFT rFactor Tracks.",
+      "license": "Used with the authors' permission",
       "licenseUrl": "https://www.overtake.gg/downloads/losail-2023.54547/"
     }
   },
@@ -689,7 +693,8 @@
       "short": null,
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
-      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
     }
   },
   "hokkaido_east": {
@@ -707,7 +712,8 @@
       "short": null,
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
-      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
     }
   },
   "hokkaido_west": {
@@ -725,7 +731,8 @@
       "short": null,
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
-      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste."
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
     }
   },
   "korea": {
@@ -741,7 +748,11 @@
       "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
       "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
       "short": null,
-      "license": "Used with permission",
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
       "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
     }
   },
@@ -758,7 +769,11 @@
       "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
       "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
       "short": null,
-      "license": "Used with permission",
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
       "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
     }
   },
@@ -775,7 +790,11 @@
       "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
       "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
       "short": null,
-      "license": "Used with permission",
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
       "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
     }
   }
