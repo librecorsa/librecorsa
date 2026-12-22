@@ -134,6 +134,7 @@
     "chaparralMore": "3D 模型：{model}，LoD：{lods}，外觀：{skins}，物理：{physics}，設定：{config}，聲音：{sound}",
     "f12007Work": "2007 年十一輛一級方程式賽車的模型、塗裝、聲音與物理，作者 <a>{author}</a>",
     "m6Work": "{car} 的模型、塗裝、聲音與物理，作者 {author}",
+    "legendsWork": "{car} 的重製、物理與資料：{author}；原版物理：{physics}；模型：{model}；引擎聲：{sound}；塗裝：{liveries}",
     "orecaMore": "基礎 3D 模型：{model}，3D 部件：{parts}，重製：{rework}，空氣動力學與資料：{data}，輪胎資料：{tyres}",
     "virtuaMore": "物理：<a>{physics}</a>；物理測試：{testing}；音效：{sound}；3D：{model}；2D：{skins}；貼圖：{textures}；社群：{community}；專家顧問：{advice}",
     "engineDataBy": "引擎、功率與電子系統資料：{name}",

@@ -62,6 +62,7 @@ import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG, CHAPARRAL_ENGINE_BRAKING }
 import { PORSCHE_934_RSR_CONFIG } from "./classic/Porsche934RsrConfig";
 import { COPA_MONTANA_CONFIG } from "./stock/CopaMontanaConfig";
 import { EURO_NASCAR_CONFIG } from "./stock/EuroNascarConfig";
+import { LEGENDS_CAR_CONFIG } from "./stock/LegendsCarConfig";
 import { F12007_CONFIG } from "./f1-2007/F12007Config";
 import { MCLAREN_MP4_13_CONFIG } from "./formula/McLarenMp413Config";
 import { FR35_CONFIG } from "./formula/Fr35Config";
@@ -99,6 +100,7 @@ export const SETUP_CLASS: Record<VehicleModelId, SetupClassId> = {
   "copa-montana": "gt3",
   // A closed-wheel car with no wings: the GT3 sheet
   euronascar: "gt3",
+  "legends-car": "gt3",
   // No wings, no ERS: the GT3 sheet
   cat04: "gt3",
   "nissan-r33-jgtc": "classic",
@@ -284,6 +286,7 @@ const CONFIGS: Record<VehicleModelId, CarPhysicsConfig> = {
   "porsche-934-rsr": PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
   "copa-montana": COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig,
   euronascar: EURO_NASCAR_CONFIG as unknown as CarPhysicsConfig,
+  "legends-car": LEGENDS_CAR_CONFIG as unknown as CarPhysicsConfig,
   "f1-2007": F12007_CONFIG as unknown as CarPhysicsConfig,
   "mclaren-mp4-13": MCLAREN_MP4_13_CONFIG as unknown as CarPhysicsConfig,
   "fr35-2014": FR35_CONFIG as unknown as CarPhysicsConfig,
@@ -455,6 +458,8 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
   liana: rigidBaseline(CONFIGS.liana, "liana"),
   "vw-scirocco-gtx": rigidBaseline(CONFIGS["vw-scirocco-gtx"], "vw-scirocco-gtx"),
   "lamborghini-diablo-se30-jota": rigidBaseline(CONFIGS["lamborghini-diablo-se30-jota"], "lamborghini-diablo-se30-jota"),
+  // Legends Car: no wing and no anti-roll bars, bias 60-70 % [spec setup.ini FRONT_BIAS]
+  "legends-car": { ...rigidBaseline(CONFIGS["legends-car"], "legends-car"), brakeBiasRangePct: [60, 70] },
   // KA100 Senior sprint kart: no wings, rear brake only, solid live axle
   ka100: rigidBaseline(CONFIGS.ka100, "ka100"),
 };
@@ -497,6 +502,9 @@ const ENGINE_MAP_CARS: ReadonlySet<VehicleModelId> = new Set([
 
 /** Homologated FIA GT3 cars whose differential ramps are fixed by regulations (only preload is adjusted in the garage) */
 const HOMOLOGATED_PRELOAD_ONLY_DIFF: ReadonlySet<VehicleModelId> = new Set(["amg-gt3", "lc-gt3", "bmw-m6-gt3"]);
+
+/** Cars on a locked live rear axle with no anti-roll bars: no differential, rear toe or bars to set */
+const LOCKED_AXLE_CARS: ReadonlySet<VehicleModelId> = new Set(["legends-car"]);
 
 /** Modern race cars that use damper-shaft corner packers in the garage */
 const CORNER_PACKER_CARS: ReadonlySet<VehicleModelId> = new Set([
@@ -1102,6 +1110,7 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
   const rearBrakesOnly = cfg.brakes.front_bias < 0.05;
   const hasCornerPackers = CORNER_PACKER_CARS.has(vehicle);
   const preloadOnlyDiff = HOMOLOGATED_PRELOAD_ONLY_DIFF.has(vehicle);
+  const lockedAxle = LOCKED_AXLE_CARS.has(vehicle);
   const frontPackerBase = Math.round(1000 * (susp.front.bumpStop.packerGap ?? 0));
   const rearPackerBase = Math.round(1000 * (susp.rear.bumpStop.packerGap ?? 0));
   return [
@@ -1114,7 +1123,7 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
         blanketParam(vehicle),
         ...tyrePressures(r, d),
         chassisParam("toeFrontDeg", { label: "frontToe", base: b.toeFrontDeg, min: -0.4, max: 0.4, step: 0.01, format: toe, fx: FX.toeFront }),
-        chassisParam("toeRearDeg", { label: "rearToe", base: b.toeRearDeg, min: -0.4, max: 0.4, step: 0.01, format: toe, fx: FX.toeRear }),
+        ...(lockedAxle ? [] : [chassisParam("toeRearDeg", { label: "rearToe", base: b.toeRearDeg, min: -0.4, max: 0.4, step: 0.01, format: toe, fx: FX.toeRear })]),
         ...cambers(r, d),
         casterParam(b, 0.2, 3, 4),
       ],
@@ -1125,8 +1134,12 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
       get label() { return tx("game.setupGroups.mechanicalGrip"); },
       get short() { return tx("game.setupGroups.mechanicalGripShort"); },
       params: [
-        arbParam("arbFrontPct", "frontAntiRollBar", susp.front.allowNoArb === true, FX.arbFront),
-        arbParam("arbRearPct", "rearAntiRollBar", susp.rear.allowNoArb === true, FX.arbRear),
+        ...(lockedAxle
+          ? []
+          : [
+              arbParam("arbFrontPct", "frontAntiRollBar", susp.front.allowNoArb === true, FX.arbFront),
+              arbParam("arbRearPct", "rearAntiRollBar", susp.rear.allowNoArb === true, FX.arbRear),
+            ]),
         chassisParam("brakePowerPct", { label: "brakePower", base: 100, min: 80, max: 100, step: 1, format: pct, fx: FX.brakePressure }),
         ...(rearBrakesOnly ? [] : [brakeBiasParam(vehicle, b, [56, 78])]),
         ...(cfg.brakes.brakeByWire !== false && cfg.brakes.migration
@@ -1139,9 +1152,13 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
         rateParam("bumpStopRateRearPct", "rearBumpStopRate", b.bumpStopRateRearNmm, FX.bumpStopRate),
         chassisParam("bumpStopRangeFrontMm", { label: "frontBumpStopRange", base: Math.round(b.bumpStopRangeFrontMm), min: 5, max: Math.max(70, Math.round(b.bumpStopRangeFrontMm) + 10), step: 1, format: mm, fx: FX.bumpStopRange }),
         chassisParam("bumpStopRangeRearMm", { label: "rearBumpStopRange", base: Math.round(b.bumpStopRangeRearMm), min: 5, max: Math.max(70, Math.round(b.bumpStopRangeRearMm) + 10), step: 1, format: mm, fx: FX.bumpStopRange }),
-        chassisParam("diffPreloadNm", { label: "diffPreload", base: b.diffPreloadNm, min: Math.min(20, b.diffPreloadNm), max: 300, step: 10, format: (v) => `${Math.round(v)} Nm`, fx: FX.preload }),
         // Prototypes tune LSD power/coast ramps; FIA GT3 homologates ramp angles and only adjusts preload
-        ...(preloadOnlyDiff ? [] : lsdRampParams(b)),
+        ...(lockedAxle
+          ? []
+          : [
+              chassisParam("diffPreloadNm", { label: "diffPreload", base: b.diffPreloadNm, min: Math.min(20, b.diffPreloadNm), max: 300, step: 10, format: (v) => `${Math.round(v)} Nm`, fx: FX.preload }),
+              ...(preloadOnlyDiff ? [] : lsdRampParams(b)),
+            ]),
         ...(hasCornerPackers
           ? [
               cornerPackerParam("cornerPackerFrontMm", "frontCornerPackers", frontPackerBase, b.bumpStopRangeFrontMm),

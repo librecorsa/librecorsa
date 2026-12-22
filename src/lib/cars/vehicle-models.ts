@@ -45,6 +45,8 @@ import { COPA_MONTANA_SIM_PROFILE, createCopaMontanaSim } from "@/lib/sim/stock/
 import { COPA_MONTANA_CONFIG } from "@/lib/sim/stock/CopaMontanaConfig";
 import { EURO_NASCAR_SIM_PROFILE, createEuroNascarSim } from "@/lib/sim/stock/EuroNascarSim";
 import { EURO_NASCAR_CONFIG } from "@/lib/sim/stock/EuroNascarConfig";
+import { createLegendsCarSim, LEGENDS_CAR_SIM_PROFILE } from "@/lib/sim/stock/LegendsCarSim";
+import { LEGENDS_CAR_CONFIG } from "@/lib/sim/stock/LegendsCarConfig";
 import { BMW_M6_GT3_SIM_PROFILE, createBmwM6Gt3Sim } from "@/lib/sim/gt3/BmwM6Gt3Sim";
 import { BMW_M6_GT3_CONFIG } from "@/lib/sim/gt3/BmwM6Gt3Config";
 import { MX5_GT4_SIM_PROFILE, createMx5Gt4Sim } from "@/lib/sim/gt3/Mx5Gt4Sim";
@@ -423,6 +425,19 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     tyreSetupRanges: EURO_NASCAR_SIM_PROFILE,
     simProfile: EURO_NASCAR_SIM_PROFILE,
     rigConfig: EURO_NASCAR_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: false,
+  },
+  // David125_ITA's Legends '34 coupe: its only body is its ported GLB, which brings its own cameras
+  "legends-car": {
+    id: "legends-car",
+    classId: "stock",
+    createSim: (track, trackRoot) => createLegendsCarSim(track, trackRoot),
+    limiterRpm: LEGENDS_CAR_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 14000,
+    tyreSetupRanges: LEGENDS_CAR_SIM_PROFILE,
+    simProfile: LEGENDS_CAR_SIM_PROFILE,
+    rigConfig: LEGENDS_CAR_CONFIG,
     gt3Cockpit: false,
     floorSparks: false,
   },

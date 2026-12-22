@@ -406,6 +406,8 @@ const CHALLENGE_TYRES: Readonly<Record<VehicleModelId, { compound: TireCompound;
   // Its one dry compound fills the soft, medium and hard slots
   "copa-montana": { compound: "soft", tyres: "slicks" },
   euronascar: { compound: "soft", tyres: "slicks" },
+  // Its one tyre, a road-legal Nankang, fills the soft, medium and hard slots
+  "legends-car": { compound: "soft", tyres: "street" },
   // The data's own default, its softest: the super soft
   "f1-2007": { compound: "supersoft", tyres: "superSoft" },
   // The data's own default, its softest: the Soft

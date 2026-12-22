@@ -92,6 +92,7 @@ const BASE_SOUND: Record<VehicleModelId, string> = {
   'porsche-934-rsr': 'porsche-934-rsr',
   'copa-montana': 'copa-montana',
   euronascar: 'euronascar',
+  'legends-car': 'legends-car',
   // The bank the kart itself plays until it has its own
   ka100: 'liana',
   cat04: 'cat04',

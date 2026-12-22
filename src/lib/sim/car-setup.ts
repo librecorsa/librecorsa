@@ -284,6 +284,8 @@ export const WING_CLICK_DEG: Record<VehicleModelId, { front: number; rear: numbe
   "copa-montana": { front: 0, rear: 1 },
   // A fixed spoiler and splitter (setup.ini has no wing entry)
   euronascar: { front: 0, rear: 0 },
+  // No wing
+  "legends-car": { front: 0, rear: 0 },
   // Its wings in the setup's own positions, front 0–100 in steps of 5, rear in steps of 10 [spec setup.ini WING_1/2]
   "f1-2007": { front: 5, rear: 10 },
   // Its wings in their 1° setup steps, 0–30 [spec setup.ini WING_0/1]
@@ -357,6 +359,8 @@ export const FUEL_LOAD: Record<VehicleModelId, { defaultKg: number; minKg: numbe
   "copa-montana": { defaultKg: 15, minKg: 4, maxKg: 66 },
   // 30 l of a 100 l tank at 0.74 kg/l, down to the setup's 5 l [spec car.ini FUEL / MAX_FUEL, setup.ini FUEL]
   euronascar: { defaultKg: 22, minKg: 4, maxKg: 74 },
+  // The whole 9 l tank at 0.75 kg/l [spec car.ini FUEL, MAX_FUEL]
+  "legends-car": { defaultKg: 7, minKg: 1, maxKg: 7 },
   // A 2007 race stint's start, as the LC25's [est]; 10 l to the 130 l tank at 0.74 kg/l [spec car.ini FUEL / MAX_FUEL]
   "f1-2007": { defaultKg: 35, minKg: 7, maxKg: 96 },
   // 50 l of a 120 l tank at 0.74 kg/l [spec car.ini FUEL / MAX_FUEL]; the garage's 1 kg steps from 37 kg run from 1 kg
@@ -453,6 +457,8 @@ export const STEER_RATIO_BASE: Record<VehicleModelId, number> = {
   "copa-montana": 14.4,
   // [spec car.ini STEER_RATIO]
   euronascar: 14,
+  // [spec car.ini STEER_RATIO]
+  "legends-car": 7.5,
   "f1-2007": 12,
   // [spec car.ini STEER_RATIO]
   "mclaren-mp4-13": 13.6,

@@ -1080,6 +1080,7 @@ export type VehicleModelId =
   | "porsche-934-rsr"
   | "copa-montana"
   | "euronascar"
+  | "legends-car"
   | "f1-2007"
   | "mclaren-mp4-13"
   | "fr35-2014"
@@ -1118,6 +1119,7 @@ const VEHICLE_MODEL_ID_SET: Record<VehicleModelId, true> = {
   "porsche-934-rsr": true,
   "copa-montana": true,
   euronascar: true,
+  "legends-car": true,
   "f1-2007": true,
   "mclaren-mp4-13": true,
   "fr35-2014": true,

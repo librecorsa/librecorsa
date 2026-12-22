@@ -218,10 +218,13 @@ const WIPER_OVERRIDES: Partial<Record<CarId, WiperSpec>> = {
   "mtr-496r": { pivots: [[0.5, -0.015]], inner: 0.17, outer: 0.895, parkDeg: 90, sweepDeg: 62, modelWiper: true },
 };
 
-/** The car's wipers (null: none, as an open car has none) */
+/** Closed cars raced with no wiper on their screen: the Legends coupe, as its model has none */
+const NO_WIPER_CARS: ReadonlySet<CarId> = new Set<CarId>(["legends-car"]);
+
+/** The car's wipers (null: none) */
 export function wiperSpecFor(carId: CarId): WiperSpec | null {
   const def = anyCarById(carId);
-  if (!def || OPEN_WHEEL_CLASSES.has(def.classId) || OPEN_CAR_IDS.has(carId)) return null;
+  if (!def || OPEN_WHEEL_CLASSES.has(def.classId) || OPEN_CAR_IDS.has(carId) || NO_WIPER_CARS.has(carId)) return null;
   return WIPER_OVERRIDES[carId] ?? (def.classId === "road" ? TWIN_WIPERS : SINGLE_WIPER);
 }
 

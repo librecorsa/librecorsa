@@ -73,7 +73,7 @@ check("factory TC and ABS classification matches real-car regulations", () => {
 
 console.log("\n== clampAidsForPreset");
 check("locks non-factory TC and ABS to 0 on pro while keeping factory aids adjustable", () => {
-  for (const id of ["lc26", "lc25", "f12026-car", "zonda-c12r", "bmw-m1-procar", "porsche-934-rsr", "vw-scirocco-gtx", "ka100", "copa-montana", "euronascar", "cat04", "mclaren-mp4-13", "fr35-2014"] as const) {
+  for (const id of ["lc26", "lc25", "f12026-car", "zonda-c12r", "bmw-m1-procar", "porsche-934-rsr", "vw-scirocco-gtx", "ka100", "copa-montana", "euronascar", "cat04", "mclaren-mp4-13", "fr35-2014", "legends-car"] as const) {
     const c = clampAidsForPreset(id, "pro", { tcLevel: 8, absLevel: 9, brakeBiasPct: 55.5 });
     assert.equal(c.tcLevel, 0, `${id}: pro locks TC to 0`);
     assert.equal(c.absLevel, 0, `${id}: pro locks ABS to 0`);

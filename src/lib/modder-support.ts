@@ -41,6 +41,8 @@ export const MODDER_SUPPORT: Readonly<Record<string, SupportLink>> = {
   iballobar13: { url: "https://www.paypal.com/paypalme/iballobar13", via: "PayPal" },
   // The Patreon he links from his OverTake profile, for his Global Mazda MX-5 Cup
   "PedroW.C": { url: "https://www.patreon.com/u108806898", via: "Patreon" },
+  // The tip link on their Legends Car's page
+  David125_ITA: { url: "https://paypal.me/David125ITA", via: "PayPal" },
   // His Patreon, which his cars link and where he gave his permission for all of them (issue #436): the Oreca 07,
   // Vanwall Vandervell 680, Aston Martin V8 Vantage GTE, Porsche 911 RSR, Ferrari 488 GTE Evo and Nissan GT-R NISMO GT1
   Yezhrod: { url: "https://www.patreon.com/cw/yezhrod", via: "Patreon" },

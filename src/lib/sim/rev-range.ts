@@ -54,6 +54,9 @@ export function revRangeFor(carId: string | undefined): [number, number] {
   if (carId === "copa-montana") return [4900, 5800];
   // The Euro NASCAR's five dash LEDs: 5000, 5300, 5500, 5700 and 5800 rpm [spec digital_instruments.ini LED_0–4]
   if (carId === "euronascar") return [5000, 5800];
+  // The dash's five LEDs, the first at 10 000 rpm and all lit at 12 200; the shift lamp from 11 300 [spec
+  // digital_instruments / lights]
+  if (carId === "legends-car") return [10_000, 12_200];
   // The F2007's four wheel LEDs: 17,500, 18,000, 18,500 and 18,700 rpm, under its 18,800 rpm up-shift and 19,000 rpm
   // limiter [spec digital_instruments.ini LED_0–3, drivetrain.ini AUTO_SHIFTER UP]
   if (carId === "f1-2007") return [17_500, 18_700];

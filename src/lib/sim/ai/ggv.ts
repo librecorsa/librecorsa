@@ -322,6 +322,14 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     accelG: [0.68, 0.19, 0.42, 0.3, 0.2, 0.13, -0.27, -0.33],
     lockKappa: Math.tan((270 / 14) * (Math.PI / 180)) / 2.75,
   },
+  // Measured 2026-12-22 on warm default tyres, no wing: past its ≈ 196 km/h top speed the last speeds are downhill
+  'legends-car': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.04, 1.1, 1.12, 1.13, 1.13, 1.13, 1.22, 1.26],
+    brakeG: [0.99, 1.09, 1.16, 1.2, 1.28, 1.38, 1.49, 1.6],
+    accelG: [0.66, 0.42, 0.28, 0.13, 0.0, -0.36, -0.6, -0.73],
+    lockKappa: Math.tan((315 / 7.5) * (Math.PI / 180)) / 1.853,
+  },
   // Measured 2026-11-27 on warm default supersofts, 35 kg of fuel, wings 45 / 60: past its ≈ 299 km/h top speed (83 m/s) the 85 m/s
   // column is the drag it can't beat
   'f1-2007': {

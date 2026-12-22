@@ -882,6 +882,16 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0.64, 0.52, -2.19, 0.12],
     ]),
   },
+  // No headlights, as the real car has none: only the one rain and brake lamp inside its rear window (the GLB)
+  "legends-car": {
+    frontLamps: false,
+    rearHalfWidthM: 0,
+    rearHeightM: 0.842,
+    rearZM: -0.585,
+    rearFlareSizeM: 0.1,
+    rearLamps: rearPairs([[0, 0.842, -0.585, 0.08]]),
+    measured: true,
+  },
 };
 
 /** Headlight beam and visual placement profile for any car in the registry */

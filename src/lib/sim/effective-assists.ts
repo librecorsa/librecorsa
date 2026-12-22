@@ -3,7 +3,7 @@
  *
  * - On `pro`, a car keeps only the electronics the real car raced with (`factoryProAids`), matching `presetAidLevels`
  *   in `race-aids.ts`: GT3s and the MX-5 GT4 keep TC and ABS, LMDh / 496R / JS P4 / F1 2007 keep TC only, Liana / R33
- *   JGTC keep ABS only, and modern F1 / Zonda / classics / Scirocco / kart / Copa Montana / CAT04 lock both TC and ABS
+ *   JGTC keep ABS only, and modern F1 / Zonda / classics / Scirocco / kart / Copa Montana / CAT04 / Legends Car lock both TC and ABS
  *   to 0.
  * - `clampAidsForPreset` enforces those limits on live tuner patches, saved player aids, and applied shared setups.
  * - `effectiveLapAssists` classifies every lap frame by the aids actually in force (including any dial override,
@@ -67,6 +67,7 @@ export const FACTORY_PRO_DIALS: Readonly<Record<VehicleModelId, { readonly tcLev
   "copa-montana": { tcLevel: 0, absLevel: 0 },
   // No traction control and no ABS [spec electronics.ini]
   euronascar: { tcLevel: 0, absLevel: 0 },
+  "legends-car": { tcLevel: 0, absLevel: 0 },
   "ligier-jsp4": { tcLevel: 2, absLevel: 0 },
   "audi-r8-hit": { tcLevel: 2, absLevel: 1 },
   "oreca-07": { tcLevel: 4, absLevel: 0 },

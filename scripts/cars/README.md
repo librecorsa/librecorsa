@@ -109,6 +109,11 @@ livery replaces (`skin_textures`); every other material comes from its AC shader
   white streaks (the CAT04's black livery) and turns dark rims silver, and a 16 px paint is baked at the map's full size
   (the MX-5's body at 1292x2048). On for iballobar13's four cars, whose txMaps alphas are 0 or 1 and nothing between,
   but for the Copa Montana's grille badge: a graded alpha still marks chrome (the badge's txMaps is its icon).
+- **Detail tiles that only repeat the paint** (`shares_paint`, in a car's `AUTO_EXTRAS`): materials named there are
+  not moved onto the paint's atlas by the paint-atlas rule and keep their own entry in `paint`'s livery file (the Legends
+  coupe's `maali_metalli` bumpers).
+- **Dense meshes nobody sees up close** (`simplify_nodes`, in a car's `AUTO_EXTRAS`): node name → cell size in metres;
+  the node's subtree is simplified by vertex clustering (the Legends coupe's engine under its bonnet and its lamp).
 - **No chrome in a txMaps** (`maps_alpha_no_metal`, in a car's `AUTO_EXTRAS`): the txMaps textures it names mark no
   chrome, graded or not. The GT-R GT1's two Sumo Power liveries bring their own `Car_Body_Map.dds`, its alpha in steps
   of 0.15, 0.5 and 0.76, which baked their black rear pale lilac; the mod's previews show it black. The car's other
@@ -242,6 +247,13 @@ uv run ... port_ac_car.py <...>/etseibmotorsport_cat04 public/cars/cat04/model/c
 # skins as liveries
 uv run ... port_ac_car.py <...>/a3dr_lambo_diablo_se30_jota public/cars/lamborghini-diablo-se30-jota/model/lamborghini-diablo-se30-jota.glb \
   --kn5 lambo_diablo_se30.kn5 --skins-out public/cars/lamborghini-diablo-se30-jota/skins
+```
+
+```bash
+# David125_ITA's Legends coupe: the automatic preset with its AUTO_EXTRAS (paint, the engine and lamp simplified);
+# all 78 liveries
+uv run ... port_ac_car.py <...>/legends_cars_2026 public/cars/legends-car/model/legends-car.glb \
+  --skins-out public/cars/legends-car/skins
 ```
 
 ```bash

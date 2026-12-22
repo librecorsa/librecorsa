@@ -134,6 +134,7 @@
     "chaparralMore": "3D 모델: {model}, LoD: {lods}, 스킨: {skins}, 물리: {physics}, 설정: {config}, 사운드: {sound}",
     "f12007Work": "2007년 포뮬러 1 차량 11대의 모델, 리버리, 사운드, 물리, 제작: <a>{author}</a>",
     "m6Work": "{car}의 모델, 리버리, 사운드, 물리, 제작: {author}",
+    "legendsWork": "{car}의 개선 작업, 물리, 데이터: {author}; 원본 물리: {physics}; 모델: {model}; 엔진 사운드: {sound}; 리버리: {liveries}",
     "orecaMore": "기본 3D 모델: {model}, 3D 부품: {parts}, 리워크: {rework}, 공기역학 및 데이터: {data}, 타이어 데이터: {tyres}",
     "virtuaMore": "물리 <a>{physics}</a>, 물리 테스트 {testing}, 사운드 {sound}, 3D {model}, 2D {skins}, 텍스처 {textures}, 커뮤니티 {community}, 전문 자문 {advice}",
     "engineDataBy": "엔진, 출력 및 전자 장비 데이터: {name}",

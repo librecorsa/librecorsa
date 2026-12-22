@@ -52,6 +52,8 @@ export const LAUNCH_RPM: Readonly<Partial<Record<VehicleModelId, readonly [numbe
   'copa-montana': [2000, 4500],
   // As the Copa Montana's, a stock V8 on slicks with no TC on pro [est]
   euronascar: [2000, 4500],
+  // 0-100 km/h within 0.24 s of its best (7500 rpm) from 4000 to 9500 rpm [est, flat-pad launches 22 Dec 2026]
+  'legends-car': [6000, 8500],
   // Above about 7000 rpm its rears spin up off the line, traction control on or off [est, flat-pad launches 26 Nov 2026]
   'f1-2007': [6500, 7500],
   liana: [4500, 6500],

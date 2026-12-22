@@ -126,5 +126,6 @@
   "verify-whats-new.ts": 0.2,
   "verify-race-history.ts": 0.1,
   "verify-track-surfaces.ts": 0.1,
-  "verify-tyre-blankets.ts": 8.0
+  "verify-tyre-blankets.ts": 8.0,
+  "verify-legends-car.ts": 94.0
 }

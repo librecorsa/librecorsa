@@ -831,6 +831,12 @@ AUTO_EXTRAS = {
     # PedroW.C's Global Mazda MX-5 Cup: the number plate (EXT_PLATE) is left out with the broken glass; a cup car
     # races without one
     'ks_mazda_mx5_cup_pwc': dict(skip_materials={'DAMAGE_GLASS', 'EXT_PLATE'}),
+    # David125_ITA's Legends '34 Ford coupe: an engine of some 150 000 triangles behind the bonnet and grille, and a
+    # rear lamp of 81 lenses, each a few mm across, in 69 000
+    'legends_cars_2026': dict(default_skin='82_Kumpula', paint=('maali',),
+                              # The bumpers' own detail tile bakes to within a grey level of the body's paint
+                              shares_paint=('maali_metalli',),
+                              simplify_nodes={'CP3_ENGINE_ROOT': 0.016, 'FOG_LED_ASSEMBLY': 0.004}),
     # Yezhrod's Oreca 07 (2022): the one livery folder whose name is not ASCII keeps its umlaut in its id
     'yzd_oreca_07_2022': dict(skin_ids={'2022 #21 M\u00fchlner Motorsport ELMS': '2022_21_muehlner_motorsport_elms'}),
     # Virtua Simulazioni's McLaren MP4-13: the display plaque and the shadow it casts, on the ground beside the car, sit
@@ -1472,7 +1478,7 @@ def auto_spec(m, stats, preset, by_name=None):
     # A multimap whose own detail is another texture than the paint's takes its colour from that detail, not from the
     # paint's: the Zonda C12R's accents (#0044CC) and carbon draw on the paint's AO atlas with details of their own, and
     # in the paint's bake (#001133) they were near black
-    if paint_of and det:
+    if paint_of and det and name not in preset.get('shares_paint', ()):
         pm = by_name[paint_of]
         own_det = pm['maps'].get('txDetail') if 'MultiMap' in pm['shader'] and pm['props'].get('useDetail', 0) >= 0.5 else None
         if own_det and det.lower() != own_det.lower():
@@ -2003,6 +2009,28 @@ def world_mesh(node):
     if np.linalg.det(R) < 0:
         tris = tris[:, ::-1]
     return pos, nrm, me['uv'].astype(np.float32).copy(), tris
+
+
+def cluster_mesh(pos, nrm, uv, tris, cell):
+    """The mesh with its vertices merged within `cell`-metre cubes (those facing different ways kept apart, so a sheet's
+    two sides and a box's edges survive) and the triangles that collapse or repeat dropped: a preset's `simplify_nodes`,
+    for parts far finer than the game can show"""
+    face = np.argmax(np.abs(nrm), 1) * 2 + (nrm[np.arange(len(nrm)), np.argmax(np.abs(nrm), 1)] < 0)
+    key = np.column_stack([np.floor(pos / cell).astype(np.int64), face])
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inv = inv.reshape(-1)
+    count = np.bincount(inv)[:, None]
+    mean_pos, mean_nrm = np.zeros((len(first), 3)), np.zeros((len(first), 3))
+    np.add.at(mean_pos, inv, pos)
+    np.add.at(mean_nrm, inv, nrm)
+    mean_pos /= count
+    mean_nrm /= np.maximum(np.linalg.norm(mean_nrm, axis=1), 1e-12)[:, None]
+    t = inv[tris]
+    t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+    _, keep = np.unique(np.sort(t, 1), axis=0, return_index=True)
+    t = t[np.sort(keep)]
+    used, t = np.unique(t, return_inverse=True)
+    return mean_pos[used], mean_nrm[used], uv[first][used], t.reshape(-1, 3).astype(np.uint32)
 
 
 def merge(parts):
@@ -3253,7 +3281,15 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
             dropped[mat] = dropped.get(mat, 0) + 1
             continue
         part = part_of.get(i) if kind == 'body' else None
-        entry_part = [kind, corner, mat, *world_mesh(n), n['name'], part]
+        mesh = world_mesh(n)
+        cells = preset.get('simplify_nodes')
+        if cells:
+            cell = next((cells[a] for a in (n['name'], *ancestors(nodes, i)) if a in cells), None)
+            if cell:
+                mesh = cluster_mesh(*mesh, cell)
+                if not len(mesh[3]):
+                    continue
+        entry_part = [kind, corner, mat, *mesh, n['name'], part]
         parts.append(entry_part)
         part_kn5_idx[id(entry_part)] = i
         if kind == 'rim' and f'RIM_{corner}' in [n['name'], *ancestors(nodes, i)]:
@@ -3338,6 +3374,12 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     ext_anim_meshes = ext_anim_plan['animatedMeshes']
     ext_preserved_nodes = ac_ext_config.preserved_node_names(ext_fx)
     ext_preserved_mats = ac_ext_config.preserved_material_names(ext_fx)
+    # A screen the game draws on keeps its own material and UVs: on the palette its flat colour is one texel, and the
+    # page drawn over it shows as one colour
+    for d in (ext_fx or {}).get('displays', ()):
+        drawn = set(d.get('nodes', ()))
+        ext_preserved_mats |= {materials[n['mesh']['mat']]['name'] for n in nodes
+                               if n['name'] in drawn and n['mesh'] is not None}
     ext_pivot_nodes = set()
     if ext_fx:
         for a in ext_fx.get('animations', ()):

@@ -39,6 +39,7 @@ const GT_MODELS: ReadonlySet<string> = new Set<VehicleModelId>([
   'porsche-934-rsr',
   'copa-montana',
   'euronascar',
+  'legends-car',
 ]);
 
 /** Squeal pitch factor per wheel (FL, FR, RL, RR): the larger front discs ring a little lower */

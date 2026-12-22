@@ -243,6 +243,7 @@ console.log("Fuel load");
     "porsche-934-rsr": 22,
     "copa-montana": 15,
     euronascar: 22,
+    "legends-car": 7,
     "f1-2007": 35,
     // Their own garages began with the fuel setting
     ka100: 2.2,
