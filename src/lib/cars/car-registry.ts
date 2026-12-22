@@ -344,7 +344,7 @@ const MCLAREN_MP4_13_SKINS: readonly CarSkin[] = [
     id: "virtua_simulazioni",
     name: "#99 Virtua Simulazioni",
     swatch: ["#384838", "#181818"],
-    files: ["material_001_testi_png.jpg", "paint.png", "plaque.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+    files: ["material_001_testi_png.jpg", "paint.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
   },
 ];
 
