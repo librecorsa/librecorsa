@@ -452,13 +452,13 @@ const EDGE_INSIDE_M = 0.05;
 const CELL_M = 4;
 
 /** A mesh's drawn material name: the material itself in the game, the name the Node loader keeps in scripts */
-function materialName(mesh: THREE.Mesh): string {
+export function materialName(mesh: THREE.Mesh): string {
   const m = mesh.material;
   const name = Array.isArray(m) ? "" : (m?.name ?? "");
   return name || ((mesh.userData.materialName as string | undefined) ?? "");
 }
 
-const isPhysics = (o: THREE.Object3D, root: THREE.Object3D): boolean => {
+export const isPhysics = (o: THREE.Object3D, root: THREE.Object3D): boolean => {
   for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) {
     if (/^Track_(Collider|Surface)_/.test(p.name) || p.userData?.collider || p.userData?.hidden) return true;
   }

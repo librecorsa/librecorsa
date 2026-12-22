@@ -14,6 +14,7 @@ import {
   type TrackWallBuffers,
 } from './f12026-car/TrackColliderQuery';
 import { applyDrawnSurfaceRules } from './drawn-surfaces';
+import { groundCorrections } from './ground-corrections';
 import { wallCorrection } from './wall-corrections';
 
 export interface TrackColliders {
@@ -1419,6 +1420,8 @@ export function trackColliders(root: THREE.Object3D): TrackColliders {
       if (!fix) return built;
       return build([edges, fix.add], (ax, az, bx, bz) => fix.leaveOut(ax, az, bx, bz) || exclude?.(ax, az, bx, bz) === true);
     };
+    // Ground the converted colliders lack where the circuit draws it (ground-corrections.ts)
+    const added = ground ? groundCorrections(getActiveTrackSource().id, root, ground) : [];
     let walls: TrackWallQuery;
     if (ground && track.pitLane) {
       // The pit road knows the circuit's walls, to lie near the lap only behind one; the pit ground's edges know the pit
@@ -1430,18 +1433,18 @@ export function trackColliders(root: THREE.Object3D): TrackColliders {
       // The converted walls no one can see standing on the pit road are left out
       const unseen = roadGround ? invisiblePitWalls(root, own, roadGround, track.pitLane) : undefined;
       walls = edges || unseen ? buildWalls(edges, unseen) : own;
-      const added = [bridge, ...road].filter((m): m is THREE.Mesh => m !== null);
-      if (added.length) {
-        root.add(...added);
-        ground = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), {
-          // Already conformed and prepared above; rebuild spatial grid with the pit lane's bridge and road included
-          conformSurfaces,
-          skipConformPass: true,
-        });
-        root.remove(...added);
-      }
+      added.unshift(...[bridge, ...road].filter((m): m is THREE.Mesh => m !== null));
     } else {
       walls = buildWalls(null);
+    }
+    if (added.length) {
+      root.add(...added);
+      ground = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), {
+        // Already conformed and prepared above; rebuild spatial grid with the pit lane's bridge and road included
+        conformSurfaces,
+        skipConformPass: true,
+      });
+      root.remove(...added);
     }
     colliders = { ground, walls, conformSurfaces };
     cache.set(root, colliders);
