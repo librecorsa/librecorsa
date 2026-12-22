@@ -159,18 +159,30 @@ def mirror(p, glass):
         front, rear = -0.108 + 0.85 * np.maximum(x + 0.02, 0) ** 1.6, 0.030 + 0.20 * x
         # the upper edge stands a little further back than the lower one, over the glass
         return np.stack([c[0] + x, c[1] + front + (rear - front) * t + back + 0.012 * t * np.clip(z / 0.047, -1, 1), c[2] + z], 1)
-    whole = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+
+    def spread(a, n=25):
+        """Angles over the half that starts at a, closer together where the pod's outline turns, so its long edges stay smooth"""
+        k = np.linspace(0, 1, 1500)
+        k = k ** 4 / (k ** 4 + (1 - k) ** 4) * np.pi / 2
+        th = a + np.concatenate([k, np.pi / 2 + k[1:]])
+        d = np.diff(ring(1, th)[:, [0, 2]], axis=0)
+        way = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+        count = np.r_[0.0, np.cumsum(np.linalg.norm(d, axis=1) / 0.030 + np.abs(np.diff(way, prepend=way[0])) / np.radians(11.0))]
+        return np.interp(np.linspace(0, count[-1], n), count, th)
+    whole = np.concatenate([spread(0.0)[:-1], spread(np.pi)[:-1]])
     mid = ring(0.5, whole).mean(0)
     # the shell in two halves that meet in a seam round its edge
     tiny = 6e-5                                          # (the seam's half width as an angle: the edge is that blunt)
     for a, b, m in ((0.0, np.pi, "body_paint_accent"), (-np.pi, 0.0, CARBON)):
-        th = np.linspace(a, b, 25)
+        th = spread(a)
         th[0], th[-1] = a + tiny, b - tiny
         S = np.stack([ring(k, th) for k in tt])
         grid(p, S, m, out=S - mid)
         for k in (0, -1):
             deep = S[2:, k] + unit((mid - S[2:, k]) * [1, 0, 0]) * 0.0022
             grid(p, np.stack([S[2:, k], deep]), "liner_black", out=(0, 0, -1.0 if a == 0 else 1.0))
+    edge = ring(tt[0], spread(0.0)) * [1, 1, 0.5] + ring(tt[0], -spread(0.0)) * [0, 0, 0.5] + [0, 0.0010, 0]       # behind the seam along the pod's front edge
+    grid(p, np.stack([edge - [0, 0, 0.0012], edge + [0, 0, 0.0012]]), "liner_black", out=(0, -1, 0))
     r0, r1 = ring(1, whole), ring(1, whole, 0.985, 0.965)
     r2, r3 = ring(1, whole, 0.970, 0.930, -0.010), ring(1, whole, 0.945, 0.870, -0.011)
     grid(p, np.stack([r0, r1]), CARBON, closed_v=True, out=(0, 1, 0))

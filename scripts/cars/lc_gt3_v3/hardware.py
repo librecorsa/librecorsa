@@ -86,7 +86,7 @@ def bonnet_pins(p):
     """One near each corner: a black plate, the pin through it, and a spring clip through the pin"""
     for at in ((0.440, -2.030), (0.560, -0.735)):
         def pin(q):
-            spun(q, [(-0.0005, 0.0235), (0.0008, 0.0235), (0.0018, 0.0222), (0.0018, 0.0068), (-0.0020, 0.0060)], 22, "dark", crisp=50)
+            spun(q, [(-0.0005, 0.0235), (0.0008, 0.0235), (0.0018, 0.0222), (0.0018, 0.0068), (-0.0020, 0.0060)], 30, "dark", crisp=50)
             spun(q, [(-0.0020, 0.0044), (0.0130, 0.0044), (0.0152, 0.0030)], 12, "alloy")
             lid(q, 0.0152, 0.0030, 12, "alloy")
             wire = path([(-0.0120, -0.0016), (0.0, 0.0), (0.0260, 0.0018), (0.0345, 0.0050), (0.0325, 0.0105), (0.0250, 0.0088), (0.0110, 0.0052), (0.0010, 0.0070), (-0.0080, 0.0050), (-0.0150, 0.0085)], per=2)
@@ -269,7 +269,7 @@ def number_lamp(p):
 def marker(p, at, material):
     """A side marker: a slim lens in a black rim, standing 2 mm off the skin"""
     a, b, r = 0.031, 0.0062, 0.0061
-    k = np.linspace(-np.pi / 2, np.pi / 2, 5)
+    k = np.linspace(-np.pi / 2, np.pi / 2, 9)
     half = np.stack([a - r + r * np.cos(k), b * np.sin(k)], 1)
     q = np.concatenate([half, -half]) + at
     rim = lambda d: q + np.stack([np.sign(q[:, 0] - at[0]) * d, (q[:, 1] - at[1]) / b * d], 1)
