@@ -5,6 +5,7 @@
 //!
 //! World axes are three.js's: Y up, (X, Z) the ground plane; a car's forward is its model +Z, its left model +X.
 
+use lc_sim::PhysicsModel;
 use lc_sim::vehicle::VehiclePhysics;
 use lc_sim::vehicle::math3d::{Quat, Vec3};
 
@@ -285,12 +286,17 @@ impl ObbCarState {
     #[must_use]
     pub fn of(v: &VehiclePhysics) -> Self {
         let ch = &v.config.chassis;
+        // V4 has the yaw inertia of the car as it is, its hubs and fuel at their places; V3 the config's, by the mass
+        let (yaw_inertia_kg_m2, chassis_mass_kg) = match v.model {
+            PhysicsModel::V4 => (v.inertia_body.y, v.total_mass_kg),
+            PhysicsModel::V3 => (ch.inertia.yaw, ch.total_mass_kg),
+        };
         Self::from_rigid_body(
             v.position,
             v.quaternion,
             v.velocity,
             v.angular_velocity,
-            RigidBodyMass { cg_height_m: ch.cg_height, total_mass_kg: v.total_mass_kg, yaw_inertia_kg_m2: ch.inertia.yaw, chassis_mass_kg: ch.total_mass_kg },
+            RigidBodyMass { cg_height_m: ch.cg_height, total_mass_kg: v.total_mass_kg, yaw_inertia_kg_m2, chassis_mass_kg },
         )
     }
 

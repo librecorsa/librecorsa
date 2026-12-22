@@ -1187,7 +1187,9 @@ impl VehiclePhysics {
         if v4_hubs {
             self.v4_step_hubs(h, twisting, &v4_hub_loads, &strut_scales);
         }
-        if self.config.chassis.unsprung_inertia_at_hubs == Some(true) {
+        if v4_hubs {
+            self.add_mass_moments_v4(h, twisting);
+        } else if self.config.chassis.unsprung_inertia_at_hubs == Some(true) {
             self.add_hub_inertia_moments(h, twisting);
         }
         if twisting {
@@ -1225,8 +1227,9 @@ impl VehiclePhysics {
         self.body_specific_force =
             Vec3::new(self.force.x / self.total_mass_kg, self.force.y / self.sprung_mass_kg, self.force.z / self.total_mass_kg);
         self.force.y -= self.sprung_mass_kg * G;
-        // The fuel's weight acts at the tank, not at the CG: the moment of that offset
-        if let Some(tank) = self.config.chassis.fuel_tank.as_ref()
+        // The fuel's weight acts at the tank, not at the CG: the moment of that offset (V4's is in its mass moments)
+        if !v4_hubs
+            && let Some(tank) = self.config.chassis.fuel_tank.as_ref()
             && self.fuel_kg > 0.0
         {
             let mut r = Vec3::new(0.0, tank.y, tank.z);

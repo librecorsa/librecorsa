@@ -77,6 +77,37 @@
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
+//! **What the balance and the inertias are of** ([`mass_figures`]). V4 carries the sprung mass, the hubs and the fuel
+//! each where it is ([`lc_sim::v4::mass_v4`]), so it has to know which of them a config's figures count:
+//! - `frontWeightFraction` and `cgHeight` are the sprung mass's by the config's own definition, and are read so for the
+//!   LC25, LC26, F12026 and LC-LMDh, whose configs derive them that way, and for the AMG and the LC-GT3, whose two
+//!   readings differ by under 0.3 %. **Whole car**, hubs on, for 15 cars whose source data labels them "Front Weight
+//!   distribution" and "Actual CG height" of the "total vehicle weight … with driver and no fuel": aston-vantage-gte,
+//!   nissan-gtr-gt1, audi-r8-hit, bmw-m6-gt3, mtr-496r, nissan-r32-jtcc, bmw-m1-procar, porsche-934-rsr,
+//!   vw-scirocco-gtx, liana, chaparral-2d, chaparral-2d-67, ferrari-488-gte, oreca-07, porsche-911-rsr;
+//! - `inertia` is the **body's** without its hubs, for a body of the car's whole mass. Read as the whole car's, the F1
+//!   cars' would leave their bodies 3 to 17 kg m² in roll, which no body has (lc26, f12026-car, lc25). The Audi R8's is
+//!   the body's too: read as the whole car's, its yaw radius squared is 0.40 of the axles' distances' product. The
+//!   LC-LMDh's is the **whole car's**, as its config says (`LcLmdhConfig.ts`), and the KA100's config splits its own.
+//!
+//! The rest have the same fields in the same format with no label, so they are read the same way by **[analogy]**. What
+//! it would cost if that is wrong: the balance, as the front axle's share of the weight in points and the load
+//! transfer; the inertia, as the whole car's yaw inertia over what the other reading gives:
+//!
+//! | Car | Balance [analogy] | Front share, load transfer | Yaw inertia [analogy] |
+//! |---|---|---|---|
+//! | vanwall-680 | whole car (its height is labelled so, its split not) | +0.1, +6.0 % | +13 % |
+//! | nissan-r33-jgtc | whole car | +0.3, −1.1 % | +2 % |
+//! | mx5-gt4 | whole car | −0.3, −2.3 % | +5 % |
+//! | copa-montana | whole car | +0.2, −1.7 % | +1 % |
+//! | ligier-jsp4 | whole car | 0.0, +0.8 % | +4 % |
+//! | zonda-c12r | whole car | 0.0, +0.4 % | +3 % |
+//! | f1-2007 | whole car | −0.2, +4.7 % | +31 % |
+//! | cat04 | whole car | +0.9, −0.2 % | +17 % |
+//! | oreca-07, chaparral-2d, chaparral-2d-67 | labelled | - | +11, +14, +13 % |
+//! | porsche-911-rsr, amg-gt3, ferrari-488-gte, lc-gt3, aston-vantage-gte | - | - | +6 to +10 % |
+//! | every other car | - | - | under +9 % |
+//!
 //! **Drag** ([`drag_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `drag` and every wing's
 //! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift (but for [`lift_scale`]), the
 //! cooling openings' drag and the tow stay the config's:
@@ -335,6 +366,7 @@
 
 use lc_sim::config::{BrakeDiscGeometry, BrakeDiscSize, CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresCompoundData, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
+use lc_sim::v4::mass_v4::{InertiaFigure, MassFigures};
 use lc_sim::v4::thermal_v4::CureParams;
 
 use lc_math::det64;
@@ -360,6 +392,9 @@ pub struct AppliedCalibration {
     pub physics_model: Option<String>,
     /// `chassis.totalMassKg`, with the driver and no fuel (kg).
     pub mass_kg: Option<f64>,
+    /// What the config's balance and inertias are of ([`mass_figures`]); every identified car has one, so it is no value
+    /// applied.
+    pub mass_figures: Option<MassFigures>,
     /// The friction scales over the config's dry compounds.
     pub grip: Option<GripScale>,
     /// The dry compounds' peak friction past a load, in place of the config's curve there.
@@ -413,6 +448,7 @@ impl AppliedCalibration {
             (Some(id), lc_sim::PhysicsModel::V4) => Self {
                 physics_model,
                 mass_kg: chassis_mass_kg(id),
+                mass_figures: Some(mass_figures(id)),
                 grip: grip_scale(id),
                 load_curve: tyre_load_curve(id),
                 brake_torque_nm: brake_torque_nm(id),
@@ -453,7 +489,7 @@ impl AppliedCalibration {
             || self.disc_geometry.is_some()
     }
 
-    /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
+    /// As JSON: `{physicsModel, identified, calibrated, massKg, massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
@@ -471,6 +507,10 @@ impl AppliedCalibration {
             "identified": self.physics_model.is_some(),
             "calibrated": self.any(),
             "massKg": self.mass_kg,
+            "massFigures": self.mass_figures.map(|m| lc_sim::serde_json::json!({
+                "balance": if m.whole_car_balance { "wholeCar" } else { "sprung" },
+                "inertia": match m.inertia { InertiaFigure::Body => "body", InertiaFigure::WholeCar => "wholeCar", InertiaFigure::BodyWithHubYaw => "bodyWithHubYaw" },
+            })),
             "lateral": self.grip.map(|g| g.lateral),
             "longitudinal": self.grip.map(|g| g.longitudinal),
             "loadCurve": self.load_curve.map(|c| lc_sim::serde_json::json!({"kneeN": c.knee_n, "exponent": c.exponent})),
@@ -857,6 +897,28 @@ pub fn apply_mass(car_id: &str, config: &mut CarPhysicsConfig) {
         ch.inertia.roll *= k;
         ch.inertia.yaw *= k;
     }
+}
+
+/// What car `car_id`'s config figures are of (see the module's table). A car not listed is read as the config defines
+/// its balance, the sprung mass's, and its inertias as the body's.
+#[must_use]
+pub fn mass_figures(car_id: &str) -> MassFigures {
+    let id = physics_model(car_id);
+    let whole_car_balance = matches!(
+        id,
+        // Labelled in the source data
+        "aston-vantage-gte" | "nissan-gtr-gt1" | "audi-r8-hit" | "bmw-m6-gt3" | "mtr-496r" | "nissan-r32-jtcc" | "bmw-m1-procar"
+            | "porsche-934-rsr" | "vw-scirocco-gtx" | "liana" | "chaparral-2d" | "chaparral-2d-67" | "ferrari-488-gte" | "oreca-07"
+            | "porsche-911-rsr"
+            // [analogy]
+            | "vanwall-680" | "nissan-r33-jgtc" | "mx5-gt4" | "copa-montana" | "ligier-jsp4" | "zonda-c12r" | "f1-2007" | "cat04"
+    );
+    let inertia = match id {
+        "lc-lmdh" => InertiaFigure::WholeCar,
+        "ka100" => InertiaFigure::BodyWithHubYaw,
+        _ => InertiaFigure::Body,
+    };
+    MassFigures { whole_car_balance, inertia }
 }
 
 /// An intermediate or a wet, which the grip scale leaves alone.

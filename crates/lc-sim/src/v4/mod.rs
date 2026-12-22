@@ -12,6 +12,7 @@
 //! - [`thermal_v4`]: the corner's heat (three surface and three bulk tread nodes, carcass, gas, rim, disc, pad),
 //!   the gas's ideal-gas pressure and any puncture's leak, curing, graining and blistering.
 //! - [`wet_v4`]: hydroplaning strip by strip, from each strip's pressure, the tread's clearing and the film's depth.
+//! - [`mass_v4`]: the sprung mass, the hubs and the fuel each where it is, about the point the body turns on.
 //! - [`suspension_v4`]: the closed-form double-wishbone solve, the axle's hubs with their heave inerter, implicit
 //!   dampers and packers, and the setup that scales them.
 //! - [`aero_v4`]: the 4D aero map over both ride heights, yaw and roll, with the floor's stall and the wing clicks.
@@ -27,6 +28,7 @@ pub mod brush_v4;
 pub mod coverage;
 pub mod driveline_v4;
 pub mod flat_spot_v4;
+pub mod mass_v4;
 pub mod suspension_v4;
 pub mod thermal_v4;
 pub mod wake_v4;

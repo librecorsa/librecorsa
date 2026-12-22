@@ -3,7 +3,7 @@
 
 use lc_math::det64;
 use lc_sim::PhysicsModel;
-use lc_sim::config::CarPhysicsConfig;
+use lc_sim::config::{CarPhysicsConfig, FuelTank};
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::{FlatGroundQuery, GroundHit, GroundQuery};
@@ -166,5 +166,50 @@ fn braking_the_wheels_in_the_air_pitches_the_nose_down() {
         println!("{name}: the wheels lost {lost:.0} of {rolling:.0} kg m²/s, the car pitched by {got:.0}");
         assert!(lost > 0.5 * rolling, "{name}: the wheels still spin, {braked:.0} of {rolling:.0} kg m²/s");
         assert!((got - lost).abs() < 0.05 * lost, "{name}: the wheels lost {lost:.0} kg m²/s and the car pitched by {got:.0}");
+    }
+}
+
+// ---- where the mass is
+
+/// Round a steady turn the tyres' side forces act, taken together, through the car's centre of mass: that is what
+/// turning steadily is. Fuel in a tank behind the car moves that centre back, and so more of the turn onto the rear.
+#[test]
+fn a_steady_turn_pulls_through_the_real_centre_of_mass() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    const FUEL_KG: f64 = 100.0;
+    const TANK_Z_M: f64 = -1.2;
+    for (name, cfg) in CARS {
+        let centre = |fuel_kg: f64| {
+            let mut config = cfg();
+            config.chassis.fuel_tank = Some(FuelTank { y: -0.1, z: TANK_Z_M });
+            let mut options = VehiclePhysicsOptions::new(config);
+            options.air_density = Some(1.2);
+            options.model = PhysicsModel::V4;
+            let mut c = VehiclePhysics::new(options);
+            c.set_fuel_mass(fuel_kg);
+            c.compute_static_geometry();
+            c.reset(0.0, 0.0, 0.0, 20.0, false, &flat, None);
+            let (mut side, mut turn) = (0.0, 0.0);
+            for step in 0..3000 {
+                let forward = c.velocity.dot(c.ez);
+                c.step(DT, &VehicleInputs { throttle: (0.2 + 0.4 * (20.0 - forward)).clamp(0.0, 1.0), steer: 0.25, ..Default::default() }, &env);
+                if step >= 2500 {
+                    for w in &c.wheels {
+                        let (s, k) = det64::sin_cos(w.steer_rad);
+                        let (across, along) = (w.fx * s + w.fy * k, w.fx * k - w.fy * s);
+                        side += across;
+                        turn += w.hardpoint.z * across - w.hardpoint.x * along + w.mz + w.mz_twist;
+                    }
+                }
+            }
+            let across_g = side / 500.0 / c.total_mass_kg / 9.80665;
+            assert!(across_g.abs() > 0.3, "{name}: hardly turning, {across_g:.2} g");
+            (turn / side, c.total_mass_kg)
+        };
+        let ((dry, dry_kg), (full, full_kg)) = (centre(0.0), centre(FUEL_KG));
+        let want = (dry * dry_kg + FUEL_KG * TANK_Z_M) / full_kg;
+        println!("{name}: the turn pulls {full:.3} m ahead of the axle balance, {want:.3} due ({dry:.3} empty)");
+        assert!((full - want).abs() < 0.015, "{name}: the turn pulls {full:.3} m ahead of the axle balance, {want:.3} due ({dry:.3} empty)");
     }
 }

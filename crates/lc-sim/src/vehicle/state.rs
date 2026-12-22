@@ -46,6 +46,7 @@ use crate::suspension_kinematics::{
     create_axle_kinematics_state,
 };
 use crate::tyre_pressure::{ATMOSPHERIC_PRESSURE_PSI, tyre_gauge_pressure_of_gas};
+use crate::v4::mass_v4::{InertiaFigure, MassFigures, MassV4, mass_v4};
 use crate::v4::thermal_v4::ThermalV4Corner;
 use crate::v4::suspension_v4::{TORSION_DAMPING_PER_STIFFNESS_S, V4SuspensionDynamics, V4SuspensionSetup, V4SuspensionState, default_torsion_nm_per_deg};
 use crate::v4::aero_v4::V4AeroState;
@@ -706,6 +707,10 @@ pub struct VehiclePhysics {
     /// V4: how the tyres are built ([`Self::set_v4_tyre_construction`]), which sets a belt's mass where the tyre's own
     /// is not known.
     pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
+    /// V4: what the config's balance and inertias are of.
+    pub v4_mass_figures: MassFigures,
+    /// V4: the car's masses about the point it turns on, with the fuel aboard now.
+    pub v4_mass: MassV4,
     pub tyre_index: usize,
     pub inertia_body: Vec3,
     pub dry_inertia_body: Vec3,
@@ -1333,6 +1338,8 @@ impl VehiclePhysics {
             v4_cure_by_compound: Vec::new(),
             v4_tyre_mass_kg: None,
             v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
+            v4_mass_figures: MassFigures::default(),
+            v4_mass: MassV4::default(),
             tyre_index: 0,
             inertia_body: dry_inertia_body,
             dry_inertia_body,
@@ -1739,15 +1746,42 @@ impl VehiclePhysics {
         self.fuel_kg = fuel;
         self.total_mass_kg = ch.total_mass_kg + fuel;
         self.sprung_mass_kg = self.total_mass_kg - 2.0 * ch.unsprung_mass_front - 2.0 * ch.unsprung_mass_rear;
+        if self.model == PhysicsModel::V4 {
+            self.refresh_v4_mass();
+            return;
+        }
         let s = self.total_mass_kg / ch.total_mass_kg;
         self.inertia_body.copy(self.dry_inertia_body).multiply_scalar(s);
+    }
+
+    /// V4: what the config's balance and inertias are of, set before the car is placed; V3 reads them its own way.
+    pub fn set_v4_mass_figures(&mut self, figures: MassFigures) {
+        self.v4_mass_figures = figures;
+        if self.model == PhysicsModel::V4 {
+            self.compute_static_geometry();
+        }
+    }
+
+    /// V4: the masses about the point the car turns on, and its inertia, from the config, the fuel and the ride height.
+    fn refresh_v4_mass(&mut self) {
+        let ch = &self.config.chassis;
+        let mut figures = self.v4_mass_figures;
+        if ch.unsprung_inertia_at_hubs == Some(true) {
+            // This config says so itself
+            figures.inertia = InertiaFigure::BodyWithHubYaw;
+        }
+        let radius = [self.tyre(0).data.front.radius, self.tyre(1).data.rear.radius];
+        self.v4_mass = mass_v4(ch, figures, self.fuel_kg, radius, self.ride_height_offset_m);
+        self.inertia_body = Vec3::from_array(self.v4_mass.inertia);
     }
 
     /// `staticCornerLoad`: one corner's share of the car at rest (N).
     #[must_use]
     pub fn static_corner_load(&self, front: bool) -> f64 {
         let ch = &self.config.chassis;
-        let tank_shift_n = (self.fuel_kg * G * ch.fuel_tank.as_ref().map_or(0.0, |t| t.z)) / ch.wheelbase;
+        // V4: all that rides on the springs, where it is
+        let ahead_nm = if self.model == PhysicsModel::V4 { self.v4_mass.sprung[1] * G } else { self.fuel_kg * G * ch.fuel_tank.as_ref().map_or(0.0, |t| t.z) };
+        let tank_shift_n = ahead_nm / ch.wheelbase;
         let sprung_n = self.sprung_mass_kg * G * (if front { ch.front_weight_fraction } else { 1.0 - ch.front_weight_fraction });
         0.5 * (sprung_n + if front { tank_shift_n } else { -tank_shift_n })
             + (if front { ch.unsprung_mass_front } else { ch.unsprung_mass_rear }) * G
@@ -1769,6 +1803,9 @@ impl VehiclePhysics {
     /// `computeStaticGeometry`: each corner's static hub distance and spring
     /// preload, and each axle's heave free travel.
     pub fn compute_static_geometry(&mut self) {
+        if self.model == PhysicsModel::V4 {
+            self.refresh_v4_mass();
+        }
         // V4: the wishbones are rebuilt from the hardpoints on the next sub-step
         self.v4_susp.params = None;
         let sin_t = self.static_pitch_sin();
@@ -2417,6 +2454,57 @@ impl VehiclePhysics {
         }
         r.cross_vectors(w, hub_s);
         self.force.sub(*tmp.cross_vectors(w, r));
+        self.hub_prev_ang_vel = w;
+        self.hub_prev_ang_vel_set = true;
+    }
+
+    /// V4: what moving the car's masses, each where it is, asks for about the point the car turns on ([`MassV4`]): with
+    /// `S` a set of parts' first moment and `a` that point's acceleration less gravity, a moment `S × a`, and with the
+    /// car's own turning a force `α × S + ω × (ω × S)`, both taken from the last sub-step's motion. The hubs move with
+    /// the body along and across the road only, so up the car's own axis just the sprung parts count. At rest what is
+    /// left is the sprung mass's and the fuel's weight at their own places.
+    pub fn add_mass_moments_v4(&mut self, h: f64, twisting: bool) {
+        let in_world = |s: [f64; 2], q: Quat| Vec3::new(0.0, s[0], s[1]).rotated(q);
+        let q = self.quaternion;
+        let ey = self.ey;
+        let sprung = in_world(self.v4_mass.sprung, q);
+        let hubs = self.v4_mass.hubs.map(|s| in_world(s, q));
+        let mut all = sprung;
+        all.add(hubs[0]).add(hubs[1]);
+        // Along and across the car, then up it. A car held for its settle stands, whatever its tyres pull
+        let mut along = self.body_specific_force;
+        if self.pinned_for_settle {
+            (along.x, along.z) = (0.0, 0.0);
+        }
+        let up_n = along.dot(ey);
+        along.add_scaled_vector(ey, -up_n);
+        let mut up = ey;
+        up.multiply_scalar(up_n);
+        let mut t = Vec3::ZERO;
+        t.cross_vectors(along, all);
+        self.torque.add(t);
+        t.cross_vectors(up, sprung);
+        self.torque.add(t);
+        if twisting {
+            // Each axle's hubs pull on their own end of the chassis
+            self.roll_torque_front += t.cross_vectors(along, hubs[0]).dot(self.ez);
+            self.roll_torque_rear += t.cross_vectors(along, hubs[1]).dot(self.ez);
+        }
+        let w = self.angular_velocity;
+        if self.hub_prev_ang_vel_set {
+            let mut alpha = Vec3::ZERO;
+            alpha.sub_vectors(w, self.hub_prev_ang_vel).divide_scalar(h);
+            let drag = |s: Vec3| {
+                let (mut f, mut spin, mut r) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
+                f.cross_vectors(alpha, s);
+                r.cross_vectors(w, s);
+                f.add(*spin.cross_vectors(w, r));
+                f
+            };
+            let (flat, lift) = (drag(all), drag(sprung));
+            self.force.sub(flat);
+            self.force.add_scaled_vector(ey, flat.dot(ey) - lift.dot(ey));
+        }
         self.hub_prev_ang_vel = w;
         self.hub_prev_ang_vel_set = true;
     }
