@@ -295,6 +295,35 @@ def thin(L, h_min, angle=4.0):
     return L[keep]
 
 
+def ease(q, P, n, off=0.00008, angle=5.0, bend=9.0, longest=0.060):
+    """A closed loop without the points it can do without: those left are never further apart than `longest`, the edge P stays within `off`
+    of where it was, and neither the surface (its normals n) nor the edge turns by more than `angle` and `bend` degrees from one to the next"""
+    m = len(q)
+    if m < 12:
+        return q
+    way = unit(np.roll(P, -1, 0) - P)
+    start = int(np.argmin((way * np.roll(way, 1, 0)).sum(1)))          # from the sharpest corner
+    q, P, n, way = (np.roll(a, -start, 0) for a in (q, P, n, way))
+    face, turn = math.cos(math.radians(angle)), math.cos(math.radians(bend))
+    keep, i = [0], 0
+    while i < m - 1:
+        j = i + 1
+        while j + 1 <= m:
+            k = (j + 1) % m
+            c = P[k] - P[i]
+            size = np.linalg.norm(c)
+            if size > longest or size < 1e-6 or n[i] @ n[k] < face or way[i] @ way[j] < turn:
+                break
+            between = P[i + 1:j + 1] - P[i]
+            if np.linalg.norm(between - np.outer(between @ c, c) / size ** 2, axis=1).max() > off:
+                break
+            j += 1
+        i = j
+        if i < m:
+            keep.append(i)
+    return q[keep]
+
+
 def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h=0.045, angle=7.0, edge_h=0.030,
           corner=0.006, edge_material=None, sink=0.0, roll=2, edges=None, guides=()):
     """A panel of `form` bounded by `loops`: 3D polylines on the surface, the first the outline, the rest holes. Each is
@@ -307,6 +336,9 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         q = fam.flat(L) if L.shape[1] == 3 else L
         q = round_corners(q, corner)
         q = thin(densify(q, edge_h), 0.004)
+        if not len(guides) and (edges[i] if edges else (gap, r, flange))[1] > 0:        # (where another panel carries on, both keep the same points)
+            P = F.land(form, fam, q)
+            q = ease(q, P, form.normal(P))
         want = 1 if i == 0 else -1
         if area2(q) * want < 0:
             q = q[::-1]
