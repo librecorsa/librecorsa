@@ -813,7 +813,7 @@ async function main(): Promise<void> {
       const state = await t.stateHash();
       fleet.push(state);
       console.log(`      6. ${mode}: ${all.length} cars, ${registered} registered from serializeCarConfigEnvelopeJson, V4 fleet state ${state}`);
-      check(`6. ${mode}: 30 cars, 28 registered (all but codes 0 and 1)`, all.length === 30 && registered === 28);
+      check(`6. ${mode}: 36 cars, 34 registered (all but codes 0 and 1)`, all.length === 36 && registered === 34);
       check(`6. ${mode}: each one on the ground, moving forward, finite`, bad.length === 0, bad.join("; "));
       await t.dispose();
     } finally {
