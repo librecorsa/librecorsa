@@ -9,8 +9,11 @@
  *     [--tracks okayama,watkins_glen_short] [--hill borgloh] [--hill-cars lc26,amg-gt3] [--json out]
  *
  * A lap's row also gives V4's time beside the circuit's plan lap (the physics before V4), where it has one.
+ *
+ * `--pairs file --out rows.jsonl [--shard 1/4]`: the laps of a list of "circuit car" strings instead (a JSON array), one
+ * row appended as each is driven; laps already in the file on this revision are not driven again.
  */
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { checkLap } from '../../cloudflare/api/lap-check';
 import { CARS } from '../../src/lib/cars/car-registry';
 import { MAX_SUSTAINED_ACCEL_G, sustainedAccelG } from '../../src/lib/sim/lap-plausibility';
@@ -111,8 +114,54 @@ async function launch(vehicle: VehicleModelId): Promise<{ data: number[]; topKmh
   return { data, topKmh };
 }
 
+/** One pair's row for `--pairs` */
+async function lapRow(vehicle: VehicleModelId, c: Circuit): Promise<object> {
+  const run = await drive(vehicle, c);
+  c.activate();
+  const meta = getActiveTrackMetadata();
+  const planS = meta.aiPlans?.[vehicle]?.ok ? meta.aiPlans[vehicle]!.physicsLapS : null;
+  if (!run) return { revision, car: vehicle, track: c.id, lapMs: null, planS };
+  const checked = checkLap(JSON.parse(JSON.stringify(run.rec)));
+  const lengthM = c.track.pointToPoint?.finishS ?? c.track.totalLengthM;
+  return {
+    revision, car: vehicle, track: c.id, lapMs: run.rec.lapTimeMs, planS, valid: run.valid,
+    avgKmh: +((lengthM / run.rec.lapTimeMs) * 3600).toFixed(1), topKmh: +run.topKmh.toFixed(0),
+    g: +sustainedAccelG(run.rec.data).toFixed(3), samples: run.rec.data.length / LAP_SAMPLE_STRIDE,
+    error: checked.ok ? null : checked.error,
+  };
+}
+
+async function pairs(file: string, out: string): Promise<void> {
+  const [shard, shards] = (opt('shard') ?? '1/1').split('/').map(Number);
+  const done = new Set(
+    existsSync(out)
+      ? readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.revision === revision).map((r) => `${r.track} ${r.car}`)
+      : []
+  );
+  const all = (JSON.parse(readFileSync(file, 'utf8')) as string[]).filter((_, i) => i % shards === shard - 1).filter((p) => !done.has(p));
+  let circuit: Circuit | null = null;
+  let loaded = '';
+  for (const [i, pair] of all.entries()) {
+    const [track, vehicle] = pair.split(' ') as [string, VehicleModelId];
+    if (track !== loaded) {
+      circuit = loadCircuit(track);
+      loaded = track;
+    }
+    let row: object;
+    try {
+      row = circuit ? await lapRow(vehicle, circuit) : { revision, car: vehicle, track, skipped: 'files not here' };
+    } catch (err) {
+      row = { revision, car: vehicle, track, failed: err instanceof Error ? err.message : String(err) };
+    }
+    appendFileSync(out, `${JSON.stringify(row)}\n`);
+    console.log(`${i + 1}/${all.length} ${JSON.stringify(row)}`);
+  }
+}
+
 async function main(): Promise<void> {
   revision = await v4Revision();
+  const list = opt('pairs');
+  if (list) return pairs(list, opt('out')!);
   console.log(`V4 physics revision ${revision}; average-speed cap ${MAX_LAP_AVERAGE_KMH} km/h`);
   const circuits = [...TRACKS, HILL].map((id) => {
     const c = loadCircuit(id);
