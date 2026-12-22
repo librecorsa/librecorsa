@@ -214,13 +214,13 @@ const braking = (share: readonly number[], o: Record<string, unknown> = {}) => {
     ...o,
   } as unknown as CarTelemetry;
 };
-check('on V4 it follows the one wheel nearest to locking, evenly from half its tyre\'s own peak to the peak', () => {
+check('on V4 it follows the one wheel nearest to locking, from 0.45 of its tyre\'s own peak, felt at once, to the peak', () => {
   const brakePeaks = V4_BRAKE_PEAKS;
   const buzz = (...share: number[]) => triggerCues(braking(share), { brakePeaks }).brakeLimit;
-  assert.equal(buzz(0.5, 0.5, 0.4, 0.4), 0);
-  near(buzz(0.75, 0.3, 0.3, 0.3), 0.2);
-  near(buzz(0.3, 0.3, 0.75, 0.3), 0.2);
-  near(buzz(1, 0.9, 0.8, 0.8), 0.4);
+  assert.equal(buzz(0.44, 0.44, 0.4, 0.4), 0);
+  near(buzz(0.75, 0.3, 0.3, 0.3), 0.15 + 0.35 * Math.sqrt(0.3 / 0.55));
+  near(buzz(0.3, 0.3, 0.75, 0.3), 0.15 + 0.35 * Math.sqrt(0.3 / 0.55));
+  near(buzz(1, 0.9, 0.8, 0.8), 0.5);
   const none = triggerCues(braking([0.9, 0.9, 0.9, 0.9], { liveTuner: { absLevel: 5, tcLevel: 5 } }), { brakePeaks });
   assert.equal(none.brakeLimit, 0, 'ABS on: it has nothing to warn of');
 });
