@@ -106,12 +106,12 @@ def wiper(P):
     """One arm, parked across the foot of the screen"""
     p = P["wiper"] = Part("wiper")
     off = lambda x, y, d: land(BASE, TOPV, np.array([[x, y]]))[0] + BASE.normal(land(BASE, TOPV, np.array([[x, y]])))[0] * d
-    root = off(0.045, -0.652, 0.004)
-    tube(p, [root - [0, 0, 0.012], root + [0, 0, 0.022]], 0.013, BLACK, segs=12)
-    keys = [(0.045, -0.652, 0.024), (0.052, -0.600, 0.034), (0.066, -0.50, 0.030), (0.090, -0.345, 0.024)]
+    root = off(0.045, -0.693, -0.016)
+    tube(p, [root - [0, 0, 0.012], root + [0, 0, 0.036]], 0.013, BLACK, segs=12)
+    keys = [(0.045, -0.693, 0.018), (0.052, -0.625, 0.034), (0.066, -0.50, 0.030), (0.090, -0.345, 0.024)]
     arm = curve([off(*k) for k in keys], 5)
     tube(p, arm, np.linspace(0.0075, 0.0045, len(arm)), BLACK, segs=7)
-    a, b = (0.052, -0.585), (0.150, -0.045)
+    a, b = (0.052, -0.620), (0.150, -0.080)
     t = np.linspace(0, 1, 14)
     S = land(BASE, TOPV, np.stack([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], 1))
     N = BASE.normal(S)

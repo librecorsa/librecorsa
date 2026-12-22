@@ -322,7 +322,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         det = np.maximum(a11 * a22 - a12 * a12, 1e-12)
         dq = np.stack([(a22 * b1 - a12 * b2) / det, (a11 * b2 - a12 * b1) / det], 1)
         lim = np.linalg.norm(dq, axis=1, keepdims=True)
-        dq *= np.minimum(1.0, 3 * (g / 2 + rr) / np.maximum(lim, 1e-12))
+        dq *= np.minimum(1.0, 3 * abs(g / 2 + rr) / np.maximum(lim, 1e-12))
         held.append(q + dq)
     pts = lattice(land, form.normal, held, h=h, angle=angle)
     if len(guides):
