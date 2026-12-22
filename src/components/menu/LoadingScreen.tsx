@@ -77,12 +77,13 @@ const GRAPHICS_NOTE_AFTER_MS = 1500;
 
 /**
  * Who made what is about to load: the circuit's modder, the car's (in its credit's words: the Liana's is its
- * physics), and the game. A maker who takes donations gets a direct link plus a reminder that their Source button
- * always carries it. Left out in the Android app (store-mode.ts).
+ * physics), and the game, with a line on the modders' permission. A maker who takes donations gets a direct link plus
+ * a reminder that their Source button always carries it; those are left out in the Android app (store-mode.ts).
  */
 const MakersLines: React.FC<{ trackId: string; trackName: string; carId: CarId }> = ({ trackId, trackName, carId }) => {
   const store = useStoreBuild();
   const tx = useTranslations("menu.loading");
+  const tCredits = useTranslations("menu.credits");
   const circuit = circuitMaker(trackId);
   const car = carMaker(carId);
   const carTitle = carById(carId).title;
@@ -125,6 +126,7 @@ const MakersLines: React.FC<{ trackId: string; trackName: string; carId: CarId }
           </li>
         ))}
       </ul>
+      <p className="m-0 text-lc-ui-sm leading-snug text-lc-fog short:text-lc-caption">{tCredits("modsPermission")}</p>
       {anySupport ? (
         <p className="m-0 flex items-start gap-1.5 text-lc-ui-sm leading-snug text-lc-fog short:hidden">
           <Icon name="support" className="mt-px shrink-0 text-lc-volt" />
