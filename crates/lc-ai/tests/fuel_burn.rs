@@ -274,7 +274,7 @@ fn field_respawn_restores_even_the_last_fraction_of_a_kilogram() {
 }
 
 #[test]
-fn only_the_v4_field_keeps_driving_when_dry() {
+fn every_car_stops_when_dry() {
     for model in [PhysicsModel::V3, PhysicsModel::V4] {
         for idx in [0, 5] {
             let mut w = SimWorld::on_flat_ground().with_physics_model(model);
@@ -288,11 +288,8 @@ fn only_the_v4_field_keeps_driving_when_dry() {
             }
             let v = &w.cars()[0].vehicle;
             assert_eq!(v.fuel_mass_kg(), 0.0);
-            if model == PhysicsModel::V4 && idx != 0 {
-                assert!(v.speed_ms() > 10.0);
-            } else {
-                assert!(v.speed_ms() < 0.5);
-            }
+            assert!(v.speed_ms() < 0.5, "{model:?}, place {idx}: {} m/s", v.speed_ms());
+            assert!(!w.cars()[0].retired, "no driver on it: nobody retires it");
         }
     }
 }

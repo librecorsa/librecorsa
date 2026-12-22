@@ -13,7 +13,7 @@ use sha2::Sha256;
 
 use lc_sim::vehicle::VehicleInputs;
 
-use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, SimWorld, WorldError, grid_place};
+use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, PitState, SimWorld, WorldError, grid_place};
 use crate::driver::{AiDriverConfig, AiDriverState};
 use crate::ggv_tables::ggv_table;
 use crate::ggv_tables_v4::ggv_table_v4;
@@ -41,6 +41,9 @@ const STALL_MS: f64 = 2.0;
 const STALL_THROTTLE: f64 = 0.1;
 /// ... for this long (s) is stalled: `recoverStuckCars`' speed and time, which count a car waiting behind others too.
 const STALL_S: f64 = 3.0;
+/// Under this (m/s) a car coasting on an empty tank has stopped: before a field that takes a car under [`STALL_MS`] for
+/// stuck (the page's, over 12 s later) would put it back on the road.
+const DRY_STOPPED_MS: f64 = 1.0;
 /// The marshals leave this much between the car they put back and one standing beside it (m).
 const MARSHAL_GAP_M: f64 = 0.6;
 /// A measured lap is given up when the car had to be put back this many times.
@@ -400,11 +403,28 @@ impl SimWorld {
         Err("measure lap: no flying lap within 1200 seconds".into())
     }
 
+    /// A driven V4 car that has coasted to a stop on an empty tank leaves the race where it stands ([`Self::retire_car`]):
+    /// nothing gets it going again, and it is out of the other cars' way. Fuelled before it stops, it drives on. One
+    /// held, told to stop or in its pit box waits there first.
+    pub(super) fn retire_dry_cars(&mut self) {
+        if self.physics_model != lc_sim::PhysicsModel::V4 {
+            return;
+        }
+        for k in 0..self.slots.len() {
+            let slot = &self.slots[k];
+            let f = &slot.field;
+            let told_to_stand = f.hold != HoldMode::Free || f.cap_ms < STALL_MS || slot.pit.state == PitState::InBox;
+            if slot.driver.is_some() && slot.dry() && !slot.retired && !told_to_stand && slot.vehicle.speed_ms() < DRY_STOPPED_MS {
+                let _ = self.retire_car(usize::from(slot.car_index));
+            }
+        }
+    }
+
     /// `recoverStuckCars`: a driven V4 car stalled while racing (on the throttle and not moving: nose against a barrier,
     /// beached without a spin) stops and rejoins as a spun one does, and one that then cannot get going again
     /// ([`AiCarControl::needs_marshal`]) is put back on the road by the marshals once no car is coming up behind. A car
-    /// on the page's racecraft is the page's to put back, by the same rule; one held, told to stop, in the pit lane or
-    /// out of the race stands where it should.
+    /// on the page's racecraft is the page's to put back, by the same rule; one held, told to stop, out of fuel, in the
+    /// pit lane or out of the race stands where it should.
     ///
     /// [`AiCarControl::needs_marshal`]: crate::control::AiCarControl::needs_marshal
     pub(super) fn recover_stuck_cars(&mut self) {
@@ -414,7 +434,7 @@ impl SimWorld {
         for k in 0..self.slots.len() {
             let slot = &mut self.slots[k];
             let f = &slot.field;
-            let races = slot.driver.is_some() && !slot.retired && !f.withdrawn && !f.page_driven && f.hold == HoldMode::Free && f.cap_ms >= STALL_MS && !slot.pit.in_pit_lane();
+            let races = slot.driver.is_some() && !slot.dry() && !slot.retired && !f.withdrawn && !f.page_driven && f.hold == HoldMode::Free && f.cap_ms >= STALL_MS && !slot.pit.in_pit_lane();
             let Some(ctl) = slot.control.as_mut().filter(|_| races) else {
                 slot.stalled_s = 0.0;
                 continue;

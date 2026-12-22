@@ -256,6 +256,11 @@ pub struct CarSlot {
 }
 
 impl CarSlot {
+    /// It burns fuel and has none left.
+    fn dry(&self) -> bool {
+        self.burns_fuel && self.vehicle.fuel_mass_kg() <= 0.0
+    }
+
     fn fill_v4_tank(&mut self, kg: f64) {
         let g = self.garage.get_or_insert_with(|| SlotGarage { base: SetupBase::of(&self.vehicle.config), tables: None, chassis: ChassisSetup::default(), race_fuel: false });
         let tank = g.tables.unwrap_or(GarageTables::REGISTERED_DEFAULT).fuel_max_kg;
@@ -465,8 +470,8 @@ impl CarSlot {
             };
             vin = crate::pit_limiter::speed_limited(&vin, self.vehicle.speed_ms(), active_limit_ms);
         }
-        // V4 field cars keep driving on an empty tank. The player and V3 still lose power.
-        if self.burns_fuel && self.vehicle.fuel_mass_kg() <= 0.0 && (self.car_index == 0 || self.vehicle.model == PhysicsModel::V3) {
+        // A dry tank: no power
+        if self.dry() {
             vin.ignition_cut = Some(0.0);
         }
         // The 2026 energy rules this step (V4)
@@ -906,6 +911,7 @@ impl SimWorld {
     /// drives slot `i` (for an AI car, its autopilot's command, which its control overrides when the driver has lost
     /// the car).
     pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
+        self.retire_dry_cars();
         self.recover_stuck_cars();
         self.step_field();
         if self.ai.is_some() {
@@ -3953,6 +3959,23 @@ mod stuck_car_tests {
         let mut v3 = stuck(PhysicsModel::V3);
         run(&mut v3, 25);
         assert_eq!(v3.cars()[0].marshal_recoveries, 0);
+    }
+
+    #[test]
+    fn a_car_stuck_with_an_empty_tank_retires_where_it_is() {
+        let mut w = stuck(PhysicsModel::V4);
+        run(&mut w, 8);
+        // Held, it waits for whoever holds it, dry or not
+        let s = &mut w.slots[0];
+        (s.burns_fuel, s.field.hold) = (true, HoldMode::Parked);
+        s.vehicle.set_fuel_mass(0.0);
+        run(&mut w, 1);
+        assert!(!w.cars()[0].retired);
+        w.slots[0].field.hold = HoldMode::Free;
+        run(&mut w, 25);
+        let c = &w.cars()[0];
+        assert_eq!((c.retired, c.field.withdrawn, c.marshal_recoveries, c.recoveries), (true, true, 0, 0));
+        assert!(c.road.lateral_m.abs() > 3.0, "not put back on the road: {} m off its centre", c.road.lateral_m);
     }
 
     #[test]
