@@ -45,7 +45,7 @@
   <a href="https://librecorsa.org/media/librecorsa-trailer.mp4"><img src="docs/media/trailer-poster.jpg" alt="Watch the 40-second LibreCorsa trailer" width="100%" /></a>
 </p>
 
-**LibreCorsa** is an open-source racing simulator that runs straight in your browser. It combines 500 Hz vehicle dynamics and a thermal tyre model with 2026-, 2025-, and 2007-regulation open-wheelers, GT3s, prototypes, classic racers, and road cars across 27 circuits (47 layouts) and two hill climbs. Play career mode, time trials, AI races with pit stops, ghosts, lap telemetry, replays, peer-to-peer multiplayer, and scheduled open races every 15 minutes (including a 30 to 45 minute race on the hour), in 12 languages. Drive with a keyboard, gamepad, touch screen, or force-feedback wheel, with optional triple-monitor and WebXR VR support. Nothing to install: the simulator is a static site backed by an optional Cloudflare Worker for online features.
+**LibreCorsa** is an open-source racing simulator that runs straight in your browser. It combines 500 Hz vehicle dynamics and a thermal tyre model with 2026-, 2025-, and 2007-regulation open-wheelers, GT3s, prototypes, classic racers, and road cars across 29 circuits (50 layouts) and two hill climbs. Play career mode, time trials, AI races with pit stops, ghosts, lap telemetry, replays, peer-to-peer multiplayer, and scheduled open races every 15 minutes (including a 30 to 45 minute race on the hour), in 12 languages. Drive with a keyboard, gamepad, touch screen, or force-feedback wheel, with optional triple-monitor and WebXR VR support. Nothing to install: the simulator is a static site backed by an optional Cloudflare Worker for online features.
 
 <p align="center">
   <img src="docs/media/race-grid-rise.jpg" alt="Lined up on the grid at RISE Motordrome against five AI cars" width="100%" />
@@ -117,7 +117,7 @@ Highlights below. See the [full feature list](docs/FEATURES.md) for details and 
 Each car has its own cockpit, steering wheel, shift lights and multi-layer sound bank.
 
 ### Circuits
-Twenty-seven circuits (47 layouts) and two hill climbs. **RISE Motordrome** (default) is an original build based on the planned Bugesera circuit beside Lake Kidogo in Rwanda, with short and Grand Prix layouts. All other circuits are community conversions, [credited below](#license--credits).
+Twenty-nine circuits (50 layouts) and two hill climbs. **RISE Motordrome** (default) is an original build based on the planned Bugesera circuit beside Lake Kidogo in Rwanda, with short and Grand Prix layouts. All other circuits are community conversions, [credited below](#license--credits).
 
 <details>
 <summary><b>All circuits and hill climbs</b></summary>
