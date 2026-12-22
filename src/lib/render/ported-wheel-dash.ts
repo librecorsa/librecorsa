@@ -9,7 +9,7 @@ import {
   type LiveWheelScreen,
 } from "./gt3-dash-display";
 import { LazyDashScreen } from "./simhub-dash/lazy-screen";
-import { backlit, cabinBacklight } from "./cabin-backlight";
+import { backlit, cabinBacklight, nightlit } from "./cabin-backlight";
 
 /** One shift light: its node under `STEER`, the rpm it comes on at and its colour (0..1 RGB) */
 interface RevLed {
@@ -70,13 +70,16 @@ const BODY_DASHES: Readonly<Record<string, { url: string; material: string }>> =
 };
 
 /**
- * LCDs with black digits that the mod lights from behind, by car: the screen's material, and the colour and strength
- * its own picture glows with. The model carries only the picture, nearly black without the light
+ * LCDs with black digits lit from behind, by car: the screen's material, and the colour and strength its own picture
+ * glows with, all day or (`nightOnly`) as the daylight goes. The model carries only the picture
  */
-const LIT_SCREENS: Readonly<Record<string, { material: string; color: readonly [number, number, number]; glow: number }>> = {
+const LIT_SCREENS: Readonly<Record<string, { material: string; color: readonly [number, number, number]; glow: number; nightOnly?: boolean }>> = {
   // The Euro NASCAR's blue dash logger, lit whenever the car runs [spec digital_instruments.ini FUEL_WARNING_1
   // EMISSIVE 0,8,19]; the picture's grey is 0.009 linear, so this glow puts it at 0.8 of its blue
   euronascar: { material: "lcd_013", color: [0, 8 / 19, 1], glow: 90 },
+  // The MX-5 Cup's grey LCD: daylight reads it, and at night it was as black as its digits. The mod gives it no light;
+  // this one is ours, about half as bright as the Euro NASCAR's at night
+  "mx5-cup": { material: "lcd_007", color: [1, 1, 1], glow: 0.12, nightOnly: true },
 };
 
 /**
@@ -143,7 +146,7 @@ export class PortedWheelDash {
         mat.emissive.setRGB(...litScreen.color);
         mat.emissiveMap = original.map;
         for (const m of meshes) m.material = mat;
-        this.litScreen = { meshes, original, mat, unlit: backlit(mat, litScreen.glow) };
+        this.litScreen = { meshes, original, mat, unlit: (litScreen.nightOnly ? nightlit : backlit)(mat, litScreen.glow) };
       }
     }
     if (spec?.kind === "lmdh") {
