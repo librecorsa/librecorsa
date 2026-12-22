@@ -120,7 +120,7 @@ fn hit(x: f64, z: f64, closing: f64, delay: Option<usize>) -> Pair {
             #[allow(clippy::cast_possible_truncation)]
             sent[k].push(packet(&worlds[k], k as u32 + 1));
         }
-        if step.is_multiple_of(8) {
+        if step % 8 == 0 {
             let taken = step.saturating_sub(delay);
             for k in 0..2 {
                 let mut feed = [None; MAX_REMOTE_CARS];
