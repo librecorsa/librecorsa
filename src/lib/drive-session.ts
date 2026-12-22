@@ -191,6 +191,7 @@ import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE,
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
 import { V4SimClock } from "@/lib/sim/v4-sim-clock";
+import { SimPaceWatch } from "@/lib/sim/sim-pace-watch";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
 import { padBrakePedal } from "@/lib/input/pad-brake";
 import { CarBrakeCurve } from "@/lib/input/v4-brake-map";
@@ -1163,6 +1164,8 @@ export class DriveSession {
   readonly setGhost: (ghost: GhostPlayer | null) => void;
   /** Calls `listener` with every lap completed in practice; returns the unsubscribe */
   readonly onLapCompleted: (listener: (summary: LapSummaryData, recording: LapRecording) => void) => () => void;
+  /** Calls `listener` once, when an AI race has run behind the real clock for a while (sim-pace-watch.ts); returns the unsubscribe */
+  readonly onSlowDevice: (listener: () => void) => () => void;
   /** Where the player is: loading, the title menu, the setup screens or driving (the menus film the car orbiting) */
   readonly setPhase: (phase: AppPhase) => void;
   /** Whether the loading screen is heading to the menus/showroom (true) or waiting to go straight out on track (false) */
@@ -1460,6 +1463,12 @@ export class DriveSession {
     this.onLapCompleted = (listener) => {
       lapListeners.add(listener);
       return () => lapListeners.delete(listener);
+    };
+    const paceWatch = new SimPaceWatch();
+    const slowDeviceListeners = new Set<() => void>();
+    this.onSlowDevice = (listener) => {
+      slowDeviceListeners.add(listener);
+      return () => slowDeviceListeners.delete(listener);
     };
     /** The player car's dry autopilot pace, which the weather scales each frame */
     let autopilotPace: { car: unknown; pace: number } = { car: null, pace: 1 };
@@ -8269,6 +8278,7 @@ export class DriveSession {
       const dtSeconds = rawDtSeconds > 0 ? Math.min(rawDtSeconds, MAX_FRAME_CATCH_UP_S) : 0;
       // The frame's raw time for the watches that time the driving (frame-gap.ts): a long frame is not the driver's.
       // Kept per frame: online, a frame's judging runs in the next (`afterStep`)
+      const pageAway = pageAwaySinceFrame;
       const frameGap = frameGapGuard.update(Math.max(0, rawDtSeconds), pageAwaySinceFrame);
       pageAwaySinceFrame = false;
       if (Number.isFinite(nowMs)) {
@@ -9854,9 +9864,15 @@ export class DriveSession {
             tuner: garageTunerFrom(physics.telemetry.liveTuner),
             onV4: v4Requested,
           });
+          if (paceWatch.lapSlow) done.recording.slowSim = true;
           for (const listener of lapListeners) listener(done.summary, done.recording);
         }
       }
+
+      // How V4 kept up with the real clock (sim-pace-watch.ts): a lap in slow motion goes on no board, and an AI race
+      // that stays behind is told so. After the laps: one just completed is judged on its own frames
+      if (driving && v4Reads() && !pageAway) paceWatch.frame(rawDtSeconds, simDtS, v4CarTel!.lapCount);
+      if (aiField && paceWatch.takeSlowWarning()) for (const listener of slowDeviceListeners) listener();
 
       // The braking guide the player is shown, and the HUD's target speed and braking cue from it while it follows the
       // car's grip (the car's own are from its fixed guide; the HUD reads these fields only)

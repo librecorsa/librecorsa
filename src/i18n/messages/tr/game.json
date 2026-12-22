@@ -1167,6 +1167,8 @@
     "racingLineHeld": "Oda kurucusu bu oda için yarış çizgisini belirledi",
     "webgpuFallback": "Ultra burada WebGPU'yu başlatamadı, şimdilik Yüksek kullanılıyor",
     "webgpuFirefox": "Ultra'nın WebGPU'su henüz Firefox'ta çalışmıyor, bu yüzden Yüksek kullanılıyor",
+    "slowDevice": "Bu cihaz bu kadar araca yetişemiyor. Grafikleri düşürmek yardımcı olabilir.",
+    "slowDeviceCustom": "Bu cihaz bu kadar araca yetişemiyor. Daha az araçla yarışın.",
     "preparingLights": "Işıklar yeni koşullar için hazırlanıyor…",
     "preparingCar": "Araç hazırlanıyor…",
     "preparingGraphics": "Yeni grafikler hazırlanıyor…",

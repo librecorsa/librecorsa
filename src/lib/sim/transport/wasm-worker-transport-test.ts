@@ -37,6 +37,7 @@ import {
   FieldFrame,
   FieldFrameView,
   HudFrame,
+  INPUT_FLAG,
   InputCommand,
   MAX_GRID_CARS,
   POSE_FLAG,
@@ -125,6 +126,8 @@ class FakeWorld implements WasmSimWorldLike {
   evolution: [number, number] | null = null;
   inputSum = 0;
   lastCmdSeq = 0;
+  /** Every command's flags stepped, OR-ed */
+  seenFlags = 0;
   freed = false;
   stepCalls = 0;
   zeroStepCalls = 0;
@@ -174,6 +177,7 @@ class FakeWorld implements WasmSimWorldLike {
     const throttle = dv.getFloat32(SAB_CMD_OFFSET + IF.throttle.offset, true);
     const steer = dv.getFloat32(SAB_CMD_OFFSET + IF.steer.offset, true);
     this.lastCmdSeq = dv.getUint32(SAB_CMD_OFFSET + IF.seq.offset, true);
+    this.seenFlags |= dv.getUint32(SAB_CMD_OFFSET + IF.flags.offset, true);
     const fseq = dv.getUint32(SAB_FIELD_CMD_OFFSET + FieldCommand.f.seq.offset, true);
     if (fseq !== 0 && fseq === dv.getUint32(SAB_FIELD_CMD_OFFSET + FieldCommand.f.seq_end.offset, true) && fseq !== this.lastFieldSeq) {
       this.lastFieldSeq = fseq;
@@ -562,6 +566,38 @@ async function main(): Promise<void> {
       send(0.05);
       send(0.05);
       check("150 ms written together: at most 0.1 s stepped (50 steps)", await at(58), `${hud.raw.tickSeq}`);
+      await t.dispose();
+    } finally {
+      r.end();
+    }
+  });
+
+  await run("2c. copy autoStep: one command out at a time, the frames meanwhile folded into one (no queue, no press lost)", async () => {
+    const r = rig({ shared: false, mode: "st", autoStep: true });
+    const t = r.transport;
+    try {
+      await t.init();
+      await t.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 10 });
+      const hud = new SabHudRuntime(t.sab, baseTelemetry(), { scheduler: null });
+      const at = async (want: number) => until(() => (hud.poll(), hud.raw.tickSeq === want));
+      const send = (dt: number, thr: number, flags = 0) =>
+        t.sendInput((c) => {
+          c.set(IF.frame_dt_s, dt);
+          c.set(IF.throttle, thr);
+          c.set(IF.flags, flags);
+        });
+      // The first goes at once; the next three wait for the worker and become one, its press kept
+      send(0.004, 0.25);
+      send(0.004, 0.5, INPUT_FLAG.SHIFT_UP);
+      send(0.004, 0.5);
+      send(0.004, 0.75);
+      check("every frame's time stepped: eight steps", await at(8), `${hud.raw.tickSeq}`);
+      check("in two commands", t.stats.folded === 2 && FakeWorld.instances.at(-1)!.stepCalls === 2, `${t.stats.folded} ${FakeWorld.instances.at(-1)!.stepCalls}`);
+      check("the newest inputs, and the press from the folded one", hud.getSnapshot().throttle === 0.75 && (FakeWorld.instances.at(-1)!.seenFlags & INPUT_FLAG.SHIFT_UP) !== 0);
+      // A long run of frames on a busy worker: one command, at most 0.1 s
+      send(0.004, 1);
+      for (let i = 0; i < 60; i++) send(0.004, 1);
+      check("240 ms held back: 0.1 s of it stepped", await at(8 + 2 + 50), `${hud.raw.tickSeq}`);
       await t.dispose();
     } finally {
       r.end();

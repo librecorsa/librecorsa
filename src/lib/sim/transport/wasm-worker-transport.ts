@@ -7,6 +7,8 @@
  * allocates nothing.
  * Copy mode: the buffer is a plain ArrayBuffer; `sendInput()` posts the 128-byte command (one reused transmit buffer,
  * cloned by postMessage) and each `frame` the worker answers with is copied into the back slots and published here.
+ * One command is out at a time: until the worker says `taken`, the next ones are folded into one, so a sim slower than
+ * real time never builds a queue of them (and the car never answers later and later).
  *
  * Control calls (`loadTrack`, `applySetup`, `registerCarConfigJson`, `spawnCar`, `setWaterMm`, `initTrackEvolution`, `sessionInput`, `v4Coverage`, `step`, `stateHash`) are request / answer
  * messages; the track's collider buffers go to the worker as a structured copy and are encoded to LCTG / LCTW there,
@@ -22,6 +24,7 @@ import {
   FieldCommandView,
   FieldFrame,
   HudFrame,
+  INPUT_FLAG,
   InputCommand,
   InputCommandView,
   SAB_FIELD_CMD_OFFSET,
@@ -96,6 +99,10 @@ export interface SpawnPose {
 const CMD_SEQ_AT = InputCommand.f.seq.offset;
 const CMD_DT_AT = InputCommand.f.frame_dt_s.offset;
 const CMD_FOLDED_AT = InputCommand.f.folded_frames.offset;
+const CMD_FLAGS_AT = InputCommand.f.flags.offset;
+/** The flags that are a press, not a state: one in a command folded into a later one must still reach the sim */
+const PRESS_FLAGS =
+  INPUT_FLAG.SHIFT_UP | INPUT_FLAG.SHIFT_DOWN | INPUT_FLAG.NEUTRAL | INPUT_FLAG.SELECT_REVERSE | INPUT_FLAG.SELECT_FIRST | INPUT_FLAG.TOGGLE_AERO | INPUT_FLAG.OVERTAKE;
 const FIELD_CMD_SEQ_AT = FieldCommand.f.seq.offset;
 const FIELD_CMD_SEQ_END_AT = FieldCommand.f.seq_end.offset;
 const FIELD_SEQ_AT = FieldFrame.f.seq.offset;
@@ -141,6 +148,10 @@ export class WasmWorkerTransport {
   private readonly tx = new ArrayBuffer(InputCommand.size);
   private readonly txU8 = new Uint8Array(this.tx);
   private readonly inputMsg = { type: "input", cmd: this.tx };
+  private readonly txDv = new DataView(this.tx);
+  /** Copy mode: a command is with the worker (no `taken` yet); `held`: the transmit buffer has one waiting for it */
+  private inFlight = false;
+  private held = false;
   /** The page's per-frame targets for the AI cars (`FieldCommand`, in the buffer), and copy mode's reused message */
   private readonly fieldCmdView: FieldCommandView;
   private fieldCmdSeq = 0;
@@ -252,12 +263,36 @@ export class WasmWorkerTransport {
     sab.commitCommand();
     // The worker took the last command between the look and the commit: its frame time went twice, owed by the next
     if (carried > 0 && (sab.load("cmd_read_seq") >>> 0) === ((seq - 1) >>> 0)) this.cmdDtOwedS += carried;
-    if (!this.shared) {
-      this.txU8.set(this.u8.subarray(at, at + InputCommand.size));
-      this.worker.postMessage(this.inputMsg);
-    }
+    if (!this.shared) this.postCommand(at);
     this.stats.inputs++;
     return true;
+  }
+
+  /**
+   * Copy mode: the command at `at` goes to the worker, or, while one is out, into the one waiting: the newest inputs,
+   * every frame's time (up to what the worker steps for one command) and any press among them
+   */
+  private postCommand(at: number): void {
+    const dv = this.txDv;
+    const keptDt = this.held ? dv.getFloat64(CMD_DT_AT, true) : 0;
+    const keptPresses = this.held ? dv.getUint32(CMD_FLAGS_AT, true) & PRESS_FLAGS : 0;
+    const keptFrames = this.held ? Math.max(1, dv.getUint32(CMD_FOLDED_AT, true)) : 0;
+    this.txU8.set(this.u8.subarray(at, at + InputCommand.size));
+    if (this.held) {
+      const raw = dv.getFloat64(CMD_DT_AT, true);
+      dv.setFloat64(CMD_DT_AT, Math.min(keptDt + (Number.isFinite(raw) && raw > 0 ? raw : 0), MAX_COMMAND_DT_S), true);
+      dv.setUint32(CMD_FLAGS_AT, (dv.getUint32(CMD_FLAGS_AT, true) | keptPresses) >>> 0, true);
+      dv.setUint32(CMD_FOLDED_AT, keptFrames + 1, true);
+      this.stats.folded++;
+    }
+    this.held = this.inFlight;
+    if (!this.held) this.flushCommand();
+  }
+
+  private flushCommand(): void {
+    this.held = false;
+    this.inFlight = true;
+    this.worker.postMessage(this.inputMsg);
   }
 
   /**
@@ -378,6 +413,10 @@ export class WasmWorkerTransport {
     switch (m.type) {
       case "frame":
         if (m.bytes instanceof ArrayBuffer) this.applyFrame(m.bytes);
+        return;
+      case "taken":
+        this.inFlight = false;
+        if (this.held && !this.failure && !this.disposed) this.flushCommand();
         return;
       case "fatal":
         this.fail(new WasmWorkerError(m.kind ?? "crash", m.message ?? "sim world failed"));

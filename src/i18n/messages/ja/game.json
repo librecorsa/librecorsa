@@ -1167,6 +1167,8 @@
     "racingLineHeld": "レーシングラインはルームホストが管理しています",
     "webgpuFallback": "ウルトラ品質用の WebGPU を起動できませんでした。代わりに「高」を使用します。",
     "webgpuFirefox": "Firefox はウルトラ品質の WebGPU にまだ対応していません。代わりに「高」を使用します。",
+    "slowDevice": "この端末では、この台数の処理が追いつきません。グラフィックを下げると改善することがあります。",
+    "slowDeviceCustom": "この端末では、この台数の処理が追いつきません。台数を減らしてレースしてください。",
     "preparingLights": "新しい環境に合わせてライティングを更新中…",
     "preparingCar": "マシンを準備中…",
     "preparingGraphics": "グラフィック設定を適用中…",

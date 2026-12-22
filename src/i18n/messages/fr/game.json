@@ -1167,6 +1167,8 @@
     "racingLineHeld": "L’hôte a fixé la trajectoire idéale pour ce salon",
     "webgpuFallback": "Ultra n'a pas pu démarrer WebGPU ici : Élevée est utilisé pour l'instant",
     "webgpuFirefox": "Le WebGPU d'Ultra ne fonctionne pas encore sur Firefox : Élevée est utilisé",
+    "slowDevice": "Cet appareil ne suit pas avec autant de voitures. Baisser les graphismes peut aider.",
+    "slowDeviceCustom": "Cet appareil ne suit pas avec autant de voitures. Courez avec moins de voitures.",
     "preparingLights": "Préparation de l'éclairage pour les nouvelles conditions…",
     "preparingCar": "Préparation de la voiture…",
     "preparingGraphics": "Préparation des nouveaux graphismes…",

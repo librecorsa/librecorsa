@@ -1167,6 +1167,8 @@
     "racingLineHeld": "Racing line is controlled by the room host",
     "webgpuFallback": "WebGPU couldn't start for Ultra quality: using High instead",
     "webgpuFirefox": "WebGPU for Ultra quality isn't supported on Firefox yet: using High instead",
+    "slowDevice": "This device can't keep up with this many cars. Lower graphics can help.",
+    "slowDeviceCustom": "This device can't keep up with this many cars. Race with fewer cars.",
     "preparingLights": "Updating lighting for new conditions…",
     "preparingCar": "Preparing car…",
     "preparingGraphics": "Applying graphics settings…",
