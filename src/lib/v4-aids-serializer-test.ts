@@ -253,6 +253,15 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
   check("5. the differential's entry, mid and exit dials on a car with them", f1.diffEntry === 7 && f1.diffMid === 5 && f1.diffExit === 9, JSON.stringify(f1));
   const badDiff = JSON.parse(serializeLiveControlsJson({ ...st, ...dials, diffMid: NaN, hasCockpitDiff: true })) as Record<string, unknown>;
   check("5. a differential dial that is not finite is left out", !("diffMid" in badDiff) && badDiff.diffEntry === 7, JSON.stringify(badDiff));
+  // The migration and the motor's dials: only to a build that takes them (an older one refuses the whole call)
+  const motor = { ...st, brakeMigrationPct: 4, motorDeployKw: 50, regenKw: 200, driveModes: ["Hybrid", "Race"], driveMode: 1 } as LiveTunerState;
+  const fresh = (rev: number, t: LiveTunerState = motor) => JSON.parse(serializeLiveControlsJson(t, false, rev)) as Record<string, unknown>;
+  const sent = fresh(7);
+  check("5. brake migration, motor deployment, regeneration and drive mode on a build that takes them", sent.brakeMigrationPct === 4 && sent.motorDeployKw === 50 && sent.regenKw === 200 && sent.driveMode === 1, JSON.stringify(sent));
+  const older = fresh(6);
+  check("5. none of the four on an older build, every other dial as before", !["brakeMigrationPct", "motorDeployKw", "regenKw", "driveMode"].some((k) => k in older) && older.engineMap === 2 && older.ersMode === "BAL", JSON.stringify(older));
+  const bare = fresh(7, { ...motor, motorDeployKw: null, regenKw: null, driveModes: [], driveMode: 0 } as LiveTunerState);
+  check("5. a car without the motor's dials or drive modes sends none", !["motorDeployKw", "regenKw", "driveMode"].some((k) => k in bare) && bare.brakeMigrationPct === 4, JSON.stringify(bare));
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 aids serializer checks passed.`);

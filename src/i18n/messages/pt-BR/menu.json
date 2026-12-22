@@ -495,6 +495,15 @@
     "retry": "Tentar de novo",
     "lower": "Mudar para Baixa e recarregar"
   },
+  "physicsLost": {
+    "failedTitle": "A física parou de funcionar",
+    "failedBody": "A parte do jogo que move os carros não conseguiu iniciar ou parou. Recarregue a página para voltar a pilotar. Se continuar acontecendo, feche outras abas ou atualize seu navegador.",
+    "circuitTitle": "Não dá para pilotar nesta pista",
+    "circuitBody": "Ela não tem uma superfície por onde os carros possam andar. Escolha outra pista.",
+    "circuitAction": "Carregar outra pista",
+    "downloadTitle": "A pista não carregou",
+    "downloadBody": "Verifique sua conexão e recarregue a página."
+  },
   "install": {
     "button": "Instalar app",
     "appleTitle": "Adicionar à Tela de Início",

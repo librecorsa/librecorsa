@@ -867,5 +867,9 @@
   "career.ladderCarsToCome": "Line on a ladder series that cannot be raced in this version yet.",
   "career.seriesUnavailableBody": "Note in a series' details when it cannot be raced in this version.",
   "career.disciplineRegions": "On a discipline card: a series run in several regions, e.g. 'Club Cup or Coupé Cup (3 regions)'.",
-  "career.carMissingTitleSeries": "Career race week note title when the season's car is not in this build and has no name here yet. {series} is a championship name such as GT4 Cup."
+  "career.carMissingTitleSeries": "Career race week note title when the season's car is not in this build and has no name here yet. {series} is a championship name such as GT4 Cup.",
+  "physicsLost.failedBody": "Notice over the game when its physics engine could not start in this browser, or stopped. Physics = the simulation that drives the cars.",
+  "physicsLost.circuitTitle": "Notice: the circuit loaded has no road the cars can drive on (an imported circuit).",
+  "physicsLost.circuitAction": "Button: opens the game's default circuit instead.",
+  "physicsLost.downloadTitle": "Notice: the circuit's file could not be downloaded."
 }

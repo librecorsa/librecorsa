@@ -13,9 +13,8 @@
  * Setups go through the car's own setup sheet (`clampChassisToCarSheet`) before the wire, so a field the car has no
  * slider for (a V4 inerter on a kart) reaches the sim as 0.
  *
- * `?sim=` is read only from the `search` given: `v4` (choose), `sidecar`, `wasm-mt`, `wasm-st`. Anything else (the TS
- * sim's `worker` and `main`, or nothing) is not a V4 session: `parseV4SimOverride` returns null and the page keeps the
- * sim it had. Nothing is stored.
+ * `?sim=` is read only from the `search` given: `sidecar`, `wasm-mt` and `wasm-st` name how V4 runs. Anything else
+ * (`v4`, the TypeScript sim's `worker` and `main`, or nothing) lets the page choose. Nothing is stored.
  *
  * No DOM and no static three.js import: the track flux comes from the kit or a factory given, or is imported on
  * demand by `V4FrameCoordinator.create`.
@@ -34,22 +33,20 @@ import { createV4SimTransport, type FfbStatus, type SpawnPose, type V4SimTranspo
 import { V4FrameCoordinator, type TrackFluxFactory, type V4FrameTick } from "./render/v4-session-hook";
 import type { TrackFluxOptions } from "./render/webgpu/track-flux";
 
-/** A backend asked for by `?sim=`, `auto` to let the page choose, or null: not a V4 session */
-export type V4SimMode = SimBackend | "auto" | null;
+/** A backend asked for by `?sim=`, or `auto`: the page chooses */
+export type V4SimMode = SimBackend | "auto";
 
-const SIM_MODES: Readonly<Record<string, Exclude<V4SimMode, null>>> = {
+const SIM_MODES: Readonly<Record<string, V4SimMode>> = {
   v4: "auto",
   sidecar: "native-sidecar",
   "wasm-mt": "wasm-mt",
   "wasm-st": "wasm-st",
 };
 
-/** `?sim=` of a query string (`location.search`, with or without the `?`) as a V4 mode */
+/** `?sim=` of a query string (`location.search`, with or without the `?`) as a V4 mode: `auto` unless it names a backend */
 export function parseV4SimOverride(search?: string | null): V4SimMode {
-  if (!search) return null;
-  const value = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("sim");
-  if (value === null) return null;
-  return Object.prototype.hasOwnProperty.call(SIM_MODES, value) ? SIM_MODES[value] : null;
+  const value = new URLSearchParams(search ?? "").get("sim");
+  return value !== null && Object.prototype.hasOwnProperty.call(SIM_MODES, value) ? SIM_MODES[value] : "auto";
 }
 
 export interface V4DriveStartOptions {
@@ -84,7 +81,7 @@ export interface V4DriveStartResult {
   /** The backend's total grid cap (including the player), or null when unreported */
   gridCap: number | null;
   fallbackReason: string | undefined;
-  /** The mode `search` asked for (null: none) */
+  /** The mode `search` asked for */
   requested: V4SimMode;
 }
 
@@ -144,7 +141,7 @@ export class V4DriveController {
     this.car = opts.vehicle;
     const requested = parseV4SimOverride(opts.search);
     const env: SimBackendEnv = { ...opts.env };
-    if (requested !== null && requested !== "auto") env.override = requested;
+    if (requested !== "auto") env.override = requested;
     try {
       this.t = await createV4SimTransport({ ...opts.transportOptions, env });
       if (this.isDisposed) throw new Error("V4DriveController: disposed while starting");

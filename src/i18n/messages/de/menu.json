@@ -495,6 +495,15 @@
     "retry": "Erneut versuchen",
     "lower": "Auf Niedrig stellen und neu laden"
   },
+  "physicsLost": {
+    "failedTitle": "Die Physik funktioniert nicht mehr",
+    "failedBody": "Der Teil des Spiels, der die Autos fährt, konnte nicht starten oder wurde beendet. Lade die Seite neu, um weiterzufahren. Falls das öfter passiert, schließe andere Tabs oder aktualisiere deinen Browser.",
+    "circuitTitle": "Diese Strecke ist nicht befahrbar",
+    "circuitBody": "Sie hat keine Fahrbahn, auf der die Autos fahren können. Wähle eine andere Strecke.",
+    "circuitAction": "Andere Strecke laden",
+    "downloadTitle": "Die Strecke wurde nicht geladen",
+    "downloadBody": "Prüfe deine Verbindung und lade die Seite neu."
+  },
   "install": {
     "button": "App installieren",
     "appleTitle": "Zum Home-Bildschirm",

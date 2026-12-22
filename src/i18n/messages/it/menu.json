@@ -495,6 +495,15 @@
     "retry": "Riprova",
     "lower": "Passa a Bassa e ricarica"
   },
+  "physicsLost": {
+    "failedTitle": "La fisica ha smesso di funzionare",
+    "failedBody": "La parte del gioco che muove le auto non si è avviata o si è fermata. Ricarica la pagina per tornare a guidare. Se succede ancora, chiudi altre schede o aggiorna il browser.",
+    "circuitTitle": "Su questo circuito non si può guidare",
+    "circuitBody": "Non ha una superficie su cui le auto possano correre. Scegli un altro circuito.",
+    "circuitAction": "Carica un altro circuito",
+    "downloadTitle": "Il circuito non si è caricato",
+    "downloadBody": "Controlla la connessione, poi ricarica la pagina."
+  },
   "install": {
     "button": "Installa app",
     "appleTitle": "Aggiungi alla schermata Home",

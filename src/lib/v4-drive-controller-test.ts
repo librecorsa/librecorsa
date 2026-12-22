@@ -60,8 +60,9 @@ import { detectWasmCapabilities, type SimWasmModule, type WasmCapabilities, type
 import { createWasmWorkerCore, type WorkerPortLike } from "./sim/transport/wasm-sim-worker";
 import type { WorkerLike } from "./sim/transport/wasm-worker-transport";
 import type { TrackFluxFactory } from "./render/v4-session-hook";
+import { v4FieldRequested, v4PhysicsRequested } from "./sim/v4-realism";
 import { parseV4SimOverride, V4DriveController, type V4DriveStartOptions } from "./v4-drive-controller";
-import { DEFAULT_BASE_TRACK_TEMP_C, PRESS_HOLD_MS, inputFlagsOf, serializeCarConfigJson, steerOf, V4PlaySession, v4SimRequested, yawOfQuaternion, type V4WebGPUKit } from "./v4-session-adapter";
+import { DEFAULT_BASE_TRACK_TEMP_C, PRESS_HOLD_MS, inputFlagsOf, serializeCarConfigJson, steerOf, V4PlaySession, yawOfQuaternion, type V4WebGPUKit } from "./v4-session-adapter";
 import { carConfigToJson, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
 import { garageTables, serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
@@ -565,7 +566,7 @@ async function main(): Promise<void> {
     }
   });
 
-  await run("1. ?sim= parses to a V4 mode; anything else is not a V4 session", async () => {
+  await run("1. ?sim= parses to a V4 mode; anything else lets the page choose", async () => {
     const cases: [string | null | undefined, ReturnType<typeof parseV4SimOverride>][] = [
       ["?sim=v4", "auto"],
       ["sim=v4", "auto"],
@@ -573,16 +574,16 @@ async function main(): Promise<void> {
       ["?sim=wasm-mt", "wasm-mt"],
       ["?sim=wasm-st", "wasm-st"],
       ["?track=valencia&sim=wasm-st&car=lc26", "wasm-st"],
-      ["?sim=worker", null],
-      ["?sim=main", null],
-      ["?sim=", null],
-      ["?sim=V4", null],
-      ["?sim=constructor", null],
-      ["?sim=toString", null],
-      ["?track=valencia", null],
-      ["", null],
-      [null, null],
-      [undefined, null],
+      ["?sim=worker", "auto"],
+      ["?sim=main", "auto"],
+      ["?sim=", "auto"],
+      ["?sim=V4", "auto"],
+      ["?sim=constructor", "auto"],
+      ["?sim=toString", "auto"],
+      ["?track=valencia", "auto"],
+      ["", "auto"],
+      [null, "auto"],
+      [undefined, "auto"],
     ];
     const wrong = cases.filter(([q, want]) => parseV4SimOverride(q) !== want);
     check(`1. ${cases.length} query strings`, wrong.length === 0, wrong.map(([q]) => `${q} -> ${parseV4SimOverride(q)}`).join("; "));
@@ -745,7 +746,7 @@ async function main(): Promise<void> {
     const plain = new V4DriveController();
     try {
       const res = await plain.start(startOpts(w2, { env: { location: WEB, capabilities: MT_CAPS } }));
-      check("3. off lc-desktop, no ?sim=: wasm-mt", res.backend === "wasm-mt" && res.requested === null && res.fallbackReason === undefined);
+      check("3. off lc-desktop, no ?sim=: wasm-mt", res.backend === "wasm-mt" && res.requested === "auto" && res.fallbackReason === undefined);
     } finally {
       await plain.dispose();
       w2.end();
@@ -812,8 +813,8 @@ async function main(): Promise<void> {
     const modes = /const SIM_MODES[^{]*\{([^}]*)\}/.exec(ctl);
     const keys = modes ? [...modes[1].matchAll(/^\s*"?([\w-]+)"?\s*:/gm)].map((m) => m[1]).sort() : [];
     check("6a. drive-session's list = SIM_MODES' keys", listed.length === 4 && listed.join() === keys.join(), `${listed.join()} | ${keys.join()}`);
-    check("6a. each one asks for V4", listed.every((k) => v4SimRequested(`?sim=${k}`) && v4SimRequested(`sim=${k}&lap=1`)));
-    check("6a. the TS sim's values and nothing don't", ![null, undefined, "", "?", "?sim=", "?sim=worker", "?sim=main", "?sim=V4", "?sim=wasm", "?simulator=v4", "?sim=toString", "?sim=__proto__"].some((s) => v4SimRequested(s)));
+    const addresses = [null, undefined, "", "?", "?sim=", "?sim=worker", "?sim=main", "?sim=ts", "?v4field=0", ...listed.map((k) => `?sim=${k}`)];
+    check("6a. V4 is the physics and drives the AI field whatever the address says", addresses.every((s) => v4PhysicsRequested(s) && v4FieldRequested(s)));
     check("6a. the module is imported on demand only (no static import of it or of the controller)", !/^import\s(?!type\b)[^;]*v4-session-adapter/m.test(session) && !/^import\s(?!type\b)[^;]*v4-drive-controller/m.test(session) && /await import\("@\/lib\/v4-session-adapter"\)|import\("@\/lib\/v4-session-adapter"\)/.test(session));
     check("6a. the default /play starts nothing and stores nothing: the adapter is behind the gate, no storage in the adapter", /if \(v4Requested\)/.test(session) && !/localStorage|sessionStorage|STORAGE_KEYS/.test(readFileSync(path.join(here, "v4-session-adapter.ts"), "utf8")));
     // Where the page puts the TS car somewhere else off line, V4's car goes there too: a run starting over (a reset, the
@@ -900,13 +901,18 @@ async function main(): Promise<void> {
       trackLine: () => ({ samples: [], totalLengthM: 4000 }),
     };
 
-    const none = await V4PlaySession.start({ ...base, search: "?lap=1", startOptions: startOpts(w) });
-    check("6c. no ?sim=: null, no socket, no HUD", none === null && FakeSocket.all.length === sockets && huds.length === 0 && spy.calls.length === 0);
+    // (V4 is the physics on every page: its address picks no other)
+    const plain = await V4PlaySession.start({ ...base, search: "?lap=1", startOptions: startOpts(w) });
+    check("6c. no ?sim=: V4 starts, with its HUD", plain !== null && plain.backend === "native-sidecar" && FakeSocket.all.length === sockets + 1 && huds.length === 1 && huds[0] !== null, String(plain?.backend));
+    await plain?.dispose();
+    huds.length = 0;
+    spy.calls.length = 0;
+    const before = FakeSocket.all.length;
 
     const v4 = await V4PlaySession.start({ ...base, startOptions: startOpts(w) });
     try {
       const sock = lastSocket();
-      check("6c. started on the sidecar, the HUD runtime handed over", v4 !== null && v4.backend === "native-sidecar" && FakeSocket.all.length === sockets + 1 && huds.length === 1 && huds[0] !== null && huds[0] === v4?.controller.sabHud);
+      check("6c. started on the sidecar, the HUD runtime handed over", v4 !== null && v4.backend === "native-sidecar" && FakeSocket.all.length === before + 1 && huds.length === 1 && huds[0] !== null && huds[0] === v4?.controller.sabHud);
       check("6c. the renderer and the kit went on: the track flux made on the WebGPU path", v4?.controller.coordinator?.trackFlux?.webgpu === true);
       if (!v4) return;
       const pos = { x: 0, y: 0, z: 0, set(a: number, b: number, c: number) { this.x = a; this.y = b; this.z = c; } };

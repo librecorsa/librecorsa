@@ -1,24 +1,29 @@
 /**
- * The realism under V4: always full. With V4 as the physics (`?sim=v4`, `sidecar`, `wasm-mt`, `wasm-st`) the session's
- * realism setting softens nothing (tyre wear, tyre heat and grip, fuel, wet severity): the only easing is the driver's
- * aids. The game's own physics, without `?sim=`, keeps the player's choice.
+ * V4 is the game's physics, on every page: every car a player sees is driven, timed and judged by it, the AI field too.
+ * Everything that asks which physics runs asks `v4PhysicsRequested` and `v4FieldRequested` here. No setting, address or
+ * fallback puts a player on the TypeScript sim, which only keeps the books underneath (drive-session.ts).
+ *
+ * The realism under V4 is always full: the session's realism setting softens nothing (tyre wear, tyre heat and grip,
+ * fuel, wet severity), the only easing is the driver's aids.
  *
  * No DOM, no three.js.
  */
 import type { SimRealism } from "./sim-realism";
 
-/** `?sim=` values that make V4 the physics (drive-session.ts starts V4 for these) */
+/**
+ * `?sim=` values that pick how V4 runs (v4-drive-controller.ts): the best this page can (`v4`, the same as none), the
+ * desktop app's own process, the threaded build or the single-threaded one
+ */
 export const V4_SIM_MODES: readonly string[] = ["v4", "sidecar", "wasm-mt", "wasm-st"];
 
-/** The page asks for V4 as the physics (`search`: `location.search`) */
-export function v4PhysicsRequested(search: string | null | undefined): boolean {
-  if (!search) return false;
-  return V4_SIM_MODES.includes(new URLSearchParams(search).get("sim") ?? "");
+/** V4 is the physics: on every page, whatever its address (`search`: `location.search`) says */
+export function v4PhysicsRequested(_search?: string | null): boolean {
+  return true;
 }
 
-/** A race whose AI cars V4 drives (`?sim=v4&v4field=1`, drive-session.ts `takeAiField`) */
-export function v4FieldRequested(search: string | null | undefined): boolean {
-  return v4PhysicsRequested(search) && new URLSearchParams(search ?? "").has("v4field");
+/** V4 drives a race's AI cars (drive-session.ts `takeAiField`): in every race */
+export function v4FieldRequested(search?: string | null): boolean {
+  return v4PhysicsRequested(search);
 }
 
 /**

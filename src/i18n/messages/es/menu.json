@@ -495,6 +495,15 @@
     "retry": "Reintentar",
     "lower": "Cambiar a Baja y recargar"
   },
+  "physicsLost": {
+    "failedTitle": "La física dejó de funcionar",
+    "failedBody": "La parte del juego que mueve los autos no pudo iniciarse o se detuvo. Recarga la página para volver a conducir. Si sigue ocurriendo, cierra otras pestañas o actualiza tu navegador.",
+    "circuitTitle": "No se puede conducir en este circuito",
+    "circuitBody": "No tiene una superficie por la que puedan circular los autos. Elige otro circuito.",
+    "circuitAction": "Cargar otro circuito",
+    "downloadTitle": "El circuito no se cargó",
+    "downloadBody": "Revisa tu conexión y recarga la página."
+  },
   "install": {
     "button": "Instalar app",
     "appleTitle": "Añadir a pantalla de inicio",
