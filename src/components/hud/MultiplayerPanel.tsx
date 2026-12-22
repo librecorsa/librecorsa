@@ -554,7 +554,20 @@ function LobbySettingsCards({
     // AI drivers: a private room's, run on the host's device (fewer on a phone or tablet)
     // (a private room without them says why, to the host who had them and to the guests)
     isPrivate && !ROOM_AI_ENABLED
-      ? { id: "aiDrivers", label: tx("aiDrivers"), read: tx("aiDriversOff"), hint: tx("aiDriversOffHint") }
+      ? {
+          id: "aiDrivers",
+          label: tx("aiDrivers"),
+          // The read-out shows no hints (`SettingsCard`): the reason goes with the value there
+          read: (
+            <>
+              {tx("aiDriversOff")}
+              <span className="w-full text-lc-ui-sm font-normal text-lc-slate">{tx("aiDriversOffHint")}</span>
+            </>
+          ),
+          // The host's row keeps the reason as its hint
+          edit: <ReadValue>{tx("aiDriversOff")}</ReadValue>,
+          hint: tx("aiDriversOffHint"),
+        }
       : null,
     isPrivate && ROOM_AI_ENABLED
       ? {
