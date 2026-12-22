@@ -11,11 +11,9 @@
  * every wheel was (a car that is gone, not one that ran wide over an edge).
  */
 import { writeFileSync, readFileSync } from 'node:fs';
-import * as THREE from 'three';
-import { createGroundHit } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { POSE_FLAG } from '../../src/lib/sim/transport/abi';
 import type { VehicleModelId } from '../../src/types/f1';
-import { loadCircuit, startOf, STEP_S, V4Car } from './lib/v4-headless';
+import { loadCircuit, startOf, STEP_S, v4Revision, V4Car, wheelFootprint, wheelsOffRoad } from './lib/v4-headless';
 
 const argv = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -28,12 +26,11 @@ const CARS = (opt('cars')?.split(',') ?? ['liana', 'amg-gt3', 'lc-lmdh', 'lc26',
 const SECONDS = Number(opt('seconds') ?? 5);
 const SPEED_SHARE = Number(opt('speed') ?? 1);
 const JSON_OUT = opt('json');
-const ASPHALT = new Set(['road', 'kerb']);
 const BATCH = 8;
 
 async function main(): Promise<void> {
+  console.log(`V4 physics revision ${await v4Revision()}`);
   const rows: object[] = [];
-  const hit = createGroundHit();
   let bad = 0;
   const FROM = opt('from');
   const again = FROM
@@ -51,11 +48,7 @@ async function main(): Promise<void> {
       try {
         const { car: ts, start } = startOf(c, vehicle, true);
         const speed = start.speedMs * SPEED_SHARE;
-        // The TS car's own wheel places, the footprint the start was checked with
-        const wheels = ts.wheels.map((w) => {
-          const rel = new THREE.Vector3(w.worldPos.x, w.worldPos.y, w.worldPos.z).sub(ts.worldPosition).applyQuaternion(new THREE.Quaternion().copy(ts.worldQuaternion).invert());
-          return rel;
-        });
+        const wheels = wheelFootprint(ts);
         const line = ts.racingLineId ?? 'f1';
         const car = await V4Car.create(vehicle, c, { ...start, speedMs: speed }, { driver: { skill: 1, aggression: 0.5 }, line });
         let offAtS: number | null = null;
@@ -66,21 +59,12 @@ async function main(): Promise<void> {
         let minKmh = Infinity;
         let maxBrake = 0;
         let t = 0;
-        const q = new THREE.Quaternion();
-        const at = new THREE.Vector3();
         let offSurface = '';
         for (let k = 0; t < SECONDS; k++) {
           const p = car.step(BATCH);
           t += BATCH * STEP_S;
-          q.set(p.qx, p.qy, p.qz, p.qw);
-          let off = 0;
-          for (const rel of wheels) {
-            at.copy(rel).applyQuaternion(q).add(new THREE.Vector3(p.x, p.y, p.z));
-            if (!c.ground.query(at.x, at.z, p.y + 1.5, hit) || !ASPHALT.has(hit.surface)) {
-              off++;
-              offSurface = hit.surface ?? 'none';
-            }
-          }
+          const { off, surface } = wheelsOffRoad(c, wheels, p);
+          if (off > 0) offSurface = surface;
           if (off > offMaxM) offMaxM = off;
           if (off > 0) offS += BATCH * STEP_S;
           if (off === wheels.length) allOffS += BATCH * STEP_S;

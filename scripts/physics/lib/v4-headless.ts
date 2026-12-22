@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { VEHICLE_MODELS } from '../../../src/lib/cars/vehicle-models';
-import type { TrackColliderQuery } from '../../../src/lib/sim/f12026-car/TrackColliderQuery';
+import { createGroundHit, type TrackColliderQuery } from '../../../src/lib/sim/f12026-car/TrackColliderQuery';
 import type { SimulatorCar } from '../../../src/lib/sim/simulator-car';
 import { trackColliders } from '../../../src/lib/sim/track-colliders';
 import { encodeTrackCollider, encodeTrackWalls } from '../../../src/lib/sim/transport/track-codec';
@@ -70,6 +70,8 @@ export interface Circuit {
   lctg: Uint8Array;
   lctw: Uint8Array;
   aiJson: string;
+  /** Makes this the loaded circuit again: the track data is global, and a later `loadCircuit` takes it */
+  activate(): void;
 }
 
 /** A circuit's data and colliders, or null where this copy doesn't have its files */
@@ -92,6 +94,7 @@ export function loadCircuit(id: string): Circuit | null {
     lctg: encodeTrackCollider(ground.toBuffers()),
     lctw: encodeTrackWalls(walls.toBuffers()),
     aiJson: aiTrackJson(track),
+    activate: () => setActiveTrack(id, raw),
   };
 }
 
@@ -107,6 +110,7 @@ export interface StartPoint {
 
 /** The TS car as the page holds it at a start: what V4's car is spawned at (v4-session-adapter.ts) */
 export function startOf(c: Circuit, vehicle: VehicleModelId, flying: boolean): { car: SimulatorCar; start: StartPoint } {
+  c.activate();
   const car = VEHICLE_MODELS[vehicle].createSim(c.track, c.root);
   car.resetToStartGrid(flying);
   const f = new THREE.Vector3(0, 0, 1).applyQuaternion(car.worldQuaternion);
@@ -115,6 +119,35 @@ export function startOf(c: Circuit, vehicle: VehicleModelId, flying: boolean): {
     car,
     start: { x: p.x, y: p.y, z: p.z, yawRad: Math.atan2(f.x, f.z), speedMs: car.vxMs, s: car.sMeters },
   };
+}
+
+/** The revision of the V4 build loaded (`v4_physics_revision`) */
+export async function v4Revision(): Promise<number> {
+  return ((await loadGlue()) as unknown as { v4_physics_revision(): number }).v4_physics_revision();
+}
+
+/** The TS car's wheels in its own frame: the footprint a start is checked with */
+export function wheelFootprint(car: SimulatorCar): THREE.Vector3[] {
+  const back = new THREE.Quaternion().copy(car.worldQuaternion).invert();
+  return car.wheels.map((w) => new THREE.Vector3(w.worldPos.x, w.worldPos.y, w.worldPos.z).sub(car.worldPosition).applyQuaternion(back));
+}
+
+const footHit = createGroundHit();
+const footAt = new THREE.Vector3();
+const footQ = new THREE.Quaternion();
+/** How many wheels of a car at `p` are off the road and kerbs, and the surface under the last such one */
+export function wheelsOffRoad(c: Circuit, wheels: readonly THREE.Vector3[], p: Pose): { off: number; surface: string } {
+  footQ.set(p.qx, p.qy, p.qz, p.qw);
+  let off = 0;
+  let surface = '';
+  for (const rel of wheels) {
+    footAt.copy(rel).applyQuaternion(footQ);
+    if (!c.ground.query(footAt.x + p.x, footAt.z + p.z, p.y + 1.5, footHit) || (footHit.surface !== 'road' && footHit.surface !== 'kerb')) {
+      off++;
+      surface = footHit.surface ?? 'none';
+    }
+  }
+  return { off, surface };
 }
 
 export interface Pose {
@@ -156,6 +189,7 @@ export class V4Car {
    * circuit's line at that skill; else raw pedals (`step`)
    */
   static async create(vehicle: VehicleModelId, circuit: Circuit | null, start: Omit<StartPoint, 's'>, opts: { driver?: { skill: number; aggression: number }; line?: 'f1' | 'road' | string; fuelKg?: number; walls?: Uint8Array; damage?: 'off' | 'full' } = {}): Promise<V4Car> {
+    circuit?.activate();
     const { WasmSimWorld } = await loadGlue();
     const world = new WasmSimWorld();
     const code = vehicleCodeOf(vehicle);
