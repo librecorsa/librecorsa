@@ -101,13 +101,14 @@ function kept(raw: Raw): MeasuredFleet {
   };
 }
 
-/** The measured rows of the cars `ids`, among the rows kept of every other car */
+/** The measured rows of the cars `ids` (a new car's put in by its id), among the rows kept of every other car */
 function merged(now: MeasuredFleet, ids: string[]): MeasuredFleet {
   const was = JSON.parse(fs.readFileSync(path.join(root, WINDOWS_FILE), "utf8")) as MeasuredFleet;
   if (was.physicsRevision !== now.physicsRevision) {
     throw new Error(`the other cars were measured on V4 revision ${was.physicsRevision}, these on ${now.physicsRevision}: measure every car`);
   }
-  return { ...was, cars: was.cars.map((c) => (ids.includes(c.id) ? now.cars.find((n) => n.id === c.id)! : c)) };
+  const cars = [...was.cars.filter((c) => !ids.includes(c.id)), ...now.cars.filter((c) => ids.includes(c.id))];
+  return { ...was, cars: cars.sort((a, b) => (a.id < b.id ? -1 : 1)) };
 }
 
 const rawFile = opt("raw");
