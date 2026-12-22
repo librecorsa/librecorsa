@@ -44,14 +44,6 @@
     "assistedHint": "Ditahan di grid sampai lampu padam",
     "manualHint": "Tahan kopling dan RPM, lepas saat lampu padam (penalti jump start +5 s / +10 s)"
   },
-  "realism": {
-    "casual": "Kasual",
-    "casualDetail": "Tanpa keausan ban, suhu ban lebih toleran, hujan lebih ringan",
-    "standard": "Standar",
-    "standardDetail": "Keausan ban aktif, suhu ban lebih ringan, sebagian besar efek hujan aktif",
-    "full": "Penuh",
-    "fullDetail": "Model ban dan cuaca basah lengkap, ban dan rem dingin saat keluar garasi"
-  },
   "raceRules": {
     "auto": "Otomatis",
     "openWheel": "Open-wheel",

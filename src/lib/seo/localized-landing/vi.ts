@@ -34,9 +34,9 @@ const landing: LocalizedLanding = {
   contentTitle: "Đa dạng xe đua và đường đua",
   contentBody:
     "Khám phá hơn 25 đường đua và cung đua leo đồi cùng các dòng xe bánh hở kiểu công thức, GT3, nguyên mẫu (prototype), xe cổ điển và xe đường phố. LibreCorsa là dự án độc lập, không liên kết với Formula 1, FIA hay bất kỳ hãng xe và đội đua nào.",
-  officialTitle: "Trang web chính thức và cảnh báo trang giả mạo",
+  officialTitle: "Trang web chính thức và trang không chính thức",
   officialBody:
-    "librecorsa.org là trang web chính thức duy nhất của LibreCorsa. Hãy tránh xa các trang nhái không chính thức có chèn quảng cáo hoặc cửa sổ bật lên như librecorsa.com, librecorsa.shop, librecorsa.games và librecorsaplay.com.",
+    "librecorsa.org là trang web chính thức duy nhất của LibreCorsa. librecorsa.com, librecorsa.shop, librecorsa.games và librecorsaplay.com không phải trang chính thức và không do tôi vận hành. Một số trang dùng tên này có quảng cáo: nếu một trang hiện cảnh báo hoặc yêu cầu tải xuống, hãy đóng lại và truy cập thẳng librecorsa.org.",
   faqTitle: "Câu hỏi thường gặp",
   faqs: [
     {
@@ -53,7 +53,7 @@ const landing: LocalizedLanding = {
     },
     {
       q: "librecorsa.com hoặc librecorsa.games có phải trang chính thức không?",
-      a: "Không. Tên miền chính thức duy nhất là librecorsa.org. Các trang như librecorsa.com, librecorsa.shop, librecorsa.games và librecorsaplay.com đều là trang giả mạo không chính thức chứa quảng cáo và cửa sổ bật lên. Vui lòng chỉ tải ứng dụng máy tính và Android từ trang chính thức.",
+      a: "Không. Tên miền chính thức duy nhất là librecorsa.org. librecorsa.com, librecorsa.shop, librecorsa.games và librecorsaplay.com không phải trang chính thức và không do tôi vận hành. Vui lòng chỉ tải ứng dụng máy tính và Android từ trang chính thức.",
     },
   ],
   linksTitle: "Liên kết hữu ích",

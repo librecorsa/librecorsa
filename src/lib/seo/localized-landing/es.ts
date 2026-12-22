@@ -34,9 +34,9 @@ const landing: LocalizedLanding = {
   contentTitle: "Autos, circuitos y licencias",
   contentBody:
     "LibreCorsa reúne monoplazas de estilo F1, autos GT3, prototipos de resistencia, clásicos históricos y autos de calle en circuitos permanentes y subidas de montaña de todo el mundo. El código del motor se publica bajo licencia GNU AGPL v3.0 en GitHub, mientras que cada auto y circuito conserva sus propios créditos y licencias de sus creadores en la comunidad. Es un proyecto independiente y no tiene afiliación con la Formula 1, la FIA ni ningún fabricante o equipo.",
-  officialTitle: "Sitio oficial y advertencia sobre copias",
+  officialTitle: "Sitio oficial y sitios no oficiales",
   officialBody:
-    "librecorsa.org es el ÚNICO sitio oficial de LibreCorsa: sin anuncios, sin ventanas emergentes y sin instaladores sospechosos en el navegador. Ten cuidado con sitios no oficiales llenos de publicidad o ventanas emergentes que usan el nombre sin permiso, como librecorsa.com, librecorsa.shop, librecorsa.games o librecorsaplay.com. Si ves alertas falsas o descargas en esas páginas, ciérralas y entra siempre directamente a librecorsa.org.",
+    "librecorsa.org es el ÚNICO sitio oficial de LibreCorsa: sin anuncios, sin ventanas emergentes y sin instaladores sospechosos: se juega en el navegador. librecorsa.com, librecorsa.shop, librecorsa.games y librecorsaplay.com no son oficiales y no los gestiono yo. Algunas webs que usan el nombre tienen publicidad: si una página te muestra una alerta o una descarga, ciérrala y entra directamente a librecorsa.org.",
   faqTitle: "Preguntas frecuentes",
   faqs: [
     {

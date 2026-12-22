@@ -34,6 +34,7 @@ import {
   revisionOnBoard,
   type LapRecording,
 } from '../../src/lib/sim/lap-types';
+import { setLc26OnRigidBody } from '../../src/lib/cars/lc26-engine';
 import { CIRCUIT_BOARD_RESETS, type CircuitBoardReset } from '../../src/lib/circuit-board-resets';
 import { VEHICLE_MODEL_IDS, type VehicleModelId } from '../../src/types/f1';
 import { readFileSync } from 'node:fs';
@@ -124,8 +125,8 @@ check('a moment on assists makes it an assisted lap', real.conditions?.assists =
 check('a moment on Casual makes it a Casual lap', real.conditions?.realism === 'casual', real.conditions?.realism);
 check('board class', real.conditions !== undefined && lapBoardClass(real.conditions) === `p${CURRENT}-assisted-casual-dry`);
 {
-  // The LC26 ships on the rigid-body engine, with a board of its own; on its older engine (a choice kept in the
-  // browser) its laps go on the board they always went on
+  // The LC26 runs on the rigid-body engine, with a board of its own. Its older engine is for scripts only: no address,
+  // and no choice an older version saved in the browser, puts a player on it
   const g = globalThis as { window?: unknown; localStorage?: unknown };
   const kept = new Map<string, string>();
   const inBrowser = (search: string, stored?: string) => {
@@ -147,6 +148,15 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
       delete RESETS.restarted_circuit;
     }
   };
+  /** On the LC26's older engine, as a script that compares the two asks for it */
+  const onOlderEngine = <T,>(read: () => T): T => {
+    setLc26OnRigidBody(false);
+    try {
+      return read();
+    } finally {
+      setLc26OnRigidBody(true);
+    }
+  };
   const shipped = lapPhysicsVersion('lc26', TRACK);
   const fresh = inBrowser('');
   const older = inBrowser('', 'classic');
@@ -158,9 +168,9 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
     `p${shipped}`
   );
   check(
-    'on its older engine its laps keep the board they had: asked for in the address, kept for the browser, and undone the same way',
-    older.lc26 === PHYSICS_VERSION && asked.lc26 === PHYSICS_VERSION && asked.kept === 'classic' && back.lc26 === shipped && back.kept === 'rigid',
-    `p${older.lc26} / p${back.lc26}`
+    'no address and no saved choice puts a player on its older engine: the same board every way',
+    older.lc26 === shipped && asked.lc26 === shipped && asked.kept === undefined && back.lc26 === shipped,
+    `p${older.lc26} / p${asked.lc26} / p${back.lc26}`
   );
   check('the other cars keep one board whichever engine the LC26 is on', fresh.others === PHYSICS_VERSION && older.others === PHYSICS_VERSION && carPhysicsVersion() === PHYSICS_VERSION);
 
@@ -187,14 +197,7 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
       boardPhysicsVersion(9, 'lc26') === 539 && boardPhysicsVersion(9, 'amg-gt3') === 9 && PHYSICS_VERSION === 10 && shipped === 540,
     `p${boardPhysicsVersion(v1.physics, 'lc26')} / p${boardPhysicsVersion(8, 'lc26')} / p${boardPhysicsVersion(9, 'lc26')} / p${shipped}`
   );
-  const classicV1 = (() => {
-    g.window = { location: { search: '' } };
-    g.localStorage = { getItem: (k: string) => (k === 'librecorsa.lc26Engine' ? 'classic' : null), setItem: () => {} };
-    const out = boardPhysicsVersion(v1.physics, 'lc26');
-    delete g.window;
-    delete g.localStorage;
-    return out;
-  })();
+  const classicV1 = onOlderEngine(() => boardPhysicsVersion(v1.physics, 'lc26'));
   check('versions: the LC26 on its older engine reads its V1 laps on revision 7', classicV1 === 7, `p${classicV1}`);
   check(
     'versions: a lap\'s revision finds its board, on either LC26 engine',
@@ -256,7 +259,8 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
       circuitRevision(TRACK) === 1 && lapPhysicsVersion('amg-gt3', TRACK) === 1010 && lapPhysicsVersion('lc26', TRACK) === 1540 && currentBoardBase(TRACK) === 1010,
       `p${lapPhysicsVersion('amg-gt3', TRACK)} / p${lapPhysicsVersion('lc26', TRACK)}`
     );
-    check('circuits: on the LC26\'s older engine too', older.restarted === 1010 && fresh.restarted === 1540, `p${older.restarted} / p${fresh.restarted}`);
+    const olderRestarted = onOlderEngine(inRestart);
+    check('circuits: on the LC26\'s older engine too', olderRestarted === 1010 && fresh.restarted === 1540 && older.restarted === 1540, `p${olderRestarted} / p${fresh.restarted}`);
     check('circuits: the other circuits keep their boards', lapPhysicsVersion('amg-gt3', 'spielberg') === 10 && lapPhysicsVersion('lc26', 'spielberg') === 540 && circuitRevision('spielberg') === 0);
     const choices = boardChoices(TRACK);
     check(

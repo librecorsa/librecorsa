@@ -44,14 +44,6 @@
     "assistedHint": "Maintenu sur la grille jusqu’à l’extinction des feux",
     "manualHint": "Maintenez l’embrayage et le régime, relâchez à l’extinction des feux (pénalité de faux départ +5 s / +10 s)"
   },
-  "realism": {
-    "casual": "Décontracté",
-    "casualDetail": "Pas d’usure des pneus, températures des pneus indulgentes, pluie plus douce",
-    "standard": "Standard",
-    "standardDetail": "Usure des pneus activée, températures des pneus adoucies, pluie quasi complète",
-    "full": "Complet",
-    "fullDetail": "Modèle complet des pneus et de la pluie, pneus et freins froids à la sortie du garage"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Monoplace",

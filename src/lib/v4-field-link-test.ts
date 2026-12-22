@@ -511,6 +511,46 @@ async function main(): Promise<void> {
     old.link.dispose();
   }
 
+  // 13. The player's car in the hands of V4's driver (the Autopilot key, the cool-down), and back
+  {
+    const has = new Set([...ALL, "disable_ai_driver", "set_ai_driver_json"]);
+    const { calls, link, view, commands } = rig(has);
+    const cap = () => new FieldCommandView(view.view).get(FieldCommand.f.cap_ms, 0);
+    const auto = { vehicle: "amg-gt3" as const, line: "gt3" as const, coolDownCapMs: null };
+    link.drivePlayer(null, 1);
+    await settle();
+    check("13. the player drives: V4 is asked nothing", calls.length === 0 && commands() === 0, calls.join());
+    link.drivePlayer(auto, 1);
+    link.drivePlayer(auto, 1);
+    for (let k = 0; k < 4; k++) await settle();
+    check("13. the autopilot: the AI track once, the car's own line, its driver on car 0", calls.join() === "load_ai_track_json(1),load_ai_line(1),load_pit_lane_json(1),load_ai_line(2),enable_ai_driver(0)" && link.drivesPlayer(1), calls.join());
+    link.drivePlayer(auto, 1);
+    await settle();
+    check("13. nothing sent twice, no pace cap", calls.length === 5 && Number.isNaN(cap()), `${calls.join()} ${cap()}`);
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    await settle();
+    check("13. the cool-down: a slower pace, capped", calls.at(-1) === "set_ai_driver_json(0)" && calls.length === 6 && cap() === 45, `${calls.join()} ${cap()}`);
+    check("13. a car spawned since has no driver yet", !link.drivesPlayer(2));
+    link.drivePlayer(auto, 2);
+    for (let k = 0; k < 3; k++) await settle();
+    check("13. ... and gets it", calls.slice(6).join() === "load_ai_line(2),enable_ai_driver(0)" && link.drivesPlayer(2), calls.join());
+    link.drivePlayer(null, 2);
+    await settle();
+    link.drivePlayer(null, 2);
+    await settle();
+    check("13. handed back once", calls.slice(8).join() === "disable_ai_driver(0)" && !link.drivesPlayer(2), calls.join());
+    link.dispose();
+
+    const refused = rig(has, new Set(["enable_ai_driver"]));
+    for (let k = 0; k < 6; k++) {
+      refused.link.drivePlayer(auto, 1);
+      await settle();
+    }
+    check("13b. refused: asked once, not every frame", refused.calls.filter((c) => c.startsWith("enable_ai_driver")).length === 1 && !refused.link.drivesPlayer(1), refused.calls.join());
+    refused.link.dispose();
+  }
+
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);
   process.exit(failures ? 1 : 0);
 }

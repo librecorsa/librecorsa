@@ -218,9 +218,6 @@
       "label": "Aiuto freno",
       "hint": "Modula il freno al bloccaggio (tastiera, ABS off)"
     },
-    "realism": {
-      "label": "Realismo della simulazione"
-    },
     "launch": {
       "label": "Avvio"
     },

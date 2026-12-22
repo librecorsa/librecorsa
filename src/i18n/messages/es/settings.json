@@ -218,9 +218,6 @@
       "label": "Ayuda de freno",
       "hint": "Modula el freno al bloquear (teclado, ABS desactivado)"
     },
-    "realism": {
-      "label": "Realismo de la simulación"
-    },
     "launch": {
       "label": "Arranque"
     },

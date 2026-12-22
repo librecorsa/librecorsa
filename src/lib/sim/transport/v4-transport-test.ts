@@ -854,9 +854,9 @@ async function main(): Promise<void> {
     check("0 = lc26, 1 = amg-gt3, as builtin.rs", VEHICLE_CODE_LC26 === rustCode("VEHICLE_CODE_LC26") && VEHICLE_CODE_AMG_GT3 === rustCode("VEHICLE_CODE_AMG_GT3") && vehicleCodeOf("lc26") === 0 && vehicleCodeOf("amg-gt3") === 1);
     check("builtin.rs names the same model ids", /vehicle_code: VEHICLE_CODE_LC26,\s*model_id: "lc26"/.test(builtin) && /vehicle_code: VEHICLE_CODE_AMG_GT3,\s*model_id: "amg-gt3"/.test(builtin));
     const codes = VEHICLE_MODEL_IDS.map((id) => VEHICLE_CODES[id]);
-    check("every VehicleModelId has a code", VEHICLE_MODEL_IDS.length === 30 && Object.keys(VEHICLE_CODES).length === 30 && codes.every((c) => Number.isInteger(c) && c >= 0));
-    check("codes unique and 0..29", new Set(codes).size === 30 && Math.min(...codes) === 0 && Math.max(...codes) === 29);
-    check("code to model and back", VEHICLE_MODEL_IDS.every((id) => vehicleModelOfCode(vehicleCodeOf(id)) === id) && vehicleModelOfCode(30) === null && vehicleModelOfCode(-1) === null);
+    check("every VehicleModelId has a code", VEHICLE_MODEL_IDS.length === 36 && Object.keys(VEHICLE_CODES).length === 36 && codes.every((c) => Number.isInteger(c) && c >= 0));
+    check("codes unique and 0..35", new Set(codes).size === 36 && Math.min(...codes) === 0 && Math.max(...codes) === 35);
+    check("code to model and back", VEHICLE_MODEL_IDS.every((id) => vehicleModelOfCode(vehicleCodeOf(id)) === id) && vehicleModelOfCode(36) === null && vehicleModelOfCode(-1) === null);
     check("only 0 and 1 are built in", codes.filter(isBuiltinVehicleCode).sort().join() === "0,1" && !isBuiltinVehicleCode(2) && !isBuiltinVehicleCode(-0.5));
     check("the table is frozen", Object.isFrozen(VEHICLE_CODES));
     for (const [cfg, file] of [[AMG_GT3_CONFIG, "amg_gt3.json"], [LC26_TUNED_CONFIG, "lc26_tuned.json"]] as const) {

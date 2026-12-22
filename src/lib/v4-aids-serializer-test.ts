@@ -1,7 +1,7 @@
 /**
  * The V4 car envelope and driver-aids JSON (v4-aids-serializer.ts), headlessly:
  *
- *  1. Every car the V4 wire knows (30): the envelope parses, its config is `serializeCarConfigJson`'s byte for byte, its
+ *  1. Every car the V4 wire knows (36): the envelope parses, its config is `serializeCarConfigJson`'s byte for byte, its
  *     garage is lc-sim's `GarageTables` with finite values, the two built-in cars' as lc-sim has them.
  *  2. Every car on every assist preset: the driver-aids JSON parses, is version 1, all its numbers finite, its dials
  *     whole and in range, its steering the player's tuning resolved, its car tables the profile's.
@@ -93,7 +93,7 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
       bad.push(`${id}: ${String(err)}`);
     }
   }
-  check(`1. all ${ALL.length} cars: the envelope parses, its config byte for byte, its garage finite and whole, its carId the model`, ALL.length === 30 && bad.length === 0, bad.join(" | "));
+  check(`1. all ${ALL.length} cars: the envelope parses, its config byte for byte, its garage finite and whole, its carId the model`, ALL.length === 36 && bad.length === 0, bad.join(" | "));
 
   // lc-sim's built-in tables (crates/lc-sim/src/config/builtin.rs `BUILTIN_CARS`)
   const lc26 = garageTables("lc26");

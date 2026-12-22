@@ -218,9 +218,6 @@
       "label": "Aide au freinage",
       "hint": "Module le frein au blocage (clavier, ABS off)"
     },
-    "realism": {
-      "label": "Réalisme de la simulation"
-    },
     "launch": {
       "label": "Lancement"
     },

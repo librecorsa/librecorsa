@@ -44,14 +44,6 @@
     "assistedHint": "系统会在发车位锁定车辆，直到灯灭起跑",
     "manualHint": "踩住离合器并控制转速，灯灭时放开（抢跑加罚 +5 s／+10 s）"
   },
-  "realism": {
-    "casual": "休闲",
-    "casualDetail": "无轮胎磨损、宽松胎温、较温和雨势",
-    "standard": "标准",
-    "standardDetail": "开启轮胎磨损、缓和胎温、多数雨天效果",
-    "full": "完全",
-    "fullDetail": "完整轮胎与雨天模型，出车库时为冷胎与冷刹车"
-  },
   "raceRules": {
     "auto": "自动",
     "openWheel": "方程式规则",
