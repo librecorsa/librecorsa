@@ -232,9 +232,10 @@ export class HudShellStructWatch {
 /**
  * The telemetry the shared HUD layer renders from: the newest commit when one of its structural fields moved, the one
  * it is already holding otherwise. The same commit always gives the same answer, so React may read it as often as it
- * likes during a render. A store that updates one snapshot in place (`version`) is read again when its version moves.
+ * likes during a render. A store that updates one snapshot in place (`version`) is read again when its version moves,
+ * and hands over a copy of it (`commit`): React renders the layer only for an object it was not holding already.
  */
-export function createHudStructGate(getSnapshot: () => CarTelemetry, version?: () => number): () => CarTelemetry {
+export function createHudStructGate(getSnapshot: () => CarTelemetry, version?: () => number, commit?: () => CarTelemetry): () => CarTelemetry {
   const watch = new HudShellStructWatch();
   let seen: unknown = null;
   let held: CarTelemetry | null = null;
@@ -244,7 +245,7 @@ export function createHudStructGate(getSnapshot: () => CarTelemetry, version?: (
     if (stamp === seen && held !== null) return held;
     seen = stamp;
     // Always read the commit: the first one primes the watch, so the second never renders the layer by itself
-    if (watch.changed(t) || held === null) held = t;
+    if (watch.changed(t) || held === null) held = commit ? commit() : t;
     return held;
   };
 }
