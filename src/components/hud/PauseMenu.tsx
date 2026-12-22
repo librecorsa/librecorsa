@@ -889,6 +889,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                       // Opened from Race the AI: the race's rows are open and Start race is offered at once
                       setUp={raceOffered}
                       trackLengthM={getActiveTimedLengthM()}
+                      car={{ vehicle: props.vehicleModel, title: carById(props.carId).title }}
                       autoGearbox={props.autoGearbox}
                     />
                   </div>

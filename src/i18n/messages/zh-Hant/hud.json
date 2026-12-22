@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {午間 14:00} night {夜晚 21:30} other {固定時段}}",
     "grip": "{grip, select, natural {自然抓地力} other {固定賽道抓地力}}"
   },
+  "raceFuel": {
+    "on": "燃油消耗已開啟",
+    "offTank": "本場比賽不消耗燃油：需要 {need, number} kg，而 {car} 的油箱可裝 {tank, number} kg，足夠跑 {laps, plural, other {# 圈}}。",
+    "offUnmeasured": "本場比賽不消耗燃油：尚不清楚這輛車的油耗。"
+  },
   "seatPanel": {
     "dialog": "座椅與視角，{car}",
     "title": "座椅與視角",

@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Đầu giờ chiều, 14:00} night {Ban đêm, 21:30} other {Cố định thời gian}}",
     "grip": "{grip, select, natural {Độ bám tự nhiên} other {Độ bám mặt đường cố định}}"
   },
+  "raceFuel": {
+    "on": "Đang bật tiêu hao nhiên liệu",
+    "offTank": "Cuộc đua này không tiêu hao nhiên liệu: cần {need, number} kg, còn bình của {car} chứa {tank, number} kg, đủ cho {laps, plural, other {# vòng}}.",
+    "offUnmeasured": "Cuộc đua này không tiêu hao nhiên liệu: chưa biết xe này tiêu hao bao nhiêu."
+  },
   "seatPanel": {
     "dialog": "Ghế ngồi và camera, {car}",
     "title": "Ghế ngồi và camera",

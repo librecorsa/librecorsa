@@ -1,7 +1,8 @@
 /**
  * V4AiField (node --import tsx src/lib/sim/v4-ai-field-test.ts): a race run on V4 holds every AI car on V4's grid
  * through the lights of a standing start and lets each go at lights out after its own reaction (in V4 steps, all in
- * the lights-out frame); a rolling start holds none; a race's pit stops and fuel are left out and said so; no car
+ * the lights-out frame); a rolling start holds none; a race's pit stops are left out and said so; its fuel is V4's own
+ * lap's, or its table's until V4 has driven one, and a race longer than a tank burns none and says so; no car
  * V4 holds or that has no driver is put back by the marshals; and a flashback goes back to V4's newest snapshot at or
  * before the moment, in a ring of one a second then one every 15 s, with the field's own state. On a fake link and RISE Motordrome's track data
  * (public/, hosted: `npm run fetch-dev-content`).
@@ -11,7 +12,9 @@ import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-
 import { AiOpponentField, aiDriversFor } from "./ai-opponents";
 import { createAmgGt3Sim } from "./gt3/AmgGt3Sim";
 import { TrackEnvironment } from "./track-environment";
-import { V4AiField, snapshotSlotFor, snapshotTiers, type V4FieldLinkLike } from "./v4-ai-field";
+import { leadInLaps, raceFuelLapsPossible, type RaceFuelState } from "./race-fuel";
+import { V4AiField, forgetV4Laps, snapshotSlotFor, snapshotTiers, type V4FieldLinkLike } from "./v4-ai-field";
+import { V4_FUEL_TABLE_MARGIN, v4TableFuelLap } from "./v4-race-fuel";
 import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort } from "./v4-field-car";
 import { V4SimClock } from "./v4-sim-clock";
 
@@ -33,6 +36,7 @@ const track = getActiveTrackData(1200);
 /** A fake link: no poses (the cars stand where placed), every hold and place logged with the frame it came in */
 function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" = "lacking", lap: { lapS: number; fuelKgPerLap: number } | null = null) {
   let frame = 0;
+  /** Each grid place's race fuel as last sent (kg; NaN: out again) */
   const fuel = new Map<number, number>();
   const pitAsks: { slot: number; box: number; compound: string; serviceS: number; repair: boolean }[] = [];
   const pitCancels: number[] = [];
@@ -65,7 +69,7 @@ function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" =
     carPitState: new Uint8Array(20),
     pitRequest: (slot, box, o) => (pitAsks.push({ slot, box, ...o }), true),
     pitCancel: (slot) => void pitCancels.push(slot),
-    setCarFuel: (slot, kg) => void fuel.set(slot, kg),
+    setCarFuel: (slot, kg, burns) => void fuel.set(slot, burns ? kg : NaN),
     measureLap: async () => lap,
     snapshotSave: (slot) => void saves.push(slot),
     snapshotHeld: (slot) => saves.includes(slot),
@@ -76,8 +80,9 @@ function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" =
   const player = V4FieldPlayerCar.ofPlayer(base, link, base, () => undefined);
   const defs = aiDriversFor(nAi);
   const cars = defs.map((_, i) => V4FieldCar.of(base, i + 1, link));
-  const field = new V4AiField(link, track, player, defs, new TrackEnvironment(track), cars, 80, { info: (m: string) => void infos.push(m) });
-  return { field, holds, raceClockStarts, places, infos, retired, link, drivers, saves, restores, prepared, pitAsks, pitCancels, fuel, player, base, frameNow: () => frame };
+  const env = new TrackEnvironment(track);
+  const newField = () => new V4AiField(link, track, player, defs, env, cars, 80, { info: (m: string) => void infos.push(m) });
+  return { field: newField(), newField, env, holds, raceClockStarts, places, infos, retired, link, drivers, saves, restores, prepared, pitAsks, pitCancels, fuel, player, base, frameNow: () => frame };
 }
 const phaseOf = (f: V4AiField) => (f as unknown as { phase: string }).phase;
 const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number } | null; launchReactS: number }[] }).cars.filter((c) => c.ai).map((c) => ({ slot: c.ai!.slot!, react: c.launchReactS }));
@@ -331,28 +336,137 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   check("14. a V4 car braking harder than the class's figure: the follow stop on V4's, the class's figure kept", near(f.followCapDecelOf(car), 2.5 * 9.80665) && f.classDecelOf(car) === 16, `${f.followCapDecelOf(car)} ${f.classDecelOf(car)}`);
 }
 
-// 11. Race fuel: from V4's own lap (its burn) once measured, each AI car's load to V4, the player's as its session's
-async function fuelFromV4(): Promise<void> {
-  const { field, fuel, player, base, infos } = rig(3, 0, "sent", { lapS: 100, fuelKgPerLap: 2.5 });
-  await new Promise((r) => setTimeout(r, 0));
-  const f = field as unknown as { fuelUse: boolean; raceLaps: number };
-  f.fuelUse = true;
-  f.raceLaps = 10;
-  field.startRace(true);
-  const loads = [...fuel.entries()].sort((a, b) => a[0] - b[0]);
-  check("11. every AI car's load to V4, none for the player's grid place", loads.map((l) => l[0]).join() === "1,2,3", JSON.stringify(loads));
-  check("11. from V4's burn: 10 laps and a reserve at 2.5 kg a lap", loads.every(([, kg]) => kg > 25 && kg < 2.5 * 13), JSON.stringify(loads));
-  check("11. the player's car given its race fuel (V4's car 0 then as its session's)", (base as unknown as { raceFuelLoad: { needKg: number } | null }).raceFuelLoad !== null && (player as unknown as { raceFuelLoad: unknown }).raceFuelLoad !== null && infos.length === 0, infos.join());
+// 11-12. Race fuel: V4's own lap of the race's circuit once it is there, its table until then, never the TS car's lap
+interface FuelField {
+  fuelUse: boolean;
+  raceLaps: number;
+  status(): { raceFuel?: RaceFuelState };
 }
-// 12. No V4 lap: the TS car's, said
-async function fuelFromTs(): Promise<void> {
-  const { field, fuel, infos } = rig(2, 0, "sent", null);
-  await new Promise((r) => setTimeout(r, 0));
-  const f = field as unknown as { fuelUse: boolean; raceLaps: number };
+type Lap = { lapS: number; fuelKgPerLap: number } | null;
+const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+const AMG_LAP = v4TableFuelLap("amg-gt3", track.totalLengthM)!;
+/** A field of 4 with Fuel use on over `laps` laps, whose V4 answers each lap asked of it when the test does */
+function fuelRig(laps: number) {
+  forgetV4Laps();
+  const r = rig(3, 0, "sent");
+  const asks: { waterMm: number; answer: (lap: Lap) => Promise<void> }[] = [];
+  const ask = (waterMm: number) => new Promise<Lap>((done) => asks.push({ waterMm, answer: (lap) => (done(lap), settle()) }));
+  r.link.measureLap = (_vehicle, o) => ask(o.waterMm ?? 0);
+  const field = r.newField();
+  const f = field as unknown as FuelField;
   f.fuelUse = true;
-  f.raceLaps = 5;
-  field.startRace(true);
-  check("12. loads from the TS lap, said", infos.some((m) => m.includes("TS car's lap")) && (fuel.size === 2 || fuel.size === 0), `${fuel.size} ${infos.join()}`);
+  f.raceLaps = laps;
+  /** What each AI car starts with, as laps of `kgPerLap` */
+  const lapsOf = (kgPerLap: number) => [1, 2, 3].map((slot) => (r.fuel.get(slot) ?? NaN) / kgPerLap);
+  const playerNeedKg = () => (r.base as unknown as { raceFuelLoad: { needKg: number } | null }).raceFuelLoad?.needKg ?? null;
+  const toLights = (seconds: number) => {
+    for (let i = 0; i < seconds * 60 && phaseOf(field) === "lights"; i++) field.update(1 / 60);
+  };
+  return { ...r, field, f, asks, lapsOf, playerNeedKg, toLights };
+}
+/** Laps covered: `laps` and one in hand (to the 0.01 kg a load is read to), and under a lap's run from the grid */
+const covers = (got: number[], laps: number) => got.every((n) => n > laps + 0.99 && n < laps + 1.2);
+
+async function raceFuel(): Promise<void> {
+  {
+    const r = fuelRig(10);
+    await r.asks[0].answer({ lapS: 100, fuelKgPerLap: 2.5 });
+    r.field.startRace(true);
+    check("11. every AI car's load to V4, none for the player's grid place", [...r.fuel.keys()].sort().join() === "1,2,3", [...r.fuel.keys()].join());
+    check("11. V4's lap was there first: its burn and 4 %, for 10 laps and one in hand", covers(r.lapsOf(2.5 * 1.04), 10), r.lapsOf(2.5 * 1.04).join());
+    check("11. the player's car given the same (V4's car 0 then as its session's)", covers([r.playerNeedKg()! / 2.6], 10), String(r.playerNeedKg()));
+    check("11. the grid says Fuel use is on, and V4 is asked for no second lap", r.f.status().raceFuel?.on === true && r.asks.length === 1, `${JSON.stringify(r.f.status().raceFuel)} ${r.asks.length}`);
+    // The same car on the same circuit again: no lap to drive, the load right at once
+    const again = r.newField() as unknown as FuelField & V4AiField;
+    again.fuelUse = true;
+    again.raceLaps = 5;
+    again.startRace(true);
+    check("11. the next race there drives no lap again", r.asks.length === 1 && covers(r.lapsOf(2.6), 5), `${r.asks.length} ${r.lapsOf(2.6).join()}`);
+  }
+  {
+    const r = fuelRig(10);
+    r.field.startRace(true);
+    const table = AMG_LAP.kgPerLap * V4_FUEL_TABLE_MARGIN;
+    check("12. V4 never answers: the table's burn and 10 %", covers(r.lapsOf(table), 10) && covers([r.playerNeedKg()! / table], 10), `${r.lapsOf(table).join()} ${r.playerNeedKg()}`);
+    r.toLights(60);
+    check("12. ...and the race starts on it, V4 asked once", phaseOf(r.field) === "racing" && covers(r.lapsOf(table), 10) && r.asks.length === 1 && r.infos.length === 0, `${r.asks.length} ${r.infos.join()}`);
+    // Its answer comes after the lights: the loads stay as they are, and the next race has it
+    const before = [...r.fuel.values()].join();
+    await r.asks[0].answer({ lapS: 100, fuelKgPerLap: 2 });
+    check("12. an answer after the lights changes no car's fuel", [...r.fuel.values()].join() === before, `${before} ${[...r.fuel.values()].join()}`);
+    r.field.startRace(true);
+    check("12. ...the next start has it", covers(r.lapsOf(2 * 1.04), 10), r.lapsOf(2.08).join());
+  }
+  {
+    const r = fuelRig(10);
+    r.field.startRace(true);
+    r.toLights(1);
+    await r.asks[0].answer({ lapS: 100, fuelKgPerLap: 3 });
+    check("12. an answer before the lights: every car filled again from it", phaseOf(r.field) === "lights" && covers(r.lapsOf(3 * 1.04), 10) && covers([r.playerNeedKg()! / 3.12], 10), `${r.lapsOf(3.12).join()} ${r.playerNeedKg()}`);
+  }
+  {
+    // A lap V4 can't drive: asked once more, then said, and the table stands
+    const r = fuelRig(10);
+    r.field.startRace(true);
+    await r.asks[0].answer(null);
+    r.toLights(0.5);
+    const early = r.asks.length;
+    r.toLights(1);
+    const second = r.asks.length;
+    await r.asks[1]?.answer(null);
+    r.toLights(3);
+    check("12. a lap that fails is asked for once more a second later, then said once", early === 1 && second === 2 && r.asks.length === 2 && r.infos.filter((m) => m.includes("has not driven a lap")).length === 1, `${early} ${second} ${r.asks.length} ${r.infos.join()}`);
+    r.field.startRace(true);
+    check("12. ...and asked for again at the next start", r.asks.length === 3, String(r.asks.length));
+  }
+  {
+    // Rain on the grid: V4 is asked for a lap in it too, and the thirstier of the two counts (the road may dry)
+    const r = fuelRig(10);
+    r.env.weather.reset({ ...r.env.weather.conditions, weather: "heavy_rain" });
+    r.field.startRace(true);
+    const wet = r.asks.find((a) => a.waterMm > 0);
+    check("12. rain on the grid: a lap in its water as well as the dry one", r.asks.length === 2 && wet !== undefined && wet.waterMm === 2.5, JSON.stringify(r.asks.map((a) => a.waterMm)));
+    await r.asks[0].answer({ lapS: 100, fuelKgPerLap: 2.5 });
+    await wet?.answer({ lapS: 120, fuelKgPerLap: 2 });
+    check("12. ...the dry lap's burn where it is the higher", covers(r.lapsOf(2.6), 10), r.lapsOf(2.6).join());
+  }
+  {
+    // One lap over the tank: no fuel use, and the grid says so, with the car and how far its tank goes
+    const lead = leadInLaps(1e-9 + track.totalLengthM - 150, track.totalLengthM);
+    const most = raceFuelLapsPossible(AMG_LAP, lead);
+    const r = fuelRig(most + 1);
+    r.field.startRace(true);
+    const said = r.f.status().raceFuel;
+    check(
+      "12. a race one lap longer than a tank: off, for its tank, naming the car and the laps",
+      said?.on === false && said.reason === "tank" && said.vehicle === "amg-gt3" && said.lapsPossible === most && said.tankKg === AMG_LAP.tankKg && said.needKg! > AMG_LAP.tankKg,
+      `${JSON.stringify(said)} most ${most}`
+    );
+    check("12. ...and no car burns: none was given a race's load", [...r.fuel.values()].every(Number.isNaN) && r.playerNeedKg() === null, `${[...r.fuel.values()].join()} ${r.playerNeedKg()}`);
+    r.f.raceLaps = most;
+    r.field.startRace(true);
+    check("12. shortened to those laps: on, every load within the tank", r.f.status().raceFuel?.on === true && [1, 2, 3].every((s) => r.fuel.get(s)! <= AMG_LAP.tankKg), `${JSON.stringify(r.f.status().raceFuel)} ${[...r.fuel.values()].join()}`);
+    // V4's lap here asks for more than the table: the loads come out again, and the grid says so
+    await r.asks[0].answer({ lapS: 100, fuelKgPerLap: AMG_LAP.kgPerLap * 1.2 });
+    const now = r.f.status().raceFuel;
+    check("12. V4's own lap says the tank is too small after all: the loads out again, and said", now?.on === false && now.lapsPossible! < most && [1, 2, 3].every((s) => Number.isNaN(r.fuel.get(s)!)) && r.playerNeedKg() === null, `${JSON.stringify(now)} ${[...r.fuel.values()].join()}`);
+  }
+  {
+    // A restart with the rule off after a race on fuel: V4's cars burn none
+    const r = fuelRig(5);
+    r.field.startRace(true);
+    r.f.fuelUse = false;
+    r.field.startRace(true);
+    check("12. the next start without Fuel use: the last race's loads are out, nothing said", [1, 2, 3].every((s) => Number.isNaN(r.fuel.get(s)!)) && r.playerNeedKg() === null && r.f.status().raceFuel === undefined, `${[...r.fuel.values()].join()} ${JSON.stringify(r.f.status().raceFuel)}`);
+  }
+  {
+    // A car the table doesn't have, and no lap yet
+    const r = fuelRig(5);
+    Object.defineProperty(r.player, "vehicleId", { value: "ka100" });
+    r.field.startRace(true);
+    const said = r.f.status().raceFuel;
+    check("12. a car V4 has no figure for: off, and said (never the TS car's lap)", said?.on === false && said.reason === "unmeasured" && [...r.fuel.values()].every(Number.isNaN), JSON.stringify(said));
+  }
 }
 
 // 15. Laps on V4's clock: the same race with V4 at 1× and starved to 0.76× of the page's time (lurching), the field fed
@@ -556,8 +670,7 @@ async function fuelFromTs(): Promise<void> {
 }
 
 void (async () => {
-  await fuelFromV4();
-  await fuelFromTs();
+  await raceFuel();
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 AI field checks passed.`);
   process.exit(failures ? 1 : 0);
 })();

@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Midday, 14:00} night {Night, 21:30} other {Time of day fixed}}",
     "grip": "{grip, select, natural {Natural grip} other {Track grip fixed}}"
   },
+  "raceFuel": {
+    "on": "Fuel use is on",
+    "offTank": "No fuel use in this race: it needs {need, number} kg of fuel, and the {car} holds {tank, number} kg, enough for {laps, plural, one {# lap} other {# laps}}.",
+    "offUnmeasured": "No fuel use in this race: how much fuel this car burns is not known yet."
+  },
   "seatPanel": {
     "dialog": "Seat and camera, {car}",
     "title": "Seat and camera",

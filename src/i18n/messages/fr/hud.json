@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Début d’après-midi, 14:00} night {Nuit, 21:30} other {Heure de la journée fixe}}",
     "grip": "{grip, select, natural {Adhérence naturelle} other {Adhérence de piste imposée}}"
   },
+  "raceFuel": {
+    "on": "La consommation de carburant est activée",
+    "offTank": "Pas de consommation de carburant dans cette course : il faudrait {need, number} kg et le réservoir en contient {tank, number} ({car}), assez pour {laps, plural, one {# tour} other {# tours}}.",
+    "offUnmeasured": "Pas de consommation de carburant dans cette course : on ne sait pas encore combien cette voiture consomme."
+  },
   "seatPanel": {
     "dialog": "Siège et caméra, {car}",
     "title": "Siège et caméra",

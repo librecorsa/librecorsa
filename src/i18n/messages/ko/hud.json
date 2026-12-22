@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {이른 오후, 14:00} night {야간, 21:30} other {시간대 고정}}",
     "grip": "{grip, select, natural {내추럴 그립} other {트랙 그립 고정}}"
   },
+  "raceFuel": {
+    "on": "연료 소모가 켜져 있습니다",
+    "offTank": "이 레이스에서는 연료를 소모하지 않습니다. {need, number} kg이 필요하지만 {car}의 연료 탱크 용량은 {tank, number} kg으로 {laps, plural, other {#랩}}을 달릴 수 있습니다.",
+    "offUnmeasured": "이 레이스에서는 연료를 소모하지 않습니다. 이 차량의 연료 소모량을 아직 알 수 없습니다."
+  },
   "seatPanel": {
     "dialog": "시트 및 카메라, {car}",
     "title": "시트 및 카메라",

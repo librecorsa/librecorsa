@@ -490,6 +490,8 @@ export interface RaceStatus {
   giveBack?: { code: string; double: boolean; remainingS: number; progress: number };
   /** The player's car damage (absent: none, or damage off) */
   damage?: PlayerDamageStatus;
+  /** Fuel use as this race runs it (race-fuel.ts): on, or why it is not though the setup asks for it. Absent: not asked for */
+  raceFuel?: import("@/lib/sim/race-fuel").RaceFuelState;
 }
 
 /** One race-control message for the HUD */

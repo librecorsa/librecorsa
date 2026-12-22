@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {منتصف النهار، 14:00} night {الليل، 21:30} other {وقت ثابت من اليوم}}",
     "grip": "{grip, select, natural {تماسك طبيعي} other {تماسك حلبة ثابت}}"
   },
+  "raceFuel": {
+    "on": "استهلاك الوقود مفعّل",
+    "offTank": "لا استهلاك للوقود في هذا السباق: يحتاج إلى {need, number} kg، ويتسع خزان {car} إلى {tank, number} kg، وهذا يكفي {laps, plural, zero {0 لفات} one {لفة واحدة} two {لفتين} few {# لفات} many {# لفة} other {# لفة}}.",
+    "offUnmeasured": "لا استهلاك للوقود في هذا السباق: لم يُعرف بعد كم تستهلك هذه السيارة."
+  },
   "seatPanel": {
     "dialog": "المقعد والكاميرا، {car}",
     "title": "المقعد والكاميرا",
