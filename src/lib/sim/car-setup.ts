@@ -282,6 +282,8 @@ export const WING_CLICK_DEG: Record<VehicleModelId, { front: number; rear: numbe
   "f1-2007": { front: 5, rear: 10 },
   // Its wings in their 1° setup steps, 0–30 [spec setup.ini WING_0/1]
   "mclaren-mp4-13": { front: 1, rear: 1 },
+  // The front flap in 1° steps, the rear in 2° [spec setup.ini WING_0/1]
+  "fr35-2014": { front: 1, rear: 2 },
   // No wings
   cat04: { front: 0, rear: 0 },
   // No wings
@@ -348,6 +350,7 @@ export const FUEL_LOAD: Record<VehicleModelId, { defaultKg: number; minKg: numbe
   // 50 l of a 120 l tank at 0.74 kg/l [spec car.ini FUEL / MAX_FUEL]; the garage's 1 kg steps from 37 kg run from 1 kg
   // to 88 kg, 0.8 kg short of a full tank
   "mclaren-mp4-13": { defaultKg: 37, minKg: 1, maxKg: 88 },
+  "fr35-2014": { defaultKg: 22, minKg: 1, maxKg: 81 },
   // 5 l of an 8 l tank at 0.74 kg/l [spec car.ini FUEL / MAX_FUEL], down to 1 l; the garage's 1 kg steps from 3.7 kg
   // stop at 5.7 kg, 0.2 kg short of a full tank
   cat04: { defaultKg: 3.7, minKg: 0.7, maxKg: 5.7 },
@@ -435,6 +438,7 @@ export const STEER_RATIO_BASE: Record<VehicleModelId, number> = {
   "f1-2007": 12,
   // [spec car.ini STEER_RATIO]
   "mclaren-mp4-13": 13.6,
+  "fr35-2014": 14.3,
   // [spec car.ini STEER_RATIO]
   cat04: 5.04,
   // 70° of rim lock for 29° at the wheels [spec car.ini STEER_LOCK, STEER_RATIO]

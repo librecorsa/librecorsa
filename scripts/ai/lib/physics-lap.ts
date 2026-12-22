@@ -37,6 +37,7 @@ import { createNissanGtrGt1Sim } from '../../../src/lib/sim/gt3/NissanGtrGt1Sim'
 import { createF12007Sim } from '../../../src/lib/sim/f1-2007/F12007Sim';
 import { createCat04Sim } from '../../../src/lib/sim/fs/Cat04Sim';
 import { createMcLarenMp413Sim } from '../../../src/lib/sim/formula/McLarenMp413Sim';
+import { createFr35Sim } from '../../../src/lib/sim/formula/Fr35Sim';
 import { createVwSciroccoSim } from '../../../src/lib/sim/road/VwSciroccoSim';
 import type { RacingLineId, VehicleModelId } from '../../../src/types/f1';
 import { VEHICLE_MODELS } from '../../../src/lib/cars/vehicle-models';
@@ -159,6 +160,8 @@ export function simFor(vehicle: VehicleModelId, track: BuiltTrackData, root: THR
       return createF12007Sim(track, root);
     case 'mclaren-mp4-13':
       return createMcLarenMp413Sim(track, root);
+    case 'fr35-2014':
+      return createFr35Sim(track, root);
     case 'cat04':
       return createCat04Sim(track, root);
     default:

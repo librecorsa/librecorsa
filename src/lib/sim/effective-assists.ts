@@ -50,6 +50,7 @@ export const FACTORY_PRO_DIALS: Readonly<Record<VehicleModelId, { readonly tcLev
   "f1-2007": { tcLevel: 4, absLevel: 0 },
   // No traction control and no ABS [spec electronics.ini PRESENT 0]
   "mclaren-mp4-13": { tcLevel: 0, absLevel: 0 },
+  "fr35-2014": { tcLevel: 0, absLevel: 0 },
   "bmw-m6-gt3": { tcLevel: 3, absLevel: 3 },
   "zonda-c12r": { tcLevel: 0, absLevel: 0 },
   ka100: { tcLevel: 0, absLevel: 0 },

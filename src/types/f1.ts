@@ -1080,6 +1080,7 @@ export type VehicleModelId =
   | "copa-montana"
   | "f1-2007"
   | "mclaren-mp4-13"
+  | "fr35-2014"
   | "cat04"
   | "bmw-m6-gt3"
   | "mx5-gt4"
@@ -1114,6 +1115,7 @@ const VEHICLE_MODEL_ID_SET: Record<VehicleModelId, true> = {
   "copa-montana": true,
   "f1-2007": true,
   "mclaren-mp4-13": true,
+  "fr35-2014": true,
   cat04: true,
   "bmw-m6-gt3": true,
   "mx5-gt4": true,

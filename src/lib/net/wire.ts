@@ -922,6 +922,7 @@ export const VEHICLE_CLASS_BY_MODEL: Readonly<Record<VehicleModelId, CarClassId>
   'copa-montana': 'stock',
   'f1-2007': 'f1',
   'mclaren-mp4-13': 'f1',
+  'fr35-2014': 'f1',
   cat04: 'fs',
   ka100: 'road',
 };

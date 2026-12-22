@@ -39,6 +39,7 @@ import { PORSCHE_934_RSR_CONFIG } from './classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from './stock/CopaMontanaConfig';
 import { F12007_CONFIG } from './f1-2007/F12007Config';
 import { MCLAREN_MP4_13_CONFIG } from './formula/McLarenMp413Config';
+import { FR35_CONFIG } from './formula/Fr35Config';
 import { KA100_KART_CONFIG } from './kart/Ka100Config';
 import { CAT04_CONFIG } from './fs/Cat04Config';
 import { f12007BodyUrl } from '@/lib/cars/f1-2007-skins';
@@ -2100,6 +2101,11 @@ const PORTED_ONLY = {
     url: '/cars/mclaren-mp4-13/model/mclaren-mp4-13.glb',
     config: MCLAREN_MP4_13_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['mclaren-mp4-13'],
+  },
+  'fr35-2014': {
+    url: '/cars/fr35-2014/model/fr35-2014.glb',
+    config: FR35_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['fr35-2014'],
   },
   ka100: {
     url: '/cars/ka100/model/ka100.glb',

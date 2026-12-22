@@ -312,6 +312,15 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     accelG: [1.13, 1.07, 1.16, 1.0, 0.72, 0.59, 0.35, 0.1],
     lockKappa: Math.tan((200 / 13.6) * (Math.PI / 180)) / 2.985,
   },
+  // Measured 2026-12-22 with `scripts/ai/measure-ggv.ts --car fr35-2014` on warm tyres, the garage's 22 kg of fuel, the
+  // medium-downforce wings, semi-pro aids. Past its ≈ 297 km/h top speed the traction is the drag it can't beat
+  'fr35-2014': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.55, 1.77, 2.06, 2.42, 2.76, 3.17, 3.55, 3.59],
+    brakeG: [1.46, 1.7, 1.82, 2.21, 2.55, 2.95, 3.46, 3.64],
+    accelG: [1.08, 0.92, 0.88, 0.7, 0.54, 0.32, 0.11, -0.23],
+    lockKappa: Math.tan((270 / 14.3) * (Math.PI / 180)) / 3.125,
+  },
   // Measured 2026-12-02 with `scripts/ai/measure-ggv.ts --car ka100` (warm tyres, 3 l of fuel, semi-pro aids: a light
   // ABS on the rear brake). It tops out near 99 km/h, so its columns stop at 26 m/s
   ka100: {

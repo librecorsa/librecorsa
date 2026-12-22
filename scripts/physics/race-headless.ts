@@ -61,6 +61,7 @@ const CAR_KINDS = [
   'copa-montana',
   'f1-2007',
   'mclaren-mp4-13',
+  'fr35-2014',
   'bmw-m6-gt3',
   'mx5-gt4',
   'aston-vantage-gte',

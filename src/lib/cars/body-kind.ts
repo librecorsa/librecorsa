@@ -37,6 +37,7 @@ export const BODY_KIND: Readonly<Record<VehicleModelId, BodyKind>> = {
   "copa-montana": "gt3",
   "f1-2007": "f1",
   "mclaren-mp4-13": "f1",
+  "fr35-2014": "f1",
   cat04: "fs",
   ka100: "kart",
 };

@@ -36,6 +36,7 @@ export type BuiltInCarId =
   | "copa-montana"
   | "f1-2007"
   | "mclaren-mp4-13"
+  | "fr35-2014"
   | "cat04"
   | "ka100";
 
@@ -55,6 +56,7 @@ export const BUILT_IN_CAR_META: readonly CarDisplayMeta[] = [
   { id: "lc25", physics: "lc25", title: "LC25 Prototype" },
   { id: "f1-2007", physics: "f1-2007", title: "F1 2007" },
   { id: "mclaren-mp4-13", physics: "mclaren-mp4-13", title: "McLaren MP4-13" },
+  { id: "fr35-2014", physics: "fr35-2014", title: "Formula Renault 3.5 2014" },
   { id: "cat04", physics: "cat04", title: "ETSEIB Motorsport CAT04" },
   { id: "amg-gt3", physics: "amg-gt3", title: "Mercedes-AMG GT3 Evo" },
   { id: "bmw-m4-gt3", physics: "amg-gt3", title: "BMW M4 GT3 Evo" },

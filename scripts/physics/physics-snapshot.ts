@@ -40,6 +40,7 @@ import { COPA_MONTANA_CONFIG } from '../../src/lib/sim/stock/CopaMontanaConfig';
 import { F12007_CONFIG } from '../../src/lib/sim/f1-2007/F12007Config';
 import { CAT04_CONFIG } from '../../src/lib/sim/fs/Cat04Config';
 import { MCLAREN_MP4_13_CONFIG } from '../../src/lib/sim/formula/McLarenMp413Config';
+import { FR35_CONFIG } from '../../src/lib/sim/formula/Fr35Config';
 
 const CARS: Record<string, CarPhysicsConfig> = {
   'f12026-car': F12026_CAR_CONFIG as unknown as CarPhysicsConfig,
@@ -70,6 +71,7 @@ const CARS: Record<string, CarPhysicsConfig> = {
   'nissan-gtr-gt1': NISSAN_GTR_GT1_CONFIG as unknown as CarPhysicsConfig,
   'f1-2007': F12007_CONFIG as unknown as CarPhysicsConfig,
   'mclaren-mp4-13': MCLAREN_MP4_13_CONFIG as unknown as CarPhysicsConfig,
+  'fr35-2014': FR35_CONFIG as unknown as CarPhysicsConfig,
   cat04: CAT04_CONFIG as unknown as CarPhysicsConfig,
 };
 

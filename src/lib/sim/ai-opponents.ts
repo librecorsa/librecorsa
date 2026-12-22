@@ -123,6 +123,7 @@ import { PORSCHE_934_RSR_CONFIG } from '@/lib/sim/classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from '@/lib/sim/stock/CopaMontanaConfig';
 import { F12007_CONFIG } from '@/lib/sim/f1-2007/F12007Config';
 import { MCLAREN_MP4_13_CONFIG } from '@/lib/sim/formula/McLarenMp413Config';
+import { FR35_CONFIG } from '@/lib/sim/formula/Fr35Config';
 import { CAT04_CONFIG } from '@/lib/sim/fs/Cat04Config';
 import { KA100_KART_CONFIG } from '@/lib/sim/kart/Ka100Config';
 import { VW_SCIROCCO_CONFIG } from '@/lib/sim/road/VwSciroccoConfig';
@@ -1188,6 +1189,7 @@ function remoteContactMass(vehicle: VehicleModelId | undefined): [number, number
   if (vehicle === 'copa-montana') return [COPA_MONTANA_CONFIG.chassis.totalMassKg, COPA_MONTANA_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'f1-2007') return [F12007_CONFIG.chassis.totalMassKg, F12007_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'mclaren-mp4-13') return [MCLAREN_MP4_13_CONFIG.chassis.totalMassKg, MCLAREN_MP4_13_CONFIG.chassis.inertia.yaw];
+  if (vehicle === 'fr35-2014') return [FR35_CONFIG.chassis.totalMassKg, FR35_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'cat04') return [CAT04_CONFIG.chassis.totalMassKg, CAT04_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'ka100') return [KA100_KART_CONFIG.chassis.totalMassKg, KA100_KART_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'f12026-car') return [F12026_CAR_CONFIG.chassis.totalMassKg, F12026_CAR_CONFIG.chassis.inertia.yaw];
@@ -1226,6 +1228,7 @@ const MODEL_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
   lc25: LC25_CAR_CONFIG,
   'f1-2007': F12007_CONFIG,
   'mclaren-mp4-13': MCLAREN_MP4_13_CONFIG,
+  'fr35-2014': FR35_CONFIG,
   cat04: CAT04_CONFIG,
   ka100: KA100_KART_CONFIG,
 };
