@@ -5,6 +5,8 @@
  * simulator wheel tables.
  */
 
+import type { KnownDevice } from "./wheel-devices";
+
 export type HatDirection = "up" | "down" | "left" | "right";
 
 /** Minimal Gamepad shape (the real Gamepad satisfies it; tests pass plain objects) */
@@ -380,4 +382,64 @@ export function padHatDirections(pad: Pick<PadLike, "id" | "mapping" | "axes">):
   const split = splitHatAxisOf(pad);
   if (split !== undefined) for (const dir of splitHatDirections(pad.axes, split)) out.add(dir);
   return out;
+}
+
+// Only /play loads the hardware database. Use the documented factory layout even after a driver rebinds gears.
+let wheelProfile: ((id: string) => KnownDevice | null) | undefined;
+export function registerWheelMenuProfile(resolve: (id: string) => KnownDevice | null): void {
+  wheelProfile = resolve;
+}
+
+const STICK_THRESHOLD = 0.6;
+
+/** Direction, select/back, menu, tabs, reset/search and paging, in the order consumed by useFocusNav. */
+export function menuNavState(pad: PadLike): boolean[] | null {
+  const down = (i: number) => Boolean(pad.buttons[i]?.pressed);
+  if (pad.mapping === "standard") {
+    const ax = pad.axes;
+    // up, down, left, right, A, B, Menu, LB, RB, X, Y, LT, RT
+    return [
+      down(12) || (ax[1] ?? 0) < -STICK_THRESHOLD,
+      down(13) || (ax[1] ?? 0) > STICK_THRESHOLD,
+      down(14) || (ax[0] ?? 0) < -STICK_THRESHOLD,
+      down(15) || (ax[0] ?? 0) > STICK_THRESHOLD,
+      down(0),
+      down(1),
+      down(9),
+      down(4),
+      down(5),
+      down(2),
+      down(3),
+      down(6),
+      down(7),
+    ];
+  }
+
+  const device = wheelProfile?.(pad.id);
+  if (device && device.kind !== "base") return null;
+  const layout = device?.mode === "pc" ? device.buttons : undefined;
+  const hidpp = isLogitechHidppPad(pad.id) || /\bg920\b/i.test(pad.id);
+  if (!layout && !hidpp && !hasHatSwitch(pad)) return null;
+  const hat = padHatDirections(pad);
+  const held = (button?: number) => button !== undefined && down(button);
+  // On MOZA the D-pad press is 0. On Logitech the MFD page button is Circle or B.
+  const select = layout?.boost ?? 0;
+  const back = layout?.mfdPage === select ? 1 : layout?.mfdPage ?? 1;
+  // Some rims use their paddles as the primary pair. Never fire two actions on one press.
+  const tab = (button?: number) => button !== select && button !== back && held(button);
+  return [
+    hat.has("up") || held(layout?.mfdUp),
+    hat.has("down") || held(layout?.mfdDown),
+    hat.has("left") || held(layout?.mfdPrev),
+    hat.has("right") || held(layout?.mfdNext),
+    down(select),
+    down(back),
+    held(layout?.pause ?? (hidpp ? 6 : undefined)),
+    tab(layout?.shiftDown ?? (hidpp ? 5 : undefined)),
+    tab(layout?.shiftUp ?? (hidpp ? 4 : undefined)),
+    held(layout?.aero ?? (hidpp ? 2 : undefined)),
+    held(layout?.camera ?? (hidpp ? 3 : undefined)),
+    false,
+    false,
+  ];
 }

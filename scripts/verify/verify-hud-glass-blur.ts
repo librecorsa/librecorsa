@@ -269,7 +269,7 @@ async function main(): Promise<void> {
     check(`${token} on the blur-less plate over a white backdrop clears AA`, now >= AA, `${was.toFixed(2)}:1 at 84 % -> ${now.toFixed(2)}:1 at 88 %`);
   }
   const slateWas = contrast(rgb(hues.get('slate') ?? ''), plate(0.84, WHITE));
-  check('… and the label needed the 84 % -> 88 % bump to get there', slateWas < AA, `${slateWas.toFixed(2)}:1 at 84 %`);
+  check('the brighter label also clears AA at the previous opacity', slateWas >= AA, `${slateWas.toFixed(2)}:1 at 84 %`);
 
   // Over every backdrop, not just the worst one
   let worstWord = { token: '', grey: 0, ratio: Infinity };

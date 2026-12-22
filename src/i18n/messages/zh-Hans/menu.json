@@ -89,7 +89,7 @@
     "bothPhysics": "你刚才在 <maker>{circuitMaker}</maker> 制作的 {circuit} 上，驾驶了 {car}（物理模型由 <maker>{carMaker}</maker> 制作）。",
     "close": "关闭",
     "thanks": "这些作品皆由创作者免费提供。若你享受这次驾驶体验，欢迎直接向他们致谢。",
-    "own": "LibreCorsa 免费提供，由一人独力开发。如果你常玩，每月一杯咖啡就能让服务器持续运作。",
+    "own": "LibreCorsa 免费提供，由一人独力开发。如果你常玩，每月一杯咖啡就能让服务器持续运作（在 Buy Me a Coffee 上每月自动续订，直至取消）。",
     "ownButton": "赞助 LibreCorsa"
   },
   "credits": {

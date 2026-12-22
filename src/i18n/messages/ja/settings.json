@@ -2,23 +2,18 @@
   "screen": {
     "title": "設定",
     "dialogLabel": "設定",
-    "detailLabel": "設定の表示レベル",
-    "simple": "シンプル",
-    "advanced": "詳細",
     "close": "閉じる",
     "categoriesLabel": "設定カテゴリー",
     "sectionsLabel": "{category}のセクション",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "このページに詳細設定はありません",
-    "moreInAdvanced": "「詳細」にその他の設定があります",
-    "steeringInAdvanced": "ステアリング補助は「詳細」にあります",
     "categories": {
       "driving": "走行",
       "controls": "操作",
       "ffb": "フォースフィードバック",
       "display": "表示",
       "audio": "オーディオ",
-      "profile": "プロフィールとデータ"
+      "profile": "プロフィールとデータ",
+      "wheel": "ステアリング・FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "変更",
       "tabs": "タブ切替",
       "resetRow": "この項目をリセット",
-      "showAdvanced": "詳細を表示",
-      "showSimple": "シンプルを表示",
       "back": "戻る"
-    }
+    },
+    "search": "設定を検索",
+    "instruments": "計器類",
+    "timing": "タイミング・データ",
+    "presentation": "レース演出",
+    "performance": "パフォーマンス",
+    "imageQuality": "画質",
+    "steeringPedals": "ステアリング・ペダル",
+    "desktopLayouts": "デスクトップレイアウト",
+    "touchHud": "タッチHUD"
   },
   "field": {
     "resetRow": "{setting}を初期値に戻す",
@@ -67,8 +69,7 @@
     "resetTitle": "{card}をリセットしますか？",
     "resetConfirm": "リセット",
     "resetBody": "{what}を初期値に戻します。",
-    "resetBodyDefault": "これらの設定を初期値に戻します。",
-    "showAdvanced": "詳細を表示"
+    "resetBodyDefault": "これらの設定を初期値に戻します。"
   },
   "values": {
     "off": "オフ",

@@ -51,6 +51,7 @@ import {
   padUsbIds,
   registerPadSourceEnricher,
   registerWheelIdPredicate,
+  registerWheelMenuProfile,
   resetObservedHatAxesForTests,
   setSplitHatsForTests,
   splitHatAxisOf,
@@ -556,6 +557,7 @@ export const isWheelId = (id: string) => {
 };
 
 registerWheelIdPredicate(isWheelId);
+registerWheelMenuProfile(knownPad);
 
 /** Sim wheels rarely report the standard mapping; names (or a listed Logitech's USB ids) give the rest away */
 export function isLikelyWheel(pad: Pick<PadLike, "id" | "mapping">): boolean {

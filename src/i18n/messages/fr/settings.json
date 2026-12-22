@@ -2,23 +2,18 @@
   "screen": {
     "title": "Paramètres",
     "dialogLabel": "Paramètres",
-    "detailLabel": "Nombre de paramètres à afficher",
-    "simple": "Simple",
-    "advanced": "Avancé",
     "close": "Fermer",
     "categoriesLabel": "Catégories de paramètres",
     "sectionsLabel": "Sections de {category}",
     "paneLabel": "{category} : {tab}",
-    "noAdvancedHere": "Aucun paramètre avancé sur cette page",
-    "moreInAdvanced": "Plus de paramètres dans Avancé",
-    "steeringInAdvanced": "L’aide à la direction est dans Avancé",
     "categories": {
       "driving": "Conduite",
       "controls": "Commandes",
       "ffb": "Force Feedback",
       "display": "Affichage",
       "audio": "Audio",
-      "profile": "Profil et données"
+      "profile": "Profil et données",
+      "wheel": "Volant et FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Modifier",
       "tabs": "Onglets",
       "resetRow": "Réinitialiser la ligne",
-      "showAdvanced": "Afficher Avancé",
-      "showSimple": "Afficher Simple",
       "back": "Retour"
-    }
+    },
+    "search": "Rechercher un réglage",
+    "instruments": "Instruments",
+    "timing": "Chronos et données",
+    "presentation": "Présentation de la course",
+    "performance": "Performances",
+    "imageQuality": "Qualité d’image",
+    "steeringPedals": "Direction et pédales",
+    "desktopLayouts": "Dispositions sur ordinateur",
+    "touchHud": "ATH tactile"
   },
   "field": {
     "resetRow": "Réinitialiser {setting} à la valeur par défaut",
@@ -67,8 +69,7 @@
     "resetTitle": "Réinitialiser {card} ?",
     "resetConfirm": "Réinitialiser",
     "resetBody": "Remet {what} par défaut.",
-    "resetBodyDefault": "Remet ces paramètres par défaut.",
-    "showAdvanced": "Afficher Avancé"
+    "resetBodyDefault": "Remet ces paramètres par défaut."
   },
   "values": {
     "off": "Désactivé",
@@ -192,14 +193,14 @@
       "hint": "Gère l’embrayage pour vous, et le moteur ne cale jamais · Désactivé : embrayage manuel. Les anciennes voitures de course à pédale d’embrayage calent dès que vous vous arrêtez en prise sans débrayer",
       "off": {
         "gearbox": "Nécessite la boîte manuelle",
-        "wheel": "Assignez l’embrayage dans Commandes > Volant",
+        "wheel": "Assignez l’embrayage dans Volant et FFB > Volant",
         "controller": "Assignez l’embrayage dans Commandes > Manette",
         "touch": "Indisponible avec les commandes tactiles",
         "keyboard": "Assignez l’embrayage dans Commandes > Clavier"
       },
       "overridden": {
         "gearbox": "Forcé temporairement (nécessite la boîte manuelle) ; activez pour restaurer la valeur par défaut",
-        "wheel": "Forcé temporairement (assignez l’embrayage dans commandes > volant) ; activez pour restaurer la valeur par défaut",
+        "wheel": "Forcé temporairement (assignez l’embrayage dans Volant et FFB > Volant) ; activez pour restaurer la valeur par défaut",
         "controller": "Forcé temporairement (assignez l’embrayage dans commandes > manette) ; activez pour restaurer la valeur par défaut",
         "touch": "Forcé temporairement (indisponible avec les commandes tactiles) ; activez pour restaurer la valeur par défaut",
         "keyboard": "Forcé temporairement (assignez l’embrayage dans commandes > clavier) ; activez pour restaurer la valeur par défaut"
