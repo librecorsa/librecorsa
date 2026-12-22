@@ -29,6 +29,8 @@ import type { CarTelemetry } from "@/types/f1";
 import type { SimulatorWheel, TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery, TrackSurfaceKind } from "./sim/f12026-car/TrackColliderQuery";
 import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
+import { wetnessFromWater } from "./sim/wet-tyres";
+import { TURBO_IN, type V4Turbo } from "./v4-turbo";
 import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
 import { lockShareOf } from "./sim/tyre-slide-fx";
@@ -125,6 +127,9 @@ export interface V4HudRaw {
   readonly aeroQueueBits?: number;
   /** Each wheel's spin (rpm, + rolling forward), sim order */
   readonly wheelRpm?: ArrayLike<number>;
+  /** The front's share of the brakes as it is now (0..1) and the water on the road (mm), for the turbo's boost */
+  readonly brakeBiasFront?: number;
+  readonly waterDepthMm?: number;
   /**
    * V4's own barrier time (s): summed by the sim each 500 Hz step against a barrier above 2 m/s, back to 0 when the car
    * is placed (HudFrame `wall_contact_s`, from 693ec1962). Absent: the bridge sums it from the frames' flag
@@ -327,6 +332,11 @@ export class V4VisualBridge {
    */
   contactSource: (() => CarTelemetry["carContact"]) | null = null;
 
+  /** The car's turbo, its boost worked out from V4's engine speed and pedals (v4-turbo.ts); null: a car without one */
+  turbo: V4Turbo | null = null;
+  /** The setup's share of the wastegate's pressure (0.4..1) */
+  wastegateShare = 1;
+
   /** The sim time V4's barrier time was last counted to (s; NaN: none yet) */
   private wallAtS = NaN;
 
@@ -404,6 +414,7 @@ export class V4VisualBridge {
   reset(): void {
     this.hasLastSpin = false;
     this.clock.set(CLOCK_RESET);
+    this.turbo?.reset();
   }
 
   /**
@@ -554,11 +565,36 @@ export class V4VisualBridge {
     this.fxWheels(pose, quat, hud ?? null);
     if (hud) this.hudLapAndTyres(t, hud, raw ?? null);
     this.wallTime(t, raw ?? null);
-    this.neutral(t, base.telemetry, raw ?? null);
+    this.neutral(t, base, raw ?? null);
     return tyres;
   }
 
-
+  /** The boost pressure (absolute bar, 1 without a turbo) at V4's engine speed, pedals, gear and motor power */
+  private boostBar(t: CarTelemetry, base: V4VisualBase, raw: V4HudRaw | null): number {
+    const turbo = this.turbo;
+    if (turbo === null) return 1;
+    if (raw === null) return turbo.bar[0];
+    const tuner = base.telemetry.liveTuner;
+    const driven = base.drivenWheels ?? DRIVEN_REAR;
+    const i = turbo.in;
+    i[TURBO_IN.TIME] = raw.simTimeS;
+    i[TURBO_IN.RPM] = t.rpm;
+    i[TURBO_IN.THROTTLE] = t.throttle;
+    i[TURBO_IN.BRAKE] = t.brake;
+    i[TURBO_IN.GEAR] = t.gear;
+    i[TURBO_IN.SPEED] = t.speedMs;
+    i[TURBO_IN.WHEEL_RPM] = raw.wheelRpm ? 0.5 * (raw.wheelRpm[driven[0]] + raw.wheelRpm[driven[1]]) : 0;
+    i[TURBO_IN.MOTOR_KW] = t.mgukPowerKw;
+    i[TURBO_IN.SOC] = t.ersBatteryPercent / 100;
+    i[TURBO_IN.BRAKE_BIAS] = raw.brakeBiasFront ?? (tuner?.brakeBiasPct ?? 60) / 100;
+    i[TURBO_IN.ENGINE_MAP] = tuner?.engineMap ?? 1;
+    i[TURBO_IN.WETNESS] = wetnessFromWater(raw.waterDepthMm ?? 0);
+    i[TURBO_IN.WASTEGATE] = this.wastegateShare;
+    i[TURBO_IN.STALLED] = (raw.flagBits & HUD_FLAG.ENGINE_STALLED) !== 0 ? 1 : 0;
+    turbo.mode = base.telemetry.f12026?.performanceMode ?? "";
+    turbo.step();
+    return turbo.bar[0];
+  }
 
   /**
    * The effects' wheels' load, slip, slide, lock and surface (V4's, in its order FL, FR, RL, RR, to the rigs' FR, FL,
@@ -742,16 +778,17 @@ export class V4VisualBridge {
   }
 
   /**
-   * What only the TS car has, neutral rather than the shadow's: no turbo gauge, shaft torque, MGU speed of its own
+   * What only the TS car has, neutral rather than the shadow's: no shaft torque, MGU speed of its own
    * (the engine's), per-wheel kerb ridge hits (listeners fall back to the surfaces) or TC throttle cut; car contacts V4's;
    * the TC / ABS lamps V4's
    */
-  private neutral(t: CarTelemetry, baseTel: CarTelemetry, raw: V4HudRaw | null): void {
+  private neutral(t: CarTelemetry, base: V4VisualBase, raw: V4HudRaw | null): void {
+    const baseTel = base.telemetry;
     const c = this.clock;
     const loaded = Number.isFinite(c[LOAD_T]);
     t.verticalG = loaded ? c[LOAD_G_SLOW] : 1;
     t.chassisVerticalG = loaded ? c[LOAD_G_FAST] : 1;
-    t.turboBoostBar = 1;
+    t.turboBoostBar = this.boostBar(t, base, raw);
     t.driveshaftTorqueNm = undefined;
     t.mguRpm = undefined;
     t.iceOff = false;

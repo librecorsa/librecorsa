@@ -529,8 +529,9 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.wheelRideHeightsMm = quad(m.wheelRideHeightsMm);
     m.tireFlatSpotSeverity = quad(m.tireFlatSpotSeverity);
     m.tireDirtyLevel = quad(m.tireDirtyLevel);
-    // What V4 publishes nowhere: no reading (a layout shows a dash, or nothing), never the starting telemetry's number
+    // (the driven car's, which works it out from V4's engine: `carrySession`)
     m.turboBoostBar = NaN;
+    // What V4 publishes nowhere: no reading (a layout shows a dash, or nothing), never the starting telemetry's number
     m.totalPowerKw = NaN;
     m.aeroCopFrontPct = NaN;
     m.ffbClipping = false;
@@ -796,6 +797,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.tireSlipRatio = d.tireSlipRatio;
     m.driveshaftRadS = d.driveshaftRadS;
     m.iceOff = d.iceOff;
+    m.turboBoostBar = d.turboBoostBar;
     m.peers = d.peers;
     m.radar = d.radar;
     m.brakingUrgency = d.brakingUrgency;

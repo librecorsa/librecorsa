@@ -55,7 +55,7 @@ import type { LedPlayerCar } from "@/lib/render/display-lead";
 import type { WebHidFfb } from "./input/webhid-ffb";
 import type { TrackFluxCoords, TrackFluxLine, V4AsphaltFlux } from "./render/webgpu";
 import type { TrackFluxFactory } from "./render/v4-session-hook";
-import type { ChassisSetup } from "./sim/car-setup";
+import { pctScale, type ChassisSetup } from "./sim/car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
 import { type CarPhysicsConfig, F12026_CAR_CONFIG } from "./sim/f12026-car/F12026CarConfig";
 import { LC26_TUNED_CONFIG } from "./sim/f12026-car/Lc26Tune";
@@ -107,6 +107,7 @@ import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { circuitJson, newV4SessionState, V4SessionSync, type V4CircuitRules, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DrawWaitSlot } from "./v4-draw-wait";
+import { V4Turbo } from "./v4-turbo";
 import { V4DriveController, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
 const DRIVEN_REAR: readonly [number, number] = [2, 3];
@@ -1217,6 +1218,11 @@ export class V4PlaySession {
     }
     await drive.applySetup(0, chassis, vehicle);
     this.stats.setups++;
+    if (vehicle !== this.spawnedVehicle || this.visual.turbo === null) {
+      const config = CAR_CONFIGS[vehicle];
+      this.visual.turbo = config?.engine.turbo ? new V4Turbo(config) : null;
+    }
+    this.visual.wastegateShare = Math.min(1, Math.max(0.4, pctScale(chassis.turboBoostPct ?? 0)));
     const respawn = this.phase !== "ready" || this.respawnWanted || vehicle !== this.spawnedVehicle;
     if (respawn) {
       // The session's inputs for the place before the car is spawned there (a cold start is the spawn's; a race's fuel
