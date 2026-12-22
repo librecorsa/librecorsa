@@ -1390,7 +1390,14 @@ impl VehiclePhysics {
                 step.packer[side] = Packer {
                     gap_m: free_travel,
                     k: 0.0,
-                    c: if into > 0.0 { bs.damper.unwrap_or(rubber.damper) + bs.rising_damper.unwrap_or(rubber.rising_damper) * into } else { 0.0 },
+                    c: if into > 0.0 {
+                        let c = bs.damper.unwrap_or(rubber.damper) + bs.rising_damper.unwrap_or(rubber.rising_damper) * into;
+                        // The rubber isn't bonded to the damper's body: letting go, it can lose its push but not pull
+                        let push = (bs.rate + bs.progression * into) * into;
+                        if w.compression_vel < 0.0 { js::min(c, push / -w.compression_vel) } else { c }
+                    } else {
+                        0.0
+                    },
                 };
             }
             let v1 = step_hub_axle(&step, h);

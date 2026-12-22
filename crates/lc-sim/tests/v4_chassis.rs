@@ -213,3 +213,45 @@ fn a_steady_turn_pulls_through_the_real_centre_of_mass() {
         assert!((full - want).abs() < 0.015, "{name}: the turn pulls {full:.3} m ahead of the axle balance, {want:.3} due ({dry:.3} empty)");
     }
 }
+
+// ---- the bump rubbers
+
+/// A bump rubber isn't bonded to the damper: however fast the wheel leaves it, it can lose its push but never pull.
+/// With every damper and inerter off, a corner in the rubber then carries at least what it carries at the rubber's
+/// edge. The cars are packed to a centimetre of travel, for the LC26's plank to leave its rubbers something to do.
+#[test]
+fn a_bump_rubber_never_pulls_the_wheel_up() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (name, cfg) in CARS {
+        let mut config = cfg();
+        for d in [&mut config.suspensions.dampers_controller.front, &mut config.suspensions.dampers_controller.rear] {
+            for m in [&mut d.base, &mut d.heave, &mut d.roll, &mut d.pitch] {
+                (m.slow_bump, m.fast_bump, m.slow_rebound, m.fast_rebound) = (0.0, 0.0, 0.0, 0.0);
+            }
+        }
+        for axle in [&mut config.suspensions.front, &mut config.suspensions.rear] {
+            (axle.bump_stop.range, axle.bump_stop.packer_gap) = (0.01, None);
+        }
+        let mut c = car(config, 0.0, &flat);
+        c.ban_v4_inerters();
+        lift(&mut c, 0.6);
+        // Each corner's force at the rubber's edge on the way in, and the least it has inside on the way out
+        let (mut edge, mut least) = ([0.0f64; 4], [f64::INFINITY; 4]);
+        for _ in 0..500 {
+            c.step(DT, &VehicleInputs::default(), &env);
+            for (i, w) in c.wheels.iter().enumerate() {
+                if w.bump_stop_travel > 0.0 && w.compression_vel > 0.0 && least[i].is_infinite() {
+                    edge[i] = w.suspension_force;
+                } else if w.bump_stop_travel < 0.0 && w.compression_vel < -0.05 {
+                    least[i] = least[i].min(w.suspension_force);
+                }
+            }
+        }
+        println!("{name}: at the edge {edge:.0?} N, least inside {least:.0?} N");
+        for i in 0..4 {
+            assert!(edge[i] > 0.0 && least[i].is_finite(), "{name}: corner {i} never came back out of its rubber");
+            assert!(least[i] > 0.97 * edge[i], "{name}: corner {i} fell to {:.0} N in its rubber, {:.0} N at its edge", least[i], edge[i]);
+        }
+    }
+}
