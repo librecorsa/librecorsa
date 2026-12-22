@@ -56,6 +56,7 @@ Configure visual quality under **Settings > Display > Graphics**.
 
 | Quality preset | Features enabled |
 | :-- | :-- |
+| **Very Low** | Everything **Low** leaves out, and no screen effects either: the frame is drawn straight to the screen, anti-aliased by the canvas. No sharpening, radial blur or weather colour grade. With three screens it draws as **Low** |
 | **Low** | No sun shadows, bloom, MSAA, or live car reflections; FXAA, simplified sky, reduced foliage density, lighter surface detail, 2K textures, lower internal resolution |
 | **Medium** | Sun shadows, live car reflections, full atmospheric sky with clouds, FXAA, slightly reduced foliage, 2K textures, no bloom |
 | **High** | All WebGL effects enabled, including bloom, 4× MSAA (desktop), soft sun shadows, ambient occlusion, and 4K desktop textures |
@@ -63,7 +64,7 @@ Configure visual quality under **Settings > Display > Graphics**.
 
 On desktop browsers, **High** enables hardware MSAA anti-aliasing (and **Ultra** uses TRAA); on **Low**, **Medium**, phones, and tablets, FXAA runs instead.
 
-- **Quality:** `Low`, `Medium`, `High`, or `Ultra` on WebGPU-capable desktops (defaults to `High` on desktop, `Medium` on mobile and standalone VR, and drops to `Low` once on older Intel HD/UHD/Iris or Windows ARM GPUs).
+- **Quality:** `Very Low`, `Low`, `Medium`, `High`, or `Ultra` on WebGPU-capable desktops (defaults to `High` on desktop, `Medium` on mobile and standalone VR, and drops to `Low` once on older Intel HD/UHD/Iris or Windows ARM GPUs). `Very Low` is never picked for you.
 - **Sharp Low:** Available when **Quality** is set to `Low`. Renders Low effects at Medium internal resolution (`"Draws Low at Medium resolution"`).
 - **Render resolution:** Scales internal rendering from `50%` to `150%` in `5%` increments (`100%` default), multiplied on top of the active preset.
 - **Driver body:** Shows drivers' bodies and arms inside cars that have them (`Off` by default; helmets always render).
