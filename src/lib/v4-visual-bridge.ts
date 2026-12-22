@@ -15,8 +15,9 @@
  *   longitudinal g, slip ratios and angles, wheel loads, suspension travel (and its rate), the stall, the lap's
  *   distance, progress, validity, count and times, the lateral offset, fuel, tyre temperatures, wear and pressures,
  *   the force feedback's normalised torque, the driven wheels' speed and the TC / ABS lamps. Telemetry order (FL, FR,
- *   RL, RR) is the sim's own wheel order. What only the TS car has (turbo boost, the shaft's torque, per-wheel kerb
- *   ridge hits, car contacts, tyre dirt, the TC's throttle cut) is neutral here, not the TS car's: that car is a shadow
+ *   RL, RR) is the sim's own wheel order. The turbo's boost (v4-turbo.ts), the shafts' torque, the motor's speed, the
+ *   engine off out of the pit box and the tyres' dirt (v4-driveline.ts) are worked out from V4's readings. What only the
+ *   TS car has (per-wheel kerb ridge hits, the TC's throttle cut) is neutral here, not the TS car's: that car is a shadow
  *   driven with the same inputs that soon leaves V4's line (it went off and stopped at the first corners). The rest
  *   still reads through to the TS car's live telemetry (its prototype, not copied).
  *
@@ -30,6 +31,7 @@ import type { SimulatorWheel, TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery, TrackSurfaceKind } from "./sim/f12026-car/TrackColliderQuery";
 import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
 import { wetnessFromWater } from "./sim/wet-tyres";
+import { DRIVE_IN, DRIVE_OUT, type V4Driveline } from "./v4-driveline";
 import { TURBO_IN, type V4Turbo } from "./v4-turbo";
 import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
@@ -130,6 +132,8 @@ export interface V4HudRaw {
   /** The front's share of the brakes as it is now (0..1) and the water on the road (mm), for the turbo's boost */
   readonly brakeBiasFront?: number;
   readonly waterDepthMm?: number;
+  /** The rubber on the road each tyre rolls over (0..1), for the tyres' dirt */
+  readonly marblePickup?: ArrayLike<number>;
   /**
    * V4's own barrier time (s): summed by the sim each 500 Hz step against a barrier above 2 m/s, back to 0 when the car
    * is placed (HudFrame `wall_contact_s`, from 693ec1962). Absent: the bridge sums it from the frames' flag
@@ -156,13 +160,17 @@ function copy4(from: ArrayLike<number> | undefined, to: Float64Array, at: number
 /** Degrees to radians */
 const DEG = Math.PI / 180;
 const SURFACE_OF_CODE: readonly SurfaceType[] = ["asphalt", "kerb", "kerb", "runoff", "asphalt", "grass", "runoff"];
+/** The pit lane's code */
+const PIT_LANE_CODE = 4;
+/** The codes a tyre picks dirt up on, as `advanceTreadDirt` names them (gravel apart from the run-off, unlike above) */
+const DIRT_OF_CODE: readonly string[] = ["", "", "", "runoff", "", "grass", "gravel"];
 /** Codes past the track's edge: run-off, grass, gravel */
 const OFF_CODES = (1 << 3) | (1 << 5) | (1 << 6);
 const RPM_TO_RAD_S = Math.PI / 30;
 
 const TWO_PI = Math.PI * 2;
 const DRIVEN_REAR: readonly [number, number] = [2, 3];
-/** No tyre dirt: V4 publishes none, and the shadow's (often in the grass) is not this car's */
+/** No tyre dirt where none is worked out (`V4Driveline`): the shadow's (often in the grass) is not this car's */
 const CLEAN_TYRES: [number, number, number, number] = [0, 0, 0, 0];
 const GRAVITY = 9.81;
 /** How slowly `verticalG` follows the wheel loads (s): the speed's downforce, not the road's bumps */
@@ -334,6 +342,8 @@ export class V4VisualBridge {
 
   /** The car's turbo, its boost worked out from V4's engine speed and pedals (v4-turbo.ts); null: a car without one */
   turbo: V4Turbo | null = null;
+  /** The car's shafts, motor, electric running and tyre dirt for its sounds (v4-driveline.ts); null: the car has none */
+  driveline: V4Driveline | null = null;
   /** The setup's share of the wastegate's pressure (0.4..1) */
   wastegateShare = 1;
 
@@ -387,6 +397,7 @@ export class V4VisualBridge {
   private readonly brakeTempsC: [number, number, number, number] = [0, 0, 0, 0];
   // The bridge's own per-wheel arrays and views (refreshed in place, never the TS car's)
   private readonly wheelSurfaces: [SurfaceType, SurfaceType, SurfaceType, SurfaceType] = ["asphalt", "asphalt", "asphalt", "asphalt"];
+  private readonly dirtUnder: [string, string, string, string] = ["", "", "", ""];
   private readonly tireSlip: [number, number, number, number] = [0, 0, 0, 0];
   private readonly suspVelMs: [number, number, number, number] = [0, 0, 0, 0];
   private readonly lastTravelMm = new Float64Array(4);
@@ -415,6 +426,7 @@ export class V4VisualBridge {
     this.hasLastSpin = false;
     this.clock.set(CLOCK_RESET);
     this.turbo?.reset();
+    this.driveline?.reset();
   }
 
   /**
@@ -565,8 +577,31 @@ export class V4VisualBridge {
     this.fxWheels(pose, quat, hud ?? null);
     if (hud) this.hudLapAndTyres(t, hud, raw ?? null);
     this.wallTime(t, raw ?? null);
-    this.neutral(t, base, raw ?? null);
+    this.neutral(t, base, pose, raw ?? null);
     return tyres;
+  }
+
+  /** The driveline's inputs, its electric running and its tyres' dirt, ahead of the turbo's step */
+  private beginDriveline(line: V4Driveline, t: CarTelemetry, pose: V4PoseLike, raw: V4HudRaw): void {
+    const i = line.in;
+    const codes = pose.surfaceCodes;
+    let onPit = 0;
+    if (codes && codes.length >= 4) {
+      for (let j = 0; j < 4; j++) {
+        if (codes[j] === PIT_LANE_CODE) onPit++;
+        this.dirtUnder[j] = DIRT_OF_CODE[codes[j]] ?? "";
+      }
+    }
+    i[DRIVE_IN.TIME] = raw.simTimeS;
+    i[DRIVE_IN.SPEED_KMH] = t.speedKmh;
+    i[DRIVE_IN.GEAR] = t.gear;
+    i[DRIVE_IN.RPM] = t.rpm;
+    i[DRIVE_IN.SOC] = t.ersBatteryPercent / 100;
+    i[DRIVE_IN.PIT_WHEELS] = onPit;
+    i[DRIVE_IN.STALLED] = (raw.flagBits & HUD_FLAG.ENGINE_STALLED) !== 0 ? 1 : 0;
+    i[DRIVE_IN.SHAFT_RAD_S] = t.driveshaftRadS ?? 0;
+    i[DRIVE_IN.MOTOR_KW] = t.mgukPowerKw;
+    line.begin(this.dirtUnder, raw.marblePickup ?? null);
   }
 
   /** The boost pressure (absolute bar, 1 without a turbo) at V4's engine speed, pedals, gear and motor power */
@@ -590,7 +625,7 @@ export class V4VisualBridge {
     i[TURBO_IN.ENGINE_MAP] = tuner?.engineMap ?? 1;
     i[TURBO_IN.WETNESS] = wetnessFromWater(raw.waterDepthMm ?? 0);
     i[TURBO_IN.WASTEGATE] = this.wastegateShare;
-    i[TURBO_IN.STALLED] = (raw.flagBits & HUD_FLAG.ENGINE_STALLED) !== 0 ? 1 : 0;
+    i[TURBO_IN.STALLED] = (raw.flagBits & HUD_FLAG.ENGINE_STALLED) !== 0 || this.driveline?.electric ? 1 : 0;
     turbo.mode = base.telemetry.f12026?.performanceMode ?? "";
     turbo.step();
     return turbo.bar[0];
@@ -778,27 +813,36 @@ export class V4VisualBridge {
   }
 
   /**
-   * What only the TS car has, neutral rather than the shadow's: no shaft torque, MGU speed of its own
-   * (the engine's), per-wheel kerb ridge hits (listeners fall back to the surfaces) or TC throttle cut; car contacts V4's;
-   * the TC / ABS lamps V4's
+   * What V4 doesn't publish: worked out from what it does (the turbo, the driveline, the tyres' dirt), else neutral
+   * rather than the shadow's (per-wheel kerb ridge hits: listeners fall back to the surfaces; the TC's throttle cut); car
+   * contacts V4's; the TC / ABS lamps V4's
    */
-  private neutral(t: CarTelemetry, base: V4VisualBase, raw: V4HudRaw | null): void {
+  private neutral(t: CarTelemetry, base: V4VisualBase, pose: V4PoseLike, raw: V4HudRaw | null): void {
     const baseTel = base.telemetry;
     const c = this.clock;
     const loaded = Number.isFinite(c[LOAD_T]);
     t.verticalG = loaded ? c[LOAD_G_SLOW] : 1;
     t.chassisVerticalG = loaded ? c[LOAD_G_FAST] : 1;
+    const line = this.driveline;
+    if (line !== null && raw !== null) this.beginDriveline(line, t, pose, raw);
     t.turboBoostBar = this.boostBar(t, base, raw);
-    t.driveshaftTorqueNm = undefined;
-    t.mguRpm = undefined;
-    t.iceOff = false;
+    if (line !== null && raw !== null) {
+      line.in[DRIVE_IN.ENGINE_NM] = this.turbo ? this.turbo.engineNm[0] : 0;
+      line.finish();
+    }
+    // (the shafts' torque where the engine's is known: a turbo car's. The gear whines go by the pedal without it)
+    t.driveshaftTorqueNm = line !== null && this.turbo !== null ? line.out[DRIVE_OUT.SHAFT_NM] : undefined;
+    t.mguRpm = line?.motorOnGearbox ? line.out[DRIVE_OUT.MOTOR_RPM] : undefined;
+    // Out of the pit box on the motor alone: the engine is off, and its speed reads none, as the TS car's
+    t.iceOff = line !== null && line.electric;
+    if (t.iceOff) t.rpm = 0;
     t.wheelKerbHit = undefined;
     t.kerbHitHz = undefined;
     // Car-to-car contact: V4's own with the cars of a V4 field (`contactSource`), never the shadow's
     t.carContact = this.contactSource?.() ?? undefined;
     // (no front downforce from V4: the FFB's downforce compensation rests rather than follow the shadow's)
     t.frontDownforceN = NaN;
-    t.tireDirtyLevel = CLEAN_TYRES;
+    t.tireDirtyLevel = line !== null ? line.dirt : CLEAN_TYRES;
     const ch = baseTel.f12026;
     if (ch) {
       this.channels.src = ch;

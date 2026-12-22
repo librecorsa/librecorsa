@@ -103,10 +103,12 @@ import type { CarPoseSlot } from "./render/v4-sab-bridge";
 import type { V4FfbFeed } from "./input/v4-ffb";
 import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
 import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } from "./v4-visual-bridge";
+import { VEHICLE_MODELS } from "./cars/vehicle-models";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { circuitJson, newV4SessionState, V4SessionSync, type V4CircuitRules, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DrawWaitSlot } from "./v4-draw-wait";
+import { V4Driveline } from "./v4-driveline";
 import { V4Turbo } from "./v4-turbo";
 import { V4DriveController, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
@@ -490,11 +492,18 @@ export class V4PlaySession {
    * layer, or one that refuses it, is told once in the log and keeps driving on raw inputs
    */
   setDriverAids(json: string): void {
+    if (json !== this.aidsJson) {
+      // (`DriverAidsJson`'s two flags, read out of the text this session otherwise only passes on)
+      this.manualClutch = json.includes('"auto_shift":false') && json.includes('"auto_clutch":false');
+      if (this.visual.driveline) this.visual.driveline.manualClutch = this.manualClutch;
+    }
     this.aidsJson = json;
     this.pushDriverAids();
   }
 
   private aidsJson: string | null = null;
+  /** The driver works the clutch (the last aids') */
+  private manualClutch = false;
   /** The driver aids the sim has for the car spawned now (null: none since the spawn) */
   private aidsSent: string | null = null;
   private aidsInFlight = false;
@@ -1218,9 +1227,11 @@ export class V4PlaySession {
     }
     await drive.applySetup(0, chassis, vehicle);
     this.stats.setups++;
-    if (vehicle !== this.spawnedVehicle || this.visual.turbo === null) {
+    if (vehicle !== this.spawnedVehicle || this.visual.driveline === null) {
       const config = CAR_CONFIGS[vehicle];
       this.visual.turbo = config?.engine.turbo ? new V4Turbo(config) : null;
+      this.visual.driveline = config ? new V4Driveline(config, VEHICLE_MODELS[vehicle].simProfile?.motorOnGearbox === true) : null;
+      if (this.visual.driveline) this.visual.driveline.manualClutch = this.manualClutch;
     }
     this.visual.wastegateShare = Math.min(1, Math.max(0.4, pctScale(chassis.turboBoostPct ?? 0)));
     const respawn = this.phase !== "ready" || this.respawnWanted || vehicle !== this.spawnedVehicle;

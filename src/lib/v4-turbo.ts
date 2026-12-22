@@ -56,6 +56,8 @@ export class V4Turbo {
   readonly in = new Float64Array(IN_COUNT);
   /** [0] the boost pressure as the telemetry gives it (absolute bar, to 0.01; 1: none) */
   readonly bar = new Float64Array([1]);
+  /** [0] the engine's own torque at the crank (Nm, − on the overrun), without the motor's: 0 while a down-shift has it free */
+  readonly engineNm = new Float64Array(1);
   /** The performance mode as the car has it now (`F12026Channels.performanceMode`): an MGU-H holds the rotor only while it deploys */
   mode = "";
   private readonly state: Float64Array;
@@ -97,13 +99,38 @@ export class V4Turbo {
     let bar = 1;
     for (let k = 0; k < turbos.length; k++) if (turbos[k].maxBoost > 0) bar += (turbos[k].displayMaxBoostBar * s[BOOST + k]) / turbos[k].maxBoost;
     this.bar[0] = Math.round(bar * 100) / 100;
+    this.torque();
+  }
+
+  /** The engine's torque with this plate and boost (VehiclePhysics.ts, "Combustion torque" and "Turbo lag") */
+  private torque(): void {
+    const i = this.in;
+    const s = this.state;
+    const { engine: eng, gearbox: gb } = this.cfg;
+    const rpm = i[TURBO_IN.RPM];
+    const plate = s[PLATE];
+    const cap = clamp(i[TURBO_IN.WASTEGATE], 0.4, 1);
+    let live = 0;
+    let full = 0;
+    for (let k = 0; k < this.turbos.length; k++) {
+      const turbo = this.turbos[k];
+      live += Math.min(s[BOOST + k], turbo.maxBoost * cap, turboBoostAsked(turbo, rpm, plate));
+      full += turboSteadyBoost(turbo, rpm);
+    }
+    const share = Math.min(1, (1 + live) / (1 + (this.turbos[0].throttleInBoostLaw ? full : full * plate)));
+    const omega = Math.max(rpm, eng.idleRpm) / RADS2RPM;
+    const most = (this.powerLut.evaluate(rpm) * MAP_TORQUE[clamp(Math.round(i[TURBO_IN.ENGINE_MAP]), 1, 5) - 1] * 1000) / omega;
+    let nm = plate * most * share - (1 - plate) * this.coastLut.evaluate(rpm) * this.modeNow().coastTorqueScale;
+    if (s[SHIFT_LEFT] > 0) nm = s[SINCE_DOWN] < Infinity ? 0 : Math.min(nm, nm * gb.shiftTorqueFraction);
+    else nm += (s[PLATE_NOW] - plate) * most;
+    this.engineNm[0] = i[TURBO_IN.STALLED] > 0 || !Number.isFinite(nm) ? 0 : nm;
   }
 
   private settle(): void {
     const i = this.in;
     const s = this.state;
     this.fresh = false;
-    s[PLATE] = 0;
+    s[PLATE] = s[PLATE_NOW] = 0;
     s[SINCE_DOWN] = Infinity;
     s[SHIFT_LEFT] = 0;
     const share = clamp(i[TURBO_IN.WASTEGATE], 0.4, 1);

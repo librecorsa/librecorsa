@@ -132,6 +132,8 @@ export interface SabHudSnapshot {
   /** Each strip's tread bulk, under its surface: the carcass temperature V4's grip reads with the surface's */
   tyreGripCarcassTempC: Float32Array;
   tyrePressureKpa: Float32Array;
+  /** The rubber on the road each tyre rolls over (0..1) */
+  marblePickup: Float32Array;
   brakeDiscTempC: Float32Array;
   brakePadTempC: Float32Array;
   /** 0..1 */
@@ -216,6 +218,7 @@ export function createSabHudSnapshot(traces: HudTraces = createHudTraces()): Sab
     tyreBulkTempC: new Float32Array(12),
     tyreGripCarcassTempC: new Float32Array(12),
     tyrePressureKpa: new Float32Array(4),
+    marblePickup: new Float32Array(4),
     brakeDiscTempC: new Float32Array(4),
     brakePadTempC: new Float32Array(4),
     tyreWear: new Float32Array(4),
@@ -798,6 +801,9 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.driveshaftRadS = d.driveshaftRadS;
     m.iceOff = d.iceOff;
     m.turboBoostBar = d.turboBoostBar;
+    m.tireDirtyLevel = d.tireDirtyLevel;
+    // (its engine off out of the pit box: V4's engine speed is the gearbox's then)
+    if (d.iceOff) m.rpm = 0;
     m.peers = d.peers;
     m.radar = d.radar;
     m.brakingUrgency = d.brakingUrgency;
@@ -937,9 +943,9 @@ export class SabHudRuntime implements HotTelemetrySource {
       m.brakeTempsC[c] = Math.round(disc);
       m.tireGrainLevel![c] = dv.getFloat32(fb + F.tyre_graining.offset + c * F.tyre_graining.stride, true);
       m.tireBlisterLevel![c] = dv.getFloat32(fb + F.tyre_blistering.offset + c * F.tyre_blistering.stride, true);
-      // (0..1 of the deepest flat spot the model lets a tyre have, V4's own severity; the rubber and dirt picked up)
+      // (0..1 of the deepest flat spot the model lets a tyre have, V4's own severity)
       m.tireFlatSpotSeverity![c] = Math.min(1, dv.getFloat32(fb + F.flat_spot_amp_mm.offset + c * F.flat_spot_amp_mm.stride, true) / (FLAT_SPOT_MAX_DROP_M * 1000));
-      m.tireDirtyLevel![c] = dv.getFloat32(fb + F.marble_pickup.offset + c * F.marble_pickup.stride, true);
+      r.marblePickup[c] = dv.getFloat32(fb + F.marble_pickup.offset + c * F.marble_pickup.stride, true);
       // Each axle's ride height on both its wheels, whole millimetres, as the page's own car gives them
       m.wheelRideHeightsMm[c] = Math.round((c < 2 ? r.rideHeightFrontM : r.rideHeightRearM) * 1000);
       m.wheelSlipRatios[c] = dv.getFloat32(fb + F.slip_ratio.offset + c * F.slip_ratio.stride, true);
