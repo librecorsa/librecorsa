@@ -36,7 +36,8 @@ pub struct CarProjection {
 /// `AiDriverConfig`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AiDriverConfig {
-    /// Pace: the share of its plan's speeds the driver carries, `0.85..=1.05`.
+    /// Pace: the share of its plan's speeds the driver carries, `0.5..=1.05` (a flag's lift and a wet road's pace reach
+    /// well under a slow driver's).
     pub skill: f64,
     /// How readily it goes for a gap and how close it follows, `0..=1`.
     pub aggression: f64,
@@ -58,7 +59,7 @@ impl AiDriverConfig {
     pub fn clamped(self) -> Self {
         let finite = |x: f64, d: f64| if x.is_finite() { x } else { d };
         Self {
-            skill: js::clamp(finite(self.skill, 0.97), 0.85, 1.05),
+            skill: js::clamp(finite(self.skill, 0.97), 0.5, 1.05),
             aggression: js::clamp(finite(self.aggression, 0.5), 0.0, 1.0),
             line_offset_m: js::clamp(finite(self.line_offset_m, 0.0), -3.0, 3.0),
             look_s: js::clamp(finite(self.look_s, PLAN_LOOK_S_DEFAULT), 0.1, 0.6),

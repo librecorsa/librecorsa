@@ -343,6 +343,8 @@ impl SimWorld {
         w.realism = self.realism;
         w.wet_severity = self.wet_severity;
         w.track_surface = self.track_surface;
+        // The player's car's session: the page measures the car the player and the field drive
+        (w.overtaking[1], w.race[1]) = (self.overtaking[0], self.race[0]);
         w.track_evolution.clone_from(&self.track_evolution);
         w.full_grip_held = self.full_grip_held;
         w.set_water_mm(water);
