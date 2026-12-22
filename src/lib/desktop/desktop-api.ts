@@ -1,7 +1,7 @@
 /**
  * The desktop app's own calls (crates/lc-desktop/src/api.rs): a file saved in the player's folders, those folders
- * opened, Discord presence, the wheel's state, its force-feedback choices and the car's rotation, the telemetry export, and
- * the rooms `librecorsa://` links ask to join. Only the desktop app (lc-desktop) answers them, in the window it
+ * opened, Discord presence, the wheel's state, its force-feedback choices and the car's rotation, the telemetry export,
+ * the rooms `librecorsa://` links ask to join, and the files kept for offline play. Only the desktop app (lc-desktop) answers them, in the window it
  * opened, and only those its identity lists as features (`launcherFeatures`): on the web and in the older Go launcher
  * nothing here is called.
  *
@@ -25,7 +25,9 @@ export type DesktopFeature =
   | "wheel-range"
   | "telemetry"
   /** `librecorsa://join/<code>` links the app was opened with while it ran: the room to join, as an invite */
-  | "links";
+  | "links"
+  /** The site's hosted files kept on disk by the app, and "Download all" */
+  | "keeps-files";
 
 /** Whether the desktop app does `feature` in this window */
 export const desktopHas = async (feature: DesktopFeature): Promise<boolean> => (await launcherFeatures()).includes(feature);
@@ -246,4 +248,45 @@ export async function sendTelemetryDrive(drive: TelemetryDrive, keepalive = fals
     keepalive,
   });
   if (!res.ok) await answer(res);
+}
+
+/** What a check or a download of the site's files is doing (crates/lc-desktop/src/offline.rs) */
+export type OfflinePhase = "idle" | "checking" | "ready" | "downloading" | "done" | "cancelled" | "failed";
+
+export interface OfflineStatus {
+  phase: OfflinePhase;
+  /** Files checked or downloaded so far, of `files` */
+  done: number;
+  /** Checking: the files named. Ready and downloading: the files to download */
+  files: number;
+  bytes: number;
+  bytesDone: number;
+  /** Files whose size the site didn't state */
+  unsizedFiles: number;
+  /** Named files the site doesn't have */
+  missing: number;
+  failed: number;
+  reason: "offline" | "space" | "files" | "disk" | null;
+  /** A cancelled or stopped download can go on where it was */
+  resumable: boolean;
+  /** The disk's free room, and what a download leaves of it */
+  free: number | null;
+  keepFree: number;
+  kept: { files: number; bytes: number };
+  /** False when the app was started with --offline */
+  canDownload: boolean;
+}
+
+export async function readOffline(): Promise<OfflineStatus> {
+  return answer<OfflineStatus>(await fetch("/__launcher/offline", { headers: HEADER, cache: "no-store", credentials: "same-origin" }));
+}
+
+/** Checks which of `files` have to be downloaded, and how much that is */
+export async function planOffline(files: readonly string[]): Promise<OfflineStatus> {
+  return answer<OfflineStatus>(await post("/__launcher/offline", { action: "plan", files }));
+}
+
+/** Starts (or goes on with) the planned download, cancels what runs, or removes the kept files */
+export async function changeOffline(action: "start" | "cancel" | "remove"): Promise<OfflineStatus> {
+  return answer<OfflineStatus>(await post("/__launcher/offline", { action }));
 }

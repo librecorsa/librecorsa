@@ -119,6 +119,8 @@ pub struct Status {
     /// Files that couldn't be downloaded
     pub failed: u64,
     pub reason: Option<Reason>,
+    /// A cancelled or stopped download can go on where it was, without checking again
+    pub resumable: bool,
     /// The disk's free room
     pub free: Option<u64>,
     /// What a download leaves of it
@@ -234,6 +236,7 @@ impl OfflineContent {
             missing: s.missing,
             failed: s.failed,
             reason: s.reason,
+            resumable: !s.plan.is_empty() && matches!(s.phase, Phase::Cancelled | Phase::Failed),
             free,
             keep_free: KEEP_FREE_BYTES,
             kept: Usage { files, bytes },

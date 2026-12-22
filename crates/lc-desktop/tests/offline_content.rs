@@ -254,7 +254,8 @@ async fn a_cancelled_run_leaves_nothing_half_written() {
     assert!(matches!(o.remove().await, Err(Refusal::Busy)));
 
     o.cancel();
-    assert_eq!(o.status().await.phase, Phase::Cancelled);
+    let s = o.status().await;
+    assert_eq!((s.phase, s.resumable), (Phase::Cancelled, true), "the download can go on");
     let started = Instant::now();
     while temporaries(&dir.0) > 0 {
         assert!(started.elapsed() < Duration::from_secs(10), "the unfinished file stays");
