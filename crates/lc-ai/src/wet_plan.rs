@@ -1,14 +1,14 @@
 //! What water on the road leaves of the limits a V4 car's AI driver plans on: its measured dry g-g-v table times the
-//! grip its tyres have on that water against the grip of the slicks the table was measured on, speed by speed. No factor
-//! here is tuned to a lap; each is the V4 tyre's own on water ([`lc_sim::v4::wet_v4`], [`lc_sim::wet_tyres`]):
+//! grip its tyres have on that water against the grip of the slicks the table was measured on, speed by speed. Each
+//! factor is the V4 tyre's own on water ([`lc_sim::v4::wet_v4`], [`lc_sim::wet_tyres`]), none tuned to a lap:
 //!
 //! - the compound's own peak grip against the measured slick's, cornering and braking (a rain tyre's is lower);
 //! - the water film's, the deep water's and a slick's boundary loss (`film_grip`);
 //! - the share of its load a tyre keeps on the road before it planes, which falls with speed (`grip_load_share`).
 //!
-//! The weaker axle's, at each speed. The rest of what a wet tyre does is read as the car drives, not planned: its heat,
-//! pressure and wear as on a dry road, and its tread rubber's grip at its temperature on the water it is on
-//! ([`rubber_grip`]).
+//! The weaker axle's, at each speed. How much of that a driver uses is this model's own (`driven_share`). The rest of
+//! what a wet tyre does is read as the car drives, not planned: its heat, pressure and wear as on a dry road, and its
+//! tread rubber's grip at its temperature on the water it is on ([`rubber_grip`]).
 //!
 //! On a dry road a car on slicks has no wet plan: its driver runs the plan it was given, bit for bit.
 
@@ -220,7 +220,7 @@ const DRIER_S: f64 = 40.0;
 /// [`AiDriverState::plan`]: crate::driver::AiDriverState::plan
 #[derive(Clone, Debug, Default)]
 pub struct WaterWatch {
-    /// The water under its tyres (mm), as it senses it; NaN until it has looked.
+    /// The water under its tyres (mm), as it senses it; `None` on a dry road.
     felt_mm: Option<f64>,
     /// What its plan is made for: the level, the compound and the quarters of its tread gone. `None` on its given plan.
     pub(crate) on: Option<WetKey>,

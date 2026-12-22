@@ -185,7 +185,7 @@ fn projected_line_miss(away: f64, outward: f64, clearance: f64, half_track: f64)
 /// starts in its window, a cold one below it), and never above 1, so it only ever slows for it. Held at one steer at
 /// 41 m/s an AMG GT3's lateral fell from 1.83 g to 1.68 g in 38 s as its loaded front reached 143 °C and 0.90 of its
 /// grip, and on a 100 m ring at the plan's speed it ran 1.5 m wide of its line.
-fn tyre_condition_grip(w: &[WheelState; 4]) -> Option<f64> {
+pub(crate) fn tyre_condition_grip(w: &[WheelState; 4]) -> Option<f64> {
     let axle = |a: usize, b: usize| {
         let fz = w[a].fz + w[b].fz;
         if fz > 1.0 { Some((w[a].fz * w[a].condition_grip + w[b].fz * w[b].condition_grip) / fz) } else { None }

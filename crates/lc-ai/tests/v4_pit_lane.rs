@@ -9,6 +9,8 @@
 //! - `ai_pit_cancel` cancels `Requested` (`1 → 0`), is a safe `Ok(())` no-op in `0 | 2 | 3 | 4`, and rejects invalid
 //!   slots; replacing a `Requested` order updates it cleanly.
 //! - Missed pit entry (`past > 60 m` after arming) resets `1 → 0`; early-lap requests do not cancel prematurely.
+//! - On a wet road a car slows for the lane's bends and keeps to its line; one that stands against something in the lane
+//!   is put back on the line and finishes its stop.
 //! - Strict validation of `load_pit_lane_json` and `ai_pit_request` (including empty `boxes: []` fallback and V3
 //!   refusal) plus lifecycle resets (`start_race`, `place_car`, `retire_car`, `disable_ai_driver`, `spawn_car`).
 //! - `SnapshotRing` save/restore mid-stop (`InLane`, `InBox`, `Leaving`) produces bit-identical `state_sha256_hex()`.
@@ -308,6 +310,72 @@ fn full_physical_pit_stop_end_to_end() {
         assert_eq!(car(&w, 1).recoveries, 0, "code={code}: recovered after pit rejoin");
         assert!(car(&w, 1).lap.laps > laps_before, "code={code}: failed to complete a lap after pit rejoin");
     }
+}
+
+/// The farthest (m) an AMG GT3 on `compound` and `water_mm` of water is from its place across the pit lane, and from
+/// pointing along it (rad), between the first 10 m and its box and again until it is handed back.
+fn worst_in_lane(water_mm: f64, compound: &str) -> [f64; 2] {
+    let mut w = setup_stadium_world(VEHICLE_CODE_AMG_GT3, stadium().length_m - 700.0, 40.0);
+    w.set_water_mm(water_mm);
+    let tyre = car(&w, 1).vehicle.config.compound_for_slot(serde_json::from_value(json!(compound)).unwrap());
+    car_mut(&mut w, 1).vehicle.fit_new_tyre_set(tyre);
+    w.ai_pit_request(1, 0, &json!({"compound": compound, "serviceS": 1.0, "repair": false, "fuelKg": 0.0}).to_string()).unwrap();
+    let lane = w.pit_lane().unwrap().clone();
+    let (mut sab, mut worst, mut been) = (vec![0u8; SAB_TOTAL_BYTES], [0.0f64; 2], false);
+    for _ in 0..60 * 500 {
+        w.step_sab_image(&mut sab, 1).unwrap();
+        let c = car(&w, 1);
+        if matches!(c.pit.state, PitState::InLane | PitState::Leaving) && c.pit.lane_m > c.pit.start_lane_m + 10.0 {
+            let (_, _, _, tx, tz) = lane.point_at(c.pit.lane_m);
+            let along = c.vehicle.ez.x * tx + c.vehicle.ez.z * tz;
+            worst[0] = worst[0].max((c.pit.offset_m - lane.offset_at(&c.pit, c.pit.lane_m)).abs());
+            worst[1] = worst[1].max(det64::acos(along.clamp(-1.0, 1.0)));
+        }
+        been |= c.pit.state == PitState::InBox;
+        if been && c.pit.state == PitState::None {
+            return worst;
+        }
+    }
+    panic!("on {water_mm} mm of water its stop never ended: {:?}", car(&w, 1).pit);
+}
+
+#[test]
+fn a_wet_pit_lane_is_driven_at_the_speed_its_bends_allow() {
+    for (water_mm, compound) in [(0.0, "medium"), (0.5, "medium"), (0.8, "intermediate"), (2.35, "wet")] {
+        let [off, turned] = worst_in_lane(water_mm, compound);
+        let most = if water_mm > 0.0 { 0.5 } else { 1.0 };
+        assert!(off < most && turned < 0.5, "on {water_mm} mm of water ({compound}) it ran {off:.2} m off the lane's line, turned {turned:.2} rad");
+    }
+}
+
+#[test]
+fn a_car_stuck_in_the_pit_lane_is_put_back_and_finishes_its_stop() {
+    let mut w = setup_stadium_world(VEHICLE_CODE_AMG_GT3, stadium().length_m - 300.0, 30.0);
+    w.ai_pit_request(1, 0, &json!({"compound": "medium", "serviceS": 2.0, "repair": false, "fuelKg": 0.0}).to_string()).unwrap();
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    while car(&w, 1).pit.state != PitState::InLane || car(&w, 1).pit.lane_m < 40.0 {
+        w.step_sab_image(&mut sab, 1).unwrap();
+        assert!(w.steps() < 30 * 500);
+    }
+    // Something holds it where it is
+    for step in 0..9 * 500 {
+        let slot = car_mut(&mut w, 1);
+        (slot.vehicle.velocity.x, slot.vehicle.velocity.z) = (0.0, 0.0);
+        w.step_sab_image(&mut sab, 1).unwrap();
+        assert!(step > 7 * 500 || car(&w, 1).marshal_recoveries == 0, "put back after {step} steps");
+    }
+    assert_eq!((car(&w, 1).marshal_recoveries, car(&w, 1).pit.state), (1, PitState::InLane));
+    let mut seen = vec![PitState::InLane];
+    for _ in 0..60 * 500 {
+        w.step_sab_image(&mut sab, 1).unwrap();
+        let state = car(&w, 1).pit.state;
+        if seen.last() != Some(&state) {
+            seen.push(state);
+        }
+    }
+    assert_eq!(seen, [PitState::InLane, PitState::InBox, PitState::Leaving, PitState::None]);
+    let c = car(&w, 1);
+    assert_eq!((c.marshal_recoveries, c.vehicle.compound), (1, c.vehicle.config.compound_for_slot(CompoundSlot::Medium)));
 }
 
 #[test]

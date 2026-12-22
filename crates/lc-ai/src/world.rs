@@ -427,7 +427,7 @@ impl CarSlot {
         } else if self.pit.in_pit_lane()
             && let Some(lane) = pit_lane
         {
-            vin = lane.compute_pit_inputs(&mut self.pit, &self.vehicle, self.field.cap_ms, FIXED_DT);
+            vin = lane.compute_pit_inputs(&mut self.pit, &self.vehicle, field_cap, FIXED_DT);
         } else if let Some(ctl) = self.control.as_mut() {
             let state = control_state_of(&self.vehicle, &self.road, self.last_steer);
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);

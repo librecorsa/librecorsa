@@ -13,6 +13,7 @@ use sha2::Sha256;
 
 use lc_sim::vehicle::VehicleInputs;
 
+use super::pit::PitCarState;
 use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, PitState, SimWorld, WorldError, grid_place};
 use crate::driver::{AiDriverConfig, AiDriverState};
 use crate::energy_rules::ErsIntent;
@@ -46,6 +47,9 @@ const STALL_S: f64 = 3.0;
 /// Under this (m/s) a car coasting on an empty tank has stopped: before a field that takes a car under [`STALL_MS`] for
 /// stuck (the page's, over 12 s later) would put it back on the road.
 const DRY_STOPPED_MS: f64 = 1.0;
+/// A car stalled this long (s) on its way through the pit lane is put back on the lane's line: longer than the slowest
+/// pull-away and the crawl to the box marks.
+const LANE_STALL_S: f64 = 8.0;
 /// The marshals leave this much between the car they put back and one standing beside it (m).
 const MARSHAL_GAP_M: f64 = 0.6;
 /// A measured lap is given up when the car had to be put back this many times.
@@ -492,8 +496,9 @@ impl SimWorld {
     /// `recoverStuckCars`: a driven V4 car stalled while racing (on the throttle and not moving: nose against a barrier,
     /// beached without a spin) stops and rejoins as a spun one does, and one that then cannot get going again
     /// ([`AiCarControl::needs_marshal`]) is put back on the road by the marshals once no car is coming up behind. A car
-    /// on the page's racecraft is the page's to put back, by the same rule; one held, told to stop, out of fuel, in the
-    /// pit lane or out of the race stands where it should.
+    /// on the page's racecraft is the page's to put back, by the same rule; one held, told to stop, out of fuel or out of
+    /// the race stands where it should. In the pit lane the lane drives every car, so a car that has spun there and
+    /// stands against the wall is put back on the lane's line here, whoever's its racecraft is.
     ///
     /// [`AiCarControl::needs_marshal`]: crate::control::AiCarControl::needs_marshal
     pub(super) fn recover_stuck_cars(&mut self) {
@@ -503,6 +508,19 @@ impl SimWorld {
         for k in 0..self.slots.len() {
             let slot = &mut self.slots[k];
             let f = &slot.field;
+            if matches!(slot.pit.state, PitState::InLane | PitState::Leaving) {
+                let told_to_stand = slot.dry() || slot.retired || f.withdrawn || f.hold != HoldMode::Free || f.cap_ms < STALL_MS;
+                if told_to_stand || slot.vehicle.speed_ms() >= STALL_MS {
+                    slot.stalled_s = 0.0;
+                } else if slot.vehicle.last_inputs.throttle > STALL_THROTTLE {
+                    slot.stalled_s += super::FIXED_DT;
+                }
+                if slot.stalled_s > LANE_STALL_S {
+                    slot.stalled_s = 0.0;
+                    self.marshal_back_in_lane(k);
+                }
+                continue;
+            }
             let races = slot.driver.is_some() && !slot.dry() && !slot.retired && !f.withdrawn && !f.page_driven && f.hold == HoldMode::Free && f.cap_ms >= STALL_MS && !slot.pit.in_pit_lane();
             let Some(ctl) = slot.control.as_mut().filter(|_| races) else {
                 slot.stalled_s = 0.0;
@@ -521,6 +539,24 @@ impl SimWorld {
                 self.marshal_back(k);
             }
         }
+    }
+
+    /// The marshals set slot `k`'s car down at a standstill where it is along the pit lane, on the lane's line and heading
+    /// along it. Its stop goes on: the order, the box and what is done of it stay.
+    fn marshal_back_in_lane(&mut self, k: usize) {
+        let Some(lane) = self.pit_lane.clone() else { return };
+        let mut pit = PitCarState { start_offset_m: 0.0, pedal_i: 0.0, steer: 0.0, throttle: 0.0, tc: 1.0, abs: [1.0; 4], ..self.slots[k].pit };
+        let (_, y, _, tx, tz) = lane.point_at(pit.lane_m);
+        let (x, z) = lane.target_point(&pit, pit.lane_m);
+        let (place, limiter) = (usize::from(self.slots[k].car_index), self.slots[k].pit_limiter);
+        if self.place_car(place, x, y, z, lc_math::det64::atan2(tx, tz), 0.0).is_err() {
+            return;
+        }
+        pit.offset_m = lane.offset_at(&pit, pit.lane_m);
+        let slot = &mut self.slots[k];
+        slot.pit = pit;
+        slot.pit_limiter = limiter;
+        slot.marshal_recoveries += 1;
     }
 
     /// The marshals set slot `k`'s car down at a standstill where it is along the lap, heading along the road: on its
