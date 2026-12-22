@@ -27,6 +27,8 @@ import { COPA_MONTANA_SOUND } from "@/lib/sim/stock/CopaMontanaSim";
 import { VW_SCIROCCO_SOUND } from "@/lib/sim/road/VwSciroccoSim";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "@/lib/sim/classic/Chaparral2dSim";
 import { F12007_SOUND } from "@/lib/sim/f1-2007/F12007Sim";
+import { MCLAREN_MP4_13_SOUND } from "@/lib/sim/formula/McLarenMp413Sim";
+import { FR35_SOUND } from "@/lib/sim/formula/Fr35Sim";
 import { CAT04_SOUND } from "@/lib/sim/fs/Cat04Sim";
 import { KA100_KART_SOUND } from "@/lib/sim/kart/Ka100Sim";
 import { NISSAN_R32_SKINS, NISSAN_R33_SKINS } from "./classic-skins";
@@ -163,6 +165,8 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "porsche-934-rsr": "modRelease",
   "copa-montana": "modRelease",
   "f1-2007": "modReleaseTeams",
+  "mclaren-mp4-13": "modRelease",
+  "fr35-2014": "modRelease",
   cat04: "modRelease",
   ka100: "kart",
 };
@@ -299,6 +303,71 @@ const CIMMERIAN_ITER_F1_2007: CarCredit = {
   license: "Used with the author's permission",
   licenseUrl: CIMMERIAN_ITER_URL,
 };
+
+/**
+ * Virtua Simulazioni's cars, model, liveries, sound and physics, used with the author's permission (CREDITS.md): David
+ * Dominguez, the team's physics lead, gave it. The team's site is the source; each car's readme names everyone whose
+ * work is in it, which the car card shows with the source
+ */
+const VIRTUA_SIMULAZIONI_URL = "http://www.virtuasimulazioni.com/";
+const virtuaSimulazioni = (title: string, note: string): CarCredit => ({
+  title,
+  author: "Virtua Simulazioni",
+  url: VIRTUA_SIMULAZIONI_URL,
+  authorUrl: VIRTUA_SIMULAZIONI_URL,
+  note,
+  license: "Used with the author's permission",
+  licenseUrl: VIRTUA_SIMULAZIONI_URL,
+});
+
+/**
+ * The MP4-13's five liveries, from the mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]: the GLB's
+ * own Häkkinen car first, which changes nothing. The mod's three liveries in tobacco paint are left out, and the two
+ * small tobacco logos its no-tobacco cars kept on the engine cover are painted over in their textures
+ */
+const MCLAREN_MP4_13_SKINS: readonly CarSkin[] = [
+  { id: "1998_hakkinen_nt", name: "#8 Häkkinen 1998", swatch: ["#080818", "#888888"], files: [] },
+  { id: "1998_coulthard_nt", name: "#7 Coulthard 1998", swatch: ["#080818", "#888888"], files: ["material_001_testi_png.jpg", "paint.png"] },
+  {
+    id: "test_1998_hakkinen",
+    name: "#8 Häkkinen launch livery",
+    swatch: ["#e86808", "#984808"],
+    files: ["material_001_testi_png.jpg", "paint.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+  },
+  {
+    id: "test_1998_coulthard",
+    name: "#7 Coulthard launch livery",
+    swatch: ["#e86808", "#883808"],
+    files: ["material_001_testi_png.jpg", "paint.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+  },
+  {
+    id: "virtua_simulazioni",
+    name: "#99 Virtua Simulazioni",
+    swatch: ["#384838", "#181818"],
+    files: ["material_001_testi_png.jpg", "paint.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+  },
+];
+
+/** The FR3.5's sixteen liveries: the 2014 field's, and Virtua Simulazioni's own, from the mod's skins
+ * [scripts/cars/port_ac_car.py --skins-out skins.json]: the GLB's own DAMS car first, which changes nothing */
+const FR35_SKINS: readonly CarSkin[] = [
+  { id: "2014_01dams_redbull", name: "#1 DAMS Red Bull", swatch: ["#080818", "#c80818"], files: [] },
+  { id: "2014_02dams", name: "#2 Dams Racing", swatch: ["#e8b808", "#f80808"], files: ["body.jpg"] },
+  { id: "2014_04fortec", name: "#4 Fortec Motorsports", swatch: ["#e8e8e8", "#c80818"], files: ["body.jpg"] },
+  { id: "2014_05draco", name: "#5 International Draco Racing", swatch: ["#888888", "#181818"], files: ["body.jpg"] },
+  { id: "2014_07arden_redbull", name: "#7 Arden Redbull Racing", swatch: ["#080818", "#f8b818"], files: ["body.jpg"] },
+  { id: "2014_08arden", name: "#8 Arden Motorsport", swatch: ["#181818", "#c80808"], files: ["body.jpg"] },
+  { id: "2014_09techone", name: "#9 Tech 1 Racing", swatch: ["#080818", "#0878f8"], files: ["body.jpg"] },
+  { id: "2014_10techone", name: "#10 Tech 1 Racing", swatch: ["#f82808", "#f8f8f8"], files: ["body.jpg"] },
+  { id: "2014_11strakka", name: "#11 Strakka Racing", swatch: ["#585858", "#181818"], files: ["body.jpg"] },
+  { id: "2014_15lotus", name: "#15 Lotus Racing", swatch: ["#181818", "#d80808"], files: ["body.jpg"] },
+  { id: "2014_17isr", name: "#17 ISR Racing", swatch: ["#d8d8d8", "#08a8d8"], files: ["body.jpg"] },
+  { id: "2014_19avf", name: "#19 AV Formula", swatch: ["#f83808", "#e8e8e8"], files: ["body.jpg"] },
+  { id: "2014_22zetacorse", name: "#22 Zeta Corse", swatch: ["#e80818", "#181818"], files: ["body.jpg"] },
+  { id: "2014_25pons", name: "#25 Pons Racing", swatch: ["#e8e8e8", "#181818"], files: ["body.jpg"] },
+  { id: "2014_27comtec", name: "#27 Comtec Racing", swatch: ["#181818", "#1848c8"], files: ["body.jpg"] },
+  { id: "bonus_35virtua", name: "#35 Virtua Simulazioni", swatch: ["#383838", "#787878"], files: ["body.jpg"] },
+];
 
 /** The 496R's 20 skins, the GLB's own MTR Green first [scripts/cars/port_ac_car.py --skins-out skins.json] */
 const MTR_496R_SKINS: readonly CarSkin[] = [
@@ -678,6 +747,36 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: f12007BodyUrl("ferrari"),
     skins: F1_2007_SKINS,
     sound: F12007_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["mclaren-mp4-13"],
+    classId: "f1",
+    sub: "1998 season · 3.0 L V10 · grooved tyres",
+    badge: "MP4-13",
+    quality: "own",
+    credit: virtuaSimulazioni(
+      "McLaren MP4-13",
+      "Physics by David Dominguez, physics testing and web content by Eduard Mallorquí, sound by NeverKrash, 3D by Andrea Isgro and Jormapaappa1235, 2D by SimonTek, Rickne and Niels Tieman, textures by Garry Vale, community by Joel Rautavaraa, expert advice by Filippo Tocco."
+    ),
+    year: 1998,
+    modelUrl: "/cars/mclaren-mp4-13/model/mclaren-mp4-13.glb",
+    skins: MCLAREN_MP4_13_SKINS,
+    sound: MCLAREN_MP4_13_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["fr35-2014"],
+    classId: "f1",
+    sub: "2014 season · 3.4 L V8 · paddle shift",
+    badge: "FR 3.5",
+    quality: "own",
+    credit: virtuaSimulazioni(
+      "Formula Renault 3.5 2014",
+      "Physics by David Dominguez, physics testing by Eduard Mallorquí, sound by NeverKrash, 3D by Yagami93 and Jormapaappa12355, 2D by Rickne and Simontek27 with Juandi Sanchez, btk150 and DOC, textures by Garry Vale, community by Jrv01, expert advice by Filippo94."
+    ),
+    year: 2014,
+    modelUrl: "/cars/fr35-2014/model/fr35-2014.glb",
+    skins: FR35_SKINS,
+    sound: FR35_SOUND,
   },
   {
     ...CAR_META_BY_ID["cat04"],

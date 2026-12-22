@@ -31,6 +31,8 @@ import { createPorsche934RsrSim } from "../../src/lib/sim/classic/Porsche934RsrS
 import { createCopaMontanaSim } from "../../src/lib/sim/stock/CopaMontanaSim";
 import { createF12007Sim } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { createCat04Sim } from "../../src/lib/sim/fs/Cat04Sim";
+import { createMcLarenMp413Sim } from "../../src/lib/sim/formula/McLarenMp413Sim";
+import { createFr35Sim } from "../../src/lib/sim/formula/Fr35Sim";
 import { createVwSciroccoSim } from "../../src/lib/sim/road/VwSciroccoSim";
 import { createKa100KartSim } from "../../src/lib/sim/kart/Ka100Sim";
 import { F1Physics2026 } from "../../src/lib/f1-physics-2026";
@@ -71,6 +73,8 @@ export const makers: Record<VehicleModelId, (t: TestTrack) => SimulatorCar> = {
   "porsche-934-rsr": (t) => createPorsche934RsrSim(t),
   "copa-montana": (t) => createCopaMontanaSim(t),
   "f1-2007": (t) => createF12007Sim(t),
+  "mclaren-mp4-13": (t) => createMcLarenMp413Sim(t),
+  "fr35-2014": (t) => createFr35Sim(t),
   cat04: (t) => createCat04Sim(t),
   ka100: (t) => createKa100KartSim(t),
 };

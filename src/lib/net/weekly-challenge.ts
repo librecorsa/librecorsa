@@ -405,6 +405,9 @@ const CHALLENGE_TYRES: Readonly<Record<VehicleModelId, { compound: TireCompound;
   "copa-montana": { compound: "soft", tyres: "slicks" },
   // The data's own default, its softest: the super soft
   "f1-2007": { compound: "supersoft", tyres: "superSoft" },
+  // The data's own default, its softest: the Soft
+  "mclaren-mp4-13": { compound: "soft", tyres: "soft" },
+  "fr35-2014": { compound: "soft", tyres: "soft" },
   // Its one slick fills the soft, medium and hard slots
   cat04: { compound: "soft", tyres: "slicks" },
   // Its one slick fills every slot; a preview kart runs no challenge (`OFF_BOARD_VEHICLES`), this only completes the map

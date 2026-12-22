@@ -135,6 +135,7 @@
     "f12007Work": "Modelos, pinturas, som e física dos onze carros de Fórmula 1 de 2007 por <a>{author}</a>",
     "m6Work": "Modelo, pinturas, som e física do {car} por {author}",
     "orecaMore": "Modelo 3D base por {model}, peças 3D por {parts}, retrabalho por {rework}, aerodinâmica e dados por {data}, dados dos pneus por {tyres}",
+    "virtuaMore": "Física de <a>{physics}</a>, testes de física de {testing}, som de {sound}, 3D de {model}, 2D de {skins}, texturas de {textures}, comunidade de {community}, consultoria especializada de {advice}",
     "engineDataBy": "Dados de motor, potência e eletrônica por {name}",
     "reworkWork": "Modelo retrabalhado, pinturas, som e física do {car} por {author}",
     "madeWith": "Feito com {name}",

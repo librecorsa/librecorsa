@@ -53,6 +53,10 @@ export function revRangeFor(carId: string | undefined): [number, number] {
   // The F2007's four wheel LEDs: 17,500, 18,000, 18,500 and 18,700 rpm, under its 18,800 rpm up-shift and 19,000 rpm
   // limiter [spec digital_instruments.ini LED_0–3, drivetrain.ini AUTO_SHIFTER UP]
   if (carId === "f1-2007") return [17_500, 18_700];
+  // The MP4-13's data has no shift lights: up to its 16 800 rpm up-shift, from 1500 below [est]
+  if (carId === "mclaren-mp4-13") return [15_300, 16_800];
+  // The data's shift lights: the first from 8600 rpm, the last pair from 9300 [spec digital_instruments.ini]
+  if (carId === "fr35-2014") return [8600, 9300];
   // The LC-GT3's lights from 6400 rpm, where its regulated power plateau starts, all lit at its 7800 rpm up-shift
   // under the 8000 rpm limiter [design]
   if (carId === "lc-gt3") return [6400, 7800];

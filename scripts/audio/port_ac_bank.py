@@ -908,9 +908,10 @@ def inspect_fmod_pmlb(bank_path: str | Path) -> list[dict[str, Any]]:
     walk(pos, end)
 
     # Newer banks link an interval to a waveform instrument (WAIB: its GUID, then the waveform's) and the waveform
-    # resource (WAV , 30 bytes: its GUID, then the subsound index at byte 22)
+    # resource (WAV , 30 bytes: its GUID, then the subsound index at byte 22). The waveform's GUID ends the WAIB: older
+    # banks (their WAIB 36 bytes) put a u32 before it
     wav_index = {d[:16]: struct.unpack("<H", d[22:24])[0] for _, d in riff_chunks.get("WAV ", []) if len(d) >= 24}
-    waib_sample = {d[:16]: wav_index.get(d[16:32]) for _, d in riff_chunks.get("WAIB", []) if len(d) >= 32}
+    waib_sample = {d[:16]: wav_index.get(d[-16:]) for _, d in riff_chunks.get("WAIB", []) if len(d) >= 32}
 
     # Scan raw for each PMLB entry's instrument GUID
     results: list[dict[str, Any]] = []
@@ -985,6 +986,10 @@ FMOD_SHAPE_K = 6.95
 # An instrument's own volume counts twice: the FMOD runtime playing these banks turns each dB stored on an instrument into
 # 2 dB of output (measured: 0, -2 and -6 dB stored give 0, -4 and -12 dB)
 FMOD_INST_VOLUME_TIMES = 2.0
+# Except an instrument with volume automation in an older bank (file version 55 or 56, against the others' 80), whose own
+# volume counts once (measured on the McLaren MP4-13's, version 56: its four such instruments move 1 dB a stored dB, the
+# others 2). No version between is measured
+FMOD_OLD_BANK_VERSION = 70
 # The FMOD runtime holds an object's volume automation at +10 dB, its fader's top: the curves on a track add in dB and
 # their sum goes no higher (measured: the Oreca 07's outside engine tracks' throttle, cone-angle and distance curves add
 # to +20 dB, and each track's level stays flat once their sum passes +10). Followed with a config's `volumeCap`
@@ -1086,6 +1091,8 @@ class FmodEventTables:
         self.volume_cap_db = volume_cap_db
         self.eq3_parallel = eq3_parallel
         self.raw = Path(bank_path).read_bytes()
+        # What an instrument's stored volume counts for, by the file's version (FMT : file version, compatible version)
+        self.old_bank = self.raw[8:16] == b"FEV FMT " and struct.unpack_from("<I", self.raw, 20)[0] < FMOD_OLD_BANK_VERSION
         self.event_paths: dict[bytes, str] = {}
         # Where each FSB5 container's recordings start in load_fsbs_from_bank's list (a WAV chunk names its container
         # and its index within it)
@@ -1114,6 +1121,11 @@ class FmodEventTables:
         # Modulators (MODU): what follows the guid and the target, by guid
         self.mods: dict[bytes, bytes] = {}
         self._walk(0, len(self.raw), None)
+
+    def inst_volume_db(self, inst: dict[str, Any]) -> float:
+        """What an instrument's stored volume adds to its level (FMOD_INST_VOLUME_TIMES)"""
+        once = self.old_bank and any(pr["prop"] == 0 and pr["ctrls"] for pr in inst["props"])
+        return inst["volumeDb"] * (1.0 if once else FMOD_INST_VOLUME_TIMES)
 
     def _walk(self, p: int, end: int, parent: dict[str, Any] | None) -> None:
         raw = self.raw
@@ -1172,7 +1184,8 @@ class FmodEventTables:
             d = ch["INST"][0]
             head = ch["WAIB" if t == "WAIT" else "MUIB"][0]
             self.insts[head[:16]] = {
-                "wav": head[16:32] if t == "WAIT" else None,
+                # The waveform's GUID ends the WAIB (32 bytes; 36 in older banks, a u32 before it)
+                "wav": head[-16:] if t == "WAIT" else None,
                 # A multi instrument plays one of its playlist's instruments each time it is triggered
                 "playlist": _fmod_playlist(ch["PLST"][0]) if t == "MUIT" else [],
                 "volumeDb": struct.unpack_from("<f", d, 16)[0],
@@ -1361,7 +1374,7 @@ def bank_engine_view(tables: FmodEventTables, event: str, fixed: dict[str, float
         track = tracks.get(inst["bus"])
         if track is None:
             raise ValueError(f"{event}: an instrument on a bus that is no track of the event")
-        level_db = track["staticDb"] + FMOD_INST_VOLUME_TIMES * inst["volumeDb"] + master_db
+        level_db = track["staticDb"] + tables.inst_volume_db(inst) + master_db
         if level_db < -60:
             silent.append(f"{tables.wav_index[inst['wav']]}@{start:.0f}")
             continue
@@ -2277,7 +2290,8 @@ def port_engine_from_bank(
                                                           track_db=vs.get("trackDb"), pitch_st=view_pitch_st(vs),
                                                           in_step=bool(spec.get("voicesInStep")),
                                                           multi_loops=bool(spec.get("multiLoops")),
-                                                          wrapped_loops=bool(spec.get("wrappedLoops"))),
+                                                          wrapped_loops=bool(spec.get("wrappedLoops")),
+                                                          looped_playlists=bool(spec.get("loopedPlaylists"))),
                                          join_paces=bool(spec.get("joinPaces")))
         else:
             mix = bank_engine_view(FmodEventTables(bank.bank_path, bank_volume_cap(cfg), bank.eq3_parallel), vs["event"], vs.get("fixed", {}))
@@ -2617,7 +2631,7 @@ def instrument_level_db(tables: FmodEventTables, inst: dict[str, Any], values: d
     counts twice and its volume curves add to it (measured: the transmission's -6 dB instrument under a 0 dB curve
     plays at -12 dB); a bus's curves replace its own volume"""
     own = _auto_db(tables, inst, values)
-    db = FMOD_INST_VOLUME_TIMES * inst["volumeDb"] + (own or 0.0)
+    db = tables.inst_volume_db(inst) + (own or 0.0)
     for bus in inst["chain"]:
         auto = _auto_db(tables, bus, values)
         db += auto if auto is not None else bus["volumeDb"]
@@ -3107,7 +3121,7 @@ def port_events_from_bank(
                         sub = tables.insts[g]
                         pick = layer(int(tables.wav_index[sub["wav"]]),
                                      2.0 ** ((instrument_pitch_st(tables, mu, values) + sub["pitch"]) / 12.0), fx_of(mu, values))
-                        pick_db = instrument_level_db(tables, mu, values) + FMOD_INST_VOLUME_TIMES * sub["volumeDb"]
+                        pick_db = instrument_level_db(tables, mu, values) + tables.inst_volume_db(sub)
                         layers = [(*pick, pick_db)] + over
                         manifest["oneshots"].append(layered_oneshot(
                             f"{role}_{view}", [x * np.float32(_db_to_gain(db)) for _s, x, db in layers],
@@ -3120,7 +3134,7 @@ def port_events_from_bank(
                         sub = tables.insts[g]
                         rate = 2.0 ** ((instrument_pitch_st(tables, mu, values) + sub["pitch"]) / 12.0)
                         manifest["oneshots"].append(oneshot(f"{role}_{view}", int(tables.wav_index[sub["wav"]]),
-                                                            at_view(view, gear[view], db + FMOD_INST_VOLUME_TIMES * sub["volumeDb"]), rate, n,
+                                                            at_view(view, gear[view], db + tables.inst_volume_db(sub)), rate, n,
                                                             stages=fx_of(mu, values)))
                     continue
                 inst = active[0]
@@ -3189,7 +3203,7 @@ def port_events_from_bank(
             volume = float(bini.get("volumeIn" if view == "int" else "volumeOut", 1.0))
             for n, g in enumerate(mu["playlist"], start=1):
                 sub = tables.insts[g]
-                sub_db = db0 + FMOD_INST_VOLUME_TIMES * sub["volumeDb"]
+                sub_db = db0 + tables.inst_volume_db(sub)
                 rate = 2.0 ** ((mu["pitch"] + sub["pitch"]) / 12.0)
                 manifest["oneshots"].append(oneshot(f"backfire_{view}", int(tables.wav_index[sub["wav"]]), at_view(view, bf[view], sub_db) * volume, rate, n,
                                                     instrument_attack(tables, mu), stages=fx_of(mu, values)))
@@ -3240,7 +3254,7 @@ def port_events_from_bank(
                 if any(abs(sub["pitch"]) > 1e-6 for sub in subs):
                     raise ValueError(f"{sk[view]}: a multi instrument's entries at their own pitches")
                 got = [(bank.get_whole_loop if whole else bank.get)(int(tables.wav_index[sub["wav"]])) for sub in subs]
-                parts = [ensure_2d(x) * lin(FMOD_INST_VOLUME_TIMES * sub["volumeDb"]) for sub, (_, x) in zip(subs, got)]
+                parts = [ensure_2d(x) * lin(tables.inst_volume_db(sub)) for sub, (_, x) in zip(subs, got)]
                 ch = max(x.shape[1] for x in parts)
                 raw = np.concatenate([np.repeat(x, ch, axis=1) if x.shape[1] < ch else x for x in parts]).astype(np.float32)
                 sname = " + ".join(n for n, _ in got)
@@ -3281,7 +3295,7 @@ def port_events_from_bank(
             # (a multi instrument, which picks one of its recordings per cut: its first, at its own level within it)
             rec = inst if inst["wav"] is not None else tables.insts[inst["playlist"][0]]
             if rec is not inst:
-                db += FMOD_INST_VOLUME_TIMES * rec["volumeDb"]
+                db += tables.inst_volume_db(rec)
             sname, raw = (bank.get_whole_loop if whole else bank.get)(wav_of(rec))
             rate = 2.0 ** (instrument_pitch_st(tables, inst, {"decay": 0.0}) / 12.0)
             if tc_fx:
@@ -3378,7 +3392,7 @@ def port_events_from_bank(
                     sub = tables.insts[g]
                     rate = 2.0 ** ((instrument_pitch_st(tables, mu, values) + sub["pitch"]) / 12.0)
                     manifest["oneshots"].append(oneshot(f"blowoff_{view}", int(tables.wav_index[sub["wav"]]),
-                                                        at_view(view, tb["event"], db0 + FMOD_INST_VOLUME_TIMES * sub["volumeDb"] + bov_db(view)), rate, n,
+                                                        at_view(view, tb["event"], db0 + tables.inst_volume_db(sub) + bov_db(view)), rate, n,
                                                         stages=fx_of(mu, values)))
         bov_from = tb.get("bovFrom")
         if bov_from:
@@ -4256,7 +4270,7 @@ def event_engine_loops(bank_path: Path, samples: list[dict[str, Any]], limiter_r
                 if not re.search(r"rpm", tables.param_name(inst["autopitchParam"]), re.I) or not 300 <= inst["root"] <= 25000:
                     continue
                 idx = int(tables.wav_index[inst["wav"]])
-                if idx not in names or FMOD_INST_VOLUME_TIMES * inst["volumeDb"] < -30:
+                if idx not in names or tables.inst_volume_db(inst) < -30:
                     continue
                 # The throttle's part in its level: the instrument's own automation, then each bus up to the master
                 objs = [inst]
@@ -4272,7 +4286,7 @@ def event_engine_loops(bank_path: Path, samples: list[dict[str, Any]], limiter_r
                 layer = "on" if delta > -1.0 else "off"
                 rpm = int(round(inst["root"]))
                 spec = f"{names[idx]}#{idx}"
-                score = (FMOD_INST_VOLUME_TIMES * inst["volumeDb"], min(length, 20000.0))
+                score = (tables.inst_volume_db(inst), min(length, 20000.0))
                 slot = found.setdefault((view, layer), {})
                 band = int(round(rpm / 250))
                 if band not in slot or score > slot[band][2]:
@@ -4359,6 +4373,23 @@ def multi_as_loop(tables: FmodEventTables, rec: dict[str, Any]) -> dict[str, Any
             "volumeDb": float(rec["volumeDb"]) + float(sub["volumeDb"]), "pitch": float(rec["pitch"]) + float(sub["pitch"])}
 
 
+def playlist_as_loop(tables: FmodEventTables, rec: dict[str, Any]) -> dict[str, Any] | None:
+    """A looping multi instrument whose playlist is one-shot takes, as its first take looped on the multi's sheet
+    (`engineFromBank.loopedPlaylists`): the runtime plays the takes one after another for as long as the multi plays, so
+    the first take stands for them, looped, on the multi's ranges, curves, autopitch, fades and tracks, the take's
+    volume and pitch added to the multi's. The McLaren MP4-13's outside engine has one, three 25 s takes of its
+    high-rpm pull on 10 400-15 800 rpm whose levels sit within 0.1 dB of each other. None for any other instrument"""
+    playlist = rec.get("playlist") or []
+    if rec["wav"] is not None or not playlist or rec.get("loop", 0) == 0:
+        return None
+    subs = [tables.insts.get(g) for g in playlist]
+    if any(not sub or sub.get("wav") is None or sub["wav"] not in tables.wav_index or sub.get("loop", 0) != 0 for sub in subs):
+        return None
+    sub = subs[0]
+    return {**rec, "wav": sub["wav"], "loop": -1, "playlist": [],
+            "volumeDb": float(rec["volumeDb"]) + float(sub["volumeDb"]), "pitch": float(rec["pitch"]) + float(sub["pitch"])}
+
+
 def event_sheet_instruments(tables: FmodEventTables, ev_guid: bytes, gates: dict[str, list[tuple[float, float]]] | None = None,
                             depth: int = 0) -> list[dict[str, Any]]:
     """Every instrument an event plays from its parameter sheets, and those of the events it nests (event instruments,
@@ -4412,7 +4443,7 @@ def _auto_level_db(tables: FmodEventTables, rec: dict[str, Any], values: dict[st
     (counted twice) and curves, each bus's curves (or volume) up to the master, its fades, and its sheets' ranges"""
     if not _gated(rec, values):
         return -80.0
-    db = FMOD_INST_VOLUME_TIMES * rec["volumeDb"] + (_auto_db(tables, rec, values) or 0.0)
+    db = tables.inst_volume_db(rec) + (_auto_db(tables, rec, values) or 0.0)
     for bus in rec["chain"]:
         auto = _auto_db(tables, bus, values)
         db += auto if auto is not None else bus["volumeDb"]
@@ -4468,7 +4499,7 @@ def _points_on(tables: FmodEventTables, rec: dict[str, Any], param: str) -> list
 def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, float] | None = None,
                      effects: bool = False, bus_pitch: bool = False, track_db: dict[str, float] | None = None,
                      pitch_st: float = 0.0, in_step: bool = False, multi_loops: bool = False,
-                     wrapped_loops: bool = False) -> dict[str, Any]:
+                     wrapped_loops: bool = False, looped_playlists: bool = False) -> dict[str, Any]:
     """One view's engine as its event mixes it (see the section above), in bank_engine_view's shape: per layer its
     throttle gain and its recordings (sample, root, gain over rpm, start offset; `rate` for one that does not follow the
     revs), with `notes` on what was left out or approximated. Raises ValueError when nothing on the event loops with rpm.
@@ -4486,7 +4517,9 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
     recordings) and its cockpit's from 6000 to 8300. The runtime starts the entry from its top each time the revs enter
     and picks one of a multi's entries each time; the loop plays on through the range.
     `wrapped_loops` (`wrappedLoops`): a multi instrument whose playlist is looping recordings is its first recording's
-    loop (multi_as_loop); other multis are left out"""
+    loop (multi_as_loop); other multis are left out.
+    `looped_playlists` (`loopedPlaylists`): a looping multi instrument whose playlist is one-shot takes is its first take's
+    loop (playlist_as_loop)"""
     guid_of = {id(b): g.hex() for g, b in tables.buses.items()}
 
     def track_gain_db(rec: dict[str, Any]) -> float:
@@ -4504,6 +4537,8 @@ def auto_engine_view(tables: FmodEventTables, ev_guid: bytes, held: dict[str, fl
     recs = event_sheet_instruments(tables, ev_guid)
     if wrapped_loops:
         recs = [multi_as_loop(tables, r) or r for r in recs]
+    if looped_playlists:
+        recs = [playlist_as_loop(tables, r) or r for r in recs]
     # The throttle axis: every curve point and range edge on it, and steps between
     t_marks = {round(float(t), 4) for t in np.linspace(0.0, 1.0, 41)}
     for rec in recs:

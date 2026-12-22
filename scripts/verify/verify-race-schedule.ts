@@ -479,6 +479,8 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
     lc26: 'f1',
     lc25: 'f1',
     'f1-2007': 'f1',
+    'mclaren-mp4-13': 'f1',
+    'fr35-2014': 'f1',
     cat04: 'road',
     'bmw-m1-procar': 'road',
     'chaparral-2d': 'road',

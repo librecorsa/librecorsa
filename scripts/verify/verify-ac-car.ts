@@ -1502,6 +1502,8 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
       // The data's progressive springs, which the patch reads as linear on a plain double wishbone (it reads them on a
       // COSMIC suspension alone): the config's wheel rates, the static ride they set, and so its CG height and front
       // droop, follow them
+      ['vsf1_mclaren-mp413', 'mclaren-mp4-13', []],
+      ['vsfr-formularenault35_2014_mdf', 'fr35-2014', []],
       ['etseibmotorsport_cat04', 'cat04', ['config.chassis.cgHeight', 'config.suspensions.front.springs.wheel_rate', 'config.suspensions.rear.springs.wheel_rate', 'config.suspensions.front.droopTravel']],
     ];
     const PATHS = [

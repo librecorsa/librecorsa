@@ -303,6 +303,24 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     accelG: [1.2, 1.28, 1.26, 1.02, 0.74, 0.49, 0.24, -0.01],
     lockKappa: Math.tan((225 / 12) * (Math.PI / 180)) / 3.131,
   },
+  // Measured 2026-12-21 with `scripts/ai/measure-ggv.ts --car mclaren-mp4-13` on warm default Softs, 37 kg of fuel,
+  // wings 18 / 18. Second tops out at 182 km/h, so the 162 km/h traction cell changes up inside its window
+  'mclaren-mp4-13': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.6, 1.81, 2.07, 2.38, 2.78, 3.28, 3.83, 4.3],
+    brakeG: [1.56, 1.72, 1.91, 2.18, 2.45, 2.95, 3.7, 4.03],
+    accelG: [1.13, 1.07, 1.16, 1.0, 0.72, 0.59, 0.35, 0.1],
+    lockKappa: Math.tan((200 / 13.6) * (Math.PI / 180)) / 2.985,
+  },
+  // Measured 2026-12-22 with `scripts/ai/measure-ggv.ts --car fr35-2014` on warm tyres, the garage's 22 kg of fuel, the
+  // medium-downforce wings, semi-pro aids. Past its ≈ 297 km/h top speed the traction is the drag it can't beat
+  'fr35-2014': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.55, 1.77, 2.06, 2.42, 2.76, 3.17, 3.56, 3.61],
+    brakeG: [1.46, 1.7, 1.82, 2.2, 2.55, 2.94, 3.46, 3.64],
+    accelG: [1.08, 0.92, 0.88, 0.7, 0.54, 0.32, 0.11, -0.23],
+    lockKappa: Math.tan((270 / 14.3) * (Math.PI / 180)) / 3.125,
+  },
   // Measured 2026-12-02 with `scripts/ai/measure-ggv.ts --car ka100` (warm tyres, 3 l of fuel, semi-pro aids: a light
   // ABS on the rear brake). It tops out near 99 km/h, so its columns stop at 26 m/s
   ka100: {

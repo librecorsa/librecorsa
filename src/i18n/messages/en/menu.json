@@ -135,6 +135,7 @@
     "f12007Work": "Models, liveries, sound and physics of the eleven 2007 Formula 1 cars by <a>{author}</a>",
     "m6Work": "Model, liveries, sound and physics of the {car} by {author}",
     "orecaMore": "Base 3D model by {model}, 3D parts by {parts}, rework by {rework}, aero and data by {data}, tyre data by {tyres}",
+    "virtuaMore": "Physics by <a>{physics}</a>, physics testing by {testing}, sound by {sound}, 3D by {model}, 2D by {skins}, textures by {textures}, community by {community}, expert advice by {advice}",
     "engineDataBy": "Engine, power and electronics data by {name}",
     "reworkWork": "Model rework, liveries, sound and physics of the {car} by {author}",
     "madeWith": "Made with {name}",

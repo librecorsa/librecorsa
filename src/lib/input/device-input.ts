@@ -287,6 +287,9 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "copa-montana": 460,
   // 225° of rim lock each way [spec car.ini STEER_LOCK]
   "f1-2007": 450,
+  // 200° of rim lock each way [spec car.ini STEER_LOCK]
+  "mclaren-mp4-13": 400,
+  "fr35-2014": 540,
   // 100° of rim lock each way [spec car.ini STEER_LOCK]
   cat04: 200,
   // 70° of rim lock each way on a kart's direct steering [spec car.ini STEER_LOCK]

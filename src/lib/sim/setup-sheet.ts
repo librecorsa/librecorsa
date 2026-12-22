@@ -61,6 +61,8 @@ import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG, CHAPARRAL_ENGINE_BRAKING }
 import { PORSCHE_934_RSR_CONFIG } from "./classic/Porsche934RsrConfig";
 import { COPA_MONTANA_CONFIG } from "./stock/CopaMontanaConfig";
 import { F12007_CONFIG } from "./f1-2007/F12007Config";
+import { MCLAREN_MP4_13_CONFIG } from "./formula/McLarenMp413Config";
+import { FR35_CONFIG } from "./formula/Fr35Config";
 import { VW_SCIROCCO_CONFIG } from "./road/VwSciroccoConfig";
 import { KA100_KART_CONFIG } from "./kart/Ka100Config";
 import { CAT04_CONFIG } from "./fs/Cat04Config";
@@ -72,6 +74,8 @@ export const SETUP_CLASS: Record<VehicleModelId, SetupClassId> = {
   lc25: "f1",
   "f12026-car": "f1",
   "f1-2007": "f1",
+  "mclaren-mp4-13": "f1",
+  "fr35-2014": "f1",
   "amg-gt3": "gt3",
   "lc-gt3": "gt3",
   "bmw-m6-gt3": "gt3",
@@ -271,6 +275,8 @@ const CONFIGS: Record<VehicleModelId, CarPhysicsConfig> = {
   "porsche-934-rsr": PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
   "copa-montana": COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig,
   "f1-2007": F12007_CONFIG as unknown as CarPhysicsConfig,
+  "mclaren-mp4-13": MCLAREN_MP4_13_CONFIG as unknown as CarPhysicsConfig,
+  "fr35-2014": FR35_CONFIG as unknown as CarPhysicsConfig,
   cat04: CAT04_CONFIG as unknown as CarPhysicsConfig,
   ka100: KA100_KART_CONFIG as unknown as CarPhysicsConfig,
 };
@@ -287,6 +293,22 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
     brakeBiasRangePct: [53, 62],
     frontWing: { base: 45, min: 0, max: 100, step: 5, perClick: 5, unit: "click" },
     rearWing: { base: 60, min: 0, max: 100, step: 10, perClick: 10, unit: "click" },
+  },
+  // McLaren MP4-13: its adjuster [spec setup.ini FRONT_BIAS]; both wings 0–30° in 1° steps (base 18) [spec setup.ini
+  // WING_0/1]
+  "mclaren-mp4-13": {
+    ...rigidBaseline(CONFIGS["mclaren-mp4-13"], "mclaren-mp4-13"),
+    brakeBiasRangePct: [47, 66],
+    frontWing: { base: 18, min: 0, max: 30, step: 1, unit: "deg" },
+    rearWing: { base: 18, min: 0, max: 30, step: 1, unit: "deg" },
+  },
+  // Formula Renault 3.5: its adjuster [spec setup.ini FRONT_BIAS]; the front flap 1–32° (base 14), the rear 29–33° in
+  // 2° steps (base 31), the packages' presets shifting both [spec setup.ini WING_0/1]
+  "fr35-2014": {
+    ...rigidBaseline(CONFIGS["fr35-2014"], "fr35-2014"),
+    brakeBiasRangePct: [45, 70],
+    frontWing: { base: 14, min: 1, max: 32, step: 1, unit: "deg" },
+    rearWing: { base: 31, min: 29, max: 33, step: 2, unit: "deg" },
   },
   // AMG GT3 Evo (shared by M4 GT3 Evo): 0–10 wing clicks (base 5, 0.6° per click)
   "amg-gt3": {

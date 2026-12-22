@@ -187,6 +187,8 @@ const MODELS: [string, VehicleModelId, boolean][] = [
   ['Porsche 934 Turbo RSR', 'porsche-934-rsr', false],
   ['Chevrolet Copa Montana', 'copa-montana', false],
   ['F1 2007', 'f1-2007', false],
+  ['McLaren MP4-13', 'mclaren-mp4-13', false],
+  ['Formula Renault 3.5', 'fr35-2014', false],
   ['ETSEIB Motorsport CAT04', 'cat04', false],
   ['BMW M6 GT3', 'bmw-m6-gt3', false],
   ['Mazda MX-5 NE GT4', 'mx5-gt4', false],

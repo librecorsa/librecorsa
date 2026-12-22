@@ -43,6 +43,8 @@ import { createPorsche934RsrSim } from "../../src/lib/sim/classic/Porsche934RsrS
 import { createCopaMontanaSim } from "../../src/lib/sim/stock/CopaMontanaSim";
 import { createF12007Sim } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { createCat04Sim } from "../../src/lib/sim/fs/Cat04Sim";
+import { createMcLarenMp413Sim } from "../../src/lib/sim/formula/McLarenMp413Sim";
+import { createFr35Sim } from "../../src/lib/sim/formula/Fr35Sim";
 import { createBmwM6Gt3Sim } from "../../src/lib/sim/gt3/BmwM6Gt3Sim";
 import { createMx5Gt4Sim } from "../../src/lib/sim/gt3/Mx5Gt4Sim";
 import { createAstonVantageGteSim } from "../../src/lib/sim/gt3/AstonVantageGteSim";
@@ -85,6 +87,8 @@ const MAKERS: Record<VehicleModelId, (t: BuiltTrackData) => F12026CarSim> = {
   "porsche-934-rsr": (t) => createPorsche934RsrSim(t),
   "copa-montana": (t) => createCopaMontanaSim(t),
   "f1-2007": (t) => createF12007Sim(t),
+  "mclaren-mp4-13": (t) => createMcLarenMp413Sim(t),
+  "fr35-2014": (t) => createFr35Sim(t),
   cat04: (t) => createCat04Sim(t),
   "bmw-m6-gt3": (t) => createBmwM6Gt3Sim(t),
   "mx5-gt4": (t) => createMx5Gt4Sim(t),
@@ -198,6 +202,8 @@ const BASELINE: Record<VehicleModelId, { t100: number }> = {
   "porsche-934-rsr": { t100: 5.083333333333376 },
   "copa-montana": { t100: NaN },
   "f1-2007": { t100: 2.774999999999993 },
+  "mclaren-mp4-13": { t100: 3.108333333333325 },
+  "fr35-2014": { t100: 2.9333333333333256 },
   "bmw-m6-gt3": { t100: 3.4999999999999902 },
   "mx5-gt4": { t100: 4.516666666666681 },
   "aston-vantage-gte": { t100: 4.074999999999992 },
@@ -308,10 +314,13 @@ for (const id of ["amg-gt3", "f12026-car", "lc-lmdh"] as const) {
 }
 
 console.log("\n== Differential dials");
+/** The cars with diff dials on their MFD. Being a single-seater doesn't give a car one: the MP4-13's and the Formula
+ * Renault 3.5's data have no dial, and they keep their own differential */
+const DIFF_DIALS: VehicleModelId[] = ["lc26", "lc25", "f12026-car", "f1-2007"];
 for (const id of MODELS) {
   const sim = MAKERS[id](flat);
   const tuner = sim.getLiveTunerState();
-  const f1 = VEHICLE_CLASS_OF[id] === "f1";
+  const dials = DIFF_DIALS.includes(id);
   const ids = carDials(tuner).map((d) => d.id);
   const shown = ids.includes("diffEntry") && ids.includes("diffMid") && ids.includes("diffExit");
   const any = ids.some((d) => d.startsWith("diff"));
@@ -320,8 +329,8 @@ for (const id of MODELS) {
   const after = sim.getLiveTunerState();
   const moved = after.diffEntry !== before[0] || after.diffMid !== before[1] || after.diffExit !== before[2];
   check(
-    `${id}: ${f1 ? "diff dials on the MFD and they turn" : "no diff dials, the car keeps its own"}`,
-    tuner.hasCockpitDiff === f1 && (f1 ? shown && moved : !any && !moved),
+    `${id}: ${dials ? "diff dials on the MFD and they turn" : "no diff dials, the car keeps its own"}`,
+    tuner.hasCockpitDiff === dials && (dials ? shown && moved : !any && !moved),
     `${ids.filter((d) => d.startsWith("diff")).join(", ") || "none"}; ${before.join("/")} → ${after.diffEntry}/${after.diffMid}/${after.diffExit}`
   );
 }

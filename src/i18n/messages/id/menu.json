@@ -135,6 +135,7 @@
     "f12007Work": "Model, livery, suara, dan fisika sebelas mobil Formula 1 musim 2007 oleh <a>{author}</a>",
     "m6Work": "Model, livery, suara, dan fisika {car} oleh {author}",
     "orecaMore": "Model 3D dasar oleh {model}, komponen 3D oleh {parts}, pengerjaan ulang oleh {rework}, aerodinamika dan data oleh {data}, data ban oleh {tyres}",
+    "virtuaMore": "Fisika oleh <a>{physics}</a>, pengujian fisika oleh {testing}, suara oleh {sound}, 3D oleh {model}, 2D oleh {skins}, tekstur oleh {textures}, komunitas oleh {community}, saran ahli oleh {advice}",
     "engineDataBy": "Data mesin, tenaga, dan elektronik oleh {name}",
     "reworkWork": "Pengerjaan ulang model, livery, suara, dan fisika {car} oleh {author}",
     "madeWith": "Dibuat bersama {name}",

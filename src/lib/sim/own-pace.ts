@@ -84,6 +84,8 @@ export const PROFILE_RACING_LINE: Readonly<Record<VehicleModelId, RacingLineId>>
   'porsche-934-rsr': 'road',
   'copa-montana': 'gt3',
   'f1-2007': 'f1',
+  'mclaren-mp4-13': 'f1',
+  'fr35-2014': 'f1',
   cat04: 'road',
   ka100: 'road',
 };

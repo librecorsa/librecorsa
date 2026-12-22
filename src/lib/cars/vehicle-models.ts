@@ -57,6 +57,10 @@ import { NISSAN_GTR_GT1_SIM_PROFILE, createNissanGtrGt1Sim } from "@/lib/sim/gt3
 import { NISSAN_GTR_GT1_CONFIG } from "@/lib/sim/gt3/NissanGtrGt1Config";
 import { F12007_SIM_PROFILE, createF12007Sim } from "@/lib/sim/f1-2007/F12007Sim";
 import { F12007_CONFIG } from "@/lib/sim/f1-2007/F12007Config";
+import { MCLAREN_MP4_13_SIM_PROFILE, createMcLarenMp413Sim } from "@/lib/sim/formula/McLarenMp413Sim";
+import { MCLAREN_MP4_13_CONFIG } from "@/lib/sim/formula/McLarenMp413Config";
+import { FR35_SIM_PROFILE, createFr35Sim } from "@/lib/sim/formula/Fr35Sim";
+import { FR35_CONFIG } from "@/lib/sim/formula/Fr35Config";
 import { CAT04_SIM_PROFILE, createCat04Sim } from "@/lib/sim/fs/Cat04Sim";
 import { CAT04_CONFIG } from "@/lib/sim/fs/Cat04Config";
 import { VW_SCIROCCO_SIM_PROFILE, createVwSciroccoSim } from "@/lib/sim/road/VwSciroccoSim";
@@ -477,6 +481,32 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     tyreSetupRanges: F12007_SIM_PROFILE,
     simProfile: F12007_SIM_PROFILE,
     rigConfig: F12007_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: true,
+  },
+  // Virtua Simulazioni's MP4-13: its only body is its ported GLB, which brings its own cameras
+  "mclaren-mp4-13": {
+    id: "mclaren-mp4-13",
+    classId: "f1",
+    createSim: (track, trackRoot) => createMcLarenMp413Sim(track, trackRoot),
+    limiterRpm: MCLAREN_MP4_13_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 18000,
+    tyreSetupRanges: MCLAREN_MP4_13_SIM_PROFILE,
+    simProfile: MCLAREN_MP4_13_SIM_PROFILE,
+    rigConfig: MCLAREN_MP4_13_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: true,
+  },
+  // Virtua Simulazioni's Formula Renault 3.5: its only body is its ported GLB, which brings its own cameras
+  "fr35-2014": {
+    id: "fr35-2014",
+    classId: "f1",
+    createSim: (track, trackRoot) => createFr35Sim(track, trackRoot),
+    limiterRpm: FR35_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 10000,
+    tyreSetupRanges: FR35_SIM_PROFILE,
+    simProfile: FR35_SIM_PROFILE,
+    rigConfig: FR35_CONFIG,
     gt3Cockpit: false,
     floorSparks: true,
   },

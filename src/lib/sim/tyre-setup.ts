@@ -54,6 +54,8 @@ export const TYRE_SETUP_LIMITS: Record<VehicleModelId, TyreSetupLimits> = {
   "porsche-934-rsr": limitsOf(VEHICLE_MODELS["porsche-934-rsr"].tyreSetupRanges),
   "copa-montana": limitsOf(VEHICLE_MODELS["copa-montana"].tyreSetupRanges),
   "f1-2007": limitsOf(VEHICLE_MODELS["f1-2007"].tyreSetupRanges),
+  "mclaren-mp4-13": limitsOf(VEHICLE_MODELS["mclaren-mp4-13"].tyreSetupRanges),
+  "fr35-2014": limitsOf(VEHICLE_MODELS["fr35-2014"].tyreSetupRanges),
   cat04: limitsOf(VEHICLE_MODELS.cat04.tyreSetupRanges),
   ka100: limitsOf(VEHICLE_MODELS.ka100.tyreSetupRanges),
 };
@@ -88,6 +90,8 @@ const STORAGE_KEYS: Record<VehicleModelId, string> = {
   "porsche-934-rsr": "bugesera.tyreSetup.porsche-934-rsr",
   "copa-montana": "bugesera.tyreSetup.copa-montana",
   "f1-2007": "bugesera.tyreSetup.f1-2007",
+  "mclaren-mp4-13": "bugesera.tyreSetup.mclaren-mp4-13",
+  "fr35-2014": "bugesera.tyreSetup.fr35-2014",
   cat04: "bugesera.tyreSetup.cat04",
   ka100: "bugesera.tyreSetup.ka100",
 };

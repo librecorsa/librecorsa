@@ -39,6 +39,8 @@ import { PORSCHE_934_RSR_SOUND } from "../../src/lib/sim/classic/Porsche934RsrSi
 import { COPA_MONTANA_SOUND } from "../../src/lib/sim/stock/CopaMontanaSim";
 import { F12007_SOUND } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { CAT04_SOUND } from "../../src/lib/sim/fs/Cat04Sim";
+import { MCLAREN_MP4_13_SOUND } from "../../src/lib/sim/formula/McLarenMp413Sim";
+import { FR35_SOUND } from "../../src/lib/sim/formula/Fr35Sim";
 import { VW_SCIROCCO_SOUND } from "../../src/lib/sim/road/VwSciroccoSim";
 import { KA100_KART_SOUND } from "../../src/lib/sim/kart/Ka100Sim";
 import { lerpTable, type Lc26AudioManifest } from "../../src/lib/sim/lc26-audio";
@@ -115,6 +117,9 @@ const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
   "copa-montana": { sound: COPA_MONTANA_SOUND, maxIdleRpm: 1900 },
   // A 2007 V8 idles at 4000 rpm [spec engine.ini MINIMUM]
   "f1-2007": { sound: F12007_SOUND, maxIdleRpm: 4500 },
+  // Its idle at 3200 rpm [spec engine.ini MINIMUM]
+  "mclaren-mp4-13": { sound: MCLAREN_MP4_13_SOUND, maxIdleRpm: 3400 },
+  "fr35-2014": { sound: FR35_SOUND, maxIdleRpm: 2600 },
   // Its idle at 3400 rpm [spec engine.ini MINIMUM]
   cat04: { sound: CAT04_SOUND, maxIdleRpm: 3600 },
   // Alpadev's Sodi RT10 bank, its stand-in; the engine idles at 1600 rpm [spec THROTTLE_LUA IDLE_RPM]

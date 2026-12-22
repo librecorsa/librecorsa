@@ -1410,5 +1410,81 @@
     "manifestExtras": {
       "shift": { "style": "sequential", "cutS": 0.115, "throttleCut": true, "blip": { "level": 0.6, "riseS": 0.02, "holdS": 0.12, "endS": 0.14 } }
     }
+  },
+  "mclaren-mp4-13": {
+    "outDir": "public/cars/mclaren-mp4-13/audio",
+    "limiterRpm": 17000,
+    "idleRpm": 3200,
+    "sourceDescription": "NeverKrash's sound for Virtua Simulazioni's McLaren MP4-13 (content/cars/vsf1_mclaren-mp413/sfx/vsf1_mclaren-mp413.bank), used with the author's permission",
+    "intBank": "vsf1_mclaren-mp413_v1-release/content/cars/vsf1_mclaren-mp413/sfx/vsf1_mclaren-mp413.bank",
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "loopedPlaylists": true
+    },
+    "eventsFromBank": {
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "limiter": { "int": "limiter", "ext": "limiter", "release": true },
+      "skid": { "int": "skid_int", "ext": "skid_ext", "distanceM": { "int": 1.5, "ext": 3.25 }, "trackEffects": true },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext" },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0, "Distance": 1.5 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0, "Distance": 1.5 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "spatialDb": { "engine_int": -2.3, "engine_ext": -6.55, "gear_int": -0.15, "gear_ext": 0.2, "backfire_int": 1.9, "backfire_ext": 3.9, "limiter": -2.3, "skid_int": -2.1, "skid_ext": -2.15, "tractioncontrol_int": 0.35, "tractioncontrol_ext": -7.3, "wind": 0.0, "wheel": 0.0, "bodywork": 1.2 },
+      "trackEffects": true,
+      "silent": { "turbo": { "boost": 0.0 }, "transmission": {} }
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.9,
+      "backfire": { "maxGas": 0.7, "minRpm": 9000, "maxRpm": 16500, "triggerGas": 0.8, "volumeIn": 1.0, "volumeOut": 0.8 },
+      "wind": { "speedGain0": 0.0, "speedGain1": 0.000045, "volumeGain": 0.9 },
+      "tyreRolling": { "speedGain0": 0.0025, "speedGain1": 0.0, "volumeGain": 0.88 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.07, "throttleCut": true, "blip": { "level": 0.7, "riseS": 0.01, "holdS": 0.04, "endS": 0.08 } }
+    }
+  },
+  "fr35-2014": {
+    "outDir": "public/cars/fr35-2014/audio",
+    "limiterRpm": 9500,
+    "idleRpm": 2200,
+    "sourceDescription": "NeverKrash's sound for Virtua Simulazioni's Formula Renault 3.5 2014 (content/cars/vsfr-formularenault35_2014_mdf/sfx/vsfr-formularenault35_2014_mdf.bank), used with the author's permission",
+    "intBank": "Virtua-Simulazioni_FR352014_Version1/content/cars/vsfr-formularenault35_2014_mdf/sfx/vsfr-formularenault35_2014_mdf.bank",
+    "engineFromBank": {
+      "int": { "event": "engine_int", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 1.5, "Direction": 0 } },
+      "ext": { "event": "engine_ext", "auto": true, "fixed": { "Event Cone Angle": 0, "Distance": 3.25 } },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true,
+      "loopedPlaylists": true
+    },
+    "eventsFromBank": {
+      "transmission": { "event": "transmission", "speedParam": "drivetrain_speed" },
+      "gear": { "int": "gear_int", "ext": "gear_ext" },
+      "backfire": { "int": "backfire_int", "ext": "backfire_ext" },
+      "limiter": { "int": "limiter", "ext": "limiter", "release": true },
+      "skid": { "int": "skid_int", "ext": "skid_ext", "distanceM": { "int": 1.5, "ext": 3.25 }, "trackEffects": true },
+      "tractionControl": { "int": "tractioncontrol_int", "ext": "tractioncontrol_ext" },
+      "wind": { "event": "wind", "param": "speed", "fixed": { "air_pressure": 1.0, "Distance": 1.5, "Event Cone Angle": 0 } },
+      "tyreRolling": { "event": "wheel", "param": "speed", "fixed": { "inflation": 1.0, "suspension_damage": 0.0, "brake": 0.0, "Distance": 1.5 } },
+      "bodywork": { "event": "bodywork", "param": "susp_travel_speed" },
+      "spatialDb": { "engine_int": 0.0, "engine_ext": -2.45, "transmission": -6.0, "gear_int": 3.95, "gear_ext": 3.9, "backfire_int": 4.0, "backfire_ext": 6.2, "limiter": 4.5, "skid_int": 2.45, "skid_ext": 2.35, "tractioncontrol_int": 2.7, "tractioncontrol_ext": -4.95, "wind": 2.4, "wheel": 2.15, "bodywork": 3.55 },
+      "trackEffects": true
+    },
+    "soundsIni": {
+      "skidMixVolume": 0.7,
+      "backfire": { "maxGas": 0.9, "minRpm": 7000, "maxRpm": 9500, "triggerGas": 0.8, "volumeIn": 1.0, "volumeOut": 0.8 },
+      "wind": { "speedGain0": 0.0045, "speedGain1": 1.6e-05, "volumeGain": 0.98 },
+      "tyreRolling": { "speedGain0": 0.0, "speedGain1": 2.5e-05, "volumeGain": 0.9 }
+    },
+    "manifestExtras": {
+      "shift": { "style": "sequential", "cutS": 0.07, "throttleCut": true, "blip": { "level": 0.7, "riseS": 0.01, "holdS": 0.04, "endS": 0.08 } }
+    }
   }
 }

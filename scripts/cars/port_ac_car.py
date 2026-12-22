@@ -823,6 +823,11 @@ AUTO_EXTRAS = {
     'etseibmotorsport_cat04': dict(skin_flats=True, maps_alpha_coverage=True),
     # Yezhrod's Oreca 07 (2022): the one livery folder whose name is not ASCII keeps its umlaut in its id
     'yzd_oreca_07_2022': dict(skin_ids={'2022 #21 M\u00fchlner Motorsport ELMS': '2022_21_muehlner_motorsport_elms'}),
+    # Virtua Simulazioni's McLaren MP4-13: the display plaque and the shadow it casts, on the ground beside the car, sit
+    # under the belts-off node and are left out (with the automatic preset's own two)
+    'vsf1_mclaren-mp413': dict(
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'CINTURE_OFF_SUB5', 'CINTURE_OFF_SUB6', 'CINTURE_OFF_SUB7', 'CINTURE_OFF_SUB8'),
+    ),
 }
 # The car folders the presets were written for
 PRESET_BY_FOLDER = {'suzuki_liana': 'liana', 'mt_mtr_496r': 'mtr-496r',

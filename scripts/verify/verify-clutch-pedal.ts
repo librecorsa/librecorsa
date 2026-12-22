@@ -154,7 +154,7 @@ check('manual clutch: turning auto-clutch back on recovers stall', stalledAgain 
 // clutch doesn't stall when it stops in gear, and the pedal still takes up the drive for a launch. The older cars
 // with a foot clutch (the H-pattern classics and the R33) keep the real stall
 console.log('\n== Anti-stall on the manual clutch');
-const ANTI_STALL: VehicleModelId[] = ['amg-gt3', 'bmw-m6-gt3', 'lc-gt3', 'mx5-gt4', 'nissan-gtr-gt1', 'ferrari-488-gte', 'porsche-911-rsr', 'aston-vantage-gte', 'lc-lmdh', 'mtr-496r', 'zonda-c12r', 'ligier-jsp4', 'audi-r8-hit', 'oreca-07', 'vanwall-680', 'copa-montana', 'f1-2007', 'cat04', 'lc25', 'lc26', 'f12026-car', 'chaparral-2d', 'chaparral-2d-67', 'ka100'];
+const ANTI_STALL: VehicleModelId[] = ['amg-gt3', 'bmw-m6-gt3', 'lc-gt3', 'mx5-gt4', 'nissan-gtr-gt1', 'ferrari-488-gte', 'porsche-911-rsr', 'aston-vantage-gte', 'lc-lmdh', 'mtr-496r', 'zonda-c12r', 'ligier-jsp4', 'audi-r8-hit', 'oreca-07', 'vanwall-680', 'copa-montana', 'f1-2007', 'mclaren-mp4-13', 'fr35-2014', 'cat04', 'lc25', 'lc26', 'f12026-car', 'chaparral-2d', 'chaparral-2d-67', 'ka100'];
 const REAL_STALL: VehicleModelId[] = ['bmw-m1-procar', 'porsche-934-rsr', 'nissan-r32-jtcc', 'nissan-r33-jgtc', 'vw-scirocco-gtx', 'liana'];
 check('every car is on one side or the other', [...ANTI_STALL, ...REAL_STALL].sort().join() === [...VEHICLE_MODEL_IDS].sort().join(), '');
 const manual = (id: VehicleModelId) => {
@@ -163,13 +163,22 @@ const manual = (id: VehicleModelId) => {
   sim.autoClutch = false;
   return sim;
 };
+/** Driven-wheel slip speed (m/s) past which the launch below eases the throttle */
+const SPIN_MS = 2;
 for (const id of [...ANTI_STALL, ...REAL_STALL]) {
   const anti = ANTI_STALL.includes(id);
   // Away on the clutch (held, revs up, let out), up to speed in first, then braked to a stop in gear, the pedal up
   const stop = manual(id);
   drive(stop, 0.6, { throttle: 0.5, clutch: 1 });
-  for (let t = 0; t < 0.8; t += DT) stop.step(DT, { throttle: 0.5, clutch: 1 - t / 0.8 });
-  drive(stop, 2.5, { throttle: 0.6, clutch: 0 });
+  // The TC is off, so the right foot eases while the driven wheels spin: a floored launch can loop a car before the
+  // stop this is about
+  const { wheels, allDrivenWheels } = stop.vehicle;
+  const away = (pedal: number, clutch: number) => {
+    const spin = Math.max(...allDrivenWheels.map((i) => wheels[i].omega * wheels[i].rollingRadius - wheels[i].vx));
+    stop.step(DT, { throttle: (pedal * SPIN_MS) / Math.max(SPIN_MS, spin), clutch });
+  };
+  for (let t = 0; t < 0.8; t += DT) away(0.5, 1 - t / 0.8);
+  for (let t = 0; t < 2.5; t += DT) away(0.6, 0);
   const awayKmh = stop.telemetry.speedKmh;
   const awayStalled = stop.telemetry.engineStalled;
   drive(stop, 5, { throttle: 0, brake: 1, clutch: 0 });
