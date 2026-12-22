@@ -571,8 +571,13 @@
       "hint": "無上限時跟隨螢幕更新率。30 fps 可降低行動裝置發熱",
       "options": {
         "full": "無上限",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "自訂"
       }
+    },
+    "fpsCapCustom": {
+      "label": "自訂上限",
+      "hint": "能整除螢幕更新率的上限看起來最穩定，例如 144 Hz 螢幕上的 72 或 48。"
     },
     "autoQuality": {
       "label": "自動畫質",

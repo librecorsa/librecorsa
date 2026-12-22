@@ -571,8 +571,13 @@
       "hint": "Unbegrenzt folgt der Bildwiederholrate deines Bildschirms. 30 fps verringert die Wärmeentwicklung am Handy",
       "options": {
         "full": "Unbegrenzt",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Eigene"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Eigenes Limit",
+      "hint": "Am ruhigsten wirkt ein Limit, durch das sich die Bildwiederholrate deines Bildschirms teilen lässt, etwa 72 oder 48 bei 144 Hz."
     },
     "autoQuality": {
       "label": "Automatische Qualität",

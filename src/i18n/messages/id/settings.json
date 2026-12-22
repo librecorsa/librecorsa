@@ -571,8 +571,13 @@
       "hint": "Tanpa batas mengikuti refresh rate layar. 30 fps mengurangi panas di ponsel",
       "options": {
         "full": "Tanpa batas",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Kustom"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Batas kustom",
+      "hint": "Batas yang membagi habis refresh rate layar terlihat paling stabil, misalnya 72 atau 48 di layar 144 Hz."
     },
     "autoQuality": {
       "label": "Kualitas otomatis",

@@ -571,8 +571,13 @@
       "hint": "Senza limite segue la frequenza del tuo schermo. 30 fps riduce il calore sui dispositivi mobili",
       "options": {
         "full": "Senza limite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personalizzato"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Limite personalizzato",
+      "hint": "Un limite che divide esattamente la frequenza del tuo schermo risulta il più regolare, come 72 o 48 su uno a 144 Hz."
     },
     "autoQuality": {
       "label": "Qualità automatica",

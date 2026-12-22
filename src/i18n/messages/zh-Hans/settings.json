@@ -571,8 +571,13 @@
       "hint": "无上限时跟随屏幕刷新率。30 fps 可降低移动设备发热",
       "options": {
         "full": "无上限",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "自定义"
       }
+    },
+    "fpsCapCustom": {
+      "label": "自定义上限",
+      "hint": "能整除屏幕刷新率的上限看起来最稳定，例如 144 Hz 屏幕上的 72 或 48。"
     },
     "autoQuality": {
       "label": "自动画质",

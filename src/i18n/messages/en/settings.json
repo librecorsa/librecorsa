@@ -571,8 +571,13 @@
       "hint": "No limit matches your display's refresh rate. A lower cap reduces heat and steadies frame pacing.",
       "options": {
         "full": "No limit",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Custom"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Custom limit",
+      "hint": "A limit your screen's rate can be divided by looks steadiest, such as 72 or 48 on a 144 Hz screen."
     },
     "autoQuality": {
       "label": "Automatic quality",

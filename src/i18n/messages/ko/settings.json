@@ -571,8 +571,13 @@
       "hint": "제한 없음은 화면 주사율을 따릅니다. 30 fps는 모바일 발열을 줄입니다",
       "options": {
         "full": "제한 없음",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "사용자 지정"
       }
+    },
+    "fpsCapCustom": {
+      "label": "사용자 지정 제한",
+      "hint": "화면 주사율을 나누어떨어지게 하는 제한이 가장 안정적으로 보입니다. 144 Hz 화면이라면 72나 48입니다."
     },
     "autoQuality": {
       "label": "자동 품질",

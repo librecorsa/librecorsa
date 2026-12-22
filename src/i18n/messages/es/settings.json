@@ -571,8 +571,13 @@
       "hint": "Sin límite sigue la frecuencia de tu pantalla. 30 fps reduce el calor en dispositivos móviles",
       "options": {
         "full": "Sin límite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personalizado"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Límite personalizado",
+      "hint": "Se ve más estable un límite que divida exactamente la frecuencia de tu pantalla, como 72 o 48 en una de 144 Hz."
     },
     "autoQuality": {
       "label": "Calidad automática",

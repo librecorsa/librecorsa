@@ -571,8 +571,13 @@
       "hint": "Sans limite suit la fréquence de votre écran. 30 fps réduit la chauffe sur mobile",
       "options": {
         "full": "Sans limite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personnalisée"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Limite personnalisée",
+      "hint": "Une limite qui divise exactement la fréquence de votre écran paraît la plus régulière, comme 72 ou 48 sur un écran 144 Hz."
     },
     "autoQuality": {
       "label": "Qualité automatique",

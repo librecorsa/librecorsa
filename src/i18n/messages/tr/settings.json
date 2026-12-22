@@ -571,8 +571,13 @@
       "hint": "Sınırsız, ekranının yenileme hızını izler. 30 fps mobilde ısınmayı azaltır",
       "options": {
         "full": "Sınırsız",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Özel"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Özel sınır",
+      "hint": "Ekranının yenileme hızını tam bölen bir sınır en akıcı görünür; 144 Hz ekranda 72 veya 48 gibi."
     },
     "autoQuality": {
       "label": "Otomatik kalite",

@@ -571,8 +571,13 @@
       "hint": "Sem limite acompanha a taxa de atualização da sua tela. 30 fps reduz o aquecimento em celulares",
       "options": {
         "full": "Sem limite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personalizado"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Limite personalizado",
+      "hint": "Um limite que divide exatamente a taxa da sua tela parece o mais estável, como 72 ou 48 em uma tela de 144 Hz."
     },
     "autoQuality": {
       "label": "Qualidade automática",

@@ -571,8 +571,13 @@
       "hint": "Không giới hạn theo tần số quét của màn hình. 30 fps giúp giảm nóng máy trên di động",
       "options": {
         "full": "Không giới hạn",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Tùy chỉnh"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Giới hạn tùy chỉnh",
+      "hint": "Mức giới hạn mà tần số quét màn hình chia hết sẽ trông đều nhất, ví dụ 72 hoặc 48 trên màn hình 144 Hz."
     },
     "autoQuality": {
       "label": "Chất lượng tự động",
