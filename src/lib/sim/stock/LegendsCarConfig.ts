@@ -576,6 +576,9 @@ export const LEGENDS_CAR_CONFIG = {
     // The kingpin (WBTYRE_BOTTOM → WBTYRE_TOP) leans back 7° and meets the ground 31 mm ahead of the contact patch
     // [derived]; no power steering on the real car
     ffbMechanicalTrailM: 0.031,
+    // No power steering: the wheel's full force stands for this rack torque, so a hard corner at 150 km/h reads about
+    // 0.7 of it [derived]
+    ffbReferenceNm: 200,
     // The body's plan at barrier height, measured from legends-car.glb (`scripts/cars/measure-car-plans.ts`)
     bodyPlan: [[0.0, 1.38], [0.6, 1.37], [0.66, -1.36], [0.58, -1.73], [0.0, -1.74]],
   },
@@ -583,10 +586,11 @@ export const LEGENDS_CAR_CONFIG = {
   ers: ERS,
   performanceModes: { PSH: mode('PSH'), RAC: mode('RAC'), BAL: mode('BAL'), LIC: mode('LIC'), CHR: mode('CHR') },
   gearbox: GEARBOX,
-  // 150 Nm clutch [spec CLUTCH]. The data's auto-clutch closes by 1800 rpm (AUTOCLUTCH MIN_RPM 1200, MAX_RPM 1800),
-  // under the 2000 idle, where the engine gives a quarter of its torque: from rest in first the window moves up to end
-  // at `launchRpm` [est, flat-pad launches 22 Dec 2026]
-  clutch: { maxTorqueNm: 150, biteRpm: 1200, lockRpm: 1800, launchRpm: 7500, antiStall: true },
+  // 150 Nm clutch [spec CLUTCH]. The data's auto-clutch closes between 1200 and 1800 rpm (AUTOCLUTCH MIN_RPM,
+  // MAX_RPM), under the 2000 idle, where the engine gives a quarter of its torque: here the window starts above the
+  // idle and is 1200 rpm wide, so a car floored from a crawl slips its clutch instead of snatching the rears loose, and
+  // from rest in first it moves up to end at `launchRpm` [est, flat-pad launches 22 Dec 2026]
+  clutch: { maxTorqueNm: 150, biteRpm: 2300, lockRpm: 3500, launchRpm: 7500, antiStall: true },
   // A locked axle: POWER 1, COAST 1, PRELOAD 1000 Nm [spec DIFFERENTIAL]
   differential: {
     type: 'LSD_Ramp',
