@@ -19,6 +19,7 @@
 import type { CarTelemetry, F12026Channels, LiveTunerState, PlayerDamageStatus } from "@/types/f1";
 import {
   AERO_MODE,
+  AERO_QUEUE_FLAG,
   HUD_DAMAGE_FLAG,
   HUD_FLAG,
   HudFrame,
@@ -34,6 +35,7 @@ import {
 import type { HotTelemetrySource } from "./hot-hud-writer";
 import type { V4LapClock } from "@/lib/sim/v4-lap-clock";
 import { V4_FFB_TO_WHEEL } from "@/lib/input/v4-ffb";
+import { FLAT_SPOT_MAX_DROP_M } from "@/lib/sim/f12026-car/flat-spot";
 import { gripTempC, type TyreGripLayers } from "@/lib/sim/tyre-grip-temp";
 
 /** Samples in each trace ring: 4 s at 60 Hz */
@@ -335,18 +337,73 @@ function band3x4(arr: readonly (readonly number[])[] | undefined): [[number, num
 /** A lap or sector time is there when it is positive and finite (0, negative or not finite: none) */
 const hasLap = (v: number): boolean => v > 0 && Number.isFinite(v);
 
+/** No reading of any of the four wheels */
+const NO_WHEELS: readonly [number, number, number, number] = [NaN, NaN, NaN, NaN];
+/** No wheel's brake released by the ABS (its lamp is the frame's) */
+const NO_ABS_CUT: readonly [number, number, number, number] = [0, 0, 0, 0];
+
 /**
- * A view of the page's car channels with the sim's TC / ABS lamps and barrier contact over them (`HUD_FLAG` bits): read
- * through, since the page's car takes a new channels object with every state and a copy each frame would allocate
+ * A view of the page's car channels with the driven car's measurements over them: the sim's TC / ABS lamps and barrier
+ * contact (`HUD_FLAG` bits), flaps and DRS zone, slip ratios, ride height and aero balance from the frame, and no reading
+ * of what V4 publishes nowhere (the travel to the bump stops, the differential's locking torque, the share of the friction
+ * circle, a barrier impact). What the car has, its performance mode, and race control's DRS and Overtake verdicts are the
+ * page's. Read through, since
+ * the page's car takes a new channels object with every state and a copy each frame would allocate
  */
-class LampsOverChannels implements ProxyHandler<object> {
+class ChannelsNow implements ProxyHandler<object> {
   src: F12026Channels | null = null;
   bits = 0;
+  /** The flaps' openings counted from the frames */
+  opened = 0;
   readonly view = new Proxy({}, this) as F12026Channels;
+  constructor(
+    private readonly mirror: () => CarTelemetry,
+    private readonly raw: () => SabHudSnapshot,
+  ) {}
+  private measured(key: string): unknown {
+    switch (key) {
+      case "WHEEL_SR_LF":
+        return this.mirror().wheelSlipRatios[0];
+      case "WHEEL_SR_RF":
+        return this.mirror().wheelSlipRatios[1];
+      case "WHEEL_SR_LR":
+        return this.mirror().wheelSlipRatios[2];
+      case "WHEEL_SR_RR":
+        return this.mirror().wheelSlipRatios[3];
+      case "AERO_HEIGHT":
+        return 0.5 * (this.raw().rideHeightFrontM + this.raw().rideHeightRearM);
+      case "AERO_BALANCE":
+        return this.mirror().aeroCopFrontPct;
+      case "BUMPSTOPUP_TRAVEL_LF":
+      case "BUMPSTOPUP_TRAVEL_RF":
+      case "BUMPSTOPUP_TRAVEL_LR":
+      case "BUMPSTOPUP_TRAVEL_RR":
+      case "LSD_LOCKING_TORQUE":
+        return NaN;
+      case "CHANGED_DRS_OPEN":
+        return (this.raw().aeroQueueBits & AERO_QUEUE_FLAG.OPEN) !== 0;
+      case "drsAvailable":
+        return (this.raw().aeroQueueBits & AERO_QUEUE_FLAG.AVAILABLE) !== 0;
+      case "drsQueued":
+        return (this.raw().aeroQueueBits & AERO_QUEUE_FLAG.QUEUED) !== 0;
+      case "drsZone":
+        return (this.raw().aeroQueueBits & AERO_QUEUE_FLAG.ZONE) !== 0;
+      case "drsOpenEvents":
+        return this.opened;
+      case "circleFraction":
+        return NO_WHEELS;
+      case "wallImpact":
+        return null;
+      default:
+        return undefined;
+    }
+  }
   get(_target: object, key: string | symbol): unknown {
     if (key === "tcActive") return (this.bits & HUD_FLAG.TC_ACTIVE) !== 0;
     if (key === "absActive") return (this.bits & HUD_FLAG.ABS_ACTIVE) !== 0;
     if (key === "wallContact") return (this.bits & HUD_FLAG.WALL_CONTACT) !== 0;
+    const own = typeof key === "string" ? this.measured(key) : undefined;
+    if (own !== undefined) return own;
     return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
   }
   has(_target: object, key: string | symbol): boolean {
@@ -361,12 +418,17 @@ class LampsOverChannels implements ProxyHandler<object> {
   }
 }
 
-/** The page's car's tuner as it is now, with no TC throttle cut of its own (the sim publishes none): read through */
+/**
+ * The page's car's tuner as it is now, with no TC throttle cut, ABS release or differential phase of its own (the sim
+ * publishes none): read through
+ */
 class TunerNow implements ProxyHandler<object> {
   src: LiveTunerState | null = null;
   readonly view = new Proxy({}, this) as LiveTunerState;
   get(_target: object, key: string | symbol): unknown {
     if (key === "tcCutFraction") return 0;
+    if (key === "absCutPerWheel") return NO_ABS_CUT;
+    if (key === "diffActivePhase") return undefined;
     return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
   }
   has(_target: object, key: string | symbol): boolean {
@@ -414,7 +476,7 @@ export class SabHudRuntime implements HotTelemetrySource {
   private session: (() => CarTelemetry | null) | null = null;
   /** The driven car's tyres as its grip temperature needs them (`setTyreGrip`) */
   private gripBrush = true;
-  private readonly channelsNow = new LampsOverChannels();
+  private readonly channelsNow = new ChannelsNow(() => this.mirror, () => this.raw);
   /** V4's damage as the HUD reads it, refilled from each frame */
   private readonly damageNow: PlayerDamageStatus = newDamageStatus();
   private readonly tunerNow = new TunerNow();
@@ -464,6 +526,20 @@ export class SabHudRuntime implements HotTelemetrySource {
     if (!Number.isFinite(m.trackProgress)) m.trackProgress = 0;
     // (a number from the start: a field that comes later, or changes type, has the polls allocate)
     m.brakeSlipOfPeak = NaN;
+    m.wheelRideHeightsMm = quad(m.wheelRideHeightsMm);
+    m.tireFlatSpotSeverity = quad(m.tireFlatSpotSeverity);
+    m.tireDirtyLevel = quad(m.tireDirtyLevel);
+    // What V4 publishes nowhere: no reading (a layout shows a dash, or nothing), never the starting telemetry's number
+    m.turboBoostBar = NaN;
+    m.totalPowerKw = NaN;
+    m.aeroCopFrontPct = NaN;
+    m.ffbClipping = false;
+    m.brakeCoreTempsC = undefined;
+    m.brakePadMuFactor = undefined;
+    m.tireBandWearPct = undefined;
+    m.ersRechargeLeftJ = undefined;
+    m.ersRechargeLimitJ = undefined;
+    m.ersDeployLeftJ = undefined;
     this.mirror = m;
 
     this.raw = createSabHudSnapshot();
@@ -504,7 +580,7 @@ export class SabHudRuntime implements HotTelemetrySource {
    * every frame read: race control and the race (`race`, `start`, `startNotice`, `startReactionMs`, `qualifying`,
    * `timeTrial`, `pit`, `trackLimits`, `lowGrip`, `overtakingRules`), the driver (`drivingInput`, `aiAutopilot`,
    * `recovery`, `runId`), the tyres' working window (`tireOptimalTempC`), the tuner the MFD sets (`liveTuner`) and the
-   * car's channels (`f12026`, with the sim's TC / ABS lamps over them). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
+   * car's channels (`f12026`, with the driven car's measurements over them: `ChannelsNow`). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
    * starting telemetry had them.
    *
    * `driven`: the driven car's telemetry as the page has it, for what the frame has no place for and the HUD shows: where
@@ -696,6 +772,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.runId = s.runId;
     // The fitted compound's working window: a pit stop's new compound is fitted to both cars together
     if (s.tireOptimalTempC) m.tireOptimalTempC = s.tireOptimalTempC;
+    m.tireOptimalPsi = s.tireOptimalPsi;
     const tuner = s.liveTuner;
     this.tunerNow.src = tuner ?? null;
     m.liveTuner = tuner ? this.tunerNow.view : undefined;
@@ -718,6 +795,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.wheelSurfaces = d.wheelSurfaces;
     m.tireSlipRatio = d.tireSlipRatio;
     m.driveshaftRadS = d.driveshaftRadS;
+    m.iceOff = d.iceOff;
     m.peers = d.peers;
     m.radar = d.radar;
     m.brakingUrgency = d.brakingUrgency;
@@ -778,6 +856,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     // In the wheel's sign, as the game's car gives it (v4-ffb.ts): V4 publishes the opposite
     r.ffbNorm = dv.getFloat32(fb + F.ffb_norm.offset, true);
     m.ffbTorqueNorm = V4_FFB_TO_WHEEL * r.ffbNorm;
+    m.ffbClipping = Math.abs(r.ffbNorm) > 0.95;
     m.activeAeroMode = dv.getUint8(fb + F.active_aero_mode.offset) === AERO_MODE.X_MODE ? "X_MODE" : "Z_MODE";
     const clock = this.lapClock;
     // With a lap clock the page places the car on the lap (`placeOnLap`): a V4 frame without an AI track carries the
@@ -856,6 +935,11 @@ export class SabHudRuntime implements HotTelemetrySource {
       m.brakeTempsC[c] = Math.round(disc);
       m.tireGrainLevel![c] = dv.getFloat32(fb + F.tyre_graining.offset + c * F.tyre_graining.stride, true);
       m.tireBlisterLevel![c] = dv.getFloat32(fb + F.tyre_blistering.offset + c * F.tyre_blistering.stride, true);
+      // (0..1 of the deepest flat spot the model lets a tyre have, V4's own severity; the rubber and dirt picked up)
+      m.tireFlatSpotSeverity![c] = Math.min(1, dv.getFloat32(fb + F.flat_spot_amp_mm.offset + c * F.flat_spot_amp_mm.stride, true) / (FLAT_SPOT_MAX_DROP_M * 1000));
+      m.tireDirtyLevel![c] = dv.getFloat32(fb + F.marble_pickup.offset + c * F.marble_pickup.stride, true);
+      // Each axle's ride height on both its wheels, whole millimetres, as the page's own car gives them
+      m.wheelRideHeightsMm[c] = Math.round((c < 2 ? r.rideHeightFrontM : r.rideHeightRearM) * 1000);
       m.wheelSlipRatios[c] = dv.getFloat32(fb + F.slip_ratio.offset + c * F.slip_ratio.stride, true);
       m.wheelSlipAnglesDeg[c] = dv.getFloat32(fb + F.slip_angle_rad.offset + c * F.slip_angle_rad.stride, true) * RAD_TO_DEG;
       m.wheelLoadsN[c] = dv.getFloat32(fb + F.normal_load_n.offset + c * F.normal_load_n.stride, true);
@@ -877,6 +961,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.downforceN = dfFront + dfRear;
     m.downforceKgf = (dfFront + dfRear) / G_MS2;
     m.dragN = r.dragN;
+    // The share of the downforce on the front axle (%); NaN (nothing to show) for a car making none
+    m.aeroCopFrontPct = dfFront + dfRear > 1 ? (100 * dfFront) / (dfFront + dfRear) : NaN;
     r.coolantTempC = dv.getFloat32(fb + F.coolant_temp_c.offset, true);
     r.powerDerate = dv.getFloat32(fb + F.power_derate.offset, true);
     r.brakeBiasFront = dv.getFloat32(fb + F.brake_bias_front.offset, true);
@@ -900,7 +986,9 @@ export class SabHudRuntime implements HotTelemetrySource {
     r.simStepUs = dv.getFloat32(fb + F.sim_step_us.offset, true);
     r.flagBits = flags;
     this.carrySession(flags);
-    r.aeroQueueBits = dv.getUint32(fb + F.drs_or_aero_queue.offset, true);
+    const aero = dv.getUint32(fb + F.drs_or_aero_queue.offset, true);
+    if ((aero & AERO_QUEUE_FLAG.OPEN) !== 0 && (r.aeroQueueBits & AERO_QUEUE_FLAG.OPEN) === 0) this.channelsNow.opened++;
+    r.aeroQueueBits = aero;
     r.ersMode = dv.getUint8(fb + F.ers_mode.offset);
     r.overtakeState = dv.getUint8(fb + F.overtake_state.offset);
     r.racePos = dv.getUint8(fb + F.race_pos.offset);

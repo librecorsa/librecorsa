@@ -39,7 +39,7 @@ import type { CarTelemetry } from "@/types/f1";
 import { PHYSICS_TO_TELEMETRY } from "./render/brake-glow";
 import type { TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
-import { AERO_MODE, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
+import { AERO_QUEUE_FLAG, AERO_MODE, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { bodyVelocity, steeringOf, VF_ORDER, V4VisualBridge, type V4HudRaw, type V4HudReadings, type V4PoseLike, type V4VisualBase } from "./v4-visual-bridge";
 
 let failures = 0;
@@ -508,6 +508,9 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   at([0, 0, 0, 0], { ...raw, flagBits: HUD_FLAG.WALL_CONTACT });
   check("9. no barrier impact or front downforce of the TS car's (the shadow's): none, NaN", t2.f12026!.wallImpact === undefined && Number.isNaN(t2.frontDownforceN));
   check("9. V4's body against a barrier: wallContact", b.telemetry!.f12026!.wallContact === true);
+  at([0, 0, 0, 0], { ...raw, aeroQueueBits: AERO_QUEUE_FLAG.OPEN | AERO_QUEUE_FLAG.ZONE });
+  const flaps = b.telemetry!.f12026!;
+  check("9. the flaps, their zone and whether they may open V4's where the frame gives them", flaps.CHANGED_DRS_OPEN === true && flaps.drsZone === true && flaps.drsAvailable === false && flaps.drsQueued === false);
   check("9. the tuner's levels the TS car's (the sim was given them), no TC throttle cut of its own", t2.liveTuner!.tcLevel === 3 && t2.liveTuner!.absLevel === 2 && t2.liveTuner!.tcCutFraction === 0);
   check("9. the TS car's telemetry, tuner state and channels never written", JSON.stringify(tsTel) === before && t2 !== tsTel);
   // Suspension rate and the vertical g's by the sim's clock
