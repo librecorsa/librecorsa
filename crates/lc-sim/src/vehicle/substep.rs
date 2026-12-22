@@ -1362,7 +1362,7 @@ impl VehiclePhysics {
             let knee = d.fast_threshold_ms;
             let rebound_knee = d.fast_rebound_threshold_ms.unwrap_or(knee);
             let knee_scale = damper_knee_scale(setup.damper_knee_pct[ai]);
-            let b = heave_inertance_kg(base[ai], setup.heave_inerter_pct[ai]);
+            let b = if self.v4_inerters_banned { 0.0 } else { heave_inertance_kg(base[ai], setup.heave_inerter_pct[ai]) };
             let bs = &axle.spec.bump_stop;
             let free_travel = js::max(0.002, bs.range - bs.packer_gap.unwrap_or(0.0));
             let kin = if ai == 0 { &self.front_kin } else { &self.rear_kin };

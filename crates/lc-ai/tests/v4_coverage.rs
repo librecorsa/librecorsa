@@ -1,7 +1,7 @@
 //! Which V4 parts each car runs (`SimWorld::v4_coverage`), pinned at today's list, so a car that starts or stops
 //! falling back to a V3 part shows up here rather than silently.
 //!
-//! The LC26 runs every part; the AMG GT3 every part but the heave inerters (it has no heave spring). The fleet the
+//! The LC26 runs every part but the heave inerters its rules ban; the AMG GT3 has no heave spring to carry one. The fleet the
 //! generator exported (`$LC_SIM_ORACLE_DIR/fleet`, else `target/lc-sim-oracle/fleet`, as `v4_fleet_drivability`
 //! reads it) is held to [`FLEET`]; without the export that part skips, unless `LC_SIM_REQUIRE_FLEET` is set, which
 //! fails it instead.
@@ -20,7 +20,7 @@ const CODE: u32 = 90;
 
 /// Today's list: `(car, row)`. No car falls back on the tyre. The 4D aero map gives way to the car's own ride-height
 /// map on four; the front wishbone to a strut on three; the implicit driveline to four-wheel drive on one; and only
-/// the cars with a working heave spring (nine) carry heave inerters.
+/// the cars with a working heave spring whose rules don't ban inerters (three) carry them.
 const FLEET: [(&str, &str); 30] = [
     ("amg-gt3", "T11 A1 W11 D1 H00"),
     ("aston-vantage-gte", "T11 A1 W11 D1 H00"),
@@ -32,13 +32,13 @@ const FLEET: [(&str, &str); 30] = [
     ("chaparral-2d-67", "T11 A1 W11 D1 H00"),
     ("copa-montana", "T11 A1 W11 D1 H00"),
     ("f1-2007", "T11 A1 W11 D1 H11"),
-    ("f12026-car", "T11 A0 W11 D1 H11"),
+    ("f12026-car", "T11 A0 W11 D1 H00"),
     ("ferrari-488-gte", "T11 A1 W11 D1 H00"),
     ("ka100", "T11 A1 W11 D1 H00"),
     ("lc-gt3", "T11 A1 W11 D1 H00"),
-    ("lc-lmdh", "T11 A1 W11 D1 H11"),
-    ("lc25", "T11 A0 W11 D1 H11"),
-    ("lc26", "T11 A1 W11 D1 H11"),
+    ("lc-lmdh", "T11 A1 W11 D1 H00"),
+    ("lc25", "T11 A0 W11 D1 H00"),
+    ("lc26", "T11 A1 W11 D1 H00"),
     ("liana", "T11 A1 W01 D1 H00"),
     ("ligier-jsp4", "T11 A1 W11 D1 H00"),
     ("mtr-496r", "T11 A1 W11 D1 H11"),
@@ -46,10 +46,10 @@ const FLEET: [(&str, &str); 30] = [
     ("nissan-gtr-gt1", "T11 A1 W11 D1 H00"),
     ("nissan-r32-jtcc", "T11 A1 W11 D0 H00"),
     ("nissan-r33-jgtc", "T11 A0 W11 D1 H00"),
-    ("oreca-07", "T11 A1 W11 D1 H11"),
+    ("oreca-07", "T11 A1 W11 D1 H00"),
     ("porsche-911-rsr", "T11 A1 W11 D1 H00"),
     ("porsche-934-rsr", "T11 A1 W01 D1 H00"),
-    ("vanwall-680", "T11 A1 W11 D1 H11"),
+    ("vanwall-680", "T11 A1 W11 D1 H00"),
     ("vw-scirocco-gtx", "T11 A1 W01 D1 H00"),
     ("zonda-c12r", "T11 A1 W11 D1 H00"),
 ];
@@ -72,8 +72,8 @@ fn row(c: &V4Coverage) -> String {
 #[test]
 fn the_built_in_cars_run_todays_v4_parts() {
     let expect = [
-        (VEHICLE_CODE_LC26, "lc26", "T11 A1 W11 D1 H11", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[true,true],"pitLimiter":true,"inPit":true,"calibration":{"aeroKit":null,"bodyBoxM":null,"brakeDiscMaterial":null,"brakeFrontShare":null,"brakeTorqueNm":null,"calibrated":true,"crankTorqueData":false,"cureCompounds":["F1Hard"],"diffShare":null,"discGeometry":null,"dragScale":null,"fuelFlow":"0.0163 kg/s x throttle","fuelTankAheadM":null,"identified":true,"lateral":null,"liftScale":null,"loadCurve":null,"longitudinal":null,"massFigures":{"balance":"sprung","inertia":"body"},"massKg":null,"physicsModel":"lc26","powerScale":null,"relaxationLengthY":null,"rotatingInertia":null,"tsParity":false,"tyreConstruction":"f1Slick","tyreDxCurve":false,"tyreMassKg":null,"tyreSize":null,"unsprungMassKg":null,"upshiftRpm":null,"wholeCarInertiaKgM2":null}}"#),
-        (VEHICLE_CODE_AMG_GT3, "amg-gt3", "T11 A1 W11 D1 H00", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[false,false],"pitLimiter":true,"inPit":true,"calibration":{"aeroKit":null,"bodyBoxM":null,"brakeDiscMaterial":null,"brakeFrontShare":null,"brakeTorqueNm":5600.0,"calibrated":true,"crankTorqueData":false,"cureCompounds":["Gt3Medium"],"diffShare":null,"discGeometry":null,"dragScale":null,"fuelFlow":"0.028 kg/s x throttle","fuelTankAheadM":null,"identified":true,"lateral":null,"liftScale":null,"loadCurve":null,"longitudinal":null,"massFigures":{"balance":"sprung","inertia":"body"},"massKg":1470.0,"physicsModel":"amg-gt3","powerScale":null,"relaxationLengthY":null,"rotatingInertia":null,"tsParity":false,"tyreConstruction":"radialSlick","tyreDxCurve":false,"tyreMassKg":null,"tyreSize":null,"unsprungMassKg":null,"upshiftRpm":null,"wholeCarInertiaKgM2":null}}"#),
+        (VEHICLE_CODE_LC26, "lc26", "T11 A1 W11 D1 H00", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[false,false],"pitLimiter":true,"inPit":true,"calibration":{"aeroKit":null,"bodyBoxM":null,"brakeDiscMaterial":null,"brakeFrontShare":null,"brakeTorqueNm":null,"calibrated":true,"crankTorqueData":false,"cureCompounds":["F1Hard"],"diffShare":null,"discGeometry":null,"dragScale":null,"fuelFlow":"0.0163 kg/s x throttle","fuelTankAheadM":null,"identified":true,"inertersBanned":true,"lateral":null,"liftScale":null,"loadCurve":null,"longitudinal":null,"massFigures":{"balance":"sprung","inertia":"body"},"massKg":null,"physicsModel":"lc26","powerScale":null,"relaxationLengthY":null,"rotatingInertia":null,"tsParity":false,"tyreConstruction":"f1Slick","tyreDxCurve":false,"tyreMassKg":null,"tyreSize":null,"unsprungMassKg":null,"upshiftRpm":null,"wholeCarInertiaKgM2":null}}"#),
+        (VEHICLE_CODE_AMG_GT3, "amg-gt3", "T11 A1 W11 D1 H00", r#"{"v4":true,"tyre":[true,true],"aeroMap4d":true,"wishbone":[true,true],"drivelineCn":true,"heaveInerter":[false,false],"pitLimiter":true,"inPit":true,"calibration":{"aeroKit":null,"bodyBoxM":null,"brakeDiscMaterial":null,"brakeFrontShare":null,"brakeTorqueNm":5600.0,"calibrated":true,"crankTorqueData":false,"cureCompounds":["Gt3Medium"],"diffShare":null,"discGeometry":null,"dragScale":null,"fuelFlow":"0.028 kg/s x throttle","fuelTankAheadM":null,"identified":true,"inertersBanned":false,"lateral":null,"liftScale":null,"loadCurve":null,"longitudinal":null,"massFigures":{"balance":"sprung","inertia":"body"},"massKg":1470.0,"physicsModel":"amg-gt3","powerScale":null,"relaxationLengthY":null,"rotatingInertia":null,"tsParity":false,"tyreConstruction":"radialSlick","tyreDxCurve":false,"tyreMassKg":null,"tyreSize":null,"unsprungMassKg":null,"upshiftRpm":null,"wholeCarInertiaKgM2":null}}"#),
     ];
     for (code, name, want, json) in expect {
         let mut w = SimWorld::on_flat_ground();
@@ -81,7 +81,7 @@ fn the_built_in_cars_run_todays_v4_parts() {
         let c = w.v4_coverage(0).unwrap();
         println!("{name}: {}", row(&c));
         assert_eq!(row(&c), want, "{name}");
-        assert_eq!(c.full(), name == "lc26", "{name}");
+        assert!(!c.full(), "{name}");
         assert_eq!(w.v4_coverage_json(0).unwrap(), json, "{name}");
     }
 }

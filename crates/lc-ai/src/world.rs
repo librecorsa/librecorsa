@@ -2404,6 +2404,9 @@ impl SimWorld {
             v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
             v.set_v4_tyre_construction(crate::v4_calibration::tyre_construction(id));
             v.set_v4_mass_figures(crate::v4_calibration::mass_figures(id));
+            if crate::v4_calibration::inerters_banned(id) {
+                v.ban_v4_inerters();
+            }
             if let Some([ramps, preload]) = crate::v4_calibration::diff_share(id) {
                 v.set_v4_diff_share(ramps, preload);
             }
@@ -3196,9 +3199,9 @@ mod v4_suspension_setup_tests {
                 let d4 = run(PhysicsModel::V4, code, &s);
                 println!("  {name}: V3 {d3}, V4 {d4}");
                 assert_eq!(d3, v3, "{car}: {name} moved a V3 car");
-                // The GT3 has no heave inerter: a negative setting leaves it at none
-                if code == VEHICLE_CODE_AMG_GT3 && name == "heaveInerterRearPct" {
-                    assert_eq!(d4, seen[0], "{car}: {name} below 0 on an axle without an inerter");
+                // The LC26's rules ban inerters, and the GT3 has none for a negative setting to take from
+                if name.starts_with("heaveInerter") && (code == VEHICLE_CODE_LC26 || name == "heaveInerterRearPct") {
+                    assert_eq!(d4, seen[0], "{car}: {name} on an axle that has no inerter");
                     continue;
                 }
                 assert!(!seen.contains(&d4), "{car}: {name} left the V4 car as it was");
@@ -3568,7 +3571,8 @@ mod registration_tests {
             let want = drive(&mut built_in, VEHICLE_CODE_LC26);
             let mut registered = SimWorld::on_flat_ground();
             registered.set_physics_model(model);
-            let lc26 = format!(r#"{{"config": {LC26_TUNED_JSON}, "garage": {lc26_garage}, "tyreConstruction": "f1Slick"}}"#);
+            // Under its id: V4 knows by it that the car's rules ban inerters
+            let lc26 = format!(r#"{{"config": {LC26_TUNED_JSON}, "garage": {lc26_garage}, "tyreConstruction": "f1Slick", "carId": "lc26"}}"#);
             registered.register_car_config_json(CODE, &lc26).expect("registers");
             assert_eq!(drive(&mut registered, CODE), want, "{model:?}: the LC26 as an envelope");
             // A bare config has no cockpit diff and the GT3's tables: not the built-in LC26

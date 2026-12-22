@@ -152,6 +152,12 @@
 //!
 //! Every other car's data doesn't say which it is, and keeps the config's.
 //!
+//! **Inerters** ([`inerters_banned`], [`lc_sim::vehicle::VehiclePhysics::ban_v4_inerters`]): V4 gives an axle with a
+//! heave spring an inerter, and the garage can turn it up or down. These cars' rules ban them, so they have none and the
+//! dial does nothing: lc26 and f12026-car (FIA F1 2026 Art. C10.2.6 a), lc25 (FIA F1 2025 Art. 10.2.6 a), oreca-07 (LMP2
+//! Art. 12.7), lc-lmdh and vanwall-680 (LMDh and LMH Art. 10.1.7). The f1-2007's season ran them; no rule was found for
+//! the audi-r8-hit or the mtr-496r: these three keep theirs.
+//!
 //! **Drag** ([`drag_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `drag` and every wing's
 //! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift (but for [`lift_scale`]), the
 //! cooling openings' drag and the tow stay the config's:
@@ -444,6 +450,8 @@ pub struct AppliedCalibration {
     pub whole_car_inertia_kg_m2: Option<[f64; 3]>,
     /// `chassis.fuelTank.z` (m; [`fuel_tank_ahead_m`]).
     pub fuel_tank_ahead_m: Option<f64>,
+    /// The car's rules ban inerters: it has none ([`inerters_banned`]).
+    pub inerters_banned: bool,
     /// The differential's ramps' and preload's share of the config's ([`diff_share`]).
     pub diff_share: Option<[f64; 2]>,
     /// What the config's balance and inertias are of ([`mass_figures`]); every identified car has one, so it is no value
@@ -506,6 +514,7 @@ impl AppliedCalibration {
                 body_box_m: body_box_m(id),
                 whole_car_inertia_kg_m2: whole_car_inertia_kg_m2(id),
                 fuel_tank_ahead_m: fuel_tank_ahead_m(id),
+                inerters_banned: inerters_banned(id),
                 diff_share: diff_share(id),
                 mass_figures: Some(mass_figures(id)),
                 grip: grip_scale(id),
@@ -548,12 +557,13 @@ impl AppliedCalibration {
             || self.body_box_m.is_some()
             || self.whole_car_inertia_kg_m2.is_some()
             || self.diff_share.is_some()
+            || self.inerters_banned
             || self.fuel_tank_ahead_m.is_some()
             || self.upshift_rpm.is_some()
             || self.disc_geometry.is_some()
     }
 
-    /// As JSON: `{physicsModel, identified, calibrated, massKg, unsprungMassKg: [front, rear], bodyBoxM: [length, width, height], wholeCarInertiaKgM2: [pitch, yaw, roll], fuelTankAheadM, diffShare: [ramps, preload], massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
+    /// As JSON: `{physicsModel, identified, calibrated, massKg, unsprungMassKg: [front, rear], bodyBoxM: [length, width, height], wholeCarInertiaKgM2: [pitch, yaw, roll], fuelTankAheadM, diffShare: [ramps, preload], inertersBanned, massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
@@ -576,6 +586,7 @@ impl AppliedCalibration {
             "wholeCarInertiaKgM2": self.whole_car_inertia_kg_m2,
             "fuelTankAheadM": self.fuel_tank_ahead_m,
             "diffShare": self.diff_share,
+            "inertersBanned": self.inerters_banned,
             "massFigures": self.mass_figures.map(|m| lc_sim::serde_json::json!({
                 "balance": if m.whole_car_balance { "wholeCar" } else { "sprung" },
                 "inertia": match m.inertia { InertiaFigure::Body => "body", InertiaFigure::WholeCar => "wholeCar", InertiaFigure::BodyWithHubYaw => "bodyWithHubYaw" },
@@ -1013,6 +1024,12 @@ pub fn whole_car_inertia_kg_m2(car_id: &str) -> Option<[f64; 3]> {
         "vw-scirocco-gtx" => Some([1393.0, 1420.0, 293.0]),
         _ => None,
     }
+}
+
+/// Car `car_id`'s rules ban inerters, so on V4 it has none (see the module's note).
+#[must_use]
+pub fn inerters_banned(car_id: &str) -> bool {
+    matches!(physics_model(car_id), "lc26" | "f12026-car" | "lc25" | "lc-lmdh" | "oreca-07" | "vanwall-680")
 }
 
 /// The shares of its config's ramps and preload car `car_id`'s differential locks with on V4 (see the module's table).

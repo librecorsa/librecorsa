@@ -707,6 +707,8 @@ pub struct VehiclePhysics {
     /// V4: how the tyres are built ([`Self::set_v4_tyre_construction`]), which sets a belt's mass where the tyre's own
     /// is not known.
     pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
+    /// V4: the car's rules ban inerters ([`Self::ban_v4_inerters`]).
+    pub v4_inerters_banned: bool,
     /// V4: the differential's ramps' and preload's share of the config's ([`Self::set_v4_diff_share`]).
     pub v4_diff_share: [f64; 2],
     /// V4: what the config's balance and inertias are of.
@@ -1340,6 +1342,7 @@ impl VehiclePhysics {
             v4_cure_by_compound: Vec::new(),
             v4_tyre_mass_kg: None,
             v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
+            v4_inerters_banned: false,
             v4_diff_share: [1.0; 2],
             v4_mass_figures: MassFigures::default(),
             v4_mass: MassV4::default(),
@@ -1893,6 +1896,11 @@ impl VehiclePhysics {
         self.wheels[1].hardpoint.x = -tf * 0.5;
         self.wheels[2].hardpoint.x = tr * 0.5;
         self.wheels[3].hardpoint.x = -tr * 0.5;
+    }
+
+    /// V4: the car carries no heave inerter, whatever the setup asks: its rules ban them. V3 has none.
+    pub fn ban_v4_inerters(&mut self) {
+        self.v4_inerters_banned = true;
     }
 
     /// V4: the heave inerters' and corner damper knees' setup, front and rear (%); V3 ignores it.
