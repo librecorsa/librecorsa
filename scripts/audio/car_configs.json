@@ -1410,5 +1410,48 @@
     "manifestExtras": {
       "shift": { "style": "sequential", "cutS": 0.115, "throttleCut": true, "blip": { "level": 0.6, "riseS": 0.02, "holdS": 0.12, "endS": 0.14 } }
     }
+  },
+  "legends-car": {
+    "outDir": "public/cars/legends-car/audio",
+    "limiterRpm": 12300,
+    "idleRpm": 2000,
+    "sourceDescription": "David125_ITA's Legends Car mod (sfx/legends_cars_2026.bank): the engine loops by Venom34, used with the authors' permission. The gear, limiter and overrun one-shots and the gearbox whine are derived from those loops; no other recording of the bank is used.",
+    "intBank": "librecorsa-src/legends_cars_2026/sfx/legends_cars_2026.bank",
+    "rawPcm16": true,
+    "engineFromBank": {
+      "int": {
+        "event": "engine_int",
+        "auto": true,
+        "fixed": {
+          "Event Cone Angle": 0,
+          "Distance": 1.5
+        }
+      },
+      "ext": {
+        "event": "engine_ext",
+        "auto": true,
+        "fixed": {
+          "Event Cone Angle": 0,
+          "Distance": 3.25
+        }
+      },
+      "foldStereo": true,
+      "trackEffects": true,
+      "busPitch": true,
+      "wholeLoops": true
+    },
+    "manifestExtras": {
+      "shift": {
+        "style": "sequential",
+        "cutS": 0.07,
+        "throttleCut": true,
+        "blip": {
+          "level": 0.5,
+          "riseS": 0.01,
+          "holdS": 0.05,
+          "endS": 0.1
+        }
+      }
+    }
   }
 }
