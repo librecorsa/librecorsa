@@ -232,7 +232,7 @@ pub struct WaterWatch {
 /// What a wet plan is made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WetKey {
-    level: u8,
+    pub(crate) level: u8,
     compound: PhysicsTyreCompound,
     worn_quarters: u8,
 }
@@ -244,6 +244,11 @@ impl WetKey {
 
     fn wear(self) -> f64 {
         0.25 * f64::from(self.worn_quarters)
+    }
+
+    /// How many levels of water it is from `other`; `None` on other tyres.
+    pub(crate) fn levels_from(self, other: Self) -> Option<u8> {
+        (self.compound == other.compound && self.worn_quarters == other.worn_quarters).then(|| self.level.abs_diff(other.level))
     }
 
     /// The limits it leaves `v` of `dry`, for a car whose driver can hold `most` of its table.

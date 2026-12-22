@@ -1,7 +1,8 @@
 //! V4's AI drivers plan on the water under their cars (`lc_ai::wet_plan`): on the tyres for the water a lone AMG GT3 laps
 //! a 1.3 km stadium on the road, slower than on a dry one and at the pace its tyres' grip on the water gives; the field's
 //! caps read the same limits; cars alike share one plan; and on a dry road the driver has the plan it was given, the same
-//! one, not a copy.
+//! one, not a copy. As it rains the plans are made a little a step: to the same step and bit on any number of threads and
+//! after a flashback, and what else happens meanwhile leaves nobody on a plan that is not whole.
 use std::sync::Arc;
 
 use lc_ai::SimWorld;
@@ -9,9 +10,10 @@ use lc_ai::ggv_tables_v4::ggv_table_v4;
 use lc_ai::planner::DrivePlan;
 use lc_ai::spline::{AiTrack, CenterlineSample};
 use lc_ai::wet_plan::WetShare;
+use lc_ai::world::SnapshotRing;
 use lc_math::det64;
 use lc_sim::abi::SAB_TOTAL_BYTES;
-use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
+use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
 
 const STRAIGHT_M: f64 = 400.0;
 const RADIUS_M: f64 = 80.0;
@@ -175,4 +177,89 @@ fn a_measured_lap_on_water_is_driven_on_the_tyre_it_names() {
     println!("measured: {dry:.2} s dry, {wet:.2} s on wets");
     assert!(wet > 1.1 * dry && wet < 1.6 * dry, "{wet} {dry}");
     assert!(w.measure_lap(VEHICLE_CODE_AMG_GT3, 0, r#"{"fuelKg": 60, "compound": "none"}"#).is_err());
+}
+
+/// Three AMG GT3s and three LC26s in turn, 40 m apart on a dry road at speed.
+fn two_classes() -> (SimWorld, AiTrack) {
+    let track = stadium();
+    let mut w = SimWorld::on_flat_ground();
+    w.load_ai_track(track.clone());
+    #[allow(clippy::cast_precision_loss)]
+    let wide: Vec<f64> = (0..10).flat_map(|k| [k as f64 * 130.0, 1.5]).collect();
+    w.load_ai_line(1, &wide).unwrap();
+    for i in 0..6 {
+        #[allow(clippy::cast_precision_loss)]
+        let (x, y, z) = track.world_pos(20.0 + 40.0 * i as f64, 0.0);
+        let code = if i % 2 == 0 { VEHICLE_CODE_AMG_GT3 } else { VEHICLE_CODE_LC26 };
+        w.spawn_car(i, code, x, y, z, track.heading_rad(20.0), 30.0).unwrap();
+        w.enable_ai_driver_on_line(i, 0, r#"{"skill": 0.95}"#).unwrap();
+    }
+    w.start_race(1, 1);
+    (w, track)
+}
+
+/// Steps `w` on from `from` to `to` as it rains harder and harder, 0.5 mm in 40 s: every plan driven is whole.
+fn rain(w: &mut SimWorld, track: &AiTrack, from: u32, to: u32) {
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    for step in from..to {
+        w.set_water_mm(f64::from(step) * 0.002 * 0.5 / 40.0);
+        w.step_sab_image(&mut sab, 1).unwrap();
+        if step % 1000 == 0 {
+            for c in w.cars() {
+                let plan = &c.driver.as_ref().unwrap().plan;
+                assert_eq!(**plan, DrivePlan::new(track, &plan.n, plan.limits), "step {step}, car {}", c.car_index);
+            }
+        }
+    }
+}
+
+#[test]
+fn rain_is_planned_for_at_the_same_step_on_any_threads_and_after_a_flashback() {
+    let race = |threads: usize| {
+        rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| {
+            let (mut w, track) = two_classes();
+            // Into the middle of a plan, which a flashback comes back to
+            let mut at = 5000;
+            rain(&mut w, &track, 0, at);
+            while !w.makes_wet_plan() {
+                rain(&mut w, &track, at, at + 1);
+                at += 1;
+            }
+            rain(&mut w, &track, at, at + 40);
+            assert!(w.makes_wet_plan(), "a plan of {} points was made in 40 steps", track.n);
+            let mut ring = SnapshotRing::new(1);
+            ring.save(0, &w).unwrap();
+            rain(&mut w, &track, at + 40, 20_000);
+            let (first, plans) = (w.state_sha256_hex(), (0..6).map(|i| Arc::clone(plan_of(&w, i))).collect::<Vec<_>>());
+            ring.restore(0, &mut w).unwrap();
+            assert!(w.makes_wet_plan());
+            rain(&mut w, &track, at + 40, 20_000);
+            assert_eq!(w.state_sha256_hex(), first, "another race after a flashback");
+            assert!((0..6).all(|i| **plan_of(&w, i) == *plans[i] && plans[i].limits.wet.is_some()));
+            first
+        })
+    };
+    assert_eq!(race(1), race(8));
+}
+
+#[test]
+fn what_happens_while_a_plan_is_made_leaves_every_driver_a_whole_one() {
+    let (mut w, track) = two_classes();
+    let mut at = 0;
+    while !w.makes_wet_plan() {
+        rain(&mut w, &track, at, at + 1);
+        at += 1;
+    }
+    // Everyone is on a dry plan still. The car that asked retires, another gets a new driver on another line, a third is
+    // put back on the road, and it rains on
+    w.retire_car(0).unwrap();
+    w.enable_ai_driver_on_line(1, 1, r#"{"skill": 0.95}"#).unwrap();
+    let (x, y, z) = track.world_pos(300.0, 0.0);
+    w.place_car(2, x, y, z, track.heading_rad(300.0), 20.0).unwrap();
+    rain(&mut w, &track, at, 20_000);
+    let wet = |i: usize| plan_of(&w, i).limits.wet.is_some();
+    assert!((1..6).all(wet), "not on a wet plan after 40 s of rain: {:?}", (1..6).map(wet).collect::<Vec<_>>());
+    // Those alike share theirs; the one on the other line has its own
+    assert!(Arc::ptr_eq(plan_of(&w, 2), plan_of(&w, 4)) && Arc::ptr_eq(plan_of(&w, 3), plan_of(&w, 5)));
+    assert!(plan_of(&w, 1).n != plan_of(&w, 3).n && plan_of(&w, 0).limits.wet.is_none());
 }

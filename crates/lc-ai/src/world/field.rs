@@ -19,7 +19,7 @@ use crate::driver::{AiDriverConfig, AiDriverState};
 use crate::energy_rules::ErsIntent;
 use crate::ggv_tables::ggv_table;
 use crate::ggv_tables_v4::ggv_table_v4;
-use crate::planner::{CarLimits, DrivePlan};
+use crate::planner::{CarLimits, DrivePlan, PlanWork};
 use crate::session::{known, object};
 use crate::spline::AiTrack;
 use crate::v4_calibration::ai_plan_share;
@@ -71,6 +71,12 @@ pub enum HoldMode {
 /// A driver of the field looks at the water its car is on once in this many steps (50 ms; [`SimWorld::look_at_water`]):
 /// a field of 20 has all looked in a second.
 const WATER_LOOK_STEPS: u64 = 25;
+/// A wet plan is made this many readings of the car's limits a step ([`PlanWork::go_on`]), some 0.05 ms on a laptop: a
+/// 4 km circuit's in half a second, Le Mans's in a second and a half. Its driver keeps the plan it has till then.
+const PLAN_READINGS: usize = 1000;
+/// ... but on more water than this level's, a driver still on its dry plan has its wet one made at once: a car put on a
+/// wet road (a race's grid) must not set off on it. Rain that starts is felt long before.
+const PUT_ON_WATER_LEVEL: u8 = 3;
 /// The wet plans kept, about 0.15 MB each on a 6 km circuit: a grid of several classes on changing water.
 const WET_PLANS: usize = 48;
 /// A line bias eases towards the page's at this rate (m/s across). This model's own.
@@ -176,6 +182,26 @@ pub(super) struct FieldLines {
     /// `(the plan it is made from, water, compound and wear)` → the wet plan ([`crate::wet_plan`]), newest last, at most
     /// [`WET_PLANS`]: a field meets the same water lap after lap.
     wet_plans: Vec<(Arc<DrivePlan>, WetKey, Arc<DrivePlan>)>,
+    /// The next of them, being made: one at a time, and driven only from [`Self::wet_plans`], whole.
+    making: Option<(WetKey, PlanWork)>,
+}
+
+impl FieldLines {
+    /// The wet plan made for `key` of `given`; failing that, the one made for the same tyres whose water is the nearest to
+    /// it, if that is nearer than `now`'s (none: the dry plan, no water).
+    fn wet_plan(&self, given: &Arc<DrivePlan>, key: WetKey, now: Option<WetKey>) -> Option<(WetKey, Arc<DrivePlan>)> {
+        let made = self.wet_plans.iter().filter(|p| Arc::ptr_eq(&p.0, given));
+        let near = made.filter_map(|p| Some((p.1.levels_from(key)?, p))).min_by_key(|(d, _)| *d)?;
+        let now = now.map_or(Some(key.level), |k| k.levels_from(key));
+        (near.0 == 0 || now.is_none_or(|d| near.0 < d)).then(|| (near.1.1, Arc::clone(&near.1.2)))
+    }
+
+    fn keep_wet_plan(&mut self, given: Arc<DrivePlan>, key: WetKey, plan: DrivePlan) {
+        if self.wet_plans.len() >= WET_PLANS {
+            self.wet_plans.remove(0);
+        }
+        self.wet_plans.push((given, key, Arc::new(plan)));
+    }
 }
 
 /// A line given as `[s0, n0, s1, n1, …]` (s along the lap, ascending in `0..length`; n across, + right) read onto the
@@ -327,10 +353,17 @@ impl SimWorld {
         Ok(())
     }
 
-    /// V4: one of the field's drivers a [`WATER_LOOK_STEPS`], in turn, looks at the water its car is on, so at most one
-    /// plan is made in that time.
+    /// V4: goes on with the wet plan being made, and one of the field's drivers a [`WATER_LOOK_STEPS`], in turn, looks at
+    /// the water its car is on. The work of a step is counted, never timed, so every machine has a plan at the same step.
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     pub(super) fn look_at_water(&mut self) {
+        if let (Some((key, work)), Some(ai)) = (self.field_lines.making.as_mut(), self.ai.as_deref())
+            && let Some(plan) = work.go_on(&ai.track, PLAN_READINGS)
+        {
+            let (key, given) = (*key, Arc::clone(&work.line));
+            self.field_lines.making = None;
+            self.field_lines.keep_wet_plan(given, key, plan);
+        }
         let n = self.slots.len() as u64;
         if n == 0 || self.steps % WATER_LOOK_STEPS != 0 {
             return;
@@ -339,9 +372,17 @@ impl SimWorld {
         self.plan_for_water(k, (WATER_LOOK_STEPS * n) as f64 * FIXED_DT);
     }
 
+    /// Whether a wet plan is being made.
+    #[must_use]
+    pub fn makes_wet_plan(&self) -> bool {
+        self.field_lines.making.is_some()
+    }
+
     /// Slot `k`'s AI driver, `dt` after it last looked, plans on what the water its V4 car is on leaves of its limits
     /// ([`crate::wet_plan`]): the line it was given at the speeds that leaves it. Back on a dry road (on slicks) it has
-    /// the plan it was given again. Cars of one model on one line, water and tyres drive one plan, made once.
+    /// the plan it was given again. Cars of one model on one line, water and tyres drive one plan, made once, one plan
+    /// after the other: a driver whose plan is not made yet keeps the one it has, or has the nearest there is, and asks
+    /// again at its next look.
     fn plan_for_water(&mut self, k: usize, dt: f64) {
         let Some(track) = self.ai.as_deref().map(|f| &f.track) else { return };
         let slot = &mut self.slots[k];
@@ -350,26 +391,32 @@ impl SimWorld {
         if on == d.water.on {
             return;
         }
-        d.water.on = on;
-        let given = d.water.given.take().unwrap_or_else(|| Arc::clone(&d.plan));
         let Some(key) = on else {
-            d.plan = given;
+            d.water.on = None;
+            if let Some(given) = d.water.given.take() {
+                d.plan = given;
+            }
             return;
         };
-        let made = &mut self.field_lines.wet_plans;
-        d.plan = match made.iter().find(|p| Arc::ptr_eq(&p.0, &given) && p.1 == key) {
-            Some(p) => Arc::clone(&p.2),
-            None => {
+        let given = d.water.given.clone().unwrap_or_else(|| Arc::clone(&d.plan));
+        let lines = &mut self.field_lines;
+        let mut plan = lines.wet_plan(&given, key, d.water.on);
+        if plan.as_ref().is_none_or(|p| p.0 != key) {
+            let at_once = d.water.given.is_none() && key.level > PUT_ON_WATER_LEVEL;
+            if at_once || lines.making.is_none() {
                 let most = slot.calibration.physics_model.as_deref().and_then(ai_plan_share).unwrap_or(1.0);
-                let plan = Arc::new(DrivePlan::new(track, &given.n, key.limits(&slot.vehicle, &given.limits, most)));
-                if made.len() >= WET_PLANS {
-                    made.remove(0);
+                let mut work = PlanWork::new(&given, key.limits(&slot.vehicle, &given.limits, most));
+                if at_once && let Some(whole) = work.go_on(track, usize::MAX) {
+                    lines.keep_wet_plan(Arc::clone(&given), key, whole);
+                    plan = lines.wet_plan(&given, key, None);
+                } else {
+                    lines.making = Some((key, work));
                 }
-                made.push((Arc::clone(&given), key, Arc::clone(&plan)));
-                plan
             }
-        };
-        d.water.given = Some(given);
+        }
+        if let Some((key, plan)) = plan {
+            (d.water.on, d.water.given, d.plan) = (Some(key), Some(given), plan);
+        }
     }
 
     /// One flying lap at the page's race fuel pace. The private field shares the road and plans but has
