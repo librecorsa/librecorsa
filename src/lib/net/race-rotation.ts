@@ -269,7 +269,6 @@ export const WEEKLY_PAIRS_WITHOUT_PLAN: ReadonlySet<string> = new Set([
   "norisring|nissan-r33-jgtc",
   "oschersleben|mtr-496r",
   "oschersleben|nissan-r33-jgtc",
-  "sachsenring|mtr-496r",
   "spielberg_south|liana",
   "spielberg_south|nissan-r32-jtcc",
   "vir|lc-lmdh",

@@ -234,7 +234,7 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
   ["sebring", "audi-r8-hit"], // 15 Mar: the 12 Hours of Sebring, 17-20 Mar
   ["lusail", "lc-lmdh"], // 22 Mar: the WEC's Qatar 1812 km, 25-27 Mar
   ["okayama", "nissan-r33-jgtc"], // 29 Mar: the GT season opens here on 3-4 Apr
-  ["korea", "amg-gt3"], // 5 Apr
+  ["istanbul_park", "lc-lmdh"], // 5 Apr
   ["jeddah", "lc26"], // 12 Apr: Formula E's Jeddah round, 16-17 Apr
   ["spielberg", "amg-gt3"], // 19 Apr: GT3 race weekend, 23-25 Apr
   ["chang", "amg-gt3", "bmw-m4-gt3"], // 26 Apr: GT3 race weekend, 1-2 May
@@ -244,11 +244,11 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
   ["spielberg_south", "fr35-2014"], // 24 May
   ["monaco", "lc26"], // 31 May: the grand prix, 4-6 Jun
   ["le_mans_82", "lc-lmdh"], // 7 Jun: the 24 hours, 12-13 Jun
-  ["watkins_glen_short", "euronascar"], // 14 Jun
+  ["okayama_piper", "nissan-r32-jtcc"], // 14 Jun
   ["watkins_glen", "lc-lmdh"], // 21 Jun: the Six Hours of the Glen, 24-27 Jun
   ["norisring", "amg-gt3"], // 28 Jun: GT3 race weekend, 2-4 Jul
   ["spielberg", "lc26"], // 5 Jul: the grand prix, 9-11 Jul
-  ["okayama_piper", "nissan-r32-jtcc"], // 12 Jul
+  ["watkins_glen_short", "euronascar"], // 12 Jul
   ["hokkaido", "nissan-r33-jgtc"], // 19 Jul
   ["spielberg_south", "mclaren-mp4-13"], // 26 Jul
   ["road_america", "ligier-jsp4"], // 2 Aug: the sports car endurance race, 5-8 Aug
@@ -263,7 +263,7 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
   ["le_mans_82", "mtr-496r"], // 4 Oct
   ["jeddah", "lc25"], // 11 Oct
   ["okayama", "amg-gt3", "bmw-m4-gt3"], // 18 Oct
-  ["sachsenring", "mtr-496r"], // 25 Oct
+  ["korea", "amg-gt3"], // 25 Oct
   ["daytona", "amg-gt3", "bmw-m4-gt3"], // 1 Nov
   ["spielberg_south", "liana"], // 8 Nov
   ["las_vegas", "lc25"], // 15 Nov: the grand prix, 18-20 Nov
