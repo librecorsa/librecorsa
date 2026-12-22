@@ -2235,6 +2235,10 @@ impl VehiclePhysics {
             if !w.band_load_shares.iter().all(|x| x.is_finite()) {
                 w.band_load_shares = [1.0 / 3.0; 3];
             }
+            // Its filtered loads weigh the steering: one that is not a number would stay so for good
+            if !(w.kerb_hit.load_fast_n + w.kerb_hit.load_mean_n + w.kerb_hit.hit_pow_n2 + w.kerb_hit.hit_rate_hz).is_finite() {
+                w.kerb_hit = create_kerb_hit_state();
+            }
         }
         self.clutch_engagement = 1.0;
         self.clutch_slip_norm = 0.0;
@@ -2273,9 +2277,14 @@ impl VehiclePhysics {
         self.extra_turbo_boosts.fill(0.0);
         self.ffb_sum = 0.0;
         self.ffb_samples = 0;
+        self.ffb_subframe_samples = [0.0; FFB_SUBFRAME_MAX];
         self.telemetry.ffb_torque_norm = 0.0;
         if !self.ers_energy_j.is_finite() {
             self.ers_energy_j = self.config.ers.ers_max_charge;
+        }
+        if !self.fuel_kg.is_finite() {
+            // What the car still weighs over its dry mass is its fuel
+            self.set_fuel_mass(self.total_mass_kg - self.config.chassis.total_mass_kg);
         }
     }
 
@@ -2312,12 +2321,12 @@ impl VehiclePhysics {
         })
     }
 
-    /// `stateIsSane`: the body and wheels finite, the car not flung.
+    /// `stateIsSane`: the body and wheels, the fuel and the battery's energy finite, the car not flung.
     #[must_use]
     pub fn state_is_sane(&self) -> bool {
         let (p, v, w, q) = (self.position, self.velocity, self.angular_velocity, self.quaternion);
         let sum = p.x + p.y + p.z + v.x + v.y + v.z + w.x + w.y + w.z + q.x + q.y + q.z + q.w + self.engine_omega + self.chassis_twist_rad;
-        if !sum.is_finite() {
+        if !(sum + self.fuel_kg + self.ers_energy_j).is_finite() {
             return false;
         }
         if v.length_sq() > BLOWN_UP_SPEED_MS * BLOWN_UP_SPEED_MS || w.length_sq() > BLOWN_UP_SPIN_RADS * BLOWN_UP_SPIN_RADS {
