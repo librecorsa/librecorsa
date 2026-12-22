@@ -6,7 +6,7 @@ import { CONTACT_EMAIL, REPO_URL, SITE_NAME, TAKEDOWN_URL } from "@/lib/site";
 // Plain-language terms for librecorsa.org, its online features and the apps.
 // Keep this page in sync with what the site and online API actually do.
 const DESCRIPTION = "Terms for using LibreCorsa, its online boards, open races, accounts and apps.";
-const UPDATED = "20 December 2026";
+const UPDATED = "22 December 2026";
 
 export const metadata: Metadata = {
   title: "Terms",
