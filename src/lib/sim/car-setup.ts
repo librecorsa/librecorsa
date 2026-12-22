@@ -566,6 +566,8 @@ export interface GaragePreset {
   tcScale?: typeof TC_SCALE;
   /** The ABS scale `tuner.absLevel` is on (`ABS_SCALE`); absent: saved before it, converted on load (`loadGaragePresets`) */
   absScale?: typeof ABS_SCALE;
+  /** Saved while V4 drove the car: `tuner.brakeBiasPct` is read as V4's (`savedTuner`); absent: the game's own physics */
+  v4Bias?: true;
 }
 
 /** A setup the car comes with: its overrides on top of the car's baseline (the electronics and compound stay as set) */

@@ -59,8 +59,8 @@ export interface V4FieldPort {
   readonly tyreR0?: readonly (ArrayLike<number> | null)[];
   /** Tread gone of each grid place's tyres at V4's newest field frame (FL FR RL RR, 0..255; absent: none) */
   readonly carTyreWear?: Uint8Array;
-  /** Grid place `slot`'s race fuel for V4 (kg, burnt as it drives), sent once its car is there */
-  setCarFuel?(slot: number, kg: number): void;
+  /** Grid place `slot`'s race fuel for V4 (kg, burnt as it drives), sent once its car is there; `burns` false: out again */
+  setCarFuel?(slot: number, kg: number, burns: boolean): void;
 }
 
 /** The most a car is drawn ahead of a pose it has not been given a newer one after (s; as the player's, POSE_LEAD_MAX_S) */
@@ -147,6 +147,9 @@ export class V4FieldCar extends F12026CarSim {
     this.capSentMs = Infinity;
     this.drawnLeadS = 0;
     // (not from the TS car's own constructor, which places it before this car has its port)
+    // A new run starts on the garage's load, as the TS car's just has: an earlier race's fuel is not carried into one
+    // that burns none
+    if (this.slot > 0) this.port?.setCarFuel?.(this.slot, this.telemetry.fuelKg, false);
     this.port?.place(this.slot, this);
   }
 
@@ -175,7 +178,8 @@ export class V4FieldCar extends F12026CarSim {
   /** A race's fuel: the TS car's load, and V4's car given the same (the player's goes as its session's: see V4FieldPlayerCar) */
   override setRaceFuel(load: RaceFuelLoad | null): void {
     super.setRaceFuel(load);
-    if (load && this.slot > 0) this.port?.setCarFuel?.(this.slot, this.telemetry.fuelKg);
+    // (taken out: the garage's load back in, burning none)
+    if (this.slot > 0) this.port?.setCarFuel?.(this.slot, this.telemetry.fuelKg, load !== null);
   }
 
   /** V4 wears the tyres: the most worn over the cliff of this car's compound (as the TS car's own), for the AI's stops */

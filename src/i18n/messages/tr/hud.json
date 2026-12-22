@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Erken öğleden sonra, 14:00} night {Gece, 21:30} other {Sabit saat}}",
     "grip": "{grip, select, natural {Doğal yol tutuşu} other {Sabit pist tutuşu}}"
   },
+  "raceFuel": {
+    "on": "Yakıt tüketimi açık",
+    "offTank": "Bu yarışta yakıt tüketimi yok: {need, number} kg yakıt gerekiyor, depo ise {tank, number} kg alıyor ({car}). Bu, {laps, plural, one {# tur} other {# tur}} için yeterli.",
+    "offUnmeasured": "Bu yarışta yakıt tüketimi yok: bu aracın ne kadar yakıt yaktığı henüz bilinmiyor."
+  },
   "seatPanel": {
     "dialog": "Koltuk ve kamera, {car}",
     "title": "Koltuk ve kamera",
@@ -721,6 +726,7 @@
       "wall_impact": "Bariyere çarpma",
       "suspension": "Süspansiyon arızası",
       "damage": "Ağır hasar",
+      "fuel": "Yakıt bitti",
       "disconnected": "Bağlantı koptu",
       "time_limit": "Süre doldu",
       "race_control": "Yarış yönetimi"
@@ -1135,6 +1141,7 @@
       "causingCollisionWith": "{driver} ile çarpışmaya sebep olma",
       "trackLimits": "Pist sınırları",
       "damage": "Hasar",
+      "outOfFuel": "Yakıt bitti",
       "givePlaceBackTo": "Sırayı {driver}’a geri ver",
       "overtakingUnderVsc": "VSC altında geçiş · {driver}",
       "overtakingUnderDoubleYellow": "Çift sarı altında geçiş · {driver}",

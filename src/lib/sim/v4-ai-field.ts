@@ -15,8 +15,8 @@
  * (clock, timing, flags, damage, its pit bookkeeping, kept with each snapshot) goes back to the same moment.
  */
 import type { BuiltTrackData } from "@/lib/track-data";
-import type { CarTelemetry, TireCompound, VehicleModelId } from "@/types/f1";
-import type { RaceFuelLap } from "./race-fuel";
+import type { CarTelemetry, DnfReason, TireCompound, VehicleModelId } from "@/types/f1";
+import { RACE_FUEL_MEASURE_MARGIN, type RaceFuelLap } from "./race-fuel";
 import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
 import { LapClock } from "./race-session";
 import { AI_PIT_MOVE_OVER_M, type AiPitOrder } from "./pit/ai-pit";
@@ -28,6 +28,7 @@ import type { FieldCarRestorePose } from "./ai-race";
 import type { SimulatorCar } from "./simulator-car";
 import type { TrackEnvironment } from "./track-environment";
 import type { V4FieldCar, V4FieldPlayerCar } from "./v4-field-car";
+import { checkedLapS, tankKgOf, v4TableFuelLap } from "./v4-race-fuel";
 import { V4_SNAPSHOT_FINE_SLOTS, snapshotDevice, v4SnapshotBudgetMib, v4SnapshotSlots } from "./v4-snapshot-budget";
 
 
@@ -41,6 +42,8 @@ export interface V4FieldLinkLike {
   setHold(slot: number, mode: 0 | 1 | 2, releaseInSteps?: number): void;
   /** V4's flags for each grid place at its newest field frame (`CAR_STATUS_FLAG`) */
   readonly carFlags: Uint32Array;
+  /** Each grid place's fuel at V4's newest field frame (kg), of the same frame as its flags */
+  readonly carFuelKg: Float32Array;
   /** Grid place `slot`'s car is out of the race: V4 parks it (no contacts, no wake), once */
   retire(slot: number): void;
   /** Each contact V4 records (car a, car b: 255 a wall, kind 0 car to car, …), once */
@@ -61,8 +64,8 @@ export interface V4FieldLinkLike {
   pitRequest(slot: number, box: number, order: { compound: string; serviceS: number; repair: boolean; fuelKg: number }): boolean;
   /** Grid place `slot`'s stop is off (before it is in the lane) */
   pitCancel(slot: number): void;
-  /** One flying lap of `vehicle` in V4 (its time, s, and fuel, kg); null where it can't. Absent: never asked */
-  measureLap?(vehicle: VehicleModelId, opts: { fuelKg: number }): Promise<{ lapS: number; fuelKgPerLap: number } | null>;
+  /** One flying lap of `vehicle` in V4 (its time, s, and fuel, kg) in `waterMm` of water; null where it can't. Absent: never asked */
+  measureLap?(vehicle: VehicleModelId, opts: { fuelKg: number; waterMm?: number }): Promise<V4MeasuredLap | null>;
   /** Snapshot slots V4 keeps for flashback (0: none, or not known yet) */
   readonly snapshotSlots: number;
   /**
@@ -77,6 +80,24 @@ export interface V4FieldLinkLike {
   /** Puts V4's world back as slot `slot` has it (false: it can't); places wait until the next frame */
   snapshotRestore(slot: number): boolean;
 }
+
+/** A flying lap V4 drove for the field (`measure_lap`): its time (s) and the fuel it burnt (kg) */
+export interface V4MeasuredLap {
+  lapS: number;
+  fuelKgPerLap: number;
+}
+
+/**
+ * V4's own laps so far, by circuit, car, line and water: a race of the same car on the same circuit has its fuel right
+ * from the start, and only a new one of the four is driven again
+ */
+const measuredLaps = new Map<string, V4MeasuredLap>();
+/** Forgets the laps V4 has driven (a test's fresh start) */
+export const forgetV4Laps = (): void => measuredLaps.clear();
+/** A lap that could not be driven is asked for once more after this long (s) */
+const LAP_RETRY_S = 1;
+/** Water a lap is driven in, to the nearest this much (mm): a shower's every change is not another circuit */
+const LAP_WATER_STEP_MM = 0.5;
 
 /** One snapshot a second for this many (s) */
 const FINE_SNAPSHOTS = V4_SNAPSHOT_FINE_SLOTS;
@@ -133,7 +154,6 @@ interface V4PitCar extends FieldCarView {
   pitRun: unknown;
   pitBox: number;
   rng: () => number;
-  finishTimeS: number | null;
   damage: { pristine: boolean; overall: number; reset(): void };
   clock: { lapsDone: number };
   learner: { interrupt(): void } | null;
@@ -160,8 +180,9 @@ const NO_INPUT = {};
 /** V4's fixed step (s): a launch reaction is counted in its steps */
 const V4_STEP_S = 0.002;
 
-/** `CAR_STATUS_FLAG.RETIRED` | `TERMINAL_DAMAGE` (abi.ts; not imported, so the sim takes nothing of the transport) */
-const V4_OUT_OF_RACE = (1 << 4) | (1 << 5);
+/** `CAR_STATUS_FLAG.TERMINAL_DAMAGE`, and it | `RETIRED` (abi.ts; not imported, so the sim takes nothing of the transport) */
+const V4_WRECKED = 1 << 5;
+const V4_OUT_OF_RACE = (1 << 4) | V4_WRECKED;
 
 /** What V4AiField reads and sets of the field's own cars (`FieldCar`, private to it) */
 interface FieldCarView {
@@ -179,7 +200,9 @@ interface FieldCarView {
   basePace: number;
   retired: boolean;
   retiredAtS: number | null;
-  retiredReason: string | null;
+  retiredReason: DnfReason | null;
+  removed: boolean;
+  finishTimeS: number | null;
   control: { retire(): void; reset(): void; mode: string } | null;
 }
 
@@ -202,8 +225,10 @@ export class V4AiField extends AiOpponentField {
   readonly restoresV4World = true;
   /** The race's pit stops were dropped (V4 has no pit lane), once */
   private pitsDropped = false;
-  /** V4's own flying lap of the field's car (`measure_lap`): its time and fuel, for the fuel loads and the grid */
-  private v4FuelLap: { lapS: number; fuelKgPerLap: number } | null = null;
+  /** The laps V4 is driving for this field (`driving`), or could not drive: how often, and when it is asked again (s) */
+  private readonly lapAsks = new Map<string, { waterMm: number; driving: boolean; failed: number; retryInS: number }>();
+  /** The water on the grid of this race (mm, to `LAP_WATER_STEP_MM`); null before its loads are worked out */
+  private gridWaterMm: number | null = null;
 
   /** The player's car-to-car contact counter in this field (V4's contacts of car 0, and the field's own), as the TS car's */
   get playerCarContact(): CarTelemetry["carContact"] {
@@ -224,15 +249,8 @@ export class V4AiField extends AiOpponentField {
   ) {
     super(v4Track, v4Player, drivers, environment, { skill, peers: cars, ...(seed !== undefined ? { seed } : {}) });
     this.sendDrivers();
-    const vehicle = v4Player.vehicleId;
-    if (vehicle && link.measureLap) {
-      void link.measureLap(vehicle, { fuelKg: v4Player.telemetry.fuelKg }).then(
-        (m) => {
-          this.v4FuelLap = m;
-        },
-        () => undefined
-      );
-    }
+    // V4's own lap of this car here, for the fuel loads and the qualifying grid: driven now, so it is there by the lights
+    this.askForLap(0);
     link.onIncident = (a, b, kind, _severity, impactMs) => {
       if (kind === 0 && b !== 255) {
         this.contactCheck.v4++;
@@ -261,8 +279,14 @@ export class V4AiField extends AiOpponentField {
   override startRace(standing: boolean): void {
     this.guarded.length = 0;
     this.pitsDropped = false;
-    if (this.fuelUse && !this.v4FuelLap) this.log.info("[sim] V4 race: fuel loads from the TS car's lap (V4 has not measured one)");
+    this.gridWaterMm = null;
+    for (const [key, ask] of this.lapAsks) if (!ask.driving) this.lapAsks.delete(key);
     super.startRace(standing);
+    // Only before the lights: a lap driven in V4's worker holds up the cars it is stepping
+    if (this.fuelUse && this.phaseNow === "lights") {
+      this.askForLap(0);
+      if (this.gridWaterMm) this.askForLap(this.gridWaterMm);
+    }
     for (const c of this.pitCars) c.v4PitAsk = null;
     const dice = this as unknown as { seed: number; raceCount: number };
     this.link.startRace?.(dice.seed, dice.raceCount);
@@ -279,19 +303,76 @@ export class V4AiField extends AiOpponentField {
     for (const c of this.fieldCars) if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, standing ? 1 : 0);
   }
 
-  /** V4's own flying lap of the field's car (s), the qualifying grid's reference: null until measured */
+  /** V4's own dry flying lap of the field's car (s), the qualifying grid's reference: null until measured */
   get refLapS(): number | null {
-    return this.v4FuelLap?.lapS ?? null;
+    return this.v4Lap(0)?.lapS ?? null;
+  }
+
+  private lapKey(waterMm: number): string {
+    return `${this.v4Track.id ?? ""}|${this.v4Player.vehicleId ?? ""}|${this.v4Player.racingLineId ?? "f1"}|${waterMm}`;
+  }
+
+  private v4Lap(waterMm: number): V4MeasuredLap | undefined {
+    return measuredLaps.get(this.lapKey(waterMm));
   }
 
   /**
-   * A car's lap of fuel for the race's loads: V4's own flying lap (its time and burn) once V4 has measured it, the TS
-   * car's tank; the TS car's lap until then
+   * Asks V4 for its flying lap of the field's car in `waterMm` of water, unless it has driven it. One that fails is
+   * asked for once more, then said (`stepLapAsks`). A race on its grid takes its fuel again from the answer
+   */
+  private askForLap(waterMm: number): void {
+    const vehicle = this.v4Player.vehicleId;
+    const key = this.lapKey(waterMm);
+    if (!vehicle || !this.link.measureLap || measuredLaps.has(key)) return;
+    const asked = this.lapAsks.get(key) ?? { waterMm, driving: false, failed: 0, retryInS: 0 };
+    if (asked.driving || asked.failed >= 2) return;
+    asked.driving = true;
+    this.lapAsks.set(key, asked);
+    const answered = (m: V4MeasuredLap | null) => {
+      asked.driving = false;
+      if (m && m.lapS > 0 && m.fuelKgPerLap > 0) {
+        measuredLaps.set(key, m);
+        if (this.fuelUse && this.phaseNow === "lights") this.fillRaceFuel();
+        return;
+      }
+      asked.failed++;
+      asked.retryInS = LAP_RETRY_S;
+      if (asked.failed >= 2) this.log.info(`[sim] V4 race: V4 has not driven a lap of ${vehicle} here (${waterMm} mm of water); its fuel is from the table`);
+    };
+    void this.link.measureLap(vehicle, { fuelKg: this.v4Player.telemetry.fuelKg, ...(waterMm > 0 ? { waterMm } : {}) }).then(answered, () => answered(null));
+  }
+
+  /** A failed lap's second try, before the lights too */
+  private stepLapAsks(dt: number): void {
+    if (this.phaseNow !== "lights") return;
+    for (const ask of this.lapAsks.values()) {
+      if (ask.driving || ask.failed !== 1) continue;
+      ask.retryInS -= dt;
+      if (ask.retryInS <= 0) this.askForLap(ask.waterMm);
+    }
+  }
+
+  /** The race's loads (at its start, and again when V4's own lap comes before the lights), for the water on its grid */
+  protected override fillRaceFuel(): void {
+    this.gridWaterMm ??= Math.round(this.environment.weather.waterMm / LAP_WATER_STEP_MM) * LAP_WATER_STEP_MM;
+    super.fillRaceFuel();
+  }
+
+  /**
+   * A car's lap of fuel for the race's loads: V4's own flying lap here once V4 has driven it, until then its table of
+   * what the car burns a kilometre (v4-race-fuel.ts); never the TS car's lap, another engine's burn. In the wet, the
+   * thirstier of the dry lap and the lap in the race's own water: the road may dry
    */
   protected override raceFuelLapOf(sim: SimulatorCar): RaceFuelLap | null {
-    const ts = super.raceFuelLapOf(sim);
-    const m = this.v4FuelLap;
-    return ts && m ? { kgPerLap: m.fuelKgPerLap, lapS: m.lapS, tankKg: ts.tankKg } : ts;
+    const tankKg = tankKgOf(sim.vehicleId);
+    if (tankKg === null) return null;
+    const of = (m: V4MeasuredLap | undefined): RaceFuelLap | null => (m ? { kgPerLap: m.fuelKgPerLap, lapS: m.lapS, tankKg } : null);
+    const lapM = this.v4Track.totalLengthM;
+    const dry = of(this.v4Lap(0)) ?? v4TableFuelLap(sim.vehicleId, lapM, checkedLapS(sim.vehicleId, lapM));
+    const wet = this.gridWaterMm ? of(this.v4Lap(this.gridWaterMm)) : null;
+    if (!dry || !wet) return dry ?? wet;
+    const burn = (l: RaceFuelLap) => l.kgPerLap * (l.margin ?? RACE_FUEL_MEASURE_MARGIN);
+    return { ...(burn(wet) > burn(dry) ? wet : dry), lapS: Math.min(dry.lapS, wet.lapS) };
   }
 
   private get pitCars(): readonly V4PitCar[] {
@@ -455,7 +536,8 @@ export class V4AiField extends AiOpponentField {
       }
     }
     this.lastPhase = phase;
-    this.syncRetirements();
+    this.stepLapAsks(dt);
+    this.retireInV4();
     if (phase === "racing") this.saveSnapshot();
   }
 
@@ -541,31 +623,40 @@ export class V4AiField extends AiOpponentField {
   }
 
   /**
-   * A car V4 has out of the race (wrecked, or taken out) is out of the field's too, a DNF in its results; one the field
-   * retires (its own damage judgement, a stop it cannot recover from) is taken out of V4's world
+   * A car V4 has out of the race (wrecked, or taken out) is out of the field's too, a DNF in its results: out of fuel when
+   * it stands on an empty tank and is no wreck (V4 stops such a car, and gives no reason of its own). One V4 has out after
+   * it took the flag (dry on its laps past it: its fuel was one lap over the distance) keeps its result, off the road
    */
-  private syncRetirements(): void {
+  private takeV4Retirements(): void {
     const flags = this.link.carFlags;
-    const self = this as unknown as { raceTimeS: number; incidents: { kind: "retired"; code: string; isPlayer: boolean; s: number }[] };
+    const self = this as unknown as { raceTimeS: number; incidents: { kind: "retired"; code: string; isPlayer: boolean; s: number; reason: DnfReason }[] };
     for (const c of this.fieldCars) {
       const slot = c.ai?.slot;
-      if (slot === undefined) continue;
-      if (!c.retired && (flags[slot] & V4_OUT_OF_RACE) !== 0) {
-        c.retired = true;
-        c.retiredAtS = self.raceTimeS;
-        c.retiredReason = "damage";
-        c.control?.retire();
-        self.incidents.push({ kind: "retired", code: c.code, isPlayer: false, s: c.sim.sMeters });
+      if (slot === undefined || c.retired || (flags[slot] & V4_OUT_OF_RACE) === 0) continue;
+      if (c.finishTimeS !== null) {
+        c.removed = true;
+        continue;
       }
-      if (c.retired) this.link.retire(slot);
+      c.retired = true;
+      c.retiredAtS = self.raceTimeS;
+      c.retiredReason = (flags[slot] & V4_WRECKED) === 0 && this.link.carFuelKg[slot] <= 0 ? "fuel" : "damage";
+      c.control?.retire();
+      self.incidents.push({ kind: "retired", code: c.code, isPlayer: false, s: c.sim.sMeters, reason: c.retiredReason });
     }
+  }
+
+  /** A car out of the field's race (its own damage judgement, a stop it cannot recover from) is taken out of V4's world */
+  private retireInV4(): void {
+    for (const c of this.fieldCars) if (c.ai?.slot !== undefined && (c.retired || c.removed)) this.link.retire(c.ai.slot);
   }
 
   /**
    * After the field's own contact pass (which finds few: V4 has pushed its cars apart before their poses reach the
-   * page): V4's contacts go to race control and the incident feed as the field's own
+   * page): V4's retirements and contacts go to race control and the incident feed as the field's own, which reads the
+   * frame's incidents right after this and drops them at the next frame
    */
   protected override outsideContacts(): void {
+    this.takeV4Retirements();
     for (const e of this.incidents) if (e.kind === "contact") this.contactCheck.field++;
     const q = this.v4Contacts;
     if (q.length === 0) return;
@@ -615,10 +706,13 @@ export class V4AiField extends AiOpponentField {
     return typeof b === "function" ? b.call(sim, Math.max(15, sim.vxMs)) : null;
   }
 
-  /** A V4 car stalls on the grid while held, and stands still with no driver: neither is stuck, so none is put back */
+  /**
+   * A V4 car stalls on the grid while held, stands still with no driver, or is out of the race: none is stuck, so none
+   * is put back
+   */
   protected override canRecover(sim: SimulatorCar): boolean {
     const slot = (sim as { slot?: number }).slot;
-    return slot === undefined || this.link.recoverable(slot);
+    return slot === undefined || ((this.link.carFlags[slot] & V4_OUT_OF_RACE) === 0 && this.link.recoverable(slot));
   }
 
   /** The session has left the race: V4's AI cars go with it */

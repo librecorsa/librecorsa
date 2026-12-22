@@ -483,6 +483,14 @@ async function main(): Promise<void> {
     link.place(3, car(450));
     for (let k = 0; k < 4; k++) await settle();
     check("11f. respawn after new setCarFuel(40) keeps 40 until next live FieldFrame", fuelCalls.length === 8 && fuelCalls[6][1] === 40 && fuelCalls[7][1] === 40, JSON.stringify(fuelCalls));
+
+    // 11g. A race's fuel taken out: the fixed load back in, burning none, and a car placed after it has its spawn's
+    link.setCarFuel(3, 30, false);
+    link.setCarFuel(3, 30, false);
+    for (let k = 0; k < 2; k++) await settle();
+    link.place(3, car(500));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11g. fuel taken out is sent once as a load that does not burn, and not again after a respawn", fuelCalls.length === 9 && fuelCalls[8].join() === "3,30,0", JSON.stringify(fuelCalls));
     link.dispose();
   }
 

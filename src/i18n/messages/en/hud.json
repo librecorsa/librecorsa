@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Midday, 14:00} night {Night, 21:30} other {Time of day fixed}}",
     "grip": "{grip, select, natural {Natural grip} other {Track grip fixed}}"
   },
+  "raceFuel": {
+    "on": "Fuel use is on",
+    "offTank": "No fuel use in this race: it needs {need, number} kg of fuel, and the {car} holds {tank, number} kg, enough for {laps, plural, one {# lap} other {# laps}}.",
+    "offUnmeasured": "No fuel use in this race: how much fuel this car burns is not known yet."
+  },
   "seatPanel": {
     "dialog": "Seat and camera, {car}",
     "title": "Seat and camera",
@@ -721,6 +726,7 @@
       "wall_impact": "Barrier impact",
       "suspension": "Suspension failure",
       "damage": "Terminal damage",
+      "fuel": "Out of fuel",
       "disconnected": "Disconnected",
       "time_limit": "Time expired",
       "race_control": "Race control"
@@ -1135,6 +1141,7 @@
       "causingCollisionWith": "Causing a collision with {driver}",
       "trackLimits": "Track limits",
       "damage": "Damage",
+      "outOfFuel": "Out of fuel",
       "givePlaceBackTo": "Give the place back to {driver}",
       "overtakingUnderVsc": "Overtaking under VSC · {driver}",
       "overtakingUnderDoubleYellow": "Overtaking under double yellow · {driver}",

@@ -346,6 +346,8 @@ export type DnfReason =
   | "wall_impact"
   | "suspension"
   | "damage"
+  /** Stopped with an empty tank */
+  | "fuel"
   | "disconnected"
   | "time_limit"
   /** Online race control's call: disqualified or taken out of the race */
@@ -490,6 +492,8 @@ export interface RaceStatus {
   giveBack?: { code: string; double: boolean; remainingS: number; progress: number };
   /** The player's car damage (absent: none, or damage off) */
   damage?: PlayerDamageStatus;
+  /** Fuel use as this race runs it (race-fuel.ts): on, or why it is not though the setup asks for it. Absent: not asked for */
+  raceFuel?: import("@/lib/sim/race-fuel").RaceFuelState;
 }
 
 /** One race-control message for the HUD */
@@ -992,6 +996,16 @@ export interface TrackLimitsStatus {
 
 export type DiffPhase = "ENTRY" | "MID" | "EXIT";
 
+/** The car's own brake bias on V4, and whether the driver has dialled another */
+export interface V4BiasState {
+  /** V4's own bias in the mode the car is in (%, not rounded) */
+  ownPct: number;
+  /** The driver has dialled another bias than the car's own */
+  dialled: boolean;
+  /** The car's own bias on each physics, by which a setup saved on the other is read (`savedBias`) */
+  own: import("@/lib/sim/v4-brake-bias").OwnBias;
+}
+
 export interface LiveTunerState {
   /** Traction Control Stage 1: Slip threshold dial (0 = OFF, 1 = min intervention / max slip, 12 = max intervention / min slip) */
   tcLevel: number;
@@ -1009,6 +1023,8 @@ export interface LiveTunerState {
   absLevel: number;
   /** Front static brake balance (% front, e.g. 56.0 for F1, 61.0 for GT3) */
   brakeBiasPct: number;
+  /** Only while V4 drives the car: its own bias there (sim/v4-brake-bias.ts) */
+  v4Bias?: V4BiasState;
   /** Dynamic forward brake migration at full pedal (% ramp, 0.0..5.0) */
   brakeMigrationPct: number;
   /** 3-Phase Electronic Differential Entry coast lock (1..12) */

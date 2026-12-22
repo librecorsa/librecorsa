@@ -595,13 +595,20 @@ export class V4FieldLink implements V4FieldPort {
 
   /**
    * Grid place `slot`'s race fuel (kg, burnt as it drives: `set_car_fuel`), sent once its car is in V4 (and again to a
-   * car put back on the road, at what it had left)
+   * car put back on the road, at what it had left). `burns` false: a race's fuel taken out, `kg` its fixed load again
+   * (nothing to do for a car that was never given one: a spawn has its garage's load and burns none)
    */
-  setCarFuel(slot: number, kg: number): void {
+  setCarFuel(slot: number, kg: number, burns = true): void {
     if (this.disposed || slot <= 0 || slot >= MAX_GRID_CARS || !(kg >= 0)) return;
-    this.wantFuelKg[slot] = kg;
+    if (!burns && Number.isNaN(this.wantFuelKg[slot])) return;
+    this.wantFuelKg[slot] = burns ? kg : NaN;
     this.hasFieldStatus[slot] = 0;
-    if (this.spawned[slot] && this.pending[slot] === null) this.sendFuel(slot);
+    if (!this.spawned[slot] || this.pending[slot] !== null) return;
+    if (burns) this.sendFuel(slot);
+    else {
+      const play = this.session();
+      if (play?.ready) void this.call(play.controller, "set_car_fuel", [slot, kg, 0]).catch(() => undefined);
+    }
   }
 
   private sendFuel(slot: number): void {

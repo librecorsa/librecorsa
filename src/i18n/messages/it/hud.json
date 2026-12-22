@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Primo pomeriggio, 14:00} night {Notte, 21:30} other {Ora del giorno fissa}}",
     "grip": "{grip, select, natural {Aderenza naturale} other {Aderenza pista fissa}}"
   },
+  "raceFuel": {
+    "on": "Il consumo carburante è attivo",
+    "offTank": "Nessun consumo carburante in questa gara: servono {need, number} kg e nel serbatoio ce ne stanno {tank, number} ({car}), sufficienti per {laps, plural, one {# giro} other {# giri}}.",
+    "offUnmeasured": "Nessun consumo carburante in questa gara: non si sa ancora quanto consuma questa auto."
+  },
   "seatPanel": {
     "dialog": "Sedile e camera, {car}",
     "title": "Sedile e camera",
@@ -721,6 +726,7 @@
       "wall_impact": "Impatto con le barriere",
       "suspension": "Cedimento sospensione",
       "damage": "Danni irreparabili",
+      "fuel": "Senza carburante",
       "disconnected": "Disconnesso",
       "time_limit": "Tempo scaduto",
       "race_control": "Direzione gara"
@@ -1135,6 +1141,7 @@
       "causingCollisionWith": "Collisione provocata con {driver}",
       "trackLimits": "Limiti della pista",
       "damage": "Danni",
+      "outOfFuel": "Senza carburante",
       "givePlaceBackTo": "Restituisci la posizione a {driver}",
       "overtakingUnderVsc": "Sorpasso sotto VSC · {driver}",
       "overtakingUnderDoubleYellow": "Sorpasso con doppia gialla · {driver}",

@@ -9,7 +9,7 @@
  * removed from an F1 Car after it has left the Pit Lane to start the reconnaissance lap(s) (...) until the
  * end-of-session signal"). The endurance classes refuel at their stops in real racing, but a stop here has no fuel step
  * yet (pit/pit-stop.ts, pit/ai-pit.ts): they too start with the whole distance's fuel. So a race needing more than a
- * car's tank (`FUEL_LOAD.maxKg`) runs on the fixed loads, as with the rule off.
+ * car's tank (`FUEL_LOAD.maxKg`) runs on the fixed loads, as with the rule off, and its grid says so (`RaceFuelOff`).
  *
  * A car's consumption is measured on its own physics: one lap of the race's line, driven by a copy of the car on the
  * Tier 3 rail at the fastest AI pace (`SimulatorCar.raceFuelLap`), the kinematic lap far AI cars drive, burning as they
@@ -52,7 +52,24 @@ export interface RaceFuelLap {
   lapS: number;
   /** The most fuel the car carries (kg, car-setup.ts `FUEL_LOAD`) */
   tankKg: number;
+  /** What the need scales `kgPerLap` by; absent: `RACE_FUEL_MEASURE_MARGIN`, a lap measured on the race's circuit */
+  margin?: number;
 }
+
+/** Why a race set to burn fuel burns none: the first cause that holds, and the car it holds for */
+export interface RaceFuelOff {
+  /** `tank`: the distance needs more than its tank holds; `unmeasured`: what it burns here is not known */
+  reason: "tank" | "unmeasured";
+  /** The car (its vehicle model) */
+  vehicle: string | undefined;
+  needKg?: number;
+  tankKg?: number;
+  /** The laps a full tank covers with the reserve */
+  lapsPossible?: number;
+}
+
+/** What a race set to burn fuel does, as its grid shows it: burns it, or why every car is on a fixed load */
+export type RaceFuelState = { on: true } | ({ on: false } & RaceFuelOff);
 
 /**
  * The laps a car's fuel has to cover: a race's laps, or for a timed race the most a car can run in its time at the
@@ -68,9 +85,27 @@ export function raceFuelLaps(laps: number, raceMinutes: number | undefined, lapS
  * The fuel a car needs (kg): `laps` laps of its measured lap with the measuring margin, the run from its grid spot to
  * the line (`leadInLaps`, a share of a lap), and the reserve
  */
-export function raceFuelNeedKg(lap: Pick<RaceFuelLap, "kgPerLap">, laps: number, leadInLaps = 0): number {
-  const perLap = Math.max(0, lap.kgPerLap) * RACE_FUEL_MEASURE_MARGIN;
-  return perLap * (Math.max(0, laps) + Math.max(0, leadInLaps) + RACE_FUEL_RESERVE_LAPS);
+export function raceFuelNeedKg(lap: Pick<RaceFuelLap, "kgPerLap" | "margin">, laps: number, leadInLaps = 0): number {
+  return fuelPerLapKg(lap) * (Math.max(0, laps) + Math.max(0, leadInLaps) + RACE_FUEL_RESERVE_LAPS);
+}
+
+const fuelPerLapKg = (lap: Pick<RaceFuelLap, "kgPerLap" | "margin">): number => Math.max(0, lap.kgPerLap) * (lap.margin ?? RACE_FUEL_MEASURE_MARGIN);
+
+/** The most laps a full tank covers by the same count (`raceFuelNeedKg`): 0 when not even one */
+export function raceFuelLapsPossible(lap: Pick<RaceFuelLap, "kgPerLap" | "margin" | "tankKg">, leadInLaps = 0): number {
+  const perLap = fuelPerLapKg(lap);
+  if (!(perLap > 0)) return Infinity;
+  // (a tank that covers a whole number of laps exactly covers them: not one less for the last bit of the division)
+  return Math.max(0, Math.floor(lap.tankKg / perLap - Math.max(0, leadInLaps) - RACE_FUEL_RESERVE_LAPS + 1e-9));
+}
+
+/**
+ * A fuel weight as shown (kg): whole, or to 0.1 for a small tank. A need is rounded up and a tank down, so that a need
+ * over its tank reads so
+ */
+export function shownKg(kg: number, to: "up" | "down"): number {
+  const p = kg < 10 ? 10 : 1;
+  return (to === "up" ? Math.ceil(kg * p - 1e-6) : Math.floor(kg * p + 1e-6)) / p;
 }
 
 /** The share of a lap from a grid spot at `s` to the line ahead (0 for a spot past the line, as a forward grid has) */

@@ -366,7 +366,8 @@ import { WorkerAiField } from "@/lib/sim/runtime/worker-ai-field";
 import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
-import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
+import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4BrakeFrontShare, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
+import { v4BodyLength, v4RigConfig } from "@/lib/sim/v4-wheelbase";
 import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
 import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
@@ -2146,6 +2147,8 @@ export class DriveSession {
       const profile = ownProfile(carId, vehicle);
       const built = createVehicleSim(vehicle, track, trackRoot, bodyPlan, profile);
       const car = simHost ? simHost.adopt(built, vehicle, trackRoot, bodyPlan, profile) : built;
+      // Its dials show, and start from, the brake bias V4 gives the car
+      if (v4Requested) car.useV4Brakes?.(v4BrakeFrontShare(vehicle));
       // An F1 car's overtaking aids by its year, and race control for them while a race is on (free in practice);
       // other classes have none
       const rules = carOvertakingRules(carById(carId));
@@ -2440,6 +2443,8 @@ export class DriveSession {
     const v4Aids = { at: -Infinity, vehicle: "", preset: "", tc: -1, tc2: -1, tcSlip: -1, abs: -1, pad: null as unknown, kb: null as unknown, padAssist: false, shift: false, clutch: false };
     /** The dials last given V4 (`serializeLiveControlsJson`) */
     let v4LiveJson = "";
+    /** V4 has been sent a brake bias, which it keeps from there on */
+    let v4BiasSent = false;
     /**
      * The cockpit dials on the TS car (brake bias, engine map, ERS mode, the aid levels) to V4's car as live controls,
      * when they changed: at once from `setLiveTuner`, and from the twice-a-second check below for a change made anywhere
@@ -2447,7 +2452,8 @@ export class DriveSession {
      */
     const syncV4LiveControls = (st: LiveTunerState | null | undefined) => {
       if (!v4Play || !st) return;
-      const json = serializeLiveControlsJson(st);
+      v4BiasSent ||= st.v4Bias?.dialled === true;
+      const json = serializeLiveControlsJson(st, v4BiasSent);
       if (json === v4LiveJson) return;
       v4LiveJson = json;
       v4Play.setLiveControls(json);
@@ -3716,6 +3722,11 @@ export class DriveSession {
     // The body follows the car's registry model, not `carPhysics`: a ported F1 car switched to the LC26 physics
     // keeps the geometry it was fitted to
     const rigModel = (car: CarId) => vehicleModelSpec(carById(car).physics);
+    /**
+     * How long a car is drawn, over its model: V4 runs some cars on their real wheelbase, longer than the config and the
+     * model have (v4-wheelbase.ts); 1 for every other car, and for all on the game's own physics
+     */
+    const bodyLengthOf = (car: CarId): number => (v4Requested ? v4BodyLength(carById(car).physics, rigModel(car).rigConfig.chassis) : 1);
     /** The livery the player picked for a car with its own (null: the paint its model was made in) */
     const skinFor = (car: CarId): PortedSkin | null => portedSkinFor(car, carSkinFor(car));
     // The body the player's rig was built with when its livery brings its own (a team's car of a season)
@@ -3723,14 +3734,16 @@ export class DriveSession {
     const createCarRig = (car: CarId): SimCarRig => {
       const def = carById(car);
       const model = rigModel(car);
+      const rigConfig = v4Requested ? v4RigConfig(def.physics, model.rigConfig) : model.rigConfig;
       carRigBody = skinFor(car)?.modelUrl ?? null;
       const rig = def.modelUrl
         ? createPortedCarRig({
             url: def.modelUrl,
-            chassis: model.rigConfig.chassis,
+            chassis: rigConfig.chassis,
+            bodyLength: bodyLengthOf(car),
             // the rim on screen turns with the player's own (its lock is the player's when they set one)
             steerLockDeg: carWheelLockDeg(def.physics, settings.wheel.steerLockPerCar) / 2,
-            floor: staticFloorOf(model.rigConfig),
+            floor: staticFloorOf(rigConfig),
             // every GT3 uses the AMG GT3's onboard and chase views, framed on its own steering wheel and front axle;
             // LC-LMDH uses an opened-up cockpit anchor clear of its low carbon roof visor
             cameraAnchors: model.gt3Cockpit ? gt3RigCameraAnchors : car === "lc-lmdh" ? lcLmdhCameraAnchors : undefined,
@@ -3864,6 +3877,7 @@ export class DriveSession {
         spotHost: headlightHost,
         hostAllSpots: hostSpots,
         shapeSpot: webgpuKit?.shapeHeadlightSpot,
+        bodyLength: bodyLengthOf(car),
       });
       made.group.traverse((o) => {
         const light = o as THREE.SpotLight;
@@ -3886,6 +3900,7 @@ export class DriveSession {
       spotHost: headlightHost,
       hostAllSpots: hostSpots,
       shapeSpot: webgpuKit?.shapeHeadlightSpot,
+      bodyLength: bodyLengthOf(carIdNow),
     });
     if (hostSpots) for (const spot of carHeadlights.spotLights) darkOffscreen(spot);
     /**
@@ -9351,7 +9366,7 @@ export class DriveSession {
         if (retireStep.retire && immobileNow) {
           console.info(`[race] retired (${immobileNow.cause})`);
           padRestartHeldSinceMs = null;
-          if (mpRace) mpRace.retire(immobileNow.reason ?? "damage");
+          if (mpRace) mpRace.retire(immobileNow.reason ?? (immobileNow.cause === "fuel" ? "fuel" : "damage"));
           else aiField?.retirePlayer?.();
         }
         recoveryAsked = null;
@@ -9712,6 +9727,7 @@ export class DriveSession {
             compound: this.snapshot.tireCompound,
             aero: physics.aeroPreset,
             tuner: garageTunerFrom(physics.telemetry.liveTuner),
+            onV4: v4Requested,
           });
           for (const listener of lapListeners) listener(done.summary, done.recording);
         }
@@ -10923,7 +10939,7 @@ export class DriveSession {
               ? {
                   position: carRig.root.position,
                   quaternion: carRig.root.quaternion,
-                  wheelbaseM: physics.wheelbaseM,
+                  wheelbaseM: physics.wheelbaseM * bodyLengthOf(carRigCar),
                   frontWheel: showFrontWheel(carRig),
                 }
               : null,
@@ -10968,7 +10984,7 @@ export class DriveSession {
           car: camCar,
           carPos: camCarPos,
           carVelocity: camCarVel,
-          anchor: onboardViews.resolve(camAnchors, mode, camCarId, camNudges, inVr),
+          anchor: onboardViews.resolve(camAnchors, mode, camCarId, camNudges, inVr, bodyLengthOf(camCarId)),
           chassis: camChassis,
           onboardFovShift,
           headMovement: settingsNow.hud.headMovement,

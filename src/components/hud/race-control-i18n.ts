@@ -34,6 +34,7 @@ export type RaceControlMessageKey =
   | "causingCollisionWith"
   | "trackLimits"
   | "damage"
+  | "outOfFuel"
   | "givePlaceBackTo"
   | "overtakingUnderVsc"
   | "overtakingUnderDoubleYellow"
@@ -97,6 +98,7 @@ const STATIC_DETAIL: Readonly<Record<string, RaceControlMessageKey>> = {
   "Causing a collision": "causingCollision",
   "Track limits": "trackLimits",
   Damage: "damage",
+  "Out of fuel": "outOfFuel",
   "Jump start": "jumpStart",
   "Jump start · well off the grid spot": "bigJumpStart",
   "Car stopped ahead": "carStopped",

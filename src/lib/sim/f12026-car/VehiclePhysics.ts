@@ -2829,6 +2829,12 @@ export class VehiclePhysics {
     return clamp(br.front_bias + br.ebbStep * steps, Math.min(0.3, br.front_bias), Math.max(0.88, br.front_bias));
   }
 
+  /** The bias with none of the driver's own offset: the car's, in the performance mode it is in */
+  public get ownBrakeBias(): number {
+    const br = this.config.brakes;
+    return br.front_bias + br.ebbStep * this.config.performanceModes[this.performanceMode].ebbOffset;
+  }
+
   /**
    * The driver dials the bias they want now: it is kept as their EBB offset (`ebbUser`, fractional steps) on top of
    * the running performance mode's, so a later mode change still moves the bias by that mode's offset
@@ -3715,6 +3721,11 @@ export class VehiclePhysics {
     if (this.tyreBlankets ?? own) return blanketTempC(t);
     if (p.blanketC !== undefined || own) return this.coldGarageStart ? this.ambientC : (p.blanketC ?? p.coldRefC);
     return p.coldRefC;
+  }
+
+  /** The cold pressure the tyre on an axle (0 front, 1 rear) comes with, whatever it is set to now */
+  public ownColdPressurePsi(axle: 0 | 1): number {
+    return defaultColdPressurePsi(this.tyres[axle].data);
   }
 
   /** Blanket (or garage) temperature, cold pressure that reaches the optimum with the core at the window centre */

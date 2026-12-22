@@ -70,6 +70,7 @@ import { VW_SCIROCCO_CONFIG } from "./road/VwSciroccoConfig";
 import { DIABLO_SE30_JOTA_CONFIG } from "./road/DiabloSe30JotaConfig";
 import { KA100_KART_CONFIG } from "./kart/Ka100Config";
 import { CAT04_CONFIG } from "./fs/Cat04Config";
+import { type OwnBias, ownBias, savedBias, V4_BRAKE_FRONT_SHARE } from "./v4-brake-bias";
 
 export type SetupClassId = "f1" | "gt3" | "classic" | "road" | "kart";
 
@@ -209,6 +210,8 @@ interface CarBaseline {
   brakeBiasPct?: number;
   /** The brake-bias adjuster's range (%); absent: the class's default */
   brakeBiasRangePct?: readonly [number, number];
+  /** The sheet of the car as V4 drives it (`v4Baseline`) */
+  onV4?: true;
   /** The default tune's engine braking (% of the engine's overrun); present: shown on non-F1 sheets */
   engineBrakingPct?: number;
   /** Per-car wing adjusters matching each car's actual aero range */
@@ -463,6 +466,25 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
   // KA100 Senior sprint kart: no wings, rear brake only, solid live axle
   ka100: rigidBaseline(CONFIGS.ka100, "ka100"),
 };
+
+/** Each car's own brake bias in the game's physics and on V4 (v4-brake-bias.ts) */
+const ownBiasOf = (vehicle: VehicleModelId): OwnBias =>
+  ownBias(CONFIGS[vehicle], V4_BRAKE_FRONT_SHARE[vehicle] ?? CONFIGS[vehicle].brakes.front_bias);
+
+/** The car's baseline as V4 drives it: V4's own brake bias; the rest is the game's */
+const v4Baseline = (vehicle: VehicleModelId): CarBaseline => {
+  const own = ownBiasOf(vehicle).v4[0];
+  return { ...BASELINES[vehicle], ...(own === undefined ? {} : { brakeBiasPct: own }), onV4: true };
+};
+
+/**
+ * A saved setup's dials for the physics driving now (`savedBias`): the very same ones when they were saved on it.
+ * `savedOnV4`: the setup carries V4's mark (`v4Bias`)
+ */
+export function savedTuner<T extends Partial<GarageTuner>>(vehicle: VehicleModelId, tuner: T, savedOnV4: boolean, onV4: boolean): T {
+  if (tuner.brakeBiasPct === undefined || savedOnV4 === onV4) return tuner;
+  return { ...tuner, brakeBiasPct: savedBias(tuner.brakeBiasPct, ownBiasOf(vehicle), savedOnV4, onV4) };
+}
 
 const clampTo = (v: number, r: { min: number; max: number }) => Math.max(r.min, Math.min(r.max, v));
 
@@ -977,11 +999,15 @@ const fuelGroup = (vehicle: VehicleModelId): SetupGroup => {
 function brakeBiasParam(vehicle: VehicleModelId, b: CarBaseline, defaultRange: readonly [number, number]): SetupParam {
   const cfg = CONFIGS[vehicle];
   const step = cfg.brakes.ebbStep && cfg.brakes.ebbStep < 0.005 ? Number((cfg.brakes.ebbStep * 100).toFixed(2)) : 0.5;
+  const base = b.brakeBiasPct ?? 60;
+  const [lo, hi] = b.brakeBiasRangePct ?? defaultRange;
+  // V4's own bias may sit between the clicks of the range: there the clicks run from it
+  const click = (end: number) => (b.onV4 ? Number((base + Math.trunc((end - base) / step + Math.sign(end - base) * 1e-6) * step).toFixed(2)) : end);
   return tunerParam("brakeBiasPct", {
     label: SETUP_CLASS[vehicle] === "f1" ? "frontBrakeBias" : "brakeBias",
-    base: b.brakeBiasPct ?? 60,
-    min: b.brakeBiasRangePct?.[0] ?? defaultRange[0],
-    max: b.brakeBiasRangePct?.[1] ?? defaultRange[1],
+    base,
+    min: click(lo),
+    max: click(hi),
     step,
     format: (v) => `${v.toFixed(1)}%`,
     fx: FX.bias,
@@ -1125,7 +1151,7 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
   const cfg = CONFIGS[vehicle];
   const susp = cfg.suspensions;
   const hasThird = susp.front.heave.rate > 0 || susp.rear.heave.rate > 0;
-  const rearBrakesOnly = cfg.brakes.front_bias < 0.05;
+  const rearBrakesOnly = (b.brakeBiasPct ?? 60) < 5;
   const hasCornerPackers = CORNER_PACKER_CARS.has(vehicle);
   const preloadOnlyDiff = HOMOLOGATED_PRELOAD_ONLY_DIFF.has(vehicle);
   const lockedAxle = LOCKED_AXLE_CARS.has(vehicle);
@@ -1405,14 +1431,15 @@ function kartSheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Ty
   ];
 }
 
-/** The setup sheet of a car: its authentic class parameters on that car's baseline */
+/** The setup sheet of a car: its authentic class parameters on that car's baseline (`onV4`: as V4 drives it) */
 export function setupSheet(
   vehicle: VehicleModelId,
   tyreRanges: TyreRanges,
   tyreDefaults: TyreSetup,
-  assistPreset?: AssistPreset
+  assistPreset?: AssistPreset,
+  onV4 = false
 ): SetupGroup[] {
-  const b = BASELINES[vehicle];
+  const b = onV4 ? v4Baseline(vehicle) : BASELINES[vehicle];
   switch (SETUP_CLASS[vehicle]) {
     case "f1":
       return f1Sheet(vehicle, b, tyreRanges, tyreDefaults, assistPreset);
@@ -1447,8 +1474,9 @@ export function clampSetupToSheet(
   state: SetupState,
   tyreRanges: TyreRanges,
   tyreDefaults: TyreSetup,
+  onV4 = false,
 ): SetupState {
-  const sheet = setupSheet(vehicle, tyreRanges, tyreDefaults);
+  const sheet = setupSheet(vehicle, tyreRanges, tyreDefaults, undefined, onV4);
   const input: SetupState = {
     chassis: { ...DEFAULT_CHASSIS_SETUP, ...state.chassis },
     tyre: state.tyre,
@@ -1508,11 +1536,12 @@ export function clampChassisToCarSheet(vehicle: VehicleModelId, chassis: Partial
 }
 
 /** Clamps a partial tuner object to the exact ranges (and available dials) of `vehicle`'s setup sheet */
-export function clampTunerToCarSheet(vehicle: VehicleModelId, tuner: Partial<GarageTuner>): GarageTuner {
+export function clampTunerToCarSheet(vehicle: VehicleModelId, tuner: Partial<GarageTuner>, onV4 = false): GarageTuner {
   return clampSetupToSheet(
     vehicle,
     { chassis: DEFAULT_CHASSIS_SETUP, tyre: DUMMY_TYRE_SETUP, tuner },
     DUMMY_TYRE_RANGES,
     DUMMY_TYRE_SETUP,
+    onV4,
   ).tuner;
 }

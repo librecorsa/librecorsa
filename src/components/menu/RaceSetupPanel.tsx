@@ -21,7 +21,7 @@ export interface RaceSetupPanelProps {
   track: TrackInfo;
   /** Weather and time of day, as a line */
   conditionsLabel?: string;
-  car: Pick<CarDefinition, "id" | "quality" | "title" | "badge"> & { color: string };
+  car: Pick<CarDefinition, "id" | "quality" | "title" | "badge" | "physics"> & { color: string };
   /** The player's driver code and colour on the grid (Settings > Display > Driver) */
   playerCode?: string;
   playerColor?: string;
@@ -164,7 +164,7 @@ export const RaceSetupPanel: React.FC<RaceSetupPanelProps> = ({
         )}
       </Card>
 
-      <RaceRules context="title" setup={setup} onChange={onChange} aiSkill={aiSkill} onChangeAiSkill={onChangeAiSkill} trackLengthM={track.lengthM} autoGearbox={autoGearbox} />
+      <RaceRules context="title" setup={setup} onChange={onChange} aiSkill={aiSkill} onChangeAiSkill={onChangeAiSkill} trackLengthM={track.lengthM} car={{ vehicle: car.physics, title: car.title }} autoGearbox={autoGearbox} />
 
       {/* Pinned to the bottom of the screen while the setup scrolls under it: the start is never below the fold. The
           scrim hides the rows passing behind and below the bar, so nothing shows in the gap under it */}

@@ -66,6 +66,7 @@ import { FpsCounter } from "./hud/FpsCounter";
 import { RaceResults } from "./hud/RaceResults";
 import { RaceControlBanner } from "./hud/RaceControlBanner";
 import { RaceFlagBanner } from "./hud/RaceFlagBanner";
+import { RaceFuelNote } from "./hud/RaceFuelNote";
 import { directorFlagBanner } from "@/lib/net/steward/race-flags";
 import { WatchHud, type WatchHudProps } from "./hud/WatchHud";
 import { FinalLapNotice } from "./hud/FinalLapNotice";
@@ -1008,6 +1009,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         {/* GT-Like's countdown ring in the gantry's place, the grid and launch notices under it */}
         {gtRing ? <GtCountdown t={telemetry} beeps={gtLike.countdownBeeps} /> : null}
         {props.gridRulesBanner ?? null}
+        {race?.raceFuel && (lightsPhase || rollingPhase) ? <RaceFuelNote fuel={race.raceFuel} /> : null}
         {telemetry.qualifying ? <QualifyingClock q={telemetry.qualifying} /> : null}
         {/* The clock to a scheduled race's lights while the player waits for its grid (cleared with the other panels) */}
         {startCue.clock && startNotice && !hudHidden ? <StartClock notice={startNotice} /> : null}
