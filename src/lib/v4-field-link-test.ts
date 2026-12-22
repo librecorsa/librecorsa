@@ -531,6 +531,20 @@ async function main(): Promise<void> {
     link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
     await settle();
     check("13. the cool-down: a slower pace, capped", calls.at(-1) === "set_ai_driver_json(0)" && calls.length === 6 && cap() === 45, `${calls.join()} ${cap()}`);
+    // In a race the field plans the player's car on the autopilot too: its following cap and its line go to V4's driver
+    const bias = () => new FieldCommandView(view.view).get(FieldCommand.f.line_bias_m, 0);
+    link.capMs[0] = 30;
+    link.biasM[0] = 1.5;
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    check("13. in the cool-down, behind a slower car: the field's lower cap, and its line", cap() === 30 && bias() === 1.5, `${cap()} ${bias()}`);
+    link.capMs[0] = 60;
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    check("13. ... the cool-down's where it is the lower", cap() === 45, `${cap()}`);
+    link.capMs[0] = Infinity;
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    check("13. ... and with nobody ahead", cap() === 45, `${cap()}`);
+    link.capMs[0] = NaN;
+    link.biasM[0] = NaN;
     check("13. a car spawned since has no driver yet", !link.drivesPlayer(2));
     link.drivePlayer(auto, 2);
     for (let k = 0; k < 3; k++) await settle();
@@ -540,6 +554,22 @@ async function main(): Promise<void> {
     link.drivePlayer(null, 2);
     await settle();
     check("13. handed back once", calls.slice(8).join() === "disable_ai_driver(0)" && !link.drivesPlayer(2), calls.join());
+
+    // The same in a race's own frame: the field's cap for the player's car goes out while V4's driver has it, not before
+    // or after
+    link.place(3, car(100));
+    for (let k = 0; k < 3; k++) await settle();
+    link.capMs[0] = 20;
+    link.biasM[0] = -1;
+    link.frame();
+    check("13. a race, the player drives: no target for their car", Number.isNaN(cap()) && Number.isNaN(bias()), `${cap()} ${bias()}`);
+    link.drivePlayer(auto, 2);
+    link.frame();
+    check("13. a race, the autopilot: the field's cap and line for it", cap() === 20 && bias() === -1, `${cap()} ${bias()}`);
+    link.drivePlayer(null, 2);
+    link.frame();
+    check("13. ... and gone when the player takes the car back", Number.isNaN(cap()) && Number.isNaN(bias()), `${cap()} ${bias()}`);
+    for (let k = 0; k < 6; k++) await settle();
     link.dispose();
 
     const refused = rig(has, new Set(["enable_ai_driver"]));

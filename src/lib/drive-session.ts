@@ -371,6 +371,8 @@ import { v4BodyLength, v4RigConfig } from "@/lib/sim/v4-wheelbase";
 import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
 import { V4StartWait, type PhysicsLostKind } from "@/lib/sim/v4-start-wait";
 import { testHooksOn } from "@/lib/sim/test-hooks";
+import { PILOT_STUCK_S, PilotRescue } from "@/lib/sim/pilot-rescue";
+import { aiLineOffsetM } from "@/lib/sim/speed-profile";
 import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
@@ -2442,6 +2444,13 @@ export class DriveSession {
      * V4, or one of its own where no race has one
      */
     let v4DriverLink: V4FieldLink | null = null;
+    const pilotRescue = new PilotRescue();
+    /** Where the others are along the lap from the player's car (m, + ahead) */
+    const pilotOthers = function* (): Iterable<number> {
+      const s = playerLapS();
+      const L = track.totalLengthM;
+      for (const p of physics.telemetry.peers ?? []) yield ((((p.trackDistanceM - s + L / 2) % L) + L) % L) - L / 2;
+    };
     const v4PlayerDriver = (): V4FieldLink => {
       if (v4DriverLink === null || v4DriverLink.over) v4DriverLink = new V4FieldLink(() => v4Play, track);
       return v4DriverLink;
@@ -9145,6 +9154,18 @@ export class DriveSession {
               physics.aiAutopilot ? { vehicle: vehicleNow, line: physics.racingLineId ?? "f1", coolDownCapMs: coolDown.active ? COOL_DOWN_CAP_MS : null } : null,
               v4Play.stats.spawns
             );
+            // Standing with that driver at the wheel, past its own try to rejoin: back on the road, on its line
+            if (
+              pilotRescue.step(dtSeconds, {
+                driven: v4Reads() && v4DriverLink!.drivesPlayer(v4Play.stats.spawns) && carStepped && !gridHeld && !playerPitLane() && !(drivenTel().race?.damage?.terminal ?? false),
+                speedMs: drivenSpeedMs(),
+                others: pilotOthers(),
+              })
+            ) {
+              const s = playerLapS();
+              physics.teleportToDistance(s, 0, aiLineOffsetM(track.getSampleAtDistance(s), physics.racingLineId ?? "f1"), true);
+              console.info(`[sim] V4: the car stood ${PILOT_STUCK_S} s on its own driver; put back on the road at ${Math.round(s)} m`);
+            }
           }
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car

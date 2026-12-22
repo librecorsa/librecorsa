@@ -167,6 +167,8 @@ export class V4FieldLink implements V4FieldPort {
   private leadNow = 0;
   /** The player's car's pace cap while V4's driver has it (m/s; NaN: none) */
   private playerCapMs = NaN;
+  /** V4's driver is to have the player's car (`drivePlayer`) */
+  private playerWanted = false;
   /** The spawn of the player's car V4's driver was put in (`drivePlayer`'s `spawn`; -1: the player drives), and one refused */
   private playerDriven = -1;
   private playerRefused = -1;
@@ -174,8 +176,11 @@ export class V4FieldLink implements V4FieldPort {
   private playerBusy = false;
   private readonly writeTargets = (c: FieldCommandView): void => {
     for (let i = 0; i < MAX_GRID_CARS; i++) {
-      const cap = i === 0 ? this.playerCapMs : this.capMs[i];
-      const bias = i === 0 ? NaN : this.biasM[i];
+      // (the player's place has targets only while V4's driver has it: the lower of the field's cap and the cool-down's)
+      const mine = i === 0;
+      const field = mine && !this.playerWanted ? NaN : this.capMs[i];
+      const cap = mine && Number.isFinite(this.playerCapMs) ? Math.min(this.playerCapMs, Number.isFinite(field) ? field : Infinity) : field;
+      const bias = mine && !this.playerWanted ? NaN : this.biasM[i];
       // No cap (Infinity, NaN) is NaN to V4; a stop is ≤ 0 as the field writes it
       c.set(FieldCommand.f.cap_ms, Number.isFinite(cap) ? cap : NaN, i);
       c.set(FieldCommand.f.line_bias_m, Number.isFinite(bias) ? Math.max(-MAX_BIAS_M, Math.min(MAX_BIAS_M, bias)) : NaN, i);
@@ -590,6 +595,7 @@ export class V4FieldLink implements V4FieldPort {
     const play = this.session();
     if (this.disposed || !play?.ready) return;
     this.playerCapMs = want?.coolDownCapMs ?? NaN;
+    this.playerWanted = want !== null;
     // (with a race on, `frame()` sends the cap with the field's)
     if (this.stats.spawns === 0 && this.playerDriven >= 0) play.controller.transport?.writeFieldCommand?.(this.writeTargets);
     if (this.playerBusy) return;
