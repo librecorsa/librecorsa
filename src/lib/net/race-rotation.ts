@@ -202,21 +202,40 @@ export const RACE_PAIRS_2026_W51: readonly RacePair[] = [
 ];
 
 /**
- * The Monday the Euro NASCAR joins the list (RACE_PAIRS): 28 December 2026 00:00 UTC (2026-W53), the week after the one
- * it was added in, so no week already dealt is dealt again. The weeks from RACE_PAIRS_FROM_MS to it deal from
+ * The Monday the pairs added for new cars and circuits join the list (RACE_PAIRS): 11 January 2027 00:00 UTC
+ * (2027-W02). This is the one place to move that week. The weeks from RACE_PAIRS_FROM_MS to it deal from
  * RACE_PAIRS_2026_W51 as they did. A deploy after this Monday starts its week's new deal at the deploy instead: move it
  * to the Monday after the deploy then
  */
-export const RACE_PAIRS_FROM_2026_W53_MS = Date.UTC(2026, 11, 28);
+export const RACE_PAIRS_FROM_2027_W02_MS = Date.UTC(2027, 0, 11);
 
 /**
- * The pairs the races are dealt from as the list stands (from RACE_PAIRS_FROM_2026_W53_MS): RACE_PAIRS_2026_W51 and the
- * Euro NASCAR at the Glen's short course, on its own driver (scripts/ai/check-lines.ts --own on the hosted track file,
- * 21 Dec 2026: 83.9 s, 0 barrier hits, 0 off-track frames)
+ * The pairs the races are dealt from as the list stands (from RACE_PAIRS_FROM_2027_W02_MS): RACE_PAIRS_2026_W51 and the
+ * cars and circuits added since, each on its own driver (scripts/ai/check-lines.ts --own on the track files, 21 and 22
+ * Dec 2026: 0 barrier hits, 0 off-track frames). Each pair is where the car's series raced, or the closest there is.
+ * Not on it yet: the Diablo SE30 Jota and the Legends Car
  */
 export const RACE_PAIRS: readonly RacePair[] = [
   ...RACE_PAIRS_2026_W51,
+  // NASCAR Whelen Euro Series car
   { trackId: "watkins_glen_short", vehicle: "euronascar", lapS: 83.9, ownDriver: true },
+  // Lusail: Formula 1's Qatar Grand Prix, and the WEC's 1812 km with its Hypercars and GT3s
+  { trackId: "lusail", vehicle: "lc26", lapS: 91.7, ownDriver: true },
+  { trackId: "lusail", vehicle: "lc-lmdh", lapS: 107.8, ownDriver: true },
+  { trackId: "lusail", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 114.5, ownDriver: true },
+  // Korea: the Korean Grand Prix (2010-2013), GT World Challenge Asia, and Superrace's stock cars and sports prototypes
+  { trackId: "korea", vehicle: "f1-2007", lapS: 112.0, ownDriver: true },
+  { trackId: "korea", vehicle: "amg-gt3", lapS: 128.3, ownDriver: true },
+  { trackId: "korea_national", vehicle: "copa-montana", lapS: 89.5, ownDriver: true },
+  { trackId: "korea_short", vehicle: "ligier-jsp4", lapS: 79.3, ownDriver: true },
+  // Hokkaido SpeedWorld (fictional, in Japan): Japan's GT and touring cars and a one-make Mazda
+  { trackId: "hokkaido", vehicle: "nissan-r33-jgtc", lapS: 128.7, ownDriver: true },
+  { trackId: "hokkaido_east", vehicle: "nissan-r32-jtcc", lapS: 78.8, ownDriver: true },
+  { trackId: "hokkaido_west", vehicle: "mx5-cup", lapS: 75.3, ownDriver: true },
+  // The Global MX-5 Cup at VIR; the 1998 McLaren and Formula Renault 3.5 at Spielberg (the full course has its three)
+  { trackId: "vir_north", vehicle: "mx5-cup", lapS: 104.4, ownDriver: true },
+  { trackId: "spielberg_south", vehicle: "mclaren-mp4-13", lapS: 42.1, ownDriver: true },
+  { trackId: "spielberg_south", vehicle: "fr35-2014", lapS: 44.2, ownDriver: true },
 ];
 
 /**
@@ -265,7 +284,7 @@ export const WEEKLY_PAIRS_WITHOUT_PLAN: ReadonlySet<string> = new Set([
 export const planKeyOf = (p: Pick<RacePair, "trackId" | "vehicle">): string => `${p.trackId}|${p.vehicle}`;
 
 /**
- * The Monday the races go to RACE_PAIRS_2026_W51 (RACE_PAIRS from RACE_PAIRS_FROM_2026_W53_MS), dealt in week-long
+ * The Monday the races go to RACE_PAIRS_2026_W51 (RACE_PAIRS from RACE_PAIRS_FROM_2027_W02_MS), dealt in week-long
  * decks: 14 December 2026 00:00 UTC (2026-W51).
  * The races before it are dealt as they were, from RACE_PAIRS_BEFORE_2026_W51 in day-long decks, because a change to
  * the list (a pair in or out, even its order) reshuffles every race the list deals: the races players already see on
@@ -354,11 +373,11 @@ export interface RaceList {
 }
 const LIST_BEFORE_2026_W51: RaceList = { pairs: RACE_PAIRS_BEFORE_2026_W51, deal: "day" };
 const LIST_FROM_2026_W51: RaceList = { pairs: RACE_PAIRS_2026_W51, deal: "week" };
-const LIST_FROM_2026_W53: RaceList = { pairs: RACE_PAIRS, deal: "week" };
+const LIST_FROM_2027_W02: RaceList = { pairs: RACE_PAIRS, deal: "week" };
 
-/** The list the race starting at `startsMs` is dealt from, and its deal (RACE_PAIRS_FROM_MS, RACE_PAIRS_FROM_2026_W53_MS) */
+/** The list the race starting at `startsMs` is dealt from, and its deal (RACE_PAIRS_FROM_MS, RACE_PAIRS_FROM_2027_W02_MS) */
 export function raceListAt(startsMs: number): RaceList {
-  if (startsMs >= RACE_PAIRS_FROM_2026_W53_MS) return LIST_FROM_2026_W53;
+  if (startsMs >= RACE_PAIRS_FROM_2027_W02_MS) return LIST_FROM_2027_W02;
   return startsMs >= RACE_PAIRS_FROM_MS ? LIST_FROM_2026_W51 : LIST_BEFORE_2026_W51;
 }
 
