@@ -147,11 +147,19 @@ struct State {
     /// The files to download, with their sizes
     plan: Vec<(String, u64)>,
     task: Option<tokio::task::AbortHandle>,
+    /// The kept files are being removed
+    removing: bool,
 }
 
 impl State {
-    fn running(&self) -> bool {
+    /// A check or a download, which can be cancelled
+    fn fetching(&self) -> bool {
         matches!(self.phase, Phase::Checking | Phase::Downloading)
+    }
+
+    /// Anything going on: nothing else starts then, and the data folder stays where it is
+    fn running(&self) -> bool {
+        self.fetching() || self.removing
     }
 }
 
@@ -210,7 +218,7 @@ impl OfflineContent {
         Some(Arc::new(Self { mirror, free_space, state: Arc::default() }))
     }
 
-    /// Whether a check or a download runs (the data folder stays where it is then).
+    /// Whether a check, a download or a removal runs (the data folder stays where it is then).
     #[must_use]
     pub fn running(&self) -> bool {
         lock(&self.state).running()
@@ -307,7 +315,7 @@ impl OfflineContent {
     /// Stops the run going; nothing to stop is fine. Its unfinished files are removed.
     pub fn cancel(&self) {
         let mut s = lock(&self.state);
-        if !s.running() {
+        if !s.fetching() {
             return;
         }
         if let Some(task) = s.task.take() {
@@ -320,7 +328,7 @@ impl OfflineContent {
     /// Removes the kept hosted files (the pages and scripts, the export the app came with and every save stay).
     ///
     /// # Errors
-    /// While a run goes, or when a folder can't be removed.
+    /// While a run or a removal goes, or when a folder can't be removed.
     pub async fn remove(&self) -> Result<io::Result<()>, Refusal> {
         {
             let mut s = lock(&self.state);
@@ -328,12 +336,14 @@ impl OfflineContent {
                 return Err(Refusal::Busy);
             }
             let run = s.run + 1;
-            *s = State { run, ..State::default() };
+            *s = State { run, removing: true, ..State::default() };
         }
-        let mirror = Arc::clone(&self.mirror);
+        let (mirror, state) = (Arc::clone(&self.mirror), Arc::clone(&self.state));
+        // The task clears the flag itself: it goes on when the page that asked has gone
         let removed = tokio::task::spawn_blocking(move || {
             let done = mirror.cache().map_or(Ok(()), mirror::SiteCache::remove_hosted);
             mirror.forget_hosted();
+            lock(&state).removing = false;
             done
         })
         .await

@@ -28,6 +28,8 @@ export function DesktopOfflineSettings() {
   /** "Download all" was pressed: the size is asked about once the check is done */
   const [wanted, setWanted] = useState(false);
   const [removing, setRemoving] = useState(false);
+  /** The launcher is removing what is kept: thousands of files take a while */
+  const [clearing, setClearing] = useState(false);
   /** Some of the lists of files couldn't be read */
   const [unread, setUnread] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,7 +121,7 @@ export function DesktopOfflineSettings() {
             </Button>
           ) : (
             <>
-              {status.resumable && status.canDownload ? (
+              {status.resumable && status.canDownload && !clearing ? (
                 <Button size="sm" variant="secondary" onClick={() => void run(() => changeOffline("start"))}>
                   {tx("offlineResume")}
                 </Button>
@@ -129,6 +131,7 @@ export function DesktopOfflineSettings() {
                 variant="secondary"
                 icon={<Icon name="download" />}
                 loading={listing}
+                disabled={clearing}
                 disabledReason={status.canDownload ? undefined : tx("offlineStartedOffline")}
                 onClick={() => void downloadAll()}
               >
@@ -144,6 +147,7 @@ export function DesktopOfflineSettings() {
         <Button
           size="sm"
           variant="secondary"
+          loading={clearing}
           disabledReason={running ? tx("offlineBusy") : kept.files === 0 ? tx("offlineKeptNone") : undefined}
           onClick={() => setRemoving(true)}
         >
@@ -174,7 +178,8 @@ export function DesktopOfflineSettings() {
         confirmLabel={tx("offlineRemove")}
         onConfirm={() => {
           setRemoving(false);
-          void run(() => changeOffline("remove"));
+          setClearing(true);
+          void run(() => changeOffline("remove")).finally(() => setClearing(false));
         }}
         onCancel={() => setRemoving(false)}
       >

@@ -5,6 +5,7 @@
 
 mod common;
 
+use futures_util::FutureExt;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -267,6 +268,31 @@ async fn a_cancelled_run_leaves_nothing_half_written() {
     o.start().unwrap();
     assert_eq!(settled(&o).await.phase, Phase::Done);
     assert_eq!(kept(&dir.0, CAR), Some(car));
+}
+
+#[test]
+fn nothing_starts_while_the_files_are_removed() {
+    // One blocking thread, held: the removal can't run until it is let go
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(1).build().unwrap();
+    runtime.block_on(async {
+        let up = Upstream::start().await;
+        let dir = TempDir::new("offline");
+        let o = offline_with(&up, &dir.0, plenty());
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let held = tokio::task::spawn_blocking(move || wait.recv());
+        // The page that asked goes away at once
+        assert!(o.remove().now_or_never().is_none());
+        assert!(o.running(), "the data folder stays where it is");
+        assert_eq!(o.plan(paths(&[CAR])), Err(Refusal::Busy));
+        assert_eq!(o.start(), Err(Refusal::Busy));
+        assert!(matches!(o.remove().now_or_never(), Some(Err(Refusal::Busy))));
+        o.cancel();
+        assert!(o.running(), "a cancel is for a download");
+        go.send(()).unwrap();
+        held.await.unwrap().unwrap();
+        until(&o, |_| !o.running()).await;
+        assert_eq!(o.plan(paths(&[CAR])), Ok(()));
+    });
 }
 
 #[tokio::test]
