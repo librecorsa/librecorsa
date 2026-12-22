@@ -35,8 +35,8 @@ SIDE = Table(
      [0.958, 0.963, 0.966, 0.959, 0.932, 0.886],
      [0.905, 0.916, 0.928, 0.930, 0.907, 0.866],
      [0.894, 0.906, 0.920, 0.924, 0.903, 0.863],
-     [0.926, 0.936, 0.949, 0.951, 0.928, 0.884],
-     [0.986, 0.993, 1.001, 1.001, 0.983, 0.935],
+     [0.928, 0.939, 0.953, 0.955, 0.932, 0.887],
+     [0.990, 0.997, 1.006, 1.006, 0.988, 0.939],
      [1.002, 1.007, 1.010, 1.010, 1.007, 0.965],
      [1.000, 1.004, 1.007, 1.005, 0.988, 0.940],
      [0.974, 0.979, 0.983, 0.980, 0.956, 0.911],
@@ -48,15 +48,15 @@ TOP = Table(
     [[0.552, 0.550, 0.542, 0.532, 0.518, 0.502, 0.482, 0.450],
      [0.624, 0.621, 0.610, 0.598, 0.585, 0.571, 0.551, 0.518],
      [0.683, 0.679, 0.666, 0.653, 0.648, 0.644, 0.626, 0.590],
-     [0.745, 0.740, 0.724, 0.711, 0.720, 0.737, 0.722, 0.680],
-     [0.799, 0.794, 0.776, 0.759, 0.777, 0.811, 0.800, 0.755],
-     [0.844, 0.839, 0.820, 0.801, 0.808, 0.833, 0.822, 0.780],
+     [0.745, 0.740, 0.724, 0.713, 0.727, 0.750, 0.737, 0.695],
+     [0.799, 0.794, 0.776, 0.762, 0.787, 0.829, 0.820, 0.775],
+     [0.844, 0.839, 0.820, 0.802, 0.812, 0.842, 0.833, 0.792],
      [0.880, 0.876, 0.860, 0.841, 0.832, 0.834, 0.820, 0.784],
      [0.900, 0.896, 0.884, 0.868, 0.850, 0.838, 0.820, 0.787],
      [0.905, 0.901, 0.891, 0.878, 0.862, 0.849, 0.832, 0.800],
      [0.915, 0.911, 0.903, 0.894, 0.884, 0.877, 0.863, 0.830],
-     [0.925, 0.922, 0.916, 0.911, 0.911, 0.917, 0.905, 0.866],
-     [0.924, 0.922, 0.917, 0.913, 0.915, 0.925, 0.911, 0.868],
+     [0.925, 0.922, 0.916, 0.911, 0.913, 0.923, 0.913, 0.875],
+     [0.924, 0.922, 0.917, 0.914, 0.919, 0.933, 0.921, 0.878],
      [0.912, 0.911, 0.908, 0.905, 0.904, 0.907, 0.889, 0.845],
      [0.913, 0.913, 0.910, 0.905, 0.898, 0.890, 0.867, 0.823],
      [0.936, 0.935, 0.930, 0.922, 0.909, 0.891, 0.863, 0.815]], even=True)
@@ -127,9 +127,11 @@ class Form:
     # -- the views -------------------------------------------------------------------------------------------------
     def side(self, y, z):
         x = SIDE(y, z)
-        # the wheel arches' flares: a crisp step out round each opening, then level to its edge
-        x = x + 0.0125 * step(arch_r(y, z, "F"), 0.437, 0.412) * step(z, 0.02, 0.20)
-        x = x + 0.0125 * step(arch_r(y, z, "R"), 0.450, 0.424) * step(z, 0.02, 0.20)
+        # the wheel arches' flares: a crisp step out round each opening, then level to its edge. The front one has melted
+        # away by the time it meets the shoulder over the wheel
+        low = TOP(y, np.full_like(y, 0.95)) - _K_SHOULDER(y, np.zeros_like(y))
+        x = x + 0.0125 * step(arch_r(y, z, "F"), 0.432, 0.409) * step(z, 0.02, 0.20) * step(z, low, low - 0.10)
+        x = x + 0.0125 * step(arch_r(y, z, "R"), 0.446, 0.421) * step(z, 0.02, 0.20)
         # the body side's one feature line: rising from behind the front wheel to the haunch, the metal under it
         # falling away
         zl = 0.475 + 0.085 * step(y, -0.9, 0.95)
@@ -387,24 +389,26 @@ def search(form, fam, O, D, q, coarse=40, fine=22):
 # ---------------------------------------------------------------------------------------------------------------------
 # Guides: rows of points along the form's quick turns, for the panels' meshes to follow (skin.panel)
 # ---------------------------------------------------------------------------------------------------------------------
+def crest(form, fam, s, r):
+    """The points at stations s of a rim family that lie at r across the shoulder (Form.shoulder)"""
+    lo, hi = np.full(len(s), 0.02), np.full(len(s), 0.52)
+    for _ in range(18):
+        w = 0.5 * (lo + hi)
+        low = form.shoulder(land(form, fam, np.stack([s, w], 1))) > r        # still on the side's half
+        lo, hi = np.where(low, w, lo), np.where(low, hi, w)
+    return land(form, fam, np.stack([s, w], 1))
+
+
 def shoulder_guide(form, fam, s0, s1, rows=(-1.0, -0.72, -0.48, -0.26, -0.06, 0.14, 0.34, 0.58, 0.85)):
     """Rows along the shoulder between two stations of a rim family, the stations closer where the shoulder is crisper"""
-    def crest(s, r):
-        lo, hi = np.full(len(s), 0.02), np.full(len(s), 0.52)
-        for _ in range(18):
-            w = 0.5 * (lo + hi)
-            low = form.shoulder(land(form, fam, np.stack([s, w], 1))) > r        # still on the side's half
-            lo, hi = np.where(low, w, lo), np.where(low, hi, w)
-        return land(form, fam, np.stack([s, w], 1))
-
     s = np.linspace(s0, s1, int(abs(s1 - s0) / 0.02) + 1)
-    P = crest(s, 0.0)
+    P = crest(form, fam, s, 0.0)
     k = form.shoulder_k(np.abs(P[:, 0]), P[:, 1])
     count = np.r_[0.0, np.cumsum(np.diff(s) / np.clip(0.45 * 0.5 * (k[1:] + k[:-1]), 0.008, 0.028))]
     s = np.interp(np.linspace(0, count[-1], int(count[-1]) + 1), count, s)
     out = []
     for r in rows:
-        P = crest(s, r)
+        P = crest(form, fam, s, r)
         out.append(P[np.abs(form.shoulder(P) - r) < 0.02])
     return np.concatenate(out)
 
@@ -413,15 +417,37 @@ def shoulder_mask(form, y0, y1):
     return lambda P: (np.abs(form.shoulder(P) + 0.075) < 1.02) & (P[:, 1] > y0) & (P[:, 1] < y1) & (P[:, 2] < 1.0)
 
 
-def arch_guide(form, end, radii, step_deg=2.4):
-    """Rings round a wheel opening, over its flare"""
+def ledge_guide(form, fam, foot, y0, y1, shares=(0.17, 0.34, 0.51, 0.67, 0.82, 0.94), h=0.020):
+    """Rows along the ledge between the shoulder and the foot of the side window, where the body turns up to the glass"""
+    y = np.linspace(y0, y1, int((y1 - y0) / h) + 1)
+    top = fam.flat(np.stack([np.interp(y, foot[:, 1], foot[:, i]) for i in range(3)], 1))
+    low = fam.flat(crest(form, fam, top[:, 0], -1.0))
+    return np.concatenate([land(form, fam, low + (top - low) * k) for k in shares])
+
+
+def ledge_mask(form, y0, y1):
+    return lambda P: (form.shoulder(P) < -0.99) & (P[:, 1] > y0) & (P[:, 1] < y1) & (np.abs(P[:, 0]) > 0.6) & (P[:, 2] < 1.0)
+
+
+def arch_guide(form, end, radii, step_deg=2.4, close=0.0032):
+    """Rings round a wheel opening, over its flare. Where the shoulder comes down to the opening the rings draw together
+    under its lowest row, and every other one ends"""
     c = ARCH[end]
     yc, zc = (-WHEEL_Y if end == "F" else WHEEL_Y) + c["dy"], HUB_Z[end] + c["dz"]
+    a = np.radians(np.arange(-28, 208, step_deg))
+    at = lambda r: land(form, SIDEV, np.stack([yc + r * np.cos(a), zc + r * np.sin(a)], 1))
+    lo, hi = np.full(len(a), radii[0]), np.full(len(a), radii[-1])
+    free = form.shoulder(at(hi)) > 0.97
+    for _ in range(12):
+        m = 0.5 * (lo + hi)
+        under = form.shoulder(at(m)) > 0.97
+        lo, hi = np.where(under, m, lo), np.where(under, hi, m)
+    share = np.where(free, 1.0, (lo - radii[0]) / (radii[-1] - radii[0]))
     out = []
     for i, r in enumerate(radii):
-        a = np.radians(np.arange(-28, 208, step_deg) + (i % 2) * 0.0)
-        q = np.stack([yc + r * np.cos(a), zc + r * np.sin(a)], 1)
-        out.append(land(form, SIDEV, q[q[:, 1] > 0.10]))
+        P = at(radii[0] + (r - radii[0]) * share)
+        gap = share * (radii[-1] - radii[0]) / (len(radii) - 1)
+        out.append(P[(P[:, 2] > 0.10) & (((len(radii) - 1 - i) % 2 == 0) | (gap > close))])
     return np.concatenate(out)
 
 

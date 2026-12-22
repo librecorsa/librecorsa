@@ -1,6 +1,6 @@
 """
 The LC-GT3 v3's flanks: the exit behind the front wheel with its board and vanes, the floor's edge, the side exhausts,
-the intake ahead of the rear wheel, the vent behind it, and the mirrors.
+the intake ahead of the rear wheel, the vent behind it, the cabin's air outlet behind the door window, and the mirrors.
 
 The front wheel throws its air into the hollow behind it; the board keeps that air off the ground and the vanes turn it
 along the door. The intake feeds the rear brake; the slats behind the rear wheel let its arch breathe out.
@@ -8,9 +8,9 @@ along the door. The intake feeds the rear brake; the slats behind the rear wheel
 import numpy as np
 
 import form as F
-from form import RIM, RIMT, SIDEV, land, line
+from form import ARC, RIM, RIMT, SIDEV, TOPV, land, line
 from panels import BASE, BLACK, CARBON, DOOR
-from parts import across, duct, fin, flat_loop, lip, recess, shelves
+from parts import across, duct, fin, flat_loop, lip, louvres, recess, shelves
 from skin import Part, cap, grid, plate, tube
 from smooth import Spline, curve, path, step, unit
 
@@ -31,11 +31,17 @@ def pipes_loop():
     return line(BASE, RIM, [("side", 0.580, 0.108, "c"), ("side", 0.566, 0.190, "c"), ("side", 0.838, 0.196, "c"), ("side", 0.824, 0.108, "c"), ("side", 0.580, 0.108, "c")])[:-1]
 
 
+def cabin_loop():
+    """The outlet for the cabin's air in the panel behind the door window, leant like the post beside it"""
+    return line(BASE, ARC, [("side", 0.690, 0.940, "c"), ("side", 0.655, 1.040, "c"), ("side", 0.775, 1.022, "c"), ("side", 0.860, 0.945, "c"), ("side", 0.690, 0.940, "c")])[:-1]
+
+
 def holes(L):
     fl = np.array([-1, 1, 1])
     o = outlet_loop()
     return {"quarter": ([intake_loop()], [(0.0, 0.0050, 0.016)]),
             "tail": ([o, o * fl], [(0.0, 0.0030, 0.014)] * 2),
+            "side_rear": ([cabin_loop()], [(0.0, 0.0022, 0.010)]),
             "sill": ([pipes_loop()], [(0.0, 0.0025, 0.012)])}
 
 
@@ -46,6 +52,8 @@ def build(P, L):
     exhausts(p)
     intake(p)
     outlet(p)
+    recess(p, ARC, cabin_loop(), lambda q: np.full(len(q), 0.028), "liner_black", corner=0.010)
+    louvres(p, ARC, cabin_loop(), 1, 5, 0.012, 0.016, CARBON, corner=0.010)
     P["side_aero"] = p.both()
     p = Part("mirrors")
     mirror(p)
@@ -61,7 +69,7 @@ def exit_board(p):
     y = np.linspace(-0.930, -0.500, 24)
     outline = np.concatenate([[(-0.500, 0.070), (-0.934, 0.070), (-0.940, 0.22)], np.stack([y, BOARD_TOP(y)], 1)])
     on = lambda q: land(BASE, SIDEV, q) - BASE.normal(land(BASE, SIDEV, q)) * 0.0035
-    plate(p, outline, on, 0.0065, CARBON, h=0.07, corner=0.010, angle=9)
+    plate(p, outline, on, 0.0065, CARBON, h=0.07, corner=0.022, angle=9)
     # it stands on struts out from the hollow's skin
     for y, z in ((-0.86, 0.20), (-0.72, 0.150)):
         a, b = land(DOOR, SIDEV, np.array([[y, z]]))[0], land(BASE, SIDEV, np.array([[y, z]]))[0]
@@ -142,33 +150,41 @@ def outlet(p):
 
 
 def mirror(p):
-    """A door mirror: a pod with a flat foot and a cut-off back on a blade of an arm, its glass set in from the edge"""
-    c = np.array([1.000, -0.300, 0.948])
-    tt = np.concatenate([[0.00001, 0.004, 0.015, 0.035, 0.065], np.linspace(0.10, 1, 18)])
-    th = np.linspace(0, 2 * np.pi, 56, endpoint=False)
-    co, si = np.cos(th), np.sin(th)
+    """A door mirror: a thin wedge of a pod, square across the back round its glass, on a flat blade of an arm that comes
+    straight out from the foot of the window"""
+    c = np.array([1.005, -0.300, 0.958])
+    tt = np.concatenate([[0.00001, 0.003, 0.010, 0.022, 0.040], np.linspace(0.075, 1, 16)])
+    turn = lambda a, n: np.sign(a) * np.abs(a) ** n
 
-    def ring(t):
-        g = (1 - (1 - t) ** 2.8) ** 0.5             # round at the front, straight by the glass
-        x = 0.100 * g * np.sign(co) * np.abs(co) ** 0.50
-        z = np.where(si > 0, 0.045, 0.031) * g * np.sign(si) * np.abs(si) ** 0.58
-        # the outer end is a little lower and further back than the inner one
-        z = z * (1 - 0.18 * step(x, -0.02, 0.11)) - 0.05 * x
-        return np.stack([c[0] + x, c[1] - 0.086 + 0.130 * t + 0.20 * x + 0.10 * np.maximum(x, 0) ** 2 / 0.1, c[2] + z], 1)
-    S = np.stack([ring(k) for k in tt])
-    grid(p, S, "body_paint_accent", closed_v=True, out=S - S.mean(1, keepdims=True) + [0, -0.02, 0])
-    cap(p, S[0], "body_paint_accent", (0, -1, 0))
-    back = lambda a, b, dy: np.stack([S[-1][:, 0] * a + S[-1][:, 0].mean() * (1 - a), S[-1][:, 1] + dy, S[-1][:, 2] * b + S[-1][:, 2].mean() * (1 - b)], 1)
-    r1, r2, r3 = back(0.985, 0.975, 0.0035), back(0.945, 0.91, 0.0035), back(0.94, 0.90, -0.006)
-    grid(p, np.stack([S[-1], r1]), "body_paint_accent", closed_v=True, out=S[-1] - S[-1].mean(0) + [0, 0.05, 0])
-    grid(p, np.stack([r1, r2]), BLACK, closed_v=True, out=(0, 1, 0))
-    grid(p, np.stack([r2, r3]), BLACK, closed_v=True, out=-(r2 - r2.mean(0)))
+    def ring(t, th, grow_x=1.0, grow_z=1.0, back=0.0):
+        co, si = np.cos(th), np.sin(th)
+        nose = np.sqrt(np.clip(1 - (1 - min(t / 0.04, 1)) ** 2, 0, 1))              # a small round leading edge
+        rise = 0.17 + 0.83 * (1 - (1 - t) ** 1.7)
+        x = 0.100 * (0.90 + 0.10 * t ** 0.5) * (1 - 0.05 * (1 - nose)) * turn(co, 0.30) * grow_x
+        z = np.where(si > 0, 0.047, 0.036) * rise * nose * turn(si, 0.46) * grow_z
+        z = z * (1 - 0.20 * step(x, -0.04, 0.10)) - 0.045 * x                          # lower and thinner at its outer end
+        front, rear = -0.108 + 0.85 * np.maximum(x + 0.02, 0) ** 1.6, 0.030 + 0.20 * x
+        # the upper edge stands a little further back than the lower one, over the glass
+        return np.stack([c[0] + x, c[1] + front + (rear - front) * t + back + 0.012 * t * np.clip(z / 0.047, -1, 1), c[2] + z], 1)
+    whole = np.linspace(0, 2 * np.pi, 72, endpoint=False)
+    mid = ring(0.5, whole).mean(0)
+    # the shell in two halves that meet on a line round its edge
+    for a, b, m in ((0.0, np.pi, "body_paint_accent"), (-np.pi, 0.0, CARBON)):
+        S = np.stack([ring(k, np.linspace(a, b, 37)) for k in tt])
+        grid(p, S, m, out=S - mid)
+    r0, r1 = ring(1, whole), ring(1, whole, 0.985, 0.965)
+    r2, r3 = ring(1, whole, 0.970, 0.930, -0.010), ring(1, whole, 0.945, 0.870, -0.011)
+    grid(p, np.stack([r0, r1]), CARBON, closed_v=True, out=(0, 1, 0))
+    grid(p, np.stack([r1, r2]), BLACK, closed_v=True, out=-(r1 - r1.mean(0)))
+    grid(p, np.stack([r2, r3]), BLACK, closed_v=True, out=(0, 1, 0))
     cap(p, r3, "mirror_glass", unit(np.array([-0.20, 1, 0])))
-    # the arm: a flat blade from the door's shoulder, under the pod
-    foot = land(BASE, SIDEV, np.array([[-0.268, 0.846]]))[0]
-    mid, tip = np.array([0.925, -0.285, 0.885]), np.array([0.975, -0.305, 0.905])
-    C = curve([foot - [0.02, 0, 0.006], foot + [0.012, -0.002, 0.008], mid, tip], 7)
-    e = np.linspace(0, 2 * np.pi, 20, endpoint=False)
-    chord = 0.031 + 0.026 * np.linspace(1, 0, len(C)) ** 2
-    S = np.stack([k + np.stack([0 * e, ch * np.cos(e) * (1 + 0.15 * np.cos(e)), 0.0075 * np.sin(e)], 1) for k, ch in zip(C, chord)])
+    # the arm
+    foot = land(BASE, TOPV, np.array([[0.800, -0.236]]))[0]
+    C = curve([foot - [0.02, 0, 0.012], foot + [0.035, -0.010, 0.020], [0.905, -0.276, 0.902], [0.955, -0.300, 0.932]], 8)
+    e = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    chord = np.linspace(0.040, 0.030, len(C)) + 0.012 * np.linspace(1, 0, len(C)) ** 4
+    along = unit(np.gradient(C, axis=0))
+    up = unit(np.cross(along, np.array([0.0, 1.0, 0.0])))
+    up = up * np.sign(up[:, 2:3])
+    S = np.stack([k + np.stack([0 * e, ch * np.cos(e) * (1 + 0.15 * np.cos(e)), 0 * e], 1) + 0.0065 * np.sin(e)[:, None] * u for k, ch, u in zip(C, chord, up)])
     grid(p, S, CARBON, closed_v=True, out=S - S.mean(1, keepdims=True))

@@ -181,33 +181,40 @@ def whole(half):
     return np.concatenate([half, (half[::-1] * [-1, 1, 1])[1:-1]])
 
 
-def guides(only=None):
+def guides(L, only=None):
     """The rows of points each panel follows over the shoulders and round the wheel openings"""
     G = {}
     fl = np.array([-1, 1, 1])
     B = BASE
     want = lambda *names: only is None or any(n in only for n in names)
-    front_r, rear_r = (0.4085, 0.4125, 0.4175, 0.4220, 0.4265, 0.4315, 0.4370, 0.4420), (0.4200, 0.4245, 0.4300, 0.4350, 0.4400, 0.4445, 0.4500, 0.4555)
+    front_r, rear_r = (0.3800, 0.3930, 0.4055, 0.4095, 0.4140, 0.4185, 0.4230, 0.4275, 0.4320, 0.4365), (0.4170, 0.4215, 0.4260, 0.4310, 0.4360, 0.4410, 0.4460, 0.4510)
     if want("wing", "nose"):
         r = F.arch_guide(B, "F", front_r)
-        m = F.arch_mask("F", front_r[0] - 0.004, front_r[-1] + 0.006)
+        m = F.arch_mask("F", front_r[0] - 0.006, front_r[-1] + 0.006)
         G["nose"] = [(np.concatenate([r, r * fl]), m)]
         sh = F.shoulder_guide(B, RIM, float(RIM.flat(np.array([[0.9, -1.88, 0.62]]))[0, 0]), float(RIM.flat(np.array([[0.9, -0.30, 0.8]]))[0, 0]))
-        G["wing"] = [(r, m), (sh, F.shoulder_mask(B, -1.90, -0.29))]
+        sm = F.shoulder_mask(B, -1.90, -0.29)
+        G["wing"] = [(r, m), (sh, sm)]
     if want("quarter", "tail"):
         r = F.arch_guide(B, "R", rear_r)
         m = F.arch_mask("R", rear_r[0] - 0.004, rear_r[-1] + 0.006)
         G["tail"] = [(np.concatenate([r, r * fl]), m)]
         a = float(RIM.flat(np.array([[0.9, 0.62, 0.8]]))[0, 0])
         sh = F.shoulder_guide(B, RIM, a, RIM.TOTAL - 0.05)
-        G["quarter"] = [(r, m), (sh, F.shoulder_mask(B, 0.61, 2.5))]
+        sm = F.shoulder_mask(B, 0.61, 2.5)
+        G["quarter"] = [(r, m), (sh, sm)]
+    if want("door", "quarter"):
+        r = F.ledge_guide(B, RIM, L["dlo_foot"], -0.24, 0.90)
+        m = F.ledge_mask(B, -0.25, 0.91)
+        for name in ("door", "quarter"):
+            G[name] = G.get(name, []) + [(r, m)]
     return G
 
 
 def build_panels(L, H, only=None):
     """Every body panel as a dict of Parts. H: the holes cut in them (loops on the surface) and those holes' edges, from
     the modules that fill them. `only`: just the panels named"""
-    P, G = {}, guides(only)
+    P, G = {}, guides(L, only)
 
     def cut(name, title, form, fam, loop, material, corner, flange, r=0.0025, **kw):
         if only is None or name in only:
@@ -229,7 +236,7 @@ def build_panels(L, H, only=None):
     # nose clip: everything ahead of the bonnet and the wings, down to the splitter
     a0, a1 = arch_angle("F", 0.50, True), arch_angle("F", 0.105, True)
     foot_l = line(B, RIM, [("side", *arch_point("F", 0.105, True)), ("side", -1.80, 0.105), ("front", 0.80, 0.105), ("front", 0.5, 0.105), ("front", 0, 0.105)])
-    cut("nose", "nose", B, RIM, whole(chain_open(L["bonnet_front"], L["clip"], arch_run("F", a0, a1), foot_l)), PAINT, 0.010, 0.018)
+    cut("nose", "nose", B, RIM, whole(chain_open(L["bonnet_front"], L["clip"], arch_run("F", a0, a1), foot_l)), PAINT, 0.005, 0.018)
 
     b0, b1 = arch_angle("F", 0.468, False), arch_angle("F", 0.50, True)
     loop = chain(L["clip"][::-1], L["bonnet_side"], L["cowl_corner"], L["pillar_foot"], L["door_front"], L["wing_trail"], arch_run("F", b0, b1, 80))
@@ -269,7 +276,7 @@ def build_panels(L, H, only=None):
                  line(B, RIM, [("side", *arch_point("R", 0.085, True)), ("side", 0.3, 0.085), ("side", -0.50, 0.085)]))
     cut("sill", "sill", B, RIM, loop, CARBON, 0.006, 0.012)
     if only is None or "glass" in only:
-        glazing(P, L)
+        glazing(P, L, H)
     return P
 
 
@@ -294,7 +301,7 @@ def shrink(form, fam, L, d):
     return land(form, fam, thin(r, 0.012))
 
 
-def glazing(P, L):
+def glazing(P, L, H):
     """Windscreen, rear screen and side glass: each pane sits a few millimetres under the body in a black band"""
     p = P["screen"] = Part("windscreen")
     loop = whole(chain_open(L["screen_top"], L["screen_side"][::-1], L["screen_foot"][::-1]))
@@ -316,7 +323,7 @@ def glazing(P, L):
     panel(p, BASE, ARC, [post], BLACK, gap=0.003, r=0.0015, flange=0.010, corner=0.003)
     p = P["side_rear"] = Part("side_rear_panel")
     rear = chain(t1[1], f1[1][::-1], line(BASE, ARC, [("side", *f1[0][-1][1:]), ("side", *t1[0][-1][1:])]))
-    panel(p, BASE, ARC, [rear], CARBON, gap=0.004, r=0.0018, flange=0.010, corner=0.010, sink=0.0015)
+    panel(p, BASE, ARC, [rear] + H.get("side_rear", []), CARBON, corner=0.010, sink=0.0015, edges=[(0.004, 0.0018, 0.010)] + H.get("side_rear_edges", []))
 
 
 def pane(part, fam, loop, band, sink=0.0030):

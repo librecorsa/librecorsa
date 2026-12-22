@@ -2,7 +2,8 @@
 The LC-GT3 v3's rear end: the ring light and the mesh inside it, the rain light, the diffuser and its strakes, and the
 wing on its two swan necks.
 
-The mesh lets the heat of the gearbox and the rear brakes out into the low pressure behind the car. The diffuser starts
+The mesh lets the heat round the gearbox out into the low pressure behind the car, and the slot under it is the way out
+for the gearbox oil cooler's own air. The diffuser starts
 ahead of the rear axle and widens behind the tyres; its strakes keep the tyres' wake out of the middle.
 """
 import math
@@ -10,18 +11,32 @@ import math
 import numpy as np
 
 import form as F
-from form import REARV, TOPV, land
+from form import REARV, RIMT, TOPV, land, line
 from panels import BASE, BLACK, CARBON, bezel_flat
-from parts import fasteners, fin, flat_loop, grow, hexmesh
+from parts import fasteners, fin, flat_loop, grow, hexmesh, recess, shelves
 from skin import Part, cap, grid, plate, tube, wall
 from smooth import path, step, unit
 
 BEZEL = (0.868, 0.150)
 
 
+def cooler_loop():
+    """The gearbox cooler's exit, across the middle of the lower tail"""
+    half = [("rear", 0.0, 0.402), ("rear", 0.355, 0.402, "c"), ("rear", 0.395, 0.476, "c"), ("rear", 0.0, 0.470)]
+    r = line(BASE, RIMT, half)
+    return np.concatenate([r, (r[::-1] * [-1, 1, 1])[1:-1]])
+
+
+def holes(L):
+    return {"tail": ([cooler_loop()], [(0.0, 0.0035, 0.014)])}
+
+
 def build(P, L):
     p = P["tail_light"] = Part("tail_light")
     light(p)
+    p = P["cooler_exit"] = Part("cooler_exit")
+    recess(p, REARV, cooler_loop(), lambda q: np.full(len(q), 0.055), "liner_black", corner=0.014)
+    shelves(p, REARV, cooler_loop(), 1, 2, 0.048, CARBON, proud=-0.004, tilt=0.012)
     P["diffuser"] = diffuser()
     P["wing_plane"] = wing()
 
