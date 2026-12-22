@@ -28,15 +28,21 @@ import { createBmwM1ProcarSim } from '../../../src/lib/sim/classic/BmwM1ProcarSi
 import { createChaparral2d67Sim, createChaparral2dSim } from '../../../src/lib/sim/classic/Chaparral2dSim';
 import { createPorsche934RsrSim } from '../../../src/lib/sim/classic/Porsche934RsrSim';
 import { createCopaMontanaSim } from '../../../src/lib/sim/stock/CopaMontanaSim';
+import { createEuroNascarSim } from '../../../src/lib/sim/stock/EuroNascarSim';
+import { createLegendsCarSim } from '../../../src/lib/sim/stock/LegendsCarSim';
 import { createBmwM6Gt3Sim } from '../../../src/lib/sim/gt3/BmwM6Gt3Sim';
 import { createMx5Gt4Sim } from '../../../src/lib/sim/gt3/Mx5Gt4Sim';
+import { createMx5CupSim } from '../../../src/lib/sim/gt3/Mx5CupSim';
 import { createAstonVantageGteSim } from '../../../src/lib/sim/gt3/AstonVantageGteSim';
 import { createPorsche911RsrSim } from '../../../src/lib/sim/gt3/Porsche911RsrSim';
 import { createFerrari488GteSim } from '../../../src/lib/sim/gt3/Ferrari488GteSim';
 import { createNissanGtrGt1Sim } from '../../../src/lib/sim/gt3/NissanGtrGt1Sim';
 import { createF12007Sim } from '../../../src/lib/sim/f1-2007/F12007Sim';
 import { createCat04Sim } from '../../../src/lib/sim/fs/Cat04Sim';
+import { createMcLarenMp413Sim } from '../../../src/lib/sim/formula/McLarenMp413Sim';
+import { createFr35Sim } from '../../../src/lib/sim/formula/Fr35Sim';
 import { createVwSciroccoSim } from '../../../src/lib/sim/road/VwSciroccoSim';
+import { createDiabloSe30JotaSim } from '../../../src/lib/sim/road/DiabloSe30JotaSim';
 import type { RacingLineId, VehicleModelId } from '../../../src/types/f1';
 import { VEHICLE_MODELS } from '../../../src/lib/cars/vehicle-models';
 import { aiTrackFor } from '../../../src/lib/sim/ai/ai-track';
@@ -134,6 +140,8 @@ export function simFor(vehicle: VehicleModelId, track: BuiltTrackData, root: THR
       return createBmwM1ProcarSim(track, root);
     case 'vw-scirocco-gtx':
       return createVwSciroccoSim(track, root);
+    case 'lamborghini-diablo-se30-jota':
+      return createDiabloSe30JotaSim(track, root);
     case 'chaparral-2d':
       return createChaparral2dSim(track, root);
     case 'chaparral-2d-67':
@@ -142,10 +150,16 @@ export function simFor(vehicle: VehicleModelId, track: BuiltTrackData, root: THR
       return createPorsche934RsrSim(track, root);
     case 'copa-montana':
       return createCopaMontanaSim(track, root);
+    case 'euronascar':
+      return createEuroNascarSim(track, root);
+    case 'legends-car':
+      return createLegendsCarSim(track, root);
     case 'bmw-m6-gt3':
       return createBmwM6Gt3Sim(track, root);
     case 'mx5-gt4':
       return createMx5Gt4Sim(track, root);
+    case 'mx5-cup':
+      return createMx5CupSim(track, root);
     case 'aston-vantage-gte':
       return createAstonVantageGteSim(track, root);
     case 'porsche-911-rsr':
@@ -156,6 +170,10 @@ export function simFor(vehicle: VehicleModelId, track: BuiltTrackData, root: THR
       return createNissanGtrGt1Sim(track, root);
     case 'f1-2007':
       return createF12007Sim(track, root);
+    case 'mclaren-mp4-13':
+      return createMcLarenMp413Sim(track, root);
+    case 'fr35-2014':
+      return createFr35Sim(track, root);
     case 'cat04':
       return createCat04Sim(track, root);
     default:

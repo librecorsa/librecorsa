@@ -19,12 +19,16 @@ export interface TrackCredit {
   author: string;
   /** The author's own site, linked from their name in the credits */
   authorUrl?: string;
+  /** Others the circuit is credited to, named beside the author. The author's link and support stay the author's */
+  coAuthors?: readonly string[];
   url: string;
   short?: string;
   license: string;
   licenseUrl: string;
   /** More on where the model comes from, shown with its source */
   note?: string;
+  /** The note is shown in the title menu's Credits too: it names people the line's author and licence do not cover */
+  noteInCredits?: boolean;
 }
 
 /**
@@ -241,6 +245,26 @@ const DEV_TRACKS: readonly TrackInfo[] =
             licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
           },
           quality: "original",
+        },
+        {
+          // A downtown loop cut from CARLA's Town13, built locally and never hosted: for judging the city's looks and frame time
+          id: "carla_town13_slice",
+          name: "Town13 Downtown",
+          layout: "City loop",
+          country: "CARLA",
+          city: "Town13",
+          lengthM: 5153,
+          turns: 14,
+          direction: "clockwise",
+          dataUrl: "/tracks/carla_town13_slice/track_data.json",
+          credit: {
+            title: "Town13",
+            author: "CARLA Team (CVC, UAB)",
+            url: "https://carla.org",
+            license: "CC BY 4.0",
+            licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
+          },
+          quality: "sim",
         },
       ]
     : [];

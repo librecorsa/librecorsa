@@ -2,7 +2,7 @@
 import { seriesById } from "@/lib/career/ladder";
 import { useBackGesture } from "@/lib/back-gesture";
 import { seriesName } from "@/components/career/career-ui";
-import { useTranslations } from "use-intl/react";
+import { useLocale, useTranslations } from "use-intl/react";
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
@@ -404,6 +404,7 @@ const CreditSupporters: React.FC = () => {
 
 const Credits: React.FC = () => {
   const tx = useTranslations("menu.credits");
+  const locale = useLocale();
   // Store builds leave out payment links (Patreon, PayPal), as ModderSupport does
   const store = useStoreBuild();
   return (
@@ -641,6 +642,26 @@ const Credits: React.FC = () => {
               {tx("usedWithPermission")}
             </CreditRow>
           ) : null}
+          {carListed("mclaren-mp4-13") ? (
+            <CreditRow title="McLaren MP4-13">
+              {tx("m6Work", { car: "McLaren MP4-13", author: "Virtua Simulazioni" })}
+              {store ? null : <> ({out("http://www.virtuasimulazioni.com/")("virtuasimulazioni.com")})</>}
+              {SEP}
+              {tx("usedWithPermission")}
+              {SEP}
+              {tx.rich("virtuaMore", { physics: "David Dominguez", a: store ? iso : out("https://www.overtake.gg/members/david-dominguez.12340/"), testing: "Eduard Mallorquí", sound: "NeverKrash", model: "Andrea Isgro & Jormapaappa1235", skins: "SimonTek, Rickne & Niels Tieman", textures: "Garry Vale", community: "Joel Rautavaraa", advice: "Filippo Tocco" })}
+            </CreditRow>
+          ) : null}
+          {carListed("fr35-2014") ? (
+            <CreditRow title="Formula Renault 3.5 2014">
+              {tx("m6Work", { car: "Formula Renault 3.5 2014", author: "Virtua Simulazioni" })}
+              {store ? null : <> ({out("http://www.virtuasimulazioni.com/")("virtuasimulazioni.com")})</>}
+              {SEP}
+              {tx("usedWithPermission")}
+              {SEP}
+              {tx.rich("virtuaMore", { physics: "David Dominguez", a: store ? iso : out("https://www.overtake.gg/members/david-dominguez.12340/"), testing: "Eduard Mallorquí", sound: "NeverKrash", model: "Yagami93 & Jormapaappa12355", skins: "Rickne, Simontek27, Juandi Sanchez, btk150 & DOC", textures: "Garry Vale", community: "Jrv01", advice: "Filippo94" })}
+            </CreditRow>
+          ) : null}
           {carListed("bmw-m6-gt3") ? (
             <CreditRow title="BMW M6 GT3">
               {tx("m6Work", { car: "BMW M6 GT3", author: "vityaz" })}
@@ -659,6 +680,15 @@ const Credits: React.FC = () => {
               {tx("usedWithPermission")}
             </CreditRow>
           ) : null}
+          {carListed("mx5-cup") ? (
+            <CreditRow title="Global Mazda MX-5 Cup">
+              {tx("m6Work", { car: "Global Mazda MX-5 Cup", author: "PedroW.C" })} (
+              {out("https://www.overtake.gg/members/pedrocomqueijo.3466697/")("OverTake")}
+              {store ? null : <>, {out("https://www.patreon.com/u108806898")("Patreon")}</>})
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
           {carListed("zonda-c12r") ? (
             <CreditRow title="Pagani Zonda C12R">
               {tx("m6Work", { car: "Pagani Zonda C12R", author: "Exzzeria" })} (
@@ -671,6 +701,30 @@ const Credits: React.FC = () => {
             <CreditRow title="Chevrolet Copa Montana">
               {tx("m6Work", { car: "Chevrolet Copa Montana", author: "iballobar13" })} (
               {out("https://www.overtake.gg/members/iballobar13.1550202/")("OverTake")})
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("euronascar") ? (
+            <CreditRow title="Euro NASCAR">
+              {tx("m6Work", { car: "Euro NASCAR", author: "Pessio Garage" })} (
+              {out("https://pessiogarage.com/")("pessiogarage.com")})
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
+          {carListed("legends-car") ? (
+            <CreditRow title="Legends Car '34 Coupe">
+              {tx("legendsWork", {
+                car: "Legends Car",
+                author: "David125_ITA",
+                physics: "Juise (Juha Mikkola) & Eero Forsblom",
+                model: "dauntless",
+                sound: "Venom34",
+                liveries: "Shadow118, roq, dauntless, Huuhkaja, Pasi Kovanen & Nrde",
+              })}{" "}
+              ({out("https://www.overtake.gg/members/david125_ita.1973644/")("OverTake")})
+              {store ? null : <> ({out("https://paypal.me/David125ITA")("PayPal")})</>}
               {SEP}
               {tx("usedWithPermission")}
             </CreditRow>
@@ -729,6 +783,10 @@ const Credits: React.FC = () => {
               {store ? null : <> ({out("https://www.patreon.com/cw/yezhrod")("Patreon")})</>}
               {SEP}
               {tx("usedWithPermission")}
+              <br />
+              {tx("liveryBy", { livery: "Manthey EMA “Grello”", author: "ozim06" })} (
+              {out("https://www.overtake.gg/members/ozim06.1814324/")("OverTake")}
+              {store ? null : <>, {out("https://paypal.me/ozim06")("PayPal")}</>})
             </CreditRow>
           ) : null}
           {carListed("ferrari-488-gte") ? (
@@ -757,6 +815,14 @@ const Credits: React.FC = () => {
               {tx("gearboxBy", { name: "iballobar13" })}
             </CreditRow>
           ) : null}
+          {carListed("lamborghini-diablo-se30-jota") ? (
+            <CreditRow title="Lamborghini Diablo SE30 Jota">
+              {tx("m6Work", { car: "Lamborghini Diablo SE30 Jota", author: "A3DR" })} (
+              {out("https://www.overtake.gg/members/a3dr.235463/")("OverTake")})
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
           {carListed("liana") ? (
             <CreditRow title="Suzuki Liana">
               {tx.rich("lianaWork", {
@@ -777,7 +843,15 @@ const Credits: React.FC = () => {
               {LISTED_TRACKS.filter((t, i, arr) => t.credit && arr.findIndex((o) => creditKey(o) === creditKey(t)) === i).map((t) => {
                 const c = t.credit!;
                 const source = c.short ?? c.url;
-                const author = c.authorUrl ? out(c.authorUrl) : iso;
+                const link = c.authorUrl ? out(c.authorUrl) : iso;
+                const coAuthors = c.coAuthors;
+                // Co-authors are listed with the author, whose name alone is the link
+                const author = coAuthors
+                  ? (chunks: React.ReactNode) =>
+                      new Intl.ListFormat(locale, { type: "conjunction" })
+                        .formatToParts([c.author, ...coAuthors])
+                        .map((part, i) => <React.Fragment key={i}>{part.value === c.author ? link(chunks) : part.type === "element" ? iso(part.value) : part.value}</React.Fragment>)
+                  : link;
                 return (
                   <React.Fragment key={t.id}>
                     {source
@@ -792,6 +866,12 @@ const Credits: React.FC = () => {
                       : tx.rich("workBy", { title: c.title, author: c.author, t: iso, a: author })}
                     {SEP}
                     <Licence name={c.license || tx("noLicence")} href={c.licenseUrl || undefined} />
+                    {c.noteInCredits && c.note ? (
+                      <>
+                        {SEP}
+                        <bdi>{c.note}</bdi>
+                      </>
+                    ) : null}
                     <br />
                   </React.Fragment>
                 );
@@ -1644,7 +1724,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                           ? `${WEATHER_LABELS[props.conditionsPanel.conditions.weather].label} · ${TIME_OF_DAY_LABELS[props.conditionsPanel.conditions.timeOfDay]}`
                           : undefined
                       }
-                      car={{ id: vehicle.id, quality: vehicle.quality, title: vehicle.title, badge: vehicle.badge, color: vehicleColor }}
+                      car={{ id: vehicle.id, quality: vehicle.quality, title: vehicle.title, badge: vehicle.badge, physics: vehicle.physics, color: vehicleColor }}
                       playerCode={props.profile?.code}
                       playerColor={props.profile?.color}
                       autoGearbox={props.autoGearbox}

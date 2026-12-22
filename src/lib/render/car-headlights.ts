@@ -74,6 +74,11 @@ export interface CarHeadlightsOptions {
    * rig marked pooled (`car-fx-slots.ts`). Placed, scaled, shown and hidden exactly as the sprites would be.
    */
   pooledFlares?: boolean;
+  /**
+   * The car's drawn length over its model's (V4's longer cars, sim/v4-wheelbase.ts): its lamps, placed here from the
+   * model, sit as much further from the car's origin (its centre of gravity, whose share of the wheelbase stays)
+   */
+  bodyLength?: number;
   /** Optional car extension FX payload to position lamps from explicit headlight/brake entries */
   extFx?: CarExtFx | null;
   /** Optional bodyGroup offset in chassisGroup space when `extFx` is passed via constructor options */
@@ -129,6 +134,25 @@ export const MERGED_SPOT_INTENSITY_MULT = 1.85;
  * the old round cone's, the bonnet's patch dimmer
  */
 export const LOW_BEAM_GAIN = 2.6;
+/**
+ * The most a headlight adds to a surface facing it (the sun at noon gives about 6). The beams fall off with distance
+ * slower than real ones (HEADLIGHT_BEAM_DECAY), which the road needs: it meets them at a grazing angle. A board or a
+ * barrier meets them square on, and 100 m down the road it burned out to a flat white strip. The light eases towards
+ * this level instead: the road's share, well under 1, hardly changes
+ */
+export const BEAM_IRRADIANCE_MAX = 2.4;
+/**
+ * The beams' share of their night strength with the sun well up: in daylight a dipped headlight lights nothing you can
+ * see, but in the rain by day the beams still burned the barriers white
+ */
+const BEAM_DAY_SHARE = 0.16;
+/** Sun elevations (deg) over which the beams fade from their night strength to the day's */
+const BEAM_DAY_DEG: readonly [number, number] = [-2, 10];
+
+/** The beams' strength for the sun's elevation (deg), 1 by night */
+export function beamDaylightShare(sunElevationDeg: number): number {
+  return 1 - (1 - BEAM_DAY_SHARE) * THREE.MathUtils.smoothstep(sunElevationDeg, BEAM_DAY_DEG[0], BEAM_DAY_DEG[1]);
+}
 
 /** three's spot term, as WebGL's lights_pars_begin chunk has it */
 const SPOT_TERM = "float spotAttenuation = getSpotAttenuation( spotLight.coneCos, spotLight.penumbraCos, angleCos );";
@@ -183,7 +207,15 @@ export function shapeSpotLightsAsLowBeams(): boolean {
     `if ( spotAttenuation > 0.0 && dot( spotLight.color, spotLight.color ) > 0.0 && ( spotLight.distance <= 0.0 || length( lVector ) < spotLight.distance ) ) {\n\t\t\t${beamTerm}`
   );
   if (THREE.ShaderChunk.lights_fragment_begin.includes(SPOT_DIRECT)) {
-    THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(SPOT_DIRECT, SPOT_DIRECT.replace("RE_Direct(", "if ( directLight.visible ) RE_Direct("));
+    const shoulder = `if ( directLight.visible ) {
+			float lcSpotE = max( directLight.color.r, max( directLight.color.g, directLight.color.b ) ) * saturate( dot( geometryNormal, directLight.direction ) );
+			directLight.color /= 1.0 + lcSpotE * ${(1 / BEAM_IRRADIANCE_MAX).toFixed(4)};
+		}
+		`;
+    THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+      SPOT_DIRECT,
+      SPOT_DIRECT.replace("RE_Direct(", `${shoulder}if ( directLight.visible ) RE_Direct(`)
+    );
   }
   return true;
 }
@@ -750,6 +782,19 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     rearFlareSizeM: 0.22,
     measured: true,
   },
+  // The pop-up lamps (their glass 0.18 m wide, centred 0.54 m out), at the height the lights' own position puts them
+  // when raised; the tail lamps' brake lenses, centred 0.61 m out
+  "lamborghini-diablo-se30-jota": {
+    halfWidthM: 0.54,
+    heightM: 0.54,
+    frontZM: 2.22,
+    rearHalfWidthM: 0.61,
+    rearHeightM: 0.65,
+    rearZM: -1.82,
+    flareSizeM: 0.2,
+    rearFlareSizeM: 0.17,
+    measured: true,
+  },
   "chaparral-2d": {
     halfWidthM: 0.58,
     heightM: 0.50,
@@ -841,6 +886,16 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0.64, 0.71, -2.18, 0.14],
       [0.64, 0.52, -2.19, 0.12],
     ]),
+  },
+  // No headlights, as the real car has none: only the one rain and brake lamp inside its rear window (the GLB)
+  "legends-car": {
+    frontLamps: false,
+    rearHalfWidthM: 0,
+    rearHeightM: 0.842,
+    rearZM: -0.585,
+    rearFlareSizeM: 0.1,
+    rearLamps: rearPairs([[0, 0.842, -0.585, 0.08]]),
+    measured: true,
   },
 };
 
@@ -1094,6 +1149,8 @@ export class CarHeadlights {
   /** Every spot is in the host (options.hostAllSpots): `dispose` takes them away */
   private readonly hostsAll: boolean;
   private readonly spotIntensity: number;
+  /** The beams' share of their night strength (setDaylight) */
+  private beamShare = 1;
   private readonly frontFlares: THREE.Object3D[] = [];
   private readonly frontFlareBaseSizes: number[] = [];
   private readonly rearFlares: THREE.Object3D[] = [];
@@ -1134,6 +1191,12 @@ export class CarHeadlights {
     this.group.name = "CarHeadlights";
     this.profile = { ...headlightProfileFor(carId) };
     const p = this.profile;
+    const longer = options?.bodyLength ?? 1;
+    if (longer !== 1) {
+      p.frontZM *= longer;
+      p.rearZM *= longer;
+      p.rearLamps = p.rearLamps?.map((lamp) => ({ ...lamp, z: lamp.z * longer }));
+    }
     this.hasFront = p.frontLamps !== false;
     this.spotCount = options?.lightsOnly || !this.hasFront ? 0 : (options?.spotCount ?? 2);
     const hostAll = options?.hostAllSpots ? (options.spotHost ?? null) : null;
@@ -1780,6 +1843,14 @@ export class CarHeadlights {
     }
   }
 
+  /** The beams' strength for the light round them (beamDaylightShare); 1 until it is first set */
+  setDaylight(share: number): void {
+    if (share === this.beamShare) return;
+    this.beamShare = share;
+    if (this.frontLevel === 0) return;
+    for (const s of this.spots) s.intensity = this.spotIntensity * share * (this.frontLevel === 2 ? HIGH_BEAM_GAIN : 1);
+  }
+
   /**
    * Toggle headlights on/off, update rear brake-light brightening (including daytime braking when headlights are off),
    * and gate each front/rear flare sprite against the camera position so front headlight flares never leak into
@@ -1795,7 +1866,7 @@ export class CarHeadlights {
       const high = level === 2;
       for (let i = 0; i < this.spots.length; i++) {
         const s = this.spots[i];
-        s.intensity = level === 0 ? 0 : this.spotIntensity * (high ? HIGH_BEAM_GAIN : 1);
+        s.intensity = level === 0 ? 0 : this.spotIntensity * this.beamShare * (high ? HIGH_BEAM_GAIN : 1);
         s.distance = this.profile.distanceM * (high ? HIGH_BEAM_REACH : 1);
         s.target.position.copy(high ? this.highAims[i] : this.lowAims[i]);
       }

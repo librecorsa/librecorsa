@@ -274,6 +274,8 @@ export const WING_CLICK_DEG: Record<VehicleModelId, { front: number; rear: numbe
   "bmw-m6-gt3": { front: 0, rear: 1 },
   // The rear wing only, in 10° steps of its angle [spec setup.ini WING_2]
   "mx5-gt4": { front: 0, rear: 10 },
+  // No wing to adjust [spec setup.ini: no WING section]
+  "mx5-cup": { front: 0, rear: 0 },
   // The splitter and the rear wing in their 1° setup clicks [spec setup.ini WING_1, WING_2]
   "aston-vantage-gte": { front: 1, rear: 1 },
   // The splitter and the rear wing in their 1° setup clicks [spec setup.ini WING_1, WING_2]
@@ -308,6 +310,8 @@ export const WING_CLICK_DEG: Record<VehicleModelId, { front: number; rear: numbe
   "bmw-m1-procar": { front: 0, rear: 1 },
   // No wings
   "vw-scirocco-gtx": { front: 0, rear: 0 },
+  // The engine cover's Gurney flap in its 4° setup clicks, 0–8° [spec setup.ini WING_2]; no front adjuster
+  "lamborghini-diablo-se30-jota": { front: 0, rear: 4 },
   // Their aero kits are switches, not clicks (the aero package picks them) [spec setup.ini WING_3, WING_4: 0 or 50]
   "chaparral-2d": { front: 0, rear: 0 },
   "chaparral-2d-67": { front: 0, rear: 0 },
@@ -315,8 +319,16 @@ export const WING_CLICK_DEG: Record<VehicleModelId, { front: number; rear: numbe
   "porsche-934-rsr": { front: 0, rear: 0 },
   // A fixed splitter; the rear wing in its 1° setup clicks [spec setup.ini WING_2]
   "copa-montana": { front: 0, rear: 1 },
+  // A fixed spoiler and splitter (setup.ini has no wing entry)
+  euronascar: { front: 0, rear: 0 },
+  // No wing
+  "legends-car": { front: 0, rear: 0 },
   // Its wings in the setup's own positions, front 0–100 in steps of 5, rear in steps of 10 [spec setup.ini WING_1/2]
   "f1-2007": { front: 5, rear: 10 },
+  // Its wings in their 1° setup steps, 0–30 [spec setup.ini WING_0/1]
+  "mclaren-mp4-13": { front: 1, rear: 1 },
+  // The front flap in 1° steps, the rear in 2° [spec setup.ini WING_0/1]
+  "fr35-2014": { front: 1, rear: 2 },
   // No wings
   cat04: { front: 0, rear: 0 },
   // No wings
@@ -338,6 +350,8 @@ export const FUEL_LOAD: Record<VehicleModelId, { defaultKg: number; minKg: numbe
   "bmw-m6-gt3": { defaultKg: 22, minKg: 4, maxKg: 89 },
   // 20 l of a 100 l tank [spec car.ini FUEL / MAX_FUEL]
   "mx5-gt4": { defaultKg: 15, minKg: 4, maxKg: 74 },
+  // 30 l of a 45 l tank [spec car.ini FUEL / MAX_FUEL]
+  "mx5-cup": { defaultKg: 22, minKg: 4, maxKg: 33 },
   // 30 l of a 110 l tank [spec car.ini FUEL / MAX_FUEL]
   "aston-vantage-gte": { defaultKg: 22, minKg: 4, maxKg: 81 },
   // 30 l of a 120 l tank [spec car.ini FUEL / MAX_FUEL]
@@ -371,6 +385,8 @@ export const FUEL_LOAD: Record<VehicleModelId, { defaultKg: number; minKg: numbe
   "bmw-m1-procar": { defaultKg: 22, minKg: 4, maxKg: 52 },
   // 30 l of a 55 l tank [spec car.ini FUEL / MAX_FUEL]
   "vw-scirocco-gtx": { defaultKg: 22, minKg: 4, maxKg: 41 },
+  // 30 l of a 100 l tank [spec car.ini FUEL / MAX_FUEL]
+  "lamborghini-diablo-se30-jota": { defaultKg: 22, minKg: 4, maxKg: 74 },
   // 30 l of a 160 l tank [spec car.ini FUEL / MAX_FUEL], filled as far as the garage's +80 kg goes (138 l)
   "chaparral-2d": { defaultKg: 22, minKg: 4, maxKg: 102 },
   "chaparral-2d-67": { defaultKg: 22, minKg: 4, maxKg: 102 },
@@ -378,8 +394,16 @@ export const FUEL_LOAD: Record<VehicleModelId, { defaultKg: number; minKg: numbe
   "porsche-934-rsr": { defaultKg: 22, minKg: 4, maxKg: 89 },
   // 20 l of an 88 l tank at 0.75 kg/l [spec car.ini FUEL / MAX_FUEL, FUEL_EXT KG_PER_LITER]
   "copa-montana": { defaultKg: 15, minKg: 4, maxKg: 66 },
+  // 30 l of a 100 l tank at 0.74 kg/l, down to the setup's 5 l [spec car.ini FUEL / MAX_FUEL, setup.ini FUEL]
+  euronascar: { defaultKg: 22, minKg: 4, maxKg: 74 },
+  // The whole 9 l tank at 0.75 kg/l [spec car.ini FUEL, MAX_FUEL]
+  "legends-car": { defaultKg: 7, minKg: 1, maxKg: 7 },
   // A 2007 race stint's start, as the LC25's [est]; 10 l to the 130 l tank at 0.74 kg/l [spec car.ini FUEL / MAX_FUEL]
   "f1-2007": { defaultKg: 35, minKg: 7, maxKg: 96 },
+  // 50 l of a 120 l tank at 0.74 kg/l [spec car.ini FUEL / MAX_FUEL]; the garage's 1 kg steps from 37 kg run from 1 kg
+  // to 88 kg, 0.8 kg short of a full tank
+  "mclaren-mp4-13": { defaultKg: 37, minKg: 1, maxKg: 88 },
+  "fr35-2014": { defaultKg: 22, minKg: 1, maxKg: 81 },
   // 5 l of an 8 l tank at 0.74 kg/l [spec car.ini FUEL / MAX_FUEL], down to 1 l; the garage's 1 kg steps from 3.7 kg
   // stop at 5.7 kg, 0.2 kg short of a full tank
   cat04: { defaultKg: 3.7, minKg: 0.7, maxKg: 5.7 },
@@ -433,6 +457,8 @@ export const STEER_RATIO_BASE: Record<VehicleModelId, number> = {
   // [spec car.ini STEER_RATIO]
   "mx5-gt4": 15.3,
   // [spec car.ini STEER_RATIO]
+  "mx5-cup": 15.5,
+  // [spec car.ini STEER_RATIO]
   "aston-vantage-gte": 15.5,
   // [spec car.ini STEER_RATIO]
   "porsche-911-rsr": 11.5,
@@ -459,12 +485,21 @@ export const STEER_RATIO_BASE: Record<VehicleModelId, number> = {
   "nissan-r32-jtcc": 12.4,
   "bmw-m1-procar": 16,
   "vw-scirocco-gtx": 14,
+  // [spec car.ini STEER_RATIO]
+  "lamborghini-diablo-se30-jota": 23.49,
   "chaparral-2d": 14.1,
   "chaparral-2d-67": 14.1,
   "porsche-934-rsr": 16.9,
   // [spec car.ini STEER_RATIO]
   "copa-montana": 14.4,
+  // [spec car.ini STEER_RATIO]
+  euronascar: 14,
+  // [spec car.ini STEER_RATIO]
+  "legends-car": 7.5,
   "f1-2007": 12,
+  // [spec car.ini STEER_RATIO]
+  "mclaren-mp4-13": 13.6,
+  "fr35-2014": 14.3,
   // [spec car.ini STEER_RATIO]
   cat04: 5.04,
   // 70° of rim lock for 29° at the wheels [spec car.ini STEER_LOCK, STEER_RATIO]
@@ -531,6 +566,8 @@ export interface GaragePreset {
   tcScale?: typeof TC_SCALE;
   /** The ABS scale `tuner.absLevel` is on (`ABS_SCALE`); absent: saved before it, converted on load (`loadGaragePresets`) */
   absScale?: typeof ABS_SCALE;
+  /** Saved while V4 drove the car: `tuner.brakeBiasPct` is read as V4's (`savedTuner`); absent: the game's own physics */
+  v4Bias?: true;
 }
 
 /** A setup the car comes with: its overrides on top of the car's baseline (the electronics and compound stay as set) */

@@ -801,6 +801,8 @@ export function createVenueNightLighting(
     mapSize?: number;
     /** "floodlit" (the default, as track data `nightLighting`): the night's key light is the venue's; "lamps": moonlit */
     mode?: CircuitNightMode;
+    /** A floodlit circuit's masts against the standard (circuit-night-lights.ts `keyScale`) */
+    keyScale?: number;
     /** Lamps of the circuit's own model (circuit-night-lights.ts): pools and glow points, no masts */
     modelLamps?: readonly ModelLamp[];
     /** Keep the map without the pools too, so real lights can take over from them (setLampPools; Ultra) */
@@ -814,6 +816,7 @@ export function createVenueNightLighting(
   const disposables: { dispose(): void }[] = [];
   const mode = opts.mode ?? "floodlit";
   const modelLamps = opts.modelLamps ?? [];
+  const look = { ...VENUE_NIGHT_LOOK, keyIntensity: VENUE_NIGHT_LOOK.keyIntensity * (opts.keyScale ?? 1) };
 
   // --- The venue map on the circuit's own materials ---------------------------
   const map = buildVenueMap(root, track, def, opts.mapSize ?? 2048, mode, modelLamps, opts.poolsSwitchable === true);
@@ -1045,7 +1048,7 @@ export function createVenueNightLighting(
     // A floodlit pool adds 0.34 of the key light at its middle (buildVenueMap), the key lighting flat ground at its
     // elevation; masts and lamps light in the key's colour
     const keyColor = new THREE.Color(VENUE_NIGHT_LOOK.keyColor);
-    const keyOnGround = VENUE_NIGHT_LOOK.keyIntensity * Math.sin(THREE.MathUtils.degToRad(VENUE_NIGHT_LOOK.keyElevationDeg));
+    const keyOnGround = look.keyIntensity * Math.sin(THREE.MathUtils.degToRad(look.keyElevationDeg));
     for (const [x, y, z, h, tx, tz] of def.lamps ?? []) {
       head.set(x, y + h, z);
       foot.set(x + tx * 9, y, z + tz * 9);
@@ -1095,7 +1098,7 @@ export function createVenueNightLighting(
 
   const api: VenueNightLighting = {
     group,
-    look: VENUE_NIGHT_LOOK,
+    look,
     mode,
     wetLamps,
     lampLights,

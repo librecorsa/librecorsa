@@ -26,6 +26,16 @@ export const TRACK_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
  * id, a mod package's circuit or one made up, starts no board
  */
 export const SHIPPED_CIRCUITS: ReadonlySet<string> = new Set((trackIndex as { id: string }[]).map((t) => t.id));
+/** Each shipped circuit's lap length (m), from the same index */
+const CIRCUIT_LENGTH_M: ReadonlyMap<string, number> = new Map(
+  (trackIndex as { id: string; lengthM?: number }[]).filter((t) => typeof t.lengthM === "number" && t.lengthM > 0).map((t) => [t.id, t.lengthM as number])
+);
+/**
+ * The least track distance a lap reaches, as a share of the circuit's length. Honest laps on every circuit, hill
+ * climbs included, reach 0.997-1.001 of it (771 board laps, 16 Dec 2026); a made-up lap round a small loop of its own
+ * does not. A longer loop is held by the average-speed cap instead (MAX_LAP_AVERAGE_KMH)
+ */
+const MIN_LAP_LENGTH_SHARE = 0.97;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -111,6 +121,15 @@ export function checkLap(raw: unknown): LapCheck {
   // distance match, and the car gains speed no faster than it can
   const problem = lapPlausibilityProblem(samples, { open: isPointToPointTrack(trackId), vehicle });
   if (problem) return bad(problem);
+  // ...and with the circuit: the lap runs its whole length (the speed and position checks above hold the path to it)
+  const lengthM = CIRCUIT_LENGTH_M.get(trackId);
+  if (lengthM !== undefined) {
+    let reachedM = 0;
+    for (let i = 0; i < count; i++) reachedM = Math.max(reachedM, samples[i * LAP_SAMPLE_STRIDE + 1]);
+    if (reachedM < MIN_LAP_LENGTH_SHARE * lengthM) {
+      return bad("The lap does not cover the circuit's length");
+    }
+  }
 
   // Optional car setup: strictly validated and clamped server-side.
   // Reject an explicit wrong-vehicle mismatch; drop unknown/future setup schemas cleanly so valid PBs are never refused.

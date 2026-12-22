@@ -85,7 +85,16 @@ import { BlueFlagJudge, blueFlagYieldTarget, type BlueFlagCar } from '@/lib/sim/
 import { VSC_MAX_SPEED_MS, VSC_PACE_SHARE, VscController, vscReferenceSpeedMs } from '@/lib/sim/vsc';
 import { ownPaceFor, ownSpeedAt, type OwnPace } from '@/lib/sim/own-pace';
 import { finalLapsAt, raceTimeLimitS, TIMED_RACE_MAX_LAPS, timedRaceLapEstimate } from '@/lib/sim/race-length';
-import { leadInLaps, raceFuelLaps, raceFuelNeedKg, type RaceFuelLap, type RaceFuelLoad } from '@/lib/sim/race-fuel';
+import {
+  leadInLaps,
+  raceFuelLaps,
+  raceFuelLapsPossible,
+  raceFuelNeedKg,
+  type RaceFuelLap,
+  type RaceFuelLoad,
+  type RaceFuelOff,
+  type RaceFuelState,
+} from '@/lib/sim/race-fuel';
 import type { PenaltyReason } from '@/lib/sim/penalty-ledger';
 import { aiQualifyingMs, qualifyingOrder, type QualifyingGridInput, type QualifyingResult } from '@/lib/sim/qualifying';
 import { aiTrackFor, gridIndex, sampleGrid, type AiTrack } from '@/lib/sim/ai/ai-track';
@@ -103,6 +112,7 @@ import { AMG_GT3_CONFIG } from '@/lib/sim/gt3/AmgGt3Config';
 import { LC_GT3_CONFIG } from '@/lib/sim/gt3/LcGt3Config';
 import { BMW_M6_GT3_CONFIG } from '@/lib/sim/gt3/BmwM6Gt3Config';
 import { MX5_GT4_CONFIG } from '@/lib/sim/gt3/Mx5Gt4Config';
+import { MX5_CUP_CONFIG } from '@/lib/sim/gt3/Mx5CupConfig';
 import { ASTON_VANTAGE_GTE_CONFIG } from '@/lib/sim/gt3/AstonVantageGteConfig';
 import { PORSCHE_911_RSR_CONFIG } from '@/lib/sim/gt3/Porsche911RsrConfig';
 import { FERRARI_488_GTE_CONFIG } from '@/lib/sim/gt3/Ferrari488GteConfig';
@@ -121,10 +131,15 @@ import { BMW_M1_PROCAR_CONFIG } from '@/lib/sim/classic/BmwM1ProcarConfig';
 import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG } from '@/lib/sim/classic/Chaparral2dConfig';
 import { PORSCHE_934_RSR_CONFIG } from '@/lib/sim/classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from '@/lib/sim/stock/CopaMontanaConfig';
+import { EURO_NASCAR_CONFIG } from '@/lib/sim/stock/EuroNascarConfig';
+import { LEGENDS_CAR_CONFIG } from '@/lib/sim/stock/LegendsCarConfig';
 import { F12007_CONFIG } from '@/lib/sim/f1-2007/F12007Config';
+import { MCLAREN_MP4_13_CONFIG } from '@/lib/sim/formula/McLarenMp413Config';
+import { FR35_CONFIG } from '@/lib/sim/formula/Fr35Config';
 import { CAT04_CONFIG } from '@/lib/sim/fs/Cat04Config';
 import { KA100_KART_CONFIG } from '@/lib/sim/kart/Ka100Config';
 import { VW_SCIROCCO_CONFIG } from '@/lib/sim/road/VwSciroccoConfig';
+import { DIABLO_SE30_JOTA_CONFIG } from '@/lib/sim/road/DiabloSe30JotaConfig';
 import { LC26_TUNED_CONFIG } from '@/lib/sim/f12026-car/Lc26Tune';
 import type { CarPhysicsConfig } from '@/lib/sim/f12026-car/F12026CarConfig';
 import { contactBoxOfConfig } from '@/lib/sim/f12026-car/body-outline';
@@ -1089,7 +1104,7 @@ export type FieldIncident =
     }
   | { kind: 'damage'; code: string; isPlayer: boolean; report: DamageReport; source: 'car' | 'wall' }
   | { kind: 'spin'; code: string; isPlayer: boolean; s: number }
-  | { kind: 'retired'; code: string; isPlayer: boolean; s: number };
+  | { kind: 'retired'; code: string; isPlayer: boolean; s: number; reason?: DnfReason };
 
 const _obbA: RigidBodyCollisionCar = {
   x: 0, y: 0, z: 0, fwdX: 0, fwdZ: 1, vx: 0, vz: 0, yawRateRadS: 0,
@@ -1167,6 +1182,7 @@ export function remoteContactMass(vehicle: VehicleModelId | undefined): [number,
   if (vehicle === 'amg-gt3') return [AMG_GT3_CONFIG.chassis.totalMassKg, AMG_GT3_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'bmw-m6-gt3') return [BMW_M6_GT3_CONFIG.chassis.totalMassKg, BMW_M6_GT3_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'mx5-gt4') return [MX5_GT4_CONFIG.chassis.totalMassKg, MX5_GT4_CONFIG.chassis.inertia.yaw];
+  if (vehicle === 'mx5-cup') return [MX5_CUP_CONFIG.chassis.totalMassKg, MX5_CUP_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'aston-vantage-gte') return [ASTON_VANTAGE_GTE_CONFIG.chassis.totalMassKg, ASTON_VANTAGE_GTE_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'porsche-911-rsr') return [PORSCHE_911_RSR_CONFIG.chassis.totalMassKg, PORSCHE_911_RSR_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'ferrari-488-gte') return [FERRARI_488_GTE_CONFIG.chassis.totalMassKg, FERRARI_488_GTE_CONFIG.chassis.inertia.yaw];
@@ -1183,11 +1199,16 @@ export function remoteContactMass(vehicle: VehicleModelId | undefined): [number,
   if (vehicle === 'nissan-r32-jtcc') return [NISSAN_R32_CONFIG.chassis.totalMassKg, NISSAN_R32_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'bmw-m1-procar') return [BMW_M1_PROCAR_CONFIG.chassis.totalMassKg, BMW_M1_PROCAR_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'vw-scirocco-gtx') return [VW_SCIROCCO_CONFIG.chassis.totalMassKg, VW_SCIROCCO_CONFIG.chassis.inertia.yaw];
+  if (vehicle === 'lamborghini-diablo-se30-jota') return [DIABLO_SE30_JOTA_CONFIG.chassis.totalMassKg, DIABLO_SE30_JOTA_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'chaparral-2d') return [CHAPARRAL_2D_CONFIG.chassis.totalMassKg, CHAPARRAL_2D_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'chaparral-2d-67') return [CHAPARRAL_2D_67_CONFIG.chassis.totalMassKg, CHAPARRAL_2D_67_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'porsche-934-rsr') return [PORSCHE_934_RSR_CONFIG.chassis.totalMassKg, PORSCHE_934_RSR_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'copa-montana') return [COPA_MONTANA_CONFIG.chassis.totalMassKg, COPA_MONTANA_CONFIG.chassis.inertia.yaw];
+  if (vehicle === 'euronascar') return [EURO_NASCAR_CONFIG.chassis.totalMassKg, EURO_NASCAR_CONFIG.chassis.inertia.yaw];
+  if (vehicle === 'legends-car') return [LEGENDS_CAR_CONFIG.chassis.totalMassKg, LEGENDS_CAR_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'f1-2007') return [F12007_CONFIG.chassis.totalMassKg, F12007_CONFIG.chassis.inertia.yaw];
+  if (vehicle === 'mclaren-mp4-13') return [MCLAREN_MP4_13_CONFIG.chassis.totalMassKg, MCLAREN_MP4_13_CONFIG.chassis.inertia.yaw];
+  if (vehicle === 'fr35-2014') return [FR35_CONFIG.chassis.totalMassKg, FR35_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'cat04') return [CAT04_CONFIG.chassis.totalMassKg, CAT04_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'ka100') return [KA100_KART_CONFIG.chassis.totalMassKg, KA100_KART_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'f12026-car') return [F12026_CAR_CONFIG.chassis.totalMassKg, F12026_CAR_CONFIG.chassis.inertia.yaw];
@@ -1203,6 +1224,7 @@ const MODEL_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
   'lc-gt3': LC_GT3_CONFIG,
   'bmw-m6-gt3': BMW_M6_GT3_CONFIG,
   'mx5-gt4': MX5_GT4_CONFIG,
+  'mx5-cup': MX5_CUP_CONFIG,
   'aston-vantage-gte': ASTON_VANTAGE_GTE_CONFIG,
   'porsche-911-rsr': PORSCHE_911_RSR_CONFIG,
   'ferrari-488-gte': FERRARI_488_GTE_CONFIG,
@@ -1219,12 +1241,17 @@ const MODEL_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
   'nissan-r32-jtcc': NISSAN_R32_CONFIG,
   'bmw-m1-procar': BMW_M1_PROCAR_CONFIG,
   'vw-scirocco-gtx': VW_SCIROCCO_CONFIG,
+  'lamborghini-diablo-se30-jota': DIABLO_SE30_JOTA_CONFIG,
   'chaparral-2d': CHAPARRAL_2D_CONFIG,
   'chaparral-2d-67': CHAPARRAL_2D_67_CONFIG,
   'porsche-934-rsr': PORSCHE_934_RSR_CONFIG,
   'copa-montana': COPA_MONTANA_CONFIG,
+  euronascar: EURO_NASCAR_CONFIG,
+  'legends-car': LEGENDS_CAR_CONFIG,
   lc25: LC25_CAR_CONFIG,
   'f1-2007': F12007_CONFIG,
+  'mclaren-mp4-13': MCLAREN_MP4_13_CONFIG,
+  'fr35-2014': FR35_CONFIG,
   cat04: CAT04_CONFIG,
   ka100: KA100_KART_CONFIG,
 };
@@ -1353,6 +1380,8 @@ export class AiOpponentField implements AiRace {
   private readonly fuelLaps = new Map<string, RaceFuelLap | null>();
   /** The player's load the last start put in (`fillRaceFuel`; null: the garage's, burning none), read by a worker's race for the page */
   playerRaceFuel: RaceFuelLoad | null = null;
+  /** What the last start made of Fuel use (`RaceStatus.raceFuel`); undefined: the rule is off */
+  private raceFuelState: RaceFuelState | undefined;
   /** Wet-to-dry 2-lap DRS re-enable lockout for rear-flap DRS races (2011–2025) */
   private readonly wetDrsLockout = new WetDrsLockout();
   /** The circuit's pit lane (null: none, and no stops) */
@@ -1772,22 +1801,40 @@ export class AiOpponentField implements AiRace {
    * The race rule Fuel use at the grid (race-fuel.ts): every car takes the fuel its own measured lap needs for the
    * race's laps (a timed race's, at that lap's pace), the run to the line from its grid spot and the reserve; the
    * player's moved by their garage's starting fuel. A car that cannot be measured, or one whose need is more than its
-   * tank holds (no fuel goes in during a race), leaves every car on its garage's fixed load
+   * tank holds (no fuel goes in during a race), leaves every car on its garage's fixed load, and the grid says why
+   * (`RaceStatus.raceFuel`)
    */
-  private fillRaceFuel(): void {
+  protected fillRaceFuel(): void {
     const L = this.track.totalLengthM;
     const minutes = this.timeLimitS === null ? undefined : this.raceMinutes;
     const loads: [SimulatorCar, RaceFuelLoad][] = [];
+    // The car that can go the fewest laps says how far the race could be
+    let off: RaceFuelOff | null = null;
     for (const car of this.cars) {
+      const vehicle = car.sim.vehicleId;
       const lap = this.raceFuelLapOf(car.sim);
-      if (!lap) return;
-      const needKg = raceFuelNeedKg(lap, raceFuelLaps(this.raceLaps, minutes, lap.lapS), leadInLaps(car.sim.sMeters, L));
-      if (needKg > lap.tankKg) return;
+      if (!lap) {
+        off = { reason: 'unmeasured', vehicle };
+        break;
+      }
+      const lead = leadInLaps(car.sim.sMeters, L);
+      const needKg = raceFuelNeedKg(lap, raceFuelLaps(this.raceLaps, minutes, lap.lapS), lead);
       loads.push([car.sim, { needKg, ownOffset: car.isPlayer }]);
+      if (needKg <= lap.tankKg) continue;
+      const lapsPossible = raceFuelLapsPossible(lap, lead);
+      if (off?.lapsPossible === undefined || lapsPossible < off.lapsPossible) off = { reason: 'tank', vehicle, needKg, tankKg: lap.tankKg, lapsPossible };
+    }
+    if (off) {
+      // (loads put in before a lap measured since: out again)
+      if (this.playerRaceFuel) for (const car of this.cars) car.sim.setRaceFuel?.(null);
+      this.playerRaceFuel = null;
+      this.raceFuelState = { on: false, ...off };
+      return;
     }
     for (const [sim, load] of loads) sim.setRaceFuel?.(load);
     const mine = loads.find(([, load]) => load.ownOffset);
     this.playerRaceFuel = mine ? { ...mine[1] } : null;
+    this.raceFuelState = { on: true };
   }
 
   /**
@@ -2459,6 +2506,7 @@ export class AiOpponentField implements AiRace {
     });
     // Fuel use: each car's load goes in on its grid spot (the placement above put the garage's back)
     this.playerRaceFuel = null;
+    this.raceFuelState = undefined;
     if (this.fuelUse) this.fillRaceFuel();
     // Push the starting weather sample to every car and fit AI rain tyres BEFORE building Lap 1 drive plans,
     // so wet starts never build their initial plan on dry slicks or launch with stale waterMm = 0
@@ -6267,6 +6315,7 @@ export class AiOpponentField implements AiRace {
       vsc: this.vsc.status(),
       giveBack: this.giveBackStatus(),
       damage: this.playerDamageStatus(),
+      raceFuel: this.raceFuelState,
     };
   }
 }

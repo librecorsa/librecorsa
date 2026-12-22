@@ -38,14 +38,19 @@ import { BMW_M1_PROCAR_CONFIG } from './classic/BmwM1ProcarConfig';
 import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG } from './classic/Chaparral2dConfig';
 import { PORSCHE_934_RSR_CONFIG } from './classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from './stock/CopaMontanaConfig';
+import { EURO_NASCAR_CONFIG } from './stock/EuroNascarConfig';
 import { F12007_CONFIG } from './f1-2007/F12007Config';
+import { MCLAREN_MP4_13_CONFIG } from './formula/McLarenMp413Config';
+import { FR35_CONFIG } from './formula/Fr35Config';
 import { KA100_KART_CONFIG } from './kart/Ka100Config';
 import { CAT04_CONFIG } from './fs/Cat04Config';
 import { f12007BodyUrl } from '@/lib/cars/f1-2007-skins';
 import { VW_SCIROCCO_CONFIG } from './road/VwSciroccoConfig';
+import { DIABLO_SE30_JOTA_CONFIG } from './road/DiabloSe30JotaConfig';
 import { AMG_GT3_CONFIG } from './gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from './gt3/BmwM6Gt3Config';
 import { MX5_GT4_CONFIG } from './gt3/Mx5Gt4Config';
+import { MX5_CUP_CONFIG } from './gt3/Mx5CupConfig';
 import { ASTON_VANTAGE_GTE_CONFIG } from './gt3/AstonVantageGteConfig';
 import { PORSCHE_911_RSR_CONFIG } from './gt3/Porsche911RsrConfig';
 import { FERRARI_488_GTE_CONFIG } from './gt3/Ferrari488GteConfig';
@@ -67,6 +72,8 @@ import type { EffectsGpu } from '@/lib/render/effects-gpu';
 import { disposeTree } from '@/lib/render/dispose-tree';
 import { LIVERIES, liveryForDriverCode, resolveLivery } from '@/lib/track-data';
 import { CarTelemetry, LiveryConfig, type VehicleModelId } from '@/types/f1';
+import { v4PhysicsRequested } from './v4-realism';
+import { v4BodyLength, v4RigConfig } from './v4-wheelbase';
 import type { SimulatorWheel as SimWheelState } from './simulator-car';
 import { applyNodePatch } from '@/lib/render/node-patches';
 import { GHOST_OPACITY, ghostFade } from './ghost-align';
@@ -1405,7 +1412,7 @@ export class SimVisualFxManager {
     const rig = pooled ?? buildOpponentRig(peer.vehicle, livery, skin, ghost);
     if (!ghost && !this.rigHeadlights.has(rig)) {
       const carId = peer.vehicle ? carForVehicle(peer.vehicle).id : 'lc26';
-      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true });
+      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true, bodyLength: opponentBodyLength(peer.vehicle) });
       hl.attach(rig.chassisGroup);
       this.rigHeadlights.set(rig, hl);
     }
@@ -1610,7 +1617,7 @@ export class SimVisualFxManager {
     const rig = buildOpponentRig(vehicle, livery, skin, ghost);
     if (!ghost) {
       const carId = vehicle ? carForVehicle(vehicle).id : 'lc26';
-      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true });
+      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true, bodyLength: opponentBodyLength(vehicle) });
       hl.attach(rig.chassisGroup);
       this.rigHeadlights.set(rig, hl);
     }
@@ -2038,6 +2045,7 @@ const PORTED_ONLY = {
   'amg-gt3': { url: '/cars/amg-gt3-evo/model/amg-gt3-evo.glb', config: AMG_GT3_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['amg-gt3'] },
   'bmw-m6-gt3': { url: '/cars/bmw-m6-gt3/model/bmw-m6-gt3.glb', config: BMW_M6_GT3_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['bmw-m6-gt3'] },
   'mx5-gt4': { url: '/cars/mx5-gt4/model/mx5-gt4.glb', config: MX5_GT4_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['mx5-gt4'] },
+  'mx5-cup': { url: '/cars/mx5-cup/model/mx5-cup.glb', config: MX5_CUP_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['mx5-cup'] },
   'aston-vantage-gte': { url: '/cars/aston-vantage-gte/model/aston-vantage-gte.glb', config: ASTON_VANTAGE_GTE_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['aston-vantage-gte'] },
   'porsche-911-rsr': { url: '/cars/porsche-911-rsr/model/porsche-911-rsr.glb', config: PORSCHE_911_RSR_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['porsche-911-rsr'] },
   'ferrari-488-gte': { url: '/cars/ferrari-488-gte/model/ferrari-488-gte.glb', config: FERRARI_488_GTE_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['ferrari-488-gte'] },
@@ -2072,6 +2080,11 @@ const PORTED_ONLY = {
     config: VW_SCIROCCO_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['vw-scirocco-gtx'],
   },
+  'lamborghini-diablo-se30-jota': {
+    url: '/cars/lamborghini-diablo-se30-jota/model/lamborghini-diablo-se30-jota.glb',
+    config: DIABLO_SE30_JOTA_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['lamborghini-diablo-se30-jota'],
+  },
   'chaparral-2d': {
     url: '/cars/chaparral-2d/model/chaparral-2d.glb',
     config: CHAPARRAL_2D_CONFIG,
@@ -2092,11 +2105,27 @@ const PORTED_ONLY = {
     config: COPA_MONTANA_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['copa-montana'],
   },
+  // The Chevrolet Camaro; the other bodies come with their liveries
+  euronascar: {
+    url: '/cars/euronascar/model/euronascar.glb',
+    config: EURO_NASCAR_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG.euronascar,
+  },
   // The Ferrari; each driver's livery brings their team's car (`opponentSkin`)
   'f1-2007': {
     url: f12007BodyUrl('ferrari'),
     config: F12007_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['f1-2007'],
+  },
+  'mclaren-mp4-13': {
+    url: '/cars/mclaren-mp4-13/model/mclaren-mp4-13.glb',
+    config: MCLAREN_MP4_13_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['mclaren-mp4-13'],
+  },
+  'fr35-2014': {
+    url: '/cars/fr35-2014/model/fr35-2014.glb',
+    config: FR35_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['fr35-2014'],
   },
   ka100: {
     url: '/cars/ka100/model/ka100.glb',
@@ -2122,6 +2151,14 @@ export function opponentGtTyreBrand(vehicle: VehicleModelId | undefined): GtTyre
   return def ? defaultGtTyreBrand(def.id, def.classId) : defaultGtTyreBrand(vehicle);
 }
 
+/** The page runs on V4 (`?sim=v4`), its other cars with it */
+const v4Page = () => typeof window !== 'undefined' && v4PhysicsRequested(window.location.search);
+
+/** How long an opponent is drawn, over its model: some cars run a longer wheelbase on V4 (v4-wheelbase.ts) */
+function opponentBodyLength(vehicle: VehicleModelId | undefined): number {
+  return isPortedKind(vehicle) && v4Page() ? v4BodyLength(vehicle, PORTED_ONLY[vehicle].config.chassis) : 1;
+}
+
 function buildOpponentRig(
   vehicle: VehicleModelId | undefined,
   livery: LiveryConfig,
@@ -2136,11 +2173,13 @@ function buildOpponentRig(
     rig = createF1Car2026(livery, 'medium', LC25_MODEL_URL, { opponent: true, chassis: LC25_CAR_CONFIG.chassis });
   } else {
     const own = PORTED_ONLY[kind];
+    const config = v4Page() ? v4RigConfig(kind, own.config) : own.config;
     rig = createPortedCarRig({
       url: own.url,
-      chassis: own.config.chassis,
+      chassis: config.chassis,
+      bodyLength: opponentBodyLength(vehicle),
       steerLockDeg: own.lockDeg / 2,
-      floor: staticFloorOf(own.config),
+      floor: staticFloorOf(config),
       gtSidewall: opponentGtTyreBrand(vehicle),
       opponent: true,
       // Its livery from the start: one that brings its own body loads that body, not the car's first

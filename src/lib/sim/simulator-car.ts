@@ -311,6 +311,8 @@ export interface SimulatorCar {
   /** Read or update the live in-race MFD tuner state */
   getLiveTunerState?(): LiveTunerState;
   setLiveTuner?(patch: LiveTunerPatch): void;
+  /** V4 drives the car, braking with this front share (0..1): the dials show it and start from it (v4-brake-bias.ts) */
+  useV4Brakes?(frontShare: number): void;
 
   /** Apply the car's damage (`car-damage.ts`): aero, per-wheel grip and toe, engine; null = undamaged */
   setDamageEffects?(effects: Readonly<import('./car-damage').CarDamageEffects> | null): void;

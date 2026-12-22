@@ -346,6 +346,8 @@ export type DnfReason =
   | "wall_impact"
   | "suspension"
   | "damage"
+  /** Stopped with an empty tank */
+  | "fuel"
   | "disconnected"
   | "time_limit"
   /** Online race control's call: disqualified or taken out of the race */
@@ -490,6 +492,8 @@ export interface RaceStatus {
   giveBack?: { code: string; double: boolean; remainingS: number; progress: number };
   /** The player's car damage (absent: none, or damage off) */
   damage?: PlayerDamageStatus;
+  /** Fuel use as this race runs it (race-fuel.ts): on, or why it is not though the setup asks for it. Absent: not asked for */
+  raceFuel?: import("@/lib/sim/race-fuel").RaceFuelState;
 }
 
 /** One race-control message for the HUD */
@@ -992,6 +996,16 @@ export interface TrackLimitsStatus {
 
 export type DiffPhase = "ENTRY" | "MID" | "EXIT";
 
+/** The car's own brake bias on V4, and whether the driver has dialled another */
+export interface V4BiasState {
+  /** V4's own bias in the mode the car is in (%, not rounded) */
+  ownPct: number;
+  /** The driver has dialled another bias than the car's own */
+  dialled: boolean;
+  /** The car's own bias on each physics, by which a setup saved on the other is read (`savedBias`) */
+  own: import("@/lib/sim/v4-brake-bias").OwnBias;
+}
+
 export interface LiveTunerState {
   /** Traction Control Stage 1: Slip threshold dial (0 = OFF, 1 = min intervention / max slip, 12 = max intervention / min slip) */
   tcLevel: number;
@@ -1009,6 +1023,8 @@ export interface LiveTunerState {
   absLevel: number;
   /** Front static brake balance (% front, e.g. 56.0 for F1, 61.0 for GT3) */
   brakeBiasPct: number;
+  /** Only while V4 drives the car: its own bias there (sim/v4-brake-bias.ts) */
+  v4Bias?: V4BiasState;
   /** Dynamic forward brake migration at full pedal (% ramp, 0.0..5.0) */
   brakeMigrationPct: number;
   /** 3-Phase Electronic Differential Entry coast lock (1..12) */
@@ -1081,14 +1097,20 @@ export type VehicleModelId =
   | "nissan-r32-jtcc"
   | "bmw-m1-procar"
   | "vw-scirocco-gtx"
+  | "lamborghini-diablo-se30-jota"
   | "chaparral-2d"
   | "chaparral-2d-67"
   | "porsche-934-rsr"
   | "copa-montana"
+  | "euronascar"
+  | "legends-car"
   | "f1-2007"
+  | "mclaren-mp4-13"
+  | "fr35-2014"
   | "cat04"
   | "bmw-m6-gt3"
   | "mx5-gt4"
+  | "mx5-cup"
   | "aston-vantage-gte"
   | "porsche-911-rsr"
   | "ferrari-488-gte"
@@ -1114,14 +1136,20 @@ const VEHICLE_MODEL_ID_SET: Record<VehicleModelId, true> = {
   "nissan-r32-jtcc": true,
   "bmw-m1-procar": true,
   "vw-scirocco-gtx": true,
+  "lamborghini-diablo-se30-jota": true,
   "chaparral-2d": true,
   "chaparral-2d-67": true,
   "porsche-934-rsr": true,
   "copa-montana": true,
+  euronascar: true,
+  "legends-car": true,
   "f1-2007": true,
+  "mclaren-mp4-13": true,
+  "fr35-2014": true,
   cat04: true,
   "bmw-m6-gt3": true,
   "mx5-gt4": true,
+  "mx5-cup": true,
   "aston-vantage-gte": true,
   "porsche-911-rsr": true,
   "ferrari-488-gte": true,

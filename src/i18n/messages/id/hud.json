@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Lewat tengah hari, 14.00} night {Malam, 21.30} other {Waktu tetap}}",
     "grip": "{grip, select, natural {Cengkeraman alami} other {Cengkeraman trek tetap}}"
   },
+  "raceFuel": {
+    "on": "Konsumsi bahan bakar aktif",
+    "offTank": "Tanpa konsumsi bahan bakar di balapan ini: butuh {need, number} kg, sedangkan tangki {car} memuat {tank, number} kg, cukup untuk {laps, plural, other {# lap}}.",
+    "offUnmeasured": "Tanpa konsumsi bahan bakar di balapan ini: konsumsi mobil ini belum diketahui."
+  },
   "seatPanel": {
     "dialog": "Kursi dan kamera, {car}",
     "title": "Kursi dan kamera",
@@ -721,6 +726,7 @@
       "wall_impact": "Tabrakan pembatas",
       "suspension": "Kerusakan suspensi",
       "damage": "Kerusakan fatal",
+      "fuel": "Bahan bakar habis",
       "disconnected": "Terputus",
       "time_limit": "Waktu habis",
       "race_control": "Pengawas balap"
@@ -1135,6 +1141,7 @@
       "causingCollisionWith": "Menyebabkan tabrakan dengan {driver}",
       "trackLimits": "Batas trek",
       "damage": "Kerusakan",
+      "outOfFuel": "Bahan bakar habis",
       "givePlaceBackTo": "Kembalikan posisi ke {driver}",
       "overtakingUnderVsc": "Menyalip saat VSC · {driver}",
       "overtakingUnderDoubleYellow": "Menyalip saat kuning ganda · {driver}",

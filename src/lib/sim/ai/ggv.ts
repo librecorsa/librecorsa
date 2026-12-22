@@ -70,6 +70,16 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     // 450° of rim lock on its 15.3:1 rack, on a 2.39 m wheelbase
     lockKappa: Math.tan((450 / 15.3) * (Math.PI / 180)) / 2.39,
   },
+  // Measured 2026-12-21 on the mod's own tyre tables: no downforce, so it corners at 1.08-1.14 g, 12-21 % under the GT4,
+  // and brakes at 1.23-1.45 g. It tops out near 223 km/h in fifth, so it slows at 65 m/s and above
+  'mx5-cup': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.069, 1.097, 1.121, 1.127, 1.13, 1.132, 1.131, 1.208],
+    brakeG: [1.214, 1.266, 1.297, 1.337, 1.38, 1.449, 1.522, 1.603],
+    accelG: [0.427, 0.369, 0.253, 0.147, 0.048, -0.037, -0.109, -0.429],
+    // 486° of rim lock on its 15.5:1 rack, on a 2.31 m wheelbase
+    lockKappa: Math.tan((486 / 15.5) * (Math.PI / 180)) / 2.31,
+  },
   // Measured 2026-12-11 on the soft slicks it starts on, on its balance of performance (gt-bop.ts: 12 % more grip than
   // the mod's tyres). Its braking on the AI's own ABS (autopilotAbs 3 on the car's switch positions): the tool's
   // semi-pro preset brakes on the driver's ladder for a car with no ABS of its own, which stops it at 1.11 g from 54 km/h
@@ -257,6 +267,14 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     accelG: [0.41, 0.29, 0.21, 0.11, 0.05, -0.28, -0.31, -0.34],
     lockKappa: Math.tan((450 / 14) * (Math.PI / 180)) / 2.41,
   },
+  // Measured 2026-12-21. Its front element loads the nose as the speed rises, so its cornering grows from 0.83 g to 0.97
+  'lamborghini-diablo-se30-jota': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [0.83, 0.83, 0.85, 0.89, 0.93, 0.96, 0.96, 0.97],
+    brakeG: [0.87, 0.98, 0.93, 0.86, 0.95, 1.0, 1.04, 1.07],
+    accelG: [0.8, 0.5, 0.51, 0.37, 0.31, 0.22, 0.17, 0.07],
+    lockKappa: Math.tan((576 / 23.49) * (Math.PI / 180)) / 2.695,
+  },
   // Measured 2026-11-18. The body lifts, so its grip falls with speed; first gear runs to ≈ 170 km/h, so the traction row
   // drops at 45 m/s where second takes over; past its ≈ 300 km/h top speed (83 m/s) it is the drag it can't beat
   'chaparral-2d': {
@@ -294,6 +312,24 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     accelG: [0.68, 0.49, 0.33, 0.21, 0.13, 0.02, -0.34, -0.41],
     lockKappa: Math.tan((230 / 14.4) * (Math.PI / 180)) / 2.669,
   },
+  // Measured 2026-12-21 on the slicks from their start temperature, with the H-pattern box on the AI's auto shifts: at
+  // 90 km/h full throttle in first reaches the 5800 rpm up-shift inside the half second, and the 0.2 s through neutral
+  // costs the traction there. Past its ≈ 240 km/h top speed (67 m/s) the traction is the drag it can't beat
+  euronascar: {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.12, 1.13, 1.18, 1.2, 1.22, 1.23, 1.28, 1.28],
+    brakeG: [1.05, 1.14, 1.17, 1.19, 1.22, 1.27, 1.32, 1.38],
+    accelG: [0.68, 0.19, 0.42, 0.3, 0.2, 0.13, -0.27, -0.33],
+    lockKappa: Math.tan((270 / 14) * (Math.PI / 180)) / 2.75,
+  },
+  // Measured 2026-12-22 on warm default tyres, no wing: past its ≈ 196 km/h top speed the last speeds are downhill
+  'legends-car': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.04, 1.1, 1.12, 1.13, 1.13, 1.13, 1.22, 1.26],
+    brakeG: [0.99, 1.09, 1.16, 1.2, 1.28, 1.38, 1.49, 1.6],
+    accelG: [0.66, 0.42, 0.28, 0.13, 0.0, -0.36, -0.6, -0.73],
+    lockKappa: Math.tan((315 / 7.5) * (Math.PI / 180)) / 1.853,
+  },
   // Measured 2026-11-27 on warm default supersofts, 35 kg of fuel, wings 45 / 60: past its ≈ 299 km/h top speed (83 m/s) the 85 m/s
   // column is the drag it can't beat
   'f1-2007': {
@@ -302,6 +338,24 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     brakeG: [2.0, 2.13, 2.4, 2.76, 3.21, 3.72, 4.08, 4.27],
     accelG: [1.2, 1.28, 1.26, 1.02, 0.74, 0.49, 0.24, -0.01],
     lockKappa: Math.tan((225 / 12) * (Math.PI / 180)) / 3.131,
+  },
+  // Measured 2026-12-21 with `scripts/ai/measure-ggv.ts --car mclaren-mp4-13` on warm default Softs, 37 kg of fuel,
+  // wings 18 / 18. Second tops out at 182 km/h, so the 162 km/h traction cell changes up inside its window
+  'mclaren-mp4-13': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.6, 1.81, 2.07, 2.38, 2.78, 3.28, 3.83, 4.3],
+    brakeG: [1.56, 1.72, 1.91, 2.18, 2.45, 2.95, 3.7, 4.03],
+    accelG: [1.13, 1.07, 1.16, 1.0, 0.72, 0.59, 0.35, 0.1],
+    lockKappa: Math.tan((200 / 13.6) * (Math.PI / 180)) / 2.985,
+  },
+  // Measured 2026-12-22 with `scripts/ai/measure-ggv.ts --car fr35-2014` on warm tyres, the garage's 22 kg of fuel, the
+  // medium-downforce wings, semi-pro aids. Past its ≈ 297 km/h top speed the traction is the drag it can't beat
+  'fr35-2014': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.55, 1.77, 2.06, 2.42, 2.76, 3.17, 3.56, 3.61],
+    brakeG: [1.46, 1.7, 1.82, 2.2, 2.55, 2.94, 3.46, 3.64],
+    accelG: [1.08, 0.92, 0.88, 0.7, 0.54, 0.32, 0.11, -0.23],
+    lockKappa: Math.tan((270 / 14.3) * (Math.PI / 180)) / 3.125,
   },
   // Measured 2026-12-02 with `scripts/ai/measure-ggv.ts --car ka100` (warm tyres, 3 l of fuel, semi-pro aids: a light
   // ABS on the rear brake). It tops out near 99 km/h, so its columns stop at 26 m/s

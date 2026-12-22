@@ -62,8 +62,8 @@ check("factoryProAids matches presetAidLevels(v, 'pro') and sim startup dials fo
 });
 
 check("factory TC and ABS classification matches real-car regulations", () => {
-  const withTc = new Set<VehicleModelId>(["amg-gt3", "bmw-m6-gt3", "lc-gt3", "mx5-gt4", "aston-vantage-gte", "porsche-911-rsr", "ferrari-488-gte", "nissan-gtr-gt1", "lc-lmdh", "mtr-496r", "ligier-jsp4", "audi-r8-hit", "oreca-07", "vanwall-680", "f1-2007"]);
-  const withAbs = new Set<VehicleModelId>(["amg-gt3", "bmw-m6-gt3", "lc-gt3", "mx5-gt4", "audi-r8-hit", "liana", "nissan-r33-jgtc"]);
+  const withTc = new Set<VehicleModelId>(["amg-gt3", "bmw-m6-gt3", "lc-gt3", "mx5-gt4", "aston-vantage-gte", "porsche-911-rsr", "ferrari-488-gte", "nissan-gtr-gt1", "lc-lmdh", "mtr-496r", "ligier-jsp4", "audi-r8-hit", "oreca-07", "vanwall-680", "f1-2007", "lamborghini-diablo-se30-jota"]);
+  const withAbs = new Set<VehicleModelId>(["amg-gt3", "bmw-m6-gt3", "lc-gt3", "mx5-gt4", "mx5-cup", "audi-r8-hit", "liana", "nissan-r33-jgtc"]);
   for (const id of VEHICLE_MODEL_IDS) {
     const f = factoryProAids(id);
     assert.equal(f.tc, withTc.has(id), `${id}: factory TC should be ${withTc.has(id)}`);
@@ -73,22 +73,22 @@ check("factory TC and ABS classification matches real-car regulations", () => {
 
 console.log("\n== clampAidsForPreset");
 check("locks non-factory TC and ABS to 0 on pro while keeping factory aids adjustable", () => {
-  for (const id of ["lc26", "lc25", "f12026-car", "zonda-c12r", "bmw-m1-procar", "porsche-934-rsr", "vw-scirocco-gtx", "ka100", "copa-montana", "cat04"] as const) {
+  for (const id of ["lc26", "lc25", "f12026-car", "zonda-c12r", "bmw-m1-procar", "porsche-934-rsr", "vw-scirocco-gtx", "ka100", "copa-montana", "euronascar", "cat04", "mclaren-mp4-13", "fr35-2014", "legends-car"] as const) {
     const c = clampAidsForPreset(id, "pro", { tcLevel: 8, absLevel: 9, brakeBiasPct: 55.5 });
     assert.equal(c.tcLevel, 0, `${id}: pro locks TC to 0`);
     assert.equal(c.absLevel, 0, `${id}: pro locks ABS to 0`);
     assert.equal(c.brakeBiasPct, 55.5, `${id}: non-aid dials preserved`);
   }
 
-  // Factory TC only (LMDh, 496R, JS P4, Oreca 07, Vanwall 680, 911 RSR, 488 GTE, GT-R GT1, F1 2007): TC adjustable, ABS locked to 0
-  for (const id of ["lc-lmdh", "mtr-496r", "ligier-jsp4", "oreca-07", "vanwall-680", "porsche-911-rsr", "ferrari-488-gte", "nissan-gtr-gt1", "f1-2007"] as const) {
+  // Factory TC only (LMDh, 496R, JS P4, Oreca 07, Vanwall 680, 911 RSR, 488 GTE, GT-R GT1, F1 2007, Diablo SE30 Jota): TC adjustable, ABS locked to 0
+  for (const id of ["lc-lmdh", "mtr-496r", "ligier-jsp4", "oreca-07", "vanwall-680", "porsche-911-rsr", "ferrari-488-gte", "nissan-gtr-gt1", "f1-2007", "lamborghini-diablo-se30-jota"] as const) {
     const c = clampAidsForPreset(id, "pro", { tcLevel: 7, absLevel: 6 });
     assert.equal(c.tcLevel, 7, `${id}: pro keeps factory TC adjustable`);
     assert.equal(c.absLevel, 0, `${id}: pro locks ABS to 0`);
   }
 
-  // Factory ABS only (Liana, R33 JGTC): ABS adjustable, TC locked to 0
-  for (const id of ["liana", "nissan-r33-jgtc"] as const) {
+  // Factory ABS only (Liana, R33 JGTC, MX-5 Cup): ABS adjustable, TC locked to 0
+  for (const id of ["liana", "nissan-r33-jgtc", "mx5-cup"] as const) {
     const c = clampAidsForPreset(id, "pro", { tcLevel: 7, absLevel: 5 });
     assert.equal(c.tcLevel, 0, `${id}: pro locks TC to 0`);
     assert.equal(c.absLevel, 5, `${id}: pro keeps factory ABS adjustable`);

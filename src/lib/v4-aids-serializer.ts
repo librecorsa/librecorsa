@@ -22,6 +22,7 @@ import { anyCarById, type CarId } from "./cars/car-registry";
 import { isVehicleModelId, VEHICLE_MODELS } from "./cars/vehicle-models";
 import { DEFAULT_CHASSIS_SETUP, FUEL_LOAD, STEER_RATIO_BASE, WING_CLICK_DEG, type ChassisSetup } from "./sim/car-setup";
 import { lowestFuelSetup } from "./sim/time-trial";
+import { V4_BRAKE_FRONT_SHARE } from "./sim/v4-brake-bias";
 import { F12026_ELECTRONICS, type CarSimProfile } from "./sim/f12026-car/F12026CarSim";
 import { steeringAssistSettings, type SteeringAssistSettings } from "./sim/steering-assist";
 import { carConfigToJson } from "./sim/transport/vehicle-codes";
@@ -159,6 +160,11 @@ export function serializeCarConfigEnvelopeJson(vehicle: VehicleModelId): string 
   return `{\n"config": ${carConfigToJson(config)},\n"garage": ${JSON.stringify(garageTables(vehicle))},\n"carId": ${JSON.stringify(vehicle)}\n}`;
 }
 
+/** The front axle's share of the brakes V4 gives a model's car (0..1): V4's own, else the config's it is sent with */
+export function v4BrakeFrontShare(vehicle: VehicleModelId): number {
+  return V4_BRAKE_FRONT_SHARE[vehicle] ?? simProfile(vehicle).config.brakes.front_bias;
+}
+
 /** The driver-aids object (`serializeDriverAidsJson` is its JSON) */
 export function driverAids(
   id: CarId | VehicleModelId,
@@ -216,15 +222,20 @@ const V4_ERS_MODES: ReadonlySet<string> = new Set(["PSH", "RAC", "BAL", "LIC", "
  * and ABS levels, and the differential's entry, mid-corner and exit dials on a car with them in the cockpit, as the TS
  * car holds them after its own clamps and the preset's bans. Every field finite; the ERS mode only when the car has modes
  * and it is one V4 knows, the bias only when the car has one, the differential only when it is in the cockpit (V4 keeps
- * the garage's on any other car)
+ * the garage's on any other car).
+ *
+ * A bias the driver hasn't dialled (`LiveTunerState.v4Bias`) is V4's own, so none is sent and the car brakes exactly as an
+ * AI's. V4 keeps the last one it was sent, through a change of car too, so once one was (`biasSent`) its own goes as well
  */
-export function serializeLiveControlsJson(st: LiveTunerState): string {
+export function serializeLiveControlsJson(st: LiveTunerState, biasSent = false): string {
   const o: Record<string, number | string> = {};
   const num = (k: string, x: number | undefined): void => {
     if (typeof x === "number" && Number.isFinite(x)) o[k] = x;
   };
   // (none on a car braking its rear axle alone: it has no bias dial, and shows 0)
-  if (st.brakeBiasPct > 0) num("brakeBiasPct", st.brakeBiasPct);
+  const own = st.v4Bias;
+  const bias = !own || own.dialled ? st.brakeBiasPct : biasSent ? own.ownPct : 0;
+  if (bias > 0) num("brakeBiasPct", bias);
   num("engineMap", st.engineMap);
   if (st.hasErs && V4_ERS_MODES.has(st.ersMode)) o.ersMode = st.ersMode;
   num("tcLevel", st.tcLevel);

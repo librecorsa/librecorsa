@@ -29,7 +29,7 @@ import {
   type GaragePreset,
   type GarageTuner,
 } from "./car-setup";
-import { clampChassisToCarSheet, clampTunerToCarSheet } from "./setup-sheet";
+import { clampChassisToCarSheet, clampTunerToCarSheet, savedTuner } from "./setup-sheet";
 import { ABS_SCALE, absLevelOnScale } from "./abs-levels";
 import { TC_SCALE, tcLevelOnScale } from "./tc-levels";
 import { clampAidsForPreset } from "./effective-assists";
@@ -93,6 +93,8 @@ export interface SharedCarSetup {
    * levels were put on one scale, has the car's old switch position, which a parse converts (`absLevelOnScale`)
    */
   absScale?: typeof ABS_SCALE;
+  /** Built while V4 drove the car: `tuner.brakeBiasPct` is read as V4's (`savedTuner`); absent: the game's own physics */
+  v4Bias?: true;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -137,6 +139,8 @@ export function buildSharedSetup(input: {
   compound?: TireCompound;
   aero?: AeroSetupPreset;
   tuner?: Partial<GarageTuner>;
+  /** V4 drives the car the setup is taken from */
+  onV4?: boolean;
 }): SharedCarSetup {
   const clamped = clampChassisForShare(input.vehicle, input.chassis ?? {});
   const diff: Partial<ChassisSetup> = {};
@@ -144,7 +148,7 @@ export function buildSharedSetup(input: {
     if (clamped[k] !== DEFAULT_CHASSIS_SETUP[k]) diff[k] = clamped[k];
   }
   const cleanName = typeof input.name === "string" ? input.name.trim().slice(0, MAX_SETUP_NAME_LEN) : "";
-  const clampedTuner = input.tuner ? clampTunerToCarSheet(input.vehicle, input.tuner) : undefined;
+  const clampedTuner = input.tuner ? clampTunerToCarSheet(input.vehicle, input.tuner, input.onV4) : undefined;
   const raw: SharedCarSetup = {
     v: 1,
     vehicle: input.vehicle,
@@ -156,6 +160,7 @@ export function buildSharedSetup(input: {
     ...(clampedTuner && Object.keys(clampedTuner).length > 0 ? { tuner: clampedTuner } : {}),
     tcScale: TC_SCALE,
     absScale: ABS_SCALE,
+    ...(input.onV4 ? { v4Bias: true } : {}),
   };
   return parseSharedSetup(raw) ?? { v: 1, vehicle: input.vehicle };
 }
@@ -239,10 +244,11 @@ export function parseSharedSetup(raw: unknown): SharedCarSetup | null {
     // A TC or ABS level from before the one scale: the level nearest its old slip target on the car it was set on
     if (rawTuner.tcLevel !== undefined) rawTuner.tcLevel = tcLevelOnScale(folded, rawTuner.tcLevel, raw.tcScale);
     if (rawTuner.absLevel !== undefined) rawTuner.absLevel = absLevelOnScale(folded, rawTuner.absLevel, raw.absScale);
-    const clampedTuner = clampTunerToCarSheet(folded, rawTuner);
+    const clampedTuner = clampTunerToCarSheet(folded, rawTuner, raw.v4Bias === true);
     if (Object.keys(clampedTuner).length > 0) out.tuner = clampedTuner;
     if (clampedTuner.tcLevel !== undefined) out.tcScale = TC_SCALE;
     if (clampedTuner.absLevel !== undefined) out.absScale = ABS_SCALE;
+    if (raw.v4Bias === true && clampedTuner.brakeBiasPct !== undefined) out.v4Bias = true;
   }
 
   // Enforce strict payload size cap so shared setups never bloat lap uploads or storage
@@ -324,6 +330,7 @@ export function resolveSetupForCar(
   currentTuner: GarageTuner,
   preserveFuelDeltaKg?: number,
   assistPreset?: AssistPreset,
+  onV4 = false,
 ): {
   chassis: ChassisSetup;
   tyre: TyreSetup;
@@ -353,7 +360,8 @@ export function resolveSetupForCar(
   const sharedTuner = shared.tuner ? { ...shared.tuner } : undefined;
   if (sharedTuner?.tcLevel !== undefined) sharedTuner.tcLevel = tcLevelOnScale(shared.vehicle, sharedTuner.tcLevel, shared.tcScale);
   if (sharedTuner?.absLevel !== undefined) sharedTuner.absLevel = absLevelOnScale(shared.vehicle, sharedTuner.absLevel, shared.absScale);
-  const sheetTuner: GarageTuner = clampTunerToCarSheet(targetVehicle, { ...currentTuner, ...(sharedTuner ?? {}) });
+  const ownTuner = sharedTuner ? savedTuner(shared.vehicle, sharedTuner, shared.v4Bias === true, onV4) : {};
+  const sheetTuner: GarageTuner = clampTunerToCarSheet(targetVehicle, { ...currentTuner, ...ownTuner }, onV4);
   const tuner: GarageTuner = assistPreset ? clampAidsForPreset(targetVehicle, assistPreset, sheetTuner) : sheetTuner;
   return {
     chassis,
@@ -375,17 +383,19 @@ export function presetToSharedSetup(preset: GaragePreset): SharedCarSetup {
     compound: preset.compound,
     aero: preset.aero,
     tuner: preset.tuner,
+    onV4: preset.v4Bias,
   });
 }
 
-/** Short human-readable summary of a shared setup for previews & toasts */
-export function summarizeSharedSetup(setup: SharedCarSetup): string {
+/** Short human-readable summary of a shared setup for previews & toasts, as it loads (`onV4`: with V4 driving) */
+export function summarizeSharedSetup(setup: SharedCarSetup, onV4 = false): string {
   const parts: string[] = [];
   if (setup.aero) parts.push(t(AERO_LABELS[setup.aero]));
   if (setup.compound) parts.push(t(COMPOUND_LABELS[setup.compound]));
   const chassisCount = setup.chassis ? Object.keys(setup.chassis).length : 0;
   if (chassisCount > 0) parts.push(t("game.setupShare.chassisChanges", { count: chassisCount }));
-  if (setup.tuner?.brakeBiasPct !== undefined) parts.push(t("game.setupShare.brakeBias", { bias: setup.tuner.brakeBiasPct.toFixed(1) }));
+  const bias = setup.tuner && savedTuner(setup.vehicle, setup.tuner, setup.v4Bias === true, onV4).brakeBiasPct;
+  if (bias !== undefined) parts.push(t("game.setupShare.brakeBias", { bias: bias.toFixed(1) }));
   if (parts.length === 0) parts.push(t("game.setupShare.baseline"));
   return parts.join(" · ");
 }

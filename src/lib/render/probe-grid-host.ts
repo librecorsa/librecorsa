@@ -61,8 +61,10 @@ export class ProbeGrid {
   private fade = 0;
   private enabled = true;
 
-  constructor(lines: readonly CorridorLine[]) {
+  /** `canyon`: the streets of a city (probe-grid.ts) */
+  constructor(lines: readonly CorridorLine[], canyon = false) {
     this.layout = planProbeGrid(lines);
+    if (canyon) this.layout.canyon = true;
     this.data = openGridData(this.layout);
     const { minX, minZ, cellM, nx, nz } = this.layout;
     this.uniforms = {
@@ -95,7 +97,8 @@ export class ProbeGrid {
       if (!obj.visible) continue;
       const mesh = obj as THREE.Mesh;
       // Not the objects drifting high over the circuit (drifting-objects.ts), nor shadow-only stand-ins
-      if (mesh.isMesh && !mesh.geometry.getAttribute("_drift") && mesh.layers.test(DEFAULT_LAYERS)) meshes.push(mesh);
+      // (a city's merged buildings are one of those, and are the cover its streets have)
+      if (mesh.isMesh && !mesh.geometry.getAttribute("_drift") && (mesh.userData.skyCover === true || mesh.layers.test(DEFAULT_LAYERS))) meshes.push(mesh);
       for (let i = obj.children.length - 1; i >= 0; i--) stack.push(obj.children[i]);
       if ((++walked & 255) === 0 && due()) {
         yield;

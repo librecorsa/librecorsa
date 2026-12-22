@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Đầu giờ chiều, 14:00} night {Ban đêm, 21:30} other {Cố định thời gian}}",
     "grip": "{grip, select, natural {Độ bám tự nhiên} other {Độ bám mặt đường cố định}}"
   },
+  "raceFuel": {
+    "on": "Đang bật tiêu hao nhiên liệu",
+    "offTank": "Cuộc đua này không tiêu hao nhiên liệu: cần {need, number} kg, còn bình của {car} chứa {tank, number} kg, đủ cho {laps, plural, other {# vòng}}.",
+    "offUnmeasured": "Cuộc đua này không tiêu hao nhiên liệu: chưa biết xe này tiêu hao bao nhiêu."
+  },
   "seatPanel": {
     "dialog": "Ghế ngồi và camera, {car}",
     "title": "Ghế ngồi và camera",
@@ -721,6 +726,7 @@
       "wall_impact": "Va vào rào chắn",
       "suspension": "Hỏng hệ thống treo",
       "damage": "Hư hại nghiêm trọng",
+      "fuel": "Hết nhiên liệu",
       "disconnected": "Mất kết nối",
       "time_limit": "Hết thời gian",
       "race_control": "Ban điều hành"
@@ -1135,6 +1141,7 @@
       "causingCollisionWith": "Gây va chạm với {driver}",
       "trackLimits": "Giới hạn đường đua",
       "damage": "Hư hại",
+      "outOfFuel": "Hết nhiên liệu",
       "givePlaceBackTo": "Trả lại vị trí cho {driver}",
       "overtakingUnderVsc": "Vượt dưới VSC · {driver}",
       "overtakingUnderDoubleYellow": "Vượt dưới cờ vàng kép · {driver}",

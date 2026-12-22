@@ -44,8 +44,13 @@ func TestHashPackageVector(t *testing.T) {
 	}
 }
 
+// settled waits for the hashing the server starts by itself to finish, so a test that then changes the package's files
+// doesn't race a hash read from them before or after the change
+func settled(s *server) { s.mods.wg.Wait() }
+
 func TestModsIndexVector(t *testing.T) {
 	s, base := fixture(t)
+	settled(s)
 	// Junk an archiver or file manager leaves is not part of the package
 	writeFiles(t, filepath.Join(base, "mods", "acme.ring"), map[string]string{
 		".DS_Store":           "finder",
@@ -90,6 +95,7 @@ func TestModsInvalidFoldersIgnored(t *testing.T) {
 
 func TestModsHashCache(t *testing.T) {
 	s, base := fixture(t)
+	settled(s)
 	track := filepath.Join(base, "mods", "acme.ring", "ring", "track.glb")
 	info, err := os.Stat(track)
 	if err != nil {

@@ -29,6 +29,7 @@ const OVER_WHEEL: Readonly<Record<CarId, OverWheelView>> = {
   "bmw-m6-gt3": { fromEye: [0, 0, 0.62], pitchDeg: -5, fovDeg: 58 },
   // Past its wheel, under the windscreen's top edge [est, checked in the car]
   "mx5-gt4": { fromEye: [0, 0.02, 0.7], pitchDeg: -4, fovDeg: 58 },
+  "mx5-cup": { fromEye: [0, 0.02, 0.7], pitchDeg: -4, fovDeg: 58 },
   // Past its wheel (whose rim reaches 0.58 m ahead of the eye), 13 cm under the roof's front edge; the dash top 14 cm
   // below the lens takes about a third of the picture
   "aston-vantage-gte": { fromEye: [0, 0.02, 0.62], pitchDeg: -4, fovDeg: 58 },
@@ -68,6 +69,8 @@ const OVER_WHEEL: Readonly<Record<CarId, OverWheelView>> = {
   // Its wheel hub 0.63 m ahead of the eye: the reach of a mid-engined car
   "bmw-m1-procar": { fromEye: [0, -0.04, 0.72], pitchDeg: -4, fovDeg: 58 },
   "vw-scirocco-gtx": { fromEye: [0, -0.02, 0.6], pitchDeg: -5, fovDeg: 58 },
+  // Past its wheel, whose rim reaches 0.55 m ahead of the eye and whose top is 8 cm below it [est, to check in the car]
+  "lamborghini-diablo-se30-jota": { fromEye: [0, -0.03, 0.62], pitchDeg: -4, fovDeg: 58 },
   // Their wheel hub 0.48 m ahead of the eye, the gauges just beyond
   "chaparral-2d": { fromEye: [0, -0.04, 0.58], pitchDeg: -4, fovDeg: 58 },
   "chaparral-2d-67": { fromEye: [0, -0.04, 0.58], pitchDeg: -4, fovDeg: 58 },
@@ -75,8 +78,16 @@ const OVER_WHEEL: Readonly<Record<CarId, OverWheelView>> = {
   "porsche-934-rsr": { fromEye: [0, -0.03, 0.62], pitchDeg: -4, fovDeg: 58 },
   // Its wheel's rim reaches 0.72 m ahead of the eye, the windscreen's top edge 0.92 m: the lens just past the rim
   "copa-montana": { fromEye: [0, 0, 0.76], pitchDeg: -4, fovDeg: 58 },
+  // Its wheel's rim reaches 0.47 m ahead of the eye: the lens just past it
+  euronascar: { fromEye: [0, -0.02, 0.52], pitchDeg: -4, fovDeg: 58 },
+  // A shift light stands at the windscreen's foot, ahead of the wheel's rim: the lens over it, at the glass
+  "legends-car": { fromEye: [0, 0.04, 0.68], pitchDeg: -5, fovDeg: 58 },
   // As the other F1 cars' [est]
   "f1-2007": { fromEye: [0, -0.03, 0.18], pitchDeg: -14, fovDeg: 58 },
+  // As the other F1 cars' [est]
+  "mclaren-mp4-13": { fromEye: [0, -0.03, 0.18], pitchDeg: -14, fovDeg: 58 },
+  // 3 cm higher than theirs, or its cowl hides the road ahead [checked on fr35-2014.glb]
+  "fr35-2014": { fromEye: [0, 0, 0.18], pitchDeg: -14, fovDeg: 58 },
   // Just past a kart's wheel, which sits low and about 0.45 m ahead of the upright driver's eye, over the nose [est:
   // to be placed on the body once it is in]
   ka100: { fromEye: [0, -0.1, 0.55], pitchDeg: -8, fovDeg: 58 },
@@ -106,6 +117,7 @@ const COCKPIT_FORWARD_M: Readonly<Partial<Record<CarId, number>>> = {
   "bmw-m4-gt3": 0.1,
   "bmw-m6-gt3": 0.1,
   "mx5-gt4": 0.08,
+  "mx5-cup": 0.08,
   "mtr-496r": 0.06,
   "zonda-c12r": 0.1,
   "ligier-jsp4": 0.09,
@@ -113,10 +125,14 @@ const COCKPIT_FORWARD_M: Readonly<Partial<Record<CarId, number>>> = {
   "nissan-r32-jtcc": 0.03,
   "bmw-m1-procar": 0.1,
   "vw-scirocco-gtx": 0.03,
+  // Its wheel's nearest point 0.51 m from the eye
+  "lamborghini-diablo-se30-jota": 0.1,
   "chaparral-2d": 0.1,
   "chaparral-2d-67": 0.1,
   "porsche-934-rsr": 0.1,
   "copa-montana": 0.1,
+  euronascar: 0.1,
+  "legends-car": 0.1,
 };
 
 /** How far ahead of the driver's eye a car's cockpit view sits off a headset (m) */
@@ -135,13 +151,18 @@ export class OnboardViews {
   private readonly seat: Lc26CameraAnchor = { pos: new THREE.Vector3(), pitchRad: 0, fovDeg: 58 };
   private readonly nudged: Lc26CameraAnchor = { pos: new THREE.Vector3(), pitchRad: 0, fovDeg: 58 };
 
-  /** `inVr`: in a headset the cockpit view stays at the driver's eye, where the player's own head is the head */
+  /**
+   * `inVr`: in a headset the cockpit view stays at the driver's eye, where the player's own head is the head.
+   * `bodyLength`: the car as drawn over its model (V4's longer cars, sim/v4-wheelbase.ts), whose wheel and dash are as
+   * much further from the eye
+   */
   resolve(
     anchors: Lc26ModelInstance["cameraAnchors"] | null,
     mode: CameraMode,
     car: CarId,
     nudges: CameraNudges | undefined,
-    inVr = false
+    inVr = false,
+    bodyLength = 1
   ): Lc26CameraAnchor | null {
     const view = CAMERA_MODES[mode];
     if (!anchors || !view.anchor) return null;
@@ -151,14 +172,14 @@ export class OnboardViews {
       const spec = OVER_WHEEL[car] ?? FALLBACK;
       base = this.overWheel;
       const eye = anchors.cockpit.pos;
-      base.pos.set(eye.x + spec.fromEye[0], eye.y + spec.fromEye[1], eye.z + spec.fromEye[2]);
+      base.pos.set(eye.x + spec.fromEye[0], eye.y + spec.fromEye[1], eye.z + spec.fromEye[2] * bodyLength);
       base.pitchRad = spec.pitchDeg * THREE.MathUtils.DEG2RAD;
       base.fovDeg = spec.fovDeg;
     } else if (view.anchor === "cockpit" && !inVr && cockpitForwardM(car) !== 0) {
       // Ahead of the eye, closer to the wheel and the dash
       const eye = anchors.cockpit;
       base = this.seat;
-      base.pos.set(eye.pos.x, eye.pos.y, eye.pos.z + cockpitForwardM(car));
+      base.pos.set(eye.pos.x, eye.pos.y, eye.pos.z + cockpitForwardM(car) * bodyLength);
       base.pitchRad = eye.pitchRad;
       base.fovDeg = eye.fovDeg;
     } else {

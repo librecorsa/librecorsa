@@ -490,6 +490,12 @@ export interface PortedProjectionProfile {
   readonly splitterMinZ: number;
   /** Flip interpolated normals on back-facing fragments (`!gl_FrontFacing`) for double-sided GLBs with inverted faces */
   readonly flipBackfacing?: boolean;
+  /**
+   * Atlas pixels no surface of the model reads, where a livery that asks for it (`CarSkin.wingPanel`) draws its rear wing's
+   * top: the wing zone (z below `wingRearZ`, y above `wingMinY`) reads it in place of the top panel, whose texels it shares
+   * with the boot lid below. Across: the top panel's v (the car's width); down: min z (0) to `wingRearZ` (1)
+   */
+  readonly wingPanel?: AtlasPanelRect;
 }
 
 /** Shared 2048x2048 5-panel atlas layout and blend parameters for ported GT3 and LMDh bodywork */
@@ -582,15 +588,27 @@ export interface PortedPointProjection {
   readonly dominantPanel: PortedPanelId;
 }
 
+/** The wing zone's raw (unclamped) uv in the profile's `wingPanel`: across the car's width, then from min z to `wingRearZ` */
+export function portedWingPanelRawUv(
+  x: number,
+  z: number,
+  profile: Pick<PortedProjectionProfile, "min" | "max" | "wingRearZ">
+): [number, number] {
+  const spanX = Math.max(profile.max[0] - profile.min[0], 0.001);
+  return [(profile.max[0] - x) / spanX, (z - profile.min[2]) / Math.max(profile.wingRearZ - profile.min[2], 0.001)];
+}
+
 /**
  * Evaluates the exact ported tri-orthographic projection math for a car-space point and normal,
- * matching `PORTED_FRAGMENT_MAP` in `ported-procedural-livery.ts`.
+ * matching `PORTED_FRAGMENT_MAP` in `ported-procedural-livery.ts`. `wingPanel`: the livery draws its wing in the
+ * profile's `wingPanel` (`CarSkin.wingPanel`)
  */
 export function projectPortedPoint(
   pos: readonly [number, number, number],
   nrm: readonly [number, number, number],
   profile: PortedProjectionProfile,
-  frontFacing = true
+  frontFacing = true,
+  wingPanel = false
 ): PortedPointProjection {
   const [lx, ly, lz] = pos;
   const nLen = Math.hypot(nrm[0], nrm[1], nrm[2]);
@@ -599,7 +617,10 @@ export function projectPortedPoint(
   const ny = (nLen > 1e-12 ? nrm[1] / nLen : 1) * nSign;
   const nz = (nLen > 1e-12 ? nrm[2] / nLen : 0) * nSign;
 
-  const topSample = portedProjectToPanel("top", lx, ly, lz, profile);
+  const inWingPanel = wingPanel && profile.wingPanel !== undefined && lz < profile.wingRearZ && ly > profile.wingMinY;
+  const topSample = inWingPanel
+    ? clampToAtlasPanel(...portedWingPanelRawUv(lx, lz, profile), profile.wingPanel!, PORTED_PROJECTION.atlasSize, PORTED_PROJECTION.padPx)
+    : portedProjectToPanel("top", lx, ly, lz, profile);
   const sidePanel: PortedPanelId = nx >= 0 ? "left" : "right";
   const sideSample = portedProjectToPanel(sidePanel, lx, ly, lz, profile);
   const endPanel: PortedPanelId = nz < 0 ? "rear" : "front";
@@ -689,6 +710,8 @@ uniform float uProcHoodMinY;
 uniform float uProcSplitterMaxY;
 uniform float uProcSplitterMinZ;
 uniform float uProcFlipBackfacing;
+uniform vec4 uProcWingPanel;
+uniform float uProcWingPanelOn;
 varying vec3 vProcPos;
 varying vec3 vProcNrm;
 
@@ -717,6 +740,11 @@ if ( uProcEnabled > 0.5 ) {
 \t// 1) TOP panel: rect (0, 0, 1.0, ${topRect.h}/${s} = ${glslNum(topRect.h / s)})
 \tvec2 uvTop = vec2( ( lp.z - uProcMin.z ) / span.z, ( uProcMax.x - lp.x ) / span.x );
 \tvec3 colTop = texture2D( uProcAtlas, procAtlasClamp( uvTop, vec2( ${glslNum(topRect.x / s)}, ${glslNum(topRect.y / s)} ), vec2( ${glslNum(topRect.w / s)}, ${glslNum(topRect.h / s)} ) ) ).rgb;
+\t// A livery that draws its rear wing in the profile's wing panel: the wing reads it, not the boot lid's texels below
+\tif ( uProcWingPanelOn > 0.5 && lp.z < uProcWingRearZ && lp.y > uProcWingMinY ) {
+\t\tvec2 uvWing = vec2( uvTop.y, ( lp.z - uProcMin.z ) / max( uProcWingRearZ - uProcMin.z, 0.001 ) );
+\t\tcolTop = texture2D( uProcAtlas, procAtlasClamp( uvWing, uProcWingPanel.xy, uProcWingPanel.zw ) ).rgb;
+\t}
 
 \t// 2) LEFT (+X) and RIGHT (-X) SIDE panels
 \tvec3 colSide;

@@ -2,10 +2,12 @@ import * as THREE from "three";
 import { setStaticShadowLevelSource } from "./static-shadow-epoch";
 import { withBasePath } from "@/lib/base-path";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { acquireKtx2Loader, ktx2Ready, releaseKtx2Loader } from "@/lib/render/ktx2";
 import { DETAIL_LAYER, SHADOW_PROXY_LAYER } from "@/lib/render/layers";
 import { applySceneryDetail, sceneryKind } from "@/lib/render/scenery-detail";
 import { leafShading } from "./leaf-shading";
 import { registerCutout } from "./alpha-coverage";
+import { attachCityScenery, isCityScenery, resetCityScenery, setCityReach } from "./city-scenery";
 
 /**
  * Trackside scenery that replaces some of a circuit's own (public/tracks/<id>/scenery/*.glb). Each file's root
@@ -24,6 +26,8 @@ type Quality = "low" | "medium" | "high";
 
 /** Share of each tile drawn per graphics quality */
 const DENSITY: Record<Quality, number> = { high: 1, medium: 0.8, low: 0.5 };
+/** How far out a city's models keep their detail per graphics quality (every one is drawn, none thinned out) */
+const CITY_REACH: Record<Quality, number> = { high: 1, medium: 0.8, low: 0.6 };
 
 /** Far-level tiles at or beyond this distance sit outside probe (350 m) and mirrors (250-300 m), so they stay on DETAIL_LAYER */
 const VIEW_ONLY_FAR_M = 360;
@@ -63,6 +67,7 @@ function applyDensity(mesh: THREE.InstancedMesh): void {
 /** Graphics quality: how many of the trees and shrubs to draw (remembered for scenery that loads later) */
 export function setSceneryDensity(q: Quality): void {
   quality = q;
+  setCityReach(reach * CITY_REACH[q]);
   for (const m of meshes) applyDensity(m);
   for (const b of farBatches) b.dirty = true;
 }
@@ -79,14 +84,31 @@ export function setSceneryDensityScale(scale: number): void {
 export function setSceneryReach(scale: number): void {
   if (scale === reach) return;
   reach = scale;
+  setCityReach(scale * CITY_REACH[quality]);
   for (const lod of tileLods) lod.applyReach();
 }
+
+/** A scenery file with KTX2 textures; the same name without the `.ktx2` holds WebP, for a device that can't take them */
+const KTX2_FILE = /\.ktx2\.glb$/;
 
 /**
  * The scenery GLB's root, or null when it is missing or fails to load (the circuit's own scenery stays). The deploy
  * meshopt-compresses the props and stands (scripts/tracks/compress-track-glb.mjs), so the loader takes both kinds.
  */
 export async function loadSceneryInstances(url: string): Promise<THREE.Object3D | null> {
+  if (KTX2_FILE.test(url)) {
+    if (acquireKtx2Loader()) {
+      try {
+        const [gltf] = await Promise.all([createGltfLoader().loadAsync(withBasePath(url)), ktx2Ready()]);
+        return gltf.scene;
+      } catch (err) {
+        console.warn("[scenery] %s did not load; trying its WebP file:", url, err);
+      } finally {
+        releaseKtx2Loader();
+      }
+    }
+    return loadSceneryInstances(url.replace(KTX2_FILE, ".glb"));
+  }
   try {
     const gltf = await createGltfLoader().loadAsync(withBasePath(url));
     return gltf.scene;
@@ -103,6 +125,10 @@ export async function loadSceneryInstances(url: string): Promise<THREE.Object3D 
  * height (the stands stand between 20 and 90 m up the hill).
  */
 export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE.Object3D): void {
+  if (isCityScenery(scenery)) {
+    attachCityScenery(trackRoot, scenery);
+    return;
+  }
   let replaces: string[] = [];
   scenery.updateMatrixWorld(true);
   const box = new THREE.Box3();
@@ -611,4 +637,5 @@ export function resetSceneryInstances(): void {
   meshes.clear();
   tileLods.clear();
   farBatches.clear();
+  resetCityScenery();
 }

@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Früher Nachmittag, 14:00} night {Nacht, 21:30} other {Feste Tageszeit}}",
     "grip": "{grip, select, natural {Natürlicher Grip} other {Fester Streckengrip}}"
   },
+  "raceFuel": {
+    "on": "Kraftstoffverbrauch ist an",
+    "offTank": "Kein Kraftstoffverbrauch in diesem Rennen: Es braucht {need, number} kg Kraftstoff, in den Tank passen {tank, number} kg ({car}). Das reicht für {laps, plural, one {# Runde} other {# Runden}}.",
+    "offUnmeasured": "Kein Kraftstoffverbrauch in diesem Rennen: Wie viel dieses Auto verbraucht, ist noch nicht bekannt."
+  },
   "seatPanel": {
     "dialog": "Sitz und Kamera, {car}",
     "title": "Sitz und Kamera",
@@ -721,6 +726,7 @@
       "wall_impact": "Einschlag in die Bande",
       "suspension": "Fahrwerksschaden",
       "damage": "Totalschaden",
+      "fuel": "Kein Kraftstoff",
       "disconnected": "Verbindung getrennt",
       "time_limit": "Zeit abgelaufen",
       "race_control": "Rennleitung"
@@ -1135,6 +1141,7 @@
       "causingCollisionWith": "Verursachen einer Kollision mit {driver}",
       "trackLimits": "Streckenlimits",
       "damage": "Schaden",
+      "outOfFuel": "Kein Kraftstoff",
       "givePlaceBackTo": "Position an {driver} zurückgeben",
       "overtakingUnderVsc": "Überholen unter VSC · {driver}",
       "overtakingUnderDoubleYellow": "Überholen unter Doppelgelb · {driver}",

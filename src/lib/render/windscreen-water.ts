@@ -199,6 +199,10 @@ const WIPER_OVERRIDES: Partial<Record<CarId, WiperSpec>> = {
   // down across the driver's view to lie along the foot of the screen, as the model's own (its wiper animation, which
   // drives it): its park and far end measured on the model, written for a driver on the right
   "copa-montana": { pivots: [[0.02, 0.1]], inner: 0.15, outer: 0.58, parkDeg: 82.5, sweepDeg: -85, modelWiper: true },
+  // The model's own blade stands up the middle of the screen from a pivot on the cowl and swings 74° to each side (its
+  // wiper clip, which drives it); its reach measured on the model against a screen about 0.78 m tall along the glass
+  // [est]
+  euronascar: { pivots: [[0.5, -0.02]], inner: 0.2, outer: 0.8, parkDeg: 90, sweepDeg: 74, modelWiper: true, centred: true },
   // The model's own blade stands up the middle of the screen from its foot, its rubber over most of it, and swings
   // 75.8° to each side (the model's wiper data) to the edges of the screen; measured on the model, written for a driver
   // on the right
@@ -214,10 +218,13 @@ const WIPER_OVERRIDES: Partial<Record<CarId, WiperSpec>> = {
   "mtr-496r": { pivots: [[0.5, -0.015]], inner: 0.17, outer: 0.895, parkDeg: 90, sweepDeg: 62, modelWiper: true },
 };
 
-/** The car's wipers (null: none, as an open car has none) */
+/** Closed cars raced with no wiper on their screen: the Legends coupe, as its model has none */
+const NO_WIPER_CARS: ReadonlySet<CarId> = new Set<CarId>(["legends-car"]);
+
+/** The car's wipers (null: none) */
 export function wiperSpecFor(carId: CarId): WiperSpec | null {
   const def = anyCarById(carId);
-  if (!def || OPEN_WHEEL_CLASSES.has(def.classId) || OPEN_CAR_IDS.has(carId)) return null;
+  if (!def || OPEN_WHEEL_CLASSES.has(def.classId) || OPEN_CAR_IDS.has(carId) || NO_WIPER_CARS.has(carId)) return null;
   return WIPER_OVERRIDES[carId] ?? (def.classId === "road" ? TWIN_WIPERS : SINGLE_WIPER);
 }
 

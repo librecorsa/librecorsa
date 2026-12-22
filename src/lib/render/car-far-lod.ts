@@ -338,15 +338,32 @@ export class FarModel {
   bake(root: THREE.Object3D, meshes: readonly THREE.Mesh[], shown: (mesh: THREE.Mesh) => boolean): void {
     const t0 = performance.now();
     _inv.copy(root.matrixWorld).invert();
-    const pos: number[] = [];
-    const nrm: number[] = [];
-    const srcOf: number[] = [];
-    const shade: number[] = [];
-    const occl: number[] = [];
-    const glowB: number[] = [];
-    const taps: number[] = [];
-    const idx: number[] = [];
-    const pbr: number[] = [];
+    // Typed arrays of the most it can need (a car is ~100 000 vertices), cut to what was used at the end: plain ones
+    // grown a number at a time, and a Map from each corner to its vertex, were most of the bake's time
+    let maxVerts = 0;
+    let maxCorners = 0;
+    for (const { geometry } of meshes) {
+      const count = geometry.getAttribute("position")?.count ?? 0;
+      const all = geometry.index ? geometry.index.count : count;
+      for (const grp of geometry.groups.length ? geometry.groups : [{ start: 0, count: all }]) {
+        const n = Math.max(0, Math.min(grp.start + grp.count, all) - grp.start);
+        maxCorners += n;
+        maxVerts += Math.min(n, count);
+      }
+    }
+    const pos = new Float32Array(maxVerts * 3);
+    const nrm = new Float32Array(maxVerts * 3);
+    const srcOf = new Uint16Array(maxVerts);
+    const shade = new Float32Array(maxVerts * 3);
+    const occl = new Float32Array(maxVerts);
+    const glowB = new Float32Array(maxVerts);
+    const taps = new Float32Array(maxVerts * 9);
+    const idx = new Uint32Array(maxCorners);
+    const pbr = new Float32Array(maxVerts * 2);
+    let verts = 0;
+    let corners = 0;
+    /** Per source vertex: its vertex here, for the surface being read (-1: none yet) */
+    let remap = new Int32Array(0);
     const lp: [number, number, number] = [0, 0, 0];
     const ln: [number, number, number] = [0, 0, 0];
     meshes.forEach((mesh, part) => {
@@ -392,14 +409,15 @@ export class FarModel {
         if (frame) _fn.getNormalMatrix(frame);
         const rough = typeof mat.roughness === "number" ? mat.roughness : 0.5;
         const metal = typeof mat.metalness === "number" ? mat.metalness : 0;
-        const remap = new Map<number, number>();
+        if (remap.length < P.count) remap = new Int32Array(P.count);
+        remap.fill(-1, 0, P.count);
         const end = Math.min(grp.start + grp.count, index ? index.count : P.count);
         for (let i = grp.start; i < end; i++) {
           const vi = index ? index.getX(i) : i;
-          let out = remap.get(vi);
-          if (out === undefined) {
-            out = pos.length / 3;
-            remap.set(vi, out);
+          let out = remap[vi];
+          if (out < 0) {
+            out = verts++;
+            remap[vi] = out;
             _v.fromBufferAttribute(P, vi);
             if (N) _n.fromBufferAttribute(N, vi);
             else _n.set(0, 1, 0);
@@ -415,14 +433,14 @@ export class FarModel {
               const t: readonly LiveryTap[] = lv!.project!(lp, ln);
               for (let k = 0; k < 3; k++) {
                 const tap = t[k];
-                taps.push(tap ? tap[0] : 0, tap ? tap[1] : 0, tap ? tap[2] : 0);
+                if (tap) taps.set(tap, out * 9 + k * 3);
               }
-            } else taps.push(-1, 0, 0, 0, 0, 0, 0, 0, 0);
+            } else taps[out * 9] = -1;
             _v.applyMatrix4(_m);
             _n.applyMatrix3(_nm).normalize();
-            pos.push(_v.x, _v.y, _v.z);
-            nrm.push(_n.x, _n.y, _n.z);
-            srcOf.push(s);
+            _v.toArray(pos, out * 3);
+            _n.toArray(nrm, out * 3);
+            srcOf[out] = s;
             let r = mean ? mean[0] : 1;
             let gg = mean ? mean[1] : 1;
             let b = mean ? mean[2] : 1;
@@ -431,9 +449,11 @@ export class FarModel {
               gg *= C.getY(vi);
               b *= C.getZ(vi);
             }
-            shade.push(r, gg, b);
+            shade[out * 3] = r;
+            shade[out * 3 + 1] = gg;
+            shade[out * 3 + 2] = b;
             // Baked occlusion darkens the sky's light: about half of it shows in the colour
-            occl.push(O ? 0.45 + 0.55 * THREE.MathUtils.clamp(O.getX(vi), 0, 1) : 1);
+            occl[out] = O ? 0.45 + 0.55 * THREE.MathUtils.clamp(O.getX(vi), 0, 1) : 1;
             let bright = lampSlot ? 1 : 0;
             if (lampSlot && emThumb && emUv) {
               const u = emUv.getX(vi) - Math.floor(emUv.getX(vi));
@@ -443,32 +463,25 @@ export class FarModel {
               const t = (y * THUMB + x) * 4;
               bright = Math.max(SRGB_TO_LINEAR[emThumb[t]], SRGB_TO_LINEAR[emThumb[t + 1]], SRGB_TO_LINEAR[emThumb[t + 2]]);
             }
-            glowB.push(bright);
-            pbr.push(rough, metal);
+            glowB[out] = bright;
+            pbr[out * 2] = rough;
+            pbr[out * 2 + 1] = metal;
           }
-          idx.push(out);
+          idx[corners++] = out;
         }
         // Each triangle's corners within this group
-        const rem = idx.length % 3;
-        if (rem) idx.length -= rem;
+        corners -= corners % 3;
       }
     });
-    const verts = pos.length / 3;
-    this.stats.srcTris = idx.length / 3;
+    this.stats.srcTris = corners / 3;
     this.stats.srcVerts = verts;
     if (verts < 3 || verts > 0xffff * 16) {
       this.fail(`${verts} vertices`);
       return;
     }
-    const positions = new Float32Array(pos);
-    const indices = new Uint32Array(idx);
-    const shadeA = new Float32Array(shade);
-    const occlA = new Float32Array(occl);
-    const glowA = new Float32Array(glowB);
-    const tapsA = new Float32Array(taps);
-    const srcA = new Uint16Array(srcOf);
-    const nrmA = new Float32Array(nrm);
-    const pbrA = new Float32Array(pbr);
+    // (the two the simplifier takes copies of; the rest are read by vertex, whatever their length)
+    const positions = pos.slice(0, verts * 3);
+    const indices = idx.slice(0, corners);
     this.stats.bakeMs = performance.now() - t0;
     const finish = (simplified: Uint16Array | Uint32Array | null, retry: boolean) => {
       if (!simplified) {
@@ -498,16 +511,16 @@ export class FarModel {
         if (o < 0) continue;
         for (let k = 0; k < 3; k++) {
           P[o * 3 + k] = positions[v * 3 + k];
-          N[o * 3 + k] = nrmA[v * 3 + k];
-          this.shade[o * 3 + k] = shadeA[v * 3 + k];
+          N[o * 3 + k] = nrm[v * 3 + k];
+          this.shade[o * 3 + k] = shade[v * 3 + k];
         }
         F[o * 3] = o;
-        F[o * 3 + 1] = pbrA[v * 2];
-        F[o * 3 + 2] = pbrA[v * 2 + 1];
-        this.src[o] = srcA[v];
-        this.occl[o] = occlA[v];
-        this.glowB[o] = glowA[v];
-        for (let k = 0; k < 9; k++) this.taps[o * 9 + k] = tapsA[v * 9 + k];
+        F[o * 3 + 1] = pbr[v * 2];
+        F[o * 3 + 2] = pbr[v * 2 + 1];
+        this.src[o] = srcOf[v];
+        this.occl[o] = occl[v];
+        this.glowB[o] = glowB[v];
+        for (let k = 0; k < 9; k++) this.taps[o * 9 + k] = taps[v * 9 + k];
       }
       const I = new Uint32Array(simplified.length);
       for (let i = 0; i < simplified.length; i++) I[i] = map[simplified[i]];

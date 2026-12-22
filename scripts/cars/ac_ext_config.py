@@ -2444,6 +2444,30 @@ def build_ext_fx(
                         'loop': False,
                     })
 
+    # 7. Pop-up headlamps the extension config declares ([LIGHT_HEADLIGHTS] POPUP_ENABLED=1), raised by the headlights'
+    # own animation (data/lights.ini LIGHT_ANIMATION_n, over its TIME). Only such a car: elsewhere a lights.ini
+    # animation can be a cockpit switch
+    popup_declared = any(sec.upper == 'LIGHT_HEADLIGHTS' and _bool(sec.get('POPUP_ENABLED'), False)
+                         for sec in cfg.sections)
+    if popup_declared and not any(a['kind'] == 'headlight_popup' for a in animations):
+        for sec_name, kv in _read_ini_sections(data_lower.get('lights.ini', '')):
+            if not sec_name.upper().startswith('LIGHT_ANIMATION_'):
+                continue
+            fname = kv.get('FILE', '').strip()
+            kpath = _find_ksanim(car_dir, fname) if fname else None
+            if not kpath:
+                continue
+            cname = f'ext_lights_{len(clip_paths)}'
+            clip_paths[cname] = kpath
+            animations.append({
+                'id': cname,
+                'kind': 'headlight_popup',
+                'clipName': cname,
+                'source': 'headlights',
+                'durationS': round(max(0.1, _float(kv.get('TIME'), 0.8)), 3),
+                'loop': False,
+            })
+
     # Finalize windscreen auto-detection when touched
     if windscreen_touched:
         if not windscreen['glassNodes'] and not windscreen['glassMaterials']:

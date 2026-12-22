@@ -253,6 +253,8 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "bmw-m6-gt3": 566,
   // 450° each way [spec car.ini STEER_LOCK]
   "mx5-gt4": 900,
+  // 486° each way [spec car.ini STEER_LOCK]
+  "mx5-cup": 972,
   // 240° of rim lock each way [spec car.ini STEER_LOCK]
   "aston-vantage-gte": 480,
   // 240° each way [spec car.ini STEER_LOCK]
@@ -280,13 +282,21 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "nissan-r32-jtcc": 720,
   "bmw-m1-procar": 720,
   "vw-scirocco-gtx": 900,
+  "lamborghini-diablo-se30-jota": 1152,
   "chaparral-2d": 720,
   "chaparral-2d-67": 720,
   "porsche-934-rsr": 1080,
   // 230° each way [spec car.ini STEER_LOCK]
   "copa-montana": 460,
+  // 270° each way [spec car.ini STEER_LOCK]
+  euronascar: 540,
+  // 315° of lock each way [spec car.ini STEER_LOCK]
+  "legends-car": 630,
   // 225° of rim lock each way [spec car.ini STEER_LOCK]
   "f1-2007": 450,
+  // 200° of rim lock each way [spec car.ini STEER_LOCK]
+  "mclaren-mp4-13": 400,
+  "fr35-2014": 540,
   // 100° of rim lock each way [spec car.ini STEER_LOCK]
   cat04: 200,
   // 70° of rim lock each way on a kart's direct steering [spec car.ini STEER_LOCK]

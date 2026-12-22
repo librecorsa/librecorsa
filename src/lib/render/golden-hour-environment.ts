@@ -628,8 +628,9 @@ function configureSkyUniforms(sky: Sky, showSunDisc: boolean): void {
   u.nightSky = { value: 0 };
   u.nightStars = { value: 0 };
   u.rainVeil = { value: 0 };
+  u.lowSun = { value: 0 };
   sky.material.fragmentShader = patchShader(
-    "uniform float skyRadianceScale;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainVeil;\n" + sky.material.fragmentShader,
+    "uniform float skyRadianceScale;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainVeil;\nuniform float lowSun;\n" + sky.material.fragmentShader,
     [
       [
         "vec3 sundiscColor = ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 );",
@@ -638,6 +639,19 @@ function configureSkyUniforms(sky: Sky, showSunDisc: boolean): void {
       [
         "gl_FragColor = vec4( texColor, 1.0 );",
         `vec3 lcSkyOut = texColor * skyRadianceScale;
+	// With the sun low this sky runs from near black overhead to thirty times white round the sun: a quarter of the
+	// picture burned out and the rest was dusk. Its brightness is eased into a range a camera holds (the darker sky
+	// lifted, the glow held under the sun's own disc), and the glow takes the low sun's warmth
+	if ( lowSun > 0.0 ) {
+		float lcSkyL = max( dot( lcSkyOut, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-4 );
+		float lcSkyG = lcSkyL * 2.2;
+		float lcSkyE = 1.05 * lcSkyG / ( 1.05 + lcSkyG ) + max( lcSkyL - 8.0, 0.0 );
+		vec3 lcSkyT = mix( vec3( 1.0 ), vec3( 1.2, 0.97, 0.68 ), lcSkyL / ( lcSkyL + 0.45 ) );
+		lcSkyOut = mix( lcSkyOut, lcSkyOut * lcSkyT * ( lcSkyE / lcSkyL ), lowSun );
+		// ...and a soft glow round the disc, which stood on the held sky like a white coin (on screen only: showSunDisc)
+		float lcMu = max( cosTheta, 0.0 );
+		lcSkyOut += vec3( 1.0, 0.8, 0.5 ) * ( ( 0.45 * pow( lcMu, 70.0 ) + 2.2 * pow( lcMu, 900.0 ) ) * lowSun * showSunDisc );
+	}
 	// Rain clouds close the sky: its blue goes to a cool grey of the same brightness
 	lcSkyOut = mix( lcSkyOut, vec3( dot( lcSkyOut, vec3( 0.2126, 0.7152, 0.0722 ) ) ) * vec3( 0.93, 0.96, 1.0 ), rainVeil );
 ${nightSkyGlsl("lcSkyOut", "direction", "vec3( 0.0, 1.0, 0.0 )", "nightSky", "nightStars", "length( fwidth( direction ) )")}
@@ -706,13 +720,26 @@ function colorCurve(keys: readonly Key[], x: number, out: THREE.Color): THREE.Co
 // Keys by sun elevation (deg). Each passes through the golden-hour constant at 14 deg, and extends smoothly into
 // moonlit night below -3 deg while keeping dawn..noon curves identical.
 const SUN_COLOR_KEYS: readonly Key[] = [[-18, 0x7692c8], [-6, 0x8088b2], [-2, 0xff6a2a], [4, 0xffa262], [14, SUN_COLOR], [35, 0xfff4e8], [70, 0xfff8f2]];
+/** WebGL's sun colour: at 14 degrees up its light has crossed four times the air it does at noon and is plainly warm */
+const LOW_SUN_COLOR_KEYS: readonly Key[] = [[-18, 0x7692c8], [-6, 0x8088b2], [-2, 0xff6a2a], [4, 0xff9450], [14, 0xffcb96], [26, 0xffe9cf], [35, 0xfff4e8], [70, 0xfff8f2]];
 const SUN_INTENSITY_KEYS: readonly Key[] = [[-18, 0.72], [-6, 0.35], [-3, 0.18], [1, 0.8], [6, 3.0], [14, SUN_INTENSITY], [35, 5.8], [70, 6.2]];
 // The sky's prefiltered environment already lights everything from the sky dome; by day this fill stays a trace,
 // while at night a cool moonlit ambient floor keeps unlit track edges, kerbs and barriers readable (never pitch black).
 const FILL_INTENSITY_KEYS: readonly Key[] = [[-18, 0.22], [-8, 0.20], [-3, 0.15], [4, 0.1], [14, FILL_INTENSITY], [40, 0.17], [70, 0.19]];
 const FOG_COLOR_KEYS: readonly Key[] = [[-18, 0x0b1224], [-8, 0x1a2138], [-3, 0x5e5468], [4, 0xd49c7c], [14, FOG_COLOR], [35, 0xd8dade], [70, 0xc8d4e2]];
 const ENV_INTENSITY_KEYS: readonly Key[] = [[-18, 0.36], [-8, 0.36], [-3, 0.42], [4, 0.7], [14, 1], [70, 1.1]];
+/** WebGL: rain by day opens the camera up by this much more. The road came out darker than the same road at night under its lamps */
+const RAIN_DAY_EXPOSURE = 0.3;
 const EXPOSURE_KEYS: readonly Key[] = [[-18, 1.85], [-8, 1.72], [-3, 1.55], [4, 1.32], [14, EXPOSURE], [35, 1.08], [70, 1.05]];
+/**
+ * The light the ground, the stands and the air send back by day, on top of the sky's own (WebGL; Ultra has its own light
+ * and keeps the curves above). The hemisphere light is there already, so a paler fill costs nothing, and without it a
+ * shadow took under a tenth of the sunlit road's light, where a camera sees about a fifth: the sides of the cars, the
+ * trees and the stands went to black
+ */
+const BOUNCE_KEYS: readonly Key[] = [[-4, 0], [2, 0.35], [8, 0.8], [14, 0.9], [35, 0.65], [70, 0.6]];
+const BOUNCE_SKY = 0xc3cde0;
+const BOUNCE_GROUND = 0x9a8468;
 const SKY_FILL_KEYS: readonly Key[] = SKY_FILL.colorKeys.map(([e, c]) => [e, c] as Key);
 /** `c` scaled to `ref`'s luminance (linear), keeping its hue */
 function matchLuminance(c: THREE.Color, ref: THREE.Color): THREE.Color {
@@ -720,6 +747,8 @@ function matchLuminance(c: THREE.Color, ref: THREE.Color): THREE.Color {
   const target = 0.2126 * ref.r + 0.7152 * ref.g + 0.0722 * ref.b;
   return l > 1e-6 ? c.multiplyScalar(target / l) : c.copy(ref);
 }
+/** The stars' share over a floodlit circuit (WebGL): the camera is set for the lamps, and the lit air hides them */
+const FLOODLIT_STARLIGHT = 0.12;
 const NIGHT_FILL_SKY = 0x263a62;
 /** Fill added on a fully overcast night */
 const NIGHT_OVERCAST_FILL = 0.18;
@@ -784,6 +813,8 @@ interface SkyLook {
    * mirrored them as a pale blue sheet on Low (and on Medium / High until the physical sky is ready)
    */
   rainVeil: number;
+  /** How far a low sun's glare is eased and warmed (WebGL's classic sky), 0..1 */
+  lowSun: number;
 }
 
 function skyLookFor(c: SkyConditions, out: SkyLook): SkyLook {
@@ -799,6 +830,7 @@ function skyLookFor(c: SkyConditions, out: SkyLook): SkyLook {
   out.nightSky = nightShare * (1 - 0.4 * rain);
   out.nightStars = starShare(nightShare, cloud, rain);
   out.rainVeil = Math.min(0.95, 1.1 * rain);
+  out.lowSun = (1 - THREE.MathUtils.smoothstep(c.elevationDeg, 16, 40)) * (1 - nightShare) * (1 - rain);
   return out;
 }
 
@@ -812,6 +844,7 @@ function applySkyLook(sky: Sky, sunDir: THREE.Vector3, look: SkyLook): void {
   u.nightSky.value = look.nightSky;
   u.nightStars.value = look.nightStars;
   u.rainVeil.value = look.rainVeil;
+  if (u.lowSun) u.lowSun.value = look.lowSun;
   (u.sunPosition.value as THREE.Vector3).copy(sunDir);
 }
 
@@ -1015,6 +1048,8 @@ export function createGoldenHourEnvironment(
   const bare = options.bare === true;
   /** `nodeSky`: the classic sky and its environment bake on WebGPU; `nodePhysicalSky` its physical sky */
   const nodeSky = bare ? undefined : options.nodeSky;
+  /** WebGL's own daylight and sky (Ultra keeps its look) */
+  const webglLight = !bare && !isWebGPURenderer(renderer);
   const sunDirection = sunDirectionUnit();
 
   // Scratch vector, reused every frame so update() does not allocate.
@@ -1265,7 +1300,7 @@ export function createGoldenHourEnvironment(
     if (flood) sunDirection.lerp(sunDirectionUnit(flood.keyElevationDeg, (c.azimuthDeg + 180) % 360), nightShare).normalize();
     skySunDir.copy(sunDirectionUnit(e, c.azimuthDeg));
     sunLight.position.copy(sunDirection).multiplyScalar(SUN_DISTANCE_M);
-    colorCurve(SUN_COLOR_KEYS, e, sunLight.color).lerp(tint.setHex(OVERCAST_SUN), 0.6 * cloud * (1 - nightShare));
+    colorCurve(webglLight ? LOW_SUN_COLOR_KEYS : SUN_COLOR_KEYS, e, sunLight.color).lerp(tint.setHex(OVERCAST_SUN), 0.6 * cloud * (1 - nightShare));
     // Cloud blocks most direct sun by day, rain the most of what is left; at night clouds still scatter moonlight/skyglow
     // rather than extinguishing it
     sunLight.intensity = keyIntensityFor(e, cloud, rain, nightShare);
@@ -1286,6 +1321,16 @@ export function createGoldenHourEnvironment(
       }
     }
 
+    if (webglLight) {
+      const bounce = curve(BOUNCE_KEYS, e) * (1 - nightShare) * (1 - 0.3 * rain);
+      if (bounce > 0) {
+        const total = fillLight.intensity + bounce;
+        fillLight.color.lerp(tint.setHex(BOUNCE_SKY), bounce / total);
+        fillLight.groundColor.lerp(tint.setHex(BOUNCE_GROUND), bounce / total);
+        fillLight.intensity = total;
+      }
+    }
+
     colorCurve(FOG_COLOR_KEYS, e, fog.color)
       .lerp(tint.setHex(OVERCAST_FOG), 0.8 * cloud * (1 - 0.9 * nightShare))
       .lerp(tint.setHex(RAIN_FOG), rain * (1 - 0.9 * nightShare));
@@ -1296,6 +1341,7 @@ export function createGoldenHourEnvironment(
 
     scene.environmentIntensity = curve(ENV_INTENSITY_KEYS, e) * (1 - 0.25 * rain);
     baseExposure = curve(EXPOSURE_KEYS, e) * (1 + 0.3 * cloud);
+    if (webglLight) baseExposure *= 1 + RAIN_DAY_EXPOSURE * rain * (1 - nightShare);
     if (flood) {
       // Cloud does not dim a floodlight; rain and cloud keep their share of the haze
       sunLight.color.lerp(tint.setHex(flood.keyColor), nightShare);
@@ -1308,8 +1354,12 @@ export function createGoldenHourEnvironment(
     applyExposure();
 
     skyLookFor(current, skyLook);
+    // The classic sky's overcast was mauve cloud with navy holes: a closed deck is grey, and pale where it is thin
+    if (webglLight) skyLook.rainVeil = Math.max(skyLook.rainVeil, 0.9 * THREE.MathUtils.smoothstep(cloud, 0.62, 0.95) * (1 - nightShare));
     applySkyLook(sky, skySunDir, skyLook);
-    physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs });
+    const starlight = webglLight && floodlit ? FLOODLIT_STARLIGHT : 1;
+    if (starlight < 1) sky.material.uniforms.nightStars.value *= starlight;
+    physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs, starlight });
     const dElev = Math.abs(e - baked.elevationDeg);
     const dCloud = Math.abs(cloud - baked.cloud);
     const dRain = Math.abs(rain - baked.rain);

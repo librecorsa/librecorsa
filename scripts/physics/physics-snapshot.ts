@@ -18,6 +18,7 @@ import { LC25_CAR_CONFIG } from '../../src/lib/sim/f12025-car/Lc25Config';
 import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from '../../src/lib/sim/gt3/BmwM6Gt3Config';
 import { MX5_GT4_CONFIG } from '../../src/lib/sim/gt3/Mx5Gt4Config';
+import { MX5_CUP_CONFIG } from '../../src/lib/sim/gt3/Mx5CupConfig';
 import { ASTON_VANTAGE_GTE_CONFIG } from '../../src/lib/sim/gt3/AstonVantageGteConfig';
 import { PORSCHE_911_RSR_CONFIG } from '../../src/lib/sim/gt3/Porsche911RsrConfig';
 import { FERRARI_488_GTE_CONFIG } from '../../src/lib/sim/gt3/Ferrari488GteConfig';
@@ -34,11 +35,16 @@ import { NISSAN_R33_CONFIG } from '../../src/lib/sim/classic/NissanR33Config';
 import { NISSAN_R32_CONFIG } from '../../src/lib/sim/classic/NissanR32Config';
 import { BMW_M1_PROCAR_CONFIG } from '../../src/lib/sim/classic/BmwM1ProcarConfig';
 import { VW_SCIROCCO_CONFIG } from '../../src/lib/sim/road/VwSciroccoConfig';
+import { DIABLO_SE30_JOTA_CONFIG } from '../../src/lib/sim/road/DiabloSe30JotaConfig';
 import { CHAPARRAL_2D_CONFIG, CHAPARRAL_2D_67_CONFIG } from '../../src/lib/sim/classic/Chaparral2dConfig';
 import { PORSCHE_934_RSR_CONFIG } from '../../src/lib/sim/classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from '../../src/lib/sim/stock/CopaMontanaConfig';
+import { EURO_NASCAR_CONFIG } from '../../src/lib/sim/stock/EuroNascarConfig';
+import { LEGENDS_CAR_CONFIG } from '../../src/lib/sim/stock/LegendsCarConfig';
 import { F12007_CONFIG } from '../../src/lib/sim/f1-2007/F12007Config';
 import { CAT04_CONFIG } from '../../src/lib/sim/fs/Cat04Config';
+import { MCLAREN_MP4_13_CONFIG } from '../../src/lib/sim/formula/McLarenMp413Config';
+import { FR35_CONFIG } from '../../src/lib/sim/formula/Fr35Config';
 
 const CARS: Record<string, CarPhysicsConfig> = {
   'f12026-car': F12026_CAR_CONFIG as unknown as CarPhysicsConfig,
@@ -57,17 +63,23 @@ const CARS: Record<string, CarPhysicsConfig> = {
   'nissan-r32-jtcc': NISSAN_R32_CONFIG as unknown as CarPhysicsConfig,
   'bmw-m1-procar': BMW_M1_PROCAR_CONFIG as unknown as CarPhysicsConfig,
   'vw-scirocco-gtx': VW_SCIROCCO_CONFIG as unknown as CarPhysicsConfig,
+  'lamborghini-diablo-se30-jota': DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig,
   'chaparral-2d': CHAPARRAL_2D_CONFIG as unknown as CarPhysicsConfig,
   'chaparral-2d-67': CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig,
   'porsche-934-rsr': PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
   'copa-montana': COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig,
+  euronascar: EURO_NASCAR_CONFIG as unknown as CarPhysicsConfig,
+  'legends-car': LEGENDS_CAR_CONFIG as unknown as CarPhysicsConfig,
   'bmw-m6-gt3': BMW_M6_GT3_CONFIG as unknown as CarPhysicsConfig,
   'mx5-gt4': MX5_GT4_CONFIG as unknown as CarPhysicsConfig,
+  'mx5-cup': MX5_CUP_CONFIG as unknown as CarPhysicsConfig,
   'aston-vantage-gte': ASTON_VANTAGE_GTE_CONFIG as unknown as CarPhysicsConfig,
   'porsche-911-rsr': PORSCHE_911_RSR_CONFIG as unknown as CarPhysicsConfig,
   'ferrari-488-gte': FERRARI_488_GTE_CONFIG as unknown as CarPhysicsConfig,
   'nissan-gtr-gt1': NISSAN_GTR_GT1_CONFIG as unknown as CarPhysicsConfig,
   'f1-2007': F12007_CONFIG as unknown as CarPhysicsConfig,
+  'mclaren-mp4-13': MCLAREN_MP4_13_CONFIG as unknown as CarPhysicsConfig,
+  'fr35-2014': FR35_CONFIG as unknown as CarPhysicsConfig,
   cat04: CAT04_CONFIG as unknown as CarPhysicsConfig,
 };
 

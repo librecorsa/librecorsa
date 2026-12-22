@@ -33,6 +33,8 @@ export interface PortedSkin {
   atlas?: string;
   /** Paint finish profile for an atlas livery (absent: "gloss") */
   finish?: LiveryFinish;
+  /** The atlas draws the rear wing's top in a panel of its own (`CarSkin.wingPanel`) */
+  wingPanel?: boolean;
   /** The body it comes on (`CarSkin.modelUrl`): absent, the car's own GLB */
   modelUrl?: string;
 }

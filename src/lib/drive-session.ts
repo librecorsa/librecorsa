@@ -38,6 +38,7 @@ import {
   headlightSpotCountFor,
   prepareHeadlightMaterialsUnder,
   resolveHeadlightStates,
+  beamDaylightShare,
   shouldHeadlightsBeOn,
   type HeadlightBeam,
   type HeadlightMode,
@@ -79,6 +80,7 @@ import { BAKED_AO, FLOOD, PROBES, lightingOn } from "@/lib/render/lighting-look"
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
 import { installProbeGrid, type CorridorLine, type ProbeBakeJob } from "@/lib/render/probe-grid";
 import { ProbeGrid } from "@/lib/render/probe-grid-host";
+import { cityCoversSky, updateCityScenery } from "@/lib/render/city-scenery";
 import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-screens";
 import { applyCircuitNightLights, circuitNightSpec } from "@/lib/render/circuit-night-lights";
 import { createCrowds, crowdsRequested, type CrowdTier, type Crowds } from "@/lib/render/crowds";
@@ -324,7 +326,7 @@ import {
   WEBGPU_UNBUILT_RUNGS,
 } from "@/lib/render/adaptive-quality";
 import { pageBuild } from "@/lib/build-id";
-import { addContactShadow, seatContactShadow, setContactShadowUltra } from "@/lib/render/contact-shadow";
+import { addContactShadow, seatContactShadow, setContactShadowLook } from "@/lib/render/contact-shadow";
 import {
   buildKeyLookup,
   HUD_TOGGLE_EVENT,
@@ -364,7 +366,8 @@ import { WorkerAiField } from "@/lib/sim/runtime/worker-ai-field";
 import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
-import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
+import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4BrakeFrontShare, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
+import { v4BodyLength, v4RigConfig } from "@/lib/sim/v4-wheelbase";
 import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
 import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
@@ -628,6 +631,12 @@ const WARMUP_UPLOAD_BYTES_WEBGPU = 96 * 1024 * 1024;
  * hidden tab draws none); once drawn, it waits for the GPU to finish that frame however long it takes
  */
 const READY_FRAME_WAIT_MS = 4000;
+/**
+ * WebGL: how many of the drive's own frames the loading screen stays up for after the warm-up. The first ones still bring
+ * a few first draws the warm-up's frame has not (the crowd's seats, a caster of the sun's slower cascades, the marks'
+ * fade): with an empty shader cache each held the picture, 1.5 to 9 s of a circuit standing still
+ */
+const READY_FRAMES_WEBGL = 3;
 const WARMUP_UPLOAD_BYTES_WEBGPU_GENTLE = 24 * 1024 * 1024;
 /** A context loss heard of this soon after the page came back into view counts as one in the background (ms) */
 const BACKGROUND_LOSS_GRACE_MS = 5000;
@@ -680,6 +689,8 @@ const WET_BEAM_DAY_SHARE = 0.15;
 const CAR_MODEL_WATCH_MS = 6000;
 /** ...and at most this long for its model to come in at all (ms) */
 const CAR_MODEL_WAIT_MS = 60_000;
+/** A pause has stood this long (its menu is in) before the garage's warm-up starts beside it (ms) */
+const GARAGE_BESIDE_PAUSE_MS = 600;
 /** On a gentle start the warm-up frame is drawn in parts first, each with this many materials' first draws at most */
 const WARMUP_GENTLE_NEW_MATERIALS = 3;
 
@@ -1385,6 +1396,8 @@ export class DriveSession {
     let recheckAssets = () => {};
     /** Starts the deferred circuit GLB download if it has not begun yet */
     let triggerTrackLoad = () => {};
+    /** A drive that never came through the garage is paused: its warm-up runs now, beside the paused frames (startMenuWarmup) */
+    let warmGarageBeside = () => {};
     const setP2pStatus = (p2pStatus: P2PConnectionStatus) => this.publish({ p2pStatus });
     const setVrState = (vr: VrState) => this.publish({ vr });
     const setPauseNotice = (pauseNotice: string) => this.publish({ pauseNotice });
@@ -1611,6 +1624,7 @@ export class DriveSession {
       if (paused) {
         wheelFfb.stop();
         releaseHeldKeys();
+        warmGarageBeside();
       }
     };
     this.endPause = () => {
@@ -2144,6 +2158,8 @@ export class DriveSession {
       const profile = ownProfile(carId, vehicle);
       const built = createVehicleSim(vehicle, track, trackRoot, bodyPlan, profile);
       const car = simHost ? simHost.adopt(built, vehicle, trackRoot, bodyPlan, profile) : built;
+      // Its dials show, and start from, the brake bias V4 gives the car
+      if (v4Requested) car.useV4Brakes?.(v4BrakeFrontShare(vehicle));
       // An F1 car's overtaking aids by its year, and race control for them while a race is on (free in practice);
       // other classes have none
       const rules = carOvertakingRules(carById(carId));
@@ -2438,6 +2454,8 @@ export class DriveSession {
     const v4Aids = { at: -Infinity, vehicle: "", preset: "", tc: -1, tc2: -1, tcSlip: -1, abs: -1, pad: null as unknown, kb: null as unknown, padAssist: false, shift: false, clutch: false };
     /** The dials last given V4 (`serializeLiveControlsJson`) */
     let v4LiveJson = "";
+    /** V4 has been sent a brake bias, which it keeps from there on */
+    let v4BiasSent = false;
     /**
      * The cockpit dials on the TS car (brake bias, engine map, ERS mode, the aid levels) to V4's car as live controls,
      * when they changed: at once from `setLiveTuner`, and from the twice-a-second check below for a change made anywhere
@@ -2445,7 +2463,8 @@ export class DriveSession {
      */
     const syncV4LiveControls = (st: LiveTunerState | null | undefined) => {
       if (!v4Play || !st) return;
-      const json = serializeLiveControlsJson(st);
+      v4BiasSent ||= st.v4Bias?.dialled === true;
+      const json = serializeLiveControlsJson(st, v4BiasSent);
       if (json === v4LiveJson) return;
       v4LiveJson = json;
       v4Play.setLiveControls(json);
@@ -3348,6 +3367,7 @@ export class DriveSession {
       const flood = !webgpuKit && nightLights === null && floodCount > 0 && !touchGraphics && lightingOn("flood");
       venueNight = createVenueNightLighting(root, track, track.nightLighting ?? {}, {
         mode,
+        keyScale: lampSpec?.keyScale,
         modelLamps,
         poolsSwitchable: nightLights !== null,
         poolHandoff: flood,
@@ -3501,14 +3521,15 @@ export class DriveSession {
         xyz.push(p.position.x, p.position.y, p.position.z);
         hw.push((p.width ?? 12) / 2);
       }
-      lines.push({ xyz, halfWidth: hw, marginM: PROBES.marginM });
+      const canyon = cityCoversSky();
+      lines.push({ xyz, halfWidth: hw, marginM: canyon ? PROBES.canyonMarginM : PROBES.marginM });
       const pit = track.pitLane;
       if (pit) {
         const pxyz: number[] = [];
         for (let i = 0; i < pit.px.length; i++) pxyz.push(pit.px[i], pit.py[i], pit.pz[i]);
         lines.push({ xyz: pxyz, halfWidth: 6, marginM: PROBES.pitMarginM });
       }
-      const grid = new ProbeGrid(lines);
+      const grid = new ProbeGrid(lines, canyon);
       probeGrid = grid;
       const seen = new Set<THREE.Material>();
       root.traverse((obj) => {
@@ -3712,6 +3733,11 @@ export class DriveSession {
     // The body follows the car's registry model, not `carPhysics`: a ported F1 car switched to the LC26 physics
     // keeps the geometry it was fitted to
     const rigModel = (car: CarId) => vehicleModelSpec(carById(car).physics);
+    /**
+     * How long a car is drawn, over its model: V4 runs some cars on their real wheelbase, longer than the config and the
+     * model have (v4-wheelbase.ts); 1 for every other car, and for all on the game's own physics
+     */
+    const bodyLengthOf = (car: CarId): number => (v4Requested ? v4BodyLength(carById(car).physics, rigModel(car).rigConfig.chassis) : 1);
     /** The livery the player picked for a car with its own (null: the paint its model was made in) */
     const skinFor = (car: CarId): PortedSkin | null => portedSkinFor(car, carSkinFor(car));
     // The body the player's rig was built with when its livery brings its own (a team's car of a season)
@@ -3719,14 +3745,16 @@ export class DriveSession {
     const createCarRig = (car: CarId): SimCarRig => {
       const def = carById(car);
       const model = rigModel(car);
+      const rigConfig = v4Requested ? v4RigConfig(def.physics, model.rigConfig) : model.rigConfig;
       carRigBody = skinFor(car)?.modelUrl ?? null;
       const rig = def.modelUrl
         ? createPortedCarRig({
             url: def.modelUrl,
-            chassis: model.rigConfig.chassis,
+            chassis: rigConfig.chassis,
+            bodyLength: bodyLengthOf(car),
             // the rim on screen turns with the player's own (its lock is the player's when they set one)
             steerLockDeg: carWheelLockDeg(def.physics, settings.wheel.steerLockPerCar) / 2,
-            floor: staticFloorOf(model.rigConfig),
+            floor: staticFloorOf(rigConfig),
             // every GT3 uses the AMG GT3's onboard and chase views, framed on its own steering wheel and front axle;
             // LC-LMDH uses an opened-up cockpit anchor clear of its low carbon roof visor
             cameraAnchors: model.gt3Cockpit ? gt3RigCameraAnchors : car === "lc-lmdh" ? lcLmdhCameraAnchors : undefined,
@@ -3860,6 +3888,7 @@ export class DriveSession {
         spotHost: headlightHost,
         hostAllSpots: hostSpots,
         shapeSpot: webgpuKit?.shapeHeadlightSpot,
+        bodyLength: bodyLengthOf(car),
       });
       made.group.traverse((o) => {
         const light = o as THREE.SpotLight;
@@ -3882,6 +3911,7 @@ export class DriveSession {
       spotHost: headlightHost,
       hostAllSpots: hostSpots,
       shapeSpot: webgpuKit?.shapeHeadlightSpot,
+      bodyLength: bodyLengthOf(carIdNow),
     });
     if (hostSpots) for (const spot of carHeadlights.spotLights) darkOffscreen(spot);
     /**
@@ -4497,8 +4527,8 @@ export class DriveSession {
       setSceneryDensityScale(plan.shortScenery ? SHORT_SCENERY_DENSITY : 1);
       // Ultra's moving water in the harbour, ponds and pools (WebGPU)
       setCircuitWater(webgpuKit !== null && plan.water === true);
-      // Ultra's darker contact shadows under the cars (its sky fills the cars' shadows more)
-      setContactShadowUltra(webgpuKit !== null && g.quality === "ultra");
+      // The cars' contact shadows: darkest where the sun casts none, Ultra's own (its sky fills the cars' shadows more)
+      setContactShadowLook(webgpuKit !== null && g.quality === "ultra" ? "ultra" : plan.shadows === "off" ? "low" : "standard");
       puddleWakes.enabled = webgpuKit !== null && plan.wakes === true;
       if (puddleWakes.enabled) puddleWakes.prime();
       visualFx.spray.puddles = puddleWakes.enabled ? puddleWakes : null;
@@ -6736,29 +6766,29 @@ export class DriveSession {
       );
       markLoad("ready", programCount());
       endPoolWarmUp();
-      // WebGPU: ready once the first frame drawn after the warm-up is on screen (readyAfterFrame), not before it. That
+      // WebGPU: ready once the first frame drawn after the warm-up is on screen (readyFramesLeft), not before it. That
       // frame is the first the loading screen leaves to show; drawn while it fades, any pipeline the warm-up missed
       // compiled behind a picture already gone (a renderer swap to Ultra on Windows: an empty page for seconds, then the
       // half-built frames). A frame that never comes (a hidden tab) lets it go after READY_FRAME_WAIT_MS
-      if (prepared) {
-        readyAfterFrame = true;
+      // WebGL: the same behind the loading screen, after its first few frames (READY_FRAMES_WEBGL)
+      if (prepared || (appPhaseNow === "loading" && !gpuLost)) {
+        readyFramesLeft = prepared ? 1 : READY_FRAMES_WEBGL;
         readyFrameTimer = window.setTimeout(publishReady, READY_FRAME_WAIT_MS);
       } else setAssetsReady(true);
       // A warm-up given up on before it began: the sky starts now
       startSkyForWarmUp();
     };
-    /** WebGPU: the next drawn frame lets the loading screen go once the GPU has finished it (settleWarmup) */
-    let readyAfterFrame = false;
+    /** The frames still to be drawn before the loading screen goes, the last one finished by the GPU (settleWarmup) */
+    let readyFramesLeft = 0;
     let readyFrameTimer: number | undefined;
     const publishReady = () => {
       if (readyFrameTimer !== undefined) window.clearTimeout(readyFrameTimer);
       readyFrameTimer = undefined;
-      readyAfterFrame = false;
+      readyFramesLeft = 0;
       if (!disposed && !this.snapshot.assetsReady) setAssetsReady(true);
     };
     const readyOnFrameDone = () => {
-      if (!readyAfterFrame) return;
-      readyAfterFrame = false;
+      if (readyFramesLeft === 0 || --readyFramesLeft > 0) return;
       // Drawn: the wait is the GPU's now, however long its pipelines take
       if (readyFrameTimer !== undefined) window.clearTimeout(readyFrameTimer);
       readyFrameTimer = undefined;
@@ -6780,8 +6810,19 @@ export class DriveSession {
      */
     let menuWarmupStarted = false;
     let menuWarmupSettled = false;
-    const startMenuWarmup = () => {
+    /**
+     * WebGL, straight out on track (the home page's Drive, a challenge): the garage never shows on that way, so its
+     * warm-up waits for the first pause, or the menus themselves (it was a third of such a start's programs, and held
+     * the circuit's parse back). `beside`: under a paused drive's frames, a few materials a frame, and stopped by a drive
+     * that goes on (the next pause carries on: what it compiled is kept)
+     */
+    const garageWaits = () => !prepared && (!preferMenuNow || warmupSettled) && !inGarage();
+    /** The garage is up before its warm-up is done: the picture holds behind the "Preparing car" cover (`animate`) */
+    const garageHolds = () => !prepared && warmupSettled && menuWarmupStarted && !menuWarmupSettled && inGarage();
+    const startMenuWarmup = (beside = false) => {
       menuWarmupStarted = true;
+      // After the loading: under a paused drive until it goes on, or with the garage's first picture held for it
+      let late = false;
       noteLoadStep("menus: car and garage warm-up");
       // One frame later the car model has been swapped in by its own (earlier) listener
       requestAnimationFrame(() => {
@@ -6853,15 +6894,17 @@ export class DriveSession {
             prepareCarForShowroom();
             showroomGarage.place(carRig.root.position, carRig.root.quaternion);
             showroomGarage.begin(carRig.root);
-            const stop = () => disposed || gpuLost || warmupSettled;
+            late = warmupSettled;
+            const stop = late ? () => disposed || gpuLost || drivingNow() : () => disposed || gpuLost || warmupSettled;
             const target = postFx.composer.inputBuffer;
             const probeView = reflectionProbe.filmingView();
+            const pace = beside ? { sliced: true, budgetMs: 4 } : {};
             const jobs: Promise<unknown>[] = [
-              compileView(renderer, scene, camera, { target, only: showroomGarage.root, stop }),
-              compileView(renderer, scene, camera, { target, only: carRig.root, stop }),
+              compileView(renderer, scene, camera, { target, only: showroomGarage.root, stop, ...pace }),
+              compileView(renderer, scene, camera, { target, only: carRig.root, stop, ...pace }),
             ];
             if (probeView) {
-              jobs.push(compileView(renderer, scene, probeView.camera, { target: probeView.target, only: showroomGarage.root, leaveOut: carRig.root, stop }));
+              jobs.push(compileView(renderer, scene, probeView.camera, { target: probeView.target, only: showroomGarage.root, leaveOut: carRig.root, stop, ...pace }));
             }
             compiled = Promise.all(jobs);
           } catch (err) {
@@ -6874,6 +6917,11 @@ export class DriveSession {
           .catch((err) => console.warn("Garage warm-up failed (its first frames will compile instead)", err))
           .finally(() => {
             if (!disposed) {
+              // A drive went on, or out of the garage, before it was done: the next pause, or the garage, does the rest
+              if (late && drivingNow()) {
+                menuWarmupStarted = false;
+                return;
+              }
               menuWarmupSettled = true;
               setMenuReady(true);
               // An early circuit's parse waited for this (checkAssets)
@@ -6881,6 +6929,14 @@ export class DriveSession {
             }
           });
       });
+    };
+    // (not online, where the others race on behind the menu: the garage does it behind its cover)
+    warmGarageBeside = () => {
+      if (prepared || menuWarmupStarted || !warmupSettled || raceNow().kind === "mp") return;
+      window.setTimeout(() => {
+        if (disposed || gpuLost || menuWarmupStarted || appPhaseNow !== "driving" || !this.snapshot.paused) return;
+        startMenuWarmup(true);
+      }, GARAGE_BESIDE_PAUSE_MS);
     };
     /**
      * Background circuit warm-up while the player is in the showroom (`appPhase === "title"`, or the first-run setup
@@ -7058,7 +7114,7 @@ export class DriveSession {
         // Early bytes already coming in: heading for the menus, the circuit's parse waits for the garage's warm-up so the
         // two never share the main thread; else (or a drive waiting for it) it goes now, as the deferred download does
         if (!builtCircuit.modelBytesEarly || menuWarmupSettled || !preferMenuNow) triggerTrackLoad();
-        if (!menuWarmupStarted) startMenuWarmup();
+        if (!menuWarmupStarted && !garageWaits()) startMenuWarmup();
       }
       if (warmupStarted) return;
       const settled = tasks.filter((t) => t.id !== "shaders").every(settledTask);
@@ -7991,6 +8047,7 @@ export class DriveSession {
           }
         });
         if (stop()) return;
+        if (!prepared) trackState.drawForWarmUp(renderer);
         // WebGPU Ultra: the stages switched off for now (the lamps' beams, the sun's rays, a replay's focus, the rain's
         // splashes) draw once too, so switching one on later builds nothing
         // (and what shows later shown, for its passes: the scene's, the see-through one, the shadow, its own)
@@ -8169,10 +8226,11 @@ export class DriveSession {
       const clip = clipRun && !clipRun.sound ? clipRun : null;
       // A car switch on the title screen: the car kept on screen and the new one change places once its model is in
       releaseOutgoingCar(nowMs);
+      if (!showroomCarCover && garageHolds()) showroomCarCover = { fromMs: nowMs, untilMs: nowMs + CAR_MODEL_WAIT_MS, shown: false };
       let draw =
         !gpuLost &&
         relighting === null &&
-        !(prepared ? compileHoldsPicture() || precompileCarModel(nowMs) : precompileCarModel(nowMs)) &&
+        !(prepared ? compileHoldsPicture() || precompileCarModel(nowMs) : garageHolds() || precompileCarModel(nowMs)) &&
         (clip ? !clip.sink.busy() && !this.snapshot.paused && !this.snapshot.seatPanel : renderer.xr.isPresenting || pacer.shouldDraw(nowMs));
       // The showroom's "Preparing car" cover (light car memory, WebGPU): up once the switch has taken a moment, down
       // with the first frame that draws the new car
@@ -8245,6 +8303,8 @@ export class DriveSession {
       );
       const appPhase = appPhaseNow;
       const inMenu = appPhase !== "driving";
+      // The last frames behind the loading screen (settleWarmup): drawn as the drive's first ones, with nothing stepped
+      const settling = appPhase === "loading" && readyFramesLeft > 0;
       // Only the title screen counts its idle time: back on it from anywhere else, the clock starts over
       const menuIdleMs = menuIdle.idleMs(nowMs, pads);
       if (appPhase !== "title") menuIdle.reset(nowMs);
@@ -9347,7 +9407,7 @@ export class DriveSession {
         if (retireStep.retire && immobileNow) {
           console.info(`[race] retired (${immobileNow.cause})`);
           padRestartHeldSinceMs = null;
-          if (mpRace) mpRace.retire(immobileNow.reason ?? "damage");
+          if (mpRace) mpRace.retire(immobileNow.reason ?? (immobileNow.cause === "fuel" ? "fuel" : "damage"));
           else aiField?.retirePlayer?.();
         }
         recoveryAsked = null;
@@ -9708,6 +9768,7 @@ export class DriveSession {
             compound: this.snapshot.tireCompound,
             aero: physics.aeroPreset,
             tuner: garageTunerFrom(physics.telemetry.liveTuner),
+            onV4: v4Requested,
           });
           for (const listener of lapListeners) listener(done.summary, done.recording);
         }
@@ -10470,7 +10531,7 @@ export class DriveSession {
       const resultsBackdrop = resultsBackdropOn({ shown: resultsShown, driving: !inMenu, replaying, watching });
       const resultsOrbit = resultsOrbitOn(resultsBackdrop, inVr) && !podium.playing;
       const mode: CameraMode =
-        inVr ? "cockpit" : inMenu || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
+        inVr ? "cockpit" : (inMenu && !settling) || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
       const view = CAMERA_MODES[mode];
       const lc26Cams = carRig.getCameraAnchors();
       const carFovDeg = lc26Cams ? lc26Cams.cockpit.fovDeg : FALLBACK_COCKPIT_FOV_DEG;
@@ -10605,7 +10666,7 @@ export class DriveSession {
             // screen (compileForComposer below), so its material is compiled with the loading
             wheelDisplay.setChoice(settings.hud.wheelScreen);
           }
-          wingMirrors = new WingMirrors(renderer, scene, lc26Body, { screenTarget: mirrorScreenTarget, reach: mirrorReach });
+          wingMirrors = new WingMirrors(renderer, scene, lc26Body, { screenTarget: mirrorScreenTarget, sceneCompileToCome: !warmupSettled, reach: mirrorReach });
           armLiveMirrorsFrame();
         }
         // Probe ported wheel and GT3 cockpit dashes as soon as the GLB attaches (anchors become non-null on load),
@@ -10625,6 +10686,7 @@ export class DriveSession {
                 eyeInModel: anchors.cockpit.pos,
                 glassPatches,
                 screenTarget: mirrorScreenTarget,
+                sceneCompileToCome: !warmupSettled,
                 reach: mirrorReach,
               });
               armLiveMirrorsFrame();
@@ -10659,6 +10721,7 @@ export class DriveSession {
                 hide: carRig.root,
                 outside: true,
                 screenTarget: mirrorScreenTarget,
+                sceneCompileToCome: !warmupSettled,
                 reach: mirrorReach,
                 extMirrorOverrides,
               });
@@ -10919,7 +10982,7 @@ export class DriveSession {
               ? {
                   position: carRig.root.position,
                   quaternion: carRig.root.quaternion,
-                  wheelbaseM: physics.wheelbaseM,
+                  wheelbaseM: physics.wheelbaseM * bodyLengthOf(carRigCar),
                   frontWheel: showFrontWheel(carRig),
                 }
               : null,
@@ -10951,7 +11014,7 @@ export class DriveSession {
         const feelSettings = settingsNow.cameraFeel;
         cameraFeelFrame(
           feelSettings,
-          { mode, speedKmh: camCar.telemetry.speedKmh, inVr, triple: screensNow !== null, menu: inMenu || showCamera },
+          { mode, speedKmh: camCar.telemetry.speedKmh, inVr, triple: screensNow !== null, menu: (inMenu && !settling) || showCamera },
           camFeel
         );
         postFx.setSpeedFx?.(camFeel.vignette, camFeel.radialBlur, feelSettings.vignette > 0 || feelSettings.radialBlur > 0);
@@ -10964,7 +11027,7 @@ export class DriveSession {
           car: camCar,
           carPos: camCarPos,
           carVelocity: camCarVel,
-          anchor: onboardViews.resolve(camAnchors, mode, camCarId, camNudges, inVr),
+          anchor: onboardViews.resolve(camAnchors, mode, camCarId, camNudges, inVr, bodyLengthOf(camCarId)),
           chassis: camChassis,
           onboardFovShift,
           headMovement: settingsNow.hud.headMovement,
@@ -10975,7 +11038,7 @@ export class DriveSession {
           freeLook,
           helmetCam,
           feel: camFeel,
-          menu: inMenu
+          menu: inMenu && !settling
             ? {
                 close: appPhase === "wizard" && wizardStep === "car",
                 // On three screens the menu is on the centre one: the car is framed beside it there
@@ -11192,8 +11255,9 @@ export class DriveSession {
         if (blueCue.voice && spotterLive) spotter.say("blue_flag", spotterConfig, spotterOut, 0.4);
       }
 
-      // Nothing to draw behind the opaque loading screen (the shaders are compiled separately), or with no GPU context
-      if (appPhase === "loading" || gpuLost) return;
+      // Nothing to draw behind the opaque loading screen (the shaders are compiled separately) but its last frames, or
+      // with no GPU context
+      if ((appPhase === "loading" && !settling) || gpuLost) return;
 
       // Weather: sun, sky, fill and fog, the wet look of the road, spray, and rain around the camera
       const wx = trackEnv.weather;
@@ -11396,6 +11460,9 @@ export class DriveSession {
         }
         carHeadlights.setFlash(playerFlashing && !replaying);
         carHeadlights.setLensesLit(garageLensesLit);
+        // Daylight drowns a dipped beam (Ultra's own lights keep their strength)
+        const beamShare = webgpuKit ? 1 : beamDaylightShare(skyConditions.elevationDeg);
+        carHeadlights.setDaylight(beamShare);
         carHeadlights.setEnabled(headlights.player, playerBrakingNow, camera, view.anchor !== null && (!replaying || rp.focusedCarId === "player"));
         // Ultra's shaped headlight draws its shadow only while it shines, and not once the rung took it
         if (carHeadlights.shaped) {
@@ -11447,7 +11514,7 @@ export class DriveSession {
           setSkyFlash: postFx.setLightningFlash ? (level, toward) => postFx.setLightningFlash!(level, toward) : undefined,
         });
         floodLights?.update(nightShareOf(skyConditions.elevationDeg), rainCamPos, drawDtS, view.anchor !== null ? FLOOD.onboardLamps : undefined);
-        if (opponentBeams) opponentBeams.update(beamScratch, realLamps ? 0 : beamCount, rainCamPos);
+        if (opponentBeams) opponentBeams.update(beamScratch, realLamps ? 0 : beamCount, rainCamPos, beamShare);
         let wetLampCount = 0;
         if (wetRoadNow) {
           wetLampCount = carHeadlights.wetRoadLamps(wetLampScratch, 0);
@@ -11709,6 +11776,7 @@ export class DriveSession {
                     vr.showingPauseHint(nowMs) ? tx("game.vr.pauseHint") : null,
                     Boolean(track.pointToPoint)
                   );
+          updateCityScenery(camera, true);
           vr.render(scene, camera.position, camera.quaternion, hudModel, nowMs);
         } else if (!warmupSettled && prepared && !(garageUp && menuWarmupSettled)) {
           // WebGPU: nothing is drawn behind the loading screen until the warm-up is done with it (settleWarmup): these
@@ -11750,6 +11818,7 @@ export class DriveSession {
           const unlive = liveMirrors?.showLiveForWarmUp();
           if (garageUp) showroomGarage.begin(carRig.root);
           try {
+            updateCityScenery(camera, screensNow !== null);
             postFx.render(drawDtS);
           } finally {
             showroomGarage.end();

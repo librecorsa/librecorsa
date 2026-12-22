@@ -3,7 +3,7 @@
  *
  * - On `pro`, a car keeps only the electronics the real car raced with (`factoryProAids`), matching `presetAidLevels`
  *   in `race-aids.ts`: GT3s and the MX-5 GT4 keep TC and ABS, LMDh / 496R / JS P4 / F1 2007 keep TC only, Liana / R33
- *   JGTC keep ABS only, and modern F1 / Zonda / classics / Scirocco / kart / Copa Montana / CAT04 lock both TC and ABS
+ *   JGTC keep ABS only, and modern F1 / Zonda / classics / Scirocco / kart / Copa Montana / CAT04 / Legends Car lock both TC and ABS
  *   to 0.
  * - `clampAidsForPreset` enforces those limits on live tuner patches, saved player aids, and applied shared setups.
  * - `effectiveLapAssists` classifies every lap frame by the aids actually in force (including any dial override,
@@ -44,20 +44,30 @@ export const FACTORY_PRO_DIALS: Readonly<Record<VehicleModelId, { readonly tcLev
   "nissan-r32-jtcc": { tcLevel: 0, absLevel: 0 },
   "bmw-m1-procar": { tcLevel: 0, absLevel: 0 },
   "vw-scirocco-gtx": { tcLevel: 0, absLevel: 0 },
+  // Its switchable traction control and no ABS, as the SE30 had
+  "lamborghini-diablo-se30-jota": { tcLevel: 3, absLevel: 0 },
   "chaparral-2d": { tcLevel: 0, absLevel: 0 },
   "chaparral-2d-67": { tcLevel: 0, absLevel: 0 },
   "porsche-934-rsr": { tcLevel: 0, absLevel: 0 },
   "f1-2007": { tcLevel: 4, absLevel: 0 },
+  // No traction control and no ABS [spec electronics.ini PRESENT 0]
+  "mclaren-mp4-13": { tcLevel: 0, absLevel: 0 },
+  "fr35-2014": { tcLevel: 0, absLevel: 0 },
   "bmw-m6-gt3": { tcLevel: 3, absLevel: 3 },
   "zonda-c12r": { tcLevel: 0, absLevel: 0 },
   ka100: { tcLevel: 0, absLevel: 0 },
   "mx5-gt4": { tcLevel: 2, absLevel: 2 },
+  // ABS and no traction control [spec electronics.ini TRACTION_CONTROL PRESENT=0]
+  "mx5-cup": { tcLevel: 0, absLevel: 3 },
   "aston-vantage-gte": { tcLevel: 3, absLevel: 0 },
   "porsche-911-rsr": { tcLevel: 3, absLevel: 0 },
   // Traction control and no ABS [spec electronics.ini ABS PRESENT=0]
   "ferrari-488-gte": { tcLevel: 3, absLevel: 0 },
   "nissan-gtr-gt1": { tcLevel: 2, absLevel: 0 },
   "copa-montana": { tcLevel: 0, absLevel: 0 },
+  // No traction control and no ABS [spec electronics.ini]
+  euronascar: { tcLevel: 0, absLevel: 0 },
+  "legends-car": { tcLevel: 0, absLevel: 0 },
   "ligier-jsp4": { tcLevel: 2, absLevel: 0 },
   "audi-r8-hit": { tcLevel: 2, absLevel: 1 },
   "oreca-07": { tcLevel: 4, absLevel: 0 },

@@ -232,6 +232,7 @@ const STEER_LOCK_CLASSES = [
   { name: "GT3", models: ["amg-gt3"] },
   { name: "BMW M6 GT3", models: ["bmw-m6-gt3"] },
   { name: "Mazda MX-5 NE GT4", models: ["mx5-gt4"] },
+  { name: "Global Mazda MX-5 Cup", models: ["mx5-cup"] },
   { name: "Aston Martin V8 Vantage GTE", models: ["aston-vantage-gte"] },
   { name: "Porsche 911 RSR", models: ["porsche-911-rsr"] },
   { name: "Ferrari 488 GTE Evo", models: ["ferrari-488-gte"] },
@@ -251,10 +252,14 @@ const STEER_LOCK_CLASSES = [
   { name: "Chaparral 2D", models: ["chaparral-2d", "chaparral-2d-67"] },
   { name: "Porsche 934", models: ["porsche-934-rsr"] },
   { name: "Chevrolet Copa Montana", models: ["copa-montana"] },
-  // The two road cars turn through different locks
+  { name: "Euro NASCAR", models: ["euronascar"] },
+  // The road cars turn through different locks
   { name: "Suzuki Liana", models: ["liana"] },
   { name: "VW Scirocco", models: ["vw-scirocco-gtx"] },
+  { name: "Lamborghini Diablo", models: ["lamborghini-diablo-se30-jota"] },
   { name: "CAT04", models: ["cat04"] },
+  { name: "McLaren MP4-13", models: ["mclaren-mp4-13"] },
+  { name: "Formula Renault 3.5", models: ["fr35-2014"] },
 ] as const;
 
 
