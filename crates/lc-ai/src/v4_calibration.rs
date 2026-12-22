@@ -331,7 +331,6 @@
 //! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
 //! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
-//! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
 //! The one with a reference, the Vanwall 680 (+0.49 %, 340.9 against 340.8 km/h), was checked the same way on steel
 //! discs in both models and met it: at Sebring in 2023 WEC qualifying it ran 1.020 times the best Porsche 963's lap,
@@ -341,8 +340,9 @@
 //!
 //! The R33 JGTC (+0.21 %, 272.9 against 273.0 km/h) was checked the same way and is off the list now: its brakes are V4's
 //! own (**Grip and brakes**), the data's having stopped it on torque rather than grip. So are the Copa Montana (+0.13 %,
-//! 243.7 against 243.6; its brakes, and its tyres' relaxation length, [`relaxation_length_y`]) and the MX-5 GT4 (+0.20 %,
-//! 258.2 against 258.2 km/h; its tyres' relaxation length).
+//! 243.7 against 243.6; its brakes, and its tyres' relaxation length, [`relaxation_length_y`]), the MX-5 GT4 (+0.20 %,
+//! 258.2 against 258.2 km/h; its tyres' relaxation length) and the F12026 (+0.12 %, 301.2 against 301.4 km/h; its brake
+//! bias, [`brake_front_share`]).
 //!
 //! **Scirocco** (vw-scirocco-gtx; [`crank_torque_data`], [`tyre_size`], [`chassis_mass_kg`], [`drag_scale`]): the
 //! VW Scirocco 1.8 16V GTX of 08/85–12/88 at its maker's figures (ADAC Autokatalog,
@@ -856,6 +856,11 @@ pub fn brake_front_share(car_id: &str) -> Option<f64> {
         // module), and the tyre data's peak μ along the tyre at each wheel's load, solved for the deceleration they
         // give together: 63.5 % at 1.58 g
         "copa-montana" => Some(0.635),
+        // [derived: the front axle has to lock first] The config's 55 % was the lowest that did so without the engine's
+        // inertia in the rear brake-by-wire (`lc_sim::v4::brake_by_wire_v4`); with it the rears locked first at 46 and
+        // 63 km/h. In steps of 0.5 %, 56.5 % is the lowest at which the fronts lock first at 60, 100, 160, 250 and
+        // 300 km/h, on a half and a full battery, dry and on 1 mm of water
+        "f12026-car" => Some(0.565),
         _ => None,
     }
 }
@@ -1414,7 +1419,6 @@ pub fn ts_parity(car_id: &str) -> bool {
         "mtr-496r"
             | "audi-r8-hit"
             | "nissan-gtr-gt1"
-            | "f12026-car"
     )
 }
 

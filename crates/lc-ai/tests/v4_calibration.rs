@@ -469,11 +469,10 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 4] = [
+const TS_PARITY: [&str; 3] = [
     "mtr-496r",
     "audi-r8-hit",
     "nissan-gtr-gt1",
-    "f12026-car",
 ];
 
 #[test]
@@ -500,7 +499,7 @@ fn the_ts_parity_cars_get_no_factor_and_say_so() {
         assert!(!AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V3).ts_parity, "{id} on V3");
     }
     // The held cars, the calibrated ones and a car not looked at are not on it
-    for id in ["zonda-c12r", "chaparral-2d-67", "amg-gt3", "bmw-m4-gt3", "lc-gt3", "lc-lmdh", "oreca-07", "lc25", "lc26", "ferrari-488-gte", "porsche-911-rsr", "aston-vantage-gte", "bmw-m6-gt3", "unlisted"] {
+    for id in ["zonda-c12r", "chaparral-2d-67", "amg-gt3", "bmw-m4-gt3", "lc-gt3", "lc-lmdh", "oreca-07", "lc25", "lc26", "ferrari-488-gte", "porsche-911-rsr", "aston-vantage-gte", "bmw-m6-gt3", "f12026-car", "unlisted"] {
         assert!(!ts_parity(id), "{id}");
     }
     // The readout of a car registered under one of them
@@ -551,6 +550,16 @@ fn the_r33_and_the_copa_brake_to_their_tyre_limit_on_v4_only() {
         assert_eq!((j["brakeTorqueNm"].as_f64(), j["brakeFrontShare"].as_f64()), (Some(nm), share), "{id}");
         assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id}");
     }
+}
+
+#[test]
+fn the_f12026_locks_its_fronts_first_on_v4_only() {
+    // Its bias alone: the brakes' torque stays the config's
+    assert_eq!((brake_front_share("f12026-car"), brake_torque_nm("f12026-car")), (Some(0.565), None));
+    let (v4, _) = spawned_config(SimWorld::on_flat_ground(), "f12026-car");
+    let (plain, _) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
+    assert_eq!((v4.brakes.front_bias, v4.brakes.max_torque_nm), (0.565, plain.brakes.max_torque_nm));
+    assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "f12026-car"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
 }
 
 #[test]
