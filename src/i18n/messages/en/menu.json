@@ -134,6 +134,7 @@
     "chaparralMore": "3D model by {model}, LoDs by {lods}, skins by {skins}, physics by {physics}, config by {config}, sound by {sound}",
     "f12007Work": "Models, liveries, sound and physics of the eleven 2007 Formula 1 cars by <a>{author}</a>",
     "m6Work": "Model, liveries, sound and physics of the {car} by {author}",
+    "legendsWork": "Rework, physics and data of the {car} by {author}, on the original physics by {physics}; model by {model}, engine sounds by {sound}, liveries by {liveries}",
     "orecaMore": "Base 3D model by {model}, 3D parts by {parts}, rework by {rework}, aero and data by {data}, tyre data by {tyres}",
     "engineDataBy": "Engine, power and electronics data by {name}",
     "reworkWork": "Model rework, liveries, sound and physics of the {car} by {author}",

@@ -134,6 +134,7 @@
     "chaparralMore": "3B model {model}, LoD’ler {lods}, kaplamalar {skins}, fizik {physics}, yapılandırma {config}, ses {sound} tarafından",
     "f12007Work": "2007 sezonunun on bir Formula 1 aracının modelleri, kaplamaları, sesi ve fiziği, <a>{author}</a> tarafından",
     "m6Work": "{car} modeli, kaplamaları, sesi ve fiziği, {author} tarafından",
+    "legendsWork": "{car} için yeniden çalışma, fizik ve veriler: {author}; özgün fizik: {physics}; model: {model}; motor sesleri: {sound}; kaplamalar: {liveries}",
     "orecaMore": "Temel 3B model {model}, 3B parçalar {parts}, yeniden düzenleme {rework}, aerodinamik ve veriler {data}, lastik verileri {tyres} tarafından",
     "engineDataBy": "Motor, güç ve elektronik verileri {name} tarafından",
     "reworkWork": "{car} modelinin elden geçirilmesi, kaplamaları, sesi ve fiziği, {author} tarafından",

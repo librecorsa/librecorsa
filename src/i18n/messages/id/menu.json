@@ -134,6 +134,7 @@
     "chaparralMore": "Model 3D oleh {model}, LoD oleh {lods}, skin oleh {skins}, fisika oleh {physics}, konfigurasi oleh {config}, suara oleh {sound}",
     "f12007Work": "Model, livery, suara, dan fisika sebelas mobil Formula 1 musim 2007 oleh <a>{author}</a>",
     "m6Work": "Model, livery, suara, dan fisika {car} oleh {author}",
+    "legendsWork": "Pengerjaan ulang, fisika, dan data {car} oleh {author}, di atas fisika asli karya {physics}; model oleh {model}, suara mesin oleh {sound}, livery oleh {liveries}",
     "orecaMore": "Model 3D dasar oleh {model}, komponen 3D oleh {parts}, pengerjaan ulang oleh {rework}, aerodinamika dan data oleh {data}, data ban oleh {tyres}",
     "engineDataBy": "Data mesin, tenaga, dan elektronik oleh {name}",
     "reworkWork": "Pengerjaan ulang model, livery, suara, dan fisika {car} oleh {author}",

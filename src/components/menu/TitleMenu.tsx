@@ -675,6 +675,22 @@ const Credits: React.FC = () => {
               {tx("usedWithPermission")}
             </CreditRow>
           ) : null}
+          {carListed("legends-car") ? (
+            <CreditRow title="Legends Car '34 Coupe">
+              {tx("legendsWork", {
+                car: "Legends Car",
+                author: "David125_ITA",
+                physics: "Juise (Juha Mikkola) & Eero Forsblom",
+                model: "dauntless",
+                sound: "Venom34",
+                liveries: "Shadow118, roq, dauntless, Huuhkaja, Pasi Kovanen & Nrde",
+              })}{" "}
+              ({out("https://www.overtake.gg/members/david125_ita.1973644/")("OverTake")})
+              {store ? null : <> ({out("https://paypal.me/David125ITA")("PayPal")})</>}
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
           {carListed("ligier-jsp4") ? (
             <CreditRow title="Ligier JS P4">
               {tx("m6Work", { car: "Ligier JS P4", author: "iballobar13" })} (

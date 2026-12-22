@@ -134,6 +134,7 @@
     "chaparralMore": "Mô hình 3D: {model}, LoD: {lods}, skin: {skins}, vật lý: {physics}, cấu hình: {config}, âm thanh: {sound}",
     "f12007Work": "Mô hình, màu sơn, âm thanh và vật lý của mười một xe Công thức 1 mùa 2007 do <a>{author}</a> thực hiện",
     "m6Work": "Mô hình, màu sơn, âm thanh và vật lý của {car} do {author} thực hiện",
+    "legendsWork": "Bản làm lại, vật lý và dữ liệu của {car} do {author} thực hiện, dựa trên phần vật lý gốc của {physics}; mô hình của {model}, âm thanh động cơ của {sound}, tem xe của {liveries}",
     "orecaMore": "Mô hình 3D gốc: {model}, chi tiết 3D: {parts}, làm lại: {rework}, khí động học và dữ liệu: {data}, dữ liệu lốp: {tyres}",
     "engineDataBy": "Dữ liệu động cơ, công suất và điện tử: {name}",
     "reworkWork": "Làm lại mô hình, màu sơn, âm thanh và vật lý của {car} do {author} thực hiện",
