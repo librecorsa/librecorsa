@@ -13,7 +13,8 @@ import {
 import { carBoardTag } from "@/lib/cars/board-tag";
 import { VEHICLE_MODEL_IDS, type VehicleModelId } from "@/types/f1";
 import { OFF_BOARD_VEHICLES } from "@/lib/sim/lap-types";
-import { CARS_ON_HOLD, REPO_CAR_IDS, REPO_TRACK_IDS } from "@/lib/hosted-content";
+import { CARS_ON_HOLD } from "@/lib/cars/cars-on-hold";
+import { REPO_CAR_IDS, REPO_TRACK_IDS } from "@/lib/hosted-content";
 import outlines from "@/lib/home/circuit-outlines.json";
 import carLiveriesJson from "@/lib/home/car-liveries.json";
 import whatsNewJson from "@/lib/home/whats-new.json";

@@ -263,7 +263,7 @@ check('board class', real.conditions !== undefined && lapBoardClass(real.conditi
       `p${lapPhysicsVersion('amg-gt3', TRACK)} / p${lapPhysicsVersion('lc26', TRACK)}`
     );
     const olderRestarted = onOlderEngine(inRestart);
-    check('circuits: on the LC26\'s older engine too', olderRestarted === 1010 && fresh.restarted === 1540 && older.restarted === 1540, `p${olderRestarted} / p${fresh.restarted}`);
+    check('circuits: a restart moves the LC26 the same whichever engine a browser chose (V4 drives the one LC26)', olderRestarted === 1540 && fresh.restarted === 1540 && older.restarted === 1540, `p${olderRestarted} / p${fresh.restarted}`);
     check('circuits: the other circuits keep their boards', lapPhysicsVersion('amg-gt3', 'spielberg') === 10 && lapPhysicsVersion('lc26', 'spielberg') === 540 && circuitRevision('spielberg') === 0);
     const choices = boardChoices(TRACK);
     check(

@@ -408,6 +408,8 @@ export class SabHudRuntime implements HotTelemetrySource {
   private running = false;
   /** The circuit's lap (m): `trackProgress` is the frame's `track_s_m` over it; 0 until the page gives it */
   private lapLengthM = 0;
+  /** The driven car's telemetry on the page, for what the frame doesn't carry (`setSessionSource`); null: the session's */
+  private drivenCar: (() => CarTelemetry | null) | null = null;
   /** The page's own telemetry the session's fields are carried from each frame (`setSessionSource`); null: none */
   private session: (() => CarTelemetry | null) | null = null;
   /** The driven car's tyres as its grip temperature needs them (`setTyreGrip`) */
@@ -503,10 +505,15 @@ export class SabHudRuntime implements HotTelemetrySource {
    * `timeTrial`, `pit`, `trackLimits`, `lowGrip`, `overtakingRules`), the driver (`drivingInput`, `aiAutopilot`,
    * `recovery`, `runId`), the tyres' working window (`tireOptimalTempC`), the tuner the MFD sets (`liveTuner`) and the
    * car's channels (`f12026`, with the sim's TC / ABS lamps over them). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
-   * starting telemetry had them
+   * starting telemetry had them.
+   *
+   * `driven`: the driven car's telemetry as the page has it, for what the frame has no place for and the HUD shows: where
+   * it is on the lap (sector, corner, slope, pit lane), the surfaces under it, the others round it (`peers`, `radar`), the
+   * Boost and Overtake controls and the driver's aids. Null: `source`'s
    */
-  setSessionSource(source: (() => CarTelemetry | null) | null): void {
+  setSessionSource(source: (() => CarTelemetry | null) | null, driven: (() => CarTelemetry | null) | null = null): void {
     this.session = source;
+    this.drivenCar = driven;
   }
 
   /**
@@ -605,6 +612,8 @@ export class SabHudRuntime implements HotTelemetrySource {
         m.bestSectorTimesMs[i] = sectorKey < 0 ? null : sector;
       }
     }
+    // (with the times, so a sector's end and its time come together)
+    if (clock.hasSectors) m.currentSector = clock.currentSector;
     m.lapInvalid = clock.lapInvalid;
     m.lastLapValid = clock.lastLapValid;
     m.outLap = clock.outLap;
@@ -694,6 +703,36 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.channelsNow.src = ch ?? null;
     this.channelsNow.bits = flags;
     m.f12026 = ch ? this.channelsNow.view : undefined;
+    const d = this.drivenCar?.() ?? s;
+    m.currentSector = d.currentSector;
+    m.currentTurnNumber = d.currentTurnNumber;
+    m.currentTurnName = d.currentTurnName;
+    m.slopePercent = d.slopePercent;
+    m.bankingDeg = d.bankingDeg;
+    m.topSpeedThisLapKmh = d.topSpeedThisLapKmh;
+    m.pitLane = d.pitLane;
+    m.offTrack = d.offTrack;
+    m.onKerbLeft = d.onKerbLeft;
+    m.onKerbRight = d.onKerbRight;
+    m.surface = d.surface;
+    m.wheelSurfaces = d.wheelSurfaces;
+    m.tireSlipRatio = d.tireSlipRatio;
+    m.driveshaftRadS = d.driveshaftRadS;
+    m.peers = d.peers;
+    m.radar = d.radar;
+    m.brakingUrgency = d.brakingUrgency;
+    m.targetCornerSpeedKmh = d.targetCornerSpeedKmh;
+    m.ersBoostActive = d.ersBoostActive;
+    m.manualOverrideActive = d.manualOverrideActive;
+    m.overtakeRace = d.overtakeRace;
+    m.overtakeAvailable = d.overtakeAvailable;
+    m.overtakeInUse = d.overtakeInUse;
+    m.overtakeAuto = d.overtakeAuto;
+    m.autoXMode = d.autoXMode;
+    m.clutchControl = d.clutchControl;
+    m.neutralControl = d.neutralControl;
+    m.steerInput = d.steerInput;
+    m.steerLockDeg = d.steerLockDeg;
   }
 
   /** The frame into the mirror and `raw` */

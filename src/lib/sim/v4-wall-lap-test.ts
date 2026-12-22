@@ -152,7 +152,7 @@ async function main(): Promise<void> {
   check("the page judges V4's barrier time", session.includes("const tl = fromV4 ? v4CarTel! : t;") && session.includes("wallContactS: wallS,"));
   check("a car put out by its damage loses the lap", session.includes("if (v4Play?.damageStatus()?.terminal) {\n          v4Lap!.invalidate();"));
   check("the deletion reaches V4's lap clock", session.includes("if (fromV4) v4Lap?.invalidate();"));
-  check("only a solo practice or time trial lap is recorded (no AI race, room race or qualifying)", session.includes("} else if (driving && !aiField && !mpRace && !quali) {"));
+  check("only a solo practice or time trial lap is recorded (no AI race, room race or qualifying)", session.includes("const lapsRun = driving && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);") && session.includes("} else if (lapsRun) {"));
   check("a lap that is not valid is never uploaded", page.includes("if (!summary.valid || summary.autopilot) return;"));
 
   console.log(failures ? `\n${failures} failed` : "\nAll wall-lap checks passed");
