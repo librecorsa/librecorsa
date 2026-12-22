@@ -3,7 +3,7 @@ import { AerialPerspectiveEffect, PrecomputedTexturesGenerator, SkyMaterial } fr
 import { CloudShape, CloudShapeDetail, CloudsEffect, LocalWeather, Turbulence } from "@takram/three-clouds";
 import { withBasePath } from "@/lib/base-path";
 import { mobileClassGpu } from "@/lib/vr/headset";
-import { hasParallelCompile, linkedAhead } from "./compile-slices";
+import { compilingDrawn, hasParallelCompile, linkedAhead } from "./compile-slices";
 import { patchShader, type ShaderPatch } from "./shader-patch";
 import { cloudSkyFor, describeClouds, pickCloudRecipe, type CloudRecipe, type CloudSkySetup } from "./cloud-recipes";
 import { nightShareOfElevation, nightSkyGlsl } from "./night-sky";
@@ -478,6 +478,20 @@ function allowReversedDepth(owner: unknown): void {
 }
 
 /**
+ * The clouds' noise volumes draw themselves once, on the first frame with clouds. The loading's dry run of a frame
+ * (compileDrawn: every draw turned into a compile) can be that frame, when the sky is ready early: they counted as
+ * drawn and stayed empty, and the session had no clouds at all. A dry run now leaves them still to draw.
+ */
+export function drawAfterDryRun(texture: { needsRender: boolean; render(renderer: THREE.WebGLRenderer, deltaTime?: number): void }): void {
+  const render = texture.render.bind(texture);
+  texture.render = (renderer, deltaTime) => {
+    const due = texture.needsRender;
+    render(renderer, deltaTime);
+    if (compilingDrawn()) texture.needsRender = due;
+  };
+}
+
+/**
  * Shadow-map updates the clouds always draw first: the loading's warm-up frames compile their programs, so a night
  * that turns to day later (the time of day running) builds nothing mid-drive
  */
@@ -564,7 +578,10 @@ export class PhysicalSky {
     const shapeDetail = new CloudShapeDetail();
     const turbulence = new Turbulence();
     this.procedural.push(localWeather, shape, shapeDetail, turbulence);
-    for (const p of this.procedural) allowReversedDepth(p);
+    for (const p of [localWeather, shape, shapeDetail, turbulence]) {
+      allowReversedDepth(p);
+      drawAfterDryRun(p);
+    }
     this.noise = { localWeather, shape, shapeDetail, turbulence };
 
     this.generator = new PrecomputedTexturesGenerator(renderer);
