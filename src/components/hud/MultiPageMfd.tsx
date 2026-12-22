@@ -64,6 +64,8 @@ import { EnergySheet, RadarSheet, RelativeSheet, StandingsSheet, TyresSheet, use
 
 /** Opened by a press (not by the driver asking for the MFD), it closes again after this long without one (ms) */
 const AUTO_FOLD_MS = 3500;
+/** Open, its gaps, temperatures and fuel are read this often (ms): a press, a new lap or a pit call shows at once */
+const OPEN_READ_MS = 200;
 /** The tab and sheet last open, remembered across sessions */
 const NAV_KEY = "lc.mfd";
 const PLANS_KEY = "lc.mfdPitPlans";
@@ -160,7 +162,8 @@ export interface MultiPageMfdProps {
   onRadarShown?: (shown: boolean) => void;
   /**
    * The telemetry store, where the HUD runs the hot writer (hot-hud.tsx): the layer around this panel then renders
-   * only on a structural change. A folded panel only follows its summary and lap history.
+   * only on a structural change. A folded panel only follows its summary and lap history, an open one reads the rest
+   * a few times a second (`OPEN_READ_MS`).
    */
   source?: HotTelemetrySource | null;
 }
@@ -195,15 +198,21 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
   const writer = useHudWriter();
   const fuelUsed = useFuelInUse();
   const t = useGatedTelemetry(source, telemetry, (sample) => {
-    if (!navState.folded || !writer) return null;
+    if (!writer) return null;
     const u = sample.liveTuner;
     const pit = sample.pit;
-    return [
+    const shown: unknown[] = [
       sample.runId, sample.lapCount, sample.race?.phase, sample.race?.position, sample.race?.fieldSize,
       fuelUsed(sample), hasBattery(sample, u ?? FALLBACK_TUNER), u?.driveMode,
       u?.tcLevel, u?.tc2Level, u?.absAllowed, u?.absLevel, u?.brakeBiasPct,
       pit?.strategy.nextCompound, pit?.strategy.boxRequested, pit?.stopsMade,
     ];
+    if (navState.folded) return shown;
+    shown.push(
+      u?.tcSlipAngleLevel, u?.brakeMigrationPct, u?.diffEntry, u?.diffMid, u?.diffExit, u?.engineMap, u?.ersMode,
+      u?.motorDeployKw, u?.regenKw, pit?.strategy.repairDamage, pit?.phase, Math.floor(performance.now() / OPEN_READ_MS),
+    );
+    return shown;
   });
   const layer = useHotLayer({ t, deltaS: null, lapInvalid: false });
   const skin = useHudSkin();

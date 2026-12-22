@@ -660,6 +660,56 @@ async function main() {
     assert.equal(src.subscriptions(), 0);
   });
 
+  await check("live open MFD reads a few times a second, and a dial change shows at once", async () => {
+    const { HotHudProvider } = await import("../../src/components/hud/hot-hud");
+    const { HotHudWriter } = await import("../../src/components/hud/hot-hud-writer");
+    storage.clear();
+    const container = doc.createElement("div");
+    doc.body.appendChild(container);
+    const root = createRoot(container as unknown as Element);
+    const initial = makeTelemetry(0);
+    const src = makeSource(initial);
+    const writer = new HotHudWriter(initial);
+    writer.attach(src);
+    const realNow = performance.now;
+    let clock = 10_000;
+    performance.now = () => clock;
+    let commits = 0;
+    try {
+      flushSync(() => root.render(React.createElement(I18nProvider, null,
+        React.createElement(HotHudProvider, { value: { writer, ctx: writer.ctx } },
+          React.createElement(React.Profiler, { id: "mfd-open", onRender: () => { commits++; } },
+            React.createElement(MultiPageMfd, {
+              telemetry: initial, source: src, tracker, trackLengthM: 5000, compound: "soft",
+              defaultFolded: false, autoFold: false,
+            }))))));
+      assert.ok(container.textContent.includes("YOU"), container.textContent);
+      const mounted = commits;
+      // Three seconds of driving at 60 samples a second, the cars around the player changing in every one
+      for (let i = 1; i <= 180; i++) {
+        clock += 1000 / 60;
+        const sample = makeTelemetry(i, { fuelKg: 40 });
+        sample.race!.standings[3].driverCode = `A${i}Z`;
+        flushSync(() => src.push(sample));
+      }
+      const driven = commits - mounted;
+      assert.ok(driven >= 14 && driven <= 17, `3 s open should be about 15 readings (got ${driven})`);
+      const last = /A(\d+)Z/.exec(container.textContent);
+      assert.ok(last && Number(last[1]) >= 168, `the open sheet should be at most 0.2 s old (got ${container.textContent})`);
+      const before = commits;
+      const turned = makeTelemetry(180, { fuelKg: 40 });
+      turned.liveTuner = { ...turned.liveTuner!, engineMap: (turned.liveTuner?.engineMap ?? 2) + 1 };
+      flushSync(() => src.push(turned));
+      assert.equal(commits, before + 1, "a dial change should render at once");
+    } finally {
+      performance.now = realNow;
+      flushSync(() => root.unmount());
+      writer.dispose();
+      doc.body.removeChild(container);
+    }
+    assert.equal(src.subscriptions(), 0);
+  });
+
   await check("moving radar, gaps and rim force stay live without commits until their shape changes", async () => {
     const { HotHudProvider, LiveSlot } = await import("../../src/components/hud/hot-hud");
     const { HotHudWriter } = await import("../../src/components/hud/hot-hud-writer");
