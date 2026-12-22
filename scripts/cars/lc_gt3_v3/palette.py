@@ -27,6 +27,8 @@ TABLE = {
     "lc_headlight_ring": dict(rgb=(0.62, 0.65, 0.68), rough=0.28, coat=1.0),
     "lc_headlight_lens": dict(rgb=(0.13, 0.15, 0.17), rough=0.04, coat=1.0),
     "lc_taillight_ring": dict(rgb=(0.46, 0.010, 0.008), rough=0.16, coat=1.0),
+    "lc_brakelight_blocks": dict(rgb=(0.30, 0.007, 0.006), rough=0.14, coat=1.0),
+    "lc_hazard_ends": dict(rgb=(0.60, 0.19, 0.010), rough=0.14, coat=1.0),
     "lc_rain_light_lens": dict(rgb=(0.20, 0.006, 0.005), rough=0.12, coat=1.0),
     "lc_side_marker": dict(rgb=(0.62, 0.20, 0.010), rough=0.15, coat=1.0),
     "alloy_bare": dict(rgb=(0.55, 0.55, 0.56), metallic=1.0, rough=0.35),

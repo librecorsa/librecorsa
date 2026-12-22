@@ -14,12 +14,13 @@ import numpy as np
 import exterior_print as X
 import form as F
 from form import REARV, RIMT, TOPV, land, line
-from panels import BASE, BLACK, CARBON, TAIL_SINK, bezel_flat
+from panels import BASE, BLACK, CARBON, TAIL_C, TAIL_SINK, bezel_flat
 from parts import fasteners, fin, flat_loop, grow, mesh_sheet, recess, shelves
 from skin import Part, cap, grid, plate, tube, wall
 from smooth import Spline, path, step, unit
 
 BEZEL = (0.842, 0.1275)
+HAZARD_X = 0.735                    # the lamp's blocks further out than this are amber
 
 
 def cooler_loop():
@@ -47,14 +48,15 @@ def build(P, L):
 # the light
 # ---------------------------------------------------------------------------------------------------------------------
 def light(p):
-    """The lamp: a black frame, a channel with fluted sides under a clear cover flush with it, and the light guide standing in the
-    channel; inside it a carbon frame, then the mesh"""
+    """The lamp: a black frame, a channel with fluted sides under a clear cover flush with it, and in the channel two rows of light: a
+    thin guide all the way round (the tail light), and inside it blocks, red along the top and the foot (the brake light) and
+    amber round both ends (the hazard lights). Inside the channel a carbon frame, then the mesh"""
     flat = flat_loop(REARV, bezel_flat(*BEZEL), h=0.05)
     flat = np.concatenate([flat, flat[:1]])                 # (open, so that the fluting can run round it)
     at = lambda d, y: land(BASE, REARV, np.concatenate([grow(flat[:-1], d), grow(flat[:-1], d)[:1]])) + [0, y - TAIL_SINK, 0]
-    far = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(at(-0.016, 0), axis=0), axis=1))]
+    far = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(at(-0.021, 0), axis=0), axis=1))]
     far *= round(far[-1] / 0.032) * 0.032 / far[-1]
-    middle = at(-0.016, 0)
+    middle = at(-0.021, 0)
     in_ = unit((middle.mean(0) - middle) * [1, 0, 1])          # roughly towards the lamp's middle
 
     def strip_(a, b, material, face, flutes=False):
@@ -67,34 +69,58 @@ def light(p):
             p.U[len(p.V)] = X.strip("flutes", far[None], np.array([[0.0], [1.0]])).reshape(-1, 2)
         grid(p, np.stack([a, b]), material, N=np.stack([n, n]))
     # the frame, the channel's outer side, its floor, its inner side, the carbon frame, and the step down to the mesh
-    profile = [(-0.0035, -0.0200), (-0.0035, -0.0030), (-0.0046, -0.0014), (-0.0072, -0.0010), (-0.0080, -0.0020), (-0.0098, -0.0175), (-0.0252, -0.0175), (-0.0270, -0.0020), (-0.0278, -0.0010),
-               (-0.0368, -0.0022), (-0.0390, -0.0060), (-0.0390, -0.0480)]
+    profile = [(-0.0035, -0.0200), (-0.0035, -0.0030), (-0.0046, -0.0014), (-0.0072, -0.0010), (-0.0080, -0.0020), (-0.0095, -0.0175), (-0.0330, -0.0175), (-0.0345, -0.0020), (-0.0353, -0.0010),
+               (-0.0434, -0.0022), (-0.0454, -0.0060), (-0.0454, -0.0480)]
     looks = [(BLACK, (-1, 0)), (BLACK, (-1, 1)), (BLACK, (0, 1)), (BLACK, (1, 1)), (X.SHEET, (1, 0.2)), (X.SHEET, (0, 1)), (X.SHEET, (-1, 0.2)), (CARBON, (-1, 1)), (CARBON, (0, 1)), (CARBON, (1, 1)), (BLACK, (1, 0))]
     loops = [at(*k) for k in profile]
     for a, b, (m, face) in zip(loops[:-1], loops[1:], looks):
         strip_(a, b, m, face, m == X.SHEET)
     strip_(at(0.0060, -0.0100), at(-0.0040, -0.0100), "liner_black", (0, 1))          # the dark behind the frame's gap
-    # the light guide: a rounded bar standing clear of the channel's floor
-    c, w, y0, y1 = -0.0175, 0.0047, -0.0150, -0.0058
-    r = 0.0030
+    # the tail light's guide: a rounded bar standing clear of the channel's floor
+    c, w, y0, y1 = -0.0132, 0.0023, -0.0150, -0.0060
+    r = 0.0018
     k = np.linspace(0, np.pi / 2, 3)
     prof = [(c + w, y0)] + [(c + w - r + r * np.cos(q), y1 - r + r * np.sin(q)) for q in k] + [(c - w + r - r * np.sin(q), y1 - r + r * np.cos(q)) for q in k] + [(c - w, y0)]
     G = np.stack([at(*q) for q in prof])
     d = np.gradient(np.array(prof), axis=0)
     d[3], d[4] = d[3] * [1, 0], d[4] * [1, 0]
     grid(p, G, "lc_taillight_ring", N=unit(-in_[None] * d[:, None, 1:2] - np.array([0, 1.0, 0]) * d[:, None, 0:1]))
+    light_blocks(p, at)
     # the cover, a little crowned
-    rows, lean = [(-0.0079, -0.0021), (-0.0175, -0.0009), (-0.0271, -0.0021)], np.array([-0.32, 0.0, 0.32])
+    rows, lean = [(-0.0079, -0.0021), (-0.0213, -0.0006), (-0.0346, -0.0021)], np.array([-0.32, 0.0, 0.32])
     grid(p, np.stack([at(*q) for q in rows]), "lamp_cover_glass", N=unit(np.array([0, 1.0, 0]) + in_[None] * lean[:, None, None]))
-    mesh_sheet(p, grow(flat[:-1], -0.0385), lambda q: land(BASE, REARV, q) + [0, -0.036 - TAIL_SINK, 0])
-    cap(p, at(-0.0390, -0.13)[:-1], "liner_black", (0, 1, 0))
-    wall(p, at(-0.0390, -0.0480)[:-1], at(-0.0390, -0.13)[:-1], "liner_black", inwards=in_[:-1])
+    mesh_sheet(p, grow(flat[:-1], -0.0449), lambda q: land(BASE, REARV, q) + [0, -0.036 - TAIL_SINK, 0])
+    cap(p, at(-0.0454, -0.13)[:-1], "liner_black", (0, 1, 0))
+    wall(p, at(-0.0454, -0.0480)[:-1], at(-0.0454, -0.13)[:-1], "liner_black", inwards=in_[:-1])
     rain_light(p)
+
+
+def light_blocks(p, at, step_=0.0385, gap=0.0045, outer=-0.0180, inner=-0.0318):
+    """The lamp's inner row: moulded blocks end to end round the channel, each with rounded edges and a hollow along its middle.
+    `at(d, y)`: the lamp's outline drawn in by d, at depth y"""
+    line_ = at(0.5 * (outer + inner), 0)
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(line_, axis=0), axis=1))]
+    count = int(round(s[-1] / step_ / 2)) * 2
+    pitch, e, y0, y1 = s[-1] / count, 0.0022, -0.0165, -0.0062
+    mid = 0.5 * (outer + inner)
+    prof = [(outer, y0), (outer, y1 - e), (outer - e, y1), (mid, y1 - 0.0016), (inner + e, y1), (inner, y1 - e), (inner, y0)]
+    first = s[np.argmin(np.abs(line_[:, 0]) + 9 * (line_[:, 2] < TAIL_C))]      # a gap, not a block, on the middle line
+    rows = [at(d, 0) for d, _y in prof]
+    low = np.array([1, 0, 0, 0, 0, 0, 0, 1]) > 0                               # the first and the last row stand on the channel's floor
+    lip = np.array([1, 1, 0, 0, 0, 0, 1, 1]) > 0                               # and the ones beside them are the end's rounded edge
+    for i in range(count):
+        a, b = first + i * pitch + gap / 2, first + (i + 1) * pitch - gap / 2
+        t = np.array([a, a, a + e, a + (b - a) / 3, a + (b - a) * 2 / 3, b - e, b, b]) % s[-1]
+        G = np.empty((len(prof), len(t), 3))
+        for k, (L, (_d, y)) in enumerate(zip(rows, prof)):
+            G[k] = np.stack([np.interp(t, s, L[:, m]) for m in range(3)], 1) + np.stack([0 * t, np.where(low, y0, np.where(lip, min(y, y1 - e), y)), 0 * t], 1)
+        amber = abs(G[3, 3:5, 0].mean()) > HAZARD_X
+        grid(p, G, "lc_hazard_ends" if amber else "lc_brakelight_blocks", out=G - (G.mean((0, 1)) - [0, 0.012, 0]))
 
 
 def rain_light(p):
     """On the middle line above the frame's lower edge: three rows of small lenses in a black tray under a clear cover"""
-    zc = 0.622
+    zc = 0.628
     y0 = land(BASE, REARV, np.array([[0.0, zc]]))[0, 1] - 0.012 - TAIL_SINK
     T = np.linspace(0, 2 * np.pi, 32, endpoint=False)
     box = lambda a, b, y: np.stack([a * np.sign(np.cos(T)) * np.abs(np.cos(T)) ** 0.35, np.full(len(T), y), zc + b * np.sign(np.sin(T)) * np.abs(np.sin(T)) ** 0.35], 1)
