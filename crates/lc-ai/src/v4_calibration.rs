@@ -77,6 +77,21 @@
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
+//! **Unsprung mass** ([`unsprung_mass_kg`], applied by [`apply_mass`]), each front and each rear corner's, in place of
+//! the config's; the car's whole mass stays:
+//!
+//! | Car | Front, rear (kg) | Config's | Source |
+//! |---|---|---|---|
+//! | vw-scirocco-gtx, liana | 36, 27 | 90, 85 | [analogue: CarSim's B-class hatchback, 10.31 + 25.39 kg a side in front and 27.25 kg behind; arXiv 2111.10832, Table II] |
+//! | chaparral-2d, chaparral-2d-67 | 40, 47 | 65, 80 | [est]: the middle of a range from 34, 40 to 48, 54 kg for a 1966 sports-racer's magnesium wheel, tyre, disc and upright. No figure for the car or a named one is published, so this is the weaker of the two |
+//!
+//! The config's corners are 36 % of the Scirocco and 31 % of the Liana, against 13 and 11 % on the hatchback's; 34 and
+//! 31 % of the two Chaparrals, now 21 and 19 %.
+//!
+//! **Fuel tank** ([`fuel_tank_ahead_m`], applied by [`apply_mass`]): the porsche-911-rsr's 1.35 m ahead of the centre of
+//! gravity, in place of the config's 1.6, which puts it 0.25 m ahead of the front axle [analogue: its sister the 911 GT3
+//! Cup, whose cell sits over the front axle].
+//!
 //! **What the balance and the inertias are of** ([`mass_figures`]). V4 carries the sprung mass, the hubs and the fuel
 //! each where it is ([`lc_sim::v4::mass_v4`]), so it has to know which of them a config's figures count:
 //! - `frontWeightFraction` and `cgHeight` are the sprung mass's by the config's own definition, and are read so for the
@@ -392,6 +407,10 @@ pub struct AppliedCalibration {
     pub physics_model: Option<String>,
     /// `chassis.totalMassKg`, with the driver and no fuel (kg).
     pub mass_kg: Option<f64>,
+    /// `chassis.unsprungMassFront` and `Rear` (kg; [`unsprung_mass_kg`]).
+    pub unsprung_mass_kg: Option<[f64; 2]>,
+    /// `chassis.fuelTank.z` (m; [`fuel_tank_ahead_m`]).
+    pub fuel_tank_ahead_m: Option<f64>,
     /// What the config's balance and inertias are of ([`mass_figures`]); every identified car has one, so it is no value
     /// applied.
     pub mass_figures: Option<MassFigures>,
@@ -448,6 +467,8 @@ impl AppliedCalibration {
             (Some(id), lc_sim::PhysicsModel::V4) => Self {
                 physics_model,
                 mass_kg: chassis_mass_kg(id),
+                unsprung_mass_kg: unsprung_mass_kg(id),
+                fuel_tank_ahead_m: fuel_tank_ahead_m(id),
                 mass_figures: Some(mass_figures(id)),
                 grip: grip_scale(id),
                 load_curve: tyre_load_curve(id),
@@ -485,11 +506,13 @@ impl AppliedCalibration {
             || self.tyre_size.is_some()
             || self.rotating_inertia.is_some()
             || self.tyre_mass_kg.is_some()
+            || self.unsprung_mass_kg.is_some()
+            || self.fuel_tank_ahead_m.is_some()
             || self.upshift_rpm.is_some()
             || self.disc_geometry.is_some()
     }
 
-    /// As JSON: `{physicsModel, identified, calibrated, massKg, massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
+    /// As JSON: `{physicsModel, identified, calibrated, massKg, unsprungMassKg: [front, rear], fuelTankAheadM, massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
@@ -507,6 +530,8 @@ impl AppliedCalibration {
             "identified": self.physics_model.is_some(),
             "calibrated": self.any(),
             "massKg": self.mass_kg,
+            "unsprungMassKg": self.unsprung_mass_kg,
+            "fuelTankAheadM": self.fuel_tank_ahead_m,
             "massFigures": self.mass_figures.map(|m| lc_sim::serde_json::json!({
                 "balance": if m.whole_car_balance { "wholeCar" } else { "sprung" },
                 "inertia": match m.inertia { InertiaFigure::Body => "body", InertiaFigure::WholeCar => "wholeCar", InertiaFigure::BodyWithHubYaw => "bodyWithHubYaw" },
@@ -886,9 +911,16 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
     }
 }
 
-/// Car `car_id`'s V4 mass on `config` ([`chassis_mass_kg`]). The inertias scale with the mass, as a fuel load scales
-/// them; the centre of gravity's height, the weight distribution and the unsprung masses stay the config's.
+/// Car `car_id`'s V4 masses on `config`: the car's ([`chassis_mass_kg`]), its inertias scaled with it, its hubs'
+/// ([`unsprung_mass_kg`]) and where its fuel is ([`fuel_tank_ahead_m`]); the centre of gravity's height and the weight
+/// distribution stay the config's.
 pub fn apply_mass(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some([front, rear]) = unsprung_mass_kg(car_id) {
+        (config.chassis.unsprung_mass_front, config.chassis.unsprung_mass_rear) = (front, rear);
+    }
+    if let (Some(z), Some(tank)) = (fuel_tank_ahead_m(car_id), config.chassis.fuel_tank.as_mut()) {
+        tank.z = z;
+    }
     if let Some(m) = chassis_mass_kg(car_id) {
         let ch = &mut config.chassis;
         let k = m / ch.total_mass_kg;
@@ -896,6 +928,25 @@ pub fn apply_mass(car_id: &str, config: &mut CarPhysicsConfig) {
         ch.inertia.pitch *= k;
         ch.inertia.roll *= k;
         ch.inertia.yaw *= k;
+    }
+}
+
+/// Car `car_id`'s unsprung mass on V4, each front and each rear corner's (kg; see the module's table).
+#[must_use]
+pub fn unsprung_mass_kg(car_id: &str) -> Option<[f64; 2]> {
+    match physics_model(car_id) {
+        "vw-scirocco-gtx" | "liana" => Some([36.0, 27.0]),
+        "chaparral-2d" | "chaparral-2d-67" => Some([40.0, 47.0]),
+        _ => None,
+    }
+}
+
+/// How far ahead of the centre of gravity car `car_id`'s fuel tank is on V4 (m; see the module's text).
+#[must_use]
+pub fn fuel_tank_ahead_m(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        "porsche-911-rsr" => Some(1.35),
+        _ => None,
     }
 }
 

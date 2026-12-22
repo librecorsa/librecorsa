@@ -81,3 +81,23 @@ fn every_car_says_what_its_figures_are_of() {
     assert_eq!(mass_figures("lc-lmdh").inertia, InertiaFigure::WholeCar);
     assert_eq!(mass_figures("ka100").inertia, InertiaFigure::BodyWithHubYaw);
 }
+
+/// The four cars whose corners were a third of their weight, and the 911 RSR's tank, on V4 only.
+#[test]
+fn the_corners_and_the_tank_are_a_real_cars_on_v4_only() {
+    for (id, hubs, tank) in [
+        ("vw-scirocco-gtx", Some([36.0, 27.0]), None),
+        ("liana", Some([36.0, 27.0]), None),
+        ("chaparral-2d", Some([40.0, 47.0]), None),
+        ("chaparral-2d-67", Some([40.0, 47.0]), None),
+        ("porsche-911-rsr", None, Some(1.35)),
+        ("lc-gt3", None, None),
+    ] {
+        for model in [PhysicsModel::V4, PhysicsModel::V3] {
+            let ch = &standing(id, model).config.chassis;
+            let on = |v: Option<[f64; 2]>| if model == PhysicsModel::V4 { v } else { None };
+            assert_eq!([ch.unsprung_mass_front, ch.unsprung_mass_rear], on(hubs).unwrap_or([90.0, 30.0]), "{id} on {model:?}");
+            assert_eq!(ch.fuel_tank.as_ref().unwrap().z, if model == PhysicsModel::V4 { tank.unwrap_or(0.0) } else { 0.0 }, "{id} on {model:?}");
+        }
+    }
+}
