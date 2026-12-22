@@ -1634,9 +1634,31 @@ def max_loop_s_of(section: dict[str, Any], whole: bool, where: str) -> float:
     return max_loop_s
 
 
-def whole_loop(x: np.ndarray, max_loop_s: float = 0.0) -> np.ndarray:
+def close_seam(x: np.ndarray, fade_s: float) -> np.ndarray:
     """
-    A recording looped whole (`wholeLoops`), as the bank loops it: no window, no crossfade. With `maxLoopS`, one longer
+    A whole recording's end faded over its start (`seamFadeMs`), so the wrap has no step: the loop is `fade_s` shorter,
+    its last sample followed by the one that followed it in the recording. The two sides' correlation sets how much of
+    the equal-power fade's swell is taken back, as in make_seamless_loop
+    """
+    n = int(round(fade_s * RATE))
+    if n < 2 or len(x) <= 4 * n:
+        return x
+    head, tail = x[:n], x[-n:]
+    t = np.linspace(0.0, 1.0, n, dtype=np.float32)[:, None]
+    g_out, g_in = np.cos(t * np.pi * 0.5), np.sin(t * np.pi * 0.5)
+    hc = head - head.mean(axis=0, keepdims=True)
+    tc = tail - tail.mean(axis=0, keepdims=True)
+    corr = np.sum(tc * hc, axis=0) / (np.linalg.norm(tc, axis=0) * np.linalg.norm(hc, axis=0) + 1e-12)
+    comp = 1.0 / np.sqrt(1.0 + 2.0 * np.clip(corr, 0.0, 1.0)[None, :] * g_out * g_in)
+    out = x[:-n].copy()
+    out[:n] = (tail * g_out + head * g_in) * comp
+    return out.astype(np.float32)
+
+
+def whole_loop(x: np.ndarray, max_loop_s: float = 0.0, seam_fade_s: float = 0.0) -> np.ndarray:
+    """
+    A recording looped whole (`wholeLoops`), as the bank loops it: no window, no crossfade (unless `seamFadeMs` closes
+    a recording whose ends do not meet, close_seam). With `maxLoopS`, one longer
     than that is looped seamlessly at that length instead (its steadiest window, the XFADE_S phase-aligned crossfade),
     for a long recording whose every second sounds alike. One option, set on the section whose loops it caps:
     `engineFromBank` for the engine's (the Porsche 911 RSR's, 10 s), a `transmission` for its own (the MTRacing 496R's
@@ -1644,7 +1666,7 @@ def whole_loop(x: np.ndarray, max_loop_s: float = 0.0) -> np.ndarray:
     """
     if max_loop_s > 0.0 and len(x) > max_loop_s * RATE:
         return make_seamless_loop(ensure_2d(x), max_loop_s, XFADE_S, RATE)
-    return ensure_2d(x).copy()
+    return close_seam(ensure_2d(x).copy(), seam_fade_s)
 
 
 def scale_under_peak(x: np.ndarray, target_rms: float, peak_ceiling: float = 0.92) -> np.ndarray:
@@ -2306,6 +2328,7 @@ def port_engine_from_bank(
     # `maxLoopS` (whole_loop): the engine's whole loops held to that length; the Porsche 911 RSR's engine plays
     # recordings of 37 to 155 s, which the runtime restarts from their top each time the revs enter their range
     max_loop_s = max_loop_s_of(spec, whole, "engineFromBank")
+    seam_fade_s = float(spec.get("seamFadeMs", 0.0)) / 1000.0
     manifest["throttleGain"] = {}
     manifest["throttleCurve"] = {}
     manifest["flatEngine"] = True
@@ -2360,7 +2383,7 @@ def port_engine_from_bank(
                 used_samples.add(f"{view}:{sname}")
                 if whole:
                     # `wholeLoops`: the recording whole, as the bank loops it: no window, no crossfade (`maxLoopS`)
-                    loop = whole_loop(raw_x, max_loop_s)
+                    loop = whole_loop(raw_x, max_loop_s, seam_fade_s)
                 else:
                     # The loop from the opening seconds after the start offset (BANK_LOOP_FROM_S); its level the whole
                     # recording's, as FMOD loops all of it
