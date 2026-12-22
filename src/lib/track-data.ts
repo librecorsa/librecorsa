@@ -144,6 +144,8 @@ export interface BuiltTrackData {
   noShadowMeshes?: string[];
   /** Material names whose meshes do not cast shadows (scene-builder.ts) */
   noShadowMaterials?: string[];
+  /** Ground paint the scan stacks on itself, by material: one copy is kept (scenery-cuts.ts dropPaintCopies) */
+  doubledPaint?: readonly string[];
   /** Floodlight masts and tunnels of a circuit raced at night (track data `nightLighting`; venue-night-lighting.ts) */
   nightLighting?: NightLightingDef;
   /** Start grid slots for this layout (behind the S/F line) */
@@ -1597,6 +1599,15 @@ export function trackNoShadowMaterials(trackId: string | undefined, extra?: read
   return [...new Set([...(builtIn ?? []), ...(extra ?? [])])];
 }
 
+/**
+ * Ground paint a circuit's scan stacks on itself, by material: copies on the same corners, some facing into the ground
+ * (scenery-cuts.ts dropPaintCopies). Named here, as a tent or a roof drawn once for each side looks the same
+ */
+const TRACK_DOUBLED_PAINT: Readonly<Record<string, readonly string[]>> = {
+  // The start's grid boxes, and the outlined boxes on the ground
+  las_vegas: ["decal3", "decal5"],
+};
+
 /** The game's samples of a circuit: 1200, or one every `MAX_SAMPLE_SPACING_M` on a longer circuit */
 export const GAME_TRACK_SAMPLES = 1200;
 /**
@@ -2416,6 +2427,7 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
     sceneryUrls: meshMeta?.scenery,
     noShadowMeshes,
     noShadowMaterials,
+    doubledPaint: TRACK_DOUBLED_PAINT[ACTIVE_TRACK_ID],
     otherLayoutRoads: getActiveTrackMetadata().otherLayoutRoads,
     nightLighting: getActiveTrackMetadata().nightLighting,
     spawnGrid: [...RWANDA_SPAWN_GRID],
