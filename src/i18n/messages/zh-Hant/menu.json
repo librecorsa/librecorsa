@@ -96,6 +96,7 @@
     "intro": "LibreCorsa 是一款在瀏覽器中執行的開源模擬賽車遊戲。你可在各類賽道與爬山賽中駕駛方程式賽車、GT3、LMDh 與各式原型車、公路車，以及 Chaparral 2D、Porsche 934、BMW M1 Procar 等經典車款。",
     "supportModders": "支持模組作者",
     "supportModdersBody": "這些賽道和車輛都是他們的作品。製作群中寫明了每一項的收錄方式：經作者許可、依照其發布時附帶的授權條款，或未註明授權。如果你喜歡某個作品，可以直接向它的作者致謝。",
+    "modsPermission": "除製作群另有說明外，所有模組均經原作者許可使用。",
     "moreWorks": "{works} 等另外 {count} 件作品",
     "physicsTitle": "物理與車輛動力學",
     "physicsBody": "以 Rust 撰寫的 500 Hz 6-DOF 剛體物理，採用刷子輪胎模型，模擬輪胎溫度與磨耗、主動空氣動力學和混合動力 ERS。",

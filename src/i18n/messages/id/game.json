@@ -923,6 +923,8 @@
     "lapDeleted": "Lap dibatalkan",
     "wallDeleted": "Menyentuh dinding · lap dibatalkan",
     "touchedBarrierBeforeLine": "Menyentuh pembatas sebelum garis finis",
+    "startBackedUp": "Mundur · run tidak dihitung",
+    "startFromSpot": "Berhenti lagi di titik start atau mulai ulang",
     "limitsDeleted": "Batas trek · lap dibatalkan",
     "offBeforeLine": "Keluar trek sebelum garis finis",
     "nextLapToo": "Lap berikutnya juga",

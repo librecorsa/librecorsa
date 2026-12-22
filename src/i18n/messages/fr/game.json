@@ -923,6 +923,8 @@
     "lapDeleted": "Tour annulé",
     "wallDeleted": "Contact avec le mur · tour annulé",
     "touchedBarrierBeforeLine": "A touché la barrière avant la ligne",
+    "startBackedUp": "Marche arrière · montée non comptée",
+    "startFromSpot": "Arrêtez-vous de nouveau au point de départ ou recommencez",
     "limitsDeleted": "Limites de piste · tour annulé",
     "offBeforeLine": "Sorti avant la ligne",
     "nextLapToo": "Tour suivant aussi",

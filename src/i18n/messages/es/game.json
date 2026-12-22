@@ -923,6 +923,8 @@
     "lapDeleted": "Vuelta anulada",
     "wallDeleted": "Contacto con el muro · vuelta anulada",
     "touchedBarrierBeforeLine": "Tocó la barrera antes de la línea",
+    "startBackedUp": "Marcha atrás · el intento no contará",
+    "startFromSpot": "Detente otra vez en el punto de salida o reinicia",
     "limitsDeleted": "Límites de pista · vuelta anulada",
     "offBeforeLine": "Fuera antes de la línea",
     "nextLapToo": "La siguiente vuelta también",

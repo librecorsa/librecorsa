@@ -635,6 +635,7 @@
     "pb": "PB",
     "invalidWall": "Ungültig: Bande berührt",
     "invalidLimits": "Ungültig: Streckenlimits",
+    "invalidStart": "Ungültig: kein stehender Start",
     "autopilot": "Autopilot: nicht gewertet",
     "personalBest": "Persönliche Bestzeit",
     "online": "Online",

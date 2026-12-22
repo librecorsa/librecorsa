@@ -923,6 +923,8 @@
     "lapDeleted": "Volta anulada",
     "wallDeleted": "Contato com o muro · volta anulada",
     "touchedBarrierBeforeLine": "Tocou na barreira antes da linha",
+    "startBackedUp": "Deu ré · a subida não vai contar",
+    "startFromSpot": "Pare de novo no ponto de largada ou recomece",
     "limitsDeleted": "Limites de pista · volta anulada",
     "offBeforeLine": "Fora antes da linha",
     "nextLapToo": "Próxima volta também",

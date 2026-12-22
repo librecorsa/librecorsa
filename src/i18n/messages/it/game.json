@@ -923,6 +923,8 @@
     "lapDeleted": "Giro cancellato",
     "wallDeleted": "Contatto con il muro · giro cancellato",
     "touchedBarrierBeforeLine": "Barriera toccata prima della linea",
+    "startBackedUp": "Retromarcia · la salita non conterà",
+    "startFromSpot": "Fermati di nuovo al punto di partenza o ricomincia",
     "limitsDeleted": "Limiti della pista · giro cancellato",
     "offBeforeLine": "Fuori pista prima della linea",
     "nextLapToo": "Anche il giro successivo",

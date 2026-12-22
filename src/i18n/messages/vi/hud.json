@@ -635,6 +635,7 @@
     "pb": "PB",
     "invalidWall": "Không hợp lệ: chạm rào chắn",
     "invalidLimits": "Không hợp lệ: giới hạn đường đua",
+    "invalidStart": "Không hợp lệ: không xuất phát đứng",
     "autopilot": "Tự lái: không xếp hạng",
     "personalBest": "Kỷ lục cá nhân",
     "online": "Trực tuyến",

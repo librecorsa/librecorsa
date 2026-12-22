@@ -923,6 +923,8 @@
     "lapDeleted": "ラップ無効",
     "wallDeleted": "壁接触 · ラップ無効",
     "touchedBarrierBeforeLine": "フィニッシュライン直前にバリア接触",
+    "startBackedUp": "後退 · このランは無効",
+    "startFromSpot": "スタート位置で再び停止するか、リスタートしてください",
     "limitsDeleted": "トラックリミット · ラップ無効",
     "offBeforeLine": "フィニッシュライン直前にコース逸脱",
     "nextLapToo": "次ラップも無効",

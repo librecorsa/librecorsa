@@ -17,11 +17,13 @@
  *
  * A point-to-point course (a hill climb) is timed as the TS car times one: crossing the start line starts a run (again,
  * when crossed again), its finish line ends it, and the clock runs from the (re)start or the last finish meanwhile. A
- * run counts only from a standing start: at rest (under 0.5 m/s) within 10 m of the line before crossing it. It has
- * no out lap, and its sectors (if the course has three) end at their boundaries, the last at the finish.
+ * run counts only from a standing start: at rest between the start spot and the line, without backing up behind the
+ * spot, before crossing it (run-start.ts). It has no out lap, and its sectors (if the course has three) end at their
+ * boundaries, the last at the finish.
  * No DOM, no three.js.
  */
 import { COURSE_HOP_M, CourseCutWatch } from "./course-limits";
+import { RUN_START_REST_MS } from "./run-start";
 
 /** The circuit the clock times laps on */
 export interface V4LapTrack {
@@ -29,14 +31,12 @@ export interface V4LapTrack {
   lapLengthM: number;
   /** Where sectors 2 and 3 begin along the lap (m); null: no sectors (a point-to-point course only) */
   sectorStartsM: readonly [number, number] | null;
-  /** A point-to-point course: where its finish line is (m from the start line) */
-  pointToPoint?: { readonly finishS: number };
+  /**
+   * A point-to-point course: where its finish line is (m from the start line), and how far before the start line a car
+   * may stand for a standing start (m, `runStartBoxM`)
+   */
+  pointToPoint?: { readonly finishS: number; readonly startBoxM: number };
 }
-
-/** A point-to-point run's standing start: at rest (below this, m/s) ... */
-const P2P_REST_MS = 0.5;
-/** ... within this (m) of the start line */
-const P2P_REST_BOX_M = 10;
 
 /** The lap times the HUD shows and the lap recorder reads (`CarTelemetry`'s fields of the same names) */
 export interface V4LapTimes {
@@ -110,6 +110,8 @@ export class V4LapClock implements V4LapTimes {
 
   /** A point-to-point course's finish (m from the start line); NaN on a circuit */
   private readonly finishS: number;
+  /** A point-to-point course's standing starts are made within this of the start line (m) */
+  private readonly startBoxM: number;
   readonly hasSectors: boolean;
   /** A point-to-point run is under way (started at the line, not finished) */
   private runActive = false;
@@ -122,6 +124,7 @@ export class V4LapClock implements V4LapTimes {
     this.sector2M = track.sectorStartsM?.[0] ?? Infinity;
     this.sector3M = track.sectorStartsM?.[1] ?? Infinity;
     this.finishS = track.pointToPoint ? track.pointToPoint.finishS : NaN;
+    this.startBoxM = track.pointToPoint ? track.pointToPoint.startBoxM : 0;
     this.outLap = !this.pointToPoint;
     this.minLapMsNow = this.minLapMs;
     this.minSectorMs = Math.min(8000, this.minLapMsNow / 5);
@@ -385,8 +388,8 @@ export class V4LapClock implements V4LapTimes {
       this.mark(true);
       return;
     }
-    if (trackS >= L - P2P_REST_BOX_M) {
-      if (Math.abs(this.reading[2]) < P2P_REST_MS) this.atRestOnLine = true;
+    if (trackS >= L - this.startBoxM) {
+      if (Math.abs(this.reading[2]) < RUN_START_REST_MS) this.atRestOnLine = true;
     } else {
       this.atRestOnLine = false;
     }

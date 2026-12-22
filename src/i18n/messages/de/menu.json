@@ -96,6 +96,7 @@
     "intro": "LibreCorsa ist ein Open-Source-Rennsimulator, der im Browser läuft. Fahre Formelwagen, GT3, LMDh und andere Prototypen, Straßenautos und Klassiker wie den Chaparral 2D, Porsche 934 und BMW M1 Procar, auf Rennstrecken und Bergrennen.",
     "supportModders": "Unterstütze die Modder",
     "supportModdersBody": "Die Strecken und Autos sind ihr Werk. In den Credits steht, wie jedes davon enthalten ist: mit der Erlaubnis seines Machers, unter der Lizenz, mit der es veröffentlicht wurde, oder ohne angegebene Lizenz. Wenn dir eines gefällt, kannst du dich direkt beim Macher bedanken.",
+    "modsPermission": "Mods werden mit Erlaubnis ihrer ursprünglichen Modder verwendet, sofern in den Credits nichts anderes steht.",
     "moreWorks": "{works} und {count} weitere",
     "physicsTitle": "Physik & Dynamik",
     "physicsBody": "500-Hz-6-DOF-Starrkörperphysik in Rust mit Bürstenreifenmodell, Reifentemperatur und -verschleiß, aktiver Aerodynamik und hybridem ERS.",

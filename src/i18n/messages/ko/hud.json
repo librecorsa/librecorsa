@@ -635,6 +635,7 @@
     "pb": "PB",
     "invalidWall": "무효: 방호벽 접촉",
     "invalidLimits": "무효: 트랙 리밋",
+    "invalidStart": "무효: 스탠딩 스타트 아님",
     "autopilot": "오토파일럿: 순위 미반영",
     "personalBest": "개인 최고 기록",
     "online": "온라인",

@@ -96,6 +96,7 @@
     "intro": "LibreCorsa là game mô phỏng đua xe mã nguồn mở chạy ngay trên trình duyệt. Hãy cầm lái xe công thức, xe GT3, LMDh cùng các xe nguyên mẫu, xe đường phố và xe cổ điển như Chaparral 2D, Porsche 934 hay BMW M1 Procar trên nhiều đường đua và cung đường leo đồi.",
     "supportModders": "Ủng hộ các tác giả mod",
     "supportModdersBody": "Các đường đua và xe là công sức của họ. Phần Ghi công cho biết mỗi mẫu được đưa vào như thế nào: với sự cho phép của tác giả, theo giấy phép mà mẫu được phát hành kèm, hoặc không nêu giấy phép. Nếu bạn thích mẫu nào, bạn có thể cảm ơn trực tiếp tác giả.",
+    "modsPermission": "Các mod được sử dụng với sự cho phép của modder gốc, trừ khi phần ghi công nêu khác.",
     "moreWorks": "{works} và {count} tác phẩm khác",
     "physicsTitle": "Vật lý & động lực học",
     "physicsBody": "Vật lý vật rắn 6-DOF tần số 500 Hz viết bằng Rust, với mô hình lốp dạng chổi, nhiệt và độ mòn lốp, khí động học chủ động và hệ thống hybrid ERS.",

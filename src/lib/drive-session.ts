@@ -120,6 +120,7 @@ import { DISPLAY_FRAMES_AHEAD, DISPLAY_FRAMES_AHEAD_LOW_LATENCY, displayLeadS, L
 import { LapDeltaTracker } from "@/lib/sim/lap-delta";
 import { finalCornerZoneStartS, LEGACY_TRACK_LIMITS, limitsJudged, TrackLimitsMonitor, type TrackLimitsCompetitor, type TrackLimitsRules } from "@/lib/sim/track-limits";
 import { stretchTimeS } from "@/lib/sim/course-limits";
+import { RunStartWatch, runStartBoxM } from "@/lib/sim/run-start";
 import { LiveBrakingGuide } from "@/lib/sim/live-braking-guide";
 import { sampleProfile, type BrakingGuide } from "@/lib/sim/speed-profile";
 import { evaluateDynamicBrakingUrgency } from "@/lib/sim/track-occupancy";
@@ -2594,7 +2595,7 @@ export class DriveSession {
           const sectors = sectorStartsOf(track.samples);
           // (a hill climb's runs are timed with or without sectors; a circuit's laps need its three)
           const p2p = track.pointToPoint;
-          if (p2p) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors, pointToPoint: { finishS: p2p.finishS } });
+          if (p2p) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors, pointToPoint: { finishS: p2p.finishS, startBoxM: runStartBoxM(track) } });
           else if (sectors !== null) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors });
         }
         hud?.setLapClock(v4Lap);
@@ -6373,6 +6374,7 @@ export class DriveSession {
       practiceWreckS = 0;
       trackLimits.reset(limitsSessionOf(raceNow()), limitsRulesOf(raceNow()));
       wallDeletedLaps.clear();
+      runStart?.reset();
       lapMarks.strikes.length = 0;
       lapMarks.offs.length = 0;
       lapMarks.autopilot.length = 0;
@@ -6549,6 +6551,8 @@ export class DriveSession {
     const trackLimits = new TrackLimitsMonitor();
     /** Laps race control deleted for barrier contact: the lap card says so */
     const wallDeletedLaps = new Set<number>();
+    /** A hill climb's starts: a car that backs up behind its start spot is told, and a run begun on the move is marked */
+    const runStart = track.pointToPoint ? new RunStartWatch(track.totalLengthM, runStartBoxM(track)) : null;
     /**
      * The race's track-limits verdicts by lap, for the career's clean laps and incidents (`raceLapMarks`): every
      * excursion judged, and every strike among them, on the race's own lap count (the race status's `lap`); and the laps
@@ -9787,6 +9791,9 @@ export class DriveSession {
             }
           }
           physics.trackLimitsHold = trackLimits.judging;
+          if (judged && runStart && v4Reads() && !physics.aiAutopilot) {
+            if (runStart.update(v4OnLap.s, v4CarTel!.lapInvalid === true)) trackLimits.noteBackedUp(nowMs);
+          }
           // The player's own calls, served at the flag: track limits, and online a jump start too (in an AI race race
           // control's calls, a jump start and a pass under yellow among them, are in the field's ledger)
           const startPenaltyS = jumpWatch.penaltyS + rollingSpeedWatch.penaltyS;
@@ -9928,6 +9935,7 @@ export class DriveSession {
         });
         if (done) {
           if (!done.summary.valid && wallDeletedLaps.has(done.summary.lapNumber)) done.summary.wallContact = true;
+          if (!done.summary.valid && runStart?.rolling) done.summary.rollingStart = true;
           for (const lap of wallDeletedLaps) if (lap <= done.summary.lapNumber) wallDeletedLaps.delete(lap);
           // Omit fuel load (stint / time-trial strategy) so applying another player's lap setup never strands a receiver on low fuel
           done.recording.setup = buildSharedSetup({

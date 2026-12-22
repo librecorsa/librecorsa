@@ -25,6 +25,7 @@ import type { CarTelemetry, VehicleModelId } from '../../src/types/f1';
 import { type Circuit, loadCircuit, type Pose, startOf, STEP_S, v4Revision, V4Car, wheelFootprint, wheelsOffRoad } from './lib/v4-headless';
 import { POSE_FLAG } from '../../src/lib/sim/transport/abi';
 import { MAX_LAP_AVERAGE_KMH } from '../../src/lib/sim/lap-plausibility';
+import { runStartBoxM } from '../../src/lib/sim/run-start';
 
 const argv = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -50,7 +51,7 @@ async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRec
   const { car: ts, start } = startOf(c, vehicle, !p2p);
   const car = await V4Car.create(vehicle, c, start, { driver: { skill: 1, aggression: 0.5 }, line: ts.racingLineId ?? 'f1' });
   const sectors = sectorStartsOf(c.track.samples);
-  const clock = new V4LapClock({ lapLengthM: c.track.totalLengthM, sectorStartsM: sectors, ...(p2p ? { pointToPoint: { finishS: p2p.finishS } } : {}) });
+  const clock = new V4LapClock({ lapLengthM: c.track.totalLengthM, sectorStartsM: sectors, ...(p2p ? { pointToPoint: { finishS: p2p.finishS, startBoxM: runStartBoxM(c.track) } } : {}) });
   const recorder = new LapRecorder({ trackLengthM: c.track.totalLengthM, turns: [], trackId: c.id, vehicle, driverName: 'Measure', driverCode: 'MSR' });
   const tel = { offTrack: false, runId: 0 } as unknown as CarTelemetry;
   const wheels = wheelFootprint(ts);

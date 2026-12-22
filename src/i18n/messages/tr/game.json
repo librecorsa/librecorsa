@@ -923,6 +923,8 @@
     "lapDeleted": "Tur silindi",
     "wallDeleted": "Duvar teması · tur silindi",
     "touchedBarrierBeforeLine": "Bitiş çizgisinden önce bariyere temas edildi",
+    "startBackedUp": "Geri gidildi · tırmanış sayılmayacak",
+    "startFromSpot": "Başlangıç noktasında yeniden dur veya yeniden başlat",
     "limitsDeleted": "Pist sınırları · tur silindi",
     "offBeforeLine": "Bitiş çizgisinden önce pist dışına çıkıldı",
     "nextLapToo": "Sonraki tur da geçersiz",

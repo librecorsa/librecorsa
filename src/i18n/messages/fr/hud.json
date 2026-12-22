@@ -635,6 +635,7 @@
     "pb": "RP",
     "invalidWall": "Invalide : a touché la barrière",
     "invalidLimits": "Invalide : limites de piste",
+    "invalidStart": "Invalide : pas de départ arrêté",
     "autopilot": "Pilote auto : non classé",
     "personalBest": "Record personnel",
     "online": "En ligne",

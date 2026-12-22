@@ -96,6 +96,7 @@
     "intro": "LibreCorsa, tarayıcıda çalışan açık kaynaklı bir yarış simülatörüdür. Pistlerde ve tırmanma etaplarında açık tekerlekliler, GT3 araçları, LMDh ve diğer prototipler, yol araçları ve Chaparral 2D, Porsche 934, BMW M1 Procar gibi klasikleri sür.",
     "supportModders": "Mod yapımcılarını destekle",
     "supportModdersBody": "Pistler ve araçlar onların emeği. Emeği Geçenler bölümü her birinin oyuna nasıl dahil edildiğini söylüyor: yapımcısının izniyle, yayımlandığı lisansla ya da belirtilmiş bir lisans olmadan. Beğendiğin bir iş varsa yapımcısına doğrudan teşekkür edebilirsin.",
+    "modsPermission": "Modlar, emeği geçenler bölümünde aksi belirtilmedikçe asıl yapımcılarının izniyle kullanılıyor.",
     "moreWorks": "{works} ve {count} tane daha",
     "physicsTitle": "Fizik ve dinamikler",
     "physicsBody": "Rust ile yazılmış 500 Hz 6-DOF katı gövde fiziği: fırça lastik modeli, lastik sıcaklığı ve aşınması, aktif aerodinamik ve hibrit ERS.",
