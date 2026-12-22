@@ -849,7 +849,7 @@ async function main(): Promise<void> {
       /out\.hasSky = true/.test(stateBody) && /solarIrradianceWm2\(sunElevationDeg\(w\.clockH\), w\.cloudCover\)/.test(stateBody) && /out\.humidity = w\.humidityPct \/ 100/.test(stateBody) && /out\.surfacePreset = /.test(stateBody) && /out\.fullGripHeld = env\.trackEvolution\.fullGrip/.test(stateBody) && /out\.roadRestarts = env\.weatherRestarts/.test(stateBody),
       stateBody.slice(0, 120)
     );
-    check("6a. practice damage is not judged on the TS shadow while V4 draws the car (V4 judges its own)", /const soloDamage = soloDamageOn\(\) && !v4Reads\(\) \? practiceDamage : null;/.test(session) && /v4DamageLevel = aiField \? aiField\.damageLevel : soloDamageOn\(\) \? settingsNow\.practiceDamage : "off";/.test(session));
+    check("6a. practice damage is not judged on the TS shadow while V4 draws the car (V4 judges its own)", /const soloDamage = soloDamageOn\(\) && !v4Reads\(\) \? practiceDamage : null;/.test(session) && /v4DamageLevel = aiField \? aiField\.damageLevel : mpRace \? \(mpRace\.start\.rules\?\.damage \?\? "off"\) : soloDamageOn\(\) \? settingsNow\.practiceDamage : "off";/.test(session));
     check("6a. the road (its water per wheel, rubber, wake) is read at V4's car while V4 draws it, the weather V4 is told with it", /trackEnv\.placeAt\(physics, v4Reads\(\) && v4EnvPlaced \? v4EnvPlace : null\);\n\s*trackEnv\.update\(/.test(session) && /v4EnvPlace\.wheels = v4Fx \? v4Fx\.wheels : NO_PLACE_WHEELS;/.test(session) && /v4EnvPlace\.sMeters = v4OnLap\.s;/.test(session));
   });
 

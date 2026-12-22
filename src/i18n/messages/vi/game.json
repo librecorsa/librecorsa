@@ -1053,8 +1053,6 @@
     "raceUpdate": "LibreCorsa vừa được cập nhật. Hãy tải lại trang để tham gia cuộc đua.",
     "raceBanned": "Bạn không thể tham gia các cuộc đua trực tuyến.",
     "versionMismatch": "Phòng này đang chạy phiên bản LibreCorsa khác. Mọi người trong phòng cần tải lại trang.",
-    "physicsMismatch": "Phòng này dùng công cụ vật lý khác với của bạn nên bạn không thể tham gia.",
-    "raceV4": "Các cuộc đua mở dùng vật lý gốc của trò chơi. Hãy bỏ ?sim= khỏi địa chỉ để tham gia.",
     "roomServerUnreachable": "Không thể kết nối tới máy chủ phòng. Hãy kiểm tra kết nối và thử lại, hoặc dùng kết nối thủ công trong mục Nâng cao.",
     "idle": "Tạo phòng và gửi liên kết, hoặc tham gia bằng mã của bạn bè.",
     "openingRoom": "Đang mở phòng {code}…",
