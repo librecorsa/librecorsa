@@ -53,8 +53,15 @@ def lid(p):
     n = f + np.array([0.030, 0, 0.026])
     K.spin(p, [(0, 0.032), (0.040, 0.032)], side, n, segs=16, colour="alloy")
     K.hose(p, curve(np.array([n + [0.030, 0, 0], n + [0.120, 0.004, 0.004], n + [0.270, 0.030, 0.018], [0.480, 1.215, 0.868], [0.530, 1.225, 0.835], [0.535, 1.225, 0.790]]), 6), 0.0330, 14)
-    q, Q = on_shelf(0.535, 1.225, 0.0)
-    K.spin(p, [(0, 0.052), (0.006, 0.052), (0.008, 0.042), (0.018, 0.037)], Q, q, segs=20, colour="rubber")
+    # a second outlet and hose, round behind the lid, for the coupling on the other haunch
+    way = unit(np.array([-0.50, 0.86, 0.0]))
+    m = f + way * 0.030 + [0, 0, 0.026]
+    K.spin(p, [(0, 0.032), (0.040, 0.032)], np.stack([np.cross(way, [0, 0, 1.0]), way, [0, 0, 1.0]], 1), m, segs=16, colour="alloy")
+    K.hose(p, curve(np.array([m + way * 0.030, m + way * 0.110 + [0, 0, 0.004], [-0.140, 1.345, 0.892], [-0.320, 1.350, 0.890], [-0.465, 1.285, 0.876], [-0.528, 1.236, 0.836], [-0.535, 1.225, 0.790]]), 6), 0.0330, 14)
+    K.spin(p, [(0.034, 0.0350), (0.046, 0.0350)], np.stack([np.cross(way, [0, 0, 1.0]), way, [0, 0, 1.0]], 1), m, segs=16, colour="dark")
+    for s in (1, -1):
+        q, Q = on_shelf(s * 0.535, 1.225, 0.0)
+        K.spin(p, [(0, 0.052), (0.006, 0.052), (0.008, 0.042), (0.018, 0.037)], Q, q, segs=20, colour="rubber")
     K.spin(p, [(0.034, 0.0350), (0.046, 0.0350)], side, n, segs=16, colour="dark")
     # two fuel lines forward through the bulkhead, and the vent with its loop
     for x, z, to in ((-0.120, -0.075, -0.300), (-0.070, -0.075, -0.250)):

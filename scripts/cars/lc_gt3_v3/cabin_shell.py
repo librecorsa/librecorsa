@@ -8,7 +8,7 @@ import numpy as np
 import blocks as K
 import trim_sheet as D
 from form import ARC, SIDEV, TOPV, land, line
-from panels import BASE, DOOR, chain, chain_open, screen_band, shrink, side_band, split_at, whole
+from panels import BASE, DOOR, chain, chain_open, quarter_window, screen_band, shrink, side_band, split_at, whole
 from parts import grow
 from skin import Part, grid
 from smooth import curve, polyline_resample, unit
@@ -65,12 +65,32 @@ def bands(p, L):
     K.lining(q, BASE, ARC, [front, shrink(BASE, ARC, front, side_band)], 0.0045, K.BLACK)
     rear = chain(t0[1], f0[1][::-1], line(BASE, ARC, [("side", *f0[0][-1][1:]), ("side", *t0[0][-1][1:])]))
     first = len(q.V)
-    K.lining(q, BASE, ARC, [rear], 0.034, K.CARBON)
+    out = shrink(BASE, ARC, quarter_window(L), 0.024)
+    K.lining(q, BASE, ARC, [rear, out], 0.034, K.CARBON)
     K.unwrapped(q, first)
+    outlet(q, out)
     K.reveal(q, BASE, line(BASE, ARC, [("side", *t0[0][-1][1:]), ("side", *f0[0][-1][1:])]), 0.003, 0.034, K.CARBON)
     for run in (t0[1], f0[1]):
         K.reveal(q, BASE, run, 0.010, 0.034, K.CARBON)
     p.merge(q.both())
+
+
+def outlet(q, loop):
+    """Where the cabin's air leaves through the louvres behind the door (sides.py), from inside: a screwed frame, a honeycomb in it, and the dark
+    duct behind that"""
+    inner = shrink(BASE, ARC, loop, 0.012)
+    outer = land(BASE, ARC, grow(ARC.flat(inner), 0.018))
+    K.lining(q, BASE, ARC, [outer, inner], 0.0375, K.NYLON)
+    for k, a, b in ((outer, 0.0375, 0.033), (inner, 0.0375, 0.026)):
+        K.reveal(q, BASE, np.concatenate([k, k[:1]]), b, a, K.NYLON)
+    K.lining(q, BASE, ARC, [inner], 0.0335, "grille_mesh_sheet")
+    K.lining(q, BASE, ARC, [inner], 0.0268, K.BLACK)
+    ring = polyline_resample(np.concatenate([outer, outer[:1]]), spacing=0.085)[:-1]
+    mid = land(BASE, ARC, ARC.flat(ring) + (ARC.flat(inner).mean(0) - ARC.flat(ring)) * 0.045)
+    n = BASE.normal(mid)
+    for c, m in zip(mid - n * 0.0375, -n):
+        x = unit(np.cross(m, [0, 1.0, 0]))
+        K.stud(q, c, np.stack([x, m, np.cross(x, m)], 1), 0.0042, 0.0016, "socket_black", 8, "dark")
 
 
 def sides(p, L):

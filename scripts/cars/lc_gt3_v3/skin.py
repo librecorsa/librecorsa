@@ -122,10 +122,11 @@ class Part:
         me.polygons.foreach_set("use_smooth", np.ones(len(T), bool))
         if self.U or "grille_mesh_sheet" in idx:
             uv = U[T.ravel()]
-            if "grille_mesh_sheet" in idx:          # the honeycomb's texture is laid on from the front
+            if "grille_mesh_sheet" in idx:          # the honeycomb's texture is laid on from the front, or from the side where it faces that way
                 from palette import CELL
                 k = np.repeat([m == "grille_mesh_sheet" for m in M], 3)
-                uv[k] = (V[T.ravel()[k]] / [CELL, 1.0, CELL * math.sqrt(3)])[:, [0, 2]]
+                at, side = V[T.ravel()[k]], np.repeat(np.abs(N[T][k[::3]][:, :, 0]).mean(1) > 0.75, 3)
+                uv[k] = np.stack([np.where(side, at[:, 1], at[:, 0]) / CELL, at[:, 2] / (CELL * math.sqrt(3))], 1)
             me.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.astype(np.float32).ravel())
         me.normals_split_custom_set_from_vertices([tuple(n) for n in N])
         o = bpy.data.objects.new(self.name, me)
