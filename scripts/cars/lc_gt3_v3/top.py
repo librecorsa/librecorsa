@@ -18,7 +18,7 @@ MIRROR = np.array([-1.0, 1.0, 1.0])
 
 
 def exit_front(x):
-    return -1.800 + 0.10 * x + 0.32 * x * x
+    return -1.770 + 0.10 * x + 0.32 * x * x
 
 
 def exit_rear(x):

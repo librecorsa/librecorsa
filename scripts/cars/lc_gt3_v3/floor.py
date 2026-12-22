@@ -45,7 +45,7 @@ def backing(L):
     """A dark strip under every shut line, so no gap shows daylight"""
     p = Part("backing")
     both = ("bonnet_side", "cowl_corner", "screen_side", "pillar_foot", "rear_side", "clip", "door_front", "door_rear", "wing_trail", "pillar_rear", "deck_side", "tail_low", "dlo_top",
-            "dlo_foot")
+            "dlo_foot", "sill_top")
     middle = ("bonnet_front", "bonnet_rear", "screen_foot", "screen_top", "rear_top", "rear_foot")
     q = Part("half")
     for name in both + middle:

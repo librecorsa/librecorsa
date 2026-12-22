@@ -92,7 +92,7 @@ def mouth(p):
 
     def back(q):
         P_ = land(BASE, FRONTV, q)
-        return np.stack([q[:, 0], np.maximum(P_[:, 1], -2.30) + 0.105 + (q[:, 1] - 0.12) * 0.55, q[:, 1]], 1)
+        return np.stack([q[:, 0], np.maximum(P_[:, 1], -2.18) + 0.105 + (q[:, 1] - 0.12) * 0.55, q[:, 1]], 1)
     hexmesh(p, f, back, 0.024, 0.0032, "grille_mesh_black")
     # turning vanes: two a side, carrying the splitter
     for x, lean in ((0.215, 0.04), (0.455, 0.16)):
@@ -142,31 +142,31 @@ def lamp(p):
 
 def splitter():
     p = Part("splitter")
-    half = path([(0.0, -2.452), (0.25, -2.448), (0.50, -2.425), (0.72, -2.365), (0.88, -2.270), (0.975, -2.150), (1.012, -2.02), (1.016, -1.80, "c"),
-                 (0.985, -1.735, "c"), (0.70, -1.72), (0.0, -1.72)], per=8)
+    half = path([(0.0, -2.322), (0.25, -2.318), (0.50, -2.298), (0.72, -2.246), (0.88, -2.166), (0.980, -2.068), (1.016, -1.965), (1.0235, -1.87),
+                 (1.0235, -1.750, "c"), (0.990, -1.735, "c"), (0.70, -1.72), (0.0, -1.72)], per=8)
     loop = np.concatenate([half, (half[::-1] * [-1, 1])[1:-1]])
 
     def height(x, y):
         ax = np.abs(x)
-        raised = 0.034 * (1 - step(ax, 0.27, 0.44)) * (1 - step(y, -2.10, -1.80) * 0.6)     # the tunnel in the middle
-        roll = 0.012 * step(y, -2.36, -2.46)                                                # the front lip turned up
-        ends = 0.020 * step(ax, 0.86, 1.02) * step(y, -2.05, -1.74)                         # its corners kicked up behind
+        raised = 0.034 * (1 - step(ax, 0.27, 0.44)) * (1 - step(y, -2.04, -1.78) * 0.6)     # the tunnel in the middle
+        roll = 0.012 * step(y, -2.24, -2.33)                                                # the front lip turned up
+        ends = 0.020 * step(ax, 0.86, 1.02) * step(y, -1.99, -1.74)                         # its corners kicked up behind
         return 0.070 + raised + roll + ends
 
     embed = lambda q: np.stack([q[:, 0], q[:, 1], height(q[:, 0], q[:, 1])], 1)
     plate(p, loop, embed, 0.013, CARBON, r=0.0055, h=0.07, corner=0.014, edge_h=0.028, angle=6)
     q = Part("tmp")
     # end fences: a plate along each side edge, its top falling to the front, turned out along the top
-    fence = path([(-2.215, 0.078, "c"), (-2.10, 0.112), (-1.95, 0.150), (-1.80, 0.176, "c"), (-1.765, 0.150), (-1.752, 0.095, "c"), (-2.0, 0.078)], per=6)
+    fence = path([(-2.105, 0.078, "c"), (-2.02, 0.110), (-1.91, 0.148), (-1.80, 0.176, "c"), (-1.765, 0.150), (-1.752, 0.095, "c"), (-1.93, 0.078)], per=6)
 
     def bend(y, z):
-        edge = np.interp(y, [-2.25, -2.15, -2.02, -1.80, -1.70], [0.900, 0.962, 0.998, 1.003, 1.000])
+        edge = np.interp(y, [-2.12, -2.06, -1.965, -1.85, -1.70], [0.938, 0.978, 1.003, 1.0105, 1.0105])
         return edge - 1.0 + 0.9 * np.maximum(z - 0.125, 0) ** 1.5
     fin(q, fence, 1.0, 0.0055, CARBON, bend=bend, corner=0.010)
     # the stays that hold it to the nose
     for x in (0.335,):
         a = land(BASE, FRONTV, np.array([[x, 0.312]]))[0]
-        tube(q, [a + [0, 0.012, -0.002], [x + 0.004, -2.405, height(np.array(x), np.array(-2.405)) + 0.006]], 0.0042, "steel_dark", segs=8)
+        tube(q, [a + [0, 0.012, -0.002], [x + 0.004, -2.275, height(np.array(x), np.array(-2.275)) + 0.006]], 0.0042, "steel_dark", segs=8)
     p.merge(q.both())
     return p
 
@@ -194,7 +194,7 @@ def dive_plane(p, root, tip, lift, thick=0.0055):
 
 
 def dive_planes(p):
-    dive_plane(p, [("front", 0.930, 0.196), ("side", -1.93, 0.226), ("side", -1.84, 0.268), ("side", -1.768, 0.314)],
-               [(0.952, -2.058), (0.996, -1.985), (1.016, -1.878), (1.0215, -1.772)], [0.000, 0.004, 0.012, 0.024])
-    dive_plane(p, [("front", 0.948, 0.372), ("side", -1.92, 0.392), ("side", -1.84, 0.420), ("side", -1.758, 0.462)],
-               [(0.966, -2.020), (1.000, -1.950), (1.016, -1.855), (1.0205, -1.762)], [0.000, 0.003, 0.009, 0.018])
+    dive_plane(p, [("front", 0.930, 0.196), ("side", -1.878, 0.226), ("side", -1.822, 0.264), ("side", -1.768, 0.310)],
+               [(0.950, -1.995), (0.992, -1.938), (1.012, -1.855), (1.0190, -1.772)], [0.000, 0.004, 0.012, 0.024])
+    dive_plane(p, [("front", 0.948, 0.372), ("side", -1.868, 0.392), ("side", -1.812, 0.420), ("side", -1.757, 0.458)],
+               [(0.964, -1.962), (0.996, -1.908), (1.011, -1.838), (1.0185, -1.762)], [0.000, 0.003, 0.009, 0.018])

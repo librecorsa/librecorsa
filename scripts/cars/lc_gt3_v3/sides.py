@@ -28,7 +28,7 @@ def outlet_loop():
 
 
 def pipes_loop():
-    return line(BASE, RIM, [("side", 0.585, 0.099, "c"), ("side", 0.575, 0.153, "c"), ("side", 0.825, 0.153, "c"), ("side", 0.815, 0.099, "c"), ("side", 0.585, 0.099, "c")])[:-1]
+    return line(BASE, RIM, [("side", 0.580, 0.108, "c"), ("side", 0.566, 0.190, "c"), ("side", 0.838, 0.196, "c"), ("side", 0.824, 0.108, "c"), ("side", 0.580, 0.108, "c")])[:-1]
 
 
 def holes(L):
@@ -52,7 +52,7 @@ def build(P, L):
     P["mirrors"] = p.both()
 
 
-BOARD_TOP = Spline([-0.930, -0.86, -0.76, -0.64, -0.55, -0.48], [0.378, 0.338, 0.268, 0.204, 0.176, 0.164])
+BOARD_TOP = Spline([-0.930, -0.86, -0.76, -0.64, -0.55, -0.48], [0.392, 0.358, 0.298, 0.242, 0.216, 0.206])
 TRAIL = Spline([-0.95, -0.90, -0.78, -0.60, -0.462], [0.486, 0.508, 0.555, 0.618, 0.655])
 
 
@@ -99,8 +99,8 @@ def skirt(p):
 def exhausts(p):
     L = pipes_loop()
     duct(p, RIM, L, (-1, -0.25, 0.0), 0.085, BLACK, taper=0.03, start=0.012, inset=0.0025, corner=0.012, back_material="liner_black")
-    for y in (0.645, 0.752):
-        mouth = land(BASE, SIDEV, np.array([[y, 0.126]]))[0]
+    for y in (0.640, 0.758):
+        mouth = land(BASE, SIDEV, np.array([[y, 0.150]]))[0]
         d = unit(np.array([0.86, 0.50, 0.0]))
         back = np.array([0.0, 0.0, 1.0])
         th = np.linspace(0, 2 * np.pi, 36, endpoint=False)
@@ -111,10 +111,10 @@ def exhausts(p):
             R = c + a * np.cos(th)[:, None] * u + b * np.sin(th)[:, None] * v
             # cut flush with the car's side
             return R + d * (((mouth[0] - 0.004 - R[:, 0]) / d[0])[:, None] if s == 0 else 0)
-        grid(p, np.stack([ring(0, 0.0345, 0.0225), ring(-0.11, 0.0345, 0.0225)]), "exhaust_titanium", closed_v=True, out=(np.cos(th)[:, None] * u + np.sin(th)[:, None] * v)[None])
-        grid(p, np.stack([ring(0, 0.0345, 0.0225), ring(0, 0.0318, 0.0198)]), "exhaust_titanium", closed_v=True, out=d)
-        grid(p, np.stack([ring(0, 0.0318, 0.0198), ring(-0.11, 0.0318, 0.0198)]), "exhaust_titanium", closed_v=True, out=-(np.cos(th)[:, None] * u + np.sin(th)[:, None] * v)[None])
-        cap(p, ring(-0.10, 0.0318, 0.0198), "liner_black", d)
+        grid(p, np.stack([ring(0, 0.0375, 0.0290), ring(-0.11, 0.0375, 0.0290)]), "exhaust_titanium", closed_v=True, out=(np.cos(th)[:, None] * u + np.sin(th)[:, None] * v)[None])
+        grid(p, np.stack([ring(0, 0.0375, 0.0290), ring(0, 0.0346, 0.0261)]), "exhaust_titanium", closed_v=True, out=d)
+        grid(p, np.stack([ring(0, 0.0346, 0.0261), ring(-0.11, 0.0346, 0.0261)]), "exhaust_titanium", closed_v=True, out=-(np.cos(th)[:, None] * u + np.sin(th)[:, None] * v)[None])
+        cap(p, ring(-0.10, 0.0346, 0.0261), "liner_black", d)
 
 
 def intake(p):
@@ -144,19 +144,17 @@ def outlet(p):
 def mirror(p):
     """A door mirror: a pod with a flat foot and a cut-off back on a blade of an arm, its glass set in from the edge"""
     c = np.array([1.000, -0.300, 0.948])
-    t = [0.0, 0.10, 0.25, 0.45, 0.70, 1.0]
-    ys, w = Spline(t, [-0.098, -0.090, -0.070, -0.036, 0.006, 0.046]), Spline(t, [0.004, 0.044, 0.074, 0.093, 0.101, 0.102])
-    up, low = Spline(t, [0.001, 0.018, 0.034, 0.045, 0.0505, 0.0505]), Spline(t, [0.002, 0.015, 0.025, 0.032, 0.0355, 0.0355])
-    tt = np.linspace(0, 1, 22) ** 1.25
+    tt = np.concatenate([[0.00001, 0.004, 0.015, 0.035, 0.065], np.linspace(0.10, 1, 18)])
     th = np.linspace(0, 2 * np.pi, 56, endpoint=False)
     co, si = np.cos(th), np.sin(th)
 
-    def ring(k):
-        x = w(k) * np.sign(co) * np.abs(co) ** 0.56
-        z = np.where(si > 0, up(k), low(k)) * np.sign(si) * np.abs(si) ** 0.66
+    def ring(t):
+        g = (1 - (1 - t) ** 2.8) ** 0.5             # round at the front, straight by the glass
+        x = 0.100 * g * np.sign(co) * np.abs(co) ** 0.50
+        z = np.where(si > 0, 0.045, 0.031) * g * np.sign(si) * np.abs(si) ** 0.58
         # the outer end is a little lower and further back than the inner one
-        z = z * (1 - 0.16 * step(x, 0.0, 0.11)) - 0.006 * x / 0.1
-        return np.stack([c[0] + x, c[1] + ys(k) + 0.20 * x + 0.10 * np.maximum(x, 0) ** 2 / 0.1, c[2] + z], 1)
+        z = z * (1 - 0.18 * step(x, -0.02, 0.11)) - 0.05 * x
+        return np.stack([c[0] + x, c[1] - 0.086 + 0.130 * t + 0.20 * x + 0.10 * np.maximum(x, 0) ** 2 / 0.1, c[2] + z], 1)
     S = np.stack([ring(k) for k in tt])
     grid(p, S, "body_paint_accent", closed_v=True, out=S - S.mean(1, keepdims=True) + [0, -0.02, 0])
     cap(p, S[0], "body_paint_accent", (0, -1, 0))
@@ -171,6 +169,6 @@ def mirror(p):
     mid, tip = np.array([0.925, -0.285, 0.885]), np.array([0.975, -0.305, 0.905])
     C = curve([foot - [0.02, 0, 0.006], foot + [0.012, -0.002, 0.008], mid, tip], 7)
     e = np.linspace(0, 2 * np.pi, 20, endpoint=False)
-    chord = np.linspace(0.044, 0.032, len(C))
+    chord = 0.031 + 0.026 * np.linspace(1, 0, len(C)) ** 2
     S = np.stack([k + np.stack([0 * e, ch * np.cos(e) * (1 + 0.15 * np.cos(e)), 0.0075 * np.sin(e)], 1) for k, ch in zip(C, chord)])
     grid(p, S, CARBON, closed_v=True, out=S - S.mean(1, keepdims=True))

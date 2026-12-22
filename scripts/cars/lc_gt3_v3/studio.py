@@ -208,6 +208,9 @@ def render(out, look, views, size, samples, tag=""):
     for v in views:
         cam = camera(v)
         scene.camera = cam
+        for o in bpy.data.objects:
+            if o.name.startswith("floor") and len(o.data.vertices) == 4:
+                o.hide_render = v == "under"
         r.filepath = os.path.join(out, f"{tag}{look}_{v}.jpg")
         bpy.ops.render.render(write_still=True)
         print("rendered", r.filepath, flush=True)

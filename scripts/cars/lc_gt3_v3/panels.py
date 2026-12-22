@@ -15,7 +15,12 @@ from smooth import area2, inside, loop_distance, unit
 
 BASE, DOOR = F.Form(), F.Form(door=True)
 GAP = 0.0040           # between two panels
-SILL_Z = 0.165         # the foot of the doors, and the top of the sill
+
+
+def sill_z(y):
+    """The top of the sill, and the foot of the doors: it climbs a little towards the rear wheel"""
+    return 0.205 + 0.045 * min(max((y + 0.5) / 1.5, 0.0), 1.0)
+
 
 
 def mirror_run(P):
@@ -75,8 +80,8 @@ def shut_lines():
     B = BASE
     L = {}
     # bonnet: its front edge over the nose, its sides in the valley beside the wings' crowns, its rear edge at the cowl
-    L["bonnet_front"] = line(B, TOPV, [("top", 0, -2.150), ("top", 0.25, -2.143), ("top", 0.44, -2.112), ("top", 0.585, -2.035)])
-    L["bonnet_side"] = line(B, TOPV, [("top", 0.585, -2.035), ("top", 0.600, -1.85), ("top", 0.622, -1.60), ("top", 0.643, -1.30),
+    L["bonnet_front"] = line(B, TOPV, [("top", 0, -2.060), ("top", 0.25, -2.054), ("top", 0.44, -2.026), ("top", 0.585, -1.962)])
+    L["bonnet_side"] = line(B, TOPV, [("top", 0.585, -1.962), ("top", 0.601, -1.80), ("top", 0.622, -1.60), ("top", 0.643, -1.30),
                                       ("top", 0.658, -1.0), ("top", 0.667, -0.75), ("top", 0.672, -0.515)])
     L["bonnet_rear"] = line(B, TOPV, [("top", 0, -0.715), ("top", 0.30, -0.690), ("top", 0.52, -0.615), ("top", 0.672, -0.515)])
     # windscreen and rear screen
@@ -95,14 +100,14 @@ def shut_lines():
     L["cowl_corner"] = line(B, RIM, [("top", 0.672, -0.515), ("top", 0.695, -0.44), ("top", 0.705, -0.362)])
     L["pillar_foot"] = line(B, ARC, [("top", 0.705, -0.362), ("top", 0.750, -0.350), ("side", -0.318, 0.868)])
     # nose clip to front wing: from the bonnet's corner over the lamp to the wheel arch
-    L["clip"] = line(B, RIM, [("top", 0.585, -2.035), ("top", 0.70, -1.978), ("top", 0.80, -1.915), ("top", 0.885, -1.845),
-                              ("side", -1.765, 0.630), ("side", -1.717, 0.565), ("side", *arch_point("F", 0.50, True))])
+    L["clip"] = line(B, RIM, [("top", 0.585, -1.962), ("top", 0.70, -1.915), ("top", 0.80, -1.862), ("top", 0.885, -1.805),
+                              ("side", -1.742, 0.632), ("side", -1.708, 0.568), ("side", *arch_point("F", 0.50, True))])
     # doors
     L["door_front"] = line(B, RIM, [("side", -0.318, 0.868), ("side", -0.362, 0.812), ("side", -0.425, 0.74), ("side", -0.462, 0.655)])
-    L["door_front_low"] = line(DOOR, RIM, [("side", -0.462, 0.655), ("side", -0.478, 0.52), ("side", -0.468, 0.34), ("side", -0.440, SILL_Z)])
+    L["door_front_low"] = line(DOOR, RIM, [("side", -0.462, 0.655), ("side", -0.478, 0.52), ("side", -0.468, 0.34), ("side", -0.440, sill_z(-0.44))])
     rear_top = split_at(L["dlo_foot"], 0.585)[0][-1]
     L["door_rear"] = line(B, RIM, [("side", rear_top[1], rear_top[2]), ("side", 0.618, 0.80), ("side", 0.642, 0.64), ("side", 0.625, 0.45),
-                                   ("side", 0.570, 0.28), ("side", 0.505, SILL_Z)])
+                                   ("side", 0.570, 0.28), ("side", 0.505, sill_z(0.505))])
     # the front wing's trailing edge, over the open exit behind the wheel
     L["wing_trail"] = line(B, RIM, [("side", -0.462, 0.655), ("side", -0.60, 0.618), ("side", -0.78, 0.555), ("side", -0.90, 0.508),
                                     ("side", *arch_point("F", 0.468, False))])
@@ -112,13 +117,14 @@ def shut_lines():
     L["bezel"] = bezel_loop(0.868, 0.150)
     k = np.argmin(np.abs(L["bezel"][:, 0] - 0.62) + (L["bezel"][:, 2] < TAIL_C) * 9)
     top_pt = L["bezel"][k]
-    L["deck_side"] = line(B, RIMT, [("top", 0.505, 1.60), ("top", 0.560, 1.72), ("top", 0.610, 1.90), ("top", 0.632, 2.08), ("rear", 0.628, 0.862),
+    L["deck_side"] = line(B, RIMT, [("top", 0.505, 1.60), ("top", 0.560, 1.72), ("top", 0.610, 1.87), ("top", 0.632, 2.03), ("rear", 0.628, 0.862),
                                     ("rear", top_pt[0], top_pt[2])])
     j = np.argmin(np.abs(L["bezel"][:, 0] - 0.800) + (L["bezel"][:, 2] > TAIL_C) * 9)
     low_pt = L["bezel"][j]
     L["tail_low"] = line(B, RIMT, [("side", *arch_point("R", 0.455, False)), ("side", 1.80, 0.474), ("side", 1.92, 0.508),
                                    ("side", 2.02, 0.532), ("rear", low_pt[0], low_pt[2])])
     L["bezel_keys"] = (k, j)
+    L["sill_top"] = line(B, RIM, [("side", y, sill_z(y)) for y in (-0.25, 0.2, 0.5, 0.75, 0.95)])
     return L
 
 
@@ -159,8 +165,8 @@ def bezel_loop(a, b):
 
 def lamp_loop(grow=0.0):
     """The headlight's opening: a slim blade that starts at a point beside the grille and widens to the corner"""
-    keys = [("front", 0.455, 0.541, "c"), ("front", 0.58, 0.560), ("front", 0.72, 0.583), ("front", 0.84, 0.601), ("side", -1.862, 0.622, "c"),
-            ("side", -1.905, 0.583), ("front", 0.86, 0.556), ("front", 0.74, 0.536), ("front", 0.60, 0.524), ("front", 0.455, 0.541, "c")]
+    keys = [("front", 0.455, 0.541, "c"), ("front", 0.58, 0.560), ("front", 0.72, 0.583), ("front", 0.84, 0.601), ("side", -1.812, 0.622, "c"),
+            ("side", -1.856, 0.583), ("front", 0.86, 0.556), ("front", 0.74, 0.536), ("front", 0.60, 0.524), ("front", 0.455, 0.541, "c")]
     return line(BASE, RIM, keys)[:-1]
 
 
@@ -231,15 +237,16 @@ def build_panels(L, H, only=None):
 
     # the skin under the wing's trailing edge, behind the wheel
     loop = line(D, RIM, [("side", -0.462, 0.655, "c"), ("side", -0.60, 0.648), ("side", -0.78, 0.625), ("side", -0.94, 0.590, "c"), ("side", -0.965, 0.40),
-                         ("side", -0.955, SILL_Z, "c"), ("side", -0.70, SILL_Z), ("side", -0.440, SILL_Z, "c")])
+                         ("side", -0.955, 0.165, "c"), ("side", -0.70, 0.170), ("side", -0.440, sill_z(-0.44), "c")])
     cut("cove", "wheel_exit_skin", D, RIM, chain(loop, L["door_front_low"][::-1]), CARBON, 0.004, 0.014)
 
-    foot_l = line(B, RIM, [("side", 0.505, SILL_Z), ("side", 0.0, SILL_Z), ("side", -0.25, SILL_Z)])
-    foot_d = line(D, RIM, [("side", -0.25, SILL_Z), ("side", -0.44, SILL_Z)])
+    foot_l = line(B, RIM, [("side", y, sill_z(y)) for y in (0.505, 0.13, -0.25)])
+    foot_d = line(D, RIM, [("side", y, sill_z(y)) for y in (-0.25, -0.44)])
     cut("door", "door", D, RIM, chain(foot[0], L["door_rear"], foot_l, foot_d, L["door_front_low"][::-1], L["door_front"][::-1]), PAINT, 0.014, 0.018)
 
-    c0, c1 = arch_angle("R", SILL_Z, True), arch_angle("R", 0.455, False)
-    sill = line(B, RIM, [("side", 0.505, SILL_Z), ("side", 0.75, SILL_Z), ("side", *arch_point("R", SILL_Z, True))])
+    c0, c1 = arch_angle("R", sill_z(1.0), True), arch_angle("R", 0.455, False)
+    corner = ("side", *arch_point("R", sill_z(1.0), True))
+    sill = line(B, RIM, [("side", 0.505, sill_z(0.505)), ("side", 0.75, sill_z(0.75)), corner])
     bez_run = bez[np.arange(k, j - n - 1, -1) % n] if j > k else bez[np.arange(k, j - 1, -1)]
     loop = chain(foot[1], L["pillar_rear"], rside[1], L["deck_side"], bez_run, L["tail_low"][::-1], arch_run("R", c1, c0, 80), sill[::-1], L["door_rear"][::-1])
     cut("quarter", "rear_quarter", B, RIM, loop, PAINT, 0.012, 0.022, r=0.0028)
@@ -257,7 +264,7 @@ def build_panels(L, H, only=None):
     cut("tail", "tail_lower", B, RIMT, whole(chain_open(bot, L["tail_low"][::-1], arch_run("R", d0, d1, 24), low)), CARBON, 0.010, 0.018, r=0.0028)
 
     # sill, under the door and up to the rear wheel
-    loop = chain(line(B, RIM, [("side", -0.50, SILL_Z), ("side", 0.2, SILL_Z), ("side", *arch_point("R", SILL_Z, True))]),
+    loop = chain(line(B, RIM, [("side", y, sill_z(y)) for y in (-0.50, 0.0, 0.5, 0.75)] + [corner]),
                  arch_run("R", c0, arch_angle("R", 0.085, True), 12),
                  line(B, RIM, [("side", *arch_point("R", 0.085, True)), ("side", 0.3, 0.085), ("side", -0.50, 0.085)]))
     cut("sill", "sill", B, RIM, loop, CARBON, 0.006, 0.012)
