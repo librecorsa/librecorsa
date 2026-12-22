@@ -29,6 +29,7 @@ import {
   fieldOfView,
   fpsCounter,
   frameRate,
+  frameRateCustom,
   fullPodium,
   headMovement,
   helmetCam,
@@ -103,7 +104,7 @@ function HudLayoutCard({ phone }: { phone: boolean }) {
   );
 }
 
-export const GRAPHICS_ROWS = [quality, frameRate, autoQuality, autoQualityMinScale];
+export const GRAPHICS_ROWS = [quality, frameRate, frameRateCustom, autoQuality, autoQualityMinScale];
 export const PERFORMANCE_ROWS = [maxVisibleCars, displayTimePose, lowLatencyCanvas];
 export const imageRows = (env: SettingsEnv) => [
   renderScale,

@@ -8,7 +8,9 @@
  */
 import "../lib/needs-rise";
 import { vehicleModelSpec } from "../../src/lib/cars/vehicle-models";
+import { pacedBudgetMs, percentile, STEP_DOWN } from "../../src/lib/render/adaptive-quality";
 import { FramePacer, TOLERANCE_MS } from "../../src/lib/render/frame-pacer";
+import { FPS_CAP_MAX, FPS_CAP_MIN } from "../../src/lib/settings/player-settings";
 import { createSimHost, loopbackTransport } from "../../src/lib/sim/runtime/sim-host";
 import { getActiveTrackData } from "../../src/lib/track-data";
 
@@ -190,6 +192,58 @@ for (const [cap, hz] of [
   const drawn = times.filter((t) => p.shouldDraw(t));
   const iv = intervals(drawn);
   check("60 fps cap missed vsync at 120 Hz: no two frames drawn a vsync apart", iv.every((v) => v > 15), range(iv));
+}
+
+// --- A limit of the player's own: any whole number on any screen ---
+const SCREENS = [60, 75, 90, 120, 144, 165, 240, 360];
+for (const cap of [24, 45, 50, 75, 100, 110, 141, 144, 200, 240]) {
+  for (const hz of SCREENS) {
+    const want = Math.min(cap, hz);
+    const period = 1000 / hz;
+    // Catching up is a frame drawn too soon after one: under three quarters of the limit's interval, or under the
+    // limit's own pattern where the screen's steps are coarser than that (less the jitter at both ends)
+    const least = Math.min(Math.max(1, Math.floor(hz / want + 0.01)) * period, 750 / want) - 2.01;
+    const drawn = run(new FramePacer(cap), hz, 20, 1);
+    const fps = fpsOf(drawn);
+    check(`${cap} fps limit on ${hz} Hz with ±1 ms jitter: averages ${want} within 2 %`, Math.abs(fps - want) <= want * 0.02, fps.toFixed(2));
+    // The same with a refresh missed every so often
+    const p = new FramePacer(cap);
+    const missed: number[] = [];
+    for (let i = 0; i < 20 * hz; i++) if (i % 37 !== 36) missed.push(1000 + i * period + jitter(i, 1));
+    const after = intervals(missed.filter((t) => p.shouldDraw(t)));
+    check(`${cap} fps limit on ${hz} Hz: no frame drawn to catch up`, Math.min(...intervals(drawn), ...after) >= least, range([...intervals(drawn), ...after]));
+  }
+}
+
+// --- Automatic quality never takes a limit for a slow computer: every limit on every screen, judged second by second ---
+{
+  const slow: string[] = [];
+  for (const hz of [...SCREENS, 48, 50, 100]) {
+    for (let cap = FPS_CAP_MIN; cap <= FPS_CAP_MAX; cap++) {
+      const drawn = run(new FramePacer(cap), hz, 6, 0.3);
+      const budget = pacedBudgetMs(cap, 1000 / hz);
+      for (let from = drawn[0]; from + STEP_DOWN.windowMs <= drawn[drawn.length - 1]; from += STEP_DOWN.windowMs) {
+        const second = intervals(drawn.filter((t) => t >= from && t < from + STEP_DOWN.windowMs)).sort((a, b) => a - b);
+        const p90 = percentile(second, STEP_DOWN.percentile);
+        if (p90 > budget * STEP_DOWN.overBudget) {
+          slow.push(`${cap} on ${hz}: ${p90.toFixed(1)} > ${budget.toFixed(1)}`);
+          break;
+        }
+      }
+    }
+  }
+  check(`Limits ${FPS_CAP_MIN} to ${FPS_CAP_MAX}: no second of a computer that keeps up reads as slow`, slow.length === 0, `${slow.length} ${slow.slice(0, 4).join("; ")}`);
+}
+{
+  // Frames that take 55 ms (18 fps) still read as slow under every limit from 30 up
+  const blind: string[] = [];
+  for (const hz of SCREENS) {
+    for (let cap = 30; cap <= FPS_CAP_MAX; cap++) {
+      const frame = Math.ceil(55 / (1000 / hz)) * (1000 / hz);
+      if (frame <= pacedBudgetMs(cap, 1000 / hz) * STEP_DOWN.overBudget) blind.push(`${cap} on ${hz}`);
+    }
+  }
+  check("...and one whose frames take 55 ms still does (limits from 30 up)", blind.length === 0, blind.slice(0, 4).join("; "));
 }
 
 // --- The car as drawn under the cap: the worker's 250 Hz states carried forward to each drawn frame ---

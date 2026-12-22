@@ -591,8 +591,13 @@ export interface CameraFeelSettings {
 
 export const DEFAULT_CAMERA_FEEL: CameraFeelSettings = { speedFov: 0, vignette: 0, radialBlur: 0, shake: 0, outside: false };
 
-export type FpsCap = 0 | 30 | 60 | 90 | 120;
+/** The frame-rate limit: 0 for none, else whole frames per second from FPS_CAP_MIN to FPS_CAP_MAX */
+export type FpsCap = number;
+/** The limits offered by name; any other in range is the player's own ("Custom" in Settings) */
 export const FPS_CAPS: readonly FpsCap[] = [0, 30, 60, 90, 120];
+export const FPS_CAP_MIN = 20;
+export const FPS_CAP_MAX = 360;
+const isFpsCap = (v: unknown): v is FpsCap => v === 0 || (Number.isInteger(v) && (v as number) >= FPS_CAP_MIN && (v as number) <= FPS_CAP_MAX);
 
 export type AutoQualityMinScale = 0.6 | 0.7 | 0.8 | 0.9 | 1;
 export const AUTO_QUALITY_MIN_SCALES: readonly AutoQualityMinScale[] = [0.6, 0.7, 0.8, 0.9, 1];
@@ -1391,7 +1396,7 @@ function parseGraphics(v: unknown): GraphicsSettings {
     // Saves from before these take this device's defaults
     autoQuality: bool(v.autoQuality, d.autoQuality),
     autoQualityMinScale: parseAutoQualityMinScale(v.autoQualityMinScale, d.autoQualityMinScale),
-    fpsCap: FPS_CAPS.includes(v.fpsCap as FpsCap) ? (v.fpsCap as FpsCap) : d.fpsCap,
+    fpsCap: isFpsCap(v.fpsCap) ? v.fpsCap : d.fpsCap,
     sharpLow: bool(v.sharpLow, d.sharpLow),
     sharpen: bool(v.sharpen, d.sharpen),
     upscale: oneOf(v.upscale, UPSCALE_MODES, d.upscale),

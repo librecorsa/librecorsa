@@ -26,6 +26,8 @@ import {
   DEFAULT_PLAYER_SETTINGS,
   defaultPlayerSettings,
   DEFAULT_TOUCH_SETTINGS,
+  FPS_CAP_MAX,
+  FPS_CAP_MIN,
   FPS_CAPS,
   TOUCH_AUTO_BRAKES,
   TOUCH_SIZE_MAX,
@@ -36,7 +38,6 @@ import {
   UI_SCALE_MAX,
   UI_SCALE_MIN,
   UI_SOUND_SET_CHOICES,
-  type FpsCap,
   type PlayerSettings,
   type UiSoundSetChoice,
   withCarMirrors,
@@ -1234,21 +1235,56 @@ export const sharpen = toggle({
   ...graphics("sharpen"),
 });
 
+/**
+ * "Custom" picked here stays chosen while its number happens to be one of the named limits (dragging through 60 must
+ * not take the row away); after a reload such a number shows as the named limit, which it is
+ */
+let customFpsPicked = false;
+const customFps = (env: SettingsEnv) => {
+  const cap = env.settings.graphics.fpsCap;
+  return cap !== 0 && (customFpsPicked || !FPS_CAPS.includes(cap));
+};
+/** The number "Custom" starts at where no limit was set */
+const CUSTOM_FPS_START = 60;
+
 export const frameRate = choice("select", {
   id: "fpsCap",
   get label() { return rt("fpsCap.label"); },
   hint: () => rt("fpsCap.hint"),
-  options: () =>
-    FPS_CAPS.map((cap) => ({
+  options: () => [
+    ...FPS_CAPS.map((cap) => ({
       id: String(cap),
       label: cap === 0 ? rt("fpsCap.options.full") : rt("fpsCap.options.fps", { fps: cap }),
     })),
-  read: (env) => String(env.settings.graphics.fpsCap),
+    { id: "custom", label: rt("fpsCap.options.custom") },
+  ],
+  read: (env) => (customFps(env) ? "custom" : String(env.settings.graphics.fpsCap)),
   write: (env, id) => {
-    const parsed = Number(id) as FpsCap;
-    env.update((s) => ({ ...s, graphics: { ...s.graphics, fpsCap: FPS_CAPS.includes(parsed) ? parsed : 0 } }));
+    customFpsPicked = id === "custom";
+    const named = FPS_CAPS.find((cap) => String(cap) === id) ?? 0;
+    env.update((s) => ({ ...s, graphics: { ...s.graphics, fpsCap: id === "custom" ? s.graphics.fpsCap || CUSTOM_FPS_START : named } }));
   },
   initial: () => String(defaultPlayerSettings().graphics.fpsCap),
+});
+
+/** The player's own limit, under Frame rate while "Custom" is picked there */
+export const frameRateCustom = slider({
+  id: "fpsCapCustom",
+  get label() { return rt("fpsCapCustom.label"); },
+  hint: () => rt("fpsCapCustom.hint"),
+  hidden: (env) => !customFps(env),
+  min: FPS_CAP_MIN,
+  max: FPS_CAP_MAX,
+  step: 1,
+  bigStep: 10,
+  format: (v) => rt("fpsCap.options.fps", { fps: v }),
+  read: (env) => env.settings.graphics.fpsCap || CUSTOM_FPS_START,
+  write: (env, fps) => {
+    customFpsPicked = true;
+    // With no limit set there is no custom one to change (the card's Reset puts Frame rate back first)
+    env.update((s) => (s.graphics.fpsCap === 0 ? s : { ...s, graphics: { ...s.graphics, fpsCap: fps } }));
+  },
+  initial: () => CUSTOM_FPS_START,
 });
 
 export const autoQuality = toggle({
