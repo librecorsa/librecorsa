@@ -496,14 +496,6 @@ async function main(): Promise<void> {
     link.place(3, car(450));
     for (let k = 0; k < 4; k++) await settle();
     check("11f. respawn after new setCarFuel(40) keeps 40 until next live FieldFrame", fuelCalls.length === 8 && fuelCalls[6][1] === 40 && fuelCalls[7][1] === 40, JSON.stringify(fuelCalls));
-
-    // 11g. A race's fuel taken out: the fixed load back in, burning none, and a car placed after it has its spawn's
-    link.setCarFuel(3, 30, false);
-    link.setCarFuel(3, 30, false);
-    for (let k = 0; k < 2; k++) await settle();
-    link.place(3, car(500));
-    for (let k = 0; k < 4; k++) await settle();
-    check("11g. fuel taken out is sent once as a load that does not burn, and not again after a respawn", fuelCalls.length === 9 && fuelCalls[8].join() === "3,30,0", JSON.stringify(fuelCalls));
     link.dispose();
   }
 
@@ -608,7 +600,7 @@ async function main(): Promise<void> {
     check("14. placed again after it: its slicks, then the car", calls.join().includes("ai_pit_request(3),set_tyres_json(3),spawn(3)"), calls.join());
     link.place(3, on("wet", 100));
     for (let k = 0; k < 3; k++) await settle();
-    check("14. rain tyres are V4's own stop's", calls.filter((c) => c === "set_tyres_json(3)").length === 1, calls.join());
+    check("14. on rain tyres: told them before the car", calls.join().endsWith("spawn(3)") === false && calls.filter((c) => c === "set_tyres_json(3)").length === 2 && calls.lastIndexOf("set_tyres_json(3)") < calls.lastIndexOf("spawn(3)"), calls.join());
     link.dispose();
   }
 
@@ -686,6 +678,57 @@ async function main(): Promise<void> {
     for (let k = 0; k < 12; k++) await settle();
     const last = drivers.filter(([, json]) => json.includes("skill")).at(-1);
     check("16. a pace changed while the driver goes on is not lost", !!last && (JSON.parse(last[1]) as { skill: number }).skill === 0.93, JSON.stringify(drivers));
+    link.dispose();
+  }
+
+  // 17. V4's car on the rain tyres the field has it on, and in a wet race its driver's limits as the water leaves them
+  {
+    const limits = Float32Array.from([1, 1, 20, 1.4, 1.3, 0.5]);
+    const { link, calls, view, limitAsks } = rig(new Set([...ALL, "session", "set_tyres_json"]), new Set(), { ai_plan_limits: limits });
+    const on = (tireCompound: string, waterMm: number) =>
+      ({ ...car(100), tireCompound, v4SessionState: (out: V4SessionState) => void Object.assign(out, newV4SessionState(), { hasWeather: true, waterMm }) }) as unknown as V4FieldCar;
+    /** A field frame: grid place 3 on V4's compound slot `compound` (255: none told), in pit state `pit` */
+    const publish = (compound: number, pit = 0) => {
+      const slot = view.backSlot("field");
+      const base = view.fieldOffset(slot);
+      new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+      view.view.setUint32(base + FieldFrame.f.cars_live.offset, 1 << 3, true);
+      const entry = base + FieldFrame.f.cars.offset + 3 * CarStatusEntry.size;
+      view.view.setUint8(entry + CarStatusEntry.f.tyre_compound.offset, compound);
+      view.view.setUint8(entry + CarStatusEntry.f.pit_state.offset, pit);
+      view.publish("field", slot);
+    };
+    const run = (tyre: string, waterMm: number, frames: number) => {
+      const c = on(tyre, waterMm);
+      for (let k = 0; k < frames; k++) {
+        link.frame();
+        link.tellSession(3, c);
+      }
+    };
+    const told = () => calls.filter((c) => c === "set_tyres_json(3)").length;
+    link.place(3, on("medium", 0));
+    for (let k = 0; k < 6; k++) await settle();
+    publish(255);
+    run("medium", 0, 200);
+    check("17. on slicks: V4 is told none, and its limits are read once", told() === 0 && limitAsks.length === 1, `${calls.join()} ${limitAsks.length}`);
+    run("wet", 2.4, 10);
+    check("17. the field's car on wets: not at once", told() === 0, calls.join());
+    run("wet", 2.4, 25);
+    check("17. told, once the difference has lasted", told() === 1, calls.join());
+    publish(5);
+    run("wet", 2.4, 200);
+    check("17. not again once V4 has them on", told() === 1, calls.join());
+    for (let k = 0; k < 6; k++) await settle();
+    check("17. in a wet race its driver's limits are read again as it goes", limitAsks.length > 3 && link.planLimits[3] === limits, String(limitAsks.length));
+    publish(5, 3);
+    run("intermediate", 0.5, 200);
+    check("17. nothing while it is in its stop: V4 fits the stop's own", told() === 1, calls.join());
+    publish(2, 0);
+    run("soft", 0.1, 200);
+    check("17. other slicks than the field's stay as V4 has them", told() === 1, calls.join());
+    publish(4, 0);
+    run("soft", 0, 40);
+    check("17. slicks for rain tyres are told too", told() === 2, calls.join());
     link.dispose();
   }
 

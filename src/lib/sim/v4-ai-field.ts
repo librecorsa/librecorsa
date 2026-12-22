@@ -25,6 +25,7 @@ import { tyreChangeS, repairS } from "./pit/pit-stop";
 import { aiLineOffsetM } from "./speed-profile";
 import { v4LateralSlackM } from "./v4-cap-limits";
 import { VSC_PACE_SHARE, vscReferenceSpeedMs } from "./vsc";
+import { recommendedCompound } from "./wet-tyres";
 import type { FieldCarRestorePose } from "./ai-race";
 import type { SimulatorCar } from "./simulator-car";
 import type { TrackEnvironment } from "./track-environment";
@@ -68,7 +69,7 @@ export interface V4FieldLinkLike {
   /** Grid place `slot`'s stop is off (before it is in the lane) */
   pitCancel(slot: number): void;
   /** One flying lap of `vehicle` in V4 (its time, s, and fuel, kg) in `waterMm` of water; null where it can't. Absent: never asked */
-  measureLap?(vehicle: VehicleModelId, opts: { fuelKg: number; waterMm?: number }): Promise<V4MeasuredLap | null>;
+  measureLap?(vehicle: VehicleModelId, opts: { fuelKg: number; waterMm?: number; compound?: TireCompound }): Promise<V4MeasuredLap | null>;
   /** Snapshot slots V4 keeps for flashback (0: none, or not known yet) */
   readonly snapshotSlots: number;
   /**
@@ -374,7 +375,7 @@ export class V4AiField extends AiOpponentField {
       asked.retryInS = LAP_RETRY_S;
       if (asked.failed >= 2) this.log.info(`[sim] V4 race: V4 has not driven a lap of ${vehicle} here (${waterMm} mm of water); its fuel is from the table`);
     };
-    void this.link.measureLap(vehicle, { fuelKg: this.v4Player.telemetry.fuelKg, ...(waterMm > 0 ? { waterMm } : {}) }).then(answered, () => answered(null));
+    void this.link.measureLap(vehicle, { fuelKg: this.v4Player.telemetry.fuelKg, ...(waterMm > 0 ? { waterMm, compound: recommendedCompound(waterMm, this.v4Player.v4StartCompound) } : {}) }).then(answered, () => answered(null));
   }
 
   /** A failed lap's second try, before the lights too */

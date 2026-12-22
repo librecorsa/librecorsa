@@ -18,9 +18,11 @@ use sha2::{Digest, Sha256};
 use super::field::{FieldWatch, HoldMode};
 use super::{FIXED_DT, SimWorld};
 use crate::control::AiControlMode;
-use crate::driver::ai_abs;
+use crate::driver::{ai_abs, tyre_condition_grip};
 use crate::js;
+use crate::planner::G;
 use crate::session::{at_least, known, num, object, optional_bool, optional_compound};
+use crate::wet_plan::rubber_grip;
 
 /// Pit lane speed limit bounds (km/h).
 const MAX_PIT_LIMIT_KMH: f64 = 400.0;
@@ -57,6 +59,17 @@ const EXIT_SPEED_MS: f64 = 33.0;
 const PIT_STEER_RATE: f64 = 4.0;
 /// Traction-control slip threshold in pit lane.
 const PIT_TC_SPIN: f64 = 0.08;
+/// The lane's curvature is read this often along it, over this far either side (m).
+const BEND_STEP_M: f64 = 3.0;
+const BEND_SPAN_M: f64 = 8.0;
+/// On a wet road a car slows for the lane's bends and its limit as far ahead as this (m), on these shares of the
+/// cornering and the braking its driver plans on there: the lane is driven on simpler hands than the lap, off the line,
+/// often on the tyres the stop is for. On a dry road the lane's speeds are the limit's alone, as they were.
+const WET_LOOK_M: f64 = 200.0;
+const WET_LATERAL_SHARE: f64 = 0.55;
+const WET_BRAKING_SHARE: f64 = 0.5;
+/// The speed those limits are read at (m/s).
+const WET_LANE_MS: f64 = 20.0;
 
 /// One sample along a circuit's pit lane polyline.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,6 +104,8 @@ pub struct PitLane {
     pub length_m: f64,
     pub path: Vec<PitLanePoint>,
     pub boxes: Vec<PitBox>,
+    /// The lane's bends, `[m, curvature (1/m)]` every [`BEND_STEP_M`], for a wet road ([`Self::wet_cap_ms`]).
+    bends: Vec<[f64; 2]>,
 }
 
 /// One car's pit-stop state (`CarStatusEntry.pit_state`).
@@ -313,7 +328,34 @@ impl PitLane {
             });
         }
 
-        Ok(Self { entry_s, exit_s, leave_m, rejoin_m, limit_kmh, limit_start_m, limit_end_m, length_m, path, boxes })
+        let mut lane = Self { entry_s, exit_s, leave_m, rejoin_m, limit_kmh, limit_start_m, limit_end_m, length_m, path, boxes, bends: Vec::new() };
+        lane.bends = lane.measure_bends();
+        Ok(lane)
+    }
+
+    /// Its curvature every [`BEND_STEP_M`]: the circle through the lane [`BEND_SPAN_M`] either side.
+    fn measure_bends(&self) -> Vec<[f64; 2]> {
+        let mut out = Vec::new();
+        let mut m = self.path[0].m;
+        while m <= self.length_m {
+            let [a, b, c] = [m - BEND_SPAN_M, m, m + BEND_SPAN_M].map(|m| self.point_at(m));
+            let (abx, abz, bcx, bcz) = (b.0 - a.0, b.2 - a.2, c.0 - b.0, c.2 - b.2);
+            let sides = js::hypot(abx, abz) * js::hypot(bcx, bcz) * js::hypot(c.0 - a.0, c.2 - a.2);
+            out.push([m, 2.0 * (abx * bcz - abz * bcx).abs() / js::max(1e-6, sides)]);
+            m += BEND_STEP_M;
+        }
+        out
+    }
+
+    /// The fastest (m/s) a car `m` along the lane may go for its bends from `from_m` on, and to be at the limit where it
+    /// starts, with `lateral` and `braking` (m/s²) to do it with.
+    fn wet_cap_ms(&self, m: f64, from_m: f64, lateral: f64, braking: f64) -> f64 {
+        let first = self.bends.partition_point(|b| b[0] < from_m);
+        let ahead = self.bends[first..].iter().take_while(|b| b[0] <= m + WET_LOOK_M).filter(|b| b[1] > 1e-4);
+        let bends = ahead.fold(f64::INFINITY, |cap, b| js::min(cap, lateral / b[1] + 2.0 * braking * js::max(0.0, b[0] - m)));
+        let limit = self.target_limit_ms();
+        let to_limit = if m < self.limit_start_m { limit * limit + 2.0 * braking * js::max(0.0, self.limit_start_m - m - 3.0) } else { f64::INFINITY };
+        js::min(bends, to_limit).sqrt()
     }
 
     /// Hard pit-lane speed limit (m/s).
@@ -779,6 +821,14 @@ impl SimWorld {
 
             let pos = slot.vehicle.position;
             let speed = slot.vehicle.speed_ms();
+            // On a wet road: what its driver has to corner and brake with, for the lane
+            let wet = slot.driver.as_ref().filter(|d| slot.pit.state != PitState::None && d.plan.limits.wet.is_some()).map(|d| {
+                let (l, grip) = (&d.plan.limits, tyre_condition_grip(&slot.vehicle.wheels).unwrap_or(1.0) * rubber_grip(&slot.vehicle));
+                [WET_LATERAL_SHARE * grip * l.lateral(WET_LANE_MS, G), WET_BRAKING_SHARE * grip * l.braking(WET_LANE_MS, G)]
+            });
+            if let (Some([lateral, braking]), PitState::InLane | PitState::Leaving) = (wet, slot.pit.state) {
+                slot.pit.approach_cap_ms = lane.wet_cap_ms(slot.pit.lane_m, slot.pit.lane_m - BEND_SPAN_M, lateral, braking);
+            }
 
             match slot.pit.state {
                 PitState::None => {}
@@ -812,6 +862,12 @@ impl SimWorld {
                         }
                         let dist_to_limit = to_entry + js::max(0.0, lane.limit_start_m - lane.leave_m);
                         slot.pit.approach_cap_ms = (limit_ms * limit_ms + 2.0 * APPROACH_DECEL_MS2 * js::max(0.0, dist_to_limit - 10.0)).sqrt();
+                    }
+
+                    // (on a wet road, the page's cars too)
+                    if let Some([lateral, braking]) = wet.filter(|_| to_entry <= APPROACH_M) {
+                        let cap = lane.wet_cap_ms(lane.leave_m - to_entry, lane.leave_m, lateral, braking);
+                        slot.pit.approach_cap_ms = js::min(slot.pit.approach_cap_ms, cap);
                     }
 
                     // Check takeover window (`1 -> 2`)
