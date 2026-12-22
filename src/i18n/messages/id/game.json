@@ -1061,8 +1061,6 @@
     "raceUpdate": "LibreCorsa telah diperbarui. Muat ulang halaman untuk bergabung ke balapan.",
     "raceBanned": "Kamu tidak bisa bergabung ke balapan daring.",
     "versionMismatch": "Ruang ini menjalankan versi LibreCorsa yang berbeda. Semua pemain di dalamnya perlu memuat ulang halaman.",
-    "physicsMismatch": "Ruangan ini memakai mesin fisika yang berbeda darimu, jadi kamu tidak bisa bergabung.",
-    "raceV4": "Balapan terbuka memakai fisika bawaan game. Hapus ?sim= dari alamat untuk ikut.",
     "roomServerUnreachable": "Tidak dapat menghubungi server ruang. Periksa koneksimu dan coba lagi, atau gunakan koneksi manual di bawah Lanjutan.",
     "idle": "Buat ruang dan kirim tautannya, atau gabung dengan kode temanmu.",
     "openingRoom": "Membuka ruang {code}…",

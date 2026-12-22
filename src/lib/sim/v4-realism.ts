@@ -35,8 +35,11 @@ export function v4LapMark(v4: boolean): { sim: "v4" } | Record<string, never> {
  * from every revision of the game's own physics (those are small numbers), so a room never mixes the two
  */
 export const V4_ROOM_SIM_BASE = 900_000;
-/** V4's physics revision until the sim reports its own (a build without `v4_physics_revision`, or not loaded yet) */
-export const V4_PHYSICS_REVISION = 1;
+/**
+ * V4's physics revision until the sim reports its own (a build without `v4_physics_revision`, or not loaded yet), and
+ * the race server's: `lc_sim::V4_PHYSICS_REVISION` (crates/lc-sim), which v4-online-guard-test.ts holds it to
+ */
+export const V4_PHYSICS_REVISION = 5;
 
 /** The revision the loaded V4 build reported (`noteV4PhysicsRevision`); null before */
 let reportedV4Revision: number | null = null;

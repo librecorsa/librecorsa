@@ -1061,8 +1061,6 @@
     "raceUpdate": "LibreCorsa se actualizó. Recarga la página para unirte a la carrera.",
     "raceBanned": "No puedes unirte a las carreras en línea.",
     "versionMismatch": "Esta sala usa otra versión de LibreCorsa. Todos deben recargar la página.",
-    "physicsMismatch": "Esta sala usa un motor de física distinto al tuyo, así que no puedes unirte.",
-    "raceV4": "Las carreras abiertas usan la física propia del juego. Quita ?sim= de la dirección para unirte.",
     "roomServerUnreachable": "No se pudo conectar con el servidor de salas. Revisa tu conexión e inténtalo de nuevo, o usa una conexión manual en Avanzado.",
     "idle": "Crea una sala y envía el enlace, o únete con el código de un amigo.",
     "openingRoom": "Abriendo la sala {code}…",

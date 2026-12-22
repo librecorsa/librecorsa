@@ -1061,8 +1061,6 @@
     "raceUpdate": "LibreCorsa güncellendi. Yarışa katılmak için sayfayı yenile.",
     "raceBanned": "Çevrimiçi yarışlara katılamazsın.",
     "versionMismatch": "Bu oda LibreCorsa’nın farklı bir sürümünü çalıştırıyor. Odadaki herkesin sayfayı yenilemesi gerekiyor.",
-    "physicsMismatch": "Bu oda seninkinden farklı bir fizik motoruyla yarışıyor, bu yüzden katılamazsın.",
-    "raceV4": "Açık yarışlar oyunun kendi fiziğiyle çalışır. Katılmak için adresten ?sim= kısmını kaldır.",
     "roomServerUnreachable": "Oda sunucusuna ulaşılamadı. Bağlantını kontrol edip tekrar dene veya Gelişmiş altından manuel bağlantı kullan.",
     "idle": "Bir oda kurup bağlantıyı gönder ya da arkadaşının koduyla katıl.",
     "openingRoom": "{code} odası açılıyor…",

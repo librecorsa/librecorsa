@@ -1061,8 +1061,6 @@
     "raceUpdate": "LibreCorsa è stato aggiornato. Ricarica la pagina per unirti alla gara.",
     "raceBanned": "Non puoi partecipare alle gare online.",
     "versionMismatch": "Questa stanza usa un’altra versione di LibreCorsa. Tutti devono ricaricare la pagina.",
-    "physicsMismatch": "Questa stanza usa un motore fisico diverso dal tuo, quindi non puoi entrare.",
-    "raceV4": "Le gare aperte usano la fisica del gioco. Togli ?sim= dall'indirizzo per partecipare.",
     "roomServerUnreachable": "Impossibile raggiungere il server delle stanze. Controlla la connessione e riprova, oppure usa una connessione manuale in Avanzate.",
     "idle": "Crea una stanza e invia il link, oppure unisciti con il codice di un amico.",
     "openingRoom": "Apertura della stanza {code}…",
