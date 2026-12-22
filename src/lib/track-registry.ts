@@ -19,12 +19,16 @@ export interface TrackCredit {
   author: string;
   /** The author's own site, linked from their name in the credits */
   authorUrl?: string;
+  /** Others the circuit is credited to, named beside the author. The author's link and support stay the author's */
+  coAuthors?: readonly string[];
   url: string;
   short?: string;
   license: string;
   licenseUrl: string;
   /** More on where the model comes from, shown with its source */
   note?: string;
+  /** The note is shown in the title menu's Credits too: it names people the line's author and licence do not cover */
+  noteInCredits?: boolean;
 }
 
 /**
