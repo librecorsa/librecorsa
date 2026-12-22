@@ -1,0 +1,33 @@
+/**
+ * The share of a car's measured limits V4's driver plans its lap on (`enable_ai_driver`'s `gripScale`).
+ *
+ * The circuits' own figures (`AiPlanCheck.maxGrip`) were measured on the physics before V4, and a car without one gets
+ * V4's default (0.97). Some cars can't be driven at either on V4: the rear lets go as they turn in at the end of braking,
+ * mostly on the first cold lap, and they spin off the road. `V4_PLAN_GRIP_CAPS` holds those below it. Each cap was driven by
+ * V4's driver at skill 1 for three laps from a flying start (physics revision 7) and is clean where the default isn't.
+ */
+import type { AiPlanCheck } from "@/lib/track-data";
+import type { VehicleModelId } from "@/types/f1";
+
+/** V4's own default (`AiDriverConfig`) */
+const DEFAULT_PLAN_GRIP = 0.97;
+
+/** By car: on every circuit (`all`), or on the named one alone (its own figure before `all`) */
+export const V4_PLAN_GRIP_CAPS: Readonly<Partial<Record<VehicleModelId, Readonly<Record<string, number>>>>> = {
+  // Off at Oschersleben and Road America at 0.97, clean at 0.95; off at Okayama on the 1.08 of its plan check. About 1 s
+  // a lap where 0.97 was clean. Riverside's fast kink before the esses: off at 0.92, clean at 0.9
+  "bmw-m1-procar": { all: 0.94, riverside: 0.9 },
+  // Clean at 0.95 on both, and quicker there than at 0.97
+  "nissan-r33-jgtc": { oschersleben: 0.94, hokkaido: 0.94 },
+  euronascar: { korea_national: 0.94 },
+  // Its line runs a metre from the road's edge in the first bend: off at 0.94, clean at 0.92
+  lc26: { grobnik: 0.9 },
+};
+
+/** The share for `vehicle` on a circuit, `check` its plan check there; undefined: V4's default */
+export function v4PlanGrip(vehicle: VehicleModelId, trackId: string | undefined, check: AiPlanCheck | undefined): number | undefined {
+  const own = check?.ok && typeof check.maxGrip === "number" && check.maxGrip > 0 ? Math.max(0.85, Math.min(1.1, check.maxGrip)) : undefined;
+  const caps = V4_PLAN_GRIP_CAPS[vehicle];
+  const cap = (trackId !== undefined && caps && Object.hasOwn(caps, trackId) ? caps[trackId] : undefined) ?? caps?.all;
+  return cap === undefined ? own : Math.min(own ?? DEFAULT_PLAN_GRIP, cap);
+}

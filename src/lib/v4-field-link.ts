@@ -24,6 +24,7 @@ import type { AiErsIntent } from "./sim/ai-racecraft";
 import { DRAWN_ROAD_EDGES, drawnRoadRangeAt } from "./sim/drawn-road-edges";
 import { aiLineOffsetM } from "./sim/speed-profile";
 import { v4LineMoveAt } from "./sim/v4-line-moves";
+import { v4PlanGrip } from "./sim/v4-plan-grip";
 import { isRainCompound } from "./sim/wet-tyres";
 import type { V4FieldCar, V4FieldPort, V4FieldPose } from "./sim/v4-field-car";
 import {
@@ -464,7 +465,7 @@ export class V4FieldLink implements V4FieldPort {
   /**
    * `enable_ai_driver`'s json: the driver, and the grip share its plan takes of the car's limits (`gripScale`): the
    * plan check's on this circuit for the car and line, as the TS field's ceiling (`AiOpponentField.refreshPlan`), else
-   * V4's default (0.97, the TS field's `PLAN_GRIP`)
+   * V4's default (0.97, the TS field's `PLAN_GRIP`), and no more than the car holds on V4 (v4-plan-grip.ts)
    */
   private enableJson(slot: number, vehicle: VehicleModelId): string {
     const grip = this.planGrip(vehicle, this.lineId ?? "f1");
@@ -472,8 +473,7 @@ export class V4FieldLink implements V4FieldPort {
   }
 
   private planGrip(vehicle: VehicleModelId, line: RacingLineId): number | undefined {
-    const check = planCheckFor(vehicle, line);
-    return check?.ok && typeof check.maxGrip === "number" && check.maxGrip > 0 ? Math.max(0.85, Math.min(1.1, check.maxGrip)) : undefined;
+    return v4PlanGrip(vehicle, this.track.id, planCheckFor(vehicle, line));
   }
 
   /**

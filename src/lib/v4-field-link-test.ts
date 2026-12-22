@@ -5,8 +5,9 @@
  * and RISE Motordrome's track data (public/, hosted: `npm run fetch-dev-content`).
  */
 import { readFileSync } from "node:fs";
-import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "./track-data";
+import { getActiveTrackData, planCheckFor, setActiveTrack, type AiPlanCheck, type RawTrackJson } from "./track-data";
 import type { V4FieldCar } from "./sim/v4-field-car";
+import { v4PlanGrip } from "./sim/v4-plan-grip";
 import type { V4DriveController } from "./v4-drive-controller";
 import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
@@ -29,7 +30,7 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/tr
 const track = getActiveTrackData(1200);
 
 /** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
-function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}) {
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}, circuit = track) {
   const calls: string[] = [];
   /** `ai_plan_limits` asks, kept apart (the call orders below are the field's own) */
   const limitAsks: number[] = [];
@@ -89,7 +90,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
+  return { calls, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, commands: () => commands, link: new V4FieldLink(() => session, circuit, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -347,6 +348,24 @@ async function main(): Promise<void> {
     check("6b. and nowhere else", outside === 0, `${outside}`);
     check("6b. the F1 line as it is", at("vir", "f1").join() === at("elsewhere", "f1").join());
     check("6b. the road cars', the GT3s' there, moved with it", at("vir", "road").join() === moved.join());
+  }
+
+  // 6c. The grip a driver plans on (v4-plan-grip.ts): a car's cap holds over the circuit's own figure, others keep theirs
+  {
+    const told = async (vehicleId: string, trackId: string) => {
+      const { drivers, link } = rig(ALL, new Set(), {}, {}, Object.assign(Object.create(track) as typeof track, { id: trackId }));
+      link.place(1, Object.assign(car(100), { vehicleId }));
+      await settle();
+      await settle();
+      link.dispose();
+      return (JSON.parse(drivers[0]?.[1] ?? "{}") as { gripScale?: number }).gripScale;
+    };
+    const ok = (maxGrip?: number) => ({ ok: true, maxGrip }) as AiPlanCheck;
+    const amg = planCheckFor("amg-gt3", "gt3");
+    check("6c. a car with no cap plans on its plan check's grip", (await told("amg-gt3", id)) === v4PlanGrip("amg-gt3", id, amg) && v4PlanGrip("amg-gt3", id, ok(1.05)) === 1.05 && v4PlanGrip("amg-gt3", id, undefined) === undefined, `${await told("amg-gt3", id)}`);
+    check("6c. the M1 Procar no higher than its cap, anywhere", (await told("bmw-m1-procar", id)) === 0.94 && (await told("bmw-m1-procar", "elsewhere")) === 0.94);
+    check("6c. ... over a higher plan check, under a lower one", v4PlanGrip("bmw-m1-procar", "okayama", ok(1.08)) === 0.94 && v4PlanGrip("bmw-m1-procar", "okayama", ok(0.9)) === 0.9);
+    check("6c. a cap for one circuit there alone: the LC26 at Grobnik, the R33 at Oschersleben", (await told("lc26", "grobnik")) === 0.9 && v4PlanGrip("lc26", id, ok(1)) === 1 && (await told("nissan-r33-jgtc", "oschersleben")) === 0.94 && v4PlanGrip("nissan-r33-jgtc", "okayama", ok(1.04)) === 1.04 && v4PlanGrip("nissan-r33-jgtc", "chang", undefined) === undefined);
   }
 
   // 10. Flashback (M3): the slots asked once, saves held once V4 has them (a newer save supersedes), a restore drops
