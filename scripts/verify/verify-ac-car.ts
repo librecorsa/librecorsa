@@ -1481,6 +1481,11 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     const own: [string, VehicleModelId, string[]][] = [
       ['pddw_bmw_procar_m1', 'bmw-m1-procar', []],
       ['pfa_vw_scirocco_53b', 'vw-scirocco-gtx', []],
+      // Its multi-link corners solved on their links, which the patch reads only roughly: the tracks at the tyres (the
+      // data's are at the hubs, RIM_OFFSET outboard; the model's wheels stand at the tyres'), the coilovers' rates at their
+      // own leverage, the ride height (and so the CG) they set and the dampers' top-out; the idle the engine's throttle
+      // script holds (1100 rpm)
+      ['a3dr_lambo_diablo_se30_jota', 'lamborghini-diablo-se30-jota', ['config.chassis.trackWidthFront', 'config.chassis.trackWidthRear', 'config.chassis.cgHeight', 'config.engine.idleRpm', 'config.suspensions.front.springs.wheel_rate', 'config.suspensions.rear.springs.wheel_rate', 'config.suspensions.front.droopTravel']],
       ['pfa_porsche_934t_rsr_rr', 'porsche-934-rsr', []],
       ['bm_bmw_m6_gt3', 'bmw-m6-gt3', []],
       ['mt_mtr_496r', 'mtr-496r', []],

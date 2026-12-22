@@ -45,6 +45,7 @@ import { KA100_KART_CONFIG } from './kart/Ka100Config';
 import { CAT04_CONFIG } from './fs/Cat04Config';
 import { f12007BodyUrl } from '@/lib/cars/f1-2007-skins';
 import { VW_SCIROCCO_CONFIG } from './road/VwSciroccoConfig';
+import { DIABLO_SE30_JOTA_CONFIG } from './road/DiabloSe30JotaConfig';
 import { AMG_GT3_CONFIG } from './gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from './gt3/BmwM6Gt3Config';
 import { MX5_GT4_CONFIG } from './gt3/Mx5Gt4Config';
@@ -2073,6 +2074,11 @@ const PORTED_ONLY = {
     url: '/cars/vw-scirocco-gtx/model/vw-scirocco-gtx.glb',
     config: VW_SCIROCCO_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['vw-scirocco-gtx'],
+  },
+  'lamborghini-diablo-se30-jota': {
+    url: '/cars/lamborghini-diablo-se30-jota/model/lamborghini-diablo-se30-jota.glb',
+    config: DIABLO_SE30_JOTA_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['lamborghini-diablo-se30-jota'],
   },
   'chaparral-2d': {
     url: '/cars/chaparral-2d/model/chaparral-2d.glb',

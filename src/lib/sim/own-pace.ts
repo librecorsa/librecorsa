@@ -80,6 +80,7 @@ export const PROFILE_RACING_LINE: Readonly<Record<VehicleModelId, RacingLineId>>
   'nissan-r32-jtcc': 'road',
   'bmw-m1-procar': 'road',
   'vw-scirocco-gtx': 'road',
+  'lamborghini-diablo-se30-jota': 'road',
   'chaparral-2d': 'road',
   'chaparral-2d-67': 'road',
   'porsche-934-rsr': 'road',

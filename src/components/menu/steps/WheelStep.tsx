@@ -253,9 +253,10 @@ const STEER_LOCK_CLASSES = [
   { name: "Porsche 934", models: ["porsche-934-rsr"] },
   { name: "Chevrolet Copa Montana", models: ["copa-montana"] },
   { name: "Euro NASCAR", models: ["euronascar"] },
-  // The two road cars turn through different locks
+  // The road cars turn through different locks
   { name: "Suzuki Liana", models: ["liana"] },
   { name: "VW Scirocco", models: ["vw-scirocco-gtx"] },
+  { name: "Lamborghini Diablo", models: ["lamborghini-diablo-se30-jota"] },
   { name: "CAT04", models: ["cat04"] },
   { name: "McLaren MP4-13", models: ["mclaren-mp4-13"] },
   { name: "Formula Renault 3.5", models: ["fr35-2014"] },

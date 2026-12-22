@@ -397,6 +397,7 @@ const CHALLENGE_TYRES: Readonly<Record<VehicleModelId, { compound: TireCompound;
   // Its one dry compound fills the soft, medium and hard slots
   "bmw-m1-procar": { compound: "soft", tyres: "vintageSlicks" },
   "vw-scirocco-gtx": { compound: "soft", tyres: "street" },
+  "lamborghini-diablo-se30-jota": { compound: "soft", tyres: "street" },
   // Their one dry compound fills the soft, medium and hard slots
   "chaparral-2d": { compound: "soft", tyres: "slicks" },
   "chaparral-2d-67": { compound: "soft", tyres: "slicks" },

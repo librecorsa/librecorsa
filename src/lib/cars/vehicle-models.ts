@@ -69,6 +69,8 @@ import { CAT04_SIM_PROFILE, createCat04Sim } from "@/lib/sim/fs/Cat04Sim";
 import { CAT04_CONFIG } from "@/lib/sim/fs/Cat04Config";
 import { VW_SCIROCCO_SIM_PROFILE, createVwSciroccoSim } from "@/lib/sim/road/VwSciroccoSim";
 import { VW_SCIROCCO_CONFIG } from "@/lib/sim/road/VwSciroccoConfig";
+import { DIABLO_SE30_JOTA_SIM_PROFILE, createDiabloSe30JotaSim } from "@/lib/sim/road/DiabloSe30JotaSim";
+import { DIABLO_SE30_JOTA_CONFIG } from "@/lib/sim/road/DiabloSe30JotaConfig";
 import { KA100_KART_SIM_PROFILE, createKa100KartSim } from "@/lib/sim/kart/Ka100Sim";
 import { KA100_KART_CONFIG } from "@/lib/sim/kart/Ka100Config";
 import { LC26_ENGINE, LC26_TYRE_SETUP_RANGES } from "@/lib/sim/lc26-data";
@@ -339,6 +341,21 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     tyreSetupRanges: VW_SCIROCCO_SIM_PROFILE,
     simProfile: VW_SCIROCCO_SIM_PROFILE,
     rigConfig: VW_SCIROCCO_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: false,
+    get onlyTyre() {
+      return t("game.tyres.street");
+    },
+  },
+  "lamborghini-diablo-se30-jota": {
+    id: "lamborghini-diablo-se30-jota",
+    classId: "road",
+    createSim: (track, trackRoot) => createDiabloSe30JotaSim(track, trackRoot),
+    limiterRpm: DIABLO_SE30_JOTA_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 9000,
+    tyreSetupRanges: DIABLO_SE30_JOTA_SIM_PROFILE,
+    simProfile: DIABLO_SE30_JOTA_SIM_PROFILE,
+    rigConfig: DIABLO_SE30_JOTA_CONFIG,
     gt3Cockpit: false,
     floorSparks: false,
     get onlyTyre() {

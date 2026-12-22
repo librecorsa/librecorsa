@@ -838,6 +838,9 @@ AUTO_EXTRAS = {
     'vsf1_mclaren-mp413': dict(
         skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'CINTURE_OFF_SUB5', 'CINTURE_OFF_SUB6', 'CINTURE_OFF_SUB7', 'CINTURE_OFF_SUB8'),
     ),
+    # A3DR's Lamborghini Diablo SE30 Jota: its rear number plate (the License node) is left out; every livery's plate
+    # carries a stock registration
+    'a3dr_lambo_diablo_se30_jota': dict(skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'License')),
 }
 # The car folders the presets were written for
 PRESET_BY_FOLDER = {'suzuki_liana': 'liana', 'mt_mtr_496r': 'mtr-496r',

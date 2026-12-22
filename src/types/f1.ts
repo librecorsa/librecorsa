@@ -1074,6 +1074,7 @@ export type VehicleModelId =
   | "nissan-r32-jtcc"
   | "bmw-m1-procar"
   | "vw-scirocco-gtx"
+  | "lamborghini-diablo-se30-jota"
   | "chaparral-2d"
   | "chaparral-2d-67"
   | "porsche-934-rsr"
@@ -1111,6 +1112,7 @@ const VEHICLE_MODEL_ID_SET: Record<VehicleModelId, true> = {
   "nissan-r32-jtcc": true,
   "bmw-m1-procar": true,
   "vw-scirocco-gtx": true,
+  "lamborghini-diablo-se30-jota": true,
   "chaparral-2d": true,
   "chaparral-2d-67": true,
   "porsche-934-rsr": true,

@@ -237,6 +237,7 @@ console.log("Fuel load");
     "nissan-r32-jtcc": 22,
     "bmw-m1-procar": 22,
     "vw-scirocco-gtx": 22,
+    "lamborghini-diablo-se30-jota": 22,
     "chaparral-2d": 22,
     "chaparral-2d-67": 22,
     "porsche-934-rsr": 22,

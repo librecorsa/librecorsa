@@ -87,6 +87,7 @@ export const OLD_TC_LEVEL_ON_SCALE: Readonly<Record<VehicleModelId, readonly num
   "nissan-r32-jtcc": [0, 2, 3, 3, 3, 3, 3, 3, 4, 5, 5, 6, 7],
   "bmw-m1-procar": [0, 2, 2, 3, 3, 3, 4, 6, 7, 9, 10, 12, 12],
   "vw-scirocco-gtx": [0, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 10],
+  "lamborghini-diablo-se30-jota": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   "chaparral-2d": [0, 3, 3, 4, 5, 6, 7, 8, 9, 10, 12, 12, 12],
   "chaparral-2d-67": [0, 3, 3, 4, 5, 6, 7, 8, 9, 10, 12, 12, 12],
   "porsche-934-rsr": [0, 2, 2, 3, 3, 3, 3, 4, 7, 8, 11, 12, 12],

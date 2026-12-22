@@ -44,6 +44,8 @@ export const FACTORY_PRO_DIALS: Readonly<Record<VehicleModelId, { readonly tcLev
   "nissan-r32-jtcc": { tcLevel: 0, absLevel: 0 },
   "bmw-m1-procar": { tcLevel: 0, absLevel: 0 },
   "vw-scirocco-gtx": { tcLevel: 0, absLevel: 0 },
+  // Its switchable traction control and no ABS, as the SE30 had
+  "lamborghini-diablo-se30-jota": { tcLevel: 3, absLevel: 0 },
   "chaparral-2d": { tcLevel: 0, absLevel: 0 },
   "chaparral-2d-67": { tcLevel: 0, absLevel: 0 },
   "porsche-934-rsr": { tcLevel: 0, absLevel: 0 },
