@@ -11,7 +11,7 @@ import type { V4DriveController } from "./v4-drive-controller";
 import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import { newV4SessionState, type V4SessionState } from "./v4-session-inputs";
-import { CarStatusEntry, FieldCommand, FieldCommandView, FieldFrame, IncidentEntry, SAB_FIELD_CMD_OFFSET, SimSharedBufferView } from "./sim/transport/abi";
+import { CarStatusEntry, FieldCommand, FieldCommandView, FieldFrame, IncidentEntry, MAX_GRID_CARS, SAB_FIELD_CMD_OFFSET, SimSharedBufferView } from "./sim/transport/abi";
 
 let failures = 0;
 let checks = 0;
@@ -569,7 +569,12 @@ async function main(): Promise<void> {
 
   // 15. What the racecraft asks of a car's battery goes to its driver when it changes, and to a driver new to the car
   {
-    const { link, drivers } = rig(new Set([...ALL, "set_ai_driver_json"]));
+    const store = new Float32Array(MAX_GRID_CARS).fill(-1);
+    store[3] = 0.5;
+    const { link, drivers, calls } = rig(new Set([...ALL, "set_ai_driver_json", "battery_shares"]), new Set(), { battery_shares: store });
+    link.frame();
+    await settle();
+    check("15. no battery read without a hybrid here", !calls.includes("battery_shares(0)"), calls.join());
     link.setErsIntent(3, "attack");
     link.place(3, car(100));
     for (let k = 0; k < 12; k++) await settle();
@@ -584,7 +589,11 @@ async function main(): Promise<void> {
     await settle();
     check("15. told again to the driver new to the car", asks() === "attack,balanced,balanced", asks());
     link.setErsIntent(0, "attack");
+    link.frame();
     await settle();
+    // How full each battery is: read for a car that has one to look after
+    check("15. the batteries are read", calls.includes("battery_shares(0)"), calls.join());
+    check("15. as V4 has them", link.battery[3] === 0.5 && link.battery[4] === -1, String(link.battery));
     check("15. never to the player's place", drivers.every(([slot]) => slot !== 0), JSON.stringify(drivers));
 
     // A pace set while the driver goes on reaches it

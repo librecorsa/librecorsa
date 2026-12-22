@@ -70,6 +70,8 @@ export type V4IncidentListener = (carA: number, carB: number, kind: number, seve
 
 /** An AI car's weather goes to V4 at most this often (ms): a field's worth of cars, each on its own stretch of road */
 const FIELD_WEATHER_MIN_MS = 1000;
+/** The AI cars' batteries are read once in this many frames (half a second at 60 Hz) */
+const BATTERY_FRAMES = 30;
 /** What an AI car is told of the session. Its tyres are its place's and its stops', its road and sky the world's */
 const FIELD_SESSION: ReadonlySet<V4SessionInput["type"]> = new Set(["setOvertakingRules", "setFuelUse", "setRaceSession", "setDamageLevel", "setWeather"]);
 
@@ -114,6 +116,11 @@ export class V4FieldLink implements V4FieldPort {
   readonly planLimits: (Float32Array | null)[] = new Array(MAX_GRID_CARS).fill(null);
   /** Each grid place's tyres' unloaded radius as V4 runs them (`tyre_radii_m`: front, rear, m; read after each spawn). Null: not known */
   readonly tyreR0: (Float64Array | null)[] = new Array(MAX_GRID_CARS).fill(null);
+  /** How full each grid place's battery is on V4 (`battery_shares`, a share of its store; −1: none, or not known) */
+  readonly battery = new Float32Array(MAX_GRID_CARS).fill(-1);
+  /** An AI car here has a battery to look after, and the frames until its store is read again */
+  private hybrids = false;
+  private batteryIn = 0;
   /** V4 has the circuit's pit lane (`load_pit_lane_json`, the field ABI request's M4): "lacking" where the sim has none */
   pits: "none" | "sent" | "lacking" = "none";
   /** Each contact V4 records, once, oldest first */
@@ -298,6 +305,15 @@ export class V4FieldLink implements V4FieldPort {
     }
     if (t.writeFieldCommand && this.stats.spawns > 0 && t.writeFieldCommand(this.writeTargets)) this.stats.commands++;
     this.readField(t.view);
+    if (this.hybrids && --this.batteryIn <= 0) {
+      this.batteryIn = BATTERY_FRAMES;
+      void this.callFor(play!.controller, "battery_shares", []).then(
+        (b) => {
+          if (b instanceof Float32Array && b.length === MAX_GRID_CARS) this.battery.set(b);
+        },
+        () => undefined
+      );
+    }
   }
 
   /** The race's damage level, for every AI car (told with the rest of its session) */
@@ -356,6 +372,7 @@ export class V4FieldLink implements V4FieldPort {
    * under a yellow): told when it changes, and to a driver new to its car. V4 keeps a low battery for itself
    */
   setErsIntent(slot: number, intent: AiErsIntent | null): void {
+    this.hybrids = true;
     if (intent === null || slot <= 0 || slot >= MAX_GRID_CARS || this.ersIntentTold[slot] === intent) return;
     const play = this.session();
     if (this.disposed || !play?.ready || !this.driven[slot]) return;
