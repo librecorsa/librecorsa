@@ -9539,7 +9539,7 @@ export class DriveSession {
       }
       physics.telemetry.recovery = recoveryNow;
       // The stall banner names the device's real way to neutral (`neutral-control.ts`)
-      physics.telemetry.neutralControl = physics.telemetry.engineStalled
+      physics.telemetry.neutralControl = drivenTel().engineStalled
         ? neutralControl(
             { activeDevice: activeClutchDevice, neutralKeys: settingsNow.keys.neutral, padNeutral: settingsNow.padButtons.neutral, wheelNeutral: settingsNow.wheel.buttons.neutral, keyLabel },
             stallNeutralWords(),
@@ -9850,8 +9850,11 @@ export class DriveSession {
       {
         const t = physics.telemetry;
         const own = physics.brakingGuide ?? null;
-        shownGuide = liveGuide.update(own, { grip: t.guideGrip, massKg: t.guideMassKg }, dtSeconds, settingsNow.racingLineStyle.followsGrip);
-        if (shownGuide && shownGuide !== own && !replaying) {
+        // (V4 drives: the page's own car is somewhere else, so its rubber and dirt say nothing. In the dry the guide is
+        // the planned car's; on a wet road the weather is the same for both, and that is most of the reading)
+        const guideGrip = v4Reads() && !(getTrackEnv().weather.waterMm > 0) ? 1 : t.guideGrip;
+        shownGuide = liveGuide.update(own, { grip: guideGrip, massKg: t.guideMassKg }, dtSeconds, settingsNow.racingLineStyle.followsGrip);
+        if (shownGuide && (shownGuide !== own || v4Reads()) && !replaying) {
           const L = track.totalLengthM;
           const s = playerLapS();
           t.brakingUrgency = evaluateDynamicBrakingUrgency(track, s, drivenSpeedMs(), (s + 25) % L, shownGuide);
@@ -10594,9 +10597,10 @@ export class DriveSession {
       // lift from full throttle (iRacing's push-to-pass rule: a latch never stays on into the next straight unasked)
       if (!this.snapshot.boostLatch) latchSawFull = false;
       else {
-        const t = physics.telemetry;
+        const t = drivenTel();
+        const batteryLeft = v4Reads() ? t.ersBatteryPercent : physics.ersEnergyJ;
         if (t.throttle >= 0.9) latchSawFull = true;
-        if (physics.ersEnergyJ <= 0 || (driving && (t.brake > 0.05 || (latchSawFull && t.throttle < 0.5)))) setLatch(false);
+        if (batteryLeft <= 0 || (driving && (t.brake > 0.05 || (latchSawFull && t.throttle < 0.5)))) setLatch(false);
       }
 
       // The menus film the car from outside, whatever the player's camera is
