@@ -19,6 +19,7 @@ import { type CarSimProfile, F12026CarSim } from "./f12026-car/F12026CarSim";
 import type { SimulatorCar } from "./simulator-car";
 import type { FollowedPose } from "./f12026-car/VehiclePhysics";
 import { v4CapToSend, v4PlanBrakingMs2 } from "./v4-cap-limits";
+import { isRainCompound } from "./wet-tyres";
 
 /** What `restorePose` takes (simulator-car.ts) */
 type RestoredPose = Parameters<NonNullable<SimulatorCar["restorePose"]>>[0];
@@ -88,6 +89,13 @@ export class V4FieldCar extends F12026CarSim {
     private readonly port: V4FieldPort
   ) {
     super(track, root, profile, { aiLite: true });
+    this.toStartCompound();
+  }
+
+  /** Slicks: the compound V4 starts the car on, which is the player's own start (`v4StartCompoundSlot`) */
+  private toStartCompound(): void {
+    const start = this.v4StartCompound;
+    if (!isRainCompound(this.tireCompound) && this.tireCompound !== start) this.tireCompound = start;
   }
 
   /** The TS car of `base`'s profile and colliders, placed in V4 at grid place `slot` */
@@ -144,6 +152,8 @@ export class V4FieldCar extends F12026CarSim {
 
   override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {
     super.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
+    // A race run again starts on the start's tyres, not on its last stop's
+    if (raceStart) this.toStartCompound();
     this.capSentMs = Infinity;
     this.drawnLeadS = 0;
     // (not from the TS car's own constructor, which places it before this car has its port)
