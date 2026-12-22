@@ -58,7 +58,7 @@ const check = (name: string, ok: boolean, detail = "") => {
 
 const index = JSON.parse(readFileSync("public/tracks/index.json", "utf8")) as { id: string; lengthM: number }[];
 /** The cars the ladders listed before the registry had them (pinned: the checks of a build without them keep their meaning) */
-const UPCOMING = ["mx5-gt4", "copa-montana", "ligier-jsp4", "cat04", "lc-gt3", "oreca-07", "vanwall-680", "porsche-911-rsr", "ferrari-488-gte", "aston-vantage-gte", "nissan-gtr-gt1"];
+const UPCOMING = ["mx5-gt4", "copa-montana", "ligier-jsp4", "cat04", "lc-gt3", "oreca-07", "vanwall-680", "porsche-911-rsr", "ferrari-488-gte", "aston-vantage-gte", "nissan-gtr-gt1", "mx5-cup", "euronascar"];
 const tracks = new Set(index.map((t) => t.id));
 const ladderCars = [...new Set(CAREER_SERIES.flatMap((s) => s.cars))];
 /** This build without the upcoming cars (pinned, so the checks keep their meaning as the cars land) */
