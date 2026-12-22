@@ -315,6 +315,41 @@
 //! | treaded | vw-scirocco-gtx (185/60 R14), liana (a road car) |
 //! | radial slick | every other car (cat04: the 2011 car's 205/55 R13 radials), and a car not known |
 //!
+//! **Static toe** ([`static_toe_deg`], onto the garage tables' `static_toe_deg` in [`crate::SimWorld::spawn_car`], so the
+//! garage's toe changes add to it): how far each wheel is turned in with the steering straight, at the static ride
+//! height. The configs' hardpoints leave it out, so without it these cars run none. Each car's own data has it as a
+//! length its tie rod is made longer by; the upright is turned about its kingpin axis (its ball joints, a strut's top
+//! for the upper) until the rod is that long, and the angle is the wheel's heading then (+ toe-in). Lengthening the rod
+//! turns the wheel out where its outer joint is ahead of the axis, in where it is behind:
+//!
+//! | Car | Front rod (mm), joint ahead of the axis (mm), toe (°) | Rear rod, joint, toe |
+//! |---|---|---|
+//! | aston-vantage-gte | −0.10, 151, 0.04 | −0.10, 150, 0.04 |
+//! | bmw-m1-procar | 0.20, 135, −0.09 | 0.15, −90, 0.10 |
+//! | bmw-m6-gt3 | 0.10, 133, −0.04 | 0 |
+//! | cat04 | −0.30, 38, 0.47 | 0 |
+//! | chaparral-2d | 0.25, 138, −0.10 | 0.40, −202, 0.12 |
+//! | chaparral-2d-67 | 0.25, 138, −0.10 | 0.70, −202, 0.21 |
+//! | copa-montana | 1.18, 124, −0.53 | 0 |
+//! | f1-2007 | 0.30, 47, −0.36 | 0.50, −114, 0.25 |
+//! | ferrari-488-gte, porsche-911-rsr | 0 | −0.10, 262, 0.02 |
+//! | liana | 0.06, 135, −0.03 | −0.15, −59, −0.15 |
+//! | ligier-jsp4 | 0.10, 99, −0.06 | 0.50, −86, 0.33 |
+//! | mtr-496r | 0 | 0.70, −163, 0.25 |
+//! | mx5-gt4 | −0.20, 125, 0.10 | −0.30, 158, 0.11 |
+//! | nissan-r32-jtcc | −0.40, −116, −0.20 | −0.20, −162, −0.06 |
+//! | nissan-r33-jgtc | 0.50, −126, 0.23 | 0.50, −180, 0.16 |
+//! | porsche-934-rsr | 0.55, 139, −0.25 | 0.10, −137, 0.04 |
+//! | vw-scirocco-gtx | 0.65, 124, −0.29 | 0.15, 393, −0.02 |
+//! | zonda-c12r | 0.50, 127, −0.23 | 0.50, −125, 0.22 |
+//!
+//! Four cars' profiles give their toe themselves, in their registration's garage tables, which rule over this table: the
+//! LMDh −0.12 / 0.12, the Audi −0.04 / 0.06, the Oreca 0 / 0.20 and the Vanwall −0.08 / 0. They are here as well for a
+//! registration without the tables (the g-g-v measurement's). The Nissan GT-R's data has none. The AMG GT3's second
+//! reference set has 0.15 mm at both ends (−0.08 / 0.08), but its geometry and cambers are its own and its
+//! calibration on real laps was made without toe, so it keeps none, as do the cars whose data gives none (lc-gt3, lc25,
+//! lc26, f12026-car).
+//!
 //! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
 //! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
 //! to 214; and the Chaparral 2D 427 (chaparral-2d-67), whose AI on V4 leaves the road at a plan the TS model drives
@@ -427,6 +462,9 @@ pub struct AppliedCalibration {
     pub upshift_rpm: Option<f64>,
     /// `brakes.discGeometry` ([`disc_geometry`]).
     pub disc_geometry: Option<BrakeDiscGeometry>,
+    /// The static toe the config leaves out, front and rear (°, + in; [`static_toe_deg`]). The car's own data, so no
+    /// value applied.
+    pub static_toe_deg: Option<[f64; 2]>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
     pub ts_parity: bool,
 }
@@ -460,6 +498,7 @@ impl AppliedCalibration {
                 tyre_construction: Some(tyre_construction(id)),
                 upshift_rpm: upshift_rpm(id),
                 disc_geometry: disc_geometry(id),
+                static_toe_deg: static_toe_deg(id),
                 ts_parity: ts_parity(id),
             },
             _ => Self { physics_model, ..Self::default() },
@@ -484,7 +523,8 @@ impl AppliedCalibration {
     /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
-    /// rear], tyreConstruction, upshiftRpm, discGeometry: [{diameterMm, thicknessMm, vented, duct}, …], tsParity}`, a value not applied as `null`. `tsParity` is
+    /// rear], tyreConstruction, upshiftRpm, discGeometry: [{diameterMm, thicknessMm, vented, duct}, …],
+    /// staticToeDeg: [front, rear], tsParity}`, a value not applied as `null`. `tsParity` is
     /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
@@ -520,6 +560,7 @@ impl AppliedCalibration {
             "tyreConstruction": self.tyre_construction.map(lc_sim::v4::belt::TyreConstruction::as_str),
             "upshiftRpm": self.upshift_rpm,
             "discGeometry": self.disc_geometry.as_ref().map(|g| [&g.front, &g.rear].map(|d| lc_sim::serde_json::json!({"diameterMm": d.diameter_mm, "thicknessMm": d.thickness_mm, "vented": d.vented, "duct": d.duct}))),
+            "staticToeDeg": self.static_toe_deg,
             "tsParity": self.ts_parity,
         })
     }
@@ -1197,6 +1238,38 @@ pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
         "f1-2007" => Some(AeroKit { cl_a: 1.5, cd_a: 0.12, front_share: 0.42 }),
         _ => None,
     }
+}
+
+/// Car `car_id`'s static toe at its front and rear wheels (°, + in), from its own data (the module's **Static toe**);
+/// `None` for a car with none.
+#[must_use]
+pub fn static_toe_deg(car_id: &str) -> Option<[f64; 2]> {
+    Some(match physics_model(car_id) {
+        "aston-vantage-gte" => [0.04, 0.04],
+        "bmw-m1-procar" => [-0.09, 0.10],
+        "bmw-m6-gt3" => [-0.04, 0.0],
+        "cat04" => [0.47, 0.0],
+        "chaparral-2d" => [-0.10, 0.12],
+        "chaparral-2d-67" => [-0.10, 0.21],
+        "copa-montana" => [-0.53, 0.0],
+        "f1-2007" => [-0.36, 0.25],
+        "ferrari-488-gte" | "porsche-911-rsr" => [0.0, 0.02],
+        "liana" => [-0.03, -0.15],
+        "ligier-jsp4" => [-0.06, 0.33],
+        "mtr-496r" => [0.0, 0.25],
+        "mx5-gt4" => [0.10, 0.11],
+        "nissan-r32-jtcc" => [-0.20, -0.06],
+        "nissan-r33-jgtc" => [0.23, 0.16],
+        "porsche-934-rsr" => [-0.25, 0.04],
+        "vw-scirocco-gtx" => [-0.29, -0.02],
+        "zonda-c12r" => [-0.23, 0.22],
+        // Their profiles' own
+        "audi-r8-hit" => [-0.04, 0.06],
+        "lc-lmdh" => [-0.12, 0.12],
+        "oreca-07" => [0.0, 0.2],
+        "vanwall-680" => [-0.08, 0.0],
+        _ => return None,
+    })
 }
 
 /// Car `car_id` was checked on V4 against the TS model and needs nothing here: the module's **TS parity, no factor**.

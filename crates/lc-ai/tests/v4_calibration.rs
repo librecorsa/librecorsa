@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, static_toe_deg, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -221,7 +221,7 @@ fn a_car_on_another_cars_physics_gets_that_cars_values() {
     assert_ne!(bare.0, amg.0, "the uncalibrated AMG is another car");
     assert!(bare.1.contains(r#""identified":false"#) && bare.1.contains(r#""calibrated":false"#) && bare.1.contains(r#""massKg":null"#), "{}", bare.1);
     // An id with no values is identified, and nothing is applied
-    let unlisted = driven(Some("mtr-496r"));
+    let unlisted = driven(Some("nissan-gtr-gt1"));
     assert_eq!(unlisted.0, bare.0);
     assert!(unlisted.1.contains(r#""identified":true"#) && unlisted.1.contains(r#""calibrated":false"#), "{}", unlisted.1);
 }
@@ -270,12 +270,12 @@ fn the_oreca_runs_its_sprint_kit_from_the_balanced_package_up_on_v4_only() {
 
     // The package: off on `low` (the rear 20° down), so a car spawned there runs the config's aero; on from `balanced`
     // up. Since the Oreca's own tyre load curve (16-17 Dec), the run in `low` is no longer the config's car bit for
-    // bit (its tyres differ), so its downforce is compared, to the tyres' share of the ride height
+    // bit (its tyres and its static toe differ), so its downforce is compared, to their share of the ride height
     let v4 = lc_sim::PhysicsModel::V4;
     let (low, bal, high) = ([0.0, -20.0], [0.0, 0.0], [0.0, 20.0]);
     let (with, without) = (kit_run(v4, "oreca-07", low).0, kit_run(v4, "unlisted", low).0);
     println!("low: downforce / v² {without:.6} → {with:.6} N·s²/m²");
-    assert!((with / without - 1.0).abs() < 1e-4, "spawned in low: the config's aero ({without} → {with})");
+    assert!((with / without - 1.0).abs() < 5e-4, "spawned in low: the config's aero ({without} → {with})");
     for (name, p) in [("balanced", bal), ("high", high)] {
         let (with, without) = (kit_run(v4, "oreca-07", p).0, kit_run(v4, "unlisted", p).0);
         let added = 2.0 * (with - without) / 1.2;
@@ -780,4 +780,47 @@ fn every_fleet_car_burns_by_its_engines_work_or_a_measured_flow() {
     }
     // A car of no id keeps its profile's, the kart too
     assert_eq!((fuel_flow("unlisted"), fuel_flow("ka100")), (None, None));
+}
+
+/// The static toe a car `id`, on the AMG's config, stands on (°, front and rear), with `garage` as its registration's
+/// tables and `toe` as its garage's changes, and where it is after 4 s straight ahead at 40 m/s.
+fn toe_of(mut w: SimWorld, id: &str, garage: &str, toe: [f64; 2]) -> ([f64; 2], String) {
+    let cfg = builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+    w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{id}"{garage}}}"#)).unwrap();
+    let setup = lc_sim::setup_wire::ChassisSetup { toe_front_deg: toe[0], toe_rear_deg: toe[1], ..Default::default() };
+    w.load_setup_lcs4(0, &lc_sim::setup_wire::encode_chassis_setup_wire_array(&setup)).unwrap();
+    w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 40.0).unwrap();
+    let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
+    inputs[0].throttle = 0.3;
+    for _ in 0..2000 {
+        w.step_500hz(&inputs);
+    }
+    let v = &w.cars()[0].vehicle;
+    ([v.static_toe_rad.front, v.static_toe_rad.rear].map(f64::to_degrees), format!("{:?} {:?}", v.position, v.velocity))
+}
+
+#[test]
+fn every_car_stands_on_its_own_static_toe_on_v4_only() {
+    let near = |a: [f64; 2], b: [f64; 2]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-12);
+    let toed = V4_FLEET.iter().filter(|id| static_toe_deg(id).is_some()).count();
+    assert_eq!(toed, 23);
+    for id in ["amg-gt3", "bmw-m4-gt3", "lc-gt3", "lc25", "lc26", "f12026-car", "nissan-gtr-gt1", "ka100", "unlisted"] {
+        assert_eq!(static_toe_deg(id), None, "{id}");
+    }
+    let (v4, v3) = (SimWorld::on_flat_ground, SimWorld::on_flat_ground_v3);
+    // The Copa's and the 496R's, the garage's changes on top, and on V3 none: bit for bit a car not listed
+    for (id, own) in [("copa-montana", [-0.53, 0.0]), ("mtr-496r", [0.0, 0.25]), ("cat04", [0.47, 0.0])] {
+        assert_eq!(static_toe_deg(id), Some(own), "{id}");
+        assert!(near(toe_of(v4(), id, "", [0.0; 2]).0, own), "{id}");
+        assert!(near(toe_of(v4(), id, "", [0.05, -0.1]).0, [own[0] + 0.05, own[1] - 0.1]), "{id} with the garage's changes");
+        let (on_v3, plain) = (toe_of(v3(), id, "", [0.0; 2]), toe_of(v3(), "unlisted", "", [0.0; 2]));
+        assert_eq!((on_v3.0, &on_v3.1), ([0.0; 2], &plain.1), "{id} on V3");
+        assert_eq!(AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4).to_json()["staticToeDeg"][0].as_f64(), Some(own[0]), "{id}");
+        assert!(AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V3).to_json()["staticToeDeg"].is_null(), "{id} on V3");
+    }
+    // A registration that gives a toe rules, on V4 as on V3; one that gives none does not take the car's away
+    let own = r#", "garage": {"static_toe_deg": [-0.12, 0.2]}"#;
+    assert!(near(toe_of(v4(), "copa-montana", own, [0.0; 2]).0, [-0.12, 0.2]));
+    assert!(near(toe_of(v3(), "copa-montana", own, [0.0; 2]).0, [-0.12, 0.2]));
+    assert!(near(toe_of(v4(), "copa-montana", r#", "garage": {"static_toe_deg": [0, 0]}"#, [0.0; 2]).0, [-0.53, 0.0]));
 }

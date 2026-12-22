@@ -2348,7 +2348,7 @@ impl SimWorld {
         // How its tyres are built, where its registration says (over its id's)
         let construction = self.car_ids.iter().find(|(c, ..)| *c == vehicle_code).and_then(|e| e.2);
         // A registration's config and tables, else the built-in car's
-        let (mut config, tables) = match self.configs.iter().find(|(c, ..)| *c == vehicle_code) {
+        let (mut config, mut tables) = match self.configs.iter().find(|(c, ..)| *c == vehicle_code) {
             Some((_, c, g)) => (c.clone(), *g),
             None => {
                 let b = builtin.ok_or(WorldError::UnknownVehicle(vehicle_code))?;
@@ -2359,6 +2359,10 @@ impl SimWorld {
         if self.physics_model == PhysicsModel::V4 && let Some(id) = car_id.as_deref() {
             crate::v4_calibration::apply_mass(id, &mut config);
             crate::v4_calibration::apply_grip_and_brakes(id, &mut config);
+            // Its own static toe where its registration gives none, under the garage's changes to it
+            if tables.static_toe_deg == [0.0; 2] && let Some(toe) = crate::v4_calibration::static_toe_deg(id) {
+                tables.static_toe_deg = toe;
+            }
         }
         let tables = Some(tables);
         let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default(), race_fuel: false };
