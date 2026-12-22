@@ -25,7 +25,7 @@ use lc_sim::v4::thermal_v4::{
     BLISTER_BAND_SPREAD_K, CureParams, ThermalV4Corner, ThermalV4Input, ThermalV4Params, cure_grip, step_thermal_v4,
     tread_condition_grip,
 };
-use lc_sim::v4::wet_v4::{WetV4Input, clearing_mm, critical_speed_ms, wet_v4};
+use lc_sim::v4::wet_v4::{HP_LIFT_MAX, WetV4Input, clearing_mm, critical_speed_ms, wet_v4};
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions, compute_band_load_shares};
 use lc_sim::wet_tyres::SLICK_TRAITS;
@@ -554,30 +554,24 @@ fn camber_weighted_aquaplaning_and_worn_grooves() {
     let lightest = (0..3).min_by(|&i, &j| neg[i].partial_cmp(&neg[j]).unwrap()).unwrap();
     assert_eq!(lightest, 2, "negative camber unloads the outer strip: {neg:?}");
     let wet = |sh: [f64; 3], v: f64, half: f64, wear: f64, traits: &WetTyreTraits| {
-        wet_v4(traits, &WetV4Input { fz, shares: sh, half_length_m: half, width_m: geo.width, water_mm: 2.5, speed_ms: v, wear, severity: 1.0 })
+        wet_v4(traits, &WetV4Input { fz, shares: sh, half_length_m: half, width_m: geo.width, pressure_psi: psi, water_mm: 2.5, speed_ms: v, wear, severity: 1.0 })
     };
-    let mut first_lift = None;
-    let mut first_lift_zero = None;
-    for k in 0..=150 {
-        let v = 15.0 + 0.5 * f64::from(k);
-        let o = wet(neg, v, a, 0.0, &SLICK_TRAITS);
-        let o0 = wet(zero, v, a, 0.0, &SLICK_TRAITS);
-        if first_lift.is_none() && o.lift.iter().any(|&l| l > 0.01) {
-            first_lift = Some(v);
-            println!("  −3°: first lift at {v:.1} m/s: lifts {:.3?}, v_crit {:.1?} m/s; at 0° lifts {:.3?}", o.lift, o.v_crit_ms, o0.lift);
-            assert!(o.lift[lightest] >= o.lift.iter().copied().fold(0.0, f64::max) - 1e-12, "{:?}", o.lift);
-            assert!(o.lift[lightest] > o0.lift[lightest], "camber lifts the outer strip first");
-        }
-        if first_lift_zero.is_none() && o0.lift.iter().any(|&l| l > 0.01) {
-            first_lift_zero = Some(v);
-        }
+    // A slick loses load to the water from walking pace on, its lift growing with the square of the speed; under camber
+    // the outer strip loses the most, and planes wholly first
+    let planes_at = |sh: [f64; 3]| {
+        let v = (0..=400).map(|k| 10.0 + 0.1 * f64::from(k)).find(|&v| wet(sh, v, a, 0.0, &SLICK_TRAITS).lift.iter().any(|&l| l >= HP_LIFT_MAX));
+        v.expect("a slick planes by 50 m/s on 2.5 mm")
+    };
+    for v in [5.0, 10.0, 15.0, 20.0] {
+        let (o, o0) = (wet(neg, v, a, 0.0, &SLICK_TRAITS), wet(zero, v, a, 0.0, &SLICK_TRAITS));
+        assert!(o.lift[lightest] > o.lift[0].max(o.lift[1]) && o.lift[lightest] > o0.lift[lightest], "{v} m/s: {:?} against {:?}", o.lift, o0.lift);
     }
-    let (v_neg, v_zero) = (first_lift.unwrap(), first_lift_zero.unwrap());
-    println!("  first lift: −3° at {v_neg:.1} m/s, 0° at {v_zero:.1} m/s");
+    let (v_neg, v_zero) = (planes_at(neg), planes_at(zero));
+    println!("  first strip planing wholly: −3° at {v_neg:.1} m/s, 0° at {v_zero:.1} m/s");
     assert!(v_neg < v_zero);
-    // Over 40–90 m/s the patch goes from partly to wholly aquaplaning, its trail shortening first
+    // Over 10–40 m/s the patch goes from partly to wholly aquaplaning, its trail shortening first
     let mut rows = Vec::new();
-    for v in [40.0, 50.0, 60.0, 70.0, 80.0, 90.0] {
+    for v in [10.0, 15.0, 20.0, 25.0, 30.0, 40.0] {
         let o = wet(neg, v, a, 0.0, &SLICK_TRAITS);
         rows.push((v, o.hydroplane_ratio, o.half_length_scale));
     }
@@ -586,7 +580,7 @@ fn camber_weighted_aquaplaning_and_worn_grooves() {
     for r in 1..rows.len() {
         assert!(rows[r].1 >= rows[r - 1].1 && rows[r].2 <= rows[r - 1].2);
     }
-    let v_cut = 40.0;
+    let v_cut = 15.0;
 
     // The brush's own trail on the shortened patch, before full aquaplaning
     let mid = wet(neg, v_cut, a, 0.0, &SLICK_TRAITS);
@@ -612,7 +606,7 @@ fn camber_weighted_aquaplaning_and_worn_grooves() {
         w2.pressure_psi = psi_i;
         let r = c.tyre_vertical_rate(&w2);
         let half = lc_track::enveloping::patch_half_length_m(geo.radius, fz / r);
-        let o = wet_v4(&SLICK_TRAITS, &WetV4Input { fz, shares: zero, half_length_m: half, width_m: geo.width, water_mm: 2.5, speed_ms: 50.0, wear: 0.0, severity: 1.0 });
+        let o = wet_v4(&SLICK_TRAITS, &WetV4Input { fz, shares: zero, half_length_m: half, width_m: geo.width, pressure_psi: psi_i, water_mm: 2.5, speed_ms: 50.0, wear: 0.0, severity: 1.0 });
         (o.strip_kpa[1], o.v_crit_ms[1])
     };
     let (pa, va) = chain(0.8 * pd.optimal_psi);
@@ -638,7 +632,7 @@ fn camber_weighted_aquaplaning_and_worn_grooves() {
     // On a car: the outer strip's lift shows on the wheel, and the ratio grows with speed
     let env = VehicleEnv::ground(&ground);
     let mut ratios = Vec::new();
-    for v0 in [40.0, 60.0, 80.0] {
+    for v0 in [10.0, 15.0, 25.0] {
         let mut wc = car(CarPhysicsConfig::amg_gt3(), v0, &ground);
         wc.water_mm = 2.5;
         for _ in 0..250 {
@@ -647,7 +641,7 @@ fn camber_weighted_aquaplaning_and_worn_grooves() {
         ratios.push(wc.wheels[FL].hydroplane_ratio);
         assert!(all_finite(&wc) && wc.wheels[FL].water_flux > 0.0);
     }
-    println!("  GT3 on 2.5 mm at 40 / 60 / 80 m/s: FL hydroplane ratio {ratios:.3?}");
+    println!("  GT3 on 2.5 mm from 10 / 15 / 25 m/s: FL hydroplane ratio {ratios:.3?}");
     assert!(ratios[0] <= ratios[1] && ratios[1] <= ratios[2] && ratios[2] > ratios[0]);
 }
 

@@ -13,7 +13,7 @@
  *  1. crates/lc-wasm/tests/fixtures/world_scenario_v4.json (the default V4 physics) replayed through
  *     WasmWorkerTransport (applySetup as LCS4, spawnCar, initTrackEvolution, setWaterMm, sendInput, step, stateHash)
  *     on st and mt, in copy mode and over a SharedArrayBuffer: each reaches the state SHA-256 the native Rust test
- *     locks, bit for bit; SabHudRuntime reads speed, RPM, fuel, 0.8 mm of standing water, tyre and brake pad
+ *     locks, bit for bit; SabHudRuntime reads speed, RPM, fuel, 0.45 mm of standing water, tyre and brake pad
  *     temperatures, the HUD frame its V4 tyre fields (pneumatic trail, hydroplane lift), V4RenderBridge cars 0..3
  *     valid with car 0 the player and each wheel's water flux and the diffuser's flow, and the live track flux:
  *     64 sectors over the 1500 m lap at 30 °C, rubber laid, the asphalt warmed, spray in the wet
@@ -146,7 +146,7 @@ interface Scenario {
   expect: { state_sha256: string; sab_sha256: string; sab_chain_sha256: string };
 }
 const fixture = (name: string): Scenario => JSON.parse(readFileSync(path.join(ROOT, "crates/lc-wasm/tests/fixtures", name), "utf8")) as Scenario;
-/** The V4 scenario: four cars, both setups, the live track evolution on a 1500 m lap at 30 °C, 0.8 mm of water */
+/** The V4 scenario: four cars, both setups, the live track evolution on a 1500 m lap at 30 °C, 0.45 mm of water */
 const SCENARIO = fixture("world_scenario_v4.json");
 const SCENARIO_V3 = fixture("world_scenario.json");
 

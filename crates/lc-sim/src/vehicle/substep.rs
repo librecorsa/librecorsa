@@ -797,6 +797,7 @@ impl VehiclePhysics {
                         shares: sh,
                         half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection),
                         width_m: geo_width,
+                        pressure_psi: w.pressure_psi,
                         water_mm: w_water_mm,
                         speed_ms: abs_vx,
                         wear: w.wear,
