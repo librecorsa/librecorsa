@@ -3263,12 +3263,7 @@ export class F12026CarSim implements SimulatorCar {
         autopilotLateralRange(this.track, this.track.getSampleAtDistance(at), at, this.autopilotEdges(), this.profile);
       const lineAt = (at: number) => {
         const [lo, hi] = rangeAt(at);
-        const sample = this.track.getSampleAtDistance(at);
-        // The range is stretched to take in the centreline, except where a hot lap would be put down on grass for it:
-        // the road the circuit draws ends short of the centreline there (Dunsfold's runway, before Middle Gear's line)
-        const drawn = rolling ? null : drawnRoadRangeAt(this.track.id, at, L, sample.width / 2);
-        const offRoad = drawn !== null && (drawn[0] > 0 || drawn[1] < 0);
-        return clamp(aiLineOffsetM(sample, this.line) + stagger, offRoad ? lo : Math.min(0, lo), offRoad ? hi : Math.max(0, hi));
+        return clamp(aiLineOffsetM(this.track.getSampleAtDistance(at), this.line) + stagger, Math.min(0, lo), Math.max(0, hi));
       };
       const [lo, hi] = rangeAt(s);
       const prof = autopilotProfile(this.track, this.profile, this.autopilotEdges());
