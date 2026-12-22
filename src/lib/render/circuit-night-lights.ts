@@ -64,6 +64,15 @@ const SACHSENRING: CircuitNightSpec = {
   // The pit garages' strip lights
   lamps: [{ materials: ["GarageLampNeonTube"], color: COOL_WHITE, glowMaterial: true, glow: 4, pool: 0.45, glowSizeM: 0 }],
 };
+const LUSAIL: CircuitNightSpec = {
+  mode: "floodlit",
+  lamps: [
+    // The floodlight heads on the masts round the lap
+    { materials: ["LIGHTGLOW_01"], color: COOL_WHITE, glowMaterial: true, glow: 6, pool: 1, glowSizeM: 3.4 },
+    // Light strips of the buildings: they glow, without a pool of their own
+    { materials: ["LIGHTGLOW_03", "LIGHTGLOW_04"], color: COOL_WHITE, glowMaterial: true, glow: 3, pool: 0, glowSizeM: 0 },
+  ],
+};
 
 /** Circuit id (and layouts sharing its model) to its night lighting */
 const CIRCUIT_NIGHT_SPECS: Readonly<Record<string, CircuitNightSpec>> = {
@@ -116,6 +125,7 @@ const CIRCUIT_NIGHT_SPECS: Readonly<Record<string, CircuitNightSpec>> = {
   },
   sachsenring: SACHSENRING,
   sachsenring_short: SACHSENRING,
+  lusail: LUSAIL,
   las_vegas: {
     mode: "floodlit",
     lamps: [
