@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
 import { useTranslations } from "use-intl/react";
 import type { TireCompound } from "@/types/f1";
 import { formatOnce } from "./hud-style-parts";
@@ -71,6 +71,37 @@ export function useOwnWidth(): [(el: HTMLElement | null) => void, number] {
     setWidth(el.offsetWidth);
   }, []);
   return [ref, width];
+}
+
+/** The gap above a group of the left column (`mt-3`), between its panels (`gap-2`) and to the corner below it (px) */
+const GROUP_GAP = 12;
+const PANEL_GAP = 8;
+
+/**
+ * Whether the split gaps and the damage (`extra`) have room under the order window and the circuit (`head`) before the
+ * bottom left corner's panel (`corner`) starts: a window 720 px high has not. Measured where the player has the groups.
+ */
+export function useRoomUnder(head: RefObject<HTMLElement | null>, extra: RefObject<HTMLElement | null>, corner: RefObject<HTMLElement | null>): boolean {
+  const [room, setRoom] = useState(true);
+  const measure = useCallback(() => {
+    if (!head.current || !extra.current || !corner.current) return setRoom(true);
+    const above = head.current.getBoundingClientRect();
+    const below = corner.current.getBoundingClientRect();
+    const k = above.width / Math.max(1, head.current.offsetWidth);
+    // Stacked, as they are there, wherever they stand now
+    const heights = Array.from(extra.current.children, (c) => (c as HTMLElement).offsetHeight + PANEL_GAP);
+    const bottom = above.bottom + heights.reduce((sum, h) => sum + h, GROUP_GAP) * k;
+    setRoom(bottom <= below.top || above.top >= below.bottom || above.right <= below.left || above.left >= below.right);
+  }, [head, extra, corner]);
+  // After every render of the layout, which a new window size or a moved group brings, and as the three change height
+  useLayoutEffect(() => {
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    for (const el of [head.current, extra.current, corner.current]) if (el) ro.observe(el);
+    return () => ro.disconnect();
+  });
+  return room;
 }
 
 /* ------------------------------------------------------------------------------------------------------------------ */
