@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use lc_ai::driver::AiDriverConfig;
-use lc_ai::energy_rules::EnergyButtons;
+use lc_ai::energy_rules::{DETECTION_GAP_S, EnergyButtons};
 use lc_ai::planner::{CarLimits, DrivePlan, GgvTable};
 use lc_ai::spline::{AiTrack, CenterlineSample};
 use lc_ai::{MAX_GRID_CARS, SimWorld};
@@ -227,14 +227,16 @@ fn the_pit_lane_entry_ends_the_lap() {
     assert_eq!((v.lap_harvest_j, v.lap_deploy_j), (0.0, 0.0), "C5.2.2");
 }
 
-/// Two AI cars 25 m apart, the follower the quicker: it is judged within the gap at the Detection Line once it has
-/// closed in, activated at the Activation Line, spends Overtake on the overtaking stretch and has the +0.5 MJ on the
-/// lap it started activated; the leader, with nobody within the gap ahead at its first crossing, is not.
+/// Two AI cars 25 m apart on the back straight, the follower the quicker: it is judged within the gap at the Detection
+/// Line, half a bend on, activated at the Activation Line, spends Overtake on the overtaking stretch and has the +0.5 MJ
+/// on the lap it started activated; the leader, with nobody within the gap ahead at its first crossing, is not.
 #[test]
+#[allow(clippy::cast_precision_loss)]
 fn race_control_judges_the_follower_at_the_detection_line() {
-    let mut w = world_with_skills(PhysicsModel::V4, r#"{"session": "race"}"#, &[225.0, 200.0], 30.0, Some(&[0.92, 1.03]));
+    let mut w = world_with_skills(PhysicsModel::V4, r#"{"session": "race"}"#, &[1125.0, 1100.0], 30.0, Some(&[0.92, 1.03]));
     let (mut seen_active, mut seen_extra, mut seen_used) = (false, false, false);
     let mut lead_first: Option<bool> = None;
+    let mut first_gap_s: Option<f64> = None;
     let mut lead_extra_lap1 = false;
     for _ in 0..40_000 {
         step(&mut w, VehicleInputs::default());
@@ -243,6 +245,9 @@ fn race_control_judges_the_follower_at_the_detection_line() {
         if lead_first.is_none() && lead.energy.detection_at.is_some() {
             lead_first = Some(lead.energy.earned);
         }
+        if first_gap_s.is_none() {
+            first_gap_s = lead.energy.detection_at.zip(follow.energy.detection_at).map(|((led, _), (followed, _))| (followed as f64 - led as f64) * 0.002);
+        }
         if lead.energy.race_dist_m < 2.0 * lap_m() {
             lead_extra_lap1 |= lead.vehicle.extra_recharge_j != 0.0;
         }
@@ -250,6 +255,8 @@ fn race_control_judges_the_follower_at_the_detection_line() {
         seen_extra |= follow.vehicle.extra_recharge_j == 500_000.0;
         seen_used |= follow.vehicle.ers_overtake;
     }
+    let gap_s = first_gap_s.expect("both crossed the Detection Line");
+    assert!((0.0..DETECTION_GAP_S).contains(&gap_s), "the start puts the follower within the rules' gap at its first detection ({gap_s:.3} s)");
     let f = &w.cars()[1].energy;
     assert!(f.activations >= 2, "the follower crossed the Activation Line ({})", f.activations);
     assert!(seen_active, "activated");
