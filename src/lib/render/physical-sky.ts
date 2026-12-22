@@ -203,6 +203,12 @@ export const CLOUDS_COMPOSITE_REVERSED_DEPTH_PATCHES: readonly ShaderPatch[] = [
 ];
 
 /**
+ * How much of a cloud pixel's newest sample shows; the rest is what the pixel held (CLOUDS_RESOLVE_PATCHES). Less is
+ * smoother, but after a camera cut the coarse first frame then shows for longer
+ */
+const CLOUD_FRESH_SHARE = 0.5;
+
+/**
  * The clouds' temporal upscale, for the sky beside a nearer surface (issue #245). Each pixel is reprojected with the
  * motion of the nearest texel around it, which suits a surface's own edge, but a sky pixel beside the cockpit then took
  * the cockpit's motion, worked out as if it stood still in the world, and its history came from the wrong place: a
@@ -210,6 +216,24 @@ export const CLOUDS_COMPOSITE_REVERSED_DEPTH_PATCHES: readonly ShaderPatch[] = [
  * the farthest texel's motion instead, the sky's or a cloud's; every other pixel keeps the nearest.
  */
 export const CLOUDS_RESOLVE_PATCHES: readonly ShaderPatch[] = [
+  [
+    // Each frame marches one pixel in sixteen afresh, with a random offset along its ray; the library showed that one
+    // sample as it came, so a cloud's thin parts and edges stayed a grain of light and dark pixels for good. Blended
+    // into the pixel's own history (clipped as its neighbours' is) the grain averages out over a few of them. The work is
+    // the other fifteen pixels', on one more
+    "outputColor = currentColor;\n    #ifdef SHADOW_LENGTH\n    outputShadowLength = currentShadowLength.r;\n    #endif // SHADOW_LENGTH\n    return;\n  }",
+    /* glsl */ `outputColor = currentColor;
+    vec2 ownUv = vUv - getClosestFragment(lowResCoord).gb;
+    if (all(greaterThanEqual(ownUv, vec2(0.0))) && all(lessThanEqual(ownUv, vec2(1.0)))) {
+      vec4 ownHistory = varianceClipping(colorBuffer, vUv, currentColor, texture(colorHistoryBuffer, ownUv), varianceGamma);
+      outputColor = mix(ownHistory, currentColor, ${CLOUD_FRESH_SHARE.toFixed(2)});
+    }
+    #ifdef SHADOW_LENGTH
+    outputShadowLength = currentShadowLength.r;
+    #endif // SHADOW_LENGTH
+    return;
+  }`,
+  ],
   ["uniform sampler2D depthVelocityBuffer;", "uniform sampler2D depthVelocityBuffer;\nuniform highp sampler2D sceneDepthBuffer;"],
   [
     "vec4 getClosestFragment(const ivec2 coord) {",
