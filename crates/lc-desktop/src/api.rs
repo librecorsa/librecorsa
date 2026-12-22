@@ -44,6 +44,7 @@ use crate::imports;
 use crate::instance::{self, HandoverAnswer, HandoverBody};
 use crate::jobs::{JobError, Jobs};
 use crate::links::{self, LinkInbox};
+use crate::offline::{OfflineContent, Refusal};
 use crate::lifetime::{Lifetime, valid_page_id};
 use crate::session::Session;
 use crate::presence::{Activity, Presence, valid_room_code};
@@ -91,6 +92,11 @@ pub const FEATURE_WHEEL_RANGE: &str = "wheel-range";
 pub const FEATURE_TELEMETRY: &str = "telemetry";
 /// `librecorsa://join/<code>` links handed to the running app ([`LINKS_PATH`]): the page joins the room as an invite
 pub const FEATURE_LINKS: &str = "links";
+/// The launcher keeps the site's hosted files on disk itself ([`OFFLINE_PATH`]: what is kept, "Download all"), so the
+/// game's service worker keeps no second copy (`public/sw.js`)
+pub const FEATURE_KEEPS_FILES: &str = "keeps-files";
+/// The largest body [`OFFLINE_PATH`] takes: the list of the site's files to keep.
+pub const MAX_OFFLINE_BODY_BYTES: usize = 2 << 20;
 /// The name `open-folder` takes for the folder the player's folders are in (`Documents/LibreCorsa`).
 pub const USER_ROOT_FOLDER: &str = "documents";
 /// What the player may be doing, as the page says it to Discord ("off" clears it).
@@ -120,6 +126,7 @@ pub const TELEMETRY_DRIVE_PATH: &str = "/__launcher/telemetry/drive";
 pub const WINDOW_PATH: &str = "/__launcher/window";
 pub const QUIT_PATH: &str = "/__launcher/quit";
 pub const LINKS_PATH: &str = "/__launcher/links";
+pub const OFFLINE_PATH: &str = "/__launcher/offline";
 pub const HANDOVER_PATH: &str = instance::HANDOVER_PATH;
 
 /// The methods each path takes: the import folder's, then the app's.
@@ -140,7 +147,7 @@ pub fn app_methods(p: &str) -> Option<&'static str> {
         OPEN_FOLDER_PATH | ALIVE_PATH | RESTART_PATH | DATA_PICK_PATH | DATA_CHECK_PATH | SAVE_FILE_PATH | PRESENCE_PATH
         | QUIT_PATH | WHEEL_RANGE_PATH | TELEMETRY_DRIVE_PATH | LINKS_PATH | HANDOVER_PATH => "POST",
         UPDATE_PATH | WHEEL_PATH => "GET",
-        STEAM_PATH | DATA_FOLDER_PATH | WINDOW_PATH | FFB_PATH | TELEMETRY_PATH => "GET, POST",
+        STEAM_PATH | DATA_FOLDER_PATH | WINDOW_PATH | FFB_PATH | TELEMETRY_PATH | OFFLINE_PATH => "GET, POST",
         _ => return None,
     })
 }
@@ -204,6 +211,8 @@ pub struct AppApi {
     pub telemetry: Option<Arc<TelemetryLog>>,
     /// A second start's hand-over, and the links it brings
     pub handover: Option<Arc<HandoverTarget>>,
+    /// The site's hosted files kept on disk, and "Download all"
+    pub offline: Option<Arc<OfflineContent>>,
     adding_to_steam: tokio::sync::Mutex<()>,
 }
 
@@ -233,6 +242,7 @@ impl AppApi {
             ffb: None,
             telemetry: None,
             handover: None,
+            offline: None,
             adding_to_steam: tokio::sync::Mutex::new(()),
         }
     }
@@ -320,6 +330,11 @@ pub fn check_call(session: &Session, method: &Method, headers: &HeaderMap) -> Op
 /// A POST's body read as JSON (`decodeJSONBody`): `application/json` (as a form can't send), at most
 /// [`MAX_BODY_BYTES`], no unknown fields. `allow_empty` takes an empty body as `None`.
 async fn read_json<T: DeserializeOwned>(req: Request<Body>, allow_empty: bool) -> Result<Option<T>, Response> {
+    read_json_up_to(req, allow_empty, MAX_BODY_BYTES).await
+}
+
+/// [`read_json`] for a body of at most `max` bytes.
+async fn read_json_up_to<T: DeserializeOwned>(req: Request<Body>, allow_empty: bool, max: usize) -> Result<Option<T>, Response> {
     let headers = req.headers();
     let ct = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
     let length = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
@@ -330,13 +345,33 @@ async fn read_json<T: DeserializeOwned>(req: Request<Body>, allow_empty: bool) -
         }
     }
     let bad = || write_api_error(StatusCode::BAD_REQUEST, "body", "the body isn't the JSON expected");
-    let limited = http_body_util::Limited::new(req.into_body(), MAX_BODY_BYTES);
+    let limited = http_body_util::Limited::new(req.into_body(), max);
     let bytes = limited.collect().await.map_err(|_| bad())?.to_bytes();
     match serde_json::Deserializer::from_slice(&bytes).into_iter::<T>().next() {
         None if allow_empty => Ok(None),
         Some(Ok(v)) => Ok(Some(v)),
         _ => Err(bad()),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum OfflineAction {
+    /// Check what of `files` has to be downloaded
+    Plan,
+    /// Download what the check found
+    Start,
+    Cancel,
+    /// Remove the kept hosted files
+    Remove,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfflineBody {
+    action: OfflineAction,
+    #[serde(default)]
+    files: Vec<String>,
 }
 
 /// An empty object, or nothing.
@@ -546,6 +581,9 @@ impl LauncherApi {
             }
             if app.handover.is_some() {
                 f.push(FEATURE_LINKS);
+            }
+            if app.offline.is_some() {
+                f.push(FEATURE_KEEPS_FILES);
             }
         }
         f
@@ -863,8 +901,47 @@ impl LauncherApi {
                 let b = body!(req, LinksBody, optional);
                 write_api(StatusCode::OK, &h.links.take(Duration::from_secs(b.wait)).await)
             }
+            OFFLINE_PATH => Self::serve_offline(app, req).await,
             _ => self.serve_data(app, req, p).await,
         }
+    }
+
+    /// The site's hosted files on disk: what is kept and how a run goes (GET), and checking, starting, cancelling and
+    /// removing (POST).
+    async fn serve_offline(app: &AppApi, req: Request<Body>) -> Response {
+        let Some(offline) = app.offline.clone() else {
+            return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+        };
+        if req.method() == Method::GET {
+            return write_api(StatusCode::OK, &offline.status().await);
+        }
+        let b = match read_json_up_to::<OfflineBody>(req, false, MAX_OFFLINE_BODY_BYTES).await {
+            Ok(Some(b)) => b,
+            Ok(None) => unreachable!("an empty body is refused"),
+            Err(r) => return r,
+        };
+        let done = match b.action {
+            OfflineAction::Plan => offline.plan(b.files),
+            OfflineAction::Start => offline.start(),
+            OfflineAction::Cancel => {
+                offline.cancel();
+                Ok(())
+            }
+            OfflineAction::Remove => match offline.remove().await {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(e)) => return write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "remove-failed", &e.to_string()),
+                Err(refused) => Err(refused),
+            },
+        };
+        let (code, which, message) = match done {
+            Ok(()) => return write_api(StatusCode::OK, &offline.status().await),
+            Err(Refusal::Busy) => (409, "busy", "a check or a download is running"),
+            Err(Refusal::Files) => (400, "files", "not a list of the site's files"),
+            Err(Refusal::Offline) => (409, "offline", "LibreCorsa was started with --offline"),
+            Err(Refusal::Space) => (507, "space", "not enough room on the disk"),
+            Err(Refusal::Plan) => (409, "state", "nothing is checked and waiting to be downloaded"),
+        };
+        write_api_error(status(code), which, message)
     }
 
     /// LibreCorsa started a second time: its links go to the page (when the game's window is the launcher's own) and the

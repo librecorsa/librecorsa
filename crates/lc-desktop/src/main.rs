@@ -26,6 +26,7 @@ use lc_desktop::lifetime::{self, Lifetime};
 use lc_desktop::links::{self, LinkInbox};
 use lc_desktop::mirror::{self, MirrorConfig, SiteCache};
 use lc_desktop::mods::{self, ModsFolder};
+use lc_desktop::offline::OfflineContent;
 use lc_desktop::paths::{self, DataError, DataSource};
 use lc_desktop::presence::{self, Presence, PresenceConfig};
 use lc_desktop::server::{self, ServerConfig, Services, Site};
@@ -265,6 +266,8 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             }
         }
     };
+    // "Download all": the site's hosted files kept in its mirror
+    let offline_content = site.as_ref().and_then(|s| OfflineContent::new(Arc::clone(&s.mirror)));
     let session = Arc::new(Session::new(opts.port));
     if !handed_over.secret.is_empty() {
         session.adopt(&handed_over.secret);
@@ -314,8 +317,8 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             Err(folderpicker::PickError::NoDialog) => Err(datafolder::PickError::NoDialog(folderpicker::PickError::NoDialog.to_string())),
             Err(e) => Err(datafolder::PickError::Failed(e.to_string())),
         });
-        let b = Arc::clone(&busy);
-        d.busy = Some(Box::new(move || b()));
+        let (b, o) = (Arc::clone(&busy), offline_content.clone());
+        d.busy = Some(Box::new(move || b() || o.as_ref().is_some_and(|o| o.running())));
         let p = Arc::clone(&opened_profile);
         d.profile = Box::new(move || p.lock().map(|s| s.clone()).unwrap_or_default());
         Arc::new(d)
@@ -390,9 +393,10 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     app.life = Some(Arc::clone(&life));
     app.updates = Some(Arc::clone(&updates));
     app.busy = Some({
-        let j = Arc::clone(&jobs);
-        Arc::new(move || j.running())
+        let (j, o) = (Arc::clone(&jobs), offline_content.clone());
+        Arc::new(move || j.running() || o.as_ref().is_some_and(|o| o.running()))
     });
+    app.offline = offline_content;
     app.steam = Some(Arc::new(Steam::new(Os::host(), &exe.to_string_lossy(), Some(art_dir.clone()), clone)));
     app.data = Some(Arc::clone(&data));
     app.user = Some(Arc::clone(&user_folders));
