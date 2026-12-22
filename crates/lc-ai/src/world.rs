@@ -232,6 +232,10 @@ pub struct CarSlot {
     sane_pose: [f64; 5],
     /// Times the car has been put back after its state blew up or it fell through the world.
     pub recoveries: u32,
+    /// Times the marshals have put the car, driven on V4 and stuck, back on the road ([`SimWorld::step_500hz`]).
+    pub marshal_recoveries: u32,
+    /// s its driver has been on the throttle at a standstill ([`SimWorld::recover_stuck_cars`]).
+    stalled_s: f64,
     /// s against a barrier above [`WALL_CONTACT_MIN_SPEED_MS`] since the car was spawned or placed.
     pub wall_contact_s: f64,
     /// What the car burns (its profile's fuel flow).
@@ -302,6 +306,8 @@ impl CarSlot {
             devices: None,
             sane_pose,
             recoveries: 0,
+            marshal_recoveries: 0,
+            stalled_s: 0.0,
             wall_contact_s: 0.0,
             fuel_flow: FuelFlow::default(),
             burns_fuel: false,
@@ -900,6 +906,7 @@ impl SimWorld {
     /// drives slot `i` (for an AI car, its autopilot's command, which its control overrides when the driver has lost
     /// the car).
     pub fn step_500hz(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
+        self.recover_stuck_cars();
         self.step_field();
         if self.ai.is_some() {
             self.place_cars();
@@ -3849,4 +3856,155 @@ fn lap_energy_limited(v: &VehiclePhysics) -> bool {
             || (e.harvest_per_lap_j > 0.0 && e.harvest_per_lap_j.is_finite()));
     let ed = v.config.electric_drive.as_ref().and_then(|d| d.deploy_per_lap_j).is_some_and(f64::is_finite);
     ers || ed
+}
+
+#[cfg(test)]
+mod stuck_car_tests {
+    //! A driven V4 car that cannot get going again is put back on the road (`SimWorld::recover_stuck_cars`), in a race
+    //! and in a measured lap. The road is a ring 14 m wide of 100 m radius about the origin, with a pocket of two
+    //! barriers on its outer edge at lap m 150 that a nose in it cannot leave forwards.
+    use super::*;
+    use crate::spline::CenterlineSample;
+    use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
+
+    const RADIUS: f64 = 100.0;
+    const POCKET_S: f64 = 150.0;
+
+    /// The ring as an AI track, driven towards +z where it crosses the x axis, at lap m [`POCKET_S`].
+    fn ring() -> AiTrack {
+        let points: Vec<CenterlineSample> = (0..360)
+            .map(|i| {
+                let (s, c) = lc_math::det64::sin_cos(f64::from(i) * core::f64::consts::PI / 180.0 - POCKET_S / RADIUS);
+                CenterlineSample { x: RADIUS * c, y: 0.0, z: RADIUS * s, width: 14.0, bank_rad: 0.0, kerb_l: false, kerb_r: false }
+            })
+            .collect();
+        AiTrack::from_centerline(&points, 2.0 * core::f64::consts::PI * RADIUS).expect("a ring")
+    }
+
+    /// An LCTW blob of the pocket's two barriers: along the road, 2 m outside it, and across it from `inner_x`.
+    fn pocket_lctw(inner_x: f32) -> Vec<u8> {
+        let barriers: [[f32; 4]; 2] = [[109.0, -20.0, 109.0, 20.0], [inner_x, 3.5, 109.0, 3.5]];
+        let (nx, nz, n) = (8u32, 12u32, 2u32);
+        let mut b = Vec::new();
+        for w in [0x5754_434c_u32, 1] {
+            b.extend_from_slice(&w.to_le_bytes());
+        }
+        for x in [88.0f64, -24.0] {
+            b.extend_from_slice(&x.to_le_bytes());
+        }
+        for w in [nx, nz, n, nx * nz + 1, n * nx * nz, 0] {
+            b.extend_from_slice(&w.to_le_bytes());
+        }
+        for s in barriers {
+            for f in s.into_iter().chain([-1.0, 3.0]) {
+                b.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        for k in 0..=nx * nz {
+            b.extend_from_slice(&(n * k).to_le_bytes());
+        }
+        while b.len() % 8 != 0 {
+            b.push(0);
+        }
+        for k in 0..n * nx * nz {
+            b.extend_from_slice(&(k % n).to_le_bytes());
+        }
+        b
+    }
+
+    /// The ring, and the AMG GT3 at grid place 1 standing nose first in the pocket with the AI's driver on it.
+    fn stuck(model: PhysicsModel) -> SimWorld {
+        stuck_in(&pocket_lctw(101.5), model)
+    }
+
+    fn stuck_in(barriers: &[u8], model: PhysicsModel) -> SimWorld {
+        let mut w = SimWorld::on_flat_ground().with_physics_model(model);
+        w.load_walls_lctw(barriers).expect("barriers");
+        w.load_ai_track(ring());
+        w.spawn_car(1, VEHICLE_CODE_AMG_GT3, 105.5, 0.0, 0.0, core::f64::consts::PI / 4.0, 0.0).expect("spawns");
+        w.enable_ai_driver_on_line(1, 0, r#"{"skill":1.0}"#).expect("drives");
+        w
+    }
+
+    fn run(w: &mut SimWorld, seconds: u32) {
+        let inputs = core::array::from_fn(|_| VehicleInputs::default());
+        for _ in 0..seconds * 500 {
+            w.step_500hz(&inputs);
+        }
+    }
+
+    /// Under this (m/s) a car has not left the pocket.
+    const STUCK_SPEED_MS: f64 = 2.0;
+
+    #[test]
+    fn a_car_stuck_against_a_barrier_is_put_back_and_drives_on() {
+        let mut w = stuck(PhysicsModel::V4);
+        run(&mut w, 8);
+        let c = &w.cars()[0];
+        assert!(c.vehicle.speed_ms() < STUCK_SPEED_MS && c.marshal_recoveries == 0, "still against it after 8 s: {} m/s", c.vehicle.speed_ms());
+        run(&mut w, 17);
+        let c = &w.cars()[0];
+        assert_eq!((c.marshal_recoveries, c.recoveries, c.retired), (1, 0, false));
+        assert!(c.vehicle.speed_ms() > 20.0 && c.road.lateral_m.abs() < 3.0, "racing on the road: {} m/s, {} m off its centre", c.vehicle.speed_ms(), c.road.lateral_m);
+        assert!(c.control.as_ref().is_some_and(AiCarControl::racing));
+        // V3 as the TS sim has it: its field puts the car back, not the world
+        let mut v3 = stuck(PhysicsModel::V3);
+        run(&mut v3, 25);
+        assert_eq!(v3.cars()[0].marshal_recoveries, 0);
+    }
+
+    #[test]
+    fn a_car_the_page_or_a_hold_has_is_left_where_it_is() {
+        let mut page = stuck(PhysicsModel::V4);
+        page.set_page_racecraft(1, true).expect("a driven car");
+        let mut held = stuck(PhysicsModel::V4);
+        held.set_car_hold(1, 2, 0).expect("holds");
+        let mut told_to_stop = stuck(PhysicsModel::V4);
+        told_to_stop.slots[0].field.cap_ms = 0.0;
+        for (what, w) in [("page", &mut page), ("held", &mut held), ("told to stop", &mut told_to_stop)] {
+            run(w, 20);
+            assert_eq!(w.cars()[0].marshal_recoveries, 0, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_car_is_put_back_beside_one_standing_on_its_line() {
+        let mut w = stuck(PhysicsModel::V4);
+        w.spawn_car(2, VEHICLE_CODE_AMG_GT3, RADIUS, 0.0, 0.0, 0.0, 0.0).expect("spawns");
+        w.enable_ai_driver_on_line(2, 0, "{}").expect("drives");
+        w.set_car_hold(2, 2, 0).expect("holds");
+        while w.cars()[0].marshal_recoveries == 0 && w.steps() < 25 * 500 {
+            w.step_500hz(&core::array::from_fn(|_| VehicleInputs::default()));
+        }
+        let (a, b) = (&w.cars()[0], &w.cars()[1]);
+        let apart = (a.road.lateral_m - b.road.lateral_m).abs();
+        assert_eq!(a.marshal_recoveries, 1);
+        assert!(apart > a.contact_box.half_width_m + b.contact_box.half_width_m + 0.3 && a.road.lateral_m.abs() < 6.0, "{apart} m between them, {} m off the centre", a.road.lateral_m);
+        run(&mut w, 5);
+        let (a, b) = (&w.cars()[0], &w.cars()[1]);
+        assert!(a.contact_steps == 0 && b.contact_steps == 0 && a.vehicle.speed_ms() > 10.0, "drove away without a touch at {} m/s", a.vehicle.speed_ms());
+    }
+
+    #[test]
+    fn a_measured_lap_is_taken_after_a_stuck_car_is_put_back() {
+        let numbers = |json: &str| {
+            let v: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(json).expect("json");
+            (v["lapS"].as_f64().expect("a time"), v["fuelKgPerLap"].as_f64().expect("fuel"))
+        };
+        let length = ring().length_m;
+        let mut free = SimWorld::on_flat_ground();
+        free.load_ai_track(ring());
+        let clean = numbers(&free.measure_lap(VEHICLE_CODE_AMG_GT3, 0, r#"{"fuelKg": 40}"#).expect("a lap"));
+        let mut w = stuck(PhysicsModel::V4);
+        w.set_car_fuel(1, 40.0, true).expect("fuel");
+        let after = numbers(&w.flying_lap(length).expect("a lap after the marshals"));
+        assert_eq!(w.cars()[0].marshal_recoveries, 1);
+        // (a flying lap of the ring, whatever the car did before it: its tyres are at another heat)
+        assert!((after.0 / clean.0 - 1.0).abs() < 0.05 && (after.1 / clean.1 - 1.0).abs() < 0.3, "{after:?} against {clean:?}");
+
+        // The road shut from edge to edge: given up after three goes, long before the 1200 s a lap may take
+        let mut shut = stuck_in(&pocket_lctw(88.0), PhysicsModel::V4);
+        let err = shut.flying_lap(length).expect_err("no lap");
+        assert!(err.contains("3 times") && shut.steps() < 60 * 500, "{err} after {} s", shut.steps() / 500);
+    }
 }
