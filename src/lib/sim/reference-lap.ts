@@ -40,10 +40,8 @@ export class ReferenceLap {
     this.key = `${track.id ?? ""}|${vehicle}`;
     const check = getActiveTrackMetadata().aiPlans?.[vehicle];
     const own = v4LapS(track.id, vehicle);
-    // V4's own lap where there is no line check's, or where V4 is more than 1 % slower than it: a target from a line
-    // check quicker than V4 laps could be out of reach. Where V4 is the quicker one, the line check stays and the target
-    // is the easier of the two
-    if (own !== null && !(check?.ok && check.physicsLapS > 0 && own <= check.physicsLapS * 1.01)) {
+    // V4's own lap where there is no line check's, or it is more than 1 % off it
+    if (own !== null && !(check?.ok && check.physicsLapS > 0 && Math.abs(own / check.physicsLapS - 1) <= 0.01)) {
       this.lapMs = Math.round(own * 1000);
       this.base = AUTOPILOT_REF_BASE;
       return;
