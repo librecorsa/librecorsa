@@ -21,6 +21,7 @@ use lc_sim::brake_hydraulics::abs_wheel_slip;
 use lc_sim::vehicle::state::WheelState;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics};
 
+use crate::energy_rules::ErsIntent;
 use crate::js;
 use crate::planner::{DrivePlan, G};
 use crate::spline::{AiTrack, sample_grid};
@@ -45,11 +46,13 @@ pub struct AiDriverConfig {
     pub line_offset_m: f64,
     /// Pure-pursuit look-ahead (s of travel): `PLAN_LOOK_S_DEFAULT`.
     pub look_s: f64,
+    /// What the page asks of its battery (`None`: its own use of it).
+    pub ers_intent: Option<ErsIntent>,
 }
 
 impl Default for AiDriverConfig {
     fn default() -> Self {
-        Self { skill: 0.97, aggression: 0.5, line_offset_m: 0.0, look_s: PLAN_LOOK_S_DEFAULT }
+        Self { skill: 0.97, aggression: 0.5, line_offset_m: 0.0, look_s: PLAN_LOOK_S_DEFAULT, ers_intent: None }
     }
 }
 
@@ -63,6 +66,7 @@ impl AiDriverConfig {
             aggression: js::clamp(finite(self.aggression, 0.5), 0.0, 1.0),
             line_offset_m: js::clamp(finite(self.line_offset_m, 0.0), -3.0, 3.0),
             look_s: js::clamp(finite(self.look_s, PLAN_LOOK_S_DEFAULT), 0.1, 0.6),
+            ers_intent: self.ers_intent,
         }
     }
 }
@@ -933,7 +937,7 @@ mod tests {
 
     #[test]
     fn config_is_held_to_its_ranges() {
-        let c = AiDriverConfig { skill: 2.0, aggression: -1.0, line_offset_m: f64::NAN, look_s: 0.22 }.clamped();
+        let c = AiDriverConfig { skill: 2.0, aggression: -1.0, line_offset_m: f64::NAN, look_s: 0.22, ers_intent: None }.clamped();
         assert_eq!((c.skill, c.aggression, c.line_offset_m), (1.05, 0.0, 0.0));
     }
 

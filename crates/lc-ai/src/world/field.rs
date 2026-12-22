@@ -15,6 +15,7 @@ use lc_sim::vehicle::VehicleInputs;
 
 use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, PitState, SimWorld, WorldError, grid_place};
 use crate::driver::{AiDriverConfig, AiDriverState};
+use crate::energy_rules::ErsIntent;
 use crate::ggv_tables::ggv_table;
 use crate::ggv_tables_v4::ggv_table_v4;
 use crate::planner::{CarLimits, DrivePlan};
@@ -212,7 +213,7 @@ fn optional(o: &Map<String, Value>, what: &str, key: &str) -> Result<Option<f64>
     }
 }
 
-/// `{skill?, aggression?, lineOffsetM?, lookS?}` over `cfg`.
+/// `{skill?, aggression?, lineOffsetM?, lookS?, ersIntent?}` over `cfg`.
 fn driver_config(o: &Map<String, Value>, what: &str, mut cfg: AiDriverConfig) -> Result<AiDriverConfig, String> {
     if let Some(x) = optional(o, what, "skill")? {
         cfg.skill = x;
@@ -225,6 +226,14 @@ fn driver_config(o: &Map<String, Value>, what: &str, mut cfg: AiDriverConfig) ->
     }
     if let Some(x) = optional(o, what, "lookS")? {
         cfg.look_s = x;
+    }
+    match o.get("ersIntent") {
+        None => {}
+        Some(Value::Null) => cfg.ers_intent = None,
+        Some(Value::String(s)) if s == "conserve" => cfg.ers_intent = Some(ErsIntent::Conserve),
+        Some(Value::String(s)) if s == "balanced" => cfg.ers_intent = Some(ErsIntent::Balanced),
+        Some(Value::String(s)) if s == "attack" => cfg.ers_intent = Some(ErsIntent::Attack),
+        Some(_) => return Err(format!("{what}: ersIntent is not \"conserve\", \"balanced\" or \"attack\"")),
     }
     Ok(cfg.clamped())
 }
@@ -506,7 +515,7 @@ impl SimWorld {
         const WHAT: &str = "AI driver";
         let k = self.slot_index(car_idx).map_err(|e| e.to_string())?;
         let o = object(json, WHAT)?;
-        known(&o, WHAT, &["skill", "aggression", "lineOffsetM", "lookS"])?;
+        known(&o, WHAT, &["skill", "aggression", "lineOffsetM", "lookS", "ersIntent"])?;
         let d = self.slots[k].driver.as_mut().ok_or("AI driver: the car has none")?;
         d.cfg = driver_config(&o, WHAT, d.cfg)?;
         Ok(())

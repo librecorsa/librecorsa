@@ -14,8 +14,10 @@ use lc_ai::spline::{AiTrack, CenterlineSample};
 use lc_ai::{MAX_GRID_CARS, SimWorld};
 use lc_math::det64;
 use lc_sim::PhysicsModel;
+use lc_sim::config::PerformanceModeName;
 use lc_sim::config::builtin::VEHICLE_CODE_LC26;
 use lc_sim::ers_2026::EnergySession;
+use lc_sim::serde_json::{self, Value, json};
 use lc_sim::vehicle::VehicleInputs;
 
 const STRAIGHT_M: f64 = 500.0;
@@ -288,4 +290,112 @@ fn the_ai_track_loads_from_track_data() {
     assert!(w.load_ai_track_json(r#"{"metadata": {"lengthMeters": 100}, "samples": []}"#).is_err());
     assert!(w.load_ai_track_json(r#"{"samples": []}"#).is_err());
     assert!(w.load_ai_track_json(r#"{"metadata": {"lengthMeters": 100}, "samples": [{"p": [0, 0], "w": 1}]}"#).is_err());
+}
+
+/// An AI car's battery goes with what the page asks: a slow driver, whose skill never boosts, boosts to attack, saves
+/// told to conserve, and with nothing asked runs as before to the bit.
+#[test]
+fn an_ai_car_spends_its_battery_as_the_page_asks() {
+    let run = |json: Option<&str>| {
+        let mut w = world_with_skills(PhysicsModel::V4, r#"{"session": "race"}"#, &[100.0], 45.0, Some(&[0.9]));
+        if let Some(j) = json {
+            w.set_ai_driver_json(0, j).unwrap();
+        }
+        w.cars_mut()[0].vehicle.ers_energy_j = 0.5 * w.cars()[0].vehicle.config.ers.ers_max_charge;
+        let (mut boosted, mut saved) = (false, false);
+        for _ in 0..1500 {
+            step(&mut w, VehicleInputs::default());
+            let v = &w.cars()[0].vehicle;
+            boosted |= v.ers_boost;
+            saved |= matches!(v.performance_mode, PerformanceModeName::Lic | PerformanceModeName::Chr);
+        }
+        let v = &w.cars()[0].vehicle;
+        (boosted, saved, [v.position.x, v.position.z, v.velocity.x, v.ers_energy_j].map(f64::to_bits))
+    };
+    let own = run(None);
+    assert_eq!((own.0, own.1), (false, false));
+    assert_eq!(run(Some(r#"{"ersIntent": "balanced"}"#)), own);
+    assert_eq!(run(Some(r#"{"ersIntent": null}"#)), own);
+    let attack = run(Some(r#"{"ersIntent": "attack"}"#));
+    assert_eq!((attack.0, attack.1), (true, false));
+    let saving = run(Some(r#"{"ersIntent": "conserve"}"#));
+    assert_eq!((saving.0, saving.1), (false, true));
+    assert!(f64::from_bits(attack.2[3]) < f64::from_bits(own.2[3]) && f64::from_bits(own.2[3]) < f64::from_bits(saving.2[3]));
+    let mut w = world_with_skills(PhysicsModel::V4, r#"{"session": "race"}"#, &[100.0], 45.0, Some(&[0.9]));
+    assert!(w.set_ai_driver_json(0, r#"{"ersIntent": "all"}"#).is_err());
+}
+
+/// The LC26 with its 2026 rules taken off, or a prototype's motor dials or an electric drive put on: the push button
+/// and an AI car's intent reach their battery too.
+fn other_car(change: impl FnOnce(&mut Value), ai: bool) -> SimWorld {
+    let mut car: Value = serde_json::from_str(lc_sim::config::builtin::builtin_car(VEHICLE_CODE_LC26).unwrap().json).unwrap();
+    car["ers"]["regulations"] = json!("f1-2025");
+    change(&mut car);
+    let track = oval();
+    let mut w = SimWorld::on_flat_ground().with_physics_model(PhysicsModel::V4);
+    w.load_ai_track(track.clone());
+    w.register_car_config_json(90, &car.to_string()).unwrap();
+    let (x, _, z) = track.world_pos(100.0, 0.0);
+    w.spawn_car(0, 90, x, 0.0, z, track.heading_rad(100.0), 45.0).unwrap();
+    if ai {
+        let plan = Arc::new(DrivePlan::new(&track, &vec![0.0; track.n], CarLimits::new(GgvTable::for_model("lc26").unwrap(), 0.9)));
+        w.enable_ai_driver(0, plan, AiDriverConfig { skill: 0.9, ..AiDriverConfig::default() }).unwrap();
+    }
+    w
+}
+
+#[test]
+fn the_push_button_runs_another_cars_battery() {
+    let mode = |w: &SimWorld| w.cars()[0].vehicle.performance_mode;
+    let mut w = other_car(|_| {}, false);
+    let own = mode(&w);
+    assert_ne!(own, PerformanceModeName::Psh);
+    let press = |w: &mut SimWorld, held: bool| {
+        w.set_energy_buttons(0, EnergyButtons { overtake: false, manual_override: held }).unwrap();
+        step(w, pedals(FLAT_OUT, 0.0));
+        w.cars()[0].vehicle.performance_mode
+    };
+    assert_eq!(press(&mut w, true), PerformanceModeName::Psh);
+    assert_eq!(press(&mut w, true), PerformanceModeName::Psh);
+    assert_eq!(press(&mut w, false), own, "back in its own");
+    // Its mode dialled while held: that one after
+    press(&mut w, true);
+    w.set_live_controls_json(0, r#"{"ersMode": "LIC"}"#).unwrap();
+    assert_eq!(press(&mut w, true), PerformanceModeName::Psh);
+    assert_eq!(press(&mut w, false), PerformanceModeName::Lic);
+
+    let drive = |button: bool| {
+        let mode = json!({"name": "OWN", "crank": [{"input": "throttle", "combine": "add", "lut": [[0, 0], [1, 0.25]], "min": 0, "max": 1}]});
+        let mut w = other_car(|c| c["electricDrive"] = json!({"modes": [mode], "defaultMode": 0, "accounting": {"crankDischargeS": 10, "chargePerJ": 1e-7, "recovery": 0.5, "buttonOverride": button}}), false);
+        press(&mut w, true);
+        let held = w.cars()[0].vehicle.electric_drive_button;
+        press(&mut w, false);
+        (held, w.cars()[0].vehicle.electric_drive_button)
+    };
+    assert_eq!((drive(true), drive(false)), ((true, false), (false, false)));
+}
+
+#[test]
+fn an_ai_cars_intent_reaches_a_push_mode_and_a_motor_dial() {
+    let ask = |w: &mut SimWorld, intent: &str| {
+        w.set_ai_driver_json(0, &format!(r#"{{"ersIntent": {intent}}}"#)).unwrap();
+        step(w, VehicleInputs::default());
+        (w.cars()[0].vehicle.performance_mode, w.cars()[0].vehicle.motor_deploy_kw)
+    };
+    let mut w = other_car(|_| {}, true);
+    let own = w.cars()[0].vehicle.performance_mode;
+    let modes = [r#""attack""#, r#""balanced""#, r#""conserve""#, "null"].map(|i| ask(&mut w, i).0);
+    assert_eq!(modes, [PerformanceModeName::Psh, own, PerformanceModeName::Chr, own]);
+    // A low store is saved whatever is asked, until it is back
+    w.cars_mut()[0].vehicle.ers_energy_j = 0.17 * w.cars()[0].vehicle.config.ers.ers_max_charge;
+    assert_eq!(ask(&mut w, r#""attack""#).0, PerformanceModeName::Chr);
+    w.cars_mut()[0].vehicle.ers_energy_j = 0.25 * w.cars()[0].vehicle.config.ers.ers_max_charge;
+    assert_eq!(ask(&mut w, r#""attack""#).0, PerformanceModeName::Chr);
+    w.cars_mut()[0].vehicle.ers_energy_j = 0.3 * w.cars()[0].vehicle.config.ers.ers_max_charge;
+    assert_eq!(ask(&mut w, r#""attack""#).0, PerformanceModeName::Psh);
+
+    let dials = json!({"deployStepsKw": [0, 10, 20, 30, 40, 50], "defaultDeployIndex": 4, "regenStepsKw": [0, 200], "defaultRegenIndex": 1, "minDeploySpeedKmh": 0});
+    let mut w = other_car(|c| c["hybridDials"] = dials, true);
+    let kw = ["null", r#""attack""#, r#""balanced""#, r#""conserve""#].map(|i| ask(&mut w, i).1);
+    assert_eq!(kw, [Some(40.0), Some(50.0), Some(20.0), Some(0.0)]);
 }
