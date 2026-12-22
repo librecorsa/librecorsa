@@ -89,7 +89,7 @@
     "bothPhysics": "Bạn đã lái tại {circuit} của <maker>{circuitMaker}</maker> trên chiếc {car}, vật lý của <maker>{carMaker}</maker>.",
     "close": "Đóng",
     "thanks": "Họ tạo ra những nội dung này miễn phí. Nếu bạn thích trải nghiệm vừa rồi, bạn có thể cảm ơn họ trực tiếp.",
-    "own": "LibreCorsa miễn phí và do một người làm. Nếu bạn chơi thường xuyên, một ly cà phê mỗi tháng giúp máy chủ tiếp tục chạy.",
+    "own": "LibreCorsa miễn phí và do một người làm. Nếu bạn chơi thường xuyên, một ly cà phê mỗi tháng giúp máy chủ tiếp tục chạy (tự động gia hạn mỗi tháng trên Buy Me a Coffee cho đến khi bạn hủy).",
     "ownButton": "Ủng hộ LibreCorsa"
   },
   "credits": {
@@ -98,7 +98,7 @@
     "supportModdersBody": "Các đường đua và xe là công sức của họ. Phần Ghi công cho biết mỗi mẫu được đưa vào như thế nào: với sự cho phép của tác giả, theo giấy phép mà mẫu được phát hành kèm, hoặc không nêu giấy phép. Nếu bạn thích mẫu nào, bạn có thể cảm ơn trực tiếp tác giả.",
     "moreWorks": "{works} và {count} tác phẩm khác",
     "physicsTitle": "Vật lý & động lực học",
-    "physicsBody": "Bộ giải vật rắn 6-DOF tần số 500 Hz, mô hình lốp Pacejka Magic Formula & trượt chuẩn hóa với nhiệt động học 9 nút, khí động học chủ động và hệ thống hybrid ERS.",
+    "physicsBody": "Vật lý vật rắn 6-DOF tần số 500 Hz viết bằng Rust, với mô hình lốp dạng chổi, nhiệt và độ mòn lốp, khí động học chủ động và hệ thống hybrid ERS.",
     "graphicsTitle": "Đồ họa & âm thanh",
     "graphicsBody": "Kết xuất WebGL2 PBR với biến dạng lốp bằng GPU, thời gian trong ngày từ bình minh đến ban đêm, mưa kèm mặt đường ướt và khô dần, đèn pha và đèn đường đua cho chặng đêm cùng tổng hợp âm thanh đa lớp Web Audio.",
     "hudTitle": "Bố cục HUD",
@@ -495,6 +495,15 @@
     "reloadPage": "Tải lại trang",
     "retry": "Thử lại",
     "lower": "Chuyển sang Thấp và tải lại"
+  },
+  "physicsLost": {
+    "failedTitle": "Phần vật lý đã ngừng hoạt động",
+    "failedBody": "Phần điều khiển xe của trò chơi không khởi động được hoặc đã dừng. Hãy tải lại trang để lái tiếp. Nếu vẫn gặp lỗi này, hãy đóng các tab khác hoặc cập nhật trình duyệt.",
+    "circuitTitle": "Không thể lái trên đường đua này",
+    "circuitBody": "Đường đua này không có mặt đường để xe chạy. Hãy chọn đường đua khác.",
+    "circuitAction": "Tải đường đua khác",
+    "downloadTitle": "Không tải được đường đua",
+    "downloadBody": "Hãy kiểm tra kết nối rồi tải lại trang."
   },
   "install": {
     "button": "Cài đặt ứng dụng",

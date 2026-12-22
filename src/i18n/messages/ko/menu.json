@@ -89,7 +89,7 @@
     "bothPhysics": "<maker>{circuitMaker}</maker> 제작 {circuit}에서 {car}(물리 제작: <maker>{carMaker}</maker>)을(를) 주행했습니다.",
     "close": "닫기",
     "thanks": "이 콘텐츠는 무료로 제작되었습니다. 주행이 즐거우셨다면 제작자에게 직접 감사를 전할 수 있습니다.",
-    "own": "LibreCorsa는 무료이며 한 사람이 만들고 있습니다. 자주 플레이하신다면 매달 커피 한 잔으로 서버 운영을 도와주세요.",
+    "own": "LibreCorsa는 무료이며 한 사람이 만들고 있습니다. 자주 플레이하신다면 매달 커피 한 잔으로 서버 운영을 도와주세요 (취소할 때까지 매월 Buy Me a Coffee에서 자동 갱신됩니다).",
     "ownButton": "LibreCorsa 후원하기"
   },
   "credits": {
@@ -98,7 +98,7 @@
     "supportModdersBody": "서킷과 차량은 모더들의 작품입니다. 크레딧에는 각 작품이 어떻게 포함되었는지 나와 있습니다: 제작자의 허가를 받아, 공개 당시의 라이선스에 따라, 또는 명시된 라이선스 없이. 마음에 드는 작품이 있다면 제작자에게 직접 감사를 전할 수 있습니다.",
     "moreWorks": "{works} 외 {count}건",
     "physicsTitle": "물리 및 역학",
-    "physicsBody": "500 Hz 6-DOF 강체 솔버, 9노드 열역학을 적용한 Pacejka Magic Formula 및 정규화 슬립 타이어 모델, 액티브 에어로, 하이브리드 ERS를 지원합니다.",
+    "physicsBody": "Rust로 작성한 500 Hz 6-DOF 강체 물리에 브러시 타이어 모델, 타이어 온도와 마모, 액티브 에어로, 하이브리드 ERS를 지원합니다.",
     "graphicsTitle": "그래픽 및 오디오",
     "graphicsBody": "GPU 타이어 변형을 지원하는 WebGL2 PBR 렌더링, 새벽부터 야간까지의 시간대, 비와 젖음·건조 노면, 야간 레이스용 헤드라이트와 서킷 조명, 다중 레이어 Web Audio 합성을 지원합니다.",
     "hudTitle": "HUD 레이아웃",
@@ -495,6 +495,15 @@
     "reloadPage": "페이지 새로고침",
     "retry": "다시 시도",
     "lower": "낮음으로 전환 후 새로고침"
+  },
+  "physicsLost": {
+    "failedTitle": "물리 엔진이 멈췄습니다",
+    "failedBody": "차량을 움직이는 부분이 시작되지 못했거나 멈췄습니다. 다시 주행하려면 페이지를 새로고침하십시오. 계속되면 다른 탭을 닫거나 브라우저를 업데이트하십시오.",
+    "circuitTitle": "이 서킷에서는 주행할 수 없습니다",
+    "circuitBody": "차량이 달릴 노면이 없습니다. 다른 서킷을 선택하십시오.",
+    "circuitAction": "다른 서킷 불러오기",
+    "downloadTitle": "서킷을 불러오지 못했습니다",
+    "downloadBody": "연결을 확인한 뒤 페이지를 새로고침하십시오."
   },
   "install": {
     "button": "앱 설치",

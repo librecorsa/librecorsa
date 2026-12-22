@@ -1447,41 +1447,35 @@ export const fpsCounter = toggle({
   ...hud("showFps"),
 });
 
-export const hudAdvanced: RowDef[] = [
-  toggle({
-    id: "inputTrace",
-    get label() { return rt("inputTrace.label"); },
-    advanced: true,
-    ...hud("inputTrace"),
-  }),
-  choice("segmented", {
-    id: "towerGaps",
-    get label() { return rt("towerGaps.label"); },
-    advanced: true,
-    options: () => [
-      { id: "interval", label: rt("towerGaps.options.interval") },
-      { id: "leader", label: rt("towerGaps.options.leader") },
-    ],
-    ...hud("towerGaps"),
-  }),
-  choice("segmented", {
-    id: "mapMode",
-    get label() { return rt("mapMode.label"); },
-    advanced: true,
-    options: () => [
-      { id: "full", label: rt("mapMode.options.full") },
-      { id: "local", label: rt("mapMode.options.local") },
-    ],
-    ...hud("mapMode"),
-  }),
-  toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, advanced: true, ...hud("splitGaps") }),
-  toggle({
-    id: "mfdAutoCollapse",
-    get label() { return rt("mfdAutoCollapse.label"); },
-    advanced: true,
-    ...hud("mfdAutoCollapse"),
-  }),
-];
+export const inputTrace = toggle({
+  id: "inputTrace",
+  get label() { return rt("inputTrace.label"); },
+  ...hud("inputTrace"),
+});
+export const towerGaps = choice("segmented", {
+  id: "towerGaps",
+  get label() { return rt("towerGaps.label"); },
+  options: () => [
+    { id: "interval", label: rt("towerGaps.options.interval") },
+    { id: "leader", label: rt("towerGaps.options.leader") },
+  ],
+  ...hud("towerGaps"),
+});
+export const mapMode = choice("segmented", {
+  id: "mapMode",
+  get label() { return rt("mapMode.label"); },
+  options: () => [
+    { id: "full", label: rt("mapMode.options.full") },
+    { id: "local", label: rt("mapMode.options.local") },
+  ],
+  ...hud("mapMode"),
+});
+export const splitGaps = toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, ...hud("splitGaps") });
+export const mfdAutoCollapse = toggle({
+  id: "mfdAutoCollapse",
+  get label() { return rt("mfdAutoCollapse.label"); },
+  ...hud("mfdAutoCollapse"),
+});
 
 // ---- Display > HUD > GT-Like layout (shown while it is the layout)
 
@@ -1970,7 +1964,7 @@ export const uiSoundVolume = slider({
   },
 });
 
-/** One switch per soundtrack track, by pool (Advanced): a track switched off never plays */
+/** One switch per soundtrack track, by pool: a track switched off never plays */
 export const musicTrackRows = (pool: MusicPool) =>
   MUSIC_TRACKS.filter((track) => track.pool === pool).map((track) =>
     toggle({
@@ -2010,5 +2004,3 @@ export const telemetryOut = toggle({
   advanced: true,
   ...wheel("telemetryOut"),
 });
-
-export const detail = ui("detail");

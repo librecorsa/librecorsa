@@ -70,7 +70,7 @@ On desktop browsers, **High** enables hardware MSAA anti-aliasing (and **Ultra**
 - **Sharpen:** Post-scaling edge and tarmac sharpening (`"Crisps edges and tarmac after scaling"`). Enabled by default on phones and tablets.
 - **Frame rate:** `Full`, `120 fps`, `90 fps`, `60 fps`, or `30 fps` (`"30 fps lowers heat on mobile"`). Caps rendering only: input polling, 500 Hz vehicle physics, multiplayer networking, and lap timing still run at full rate.
 - **Automatic quality:** Trims visual load on sustained slowdowns (`"Steps down on sustained frame drops"`). On by default on both desktop and mobile (on desktop, steps back up once sustained headroom returns).
-- **Lowest resolution (Advanced):** Sets the floor for **Automatic quality** between `60%` and `100%` (`60%` default). Setting it to `100%` limits automatic scaling to visual effects only.
+- **Lowest resolution:** Sets the floor for **Automatic quality** between `60%` and `100%` (`60%` default). Setting it to `100%` limits automatic scaling to visual effects only.
 
 To restore your device's default graphics settings, use **Reset all settings** under **Settings > Profile and data > Data**.
 

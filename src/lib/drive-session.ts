@@ -1,4 +1,4 @@
-import { cloneHudTelemetry, createHudTelemetryCommit } from "@/lib/hud-telemetry";
+import { cloneHudTelemetry, createHudTelemetryCommit, flatTelemetry } from "@/lib/hud-telemetry";
 import { TelemetryStructWatch } from "@/lib/sim/telemetry-struct";
 import { StaticShadowCache } from "@/lib/render/static-shadow-cache";
 import { staticShadowFrame, staticShadowRoots } from "@/lib/render/static-shadow-epoch";
@@ -369,6 +369,7 @@ import { steeringAssistSettings } from "@/lib/sim/steering-assist";
 import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4BrakeFrontShare, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
 import { v4BodyLength, v4RigConfig } from "@/lib/sim/v4-wheelbase";
 import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
+import { V4StartWait, type PhysicsLostKind } from "@/lib/sim/v4-start-wait";
 import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
@@ -1098,6 +1099,12 @@ export interface DriveSessionHost {
   preferMenu?: boolean;
   /** The V4 sim's HUD runtime once it runs (`?sim=v4|sidecar|wasm-mt|wasm-st` only), null when it stops */
   onV4SabHud?: (hud: SabHudRuntime | null) => void;
+  /**
+   * The physics can't drive this session: it could not start here, stopped, or the circuit has no road for it or did not
+   * come. Nothing else drives in its place: the page says so and offers the way on. `threaded`: it ran on its threaded
+   * build (a reload can ask for the single-threaded one). Told once
+   */
+  onV4Unavailable?: (lost: { kind: PhysicsLostKind; threaded: boolean }) => void;
 }
 
 /**
@@ -1389,7 +1396,18 @@ export class DriveSession {
     const setCarCockpitFov = (carCockpitFovDeg: number) => this.publish({ carCockpitFovDeg });
     const setVirtualMirrorOn = (virtualMirror: boolean) => this.publish({ virtualMirror });
     const setWeatherHud = (weather: WeatherHudState) => this.publish({ weather });
-    const setAssetsReady = (assetsReady: boolean) => this.publish({ assetsReady });
+    /** The drive waits until V4 runs and has the circuit; a V4 that can't is told to the page once (v4-start-wait.ts) */
+    const v4Wait = new V4StartWait({
+      ready: () => setAssetsReady(true),
+      lost: (kind, why) => {
+        console.warn("[sim] V4 can't drive here:", why);
+        host.onV4Unavailable?.({ kind, threaded: v4Play?.backend === "wasm-mt" });
+      },
+    });
+    const setAssetsReady = (assetsReady: boolean) => {
+      if (assetsReady && v4Wait.hold()) return;
+      this.publish({ assetsReady });
+    };
     const setMenuReady = (menuReady: boolean) => this.publish({ menuReady });
     const setCircuitWarming = (circuitWarming: boolean) => this.publish({ circuitWarming });
     /** Looks at the assets again (set once the loading code below exists): the circuit's warm-up waits for the loading screen */
@@ -2150,7 +2168,7 @@ export class DriveSession {
     );
     /** The player's TC and ABS levels kept per car and preset, and the Intermediate preset's wet TC (player-aids.ts) */
     const playerAids = new PlayerAidLevels();
-    /** The V4 sim asked for by the address (`?sim=v4|sidecar|wasm-mt|wasm-st`, v4-session-adapter.ts) */
+    /** The V4 sim, the game's physics (v4-session-adapter.ts); `?sim=` only picks how it runs */
     const v4Requested = v4PhysicsRequested(window.location.search);
     const createCar = (vehicle: VehicleModelId, prev: SimulatorCar | null, carId: CarId = carIdNow): SimulatorCar => {
       // A body that is not its vehicle model's own brings its own outline for the barriers
@@ -2275,9 +2293,9 @@ export class DriveSession {
     };
 
     /**
-     * The V4 sim, opt-in by address only: `v4Requested` above, imported on demand, so a page without one loads none of
-     * it, starts nothing and stores nothing. The TS sim runs on underneath; V4's car is the one drawn and followed once
-     * it is spawned on the circuit's colliders, and the HUD reads its buffer
+     * The V4 sim: its car is the one drawn, followed, timed and judged, and the HUD reads its buffer. The TS sim runs on
+     * underneath and keeps the books (race control, the pit's plan, the session's fields); while V4 has no pose yet it
+     * stands still (`v4Hold` in the frame), so its motion is never seen
      */
     let v4Play: V4PlaySession | null = null;
     /**
@@ -2417,6 +2435,15 @@ export class DriveSession {
     const playerPitS = (): number => (v4Reads() ? v4PitLane.lapS : physics.sMeters);
     /** The driven car's place on the lap: V4's (its pose projected on the circuit) while V4 drives it, else the TS car's */
     const playerLapS = (): number => (v4Reads() ? v4OnLap.s : physics.sMeters);
+    /**
+     * The driven car's telemetry, speed along itself and pose, for whatever judges, guides or shows it: V4's, as drawn
+     * last, else (a replay, the podium, a room watched) the page's own car. The session's fields (race, pit, qualifying)
+     * read through V4's telemetry to `physics.telemetry`, where the page writes them
+     */
+    const drivenTel = (): CarTelemetry => (v4Reads() ? v4CarTel! : physics.telemetry);
+    const drivenSpeedMs = (): number => (v4Reads() ? v4CarTel!.speedMs : physics.vxMs);
+    const drivenPos = (): THREE.Vector3 => (v4Reads() ? v4Pos : physics.worldPosition);
+    const drivenQuat = (): THREE.Quaternion => (v4Reads() ? v4Quat : physics.worldQuaternion);
     /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
     let v4OnLapHint = NaN;
     /**
@@ -2501,6 +2528,14 @@ export class DriveSession {
         console.warn("[sim] V4: the driver aids could not be written:", err);
       }
     };
+    /** V4 runs and the circuit is in: once V4 has taken it, the drive may go (v4-start-wait.ts) */
+    const v4TakesCircuit = () => {
+      if (!v4Play || !v4Track) return;
+      v4Play.circuitIn().then(
+        () => v4Wait.started(),
+        (err) => v4Wait.lost("failed", err instanceof Error ? err.message : String(err))
+      );
+    };
     if (v4Requested) {
       /**
        * The HUD runtime this session told the page (null: none). A session ended before or while V4 started (React's
@@ -2583,6 +2618,7 @@ export class DriveSession {
               airDensity27: () => physics.v4AirDensity27 ?? null,
             },
             onSabHud: tellV4Hud,
+            onUnavailable: (kind, why) => v4Wait.lost(kind, why),
           })
         )
         .then(
@@ -2592,9 +2628,12 @@ export class DriveSession {
               v4Play = s;
               // The circuit may be in already: its colliders to the sim now, not in the first driving frame
               s?.preload();
+              v4TakesCircuit();
             }
           },
-          (reason) => console.warn("[sim] V4 unavailable; the TS sim drives:", reason)
+          (reason) => {
+            v4Wait.lost("failed", String(reason));
+          }
         );
     }
 
@@ -3001,6 +3040,8 @@ export class DriveSession {
     // The perf harness reads the renderer's own counters (draws, triangles) through this
     const profiling = new URLSearchParams(window.location.search).has("profile");
     if (profiling) {
+      // The physics driving the car, for the page checks: V4's session, whether it drew the car last frame, its telemetry
+      (window as unknown as { __lcV4?: unknown }).__lcV4 = { play: () => v4Play, reads: () => v4Reads(), telemetry: () => v4CarTel, drawn: () => carRig.root.position, shadow: () => physics };
       const w = window as unknown as { __lcRenderer?: unknown; __lcScene?: unknown; __lcGpuLayer?: unknown; __lcSurfaceQuality?: unknown };
       w.__lcRenderer = renderer;
       w.__lcScene = scene;
@@ -3722,6 +3763,7 @@ export class DriveSession {
         v4Track = { ground: c.ground?.toBuffers() ?? null, walls: c.walls.toBuffers() };
         // (before driving: the sim takes the circuit while the page loads; V4 not started yet does it when it starts)
         v4Play?.preload();
+        v4TakesCircuit();
       }
       if (ground) builtCircuit.seatRacingLine(ground);
       seatPitBox();
@@ -5435,7 +5477,7 @@ export class DriveSession {
         case "extraA":
         case "extraB": {
           const fx = carRig.getExtFx?.();
-          if (fx && !replay.active) pressExtraSwitch(fx, EXTRA_SWITCH_SLOT[action], physics.telemetry.speedKmh);
+          if (fx && !replay.active) pressExtraSwitch(fx, EXTRA_SWITCH_SLOT[action], drivenTel().speedKmh);
           break;
         }
         case "driveMode": {
@@ -5651,6 +5693,8 @@ export class DriveSession {
     const replayPlayerVel = new THREE.Vector3();
     const replayFocusVel = new THREE.Vector3();
     let replayPlayerS = 0;
+    /** The lap V4's car was on when the replay opened (V4 draws no car in one), which a flashback goes back from; null: not V4's */
+    let v4LapBeforeReplay: Pick<CarTelemetry, "lapCount" | "outLap"> | null = null;
     let replayPlayerTelemetry: CarTelemetry = { ...physics.telemetry };
     let replayFocusTelemetry: CarTelemetry = { ...physics.telemetry };
     let replayFocusCarFrame: ReplayCarState | null = null;
@@ -5938,8 +5982,10 @@ export class DriveSession {
       rp.highlights = findHighlights(rp.buffer, replayPhoneClass ? MAX_HIGHLIGHTS_PHONE : MAX_HIGHLIGHTS);
       replayReel = null;
       // Neutralise live G-forces, surface/kerb/slip and stall flags so replay cameras and audio start clean
-      replayPlayerTelemetry = sanitizeReplayTelemetry(physics.telemetry);
-      replayFocusTelemetry = sanitizeReplayTelemetry(physics.telemetry);
+      const liveTel = flatTelemetry(drivenTel());
+      v4LapBeforeReplay = v4Reads() ? { lapCount: liveTel.lapCount, outLap: liveTel.outLap } : null;
+      replayPlayerTelemetry = sanitizeReplayTelemetry(liveTel);
+      replayFocusTelemetry = sanitizeReplayTelemetry(liveTel);
       if (rp.playing) this.unlockAudio();
       audio?.resync();
       cameraRig.reset();
@@ -5986,8 +6032,9 @@ export class DriveSession {
       const frame = rp.buffer.frameAt(rp.timeS);
       const car = frame?.cars.find((c) => c.id === "player");
       if (!car) return false;
-      const prevLapCount = physics.telemetry.lapCount;
-      const crossedLine = (car.lap !== undefined && car.lap < prevLapCount) || (Boolean(car.outLap) && !physics.telemetry.outLap);
+      // (the driven car's lap, as the recording's: V4 draws no car in the replay, so its telemetry as last drawn)
+      const lapNow = v4LapBeforeReplay ?? physics.telemetry;
+      const crossedLine = (car.lap !== undefined && car.lap < lapNow.lapCount) || (Boolean(car.outLap) && !lapNow.outLap);
       const targetS = car.s ?? physics.sMeters;
       const inLastSector = !track.pointToPoint && targetS >= finalCornerStartS;
       // Invalidate before and after restoring pose so both the worker's immediate placement report and local twin see it
@@ -7105,6 +7152,8 @@ export class DriveSession {
     const checkAssets = () => {
       if (disposed) return;
       const tasks = assetProgress.get().tasks;
+      // The circuit's model gave up: no road for V4, and nothing else drives
+      if (v4Track === null && tasks.some((t) => t.id === "track" && t.status === "failed")) v4Wait.lost("download", "the circuit's model did not come");
       // Early circuit bytes (modelBytesEarly) once the car's own are in: at low priority through the car's parse and the
       // garage's warm-up, never beside the car's download, which keeps the bandwidth to itself (2116269d7). A length
       // the server did not give waits for the car to settle
@@ -8199,10 +8248,6 @@ export class DriveSession {
       // drops into slow motion; a longer stall (hidden tab, debugger) is not. Non-monotonic timestamps clamp to 0.
       const rawDtSeconds = Number.isFinite(nowMs) ? (nowMs - lastTimeMs) / 1000 : 0;
       const dtSeconds = rawDtSeconds > 0 ? Math.min(rawDtSeconds, MAX_FRAME_CATCH_UP_S) : 0;
-      // The race's time this frame: V4's own while it runs the cars, so a V4 starved of CPU shows as slow motion, never
-      // as slower laps (the field's clock, its laps, gaps and bests, the timed race, the flashback's reach, the pit, tow
-      // and penalty timers, the replay's timeline); the page's otherwise, as the game's own physics (v4-sim-clock.ts)
-      const simDtS = v4SimClock.frameDt(v4Play?.simTimeS() ?? NaN, dtSeconds);
       // The frame's raw time for the watches that time the driving (frame-gap.ts): a long frame is not the driver's.
       // Kept per frame: online, a frame's judging runs in the next (`afterStep`)
       const frameGap = frameGapGuard.update(Math.max(0, rawDtSeconds), pageAwaySinceFrame);
@@ -8362,6 +8407,14 @@ export class DriveSession {
       // ... and a driver who retired the car (the recovery prompt): out of the race, watching the rest of it
       const watching = watchRace ? watchRace.spectating || watchRace.rejoinWaiting || watchRace.selfRetired : multiplayerSync.watching && multiplayerSync.lobby !== null && !multiplayerSync.inScheduledRace;
       const driving = !inMenu && !frozen && !replaying && !watching && !device.wheelLost;
+      // V4 has no pose of this car yet (its spawn, or one starting the run over, is on its way): the car stands where it
+      // was put and no clock runs until it has one. V4 takes the frame's inputs meanwhile, so it answers on its first step
+      const v4Hold = driving && !v4Reads();
+      v4SimClock.held = v4Hold;
+      // The race's time this frame: V4's own while it runs the cars, so a V4 starved of CPU shows as slow motion, never
+      // as slower laps (the field's clock, its laps, gaps and bests, the timed race, the flashback's reach, the pit, tow
+      // and penalty timers, the replay's timeline); the page's in a replay or a room watched (v4-sim-clock.ts)
+      const simDtS = v4SimClock.frameDt(v4Play?.simTimeS() ?? NaN, dtSeconds);
       // The broadcast feed films a race it watches from the trackside TV cameras
       if (broadcastFeed && watchRace && watching && cameraOverride === null) this.setCameraOverride("tv_side");
       hudCuesHeard = driving;
@@ -8541,8 +8594,8 @@ export class DriveSession {
       const autoBrake = touch
         ? autoBrakeDemand({
             level: touchHelp.autoBrake,
-            speedMs: physics.vxMs,
-            sMeters: physics.sMeters,
+            speedMs: drivenSpeedMs(),
+            sMeters: playerLapS(),
             envelope: (shownGuide ?? physics.brakingGuide)?.brakeEnvelopeMs ?? null,
             totalLengthM: track.totalLengthM,
           })
@@ -8551,7 +8604,7 @@ export class DriveSession {
         touch !== null &&
         autoThrottleHeld({
           on: touchHelp.autoThrottle,
-          gear: physics.telemetry.gear,
+          gear: drivenTel().gear,
           playerBraking: touch.brake > 0 || touch.brakeBtn,
           autoBrake,
         });
@@ -8649,7 +8702,7 @@ export class DriveSession {
       // The handbrake from its key or a controller / wheel button (all or nothing), pulled straight away like a lever
       const handbrake = driving && !freeCamControl ? Math.max(keys.handbrake ? 1 : 0, device.handbrake) : 0;
       const carAids = physics.telemetry.liveTuner;
-      const tyreSlip = axleSlipFromTelemetry(physics.telemetry, kbAxleSlip);
+      const tyreSlip = axleSlipFromTelemetry(drivenTel(), kbAxleSlip);
       const kbBrakeAssistAllowed = physics.assistPreset !== "pro" && driving && kbTuning.brakeAssist && carAids?.absLevel === 0;
       const kbExitAssistAllowed = physics.assistPreset !== "pro" && driving && kbTuning.exitAssist && carAids?.tcLevel === 0;
       const kbBrakeScale = kbPedalAssist.brakeScale(
@@ -8664,7 +8717,7 @@ export class DriveSession {
         kbThrottleTarget > 0,
         kb.throttle,
         tyreSlip.rearNdSlip,
-        Math.max(0, physics.vxMs),
+        Math.max(0, drivenSpeedMs()),
         dtSeconds,
         kbExitAssistAllowed,
         kbTuning.pedalAssistStrength
@@ -9022,7 +9075,8 @@ export class DriveSession {
         }
         physics.speedLimiterMs = effectiveLimiterMs;
         // (the worker steps a frozen car no more than the page does)
-        carStepped = (!aiField?.playerFrozen && !mpFrozen) || gridHeld;
+        // (nor one V4 has no pose of yet)
+        carStepped = !v4Hold && ((!aiField?.playerFrozen && !mpFrozen) || gridHeld);
         // A steering wheel's car runs in the worker in lockstep with the frames: stepped by this frame's own time, as it
         // would be here, so its laps are the page's to the bit; its force feedback is worked out there, on the frame's
         // rim (`sim-runtime.ts`, `worker-ffb.ts`). Online every car does, whatever drives it: its contacts with the
@@ -9186,7 +9240,7 @@ export class DriveSession {
       const throttleIn = inputs.throttle;
       const clutchIn = inputs.clutch ?? 0;
       afterStep(() => {
-        physics.telemetry.race = mpRace && mpFrame ? mpRace.status(mpFrame, physics.vxMs) : withPlayerPit(aiField?.status(), physics.telemetry.pit);
+        physics.telemetry.race = mpRace && mpFrame ? mpRace.status(mpFrame, drivenSpeedMs()) : withPlayerPit(aiField?.status(), physics.telemetry.pit);
         const status = physics.telemetry.race;
         const rfNow = status?.phase === "racing" ? status.rollingFormation : undefined;
         if (rfNow && status) {
@@ -9783,8 +9837,8 @@ export class DriveSession {
         shownGuide = liveGuide.update(own, { grip: t.guideGrip, massKg: t.guideMassKg }, dtSeconds, settingsNow.racingLineStyle.followsGrip);
         if (shownGuide && shownGuide !== own && !replaying) {
           const L = track.totalLengthM;
-          const s = physics.sMeters;
-          t.brakingUrgency = evaluateDynamicBrakingUrgency(track, s, physics.vxMs, (s + 25) % L, shownGuide);
+          const s = playerLapS();
+          t.brakingUrgency = evaluateDynamicBrakingUrgency(track, s, drivenSpeedMs(), (s + 25) % L, shownGuide);
           if (!t.aiAutopilot) t.targetCornerSpeedKmh = Math.round(sampleProfile(shownGuide.speedMs, s, L) * 3.6);
         }
       }
@@ -9817,7 +9871,7 @@ export class DriveSession {
       // A replay is footage: the line is hidden (above) and not fed the live car, which stands where the replay left it.
       // The frame that starts one takes the edge lines off the road
       if (!replaying) {
-        builtCircuit.updateDynamicRacingLine(physics.sMeters, physics.vxMs, shownGuide, edgesShown);
+        builtCircuit.updateDynamicRacingLine(playerLapS(), drivenSpeedMs(), shownGuide, edgesShown);
       } else if (!lineReplayWas) {
         builtCircuit.updateDynamicRacingLine(physics.sMeters, physics.vxMs, shownGuide, false);
       }
@@ -10143,12 +10197,12 @@ export class DriveSession {
         let poses = 0;
         const self = (flagCarPosePool[poses] ??= blankFlagCarPose());
         self.id = "player";
-        self.x = physics.worldPosition.x;
-        self.z = physics.worldPosition.z;
-        self.s = physics.sMeters;
-        self.speedMs = Math.hypot(carVelocityWorld.x, carVelocityWorld.z);
-        self.vx = carVelocityWorld.x;
-        self.vz = carVelocityWorld.z;
+        self.x = livePos.x;
+        self.z = livePos.z;
+        self.s = playerLapS();
+        self.speedMs = Math.hypot(liveVel.x, liveVel.z);
+        self.vx = liveVel.x;
+        self.vz = liveVel.z;
         self.racing = raceStatus?.phase === "racing";
         self.hazard = false;
         flagCarPoses[poses] = self;
@@ -10173,7 +10227,7 @@ export class DriveSession {
           racing: raceStatus?.phase === "racing" && !replaying,
           vsc: raceStatus?.vsc !== undefined,
           blue: Boolean(raceStatus?.blueFlag),
-          playerS: physics.sMeters,
+          playerS: playerLapS(),
           cars: flagCarPoses,
         });
       }
@@ -10204,9 +10258,9 @@ export class DriveSession {
           qualifying: quali !== null && quali.session.elapsedS < 1,
           atLights,
           // A practice (the career's test day forms in one): its car standing, or under way
-          practice: raceNow().kind === "practice" && quali === null ? (physics.telemetry.speedKmh < 3 ? "standing" : "moving") : undefined,
+          practice: raceNow().kind === "practice" && quali === null ? (drivenTel().speedKmh < 3 ? "standing" : "moving") : undefined,
           grid: atLights && !preRaceShow.playing && preRaceShow.wantsGrid ? showGridOf(raceStatus) : [],
-          playerS: physics.sMeters,
+          playerS: playerLapS(),
           musicS: musicPos === null ? null : musicPos - musicFromS,
           musicExpected: music.canPlay("show"),
         });
@@ -10239,10 +10293,10 @@ export class DriveSession {
       // Proximity radar: every car within 30 m in the player's frame (model +X is the car's left)
       {
         let blips = 0;
-        radarInvQ.copy(physics.worldQuaternion).invert();
+        radarInvQ.copy(drivenQuat()).invert();
         for (const p of renderPeers) {
           if (p.ghost) continue;
-          radarRel.copy(p.position).sub(physics.worldPosition);
+          radarRel.copy(p.position).sub(drivenPos());
           if (radarRel.lengthSq() > 900) continue;
           radarRel.applyQuaternion(radarInvQ);
           radarFwd.set(0, 0, 1).applyQuaternion(p.quaternion).applyQuaternion(radarInvQ);
@@ -10271,7 +10325,9 @@ export class DriveSession {
       if (ghost && settingsNow.ghost && !aiField && !mpRace && !replaying && !inMenu) {
         // At the lap time of the instant the car is drawn, so the two move together (with Predict display time, the
         // recording's own pose that much later: exact, where the other cars are carried by their velocity)
-        const g = ghost.sampleAt((physics.drawLapTimeS ?? physics.telemetry.currentLapTimeMs / 1000) + displayLead);
+        // (V4's own lap clock while it drives the car: the last drawn frame's, and this frame's time on it)
+        const lapNowS = v4Reads() ? v4CarTel!.currentLapTimeMs / 1000 + (driving ? drawDtS : 0) : (physics.drawLapTimeS ?? physics.telemetry.currentLapTimeMs / 1000);
+        const g = ghost.sampleAt(lapNowS + displayLead);
         if (g) {
           const wheelRpm = wheelRpmAtSpeed(g.speedKmh);
           renderPeers = [
@@ -10487,13 +10543,15 @@ export class DriveSession {
       }
 
       let peerRows = 0;
+      const drivenS = playerLapS();
+      const drivenMs = drivenSpeedMs();
       for (let i = 0; i < renderPeers.length; i++) {
         const p = renderPeers[i];
         if (p.ghost) continue;
-        let deltaS = p.trackS - physics.sMeters;
+        let deltaS = p.trackS - drivenS;
         if (deltaS > track.totalLengthM * 0.5) deltaS -= track.totalLengthM;
         if (deltaS < -track.totalLengthM * 0.5) deltaS += track.totalLengthM;
-        const refSpeedMs = Math.max(25, physics.vxMs, p.speedKmh / 3.6);
+        const refSpeedMs = Math.max(25, drivenMs, p.speedKmh / 3.6);
         const gap = deltaS / refSpeedMs;
         const row = (telemetryPeerPool[peerRows] ??= blankPeerRow());
         row.peerId = p.peerId;
@@ -10513,7 +10571,7 @@ export class DriveSession {
       // While the keys steer, the mouse follows the steering, so it takes over (once the keys' ramp is at centre)
       // where the steering is instead of where the mouse was
       if (settings.mouseSteer && physics.steeringAssist.source === "keyboard") {
-        mouseSteerValue = physics.steerAngleNorm;
+        mouseSteerValue = v4Reads() ? v4CarTel!.steering : physics.steerAngleNorm;
       }
 
       // The latched boost lets go once the battery is empty (where the cars stop deploying it), and on the brake or a
@@ -10557,7 +10615,7 @@ export class DriveSession {
         lapDeltaRun = runId;
         if (raceNow().kind !== "practice") lapDelta.reset();
       }
-      lapDelta.update(physics.telemetry);
+      lapDelta.update(drivenTel());
       // The cars as drawn this frame (the podium shot parks them); the opponents' engines play from where they are drawn
       // (carried forward to the predicted display time when that is on: copies, display-lead.ts)
       const shownPeers = podium.drawPeers(renderPeers);
@@ -10732,7 +10790,7 @@ export class DriveSession {
         }
         // The wheel is only in shot from the onboard views; the display redraws itself at 30 Hz
         if (view.wheelInShot && (wheelDisplay || gt3Dash?.found || portedDash?.found)) {
-          const delta = replaying ? null : lapDelta.delta(physics.telemetry);
+          const delta = replaying ? null : lapDelta.delta(drivenTel());
           const deltaMs = delta === null ? null : delta * 1000;
           if (wheelDisplay) {
             wheelDisplay.setChoice(settings.hud.wheelScreen);
@@ -11173,9 +11231,8 @@ export class DriveSession {
             frozen: pauseHold || Boolean(device.wheelLost),
             show: showHold,
             showFromS: (preRaceShow.getSnapshot().timeline?.musicFromS ?? 0) + preRaceShow.timeS(),
-            speedMs: physics.vxMs,
-            engineLoad:
-              physics.telemetry.throttle * Math.min(1, physics.telemetry.rpm / vehicleModelSpec(vehicleNow).telemetryMaxRpm),
+            speedMs: drivenSpeedMs(),
+            engineLoad: drivenTel().throttle * Math.min(1, drivenTel().rpm / vehicleModelSpec(vehicleNow).telemetryMaxRpm),
           }),
         );
       }
@@ -11212,7 +11269,7 @@ export class DriveSession {
         const tc = v4CarTel ?? physics.telemetry;
         const cues = settingsNow.hud;
         const drsAvail = Boolean(
-          tc.f12026 ? tc.f12026.drsAvailable : track.getSampleAtDistance(physics.sMeters).drsZone
+          tc.f12026 ? tc.f12026.drsAvailable : track.getSampleAtDistance(playerLapS()).drsZone
         );
         const drsOpen = tc.f12026 ? tc.f12026.CHANGED_DRS_OPEN : tc.activeAeroMode === "X_MODE";
         if (cues.drsBeep && !tc.aiAutopilot) {
@@ -11414,7 +11471,7 @@ export class DriveSession {
         }
         const headlights = resolveHeadlightStates(headlightMode, skyConditions.elevationDeg, wx.rainIntensity);
         // Onboard views (cockpit, dash, nose, shoulder, T-cam) sit on/behind the nose; hide the player's own front flares
-        const playerBrakingNow = (replaying ? replayPlayerTelemetry.brake : physics.telemetry.brake) > 0.05;
+        const playerBrakingNow = (replaying ? replayPlayerTelemetry : drivenTel()).brake > 0.05;
         // Under a street lamp the cars are lit as the road is
         if (venueNight?.mode === "lamps") {
           const p = carRig.root.position;
@@ -11447,7 +11504,7 @@ export class DriveSession {
             wiperActive: rainFx.windscreenState.wiperMode !== "off",
           });
           // Doors and bonnet (extra-switches.ts) shut once the car moves off, and when the showroom is left
-          if (!replaying) shutPanelsWhenMoving(playerExtFx, physics.telemetry.speedKmh);
+          if (!replaying) shutPanelsWhenMoving(playerExtFx, drivenTel().speedKmh);
           if (showroomPanels && appPhaseNow !== "title") {
             setPanels(playerExtFx, false);
             showroomPanels = false;
@@ -11650,7 +11707,7 @@ export class DriveSession {
         });
         // A closed cabin is exposed brighter than the world outside it (camera-modes.ts cabinExposureFor)
         env.setViewExposure(cabinExposureFor(mode, carHasClosedCockpit(rainCockpitCarId)));
-        env.update(physics.worldPosition, camera);
+        env.update(drivenPos(), camera);
         postFx.setSunGlare(env.sunGlare);
         offscreenPosesFresh = false;
         circuitScreens?.update(camera, nowMs);
@@ -11671,7 +11728,7 @@ export class DriveSession {
           try {
             // In the garage the car takes the probe's film of the hall at its own strength, not the hall's
             const probeEnv = garageUp ? showroomGarage.carEnvIntensity : scene.environmentIntensity;
-            reflectionProbe.update(podium.focus ?? preRaceShow.focus ?? physics.worldPosition, carRig.root, probeEnv, nowMs);
+            reflectionProbe.update(podium.focus ?? preRaceShow.focus ?? drivenPos(), carRig.root, probeEnv, nowMs);
             probeStepped = reflectionProbeActive;
           } finally {
             setPassScope(null);
@@ -11772,7 +11829,7 @@ export class DriveSession {
               : panel === "paused"
                 ? pausedVrHud()
                 : driveVrHud(
-                    physics.telemetry,
+                    drivenTel(),
                     settingsNow.ui.units.speed,
                     vr.showingPauseHint(nowMs) ? tx("game.vr.pauseHint") : null,
                     Boolean(track.pointToPoint)
@@ -11858,7 +11915,7 @@ export class DriveSession {
         const nameplates = host.nameplatesRef?.current;
         if (nameplates) {
           if (!inMenu && !inVr && !podium.playing && !preRaceShow.playing && settingsNow.hud.showPlayerNames && fxPeers.length > 0) {
-            const localBestLapMs = physics.telemetry.qualifying ? physics.telemetry.qualifying.bestMs : physics.telemetry.bestLapTimeMs;
+            const localBestLapMs = physics.telemetry.qualifying ? physics.telemetry.qualifying.bestMs : drivenTel().bestLapTimeMs;
             nameplates.update(
               nameplateProjector.project(fxPeers, camera, container.clientWidth, container.clientHeight, {
                 race: physics.telemetry.race,
@@ -11952,7 +12009,7 @@ export class DriveSession {
               ? (gamepadStick ?? 0)
               : (directSteer ?? 0);
         setTelemetry(
-          hudTelemetryCommit(physics.telemetry, { steerInput, steerLockDeg: physics.maxSteerAngleRad * (180 / Math.PI) })
+          hudTelemetryCommit(drivenTel(), { steerInput, steerLockDeg: physics.maxSteerAngleRad * (180 / Math.PI) })
         );
         if (replaying) {
           publishReplayUi();
@@ -12100,6 +12157,7 @@ export class DriveSession {
       wheelFfb.attachWorker(null);
       simHost?.dispose();
       // (the sim zeroes its force and lets go of the wheel hand-off)
+      v4Wait.dispose();
       void v4Play?.dispose();
       v4Play = null;
       v4CarTel = null;

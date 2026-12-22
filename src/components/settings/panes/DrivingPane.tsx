@@ -32,39 +32,27 @@ import {
   throttleHelp,
 } from "../defs";
 import { useSettingsEnv } from "../env";
-import { choice, Fields, rowState, SettingsCard, type RowDef } from "../fields";
-import { Disclosure } from "@/components/ui";
+import { choice, SettingsCard, type RowDef } from "../fields";
 
-/** Settings > Driving > Assists: the first-run assist levels and every driving aid, in one place */
+export const DRIVING_AIDS = [assistLevel, tcAbs, autoGearbox, autoClutch, autoOvertake, launch];
+export const PEDAL_HELP = [throttleHelp, brakeHelp, pedalHelpStrength];
+export const ON_TRACK = [realism, practiceDamage, ghost];
+export const LINE_ROWS = [racingLine, ...RACING_LINE_OPTION_ROWS, pitGuide];
+
 export function AssistsTab() {
-  const env = useSettingsEnv();
   const tx = useTranslations("settings.driving");
-  const onPad = env.settings.device === "controller";
-  // The racing line's options open under it; the rest of the card's rows follow, all under the card's one Reset
-  const afterLine: readonly RowDef[] = [pitGuide, autoGearbox, autoClutch, autoOvertake, launch, { ...controllerSteerAssist, advanced: !onPad }];
-  const below = [...RACING_LINE_OPTION_ROWS, ...afterLine].map((r) => rowState(r, env));
   return (
     <>
-      <SettingsCard
-        title={tx("drivingAids")}
-        first
-        rows={[assistLevel, tcAbs, racingLine]}
-        extraReset={{
-          changed: below.some((s) => s.changed),
-          reset: () => {
-            for (const s of below) if (s.changed) s.reset();
-          },
-        }}
-      >
-        <Disclosure moreLabel={tx("lineOptions")} lessLabel={tx("lineOptionsHide")}>
-          <Fields rows={RACING_LINE_OPTION_ROWS} />
-        </Disclosure>
-        <Fields rows={afterLine} />
-      </SettingsCard>
-      <SettingsCard title={tx("pedalHelp")} rows={[throttleHelp, brakeHelp]} />
-      <SettingsCard title={tx("onTrack")} rows={[realism, practiceDamage, ghost]} />
+      <SettingsCard title={tx("drivingAids")} first rows={DRIVING_AIDS} />
+      <SettingsCard title={tx("pedalHelp")} rows={PEDAL_HELP} />
+      <SettingsCard title={tx("onTrack")} rows={ON_TRACK} />
     </>
   );
+}
+
+export function RacingLineTab() {
+  const tx = useTranslations("settings.driving");
+  return <SettingsCard title={tx("lineOptions")} first rows={LINE_ROWS} />;
 }
 
 /**
@@ -109,26 +97,28 @@ function presetRow(device: "keyboard" | "controller"): RowDef {
   });
 }
 
-const KEYBOARD_ROWS = [presetRow("keyboard"), ...assistSliders("keyboard"), pedalHelpStrength];
-const CONTROLLER_ROWS = [presetRow("controller"), ...assistSliders("controller")];
+export const KEYBOARD_ROWS = [presetRow("keyboard"), ...assistSliders("keyboard")];
+export const CONTROLLER_ROWS = [controllerSteerAssist, presetRow("controller"), ...assistSliders("controller")];
 
-/** Settings > Driving > Steering help: how the keyboard and controller steering assists catch the car (all advanced) */
+/** Settings > Driving > Steering help: how the keyboard and controller steering assists catch the car */
 export function SteeringHelpTab() {
   const env = useSettingsEnv();
   const tx = useTranslations("settings.driving");
   const lock = env.steerLockDeg ?? 30;
-  return (
-    <>
-      <SettingsCard title={tx("keyboardSteering")} rows={KEYBOARD_ROWS} first>
-        <div className="max-w-[280px] pt-2">
-          <AssistCurve tuning={resolveKeyboardSelfSteer(env.settings.keyboardTuning, env.v4Physics === true)} device="keyboard" lockDeg={lock} />
-        </div>
-      </SettingsCard>
-      <SettingsCard title={tx("controllerSteering")} rows={CONTROLLER_ROWS}>
-        <div className="max-w-[280px] pt-2">
-          <AssistCurve tuning={env.settings.padTuning} device="controller" lockDeg={lock} />
-        </div>
-      </SettingsCard>
-    </>
+  const padFirst = env.settings.device === "controller";
+  const keyboard = (
+    <SettingsCard title={tx("keyboardSteering")} rows={KEYBOARD_ROWS} first={!padFirst}>
+      <div className="max-w-[280px] pt-2">
+        <AssistCurve tuning={resolveKeyboardSelfSteer(env.settings.keyboardTuning, env.v4Physics === true)} device="keyboard" lockDeg={lock} />
+      </div>
+    </SettingsCard>
   );
+  const controller = (
+    <SettingsCard title={tx("controllerSteering")} rows={CONTROLLER_ROWS} first={padFirst}>
+      <div className="max-w-[280px] pt-2">
+        <AssistCurve tuning={env.settings.padTuning} device="controller" lockDeg={lock} />
+      </div>
+    </SettingsCard>
+  );
+  return padFirst ? <>{controller}{keyboard}</> : <>{keyboard}{controller}</>;
 }

@@ -69,7 +69,7 @@ export function resetAllSettings(prev: PlayerSettings): PlayerSettings {
     timeOfDayChosen: prev.timeOfDayChosen,
     liveryId: prev.liveryId,
     customLivery: prev.customLivery,
-    // The detail level the player is looking at stays, so the screen does not change under them
+    // Preserve the legacy detail preference for older clients sharing this save
     ui: { ...d.ui, detail: prev.ui.detail },
   };
 }

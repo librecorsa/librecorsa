@@ -1,17 +1,17 @@
 # Race AI, contact, and damage
 
-LibreCorsa's AI drivers run on the same 500 Hz rigid-body vehicle physics as the player, layered with racecraft planning, human-like reaction delays after collisions, zone-based damage, and automated race control. All numeric thresholds below are tuning constants validated in headless race simulations rather than regulatory figures.
+LibreCorsa's AI cars are driven by the same V4 physics as the player, layered with racecraft planning, human-like reaction delays after collisions, zone-based damage, and automated race control. The driving, contact and damage are Rust (`crates/lc-ai`); the page's field (`AiOpponentField`, `src/lib/sim/v4-ai-field.ts`) runs the lights, timing, racecraft, pit strategy, race control and results. All numeric thresholds below are tuning constants validated in headless race simulations rather than regulatory figures.
 
 ## Architecture layers
 
 | Layer | Source files | Responsibility |
 | :-- | :-- | :-- |
-| **Line and speed** | `speed-profile.ts`, `ai-tuning.ts`, `public/ai/*.json` | Computes each car's speed profile along its racing line, scaled by skill, per-lap error, and corner-by-corner learning |
-| **Vehicle control** | `F12026CarSim.autopilot` / `F1Physics2026` | Pure-pursuit steering with a yaw-rate feedback loop on the full 500 Hz vehicle model. Road, classic, and prototype cars on a drive plan steer at up to `3600°/s` at the rim; F1 and GT3 cars keep the player's `900°/s` limit |
-| **Driver reaction** | `ai-car-control.ts` | Post-impact reaction latency, catch-or-spin logic, braking to a stop, waiting for a safe gap, rejoining, and marshal recovery |
+| **Line and speed** | `v4-field-link.ts` (the racing line), `crates/lc-ai/src/planner.rs` | Plans each car's speeds along its racing line from its measured limits, scaled by skill |
+| **Vehicle control** | `crates/lc-ai/src/driver.rs` | Pure-pursuit steering and pedals on the full V4 vehicle model |
+| **Driver reaction** | `crates/lc-ai/src/control.rs` | Post-impact reaction latency, catch-or-spin logic, braking to a stop, waiting for a safe gap, rejoining, and marshal recovery |
 | **Racecraft** | `ai-racecraft.ts`, `AiOpponentField.planTraffic` | Chooses lateral lane offsets and speed caps based on surrounding traffic and flags |
-| **Contact solver** | `track-evolution.ts` (OBB solver), `AiOpponentField.resolveContacts` | World-space broad phase and oriented-bounding-box impulse solver with off-centre yaw torque and impact-scaled caps |
-| **Damage** | `car-damage.ts` | Per-zone structural damage from impact normal velocity and contact point: aero loss, toe bend, grip loss, punctures, and retirements |
+| **Contact solver** | `crates/lc-ai/src/obb.rs`, `contact_box.rs` | Oriented-bounding-box impulses between cars, with off-centre yaw torque and impact-scaled caps |
+| **Damage** | `crates/lc-ai/src/damage.rs` | Per-zone structural damage from impact normal velocity and contact point: aero loss, toe bend, grip loss, punctures, and retirements |
 | **Race control** | `race-incidents.ts` | Fault attribution, time penalties, warnings, local yellow flags, and HUD steward notifications |
 
 ## Racecraft rules
@@ -24,7 +24,7 @@ LibreCorsa's AI drivers run on the same 500 Hz rigid-body vehicle physics as the
 - **Hazards and local yellows:** Spinning, stopped, crawling, and retired cars are treated as obstacles rather than cars to draft: AI steers toward clear space and slows through tight gaps. Each hazard projects a yellow-flag zone from `350 m` before to `40 m` after the incident, where AI drivers lift and hold position.
 - **Side-by-side clearance:** Cars leave roughly `0.9 m` of daylight between bodies (`2.9 m` centre-to-centre).
 - **Default AI skill:** Offline races default to skill `95` (almost Alien), and new career seasons default to **Expert**.
-- **Audited career drive plans:** Road, classic, and prototype drive plans are A/B-tested against each car's own driver over full career race distances on both Medium and High AI levels (`scripts/ai/career-plan-audit.ts`). A drive plan is enabled only when it beats the car's own line on mean flying-lap pace without raising spins, offs, wall hits, contacts, or DNFs (currently 19 passing combos across the Liana, R32, Scirocco, and classics/prototypes); all other combos race on their own lines.
+- **Audited career drive plans** (measured on the earlier physics, V3): Road, classic, and prototype drive plans are A/B-tested against each car's own driver over full career race distances on both Medium and High AI levels (`scripts/ai/career-plan-audit.ts`). A drive plan is enabled only when it beats the car's own line on mean flying-lap pace without raising spins, offs, wall hits, contacts, or DNFs (currently 19 passing combos across the Liana, R32, Scirocco, and classics/prototypes); all other combos race on their own lines.
 - **Pit stops and wet tyres:** On circuits with a pit lane (`src/lib/sim/pit/ai-pit.ts`, `ai-weather-tyres.ts`), AI cars pit for intermediates (`> 0.2 mm` racing-line water), full wets (`> 1.15 mm`), and back to slicks (`< 0.13 mm`), as well as for mandatory race stops and damage repairs.
 - **Virtual Safety Car:** When a retired car on track or a persistent double-yellow hazard triggers a VSC (`src/lib/sim/vsc.ts`), every car paces to ~`65%` of its racing speed (`65`–`216 km/h`), no quicker than its own VSC reference (the pace the player's delta is judged by), with overtaking locked out until green resumes `10`–`15 s` after `"VSC ending"`. Each car holds station at least `0.5 s` behind the nearest car up the road, wherever that car is across it (`vscHold`); a stopped, spun or crawling car, a retired car, a car in the pit lane or past the flag can still be passed, as can the player's car by a car it owes a place back to.
 
