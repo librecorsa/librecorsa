@@ -6,7 +6,7 @@
  * (lap-plausibility.ts). One car at a time, in this process.
  *
  *   NEXT_PUBLIC_HOSTED_CONTENT=1 npx tsx scripts/physics/v4-lap-check.ts [--cars lc26,amg-gt3]
- *     [--tracks okayama,watkins_glen_short] [--hill borgloh] [--json out]
+ *     [--tracks okayama,watkins_glen_short] [--hill borgloh] [--hill-cars lc26,amg-gt3] [--json out]
  *
  * A lap's row also gives V4's time beside the circuit's plan lap (the physics before V4), where it has one.
  */
@@ -31,6 +31,8 @@ const opt = (name: string): string | undefined => {
 const VEHICLES = (opt('cars')?.split(',') ?? [...new Set(CARS.map((c) => c.physics))]) as VehicleModelId[];
 const TRACKS = opt('tracks')?.split(',') ?? ['okayama'];
 const HILL = opt('hill') ?? 'borgloh';
+/** The cars that also run the hill (all without) */
+const HILL_CARS = opt('hill-cars')?.split(',');
 const JSON_OUT = opt('json');
 /** 500 Hz steps between two readings: about a frame */
 const BATCH = 8;
@@ -131,7 +133,7 @@ async function main(): Promise<void> {
       console.log(`ERR   ${vehicle} launch: ${err instanceof Error ? err.message : String(err)}`);
     }
     for (const c of circuits) {
-      if (!c) continue;
+      if (!c || (c.id === HILL && HILL_CARS && !HILL_CARS.includes(vehicle))) continue;
       try {
         const run = await drive(vehicle, c);
         if (!run) {
