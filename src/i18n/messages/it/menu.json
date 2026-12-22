@@ -98,7 +98,7 @@
     "supportModdersBody": "Circuiti e auto sono opera loro. I crediti indicano come è incluso ciascuno: con il permesso di chi l’ha creato, con la licenza con cui è stato pubblicato o senza licenza indicata. Se ne apprezzi uno, puoi ringraziare direttamente chi l’ha creato.",
     "moreWorks": "{works} e altri {count}",
     "physicsTitle": "Fisica e dinamica",
-    "physicsBody": "Solutore a corpo rigido 6-DOF a 500 Hz, modelli di gomma Pacejka Magic Formula e a slittamento normalizzato con dinamica termica a 9 nodi, aerodinamica attiva ed ERS ibrido.",
+    "physicsBody": "Fisica a corpo rigido 6-DOF a 500 Hz scritta in Rust, con modello di gomma a spazzola, temperatura e usura delle gomme, aerodinamica attiva ed ERS ibrido.",
     "graphicsTitle": "Grafica e audio",
     "graphicsBody": "Rendering WebGL2 PBR con deformazione delle gomme su GPU, orari dall’alba alla notte, pioggia con pista bagnata e in asciugatura, fari e lampioni per le gare notturne e sintesi Web Audio multistrato.",
     "hudTitle": "Layout HUD",
