@@ -807,7 +807,7 @@ export class V4FieldLink implements V4FieldPort {
 
   /** The circuit as V4's AI track and the field's line on it, once (where the sim has them) */
   private sendAiTrack(drive: V4DriveController): Promise<void> {
-    // (one send: a car's spawn and a lap measured both wait on it)
+    // (one send: every car's spawn waits on it)
     return (this.aiTrackSent ??= this.sendAiTrackOnce(drive));
   }
 
@@ -863,26 +863,6 @@ export class V4FieldLink implements V4FieldPort {
     const play = this.session();
     if (Number.isNaN(kg) || !play?.ready) return;
     void this.call(play.controller, "set_car_fuel", [slot, kg, 1]).catch(() => undefined);
-  }
-
-  /**
-   * One flying lap of `vehicle` on its AI driver, alone in a world of V4's own (`measure_lap`): its time (s) and the
-   * fuel it burns (kg); null where the sim can't. For the race's fuel loads and the qualifying grid's reference
-   */
-  async measureLap(vehicle: VehicleModelId, opts: { fuelKg: number; waterMm?: number; compound?: TireCompound }): Promise<{ lapS: number; fuelKgPerLap: number } | null> {
-    const play = this.session();
-    if (this.disposed || !play?.ready) return null;
-    const drive = play.controller;
-    await this.sendAiTrack(drive);
-    if (this.aiTrack !== "sent") return null;
-    const r = await this.callFor(drive, "measure_lap", [vehicleCodeOf(vehicle), FIELD_LINE_ID, JSON.stringify(opts)]).catch(() => undefined);
-    if (typeof r !== "string") return null;
-    try {
-      const m = JSON.parse(r) as { lapS?: unknown; fuelKgPerLap?: unknown };
-      return typeof m.lapS === "number" && m.lapS > 0 && typeof m.fuelKgPerLap === "number" && m.fuelKgPerLap >= 0 ? { lapS: m.lapS, fuelKgPerLap: m.fuelKgPerLap } : null;
-    } catch {
-      return null;
-    }
   }
 
   /** A world call by name: false when the sim lacks it (told once, not sent again) */

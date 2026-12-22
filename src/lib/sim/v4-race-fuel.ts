@@ -1,10 +1,10 @@
 /**
- * Race fuel on V4 before V4 has driven the race's own circuit: what each car burns a kilometre there
- * (v4-fuel-per-km.json, written by crates/lc-ai/tests/v4_fuel_per_km.rs: the most of three circuits' flying laps by
- * V4's own AI driver), and whether a race set up in the menu fits in the car's tank.
+ * Race fuel on V4: what each car burns a kilometre there (v4-fuel-per-km.json, written by
+ * crates/lc-ai/tests/v4_fuel_per_km.rs: the most of three circuits' flying laps by V4's own AI driver), and whether a
+ * race set up in the menu fits in the car's tank.
  *
- * V4's own lap of the race's circuit (`measure_lap`, v4-ai-field.ts) replaces the table once it is there. The TS car's
- * lap is never used: it is another engine's burn.
+ * V4's own lap of the race's circuit (`measure_lap`) is not asked for: it holds up the race (v4-ai-field.ts). The TS
+ * car's lap is never used: it is another engine's burn.
  *
  * No three.js and no DOM.
  */
