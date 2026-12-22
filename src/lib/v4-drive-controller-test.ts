@@ -1262,7 +1262,7 @@ async function main(): Promise<void> {
         return true;
       }
     });
-    check("6d. all 30 cars serialize", all.length === 30 && bad.length === 0, bad.join());
+    check("6d. all 36 cars serialize", all.length === 36 && bad.length === 0, bad.join());
 
     // A circuit with no road collider: V4 on flat ground, never drawn
     const s3 = new StubDrive();

@@ -4,6 +4,7 @@
  * the laps, or the time, that fit.
  */
 import type { VehicleModelId } from "@/types/f1";
+import { CARS_ON_HOLD } from "@/lib/hosted-content";
 import { FUEL_LOAD } from "./car-setup";
 import { raceFuelLaps, raceFuelLapsPossible, raceFuelNeedKg, shownKg } from "./race-fuel";
 import { v4RaceFuelShort, v4TableFuelLap } from "./v4-race-fuel";
@@ -19,8 +20,8 @@ function check(name: string, ok: boolean, detail = ""): void {
   }
 }
 
-// (the kart is not raced on V4)
-const cars = (Object.keys(FUEL_LOAD) as VehicleModelId[]).filter((v) => v !== "ka100");
+// (a car on hold is not raced on V4: the kart, and those without a calibration)
+const cars = (Object.keys(FUEL_LOAD) as VehicleModelId[]).filter((v) => !CARS_ON_HOLD.has(v));
 // Le Mans 1982, the longest lap here
 const LONG_M = 13_626;
 
