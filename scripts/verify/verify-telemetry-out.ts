@@ -3,10 +3,12 @@
  *   npx tsx scripts/verify/verify-telemetry-out.ts
  */
 import assert from 'node:assert/strict';
+import { Euler, Quaternion, Vector3 } from 'three';
 import type { CarTelemetry } from '../../src/types/f1';
 import {
   buildNeutralTelemetryPacket,
   buildTelemetryPacket,
+  chassisAngles,
   TelemetryOutScheduler,
   type TelemetryOutPacket,
 } from '../../src/lib/input/telemetry-out';
@@ -120,6 +122,24 @@ const expected: TelemetryOutPacket = {
 };
 
 console.log('Packet mapping');
+check('pitch and roll from the car on the road: + nose up, + right side down, whichever way it heads', () => {
+  const q = new Quaternion();
+  const at = (yaw: number, pitchUp: number, rollRight: number) => {
+    // (forward is +Z, up +Y, right -X: a positive turn about X takes the nose down, about Z the right side down)
+    q.setFromEuler(new Euler(-pitchUp, yaw, rollRight, 'YXZ'));
+    return chassisAngles(q, { pitchRad: 0, rollRad: 0 });
+  };
+  for (const yaw of [0, 1.2, Math.PI, -2.5]) {
+    for (const [pitch, roll] of [[0, 0], [0.05, 0], [-0.08, 0], [0, 0.04], [0.06, -0.09]] as const) {
+      const a = at(yaw, pitch, roll);
+      near(a.pitchRad, pitch);
+      near(a.rollRad, roll);
+    }
+  }
+  // By the axes themselves: the nose above the tail, the right side below the left
+  q.setFromEuler(new Euler(-0.05, 0.7, 0.03, 'YXZ'));
+  assert.ok(new Vector3(0, 0, 1).applyQuaternion(q).y > 0 && new Vector3(-1, 0, 0).applyQuaternion(q).y < 0);
+});
 check('every field maps from CarTelemetry with its unit and rounding', () => {
   assert.deepEqual(onWire(buildTelemetryPacket(full, extra)), expected);
 });

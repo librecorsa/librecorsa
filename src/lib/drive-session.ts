@@ -200,7 +200,7 @@ import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4PitLane } from "@/lib/v4-pit-lane";
 import { V4GridHold } from "@/lib/sim/v4-grid-hold";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
-import { buildNeutralTelemetryPacket, buildTelemetryPacket, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
+import { buildNeutralTelemetryPacket, buildTelemetryPacket, chassisAngles, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
 import { telemetryCarFigures } from "@/lib/input/telemetry-car";
 import { clearTouchInputs, touchInput } from "@/lib/input/touch-input";
 import { autoBrakeDemand, autoThrottleHeld } from "@/lib/input/touch-drive-assist";
@@ -5691,6 +5691,7 @@ export class DriveSession {
     let frameSimMs = 0;
     let lastHudSyncMs = 0;
     const telemetryOutScheduler = new TelemetryOutScheduler(TELEMETRY_OUT_HZ);
+    const telemetryAngles = { pitchRad: 0, rollRad: 0 };
     /** The last live telemetry packet sent: the rest packet on leaving the track is built from it */
     let lastTelemetryOutPacket: TelemetryOutPacket | null = null;
     // Instant / full-race replay: session clock while driving, live pose saved while replaying, and camera target adapter
@@ -9877,14 +9878,15 @@ export class DriveSession {
       if (telAction === "live") {
         // V4's car while it is the one drawn: its telemetry, and its yaw rate (+ right, as the TS car's: the sim's is + left)
         const outPose = v4CarTel ? v4Play?.pose : null;
+        const outAngles = chassisAngles(drivenQuat(), telemetryAngles);
         lastTelemetryOutPacket = buildTelemetryPacket(v4CarTel ?? physics.telemetry, {
           car: vehicleNow,
           track: trackId,
           maxRpm: vehicleModelSpec(vehicleNow).telemetryMaxRpm,
           ...telemetryCarFigures(vehicleNow, carById(carIdNow).simProfile),
           yawRateRadS: outPose && Number.isFinite(outPose.yawRate) ? -outPose.yawRate : physics.yawRateRadS,
-          pitchRad: physics.pitchRad,
-          rollRad: physics.rollRad,
+          pitchRad: outAngles.pitchRad,
+          rollRad: outAngles.rollRad,
           nowMs,
         });
         wheelFfb.sendTelemetry(settingsNow.wheel.telemetryPort, lastTelemetryOutPacket);
