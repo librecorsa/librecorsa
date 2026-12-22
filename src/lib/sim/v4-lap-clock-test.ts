@@ -2,6 +2,7 @@
  * V4LapClock (node --expose-gc --import tsx src/lib/sim/v4-lap-clock-test.ts): a car driven round a 3,000 m lap at a
  * steady speed, read once a frame (1/60 s), against the times worked out by hand; and a reading allocates nothing
  */
+import { readFileSync } from "node:fs";
 import { LapRecorder } from "./lap-recorder";
 import { V4LapClock, sectorStartsOf } from "./v4-lap-clock";
 
@@ -387,6 +388,42 @@ else {
   check("12. none ends as a fast lap", fast === 0, `${fast} ${first}`);
   check("12. none is the best lap", badBest === 0, `${badBest}`);
   check("12. the whole lap after it counts again", noNext === 0, `${noNext} ${first}`);
+}
+
+// 13. A race's start: practice's last lap, best and sectors go (they stood in the race's first lap), and its own come
+{
+  const c = new V4LapClock(track);
+  let t = drive(c, 0, 2900, 60, 110);
+  const practice = c.lastLapTimeMs !== null && c.bestLapTimeMs !== null && c.bestSectorTimesMs[0] !== null;
+  c.restart();
+  const kept = c.bestLapTimeMs !== null;
+  c.startAfresh();
+  check("13. practice's laps were there, and a restart keeps them", practice && kept);
+  check("13. the race starts with none", c.lastLapTimeMs === null && c.bestLapTimeMs === null && c.outLap && c.lastLapValid && c.sectorTimesMs.every((x) => x === 0) && c.bestSectorTimesMs.every((x) => x === null));
+  t = drive(c, t + 1, 2900, 50, 3);
+  check("13. nothing of practice in its first lap", c.lastLapTimeMs === null && c.bestLapTimeMs === null && !c.outLap);
+  drive(c, t + FRAME, (2900 + 50 * (3 + FRAME)) % L, 50, 60);
+  check("13. its first lap timed is LAST and BEST", near(c.lastLapTimeMs, 60_000, 1e-6) && c.bestLapTimeMs === c.lastLapTimeMs, `${c.lastLapTimeMs} ${c.bestLapTimeMs}`);
+}
+
+{
+  const session = readFileSync(new URL("../drive-session.ts", import.meta.url), "utf8");
+  check("13. the session clears it where a race's delta reference goes", /if \(raceNow\(\)\.kind !== "practice"\) \{\s*lapDelta\.reset\(\);[^}]*v4Lap\?\.startAfresh\(physics\.telemetry\.outLap === false\);/.test(session));
+  check("13. ... and for another car", /lapDelta\.reset\(\);[^;]*v4Lap\?\.startAfresh\(\);/.test(session));
+}
+
+// 14. ... from a grid ahead of the line: its first crossing ends lap 1, timed, not a best; the next lap counts
+{
+  const c = new V4LapClock(track);
+  const count = c.lapCount;
+  c.startAfresh(true);
+  const t = drive(c, 5, 150, 60, 50);
+  check("14. lap 1 ends at the first crossing, timed from the grid", c.lapCount === count + 1 && near(c.lastLapTimeMs, (2850 / 60) * 1000, 1e-6), `${c.lapCount} ${c.lastLapTimeMs}`);
+  check("14. it is shorter than a lap: no best, nor its first sector", !c.lastLapValid && c.bestLapTimeMs === null && c.bestSectorTimesMs[0] === null && c.bestSectorTimesMs[1] !== null);
+  drive(c, t + FRAME, (150 + 60 * (50 + FRAME)) % L, 60, 50);
+  check("14. the next is a lap like any other", c.lastLapValid && near(c.lastLapTimeMs, 50_000, 1e-6) && c.bestLapTimeMs === c.lastLapTimeMs, `${c.lastLapTimeMs}`);
+  c.restart();
+  check("14. put back on the road: an out lap again", c.outLap);
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 lap clock checks passed.`);

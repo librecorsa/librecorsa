@@ -158,10 +158,34 @@ export class V4LapClock implements V4LapTimes {
     this.runActive = false;
     this.atRestOnLine = false;
     this.lapInvalid = false;
+    this.shortFirstLap = false;
     this.currentLapTimeMs = 0;
     this.rewindT = NaN;
     this.cut.reset();
   }
+
+  /**
+   * The car starts something of its own: a race, or it is another car. The last and best laps and the sectors of what
+   * came before go, as the TS car's do (simulator-car.ts `clearLapTimes`). `aheadOfLine`: a race from a grid painted
+   * ahead of the line (Istanbul Park), whose first crossing ends lap 1: timed, shorter than a lap and never a best
+   */
+  startAfresh(aheadOfLine = false): void {
+    this.restart();
+    this.markCount = 0;
+    this.lastLapTimeMs = null;
+    this.lastLapValid = true;
+    this.bestLapTimeMs = null;
+    for (let i = 0; i < 3; i++) {
+      this.sectorTimesMs[i] = 0;
+      this.bestSectorTimesMs[i] = null;
+    }
+    if (aheadOfLine && !this.pointToPoint) {
+      this.outLap = false;
+      this.shortFirstLap = true;
+    }
+  }
+  /** The lap under way began on a grid ahead of the line (`startAfresh`) */
+  private shortFirstLap = false;
 
   /**
    * A flashback by `agoS` (s): from the next reading on, the lap count, the lap's time and its sectors go on from what
@@ -281,7 +305,8 @@ export class V4LapClock implements V4LapTimes {
       this.sector = this.sectorAt(trackS);
       // (the out lap's time runs from here, as the TS car's from its start: it drops at the line, where the lap
       // recorder starts the lap's recording)
-      if (this.outLap || (this.pointToPoint && !this.runActive)) this.lapStartT = simTimeS;
+      if (this.outLap || this.shortFirstLap || (this.pointToPoint && !this.runActive)) this.lapStartT = simTimeS;
+      if (this.shortFirstLap) this.sectorStartT = simTimeS;
       this.mark(false);
       return;
     }
@@ -424,6 +449,8 @@ export class V4LapClock implements V4LapTimes {
     if (this.outLap || !(ms > this.minSectorMs)) return;
     this.sectorTimesMs[sector - 1] = ms;
     const best = this.bestSectorTimesMs[sector - 1];
+    // (the first sector from a grid ahead of the line is a short one: no best)
+    if (sector === 1 && this.shortFirstLap) return;
     if (!this.lapInvalid && (best === null || ms < best)) this.bestSectorTimesMs[sector - 1] = ms;
   }
 
@@ -433,7 +460,8 @@ export class V4LapClock implements V4LapTimes {
     if (this.cut.settle()) this.lapInvalid = true;
     this.endSector(3);
     const ms = (t - this.lapStartT) * 1000;
-    const valid = !this.lapInvalid;
+    const valid = !this.lapInvalid && !this.shortFirstLap;
+    this.shortFirstLap = false;
     if (ms > this.minLapMsNow) {
       this.lastLapTimeMs = ms;
       if (valid && (this.bestLapTimeMs === null || ms < this.bestLapTimeMs)) this.bestLapTimeMs = ms;
