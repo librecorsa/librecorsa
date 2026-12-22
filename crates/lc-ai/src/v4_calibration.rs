@@ -10,10 +10,22 @@
 //!
 //! | Car | Compound | Rate (/s) | Onset (°C) | Aged loss |
 //! |---|---|---|---|---|
-//! | lc26 | F1 hard | 1.9e8 | 105 | 0.03 |
+//! | lc26 | F1 hard; medium and soft [analogue: the hard's law] | 1.9e8 | 105 | 0.03 |
 //! | lc25 | F1 hard, F1 medium | 1.9e8 | 105 | 0.03 |
 //! | amg-gt3 | GT3 medium | default | default | 0.04 |
 //! | lc-lmdh | prototype medium | default | default | 0.015 |
+//!
+//! No stint identifies the LC26's medium and soft, so each runs whichever of the default and the hard's law is closer to
+//! the public timing of the 2026 season's dry races (OpenF1, https://openf1.org: 247 soft and 414 medium stints, their
+//! laps corrected for the fuel burnt): s/lap at a 66 s lap over stints of 8–12, 13–16 and 17–22 laps, and the distance
+//! from the real ones weighed by their number:
+//!
+//! | Compound | Real | Default law | Hard's law |
+//! |---|---|---|---|
+//! | medium | 0.05, 0.05, 0.04 | 0.05, 0.12, 0.12 (0.05 off) | −0.04, 0.01, 0.04 (0.04 off) |
+//! | soft | 0.06, 0.04, 0.04 | 0.03, 0.12, 0.13 (0.06 off) | −0.02, 0.01, 0.03 (0.05 off) |
+//!
+//! The same test leaves the default on the 2026 car's compounds, whose tyres run 5 °C cooler, and on the LC25's soft.
 //!
 //! **Fuel** ([`fuel_flow`]), in place of the profile's flow. Two cars measured on IMSA stints (real burn a lap: GT3s
 //! 2.4–2.6 kg, LMP2s 2.1–2.35 kg) burn at a full-throttle flow:
@@ -522,7 +534,8 @@ fn f1_hard() -> CureParams {
 #[must_use]
 pub fn cure_laws(car_id: &str) -> Vec<(PhysicsTyreCompound, CureParams)> {
     match physics_model(car_id) {
-        "lc26" => vec![(PhysicsTyreCompound::F1Hard, f1_hard())],
+        // The medium and the soft: the hard's law as an analogue (the module's **Curing**)
+        "lc26" => [PhysicsTyreCompound::F1Hard, PhysicsTyreCompound::F1Medium, PhysicsTyreCompound::F1Soft].map(|c| (c, f1_hard())).to_vec(),
         // The medium's own fit is not identified (a stint in traffic); the hard's law matches it
         "lc25" => vec![(PhysicsTyreCompound::F1Hard, f1_hard()), (PhysicsTyreCompound::F1Medium, f1_hard())],
         "amg-gt3" => vec![(PhysicsTyreCompound::Gt3Medium, CureParams { aged_loss: 0.04, ..CureParams::default() })],

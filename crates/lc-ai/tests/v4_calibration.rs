@@ -37,8 +37,8 @@ fn the_built_in_cars_cure_by_their_measured_law_on_v4() {
 
     let mut w = SimWorld::on_flat_ground();
     assert_eq!(cure_of(&mut w, VEHICLE_CODE_LC26, "hard"), [hard, hard]);
-    assert_eq!(cure_of(&mut w, VEHICLE_CODE_LC26, "medium"), [d, d], "lc26 medium: no block");
-    assert_eq!(cure_of(&mut w, VEHICLE_CODE_LC26, "soft"), [d, d]);
+    assert_eq!(cure_of(&mut w, VEHICLE_CODE_LC26, "medium"), [hard, hard], "lc26 medium: the hard's law as an analogue");
+    assert_eq!(cure_of(&mut w, VEHICLE_CODE_LC26, "soft"), [hard, hard], "lc26 soft: the same");
     assert_eq!(cure_of(&mut w, VEHICLE_CODE_AMG_GT3, "medium"), [gt3, gt3]);
     assert_eq!(cure_of(&mut w, VEHICLE_CODE_AMG_GT3, "hard"), [d, d]);
 
