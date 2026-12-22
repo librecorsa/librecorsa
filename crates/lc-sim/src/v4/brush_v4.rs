@@ -162,6 +162,38 @@ fn combined_theta(tx: f64, ty: f64, exponent: f64) -> f64 {
     if exponent == 2.0 { det64::sqrt(tx * tx + ty * ty) } else { js::pow(js::pow(tx.abs(), exponent) + js::pow(ty.abs(), exponent), 1.0 / exponent) }
 }
 
+/// The lagged slips `(κ, tan α)` of a tyre rolling at walking pace, held to what its tread can store.
+///
+/// That slowly the lag does not relax toward a slip, it adds the patch's slide up as a deflection (`σ ds/dt = v_slip −
+/// |vx| s`, vehicle/substep.rs). A tread stores no more of one than it holds where the whole patch starts to slide,
+/// `θ = 1`; past it the rubber slides over the road and the deflection stays. Without that bound a locked wheel came to
+/// rest with its slip of −1 still wound up, ten times the tread's own deflection at the peak, and pushed the stopped car
+/// back the way it came until it had unwound.
+///
+/// `slide_ms` is the patch's sliding speed. The bound holds in full up to half of `free_ms` and opens to none at it, so
+/// a slide or a wheelspin faster than that keeps its slip, and a locked wheel's force carries on unbroken as the car
+/// slows through `free_ms`, where the relaxing lag hands over to this one.
+#[must_use]
+pub fn stored_slip(p: &BrushV4Params, exponent: f64, kappa: f64, tan_alpha: f64, slide_ms: f64, free_ms: f64) -> (f64, f64) {
+    let open = (2.0 * slide_ms / free_ms - 1.0).max(0.0);
+    if open >= 1.0 {
+        return (kappa, tan_alpha);
+    }
+    let rolling = (1.0 + kappa).max(MIN_ROLLING_SHARE);
+    let (sx, sy) = (kappa / rolling, tan_alpha / rolling);
+    let tan_peak = p.tan_peak.max(1e-4);
+    let theta = combined_theta(sx * p.long_stiffness_mult.max(1e-3) / tan_peak, sy / tan_peak, exponent);
+    let most = 1.0 / (1.0 - open);
+    // (`<=` alone would let a NaN through to the division)
+    if theta.is_nan() || theta <= most {
+        return (kappa, tan_alpha);
+    }
+    // Back along the same direction of theoretical slip: κ = σx / (1 − σx), tan α = σy (1 + κ)
+    let q = most / theta;
+    let k = q * sx / (1.0 - q * sx);
+    (k, q * sy * (1.0 + k))
+}
+
 /// The brush's forces at `inp` on its own sliding-speed level (`p.slide_level`). Writes `out`.
 pub fn brush_v4(p: &BrushV4Params, inp: &BrushV4Input, out: &mut BrushV4Output) {
     brush_v4_curve(p, None, inp, out);
@@ -367,6 +399,29 @@ mod tests {
                 assert!((o.fx - fx3).abs() < 1e-9 * 4000.0, "κ {kappa} tan α {ta}: fx {} vs {fx3}", o.fx);
                 assert!((o.fy - fy3).abs() < 1e-9 * 4000.0, "κ {kappa} tan α {ta}: fy {} vs {fy3}", o.fy);
             }
+        }
+    }
+
+    #[test]
+    fn a_tread_at_walking_pace_stores_no_more_than_it_holds() {
+        let p = params();
+        let theta = |k: f64, t: f64, e: f64| {
+            let r = (1.0 + k).max(MIN_ROLLING_SHARE);
+            combined_theta(k / r * p.long_stiffness_mult / p.tan_peak, t / r / p.tan_peak, e)
+        };
+        for e in [2.0, 2.2, 3.0] {
+            for (k, t) in [(-1.0, 0.0), (-1.0, 0.7), (-0.4, -2.0), (4.0, 0.1), (0.0, 5.0), (-3.0, 0.2)] {
+                // Creeping: wound up to where the whole patch slides and no further, along the slip it had
+                let (ks, ts) = stored_slip(&p, e, k, t, 0.1, 1.0);
+                assert!((theta(ks, ts, e) - 1.0).abs() < 1e-9, "κ {k} tan α {t}: θ {}", theta(ks, ts, e));
+                assert!(ks * k >= 0.0 && ts * t >= 0.0 && (ts * k - t * ks).abs() < 1e-9, "κ {k} tan α {t}: turned to {ks}, {ts}");
+                // Sliding fast: as it was; and between the two the bound opens without a step
+                assert_eq!(stored_slip(&p, e, k, t, 1.0, 1.0), (k, t));
+                assert_eq!(stored_slip(&p, e, k, t, 1.0 - 1e-6, 1.0), (k, t));
+                assert!((theta(stored_slip(&p, e, k, t, 0.75, 1.0).0, stored_slip(&p, e, k, t, 0.75, 1.0).1, e) - 2.0).abs() < 1e-9);
+            }
+            // Under the peak nothing is touched, however slow
+            assert_eq!(stored_slip(&p, e, -0.05, 0.04, 0.0, 1.0), (-0.05, 0.04));
         }
     }
 

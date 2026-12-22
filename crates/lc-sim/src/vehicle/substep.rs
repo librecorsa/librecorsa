@@ -35,7 +35,7 @@ use crate::tyre_aux::tyre_centrifugal_growth_m;
 use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
 use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
-use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign};
+use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign, stored_slip};
 use crate::v4::suspension_v4::{
     BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, WishboneAxleV4, corner_damper, damper_knee_scale,
     heave_inertance_kg, step_hub_axle,
@@ -871,6 +871,15 @@ impl VehiclePhysics {
                         slide_level: if model.use_slip_falloff { model.falloff_level } else { 1.0 },
                         strip_rate_n_m: w.vertical_rate / 3.0,
                     };
+                    if abs_vx < V4_MIN_RELAX_SPEED_MS {
+                        // At walking pace the lag is a deflection the tread stores: no more than it can hold
+                        let (k, t) = stored_slip(&bp, bt.exponent, w.slip_ratio, w.tan_slip_angle, js::hypot(vsx, vy), V4_MIN_RELAX_SPEED_MS);
+                        self.v4.slip_lag.slip_long[i] = k;
+                        self.v4.slip_lag.slip_lat[i] = t;
+                        w.slip_ratio = k;
+                        w.tan_slip_angle = t;
+                        w.slip_angle_rad = det64::atan(t);
+                    }
                     let bi = BrushV4Input {
                         fz: fz * grip_load,
                         mu_x,
