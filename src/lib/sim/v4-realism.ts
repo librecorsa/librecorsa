@@ -112,18 +112,29 @@ export interface DeviceGridCapEnv {
   crossOriginIsolated?: boolean;
 }
 
-/** Total cars (including player) a device allows before the worker reports its own `gridCap` */
+/**
+ * Total cars (including player) a device allows before the worker reports its own `gridCap`. From V4's measured cost on
+ * 22 Dec 2026: the player's car and each AI car are about 7 % and 4 % of a fast laptop core on the single-thread build;
+ * the threaded build carries a field 2 to 2.5 times cheaper. A phone's core is slower and throttles when hot.
+ * `crossOriginIsolated` says whether the threaded build runs here.
+ *
+ * `cores` is no sign of a weak phone: WebKit reports 4 for every iPhone (any machine under 8 cores). `deviceMemoryGb` is
+ * Chromium's only.
+ */
 export function estimateDeviceGridCap(env: DeviceGridCapEnv): number {
-  const lowRam =
-    typeof env.deviceMemoryGb === "number" &&
-    Number.isFinite(env.deviceMemoryGb) &&
-    env.deviceMemoryGb > 0 &&
-    env.deviceMemoryGb < 4;
-  if (env.mobileClass) return lowRam ? 5 : 10;
-  if (lowRam) return 10;
-  if (env.crossOriginIsolated === true) return 20;
+  const mem =
+    typeof env.deviceMemoryGb === "number" && Number.isFinite(env.deviceMemoryGb) && env.deviceMemoryGb > 0
+      ? env.deviceMemoryGb
+      : undefined;
   const cores = typeof env.cores === "number" && Number.isFinite(env.cores) && env.cores > 0 ? env.cores : undefined;
-  return (cores ?? 4) >= 6 ? 20 : 12;
+  const threaded = env.crossOriginIsolated === true;
+  if (env.mobileClass) {
+    // A phone of 4 GB or less
+    if (mem !== undefined && mem <= 4) return threaded ? 5 : 4;
+    return threaded ? 10 : 6;
+  }
+  if ((mem !== undefined && mem < 4) || (cores !== undefined && cores <= 2)) return threaded ? 10 : 8;
+  return threaded ? 20 : 12;
 }
 
 /** Reads `DeviceGridCapEnv` from the current runtime (`globalThis` / `navigator`) */

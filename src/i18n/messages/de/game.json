@@ -1169,6 +1169,8 @@
     "racingLineHeld": "Der Host hat die Ideallinie für diesen Raum festgelegt",
     "webgpuFallback": "Ultra konnte WebGPU hier nicht starten, daher ist vorerst Hoch aktiv",
     "webgpuFirefox": "Ultras WebGPU läuft in Firefox noch nicht, daher ist Hoch aktiv",
+    "slowDevice": "Dieses Gerät kommt mit so vielen Autos nicht mit. Niedrigere Grafik kann helfen.",
+    "slowDeviceCustom": "Dieses Gerät kommt mit so vielen Autos nicht mit. Fahre mit weniger Autos.",
     "preparingLights": "Die Beleuchtung wird für die neuen Bedingungen vorbereitet …",
     "preparingCar": "Das Auto wird vorbereitet…",
     "preparingGraphics": "Die neue Grafik wird vorbereitet…",

@@ -1169,6 +1169,8 @@
     "racingLineHeld": "房主已为本房间设定赛车线",
     "webgpuFallback": "极致无法在此启动 WebGPU，暂时改用高画质",
     "webgpuFirefox": "极致的 WebGPU 暂不支持 Firefox，因此改用高画质",
+    "slowDevice": "此设备无法应付这么多车辆。降低画质可能有帮助。",
+    "slowDeviceCustom": "此设备无法应付这么多车辆。请减少参赛车辆。",
     "preparingLights": "正在为新的天气条件准备灯光…",
     "preparingCar": "正在准备赛车…",
     "preparingGraphics": "正在准备新的画面设置…",
