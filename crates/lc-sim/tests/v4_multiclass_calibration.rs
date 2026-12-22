@@ -386,8 +386,9 @@ fn v4_multiclass_real_world_envelopes() {
     for id in ["amg-gt3", "bmw-m6-gt3"] {
         let Some((cfg, src)) = load(id) else { continue };
         println!("GT3 ({id}, {src}; factory TC 3, ABS 3)");
-        let warm = peak_lat_g(&cfg, 120.0, None, Some(77.0), 4.0, 0.25);
-        let cold = peak_lat_g(&cfg, 120.0, None, Some(25.0), 4.0, 0.25);
+        // Ramped over 8 s and held for 1 s: a quarter-second of a 4 s ramp peaks 2 to 3 % over what the tyres hold
+        let warm = peak_lat_g(&cfg, 120.0, None, Some(77.0), 8.0, 1.0);
+        let cold = peak_lat_g(&cfg, 120.0, None, Some(25.0), 8.0, 1.0);
         println!("    peak lateral g at 120 km/h, tyres held at 77 °C {warm:.3}, at 25 °C {cold:.3} ({:+.1} %)", 100.0 * (cold / warm - 1.0));
         // What the compound's own thermal curve allows between 25 °C and 77 °C
         let data_drop = 1.0 - thermal_grip(&cfg, 25.0) / thermal_grip(&cfg, 77.0);
