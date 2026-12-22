@@ -39,7 +39,7 @@ const recorder = (driverName: string) =>
   new LapRecorder({ trackLengthM: track.totalLengthM, turns: [], trackId: TRACK, vehicle: 'lc26', driverName, driverCode: 'TST' });
 const drawn = recorder('Drawn Pose');
 const ticked = recorder('Telemetry Pose');
-const conditions = { assists: 'pro', compound: 'medium', surface: 'dry', realism: 'full', physicsVersion: lapPhysicsVersion('lc26', TRACK), autopilot: false } as const;
+const conditions = { assists: 'pro', compound: 'medium', surface: 'dry', realism: 'full', physicsVersion: lapPhysicsVersion('lc26', TRACK), sim: 'v4', simRev: 1, autopilot: false } as const;
 
 // A seeded spread of render leads, the worst the proxy allows (±50 ms)
 let seed = 12345;

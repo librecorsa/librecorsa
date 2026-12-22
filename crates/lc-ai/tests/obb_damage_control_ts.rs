@@ -305,6 +305,7 @@ fn ai_control_matches_the_ts() {
         steer: v[6],
         throttle: v[7],
         brake: v[8],
+        v4: false,
     };
     for (n, (tag, v)) in records().into_iter().enumerate() {
         match tag.as_str() {

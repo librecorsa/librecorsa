@@ -11,6 +11,7 @@
  *
  * No DOM; three.js only through the TS car.
  */
+import type { AiErsIntent } from "./ai-racecraft";
 import type { RaceFuelLoad } from "./race-fuel";
 import type * as THREE from "three";
 import type { BuiltTrackData } from "@/lib/track-data";
@@ -19,6 +20,7 @@ import { type CarSimProfile, F12026CarSim } from "./f12026-car/F12026CarSim";
 import type { SimulatorCar } from "./simulator-car";
 import type { FollowedPose } from "./f12026-car/VehiclePhysics";
 import { v4CapToSend, v4PlanBrakingMs2 } from "./v4-cap-limits";
+import { isRainCompound } from "./wet-tyres";
 
 /** What `restorePose` takes (simulator-car.ts) */
 type RestoredPose = Parameters<NonNullable<SimulatorCar["restorePose"]>>[0];
@@ -59,6 +61,12 @@ export interface V4FieldPort {
   readonly tyreR0?: readonly (ArrayLike<number> | null)[];
   /** Tread gone of each grid place's tyres at V4's newest field frame (FL FR RL RR, 0..255; absent: none) */
   readonly carTyreWear?: Uint8Array;
+  /** What the session has told `car` goes to V4's car of grid place `slot`, where it changed */
+  tellSession?(slot: number, car: V4FieldCar): void;
+  /** How full each grid place's battery is on V4 (a share of its store; −1: none, or not known) */
+  readonly battery?: Float32Array;
+  /** What the field's racecraft asks of the battery of grid place `slot`'s car, for its V4 driver */
+  setErsIntent?(slot: number, intent: AiErsIntent | null): void;
   /** Grid place `slot`'s race fuel for V4 (kg, burnt as it drives), sent once its car is there; `burns` false: out again */
   setCarFuel?(slot: number, kg: number, burns: boolean): void;
 }
@@ -88,6 +96,13 @@ export class V4FieldCar extends F12026CarSim {
     private readonly port: V4FieldPort
   ) {
     super(track, root, profile, { aiLite: true });
+    this.toStartCompound();
+  }
+
+  /** Slicks: the compound V4 starts the car on, which is the player's own start (`v4StartCompoundSlot`) */
+  private toStartCompound(): void {
+    const start = this.v4StartCompound;
+    if (!isRainCompound(this.tireCompound) && this.tireCompound !== start) this.tireCompound = start;
   }
 
   /** The TS car of `base`'s profile and colliders, placed in V4 at grid place `slot` */
@@ -124,6 +139,8 @@ export class V4FieldCar extends F12026CarSim {
     this.capSentMs = v4CapToSend(cap, v, this.capSentMs, dtSeconds, cap < v ? this.planBrakingMs2(v) : null);
     port.capMs[this.slot] = this.capSentMs;
     port.biasM[this.slot] = this.aiLineBiasM;
+    port.tellSession?.(this.slot, this);
+    if (this.config.ers.ERS_MAX_DEPLOY > 0) port.setErsIntent?.(this.slot, this.aiErsIntent);
     const p = port.pose(this.slot);
     if (p === null || !p.valid) {
       if (Number.isFinite(dtSeconds) && dtSeconds > 0) this.drawnLeadS = Math.min(this.drawnLeadS + dtSeconds, DRAWN_LEAD_MAX_S);
@@ -132,6 +149,9 @@ export class V4FieldCar extends F12026CarSim {
     this.followExternalPose(p, dtSeconds);
     this.drawnLeadS = Math.max(0, port.leadS);
     this.poseYawRate = Number.isFinite(p.yawRate) ? p.yawRate : 0;
+    // Its own store, not the TS car's, which V4 never empties: what the racecraft asks of it goes by how full it is
+    const store = port.battery?.[this.slot] ?? -1;
+    if (store >= 0) this.telemetry.ersBatteryPercent = 100 * store;
     // In V4's pit lane: where along it is V4's to say (not yet in the frame), so only that it is
     this.telemetry.pitLane = (p.flags & POSE_IN_PIT) !== 0 ? this.inPitLane : null;
     return this.telemetry;
@@ -144,6 +164,8 @@ export class V4FieldCar extends F12026CarSim {
 
   override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {
     super.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
+    // A race run again starts on the start's tyres, not on its last stop's
+    if (raceStart) this.toStartCompound();
     this.capSentMs = Infinity;
     this.drawnLeadS = 0;
     // (not from the TS car's own constructor, which places it before this car has its port)

@@ -1,17 +1,18 @@
 /**
- * Laps driven on the V4 physics stay off the online boards (npx tsx src/lib/net/v4-lap-guard-test.ts):
+ * A V4 lap is a whole lap and goes to the boards; the same lap without the mark does not
+ * (npx tsx src/lib/net/v4-lap-guard-test.ts):
  *
  *  1. A lap timed by V4's lap clock (v4-lap-clock.ts) and recorded as the page records it (LapRecorder, conditions
  *     `sim: "v4"`) is a whole lap: its time, three sectors, valid, its samples
- *  2. The mark is kept: `lapConditionsNow`, `parseLapConditions`, `validateLapRecording`; its board class and saved key
- *     are V4's own (`-v4`), so its best and ghost stay apart from the game's own physics'
- *  3. `lapGoesOnBoards` says no to it (and yes to the same lap without the mark)
- *  4. `submitLap` and `postLap`, the only ways a lap goes up, turn it down with V4_LAP before asking the network
+ *  2. The mark and the revision are kept: `lapConditionsNow`, `parseLapConditions`, `validateLapRecording`; its board
+ *     class is its revision's own, so its best, ghost and account copy are kept like any lap's
+ *  3. `lapGoesOnBoards` says yes to it (and no to the same lap without the mark)
+ *  4. `submitLap` and `postLap`, the only ways a lap goes up, turn the unmarked one down before asking the network
  *     anything (fetch is never called) and keep no miss for it
  */
 import { LapRecorder, validateLapRecording } from "@/lib/sim/lap-recorder";
 import { V4LapClock } from "@/lib/sim/v4-lap-clock";
-import { isV4BoardClass, isV4GhostKey, lapBoardClass, lapConditionsNow, lapGoesOnBoards, parseLapConditions, type LapRecording } from "@/lib/sim/lap-types";
+import { lapBoardClass, lapConditionsNow, lapGoesOnBoards, parseLapConditions, type LapRecording } from "@/lib/sim/lap-types";
 import type { CarTelemetry } from "@/types/f1";
 
 let failures = 0;
@@ -54,7 +55,7 @@ async function main(): Promise<void> {
   const recorder = new LapRecorder({ trackLengthM: L, turns: [], trackId: "rwanda_official", vehicle: "amg-gt3", driverName: "Test", driverCode: "TST" });
   const tel = { speedKmh: 180, throttle: 1, brake: 0, steering: 0, gear: 5, offTrack: false, runId: 0 } as unknown as CarTelemetry;
   const conditions = {
-    ...lapConditionsNow({ assists: "pro", compound: "soft", lineWaterMm: 0, realism: "full", vehicle: "amg-gt3", trackId: "rwanda_official", sim: "v4" }),
+    ...lapConditionsNow({ assists: "pro", compound: "soft", lineWaterMm: 0, realism: "full", vehicle: "amg-gt3", trackId: "rwanda_official", sim: "v4", simRev: 7 }),
     autopilot: false,
   } as Parameters<LapRecorder["update"]>[0]["conditions"];
   const laps: LapRecording[] = [];
@@ -92,22 +93,23 @@ async function main(): Promise<void> {
   check("2. parseLapConditions keeps it, and nothing else reads as V4", parseLapConditions({ ...lap!.conditions })?.sim === "v4" && parseLapConditions({ ...lap!.conditions, sim: "v5" })?.sim === undefined);
   const checked = validateLapRecording(JSON.parse(JSON.stringify(lap)));
   check("2. validateLapRecording keeps it (a saved or exported lap read back)", checked?.conditions?.sim === "v4");
+  check("2. the revision is kept too, and only on a V4 lap", checked?.conditions?.simRev === 7 && parseLapConditions({ ...lap!.conditions, sim: undefined })?.simRev === undefined && parseLapConditions({ ...lap!.conditions, simRev: -1 })?.simRev === undefined);
   const board = lapBoardClass(lap!.conditions!);
-  const { sim: _sim, ...own } = lap!.conditions!;
-  check("2. its board class is V4's own", board.endsWith("-v4") && isV4BoardClass(board) && !isV4BoardClass(lapBoardClass(own)), board);
-  check("2. its saved key reads as V4's", isV4GhostKey(`rwanda_official|amg-gt3|${board}`) && isV4GhostKey(`rwanda_official|amg-gt3|${board}|mod:car`) && !isV4GhostKey(`rwanda_official|amg-gt3|${lapBoardClass(own)}`) && !isV4GhostKey("rwanda_official|amg-gt3"));
+  const { sim: _sim, simRev: _rev, ...unmarked } = lap!.conditions!;
+  check("2. its board class is its revision's own", board === `p${lap!.conditions!.physicsVersion}-pro-full-dry` && board === lapBoardClass(unmarked), board);
 
   // 3. lapGoesOnBoards
-  check("3. lapGoesOnBoards: no to a V4 lap, yes to the same lap without the mark", !lapGoesOnBoards(lap!) && lapGoesOnBoards({ ...lap!, conditions: own }));
+  check("3. lapGoesOnBoards: yes to a V4 lap, no to the same lap without the mark", lapGoesOnBoards(lap!) && !lapGoesOnBoards({ ...lap!, conditions: unmarked }));
 
   // 4. submitLap and postLap
-  const { submitLap, V4_LAP } = await import("./leaderboard");
+  const { submitLap, OLDER_PHYSICS_LAP } = await import("./leaderboard");
   const { postLap } = await import("./board-queue");
   const writesBefore = storeWrites;
-  const sent = await submitLap(lap!);
-  check("4. submitLap turns it down with V4_LAP", sent.ok === false && sent.error === V4_LAP, JSON.stringify(sent));
-  const posted = await postLap(lap!, { name: "Test", code: "TST" }, "auto");
-  check("4. postLap turns it down with V4_LAP", posted.ok === false && posted.error === V4_LAP, JSON.stringify(posted));
+  const old = { ...lap!, conditions: unmarked };
+  const sent = await submitLap(old);
+  check("4. submitLap turns the unmarked lap down", sent.ok === false && sent.error === OLDER_PHYSICS_LAP, JSON.stringify(sent));
+  const posted = await postLap(old, { name: "Test", code: "TST" }, "auto");
+  check("4. postLap turns it down too", posted.ok === false && posted.error === OLDER_PHYSICS_LAP, JSON.stringify(posted));
   check("4. the network never asked, no miss kept", fetches === 0 && storeWrites === writesBefore, `${fetches} fetches, ${storeWrites - writesBefore} writes`);
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 lap guard checks passed.`);

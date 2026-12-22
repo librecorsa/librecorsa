@@ -173,6 +173,7 @@
       "trialLimits": "Vòng này đã vượt giới hạn đường đua",
       "trialWall": "Vòng này đã bị hủy vì chạm rào chắn",
       "wallHit": "Vòng này đã đâm mạnh vào tường nên không được đưa lên bảng xếp hạng trực tuyến",
+      "slowSim": "Trên thiết bị này, vòng chạy diễn ra chậm hơn thời gian thực nên không được đưa lên bảng trực tuyến",
       "trialAutopilot": "Chế độ tự lái đã lái một phần vòng này"
     }
   },

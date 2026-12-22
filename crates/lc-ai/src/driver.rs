@@ -17,9 +17,11 @@ use std::sync::Arc;
 
 use lc_math::det64;
 use lc_sim::PhysicsModel;
+use lc_sim::brake_hydraulics::abs_wheel_slip;
 use lc_sim::vehicle::state::WheelState;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics};
 
+use crate::energy_rules::ErsIntent;
 use crate::js;
 use crate::planner::{DrivePlan, G};
 use crate::spline::{AiTrack, sample_grid};
@@ -35,7 +37,8 @@ pub struct CarProjection {
 /// `AiDriverConfig`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AiDriverConfig {
-    /// Pace: the share of its plan's speeds the driver carries, `0.85..=1.05`.
+    /// Pace: the share of its plan's speeds the driver carries, `0.5..=1.05` (a flag's lift and a wet road's pace reach
+    /// well under a slow driver's).
     pub skill: f64,
     /// How readily it goes for a gap and how close it follows, `0..=1`.
     pub aggression: f64,
@@ -43,11 +46,13 @@ pub struct AiDriverConfig {
     pub line_offset_m: f64,
     /// Pure-pursuit look-ahead (s of travel): `PLAN_LOOK_S_DEFAULT`.
     pub look_s: f64,
+    /// What the page asks of its battery (`None`: its own use of it).
+    pub ers_intent: Option<ErsIntent>,
 }
 
 impl Default for AiDriverConfig {
     fn default() -> Self {
-        Self { skill: 0.97, aggression: 0.5, line_offset_m: 0.0, look_s: PLAN_LOOK_S_DEFAULT }
+        Self { skill: 0.97, aggression: 0.5, line_offset_m: 0.0, look_s: PLAN_LOOK_S_DEFAULT, ers_intent: None }
     }
 }
 
@@ -57,10 +62,11 @@ impl AiDriverConfig {
     pub fn clamped(self) -> Self {
         let finite = |x: f64, d: f64| if x.is_finite() { x } else { d };
         Self {
-            skill: js::clamp(finite(self.skill, 0.97), 0.85, 1.05),
+            skill: js::clamp(finite(self.skill, 0.97), 0.5, 1.05),
             aggression: js::clamp(finite(self.aggression, 0.5), 0.0, 1.0),
             line_offset_m: js::clamp(finite(self.line_offset_m, 0.0), -3.0, 3.0),
             look_s: js::clamp(finite(self.look_s, PLAN_LOOK_S_DEFAULT), 0.1, 0.6),
+            ers_intent: self.ers_intent,
         }
     }
 }
@@ -155,6 +161,8 @@ const AI_ABS_V4_SPEED_GAIN_MIN: f64 = 0.4;
 /// every bit). Read whole, the 0-3 % a field's tyres move through on a start changed every car's pace, and on a 20-car
 /// Istanbul start one car ran into another at 3.4 m/s.
 const TYRE_GRIP_UNFELT: f64 = 0.01;
+/// The share of an axle's load on its outside wheel in a fast turn (this model's own, a GT3's at about 1.5 g).
+const OUTSIDE_LOAD: f64 = 0.75;
 
 /// Extra width (m) a car moving outward will need to arrest its speed away from the line.
 /// The steering rejoin acceleration applies on the road. Fade it out as the wheels straddle
@@ -187,6 +195,17 @@ fn tyre_condition_grip(w: &[WheelState; 4]) -> Option<f64> {
     if g.is_finite() && g > 0.0 { Some(g) } else { None }
 }
 
+/// The share of its grip the worse axle of a damaged V4 car keeps, its worse wheel on the outside of the turn with
+/// [`OUTSIDE_LOAD`] of the axle's load; exactly 1 with nothing damaged. A GT3 with a flat front tyre raced on at full
+/// pace and left RISE by 48 m at Turn 8.
+fn damaged_axle_grip(grip: &[f64; 4]) -> f64 {
+    if *grip == [1.0; 4] {
+        return 1.0;
+    }
+    let axle = |a: f64, b: f64| js::max(a, b) * (1.0 - OUTSIDE_LOAD) + js::min(a, b) * OUTSIDE_LOAD;
+    js::clamp(js::min(axle(grip[0], grip[1]), axle(grip[2], grip[3])), 0.3, 1.0)
+}
+
 /// The AI driver's own ABS: each wheel's brake share this step from its slip, `state` carried step to step (start at
 /// 1). V3's, as the TS driver's: a wheel past [`ABS_LOCK`] of its peak brake slip bleeds at 25/s, else it builds at
 /// 8/s. V4's: a PI on the wheel's slip against [`AI_ABS_V4_TARGET`] of its peak ([`AI_ABS_V4_TARGET_REAR`] at the
@@ -197,7 +216,8 @@ fn tyre_condition_grip(w: &[WheelState; 4]) -> Option<f64> {
 pub fn ai_abs(state: &mut [f64; 4], wheels: &[WheelState; 4], speed: f64, model: PhysicsModel, dt: f64) -> [f64; 4] {
     let mut out = [1.0; 4];
     for (i, wi) in wheels.iter().enumerate() {
-        let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
+        let slip = if model == PhysicsModel::V4 { abs_wheel_slip(wi) } else { -wi.slip_ratio };
+        let lock = if speed > 3.0 { js::max(0.0, slip) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
         if model == PhysicsModel::V4 {
             let lock = if speed > 3.0 && wi.slip_ratio < 0.0 && wi.slip_of_peak.is_finite() { js::max(lock, wi.slip_of_peak) } else { lock };
             let mu = if wi.brake_disc.mu_factor.is_finite() { js::clamp(wi.brake_disc.mu_factor, 0.5, 1.5) } else { 1.0 };
@@ -782,6 +802,8 @@ impl AiDriverState {
             _ => 1.0,
         };
         let tyre_grip = js::min(1.0, tyre_grip_now + TYRE_GRIP_UNFELT);
+        // A flat tyre or a bent corner: at the grip its worse axle has left with that wheel on the outside of the turn
+        let tyre_grip = if v.model == PhysicsModel::V4 { tyre_grip * damaged_axle_grip(&v.damage_grip) } else { tyre_grip };
         let pace = if df_lost > 0.0 && df_lost.is_finite() {
             let aero_share = js::max(0.0, 1.0 - plan.limits.lateral(0.0, G) / plan.limits.lateral(speed, G));
             self.cfg.skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()
@@ -930,7 +952,7 @@ mod tests {
 
     #[test]
     fn config_is_held_to_its_ranges() {
-        let c = AiDriverConfig { skill: 2.0, aggression: -1.0, line_offset_m: f64::NAN, look_s: 0.22 }.clamped();
+        let c = AiDriverConfig { skill: 2.0, aggression: -1.0, line_offset_m: f64::NAN, look_s: 0.22, ers_intent: None }.clamped();
         assert_eq!((c.skill, c.aggression, c.line_offset_m), (1.05, 0.0, 0.0));
     }
 

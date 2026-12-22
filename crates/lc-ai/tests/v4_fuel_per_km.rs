@@ -4,7 +4,8 @@
 //! the car's racing line, and its circuit; the page puts its margin on top.
 //!
 //! - `-- --ignored write` measures the fleet and writes the file: after the g-g-v tables (`v4_ggv_tables`), which the
-//!   AI's pace comes from, and whenever a check here is red.
+//!   AI's pace comes from, and whenever a check here is red. `LC_FUEL_CARS=a,b` measures these cars only and keeps
+//!   every other car's row as it is.
 //! - Every fleet car has a row measured on the car it is now: its key ([`key_of`]) changes with all that
 //!   [`measured_on`] covers (config, V4 calibration, tyres, V4's revision), its fuel flow and its g-g-v table.
 //! - The AMG GT3's row is measured again every run, on its own circuit.
@@ -32,7 +33,7 @@ const CODE: u32 = 60;
 const CIRCUITS: [&str; 3] = ["istanbul_park", "rwanda_official", "spielberg"];
 /// The cars on the single-seaters' racing line; the rest take the GT3s', as a road car does where a circuit has no line
 /// of its own for it (none of these three has).
-const F1_LINE: [&str; 4] = ["lc25", "lc26", "f12026-car", "f1-2007"];
+const F1_LINE: [&str; 6] = ["lc25", "lc26", "f12026-car", "f1-2007", "mclaren-mp4-13", "fr35-2014"];
 /// Not raced on V4.
 const LEFT_OUT: [&str; 1] = ["ka100"];
 /// Fuel at the start of the measuring laps (kg), enough for the thirstiest car's two.
@@ -157,13 +158,20 @@ fn the_amg_gt3_burns_what_its_row_says() {
     assert_eq!(Some(rounded(kg, 1e4)), row["kgPerKm"].as_f64(), "measure again (see this file's doc)");
 }
 
-/// Measures every raced car on the three circuits, on four threads, and writes the file.
+/// Measures every raced car (or `LC_FUEL_CARS`') on the three circuits, on four threads, and writes the file.
 #[test]
 #[ignore = "drives every fleet car on three circuits: minutes in a release build"]
 fn write() {
-    let cars = fleet().expect("the fleet's configs");
+    let mut cars = fleet().expect("the fleet's configs");
+    let mut kept = BTreeMap::new();
+    if let Ok(only) = std::env::var("LC_FUEL_CARS") {
+        cars.retain(|c| only.split(',').any(|o| o == c.0));
+        let was = table();
+        assert_eq!(was["physicsRevision"], json!(lc_sim::V4_PHYSICS_REVISION), "the other cars' rows are another revision's: measure every car");
+        kept.extend(was["cars"].as_object().unwrap().iter().map(|(id, row)| (id.clone(), row.clone())));
+    }
     let circuits: Vec<(&str, SimWorld)> = CIRCUITS.iter().map(|id| (*id, circuit(id).unwrap())).collect();
-    let rows = Mutex::new(BTreeMap::new());
+    let rows = Mutex::new(kept);
     let next = AtomicUsize::new(0);
     std::thread::scope(|scope| {
         for _ in 0..4 {

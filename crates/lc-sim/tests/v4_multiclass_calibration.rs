@@ -3,7 +3,7 @@
 //!
 //! The envelopes are the V4 benchmark's (`scripts/physics/v4-telemetry-bench.ts` on the web branch: OpenF1 speed
 //! traps, IMSA lap times and the GT3 logs). The cars are read the way `config_ts.rs` reads them: the fleet the
-//! generator exported (`$LC_SIM_ORACLE_DIR/fleet`, else `target/lc-sim-oracle/fleet`), all 30 required when
+//! generator exported (`$LC_SIM_ORACLE_DIR/fleet`, else `target/lc-sim-oracle/fleet`), all 36 required when
 //! `LC_SIM_REQUIRE_FLEET` is set; without it, the built-in cars and whichever fleet cars are there.
 //!
 //! Driver aids are fitted in the game, not in the car (`effective-assists.ts`: F1 2007 TC 4 / ABS 0, the GT3s TC 3 /
@@ -500,7 +500,7 @@ fn v4_fleet_smoke() {
     }
     println!("V4 fleet smoke: {ok}/{} cars, 1,000 steps each, finite throughout", names.len());
     if std::env::var_os("LC_SIM_REQUIRE_FLEET").is_some() {
-        assert_eq!(ok, 30, "the fleet is 30 cars");
+        assert_eq!(ok, 36, "the fleet is 36 cars");
     }
 }
 

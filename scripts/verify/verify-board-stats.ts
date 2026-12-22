@@ -643,7 +643,8 @@ async function main(): Promise<void> {
     const ownRevision = lapPhysicsVersion('lc26', TRACK);
     delete g.window;
     delete g.localStorage;
-    check('client: a browser on the LC26\'s older engine still reads the all-cars board', ownRevision !== LC26 && classic?.entries.length === 20, `own p${ownRevision}, ${classic?.entries.length} rows`);
+    // (V4 drives the one LC26, so the browser's engine choice no longer moves its revision)
+    check('client: a browser on the LC26\'s older engine still reads the all-cars board', ownRevision === LC26 && classic?.entries.length === 20, `own p${ownRevision}, ${classic?.entries.length} rows`);
     const forged = parseBoardPage({ ...(raw as object), current: { ...(raw as { current: object }).current, lc26: 1 } }, TRACK, ALL_CARS, 0, {}, 20);
     check('client: rows on a revision the answer does not name are dropped', (forged?.entries.length ?? 0) < 20);
     const one = parseBoardPage((await listLaps(deps, new URL(`https://librecorsa.org/api/laps?track=${TRACK}&vehicle=lc26&physics=${LC26}`))).body, TRACK, 'amg-gt3', lapPhysicsVersion('amg-gt3', TRACK), {}, 20);
