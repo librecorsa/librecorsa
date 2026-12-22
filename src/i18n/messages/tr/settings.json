@@ -218,9 +218,6 @@
       "label": "Fren yardımı",
       "hint": "Kilitlenmede freni otomatik ayarlar (klavye, ABS kapalı)"
     },
-    "realism": {
-      "label": "Simülasyon gerçekçiliği"
-    },
     "launch": {
       "label": "Kalkış yöntemi"
     },

@@ -35,9 +35,9 @@ const landing: LocalizedLanding = {
   contentTitle: "سيارات وحلبات متنوعة",
   contentBody:
     "استكشف أكثر من 25 حلبة ومسار تسلق هضاب بسيارات أحادية المقعد مفتوحة العجلات، وسيارات GT3، والنماذج الأولية، والسيارات الكلاسيكية، وسيارات الطرق. LibreCorsa مشروع مستقل وغير تابع لـ Formula 1 أو FIA أو أي شركة سيارات أو فريق سباق.",
-  officialTitle: "الموقع الرسمي والتحذير من المواقع المقلّدة",
+  officialTitle: "الموقع الرسمي والمواقع غير الرسمية",
   officialBody:
-    "الموقع الرسمي الوحيد لـ LibreCorsa هو librecorsa.org. احذر من المواقع المقلّدة غير الرسمية التي تعرض إعلانات ونوافذ منبثقة مثل librecorsa.com وlibrecorsa.shop وlibrecorsa.games وlibrecorsaplay.com.",
+    "الموقع الرسمي الوحيد لـ LibreCorsa هو librecorsa.org. المواقع librecorsa.com وlibrecorsa.shop وlibrecorsa.games وlibrecorsaplay.com غير رسمية ولا أديرها. بعض المواقع التي تستخدم الاسم تعرض إعلانات: إذا ظهر لك تنبيه أو طلب تنزيل، فأغلق الصفحة وادخل مباشرة إلى librecorsa.org.",
   faqTitle: "الأسئلة الشائعة",
   faqs: [
     {
@@ -54,7 +54,7 @@ const landing: LocalizedLanding = {
     },
     {
       q: "هل librecorsa.com أو librecorsa.games مواقع رسمية؟",
-      a: "لا. النطاق الرسمي الوحيد هو librecorsa.org. المواقع الأخرى مثل librecorsa.com وlibrecorsa.shop وlibrecorsa.games وlibrecorsaplay.com غير رسمية وتعرض إعلانات ونوافذ منبثقة. احرص على تحميل تطبيقات سطح المكتب وAndroid من الموقع الرسمي فقط.",
+      a: "لا. النطاق الرسمي الوحيد هو librecorsa.org. المواقع librecorsa.com وlibrecorsa.shop وlibrecorsa.games وlibrecorsaplay.com غير رسمية ولا أديرها. احرص على تنزيل تطبيقات سطح المكتب وAndroid من الموقع الرسمي فقط.",
     },
   ],
   linksTitle: "روابط مفيدة",

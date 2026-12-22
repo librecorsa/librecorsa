@@ -44,14 +44,6 @@
     "assistedHint": "Retenido en la parrilla hasta que se apague el semáforo",
     "manualHint": "Mantén embrague y revoluciones, suelta al apagarse el semáforo (+5 s / +10 s por salida en falso)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "Sin desgaste de neumáticos, temperaturas permisivas, lluvia más suave",
-    "standard": "Estándar",
-    "standardDetail": "Con desgaste de neumáticos, temperaturas suavizadas, casi toda la lluvia",
-    "full": "Total",
-    "fullDetail": "Modelo completo de neumáticos y lluvia, neumáticos y frenos fríos al salir del garaje"
-  },
   "raceRules": {
     "auto": "Automático",
     "openWheel": "Monoplaza",
@@ -1062,8 +1054,6 @@
     "raceUpdate": "LibreCorsa se actualizó. Recarga la página para unirte a la carrera.",
     "raceBanned": "No puedes unirte a las carreras en línea.",
     "versionMismatch": "Esta sala usa otra versión de LibreCorsa. Todos deben recargar la página.",
-    "physicsMismatch": "Esta sala usa un motor de física distinto al tuyo, así que no puedes unirte.",
-    "raceV4": "Las carreras abiertas usan la física propia del juego. Quita ?sim= de la dirección para unirte.",
     "roomServerUnreachable": "No se pudo conectar con el servidor de salas. Revisa tu conexión e inténtalo de nuevo, o usa una conexión manual en Avanzado.",
     "idle": "Crea una sala y envía el enlace, o únete con el código de un amigo.",
     "openingRoom": "Abriendo la sala {code}…",
@@ -1178,6 +1168,8 @@
     "racingLineHeld": "El anfitrión ha fijado la línea de carrera de esta sala",
     "webgpuFallback": "Ultra no pudo iniciar WebGPU aquí, así que por ahora se usa Alta",
     "webgpuFirefox": "El WebGPU de Ultra aún no funciona en Firefox, así que se usa Alta",
+    "slowDevice": "Este dispositivo no puede con tantos coches. Bajar los gráficos puede ayudar.",
+    "slowDeviceCustom": "Este dispositivo no puede con tantos coches. Corre con menos coches.",
     "preparingLights": "Preparando la iluminación para las nuevas condiciones…",
     "preparingCar": "Preparando el coche…",
     "preparingGraphics": "Preparando los nuevos gráficos…",

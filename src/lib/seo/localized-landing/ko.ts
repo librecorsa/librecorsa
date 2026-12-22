@@ -34,9 +34,9 @@ const landing: LocalizedLanding = {
   contentTitle: "다양한 차량과 서킷",
   contentBody:
     "25개 이상의 서킷 및 힐 클라임 코스에서 오픈휠(무료 F1 게임을 찾는 분께 적합), GT3, 프로토타입, 클래식카, 로드카를 몰 수 있습니다. LibreCorsa는 독립 프로젝트이며 Formula 1, FIA, 어떠한 자동차 제조사나 팀과도 제휴 관계가 없습니다.",
-  officialTitle: "공식 사이트 확인 및 사칭 주의",
+  officialTitle: "공식 사이트와 비공식 사이트",
   officialBody:
-    "리브레코르사의 유일한 공식 사이트는 librecorsa.org입니다. 광고와 팝업을 표시하는 비공식 사칭 사이트(librecorsa.com, librecorsa.shop, librecorsa.games, librecorsaplay.com 등)에 주의하시기 바랍니다.",
+    "리브레코르사의 유일한 공식 사이트는 librecorsa.org입니다. librecorsa.com, librecorsa.shop, librecorsa.games, librecorsaplay.com은 비공식 사이트이며 제가 운영하지 않습니다. 이 이름을 쓰는 사이트 중에는 광고를 띄우는 곳도 있습니다. 경고나 다운로드 창이 뜨면 닫고 librecorsa.org로 바로 접속하시기 바랍니다.",
   faqTitle: "자주 묻는 질문",
   faqs: [
     {
@@ -53,7 +53,7 @@ const landing: LocalizedLanding = {
     },
     {
       q: "librecorsa.com이나 librecorsa.games는 공식 사이트인가요?",
-      a: "아닙니다. 공식 도메인은 librecorsa.org 하나뿐입니다. librecorsa.com, librecorsa.shop, librecorsa.games, librecorsaplay.com 등은 광고와 팝업을 띄우는 비공식 복제 사이트입니다. 데스크톱 및 Android 앱도 공식 사이트에서만 내려받으십시오.",
+      a: "아닙니다. 공식 도메인은 librecorsa.org 하나뿐입니다. librecorsa.com, librecorsa.shop, librecorsa.games, librecorsaplay.com 등은 비공식 사이트이며 제가 운영하지 않습니다. 데스크톱 및 Android 앱도 공식 사이트에서만 내려받으십시오.",
     },
   ],
   linksTitle: "관련 링크",

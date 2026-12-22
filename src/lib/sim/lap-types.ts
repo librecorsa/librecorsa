@@ -82,7 +82,7 @@ export function lapPhysicsVersion(vehicle: VehicleModelId | undefined, trackId: 
 /**
  * The physics revision of a car, whatever the circuit (multiplayer compares it: players on other physics can't race
  * together). The LC26 on the rigid-body engine it ships on (`lc26-engine.ts`) is another car to drive than on its older
- * engine, so its laps have a revision of their own; the older engine's laps (still driven with `?lc26engine=classic`)
+ * engine, so its laps have a revision of their own; the older engine's laps (no page drives it any more)
  * stay under `PHYSICS_VERSION`, an older board of that car. Raise the offset by ten when that car alone changes: the
  * other cars keep their boards. A version and its offset stay under CIRCUIT_REVISION_STEP.
  */
@@ -251,8 +251,8 @@ export function boardChoiceOfLap(trackId: string, vehicle: VehicleModelId, revis
 }
 
 /**
- * The primary shipping physics revision for a car on a circuit: always uses the LC26's shipping rigid-body engine
- * regardless of browser URL flags (`?lc26engine=classic`). Used by Fastest Lap awards and record holders so the
+ * The primary shipping physics revision for a car on a circuit: always uses the LC26's shipping rigid-body engine,
+ * whichever a script is on (`setLc26OnRigidBody`). Used by Fastest Lap awards and record holders so the
  * hidden legacy LC26 engine never double-counts records on the same circuit.
  */
 export function shippingLapPhysicsVersion(vehicle: VehicleModelId, trackId: string): number {
@@ -475,7 +475,6 @@ export interface LapRecording {
    */
   slowSim?: true;
 }
-
 
 /**
  * Vehicle models with no online board: a preview car's (`CarDefinition.preview`), driven only by its link while it is

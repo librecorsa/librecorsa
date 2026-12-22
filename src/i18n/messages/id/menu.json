@@ -351,9 +351,6 @@
     "grip": "Cengkeraman",
     "gripEvolution": "Evolusi cengkeraman",
     "gripStatic": "Statis",
-    "realism": "Realisme simulasi",
-    "realismHint": "{level}: {detail}",
-    "settings": "Pengaturan",
     "sessionReset": "Perubahan akan mereset cuaca dan cengkeraman trek saat ini."
   },
   "garage": {

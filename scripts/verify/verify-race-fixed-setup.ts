@@ -22,6 +22,7 @@ import { WEEKLY_FIXED_SETUP_FROM_MS } from '../../src/lib/net/weekly-challenge';
 import { PROTOCOL_VERSION } from '../../src/lib/net/wire';
 import { scheduledRaceRules } from '../../src/lib/sim/race-entry';
 import { FakeSocket, fakeState } from '../lib/fake-cloudflare';
+import { roomSimRevision } from '../../src/lib/sim/v4-realism';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -47,6 +48,8 @@ const SLOT_S = 900;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const V = String(PROTOCOL_VERSION);
+/** The physics a page says on its race socket (`&sim=`): the race server takes only its own */
+const SIM = String(roomSimRevision(0, true));
 const token = (c: string) => c.repeat(16);
 const welcomeOf = (ws: FakeSocket) => ws.sent.find((m) => m.t === 'welcome') as Record<string, unknown> | undefined;
 const slotAt = (ms: number) => Math.ceil(ms / (SLOT_S * 1000));
@@ -82,7 +85,7 @@ function racesOf(now: () => number) {
 }
 
 const socketRequest = (peer: string, tok: string) =>
-  new Request(`https://librecorsa.org/api/races/next?peer=${peer}&token=${tok}&v=${V}&sched=${RACE_SCHEDULE_VERSION}`, { headers: { Upgrade: 'websocket' } });
+  new Request(`https://librecorsa.org/api/races/next?peer=${peer}&token=${tok}&v=${V}&sched=${RACE_SCHEDULE_VERSION}&sim=${SIM}`, { headers: { Upgrade: 'websocket' } });
 
 async function main() {
   // --- The rule ---

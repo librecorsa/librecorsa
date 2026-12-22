@@ -351,9 +351,6 @@
     "grip": "抓地力",
     "gripEvolution": "抓地力演變",
     "gripStatic": "固定不變",
-    "realism": "模擬擬真度",
-    "realismHint": "{level}：{detail}",
-    "settings": "設定",
     "sessionReset": "變更將重設目前的天氣與賽道抓地力。"
   },
   "garage": {

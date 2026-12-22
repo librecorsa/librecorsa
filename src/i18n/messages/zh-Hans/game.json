@@ -44,14 +44,6 @@
     "assistedHint": "系统会在发车位锁定车辆，直到灯灭起跑",
     "manualHint": "踩住离合器并控制转速，灯灭时放开（抢跑加罚 +5 s／+10 s）"
   },
-  "realism": {
-    "casual": "休闲",
-    "casualDetail": "无轮胎磨损、宽松胎温、较温和雨势",
-    "standard": "标准",
-    "standardDetail": "开启轮胎磨损、缓和胎温、多数雨天效果",
-    "full": "完全",
-    "fullDetail": "完整轮胎与雨天模型，出车库时为冷胎与冷刹车"
-  },
   "raceRules": {
     "auto": "自动",
     "openWheel": "方程式规则",
@@ -1062,8 +1054,6 @@
     "raceUpdate": "LibreCorsa 已更新，请重新整理页面以加入赛事。",
     "raceBanned": "你无法加入线上赛事。",
     "versionMismatch": "此房间执行不同版本的 LibreCorsa，房内所有人都需要重新整理页面。",
-    "physicsMismatch": "此房间使用的物理引擎与你的不同，因此无法加入。",
-    "raceV4": "公开赛使用游戏自带的物理引擎。请从地址中删除 ?sim= 后再加入。",
     "roomServerUnreachable": "无法连接至房间服务器。请检查网络连接后重试，或改用「进阶」中的手动连接。",
     "idle": "建立房间并分享链接，或输入好友代码加入。",
     "openingRoom": "正在建立房间 {code}……",
@@ -1178,6 +1168,8 @@
     "racingLineHeld": "房主已为本房间设定赛车线",
     "webgpuFallback": "极致无法在此启动 WebGPU，暂时改用高画质",
     "webgpuFirefox": "极致的 WebGPU 暂不支持 Firefox，因此改用高画质",
+    "slowDevice": "此设备无法应付这么多车辆。降低画质可能有帮助。",
+    "slowDeviceCustom": "此设备无法应付这么多车辆。请减少参赛车辆。",
     "preparingLights": "正在为新的天气条件准备灯光…",
     "preparingCar": "正在准备赛车…",
     "preparingGraphics": "正在准备新的画面设置…",

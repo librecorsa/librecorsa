@@ -112,7 +112,7 @@ import { brakeSetupOf } from "@/lib/input/v4-brake-map";
 import { applyConditionsChoice, effectiveConditions, resolveTimeOfDay, type RoomConditionsOverride, type SessionConditions } from "@/lib/sim/weather";
 import { getTrackInfo, LISTED_TRACKS, trackDefaultTimeOfDay, TRACKS } from "@/lib/track-registry";
 import { roomTrackStatus } from "@/lib/mods/room-content";
-import { isRoomAiId, roomAiCapFor, type StewardCall } from "@/lib/net/wire";
+import { isRoomAiId, ROOM_AI_ENABLED, roomAiCapFor, type StewardCall } from "@/lib/net/wire";
 import { racePresenceOf, raceRosterOf } from "@/lib/sim/room-ai-roster";
 import type { RaceKind } from "@/lib/sim/race-history";
 import { requestShellSync } from "@/lib/service-worker";
@@ -373,7 +373,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const nameplatesRef = useRef<OverheadNameplatesSink | null>(null);
   /** The drive on the mounted circuit: the scene, the car and the frame loop (created once the container exists) */
   const [session, setSession] = useState<DriveSession | null>(null);
-  /** V4 is the physics: the realism is held at Full (v4-realism.ts) */
+  /** V4 is the physics (v4-realism.ts): the realism is always full */
   const [v4Physics] = useState(() => typeof window !== "undefined" && v4PhysicsRequested(window.location.search));
   /** The physics can't drive this session (DriveSessionHost.onV4Unavailable): said over everything, with the way on */
   const [physicsLost, setPhysicsLost] = useState<{ kind: PhysicsLostKind; threaded: boolean } | null>(null);
@@ -862,7 +862,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   // ---- VR, FFB meter
   const [vrSupported, setVrSupported] = useState(false);
-  const [ffbMeter, setFfbMeter] = useState(wheelFfb.meter);
   const [touchVisible, setTouchVisible] = useState(false);
 
   /** The next view in the camera cycle, from the key, the pad, the touch pads and the menus alike */
@@ -1106,7 +1105,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
 
 
-  /** The realism the session runs on: the player's choice, Full under V4 */
+  /** The realism the session runs on: full, whatever an older save holds (v4-realism.ts) */
   const realismNow = realismInForce(settings.realism, v4Physics);
   /** The career: its save, its screen and the rounds driven for it (career/useCareerDrive.ts) */
   const career = useCareerDrive({
@@ -1446,10 +1445,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       mp.setLobbySettings({ weather: conditions.weather, timeOfDay: conditions.timeOfDay, timeScale: conditions.timeScale });
     }
   }, [trackTimeOfDay]);
-  /** Simulation realism: saved, and every car on track takes it on its next step */
-  const handleChangeRealism = useCallback((realism: SimRealism) => {
-    if (!trialLockRef.current && !rulesHeldRef.current) setSettings((prev) => ({ ...prev, realism }));
-  }, []);
   const ownConditions = useMemo(
     () => resolveTimeOfDay(settings.conditions, settings.timeOfDayChosen, trackTimeOfDay),
     [settings.conditions, settings.timeOfDayChosen, trackTimeOfDay]
@@ -1756,7 +1751,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         assists: session?.car.assistPreset ?? DEFAULT_ASSIST_PRESET,
         compound: session?.car.tireCompound ?? "soft",
         lineWaterMm: getTrackEnv().weather.lineWaterMm,
-        // (full under V4, whatever the setting: v4-realism.ts)
         realism: realismInForce(settingsRef.current.realism, v4Physics),
         vehicle: vehicleModelRef.current,
         trackId,
@@ -2701,6 +2695,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     if (adviceShown) markAdviceSaid(browserStore(), adviceShown.kind, Date.now());
   }, [adviceShown]);
   const closeAdvice = useCallback(() => setAdviceClosed(browserAdvice), [browserAdvice]);
+  // An AI race this device can't keep up with: said once. A custom race can take a smaller field, a career round can't
+  useEffect(
+    () =>
+      session?.onSlowDevice(() => {
+        const text = tx(career.driving ? "slowDevice" : "slowDeviceCustom");
+        notify({ key: "slow-device", tone: "caution", title: wrapping(text), announce: text, duration: 12000, driving: true });
+      }),
+    [session, tx, career.driving]
+  );
   const firefoxUltraToldRef = useRef(false);
   useEffect(() => {
     if (!session || !assetsReady || loadingVisible) return;
@@ -2865,7 +2868,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     setLocalPeerId(mp.localPeerId);
     setLobby(mp.lobby);
     // A room's AI drivers run on its host's device: fewer on a phone-class one; none in the host's own livery
-    mp.roomAiCap = roomAiCapFor(mobileClassGpu());
+    mp.roomAiCap = ROOM_AI_ENABLED ? roomAiCapFor(mobileClassGpu()) : 0;
     mp.roomAiHostLivery = () => settingsRef.current.liveryId ?? null;
     /**
      * Enforces the room's car class/spec lock immediately on join (in menus or while driving) with a clear toast,
@@ -3358,11 +3361,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     (settings.wheel.hidFfb && ffbHid.state === "ready") ||
     (ffbBridge.connection === "connected" && ffbBridge.device !== null && ffbBridge.error === null);
   const ffbMeterOn = phase === "driving" && settings.device === "wheel" && settings.wheel.ffbEnabled && ffbLive;
-  useEffect(() => {
-    if (!ffbMeterOn) return;
-    const id = window.setInterval(() => setFfbMeter({ ...wheelFfb.meter }), 100);
-    return () => window.clearInterval(id);
-  }, [ffbMeterOn]);
 
   useEffect(() => {
     const mode = settings.touch.mode;
@@ -4065,14 +4063,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     conditionsPanel: {
       conditions: ownConditions,
       trackTimeOfDay,
-      realism: realismNow,
-      realismFixed: v4Physics ? tr("settings.rows.realism.v4Fixed") : undefined,
       onChangeConditions: handleChangeConditions,
-      onChangeRealism: handleChangeRealism,
       hostControlled: roomLobby !== null && !isMpHost,
       // A career round's weather, time of day and grip are the round's own (its seed), not changed mid-round
       roundControlled: career.racing,
-      // A time trial's dry track, grip and realism are its own, and a fixed-setup week's time of day
+      // A time trial's dry track and grip are its own, and a fixed-setup week's time of day
       trialControlled: rulesFixedHint ?? undefined,
       // A scheduled race's time of day is held too: midday for everyone (D5)
       trialTimeControlled: Boolean(trialLock?.timeOfDay) || rulesHeld,
@@ -4267,10 +4262,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           ffbMeter={
             ffbMeterOn
               ? {
-                  force: ffbMeter.force,
-                  clipping: ffbMeter.clipping,
-                  peak: ffbMeter.peak,
-                  suggestedGain: ffbMeter.suggestedGain,
+                  ...wheelFfb.meter,
+                  readMeter: () => wheelFfb.meter,
                   onApplySuggestedGain: handleApplySuggestedGain,
                 }
               : null
@@ -4708,7 +4701,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       {/* A broadcast feed: nothing over the race but its own graphics, the card between races */}
       {broadcast ? null : (
         <>
-          <NowPlayingToast nowPlaying={nowPlaying} quiet={phase === "title"} />
+          <NowPlayingToast nowPlaying={nowPlaying} quiet={phase === "title" || noticesOver === "results"} />
           {raceQueue.prompt}
         </>
       )}

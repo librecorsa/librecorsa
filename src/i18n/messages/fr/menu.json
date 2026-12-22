@@ -351,9 +351,6 @@
     "grip": "Adhérence",
     "gripEvolution": "Évolution de l’adhérence",
     "gripStatic": "Statique",
-    "realism": "Réalisme de la simulation",
-    "realismHint": "{level} : {detail}",
-    "settings": "Paramètres",
     "sessionReset": "Les changements réinitialisent la météo et l’adhérence de la piste actuelles."
   },
   "garage": {

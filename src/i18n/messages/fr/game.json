@@ -44,14 +44,6 @@
     "assistedHint": "Maintenu sur la grille jusqu’à l’extinction des feux",
     "manualHint": "Maintenez l’embrayage et le régime, relâchez à l’extinction des feux (pénalité de faux départ +5 s / +10 s)"
   },
-  "realism": {
-    "casual": "Décontracté",
-    "casualDetail": "Pas d’usure des pneus, températures des pneus indulgentes, pluie plus douce",
-    "standard": "Standard",
-    "standardDetail": "Usure des pneus activée, températures des pneus adoucies, pluie quasi complète",
-    "full": "Complet",
-    "fullDetail": "Modèle complet des pneus et de la pluie, pneus et freins froids à la sortie du garage"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Monoplace",
@@ -1062,8 +1054,6 @@
     "raceUpdate": "LibreCorsa a été mis à jour. Rechargez la page pour rejoindre la course.",
     "raceBanned": "Vous ne pouvez pas rejoindre les courses en ligne.",
     "versionMismatch": "Ce salon utilise une autre version de LibreCorsa. Tout le monde doit recharger la page.",
-    "physicsMismatch": "Ce salon utilise un moteur physique différent du vôtre : vous ne pouvez donc pas le rejoindre.",
-    "raceV4": "Les courses ouvertes utilisent la physique du jeu. Retirez ?sim= de l'adresse pour en rejoindre une.",
     "roomServerUnreachable": "Impossible de joindre le serveur du salon. Vérifiez votre connexion et réessayez, ou utilisez une connexion manuelle dans Avancé.",
     "idle": "Créez un salon et envoyez le lien, ou rejoignez-en un avec le code d’un ami.",
     "openingRoom": "Ouverture du salon {code}…",
@@ -1178,6 +1168,8 @@
     "racingLineHeld": "L’hôte a fixé la trajectoire idéale pour ce salon",
     "webgpuFallback": "Ultra n'a pas pu démarrer WebGPU ici : Élevée est utilisé pour l'instant",
     "webgpuFirefox": "Le WebGPU d'Ultra ne fonctionne pas encore sur Firefox : Élevée est utilisé",
+    "slowDevice": "Cet appareil ne suit pas avec autant de voitures. Baisser les graphismes peut aider.",
+    "slowDeviceCustom": "Cet appareil ne suit pas avec autant de voitures. Courez avec moins de voitures.",
     "preparingLights": "Préparation de l'éclairage pour les nouvelles conditions…",
     "preparingCar": "Préparation de la voiture…",
     "preparingGraphics": "Préparation des nouveaux graphismes…",

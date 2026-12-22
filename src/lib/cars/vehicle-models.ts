@@ -125,7 +125,7 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     id: "lc26",
     classId: "f1",
     createSim: (track, trackRoot) => {
-      // On the rigid-body engine, unless the older one was asked for (`lc26-engine.ts`)
+      // On the rigid-body engine, unless a script asked for the older one (`lc26-engine.ts`)
       if (lc26OnRigidBody()) return createLc26Sim(track, trackRoot);
       const car = new F1Physics2026(track);
       if (trackRoot) car.attachTrackRoot(trackRoot);

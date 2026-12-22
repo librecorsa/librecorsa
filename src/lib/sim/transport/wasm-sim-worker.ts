@@ -31,7 +31,7 @@
  *   step        {steps}             N fixed steps with the newest command, in lockstep; ack {tickSeq}
  *   stateHash   {}                  ack {hex}
  *   dispose     {}                  a zero-force FFB sample, `world.free()`, ack {zeroForce: true}, then the worker closes
- *   input       {cmd: ArrayBuffer}  copy mode only, no id and no answer except the `frame` its steps make
+ *   input       {cmd: ArrayBuffer}  copy mode only, no id: answered by the `frame` its steps make, then `{type:"taken"}`
  * Worker to page, unasked: {type:"frame", tickSeq, bytes: ArrayBuffer} (copy mode, `FRAME_*` layout) and
  *   {type:"fatal", kind, message} (the world threw while stepping: it is not stepped again).
  *
@@ -591,6 +591,8 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         } catch {
           // fatal() has told the page
         }
+        // Copy mode: the page sends the next command only now (after this one's frame)
+        if (!sab) post({ type: "taken" });
         return;
       }
       if (m.type === "field") {

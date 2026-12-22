@@ -44,14 +44,6 @@
     "assistedHint": "Giữ xe trên hàng xuất phát cho đến khi tắt đèn xuất phát",
     "manualHint": "Giữ côn và vòng tua, nhả khi tắt đèn xuất phát (phạt +5 s / +10 s nếu xuất phát sớm)"
   },
-  "realism": {
-    "casual": "Dễ",
-    "casualDetail": "Không mòn lốp, nhiệt độ lốp dễ chịu, mưa nhẹ hơn",
-    "standard": "Tiêu chuẩn",
-    "standardDetail": "Bật độ mòn lốp, nhiệt độ lốp ít khắt khe hơn, gần đủ hiệu ứng mưa",
-    "full": "Tối đa",
-    "fullDetail": "Mô hình lốp và đường ướt đầy đủ, lốp và phanh nguội khi rời garage"
-  },
   "raceRules": {
     "auto": "Tự động",
     "openWheel": "Xe công thức",
@@ -1062,8 +1054,6 @@
     "raceUpdate": "LibreCorsa vừa được cập nhật. Hãy tải lại trang để tham gia cuộc đua.",
     "raceBanned": "Bạn không thể tham gia các cuộc đua trực tuyến.",
     "versionMismatch": "Phòng này đang chạy phiên bản LibreCorsa khác. Mọi người trong phòng cần tải lại trang.",
-    "physicsMismatch": "Phòng này dùng công cụ vật lý khác với của bạn nên bạn không thể tham gia.",
-    "raceV4": "Các cuộc đua mở dùng vật lý gốc của trò chơi. Hãy bỏ ?sim= khỏi địa chỉ để tham gia.",
     "roomServerUnreachable": "Không thể kết nối tới máy chủ phòng. Hãy kiểm tra kết nối và thử lại, hoặc dùng kết nối thủ công trong mục Nâng cao.",
     "idle": "Tạo phòng và gửi liên kết, hoặc tham gia bằng mã của bạn bè.",
     "openingRoom": "Đang mở phòng {code}…",
@@ -1178,6 +1168,8 @@
     "racingLineHeld": "Chủ phòng đã đặt đường chạy lý tưởng cho phòng này",
     "webgpuFallback": "Mức Siêu cao không khởi động được WebGPU ở đây, nên tạm thời dùng mức Cao",
     "webgpuFirefox": "WebGPU của mức Siêu cao chưa chạy được trên Firefox, nên đang dùng mức Cao",
+    "slowDevice": "Thiết bị này không theo kịp nhiều xe như vậy. Giảm đồ họa có thể giúp ích.",
+    "slowDeviceCustom": "Thiết bị này không theo kịp nhiều xe như vậy. Hãy đua với ít xe hơn.",
     "preparingLights": "Đang chuẩn bị ánh sáng cho điều kiện mới…",
     "preparingCar": "Đang chuẩn bị xe…",
     "preparingGraphics": "Đang chuẩn bị đồ họa mới…",

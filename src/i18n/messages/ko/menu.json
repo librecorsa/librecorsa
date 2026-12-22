@@ -351,9 +351,6 @@
     "grip": "그립",
     "gripEvolution": "그립 변화",
     "gripStatic": "고정",
-    "realism": "시뮬레이션 리얼리즘",
-    "realismHint": "{level}: {detail}",
-    "settings": "설정",
     "sessionReset": "변경 시 현재 날씨와 트랙 그립이 초기화됩니다."
   },
   "garage": {

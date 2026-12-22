@@ -167,7 +167,7 @@ export default function OpenSourceRacingSimPage() {
           .
         </p>
         <p className={READ}>
-          Built with TypeScript, Next.js, Three.js (WebGL2 &amp; WebGPU), Cloudflare Workers/Durable Objects for online
+          Built with Rust (the physics, compiled to WebAssembly), TypeScript, Next.js, Three.js (WebGL2 &amp; WebGPU), Cloudflare Workers/Durable Objects for online
           races and leaderboards, and Go/Android native shells—all auditable right in the repository.
         </p>
       </SiteSection>

@@ -101,12 +101,12 @@ export default function ForceFeedbackWheelsGuidePage() {
         <ol className="lc-body m-0 flex max-w-[68ch] list-decimal flex-col gap-2.5 ps-5 leading-[1.6] marker:text-lc-dim">
           <li>Disable the desktop centring spring in your wheel base’s software.</li>
           <li>
-            Open <strong>Settings &gt; Controls &gt; Wheel</strong>, choose <strong>Direct drive</strong> (1080° default)
+            Open <strong>Settings &gt; Wheel &amp; FFB &gt; Wheel</strong>, choose <strong>Direct drive</strong> (1080° default)
             or <strong>Belt or gear</strong> (900° default), match <strong>Rotation</strong> to your driver lock, and run{" "}
             <strong>Calibrate all</strong>.
           </li>
           <li>
-            Open <strong>Settings &gt; Force feedback</strong>, turn on <strong>Force feedback</strong>, click{" "}
+            Open <strong>Settings &gt; Wheel &amp; FFB &gt; Force feedback</strong>, turn on <strong>Force feedback</strong>, click{" "}
             <strong>Connect wheel</strong>, and select your wheel base in the browser prompt.
           </li>
           <li>
@@ -153,8 +153,8 @@ export default function ForceFeedbackWheelsGuidePage() {
           </li>
           <li>
             <span className="font-semibold text-lc-chalk">Safety tips.</span> Direct-drive wheels can apply strong
-            torque during impacts or direction tests. Enable <strong>Collision protection</strong> in Advanced FFB
-            settings, keep hands clear when testing, and never leave a wheel paired in two browser tabs at once.
+            torque during impacts or direction tests. Enable <strong>Collision protection</strong> under{" "}
+            <strong>Wheel &amp; FFB &gt; Force feedback</strong>, keep hands clear when testing, and never leave a wheel paired in two browser tabs at once.
           </li>
         </ul>
       </SiteSection>

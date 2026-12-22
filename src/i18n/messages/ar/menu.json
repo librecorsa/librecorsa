@@ -351,9 +351,6 @@
     "grip": "التماسك",
     "gripEvolution": "تطوّر التماسك",
     "gripStatic": "ثابت",
-    "realism": "واقعية المحاكاة",
-    "realismHint": "{level}: {detail}",
-    "settings": "الإعدادات",
     "sessionReset": "تؤدي التغييرات إلى إعادة تعيين الطقس الحالي وتماسك المسار."
   },
   "garage": {

@@ -351,9 +351,6 @@
     "grip": "Độ bám",
     "gripEvolution": "Biến đổi độ bám",
     "gripStatic": "Tĩnh",
-    "realism": "Độ chân thực mô phỏng",
-    "realismHint": "{level}: {detail}",
-    "settings": "Cài đặt",
     "sessionReset": "Thay đổi sẽ đặt lại thời tiết và độ bám mặt đường hiện tại."
   },
   "garage": {

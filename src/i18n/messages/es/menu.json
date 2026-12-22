@@ -351,9 +351,6 @@
     "grip": "Agarre",
     "gripEvolution": "Evolución del agarre",
     "gripStatic": "Estático",
-    "realism": "Realismo de la simulación",
-    "realismHint": "{level}: {detail}",
-    "settings": "Ajustes",
     "sessionReset": "Los cambios restablecen el clima y el agarre de pista actuales."
   },
   "garage": {

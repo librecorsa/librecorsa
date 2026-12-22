@@ -218,9 +218,6 @@
       "label": "Ajuda de freio",
       "hint": "Modula o freio no travamento (teclado, ABS desligado)"
     },
-    "realism": {
-      "label": "Realismo da simulação"
-    },
     "launch": {
       "label": "Arrancada"
     },

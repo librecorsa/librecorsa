@@ -351,9 +351,6 @@
     "grip": "Grip",
     "gripEvolution": "Grip evolution",
     "gripStatic": "Static",
-    "realism": "Simulation realism",
-    "realismHint": "{level}: {detail}",
-    "settings": "Settings",
     "sessionReset": "Changes reset current weather and track grip."
   },
   "garage": {

@@ -351,9 +351,6 @@
     "grip": "Yol tutuşu",
     "gripEvolution": "Tutuş gelişimi",
     "gripStatic": "Sabit",
-    "realism": "Simülasyon gerçekçiliği",
-    "realismHint": "{level}: {detail}",
-    "settings": "Ayarlar",
     "sessionReset": "Değişiklikler mevcut hava durumunu ve pist tutuşunu sıfırlar."
   },
   "garage": {

@@ -274,8 +274,9 @@ check('there each effect on V4 comes after a stop; anywhere else, and on the gam
 });
 
 console.log('By the address');
-check('nothing asked for, or a page that is not V4\'s: the game\'s own', () => {
-  for (const s of [null, undefined, '', '?sim=v4', '?sim=ts&v4brake=even&v4warn=0', '?v4brake=wide&v4warn=0.4']) assert.equal(v4BrakeTrial(s), V4_BRAKE_DEFAULTS);
+check('neither asked for: the game\'s own; asked for, on any page (V4 is the physics on every one): what was asked', () => {
+  for (const s of [null, undefined, '', '?sim=v4', '?sim=ts', '?sim=wasm-st&car=lc26']) assert.equal(v4BrakeTrial(s), V4_BRAKE_DEFAULTS);
+  assert.deepEqual(['?v4brake=wide&v4warn=0.4', '?sim=ts&v4brake=even&v4warn=0'].map((s) => [v4BrakeTrial(s).name, v4BrakeTrial(s).warnFrom]), [['wide', 0.4], ['even', 0]]);
   assert.deepEqual([V4_BRAKE_DEFAULTS.curve, V4_BRAKE_DEFAULTS.warnFrom], [carBrakeCurve, 0.15]);
   assert.match(session, /const v4Brake = v4BrakeTrial\(v4Requested \? window\.location\.search : null\);/);
   assert.match(session, /const v4PadBrake = new CarBrakeCurve\(v4Brake\.curve\);/);
