@@ -107,6 +107,9 @@ const LANE_SPAN_M: f64 = 6.0;
 const LANE_BRAKE_SHARE: f64 = 0.7;
 /// The extra steering rate, normalised per second, with the rear fully out: a catch is quick hands, not a slow wind.
 const STEER_CATCH_RATE: f64 = 9.0;
+/// Turning this far off the yaw it asks for (rad/s: more than a caught car may, control.rs), a V4 driver starts to take
+/// lock off as quickly as a catch puts it on, in full at twice this.
+const STEER_UNWIND_YAW_OFF: f64 = 0.4;
 /// Half a car's width plus a margin: the CG kept this far inside the road's edge (m); a kerb gives this much more.
 const EDGE_MARGIN_M: f64 = 1.1;
 const KERB_ALLOW_M: f64 = 0.5;
@@ -750,7 +753,10 @@ impl AiDriverState {
         // The rear stepping out: hands as quick as a driver's to catch it (the rear slip on the fronts' peak)
         let rear_slip = js::max(w[2].slip_angle_rad.abs(), w[3].slip_angle_rad.abs()) / peak;
         let catch = js::clamp((rear_slip - AP_REAR_GUARD) / 0.5, 0.0, 1.0);
-        let step = (STEER_RATE + STEER_CATCH_RATE * catch) * dt;
+        // The rear gripping again with that lock still on throws the car the other way, and its slip no longer shows it
+        let unwinding = v.model == PhysicsModel::V4 && (want_steer - self.steer) * self.steer < 0.0;
+        let hands = if unwinding { js::max(catch, js::clamp(yaw_err.abs() / STEER_UNWIND_YAW_OFF - 1.0, 0.0, 1.0)) } else { catch };
+        let step = (STEER_RATE + STEER_CATCH_RATE * hands) * dt;
         self.steer += js::clamp(want_steer - self.steer, -step, step);
 
         // ---- Speed: `planSpeedTarget` on the open envelope (a tow runs past the top speed), at this driver's pace
@@ -1029,6 +1035,38 @@ mod tests {
         let blocked = [cars[0], CarProjection { s: 4.0, lateral_m: -4.2, speed_ms: 45.0 }];
         let blocked_out = v4_driver.compute_ai_input(&t, v, 0, &blocked, f64::INFINITY, 0.002);
         assert_eq!(blocked_out.steer, v3_out.steer);
+    }
+
+    #[test]
+    fn a_v4_driver_takes_the_lock_of_a_catch_off_as_the_rear_grips_again() {
+        use crate::SimWorld;
+        use crate::planner::{CarLimits, GgvTable};
+        use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
+
+        let t = tight_bend();
+        let limits = CarLimits::new(GgvTable::for_model("amg-gt3").unwrap(), 1.0);
+        let plan = Arc::new(DrivePlan::new(&t, &vec![0.0; t.n], limits));
+        let cars = [CarProjection { s: 0.0, lateral_m: 0.0, speed_ms: 20.0 }];
+        let (x, y, z) = t.world_pos(0.0, 0.0);
+        // How far one step turns a wheel held `steer` over, the rear gripping and the car turning at `yaw` (+ left)
+        let moved = |model: PhysicsModel, steer: f64, yaw: f64| {
+            let mut world = SimWorld::on_flat_ground().with_physics_model(model);
+            world.spawn_car(0, VEHICLE_CODE_AMG_GT3, x, y, z, t.heading_rad(0.0), 20.0).unwrap();
+            let v = &mut world.cars_mut()[0].vehicle;
+            v.angular_velocity.y = yaw;
+            let mut d = AiDriverState::new(plan.clone(), AiDriverConfig::default());
+            d.steer = steer;
+            d.compute_ai_input(&t, v, 0, &cars, f64::INFINITY, 0.002);
+            (d.steer - steer) / 0.002
+        };
+        // Left lock still on, the car thrown left at 1.5 rad/s: off as quickly as a catch went on
+        let quick = STEER_RATE + STEER_CATCH_RATE;
+        assert!((moved(PhysicsModel::V4, -0.5, 1.5) - quick).abs() < 1e-9);
+        assert!((moved(PhysicsModel::V3, -0.5, 1.5) - STEER_RATE).abs() < 1e-9);
+        // Turning as it asks, or winding lock on, its hands are as they were
+        let asked = 20.0 * t.kappa[0];
+        assert!((moved(PhysicsModel::V4, 0.9, -asked) + STEER_RATE).abs() < 1e-9);
+        assert!((moved(PhysicsModel::V4, 0.0, 1.5) - STEER_RATE).abs() < 1e-9);
     }
 
     #[test]
