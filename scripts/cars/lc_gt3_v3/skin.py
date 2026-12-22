@@ -18,6 +18,9 @@ from smooth import unit, inside, loop_distance, round_corners, area2
 # ---------------------------------------------------------------------------------------------------------------------
 # Mesh collection
 # ---------------------------------------------------------------------------------------------------------------------
+SHEETS = ("interior_details", "interior_print", "steer_print")
+
+
 class Part:
     def __init__(self, name):
         self.name = name
@@ -40,16 +43,19 @@ class Part:
         return self
 
     def merge(self, other):
-        if other.n:
-            V, N, T = other.arrays()
-            if other.U:
-                self.U[len(self.V)] = other.uvs()
-            self.V.append(V)
-            self.N.append(N)
-            self.T.append(T + self.n)
-            self.M += other.M
-            self.n += len(V)
+        k = len(self.V)
+        self.U.update({k + i: u for i, u in other.U.items()})
+        self.V += other.V
+        self.N += other.N
+        self.T += [t + self.n for t in other.T]
+        self.M += other.M
+        self.n += other.n
         return self
+
+    def pieces(self):
+        """The material of each piece"""
+        ends = np.cumsum([0] + [len(t) for t in self.T])
+        return [self.M[a] if a < len(self.M) else None for a in ends[:-1]]
 
     def arrays(self):
         return np.concatenate(self.V), np.concatenate(self.N), np.concatenate(self.T)
@@ -66,12 +72,13 @@ class Part:
 
     def mirrored(self, name=None):
         out = Part(name or self.name)
-        if self.n:
-            V, N, T = self.arrays()
-            f = np.array([-1.0, 1.0, 1.0])
-            out.V, out.N, out.T, out.M, out.n = [V * f], [N * f], [T[:, ::-1]], list(self.M), len(V)
-            if self.U:
-                out.U = {0: self.uvs() * [-1, 1]}          # (so that lettering still reads the right way round)
+        f = np.array([-1.0, 1.0, 1.0])
+        out.V, out.N, out.T, out.M, out.n = [v * f for v in self.V], [n * f for n in self.N], [t[:, ::-1] for t in self.T], list(self.M), self.n
+        # a repeating picture runs the other way, so that lettering still reads the right way round; a sheet of small
+        # pictures can't be turned over like that
+        for i, m in enumerate(self.pieces() if self.U else ()):
+            if i in self.U:
+                out.U[i] = self.U[i] if m in SHEETS else self.U[i] * [-1, 1]
         return out
 
     def both(self):
@@ -479,16 +486,24 @@ def frames(P, up=(0, 0, 1)):
     return t, a, np.cross(t, a)
 
 
-def tube(part, P, r, material, segs=10, closed=False, caps=True):
-    """A round bar along a run of points; r may vary along it"""
+def bar_skin(P, r, segs=10, closed=False):
+    """The skin of a round bar along a run of points, and the way it faces: a ring of `segs` points at each"""
     P = np.asarray(P, float)
     if closed:
         P = np.vstack([P, P[:1]])
     t, a, b = frames(P)
+    if closed:                                          # round a ring the frame comes back turned: that is spread along it
+        w = np.linspace(0, math.atan2(a[0] @ b[-1], a[0] @ a[-1]), len(P))[:, None]
+        a, b = a * np.cos(w) + b * np.sin(w), b * np.cos(w) - a * np.sin(w)
     rr = np.broadcast_to(np.asarray(r, float), (len(P),))[:, None, None]
     th = np.linspace(0, 2 * math.pi, segs, endpoint=False)
     N = a[:, None, :] * np.cos(th)[None, :, None] + b[:, None, :] * np.sin(th)[None, :, None]
-    G = P[:, None, :] + N * rr
+    return P[:, None, :] + N * rr, N, t
+
+
+def tube(part, P, r, material, segs=10, closed=False, caps=True):
+    """A round bar along a run of points; r may vary along it"""
+    G, N, t = bar_skin(P, r, segs, closed)
     grid(part, G, material, closed_v=True, N=N)
     if caps and not closed:
         cap(part, G[0], material, -t[0])

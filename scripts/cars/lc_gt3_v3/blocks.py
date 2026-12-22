@@ -3,16 +3,19 @@ import math
 
 import numpy as np
 
+import trim_sheet as D
 import wheel_plan as W
 from form import land
-from milled import cloth, slab
-from skin import Part, grid, grid_normals, panel, tube
+from milled import cloth, set_on, slab
+from skin import Part, bar_skin, cap, frames, grid, grid_normals, panel, tube
 from smooth import polyline_resample, unit
-from wheel_print import TWILL
+from turned import disc_cap, revolve
+from wheel_print import TUB, TWILL
 
 # the cabin's materials (palette.py); a name with "interior" or "seat" in it is kept readable in a dark cabin by the game
-CARBON, FLOCK, CAGE, NYLON, BLACK, ALLOY = "interior_carbon", "interior_flock", "interior_cage", "nylon_black", "liner_black", "alloy_anodised"
-CLOTH, BELT, FOAM, HOSE, RED, BARE = "seat_cloth", "seat_belt_teal", "seat_cloth", "nylon_black", "tow_red", "alloy_bare"
+CARBON, TUBS, FLOCK, CAGE, NYLON, BLACK, ALLOY = "interior_carbon", "interior_tub", "interior_flock", "interior_cage", "trim_black_satin", "liner_black", "alloy_anodised"
+CLOTH, BARE, DETAIL, PRINT, SUEDE = "seat_cloth", "alloy_bare", "interior_details", "interior_print", "grip_suede"
+REPEAT = {CARBON: TWILL, TUBS: TUB, CLOTH: 0.030, FLOCK: 0.040}           # metres that one repeat of each cloth covers
 
 
 def turn(axis, deg):
@@ -37,20 +40,20 @@ def lining(p, form, fam, loops, sink, material, h=0.07, angle=9):
 def reveal(p, form, run, d0, d1, material, towards=None):
     """The return round an opening: a strip along a line of the form from d0 to d1 under it, facing the point `towards`, or
     both ways"""
-    run = polyline_resample(run, spacing=0.012)
+    run = polyline_resample(run, spacing=0.020)
     n = form.normal(run)
     A, B = run - n * d0, run - n * (d1 + 0.001)
     if towards is None:
         return bridge(p, A, B, material)
-    return grid(p, np.stack([A, B]), material, out=np.asarray(towards, float) - 0.5 * (A + B))
+    return draped(p, np.stack([A, B]), material, out=np.asarray(towards, float) - 0.5 * (A + B))
 
 
 def bridge(p, A, B, material):
     """A strip between two runs of as many points, seen from both sides"""
     G = np.stack([A, B])
     n = grid_normals(G) * 0.0002
-    grid(p, G + n, material)
-    return grid(p, G - n, material, flip=True)
+    draped(p, G + n, material)
+    return draped(p, G - n, material, flip=True)
 
 
 def bent(points, r, step=12.0):
@@ -84,30 +87,122 @@ def bar(p, points, r=0.0190, material=CAGE, bend=0.09, segs=16, mirror=False):
     return p
 
 
-def plaque(w, h, r):
+def plaque(w, h, r, step=30.0):
     """A rounded rectangle's outline about (0, 0), metres"""
     a, b, r = 5e2 * w, 5e2 * h, 1e3 * r
-    return W.fillet([(a, b, r), (-a, b, r), (-a, -b, r), (a, -b, r)])
+    return W.fillet([(a, b, r), (-a, b, r), (-a, -b, r), (a, -b, r)], step)
 
 
-def box(p, at, size, material, M=None, r=0.006, bevel=0.002, edge=None, holes=()):
-    """A box with rounded corners: `size` is (x, y, z), its face towards +y, turned by M about its middle"""
+def box(p, at, size, material, M=None, r=0.006, bevel=0.002, edge=None, holes=(), colour=None, back=True):
+    """A box with rounded corners and a bevel round its face: `size` is (x, y, z), its face towards +y, turned by M about its
+    middle. In the trim sheet's material it takes one of its flat colours"""
     w, d, h = size
     t = Part("box")
-    slab(t, [plaque(w, h, min(r, 0.49 * min(w, h)))] + [np.asarray(q) for q in holes], -d / 2, d / 2, material, edge=edge, bevel=min(bevel, 0.4 * d))
+    r = min(r, 0.49 * min(w, h))
+    slab(t, [plaque(w, h, r, 15.0 if r > 0.009 else 30.0 if max(w, h) > 0.100 else 45.0)] + [np.asarray(q) for q in holes], -d / 2, d / 2, material, edge=edge, bevel=min(bevel, 0.4 * d), back=None if back else False, back_bevel=0.0)
+    if material == DETAIL:
+        coloured(t, 0, colour or "black")
     return p.merge(t.moved(np.eye(3) if M is None else M, at))
 
 
 def weave(p):
-    """Lays the carbon cloth on every piece that has no picture of its own yet"""
-    uv = cloth(TWILL)
-    for i, (V, N) in enumerate(zip(p.V, p.N)):
+    """Lays the cloth on every piece that has no picture of its own yet, straight on from the side it mostly faces"""
+    for i, (V, N, m) in enumerate(zip(p.V, p.N, p.pieces())):
         if i not in p.U:
-            p.U[i] = uv(V, N)
+            p.U[i] = cloth(REPEAT.get(m, TWILL))(V, N)
     return p
 
 
-def strap(p, run, side, width, material, thick=0.0022):
+def brick(p, at, size, material, M=None, colour=None):
+    """A plain box of twelve triangles, for what is too small or too far away for a bevel"""
+    w, d, h = np.asarray(size, float) / 2
+    M = np.eye(3) if M is None else np.asarray(M)
+    q = Part("brick")
+    for i, s in ((0, 1), (0, -1), (1, 1), (1, -1), (2, 1), (2, -1)):
+        n = np.zeros(3)
+        n[i] = s
+        a, b = np.roll(n, 1) * s, np.roll(n, 2)
+        V = np.array([(n + a * u + b * v) * (w, d, h) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        q.add(V, np.tile(n, (4, 1)), [[0, 1, 2], [0, 2, 3]] if np.cross(a, b) @ n > 0 else [[0, 2, 1], [0, 3, 2]], material)
+    if material == DETAIL:
+        coloured(q, 0, colour or "black")
+    return p.merge(q.moved(M, at))
+
+
+def loft(p, loops, material, caps=(False, False), out=None):
+    """A skin through closed loops of as many points each"""
+    G = np.stack([np.asarray(q, float) for q in loops])
+    mid = G.mean(1, keepdims=True)
+    shut = np.concatenate([G, G[:, :1]], 1)
+    N = grid_normals(G, closed_v=True)
+    N = np.concatenate([N, N[:, :1]], 1)
+    if (N[:, :-1] * (G - mid)).sum() < 0:
+        N = -N
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(shut[0], axis=0), axis=1))]
+    deep = np.r_[0, np.cumsum(np.linalg.norm(np.diff(mid[:, 0], axis=0), axis=1))]
+    p.U[len(p.V)] = np.stack(np.broadcast_arrays(far[None], deep[:, None]), -1).reshape(-1, 2) / REPEAT.get(material, TWILL)
+    grid(p, shut, material, N=N)
+    for k, on in ((0, caps[0]), (-1, caps[1])):
+        if on:
+            cap(p, G[k], material, (mid[k] - mid[1 if k == 0 else -2])[0])
+    return p
+
+
+def draped(p, G, material, **kw):
+    """A sheet through a grid of points with its cloth laid along it, so that it runs true round every bend"""
+    G = np.asarray(G, float)
+    far = [np.concatenate([np.zeros_like(d[:1]), np.cumsum(d, 0)]) for d in (np.linalg.norm(np.diff(G, axis=0), axis=2), np.linalg.norm(np.diff(G, axis=1), axis=2).T)]
+    u, v = far[0].mean(1)[:, None] * np.ones(G.shape[1]), (far[1] - far[1][len(far[1]) // 2]).T
+    p.U[len(p.V)] = np.stack([v, u], -1).reshape(-1, 2) / REPEAT.get(material, TWILL)
+    return grid(p, G, material, **kw)
+
+
+def rope(p, P, r, material, segs=7):
+    """A closed roll of cloth along a ring of points, the weave wound straight round it"""
+    G, N, _t = bar_skin(P, r, segs, True)
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(G.mean(1), axis=0), axis=1))]
+    p.U[len(p.V)] = np.stack(np.broadcast_arrays(np.linspace(0, 2 * math.pi * r, segs + 1)[None], far[:, None]), -1).reshape(-1, 2) / REPEAT.get(material, TWILL)
+    return grid(p, np.concatenate([G, G[:, :1]], 1), material, N=np.concatenate([N, N[:, :1]], 1))
+
+
+def unwrapped(p, first, along=(0.0, 1.0, 0.0)):
+    """Cloth on the pieces of p since `first`, each opened out flat with as little stretch as Blender manages; the cloth runs
+    along the car, and is the same size everywhere"""
+    import bpy
+    names = p.pieces()
+    base = np.cumsum([0] + [len(v) for v in p.V])
+    for i in range(first, len(p.V)):
+        V, T = p.V[i], p.T[i] - base[i]
+        me = bpy.data.meshes.new("unwrap")
+        me.from_pydata(V.tolist(), [], T.tolist())
+        me.uv_layers.new(name="a")
+        o = bpy.data.objects.new("unwrap", me)
+        bpy.context.scene.collection.objects.link(o)
+        bpy.context.view_layer.objects.active = o
+        o.select_set(True)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.unwrap(method="MINIMUM_STRETCH", iterations=20, margin=0)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        uv, at = np.empty(2 * len(me.loops)), np.empty(len(me.loops), int)
+        me.uv_layers[0].data.foreach_get("uv", uv)
+        me.loops.foreach_get("vertex_index", at)
+        q = np.zeros((len(V), 2))
+        q[at] = uv.reshape(-1, 2)
+        bpy.data.objects.remove(o, do_unlink=True)
+        bpy.data.meshes.remove(me)
+        # true size, and turned so that `along` runs up the cloth
+        e1, e2, f1, f2 = V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]], q[T[:, 1]] - q[T[:, 0]], q[T[:, 2]] - q[T[:, 0]]
+        det = f1[:, 0] * f2[:, 1] - f1[:, 1] * f2[:, 0]
+        size = math.sqrt(0.5 * np.linalg.norm(np.cross(e1, e2), axis=1).sum() / max(0.5 * np.abs(det).sum(), 1e-12))
+        E, F = np.concatenate([e1, e2]) @ np.asarray(along, float), np.concatenate([f1, f2])
+        g = np.linalg.lstsq(F, E, rcond=None)[0]
+        g = g / max(np.linalg.norm(g), 1e-9)
+        p.U[i] = np.stack([q @ [g[1], -g[0]], q @ g], 1) * size / REPEAT.get(names[i], TWILL)
+    return p
+
+
+def tape(p, run, side, width, strip="web", thick=0.0020, material=DETAIL):
     """Webbing along a run of points: `side` points across it (one vector, or one for each point)"""
     P = np.asarray(run, float)
     s = unit(np.broadcast_to(np.asarray(side, float), P.shape))
@@ -116,15 +211,112 @@ def strap(p, run, side, width, material, thick=0.0022):
     n = np.cross(t, s)
     e, d = s * width / 2, n * thick / 2
     G = np.stack([P + e + d, P - e + d, P - e - d, P + e - d], 1)
-    for i, j, nn in ((0, 1, n), (1, 2, -s), (2, 3, -n), (3, 0, s)):
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    for i, j, nn, a, b in ((0, 1, n, 0, 1), (1, 2, -s, 0.98, 1), (2, 3, -n, 1, 0), (3, 0, s, 0, 0.02)):
+        p.U[len(p.V)] = np.concatenate([D.strip(strip, far, k) for k in (a, b)])
         grid(p, np.stack([G[:, i], G[:, j]]), material, N=np.stack([nn, nn]))
     return p
 
 
-def hose(p, run, r, material=HOSE, pitch=0.008, segs=12):
-    """A ribbed hose along a run of points"""
-    P = polyline_resample(run, spacing=pitch / 2)
-    return tube(p, P, r * (1 - 0.10 * (np.arange(len(P)) % 2)), material, segs=segs)
+def patch(p, name, at, across, up, size, off=0.0, both=False):
+    """A square of the trim sheet's small pictures laid on something: a sewn joint, a plug's face"""
+    x, z = unit(np.asarray(across, float)), unit(np.asarray(up, float))
+    n = np.cross(z, x)
+    w, h = np.broadcast_to(size, 2)
+    for s in (1, -1) if both else (1,):
+        V = np.array([at + n * off * s + x * a * w / 2 * s + z * b * h / 2 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        # (seen from where n points, x runs to the left)
+        p.add(V, np.tile(n * s, (4, 1)), _facing(V, n * s), DETAIL, uv=D.cell(name, [1, -1, -1, 1], [-1, -1, 1, 1]))
+    return p
+
+
+def _facing(V, n):
+    T = np.array([[0, 1, 2], [0, 2, 3]])
+    return T if np.cross(V[1] - V[0], V[2] - V[0]) @ n > 0 else T[:, ::-1]
+
+
+def spin(p, prof, M, at, material=DETAIL, segs=16, colour="alloy", crisp=30.0, strip=None, face=None, face_r=None):
+    """A turned part: `prof` lists (height, radius) up its axle, which stands along M's y at `at`. Its sides in a flat colour
+    of the trim sheet, or in a strip that runs round it; `face`: the small picture on its end"""
+    t = Part("spin")
+    P = np.array(prof, float)
+    first = len(t.V)
+    revolve(t, P, segs, material, crisp=crisp)
+    if material == DETAIL:
+        for i in range(first, len(t.V)):
+            if strip:
+                V = t.V[i]
+                a = np.arctan2(V[:, 2], V[:, 1])
+                t.U[i] = D.strip(strip, a * P[:, 1].max(), np.clip((V[:, 0] - P[:, 0].min()) / max(np.ptp(P[:, 0]), 1e-6), 0, 1))
+            else:
+                t.U[i] = np.tile(D.plain(colour), (len(t.V[i]), 1))
+    if face:
+        r = face_r or P[-1, 1]
+        disc_cap(t, P[-1, 0], r, segs, DETAIL)
+        V = t.V[-1]
+        t.U[len(t.V) - 1] = D.cell(face, -V[:, 2] / r * 0.98, V[:, 1] / r * 0.98)
+    return p.merge(set_on(Part("s"), t, (0, 0), 0).moved(M, at))
+
+
+def stud(p, at, M, r=0.005, h=0.003, face="socket", segs=10, colour="alloy", turned=0.0):
+    """A fastener stood on a face, along M's y, for next to no triangles"""
+    return spin(p, [(0, r), (h * 0.65, r), (h, r * 0.86)], np.asarray(M) @ turn("y", turned), at, segs=segs, colour=colour, crisp=70, face=face)
+
+
+def pipe(p, P, r, strip="sleeve", segs=8, wraps=1, caps=False):
+    """A round run in one of the trim sheet's strips, which goes `wraps` times round it"""
+    P = np.asarray(P, float)
+    t, a, b = frames(P)
+    rr = np.broadcast_to(np.asarray(r, float), (len(P),))[:, None, None]
+    th = np.linspace(0, 2 * math.pi, segs + 1)
+    N = a[:, None] * np.cos(th)[None, :, None] + b[:, None] * np.sin(th)[None, :, None]
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    share = np.abs((np.linspace(0, wraps, segs + 1) + 1) % 2 - 1) if wraps > 1 else np.linspace(0, 1, segs + 1)
+    p.U[len(p.V)] = D.strip(strip, far[:, None], share[None]).reshape(-1, 2)
+    grid(p, P[:, None] + N * rr, DETAIL, N=N)
+    if caps:
+        for k, s in ((0, -1), (-1, 1)):
+            q = Part("cap")
+            cap(q, (P[k] + N[k] * rr[k])[:-1], DETAIL, t[k] * s)
+            q.U[0] = np.tile(D.plain("black"), (len(q.V[0]), 1))
+            p.merge(q)
+    return p
+
+
+def coloured(p, first, name):
+    """The pieces of p since `first` in one flat colour of the trim sheet"""
+    for i in range(first, len(p.V)):
+        p.U[i] = np.tile(D.plain(name), (len(p.V[i]), 1))
+    return p
+
+
+def hose(p, run, r, segs=12):
+    """A ribbed air hose along a run of points"""
+    return pipe(p, polyline_resample(run, spacing=0.024), r, "duct", segs)
+
+
+def weld(p, ring, r=0.0032, axis=None):
+    """A weld bead round a joint: `ring` a closed loop of points"""
+    P = np.vstack([ring, ring[:1]])
+    return pipe(p, P, r, "weld", 4)
+
+
+def joint(centre, along, r, onto, side, big, n=12):
+    """Where a tube of radius r that comes in along a line meets a round one of radius `big`, whose axis runs through `onto`
+    along `side`: a loop of points"""
+    t, s = unit(np.asarray(along, float)), unit(np.asarray(side, float))
+    a = unit(np.cross(t, [0.3, 0.5, 0.8]))
+    b = np.cross(t, a)
+    out = []
+    for th in np.linspace(0, 2 * math.pi, n, endpoint=False):
+        o = np.asarray(centre, float) + (a * math.cos(th) + b * math.sin(th)) * (r + 0.001)
+        # how far along t the line meets the cylinder
+        w = o - np.asarray(onto, float)
+        w, d = w - s * (w @ s), t - s * (t @ s)
+        A, B, C = d @ d, 2 * w @ d, w @ w - (big + 0.001) ** 2
+        disc = max(B * B - 4 * A * C, 0.0)
+        out.append(o + t * (-B - math.sqrt(disc)) / (2 * A))
+    return np.array(out)
 
 
 def sheet(p, form, fam, a, b, sink, material):
@@ -132,4 +324,5 @@ def sheet(p, form, fam, a, b, sink, material):
     A, B = np.meshgrid(a, b, indexing="ij")
     P = land(form, fam, np.stack([A.ravel(), B.ravel()], 1))
     P = P - form.normal(P) * sink
-    return grid(p, P.reshape(len(a), len(b), 3), material, out=np.array([0, 0.3, 0.7]) - P.reshape(len(a), len(b), 3))
+    G = P.reshape(len(a), len(b), 3)
+    return draped(p, G, material, out=np.array([0, 0.3, 0.7]) - G)

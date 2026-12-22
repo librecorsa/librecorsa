@@ -4,7 +4,9 @@ import math
 import bpy
 import numpy as np
 
+import cabin_print
 import screens
+import trim_sheet
 import tyres
 import wheel_print
 
@@ -36,15 +38,15 @@ TABLE = {
     "tow_red": dict(rgb=(0.55, 0.01, 0.008), rough=0.5),
     # the steering wheel and the cabin
     "steer_print": dict(rgb=(0.02, 0.02, 0.02), rough=0.5, pictures=wheel_print.wheel),
-    "carbon_twill": dict(rgb=(0.02, 0.02, 0.02), rough=0.32, coat=0.4, pictures=wheel_print.carbon),
     "grip_suede": dict(rgb=(0.02, 0.02, 0.02), rough=0.93, pictures=wheel_print.suede),
     "alloy_anodised": dict(rgb=(0.030, 0.031, 0.034), metallic=0.85, rough=0.42),
-    "interior_carbon": dict(rgb=(0.02, 0.02, 0.02), rough=0.45, coat=0.2, pictures=wheel_print.carbon),
-    "interior_flock": dict(rgb=(0.0075, 0.0075, 0.0080), rough=0.97),
-    "interior_cage": dict(rgb=(0.44, 0.45, 0.46), rough=0.42, coat=0.3),
-    "seat_cloth": dict(rgb=(0.016, 0.016, 0.018), rough=0.95),
-    "seat_belt_teal": dict(rgb=(0.004, 0.13, 0.15), rough=0.80),
-    "nylon_black": dict(rgb=(0.013, 0.013, 0.014), rough=0.62),
+    "interior_carbon": dict(rgb=(0.02, 0.02, 0.02), rough=0.36, coat=0.3, pictures=wheel_print.carbon),
+    "interior_tub": dict(rgb=(0.02, 0.02, 0.02), rough=0.50, pictures=wheel_print.tub),
+    "interior_flock": dict(rgb=(0.0075, 0.0075, 0.0080), rough=0.97, pictures=wheel_print.flock),
+    "interior_cage": dict(rgb=trim_sheet.CAGE_GREY, rough=0.42, coat=0.2),
+    "interior_details": dict(rgb=(0.02, 0.02, 0.02), rough=0.5, pictures=trim_sheet.pictures),
+    "interior_print": dict(rgb=(0.02, 0.02, 0.02), rough=0.5, pictures=cabin_print.pictures),
+    "seat_cloth": dict(rgb=(0.016, 0.016, 0.018), rough=0.95, pictures=wheel_print.knit),
     "lc_rev_led_green": dict(rgb=(0.010, 0.040, 0.016), rough=0.25),
     "lc_rev_led_yellow": dict(rgb=(0.050, 0.036, 0.006), rough=0.25),
     "lc_rev_led_red": dict(rgb=(0.050, 0.008, 0.008), rough=0.25),
@@ -77,8 +79,9 @@ def honeycomb(wire=0.17, n=128):
     return img
 
 
-def pictures(m, b, colour, bumps, rough=None):
-    """A material's pictures: colour, normals and, where it has one, roughness (in glTF's order: roughness is the green)"""
+def pictures(m, b, colour, bumps, rough=None, glow=None):
+    """A material's pictures: colour, normals and, where it has them, roughness with metal (in glTF's order: roughness is the
+    green, metal the blue) and what glows by itself"""
     link, new = m.node_tree.links.new, m.node_tree.nodes.new
     t, n, nm = new("ShaderNodeTexImage"), new("ShaderNodeTexImage"), new("ShaderNodeNormalMap")
     t.image, n.image = colour, bumps
@@ -90,6 +93,13 @@ def pictures(m, b, colour, bumps, rough=None):
         r.image = rough
         link(r.outputs["Color"], parts.inputs["Color"])
         link(parts.outputs["Green"], b.inputs["Roughness"])
+        if rough.name.startswith(("lc_details", "lc_print")):
+            link(parts.outputs["Blue"], b.inputs["Metallic"])
+    if glow:
+        e = new("ShaderNodeTexImage")
+        e.image = glow
+        link(e.outputs["Color"], b.inputs["Emission Color"])
+        b.inputs["Emission Strength"].default_value = 1.0
 
 
 def materials():
