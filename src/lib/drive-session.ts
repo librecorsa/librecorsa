@@ -307,7 +307,7 @@ import {
   WEBGPU_UNBUILT_RUNGS,
 } from "@/lib/render/adaptive-quality";
 import { pageBuild } from "@/lib/build-id";
-import { addContactShadow, seatContactShadow, setContactShadowUltra } from "@/lib/render/contact-shadow";
+import { addContactShadow, seatContactShadow, setContactShadowLook } from "@/lib/render/contact-shadow";
 import {
   buildKeyLookup,
   HUD_TOGGLE_EVENT,
@@ -4056,8 +4056,8 @@ export class DriveSession {
       setSceneryDensityScale(plan.shortScenery ? SHORT_SCENERY_DENSITY : 1);
       // Ultra's moving water in the harbour, ponds and pools (WebGPU)
       setCircuitWater(webgpuKit !== null && plan.water === true);
-      // Ultra's darker contact shadows under the cars (its sky fills the cars' shadows more)
-      setContactShadowUltra(webgpuKit !== null && g.quality === "ultra");
+      // The cars' contact shadows: darkest where the sun casts none, Ultra's own (its sky fills the cars' shadows more)
+      setContactShadowLook(webgpuKit !== null && g.quality === "ultra" ? "ultra" : plan.shadows === "off" ? "low" : "standard");
       puddleWakes.enabled = webgpuKit !== null && plan.wakes === true;
       if (puddleWakes.enabled) puddleWakes.prime();
       visualFx.spray.puddles = puddleWakes.enabled ? puddleWakes : null;
