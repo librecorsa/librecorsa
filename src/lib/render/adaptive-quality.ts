@@ -111,17 +111,11 @@
  */
 
 import type { CpuPressureState } from "./cpu-pressure";
+import { renderQuality, type GraphicsQuality, type RenderQuality } from "./graphics-preset";
 import { lightingOn } from "./lighting-look";
 
-export type GraphicsQuality = "low" | "medium" | "high" | "ultra";
-
-/** The preset the render code draws: Ultra draws High's (its extras ride on the plan's own fields) */
-export type RenderQuality = Exclude<GraphicsQuality, "ultra">;
-
-/** The preset the render code draws for a player's choice: High for Ultra, the choice otherwise */
-export function renderQuality(quality: GraphicsQuality): RenderQuality {
-  return quality === "ultra" ? "high" : quality;
-}
+export { renderQuality };
+export type { GraphicsQuality, RenderQuality };
 
 /**
  * Ultra's upscaling (WebGPU): the share of the canvas the scene, its occlusion, reflections, clouds and air draw at
@@ -348,6 +342,7 @@ export function presetPlan(quality: GraphicsQuality, renderScale: number, opts?:
     return plan;
   }
   const touch = opts?.touch ?? false;
+  quality = renderQuality(quality); // Very Low plans Low's
   return {
     quality,
     renderScale,
@@ -1026,7 +1021,7 @@ export function planAt(quality: GraphicsQuality, renderScale: number, level: num
  * weakGpuStartPreset); the resolution steps stay for the governor, if the frames ask for them after the start's grace.
  */
 export function weakGpuStartLevel(quality: GraphicsQuality, renderScale: number, opts?: PlanOptions): number {
-  if (!opts?.weakGpu || quality === "low") return 0;
+  if (!opts?.weakGpu || renderQuality(quality) === "low") return 0;
   const ladder = ladderFor(quality, renderScale, opts);
   const cpuFrom = ladder.findIndex((r) => (CPU_RUNGS as readonly RungId[]).includes(r.id));
   return cpuFrom < 0 ? ladder.length : cpuFrom;

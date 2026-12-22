@@ -149,6 +149,8 @@ void main() {
   a *= smoothstep(0.0, 0.2 + 0.3 * vSize, vHeight);
   if (a < 0.003) discard;
   gl_FragColor = vec4(vColor, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
   #include <fog_fragment>
 }
 `;

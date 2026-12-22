@@ -17,6 +17,7 @@ import type { EffectsGpu, FxUniforms } from "@/lib/render/effects-gpu";
  */
 
 export const RAIN_STREAK_BUDGET: Readonly<Record<GraphicsQuality, number>> = {
+  verylow: 1200,
   low: 1200,
   medium: 2800,
   high: 4800,
@@ -433,6 +434,8 @@ void main() {
   float a = uOpacity * vAlpha * across * along;
   if (a < 0.003) discard;
   gl_FragColor = vec4(vColor, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 

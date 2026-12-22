@@ -1920,7 +1920,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 
 /** The page's breathing: 55 % to full and back over 1.8 s, eased at each end like CSS's ease-in-out */
 const EDGE_GLOW_PERIOD_MS = 1800;
-const edgeGlowLevel = (sinceMs: number): number => {
+export const edgeGlowLevel = (sinceMs: number): number => {
   const p = (sinceMs % EDGE_GLOW_PERIOD_MS) / EDGE_GLOW_PERIOD_MS;
   const u = p < 0.5 ? p * 2 : 2 - p * 2;
   return 0.55 + 0.45 * u * u * (3 - 2 * u);

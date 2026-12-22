@@ -19,6 +19,8 @@
  * Storage goes through a small get / set / remove interface so scripts/verify/verify-gpu-health.ts can run it on a Map.
  */
 
+import type { GraphicsQuality } from "./graphics-preset";
+
 export type GpuClass = "software" | "weak" | "ok" | "unknown";
 
 /** How long a context loss keeps the gentle start (ms) */
@@ -240,7 +242,7 @@ export const WEAK_GPU_START_KEY = "librecorsa.weakGpuStart";
 
 /** The graphics fields a weak GPU's first start looks at (Ultra is never the default, so it is left as it is) */
 export interface StartGraphics {
-  quality: "low" | "medium" | "high" | "ultra";
+  quality: GraphicsQuality;
   renderScale: number;
   autoQuality: boolean;
 }

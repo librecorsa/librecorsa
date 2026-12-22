@@ -171,6 +171,8 @@ void main() {
   float a = body * body * (0.45 + 0.75 * wisp) * vAlpha;
   if (a < 0.003) discard;
   gl_FragColor = vec4(vColor * uLight, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 

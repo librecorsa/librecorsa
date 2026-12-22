@@ -22,7 +22,7 @@ import { BEAM_IRRADIANCE_MAX, LOW_BEAM_GAIN } from "./car-headlights";
  */
 
 /** Beams the circuit's shaders loop over, by graphics quality */
-export const MAX_BEAMS = { low: 2, medium: 4, high: 8, ultra: 8 } as const;
+export const MAX_BEAMS = { verylow: 2, low: 2, medium: 4, high: 8, ultra: 8 } as const;
 /** Cars further from the camera than this light nothing worth the slot (m) */
 export const BEAM_CULL_M = 260;
 /** The merged beam's cone (matching car-headlights' single SpotLight): bounds what a beam can light, its shape is the low beam's */

@@ -89,6 +89,8 @@ void main() {
     #endif
   #endif
   gl_FragColor = vec4(uColor * a * fade, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 

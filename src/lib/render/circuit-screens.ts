@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { withBasePath } from "@/lib/base-path";
 import type { GraphicsQuality } from "@/lib/settings/player-settings";
+import { renderQuality } from "@/lib/render/graphics-preset";
 
 /*
  * Video screens of a circuit: a circuit's screen materials (a TV, a big screen, the Las Vegas Sphere) show a short
@@ -304,7 +305,7 @@ export function attachCircuitScreens(
   };
   document.addEventListener("visibilitychange", onVisibility);
 
-  const applyQuality = (quality: GraphicsQuality) => setVideoOn(!opts.stillsOnly && quality !== "low");
+  const applyQuality = (quality: GraphicsQuality) => setVideoOn(!opts.stillsOnly && renderQuality(quality) !== "low");
   applyQuality(opts.quality);
 
   return {

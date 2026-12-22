@@ -82,6 +82,7 @@ import {
 import { isMousePedalMode, type MousePedalMode } from "@/lib/input/mouse-buttons";
 import { MOUSE_STEER_TRAVEL_DEFAULT, MOUSE_STEER_TRAVEL_MAX, MOUSE_STEER_TRAVEL_MIN } from "@/lib/input/mouse-steer";
 import { mobileClassGpu } from "@/lib/vr/headset";
+import { GRAPHICS_QUALITIES, renderQuality, type GraphicsQuality } from "@/lib/render/graphics-preset";
 import { isDrivingCameraMode } from "@/lib/render/camera-modes";
 import { parseCameraNudges, type CameraNudges } from "@/lib/settings/camera-nudges";
 import { AI_SKILL_DEFAULT } from "@/lib/sim/ai-tuning";
@@ -483,11 +484,11 @@ export const BOARD_WIDGET_MODES: readonly BoardWidgetMode[] = ["lapEnd", "open",
 export type VirtualMirrorMode = "auto" | "always" | "off";
 
 /**
- * The graphics preset. "ultra" (beta) is High drawn on the WebGPU renderer, offered only on desktops whose browser has
- * WebGPU (render/webgpu-support.ts); a session that can't have WebGPU draws High for it. Saves from before Ultra keep
- * their preset.
+ * The graphics preset (render/graphics-preset.ts). "verylow" is Low drawn straight to the screen. "ultra" (beta) is High
+ * drawn on the WebGPU renderer, offered only on desktops whose browser has WebGPU (render/webgpu-support.ts); a session
+ * that can't have WebGPU draws High for it. Saves from before Ultra keep their preset.
  */
-export type GraphicsQuality = "low" | "medium" | "high" | "ultra";
+export type { GraphicsQuality };
 
 export interface GraphicsSettings {
   quality: GraphicsQuality;
@@ -551,7 +552,7 @@ export interface GraphicsSettings {
 }
 
 /** The car mirrors' default on a graphics preset: off on Low (a phone's frame time), on above */
-export const carMirrorsByPreset = (quality: GraphicsQuality): boolean => quality !== "low";
+export const carMirrorsByPreset = (quality: GraphicsQuality): boolean => renderQuality(quality) !== "low";
 
 /**
  * Whether the car's own mirrors are live: the player's choice, else the preset's. In a headset they are the only rear
@@ -1384,7 +1385,7 @@ function parseGraphics(v: unknown): GraphicsSettings {
   const d = defaultGraphicsSettings();
   if (!isObj(v)) return d;
   return {
-    quality: oneOf(v.quality, ["low", "medium", "high", "ultra"] as const, d.quality),
+    quality: oneOf(v.quality, GRAPHICS_QUALITIES, d.quality),
     renderScale: num(v.renderScale, 0.5, 1.5, d.renderScale),
     driverBody: bool(v.driverBody, d.driverBody),
     // Saves from before these take this device's defaults
