@@ -55,8 +55,8 @@ const DRIVE: Record<string, string> = { RWD: 'rear-wheel drive', FWD: 'front-whe
  * package names a game car for that (`{ "car": <id> }`), never a vehicle model: each base model's own car, except where
  * the engine is plainly another kind. An open-wheeler on the F1 model sounds as LC26's turbo V6 when it has a turbo, as
  * F1 2007's V8 when it revs past 12 000 rpm without one, and as the BMW M1 Procar's racing six below that (an older
- * single-seater); one on the McLaren MP4-13's model keeps its V10; a turbocharged GT on the AMG's model as the BMW M4
- * GT3's twin-turbo six. The game plays the borrowed bank on the car's own limiter
+ * single-seater); one on the McLaren MP4-13's or the FR3.5's model keeps that car's own sound; a turbocharged GT on the
+ * AMG's model as the BMW M4 GT3's twin-turbo six. The game plays the borrowed bank on the car's own limiter
  */
 const BASE_SOUND: Record<VehicleModelId, string> = {
   lc26: 'lc26',
@@ -64,6 +64,7 @@ const BASE_SOUND: Record<VehicleModelId, string> = {
   'f12026-car': 'lc26',
   'f1-2007': 'f1-2007',
   'mclaren-mp4-13': 'mclaren-mp4-13',
+  'fr35-2014': 'fr35-2014',
   'amg-gt3': 'amg-gt3',
   'lc-gt3': 'lc-gt3',
   'bmw-m6-gt3': 'bmw-m6-gt3',
@@ -95,7 +96,7 @@ const BASE_SOUND: Record<VehicleModelId, string> = {
 
 export function soundCarFor(base: VehicleModelId, limiterRpm: number, turbo: boolean): string {
   let id = BASE_SOUND[base] ?? 'lc26';
-  if (VEHICLE_MODELS[base]?.classId === 'f1' && base !== 'f1-2007' && base !== 'mclaren-mp4-13' && limiterRpm > 0 && !turbo) id = limiterRpm >= 12000 ? 'f1-2007' : 'bmw-m1-procar';
+  if (VEHICLE_MODELS[base]?.classId === 'f1' && base !== 'f1-2007' && base !== 'mclaren-mp4-13' && base !== 'fr35-2014' && limiterRpm > 0 && !turbo) id = limiterRpm >= 12000 ? 'f1-2007' : 'bmw-m1-procar';
   else if (base === 'amg-gt3' && turbo) id = 'bmw-m4-gt3';
   return BUILT_IN_CAR_IDS.has(id) ? id : 'lc26';
 }
