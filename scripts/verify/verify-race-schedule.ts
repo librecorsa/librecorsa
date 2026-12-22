@@ -34,6 +34,7 @@ import {
   planKeyOf,
   RACE_MIN_SEATS,
   RACE_PAIRS,
+  RACE_PAIRS_ALL,
   RACE_PAIRS_BEFORE_2026_W51,
   RACE_PAIRS_FROM_MS,
   RACE_TARGET_S,
@@ -527,9 +528,11 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
   };
   const turnDeg = (data: TrackFile, from: number, to: number) => (Math.abs(((headingAt(data, to) - headingAt(data, from) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * 180) / Math.PI;
 
+  // The track files are checked against the whole list, the pairs of cars and circuits on hold included: a hold
+  // comes off with one line, and what it lets back in must already be right
   let looked = 0;
   const bad: string[] = [];
-  for (const p of RACE_PAIRS) {
+  for (const p of RACE_PAIRS_ALL) {
     const data = load(p.trackId);
     if (!data) continue;
     looked++;
@@ -542,7 +545,7 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
     if (raceSeatsOn(p.trackId) < RACE_MIN_SEATS) bad.push(`${p.trackId}: the race seats ${raceSeatsOn(p.trackId)}`);
   }
   check(
-    `track files: a plan pair's check passed and its lap is the plan's, an own-driver pair has no passed plan, every grid seats ${RACE_MIN_SEATS} (${looked} of ${RACE_PAIRS.length} pairs here)`,
+    `track files: a plan pair's check passed and its lap is the plan's, an own-driver pair has no passed plan, every grid seats ${RACE_MIN_SEATS} (${looked} of ${RACE_PAIRS_ALL.length} pairs here)`,
     bad.length === 0,
     bad.join('; '),
   );
@@ -565,7 +568,7 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
     const data = load(trackId);
     if (!data) continue;
     weeksLooked++;
-    const passed = planOf(data, vehicle)?.ok === true || RACE_PAIRS.some((p) => p.ownDriver === true && planKeyOf(p) === key);
+    const passed = planOf(data, vehicle)?.ok === true || RACE_PAIRS_ALL.some((p) => p.ownDriver === true && planKeyOf(p) === key);
     if (passed === WEEKLY_PAIRS_WITHOUT_PLAN.has(key)) weekBad.push(`${key}: ${passed ? 'races (a passed plan, or its own driver on the list), listed as without' : 'no passed plan, not listed'}`);
   }
   check(`track files: the weeks' pairs without a passed plan check are the ones listed (${weeksLooked} of ${weekKeys.length} pairs here)`, weekBad.length === 0, weekBad.join('; '));
@@ -601,7 +604,7 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
   // Every circuit that races is on the list: all but the hill climbs, the kart track, the drift layout and the circuits
   // whose grid or lap doesn't fit a race
   const LEFT_OUT = new Set(['borgloh', 'goodwood', 'speedvegas_kart', 'okayama_drift', 'dunsfold', 'vir_patriot', 'spielberg_inner', 'le_mans_82']);
-  const offList = ids.filter((id) => !LEFT_OUT.has(id) && !RACE_PAIRS.some((p) => p.trackId === id));
+  const offList = ids.filter((id) => !LEFT_OUT.has(id) && !RACE_PAIRS_ALL.some((p) => p.trackId === id));
   check(`track files: every circuit that races is on the list (${ids.length} circuits here)`, offList.length === 0, offList.join());
 }
 
