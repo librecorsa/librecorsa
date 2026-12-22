@@ -74,6 +74,30 @@ interface SkyExtraUniforms {
   rainDeck: THREE.IUniform<number>;
   /** The deck's radiance scale: the clouds' own (dimmed by rain as they are) */
   rainDeckScale: THREE.IUniform<number>;
+  /** 0..1: the haze over the horizon (lowAirFor) */
+  airHaze: THREE.IUniform<number>;
+  /** The glow round the sun, against the sky's own light there, and its colour */
+  airGlow: THREE.IUniform<THREE.Color>;
+}
+
+/**
+ * The dust and damp of the lowest air, which the library's clean mountain atmosphere leaves out: a band of paler,
+ * brighter sky over the horizon, and a glow round the sun (forward scattering), warm when it is low. Without them the
+ * noon sky ran one flat steel blue down to the hills, and a low sun was a white coin on a mauve sky. On the visible sky
+ * and the environment bake alike, a few operations per sky pixel. Gone by night; cloud and rain have their own skies.
+ */
+export function lowAirFor(sunElevationSin: number, cloud: number, rain: number): { haze: number; glow: [number, number, number] } {
+  const { smoothstep, clamp, lerp } = THREE.MathUtils;
+  const day = smoothstep(sunElevationSin, -0.06, 0.08);
+  const clear = (1 - 0.75 * clamp(cloud, 0, 1)) * (1 - clamp(rain, 0, 1));
+  // 0 with the sun up, 1 with it at 15 degrees and under
+  const low = 1 - smoothstep(sunElevationSin, 0.26, 0.6);
+  const strength = day * clear;
+  return {
+    // (a low sun colours the horizon itself: a full haze over it washed the warm band out)
+    haze: 0.62 * strength * lerp(1, 0.3, low),
+    glow: [strength * lerp(0.5, 0.8, low), strength * lerp(0.48, 0.62, low), strength * lerp(0.45, 0.4, low)],
+  };
 }
 
 type PatchedSkyMaterial = SkyMaterial & { uniforms: SkyMaterial["uniforms"] & SkyExtraUniforms };
@@ -82,13 +106,26 @@ type PatchedSkyMaterial = SkyMaterial & { uniforms: SkyMaterial["uniforms"] & Sk
 export const SKY_FRAGMENT_PATCHES: readonly ShaderPatch[] = [
   [
     "uniform vec3 groundAlbedo;",
-    "uniform vec3 groundAlbedo;\nuniform float skyRadianceScale;\nuniform float showSunDisc;\nuniform float overcast;\nuniform vec3 overcastTint;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainDeck;\nuniform float rainDeckScale;",
+    "uniform vec3 groundAlbedo;\nuniform float skyRadianceScale;\nuniform float showSunDisc;\nuniform float overcast;\nuniform vec3 overcastTint;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainDeck;\nuniform float rainDeckScale;\nuniform float airHaze;\nuniform vec3 airGlow;",
   ],
   ["radiance += transmittance * GetSolarRadiance() * antialias;", "radiance += transmittance * GetSolarRadiance() * antialias * showSunDisc;"],
   [
     "outputColor.a = 1.0;",
     /* glsl */ `outputColor.rgb *= skyRadianceScale;
   float skyLuma = dot(outputColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  if (airHaze > 0.0) {
+    // The lowest air (lowAirFor): pale over the horizon, glowing round the sun
+    float airBand = airHaze * exp(-7.0 * abs(dot(rayDirection, normalize(cameraPosition))));
+    // (both ease off where the sky is bright already: lifted past white under a low sun, it met the tone mapping's hue
+    // shift there and drew a bluish arc)
+    float airEase = 1.0 / (1.0 + skyLuma * skyLuma);
+    outputColor.rgb = mix(outputColor.rgb, vec3(0.93, 1.0, 1.1) * (skyLuma * (1.0 + 0.3 * airEase)), airBand);
+    float airMu = max(dot(rayDirection, sunDirection), 0.0);
+    float airMu4 = airMu * airMu * airMu * airMu;
+    float airMu16 = airMu4 * airMu4 * airMu4 * airMu4;
+    outputColor.rgb += airGlow * (skyLuma * airEase * (0.3 * airMu4 * airMu4 + 0.3 * airMu16 * airMu16 * airMu16));
+    skyLuma = dot(outputColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  }
   outputColor.rgb = mix(outputColor.rgb, vec3(skyLuma) * overcastTint, overcast);
   if (rainDeck > 0.0) {
     // Under a rain deck the sky above the horizon goes flat grey at the mean of the sky's light from every direction
@@ -352,6 +389,8 @@ export function createSkyMaterial(sun: boolean, reversedDepth: boolean): Patched
     nightStars: { value: 0 },
     rainDeck: { value: 0 },
     rainDeckScale: { value: SKY_RADIANCE_SCALE },
+    airHaze: { value: 0 },
+    airGlow: { value: new THREE.Color(0, 0, 0) },
   } satisfies SkyExtraUniforms);
   material.fragmentShader = patchShader(material.fragmentShader, SKY_FRAGMENT_PATCHES, "physical sky");
   if (reversedDepth) {
@@ -912,6 +951,9 @@ export class PhysicalSky {
     bake.overcast.value = look.bakeOvercast;
     sky.overcast.value = Math.max(look.skyOvercast, 0.92 * deck);
     for (const u of [sky, bake]) {
+      const air = lowAirFor(this.sunElevationSin, cloud, rain);
+      u.airHaze.value = air.haze;
+      u.airGlow.value.setRGB(...air.glow);
       u.rainDeck.value = look.rainDeck;
       u.rainDeckScale.value = look.rainDeckScale;
       u.nightSky.value = look.nightSky;
