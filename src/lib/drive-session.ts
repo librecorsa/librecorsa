@@ -133,7 +133,7 @@ import { raceSetupFor } from "@/lib/sim/session-race-setup";
 import { applySpeedLimiter, JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
 import { peerWakeEmitters, TrackEnvironment, type CarPlace } from "@/lib/sim/track-environment";
 import type { WakeEmitterCar } from "@/lib/sim/aero-wake";
-import { GamepadHaptics } from "@/lib/sim/gamepad-haptics";
+import { GamepadHaptics, V4_BRAKE_PEAKS } from "@/lib/sim/gamepad-haptics";
 import { DualSenseDriver } from "@/lib/input/dualsense-driver";
 import { dualSenseHid } from "@/lib/input/webhid-dualsense";
 import { getMultiplayerManager, type InterpolatedPeerState, type P2PConnectionStatus } from "@/lib/sim/multiplayer-sync";
@@ -192,7 +192,6 @@ import { V4SimClock } from "@/lib/sim/v4-sim-clock";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
 import { padBrakePedal } from "@/lib/input/pad-brake";
 import { CarBrakeCurve } from "@/lib/input/v4-brake-map";
-import { v4BrakePeaks } from "@/lib/sim/v4-tyre-peak";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4PitLane } from "@/lib/v4-pit-lane";
@@ -9084,7 +9083,7 @@ export class DriveSession {
       const triggerPedals = pedalsOnTriggers(padTuning.pedalSources);
       // (V4's drawn car as last drawn, when V4 drives it)
       const feltTel = v4CarTel ?? physics.telemetry;
-      const brakePeaks = v4CarTel ? v4BrakePeaks(vehicleNow) : undefined;
+      const brakePeaks = v4CarTel ? V4_BRAKE_PEAKS : undefined;
       haptics.update(feltTel, dtSeconds, rumbleEnabled && driving, {
         triggerRumble: padTuning.triggerRumble && triggerPedals,
         triggerSlipAlwaysOn: padTuning.triggerSlipAlwaysOn,

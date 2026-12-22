@@ -320,6 +320,11 @@ const LOCK_PULSE_SLIP = -0.12;
  */
 const LOCK_PULSE_FROM_PEAK = 1.1;
 const LIMIT_BUZZ_FROM_PEAK = 0.5;
+/**
+ * `brakePeaks` for a car V4 drives: 1 front and rear, since V4 publishes each wheel's normalised slip over the slip its
+ * own tyre brakes hardest at (`slip_of_peak`, crates/lc-sim/src/vehicle/state.rs)
+ */
+export const V4_BRAKE_PEAKS: readonly [number, number] = [1, 1];
 /** The warning buzz at the tyre's peak (0..1) */
 const LIMIT_BUZZ_MAX = 0.4;
 
@@ -333,7 +338,7 @@ export interface TriggerCueOptions {
   /** Buzz near the grip limit with ABS / traction control on too */
   triggerSlipAlwaysOn?: boolean;
   /**
-   * The front and rear tyres' braking peaks in normalised slip (v4-tyre-peak.ts), given for a car V4 drives: its brake
+   * The front and rear tyres' braking peaks in normalised slip (`V4_BRAKE_PEAKS`), given for a car V4 drives: its brake
    * cues then follow the wheel nearest to locking, against its own tyre's peak. Without them they are as they always were
    */
   brakePeaks?: readonly [number, number];

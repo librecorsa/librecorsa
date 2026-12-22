@@ -190,7 +190,7 @@ pub fn ai_abs(state: &mut [f64; 4], wheels: &[WheelState; 4], speed: f64, model:
     for (i, wi) in wheels.iter().enumerate() {
         let lock = if speed > 3.0 { js::max(0.0, -wi.slip_ratio) / js::max(0.02, wi.peak_brake_slip_ratio) } else { 0.0 };
         if model == PhysicsModel::V4 {
-            let lock = if speed > 3.0 && wi.slip_ratio < 0.0 && wi.combined_slip.is_finite() { js::max(lock, wi.combined_slip) } else { lock };
+            let lock = if speed > 3.0 && wi.slip_ratio < 0.0 && wi.slip_of_peak.is_finite() { js::max(lock, wi.slip_of_peak) } else { lock };
             let mu = if wi.brake_disc.mu_factor.is_finite() { js::clamp(wi.brake_disc.mu_factor, 0.5, 1.5) } else { 1.0 };
             let gain = js::clamp(speed / AI_ABS_V4_REF_SPEED_MS, AI_ABS_V4_SPEED_GAIN_MIN, 1.0) / mu;
             let e = js::clamp(lock - if wi.is_front { AI_ABS_V4_TARGET } else { AI_ABS_V4_TARGET_REAR }, -1.0, 1.0);
@@ -1043,6 +1043,7 @@ mod tests {
             w.peak_brake_slip_ratio = 0.1;
             w.slip_ratio = -0.12; // 1.2x peak -> positive lock error
             w.combined_slip = 1.2;
+            w.slip_of_peak = 1.2;
             w.brake_disc.mu_factor = 1.0;
         }
         // Lower speed reduces V4 PI step so loop gain stays bounded as 1/v grows.

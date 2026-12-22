@@ -34,8 +34,6 @@ export interface MeasuredCar {
   key: string;
   /** The front's share of the brake by default */
   bias: number;
-  /** The front and rear tyres' brush fullness on V4 (brush_v4.rs) */
-  fullness: [number, number];
   windows: BrakeRow[];
 }
 
@@ -82,7 +80,6 @@ export function brakeWindowOf(car: MeasuredCar): V4BrakeWindow {
     bias: car.bias,
     front: r3n(front),
     rear: r3n(rear),
-    fullness: car.fullness,
   };
 }
 
@@ -93,7 +90,7 @@ export function tableSource(fleet: MeasuredFleet): string {
     const w = brakeWindowOf(car);
     return (
       `  ${JSON.stringify(car.id)}: { free: ${w.free}, from: ${w.from}, lock: ${n(w.lock)}, bias: ${w.bias}, ` +
-      `front: ${n(w.front)}, rear: ${n(w.rear)}, fullness: [${w.fullness.join(", ")}] },`
+      `front: ${n(w.front)}, rear: ${n(w.rear)} },`
     );
   };
   return `/**

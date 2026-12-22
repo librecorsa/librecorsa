@@ -34,7 +34,7 @@ const CASES = [
 /** The measuring test's own JSON */
 interface Raw {
   physicsRevision: number;
-  cars: (Omit<MeasuredCar, "fullness"> & { compounds: { name: string; fullness: [number, number] }[] })[];
+  cars: MeasuredCar[];
 }
 
 const root = path.resolve(__dirname, "../..");
@@ -73,7 +73,6 @@ function kept(raw: Raw): MeasuredFleet {
       id: c.id,
       key: c.key,
       bias: c.bias,
-      fullness: c.compounds[0]!.fullness,
       windows: c.windows.map((w) => ({
         kmh: w.kmh,
         water: w.water,

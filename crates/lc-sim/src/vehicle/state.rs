@@ -23,7 +23,7 @@ use crate::aero_road_frame::{AeroSideForceParams, WingAeroLagState, create_wing_
 use crate::aero_wake::{AeroWakeState, DEFAULT_AERO_WAKE};
 use crate::auto_gearbox::{AutoShiftInput, AutoShiftSchedule, BrakeDownshift, ManualShiftOverride, create_auto_shift_input};
 use crate::body_outline::{OutlinePoint, body_outline, convex_hull_indices};
-use crate::brake_hydraulics::{BrakeHydraulicParams, resolve_brake_hydraulic_params};
+use crate::brake_hydraulics::{BrakeHydraulicParams, brush_peak_brake_slip_ratio, brush_peak_drive_slip_ratio, resolve_brake_hydraulic_params};
 use crate::brake_physics::{
     BrakeCompoundKind, BrakeDiscState, create_brake_disc_state, default_disc_thickness_mm, reset_brake_disc_state,
 };
@@ -185,7 +185,12 @@ pub struct WheelState {
     pub nominal_peak_drive_slip: f64,
     pub grip_state: f64,
     pub cornering_stiffness: f64,
+    /// Combined slip over the slip the tyre's data calls its peak (the whole patch sliding from 1): the heat's, the
+    /// lag's and the scrub's reading of how far the tyre slides.
     pub combined_slip: f64,
+    /// Combined slip over the slip where the tyre's force is highest (1 at the most grip), what an aid or a driver aims
+    /// at: `combined_slip` under V3 and on a tyre without a fullness, more of it on one with (`force_peak_share`).
+    pub slip_of_peak: f64,
     pub circle_fraction: f64,
     /// V4: the aligning moment's lever behind the patch centre (m); 0 under V3.
     pub pneumatic_trail_m: f64,
@@ -879,6 +884,7 @@ fn make_wheel(i: usize, cfg: &CarPhysicsConfig, a: f64, b: f64, ffb_trail: f64, 
         grip_state: 1.0,
         cornering_stiffness: 0.0,
         combined_slip: 0.0,
+        slip_of_peak: 0.0,
         circle_fraction: 0.0,
         pneumatic_trail_m: 0.0,
         sliding_fraction: 0.0,
@@ -1564,7 +1570,14 @@ impl VehiclePhysics {
             let start_c = self.tyre_start_temp_c(t);
             let cold_psi = default_cold_pressure_psi(t);
             let (cold_ref_c, stretch) = (t.pressure_data.cold_ref_c, rt.rim_gas.carcass_volume_stretch_per_psi);
-            let (nb, nd) = (rt.nominal_peak_brake_slip, rt.nominal_peak_drive_slip);
+            let (nb, nd) = match rt.brush.as_ref().filter(|_| self.model == PhysicsModel::V4) {
+                // V4: where the force peaks, as each sub-step publishes it
+                Some(b) => {
+                    let aim = b.tan_peak0 * b.force_peak_share();
+                    (brush_peak_brake_slip_ratio(aim, b.long_stiffness_mult), brush_peak_drive_slip_ratio(aim, b.long_stiffness_mult))
+                }
+                None => (rt.nominal_peak_brake_slip, rt.nominal_peak_drive_slip),
+            };
             self.plank_wear_mm = [0.0; 4];
             self.coolant_temp_c = 90.0;
             let (compound, pad) = (self.brake_compound, self.config.brakes.pad_mu_curve.as_deref());
@@ -2219,6 +2232,7 @@ impl VehiclePhysics {
             w.slip_angle_rad = 0.0;
             w.cornering_stiffness = 0.0;
             w.combined_slip = 0.0;
+            w.slip_of_peak = 0.0;
             w.circle_fraction = 0.0;
             w.camber_left_rad = 0.0;
             w.steer_rad = 0.0;

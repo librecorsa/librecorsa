@@ -157,10 +157,10 @@ const NF_ABS_V3: NonFactoryAbsDry = NonFactoryAbsDry {
 };
 
 /// The non-factory ABS on V4, measured on full-pedal stops (280/200/120 km/h, two biases) and a braked turn at 0.8 g on
-/// five cars. Level 1 brakes at 0.97 of the live peak slip and each level 0.02 lower, so every level stops within 1 % of
-/// a non-locking ABS-off stop while higher levels act sooner. Each wheel's valve acts on its own, reapplies at the
-/// full rate (150 Hz at most) and vents shallowly, and a wheel below 0.7 of its target is not held off by its own
-/// deceleration:
+/// five cars. Level 1 brakes at 0.97 of the slip the tyre brakes hardest at and each level 0.02 lower, so higher levels
+/// act sooner. Over the fleet level 3 stops within 1 % of the best constant pedal without ABS or shorter (the CAT04 3 %
+/// longer, the kart 21 %), and level 8 within 3 %. Each wheel's valve acts on its own, reapplies at the full rate (150 Hz
+/// at most) and vents shallowly, and a wheel below 0.7 of its target is not held off by its own deceleration:
 /// V3's coupled, deep-venting, slow-reapplying cycle braked 4–25 % longer than ABS off on a dry road and kept the
 /// pressure low while the tyres were below their peak.
 const NF_ABS_V4: NonFactoryAbsDry = NonFactoryAbsDry {
@@ -907,8 +907,8 @@ fn axle_slip(v: &VehiclePhysics) -> AxleSlip {
     let (lfl, lfr, lrl, lrr) = (load(0), load(1), load(2), load(3));
     AxleSlip {
         front_slip_deg: weighted(w[0].slip_angle_rad.abs(), w[1].slip_angle_rad.abs(), lfl, lfr) * RAD2DEG,
-        front_nd_slip: weighted(w[0].combined_slip, w[1].combined_slip, lfl, lfr),
-        rear_nd_slip: weighted(w[2].combined_slip, w[3].combined_slip, lrl, lrr),
+        front_nd_slip: weighted(w[0].slip_of_peak, w[1].slip_of_peak, lfl, lfr),
+        rear_nd_slip: weighted(w[2].slip_of_peak, w[3].slip_of_peak, lrl, lrr),
         front_slip_ratio_abs: js::max(w[0].slip_ratio.abs(), w[1].slip_ratio.abs()),
         front_on_road: on_road(0) && on_road(1),
         front_grounded: lfl > 1.0 || lfr > 1.0,

@@ -56,6 +56,18 @@ pub struct BrushTyre {
     pub relaxation_length: f64,
 }
 
+impl BrushTyre {
+    /// Where the curve's force really peaks, as a share of the slip its data calls the peak (normalised slip 1).
+    ///
+    /// `(1 + f) 3u(1 − u)² + u²(3 − 2u)` is highest at `u = (1 + f) / (1 + 3f)`: at the data's peak without a fullness
+    /// `f`, short of it with one (0.75 of it at `f = 0.2`). V4 publishes its peak slips there, so what aims at them aims at
+    /// the most grip; V3 keeps the TS car's.
+    #[must_use]
+    pub fn force_peak_share(&self) -> f64 {
+        (1.0 + self.fullness) / (1.0 + 3.0 * self.fullness)
+    }
+}
+
 /// Forces of [`brush_forces`] (`BrushForces`).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct BrushForces {

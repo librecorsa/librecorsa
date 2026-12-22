@@ -2077,7 +2077,7 @@ fn pose_frame_of(slot: &CarSlot) -> CarPoseFrame {
     p.brake = t.brake as f32;
     p.wheel_spin_rad = f4(core::array::from_fn(|i| w[i].rotation_rad));
     p.wheel_hub_y = f4(core::array::from_fn(|i| w[i].hub_y));
-    p.wheel_slip_norm = f4(core::array::from_fn(|i| w[i].combined_slip));
+    p.wheel_slip_norm = f4(core::array::from_fn(|i| w[i].slip_of_peak));
     p.brake_disc_temp_c = f4(core::array::from_fn(|i| w[i].brake_disc.surface_temp_c));
     p.car_index = u16::from(slot.car_index);
     p.gear = i8::try_from(v.gear).unwrap_or(0);

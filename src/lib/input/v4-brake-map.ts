@@ -34,8 +34,6 @@ export interface V4BrakeWindow {
   /** The brake (pedal × that axle's share) the front, and the rear, wheels lock at; null: they never did */
   front: number | null;
   rear: number | null;
-  /** The front and rear tyres' brush fullness, for the trigger's warning (v4-tyre-peak.ts) */
-  fullness: readonly [number, number];
 }
 
 /** What of the setup moves the pedal a wheel locks at */

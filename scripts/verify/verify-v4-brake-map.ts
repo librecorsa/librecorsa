@@ -15,9 +15,8 @@ import { padBrakePedal, PAD_BRAKE_GAMMA, type PadBrakeTuning, type PedalCurve } 
 import { brakeSetupOf, CarBrakeCurve, carBrakeCurve, setupPedalScale } from '../../src/lib/input/v4-brake-map';
 import { V4_BRAKE_WINDOWS } from '../../src/lib/input/v4-brake-map-table';
 import { DEFAULT_PAD_TUNING, DEFAULT_PLAYER_SETTINGS, parsePlayerSettings, resetPadTuning, type PlayerSettings } from '../../src/lib/settings/player-settings';
-import { triggerCues, triggerMagnitudes } from '../../src/lib/sim/gamepad-haptics';
+import { triggerCues, triggerMagnitudes, V4_BRAKE_PEAKS } from '../../src/lib/sim/gamepad-haptics';
 import { DualSenseFeedback } from '../../src/lib/sim/dualsense-feedback';
-import { v4BrakePeaks } from '../../src/lib/sim/v4-tyre-peak';
 import { dryRows, WINDOWS_FILE, type BrakeRow, type MeasuredFleet } from '../lib/v4-brake-windows';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -195,9 +194,7 @@ check('wider on a dry road in every car, and about as wide as it was at 1 mm of 
 
 console.log('The warning before a wheel locks');
 /** Straight-line braking at 150 km/h with ABS off: each wheel at a share of its tyre's own peak */
-const braking = (vehicle: string, share: readonly number[], o: Record<string, unknown> = {}) => {
-  const peaks = v4BrakePeaks(vehicle);
-  const nd = share.map((s, i) => s * peaks[i < 2 ? 0 : 1]);
+const braking = (share: readonly number[], o: Record<string, unknown> = {}) => {
   return {
     speedKmh: 150,
     throttle: 0,
@@ -207,9 +204,9 @@ const braking = (vehicle: string, share: readonly number[], o: Record<string, un
     gear: 5,
     lateralG: 0,
     longitudinalG: -1.5,
-    wheelSlipRatios: nd.map((n) => -0.09 * n),
+    wheelSlipRatios: share.map((n) => -0.09 * n),
     wheelSlipAnglesDeg: [0, 0, 0, 0],
-    tireSlipRatio: nd,
+    tireSlipRatio: [...share],
     wheelLoadsN: [5000, 5000, 2500, 2500],
     onKerbLeft: false,
     onKerbRight: false,
@@ -218,21 +215,19 @@ const braking = (vehicle: string, share: readonly number[], o: Record<string, un
   } as unknown as CarTelemetry;
 };
 check('on V4 it follows the one wheel nearest to locking, evenly from half its tyre\'s own peak to the peak', () => {
-  for (const vehicle of ['amg-gt3', 'liana', 'porsche-934-rsr']) {
-    const brakePeaks = v4BrakePeaks(vehicle);
-    const buzz = (...share: number[]) => triggerCues(braking(vehicle, share), { brakePeaks }).brakeLimit;
-    assert.equal(buzz(0.5, 0.5, 0.4, 0.4), 0);
-    near(buzz(0.75, 0.3, 0.3, 0.3), 0.2);
-    near(buzz(0.3, 0.3, 0.75, 0.3), 0.2);
-    near(buzz(1, 0.9, 0.8, 0.8), 0.4);
-    const none = triggerCues(braking(vehicle, [0.9, 0.9, 0.9, 0.9], { liveTuner: { absLevel: 5, tcLevel: 5 } }), { brakePeaks });
-    assert.equal(none.brakeLimit, 0, 'ABS on: it has nothing to warn of');
-  }
+  const brakePeaks = V4_BRAKE_PEAKS;
+  const buzz = (...share: number[]) => triggerCues(braking(share), { brakePeaks }).brakeLimit;
+  assert.equal(buzz(0.5, 0.5, 0.4, 0.4), 0);
+  near(buzz(0.75, 0.3, 0.3, 0.3), 0.2);
+  near(buzz(0.3, 0.3, 0.75, 0.3), 0.2);
+  near(buzz(1, 0.9, 0.8, 0.8), 0.4);
+  const none = triggerCues(braking([0.9, 0.9, 0.9, 0.9], { liveTuner: { absLevel: 5, tcLevel: 5 } }), { brakePeaks });
+  assert.equal(none.brakeLimit, 0, 'ABS on: it has nothing to warn of');
 });
 check('on V4 the lock-up pulse starts just past that peak, on the Xbox triggers and the DualSense', () => {
-  const pads = { vehicle: 'liana', brakePeaks: v4BrakePeaks('liana') };
-  const past = braking('liana', [1.15, 0.9, 0.6, 0.6]);
-  const under = braking('liana', [1.05, 0.9, 0.6, 0.6]);
+  const pads = { brakePeaks: V4_BRAKE_PEAKS };
+  const past = braking([1.15, 0.9, 0.6, 0.6]);
+  const under = braking([1.05, 0.9, 0.6, 0.6]);
   assert.ok(Math.min(...past.wheelSlipRatios) > -0.12, 'before the fixed slip would have said so');
   assert.deepEqual([triggerCues(past, pads).locking, triggerCues(under, pads).locking, triggerCues(past).locking], [true, false, false]);
   assert.ok(triggerMagnitudes(past, 0, pads).left > triggerMagnitudes(under, 0, pads).left, 'and stronger than the warning');
@@ -251,10 +246,10 @@ check('on V4 the lock-up pulse starts just past that peak, on the Xbox triggers 
   assert.notDeepEqual(frame(pads.brakePeaks), frame(undefined));
 });
 check('cornering at the limit and a wheel in the air do not set it off', () => {
-  const opts = { brakePeaks: v4BrakePeaks('amg-gt3') };
-  const cornering = braking('amg-gt3', [1, 1, 1, 1], { wheelSlipRatios: [0.001, 0.001, 0.001, 0.001], wheelSlipAnglesDeg: [7, 7, 7, 7] });
+  const opts = { brakePeaks: V4_BRAKE_PEAKS };
+  const cornering = braking([1, 1, 1, 1], { wheelSlipRatios: [0.001, 0.001, 0.001, 0.001], wheelSlipAnglesDeg: [7, 7, 7, 7] });
   assert.equal(triggerCues(cornering, opts).brakeLimit, 0);
-  const lifted = braking('amg-gt3', [0.4, 2, 0.4, 0.4], { wheelLoadsN: [7000, 0, 4000, 4000] });
+  const lifted = braking([0.4, 2, 0.4, 0.4], { wheelLoadsN: [7000, 0, 4000, 4000] });
   assert.deepEqual([triggerCues(lifted, opts).brakeLimit, triggerCues(lifted, opts).locking], [0, false]);
 });
 check('without the peaks (the game\'s own physics) the cues are what they were', () => {
@@ -262,7 +257,7 @@ check('without the peaks (the game\'s own physics) the cues are what they were',
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
   for (let i = 0; i < 400; i++) {
     const share = [0, 1, 2, 3].map((w) => 1.6 * Math.abs(Math.sin(i * 0.37 + w)));
-    const t = braking('amg-gt3', share);
+    const t = braking(share);
     const cues = triggerCues(t);
     const slip = (5000 * share[0]! + 5000 * share[1]! + 2500 * share[2]! + 2500 * share[3]!) / 15000 + 0.15;
     const buzz = slip > 0.5 ? (Math.pow(clamp01((slip - 0.5) / 0.5), 4) * 0.95 + 0.05) * 0.4 : 0;
@@ -270,7 +265,7 @@ check('without the peaks (the game\'s own physics) the cues are what they were',
     assert.equal(cues.locking, Math.min(...t.wheelSlipRatios) < -0.12);
     assert.deepEqual(triggerCues(t, { triggerSlipAlwaysOn: false, brakePeaks: undefined }), cues);
   }
-  assert.match(session, /const brakePeaks = v4CarTel \? v4BrakePeaks\(vehicleNow\) : undefined;/);
+  assert.match(session, /const brakePeaks = v4CarTel \? V4_BRAKE_PEAKS : undefined;/);
 });
 
 console.log(`\n${passed} checks passed`);

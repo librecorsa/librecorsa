@@ -17,7 +17,7 @@ use super::state::{VehicleInputs, VehiclePhysics};
 use crate::aero_road_frame::road_normal_strut_scale;
 use crate::brake_hydraulics::{brush_peak_brake_slip_ratio, brush_peak_drive_slip_ratio};
 use crate::brush_tyre::{
-    BrushForces, brush_forces, brush_peak_slip_tan, brush_relaxation_length, brush_slip_stiffness, brush_speed_grip,
+    BrushForces, BrushTyre, brush_forces, brush_peak_slip_tan, brush_relaxation_length, brush_slip_stiffness, brush_speed_grip,
 };
 use crate::flat_spot::{FLAT_SPOT_ACTIVE_SEVERITY, FLAT_SPOT_SYNTHETIC_FFB_SHARE, FlatSpotSample, evaluate_flat_spot_geometry};
 use crate::js;
@@ -948,15 +948,20 @@ impl VehiclePhysics {
                 w.mu_y = mu_y;
                 w.mu_x = mu_x;
                 w.grip_state = base;
-                w.peak_slip_angle_rad = det64::atan(tan_peak);
+                // What the aids and the drivers aim at. V4: where the force is highest, short of the data's peak on a
+                // tyre with a fullness; V3: the data's peak, as the TS car
+                let peak_share = if v4 { tyre.brush.as_ref().map_or(1.0, BrushTyre::force_peak_share) } else { 1.0 };
+                let tan_aim = tan_peak * peak_share;
+                w.peak_slip_angle_rad = det64::atan(tan_aim);
                 if let Some(bt) = tyre.brush.as_ref() {
-                    w.peak_brake_slip_ratio = brush_peak_brake_slip_ratio(tan_peak, bt.long_stiffness_mult);
-                    w.peak_drive_slip_ratio = brush_peak_drive_slip_ratio(tan_peak, bt.long_stiffness_mult);
+                    w.peak_brake_slip_ratio = brush_peak_brake_slip_ratio(tan_aim, bt.long_stiffness_mult);
+                    w.peak_drive_slip_ratio = brush_peak_drive_slip_ratio(tan_aim, bt.long_stiffness_mult);
                 } else {
                     w.peak_brake_slip_ratio = tyre.peak_slip_ratio;
                     w.peak_drive_slip_ratio = tyre.peak_slip_ratio;
                 }
                 w.combined_slip = s;
+                w.slip_of_peak = s / peak_share;
 
                 // Low-speed contact damping (keeps a parked car from ringing on the carcass spring)
                 let max_x = mu_x * fz;
@@ -1028,6 +1033,7 @@ impl VehiclePhysics {
                 };
             } else {
                 w.combined_slip = 0.0;
+                w.slip_of_peak = 0.0;
                 w.circle_fraction = 0.0;
                 w.patch_half_length_m = 0.0;
                 w.cornering_stiffness = 0.0;
