@@ -1493,7 +1493,8 @@
       "createHint": "Keine andere Anmeldung nötig",
       "create": "Erstellen",
       "needsBrowserCode": "Die Anmeldung mit {providers} braucht einen Browser. Melde dich auf librecorsa.org/account an, wähle „Code anzeigen“ und gib ihn hier ein.",
-      "needsBrowser": "Die Anmeldung mit {providers} braucht einen Browser."
+      "needsBrowser": "Die Anmeldung mit {providers} braucht einen Browser.",
+      "ageNote": "Konten sind für Spieler ab 13 Jahren gedacht (oder dem Mindestalter für digitale Einwilligung in deinem Land)."
     },
     "signedIn": {
       "yourAccount": "Dein Konto",

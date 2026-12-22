@@ -1493,7 +1493,8 @@
       "createHint": "다른 로그인 방법이 필요 없습니다",
       "create": "만들기",
       "needsBrowserCode": "{providers} 로그인에는 브라우저가 필요합니다. librecorsa.org/account에서 로그인하고 코드 표시를 선택한 뒤 여기에 코드를 입력하십시오.",
-      "needsBrowser": "{providers} 로그인에는 브라우저가 필요합니다."
+      "needsBrowser": "{providers} 로그인에는 브라우저가 필요합니다.",
+      "ageNote": "계정은 만 13세 이상(또는 거주 국가의 최소 디지털 동의 연령 이상) 플레이어를 위한 것입니다."
     },
     "signedIn": {
       "yourAccount": "내 계정",

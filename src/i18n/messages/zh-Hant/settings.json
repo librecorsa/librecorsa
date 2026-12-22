@@ -1493,7 +1493,8 @@
       "createHint": "不需要其他登入方式",
       "create": "建立",
       "needsBrowserCode": "{providers} 登入需要使用瀏覽器。請前往 librecorsa.org/account 登入，選擇「顯示代碼」，再於此輸入。",
-      "needsBrowser": "{providers} 登入需要使用瀏覽器。"
+      "needsBrowser": "{providers} 登入需要使用瀏覽器。",
+      "ageNote": "帳號僅供年滿 13 歲（或達到所在國家／地區最低數位同意年齡）的玩家使用。"
     },
     "signedIn": {
       "yourAccount": "你的帳號",

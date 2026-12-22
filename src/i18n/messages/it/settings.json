@@ -1493,7 +1493,8 @@
       "createHint": "Non serve nessun altro accesso",
       "create": "Crea",
       "needsBrowserCode": "L’accesso con {providers} richiede un browser. Accedi su librecorsa.org/account, scegli Mostra un codice e digitalo qui.",
-      "needsBrowser": "L’accesso con {providers} richiede un browser."
+      "needsBrowser": "L’accesso con {providers} richiede un browser.",
+      "ageNote": "Gli account sono riservati ai giocatori di almeno 13 anni (o all’età minima per il consenso digitale nel tuo Paese)."
     },
     "signedIn": {
       "yourAccount": "Il tuo account",

@@ -1493,7 +1493,8 @@
       "createHint": "Başka bir giriş yöntemi gerekmez",
       "create": "Oluştur",
       "needsBrowserCode": "{providers} girişi için tarayıcı gerekir. librecorsa.org/account adresinde giriş yap, Kod göster’i seç ve kodu buraya yaz.",
-      "needsBrowser": "{providers} girişi için tarayıcı gerekir."
+      "needsBrowser": "{providers} girişi için tarayıcı gerekir.",
+      "ageNote": "Hesaplar 13 yaş ve üzeri (veya ülkendeki asgari dijital rıza yaşındaki) oyuncular içindir."
     },
     "signedIn": {
       "yourAccount": "Hesabın",

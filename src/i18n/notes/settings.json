@@ -414,6 +414,7 @@
   "account.signedOut.create": "Button, short: create an account with a passkey.",
   "account.signedOut.needsBrowserCode": "In the desktop app. {providers} is a list of sign-in names already joined in the player's language: “Discord”, “Discord and Google”, “Discord, Google and a passkey”.",
   "account.signedOut.needsBrowser": "In the desktop app. {providers} is a list of sign-in names already joined in the player's language: “Discord”, “Discord and Google”, “Discord, Google and a passkey”.",
+  "account.signedOut.ageNote": "Minimum-age disclosure shown inside the signed-out Account card (13+ or minimum digital consent age in the player's country).",
   "account.signedIn.yourAccount": "Card heading when the account has no driver name yet.",
   "account.signedIn.signedInWith": "Under the card heading. {ways} is a list of sign-in names already joined in the player's language: “Discord”, “Discord and Google”, “Discord, Google and a passkey”.",
   "account.signedIn.combineLabel": "Row when this device and the account both have a save and the player hasn't chosen how to combine them yet.",

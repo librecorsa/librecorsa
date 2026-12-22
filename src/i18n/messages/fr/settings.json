@@ -1493,7 +1493,8 @@
       "createHint": "Aucune autre connexion nécessaire",
       "create": "Créer",
       "needsBrowserCode": "La connexion avec {providers} nécessite un navigateur. Connectez-vous sur librecorsa.org/account, choisissez Afficher un code et saisissez-le ici.",
-      "needsBrowser": "La connexion avec {providers} nécessite un navigateur."
+      "needsBrowser": "La connexion avec {providers} nécessite un navigateur.",
+      "ageNote": "Les comptes sont réservés aux joueurs âgés de 13 ans et plus (ou ayant l’âge minimal de consentement numérique dans votre pays)."
     },
     "signedIn": {
       "yourAccount": "Votre compte",

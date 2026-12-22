@@ -1493,7 +1493,8 @@
       "createHint": "Tanpa cara masuk lain",
       "create": "Buat",
       "needsBrowserCode": "Masuk dengan {providers} membutuhkan browser. Masuk di librecorsa.org/account, pilih Tampilkan kode, lalu ketik di sini.",
-      "needsBrowser": "Masuk dengan {providers} membutuhkan browser."
+      "needsBrowser": "Masuk dengan {providers} membutuhkan browser.",
+      "ageNote": "Akun diperuntukkan bagi pemain berusia 13+ tahun (atau usia minimum persetujuan digital di negaramu)."
     },
     "signedIn": {
       "yourAccount": "Akunmu",

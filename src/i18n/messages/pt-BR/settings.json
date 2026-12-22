@@ -1493,7 +1493,8 @@
       "createHint": "Não precisa de outro login",
       "create": "Criar",
       "needsBrowserCode": "Entrar com {providers} exige um navegador. Entre em librecorsa.org/account, escolha Mostrar um código e digite aqui.",
-      "needsBrowser": "Entrar com {providers} exige um navegador."
+      "needsBrowser": "Entrar com {providers} exige um navegador.",
+      "ageNote": "As contas são para jogadores com 13 anos ou mais (ou a idade mínima de consentimento digital no seu país)."
     },
     "signedIn": {
       "yourAccount": "Sua conta",

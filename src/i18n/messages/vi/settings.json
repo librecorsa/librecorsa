@@ -1493,7 +1493,8 @@
       "createHint": "Không cần cách đăng nhập nào khác",
       "create": "Tạo",
       "needsBrowserCode": "Đăng nhập bằng {providers} cần dùng trình duyệt. Hãy đăng nhập tại librecorsa.org/account, chọn Hiện mã rồi nhập mã vào đây.",
-      "needsBrowser": "Đăng nhập bằng {providers} cần dùng trình duyệt."
+      "needsBrowser": "Đăng nhập bằng {providers} cần dùng trình duyệt.",
+      "ageNote": "Tài khoản dành cho người chơi từ 13 tuổi trở lên (hoặc độ tuổi đồng ý kỹ thuật số tối thiểu tại quốc gia của bạn)."
     },
     "signedIn": {
       "yourAccount": "Tài khoản của bạn",

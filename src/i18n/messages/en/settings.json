@@ -1494,7 +1494,8 @@
       "createHint": "No other sign-in needed",
       "create": "Create",
       "needsBrowserCode": "{providers} sign-in requires a browser. Sign in at librecorsa.org/account, select Show a code, and enter it here.",
-      "needsBrowser": "{providers} sign-in requires a browser."
+      "needsBrowser": "{providers} sign-in requires a browser.",
+      "ageNote": "Accounts are for players aged 13+ (or the minimum digital consent age in your country)."
     },
     "signedIn": {
       "yourAccount": "Your account",
