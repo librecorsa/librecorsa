@@ -134,3 +134,37 @@ fn braking_on_a_bank_turns_the_car_as_leaning_gravity_does() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+// ---- the wheels' spin
+
+/// In the air the brakes and the engine can only trade spin between the wheels and the rest of the car: braking four
+/// wheels that roll forward pitches the nose down by the angular momentum they lose.
+#[test]
+fn braking_the_wheels_in_the_air_pitches_the_nose_down() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (name, cfg) in CARS {
+        // The wheels' spin, and the pitch momentum of the body with its hubs, which rise and fall on their own (kg m²/s,
+        // + rolling forward and nose down, both about the car's left)
+        let fly = |brake: f64| {
+            let mut c = car(cfg(), 50.0, &flat);
+            lift(&mut c, 60.0);
+            for _ in 0..100 {
+                c.step(DT, &VehicleInputs { brake, ..Default::default() }, &env);
+            }
+            let ch = &c.config.chassis;
+            let (mut spin, mut pitch) = (0.0, c.angular_velocity.dot(c.ex) * c.inertia_body.x);
+            for w in &c.wheels {
+                spin += c.axles[usize::from(!w.is_front)].wheel_inertia * w.omega;
+                let hub_kg = if w.is_front { ch.unsprung_mass_front } else { ch.unsprung_mass_rear };
+                pitch -= hub_kg * w.hardpoint.z * (w.hub_vy - c.velocity.y);
+            }
+            (spin, pitch)
+        };
+        let ((rolling, free), (braked, nose_down)) = (fly(0.0), fly(1.0));
+        let (lost, got) = (rolling - braked, nose_down - free);
+        println!("{name}: the wheels lost {lost:.0} of {rolling:.0} kg m²/s, the car pitched by {got:.0}");
+        assert!(lost > 0.5 * rolling, "{name}: the wheels still spin, {braked:.0} of {rolling:.0} kg m²/s");
+        assert!((got - lost).abs() < 0.05 * lost, "{name}: the wheels lost {lost:.0} kg m²/s and the car pitched by {got:.0}");
+    }
+}

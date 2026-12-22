@@ -1258,6 +1258,16 @@ impl VehiclePhysics {
             hx += spin * det64::cos(w.steer_rad);
             hz -= spin * det64::sin(w.steer_rad);
         }
+        if self.model == PhysicsModel::V4 {
+            // V4: the moment that spins a wheel up or down turns the car the other way: without it the brakes and the
+            // engine could not pitch a car in the air, nor take their share of the load transfer on the road. A car
+            // held for its settle has its wheels' speeds set, not driven
+            if let Some([x, z]) = self.v4.wheel_spin {
+                tb.x -= (hx - x) / h;
+                tb.z -= (hz - z) / h;
+            }
+            self.v4.wheel_spin = if self.pinned_for_settle { None } else { Some([hx, hz]) };
+        }
         let lx = inertia.x * wb.x + hx;
         let ly = inertia.y * wb.y;
         let lz = inertia.z * wb.z + hz;

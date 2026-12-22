@@ -62,6 +62,9 @@ pub struct V4TyreState {
     pub belt_ties: [belt::BeltTieMemo; 4],
     /// Each belt's spin inertia (kg m²), out of its wheel's: the rim spins the rest.
     pub belt_spin_inertia: [f64; 4],
+    /// The wheels' spin about the body's left and forward axes at the last sub-step's end (kg m²/s); none on a car just
+    /// placed.
+    pub wheel_spin: Option<[f64; 2]>,
 }
 
 /// The V4 tyre's lasting state: what a tyre carries through a placement and across a stint (heat beyond the V3
