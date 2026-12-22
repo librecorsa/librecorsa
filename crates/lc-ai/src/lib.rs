@@ -8,6 +8,7 @@
 //! - [`spline`]: the track as the AI reads it, on a 2 m grid, and the circuit's air (`ai-track.ts`).
 //! - [`planner`]: a car's measured limits, the speeds it plans along its line and the plan it drives (`ggv.ts`,
 //!   `speed-plan.ts`, `drive-plan.ts`).
+//! - [`wet_plan`]: what water on the road leaves of those limits.
 //! - [`ggv_tables`]: every car's measured g-g-v table, by model id (`GGV_TABLES` of `ggv.ts`).
 //! - [`driver`]: the autonomous driver tracking its plan through traffic (`F12026CarSim.autopilot`).
 //! - [`world`]: up to 20 cars stepped at 500 Hz, in parallel, with contact resolved in canonical slot order, and the
@@ -34,6 +35,7 @@ pub mod planner;
 pub mod session;
 pub mod spline;
 pub mod v4_calibration;
+pub mod wet_plan;
 pub mod world;
 
 pub use world::{CarSlot, Ground, MAX_GRID_CARS, MAX_STEPS_PER_CALL, RoadFrame, SimWorld, WorldError};
