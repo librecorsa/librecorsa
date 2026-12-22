@@ -21,6 +21,7 @@ import type { RacingLineId, TireCompound, VehicleModelId } from "@/types/f1";
 import type { AiErsIntent } from "./sim/ai-racecraft";
 import { DRAWN_ROAD_EDGES, drawnRoadRangeAt } from "./sim/drawn-road-edges";
 import { aiLineOffsetM } from "./sim/speed-profile";
+import { v4LineMoveAt } from "./sim/v4-line-moves";
 import { isRainCompound } from "./sim/wet-tyres";
 import type { V4FieldCar, V4FieldPort, V4FieldPose } from "./sim/v4-field-car";
 import {
@@ -972,8 +973,8 @@ export function aiTrackJson(track: BuiltTrackData): string {
 
 /**
  * The field's racing line for V4's driver (`load_ai_line`): `[s0, n0, s1, n1, …]`, m along the lap and m right of the
- * centre of V4's AI track (`aiTrackJson`). Where the drawn road is cut short, the line is moved inside it, the move
- * eased in and out
+ * centre of V4's AI track (`aiTrackJson`). Where the circuit's line asks too much of a car on V4, it is moved
+ * (v4-line-moves.ts); where the drawn road is cut short, the line is moved inside it, the move eased in and out
  */
 export function fieldLine(track: BuiltTrackData, line: RacingLineId): Float64Array {
   const L = track.totalLengthM;
@@ -987,7 +988,9 @@ export function fieldLine(track: BuiltTrackData, line: RacingLineId): Float64Arr
   for (let i = 0; i < n; i++) {
     const s = (i * L) / n;
     const sample = track.getSampleAtDistance(s);
-    const offset = aiLineOffsetM(sample, line);
+    // (the road cars drive the GT3s' line where a circuit has none of theirs)
+    const own = line === "road" && sample.racingLineOffsetRoad === undefined ? "gt3" : line;
+    const offset = aiLineOffsetM(sample, line) + v4LineMoveAt(track.id, own, s);
     out[i * 2] = s;
     out[i * 2 + 1] = offset;
     if (!cuts) continue;

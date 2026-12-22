@@ -329,6 +329,26 @@ async function main(): Promise<void> {
     check("6. the line: [s, n] pairs, s rising, n finite", ok);
   }
 
+  // 6b. A line V4's driver is moved off (v4-line-moves.ts, VIR's climbing esses): its own stretch and line alone
+  {
+    const at = (trackId: string, line: "f1" | "gt3" | "road") => fieldLine(Object.assign(Object.create(track) as typeof track, { id: trackId }), line);
+    const own = at("elsewhere", "gt3");
+    const moved = at("vir", "gt3");
+    let most = 0;
+    let jump = 0;
+    let outside = 0;
+    for (let i = 0; i < own.length / 2; i++) {
+      const move = (k: number) => moved[k * 2 + 1] - own[k * 2 + 1];
+      if (own[i * 2] <= 1930 || own[i * 2] >= 2390) outside = Math.max(outside, Math.abs(move(i)));
+      most = Math.max(most, Math.abs(move(i)));
+      if (i > 0) jump = Math.max(jump, Math.abs(move(i) - move(i - 1)));
+    }
+    check("6b. VIR's GT3 line on V4: moved in the esses, by 3 m at most, eased", most > 2.9 && most <= 3 && jump < 0.5, `${most.toFixed(3)} m, ${jump.toFixed(3)} m a sample`);
+    check("6b. and nowhere else", outside === 0, `${outside}`);
+    check("6b. the F1 line as it is", at("vir", "f1").join() === at("elsewhere", "f1").join());
+    check("6b. the road cars', the GT3s' there, moved with it", at("vir", "road").join() === moved.join());
+  }
+
   // 10. Flashback (M3): the slots asked once, saves held once V4 has them (a newer save supersedes), a restore drops
   // waiting places, sends none until the next frame, and follows each car again from the poses after it
   {
