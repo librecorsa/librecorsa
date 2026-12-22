@@ -2,11 +2,13 @@
 The LC-GT3's fixed cameras and the looks its shape is judged by: clay, zebra stripes, a quick material view and the same at night.
 
   Blender -b --threads 2 --python scripts/cars/lc_gt3_v3/studio.py -- --glb car.glb --out DIR
-      [--look clay,zebra,material,night] [--views front34,side,eye,...] [--size 1400 788] [--samples 16]
+      [--look clay,zebra,material,night,sun,dark] [--views front34,side,eye,...] [--size 1400 788] [--samples 16]
 
 Eight cameras never move, so two builds of the car can be laid side by side (`--glb` also takes an older model). Clay is
 one grey for the body and a darker one for trim; zebra paints the stripes of a light tunnel's reflection, so a break in
-the surface shows as a kink in a stripe; zebra2 has the tunnel's tubes run across the car, for its two ends. All in Eevee.
+the surface shows as a kink in a stripe; zebra2 has the tunnel's tubes run across the car, for its two ends. Sun is a clear
+afternoon, its light coming in through the glass; dark is a night without lamps outside, so the cabin shows by its displays,
+its lit legends and the lamp in the roof. All in Eevee.
 
 The cabin is judged from the game's own cockpit camera (CABIN): the driver's eye of src/lib/render/onboard-views.ts, its 58
 degrees of vertical view, 4 degrees down, nothing drawn nearer than 12 cm.
@@ -89,10 +91,29 @@ CABIN = {
     "lock": (DRIVER, 0, -4, 58, 180),                # full lock: half a turn
     "lock90": (DRIVER, 0, -4, 58, 90),
     "dash": ((0.362, -0.170, 0.935), 0, -5, 58, 0),  # the game's dash view, 56 cm ahead of the eye
+    "dashnext": ((0.362, -0.230, 0.995), 0, -5, 58, 0),   # where it would show the road over a quarter of dash
     "shoulder": ((0.162, 0.610, 1.165), 0, -9, 61, 0),
     "door": ((1.75, 0.02, 1.02), -97, -16, 46, 0),
     "door34": ((1.45, -0.62, 1.22), -128, -26, 50, 0),
     "passenger": ((-1.35, -0.25, 1.15), 110, -20, 52, 0),
+}
+
+# the cabin close up: (eye, target, vertical view, objects left out)
+DETAILS = {
+    "d_panel": ((0.180, 0.150, 0.900), (0.062, -0.040, 0.610), 46, ("STEER", "ROT_", "REVLED_WHEEL", "nets")),
+    "d_dash": ((0.300, 0.300, 0.985), (0.215, -0.330, 0.800), 44, ("STEER", "ROT_", "REVLED_WHEEL")),
+    "d_dashleft": ((0.420, 0.120, 0.960), (0.640, -0.360, 0.800), 40, ("STEER", "ROT_", "REVLED_WHEEL")),
+    "d_seat": ((-0.300, -0.420, 1.080), (0.350, 0.470, 0.500), 44, ("STEER", "ROT_", "REVLED_WHEEL", "nets", "interior_dash", "MIRROR_0", "dash_display", "REVLED_COWL", "interior_switches")),
+    "d_seatfoot": ((-0.020, -0.330, 0.720), (0.330, 0.040, 0.350), 40, ("STEER", "ROT_", "REVLED_WHEEL", "nets", "interior_dash", "MIRROR_0", "dash_display", "REVLED_COWL", "interior_switches")),
+    "d_pedals": ((0.330, 0.020, 0.640), (0.345, -0.640, 0.230), 50, ("STEER", "ROT_", "REVLED_WHEEL", "interior_dash", "dash_display", "REVLED_COWL", "MIRROR_0")),
+    "d_door": ((0.260, 0.180, 0.900), (0.860, 0.080, 0.560), 74, ("STEER", "ROT_", "REVLED_WHEEL")),
+    "d_floor": ((0.020, 0.520, 1.020), (-0.420, -0.100, 0.150), 62, ("nets",)),
+    "d_rear": ((-0.150, 0.560, 1.060), (0.050, 1.250, 0.830), 66, ("seat_shell", "interior_kit")),
+    "d_behind": ((-0.560, 0.100, 0.900), (-0.050, 0.880, 0.480), 60, ("nets",)),
+    "d_roof": ((0.120, 0.560, 0.640), (0.030, 0.430, 1.100), 66, ("seat_shell", "nets")),
+    "d_foot": ((0.500, 0.130, 1.010), (0.690, -0.330, 0.870), 30, ()),
+    "g_side": ((2.30, -0.55, 1.45), (0.25, 0.30, 0.72), 27, ()),
+    "g_rear": ((1.15, 3.35, 1.75), (0.0, 1.10, 0.86), 24, ()),
 }
 
 # the steering wheel by itself: (eye, target) in its own frame (cockpit.WHEEL), and the lens
@@ -110,15 +131,20 @@ IN_THE_WAY = {"door": ("door", "side_glass", "DOOR_L", "mirror", "MIRROR_1"), "d
               "passenger": ("door", "side_glass", "DOOR_R", "mirror", "MIRROR_2")}
 
 
-def cabin_camera(name):
-    eye, left, up, fov, _lock = CABIN[name]
+def cabin_camera(name, nudge=0.0):
+    """`nudge`: the head moved this far to the left"""
     cd = bpy.data.cameras.new("CAM_" + name)
     cam = bpy.data.objects.new("CAM_" + name, cd)
     bpy.context.scene.collection.objects.link(cam)
-    cam.location = eye
-    cam.rotation_euler = (math.radians(90 + up), 0.0, math.radians(180 + left))
+    if name in DETAILS:
+        eye, target, fov, _out = DETAILS[name]
+        cam.rotation_euler = (Vector(target) - Vector(eye)).to_track_quat("-Z", "Y").to_euler()
+    else:
+        eye, left, up, fov, _lock = CABIN[name]
+        cam.rotation_euler = (math.radians(90 + up), 0.0, math.radians(180 + left))
+    cam.location = Vector(eye) + Vector((nudge, 0, 0))
     cd.sensor_fit, cd.angle_y = "VERTICAL", math.radians(fov)
-    cd.clip_start, cd.clip_end = 0.12, 90
+    cd.clip_start, cd.clip_end = 0.02 if name in DETAILS else 0.12, 90
     return cam
 
 
@@ -132,12 +158,13 @@ def turn_wheel(deg):
             o.matrix_world = Matrix([r[i:i + 4] for i in range(0, 16, 4)]) @ Matrix.Rotation(math.radians(deg), 4, "Y")
 
 
-def cabin_scene(name, clay):
+def cabin_scene(name, look):
     """For a view from inside: light enough to see by, clear glass, a road with white edges. Returns what puts it back"""
-    scene = bpy.context.scene
+    scene, clay = bpy.context.scene, look == "clay"
     undo = []
+    out_of_it = DETAILS[name][3] if name in DETAILS else IN_THE_WAY.get(name, ())
     for o in bpy.data.objects:
-        if any(k in o.name for k in IN_THE_WAY.get(name, ())) and not o.hide_render:
+        if any(k in o.name for k in out_of_it) and not o.hide_render:
             o.hide_render = True
             undo.append(lambda o=o: setattr(o, "hide_render", False))
     glass = bpy.data.materials.get("clay_glass")
@@ -152,7 +179,8 @@ def cabin_scene(name, clay):
             undo.append(lambda m=m: setattr(m, "use_backface_culling", False))
     bg = scene.world.node_tree.nodes["Background"].inputs[1]
     before, exposure = bg.default_value, scene.view_settings.exposure
-    bg.default_value, scene.view_settings.exposure = 0.9, exposure + (0.7 if clay else 0.9)
+    if look in ("clay", "material") and not name.startswith("g_"):
+        bg.default_value, scene.view_settings.exposure = 0.9, exposure + (0.7 if clay else 0.9)
     undo += [lambda: setattr(bg, "default_value", before), lambda: setattr(scene.view_settings, "exposure", exposure)]
     for led in ("lc_rev_led_green", "lc_rev_led_yellow"):           # the engine at three quarters of its range
         m = bpy.data.materials.get(led)
@@ -173,14 +201,14 @@ def cabin_scene(name, clay):
     me.materials.append(m)
     scene.collection.objects.link(road)
     undo.append(lambda: bpy.data.objects.remove(road, do_unlink=True))
-    turn_wheel(CABIN[name][4])
+    turn_wheel(CABIN[name][4] if name in CABIN else 0)
     undo.append(lambda: turn_wheel(0))
     return lambda: [u() for u in undo]
 
 
-def camera(name):
-    if name in CABIN:
-        return cabin_camera(name)
+def camera(name, nudge=0.0):
+    if name in CABIN or name in DETAILS:
+        return cabin_camera(name, nudge)
     if name in WHEEL_VIEWS:
         eye, target, lens = WHEEL_VIEWS[name]
         eye, target = cockpit.on_wheel(eye), cockpit.on_wheel(target)
@@ -341,11 +369,56 @@ def look_lit(scene, samples, clay, night=False):
     return fl
 
 
-def render(out, look, views, size, samples, tag=""):
+def look_sun(scene, samples):
+    """A clear afternoon: the sun ahead and to the right, so that it comes in through the windscreen; a pale sky, a grey road that
+    throws light back up"""
+    look_lit(scene, samples, False)
+    for name in ("top", "key", "rim", "back"):
+        bpy.data.objects[name].hide_render = True
+    nt = scene.world.node_tree
+    where, sep, ramp = (nt.nodes.new(k) for k in ("ShaderNodeTexCoord", "ShaderNodeSeparateXYZ", "ShaderNodeValToRGB"))
+    ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (0.70, 0.78, 0.86, 1), (0.13, 0.27, 0.58, 1)
+    middle = ramp.color_ramp.elements.new(0.22)
+    middle.color = (0.36, 0.53, 0.80, 1)
+    nt.links.new(where.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs["Z"], ramp.inputs[0])
+    nt.links.new(ramp.outputs[0], nt.nodes["Background"].inputs[0])
+    nt.nodes["Background"].inputs[1].default_value = 0.75
+    ld = bpy.data.lights.new("sun", "SUN")
+    ld.energy, ld.angle, ld.color = 5.0, math.radians(0.6), (1.0, 0.94, 0.85)
+    o = bpy.data.objects.new("sun", ld)
+    scene.collection.objects.link(o)
+    o.rotation_euler = Vector((0.42, 0.62, -0.74)).to_track_quat("-Z", "Y").to_euler()
+    for m in bpy.data.materials:                                 # clear glass lets the sun in
+        if any(k in m.name for k in ("glass_window", "lens")) and hasattr(m, "use_transparent_shadow"):
+            m.use_transparent_shadow = True
+    scene.view_settings.exposure = 0.55
+
+
+def look_dark(scene, samples):
+    """Night on an unlit road: the displays, the lit legends and the lamp in the roof"""
+    look_lit(scene, samples, False, True)
+    for name in ("top", "key", "rim", "back"):
+        bpy.data.objects[name].hide_render = True
+    bg = scene.world.node_tree.nodes["Background"]
+    bg.inputs[0].default_value, bg.inputs[1].default_value = (0.35, 0.45, 0.80, 1), 0.014
+    lamp = area("lamp", (0.110, 0.207, 1.085), (0.200, 0.100, 0.0), (0.055, 0.020), 3.0)
+    lamp.data.color = (1.0, 0.86, 0.66)
+    for name, at, to, size, power in (("page", (0.370, -0.010, 0.800), (0.362, 0.390, 0.965), (0.075, 0.045), 0.10), ("dash", (0.365, -0.300, 0.840), (0.362, 0.390, 0.965), (0.085, 0.055), 0.10)):
+        o = area(name + " light", at, to, size, power)          # what the two displays throw back at the driver
+        o.data.color = (0.75, 0.85, 1.0)
+    scene.view_settings.exposure = 1.3
+
+
+def render(out, look, views, size, samples, tag="", nudges=(0.0,)):
     scene = bpy.context.scene
     before = set(bpy.data.objects)
     if look.startswith("zebra"):
         look_zebra(scene, look == "zebra2")
+    elif look == "sun":
+        look_sun(scene, samples)
+    elif look == "dark":
+        look_dark(scene, samples)
     else:
         look_lit(scene, samples, look == "clay", look == "night")
     r = scene.render
@@ -354,14 +427,14 @@ def render(out, look, views, size, samples, tag=""):
     r.image_settings.quality = 90
     r.threads_mode, r.threads = "FIXED", 2
     os.makedirs(out, exist_ok=True)
-    for v in views:
-        cam = camera(v)
+    for v, (i, nudge) in ((v, q) for v in views for q in enumerate(nudges)):
+        cam = camera(v, nudge)
         scene.camera = cam
         for o in bpy.data.objects:
             if o.name.startswith("floor") and len(o.data.vertices) == 4:
                 o.hide_render = v.startswith("under")
-        r.filepath = os.path.join(out, f"{tag}{look}_{v}.jpg")
-        put_back = cabin_scene(v, look == "clay") if v in CABIN and not look.startswith("zebra") else None
+        r.filepath = os.path.join(out, f"{tag}{look}_{v}{'_' + str(i) if len(nudges) > 1 else ''}.jpg")
+        put_back = cabin_scene(v, look) if (v in CABIN or v in DETAILS) and not look.startswith("zebra") else None
         bpy.ops.render.render(write_still=True)
         if put_back:
             put_back()
@@ -380,6 +453,7 @@ def main():
     ap.add_argument("--size", type=int, nargs=2, default=(1400, 788))
     ap.add_argument("--samples", type=int, default=16)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--nudges", type=float, nargs="*", default=(0.0,), help="more than one picture of each view, the head moved this many metres to the left")
     ap.add_argument("--only", default="", help="show just the objects whose name contains one of these (comma separated)")
     ap.add_argument("--hide", default="", help="hide objects whose name contains one of these (comma separated)")
     a = ap.parse_args(argv)
@@ -388,8 +462,8 @@ def main():
     for o in list(bpy.data.objects):
         if any(h and h in o.name for h in a.hide.split(",")) or (a.only and not any(h in o.name for h in a.only.split(","))):
             o.hide_render = True
-    for look in sorted(a.look.split(","), key=["material", "night", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
-        render(a.out, look, a.views.split(","), a.size, a.samples, a.tag)
+    for look in sorted(a.look.split(","), key=["material", "night", "sun", "dark", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
+        render(a.out, look, a.views.split(","), a.size, a.samples, a.tag, a.nudges)
 
 
 if __name__ == "__main__":

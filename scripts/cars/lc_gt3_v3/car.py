@@ -7,9 +7,15 @@ import bpy
 import blocks
 import cabin_cage
 import cabin_dash
+import cabin_doors
 import cabin_kit
+import cabin_nets
+import cabin_pedals
+import cabin_rear
+import cabin_roof
 import cabin_seat
 import cabin_shell
+import cabin_switches
 import cockpit
 import floor
 import palette
@@ -20,7 +26,7 @@ import steering
 import top
 import wheels
 
-CABIN = (cabin_shell, cabin_cage, cabin_dash, cabin_seat, cabin_kit)
+CABIN = (cabin_shell, cabin_doors, cabin_roof, cabin_cage, cabin_dash, cabin_switches, cabin_pedals, cabin_seat, cabin_nets, cabin_kit, cabin_rear)
 MODULES = (top, sides, rear, floor) + CABIN
 FRONTS = {"round2": "front", "low": "face_low", "framed": "face_framed", "ring": "face_ring"}       # until one is chosen
 SIDED = ("wing", "cove", "door", "cheek", "quarter", "side_glass", "side_post", "side_rear")     # drawn on the left only

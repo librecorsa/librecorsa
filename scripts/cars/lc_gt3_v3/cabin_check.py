@@ -24,7 +24,7 @@ import cockpit as C  # noqa: E402
 HEAD = [(0, 0, 0), (0.045, 0, 0), (-0.045, 0, 0), (0, -0.06, 0), (0, 0, 0.02), (0, 0, -0.02), (0.045, -0.06, 0.02), (-0.045, -0.06, -0.02)]     # how far the game's helmet view moves
 NEAR = 0.18                         # a point this close to the eye can be cut off in a corner of the picture (0.12 m along its middle)
 GLASS = ("glass_window", "lens")
-CABIN = ("interior", "seat", "STEER", "REVLED", "dash_display", "MIRROR_0")
+CABIN = ("interior", "seat", "STEER", "ROT_", "REVLED", "dash_display", "MIRROR_0")
 FRAMES = ("windscreen", "side_glass", "rear_screen", "side_post")         # the glass's own edges
 
 
@@ -142,7 +142,7 @@ def pillar(S, up):
 
 def sweep(S):
     """The least room round the wheel as it turns"""
-    k = np.array([w.startswith(("STEER", "REVLED_WHEEL")) for w in S.who])
+    k = np.array([w.startswith(("STEER", "ROT_", "REVLED_WHEEL")) for w in S.who])
     local = lambda P: (P - C.PIVOT) @ C.WHEEL
 
     def spread(T):
