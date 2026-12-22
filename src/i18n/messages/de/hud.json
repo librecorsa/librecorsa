@@ -726,6 +726,7 @@
       "wall_impact": "Einschlag in die Bande",
       "suspension": "Fahrwerksschaden",
       "damage": "Totalschaden",
+      "fuel": "Kein Kraftstoff",
       "disconnected": "Verbindung getrennt",
       "time_limit": "Zeit abgelaufen",
       "race_control": "Rennleitung"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "Verursachen einer Kollision mit {driver}",
       "trackLimits": "Streckenlimits",
       "damage": "Schaden",
+      "outOfFuel": "Kein Kraftstoff",
       "givePlaceBackTo": "Position an {driver} zurückgeben",
       "overtakingUnderVsc": "Überholen unter VSC · {driver}",
       "overtakingUnderDoubleYellow": "Überholen unter Doppelgelb · {driver}",

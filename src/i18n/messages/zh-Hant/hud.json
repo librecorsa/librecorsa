@@ -726,6 +726,7 @@
       "wall_impact": "撞擊護欄",
       "suspension": "懸吊故障",
       "damage": "嚴重車損",
+      "fuel": "燃油耗盡",
       "disconnected": "連線中斷",
       "time_limit": "超過時限",
       "race_control": "賽事管制"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "與 {driver} 造成碰撞",
       "trackLimits": "賽道邊界",
       "damage": "車損",
+      "outOfFuel": "燃油耗盡",
       "givePlaceBackTo": "將名次歸還給 {driver}",
       "overtakingUnderVsc": "VSC 期間超車 · {driver}",
       "overtakingUnderDoubleYellow": "雙黃旗期間超車 · {driver}",

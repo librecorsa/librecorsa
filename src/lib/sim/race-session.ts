@@ -1939,7 +1939,7 @@ export class MultiplayerRace {
 
   /**
    * The driver retires the car (the recovery prompt's Retire and watch): out of the race, not finished, for `reason`
-   * (what broke, or `damage`). It says so with its next state packets (`progress().ret`), a room's host books it as it
+   * (what broke, `fuel` on an empty tank, or `damage`). It says so with its next state packets (`progress().ret`), a room's host books it as it
    * books a wrecked AI car, and this player watches the rest. Nothing once the car has finished or is out already
    */
   retire(reason: DnfReason = "damage"): boolean {

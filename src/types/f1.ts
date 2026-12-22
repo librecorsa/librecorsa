@@ -346,6 +346,8 @@ export type DnfReason =
   | "wall_impact"
   | "suspension"
   | "damage"
+  /** Stopped with an empty tank */
+  | "fuel"
   | "disconnected"
   | "time_limit"
   /** Online race control's call: disqualified or taken out of the race */

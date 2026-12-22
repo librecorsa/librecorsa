@@ -726,6 +726,7 @@
       "wall_impact": "Va vào rào chắn",
       "suspension": "Hỏng hệ thống treo",
       "damage": "Hư hại nghiêm trọng",
+      "fuel": "Hết nhiên liệu",
       "disconnected": "Mất kết nối",
       "time_limit": "Hết thời gian",
       "race_control": "Ban điều hành"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "Gây va chạm với {driver}",
       "trackLimits": "Giới hạn đường đua",
       "damage": "Hư hại",
+      "outOfFuel": "Hết nhiên liệu",
       "givePlaceBackTo": "Trả lại vị trí cho {driver}",
       "overtakingUnderVsc": "Vượt dưới VSC · {driver}",
       "overtakingUnderDoubleYellow": "Vượt dưới cờ vàng kép · {driver}",

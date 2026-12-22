@@ -726,6 +726,7 @@
       "wall_impact": "Tabrakan pembatas",
       "suspension": "Kerusakan suspensi",
       "damage": "Kerusakan fatal",
+      "fuel": "Bahan bakar habis",
       "disconnected": "Terputus",
       "time_limit": "Waktu habis",
       "race_control": "Pengawas balap"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "Menyebabkan tabrakan dengan {driver}",
       "trackLimits": "Batas trek",
       "damage": "Kerusakan",
+      "outOfFuel": "Bahan bakar habis",
       "givePlaceBackTo": "Kembalikan posisi ke {driver}",
       "overtakingUnderVsc": "Menyalip saat VSC · {driver}",
       "overtakingUnderDoubleYellow": "Menyalip saat kuning ganda · {driver}",

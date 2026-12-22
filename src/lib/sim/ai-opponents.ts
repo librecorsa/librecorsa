@@ -1098,7 +1098,7 @@ export type FieldIncident =
     }
   | { kind: 'damage'; code: string; isPlayer: boolean; report: DamageReport; source: 'car' | 'wall' }
   | { kind: 'spin'; code: string; isPlayer: boolean; s: number }
-  | { kind: 'retired'; code: string; isPlayer: boolean; s: number };
+  | { kind: 'retired'; code: string; isPlayer: boolean; s: number; reason?: DnfReason };
 
 const _obbA: RigidBodyCollisionCar = {
   x: 0, y: 0, z: 0, fwdX: 0, fwdZ: 1, vx: 0, vz: 0, yawRateRadS: 0,

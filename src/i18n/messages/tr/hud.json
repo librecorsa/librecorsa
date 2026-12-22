@@ -726,6 +726,7 @@
       "wall_impact": "Bariyere çarpma",
       "suspension": "Süspansiyon arızası",
       "damage": "Ağır hasar",
+      "fuel": "Yakıt bitti",
       "disconnected": "Bağlantı koptu",
       "time_limit": "Süre doldu",
       "race_control": "Yarış yönetimi"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "{driver} ile çarpışmaya sebep olma",
       "trackLimits": "Pist sınırları",
       "damage": "Hasar",
+      "outOfFuel": "Yakıt bitti",
       "givePlaceBackTo": "Sırayı {driver}’a geri ver",
       "overtakingUnderVsc": "VSC altında geçiş · {driver}",
       "overtakingUnderDoubleYellow": "Çift sarı altında geçiş · {driver}",

@@ -726,6 +726,7 @@
       "wall_impact": "اصطدام بالحاجز",
       "suspension": "عطل في التعليق",
       "damage": "ضرر نهائي",
+      "fuel": "نفد الوقود",
       "disconnected": "انقطع الاتصال",
       "time_limit": "انتهى الوقت",
       "race_control": "إدارة السباق"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "التسبب في تصادم مع {driver}",
       "trackLimits": "حدود الحلبة",
       "damage": "أضرار",
+      "outOfFuel": "نفد الوقود",
       "givePlaceBackTo": "أعد المركز إلى {driver}",
       "overtakingUnderVsc": "تجاوز تحت VSC · {driver}",
       "overtakingUnderDoubleYellow": "تجاوز تحت الأصفر المزدوج · {driver}",

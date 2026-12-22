@@ -142,6 +142,7 @@ function makeV4Rig(nAi: number, pits: "none" | "sent" | "lacking" = "sent") {
     setHold: () => undefined,
     recoverable: () => true,
     carFlags: new Uint32Array(20),
+    carFuelKg: new Float32Array(20).fill(20),
     onIncident: null,
     retire: () => undefined,
     setDriver: () => undefined,

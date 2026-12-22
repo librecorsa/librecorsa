@@ -3,11 +3,12 @@
  * through the lights of a standing start and lets each go at lights out after its own reaction (in V4 steps, all in
  * the lights-out frame); a rolling start holds none; a race's pit stops are left out and said so; its fuel is V4's own
  * lap's, or its table's until V4 has driven one, and a race longer than a tank burns none and says so; no car
- * V4 holds or that has no driver is put back by the marshals; and a flashback goes back to V4's newest snapshot at or
+ * V4 holds or that has no driver is put back by the marshals; a car out on an empty tank is out of fuel, not damaged; and a flashback goes back to V4's newest snapshot at or
  * before the moment, in a ring of one a second then one every 15 s, with the field's own state. On a fake link and RISE Motordrome's track data
  * (public/, hosted: `npm run fetch-dev-content`).
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { localizeRaceControlDetail } from "@/components/hud/race-control-i18n";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-data";
 import { AiOpponentField, aiDriversFor } from "./ai-opponents";
 import { createAmgGt3Sim } from "./gt3/AmgGt3Sim";
@@ -61,6 +62,7 @@ function rig(nAi: number, snapshotSlots = 0, pits: "none" | "sent" | "lacking" =
     startRaceClock: () => void raceClockStarts.push(frame),
     recoverable: () => false,
     carFlags: new Uint32Array(20),
+    carFuelKg: new Float32Array(20).fill(20),
     onIncident: null,
     retire: (slot) => void retired.push(slot),
     setDriver: (slot, skill, aggression) => void drivers.set(slot, [skill, aggression]),
@@ -219,6 +221,33 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   field.update(1 / 60);
   check("5b. out of V4's world after the flag: it keeps its place, no DNF", !winner.retired && placeOf() === 1 && !field.incidents.some((e) => e.kind === "retired"), `place ${placeOf()}`);
   check("5b. it is taken off the road, out of V4's world, and never put back", winner.removed && retired.join() === "2" && !canRecover(winner), retired.join());
+}
+
+// 5c. Why a car V4 has out is out: an empty tank is out of fuel, on the results and on the feed; a wreck is damage, dry or not
+{
+  const { field, link } = rig(4);
+  field.startRace(true);
+  for (let i = 0; i < 60 * 8; i++) field.update(1 / 60);
+  const cars = (field as unknown as { cars: { label: string; ai: { slot?: number } | null }[] }).cars;
+  const labelOf = (slot: number) => cars.find((c) => c.ai?.slot === slot)!.label;
+  link.carFlags[1] = 1 << 4; // RETIRED, on an empty tank
+  link.carFuelKg[1] = 0;
+  link.carFlags[2] = 1 << 4; // RETIRED, with fuel on board
+  link.carFlags[3] = (1 << 4) | (1 << 5); // wrecked, and its tank empty too
+  link.carFuelKg[3] = 0;
+  field.update(1 / 60);
+  const entry = (slot: number) => field.status().standings?.find((e) => e.driverCode === labelOf(slot));
+  const reasons = [1, 2, 3].map((slot) => entry(slot)?.dnfReason);
+  check("5c. the results: out of fuel, damage, damage", reasons.join() === "fuel,damage,damage", reasons.join());
+  const said = field.raceControl.live(field.timeS).filter((m) => m.kind === "retired").reverse().map((m) => m.detail);
+  check("5c. the feed: out of fuel, and no cause for another driver's damage, as before", JSON.stringify(said) === JSON.stringify(["Out of fuel", undefined, undefined]), JSON.stringify(said));
+  const languages = readdirSync("src/i18n/messages");
+  const words = languages.map((l) => {
+    const hud = JSON.parse(readFileSync(`src/i18n/messages/${l}/hud.json`, "utf8"));
+    const feed = localizeRaceControlDetail("Out of fuel", (key) => hud.raceIncidentFeed.messages[key]);
+    return { l, ok: Boolean(feed) && feed === hud.recoveryPrompt.title.fuel && hud.raceResults.dnfReasons.fuel === feed && (l === "en" || feed !== "Out of fuel") };
+  });
+  check("5c. both say it in all 13 languages, in the words of the driver's own prompt", languages.length === 13 && words.every((w) => w.ok), words.filter((w) => !w.ok).map((w) => w.l).join());
 }
 
 // 8. Flashback: V4's snapshots in a tiered ring, a flashback back to the newest at or before the moment

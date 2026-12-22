@@ -9350,7 +9350,7 @@ export class DriveSession {
         if (retireStep.retire && immobileNow) {
           console.info(`[race] retired (${immobileNow.cause})`);
           padRestartHeldSinceMs = null;
-          if (mpRace) mpRace.retire(immobileNow.reason ?? "damage");
+          if (mpRace) mpRace.retire(immobileNow.reason ?? (immobileNow.cause === "fuel" ? "fuel" : "damage"));
           else aiField?.retirePlayer?.();
         }
         recoveryAsked = null;

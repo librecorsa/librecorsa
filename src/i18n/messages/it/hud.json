@@ -726,6 +726,7 @@
       "wall_impact": "Impatto con le barriere",
       "suspension": "Cedimento sospensione",
       "damage": "Danni irreparabili",
+      "fuel": "Senza carburante",
       "disconnected": "Disconnesso",
       "time_limit": "Tempo scaduto",
       "race_control": "Direzione gara"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "Collisione provocata con {driver}",
       "trackLimits": "Limiti della pista",
       "damage": "Danni",
+      "outOfFuel": "Senza carburante",
       "givePlaceBackTo": "Restituisci la posizione a {driver}",
       "overtakingUnderVsc": "Sorpasso sotto VSC · {driver}",
       "overtakingUnderDoubleYellow": "Sorpasso con doppia gialla · {driver}",

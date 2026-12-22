@@ -726,6 +726,7 @@
       "wall_impact": "Impacto contra la barrera",
       "suspension": "Fallo de suspensión",
       "damage": "Daños terminales",
+      "fuel": "Sin combustible",
       "disconnected": "Desconectado",
       "time_limit": "Tiempo agotado",
       "race_control": "Dirección de carrera"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "Causar una colisión con {driver}",
       "trackLimits": "Límites de pista",
       "damage": "Daños",
+      "outOfFuel": "Sin combustible",
       "givePlaceBackTo": "Devuelve la posición a {driver}",
       "overtakingUnderVsc": "Adelantamiento bajo VSC · {driver}",
       "overtakingUnderDoubleYellow": "Adelantamiento bajo doble amarilla · {driver}",

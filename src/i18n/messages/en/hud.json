@@ -726,6 +726,7 @@
       "wall_impact": "Barrier impact",
       "suspension": "Suspension failure",
       "damage": "Terminal damage",
+      "fuel": "Out of fuel",
       "disconnected": "Disconnected",
       "time_limit": "Time expired",
       "race_control": "Race control"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "Causing a collision with {driver}",
       "trackLimits": "Track limits",
       "damage": "Damage",
+      "outOfFuel": "Out of fuel",
       "givePlaceBackTo": "Give the place back to {driver}",
       "overtakingUnderVsc": "Overtaking under VSC · {driver}",
       "overtakingUnderDoubleYellow": "Overtaking under double yellow · {driver}",

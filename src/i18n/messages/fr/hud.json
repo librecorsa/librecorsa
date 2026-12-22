@@ -726,6 +726,7 @@
       "wall_impact": "Choc contre la barrière",
       "suspension": "Rupture de suspension",
       "damage": "Dégâts irréparables",
+      "fuel": "Panne sèche",
       "disconnected": "Déconnecté",
       "time_limit": "Temps écoulé",
       "race_control": "Direction de course"
@@ -1140,6 +1141,7 @@
       "causingCollisionWith": "Collision provoquée avec {driver}",
       "trackLimits": "Limites de piste",
       "damage": "Dégâts",
+      "outOfFuel": "Panne sèche",
       "givePlaceBackTo": "Rendez la place à {driver}",
       "overtakingUnderVsc": "Dépassement sous VSC · {driver}",
       "overtakingUnderDoubleYellow": "Dépassement sous double jaune · {driver}",

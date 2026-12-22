@@ -15,7 +15,7 @@
  * (clock, timing, flags, damage, its pit bookkeeping, kept with each snapshot) goes back to the same moment.
  */
 import type { BuiltTrackData } from "@/lib/track-data";
-import type { CarTelemetry, TireCompound, VehicleModelId } from "@/types/f1";
+import type { CarTelemetry, DnfReason, TireCompound, VehicleModelId } from "@/types/f1";
 import { RACE_FUEL_MEASURE_MARGIN, type RaceFuelLap } from "./race-fuel";
 import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
 import { LapClock } from "./race-session";
@@ -42,6 +42,8 @@ export interface V4FieldLinkLike {
   setHold(slot: number, mode: 0 | 1 | 2, releaseInSteps?: number): void;
   /** V4's flags for each grid place at its newest field frame (`CAR_STATUS_FLAG`) */
   readonly carFlags: Uint32Array;
+  /** Each grid place's fuel at V4's newest field frame (kg), of the same frame as its flags */
+  readonly carFuelKg: Float32Array;
   /** Grid place `slot`'s car is out of the race: V4 parks it (no contacts, no wake), once */
   retire(slot: number): void;
   /** Each contact V4 records (car a, car b: 255 a wall, kind 0 car to car, …), once */
@@ -178,8 +180,9 @@ const NO_INPUT = {};
 /** V4's fixed step (s): a launch reaction is counted in its steps */
 const V4_STEP_S = 0.002;
 
-/** `CAR_STATUS_FLAG.RETIRED` | `TERMINAL_DAMAGE` (abi.ts; not imported, so the sim takes nothing of the transport) */
-const V4_OUT_OF_RACE = (1 << 4) | (1 << 5);
+/** `CAR_STATUS_FLAG.TERMINAL_DAMAGE`, and it | `RETIRED` (abi.ts; not imported, so the sim takes nothing of the transport) */
+const V4_WRECKED = 1 << 5;
+const V4_OUT_OF_RACE = (1 << 4) | V4_WRECKED;
 
 /** What V4AiField reads and sets of the field's own cars (`FieldCar`, private to it) */
 interface FieldCarView {
@@ -197,7 +200,7 @@ interface FieldCarView {
   basePace: number;
   retired: boolean;
   retiredAtS: number | null;
-  retiredReason: string | null;
+  retiredReason: DnfReason | null;
   removed: boolean;
   finishTimeS: number | null;
   control: { retire(): void; reset(): void; mode: string } | null;
@@ -534,7 +537,7 @@ export class V4AiField extends AiOpponentField {
     }
     this.lastPhase = phase;
     this.stepLapAsks(dt);
-    this.syncRetirements();
+    this.retireInV4();
     if (phase === "racing") this.saveSnapshot();
   }
 
@@ -620,34 +623,40 @@ export class V4AiField extends AiOpponentField {
   }
 
   /**
-   * A car V4 has out of the race (wrecked, or taken out) is out of the field's too, a DNF in its results; one the field
-   * retires (its own damage judgement, a stop it cannot recover from) is taken out of V4's world. One V4 has out after
+   * A car V4 has out of the race (wrecked, or taken out) is out of the field's too, a DNF in its results: out of fuel when
+   * it stands on an empty tank and is no wreck (V4 stops such a car, and gives no reason of its own). One V4 has out after
    * it took the flag (dry on its laps past it: its fuel was one lap over the distance) keeps its result, off the road
    */
-  private syncRetirements(): void {
+  private takeV4Retirements(): void {
     const flags = this.link.carFlags;
-    const self = this as unknown as { raceTimeS: number; incidents: { kind: "retired"; code: string; isPlayer: boolean; s: number }[] };
+    const self = this as unknown as { raceTimeS: number; incidents: { kind: "retired"; code: string; isPlayer: boolean; s: number; reason: DnfReason }[] };
     for (const c of this.fieldCars) {
       const slot = c.ai?.slot;
-      if (slot === undefined) continue;
-      if (!c.retired && c.finishTimeS !== null && (flags[slot] & V4_OUT_OF_RACE) !== 0) {
+      if (slot === undefined || c.retired || (flags[slot] & V4_OUT_OF_RACE) === 0) continue;
+      if (c.finishTimeS !== null) {
         c.removed = true;
-      } else if (!c.retired && (flags[slot] & V4_OUT_OF_RACE) !== 0) {
-        c.retired = true;
-        c.retiredAtS = self.raceTimeS;
-        c.retiredReason = "damage";
-        c.control?.retire();
-        self.incidents.push({ kind: "retired", code: c.code, isPlayer: false, s: c.sim.sMeters });
+        continue;
       }
-      if (c.retired || c.removed) this.link.retire(slot);
+      c.retired = true;
+      c.retiredAtS = self.raceTimeS;
+      c.retiredReason = (flags[slot] & V4_WRECKED) === 0 && this.link.carFuelKg[slot] <= 0 ? "fuel" : "damage";
+      c.control?.retire();
+      self.incidents.push({ kind: "retired", code: c.code, isPlayer: false, s: c.sim.sMeters, reason: c.retiredReason });
     }
+  }
+
+  /** A car out of the field's race (its own damage judgement, a stop it cannot recover from) is taken out of V4's world */
+  private retireInV4(): void {
+    for (const c of this.fieldCars) if (c.ai?.slot !== undefined && (c.retired || c.removed)) this.link.retire(c.ai.slot);
   }
 
   /**
    * After the field's own contact pass (which finds few: V4 has pushed its cars apart before their poses reach the
-   * page): V4's contacts go to race control and the incident feed as the field's own
+   * page): V4's retirements and contacts go to race control and the incident feed as the field's own, which reads the
+   * frame's incidents right after this and drops them at the next frame
    */
   protected override outsideContacts(): void {
+    this.takeV4Retirements();
     for (const e of this.incidents) if (e.kind === "contact") this.contactCheck.field++;
     const q = this.v4Contacts;
     if (q.length === 0) return;
