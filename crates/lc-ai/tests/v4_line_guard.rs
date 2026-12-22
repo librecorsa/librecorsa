@@ -8,7 +8,8 @@ use lc_ai::SimWorld;
 use lc_ai::spline::{AiTrack, CenterlineSample};
 use lc_math::det64;
 use lc_sim::abi::SAB_TOTAL_BYTES;
-use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
+use lc_sim::PhysicsModel;
+use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, builtin_car};
 
 const RADIUS_M: f64 = 100.0;
 /// The page's plan grip share.
@@ -100,5 +101,28 @@ fn a_v4_driver_wide_of_its_line_slows_until_the_turn_back_fits() {
     for pace in OVER_LIMIT_PACES {
         let t = checked(pace, pace * pace * PLAN_GRIP);
         assert!(t <= best * (1.0 + OVER_LIMIT_SLOWER_MAX), "pace {pace}: lap {t:.3} s against {best:.3} s under the table");
+    }
+}
+
+/// The two single-seaters whose rears let go first are planned on 0.93 of the grip share asked for, on V4 only; every
+/// other car on all of it. A car is known by its id, so the AMG's config stands in for each.
+#[test]
+fn a_car_that_slides_at_its_limit_is_planned_under_it_on_v4_only() {
+    for (id, model, share) in [
+        ("mclaren-mp4-13", PhysicsModel::V4, 0.93),
+        ("fr35-2014", PhysicsModel::V4, 0.93),
+        ("f1-2007", PhysicsModel::V4, 1.0),
+        ("amg-gt3", PhysicsModel::V4, 1.0),
+        ("mclaren-mp4-13", PhysicsModel::V3, 1.0),
+    ] {
+        let track = ring();
+        let mut w = SimWorld::on_flat_ground().with_physics_model(model);
+        w.load_ai_track(track.clone());
+        let cfg = builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json;
+        w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{id}"}}"#)).unwrap();
+        let (x, _, z) = track.world_pos(0.0, 0.0);
+        w.spawn_car(0, 70, x, 0.0, z, track.heading_rad(0.0), 25.0).unwrap();
+        w.enable_ai_driver_on_line(0, 0, r#"{"gripScale": 0.95}"#).unwrap();
+        assert_eq!(w.ai_plan_limits(0).unwrap().0, 0.95 * share, "{id} on {model:?}");
     }
 }
