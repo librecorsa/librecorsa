@@ -3080,6 +3080,8 @@ export class DriveSession {
       console.info("[profile] test hooks are on: this session's laps are not kept");
       // The physics driving the car, for the page checks: V4's session, whether it drew the car last frame, its telemetry
       (window as unknown as { __lcV4?: unknown }).__lcV4 = { play: () => v4Play, reads: () => v4Reads(), telemetry: () => v4CarTel, drawn: () => carRig.root.position, shadow: () => physics,
+        // The player's car's sound, for its layers' levels
+        audio: () => audio,
         // For the pit checks: the lane, the stop, and the car put on the lane `m` metres along it
         pit: () => ({ stop: pitStop, lane: pitStop.lane, at: playerPitLane(), s: playerPitS() }),
         toPit: (m: number, speedMs: number) => {
