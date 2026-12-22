@@ -1015,6 +1015,8 @@ export function createGoldenHourEnvironment(
   const bare = options.bare === true;
   /** `nodeSky`: the classic sky and its environment bake on WebGPU; `nodePhysicalSky` its physical sky */
   const nodeSky = bare ? undefined : options.nodeSky;
+  /** WebGL's own daylight and sky (Ultra keeps its look) */
+  const webglLight = !bare && !isWebGPURenderer(renderer);
   const sunDirection = sunDirectionUnit();
 
   // Scratch vector, reused every frame so update() does not allocate.
