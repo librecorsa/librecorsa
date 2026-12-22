@@ -30,6 +30,8 @@ const RUBBER_URL: Readonly<Record<Rubber, string>> = {
   wet: `${TYRE_DIR}pirelli-2025-wet-nuzzi.webp`,
 };
 const ART_URL = `${TYRE_DIR}pirelli-2025-ps-art.webp`;
+/** Every hosted file this module loads, for the desktop app's "Download all" (desktop/offline-files.ts) */
+export const TYRE_WRAP_FILES: readonly string[] = [...Object.values(RUBBER_URL), ART_URL];
 
 /** Slicks share the smooth strip; intermediate and full wet carry their own treaded strips */
 const rubberOf = (c: TireCompound): Rubber =>

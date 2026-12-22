@@ -26,6 +26,7 @@ pub mod mirror;
 pub mod mods;
 pub mod motec;
 pub mod net;
+pub mod offline;
 pub mod paths;
 pub mod presence;
 pub mod register;

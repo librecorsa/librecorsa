@@ -22,7 +22,11 @@
  * is dropped. Files unused for MAX_IDLE_MS are dropped, and once the kept files pass the budget (MAX_BYTES, or
  * QUOTA_SHARE of the site's storage quota if that is smaller) the least recently used go first.
  *
- * scripts/verify/verify-asset-cache.ts runs this file against a stand-in server and cache.
+ * In the desktop app none of those files are kept here: the launcher keeps them on the computer's disk itself
+ * (`launcherKeeps`), and a second copy would only take room.
+ *
+ * scripts/verify/verify-asset-cache.ts runs this file against a stand-in server and cache, verify-launcher-one-copy.ts
+ * the desktop app's part.
  */
 
 /** The kept files, one per URL */
@@ -90,6 +94,33 @@ let keptLimit = MAX_BYTES;
 /** Each URL's record changes, one after another */
 const recordChain = new Map();
 
+/** Whether the desktop app keeps the files, once asked */
+let launcherKeeping = null;
+
+/**
+ * Whether the desktop app serves this page and keeps the site's files on disk itself (`keeps-files` in what
+ * `GET /__launcher` says, crates/lc-desktop). Then what this worker kept of them before is dropped: the pages' shell,
+ * the mods and the player's saves are left alone. Asked once per worker, on this computer only (`MODS_HERE`)
+ */
+function launcherKeeps() {
+  if (!launcherKeeping) {
+    launcherKeeping = fetch(`${self.location.origin}/__launcher`, { cache: "no-store" })
+      .then(async (res) => {
+        const id = await res.json().catch(() => null);
+        if (id?.app !== "librecorsa-launcher" || !id.features?.includes("keeps-files")) return false;
+        const old = (await caches.keys()).filter((n) => n === FILES || n === USED || n.startsWith(LEGACY_PREFIX));
+        await Promise.all(old.map((n) => caches.delete(n)));
+        return true;
+      })
+      .catch(() => {
+        // No answer: asked again at the next file
+        launcherKeeping = null;
+        return false;
+      });
+  }
+  return launcherKeeping;
+}
+
 self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -127,7 +158,9 @@ self.addEventListener("fetch", (event) => {
   if (url.search || !(ASSET_PATH.test(url.pathname) || TRANSCODER_PATH.test(url.pathname))) return;
   // The work after the answer (keeping a download, noting a use, the clean-up) is collected while serving it
   const later = [];
-  const answer = serve(event, url.origin + url.pathname, later);
+  const key = url.origin + url.pathname;
+  // Decided here, before serve(), which is what puts a file in this worker's cache
+  const answer = MODS_HERE ? launcherKeeps().then((keeps) => (keeps ? fetch(req) : serve(event, key, later))) : serve(event, key, later);
   event.respondWith(answer);
   const settle = () => Promise.all(later).catch(() => {});
   event.waitUntil(answer.then(settle, settle));
