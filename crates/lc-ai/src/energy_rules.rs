@@ -1,7 +1,7 @@
 //! The 2026 energy rules each V4 car is driven under, set on its `VehiclePhysics` before every step (`ers_overtake`,
 //! `ers_overtake_share`, `ers_boost`, `extra_recharge_j`, `ers_run_up_from_m`, `ers_safety_car`, `ers_out_lap`, the
 //! standing start), from the session, race control and the driver's buttons. Only a car on the 2026 power-unit rules
-//! (`ers2026`) on V4 is touched; V3 stays as it was.
+//! (`ers2026`) on V4 has these rules; V3 stays as it was.
 //!
 //! | Rule | Article | Here | Reading |
 //! |---|---|---|---|
@@ -21,6 +21,9 @@
 //!
 //! An AI car spends its Overtake on the overtaking stretches and, from a skill above 0.965, the Boost on a straight's
 //! exit while its store has charge to spare (its pace skill read as `(skill − 0.95) / 0.1`, as the driver reads it).
+//! Told to attack by the page's racecraft ([`ErsIntent`]) it spends the Boost whatever its skill and from a lower
+//! store; told to conserve, or on a low store, none, in a saving mode. A car not on these rules has its push button
+//! and the same intent here too ([`EnergyRules::push`]).
 //!
 //! Where a car is on the lap is its place on the AI track; without one nothing is judged, no stretch is known and no
 //! run-up starts (as for the circuit's zones).
@@ -29,6 +32,7 @@ use lc_sim::ers_2026::in_stretch;
 use lc_sim::serde_json::{self, Value};
 use lc_sim::straight_mode_zones::in_lap_window;
 use lc_sim::PhysicsModel;
+use lc_sim::config::PerformanceModeName;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics};
 
 use crate::circuit::{CircuitRules, OvertakingRules};
@@ -101,8 +105,25 @@ pub struct EnergyButtons {
     pub manual_override: bool,
 }
 
-/// What one car's driver is, for its energy: an autonomous driver's `(speed cap m/s, skill)`, else the player.
-pub type AiDriver = Option<(f64, f64)>;
+/// What the page's racecraft asks of an AI car's battery (the TS `AiErsIntent`): save it, its own usual use, or all of
+/// it, to pass or to hold a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErsIntent {
+    Conserve,
+    Balanced,
+    Attack,
+}
+
+/// Under this share of its store an AI car told what to do with it saves it, until it is back over the second
+/// (`chooseAiErsIntent`).
+const LOW_STORE: f64 = 0.18;
+const LOW_STORE_BACK: f64 = 0.28;
+/// An attack spends the store down to this share of it (`aiErsIntent === 'attack' && soc > 0.2`).
+const ATTACK_STORE: f64 = 0.2;
+
+/// What one car's driver is, for its energy: an autonomous driver's `(speed cap m/s, skill, what the page asks)`, else
+/// the player.
+pub type AiDriver = Option<(f64, f64, Option<ErsIntent>)>;
 
 /// One car's Overtake and Boost state.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -125,6 +146,11 @@ pub struct EnergyRules {
     overtake_held: bool,
     /// An AI car's Boost on a straight's exit.
     pub boost_latched: bool,
+    /// An AI car told what to do with its battery saves a low one ([`LOW_STORE`]).
+    saving: bool,
+    /// The performance mode the button or the intent holds the car in, and its own, for after.
+    held_mode: Option<PerformanceModeName>,
+    own_mode: Option<PerformanceModeName>,
     /// Lap fraction at the last observation (NaN: none yet).
     prev_progress: f64,
     /// Distance along the road since the first observation (m, laps included).
@@ -169,6 +195,9 @@ impl EnergyRules {
             buttons: EnergyButtons { overtake: false, manual_override: false },
             overtake_held: false,
             boost_latched: false,
+            saving: false,
+            held_mode: None,
+            own_mode: None,
             prev_progress: f64::NAN,
             race_dist_m: 0.0,
             detection_at: None,
@@ -198,7 +227,7 @@ impl EnergyRules {
 
     /// A race starts (`start_race`): the grant starts afresh, and a car at rest on the grid makes a standing start.
     pub fn race_started(&mut self, v: &mut VehiclePhysics) {
-        *self = Self { rules: self.rules, control: self.control, buttons: self.buttons, overtake_held: self.overtake_held, ..Self::default() };
+        *self = Self { rules: self.rules, control: self.control, buttons: self.buttons, overtake_held: self.overtake_held, held_mode: self.held_mode, own_mode: self.own_mode, ..Self::default() };
         if governed(v) && v.in_race && v.speed_ms() <= AT_REST_MS {
             v.arm_standing_start();
         }
@@ -300,10 +329,69 @@ impl EnergyRules {
         if let RunUp::From(s) = self.run_up { Some(s) } else { None }
     }
 
+    /// Runs the car in `mode` while there is one, then back in the mode it had (or was dialled to meanwhile).
+    fn hold_mode(&mut self, v: &mut VehiclePhysics, mode: Option<PerformanceModeName>) {
+        if let Some(m) = mode {
+            if self.held_mode != Some(v.performance_mode) {
+                self.own_mode = Some(v.performance_mode);
+            }
+            v.set_performance_mode(m);
+            self.held_mode = Some(m);
+        } else if self.held_mode.take() == Some(v.performance_mode)
+            && let Some(m) = self.own_mode
+        {
+            v.set_performance_mode(m);
+        }
+    }
+
+    /// A V4 car not on the 2026 rules: its push button (the player's override, held) runs its ERS in push mode, or an
+    /// electric drive's motors flat out where its data lets the button; an AI car's ERS or its motor dial goes with
+    /// what the page asks (`F12026CarSim`'s frame).
+    fn push(&mut self, v: &mut VehiclePhysics, ai: AiDriver, intent: Option<ErsIntent>, soc: f64) {
+        let held = ai.is_none() && self.buttons.manual_override;
+        if let Some(ed) = v.config.electric_drive.as_ref() {
+            v.electric_drive_button = held && ed.accounting.as_ref().is_some_and(|a| a.button_override == Some(true));
+            return;
+        }
+        if v.config.ers.ers_max_deploy <= 0.0 {
+            return;
+        }
+        let attack = intent == Some(ErsIntent::Attack) && soc > ATTACK_STORE;
+        if let Some(d) = v.config.hybrid_dials.as_ref() {
+            let steps = &d.deploy_steps_kw;
+            let step = match intent {
+                None => return,
+                _ if attack => steps.last(),
+                Some(ErsIntent::Conserve) => steps.first(),
+                Some(_) => steps.get(steps.len().saturating_sub(1) / 2),
+            };
+            v.motor_deploy_kw = step.copied().or(v.motor_deploy_kw);
+            return;
+        }
+        let mode = if attack || (held && (v.ers_energy_j > 0.0 || v.mgu_h_power_w > 0.0)) {
+            Some(PerformanceModeName::Psh)
+        } else if intent == Some(ErsIntent::Conserve) {
+            Some(PerformanceModeName::Chr)
+        } else {
+            None
+        };
+        self.hold_mode(v, mode);
+    }
+
     /// Before the car's step: what the driver and race control ask of its energy this step, onto `v`. `inp` is the
     /// car's input this step.
     pub fn apply(&mut self, v: &mut VehiclePhysics, inp: &VehicleInputs, ai: AiDriver) {
+        if v.model != PhysicsModel::V4 {
+            return;
+        }
+        let soc = v.ers_energy_j / js::max(1.0, v.config.ers.ers_max_charge);
+        let mut intent = ai.and_then(|(_, _, intent)| intent);
+        self.saving = intent.is_some() && soc < if self.saving { LOW_STORE_BACK } else { LOW_STORE };
+        if self.saving {
+            intent = Some(ErsIntent::Conserve);
+        }
         if !governed(v) {
+            self.push(v, ai, intent, soc);
             return;
         }
         let straight = self.straight();
@@ -315,21 +403,23 @@ impl EnergyRules {
         let ai_overtake = ai.is_some() && straight && racing && ok && !low_grip && zone_now;
         // The AI's Boost on a straight's exit while its store has charge to spare
         self.boost_latched = match ai {
-            Some((cap_ms, skill)) if straight && racing && !low_grip && v.ers_can_boost() => {
-                let alien = js::clamp((skill - 0.95) / 0.1, 0.0, 1.0);
+            Some((cap_ms, skill, _)) if straight && racing && !low_grip && v.ers_can_boost() && intent != Some(ErsIntent::Conserve) => {
+                let attack = intent == Some(ErsIntent::Attack);
+                let alien = if attack { 1.0 } else { js::clamp((skill - 0.95) / 0.1, 0.0, 1.0) };
                 let speed = v.speed_ms();
                 let exit = inp.throttle > 0.92 && inp.steer.abs() < 0.14 && speed > 30.0 && speed < 95.0 && cap_ms > speed + 5.0;
-                let soc = v.ers_energy_j / js::max(1.0, v.config.ers.ers_max_charge);
                 if alien <= 0.15 {
                     false
                 } else if self.boost_latched {
                     exit && soc >= 0.22
                 } else {
-                    exit && soc >= 0.58 - 0.14 * alien
+                    exit && soc >= if attack { 0.42 } else { 0.58 - 0.14 * alien }
                 }
             }
             _ => false,
         };
+        let saver = if soc <= 0.35 { PerformanceModeName::Chr } else { PerformanceModeName::Lic };
+        self.hold_mode(v, (intent == Some(ErsIntent::Conserve)).then_some(saver));
         v.extra_recharge_j = if straight && !low_grip && self.lap_extra {
             v.ers_circuit.as_ref().map_or(OVERTAKE_EXTRA_RECHARGE_J, |c| c.overtake_extra_j)
         } else {

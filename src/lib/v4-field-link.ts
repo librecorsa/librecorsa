@@ -20,6 +20,7 @@
 import { planCheckFor, type BuiltTrackData } from "@/lib/track-data";
 import type { PitLaneModel } from "./sim/pit/pit-lane";
 import type { RacingLineId, TireCompound, VehicleModelId } from "@/types/f1";
+import type { AiErsIntent } from "./sim/ai-racecraft";
 import { aiLineOffsetM } from "./sim/speed-profile";
 import { isRainCompound } from "./sim/wet-tyres";
 import type { V4FieldCar, V4FieldPort, V4FieldPose } from "./sim/v4-field-car";
@@ -167,6 +168,8 @@ export class V4FieldLink implements V4FieldPort {
   private wetRace = false;
   private limitsFrame = 0;
   private limitsSlot = 0;
+  /** What each place's driver was last told to do with its battery; null: nothing since it went on */
+  private readonly ersIntentTold: (AiErsIntent | null)[] = new Array<AiErsIntent | null>(MAX_GRID_CARS).fill(null);
   /** What each grid place's car was last told of the session, and the damage level the race runs */
   private readonly told: (V4SessionSync | null)[] = new Array(MAX_GRID_CARS).fill(null);
   private readonly toldState: V4SessionState = newV4SessionState();
@@ -404,6 +407,18 @@ export class V4FieldLink implements V4FieldPort {
     const play = this.session();
     if (this.disposed || !play?.ready || !this.driven[slot]) return;
     void this.call(play.controller, "set_ai_driver_json", [slot, this.driverJson(slot)]).catch(() => undefined);
+  }
+
+  /**
+   * What the field's racecraft asks of the battery of grid place `slot`'s car (`FieldCar.craft`: attack in a battle, save
+   * under a yellow): told when it changes, and to a driver new to its car. V4 keeps a low battery for itself
+   */
+  setErsIntent(slot: number, intent: AiErsIntent | null): void {
+    if (intent === null || slot <= 0 || slot >= MAX_GRID_CARS || this.ersIntentTold[slot] === intent) return;
+    const play = this.session();
+    if (this.disposed || !play?.ready || !this.driven[slot]) return;
+    this.ersIntentTold[slot] = intent;
+    void this.call(play.controller, "set_ai_driver_json", [slot, JSON.stringify({ ersIntent: intent })]).catch(() => undefined);
   }
 
   private driverJson(slot: number): string {
@@ -662,6 +677,7 @@ export class V4FieldLink implements V4FieldPort {
     // Placed again meanwhile: that place goes next, and this one is not followed
     if (this.pending[slot] === null) this.followFrom[slot] = seq;
     if (this.aiTrack === "sent") {
+      const as = this.driverJson(slot);
       if (await this.call(drive, "enable_ai_driver", [slot, FIELD_LINE_ID, this.enableJson(slot, p.vehicle)])) {
         this.stats.drivers++;
         // The page's racecraft alone (its cap and bias as sent, as a TS field car drives), not the driver's own on top:
@@ -671,7 +687,12 @@ export class V4FieldLink implements V4FieldPort {
         this.planLimits[slot] = null;
         await this.readLimits(drive, slot);
         // (placed again meanwhile: driven once that place's driver is on)
-        if (this.pending[slot] === null) this.driven[slot] = 1;
+        if (this.pending[slot] === null) {
+          this.driven[slot] = 1;
+          this.ersIntentTold[slot] = null;
+          // (its pace changed while it went on)
+          if (this.driverJson(slot) !== as) void this.call(drive, "set_ai_driver_json", [slot, this.driverJson(slot)]).catch(() => undefined);
+        }
       }
     }
     // The hold the race wants it under (the grid's, until the lights), and its fuel (a car put back keeps what it had)

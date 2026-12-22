@@ -38,6 +38,8 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   /** `set_car_fuel` calls, kept apart to inspect slot, kg, and mode */
   const fuelCalls: [number, number, number][] = [];
   const warned: string[] = [];
+  /** What each driver was told (`enable_ai_driver`, `set_ai_driver_json`): its place and the json */
+  const drivers: [number, string][] = [];
   /** What the AI cars were told of the session (a sim with "session") */
   const inputs: V4SessionInput[] = [];
   // A real buffer: the field command is written into it, field frames are published from it
@@ -66,6 +68,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
         fuelCalls.push([args[0] as number, args[1] as number, args[2] as number]);
         return has.has(name) ? { applied: true, result: null } : { applied: false, result: null };
       }
+      if (name === "enable_ai_driver" || name === "set_ai_driver_json") drivers.push([args[0] as number, args[args.length - 1] as string]);
       // The first number given (a grid place, a line id), else how many arguments
       calls.push(`${name}(${typeof args[0] === "number" ? args[0] : args.length})`);
       if (refuses.has(name)) throw new Error("RuntimeError: memory access out of bounds");
@@ -86,7 +89,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
+  return { calls, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -620,6 +623,41 @@ async function main(): Promise<void> {
     publish(4, 0);
     run("soft", 0, 40);
     check("15. slicks for rain tyres are told too", told() === 2, calls.join());
+    link.dispose();
+  }
+
+  // 16. What the racecraft asks of a car's battery goes to its driver when it changes, and to a driver new to the car
+  {
+    const { link, drivers } = rig(new Set([...ALL, "set_ai_driver_json"]));
+    link.setErsIntent(3, "attack");
+    link.place(3, car(100));
+    for (let k = 0; k < 12; k++) await settle();
+    const asks = () => drivers.filter(([slot, json]) => slot === 3 && json.includes("ersIntent")).map(([, json]) => (JSON.parse(json) as { ersIntent: string }).ersIntent).join();
+    check("16. nothing to a car with no driver yet", asks() === "", asks());
+    for (const i of [null, "attack", "attack", "balanced"] as const) link.setErsIntent(3, i);
+    await settle();
+    check("16. told once each time it changes", asks() === "attack,balanced", asks());
+    link.place(3, car(200));
+    for (let k = 0; k < 12; k++) await settle();
+    link.setErsIntent(3, "balanced");
+    await settle();
+    check("16. told again to the driver new to the car", asks() === "attack,balanced,balanced", asks());
+    link.setErsIntent(0, "attack");
+    await settle();
+    check("16. never to the player's place", drivers.every(([slot]) => slot !== 0), JSON.stringify(drivers));
+
+    // A pace set while the driver goes on reaches it
+    link.setDriver(3, 0.98, 0.5);
+    link.place(3, car(300));
+    await settle();
+    const before = drivers.length;
+    for (let k = 0; k < 12 && drivers.length === before; k++) {
+      link.setDriver(3, 0.93, 0.5);
+      await settle();
+    }
+    for (let k = 0; k < 12; k++) await settle();
+    const last = drivers.filter(([, json]) => json.includes("skill")).at(-1);
+    check("16. a pace changed while the driver goes on is not lost", !!last && (JSON.parse(last[1]) as { skill: number }).skill === 0.93, JSON.stringify(drivers));
     link.dispose();
   }
 

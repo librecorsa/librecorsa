@@ -99,6 +99,7 @@
 //! | vw-scirocco-gtx | 963 | 1020 |
 //! | cat04 | 304 | 319 |
 //! | porsche-934-rsr | 1195 | 1165 |
+//! | legends-car | 558 | 590 |
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
@@ -121,10 +122,11 @@
 //! each where it is ([`lc_sim::v4::mass_v4`]), so it has to know which of them a config's figures count:
 //! - `frontWeightFraction` and `cgHeight` are the sprung mass's by the config's own definition, and are read so for the
 //!   LC25, LC26, F12026 and LC-LMDh, whose configs derive them that way, and for the AMG and the LC-GT3, whose two
-//!   readings differ by under 0.3 %. **Whole car**, hubs on, for 15 cars whose source data labels them "Front Weight
+//!   readings differ by under 0.3 %. **Whole car**, hubs on, for 17 cars whose source data labels them "Front Weight
 //!   distribution" and "Actual CG height" of the "total vehicle weight … with driver and no fuel": aston-vantage-gte,
 //!   nissan-gtr-gt1, audi-r8-hit, bmw-m6-gt3, mtr-496r, nissan-r32-jtcc, bmw-m1-procar, porsche-934-rsr,
-//!   vw-scirocco-gtx, liana, chaparral-2d, chaparral-2d-67, ferrari-488-gte, oreca-07, porsche-911-rsr;
+//!   vw-scirocco-gtx, liana, chaparral-2d, chaparral-2d-67, ferrari-488-gte, oreca-07, porsche-911-rsr,
+//!   euronascar, legends-car;
 //! - `inertia` is the **body's** without its hubs, for a body of the car's whole mass. Read as the whole car's, the F1
 //!   cars' would leave their bodies 3 to 17 kg m² in roll, which no body has (lc26, f12026-car, lc25). The Audi R8's is
 //!   the body's too: read as the whole car's, its yaw radius squared is 0.40 of the axles' distances' product. The
@@ -145,7 +147,10 @@
 //! | zonda-c12r | whole car | 0.0, +0.4 % | +3 % |
 //! | f1-2007 | whole car | −0.2, +4.7 % | +31 % |
 //! | cat04 | whole car | +0.9, −0.2 % | +17 % |
-//! | oreca-07, chaparral-2d, chaparral-2d-67 | labelled | - | +11, +14, +13 % |
+//! | mclaren-mp4-13 | whole car | +0.5, +1.8 % | +12 % |
+//! | fr35-2014 | whole car | +0.4, +1.5 % | +15 % |
+//! | mx5-cup | whole car | −0.2, −3.2 % | +4 % |
+//! | oreca-07, chaparral-2d, chaparral-2d-67, legends-car | labelled | - | +11, +14, +13, +11 % |
 //! | porsche-911-rsr, amg-gt3, ferrari-488-gte, lc-gt3, aston-vantage-gte | - | - | +6 to +10 % |
 //! | every other car | - | - | under +9 % |
 //!
@@ -173,14 +178,16 @@
 //! | Car | Ramps | Preload | What its data gives |
 //! |---|---|---|---|
 //! | lc-lmdh | ×0.5 | ×0.5 | both are the LMDh rules' measure, the full difference between input and output torque (Art. 9.11: 30 % on drive, 65 % on coast, 90 N·m) |
-//! | aston-vantage-gte, nissan-gtr-gt1, audi-r8-hit, bmw-m6-gt3, mtr-496r, nissan-r32-jtcc, nissan-r33-jgtc, bmw-m1-procar, porsche-934-rsr, vw-scirocco-gtx, liana, chaparral-2d, chaparral-2d-67, ferrari-488-gte, oreca-07, porsche-911-rsr, vanwall-680 | ×0.5 | the config's | the ramps' figure is labelled "1.0 = 100 % lock", and the solve locks fully at 0.5; their preload's label ("preload torque setting") doesn't say where it is measured, so it stays |
+//! | aston-vantage-gte, nissan-gtr-gt1, audi-r8-hit, bmw-m6-gt3, mtr-496r, nissan-r32-jtcc, nissan-r33-jgtc, bmw-m1-procar, porsche-934-rsr, vw-scirocco-gtx, liana, chaparral-2d, chaparral-2d-67, ferrari-488-gte, oreca-07, porsche-911-rsr, vanwall-680, legends-car | ×0.5 | the config's | the ramps' figure is labelled "1.0 = 100 % lock", and the solve locks fully at 0.5; their preload's label ("preload torque setting") doesn't say where it is measured, so it stays |
 //!
 //! Every other car's data doesn't say which it is, and keeps the config's.
 //!
 //! **Inerters** ([`inerters_banned`], [`lc_sim::vehicle::VehiclePhysics::ban_v4_inerters`]): V4 gives an axle with a
 //! heave spring an inerter, and the garage can turn it up or down. These cars' rules ban them, so they have none and the
 //! dial does nothing: lc26 and f12026-car (FIA F1 2026 Art. C10.2.6 a), lc25 (FIA F1 2025 Art. 10.2.6 a), oreca-07 (LMP2
-//! Art. 12.7), lc-lmdh and vanwall-680 (LMDh and LMH Art. 10.1.7). The f1-2007's season ran them; no rule was found for
+//! Art. 12.7), lc-lmdh and vanwall-680 (LMDh and LMH Art. 10.1.7). The fr35-2014 has none either: it's one maker's car, and
+//! its published specification lists none (Wikipedia, Dallara T12, https://en.wikipedia.org/wiki/Dallara_T12). The
+//! f1-2007's season ran them; no rule was found for
 //! the audi-r8-hit or the mtr-496r: these three keep theirs.
 //!
 //! **Dirty air** ([`dirty_air`], [`lc_sim::v4::wake_v4::DirtyAirV4`]): the share of its downforce a Formula 1 car loses
@@ -193,6 +200,7 @@
 //! | lc26, f12026-car | 20 % | 10 % | 14.4 m, through both |
 //! | lc25 (the 2022 rules' cars as they had become) | 24 % | 20 % | V4's own 56 m; only the 20 m figure is published |
 //! | f1-2007 | 45 % | 35 % | 39.8 m, through both [analogue: the 2019 car, the nearest one given; not the same rules] |
+//! | mclaren-mp4-13 | 45 % | 35 % | as the f1-2007, by the same analogue |
 //!
 //! How the front and the rear share the loss isn't published: as in V4's one wake, 0.28 to 0.16.
 //!
@@ -206,6 +214,7 @@
 //! | liana | ×1.09 | 0.863 (the body; it has no wings), config's 0.792 |
 //! | vw-scirocco-gtx | ×2.02 | 0.669 (body and its two small wings; the published 0.66–0.68), config's 0.331 |
 //! | zonda-c12r | ×1.049 | 0.906 (its wings and floor; the class analogue's, the module's **Zonda aero**), config's 0.864 |
+//! | legends-car | ×0.90 | 0.814 (the body; its two spoilers' drag is 0), config's 0.904 |
 //!
 //! **Lift** ([`lift_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `front_lift` and
 //! `rear_lift` and every wing's `lutAOA_CL`, so the balance between the axles stays the config's:
@@ -238,6 +247,11 @@
 //! | chaparral-2d | ×1.108 | 313.2 (420 hp, the car's museum) | config's | 282.7 kW |
 //! | oreca-07 | ×0.959 | 400.0 (the ACO and FIA's LMP2 limit since 2021) | config's | 417.0 kW |
 //! | nissan-r32-jtcc | ×1.048 | 397.2 at 7600 (the maker's 405 kW at 7600 and 490 Nm at 6000 disagree; split) | config's | 379.0 kW at 7600 |
+//! | mx5-cup | crank torque data, ×0.92 | 135.1 (Mazda's 181 hp at the crank is 135.0) | config's | 146.9 kW |
+//! | mclaren-mp4-13 | ×1.046 | 567.0 (760 bhp, as published) | config's | 542.0 kW |
+//! | fr35-2014 | ×0.976 | 404.7 (the published 395 kW and 450 Nm disagree with the curve; split) | config's | 414.6 kW |
+//! | euronascar | ×1.064 | 298.5 (400 bhp, the series') | config's | 280.5 kW |
+//! | legends-car | ×0.937 | 100.7 (135 hp, the maker's) | config's | 107.5 kW |
 //!
 //! The Suzuki Liana's is **this model's own fit** (17 Dec 2026) to its published figures, the 1.6 sedan of 2004–07
 //! with the 5-speed manual: 78 kW, 0–100 km/h in 11.7 s, 175 km/h, kerb weight 1125 kg [cars-data.com, "Suzuki
@@ -405,8 +419,8 @@
 //! | Construction | Cars |
 //! |---|---|
 //! | bias-ply slick | bmw-m1-procar (1979-80 Procar), porsche-934-rsr (1976 Group 4), chaparral-2d, chaparral-2d-67 (1966-67 racing cross-plies), ka100 (kart slicks; its own masses rule) |
-//! | F1 slick | f1-2007, lc25, lc26, f12026-car |
-//! | treaded | vw-scirocco-gtx (185/60 R14), liana (a road car) |
+//! | F1 slick | f1-2007, lc25, lc26, f12026-car, mclaren-mp4-13 |
+//! | treaded | vw-scirocco-gtx (185/60 R14), liana (a road car), legends-car (205/60 R13, treaded) |
 //! | radial slick | every other car (cat04: the 2011 car's 205/55 R13 radials), and a car not known |
 //!
 //! **Wheelbase** ([`wheelbase_m`], applied by [`apply_wheelbase`]) in place of the config's: the Nissan GT-R GT1's is
@@ -447,11 +461,13 @@
 //! | chaparral-2d | 0.25, 138, −0.10 | 0.40, −202, 0.12 |
 //! | chaparral-2d-67 | 0.25, 138, −0.10 | 0.70, −202, 0.21 |
 //! | copa-montana | 1.18, 124, −0.53 | 0 |
+//! | euronascar | 0.20, 120, −0.10 | 0 (solid axle) |
 //! | f1-2007 | 0.30, 47, −0.36 | 0.50, −114, 0.25 |
 //! | ferrari-488-gte, porsche-911-rsr | 0 | −0.10, 262, 0.02 |
 //! | liana | 0.06, 135, −0.03 | Suzuki's 0.125 at rest, 0.03 (below) |
 //! | ligier-jsp4 | 0.10, 99, −0.06 | 0.50, −86, 0.33 |
 //! | mtr-496r | 0 | 0.70, −163, 0.25 |
+//! | mx5-cup | 0.28, 125, −0.14 | −0.26, 158, 0.10 |
 //! | mx5-gt4 | −0.20, 125, 0.10 | −0.30, 158, 0.11 |
 //! | nissan-r32-jtcc | −0.40, −116, −0.20 | −0.20, −162, −0.06 |
 //! | nissan-r33-jgtc | 0.50, −126, 0.23 | 0.50, −180, 0.16 |
@@ -459,8 +475,10 @@
 //! | vw-scirocco-gtx | Volkswagen's −0.125 at rest, 0.075 (below) | 0.15, 393, 0.06 (−0.02, and its camber's 0.08: **Ride height**) |
 //! | zonda-c12r | 0.50, 127, −0.23 | 0.50, −125, 0.22 |
 //!
-//! Four cars' profiles give their toe themselves, in their registration's garage tables, which rule over this table: the
-//! LMDh −0.12 / 0.12, the Audi −0.04 / 0.06, the Oreca 0 / 0.20 and the Vanwall −0.08 / 0. They are here as well for a
+//! Seven cars' profiles give their toe themselves, in their registration's garage tables, which rule over this table: the
+//! LMDh −0.12 / 0.12, the Audi −0.04 / 0.06, the Oreca 0 / 0.20, the Vanwall −0.08 / 0, the McLaren MP4-13 −0.07 / 0.10,
+//! the FR3.5 −0.21 / 0.05 and the Legends car −0.40 / 0 (its data's rod, 0.70 mm on a joint 97 mm ahead, makes −0.42; a
+//! Legends shop's baseline for an asphalt oval is 1/8 to 1/4 in out in all, 0.16 to 0.32° a wheel). They are here as well for a
 //! registration without the tables (the g-g-v measurement's). The Nissan GT-R's data has none. The AMG GT3's second
 //! reference set has 0.15 mm at both ends (−0.08 / 0.08), but its geometry and cambers are its own and its
 //! calibration on real laps was made without toe, so it keeps none, as do the cars whose data gives none (lc-gt3, lc25,
@@ -507,11 +525,16 @@
 //! | chaparral-2d | 0.4, −1.40 → −1.41, −0.10 | −6.5, −1.20 → −1.11, +0.10 |
 //! | chaparral-2d-67 | −0.4, −1.40 → −1.39, −0.10 | 4.6, −1.20 → −1.27, +0.22 |
 //! | copa-montana | 23.5, −2.50 → −3.05, −0.16 | 16.5, −2.10 → −2.64, −0.02 |
+//! | euronascar | −2.9, −2.30 → −2.19, −0.09 | 0 (solid axle), 0 |
 //! | f1-2007 | −4.7, −3.20 → −3.17, −0.36 | −8.6, −2.00 → −1.81, +0.25 |
 //! | ferrari-488-gte | 21.2, −3.20 → −3.57, −0.03 | 45.3, −2.50 → −3.08, +0.04 |
+//! | fr35-2014 | −2.3, −3.60 → −3.57, −0.20 | −8.3, −2.70 → −2.51, +0.05 |
+//! | legends-car | 20.0, −2.00 → −2.22, −0.73 | 0 (solid axle), 0 |
 //! | liana | −3.5, −0.50 → −0.42, −0.04 | 22.5, 1.30 → 0.38, +0.13 |
 //! | ligier-jsp4 | 9.8, −3.00 → −3.07, −0.13 | 3.9, −2.10 → −2.17, +0.17 |
+//! | mclaren-mp4-13 | −7.7, −3.40 → −3.29, −0.10 | −8.6, −1.30 → −1.10, +0.07 |
 //! | mtr-496r | 1.6, −2.10 → −2.14, −0.01 | 11.1, −1.75 → −2.15, +0.25 |
+//! | mx5-cup | 24.4, −2.80 → −3.07, −0.20 | 26.7, −3.00 → −4.01, −0.05 |
 //! | mx5-gt4 | −33.1, −2.50 → −2.48, 0.00 | −27.5, −3.00 → −2.06, +0.08 |
 //! | nissan-gtr-gt1 | −13.3, −2.80 → −2.35, −0.08 | 29.3, −1.40 → −2.76, −0.26 |
 //! | nissan-r32-jtcc | −4.6, −3.00 → −2.88, −0.20 | −4.3, −2.00 → −1.80, −0.08 |
@@ -567,6 +590,11 @@
 //! | Car | Front | Rear | Solid / vented | Duct |
 //! |---|---|---|---|---|
 //! | chaparral-2d, chaparral-2d-67 | 304.8 × 15.9 mm | 302.3 × 15.9 mm | solid | ducted (the field's 1) |
+//! | mx5-cup | 310 × 28 mm | 280 × 9.5 mm | vented, solid | the field's 1 |
+//! | euronascar | 330 × 31.75 mm | 330 × 31.75 mm | vented | the field's 1 |
+//! | legends-car | 254 × 9.5 mm | a drum, as 228.6 × 24 mm | solid | none (its rules ban them) |
+//!
+//! The last three's sources are with their values.
 //!
 //! The Chaparral 2D (1966; the 2D 427 of 1967 is the same car with the 427 engine): its own record is solid Girling
 //! discs on 15" wheels (Petroleum Museum, which keeps the cars, https://petroleummuseum.org/chaparral-2d/), and no
@@ -868,7 +896,8 @@ pub fn fuel_flow(car_id: &str) -> Option<FuelFlow> {
         "lc-lmdh" | "audi-r8-hit" => by_work(0.37, 43.5),
         "nissan-r32-jtcc" | "nissan-r33-jgtc" | "porsche-934-rsr" => by_work(0.27, 43.0),
         "aston-vantage-gte" | "bmw-m1-procar" | "bmw-m6-gt3" | "cat04" | "chaparral-2d" | "chaparral-2d-67" | "copa-montana" | "f1-2007" | "ferrari-488-gte" | "lc-gt3" | "liana"
-        | "ligier-jsp4" | "mtr-496r" | "mx5-gt4" | "nissan-gtr-gt1" | "porsche-911-rsr" | "vanwall-680" | "vw-scirocco-gtx" | "zonda-c12r" => by_work(0.30, 43.0),
+        | "ligier-jsp4" | "mtr-496r" | "mx5-gt4" | "nissan-gtr-gt1" | "porsche-911-rsr" | "vanwall-680" | "vw-scirocco-gtx" | "zonda-c12r" | "euronascar" | "fr35-2014" | "legends-car"
+        | "mclaren-mp4-13" | "mx5-cup" => by_work(0.30, 43.0),
         _ => None,
     }
 }
@@ -996,7 +1025,7 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // With its kit's load the config's 4200 Nm stopped it on torque from 250 km/h (4.72 g at full pedal); 5000 Nm
         // gives 4.92 g there, and more torque no more. Part of its fit (the module's **Aero kit**)
         "f1-2007" => Some(5000.0),
-        // [derived: brakes sized to the tyre limit] for the four cars below, whose caliper bores, or the line pressure and
+        // [derived: brakes sized to the tyre limit] for the cars below, whose caliper bores, or the line pressure and
         // pad μ that make bores a torque, are not published. Each axle's brakes reach that axle's grip at full
         // pedal ("match the brake torque supplied by the system to the braking capacity of each axle", HP Academy,
         // Brake System Design and Optimization, "Calculating braking capacity",
@@ -1026,6 +1055,20 @@ pub fn brake_torque_nm(car_id: &str) -> Option<f64> {
         // pressure or the pads. At its V4 front share, tyre and aero ([`brake_front_share`], [`tyre_dx_curve`],
         // [`lift_scale`]): 6330 Nm, set by the rear at 300 km/h (2.75 g with the wings' load)
         "zonda-c12r" => Some(6330.0),
+        // The Cup car's calipers and discs are named (Brembo's four-piston front on [`disc_geometry`]'s), its bores and pads
+        // aren't. Its data's 2050 Nm never locked a front wheel on the dry road, and from 160 km/h the rears locked alone.
+        // At its V4 front share: 2570 Nm, set by the rear at 220 km/h
+        "mx5-cup" => Some(2570.0),
+        // No figure is published for either single-seater's carbon brakes. At their V4 front shares: 4430 Nm, set by the rear
+        // at 320 km/h for the McLaren and at 280 for the Formula Renault
+        "mclaren-mp4-13" | "fr35-2014" => Some(4430.0),
+        // The series publishes 330 mm vented discs and four-piston monobloc calipers, no bores (its data's 2600 Nm stopped it on
+        // torque, not grip, from 60 km/h). At the config's 0.68 front share: 3680 Nm, set by the rear at 240 km/h
+        "euronascar" => Some(3680.0),
+        // INEX rule 8: the brakes "must be capable of locking up all four (4) wheels at all times" (the rulebook is linked at
+        // [`chassis_mass_kg`]); its data's 895 Nm locked none of them. At its V4 front share: 1072 Nm, set by the front at 80
+        // to 100 km/h, and that has to be there "at all times", so at the 0.89 its pads have at the 150 °C they start at: 1205 Nm
+        "legends-car" => Some(1205.0),
         _ => None,
     }
 }
@@ -1069,6 +1112,15 @@ pub fn brake_front_share(car_id: &str) -> Option<f64> {
         // 63 km/h. In steps of 0.5 %, 56.5 % is the lowest at which the fronts lock first at 60, 100, 160, 250 and
         // 300 km/h, on a half and a full battery, dry and on 1 mm of water
         "f12026-car" => Some(0.565),
+        // [derived: the front axle has to lock first], in the same steps and with the brakes [`brake_torque_nm`] sizes. Each is
+        // the lowest at which the fronts lock first from every 30 km/h between 100 km/h and the car's top speed; their data's
+        // 55, 55 and 64 % locked the rears first from the highest of them
+        "mclaren-mp4-13" => Some(0.565),
+        "fr35-2014" => Some(0.57),
+        "legends-car" => Some(0.655),
+        // [derived: ideal braking distribution], as the Copa's: the front axle's share of the grip with both axles at their
+        // peak is 74.4 % at 60 km/h falling to 71.3 % at 220, at 1.54 g. Its data's 64 % locked the rears first
+        "mx5-cup" => Some(0.73),
         _ => None,
     }
 }
@@ -1123,20 +1175,27 @@ fn apply_dx_curve(car_id: &str, config: &mut CarPhysicsConfig) {
 /// 2nd ed., SAE 2006, p. 22). Each axle's length is set so the brush model's length at the car's static wheel load
 /// (`brush_relaxation_length` at zero slip, `2 L (1 + 0.3 (Fz / 2000 − 1))`) is that axle's own loaded tyre radius
 /// there, both read from the car itself on V4 (the car check's relaxation rig at 1× load). The values are the dry
-/// compound's; the wet ones keep their data's ratio to it. For the three cars below, whose data's lengths (mod data, no
-/// source) made 527–758 mm at that load, 1.7–2.5 times the wheel radius (car check 6 holds them to 100–700 mm):
+/// compound's; the wet ones keep their data's ratio to it. For the cars below, whose data's lengths have no source: the
+/// first three's made 527–758 mm at that load, 1.7–2.5 times the wheel radius, the last three's 96–111 mm, a third of it
+/// (car check 6 holds them to 100–700 mm):
 ///
 /// | Car | Static wheel load F / R (N) | Loaded radius F / R (mm) | Data's L F / R (m), its length there (mm) | L here F / R (m) |
 /// |---|---|---|---|---|
 /// | ligier-jsp4 | 2254 / 2804 | 316.4 / 334.2 | 0.327 / 0.338, 679 / 758 | 0.15239 / 0.14912 |
 /// | mx5-gt4 | 3038 / 3013 | 305.7 / 313.3 | 0.327 / 0.2288, 756 / 527 | 0.13226 / 0.13599 |
 /// | copa-montana | 3276 / 3254 | 311.2 / 311.3 | 0.2862 / 0.2862, 682 / 680 | 0.13060 / 0.13102 |
+/// | mclaren-mp4-13 | 1324 / 1766 | 324.5 / 324.3 | 0.05323 / 0.05556, 96 / 107 | 0.18059 / 0.16801 |
+/// | fr35-2014 | 1534 / 1997 | 313.8 / 323.9 | 0.05323 / 0.05556, 99 / 111 | 0.16867 / 0.16203 |
+/// | mx5-cup | 2750 / 2513 | 293.6 / 294.6 | 0.045 / 0.045, 100 / 97 | 0.13198 / 0.13678 |
 #[must_use]
 pub fn relaxation_length_y(car_id: &str) -> Option<[f64; 2]> {
     match physics_model(car_id) {
         "ligier-jsp4" => Some([0.15239, 0.14912]),
         "mx5-gt4" => Some([0.13226, 0.13599]),
         "copa-montana" => Some([0.13060, 0.13102]),
+        "mclaren-mp4-13" => Some([0.18059, 0.16801]),
+        "fr35-2014" => Some([0.16867, 0.16203]),
+        "mx5-cup" => Some([0.13198, 0.13678]),
         _ => None,
     }
 }
@@ -1194,6 +1253,10 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
         // https://newsroom.porsche.com/en/press-kits/50-years-porsche-turbo/Porsche-and-turbo-technology-in-motorsport--from-pioneer-to-world-champion.html),
         // and a 75 kg driver; the config's 1165 is 30 kg under it
         "porsche-934-rsr" => Some(1120.0 + 75.0),
+        // INEX's minimum for the car with the FZ09 engine on asphalt tyres, 1230 lb "with the driver in the car, as raced"
+        // (2023 rulebook, Legend Cars rule 73, https://www.inexseries.com/documents/2023-inex-rulebook.pdf); the config's
+        // 590 is the 1300 lb of the older 1200 and 1250 engines on dirt tyres
+        "legends-car" => Some(558.0),
         _ => None,
     }
 }
@@ -1313,7 +1376,7 @@ pub fn dirty_air(car_id: &str) -> Option<DirtyAirV4> {
     match physics_model(car_id) {
         "lc26" | "f12026-car" => Some(through(0.20, 0.10)),
         "lc25" => Some(DirtyAirV4 { loss_10m: 0.20 * det64::exp(10.0 / DF_DECAY_M), decay_m: DF_DECAY_M }),
-        "f1-2007" => Some(through(0.45, 0.35)),
+        "f1-2007" | "mclaren-mp4-13" => Some(through(0.45, 0.35)),
         _ => None,
     }
 }
@@ -1321,7 +1384,7 @@ pub fn dirty_air(car_id: &str) -> Option<DirtyAirV4> {
 /// Car `car_id`'s rules ban inerters, so on V4 it has none (see the module's note).
 #[must_use]
 pub fn inerters_banned(car_id: &str) -> bool {
-    matches!(physics_model(car_id), "lc26" | "f12026-car" | "lc25" | "lc-lmdh" | "oreca-07" | "vanwall-680")
+    matches!(physics_model(car_id), "lc26" | "f12026-car" | "lc25" | "lc-lmdh" | "oreca-07" | "vanwall-680" | "fr35-2014")
 }
 
 /// The shares of its config's ramps and preload car `car_id`'s differential locks with on V4 (see the module's table).
@@ -1331,7 +1394,7 @@ pub fn diff_share(car_id: &str) -> Option<[f64; 2]> {
         "lc-lmdh" => Some([0.5, 0.5]),
         "aston-vantage-gte" | "nissan-gtr-gt1" | "audi-r8-hit" | "bmw-m6-gt3" | "mtr-496r" | "nissan-r32-jtcc" | "nissan-r33-jgtc"
         | "bmw-m1-procar" | "porsche-934-rsr" | "vw-scirocco-gtx" | "liana" | "chaparral-2d" | "chaparral-2d-67" | "ferrari-488-gte"
-        | "oreca-07" | "porsche-911-rsr" | "vanwall-680" => Some([0.5, 1.0]),
+        | "oreca-07" | "porsche-911-rsr" | "vanwall-680" | "legends-car" => Some([0.5, 1.0]),
         _ => None,
     }
 }
@@ -1355,9 +1418,9 @@ pub fn mass_figures(car_id: &str) -> MassFigures {
         // Labelled in the source data
         "aston-vantage-gte" | "nissan-gtr-gt1" | "audi-r8-hit" | "bmw-m6-gt3" | "mtr-496r" | "nissan-r32-jtcc" | "bmw-m1-procar"
             | "porsche-934-rsr" | "vw-scirocco-gtx" | "liana" | "chaparral-2d" | "chaparral-2d-67" | "ferrari-488-gte" | "oreca-07"
-            | "porsche-911-rsr"
+            | "porsche-911-rsr" | "euronascar" | "legends-car"
             // [analogy]
-            | "vanwall-680" | "nissan-r33-jgtc" | "mx5-gt4" | "copa-montana" | "ligier-jsp4" | "zonda-c12r" | "f1-2007" | "cat04"
+            | "vanwall-680" | "nissan-r33-jgtc" | "mx5-gt4" | "copa-montana" | "ligier-jsp4" | "zonda-c12r" | "f1-2007" | "cat04" | "mclaren-mp4-13" | "fr35-2014" | "mx5-cup"
     );
     let inertia = match id {
         "lc-lmdh" | "vw-scirocco-gtx" => InertiaFigure::WholeCar,
@@ -1421,6 +1484,9 @@ pub fn drag_scale(car_id: &str) -> Option<f64> {
         "vw-scirocco-gtx" => Some(2.02),
         // CdA 0.906 m², the McLaren F1 GTR long-tail's, over its data's 0.864 (the module's **Zonda aero**)
         "zonda-c12r" => Some(1.049),
+        // 123 mph (198 km/h), the maker's top speed for the FZ09 car (linked at [`power_scale`]), at its 135 hp. No Cd is
+        // published
+        "legends-car" => Some(0.90),
         _ => None,
     }
 }
@@ -1469,6 +1535,21 @@ pub fn power_scale(car_id: &str) -> Option<f64> {
         // scale meets both on its data's 379.0 kW at 7600 and 477 Nm at 6000: ×1.048 splits the gap, 397 kW (−2 %)
         // and 500 Nm (+2 %)
         "nissan-r32-jtcc" => Some(1.048),
+        // 760 bhp at 17,000 rpm, the Mercedes FO110G's as published (Wikipedia, McLaren MP4/13,
+        // https://en.wikipedia.org/wiki/McLaren_MP4/13; no maker's sheet), so 566.7 kW, against its data's 542.0 kW peak
+        "mclaren-mp4-13" => Some(1.046),
+        // 530 hp (395 kW) and 450 Nm, the Zytek 3.4 V8's (Wikipedia, Dallara T12, after the series' technical
+        // specification, https://en.wikipedia.org/wiki/Dallara_T12), against its data's 414.6 kW at 9500 rpm and 449.7 Nm at
+        // 7500. The data has the published torque and 5 % too much power on top of it, so no one scale meets both: ×0.976
+        // splits the gap, 404.7 kW (+2.4 %) and 438.9 Nm (−2.5 %)
+        "fr35-2014" => Some(0.976),
+        // 400 bhp (298 kW), the series' own figure for its one car (the 2024 NASCAR Whelen Euro Series digital presentation,
+        // as set out at https://worldofeuronascar.com/nascar-euro-series/the-cars/), against its data's 280.5 kW peak at 5500 rpm
+        "euronascar" => Some(1.064),
+        // 135 hp (100.7 kW), the maker's sealed FZ09 (https://www.uslegendcars.com/start-racing/legend-cars/), against its
+        // data's 107.5 kW peak at 11,220 rpm, which the data itself calls provisional. Its torque then 108.6 Nm at 8360
+        // rpm against the maker's 72 lb·ft (97.6 Nm): the data's curve is that much more peaked
+        "legends-car" => Some(0.937),
         _ => None,
     }
 }
@@ -1485,6 +1566,27 @@ pub fn disc_geometry(car_id: &str) -> Option<BrakeDiscGeometry> {
             let disc = |diameter_in: f64| BrakeDiscSize { diameter_mm: diameter_in * 25.4, thickness_mm: 5.0 / 8.0 * 25.4, vented: false, duct: None };
             Some(BrakeDiscGeometry { front: disc(12.0), rear: disc(11.9) })
         }
+        // The Cup car's two-piece front disc as its data names it, behind Brembo's four-piston caliper, and the road ND's
+        // rear disc, which the Cup car keeps (Brembo's catalogue, MX-5 IV 2.0,
+        // https://www.bremboparts.com/europe/en/catalogue/mazda-mx-5-iv-nd-2-0/000117572-1)
+        "mx5-cup" => Some(BrakeDiscGeometry {
+            front: BrakeDiscSize { diameter_mm: 310.0, thickness_mm: 28.0, vented: true, duct: None },
+            rear: BrakeDiscSize { diameter_mm: 280.0, thickness_mm: 9.5, vented: false, duct: None },
+        }),
+        // 330 mm vented discs all round (the series' figure, linked at [`power_scale`]), 1.25 in thick [analogue: the
+        // short-track stock car's curved-vane rotor, Wilwood's 11.75 × 1.25 in]
+        "euronascar" => {
+            let disc = BrakeDiscSize { diameter_mm: 330.0, thickness_mm: 31.75, vented: true, duct: None };
+            Some(BrakeDiscGeometry { front: disc.clone(), rear: disc })
+        }
+        // No duct (INEX rule 8 bans them; the rulebook is linked at [`chassis_mass_kg`]). Rule 8 asks for
+        // solid steel discs of at least 8 mm in front and steel drums of at least 10 lb behind; no size is published. The disc
+        // is taken as 3/8 in thick and 10 in across, what fits a 13 in wheel [est], the drum as 9 in across [est], a solid disc
+        // of that size and 10 lb
+        "legends-car" => Some(BrakeDiscGeometry {
+            front: BrakeDiscSize { diameter_mm: 254.0, thickness_mm: 9.5, vented: false, duct: Some(0.0) },
+            rear: BrakeDiscSize { diameter_mm: 228.6, thickness_mm: 24.0, vented: false, duct: Some(0.0) },
+        }),
         _ => None,
     }
 }
@@ -1515,6 +1617,10 @@ pub fn crank_torque_data(car_id: &str) -> bool {
         // (facelift 2004) 1.6i (107 Hp)", https://auto-data.net/en/suzuki-liana-sedan-i-facelift-2004-1.6i-107hp-16511,
         // a spec aggregator; no maker's sheet)
             | "liana"
+        // 205 Nm at 4000 rpm and 135 kW at 7000, Mazda's own 151 lb·ft at 4000 and 181 hp at 7000 for the 2019 MX-5's
+        // 2.0, which the Cup car runs sealed (Mazda USA, 20 June 2018,
+        // https://news.mazdausa.com/2018-06-20-2019-mazda-mx-5-miata-packs-more-punch-features)
+            | "mx5-cup"
     )
 }
 
@@ -1567,6 +1673,9 @@ pub fn tyre_size(car_id: &str) -> Option<[TyreSize; 2]> {
             TyreSize { width: 0.13, radius: 0.1335, rim_radius: 0.0635 },
             TyreSize { width: 0.20, radius: 0.145, rim_radius: 0.0635 },
         ]),
+        // 330/700 R15 at both ends on 10.5 × 15 wheels, the series' figure (linked at [`power_scale`]); the data's tyre on a
+        // 16" rim
+        "euronascar" => Some([TyreSize { width: 0.33, radius: 0.35, rim_radius: 0.1905 }; 2]),
         _ => None,
     }
 }
@@ -1645,8 +1754,8 @@ pub fn tyre_construction(car_id: &str) -> lc_sim::v4::belt::TyreConstruction {
     use lc_sim::v4::belt::TyreConstruction;
     match physics_model(car_id) {
         "bmw-m1-procar" | "porsche-934-rsr" | "chaparral-2d" | "chaparral-2d-67" | "ka100" => TyreConstruction::BiasSlick,
-        "f1-2007" | "lc25" | "lc26" | "f12026-car" => TyreConstruction::F1Slick,
-        "vw-scirocco-gtx" | "liana" => TyreConstruction::Treaded,
+        "f1-2007" | "lc25" | "lc26" | "f12026-car" | "mclaren-mp4-13" => TyreConstruction::F1Slick,
+        "vw-scirocco-gtx" | "liana" | "legends-car" => TyreConstruction::Treaded,
         _ => TyreConstruction::RadialSlick,
     }
 }
@@ -1707,11 +1816,16 @@ pub fn static_toe_deg(car_id: &str) -> Option<[f64; 2]> {
         // With what the links add, the front stands at Volkswagen's, out 15′ over both wheels
         "vw-scirocco-gtx" => [0.075, 0.06],
         "zonda-c12r" => [-0.23, 0.22],
+        "mx5-cup" => [-0.14, 0.10],
+        "euronascar" => [-0.10, 0.0],
         // Their profiles' own
         "audi-r8-hit" => [-0.04, 0.06],
         "lc-lmdh" => [-0.12, 0.12],
         "oreca-07" => [0.0, 0.2],
         "vanwall-680" => [-0.08, 0.0],
+        "mclaren-mp4-13" => [-0.07, 0.10],
+        "fr35-2014" => [-0.21, 0.05],
+        "legends-car" => [-0.4, 0.0],
         _ => return None,
     })
 }
@@ -1744,6 +1858,13 @@ pub fn ride_offset_m(car_id: &str) -> Option<[f64; 2]> {
         "vanwall-680" => [0.0018, 0.0132],
         "vw-scirocco-gtx" => [-0.0279, -0.0367],
         "zonda-c12r" => [0.0067, 0.005],
+        "mclaren-mp4-13" => [-0.0077, -0.0086],
+        "fr35-2014" => [-0.0023, -0.0083],
+        "mx5-cup" => [0.0244, 0.0267],
+        // Their rear axles are solid: the wheels keep the camber they are drawn at whatever the ride height, and the virtual
+        // arms that stand in for the axle are placed there
+        "euronascar" => [-0.0029, 0.0],
+        "legends-car" => [0.0200, 0.0],
         _ => return None,
     })
 }

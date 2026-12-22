@@ -11,6 +11,7 @@
  *
  * No DOM; three.js only through the TS car.
  */
+import type { AiErsIntent } from "./ai-racecraft";
 import type { RaceFuelLoad } from "./race-fuel";
 import type * as THREE from "three";
 import type { BuiltTrackData } from "@/lib/track-data";
@@ -62,6 +63,8 @@ export interface V4FieldPort {
   readonly carTyreWear?: Uint8Array;
   /** What the session has told `car` goes to V4's car of grid place `slot`, where it changed */
   tellSession?(slot: number, car: V4FieldCar): void;
+  /** What the field's racecraft asks of the battery of grid place `slot`'s car, for its V4 driver */
+  setErsIntent?(slot: number, intent: AiErsIntent | null): void;
   /** Grid place `slot`'s race fuel for V4 (kg, burnt as it drives), sent once its car is there; `burns` false: out again */
   setCarFuel?(slot: number, kg: number, burns: boolean): void;
 }
@@ -135,6 +138,7 @@ export class V4FieldCar extends F12026CarSim {
     port.capMs[this.slot] = this.capSentMs;
     port.biasM[this.slot] = this.aiLineBiasM;
     port.tellSession?.(this.slot, this);
+    if (this.config.ers.ERS_MAX_DEPLOY > 0) port.setErsIntent?.(this.slot, this.aiErsIntent);
     const p = port.pose(this.slot);
     if (p === null || !p.valid) {
       if (Number.isFinite(dtSeconds) && dtSeconds > 0) this.drawnLeadS = Math.min(this.drawnLeadS + dtSeconds, DRAWN_LEAD_MAX_S);
