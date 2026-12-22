@@ -141,6 +141,17 @@
 //! Escort XR3i of that database, 1039 kg on a wheelbase within 1 cm of the Scirocco's, 1491, 337 and 1519 kg m², scaled to
 //! the Scirocco's mass, wheelbase and track]. The config's: 1806, 386 and 1831.
 //!
+//! **Differential** ([`diff_share`], [`lc_sim::vehicle::VehiclePhysics::set_v4_diff_share`]): the solve's locking is each
+//! side's own, so while the differential slips its half-shafts differ by 2 · (preload + k · T). These cars' data gives
+//! that difference itself, so on V4 they lock with half of the config's figure:
+//!
+//! | Car | Ramps | Preload | What its data gives |
+//! |---|---|---|---|
+//! | lc-lmdh | ×0.5 | ×0.5 | both are the LMDh rules' measure, the full difference between input and output torque (Art. 9.11: 30 % on drive, 65 % on coast, 90 N·m) |
+//! | aston-vantage-gte, nissan-gtr-gt1, audi-r8-hit, bmw-m6-gt3, mtr-496r, nissan-r32-jtcc, nissan-r33-jgtc, bmw-m1-procar, porsche-934-rsr, vw-scirocco-gtx, liana, chaparral-2d, chaparral-2d-67, ferrari-488-gte, oreca-07, porsche-911-rsr, vanwall-680 | ×0.5 | the config's | the ramps' figure is labelled "1.0 = 100 % lock", and the solve locks fully at 0.5; their preload's label ("preload torque setting") doesn't say where it is measured, so it stays |
+//!
+//! Every other car's data doesn't say which it is, and keeps the config's.
+//!
 //! **Drag** ([`drag_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `drag` and every wing's
 //! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift (but for [`lift_scale`]), the
 //! cooling openings' drag and the tow stay the config's:
@@ -433,6 +444,8 @@ pub struct AppliedCalibration {
     pub whole_car_inertia_kg_m2: Option<[f64; 3]>,
     /// `chassis.fuelTank.z` (m; [`fuel_tank_ahead_m`]).
     pub fuel_tank_ahead_m: Option<f64>,
+    /// The differential's ramps' and preload's share of the config's ([`diff_share`]).
+    pub diff_share: Option<[f64; 2]>,
     /// What the config's balance and inertias are of ([`mass_figures`]); every identified car has one, so it is no value
     /// applied.
     pub mass_figures: Option<MassFigures>,
@@ -476,7 +489,7 @@ pub struct AppliedCalibration {
     pub upshift_rpm: Option<f64>,
     /// `brakes.discGeometry` ([`disc_geometry`]).
     pub disc_geometry: Option<BrakeDiscGeometry>,
-    /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
+    /// The car was checked on V4 against the TS model and needs no factor ([`ts_parity`]).
     pub ts_parity: bool,
 }
 
@@ -493,6 +506,7 @@ impl AppliedCalibration {
                 body_box_m: body_box_m(id),
                 whole_car_inertia_kg_m2: whole_car_inertia_kg_m2(id),
                 fuel_tank_ahead_m: fuel_tank_ahead_m(id),
+                diff_share: diff_share(id),
                 mass_figures: Some(mass_figures(id)),
                 grip: grip_scale(id),
                 load_curve: tyre_load_curve(id),
@@ -533,12 +547,13 @@ impl AppliedCalibration {
             || self.unsprung_mass_kg.is_some()
             || self.body_box_m.is_some()
             || self.whole_car_inertia_kg_m2.is_some()
+            || self.diff_share.is_some()
             || self.fuel_tank_ahead_m.is_some()
             || self.upshift_rpm.is_some()
             || self.disc_geometry.is_some()
     }
 
-    /// As JSON: `{physicsModel, identified, calibrated, massKg, unsprungMassKg: [front, rear], bodyBoxM: [length, width, height], wholeCarInertiaKgM2: [pitch, yaw, roll], fuelTankAheadM, massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
+    /// As JSON: `{physicsModel, identified, calibrated, massKg, unsprungMassKg: [front, rear], bodyBoxM: [length, width, height], wholeCarInertiaKgM2: [pitch, yaw, roll], fuelTankAheadM, diffShare: [ramps, preload], massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
@@ -560,6 +575,7 @@ impl AppliedCalibration {
             "bodyBoxM": self.body_box_m,
             "wholeCarInertiaKgM2": self.whole_car_inertia_kg_m2,
             "fuelTankAheadM": self.fuel_tank_ahead_m,
+            "diffShare": self.diff_share,
             "massFigures": self.mass_figures.map(|m| lc_sim::serde_json::json!({
                 "balance": if m.whole_car_balance { "wholeCar" } else { "sprung" },
                 "inertia": match m.inertia { InertiaFigure::Body => "body", InertiaFigure::WholeCar => "wholeCar", InertiaFigure::BodyWithHubYaw => "bodyWithHubYaw" },
@@ -999,6 +1015,18 @@ pub fn whole_car_inertia_kg_m2(car_id: &str) -> Option<[f64; 3]> {
     }
 }
 
+/// The shares of its config's ramps and preload car `car_id`'s differential locks with on V4 (see the module's table).
+#[must_use]
+pub fn diff_share(car_id: &str) -> Option<[f64; 2]> {
+    match physics_model(car_id) {
+        "lc-lmdh" => Some([0.5, 0.5]),
+        "aston-vantage-gte" | "nissan-gtr-gt1" | "audi-r8-hit" | "bmw-m6-gt3" | "mtr-496r" | "nissan-r32-jtcc" | "nissan-r33-jgtc"
+        | "bmw-m1-procar" | "porsche-934-rsr" | "vw-scirocco-gtx" | "liana" | "chaparral-2d" | "chaparral-2d-67" | "ferrari-488-gte"
+        | "oreca-07" | "porsche-911-rsr" | "vanwall-680" => Some([0.5, 1.0]),
+        _ => None,
+    }
+}
+
 /// How far ahead of the centre of gravity car `car_id`'s fuel tank is on V4 (m; see the module's text).
 #[must_use]
 pub fn fuel_tank_ahead_m(car_id: &str) -> Option<f64> {
@@ -1327,8 +1355,8 @@ pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
     }
 }
 
-/// Car `car_id` was checked on V4 against the TS model and needs nothing here: the module's **TS parity, no factor**.
-/// It gets no value; this is the record that it was looked at.
+/// Car `car_id` was checked on V4 against the TS model and needs no factor: the module's **TS parity, no factor**. This
+/// is the record that it was looked at; what its figures are of ([`diff_share`], [`mass_figures`]) is set apart from it.
 #[must_use]
 pub fn ts_parity(car_id: &str) -> bool {
     matches!(

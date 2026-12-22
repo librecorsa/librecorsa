@@ -707,6 +707,8 @@ pub struct VehiclePhysics {
     /// V4: how the tyres are built ([`Self::set_v4_tyre_construction`]), which sets a belt's mass where the tyre's own
     /// is not known.
     pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
+    /// V4: the differential's ramps' and preload's share of the config's ([`Self::set_v4_diff_share`]).
+    pub v4_diff_share: [f64; 2],
     /// V4: what the config's balance and inertias are of.
     pub v4_mass_figures: MassFigures,
     /// V4: the car's masses about the point it turns on, with the fuel aboard now.
@@ -1338,6 +1340,7 @@ impl VehiclePhysics {
             v4_cure_by_compound: Vec::new(),
             v4_tyre_mass_kg: None,
             v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
+            v4_diff_share: [1.0; 2],
             v4_mass_figures: MassFigures::default(),
             v4_mass: MassV4::default(),
             tyre_index: 0,
@@ -1929,6 +1932,14 @@ impl VehiclePhysics {
     pub fn set_v4_driveline_setup(&mut self, diff_ramp_power_deg: f64, diff_ramp_coast_deg: f64) {
         let f = |x: f64| clamp(if x.is_finite() { x } else { 0.0 }, -20.0, 20.0);
         self.v4_drive.ramp_delta_deg = [f(diff_ramp_power_deg), f(diff_ramp_coast_deg)];
+    }
+
+    /// V4: what share of the config's ramps and of its preload the differential locks with. The solve's coefficients are
+    /// each side's own, so while it slips its two half-shafts differ by 2 · (preload + k · T): data that gives that
+    /// difference itself is half of it on both. V3 ignores it.
+    pub fn set_v4_diff_share(&mut self, ramps: f64, preload: f64) {
+        let f = |x: f64| clamp(if x.is_finite() { x } else { 1.0 }, 0.0, 1.0);
+        self.v4_diff_share = [f(ramps), f(preload)];
     }
 
     /// V4: the wings' setup clicks (front, rear; each −25..25), the aero map resampled when they change; V3 ignores

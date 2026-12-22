@@ -1219,7 +1219,7 @@ impl VehiclePhysics {
         let power_w = smoothstep(inp.throttle, DIFF_POWER_PHASE[0], DIFF_POWER_PHASE[1]);
         let mut entry_w = brake_w * (1.0 - turned_in * (1.0 - brake_w));
         let mut exit_w = power_w * (1.0 - turned_in * (1.0 - power_w)) * (1.0 - brake_w);
-        let power_coeff;
+        let mut power_coeff;
         let mut coast_coeff = lerp(diff.coast, diff_cfg.coast_braking.unwrap_or(diff.coast), entry_w);
         if diff_cfg.three_phase == Some(true) {
             // Past the high-speed switch (and at a standstill launch) the exit map holds
@@ -1234,6 +1234,10 @@ impl VehiclePhysics {
             power_coeff = clamp((diff.power * ramp_diff_dial(self.diff_exit_level)) / ramp_diff_dial(self.diff_exit_default), 0.0, 1.0);
             coast_coeff = clamp((coast_coeff * ramp_diff_dial(self.diff_entry_level)) / ramp_diff_dial(self.diff_entry_default), 0.0, 1.0);
         }
+        // V4: the locking the data gives, in the solve's measure
+        let [ramp_share, preload_share] = if self.model == PhysicsModel::V4 { self.v4_diff_share } else { [1.0; 2] };
+        power_coeff *= ramp_share;
+        coast_coeff *= ramp_share;
         self.diff_active_phase = if entry_w > 0.5 {
             DiffPhase::Entry
         } else if exit_w > 0.5 {
@@ -1249,7 +1253,7 @@ impl VehiclePhysics {
         if v4_line {
             self.solve_driveline_v4(h, ratio, clutch_cap, t_driveline, tyre_torque, &w_w, &iw, [power_coeff, coast_coeff]);
         } else {
-            let diff_preload = diff.preload;
+            let diff_preload = diff.preload * preload_share;
             let mut lock_torque = diff_preload;
             // Four-wheel drive (`AwdData`): the centre coupling's row (a damper, implicit, clamped) and the coupled
             // axle's differential
@@ -1575,7 +1579,8 @@ impl VehiclePhysics {
         };
         let ds = &self.config.differential.settings;
         let delta = self.v4_drive.ramp_delta_deg;
-        let diff = self.v4_drive.diff_cache.get(&params, [ds.preload, coeff[0], coeff[1], ds.friction_faces, ds.power_ramp_deg + delta[0], ds.coast_ramp_deg + delta[1]]);
+        let preload = ds.preload * self.v4_diff_share[1];
+        let diff = self.v4_drive.diff_cache.get(&params, [preload, coeff[0], coeff[1], ds.friction_faces, ds.power_ramp_deg + delta[0], ds.coast_ramp_deg + delta[1]]);
         let mut wheel_inertia = *iw;
         let mut wheel_free = *w_w;
         let mut wheel_omega = [0.0; 4];

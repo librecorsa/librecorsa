@@ -2404,6 +2404,9 @@ impl SimWorld {
             v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
             v.set_v4_tyre_construction(crate::v4_calibration::tyre_construction(id));
             v.set_v4_mass_figures(crate::v4_calibration::mass_figures(id));
+            if let Some([ramps, preload]) = crate::v4_calibration::diff_share(id) {
+                v.set_v4_diff_share(ramps, preload);
+            }
         }
         if v.model == PhysicsModel::V4 && let Some(c) = construction {
             v.set_v4_tyre_construction(c);
