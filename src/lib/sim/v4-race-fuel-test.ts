@@ -4,7 +4,7 @@
  * the laps, or the time, that fit.
  */
 import type { VehicleModelId } from "@/types/f1";
-import { CARS_ON_HOLD } from "@/lib/hosted-content";
+import { CARS_ON_HOLD } from "@/lib/cars/cars-on-hold";
 import { FUEL_LOAD } from "./car-setup";
 import { raceFuelLaps, raceFuelLapsPossible, raceFuelNeedKg, shownKg } from "./race-fuel";
 import { v4RaceFuelShort, v4TableFuelLap } from "./v4-race-fuel";
