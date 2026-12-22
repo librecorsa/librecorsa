@@ -16,6 +16,5 @@ export const CARS_ON_HOLD: ReadonlySet<string> = new Set([
   "lamborghini-diablo-se30-jota",
   "mclaren-mp4-13",
   "fr35-2014",
-  "euronascar",
   "legends-car",
 ]);
