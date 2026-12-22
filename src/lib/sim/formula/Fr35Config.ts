@@ -286,7 +286,8 @@ const SUSPENSIONS: SuspensionsData = {
     // [spec STATIC_CAMBER]
     staticCamber: -3.6,
     camberGainKinematic: -3.73,
-    springs: { wheel_rate: 0, helper_rate: 0, helper_range: 0 },
+    // [spec SPRING_RATE 0] The corners can't settle on a spring of nothing: a hundredth of the heave rate [derived]
+    springs: { wheel_rate: FRONT_HEAVE_RATE / 100, helper_rate: 0, helper_range: 0 },
     // [spec HEAVE_FRONT]
     heave: { rate: FRONT_HEAVE_RATE, gap: 0, packerGap: mm(FRONT_STOPS.heavePackerGapM), packerRate: 150_000 },
     // [spec PACKER_RANGE, BUMPSTOP_UP, BUMP_STOP_RATE]

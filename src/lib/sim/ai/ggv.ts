@@ -316,8 +316,8 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
   // medium-downforce wings, semi-pro aids. Past its ≈ 297 km/h top speed the traction is the drag it can't beat
   'fr35-2014': {
     speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
-    latG: [1.55, 1.77, 2.06, 2.42, 2.76, 3.17, 3.55, 3.59],
-    brakeG: [1.46, 1.7, 1.82, 2.21, 2.55, 2.95, 3.46, 3.64],
+    latG: [1.55, 1.77, 2.06, 2.42, 2.76, 3.17, 3.56, 3.61],
+    brakeG: [1.46, 1.7, 1.82, 2.2, 2.55, 2.94, 3.46, 3.64],
     accelG: [1.08, 0.92, 0.88, 0.7, 0.54, 0.32, 0.11, -0.23],
     lockKappa: Math.tan((270 / 14.3) * (Math.PI / 180)) / 3.125,
   },

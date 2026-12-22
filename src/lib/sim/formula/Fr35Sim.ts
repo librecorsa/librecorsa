@@ -41,7 +41,7 @@ const PLAN_AIR = 1.06;
  * own physics (`scripts/ai/measure-ggv.ts` and the car held at speed on the flat, warm tyres, the garage's 22 kg of fuel,
  * the medium-downforce wings). At sea level it carries 2.02-2.16 N of downforce per (m/s)² from 100 to 280 km/h,
  * falling off as the floor nears the road, 57-62 % of it on the rear, and 0.67 N of drag. It corners at 1.55 g at
- * 54 km/h and 3.59 g at 306, braking at 1.46-3.64 g, so a μ of 1.42 with a load exponent of 0.2 stays under every
+ * 54 km/h and 3.61 g at 306, braking at 1.46-3.64 g, so a μ of 1.42 with a load exponent of 0.2 stays under every
  * speed's limit
  */
 export const FR35_PROFILE_CAR: SpeedProfileCarModel = {
