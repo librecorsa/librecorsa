@@ -27,6 +27,7 @@ SEGS = 70                              # round the rim: a whole number per spoke
 HUB_R, BORE, FACE_R, WINDOW_R = 0.0740, 0.0360, 0.2140, 0.2040        # the hub's disc, its bore, where the face meets the barrel, the windows' outer edge
 FORK, SPREAD = 0.128, STEP / 4         # where a spoke parts, and how far its two feet stand either side of it at the rim
 ROLL = 0.0032                          # the rounding of the windows' front edges
+BARREL_R = 0.2222                      # the barrel's bore behind the face: the caliper has to turn freely in it
 
 # the face over the radius, from the hub to the barrel: how far out its front stands, and how thick it is
 _R = [0.036, 0.074, 0.110, 0.150, 0.190, 0.214]
@@ -144,8 +145,8 @@ def face(p, axle):
 def barrel(p, axle):
     e, r0 = lip_x(axle), tyres.RIM_R
     xf, xb = float(FRONT[axle](FACE_R)), float(FRONT[axle](FACE_R) - THICK(FACE_R))
-    # inside: from the face's back along the bore to the inboard edge
-    revolve(p, [(xb, FACE_R), (-0.035, FACE_R), (-e + 0.012, FACE_R + 0.0060), (-e, r0 + 0.0080), (-e + 0.0005, r0 + 0.0155), (-e + 0.0050, r0 + 0.0182), (-e + 0.0100, r0 + 0.0140)], SEGS, ALLOY)
+    # inside: from the face's back out to the bore and along it to the inboard edge
+    revolve(p, [(xb, FACE_R), (xb - 0.010, BARREL_R), (-e + 0.012, BARREL_R), (-e, r0 + 0.0080), (-e + 0.0005, r0 + 0.0155), (-e + 0.0050, r0 + 0.0182), (-e + 0.0100, r0 + 0.0140)], SEGS, ALLOY)
     # outside: the edge that holds the tyre's bead, a bright turned face on it, and the stepped lip down to the face
     revolve(p, [(e - 0.0100, r0 + 0.0140), (e - 0.0055, r0 + 0.0182), (e - 0.0020, r0 + 0.0172)], SEGS, ALLOY)
     revolve(p, [(e - 0.0020, r0 + 0.0172), (e, r0 + 0.0140), (e - 0.0010, r0 + 0.0060)], SEGS, EDGE)
@@ -156,7 +157,7 @@ def barrel(p, axle):
     revolve(p, lip, SEGS, ALLOY, crisp=20)
     # the balance weights: a row of stick-on segments on the flat band behind the face, and the valve in the next window
     for k in range(7):
-        block(p, (xb - 0.027, xb - 0.009), (FACE_R - 0.0040, FACE_R + 0.0002), 0.0145, 2.5 * STEP + (k - 3) * 0.0152 / FACE_R, "steel_dark", slope=0.0008)
+        block(p, (xb - 0.032, xb - 0.014), (BARREL_R - 0.0040, BARREL_R + 0.0002), 0.0145, 2.5 * STEP + (k - 3) * 0.0152 / BARREL_R, "steel_dark", slope=0.0008)
     a = 4.5 * STEP
     foot, top = polar(xf - 0.014, FACE_R + 0.001, a), polar(xf + 0.020, FACE_R - 0.018, a)
     d = unit(top - foot)

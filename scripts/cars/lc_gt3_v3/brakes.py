@@ -78,7 +78,7 @@ def caliper(axle):
     p = Part("caliper")
     at, L = math.radians(c["at"]), c["long"] / 2
     r1, r0 = d["r"], d["r"] - d["band"]
-    top, foot = r1 + 0.0200, r0 - 0.0080
+    top, foot = r1 + 0.0175, r0 - 0.0080             # (the rim's bore is 27 mm outside the front disc)
     rm = 0.5 * (r0 + r1)
     # flat coordinates: s along the disc's circle at its outer edge, r out from the axle
     lay = lambda x: (lambda q: polar(np.full(len(q), x) if np.isscalar(x) else x(q), q[:, 1], at + q[:, 0] / r1))
@@ -116,10 +116,10 @@ def caliper(axle):
     A.ribbons(p, text, 0.0125 * 0.24, turned, "lc_print_white", normal=(1, 0, 0))
     # nipples, the crossover line and the hose
     for s in (-L + 0.026, L - 0.026):
-        q = polar(x_out - 0.004, np.array([top - 0.003, top + 0.006, top + 0.0065, top + 0.0125]), at + s / r1)
+        q = polar(x_out - 0.004, np.array([top - 0.003, top + 0.0022, top + 0.0024, top + 0.0062]), at + s / r1)
         tube(p, q, [0.0048, 0.0048, 0.0030, 0.0026], BELL, segs=6)
     s = np.linspace(-1, 1, 9)
-    line = polar(d["x"] + s * (x_out - d["x"] - 0.012), top + 0.0035 + 0.0050 * (1 - s ** 4), at + (L - 0.0265 + 0.0045 * np.cos(s * 3)) / r1)
+    line = polar(d["x"] + s * (x_out - d["x"] - 0.012), top + 0.0012 + 0.0024 * (1 - s ** 4), at + (L - 0.0265 + 0.0045 * np.cos(s * 3)) / r1)
     tube(p, line, 0.0024, STEEL, segs=6)
     a = polar(x_in - 0.004, top - 0.012, at)
     hose = path([tuple(a), tuple(a + [-0.030, 0, 0.004]), tuple(a * [1, 0.80, 0.92] + [-0.075, 0, 0]), tuple(a * [1, 0.45, 0.75] + [-0.150, 0, 0])], per=3)
