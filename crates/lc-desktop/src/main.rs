@@ -466,10 +466,11 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         }
     );
 
-    // librecorsa:// links open this launcher (Windows' registry, Linux's app menu; never from a clone)
+    // librecorsa:// links open this launcher (Windows' registry, Linux's app menu), a release's only: a dev build, or
+    // one run from a clone, would point them at itself
     {
-        let (exe, log) = (exe.clone(), Arc::clone(&log));
-        let _ = tokio::task::spawn_blocking(move || register::register_scheme(&exe, clone, &|l| log(l))).await;
+        let (exe, log, release) = (exe.clone(), Arc::clone(&log), !clone && RELEASE_VERSION != "dev");
+        let _ = tokio::task::spawn_blocking(move || register::register_scheme(&exe, release, &|l| log(l))).await;
     }
 
     let browser_proc: Arc<Mutex<Option<BrowserProcess>>> = Arc::new(Mutex::new(None));

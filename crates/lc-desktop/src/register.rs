@@ -1,5 +1,6 @@
 //! The `librecorsa://` scheme registered with the system, for this user, by the app itself each time it starts (a
-//! release is a folder unpacked anywhere, with no installer): written only where it differs, never from a clone.
+//! release is a folder unpacked anywhere, with no installer): written only where it differs, and only by a release
+//! (a build stamped with its version, not `dev`, and not run from a clone).
 //!
 //! - **Windows:** `HKEY_CURRENT_USER\Software\Classes\librecorsa`, opening `"<exe>" -- "%1"` ([`windows_entries`]).
 //! - **Linux:** the app menu's entry `org.librecorsa.LibreCorsa.desktop` in `$XDG_DATA_HOME/applications` (as the Go
@@ -151,9 +152,10 @@ fn write_public(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Registers the scheme for the launcher at `exe` on this system, for this user, where it isn't already; nothing from
-/// a clone (a developer's build) or on macOS. Says what it did, or why it couldn't, through `log`.
-pub fn register_scheme(exe: &Path, clone: bool, log: &dyn Fn(&str)) {
-    if clone || exe.as_os_str().is_empty() {
+/// a developer's build (`release` false: a `dev` build, or one run from a clone) or on macOS. Says what it did, or why
+/// it couldn't, through `log`.
+pub fn register_scheme(exe: &Path, release: bool, log: &dyn Fn(&str)) {
+    if !release || exe.as_os_str().is_empty() {
         return;
     }
     os::register(exe, log);
