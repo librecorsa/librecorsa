@@ -135,13 +135,18 @@ export class OnboardViews {
   private readonly seat: Lc26CameraAnchor = { pos: new THREE.Vector3(), pitchRad: 0, fovDeg: 58 };
   private readonly nudged: Lc26CameraAnchor = { pos: new THREE.Vector3(), pitchRad: 0, fovDeg: 58 };
 
-  /** `inVr`: in a headset the cockpit view stays at the driver's eye, where the player's own head is the head */
+  /**
+   * `inVr`: in a headset the cockpit view stays at the driver's eye, where the player's own head is the head.
+   * `bodyLength`: the car as drawn over its model (V4's longer cars, sim/v4-wheelbase.ts), whose wheel and dash are as
+   * much further from the eye
+   */
   resolve(
     anchors: Lc26ModelInstance["cameraAnchors"] | null,
     mode: CameraMode,
     car: CarId,
     nudges: CameraNudges | undefined,
-    inVr = false
+    inVr = false,
+    bodyLength = 1
   ): Lc26CameraAnchor | null {
     const view = CAMERA_MODES[mode];
     if (!anchors || !view.anchor) return null;
@@ -151,14 +156,14 @@ export class OnboardViews {
       const spec = OVER_WHEEL[car] ?? FALLBACK;
       base = this.overWheel;
       const eye = anchors.cockpit.pos;
-      base.pos.set(eye.x + spec.fromEye[0], eye.y + spec.fromEye[1], eye.z + spec.fromEye[2]);
+      base.pos.set(eye.x + spec.fromEye[0], eye.y + spec.fromEye[1], eye.z + spec.fromEye[2] * bodyLength);
       base.pitchRad = spec.pitchDeg * THREE.MathUtils.DEG2RAD;
       base.fovDeg = spec.fovDeg;
     } else if (view.anchor === "cockpit" && !inVr && cockpitForwardM(car) !== 0) {
       // Ahead of the eye, closer to the wheel and the dash
       const eye = anchors.cockpit;
       base = this.seat;
-      base.pos.set(eye.pos.x, eye.pos.y, eye.pos.z + cockpitForwardM(car));
+      base.pos.set(eye.pos.x, eye.pos.y, eye.pos.z + cockpitForwardM(car) * bodyLength);
       base.pitchRad = eye.pitchRad;
       base.fovDeg = eye.fovDeg;
     } else {

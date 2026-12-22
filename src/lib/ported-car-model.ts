@@ -26,6 +26,7 @@ import {
 } from "@/lib/render/corner-rig";
 import { singlePassTransparency } from "@/lib/render/static-scene";
 import { bodyFloorClearance, type StaticFloor } from "@/lib/render/body-floor";
+import { stretchPortedCar } from "@/lib/render/body-stretch";
 import { disableCarCastShadow } from "@/lib/render/car-shadow-proxy";
 import { installShadowTwin, type ShadowTwin } from "@/lib/render/car-shadow-twin";
 import { moveToDetailLayer, PORTED_OPPONENT_MICRO } from "@/lib/render/layers";
@@ -76,6 +77,11 @@ import { extNodeNameKeys } from "@/lib/render/car-ext-signals";
 export interface PortedCarOptions {
   url: string;
   chassis: { wheelbase: number; frontWeightFraction: number; maxRoadWheelDeg: number };
+  /**
+   * The body drawn this many times as long as the model (1 or absent: as it is), for a car whose physics runs a longer
+   * wheelbase than its model has (`chassis` is that car's; render/body-stretch.ts)
+   */
+  bodyLength?: number;
   /** Steering wheel rotation each way at full lock (deg) */
   steerLockDeg: number;
   /**
@@ -403,8 +409,24 @@ function detachUnpaintedInteriorMeshes(body: THREE.Object3D): void {
   });
 }
 
-/** Loads (once) and caches a ported car GLB; the rigs clone it. Exported to pre-warm opponents before a race */
-export function loadTemplate(url: string): Promise<THREE.Group | null> {
+/** A template's place in the caches: one a body length */
+const templateKey = (url: string, length: number) => (length === 1 ? url : `${url}|x${length}`);
+
+/**
+ * Loads (once) and caches a ported car GLB; the rigs clone it. Exported to pre-warm opponents before a race. `length`:
+ * the body's, over the model's (`PortedCarOptions.bodyLength`), made once from the model as it is
+ */
+export function loadTemplate(url: string, length = 1): Promise<THREE.Group | null> {
+  if (length !== 1) {
+    const key = templateKey(url, length);
+    let longer = templates.get(key);
+    if (!longer) {
+      longer = loadTemplate(url).then((template) => template && stretchPortedCar(template, length, portedCarRoot));
+      templates.set(key, longer);
+      void longer.then(() => settledTemplates.add(key));
+    }
+    return longer;
+  }
   let template = templates.get(url);
   if (!template) {
     template = (async () => {
@@ -628,6 +650,7 @@ function bodyDropOf(
   offset: THREE.Vector3,
   frontAxleZ: number,
   rearAxleZ: number,
+  /** The model's place in the caches (`templateKey`) */
   url: string,
   f: StaticFloor
 ): number {
@@ -705,6 +728,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   chassisGroup.add(placeholder);
 
   const { chassis } = options;
+  const bodyLength = options.bodyLength ?? 1;
   const maxRoadWheelRad = chassis.maxRoadWheelDeg * THREE.MathUtils.DEG2RAD;
   const steerLockRad = options.steerLockDeg * THREE.MathUtils.DEG2RAD;
   let cameraAnchors: Lc26ModelInstance["cameraAnchors"] | null = null;
@@ -776,7 +800,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   // Settles once that body is on the car in its livery (or a later pick superseded it)
   const loadBody = (url: string): Promise<void> => {
     const load = ++bodyLoad;
-    return loadTemplate(url).then((template) => {
+    return loadTemplate(url, bodyLength).then((template) => {
       if (!template || disposed || load !== bodyLoad) return;
       clearBody?.();
       clearBody = null;
@@ -809,7 +833,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     // The body, and everything placed on it, moves on its wheels to put its floor on the physics'; the wheels keep
     // `offset`
     const bodyOffset = offset.clone();
-    bodyOffset.y -= bodyDropOf(model, car, offset, lf[2], lr[2], url, options.floor);
+    bodyOffset.y -= bodyDropOf(model, car, offset, lf[2], lr[2], templateKey(url, bodyLength), options.floor);
     const bodyGroup = new THREE.Group();
     bodyGroup.name = "PORTED_BODY";
     bodyGroup.position.copy(bodyOffset);

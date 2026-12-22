@@ -365,6 +365,7 @@ import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
 import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
+import { v4BodyLength, v4RigConfig } from "@/lib/sim/v4-wheelbase";
 import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
 import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
@@ -3708,6 +3709,11 @@ export class DriveSession {
     // The body follows the car's registry model, not `carPhysics`: a ported F1 car switched to the LC26 physics
     // keeps the geometry it was fitted to
     const rigModel = (car: CarId) => vehicleModelSpec(carById(car).physics);
+    /**
+     * How long a car is drawn, over its model: V4 runs some cars on their real wheelbase, longer than the config and the
+     * model have (v4-wheelbase.ts); 1 for every other car, and for all on the game's own physics
+     */
+    const bodyLengthOf = (car: CarId): number => (v4Requested ? v4BodyLength(carById(car).physics, rigModel(car).rigConfig.chassis) : 1);
     /** The livery the player picked for a car with its own (null: the paint its model was made in) */
     const skinFor = (car: CarId): PortedSkin | null => portedSkinFor(car, carSkinFor(car));
     // The body the player's rig was built with when its livery brings its own (a team's car of a season)
@@ -3715,14 +3721,16 @@ export class DriveSession {
     const createCarRig = (car: CarId): SimCarRig => {
       const def = carById(car);
       const model = rigModel(car);
+      const rigConfig = v4Requested ? v4RigConfig(def.physics, model.rigConfig) : model.rigConfig;
       carRigBody = skinFor(car)?.modelUrl ?? null;
       const rig = def.modelUrl
         ? createPortedCarRig({
             url: def.modelUrl,
-            chassis: model.rigConfig.chassis,
+            chassis: rigConfig.chassis,
+            bodyLength: bodyLengthOf(car),
             // the rim on screen turns with the player's own (its lock is the player's when they set one)
             steerLockDeg: carWheelLockDeg(def.physics, settings.wheel.steerLockPerCar) / 2,
-            floor: staticFloorOf(model.rigConfig),
+            floor: staticFloorOf(rigConfig),
             // every GT3 uses the AMG GT3's onboard and chase views, framed on its own steering wheel and front axle;
             // LC-LMDH uses an opened-up cockpit anchor clear of its low carbon roof visor
             cameraAnchors: model.gt3Cockpit ? gt3RigCameraAnchors : car === "lc-lmdh" ? lcLmdhCameraAnchors : undefined,
@@ -3856,6 +3864,7 @@ export class DriveSession {
         spotHost: headlightHost,
         hostAllSpots: hostSpots,
         shapeSpot: webgpuKit?.shapeHeadlightSpot,
+        bodyLength: bodyLengthOf(car),
       });
       made.group.traverse((o) => {
         const light = o as THREE.SpotLight;
@@ -3878,6 +3887,7 @@ export class DriveSession {
       spotHost: headlightHost,
       hostAllSpots: hostSpots,
       shapeSpot: webgpuKit?.shapeHeadlightSpot,
+      bodyLength: bodyLengthOf(carIdNow),
     });
     if (hostSpots) for (const spot of carHeadlights.spotLights) darkOffscreen(spot);
     /**
@@ -10912,7 +10922,7 @@ export class DriveSession {
               ? {
                   position: carRig.root.position,
                   quaternion: carRig.root.quaternion,
-                  wheelbaseM: physics.wheelbaseM,
+                  wheelbaseM: physics.wheelbaseM * bodyLengthOf(carRigCar),
                   frontWheel: showFrontWheel(carRig),
                 }
               : null,
@@ -10957,7 +10967,7 @@ export class DriveSession {
           car: camCar,
           carPos: camCarPos,
           carVelocity: camCarVel,
-          anchor: onboardViews.resolve(camAnchors, mode, camCarId, camNudges, inVr),
+          anchor: onboardViews.resolve(camAnchors, mode, camCarId, camNudges, inVr, bodyLengthOf(camCarId)),
           chassis: camChassis,
           onboardFovShift,
           headMovement: settingsNow.hud.headMovement,

@@ -67,6 +67,8 @@ import type { EffectsGpu } from '@/lib/render/effects-gpu';
 import { disposeTree } from '@/lib/render/dispose-tree';
 import { LIVERIES, liveryForDriverCode, resolveLivery } from '@/lib/track-data';
 import { CarTelemetry, LiveryConfig, type VehicleModelId } from '@/types/f1';
+import { v4PhysicsRequested } from './v4-realism';
+import { v4BodyLength, v4RigConfig } from './v4-wheelbase';
 import type { SimulatorWheel as SimWheelState } from './simulator-car';
 import { applyNodePatch } from '@/lib/render/node-patches';
 import { GHOST_OPACITY, ghostFade } from './ghost-align';
@@ -1405,7 +1407,7 @@ export class SimVisualFxManager {
     const rig = pooled ?? buildOpponentRig(peer.vehicle, livery, skin, ghost);
     if (!ghost && !this.rigHeadlights.has(rig)) {
       const carId = peer.vehicle ? carForVehicle(peer.vehicle).id : 'lc26';
-      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true });
+      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true, bodyLength: opponentBodyLength(peer.vehicle) });
       hl.attach(rig.chassisGroup);
       this.rigHeadlights.set(rig, hl);
     }
@@ -1610,7 +1612,7 @@ export class SimVisualFxManager {
     const rig = buildOpponentRig(vehicle, livery, skin, ghost);
     if (!ghost) {
       const carId = vehicle ? carForVehicle(vehicle).id : 'lc26';
-      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true });
+      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true, bodyLength: opponentBodyLength(vehicle) });
       hl.attach(rig.chassisGroup);
       this.rigHeadlights.set(rig, hl);
     }
@@ -2122,6 +2124,14 @@ export function opponentGtTyreBrand(vehicle: VehicleModelId | undefined): GtTyre
   return def ? defaultGtTyreBrand(def.id, def.classId) : defaultGtTyreBrand(vehicle);
 }
 
+/** The page runs on V4 (`?sim=v4`), its other cars with it */
+const v4Page = () => typeof window !== 'undefined' && v4PhysicsRequested(window.location.search);
+
+/** How long an opponent is drawn, over its model: some cars run a longer wheelbase on V4 (v4-wheelbase.ts) */
+function opponentBodyLength(vehicle: VehicleModelId | undefined): number {
+  return isPortedKind(vehicle) && v4Page() ? v4BodyLength(vehicle, PORTED_ONLY[vehicle].config.chassis) : 1;
+}
+
 function buildOpponentRig(
   vehicle: VehicleModelId | undefined,
   livery: LiveryConfig,
@@ -2136,11 +2146,13 @@ function buildOpponentRig(
     rig = createF1Car2026(livery, 'medium', LC25_MODEL_URL, { opponent: true, chassis: LC25_CAR_CONFIG.chassis });
   } else {
     const own = PORTED_ONLY[kind];
+    const config = v4Page() ? v4RigConfig(kind, own.config) : own.config;
     rig = createPortedCarRig({
       url: own.url,
-      chassis: own.config.chassis,
+      chassis: config.chassis,
+      bodyLength: opponentBodyLength(vehicle),
       steerLockDeg: own.lockDeg / 2,
-      floor: staticFloorOf(own.config),
+      floor: staticFloorOf(config),
       gtSidewall: opponentGtTyreBrand(vehicle),
       opponent: true,
       // Its livery from the start: one that brings its own body loads that body, not the car's first

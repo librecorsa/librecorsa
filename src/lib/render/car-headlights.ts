@@ -74,6 +74,11 @@ export interface CarHeadlightsOptions {
    * rig marked pooled (`car-fx-slots.ts`). Placed, scaled, shown and hidden exactly as the sprites would be.
    */
   pooledFlares?: boolean;
+  /**
+   * The car's drawn length over its model's (V4's longer cars, sim/v4-wheelbase.ts): its lamps, placed here from the
+   * model, sit as much further from the car's origin (its centre of gravity, whose share of the wheelbase stays)
+   */
+  bodyLength?: number;
   /** Optional car extension FX payload to position lamps from explicit headlight/brake entries */
   extFx?: CarExtFx | null;
   /** Optional bodyGroup offset in chassisGroup space when `extFx` is passed via constructor options */
@@ -1134,6 +1139,12 @@ export class CarHeadlights {
     this.group.name = "CarHeadlights";
     this.profile = { ...headlightProfileFor(carId) };
     const p = this.profile;
+    const longer = options?.bodyLength ?? 1;
+    if (longer !== 1) {
+      p.frontZM *= longer;
+      p.rearZM *= longer;
+      p.rearLamps = p.rearLamps?.map((lamp) => ({ ...lamp, z: lamp.z * longer }));
+    }
     this.hasFront = p.frontLamps !== false;
     this.spotCount = options?.lightsOnly || !this.hasFront ? 0 : (options?.spotCount ?? 2);
     const hostAll = options?.hostAllSpots ? (options.spotHost ?? null) : null;
