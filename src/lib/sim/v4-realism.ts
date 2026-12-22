@@ -36,7 +36,7 @@ export function v4LapMark(v4: boolean): { sim: "v4" } | Record<string, never> {
  */
 export const V4_ROOM_SIM_BASE = 900_000;
 /** V4's physics revision until the sim reports its own (a build without `v4_physics_revision`, or not loaded yet) */
-export const V4_PHYSICS_REVISION = 1;
+export const V4_PHYSICS_REVISION = 7;
 
 /** The revision the loaded V4 build reported (`noteV4PhysicsRevision`); null before */
 let reportedV4Revision: number | null = null;
