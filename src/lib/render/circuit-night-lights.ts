@@ -40,6 +40,11 @@ export interface CircuitNightSpec {
    */
   mode: CircuitNightMode;
   lamps: readonly CircuitLampGroup[];
+  /**
+   * A floodlit circuit's masts against the standard (1, the default): its key light is multiplied by it. A stronger
+   * `pool` can't do it, the floodlit band being at 0.85 of the light already
+   */
+  keyScale?: number;
 }
 
 const SODIUM = 0xffc27a;
@@ -66,6 +71,8 @@ const SACHSENRING: CircuitNightSpec = {
 };
 const LUSAIL: CircuitNightSpec = {
   mode: "floodlit",
+  // The real race is lit almost like day: its road as bright as the brightest of the other night circuits
+  keyScale: 1.2,
   lamps: [
     // The floodlight heads on the masts round the lap
     { materials: ["LIGHTGLOW_01"], color: COOL_WHITE, glowMaterial: true, glow: 6, pool: 1, glowSizeM: 3.4 },

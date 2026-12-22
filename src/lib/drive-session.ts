@@ -2914,6 +2914,7 @@ export class DriveSession {
       const flood = !webgpuKit && nightLights === null && floodCount > 0 && !touchGraphics && lightingOn("flood");
       venueNight = createVenueNightLighting(root, track, track.nightLighting ?? {}, {
         mode,
+        keyScale: lampSpec?.keyScale,
         modelLamps,
         poolsSwitchable: nightLights !== null,
         poolHandoff: flood,
