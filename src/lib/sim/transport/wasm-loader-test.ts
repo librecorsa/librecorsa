@@ -19,6 +19,8 @@ import path from 'node:path';
 import { EXPECTED_ABI_SHA256, SAB_TOTAL_BYTES } from './abi';
 import {
   AbiMismatchError,
+  SHARED_MAXIMUM_PAGES,
+  createSharedMemory,
   MT_GLUE,
   SIMD128_PROBE,
   ST_GLUE,
@@ -197,6 +199,33 @@ async function loading(): Promise<void> {
     const imp = importer({ [ST_GLUE]: mockBuild() });
     const got = await loadSimWasm({ capabilities: caps({}), importModule: imp.importModule });
     check('mt glue missing: st', got.mode === 'st' && /mt failed to start/.test(got.fallbackReason ?? ''));
+  });
+
+  await run('a thread pool that never answers is given up for st', async () => {
+    const mt = mockBuild();
+    mt.module.initThreadPool = () => new Promise<never>(() => undefined);
+    const st = mockBuild();
+    const imp = importer({ [MT_GLUE]: mt, [ST_GLUE]: st });
+    const got = await loadSimWasm({ capabilities: caps({}), importModule: imp.importModule, memoryPages: small, poolTimeoutMs: 20 });
+    check('st after the wait', got.mode === 'st' && /took over 20 ms/.test(got.fallbackReason ?? ''), got.fallbackReason);
+  });
+
+  await run('a shared memory the device refuses is asked for smaller', () => {
+    const asked: number[] = [];
+    const refuseOver = (limit: number) => (d: WebAssembly.MemoryDescriptor) => {
+      asked.push(d.maximum!);
+      if (d.maximum! > limit) throw new RangeError('Out of memory');
+      return new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+    };
+    createSharedMemory(1, SHARED_MAXIMUM_PAGES, refuseOver(4096));
+    check('1 GiB, 512 MiB, then 256 MiB', asked.join(',') === '16384,8192,4096', asked.join(','));
+    let thrown = '';
+    try {
+      createSharedMemory(1, SHARED_MAXIMUM_PAGES, refuseOver(0));
+    } catch (err) {
+      thrown = (err as Error).message;
+    }
+    check('none taken: the refusal is thrown', thrown === 'Out of memory', thrown);
   });
 
   await run('a build reporting another ABI is refused, never fallen back from', async () => {

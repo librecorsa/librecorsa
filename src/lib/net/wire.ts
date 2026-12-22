@@ -58,6 +58,11 @@ export const ROOM_AI_PHONE_CAP = 2;
 /** The most AI cars this device runs as a room's host */
 export const roomAiCapFor = (phoneClass: boolean): number => (phoneClass ? ROOM_AI_PHONE_CAP : MAX_ROOM_AI);
 /**
+ * Rooms offer no AI cars while a host can only drive them on the game's earlier physics, not V4 (22 Dec 2026). A saved
+ * room setting keeps its number; turning this on brings the row and the cars back
+ */
+export const ROOM_AI_ENABLED = false;
+/**
  * The AI cars a build from before #328 takes in a lobby and a grid: one whose hello says `ai` without `aiMax` drops
  * any past these, so a host never runs more while such a build is in its room
  */
@@ -652,8 +657,6 @@ export type ControlMessage =
     }
   /** A room's host to a guest on another version of the game, or in a disallowed car class */
   | { type: 'refuse'; reason: 'version' }
-  /** ... or on the other physics (the game's own or the V4 test physics, `sim`): v4-realism.ts `physicsApart` */
-  | { type: 'refuse'; reason: 'physics' }
   | { type: 'refuse'; reason: 'car_class'; carClass?: CarClassRule; vehicle?: VehicleModelId }
   /** A room's host took this guest out of the room */
   | { type: 'refuse'; reason: 'kicked' }
@@ -1591,7 +1594,6 @@ export function sanitizeControl(v: unknown): ControlMessage | null {
     }
     case 'refuse':
       if (m.reason === 'version') return { type: 'refuse', reason: 'version' };
-      if (m.reason === 'physics') return { type: 'refuse', reason: 'physics' };
       if (m.reason === 'kicked') return { type: 'refuse', reason: 'kicked' };
       if (m.reason === 'car_class') {
         const carClass = CAR_CLASSES.includes(m.carClass as CarClassRule) ? (m.carClass as CarClassRule) : undefined;

@@ -85,13 +85,16 @@ function check(name: string, ok: boolean, detail = ""): void {
   noteV4GridCap(null);
   check("v4ReportedGridCap starts null when cleared", v4ReportedGridCap() === null);
 
-  check("desktop isolated 4 cores -> 20", estimateDeviceGridCap({ mobileClass: false, cores: 4, deviceMemoryGb: 8, crossOriginIsolated: true }) === 20);
-  check("desktop non-isolated 6 cores -> 20", estimateDeviceGridCap({ mobileClass: false, cores: 6, deviceMemoryGb: 8, crossOriginIsolated: false }) === 20);
-  check("desktop non-isolated 4 cores -> 12", estimateDeviceGridCap({ mobileClass: false, cores: 4, deviceMemoryGb: 8, crossOriginIsolated: false }) === 12);
-  check("desktop non-isolated unknown cores -> 12", estimateDeviceGridCap({ mobileClass: false, cores: null, deviceMemoryGb: null, crossOriginIsolated: false }) === 12);
-  check("desktop low RAM (<4 GB) -> 10", estimateDeviceGridCap({ mobileClass: false, cores: 8, deviceMemoryGb: 2, crossOriginIsolated: true }) === 10);
-  check("mobile normal/unknown RAM -> 10", estimateDeviceGridCap({ mobileClass: true, cores: 8, deviceMemoryGb: null, crossOriginIsolated: true }) === 10);
-  check("mobile low RAM (<4 GB) -> 5", estimateDeviceGridCap({ mobileClass: true, cores: 4, deviceMemoryGb: 2, crossOriginIsolated: false }) === 5);
+  const cap = (mobileClass: boolean, cores: number | null, deviceMemoryGb: number | null, crossOriginIsolated: boolean) =>
+    estimateDeviceGridCap({ mobileClass, cores, deviceMemoryGb, crossOriginIsolated });
+  check("desktop threaded (WebKit reports 4 cores under 8) -> 20", cap(false, 4, null, true) === 20);
+  check("desktop single-thread -> 12, whatever its cores", cap(false, 16, 8, false) === 12 && cap(false, null, null, false) === 12);
+  check("desktop low RAM (<4 GB) -> 10, single-thread 8", cap(false, 8, 2, true) === 10 && cap(false, 8, 2, false) === 8);
+  check("desktop of 2 cores -> 10", cap(false, 2, 8, true) === 10);
+  check("iPhone (4 cores reported, no deviceMemory) -> 10", cap(true, 4, null, true) === 10);
+  check("phone threaded, 8 GB -> 10", cap(true, 8, 8, true) === 10);
+  check("phone single-thread (in-app browser) -> 6", cap(true, 8, 8, false) === 6 && cap(true, 4, null, false) === 6);
+  check("phone of 4 GB or less -> 5, single-thread 4", cap(true, 8, 4, true) === 5 && cap(true, 4, 2, false) === 4);
 
   noteV4GridCap(12.8);
   check("noteV4GridCap floors valid value to 12", v4ReportedGridCap() === 12);
@@ -104,8 +107,8 @@ function check(name: string, ok: boolean, detail = ""): void {
 
   // Worker fallback cap (12) beats desktop estimate (20)
   check("activeGridCap uses tighter worker fallback cap (12)", activeGridCap(false, 12) === 12);
-  // Weak mobile estimate (10) beats worker MT cap (20)
-  check("activeGridCap uses tighter mobile cap (10) over worker 20", activeGridCap(true, 20) === 10);
+  // The mobile estimate beats the worker's cap (Node is not cross-origin isolated: the single-thread figure, 6)
+  check("activeGridCap uses tighter mobile cap (6) over worker 20", activeGridCap(true, 20) === 6);
 
   // parsePlayerSettings honours location.search + noteV4GridCap
   const prevLocation = (globalThis as { location?: unknown }).location;

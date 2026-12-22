@@ -459,6 +459,13 @@ export interface LapRecording {
    * that says it (cloudflare/api/lap-check.ts)
    */
   wallHit?: true;
+  /**
+   * The sim ran behind the real clock during the lap (a device that can't keep up drives in slow motion, which makes the
+   * lap easier): kept as a local best and ghost like any lap, never sent to a board or the weekly challenge
+   * (`lapGoesOnBoards`); the boards refuse a lap that says it (cloudflare/api/lap-check.ts). Absent: it kept up, or the
+   * build didn't measure it
+   */
+  slowSim?: true;
 }
 
 /**

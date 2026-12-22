@@ -23,7 +23,7 @@ import { DEFAULT_TRACK_ID } from '@/lib/track-data';
 import type { CustomLiveryColors, VehicleModelId } from '@/types/f1';
 import type { WeatherSyncState } from './weather';
 import type { TyreVisualState } from './simulator-car';
-import { physicsApart, roomSimRevision, v4PhysicsRequested } from './v4-realism';
+import { roomSimRevision, v4PhysicsRequested } from './v4-realism';
 import type { GroundQuery } from './f12026-car/TrackColliderQuery';
 import { getOnlineConfig, onlineApiBase, onlineSocketUrl, readOnlineConfig } from '@/lib/net/online-config';
 import { EntryList, entryFields, numberHolder, type Entry } from '@/lib/net/entry-list';
@@ -327,8 +327,6 @@ export type LeftReason =
   | { why: 'kicked' }
   | { why: 'race_control'; rule: 'wrong_way' | 'blocking' | 'other' }
   | { why: 'version' }
-  /** The room races on the other physics (the game's own, or the V4 test physics): v4-realism.ts `physicsApart` */
-  | { why: 'physics' }
   | { why: 'lost_host' }
   | { why: 'graphics' };
 /** A reason with a number of its own (a later one is a new notice) */
@@ -2101,7 +2099,7 @@ export class MultiplayerSyncManager {
 
   /** This game's physics revision: players on another one can't race together */
   private simVersion(): number {
-    // (a page on the V4 test physics says V4's revision: a room never mixes the two physics)
+    // (V4's revision on a V4 page, which is every page: a room or an open race never mixes two revisions)
     return roomSimRevision(carPhysicsVersion('lc26'), typeof window !== 'undefined' && v4PhysicsRequested(window.location?.search));
   }
 
@@ -2121,13 +2119,13 @@ export class MultiplayerSyncManager {
   }
 
   /** Host: a guest on another version of the game is told so on its own channel, then let go */
-  private refuseVersion(from: string, via: WebRtcPeerEntry | null, reason: 'version' | 'physics' = 'version'): void {
+  private refuseVersion(from: string, via: WebRtcPeerEntry | null): void {
     this.dropMember(from);
     if (via && !via.refused) {
       // Told on its own channel; then nothing more goes to it, and the connection is closed once that is out
       via.refused = true;
       try {
-        via.ctl?.send(JSON.stringify({ ctl: { type: 'refuse', reason }, from: this.localPeerId, to: from }));
+        via.ctl?.send(JSON.stringify({ ctl: { type: 'refuse', reason: 'version' }, from: this.localPeerId, to: from }));
       } catch {
         // Closed meanwhile
       }
@@ -2227,14 +2225,6 @@ export class MultiplayerSyncManager {
     this.becomeGuest();
     this.emitStatus({ state: 'error', roomCode: '', statusText: VERSION_MISMATCH() });
     this.noteLeft({ why: 'version' });
-  }
-
-  /** The room races on the other physics (the game's own, or the V4 test physics): left, and said so */
-  private leaveForPhysics(): void {
-    this.closeSignaling();
-    this.becomeGuest();
-    this.emitStatus({ state: 'error', roomCode: '', statusText: tx('game.connection.physicsMismatch') });
-    this.noteLeft({ why: 'physics' });
   }
 
   /** Active vehicle/class restriction for the current room or race, or null when unrestricted / offline */
@@ -3090,9 +3080,9 @@ export class MultiplayerSyncManager {
           // Another version of the game (an older one says none): told so, and nothing more taken from it. So is a
           // build from before a room's AI drivers while this room runs them (it would race them as players gone), and one
           // that takes fewer than the room runs (a build from before #328 drops all but two of them from its grid)
+          // (the physics revision is part of the version: a page on another one reloads, `version`)
           if (msg.proto !== PROTOCOL_VERSION || msg.sim !== this.simVersion()) {
-            // (the same game on the other physics is told that, not to update)
-            this.refuseVersion(from, via, msg.proto === PROTOCOL_VERSION && physicsApart(msg.sim, this.simVersion()) ? 'physics' : 'version');
+            this.refuseVersion(from, via);
             break;
           }
           const aiLimit = helloRoomAiLimit(msg);
@@ -3184,8 +3174,6 @@ export class MultiplayerSyncManager {
         if (!this.isHost) {
           if (msg.reason === 'version' && via) {
             this.leaveForVersion();
-          } else if (msg.reason === 'physics' && via) {
-            this.leaveForPhysics();
           } else if (msg.reason === 'kicked' && (via || from === this.hostId)) {
             this.leaveForKick();
           } else if (msg.reason === 'car_class' && (via || from === this.hostId)) {
@@ -3210,9 +3198,7 @@ export class MultiplayerSyncManager {
         if (this.hostId !== null && from !== this.hostId && nowMs - this.lastHostLobbyMs < HOST_SILENT_MS) break;
         // A host on another version of the game (an older one says none; the race server says no physics revision)
         if (msg.lobby.proto !== PROTOCOL_VERSION || (msg.lobby.sim !== undefined && msg.lobby.sim !== this.simVersion())) {
-          if (!this.inScheduledRace && msg.lobby.proto === PROTOCOL_VERSION && physicsApart(msg.lobby.sim, this.simVersion())) {
-            this.leaveForPhysics();
-          } else if (this.inScheduledRace) {
+          if (this.inScheduledRace) {
             this.failRace(tx(RACE_REFUSALS.update));
             this.noteLeft({ why: 'version' });
           } else this.leaveForVersion();
@@ -3431,12 +3417,6 @@ export class MultiplayerSyncManager {
    */
   public joinScheduledRace(): void {
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
-    // A page on the V4 test physics races no open race: its result would go into the open races' results and ratings
-    // as one on the game's own physics (cloudflare/api/results.ts), until the race server tells the physics apart
-    if (v4PhysicsRequested(window.location?.search)) {
-      this.emitRaceStatus({ state: 'error', startsMs: null, text: tx('game.connection.raceV4') });
-      return;
-    }
     this.closeSignaling();
     this.becomeGuest();
     const bytes = new Uint8Array(18);
@@ -3513,7 +3493,7 @@ export class MultiplayerSyncManager {
       }
       const url = config.races
         ? // (`timed=1`, `pits=1`: this build runs timed races, with its pit crew, so the hourly long race takes it)
-          onlineSocketUrl(`/races/${which}?peer=${encodeURIComponent(this.localPeerId)}&token=${token}&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1`)
+          onlineSocketUrl(`/races/${which}?peer=${encodeURIComponent(this.localPeerId)}&token=${token}&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1&sim=${this.simVersion()}`)
         : null;
       if (!url) {
         this.failRace(tx('game.connection.racesOff'));
