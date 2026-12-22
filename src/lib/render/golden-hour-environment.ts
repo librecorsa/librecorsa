@@ -720,6 +720,8 @@ function colorCurve(keys: readonly Key[], x: number, out: THREE.Color): THREE.Co
 // Keys by sun elevation (deg). Each passes through the golden-hour constant at 14 deg, and extends smoothly into
 // moonlit night below -3 deg while keeping dawn..noon curves identical.
 const SUN_COLOR_KEYS: readonly Key[] = [[-18, 0x7692c8], [-6, 0x8088b2], [-2, 0xff6a2a], [4, 0xffa262], [14, SUN_COLOR], [35, 0xfff4e8], [70, 0xfff8f2]];
+/** WebGL's sun colour: at 14 degrees up its light has crossed four times the air it does at noon and is plainly warm */
+const LOW_SUN_COLOR_KEYS: readonly Key[] = [[-18, 0x7692c8], [-6, 0x8088b2], [-2, 0xff6a2a], [4, 0xff9450], [14, 0xffcb96], [26, 0xffe9cf], [35, 0xfff4e8], [70, 0xfff8f2]];
 const SUN_INTENSITY_KEYS: readonly Key[] = [[-18, 0.72], [-6, 0.35], [-3, 0.18], [1, 0.8], [6, 3.0], [14, SUN_INTENSITY], [35, 5.8], [70, 6.2]];
 // The sky's prefiltered environment already lights everything from the sky dome; by day this fill stays a trace,
 // while at night a cool moonlit ambient floor keeps unlit track edges, kerbs and barriers readable (never pitch black).
@@ -1296,7 +1298,7 @@ export function createGoldenHourEnvironment(
     if (flood) sunDirection.lerp(sunDirectionUnit(flood.keyElevationDeg, (c.azimuthDeg + 180) % 360), nightShare).normalize();
     skySunDir.copy(sunDirectionUnit(e, c.azimuthDeg));
     sunLight.position.copy(sunDirection).multiplyScalar(SUN_DISTANCE_M);
-    colorCurve(SUN_COLOR_KEYS, e, sunLight.color).lerp(tint.setHex(OVERCAST_SUN), 0.6 * cloud * (1 - nightShare));
+    colorCurve(webglLight ? LOW_SUN_COLOR_KEYS : SUN_COLOR_KEYS, e, sunLight.color).lerp(tint.setHex(OVERCAST_SUN), 0.6 * cloud * (1 - nightShare));
     // Cloud blocks most direct sun by day, rain the most of what is left; at night clouds still scatter moonlight/skyglow
     // rather than extinguishing it
     sunLight.intensity = keyIntensityFor(e, cloud, rain, nightShare);
