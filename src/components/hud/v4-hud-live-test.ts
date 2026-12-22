@@ -7,12 +7,16 @@
  * counted as already seen. Each run below drives the real runtime through what the page's race status does and checks
  * that a gated panel reads every step: lights 1 → 5 → out, a give-back to its end, a VSC delta moving.
  *
+ * And the layers React renders whole: after a race's first timed lap BEST had it and LAST stayed at -:--.---, as BEST is
+ * written straight into the page and LAST rendered, from an object React had already. They render from `commit()`.
+ *
  * Run: npx tsx src/components/hud/v4-hud-live-test.ts
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CarTelemetry, RaceStatus } from "@/types/f1";
 import { HudFrame, HudFrameView } from "@/lib/sim/transport/abi";
+import { V4LapClock } from "@/lib/sim/v4-lap-clock";
 import { REACT_READ_MS, SabHudRuntime } from "./sab-hud-source";
 import { createGateReader, LIVE_KEYS, type HotKeys } from "./hot-hud";
 import { createHudStructGate } from "./hud-struct";
@@ -65,7 +69,7 @@ function rig() {
     fv.set(F.sim_time_s, tick / 60);
     return rt.poll();
   };
-  return { rt, page, frame };
+  return { rt, page, frame, buf };
 }
 
 /** The start lights' own keys (F1TelemetryHud): live while the lights run, a key otherwise */
@@ -171,6 +175,93 @@ run("the struct gate reads a snapshot updated in place again when its version mo
   check("the layer sees the race begin (its phase is structural)", gate().race?.phase === "racing");
 });
 
+/** What React shows from a store reading (`useSyncExternalStore`): it renders again only for an object it did not have */
+function shell(rt: SabHudRuntime, read: () => CarTelemetry) {
+  let shown = read();
+  let renders = 0;
+  rt.subscribe(() => {
+    const next = read();
+    if (Object.is(next, shown)) return;
+    shown = next;
+    renders++;
+  });
+  return { get shown() { return shown; }, get renders() { return renders; } };
+}
+
+run("a race's first timed lap: LAST shows it with BEST, and LAST alone when the lap doesn't count", () => {
+  for (const cut of [false, true]) {
+    const { rt, page, frame, buf } = rig();
+    const lengthM = 2400;
+    const clock = new V4LapClock({ lapLengthM: lengthM, sectorStartsM: [800, 1600] });
+    rt.setLapLength(lengthM);
+    rt.setLapClock(clock);
+    page.race = racing({});
+    // The Blade HUD's layer (the struct gate), and every layout that renders whole
+    const blade = shell(rt, createHudStructGate(rt.getSnapshot, rt.version, rt.commit));
+    const whole = shell(rt, rt.commit);
+    const fv = new HudFrameView(buf, 0);
+    fv.set(F.speed_kmh, 144);
+    // From the grid, 60 m before the line, at 40 m/s: one lap and 2 s of the next
+    let sM = lengthM - 60;
+    let sectorSeen = 0;
+    for (let k = 0; k < (60 / 40 + 60 + 2) * 60; k++) {
+      sM = (sM + 40 / 60) % lengthM;
+      page.race = racing({});
+      frame();
+      if (cut && k === 1200) clock.invalidate();
+      rt.lapPlace[0] = sM;
+      rt.lapPlace[1] = 0;
+      rt.placeOnLap();
+      if (blade.shown.currentSector === 2 && blade.shown.sectorTimesMs[0] > 0) sectorSeen++;
+    }
+    const what = cut ? "a lap that doesn't count" : "a lap that counts";
+    check(`${what}: the clock timed it`, clock.lastLapTimeMs !== null && Math.abs(clock.lastLapTimeMs - 60_000) < 40, `${clock.lastLapTimeMs}`);
+    for (const [name, on] of [["Blade", blade], ["the other layouts", whole]] as const) {
+      check(`${what}, ${name}: LAST shows it`, on.shown.lastLapTimeMs === clock.lastLapTimeMs, `${on.shown.lastLapTimeMs}`);
+      check(`${what}, ${name}: BEST`, on.shown.bestLapTimeMs === (cut ? null : clock.lastLapTimeMs), `${on.shown.bestLapTimeMs}`);
+      check(`${what}, ${name}: marked`, on.shown.lastLapValid === !cut);
+    }
+    check(`${what}: the first sector's time was up while the second ran`, sectorSeen > 60, `${sectorSeen}`);
+    check(`${what}: Blade's layer rendered for what it lays out only`, blade.renders > 3 && blade.renders < 20, `${blade.renders}`);
+  }
+});
+
+run("every layout that renders whole gets each reading as an object of its own", () => {
+  const { rt, frame, buf } = rig();
+  const fv = new HudFrameView(buf, 0);
+  const whole = shell(rt, rt.commit);
+  const speeds = new Set<number>();
+  let mixed = 0;
+  let kept: CarTelemetry | null = null;
+  let keptTemp = 0;
+  for (let k = 1; k <= 120; k++) {
+    fv.set(F.speed_kmh, k);
+    frame();
+    speeds.add(whole.shown.speedKmh);
+    if (rt.commit() !== rt.commit()) mixed++;
+    if (k === 60) {
+      kept = whole.shown;
+      keptTemp = kept.tireTempsC[0];
+    }
+  }
+  check("two seconds: 56 to 62 renders (30 Hz), each with its own speed", whole.renders >= 56 && whole.renders <= 62 && speeds.size >= 56, `${whole.renders}, ${speeds.size}`);
+  check("read twice between two readings: the same object (React asks for that)", mixed === 0, `${mixed}`);
+  check("a reading React holds is not written into", kept !== null && kept.speedKmh === 59 && kept.tireTempsC[0] === keptTemp && kept.tireTempsC !== rt.getSnapshot().tireTempsC, `${kept?.speedKmh}`);
+});
+
+run("before the fix: the layer handed the mirror itself never renders again (LAST stayed at -:--.---)", () => {
+  const { rt, page, frame } = rig();
+  page.race = racing({});
+  frame();
+  const was = shell(rt, createHudStructGate(rt.getSnapshot, rt.version));
+  const whole = shell(rt, rt.getSnapshot);
+  for (let k = 0; k < 60; k++) {
+    page.race = racing({ lap: 2 });
+    frame();
+  }
+  check("without `commit` React sees one object and renders nothing: why the store must have one", was.renders === 0 && whole.renders === 0, `${was.renders}, ${whole.renders}`);
+});
+
 run("before the fix: a gate by object alone never reads the mirror again (the build 11 behaviour)", () => {
   const { rt, page, frame } = rig();
   const byObject = { subscribe: rt.subscribe, getSnapshot: rt.getSnapshot };
@@ -183,6 +274,14 @@ run("before the fix: a gate by object alone never reads the mirror again (the bu
     frame();
   }
   check("without `version` the count is stuck: why the store must carry one", read() === v0);
+});
+
+run("the HUD hands React the commits, for its shared layer and for a panel of its own", () => {
+  const hud = readFileSync(new URL("../F1TelemetryHud.tsx", import.meta.url), "utf8");
+  check("a layout that renders whole reads `commit`", hud.includes("telemetrySource?.commit ?? telemetrySource?.getSnapshot"));
+  check("the struct gate is given it", /createHudStructGate\([^;]*telemetrySource\?\.commit\)/.test(hud));
+  const panels = readFileSync(new URL("./hot-hud.tsx", import.meta.url), "utf8");
+  check("a gated panel draws from it", panels.includes("(source.commit ?? source.getSnapshot)()"));
 });
 
 run("no HUD hook is keyed on the telemetry object itself (it is one object, updated in place, under V4)", () => {
