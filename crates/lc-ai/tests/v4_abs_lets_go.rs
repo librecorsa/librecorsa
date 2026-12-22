@@ -1,11 +1,13 @@
-//! V4's ABS lets a hybrid's rear axle go from the MGU-K's braking as well as the discs'
-//! (`lc_sim::v4::brake_by_wire_v4::abs_hold`).
+//! V4's ABS, the driver's added one and the AI's, lets a wheel go: a hybrid's rear axle from the MGU-K's braking as well
+//! as the discs' (`lc_sim::v4::brake_by_wire_v4::abs_hold`), and a wheel that is off the road
+//! (`lc_sim::brake_hydraulics::abs_wheel_slip`).
 
 #![allow(clippy::cast_precision_loss)]
 
+use lc_ai::driver::ai_abs;
 use lc_ai::{MAX_GRID_CARS, SimWorld};
 use lc_sim::PhysicsModel;
-use lc_sim::config::builtin::VEHICLE_CODE_LC26;
+use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
 use lc_sim::vehicle::VehicleInputs;
 
 const ABS_3: &str = r#"{"enabled": true, "tc_level": 3, "abs_level": 3, "is_non_factory_abs": true}"#;
@@ -77,4 +79,42 @@ fn with_the_abs_off_the_harvest_is_the_drivers_and_locks_no_rear_by_itself() {
         assert!(half == 0.0 && full == 0.0 && kj > 50.0, "{kmh} km/h at {brake}: {half}, {full}, {kj} kJ");
         assert!((m_half / m_full - 1.0).abs() < 0.03, "{kmh} km/h at {brake}: {m_half} m, {m_full} on a full battery");
     }
+}
+
+#[test]
+fn a_wheel_off_the_road_keeps_turning_under_the_drivers_abs() {
+    let mut w = car(VEHICLE_CODE_AMG_GT3, 144.0, ABS_3, 0.0);
+    let mut inp = [VehicleInputs::default(); MAX_GRID_CARS];
+    inp[0].brake = 1.0;
+    let (mut slowest, mut airborne) = (1.0_f64, 0);
+    for step in 0..250 {
+        // On the brakes for 0.2 s, then thrown 0.2 m up
+        if step == 100 {
+            w.cars_mut()[0].vehicle.position.y += 0.2;
+        }
+        w.step_500hz(&inp);
+        let v = &w.cars()[0].vehicle;
+        if step >= 100 && v.wheels.iter().all(|q| q.fz <= 0.0) {
+            airborne += 1;
+            slowest = v.wheels.iter().fold(slowest, |l, q| l.min(q.omega * q.rolling_radius / q.vx));
+        }
+    }
+    println!("in the air for {airborne} steps, the slowest wheel at {slowest:.2} of the road's speed");
+    assert!(airborne > 60, "in the air for {airborne} steps");
+    assert!(slowest > 0.3, "a wheel fell to {slowest} of the road's speed in the air");
+}
+
+#[test]
+fn the_ais_abs_takes_the_brake_off_a_wheel_that_slows_in_the_air() {
+    let mut w = car(VEHICLE_CODE_AMG_GT3, 144.0, ABS_OFF, 0.0);
+    let v = &mut w.cars_mut()[0].vehicle;
+    let q = &mut v.wheels[2];
+    // As a lifted inside rear is: no load, no slip of its tyre's, and its disc has slowed it to half the road's speed
+    (q.fz, q.slip_ratio, q.slip_of_peak, q.omega) = (0.0, 0.0, 0.0, 0.5 * q.omega);
+    let (mut state, mut out) = ([1.0; 4], [1.0; 4]);
+    for _ in 0..50 {
+        out = ai_abs(&mut state, &v.wheels, v.speed_ms(), PhysicsModel::V4, 0.002);
+    }
+    println!("after 0.1 s: {out:?}");
+    assert!(out[2] < 0.3 && out[3] == 1.0, "{out:?}");
 }
