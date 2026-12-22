@@ -7,6 +7,8 @@
  * Run: npx tsx src/lib/sim/v4-lap-off-boards-test.ts
  */
 import { checkLap, OLDER_PHYSICS } from "../../../cloudflare/api/lap-check";
+import type { CarId } from "../cars/car-registry";
+import { recordTestDay, seasonTest, type CareerRun, type TestDayResult } from "../career/career-state";
 import { lapGoesOnBoards, lapPhysicsVersion, type LapRecording } from "./lap-types";
 import { V4_SIM_MODES, v4LapMark, v4PhysicsRequested } from "./v4-realism";
 
@@ -37,6 +39,15 @@ check("the game does not send an unmarked lap of today's revision", !goes(rec())
 check("the API refuses one sent anyway, asking for a reload", olderPhysics(rec()) && /Reload the game/.test(OLDER_PHYSICS), JSON.stringify(checkLap(rec())));
 check("an unmarked lap of an older revision is left to the older-physics answer", goes(rec({}, 9)) && !olderPhysics(rec({}, 9)));
 check("a lap V4 did not drive gets no mark", !("sim" in v4LapMark(false)));
+
+// Career's test day: a best the old physics timed is not set beside V4's (career-state.ts `recordTestDay`)
+const oldDay = { trackId: "okayama", car: "lc26", laps: 4, bestMs: 90_000, targetMs: 91_000, cleanLaps: 3 };
+const day = (tests: readonly object[], add: object) =>
+  seasonTest(recordTestDay({ season: { tests } } as unknown as CareerRun, add as TestDayResult).season!, "okayama", "lc26" as CarId)!;
+const firstV4 = day([oldDay], { trackId: "okayama", car: "lc26", laps: 1, bestMs: 93_000, targetMs: 91_000, cleanLaps: 1, v4: true });
+check("the first V4 test lap starts the day's best and clean laps again", firstV4.bestMs === 93_000 && firstV4.cleanLaps === 1 && firstV4.laps === 5 && firstV4.v4 === true, JSON.stringify(firstV4));
+const secondV4 = day([firstV4], { trackId: "okayama", car: "lc26", laps: 1, bestMs: 94_000, targetMs: 91_000, cleanLaps: 1, v4: true });
+check("later V4 laps add to it as before", secondV4.bestMs === 93_000 && secondV4.cleanLaps === 2, JSON.stringify(secondV4));
 
 // Every lap V4 drives is marked, however it runs, with the revision that drove it
 for (const mode of V4_SIM_MODES) {
