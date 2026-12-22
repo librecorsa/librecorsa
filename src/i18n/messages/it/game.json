@@ -181,6 +181,7 @@
       "trialLimits": "Questo giro ha superato i limiti della pista",
       "trialWall": "Questo giro è stato cancellato per aver toccato la barriera",
       "wallHit": "Questo giro ha colpito forte un muro, quindi resta fuori dalle classifiche online",
+      "slowSim": "Su questo dispositivo il giro è andato più piano del tempo reale, quindi resta fuori dalle classifiche online",
       "trialAutopilot": "Il pilota automatico ha guidato parte di questo giro"
     }
   },

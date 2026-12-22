@@ -181,6 +181,7 @@
       "trialLimits": "Esta vuelta excedió los límites de pista",
       "trialWall": "Esta vuelta se eliminó por tocar la barrera",
       "wallHit": "En esta vuelta golpeaste fuerte un muro, así que no entra en las clasificaciones en línea",
+      "slowSim": "En este dispositivo, la vuelta fue más lenta que el tiempo real, así que no entra en las tablas en línea",
       "trialAutopilot": "El piloto automático condujo parte de esta vuelta"
     }
   },

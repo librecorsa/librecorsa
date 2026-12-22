@@ -181,6 +181,7 @@
       "trialLimits": "Esta volta passou dos limites de pista",
       "trialWall": "Esta volta foi apagada por tocar na barreira",
       "wallHit": "Esta volta bateu forte no muro, então fica fora dos rankings online",
+      "slowSim": "Neste aparelho, a volta rodou mais devagar que o tempo real, por isso fica fora dos placares online",
       "trialAutopilot": "O piloto automático dirigiu parte desta volta"
     }
   },

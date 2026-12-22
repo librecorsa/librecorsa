@@ -467,7 +467,17 @@ export interface LapRecording {
    * that says it (cloudflare/api/lap-check.ts)
    */
   wallHit?: true;
+  /**
+   * The sim ran behind the real clock during the lap (a device that can't keep up drives in slow motion, which makes the
+   * lap easier): kept as a local best and ghost like any lap, never sent to a board or the weekly challenge
+   * (`lapGoesOnBoards`); the boards refuse a lap that says it (cloudflare/api/lap-check.ts). Absent: it kept up, or the
+   * build didn't measure it
+   */
+  slowSim?: true;
 }
+
+/** Why a slow-motion lap (`LapRecording.slowSim`) stays off the boards */
+export const SLOW_SIM_OFF_BOARDS = "This lap ran slower than real time on this device, so it stays off the online boards";
 
 /**
  * Vehicle models with no online board: a preview car's (`CarDefinition.preview`), driven only by its link while it is
@@ -500,12 +510,13 @@ export const lapModCar = (rec: Pick<LapRecording, "trackId" | "mod" | "modCar">)
 
 /**
  * Whether a lap may go on the online boards and the weekly challenge: never one with mod content in it, nor one in a car
- * with no board (`OFF_BOARD_VEHICLES`), nor one with a hard barrier hit (`LapRecording.wallHit`), nor one under today's
+ * with no board (`OFF_BOARD_VEHICLES`), nor one with a hard barrier hit (`LapRecording.wallHit`), nor one driven in slow
+ * motion (`LapRecording.slowSim`), nor one under today's
  * revision that V4 did not drive (`lapOffPhysics`). `submitLap` and `postLap` (leaderboard.ts, board-queue.ts), the only
  * ways a lap goes up, refuse a lap this says no to
  */
-export const lapGoesOnBoards = (rec: Pick<LapRecording, "trackId" | "mod" | "vehicle" | "wallHit" | "conditions">): boolean =>
-  !lapHasModContent(rec) && !OFF_BOARD_VEHICLES.has(rec.vehicle) && rec.wallHit !== true && !lapOffPhysics(rec);
+export const lapGoesOnBoards = (rec: Pick<LapRecording, "trackId" | "mod" | "vehicle" | "wallHit" | "slowSim" | "conditions">): boolean =>
+  !lapHasModContent(rec) && !OFF_BOARD_VEHICLES.has(rec.vehicle) && rec.wallHit !== true && rec.slowSim !== true && !lapOffPhysics(rec);
 
 /**
  * A lap under the revision its board takes now that does not say V4 drove it: the old physics under today's number. A
@@ -572,6 +583,8 @@ export interface LeaderboardEntry {
   setup?: SharedCarSetup;
   /** A local best with a hard barrier hit (`LapRecording.wallHit`): it never goes on a board */
   wallHit?: true;
+  /** A local best driven in slow motion (`LapRecording.slowSim`): it never goes on a board */
+  slowSim?: true;
   /** A local best with mod content (`LapRecording.mod`): it never goes on a board */
   mod?: true;
   /** The mod car of a local best driven in one (`LapRecording.modCar`): listed as that car, not its vehicle model */

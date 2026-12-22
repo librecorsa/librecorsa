@@ -181,6 +181,7 @@
       "trialLimits": "Bu tur pist sınırlarını aştı",
       "trialWall": "Bu tur bariyere temas ettiği için silindi",
       "wallHit": "Bu turda duvara sert çarpıldı, bu yüzden çevrimiçi tablolara girmez",
+      "slowSim": "Bu tur bu cihazda gerçek zamandan yavaş aktı, bu yüzden çevrim içi tablolara girmiyor",
       "trialAutopilot": "Bu turun bir kısmını otopilot sürdü"
     }
   },

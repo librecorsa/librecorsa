@@ -181,6 +181,7 @@
       "trialLimits": "This lap exceeded track limits",
       "trialWall": "This lap was deleted for touching a barrier",
       "wallHit": "Heavy wall contact: this lap isn't eligible for the online boards",
+      "slowSim": "This device ran slower than real time: this lap isn't eligible for the online boards",
       "trialAutopilot": "Autopilot was active during part of this lap"
     }
   },

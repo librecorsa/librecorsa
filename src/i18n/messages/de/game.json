@@ -181,6 +181,7 @@
       "trialLimits": "Diese Runde hat die Streckenlimits verletzt",
       "trialWall": "Diese Runde wurde wegen Bandenberührung gestrichen",
       "wallHit": "Diese Runde hatte einen harten Mauerkontakt und bleibt außerhalb der Online-Bestenlisten",
+      "slowSim": "Diese Runde lief auf diesem Gerät langsamer als in Echtzeit, deshalb kommt sie nicht in die Online-Bestenlisten",
       "trialAutopilot": "Der Autopilot ist einen Teil dieser Runde gefahren"
     }
   },

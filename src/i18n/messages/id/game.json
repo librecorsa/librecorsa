@@ -181,6 +181,7 @@
       "trialLimits": "Lap ini melanggar batas trek",
       "trialWall": "Lap ini dihapus karena menyentuh pembatas",
       "wallHit": "Lap ini menabrak dinding dengan keras, jadi tidak masuk ke papan waktu daring",
+      "slowSim": "Di perangkat ini, lap ini berjalan lebih lambat dari waktu nyata, jadi tidak masuk papan online",
       "trialAutopilot": "Autopilot mengemudikan sebagian lap ini"
     }
   },

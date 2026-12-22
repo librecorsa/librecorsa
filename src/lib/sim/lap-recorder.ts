@@ -756,6 +756,7 @@ export function validateLapRecording(raw: unknown): LapRecording | null {
   }
   // A hard barrier hit keeps the lap off the boards wherever it goes (a saved best, an exported file)
   if (r.wallHit === true) out.wallHit = true;
+  if (r.slowSim === true) out.slowSim = true;
   // The circuit version the lap was driven on (optional: older laps and downloaded ghosts lack it)
   if (typeof r.trackGeometry === "string" && /^[0-9a-f]{8}$/.test(r.trackGeometry)) out.trackGeometry = r.trackGeometry;
   if (finite(r.trackLengthM) && r.trackLengthM > 100 && r.trackLengthM < 100_000) out.trackLengthM = r.trackLengthM;

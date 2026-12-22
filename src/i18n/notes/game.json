@@ -617,6 +617,7 @@
   "board.errors.trialLimits": "On the time trial panel after \"Not eligible:\": the lap went off the track limits, so it doesn't count for the time trial.",
   "board.errors.trialWall": "On the time trial panel after \"Not eligible:\": the lap was deleted because the car touched a barrier.",
   "board.errors.wallHit": "On the lap card, the time trial panel and Your best laps: the car hit a barrier hard during the lap. The lap still counts as the player's own best and ghost, but it never goes on the online lap boards.",
+  "board.errors.slowSim": "The simulation ran slower than the real clock during this lap (the device could not keep up), which makes a lap easier.",
   "board.errors.trialAutopilot": "On the time trial panel after \"Not eligible:\": the racing-line autopilot drove some of the lap, so it can't count.",
   "browserSupport.title": "Heading of the screen shown instead of the game when the browser lacks a feature the game can't start without.",
   "browserSupport.missing": "Leads into a list of the missing browser features (the next two messages).",
