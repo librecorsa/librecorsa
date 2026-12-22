@@ -10,6 +10,9 @@ import type { AeroReadout } from "./aero-label";
 
 const WHEELS = ["LF", "RF", "LR", "RR"] as const;
 
+/** A reading as the panel writes it, a dash where the car gives none */
+const reading = (v: number, digits: number) => (Number.isFinite(v) ? v.toFixed(digits) : "--");
+
 /** Remaining travel to the bump rubber: loss once on the rubber (the reading goes negative), caution within 2 mm */
 const bumpColor = (m: number) => (m < 0 ? HUD_LOSS : m < 0.002 ? HUD_CAUTION : HUD_SLATE);
 
@@ -105,6 +108,7 @@ export const F12026ChannelsPanel: React.FC<{
       <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1.5">
         {WHEELS.map((name, i) => {
           const frac = c.circleFraction[i];
+          const hasGrip = Number.isFinite(frac);
           const gripPct = Math.round(Math.max(0, Math.min(1.5, frac)) * 100);
           return (
             <div
@@ -115,11 +119,11 @@ export const F12026ChannelsPanel: React.FC<{
               <div className="flex items-baseline justify-between">
                 <span className={HUD_LBL}>{lbl.wheels[i]}</span>
                 <span className="lc-data text-[11px] text-lc-chalk">
-                  {(sr[i] * 100).toFixed(1)}
+                  {reading(sr[i] * 100, 1)}
                   <span className="text-[9px] text-lc-slate"> {lbl.slipRatio}</span>
                 </span>
                 <span className="lc-data text-[10px]" style={{ color: bumpColor(bump[i]) }}>
-                  {(bump[i] * 1000).toFixed(1)}
+                  {reading(bump[i] * 1000, 1)}
                   <span className="text-[9px] text-lc-slate"> mm</span>
                 </span>
               </div>
@@ -130,13 +134,13 @@ export const F12026ChannelsPanel: React.FC<{
                   <span
                     className="absolute inset-0 rounded-full"
                     style={{
-                      transform: `translateX(${(Math.max(0, Math.min(1, frac)) - 1) * 100}%)`,
+                      transform: `translateX(${((hasGrip ? Math.max(0, Math.min(1, frac)) : 0) - 1) * 100}%)`,
                       backgroundColor: circleColor(frac),
                     }}
                   />
                 </span>
                 <span className="lc-data w-7 text-end text-[9px]" style={{ color: circleColor(frac) }}>
-                  {gripPct}%
+                  {hasGrip ? `${gripPct}%` : "--"}
                 </span>
               </div>
             </div>
@@ -151,18 +155,18 @@ export const F12026ChannelsPanel: React.FC<{
       <div className="mt-1 grid grid-cols-3 gap-1.5">
         <div className={`flex flex-col rounded-lc-nub px-2 py-1.5 ${HUD_WELL}`} title={lbl.aeroHeightTitle}>
           <span className={`${HUD_LBL} tracking-[0.08em]`}>{lbl.aeroHeight}</span>
-          <span className="lc-data mt-0.5 text-[12px] text-lc-chalk">{(c.AERO_HEIGHT * 1000).toFixed(0)} mm</span>
+          <span className="lc-data mt-0.5 text-[12px] text-lc-chalk">{reading(c.AERO_HEIGHT * 1000, 0)} mm</span>
         </div>
         <div
           className={`flex flex-col rounded-lc-nub px-2 py-1.5 ${HUD_WELL}`}
           title={lbl.aeroBalanceTitle}
         >
           <span className={`${HUD_LBL} tracking-[0.08em]`}>{lbl.aeroBalance}</span>
-          <span className="lc-data mt-0.5 text-[12px] text-lc-info">{c.AERO_BALANCE.toFixed(1)}%</span>
+          <span className="lc-data mt-0.5 text-[12px] text-lc-info">{reading(c.AERO_BALANCE, 1)}%</span>
         </div>
         <div className={`flex flex-col rounded-lc-nub px-2 py-1.5 ${HUD_WELL}`} title={lbl.lsdTitle}>
           <span className={`${HUD_LBL} tracking-[0.08em]`}>{lbl.lsd}</span>
-          <span className="lc-data mt-0.5 text-[12px] text-lc-chalk">{Math.round(c.LSD_LOCKING_TORQUE)} Nm</span>
+          <span className="lc-data mt-0.5 text-[12px] text-lc-chalk">{reading(c.LSD_LOCKING_TORQUE, 0)} Nm</span>
         </div>
       </div>
 

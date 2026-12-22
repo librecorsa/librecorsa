@@ -11,10 +11,12 @@
  *  4. The canvas layer draws its five widgets over the 600 ticks on a spy context, LTR, with no DOM
  *  5. Lap times from a lap clock (setLapClock) in place of the frame's, stepped by the page's place on the lap
  *     (placeOnLap) at the frames' sim time; the frame's own distance (V4's distance driven) not read; and back
+ *  7. Once V4 drives, no field a HUD layout reads is still the telemetry the HUD started from (`STANDING` names the
+ *     exceptions), and what V4 publishes nowhere reads as no reading
  *  6. poll() allocates nothing, with or without a new frame (and reading a lap clock); neither file touches the DOM or three.js; the layer takes
  *     a CanvasRenderingContext2D or an OffscreenCanvasRenderingContext2D (checked by the type checker)
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import v8 from "node:v8";
 import vm from "node:vm";
@@ -75,6 +77,109 @@ function baseTelemetry(): CarTelemetry {
     lapCount: 0, currentLapTimeMs: 0, lastLapTimeMs: null, bestLapTimeMs: null, sectorTimesMs: [0, 0, 0],
     bestSectorTimesMs: [null, null, null], topSpeedThisLapKmh: 0, allTimeTopSpeedKmh: 0, aiAutopilot: false,
   };
+}
+
+/** The fields a HUD layout reads that stay as the HUD started with them, each with the reason it may */
+const STANDING: Record<string, string> = {};
+
+/**
+ * The fields a HUD layout reads from the page's own car, which V4 doesn't move: who drives, the session and race control,
+ * and the driver's settings. Any other comes from V4's frame, the lap clock or the driven car. `f12026.` and `liveTuner.`:
+ * a field of the car's channels or of its tuner
+ */
+const FROM_THE_PAGES_CAR: Record<string, string> = {
+  aiAutopilot: "who drives and with what",
+  drivingInput: "who drives and with what",
+  lowGrip: "race control and the session",
+  overtakingRules: "race control and the session",
+  pit: "race control and the session",
+  qualifying: "race control and the session",
+  race: "race control and the session",
+  recovery: "race control and the session",
+  runId: "race control and the session",
+  start: "race control and the session",
+  startNotice: "race control and the session",
+  startReactionMs: "race control and the session",
+  timeTrial: "race control and the session",
+  trackLimits: "race control and the session",
+  "f12026.drsDetection": "race control's verdicts at a detection point or ahead of a straight, each with its time",
+  "f12026.overtakeDetection": "race control's verdicts at a detection point or ahead of a straight, each with its time",
+  "f12026.straightModeAhead": "race control's verdicts at a detection point or ahead of a straight, each with its time",
+  tireOptimalPsi: "what the fitted tyre is made for, the same table for both cars",
+  tireOptimalTempC: "what the fitted tyre is made for, the same table for both cars",
+  "f12026.carId": "what the car has",
+  "f12026.hasBattery": "what the car has",
+  "f12026.hasCoolantModel": "what the car has",
+  "f12026.hasDrs": "what the car has",
+  "f12026.hasErs": "what the car has",
+  "liveTuner.absAllowed": "what the car has",
+  "liveTuner.driveModes": "what the car has",
+  "liveTuner.hasCockpitDiff": "what the car has",
+  "liveTuner.hasErs": "what the car has",
+  "liveTuner.hasTcSlipAngle": "what the car has",
+  "f12026.performanceMode": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.absLevel": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.brakeBiasPct": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.brakeMigrationPct": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.diffEntry": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.diffExit": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.diffMid": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.driveMode": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.engineMap": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.ersMode": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.motorDeployKw": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.regenKw": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.tc2Level": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.tcLevel": "a setting of the driver's, sent to V4 with every frame",
+  "liveTuner.tcSlipAngleLevel": "a setting of the driver's, sent to V4 with every frame",
+};
+
+const bareCode = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+
+/** The field names of an interface in `src/types/f1.ts` */
+function fieldsOf(name: string): string[] {
+  const types = bareCode(readFileSync(path.join(here, "../../types/f1.ts"), "utf8"));
+  const keys: string[] = [];
+  let depth = 0;
+  for (const line of types.slice(types.indexOf("{", types.indexOf(`interface ${name} `)) + 1).split("\n")) {
+    const field = depth === 0 ? /^\s*(\w+)\??:/.exec(line)?.[1] : undefined;
+    if (field) keys.push(field);
+    for (const ch of line) depth += "{([".includes(ch) ? 1 : "})]".includes(ch) ? -1 : 0;
+    if (depth < 0) break;
+  }
+  return keys;
+}
+const FIELDS = { telemetry: fieldsOf("CarTelemetry"), channels: fieldsOf("F12026Channels"), tuner: fieldsOf("LiveTunerState") };
+
+/** Every name the HUD's files use as a field (`.field` or "field"; more than they read, never fewer) */
+function hudNames(): Set<string> {
+  const files = [path.join(here, "../F1TelemetryHud.tsx")];
+  const walk = (dir: string): void => {
+    for (const f of readdirSync(dir)) {
+      const at = path.join(dir, f);
+      if (statSync(at).isDirectory()) walk(at);
+      else if (/\.tsx?$/.test(f) && !/test\.tsx?$/.test(f) && f !== "sab-hud-source.ts" && !f.startsWith("HudHarness")) files.push(at);
+    }
+  };
+  walk(here);
+  const names = new Set<string>();
+  for (const f of files) for (const m of bareCode(readFileSync(f, "utf8")).matchAll(/\.(\w+)\b|["'](\w+)["']/g)) names.add(m[1] ?? m[2]);
+  return names;
+}
+
+/** A telemetry with every field given, and each of them different for each `n` */
+function telemetryOf(n: number): CarTelemetry {
+  const base = baseTelemetry() as unknown as Record<string, unknown>;
+  const of = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(of);
+    if (typeof v === "boolean") return n % 2 === 0;
+    if (typeof v === "string") return `text ${n}`;
+    return 1000 * n + 0.5;
+  };
+  const t: Record<string, unknown> = Object.fromEntries(FIELDS.telemetry.map((k) => [k, of(base[k])]));
+  t.f12026 = Object.fromEntries(FIELDS.channels.map((k) => [k, of(0)]));
+  t.liveTuner = Object.fromEntries(FIELDS.tuner.map((k) => [k, of(0)]));
+  return t as unknown as CarTelemetry;
 }
 
 /** Tick i's frame, deterministic: values that move every tick, some that move slowly, radar slots that come and go */
@@ -726,6 +831,61 @@ function main(): void {
     check("with a lap clock, the clock's sector, its time there with it", told > 0 && late === 0 && m.currentSector === clock.currentSector, `${told} ${late} ${m.currentSector}`);
     rt.setLapClock(null);
     rt.setSessionSource(null);
+  });
+
+  run("no field a HUD layout reads is still the telemetry the HUD started from", () => {
+    const names = hudNames();
+    const read = FIELDS.telemetry.filter((k) => names.has(k));
+    check(
+      "the scan finds the telemetry's fields and the layouts' reads",
+      FIELDS.telemetry.length > 120 && FIELDS.channels.length > 30 && FIELDS.tuner.length > 25 && read.length > 90 && names.has("wheelRideHeightsMm") && names.has("hasErs"),
+      `${FIELDS.telemetry.length} ${FIELDS.channels.length} ${FIELDS.tuner.length} ${read.length}`,
+    );
+    const shown = (from: number, page: number): CarTelemetry => {
+      const buf = new ArrayBuffer(HudFrame.size);
+      const fv = new HudFrameView(buf, 0);
+      const rt = new SabHudRuntime(buf, telemetryOf(from), { scheduler: null });
+      // As the page sets it up (v4-session-adapter.ts)
+      const own = telemetryOf(page);
+      const driven = telemetryOf(4);
+      rt.setSessionSource(() => own, () => driven);
+      rt.setLapLength(3000);
+      rt.setBrakeSlip(0.5);
+      rt.setLapClock(new V4LapClock({ lapLengthM: 3000, sectorStartsM: [1000, 2000] }));
+      for (let i = 0; i < 60 * 60; i++) {
+        writeFrame(fv, i);
+        fv.set(F.ride_height_front_m, 0.0312);
+        fv.set(F.ride_height_rear_m, 0.0478);
+        fv.set(F.downforce_n, 3000, 0);
+        fv.set(F.downforce_n, 5000, 1);
+        fv.set(F.flat_spot_amp_mm, 1.4, 2);
+        fv.set(F.marble_pickup, 0.25, 1);
+        rt.poll();
+        rt.lapPlace[0] = i % 3000;
+        rt.placeOnLap();
+      }
+      return rt.getSnapshot();
+    };
+    const flat = (t: CarTelemetry): Record<string, string> => {
+      const text = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "number" && !Number.isFinite(x) ? String(x) : x)) ?? "none";
+      const out: Record<string, string> = {};
+      for (const k of read) if (k !== "f12026" && k !== "liveTuner") out[k] = text((t as unknown as Record<string, unknown>)[k]);
+      for (const k of FIELDS.channels) if (names.has(k)) out[`f12026.${k}`] = text((t.f12026 as unknown as Record<string, unknown>)[k]);
+      for (const k of FIELDS.tuner) if (names.has(k)) out[`liveTuner.${k}`] = text((t.liveTuner as unknown as Record<string, unknown>)[k]);
+      return out;
+    };
+    const moved = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).filter((k) => a[k] !== b[k]).sort();
+    const differs = (got: string[], named: Record<string, string>) => [...got.filter((k) => !(k in named)), ...Object.keys(named).filter((k) => !got.includes(k)).map((k) => `(${k} no longer)`)];
+    const m = shown(1, 3);
+    const one = flat(m);
+    const standing = differs(moved(one, flat(shown(2, 3))), STANDING);
+    check("the fields that stand are the named ones", standing.length === 0, standing.join(" "));
+    const page = differs(moved(one, flat(shown(1, 6))), FROM_THE_PAGES_CAR);
+    check("the fields from the page's own car are the named ones", page.length === 0, page.join(" "));
+    check("the ride heights are the frame's, each axle's on both its wheels", m.wheelRideHeightsMm.join() === "31,31,48,48", m.wheelRideHeightsMm.join());
+    check("the front's share of the downforce is the frame's", Math.abs((m.aeroCopFrontPct ?? NaN) - 37.5) < 1e-6, String(m.aeroCopFrontPct));
+    check("a flat spot of half the deepest drop is half, and the pickup the frame's", Math.abs(m.tireFlatSpotSeverity![2] - 0.5) < 1e-6 && m.tireFlatSpotSeverity![0] === 0 && m.tireDirtyLevel![1] === 0.25);
+    check("no reading of the boost, the engine's power and the discs' cores", Number.isNaN(m.turboBoostBar) && Number.isNaN(m.totalPowerKw) && m.brakeCoreTempsC === undefined);
   });
 
   run("no DOM, no three.js in the runtime or the canvas layer", () => {
