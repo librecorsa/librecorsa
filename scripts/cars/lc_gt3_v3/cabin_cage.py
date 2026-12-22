@@ -13,7 +13,7 @@ from panels import BASE
 from skin import Part, grid, tube
 from smooth import polyline_resample, unit
 
-TUBE, STAY = 0.0200, 0.0175
+TUBE, STAY = 0.0190, 0.0175
 HOOP_Y = 0.800
 ROOF = 0.046                       # how far under the paint the roof's tubes run (their middles)
 
@@ -25,9 +25,9 @@ def front_leg(L):
     b = polyline_resample(top[top[:, 1] < 0.13], n=12)
     mid = 0.5 * (a + b)
     P = mid + unit(C.EYE - mid) * 0.052
-    # never nearer to the pillar's lining than a finger's width
+    # close to the pillar's lining, but never touching it
     n = BASE.normal(mid)
-    need = SKIN + TUBE + 0.006
+    need = SKIN + TUBE + 0.004
     deep = ((mid - P) * n).sum(1, keepdims=True)
     return P - n * np.maximum(need - deep, 0)
 

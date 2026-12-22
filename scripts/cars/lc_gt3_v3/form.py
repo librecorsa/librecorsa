@@ -182,6 +182,8 @@ class Form:
         # the bonnet's raised centre: a crisp-edged plateau that grows out of the nose and widens towards the screen
         xb = 0.415 + 0.145 * (y + 1.95)
         z = z + 0.013 * step(np.abs(x), xb + 0.042, xb) * step(y, -1.97, -1.62) * step(y, -0.60, -0.95)
+        # it falls away to the foot of the glass over its last hand's breadth, where the driver looks down on it
+        z = z - 0.017 * step(np.abs(x), 0.66, 0.50) * step(y, -0.90, -0.70)
         return z - carved("top", x, y)
 
     @staticmethod
@@ -202,7 +204,7 @@ class Form:
         kg = 0.062 + 0.070 * step(y, -0.1, 0.8)
         g = np.maximum(smax(gx, gz, kg), 0.62 - z)     # (that limit lies inside the body)
         g = smax(g, y - 1.84, 0.12)
-        ku = 0.030 + 0.170 * step(y, 0.72, 1.30)
+        ku = 0.030 + 0.170 * step(y, 0.72, 1.30) - 0.020 * step(y, -0.50, -0.64)
         return smin(body, g, ku) + self.inset
 
     def shoulder(self, P):

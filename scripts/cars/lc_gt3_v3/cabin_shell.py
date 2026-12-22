@@ -7,7 +7,7 @@ import numpy as np
 
 import blocks as K
 from form import ARC, RIM, SIDEV, TOPV, land, line
-from panels import BASE, DOOR, chain, chain_open, screen_band, shrink, sill_z, split_at, whole
+from panels import BASE, DOOR, chain, chain_open, screen_band, shrink, side_band, sill_z, split_at, whole
 from parts import grow
 from skin import Part, grid, plate
 from smooth import polyline_resample, unit
@@ -59,7 +59,7 @@ def bands(p, L):
     t0, f0 = split_at(top, 0.520), split_at(foot, 0.555)
     front = chain(t0[0], line(BASE, ARC, [("side", *t0[0][-1][1:]), ("side", *f0[0][-1][1:])]), f0[0][::-1])
     q = Part("half")
-    K.lining(q, BASE, ARC, [front, shrink(BASE, ARC, front, 0.016)], 0.0045, K.BLACK)
+    K.lining(q, BASE, ARC, [front, shrink(BASE, ARC, front, side_band)], 0.0045, K.BLACK)
     rear = chain(t0[1], f0[1][::-1], line(BASE, ARC, [("side", *f0[0][-1][1:]), ("side", *t0[0][-1][1:])]))
     K.lining(q, BASE, ARC, [rear], 0.034, K.CARBON)
     K.reveal(q, BASE, line(BASE, ARC, [("side", *t0[0][-1][1:]), ("side", *f0[0][-1][1:])]), 0.003, 0.034, K.CARBON)

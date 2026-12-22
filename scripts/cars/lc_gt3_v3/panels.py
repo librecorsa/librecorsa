@@ -89,17 +89,17 @@ def shut_lines(face):
     # bonnet: its sides in the valley beside the wings' crowns, its rear edge at the cowl
     L["bonnet_side"] = line(B, getattr(face, "BONNET", TOPV), [getattr(face, "BONNET_CORNER", ("top", 0.585, -1.922)), ("top", 0.600, -1.79), ("top", 0.622, -1.60), ("top", 0.643, -1.30),
                                       ("top", 0.658, -1.0), ("top", 0.667, -0.75), ("top", 0.672, -0.515)])
-    L["bonnet_rear"] = line(B, TOPV, [("top", 0, -0.715), ("top", 0.30, -0.690), ("top", 0.52, -0.615), ("top", 0.672, -0.515)])
+    L["bonnet_rear"] = line(B, TOPV, [("top", 0, -0.735), ("top", 0.30, -0.711), ("top", 0.52, -0.632), ("top", 0.672, -0.515)])
     # windscreen and rear screen
     # (the glass runs down behind the bonnet's edge, under the driver's line over the bonnet)
-    L["screen_foot"] = line(B, TOPV, [("top", 0, -0.672), ("top", 0.30, -0.648), ("top", 0.52, -0.566), ("top", 0.705, -0.362)])
+    L["screen_foot"] = line(B, TOPV, [("top", 0, -0.700), ("top", 0.30, -0.676), ("top", 0.52, -0.592), ("top", 0.705, -0.362)])
     L["screen_side"] = line(B, ARC, [("top", 0.705, -0.362), ("top", 0.680, -0.25), ("top", 0.640, -0.10), ("top", 0.585, 0.082)])
     L["screen_top"] = line(B, TOPV, [("top", 0, 0.050), ("top", 0.30, 0.056), ("top", 0.585, 0.082)])
     L["rear_top"] = line(B, TOPV, [("top", 0, 0.985), ("top", 0.30, 0.991), ("top", 0.535, 1.014)])
     L["rear_side"] = line(B, TOPV, [("top", 0.535, 1.014), ("top", 0.556, 1.18), ("top", 0.553, 1.40), ("top", 0.525, 1.60)])
     L["rear_foot"] = line(B, TOPV, [("top", 0, 1.640), ("top", 0.30, 1.631), ("top", 0.525, 1.60)])
     # the side glass's opening: its top edge from the front tip to the rear one, its bottom edge
-    L["dlo_top"] = line(B, ARC, [("side", -0.318, 0.868), ("side", -0.302, 0.887), ("side", -0.262, 0.914), ("side", -0.20, 0.947), ("side", -0.05, 1.024), ("side", 0.10, 1.080), ("side", 0.30, 1.113),
+    L["dlo_top"] = line(B, ARC, [("side", -0.318, 0.868), ("side", -0.302, 0.887), ("side", -0.262, 0.914), ("side", -0.20, 0.947), ("side", -0.05, 1.029), ("side", 0.10, 1.083), ("side", 0.30, 1.113),
                                  ("side", 0.50, 1.117), ("side", 0.70, 1.094), ("side", 0.90, 1.036), ("side", 1.09, 0.945)])
     L["dlo_foot"] = line(B, ARC, [("side", -0.318, 0.868), ("side", -0.22, 0.869), ("side", -0.10, 0.873), ("side", 0.20, 0.879), ("side", 0.50, 0.888), ("side", 0.80, 0.903),
                                   ("side", 1.09, 0.945)])
@@ -276,7 +276,7 @@ def build_panels(L, H, face, only=None):
 
 TAIL_SINK = 0.009
 COWL_SINK = 0.018                     # the trough the wiper stands in, between the bonnet and the glass
-FRIT = 0.028                          # how wide the black band printed round the windscreen is, but for its foot
+FRIT, PILLAR_FRIT = 0.028, 0.008      # how wide the black band printed round the windscreen is along its top, and up its pillars
 
 
 def chain_open(*runs):
@@ -316,7 +316,7 @@ def glazing(P, L, H):
     f0, f1 = split_at(foot, ya), split_at(foot, yb)
     p = P["side_glass"] = Part("side_glass")
     front = chain(t0[0], line(BASE, ARC, [("side", *t0[0][-1][1:]), ("side", *f0[0][-1][1:])]), f0[0][::-1])
-    pane(p, ARC, front, 0.016)
+    pane(p, ARC, front, side_band)
     p = P["side_post"] = Part("side_post")
     post = chain(t0[0][-1:], split_at(t0[1], yb - 0.030)[0], line(BASE, ARC, [("side", *t1[0][-1][1:]), ("side", *f1[0][-1][1:])]),
                  split_at(f0[1], yb)[0][::-1], line(BASE, ARC, [("side", *f0[0][-1][1:]), ("side", *t0[0][-1][1:])]))
@@ -326,10 +326,16 @@ def glazing(P, L, H):
     panel(p, BASE, ARC, [rear] + H.get("side_rear", []), CARBON, corner=0.010, sink=0.0015, edges=[(0.004, 0.0018, 0.010)] + H.get("side_rear_edges", []))
 
 
+def side_band(q):
+    """The door window's black band at points (n, 2) of ARC: narrow beside the windscreen pillar, wider towards the back"""
+    return np.interp(land(BASE, ARC, q)[:, 1], [0.0, 0.28], [PILLAR_FRIT, 0.016])
+
+
 def screen_band(L):
-    """The windscreen's black band: next to nothing along the foot, where the driver looks over the bonnet"""
+    """The windscreen's black band: next to nothing along the foot, where the driver looks over the bonnet, and narrow up the
+    pillars, where it would only make them wider for the driver"""
     foot = np.concatenate([L["screen_foot"][::-1] * [-1, 1, 1], L["screen_foot"][1:]])[:, :2]
-    return lambda q: np.where(np.abs(q[:, 1] - np.interp(q[:, 0], foot[:, 0], foot[:, 1])) + 9 * (np.abs(q[:, 0]) > 0.700) < 0.006, 0.007, FRIT * np.interp(np.abs(q[:, 0]), [0.40, 0.54], [1, 0.72]))
+    return lambda q: np.where(np.abs(q[:, 1] - np.interp(q[:, 0], foot[:, 0], foot[:, 1])) + 9 * (np.abs(q[:, 0]) > 0.700) < 0.006, 0.006, np.interp(np.abs(q[:, 0]), [0.40, 0.54], [FRIT, PILLAR_FRIT]))
 
 
 def quarter_window(L):
