@@ -495,6 +495,15 @@
     "retry": "다시 시도",
     "lower": "낮음으로 전환 후 새로고침"
   },
+  "physicsLost": {
+    "failedTitle": "물리 엔진이 멈췄습니다",
+    "failedBody": "차량을 움직이는 부분이 시작되지 못했거나 멈췄습니다. 다시 주행하려면 페이지를 새로고침하십시오. 계속되면 다른 탭을 닫거나 브라우저를 업데이트하십시오.",
+    "circuitTitle": "이 서킷에서는 주행할 수 없습니다",
+    "circuitBody": "차량이 달릴 노면이 없습니다. 다른 서킷을 선택하십시오.",
+    "circuitAction": "다른 서킷 불러오기",
+    "downloadTitle": "서킷을 불러오지 못했습니다",
+    "downloadBody": "연결을 확인한 뒤 페이지를 새로고침하십시오."
+  },
   "install": {
     "button": "앱 설치",
     "appleTitle": "홈 화면에 추가",

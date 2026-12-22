@@ -495,6 +495,15 @@
     "retry": "重試",
     "lower": "切換至低畫質並重新載入"
   },
+  "physicsLost": {
+    "failedTitle": "物理引擎已停止運作",
+    "failedBody": "遊戲中驅動車輛的部分無法啟動或已停止。請重新整理頁面後繼續駕駛。若問題反覆發生，請關閉其他分頁或更新瀏覽器。",
+    "circuitTitle": "無法在此賽道駕駛",
+    "circuitBody": "此賽道沒有可供車輛行駛的路面。請選擇其他賽道。",
+    "circuitAction": "載入其他賽道",
+    "downloadTitle": "賽道未能載入",
+    "downloadBody": "請檢查網路連線，然後重新整理頁面。"
+  },
   "install": {
     "button": "安裝應用程式",
     "appleTitle": "加入主畫面",
