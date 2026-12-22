@@ -26,6 +26,7 @@ import {
 } from '../../../src/lib/sim/transport/abi';
 import { isBuiltinVehicleCode, vehicleCodeOf } from '../../../src/lib/sim/transport/vehicle-codes';
 import { type BuiltTrackData, getActiveTrackData, planCheckFor, type RawTrackJson, setActiveTrack } from '../../../src/lib/track-data';
+import { v4PlanGrip } from '../../../src/lib/sim/v4-plan-grip';
 import { serializeCarConfigEnvelopeJson } from '../../../src/lib/v4-aids-serializer';
 import { aiTrackJson, fieldLine } from '../../../src/lib/v4-field-link';
 import type { VehicleModelId } from '../../../src/types/f1';
@@ -205,8 +206,7 @@ export class V4Car {
       const line = (opts.line ?? 'f1') as Parameters<typeof fieldLine>[1];
       world.load_ai_track_json(circuit.aiJson);
       world.load_ai_line(1, fieldLine(circuit.track, line));
-      const check = planCheckFor(vehicle, line);
-      const grip = check?.ok && typeof check.maxGrip === 'number' && check.maxGrip > 0 ? Math.max(0.85, Math.min(1.1, check.maxGrip)) : undefined;
+      const grip = v4PlanGrip(vehicle, circuit.id, planCheckFor(vehicle, line));
       world.enable_ai_driver(0, 1, JSON.stringify({ ...opts.driver, ...(grip !== undefined ? { gripScale: grip } : {}) }));
     }
     if (opts.damage) world.set_damage_level(0, opts.damage);
