@@ -21,10 +21,8 @@ import {
   raceMusicOn,
   racingLine,
   spotterOn,
-  tiltSteer,
   touchAutoBrake,
   touchAutoThrottle,
-  touchLayout,
   touchPreset,
   vibration,
 } from "@/components/settings/defs";
@@ -67,8 +65,6 @@ const ROWS = {
   mouseSteer: counted(mouseSteer, "mouse_steer"),
   mousePedals: counted(mousePedals, "mouse_pedals"),
   touchPreset: counted(touchPreset, "touch_layout"),
-  touchLayout: counted(touchLayout, "touch_layout"),
-  tiltSteer: counted(tiltSteer, "tilt_steer"),
   // The controller's phone tilt is tilt steering too, counted with it
   phoneTilt: counted(phoneTilt, "tilt_steer"),
   touchAutoThrottle: counted(touchAutoThrottle, "auto_accelerate"),
@@ -82,13 +78,15 @@ const ROWS = {
 const LINK_USE: Record<SettingsCategory, PauseUse> = {
   display: "link_graphics",
   controls: "link_controls",
-  ffb: "link_ffb",
+  wheel: "link_ffb",
+  hud: "link_hud",
+  interface: "link_controls",
   audio: "link_audio",
   driving: "link_controls",
   profile: "link_controls",
 };
 const linkUse = (category: SettingsCategory, tab: string): PauseUse =>
-  category === "display" ? (tab === "camera" ? "link_camera" : tab === "hud" ? "link_hud" : "link_graphics") : LINK_USE[category];
+  category === "display" && tab === "camera" ? "link_camera" : category === "wheel" && tab === "wheel" ? "link_controls" : LINK_USE[category];
 
 /** What the car is driven with: the input card follows it */
 export type QuickInput = "wheel" | "controller" | "keyboard" | "touch";
@@ -160,8 +158,8 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
       rows: <SettingField def={ROWS.ffbStrength} />,
       links: (
         <>
-          {link("ffb", "main", sx("categories.ffb"), "forceFeedback")}
-          {link("controls", "wheel", sx("categories.controls"), "controls")}
+          {link("wheel", "ffb", sx("categories.ffb"), "forceFeedback")}
+          {link("wheel", "wheel", sx("categories.controls"), "controls")}
         </>
       ),
     },
@@ -180,7 +178,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
       title: sx("tabs.controls.touch"),
       rows: (
         <>
-          <Fields rows={[ROWS.touchPreset, ROWS.touchLayout, ROWS.tiltSteer, ROWS.touchAutoThrottle, ROWS.touchAutoBrake]} />
+          <Fields rows={[ROWS.touchPreset, ROWS.touchAutoThrottle, ROWS.touchAutoBrake]} />
           {p.onCalibrateTilt ? <RecentreTilt onCalibrate={p.onCalibrateTilt} /> : null}
         </>
       ),
@@ -196,7 +194,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
         <div data-nav-columns="" className="grid grid-cols-1 items-start gap-3 @min-[760px]:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
             <CameraCard {...p} link={link("display", "camera", tx("cameraSettings"), "camera")} />
-            <Card title={tx("view")} action={link("display", "hud", tx("hudSettings"), "hud")}>
+            <Card title={tx("view")} action={link("hud", "layout", tx("hudSettings"), "hud")}>
               <SettingField def={ROWS.mirror} first />
               <SettingField def={ROWS.racingLine} />
               {p.hudLayout ? <HudLayoutRow /> : null}

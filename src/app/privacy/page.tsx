@@ -8,7 +8,7 @@ import { CONTACT_EMAIL, REPO_URL, SITE_NAME } from "@/lib/site";
 // the desktop app's own requests (launcher/update.go, launcher/toolchain.go).
 // Change this page in the same commit as anything that changes what is stored or sent.
 const DESCRIPTION = "What LibreCorsa keeps in your browser, what it sends online and when, and how to have it removed.";
-const UPDATED = "9 December 2026";
+const UPDATED = "22 December 2026";
 
 export const metadata: Metadata = {
   title: "Privacy",
@@ -172,6 +172,14 @@ export default function PrivacyPage() {
             Google API Services User Data Policy
           </a>
           , including the Limited Use requirements.
+        </p>
+        <p className={READ}>
+          Accounts are for players aged 13 or older (or the minimum digital consent age in your country). If you believe
+          an account was created by someone under that age, email{" "}
+          <a href={`mailto:${CONTACT_EMAIL}`} className={TEXT_LINK}>
+            {CONTACT_EMAIL}
+          </a>{" "}
+          and I will delete it promptly.
         </p>
         <p className={READ}>
           To delete an account, open Settings, then Profile and data, then Account, or sign in at{" "}

@@ -97,7 +97,11 @@ console.log("the banners use them");
   check("the HUD passes both settings to both banners", (hudSrc.match(/compact=\{compactNotices\}/g) ?? []).length >= 2 && (hudSrc.match(/show=\{raceMessages\}/g) ?? []).length >= 2);
   check("the ACC-Like layout's own notices are still its own", hudSrc.includes("ownsNotices(style?.ownRaceControl, hud)") && readFileSync("src/components/hud/styles/GtSimHud.tsx", "utf8").includes("ownRaceControl: gtSimOwnsNotices"));
   const pane = readFileSync("src/components/settings/panes/DisplayPane.tsx", "utf8");
-  check("both rows are in the HUD tab", /rows=\{\[[^\]]*noticeSize, raceMessages[^\]]*\]\}/.test(pane));
+  const sections = readFileSync("src/components/settings/sections.tsx", "utf8");
+  check("the HUD messages page exposes notice size, filters and event cards",
+    pane.includes("NOTICE_ROWS = [noticeSize, raceMessages, raceEventCards]") &&
+    pane.includes("rows={NOTICE_ROWS}") && sections.includes("page: <display.HudMessagesTab />"));
+
 }
 
 console.log(`\n${passed} checks passed`);

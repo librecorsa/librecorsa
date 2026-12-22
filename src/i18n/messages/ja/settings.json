@@ -1,0 +1,1626 @@
+{
+  "screen": {
+    "title": "設定",
+    "dialogLabel": "設定",
+    "close": "閉じる",
+    "categoriesLabel": "設定カテゴリー",
+    "sectionsLabel": "{category}のセクション",
+    "paneLabel": "{category}: {tab}",
+    "categories": {
+      "driving": "走行",
+      "controls": "操作",
+      "ffb": "フォースフィードバック",
+      "display": "表示",
+      "audio": "オーディオ",
+      "profile": "プロフィールとデータ",
+      "wheel": "ステアリング・FFB"
+    },
+    "tabs": {
+      "driving": {
+        "assists": "アシスト",
+        "steering": "ステアリング補助"
+      },
+      "controls": {
+        "device": "デバイス",
+        "keyboard": "キーボード",
+        "controller": "コントローラー",
+        "wheel": "ステアリング",
+        "touch": "タッチ"
+      },
+      "ffb": {
+        "main": "フォースフィードバック"
+      },
+      "display": {
+        "graphics": "グラフィック",
+        "hud": "HUD",
+        "camera": "カメラ",
+        "interface": "インターフェース",
+        "screens": "スクリーン"
+      },
+      "audio": {
+        "main": "オーディオ"
+      },
+      "profile": {
+        "driver": "ドライバー",
+        "account": "アカウント",
+        "data": "データ"
+      }
+    },
+    "prompts": {
+      "move": "移動",
+      "change": "変更",
+      "tabs": "タブ切替",
+      "resetRow": "この項目をリセット",
+      "back": "戻る"
+    },
+    "search": "設定を検索",
+    "instruments": "計器類",
+    "timing": "タイミング・データ",
+    "presentation": "レース演出",
+    "performance": "パフォーマンス",
+    "imageQuality": "画質",
+    "steeringPedals": "ステアリング・ペダル",
+    "desktopLayouts": "デスクトップレイアウト",
+    "touchHud": "タッチHUD"
+  },
+  "field": {
+    "resetRow": "{setting}を初期値に戻す",
+    "reset": "リセット",
+    "resetTitle": "{card}をリセットしますか？",
+    "resetConfirm": "リセット",
+    "resetBody": "{what}を初期値に戻します。",
+    "resetBodyDefault": "これらの設定を初期値に戻します。"
+  },
+  "values": {
+    "off": "オフ",
+    "linear": "リニア",
+    "progressive": "プログレッシブ {value}",
+    "aggressive": "アグレッシブ {value}",
+    "raw": "未補正",
+    "fullLock": "{value}（フルロック）"
+  },
+  "off": {
+    "triggerPedals": "トリガーペダルが必要です",
+    "touchScreen": "タッチスクリーンが必要です",
+    "mouseSteer": "マウスステアリングが必要です",
+    "mousePedals": "マウスペダルが必要です"
+  },
+  "rows": {
+    "assistLevel": {
+      "label": "アシストレベル",
+      "options": {
+        "beginner": "初級",
+        "intermediate": "中級",
+        "sim": "シム"
+      },
+      "details": {
+        "beginner": "フルTC・ABS、レーシングライン、ステアリング補助",
+        "intermediate": "TC・ABS、レーシングライン",
+        "sim": "レーシングラインなし、実車搭載のTC・ABSのみ"
+      }
+    },
+    "assistPreset": {
+      "label": "トラクションコントロール・ABS",
+      "options": {
+        "pro": "実車準拠",
+        "semi_pro": "TC + ABS",
+        "assisted": "フル"
+      }
+    },
+    "racingLine": {
+      "label": "レーシングライン",
+      "hint": "キー: {key}",
+      "roomHeld": {
+        "off": "全員オフ（ルームホスト設定）",
+        "zones": "ブレーキングゾーンのみ（ルームホスト設定）"
+      }
+    },
+    "racingLineShows": {
+      "label": "表示範囲",
+      "hint": "ブレーキングゾーンのみの場合、アクセルオフと制動ポイントの手前を短く表示します",
+      "options": {
+        "full": "ライン全体",
+        "zones": "ブレーキングゾーン"
+      }
+    },
+    "racingLineFollowsGrip": {
+      "label": "ブレーキングポイントをグリップに連動",
+      "hint": "ウェット路面、燃料積載量、低温・摩耗タイヤなど現在のグリップに合わせてライン・目標速度・ブレーキ合図を調整します。車両挙動やAIには影響しません。"
+    },
+    "racingLineLength": {
+      "label": "前方表示距離",
+      "hint": "短いほど描画負荷が軽減されます",
+      "options": {
+        "short": "短",
+        "medium": "中",
+        "long": "長",
+        "lap": "1周全体"
+      }
+    },
+    "racingLineOpacity": {
+      "label": "不透明度"
+    },
+    "racingLineColour": {
+      "label": "配色",
+      "hint": "単色: アクセルオフやブレーキング地点が明るく表示されます",
+      "options": {
+        "braking": "緑・黄・赤",
+        "single": "単色"
+      }
+    },
+    "racingLineShape": {
+      "label": "形状",
+      "options": {
+        "dashes": "破線",
+        "chevrons": "シェブロン",
+        "ribbon": "リボン"
+      }
+    },
+    "racingLineWarning": {
+      "label": "ブレーキ予告",
+      "hint": "ブレーキングポイントの手前でラインが黄色に変わるタイミングを調整します。制動ポイント自体は動きません",
+      "options": {
+        "early": "早め",
+        "normal": "標準",
+        "late": "遅め"
+      }
+    },
+    "trackEdges": {
+      "label": "コース端ライン",
+      "hint": "前方のコース両端を示す細いラインを表示します。ピットレーン内ではピットガイドがオンのときのみ表示されます。"
+    },
+    "trackEdgeColour": {
+      "label": "コース端ラインの色",
+      "options": {
+        "white": "白",
+        "braking": "ブレーキ色"
+      }
+    },
+    "pitGuide": {
+      "label": "ピットガイド",
+      "hint": "ピットページで「このラップでピットイン」を要求すると、レーシングラインから自分のピットボックスへの誘導ラインを表示します。"
+    },
+    "autoGearbox": {
+      "label": "オートマチック",
+      "hint": "手動キー: {up} / {down}"
+    },
+    "autoOvertake": {
+      "label": "自動オーバーテイク",
+      "hint": "2026年式F1: ストレートで獲得済みのオーバーテイクを自動発動します（{key}を押す場合より出力は低めです）。"
+    },
+    "autoClutch": {
+      "label": "オートクラッチ",
+      "hint": "エンスト防止のためクラッチを自動操作します。オフでは手動クラッチとなり、フットクラッチの旧型マシンはギアを入れたまま停止するとエンストします。",
+      "off": {
+        "gearbox": "マニュアルギアボックスが必要です",
+        "wheel": "ステアリング・FFB > ステアリングでクラッチを割り当ててください",
+        "controller": "操作 > コントローラーでクラッチを割り当ててください",
+        "touch": "タッチ操作では利用できません",
+        "keyboard": "操作 > キーボードでクラッチを割り当ててください"
+      },
+      "overridden": {
+        "gearbox": "一時的に無効化されています（マニュアルギアボックスが必要）。オンにすると初期値に戻ります。",
+        "wheel": "一時的に無効化されています（ステアリング・FFB > ステアリングでクラッチを割り当て）。オンにすると初期値に戻ります。",
+        "controller": "一時的に無効化されています（操作 > コントローラーでクラッチを割り当て）。オンにすると初期値に戻ります。",
+        "touch": "一時的に無効化されています（タッチ操作では利用不可）。オンにすると初期値に戻ります。",
+        "keyboard": "一時的に無効化されています（操作 > キーボードでクラッチを割り当て）。オンにすると初期値に戻ります。"
+      }
+    },
+    "gamepadAssist": {
+      "label": "コントローラーステアリング補助",
+      "hint": "フロントのグリップ限界に舵角を制限し、スライドを抑えます"
+    },
+    "exitAssist": {
+      "label": "スロットル補助",
+      "hint": "リアスリップ時にスロットルを調整します（キーボード、TCオフ時）"
+    },
+    "brakeAssist": {
+      "label": "ブレーキ補助",
+      "hint": "ロックアップ時にブレーキを調整します（キーボード、ABSオフ時）"
+    },
+    "realism": {
+      "label": "シミュレーションのリアリズム",
+      "v4Fixed": "V4物理では常に「フル」です。走行アシストだけがマシンを扱いやすくします"
+    },
+    "launch": {
+      "label": "スタート方式"
+    },
+    "ghost": {
+      "label": "ベストラップゴースト"
+    },
+    "steeringPreset": {
+      "label": "プリセット",
+      "custom": "カスタム",
+      "options": {
+        "custom": "カスタム"
+      }
+    },
+    "pedalAssistStrength": {
+      "label": "ペダル補助の強さ",
+      "hint": "スロットル補助とブレーキ補助がキー入力を抑える早さと強さ"
+    },
+    "mouseSteer": {
+      "label": "マウスステアリング",
+      "hint": "キー: {key}"
+    },
+    "mouseSteerTravel": {
+      "label": "ステアリング移動量",
+      "hint": "フルロックまでに中央からマウスを動かす距離。小さいほど敏感になります。"
+    },
+    "mousePedals": {
+      "label": "マウスペダル",
+      "hint": "画面中央から上でスロットル、下でブレーキ",
+      "buttonsHint": "左クリックでスロットル、右クリックでブレーキ",
+      "options": {
+        "height": "マウス位置",
+        "buttons": "ボタン"
+      }
+    },
+    "mouseButtonShift": {
+      "label": "マウスボタンでシフト",
+      "hint": "左クリックでシフトダウン、右クリックでシフトアップ"
+    },
+    "mousePedalTravel": {
+      "label": "ペダル移動量",
+      "hint": "フルスロットル・フルブレーキまでに中央からマウスを動かす距離"
+    },
+    "mousePedalDeadzone": {
+      "label": "中央デッドゾーン",
+      "hint": "画面中央付近でペダル入力が入らない上下の範囲"
+    },
+    "mousePedalInvert": {
+      "label": "ペダル反転",
+      "hint": "下でスロットル、上でブレーキ"
+    },
+    "throttleRiseS": {
+      "label": "スロットル立ち上がり"
+    },
+    "brakeRiseS": {
+      "label": "ブレーキ立ち上がり"
+    },
+    "steerRiseS": {
+      "label": "ステアリング平滑化",
+      "hint": "低いほど反応が鋭くなります"
+    },
+    "steerReturnS": {
+      "label": "ステアリング戻り速度"
+    },
+    "steerSensitivity": {
+      "label": "ステアリング感度",
+      "hint": "低いほどキーを軽く押したときの切れ込みが穏やかになります"
+    },
+    "halfThrottle": {
+      "label": "ハーフスロットル"
+    },
+    "halfBrake": {
+      "label": "ハーフブレーキ"
+    },
+    "rumble": {
+      "label": "振動"
+    },
+    "steeringRate": {
+      "label": "ステアリング速度"
+    },
+    "deadzone": {
+      "label": "内側デッドゾーン"
+    },
+    "outerDeadzone": {
+      "label": "外側デッドゾーン"
+    },
+    "linearity": {
+      "label": "スティックリニアリティ",
+      "hint": "1より大きいと中央付近が穏やかになります"
+    },
+    "throttleGamma": {
+      "label": "スロットルカーブ",
+      "hint": "1より大きいと踏み始めが穏やかになります"
+    },
+    "brakeCurve": {
+      "label": "ブレーキカーブ",
+      "hintCar": "このマシンのブレーキに合わせたカーブ",
+      "hintStandard": "全マシン共通の標準カーブ",
+      "options": {
+        "car": "マシン",
+        "custom": "カスタム"
+      }
+    },
+    "brakeGamma": {
+      "label": "ブレーキカーブ",
+      "hint": "1より大きいと軽い制動が穏やかになります"
+    },
+    "stickPedalDeadzone": {
+      "label": "ペダルスティックデッドゾーン",
+      "off": "スティックペダルが必要です"
+    },
+    "triggerRumble": {
+      "label": "トリガー振動",
+      "hint": "スリップ、ABS、ホイールスピンをトリガー振動で伝えます"
+    },
+    "triggerSlipAlwaysOn": {
+      "label": "ABS・TCオン時もトリガースリップ振動",
+      "off": "トリガー振動が必要です"
+    },
+    "freeLook": {
+      "label": "右スティックで周囲を見る",
+      "hint": "車内視点で頭を動かします。スティックを離すと正面に戻ります",
+      "offStickPedals": "右スティックはペダルに割り当てられています",
+      "offSteerStick": "右スティックはステアリングに割り当てられています"
+    },
+    "freeLookRange": {
+      "label": "視点移動範囲",
+      "off": "右スティックで周囲を見るを有効にしてください"
+    },
+    "freeLookInvertY": {
+      "label": "上下視点を反転"
+    },
+    "steerStick": {
+      "label": "ステアリング操作スティック",
+      "hintRight": "右スティックで操舵中は視点移動が無効になります",
+      "hintRightPedals": "スティックペダルは左スティックに移動し、右スティックでの視点移動は無効になります",
+      "hintPhoneTilt": "端末の傾き操作が有効なため、両方のスティックをペダルに使えます",
+      "options": {
+        "left": "左スティック",
+        "right": "右スティック"
+      }
+    },
+    "steerDeadzone": {
+      "label": "中央デッドゾーン"
+    },
+    "steerSmoothingS": {
+      "label": "入力フィルター"
+    },
+    "wheelBrakeGamma": {
+      "label": "ブレーキカーブ",
+      "hint": "ロードセルは1.0 ・ ポテンショメータは1.3〜1.6"
+    },
+    "touchMode": {
+      "label": "タッチ操作",
+      "options": {
+        "auto": "自動",
+        "on": "オン",
+        "off": "オフ"
+      }
+    },
+    "touchLayout": {
+      "label": "タッチ方式",
+      "hint": "アナログスライダー、画面上のステアリング、またはデジタルボタン",
+      "off": "タッチ操作はオフです",
+      "options": {
+        "sliders": "スライダー",
+        "wheel": "ステアリング",
+        "buttons": "ボタン"
+      }
+    },
+    "touchPreset": {
+      "label": "操作スタイル",
+      "options": {
+        "tiltAuto": "傾き（自動ペダル）",
+        "tilt": "傾きとペダル",
+        "sliders": "スライダー",
+        "wheel": "ステアリング",
+        "buttons": "ボタン"
+      },
+      "details": {
+        "tiltAuto": "傾けて操舵し、加速とコーナー減速を自動化（ブレーキタップでさらに減速）",
+        "tilt": "傾けて操舵し、画面のブレーキ・スロットルペダルで操作",
+        "sliders": "ドラッグで操舵し、ブレーキ・スロットルペダルで操作",
+        "wheel": "画面上のステアリングとブレーキ・スロットルペダル",
+        "buttons": "ステアリング補助付きの操舵・ブレーキ・スロットルボタン"
+      }
+    },
+    "touchAutoThrottle": {
+      "label": "オートアクセル",
+      "hint": "自動で加速します。ブレーキを踏むとアクセルが戻ります"
+    },
+    "touchAutoBrake": {
+      "label": "オートブレーキ",
+      "hint": "コーナーで自動減速します。低は軽め・遅め、高はフルブレーキをかけます。",
+      "options": {
+        "off": "オフ",
+        "low": "低",
+        "high": "高"
+      }
+    },
+    "tiltSteer": {
+      "label": "傾けてステアリング"
+    },
+    "tiltRangeDeg": {
+      "label": "傾き範囲",
+      "hint": "フルロックまでに左右へ傾ける角度",
+      "off": "傾けてステアリングが必要です"
+    },
+    "tiltLinearity": {
+      "label": "傾きカーブ",
+      "hint": "高いほど傾き範囲でのフルロックを保ったまま中央付近を細かく操作できます"
+    },
+    "tiltDeadZoneDeg": {
+      "label": "傾きデッドゾーン",
+      "hint": "操舵が反応し始める最小の傾き。小さな傾きが反応しない場合は下げてください。"
+    },
+    "tiltInvert": {
+      "label": "傾きを反転",
+      "hint": "左右を入れ替えます"
+    },
+    "phoneTilt": {
+      "label": "スマホの傾きでステアリング",
+      "hint": "装着型コントローラー（Razer Kishi、Backboneなど）向け: ペダルとボタンはコントローラーを使い、傾きで操舵します。左スティック操舵は無効になります。"
+    },
+    "touchSteerSensitivity": {
+      "label": "ステアリング感度",
+      "hint": "高いほどスライダーやステアリングの少ない動きでフルロックに到達します",
+      "offTilt": "調整するには傾けてステアリングをオフにしてください",
+      "offButtons": "スライダーまたはステアリング方式で有効"
+    },
+    "touchSize": {
+      "label": "サイズ",
+      "hint": "ペダル、ステアリング、走行ボタンをまとめて拡大・縮小します"
+    },
+    "touchInset": {
+      "label": "画面端からの距離",
+      "hint": "操作ボタンを画面端から内側へ移動します"
+    },
+    "touchLift": {
+      "label": "高さ",
+      "hint": "操作ボタンを画面の上方向へ移動します"
+    },
+    "touchOpacity": {
+      "label": "不透明度",
+      "hint": "操作性を変えずにコントロールを半透明にできます。"
+    },
+    "ffbEnabled": {
+      "label": "フォースフィードバック"
+    },
+    "ffbGain": {
+      "label": "強さ",
+      "hintPerCar": "下の車両別強さ（{gain}）が優先されます",
+      "hintOwn": "{car}の車両別強さを編集中（フォースメーターから設定）。全体の強さは{global}です。"
+    },
+    "ffbDamping": {
+      "label": "ダンピング"
+    },
+    "ffbKerb": {
+      "label": "縁石の振動"
+    },
+    "ffbAbs": {
+      "label": "ABS振動"
+    },
+    "ffbSlip": {
+      "label": "スリップ振動",
+      "hint": "ブラウザ接続のみ"
+    },
+    "ffbShift": {
+      "label": "シフト警告",
+      "hint": "ブラウザ接続のみ"
+    },
+    "ffbCurve": {
+      "label": "フォースカーブ",
+      "hint": "+は軽い力を強めて中央付近の手応えを増し、−は軽い力を抑えてピーク時の余裕を確保します"
+    },
+    "ffbMinForce": {
+      "label": "最小フォース",
+      "hint": "中央のデッドゾーンを解消します",
+      "hintPerCar": "車両別の最小フォースが優先されます",
+      "hintOwn": "{car}の車両別最小フォースを編集中。全体の最小フォースは{global}です。"
+    },
+    "ffbFilterS": {
+      "label": "スムージング"
+    },
+    "ffbDownforceComp": {
+      "label": "ダウンフォース補正",
+      "hint": "高速域の空力によるクリッピングを抑えます"
+    },
+    "ffbFriction": {
+      "label": "フリクション",
+      "hint": "ステアリング機器側の効果"
+    },
+    "ffbInertia": {
+      "label": "イナーシャ",
+      "hint": "ステアリング機器側の効果"
+    },
+    "ffbCollisionGuard": {
+      "label": "衝突保護",
+      "hint": "衝撃時のスパイク力を制限します"
+    },
+    "revLeds": {
+      "label": "RPMライト"
+    },
+    "quality": {
+      "label": "品質",
+      "options": {
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "ultra": "ウルトラ（ベータ）"
+      },
+      "details": {
+        "low": "影・ブルームなし、低解像度",
+        "medium": "影あり、ブルームなし",
+        "mediumTouch": "影あり、ブルーム・MSAAなし",
+        "high": "全エフェクト",
+        "highTouch": "MSAAを除く全エフェクト",
+        "ultra": "WebGPUによる全エフェクト"
+      },
+      "weakHigh": "このGPUでは「高」が重くなる可能性があります。「低」を推奨します。",
+      "weakUltra": "このGPUでは「ウルトラ」が重くなる可能性があります。「低」を推奨します。",
+      "softwareSlow": "ハードウェアアクセラレーションがオフのため、動作が遅くなります。「低」を推奨します。"
+    },
+    "sharpLow": {
+      "label": "シャープ低",
+      "hint": "「低」プリセットを「中」の解像度で描画します",
+      "hintAuto": "「低」プリセットを「中」の解像度で描画します。自動品質によりオフになることがあります",
+      "off": "品質を「低」に設定する必要があります"
+    },
+    "upscale": {
+      "label": "アップスケーリング",
+      "hint": "低解像度で描画し、複数フレームからディテールを再構成します",
+      "options": {
+        "native": "ネイティブ",
+        "quality": "品質",
+        "balanced": "バランス",
+        "performance": "パフォーマンス"
+      }
+    },
+    "renderScale": {
+      "label": "描画解像度"
+    },
+    "sharpen": {
+      "label": "シャープネス",
+      "hint": "スケーリング後に輪郭や路面の質感をくっきりさせます"
+    },
+    "fpsCap": {
+      "label": "フレームレート",
+      "hint": "「無制限」はディスプレイのリフレッシュレートに合わせます。上限を下げると発熱を抑え、フレームペースが安定します。",
+      "options": {
+        "full": "無制限",
+        "fps": "{fps} fps"
+      }
+    },
+    "autoQuality": {
+      "label": "自動品質",
+      "hint": "フレーム低下時にグラフィック設定を段階的に下げます。選択したプリセットを超えることはありません",
+      "hintLowered": "自動軽減中: {what}"
+    },
+    "autoQualityMinScale": {
+      "label": "最低解像度",
+      "hint": "自動品質で描画解像度をこれ以下に下げません",
+      "hintLow": "解像度は固定されます。「低」にはこれ以上削るエフェクトがありません",
+      "hintEffects": "解像度は固定され、エフェクトのみ段階的に下げます",
+      "off": "自動品質が必要です"
+    },
+    "driverBody": {
+      "label": "ドライバーの体",
+      "hint": "車内視点のみに適用されます。外部視点、リプレイ、トラックサイドTVでは常に表示されます。"
+    },
+    "carMirrors": {
+      "label": "マシンミラー（3D）",
+      "hint": "マシン本体に付いているサイドミラーやルームミラー、後方確認スクリーンです。オフにすると鏡面が暗くなり描画パスを節約できます（特にスマートフォンで効果的です）。画面上部の後方ミラーは別設定です: HUD > 計器類の「バーチャルミラー（HUD）」。"
+    },
+    "hudScale": {
+      "label": "サイズ"
+    },
+    "deltaBar": {
+      "label": "デルタバー"
+    },
+    "lapSummary": {
+      "label": "ラップサマリー"
+    },
+    "virtualMirror": {
+      "label": "バーチャルミラー（HUD）",
+      "hint": "画面上部に表示する後方確認ミラーです。自動では、他の車両がコース上にいるとき（レースやオンラインルーム）、マシンミラーが見えない視点、およびレース中のチェイス視点で表示します。マシン本体のミラーは別設定です: 表示 > グラフィックの「マシンミラー（3D）」。",
+      "options": {
+        "auto": "自動",
+        "always": "常に表示",
+        "off": "オフ"
+      }
+    },
+    "radar": {
+      "label": "近接レーダー"
+    },
+    "showPlayerNames": {
+      "label": "プレイヤー名表示"
+    },
+    "preRaceShow": {
+      "label": "キャリアのレース前演出",
+      "hint": "各キャリアラウンド前にサーキット、天候、タイヤ、グリッドを紹介するイントロを表示します。Spaceでスキップ、Enterで開始します。"
+    },
+    "fullPodium": {
+      "label": "全画面表彰台",
+      "hint": "AIレース終了後に表彰台の上位3名、トップ10、ファステストラップを表示します。任意のキーで閉じます。"
+    },
+    "raceEventCards": {
+      "label": "レースイベントカード",
+      "hint": "AIレース中に優勝、首位交代、ファステストラップ、ピットストップ、リタイアのドライバーカードとバトル予測バナーを表示します。"
+    },
+    "noticeSize": {
+      "label": "レース通知",
+      "hint": "コンパクトではトラックリミット、フラッグ、ペナルティ通知を詳細行なしの細い1行で表示します。",
+      "options": {
+        "full": "フル",
+        "compact": "コンパクト"
+      }
+    },
+    "raceMessages": {
+      "label": "レースメッセージ",
+      "hint": "「ペナルティのみ」ではイエロー・グリーンフラッグ通知、「コースクリア」、コースアウト通知を非表示にします。ペナルティ、警告、ブルーフラッグ、失格は常に表示されます。",
+      "options": {
+        "all": "すべて",
+        "penalties": "ペナルティのみ"
+      }
+    },
+    "boardWidget": {
+      "label": "リーダーボード",
+      "options": {
+        "lapEnd": "ラップ終了時",
+        "open": "開く",
+        "closed": "閉じる"
+      }
+    },
+    "engineeringTelemetry": {
+      "label": "サスペンション・空力テレメトリー",
+      "hint": "各輪グリップ、バンプストップトラベル、車高、エアロバランス、デフロックのリアルタイム表示"
+    },
+    "inputTrace": {
+      "label": "入力トレース"
+    },
+    "towerGaps": {
+      "label": "タイミングタワーの差",
+      "options": {
+        "interval": "間隔",
+        "leader": "トップ差"
+      }
+    },
+    "mapMode": {
+      "label": "マップ表示",
+      "options": {
+        "full": "コース全体",
+        "local": "拡大"
+      }
+    },
+    "splitGaps": {
+      "label": "セクター差"
+    },
+    "mfdAutoCollapse": {
+      "label": "MFD自動折りたたみ"
+    },
+    "camera": {
+      "label": "デフォルト視点",
+      "hint": "キー: {key}"
+    },
+    "cockpitFovDeg": {
+      "label": "視野角",
+      "hintCarOwn": "各マシンのデフォルトを使用中",
+      "hintCarDefault": "マシン標準: {degrees}°",
+      "valueCar": "{value}°（マシン標準）",
+      "offTrueFov": "スクリーンの「実視野角」で設定されています"
+    },
+    "headMovement": {
+      "label": "頭部の動き",
+      "options": {
+        "natural": "自然",
+        "static": "固定"
+      }
+    },
+    "wheelScreen": {
+      "label": "ステアリング画面",
+      "hint": "LC26およびLC25のステアリングに表示するページ",
+      "options": {
+        "standard": "標準",
+        "blue": "ブルー"
+      },
+      "offCar": "LC26およびLC25専用",
+      "offCopy": "librecorsa.orgおよびアプリ版のみ"
+    },
+    "helmetCam": {
+      "label": "ヘルメットカメラ",
+      "hint": "ブレーキング、コーナリング、凹凸に合わせて視点を動かし、オープンコクピットでは高速走行時に揺れます。画面酔いの原因となる場合があります。",
+      "offLocked": "頭部の動きを「自然」に設定する必要があります"
+    },
+    "helmetCamStrength": {
+      "label": "ヘルメットカメラの強さ",
+      "off": "ヘルメットカメラが必要です"
+    },
+    "language": {
+      "label": "言語",
+      "options": {
+        "auto": "自動"
+      },
+      "details": {
+        "auto": "ブラウザの言語を使用"
+      }
+    },
+    "speedUnit": {
+      "label": "速度"
+    },
+    "temperatureUnit": {
+      "label": "温度"
+    },
+    "pressureUnit": {
+      "label": "タイヤ空気圧"
+    },
+    "uiScale": {
+      "label": "インターフェースサイズ"
+    },
+    "palette": {
+      "label": "色覚多様性パレット",
+      "options": {
+        "standard": "標準",
+        "protan": "1型（赤色覚）",
+        "deutan": "2型（緑色覚）",
+        "tritan": "3型（青色覚）"
+      },
+      "details": {
+        "protan": "1型色覚（赤の感度低下）",
+        "deutan": "2型色覚（緑の感度低下）",
+        "tritan": "3型色覚（青の感度低下）"
+      }
+    },
+    "volume": {
+      "label": "マスター音量"
+    },
+    "kerbs": {
+      "label": "縁石"
+    },
+    "muted": {
+      "label": "ミュート",
+      "hint": "キー: {key}"
+    },
+    "drsBeep": {
+      "label": "DRSビープ音"
+    },
+    "drsCloseBeep": {
+      "label": "DRSクローズ合図"
+    },
+    "shiftBeep": {
+      "label": "シフトビープ音"
+    },
+    "spotter": {
+      "label": "スポッター",
+      "hint": "周囲の車両を音声で知らせます（car left、car right、three wide、clear）",
+      "off": "スポッターはオフです"
+    },
+    "spotterVolume": {
+      "label": "スポッター音量"
+    },
+    "spotterVoice": {
+      "label": "スポッターの声"
+    },
+    "spotterRadio": {
+      "label": "無線音",
+      "hint": "各コールの前にクリック音を入れ、チーム無線風の音質にします"
+    },
+    "musicOn": {
+      "label": "音楽"
+    },
+    "menuMusic": {
+      "label": "メニュー音楽"
+    },
+    "raceMusicOn": {
+      "label": "走行中の音楽"
+    },
+    "raceMusic": {
+      "label": "レース音楽",
+      "hint": "曲送り: {key}",
+      "off": "走行中の音楽はオフです"
+    },
+    "replayMusic": {
+      "label": "リザルト・リプレイ音楽"
+    },
+    "uiSound": {
+      "label": "インターフェース音",
+      "hint": "メニュー操作時に控えめな効果音を鳴らします。走行中は鳴りません。",
+      "off": "インターフェース音はオフです"
+    },
+    "uiSoundSet": {
+      "label": "サウンドセット",
+      "options": {
+        "felt": "フェルトピアノ",
+        "desk": "デスク",
+        "marimba": "マリンバ",
+        "synth": "シンセ"
+      },
+      "details": {
+        "felt": "本物のアップライトピアノの柔らかな音色",
+        "desk": "タップ・クリック・スイッチ音（音階なし）",
+        "marimba": "本物のマリンバを柔らかなマレットで演奏した音",
+        "synth": "ゲーム内で生成する柔らかなガラスベルの音色"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "インターフェース音量"
+    },
+    "autoUpload": {
+      "label": "ベストラップを自動アップロード"
+    },
+    "anonymousUsage": {
+      "label": "匿名の利用統計を共有",
+      "hint": "サーキット・車種・走行時間・開いているタブ数の集計値を送信します。名前、アカウント、IDは送信しません。"
+    },
+    "telemetryOut": {
+      "label": "UDPテレメトリー",
+      "hint": "ダッシュボードやバスシェーカー向けにローカルブリッジへライブテレメトリーを送信します"
+    },
+    "practiceDamage": {
+      "label": "プラクティスダメージ",
+      "hints": {
+        "off": "プラクティスとタイムトライアルではダメージなし",
+        "reduced": "ダメージ半減。大破すると修復されてフライングラップから復帰します",
+        "full": "レースと同等のダメージ。大破すると修復されてフライングラップから復帰します"
+      }
+    },
+    "screensMode": {
+      "label": "スクリーン数",
+      "hint": "3台のモニターに別々の視点を描画し、メニューとHUDを中央画面に表示します。NVIDIA SurroundまたはAMD Eyefinityで3画面に拡張してください。",
+      "options": {
+        "single": "1画面",
+        "triple": "3画面"
+      }
+    },
+    "screenSize": {
+      "label": "画面サイズ",
+      "hint": "1枚あたりの対角サイズ（公称サイズ）",
+      "value": "{value} インチ"
+    },
+    "screenDistance": {
+      "label": "画面までの距離",
+      "hint": "目から中央画面までの直線距離"
+    },
+    "screenBezel": {
+      "label": "ベゼル幅",
+      "hint": "片側のベゼル幅。SurroundやEyefinityで補正済みの場合は0、ベゼルレスキット使用時は負の値を設定してください。"
+    },
+    "sideAngle": {
+      "label": "サイド画面の角度",
+      "hint": "中央画面に対する左右画面の角度。{degrees}°で各画面の中央が正面を向きます。",
+      "valueFacing": "{value}°（正面）"
+    },
+    "eyeHeight": {
+      "label": "目の高さ",
+      "hint": "画面中央に対する目の高さ（上が+、下が−）"
+    },
+    "trueFov": {
+      "label": "実視野角",
+      "hint": "画面サイズと配置に合わせた正確な視野角で車内視点を描画します。オフ時はカメラの「視野角」を使用します。"
+    },
+    "sideScale": {
+      "label": "サイド画面解像度",
+      "hint": "周辺視野のサイド画面解像度を下げてフレームレートを改善します"
+    },
+    "screens": {
+      "tripleOnly": "3画面時のみ有効"
+    },
+    "speedFov": {
+      "label": "速度に応じた視野角",
+      "hint": "速度に応じて視野角を広げ、最高速では最大{degrees}°加算します。"
+    },
+    "speedVignette": {
+      "label": "スピードビネット",
+      "hint": "高速走行時に画面の四隅を暗くします。"
+    },
+    "radialBlur": {
+      "label": "放射状ブラー",
+      "hint": "高速走行時に画面周辺へ放射状のブラーを加えます。"
+    },
+    "cameraShake": {
+      "label": "カメラ揺れ",
+      "hint": "車体の動きに加え、速度・縁石・凹凸による揺れを加えます。"
+    },
+    "cameraFeelOutside": {
+      "label": "チェイスカメラにも適用",
+      "hint": "車内視点だけでなくチェイスカメラにもこれらの効果を適用します。"
+    },
+    "roadDetailBlur": {
+      "label": "路面ディテールブラー",
+      "hint": "高速時に細かい路面テクスチャにモーションブラーをかけ、ちらつきや逆行する見え方を防ぎます。"
+    },
+    "displayTimePose": {
+      "label": "表示タイミング予測",
+      "hint": "画面表示時点の車両位置を予測して体感遅延を減らします。見た目のみで物理やラップタイムには影響しません。"
+    },
+    "lowLatencyCanvas": {
+      "label": "低遅延ディスプレイ",
+      "hint": "Chromeでフレームを早く表示して遅延を減らします（ティアリングが発生する場合があります）。次回のサーキット読み込み時に適用されます。",
+      "offUltra": "ウルトラでは利用できません"
+    },
+    "maxVisibleCars": {
+      "label": "最大表示台数",
+      "hint": "描画する車両数を制限し、近くの車両を優先表示します（他の車両もレースは続行します）。台数の多いグリッドで低スペック端末の負荷を軽減できます。",
+      "options": {
+        "autoAll": "自動（全車）",
+        "autoCount": "自動（{count}台）",
+        "all": "全車",
+        "count": "{count}台"
+      }
+    },
+    "gamepadEvents": {
+      "label": "コントローラー入力イベント",
+      "hint": "対応時はChromeの新しいコントローラーイベントAPIを使用し、入力遅延を低減できる場合があります。"
+    },
+    "showFps": {
+      "label": "フレームレート表示",
+      "hint": "走行中に画面右上にFPSを表示します"
+    },
+    "gtLike": {
+      "order": {
+        "label": "走行順リスト",
+        "hint": "自分の順位と周囲の車両、ギャップ、ギャップバー、推移矢印、オンライン接続品質を表示します。"
+      },
+      "timer": {
+        "label": "ラップタイマー"
+      },
+      "chimes": {
+        "label": "最速セクター通知音",
+        "hint": "自己ベストのセクター・ラップでチャイムを、セッションベストではより明るい音を鳴らします。"
+      },
+      "map": {
+        "label": "サーキットマップ"
+      },
+      "lapList": {
+        "label": "ラップ一覧"
+      },
+      "cluster": {
+        "label": "速度と回転数"
+      },
+      "revCounter": {
+        "label": "タコメーター",
+        "hint": "自動では市販車・クラシックカーにアナログ針、レースカーにデジタルバーを使用します。",
+        "options": {
+          "auto": "自動",
+          "digital": "デジタル",
+          "analog": "アナログ"
+        }
+      },
+      "pedals": {
+        "label": "ペダルバー"
+      },
+      "tyres": {
+        "label": "タイヤ",
+        "hint": "各タイヤの内・中・外の温度と摩耗状態を表示します。"
+      },
+      "tyrePressure": {
+        "label": "タイヤ空気圧"
+      },
+      "damage": {
+        "label": "ダメージ",
+        "options": {
+          "auto": "損傷時のみ",
+          "always": "常に表示",
+          "off": "オフ"
+        }
+      },
+      "aids": {
+        "label": "アシストランプ",
+        "hint": "ABS、TC、ステアリング補助、ピットリミッター、ライト、警告の状態（オフで暗く、有効で点灯、作動中で明るく表示）。"
+      },
+      "blindSpot": {
+        "label": "ブラインドスポット警告アーク",
+        "hint": "横を走る車両の重なり具合を画面左右端のアークで表示します。オフ時は代わりに近接レーダーを表示します。"
+      },
+      "mfdRadar": {
+        "label": "MFDのレーダーページ"
+      },
+      "overtake": {
+        "label": "オーバーテイクカード",
+        "hint": "レースでオーバーテイクすると、抜いた車両・車種・ドライバーを短く表示します。"
+      },
+      "startCamera": {
+        "label": "スタートカメラ",
+        "hint": "オフラインのスタンディングスタート前にグリッド上で自車の周囲を旋回し、スタートシグナル前に走行視点へ戻ります。"
+      },
+      "countdown": {
+        "label": "スタートカウントダウン"
+      },
+      "countdownBeeps": {
+        "label": "カウントダウン音"
+      },
+      "pitPanel": {
+        "label": "ピットレーンパネル",
+        "hint": "ピットレーン内でリミッター状態、制限速度との差、ボックスまでの距離、予定ストップを表示します。"
+      },
+      "session": {
+        "label": "セッション情報",
+        "hint": "セッション時計、時間帯、天候を表示します。"
+      },
+      "brakeCue": {
+        "label": "ブレーキ合図",
+        "hint": "各ブレーキングポイントの手前で「ブレーキ」を点滅表示します。"
+      }
+    },
+    "gtSim": {
+      "timing": {
+        "label": "タイミングプレート",
+        "hint": "順位、現在ラップとデルタ、ベスト・前ラップ・予測ラップタイムを表示します。"
+      },
+      "session": {
+        "label": "セッションバー",
+        "hint": "残り周回または時間、セッション種別、時間帯を表示します。"
+      },
+      "banner": {
+        "label": "レースメッセージ",
+        "hint": "セッションバーの下にフラッグ、ペナルティ、トラックリミット、ピット指示を表示します。オフ時は標準の通知とピット表示を使用します。"
+      },
+      "relative": {
+        "label": "相対位置リスト",
+        "hint": "レースのみ。"
+      },
+      "list": {
+        "label": "リスト表示",
+        "hint": "相対位置はコース上の周囲車両、順位表はトップと自分の周囲の順位を表示します。",
+        "keyHint": "走行中に{key}キーで切り替えます。",
+        "options": {
+          "relative": "相対位置",
+          "standings": "順位表"
+        }
+      },
+      "radar": {
+        "label": "レーダー",
+        "hint": "近接レーダーも有効にする必要があります。"
+      },
+      "radarSize": {
+        "label": "レーダーサイズ",
+        "hint": "HUDサイズにも連動します。小画面では他パネルとの重なりを防ぐため上限が設けられます。",
+        "options": {
+          "small": "小",
+          "medium": "中",
+          "large": "大"
+        }
+      },
+      "cluster": {
+        "label": "計器クラスター",
+        "hint": "ギア、回転数、速度、燃料、ペダル、走行アシスト、バッテリーを表示します。"
+      },
+      "tyres": {
+        "label": "タイヤ",
+        "hint": "トレッド温度、ブレーキ、空気圧、摩耗を表示します。"
+      },
+      "damage": {
+        "label": "ダメージ",
+        "hint": "損傷時のみ表示します。"
+      },
+      "pit": {
+        "label": "ピットレーンパネル",
+        "hint": "ピットレーン内のみ表示します。"
+      }
+    },
+    "tinyPedal": {
+      "list": {
+        "label": "レースリスト",
+        "hint": "コース上の周囲車両（相対位置）、レース順位（順位表）、両方、または非表示を選びます。",
+        "options": {
+          "relative": "相対位置",
+          "standings": "順位表",
+          "both": "両方",
+          "off": "オフ"
+        }
+      },
+      "radarSize": {
+        "label": "レーダーサイズ",
+        "hint": "画面中央に表示するTinyPedalの同心円近接レーダーの直径。",
+        "options": {
+          "small": "小",
+          "medium": "中",
+          "large": "大"
+        }
+      },
+      "session": {
+        "label": "セッションバー",
+        "hint": "セッションモード、時計、周回数、順位、トラックリミット警告回数を表示します。"
+      },
+      "timing": {
+        "label": "プラクティスタイミング・セクター",
+        "hint": "セッション・ベスト・前ラップ・現在ラップのタイム、セクタータイム、ラップ履歴を表示します。"
+      },
+      "deltabest": {
+        "label": "デルタベストバー",
+        "hint": "リアルタイムデルタバーと予測ラップタイムを表示します。"
+      },
+      "flag": {
+        "label": "フラッグバー",
+        "hint": "ピットリミッター、フラッグ、VSC、燃料低下、フィニッシュ警告を表示します。"
+      },
+      "gear": {
+        "label": "ギア・速度・RPMバー",
+        "hint": "ギア、速度、シフト警告、RPM、バッテリーバーを表示します。"
+      },
+      "rpmLed": {
+        "label": "RPMシフトLED",
+        "hint": "ギア・ペダルの上部に表示するシフトライトバー。"
+      },
+      "trailing": {
+        "label": "テレメトリー波形グラフ",
+        "hint": "ペダル、FFB、ロック、スリップの直近5秒間の波形を表示します。"
+      },
+      "pedal": {
+        "label": "ペダル・FFBバー",
+        "hint": "FFB、クラッチ、ブレーキ、スロットルの生入力とフィルター後のバー。"
+      },
+      "steeringWheel": {
+        "label": "ステアリング",
+        "hint": "ペダル横に回転するステアリングを表示します。"
+      },
+      "onboard": {
+        "label": "車載エレクトロニクス",
+        "hint": "TC、ABS、ブレーキバイアス、マイグレーション、エンジンマップ、ERS、アクティブエアロ。"
+      },
+      "fuel": {
+        "label": "燃料計算機",
+        "hint": "残燃料、1周あたりの消費量、予測走行周回数、ピット余裕を表示します。"
+      },
+      "tyreTemp": {
+        "label": "タイヤ温度（I/M/O）",
+        "hint": "コンパウンドと各タイヤの内・中・外温度を表示します。"
+      },
+      "tyreWear": {
+        "label": "タイヤ摩耗",
+        "hint": "各タイヤのトレッド残量を表示します。"
+      },
+      "brakeTemp": {
+        "label": "ブレーキ温度",
+        "hint": "各輪のブレーキディスク温度を表示します。"
+      },
+      "trackMap": {
+        "label": "トラックマップ",
+        "hint": "スタートライン、自車、トップ、周回遅れ車両を表示するサーキットマップ。"
+      },
+      "weather": {
+        "label": "天候ストリップ",
+        "hint": "気温・路面温度、雨量、濡れ具合、時刻、ヘッドライトを表示します。"
+      },
+      "radar": {
+        "label": "近接レーダー",
+        "hint": "周囲の車両と並走警告を表示します。"
+      },
+      "damage": {
+        "label": "車両ダメージ図",
+        "hint": "ボディ・サスペンション損傷とパンク状態（損傷時のみ表示）。"
+      },
+      "frictionCircle": {
+        "label": "フリクションサークル・Gフォース",
+        "hint": "ピークグリップとリアルタイムの横・前後Gのプロット。"
+      },
+      "tyrePressure": {
+        "label": "タイヤ空気圧",
+        "hint": "リアルタイム空気圧と目標値からの差を表示します。"
+      },
+      "brakePressure": {
+        "label": "ブレーキ圧",
+        "hint": "ABS作動時のリリースを含む各輪のブレーキ圧。"
+      },
+      "electricMotor": {
+        "label": "電動モーター・バッテリー",
+        "hint": "バッテリー残量、モーターデプロイ・回生、総出力、ERSモード。"
+      },
+      "steeringMeter": {
+        "label": "舵角メーター",
+        "hint": "前輪の舵角（度）を含むステアリングバー。"
+      },
+      "wheelTelemetry": {
+        "label": "輪荷重・スリップ",
+        "hint": "各輪の垂直荷重配分とスリップ角。"
+      },
+      "suspension": {
+        "label": "車高・レーキ角",
+        "hint": "ミリメートル単位の車高と空力レーキ角。"
+      },
+      "pitEstimate": {
+        "label": "ピットストップ予測",
+        "hint": "ピットイン指示、予測ストップ時間、次のタイヤコンパウンド。"
+      },
+      "navigation": {
+        "label": "コーナーナビゲーション",
+        "hint": "現在のセクター、コーナー番号と名称、路面勾配。"
+      }
+    }
+  },
+  "driving": {
+    "drivingAids": "走行アシスト",
+    "lineOptions": "レーシングライン設定",
+    "lineOptionsHide": "レーシングライン設定を閉じる",
+    "pedalHelp": "ペダル補助",
+    "onTrack": "コース上",
+    "keyboardSteering": "キーボードステアリング",
+    "controllerSteering": "コントローラーステアリング"
+  },
+  "controls": {
+    "activeDevice": "使用中のデバイス",
+    "quickSetup": "クイックセットアップ",
+    "runSetupWizard": "セットアップウィザードを実行",
+    "runSetup": "セットアップを実行",
+    "touch": "タッチ",
+    "tilt": {
+      "title": "傾きステアリング",
+      "resetWhat": "傾きステアリング",
+      "meter": "操舵",
+      "straight": "直進基準位置",
+      "hintAuto": "運転姿勢で端末を持ち、「センター補正」をタップしてください。未設定の場合は走行開始時の角度が直進になります。",
+      "hintSaved": "この端末に保存済みです。更新するには運転姿勢で持ち、「センター補正」をタップしてください。",
+      "recentre": "センター補正",
+      "allowMotion": "「センター補正」をタップしてモーションを許可してください",
+      "blocked": "モーションへのアクセスがブロックされています。ブラウザ設定でこのサイトを許可してください。",
+      "noSensor": "傾きセンサーがありません"
+    },
+    "touchPlacement": {
+      "title": "サイズと位置",
+      "resetWhat": "タッチ操作のサイズと位置",
+      "preview": "タッチ操作プレビュー",
+      "fits": "この画面での最大サイズ: {size}",
+      "placed": "レイアウトエディターで配置した操作は固定され、残りは「サイズ」「画面端からの距離」「高さ」で調整されます。",
+      "edit": "移動とサイズ変更",
+      "editHint": "実際の画面上でペダル、ステアリング、走行ボタンをドラッグして配置できます。",
+      "editButton": "レイアウトを編集"
+    },
+    "drivingHelp": {
+      "title": "走行ヘルプ",
+      "resetWhat": "走行ヘルプ"
+    }
+  },
+  "display": {
+    "layout": {
+      "title": "レイアウト",
+      "resetWhat": "HUDレイアウト"
+    },
+    "placement": {
+      "title": "サイズと位置",
+      "resetWhat": "HUDサイズとこのレイアウトのパネル位置",
+      "edit": "パネル位置",
+      "editHint": "実際のHUD上でこのレイアウトのパネルを移動・サイズ変更します。",
+      "editButton": "レイアウトを編集"
+    },
+    "graphics": {
+      "title": "グラフィック",
+      "vr": "VR",
+      "vrOff": "WebXR対応ヘッドセットが必要です",
+      "experimental": "実験的",
+      "inVr": "VR表示中",
+      "enterVr": "VRに入る",
+      "vrUltra": "VRは品質「高」以下が必要です（ウルトラ不可）",
+      "ultraWaiting": "ウルトラへの切り替え待機中",
+      "ultraWaitingHint": "標準レンダラーを使用中です。「今すぐ切り替え」を選ぶとウルトラでこの走行を再開します。",
+      "ultraWaitingLater": "標準レンダラーを使用中です。ウルトラは降車後に有効になります。",
+      "ultraLeaving": "引き続きウルトラを使用中",
+      "ultraLeavingHint": "「今すぐ切り替え」を選ぶと標準レンダラーでこの走行を再開します。",
+      "ultraLeavingLater": "新しいプリセットは降車後に有効になります。",
+      "switchNow": "今すぐ切り替え",
+      "ultraOnWebGL": "ウルトラを「高」として動作中",
+      "ultraOnWebGLHint": "このブラウザで最近WebGPUが失敗したため、標準レンダラーが有効です。",
+      "tryAgain": "再試行"
+    },
+    "hud": {
+      "title": "HUDの表示項目",
+      "gtLikeTitle": "GT-Likeレイアウト",
+      "gtLikeDescription": "GT-Likeレイアウトでコース上に表示する項目を選択します。"
+    },
+    "camera": {
+      "title": "カメラ",
+      "freeCamera": "フリーカメラ",
+      "freeCameraHint": "ドラッグで視点回転 · WASDで移動 · Q/Eで昇降 · スクロールで速度 · Rでリセット",
+      "freeCameraUnbound": "未割り当て",
+      "tvCamera": "トラックサイドTV",
+      "tvCameraUnbound": "未割り当て",
+      "adjustSeat": "シート位置調整",
+      "adjustSeatHint": "コース上で{key}または{button}を長押し",
+      "adjustSeatOff": "走行中に利用可能（{key}または{button}を長押し）",
+      "adjust": "調整",
+      "resetSeats": "シート位置をリセット",
+      "resetSeatsOff": "すでに初期値です",
+      "resetSeatsButton": "リセット",
+      "resetSeatsTitle": "シート位置をリセットしますか？",
+      "resetSeatsConfirm": "すべてリセット",
+      "resetSeatsBody": "全マシンのコクピット・ダッシュのシート位置を初期値に戻します。",
+      "speedTitle": "高速時演出",
+      "speedDescription": "車内視点用のカメラ効果です。0、VR、3画面では無効になります。",
+      "speedOffTriple": "3画面ではオフ"
+    },
+    "interface": {
+      "language": "言語",
+      "units": "単位",
+      "sizeColour": "サイズと色"
+    },
+    "screens": {
+      "title": "スクリーン",
+      "viewTitle": "視点",
+      "diagramTitle": "上面図",
+      "diagramLabel": "各画面と表示範囲の上面図",
+      "picture": "1画面: {width} × {height} cm",
+      "trueFov": "実視野角: {degrees}°",
+      "total": "3画面合計: {degrees}°",
+      "useFov": "{degrees}°を使用",
+      "useFovHint": "画面サイズと視聴距離に合わせて視野角を設定します",
+      "fovNow": "現在の視野角: {degrees}°",
+      "notWide": "このウィンドウは3画面用の横幅が足りません。NVIDIA SurroundまたはAMD Eyefinityで3画面に拡張してから全画面表示にしてください。",
+      "looksTriple": "このウィンドウは3画面分に広がっているようです。「3画面」を選ぶと各画面に個別の視点を描画します。"
+    },
+    "gtSim": {
+      "title": "ACC-Likeの項目"
+    },
+    "tinyPedal": {
+      "title": "TinyPedalウィジェット",
+      "description": "各基本TinyPedalバーの表示切替や、レースリスト・レーダーの表示方法を選択します。",
+      "extraTitle": "TinyPedal · テレメトリー・シャシー",
+      "extraDescription": "Gフォース、タイヤ空気圧、輪荷重、サスペンション、ハイブリッド出力、ピットストップの任意ウィジェットです。"
+    }
+  },
+  "audio": {
+    "sound": "サウンド",
+    "interfaceSound": "インターフェース音",
+    "music": "音楽",
+    "musicSource": "すべての音楽はパブリックドメインのクラシック録音（CC0または米国政府著作物）で、配信や動画でも安全に利用できますが、自動著作権フィルターにより別の録音と誤認される場合があります。",
+    "menuTracks": "メニュー曲",
+    "raceTracks": "レース曲",
+    "resultsTracks": "リザルト・リプレイ曲",
+    "cockpitCues": "コクピット通知音"
+  },
+  "profile": {
+    "driver": {
+      "title": "ドライバー",
+      "name": "名前",
+      "code": "コード",
+      "colour": "カラー",
+      "colourGroup": "カラー",
+      "otherColour": "その他の色",
+      "colours": {
+        "red": "レッド",
+        "teal": "ティール",
+        "orange": "オレンジ",
+        "blue": "ブルー",
+        "racingGreen": "レーシンググリーン",
+        "navy": "ネイビー",
+        "silver": "シルバー",
+        "lime": "ライム"
+      }
+    },
+    "stats": {
+      "title": "戦績・統計",
+      "note": "全セッションの合計です。あなただけに表示されます。",
+      "timeDriven": "総走行時間",
+      "distance": "総走行距離",
+      "races": "レース数",
+      "wins": "優勝",
+      "podiums": "表彰台",
+      "fastestLaps": "ファステストラップ",
+      "averageFinish": "平均順位",
+      "retirements": "リタイア",
+      "mostDrivenCar": "最多使用マシン",
+      "mostDrivenCircuit": "最多走行サーキット",
+      "none": "なし",
+      "hoursMinutes": "{hours}時間{minutes}分",
+      "minutes": "{minutes}分",
+      "km": "{km} km"
+    },
+    "data": {
+      "driverKey": "ドライバーキー",
+      "identityKey": "識別キー",
+      "identityKeyHint": "オンラインラップの署名に使用します。別ブラウザで使うにはバックアップしてください。",
+      "save": "保存",
+      "load": "読み込み",
+      "privacy": "プライバシー",
+      "telemetry": "テレメトリー",
+      "udpPort": "UDPポート",
+      "udpPortField": "UDPポート",
+      "portConflict": "ポート{port}は{app}（初期値 {defaultPort}）と競合しています",
+      "portOff": "UDPテレメトリーが必要です",
+      "reset": "リセット",
+      "resetAll": "すべての設定をリセット",
+      "resetAllHint": "操作、アシスト、表示、オーディオを初期値に戻します",
+      "resetAllButton": "リセット",
+      "resetAllTitle": "すべての設定をリセットしますか？",
+      "resetAllConfirm": "すべてリセット",
+      "resetAllBody": "すべての設定、割り当て、キャリブレーションを初期値に戻します。プロフィール、セッティング、ラップタイムは残ります。",
+      "clear": "保存データを消去",
+      "clearHint": "ローカル設定、ドライバーキー、ラップ、ゴースト、セッティングを削除します",
+      "clearButton": "消去",
+      "clearTitle": "保存データを消去しますか？",
+      "clearConfirm": "すべて消去",
+      "clearBody": "このブラウザ内のローカル設定、ドライバーキー、ラップ、ゴースト、セッティングを完全に削除して再読み込みします。サインイン中の場合は先にサインアウトしますが、アカウントとクラウドセーブには影響しません。",
+      "steam": "Steam",
+      "steamLibrary": "Steamライブラリ",
+      "steamHint": "カバー、背景、ロゴ、アイコン付きで非SteamゲームとしてLibreCorsaをSteamライブラリに追加します。",
+      "steamAdd": "Steamに追加",
+      "steamInLibrary": "LibreCorsaはすでにSteamライブラリにあります。カバー、背景、ロゴ、アイコンを復元するには「アートワークを更新」を使用してください。",
+      "steamUpdateArt": "アートワークを更新",
+      "steamOtherCopy": "現在のSteam登録先は別のフォルダのLibreCorsaを指しています。「Steamで更新」を選ぶとこの場所に変更し、アートワークも更新します。",
+      "steamUpdateEntry": "Steamで更新",
+      "steamAdded": "追加しました。Steamを開くとライブラリにLibreCorsaが表示されます。",
+      "steamUpdated": "Steamの登録とアートワークを更新しました。",
+      "steamRunning": "先にSteamを完全に終了してから再試行してください（Steam終了時にライブラリファイルが上書きされます）。",
+      "steamFailed": "Steamへの追加に失敗しました: {error}",
+      "steamMoveApp": "先にLibreCorsaをアプリケーションフォルダへ移動してください。移動しないとmacOSが一時的な場所から実行します。",
+      "identityKeyHintApp": "オンラインラップの署名に使用します。librecorsa.orgで走行していた場合は、そちらのデータ画面で「すべて保存」を行い、ここで「読み込み」してください。",
+      "saveAllLabel": "設定と進行状況",
+      "saveAllHint": "設定、セッティング、リバリー、キャリア、レース履歴、ドライバーキーをデスクトップアプリや別ブラウザ用の単一ファイルに書き出します。",
+      "saveAll": "すべて保存",
+      "loadAllTitle": "このセーブデータを読み込みますか？",
+      "loadAllConfirm": "読み込んで再起動",
+      "loadAllBody": "ローカルの設定、セッティング、リバリー、キャリア、レース履歴、ドライバーキーをファイルの内容で置き換え、ゲームを再起動します。既存のラップとゴーストは保持されます。",
+      "dataFolder": "データフォルダ",
+      "dataFolderLabel": "保存場所",
+      "dataFolderHint": "{dir}（{size}）。セーブデータ、設定、ダウンロード済みのサーキット・マシンを保存します。",
+      "dataFolderOpen": "開く",
+      "dataFolderChange": "変更",
+      "dataFolderFixed": "{dir}。起動オプション --data で固定されています。変更するにはLibreCorsaの起動設定を修正してください。",
+      "dataFolderLastError": "前回のフォルダ変更に失敗しました: {error}",
+      "dataFolderFailed": "フォルダを変更できませんでした: {error}",
+      "dataFolderRestarting": "LibreCorsaを終了し、フォルダを更新して再起動します。データ量が多い場合は数分かかることがあります。",
+      "dataFolderProfileHint": "ブラウザのセーブデータは{dir}に別保存されており、データフォルダと一緒に移動しません。",
+      "dataFolderPath": "フォルダ",
+      "dataFolderPathHint": "D:\\Games のような絶対パスを入力してください。その中に LibreCorsa サブフォルダが作成されます。",
+      "dataFolderCheck": "確認",
+      "dataFolderNew": "新しいデータフォルダ",
+      "dataFolderMoveHint": "{size}を新しいフォルダにコピーした後、{dir}から元のファイルを削除します。コンバーターツールは次回の変換時に再ダウンロードされます。",
+      "dataFolderMove": "データを移動",
+      "dataFolderFresh": "ここで新規開始",
+      "dataFolderUseThere": "既存のデータを使用",
+      "dataFolderCancel": "キャンセル",
+      "dataProblemNotAbsolute": "D:\\Games のような絶対パスを入力してください。",
+      "dataProblemSame": "データはすでにこのフォルダにあります。",
+      "dataProblemNested": "現在のデータフォルダ（{dir}）の外にあるフォルダを選択してください。",
+      "dataProblemLauncher": "このフォルダはLibreCorsaまたはシステムで予約されています。別のフォルダを選択してください。",
+      "dataProblemNotFolder": "そのパスにはすでにファイルが存在します。別のフォルダを選択してください。",
+      "dataProblemNotWritable": "そのフォルダに書き込めません。別のフォルダを選ぶか、アクセス権限を確認してください。",
+      "dataProblemHasData": "そのフォルダにはすでにLibreCorsaのデータがあります。既存のデータを使用するか、移動先の空フォルダを選択してください。",
+      "dataProblemNotEmpty": "そのフォルダは空ではありません。データを移動するには新規または空のフォルダが必要ですが、そのまま新規開始することもできます。",
+      "dataProblemNoSpace": "空き容量が足りません（空き: {free}、必要: {need}）。"
+    }
+  },
+  "hudPicker": {
+    "label": "HUDレイアウト",
+    "thirdParty": "サードパーティ製",
+    "thirdPartyNote": "他のオープンソースHUDプロジェクトをもとに再現したものです（各作者に帰属します）。",
+    "touchNote": "スマートフォンでは常にタッチHUDを使用します。",
+    "description": "{detail}（制作: {author}）",
+    "descriptionSite": "{detail}（制作: {author} · {site}）",
+    "sourceLink": "{layout}のソースコード（制作: {author}、新しいタブで開きます）",
+    "siteLink": "{site}（{author}のサイト、新しいタブで開きます）"
+  },
+  "account": {
+    "checking": "アカウントを確認中",
+    "unavailable": "現在アカウントサービスを利用できません。しばらくしてからもう一度お試しください。",
+    "deleted": "アカウントを削除しました。",
+    "deletedLaps": "アカウントとラップを削除しました。",
+    "page": {
+      "intro": "アカウントは任意で、メールアドレスは収集しません。サインインするとドライバー名やセーブデータをデバイス間で同期でき、アカウントデータの確認や削除も行えます。",
+      "privacy": "アカウントに保存される情報については<link>プライバシーページ</link>をご覧ください。"
+    },
+    "signedOut": {
+      "titlePage": "サインイン",
+      "title": "アカウント",
+      "description": "サインインしてドライバー名やセーブデータをデバイス間で同期できます。メールアドレスは収集しません。",
+      "codeLabel": "別のデバイスのコードを使用",
+      "codeHint": "サインイン済みのデバイスで「コードを表示」を選び、ここに入力してください",
+      "enterCode": "コードを入力",
+      "signInWith": "サインイン方法",
+      "oauthHint": "プロバイダーのサインインページを開き、完了後にここへ戻ります",
+      "passkeyHint": "このデバイス、スマートフォン、またはセキュリティキーのパスキーを使用します",
+      "passkey": "パスキー",
+      "createLabel": "パスキーでアカウントを作成",
+      "createHint": "他のサインイン方法は不要です",
+      "create": "作成",
+      "needsBrowserCode": "{providers}でのサインインにはブラウザが必要です。librecorsa.org/accountでサインインし、「コードを表示」を選んでここに入力してください。",
+      "needsBrowser": "{providers}でのサインインにはブラウザが必要です。",
+      "ageNote": "アカウントは13歳以上（またはお住まいの国のデジタル同意最低年齢以上）の方が対象です。"
+    },
+    "signedIn": {
+      "yourAccount": "あなたのアカウント",
+      "signedInWith": "{ways}でサインイン中",
+      "combineLabel": "統合可能なセーブデータ",
+      "combineHint": "このデバイスとアカウントの両方にセーブデータがあります",
+      "choose": "選択",
+      "save": "セーブ",
+      "syncing": "同期中",
+      "synced": "同期済み（{ago}）",
+      "cloudWritten": "クラウドセーブ更新（{ago}）",
+      "notSynced": "未同期",
+      "syncNow": "今すぐ同期",
+      "signOut": "サインアウト",
+      "signOutHint": "ローカルのセーブデータはこのデバイスに残ります。自分のドライバー名でラップを投稿するには再びサインインしてください。",
+      "lastWay": "唯一のサインイン方法は削除できません。代わりにアカウントを削除してください。"
+    },
+    "names": {
+      "title": "ドライバー名",
+      "description": "このアカウントにサインインしたデバイスからこれらの名前でラップを投稿でき、アカウントが存在する限り予約されます。",
+      "lastLap": "最終ラップ: {ago}",
+      "noLaps": "ラップなし",
+      "none": "ドライバー名はまだありません。最初に投稿したラップの名前が自動的に追加されます。",
+      "elsewhere": "{count, plural, other {{names}は別のアカウントに紐付けられています。}}2つのアカウントを統合するには、下のリストからそのアカウントのサインイン方法を追加してください。"
+    },
+    "ways": {
+      "title": "サインイン方法",
+      "description": "各プロバイダーのアカウントIDのみが保存されます（メールアドレス、ユーザー名、プロフィール画像は保存しません）。",
+      "added": "{date}に追加",
+      "addedUsed": "{date}に追加、最終利用: {ago}",
+      "notAdded": "未追加",
+      "remove": "削除",
+      "add": "追加",
+      "passkeyName": "パスキー（{date}に追加）",
+      "used": "最終利用: {ago}",
+      "addPasskey": "パスキーを追加",
+      "addPasskeyHint": "このデバイスの画面ロック、スマートフォン、またはセキュリティキーでサインインします",
+      "combinePasskey": "パスキーアカウントと統合",
+      "combinePasskeyHint": "ドライバー名、デバイス、セーブデータをこのアカウントに統合します",
+      "usePasskey": "パスキーを使用",
+      "desktopOthers": "他のサインイン方法はブラウザでlibrecorsa.org/accountから追加できます。"
+    },
+    "devices": {
+      "title": "デバイス",
+      "description": "このアカウントにサインイン中のブラウザとアプリです。",
+      "thisBrowser": "このブラウザ",
+      "notJoined": "未連携のデバイス",
+      "thisDevice": "このデバイス",
+      "seen": "サインイン: {date}、最終アクセス: {ago}",
+      "signOut": "サインアウト"
+    },
+    "keys": {
+      "title": "ドライバーキー",
+      "description": "各デバイスは固有のドライバーキーでラップに署名します。一覧のどのキーからでもこのアカウントのドライバー名で投稿できます。",
+      "fallback": "ドライバーキー {id}",
+      "added": "{date}に追加",
+      "addedLap": "{date}に追加、最終ラップ: {ago}",
+      "none": "ドライバーキーはまだありません。デバイスをこのアカウントに連携するとキーが追加されます。"
+    },
+    "remove": {
+      "identityTitle": "{provider}でのサインインを削除しますか？",
+      "identityBody": "{provider}でサインインできなくなります。後で再度追加できます。",
+      "passkeyTitle": "このパスキーを削除しますか？",
+      "passkeyBody": "このパスキーではこのアカウントにサインインできなくなります。デバイスやパスワードマネージャーからも削除できます。",
+      "keyTitle": "このドライバーキーを削除しますか？",
+      "keyBody": "{label}からのラップは今後このアカウントのドライバー名では投稿されなくなります。リーダーボード上の既存ラップは残ります。",
+      "confirm": "削除"
+    },
+    "delete": {
+      "title": "アカウント削除",
+      "label": "このアカウントを削除",
+      "hint": "サインイン方法とクラウドセーブを削除します。ラップを残すかどうかも選べます。",
+      "button": "削除",
+      "question": "このアカウントを削除しますか？",
+      "confirm": "アカウント削除",
+      "body": "このアカウント、サインイン方法、クラウドセーブを削除します。このデバイス上のローカルデータは残ります。",
+      "lapsGo": "リーダーボードからドライバー名、ラップ、レース結果、バッジを削除し、その名前を誰でも使用できる状態に戻します。",
+      "lapsStay": "ドライバー名とラップはリーダーボードに残ります。アカウントがない場合、未使用の名前は6か月後に失効します。",
+      "tick": "リーダーボードから自分のラップとレース結果も削除する"
+    },
+    "join": {
+      "notNow": "後で",
+      "join": "連携",
+      "joining": "連携中… このデバイスのセーブデータをアカウントと同期しています。しばらくお待ちください。",
+      "body": "このデバイスのドライバー名とセーブデータをアカウントに追加します。「後で」を選ぶとこのデバイスはサインアウトされます。",
+      "codeBody": "このデバイスのドライバー名とセーブデータをアカウントに追加します。"
+    },
+    "firstSync": {
+      "title": "セーブデータを統合しますか？",
+      "combine": "統合",
+      "useCloud": "クラウドセーブを使用",
+      "keepLocal": "このデバイスのセーブを保持",
+      "notNow": "後で",
+      "intro": "このデバイスとアカウントの両方にセーブデータがあります。",
+      "thisDevice": "このデバイス",
+      "cloud": "クラウドセーブ",
+      "bestLaps": "{count, plural, other {ベストラップ <n>#</n> 件}}",
+      "setups": "{count, plural, other {保存済みセッティング <n>#</n> 件}}",
+      "races": "{count, plural, other {レース <n>#</n> 件}}",
+      "savedAgoOn": "{device}で{ago}に保存",
+      "savedAgo": "{ago}に保存",
+      "savedOn": "{device}で保存",
+      "combineExplain": "<b>統合。</b>両方のデータを保持します。同じ設定を両方で変更していた場合は、新しい変更が優先されます。",
+      "cloudExplain": "<b>クラウドセーブを使用。</b>このデバイスの設定、セッティング、レース履歴をアカウントのデータで置き換えます。",
+      "localExplain": "<b>このデバイスのセーブを保持。</b>アカウントの設定、セッティング、レース履歴をこのデバイスのデータで置き換えます。他のデバイスは次回起動時に同期されます。",
+      "bestLapsKept": "両方のベストラップは常に保持されます。"
+    },
+    "code": {
+      "title": "別のデバイスのコードを使用",
+      "how": "サインイン済みのデバイスで「設定 > プロフィールとデータ > アカウント」を開き、「コードを表示」を選んでください。",
+      "label": "コード",
+      "continue": "続ける",
+      "format": "英数字8文字（例: ABCD-EFGH）"
+    },
+    "showCode": {
+      "label": "別のデバイス用にコードを表示",
+      "hint": "デスクトップアプリなど別のデバイスをこのアカウントにサインインさせます",
+      "hide": "隠す",
+      "new": "新しいコード",
+      "show": "コードを表示",
+      "aria": "コード {code}",
+      "left": "{minutes, plural, =0 {1分以内に期限切れになります。1回のみ使用可能です。} other {#分後に期限切れになります。1回のみ使用可能です。}}",
+      "expired": "このコードは期限切れです。新しく作成するには「新しいコード」を選んでください。",
+      "how": "もう一方のデバイスで「設定 > プロフィールとデータ > アカウント」を開き、「別のデバイスのコードを使用」を選んでこのコードを入力してください。"
+    }
+  }
+}

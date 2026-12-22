@@ -89,7 +89,7 @@
     "bothPhysics": "Bạn đã lái tại {circuit} của <maker>{circuitMaker}</maker> trên chiếc {car}, vật lý của <maker>{carMaker}</maker>.",
     "close": "Đóng",
     "thanks": "Họ tạo ra những nội dung này miễn phí. Nếu bạn thích trải nghiệm vừa rồi, bạn có thể cảm ơn họ trực tiếp.",
-    "own": "LibreCorsa miễn phí và do một người làm. Nếu bạn chơi thường xuyên, một ly cà phê mỗi tháng giúp máy chủ tiếp tục chạy.",
+    "own": "LibreCorsa miễn phí và do một người làm. Nếu bạn chơi thường xuyên, một ly cà phê mỗi tháng giúp máy chủ tiếp tục chạy (tự động gia hạn mỗi tháng trên Buy Me a Coffee cho đến khi bạn hủy).",
     "ownButton": "Ủng hộ LibreCorsa"
   },
   "credits": {
@@ -494,6 +494,15 @@
     "reloadPage": "Tải lại trang",
     "retry": "Thử lại",
     "lower": "Chuyển sang Thấp và tải lại"
+  },
+  "physicsLost": {
+    "failedTitle": "Phần vật lý đã ngừng hoạt động",
+    "failedBody": "Phần điều khiển xe của trò chơi không khởi động được hoặc đã dừng. Hãy tải lại trang để lái tiếp. Nếu vẫn gặp lỗi này, hãy đóng các tab khác hoặc cập nhật trình duyệt.",
+    "circuitTitle": "Không thể lái trên đường đua này",
+    "circuitBody": "Đường đua này không có mặt đường để xe chạy. Hãy chọn đường đua khác.",
+    "circuitAction": "Tải đường đua khác",
+    "downloadTitle": "Không tải được đường đua",
+    "downloadBody": "Hãy kiểm tra kết nối rồi tải lại trang."
   },
   "install": {
     "button": "Cài đặt ứng dụng",

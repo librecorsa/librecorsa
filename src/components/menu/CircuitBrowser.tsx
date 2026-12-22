@@ -59,7 +59,7 @@ const CardOutline: React.FC<{ track: TrackInfo }> = ({ track }) => {
   // Drawn at once when it was already loaded; one that comes in over its skeleton fades up in place
   const [late] = useState(map === undefined);
   return (
-    <span ref={ref} className="absolute inset-0 flex items-center justify-center p-4 pt-9">
+    <span ref={ref} data-outline="" className="absolute inset-0 flex items-center justify-center p-4 pt-9">
       {map ? (
         <TrackOutline map={map} thin className={cx("h-full max-w-full", late && "lc-arrive")} label={tx("outline", { circuit: track.name })} />
       ) : map === undefined ? (

@@ -89,7 +89,7 @@
     "bothPhysics": "Kamu mengemudi di {circuit} karya <maker>{circuitMaker}</maker> dengan {car}, fisika oleh <maker>{carMaker}</maker>.",
     "close": "Tutup",
     "thanks": "Mereka membuat semua ini secara gratis. Jika kamu menikmati sesinya, kamu bisa berterima kasih langsung kepada mereka.",
-    "own": "LibreCorsa gratis dan dibuat oleh satu orang. Kalau kamu sering bermain, secangkir kopi setiap bulan menjaga server tetap berjalan.",
+    "own": "LibreCorsa gratis dan dibuat oleh satu orang. Kalau kamu sering bermain, secangkir kopi setiap bulan menjaga server tetap berjalan (diperpanjang otomatis setiap bulan di Buy Me a Coffee hingga dibatalkan).",
     "ownButton": "Dukung LibreCorsa"
   },
   "credits": {
@@ -494,6 +494,15 @@
     "reloadPage": "Muat ulang halaman",
     "retry": "Coba lagi",
     "lower": "Ubah ke Rendah dan muat ulang"
+  },
+  "physicsLost": {
+    "failedTitle": "Fisika berhenti bekerja",
+    "failedBody": "Bagian game yang menjalankan mobil tidak bisa dimulai atau berhenti. Muat ulang halaman untuk mengemudi lagi. Jika terus terjadi, tutup tab lain atau perbarui browsermu.",
+    "circuitTitle": "Sirkuit ini tidak bisa dipakai",
+    "circuitBody": "Sirkuit ini tidak punya permukaan jalan untuk dilalui mobil. Pilih sirkuit lain.",
+    "circuitAction": "Muat sirkuit lain",
+    "downloadTitle": "Sirkuit gagal dimuat",
+    "downloadBody": "Periksa koneksimu, lalu muat ulang halaman."
   },
   "install": {
     "button": "Instal aplikasi",

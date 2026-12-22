@@ -89,7 +89,7 @@
     "bothPhysics": "你刚才在 <maker>{circuitMaker}</maker> 制作的 {circuit} 上，驾驶了 {car}（物理模型由 <maker>{carMaker}</maker> 制作）。",
     "close": "关闭",
     "thanks": "这些作品皆由创作者免费提供。若你享受这次驾驶体验，欢迎直接向他们致谢。",
-    "own": "LibreCorsa 免费提供，由一人独力开发。如果你常玩，每月一杯咖啡就能让服务器持续运作。",
+    "own": "LibreCorsa 免费提供，由一人独力开发。如果你常玩，每月一杯咖啡就能让服务器持续运作（在 Buy Me a Coffee 上每月自动续订，直至取消）。",
     "ownButton": "赞助 LibreCorsa"
   },
   "credits": {
@@ -494,6 +494,15 @@
     "reloadPage": "重新整理页面",
     "retry": "重试",
     "lower": "切换至低画质并重新加载"
+  },
+  "physicsLost": {
+    "failedTitle": "物理引擎已停止运行",
+    "failedBody": "游戏中驱动车辆的部分无法启动或已停止。请刷新页面后继续驾驶。若问题反复发生，请关闭其他标签页或更新浏览器。",
+    "circuitTitle": "无法在此赛道驾驶",
+    "circuitBody": "此赛道没有可供车辆行驶的路面。请选择其他赛道。",
+    "circuitAction": "加载其他赛道",
+    "downloadTitle": "赛道未能加载",
+    "downloadBody": "请检查网络连接，然后刷新页面。"
   },
   "install": {
     "button": "安装应用程序",

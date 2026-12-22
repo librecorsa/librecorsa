@@ -81,13 +81,17 @@ export default function CarsPage() {
                     />
                   ) : null}
                   <div className="flex min-w-0 flex-col gap-2">
-                    <h3 className="lc-h3 m-0 text-lc-chalk">{c.title}</h3>
-                    <p className="lc-hint m-0 text-[14px]">{c.sub.includes(String(c.year)) ? c.sub : `${c.year} · ${c.sub}`}</p>
-                    <p className="lc-body m-0 max-w-[68ch] text-[15px] leading-[1.55]">
+                    <h3 className="lc-h3 m-0 text-lc-chalk">
+                      <Link href={`/cars/${c.id}`} className="text-inherit no-underline hover:underline decoration-lc-keyline underline-offset-4">
+                        {c.title}
+                      </Link>
+                    </h3>
+                    <p className="lc-hint m-0 text-lc-ui">{c.sub.includes(String(c.year)) ? c.sub : `${c.year} · ${c.sub}`}</p>
+                    <p className="lc-body m-0 max-w-[68ch] text-lc-ui leading-[1.55]">
                       <span className="font-semibold text-lc-chalk">{g.filterLabel}.</span> {g.description}
                     </p>
                     <CatalogueCredit label="Model" source={carModelSource(c)} />
-                    <a href={withBasePath(`/play?car=${encodeURIComponent(c.id)}`)} className={`self-start text-[15px] ${TEXT_LINK}`}>
+                    <a href={withBasePath(`/play?car=${encodeURIComponent(c.id)}`)} className={`self-start text-lc-ui ${TEXT_LINK}`}>
                       Drive the {c.title}
                     </a>
                   </div>

@@ -1,5 +1,5 @@
 /**
- * The interface settings: units, scale, palette, settings detail and language. Apart from player-settings.ts (which
+ * The interface settings: units, scale, palette and language. Apart from player-settings.ts (which
  * re-exports all of this) so the language provider every page mounts (src/i18n/I18nProvider.tsx) reads them without
  * the rest of the game's settings and what those import.
  */
@@ -26,7 +26,7 @@ export interface UnitSettings {
 export type ColorPalette = "standard" | "protan" | "deutan" | "tritan";
 export const COLOR_PALETTES: readonly ColorPalette[] = ["standard", "protan", "deutan", "tritan"];
 
-/** Simple shows the short list of settings; Advanced shows every row */
+/** Kept so older clients can still read their preference in a shared save. Settings no longer filters by it. */
 export type SettingsDetail = "simple" | "advanced";
 
 export const UI_SCALE_MIN = 0.8;

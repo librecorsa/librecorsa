@@ -89,7 +89,7 @@
     "bothPhysics": "<maker>{circuitMaker}</maker> yapımı {circuit} pistinde fiziği <maker>{carMaker}</maker> tarafından yapılan {car} aracını sürdün.",
     "close": "Kapat",
     "thanks": "Bunları ücretsiz yapıyorlar. Sürüşten keyif aldıysan doğrudan teşekkür edebilirsin.",
-    "own": "LibreCorsa ücretsiz ve tek bir kişi tarafından yapılıyor. Sık oynuyorsan aylık bir kahve sunucuların çalışmasını sağlar.",
+    "own": "LibreCorsa ücretsiz ve tek bir kişi tarafından yapılıyor. Sık oynuyorsan aylık bir kahve sunucuların çalışmasını sağlar (iptal edilene kadar Buy Me a Coffee’de her ay otomatik olarak yenilenir).",
     "ownButton": "LibreCorsa’yı destekle"
   },
   "credits": {
@@ -494,6 +494,15 @@
     "reloadPage": "Sayfayı yenile",
     "retry": "Tekrar dene",
     "lower": "Düşük ayara geç ve yenile"
+  },
+  "physicsLost": {
+    "failedTitle": "Fizik çalışmayı durdurdu",
+    "failedBody": "Oyunun araçları süren kısmı başlatılamadı ya da durdu. Yeniden sürmek için sayfayı yenile. Tekrarlarsa diğer sekmeleri kapat veya tarayıcını güncelle.",
+    "circuitTitle": "Bu pistte sürülemiyor",
+    "circuitBody": "Araçların üzerinde gidebileceği bir yol yüzeyi yok. Başka bir pist seç.",
+    "circuitAction": "Başka bir pist yükle",
+    "downloadTitle": "Pist yüklenemedi",
+    "downloadBody": "Bağlantını kontrol et, sonra sayfayı yenile."
   },
   "install": {
     "button": "Uygulamayı yükle",

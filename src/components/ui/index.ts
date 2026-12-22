@@ -5,9 +5,7 @@
 export { Button, IconButton, type ButtonProps, type ButtonSize, type ButtonVariant, type IconButtonProps } from "./Button";
 export {
   SettingRow,
-  AdvancedPresenceProvider,
   SettingsDetailProvider,
-  useReportAdvanced,
   useRowControl,
   useSettingRow,
   useSettingsDetail,

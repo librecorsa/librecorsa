@@ -89,7 +89,7 @@
     "bothPhysics": "<maker>{circuitMaker}</maker> 제작 {circuit}에서 {car}(물리 제작: <maker>{carMaker}</maker>)을(를) 주행했습니다.",
     "close": "닫기",
     "thanks": "이 콘텐츠는 무료로 제작되었습니다. 주행이 즐거우셨다면 제작자에게 직접 감사를 전할 수 있습니다.",
-    "own": "LibreCorsa는 무료이며 한 사람이 만들고 있습니다. 자주 플레이하신다면 매달 커피 한 잔으로 서버 운영을 도와주세요.",
+    "own": "LibreCorsa는 무료이며 한 사람이 만들고 있습니다. 자주 플레이하신다면 매달 커피 한 잔으로 서버 운영을 도와주세요 (취소할 때까지 매월 Buy Me a Coffee에서 자동 갱신됩니다).",
     "ownButton": "LibreCorsa 후원하기"
   },
   "credits": {
@@ -494,6 +494,15 @@
     "reloadPage": "페이지 새로고침",
     "retry": "다시 시도",
     "lower": "낮음으로 전환 후 새로고침"
+  },
+  "physicsLost": {
+    "failedTitle": "물리 엔진이 멈췄습니다",
+    "failedBody": "차량을 움직이는 부분이 시작되지 못했거나 멈췄습니다. 다시 주행하려면 페이지를 새로고침하십시오. 계속되면 다른 탭을 닫거나 브라우저를 업데이트하십시오.",
+    "circuitTitle": "이 서킷에서는 주행할 수 없습니다",
+    "circuitBody": "차량이 달릴 노면이 없습니다. 다른 서킷을 선택하십시오.",
+    "circuitAction": "다른 서킷 불러오기",
+    "downloadTitle": "서킷을 불러오지 못했습니다",
+    "downloadBody": "연결을 확인한 뒤 페이지를 새로고침하십시오."
   },
   "install": {
     "button": "앱 설치",

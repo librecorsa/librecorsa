@@ -23,6 +23,7 @@ import { isVehicleModelId, VEHICLE_MODELS } from "./cars/vehicle-models";
 import { DEFAULT_CHASSIS_SETUP, FUEL_LOAD, STEER_RATIO_BASE, WING_CLICK_DEG, type ChassisSetup } from "./sim/car-setup";
 import { lowestFuelSetup } from "./sim/time-trial";
 import { V4_BRAKE_FRONT_SHARE } from "./sim/v4-brake-bias";
+import { v4PhysicsRevision } from "./sim/v4-realism";
 import { F12026_ELECTRONICS, type CarSimProfile } from "./sim/f12026-car/F12026CarSim";
 import { steeringAssistSettings, type SteeringAssistSettings } from "./sim/steering-assist";
 import { carConfigToJson } from "./sim/transport/vehicle-codes";
@@ -213,6 +214,9 @@ export function driverAids(
   return finiteDeep(out, "driver aids") as DriverAidsJson;
 }
 
+/** The first V4 build whose live controls take the brake migration and the motor's dials */
+const V4_MOTOR_DIALS_REVISION = 7;
+
 /** The ERS modes V4's live controls take (lc-ai `LiveControls`): any other is left out */
 const V4_ERS_MODES: ReadonlySet<string> = new Set(["PSH", "RAC", "BAL", "LIC", "CHR"]);
 
@@ -226,8 +230,12 @@ const V4_ERS_MODES: ReadonlySet<string> = new Set(["PSH", "RAC", "BAL", "LIC", "
  *
  * A bias the driver hasn't dialled (`LiveTunerState.v4Bias`) is V4's own, so none is sent and the car brakes exactly as an
  * AI's. V4 keeps the last one it was sent, through a change of car too, so once one was (`biasSent`) its own goes as well
+ *
+ * The brake migration, a prototype's motor deployment and regeneration (kW) and an electric-drive hybrid's own drive mode
+ * go only to a build that knows them (`revision`: the loaded build's): an older one refuses the whole call over one
+ * field it does not know, and with it every other dial
  */
-export function serializeLiveControlsJson(st: LiveTunerState, biasSent = false): string {
+export function serializeLiveControlsJson(st: LiveTunerState, biasSent = false, revision = v4PhysicsRevision()): string {
   const o: Record<string, number | string> = {};
   const num = (k: string, x: number | undefined): void => {
     if (typeof x === "number" && Number.isFinite(x)) o[k] = x;
@@ -246,6 +254,12 @@ export function serializeLiveControlsJson(st: LiveTunerState, biasSent = false):
     num("diffEntry", st.diffEntry);
     num("diffMid", st.diffMid);
     num("diffExit", st.diffExit);
+  }
+  if (revision >= V4_MOTOR_DIALS_REVISION) {
+    num("brakeMigrationPct", st.brakeMigrationPct);
+    num("motorDeployKw", st.motorDeployKw ?? undefined);
+    num("regenKw", st.regenKw ?? undefined);
+    if ((st.driveModes?.length ?? 0) > 1) num("driveMode", st.driveMode);
   }
   return JSON.stringify(o);
 }
