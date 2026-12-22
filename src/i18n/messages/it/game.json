@@ -1177,6 +1177,8 @@
     "racingLineHeld": "L’host ha impostato la traiettoria ideale per questa stanza",
     "webgpuFallback": "Ultra non è riuscito ad avviare WebGPU qui, quindi per ora è attiva Alta",
     "webgpuFirefox": "Il WebGPU di Ultra non funziona ancora su Firefox, quindi è attiva Alta",
+    "slowDevice": "Questo dispositivo non regge così tante auto. Abbassare la grafica può aiutare.",
+    "slowDeviceCustom": "Questo dispositivo non regge così tante auto. Corri con meno auto.",
     "preparingLights": "Preparazione delle luci per le nuove condizioni…",
     "preparingCar": "Preparazione dell'auto…",
     "preparingGraphics": "Preparazione della nuova grafica…",

@@ -1177,6 +1177,8 @@
     "racingLineHeld": "Chủ phòng đã đặt đường chạy lý tưởng cho phòng này",
     "webgpuFallback": "Mức Siêu cao không khởi động được WebGPU ở đây, nên tạm thời dùng mức Cao",
     "webgpuFirefox": "WebGPU của mức Siêu cao chưa chạy được trên Firefox, nên đang dùng mức Cao",
+    "slowDevice": "Thiết bị này không theo kịp nhiều xe như vậy. Giảm đồ họa có thể giúp ích.",
+    "slowDeviceCustom": "Thiết bị này không theo kịp nhiều xe như vậy. Hãy đua với ít xe hơn.",
     "preparingLights": "Đang chuẩn bị ánh sáng cho điều kiện mới…",
     "preparingCar": "Đang chuẩn bị xe…",
     "preparingGraphics": "Đang chuẩn bị đồ họa mới…",

@@ -2711,6 +2711,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     if (adviceShown) markAdviceSaid(browserStore(), adviceShown.kind, Date.now());
   }, [adviceShown]);
   const closeAdvice = useCallback(() => setAdviceClosed(browserAdvice), [browserAdvice]);
+  // An AI race this device can't keep up with: said once. A custom race can take a smaller field, a career round can't
+  useEffect(
+    () =>
+      session?.onSlowDevice(() => {
+        const text = tx(career.driving ? "slowDevice" : "slowDeviceCustom");
+        notify({ key: "slow-device", tone: "caution", title: wrapping(text), announce: text, duration: 12000, driving: true });
+      }),
+    [session, tx, career.driving]
+  );
   const firefoxUltraToldRef = useRef(false);
   useEffect(() => {
     if (!session || !assetsReady || loadingVisible) return;
