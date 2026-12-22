@@ -143,4 +143,4 @@ It depends on the asset; [CREDITS.md](../CREDITS.md) lists every creator and lic
 
 ### Is there a Discord or a subreddit?
 
-I run the [r/librecorsa](https://www.reddit.com/r/librecorsa/) subreddit for clips, setups, lap times, and questions. There is no official Discord; any server using the name is community-run. Report bugs in [GitHub issues](https://github.com/librecorsa/librecorsa/issues/new/choose) (or via **Feedback** in the game), and post ideas in [GitHub Discussions](https://github.com/librecorsa/librecorsa/discussions).
+Join the official [Discord](https://discord.gg/hCZCvsksgH) or the [r/librecorsa](https://www.reddit.com/r/librecorsa/) subreddit for clips, setups, lap times, and questions. Report bugs in [GitHub issues](https://github.com/librecorsa/librecorsa/issues/new/choose) (or via **Feedback** in the game), and post ideas in [GitHub Discussions](https://github.com/librecorsa/librecorsa/discussions).

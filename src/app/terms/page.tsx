@@ -6,7 +6,7 @@ import { CONTACT_EMAIL, REPO_URL, SITE_NAME, TAKEDOWN_URL } from "@/lib/site";
 // Plain-language terms for librecorsa.org, its online features and the apps.
 // Keep this page in sync with what the site and online API actually do.
 const DESCRIPTION = "Terms for using LibreCorsa, its online boards, open races, accounts and apps.";
-const UPDATED = "1 December 2026";
+const UPDATED = "20 December 2026";
 
 export const metadata: Metadata = {
   title: "Terms",
@@ -56,7 +56,8 @@ export default function TermsPage() {
       <SiteSection id="online" title="Online play, accounts and conduct">
         <ul className={LIST}>
           <li>
-            <span className={B}>Accounts and driver keys.</span> You don’t need an account to play. If you create one,
+            <span className={B}>Accounts and driver keys.</span> You don’t need an account to play. You must be at least
+            13 years old (or the minimum digital consent age in your country) to create an account. If you create one,
             you are responsible for keeping your sign-in method and driver key safe.
           </li>
           <li>
@@ -89,8 +90,9 @@ export default function TermsPage() {
           pay for servers, and unlocks nothing in the game apart from the cosmetic Supporter badge.
         </p>
         <p className={READ}>
-          Monthly support can be cancelled at any time from your Buy Me a Coffee account. For refund requests or help
-          with a Supporter badge, email{" "}
+          Monthly memberships renew automatically each month at the rate shown on Buy Me a Coffee until cancelled, and
+          can be cancelled at any time from your Buy Me a Coffee account. For refund requests or help with a Supporter
+          badge, email{" "}
           <a href={`mailto:${CONTACT_EMAIL}`} className={TEXT_LINK}>
             {CONTACT_EMAIL}
           </a>
@@ -122,6 +124,13 @@ export default function TermsPage() {
             {CONTACT_EMAIL}
           </a>
           . Requests are normally handled within 7 days.
+        </p>
+        <p className={READ}>
+          For copyright takedown notices (including DMCA § 512(c)(3) notices), include: identification of the
+          copyrighted work, the exact URL or location of the material on the site, your contact details, a statement
+          that you have a good-faith belief the use is unauthorised, a statement that the notice is accurate and (under
+          penalty of perjury) that you are authorised to act for the rights holder, and your physical or electronic
+          signature. Accounts or keys responsible for repeat infringement may be restricted or removed.
         </p>
       </SiteSection>
 

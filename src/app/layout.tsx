@@ -6,7 +6,9 @@ import { buildIdFromEnv } from "@/lib/build-id";
 import { FORWARD_TO_GAME } from "@/lib/home/forward-to-game";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { LauncherHeartbeat } from "@/components/launcher/LauncherHeartbeat";
-import { AUTHOR_PROFILES, DOCS_URL, REPO_URL, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL, SUBREDDIT_URL } from "@/lib/site";
+import { COVERAGE } from "@/lib/press";
+import { localizedAlternates } from "@/lib/seo/localized-types";
+import { AUTHOR_PROFILES, DISCORD_URL, DOCS_URL, REPO_URL, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL, SUBREDDIT_URL } from "@/lib/site";
 
 /*
  * The UI fonts ship with the app (Latin subsets, as Google Fonts serves them; SIL OFL 1.1, licences in ./fonts). Geist
@@ -45,6 +47,7 @@ const chakraPetch = localFont({
 });
 
 const BUILD_ID = buildIdFromEnv();
+const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -67,7 +70,11 @@ export const metadata: Metadata = {
   creator: "KhazP",
   category: "games",
   // The patch notes as RSS (src/app/feed.xml): pages with their own alternates leave it to the home page
-  alternates: { canonical: "/", types: { "application/rss+xml": [{ url: "/feed.xml", title: "LibreCorsa: What's new" }] } },
+  alternates: {
+    canonical: "/",
+    languages: localizedAlternates(),
+    types: { "application/rss+xml": [{ url: "/feed.xml", title: "LibreCorsa: What's new" }] },
+  },
   robots: {
     index: true,
     follow: true,
@@ -87,6 +94,7 @@ export const metadata: Metadata = {
   // Also carries the static FoundPlay listing verification meta tag (zero JS / cookies / tracking).
   other: {
     ...(BUILD_ID ? { "lc-build": BUILD_ID } : {}),
+    "article:modified_time": LAST_MODIFIED,
     "foundplay-verify": "foundplay-verify-60258591c2f56076",
   },
   // Metadata URLs don't get a base path on their own
@@ -121,6 +129,31 @@ const AUTHOR = {
   url: "https://github.com/KhazP",
   sameAs: AUTHOR_PROFILES,
 };
+// Major verifiable editorial coverage listed on /press (one representative piece per outlet)
+const SUBJECT_OF_OUTLETS = new Set([
+  "Sim Racing Nation",
+  "BoxThisLap",
+  "Automoto.it",
+  "Hardware Upgrade",
+  "Punto Informatico",
+  "simRacer.es",
+  "Q-Gin",
+  "TuttoXAndroid",
+]);
+const seenOutlets = new Set<string>();
+const SUBJECT_OF = COVERAGE.filter((item) => {
+  if (!SUBJECT_OF_OUTLETS.has(item.outlet) || seenOutlets.has(item.outlet)) return false;
+  seenOutlets.add(item.outlet);
+  return true;
+}).map((item) => ({
+  "@type": item.kind === "News" ? "NewsArticle" : "Article",
+  headline: item.title,
+  url: item.url,
+  datePublished: item.date,
+  ...(item.lang ? { inLanguage: item.lang } : {}),
+  publisher: { "@type": "Organization", name: item.outlet },
+}));
+
 const WEBSITE = {
   "@type": "WebSite",
   "@id": `${SITE_URL}/#website`,
@@ -128,11 +161,12 @@ const WEBSITE = {
   url: `${SITE_URL}/`,
   description: SITE_DESCRIPTION,
   inLanguage: "en",
+  dateModified: LAST_MODIFIED,
   publisher: { "@id": AUTHOR["@id"] },
   about: { "@id": `${SITE_URL}/#game` },
 };
 const GAME = {
-  "@type": ["VideoGame", "WebApplication"],
+  "@type": ["VideoGame", "SoftwareApplication", "WebApplication"],
   "@id": `${SITE_URL}/#game`,
   name: SITE_NAME,
   url: `${SITE_URL}/`,
@@ -144,11 +178,13 @@ const GAME = {
   operatingSystem: "Any (runs in a WebGL2 browser)",
   playMode: ["SinglePlayer", "MultiPlayer"],
   isAccessibleForFree: true,
+  dateModified: LAST_MODIFIED,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   license: "https://www.gnu.org/licenses/agpl-3.0.html",
   codeRepository: REPO_URL,
-  // The subreddit too, so search ties r/librecorsa to this site rather than to the sites copying the name
-  sameAs: [REPO_URL, DOCS_URL, SUBREDDIT_URL],
+  subjectOf: SUBJECT_OF,
+  // The subreddit and Discord too, so search ties official community spaces to this site rather than copycats
+  sameAs: [REPO_URL, DOCS_URL, SUBREDDIT_URL, DISCORD_URL],
   author: { "@id": AUTHOR["@id"] },
   publisher: { "@id": AUTHOR["@id"] },
 };

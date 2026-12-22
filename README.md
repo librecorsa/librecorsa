@@ -19,6 +19,8 @@
   &nbsp;·&nbsp;
   <a href="https://www.reddit.com/r/librecorsa/">r/librecorsa</a>
   &nbsp;·&nbsp;
+  <a href="https://discord.gg/hCZCvsksgH">Discord</a>
+  &nbsp;·&nbsp;
   <a href="#features">Features</a>
   &nbsp;·&nbsp;
   <a href="#controls">Controls</a>

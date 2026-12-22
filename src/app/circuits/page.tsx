@@ -37,16 +37,20 @@ function Venue({ v }: { v: CircuitVenue }) {
   const source = trackModelSource(v.layouts[0]);
   return (
     <li id={v.id} className="flex scroll-mt-6 flex-col gap-3 border-t border-lc-line py-6 last:border-b">
-      <h3 className="lc-h3 m-0 text-lc-chalk">{v.name}</h3>
-      <p className="lc-hint m-0 text-[14px]">
+      <h3 className="lc-h3 m-0 text-lc-chalk">
+        <Link href={`/circuits/${v.id}`} className="text-inherit no-underline hover:underline decoration-lc-keyline underline-offset-4">
+          {v.name}
+        </Link>
+      </h3>
+      <p className="lc-hint m-0 text-lc-ui">
         {v.city}, {v.country} · {kinds.join(", ")}
       </p>
-      <p className="lc-body m-0 max-w-[68ch] text-[15px] leading-[1.55]">
+      <p className="lc-body m-0 max-w-[68ch] text-lc-ui leading-[1.55]">
         <span className="font-semibold text-lc-chalk">{grade.filterLabel}.</span> {grade.description}
       </p>
       {/* relative: the hidden header labels sit inside this scroll box, not against the page, which they would widen */}
       <div className="relative max-w-full overflow-x-auto">
-        <table className="lc-body w-full border-collapse text-[15px] sm:min-w-[440px]">
+        <table className="lc-body w-full border-collapse text-lc-ui sm:min-w-[440px]">
           <caption className="sr-only">Layouts of {v.name}</caption>
           <thead>
             <tr className="border-b border-lc-line">
