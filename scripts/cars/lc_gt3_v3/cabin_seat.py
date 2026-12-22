@@ -13,7 +13,7 @@ from cabin_cage import HOOP_Y, TUBE
 from cabin_print import label
 from cabin_shell import FLOOR_Z
 from milled import slab
-from skin import Part, grid
+from skin import Part, grid, grid_normals
 from smooth import Spline, curve, polyline_resample, unit
 
 X = 0.362
@@ -86,8 +86,8 @@ def build(P, L):
     ks = np.concatenate([np.linspace(0, 0.5, 18), np.linspace(0.5, 1, 18)[1:]])
     A, B = shell_points(ks), shell_points(ks, -0.012)
     middle = np.array([X, 0.30, 0.62])
-    K.draped(p, A, K.CARBON, out=middle - A)
-    K.draped(p, B, K.CARBON, out=B - middle)
+    K.draped(p, A, K.CARBON, N=calm(A, middle - A))
+    K.draped(p, B, K.CARBON, N=calm(B, B - middle))
     # the edge is rolled over a rope of cloth, all the way round
     rim = polyline_resample(np.vstack([(r := curve(rolled(0.5 * (A + B)), 2)), r[:1]]), spacing=0.015)[:-1]
     K.rope(p, rim, 0.0088, K.CARBON)
@@ -100,6 +100,17 @@ def build(P, L):
     mount(p)
     slots(p)
     belts(p)
+
+
+def calm(G, out, rounds=6):
+    """A sheet's normals evened out over their neighbours, so that a gloss runs over it in one sweep"""
+    N = grid_normals(G)
+    N = N * np.sign((N * out).sum())
+    for _ in range(rounds):
+        for axis in (0, 1):
+            M = np.moveaxis(N, axis, 0)
+            N = unit(np.moveaxis(np.concatenate([M[:1], 0.25 * M[:-2] + 0.5 * M[1:-1] + 0.25 * M[2:], M[-1:]]), 0, axis))
+    return N
 
 
 def rolled(G, r=0.013):
@@ -250,7 +261,7 @@ def in_the_side(k, height, s):
 
 
 def lap_belt(p, s, kb, xb, cushion):
-    """From its eye bolt on the tub, through a slot in the seat's side, over the cushion to the buckle"""
+    """From its eye bolt on the tunnel or the sill, through a slot in the seat's side, over the cushion to the buckle"""
     a, b, n, along = in_the_side(0.385, 0.100, s)
     M = np.stack([along, n, np.cross(along, n)], 1)
     for at, way in ((a, 1), (b, -1)):
@@ -273,12 +284,14 @@ def lap_belt(p, s, kb, xb, cushion):
     j = len(P) - 3
     K.patch(p, "belt_stitch", P[j] + m[-3] * 0.0016, side[j], t[j], (0.040, 0.040))
     # outside: down to the eye bolt
-    eye = np.array([X + s * 0.262, 0.420, FLOOR_Z + 0.060])
+    eye = np.array([0.6805, 0.400, 0.188]) if s > 0 else np.array([0.0930, 0.430, 0.218])
     P = curve(np.array([b, b - n * 0.020 - [0, 0, 0.003], [eye[0], 0.5 * (b[1] + eye[1]), 0.5 * (b[2] + eye[2])], eye + [0, 0, 0.026]]), 5)
     turn = np.linspace(0, 1, len(P))[:, None]
     K.tape(p, P, along * (1 - turn) + np.array([0, np.sign(along[1]), 0]) * turn, 0.050, "belt", 0.0024)
     K.box(p, eye + [0, 0, 0.012], (0.046, 0.0040, 0.060), K.BARE, K.turn("z", 90), r=0.008, bevel=0.0010)
-    K.stud(p, eye + [s * 0.002, 0, 0.004], K.turn("z", -90 * s), 0.0100, 0.0080, "stud", 6)
+    W = K.turn("z", 90 * s)                                         # seen from the seat
+    K.box(p, eye + [s * 0.0050, 0, 0.004], (0.078, 0.0050, 0.066), K.CAGE, W, r=0.010, bevel=0.0010)                  # a doubler welded on, for its bolt
+    K.stud(p, eye + [-s * 0.002, 0, 0.004], W, 0.0110, 0.0090, "stud", 6)
 
 
 def buckle(p, at, n):

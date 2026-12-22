@@ -24,9 +24,9 @@ I = np.eye(3)
 def build(P, L):
     p = P["cabin_pedals"] = Part("interior_pedals")
     base(p)
-    pedal(p, X0 + 0.112, 0.235, (0.062, 0.072), 1)
-    pedal(p, X0, 0.240, (0.086, 0.072), 1)
-    pedal(p, X0 - 0.104, 0.232, (0.054, 0.076), 2)
+    pedal(p, X0 + 0.112, 0.235, (0.064, 0.074), 0.004, (-0.019, 0.0, 0.019))
+    pedal(p, X0, 0.240, (0.088, 0.074), 0.004, (-0.030, -0.010, 0.010, 0.030))
+    pedal(p, X0 - 0.104, 0.232, (0.054, 0.186), -0.050, (-0.016, 0.0, 0.016))          # the throttle: one long blade
     hydraulics(p)
     heel(p)
 
@@ -51,8 +51,9 @@ def circle(at, r, n=10):
     return np.stack([at[0] + r * np.cos(a), at[1] + r * np.sin(a)], 1) * 1e-3
 
 
-def pedal(p, x, tall, pad, pads):
-    """An arm of 9 mm plate with holes to lighten it, on a pin between two lugs, and its pad worn bright"""
+def pedal(p, x, tall, pad, low, holes):
+    """An arm of 9 mm plate with holes to lighten it, on a pin between two lugs, and its pad: a milled plate, bright on its edges, w by d, its middle
+    `low` over the arm's end, with rows of holes for the shoe to grip; `holes`: where they are across it, every second row between them"""
     h = tall * 1e3
     arm = [(-13, -12, 9), (15, -12, 9), (14, 0.30 * h, 60), (-10, 0.72 * h, 50), (-26, h, 5), (-42, h - 4, 5), (-31, 0.66 * h, 60), (-14, 0.30 * h, 50)]
     q = Part("arm")
@@ -65,16 +66,19 @@ def pedal(p, x, tall, pad, pads):
     top = np.array([x, Y0 + 0.0395, HINGE_Z + tall - 0.028])
     w, d = pad
     lean = K.turn("x", 13)
-    for i in range(pads):
-        at = top + lean @ [0, 0.0045, (0.030 if pads == 1 else 0.034 - i * (d + 0.004)) - 0.030]
-        q = Part("pad")
-        slab(q, [K.plaque(w, d, 0.007)], -0.0035, 0.0035, K.DETAIL, bevel=0.0010, back_bevel=0.0)
-        for k, V in enumerate(q.V):
-            q.U[k] = D.cell("pedal", -V[:, 0] / (w / 2) * 0.97, V[:, 2] / (d / 2) * 0.97)
-        p.merge(q.moved(lean, at))
-        for s in (1, -1):                        # screwed on through a slotted plate, to move it sideways
-            K.stud(p, at + lean @ [s * 0.013, 0.0035, 0], lean, 0.0040, 0.0016, "socket", 8)
-    K.box(p, top + lean @ [0, -0.0030, -0.004 if pads == 1 else -0.038], (0.034, 0.0060, 0.030 if pads == 1 else 0.110), K.ALLOY, lean, r=0.004, bevel=0.0010)
+    at = top + lean @ [0, 0.0055, low]
+    across = np.array(holes)
+    n = 2 * int((d / 2 - 0.009) / 0.0155) + 1
+    rows = [(across if (i - n // 2) % 2 else 0.5 * (across[1:] + across[:-1]), (i - n // 2) * 0.0155) for i in range(n)]
+    q = Part("pad")
+    slab(q, [K.plaque(w, d, 0.009)] + [circle((a * 1e3, z * 1e3), 5.0, 9) for xs, z in rows for a in xs], -0.0025, 0.0035, "steel_dark", bevel=0.0010, bevel_material=K.BARE, back=False)
+    p.merge(q.moved(lean, at))
+    # the plate it's screwed to, with slots to move it sideways; its screws stand in the gaps of the rows
+    K.box(p, top + lean @ [0, -0.0010, min(low, -0.004)], (0.036, 0.0070, min(0.110, d - 0.024)), K.ALLOY, lean, r=0.004, bevel=0.0010)
+    side = across[-1] + 0.5 * (across[1] - across[0]) * (len(holes) == 3)
+    for i in (n // 2 - 2 * (n > 6), n // 2 + 2 * (n > 6)):
+        for s in (1, -1):
+            K.stud(p, at + lean @ [s * side, 0.0035, (i - n // 2) * 0.0155], lean, 0.0040, 0.0020, "socket_black", 8, "dark")
 
 
 def hydraulics(p):
