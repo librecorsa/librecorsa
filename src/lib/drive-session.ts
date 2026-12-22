@@ -36,6 +36,7 @@ import {
   headlightSpotCountFor,
   prepareHeadlightMaterialsUnder,
   resolveHeadlightStates,
+  beamDaylightShare,
   shouldHeadlightsBeOn,
   type HeadlightBeam,
   type HeadlightMode,
@@ -306,7 +307,7 @@ import {
   WEBGPU_UNBUILT_RUNGS,
 } from "@/lib/render/adaptive-quality";
 import { pageBuild } from "@/lib/build-id";
-import { addContactShadow, seatContactShadow, setContactShadowUltra } from "@/lib/render/contact-shadow";
+import { addContactShadow, seatContactShadow, setContactShadowLook } from "@/lib/render/contact-shadow";
 import {
   buildKeyLookup,
   HUD_TOGGLE_EVENT,
@@ -4055,8 +4056,8 @@ export class DriveSession {
       setSceneryDensityScale(plan.shortScenery ? SHORT_SCENERY_DENSITY : 1);
       // Ultra's moving water in the harbour, ponds and pools (WebGPU)
       setCircuitWater(webgpuKit !== null && plan.water === true);
-      // Ultra's darker contact shadows under the cars (its sky fills the cars' shadows more)
-      setContactShadowUltra(webgpuKit !== null && g.quality === "ultra");
+      // The cars' contact shadows: darkest where the sun casts none, Ultra's own (its sky fills the cars' shadows more)
+      setContactShadowLook(webgpuKit !== null && g.quality === "ultra" ? "ultra" : plan.shadows === "off" ? "low" : "standard");
       puddleWakes.enabled = webgpuKit !== null && plan.wakes === true;
       if (puddleWakes.enabled) puddleWakes.prime();
       visualFx.spray.puddles = puddleWakes.enabled ? puddleWakes : null;
@@ -10676,6 +10677,9 @@ export class DriveSession {
         }
         carHeadlights.setFlash(playerFlashing && !replaying);
         carHeadlights.setLensesLit(garageLensesLit);
+        // Daylight drowns a dipped beam (Ultra's own lights keep their strength)
+        const beamShare = webgpuKit ? 1 : beamDaylightShare(skyConditions.elevationDeg);
+        carHeadlights.setDaylight(beamShare);
         carHeadlights.setEnabled(headlights.player, playerBrakingNow, camera, view.anchor !== null && (!replaying || rp.focusedCarId === "player"));
         // Ultra's shaped headlight draws its shadow only while it shines, and not once the rung took it
         if (carHeadlights.shaped) {
@@ -10727,7 +10731,7 @@ export class DriveSession {
           setSkyFlash: postFx.setLightningFlash ? (level, toward) => postFx.setLightningFlash!(level, toward) : undefined,
         });
         floodLights?.update(nightShareOf(skyConditions.elevationDeg), rainCamPos, drawDtS, view.anchor !== null ? FLOOD.onboardLamps : undefined);
-        if (opponentBeams) opponentBeams.update(beamScratch, realLamps ? 0 : beamCount, rainCamPos);
+        if (opponentBeams) opponentBeams.update(beamScratch, realLamps ? 0 : beamCount, rainCamPos, beamShare);
         let wetLampCount = 0;
         if (wetRoadNow) {
           wetLampCount = carHeadlights.wetRoadLamps(wetLampScratch, 0);

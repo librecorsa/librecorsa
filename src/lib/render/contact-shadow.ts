@@ -9,38 +9,52 @@ import { carFxSlotsOf } from "./car-fx-slots";
  * right under the floor (and is off on Low), so cars look pasted onto the track. Racing games ground their cars the
  * same way, with a blurred "contact shadow" decal that moves with them. One texture for every car.
  */
-let texture: THREE.CanvasTexture | null = null;
+const textures: { wide: THREE.CanvasTexture | null; ultra: THREE.CanvasTexture | null } = { wide: null, ultra: null };
 
-function shadowTexture(): THREE.CanvasTexture | null {
-  if (texture) return texture;
+/**
+ * The footprint's shape, in texels of a 128 texel square: the rounded rectangle's margin across and along the car, its
+ * blur, and its corners. The rectangle stands under the car's own outline, so the road is already dark where the body's
+ * edge meets it and light again about 0.3 m out. (It used to end 0.3 m inside the body: from a driving view the car hid
+ * all of it, and on Low, with no sun shadow, the car hung over the road.) Ultra keeps that narrow one: its screen-space
+ * occlusion and sun shadow darken the road round the body, and its darkness is tuned to it.
+ */
+const SHAPE = {
+  wide: { across: 17, along: 12, blur: 7, radius: 16, grow: 11 },
+  ultra: { across: 30, along: 24, blur: 14, radius: 18, grow: 22 },
+} as const;
+
+function shadowTexture(shape: keyof typeof SHAPE): THREE.CanvasTexture | null {
+  const made = textures[shape];
+  if (made) return made;
   if (typeof document === "undefined") return null;
   const size = 128;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  // A rounded rectangle, blurred well into the margin: dark under the floor, gone by the edge of the quad
-  const m = 30;
+  // A rounded rectangle, blurred into the margin: dark under the car, gone by the edge of the quad
+  const { across, along, blur, radius, grow: spread } = SHAPE[shape];
   // Typed as always present, but missing from canvases in older Safari
   if (typeof (ctx as { filter?: unknown }).filter === "string") {
-    ctx.filter = "blur(14px)";
+    ctx.filter = `blur(${blur}px)`;
     ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
     ctx.beginPath();
-    ctx.roundRect(m, m * 0.8, size - 2 * m, size - 1.6 * m, 18);
+    ctx.roundRect(across, along, size - 2 * across, size - 2 * along, radius);
     ctx.fill();
   } else {
     // No canvas filter (older Safari): build the falloff from stacked, growing, faint rounded rectangles instead
     const steps = 14;
     for (let i = steps; i >= 0; i--) {
-      const grow = (i / steps) * 22 - 8;
+      const grow = (i / steps) * spread - spread * 0.36;
       ctx.fillStyle = `rgba(0, 0, 0, ${(0.85 / steps) * 1.15})`;
       ctx.beginPath();
-      ctx.roundRect(m - grow, m * 0.8 - grow, size - 2 * m + 2 * grow, size - 1.6 * m + 2 * grow, 18 + Math.max(0, grow));
+      ctx.roundRect(across - grow, along - grow, size - 2 * across + 2 * grow, size - 2 * along + 2 * grow, radius + Math.max(0, grow));
       ctx.fill();
     }
   }
-  texture = new THREE.CanvasTexture(canvas);
+  const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.NoColorSpace;
+  textures[shape] = texture;
   return texture;
 }
 
@@ -65,31 +79,38 @@ const FOOTPRINT: Record<ShadowKind, [number, number]> = {
 /** The shadow sits this far above the road under the car (m), clear of its z-fighting */
 const LIFT_M = 0.012;
 
-/** The footprint's darkness on every preset but Ultra */
-const OPACITY = 0.75;
+/** The footprint's darkness on Medium and High, beside the sun's shadow and the ambient occlusion */
+const OPACITY = 0.62;
+/** Low's: it has neither, so the footprint alone holds the car to the road */
+const LOW_OPACITY = 0.85;
 /**
  * Ultra's: its sky lights the road in the car's own shadow more than the other presets do (the sun shadow's core under
  * the car about a quarter lighter, measured with the car drawn invisibly), so the footprint is darker there to ground
  * the car as WebGL's High does
  */
 const ULTRA_OPACITY = 0.83;
-let ultraFootprint = false;
+export type ContactShadowLook = "low" | "standard" | "ultra";
+let look: ContactShadowLook = "standard";
+const opacityOf = (l: ContactShadowLook) => (l === "ultra" ? ULTRA_OPACITY : l === "low" ? LOW_OPACITY : OPACITY);
 
-/** Ultra's darker footprint on or off (the session's plan; every car's contact shadow shares the material) */
-export function setContactShadowUltra(on: boolean): void {
-  ultraFootprint = on;
-  if (material) material.opacity = on ? ULTRA_OPACITY : OPACITY;
+/** The footprint of the graphics level (the session's plan; every car's contact shadow shares the material) */
+export function setContactShadowLook(next: ContactShadowLook): void {
+  look = next;
+  if (!material) return;
+  material.opacity = opacityOf(next);
+  const map = shadowTexture(next === "ultra" ? "ultra" : "wide");
+  if (map) material.map = map;
 }
 
 /** The material every contact shadow shares (and the AI field's pool); null without a document */
 export function contactShadowMaterial(): THREE.MeshBasicMaterial | null {
-  const map = shadowTexture();
+  const map = shadowTexture(look === "ultra" ? "ultra" : "wide");
   if (!map) return null;
   material ??= new THREE.MeshBasicMaterial({
     map,
     color: 0x000000,
     transparent: true,
-    opacity: ultraFootprint ? ULTRA_OPACITY : OPACITY,
+    opacity: opacityOf(look),
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -4,

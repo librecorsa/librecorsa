@@ -360,6 +360,11 @@ vec3 lcSurfPerturb( vec3 eyePos, vec3 surfNorm, vec2 dHdxy, float faceDir ) {
 }
 `;
 
+/** A pixel's size on the paint (m) from which the flake fades out, and by which it is gone */
+const FLAKE_FOOT_M: readonly [number, number] = [0.0004, 0.0013];
+/** One flake's glint against the light that strikes it */
+const FLAKE_GLINT = 2.2;
+
 /** Orange peel (~3.5 mm cells, ~12 um relief) on the coat's normal, and the flake under it */
 const PAINT_GLSL = /* glsl */ `#include <clearcoat_normal_fragment_maps>
 	{
@@ -372,13 +377,15 @@ const PAINT_GLSL = /* glsl */ `#include <clearcoat_normal_fragment_maps>
 			}
 		#endif
 		// Flakes in cells about a pixel across (never under 0.25 mm), fixed to the body; about two cells in five hold
-		// a flake that catches the light, each tilted its own way off the surface
-		// (past 45 m, or with no flake in the paint, the amount is 0 and the glint reads none of it)
-		${LEVER_CARPBR ? "if ( uLcPaint.x > 0.0 && length( vViewPosition ) < 45.0 ) {" : "{"}
+		// a flake that catches the light, each tilted its own way off the surface. Real flake is a tenth of a millimetre:
+		// it shows only where a pixel covers little more than that. From the driving views a pixel is several
+		// millimetres of paint, and a cell that size glinting whole was a grain of salt on the bodywork
+		float lcFlakeNear = 1.0 - smoothstep( ${FLAKE_FOOT_M[0]}, ${FLAKE_FOOT_M[1]}, lcFoot );
+		${LEVER_CARPBR ? "if ( uLcPaint.x * lcFlakeNear > 0.0 ) {" : "{"}
 		float lcCell = 0.00025 * exp2( ceil( log2( max( lcFoot * 1.5, 0.00025 ) / 0.00025 ) ) );
 		vec3 lcR = lcHash33( floor( vLcSurfObj / lcCell ) + 0.5 );
 		lcFlakeN = normalize( normal + ( lcHash33( lcR * 91.7 ) - 0.5 ) * 0.5 );
-		lcFlakeAmt = uLcPaint.x * ( 0.25 + 0.75 * metalnessFactor ) * step( 0.6, lcR.x ) * ( 1.0 - smoothstep( 12.0, 45.0, length( vViewPosition ) ) ) * ( 1.0 - lcDirt );
+		lcFlakeAmt = uLcPaint.x * ( 0.25 + 0.75 * metalnessFactor ) * step( 0.6, lcR.x ) * lcFlakeNear * ( 1.0 - lcDirt );
 		lcFlakeTint = mix( vec3( 1.0 ), diffuseColor.rgb / max( max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ), 1e-3 ), 0.5 );
 		}
 	}`;
@@ -388,7 +395,7 @@ const FLAKE_DIRECT_ANCHOR = "reflectedLight.directSpecular += irradiance * specu
 const FLAKE_DIRECT_GLSL = /* glsl */ `${FLAKE_DIRECT_ANCHOR}
 	if ( lcFlakeAmt > 0.0 ) {
 		vec3 lcHalf = normalize( directLight.direction + geometryViewDir );
-		float lcGlint = pow( saturate( dot( lcFlakeN, lcHalf ) ), 900.0 ) * 5.0 * lcFlakeAmt;
+		float lcGlint = pow( saturate( dot( lcFlakeN, lcHalf ) ), 900.0 ) * ${FLAKE_GLINT.toFixed(1)} * lcFlakeAmt;
 		reflectedLight.directSpecular += directLight.color * saturate( dot( geometryNormal, directLight.direction ) ) * lcGlint * lcFlakeTint;
 	}`;
 
