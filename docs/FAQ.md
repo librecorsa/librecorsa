@@ -70,7 +70,7 @@ Browser offline play is not supported yet. If you clone the repository, you can 
 
 ### My Xbox controller doesn't vibrate on my Mac. Why?
 
-Over a USB cable, Chrome and other Chromium browsers on macOS (version 148 and later) report the controller's motors but nothing moves. Connect the controller by Bluetooth instead and vibration works, including the brake trigger's warning on the new physics. See [Controls](CONTROLS.md).
+Over a USB cable, Chrome and other Chromium browsers on macOS (version 148 and later) report the controller's motors but nothing moves. Connect the controller by Bluetooth instead and vibration works, including the brake trigger's warning. See [Controls](CONTROLS.md).
 
 ### How do I race my friends?
 
@@ -86,13 +86,13 @@ Open **Multiplayer** and click **Host a room**, then share the invite link or si
 
 The leaderboard checks every lap for plausibility, though it cannot prove a lap was driven legitimately. If a time looks wrong, report the entry in a GitHub issue and I will inspect it.
 
-### What is the new physics?
+### What changed in the physics?
 
-A second physics engine, written in Rust, that you can turn on in **Settings** under **Driving**. It works out your car's tyres, suspension, aerodynamics and hybrid system 2,000 times a second, and I have checked it against real telemetry and published figures for the cars that have them. It is a preview: it drives differently and it will have faults. The current physics stays the default. Please report what feels wrong in a [GitHub issue](https://github.com/librecorsa/librecorsa/issues/new/choose).
+LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI drivers run on it. The old one is gone. Tyres heat and wear in full, a hard lock-up leaves a flat spot that stays until you change tyres, and there are no realism levels any more. If a car feels too hard to drive, turn ABS and TC up: in **Settings**, under **Driving**, set the assist level to **Intermediate** or **Beginner**. I have checked the physics against real telemetry and published figures for the cars that have them, but it will have faults: please report what feels wrong in a [GitHub issue](https://github.com/librecorsa/librecorsa/issues/new/choose).
 
-### Why don't my laps count with the new physics?
+### Where did my lap times go?
 
-The two engines do not give the same lap times, so a shared board would not compare like with like. Laps on the new one go on no leaderboard, weekly challenge or career time. Turn the setting off and your laps count as before.
+All lap times started again with the new physics: the online leaderboards, personal bests and the weekly challenge. The cars drive differently, so old times can't be compared. The earlier boards are still there to read: pick **Physics V1**, **V2** or **V3** in a board's version picker. New laps go on **Physics V4**.
 
 ### Do I need an account? What do you collect?
 
