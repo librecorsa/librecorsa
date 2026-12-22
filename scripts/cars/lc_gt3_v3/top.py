@@ -1,5 +1,5 @@
 """
-What sits in the LC-GT3 v3's upper surfaces: the bonnet's two exits, the louvres over the front wheels, the wiper, and the
+What sits in the LC-GT3 v3's upper surfaces: the bonnet's two exits, the louvres over the front wheels, and the
 roof's escape hatch.
 
 The radiator's and the engine bay's air comes up through the two big exits; the slats over the front wheels let the pressure
@@ -9,10 +9,10 @@ import numpy as np
 
 import form as F
 from form import ARC, RIM, TOPV, land, line
-from panels import BASE, BLACK, CARBON, GAP, PAINT
+from panels import BASE, CARBON, GAP, PAINT
 from parts import fasteners, fin, flat_loop, grow, lip, louvres, recess
-from skin import Part, densify, grid, panel, tube
-from smooth import curve, path, round_corners, unit
+from skin import Part, densify, grid, panel
+from smooth import curve, path, round_corners
 
 MIRROR = np.array([-1.0, 1.0, 1.0])
 LOUVRE_X, LOUVRE_Y = (0.790, 0.858), (-1.560, -1.090)          # where the wheel arch's roof is open under the louvres
@@ -79,7 +79,6 @@ def build(P, L):
     q = np.stack([x, np.full(7, 0.4255)], 1)
     grid(p, np.stack([land(BASE, TOPV, q) - BASE.normal(land(BASE, TOPV, q)) * 0.0045, floor(q) + [0, 0, 0.0012]]), "liner_black", out=(0, -1.0, 0))
     fasteners(p, BASE, land(BASE, TOPV, np.array([[s * x, y] for s in (1, -1) for x, y in ((0.215, 0.295), (0.208, 0.688))])), segs=10)
-    wiper(P)
 
 
 def radiator_exit(p):
@@ -113,22 +112,3 @@ def wheel_louvres(p):
     low = np.stack([top[:, 0], top[:, 1], zc + np.sqrt(r * r - (top[:, 1] - yc) ** 2) - 0.002], 1)
     top = top - BASE.normal(top) * 0.004
     grid(p, np.stack([top, low]), "liner_black", closed_v=True, out=np.array([top[:, 0].mean(), top[:, 1].mean(), 0]) * [1, 1, 0] - top * [1, 1, 0])
-
-
-def wiper(P):
-    """One arm, parked across the foot of the screen"""
-    p = P["wiper"] = Part("wiper")
-    off = lambda x, y, d: land(BASE, TOPV, np.array([[x, y]]))[0] + BASE.normal(land(BASE, TOPV, np.array([[x, y]])))[0] * d
-    root = off(0.045, -0.716, -0.016)
-    tube(p, [root - [0, 0, 0.012], root + [0, 0, 0.036]], 0.0105, BLACK, segs=12)
-    keys = [(0.045, -0.716, 0.018), (0.052, -0.625, 0.034), (0.066, -0.50, 0.030), (0.090, -0.345, 0.024)]
-    arm = curve([off(*k) for k in keys], 5)
-    tube(p, arm, np.linspace(0.0075, 0.0045, len(arm)), BLACK, segs=7)
-    a, b = (0.052, -0.620), (0.150, -0.080)
-    t = np.linspace(0, 1, 14)
-    S = land(BASE, TOPV, np.stack([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], 1))
-    N = BASE.normal(S)
-    tube(p, S + N * 0.0125, 0.0050 * np.minimum(1, 0.5 + np.minimum(t, 1 - t) * 12), BLACK, segs=7)
-    side = unit(np.cross(N, np.gradient(S, axis=0)))
-    for s in (1, -1):
-        grid(p, np.stack([S + N * 0.010 + side * 0.0016 * s, S + N * 0.0005 + side * 0.0006 * s]), BLACK, out=side * s)

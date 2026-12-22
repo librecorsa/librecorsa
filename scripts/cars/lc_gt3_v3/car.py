@@ -18,6 +18,7 @@ import cabin_switches
 import cockpit
 import floor
 import front
+import hardware
 import palette
 import panels
 import rear
@@ -25,14 +26,15 @@ import sides
 import steering
 import top
 import wheels
+import wiper
 
 CABIN = (cabin_shell, cabin_doors, cabin_roof, cabin_cage, cabin_dash, cabin_switches, cabin_pedals, cabin_seat, cabin_nets, cabin_kit, cabin_rear)
-MODULES = (front, top, sides, rear, floor) + CABIN
+MODULES = (front, top, sides, rear, hardware, floor) + CABIN
 SIDED = ("wing", "cove", "door", "cheek", "quarter", "side_glass", "side_post", "side_rear")     # drawn on the left only
 
 
 def build(with_wheels=True, only=None):
-    """`only`: names of panels to cut and modules to run (front, top, sides, rear, wing, floor), while working on them"""
+    """`only`: names of panels to cut and modules to run (front, top, sides, rear, hardware, wiper, wing, floor), while working on them"""
     mats = palette.materials()
     t = time.time()
     L = panels.shut_lines(front)
@@ -60,6 +62,8 @@ def build(with_wheels=True, only=None):
                 o["mirror"] = {"node": name, "kn5": []}          # the game draws a live picture on these
     if with_wheels:
         tris.update(wheels.place(mats))
+    if only is None or "wiper" in only:
+        tris["wiper"] = wiper.place(mats)
     if only is None or "steering" in only:
         made, lights = steering.place(mats)
         tris.update(made)

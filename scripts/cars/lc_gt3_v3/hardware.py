@@ -1,0 +1,289 @@
+"""
+The small hardware on the outside of the LC-GT3 v3: what the crew and the marshals reach for. Bonnet pins, quarter-turns and the
+arches' screws, the towing eyes, the fuel coupling, the air jacks' socket, the two switches at the foot of the screen with their
+marks, the aerials, the lamps over the start numbers, the side markers and the washers' jets.
+"""
+import numpy as np
+
+import exterior_print as X
+import form as F
+from form import FRONTV, REARV, SIDEV, TOPV, land
+from panels import BASE, TAIL_SINK, sill_z
+from parts import bolt, drawn, fin, ring_flat
+from skin import Part, cap, grid, panel, plate, tube
+from smooth import path, unit
+from turned import disc_cap, revolve
+
+SHEET = X.SHEET
+FUEL, FUEL_R = (0.790, 1.300), 0.0660          # the fuel coupling on the haunch, behind the fuel's limit at y 1.10, and its hole
+MARK = 0.085                                   # how large the marshals' marks are
+KILL, PULL = (0.722, -0.490), (0.722, -0.605)  # the main switch and the extinguisher's handle, on the left wing beside the cowl
+
+
+def holes(L):
+    return {"quarter": ([land(BASE, TOPV, ring_flat(FUEL, FUEL_R, 52))], [(0.0, 0.0024, 0.010)])}
+
+
+def build(P, L):
+    p = Part("hardware")
+    q = Part("left")
+    bonnet_pins(q)
+    turns(q)
+    arch_screws(q)
+    number_lamp(q)
+    marker(q, [-0.800, 0.618], "lc_side_marker")
+    jet(q)
+    p.merge(q.both())
+    for s in (1, -1):
+        fuel(p, s)
+    front_eye(p)
+    rear_eye(p)
+    air_socket(p)
+    switches(p)
+    aerials(p)
+    P["hardware"] = p
+    q = Part("markers")                         # with the rear lamp, whose light they share
+    marker(q, [1.862, 0.598], "lc_taillight_ring")
+    P["tail_light"].merge(q.both())
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Standing things on the skin
+# ---------------------------------------------------------------------------------------------------------------------
+def spot(fam, at, up=(0.0, 1.0, 0.0), form=BASE):
+    """A place on the skin: the point, and axes there as columns, out of the skin, along `up`, and across"""
+    c = land(form, fam, np.array([at], float))[0]
+    n = form.normal(c[None])[0]
+    u = unit(np.asarray(up, float) - n * (np.asarray(up, float) @ n))
+    return c, np.stack([n, u, np.cross(n, u)], 1)
+
+
+def stood(p, at, make):
+    """What `make(q)` turns about the x axis, stood on a place from spot()"""
+    c, M = at
+    q = Part("tmp")
+    make(q)
+    return p.merge(q.moved(M, c))
+
+
+def spun(q, prof, segs, colour, crisp=30.0):
+    """A turned piece in one of the sheet's plain colours, or in a material of its own"""
+    if colour in X.PLAIN:
+        return X.dyed(q, colour, lambda t: revolve(t, prof, segs, SHEET, crisp=crisp))
+    return revolve(q, prof, segs, colour, crisp=crisp)
+
+
+def lid(q, x, r, segs, colour):
+    if colour in X.PLAIN:
+        return X.dyed(q, colour, lambda t: disc_cap(t, x, r, segs, SHEET))
+    return disc_cap(q, x, r, segs, colour)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Fasteners
+# ---------------------------------------------------------------------------------------------------------------------
+def bonnet_pins(p):
+    """One near each corner: a black plate, the pin through it, and a spring clip through the pin"""
+    for at in ((0.440, -2.030), (0.560, -0.735)):
+        def pin(q):
+            spun(q, [(-0.0005, 0.0235), (0.0008, 0.0235), (0.0018, 0.0222), (0.0018, 0.0068), (-0.0020, 0.0060)], 22, "dark", crisp=50)
+            spun(q, [(-0.0020, 0.0044), (0.0130, 0.0044), (0.0152, 0.0030)], 12, "alloy")
+            lid(q, 0.0152, 0.0030, 12, "alloy")
+            wire = path([(-0.0120, -0.0016), (0.0, 0.0), (0.0260, 0.0018), (0.0345, 0.0050), (0.0325, 0.0105), (0.0250, 0.0088), (0.0110, 0.0052), (0.0010, 0.0070), (-0.0080, 0.0050), (-0.0150, 0.0085)], per=2)
+            X.dyed(q, "steel", lambda t: tube(t, np.stack([np.full(len(wire), 0.0088), wire[:, 0], wire[:, 1]], 1), 0.0012, SHEET, segs=5))
+        stood(p, spot(TOPV, at), pin)
+
+
+def turns(p):
+    """Quarter-turns where panels come off in the pits: the bumper's side and its chin, the bonnet's edge, the deck, the tail and the
+    sill. Each is a low head whose slot is on the sheet"""
+    y = np.array([-0.78, -0.50, -0.14, 0.22, 0.47])
+    k = 0
+    for fam, flat, sink in ((SIDEV, [(-1.768, 0.405), (-1.768, 0.285), (-1.770, 0.165)], 0.0), (TOPV, [(0.575, -1.690), (0.630, -1.200), (0.500, 1.680), (0.590, 2.020)], 0.0),
+                            (SIDEV, np.stack([y, sill_z(y) - 0.022], 1), 0.0), (REARV, [(0.868, 0.790), (0.868, 0.550)], TAIL_SINK)):
+        for at in np.array(flat, float):
+            c, M = spot(fam, at)
+            k += 1
+            a = 2.4 * k                                    # (no two were turned to the same place)
+            turn = np.array([[1.0, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]])
+
+            def head(q, r=0.0088, segs=16):
+                spun(q, [(-0.0006, r), (0.0007, r * 0.96), (0.0013, r * 0.80)], segs, "steel", crisp=80)
+                e = np.linspace(0, 2 * np.pi, segs, endpoint=False)
+                q.U[len(q.V)] = X.mark_uv("turn", np.cos(e), np.sin(e))
+                disc_cap(q, 0.0013, r * 0.80, segs, SHEET)
+            stood(p, (c - M[:, 0] * sink, M @ turn), head)
+
+
+def arch_screws(p):
+    """Five small round heads on the flat band round each opening: they hold the liner"""
+    for end, angles in (("F", (52, 78, 104, 130, 151)), ("R", (52, 80, 108, 136, 162))):
+        c, a = F.ARCH[end], np.radians(angles)
+        r, y, z = c["r"] + 0.5 * F.LIP, (-F.WHEEL_Y if end == "F" else F.WHEEL_Y) + c["dy"], F.HUB_Z[end] + c["dz"]
+        for q in np.stack([y + r * np.cos(a), z + r * np.sin(a)], 1):
+            stood(p, spot(SIDEV, q, up=(0, 0, 1)), lambda t: (spun(t, [(-0.0004, 0.0056), (0.0014, 0.0050), (0.0026, 0.0030), (0.0010, 0.0026)], 10, "steel", crisp=50), lid(t, 0.0010, 0.0026, 10, "soot")))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Towing eyes
+# ---------------------------------------------------------------------------------------------------------------------
+def eye(p, x, c, shank, thick=0.0085, r0=0.0300, r1=0.0425):
+    """A flat red eye standing fore and aft at x, its hole at c (y, z), on a shank whose other end is at `shank` (y0, z0), 36 mm deep"""
+    c, e = np.array(c, float), np.array(shank, float)
+    d = unit(e - c)
+    side = np.array([-d[1], d[0]])
+    a = np.linspace(0, 2 * np.pi, 32, endpoint=False)
+    out = np.array([c + r1 * (np.cos(k) * -d + np.sin(k) * side) for k in np.linspace(-0.72 * np.pi, 0.72 * np.pi, 25)])
+    loop = np.concatenate([out, [e + side * 0.018, e - side * 0.018]])
+    X.dyed(p, "red", lambda q: fin(q, loop, x, thick, SHEET, corner=0.004, h=0.3, edge_h=0.05, holes=[c + r0 * np.stack([np.cos(a), np.sin(a)], 1)]))
+
+
+def front_eye(p):
+    """Between two of the mouth's vanes, short of the splitter's edge, with its arrow on the paint above"""
+    x = -0.235
+    eye(p, x, (-2.218, 0.170), (-1.936, 0.174))
+    X.laid(p, "tow", BASE, FRONTV, land(BASE, FRONTV, np.array([[x, 0.2605]]))[0], 0.041, (0, 0, 1))
+
+
+def rear_eye(p):
+    """Out of the carbon under the lamp, over the diffuser"""
+    x = 0.500
+    y = float(land(BASE, REARV, np.array([[x, 0.440]]))[0, 1])
+    eye(p, x, (y + 0.062, 0.448), (y - 0.050, 0.446))
+    # the plate it comes out of
+    c, M = spot(REARV, (x, 0.446), up=(0, 0, 1))
+    c = c - M[:, 0] * TAIL_SINK
+    loop = drawn([(-0.034, -0.017, "c"), (0.034, -0.017, "c"), (0.034, 0.017, "c"), (-0.034, 0.017, "c")], 0.010)
+    X.dyed(p, "dark", lambda q: plate(q, loop, lambda f: c + f[:, :1] * M[:, 1] + f[:, 1:] * M[:, 2] + M[:, 0] * 0.0012, 0.0036, SHEET, h=0.2, corner=0, edge_h=0.05, round_n=1, bottom=False))
+    for s in (1, -1):
+        bolt(p, c + M[:, 1] * 0.0255 * s + M[:, 0] * 0.0028, M[:, 0], r=0.0042, high=0.0030, material="alloy_bare", washer=0, segs=6)
+    X.laid(p, "tow", BASE, REARV, land(BASE, REARV, np.array([[x + 0.070, 0.448]]))[0], 0.044, (1, 0, 0), lift=0.0010 - TAIL_SINK)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Fuel and air
+# ---------------------------------------------------------------------------------------------------------------------
+def fuel(p, side):
+    """The coupling on the haunch: a dished surround, the alloy collar with the three slots the filler locks into, and the sprung flap
+    that closes it, on its hinge"""
+    c, M = spot(TOPV, FUEL, up=(0, 1.0, 0))
+    q = Part("fuel")
+    spun(q, [(-0.0040, 0.0640), (-0.0052, 0.0622), (-0.0180, 0.0590), (-0.0200, 0.0575), (-0.0200, 0.0480)], 48, "black", crisp=25)
+    # the collar: a slotted ring, bevelled on both edges
+    prof = [(-0.0200, 0.0500), (-0.0062, 0.0500), (-0.0046, 0.0486), (-0.0046, 0.0412), (-0.0060, 0.0398), (-0.0230, 0.0398)]
+    lugs = lambda a, r: np.where(r > 0.0470, r, r + 0.0050 * (np.cos(3 * a) > 0.86) * (r < 0.0450))
+    X.dyed(q, "alloy", lambda t: revolve(t, prof, 54, SHEET, crisp=25, lobes=lugs))
+    spun(q, [(-0.0215, 0.0470), (-0.0215, 0.0360)], 36, "soot")
+    # the flap, a little under the collar's edge, to be read from beside the car: the top of its picture points at the car's middle
+    spun(q, [(-0.0215, 0.0384), (-0.0112, 0.0384), (-0.0098, 0.0370)], 36, "dark", crisp=25)
+    disc_cap(q, -0.0098, 0.0370, 36, SHEET)
+    e = q.V[-1] @ M.T / 0.0370
+    q.U[len(q.V) - 1] = X.mark_uv("flap", e[:, 1] * side, -e[:, 0])
+    # its hinge across the front edge, with the spring's coils
+    X.dyed(q, "steel", lambda t: tube(t, [[-0.0082, -0.0345, -0.0175], [-0.0082, -0.0345, 0.0175]], 0.0022, SHEET, segs=8))
+    a = np.linspace(0, 2 * np.pi * 6, 43)
+    X.dyed(q, "alloy", lambda t: tube(t, np.stack([-0.0082 + 0.0036 * np.cos(a), -0.0345 + 0.0036 * np.sin(a), np.linspace(-0.0085, 0.0085, 43)], 1), 0.0008, SHEET, segs=4))
+    q.moved(M, c)
+    p.merge(q if side > 0 else q.mirrored())
+
+
+def air_socket(p):
+    """Where the air line for the jacks goes in, on the right of the tail"""
+    c, M = spot(REARV, (-0.500, 0.445), up=(0, 0, 1))
+    at = (c - M[:, 0] * TAIL_SINK, M)
+
+    def socket(q):
+        spun(q, [(-0.0010, 0.0290), (0.0012, 0.0290), (0.0026, 0.0276), (0.0026, 0.0205)], 24, "dark", crisp=50)
+        spun(q, [(0.0026, 0.0205), (0.0120, 0.0195), (0.0135, 0.0180), (0.0135, 0.0142), (0.0125, 0.0130), (0.0020, 0.0130)], 24, "alloy", crisp=25)
+        spun(q, [(0.0020, 0.0130), (0.0020, 0.0066), (0.0090, 0.0060), (0.0105, 0.0044)], 16, "gold", crisp=25)
+        lid(q, 0.0105, 0.0044, 16, "gold")
+    stood(p, at, socket)
+    for k in range(4):
+        a = np.pi / 4 + k * np.pi / 2
+        bolt(p, at[0] + (M[:, 1] * np.cos(a) + M[:, 2] * np.sin(a)) * 0.0248 + M[:, 0] * 0.0024, M[:, 0], r=0.0023, high=0.0018, material="steel_dark", washer=0, segs=6)
+    X.laid(p, "air", BASE, REARV, land(BASE, REARV, np.array([[-0.560, 0.445]]))[0], 0.042, (0, 0, 1), lift=0.0010 - TAIL_SINK)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The marshals' switches, the aerials
+# ---------------------------------------------------------------------------------------------------------------------
+def switches(p):
+    """At the foot of the screen on the driver's side: the main switch, a red key to turn, and the extinguisher's red ring to pull, each
+    with its mark beside it, to be read from beside the car"""
+    in_ = (-1.0, 0.0, 0.0)
+
+    def key(q):
+        spun(q, [(-0.0005, 0.0220), (0.0020, 0.0220), (0.0036, 0.0204), (0.0036, 0.0130), (0.0085, 0.0118), (0.0098, 0.0104)], 24, "black", crisp=40)
+        lid(q, 0.0098, 0.0104, 24, "black")
+        loop = drawn([(-0.0175, -0.0050, "c"), (0.0175, -0.0036, "c"), (0.0175, 0.0036, "c"), (-0.0175, 0.0050, "c")], 0.0032)
+        X.dyed(q, "red", lambda t: plate(t, loop, lambda f: np.stack([np.full(len(f), 0.0150), f[:, 0], f[:, 1]], 1), 0.0110, SHEET, r=0.0020, h=0.2, corner=0, edge_h=0.05, round_n=2))
+    stood(p, spot(TOPV, KILL, up=in_), key)
+
+    def ring(q):
+        spun(q, [(-0.0005, 0.0170), (0.0020, 0.0170), (0.0034, 0.0156), (0.0034, 0.0090), (0.0110, 0.0074), (0.0122, 0.0060)], 20, "black", crisp=40)
+        lid(q, 0.0122, 0.0060, 20, "black")
+        a = np.linspace(0, 2 * np.pi, 22, endpoint=False)
+        o = np.stack([0.0140 + 0.0050 * (1 - np.cos(a)) * 0.5, 0.0165 * (1 - np.cos(a)) - 0.0020, 0.0165 * np.sin(a)], 1)
+        X.dyed(q, "red", lambda t: tube(t, o, 0.0024, SHEET, segs=6, closed=True))
+        X.dyed(q, "steel", lambda t: tube(t, [[0.0110, 0.0, 0.0], [0.0165, 0.0, 0.0]], 0.0034, SHEET, segs=10))
+    stood(p, spot(TOPV, PULL, up=in_), ring)
+    for name, at in (("battery", KILL), ("fire", PULL)):
+        X.laid(p, name, BASE, TOPV, land(BASE, TOPV, np.array([[at[0] + 0.078, at[1]]]))[0], MARK, in_)
+
+
+def aerials(p):
+    """On the roof behind the hatch: the radio's whip, the short one that listens to the tyres' pressure sensors, and the flat puck
+    that times the car by satellite"""
+    aft = np.array([0.0, 0.42, 0.907])
+    c, M = spot(TOPV, (0.150, 0.835))
+    stood(p, (c, M), lambda q: (spun(q, [(-0.0005, 0.0175), (0.0030, 0.0170), (0.0075, 0.0120), (0.0120, 0.0070)], 18, "rubber", crisp=60), lid(q, 0.0120, 0.0070, 18, "rubber")))
+    foot = c + M[:, 0] * 0.0085
+    X.dyed(p, "rubber", lambda q: tube(q, [foot + aft * k for k in (0, 0.022, 0.024, 0.175, 0.176, 0.182, 0.185)], [0.0042, 0.0036, 0.0016, 0.0010, 0.0022, 0.0022, 0.0010], SHEET, segs=7))
+    c, M = spot(TOPV, (-0.150, 0.835))
+    stood(p, (c, M), lambda q: (spun(q, [(-0.0005, 0.0125), (0.0030, 0.0125), (0.0042, 0.0113), (0.0042, 0.0070)], 16, "alloy", crisp=40), spun(q, [(0.0042, 0.0070), (0.0460, 0.0058), (0.0500, 0.0036)], 12, "rubber"), lid(q, 0.0500, 0.0036, 12, "rubber")))
+    stood(p, spot(TOPV, (0.0, 0.860)), lambda q: (spun(q, [(-0.0005, 0.0240), (0.0060, 0.0235), (0.0098, 0.0205), (0.0112, 0.0150)], 24, "white", crisp=60), lid(q, 0.0112, 0.0150, 24, "white")))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Lamps along the sides, and the washers
+# ---------------------------------------------------------------------------------------------------------------------
+def number_lamp(p):
+    """A slim lamp along the top of the door that shines down over the start number"""
+    y = np.linspace(-0.010, 0.170, 9)
+    top = 0.812
+    foot = lambda z: land(BASE, SIDEV, np.stack([y, np.full(9, z)], 1))
+    e = np.sin(np.linspace(0, np.pi, 9)) ** 0.35
+    e[0] = e[-1] = 0.0
+    A, B = foot(top), foot(top - 0.0135)
+    n = unit(BASE.normal(B) * [1, 1, 0])
+    down = np.array([0, 0, -1.0])
+    rows = [A - BASE.normal(A) * 0.0004, A + BASE.normal(A) * 0.0030 + down * 0.0015, B + n * 0.0098 * (0.35 + 0.65 * e[:, None]) + [0, 0, 0.0055], B + n * 0.0100 * (0.35 + 0.65 * e[:, None]) + [0, 0, 0.0020]]
+    G = np.stack(rows)
+    X.dyed(p, "black", lambda q: grid(q, G, SHEET, out=n + [0, 0, 0.4]))
+    inner = B + [0, 0, 0.0036]
+    grid(p, np.stack([rows[-1], inner - n * 0.0004]), "lc_headlight_ring", N=np.broadcast_to(unit(np.array([0.25, 0, -1.0])), (2, 9, 3)))
+    for k, s in ((0, -1), (-1, 1)):
+        X.dyed(p, "black", lambda q, k=k, s=s: cap(q, np.concatenate([G[:, k], [inner[k] - n[k] * 0.0004]]), SHEET, (0, s, 0)))
+
+
+def marker(p, at, material):
+    """A side marker: a slim lens in a black rim, standing 2 mm off the skin"""
+    a, b, r = 0.031, 0.0062, 0.0061
+    k = np.linspace(-np.pi / 2, np.pi / 2, 5)
+    half = np.stack([a - r + r * np.cos(k), b * np.sin(k)], 1)
+    q = np.concatenate([half, -half]) + at
+    rim = lambda d: q + np.stack([np.sign(q[:, 0] - at[0]) * d, (q[:, 1] - at[1]) / b * d], 1)
+    X.dyed(p, "black", lambda t: panel(t, BASE, SIDEV, [rim(0.0022), rim(0.0002)], SHEET, corner=0, sink=-0.0012, edges=[(0.0, 0.0008, 0.0010), (0.0, 0.0, 0.0010)], edge_h=0.03, roll=1))
+    panel(p, BASE, SIDEV, [q], material, corner=0, sink=-0.0024, edges=[(0.0, 0.0012, 0.0020)], edge_h=0.03, roll=1)
+
+
+def jet(p):
+    """A washer's jet on the bonnet's rear edge: a low black dome with two holes that look at the glass"""
+    c, M = spot(TOPV, (0.235, -0.758))
+    q = Part("tmp")
+    spun(q, [(-0.0004, 0.0088), (0.0016, 0.0082), (0.0040, 0.0060), (0.0050, 0.0030)], 14, "black", crisp=70)
+    lid(q, 0.0050, 0.0030, 14, "black")
+    p.merge(q.moved(M @ np.diag([1.0, 1.35, 1.0]), c))
+    for s in (1, -1):
+        d = unit(M[:, 1] + M[:, 0] * 0.55 + M[:, 2] * 0.22 * s)
+        X.dyed(p, "alloy", lambda t: tube(t, [c + d * 0.0030 + M[:, 2] * s * 0.0026, c + d * 0.0098 + M[:, 2] * s * 0.0026], 0.0013, SHEET, segs=6))
