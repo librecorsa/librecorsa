@@ -11,7 +11,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import table from '../../src/lib/sim/v4-lap-times.json';
 import { CAREER_SERIES } from '../../src/lib/career/ladder';
+import { CARS } from '../../src/lib/cars/car-registry';
 import { CARS_ON_HOLD } from '../../src/lib/cars/cars-on-hold';
+import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import { MAX_LAP_AVERAGE_KMH, MAX_SUSTAINED_ACCEL_G } from '../../src/lib/sim/lap-plausibility';
 import { challengeRaceLapS } from '../../src/lib/net/weekly-challenge';
 import { RACE_PAIRS } from '../../src/lib/net/race-rotation';
@@ -35,15 +37,20 @@ interface Row {
   skipped?: string;
 }
 
-const MAX_OFF_S = 0.5;
+// The most a lap may have with all four wheels off and against a barrier and still be a target (s): more is a mistake
+const MAX_OFF_S = 1.5;
+const MAX_WALL_S = 0.1;
 const [jobsFile, ...files] = process.argv.slice(2);
 const jobs = JSON.parse(readFileSync(jobsFile, 'utf8')) as string[];
 const rows = files
   .filter((f) => existsSync(f))
-  .flatMap((f) => readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Row));
+  .flatMap((f) => readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Row))
+  // (a listed car that drives another's physics has no laps of its own)
+  .filter((r) => r.car in VEHICLE_MODELS);
+const physicsOf = (id: string): VehicleModelId => CARS.find((c) => c.id === id)?.physics ?? (id as VehicleModelId);
 const by = new Map(rows.map((r) => [`${r.track} ${r.car}`, r]));
 /** A lap the driver made a mistake on is no target */
-const clean = (r: Row) => (r.offS ?? 0) <= MAX_OFF_S && (r.wallS ?? 0) === 0;
+const clean = (r: Row) => (r.offS ?? 0) <= MAX_OFF_S && (r.wallS ?? 0) <= MAX_WALL_S;
 // Hill climbs have no lap target that reads the table: their rows are for the limits only
 const HILLS = new Set((JSON.parse(readFileSync('public/tracks/index.json', 'utf8')) as { id: string; type?: string }[]).filter((t) => t.type === 'hillclimb').map((t) => t.id));
 // The figures being compared are the ones without the table
@@ -88,7 +95,7 @@ const scaled: string[] = [];
 const unscaled: string[] = [];
 for (const series of CAREER_SERIES) {
   for (const track of series.calendar) {
-    for (const car of series.cars) {
+    for (const car of new Set(series.cars.map(physicsOf))) {
       const pair = `${track} ${car}`;
       const row = by.get(pair);
       if (CARS_ON_HOLD.has(car) || (row?.lapMs && row.valid !== false && !row.error && clean(row)) || out[track]?.[car] || scaled.includes(pair) || unscaled.includes(pair)) continue;
