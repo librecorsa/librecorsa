@@ -523,12 +523,14 @@
     "quality": {
       "label": "畫質",
       "options": {
+        "verylow": "極低",
         "low": "低",
         "medium": "中",
         "high": "高",
         "ultra": "極致（測試版）"
       },
       "details": {
+        "verylow": "拿掉螢幕特效的「低」",
         "low": "無陰影與泛光，較低解析度",
         "medium": "有陰影，無泛光",
         "mediumTouch": "有陰影，無泛光與 MSAA",
@@ -561,7 +563,8 @@
     },
     "sharpen": {
       "label": "銳利化",
-      "hint": "縮放後強化邊緣與柏油路面清晰度"
+      "hint": "縮放後強化邊緣與柏油路面清晰度",
+      "offVeryLow": "「極低」畫質下無法使用"
     },
     "fpsCap": {
       "label": "幀率",
@@ -894,7 +897,8 @@
     },
     "radialBlur": {
       "label": "放射模糊",
-      "hint": "高速時讓畫面邊緣由中心向外模糊。"
+      "hint": "高速時讓畫面邊緣由中心向外模糊。",
+      "offVeryLow": "「極低」畫質下無法使用"
     },
     "cameraShake": {
       "label": "鏡頭晃動",
@@ -1275,6 +1279,9 @@
       "ultraLeaving": "仍在使用極致",
       "ultraLeavingHint": "立即切換會以 WebGL 重新開始這次駕駛。",
       "ultraLeavingLater": "離開賽車後，新的畫質會以 WebGL 啟用。",
+      "graphicsWaiting": "畫質等待切換中",
+      "graphicsWaitingHint": "立即切換會以新設定重新開始這次駕駛。",
+      "graphicsWaitingLater": "離開賽車後，新設定會啟用。",
       "switchNow": "立即切換",
       "ultraOnWebGL": "極致正以高畫質執行",
       "ultraOnWebGLHint": "WebGPU 最近在此瀏覽器失敗，所以遊戲改以 WebGL 繪製。",

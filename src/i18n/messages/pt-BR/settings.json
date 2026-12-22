@@ -523,12 +523,14 @@
     "quality": {
       "label": "Qualidade",
       "options": {
+        "verylow": "Muito baixa",
         "low": "Baixa",
         "medium": "Média",
         "high": "Alta",
         "ultra": "Ultra (beta)"
       },
       "details": {
+        "verylow": "Baixa sem os efeitos de tela",
         "low": "Sem sombras nem bloom, resolução menor",
         "medium": "Sombras, sem bloom",
         "mediumTouch": "Sombras, sem bloom nem MSAA",
@@ -561,7 +563,8 @@
     },
     "sharpen": {
       "label": "Nitidez",
-      "hint": "Realça bordas e asfalto após o escalonamento"
+      "hint": "Realça bordas e asfalto após o escalonamento",
+      "offVeryLow": "Não disponível em Muito baixa"
     },
     "fpsCap": {
       "label": "Taxa de quadros",
@@ -894,7 +897,8 @@
     },
     "radialBlur": {
       "label": "Desfoque radial",
-      "hint": "Desfoca as bordas da imagem do centro para fora em alta velocidade."
+      "hint": "Desfoca as bordas da imagem do centro para fora em alta velocidade.",
+      "offVeryLow": "Não disponível em Muito baixa"
     },
     "cameraShake": {
       "label": "Tremor da câmera",
@@ -1275,6 +1279,9 @@
       "ultraLeaving": "Ainda no Ultra",
       "ultraLeavingHint": "Trocar agora reinicia esta sessão com WebGL.",
       "ultraLeavingLater": "O novo nível começa com WebGL quando você sair do carro.",
+      "graphicsWaiting": "Gráficos aguardando a troca",
+      "graphicsWaitingHint": "Trocar agora reinicia esta sessão com o novo ajuste.",
+      "graphicsWaitingLater": "O novo ajuste vale quando você sair do carro.",
       "switchNow": "Trocar agora",
       "ultraOnWebGL": "Ultra rodando como Alta",
       "ultraOnWebGLHint": "O WebGPU falhou recentemente neste navegador, então o jogo desenha com WebGL.",

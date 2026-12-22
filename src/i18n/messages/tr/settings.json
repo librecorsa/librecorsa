@@ -523,12 +523,14 @@
     "quality": {
       "label": "Kalite",
       "options": {
+        "verylow": "Çok düşük",
         "low": "Düşük",
         "medium": "Orta",
         "high": "Yüksek",
         "ultra": "Ultra (beta)"
       },
       "details": {
+        "verylow": "Ekran efektleri olmadan Düşük",
         "low": "Gölge ve parlama yok, düşük çözünürlük",
         "medium": "Gölgeler açık, parlama yok",
         "mediumTouch": "Gölgeler açık, parlama ve MSAA yok",
@@ -561,7 +563,8 @@
     },
     "sharpen": {
       "label": "Keskinleştir",
-      "hint": "Ölçekleme sonrası kenarları ve asfaltı netleştirir"
+      "hint": "Ölçekleme sonrası kenarları ve asfaltı netleştirir",
+      "offVeryLow": "Çok düşük ayarında yok"
     },
     "fpsCap": {
       "label": "Kare hızı",
@@ -894,7 +897,8 @@
     },
     "radialBlur": {
       "label": "Radyal bulanıklık",
-      "hint": "Yüksek hızda görüntünün kenarlarını ortadan dışa doğru bulanıklaştırır."
+      "hint": "Yüksek hızda görüntünün kenarlarını ortadan dışa doğru bulanıklaştırır.",
+      "offVeryLow": "Çok düşük ayarında yok"
     },
     "cameraShake": {
       "label": "Kamera sarsıntısı",
@@ -1275,6 +1279,9 @@
       "ultraLeaving": "Hâlâ Ultra'da",
       "ultraLeavingHint": "Şimdi geç, bu sürüşü WebGL ile yeniden başlatır.",
       "ultraLeavingLater": "Yeni seviye, arabadan inince WebGL ile başlar.",
+      "graphicsWaiting": "Grafik ayarı değişmek için bekliyor",
+      "graphicsWaitingHint": "Şimdi geç, bu sürüşü yeni ayarla yeniden başlatır.",
+      "graphicsWaitingLater": "Yeni ayar, arabadan inince başlar.",
       "switchNow": "Şimdi geç",
       "ultraOnWebGL": "Ultra, Yüksek olarak çalışıyor",
       "ultraOnWebGLHint": "WebGPU bu tarayıcıda yakın zamanda başarısız oldu, bu yüzden oyun WebGL ile çiziyor.",

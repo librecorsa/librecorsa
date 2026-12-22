@@ -523,12 +523,14 @@
     "quality": {
       "label": "Quality",
       "options": {
+        "verylow": "Very Low",
         "low": "Low",
         "medium": "Medium",
         "high": "High",
         "ultra": "Ultra (beta)"
       },
       "details": {
+        "verylow": "Low without the screen effects",
         "low": "No shadows or bloom, lower resolution",
         "medium": "Shadows, no bloom",
         "mediumTouch": "Shadows, no bloom or MSAA",
@@ -561,7 +563,8 @@
     },
     "sharpen": {
       "label": "Sharpen",
-      "hint": "Sharpens edges and track surface detail after scaling"
+      "hint": "Sharpens edges and track surface detail after scaling",
+      "offVeryLow": "Not in Very Low"
     },
     "fpsCap": {
       "label": "Frame rate",
@@ -894,7 +897,8 @@
     },
     "radialBlur": {
       "label": "Radial blur",
-      "hint": "Adds outward radial blur around the screen edges at high speed."
+      "hint": "Adds outward radial blur around the screen edges at high speed.",
+      "offVeryLow": "Not in Very Low"
     },
     "cameraShake": {
       "label": "Camera shake",
@@ -1275,6 +1279,9 @@
       "ultraLeaving": "Still using Ultra",
       "ultraLeavingHint": "Select Switch now to restart this drive on the standard renderer.",
       "ultraLeavingLater": "The new preset activates when you leave the car.",
+      "graphicsWaiting": "Waiting to change graphics",
+      "graphicsWaitingHint": "Select Switch now to restart this drive with the new setting.",
+      "graphicsWaitingLater": "The new setting activates when you leave the car.",
       "switchNow": "Switch now",
       "ultraOnWebGL": "Ultra is running as High",
       "ultraOnWebGLHint": "WebGPU recently failed in this browser, so the standard renderer is active.",

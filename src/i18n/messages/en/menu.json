@@ -483,6 +483,7 @@
   "gpuLost": {
     "lostTitle": "Your graphics driver stopped responding",
     "lostBodyLower": "The game is paused. Switching to Low graphics usually fixes it.",
+    "lostBodyVeryLow": "The game is paused. Switching to Very Low graphics usually fixes it.",
     "lostBody": "The game is paused. If it keeps happening, check that hardware acceleration is enabled in your browser settings.",
     "backgroundTitle": "Graphics reset",
     "backgroundBody": "This can happen while the game is in the background. The session is paused.",
@@ -492,7 +493,8 @@
     "unavailableBody": "Enable hardware acceleration in your browser settings, then reload the page.",
     "reloadPage": "Reload page",
     "retry": "Try again",
-    "lower": "Switch to Low and reload"
+    "lower": "Switch to Low and reload",
+    "lowerVeryLow": "Switch to Very Low and reload"
   },
   "physicsLost": {
     "failedTitle": "The physics stopped working",

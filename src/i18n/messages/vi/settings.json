@@ -523,12 +523,14 @@
     "quality": {
       "label": "Chất lượng",
       "options": {
+        "verylow": "Rất thấp",
         "low": "Thấp",
         "medium": "Trung bình",
         "high": "Cao",
         "ultra": "Siêu cao (beta)"
       },
       "details": {
+        "verylow": "Mức Thấp bỏ hiệu ứng màn hình",
         "low": "Không đổ bóng hoặc tỏa sáng, độ phân giải thấp hơn",
         "medium": "Có đổ bóng, không hiệu ứng tỏa sáng",
         "mediumTouch": "Có đổ bóng, không tỏa sáng hay MSAA",
@@ -561,7 +563,8 @@
     },
     "sharpen": {
       "label": "Làm nét",
-      "hint": "Làm sắc cạnh và mặt đường nhựa sau khi phóng tỉ lệ"
+      "hint": "Làm sắc cạnh và mặt đường nhựa sau khi phóng tỉ lệ",
+      "offVeryLow": "Không có ở mức Rất thấp"
     },
     "fpsCap": {
       "label": "Tốc độ khung hình",
@@ -894,7 +897,8 @@
     },
     "radialBlur": {
       "label": "Làm mờ hướng tâm",
-      "hint": "Làm mờ các cạnh hình từ giữa ra ngoài ở tốc độ cao."
+      "hint": "Làm mờ các cạnh hình từ giữa ra ngoài ở tốc độ cao.",
+      "offVeryLow": "Không có ở mức Rất thấp"
     },
     "cameraShake": {
       "label": "Rung camera",
@@ -1275,6 +1279,9 @@
       "ultraLeaving": "Vẫn đang ở mức Siêu cao",
       "ultraLeavingHint": "Chuyển ngay sẽ bắt đầu lại lượt chạy này bằng WebGL.",
       "ultraLeavingLater": "Mức mới sẽ bắt đầu bằng WebGL khi bạn rời xe.",
+      "graphicsWaiting": "Đang chờ đổi đồ họa",
+      "graphicsWaitingHint": "Chuyển ngay sẽ bắt đầu lại lượt chạy này với thiết lập mới.",
+      "graphicsWaitingLater": "Thiết lập mới sẽ áp dụng khi bạn rời xe.",
       "switchNow": "Chuyển ngay",
       "ultraOnWebGL": "Siêu cao đang chạy như mức Cao",
       "ultraOnWebGLHint": "WebGPU vừa gặp lỗi trên trình duyệt này, nên trò chơi vẽ bằng WebGL.",

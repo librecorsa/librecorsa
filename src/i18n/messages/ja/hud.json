@@ -545,6 +545,7 @@
       "mainMenu": "メインメニュー",
       "switchToUltra": "今すぐウルトラへ切替",
       "leaveUltra": "今すぐウルトラを終了",
+      "switchGraphics": "新しいグラフィックを今すぐ適用",
       "switchRestarts": "セッションをリスタートします",
       "raceTheAi": "AIとレース",
       "raceSettings": "レース設定"

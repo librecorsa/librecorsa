@@ -523,12 +523,14 @@
     "quality": {
       "label": "Qualità",
       "options": {
+        "verylow": "Molto bassa",
         "low": "Bassa",
         "medium": "Media",
         "high": "Alta",
         "ultra": "Ultra (beta)"
       },
       "details": {
+        "verylow": "Bassa senza gli effetti a schermo",
         "low": "Niente ombre né bloom, risoluzione inferiore",
         "medium": "Ombre, niente bloom",
         "mediumTouch": "Ombre, niente bloom né MSAA",
@@ -561,7 +563,8 @@
     },
     "sharpen": {
       "label": "Nitidezza",
-      "hint": "Rende più netti bordi e asfalto dopo il ridimensionamento"
+      "hint": "Rende più netti bordi e asfalto dopo il ridimensionamento",
+      "offVeryLow": "Non disponibile in Molto bassa"
     },
     "fpsCap": {
       "label": "Frame rate",
@@ -894,7 +897,8 @@
     },
     "radialBlur": {
       "label": "Sfocatura radiale",
-      "hint": "Sfoca i bordi dell’immagine dal centro verso l’esterno ad alta velocità."
+      "hint": "Sfoca i bordi dell’immagine dal centro verso l’esterno ad alta velocità.",
+      "offVeryLow": "Non disponibile in Molto bassa"
     },
     "cameraShake": {
       "label": "Vibrazione della camera",
@@ -1275,6 +1279,9 @@
       "ultraLeaving": "Ancora in Ultra",
       "ultraLeavingHint": "Cambia ora riavvia questa sessione con WebGL.",
       "ultraLeavingLater": "Il nuovo livello parte con WebGL quando lasci l'auto.",
+      "graphicsWaiting": "Grafica in attesa di cambiare",
+      "graphicsWaitingHint": "Cambia ora riavvia questa sessione con la nuova impostazione.",
+      "graphicsWaitingLater": "La nuova impostazione parte quando lasci l'auto.",
       "switchNow": "Cambia ora",
       "ultraOnWebGL": "Ultra funziona come Alta",
       "ultraOnWebGLHint": "WebGPU non ha funzionato di recente in questo browser, quindi il gioco disegna con WebGL.",

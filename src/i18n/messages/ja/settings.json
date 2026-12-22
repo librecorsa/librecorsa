@@ -523,12 +523,14 @@
     "quality": {
       "label": "品質",
       "options": {
+        "verylow": "最低",
         "low": "低",
         "medium": "中",
         "high": "高",
         "ultra": "ウルトラ（ベータ）"
       },
       "details": {
+        "verylow": "画面効果なしの「低」",
         "low": "影・ブルームなし、低解像度",
         "medium": "影あり、ブルームなし",
         "mediumTouch": "影あり、ブルーム・MSAAなし",
@@ -561,7 +563,8 @@
     },
     "sharpen": {
       "label": "シャープネス",
-      "hint": "スケーリング後に輪郭や路面の質感をくっきりさせます"
+      "hint": "スケーリング後に輪郭や路面の質感をくっきりさせます",
+      "offVeryLow": "「最低」では使えません"
     },
     "fpsCap": {
       "label": "フレームレート",
@@ -894,7 +897,8 @@
     },
     "radialBlur": {
       "label": "放射状ブラー",
-      "hint": "高速走行時に画面周辺へ放射状のブラーを加えます。"
+      "hint": "高速走行時に画面周辺へ放射状のブラーを加えます。",
+      "offVeryLow": "「最低」では使えません"
     },
     "cameraShake": {
       "label": "カメラ揺れ",
@@ -1275,6 +1279,9 @@
       "ultraLeaving": "引き続きウルトラを使用中",
       "ultraLeavingHint": "「今すぐ切り替え」を選ぶと標準レンダラーでこの走行を再開します。",
       "ultraLeavingLater": "新しいプリセットは降車後に有効になります。",
+      "graphicsWaiting": "グラフィックの切り替え待機中",
+      "graphicsWaitingHint": "「今すぐ切り替え」を選ぶと新しい設定でこの走行を再開します。",
+      "graphicsWaitingLater": "新しい設定は降車後に有効になります。",
       "switchNow": "今すぐ切り替え",
       "ultraOnWebGL": "ウルトラを「高」として動作中",
       "ultraOnWebGLHint": "このブラウザで最近WebGPUが失敗したため、標準レンダラーが有効です。",

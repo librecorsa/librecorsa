@@ -483,6 +483,7 @@
   "gpuLost": {
     "lostTitle": "Seu driver de vídeo parou de responder",
     "lostBodyLower": "O jogo está pausado. Mudar para qualidade gráfica Baixa costuma resolver.",
+    "lostBodyVeryLow": "O jogo está pausado. Mudar para qualidade gráfica Muito baixa costuma resolver.",
     "lostBody": "O jogo está pausado. Se continuar acontecendo, verifique se a aceleração de hardware está ativada nas configurações do navegador.",
     "backgroundTitle": "Os gráficos foram redefinidos",
     "backgroundBody": "Isso pode acontecer quando o jogo fica em segundo plano. O jogo está pausado.",
@@ -492,7 +493,8 @@
     "unavailableBody": "Ative a aceleração de hardware nas configurações do navegador e recarregue a página.",
     "reloadPage": "Recarregar página",
     "retry": "Tentar de novo",
-    "lower": "Mudar para Baixa e recarregar"
+    "lower": "Mudar para Baixa e recarregar",
+    "lowerVeryLow": "Mudar para Muito baixa e recarregar"
   },
   "physicsLost": {
     "failedTitle": "A física parou de funcionar",

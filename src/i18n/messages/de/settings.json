@@ -523,12 +523,14 @@
     "quality": {
       "label": "Qualität",
       "options": {
+        "verylow": "Sehr niedrig",
         "low": "Niedrig",
         "medium": "Mittel",
         "high": "Hoch",
         "ultra": "Ultra (Beta)"
       },
       "details": {
+        "verylow": "Niedrig ohne Bildschirmeffekte",
         "low": "Keine Schatten oder Bloom, niedrigere Auflösung",
         "medium": "Schatten, kein Bloom",
         "mediumTouch": "Schatten, kein Bloom oder MSAA",
@@ -561,7 +563,8 @@
     },
     "sharpen": {
       "label": "Schärfen",
-      "hint": "Schärft Kanten und Asphalt nach dem Skalieren"
+      "hint": "Schärft Kanten und Asphalt nach dem Skalieren",
+      "offVeryLow": "Nicht bei Sehr niedrig"
     },
     "fpsCap": {
       "label": "Bildrate",
@@ -894,7 +897,8 @@
     },
     "radialBlur": {
       "label": "Radiale Unschärfe",
-      "hint": "Verwischt die Bildränder bei hohem Tempo von der Mitte nach außen."
+      "hint": "Verwischt die Bildränder bei hohem Tempo von der Mitte nach außen.",
+      "offVeryLow": "Nicht bei Sehr niedrig"
     },
     "cameraShake": {
       "label": "Kamerawackeln",
@@ -1275,6 +1279,9 @@
       "ultraLeaving": "Noch mit Ultra",
       "ultraLeavingHint": "„Jetzt wechseln“ startet diese Fahrt mit WebGL neu.",
       "ultraLeavingLater": "Die neue Stufe startet mit WebGL, sobald du das Auto verlässt.",
+      "graphicsWaiting": "Grafik wartet auf den Wechsel",
+      "graphicsWaitingHint": "„Jetzt wechseln“ startet diese Fahrt mit der neuen Einstellung neu.",
+      "graphicsWaitingLater": "Die neue Einstellung gilt, sobald du das Auto verlässt.",
       "switchNow": "Jetzt wechseln",
       "ultraOnWebGL": "Ultra läuft als Hoch",
       "ultraOnWebGLHint": "WebGPU ist in diesem Browser kürzlich fehlgeschlagen, daher zeichnet das Spiel mit WebGL.",

@@ -523,12 +523,14 @@
     "quality": {
       "label": "품질",
       "options": {
+        "verylow": "매우 낮음",
         "low": "낮음",
         "medium": "보통",
         "high": "높음",
         "ultra": "울트라 (베타)"
       },
       "details": {
+        "verylow": "화면 효과를 뺀 낮음",
         "low": "그림자·블룸 없음, 낮은 해상도",
         "medium": "그림자 켜짐, 블룸 없음",
         "mediumTouch": "그림자 켜짐, 블룸·MSAA 없음",
@@ -561,7 +563,8 @@
     },
     "sharpen": {
       "label": "선명하게",
-      "hint": "스케일링 후 윤곽선과 아스팔트를 선명하게 만듭니다"
+      "hint": "스케일링 후 윤곽선과 아스팔트를 선명하게 만듭니다",
+      "offVeryLow": "매우 낮음에서는 사용할 수 없음"
     },
     "fpsCap": {
       "label": "프레임 레이트",
@@ -894,7 +897,8 @@
     },
     "radialBlur": {
       "label": "방사형 블러",
-      "hint": "고속에서 화면 가장자리를 중앙에서 바깥쪽으로 흐리게 합니다."
+      "hint": "고속에서 화면 가장자리를 중앙에서 바깥쪽으로 흐리게 합니다.",
+      "offVeryLow": "매우 낮음에서는 사용할 수 없음"
     },
     "cameraShake": {
       "label": "카메라 흔들림",
@@ -1275,6 +1279,9 @@
       "ultraLeaving": "아직 울트라로 실행 중",
       "ultraLeavingHint": "지금 전환하면 이 주행을 WebGL로 다시 시작합니다.",
       "ultraLeavingLater": "차에서 내리면 새 품질이 WebGL로 시작됩니다.",
+      "graphicsWaiting": "그래픽 변경 대기 중",
+      "graphicsWaitingHint": "지금 전환하면 새 설정으로 이 주행을 다시 시작합니다.",
+      "graphicsWaitingLater": "차에서 내리면 새 설정이 적용됩니다.",
       "switchNow": "지금 전환",
       "ultraOnWebGL": "울트라가 높음으로 실행 중",
       "ultraOnWebGLHint": "최근 이 브라우저에서 WebGPU가 실패해 WebGL로 그리고 있습니다.",

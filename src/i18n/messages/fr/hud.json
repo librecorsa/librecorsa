@@ -545,6 +545,7 @@
       "mainMenu": "Menu principal",
       "switchToUltra": "Passer en Ultra maintenant",
       "leaveUltra": "Quitter Ultra maintenant",
+      "switchGraphics": "Appliquer les nouveaux graphismes",
       "switchRestarts": "La session redémarre",
       "raceTheAi": "Courir contre l’IA",
       "raceSettings": "Paramètres de course"
