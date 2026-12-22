@@ -1,4 +1,5 @@
 import { CARS_ON_HOLD } from "./cars/cars-on-hold";
+import { CIRCUITS_ON_HOLD } from "./circuits-on-hold";
 
 /**
  * What a copy of the game can list. The repository carries no car and no circuit: every one, RISE Motordrome and the
@@ -49,4 +50,4 @@ const DEV_LISTED_IDS: ReadonlySet<string> = new Set(
 export const carListed = (id: string): boolean => !CARS_ON_HOLD.has(id) && (REPO_CAR_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id));
 
 /** Whether this copy lists a circuit */
-export const trackListed = (id: string): boolean => REPO_TRACK_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id);
+export const trackListed = (id: string): boolean => !CIRCUITS_ON_HOLD.has(id) && (REPO_TRACK_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id));
