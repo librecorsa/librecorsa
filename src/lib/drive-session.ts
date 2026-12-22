@@ -199,6 +199,7 @@ import { V4_BRAKE_DEFAULTS, v4BrakeTrial } from "@/lib/input/v4-brake-trial";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4PitLane } from "@/lib/v4-pit-lane";
+import { V4FallWatch } from "@/lib/sim/v4-fall-watch";
 import { V4GridHold } from "@/lib/sim/v4-grid-hold";
 import { MIN_QUALIFYING_LAP_MS } from "@/lib/net/wire";
 import { buildNeutralTelemetryPacket, buildTelemetryPacket, chassisAngles, TelemetryOutScheduler, type TelemetryOutPacket } from "@/lib/input/telemetry-out";
@@ -2259,7 +2260,7 @@ export class DriveSession {
             // (put somewhere else mid-lap, however near: that lap can't count, as the TS car's own placements say)
             v4Lap?.invalidate();
           },
-          () => v4WorldRestoring
+          () => v4WorldRestoring || v4CarMoved
         );
       }
       return car;
@@ -2327,6 +2328,8 @@ export class DriveSession {
     let v4RemoteFedTo: V4PlaySession | null = null;
     /** A flashback is bringing V4's whole world back (its car 0 with it): the player's car put back is not respawned */
     let v4WorldRestoring = false;
+    /** V4's car is moved as it is (`moveCar`: its tyres kept) to where the page's is being put: not respawned there */
+    let v4CarMoved = false;
     /**
      * The damage level the page judges the player's car by, for V4's own damage: an AI race's, practice's (the Practice
      * Damage setting, where it is judged), else none. Set each driving frame
@@ -2461,6 +2464,8 @@ export class DriveSession {
      */
     let v4DriverLink: V4FieldLink | null = null;
     const pilotRescue = new PilotRescue();
+    /** V4's car fell through a gap in the ground: back on the middle of the road, where V4 has no road to put it on */
+    const v4Falls = new V4FallWatch();
     /** Where the others are along the lap from the player's car (m, + ahead) */
     const pilotOthers = function* (): Iterable<number> {
       const s = playerLapS();
@@ -9193,6 +9198,29 @@ export class DriveSession {
               console.info(`[sim] V4: the car stood ${PILOT_STUCK_S} s on its own driver; put back on the road at ${Math.round(s)} m`);
             }
           }
+          // Fallen through the ground: V4 has put it back at the edge of the hole it fell through, so on to the middle of
+          // the road where it was before the fall, stopped, on the tyres it has. Not in a race against AI cars (V4 knows
+          // their road and has it there already), nor on the grid, in the pit lane or after the flag
+          const v4Fell = v4Falls.step(v4Play.carPoseLive, v4Play.stats.spawns, v4Play.lostRecoveries());
+          if (v4Fell && !aiField && carStepped && !gridHeld && !coolDown.active && !playerPitLane()) {
+            const s = v4Falls.placeS(playerLapS());
+            const { position, tangent } = track.getSampleAtDistance(s);
+            // (the page's own car goes with it, and says the lap under way can't count)
+            v4CarMoved = true;
+            try {
+              physics.teleportToDistance(s, 0, 0, true);
+            } finally {
+              v4CarMoved = false;
+            }
+            v4Play.moveCar({ x: position.x, y: position.y, z: position.z, yawRad: Math.atan2(tangent.x, tangent.z), speedMs: 0 });
+            v4PitLane.respawned();
+            wheelFfb.stop();
+            lapRecorder.invalidateCurrentLap();
+            v4Lap?.invalidate();
+            if (mpRace) mpRace.lapClock.invalidateCurrentLap();
+            if (online) localContactSafety.armSpawnProtection(nowMs);
+            console.info(`[sim] V4: the car fell through the ground; put back on the road at ${Math.round(s)} m`);
+          }
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car
         heldContacts.release(physics);
@@ -10762,6 +10790,7 @@ export class DriveSession {
         if (v4Vis) for (let i = 0; i < 4; i++) v4SpinRadS[i] = v4Vis.tyres[i ^ 1]?.spinVelRadS ?? 0;
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
         v4DrewCar = v4Drawn;
+        if (v4CarTel && v4Play) v4Falls.drawn(v4OnLap.s, v4CarTel.wheelLoadsN, v4Play.lostRecoveries());
         // Where it is on the lap, for the HUD, the cockpit's displays and race control (the TS car's own is elsewhere)
         if (v4CarTel) {
           const here = v4OnLap.sample;
