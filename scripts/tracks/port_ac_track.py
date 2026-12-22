@@ -6310,6 +6310,38 @@ def edge_lines(lines, xz, rgt, width, ds):
     return move, found
 
 
+# `paintedEdges`: how far from the built edge the painted line may lie (m)
+PAINTED_EDGE_REACH_M = 12.0
+
+
+def painted_edges(edges, xz, rgt, width):
+    """`paintedEdges`: (("left" | "right", ((x, z), ...)), ...): the lap's edge on that side between the line's two
+    ends, raw model coordinates, where the road's own triangles give none (a link drawn across a wide apron, a lane
+    beside the paint). Per sample and side (n, 2): how far the edge moves out (in, negative) to where the sample's
+    normal crosses the line; and where it does (n, 2)"""
+    n = len(xz)
+    move = np.zeros((n, 2))
+    found = np.zeros((n, 2), bool)
+    for side, line in edges:
+        si = ('left', 'right').index(side)
+        a = np.asarray(line, float)
+        e = a[1:] - a[:-1]
+        for i in range(n):
+            d = (2.0 * si - 1.0) * rgt[i]
+            den = d[0] * e[:, 1] - d[1] * e[:, 0]
+            w = a[:-1] - xz[i]
+            ok = np.abs(den) > 1e-9
+            den = np.where(ok, den, 1.0)
+            t = (w[:, 0] * e[:, 1] - w[:, 1] * e[:, 0]) / den
+            u = (w[:, 0] * d[1] - w[:, 1] * d[0]) / den
+            off = np.abs(t - width[i] / 2)
+            ok &= (u >= 0) & (u <= 1) & (t > 0) & (off < PAINTED_EDGE_REACH_M)
+            if ok.any():
+                move[i, si] = t[ok][np.argmin(off[ok])] - width[i] / 2
+                found[i, si] = True
+    return move, found
+
+
 def paving_widen(far, ds):
     """How far the road widens (n, 2) under the paving's far edge (paving_edges): as far as it can while its centre
     line, moved by half of it, bends by under PAVING_EDGE_BEND and leans under PAVING_EDGE_LEAN (a linear programme
@@ -6969,6 +7001,22 @@ def build_from_sources(tid, cfg, args, src):
                 log(f'  edge lines, {side}: the line at {int(found[:, si].sum())} of {n} samples, the edge moved '
                     f'{move[:, si].min():+.2f}..{move[:, si].max():+.2f} m (median {np.median(move[:, si]):+.2f}); '
                     f'width now {width.min():.1f}..{width.max():.1f} m')
+
+    if cfg.get('paintedEdges') and not p2p:
+        move, found = painted_edges(cfg['paintedEdges'], xz, rgt2, width)
+        xz, width, L, _ = widen_lap_edges(xz, width, move, np.zeros(n))
+        ds = L / n
+        tan2 = cl.tangents(xz)
+        rgt2 = cl.rights(tan2)
+        _, ia = tree_ai.query(xz)
+        yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
+                                                    crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
+                                                    sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
+        for si, side in enumerate(('left', 'right')):
+            if found[:, si].any():
+                k = np.where(found[:, si])[0]
+                log(f'  painted edges, {side}: {len(k)} samples moved {move[k, si].min():+.2f}..'
+                    f'{move[k, si].max():+.2f} m; width now {width.min():.1f}..{width.max():.1f} m')
 
     paving_apron = None
     if cfg.get('pavingEdges') and not p2p:
