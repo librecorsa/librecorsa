@@ -23,7 +23,7 @@
       "All four new cars and all seven new circuit layouts join the open races from 11 January 2027. The four cars, Lusail and the Grand Prix layouts of Korea and Hokkaido get weekly challenge weeks in 2027, from March. Career mode has all seven layouts, the MX-5 Cup and the Euro NASCAR.",
       "Added the Manthey EMA \"Grello\" livery (2023 #911) by ozim06 to the Porsche 911 RSR.",
       "Added two Verstappen Racing liveries to the Mercedes-AMG GT3 Evo, #03 Daytona (now its default) by overwu after Road Rhym's design and #3 24HN by Simon Getz, with whole number plates and the wing logo on the wing.",
-      "New driver hands in the cockpit: in most cars, gloved hands and arms now hold that car's own steering wheel and work the shift paddles where it has them (Driver hands, under Display).",
+      "New in your cockpit: cars without a driver of their own now show Cimmerian Iter's driver from the F1 2007 cars, used with permission, in suit and gloves, with hands that turn that car's own wheel (Driver hands, under Display).",
       "Added a Telemetry HUD layout with tyre, car, hybrid, driver aid and lap readings along the edges of the screen.",
       "A few HUD readings the new physics doesn't provide yet, such as engine power, brake core temperature, pad friction and the energy left for the lap, show a dash or stay empty for now.",
       "Motion rigs and dashboards now get the car's real pitch and roll. Both always read zero before.",
@@ -38,7 +38,8 @@
       "Fixed the game sometimes running several times too fast (#590, #609), browser page translation stopping the game mid-race (#336, #349) and a white panel on the Mercedes-AMG GT3 Evo with mirrors off (#535). Force feedback on Thrustmaster T150 and TMX wheels now stays on the page, which may help wheels that went limp once driving began (#144).",
       "Fixed three invisible walls that reached onto the road on the Red Bull Ring's inner loop.",
       "A car that leaves the road at a gap in the ground beside some circuits is no longer thrown high into the air.",
-      "The lap boards now refuse laps that do not cover the circuit's length or whose average speed is impossible."
+      "The lap boards now refuse laps that do not cover the circuit's length or whose average speed is impossible.",
+      "On hill climbs, backing up for a longer run-up no longer counts: a run has to start from a standstill at the start spot, and the game tells you when it won't count."
     ],
     "commits": 1048,
     "lastSha": "272a52c9b9595968cb53161c95f23998336ed86f"
