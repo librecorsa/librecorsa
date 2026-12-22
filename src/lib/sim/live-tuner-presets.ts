@@ -11,6 +11,7 @@
 import type { LiveTunerPatch, LiveTunerState } from "@/types/f1";
 import { ABS_SCALE } from "./abs-levels";
 import { TC_SCALE } from "./tc-levels";
+import { savedBias } from "./v4-brake-bias";
 
 export interface LiveTunerPreset {
   id: string;
@@ -27,6 +28,8 @@ export interface LiveTunerPreset {
   tcScale?: typeof TC_SCALE;
   /** The ABS scale `patch.absLevel` is on (`ABS_SCALE`); a slot saved before it loses its ABS level, as for TC */
   absScale?: typeof ABS_SCALE;
+  /** Captured while V4 drove the car: `patch.brakeBiasPct` is read as V4's; absent: the game's own physics */
+  v4Bias?: true;
 }
 
 export const MPS_PRESET_COUNT = 4;
@@ -156,13 +159,15 @@ export function sanitizeLiveTunerPresets(raw: unknown): LiveTunerPreset[] {
       patch: Object.keys(patch).length > 0 ? patch : { ...def.patch },
       tcScale: TC_SCALE,
       absScale: ABS_SCALE,
+      ...(r.v4Bias === true && patch.brakeBiasPct !== undefined ? { v4Bias: true as const } : {}),
     };
   });
 }
 
 /**
  * Resolves a preset's partial patch for the current car's capabilities: drops ERS on non-ERS cars, ABS where banned,
- * slip-angle TC and the differential dials where absent, and clamps driveMode to the car's available modes.
+ * slip-angle TC and the differential dials where absent, and clamps driveMode to the car's available modes. On V4 a
+ * bias that was only the car's own in the game's physics is V4's own (`savedBias`).
  */
 export function resolveLiveTunerPresetPatch(
   preset: LiveTunerPreset,
@@ -171,6 +176,9 @@ export function resolveLiveTunerPresetPatch(
   const clean = sanitizeLiveTunerPatch(preset.patch);
   if (!current) return clean;
   const out: LiveTunerPatch = { ...clean };
+  if (current.v4Bias && out.brakeBiasPct !== undefined) {
+    out.brakeBiasPct = savedBias(out.brakeBiasPct, current.v4Bias.own, preset.v4Bias === true, true);
+  }
   if (!current.hasErs) delete out.ersMode;
   if (!current.absAllowed) delete out.absLevel;
   if (!current.hasTcSlipAngle) delete out.tcSlipAngleLevel;
@@ -205,7 +213,8 @@ export function captureLiveTunerPreset(current: LiveTunerState, base: LiveTunerP
   if (current.driveModes && current.driveModes.length > 1 && current.driveMode !== undefined) {
     patch.driveMode = current.driveMode;
   }
-  return { ...base, patch, tcScale: TC_SCALE, absScale: ABS_SCALE };
+  const { v4Bias: _, ...slot } = base;
+  return { ...slot, patch, tcScale: TC_SCALE, absScale: ABS_SCALE, ...(current.v4Bias ? { v4Bias: true as const } : {}) };
 }
 
 /** Returns the index of the first preset whose applicable fields all match `current`, or -1 */

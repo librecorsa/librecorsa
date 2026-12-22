@@ -89,6 +89,7 @@ import {
 } from '../simulator-car';
 import { aiLineOffsetM, type BrakingGuide, brakingGuideFor, circuitBrakingGuide, createLc26ProfileCarModel, sampleProfile, type SpeedProfileCarModel, withPlanningGrip } from '../speed-profile';
 import { evaluateDynamicBrakingUrgency } from '../track-occupancy';
+import { isOwnBias, type OwnBias, ownBias } from '../v4-brake-bias';
 import {
   type CarPhysicsConfig,
   carCompoundSlots,
@@ -2093,6 +2094,10 @@ export class F12026CarSim implements SimulatorCar {
   public aiAutoTyres = false;
   private realism: SimRealismFlags = { ...FULL_REALISM };
   private coldPsi: WheelPressures = axlePressures(0, 0);
+  /** Which of them the player left as the car came, whatever the compound: V4 gets the tyre's own (`v4SessionState`) */
+  private readonly ownPsi = { fl: true, fr: true, rl: true, rr: true };
+  /** Set while V4 drives the car (`useV4Brakes`): its own brake bias there and in the game's own physics */
+  private ownBiasOnV4: OwnBias | null = null;
   private onColliders = false;
   /** The track's road collider once the car is on it (`attachTrackRoot`) */
   private collider: GroundQuery | null = null;
@@ -2817,9 +2822,21 @@ export class F12026CarSim implements SimulatorCar {
     this.tcSlipAngleLevel = d.tcSlipAngleLevel ?? d.tcLevel;
   }
 
+  /**
+   * V4 drives the car, braking with `frontShare` (0..1) on the front axle: that is the car's own bias from here on,
+   * undialled, and what its dials show. The game's own physics never calls it
+   */
+  public useV4Brakes(frontShare: number): void {
+    this.ownBiasOnV4 = ownBias(this.profile.config, frontShare);
+    this.config.brakes.front_bias = frontShare;
+    this.vehicle.ebbUser = 0;
+    this.telemetry.liveTuner = this.getLiveTunerState();
+  }
+
   public getLiveTunerState(): LiveTunerState {
     const v = this.vehicle;
     const cut = this.absWheelCut;
+    const onV4 = this.ownBiasOnV4;
     return {
       tcLevel: this.tcLevel,
       tc2Level: this.tc2Level,
@@ -2833,6 +2850,7 @@ export class F12026CarSim implements SimulatorCar {
       motorDeployStepsKw: (!this.config.electricDrive && this.config.hybridDials?.deployStepsKw) || [],
       regenStepsKw: (!this.config.electricDrive && this.config.hybridDials?.regenStepsKw) || [],
       brakeBiasPct: Number((v.brakeBias * 100).toFixed(1)),
+      ...(onV4 ? { v4Bias: { ownPct: Number((v.ownBrakeBias * 100).toFixed(9)), dialled: v.ebbUser !== 0, own: onV4 } } : {}),
       brakeMigrationPct: Number((v.liveBrakeMigrationAmount * 100).toFixed(1)),
       diffEntry: v.diffEntryLevel,
       diffMid: v.diffMidLevel,
@@ -2897,7 +2915,9 @@ export class F12026CarSim implements SimulatorCar {
     }
     // A car braking on its rear axle alone (a kart / C12R) has no bias to dial: its own stays
     if (patch.brakeBiasPct !== undefined && this.config.brakes.front_bias >= 0.05) {
-      v.brakeBias = clamp(patch.brakeBiasPct / 100, 0.45, 0.88);
+      // On V4 its own bias, as the dial rounds it, is that bias itself: a reset or an Undo leaves the car as it came
+      if (this.ownBiasOnV4 && isOwnBias(patch.brakeBiasPct, v.ownBrakeBias)) v.ebbUser = 0;
+      else v.brakeBias = clamp(patch.brakeBiasPct / 100, 0.45, 0.88);
     }
     // Electronic brake migration exists only on brake-by-wire cars (modern F1, LMDh), never mechanical-balance cars
     if (patch.brakeMigrationPct !== undefined && this.config.brakes.brakeByWire !== false) {
@@ -2972,7 +2992,12 @@ export class F12026CarSim implements SimulatorCar {
     const pr = this.profile;
     for (const k of ["fl", "fr", "rl", "rr"] as const) {
       // Clamped as the sheet states it, kept at the tyres' own reference temperature
-      const sheet = pick(setup.coldPressurePsi[k], pr.coldPsiRange, this.setupPsi(this.coldPsi[k], true));
+      const shown = this.setupPsi(this.coldPsi[k], true);
+      const sheet = pick(setup.coldPressurePsi[k], pr.coldPsiRange, shown);
+      if (Math.abs(sheet - shown) > 0.01) {
+        const own = this.setupPsi(this.vehicle.ownColdPressurePsi(k === 'fl' || k === 'fr' ? 0 : 1), true);
+        this.ownPsi[k] = Math.abs(sheet - clamp(own, pr.coldPsiRange[0], pr.coldPsiRange[1])) < 0.05;
+      }
       this.coldPsi[k] = pr.setupPressureRefC === undefined ? Math.round(sheet * 10) / 10 : this.setupPsi(sheet, false);
     }
     const s = this.config.suspensions;
@@ -3092,11 +3117,15 @@ export class F12026CarSim implements SimulatorCar {
     out.compound = this.compound;
     // V4 runs full realism whatever the session's (v4-session-inputs.ts): its cold start, at a place that has one
     out.coldGarageStart = FULL_REALISM.coldGarageStart && this.coldStartPlace;
+    // A pressure the player left alone is the tyre's own, as the AI's car has it: the garage's is that one rounded, and
+    // held to its range (`ownPsi`)
+    const v = this.vehicle;
     const p = this.coldPsi;
-    out.coldPsi[0] = p.fl;
-    out.coldPsi[1] = p.fr;
-    out.coldPsi[2] = p.rl;
-    out.coldPsi[3] = p.rr;
+    const own = this.ownPsi;
+    out.coldPsi[0] = own.fl ? v.ownColdPressurePsi(0) : p.fl;
+    out.coldPsi[1] = own.fr ? v.ownColdPressurePsi(0) : p.fr;
+    out.coldPsi[2] = own.rl ? v.ownColdPressurePsi(1) : p.rl;
+    out.coldPsi[3] = own.rr ? v.ownColdPressurePsi(1) : p.rr;
     const susp = this.config.suspensions;
     out.camberDeg[0] = susp.front.staticCamber;
     out.camberDeg[1] = susp.rear.staticCamber;

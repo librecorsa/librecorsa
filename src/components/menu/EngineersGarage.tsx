@@ -16,7 +16,7 @@ import {
   WING_CLICK_DEG,
 } from "@/lib/sim/car-setup";
 import { AERO_PACKAGE_QUOTE_KMH, aeroPackageEffect, hasOneAeroPackage } from "@/lib/sim/aero-package";
-import { clampSetupToSheet, setupSheet, type SetupGroup, type SetupParam, type SetupState } from "@/lib/sim/setup-sheet";
+import { clampSetupToSheet, savedTuner, setupSheet, type SetupGroup, type SetupParam, type SetupState } from "@/lib/sim/setup-sheet";
 import {
   buildSharedSetup,
   copyTextToClipboard,
@@ -179,9 +179,11 @@ export const EngineersGarage: React.FC<
   }
 > = (p) => {
   const tx = useTranslations("menu.garage");
+  // V4 drives the car: its brake bias starts from V4's own
+  const onV4 = p.telemetry.liveTuner?.v4Bias !== undefined;
   const sheet = useMemo(
-    () => setupSheet(p.vehicleModel, TYRE_SETUP_LIMITS[p.vehicleModel], p.defaultTyreSetup, p.assistPreset),
-    [p.vehicleModel, p.defaultTyreSetup, p.assistPreset],
+    () => setupSheet(p.vehicleModel, TYRE_SETUP_LIMITS[p.vehicleModel], p.defaultTyreSetup, p.assistPreset, onV4),
+    [p.vehicleModel, p.defaultTyreSetup, p.assistPreset, onV4],
   );
   const [tabId, setTab] = useState(sheet[0].id);
   const group: SetupGroup = sheet.find((g) => g.id === tabId) ?? sheet[0];
@@ -288,6 +290,7 @@ export const EngineersGarage: React.FC<
       compound: p.tireCompound,
       aero: p.aeroPreset,
       tuner: currentTuner,
+      ...(onV4 ? { v4Bias: true } : {}),
     };
     const next = [preset, ...presets.filter((x) => x.id !== preset.id)].slice(0, GARAGE_PRESETS_MAX);
     setPresets(next);
@@ -303,10 +306,11 @@ export const EngineersGarage: React.FC<
       {
         chassis: x.chassis ?? chassis,
         tyre: x.tyre ?? p.tyreSetup,
-        tuner: { ...currentTuner, ...(x.tuner ?? {}) },
+        tuner: { ...currentTuner, ...savedTuner(p.vehicleModel, x.tuner ?? {}, x.v4Bias === true, onV4) },
       },
       TYRE_SETUP_LIMITS[p.vehicleModel],
       p.defaultTyreSetup,
+      onV4,
     );
     p.onChangeChassisSetup?.(loaded.chassis);
     p.onChangeTyreSetup(loaded.tyre);
@@ -343,6 +347,7 @@ export const EngineersGarage: React.FC<
       compound: p.tireCompound,
       aero: p.aeroPreset,
       tuner: currentTuner,
+      onV4,
     });
   /** `copied` is the note once the code is on the clipboard */
   const copyShareCode = async (setup: SharedCarSetup, tag: string, copied: string) => {
@@ -375,6 +380,7 @@ export const EngineersGarage: React.FC<
       currentTuner,
       chassis.fuelDeltaKg,
       p.assistPreset,
+      onV4,
     );
     const rawLabel = (shared.name || `Imported (${carBoardTag(shared.vehicle).label})`).slice(0, 32);
     // Avoid overwriting an existing user preset on name collision when saving an imported setup
@@ -404,6 +410,7 @@ export const EngineersGarage: React.FC<
       compound: resolved.compound,
       aero: resolved.aero,
       tuner: resolved.tuner,
+      ...(onV4 ? { v4Bias: true } : {}),
     };
     const before = snapshot();
     loadPreset(asPreset);
@@ -829,7 +836,7 @@ export const EngineersGarage: React.FC<
                       {carBoardTag(decodedImport.vehicle).label}
                     </span>
                   </div>
-                  <p className="lc-hint m-0">{summarizeSharedSetup(decodedImport)}</p>
+                  <p className="lc-hint m-0">{summarizeSharedSetup(decodedImport, onV4)}</p>
                   {decodedImport.vehicle !== p.vehicleModel ? (
                     <p className="m-0 text-[12px] text-lc-caution">
                       {tx("builtFor", { car: carBoardTag(decodedImport.vehicle).label })}

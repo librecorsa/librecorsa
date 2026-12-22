@@ -364,7 +364,7 @@ import { WorkerAiField } from "@/lib/sim/runtime/worker-ai-field";
 import type { AiRace, FieldCarRestorePose } from "@/lib/sim/ai-race";
 import { startSimWorker } from "@/lib/sim/runtime/worker-sim-host";
 import { steeringAssistSettings } from "@/lib/sim/steering-assist";
-import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
+import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4BrakeFrontShare, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
 import { v4BodyLength, v4RigConfig } from "@/lib/sim/v4-wheelbase";
 import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
 import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
@@ -2145,6 +2145,8 @@ export class DriveSession {
       const profile = ownProfile(carId, vehicle);
       const built = createVehicleSim(vehicle, track, trackRoot, bodyPlan, profile);
       const car = simHost ? simHost.adopt(built, vehicle, trackRoot, bodyPlan, profile) : built;
+      // Its dials show, and start from, the brake bias V4 gives the car
+      if (v4Requested) car.useV4Brakes?.(v4BrakeFrontShare(vehicle));
       // An F1 car's overtaking aids by its year, and race control for them while a race is on (free in practice);
       // other classes have none
       const rules = carOvertakingRules(carById(carId));
@@ -2435,6 +2437,8 @@ export class DriveSession {
     const v4Aids = { at: -Infinity, vehicle: "", preset: "", tc: -1, tc2: -1, tcSlip: -1, abs: -1, pad: null as unknown, kb: null as unknown, padAssist: false, shift: false, clutch: false };
     /** The dials last given V4 (`serializeLiveControlsJson`) */
     let v4LiveJson = "";
+    /** V4 has been sent a brake bias, which it keeps from there on */
+    let v4BiasSent = false;
     /**
      * The cockpit dials on the TS car (brake bias, engine map, ERS mode, the aid levels) to V4's car as live controls,
      * when they changed: at once from `setLiveTuner`, and from the twice-a-second check below for a change made anywhere
@@ -2442,7 +2446,8 @@ export class DriveSession {
      */
     const syncV4LiveControls = (st: LiveTunerState | null | undefined) => {
       if (!v4Play || !st) return;
-      const json = serializeLiveControlsJson(st);
+      v4BiasSent ||= st.v4Bias?.dialled === true;
+      const json = serializeLiveControlsJson(st, v4BiasSent);
       if (json === v4LiveJson) return;
       v4LiveJson = json;
       v4Play.setLiveControls(json);
@@ -9711,6 +9716,7 @@ export class DriveSession {
             compound: this.snapshot.tireCompound,
             aero: physics.aeroPreset,
             tuner: garageTunerFrom(physics.telemetry.liveTuner),
+            onV4: v4Requested,
           });
           for (const listener of lapListeners) listener(done.summary, done.recording);
         }

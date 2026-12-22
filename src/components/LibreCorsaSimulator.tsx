@@ -2126,6 +2126,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         prevTuner,
         prevChassis.fuelDeltaKg,
         settingsRef.current.assistPreset,
+        v4Physics,
       );
       const keepChallengeCompound = snap?.timeTrial?.vehicle === targetVehicle;
       handleChangeChassisSetup(resolved.chassis);
@@ -2134,7 +2135,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       handleAeroPresetChange(resolved.aero);
       handleChangeLiveTuner(resolved.tuner);
       setSetupBoardNotice({
-        text: tx("setupApplied", { driver: entry.name, summary: summarizeSharedSetup(setup) }),
+        text: tx("setupApplied", { driver: entry.name, summary: summarizeSharedSetup(setup, v4Physics) }),
         vehicle: targetVehicle,
         undo: () => {
           if (vehicleModelRef.current !== targetVehicle || sessionRef.current !== startSession) return;
@@ -2159,6 +2160,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       tireCompound,
       tx,
       tyreSetup,
+      v4Physics,
     ],
   );
 

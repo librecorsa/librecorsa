@@ -118,6 +118,7 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   rechargeInPits: "call",
   applyChassisSetup: "call",
   setLiveTuner: "call",
+  useV4Brakes: "call",
   setOvertakingRules: "call",
   setDamageEffects: "call",
   setSimRealism: "call",
