@@ -9717,6 +9717,12 @@ export class DriveSession {
         // A wheel in the pit lane (V4's surface code 4): a lap through it never counts (V4 has no pit limiter yet)
         const v4Codes = v4Play?.pose?.surfaceCodes;
         if (v4Codes && (v4Codes[0] === 4 || v4Codes[1] === 4 || v4Codes[2] === 4 || v4Codes[3] === 4)) v4Lap!.invalidate();
+        // A hit that ends the car (damage on) takes the lap too: V4 puts the car out in the step of the hit, and a car
+        // out has no barrier time counted (lc-ai `world.rs`), so the wall rule above never hears of it
+        if (v4Play?.damageStatus()?.terminal) {
+          v4Lap!.invalidate();
+          wallDeletedLaps.add(v4CarTel!.lapCount);
+        }
         const liveTunerNow = physics.telemetry.liveTuner ?? physics.getLiveTunerState?.();
         const done = lapRecorder.update({
           telemetry: v4CarTel!,
