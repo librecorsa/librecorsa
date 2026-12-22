@@ -62,7 +62,7 @@ def grille(p):
     x = np.clip(loop[:, 0], -SIDE, SIDE)
     middle = np.stack([x, loop[:, 1]], 1)
     middle = middle[np.linalg.norm(middle - np.roll(middle, 1, 0), axis=1) > 1e-6]
-    hexmesh(p, middle, lambda f: end(f, 0.086), 0.0245, 0.0034, "grille_mesh_black")
+    hexmesh(p, middle, lambda f: end(f, 0.086), 0.0245, 0.0034, BLACK)
     # a partition each side, and past it an open duct to the brake
     for s in (1, -1):
         hz = B - 0.030

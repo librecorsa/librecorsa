@@ -14,6 +14,7 @@ import numpy as np
 
 import brakes
 import tyres
+from parts import ring_flat
 from skin import Part, cap, fill, grid, tube
 from smooth import Spline, simplify_closed, smin, unit
 from turned import block, bolt, disc_cap, polar, revolve
@@ -23,7 +24,7 @@ ALLOY, EDGE, NUT = "rim_alloy_black", "alloy_bare", "hub_nut_alloy"
 
 N = 7                                  # spokes
 STEP = 2 * math.pi / N
-SEGS = 70                              # round the rim: a whole number per spoke
+SEGS, FINE = 70, 105                   # round the rim, and round its outer lip, which is seen against the tyre: a whole number per spoke
 HUB_R, BORE, FACE_R, WINDOW_R = 0.0740, 0.0360, 0.2140, 0.2040        # the hub's disc, its bore, where the face meets the barrel, the windows' outer edge
 FORK, SPREAD = 0.128, STEP / 4         # where a spoke parts, and how far its two feet stand either side of it at the rim
 ROLL = 0.0032                          # the rounding of the windows' front edges
@@ -114,9 +115,7 @@ def face(p, axle):
     small = window(np.array([0.188, 0.0]))
     wins = [spun(L, k) for k in range(N) for L in (big, small)]
     slots = [spun(pocket(), k) for k in range(N)]
-    a = np.linspace(0, 2 * math.pi, SEGS, endpoint=False)
-    ring = lambda r, n: r * np.stack([np.cos(a[::SEGS // n]), np.sin(a[::SEGS // n])], 1)
-    outer, inner = ring(FACE_R, SEGS), ring(BORE, 28)
+    outer, inner = ring_flat((0, 0), FACE_R, FINE), ring_flat((0, 0), BORE, 28)
     for fn, sign, loops, keep in ((xf, 1.0, [L + outward(L) * ROLL for L in wins] + slots, True), (xb, -1.0, wins, False)):
         # a few loose points along the spokes and round the hub, so the dish is followed
         r = np.array([0.055, 0.092, 0.118]) if not keep else np.array([0.056])
@@ -148,13 +147,17 @@ def barrel(p, axle):
     # inside: from the face's back out to the bore and along it to the inboard edge
     revolve(p, [(xb, FACE_R), (xb - 0.010, BARREL_R), (-e + 0.012, BARREL_R), (-e, r0 + 0.0080), (-e + 0.0005, r0 + 0.0155), (-e + 0.0050, r0 + 0.0182), (-e + 0.0100, r0 + 0.0140)], SEGS, ALLOY)
     # outside: the edge that holds the tyre's bead, a bright turned face on it, and the stepped lip down to the face
-    revolve(p, [(e - 0.0100, r0 + 0.0140), (e - 0.0055, r0 + 0.0182), (e - 0.0020, r0 + 0.0172)], SEGS, ALLOY)
-    revolve(p, [(e - 0.0020, r0 + 0.0172), (e, r0 + 0.0140), (e - 0.0010, r0 + 0.0060)], SEGS, EDGE)
+    revolve(p, [(e - 0.0100, r0 + 0.0140), (e - 0.0055, r0 + 0.0182), (e - 0.0020, r0 + 0.0172)], FINE, ALLOY)
+    # (the rear's is turned bright as far in as its first step, so that its depth can be seen)
+    bright = [(e - 0.0020, r0 + 0.0172), (e, r0 + 0.0140), (e - 0.0010, r0 + 0.0060)]
     if axle == "R":
-        lip = [(e - 0.0010, r0 + 0.0060), (e - 0.0060, r0 - 0.0035), (e - 0.0300, r0 - 0.0050), (e - 0.0330, r0 - 0.0100), (xf + 0.0030, r0 - 0.0112), (xf, FACE_R)]
+        lip = [(e - 0.0060, r0 - 0.0035), (e - 0.0300, r0 - 0.0050), (e - 0.0330, r0 - 0.0100), (xf + 0.0030, r0 - 0.0112), (xf, FACE_R)]
+        bright += lip[:2]
+        lip = lip[1:]
     else:
         lip = [(e - 0.0010, r0 + 0.0060), (e - 0.0050, r0 - 0.0040), (xf + 0.0110, r0 - 0.0060), (xf + 0.0085, r0 - 0.0112), (xf + 0.0020, r0 - 0.0124), (xf, FACE_R)]
-    revolve(p, lip, SEGS, ALLOY, crisp=20)
+    revolve(p, bright, FINE, EDGE)
+    revolve(p, lip, FINE, ALLOY, crisp=20)
     # the balance weights: a row of stick-on segments on the flat band behind the face, and the valve in the next window
     for k in range(7):
         block(p, (xb - 0.032, xb - 0.014), (BARREL_R - 0.0040, BARREL_R + 0.0002), 0.0145, 2.5 * STEP + (k - 3) * 0.0152 / BARREL_R, "steel_dark", slope=0.0008)

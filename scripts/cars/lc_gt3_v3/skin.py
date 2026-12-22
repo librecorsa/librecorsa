@@ -18,7 +18,7 @@ from smooth import unit, inside, loop_distance, round_corners, area2
 # ---------------------------------------------------------------------------------------------------------------------
 # Mesh collection
 # ---------------------------------------------------------------------------------------------------------------------
-SHEETS = ("interior_details", "interior_print", "steer_print")
+SHEETS = ("interior_details", "interior_print", "steer_print", "exterior_details")
 
 
 class Part:
@@ -120,12 +120,13 @@ class Part:
         me.polygons.foreach_set("material_index", np.array([idx[m] for m in M], np.int32))
         me.update(calc_edges=True)
         me.polygons.foreach_set("use_smooth", np.ones(len(T), bool))
-        if "grille_mesh_sheet" in idx:          # the honeycomb's texture is laid on from the front
-            from palette import CELL
-            uv = (V[T.ravel()] / [CELL, 1.0, CELL * math.sqrt(3)])[:, [0, 2]]
+        if self.U or "grille_mesh_sheet" in idx:
+            uv = U[T.ravel()]
+            if "grille_mesh_sheet" in idx:          # the honeycomb's texture is laid on from the front
+                from palette import CELL
+                k = np.repeat([m == "grille_mesh_sheet" for m in M], 3)
+                uv[k] = (V[T.ravel()[k]] / [CELL, 1.0, CELL * math.sqrt(3)])[:, [0, 2]]
             me.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.astype(np.float32).ravel())
-        elif self.U:
-            me.uv_layers.new(name="UVMap").data.foreach_set("uv", U[T.ravel()].astype(np.float32).ravel())
         me.normals_split_custom_set_from_vertices([tuple(n) for n in N])
         o = bpy.data.objects.new(self.name, me)
         o.location = origin

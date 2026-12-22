@@ -8,10 +8,11 @@ import math
 
 import numpy as np
 
+import exterior_print as X
 import form as F
 from form import RIM, RIMT, ARC, REARV, TOPV, SIDEV, line, land
-from skin import Part, densify, panel, thin
-from smooth import Spline, area2, inside, loop_distance, unit
+from skin import Part, densify, grid, panel, thin
+from smooth import Spline, area2, inside, loop_distance, round_corners, unit
 
 BASE, DOOR = F.Form(), F.Form(door=True)
 GAP = 0.0040           # between two panels
@@ -163,7 +164,8 @@ def bezel_flat(a, b):
 # ---------------------------------------------------------------------------------------------------------------------
 # The panels
 # ---------------------------------------------------------------------------------------------------------------------
-PAINT, CARBON, BLACK, GLASS = "body_paint_primary", "carbon_fibre", "trim_black_satin", "glass_window_tint"
+PAINT, CARBON, BLACK = "body_paint_primary", "carbon_fibre", "trim_black_satin"
+TINTED, CLEAR = "glass_window_tint", "glass_window_clear"
 
 
 def whole(half):
@@ -305,10 +307,10 @@ def glazing(P, L, H):
     """Windscreen, rear screen and side glass: each pane sits a few millimetres under the body in a black band"""
     p = P["screen"] = Part("windscreen")
     loop = whole(chain_open(L["screen_top"], L["screen_side"][::-1], L["screen_foot"][::-1]))
-    pane(p, TOPV, loop, screen_band(L))
+    pane(p, TOPV, loop, screen_band(L), dots=True)
     p = P["rear_screen"] = Part("rear_screen")
     loop = whole(chain_open(L["rear_top"], L["rear_side"], L["rear_foot"][::-1]))
-    pane(p, TOPV, loop, 0.028)
+    pane(p, TOPV, loop, 0.022, dots=True)
     # side: the door's window ahead of the B-post, a carbon panel behind it
     top, foot = L["dlo_top"], L["dlo_foot"]
     ya, yb = 0.555, 0.610          # the post at its foot and its lean back
@@ -316,7 +318,7 @@ def glazing(P, L, H):
     f0, f1 = split_at(foot, ya), split_at(foot, yb)
     p = P["side_glass"] = Part("side_glass")
     front = chain(t0[0], line(BASE, ARC, [("side", *t0[0][-1][1:]), ("side", *f0[0][-1][1:])]), f0[0][::-1])
-    pane(p, ARC, front, side_band)
+    pane(p, ARC, front, side_band, CLEAR)
     p = P["side_post"] = Part("side_post")
     post = chain(t0[0][-1:], split_at(t0[1], yb - 0.030)[0], line(BASE, ARC, [("side", *t1[0][-1][1:]), ("side", *f1[0][-1][1:])]),
                  split_at(f0[1], yb)[0][::-1], line(BASE, ARC, [("side", *f0[0][-1][1:]), ("side", *t0[0][-1][1:])]))
@@ -344,9 +346,31 @@ def quarter_window(L):
     return chain(t, f[::-1], line(BASE, ARC, [("side", *f[0][1:]), ("side", *t[0][1:])]))
 
 
-def pane(part, fam, loop, band, sink=0.0030):
-    """A pane with its printed black band: the band is a frame of its own, flush with the glass"""
+def pane(part, fam, loop, band, glass=TINTED, dots=False, sink=0.0030):
+    """A pane with the black band printed behind its edge: the band is a frame of its own, as smooth as the glass and flush with it, and
+    the pane's cut edge is the glass's own green. `dots`: the print runs out in dots"""
     inner = shrink(BASE, fam, loop, band)
-    panel(part, BASE, fam, [loop, inner], BLACK, gap=0.004, r=0.0016, flange=0.012, corner=0.014, sink=sink,
+    k = len(part.V)
+    panel(part, BASE, fam, [loop, inner], X.SHEET, gap=0.004, r=0.0016, flange=0.012, corner=0.014, sink=sink,
           edges=[(0.005, 0.0016, 0.012), (0.0, 0.0, 0.0)])
-    panel(part, BASE, fam, [inner], GLASS, corner=0.014, sink=sink, edges=[(0.0, 0.0, 0.0)])
+    part.U[k] = np.tile(X.plain("gloss"), (len(part.V[k]), 1))
+    X.dye(part, "edge", k + 1)
+    panel(part, BASE, fam, [inner], glass, corner=0.014, sink=sink, edges=[(0.0, 0.0, 0.0)])
+    if dots:
+        fringe(part, fam, round_corners(fam.flat(inner), 0.014), sink + 0.0012)
+
+
+def fringe(part, fam, q, sink, wide=0.0160):
+    """Rows of dots along the inside of a band's edge, a hair under the glass. `q`: that edge, a flat loop, anticlockwise"""
+    P = land(BASE, fam, thin(densify(q, 0.030), 0.012))
+    P = np.concatenate([P, P[:1]])
+    n = BASE.normal(P)
+    a = unit(np.diff(P, axis=0))
+    a = np.concatenate([a[-1:], a, a[:1]])
+    t, share = unit(a[:-1] + a[1:]), np.sqrt(0.5 + 0.5 * (a[:-1] * a[1:]).sum(1))
+    o = np.cross(n, t) / np.maximum(share, 0.6)[:, None]
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    s *= round(s[-1] / 0.032) * 0.032 / s[-1]                     # a whole number of dots all the way round
+    G = np.stack([P - o * 0.0010, P + o * (wide - 0.0010)])
+    part.U[len(part.V)] = X.strip("dots", s[None], np.array([[0.0], [1.0]])).reshape(-1, 2)
+    grid(part, G - n * sink, X.SHEET, N=np.stack([n, n]))

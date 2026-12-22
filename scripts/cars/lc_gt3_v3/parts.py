@@ -32,6 +32,12 @@ def drawn(keys, corner=0.0, per=6):
     return round_corners(P, corner) if corner else P
 
 
+def ring_flat(c, r, n):
+    """A circle in flat coordinates"""
+    a = np.linspace(0, 2 * math.pi, n, endpoint=False)
+    return np.asarray(c, float) + r * np.stack([np.cos(a), np.sin(a)], 1)
+
+
 def grow(q, d):
     t = unit(np.roll(q, -1, 0) - np.roll(q, 1, 0))
     return q + np.stack([t[:, 1], -t[:, 0]], 1) * d

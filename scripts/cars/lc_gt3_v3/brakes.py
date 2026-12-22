@@ -1,5 +1,5 @@
 """
-What stands behind the LC-GT3's spokes: iron discs, vented and grooved, floating on alloy bells; one-piece calipers, six
+What stands behind the LC-GT3's spokes: iron discs, vented and grooved, floating on black anodised bells; one-piece calipers, six
 pistons in front and four behind, on a brake maker's name of my own, Mordane; the brake duct's end plate, and the upright
 with the ends of its arms as far as they show.
 
@@ -9,12 +9,13 @@ import math
 
 import numpy as np
 
+import exterior_print as X
 import lettering as A
 from skin import Part, grid, plate, tube
 from smooth import path
 from turned import arc_box, block, bolt, disc_cap, polar, revolve
 
-IRON, TEAL, BELL, STEEL = "brake_disc_iron", "brake_caliper_teal", "alloy_bare", "steel_dark"
+IRON, TEAL, BELL, HAT, STEEL = "brake_disc_iron", "brake_caliper_teal", "alloy_bare", "alloy_anodised", "steel_dark"
 DISC = {"F": dict(r=0.1950, band=0.060, x=-0.0660, half=0.0175, grooves=12), "R": dict(r=0.1825, band=0.050, x=-0.0850, half=0.0160, grooves=12)}
 CALIPER = {"F": dict(at=28.0, long=0.262, wide=0.030, pistons=((-0.066, 0.0165), (-0.004, 0.0180), (0.060, 0.0200))),        # degrees from straight back, towards the top
            "R": dict(at=152.0, long=0.206, wide=0.028, pistons=((-0.036, 0.0190), (0.036, 0.0170)))}
@@ -38,6 +39,7 @@ def disc(p, axle, bell_x):
         t = np.linspace(0, 1, 5)[:, None]
         A0, A1 = a + half, a + step - half
         G = polar(xo, r[None], A0 + (A1 - A0) * t)
+        p.U[len(p.V)] = X.disc_uv(u[None], A0 + (A1 - A0) * t).reshape(-1, 2)
         grid(p, G, IRON, N=np.broadcast_to(out, G.shape))
         G = polar(xo - deep, r[None], np.stack([a - half, a + half]))
         grid(p, G, "liner_black", N=np.broadcast_to(out, G.shape))
@@ -53,7 +55,10 @@ def disc(p, axle, bell_x):
     revolve(p, [(xi + cheek, r1), (xi + cheek, r1 - 0.014)], m, IRON)
     revolve(p, [(xo - cheek, r1 - 0.014), (xo - cheek, r1)], m, IRON)
     revolve(p, [(xi + cheek, r1 - 0.014), (xo - cheek, r1 - 0.014)], m, "liner_black")
-    revolve(p, [(xi, r0), (xi, r1)], m, IRON)
+    a = np.linspace(0, 2 * math.pi, m + 1)
+    p.U[len(p.V)] = X.disc_uv(np.array([[0.0], [1.0]]), a[None]).reshape(-1, 2)
+    G = polar(xi, np.array([[r0], [r1]]), a[None])
+    grid(p, G, IRON, N=np.broadcast_to([-1.0, 0, 0], G.shape))
     revolve(p, [(xo, r0), (xi, r0)], m, IRON)
     w = (xi + cheek, xo - cheek)
     for k in range(36):
@@ -63,7 +68,7 @@ def disc(p, axle, bell_x):
         grid(p, G, IRON, N=np.broadcast_to(polar(0, 1, a), G.shape))
     # the bell: a hat from the hub's back to a flange, and the bobbins that carry the disc on it
     rb = r0 - 0.0155
-    revolve(p, [(bell_x, 0.050), (bell_x, 0.0905), (bell_x - 0.0045, 0.0950), (xo + 0.0060, rb - 0.0080), (xo + 0.0010, rb), (xo - 0.0085, rb)][::-1], 36, BELL, crisp=40)
+    revolve(p, [(bell_x, 0.050), (bell_x, 0.0905), (bell_x - 0.0045, 0.0950), (xo + 0.0060, rb - 0.0080), (xo + 0.0010, rb), (xo - 0.0085, rb)][::-1], 36, HAT, crisp=40)
     rc, count = r0 - 0.0070, 8
     for k in range(count):
         a = 2 * math.pi * (k + 0.5) / count
@@ -113,7 +118,7 @@ def caliper(axle):
     # the name, along the outer half above the pistons
     text, _w = A.strokes(NAME, 0.0125, stroke=0.24, gap=0.26)
     turned = lambda q: polar(np.full(len(q), face + 0.0003), top - 0.0125 + q[:, 1], at - q[:, 0] / r1)
-    A.ribbons(p, text, 0.0125 * 0.24, turned, "lc_print_white", normal=(1, 0, 0))
+    X.dyed(p, "white", lambda q: A.ribbons(q, text, 0.0125 * 0.24, turned, X.SHEET, normal=(1, 0, 0)))
     # nipples, the crossover line and the hose
     for s in (-L + 0.026, L - 0.026):
         q = polar(x_out - 0.004, np.array([top - 0.003, top + 0.0022, top + 0.0024, top + 0.0062]), at + s / r1)

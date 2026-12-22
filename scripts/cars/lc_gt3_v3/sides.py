@@ -10,9 +10,10 @@ which feeds the rear brake.
 import numpy as np
 
 import form as F
+import exterior_print as X
 from form import ARC, SIDEV, TOPV, land, line
 from panels import BASE, BLACK, CARBON, DOOR, quarter_window, shrink, sill_z
-from parts import duct, fin, louvres, recess
+from parts import bolt, duct, fin, louvres, recess
 from skin import Part, cap, grid, plate
 from smooth import curve, path, step, unit
 
@@ -122,20 +123,23 @@ def exhausts(p):
     """Two thin-walled pipes in a deep pocket lined with a heat shield"""
     d = unit(np.array([0.88, 0.47, 0.0]))
     duct(p, SIDEV, pipes_loop(), -d, 0.120, "steel_dark", taper=0.04, start=0.0065, inset=0.0005, corner=0.003, back_material="liner_black", rows=1)
-    th = np.linspace(0, 2 * np.pi, 28, endpoint=False)
+    th = np.linspace(0, 2 * np.pi, 29)
     u, v = np.array([-d[1], d[0], 0.0]), np.array([0.0, 0.0, 1.0])
     round_ = np.cos(th)[:, None] * u + np.sin(th)[:, None] * v
-    for y in (0.628, 0.758):
+    deep = np.array([0.0, 0.055, 0.125])
+    for k, y in enumerate((0.628, 0.758)):
         mouth = land(BASE, SIDEV, np.array([[y, 0.152]]))[0]
 
         def ring(s, wall):
-            R = mouth + d * s + (0.0400 - wall) * np.cos(th)[:, None] * u + (0.0320 - wall) * np.sin(th)[:, None] * v
+            R = mouth - d * s + (0.0400 - wall) * np.cos(th)[:, None] * u + (0.0320 - wall) * np.sin(th)[:, None] * v
             # cut parallel to the car's side, a little inside the pocket
             return R + d * (((mouth[0] - 0.012 - R[:, 0]) / d[0])[:, None] if s == 0 else 0)
-        grid(p, np.stack([ring(0, 0), ring(-0.125, 0)]), "exhaust_titanium", closed_v=True, out=round_[None])
-        grid(p, np.stack([ring(0, 0), ring(0, 0.0014)]), "exhaust_titanium", closed_v=True, out=d)
-        grid(p, np.stack([ring(0, 0.0014), ring(-0.125, 0.0014)]), "exhaust_titanium", closed_v=True, out=-round_[None])
-        cap(p, ring(-0.115, 0.0014), "liner_black", d)
+        for wall, face in ((0.0, round_), (0.0014, -round_)):               # the metal's colours run in from the pipe's end
+            p.U[len(p.V)] = X.strip("heat", (th * 0.0815 + 0.13 * k)[None], np.minimum(deep / 0.060, 1)[:, None]).reshape(-1, 2)
+            grid(p, np.stack([ring(s, wall) for s in deep]), X.SHEET, N=np.broadcast_to(face, (3, *face.shape)))
+        p.U[len(p.V)] = X.strip("heat", (th * 0.0815)[None], np.array([[0.02], [0.04]])).reshape(-1, 2)
+        grid(p, np.stack([ring(0, 0), ring(0, 0.0014)]), X.SHEET, out=d)
+        cap(p, ring(0.115, 0.0014)[:-1], "liner_black", d)
 
 
 def mirror(p, glass):
@@ -157,16 +161,27 @@ def mirror(p, glass):
         return np.stack([c[0] + x, c[1] + front + (rear - front) * t + back + 0.012 * t * np.clip(z / 0.047, -1, 1), c[2] + z], 1)
     whole = np.linspace(0, 2 * np.pi, 48, endpoint=False)
     mid = ring(0.5, whole).mean(0)
-    # the shell in two halves that meet on a line round its edge
+    # the shell in two halves that meet in a seam round its edge
+    tiny = 6e-5                                          # (the seam's half width as an angle: the edge is that blunt)
     for a, b, m in ((0.0, np.pi, "body_paint_accent"), (-np.pi, 0.0, CARBON)):
-        S = np.stack([ring(k, np.linspace(a, b, 25)) for k in tt])
+        th = np.linspace(a, b, 25)
+        th[0], th[-1] = a + tiny, b - tiny
+        S = np.stack([ring(k, th) for k in tt])
         grid(p, S, m, out=S - mid)
+        for k in (0, -1):
+            deep = S[2:, k] + unit((mid - S[2:, k]) * [1, 0, 0]) * 0.0022
+            grid(p, np.stack([S[2:, k], deep]), "liner_black", out=(0, 0, -1.0 if a == 0 else 1.0))
     r0, r1 = ring(1, whole), ring(1, whole, 0.985, 0.965)
     r2, r3 = ring(1, whole, 0.970, 0.930, -0.010), ring(1, whole, 0.945, 0.870, -0.011)
     grid(p, np.stack([r0, r1]), CARBON, closed_v=True, out=(0, 1, 0))
     grid(p, np.stack([r1, r2]), BLACK, closed_v=True, out=-(r1 - r1.mean(0)))
     grid(p, np.stack([r2, r3]), BLACK, closed_v=True, out=(0, 1, 0))
-    cap(glass, r3, "mirror_glass", unit(np.array([-0.20, 1, 0])))
+    # the glass, its edge ground to a bevel
+    facing = unit(np.array([-0.20, 1, 0]))
+    r4 = r3 + (r3.mean(0) - r3) * [0.022, 0, 0.055] + facing * 0.0009
+    p.U[len(p.V)] = np.tile(X.plain("edge"), (2 * len(r3), 1))
+    grid(p, np.stack([r3, r4]), X.SHEET, closed_v=True, out=facing)
+    cap(glass, r4, "mirror_glass", facing)
     # the arm: an aerofoil on its side, 50 mm from nose to tail, out of a plate on the door's shoulder
     foot = land(BASE, TOPV, np.array([[0.822, -0.236]]))[0]
     n = BASE.normal(foot[None])[0]
@@ -180,9 +195,18 @@ def mirror(p, glass):
     # blunt at the front, drawn out to the rear
     S = np.stack([k + np.stack([0 * e, ch * (np.cos(e) + 0.12), 0 * e], 1) + (th * np.sin(e) * (1 - 0.55 * np.maximum(np.cos(e), 0) ** 1.5))[:, None] * w for k, ch, th, w in zip(C, chord, thick, up)])
     grid(p, S, CARBON, closed_v=True, out=S - S.mean(1, keepdims=True))
+    # the seams where it is bonded into its foot and into the pod: a dark bead round it
+    for k, i in ((0.30, 0), (0.86, 1)):
+        j = min(int(k * (len(C) - 1)), len(C) - 2)
+        a, b = S[j] + (S[j + 1] - S[j]) * 0.0, S[j] + (S[j + 1] - S[j]) * (0.0014 / np.linalg.norm(C[j + 1] - C[j]))
+        n_ = unit(a - C[j])
+        grid(p, np.stack([a + n_ * 0.0003, b + n_ * 0.0003]), "liner_black", closed_v=True, N=np.stack([n_, n_]))
 
     def on(q):
         A = land(BASE, TOPV, q)
         return A + BASE.normal(A) * 0.0022
     plate(p, [(foot[0] - 0.024, foot[1] - 0.046), (foot[0] + 0.024, foot[1] - 0.046), (foot[0] + 0.024, foot[1] + 0.052), (foot[0] - 0.024, foot[1] + 0.052)], on, 0.0050, CARBON,
           h=0.05, corner=0.016, angle=9, bottom=False, round_n=2)
+    for dy in (-0.034, 0.040):
+        A = land(BASE, TOPV, np.array([[foot[0], foot[1] + dy]]))[0]
+        bolt(p, A + BASE.normal(A[None])[0] * 0.0046, BASE.normal(A[None])[0], r=0.0040, high=0.0022, material="steel_dark", washer=0, segs=8)

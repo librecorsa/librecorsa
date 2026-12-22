@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 
+import exterior_print as X
 import form as F
 from form import REARV, RIMT, TOPV, land, line
 from panels import BASE, BLACK, CARBON, TAIL_SINK, bezel_flat
@@ -46,29 +47,70 @@ def build(P, L):
 # the light
 # ---------------------------------------------------------------------------------------------------------------------
 def light(p):
+    """The lamp: a black frame, a channel with fluted sides under a clear cover flush with it, and the light guide standing in the
+    channel; inside it a carbon frame, then the mesh"""
     flat = flat_loop(REARV, bezel_flat(*BEZEL), h=0.05)
-    at = lambda d, y: land(BASE, REARV, grow(flat, d)) + [0, y - TAIL_SINK, 0]
-    # from the panel's edge: a black frame, the light in its channel, a carbon frame, then the mesh
-    runs = [(-0.0035, -0.0030, BLACK), (-0.0080, -0.0010, BLACK), (-0.0095, -0.0130, BLACK), (-0.0240, -0.0130, BLACK), (-0.0255, -0.0020, CARBON),
-            (-0.0365, -0.0030, CARBON), (-0.0390, -0.0070, CARBON), (-0.0390, -0.0480, BLACK)]
-    pts = [at(d, y) for d, y, _m in runs]
-    wall(p, at(-0.0035, -0.020), pts[0], BLACK, inwards=(0, 1, 0))
-    wall(p, at(0.0060, -0.0100), at(-0.0040, -0.0100), "liner_black", inwards=(0, 1, 0))          # the dark behind the frame's gap
-    for a, b, (_d, _y, m) in zip(pts[:-1], pts[1:], runs[1:]):
-        grid(p, np.stack([a, b]), m, closed_v=True, out=(np.array([0, 1.0, 0]) - 0.6 * unit(a - a.mean(0))))
-    tube(p, at(-0.0168, -0.0085), 0.0058, "lc_taillight_ring", segs=8, closed=True)
-    mesh_sheet(p, grow(flat, -0.0385), lambda q: land(BASE, REARV, q) + [0, -0.036 - TAIL_SINK, 0])
-    cap(p, at(-0.0390, -0.13), "liner_black", (0, 1, 0))
-    wall(p, at(-0.0390, -0.0480), at(-0.0390, -0.13), "liner_black", inwards=-(pts[0] - pts[0].mean(0)))
-    # the rain light, on the middle line above the frame's lower edge
+    flat = np.concatenate([flat, flat[:1]])                 # (open, so that the fluting can run round it)
+    at = lambda d, y: land(BASE, REARV, np.concatenate([grow(flat[:-1], d), grow(flat[:-1], d)[:1]])) + [0, y - TAIL_SINK, 0]
+    far = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(at(-0.016, 0), axis=0), axis=1))]
+    far *= round(far[-1] / 0.032) * 0.032 / far[-1]
+    middle = at(-0.016, 0)
+    in_ = unit((middle.mean(0) - middle) * [1, 0, 1])          # roughly towards the lamp's middle
+
+    def strip_(a, b, material, face, flutes=False):
+        """A strip of the profile between two loops, facing `face`: (towards the middle, out of the car)"""
+        t = np.gradient(a, axis=0)
+        n = unit(np.cross(t, b - a))
+        n = n * np.where((n * (in_ * face[0] + np.array([0, 1.0, 0]) * face[1])).sum(1, keepdims=True) < 0, -1.0, 1.0)
+        n[0] = n[-1] = unit(n[0] + n[-1])
+        if flutes:
+            p.U[len(p.V)] = X.strip("flutes", far[None], np.array([[0.0], [1.0]])).reshape(-1, 2)
+        grid(p, np.stack([a, b]), material, N=np.stack([n, n]))
+    # the frame, the channel's outer side, its floor, its inner side, the carbon frame, and the step down to the mesh
+    profile = [(-0.0035, -0.0200), (-0.0035, -0.0030), (-0.0046, -0.0014), (-0.0072, -0.0010), (-0.0080, -0.0020), (-0.0098, -0.0175), (-0.0252, -0.0175), (-0.0270, -0.0020), (-0.0278, -0.0010),
+               (-0.0368, -0.0022), (-0.0390, -0.0060), (-0.0390, -0.0480)]
+    looks = [(BLACK, (-1, 0)), (BLACK, (-1, 1)), (BLACK, (0, 1)), (BLACK, (1, 1)), (X.SHEET, (1, 0.2)), (X.SHEET, (0, 1)), (X.SHEET, (-1, 0.2)), (CARBON, (-1, 1)), (CARBON, (0, 1)), (CARBON, (1, 1)), (BLACK, (1, 0))]
+    loops = [at(*k) for k in profile]
+    for a, b, (m, face) in zip(loops[:-1], loops[1:], looks):
+        strip_(a, b, m, face, m == X.SHEET)
+    strip_(at(0.0060, -0.0100), at(-0.0040, -0.0100), "liner_black", (0, 1))          # the dark behind the frame's gap
+    # the light guide: a rounded bar standing clear of the channel's floor
+    c, w, y0, y1 = -0.0175, 0.0047, -0.0150, -0.0058
+    r = 0.0030
+    k = np.linspace(0, np.pi / 2, 3)
+    prof = [(c + w, y0)] + [(c + w - r + r * np.cos(q), y1 - r + r * np.sin(q)) for q in k] + [(c - w + r - r * np.sin(q), y1 - r + r * np.cos(q)) for q in k] + [(c - w, y0)]
+    G = np.stack([at(*q) for q in prof])
+    d = np.gradient(np.array(prof), axis=0)
+    d[3], d[4] = d[3] * [1, 0], d[4] * [1, 0]
+    grid(p, G, "lc_taillight_ring", N=unit(-in_[None] * d[:, None, 1:2] - np.array([0, 1.0, 0]) * d[:, None, 0:1]))
+    # the cover, a little crowned
+    rows, lean = [(-0.0079, -0.0021), (-0.0175, -0.0009), (-0.0271, -0.0021)], np.array([-0.32, 0.0, 0.32])
+    grid(p, np.stack([at(*q) for q in rows]), "lamp_cover_glass", N=unit(np.array([0, 1.0, 0]) + in_[None] * lean[:, None, None]))
+    mesh_sheet(p, grow(flat[:-1], -0.0385), lambda q: land(BASE, REARV, q) + [0, -0.036 - TAIL_SINK, 0])
+    cap(p, at(-0.0390, -0.13)[:-1], "liner_black", (0, 1, 0))
+    wall(p, at(-0.0390, -0.0480)[:-1], at(-0.0390, -0.13)[:-1], "liner_black", inwards=in_[:-1])
+    rain_light(p)
+
+
+def rain_light(p):
+    """On the middle line above the frame's lower edge: three rows of small lenses in a black tray under a clear cover"""
     zc = 0.622
     y0 = land(BASE, REARV, np.array([[0.0, zc]]))[0, 1] - 0.012 - TAIL_SINK
     T = np.linspace(0, 2 * np.pi, 32, endpoint=False)
     box = lambda a, b, y: np.stack([a * np.sign(np.cos(T)) * np.abs(np.cos(T)) ** 0.35, np.full(len(T), y), zc + b * np.sign(np.sin(T)) * np.abs(np.sin(T)) ** 0.35], 1)
-    rings = [box(0.075, 0.032, y0 - 0.05), box(0.075, 0.032, y0 - 0.002), box(0.073, 0.030, y0), box(0.069, 0.026, y0), box(0.068, 0.025, y0 - 0.004)]
+    rings = [box(0.075, 0.032, y0 - 0.05), box(0.075, 0.032, y0 - 0.002), box(0.073, 0.030, y0), box(0.0695, 0.0265, y0), box(0.0680, 0.0250, y0 - 0.0075)]
     for a, b in zip(rings[:-1], rings[1:]):
         grid(p, np.stack([a, b]), BLACK, closed_v=True, out=unit(a - a.mean(0) + [0, 0.02, 0]) if a is rings[0] else np.array([0, 1.0, 0]) + 0.3 * unit(a - a.mean(0)))
-    cap(p, rings[-1], "lc_rain_light_lens", (0, 1, 0))
+    cap(p, rings[-1], BLACK, (0, 1, 0))
+    a = np.linspace(0, 2 * np.pi, 8, endpoint=False) + np.pi / 8
+    o = np.stack([np.cos(a), 0 * a, np.sin(a)], 1)
+    for i in range(9):
+        for j in range(3):
+            c = np.array([(i - 4) * 0.0147, y0 - 0.0076, zc + (j - 1) * 0.0152])
+            foot, top = c + o * 0.0058, c + o * 0.0034 + [0, 0.0042, 0]
+            grid(p, np.stack([foot, top]), "lc_rain_light_lens", closed_v=True, N=np.stack([unit(o + [0, 0.25, 0]), unit(o * 0.6 + [0, 1.0, 0])]))
+            cap(p, top, "lc_rain_light_lens", (0, 1, 0))
+    cap(p, box(0.0697, 0.0267, y0 - 0.0008), "lamp_cover_glass", (0, 1, 0))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
