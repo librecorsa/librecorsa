@@ -13,6 +13,7 @@ use super::state::{VehicleInputs, VehiclePhysics};
 use super::{FIXED_DT, SUBSTEPS};
 use super::config_ext::{turbo_boost_asked, turbo_steady_boost};
 use crate::js;
+use crate::v4::PhysicsModel;
 
 /// What a step reads from outside the car: `VehiclePhysicsOptions`'s `ground`, `walls`, `locateProgress`,
 /// `drsEligibleAtDetection`, `flapsBarred` and `ersBrakeAheadAt`. A DRS zone is named by its index in the car's
@@ -89,13 +90,16 @@ impl VehiclePhysics {
         let h = dt / substeps as f64;
         let tick = self.ai_step_tick;
         self.ai_step_tick = self.ai_step_tick.wrapping_add(1);
-        // AI cars probe the collider once every 2nd outer step when all 4 wheels are grounded, and every outer step if
-        // any wheel is airborne so landings are never delayed
+        // V4 reads the road at every sub-step: a V3 AI car looks once in 4 ms, 16 cm of road at 144 km/h, and on V4's
+        // stiffer belt a wheel that is over a kerb's edge before its car looks takes up to 1.8 times the player's load
+        let probe_every_substep = !self.ai_lite_physics || self.model == PhysicsModel::V4;
+        // V3's AI cars probe the collider once every 2nd outer step when all 4 wheels are grounded, and every outer step
+        // if any wheel is airborne so landings are never delayed
         let any_airborne = self.wheels.iter().any(|w| !w.grounded);
         let probe_ground_this_step = !self.ai_lite_physics || (tick & 1) == 0 || any_airborne;
         for k in 0..substeps {
             self.probe_elapsed_s += h;
-            let do_probe = !self.ai_lite_physics || (probe_ground_this_step && k == 0);
+            let do_probe = probe_every_substep || (probe_ground_this_step && k == 0);
             let probe_dt = if do_probe { self.probe_elapsed_s } else { h };
             self.substep(h, inp, do_probe, probe_dt, k == 0, env.ground, env.walls, env.ers_brake_ahead_at);
             if do_probe {

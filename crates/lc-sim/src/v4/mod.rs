@@ -53,6 +53,8 @@ pub struct V4TyreState {
     pub strip_dz: [[f64; 3]; 4],
     /// Share of each patch's samples on a kerb, from the last probe.
     pub kerb_fraction: [f64; 4],
+    /// The road each wheel of an AI-lite car still reads through its whole patch since the last edge under it (m).
+    pub edge_left_m: [f64; 4],
     /// Each hub's vertical acceleration last sub-step (m/s²): the belt's frame accelerates with it.
     pub hub_acc: [f64; 4],
     /// Each strip's sliding work since the corner's last heat step (J), and the time it covers (s).
