@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { abs, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, Fn, length, lightPosition, max, normalWorld, positionView, positionWorld, pow, renderGroup, smoothstep, sqrt, uniform, vec4 } from "three/tsl";
+import { abs, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, Fn, length, lightPosition, lightShadowMatrix, max, normalWorld, positionView, positionWorld, pow, renderGroup, smoothstep, sqrt, uniform, vec4 } from "three/tsl";
 import { BEAM_IRRADIANCE_MAX, type HeadlightSpotParams } from "../car-headlights";
 import {
   CUTOFF_DEG,
@@ -33,7 +33,7 @@ import { headlightCasters, useHeadlightCasters } from "./headlight-casters";
  * map reads it) through the light's colour node: no texture, so the night costs every lit material one sampled
  * texture less than an IES map did (the circuit's asphalt went past the 16 a stage may have on Ultra at night, and its
  * pipeline failed: the road drew flat). The rung switches the shadow off (its intensity to 0, its map no longer
- * drawn) and keeps the light.
+ * drawn: car-headlights.ts drawSpotShadow) and keeps the light, whose projection is then brought up to date here.
  */
 
 type Node = THREE.Node<"float">;
@@ -59,6 +59,21 @@ const LEVEL_NORMAL_Y = [0.6, 0.9] as const;
 const LEVEL_FACE_Y = [0.8, 0.95] as const;
 
 /**
+ * Keeps the projection the beam's shape reads (the light's shadow matrix) on the lamp while its shadow is off. three
+ * works it out as it draws the shadow map, and otherwise only for a light that casts none: with the shadow's rung taken
+ * it stayed where the car was then, and what lay outside it further on took the lamp's whole light, unshaped (three's
+ * spot light node leaves it so there): road, boards and cars burnt white
+ */
+function followLampUnshadowed(light: THREE.SpotLight): void {
+  const matrix = lightShadowMatrix(light);
+  const own = matrix.update.bind(matrix);
+  matrix.update = (frame: THREE.NodeFrame) => {
+    if (light.castShadow && light.shadow.intensity === 0) light.shadow.updateMatrices(light);
+    return own(frame);
+  };
+}
+
+/**
  * Shapes a headlight spot light as a low beam: its light times the profile at each lit point's angles off the beam's
  * axis, read from the spot's projected coordinate (its frustum spans the cone: tan of the half-angle across). The up
  * is the world's, as the projection's camera has it.
@@ -70,6 +85,7 @@ const LEVEL_FACE_Y = [0.8, 0.95] as const;
 export function shapeHeadlightSpot(light: THREE.SpotLight): void {
   const tanHalf = uniform(Math.tan(light.angle * light.shadow.focus));
   const strength = uniform(0).setGroup(renderGroup).onRenderUpdate(() => light.intensity);
+  followLampUnshadowed(light);
   // A TSL function (callable, and a node for the lights' cache key, as three's spot light node wants it)
   (light as THREE.SpotLight & { colorNode: unknown }).colorNode = Fn(([coord]: [THREE.Node<"vec3">]) => {
     const toDeg = tanHalf.mul(57.29578);
