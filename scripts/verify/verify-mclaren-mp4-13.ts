@@ -213,8 +213,8 @@ console.log('\n== Braking through the adapter');
   const raw = stop('pro', 100);
   const to80From300 = stop('ai', 300, 80);
   const to100From200 = stop('ai', 200, 100);
-  // 3600 Nm on 0.3275 m tyres is ≈ 1.9 g of brake on 600 kg; the grooved tyres' grip, 1.56-1.88 g to 126 km/h, is
-  // the limit there (100 → 0 km/h in 21-26 m), the downforce and drag raising it to ≈ 4 g at 300. The data has no ABS:
+  // 2 × 3600 Nm on 0.3275 m tyres is ≈ 3.7 g of brake on 600 kg, so the grooved tyres' grip, 1.56-1.91 g to 126 km/h,
+  // is the limit there (100 → 0 km/h in 21-26 m), the downforce and drag raising it to ≈ 4 g at 300. The data has no ABS:
   // on pro a full pedal locks the fronts (55 % front bias on 43 % of the weight)
   check("100→0 km/h with the ABS (the AI's): 21–26 m, straight (body slip under 3°)", abs100.dist > 21 && abs100.dist < 26 && abs100.slip < 3,
     `${fmt(abs100.dist, 1)} m, ${fmt(abs100.slip, 1)}° (pro, no ABS: ${fmt(raw.dist, 1)} m, wheels lock to ${fmt(raw.lock)}, ${fmt(raw.slip, 0)}° of slip)`);
