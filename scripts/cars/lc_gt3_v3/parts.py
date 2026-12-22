@@ -6,7 +6,7 @@ import numpy as np
 import form as F
 from form import land
 from skin import Part, cap, densify, fill, grid, plate, thin
-from smooth import Spline, area2, inside, loop_distance, polyline_resample, round_corners, unit
+from smooth import Spline, area2, inside, loop_distance, path, polyline_resample, round_corners, unit
 
 BASE = F.Form()
 
@@ -18,6 +18,18 @@ def flat_loop(fam, L, corner=0.0, h=0.02):
         q = round_corners(q, corner)
     q = thin(densify(q, h), 0.003)
     return q if area2(q) > 0 else q[::-1]
+
+
+def closed(half, corner=0.0):
+    """The left half of a flat loop, from the middle line's top round to its foot, made whole"""
+    P = np.concatenate([half, (half[::-1] * [-1, 1])[1:-1]])
+    return round_corners(P, corner) if corner else P
+
+
+def drawn(keys, corner=0.0, per=6):
+    """A closed flat loop through keys (x, z) or (x, z, "c")"""
+    P = path(keys, per=per, closed=True)
+    return round_corners(P, corner) if corner else P
 
 
 def grow(q, d):

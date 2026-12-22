@@ -15,6 +15,7 @@ import math
 
 import numpy as np
 
+import cheek
 from smooth import Spline, Table, smax, smin, step, unit
 
 WHEEL_Y = 1.35
@@ -47,10 +48,10 @@ SIDE = Table(
 TOP = Table(
     [-2.275, -2.105, -1.935, -1.685, -1.35, -1.0, -0.65, -0.2, 0.3, 0.8, 1.2, 1.5, 1.78, 2.005, 2.23],
     [0.0, 0.2, 0.4, 0.55, 0.70, 0.82, 0.92, 1.02],
-    [[0.546, 0.544, 0.536, 0.526, 0.511, 0.494, 0.474, 0.445],
-     [0.606, 0.603, 0.594, 0.583, 0.570, 0.556, 0.537, 0.506],
-     [0.663, 0.659, 0.647, 0.635, 0.629, 0.625, 0.608, 0.574],
-     [0.733, 0.728, 0.712, 0.700, 0.712, 0.735, 0.724, 0.684],
+    [[0.496, 0.496, 0.494, 0.488, 0.474, 0.452, 0.428, 0.395],
+     [0.556, 0.556, 0.553, 0.546, 0.531, 0.507, 0.480, 0.445],
+     [0.624, 0.622, 0.614, 0.605, 0.600, 0.596, 0.575, 0.535],
+     [0.710, 0.706, 0.692, 0.681, 0.700, 0.734, 0.723, 0.682],
      [0.793, 0.788, 0.770, 0.756, 0.780, 0.820, 0.813, 0.771],
      [0.841, 0.836, 0.817, 0.798, 0.806, 0.834, 0.826, 0.787],
      [0.879, 0.875, 0.859, 0.840, 0.831, 0.836, 0.823, 0.786],
@@ -69,11 +70,11 @@ def _face(z, centre, sweep):
     return Table(z, [0.0, 0.25, 0.50, 0.70, 0.85, 1.0, 1.1], [[c + d * k for d in sweep] for c, k in centre], even=True)
 
 
-# the y of the front face over z and x: it leans back from the oval's foot up to the crease over the lamps
-NOSE = _face([0.05, 0.20, 0.35, 0.50, 0.62, 0.75],
-             [(-2.164, 0.96), (-2.190, 1.0), (-2.182, 1.0), (-2.131, 0.98), (-2.045, 0.93), (-1.900, 0.87)],
-             [0.0, 0.015, 0.060, 0.142, 0.249, 0.392, 0.545])
-NOSE_K = 0.125         # the blend round the nose's corners
+# the y of the front face over z and x: it leans forward from its foot up to the crest over the oval
+NOSE = _face([0.05, 0.20, 0.35, 0.45, 0.52, 0.62, 0.75],
+             [(-2.110, 0.98), (-2.152, 1.0), (-2.179, 1.0), (-2.192, 1.0), (-2.190, 1.0), (-2.160, 0.98), (-2.09, 0.95)],
+             [0.0, 0.006, 0.027, 0.075, 0.150, 0.300, 0.480])
+NOSE_K = 0.085         # the blend round the nose's corners
 # the y of the rear face: nearly flat, cut in under the deck's lip, and under TAIL_FOOT leaning in to the diffuser's roof
 _TAIL = _face([0.05, 0.20, 0.38, 0.52, 0.66, 0.80, 0.92],
              [(2.040, 1.0), (2.092, 1.0), (2.136, 1.0), (2.150, 1.0), (2.156, 1.0), (2.170, 1.0), (2.222, 1.0)],
@@ -112,21 +113,13 @@ ROOF = Table(_ROOF_Y, [0.0, 0.2, 0.4, 0.55, 0.70, 0.85],
 # How soft the shoulder is along the car (the blend between the side and the top), over y: one line runs from the lamps
 # over the front wing and the door, and sharpens over the rear wheel until it runs out in the tail's corner
 _K_SHOULDER = Table([-2.33, -2.02, -1.77, -1.35, -0.9, -0.5, 0.1, 0.7, 1.05, 1.4, 1.8, 2.23], [0.0, 1.0],
-                    [[v, v] for v in (0.018, 0.019, 0.028, 0.034, 0.036, 0.038, 0.036, 0.032, 0.028, 0.025, 0.021, 0.016)])
+                    [[v, v] for v in (0.008, 0.010, 0.022, 0.034, 0.036, 0.038, 0.036, 0.032, 0.028, 0.025, 0.021, 0.016)])
 
 # the line the flank is cut in under, from the front wheel to the intake ahead of the rear one (its height over y), how
 # deep the cut goes and over what height it gets there
 CREASE = Spline([-1.005, -0.955, -0.90, -0.80, -0.65, -0.46, -0.10, 0.30, 0.65, 0.95], [0.5295, 0.507, 0.498, 0.493, 0.490, 0.491, 0.511, 0.553, 0.612, 0.668])
 _TUCK = Spline([-1.0, -0.80, -0.62, -0.46, -0.30, -0.10, 0.20, 0.45, 0.65, 0.95], [0.160, 0.140, 0.102, 0.069, 0.054, 0.047, 0.042, 0.038, 0.035, 0.034])
 _TUCK_H = Spline([-1.0, -0.70, -0.46, 0.0, 0.65, 0.95], [0.110, 0.125, 0.150, 0.170, 0.150, 0.130])
-
-
-# what a front end carves into the views: how far its face, its sides and its top stand in, over (z, x), (y, z) and (x, y)
-CARVE = {"nose": None, "side": None, "top": None}
-
-
-def carved(view, a, b):
-    return CARVE[view](a, b) if CARVE[view] else 0.0
 
 
 def arch_r(y, z, end):
@@ -174,7 +167,7 @@ class Form:
         # the bands round the wheel openings; the front one has run out where it meets the shoulder over the wheel
         low = TOP(y, np.full_like(y, 0.95)) - _K_SHOULDER(y, np.zeros_like(y))
         x = x + flare(y, z, "F") * step(z, 0.02, 0.20) * step(z, low + 0.01, low - 0.07) + flare(y, z, "R") * step(z, 0.02, 0.20)
-        x = x - carved("side", y, z)
+        x = x - cheek.side(y, z)
         return x - tuck(y, z) if self.door else x
 
     def top(self, x, y):
@@ -184,7 +177,7 @@ class Form:
         z = z + 0.013 * step(np.abs(x), xb + 0.042, xb) * step(y, -1.97, -1.62) * step(y, -0.60, -0.95)
         # it falls away to the foot of the glass over its last hand's breadth, where the driver looks down on it
         z = z - 0.017 * step(np.abs(x), 0.66, 0.50) * step(y, -0.90, -0.70)
-        return z - carved("top", x, y)
+        return z
 
     @staticmethod
     def shoulder_k(x, y):
@@ -192,7 +185,7 @@ class Form:
 
     def around(self, x, y, z):
         """The car's side, nose and tail as one wall"""
-        return smax(smax(x - self.side(y, z), NOSE(z, x) + carved("nose", z, x) - y, NOSE_K), y - TAIL(z, x), TAIL_K)
+        return smax(smax(x - self.side(y, z), NOSE(z, x) + cheek.nose(z, x) - y, NOSE_K), y - TAIL(z, x), TAIL_K)
 
     def f(self, P):
         x, y, z = np.abs(P[..., 0]), P[..., 1], P[..., 2]

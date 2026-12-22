@@ -87,7 +87,7 @@ def shut_lines(face):
     B, D = BASE, DOOR
     L = face.lines()
     # bonnet: its sides in the valley beside the wings' crowns, its rear edge at the cowl
-    L["bonnet_side"] = line(B, getattr(face, "BONNET", TOPV), [getattr(face, "BONNET_CORNER", ("top", 0.585, -1.922)), ("top", 0.600, -1.79), ("top", 0.622, -1.60), ("top", 0.643, -1.30),
+    L["bonnet_side"] = line(B, face.BONNET, [face.BONNET_CORNER, ("top", 0.600, -1.79), ("top", 0.622, -1.60), ("top", 0.643, -1.30),
                                       ("top", 0.658, -1.0), ("top", 0.667, -0.75), ("top", 0.672, -0.515)])
     L["bonnet_rear"] = line(B, TOPV, [("top", 0, -0.735), ("top", 0.30, -0.711), ("top", 0.52, -0.632), ("top", 0.672, -0.515)])
     # windscreen and rear screen
@@ -212,7 +212,7 @@ def build_panels(L, H, face, only=None):
     """Every body panel as a dict of Parts. H: the holes cut in them (loops on the surface) and those holes' edges, from
     the modules that fill them. `face` cuts the panels ahead of the front wheel. `only`: just the panels named"""
     P, G = {}, guides(L, only)
-    for name, rows in (face.guides() if hasattr(face, "guides") else {}).items():
+    for name, rows in face.guides().items():
         G[name] = G.get(name, []) + rows
 
     a0 = arch_angle("F", CLIP_Z, True)
@@ -227,7 +227,7 @@ def build_panels(L, H, face, only=None):
     foot = split_at(L["dlo_foot"], 0.585)
 
     loop = chain(mirror_run(L["bonnet_front"]), L["bonnet_side"], mirror_run(L["bonnet_rear"])[::-1], L["bonnet_side"][::-1] * [-1, 1, 1])
-    cut("bonnet", "bonnet", B, getattr(face, "BONNET", TOPV), loop, PAINT, 0.014, 0.016)
+    cut("bonnet", "bonnet", B, face.BONNET, loop, PAINT, 0.014, 0.016)
 
     loop = whole(chain_open(L["bonnet_rear"], L["cowl_corner"], L["screen_foot"][::-1]))
     cut("cowl", "cowl", B, TOPV, loop, BLACK, 0.004, 0.012, sink=COWL_SINK)
