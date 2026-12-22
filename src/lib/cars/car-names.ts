@@ -35,6 +35,7 @@ export type BuiltInCarId =
   | "chaparral-2d-67"
   | "porsche-934-rsr"
   | "copa-montana"
+  | "euronascar"
   | "f1-2007"
   | "mclaren-mp4-13"
   | "fr35-2014"
@@ -85,6 +86,7 @@ export const BUILT_IN_CAR_META: readonly CarDisplayMeta[] = [
   { id: "chaparral-2d-67", physics: "chaparral-2d-67", title: "Chaparral 2D 427" },
   { id: "porsche-934-rsr", physics: "porsche-934-rsr", title: "Porsche 934 Turbo RSR" },
   { id: "copa-montana", physics: "copa-montana", title: "Chevrolet Copa Montana" },
+  { id: "euronascar", physics: "euronascar", title: "Euro NASCAR" },
   { id: "ka100", physics: "ka100", title: "KA100 Kart", preview: true },
 ];
 

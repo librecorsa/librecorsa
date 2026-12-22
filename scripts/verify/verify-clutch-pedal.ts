@@ -155,7 +155,7 @@ check('manual clutch: turning auto-clutch back on recovers stall', stalledAgain 
 // with a foot clutch (the H-pattern classics and the R33) keep the real stall
 console.log('\n== Anti-stall on the manual clutch');
 const ANTI_STALL: VehicleModelId[] = ['amg-gt3', 'bmw-m6-gt3', 'lc-gt3', 'mx5-gt4', 'mx5-cup', 'nissan-gtr-gt1', 'ferrari-488-gte', 'porsche-911-rsr', 'aston-vantage-gte', 'lc-lmdh', 'mtr-496r', 'zonda-c12r', 'ligier-jsp4', 'audi-r8-hit', 'oreca-07', 'vanwall-680', 'copa-montana', 'f1-2007', 'mclaren-mp4-13', 'fr35-2014', 'cat04', 'lc25', 'lc26', 'f12026-car', 'chaparral-2d', 'chaparral-2d-67', 'ka100'];
-const REAL_STALL: VehicleModelId[] = ['bmw-m1-procar', 'porsche-934-rsr', 'nissan-r32-jtcc', 'nissan-r33-jgtc', 'vw-scirocco-gtx', 'liana'];
+const REAL_STALL: VehicleModelId[] = ['bmw-m1-procar', 'porsche-934-rsr', 'nissan-r32-jtcc', 'nissan-r33-jgtc', 'vw-scirocco-gtx', 'liana', 'euronascar'];
 check('every car is on one side or the other', [...ANTI_STALL, ...REAL_STALL].sort().join() === [...VEHICLE_MODEL_IDS].sort().join(), '');
 const manual = (id: VehicleModelId) => {
   const sim = standing(() => TC_CARS[id](track));

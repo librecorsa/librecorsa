@@ -183,6 +183,16 @@ uv run ... port_ac_car.py <...>/exzzeria_pagani_zonda_c12r public/cars/zonda-c12
 # the Copa Montana: the automatic preset with maps_alpha_coverage; its kn5 is named after its folder
 uv run ... port_ac_car.py <...>/ib13_copa_montana public/cars/copa-montana/model/copa-montana.glb \
   --skins-out public/cars/copa-montana/skins
+# the Euro NASCAR: the automatic preset, one run per body (its kn5 is euronascar<body>.kn5, the Chevrolet's
+# euronascar.kn5); its AUTO_EXTRAS name each livery by body and number, all into the one entry's skins folder
+uv run ... port_ac_car.py <...>/pg_euronascar public/cars/euronascar/model/euronascar.glb \
+  --kn5 euronascar.kn5 --skins-out public/cars/euronascar/skins
+uv run ... port_ac_car.py <...>/pg_euronascarford public/cars/euronascar/model/euronascar-ford.glb \
+  --kn5 euronascarford.kn5 --skins-out public/cars/euronascar/skins
+uv run ... port_ac_car.py <...>/pg_euronascarfj public/cars/euronascar/model/euronascar-fj.glb \
+  --kn5 euronascarfj.kn5 --skins-out public/cars/euronascar/skins
+uv run ... port_ac_car.py <...>/pg_euronascarshadow public/cars/euronascar/model/euronascar-shadow.glb \
+  --kn5 euronascarshadow.kn5 --skins-out public/cars/euronascar/skins
 # the Ligier JS P4: the automatic preset with maps_alpha_coverage
 uv run ... port_ac_car.py <...>/ib13_ligier_jsp4 public/cars/ligier-jsp4/model/ligier-jsp4.glb \
   --skins-out public/cars/ligier-jsp4/skins

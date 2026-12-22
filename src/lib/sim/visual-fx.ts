@@ -37,6 +37,7 @@ import { BMW_M1_PROCAR_CONFIG } from './classic/BmwM1ProcarConfig';
 import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG } from './classic/Chaparral2dConfig';
 import { PORSCHE_934_RSR_CONFIG } from './classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from './stock/CopaMontanaConfig';
+import { EURO_NASCAR_CONFIG } from './stock/EuroNascarConfig';
 import { F12007_CONFIG } from './f1-2007/F12007Config';
 import { MCLAREN_MP4_13_CONFIG } from './formula/McLarenMp413Config';
 import { FR35_CONFIG } from './formula/Fr35Config';
@@ -2092,6 +2093,12 @@ const PORTED_ONLY = {
     url: '/cars/copa-montana/model/copa-montana.glb',
     config: COPA_MONTANA_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['copa-montana'],
+  },
+  // The Chevrolet Camaro; the other bodies come with their liveries
+  euronascar: {
+    url: '/cars/euronascar/model/euronascar.glb',
+    config: EURO_NASCAR_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG.euronascar,
   },
   // The Ferrari; each driver's livery brings their team's car (`opponentSkin`)
   'f1-2007': {

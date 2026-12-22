@@ -218,7 +218,7 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
   // (two dealt races an hour since the long race: 48 clock times a day, half the old 72's spread is the floor)
   check(
     'shuffle: and each pair runs at a different clock time in half of its races or more',
-    RACE_PAIRS.every((p) => timesOfPair.has(pairKey(p))) && narrowest >= 1 / 2,
+    raceListAt(dealt[28 * 48 - 1].startsMs).pairs.every((p) => timesOfPair.has(pairKey(p))) && narrowest >= 1 / 2,
     `narrowest ${(narrowest * 100).toFixed(0)} %`,
   );
   const dayOrder = (d: number) => dealt.filter((r) => Math.floor(r.startsMs / DAY_MS) === d).map(pairKey).join();
@@ -285,7 +285,7 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
     return ok ? [] : [`${new Date(d * DAY_MS).toISOString().slice(0, 10)} ${races} races ${m.size} pairs ${Math.min(...counts)}-${Math.max(...counts)}`];
   });
   check('rotation: before the week-long deal a day deals different pairs (every pair in a swapped week, each within 3 races of the others)', badDays.length === 0, badDays.slice(0, 3).join('; '));
-  // From RACE_PAIRS_FROM_MS a week deals 336 races (504 in a swapped week) from RACE_PAIRS in week-long decks: every pair
+  // From RACE_PAIRS_FROM_MS a week deals 336 races (504 in a swapped week) from its list in week-long decks: every pair
   // the week's race leaves free (not of its car or circuit, when it runs) three times or more in every week of the
   // rotation, the most dealt within WEEK_SPREAD races of the least, and none more than twice in a day
   const WEEK_SPREAD = 4;
@@ -293,8 +293,9 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
     const startsMs = all.find((r) => r.week === week)!.startsMs;
     const w = challengeAt(startsMs).race;
     const runs = weeklyRaceRuns(startsMs);
-    const counts = RACE_PAIRS.filter((p) => !(runs && pairsClash(p, w))).map((p) => seen.get(pairKey(p)) ?? 0);
-    const extra = [...seen.keys()].filter((k) => !RACE_PAIRS.some((p) => pairKey(p) === k && !(runs && pairsClash(p, w))));
+    const list = raceListAt(startsMs).pairs;
+    const counts = list.filter((p) => !(runs && pairsClash(p, w))).map((p) => seen.get(pairKey(p)) ?? 0);
+    const extra = [...seen.keys()].filter((k) => !list.some((p) => pairKey(p) === k && !(runs && pairsClash(p, w))));
     return Math.min(...counts) >= 3 && Math.max(...counts) - Math.min(...counts) <= WEEK_SPREAD && extra.length === 0
       ? []
       : [`${week} ${Math.min(...counts)}-${Math.max(...counts)}${extra.length ? ` and ${extra.join()}` : ''}`];
@@ -499,6 +500,7 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
     'vw-scirocco-gtx': 'road',
     'porsche-934-rsr': 'road',
     'copa-montana': 'gt3',
+    euronascar: 'gt3',
     'bmw-m6-gt3': 'gt3',
     'mx5-gt4': 'gt3',
     'mx5-cup': 'gt3',

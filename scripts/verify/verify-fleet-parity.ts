@@ -38,6 +38,7 @@ import { VANWALL_680_CONFIG } from '../../src/lib/sim/proto/Vanwall680Config';
 import { BMW_M1_PROCAR_CONFIG } from '../../src/lib/sim/classic/BmwM1ProcarConfig';
 import { PORSCHE_934_RSR_CONFIG } from '../../src/lib/sim/classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from '../../src/lib/sim/stock/CopaMontanaConfig';
+import { EURO_NASCAR_CONFIG } from '../../src/lib/sim/stock/EuroNascarConfig';
 import { CHAPARRAL_2D_CONFIG, CHAPARRAL_2D_67_CONFIG } from '../../src/lib/sim/classic/Chaparral2dConfig';
 import { NISSAN_R32_CONFIG } from '../../src/lib/sim/classic/NissanR32Config';
 import { NISSAN_R33_CONFIG } from '../../src/lib/sim/classic/NissanR33Config';
@@ -90,6 +91,7 @@ const FLEET: readonly FleetEntry[] = [
   { id: 'nissan-r32-jtcc', cfg: NISSAN_R32_CONFIG as unknown as CarPhysicsConfig, carClass: 'touring', assisted: true },
   { id: 'nissan-r33-jgtc', cfg: NISSAN_R33_CONFIG as unknown as CarPhysicsConfig, carClass: 'touring', assisted: true },
   { id: 'copa-montana', cfg: COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig, carClass: 'stock', assisted: true },
+  { id: 'euronascar', cfg: EURO_NASCAR_CONFIG as unknown as CarPhysicsConfig, carClass: 'stock', assisted: true },
   { id: 'bmw-m1-procar', cfg: BMW_M1_PROCAR_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
   { id: 'porsche-934-rsr', cfg: PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
   { id: 'chaparral-2d', cfg: CHAPARRAL_2D_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },

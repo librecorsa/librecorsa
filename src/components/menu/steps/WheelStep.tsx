@@ -252,6 +252,7 @@ const STEER_LOCK_CLASSES = [
   { name: "Chaparral 2D", models: ["chaparral-2d", "chaparral-2d-67"] },
   { name: "Porsche 934", models: ["porsche-934-rsr"] },
   { name: "Chevrolet Copa Montana", models: ["copa-montana"] },
+  { name: "Euro NASCAR", models: ["euronascar"] },
   // The two road cars turn through different locks
   { name: "Suzuki Liana", models: ["liana"] },
   { name: "VW Scirocco", models: ["vw-scirocco-gtx"] },

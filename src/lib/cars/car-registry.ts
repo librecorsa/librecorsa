@@ -25,6 +25,7 @@ import { NISSAN_R32_SOUND } from "@/lib/sim/classic/NissanR32Sim";
 import { BMW_M1_PROCAR_SOUND } from "@/lib/sim/classic/BmwM1ProcarSim";
 import { PORSCHE_934_RSR_SOUND } from "@/lib/sim/classic/Porsche934RsrSim";
 import { COPA_MONTANA_SOUND } from "@/lib/sim/stock/CopaMontanaSim";
+import { EURO_NASCAR_SOUND } from "@/lib/sim/stock/EuroNascarSim";
 import { VW_SCIROCCO_SOUND } from "@/lib/sim/road/VwSciroccoSim";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "@/lib/sim/classic/Chaparral2dSim";
 import { F12007_SOUND } from "@/lib/sim/f1-2007/F12007Sim";
@@ -166,6 +167,7 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "chaparral-2d-67": "modRelease",
   "porsche-934-rsr": "modRelease",
   "copa-montana": "modRelease",
+  euronascar: "modRelease",
   "f1-2007": "modReleaseTeams",
   "mclaren-mp4-13": "modRelease",
   "fr35-2014": "modRelease",
@@ -649,6 +651,34 @@ const COPA_MONTANA_SKINS: readonly CarSkin[] = [
   { id: "89", name: "#89 Max Power Racing", swatch: ["#1868a8", "#f8f808"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
   { id: "90", name: "#90 W2 Racing", swatch: ["#f8f8f8", "#484848"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
   { id: "98", name: "#98 Carlos Alves Competições", swatch: ["#f8f8f8", "#a8a8a8"], files: ["banner.png", "body_paint.jpg", "carbon.jpg", "rims.jpg"] },
+];
+
+/** One of the Euro NASCAR's other three bodies (`public/cars/euronascar/model/euronascar-<body>.glb`) */
+const euroNascarBodyUrl = (body: "ford" | "fj" | "shadow"): string => `/cars/euronascar/model/euronascar-${body}.glb`;
+
+/**
+ * The Euro NASCAR's 16 liveries, from Pessio Garage's mod's own skins [scripts/cars/port_ac_car.py --skins-out
+ * skins.json, one run per body]. The mod's four bodies share one chassis, so each is a livery here: the Chevrolet
+ * Camaro's first, which changes nothing, then each other body's first in that body's own paint (`useModelPaint`), and
+ * the rest with the files they change. Each is named by its number and team (where the skin names one) and its body
+ */
+const EURO_NASCAR_SKINS: readonly CarSkin[] = [
+  { id: "chevrolet-48", name: "#48 Chevrolet Camaro", swatch: ["#0878a8", "#982808"], files: [] },
+  { id: "chevrolet-54", name: "#54 CAAL Racing · Chevrolet Camaro", swatch: ["#f8b808", "#f8f8f8"], files: ["body.jpg", "bodyint.jpg", "rollbar.jpg", "w_num.png"] },
+  { id: "chevrolet-8", name: "#8 Chevrolet Camaro", swatch: ["#a80808", "#f8f8f8"], files: ["body.jpg", "bodyint.jpg", "rollbar.jpg", "w_num.png"] },
+  { id: "chevrolet-88", name: "#88 Chevrolet Camaro", swatch: ["#f8f8f8", "#181818"], files: ["body.jpg", "bodyint.jpg", "rollbar.jpg", "w_num.png"] },
+  { id: "chevrolet-89", name: "#89 Chevrolet Camaro", swatch: ["#181818", "#e83808"], files: ["body.jpg", "w_num.png"] },
+  { id: "ford-18", name: "#18 Hendriks Motorsport · Ford Mustang", swatch: ["#d80808", "#f8f8f8"], modelUrl: euroNascarBodyUrl("ford"), useModelPaint: true },
+  { id: "ford-23", name: "#23 Iceboys with DF1 Racing · Ford Mustang", swatch: ["#f8f8f8", "#083888"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "ford-4", name: "#4 Iceboys · Ford Mustang", swatch: ["#282828", "#c8c8c8"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "ford-56", name: "#56 CAAL Racing · Ford Mustang", swatch: ["#f8b808", "#b88808"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "ford-64", name: "#64 Speedhouse · Ford Mustang", swatch: ["#c8c8c8", "#989898"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "ford-69", name: "#69 Team Bleekemolen · Ford Mustang", swatch: ["#0848a8", "#c8c8c8"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "fj-2", name: "#2 Academy Motorsport · FJ 2020", swatch: ["#084838", "#c8d808"], modelUrl: euroNascarBodyUrl("fj"), useModelPaint: true },
+  { id: "fj-3", name: "#3 RDV Competition · FJ 2020", swatch: ["#f8f8f8", "#c8c8c8"], modelUrl: euroNascarBodyUrl("fj"), files: ["body.jpg", "w_num.png"] },
+  { id: "fj-5", name: "#5 Academy Motorsport · FJ 2020", swatch: ["#084838", "#c8d808"], modelUrl: euroNascarBodyUrl("fj"), files: ["body.jpg", "w_num.png"] },
+  { id: "shadow-17", name: "#17 42 Racing · Shadow DNM8", swatch: ["#e8e8e8", "#b8b8b8"], modelUrl: euroNascarBodyUrl("shadow"), useModelPaint: true },
+  { id: "shadow-42", name: "#42 42 Racing · Shadow DNM8", swatch: ["#c8c8c8", "#989898"], modelUrl: euroNascarBodyUrl("shadow"), files: ["aero.png", "body.jpg", "w_num.png"] },
 ];
 
 /**
@@ -1399,6 +1429,28 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: "/cars/copa-montana/model/copa-montana.glb",
     skins: COPA_MONTANA_SKINS,
     sound: COPA_MONTANA_SOUND,
+  },
+  {
+    // The mod's four bodies under one entry: the Chevrolet Camaro, and the Ford Mustang, FJ 2020 and Shadow DNM8 with
+    // their liveries (`CarSkin.modelUrl`), all four on the one chassis the mod gives them
+    ...CAR_META_BY_ID["euronascar"],
+    classId: "stock",
+    sub: "2021 · V8 · four-speed manual",
+    badge: "Euro NASCAR",
+    quality: "own",
+    // Pessio Garage's car, models, liveries, sound and physics, used with the author's permission (CREDITS.md)
+    credit: {
+      title: "Euro NASCAR 2021",
+      author: "Pessio Garage",
+      url: "https://www.overtake.gg/downloads/euronascar-2021.48291/",
+      authorUrl: "https://pessiogarage.com/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://www.overtake.gg/downloads/euronascar-2021.48291/",
+    },
+    year: 2021,
+    modelUrl: "/cars/euronascar/model/euronascar.glb",
+    skins: EURO_NASCAR_SKINS,
+    sound: EURO_NASCAR_SOUND,
   },
   // A preview, reached only by its link (`?car=ka100`): no class of its own yet, no online board (lap-types.ts
   // OFF_BOARD_VEHICLES), no liveries (its body's licence allows no changes to it), and the Liana's engine sound as a

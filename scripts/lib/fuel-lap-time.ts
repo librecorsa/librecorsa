@@ -41,6 +41,7 @@ export const FUEL_LAP_GROUP: Record<VehicleModelId, FuelLapGroup> = {
   "mclaren-mp4-13": "classic",
   "fr35-2014": "modern",
   "copa-montana": "modern",
+  euronascar: "modern",
   liana: "road",
   "vw-scirocco-gtx": "road",
   "chaparral-2d": "road",

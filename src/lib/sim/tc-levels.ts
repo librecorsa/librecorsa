@@ -91,6 +91,7 @@ export const OLD_TC_LEVEL_ON_SCALE: Readonly<Record<VehicleModelId, readonly num
   "chaparral-2d-67": [0, 3, 3, 4, 5, 6, 7, 8, 9, 10, 12, 12, 12],
   "porsche-934-rsr": [0, 2, 2, 3, 3, 3, 3, 4, 7, 8, 11, 12, 12],
   "copa-montana": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  euronascar: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   "f1-2007": [0, 1, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10],
   // Built on this scale: no old levels to convert
   "mclaren-mp4-13": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],

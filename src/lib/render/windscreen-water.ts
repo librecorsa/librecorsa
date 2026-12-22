@@ -199,6 +199,10 @@ const WIPER_OVERRIDES: Partial<Record<CarId, WiperSpec>> = {
   // down across the driver's view to lie along the foot of the screen, as the model's own (its wiper animation, which
   // drives it): its park and far end measured on the model, written for a driver on the right
   "copa-montana": { pivots: [[0.02, 0.1]], inner: 0.15, outer: 0.58, parkDeg: 82.5, sweepDeg: -85, modelWiper: true },
+  // The model's own blade stands up the middle of the screen from a pivot on the cowl and swings 74° to each side (its
+  // wiper clip, which drives it); its reach measured on the model against a screen about 0.78 m tall along the glass
+  // [est]
+  euronascar: { pivots: [[0.5, -0.02]], inner: 0.2, outer: 0.8, parkDeg: 90, sweepDeg: 74, modelWiper: true, centred: true },
   // The model's own blade stands up the middle of the screen from its foot, its rubber over most of it, and swings
   // 75.8° to each side (the model's wiper data) to the edges of the screen; measured on the model, written for a driver
   // on the right

@@ -43,6 +43,8 @@ import { PORSCHE_934_RSR_SIM_PROFILE, createPorsche934RsrSim } from "@/lib/sim/c
 import { PORSCHE_934_RSR_CONFIG } from "@/lib/sim/classic/Porsche934RsrConfig";
 import { COPA_MONTANA_SIM_PROFILE, createCopaMontanaSim } from "@/lib/sim/stock/CopaMontanaSim";
 import { COPA_MONTANA_CONFIG } from "@/lib/sim/stock/CopaMontanaConfig";
+import { EURO_NASCAR_SIM_PROFILE, createEuroNascarSim } from "@/lib/sim/stock/EuroNascarSim";
+import { EURO_NASCAR_CONFIG } from "@/lib/sim/stock/EuroNascarConfig";
 import { BMW_M6_GT3_SIM_PROFILE, createBmwM6Gt3Sim } from "@/lib/sim/gt3/BmwM6Gt3Sim";
 import { BMW_M6_GT3_CONFIG } from "@/lib/sim/gt3/BmwM6Gt3Config";
 import { MX5_GT4_SIM_PROFILE, createMx5Gt4Sim } from "@/lib/sim/gt3/Mx5Gt4Sim";
@@ -391,6 +393,19 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     tyreSetupRanges: COPA_MONTANA_SIM_PROFILE,
     simProfile: COPA_MONTANA_SIM_PROFILE,
     rigConfig: COPA_MONTANA_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: false,
+  },
+  // Pessio Garage's Euro NASCAR: four bodies on one chassis, each its ported GLB with its own cameras
+  euronascar: {
+    id: "euronascar",
+    classId: "stock",
+    createSim: (track, trackRoot) => createEuroNascarSim(track, trackRoot),
+    limiterRpm: EURO_NASCAR_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 7000,
+    tyreSetupRanges: EURO_NASCAR_SIM_PROFILE,
+    simProfile: EURO_NASCAR_SIM_PROFILE,
+    rigConfig: EURO_NASCAR_CONFIG,
     gt3Cockpit: false,
     floorSparks: false,
   },

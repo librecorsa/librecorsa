@@ -1498,6 +1498,9 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
       // progressive springs, which the patch reads as a rocker's rising leverage: the CG 6 mm higher, the front droop
       // 9 mm shorter
       ['ib13_copa_montana', 'copa-montana', ['config.chassis.inertia.yaw', 'config.chassis.cgHeight', 'config.suspensions.front.droopTravel']],
+      // Its live axle's HUB_MASS shared by the two rear wheels, where the patch puts it on each: the sprung loads, and so the
+      // static ride, its CG height and front droop, follow
+      ['pg_euronascar', 'euronascar', ['config.chassis.cgHeight', 'config.suspensions.front.droopTravel']],
       ['cim_2007_ferrari', 'f1-2007', []],
       // The data's progressive springs, which the patch reads as linear on a plain double wishbone (it reads them on a
       // COSMIC suspension alone): the config's wheel rates, the static ride they set, and so its CG height and front

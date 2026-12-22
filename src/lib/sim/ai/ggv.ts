@@ -304,6 +304,16 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     accelG: [0.68, 0.49, 0.33, 0.21, 0.13, 0.02, -0.34, -0.41],
     lockKappa: Math.tan((230 / 14.4) * (Math.PI / 180)) / 2.669,
   },
+  // Measured 2026-12-21 on the slicks from their start temperature, with the H-pattern box on the AI's auto shifts: at
+  // 90 km/h full throttle in first reaches the 5800 rpm up-shift inside the half second, and the 0.2 s through neutral
+  // costs the traction there. Past its ≈ 240 km/h top speed (67 m/s) the traction is the drag it can't beat
+  euronascar: {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.12, 1.13, 1.18, 1.2, 1.22, 1.23, 1.28, 1.28],
+    brakeG: [1.05, 1.14, 1.17, 1.19, 1.22, 1.27, 1.32, 1.38],
+    accelG: [0.68, 0.19, 0.42, 0.3, 0.2, 0.13, -0.27, -0.33],
+    lockKappa: Math.tan((270 / 14) * (Math.PI / 180)) / 2.75,
+  },
   // Measured 2026-11-27 on warm default supersofts, 35 kg of fuel, wings 45 / 60: past its ≈ 299 km/h top speed (83 m/s) the 85 m/s
   // column is the drag it can't beat
   'f1-2007': {
