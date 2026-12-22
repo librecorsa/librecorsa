@@ -2,7 +2,7 @@
 
 All localisable text in LibreCorsa lives in JSON message catalogs organised by feature area under `src/i18n/messages/<language>/`. English (`en`) is the canonical source. Every other language mirrors that structure, and missing keys fall back to English automatically, so partial translations can ship immediately and grow over time.
 
-Players choose their display language under **Settings > Display > Interface > Language**. The default **Automatic** option follows the browser's locale whenever a matching translation exists.
+Players choose their display language under **Settings > Interface > Language**. The default **Automatic** option follows the browser's locale whenever a matching translation exists.
 
 ## What is translated
 
