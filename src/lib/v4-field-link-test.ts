@@ -9,6 +9,8 @@ import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "./track-d
 import type { V4FieldCar } from "./sim/v4-field-car";
 import type { V4DriveController } from "./v4-drive-controller";
 import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
+import type { V4SessionInput } from "./sim/transport/session-inputs";
+import { newV4SessionState, type V4SessionState } from "./v4-session-inputs";
 import { CarStatusEntry, FieldCommand, FieldCommandView, FieldFrame, IncidentEntry, SAB_FIELD_CMD_OFFSET, SimSharedBufferView } from "./sim/transport/abi";
 
 let failures = 0;
@@ -36,6 +38,8 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   /** `set_car_fuel` calls, kept apart to inspect slot, kg, and mode */
   const fuelCalls: [number, number, number][] = [];
   const warned: string[] = [];
+  /** What the AI cars were told of the session (a sim with "session") */
+  const inputs: V4SessionInput[] = [];
   // A real buffer: the field command is written into it, field frames are published from it
   const view = SimSharedBufferView.create(false);
   let commands = 0;
@@ -67,6 +71,12 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
       if (refuses.has(name)) throw new Error("RuntimeError: memory access out of bounds");
       return has.has(name) ? { applied: true, result: results[name] ?? null } : { applied: false, result: null };
     },
+    async sessionInput(m: V4SessionInput) {
+      if (!has.has("session")) return false;
+      calls.push("session");
+      inputs.push(m);
+      return true;
+    },
     async registerCarConfigJson(code: number) {
       calls.push(`register(${code})`);
     },
@@ -76,7 +86,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, warned, view, limitAsks, radiusAsks, fuelCalls, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
+  return { calls, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -526,6 +536,39 @@ async function main(): Promise<void> {
     link.place(3, on("wet", 100));
     for (let k = 0; k < 3; k++) await settle();
     check("13. rain tyres are V4's own stop's", calls.filter((c) => c === "set_tyres_json(3)").length === 1, calls.join());
+    link.dispose();
+  }
+
+  // 14. Each AI car is told its session as the player's is: before its spawn, then what changed
+  {
+    const { link, inputs, calls } = rig(new Set([...ALL, "session"]));
+    const st = { rules: "straight-mode-2026", inRace: true, waterMm: 0 };
+    const told = (s: number, over: Partial<typeof st>) =>
+      ({
+        ...car(s),
+        v4SessionState: (out: V4SessionState) => void Object.assign(out, { ...newV4SessionState(), hasWeather: true }, st, over),
+      }) as unknown as V4FieldCar;
+    link.setDamageLevel("off");
+    const wet = told(100, { waterMm: 1.2 });
+    link.tellSession(3, wet);
+    check("14. nothing for a place with no car yet", inputs.length === 0, JSON.stringify(inputs));
+    link.place(3, wet);
+    for (let k = 0; k < 12; k++) await settle();
+    const of = (type: string) => inputs.filter((m) => m.type === type) as (V4SessionInput & { carIdx: number })[];
+    const sent = inputs.map((m) => m.type).sort().join();
+    check("14. its aids, fuel use, race, damage and weather, not its tyres or the world's road", sent === "setDamageLevel,setFuelUse,setOvertakingRules,setRaceSession,setWeather", sent);
+    check("14. for its own grid place", inputs.every((m) => (m as { carIdx?: number }).carIdx === 3), JSON.stringify(inputs));
+    check("14. before its spawn", calls.indexOf("session") >= 0 && calls.lastIndexOf("session") < calls.indexOf("spawn(3)"), calls.join());
+    check("14. the race's damage level and its own rules", JSON.stringify(of("setDamageLevel")).includes('"off"') && JSON.stringify(of("setOvertakingRules")).includes("straight-mode-2026"), JSON.stringify(inputs));
+    check("14. the water on its stretch of road", JSON.stringify(of("setWeather")).includes("1.2"), JSON.stringify(of("setWeather")));
+    const n = inputs.length;
+    link.tellSession(3, wet);
+    check("14. nothing again while nothing changes", inputs.length === n, JSON.stringify(inputs.slice(n)));
+    link.setDamageLevel("full");
+    link.tellSession(3, wet);
+    check("14. a change goes, alone", inputs.length === n + 1 && inputs[n].type === "setDamageLevel", JSON.stringify(inputs.slice(n)));
+    link.tellSession(3, told(100, { waterMm: 1.5 }));
+    check("14. its weather at most once a second", inputs.length === n + 1, JSON.stringify(inputs.slice(n)));
     link.dispose();
   }
 

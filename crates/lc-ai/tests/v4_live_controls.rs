@@ -1,5 +1,5 @@
 //! The cockpit dials turned while driving (`SimWorld::set_live_controls_json`, the TS `setLiveTuner` patch) reach the
-//! car at once and stay for the place: brake bias within the car's range, engine map, ERS mode, the diff dials and the aid levels,
+//! car at once and stay for the place: brake bias within the car's range, brake migration, engine map, ERS mode, the diff dials and the aid levels,
 //! the controllers running on.
 
 use lc_ai::{MAX_GRID_CARS, SimWorld};
@@ -45,6 +45,68 @@ fn the_bias_goes_on_at_once_within_the_cars_range_and_stays_for_the_place() {
     // A car spawned at the place later gets the dialled bias
     w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
     assert!(close(bias(&w), 0.53));
+}
+
+/// The front's share of the brake at `pedal`, on the step after.
+fn share_at(w: &mut SimWorld, pedal: f64) -> f64 {
+    let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
+    inputs[0].brake = pedal;
+    w.step_500hz(&inputs);
+    w.cars()[0].vehicle.dynamic_brake_bias
+}
+
+#[test]
+fn the_brake_migration_moves_the_front_share_with_the_pressure() {
+    // The LC26's own: 6 points forward by full pedal, along the pedal
+    let mut w = world(VEHICLE_CODE_LC26);
+    let base = bias(&w);
+    assert!(close(share_at(&mut w, 1.0), base + 0.06));
+    for (pct, full) in [(4.0, 0.04), (0.0, 0.0), (9.0, 0.06), (-1.0, 0.0)] {
+        w.set_live_controls_json(0, &format!(r#"{{"brakeMigrationPct": {pct}}}"#)).unwrap();
+        for pedal in [0.25, 0.5, 1.0] {
+            let got = share_at(&mut w, pedal);
+            assert!(close(got, base + full * pedal), "{pct} % at {pedal}: {got}");
+        }
+    }
+    // It goes with the bias, and a car spawned at the place later has it
+    w.set_live_controls_json(0, r#"{"brakeBiasPct": 58, "brakeMigrationPct": 2.5}"#).unwrap();
+    w.spawn_car(0, VEHICLE_CODE_LC26, 0.0, 0.0, 0.0, 0.0, 30.0).unwrap();
+    assert!(close(share_at(&mut w, 1.0), 0.605));
+    assert!(w.set_live_controls_json(0, r#"{"brakeMigrationPct": "4"}"#).is_err());
+}
+
+#[test]
+fn a_brake_migration_at_the_cars_own_setting_changes_nothing() {
+    for code in [VEHICLE_CODE_LC26, VEHICLE_CODE_AMG_GT3] {
+        let stop = |dial: bool| {
+            let mut w = world(code);
+            let own = w.cars()[0].vehicle.live_brake_migration_amount;
+            if dial {
+                w.set_live_controls_json(0, &format!(r#"{{"brakeMigrationPct": {:.1}}}"#, own * 100.0)).unwrap();
+            }
+            let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
+            (inputs[0].brake, inputs[0].steer) = (0.7, 0.05);
+            for _ in 0..300 {
+                w.step_500hz(&inputs);
+            }
+            let v = &w.cars()[0].vehicle;
+            [v.position.x, v.position.z, v.velocity.x, v.velocity.z, v.angular_velocity.y, v.dynamic_brake_bias].map(f64::to_bits)
+        };
+        assert_eq!(stop(false), stop(true), "code {code}");
+    }
+}
+
+#[test]
+fn a_mechanical_balance_has_no_migration_to_dial() {
+    let mut car: serde_json::Value = serde_json::from_str(lc_sim::config::builtin::builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
+    car["brakes"]["brakeByWire"] = false.into();
+    car["brakes"]["migration"] = serde_json::json!({"amount": 0, "rampStart": 0});
+    let mut w = SimWorld::on_flat_ground();
+    w.register_car_config_json(90, &car.to_string()).unwrap();
+    w.spawn_car(0, 90, 0.0, 0.0, 0.0, 0.0, 30.0).unwrap();
+    w.set_live_controls_json(0, r#"{"brakeMigrationPct": 6}"#).unwrap();
+    let base = bias(&w);
+    assert!(close(share_at(&mut w, 1.0), base));
 }
 
 #[test]

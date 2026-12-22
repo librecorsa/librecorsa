@@ -8,7 +8,7 @@
  * - The air at 27 °C (`setAirDensity`): the circuit's altitude, once per circuit.
  * - The realism, once per world: always full (`"full"`). The session's realism setting does not soften V4: the only easing
  *   under V4 is the driver's aids.
- * - Per car (grid place 0, the player's): the overtaking aids, fuel use, a race's fuel load, weather, tyres, aero
+ * - Per car (the player's, grid place 0; the AI's in a V4 field: v4-field-link.ts): the overtaking aids, fuel use, a race's fuel load, weather, tyres, aero
  *   package, race session and damage level. The weather moves every frame: it is sent when it has moved past a step (`WEATHER_STEP`), at most
  *   every `WEATHER_MIN_MS`.
  *
@@ -264,7 +264,11 @@ export class V4SessionSync {
   /** The car is on the grid (spawned and acknowledged): a race's fuel load may go to it */
   private onGrid = false;
 
-  constructor(private readonly carIdx = 0) {}
+  constructor(
+    private readonly carIdx = 0,
+    /** Its weather is sent at most this often (ms) */
+    private readonly weatherMinMs: number = WEATHER_MIN_MS
+  ) {}
 
   /** Everything is sent again on the next `collect` */
   reset(): void {
@@ -336,7 +340,7 @@ export class V4SessionSync {
       z.timeTrial = s.timeTrial;
       out.push({ type: "setRaceSession", carIdx: car, json: raceSessionJson(s) });
     }
-    if (s.hasWeather && (!z.hasWeather || nowMs - z.weatherAtMs >= WEATHER_MIN_MS) && this.weatherMoved(s)) {
+    if (s.hasWeather && (!z.hasWeather || nowMs - z.weatherAtMs >= this.weatherMinMs) && this.weatherMoved(s)) {
       const json = weatherJson(s);
       if (json !== null) {
         z.weatherAtMs = nowMs;

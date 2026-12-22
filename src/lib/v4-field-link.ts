@@ -8,6 +8,8 @@
  * - gives V4 the circuit as its AI track and each car its driver (`load_ai_track_json`, `load_ai_line`,
  *   `enable_ai_driver`: the field ABI request's M1) where the sim has them: without them the cars stand where they
  *   were put, and the race still runs round the player;
+ * - tells V4 what the session told each car, as it tells the player's (`tellSession`): its overtaking aids, the weather
+ *   on its stretch of road, the race's energy session, its fuel use and the damage level;
  * - keeps the field's racecraft for each car (`capMs` / `biasM`), for the sim's per-frame targets once it reads them.
  *
  * World calls by name go through the worker's `fieldCall`: one this sim lacks answers `applied: false`, is noted once
@@ -35,6 +37,8 @@ import {
 } from "./sim/transport/abi";
 import { isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
+import { newV4SessionState, V4SessionSync, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
+import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DriveController } from "./v4-drive-controller";
 import type { FieldCallResult } from "./sim/transport/wasm-worker-transport";
 
@@ -63,8 +67,14 @@ const MAX_BIAS_M = 6;
 /** A contact V4 recorded (`IncidentEntry`), handed on as numbers (no object a contact) */
 export type V4IncidentListener = (carA: number, carB: number, kind: number, severity: number, impactMs: number, trackSM: number) => void;
 
+/** An AI car's weather goes to V4 at most this often (ms): a field's worth of cars, each on its own stretch of road */
+const FIELD_WEATHER_MIN_MS = 1000;
+/** What an AI car is told of the session. Its tyres are its place's and its stops', its road and sky the world's */
+const FIELD_SESSION: ReadonlySet<V4SessionInput["type"]> = new Set(["setOvertakingRules", "setFuelUse", "setRaceSession", "setDamageLevel", "setWeather"]);
+
 /** A place waiting to go to V4 */
 interface PendingPlace {
+  car: V4FieldCar;
   vehicle: VehicleModelId;
   x: number;
   y: number;
@@ -136,11 +146,18 @@ export class V4FieldLink implements V4FieldPort {
   /** The line the field drives: its first car's class line (a field is one class) */
   private lineId: RacingLineId | null = null;
   private disposed = false;
-  /** Each grid place's driver for V4 (`enable_ai_driver`'s json): pace 0.85..1.05, aggression 0..1 */
+  /** Each grid place's driver for V4 (`enable_ai_driver`'s json): pace 0.5..1.05, aggression 0..1 */
   private readonly driverSkill = new Float64Array(MAX_GRID_CARS).fill(0.97);
   private readonly driverAggression = new Float64Array(MAX_GRID_CARS).fill(0.5);
   /** Grid places that were asked in for a stop: V4 keeps the last stop's compound for the place, so a spawn says its own */
   private readonly stopAsked = new Uint8Array(MAX_GRID_CARS);
+  /** What each grid place's car was last told of the session, and the damage level the race runs */
+  private readonly told: (V4SessionSync | null)[] = new Array(MAX_GRID_CARS).fill(null);
+  private readonly toldState: V4SessionState = newV4SessionState();
+  private readonly toTell: V4SessionInput[] = [];
+  private damage: V4DamageLevel = "reduced";
+  /** Session inputs this sim lacks or refused, said once */
+  private readonly sessionLacks = new Set<string>();
   /** Grid places taken out of V4 (`retire_car` sent) */
   private readonly retiredSent = new Uint8Array(MAX_GRID_CARS);
   /** The field frame last read, and the contacts handed on (−1: none read yet) */
@@ -215,7 +232,7 @@ export class V4FieldLink implements V4FieldPort {
     // Heading about world up from the quaternion: the model's nose is +Z
     const yawRad = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
     const p = car.worldPosition;
-    this.pending[slot] = { vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs), ...(isRainCompound(car.tireCompound) ? {} : { slicks: car.tireCompound }) };
+    this.pending[slot] = { car, vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs), ...(isRainCompound(car.tireCompound) ? {} : { slicks: car.tireCompound }) };
     // Not followed until V4 has it there, and driven only once its driver is on again
     this.followFrom[slot] = -1;
     this.driven[slot] = 0;
@@ -280,13 +297,51 @@ export class V4FieldLink implements V4FieldPort {
     this.readField(t.view);
   }
 
+  /** The race's damage level, for every AI car (told with the rest of its session) */
+  setDamageLevel(level: V4DamageLevel): void {
+    this.damage = level;
+  }
+
+  /**
+   * What the session has told grid place `slot`'s car since V4 was last told, sent to V4 (each frame, by the car's step;
+   * before its spawn as well, which takes the rules and the race). V4 keeps it all for the place, so a car placed again
+   * has it
+   */
+  tellSession(slot: number, car: V4FieldCar): void {
+    const play = this.session();
+    if (this.disposed || !play?.ready || !this.spawned[slot]) return;
+    void this.sendSession(play.controller, slot, car);
+  }
+
+  private async sendSession(drive: V4DriveController, slot: number, car: V4FieldCar): Promise<void> {
+    if (typeof drive.sessionInput !== "function" || typeof car.v4SessionState !== "function") return;
+    const sync = (this.told[slot] ??= new V4SessionSync(slot, FIELD_WEATHER_MIN_MS));
+    const out = this.toTell;
+    out.length = 0;
+    car.v4SessionState(this.toldState);
+    sync.collect(this.toldState, this.damage, performance.now(), out);
+    if (out.length === 0) return;
+    // (posted in order, and copied, before the first wait: the next car's go into the same list)
+    const sent: Promise<void>[] = [];
+    for (const input of out) {
+      if (!FIELD_SESSION.has(input.type) || this.sessionLacks.has(input.type)) continue;
+      const noted = (why: unknown): void => {
+        if (this.sessionLacks.has(input.type) || this.disposed) return;
+        this.sessionLacks.add(input.type);
+        this.log.warn(`[sim] V4 field: ${input.type} is not in V4 for the AI cars:`, why);
+      };
+      sent.push(drive.sessionInput(input).then((ok) => (ok ? undefined : noted("this sim has none")), noted));
+    }
+    await Promise.all(sent);
+  }
+
   /**
    * Grid place `slot`'s driver: its pace (the share of its plan's speeds it carries) and aggression (0..1). Given to V4
    * when the car's driver goes on, and at once to a driver already driving (`set_ai_driver_json`)
    */
   setDriver(slot: number, skill: number, aggression: number): void {
     if (slot <= 0 || slot >= MAX_GRID_CARS) return;
-    this.driverSkill[slot] = Math.max(0.85, Math.min(1.05, skill));
+    this.driverSkill[slot] = Math.max(0.5, Math.min(1.05, skill));
     this.driverAggression[slot] = Math.max(0, Math.min(1, aggression));
     const play = this.session();
     if (this.disposed || !play?.ready || !this.driven[slot]) return;
@@ -525,6 +580,7 @@ export class V4FieldLink implements V4FieldPort {
       this.registered.add(code);
     }
     await this.sendAiTrack(drive);
+    await this.sendSession(drive, slot, p.car);
     if (this.stopAsked[slot] && p.slicks) await this.call(drive, "set_tyres_json", [slot, JSON.stringify({ compound: p.slicks })]);
     const view = drive.transport?.view;
     const seq = view ? view.load("pose_seq") : 0;
