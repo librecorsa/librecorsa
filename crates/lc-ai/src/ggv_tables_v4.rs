@@ -466,7 +466,7 @@ const MEASURED_ON: &[(&str, &str)] = &[
     ("lc-gt3", "1bb4e06d61ccb56a"),
     ("lc-lmdh", "935f2aa6087d956a"),
     ("lc25", "2cfb8975cf1af729"),
-    ("lc26", "841c1f85c710f2c7"),
+    ("lc26", "26297d7cf1a55ed1"),
     ("legends-car", "08fd89e666e54415"),
     ("liana", "52e338331301e545"),
     ("ligier-jsp4", "bdc7cf4277dbb186"),
