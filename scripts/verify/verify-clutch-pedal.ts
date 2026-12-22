@@ -163,13 +163,22 @@ const manual = (id: VehicleModelId) => {
   sim.autoClutch = false;
   return sim;
 };
+/** Driven-wheel slip speed (m/s) past which the launch below eases the throttle */
+const SPIN_MS = 2;
 for (const id of [...ANTI_STALL, ...REAL_STALL]) {
   const anti = ANTI_STALL.includes(id);
   // Away on the clutch (held, revs up, let out), up to speed in first, then braked to a stop in gear, the pedal up
   const stop = manual(id);
   drive(stop, 0.6, { throttle: 0.5, clutch: 1 });
-  for (let t = 0; t < 0.8; t += DT) stop.step(DT, { throttle: 0.5, clutch: 1 - t / 0.8 });
-  drive(stop, 2.5, { throttle: 0.6, clutch: 0 });
+  // The TC is off, so the right foot eases while the driven wheels spin: a floored launch can loop a car before the
+  // stop this is about
+  const { wheels, allDrivenWheels } = stop.vehicle;
+  const away = (pedal: number, clutch: number) => {
+    const spin = Math.max(...allDrivenWheels.map((i) => wheels[i].omega * wheels[i].rollingRadius - wheels[i].vx));
+    stop.step(DT, { throttle: (pedal * SPIN_MS) / Math.max(SPIN_MS, spin), clutch });
+  };
+  for (let t = 0; t < 0.8; t += DT) away(0.5, 1 - t / 0.8);
+  for (let t = 0; t < 2.5; t += DT) away(0.6, 0);
   const awayKmh = stop.telemetry.speedKmh;
   const awayStalled = stop.telemetry.engineStalled;
   drive(stop, 5, { throttle: 0, brake: 1, clutch: 0 });
