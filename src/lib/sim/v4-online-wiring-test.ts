@@ -100,5 +100,13 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
   check("5. the room's contact rule is said as it is (no `the others are ghosts` hint)", !has(panel, "v4GhostsHint") && has(panel, "collisionHint(settings.collisions)"));
 }
 
+// 6. A room race's damage, standing, HUD reads
+{
+  check("6. a room race's damage rule is V4's level for the car", (src.match(/mpRace \? \(mpRace\.start\.rules\?\.damage \?\? "off"\)/g) ?? []).length === 2);
+  check("6. and its readout and wreck are V4's while it drives", has(src, "const v4RoomDamage = mpRace?.damage && v4Reads()") && has(src, "v4Play?.damageStatus()?.terminal === true : mpRace?.damage?.terminal === true"));
+  check("6. the race's status gets the driven car's speed", has(src, "mpRace.status(mpFrame, v4Reads() ? v4CarTel!.speedMs : physics.vxMs)"));
+  check("6. the radar, the tower's gaps and the flag panels read the driven car", has(src, "radarInvQ.copy(oc.quat as THREE.Quaternion)") && has(src, "radarRel.copy(p.position).sub(oc.pos as THREE.Vector3)") && has(src, "let deltaS = p.trackS - oc.trackS;") && has(src, "self.s = oc.trackS;") && !has(src, "p.trackS - physics.sMeters"));
+}
+
 console.log(failures === 0 ? `All ${checks} V4 online wiring checks passed.` : `${failures} of ${checks} checks failed.`);
 if (failures > 0) process.exitCode = 1;

@@ -9041,12 +9041,13 @@ export class DriveSession {
           wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
         }
         // The session's damage for V4 as of this frame, before its command (and a spawn it brings) takes it: an AI race's
-        // level, the player's practice damage where it is judged alone (as `soloDamageOn` below), else none
+        // level, an online race's room rule, the player's practice damage where it is judged alone (as `soloDamageOn`
+        // below), else none
         if (v4Play) {
           const lobbyTrack = multiplayerSync.lobby?.settings.trackId;
           const roomQuali = !mpRace && !aiField && !quali && (!lobbyTrack || lobbyTrack === trackId) && multiplayerSync.activeQualifying !== null;
           const alone = raceNow().kind === "practice" && !quali && !roomQuali && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
-          v4DamageLevel = aiField ? aiField.damageLevel : alone && settingsNow.practiceDamage !== "off" ? settingsNow.practiceDamage : "off";
+          v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : alone && settingsNow.practiceDamage !== "off" ? settingsNow.practiceDamage : "off";
         }
         // V4's command goes out first, as soon as the frame's inputs are known: the worker steps it while the page does
         // the rest of the frame, and the draw takes its pose late (v4-draw-wait.ts)
@@ -9185,7 +9186,10 @@ export class DriveSession {
       const throttleIn = inputs.throttle;
       const clutchIn = inputs.clutch ?? 0;
       afterStep(() => {
-        physics.telemetry.race = mpRace && mpFrame ? mpRace.status(mpFrame, physics.vxMs) : withPlayerPit(aiField?.status(), physics.telemetry.pit);
+        physics.telemetry.race = mpRace && mpFrame ? mpRace.status(mpFrame, v4Reads() ? v4CarTel!.speedMs : physics.vxMs) : withPlayerPit(aiField?.status(), physics.telemetry.pit);
+        // An online race's damage readout is V4's while it drives the car: V4 judged it, walls and cars alike
+        const v4RoomDamage = mpRace?.damage && v4Reads() ? (v4Play?.damageStatus() ?? null) : null;
+        if (v4RoomDamage && physics.telemetry.race) physics.telemetry.race = { ...physics.telemetry.race, damage: { ...v4RoomDamage } };
         const status = physics.telemetry.race;
         const rfNow = status?.phase === "racing" ? status.rollingFormation : undefined;
         if (rfNow && status) {
@@ -9357,9 +9361,10 @@ export class DriveSession {
           handbrake: driverPedals.handbrake,
           gear: drawnTel.gear,
           engineStalled: drawnTel.engineStalled === true,
-          // An online race's damage: an AI race ends on the player's, practice repairs its own (`practiceWreckS`)
-          terminal: mpRace?.damage?.terminal === true,
-          terminalReason: mpRace?.damage?.terminalReason,
+          // An online race's damage (V4's while it drives): an AI race ends on the player's, practice repairs its own
+          // (`practiceWreckS`)
+          terminal: mpRace?.damage && v4Reads() ? v4Play?.damageStatus()?.terminal === true : mpRace?.damage?.terminal === true,
+          terminalReason: v4Reads() ? undefined : mpRace?.damage?.terminalReason,
           fuelEmpty: aiField?.fuelUse === true && drawnTel.fuelKg <= 0,
           offTrack: drawnTel.offTrack,
           limiterHolds: limiterMs !== undefined && limiterMs !== null && limiterMs < 2,
@@ -9694,7 +9699,7 @@ export class DriveSession {
         !isInOnlineRoom(multiplayerSync.status, peersOnTrack) &&
         settingsNow.practiceDamage !== "off";
       // (and every frame, the menus' too: a spawn before the drive takes it; the same as worked out before V4's command)
-      v4DamageLevel = aiField ? aiField.damageLevel : soloDamageOn() ? settingsNow.practiceDamage : "off";
+      v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : soloDamageOn() ? settingsNow.practiceDamage : "off";
       // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. While V4 drives the drawn car
       // they are V4's (its lap clock, its pose, last frame's as drawn): the TS car under V4 is a shadow on the same
       // inputs, off V4's line, and its laps are not the ones driven. V4 laps are marked so (`sim: "v4"`): a board class
@@ -10139,9 +10144,10 @@ export class DriveSession {
         let poses = 0;
         const self = (flagCarPosePool[poses] ??= blankFlagCarPose());
         self.id = "player";
-        self.x = physics.worldPosition.x;
-        self.z = physics.worldPosition.z;
-        self.s = physics.sMeters;
+        // (the driven car, as sent online: V4's while it drives, v4-online-car.ts)
+        self.x = oc.pos.x;
+        self.z = oc.pos.z;
+        self.s = oc.trackS;
         self.speedMs = Math.hypot(carVelocityWorld.x, carVelocityWorld.z);
         self.vx = carVelocityWorld.x;
         self.vz = carVelocityWorld.z;
@@ -10169,7 +10175,7 @@ export class DriveSession {
           racing: raceStatus?.phase === "racing" && !replaying,
           vsc: raceStatus?.vsc !== undefined,
           blue: Boolean(raceStatus?.blueFlag),
-          playerS: physics.sMeters,
+          playerS: oc.trackS,
           cars: flagCarPoses,
         });
       }
@@ -10235,10 +10241,10 @@ export class DriveSession {
       // Proximity radar: every car within 30 m in the player's frame (model +X is the car's left)
       {
         let blips = 0;
-        radarInvQ.copy(physics.worldQuaternion).invert();
+        radarInvQ.copy(oc.quat as THREE.Quaternion).invert();
         for (const p of renderPeers) {
           if (p.ghost) continue;
-          radarRel.copy(p.position).sub(physics.worldPosition);
+          radarRel.copy(p.position).sub(oc.pos as THREE.Vector3);
           if (radarRel.lengthSq() > 900) continue;
           radarRel.applyQuaternion(radarInvQ);
           radarFwd.set(0, 0, 1).applyQuaternion(p.quaternion).applyQuaternion(radarInvQ);
@@ -10486,10 +10492,10 @@ export class DriveSession {
       for (let i = 0; i < renderPeers.length; i++) {
         const p = renderPeers[i];
         if (p.ghost) continue;
-        let deltaS = p.trackS - physics.sMeters;
+        let deltaS = p.trackS - oc.trackS;
         if (deltaS > track.totalLengthM * 0.5) deltaS -= track.totalLengthM;
         if (deltaS < -track.totalLengthM * 0.5) deltaS += track.totalLengthM;
-        const refSpeedMs = Math.max(25, physics.vxMs, p.speedKmh / 3.6);
+        const refSpeedMs = Math.max(25, oc.vxMs, p.speedKmh / 3.6);
         const gap = deltaS / refSpeedMs;
         const row = (telemetryPeerPool[peerRows] ??= blankPeerRow());
         row.peerId = p.peerId;
@@ -11208,7 +11214,7 @@ export class DriveSession {
         const tc = v4CarTel ?? physics.telemetry;
         const cues = settingsNow.hud;
         const drsAvail = Boolean(
-          tc.f12026 ? tc.f12026.drsAvailable : track.getSampleAtDistance(physics.sMeters).drsZone
+          tc.f12026 ? tc.f12026.drsAvailable : track.getSampleAtDistance(playerLapS()).drsZone
         );
         const drsOpen = tc.f12026 ? tc.f12026.CHANGED_DRS_OPEN : tc.activeAeroMode === "X_MODE";
         if (cues.drsBeep && !tc.aiAutopilot) {
