@@ -2281,11 +2281,10 @@ export class DriveSession {
      */
     let v4Play: V4PlaySession | null = null;
     /**
-     * Online, V4's car takes the other players' cars as bodies (`set_remote_cars`, sim/v4-remote-cars.ts) on
-     * `?v4remote`, until the room's rule says so for V4 (MultiplayerPanel.tsx `v4Ghosts`); without it they are ghosts
-     * to V4's car (`v4GhostsOthers`). `v4RemoteFedTo`: the V4 session last fed, to empty its bodies when the feed stops
+     * Online, V4's car takes the other players' cars as bodies (`set_remote_cars`, sim/v4-remote-cars.ts): each car the
+     * room's rules make solid (`touchOtherPlayers`). `v4RemoteFedTo`: the V4 session last fed, to empty its bodies when
+     * the feed stops
      */
-    const v4RemoteOn = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("v4remote");
     const v4RemoteFeed = new V4RemoteFeed();
     const v4RemoteIncidents = new V4RemoteIncidentReader();
     let v4RemoteFedTo: V4PlaySession | null = null;
@@ -9952,11 +9951,9 @@ export class DriveSession {
         // The car as the frame's step left it (online, the worker's state of the step, in the next frame), and as the
         // others see it (parked where a replay found it). V4's car while it drives the drawn one: its pose as last read
         const otc = onlineCar(onlineTailCar);
-        // V4's car takes no push on the TS shadow: with `?v4remote` the others go to V4 as bodies (`v4RemoteFeed`) and
-        // V4 resolves the contact; without it they are ghosts to it, so no contact is half applied (a push on the TS
-        // shadow, none on the car driven). Said in the room's rules (MultiplayerPanel.tsx `v4Ghosts`)
-        const v4Remote = otc.fromV4 && v4RemoteOn && v4Play !== null ? v4Play : null;
-        const v4GhostsOthers = otc.fromV4 && v4Remote === null;
+        // V4's car takes no push on the TS shadow: the solid cars go to V4 as bodies (`v4RemoteFeed`) and V4 resolves
+        // the contact, so the room's own contact rule holds on the car driven
+        const v4Remote = otc.fromV4 && v4Play !== null ? v4Play : null;
         if (v4Remote !== v4RemoteFedTo) {
           // (a session no longer fed has its bodies emptied; a new one starts with every car forgotten)
           if (v4RemoteFedTo !== null) {
@@ -10039,7 +10036,7 @@ export class DriveSession {
               players: tailPeers,
               // (not driven this frame: the pause menu, the seat panel, a replay; a ghost to everyone then)
               hostPaused: !driving,
-              // (always a ghost to them while V4 drives: the room's AI cars are not in V4's world, `v4Remote` or not)
+              // (always a ghost to them while V4 drives: the room's AI cars are not in V4's world)
               hostSafetyGhost: localSafety.ghost || away || otc.fromV4,
             },
             nowMs,
@@ -10067,7 +10064,7 @@ export class DriveSession {
             dtS: dtSeconds,
             driving,
             collisionMode: activeCollisionMode,
-            localSafetyGhost: localSafety.ghost || away || watching || v4GhostsOthers,
+            localSafetyGhost: localSafety.ghost || away || watching,
             race: mpRace,
             frame: mpFrame,
             guard,
