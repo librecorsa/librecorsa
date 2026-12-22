@@ -13,7 +13,7 @@ from cabin_cage import HOOP_Y, TUBE
 from cabin_print import label
 from cabin_shell import FLOOR_Z
 from milled import slab
-from skin import Part, grid, tube
+from skin import Part, grid
 from smooth import Spline, curve, polyline_resample, unit
 
 X = 0.362
@@ -202,8 +202,8 @@ def slide(p, at, t, n, width):
     M = np.stack([np.cross(n, t), n, t], 1)
     q = Part("slide")
     w = width + 0.012
-    slab(q, [K.plaque(w, 0.036, 0.005), K.plaque(width + 0.002, 0.009, 0.002) + [0, 0.0085], K.plaque(width + 0.002, 0.009, 0.002) + [0, -0.0085]], 0.0020, 0.0046, K.BARE, bevel=0.0007)
-    K.brick(q, (0, 0.0056, 0.0), (width - 0.002, 0.0026, 0.0075), K.DETAIL, colour="black")
+    slab(q, [K.plaque(w, 0.036, 0.005), K.plaque(width + 0.002, 0.009, 0.002) + [0, 0.0085], K.plaque(width + 0.002, 0.009, 0.002) + [0, -0.0085]], 0.0024, 0.0054, K.BARE, bevel=0.0007)
+    K.brick(q, (0, 0.0060, 0.0), (width - 0.002, 0.0026, 0.0075), K.DETAIL, colour="black")
     p.merge(q.moved(M, at))
 
 
@@ -222,9 +222,8 @@ def belts(p):
         if s > 0:
             j = int(0.23 * len(P))
             label(p, "belt", np.stack([np.cross(m[j], -t[j]), m[j], -t[j]], 1), P[j] + m[j] * 0.0022, 0.030)
-        tail, tm = along_seat([(0.505, s * 0.066, 0.0395), (0.455, s * 0.092, 0.052), (0.400, s * 0.118, 0.040), (0.350, s * 0.126, 0.034)], 4)
+        tail, tm = along_seat([(0.434, s * 0.078, 0.0485), (0.405, s * 0.094, 0.0470), (0.370, s * 0.113, 0.0410), (0.335, s * 0.124, 0.0340)], 4)
         strap(p, tail, tm, 0.047)
-        K.patch(p, "belt_stitch", tail[-2] + tm[-2] * 0.0016, np.cross(tm[-2], unit(tail[-1] - tail[-2])), unit(tail[-1] - tail[-2]), 0.036)
         j = int(0.90 * len(P))
         K.patch(p, "belt_stitch", P[j] + m[j] * 0.0016, np.cross(m[j], t[j]), t[j], 0.042)
         back = curve(np.array([lying(0.812, s * 0.082, 0.004)[0], [X + s * 0.082, 0.700, 0.742], [X + s * 0.084, HOOP_Y - TUBE - 0.004, 0.722]]), 4)
@@ -232,24 +231,54 @@ def belts(p):
         a = np.linspace(-2.4, 2.4, 9)
         ring = np.stack([np.full(9, X + s * 0.084), HOOP_Y + (TUBE + 0.0022) * -np.cos(a), 0.715 + (TUBE + 0.0022) * np.sin(a)], 1)
         K.tape(p, ring, (1, 0, 0), 0.050, "belt", 0.0024)                    # and round the bar
-        # the lap belt, from its eye bolt on the tub over the seat's side
-        keys = [(0.395, s * 0.198, 0.034), (0.360, s * 0.170, 0.040), (0.310, s * 0.120, 0.037), (0.262, s * 0.072, 0.044), (kb + 0.006, xb + s * 0.028, cushion + 0.010)]
-        P, m = along_seat(keys, 5)
-        eye = np.array([X + s * 0.262, 0.420, FLOOR_Z + 0.060])
-        over = curve(np.array([eye + [0, 0, 0.026], [X + s * 0.262, 0.414, 0.290], [X + s * 0.250, 0.404, P[0][2] + 0.004], P[0] + [s * 0.016, 0.004, 0.010], P[0]]), 4)[:-1]
-        turn = np.linspace(0, 1, len(over))[:, None] ** 2
-        both = np.concatenate([over, P])
-        t = strap(p, both, np.concatenate([unit(np.array([s, 0, 0]) * (1 - turn) + m[0] * turn), m]), 0.050)[len(over):]
-        i = int(0.40 * len(P))
-        slide(p, P[i], t[i], m[i], 0.050)
-        j = int(0.88 * len(P))
-        K.patch(p, "belt_stitch", P[j] + m[j] * 0.0016, np.cross(m[j], t[j]), t[j], (0.040, 0.040))
-        K.box(p, eye + [0, 0, 0.012], (0.046, 0.0040, 0.060), K.BARE, K.turn("z", 90), r=0.008, bevel=0.0010)
-        K.stud(p, eye + [s * 0.002, 0, 0.004], K.turn("z", -90 * s), 0.0100, 0.0080, "stud", 6)
+        lap_belt(p, s, kb, xb, cushion)
         # between the legs
         P, m = along_seat([(0.150, s * 0.024, 0.0335), (0.170, s * 0.024, 0.044), (0.190, xb + s * 0.016, cushion + 0.012), (kb - 0.016, xb + s * 0.012, cushion + 0.010)], 4)
         strap(p, P, m, 0.044)
     buckle(p, at, n)
+
+
+def in_the_side(k, height, s):
+    """A place in the shell's side at k, this far up it: its inner face, its outer face, the way in, and the way along the seat"""
+    def face(k, height, inside=0.0):
+        q, G = section(k, inside), shell_points([k], inside)[0]
+        half = slice(len(q) // 2, None) if s > 0 else slice(len(q) // 2, None, -1)
+        return np.array([np.interp(height, q[half, 1], G[half, i]) for i in range(3)])
+    along = unit(face(k + 0.02, height) - face(k - 0.02, height))
+    n = unit(np.cross(along, face(k, height + 0.01) - face(k, height - 0.01)))
+    return face(k, height), face(k, height, -0.012), n if n[0] * s < 0 else -n, along
+
+
+def lap_belt(p, s, kb, xb, cushion):
+    """From its eye bolt on the tub, through a slot in the seat's side, over the cushion to the buckle"""
+    a, b, n, along = in_the_side(0.385, 0.100, s)
+    M = np.stack([along, n, np.cross(along, n)], 1)
+    for at, way in ((a, 1), (b, -1)):
+        F = M * [way, way, 1]
+        K.box(p, at + n * way * 0.0005, (0.074, 0.0060, 0.024), K.NYLON, F, r=0.0105, bevel=0.0020)
+        K.box(p, at + n * way * 0.0036, (0.062, 0.0004, 0.011), K.BLACK, F, r=0.0045, bevel=0.0, back=False)
+    # inside: the slack lies on the cushion's edge
+    Q, m = along_seat([(0.335, s * 0.140, 0.040), (0.300, s * 0.108, 0.038), (0.262, s * 0.072, 0.044), (kb + 0.006, xb + s * 0.028, cushion + 0.010)], 5)
+    into = curve(np.array([a, a + n * 0.022 - [0, 0, 0.002], Q[0]]), 6)[:-1]
+    P = np.concatenate([into, Q])
+    t = unit(np.gradient(P, axis=0))
+    side = np.cross(m, t[len(into):])
+    if side[0] @ along < 0:
+        along = -along
+    turn = np.linspace(0, 1, len(into) + 1)[:-1, None]
+    side = np.concatenate([unit(along * (1 - turn) + side[0] * turn), side])
+    K.tape(p, P, side, 0.050, "belt", 0.0024)
+    i = len(into) + int(0.30 * len(Q))
+    slide(p, P[i], t[i], unit(np.cross(t[i], side[i])), 0.050)
+    j = len(P) - 3
+    K.patch(p, "belt_stitch", P[j] + m[-3] * 0.0016, side[j], t[j], (0.040, 0.040))
+    # outside: down to the eye bolt
+    eye = np.array([X + s * 0.262, 0.420, FLOOR_Z + 0.060])
+    P = curve(np.array([b, b - n * 0.020 - [0, 0, 0.003], [eye[0], 0.5 * (b[1] + eye[1]), 0.5 * (b[2] + eye[2])], eye + [0, 0, 0.026]]), 5)
+    turn = np.linspace(0, 1, len(P))[:, None]
+    K.tape(p, P, along * (1 - turn) + np.array([0, np.sign(along[1]), 0]) * turn, 0.050, "belt", 0.0024)
+    K.box(p, eye + [0, 0, 0.012], (0.046, 0.0040, 0.060), K.BARE, K.turn("z", 90), r=0.008, bevel=0.0010)
+    K.stud(p, eye + [s * 0.002, 0, 0.004], K.turn("z", -90 * s), 0.0100, 0.0080, "stud", 6)
 
 
 def buckle(p, at, n):
