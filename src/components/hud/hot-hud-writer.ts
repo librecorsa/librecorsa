@@ -161,6 +161,11 @@ export interface HotTelemetrySource {
    * moves when the panels React still renders should read it again. Without it a new snapshot object is the sign.
    */
   version?: () => number;
+  /**
+   * ... and that store's newest reading as an object of its own, a new one each time `version` moves: what React renders
+   * from. A component handed the in-place snapshot is handed the same object again, which React takes for no change
+   */
+  commit?: () => CarTelemetry;
 }
 
 /**

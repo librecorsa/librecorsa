@@ -6,9 +6,8 @@
  * - `poll()` takes the HUD triple buffer's front slot (`hud_front_idx` / `hud_seq`, through `Atomics.load` on a
  *   `SharedArrayBuffer`), and does nothing at all when the frame's `tick_seq` hasn't moved: no listener is called, so
  *   the writer reads nothing and writes nothing.
- * - `getSnapshot()` returns the same mirror object every time, updated in place. React state built on it does not
- *   re-render (that is the point while driving); a part that must re-render when a value moves uses the hot writer's
- *   `watch`.
+ * - `getSnapshot()` returns the same mirror object every time, updated in place, for the hot writer and the canvases.
+ *   React state built on it does not re-render: React renders from `commit()`, a copy made when `version()` moved.
  * - Fields the HudFrame carries that `CarTelemetry` has no place for (redline and shift rpm, the delta, rack torque,
  *   wake deficits, flags, DRS / aero queue, race position, the backend, the 20-car radar) and 4 s traces of the pedals,
  *   steering and g are on `raw` (`SabHudSnapshot`), for the canvas layer (hud-canvas-layer.ts).
@@ -33,6 +32,7 @@ import {
   type AcquiredSlot,
 } from "@/lib/sim/transport/abi";
 import type { HotTelemetrySource } from "./hot-hud-writer";
+import { createHudTelemetryCommit, type HudTelemetryExtra } from "@/lib/hud-telemetry";
 import type { V4LapClock } from "@/lib/sim/v4-lap-clock";
 import { V4_FFB_TO_WHEEL } from "@/lib/input/v4-ffb";
 import { FLAT_SPOT_MAX_DROP_M } from "@/lib/sim/f12026-car/flat-spot";
@@ -339,6 +339,9 @@ function band3x4(arr: readonly (readonly number[])[] | undefined): [[number, num
 // reduced to loads where they are called
 /** A lap or sector time is there when it is positive and finite (0, negative or not finite: none) */
 const hasLap = (v: number): boolean => v > 0 && Number.isFinite(v);
+/** The mirror has both already (`carrySession`) */
+const NO_EXTRA: HudTelemetryExtra = { steerInput: undefined, steerLockDeg: 0 };
+const sameThree = (a: readonly (number | null)[], b: readonly (number | null)[]): boolean => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 
 /** No reading of any of the four wheels */
 const NO_WHEELS: readonly [number, number, number, number] = [NaN, NaN, NaN, NaN];
@@ -568,6 +571,28 @@ export class SabHudRuntime implements HotTelemetrySource {
    */
   version = (): number => this.reactVersion;
 
+  /**
+   * The mirror as React renders it: an object of its own for each `version()`, the same one until it moves, its arrays
+   * its own until the commit after next (hud-telemetry.ts, as the page's own commits). Made when first asked for. The
+   * sector times are new arrays only when one of them changed, which is what the lap lists wait for
+   */
+  commit = (): CarTelemetry => {
+    if (this.committed !== null && this.committedAt === this.reactVersion) return this.committed;
+    const m = this.mirror;
+    const was = this.committed;
+    const c = this.copyMirror(m, NO_EXTRA);
+    c.steerInput = m.steerInput;
+    c.steerLockDeg = m.steerLockDeg;
+    c.sectorTimesMs = was !== null && sameThree(was.sectorTimesMs, m.sectorTimesMs) ? was.sectorTimesMs : [...m.sectorTimesMs];
+    c.bestSectorTimesMs = was !== null && sameThree(was.bestSectorTimesMs, m.bestSectorTimesMs) ? was.bestSectorTimesMs : [...m.bestSectorTimesMs];
+    this.committed = c;
+    this.committedAt = this.reactVersion;
+    return c;
+  };
+  private committed: CarTelemetry | null = null;
+  private committedAt = -1;
+  private readonly copyMirror = createHudTelemetryCommit();
+
   // -- driving it
 
   /** Polls once a display frame until `stop()`; false when there is no scheduler (call `poll()` yourself) */
@@ -785,7 +810,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.channelsNow.bits = flags;
     m.f12026 = ch ? this.channelsNow.view : undefined;
     const d = this.drivenCar?.() ?? s;
-    m.currentSector = d.currentSector;
+    // (a lap clock's own sector, which moves together with its times: `lapFromClock`)
+    if (this.lapClock === null || !this.lapClock.hasSectors) m.currentSector = d.currentSector;
     m.currentTurnNumber = d.currentTurnNumber;
     m.currentTurnName = d.currentTurnName;
     m.slopePercent = d.slopePercent;

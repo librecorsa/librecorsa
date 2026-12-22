@@ -156,11 +156,15 @@ export function createHudTelemetryCommit(): (src: CarTelemetry, extra: HudTeleme
     out.steerInput = extra.steerInput;
     out.steerLockDeg = extra.steerLockDeg;
     for (const f of QUAD_FIELDS) {
+      // (V4's mirror starts from the page's car, or from almost nothing when there is none: sab-hud-source.ts)
+      if (!src[f]) continue;
       copyInto(set.quads[f], src[f]);
       out[f] = set.quads[f];
     }
-    copyInto(set.surfaces as unknown as unknown[], src.wheelSurfaces);
-    out.wheelSurfaces = set.surfaces;
+    if (src.wheelSurfaces) {
+      copyInto(set.surfaces as unknown as unknown[], src.wheelSurfaces);
+      out.wheelSurfaces = set.surfaces;
+    }
     for (const f of OPTIONAL_QUAD_FIELDS) {
       const from = src[f];
       if (!from) continue;

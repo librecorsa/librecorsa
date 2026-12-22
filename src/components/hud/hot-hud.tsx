@@ -249,7 +249,7 @@ export function useGatedTelemetry(source: HotTelemetrySource | null | undefined,
   const getVersion = useMemo(() => (source ? createGateReader(source, () => keysRef.current) : () => 0), [source]);
   const serverVersion = useCallback(() => 0, []);
   useSyncExternalStore(subscribe, getVersion, serverVersion);
-  return source ? source.getSnapshot() : fallback;
+  return source ? (source.commit ?? source.getSnapshot)() : fallback;
 }
 
 /**
