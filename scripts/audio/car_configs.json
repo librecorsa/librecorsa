@@ -1504,7 +1504,9 @@
       "trackEffects": true,
       "busPitch": true,
       "wholeLoops": true,
-      "loopedPlaylists": true
+      "loopedPlaylists": true,
+      "seamFadeMs": 20,
+      "levelDb": -3
     },
     "eventsFromBank": {
       "gear": { "int": "gear_int", "ext": "gear_ext" },
@@ -1542,7 +1544,9 @@
       "trackEffects": true,
       "busPitch": true,
       "wholeLoops": true,
-      "loopedPlaylists": true
+      "loopedPlaylists": true,
+      "seamFadeMs": 20,
+      "levelDb": -4
     },
     "eventsFromBank": {
       "transmission": { "event": "transmission", "speedParam": "drivetrain_speed" },
