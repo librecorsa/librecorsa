@@ -222,26 +222,29 @@ impl OfflineContent {
 
     /// The run, the disk and what is kept. Reads the folder: off the async threads.
     pub async fn status(&self) -> Status {
+        // The run first, the folder after: a status that says a run ended counts every file it kept
+        let run = {
+            let s = lock(&self.state);
+            Status {
+                phase: s.phase,
+                done: s.done,
+                files: s.files,
+                bytes: s.bytes,
+                bytes_done: s.bytes_done,
+                unsized_files: s.unsized_files,
+                missing: s.missing,
+                failed: s.failed,
+                reason: s.reason,
+                resumable: !s.plan.is_empty() && matches!(s.phase, Phase::Cancelled | Phase::Failed),
+                free: None,
+                keep_free: KEEP_FREE_BYTES,
+                kept: Usage::default(),
+                can_download: !self.mirror.offline(),
+            }
+        };
         let mirror = Arc::clone(&self.mirror);
         let (files, bytes) = tokio::task::spawn_blocking(move || mirror.cache().map_or((0, 0), mirror::SiteCache::hosted_usage)).await.unwrap_or_default();
-        let free = self.free();
-        let s = lock(&self.state);
-        Status {
-            phase: s.phase,
-            done: s.done,
-            files: s.files,
-            bytes: s.bytes,
-            bytes_done: s.bytes_done,
-            unsized_files: s.unsized_files,
-            missing: s.missing,
-            failed: s.failed,
-            reason: s.reason,
-            resumable: !s.plan.is_empty() && matches!(s.phase, Phase::Cancelled | Phase::Failed),
-            free,
-            keep_free: KEEP_FREE_BYTES,
-            kept: Usage { files, bytes },
-            can_download: !self.mirror.offline(),
-        }
+        Status { free: self.free(), kept: Usage { files, bytes }, ..run }
     }
 
     /// Checks what of `paths` has to be downloaded (in the background; [`Status::phase`] says when it is).
