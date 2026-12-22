@@ -2362,8 +2362,10 @@ impl SimWorld {
                 (CarPhysicsConfig::from_json_str(b.json).map_err(WorldError::Config)?, b.garage)
             }
         };
-        // V4's own mass, grip and brake torque for a measured car, before the garage and the car are built on the config
+        // V4's own wheelbase, mass, grip and brake torque for a measured car, before the garage and the car are built on
+        // the config
         if self.physics_model == PhysicsModel::V4 && let Some(id) = car_id.as_deref() {
+            crate::v4_calibration::apply_wheelbase(id, &mut config);
             crate::v4_calibration::apply_mass(id, &mut config);
             crate::v4_calibration::apply_grip_and_brakes(id, &mut config);
             // Its own static toe where its registration gives none, under the garage's changes to it

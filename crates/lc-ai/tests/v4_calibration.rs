@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, static_toe_deg, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, static_toe_deg, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm, wheelbase_m};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -221,7 +221,7 @@ fn a_car_on_another_cars_physics_gets_that_cars_values() {
     assert_ne!(bare.0, amg.0, "the uncalibrated AMG is another car");
     assert!(bare.1.contains(r#""identified":false"#) && bare.1.contains(r#""calibrated":false"#) && bare.1.contains(r#""massKg":null"#), "{}", bare.1);
     // An id with no values is identified, and nothing is applied
-    let unlisted = driven(Some("nissan-gtr-gt1"));
+    let unlisted = driven(Some("unlisted"));
     assert_eq!(unlisted.0, bare.0);
     assert!(unlisted.1.contains(r#""identified":true"#) && unlisted.1.contains(r#""calibrated":false"#), "{}", unlisted.1);
 }
@@ -469,10 +469,9 @@ fn the_orecas_tyre_holds_its_grip_past_4_kn_on_v4_only() {
 }
 
 /// The cars checked on V4 against the TS model with nothing needed (the module's **TS parity, no factor**).
-const TS_PARITY: [&str; 4] = [
+const TS_PARITY: [&str; 3] = [
     "mtr-496r",
     "audi-r8-hit",
-    "nissan-gtr-gt1",
     "f12026-car",
 ];
 
@@ -497,7 +496,7 @@ fn the_ts_parity_cars_get_nothing_and_say_so() {
         assert!(!AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V3).ts_parity, "{id} on V3");
     }
     // The held cars, the calibrated ones and a car not looked at are not on it
-    for id in ["zonda-c12r", "chaparral-2d-67", "amg-gt3", "bmw-m4-gt3", "lc-gt3", "lc-lmdh", "oreca-07", "lc25", "lc26", "ferrari-488-gte", "porsche-911-rsr", "aston-vantage-gte", "bmw-m6-gt3", "unlisted"] {
+    for id in ["zonda-c12r", "chaparral-2d-67", "amg-gt3", "bmw-m4-gt3", "lc-gt3", "lc-lmdh", "oreca-07", "lc25", "lc26", "ferrari-488-gte", "porsche-911-rsr", "aston-vantage-gte", "bmw-m6-gt3", "nissan-gtr-gt1", "unlisted"] {
         assert!(!ts_parity(id), "{id}");
     }
     // The readout of a car registered under one of them
@@ -823,4 +822,74 @@ fn every_car_stands_on_its_own_static_toe_on_v4_only() {
     assert!(near(toe_of(v4(), "copa-montana", own, [0.0; 2]).0, [-0.12, 0.2]));
     assert!(near(toe_of(v3(), "copa-montana", own, [0.0; 2]).0, [-0.12, 0.2]));
     assert!(near(toe_of(v4(), "copa-montana", r#", "garage": {"static_toe_deg": [0, 0]}"#, [0.0; 2]).0, [-0.53, 0.0]));
+}
+
+/// The GT-R GT1's config from the fleet the generator exported (`$LC_SIM_ORACLE_DIR/fleet`, else
+/// `target/lc-sim-oracle/fleet`); `None` (skip) without the export, unless `LC_SIM_REQUIRE_FLEET` is set.
+fn gtr_config() -> Option<String> {
+    let dir = std::env::var_os("LC_SIM_ORACLE_DIR").map_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/lc-sim-oracle"), Into::into);
+    let file = dir.join("fleet/nissan-gtr-gt1.json");
+    let json = std::fs::read_to_string(&file).ok();
+    assert!(json.is_some() || std::env::var_os("LC_SIM_REQUIRE_FLEET").is_none(), "LC_SIM_REQUIRE_FLEET set but {} is missing", file.display());
+    json
+}
+
+/// Car `id` on config `cfg` standing on `w`: its config, its wheels' places along the car (z, m), its contact box's
+/// length, and the downforce at its front axle and the whole car's (N) after 0.1 s of rolling straight at 60 m/s.
+fn standing(mut w: SimWorld, id: &str, cfg: &str) -> (CarPhysicsConfig, [f64; 2], f64, [f64; 2]) {
+    w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{id}"}}"#)).unwrap();
+    w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 60.0).unwrap();
+    let car = &w.cars()[0];
+    let (config, z) = ((*car.vehicle.config).clone(), [car.vehicle.cg_to_front_m, -car.vehicle.cg_to_rear_m]);
+    let length = 2.0 * car.contact_box.half_length_m;
+    let inputs = [VehicleInputs::default(); MAX_GRID_CARS];
+    for _ in 0..50 {
+        w.step_500hz(&inputs);
+    }
+    let v = &w.cars()[0].vehicle;
+    (config, z, length, [v.aero_front_n, v.aero_down_n])
+}
+
+#[test]
+fn the_gtr_gt1_stands_on_its_published_wheelbase_on_v4_only() {
+    let near = |a: f64, b: f64, tol: f64| (a - b).abs() < tol;
+    assert_eq!(V4_FLEET.iter().filter(|id| wheelbase_m(id).is_some()).collect::<Vec<_>>(), [&"nissan-gtr-gt1"]);
+    assert_eq!(wheelbase_m("nissan-gtr-gt1"), Some(2.78));
+    let json = AppliedCalibration::of(Some("nissan-gtr-gt1"), lc_sim::PhysicsModel::V4).to_json();
+    assert_eq!((json["wheelbaseM"].as_f64(), json["calibrated"].as_bool()), (Some(2.78), Some(true)));
+    assert!(AppliedCalibration::of(Some("nissan-gtr-gt1"), lc_sim::PhysicsModel::V3).to_json()["wheelbaseM"].is_null());
+
+    let Some(cfg) = gtr_config() else {
+        println!("SKIP  the GT-R GT1's own config: the fleet is not exported here");
+        return;
+    };
+    // On V3 it is the car it was, to the bit: its config's chassis and aero, driven as under any other id
+    let v3 = standing(SimWorld::on_flat_ground_v3(), "nissan-gtr-gt1", &cfg);
+    let given = CarPhysicsConfig::from_json_str(&cfg).unwrap();
+    assert_eq!((&v3.0.chassis, &v3.0.aero), (&given.chassis, &given.aero));
+    assert_eq!(v3, standing(SimWorld::on_flat_ground_v3(), "unlisted", &cfg));
+
+    let (config, axles, length, downforce) = standing(SimWorld::on_flat_ground(), "nissan-gtr-gt1", &cfg);
+    let (plain, short_axles, short_length, short_downforce) = standing(SimWorld::on_flat_ground(), "unlisted", &cfg);
+    assert_eq!((&plain.chassis, &plain.aero), (&given.chassis, &given.aero));
+    // The axles, on the weight share it has: 1279 mm ahead of the centre of gravity and 1501 behind
+    assert!(near(short_axles[0], 1.1914, 1e-9) && near(short_axles[1], -1.3986, 1e-9), "{short_axles:?}");
+    assert!(near(axles[0], 1.2788, 1e-9) && near(axles[1], -1.5012, 1e-9), "{axles:?}");
+    assert_eq!((config.chassis.front_weight_fraction, config.chassis.total_mass_kg), (given.chassis.front_weight_fraction, given.chassis.total_mass_kg));
+    assert_eq!(config.chassis.inertia, given.chassis.inertia);
+    // Each part at the distance from its axle it had
+    let (ahead, behind) = (axles[0] - short_axles[0], axles[1] - short_axles[1]);
+    let (plank, was) = (config.aero.plank.as_ref().unwrap(), given.aero.plank.as_ref().unwrap());
+    assert!(near(plank.front_z, was.front_z + ahead, 1e-12) && near(plank.rear_z, was.rear_z + behind, 1e-12) && plank.y == was.y);
+    let (tank, tank_was) = (config.chassis.fuel_tank.as_ref().unwrap(), given.chassis.fuel_tank.as_ref().unwrap());
+    assert!(near(tank.z, tank_was.z + behind, 1e-12) && tank.y == tank_was.y);
+    let z: Vec<f64> = config.aero.wings.iter().map(|w| w.position_z).collect();
+    assert!(z.iter().zip([-0.1, 1.8 + ahead, -2.36 + behind, -0.25]).all(|(a, b)| near(*a, b, 1e-12)), "{z:?}");
+    // The body is the real car's length: 4.73 m on Nissan's sheet
+    assert!(near(short_length, 4.38, 1e-9) && near(length, 4.70, 0.005), "{short_length} {length}");
+    // At the same ride heights the floor elements still give what their tables give at rest, so the downforce is the
+    // config's; the splitter, 0.61 m ahead of its axle still, and the wing 0.96 m behind its own keep the balance near
+    assert!(near(downforce[1] / short_downforce[1], 1.0, 0.01), "{downforce:?} {short_downforce:?}");
+    let share = |d: [f64; 2]| d[0] / d[1];
+    assert!(near(share(downforce), share(short_downforce), 0.02), "{} {}", share(downforce), share(short_downforce));
 }

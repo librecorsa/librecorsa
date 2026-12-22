@@ -261,7 +261,6 @@
 //! |---|---|---|---|
 //! | mtr-496r | +0.43 % | 298.8, 298.8 | none |
 //! | audi-r8-hit | +0.01 % | 314.9, 315.0 | none |
-//! | nissan-gtr-gt1 | +0.41 % | 269.4, 269.4 | none |
 //! | f12026-car | +0.12 % | 301.2, 301.4 | none |
 //!
 //! The one with a reference, the Vanwall 680 (+0.49 %, 340.9 against 340.8 km/h), was checked the same way on steel
@@ -272,8 +271,9 @@
 //!
 //! The R33 JGTC (+0.21 %, 272.9 against 273.0 km/h) was checked the same way and is off the list now: its brakes are V4's
 //! own (**Grip and brakes**), the data's having stopped it on torque rather than grip. So are the Copa Montana (+0.13 %,
-//! 243.7 against 243.6; its brakes, and its tyres' relaxation length, [`relaxation_length_y`]) and the MX-5 GT4 (+0.20 %,
-//! 258.2 against 258.2 km/h; its tyres' relaxation length).
+//! 243.7 against 243.6; its brakes, and its tyres' relaxation length, [`relaxation_length_y`]), the MX-5 GT4 (+0.20 %,
+//! 258.2 against 258.2 km/h; its tyres' relaxation length) and the GT-R GT1 (+0.41 %, 269.4 against 269.4 km/h, on its
+//! config's wheelbase; V4's own is [`wheelbase_m`]).
 //!
 //! **Scirocco** (vw-scirocco-gtx; [`crank_torque_data`], [`tyre_size`], [`chassis_mass_kg`], [`drag_scale`]): the
 //! VW Scirocco 1.8 16V GTX of 08/85–12/88 at its maker's figures (ADAC Autokatalog,
@@ -314,6 +314,27 @@
 //! | F1 slick | f1-2007, lc25, lc26, f12026-car |
 //! | treaded | vw-scirocco-gtx (185/60 R14), liana (a road car) |
 //! | radial slick | every other car (cat04: the 2011 car's 205/55 R13 radials), and a car not known |
+//!
+//! **Wheelbase** ([`wheelbase_m`], applied by [`apply_wheelbase`]) in place of the config's: the Nissan GT-R GT1's is
+//! 2.780 m on Nissan's 2010 GT1 sheet (length 4730 mm, width 2040, wheelbase 2780, tracks 1675 / 1710; reproduced at
+//! https://motorward.com/?p=10262). The config has the sheet's width and tracks on a 2.590 m wheelbase, which passes 7 %
+//! too much load between the axles. The weight share stays (54 % front), and each part keeps its distance to the axle it
+//! belongs to: the splitter and the floor's front end move with the front axle, the rear wing, the floor's rear end and
+//! the tank with the rear one. The body's and the diffuser's elements, which read the mean ride height, stay:
+//!
+//! | z from the centre of gravity (m) | Config, 2.590 | V4, 2.780 |
+//! |---|---|---|
+//! | Front axle | +1.191 | +1.279 |
+//! | Rear axle | −1.399 | −1.501 |
+//! | Splitter | +1.80 | +1.89 |
+//! | Rear wing | −2.36 | −2.46 |
+//! | Tank | −0.85 | −0.95 |
+//! | Floor (plank) ends | +1.95, −1.75 | +2.04, −1.85 |
+//!
+//! The body's plan, taken off the drawn car (4.38 m, short by the same 7 %), stretches with the wheelbase to 4.70 m of
+//! the sheet's 4.73, and the game draws the car stretched as much on V4. The body's inertia was taken over the real 4.73 m
+//! already. The floor elements' tables lie on the body's whole pitch, rake at rest included, so they move by the change in
+//! that rake (−0.05°) and give at rest what they gave. V3 keeps 2.590 m.
 //!
 //! **Static toe** ([`static_toe_deg`], onto the garage tables' `static_toe_deg` in [`crate::SimWorld::spawn_car`], so the
 //! garage's toe changes add to it): how far each wheel is turned in with the steering straight, at the static ride
@@ -418,6 +439,8 @@ pub fn physics_model(car_id: &str) -> &str {
 pub struct AppliedCalibration {
     /// The physics model the car was known by; `None` for a car V4 could not identify.
     pub physics_model: Option<String>,
+    /// `chassis.wheelbase` (m; [`wheelbase_m`]).
+    pub wheelbase_m: Option<f64>,
     /// `chassis.totalMassKg`, with the driver and no fuel (kg).
     pub mass_kg: Option<f64>,
     /// The friction scales over the config's dry compounds.
@@ -477,6 +500,7 @@ impl AppliedCalibration {
         match (car_id, model) {
             (Some(id), lc_sim::PhysicsModel::V4) => Self {
                 physics_model,
+                wheelbase_m: wheelbase_m(id),
                 mass_kg: chassis_mass_kg(id),
                 grip: grip_scale(id),
                 load_curve: tyre_load_curve(id),
@@ -508,7 +532,7 @@ impl AppliedCalibration {
     /// Any value was applied.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || self.tyre_dx_curve || !self.cure_compounds.is_empty() || matches!(self.fuel_flow, Some(FuelFlow::Constant(_) | FuelFlow::PerRpm(_))) || self.lift_scale.is_some() || self.drag_scale.is_some()
+        self.wheelbase_m.is_some() || self.mass_kg.is_some() || self.grip.is_some() || self.load_curve.is_some() || self.brake_torque_nm.is_some() || self.brake_disc_material.is_some() || self.brake_front_share.is_some() || self.relaxation_length_y.is_some() || self.tyre_dx_curve || !self.cure_compounds.is_empty() || matches!(self.fuel_flow, Some(FuelFlow::Constant(_) | FuelFlow::PerRpm(_))) || self.lift_scale.is_some() || self.drag_scale.is_some()
             || self.aero_kit.is_some()
             || self.power_scale.is_some()
             || self.crank_torque_data
@@ -519,7 +543,7 @@ impl AppliedCalibration {
             || self.disc_geometry.is_some()
     }
 
-    /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
+    /// As JSON: `{physicsModel, identified, calibrated, wheelbaseM, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
@@ -538,6 +562,7 @@ impl AppliedCalibration {
             "physicsModel": self.physics_model,
             "identified": self.physics_model.is_some(),
             "calibrated": self.any(),
+            "wheelbaseM": self.wheelbase_m,
             "massKg": self.mass_kg,
             "lateral": self.grip.map(|g| g.lateral),
             "longitudinal": self.grip.map(|g| g.longitudinal),
@@ -930,6 +955,53 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
     }
 }
 
+/// Car `car_id`'s wheelbase on V4 (m), in place of its config's (the module's **Wheelbase**).
+#[must_use]
+pub fn wheelbase_m(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        "nissan-gtr-gt1" => Some(2.78),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 wheelbase on `config` ([`wheelbase_m`]), and what moves with it (the module's **Wheelbase**): each
+/// wing with the axle whose ride height it reads, the plank's ends and the tank with theirs, the body's plan with the
+/// wheelbase, and the floor elements' tables with the body's rake at rest.
+pub fn apply_wheelbase(car_id: &str, config: &mut CarPhysicsConfig) {
+    let Some(l) = wheelbase_m(car_id) else { return };
+    let ch = &mut config.chassis;
+    let was = ch.wheelbase;
+    let front = (l - was) * (1.0 - ch.front_weight_fraction);
+    let rear = -(l - was) * ch.front_weight_fraction;
+    ch.wheelbase = l;
+    if let Some(tank) = ch.fuel_tank.as_mut() {
+        tank.z += rear;
+    }
+    for p in ch.body_plan.iter_mut().flatten() {
+        p[1] *= l / was;
+    }
+    let aero = &mut config.aero;
+    if let Some(p) = aero.plank.as_mut() {
+        p.front_z += front;
+        p.rear_z += rear;
+    }
+    let rake = aero.rear_target_height - aero.front_target_height;
+    let rake_deg = |wheelbase: f64| det64::asin(rake / wheelbase) * (180.0 / core::f64::consts::PI);
+    let lean = rake_deg(l) - rake_deg(was);
+    for w in &mut aero.wings {
+        w.position_z += match w.height_ref {
+            HeightRef::Front => front,
+            HeightRef::Rear => rear,
+            HeightRef::Mean => 0.0,
+        };
+        if w.name == WingName::VenturiFloor {
+            for p in w.lut_aoa_cl.iter_mut().chain(&mut w.lut_aoa_cd) {
+                p[0] += lean;
+            }
+        }
+    }
+}
+
 /// Car `car_id`'s V4 mass on `config` ([`chassis_mass_kg`]). The inertias scale with the mass, as a fuel load scales
 /// them; the centre of gravity's height, the weight distribution and the unsprung masses stay the config's.
 pub fn apply_mass(car_id: &str, config: &mut CarPhysicsConfig) {
@@ -1281,7 +1353,6 @@ pub fn ts_parity(car_id: &str) -> bool {
         // TS parity, no real reference: this model's own check against the TS model, not a fit to the car
         "mtr-496r"
             | "audi-r8-hit"
-            | "nissan-gtr-gt1"
             | "f12026-car"
     )
 }
