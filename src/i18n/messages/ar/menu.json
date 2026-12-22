@@ -143,6 +143,7 @@
     "gearboxBy": "علبة تروس الدراجة النارية من {name}",
     "workSoundDataAnimations": "{car} من إعداد {author}، والصوت وبيانات الفيزياء من إعداد {by1} و{by2}، والرسوم المتحركة من إعداد {animations}",
     "workDataSoundLiveries": "{car} من إعداد {author}، وبيانات الفيزياء من إعداد {data}، وصوتها من إعداد {sound}، وطلاءاتها من إعداد {liveries}",
+    "liveryBy": "طلاء {livery} من إعداد {author}",
     "lianaWork": "الفيزياء من «<t>{title}</t>» (<s>{site}</s>) من إعداد <a>{author}</a>",
     "sceneryTitle": "المشاهد المحيطة بالحلبة (RISE Motordrome)",
     "sceneryNote": "مبسّطة، أُعيد ترميز خاماتها، ووُضعت في مواقع الأشجار والشجيرات والمروحيات بالحلبة. المدرجات وبقية العناصر من تصميم المشروع نفسه.",

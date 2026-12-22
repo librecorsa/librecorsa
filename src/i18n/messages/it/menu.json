@@ -143,6 +143,7 @@
     "gearboxBy": "Cambio motociclistico di {name}",
     "workSoundDataAnimations": "{car} di {author}, suono e dati fisici di {by1} e {by2}, animazioni di {animations}",
     "workDataSoundLiveries": "La {car} di {author}, i suoi dati fisici di {data}, il suo suono di {sound} e le sue livree di {liveries}",
+    "liveryBy": "La sua livrea {livery} di {author}",
     "lianaWork": "Fisica da «<t>{title}</t>» (<s>{site}</s>) di <a>{author}</a>",
     "sceneryTitle": "Scenografia a bordo pista (RISE Motordrome)",
     "sceneryNote": "Semplificata, texture ricodificate, posizionata nei punti di alberi, cespugli ed elicotteri del circuito. Tribune e altri elementi sono opera del progetto.",

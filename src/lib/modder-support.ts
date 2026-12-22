@@ -46,6 +46,8 @@ export const MODDER_SUPPORT: Readonly<Record<string, SupportLink>> = {
   Yezhrod: { url: "https://www.patreon.com/cw/yezhrod", via: "Patreon" },
   // chilenaoexiste's donation link, for the Lusail, Korea International Circuit and Hokkaido SpeedWorld ports
   chilenaoexiste: { url: "https://www.paypal.com/donate/?hosted_button_id=SR4P8Q2KYJBJ6", via: "PayPal" },
+  // ozim06's PayPal tip link, for the Manthey EMA "Grello" livery on the 911 RSR
+  ozim06: { url: "https://paypal.me/ozim06", via: "PayPal" },
 };
 
 /** The support button's words: a donation on PayPal, support on a membership site */

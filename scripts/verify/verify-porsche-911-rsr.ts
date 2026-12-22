@@ -524,7 +524,7 @@ console.log('\n== Ported body and liveries');
     const parts = Object.entries((extras?.partVariants ?? {}) as Record<string, string[]>);
     const lm24 = skins.filter((s) => s.variant === 'lm24').length;
     const hidden = parts.filter(([, shownOn]) => !shownOn.includes('lm24')).map(([part]) => part);
-    check('52 liveries, every file present, the Le Mans cars without the parts they leave out', skins.length === 52 && missing.length === 0 && lm24 > 0 && hidden.length > 0,
+    check('53 liveries, every file present, the Le Mans cars without the parts they leave out', skins.length === 53 && missing.length === 0 && lm24 > 0 && hidden.length > 0,
       missing.length ? `missing ${missing.join(', ')}` : `${lm24} Le Mans cars, without ${hidden.join(', ')}`);
 
     // The T-cam the game uses (the GLB's sits 22 cm over the tip of a roof aerial, ported-car-model.ts says why): over

@@ -728,7 +728,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     for (const part of parts) part.node.visible = part.variants.includes(variant);
     const pending: Promise<void>[] = [];
     if (wearing?.atlas && proceduralLivery) {
-      pending.push(proceduralLivery.setAtlas(wearing.atlas, wearing.finish).then(() => undefined));
+      pending.push(proceduralLivery.setAtlas(wearing.atlas, wearing.finish, wearing.wingPanel).then(() => undefined));
     } else {
       proceduralLivery?.set(wearing?.procedural ?? null);
     }
@@ -1230,7 +1230,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         next?.variant === skin?.variant &&
         next?.procedural === skin?.procedural &&
         next?.atlas === skin?.atlas &&
-        next?.finish === skin?.finish
+        next?.finish === skin?.finish &&
+        next?.wingPanel === skin?.wingPanel
       ) {
         return Promise.resolve();
       }

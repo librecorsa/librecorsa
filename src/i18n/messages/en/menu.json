@@ -143,6 +143,7 @@
     "gearboxBy": "Motorcycle gearbox by {name}",
     "workSoundDataAnimations": "{car} by {author}, sound and physics data by {by1} and {by2}, animations by {animations}",
     "workDataSoundLiveries": "The {car} by {author}, its physics data by {data}, its sound by {sound} and its liveries by {liveries}",
+    "liveryBy": "Its {livery} livery by {author}",
     "lianaWork": "Physics from “<t>{title}</t>” (<s>{site}</s>) by <a>{author}</a>",
     "sceneryTitle": "Trackside scenery (RISE Motordrome)",
     "sceneryNote": "Simplified with re-encoded textures and placed at the circuit's tree, bush and helicopter spots. Grandstands and other props are original.",

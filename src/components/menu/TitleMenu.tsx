@@ -767,6 +767,10 @@ const Credits: React.FC = () => {
               {store ? null : <> ({out("https://www.patreon.com/cw/yezhrod")("Patreon")})</>}
               {SEP}
               {tx("usedWithPermission")}
+              <br />
+              {tx("liveryBy", { livery: "Manthey EMA “Grello”", author: "ozim06" })} (
+              {out("https://www.overtake.gg/members/ozim06.1814324/")("OverTake")}
+              {store ? null : <>, {out("https://paypal.me/ozim06")("PayPal")}</>})
             </CreditRow>
           ) : null}
           {carListed("ferrari-488-gte") ? (

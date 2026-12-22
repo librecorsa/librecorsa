@@ -143,6 +143,7 @@
     "gearboxBy": "Boîte de vitesses de moto par {name}",
     "workSoundDataAnimations": "{car} par {author}, son et données physiques par {by1} et {by2}, animations par {animations}",
     "workDataSoundLiveries": "La {car} par {author}, ses données physiques par {data}, son son par {sound} et ses livrées par {liveries}",
+    "liveryBy": "Sa livrée {livery} par {author}",
     "lianaWork": "Physique issue de « <t>{title}</t> » (<s>{site}</s>) par <a>{author}</a>",
     "sceneryTitle": "Décors en bord de piste (RISE Motordrome)",
     "sceneryNote": "Simplifiés, textures ré-encodées, placés aux emplacements des arbres, buissons et hélicoptères du circuit. Les tribunes et les autres éléments sont ceux du projet.",
