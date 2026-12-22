@@ -27,6 +27,8 @@ use super::config_ext::{turbo_boost_asked, turbo_steady_boost};
 /// The longest an automatic's clutch waits for the engine to meet a lower gear (s) [est]: a turbo engine off its boost
 /// needs about 0.4 s for 3,000 rpm. Past it the clutch comes home over its ramp, whatever the engine does.
 const REV_MATCH_MAX_S: f64 = 0.5;
+/// How near the gear's speed the engine is when a down-shift's clutch goes home at once.
+const REV_MATCH_NEAR: f64 = 0.02;
 
 impl VehiclePhysics {
     // -----------------------------------------------------------------------------------------------------------------
@@ -433,7 +435,11 @@ impl VehiclePhysics {
             let eng = &self.config.engine;
             let empties_s = eng.torque_response_s.as_ref().map_or(0.0, |r| r.fall) + 60.0 / js::max(rpm, idle_rpm);
             let still_gains = ((self.ice_plate * self.luts.power.evaluate(rpm) * 1000.0) / omega_e / eng.inertia) * empties_s * RADS2RPM;
-            if rpm + still_gains < wanted {
+            // What it still gains leaves the engine's friction out, so a blip that shuts by it can stop short of the
+            // gear. An automatic with its clutch ready to bite keeps the throttle open until the engine is there
+            let from = js::max(dn.neutral_s, dn.clutch_release_s);
+            let short = self.v4_drive.rev_match && self.since_downshift_s >= from && rpm < (1.0 - REV_MATCH_NEAR) * wanted;
+            if rpm + still_gains < wanted || short {
                 let level = if self.v4_drive.rev_match { 1.0 } else { blip.level };
                 plate = js::max(plate, level * js::min(1.0, self.since_downshift_s / js::max(1e-6, blip.rise_s)));
             }
@@ -616,7 +622,7 @@ impl VehiclePhysics {
             && downshifting
         {
             let from = js::max(dn.neutral_s, dn.clutch_release_s);
-            if self.since_downshift_s >= from && (rpm - wheel_side_rpm).abs() < 0.02 * js::max(rpm, wheel_side_rpm) {
+            if self.since_downshift_s >= from && (rpm - wheel_side_rpm).abs() < REV_MATCH_NEAR * js::max(rpm, wheel_side_rpm) {
                 self.since_downshift_s = js::max(self.since_downshift_s, dn.clutch_home_s);
                 self.v4_drive.rev_match = false;
             } else {
