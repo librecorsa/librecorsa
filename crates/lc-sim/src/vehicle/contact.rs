@@ -12,6 +12,18 @@ use super::state::{VehicleEvent, VehiclePhysics};
 use super::FIXED_DT;
 use crate::body_outline::{OUTLINE_EDGE_STRIDE, write_outline_edges};
 use crate::js;
+use crate::v4::PhysicsModel;
+
+/// V4, a wheel under the ground ([`VehiclePhysics::raise_sunk_ground`]): how fast the ground held down to it comes up
+/// (m/s), as bodywork in the road is brought up (`body_ground.rs`), and the load it lifts with, as a share of the wheel's
+/// at rest.
+const SUNK_RISE_MS: f64 = 0.5;
+const SUNK_LOAD_SHARE: f64 = 1.5;
+/// A wheel that meets ground again deeper than this (m) in one sub-step was under it: one that falls 4 m onto a road meets
+/// it 8 mm deep, the deepest on a clean lap is 13 mm.
+const SUNK_TOUCH_M: f64 = 0.05;
+/// The most a tyre is pressed at a step it climbs (m past its rim): the hardest kerb at 75 m/s presses one 12 mm past it.
+const SUNK_PAST_RIM_M: f64 = 0.025;
 
 /// Floats per wall segment: ax, az, bx, bz, yMin, yMax.
 pub const WALL_SEGMENT_STRIDE: usize = 6;
@@ -403,6 +415,15 @@ impl VehiclePhysics {
             let tyre = self.tyre(if w.is_front { 0 } else { 1 });
             if w.is_front { tyre.data.front.radius } else { tyre.data.rear.radius }
         };
+        let v4 = self.model == PhysicsModel::V4;
+        let was = self.wheels[i].contact_y;
+        if v4 {
+            let w = &self.wheels[i];
+            let under = was.is_nan() && w.ground.height - (w.hub_y - r0) > SUNK_TOUCH_M;
+            if (under || self.v4.sunk[i]) && self.raise_sunk_ground(i, r0, h) {
+                return;
+            }
+        }
         let w = &mut self.wheels[i];
         let g = &mut w.ground;
         let rise = g.height - w.contact_y;
@@ -416,6 +437,54 @@ impl VehiclePhysics {
         let allowed = js::max(js::max(travel * 0.25, travel * (d / (2.0 * r0)).sqrt()), STEP_CLIMB_MIN_M);
         w.contact_y = if rise > allowed { w.contact_y + allowed } else { g.height };
         g.height = w.contact_y;
+        if v4 && rise > allowed {
+            // V4: a step higher than the tyre can take: it pushes no harder, and the wheel goes on under the ground
+            // (never a fall: a car that lands on the flat or on a slope climbs no step)
+            let deepest = self.wheels[i].hub_y - r0 + self.sunk_most_m(i, r0);
+            let w = &mut self.wheels[i];
+            if w.contact_y > deepest {
+                self.v4.sunk[i] = true;
+                w.contact_y = js::min(deepest, was);
+                w.ground.height = w.contact_y;
+            }
+        }
+    }
+
+    /// V4: the most a step can press tyre `i` (m).
+    fn sunk_most_m(&self, i: usize, r0: f64) -> f64 {
+        let front = self.wheels[i].is_front;
+        let data = &self.tyre(if front { 0 } else { 1 }).data;
+        r0 - (if front { data.front.rim_radius } else { data.rear.rim_radius }) + SUNK_PAST_RIM_M
+    }
+
+    /// V4: a wheel under the ground that should carry it, where no tyre can be: back over ground past the far edge of a
+    /// hole in the mesh, over the end of one layer and under another, rolled back onto its treads, at a step it can't
+    /// climb. The tyre's spring took the whole depth at once (0.4 m is 200 kN) and threw the car 15 m up. The ground is
+    /// held down to the wheel instead and comes up at [`SUNK_RISE_MS`] while the tyre carries less than
+    /// [`SUNK_LOAD_SHARE`] of its load at rest: the car is lifted out gently, and given no more than that. True while the
+    /// wheel is held.
+    fn raise_sunk_ground(&mut self, i: usize, r0: f64, h: f64) -> bool {
+        let most = self.sunk_most_m(i, r0);
+        let w = &self.wheels[i];
+        let (g, v) = (&w.ground, w.hardpoint_vel);
+        let (ground, bottom) = (g.height, w.hub_y - r0);
+        // The held ground runs on with the road's own slope
+        let was = w.contact_y - (g.nx * v.x + g.nz * v.z) * h / js::max(0.2, g.ny);
+        let lifting_n = SUNK_LOAD_SHARE * self.static_corner_load(w.is_front);
+        let soft = js::min(most, lifting_n / js::max(1.0, self.tyre_vertical_rate(w)));
+        let held = if was.is_nan() {
+            bottom + soft
+        } else {
+            let up = if was < bottom + soft { js::min(bottom + soft, was + SUNK_RISE_MS * h) } else { was };
+            js::min(js::max(up, bottom), bottom + most)
+        };
+        self.v4.sunk[i] = ground > held;
+        if self.v4.sunk[i] {
+            let w = &mut self.wheels[i];
+            w.contact_y = held;
+            w.ground.height = held;
+        }
+        self.v4.sunk[i]
     }
 
     /// `applyWallContacts`: the car's outline (its probes, and the edges between them) against the barriers, from
