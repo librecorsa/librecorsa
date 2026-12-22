@@ -3,6 +3,7 @@ The steering wheel's picture: the carbon plate and the two black control panels 
 number and name, laid straight on from the front. Below it a strip of plain colours for the caps, pointers and thread.
 Eight texels to the millimetre: a 4 mm letter is 30 texels tall. Also the two cloths that repeat: carbon twill and suede.
 """
+import functools
 import math
 import os
 import tempfile
@@ -181,6 +182,7 @@ def wheel():
             picture("lc_wheel_rough", orm(halve(rough)), False))
 
 
+@functools.cache
 def carbon(n=512):
     t = TWILL / n
     u, v = np.meshgrid((np.arange(n) + 0.5) * t, (np.arange(n) + 0.5) * t)

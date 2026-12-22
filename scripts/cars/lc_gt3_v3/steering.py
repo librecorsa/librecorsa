@@ -274,8 +274,8 @@ def paddle(p, s, outline, y0, reach, sign=None):
     set_on(p, m, (s * (hinge + 0.004), mid), y0 + 0.0010)
     if sign:
         lines = {"+": [[(-1, 0), (1, 0)], [(0, -1), (0, 1)]], "-": [[(-1, 0), (1, 0)]]}[sign]
-        at = np.array([s * 0.1035, 0.0425])
-        put = lambda k: bend(k + at) + [0, 0.00162, 0]
+        at = np.array([s * 0.1030, 0.0360])
+        put = lambda k: bend(k + at) + [0, 0.0021, 0]           # (the blade is flat between its corners: up to 0.4 mm over the curve)
         first = len(p.V)
         ribbons(p, [np.array(k) * 0.0042 for k in lines], 0.0016, put, FACE, normal=(0, 1, 0))
         laid(p, first, coloured("white"))
@@ -291,6 +291,7 @@ def release(p):
     teeth = 30
     revolve(q, [(0.0465, 0.0226), (0.0585, 0.0226)], teeth * 3, BARE, lobes=lambda a, r: r - 0.0009 * np.abs(((a * teeth / (2 * math.pi)) % 1.0) - 0.5) * 2)
     revolve(q, [(0.0585, 0.0220), (0.0600, 0.0205), (0.0600, 0.0130), (0.0900, 0.0130)], 40, BARE, crisp=25)
+    revolve(q, [(0.0900, 0.0130), (0.0900, 0.0)], 20, BARE)
     revolve(q, [(0.0150, 0.0150), (0.0440, 0.0150)], 28, "steel_dark")
     p.merge(set_on(Part("s"), q, (0, 0), 0).moved(back, (0, y, 0)))
     for k in range(6):
@@ -303,7 +304,7 @@ def release(p):
     ys = np.linspace(y - 0.0178, y - 0.0408, n)
     coil = np.stack([0.0212 * np.sin(a - 0.8), ys, 0.0212 * np.cos(a - 0.8)], 1)
     start = curve(np.array([(-0.030, y - 0.0165, -0.046), (-0.030, y - 0.0230, -0.044), (-0.0270, y - 0.0240, -0.020), coil[0]]), 5)
-    tube(p, np.concatenate([start[:-1], coil]), 0.0024, "cable_black", segs=5)
+    tube(p, np.concatenate([start[:-1], coil]), 0.0024, "nylon_black", segs=5)
 
 
 def build():
