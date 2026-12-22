@@ -160,9 +160,10 @@ export interface TitleMenuProps extends PauseMenuProps {
   initialPanel?: TitlePanel | null;
   /**
    * A panel asked for while the menu is up (the career's keep racing links): the race setup, or the lap board on a
-   * circuit and car; or Mods with an archive dropped on the desktop app's window (`file`). A new `seq` opens it again
+   * circuit and car; or Mods with an archive dropped on the desktop app's window (`file`); or Multiplayer on a room a
+   * desktop app's `librecorsa://join/` link asked for (its code comes as `initialRoomCode`). A new `seq` opens it again
    */
-  openRequest?: { panel: "race" | "leaderboard" | "mods"; board?: { trackId: string; vehicle: VehicleModelId }; file?: File; seq: number } | null;
+  openRequest?: { panel: "race" | "leaderboard" | "mods" | "multiplayer"; board?: { trackId: string; vehicle: VehicleModelId }; file?: File; seq: number } | null;
   /** Active circuit id */
   trackId?: string;
   /** Switches circuit (reloads the scene); settles when the load fails or lands */

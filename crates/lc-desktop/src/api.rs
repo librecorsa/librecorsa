@@ -3,7 +3,8 @@
 //! import folder, the folders, the pages' alive beats, the update, Steam, the data folder, the game's window
 //! ([`crate::window`]: its preferences, opening it again, and quitting from the game); and the desktop app's own:
 //! a file saved in the player's folders, Discord presence, the wheel's state, its force-feedback choices and the
-//! car's rotation ([`crate::ffbprefs`]), and the telemetry export ([`crate::telemetry`]).
+//! car's rotation ([`crate::ffbprefs`]), the telemetry export ([`crate::telemetry`]), and the links a second start
+//! hands over ([`crate::instance`], [`crate::links`]).
 //!
 //! Only the game's own page, in the window the launcher opened, may call it:
 //!
@@ -14,6 +15,10 @@
 //!   a CORS preflight that is never answered, and a form or a link can't send at all;
 //! - a call that changes something (POST) must also come from the launcher's own origin (`Origin`), and a fetch the
 //!   browser marks as from another site (`Sec-Fetch-Site`) is refused.
+//!
+//! One path is not the page's: [`crate::instance::HANDOVER_PATH`], where LibreCorsa started a second time hands
+//! over. It has no cookie, so it carries this run's hand-over secret instead (read from a file only this user can
+//! read), keeps the Host check and the header, and refuses anything a browser sends ([`crate::instance::check_handover`]).
 //!
 //! Answers are JSON as Go's encoder writes it (`<`, `>` and `&` escaped, a newline at the end); a refusal is
 //! `{"code","error"}` with a code the game says in its own words.
@@ -36,7 +41,9 @@ use crate::archives::{ConfinedDir, sniff_archive};
 use crate::datafolder::{DataFolders, PickAnswer};
 use crate::ffbprefs::{CarRange, FfbChange, FfbControl};
 use crate::imports;
+use crate::instance::{self, HandoverAnswer, HandoverBody};
 use crate::jobs::{JobError, Jobs};
+use crate::links::{self, LinkInbox};
 use crate::lifetime::{Lifetime, valid_page_id};
 use crate::session::Session;
 use crate::presence::{Activity, Presence, valid_room_code};
@@ -82,6 +89,8 @@ pub const FEATURE_FFB_PLAYOUT: &str = "ffb-playout";
 pub const FEATURE_WHEEL_RANGE: &str = "wheel-range";
 /// The telemetry export ([`TELEMETRY_PATH`]): every stint saved as a MoTeC log in the player's Telemetry folder
 pub const FEATURE_TELEMETRY: &str = "telemetry";
+/// `librecorsa://join/<code>` links handed to the running app ([`LINKS_PATH`]): the page joins the room as an invite
+pub const FEATURE_LINKS: &str = "links";
 /// The name `open-folder` takes for the folder the player's folders are in (`Documents/LibreCorsa`).
 pub const USER_ROOT_FOLDER: &str = "documents";
 /// What the player may be doing, as the page says it to Discord ("off" clears it).
@@ -110,6 +119,8 @@ pub const TELEMETRY_PATH: &str = "/__launcher/telemetry";
 pub const TELEMETRY_DRIVE_PATH: &str = "/__launcher/telemetry/drive";
 pub const WINDOW_PATH: &str = "/__launcher/window";
 pub const QUIT_PATH: &str = "/__launcher/quit";
+pub const LINKS_PATH: &str = "/__launcher/links";
+pub const HANDOVER_PATH: &str = instance::HANDOVER_PATH;
 
 /// The methods each path takes: the import folder's, then the app's.
 #[must_use]
@@ -127,7 +138,7 @@ pub fn methods(p: &str) -> Option<&'static str> {
 pub fn app_methods(p: &str) -> Option<&'static str> {
     Some(match p {
         OPEN_FOLDER_PATH | ALIVE_PATH | RESTART_PATH | DATA_PICK_PATH | DATA_CHECK_PATH | SAVE_FILE_PATH | PRESENCE_PATH
-        | QUIT_PATH | WHEEL_RANGE_PATH | TELEMETRY_DRIVE_PATH => "POST",
+        | QUIT_PATH | WHEEL_RANGE_PATH | TELEMETRY_DRIVE_PATH | LINKS_PATH | HANDOVER_PATH => "POST",
         UPDATE_PATH | WHEEL_PATH => "GET",
         STEAM_PATH | DATA_FOLDER_PATH | WINDOW_PATH | FFB_PATH | TELEMETRY_PATH => "GET, POST",
         _ => return None,
@@ -146,6 +157,20 @@ pub type BusyFn = Arc<dyn Fn() -> bool + Send + Sync>;
 pub type OpenFn = Arc<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
 /// Shows a file selected in the system's file manager.
 pub type RevealFn = Arc<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
+
+/// What a second start hands over to: this run's secret, where the links go for the page, and the way to bring the
+/// game's window forward ([`instance::focus_process`], a field so the tests can see it).
+pub struct HandoverTarget {
+    pub secret: String,
+    pub links: Arc<LinkInbox>,
+    pub focus: Arc<dyn Fn(u32) -> bool + Send + Sync>,
+}
+
+impl std::fmt::Debug for HandoverTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HandoverTarget").finish_non_exhaustive()
+    }
+}
 
 /// The API for the app around the game (`appAPI`). Each part is optional, as a server in a test has none.
 pub struct AppApi {
@@ -177,6 +202,8 @@ pub struct AppApi {
     pub ffb: Option<Arc<FfbControl>>,
     /// The telemetry export
     pub telemetry: Option<Arc<TelemetryLog>>,
+    /// A second start's hand-over, and the links it brings
+    pub handover: Option<Arc<HandoverTarget>>,
     adding_to_steam: tokio::sync::Mutex<()>,
 }
 
@@ -205,6 +232,7 @@ impl AppApi {
             window: None,
             ffb: None,
             telemetry: None,
+            handover: None,
             adding_to_steam: tokio::sync::Mutex::new(()),
         }
     }
@@ -369,6 +397,14 @@ struct PresenceBody {
     join_room: Option<String>,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct LinksBody {
+    /// How long to wait for a link, in seconds ([`links::MAX_WAIT`] at most)
+    #[serde(default)]
+    wait: u64,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AliveBody {
@@ -508,6 +544,9 @@ impl LauncherApi {
             if app.telemetry.is_some() {
                 f.push(FEATURE_TELEMETRY);
             }
+            if app.handover.is_some() {
+                f.push(FEATURE_LINKS);
+            }
         }
         f
     }
@@ -531,6 +570,10 @@ impl LauncherApi {
             let mut r = write_api_error(StatusCode::METHOD_NOT_ALLOWED, "method", "method not allowed");
             r.headers_mut().insert(header::ALLOW, HeaderValue::from_static(allow));
             return r;
+        }
+        // LibreCorsa started again: no page, no cookie, its own check
+        if p == HANDOVER_PATH {
+            return self.serve_handover(req).await;
         }
         // A page's call that it is open needs no session
         if let Some((code, why)) = check_call(&self.session, req.method(), req.headers()) {
@@ -813,8 +856,46 @@ impl LauncherApi {
             WINDOW_PATH | QUIT_PATH => Self::serve_window(app, req, p).await,
             FFB_PATH | WHEEL_RANGE_PATH => Self::serve_ffb(app, req, p).await,
             TELEMETRY_PATH | TELEMETRY_DRIVE_PATH => Self::serve_telemetry(app, req, p).await,
+            LINKS_PATH => {
+                let Some(h) = app.handover.clone() else {
+                    return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+                };
+                let b = body!(req, LinksBody, optional);
+                write_api(StatusCode::OK, &h.links.take(Duration::from_secs(b.wait)).await)
+            }
             _ => self.serve_data(app, req, p).await,
         }
+    }
+
+    /// LibreCorsa started a second time: its links go to the page (when the game's window is the launcher's own) and the
+    /// window comes forward. The answer says whether there is a window, so the second start opens one only where there
+    /// was none before (`--no-browser`, or the default browser).
+    async fn serve_handover(&self, req: Request<Body>) -> Response {
+        let Some((app, h)) = self.app.as_ref().and_then(|a| Some((a, a.handover.clone()?))) else {
+            return write_api_error(StatusCode::NOT_FOUND, "not-found", "not here");
+        };
+        if let Some((code, why)) = instance::check_handover(&h.secret, req.headers()) {
+            return write_api_error(StatusCode::FORBIDDEN, code, why);
+        }
+        let b = body!(req, HandoverBody);
+        if !b.within_limits() {
+            return write_api_error(StatusCode::BAD_REQUEST, "body", "too many words, or one too long");
+        }
+        let browser = app.life.as_ref().and_then(|l| l.watched()).filter(|b| !b.has_exited());
+        let managed = app.window.as_ref().is_some_and(|w| w.managed());
+        let found = links::links_in(&b.words, &|l| eprintln!("{l}"));
+        let mut taken = 0;
+        if let Some(room) = links::room_to_join(&found).filter(|_| browser.is_some() || managed) {
+            h.links.push_join(room);
+            taken = 1;
+            println!("LibreCorsa was opened again with a link: the game is given its room to join");
+        }
+        let browser_pid = browser.as_ref().map(crate::lifetime::Browser::pid);
+        if let (Some(pid), true) = (browser_pid, b.open) {
+            let focus = Arc::clone(&h.focus);
+            let _ = tryr!(blocking(move || focus(pid)).await);
+        }
+        write_api(StatusCode::OK, &HandoverAnswer { window: browser.is_some(), managed, browser_pid, links: taken })
     }
 
     /// Opens one of the player's folders (`documents` for the one they are in), or shows a file in it selected.

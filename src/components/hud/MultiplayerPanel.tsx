@@ -932,6 +932,13 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   const streamer = useSyncExternalStore(subscribeStreamerMode, () => loadStreamerMode(), () => false);
   // An invite's code is not put in the field in streamer mode (the invite joins it anyway)
   const [roomCodeInput, setRoomCodeInput] = useState(() => (loadStreamerMode() ? "" : initialRoomCode));
+  // Another room's code while the panel is open (a desktop app's librecorsa:// link): in the field, as an invite's is
+  const inviteInField = useRef(initialRoomCode);
+  useEffect(() => {
+    if (!initialRoomCode || initialRoomCode === inviteInField.current) return;
+    inviteInField.current = initialRoomCode;
+    if (!loadStreamerMode()) setRoomCodeInput(initialRoomCode);
+  }, [initialRoomCode]);
   /** What the player did last in the room card: a failed join is told at the code field */
   const [lastAction, setLastAction] = useState<"host" | "join" | null>(null);
   /** Why the typed code can't be joined, before anything is asked of the network */

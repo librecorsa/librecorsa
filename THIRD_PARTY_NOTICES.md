@@ -2743,6 +2743,7 @@ are in its source at the address given. The Apache License 2.0 text is reproduce
 | hyper-rustls | 0.27.10 | Apache-2.0 OR ISC OR MIT | lc-desktop | https://github.com/rustls/hyper-rustls |
 | hyper-util | 0.1.22 | MIT | lc-desktop | https://github.com/hyperium/hyper-util |
 | libc | 0.2.191 | MIT OR Apache-2.0 | lc-input (macOS, Linux) | https://github.com/rust-lang/libc |
+| objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | lc-desktop (macOS) | https://github.com/madsmtm/objc2 |
 | rar-reader | 0.1.0 | BSD-2-Clause (below) | lc-desktop | https://github.com/centrevilletech/rar-reader |
 | rayon | 1.12.0 | MIT OR Apache-2.0 | lc-ai, lc-desktop, lc-wasm (threaded bundle) | https://github.com/rayon-rs/rayon |
 | rtrb | 0.4.1 | MIT OR Apache-2.0 | lc-input | https://github.com/mgeier/rtrb |
@@ -2759,6 +2760,7 @@ are in its source at the address given. The Apache License 2.0 text is reproduce
 | wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 | lc-wasm | https://github.com/wasm-bindgen/wasm-bindgen |
 | wasm-bindgen-rayon | 1.3.0 | Apache-2.0 (Copyright 2022 Google Inc.) | lc-wasm (threaded bundle) | https://github.com/RReverser/wasm-bindgen-rayon |
 | windows | 0.101.0 | MIT OR Apache-2.0 | lc-input (Windows) | https://github.com/microsoft/windows-rs |
+| winsafe | 0.0.29 | MIT | lc-desktop (Windows) | https://github.com/rodrigocfd/winsafe |
 | zip | 9.9.0 | MIT | lc-desktop | https://github.com/zip-rs/zip2 |
 
 The tests use `criterion` 0.7.0 (Apache-2.0 OR MIT) and `tokio-tungstenite` 0.29.0 (MIT) as well; neither is built
