@@ -2086,6 +2086,8 @@ AC_TRACKS = {
         'refineMedianSamples': 3,
         'refineSmoothSamples': 0.8,
         'refineShiftSmoothSamples': 0.8,
+        # Paved ground carries on past the paint on one outfield bend: the lines keep their centre inside the edge
+        'lineMarginM': 0.6,
         'roadMaterialsByTexture': True,
         # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
         # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, the East and
@@ -2200,6 +2202,8 @@ AC_TRACKS = {
         'refineMedianSamples': 3,
         'refineSmoothSamples': 0.8,
         'refineShiftSmoothSamples': 0.8,
+        # Paved ground carries on past the paint on one outfield bend: the lines keep their centre inside the edge
+        'lineMarginM': 0.6,
         'roadMaterialsByTexture': True,
         # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
         # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, but for the

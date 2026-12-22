@@ -685,6 +685,7 @@
     "country": "Japan",
     "city": "Hokkaido",
     "baseAltitudeM": 0,
+    "lineMarginM": 0.6,
     "credit": {
       "title": "Hokkaido SpeedWorld",
       "author": "chilenaoexiste",
@@ -723,6 +724,7 @@
     "country": "Japan",
     "city": "Hokkaido",
     "baseAltitudeM": 0,
+    "lineMarginM": 0.6,
     "credit": {
       "title": "Hokkaido SpeedWorld",
       "author": "chilenaoexiste",
