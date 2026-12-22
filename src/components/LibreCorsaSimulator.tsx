@@ -57,7 +57,7 @@ import type { RaceDirectorProps } from "@/components/hud/RaceDirectorDialog";
 import { pageBuild } from "@/lib/build-id";
 import { PHYSICS_VERSION } from "@/lib/sim/lap-types";
 import { GhostPlayer } from "@/lib/sim/lap-recorder";
-import { currentBoardBase, lapBoardClass, lapConditionsNow, lapGoesOnBoards, lapHasModContent, lapModCar, UNNAMED_MOD_CAR, type LapConditions, type LapRecording, type LapSummaryData, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { currentBoardBase, lapBoardClass, lapConditionsNow, isLapOfCurrentPhysics, lapGoesOnBoards, lapHasModContent, lapModCar, UNNAMED_MOD_CAR, type LapConditions, type LapRecording, type LapSummaryData, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import { WALL_HIT_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { exportLapFile, importLapFile, listBestLaps, loadBestLap, loadLatestLap, saveBestLapIfFaster, saveLatestLap } from "@/lib/sim/ghost-store";
 import { recordDrivingTime, recordLapDistance } from "@/lib/sim/driver-stats";
@@ -75,7 +75,6 @@ import {
   renameOnBoard,
   saveBoardMiss,
   MOD_LAP,
-  V4_LAP,
   type SubmitResult,
 } from "@/lib/net/leaderboard";
 import { boardWords } from "@/lib/net/board-words";
@@ -376,13 +375,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const [v4Physics] = useState(() => typeof window !== "undefined" && v4PhysicsRequested(window.location.search));
   /** The V4 sim's HUD runtime (`?sim=v4|sidecar|wasm-mt|wasm-st` only): set once when it starts, null otherwise */
   const [v4SabHud, setV4SabHud] = useState<SabHudRuntime | null>(null);
-  /**
-   * The session V4 drove the car in (its HUD came up), for the boards: V4's laps have their own (`LapConditions.sim`).
-   * Kept while its HUD is down for a replay or while watching another car, so those do not bring the other board's ghost
-   */
-  const [v4BoardSession, setV4BoardSession] = useState<DriveSession | null>(null);
-  if (v4SabHud !== null && session !== null && v4BoardSession !== session) setV4BoardSession(session);
-  const v4Board = session !== null && v4BoardSession === session;
   const sessionRef = useRef<DriveSession | null>(null);
   sessionRef.current = session;
   /** The browser gave this page no WebGL context: only a page reload (or a browser restart) can bring it back */
@@ -1746,22 +1738,19 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
 
   // ---- Laps, ghosts, leaderboards
-  /**
-   * The board for what the player drives with now: their assists and realism, today's surface, this physics revision,
-   * and the V4 physics' own once V4 drove the car this session (`LapConditions.sim`)
-   */
+  /** The board for what the player drives with now: their assists, today's surface and this physics revision */
   const currentBoard = useCallback(
     (): LapConditions =>
       lapConditionsNow({
         assists: session?.car.assistPreset ?? DEFAULT_ASSIST_PRESET,
         compound: session?.car.tireCompound ?? "soft",
         lineWaterMm: getTrackEnv().weather.lineWaterMm,
-        realism: settingsRef.current.realism,
+        // (full under V4, whatever the setting: v4-realism.ts)
+        realism: realismInForce(settingsRef.current.realism, v4Physics),
         vehicle: vehicleModelRef.current,
         trackId,
-        ...(v4Board ? { sim: "v4" as const } : {}),
       }),
-    [session, getTrackEnv, trackId, v4Board]
+    [session, getTrackEnv, trackId, v4Physics]
   );
   const refreshLeaderboard = useCallback(async () => {
     // Several refreshes can overlap (car change, a saved lap): only the latest may land
@@ -1776,7 +1765,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     if (req !== leaderboardReqRef.current) return;
     setLocalLaps(local);
     setBoardVersion((v) => v + 1);
-    setAllTimeBestLap(selectCarBestLap(all, trackId, vehicleNow, modCarNow));
+    // (compared against this session's laps: today's physics only)
+    setAllTimeBestLap(selectCarBestLap(all.filter(isLapOfCurrentPhysics), trackId, vehicleNow, modCarNow));
   }, [trackId]);
 
   /** Races the personal best of this car as the ghost, replacing whichever lap was chosen */
@@ -4299,9 +4289,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                     boardState === "on" || boardState === "unreachable"
                       ? lapHasModContent(lapSummary.recording)
                         ? boardWords(MOD_LAP)
-                        : lapSummary.recording.conditions?.sim === "v4"
-                          ? boardWords(V4_LAP)
-                          : lapSummary.recording.wallHit && lapSummary.summary.valid && !lapSummary.summary.autopilot
+                        : lapSummary.recording.wallHit && lapSummary.summary.valid && !lapSummary.summary.autopilot
                           ? boardWords(WALL_HIT_OFF_BOARDS)
                           : undefined
                       : undefined,

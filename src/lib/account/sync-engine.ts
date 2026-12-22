@@ -483,12 +483,8 @@ export function browserGhosts(): LocalGhosts {
   const store = () => import("@/lib/sim/ghost-store");
   return {
     async list() {
-      const [index, { isV4GhostKey }] = await Promise.all([(await store()).listBestLapIndex(), import("@/lib/sim/lap-types")]);
-      // A V4 lap's best (its board class ends in "-v4", lap-types.ts `LapConditions.sim`) stays on this device: a build
-      // that doesn't know the mark would take it for a lap of its own physics, and could post it to a board
-      return Object.entries(index)
-        .filter(([key]) => !isV4GhostKey(key))
-        .map(([key, s]) => ({ key, trackId: s.trackId, vehicle: s.vehicle, lapTimeMs: s.lapTimeMs, recordedAt: s.recordedAt }));
+      const index = await (await store()).listBestLapIndex();
+      return Object.entries(index).map(([key, s]) => ({ key, trackId: s.trackId, vehicle: s.vehicle, lapTimeMs: s.lapTimeMs, recordedAt: s.recordedAt }));
     },
     async text(key) {
       const lap = await (await store()).loadBestLapByKey(key);

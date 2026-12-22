@@ -27,12 +27,12 @@ export function v4FieldRequested(search?: string | null): boolean {
 }
 
 /**
- * What marks a lap driven on a page that asked for V4 (`v4`: `v4PhysicsRequested`): `sim: "v4"`, whichever car drew it
- * (V4's, or the TS car while V4 is not up yet or hands back), so no lap of such a page ever goes to a board, the weekly
- * challenge or the account as one of the game's own physics (`lapGoesOnBoards`, cloudflare/api/lap-check.ts)
+ * What marks a lap V4 drove (`v4Drove`): `sim: "v4"` and the revision of the build that drove it. A board, the weekly
+ * challenge and the account's board upload take no other lap of today's physics (`lapGoesOnBoards`,
+ * cloudflare/api/lap-check.ts)
  */
-export function v4LapMark(v4: boolean): { sim: "v4" } | Record<string, never> {
-  return v4 ? { sim: "v4" } : {};
+export function v4LapMark(v4Drove: boolean): { sim: "v4"; simRev: number } | Record<string, never> {
+  return v4Drove ? { sim: "v4", simRev: v4PhysicsRevision() } : {};
 }
 
 /**

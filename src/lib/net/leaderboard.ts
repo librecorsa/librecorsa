@@ -12,7 +12,7 @@ import { listBestLaps } from "@/lib/sim/ghost-store";
 import { lapPlausibilityProblem } from "@/lib/sim/lap-plausibility";
 import { isPointToPointTrack } from "@/lib/track-kinds";
 import { validateLapRecording } from "@/lib/sim/lap-recorder";
-import { isCurrentLapPhysics, lapBoardClass, lapGoesOnBoards, lapHasModContent, lapModCar, lapPhysicsVersion, type LapConditions, type LapRecording, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { isCurrentLapPhysics, lapBoardClass, lapGoesOnBoards, lapHasModContent, lapModCar, lapOffPhysics, isLapOfCurrentPhysics, lapPhysicsVersion, type LapConditions, type LapRecording, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import { WALL_HIT_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { getOrCreateDriverKey, loadDriverKey, type ImportedDriverIdentity } from "./driver-key";
 import { getOnlineConfig, markOnlineAnswered, markOnlineUnreachable, onlineUrl, readOnlineConfig } from "./online-config";
@@ -77,11 +77,9 @@ export const BOARD_UNREACHABLE_GAVE_UP = "Couldn't reach the online board";
 export const OLDER_PHYSICS_LAP = "This lap is from an older version of the physics or the circuit, and that board is read only";
 /** A lap with a mod package's car or circuit in it */
 export const MOD_LAP = "Laps with mod cars or mod circuits stay off the online boards";
-/** A lap driven on the V4 physics (`LapConditions.sim`): no board takes it until its physics version is decided */
-export const V4_LAP = "Laps driven on the V4 physics stay off the online boards for now";
 /** Why `lapGoesOnBoards` turned a lap down */
-export const offBoardsReason = (lap: Pick<LapRecording, "wallHit" | "conditions">): string =>
-  lap.wallHit ? WALL_HIT_OFF_BOARDS : lap.conditions?.sim === "v4" ? V4_LAP : MOD_LAP;
+export const offBoardsReason = (lap: Pick<LapRecording, "trackId" | "vehicle" | "wallHit" | "conditions">): string =>
+  lap.wallHit ? WALL_HIT_OFF_BOARDS : lapOffPhysics(lap) ? OLDER_PHYSICS_LAP : MOD_LAP;
 /** Any refusal of a lap the game has no words for (a check its own should have caught, an answer with no reason) */
 export const LAP_REFUSED = "The online board refused this lap";
 
@@ -366,12 +364,13 @@ export function lapToEntry(rec: LapRecording, source: "local" | "remote", id?: s
 
 /**
  * Local personal bests for this circuit (all cars, or one car: `vehicle`'s own, or the mod car `modCar` on it, never
- * another car's lap), every class, fastest first
+ * another car's lap), every class, fastest first. The physics driven now only: an older version's laps are kept, but
+ * never listed beside these
  */
 export async function localLeaderboard(trackId: string, vehicle?: VehicleModelId, modCar: string | null = null): Promise<LeaderboardEntry[]> {
   const laps = await listBestLaps();
   return laps
-    .filter((lap) => lap.trackId === trackId && (vehicle === undefined || (lap.vehicle === vehicle && lapModCar(lap) === modCar)))
+    .filter((lap) => lap.trackId === trackId && isLapOfCurrentPhysics(lap) && (vehicle === undefined || (lap.vehicle === vehicle && lapModCar(lap) === modCar)))
     .map((lap) => lapToEntry(lap, "local"))
     .sort((a, b) => a.lapTimeMs - b.lapTimeMs);
 }

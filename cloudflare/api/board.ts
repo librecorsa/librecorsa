@@ -42,7 +42,7 @@ import { SIM_REALISM_LEVELS, type SimRealism } from "../../src/lib/sim/sim-reali
 import { isVehicleModelId, VEHICLE_MODEL_IDS, type VehicleModelId } from "../../src/types/f1";
 import { nameProblem } from "../../src/lib/net/name-filter";
 import { isPermanentChallengeId } from "../../src/lib/net/weekly-challenge";
-import { checkLap, TRACK_ID_RE, type CheckedLap } from "./lap-check";
+import { checkLap, OLDER_PHYSICS, TRACK_ID_RE, type CheckedLap } from "./lap-check";
 import { invalidateAutoWeeklyAwards, invalidateAutoWeeklyAwardsForDriver, moveDriverAwards } from "./awards";
 import { accountOfKey, KEY_USE_REFRESH_MS, keyProvesName, type KeyAccount, type NameOwner } from "./name-proof";
 import { forgetSharedRows } from "./shared-answers";
@@ -128,6 +128,9 @@ export const damageColumn = (c: { damage?: boolean }): 0 | 1 | null => (c.damage
 
 /** A database without migration 0022 (a rolling deploy): no `damage` column yet */
 const missingDamageColumn = (err: unknown): boolean => /no such column: damage|has no column named damage/i.test(String(err));
+
+/** A database without migration 0028: no `sim_rev` column yet */
+const missingSimRevColumn = (err: unknown): boolean => /no such column: sim_rev|has no column named sim_rev/i.test(String(err));
 
 /**
  * The claim key of a driver name: outer spaces off, runs of whitespace as one space, lower case. The same rule as the
@@ -324,13 +327,13 @@ async function storeLap(deps: BoardDeps, rec: CheckedLap, event: string, nameKey
    * (one sent at the same moment may have gone in since the look above). The ids of the lap it replaced, and whether it
    * went in
    */
-  const runInsert = async (withSetup: boolean, withDamage: boolean): Promise<{ replaced: string[]; stored: boolean }> => {
-    const values = [...baseValues, ...(withSetup ? [rec.setup ? 1 : 0] : []), ...(withDamage ? [damageColumn(c)] : [])];
+  const runInsert = async (withSetup: boolean, withDamage: boolean, withSimRev: boolean): Promise<{ replaced: string[]; stored: boolean }> => {
+    const values = [...baseValues, ...(withSetup ? [rec.setup ? 1 : 0] : []), ...(withDamage ? [damageColumn(c)] : []), ...(withSimRev ? [c.simRev ?? null] : [])];
     const [gone, added] = await deps.db.batch([
       deps.db.prepare(`DELETE FROM laps WHERE ${LAP_CLASS_WHERE} AND lap_time_ms > ? RETURNING id`).bind(...cls, rec.lapTimeMs),
       deps.db
         .prepare(
-          `INSERT INTO laps (${columns}${withSetup ? ", has_setup" : ""}${withDamage ? ", damage" : ""}) SELECT ${values.map(() => "?").join(", ")} ` +
+          `INSERT INTO laps (${columns}${withSetup ? ", has_setup" : ""}${withDamage ? ", damage" : ""}${withSimRev ? ", sim_rev" : ""}) SELECT ${values.map(() => "?").join(", ")} ` +
             `WHERE NOT EXISTS (SELECT 1 FROM laps WHERE ${LAP_CLASS_WHERE}) RETURNING id`,
         )
         .bind(...values, ...cls),
@@ -338,15 +341,18 @@ async function storeLap(deps: BoardDeps, rec: CheckedLap, event: string, nameKey
     return { replaced: (gone.results as { id: string }[]).map((r) => r.id), stored: added.results.length > 0 };
   };
   let written: { replaced: string[]; stored: boolean };
-  // Rolling-deploy compatibility: a schema without `has_setup` (pre-0009) or `damage` (pre-0022) takes the lap without them
+  // Rolling-deploy compatibility: a schema without `has_setup` (pre-0009), `damage` (pre-0022) or `sim_rev` (pre-0028)
+  // takes the lap without them
   let withSetup = true;
   let withDamage = true;
+  let withSimRev = true;
   for (;;) {
     try {
-      written = await runInsert(withSetup, withDamage);
+      written = await runInsert(withSetup, withDamage, withSimRev);
       break;
     } catch (err) {
-      if (withDamage && missingDamageColumn(err)) withDamage = false;
+      if (withSimRev && missingSimRevColumn(err)) withSimRev = false;
+      else if (withDamage && missingDamageColumn(err)) withDamage = false;
       else if (withSetup && String(err).includes("has_setup")) withSetup = false;
       else throw err;
     }
@@ -433,7 +439,7 @@ const NAME_TAKEN = "This name is taken. Sign in to the account that holds it, im
  * A lap driven on an older physics version, or before its circuit's boards started again (a tab left open from before
  * the update): its board is read only now
  */
-export const OLDER_PHYSICS = "This lap is from an older version of the physics or the circuit. Reload the game to drive on the new one";
+export { OLDER_PHYSICS };
 
 /**
  * What a refused upload said about itself, as sent (unchecked, capped): enough to match a player's report to it by
