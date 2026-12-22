@@ -3356,6 +3356,12 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     ext_anim_meshes = ext_anim_plan['animatedMeshes']
     ext_preserved_nodes = ac_ext_config.preserved_node_names(ext_fx)
     ext_preserved_mats = ac_ext_config.preserved_material_names(ext_fx)
+    # A screen the game draws on keeps its own material and UVs: on the palette its flat colour is one texel, and the
+    # page drawn over it shows as one colour
+    for d in (ext_fx or {}).get('displays', ()):
+        drawn = set(d.get('nodes', ()))
+        ext_preserved_mats |= {materials[n['mesh']['mat']]['name'] for n in nodes
+                               if n['name'] in drawn and n['mesh'] is not None}
     ext_pivot_nodes = set()
     if ext_fx:
         for a in ext_fx.get('animations', ()):
