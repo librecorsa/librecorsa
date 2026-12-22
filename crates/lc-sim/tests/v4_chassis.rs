@@ -255,3 +255,84 @@ fn a_bump_rubber_never_pulls_the_wheel_up() {
         }
     }
 }
+
+// ---- a car off its wheels
+
+/// Turns the standing car about its length by `degrees`, `up` metres over the road. Its hubs stay where the engine keeps
+/// a turned car's: under their hardpoints by their travel times how upright it is, at least 0.3 of it.
+fn tip(c: &mut VehiclePhysics, degrees: f64, up: f64) {
+    let (s, k) = det64::sin_cos(0.5 * degrees.to_radians());
+    c.quaternion.set(0.0, 0.0, s, k);
+    c.position.y += up;
+    c.update_basis();
+    for w in &mut c.wheels {
+        let r = w.hardpoint.rotated(c.quaternion);
+        let from_hub = w.hub_y - w.hardpoint_world.y;
+        w.hardpoint_world.set(c.position.x + r.x, c.position.y + r.y, c.position.z + r.z);
+        w.hub_y = w.hardpoint_world.y + from_hub * c.ey.y.max(0.3);
+    }
+}
+
+/// The car's energy by its motion and height (J/kg).
+fn energy(c: &VehiclePhysics) -> f64 {
+    let (v, w) = (c.velocity, c.angular_velocity);
+    let hubs = c.total_mass_kg - c.sprung_mass_kg;
+    let i = c.inertia_body;
+    let spin = i.x * w.dot(c.ex) * w.dot(c.ex) + i.y * w.dot(c.ey) * w.dot(c.ey) + i.z * w.dot(c.ez) * w.dot(c.ez);
+    let rising: f64 = c.wheels.iter().map(|h| 0.25 * hubs * (0.5 * h.hub_vy * h.hub_vy + 9.80665 * h.hub_y)).sum();
+    (0.5 * c.total_mass_kg * (v.x * v.x + v.z * v.z) + c.sprung_mass_kg * (0.5 * v.y * v.y + 9.80665 * c.position.y) + 0.5 * spin + rising)
+        / c.total_mass_kg
+}
+
+/// Dropped from a metre up at any angle a car comes to rest on whatever is under it, never with more energy than it
+/// began with. Upside down it lies on its roof, its centre of mass as far up as the roof is over it.
+#[test]
+fn a_car_dropped_at_any_angle_comes_to_rest_on_the_road() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (name, cfg) in CARS {
+        for degrees in [0.0, 45.0, 85.0, 95.0, 135.0, 180.0] {
+            let mut c = car(cfg(), 0.0, &flat);
+            tip(&mut c, degrees, 1.0);
+            let start = energy(&c);
+            let mut most = start;
+            for _ in 0..3000 {
+                c.step(DT, &VehicleInputs::default(), &env);
+                assert!(c.state_is_sane(), "{name} at {degrees}°: blew up");
+                most = most.max(energy(&c));
+            }
+            println!("{name} at {degrees}°: {:+.2} J/kg at most, up {:.2}, centre {:.2} m up, {:.3} m/s, {:.3} rad/s", most - start, c.ey.y, c.position.y, c.velocity.length(), c.angular_velocity.length());
+            // What the springs held is in no figure here: under 1 J/kg, 10 cm of fall
+            assert!(most - start < 1.0, "{name} at {degrees}°: {:.1} J/kg out of nothing", most - start);
+            assert!(c.velocity.length() < 0.1 && c.angular_velocity.length() < 0.1, "{name} at {degrees}°: still moving");
+            let least_m = if degrees < 180.0 { 0.2 } else { 0.5 };
+            assert!(c.position.y > least_m, "{name} at {degrees}°: its centre is {:.2} m up", c.position.y);
+            assert!(degrees < 180.0 || c.ey.y < -0.9, "{name}: got up off its roof, {:.2} up", c.ey.y);
+        }
+    }
+}
+
+/// Bodywork on asphalt (Rose and Beauchamp, SAE 2009-01-0093).
+const BODY_FRICTION: f64 = 0.5;
+
+/// A car sliding on its roof slows as measured ones do, by the friction of bodywork on asphalt.
+#[test]
+fn a_car_on_its_roof_slides_as_bodywork_does() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (name, cfg) in CARS {
+        let mut c = car(cfg(), 0.0, &flat);
+        tip(&mut c, 180.0, 0.6);
+        // Down on its roof first
+        for _ in 0..1000 {
+            c.step(DT, &VehicleInputs::default(), &env);
+        }
+        c.velocity.z = 15.0;
+        for _ in 0..500 {
+            c.step(DT, &VehicleInputs::default(), &env);
+        }
+        let slowed_g = (15.0 - c.velocity.z) / 9.80665;
+        println!("{name}: {slowed_g:.3} g on its roof");
+        assert!((slowed_g - BODY_FRICTION).abs() < 0.05, "{name}: slows at {slowed_g:.2} g, {BODY_FRICTION} due");
+    }
+}

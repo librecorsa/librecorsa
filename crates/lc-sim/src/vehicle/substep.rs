@@ -34,6 +34,7 @@ use crate::suspension_kinematics::solve_axle_kinematics_3d;
 use crate::tyre_aux::tyre_centrifugal_growth_m;
 use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
+use super::body_ground::WHEEL_LEAN_UP;
 use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
 use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign};
 use crate::v4::suspension_v4::{
@@ -302,7 +303,12 @@ impl VehiclePhysics {
         }
         for i in 0..4 {
             if query_ground {
-                let grounded = if self.model == PhysicsModel::V4 { self.v4_envelope(i, ground) } else { self.query_contact_patch(i, ground) };
+                let mut grounded = if self.model == PhysicsModel::V4 { self.v4_envelope(i, ground) } else { self.query_contact_patch(i, ground) };
+                if v4_hubs && grounded {
+                    // A car on its side or its roof is off its treads
+                    let g = &self.wheels[i].ground;
+                    grounded = self.ey.x * g.nx + self.ey.y * g.ny + self.ey.z * g.nz >= WHEEL_LEAN_UP;
+                }
                 let w = &mut self.wheels[i];
                 w.grounded = grounded;
                 if grounded {
@@ -1296,6 +1302,9 @@ impl VehiclePhysics {
         }
 
         if !self.pinned_for_settle {
+            if v4_hubs {
+                self.v4_body_on_road(ground);
+            }
             self.apply_wall_contacts(walls);
         }
     }
