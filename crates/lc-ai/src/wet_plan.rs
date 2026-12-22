@@ -10,11 +10,12 @@
 //! what a wet tyre does is read as the car drives, not planned: its heat, pressure and wear as on a dry road, and its
 //! tread rubber's grip at its temperature on the water it is on ([`rubber_grip`]).
 //!
-//! On a dry road a car on slicks has no wet plan: its driver runs the plan it was given, bit for bit.
+//! On a dry road a car on one of its own dry tyres, a slick or a road tyre with a tread, has no wet plan: its driver
+//! runs the plan it was given, bit for bit.
 
 use std::sync::Arc;
 
-use lc_sim::config::{PhysicsTyreCompound, WetTyreTraits};
+use lc_sim::config::{CompoundSlot, PhysicsTyreCompound, WetTyreTraits};
 use lc_sim::tyre_aux::tyre_centrifugal_growth_m;
 use lc_sim::v4::wet_v4::{WetV4Input, film_grip, wet_v4};
 use lc_sim::vehicle::{STRIP_CAMBER_SHIFT, TyreAxis, TyreRuntime, VehiclePhysics, compute_band_load_shares, create_tyre_runtime, tyre_peak_mu};
@@ -260,12 +261,15 @@ impl WetKey {
 
 impl WaterWatch {
     /// Its car's water as it stands now, `dt` after it last looked: what it should plan on; `None` its given plan (a dry
-    /// road on slicks).
+    /// road on one of its car's dry tyres).
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub(crate) fn look(&mut self, v: &VehiclePhysics, dt: f64) -> Option<WetKey> {
         let mean = 0.25 * (0..4).map(|i| v.wheel_water_depth_mm(i)).sum::<f64>();
         let now = if mean > 0.0 { mean } else { 0.0 };
-        let rain_tyre = v.tyre(0).data.wet_traits.as_ref().and_then(|t| t.tread_depth_mm).unwrap_or(0.0) > 0.0;
+        // A tread alone is no rain tyre: a car raced on road tyres has one on its dry tyres, and its limits were measured
+        // on them
+        let own_dry = [CompoundSlot::Supersoft, CompoundSlot::Soft, CompoundSlot::Medium, CompoundSlot::Hard].iter().any(|&s| v.config.compound_for_slot(s) == v.compound);
+        let rain_tyre = !own_dry && v.tyre(0).data.wet_traits.as_ref().and_then(|t| t.tread_depth_mm).unwrap_or(0.0) > 0.0;
         if now == 0.0 && self.felt_mm.is_none() && !rain_tyre {
             return None;
         }
