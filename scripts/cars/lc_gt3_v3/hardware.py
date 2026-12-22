@@ -7,21 +7,24 @@ import numpy as np
 
 import exterior_print as X
 import form as F
-from form import FRONTV, REARV, SIDEV, TOPV, land
-from panels import BASE, TAIL_SINK, sill_z
-from parts import bolt, drawn, fin, ring_flat
+from form import FRONTV, REARV, RIM, SIDEV, TOPV, land
+from panels import BASE, BLACK, CARBON, DOOR, TAIL_SINK, sill_z
+from parts import bolt, drawn, fin, recess, ring_flat
 from skin import Part, cap, grid, panel, plate, tube
-from smooth import path, unit
+from smooth import loop_distance, path, step, unit
+from placed import lid, spot, spun, stood
 from turned import disc_cap, revolve
 
 SHEET = X.SHEET
 FUEL, FUEL_R = (0.790, 1.300), 0.0660          # the fuel coupling on the haunch, behind the fuel's limit at y 1.10, and its hole
+HANDLE, HANDLE_SIZE = (0.505, 0.750), (0.126, 0.042)      # the doors' outside handles: the middle (y, z) of the hollow, and its size
 MARK = 0.085                                   # how large the marshals' marks are
 KILL, PULL = (0.722, -0.490), (0.722, -0.605)  # the main switch and the extinguisher's handle, on the left wing beside the cowl
 
 
 def holes(L):
-    return {"quarter": ([land(BASE, TOPV, ring_flat(FUEL, FUEL_R, 52))], [(0.0, 0.0024, 0.010)])}
+    return {"door": ([land(DOOR, SIDEV, handle_loop())], [(0.0, 0.0026, 0.008)]),
+            "quarter": ([land(BASE, TOPV, ring_flat(FUEL, FUEL_R, 52))], [(0.0, 0.0024, 0.010)])}
 
 
 def build(P, L):
@@ -31,11 +34,13 @@ def build(P, L):
     turns(q)
     arch_screws(q)
     number_lamp(q)
+    handle(q)
     marker(q, [-0.800, 0.618], "lc_side_marker")
     jet(q)
     p.merge(q.both())
     for s in (1, -1):
         fuel(p, s)
+        X.laid(p, "open", BASE, RIM, land(BASE, SIDEV, np.array([[HANDLE[0], HANDLE[1] - 0.046]]))[0] * [s, 1, 1], 0.046, (0, 0, 1))
     front_eye(p)
     rear_eye(p)
     air_socket(p)
@@ -45,38 +50,6 @@ def build(P, L):
     q = Part("markers")                         # with the rear lamp, whose light they share
     marker(q, [1.862, 0.598], "lc_taillight_ring")
     P["tail_light"].merge(q.both())
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Standing things on the skin
-# ---------------------------------------------------------------------------------------------------------------------
-def spot(fam, at, up=(0.0, 1.0, 0.0), form=BASE):
-    """A place on the skin: the point, and axes there as columns, out of the skin, along `up`, and across"""
-    c = land(form, fam, np.array([at], float))[0]
-    n = form.normal(c[None])[0]
-    u = unit(np.asarray(up, float) - n * (np.asarray(up, float) @ n))
-    return c, np.stack([n, u, np.cross(n, u)], 1)
-
-
-def stood(p, at, make):
-    """What `make(q)` turns about the x axis, stood on a place from spot()"""
-    c, M = at
-    q = Part("tmp")
-    make(q)
-    return p.merge(q.moved(M, c))
-
-
-def spun(q, prof, segs, colour, crisp=30.0):
-    """A turned piece in one of the sheet's plain colours, or in a material of its own"""
-    if colour in X.PLAIN:
-        return X.dyed(q, colour, lambda t: revolve(t, prof, segs, SHEET, crisp=crisp))
-    return revolve(q, prof, segs, colour, crisp=crisp)
-
-
-def lid(q, x, r, segs, colour):
-    if colour in X.PLAIN:
-        return X.dyed(q, colour, lambda t: disc_cap(t, x, r, segs, SHEET))
-    return disc_cap(q, x, r, segs, colour)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -264,6 +237,30 @@ def number_lamp(p):
     grid(p, np.stack([rows[-1], inner - n * 0.0004]), "lc_headlight_ring", N=np.broadcast_to(unit(np.array([0.25, 0, -1.0])), (2, 9, 3)))
     for k, s in ((0, -1), (-1, 1)):
         X.dyed(p, "black", lambda q, k=k, s=s: cap(q, np.concatenate([G[:, k], [inner[k] - n[k] * 0.0004]]), SHEET, (0, s, 0)))
+
+
+def handle_loop(d=0.0):
+    """The hollow's outline in the door's side view, drawn in by d"""
+    (y, z), (w, h) = HANDLE, HANDLE_SIZE
+    return drawn([(y + a * (w / 2 - d), z + b * (h / 2 - d), "c") for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], 0.0150 - 0.8 * d)
+
+
+def handle(p):
+    """The door's handle: a flush flap in a dished hollow. The fingers go in behind it, at the end where the door opens, and pull"""
+    loop = handle_loop()
+    recess(p, SIDEV, land(DOOR, SIDEV, loop), lambda q: 0.0035 + 0.0150 * step(loop_distance(q, [loop]), -0.001, 0.0130), BLACK, start=0.0020, inset=0.0003, h=0.010, form=DOOR)
+    (y, z), (w, h) = HANDLE, HANDLE_SIZE
+    y0, y1, b = y - w / 2 + 0.0030, y + 0.0260, h / 2 - 0.0030
+    out = drawn([(y0, z - b, "c"), (y1, z - b, "c"), (y1 - 0.0045, z), (y1, z + b, "c"), (y0, z + b, "c")], lambda c: 0.0110 if c[0] < y else 0.0050)
+
+    def flap(q):
+        S = land(DOOR, SIDEV, q)
+        return S + DOOR.normal(S) * (-0.0022 + 0.0016 * step(q[:, 0], y1 - 0.030, y1))[:, None]          # its free end stands a little proud
+    plate(p, out, flap, 0.0044, CARBON, r=0.0014, h=0.030, edge_h=0.014, corner=0, round_n=2)
+    # the pin it turns on
+    c, M = spot(SIDEV, (y0 + 0.010, z), up=(0, 0, 1), form=DOOR)
+    for s in (1, -1):
+        bolt(p, c + M[:, 1] * s * 0.0105 - M[:, 0] * 0.0004, M[:, 0], r=0.0032, high=0.0016, material="steel_dark", washer=0, segs=8)
 
 
 def marker(p, at, material):

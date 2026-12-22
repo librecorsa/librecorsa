@@ -24,11 +24,11 @@ SIZE, CELL, PATCH = 1024, 256, 64
 # name: (texels across, millimetres a texel)
 STRIPS = {"dots": (64, 0.25), "heat": (64, 1.0), "foil": (64, 0.5), "flutes": (64, 0.5)}
 # name: colour, roughness, metal
-PLAIN = {"white": ((0.70, 0.70, 0.69), 0.45, 0), "red": ((0.52, 0.010, 0.008), 0.42, 0), "blue": ((0.010, 0.075, 0.42), 0.42, 0), "amber": ((0.62, 0.20, 0.010), 0.25, 0),
+PLAIN = {"white": ((0.70, 0.70, 0.69), 0.45, 0), "red": ((0.36, 0.0030, 0.0026), 0.42, 0), "blue": ((0.0030, 0.028, 0.27), 0.42, 0), "amber": ((0.62, 0.20, 0.010), 0.25, 0),
          "yellow": ((0.68, 0.40, 0.012), 0.42, 0), "black": ((0.014, 0.014, 0.015), 0.48, 0), "gloss": ((0.0045, 0.0045, 0.005), 0.05, 0), "edge": ((0.006, 0.0165, 0.0145), 0.10, 0),
          "alloy": ((0.56, 0.56, 0.57), 0.33, 1), "steel": ((0.36, 0.36, 0.37), 0.38, 1), "dark": ((0.050, 0.051, 0.055), 0.42, 1), "gold": ((0.62, 0.42, 0.14), 0.35, 1),
          "rubber": ((0.011, 0.011, 0.011), 0.88, 0), "grey": ((0.12, 0.12, 0.125), 0.50, 0), "soot": ((0.012, 0.011, 0.010), 0.95, 0), "lens": ((0.24, 0.006, 0.005), 0.12, 0)}
-MARKS = ["fire", "battery", "tow", "flap", "air", "turn"]
+MARKS = ["fire", "battery", "tow", "flap", "air", "turn", "open"]
 _foot, _y = {}, 0
 for _name, (_h, _mm) in STRIPS.items():
     _foot[_name] = _y
@@ -138,17 +138,20 @@ def marks(s, clear):
     for k, name in enumerate(MARKS):
         c, o = np.array([(k % 4 + 0.5) * CELL, CELLS_Y + (k // 4 + 0.5) * CELL]), np.full(2, CELL / 2)
         cut = Sheet((CELL, CELL), 1.0, colour=(0, 0, 0))        # the mark's outline, white on black
+        deep = dict(rough=0.55, metal=0.6)                      # (part metal, so that the sky's reflection takes the colour on instead of washing it out)
         if name == "fire":                                      # the extinguisher: a red E in a white circle with a red edge
-            s.box(c, (CELL, CELL), red, **print_)
-            s.ring(c, 0, 0.86 * r, white)
-            s.text("E", 1.10 * r, c, red, stroke=0.20)
+            s.box(c, (CELL, CELL), red, **deep)
+            s.ring(c, 0, 0.80 * r, white, **print_)
+            s.text("E", 1.04 * r, c, red, stroke=0.27, **deep)
             cut.ring(o, 0, r, one)
         elif name == "battery":                                 # the main switch: a red spark in a blue triangle with a white edge
             tri = lambda at, q: [at + q * r * np.array(p) + [0, -0.24 * r] for p in ((-1.0, -0.62), (1.0, -0.62), (0.0, 1.11))]
             s.box(c, (CELL, CELL), white, **print_)
-            s.area(tri(c, 0.86), blue)
-            for a in (((-0.02, 0.56), (-0.22, -0.16), (0.10, -0.06)), ((0.02, -0.72), (0.22, 0.00), (-0.10, -0.10))):
-                s.area([c + r * np.array(p) for p in a], red)
+            s.area(tri(c, 0.90), blue, **deep)
+            for colour, e in ((white, 1.0), (red, 0.0)):
+                for a in (((-0.02, 0.56), (-0.22, -0.16), (0.10, -0.06)), ((0.02, -0.72), (0.22, 0.00), (-0.10, -0.10))):
+                    m = np.mean(a, 0)
+                    s.area([c + r * (np.array(q) + e * (np.array(q) - m) * [0.36, 0.15]) for q in a], colour, **(deep if colour is red else print_))
             cut.area(tri(o, 1.0), one)
         elif name == "tow":                                     # an arrow that points down, red with a white edge
             s.box(c, (CELL, CELL), white, **print_)
@@ -170,6 +173,10 @@ def marks(s, clear):
             for q, v in ((0.24, 0.55), (0.16, 0.04)):
                 s.line([c - [0.50 * r, 0], c + [0.50 * r, 0]], q * r, alloy * v, rough=0.6, high=-5.0 * (1 - v))
             cut.box(o, (CELL, CELL), one)
+        elif name == "open":                                    # over the word, a triangle that points at the door's handle
+            s.box(c, (CELL, CELL), red, **print_)
+            cut.area([o + r * np.array(p) for p in ((-0.34, 0.16), (0.34, 0.16), (0.0, 0.72))], one)
+            cut.text("OPEN", 0.46 * r, o - [0, 0.30 * r], one, stroke=0.20)
         else:                                                   # just its letters
             s.box(c, (CELL, CELL), white, **print_)
             cut.text(name.upper(), 0.80 * r, o, one)
