@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
 import { GRAPHICS_QUALITIES, presetName, renderQuality, straightToScreen } from "../../src/lib/render/graphics-preset";
-import { ladderFor, pixelRatioCap, presetPlan, spatialUpscaleFor, weakGpuStartLevel } from "../../src/lib/render/adaptive-quality";
+import { ladderFor, pixelRatioCap, planAt, presetPlan, spatialUpscaleFor, weakGpuStartLevel } from "../../src/lib/render/adaptive-quality";
+import { drawnGraphics } from "../../src/lib/render/drawn-graphics";
 import { headlightSpotCountFor } from "../../src/lib/render/car-headlights";
 import { MAX_BEAMS } from "../../src/lib/render/opponent-beams";
 import { WET_BEAMS_BY_QUALITY, WET_LAMPS_BY_QUALITY } from "../../src/lib/render/wet-road-lamps";
@@ -68,6 +69,32 @@ check("the other cars' beams and the wet road's lamps as Low's", MAX_BEAMS.veryl
 check("rain streaks and drops on the glass as Low's", RAIN_STREAK_BUDGET.verylow === RAIN_STREAK_BUDGET.low && rainStreakCountFor(1, "verylow") === rainStreakCountFor(1, "low") && WINDSCREEN_DROP_BUDGET.verylow === WINDSCREEN_DROP_BUDGET.low);
 check("max visible cars as Low's", autoMaxVisibleCars("verylow", false) === autoMaxVisibleCars("low", false) && autoMaxVisibleCars("verylow", true) === autoMaxVisibleCars("low", true));
 check("no outside mirrors in chase", !chaseOutsideMirrors("verylow"));
+
+// ---- one object says what is drawn (drawn-graphics.ts)
+const features = (q: (typeof GRAPHICS_QUALITIES)[number], touch = false, level = 0) =>
+  drawnGraphics(q, level ? planAt(q, 1, level, { touch }) : presetPlan(q, 1, { touch }), { touch, straight: straightToScreen(q) });
+for (const touch of [false, true]) {
+  const { straight: veryStraight, ...very } = features("verylow", touch);
+  const { straight: lowStraight, ...low } = features("low", touch);
+  check(`Very Low draws Low's, feature by feature (${touch ? "touch" : "desktop"})`, same(very, low) && veryStraight && !lowStraight);
+}
+const table = GRAPHICS_QUALITIES.map((q) => {
+  const f = features(q);
+  return `${q}: ${f.lightLevel} ${f.crowdTier} ${f.reflectionLevel} ${f.coveredPlaces} ${f.trackState} ${f.chaseMirrors} ${f.shadowTwins}`;
+});
+check(
+  "each preset's features are what its name drew",
+  same(table, [
+    "verylow: low off off off off false false",
+    "low: low off off off off false false",
+    "medium: medium medium medium on high false true",
+    "high: high high high on high true true",
+    "ultra: ultra ultra high on ultra true true",
+  ]),
+  table.join(" | ")
+);
+const floor = features("high", false, 99);
+check("what automatic quality lowers is gone from the object too", floor.reflectionLevel === "off" && floor.crowdTier === "off" && floor.shadows === "half");
 
 // ---- reading, saving, sync
 const parsed = (quality: unknown) => parsePlayerSettings({ ...structuredClone(DEFAULT_PLAYER_SETTINGS), graphics: { ...DEFAULT_PLAYER_SETTINGS.graphics, quality } }).graphics.quality;
