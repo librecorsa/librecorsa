@@ -539,6 +539,9 @@ function restAtNight(clouds: CloudsEffect, sunless: () => boolean): void {
   };
 }
 
+/** How much brighter the sky behind a closed cloud deck is than a clear one (applyLook) */
+const DECK_SKY_GAIN = 0.8;
+
 /** One camera's clouds and haze: the main view's, or another screen's (createView) */
 interface SkyView {
   readonly clouds: CloudsEffect;
@@ -899,9 +902,13 @@ export class PhysicalSky {
     }
     const sky = this.mesh.material.uniforms;
     const bake = this.bakeMesh.material.uniforms;
-    sky.skyRadianceScale.value = look.skyRadianceScale;
+    // Under a closed deck the sky behind it is pale grey and nearly as bright as the clouds. It shows through their thin
+    // parts and round every tree and pole (the clouds are laid on after the edges are smoothed): deep blue, it drew a
+    // blue outline round everything that stood against an overcast
+    const deck = volumetric ? THREE.MathUtils.smoothstep(cloud, 0.62, 0.95) * (1 - rain) : 0; // (rain's deck has its own grey)
+    sky.skyRadianceScale.value = look.skyRadianceScale * (1 + DECK_SKY_GAIN * deck);
     bake.overcast.value = look.bakeOvercast;
-    sky.overcast.value = look.skyOvercast;
+    sky.overcast.value = Math.max(look.skyOvercast, 0.92 * deck);
     for (const u of [sky, bake]) {
       u.rainDeck.value = look.rainDeck;
       u.rainDeckScale.value = look.rainDeckScale;

@@ -1329,6 +1329,8 @@ export function createGoldenHourEnvironment(
     applyExposure();
 
     skyLookFor(current, skyLook);
+    // The classic sky's overcast was mauve cloud with navy holes: a closed deck is grey, and pale where it is thin
+    if (webglLight) skyLook.rainVeil = Math.max(skyLook.rainVeil, 0.9 * THREE.MathUtils.smoothstep(cloud, 0.62, 0.95) * (1 - nightShare));
     applySkyLook(sky, skySunDir, skyLook);
     physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs });
     const dElev = Math.abs(e - baked.elevationDeg);
