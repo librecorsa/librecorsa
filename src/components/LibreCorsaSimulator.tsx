@@ -153,6 +153,7 @@ import { dualSenseHid } from "@/lib/input/webhid-dualsense";
 import { dualShock4Hid } from "@/lib/input/webhid-dualshock4";
 import { webHidFfb, wheelFfb } from "@/lib/input/wheel-ffb";
 import { nameProblem } from "@/lib/net/name-filter";
+import { dropEarly } from "@/lib/loading/early-files";
 import { loadCarChoice, saveCarChoice } from "@/lib/settings/car-choice";
 import { clampFov, codeFromName, confirmDriverProfileName, DEFAULT_PLAYER_SETTINGS, loadOnboarded, loadPlayerSettings, loadRumble, needsDriverNamePrompt, parsePlayerSettings, pushLibraryRecent, saveOnboarded, toggleLibraryFavorite, type LibraryKind, sanitizeDriverName, savePlayerSettings, saveRumble, type BoardWidgetMode, type PlayerSettings } from "@/lib/settings/player-settings";
 import { signalBoardLap } from "@/components/hud/board-data";
@@ -509,8 +510,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const [drivePending, setDrivePending] = useState(false);
   /** An online start parked in a module variable (pendingRaceStart, pendingQualifying): renders again to read it */
   const [, setStartWaiting] = useState(0);
-  /** Opened by the home page's Drive (lib/home/drive-link.ts): the loading screen goes straight out on track */
+  /**
+   * Opened by the home page's Drive (lib/home/drive-link.ts): the loading screen goes straight out on track. On a first
+   * run it goes to the controls' setup first, over the garage, as soon as the car is in: the circuit loads behind it
+   */
   const [driveLink, setDriveLink] = useState(false);
+  const [onboarded, setOnboarded] = useState(false);
   const whenCircuitReady = useCallback(
     (run: () => void) => {
       if (!session || session.getSnapshot().assetsReady) {
@@ -528,7 +533,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
   // Nothing is waiting to go out on the circuit: the loading screen may hand over to the menus once the car is in
   const nothingWaiting =
-    !driveLink &&
+    !(driveLink && onboarded) &&
     !drivePending &&
     pendingChallenge === null &&
     pendingRaceStart === null &&
@@ -555,6 +560,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   preferMenuRef.current = preferMenu;
   useEffect(() => {
     session?.setPreferMenu(preferMenu);
+  }, [session, preferMenu]);
+  // A drive waits behind the loading screen (the home page's Drive, a challenge, a career round): the driving HUD's
+  // script comes in beside the circuit, not once the circuit is ready (there it was the last thing waited for)
+  useEffect(() => {
+    if (session && !preferMenu) void loadTelemetryHud();
   }, [session, preferMenu]);
   /**
    * The player's own settings: the only ones saved, and the ones every edit changes (`setSettings`). A drive on rules of
@@ -648,7 +658,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const holdQualityForSwapRef = useRef<(s: DriveSession, next: PlayerSettings) => boolean>(() => false);
   /** Saved settings have been read and applied (saving before that would overwrite them with defaults) */
   const [settingsHydrated, setSettingsHydrated] = useState(false);
-  const [onboarded, setOnboarded] = useState(false);
   const [wizardMode, setWizardMode] = useState<WizardMode>("first-run");
   /** Where the controls setup returns to */
   const wizardReturnRef = useRef<"title" | "pause">("title");
@@ -2716,7 +2725,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     let session: DriveSession | null = null;
     let cancelled = false;
     const start = (prepared: PreparedRenderer | null) => {
-      const preferMenuAtStart = preferMenuRef.current && !hasDriveLink();
+      const preferMenuAtStart = preferMenuRef.current && !(hasDriveLink() && loadOnboarded());
       try {
         session = new DriveSession(container, {
           prepared,
@@ -2743,6 +2752,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         setWebglRefused(true);
         return;
       }
+      // The session has asked for its models: those the page's start guessed wrong stop downloading
+      dropEarly();
       setSession(session);
     };
     // WebGL (everyone): made at once, as before. WebGPU (Ultra, `?renderer=webgpu`): the WebGPU renderer is made and

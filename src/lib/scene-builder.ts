@@ -9,7 +9,7 @@ import {
   type RacingLineMask,
 } from "@/lib/render/asphalt-sheen";
 import type { RunoffStyle, TrackSamplePoint } from "@/types/f1";
-import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { createGltfLoader, loadBytesQuietly } from "@/lib/render/gltf-loader";
 import { acquireKtx2Loader, ktx2HiresWanted, ktx2Ready, releaseKtx2Loader } from "@/lib/render/ktx2";
 import { ktx2HiresModelUrl, ktx2ModelUrl } from "@/lib/ktx2-models";
 import { modelBuildUrl } from "@/lib/model-builds";
@@ -381,11 +381,11 @@ function loadTrackGlb(
     // Early: the file now at low priority; parsed (main-thread work) once the gate opens. The loader is made then too,
     // so it takes the KTX2 loader as a load made at that point would
     const full = withBasePath(file);
-    const bytes = new THREE.FileLoader().setResponseType("arraybuffer").setPriority("low").loadAsync(full, onProgress);
+    const bytes = loadBytesQuietly(full, onProgress);
     return Promise.all([bytes, parseGate])
       .then(([data]) => {
         if (!current()) throw new SupersededLoad();
-        return createGltfLoader().parseAsync(data as ArrayBuffer, THREE.LoaderUtils.extractUrlBase(full));
+        return createGltfLoader().parseAsync(data, THREE.LoaderUtils.extractUrlBase(full));
       })
       .then((gltf) => gltf.scene);
   };

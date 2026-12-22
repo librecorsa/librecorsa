@@ -107,6 +107,12 @@ export function ktx2HiresWanted(): boolean {
   return hiresPreset;
 }
 
+/**
+ * Whether this page will most likely load KTX2 circuits, asked before there is a renderer to know (start-files.ts):
+ * all but a CPU rasteriser have the formats, and a wrong guess only costs what it downloaded meanwhile
+ */
+export const ktx2Expected = (): boolean => ktx2Mode() !== "off" && !transcoderFailed && deviceGpuClass() !== "software";
+
 /** KTX2 header fields (KTX 2.0, section 3.1) the desktop loader sorts a texture by */
 function ktx2Header(buffer: ArrayBuffer): { vkFormat: number; width: number; height: number; levels: number; etc1s: boolean } | null {
   if (buffer.byteLength < 48) return null;
