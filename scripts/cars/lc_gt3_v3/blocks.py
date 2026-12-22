@@ -10,12 +10,12 @@ from milled import cloth, set_on, slab
 from skin import Part, bar_skin, cap, frames, grid, grid_normals, panel, tube
 from smooth import polyline_resample, unit
 from turned import disc_cap, revolve
-from wheel_print import TUB, TWILL
+from wheel_print import TWILL
 
 # the cabin's materials (palette.py); a name with "interior" or "seat" in it is kept readable in a dark cabin by the game
-CARBON, TUBS, FLOCK, CAGE, NYLON, BLACK, ALLOY = "interior_carbon", "interior_tub", "interior_flock", "interior_cage", "trim_black_satin", "liner_black", "alloy_anodised"
+CARBON, FLOCK, CAGE, NYLON, BLACK, ALLOY = "interior_carbon", "interior_flock", "interior_cage", "trim_black_satin", "liner_black", "alloy_anodised"
 CLOTH, BARE, DETAIL, PRINT, SUEDE = "seat_cloth", "alloy_bare", "interior_details", "interior_print", "grip_suede"
-REPEAT = {CARBON: TWILL, TUBS: TUB, CLOTH: 0.030, FLOCK: 0.040}           # metres that one repeat of each cloth covers
+REPEAT = {CARBON: TWILL, CLOTH: 0.030, FLOCK: 0.040}           # metres that one repeat of each cloth covers
 
 
 def turn(axis, deg):

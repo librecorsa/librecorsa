@@ -10,7 +10,7 @@ import numpy as np
 import blocks as K
 import cockpit as C
 import trim_sheet as D
-from cabin_shell import FLOOR_Z, SKIN
+from cabin_shell import SILL_Z, SKIN
 from dash_form import Dash
 from form import TOPV, land
 from milled import slab
@@ -43,14 +43,20 @@ def under_roof(x, y, d=ROOF):
     return (q - BASE.normal(q) * d)[0]
 
 
+def side_tube(L):
+    """The long tube on the driver's side: its foot on the sill, its leg along the pillar, the points of its rail under the roof, and the
+    whole run of it from the sill back to the hoop"""
+    leg = front_leg(L)
+    rail = [leg[-1], under_roof(0.608, 0.30), under_roof(0.606, 0.55), under_roof(0.590, HOOP_Y - 0.02)]
+    foot = np.array([0.742, -0.470, SILL_Z])
+    knee = leg[0] + [0.012, -0.035, -0.045]
+    return foot, leg, rail, np.concatenate([K.bent([foot, [0.742, -0.440, 0.640], knee, leg[1]], 0.12, 7)[:-1], leg[1:-1], K.bent([leg[-2], *rail], 0.10, 7)[1:]])
+
+
 def build(P, L):
     p = P["cabin_cage"] = Part("interior_cage")
-    leg = front_leg(L)
+    foot, leg, rail, run = side_tube(L)
     corner = leg[-1]
-    rail = [corner, under_roof(0.608, 0.30), under_roof(0.606, 0.55), under_roof(0.590, HOOP_Y - 0.02)]
-    foot = np.array([0.742, -0.470, FLOOR_Z + 0.004])
-    knee = leg[0] + [0.012, -0.035, -0.045]
-    run = np.concatenate([K.bent([foot, [0.742, -0.440, 0.640], knee, leg[1]], 0.12, 7)[:-1], leg[1:-1], K.bent([leg[-2], *rail], 0.10, 7)[1:]])
     k = int(np.argmin(np.linalg.norm(run - corner, axis=1)))
     corner, bend = run[k], unit(run[k + 1] - run[k - 1])            # where the header meets the leg, in its bend
     x = np.linspace(-0.590, 0.590, 15)
@@ -64,9 +70,9 @@ def build(P, L):
         tube(p, run * f, TUBE, K.CAGE, segs=16)
         gaiter(p, run, dash, f)
         # the hoop's leg, and its foot on the sill
-        hoop = K.bent([[0.735, HOOP_Y, FLOOR_Z + 0.004], [0.735, HOOP_Y, 0.800], shoulder, under_roof(0.30, HOOP_Y), under_roof(0.0, HOOP_Y)], [0.16, 0.10, 0.3])
+        hoop = K.bent([[0.735, HOOP_Y, SILL_Z], [0.735, HOOP_Y, 0.800], shoulder, under_roof(0.30, HOOP_Y), under_roof(0.0, HOOP_Y)], [0.16, 0.10, 0.3])
         tube(p, hoop * f, TUBE, K.CAGE, segs=16)
-        for q in (foot, np.array([0.735, HOOP_Y, FLOOR_Z])):
+        for q in (foot, np.array([0.735, HOOP_Y, SILL_Z])):
             base_plate(p, q * f)
         # the door's cross, and the plates over the middle of it
         a0, a1 = np.array([0.742, -0.446, 0.270]), np.array([0.742, -0.440, 0.600])
@@ -92,11 +98,11 @@ def build(P, L):
         gusset(p, corner, under_roof(0.608, 0.235), under_roof(0.455, 0.103), f)
         gusset(p, under_roof(0.590, HOOP_Y - 0.004), under_roof(0.606, 0.66), under_roof(0.46, HOOP_Y), f)
         # foam on the rail and along the hoop beside the head
-        along = polyline_resample(np.array([q for q in run if 0.17 < q[1] < 0.72 and q[2] > 1.0]), spacing=0.045)
+        along = polyline_resample(np.array([q for q in run if 0.222 < q[1] < 0.72 and q[2] > 1.0]), spacing=0.045)
         padding(p, along * f, straps=(0.06, 0.36, 0.66, 0.94))
         K.weld(p, K.joint(np.array([0.60 * s, HOOP_Y, 0.715]), (s, 0, 0), TUBE, np.array([0.735 * s, HOOP_Y, 0.715]), (0, 0, 1), TUBE))
     tube(p, [(-0.735, HOOP_Y, 0.715), (0.735, HOOP_Y, 0.715)], TUBE, K.CAGE, segs=16)             # the belts' bar
-    a, b = np.array([0.600, HOOP_Y, 1.080]), np.array([-0.725, HOOP_Y, 0.200])
+    a, b = np.array([0.600, HOOP_Y, 1.080]), np.array([-0.725, HOOP_Y, 0.275])
     tube(p, [a, b], STAY, K.CAGE, segs=14)
     m = 0.5 * (a + b)
     K.weld(p, K.joint(m, b - m, STAY, b, (0, 0, 1), TUBE))
@@ -180,14 +186,15 @@ def padding(p, P, straps, r=0.0325):
 
 
 def base_plate(p, at):
-    """A foot: a plate on the box sill with four bolts, and the weld round the tube"""
-    K.box(p, at + [0, 0, 0.0015], (0.110, 0.0060, 0.120), K.CAGE, UP, r=0.012, bevel=0.0012)
-    for x in (-0.040, 0.040):
-        for y in (-0.045, 0.045):
-            K.spin(p, [(0, 0.0105), (0.0012, 0.0105), (0.0012, 0.0070)], UP, at + [x, y, 0.0045], segs=14, colour="alloy")
-            K.stud(p, at + [x, y, 0.0057], UP, 0.0078, 0.0060, "stud", 6, turned=700 * x + 300 * y)
+    """A foot: a plate on the box sill, set outwards so that its four bolts clear the tube, and the weld round the tube"""
+    out = np.sign(at[0]) * 0.024
+    K.box(p, at + [out, 0, 0.0025], (0.088, 0.0060, 0.130), K.CAGE, UP, r=0.012, bevel=0.0012)
+    for x in (-0.031, 0.031):
+        for y in (-0.050, 0.050):
+            K.spin(p, [(0, 0.0105), (0.0012, 0.0105), (0.0012, 0.0070)], UP, at + [out + x, y, 0.0055], segs=14, colour="alloy")
+            K.stud(p, at + [out + x, y, 0.0067], UP, 0.0078, 0.0060, "stud", 6, turned=700 * x + 300 * y)
     a = np.linspace(0, 2 * math.pi, 12, endpoint=False)
-    K.weld(p, at + np.stack([(TUBE + 0.001) * np.cos(a), (TUBE + 0.001) * np.sin(a), 0 * a + 0.0050], 1))
+    K.weld(p, at + np.stack([(TUBE + 0.001) * np.cos(a), (TUBE + 0.001) * np.sin(a), 0 * a + 0.0060], 1))
 
 
 def diamond(p, c, f):

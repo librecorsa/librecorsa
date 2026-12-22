@@ -1,6 +1,6 @@
 """
-The cabin's small stuff on one picture: strips that repeat along a part (webbing, hoses, looms, weld beads, seals, seams),
-flat colours and metals, and the faces of fasteners, plugs and grilles. A bolt is then a short turned stud with its face
+The cabin's small stuff on one picture: strips that repeat along a part (webbing, hoses, looms, weld beads, seals, seams, and the
+painted metal of the shell), flat colours and metals, and the faces of fasteners, plugs and grilles. A bolt is then a short turned stud with its face
 printed on it, and a new kind of trim needs no new material.
 
 Strips run right across the picture, so they repeat along their length; across they are used from edge to edge.
@@ -13,11 +13,12 @@ import lettering as A
 from prints import Sheet, ink
 from wheel_print import halve, picture
 
-SIZE = 1024
+SIZE, HIGH = 1024, 1280                         # columns and rows
 TEAL, CAGE_GREY = (0.004, 0.115, 0.130), (0.235, 0.240, 0.245)
+SHELL_GREY = (0.105, 0.107, 0.112)             # what the shell is painted: the cage's grey, a shade darker
 # name: (texels across, millimetres a texel)
 STRIPS = {"belt": (96, 0.5), "web": (64, 0.5), "red_web": (48, 0.5), "sleeve": (64, 0.6), "duct": (32, 0.5), "weld": (32, 0.25), "seal": (32, 0.5), "steel": (32, 0.4),
-          "knurl": (48, 0.14), "seam": (48, 0.5), "grit": (64, 0.5), "hide": (128, 0.8)}
+          "knurl": (48, 0.14), "seam": (48, 0.5), "grit": (64, 0.5), "hide": (128, 0.8), "caulk": (32, 0.4), "shell": (160, 2.0), "spots": (48, 0.5)}
 # name: colour, roughness, metal
 PLAIN = {"white": ((0.62, 0.62, 0.60), 0.45, 0), "red": ((0.40, 0.010, 0.008), 0.45, 0), "yellow": ((0.60, 0.33, 0.012), 0.45, 0), "green": ((0.03, 0.30, 0.06), 0.45, 0), "blue": ((0.02, 0.13, 0.42), 0.45, 0),
          "orange": ((0.62, 0.15, 0.012), 0.45, 0), "black": ((0.013, 0.013, 0.014), 0.50, 0), "grey": ((0.10, 0.10, 0.105), 0.50, 0), "gold": ((0.62, 0.42, 0.14), 0.35, 1), "alloy": ((0.56, 0.56, 0.57), 0.36, 1),
@@ -36,18 +37,18 @@ def strip(name, along, across):
     """Texture coordinates `along` metres down a strip, `across` it from 0 to 1"""
     h, mm = STRIPS[name]
     a, b = np.broadcast_arrays(np.asarray(along, float), np.asarray(across, float))
-    return np.stack([a * 1e3 / mm / SIZE, (_foot[name] + 1.5 + b * (h - 3)) / SIZE], -1)
+    return np.stack([a * 1e3 / mm / SIZE, (_foot[name] + 1.5 + b * (h - 3)) / HIGH], -1)
 
 
 def plain(name):
-    return np.array([(list(PLAIN).index(name) + 0.5) * PATCH, PLAIN_Y + PATCH / 2]) / SIZE
+    return np.array([(list(PLAIN).index(name) + 0.5) * PATCH, PLAIN_Y + PATCH / 2]) / (SIZE, HIGH)
 
 
 def cell(name, x, y):
     """Texture coordinates in a cell: x to the right and y up, -1 to 1 from edge to edge"""
     k = CELLS.index(name)
     r = CELL / 2 - 2
-    return np.stack([(k % 8 + 0.5) * CELL + np.asarray(x, float) * r, CELLS_Y + (k // 8 + 0.5) * CELL + np.asarray(y, float) * r], -1) / SIZE
+    return np.stack([(k % 8 + 0.5) * CELL + np.asarray(x, float) * r, CELLS_Y + (k // 8 + 0.5) * CELL + np.asarray(y, float) * r], -1) / (SIZE, HIGH)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -73,6 +74,35 @@ def braid(u, v, wide, colour, rough, metal, deep):
     run = np.sin(math.pi * np.where(over, b % 1, a % 1))
     tone = (0.45 + 0.55 * arch) * (0.75 + 0.35 * run)
     return tone[..., None] * ink(colour), rough, metal, deep * (arch * 0.6 + run * 0.4)
+
+
+def cloud(rng, shape, long_, wide):
+    """Soft noise that closes on itself, its spots about long_ by wide texels"""
+    fy, fx = np.meshgrid(np.fft.fftfreq(shape[0]), np.fft.fftfreq(shape[1]), indexing="ij")
+    a = np.fft.ifft2(np.fft.fft2(rng.standard_normal(shape)) * np.exp(-2 * (math.pi * fx * long_) ** 2 - 2 * (math.pi * fy * wide) ** 2)).real
+    return a / a.std()
+
+
+def scratches(rng, h, n, middle, spread, lengths, lean):
+    """Fine scratches along a strip, most of them near the row `middle`"""
+    out = np.zeros((h, SIZE))
+    for a, b, long_, k in zip(rng.uniform(0, SIZE, n), rng.normal(middle, spread, n), rng.uniform(*lengths, n), rng.normal(0, lean, n)):
+        i = np.arange(int(long_))
+        out[np.clip(b + k * i, 0, h - 1).astype(int), (a + i).astype(int) % SIZE] = np.sin(math.pi * i / long_)
+    return out
+
+
+def painted(v, h, rng):
+    """The shell's satin paint. Across the strip: from the middle of the floor (0) to its corner (0.3), and from there up the walls:
+    dust and rubber lie in the corner, shoes have scuffed what is near it, and it's clean higher up"""
+    k = v / (h - 1)
+    soft, fine = cloud(rng, v.shape, 22, 7), cloud(rng, v.shape, 5, 2)
+    dirt = np.clip(0.62 * np.exp(-((k - 0.30) / 0.045) ** 2) + 0.20 * np.exp(-((k - 0.30) / 0.14) ** 2) + 0.10 * (k < 0.30), 0, 1) * np.clip(0.75 + 0.30 * soft + 0.10 * fine, 0, 1.3)
+    c = ink(SHELL_GREY) * (1 + 0.020 * soft + 0.012 * fine)[..., None]
+    c = c * (1 - 0.72 * dirt[..., None]) + np.array((0.040, 0.036, 0.031)) * 0.72 * dirt[..., None]
+    scuff = scratches(rng, h, 120, 0.35 * h, 0.04 * h, (6, 22), 0.03) + scratches(rng, h, 90, 0.10 * h, 0.09 * h, (6, 22), 0.05)
+    c = c * (1 - 0.13 * np.clip(scuff, 0, 1))[..., None]
+    return c, 0.45 + 0.25 * dirt + 0.015 * soft, 0, 0
 
 
 def strips():
@@ -122,12 +152,17 @@ def strips():
             g = rng.random((h, SIZE))
             grain = sum(np.roll(np.roll(g, a, 0), b, 1) for a in (0, 1) for b in (0, 1)) / 4
             worn = np.exp(-((mid + 0.0) / 0.42) ** 2) * (0.45 + 0.25 * np.sin(2 * math.pi * u / SIZE * 3) * np.sin(2 * math.pi * u / SIZE * 7 + 1))
-            scuff = np.zeros((h, SIZE))
-            for a, b, long_, lean in zip(rng.uniform(0, SIZE, 90), rng.normal(h / 2, h / 7, 90), rng.uniform(14, 70, 90), rng.normal(0, 0.10, 90)):
-                k = np.arange(int(long_))
-                scuff[np.clip(b + lean * k, 0, h - 1).astype(int), (a + k).astype(int) % SIZE] = np.sin(math.pi * k / long_)
+            scuff = scratches(rng, h, 90, h / 2, h / 7, (14, 70), 0.10)
             c = (0.0125 * (0.80 + 0.4 * grain) * (1 + 1.1 * worn) + 0.020 * scuff)[..., None] * np.array([1.0, 0.98, 0.96])
             r, m, z = 0.66 - 0.20 * worn, 0, 0.10 * grain * (1 - worn)
+        elif name == "shell":
+            c, r, m, z = painted(v, h, rng)
+        elif name == "caulk":                     # sealant smoothed into a corner with a finger, and painted over
+            c, r, m, z = ink(SHELL_GREY) * (0.86 + 0.05 * cloud(rng, v.shape, 9, 5))[..., None], 0.52, 0, 0.25 * cloud(rng, v.shape, 7, 4)
+        elif name == "spots":                     # the edge of one sheet on another, held by a row of spot welds
+            far = np.hypot((u % 80) - 40, v - (h - 1) / 2)
+            c = ink(SHELL_GREY) * (1.02 - 0.20 * np.exp(-((far - 10) / 2.0) ** 2))[..., None]
+            r, m, z = 0.46, 0, -1.1 * np.clip((11 - far) / 3, 0, 1)
         k = slice(_foot[name], _foot[name] + h)
         col[k], rough[k], metal[k], high[k] = c, r, m, z / mm
     return col, rough, metal, high
@@ -257,7 +292,7 @@ def faces(s):
 
 def pictures():
     """Colour, normals, and roughness with metal"""
-    s = Sheet((SIZE, SIZE), 1.0)
+    s = Sheet((SIZE, HIGH), 1.0)
     s.col[:PLAIN_Y], s.rough[:PLAIN_Y], s.metal[:PLAIN_Y], s.high[:PLAIN_Y] = strips()
     for i, (c, r, m) in enumerate(PLAIN.values()):
         s.box(((i + 0.5) * PATCH, PLAIN_Y + PATCH / 2), (PATCH, PATCH), c, rough=r, metal=float(m))

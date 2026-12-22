@@ -22,7 +22,6 @@ MIDDLE_Z = 0.0055                               # the height on the wheel of the
 INKS = {"white": (0.70, 0.70, 0.68), "red": (0.62, 0.018, 0.012), "yellow": (0.78, 0.42, 0.010), "green": (0.035, 0.42, 0.075), "blue": (0.020, 0.20, 0.62),
         "orange": (0.80, 0.17, 0.010), "violet": (0.26, 0.075, 0.55), "teal": (0.004, 0.24, 0.27), "black": (0.012, 0.012, 0.013), "grey": (0.20, 0.20, 0.20)}
 TWILL = 0.032                                   # metres that one repeat of the carbon cloth covers
-TUB = 0.048                                     # and one of the coarser cloth that the tub and the doors are laid up from
 SUEDE = (0.050, 0.200)                          # the grips' suede: round the grip it repeats, along it once is enough
 
 
@@ -185,19 +184,13 @@ def wheel():
 
 @functools.cache
 def carbon(n=512):
+    """The cabin's carbon: the cloth under a satin resin, its two sets of tows close enough in tone that it doesn't run into
+    stripes on a face that is seen at a slant"""
     t = TWILL / n
     u, v = np.meshgrid((np.arange(n) + 0.5) * t, (np.arange(n) + 0.5) * t)
     bright, height = twill(u, v)
+    bright, height = bright.mean() + 0.5 * (bright - bright.mean()), 0.45 * height
     return picture("lc_twill_colour", bright[..., None] * np.array([1.0, 1.0, 1.04]), True), picture("lc_twill_normal", A.heights_to_normals(height, (t, t)), False)
-
-
-def tub(n=512):
-    """The tub's cloth: tows of 3 mm under a satin resin, so it reads as one dark surface from the seat"""
-    t = TUB / n
-    u, v = np.meshgrid((np.arange(n) + 0.5) * t, (np.arange(n) + 0.5) * t)
-    bright, height = twill(u, v, tow=0.0030, seed=2)
-    bright = 0.0225 + 0.42 * (bright - bright.mean())
-    return picture("lc_tub_colour", bright[..., None] * np.array([1.0, 1.0, 1.04]), True), picture("lc_tub_normal", A.heights_to_normals(0.30 * height, (t, t)), False)
 
 
 def knit(n=256):
