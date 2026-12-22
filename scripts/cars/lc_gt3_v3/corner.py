@@ -7,7 +7,7 @@ import numpy as np
 
 from form import FRONTV, RIM, land, line
 from panels import BASE, BLACK, CARBON, PAINT
-from parts import drawn, fin, flat_loop, grow
+from parts import bolt, drawn, fin, flat_loop, grow
 from skin import cap, grid, plate
 from smooth import Spline, path, polyline_resample, step, unit
 from splitter import edge_x
@@ -60,15 +60,15 @@ def flat_across(A, B):
 
 def dive_planes(p):
     """Two on each corner, their front ends on the duct's outer edge, one under the other"""
-    for z, run, width in ((0.2680, [(-1.900, 0.2850), (-1.830, 0.3120), (-1.762, 0.3500)], [0.005, 0.026, 0.045, 0.056, 0.057, 0.052]),
-                          (0.3720, [(-1.900, 0.3930), (-1.830, 0.4200), (-1.757, 0.4580)], [0.005, 0.023, 0.040, 0.049, 0.050, 0.046])):
-        dive_plane(p, [("front", edge(OUT, z) + 0.0045, z)] + [("side", *k) for k in run], width)
+    for z, run, width in ((0.2680, [(-1.900, 0.2850), (-1.830, 0.3120), (-1.762, 0.3500)], [0.036, 0.046, 0.053, 0.057, 0.057, 0.052]),
+                          (0.3720, [(-1.900, 0.3930), (-1.830, 0.4200), (-1.757, 0.4580)], [0.032, 0.041, 0.047, 0.050, 0.050, 0.046])):
+        dive_plane(p, [("front", edge(OUT, z) + 0.0060, z)] + [("side", *k) for k in run], width)
 
 
 def dive_plane(p, root, width, thick=0.0055):
     """A dive plane: a blade that follows a line on the nose's corner (`root`: keys for form.line) and stands out from it by `width` (along the line),
-    never past the splitter's edge, with its outer edge turned up and a fillet where it meets the skin. Blade, edge and
-    fillet all start from nothing at the front, so its tip grows out of the bumper"""
+    never past the splitter's edge, with its outer edge turned up. Its front edge is cut off straight and blunt; it is held by a
+    foot, a narrow strip along the skin on its upper side with three screws, and a fillet of glue runs under it"""
     R = polyline_resample(line(BASE, RIM, root, per=8), n=60)
     s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=1))]
     total = s[-1]
@@ -86,18 +86,31 @@ def dive_plane(p, root, width, thick=0.0055):
         u = np.where(u < 0, u * np.clip(t / 0.05, 0.12, 1), u)               # its root goes no deeper than the duct's wall at the front
         A, B = r(t), e(t)
         P = A + (B - A) * u[:, None]
-        P[:, 2] = A[:, 2] + 0.004 * np.maximum(u, 0) + 0.0125 * step(u, 0.70, 1.02) * step(t, 0.0, 0.150)
+        P[:, 2] = A[:, 2] + 0.004 * np.maximum(u, 0) + 0.0125 * step(u, 0.66, 1.04) * step(t, 0.012, 0.150)
         return P
-    plate(p, path([(0.0, -0.016, "c"), (0.022, wide, "c"), (total - 0.004, wide, "c"), (total, -0.016, "c")], per=8), embed, thick, CARBON,
-          h=0.035, corner=0.008, edge_h=0.016, angle=7, round_n=2)
-    # the fillets: a quarter round of 7 mm above and below
+    plate(p, path([(0.0, -0.016, "c"), (0.008, wide, "c"), (total - 0.004, wide, "c"), (total, -0.016, "c")], per=8), embed, thick, CARBON,
+          h=0.035, corner=0.0070, edge_h=0.016, angle=7, round_n=3)
+    foot(p, r, total, thick / 2)
+    # the fillet under it: a quarter round of 5 mm that runs out at both ends
     n = 16
-    t = np.linspace(0.010, total - 0.004, n)
+    t = np.linspace(0.002, total - 0.004, n)
     A, B = r(t), e(t)
     o = unit((B - A) * [1, 1, 0])
-    rad = 0.007 * np.minimum(1, np.minimum((t - t[0]) / 0.030, (t[-1] - t) / 0.012))[:, None]
+    rad = 0.005 * np.minimum(1, np.minimum((t - t[0]) / 0.012 + 0.2, (t[-1] - t) / 0.012))[:, None]
     a = np.linspace(0, np.pi / 2, 4)
-    for s_ in (1, -1):
-        G = np.stack([A + o * rad * (1 - np.cos(k)) + np.array([0, 0, s_]) * (thick / 2 + rad * (1 - np.sin(k))) for k in a])
-        N = np.stack([o * np.cos(k) + np.array([0, 0, s_]) * np.sin(k) for k in a])
-        grid(p, G, CARBON, N=N)
+    G = np.stack([A + o * rad * (1 - np.cos(k)) - np.array([0, 0, 1.0]) * (thick / 2 + rad * (1 - np.sin(k))) for k in a])
+    grid(p, G, CARBON, N=np.stack([o * np.cos(k) - np.array([0, 0, 1.0]) * np.sin(k) for k in a]))
+
+
+def foot(p, root, total, up, high=0.0170, thick=0.0026):
+    """The strip a dive plane is screwed on by: from the blade's upper side up along the skin. `root(t)`: the blade's line on the skin"""
+    def embed(q):
+        P = root(q[:, 0]) + np.stack([0 * q[:, 1], 0 * q[:, 1], up + q[:, 1]], 1)
+        S = land(BASE, RIM, RIM.flat(P))
+        return S + BASE.normal(S) * thick / 2
+    a, b = 0.014, total - 0.010
+    plate(p, [(a, -0.0010), (b, -0.0010), (b, high), (a, high)], embed, thick, CARBON, r=0.0010, h=0.030, edge_h=0.024, corner=lambda c: 0.0080 if c[1] > 0.01 else 0.0, round_n=2, angle=6, bottom=False)
+    q = np.array([(a + (b - a) * k, 0.0094) for k in (0.10, 0.50, 0.90)])
+    P = embed(q)
+    for c, n in zip(P, BASE.normal(P)):
+        bolt(p, c + n * thick / 2, n, r=0.0044, high=0.0020, material="steel_dark", washer=0, segs=8)
