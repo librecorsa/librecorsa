@@ -77,21 +77,27 @@ export function useOwnWidth(): [(el: HTMLElement | null) => void, number] {
 const GROUP_GAP = 12;
 const PANEL_GAP = 8;
 
+/** Where a race's split gaps and damage go: both under the circuit, the damage alone there, or beside the inputs */
+export type ExtrasPlace = "all" | "noSplits" | "beside";
+
 /**
- * Whether the split gaps and the damage (`extra`) have room under the order window and the circuit (`head`) before the
- * bottom left corner's panel (`corner`) starts: a window 720 px high has not. Measured where the player has the groups.
+ * How much of `extra` (the split gaps, marked `data-hud-splits`, and the damage) has room under the order window and
+ * the circuit (`head`) before the bottom left corner's panel (`corner`) starts: a window 720 px high has none. The
+ * split gaps go first, as the order window has the same gaps. Measured where the player has the groups, off panels
+ * that keep their height wherever they stand, shown or not.
  */
-export function useRoomUnder(head: RefObject<HTMLElement | null>, extra: RefObject<HTMLElement | null>, corner: RefObject<HTMLElement | null>): boolean {
-  const [room, setRoom] = useState(true);
+export function useRoomUnder(head: RefObject<HTMLElement | null>, extra: RefObject<HTMLElement | null>, corner: RefObject<HTMLElement | null>): ExtrasPlace {
+  const [place, setPlace] = useState<ExtrasPlace>("all");
   const measure = useCallback(() => {
-    if (!head.current || !extra.current || !corner.current) return setRoom(true);
+    if (!head.current || !extra.current || !corner.current) return setPlace("all");
     const above = head.current.getBoundingClientRect();
     const below = corner.current.getBoundingClientRect();
     const k = above.width / Math.max(1, head.current.offsetWidth);
-    // Stacked, as they are there, wherever they stand now
-    const heights = Array.from(extra.current.children, (c) => (c as HTMLElement).offsetHeight + PANEL_GAP);
-    const bottom = above.bottom + heights.reduce((sum, h) => sum + h, GROUP_GAP) * k;
-    setRoom(bottom <= below.top || above.top >= below.bottom || above.right <= below.left || above.left >= below.right);
+    const panels = Array.from(extra.current.children) as HTMLElement[];
+    const fits = (shown: HTMLElement[]) =>
+      above.bottom + shown.reduce((sum, el) => sum + el.offsetHeight + PANEL_GAP, GROUP_GAP) * k <= below.top ||
+      above.top >= below.bottom || above.right <= below.left || above.left >= below.right;
+    setPlace(fits(panels) ? "all" : fits(panels.filter((el) => !el.hasAttribute("data-hud-splits"))) ? "noSplits" : "beside");
   }, [head, extra, corner]);
   // After every render of the layout, which a new window size or a moved group brings, and as the three change height
   useLayoutEffect(() => {
@@ -101,7 +107,7 @@ export function useRoomUnder(head: RefObject<HTMLElement | null>, extra: RefObje
     for (const el of [head.current, extra.current, corner.current]) if (el) ro.observe(el);
     return () => ro.disconnect();
   });
-  return room;
+  return place;
 }
 
 /* ------------------------------------------------------------------------------------------------------------------ */

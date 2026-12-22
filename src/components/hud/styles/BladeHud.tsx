@@ -717,7 +717,7 @@ export const BladeHud: React.FC<HudDesignProps> = ({
     leftRef(el);
     cornerRef.current = el;
   }, [leftRef]);
-  const roomLeft = useRoomUnder(headRef, extraRef, cornerRef);
+  const room = useRoomUnder(headRef, extraRef, cornerRef);
   const inputs = !ffb || Boolean(showTrace);
   const [rightRef, rightW] = useOwnWidth();
   const centre = anchor(s, "bottom center");
@@ -737,11 +737,16 @@ export const BladeHud: React.FC<HudDesignProps> = ({
   };
   // Drawn out here so the trace's own render never redraws them: they keep themselves up to date
   const pedals = <PedalBars t={t} showFfb={false} showClutch={false} />;
-  // A race's split gaps and damage: under the circuit, or where the inputs leave no room for them under the lap timing,
-  // side by side there to stay clear of an open MFD
-  const extrasRight = Boolean(t.race) && !roomLeft;
+  // A race's split gaps and damage, under the circuit. Where the inputs leave no room for both the split gaps are left
+  // out (the order window has the same gaps), and where there is none for the damage either it stands beside the inputs,
+  // above the blade's bar: under the lap timing it hid the car's own mirror
+  const place = t.race ? room : "all";
   const extras = leftExtra ? (
-    <div ref={extraRef} className={`mt-3 flex gap-2 ${extrasRight ? "w-[408px] flex-wrap [&>*:first-child]:w-auto! [&>*:first-child]:flex-1" : "w-full flex-col"} ${HARD}`}>
+    <div
+      ref={extraRef}
+      className={`flex flex-col gap-2 ${place === "beside" ? "absolute left-full ml-2 w-max" : "relative mt-3 w-full"} ${place === "all" ? "" : "[&>[data-hud-splits]]:invisible [&>[data-hud-splits]]:absolute"} ${HARD}`}
+      style={place === "beside" ? { bottom: cornerBottom("left", leftW, left) === EDGE ? Math.round((108 * bladeK) / scaleOf(left)) : 0 } : undefined}
+    >
       {leftExtra}
     </div>
   ) : null;
@@ -755,13 +760,12 @@ export const BladeHud: React.FC<HudDesignProps> = ({
           <BladeOrder t={t} w={w} compound={compound} lapInvalid={lapInvalid} gaps={towerGaps === "leader" ? "leader" : "you"} weather={weather} />
           <BladeMap map={map} t={t} local={mapMode === "local"} label={w.map} className="mt-6 ml-2" />
         </div>
-        {extrasRight ? null : extras}
+        {place === "beside" ? null : extras}
       </div>
 
       {/* Top right: lap timing. The weather is in the order window's footer, so the shared weather panel is not drawn */}
       <div className="absolute flex w-[392px] flex-col items-end" style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
         <LapTiming t={t} w={w} />
-        {extrasRight ? extras : null}
       </div>
 
       {/* Bottom left: the driver's inputs without a force-feedback wheel (or with the Input trace setting on), the
@@ -770,6 +774,7 @@ export const BladeHud: React.FC<HudDesignProps> = ({
         <div ref={bottomLeftRef} className={`absolute flex flex-col items-start gap-2 ${HARD}`} style={{ bottom: cornerBottom("left", leftW, left), left: CORNER_EDGE, ...left }}>
           {inputs ? <BladeInputs pedals={pedals} /> : null}
           {ffb}
+          {place === "beside" ? extras : null}
         </div>
       ) : null}
 
