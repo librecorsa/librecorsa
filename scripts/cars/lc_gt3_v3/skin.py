@@ -1,0 +1,565 @@
+"""
+Panels cut from the body's form (form.py), and the plates, lofts and tubes everything else is made of.
+
+A panel is a region of the surface bounded by shut lines. Its points are found on the form itself and carry the form's
+own normals, so two panels either side of a gap reflect as one surface and nothing pinches at a cut. Its edge is a real
+one: held back by half the gap, rolled over a small radius, then turned in as a flange.
+
+Everything collects in a Part (points, normals, triangles, material names) and becomes a Blender object at the end.
+"""
+import math
+
+import numpy as np
+
+import form as F
+from smooth import unit, inside, loop_distance, round_corners, polyline_resample, area2
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Mesh collection
+# ---------------------------------------------------------------------------------------------------------------------
+class Part:
+    def __init__(self, name):
+        self.name = name
+        self.V, self.N, self.T, self.M = [], [], [], []
+        self.n = 0
+
+    def add(self, V, N, T, material):
+        V, N, T = np.asarray(V, float), np.asarray(N, float), np.asarray(T, int).reshape(-1, 3)
+        if len(T) == 0:
+            return self
+        assert np.isfinite(V).all(), self.name
+        self.V.append(V)
+        self.N.append(unit(N))
+        self.T.append(T + self.n)
+        self.M += [material] * len(T)
+        self.n += len(V)
+        return self
+
+    def merge(self, other):
+        if other.n:
+            V, N, T = other.arrays()
+            self.V.append(V)
+            self.N.append(N)
+            self.T.append(T + self.n)
+            self.M += other.M
+            self.n += len(V)
+        return self
+
+    def arrays(self):
+        return np.concatenate(self.V), np.concatenate(self.N), np.concatenate(self.T)
+
+    def mirrored(self, name=None):
+        out = Part(name or self.name)
+        if self.n:
+            V, N, T = self.arrays()
+            f = np.array([-1.0, 1.0, 1.0])
+            out.V, out.N, out.T, out.M, out.n = [V * f], [N * f], [T[:, ::-1]], list(self.M), len(V)
+        return out
+
+    def both(self):
+        """This part and its mirror image"""
+        m = self.mirrored()
+        return self.merge(m)
+
+    def tris(self):
+        return sum(len(t) for t in self.T)
+
+    def welded(self, eps=2e-5):
+        """Points that share place and normal become one"""
+        V, N, T = self.arrays()
+        key = np.concatenate([np.round(V / eps), np.round(N * 300)], axis=1).astype(np.int64)
+        _u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        T = inv.reshape(-1)[T]
+        ok = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 2] != T[:, 0])
+        A, B, C = (V[first][T[:, i]] for i in range(3))
+        ok &= np.linalg.norm(np.cross(B - A, C - A), axis=1) > 1e-12
+        return V[first], N[first], T[ok], [m for m, k in zip(self.M, ok) if k]
+
+    def emit(self, mats, origin=(0, 0, 0)):
+        """A Blender object with these normals; `mats` maps the material names used here to Blender materials"""
+        import bpy
+        V, N, T, M = self.welded()
+        V = V - np.asarray(origin, float)
+        me = bpy.data.meshes.new(self.name)
+        me.vertices.add(len(V))
+        me.vertices.foreach_set("co", V.astype(np.float32).ravel())
+        me.loops.add(3 * len(T))
+        me.loops.foreach_set("vertex_index", T.astype(np.int32).ravel())
+        me.polygons.add(len(T))
+        me.polygons.foreach_set("loop_start", np.arange(0, 3 * len(T), 3, dtype=np.int32))
+        names = sorted(set(M))
+        for n in names:
+            me.materials.append(mats[n])
+        idx = {n: i for i, n in enumerate(names)}
+        me.polygons.foreach_set("material_index", np.array([idx[m] for m in M], np.int32))
+        me.update(calc_edges=True)
+        me.polygons.foreach_set("use_smooth", np.ones(len(T), bool))
+        me.normals_split_custom_set_from_vertices([tuple(n) for n in N])
+        o = bpy.data.objects.new(self.name, me)
+        o.location = origin
+        bpy.context.scene.collection.objects.link(o)
+        return o
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Filling a flat region with triangles
+# ---------------------------------------------------------------------------------------------------------------------
+def fill(loops, pts, scale=(1.0, 1.0)):
+    """Triangles over the region the loops bound (a loop inside a loop is a hole), through the loose points `pts`.
+    Returns (Q, T, back): the points used, the triangles, and for each loop the indices of its points in Q"""
+    from mathutils import Vector
+    from mathutils.geometry import delaunay_2d_cdt
+    sc = np.asarray(scale, float)
+    allp, edges, k = [], [], 0
+    for L in loops:
+        n = len(L)
+        allp.append(np.asarray(L, float))
+        edges += [(k + i, k + (i + 1) % n) for i in range(n)]
+        k += n
+    if len(pts):
+        allp.append(np.asarray(pts, float))
+    A = np.concatenate(allp)
+    B = A * sc
+    vo, _e, fo, vorig, _eo, _fo = delaunay_2d_cdt([Vector((float(a), float(b))) for a, b in B], edges, [], 0, 1e-9)
+    Q = np.array([(v[0], v[1]) for v in vo]) / sc
+    where = np.full(len(A), -1, int)
+    for i, src in enumerate(vorig):
+        for j in src:
+            where[j] = i
+            Q[i] = A[j]
+    T = np.array([f for f in fo if len(f) == 3], int).reshape(-1, 3)
+    C = Q[T].mean(1)
+    T = T[inside(C, loops)]
+    a = np.cross(Q[T[:, 1]] - Q[T[:, 0]], Q[T[:, 2]] - Q[T[:, 0]])
+    T[a < 0] = T[a < 0][:, ::-1]
+    T = T[np.abs(a) > 1e-13]
+    back, k = [], 0
+    for L in loops:
+        back.append(where[k:k + len(L)])
+        k += len(L)
+    return Q, T, back
+
+
+def lattice(land, normal, loops, h=0.045, angle=7.0, smallest=0.0032, clear=0.35):
+    """Loose points for a region: a grid of cells h wide, each halved (along the way it bends) until the surface turns
+    less than `angle` degrees across it"""
+    P = np.concatenate(loops)
+    lo, hi = P.min(0), P.max(0)
+    nx, ny = max(1, int(np.ceil((hi[0] - lo[0]) / h))), max(1, int(np.ceil((hi[1] - lo[1]) / h)))
+    xs, ys = np.linspace(lo[0], hi[0], nx + 1), np.linspace(lo[1], hi[1], ny + 1)
+    cells = np.array([(xs[i], ys[j], xs[i + 1], ys[j + 1]) for i in range(nx) for j in range(ny)])
+    cache = {}
+
+    def normals(Q):
+        key = [tuple(k) for k in np.round(Q / 1e-7).astype(np.int64)]
+        new = [i for i, k in enumerate(key) if k not in cache]
+        if new:
+            seen, uniq = set(), []
+            for i in new:
+                if key[i] not in seen:
+                    seen.add(key[i])
+                    uniq.append(i)
+            N = normal(land(Q[uniq]))
+            for i, n in zip(uniq, N):
+                cache[key[i]] = n
+        return np.array([cache[k] for k in key])
+
+    out = []
+    cos = math.cos(math.radians(angle))
+    # only cells that touch the region
+    def touching(c):
+        mid = 0.5 * (c[:, :2] + c[:, 2:])
+        rad = 0.5 * np.linalg.norm(c[:, 2:] - c[:, :2], axis=1)
+        return inside(mid, loops) | (loop_distance(mid, loops) < rad)
+    cells = cells[touching(cells)]
+    for _ in range(9):
+        if len(cells) == 0:
+            break
+        a, b, c, d = cells.T
+        n00, n10, n01, n11 = (normals(np.stack(q, 1)) for q in ((a, b), (c, b), (a, d), (c, d)))
+        nm = normals(np.stack([(a + c) / 2, (b + d) / 2], 1))
+        du = np.minimum((n00 * n10).sum(1), (n01 * n11).sum(1))
+        dv = np.minimum((n00 * n01).sum(1), (n10 * n11).sum(1))
+        mid = np.minimum((nm * n00).sum(1), (nm * n11).sum(1))
+        w, hh = c - a, d - b
+        su = (du < cos) & (w > 2 * smallest)
+        sv = (dv < cos) & (hh > 2 * smallest)
+        both = (mid < cos) & ~su & ~sv & (np.maximum(w, hh) > 2 * smallest)
+        su |= both & (w >= hh)
+        sv |= both & (hh > w)
+        done = ~(su | sv)
+        out.append(cells[done])
+        nxt = []
+        for sel, fu, fv in ((su & sv, 1, 1), (su & ~sv, 1, 0), (~su & sv, 0, 1)):
+            q = cells[sel]
+            if len(q) == 0:
+                continue
+            a, b, c, d = q.T
+            mx, my = (a + c) / 2, (b + d) / 2
+            if fu and fv:
+                nxt += [np.stack(t, 1) for t in ((a, b, mx, my), (mx, b, c, my), (a, my, mx, d), (mx, my, c, d))]
+            elif fu:
+                nxt += [np.stack(t, 1) for t in ((a, b, mx, d), (mx, b, c, d))]
+            else:
+                nxt += [np.stack(t, 1) for t in ((a, b, c, my), (a, my, c, d))]
+        cells = np.concatenate(nxt) if nxt else np.empty((0, 4))
+        if len(cells):
+            cells = cells[touching(cells)]
+    out.append(cells)
+    C = np.concatenate([c for c in out if len(c)])
+    pts = np.concatenate([C[:, [0, 1]], C[:, [2, 1]], C[:, [0, 3]], C[:, [2, 3]]])
+    size = np.tile(np.minimum(C[:, 2] - C[:, 0], C[:, 3] - C[:, 1]), 4)
+    key = np.round(pts / 1e-6).astype(np.int64)
+    order = np.lexsort((size, key[:, 1], key[:, 0]))
+    pts, size, key = pts[order], size[order], key[order]
+    first = np.r_[True, (np.diff(key, axis=0) != 0).any(1)]
+    pts, size = pts[first], size[first]
+    ok = inside(pts, loops)
+    ok[ok] = loop_distance(pts[ok], loops) > clear * size[ok]
+    return pts[ok]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Panels
+# ---------------------------------------------------------------------------------------------------------------------
+def ring_faces(a, b, n, flip=False):
+    """Two rings of n points, starting at indices a and b, joined all the way round"""
+    i = np.arange(n)
+    j = (i + 1) % n
+    T = np.concatenate([np.stack([a + i, a + j, b + j], 1), np.stack([a + i, b + j, b + i], 1)])
+    return T[:, ::-1] if flip else T
+
+
+def densify(L, h):
+    """A closed loop with no edge longer than h"""
+    out = []
+    for i in range(len(L)):
+        a, b = L[i], L[(i + 1) % len(L)]
+        m = max(1, int(math.ceil(np.linalg.norm(b - a) / h)))
+        out += [a + (b - a) * t for t in np.arange(m) / m]
+    return np.array(out)
+
+
+def thin(L, h_min, angle=4.0):
+    """A closed loop without points that sit closer than h_min on a nearly straight run"""
+    keep = [0]
+    for i in range(1, len(L)):
+        a, b, c = L[keep[-1]], L[i], L[(i + 1) % len(L)]
+        u, v = b - a, c - b
+        lu, lv = np.linalg.norm(u), np.linalg.norm(v)
+        if lu < 1e-7:
+            continue
+        turn = math.degrees(abs(math.atan2(u[0] * v[1] - u[1] * v[0], u @ v))) if lv > 1e-9 else 0
+        if lu >= h_min or turn > angle:
+            keep.append(i)
+    return L[keep]
+
+
+def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h=0.045, angle=7.0, edge_h=0.030,
+          corner=0.006, edge_material=None, sink=0.0, flat_edge=False, roll=2, edges=None, flange_out=0.0):
+    """A panel of `form` bounded by `loops`: 3D polylines on the surface, the first the outline, the rest holes. Each is
+    held back by gap/2 and rolled over r into a flange. `edges` gives (gap, r, flange) per loop where they differ;
+    `sink` drops the whole panel below the surface (glass). Returns the finished rims (3D, normals) per loop"""
+    Q = []
+    for i, L in enumerate(loops):
+        L = np.asarray(L, float)
+        q = fam.flat(L) if L.shape[1] == 3 else L
+        q = round_corners(q, corner)
+        q = thin(densify(q, edge_h), 0.004)
+        want = 1 if i == 0 else -1
+        if area2(q) * want < 0:
+            q = q[::-1]
+        Q.append(q)
+
+    land = lambda q: F.land(form, fam, q)
+    held, frames = [], []
+    e = 1e-4
+    for i, q in enumerate(Q):
+        g, rr, _f = edges[i] if edges else (gap, r, flange)
+        P = land(q)
+        Pu, Pv = (land(q + d) - land(q - d) for d in (np.array([e, 0]), np.array([0, e])))
+        Pu, Pv = Pu / (2 * e), Pv / (2 * e)
+        n = form.normal(P)
+        t = np.roll(P, -1, 0) - np.roll(P, 1, 0)
+        t = unit(t - (t * n).sum(1, keepdims=True) * n)
+        face = np.sign((np.cross(Pu, Pv) * n).sum(1, keepdims=True))      # which way (u, v) sits on the surface
+        o = np.cross(t, n) * face                                          # outwards, off the panel, in the surface
+        want = -o * (g / 2 + rr)
+        a11, a12, a22 = (Pu * Pu).sum(1), (Pu * Pv).sum(1), (Pv * Pv).sum(1)
+        b1, b2 = (Pu * want).sum(1), (Pv * want).sum(1)
+        det = np.maximum(a11 * a22 - a12 * a12, 1e-12)
+        dq = np.stack([(a22 * b1 - a12 * b2) / det, (a11 * b2 - a12 * b1) / det], 1)
+        lim = np.linalg.norm(dq, axis=1, keepdims=True)
+        dq *= np.minimum(1.0, 3 * (g / 2 + rr) / np.maximum(lim, 1e-12))
+        held.append(q + dq)
+    pts = lattice(land, form.normal, held, h=h, angle=angle)
+    P2, T, back = fill(held, pts)
+    V = land(P2)
+    N = form.normal(V)
+    # the family may turn the surface over (its (u, v) left-handed seen from outside): point the triangles out
+    fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    if (fn * N[T].mean(1)).sum() < 0:
+        T = T[:, ::-1]
+    V = V - N * sink
+    part.add(V, N, T, material)
+    rims = []
+    for i, idx in enumerate(back):
+        g, rr, fl = edges[i] if edges else (gap, r, flange)
+        p, n = V[idx], N[idx]
+        if rr == 0 and fl == 0:          # another panel carries on from here
+            rims.append((p, None, n))
+            continue
+        t = np.roll(p, -1, 0) - np.roll(p, 1, 0)
+        t = unit(t - (t * n).sum(1, keepdims=True) * n)
+        o = np.cross(t, n)
+        # outwards means away from the filled side
+        q = held[i]
+        c = unit(np.roll(p, -1, 0) - p)
+        sgn = np.sign((np.cross(c, n) * o).sum())
+        o = o * sgn
+        # test against the triangle side: the panel lies on -o
+        tri_c = V[T].mean(1)
+        j = np.argmin(np.linalg.norm(tri_c - p[0], axis=1))
+        votes = 0
+        for m in range(0, len(p), max(1, len(p) // 12)):
+            j = np.argmin(np.linalg.norm(tri_c - p[m], axis=1))
+            votes += np.sign((tri_c[j] - p[m]) @ o[m])
+        if votes > 0:
+            o = -o
+        m = len(p)
+        rows, nors = [p], [n]
+        if rr > 0:
+            for a in np.linspace(0, math.pi / 2, roll + 1)[1:]:
+                rows.append(p + o * rr * math.sin(a) - n * rr * (1 - math.cos(a)))
+                nors.append(n * math.cos(a) + o * math.sin(a))
+        else:
+            rows.append(p.copy())
+            nors.append(o)
+            rows[0], nors[0] = p, o
+        if fl > 0:
+            rows.append(rows[-1] - n * fl + o * flange_out)
+            nors.append(o)
+        VV, NN = np.concatenate(rows), np.concatenate(nors)
+        TT = np.concatenate([ring_faces(k * m, (k + 1) * m, m) for k in range(len(rows) - 1)])
+        a, b, c_ = (VV[TT[:, k]] for k in range(3))
+        if (np.cross(b - a, c_ - a) * NN[TT].mean(1)).sum() < 0:
+            TT = TT[:, ::-1]
+        part.add(VV, NN, TT, edge_material or material)
+        rims.append((rows[-1], o, n))
+    return rims
+
+
+def offset_loop(form, fam, L, d):
+    """A loop on the surface grown (d > 0) or shrunk by d along the surface"""
+    q = fam.flat(np.asarray(L, float)) if np.shape(L)[1] == 3 else np.asarray(L, float)
+    if area2(q) < 0:
+        q = q[::-1]
+    t = unit(np.roll(q, -1, 0) - np.roll(q, 1, 0))
+    return F.land(form, fam, q + np.stack([t[:, 1], -t[:, 0]], 1) * d)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Walls, tubes, lofts and plates
+# ---------------------------------------------------------------------------------------------------------------------
+def grid_normals(G, closed_u=False, closed_v=False):
+    """Normals of a grid of points G[i, j] by central differences"""
+    def diff(A, ax, closed):
+        if closed:
+            return np.roll(A, -1, ax) - np.roll(A, 1, ax)
+        return np.gradient(A, axis=ax)
+    return unit(np.cross(diff(G, 0, closed_u), diff(G, 1, closed_v)))
+
+
+def grid(part, G, material, closed_u=False, closed_v=False, out=None, N=None, flip=False):
+    """A smooth sheet through a grid of points. `out`: a point, vector field or None: which way it faces"""
+    G = np.asarray(G, float)
+    n, m = G.shape[:2]
+    if N is None:
+        N = grid_normals(G, closed_u, closed_v)
+    if flip:
+        N = -N
+    if out is not None:
+        o = np.asarray(out, float)
+        if (N * o).sum() < 0:
+            N = -N
+    iu = np.arange(n if closed_u else n - 1)
+    iv = np.arange(m if closed_v else m - 1)
+    I, J = np.meshgrid(iu, iv, indexing="ij")
+    I, J = I.ravel(), J.ravel()
+    a, b, c, d = I * m + J, ((I + 1) % n) * m + J, ((I + 1) % n) * m + (J + 1) % m, I * m + (J + 1) % m
+    T = np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)])
+    V, NN = G.reshape(-1, 3), N.reshape(-1, 3)
+    fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    if (fn * NN[T].mean(1)).sum() < 0:
+        T = T[:, ::-1]
+    part.add(V, NN, T, material)
+    return part
+
+
+def wall(part, A, B, material, closed=True, inwards=None, rows=1):
+    """A wall between two loops (or runs) of as many points"""
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    t = np.linspace(0, 1, rows + 1)[:, None, None]
+    G = A[None] * (1 - t) + B[None] * t
+    grid(part, G, material, closed_v=closed, out=inwards)
+    return part
+
+
+def cap(part, L, material, normal, h=0.05, pts=None):
+    """A flat (or gently bent) lid over a closed loop"""
+    L = np.asarray(L, float)
+    n = unit(np.asarray(normal, float))
+    u = unit(np.cross([0.0, 0.0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0.0, 0.0], n))
+    v = np.cross(n, u)
+    q = np.stack([L @ u, L @ v], 1)
+    Q, T, back = fill([q], np.empty((0, 2)))
+    V = np.empty((len(Q), 3))
+    V[back[0]] = L
+    miss = np.setdiff1d(np.arange(len(Q)), back[0])
+    c = L @ n
+    for i in miss:
+        V[i] = Q[i, 0] * u + Q[i, 1] * v + n * c.mean()
+    fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    if (fn @ n).sum() < 0:
+        T = T[:, ::-1]
+    part.add(V, np.tile(n, (len(V), 1)), T, material)
+    return part
+
+
+def frames(P, up=(0, 0, 1)):
+    P = np.asarray(P, float)
+    t = unit(np.gradient(P, axis=0))
+    a = np.empty_like(t)
+    v = np.asarray(up, float)
+    v = v - t[0] * (v @ t[0])
+    if np.linalg.norm(v) < 1e-3:
+        v = np.cross(t[0], [1.0, 0.0, 0.0])
+    a[0] = v / np.linalg.norm(v)
+    for i in range(1, len(P)):
+        v = a[i - 1] - t[i] * (a[i - 1] @ t[i])
+        a[i] = v / np.linalg.norm(v)
+    return t, a, np.cross(t, a)
+
+
+def tube(part, P, r, material, segs=10, closed=False, caps=True):
+    """A round bar along a run of points; r may vary along it"""
+    P = np.asarray(P, float)
+    if closed:
+        P = np.vstack([P, P[:1]])
+    t, a, b = frames(P)
+    rr = np.broadcast_to(np.asarray(r, float), (len(P),))[:, None, None]
+    th = np.linspace(0, 2 * math.pi, segs, endpoint=False)
+    N = a[:, None, :] * np.cos(th)[None, :, None] + b[:, None, :] * np.sin(th)[None, :, None]
+    G = P[:, None, :] + N * rr
+    grid(part, G, material, closed_v=True, N=N)
+    if caps and not closed:
+        cap(part, G[0], material, -t[0])
+        cap(part, G[-1], material, t[-1])
+    return part
+
+
+def plate(part, outline, embed, thick, material, r=None, h=0.05, angle=7.0, corner=0.0, holes=(), edge_h=0.03,
+          round_n=3, taper=None, edge_material=None, bottom=True, lattice_pts=True):
+    """A sheet of real thickness: a flat outline (u, v), bent into place by `embed` (an (n, 2) array to points on its
+    middle surface), with rounded edges. `taper(q)` scales the thickness at a point (thin trailing edges)"""
+    r = thick / 2 if r is None else min(r, thick / 2)
+    loops = [np.asarray(outline, float)] + [np.asarray(x, float) for x in holes]
+    held = []
+    for i, L in enumerate(loops):
+        if corner:
+            L = round_corners(L, corner)
+        L = thin(densify(L, edge_h), 0.003)
+        if area2(L) * (1 if i == 0 else -1) < 0:
+            L = L[::-1]
+        t = unit(np.roll(L, -1, 0) - np.roll(L, 1, 0))
+        held.append((L - np.stack([t[:, 1], -t[:, 0]], 1) * r, L))
+    e = 1e-4
+
+    def normal(q):
+        du = embed(q + [e, 0]) - embed(q - [e, 0])
+        dv = embed(q + [0, e]) - embed(q - [0, e])
+        return unit(np.cross(du, dv))
+
+    ins = [a for a, _b in held]
+    # embed works on flat points here, so the lattice asks for normals by the flat points themselves
+    if lattice_pts:
+        store = {}
+
+        def land(q):
+            store["q"] = q
+            return q
+
+        pts = lattice(land, normal, ins, h=h, angle=angle)
+    else:
+        pts = np.empty((0, 2))
+    Q, T, back = fill(ins, pts)
+    M, N = embed(Q), normal(Q)
+    ht = np.full(len(Q), thick / 2) if taper is None else thick / 2 * taper(Q)
+    fn = np.cross(M[T[:, 1]] - M[T[:, 0]], M[T[:, 2]] - M[T[:, 0]])
+    if (fn * N[T].mean(1)).sum() < 0:
+        T = T[:, ::-1]
+    part.add(M + N * ht[:, None], N, T, material)
+    if bottom:
+        part.add(M - N * ht[:, None], -N, T[:, ::-1], material)
+    for (a, b), idx in zip(held, back):
+        m = len(idx)
+        p, n = M[idx], N[idx]
+        o = embed(b) - p
+        o = unit(o - (o * n).sum(1, keepdims=True) * n)
+        hh = ht[idx][:, None]
+        rr = np.minimum(r, hh)
+        flat = hh - rr                       # a straight run between the two roundings
+        rows, nors = [], []
+        for s in ([1, -1] if bottom else [1]):
+            seq = np.linspace(0, math.pi / 2, round_n + 1)
+            if s < 0:
+                seq = seq[::-1]
+            for th in seq:
+                rows.append(p + n * s * (flat + rr * math.cos(th)) + o * r * math.sin(th))
+                nors.append(n * s * math.cos(th) + o * math.sin(th))
+        VV, NN = np.concatenate(rows), np.concatenate(nors)
+        TT = np.concatenate([ring_faces(k * m, (k + 1) * m, m) for k in range(len(rows) - 1)])
+        A, B, C = (VV[TT[:, k]] for k in range(3))
+        if (np.cross(B - A, C - A) * NN[TT].mean(1)).sum() < 0:
+            TT = TT[:, ::-1]
+        part.add(VV, NN, TT, edge_material or material)
+    return part
+
+
+def flat_embed(origin, u, v):
+    """The plane through origin along u and v"""
+    O, U, V = (np.asarray(k, float) for k in (origin, u, v))
+    return lambda q: O + np.asarray(q)[:, 0:1] * U + np.asarray(q)[:, 1:2] * V
+
+
+def loft(part, sections, material, closed=True, caps=True, sharp=()):
+    """A skin over sections of as many points each (closed rings unless told otherwise); `sharp` point numbers get an
+    edge instead of a smooth turn"""
+    S = np.asarray(sections, float)
+    m = S.shape[1]
+    centre = S.mean(1, keepdims=True)
+    if not sharp:
+        N = grid_normals(S, closed_v=closed)
+        if (N * (S - centre)).sum() < 0:
+            N = -N
+        grid(part, S, material, closed_v=closed, N=N)
+    else:
+        cuts = sorted(sharp)
+        for a, b in zip(cuts, cuts[1:] + [cuts[0] + m]):
+            idx = [k % m for k in range(a, b + 1)]
+            if len(idx) < 2:
+                continue
+            G = S[:, idx]
+            N = grid_normals(G)
+            if (N * (G - centre)).sum() < 0:
+                N = -N
+            grid(part, G, material, N=N)
+    if caps and closed:
+        d = S[-1].mean(0) - S[0].mean(0)
+        for ring, s in ((S[0], -1), (S[-1], 1)):
+            nr = unit(np.cross(ring[m // 3] - ring[0], ring[2 * m // 3] - ring[0]))
+            if nr @ d * s < 0:
+                nr = -nr
+            cap(part, ring, material, nr)
+    return part

@@ -1,0 +1,234 @@
+"""
+The LC-GT3's fixed cameras and the looks its shape is judged by: clay, zebra stripes and a quick material view.
+
+  Blender -b --threads 2 --python scripts/cars/lc_gt3_v3/studio.py -- --glb car.glb --out DIR
+      [--look clay,zebra,material] [--views front34,side,...] [--size 1400 788] [--samples 16]
+
+Eight cameras never move, so two builds of the car can be laid side by side (`--glb` also takes an older model). Clay is
+one grey for the body and a darker one for trim; zebra paints the stripes of a light tunnel's reflection, so a break in
+the surface shows as a kink in a stripe. All in Eevee.
+"""
+import argparse
+import math
+import os
+import sys
+
+import bpy
+from mathutils import Vector
+
+# name: (eye, target, lens in mm on a 36 mm sensor). The car's nose is at -y, its left at +x, z up, metres
+VIEWS = {
+    "front34": ((3.05, -5.05, 0.78), (0.02, -0.42, 0.54), 52),
+    "front": ((0.0, -8.6, 0.95), (0.0, 0.0, 0.60), 78),
+    "side": ((9.6, 0.0, 0.95), (0.0, 0.0, 0.60), 62),
+    "rear34": ((3.25, 5.15, 1.30), (0.02, 0.42, 0.56), 52),
+    "rear": ((0.0, 8.6, 1.15), (0.0, 0.0, 0.60), 78),
+    "top": ((0.0, 0.001, 11.0), (0.0, 0.0, 0.0), 70),
+    "wheel": ((2.55, -2.45, 0.74), (0.86, -1.02, 0.44), 50),
+    "nose": ((1.02, -4.25, 0.92), (0.16, -2.05, 0.46), 50),
+}
+# more angles for working on the car, not part of the fixed set
+EXTRA = {
+    "front34hi": ((2.7, -4.6, 2.3), (0.0, -0.5, 0.5), 50),
+    "rear34hi": ((2.7, 4.7, 2.4), (0.0, 0.5, 0.55), 50),
+    "rwheel": ((2.7, 0.35, 0.85), (0.86, 1.30, 0.46), 50),
+    "rwheelb": ((2.45, 3.0, 0.75), (0.75, 1.65, 0.45), 50),
+    "tail": ((0.95, 4.4, 0.95), (0.16, 2.0, 0.55), 50),
+    "bonnet": ((0.9, -3.3, 1.75), (0.15, -1.25, 0.70), 45),
+    "gill": ((2.3, -0.1, 0.62), (0.85, -0.85, 0.42), 45),
+    "deck": ((1.3, 3.4, 1.75), (0.1, 1.55, 0.85), 45),
+    "under": ((1.8, -3.6, -1.6), (0.0, 0.0, 0.1), 32),
+    "roof": ((2.4, -2.4, 2.0), (0.0, 0.2, 0.95), 50),
+    "sill": ((2.6, 0.6, 0.45), (0.9, 0.0, 0.30), 40),
+    "driver": ((0.36, 0.42, 0.98), (0.36, -2.0, 0.80), 24),
+}
+
+
+def camera(name):
+    eye, target, lens = {**VIEWS, **EXTRA}[name]
+    cd = bpy.data.cameras.new("CAM_" + name)
+    cam = bpy.data.objects.new("CAM_" + name, cd)
+    bpy.context.scene.collection.objects.link(cam)
+    cam.location = eye
+    d = Vector(target) - Vector(eye)
+    cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+    if name == "top":
+        cam.rotation_euler = (0.0, 0.0, math.radians(-90))   # nose to the left
+    cd.lens = lens
+    cd.clip_start, cd.clip_end = 0.02, 60
+    return cam
+
+
+def look_zebra(scene):
+    """Stripes painted by what the surface reflects: a tunnel of light tubes running along the car, dark between them.
+    Where the surface runs on, so do the stripes; a crease breaks them, a flat spot swells them"""
+    eevee(scene, 8)
+    world(scene, 0.5, 0.0)
+    m = bpy.data.materials.new("zebra")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    N = nt.nodes.new
+    geo, refl, sep = N("ShaderNodeNewGeometry"), N("ShaderNodeVectorMath"), N("ShaderNodeSeparateXYZ")
+    refl.operation = "REFLECT"
+    neg = N("ShaderNodeVectorMath")
+    neg.operation = "SCALE"
+    neg.inputs["Scale"].default_value = -1.0
+    ang, mul, sin, ramp = N("ShaderNodeMath"), N("ShaderNodeMath"), N("ShaderNodeMath"), N("ShaderNodeValToRGB")
+    ang.operation, mul.operation, sin.operation = "ARCTAN2", "MULTIPLY_ADD", "SINE"
+    mul.inputs[1].default_value = 14.0
+    mul.inputs[2].default_value = 0.5
+    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.46, 0.54
+    ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (0.012, 0.012, 0.015, 1), (0.85, 0.85, 0.85, 1)
+    half = N("ShaderNodeMath")
+    half.operation = "MULTIPLY_ADD"
+    half.inputs[1].default_value = half.inputs[2].default_value = 0.5
+    em, out = N("ShaderNodeEmission"), N("ShaderNodeOutputMaterial")
+    L = nt.links.new
+    L(geo.outputs["Incoming"], neg.inputs[0])
+    L(neg.outputs[0], refl.inputs[0])
+    L(geo.outputs["Normal"], refl.inputs[1])
+    L(refl.outputs[0], sep.inputs[0])
+    L(sep.outputs["Z"], ang.inputs[0])
+    L(sep.outputs["X"], ang.inputs[1])
+    L(ang.outputs[0], mul.inputs[0])
+    L(mul.outputs[0], sin.inputs[0])
+    L(sin.outputs[0], half.inputs[0])
+    L(half.outputs[0], ramp.inputs[0])
+    L(ramp.outputs[0], em.inputs[0])
+    L(em.outputs[0], out.inputs[0])
+    swap_materials(lambda n: m)
+    scene.view_settings.view_transform = "Standard"
+
+
+def swap_materials(pick):
+    for o in bpy.data.objects:
+        if o.type != "MESH":
+            continue
+        if not o.material_slots:
+            o.data.materials.append(pick(""))
+        for s in o.material_slots:
+            if s.link == "DATA":
+                name = s.material.name if s.material else ""
+                o["mat_" + str(s.slot_index)] = name
+                s.link = "OBJECT"
+            s.material = pick(o.get("mat_" + str(s.slot_index), "").lower())
+
+
+def eevee(scene, samples):
+    names = {e.identifier for e in scene.render.bl_rna.properties["engine"].enum_items}
+    scene.render.engine = "BLENDER_EEVEE" if "BLENDER_EEVEE" in names else "BLENDER_EEVEE_NEXT"
+    scene.eevee.taa_render_samples = samples
+
+
+def world(scene, grey, strength):
+    w = bpy.data.worlds.new("studio")
+    w.use_nodes = True
+    w.color = (grey,) * 3
+    bg = w.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.62, 0.64, 0.68, 1)
+        bg.inputs[1].default_value = strength
+    scene.world = w
+
+
+def area(name, loc, target, size, power):
+    ld = bpy.data.lights.new(name, "AREA")
+    ld.shape = "RECTANGLE"
+    ld.size, ld.size_y = size
+    ld.energy = power
+    o = bpy.data.objects.new(name, ld)
+    bpy.context.scene.collection.objects.link(o)
+    o.location = loc
+    o.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+    return o
+
+
+def look_lit(scene, samples, clay):
+    eevee(scene, samples)
+    ev = scene.eevee
+    for k, v in dict(use_raytracing=not clay, use_shadows=True, use_fast_gi=True).items():
+        if hasattr(ev, k):
+            setattr(ev, k, v)
+    if clay and hasattr(ev, "use_raytracing"):
+        ev.use_raytracing = True     # (the horizon scan gives the contact shadows a clay view needs)
+    world(scene, 0.4, 0.30 if clay else 0.42)
+    me = bpy.data.meshes.new("floor")
+    me.from_pydata([(-30, -30, 0), (30, -30, 0), (30, 30, 0), (-30, 30, 0)], [], [(0, 1, 2, 3)])
+    fl = bpy.data.objects.new("floor", me)
+    scene.collection.objects.link(fl)
+    fm = bpy.data.materials.new("floor")
+    fm.use_nodes = True
+    b = fm.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (0.23, 0.235, 0.245, 1)
+    b.inputs["Roughness"].default_value = 0.55
+    me.materials.append(fm)
+    area("top", (0, 0.4, 5.2), (0, 0, 0), (2.2, 6.5), 210 if clay else 330)
+    area("key", (5.5, -5.0, 3.6), (0, -0.4, 0.5), (3.0, 2.2), 240 if clay else 330)
+    area("rim", (-5.8, 3.4, 2.8), (0, 0.4, 0.6), (3.0, 1.6), 200)
+    area("back", (4.6, 5.8, 2.6), (0, 1.0, 0.6), (2.6, 1.6), 170)
+    scene.view_settings.view_transform = "AgX"
+    scene.view_settings.look = "AgX - Medium High Contrast"
+    scene.view_settings.exposure = 0.0 if clay else 0.35
+    if clay:
+        def flat(name, rgb, rough):
+            m = bpy.data.materials.new(name)
+            m.use_nodes = True
+            b = m.node_tree.nodes["Principled BSDF"]
+            b.inputs["Base Color"].default_value = (*rgb, 1)
+            b.inputs["Roughness"].default_value = rough
+            return m
+        cm, glass, dark = flat("clay", (0.42, 0.41, 0.395), 0.38), flat("clay_glass", (0.05, 0.055, 0.062), 0.1), flat("clay_dark", (0.12, 0.12, 0.123), 0.5)
+        # one grey for the body, a darker one for whatever is trim, tyre or mesh, so the shapes still read apart
+        swap_materials(lambda n: glass if ("glass" in n or "lens" in n) and "mirror" not in n
+                       else dark if any(k in n for k in ("tyre", "carbon", "trim", "grille", "interior", "rim_alloy", "seat", "belt", "grip", "liner")) else cm)
+        fl.material_slots[0].material = fm
+    return fl
+
+
+def render(out, look, views, size, samples, tag=""):
+    scene = bpy.context.scene
+    before = set(bpy.data.objects)
+    if look == "zebra":
+        look_zebra(scene)
+    else:
+        look_lit(scene, samples, look == "clay")
+    r = scene.render
+    r.resolution_x, r.resolution_y, r.resolution_percentage = size[0], size[1], 100
+    r.image_settings.file_format = "JPEG"
+    r.image_settings.quality = 90
+    r.threads_mode, r.threads = "FIXED", 2
+    os.makedirs(out, exist_ok=True)
+    for v in views:
+        cam = camera(v)
+        scene.camera = cam
+        r.filepath = os.path.join(out, f"{tag}{look}_{v}.jpg")
+        bpy.ops.render.render(write_still=True)
+        print("rendered", r.filepath, flush=True)
+    for o in set(bpy.data.objects) - before:
+        bpy.data.objects.remove(o, do_unlink=True)
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--glb", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--look", default="clay,zebra")
+    ap.add_argument("--views", default=",".join(VIEWS))
+    ap.add_argument("--size", type=int, nargs=2, default=(1400, 788))
+    ap.add_argument("--samples", type=int, default=16)
+    ap.add_argument("--tag", default="")
+    ap.add_argument("--hide", default="", help="hide objects whose name contains one of these (comma separated)")
+    a = ap.parse_args(argv)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=a.glb)
+    for o in list(bpy.data.objects):
+        if any(h and h in o.name for h in a.hide.split(",")):
+            o.hide_render = True
+    for look in sorted(a.look.split(","), key=["material", "clay", "zebra"].index):   # material first: the others swap them
+        render(a.out, look, a.views.split(","), a.size, a.samples, a.tag)
+
+
+if __name__ == "__main__":
+    main()
