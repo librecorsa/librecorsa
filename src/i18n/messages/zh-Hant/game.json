@@ -922,6 +922,8 @@
     "lapDeleted": "單圈已取消",
     "wallDeleted": "擦牆 · 單圈已取消",
     "touchedBarrierBeforeLine": "衝線前碰觸護欄",
+    "startBackedUp": "已倒車 · 本趟不計成績",
+    "startFromSpot": "請重新停在起點，或重新開始",
     "limitsDeleted": "超出賽道邊界 · 單圈已取消",
     "offBeforeLine": "衝線前駛離賽道",
     "nextLapToo": "下一圈亦無效",

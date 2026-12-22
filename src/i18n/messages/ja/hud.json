@@ -637,6 +637,7 @@
     "pb": "PB",
     "invalidWall": "無効: バリア接触",
     "invalidLimits": "無効: トラックリミット",
+    "invalidStart": "無効: スタンディングスタートなし",
     "autopilot": "オートパイロット: 記録対象外",
     "personalBest": "自己ベスト",
     "online": "オンライン",

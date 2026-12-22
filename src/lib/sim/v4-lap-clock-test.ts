@@ -2,6 +2,7 @@
  * V4LapClock (node --expose-gc --import tsx src/lib/sim/v4-lap-clock-test.ts): a car driven round a 3,000 m lap at a
  * steady speed, read once a frame (1/60 s), against the times worked out by hand; and a reading allocates nothing
  */
+import { RunStartWatch, runStartBoxM } from "./run-start";
 import { V4LapClock, sectorStartsOf } from "./v4-lap-clock";
 
 let failures = 0;
@@ -181,7 +182,7 @@ else {
 // spawn before the run and from the finish after it
 {
   const PL = 2000;
-  const p2p = { lapLengthM: PL, sectorStartsM: [500, 1000] as const, pointToPoint: { finishS: 1500 } };
+  const p2p = { lapLengthM: PL, sectorStartsM: [500, 1000] as const, pointToPoint: { finishS: 1500, startBoxM: runStartBoxM({ totalLengthM: PL, spawnGrid: [{ s: 1995 }] }) } };
   /** Reads the clock each frame from `t0` for `seconds`, the car from `s0` at `v` m/s (speed read as `v`) */
   const run = (c: V4LapClock, t0: number, s0: number, v: number, seconds: number, each?: () => void): number => {
     let t = t0;
@@ -209,11 +210,41 @@ else {
   c.restart();
   t = run(c, t + 1, 1990, 33, 50);
   check("10. a rolling start: timed, not valid, the best kept", c.lapCount === 3 && near(c.lastLapTimeMs, (1500 / 33) * 1000, 1e-6) && !c.lastLapValid && near(c.bestLapTimeMs, 50_000, 1e-6), `${c.lastLapTimeMs} ${c.lastLapValid}`);
+  // Backed up 3 m behind the start spot from rest, then launched: a longer run-up, timed, not valid
+  c.restart();
+  t = run(c, t + 1, 1995, 0, 1);
+  t = run(c, t + FRAME, 1995, -1.5, 2);
+  t = run(c, t + FRAME, 1992, 0, 1);
+  t = run(c, t + FRAME, 1992, 30, 52);
+  check("10. backed up 3 m behind the start spot first: timed, not valid, the best kept", c.lapCount === 4 && near(c.lastLapTimeMs, 50_000, 1e-6) && !c.lastLapValid && near(c.bestLapTimeMs, 50_000, 1e-6), `${c.lapCount} ${c.lastLapTimeMs} ${c.lastLapValid}`);
+  // Backed up, then driven back to the start spot and stopped there: valid again
+  c.restart();
+  t = run(c, t + 1, 1995, -1.5, 2);
+  t = run(c, t + FRAME, 1992, 1.5, 2);
+  t = run(c, t + FRAME, 1995, 0, 1);
+  t = run(c, t + FRAME, 1995, 30, 52);
+  check("10. stopped at the start spot again after backing up: valid", c.lapCount === 5 && c.lastLapValid, `${c.lapCount} ${c.lastLapValid}`);
   // No sectors on the course: the run is timed all the same
   const ns = new V4LapClock({ ...p2p, sectorStartsM: null });
   t = run(ns, 0, 1995, 0, 1);
   run(ns, t + FRAME, 1995, 30, 52);
   check("10. a hill climb without sectors: the run timed, no sectors", ns.lapCount === 2 && near(ns.lastLapTimeMs, 50_000, 1e-6) && ns.sectorTimesMs.every((x) => x === 0), `${ns.lastLapTimeMs} ${ns.sectorTimesMs.join()}`);
+}
+
+// 11. What the player is told at a hill climb's start (RunStartWatch): once as the car backs up behind its start spot,
+// not as it sets off, and a run begun on the move is marked until the next one
+{
+  const box = runStartBoxM({ totalLengthM: 2000, spawnGrid: [{ s: 1994 }] });
+  check("11. the start box: the first slot's 6 m and 0.25 m of slack; 12.25 m without a grid", near(box, 6.25) && near(runStartBoxM({ totalLengthM: 2000, spawnGrid: [] }), 12.25), String(box));
+  const w = new RunStartWatch(2000, box);
+  const told = (ss: number[], invalid = false) => ss.map((s) => w.update(s, invalid)).filter(Boolean).length;
+  check("11. set off forward: not told, not marked", told([1994, 1994, 1997, 1999.5, 1.5, 20, 900]) === 0 && !w.rolling);
+  w.reset();
+  check("11. rocking 0.2 m back: not told", told([1994, 1993.8, 1994]) === 0);
+  check("11. backing up: told once", told([1994, 1993.5, 1992, 1990, 1988]) === 1);
+  check("11. over the line from there, the run invalid: marked", told([1990, 1996, 1999]) === 0 && told([3, 30], true) === 0 && w.rolling);
+  w.reset();
+  check("11. put back on the start spot: no mark", told([1994, 1999, 2]) === 0 && !w.rolling);
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 lap clock checks passed.`);

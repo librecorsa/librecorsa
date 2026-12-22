@@ -516,6 +516,8 @@ export interface LapSummaryData {
   valid: boolean;
   /** The lap was deleted for barrier contact (riding the wall; on a hill climb, any touch): the card says so */
   wallContact?: boolean;
+  /** A hill climb's run that crossed the start line without a standing start (run-start.ts): the card says so */
+  rollingStart?: boolean;
   /**
    * The car hit a barrier hard during the lap (`LapRecording.wallHit`): still valid here (a best, a ghost), never sent
    * to a board; the card says so

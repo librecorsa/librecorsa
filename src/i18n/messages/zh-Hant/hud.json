@@ -637,6 +637,7 @@
     "pb": "PB",
     "invalidWall": "無效：碰觸護欄",
     "invalidLimits": "無效：超出賽道邊界",
+    "invalidStart": "無效：非靜態起跑",
     "autopilot": "自動駕駛：不計排名",
     "personalBest": "個人最佳",
     "online": "線上",

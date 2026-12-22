@@ -637,6 +637,7 @@
     "pb": "PB",
     "invalidWall": "Invalid: touched a barrier",
     "invalidLimits": "Invalid: track limits",
+    "invalidStart": "Invalid: no standing start",
     "autopilot": "Autopilot: not ranked",
     "personalBest": "Personal best",
     "online": "Online",

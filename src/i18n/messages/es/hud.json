@@ -637,6 +637,7 @@
     "pb": "MP",
     "invalidWall": "Anulada: tocó la barrera",
     "invalidLimits": "Anulada: límites de pista",
+    "invalidStart": "Anulada: sin salida parada",
     "autopilot": "Piloto automático: sin clasificar",
     "personalBest": "Mejor marca personal",
     "online": "En línea",

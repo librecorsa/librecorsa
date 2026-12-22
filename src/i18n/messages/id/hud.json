@@ -637,6 +637,7 @@
     "pb": "PB",
     "invalidWall": "Tidak sah: menyentuh pembatas",
     "invalidLimits": "Tidak sah: batas trek",
+    "invalidStart": "Tidak sah: tanpa start diam",
     "autopilot": "Autopilot: tidak masuk peringkat",
     "personalBest": "Rekor pribadi",
     "online": "Online",

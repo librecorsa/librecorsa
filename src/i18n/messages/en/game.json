@@ -922,6 +922,8 @@
     "lapDeleted": "Lap deleted",
     "wallDeleted": "Wall contact · lap deleted",
     "touchedBarrierBeforeLine": "Touched a barrier before the line",
+    "startBackedUp": "Backed up · run won't count",
+    "startFromSpot": "Stop at the start spot again, or restart",
     "limitsDeleted": "Track limits · lap deleted",
     "offBeforeLine": "Off before the line",
     "nextLapToo": "Next lap too",

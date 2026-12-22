@@ -922,6 +922,8 @@
     "lapDeleted": "Vòng bị hủy",
     "wallDeleted": "Cạ tường · vòng bị hủy",
     "touchedBarrierBeforeLine": "Chạm rào chắn trước vạch đích",
+    "startBackedUp": "Đã lùi xe · lượt này không được tính",
+    "startFromSpot": "Dừng lại ở điểm xuất phát hoặc bắt đầu lại",
     "limitsDeleted": "Giới hạn đường đua · vòng bị hủy",
     "offBeforeLine": "Ra ngoài lề trước vạch đích",
     "nextLapToo": "Áp dụng cho cả vòng tiếp theo",

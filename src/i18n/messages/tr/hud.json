@@ -637,6 +637,7 @@
     "pb": "PB",
     "invalidWall": "Geçersiz: bariyere temas edildi",
     "invalidLimits": "Geçersiz: pist sınırları",
+    "invalidStart": "Geçersiz: durarak kalkış yapılmadı",
     "autopilot": "Otopilot: sıralamaya girmez",
     "personalBest": "Kişisel en iyi",
     "online": "Çevrimiçi",

@@ -922,6 +922,8 @@
     "lapDeleted": "랩 무효",
     "wallDeleted": "벽면 접촉 · 랩 무효",
     "touchedBarrierBeforeLine": "결승선 직전 방호벽 접촉",
+    "startBackedUp": "후진함 · 이 런은 기록되지 않음",
+    "startFromSpot": "출발 지점에 다시 멈추거나 재시작하세요",
     "limitsDeleted": "트랙 리밋 · 랩 무효",
     "offBeforeLine": "결승선 직전 트랙 이탈",
     "nextLapToo": "다음 랩도 무효",

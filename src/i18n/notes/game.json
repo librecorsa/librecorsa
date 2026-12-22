@@ -346,6 +346,8 @@
   "trackLimits.wallDeleted": "Banner: the car touched a wall or barrier while moving, so the lap no longer counts.",
   "trackLimits.freezeNoStrike": "Banner detail under \"lap deleted\": the car left the track or touched a barrier right after the game froze for a moment (a long frame), so the lap time is deleted but no strike or time penalty is given. Short.",
   "trackLimits.touchedBarrierBeforeLine": "Banner detail: the car touched a barrier just before the finish line (so this new lap does not count either).",
+  "trackLimits.startBackedUp": "Banner at the start of a hill climb: the car reversed behind its start spot for a longer run-up, so a run started from there does not count. Short.",
+  "trackLimits.startFromSpot": "Banner detail under \"Backed up\": what to do. Drive back to the start spot and stop there, or restart the run. Short.",
   "trackLimits.limitsDeleted": "Banner: the car went beyond the track limits (all four wheels off the track), so the lap no longer counts.",
   "trackLimits.offBeforeLine": "Banner detail: the car went off the track just before the finish line.",
   "trackLimits.nextLapToo": "Banner detail: the next lap no longer counts either.",

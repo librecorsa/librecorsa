@@ -922,6 +922,8 @@
     "lapDeleted": "Runde gestrichen",
     "wallDeleted": "Wandkontakt · Runde gestrichen",
     "touchedBarrierBeforeLine": "Vor der Linie die Bande berührt",
+    "startBackedUp": "Zurückgesetzt · Lauf zählt nicht",
+    "startFromSpot": "Wieder am Startpunkt anhalten oder neu starten",
     "limitsDeleted": "Streckenlimits · Runde gestrichen",
     "offBeforeLine": "Vor der Linie neben der Strecke",
     "nextLapToo": "Nächste Runde auch",

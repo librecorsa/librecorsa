@@ -745,6 +745,7 @@ const LapCard: React.FC<
       collapse: tx("collapse"),
       invalidWall: tx("invalidWall"),
       invalidLimits: tx("invalidLimits"),
+      invalidStart: tx("invalidStart"),
       autopilot: tx("autopilot"),
       personalBest: tx("personalBest"),
       sent:
@@ -780,15 +781,16 @@ const LapCard: React.FC<
   let badge: React.ReactNode = null;
   let skinnedBadge: React.ReactNode = null;
   if (!s.valid) {
+    const why = s.rollingStart ? words.invalidStart : s.wallContact ? words.invalidWall : words.invalidLimits;
     badge = (
       <Badge tone="bad" icon="trackLimits">
-        {s.wallContact ? words.invalidWall : words.invalidLimits}
+        {why}
       </Badge>
     );
     skinnedBadge = (
       <SkinTag tone="loss" filled className="px-2 py-0.5 text-[11px] font-bold uppercase">
         <Icon name="trackLimits" size="xs" />
-        {s.wallContact ? words.invalidWall : words.invalidLimits}
+        {why}
       </SkinTag>
     );
   } else if (s.autopilot) {
