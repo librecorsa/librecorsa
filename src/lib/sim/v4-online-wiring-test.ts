@@ -98,12 +98,12 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
   check("5. a room's qualifying and practice laps are the driven car's", (src.match(/const t = v4Reads\(\) \? v4CarTel! : physics\.telemetry;/g) ?? []).length >= 2);
   const panel = readFileSync(new URL("../../components/hud/MultiplayerPanel.tsx", import.meta.url), "utf8");
   check("5. the room's rules say so, on a V4 page only", has(panel, "const v4Ghosts = typeof window !== \"undefined\" && v4PhysicsRequested(window.location.search);") && (panel.match(/v4Ghosts \? tx\("v4GhostsHint"\)|v4Ghosts\n            \? tx\("v4GhostsHint"\)/g) ?? []).length === 2);
-  const locales = ["ar", "de", "en", "es", "fr", "id", "it", "ko", "pt-BR", "tr", "vi", "zh-Hans", "zh-Hant"];
+  const locales = ["ar", "de", "en", "es", "fr", "id", "it", "ja", "ko", "pt-BR", "tr", "vi", "zh-Hans", "zh-Hant"];
   const said = locales.filter((l) => {
     const hud = JSON.parse(readFileSync(new URL(`../../i18n/messages/${l}/hud.json`, import.meta.url), "utf8")) as { multiplayerPanel?: { settings?: Record<string, string> } };
     return (hud.multiplayerPanel?.settings?.v4GhostsHint ?? "").length > 0;
   });
-  check("5. in all 13 languages", said.length === locales.length, locales.filter((l) => !said.includes(l)).join());
+  check("5. in all 14 languages", said.length === locales.length, locales.filter((l) => !said.includes(l)).join());
 }
 
 console.log(failures === 0 ? `All ${checks} V4 online wiring checks passed.` : `${failures} of ${checks} checks failed.`);

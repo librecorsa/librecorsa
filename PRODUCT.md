@@ -17,7 +17,7 @@ Settings serve both via a Simple / Advanced toggle: Simple surfaces the essentia
 
 ## Product Purpose
 
-LibreCorsa is a free, open-source browser racing simulator with no install required (plus optional desktop and Android apps). It features 500 Hz vehicle dynamics, a thermal tyre model, 15 cars across five classes (2026, 2025, and 2007 open-wheelers, GT3s, prototypes, classic racers, and road cars), 20 circuits (35 layouts) and two hill climbs, career mode, time trials, AI races with pit stops, ghosts, lap telemetry, replays, peer-to-peer multiplayer, and 12 languages.
+LibreCorsa is a free, open-source browser racing simulator with no install required (plus optional desktop and Android apps). It features 500 Hz vehicle dynamics, a thermal tyre model, 15 cars across five classes (2026, 2025, and 2007 open-wheelers, GT3s, prototypes, classic racers, and road cars), 20 circuits (35 layouts) and two hill climbs, career mode, time trials, AI races with pit stops, ghosts, lap telemetry, replays, peer-to-peer multiplayer, and 14 languages.
 
 ## Positioning
 

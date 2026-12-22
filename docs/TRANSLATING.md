@@ -6,7 +6,7 @@ Players choose their display language under **Settings > Display > Interface > L
 
 ## What is translated
 
-Menus, Settings, first-run setup, the HUD and its layouts, lap boards, account screens, the home page, and in-game messages all load their text from the message files: about 5,100 messages across 12 languages (English plus 11 translations). Run `npm run i18n:status` for exact counts. To spot untranslated text in the UI, open the game with `?lang=en-XA` (for example, `https://librecorsa.org/play?lang=en-XA`): this pseudo-language accents and brackets every string loaded from the catalog, so any plain English on screen is not yet in the message files.
+Menus, Settings, first-run setup, the HUD and its layouts, lap boards, account screens, the home page, and in-game messages all load their text from the message files: about 5,100 messages across 14 languages (English plus 13 translations). Run `npm run i18n:status` for exact counts. To spot untranslated text in the UI, open the game with `?lang=en-XA` (for example, `https://librecorsa.org/play?lang=en-XA`): this pseudo-language accents and brackets every string loaded from the catalog, so any plain English on screen is not yet in the message files.
 
 The following areas stay in English intentionally:
 
