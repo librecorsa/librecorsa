@@ -75,8 +75,8 @@ const OVER_WHEEL: Readonly<Record<CarId, OverWheelView>> = {
   "porsche-934-rsr": { fromEye: [0, -0.03, 0.62], pitchDeg: -4, fovDeg: 58 },
   // Its wheel's rim reaches 0.72 m ahead of the eye, the windscreen's top edge 0.92 m: the lens just past the rim
   "copa-montana": { fromEye: [0, 0, 0.76], pitchDeg: -4, fovDeg: 58 },
-  // Its wheel's rim reaches 0.6 m ahead of the eye, the windscreen 0.68-0.79 m: the lens just past the rim
-  "legends-car": { fromEye: [0, -0.04, 0.6], pitchDeg: -5, fovDeg: 58 },
+  // A shift light stands at the windscreen's foot, ahead of the wheel's rim: the lens over it, at the glass
+  "legends-car": { fromEye: [0, 0.04, 0.68], pitchDeg: -5, fovDeg: 58 },
   // As the other F1 cars' [est]
   "f1-2007": { fromEye: [0, -0.03, 0.18], pitchDeg: -14, fovDeg: 58 },
   // Just past a kart's wheel, which sits low and about 0.45 m ahead of the upright driver's eye, over the nose [est:
