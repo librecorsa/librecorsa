@@ -1,9 +1,7 @@
 """
-The dash and what the driver reads and reaches: the beam under the windscreen, covered in black flock so that it doesn't
-show in the glass; the display in its hooded box behind the wheel, with eleven shift lights over it; the rear camera's screen
-to the right of it; the switch panel at the driver's right knee; the column, and the pedals.
-
-Nothing here stands higher than 6.5 degrees under the driver's level gaze: over it are the bonnet and the wings' crests.
+The dash and what stands in it: the flocked top with the hood that grows out of it over the driver's display, the carbon face
+in five panels under its brow, the outlets, the rear camera's screen on its bracket, the fire pull, the car's plate; and the
+steering column. The shape itself is in dash_form.py, the switch panel in cabin_switches.py, the pedals in cabin_pedals.py.
 """
 import math
 
@@ -11,18 +9,17 @@ import numpy as np
 
 import blocks as K
 import cockpit as C
-import steering
-from cabin_shell import FLOOR_Z
-from milled import inset, set_on, slab
+import trim_sheet as D
+from cabin_print import label
+from dash_form import ENDS, FACE_FOOT, FACE_TOP, FLOCK_ROWS, HOOD_X, JOINTS, Dash, brow_y
+from milled import inset, slab
 from skin import Part, cap, grid, tube
-from smooth import area2, curve, step, unit
-from turned import disc_cap, revolve
+from smooth import area2, curve, unit
+from turned import disc_cap
 
 GLOW = "lc_rev_led_"
-FACE_Y = -0.318                                     # the dash's rear edge in front of the driver
-SCREEN = dict(at=np.array([0.362, -0.306, 0.806]), tilt=11.0, size=(0.120, 0.090), lights=11, step=0.0150)
+SCREEN = dict(at=np.array([0.362, -0.306, 0.806]), tilt=11.0, size=(0.128, 0.096), lights=11, step=0.0150)
 REAR = dict(at=np.array([0.004, -0.262, 0.795]), left=14.5, tilt=9.0, size=(0.150, 0.086))
-TOWER = dict(at=np.array([0.062, -0.030, 0.612]), left=17.0, tilt=46.0, size=(0.176, 0.276))
 
 
 def looking(left, tilt):
@@ -30,88 +27,160 @@ def looking(left, tilt):
     return K.turn("z", -left) @ K.turn("x", tilt)
 
 
+def standing(n, up=(0.0, 0.0, 1.0)):
+    """The frame of a face with the normal n: x left, y out of it, z up it"""
+    z = np.asarray(up, float)
+    z = unit(z - n * (z @ n))
+    return np.stack([np.cross(n, z), n, z], 1)
+
+
 def build(P, L):
     p = P["cabin_dash"] = Part("interior_dash")
-    beam(p, L)
+    form = Dash(L)
+    beam(p, form)
+    fittings(p, form)
     P.update(display(p))
-    P["MIRROR_0"] = rear_screen(p)
-    tower(p)
+    P["MIRROR_0"] = rear_screen(p, form)
     column(p)
-    pedals(p)
 
 
-def rear_edge(x):
-    """Where the dash's face is: it draws forward to the doors at its ends"""
-    return FACE_Y - 0.075 * step(np.abs(x), 0.62, 0.82)
+def beam(p, form):
+    flanks = np.concatenate([HOOD_X + s * np.array([0.0, 0.050, 0.096, 0.108, 0.117, 0.126, 0.135, 0.144, 0.154, 0.166, 0.180]) for s in (1, -1)])
+    xs = np.linspace(-ENDS, ENDS, 47)
+    xs = np.unique(np.round(np.concatenate([xs[np.abs(np.abs(xs - HOOD_X) - 0.09) > 0.085], flanks]), 4))
+    S = form.section(xs)
+    K.draped(p, S[:FLOCK_ROWS], K.FLOCK, out=np.array([0, 0.3, 1.0]))
+    # the flock ends in a rubber bead under the brow; a sewn seam runs along the top, a hand's breadth back from it
+    K.pipe(p, S[FLOCK_ROWS - 1][::2] + [0, 0, 0.0002], 0.0024, "seal", 5)
+    run = np.linspace(-0.66, 0.70, 60)
+    y = brow_y(run)
+    G = np.stack([np.stack([run, y - d, form.top(run, y - d) + 0.0006], 1) for d in (0.026, 0.036, 0.046)])
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(G[1], axis=0), axis=1))]
+    p.U[len(p.V)] = np.concatenate([D.strip("seam", far, k) for k in (0.0, 0.5, 1.0)])
+    grid(p, G, K.DETAIL, out=(0, 0, 1))
+    # the face, panel by panel, with a gap between them that shows the dark behind
+    cuts = [ENDS, *JOINTS, -ENDS]
+    gap = 0.0011
+    for b, a in zip(cuts[:-1], cuts[1:]):
+        lo, hi = a + (gap if a > -ENDS else 0), b - (gap if b < ENDS else 0)
+        keep = xs[(xs > lo + 0.004) & (xs < hi - 0.004)]
+        F = form.section(np.concatenate([[lo], keep, [hi]]))[FACE_TOP:FACE_FOOT]
+        K.draped(p, F, K.CARBON, out=np.array([0, 1.0, 0.0]) + np.array([0, 0, -1.0]) * np.linspace(0, 1, len(F))[:, None, None])
+    # its foot is trimmed with rubber, and from there a black liner runs forward to the firewall
+    foot = S[FACE_FOOT - 1]
+    K.pipe(p, foot[::2] + [0, 0.0010, 0], 0.0034, "seal", 6)
+    grid(p, np.stack([foot, S[-2], S[-1]]), K.BLACK, out=(0, 0.2, -1.0))
+    for x in JOINTS:
+        A, B = (form.section([x + s * gap])[FACE_TOP:FACE_FOOT, 0] for s in (1, -1))
+        n = np.array([0, -0.0030, 0]) * np.linspace(1, 0.2, len(A))[:, None] + np.array([0, 0, 0.0030]) * np.linspace(0, 1, len(A))[:, None]
+        G = np.stack([A, A + n, B + n, B])
+        grid(p, G[:2], K.BLACK, out=(-1, 0, 0))
+        grid(p, G[1:3], K.BLACK, out=-n)
+        grid(p, G[2:], K.BLACK, out=(1, 0, 0))
+    for x in JOINTS:                                # each panel's quarter-turns
+        for s in (1, -1):
+            for z in (0.775, 0.712):
+                if abs(x + s * 0.016 - HOOD_X) < 0.19 and z > 0.75:
+                    z += 0.012
+                at, n = form.on_face(x + s * 0.016, z)
+                K.stud(p, at, standing(n), 0.0068, 0.0024, "quarter_turn", 12, "dark", turned=37 * s + 900 * x)
 
 
-def beam(p, L):
-    x = np.linspace(-0.835, 0.835, 57)
-    foot = np.concatenate([L["screen_foot"], [[0.750, -0.318, 0.868], [0.840, -0.300, 0.868]]])
-    ax = np.abs(x)
-    y0, z0 = np.interp(ax, foot[:, 0], foot[:, 1]) - 0.010, np.interp(ax, foot[:, 0], foot[:, 2]) - 0.030
-    y1 = rear_edge(x)
-    y0 = np.minimum(y0, y1 - 0.030)
-    low = 0.024 * step(ax, 0.70, 0.79)                           # its ends stay under the wings' skin
-    rows = []
-    for t in np.linspace(0, 1, 6):                               # the top, falling away from the glass
-        rows.append((y0 + (y1 - 0.030 - y0) * t, z0 + (0.832 - z0) * (1 - (1 - t) ** 1.8) - low))
-    for a in np.radians((22, 45, 68, 90)):                       # rolled over a 30 mm edge
-        rows.append((y1 - 0.030 + 0.030 * math.sin(a), 0.802 + 0.030 * math.cos(a) - low))
-    rows += [(y1 - 0.006, np.full(57, 0.760)), (y1 - 0.030, np.full(57, 0.690)), (y1 - 0.060, np.full(57, 0.668)), (y1 - 0.42, np.full(57, 0.662))]
-    G = np.stack([np.stack([x, y, z], 1) for y, z in rows])
-    grid(p, G[:8], K.FLOCK, out=np.array([0, 0.3, 1.0]))
-    grid(p, G[7:], K.CARBON, out=np.array([0, 1.0, 0.0]) + np.array([0, 0, -1.0]) * np.linspace(0, 1, len(G) - 7)[:, None, None])
-    # round outlets at both ends, one of them for the driver's face, two for the passenger's side
-    for x0 in (0.668, -0.330, -0.655):
-        vent(p, np.array([x0, float(rear_edge(np.array(x0))) - 0.003, 0.758]), looking(-10 if x0 > 0 else 20, -7))
-    # the join down the middle of the passenger's side: a bolted cover over the looms, with a grab handle
-    K.box(p, (-0.330 - 0.165, FACE_Y - 0.012, 0.735), (0.150, 0.012, 0.075), K.ALLOY, looking(0, -12), r=0.010)
+def fittings(p, form):
+    for x, z, aim in ((0.626, 0.742, -14), (-0.405, 0.745, 26), (-0.660, 0.742, 20)):
+        at, n = form.on_face(x, z)
+        vent(p, at, standing(n), aim)
+    at, n = form.on_face(-0.232, 0.748)
+    M = standing(n)
+    K.box(p, at + n * 0.0012, (0.106, 0.0028, 0.042), K.ALLOY, M, r=0.004, bevel=0.0006)
+    label(p, "plate", M, at + n * 0.0026, 0.104)
+    for x, z in ((0.047, 0.0155), (-0.047, 0.0155), (0.047, -0.0155), (-0.047, -0.0155)):
+        K.stud(p, at + n * 0.0028 + M @ [x, 0, z], M, 0.0018, 0.0008, "rivet", 8)
+    # the demister's slots along the foot of the glass
+    for x in (0.10, -0.14, -0.38):
+        q, m = form.on_top(x, form.front(np.array(x))[0] + 0.050)
+        M = np.stack([[1, 0, 0], m, np.cross([1, 0, 0], m)], 1)
+        K.box(p, q, (0.170, 0.004, 0.020), K.NYLON, M, r=0.008, bevel=0.0012)
+        for i in range(8):
+            K.brick(p, q + M @ [(i - 3.5) * 0.019, 0.0021, 0], (0.013, 0.0004, 0.010), K.BLACK, M)
+    # the pull for the fire system and the marks beside it, where a marshal reaches in through the window net
+    at, n = form.on_face(0.118, 0.728)
+    M = standing(n)
+    K.spin(p, [(0, 0.014), (0.004, 0.014), (0.006, 0.012), (0.006, 0.0075), (0.024, 0.0075), (0.024, 0.0)], M, at, segs=16, colour="alloy")
+    c = at + n * 0.040
+    tube(p, [at + n * 0.022, c], 0.0022, K.BARE, segs=8)
+    first = len(p.V)
+    tube(p, np.array([c + M @ [k * 0.026, 0, 0] for k in (-1, -0.86, -0.4, 0, 0.4, 0.86, 1)]), [0.0052, 0.0072, 0.0068, 0.0062, 0.0068, 0.0072, 0.0052], K.DETAIL, segs=12)
+    K.coloured(p, first, "red")
+    label(p, "exit", M, at + n * 0.0002 + M @ [0.040, 0, 0.006], 0.030)
+    label(p, "cutoff", M, at + n * 0.0002 + M @ [-0.040, 0, 0.006], 0.030)
 
 
-def vent(p, at, M, r=0.040):
-    """A round outlet with three blades"""
+def vent(p, at, M, aim, r=0.0385):
+    """A round outlet: a screwed ring, a ball in it that turns, and its blades"""
     t = Part("vent")
-    revolve(t, [(-0.004, r), (0.010, r), (0.014, r - 0.004), (0.014, r - 0.008), (-0.004, r - 0.011)], 32, K.NYLON, crisp=40)
-    disc_cap(t, -0.002, r - 0.010, 24, K.BLACK)
-    q = Part("q")
-    set_on(q, t, (0, 0), 0)
-    for z in (-0.016, 0.0, 0.016):
-        K.box(q, (0, 0.005, z), (2 * math.sqrt((r - 0.008) ** 2 - z * z), 0.012, 0.0025), K.NYLON, K.turn("x", -20), r=0.001, bevel=0.0005)
-    p.merge(q.moved(M, at))
+    I = np.eye(3)
+    K.spin(t, [(0, r + 0.0065), (0.0030, r + 0.0065), (0.0050, r + 0.0045), (0.0050, r + 0.0005), (0.0020, r - 0.0010), (-0.0160, r - 0.0010)], I, (0, 0, 0), K.NYLON, 32, crisp=40)
+    for k in range(3):
+        a = math.radians(120 * k + 60)
+        K.stud(t, ((r + 0.0032) * math.sin(a), 0.0050, (r + 0.0032) * math.cos(a)), I, 0.0021, 0.0010, "socket_black", 8, "dark")
+    B = K.turn("z", -aim) @ K.turn("x", 12)
+    q = Part("ball")
+    K.spin(q, [(-0.0160, r - 0.0075), (-0.006, r - 0.0030), (0.004, r - 0.0030), (0.0095, r - 0.0065), (0.0095, r - 0.0090), (-0.0140, r - 0.0100)], I, (0, 0, 0), K.NYLON, 28, crisp=40)
+    disc = Part("disc")
+    disc_cap(disc, -0.0135, r - 0.0095, 20, K.BLACK)
+    q.merge(disc.moved([[0.0, 0, 1], [1, 0, 0], [0, 1, 0]]))
+    ri = r - 0.0098
+    for z in (-0.0165, -0.0055, 0.0055, 0.0165):
+        K.brick(q, (0, 0.0015, z), (2 * math.sqrt(ri ** 2 - z * z), 0.0130, 0.0016), K.NYLON, K.turn("x", -14))
+    for x in (-0.012, 0.012):
+        K.brick(q, (x, -0.0060, 0), (0.0014, 0.0100, 2 * math.sqrt(ri ** 2 - x * x)), K.NYLON)
+    K.box(q, (0, 0.0090, 0), (0.0080, 0.0050, 0.0130), K.ALLOY, r=0.002, bevel=0.0008)
+    t.merge(q.moved(B, (0, 0, 0)))
+    p.merge(t.moved(M, at))
 
 
 def display(p):
-    """The main display: a carbon box with a hood round its screen and lights. Returns the screen and the lights"""
+    """The main display under the hood: a machined case with a black glass front. Returns the screen and the lights"""
     M, at = looking(0, SCREEN["tilt"]), SCREEN["at"]
     w, h = SCREEN["size"]
     t = Part("display")
-    # seen from the seat: straight across the top, drawn in towards the foot
-    outer = wound(K.W.fillet([(100, 70, 16), (-100, 70, 16), (-86, -62, 14), (86, -62, 14)], 15))
-    inner, e = inset(outer, 0.0045), outward(outer)
-
-    def ring(q, y):
-        """An outline at depth y; the hood's edge runs back towards its foot"""
-        return np.stack([q[:, 0], y - 0.030 * np.clip((0.020 - q[:, 1]) / 0.09, 0, 1) * (y > 0), q[:, 1]], 1)
-    y0, y1 = -0.120, 0.022
-    grid(t, np.stack([ring(outer, y0), ring(outer, y1)]), K.CARBON, closed_v=True, N=np.stack([e, e]))
-    grid(t, np.stack([ring(outer, y1), ring(inner, y1)]), K.CARBON, closed_v=True, out=(0, 1, 0))
-    grid(t, np.stack([ring(inner, y1), ring(inner, -0.0005)]), K.BLACK, closed_v=True, N=-np.stack([e, e]))
-    s0, z_lit = -0.0065, 0.0525
+    outer = wound(K.W.fillet([(99, 57.5, 9), (-99, 57.5, 9), (-94, -64, 11), (94, -64, 11)], 18))
+    s0, z_lit = -0.0070, 0.0490
     glass = K.plaque(w + 0.002, h + 0.002, 0.002) + [0, s0]
     slot = K.plaque(SCREEN["lights"] * SCREEN["step"] + 0.003, 0.0085, 0.003) + [0, z_lit]
-    slab(t, [inset(inner, -0.001), glass, slot], -0.006, 0.0, K.NYLON, bevel=0.0010, back=False)
-    cap(t, np.stack([slot[:, 0], 0 * slot[:, 0] - 0.0030, slot[:, 1]], 1), K.BLACK, (0, 1, 0))
+    slab(t, [outer], -0.0100, -0.0012, K.ALLOY, bevel=0.0012, back=False)
+    slab(t, [inset(outer, 0.0022), glass, slot], -0.0060, 0.0030, K.NYLON, bevel=0.0010, back=False)
+    cap(t, np.stack([slot[:, 0], 0 * slot[:, 0] - 0.0004, slot[:, 1]], 1), K.BLACK, (0, 1, 0))
+    # the case behind it, ribbed to shed its heat
+    ring = lambda k, y: np.stack([outer[:, 0] * k, np.full(len(outer), y), outer[:, 1] * k - 0.004 * (1 - k)], 1)
+    K.loft(t, [ring(0.975, -0.0098), ring(0.965, -0.0160), ring(0.86, -0.0480)], K.ALLOY)
+    for x in np.linspace(-0.070, 0.070, 9):
+        K.brick(t, (x, -0.0290, -0.0585), (0.0022, 0.0300, 0.0100), K.ALLOY)
+    label(t, "radio", np.eye(3), (0.0, 0.0030, -0.0585), 0.030, a=(0.345, 0.09), b=(0.655, 0.23))
+    for x in (0.076, 0.064, -0.064, -0.076):
+        K.spin(t, [(0, 0.0032), (0.0010, 0.0032), (0.0016, 0.0026), (0.0016, 0.0)], np.eye(3), (x, 0.0030, -0.0585), segs=10, colour="grey")
+    for x in (0.0800, -0.0800):                      # four keys down each side of the glass
+        for z in (0.0265, 0.0085, -0.0095, -0.0275):
+            K.box(t, (x, 0.0034, z), (0.0150, 0.0024, 0.0110), K.DETAIL, r=0.002, bevel=0.0007, colour="grey", back=False)
+    for x in (0.0905, -0.0905):
+        for z in (0.0500, -0.0560):
+            K.stud(t, (x - math.copysign(0.002, x) * (z < 0), 0.0030, z), np.eye(3), 0.0026, 0.0011, "socket_black", 8, "dark")
+    # it hangs between two plates bolted to the face
+    for s in (1, -1):
+        K.box(t, (s * 0.0935, -0.030, -0.030), (0.0040, 0.0560, 0.0360), K.ALLOY, r=0.006, bevel=0.0008)
+        K.stud(t, (s * 0.0955, -0.024, -0.030), K.turn("z", -90 * s), 0.0048, 0.0030, "socket", 10)
     p.merge(t.moved(M, at))
     made = {}
     q = Part("dash_display")
-    V = np.array([(w / 2, -0.0020, s0 - h / 2), (-w / 2, -0.0020, s0 - h / 2), (-w / 2, -0.0020, s0 + h / 2), (w / 2, -0.0020, s0 + h / 2)])
+    y = -0.0002
+    V = np.array([(w / 2, y, s0 - h / 2), (-w / 2, y, s0 - h / 2), (-w / 2, y, s0 + h / 2), (w / 2, y, s0 + h / 2)])
     q.add(V, np.tile([0, 1.0, 0], (4, 1)), [[0, 1, 2], [0, 2, 3]], "dash_lcd_page", uv=[(0, 0), (1, 0), (1, 1), (0, 1)])
     made["dash_display"] = q.moved(M, at)
     n = SCREEN["lights"]
     for i in range(n):
         q = Part(f"REVLED_COWL_{i:02d}")
-        slab(q, [K.plaque(0.0112, 0.0056, 0.0018) + [((n - 1) / 2 - i) * SCREEN["step"], z_lit]], -0.0030, 0.0006, GLOW + C.rev_band(i, n), bevel=0.0008, back=False)
+        slab(q, [K.plaque(0.0112, 0.0056, 0.0018) + [((n - 1) / 2 - i) * SCREEN["step"], z_lit]], -0.0006, 0.0026, GLOW + C.rev_band(i, n), bevel=0.0008, back=False)
         made[q.name] = q.moved(M, at)
     return made
 
@@ -121,22 +190,36 @@ def wound(q):
     return q if area2(q) > 0 else q[::-1]
 
 
-def outward(q):
-    """The normals of the wall that stands on a loop (x, z), along y"""
-    t = unit(np.roll(q, -1, 0) - np.roll(q, 1, 0))
-    return np.stack([t[:, 1], 0 * t[:, 0], -t[:, 0]], 1)
-
-
-def rear_screen(p):
-    """The rear camera's screen on its arm. The picture is the game's live mirror (MIRROR_0): the glass is modelled a little
+def rear_screen(p, form):
+    """The rear camera's screen on its bracket. The picture is the game's live mirror (MIRROR_0): the glass is modelled a little
     round, so that it shows as wide a view as the camera of a real one"""
     M, at, (w, h) = looking(REAR["left"], REAR["tilt"]), REAR["at"], REAR["size"]
     t = Part("rear")
-    frame = K.plaque(w + 0.020, h + 0.018, 0.009)
-    slab(t, [frame, K.plaque(w, h, 0.003)], -0.014, 0.003, K.NYLON, bevel=0.0020, back=K.NYLON)
-    K.box(t, (0, -0.017, 0), (w - 0.02, 0.012, h - 0.02), K.ALLOY, r=0.006)
+    frame = wound(K.W.fillet([(5e2 * w + 9, 5e2 * h + 9, 9), (-5e2 * w - 9, 5e2 * h + 9, 9), (-5e2 * w - 9, -5e2 * h - 17, 9), (5e2 * w + 9, -5e2 * h - 17, 9)], 18))
+    slab(t, [frame, K.plaque(w, h, 0.003)], -0.0140, 0.0030, K.NYLON, bevel=0.0018, back=K.NYLON)
+    K.box(t, (0, -0.0190, -0.003), (w - 0.030, 0.0120, h - 0.020), K.ALLOY, r=0.006, bevel=0.0015)
+    zf = -h / 2 - 0.0095
+    for x in (0.060, 0.047, 0.034):
+        K.spin(t, [(0, 0.0036), (0.0010, 0.0036), (0.0016, 0.0030), (0.0016, 0.0)], np.eye(3), (x, 0.0030, zf), segs=10, colour="grey")
+    label(t, "radio", np.eye(3), (-0.052, 0.0030, zf), 0.026, a=(0.345, 0.09), b=(0.655, 0.23))
+    # a yoke on the back, clamped to the arm by a thumb wheel each side
+    for s in (1, -1):
+        K.box(t, (s * 0.030, -0.0340, 0.004), (0.0040, 0.0240, 0.0300), K.ALLOY, r=0.004, bevel=0.0008)
+        K.spin(t, [(0, 0.0085), (0.0080, 0.0085), (0.0090, 0.0075), (0.0090, 0.0)], K.turn("z", -90 * s), (s * 0.032, -0.0360, 0.004), segs=18, strip="knurl", crisp=40)
     p.merge(t.moved(M, at))
-    tube(p, curve([at + M @ [0, -0.020, -0.010], at + [0.004, -0.045, -0.030], at + [0.004, -0.085, -0.032]], 5), 0.010, K.ALLOY, segs=12)
+    pin = at + M @ [0, -0.0360, 0.004]
+    foot, n = form.on_face(0.004, 0.768)
+    F = standing(n)
+    K.box(p, foot + n * 0.002, (0.080, 0.004, 0.030), K.ALLOY, F, r=0.005, bevel=0.0008)
+    for x in (0.031, -0.031):
+        K.stud(p, foot + n * 0.004 + F @ [x, 0, 0], F, 0.0050, 0.0034, "socket", 10)
+    d = unit(pin - foot)
+    A = np.stack([unit(np.cross(d, [0, 0, 1.0])), d, unit(np.cross(unit(np.cross(d, [0, 0, 1.0])), d))], 1)
+    A[:, 0] *= np.sign(np.linalg.det(A))
+    K.box(p, 0.5 * (pin + foot), (0.0540, np.linalg.norm(pin - foot) + 0.006, 0.0070), K.ALLOY, A, r=0.002, bevel=0.0010)
+    tail = at + M @ [-0.040, -0.026, -0.020]
+    out, _n = form.on_face(-0.075, 0.745)
+    K.pipe(p, curve(np.array([tail, tail + M @ [0, -0.030, -0.012], out + [0.01, 0.030, -0.004], out]), 5), 0.0032, "sleeve", 6)
     g = Part("MIRROR_0")
     x, z = np.linspace(w / 2, -w / 2, 9), np.linspace(-h / 2, h / 2, 5)
     X, Z = np.meshgrid(x, z, indexing="ij")
@@ -146,73 +229,26 @@ def rear_screen(p):
     return g.moved(M, at)
 
 
-# the switch panel, from the top row down: (colour, whether it's guarded) for a button, a name for the rest
-ROWS = [[("red", True), ("red", True), "toggle", "toggle"], [("white", False), ("white", False), ("blue", False), ("blue", False)], [("green", False), ("green", False), ("yellow", False), ("yellow", False)],
-        ["toggle", "toggle", "toggle", "toggle"], ["knob", "knob", "knob"], [("green", False), ("white", False), ("orange", False), ("red", True)]]
-
-
-def tower(p):
-    M, at, (w, h) = looking(TOWER["left"], TOWER["tilt"]), TOWER["at"], TOWER["size"]
-    t = Part("tower")
-    face = K.W.fillet([(5e2 * w - 6, 5e2 * h, 14), (-5e2 * w + 6, 5e2 * h, 14), (-5e2 * w, -5e2 * h, 14), (5e2 * w, -5e2 * h, 14)], 15)
-    slab(t, [face], -0.055, 0.0, K.CARBON, bevel=0.003, front=False)
-    slab(t, [inset(wound(face), 0.005)], -0.004, 0.0030, K.ALLOY, bevel=0.0012, back=False)
-    pitch = h / len(ROWS)
-    for j, row in enumerate(ROWS):
-        z = h / 2 - pitch * (j + 0.5)
-        for i, what in enumerate(row):
-            x = (len(row) - 1) / 2 * (w / len(row) * 0.92) - i * (w / len(row) * 0.92)
-            if what == "toggle":
-                switch(t, x, z)
-            elif what == "knob":
-                a, b = steering.knob("teal")
-                set_on(t, a, (x, z), 0.0030)
-                t.merge(b.moved(np.eye(3), (x, 0.0030, z)))
-            else:
-                set_on(t, steering.button(*what), (x, z), 0.0030)
-    p.merge(t.moved(M, at))
-    # what carries it: a box down to the tunnel and a brace to the dash
-    lower = at + M @ [0, -0.040, -0.120]
-    K.box(p, (0.030, 0.090, 0.360), (0.150, 0.300, 0.120), K.CARBON, r=0.02, bevel=0.004)
-    K.box(p, 0.5 * (lower + [0.030, 0.0, 0.40]), (0.130, 0.090, 0.200), K.CARBON, K.turn("x", 24), r=0.012)
-    top = at + M @ [0, -0.045, 0.100]
-    tube(p, [top, (0.050, -0.360, 0.700)], 0.013, K.ALLOY, segs=12)
-
-
-def switch(t, x, z):
-    """A toggle between two guards"""
-    q = Part("switch")
-    revolve(q, [(0, 0.0062), (0.0030, 0.0062), (0.0040, 0.0048), (0.0040, 0.0022)], 14, "alloy_bare", crisp=25)
-    set_on(t, q, (x, z), 0.0030)
-    tube(t, [(x, 0.005, z), (x, 0.0200, z + 0.0055)], [0.0018, 0.0030], "alloy_bare", segs=8)
-    for s in (1, -1):
-        K.box(t, (x + s * 0.0095, 0.0115, z), (0.0018, 0.018, 0.022), K.ALLOY, r=0.0008, bevel=0.0004)
-
-
 def column(p):
     """The steering column from the quick release to the firewall, in its carbon shroud, and the bracket it hangs in"""
     a = C.WHEEL[:, 1]
     at = lambda d: C.PIVOT - a * d
-    tube(p, [at(0.112), at(0.150)], 0.0245, K.ALLOY, segs=20)
+    W = C.WHEEL
+    K.spin(p, [(0, 0.0150), (0, 0.0235), (0.0015, 0.0250), (0.0100, 0.0250), (0.0115, 0.0235), (0.0115, 0.0205), (0.0300, 0.0205)], W @ K.turn("x", 180), at(0.112), K.ALLOY, 24, crisp=25)
+    for k in range(4):
+        e = W @ [0.0250 * math.sin(k * math.pi / 2 + 0.6), 0, 0.0250 * math.cos(k * math.pi / 2 + 0.6)]
+        K.stud(p, at(0.1178) + e, standing(unit(e), a), 0.0026, 0.0014, "socket", 8)
     tube(p, [at(0.112), at(0.520)], 0.0150, "steel_dark", segs=14)
     tube(p, [at(0.520), (0.330, -0.930, 0.330)], 0.0110, "steel_dark", segs=10)
-    t = Part("shroud")
-    q = K.W.fillet([(34, 34, 14), (-34, 34, 14), (-40, -30, 16), (40, -30, 16)], 18)
-    slab(t, [q], -0.330, -0.140, K.CARBON, bevel=0.004)
-    p.merge(t.moved(C.WHEEL, C.PIVOT))
-    K.box(p, at(0.300) + [0, 0, 0.034], (0.150, 0.080, 0.030), K.ALLOY, C.WHEEL, r=0.008)
-
-
-def pedals(p):
-    """Three pedals on a slotted plate, hinged at the floor, with their master cylinders ahead of them"""
-    x0, y0 = 0.372, -0.560
-    K.box(p, (x0, y0 - 0.030, FLOOR_Z + 0.012), (0.330, 0.360, 0.012), K.ALLOY, r=0.012)
-    heel = K.turn("x", 62)
-    K.box(p, (x0, y0 + 0.165, FLOOR_Z + 0.030), (0.330, 0.006, 0.110), K.ALLOY, heel, r=0.010)
-    for x, w, h, z in ((x0 + 0.108, 0.058, 0.080, 0.330), (x0 + 0.005, 0.082, 0.085, 0.330), (x0 - 0.100, 0.052, 0.150, 0.300)):
-        foot, top = np.array([x, y0 - 0.020, FLOOR_Z + 0.030]), np.array([x, y0 + 0.012, z + 0.02])
-        for s in (1, -1):
-            tube(p, [foot + [s * 0.014, 0, 0], top + [s * 0.010, -0.014, 0]], 0.0070, K.ALLOY, segs=10)
-        K.box(p, top + [0, 0, -0.015], (w, 0.008, h), "alloy_bare", K.turn("x", 14), r=0.008, holes=[K.plaque(0.010, 0.010, 0.0049) + [i * 0.018, j * 0.022] for i in (-1, 1) for j in (-1, 0, 1)])
-        tube(p, [foot + [-0.030, 0, 0], foot + [0.030, 0, 0]], 0.0090, "alloy_bare", segs=12)
-        tube(p, [foot + [0, -0.030, 0.050], foot + [0, -0.200, 0.040]], 0.0170, K.ALLOY, segs=14)
+    K.spin(p, [(-0.030, 0.0190), (-0.022, 0.0215), (0.022, 0.0215), (0.030, 0.0190)], W, at(0.520), segs=12, colour="alloy")
+    # the shroud: a tapered carbon tube, split along its sides
+    q = lambda k, lift=0.0: K.W.fillet([(34 * k, 33 * k + lift, 13 * k), (-34 * k, 33 * k + lift, 13 * k), (-39 * k, -30 * k + lift, 15 * k), (39 * k, -30 * k + lift, 15 * k)], 18)
+    rows = [(0.880, 0.1400), (0.945, 0.1408), (0.985, 0.1430), (1.0, 0.1470), (1.04, 0.220), (1.16, 0.330)]
+    K.loft(p, [C.on_wheel(np.stack([q(k)[:, 0], np.full(len(q(k)), -d), q(k)[:, 1]], 1)) for k, d in rows], K.CARBON, caps=(True, False))
+    for s in (1, -1):
+        side = lambda d, k: C.on_wheel(np.array([[s * 0.0368 * k, -d, 0.0]]))[0]
+        K.brick(p, 0.5 * (side(0.147, 1.0) + side(0.330, 1.16)), (0.0006, 0.183, 0.0014), K.BLACK, W @ K.turn("z", 1.9 * s))
+        for d, k in ((0.165, 1.012), (0.225, 1.047)):
+            for z in (0.012, -0.012):
+                K.stud(p, side(d, k) + W @ [-s * z * 0.08, 0, z], W @ K.turn("z", -90 * s), 0.0034, 0.0016, "quarter_turn", 10, "dark")
+    K.box(p, at(0.300) + [0, 0, 0.040], (0.150, 0.080, 0.012), K.ALLOY, W, r=0.008, bevel=0.0015)
