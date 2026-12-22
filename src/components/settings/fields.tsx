@@ -77,7 +77,7 @@ export interface ChoiceDef extends RowBase<string> {
   kind: "segmented" | "select" | "tiles";
   options: readonly ChoiceOption[] | ((env: SettingsEnv) => readonly ChoiceOption[]);
   /** Tiles: columns from `sm` up (from the env when the options it shows vary) */
-  columns?: 2 | 3 | 4 | ((env: SettingsEnv) => 2 | 3 | 4);
+  columns?: 2 | 3 | 4 | 5 | ((env: SettingsEnv) => 2 | 3 | 4 | 5);
   /** Tiles: a picture above each title */
   media?: (id: string, chosen: boolean) => React.ReactNode;
 }

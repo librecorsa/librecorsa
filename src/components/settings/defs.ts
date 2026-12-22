@@ -10,7 +10,8 @@ import { HOSTED_CONTENT } from "@/lib/hosted-content";
 import { MOUSE_PEDAL_DEADZONE_MAX, MOUSE_PEDAL_TRAVEL_MAX, MOUSE_PEDAL_TRAVEL_MIN } from "@/lib/input/mouse-pedals";
 import { MOUSE_STEER_TRAVEL_MAX, MOUSE_STEER_TRAVEL_MIN } from "@/lib/input/mouse-steer";
 import { TILT_DEAD_ZONE_MAX_DEG, TILT_LINEARITY_MAX, TILT_LINEARITY_MIN, isTouchDevice, requestTiltPermission } from "@/lib/input/touch-input";
-import { mobileClassGpu } from "@/lib/vr/headset";
+import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
+import { renderQuality, straightToScreen } from "@/lib/render/graphics-preset";
 import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES } from "@/lib/render/camera-modes";
 import { RENDER_SCALE_FLOOR, UPSCALE_MODES, sharpLowStepAllowed } from "@/lib/render/adaptive-quality";
 import { MAX_VISIBLE_CARS_CHOICES, autoMaxVisibleCars, parseMaxVisibleCars } from "@/lib/render/visible-cars";
@@ -1157,6 +1158,10 @@ export const revLights = toggle({
 
 // ---- Display > Graphics
 
+/** Very Low with one view: no post chain, so the rows that live in it say so (graphics-preset.ts straightToScreen) */
+const drawsStraight = (env: SettingsEnv): boolean =>
+  straightToScreen(env.settings.graphics.quality, { triple: env.settings.screens.mode === "triple", headset: isStandaloneHeadset() });
+
 export const quality = choice("tiles", {
   id: "quality",
   get label() { return rt("quality.label"); },
@@ -1165,18 +1170,19 @@ export const quality = choice("tiles", {
   options: (env) => {
     const touch = mobileClassGpu();
     return [
+      { id: "verylow", label: rt("quality.options.verylow"), detail: rt("quality.details.verylow") },
       { id: "low", label: rt("quality.options.low"), detail: rt("quality.details.low") },
       { id: "medium", label: rt("quality.options.medium"), detail: rt(touch ? "quality.details.mediumTouch" : "quality.details.medium") },
       { id: "high", label: rt("quality.options.high"), detail: rt(touch ? "quality.details.highTouch" : "quality.details.high") },
       ...(env.ultraAvailable ? [{ id: "ultra", label: rt("quality.options.ultra"), detail: rt("quality.details.ultra") }] : []),
     ];
   },
-  columns: (env) => (env.ultraAvailable ? 4 : 3),
+  columns: (env) => (env.ultraAvailable ? 5 : 4),
   // A desktop whose GPU can't carry the preset chosen (gpu-health.ts: an older Intel chip on High or Ultra, a CPU
   // rasteriser above Low) is told so, with the preset that suits it. Phones have their own defaults
   hint: (env) => {
     const q = env.settings.graphics.quality;
-    if (q === "low" || mobileClassGpu()) return undefined;
+    if (renderQuality(q) === "low" || mobileClassGpu()) return undefined;
     const gpu = deviceGpuClass();
     if (gpu === "software") return rt("quality.softwareSlow");
     if (gpu === "weak" && (q === "high" || q === "ultra")) return rt(q === "ultra" ? "quality.weakUltra" : "quality.weakHigh");
@@ -1193,7 +1199,7 @@ export const sharpLow = toggle({
   get label() { return rt("sharpLow.label"); },
   // From a Lowest resolution of 70% up, automatic quality keeps it on (adaptive-quality.ts, SHARP_LOW_OFF_SCALE)
   hint: (env) => rt(sharpLowStepAllowed(env.settings.graphics.autoQualityMinScale) ? "sharpLow.hintAuto" : "sharpLow.hint"),
-  off: (env) => (env.settings.graphics.quality === "low" ? null : rt("sharpLow.off")),
+  off: (env) => (renderQuality(env.settings.graphics.quality) === "low" ? null : rt("sharpLow.off")),
   ...graphics("sharpLow"),
 });
 
@@ -1224,6 +1230,7 @@ export const sharpen = toggle({
   id: "sharpen",
   get label() { return rt("sharpen.label"); },
   hint: () => rt("sharpen.hint"),
+  off: (env) => (drawsStraight(env) ? rt("sharpen.offVeryLow") : null),
   ...graphics("sharpen"),
 });
 
@@ -1263,7 +1270,7 @@ export const autoQualityMinScale = choice("select", {
     const g = env.settings.graphics;
     if (g.autoQualityMinScale < 1 || g.renderScale > 1) return rt("autoQualityMinScale.hint");
     // Low has no effects on its ladder: at 100% nothing is left to step down
-    return rt(g.quality === "low" ? "autoQualityMinScale.hintLow" : "autoQualityMinScale.hintEffects");
+    return rt(renderQuality(g.quality) === "low" ? "autoQualityMinScale.hintLow" : "autoQualityMinScale.hintEffects");
   },
   off: (env) => (env.settings.graphics.autoQuality ? null : rt("autoQualityMinScale.off")),
   options: AUTO_QUALITY_MIN_SCALES.map((v) => ({ id: v.toFixed(1), label: pct(v) })),
@@ -1634,7 +1641,7 @@ export const radialBlur = slider({
   max: 1,
   step: 0.05,
   format: pctOrOff,
-  off: feelOff,
+  off: (env) => (drawsStraight(env) ? rt("radialBlur.offVeryLow") : feelOff(env)),
   ...camFeel("radialBlur"),
 });
 
