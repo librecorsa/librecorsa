@@ -16,25 +16,28 @@ import cabin_seat
 import cabin_shell
 import cabin_switches
 import cockpit
+import diffuser
 import floor
 import front
 import hardware
 import palette
 import panels
-import rear
+import rear_lamp
 import sides
 import steering
+import tail
 import top
 import wheels
+import wing
 import wiper
 
 CABIN = (cabin_shell, cabin_doors, cabin_roof, cabin_cage, cabin_dash, cabin_switches, cabin_pedals, cabin_seat, cabin_nets, cabin_kit, cabin_rear)
-MODULES = (front, top, sides, rear, hardware, floor) + CABIN
+MODULES = (front, top, sides, tail, rear_lamp, diffuser, wing, hardware, floor) + CABIN
 SIDED = ("wing", "cove", "door", "cheek", "quarter", "side_glass", "side_post", "side_rear")     # drawn on the left only
 
 
 def build(with_wheels=True, only=None):
-    """`only`: names of panels to cut and modules to run (front, top, sides, rear, hardware, wiper, wing, floor), while working on them"""
+    """`only`: names of panels to cut and modules to run (front, top, sides, tail, hardware, wiper, floor, ...), while working on them"""
     mats = palette.materials()
     t = time.time()
     L = panels.shut_lines(front)

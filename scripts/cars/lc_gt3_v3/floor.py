@@ -67,16 +67,11 @@ def front_liner(p, L):
 
 
 def rear_liner(p, L):
-    """Behind the wheel the arch is open to the back: its roof runs on under the quarter's edge to the tail panel"""
-    x_in = 0.622
-    D = drum(p, "R", x_in, 52, 205)
-    e = L["quarter_low"]
-    y = np.r_[D[0, 0], np.linspace(e[0, 1] + 0.004, 2.092, 13)]
-    z = np.r_[D[0, 1], np.interp(y[1:], e[:, 1], e[:, 2]) + 0.012]
-    xb = land(BASE, SIDEV, np.stack([y, z], 1))[:, 0] - 0.008
-    grid(p, np.stack([np.stack([np.full(len(y), x_in), y, z], 1), np.stack([xb, y, z], 1)]), "liner_black", out=(0, 0, -1))
-    k = y < 1.75
-    ring = np.concatenate([[(1.75, 0.071), (1.75, float(np.interp(1.75, y, z)))], np.stack([y[k], z[k]], 1)[::-1], D[1:], [(0.968, 0.071)]])
+    """The drum over the wheel; behind it the arch runs on into the outlet beside the bumper (tail.py), and under the shell's edge it is open"""
+    x_in, y_end = 0.622, 1.800
+    D = drum(p, "R", x_in, 58, 205)
+    y = np.linspace(y_end, D[0, 0], 9)[:-1]
+    ring = np.concatenate([[(y_end, 0.071)], np.stack([y, np.interp(y, [D[0, 0], 1.68, y_end], [D[0, 1], 0.750, 0.806])], 1), D, [(0.968, 0.071)]])
     cap(p, np.stack([np.full(len(ring), x_in), ring[:, 0], ring[:, 1]], 1), "liner_black", (1, 0, 0))
 
 
@@ -84,7 +79,7 @@ def backing(L):
     """A dark strip under every shut line, so no gap shows daylight"""
     p = Part("backing")
     outer = ("bonnet_side", "cowl_corner", "screen_side", "pillar_foot", "rear_side", "clip", "door_front", "door_rear", "pillar_rear", "deck_side", "dlo_top", "dlo_foot", "bonnet_front",
-             "bonnet_rear", "screen_foot", "screen_top", "rear_top", "rear_foot", "lip_in", "lip_out", "quarter_rear")
+             "bonnet_rear", "screen_foot", "screen_top", "rear_top", "rear_foot")
     q = Part("half")
     for form, names in ((BASE, outer), (DOOR, ("door_front_low", "door_rear_low"))):
         for name in names:

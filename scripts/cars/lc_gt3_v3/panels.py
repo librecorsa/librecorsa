@@ -121,12 +121,12 @@ def shut_lines(face):
     L["scoop_lip"] = line(B, RIM, [("side", ys, zs), ("side", 0.714, 0.582), ("side", 0.764, 0.500), ("side", 0.792, 0.390), ("side", 0.803, 0.300), ("side", 0.806, float(sill_z(0.806)))])
     # roof to rear quarter: from the side window's rear tip along the C-pillar's foot to the rear screen's lower corner
     L["pillar_rear"] = line(B, ARC, [("side", 1.09, 0.945), ("top", 0.676, 1.22), ("top", 0.640, 1.36), ("top", 0.592, 1.50), ("top", 0.525, 1.60)])
-    # the tail: deck to quarter, the edge of the paint under the deck's lip, the quarter's rear edge, and its lower edge out of
-    # the wheel opening
+    # the tail: deck to quarter; the shell's open edge, under the deck's lip to the middle and round the corner down to the quarter's foot; and
+    # the quarter's lower edge out of the wheel opening
     L["deck_side"] = line(B, RIMT, [("top", 0.525, 1.60), ("top", 0.560, 1.72), ("top", 0.606, 1.88), ("top", 0.634, 2.05), ("rear", 0.645, LIP_Z)])
-    L["lip_in"], L["lip_out"] = split_at(line(B, REARV, [("rear", 0, LIP_Z), ("rear", 0.30, LIP_Z), ("rear", 0.645, LIP_Z), ("rear", 0.80, LIP_Z - 0.002), ("rear", 0.892, LIP_Z - 0.007)]), 0.645, 0)
-    L["quarter_rear"] = line(B, REARV, [("rear", 0.892, LIP_Z - 0.007), ("rear", 0.902, 0.70), ("rear", 0.902, 0.58), ("rear", 0.894, QUARTER_Z)])
-    L["quarter_low"] = leave_arch("R", [("side", 1.705, 0.542), ("side", 1.760, 0.516), ("side", 1.827, 0.506), ("side", 1.93, 0.504), ("side", 2.02, 0.5035), ("rear", 0.894, QUARTER_Z)], RIMT)
+    L["lip_in"], L["quarter_rear"] = split_at(line(B, REARV, [("rear", x, z) for x, z in ((0, LIP_Z), (0.30, LIP_Z), (0.645, LIP_Z), (0.780, LIP_Z - 0.001), (0.858, LIP_Z - 0.008), (0.904, LIP_Z - 0.030), (0.926, 0.774),
+                                                                                         (0.934, 0.710), (0.936, 0.640), (0.935, 0.570), (0.932, QUARTER_Z))]), 0.645, 0)
+    L["quarter_low"] = leave_arch("R", [("side", 1.705, 0.542), ("side", 1.760, 0.516), ("side", 1.827, 0.506), ("side", 1.93, 0.504), ("rear", 0.932, QUARTER_Z)], RIMT)
     L["sill_top"] = line(B, RIM, [("side", y, float(sill_z(y))) for y in (-0.42, 0.0, 0.4, 0.75, 0.95)])
     return L
 
@@ -134,7 +134,7 @@ def shut_lines(face):
 DOOR_Y = -0.462                       # the door's front edge where it crosses the crease
 SCOOP_TOP = 0.655                     # where the crease ends in the rear intake's lip
 LIP_Z, QUARTER_Z = 0.846, F.TAIL_FOOT       # the paint's edges at the back: under the deck's lip, and at the quarter's foot
-TAIL_C = 0.672
+TAIL_C = 0.672                        # the height of the rear lamp's middle
 CLIP_Z = 0.50                         # how high the front end's shut line meets the wheel opening
 
 
@@ -154,9 +154,9 @@ def oval(a, b, n=160, p=2.6, q=None, top=1.0):
     return np.stack([x, np.where(z > 0, z * top, z)], 1)
 
 
-def bezel_flat(a, b):
+def bezel_flat(a, b, n=120):
     """The tail light's outline in the rear view: a wide oval, a little flatter along the top"""
-    o = oval(a, b, n=120, p=3.6, q=2.6)
+    o = oval(a, b, n=n, p=3.6, q=2.6)
     o[:, 1] += TAIL_C + 0.006 * (o[:, 0] / a) ** 2
     return o
 
@@ -197,8 +197,6 @@ def guides(L, only=None):
         sh = F.shoulder_guide(B, RIM, RIM.TOTAL - 0.80, RIM.TOTAL)
         low = sh[-1][np.argsort(sh[-1][:, 0])]
         G["deck"] = [(both(sh), F.shoulder_mask(B, 1.95, 2.5)), F.across_guide(B, lambda x: np.interp(x, low[:, 0], low[:, 2]), (0.010, 0.024), float(low[-1, 0]) - 0.02)]
-    if want("tail"):
-        G["tail"] = [F.across_guide(B, lambda x: F.TAIL_FOOT + 0 * x, (-0.022, -0.010, -0.005, 0.0, 0.005, 0.010, 0.022), 0.88)]
     if want("door", "quarter"):
         r = F.ledge_guide(B, RIM, L["dlo_foot"], -0.24, 0.90)
         m = F.ledge_mask(B, -0.25, 0.91)
@@ -258,7 +256,7 @@ def build_panels(L, H, face, only=None):
     corner = ("side", *arch_point("R", float(sill_z(0.985)), True))
     c0 = arch_angle("R", float(sill_z(0.985)), True)
     sill = line(B, RIM, [corner, ("side", 0.90, float(sill_z(0.90))), ("side", 0.806, float(sill_z(0.806)))])
-    loop = chain(foot[1], L["pillar_rear"], L["deck_side"], L["lip_out"], L["quarter_rear"], L["quarter_low"][::-1], arch_run("R", LEAVE, c0, 80), sill, L["scoop_lip"][::-1],
+    loop = chain(foot[1], L["pillar_rear"], L["deck_side"], L["quarter_rear"], L["quarter_low"][::-1], arch_run("R", LEAVE, c0, 80), sill, L["scoop_lip"][::-1],
                  L["door_rear"][::-1])
     cut("quarter", "rear_quarter", B, RIM, loop, PAINT, 0.005, 0.028, r=0.0022)
 
@@ -267,16 +265,11 @@ def build_panels(L, H, face, only=None):
 
     cut("deck", "deck", B, RIMT, whole(chain_open(L["rear_foot"], L["deck_side"], L["lip_in"][::-1])), PAINT, 0.006, 0.020)
 
-    # the panel round the light: carbon from corner to corner, set a little under the paint
-    foot_l = line(B, REARV, [("rear", 0.894, QUARTER_Z, "c"), ("rear", 0.842, 0.499), ("rear", 0.804, 0.472), ("rear", 0.785, 0.420), ("rear", 0.778, 0.300, "c"), ("rear", 0.40, 0.313),
-                             ("rear", 0.0, 0.318)])
-    cut("tail", "tail_panel", B, RIMT, whole(chain_open(L["lip_in"], L["lip_out"], L["quarter_rear"], foot_l)), CARBON, 0.005, 0.024, r=0.0030, sink=TAIL_SINK)
     if only is None or "glass" in only:
         glazing(P, L, H)
     return P
 
 
-TAIL_SINK = 0.009
 COWL_SINK = 0.018                     # the trough the wiper stands in, between the bonnet and the glass
 FRIT, PILLAR_FRIT = 0.028, 0.008      # how wide the black band printed round the windscreen is along its top, and up its pillars
 

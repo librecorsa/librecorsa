@@ -1,18 +1,20 @@
 """
-The small hardware on the outside of the LC-GT3 v3: what the crew and the marshals reach for. Bonnet pins, quarter-turns and the
-arches' screws, the towing eyes, the fuel coupling, the air jacks' socket, the two switches at the foot of the screen with their
+The small hardware on the outside of the LC-GT3 v3: what the crew and the marshals reach for. Bonnet latches, quarter-turns and the
+arches' screws, the towing straps, the fuel coupling, the air jacks' socket, the two switches at the foot of the screen with their
 marks, the aerials, the lamps over the start numbers, the side markers and the washers' jets.
 """
 import numpy as np
 
 import exterior_print as X
 import form as F
-from form import FRONTV, REARV, RIM, SIDEV, TOPV, land
-from panels import BASE, BLACK, CARBON, DOOR, TAIL_SINK, sill_z
-from parts import bolt, drawn, fin, recess, ring_flat
+from form import FRONTV, RIM, SIDEV, TOPV, land
+from intake import TOW_X, TOW_Z
+from panels import BASE, BLACK, CARBON, DOOR, sill_z
+from parts import bolt, drawn, recess, ring_flat
 from skin import Part, cap, grid, panel, plate, tube
-from smooth import loop_distance, path, step, unit
+from smooth import Spline, loop_distance, path, step, unit
 from placed import lid, spot, spun, stood
+from tail import BACK, LOWER, POCKET_X, POCKET_Z
 from turned import disc_cap, revolve
 
 SHEET = X.SHEET
@@ -30,7 +32,7 @@ def holes(L):
 def build(P, L):
     p = Part("hardware")
     q = Part("left")
-    bonnet_pins(q)
+    bonnet_latches(q)
     turns(q)
     arch_screws(q)
     number_lamp(q)
@@ -55,16 +57,28 @@ def build(P, L):
 # ---------------------------------------------------------------------------------------------------------------------
 # Fasteners
 # ---------------------------------------------------------------------------------------------------------------------
-def bonnet_pins(p):
-    """One near each corner: a black plate, the pin through it, and a spring clip through the pin"""
-    for at in ((0.440, -2.030), (0.560, -0.735)):
-        def pin(q):
-            spun(q, [(-0.0005, 0.0235), (0.0008, 0.0235), (0.0018, 0.0222), (0.0018, 0.0068), (-0.0020, 0.0060)], 30, "dark", crisp=50)
-            spun(q, [(-0.0020, 0.0044), (0.0130, 0.0044), (0.0152, 0.0030)], 12, "alloy")
-            lid(q, 0.0152, 0.0030, 12, "alloy")
-            wire = path([(-0.0120, -0.0016), (0.0, 0.0), (0.0260, 0.0018), (0.0345, 0.0050), (0.0325, 0.0105), (0.0250, 0.0088), (0.0110, 0.0052), (0.0010, 0.0070), (-0.0080, 0.0050), (-0.0150, 0.0085)], per=2)
-            X.dyed(q, "steel", lambda t: tube(t, np.stack([np.full(len(wire), 0.0088), wire[:, 0], wire[:, 1]], 1), 0.0012, SHEET, segs=5))
-        stood(p, spot(TOPV, at), pin)
+def bonnet_latches(p):
+    """One near each corner, along the car: a flush latch in a black frame, whose lever springs up when its button is pushed"""
+    for at in ((0.440, -2.030), (0.560, -0.748)):
+        c, M = spot(TOPV, at)
+
+        def lay(high):
+            def embed(q):
+                S = land(BASE, TOPV, (c + q[:, :1] * M[:, 1] + q[:, 1:] * M[:, 2])[:, :2])
+                return S + BASE.normal(S) * high
+            return embed
+        shape = lambda d: drawn([(-0.0390 + d, -0.0130 + d, "c"), (0.0390 - d, -0.0165 + d, "c"), (0.0390 - d, 0.0165 - d, "c"), (-0.0390 + d, 0.0130 - d, "c")], 0.0095 - 0.8 * d)
+        kw = dict(h=0.06, edge_h=0.030, corner=0, bottom=False)
+        X.dyed(p, "soot", lambda t: plate(t, shape(0.0020), lay(0.0002), 0.0006, SHEET, r=0.0001, round_n=1, **kw))
+        X.dyed(p, "black", lambda t: plate(t, shape(0.0), lay(0.0008), 0.0024, SHEET, r=0.0009, round_n=2, holes=[shape(0.0034)], **kw))
+        in_ = shape(0.0043)
+        lever = np.concatenate([in_[in_[:, 0] < 0.0135], [[0.0135, 0.0165 - 0.0045], [0.0118, 0.0], [0.0135, -0.0165 + 0.0045]]])
+        lever = lever[np.argsort(np.arctan2(lever[:, 1], lever[:, 0] + 0.010))]
+        X.dyed(p, "dark", lambda t: plate(t, lever, lay(0.0007), 0.0020, SHEET, r=0.0006, round_n=2, **kw))
+        q = Part("button")
+        spun(q, [(0.0002, 0.0088), (0.0014, 0.0088), (0.0019, 0.0082), (0.0019, 0.0070), (0.0014, 0.0064)], 20, "alloy", crisp=40)
+        lid(q, 0.0014, 0.0064, 20, "alloy")
+        p.merge(q.moved(M, c + M[:, 1] * 0.0245))
 
 
 def turns(p):
@@ -72,8 +86,8 @@ def turns(p):
     sill. Each is a low head whose slot is on the sheet"""
     y = np.array([-0.78, -0.50, -0.14, 0.22, 0.47])
     k = 0
-    for fam, flat, sink in ((SIDEV, [(-1.768, 0.405), (-1.768, 0.285), (-1.770, 0.165)], 0.0), (TOPV, [(0.575, -1.690), (0.630, -1.200), (0.500, 1.680), (0.590, 2.020)], 0.0),
-                            (SIDEV, np.stack([y, sill_z(y) - 0.022], 1), 0.0), (REARV, [(0.868, 0.790), (0.868, 0.550)], TAIL_SINK)):
+    for fam, flat in ((SIDEV, [(-1.768, 0.405), (-1.768, 0.285), (-1.770, 0.165)]), (TOPV, [(0.575, -1.690), (0.630, -1.200), (0.500, 1.680), (0.590, 2.020)]),
+                            (SIDEV, np.stack([y, sill_z(y) - 0.022], 1))):
         for at in np.array(flat, float):
             c, M = spot(fam, at)
             k += 1
@@ -85,7 +99,7 @@ def turns(p):
                 e = np.linspace(0, 2 * np.pi, segs, endpoint=False)
                 q.U[len(q.V)] = X.mark_uv("turn", np.cos(e), np.sin(e))
                 disc_cap(q, 0.0013, r * 0.80, segs, SHEET)
-            stood(p, (c - M[:, 0] * sink, M @ turn), head)
+            stood(p, (c, M @ turn), head)
 
 
 def arch_screws(p):
@@ -98,39 +112,45 @@ def arch_screws(p):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Towing eyes
+# Towing straps
 # ---------------------------------------------------------------------------------------------------------------------
-def eye(p, x, c, shank, thick=0.0085, r0=0.0300, r1=0.0425):
-    """A flat red eye standing fore and aft at x, its hole at c (y, z), on a shank whose other end is at `shank` (y0, z0), 36 mm deep"""
-    c, e = np.array(c, float), np.array(shank, float)
-    d = unit(e - c)
-    side = np.array([-d[1], d[0]])
-    a = np.linspace(0, 2 * np.pi, 32, endpoint=False)
-    out = np.array([c + r1 * (np.cos(k) * -d + np.sin(k) * side) for k in np.linspace(-0.72 * np.pi, 0.72 * np.pi, 25)])
-    loop = np.concatenate([out, [e + side * 0.018, e - side * 0.018]])
-    X.dyed(p, "red", lambda q: fin(q, loop, x, thick, SHEET, corner=0.004, h=0.3, edge_h=0.05, holes=[c + r0 * np.stack([np.cos(a), np.sin(a)], 1)]))
-
-
 def front_eye(p):
-    """Between two of the mouth's vanes, short of the splitter's edge, with its arrow on the paint above"""
-    x = -0.235
-    eye(p, x, (-2.218, 0.170), (-1.936, 0.174))
-    X.laid(p, "tow", BASE, FRONTV, land(BASE, FRONTV, np.array([[x, 0.2605]]))[0], 0.041, (0, 0, 1))
+    """A strap in its box in the mouth (intake.tow_box), with its arrow on the paint above"""
+    c = land(BASE, FRONTV, np.array([[TOW_X, TOW_Z + 0.012]]))[0] + [0, 0.0330 + 0.018, 0]
+    M = np.stack([[0, -1.0, 0], [0, 0, 1.0], np.cross([0, -1.0, 0], [0, 0, 1.0])], 1)
+    strap(p, c, M, [(0.004, -0.0088), (-0.0085, -0.003), (-0.006, 0.0075), (0.012, 0.0095), (0.052, 0.002), (0.086, -0.016), (0.092, -0.036), (0.072, -0.046), (0.042, -0.035), (0.014, -0.013), (0.001, -0.0092)], wide=0.036, pin=0.052)
+    X.laid(p, "tow", BASE, FRONTV, land(BASE, FRONTV, np.array([[TOW_X, 0.2605]]))[0], 0.041, (0, 0, 1))
+
+
+def strap(p, c, M, keys, wide=0.040, thick=0.0034, pin=0.056):
+    """A loop of red webbing round a steel pin. `c`: the pin's middle; `M`: axes as columns: out of the car, up, across; `keys`: the
+    loop's middle line (out, up), from under the pin round to over it; `pin`: half the pin's length"""
+    K = path(keys, per=6)
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(K, axis=0), axis=1))]
+    at = Spline(np.linspace(0, s[-1], 26), np.stack([np.interp(np.linspace(0, s[-1], 26), s, K[:, i]) for i in (0, 1)], 1))
+
+    def web(q):
+        k = at(np.clip(q[:, 0], 0, s[-1]))
+        return c + k[:, :1] * M[:, 0] + k[:, 1:] * M[:, 1] + (q[:, 1:] - wide / 2) * M[:, 2]
+    X.dyed(p, "red", lambda t: plate(t, [(0, 0), (s[-1], 0), (s[-1], wide), (0, wide)], web, thick, SHEET, r=0.0014, h=0.05, edge_h=0.016, angle=14, corner=0.0, round_n=1))
+    X.dyed(p, "steel", lambda t: tube(t, [c - M[:, 2] * pin, c + M[:, 2] * pin], 0.0065, SHEET, segs=12))
+    # where the two ends are sewn together: three rows of thread
+    for k in (0.10, 0.15, 0.20):
+        X.dyed(p, "white", lambda t, k=k: tube(t, web(np.array([[s[-1] * (1 - k), 0.004], [s[-1] * (1 - k), wide - 0.004]])) + M[:, 1] * thick * 0.55, 0.0006, SHEET, segs=4))
+
+
+def level(at):
+    """A place from spot() with its axes turned level: out of the car, up, and across"""
+    c, M = at
+    n = unit(M[:, 0] * [1, 1, 0])
+    return c, np.stack([n, [0, 0, 1.0], np.cross(n, [0, 0, 1.0])], 1)
 
 
 def rear_eye(p):
-    """Out of the carbon under the lamp, over the diffuser"""
-    x = 0.500
-    y = float(land(BASE, REARV, np.array([[x, 0.440]]))[0, 1])
-    eye(p, x, (y + 0.062, 0.448), (y - 0.050, 0.446))
-    # the plate it comes out of
-    c, M = spot(REARV, (x, 0.446), up=(0, 0, 1))
-    c = c - M[:, 0] * TAIL_SINK
-    loop = drawn([(-0.034, -0.017, "c"), (0.034, -0.017, "c"), (0.034, 0.017, "c"), (-0.034, 0.017, "c")], 0.010)
-    X.dyed(p, "dark", lambda q: plate(q, loop, lambda f: c + f[:, :1] * M[:, 1] + f[:, 1:] * M[:, 2] + M[:, 0] * 0.0012, 0.0036, SHEET, h=0.2, corner=0, edge_h=0.05, round_n=1, bottom=False))
-    for s in (1, -1):
-        bolt(p, c + M[:, 1] * 0.0255 * s + M[:, 0] * 0.0028, M[:, 0], r=0.0042, high=0.0030, material="alloy_bare", washer=0, segs=6)
-    X.laid(p, "tow", BASE, REARV, land(BASE, REARV, np.array([[x + 0.070, 0.448]]))[0], 0.044, (1, 0, 0), lift=0.0010 - TAIL_SINK)
+    """A strap in the left pocket of the lower tail, with its arrow beside it"""
+    c, M = level(spot(BACK, (POCKET_X, POCKET_Z + 0.014), form=LOWER))
+    strap(p, c - M[:, 0] * 0.016, M, [(0.004, -0.0088), (-0.0085, -0.003), (-0.006, 0.0075), (0.012, 0.0095), (0.054, 0.003), (0.090, -0.020), (0.094, -0.048), (0.072, -0.060), (0.042, -0.043), (0.014, -0.014), (0.001, -0.0092)], wide=0.036)
+    X.laid(p, "tow", LOWER, BACK, land(LOWER, BACK, np.array([[POCKET_X - 0.083, POCKET_Z]]))[0], 0.044, (0, 0, 1), lift=0.0010)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -161,9 +181,10 @@ def fuel(p, side):
 
 
 def air_socket(p):
-    """Where the air line for the jacks goes in, on the right of the tail"""
-    c, M = spot(REARV, (-0.500, 0.445), up=(0, 0, 1))
-    at = (c - M[:, 0] * TAIL_SINK, M)
+    """Where the air line for the jacks goes in: on a boss in the right pocket of the lower tail"""
+    c, M = level(spot(BACK, (-POCKET_X, POCKET_Z), form=LOWER))
+    at = (c - M[:, 0] * 0.010, M)
+    stood(p, at, lambda q: spun(q, [(-0.0320, 0.0330), (-0.0030, 0.0300), (-0.0010, 0.0290), (-0.0010, 0.0200)], 24, "black", crisp=25))
 
     def socket(q):
         spun(q, [(-0.0010, 0.0290), (0.0012, 0.0290), (0.0026, 0.0276), (0.0026, 0.0205)], 24, "dark", crisp=50)
@@ -174,7 +195,7 @@ def air_socket(p):
     for k in range(4):
         a = np.pi / 4 + k * np.pi / 2
         bolt(p, at[0] + (M[:, 1] * np.cos(a) + M[:, 2] * np.sin(a)) * 0.0248 + M[:, 0] * 0.0024, M[:, 0], r=0.0023, high=0.0018, material="steel_dark", washer=0, segs=6)
-    X.laid(p, "air", BASE, REARV, land(BASE, REARV, np.array([[-0.560, 0.445]]))[0], 0.042, (0, 0, 1), lift=0.0010 - TAIL_SINK)
+    X.laid(p, "air", LOWER, BACK, land(LOWER, BACK, np.array([[-POCKET_X + 0.083, POCKET_Z]]))[0], 0.042, (0, 0, 1), lift=0.0010)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -256,7 +277,7 @@ def handle(p):
     def flap(q):
         S = land(DOOR, SIDEV, q)
         return S + DOOR.normal(S) * (-0.0022 + 0.0016 * step(q[:, 0], y1 - 0.030, y1))[:, None]          # its free end stands a little proud
-    plate(p, out, flap, 0.0044, CARBON, r=0.0014, h=0.030, edge_h=0.014, corner=0, round_n=2)
+    plate(p, out, flap, 0.0044, CARBON, r=0.0014, h=0.050, edge_h=0.024, corner=0, round_n=2)
     # the pin it turns on
     c, M = spot(SIDEV, (y0 + 0.010, z), up=(0, 0, 1), form=DOOR)
     for s in (1, -1):
