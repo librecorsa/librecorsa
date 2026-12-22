@@ -156,10 +156,10 @@ async function main() {
     const crossBad = await recordUsage(deps, report({ ...good, fps_device: 'fridge_60_90', fps_quality: 'insane_60_90', hold: 'battery', stutter: 'lots', recovery: 'bsod' }, 'RW'));
     check('hardware: an fps split, hold, stutter or recovery outside their lists is left out', crossBad.status === 200 && (await extraRows()).length === hwBefore);
     check(
-      'hardware: fps_device (24) and fps_quality (24) are the only crossed fields',
+      'hardware: fps_device (24) and fps_quality (30) are the only crossed fields',
       USAGE_EXTRAS.fps_device.length === 24 &&
         USAGE_EXTRAS.device.every((d) => USAGE_EXTRAS.fps.every((f) => (USAGE_EXTRAS.fps_device as readonly string[]).includes(`${d}_${f}`))) &&
-        USAGE_EXTRAS.fps_quality.length === 24 &&
+        USAGE_EXTRAS.fps_quality.length === 30 &&
         USAGE_EXTRAS.quality.every((q) => USAGE_EXTRAS.fps.every((f) => (USAGE_EXTRAS.fps_quality as readonly string[]).includes(`${q}_${f}`))) &&
         Object.keys(USAGE_EXTRAS).filter((k) => k.startsWith('fps_') && !['fps_device', 'fps_quality'].includes(k)).length === 0,
     );

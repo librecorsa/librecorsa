@@ -51,7 +51,7 @@ export const USAGE_EXTRAS = {
    */
   renderer: ["webgl", "webgpu", "webgl_fallback"],
   /** The graphics preset the player chose (before the automatic quality's steps) */
-  quality: ["low", "medium", "high", "ultra"],
+  quality: ["verylow", "low", "medium", "high", "ultra"],
   /**
    * Frames drawn a second over the stretch's driving, in bands (usage-render.ts fpsBucket): under 30, 30-45, 45-60,
    * 60-90, 90-144, 144 and over. Left out when the stretch drew too little to say
@@ -85,6 +85,7 @@ export const USAGE_EXTRAS = {
    * Left out when either is
    */
   fps_quality: [
+    "verylow_lt30", "verylow_30_45", "verylow_45_60", "verylow_60_90", "verylow_90_144", "verylow_144_up",
     "low_lt30", "low_30_45", "low_45_60", "low_60_90", "low_90_144", "low_144_up",
     "medium_lt30", "medium_30_45", "medium_45_60", "medium_60_90", "medium_90_144", "medium_144_up",
     "high_lt30", "high_30_45", "high_45_60", "high_60_90", "high_90_144", "high_144_up",
