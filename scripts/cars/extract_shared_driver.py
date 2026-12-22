@@ -28,11 +28,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kart_driver import Figure, copy_accessor, m2q
 from port_sketchfab_gt3 import GlbWriter, SourceGlb
 
-DEFAULT_SRC = '/Users/alpyalay/Documents/GitHub/librecorsa/public/cars/f1-2007/model/f1-2007-honda.glb'
-DEFAULT_OUTS = (
-    '/Users/alpyalay/Documents/GitHub/librecorsa/public/cars/shared/driver/f1-2007-driver.glb',
-    '/Users/alpyalay/Documents/GitHub/lc-wt-circ/public/cars/shared/driver/f1-2007-driver.glb',
-)
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+DEFAULT_SRC = os.path.normpath(os.path.join(ROOT, 'public/cars/f1-2007/model/f1-2007-honda.glb'))
+DEFAULT_OUTS = (os.path.normpath(os.path.join(ROOT, 'public/cars/shared/driver/f1-2007-driver.glb')),)
 
 STRIP_NODES = frozenset({
     'DRV_HELMET',
