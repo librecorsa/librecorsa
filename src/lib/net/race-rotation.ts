@@ -263,21 +263,16 @@ const DAY_MS = 86_400_000;
 export const WEEKLY_PAIRS_WITHOUT_PLAN: ReadonlySet<string> = new Set([
   "barbagallo|nissan-r32-jtcc",
   "chang|mtr-496r",
-  "chang|nissan-r33-jgtc",
   "grobnik|mtr-496r",
   "le_mans_82|mtr-496r",
   "monaco|liana",
   "norisring|nissan-r33-jgtc",
   "oschersleben|mtr-496r",
   "oschersleben|nissan-r33-jgtc",
-  "rwanda_official|lc-lmdh",
-  "rwanda_official|mtr-496r",
   "sachsenring|mtr-496r",
-  "sachsenring|nissan-r32-jtcc",
   "spielberg_south|liana",
   "spielberg_south|nissan-r32-jtcc",
   "vir|lc-lmdh",
-  "vir|mtr-496r",
 ]);
 
 /** The key of a pair in WEEKLY_PAIRS_WITHOUT_PLAN */

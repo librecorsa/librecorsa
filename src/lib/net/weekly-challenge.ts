@@ -117,7 +117,7 @@ export function isPermanentChallengeId(id: string): boolean {
  * circuit and circuits used with their author's permission: none converted from a Sketchfab model
  * (`quality: "sketchfab"` in public/tracks/index.json), and no hill climb (a week's races need a lap). Daytona, Sebring,
  * Jeddah, Road America and Las Vegas: the LC26's plan lap there (`planLapS`, scripts/ai/check-lines.ts on the hosted
- * track files, 10 Dec 2026).
+ * track files, 10 Dec 2026). Lusail, Korea, Hokkaido and VIR's North course: the same, on the track files of 22 Dec 2026.
  */
 const LAP_S = {
   rwanda_official_short: 91,
@@ -143,6 +143,10 @@ const LAP_S = {
   jeddah: 97,
   road_america: 96,
   las_vegas: 104,
+  vir_north: 64,
+  lusail: 90,
+  korea: 103,
+  hokkaido: 97,
 } as const;
 type Circuit = keyof typeof LAP_S;
 /** Dunsfold is for time trials only: that week's races are here, in the 2026 prototype */
@@ -150,11 +154,15 @@ const HOME: Circuit = "rwanda_official";
 /**
  * The cars, with their lap time as a multiple of the prototype's. The Audi R8 Hypercar's, the JS P4's, the LC25's and the
  * Copa Montana's: the median of their laps over the LC26's plan lap on six circuits each (the plan's lap, or the own
- * driver's where the car races on it; check-lines.ts on the hosted track files, 10 Dec 2026)
+ * driver's where the car races on it; check-lines.ts on the hosted track files, 10 Dec 2026). The MP4-13's, the Formula
+ * Renault 3.5's, the MX-5 Cup's and the Euro NASCAR's: the same median over Spielberg, Chang, Oschersleben, Grobnik,
+ * Okayama and Barbagallo, the clean laps only (22 Dec 2026)
  */
 const PACE = {
   lc26: 1,
   lc25: 0.96,
+  "mclaren-mp4-13": 1.09,
+  "fr35-2014": 1.13,
   "lc-lmdh": 1.15,
   "audi-r8-hit": 1.17,
   "amg-gt3": 1.2,
@@ -163,6 +171,8 @@ const PACE = {
   "nissan-r32-jtcc": 1.4,
   "ligier-jsp4": 1.41,
   "copa-montana": 1.56,
+  euronascar: 1.54,
+  "mx5-cup": 1.62,
   liana: 1.9,
 } as const satisfies Partial<Record<VehicleModelId, number>>;
 type Car = keyof typeof PACE;
@@ -194,7 +204,7 @@ const weekRules = (week: number): Pick<ChallengeRules, "assists" | "realism"> =>
  * drivers (scripts/verify/verify-weekly-challenge.ts holds them to a frozen copy). From 25 January 2027 (2027-W04) the
  * weeks follow the 2027 calendars as published by 10 December 2026: IMSA's (the Rolex 24 at Daytona, the 12 Hours of
  * Sebring, the Six Hours of the Glen, Road America and VIR), F1's (Monaco, Austria, Türkiye, Las Vegas), the WEC's
- * (Le Mans), DTM's (the Red Bull Ring, Oschersleben, the Norisring, the Sachsenring), SUPER GT's (Okayama), GT World
+ * (Qatar, Le Mans), DTM's (the Red Bull Ring, Oschersleben, the Norisring, the Sachsenring), SUPER GT's (Okayama), GT World
  * Challenge Asia's (Chang), Formula E's (Jeddah) and NASCAR's (the Glen's short course). Where two fall in one week, the
  * week takes one: F1's Saudi round (19-21 Mar) shares Sebring's week, so Jeddah's is Formula E's in April; Okayama's
  * Japan Cup and Wanneroo's Supercars (both 6-8 Aug) share Road America's.
@@ -222,25 +232,25 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
   ["chang", "lc26"], // 1 Mar
   ["norisring", "nissan-r33-jgtc"], // 8 Mar
   ["sebring", "audi-r8-hit"], // 15 Mar: the 12 Hours of Sebring, 17-20 Mar
-  ["rwanda_official", "mtr-496r"], // 22 Mar
+  ["lusail", "lc-lmdh"], // 22 Mar: the WEC's Qatar 1812 km, 25-27 Mar
   ["okayama", "nissan-r33-jgtc"], // 29 Mar: the GT season opens here on 3-4 Apr
-  ["istanbul_park", "lc-lmdh"], // 5 Apr
+  ["korea", "amg-gt3"], // 5 Apr
   ["jeddah", "lc26"], // 12 Apr: Formula E's Jeddah round, 16-17 Apr
   ["spielberg", "amg-gt3"], // 19 Apr: GT3 race weekend, 23-25 Apr
   ["chang", "amg-gt3", "bmw-m4-gt3"], // 26 Apr: GT3 race weekend, 1-2 May
   ["oschersleben", "amg-gt3"], // 3 May: GT3 race weekend, 7-9 May
   ["sachsenring", "lc26"], // 10 May
-  ["vir", "mtr-496r"], // 17 May
-  ["barbagallo", "liana"], // 24 May
+  ["vir_north", "mx5-cup"], // 17 May
+  ["spielberg_south", "fr35-2014"], // 24 May
   ["monaco", "lc26"], // 31 May: the grand prix, 4-6 Jun
   ["le_mans_82", "lc-lmdh"], // 7 Jun: the 24 hours, 12-13 Jun
-  ["sachsenring", "nissan-r32-jtcc"], // 14 Jun
+  ["watkins_glen_short", "euronascar"], // 14 Jun
   ["watkins_glen", "lc-lmdh"], // 21 Jun: the Six Hours of the Glen, 24-27 Jun
   ["norisring", "amg-gt3"], // 28 Jun: GT3 race weekend, 2-4 Jul
   ["spielberg", "lc26"], // 5 Jul: the grand prix, 9-11 Jul
   ["okayama_piper", "nissan-r32-jtcc"], // 12 Jul
-  ["chang", "nissan-r33-jgtc"], // 19 Jul
-  ["rwanda_official", "lc-lmdh"], // 26 Jul
+  ["hokkaido", "nissan-r33-jgtc"], // 19 Jul
+  ["spielberg_south", "mclaren-mp4-13"], // 26 Jul
   ["road_america", "ligier-jsp4"], // 2 Aug: the sports car endurance race, 5-8 Aug
   ["grobnik", "mtr-496r"], // 9 Aug
   ["vir", "amg-gt3"], // 16 Aug: GT race weekend, 20-22 Aug
