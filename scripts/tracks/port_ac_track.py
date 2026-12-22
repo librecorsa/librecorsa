@@ -5644,6 +5644,9 @@ def build_ac_track(tid, cfg, args):
                 )
                 # `hideNodes`: meshes with these names are left out
                 and not (cfg.get('hideNodes') and re.search(cfg['hideNodes'], name, re.I))
+                # `backCopyFiles`: files holding the mod's back faces, copies with their normals turned over. Cut-outs
+                # are drawn two-sided here, so their copies are left out: lit from the other side, they showed black
+                and not (kf in cfg.get('backCopyFiles', ()) and ac_alpha_masked(mat_info, sh_name, cfg))
                 # `hideTextures`: meshes drawn with these diffuse textures are left out
                 and not (
                     cfg.get('hideTextures')
