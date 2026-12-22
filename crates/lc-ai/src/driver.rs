@@ -94,6 +94,12 @@ const ROAD_HOLD_CLEAR_AHEAD_M: f64 = 30.0;
 const LINE_BRAKE_MIN_SHARE: f64 = 0.25;
 const TRACK_KI: f64 = 1.2;
 const TRACK_I_MAX_MS2: f64 = 2.5;
+/// How fast the steering's own integral follows the yaw it asks for (1/s).
+const YAW_KI: f64 = 2.0;
+/// A V4 driver lets it go this many times faster when the yaw it asks for has turned against it (this model's own): the
+/// integral holds the steering a bend needs over its geometry, up to 0.05 rad, and at 60 m/s took a second and 60 m to
+/// give it back, steering into the last bend against the next one's turn.
+const YAW_I_LET_GO: f64 = 4.0;
 const AP_REAR_GUARD: f64 = 0.9;
 const AP_REAR_GUARD_GAIN: f64 = 4.0;
 const AP_PEDAL_P: f64 = 0.5;
@@ -743,7 +749,8 @@ impl AiDriverState {
         let delta = js::clamp(raw, beta_f - peak, beta_f + peak);
         let fronts_saturated = delta != raw;
         if !fronts_saturated {
-            self.yaw_i = js::clamp(self.yaw_i + yaw_err * k_yaw * 2.0 * dt, -0.05, 0.05);
+            let ki = if self.slows_for_its_line && yaw_err * self.yaw_i < 0.0 { YAW_I_LET_GO * YAW_KI } else { YAW_KI };
+            self.yaw_i = js::clamp(self.yaw_i + yaw_err * k_yaw * ki * dt, -0.05, 0.05);
         }
         let compliance = 0.5 * (w[0].compliance_rad + w[1].compliance_rad);
         let want_steer = js::clamp(-(delta - compliance) / js::max(1e-3, v.max_steer_rad), -1.0, 1.0);
@@ -1029,6 +1036,37 @@ mod tests {
         let blocked = [cars[0], CarProjection { s: 4.0, lateral_m: -4.2, speed_ms: 45.0 }];
         let blocked_out = v4_driver.compute_ai_input(&t, v, 0, &blocked, f64::INFINITY, 0.002);
         assert_eq!(blocked_out.steer, v3_out.steer);
+    }
+
+    #[test]
+    fn a_v4_driver_lets_the_last_bends_steering_go_when_the_road_turns_the_other_way() {
+        use crate::SimWorld;
+        use crate::planner::{CarLimits, GgvTable};
+        use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
+
+        let t = tight_bend();
+        let limits = CarLimits::new(GgvTable::for_model("amg-gt3").unwrap(), 1.0);
+        let plan = DrivePlan::new(&t, &vec![0.0; t.n], limits);
+        let driver = AiDriverState::new(Arc::new(plan), AiDriverConfig::default());
+        let cars = [CarProjection { s: 0.0, lateral_m: 0.0, speed_ms: 20.0 }];
+        let (x, y, z) = t.world_pos(0.0, 0.0);
+        let mut world = SimWorld::on_flat_ground().with_physics_model(PhysicsModel::V4);
+        world.spawn_car(0, VEHICLE_CODE_AMG_GT3, x, y, z, t.heading_rad(0.0), 20.0).unwrap();
+        // On its line, turning left faster than the road asks
+        let v = &mut world.cars_mut()[0].vehicle;
+        v.angular_velocity.y = 0.6;
+        let moved = |v4: bool, wound: f64| {
+            let mut d = driver.clone();
+            d.slows_for_its_line = v4;
+            d.yaw_i = wound;
+            d.compute_ai_input(&t, v, 0, &cars, f64::INFINITY, 0.002);
+            d.yaw_i - wound
+        };
+        let (against, with) = (moved(true, 0.02), moved(true, -0.02));
+        assert!(with < 0.0, "{with}");
+        assert!((against / with - YAW_I_LET_GO).abs() < 1e-9, "{against} {with}");
+        // V3 keeps the one rate
+        assert!((moved(false, 0.02) / moved(false, -0.02) - 1.0).abs() < 1e-9);
     }
 
     #[test]
