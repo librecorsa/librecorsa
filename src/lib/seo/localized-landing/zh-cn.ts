@@ -36,7 +36,7 @@ const landing: LocalizedLanding = {
     "收录 25 条以上赛道和爬山赛路线，涵盖开轮式方程式赛车、GT3、原型车、经典老爷车以及公路车。LibreCorsa 为独立项目，与 Formula 1、FIA 或任何汽车厂商及车队均无关联。",
   officialTitle: "唯一官方网站声明",
   officialBody:
-    "librecorsa.org 是 LibreCorsa 唯一的官方网站。请警惕并避开充满广告和弹窗的非官方仿冒网站，包括 librecorsa.com、librecorsa.shop、librecorsa.games 与 librecorsaplay.com。",
+    "librecorsa.org 是 LibreCorsa 唯一的官方网站。librecorsa.com、librecorsa.shop、librecorsa.games 与 librecorsaplay.com 并非官方网站，也不是由我运营。部分使用该名称的网站会投放广告：如果页面弹出警告或下载提示，请关闭页面，直接访问 librecorsa.org。",
   faqTitle: "常见问题",
   faqs: [
     {
@@ -53,7 +53,7 @@ const landing: LocalizedLanding = {
     },
     {
       q: "librecorsa.com 或 librecorsa.games 是官方网站吗？",
-      a: "不是。唯一官方域名是 librecorsa.org。librecorsa.com、librecorsa.shop、librecorsa.games 和 librecorsaplay.com 均属未经授权、夹带广告和弹窗的仿冒网站。桌面端与 Android 应用也请仅从官方网站获取。",
+      a: "不是。唯一官方域名是 librecorsa.org。librecorsa.com、librecorsa.shop、librecorsa.games 和 librecorsaplay.com 均非官方网站，也不是由我运营。桌面端与 Android 应用请仅从官方网站获取。",
     },
   ],
   linksTitle: "相关链接",

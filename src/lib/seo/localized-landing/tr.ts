@@ -34,9 +34,9 @@ const landing: LocalizedLanding = {
   contentTitle: "Araç sınıfları ve pistler",
   contentBody:
     "25’ten fazla pist ve tırmanma etabında açık tekerlekli formula araçları (ücretsiz F1 oyunu deneyimi arayanlar için), GT3, prototip, klasik ve yol araçlarıyla sürüş yapabilirsin. LibreCorsa bağımsız bir projedir; Formula 1, FIA veya herhangi bir otomobil üreticisi ya da takımla bağlantısı yoktur.",
-  officialTitle: "Resmi site ve taklit uyarısı",
+  officialTitle: "Resmi site ve resmi olmayan siteler",
   officialBody:
-    "Tek resmi LibreCorsa sitesi librecorsa.org adresidir. Reklam ve açılır pencere gösteren librecorsa.com, librecorsa.shop, librecorsa.games ve librecorsaplay.com gibi resmi olmayan taklit sitelerden uzak dur.",
+    "Tek resmi LibreCorsa sitesi librecorsa.org adresidir. librecorsa.com, librecorsa.shop, librecorsa.games ve librecorsaplay.com resmi değildir ve onları ben işletmiyorum. Bu adı kullanan bazı siteler reklam gösteriyor: bir sayfa uyarı veya indirme gösterirse kapat ve doğrudan librecorsa.org adresini aç.",
   faqTitle: "Sıkça sorulan sorular",
   faqs: [
     {
@@ -53,7 +53,7 @@ const landing: LocalizedLanding = {
     },
     {
       q: "librecorsa.com veya librecorsa.games resmi site mi?",
-      a: "Hayır. Tek resmi adres librecorsa.org’dur. librecorsa.com, librecorsa.shop, librecorsa.games ve librecorsaplay.com gibi siteler izinsiz açılmış, reklam ve açılır pencere gösteren taklit sitelerdir. Masaüstü ve Android uygulamalarını yalnızca resmi siteden indir.",
+      a: "Hayır. Tek resmi adres librecorsa.org’dur. librecorsa.com, librecorsa.shop, librecorsa.games ve librecorsaplay.com resmi değildir ve onları ben işletmiyorum. Masaüstü ve Android uygulamalarını yalnızca resmi siteden indir.",
     },
   ],
   linksTitle: "Faydalı bağlantılar",

@@ -389,7 +389,7 @@ export default function PressPage() {
         <p className={READ}>
           Adding LibreCorsa to Playnite, Steam, Heroic, or Lutris? Download the standard cover, wide cover, hero, logo,
           and icon below. These files also ship in the press kit and desktop app, and the desktop app’s Add to Steam
-          button (Settings → Profile &amp; data) installs them automatically. Rendered in-game with the LC26 prototype at
+          button (Settings → Profile and data → Data) installs them automatically. Rendered in-game with the LC26 prototype at
           RISE Motordrome; the bodywork is the F1 2026 concept by{" "}
           <a href="https://qvistdesigns.framer.website/" target="_blank" rel="noopener" className={TEXT_LINK}>
             Qvist Designs

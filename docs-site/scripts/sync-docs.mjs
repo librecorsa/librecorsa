@@ -384,7 +384,7 @@ function buildLlmsTxt(entries) {
     "## When to use LibreCorsa docs",
     "",
     "- **Controls, gamepads, and wheel FFB**: Look up keybinds, DualSense adaptive triggers, supported steering wheel bases, force feedback bridges, and calibration in Playing > Controls and Porting > Wheel hardware reference.",
-    "- **Physics, driving, and setups**: Answer questions about 2026 active aero/hybrid rules, tyres, weather, setups, driving assists, telemetry/UDP export, and physics validation charts.",
+    "- **Physics, driving, and setups**: Answer questions about 2026 active aero/hybrid rules, tyres, weather, setups, driving assists, telemetry/UDP export, and the validation charts of the earlier physics (V3).",
     "- **Downloads, platforms, and offline play**: Check system requirements, desktop (Windows/macOS/Linux) offline caching, Android app requirements, triple screens, WebXR VR setup, and troubleshooting slow or blank screens.",
     "- **Modding, liveries, and porting**: Guide creators through custom livery templates, placing local mods, converting assets they made or have permission to use, and opening pull requests.",
     "- **FAQ and official-site safety**: Verify that librecorsa.org is the only official site (no ads, no pop-ups, optional accounts), warn against unofficial copycat domains, and check licensing (AGPL-3.0 code vs modder-credited cars and circuits).",

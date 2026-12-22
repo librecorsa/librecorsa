@@ -36,7 +36,7 @@ const landing: LocalizedLanding = {
     "25 以上のサーキットおよびヒルクライムを収録し、フォーミュラ系オープンホイール（F1 ブラウザゲームを楽しみたい方に最適）、GT3、プロトタイプ、クラシックカー、ロードカーまで幅広く走行できます。LibreCorsa は独立系プロジェクトであり、Formula 1、FIA、各自動車メーカーおよびチームとは一切関係ありません。",
   officialTitle: "公式サイトと安全性の確認",
   officialBody:
-    "LibreCorsa の公式サイトは librecorsa.org のみです。広告や不審なポップアップを表示する非公式コピーサイト（librecorsa.com、librecorsa.shop、librecorsa.games、librecorsaplay.com など）とは無関係ですので、アクセスやダウンロードを行わないようご注意ください。",
+    "LibreCorsa の公式サイトは librecorsa.org のみです。librecorsa.com、librecorsa.shop、librecorsa.games、librecorsaplay.com は非公式で、私が運営しているものではありません。この名前を使うサイトの中には広告を表示するものがあります。警告やダウンロードが表示されたら閉じて、librecorsa.org を直接開いてください。",
   faqTitle: "よくある質問",
   faqs: [
     {
@@ -53,7 +53,7 @@ const landing: LocalizedLanding = {
     },
     {
       q: "librecorsa.com や librecorsa.games は公式サイトですか？",
-      a: "いいえ。公式サイトは librecorsa.org だけです。librecorsa.com、librecorsa.shop、librecorsa.games、librecorsaplay.com などの類似ドメインは、広告やポップアップを表示する非公式のコピーサイトです。デスクトップ版および Android 版のアプリも公式サイトから入手してください。",
+      a: "いいえ。公式サイトは librecorsa.org だけです。librecorsa.com、librecorsa.shop、librecorsa.games、librecorsaplay.com などは非公式で、私が運営しているものではありません。デスクトップ版および Android 版のアプリは公式サイトから入手してください。",
     },
   ],
   linksTitle: "関連リンク",

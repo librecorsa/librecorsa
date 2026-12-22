@@ -22,7 +22,7 @@ In rooms and open races, other drivers see your **Name**, three-letter **Code**,
 Ground rules for rooms:
 
 - **Host presence:** The host must keep the game tab open. If a room cannot be found, guests are prompted to check the code and make sure the host still has the game open.
-- **Capacity and reconnects:** On `librecorsa.org`, a room holds the host plus up to 23 guests (24 cars), capped by the circuit's starting grid (currently 20 places on every circuit). AI cars fill only empty slots. If the host briefly loses connectivity, their client reopens the room automatically under the same code.
+- **Capacity and reconnects:** On `librecorsa.org`, a room holds the host plus up to 23 guests (24 cars), capped by the circuit's starting grid (currently 20 places on every circuit). Rooms have no AI cars for now: they can't drive on the new physics there yet. If the host briefly loses connectivity, their client reopens the room automatically under the same code.
 - **Large rooms route through the server:** Up to 8 cars, vehicle state travels directly between players (relayed by the host when needed) for lowest latency. When a 9th car joins, the room server takes over relay at 20 Hz, matching open races, so no player's upload has to carry the whole grid. It switches back to direct once the room drops to 6 cars. Lobby control, starts, and race control stay with the host either way.
 - **Version matching:** Everyone in a room must run the same build. A mismatched client sees `"This room runs another version of LibreCorsa. Everyone in it needs to reload the page."`
 - **Hill climbs:** Multiplayer is disabled on hill-climb venues, which are single-car timed runs.
@@ -105,7 +105,8 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 
 - Open **Lap times** from the main menu or pause menu (the same boards appear on the home page).
 - Each circuit and car pair has its own board. Every driver appears once with their fastest lap and metadata tags: realism (every lap since 22 December 2026 is **Full**; the V1 to V3 boards also hold **Standard** and **Casual**), assists (**Pro**, **Semi**, or **Assisted**), **Wet** (if any part of the lap was wet), and an input-device icon.
-- Switch between **My car** and **All cars** (every driver's fastest lap in any car), and use **Filters** for **No assists** or **Wet laps** (and **Full realism** on the older boards). Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
+- In the game the board shows the car you are driving, and a record set in another car opens that car's board, with a switch back to yours. On the home page, pick the car. There is no board of every car.
+- Use **Filters** for **No assists** or **Wet laps** (and **Full realism** on the older boards). Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
 - Click **Race ghost** on any row for your loaded circuit to drive against that ghost, or **Apply setup** (on rows for your current car) to load the exact setup used.
 
 ### Uploading laps
