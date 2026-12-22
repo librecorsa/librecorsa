@@ -210,7 +210,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
       const session = d.session;
       const field = session?.race.kind === "ai" ? session.race.field : null;
       const tally = drive.tally.result(race, session?.raceLapMarks() ?? { strikes: [], offs: [] }, field?.qualifying?.refBase);
-      const done = recordCareerOutcome(run, drive.plan, outcomeOf(drive.plan, race, tally, d.settingsRef.current.realism), tally.pace, content);
+      const done = recordCareerOutcome(run, drive.plan, outcomeOf(drive.plan, race, tally, d.realism), tally.pace, content);
       drive.recorded = true;
       setRoundRecorded(true);
       if (!done) return;
@@ -268,7 +268,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
       session.preRaceShow.arm(plan && conditions ? showContextOf(run, plan, profile, conditions) : (test?.show ?? null), SHOW_CUE_MARKERS);
       careerDrive = { runId, mode, plan, ownCar, tally: new RoundTally(), recorded: false, test };
       // The round's realism from the start of its qualifying (the grid is won there)
-      if (plan) careerDrive.tally.noteRealism(d.settingsRef.current.realism);
+      if (plan) careerDrive.tally.noteRealism(d.realism);
       setDriveRefused(null);
       setDriving(true);
       setRoundRecorded(false);
@@ -449,7 +449,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
       const status = session.race.kind === "ai" ? session.getTelemetry().race : undefined;
       const fresh = status && status !== last ? status : undefined;
       if (fresh) last = fresh;
-      cur.tally.update(fresh, d.settingsRef.current.realism, cur.plan?.laps ?? 0);
+      cur.tally.update(fresh, d.realism, cur.plan?.laps ?? 0);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d.session]);
@@ -469,7 +469,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
     const cur = careerDrive;
     if (!cur || cur.mode !== "race" || cur.recorded || !race || !raceIsAi) return;
     // Laps led, places at each lap's end, lap times, the realism level in force (career/round-tally.ts)
-    cur.tally.observe(race, d.settingsRef.current.realism, cur.plan?.laps ?? 0);
+    cur.tally.observe(race, d.realism, cur.plan?.laps ?? 0);
     if (!(race.phase === "finished" && race.resultsFinal)) return;
     const me = race.results?.find((r) => r.isPlayer);
     if (!me || !race.results) return;

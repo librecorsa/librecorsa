@@ -44,14 +44,6 @@
     "assistedHint": "Parado no grid até as luzes apagarem",
     "manualHint": "Segure embreagem e rotação, solte quando as luzes apagarem (punição por queima de largada de +5 s / +10 s)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "Sem desgaste de pneus, temperatura dos pneus tolerante, chuva mais branda",
-    "standard": "Padrão",
-    "standardDetail": "Desgaste de pneus ligado, temperatura dos pneus suavizada, maior parte da chuva",
-    "full": "Total",
-    "fullDetail": "Modelo completo de pneus e chuva, pneus e freios frios ao sair do box"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Monopostos",

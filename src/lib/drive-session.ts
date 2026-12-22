@@ -151,7 +151,7 @@ import { ImmobileCarDetector, RECOVERY_EVENT, type ImmobileState, type RecoveryA
 import { RetireConfirm, TowToPit, towPlan } from "@/lib/sim/car-recovery";
 import { followedCarOvertakingRules } from "@/lib/sim/replay-focus-rules";
 import { damageStatusOf, PlayerDamageFeed, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M, repairPlayerDamage } from "@/lib/sim/player-damage";
-import { CoolDown } from "@/lib/sim/cool-down";
+import { COOL_DOWN_CAP_MS, CoolDown } from "@/lib/sim/cool-down";
 import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
@@ -2433,6 +2433,15 @@ export class DriveSession {
     const playerPitLane = () => (v4Reads() ? v4PitLane.pitLane : physics.telemetry.pitLane);
     /** The driven car's place on the lap, as the pit stop reads it (in the lane, the lane's): V4's while it draws the car */
     const playerPitS = (): number => (v4Reads() ? v4PitLane.lapS : physics.sMeters);
+    /**
+     * What puts V4's own driver in the player's car (the Autopilot key, the cool-down after the flag): the race's link to
+     * V4, or one of its own where no race has one
+     */
+    let v4DriverLink: V4FieldLink | null = null;
+    const v4PlayerDriver = (): V4FieldLink => {
+      if (v4DriverLink === null || v4DriverLink.over) v4DriverLink = new V4FieldLink(() => v4Play, track);
+      return v4DriverLink;
+    };
     /** The driven car's place on the lap: V4's (its pose projected on the circuit) while V4 drives it, else the TS car's */
     const playerLapS = (): number => (v4Reads() ? v4OnLap.s : physics.sMeters);
     /**
@@ -2683,7 +2692,8 @@ export class DriveSession {
     /** The car and field size the worker was last asked to build a spare field for */
     let workerPrepared: { physics: SimulatorCar; opponents: number } | null = null;
     this.prepareAiField = () => {
-      if (aiPrepQueued) return;
+      // V4's own field is made at the start of its race; a spare of the page's old cars would never race
+      if (v4FieldWanted || aiPrepQueued) return;
       aiPrepQueued = true;
       const run = () => {
         aiPrepQueued = false;
@@ -2728,13 +2738,15 @@ export class DriveSession {
       scheduleSessionIdle(run, AI_PREP_GAP_MS);
     };
     /**
-     * A race on V4 with V4's own AI cars (`?sim=v4&v4field=1`): the game's field on the page, every car in it V4's
-     * (v4-ai-field.ts). Null when the player's car is not one V4 can field (no TS car of its profile to stand in)
+     * A race: the game's field on the page, every car in it V4's (v4-ai-field.ts). Every car the game drives is on the
+     * rigid-body engine, which stands in for V4's cars here; one that is not would be raced on the old physics, so it
+     * is refused outright
      */
-    const buildV4Field = (car: SimulatorCar): V4AiField | null => {
+    const buildV4Field = (car: SimulatorCar): V4AiField => {
       const base = (car as { twin?: SimulatorCar }).twin ?? car;
-      if (!(base instanceof F12026CarSim)) return null;
+      if (!(base instanceof F12026CarSim)) throw new Error(`[sim] V4 field: ${carIdNow} is not on the rigid-body engine`);
       const link = new V4FieldLink(() => v4Play, track);
+      v4DriverLink = link;
       const drivers = driversNow(raceSetupNow().opponents);
       const cars = drivers.map((_, i) => V4FieldCar.of(base, i + 1, link));
       // The player's place is V4's car 0; the car the player drives goes where the field puts it, and V4's car with it
@@ -2747,12 +2759,8 @@ export class DriveSession {
     };
     this.takeAiField = () => {
       if (v4FieldWanted) {
-        const field = buildV4Field(physics);
-        if (field) {
-          aiFieldSpare = null;
-          return field;
-        }
-        console.warn("[sim] V4 field: this car has no TS car to stand in for V4's; the race runs on the TS field");
+        aiFieldSpare = null;
+        return buildV4Field(physics);
       }
       const link = workerRaceLink();
       if (link) {
@@ -3041,7 +3049,18 @@ export class DriveSession {
     const profiling = new URLSearchParams(window.location.search).has("profile");
     if (profiling) {
       // The physics driving the car, for the page checks: V4's session, whether it drew the car last frame, its telemetry
-      (window as unknown as { __lcV4?: unknown }).__lcV4 = { play: () => v4Play, reads: () => v4Reads(), telemetry: () => v4CarTel, drawn: () => carRig.root.position, shadow: () => physics };
+      (window as unknown as { __lcV4?: unknown }).__lcV4 = { play: () => v4Play, reads: () => v4Reads(), telemetry: () => v4CarTel, drawn: () => carRig.root.position, shadow: () => physics,
+        // For the pit checks: the lane, the stop, and the car put on the lane `m` metres along it
+        pit: () => ({ stop: pitStop, lane: pitStop.lane, at: playerPitLane(), s: playerPitS() }),
+        toPit: (m: number, speedMs: number) => {
+          const lane = pitStop.lane;
+          if (!lane || !physics.restorePose) return false;
+          const p = lane.pointAt(m);
+          physics.restorePose({ x: p.x, z: p.z, yawRad: Math.atan2(p.tx, p.tz), speedMs, s: lane.trackSAt(m), pitLane: true });
+          v4Play?.respawn();
+          return true;
+        },
+      };
       const w = window as unknown as { __lcRenderer?: unknown; __lcScene?: unknown; __lcGpuLayer?: unknown; __lcSurfaceQuality?: unknown };
       w.__lcRenderer = renderer;
       w.__lcScene = scene;
@@ -9114,6 +9133,13 @@ export class DriveSession {
             v4CarTel ? v4CarTel.gear !== 0 : false
           );
           v4Play.frame(v4Inputs, dtSeconds, nowMs);
+          // The autopilot, and the cool-down with it, is V4's driver (nothing is asked of V4 until one is first wanted)
+          if (physics.aiAutopilot || v4DriverLink !== null) {
+            v4PlayerDriver().drivePlayer(
+              physics.aiAutopilot ? { vehicle: vehicleNow, line: physics.racingLineId ?? "f1", coolDownCapMs: coolDown.active ? COOL_DOWN_CAP_MS : null } : null,
+              v4Play.stats.spawns
+            );
+          }
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car
         heldContacts.release(physics);
@@ -9522,7 +9548,7 @@ export class DriveSession {
       }
       physics.telemetry.recovery = recoveryNow;
       // The stall banner names the device's real way to neutral (`neutral-control.ts`)
-      physics.telemetry.neutralControl = physics.telemetry.engineStalled
+      physics.telemetry.neutralControl = drivenTel().engineStalled
         ? neutralControl(
             { activeDevice: activeClutchDevice, neutralKeys: settingsNow.keys.neutral, padNeutral: settingsNow.padButtons.neutral, wheelNeutral: settingsNow.wheel.buttons.neutral, keyLabel },
             stallNeutralWords(),
@@ -9644,8 +9670,7 @@ export class DriveSession {
               // does not count for a best lap: the car's own verdict, pit-lane.ts)
               active: limitsJudged({ autopilot: physics.aiAutopilot, frozen: mpFrozen, pitLane: fromV4 ? v4Play!.inPitLane : t.pitLane != null, phase: raceNow?.phase }),
               // Barriers: any touch while moving deletes a circuit's lap, and a hill climb's run (judged up to its finish
-              // line). The rigid-body cars count it; the LC26's older engine (`?lc26engine=classic`) reports none, so
-              // nothing is judged on it
+              // line). V4 counts it, and the rigid-body cars do
               wallContactS: wallS,
               wallRule: !track.pointToPoint
                 ? "lap"
@@ -9833,8 +9858,11 @@ export class DriveSession {
       {
         const t = physics.telemetry;
         const own = physics.brakingGuide ?? null;
-        shownGuide = liveGuide.update(own, { grip: t.guideGrip, massKg: t.guideMassKg }, dtSeconds, settingsNow.racingLineStyle.followsGrip);
-        if (shownGuide && shownGuide !== own && !replaying) {
+        // (V4 drives: the page's own car is somewhere else, so its rubber and dirt say nothing. In the dry the guide is
+        // the planned car's; on a wet road the weather is the same for both, and that is most of the reading)
+        const guideGrip = v4Reads() && !(getTrackEnv().weather.waterMm > 0) ? 1 : t.guideGrip;
+        shownGuide = liveGuide.update(own, { grip: guideGrip, massKg: t.guideMassKg }, dtSeconds, settingsNow.racingLineStyle.followsGrip);
+        if (shownGuide && (shownGuide !== own || v4Reads()) && !replaying) {
           const L = track.totalLengthM;
           const s = playerLapS();
           t.brakingUrgency = evaluateDynamicBrakingUrgency(track, s, drivenSpeedMs(), (s + 25) % L, shownGuide);
@@ -10577,9 +10605,10 @@ export class DriveSession {
       // lift from full throttle (iRacing's push-to-pass rule: a latch never stays on into the next straight unasked)
       if (!this.snapshot.boostLatch) latchSawFull = false;
       else {
-        const t = physics.telemetry;
+        const t = drivenTel();
+        const batteryLeft = v4Reads() ? t.ersBatteryPercent : physics.ersEnergyJ;
         if (t.throttle >= 0.9) latchSawFull = true;
-        if (physics.ersEnergyJ <= 0 || (driving && (t.brake > 0.05 || (latchSawFull && t.throttle < 0.5)))) setLatch(false);
+        if (batteryLeft <= 0 || (driving && (t.brake > 0.05 || (latchSawFull && t.throttle < 0.5)))) setLatch(false);
       }
 
       // The menus film the car from outside, whatever the player's camera is
@@ -11774,6 +11803,7 @@ export class DriveSession {
             carMirrorsCoverSides: wingMirrorsActive,
             racing: raceNow().kind !== "practice",
             peersOnTrack,
+            phoneHud: phoneHudDrawn(),
           });
         // The mirrors render every second drawn frame (30 times a second at 60 fps), and every drawn frame once the game
         // draws under about 45 fps (the 30 fps cap included), so they never drop below about 25 Hz. Low's every fourth

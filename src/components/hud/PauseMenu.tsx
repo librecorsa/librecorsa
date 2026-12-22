@@ -895,7 +895,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                   </div>
                 ) : null}
                 {panel === "conditions" && conditionsPanel ? (
-                  <ConditionsPanel {...conditionsPanel} onOpenSettings={props.onOpenSettings} session />
+                  <ConditionsPanel {...conditionsPanel} session />
                 ) : null}
                 {panel === "setup" ? <EngineersGarage {...props} onOpenSettings={props.onOpenSettings} /> : null}
                 {panel === "corners" ? (

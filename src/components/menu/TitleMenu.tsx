@@ -1820,7 +1820,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                     />
                   ) : null}
                   {panel === "conditions" && props.conditionsPanel ? (
-                    <ConditionsPanel {...props.conditionsPanel} onOpenSettings={props.onOpenSettings} />
+                    <ConditionsPanel {...props.conditionsPanel} />
                   ) : null}
                   {panel === "car" ? (
                     <CarBrowser

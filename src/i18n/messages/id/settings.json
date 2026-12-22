@@ -218,9 +218,6 @@
       "label": "Bantuan rem",
       "hint": "Mengatur rem saat roda mengunci (keyboard, ABS mati)"
     },
-    "realism": {
-      "label": "Realisme simulasi"
-    },
     "launch": {
       "label": "Peluncuran"
     },

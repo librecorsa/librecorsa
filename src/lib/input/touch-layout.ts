@@ -18,6 +18,7 @@
  * Every box is in CSS px inside the safe frame (the screen less the notch and home indicator, `.lc-safe-frame`):
  * x from its left, y down from its top.
  */
+import { phoneHudLayout } from "@/lib/settings/phone-hud";
 import { TOUCH_SIZE_MAX, TOUCH_SIZE_MIN, type TouchLayout } from "@/lib/settings/player-settings";
 import {
   TOUCH_PART_IDS,
@@ -379,32 +380,21 @@ export function touchClusters(m: TouchMetrics, o: TouchLayoutOptions): TouchClus
   return { left, right, centre: null, partHomes };
 }
 
-/**
- * The Phone HUD's groups (styles/PhoneHud.tsx) at their largest, which the touch controls keep clear of, with the
- * touch overlay's own pause / camera / recentre buttons. Measured in the HUD test page at HUD size 100 % with the most
- * each can hold: P12/20, six track limits strikes with a 15 s penalty and 100 % damage, the VSC ending, a cut lap.
- * `hudScale` is the HUD's size times the big-screen zoom (F1TelemetryHud's `scale`); each group grows from its
- * anchored corner, as `anchor()` scales it.
- */
+/** Leave room for the instruments and a full race decision, including on a rotation or HUD-size change. */
 export function phoneHudKeepOuts(width: number, height: number, safe: SafeInsets, hudScale: number): Box[] {
-  const m = touchMetrics(width, height);
-  const portrait = height >= width;
   const W = width - safe.left - safe.right;
-  // The HUD keeps to a centred 2.4:1 frame on a wider screen (F1TelemetryHud's root)
   const frameW = Math.min(W, height * 2.4);
-  const frameX = (W - frameW) / 2;
-  const k = hudScale;
-  const centred = (w: number, top: number, h: number): Box => ({ x: frameX + (frameW - w * k) / 2, y: top, w: w * k, h: h * k });
+  const x = (W - frameW) / 2;
+  const { columns, inset, k, leftTop, leftScale, tyreLeft, tyreTop, dashTop, noticeTop, noticeWidth, noticeHeight } =
+    phoneHudLayout(frameW, height, hudScale, true, height - safe.top - safe.bottom);
+  // Keep a tablet's original 60 px of thumb clearance so the shorter lap display never lifts saved tilt pedals.
+  const lapHeight = Math.max(42 * leftScale, width > 640 && height > 512 ? 60 * hudScale : 0);
   return [
-    // The position and lap, under the pause and camera buttons
-    { x: frameX + 16, y: 64, w: (m.phone ? 100 : 124) * k, h: (m.phone ? 51 : 60) * k },
-    // Gear, speed, rev lights and ERS: top centre, under the corners on a screen stood up
-    m.phone ? centred(140, portrait ? 132 : 12, 59) : centred(168, portrait ? 132 : 12, 72),
-    // The running lap, the delta (with a cut lap's tag beside it), the flag pill and the limits / penalty / damage chips
-    { x: frameX + frameW - 12 - 200 * k, y: 12, w: 200 * k, h: (m.phone ? 94 : 105) * k },
-    // Race control's notices under the gear and speed (PHONE_HUD_NOTICES): one line's worth, as wide as a track-limits
-    // warning
-    centred(m.phone ? 320 : 352, portrait ? (m.phone ? 196 : 216) : m.phone ? 72 : 92, 48),
+    { x: x + inset, y: leftTop, w: 132 * leftScale, h: lapHeight },
+    { x: x + tyreLeft, y: tyreTop, w: 132 * leftScale, h: 42 * leftScale },
+    { x: columns ? x + frameW - inset - 156 * k : (W - 156 * k) / 2, y: dashTop, w: 156 * k, h: 58 * k },
+    { x: x + frameW - inset - 150 * k, y: 12, w: 150 * k, h: 76 * k },
+    { x: (W - noticeWidth) / 2, y: noticeTop, w: noticeWidth, h: noticeHeight },
   ];
 }
 

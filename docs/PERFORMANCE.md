@@ -221,9 +221,8 @@ Append query parameters to `https://librecorsa.org/play` (or `http://localhost:3
 | `mods` | `?mods=off` | Safe mode (desktop app and dev server): lists installed mod packages in the Mods panel without loading their content |
 | `colliders` | `?colliders=1` | Renders physics collider surfaces overlaid on the 3D circuit |
 | `profile` | `?profile` | Enables the on-screen render profiler overlay |
-| `sim` | `?sim=main` / `?sim=worker` | Forces physics onto the main thread or back into the simulation Web Worker (persisted in `localStorage`) |
+| `sim` | `?sim=wasm-st` / `wasm-mt` / `sidecar` | Picks how the physics runs: its single-thread build, its threaded build, or the desktop app's own process. Without it the page picks |
 | `f1physics` | `?f1physics=lc26` / `f12026-car` | Selects which open-wheel physics model drives ported F1 cars |
-| `lc26engine` | `?lc26engine=classic` / `rigid` | Switches the LC26 between its legacy engine and the shipping rigid-body engine (persisted in `localStorage`) |
 | `sky` | `?sky=classic` | Disables the volumetric physical sky and uses the classic skybox |
 | `depth` | `?depth=standard` | Disables reversed depth buffer rendering (useful for isolating WebGL depth bugs) |
 | `ktx2` | `?ktx2=off` / `on` / `etc` / `astc` | Overrides GPU-compressed KTX2 circuit textures (auto-enabled on phones/tablets; `off` forces WebP) |

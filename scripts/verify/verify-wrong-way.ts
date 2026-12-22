@@ -114,7 +114,10 @@ console.log("whose warning it is");
   check("online: the steward's", !wrongWayJudged({ race: { phase: "racing", multiplayer: true } }));
   check("the lights, after the flag, watching, the autopilot: nobody's", !wrongWayJudged({ race: { phase: "lights" } }) && !wrongWayJudged({ race: { phase: "finished" } }) && !wrongWayJudged({ race: { phase: "racing", spectating: true } }) && !wrongWayJudged({ aiAutopilot: true }));
   const hud = readFileSync("src/components/F1TelemetryHud.tsx", "utf8");
-  check("the HUD mounts the notice in a live slot, off in a replay, watching and point to point", /live\(LIVE_KEYS, \(t\) => \(\s*<WrongWayNotice/.test(hud) && hud.includes("active={!props.replay && !props.watch && !getActivePointToPoint()}"));
+  const notice = readFileSync("src/components/hud/WrongWayNotice.tsx", "utf8");
+  check("the HUD observes wrong-way samples except in a replay, watching and point to point",
+    /<WrongWayNotice\s+t=\{telemetry\}/.test(hud) && notice.includes("useHudCue(t,") &&
+    hud.includes("active={!props.replay && !props.watch && !getActivePointToPoint()}"));
 }
 
 console.log(`\n${passed} checks passed`);

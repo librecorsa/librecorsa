@@ -288,7 +288,7 @@
   "rows.anonymousUsage.hint": "Short explanation under Share anonymous usage stats.",
   "rows.telemetryOut.label": "UDP is a network protocol; keep UDP.",
   "rows.telemetryOut.hint": "Bass shakers are devices that vibrate a seat or rig.",
-  "driving.onTrack": "Card title: settings that change what happens on track (realism, ghost car).",
+  "driving.onTrack": "Card title: settings that change what happens on track (practice damage, ghost car).",
   "controls.activeDevice": "Card title: the input device the game drives with.",
   "controls.quickSetup": "Card title: run the first-visit setup again.",
   "controls.touch": "Card title: touch controls.",
