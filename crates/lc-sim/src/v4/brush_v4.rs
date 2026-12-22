@@ -223,8 +223,11 @@ pub fn brush_v4_curve(p: &BrushV4Params, curve: Option<&BrushTyre>, inp: &BrushV
     let ty = sy / tan_peak;
     let theta = combined_theta(tx, ty, exponent);
     // A sliding patch rubs along its slip: the direction of the slips themselves, not of their shares of the peak (which
-    // differ where the tyre's longitudinal and lateral peaks do), as the V3 brush has it
-    let slip = combined_theta(sx, sy, exponent);
+    // differ where the tyre's longitudinal and lateral peaks do). A unit vector whatever the combined-slip exponent, so
+    // rubber that slides pushes back with μ times its load in every direction: the exponent shares the adhesion between
+    // the axes and is no part of sliding friction. (Its norm used here, as the V3 brush has it, gave a tyre with an
+    // exponent over 2 more than that on a diagonal: 8 % on the R33's, at 2.6)
+    let slip = det64::sqrt(sx * sx + sy * sy);
     let slide_dir = if slip > 1e-12 { (sx / slip, sy / slip) } else { (0.0, 0.0) };
     // The compound's curve: its fall past the peak over the tyre's normalised slip and its grip loss with sliding speed,
     // on the whole patch
@@ -376,7 +379,8 @@ mod tests {
             peak_load_ref_n: 4000.0,
             peak_pressure_gain: 0.0,
             long_stiffness_mult: 1.3,
-            exponent: 2.1,
+            // (at 2 the V3 brush's slide direction is a unit vector, as V4's is at every exponent)
+            exponent: 2.0,
             fullness: 0.25,
             falloff_level: 0.85,
             falloff_speed: 4.0,
@@ -422,6 +426,45 @@ mod tests {
             }
             // Under the peak nothing is touched, however slow
             assert_eq!(stored_slip(&p, e, -0.05, 0.04, 0.0, 1.0), (-0.05, 0.04));
+        }
+    }
+
+    #[test]
+    fn a_sliding_tyre_pushes_back_with_its_friction_in_every_direction() {
+        for exponent in [2.0, 2.1, 2.24, 2.6] {
+            for long_stiffness_mult in [1.0, 1.3] {
+                let t = BrushTyre {
+                    tan_peak0: 0.12,
+                    tan_peak_per_ref_load: 0.0,
+                    peak_load_ref_n: 4000.0,
+                    peak_pressure_gain: 0.0,
+                    long_stiffness_mult,
+                    exponent,
+                    fullness: 0.0,
+                    falloff_level: 1.0,
+                    falloff_speed: 0.0,
+                    speed_sensitivity: 0.0,
+                    relaxation_length: 0.1,
+                };
+                let p = BrushV4Params { long_stiffness_mult, ..params() };
+                // The share of μ Fz on the ellipse of the two peaks, at theoretical slip (sx, sy)
+                let share = |sx: f64, sy: f64| {
+                    let kappa = sx / (1.0 - sx);
+                    let i = BrushV4Input { kappa, tan_alpha: sy * (1.0 + kappa), ..input(0.0) };
+                    let mut o = BrushV4Output::default();
+                    brush_v4_curve(&p, Some(&t), &i, &mut o);
+                    js::hypot(o.fx / (i.mu_x * i.fz), o.fy / (i.mu_y * i.fz))
+                };
+                for deg in (0..=90).step_by(5) {
+                    let (c, s) = (det64::cos(f64::from(deg).to_radians()), det64::sin(f64::from(deg).to_radians()));
+                    // Wholly sliding: μ Fz along the slip, no more on a diagonal than straight on
+                    let slid = share(-0.4 * c, 0.4 * s);
+                    assert!((slid - 1.0).abs() < 1e-12, "exponent {exponent}, {deg}°: {slid} of its friction");
+                    // Partly sliding: the exponent still shares the adhesion out, a little over at the most
+                    let most = (1..=200).map(|k| share(-0.001 * f64::from(k) * c, 0.001 * f64::from(k) * s)).fold(0.0, f64::max);
+                    assert!((0.99..1.005).contains(&most), "exponent {exponent}, {deg}°: {most} of its friction at the most");
+                }
+            }
         }
     }
 
