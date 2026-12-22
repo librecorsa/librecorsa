@@ -10,7 +10,8 @@ use lc_math::det64;
 
 use super::aero_v4::YAW_MAX_RAD;
 
-const SIN_EDGE: f64 = 0.258_819_045_102_520_74;
+/// sin 15°.
+pub const SIN_EDGE: f64 = 0.258_819_045_102_520_74;
 const RAD2DEG: f64 = 180.0 / core::f64::consts::PI;
 
 /// The whole sideways force on a car (side force and the sideways part of its drag) over its value at 15° of yaw, by

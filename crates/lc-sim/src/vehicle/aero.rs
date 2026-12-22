@@ -18,7 +18,9 @@ use crate::config::{HeightRef, WingName};
 use crate::js;
 use crate::plank_contact::{PLANK_FAR_M, PLANK_OUTLINE_MAX, PlankContactTelemetry, new_plank_outline};
 use crate::road_texture::road_texture_height_m;
-use crate::v4::aero_yaw::{air_yaw_rad, past_edge, side_past_edge};
+use crate::v4::PhysicsModel;
+use crate::v4::aero_v4::YAW_MAX_RAD;
+use crate::v4::aero_yaw::{SIN_EDGE, air_yaw_rad, past_edge, side_past_edge};
 
 /// `openFlaps`: the flaps the driver's DRS opens now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -311,9 +313,29 @@ impl VehiclePhysics {
         self.aero_drag_n = drag_n;
     }
 
+    /// V4: the side force past 15° of yaw of a car with a ride-height map, its yaw rate's part of the sideways speed
+    /// counted as [`evaluate_aero_side_force`] counts it. False, and nothing applied, up to 15°.
+    fn apply_map_side_past_edge(&mut self, air: Vec3, edge_drag_share: f64) -> bool {
+        let v_f = air.dot(self.ez);
+        let v_side = air.dot(self.ex);
+        let v_side_local = v_side + self.angular_velocity.dot(self.ey) * self.aero_side_params.pos_z;
+        let v_plane_sq = v_f * v_f + v_side_local * v_side_local;
+        let yaw = air_yaw_rad(v_f, v_side_local);
+        if v_plane_sq < 1.0 || !past_edge(yaw) {
+            return false;
+        }
+        let edge_side_n = 0.5 * self.air_density * v_plane_sq * self.aero_side_params.slope_area * SIN_EDGE;
+        // A car spinning on the spot has no air speed, only its centre of pressure's
+        let speed = air.length();
+        let drag_in_plane_n = if speed > 1e-3 { self.map_aero_drag_n * ((v_f * v_f + v_side * v_side).sqrt() / speed) } else { 0.0 };
+        self.add_side_past_edge(yaw, edge_side_n, drag_in_plane_n * edge_drag_share, drag_in_plane_n);
+        true
+    }
+
     /// `applyMapAero`: the 2D ride-height map aero (`AeroData.rhMap`): CL·A / CD·A × the ride-height tables × roll
     /// and yaw, the front share from the balance table, plus the wings' angle offsets and the active-aero flaps; each
-    /// force lags by its own delay and acts at the axles. Nothing without a map.
+    /// force lags by its own delay and acts at the axles. Nothing without a map. On V4 the side force past 15° of yaw
+    /// is [`crate::v4::aero_yaw`]'s, as every other V4 car's.
     pub fn apply_map_aero(&mut self, h: f64) {
         let Some(map) = self.config.aero.rh_map.as_ref() else { return };
         let a = self.cg_to_front_m;
@@ -330,8 +352,15 @@ impl VehiclePhysics {
         let v_f = air.dot(self.ez);
         let q = 0.5 * self.air_density * v_f * v_f;
         let roll_deg = road_relative_roll_rad(self.ex.to_array(), n_front, n_rear) * RAD2DEG;
+        let v4 = self.model == PhysicsModel::V4;
         // Signed here (the map's yaw tables span ±); the wing path reads the magnitude
-        let yaw_deg = if v_f.abs() > 1.0 { det64::atan2(air.dot(self.ex), v_f.abs()) * RAD2DEG } else { 0.0 };
+        let yaw_deg = if v4 {
+            air_yaw_rad(v_f, air.dot(self.ex)) * RAD2DEG
+        } else if v_f.abs() > 1.0 {
+            det64::atan2(air.dot(self.ex), v_f.abs()) * RAD2DEG
+        } else {
+            0.0
+        };
         let ml = self.map_luts.as_ref().expect("map luts");
         let rh = eval_rh_map(map, ride_front, ride_rear);
         let cl_mult = rh.cl * ml.roll_cl.evaluate(roll_deg) * ml.yaw_cl.evaluate(yaw_deg);
@@ -360,6 +389,14 @@ impl VehiclePhysics {
             rear += fd * (1.0 - share);
             cd_a += wing.aoa_cd.evaluate(aoa) * s.area;
         }
+        // V4: the share of this drag the car has at 15° of yaw, where its yaw table goes on past that
+        let edge = YAW_MAX_RAD * RAD2DEG;
+        let edge_drag_share = if v4 && yaw_deg.abs() > edge && cd_a > 1e-6 {
+            let more = ml.yaw_cd.evaluate(yaw_deg) - ml.yaw_cd.evaluate(clamp(yaw_deg, -edge, edge));
+            1.0 - map.cd_a * rh.cd * ml.roll_cd.evaluate(roll_deg) * more / cd_a
+        } else {
+            1.0
+        };
         front *= wake.front_downforce_multiplier;
         rear *= wake.rear_downforce_multiplier;
         let speed = air.length();
@@ -381,7 +418,9 @@ impl VehiclePhysics {
         if speed > 1e-3 {
             self.add_drag_at_centre(air, self.map_aero_drag_n / speed, None);
         }
-        self.apply_aero_side_force(air);
+        if !(v4 && self.apply_map_side_past_edge(air, edge_drag_share)) {
+            self.apply_aero_side_force(air);
+        }
         self.aero_down_n = self.map_aero_front_n + self.map_aero_rear_n;
         self.aero_front_n = self.map_aero_front_n;
         self.aero_drag_n = self.map_aero_drag_n;

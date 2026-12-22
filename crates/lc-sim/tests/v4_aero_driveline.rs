@@ -12,7 +12,7 @@ use std::cell::Cell;
 use lc_math::det64;
 use lc_sim::PhysicsModel;
 use lc_sim::aero_wake::AeroWakeState;
-use lc_sim::config::CarPhysicsConfig;
+use lc_sim::config::{ActiveAero, AeroRideHeightMap, CarPhysicsConfig};
 use lc_sim::kernels::driveline::DiffMode;
 use lc_sim::v4::aero_v4::{AeroMap4D, RH_KNOTS, ROLL_KNOTS, STALL_KEEP, YAW_KNOTS};
 use lc_sim::v4::driveline_v4::{DrivelineV4Input, DrivelineV4Params, DrivelineV4State, solve, torsion_frequency_hz};
@@ -899,13 +899,22 @@ impl AirOn {
 
 /// The air on `still` sliding at `v_f` along its nose and `v_side` across it.
 fn air_on(still: &VehiclePhysics, v_f: f64, v_side: f64) -> AirOn {
+    air_on_turning(still, v_f, v_side, 0.0)
+}
+
+/// [`air_on`], the car turning at `yaw_rate` (rad/s).
+fn air_on_turning(still: &VehiclePhysics, v_f: f64, v_side: f64, yaw_rate: f64) -> AirOn {
     let mut c = still.clone();
     let (x, z) = (c.ex, c.ez);
     c.velocity = Vec3::new(v_f * z.x + v_side * x.x, v_f * z.y + v_side * x.y, v_f * z.z + v_side * x.z);
-    c.angular_velocity = Vec3::ZERO;
+    c.angular_velocity = Vec3::new(c.ey.x * yaw_rate, c.ey.y * yaw_rate, c.ey.z * yaw_rate);
     c.force = Vec3::ZERO;
     c.torque = Vec3::ZERO;
-    c.apply_aero_v4(DT / 4.0);
+    if c.config.aero.rh_map.is_some() {
+        c.apply_map_aero(DT / 4.0);
+    } else {
+        c.apply_aero_v4(DT / 4.0);
+    }
     AirOn { drag_n: c.aero_drag_n, across: -c.force.dot(c.ex), up: c.force.dot(c.ey), yaw_nm: c.torque.dot(c.ey) }
 }
 
@@ -974,6 +983,80 @@ fn the_side_force_never_points_into_the_wind() {
             }
         }
     }
+}
+
+/// An AMG whose aero is a ride-height map of its own, its drag still rising past 15° of yaw.
+fn amg_with_its_own_aero_table() -> CarPhysicsConfig {
+    let mut config = CarPhysicsConfig::amg_gt3();
+    let flat = |v: f64| vec![vec![v; 2]; 2];
+    let one = vec![[-90.0, 1.0], [90.0, 1.0]];
+    config.aero.wings.clear();
+    config.aero.side_force_pos_z = Some(-0.4);
+    config.aero.rh_map = Some(AeroRideHeightMap {
+        cl_a: 1.2,
+        cd_a: 1.3,
+        front_pickup_y: config.aero.floor_offset_y,
+        rear_pickup_y: config.aero.floor_offset_y,
+        rear_rh: vec![0.0, 0.2],
+        front_rh: vec![0.0, 0.2],
+        cl: flat(1.0),
+        cd: flat(1.0),
+        balance: flat(0.4),
+        roll_cl: one.clone(),
+        roll_cd: one.clone(),
+        roll_balance: vec![[-90.0, 0.0], [90.0, 0.0]],
+        yaw_cl: vec![[-90.0, 0.6], [-10.0, 0.9], [0.0, 1.0], [10.0, 0.9], [90.0, 0.6]],
+        yaw_cd: vec![[-90.0, 2.0], [-10.0, 1.6], [0.0, 1.0], [10.0, 1.6], [90.0, 2.0]],
+        yaw_balance: vec![[-90.0, 0.0], [90.0, 0.0]],
+        front_delay_s: 0.0,
+        rear_delay_s: 0.0,
+        drag_delay_s: 0.0,
+        active_aero: ActiveAero { d_cl_a_front: 0.0, d_cl_a_rear: 0.0, d_cd_a: 0.0 },
+    });
+    config
+}
+
+/// A car whose aero is a table of its own meets the same air as the others once it slides past 15°. Up to 15°, and on
+/// V3 everywhere, its air is what it was, bit for bit.
+#[test]
+fn a_car_with_its_own_aero_table_meets_the_same_air_sideways() {
+    let flat = FlatGroundQuery::new(0.0);
+    let (v3, v4) = (PhysicsModel::V3, PhysicsModel::V4);
+    // One car, so both physics read the same pose
+    let as_v4 = car(amg_with_its_own_aero_table(), v4, 0.0, &flat);
+    let mut as_v3 = as_v4.clone();
+    as_v3.model = v3;
+    let slide = |model: PhysicsModel, deg: f64, yaw_rate: f64| {
+        let (s, c) = det64::sin_cos(deg.to_radians());
+        air_on_turning(if model == v4 { &as_v4 } else { &as_v3 }, 50.0 * c, 50.0 * s, yaw_rate)
+    };
+    let edge = slide(v4, 15.0, 0.0).across;
+    for (deg, due) in [(20.0, 1.32), (30.0, 2.02), (50.0, 2.74), (75.0, 2.93), (90.0, 2.93), (105.0, 2.93), (150.0, 2.02)] {
+        let got = slide(v4, deg, 0.0).across / edge;
+        println!("own table at {deg}°: {got:.3} times its 15° force, {due} due");
+        assert!((got / due - 1.0).abs() < 0.01, "{deg}°: {got:.3} times its 15° force, {due} due");
+    }
+    for deg in (-290..=290).step_by(10).map(|d| f64::from(d) / 20.0) {
+        for yaw_rate in [0.0, 0.2] {
+            assert_eq!(slide(v4, deg, yaw_rate), slide(v3, deg, yaw_rate), "{deg}° at {yaw_rate} rad/s");
+        }
+    }
+    // Turning, the yaw that counts is the side centre of pressure's: no step where that passes 15°
+    let mut last = slide(v4, 13.0, 1.0);
+    for i in 1..=400 {
+        let deg = 13.0 + 0.01 * f64::from(i);
+        let now = slide(v4, deg, 1.0);
+        assert!((now.across - last.across).abs() < 0.003 * edge && (now.yaw_nm - last.yaw_nm).abs() < 0.003 * edge, "{deg:.2}°: {last:?}, then {now:?}");
+        last = now;
+    }
+    // Spinning on the spot, only the centre of pressure meets air
+    let spinning = air_on_turning(&as_v4, 0.0, 0.0, 6.0);
+    assert!(spinning.values().iter().all(|v| v.is_finite()), "{spinning:?}");
+    // V3's own law, untouched: the slope area times the sine, all the way round
+    let broadside = slide(v3, 90.0, 0.0);
+    let at_edge = slide(v3, 15.0, 0.0);
+    let side = |a: &AirOn, deg: f64| a.across - a.drag_n * det64::sin(deg.to_radians());
+    assert!((side(&broadside, 90.0) / side(&at_edge, 15.0) * det64::sin(15f64.to_radians()) - 1.0).abs() < 1e-9);
 }
 
 /// A car parked on its brakes in a 15 m/s crosswind feels a small steady push and stays where it is.
