@@ -721,7 +721,7 @@ fn wheel_rates(car: &Car) -> [([f64; 2], [f64; 2], f64, bool); 2] {
         let used = if ax == 0 { c.front_susp_hardpoints.rocker_progressivity_per_m } else { c.rear_susp_hardpoints.rocker_progressivity_per_m };
         let susp = if ax == 0 { &c.config.suspensions.front } else { &c.config.suspensions.rear };
         let stated = susp.rocker_progressivity_per_m;
-        let v4ax = c.v4_susp.params.as_ref().and_then(|q| q.axles[ax].as_ref());
+        let v4ax = c.v4_susp.params.as_ref().and_then(|q| q.axles[ax].wishbone());
         let r = wh.loaded_radius.max(0.2);
         let mr_sim = |z: f64| -> f64 {
             match v4ax {

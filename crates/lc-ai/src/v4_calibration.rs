@@ -338,11 +338,11 @@
 //!
 //! **Static toe** ([`static_toe_deg`], onto the garage tables' `static_toe_deg` in [`crate::SimWorld::spawn_car`], so the
 //! garage's toe changes add to it): how far each wheel is turned in with the steering straight, at the position the data
-//! draws the suspension at (**Ride alignment** takes it to the ride height). The configs' hardpoints leave it out, so
-//! without it these cars run none. Each car's own data has it as a
-//! length its tie rod is made longer by; the upright is turned about its kingpin axis (its ball joints, a strut's top
-//! for the upper) until the rod is that long, and the angle is the wheel's heading then (+ toe-in). Lengthening the rod
-//! turns the wheel out where its outer joint is ahead of the axis, in where it is behind:
+//! draws the suspension at (V4's links add what the wheel turns from there to the ride height: **Ride height**). The
+//! configs' hardpoints leave it out, so without it these cars run none. Each car's own data has it as a length its tie rod
+//! is made longer by; the upright is turned about its kingpin axis (its ball joints, a strut's top for the upper) until the
+//! rod is that long, and the angle is the wheel's heading then (+ toe-in). Lengthening the rod turns the wheel out where
+//! its outer joint is ahead of the axis, in where it is behind:
 //!
 //! | Car | Front rod (mm), joint ahead of the axis (mm), toe (°) | Rear rod, joint, toe |
 //! |---|---|---|
@@ -355,14 +355,14 @@
 //! | copa-montana | 1.18, 124, −0.53 | 0 |
 //! | f1-2007 | 0.30, 47, −0.36 | 0.50, −114, 0.25 |
 //! | ferrari-488-gte, porsche-911-rsr | 0 | −0.10, 262, 0.02 |
-//! | liana | 0.06, 135, −0.03 | Suzuki's, 0.125 (below) |
+//! | liana | 0.06, 135, −0.03 | Suzuki's 0.125 at rest, 0.03 (below) |
 //! | ligier-jsp4 | 0.10, 99, −0.06 | 0.50, −86, 0.33 |
 //! | mtr-496r | 0 | 0.70, −163, 0.25 |
 //! | mx5-gt4 | −0.20, 125, 0.10 | −0.30, 158, 0.11 |
 //! | nissan-r32-jtcc | −0.40, −116, −0.20 | −0.20, −162, −0.06 |
 //! | nissan-r33-jgtc | 0.50, −126, 0.23 | 0.50, −180, 0.16 |
 //! | porsche-934-rsr | 0.55, 139, −0.25 | 0.10, −137, 0.04 |
-//! | vw-scirocco-gtx | 0.65, 124, −0.29 | 0.15, 393, −0.02 |
+//! | vw-scirocco-gtx | Volkswagen's −0.125 at rest, 0.075 (below) | 0.15, 393, 0.06 (−0.02, and its camber's 0.08: **Ride height**) |
 //! | zonda-c12r | 0.50, 127, −0.23 | 0.50, −125, 0.22 |
 //!
 //! Four cars' profiles give their toe themselves, in their registration's garage tables, which rule over this table: the
@@ -378,52 +378,87 @@
 //! alignment table of the 2003 manual of the Aerio, as the Liana was sold in America; bulletin TS 05 11225 takes back the
 //! 6.2 mm later manuals print, which wore the rear tyres, for the same 2.6). The rest of the data lies inside that table
 //! and stays: front toe 0 ± 2 mm (−0.8 at the ride height), camber +0°10′ ± 1° (−0.42°) and +0°36′ ± 1° (+0.39°). That is
-//! the first cars' table, this one's (2002); from 2004 the rear camber is −1°15′ ± 1°.
+//! the first cars' table, this one's (2002); from 2004 the rear camber is −1°15′ ± 1°. That is each rear wheel's toe where
+//! the car stands. The links turn it in 0.096° of that over the 22.5 mm from where they are drawn, so its static toe is
+//! 0.03°.
 //!
-//! **Ride alignment** ([`ride_alignment`], the camber onto [`lc_sim::vehicle::VehiclePhysics::set_v4_ride_camber_deg`] and
-//! the toe onto the garage tables' `static_toe_deg`, both in [`crate::SimWorld::spawn_car`]): the camber and toe a ported
-//! car's wheels gain between the position its data draws the suspension at and its static ride height. The data's
-//! `STATIC_CAMBER` and tie-rod length hold at the first; the configs carry the camber as the one at the second. V4's
-//! linkage starts from the ride height (no camber or toe of its own there), so none of this was in it. It adds to any camber
-//! the car is given, its config's or the garage's, and the garage goes on showing the data's own figure.
+//! The Scirocco's front toe is Volkswagen's own, for its data's lies outside Volkswagen's tolerance: 0.65 mm on a rod
+//! 124 mm ahead of the axis is −0.29° where the car is drawn and −0.69° a wheel where it stands. Volkswagen sets the two
+//! wheels to −15′ +10′/−15′ in all, so −0.125° each (the Golf Mk1's workshop manual, "Checking wheel alignment",
+//! https://workshop-manuals.com/volkswagen/golf-mk1/running_gear/wheels_tyres._axle_align/wheels_and_tyres/checking_wheel_alignment/).
+//! That page covers the Mk1 Golf and Scirocco up to 81 kW; the same collection's Scirocco of 1978-92 agrees; neither lists
+//! the 16V by itself. The links turn each wheel out 0.20° over the 27.9 mm, so its static toe is +0.075°. The
+//! rest of the page bears the data out at rest (front camber +20′ ± 30′: 0.35°; rear −1°15′ ± 35′: −1.58°; rear toe +20′ ± 20′
+//! in all: 0.09° a wheel), but for the caster, 1°50′ ± 30′ against the data's 4.0°, which stays the data's.
 //!
-//! From the car's own data: the hub's height from the drawn position `d` (+ compressed) is where its springs on their rod
-//! lengths carry the static load (the configs' `modCornerStops`); the upright is solved there as a rigid body on its links
-//! (two wishbones, or a lower arm and a strut through its top mount, and the tie rod at the length that gives the static
-//! toe). The camber's change is counted from `STATIC_CAMBER`, so it has the little (0.1° at most) the tie rod's length turns
-//! in as well. `d` (mm), the camber (°) there and the toe's change (°, + in):
+//! **Ride height** ([`ride_offset_m`], onto [`lc_sim::vehicle::VehiclePhysics::set_v4_ride_offset_m`], and
+//! [`rear_hardpoints`], both in [`crate::SimWorld::spawn_car`]): a ported car's data draws its suspension at one height
+//! and its springs hold it at another, `d` further up (− down). The configs' hardpoints, the data's `STATIC_CAMBER` and
+//! its tie rod's length all hold where it is drawn. V4 takes the links where the car stands, so the camber and toe the
+//! wheels gain over `d` come out of the links, and so do the roll centre, the anti-dive, the camber gain and the rack's
+//! ratio there. The garage goes on showing the data's own camber, and its changes add to it. Springs, bump and droop
+//! stops, heave gaps and motion ratios don't move with `d`: the configs give them from the ride height already.
 //!
-//! | Car | Front `d`, camber drawn → at ride, toe | Rear |
+//! `d` is from the car's own data: how far above its drawn height the hub is where the springs on their rod lengths carry
+//! the static load (the configs' `modCornerStops`; the CAT04's, the MX-5's and the M6's springs stiffen, by
+//! `F = kx + px²/2`). In mm, with the camber (°, + top out) drawn → at rest and the toe (°, + in) at rest:
+//!
+//! | Car | Front `d`, camber, toe | Rear |
 //! |---|---|---|
-//! | aston-vantage-gte | −8.4, −3.00 → −2.77, +0.05 | −4.9, −1.60 → −1.44, 0.00 |
-//! | audi-r8-hit | −1.5, −3.10 → −3.07, +0.01 | −13.0, −2.60 → −2.38, +0.02 |
-//! | bmw-m1-procar | −8.2, −1.60 → −1.61, +0.02 | −32.3, −0.60 → 0.25, 0.00 |
-//! | bmw-m6-gt3 | 1.3, −3.50 → −3.49, −0.01 | 11.4, −2.70 → −3.15, +0.03 |
-//! | cat04 | 18.5, 0.00 → −1.48, −0.42 | 1.3, −1.20 → −1.30, +0.04 |
-//! | chaparral-2d | 0.4, −1.40 → −1.40, −0.01 | −6.5, −1.20 → −1.11, −0.02 |
-//! | chaparral-2d-67 | −0.4, −1.40 → −1.38, +0.01 | 4.6, −1.20 → −1.27, +0.01 |
-//! | copa-montana | 23.5, −2.50 → −2.99, +0.34 | 16.5, −2.10 → −2.63, −0.01 |
-//! | f1-2007 | −4.7, −3.20 → −3.13, 0.00 | −8.6, −2.00 → −1.87, 0.00 |
-//! | ferrari-488-gte | 21.2, −3.20 → −3.57, −0.08 | 45.3, −2.50 → −3.08, +0.07 |
-//! | liana | −3.5, −0.50 → −0.42, −0.01 | 22.5, 1.30 → 0.39, 0.00 |
-//! | ligier-jsp4 | 9.8, −3.00 → −3.06, −0.09 | 3.9, −2.10 → −2.09, −0.16 |
-//! | mtr-496r | 1.6, −2.10 → −2.14, −0.01 | 11.1, −1.75 → −2.07, 0.00 |
-//! | mx5-gt4 | −34.2, −2.50 → −2.50, −0.12 | −28.1, −3.00 → −2.03, −0.06 |
-//! | nissan-gtr-gt1 | −13.3, −2.80 → −2.35, −0.08 | 29.3, −1.40 → −2.75, −0.21 |
-//! | nissan-r32-jtcc | −4.6, −3.00 → −2.87, 0.00 | −4.3, −2.00 → −1.79, −0.02 |
-//! | nissan-r33-jgtc | 0.6, −3.70 → −3.70, −0.01 | 4.3, −3.20 → −3.13, +0.02 |
-//! | oreca-07 | 2.5, −3.00 → −3.01, −0.03 | −6.8, −2.30 → −2.28, −0.03 |
-//! | porsche-911-rsr | 21.4, −3.20 → −3.58, −0.08 | 45.5, −2.50 → −3.09, +0.06 |
-//! | porsche-934-rsr | −18.1, −1.90 → −1.43, +0.09 | 28.7, −2.00 → −2.67, −0.05 |
-//! | vanwall-680 | 1.8, −3.00 → −3.01, −0.01 | 13.2, −2.10 → −2.33, +0.01 |
-//! | vw-scirocco-gtx | −27.9, −0.60 → 0.28, −0.41 | 36.8, −0.90 → −1.57, +0.11 |
-//! | zonda-c12r | 6.7, −1.00 → −1.08, −0.17 | 5.0, −1.00 → −1.21, 0.00 |
+//! | aston-vantage-gte | −8.4, −3.00 → −2.77, +0.10 | −4.9, −1.60 → −1.45, +0.04 |
+//! | audi-r8-hit | −1.5, −3.10 → −3.07, −0.03 | −13.0, −2.60 → −2.40, +0.09 |
+//! | bmw-m1-procar | −8.2, −1.60 → −1.62, −0.06 | −32.3, −0.60 → 0.24, +0.10 |
+//! | bmw-m6-gt3 | 1.3, −3.50 → −3.50, −0.03 | 11.4, −2.70 → −3.15, +0.01 |
+//! | cat04 | 21.5, 0.00 → −1.70, −0.03 | 2.5, −1.20 → −1.39, +0.08 |
+//! | chaparral-2d | 0.4, −1.40 → −1.41, −0.10 | −6.5, −1.20 → −1.11, +0.10 |
+//! | chaparral-2d-67 | −0.4, −1.40 → −1.39, −0.10 | 4.6, −1.20 → −1.27, +0.22 |
+//! | copa-montana | 23.5, −2.50 → −3.05, −0.16 | 16.5, −2.10 → −2.64, −0.02 |
+//! | f1-2007 | −4.7, −3.20 → −3.17, −0.36 | −8.6, −2.00 → −1.81, +0.25 |
+//! | ferrari-488-gte | 21.2, −3.20 → −3.57, −0.03 | 45.3, −2.50 → −3.08, +0.04 |
+//! | liana | −3.5, −0.50 → −0.42, −0.04 | 22.5, 1.30 → 0.38, +0.13 |
+//! | ligier-jsp4 | 9.8, −3.00 → −3.07, −0.13 | 3.9, −2.10 → −2.17, +0.17 |
+//! | mtr-496r | 1.6, −2.10 → −2.14, −0.01 | 11.1, −1.75 → −2.15, +0.25 |
+//! | mx5-gt4 | −33.1, −2.50 → −2.48, 0.00 | −27.5, −3.00 → −2.06, +0.08 |
+//! | nissan-gtr-gt1 | −13.3, −2.80 → −2.35, −0.08 | 29.3, −1.40 → −2.76, −0.26 |
+//! | nissan-r32-jtcc | −4.6, −3.00 → −2.88, −0.20 | −4.3, −2.00 → −1.80, −0.08 |
+//! | nissan-r33-jgtc | 0.6, −3.70 → −3.70, +0.23 | 4.3, −3.20 → −3.13, +0.18 |
+//! | oreca-07 | 2.5, −3.00 → −3.01, −0.03 | −6.8, −2.30 → −2.17, +0.18 |
+//! | porsche-911-rsr | 21.4, −3.20 → −3.58, −0.03 | 45.5, −2.50 → −3.08, +0.04 |
+//! | porsche-934-rsr | −18.1, −1.90 → −1.44, −0.15 | 28.7, −2.00 → −2.67, −0.01 |
+//! | vanwall-680 | 1.8, −3.00 → −3.02, −0.09 | 13.2, −2.10 → −2.33, +0.01 |
+//! | vw-scirocco-gtx | −27.9, −0.60 → 0.35, −0.12 | −36.7, −0.90 → −1.58, +0.09 |
+//! | zonda-c12r | 6.7, −1.00 → −1.15, −0.23 | 5.0, −1.00 → −1.21, +0.22 |
 //!
-//! The Scirocco's rear rests on its droop stop, 36.8 mm up with the stop's own give. The Liana's rear toe is Suzuki's at the
-//! ride height, so it gets none. Two makers' figures bear the reading out: at the ride height the Liana's rear camber is
-//! 0.2° from Suzuki's +0.6° and the Scirocco's front 0.05° from Volkswagen's +0.33°, where the data's own figures are 0.7°
-//! and 0.9° out. The cars whose camber is no such data's (amg-gt3, bmw-m4-gt3, lc-gt3, lc-lmdh, lc25, lc26, f12026-car) get
-//! none: theirs is set at the ride height. The kart's axles don't travel.
+//! At rest V4's wheels stand as the data's own upright does within 0.05° and its roll centres within 2 mm (by how far the
+//! contact patch moves out per unit of bump, which is what the body's jacking uses), but for these, where V4 is simpler
+//! than the data or departs from it on purpose:
+//!
+//! - *Camber, 0.05-0.10° (the Copa Montana's front; the 2007 F1's, the JSP4's, the 496R's and the Oreca's rears).* The data
+//!   lengthens the tie rod for its toe, which turns the upright about a leaning kingpin and moves the camber too. V4 adds
+//!   the toe to the wheel outside the links.
+//! - *Toe, 0.05-0.06° (the 488's and the 911's, both ends).* The upright leans fore and aft over `d`, and a cambered wheel
+//!   turns with it. V4 adds the camber outside the links, so they don't turn it. The Scirocco's rear trailing arm does the
+//!   most of this, 0.08° over the 37 mm its hub stands up; that is in its static toe.
+//! - *The Zonda's front.* The data's tie rod turns each front wheel out 0.026° per mm of bump, and the config's rod, moved
+//!   to where its arc meets the upright's [est], doesn't (`ZondaC12rConfig.ts`). V4 runs the corrected rod as V3 does, so
+//!   that rod decides the front's toe: −0.23° at rest, the static toe alone, where the data's own rod would have −0.40°. Its
+//!   roll centre there is 36 mm and the data's 6 mm for the same reason. The two Chaparrals' fronts have a corrected rod
+//!   too, but hardly move from where they are drawn: their toe is the data's, their roll centres 61 and 63 mm for 51 and 52.
+//! - *The Scirocco's front, 0.07° of camber and 6 mm of roll centre.* The data's strut runs through a point beside the
+//!   lower ball joint, the config's through the joint. Its toe is Volkswagen's, as the Liana's at the rear is Suzuki's
+//!   (above).
+//!
+//! The Scirocco's rear runs on the data's own points here ([`rear_hardpoints`]). They make a trailing arm: both of its
+//! upper points lie on its lower ones. The config has two parallel arms on that axis in its place, which swing the hub on
+//! the same line without tilting the upright, so its wheel gained no camber (−19°/m on the data's points), had no
+//! anti-lift, and had its roll centre at the road instead of 35 mm above it. V4's wishbones close on the data's points as
+//! they are; V3 keeps the config's. The car rests on its rear droop stops: `d` is where the springs alone would hold the
+//! hub, 36.7 mm below its drawn height, and the stops lift it 73.5 mm from there on V4 itself.
+//!
+//! Two makers' figures bear the heights out: at rest the Liana's rear camber is 0.2° from Suzuki's +0.6° and the Scirocco's
+//! front at Volkswagen's +0.33° within 0.02°, where the data's own figures are 0.7° and 0.9° out. The cars whose points are
+//! no such data's (amg-gt3, bmw-m4-gt3, lc-gt3, lc-lmdh, lc25, lc26, f12026-car) have no `d`: theirs are drawn at the ride
+//! height. The kart's axles don't travel.
 //!
 //! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
 //! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
@@ -542,8 +577,11 @@ pub struct AppliedCalibration {
     /// The static toe the config leaves out, front and rear (°, + in; [`static_toe_deg`]). The car's own data, so no
     /// value applied.
     pub static_toe_deg: Option<[f64; 2]>,
-    /// The camber and toe gained down to the ride height ([`ride_alignment`]). The car's own data, so no value applied.
-    pub ride_alignment: Option<RideAlignment>,
+    /// How far above its drawn position each axle stands at static ride (m; [`ride_offset_m`]). The car's own data, so no
+    /// value applied.
+    pub ride_offset_m: Option<[f64; 2]>,
+    /// The rear suspension's points in place of the config's ([`rear_hardpoints`]). The car's own data, so no value applied.
+    pub rear_hardpoints: Option<[[f64; 3]; 8]>,
     /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
     pub ts_parity: bool,
 }
@@ -579,7 +617,8 @@ impl AppliedCalibration {
                 upshift_rpm: upshift_rpm(id),
                 disc_geometry: disc_geometry(id),
                 static_toe_deg: static_toe_deg(id),
-                ride_alignment: ride_alignment(id),
+                ride_offset_m: ride_offset_m(id),
+                rear_hardpoints: rear_hardpoints(id),
                 ts_parity: ts_parity(id),
             },
             _ => Self { physics_model, ..Self::default() },
@@ -605,8 +644,9 @@ impl AppliedCalibration {
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
     /// rear], tyreConstruction, upshiftRpm, discGeometry: [{diameterMm, thicknessMm, vented, duct}, …],
-    /// staticToeDeg: [front, rear], rideAlignment: {camberDeg: [front, rear], toeDeg: [front, rear]}, tsParity}`, a value not applied as `null`. `tsParity` is
-    /// true for a car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
+    /// staticToeDeg: [front, rear], rideOffsetM: [front, rear], rearHardpoints: [[x, y, z], …], tsParity}`, a value not
+    /// applied as `null`. `tsParity` is true for a car checked at the TS model's pace with nothing applied, so
+    /// `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
         let flow = self.fuel_flow.as_ref().map(|f| match f {
@@ -643,7 +683,8 @@ impl AppliedCalibration {
             "upshiftRpm": self.upshift_rpm,
             "discGeometry": self.disc_geometry.as_ref().map(|g| [&g.front, &g.rear].map(|d| lc_sim::serde_json::json!({"diameterMm": d.diameter_mm, "thicknessMm": d.thickness_mm, "vented": d.vented, "duct": d.duct}))),
             "staticToeDeg": self.static_toe_deg,
-            "rideAlignment": self.ride_alignment.map(|r| lc_sim::serde_json::json!({"camberDeg": r.camber_deg, "toeDeg": r.toe_deg})),
+            "rideOffsetM": self.ride_offset_m,
+            "rearHardpoints": self.rear_hardpoints,
             "tsParity": self.ts_parity,
         })
     }
@@ -1385,15 +1426,16 @@ pub fn static_toe_deg(car_id: &str) -> Option<[f64; 2]> {
         "copa-montana" => [-0.53, 0.0],
         "f1-2007" => [-0.36, 0.25],
         "ferrari-488-gte" | "porsche-911-rsr" => [0.0, 0.02],
-        // The rear's is Suzuki's, in 2.6 mm over both wheels
-        "liana" => [-0.03, 0.125],
+        // With what the links add, the rear stands at Suzuki's, in 2.6 mm over both wheels
+        "liana" => [-0.03, 0.03],
         "ligier-jsp4" => [-0.06, 0.33],
         "mtr-496r" => [0.0, 0.25],
         "mx5-gt4" => [0.10, 0.11],
         "nissan-r32-jtcc" => [-0.20, -0.06],
         "nissan-r33-jgtc" => [0.23, 0.16],
         "porsche-934-rsr" => [-0.25, 0.04],
-        "vw-scirocco-gtx" => [-0.29, -0.02],
+        // With what the links add, the front stands at Volkswagen's, out 15′ over both wheels
+        "vw-scirocco-gtx" => [0.075, 0.06],
         "zonda-c12r" => [-0.23, 0.22],
         // Their profiles' own
         "audi-r8-hit" => [-0.04, 0.06],
@@ -1404,45 +1446,57 @@ pub fn static_toe_deg(car_id: &str) -> Option<[f64; 2]> {
     })
 }
 
-/// The camber and toe a car's wheels gain between the position its data draws the suspension at and its static ride
-/// height, front and rear (°; camber + top out, toe + in).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RideAlignment {
-    pub camber_deg: [f64; 2],
-    pub toe_deg: [f64; 2],
+/// How far above where its data draws the suspension each of car `car_id`'s axles holds its wheels at static ride (m,
+/// front and rear, + compressed; the module's **Ride height**); `None` for a car drawn at its ride height.
+#[must_use]
+pub fn ride_offset_m(car_id: &str) -> Option<[f64; 2]> {
+    Some(match physics_model(car_id) {
+        "aston-vantage-gte" => [-0.0084, -0.0049],
+        "audi-r8-hit" => [-0.0015, -0.013],
+        "bmw-m1-procar" => [-0.0082, -0.0323],
+        "bmw-m6-gt3" => [0.0013, 0.0114],
+        "cat04" => [0.0215, 0.0025],
+        "chaparral-2d" => [0.0004, -0.0065],
+        "chaparral-2d-67" => [-0.0004, 0.0046],
+        "copa-montana" => [0.0235, 0.0165],
+        "f1-2007" => [-0.0047, -0.0086],
+        "ferrari-488-gte" => [0.0212, 0.0453],
+        "liana" => [-0.0035, 0.0225],
+        "ligier-jsp4" => [0.0098, 0.0039],
+        "mtr-496r" => [0.0016, 0.0111],
+        "mx5-gt4" => [-0.0331, -0.0275],
+        "nissan-gtr-gt1" => [-0.0133, 0.0293],
+        "nissan-r32-jtcc" => [-0.0046, -0.0043],
+        "nissan-r33-jgtc" => [0.0006, 0.0043],
+        "oreca-07" => [0.0025, -0.0068],
+        "porsche-911-rsr" => [0.0214, 0.0455],
+        "porsche-934-rsr" => [-0.0181, 0.0287],
+        "vanwall-680" => [0.0018, 0.0132],
+        "vw-scirocco-gtx" => [-0.0279, -0.0367],
+        "zonda-c12r" => [0.0067, 0.005],
+        _ => return None,
+    })
 }
 
-/// Car `car_id`'s camber and toe from its data's drawn suspension to its ride height, from its own geometry (the module's
-/// **Ride alignment**); `None` for a car whose figures are at the ride height already.
+/// Car `car_id`'s rear suspension on V4 in place of its config's, its data's own points in the config's order (m; the
+/// module's **Ride height**).
 #[must_use]
-pub fn ride_alignment(car_id: &str) -> Option<RideAlignment> {
-    let (camber_deg, toe_deg) = match physics_model(car_id) {
-        "aston-vantage-gte" => ([0.23, 0.16], [0.05, 0.00]),
-        "audi-r8-hit" => ([0.03, 0.22], [0.01, 0.02]),
-        "bmw-m1-procar" => ([-0.01, 0.85], [0.02, 0.00]),
-        "bmw-m6-gt3" => ([0.01, -0.45], [-0.01, 0.03]),
-        "cat04" => ([-1.48, -0.10], [-0.42, 0.04]),
-        "chaparral-2d" => ([0.00, 0.09], [-0.01, -0.02]),
-        "chaparral-2d-67" => ([0.02, -0.07], [0.01, 0.01]),
-        "copa-montana" => ([-0.49, -0.53], [0.34, -0.01]),
-        "f1-2007" => ([0.07, 0.13], [0.00, 0.00]),
-        "ferrari-488-gte" => ([-0.37, -0.58], [-0.08, 0.07]),
-        "liana" => ([0.08, -0.91], [-0.01, 0.00]),
-        "ligier-jsp4" => ([-0.06, 0.01], [-0.09, -0.16]),
-        "mtr-496r" => ([-0.04, -0.32], [-0.01, 0.00]),
-        "mx5-gt4" => ([0.00, 0.97], [-0.12, -0.06]),
-        "nissan-gtr-gt1" => ([0.45, -1.35], [-0.08, -0.21]),
-        "nissan-r32-jtcc" => ([0.13, 0.21], [0.00, -0.02]),
-        "nissan-r33-jgtc" => ([0.00, 0.07], [-0.01, 0.02]),
-        "oreca-07" => ([-0.01, 0.02], [-0.03, -0.03]),
-        "porsche-911-rsr" => ([-0.38, -0.59], [-0.08, 0.06]),
-        "porsche-934-rsr" => ([0.47, -0.67], [0.09, -0.05]),
-        "vanwall-680" => ([-0.01, -0.23], [-0.01, 0.01]),
-        "vw-scirocco-gtx" => ([0.88, -0.67], [-0.41, 0.11]),
-        "zonda-c12r" => ([-0.08, -0.21], [-0.17, 0.00]),
-        _ => return None,
-    };
-    Some(RideAlignment { camber_deg, toe_deg })
+pub fn rear_hardpoints(car_id: &str) -> Option<[[f64; 3]; 8]> {
+    match physics_model(car_id) {
+        // WBCAR_TOP_FRONT, _REAR, WBCAR_BOTTOM_FRONT, _REAR (the same line), WBTYRE_TOP, _BOTTOM, WBCAR_STEER, WBTYRE_STEER
+        "vw-scirocco-gtx" => {
+            let axis = [[0.1, -0.09, 0.393], [0.8, -0.09, 0.303]];
+            Some([axis[0], axis[1], axis[0], axis[1], [0.06, 0.0, 0.0], [0.06, -0.14, 0.0], axis[1], [0.06, -0.07, -0.1]])
+        }
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 rear suspension points on `config` ([`rear_hardpoints`]).
+pub fn apply_rear_hardpoints(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some(points) = rear_hardpoints(car_id) {
+        config.suspensions.rear.hardpoints = Some(points.to_vec());
+    }
 }
 
 /// Car `car_id` was checked on V4 against the TS model and needs nothing here: the module's **TS parity, no factor**.

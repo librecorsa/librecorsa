@@ -37,7 +37,7 @@ use crate::v4::PhysicsModel;
 use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
 use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign};
 use crate::v4::suspension_v4::{
-    BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, WishboneAxleV4, corner_damper, damper_knee_scale,
+    AxleV4, BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, corner_damper, damper_knee_scale,
     heave_inertance_kg, step_hub_axle,
 };
 use crate::kernels::inerter::{Damper4Way, Packer};
@@ -362,8 +362,8 @@ impl VehiclePhysics {
                 or_js(self.wheels[3].loaded_radius, rr),
             );
             // V4: the closed-form wishbones (the V3 table for an axle they cannot model)
-            let v4_axles = if v4_hubs { self.v4_susp.params.as_ref().map_or([None, None], |p| p.axles) } else { [None, None] };
-            if let Some(ax) = v4_axles[0].as_ref() {
+            let v4_axles = if v4_hubs { self.v4_susp.params.as_ref().map(|p| &p.axles) } else { None };
+            if let Some([ax, _]) = v4_axles {
                 let z = [self.wheels[0].compression, self.wheels[1].compression];
                 ax.solve_axle(z, -inp.steer * self.max_steer_rad, self.config.chassis.track_width_front, [l0, l1], &mut self.front_kin);
             } else {
@@ -388,7 +388,7 @@ impl VehiclePhysics {
                 && (l2 - key[2]).abs() <= REAR_KIN_CACHE_M
                 && (l3 - key[3]).abs() <= REAR_KIN_CACHE_M;
             if !cached {
-                if let Some(ax) = v4_axles[1].as_ref() {
+                if let Some([_, ax]) = v4_axles {
                     ax.solve_axle([z_l, z_r], 0.0, self.config.chassis.track_width_rear, [l2, l3], &mut self.rear_kin);
                 } else {
                     solve_axle_kinematics_3d(
@@ -506,10 +506,7 @@ impl VehiclePhysics {
             };
             let unsprung_mass = self.axles[ax_i].unsprung_mass;
             let wheel_inertia = self.axles[ax_i].wheel_inertia;
-            let mut static_camber = self.axles[ax_i].spec.static_camber;
-            if self.model == PhysicsModel::V4 {
-                static_camber += self.v4_ride_camber_deg[ax_i];
-            }
+            let static_camber = self.axles[ax_i].spec.static_camber;
             let static_load = self.static_corner_load(w.is_front);
             let w_water_mm = self.wheel_water_depth_mm(i);
             let w_wetness = self.wheel_wetness(i);
@@ -1296,7 +1293,10 @@ impl VehiclePhysics {
             if a.heave_active && a.spec.heave.rate > 0.0 { HEAVE_INERTER_BASE_KG[ai] } else { 0.0 }
         };
         self.v4_susp.params = Some(V4SuspensionParams {
-            axles: [WishboneAxleV4::new(&self.front_susp_hardpoints, true), WishboneAxleV4::new(&self.rear_susp_hardpoints, false)],
+            axles: [
+                AxleV4::new(&self.front_susp_hardpoints, true, self.v4_ride_offset_m[0]),
+                AxleV4::new(&self.rear_susp_hardpoints, false, self.v4_ride_offset_m[1]),
+            ],
             heave_inerter_base_kg: [base(0), base(1)],
         });
     }

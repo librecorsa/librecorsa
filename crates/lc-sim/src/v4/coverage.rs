@@ -68,7 +68,7 @@ impl VehiclePhysics {
             v4: true,
             tyre: [tyres[0].brush.is_some(), tyres[1].brush.is_some()],
             aero_map_4d: self.config.aero.rh_map.is_none(),
-            wishbone: [WishboneAxleV4::new(&self.front_susp_hardpoints, true).is_some(), WishboneAxleV4::new(&self.rear_susp_hardpoints, false).is_some()],
+            wishbone: [WishboneAxleV4::new(&self.front_susp_hardpoints, true, self.v4_ride_offset_m[0]).is_some(), WishboneAxleV4::new(&self.rear_susp_hardpoints, false, self.v4_ride_offset_m[1]).is_some()],
             driveline_cn: self.config.awd.is_none() && self.luts.e_axle.is_none() && dl != dr,
             heave_inerter: [heave(0), heave(1)],
         }

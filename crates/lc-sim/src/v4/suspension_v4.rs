@@ -11,6 +11,12 @@
 //! from the pose. The hub's and contact patch's motion per unit of bump (the anti-dive / anti-squat jacking vector)
 //! come from the links' analytic velocity constraints.
 //!
+//! Some cars' data draws the links away from the static ride height. Such an axle has an offset `d`, how far above its
+//! drawn position static ride holds the wheel centre (`VehiclePhysics::set_v4_ride_offset_m`), and a corner at
+//! compression `z` takes the linkage at the rise `z + d`: its roll centre, camber, toe, anti-dive and rack ratio are the
+//! ones the links have there. The camber and toe the links gain over `d` so belong to the pose at rest; the car's static
+//! camber and toe are the drawn position's. The springs, stops and their progression stay functions of `z`.
+//!
 //! The car's data gives no spring mounts: its springs are wheel rates, and their progression per metre of wheel
 //! travel is the car's `rocker_progressivity_per_m` (an AC car's `PROGRESSIVE_SPRING_RATE` over twice its wheel rate).
 //! The motion ratio is that progression alone, as V3 has it. A pushrod's own geometric progression on top of it
@@ -48,7 +54,9 @@ use crate::config::DamperSettingsUnits;
 use crate::js;
 use crate::kernels::inerter::{AxleInputs, AxleState, CornerParams, Damper4Way, HeaveAxle, Packer};
 use crate::kernels::kinematics::{CornerPose, DoubleWishbone, WishboneHardpoints};
-use crate::suspension_kinematics::{AxleKinematicsState, CornerKinematicsState, DoubleWishboneHardpoints};
+use crate::suspension_kinematics::{
+    AxleKinematicsState, CornerKinematicsState, DoubleWishboneHardpoints, solve_axle_kinematics_3d, solve_corner_kinematics_3d,
+};
 
 /// Knots of the wheel-centre rise → lower-arm angle table.
 pub const RISE_KNOTS: usize = 129;
@@ -121,6 +129,23 @@ fn omega_from_edges(a: Vec3, va: Vec3, b: Vec3, vb: Vec3) -> Vec3 {
     w_perp + a * lambda
 }
 
+/// The lower-arm angle at a wheel-centre rise `z` (clamped to the table), and the clamped rise.
+fn theta_at(rise_m: &[f64; RISE_KNOTS], theta: &[f64; RISE_KNOTS], z: f64) -> (f64, f64) {
+    let z = js::max(rise_m[0], js::min(rise_m[RISE_KNOTS - 1], z));
+    // The knot at or below z: a fixed seven halvings over 129 knots
+    let (mut a, mut b) = (0usize, RISE_KNOTS - 1);
+    while b - a > 1 {
+        let m = (a + b) / 2;
+        if rise_m[m] <= z {
+            a = m;
+        } else {
+            b = m;
+        }
+    }
+    let t = (z - rise_m[a]) / (rise_m[b] - rise_m[a]);
+    (theta[a] + (theta[b] - theta[a]) * t, z)
+}
+
 /// One axle's double wishbone and its wheel-centre rise table.
 #[derive(Clone, Copy, Debug)]
 pub struct WishboneAxleV4 {
@@ -129,9 +154,11 @@ pub struct WishboneAxleV4 {
     /// Wheel-centre rise (m, strictly increasing) and lower-arm angle (rad) at each knot.
     rise_m: [f64; RISE_KNOTS],
     theta: [f64; RISE_KNOTS],
+    /// The wheel centre's rise at compression 0 (m): how far above its drawn position static ride holds it.
+    ride_m: f64,
     /// Rack travel per radian of the left wheel's steer (m/rad); 0 on an unsteered axle.
     rack_per_rad: f64,
-    /// Static toe change per metre of rack.
+    /// Toe change per metre of rack at compression 0.
     toe_per_rack0: f64,
     rocker_per_m: f64,
     /// Front-view chassis pivots of the upper and lower wishbones, `[x, y]`.
@@ -140,10 +167,11 @@ pub struct WishboneAxleV4 {
 }
 
 impl WishboneAxleV4 {
-    /// The axle for a V3 hardpoint set; `None` for a strut or a linkage that does not close over the table's
-    /// travel (the car then runs the V3 table for that axle).
+    /// The axle for a V3 hardpoint set whose wheel centre stands `ride_m` above where it is drawn at static ride;
+    /// `None` for a strut or a linkage that does not close over the table's travel (the car then runs the V3 table for
+    /// that axle).
     #[must_use]
-    pub fn new(hp: &DoubleWishboneHardpoints, steered: bool) -> Option<Self> {
+    pub fn new(hp: &DoubleWishboneHardpoints, steered: bool, ride_m: f64) -> Option<Self> {
         if hp.is_strut {
             return None;
         }
@@ -164,10 +192,11 @@ impl WishboneAxleV4 {
             rise_m[k] = p.wheel_center.y;
             theta[k] = t;
         }
-        let p0 = dw.solve(0.0, 0.0, r)?;
+        let theta0 = if ride_m == 0.0 { 0.0 } else { theta_at(&rise_m, &theta, ride_m).0 };
+        let p0 = dw.solve(theta0, 0.0, r)?;
         let rack_per_rad = if steered {
             // The left wheel's steer from a millimetre of rack outboard
-            let pl = dw.solve(0.0, -0.001, r)?;
+            let pl = dw.solve(theta0, -0.001, r)?;
             let steer = -(pl.toe_in_rad - p0.toe_in_rad);
             if steer.abs() > 1e-6 { 0.001 / steer } else { 0.0 }
         } else {
@@ -180,6 +209,7 @@ impl WishboneAxleV4 {
             lca_axis,
             rise_m,
             theta,
+            ride_m,
             rack_per_rad,
             toe_per_rack0: p0.toe_per_rack,
             rocker_per_m: hp.rocker_progressivity_per_m,
@@ -200,28 +230,16 @@ impl WishboneAxleV4 {
         self.rack_per_rad
     }
 
-    /// The wheel-centre travel the table covers (m).
+    /// The compressions the table covers (m).
     #[must_use]
-    pub const fn rise_range_m(&self) -> [f64; 2] {
-        [self.rise_m[0], self.rise_m[RISE_KNOTS - 1]]
+    pub fn rise_range_m(&self) -> [f64; 2] {
+        [self.rise_m[0] - self.ride_m, self.rise_m[RISE_KNOTS - 1] - self.ride_m]
     }
 
-    /// The lower-arm angle for a wheel-centre rise `z` (clamped to the table), and the clamped rise.
+    /// The lower-arm angle at compression `z` (clamped to the table), and the wheel centre's rise from where it is drawn.
     #[must_use]
     pub fn theta_for_rise(&self, z: f64) -> (f64, f64) {
-        let z = js::max(self.rise_m[0], js::min(self.rise_m[RISE_KNOTS - 1], js::finite_or(z, 0.0)));
-        // The knot at or below z: a fixed seven halvings over 129 knots
-        let (mut a, mut b) = (0usize, RISE_KNOTS - 1);
-        while b - a > 1 {
-            let m = (a + b) / 2;
-            if self.rise_m[m] <= z {
-                a = m;
-            } else {
-                b = m;
-            }
-        }
-        let t = (z - self.rise_m[a]) / (self.rise_m[b] - self.rise_m[a]);
-        (self.theta[a] + (self.theta[b] - self.theta[a]) * t, z)
+        theta_at(&self.rise_m, &self.theta, js::finite_or(z, 0.0) + self.ride_m)
     }
 
     /// The wheel centre's and the contact patch's (as a point of the upright) velocity per unit of lower-arm angle.
@@ -267,7 +285,7 @@ impl WishboneAxleV4 {
         out.kingpin_scrub_m = pose.scrub_m;
         out.kingpin_trail_m = pose.trail_m;
         // The data's wheel-rate progression (see the module notes)
-        out.motion_ratio_norm = js::max(MR_NORM_RANGE[0], js::min(MR_NORM_RANGE[1], 1.0 + self.rocker_per_m * zc));
+        out.motion_ratio_norm = js::max(MR_NORM_RANGE[0], js::min(MR_NORM_RANGE[1], 1.0 + self.rocker_per_m * (zc - self.ride_m)));
         out.tie_rod_leverage_norm = if self.rack_per_rad != 0.0 && self.toe_per_rack0 != 0.0 {
             js::max(LEVERAGE_RANGE[0], js::min(LEVERAGE_RANGE[1], (pose.toe_per_rack / self.toe_per_rack0).abs()))
         } else {
@@ -408,17 +426,94 @@ pub struct V4SuspensionDynamics {
     pub inerter_force_n: [f64; 2],
 }
 
+/// An axle V4's wishbones cannot model (a strut) on the V3 table, its wheel centre `ride_m` above where it is drawn at
+/// static ride.
+#[derive(Clone, Debug)]
+pub struct TableAxleV4 {
+    hp: DoubleWishboneHardpoints,
+    ride_m: f64,
+}
+
+impl TableAxleV4 {
+    /// `hp` with its rack ratio measured at static ride.
+    #[must_use]
+    pub fn new(hp: &DoubleWishboneHardpoints, ride_m: f64) -> Self {
+        let mut hp = hp.clone();
+        if ride_m != 0.0 {
+            let mut s = CornerKinematicsState::default();
+            hp.rack_travel_per_steer_rad = 1.0;
+            hp.tie_rod_leverage_scale = Some(1.0);
+            solve_corner_kinematics_3d(&hp, ride_m, 0.0, true, 0.33, &mut s);
+            let (toe, lev) = (s.wheel_steer_rad, s.tie_rod_leverage_norm);
+            let nudge_m = 0.001;
+            solve_corner_kinematics_3d(&hp, ride_m, nudge_m, true, 0.33, &mut s);
+            let nudged = s.wheel_steer_rad - toe;
+            hp.rack_travel_per_steer_rad = if nudged.abs() > 1e-6 { nudge_m / nudged } else { 0.0 };
+            hp.tie_rod_leverage_scale = if lev > 0.0 { Some(1.0 / lev) } else { None };
+        }
+        Self { hp, ride_m }
+    }
+
+    /// [`WishboneAxleV4::solve_axle`] on the V3 table.
+    pub fn solve_axle(&self, z: [f64; 2], nominal_steer_rad: f64, track_width_m: f64, loaded_radius_m: [f64; 2], out: &mut AxleKinematicsState) {
+        solve_axle_kinematics_3d(&self.hp, z[0] + self.ride_m, z[1] + self.ride_m, nominal_steer_rad, track_width_m, loaded_radius_m[0], loaded_radius_m[1], out);
+        let mr = |z: f64| js::max(MR_NORM_RANGE[0], js::min(MR_NORM_RANGE[1], 1.0 + self.hp.rocker_progressivity_per_m * js::finite_or(z, 0.0)));
+        if self.ride_m != 0.0 {
+            // The springs' progression counts from static ride, not from where the links are drawn
+            out.left.motion_ratio_norm = mr(z[0]);
+            out.right.motion_ratio_norm = mr(z[1]);
+        }
+    }
+}
+
+/// One axle's linkage on V4.
+#[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant, reason = "two a car, built once")]
+pub enum AxleV4 {
+    /// On the closed-form wishbones.
+    Wishbone(WishboneAxleV4),
+    /// On the V3 table.
+    Table(TableAxleV4),
+}
+
+impl AxleV4 {
+    /// The axle for a V3 hardpoint set whose wheel centre stands `ride_m` above where it is drawn at static ride.
+    #[must_use]
+    pub fn new(hp: &DoubleWishboneHardpoints, steered: bool, ride_m: f64) -> Self {
+        WishboneAxleV4::new(hp, steered, ride_m).map_or_else(|| Self::Table(TableAxleV4::new(hp, ride_m)), Self::Wishbone)
+    }
+
+    /// The axle's wishbones; `None` for one on the V3 table.
+    #[must_use]
+    pub const fn wishbone(&self) -> Option<&WishboneAxleV4> {
+        match self {
+            Self::Wishbone(a) => Some(a),
+            Self::Table(_) => None,
+        }
+    }
+
+    /// Both corners at compressions `z` (m) and the driver's road-wheel angle `nominal_steer_rad` (+ left).
+    pub fn solve_axle(&self, z: [f64; 2], nominal_steer_rad: f64, track_width_m: f64, loaded_radius_m: [f64; 2], out: &mut AxleKinematicsState) {
+        match self {
+            Self::Wishbone(a) => {
+                a.solve_axle(z, nominal_steer_rad, track_width_m, loaded_radius_m, out);
+            }
+            Self::Table(a) => a.solve_axle(z, nominal_steer_rad, track_width_m, loaded_radius_m, out),
+        }
+    }
+}
+
 /// The V4 suspension's built geometry.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct V4SuspensionParams {
-    /// Front and rear; `None` runs the V3 table for that axle.
-    pub axles: [Option<WishboneAxleV4>; 2],
+    /// Front and rear.
+    pub axles: [AxleV4; 2],
     /// Each axle's base heave inertance (kg).
     pub heave_inerter_base_kg: [f64; 2],
 }
 
 /// The V4 suspension on a car.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct V4SuspensionState {
     /// Built on the first V4 sub-step, rebuilt after a change of hardpoints.
     pub params: Option<V4SuspensionParams>,
@@ -432,11 +527,43 @@ mod tests {
     use crate::config::Actuation;
     use crate::suspension_kinematics::{DoubleWishboneOptions, KinematicsGeometry, build_double_wishbone_hardpoints};
 
+    /// Static ride 25 mm above the drawn position, or below it: at compression `z` the axle has the pose it has at
+    /// `z + d` when drawn at ride height, the springs' progression stays `z`'s, and the wheel turns as the rack is told to.
+    #[test]
+    fn an_axle_drawn_off_its_ride_height_runs_the_links_from_there() {
+        let gt3 = DoubleWishboneOptions { geometry: KinematicsGeometry::Gt3, ..DoubleWishboneOptions::default() };
+        let strut = DoubleWishboneOptions { is_strut: true, ..DoubleWishboneOptions::default() };
+        for opts in [gt3, strut] {
+            let hp = build_double_wishbone_hardpoints(None, true, Some(Actuation::PushRod), &opts);
+            let solve = |ax: &AxleV4, z: f64, steer: f64| {
+                let mut o = AxleKinematicsState::default();
+                ax.solve_axle([z, z], steer, 1.6, [0.33; 2], &mut o);
+                o.left
+            };
+            let drawn = AxleV4::new(&hp, true, 0.0);
+            assert_eq!(drawn.wishbone().is_none(), hp.is_strut);
+            for d in [0.025, -0.025] {
+                let ax = AxleV4::new(&hp, true, d);
+                for z in [-0.05, -0.01, 0.0, 0.02, 0.06] {
+                    let (a, b) = (solve(&ax, z, 0.0), solve(&drawn, z + d, 0.0));
+                    let pose = |s: &CornerKinematicsState| [s.upright_camber_rad, s.wheel_steer_rad, s.contact_inboard_per_bump, s.contact_forward_per_bump, s.kpi_rad, s.caster_rad];
+                    for (x, y) in pose(&a).into_iter().zip(pose(&b)) {
+                        assert!((x - y).abs() < 1e-12, "strut {}, d {d}, z {z}: {a:?} against {b:?}", hp.is_strut);
+                    }
+                    assert!((a.motion_ratio_norm - solve(&drawn, z, 0.0).motion_ratio_norm).abs() < 1e-12, "strut {}, d {d}, z {z}", hp.is_strut);
+                }
+                let (straight, turned) = (solve(&ax, 0.0, 0.0), solve(&ax, 0.0, 0.002));
+                assert!((turned.wheel_steer_rad - straight.wheel_steer_rad - 0.002).abs() < 2e-5, "strut {}, d {d}: turns {}", hp.is_strut, turned.wheel_steer_rad - straight.wheel_steer_rad);
+                assert!((straight.tie_rod_leverage_norm - 1.0).abs() < 1e-12, "strut {}, d {d}: {}", hp.is_strut, straight.tie_rod_leverage_norm);
+            }
+        }
+    }
+
     #[test]
     fn rise_table_is_exact_at_its_knots_and_closes_between() {
         let opts = DoubleWishboneOptions { geometry: KinematicsGeometry::Gt3, ..DoubleWishboneOptions::default() };
         let hp = build_double_wishbone_hardpoints(None, true, Some(Actuation::PushRod), &opts);
-        let ax = WishboneAxleV4::new(&hp, true).expect("closes");
+        let ax = WishboneAxleV4::new(&hp, true, 0.0).expect("closes");
         let mut out = CornerKinematicsState::default();
         for k in -40..=40 {
             let z = f64::from(k) * 0.001;

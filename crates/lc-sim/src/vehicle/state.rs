@@ -706,8 +706,8 @@ pub struct VehiclePhysics {
     /// V4: how the tyres are built ([`Self::set_v4_tyre_construction`]), which sets a belt's mass where the tyre's own
     /// is not known.
     pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
-    /// V4: the camber each axle's wheels stand at over their `static_camber` (°; [`Self::set_v4_ride_camber_deg`]).
-    pub v4_ride_camber_deg: [f64; 2],
+    /// V4: how far above their drawn position each axle's wheels stand at static ride (m; [`Self::set_v4_ride_offset_m`]).
+    pub v4_ride_offset_m: [f64; 2],
     pub tyre_index: usize,
     pub inertia_body: Vec3,
     pub dry_inertia_body: Vec3,
@@ -1335,7 +1335,7 @@ impl VehiclePhysics {
             v4_cure_by_compound: Vec::new(),
             v4_tyre_mass_kg: None,
             v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
-            v4_ride_camber_deg: [0.0; 2],
+            v4_ride_offset_m: [0.0; 2],
             tyre_index: 0,
             inertia_body: dry_inertia_body,
             dry_inertia_body,
@@ -1891,11 +1891,12 @@ impl VehiclePhysics {
         self.v4_tyre_construction = construction;
     }
 
-    /// V4: the camber (°, front and rear, + top out) the wheels stand at over their `static_camber`, for a car whose
-    /// data's static camber holds at another height than its ride height. The config and the garage keep the data's own
-    /// figure. V3 ignores it.
-    pub fn set_v4_ride_camber_deg(&mut self, camber_deg: [f64; 2]) {
-        self.v4_ride_camber_deg = camber_deg;
+    /// V4: how far above where its hardpoints are drawn each axle's wheels stand at static ride (m, front and rear;
+    /// below it for a minus), for a car whose data draws them elsewhere: its linkage starts from there, with the camber,
+    /// the toe and all else it has there. `static_camber` and the static toe stay the drawn position's. V3 ignores it.
+    pub fn set_v4_ride_offset_m(&mut self, offset_m: [f64; 2]) {
+        self.v4_ride_offset_m = offset_m;
+        self.v4_susp.params = None;
     }
 
     /// V4: the differential's ramp angles turned from the car's (°, power and coast; each −20..20); V3 ignores them.

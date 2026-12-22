@@ -23,8 +23,8 @@ use crate::planner::GgvTable;
 const MEASURE_VERSION: u32 = 3;
 
 /// The key of `car` (registered as `car_id`) a table measured on it is kept with: the first 16 hex digits of a hash of
-/// its config (V4's calibration applied), compound, curing, V4 tyre masses and construction, static toe, camber gained to
-/// the ride height, V4's revision and [`MEASURE_VERSION`].
+/// its config (V4's calibration applied), compound, curing, V4 tyre masses and construction, static toe, how far above
+/// its drawn suspension it stands, V4's revision and [`MEASURE_VERSION`].
 #[must_use]
 pub fn measured_on(car: &VehiclePhysics, car_id: &str) -> String {
     let mut h = Sha256::new();
@@ -36,9 +36,9 @@ pub fn measured_on(car: &VehiclePhysics, car_id: &str) -> String {
     if car.static_toe_rad.front != 0.0 || car.static_toe_rad.rear != 0.0 {
         h.update(format!("|{:?}", car.static_toe_rad).as_bytes());
     }
-    // So does one that gains no camber
-    if car.v4_ride_camber_deg != [0.0; 2] {
-        h.update(format!("|{:?}", car.v4_ride_camber_deg).as_bytes());
+    // So does one drawn at its ride height
+    if car.v4_ride_offset_m != [0.0; 2] {
+        h.update(format!("|{:?}", car.v4_ride_offset_m).as_bytes());
     }
     h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
