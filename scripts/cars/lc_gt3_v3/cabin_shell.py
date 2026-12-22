@@ -11,7 +11,7 @@ from cabin_paint import caulk, flange, paint, rib, ribs
 from form import ARC, SIDEV, TOPV, land, line
 from panels import BASE, DOOR, chain, chain_open, quarter_window, screen_band, shrink, side_band, split_at, whole
 from parts import grow
-from skin import Part, grid
+from skin import Part, ease, grid
 from smooth import curve, polyline_resample, unit
 from top import hatch_loop
 
@@ -38,7 +38,8 @@ def roof(p, L):
     K.lining(p, BASE, ARC, [h], SKIN + 0.005, K.CARBON)
     K.unwrapped(p, first)
     K.reveal(p, BASE, np.concatenate([h, h[:1]]), SKIN - 0.001, SKIN + 0.005, K.CARBON)
-    ring = polyline_resample(np.concatenate([h, h[:1]]), spacing=0.030)
+    ring = land(BASE, TOPV, ease(h[:, :2], h, BASE.normal(h), off=0.0003, bend=16))
+    ring = np.concatenate([ring, ring[:1]])
     K.pipe(p, ring - BASE.normal(ring) * (SKIN + 0.002), 0.0052, "seal", 7)
     first = len(p.V)
     for s in (1, -1):                              # ribs across the roof between the hatch and the cage
