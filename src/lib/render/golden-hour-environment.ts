@@ -628,8 +628,9 @@ function configureSkyUniforms(sky: Sky, showSunDisc: boolean): void {
   u.nightSky = { value: 0 };
   u.nightStars = { value: 0 };
   u.rainVeil = { value: 0 };
+  u.lowSun = { value: 0 };
   sky.material.fragmentShader = patchShader(
-    "uniform float skyRadianceScale;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainVeil;\n" + sky.material.fragmentShader,
+    "uniform float skyRadianceScale;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainVeil;\nuniform float lowSun;\n" + sky.material.fragmentShader,
     [
       [
         "vec3 sundiscColor = ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 );",
@@ -638,6 +639,19 @@ function configureSkyUniforms(sky: Sky, showSunDisc: boolean): void {
       [
         "gl_FragColor = vec4( texColor, 1.0 );",
         `vec3 lcSkyOut = texColor * skyRadianceScale;
+	// With the sun low this sky runs from near black overhead to thirty times white round the sun: a quarter of the
+	// picture burned out and the rest was dusk. Its brightness is eased into a range a camera holds (the darker sky
+	// lifted, the glow held under the sun's own disc), and the glow takes the low sun's warmth
+	if ( lowSun > 0.0 ) {
+		float lcSkyL = max( dot( lcSkyOut, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-4 );
+		float lcSkyG = lcSkyL * 2.2;
+		float lcSkyE = 1.05 * lcSkyG / ( 1.05 + lcSkyG ) + max( lcSkyL - 8.0, 0.0 );
+		vec3 lcSkyT = mix( vec3( 1.0 ), vec3( 1.2, 0.97, 0.68 ), lcSkyL / ( lcSkyL + 0.45 ) );
+		lcSkyOut = mix( lcSkyOut, lcSkyOut * lcSkyT * ( lcSkyE / lcSkyL ), lowSun );
+		// ...and a soft glow round the disc, which stood on the held sky like a white coin (on screen only: showSunDisc)
+		float lcMu = max( cosTheta, 0.0 );
+		lcSkyOut += vec3( 1.0, 0.8, 0.5 ) * ( ( 0.45 * pow( lcMu, 70.0 ) + 2.2 * pow( lcMu, 900.0 ) ) * lowSun * showSunDisc );
+	}
 	// Rain clouds close the sky: its blue goes to a cool grey of the same brightness
 	lcSkyOut = mix( lcSkyOut, vec3( dot( lcSkyOut, vec3( 0.2126, 0.7152, 0.0722 ) ) ) * vec3( 0.93, 0.96, 1.0 ), rainVeil );
 ${nightSkyGlsl("lcSkyOut", "direction", "vec3( 0.0, 1.0, 0.0 )", "nightSky", "nightStars", "length( fwidth( direction ) )")}
@@ -793,6 +807,8 @@ interface SkyLook {
    * mirrored them as a pale blue sheet on Low (and on Medium / High until the physical sky is ready)
    */
   rainVeil: number;
+  /** How far a low sun's glare is eased and warmed (WebGL's classic sky), 0..1 */
+  lowSun: number;
 }
 
 function skyLookFor(c: SkyConditions, out: SkyLook): SkyLook {
@@ -808,6 +824,7 @@ function skyLookFor(c: SkyConditions, out: SkyLook): SkyLook {
   out.nightSky = nightShare * (1 - 0.4 * rain);
   out.nightStars = starShare(nightShare, cloud, rain);
   out.rainVeil = Math.min(0.95, 1.1 * rain);
+  out.lowSun = (1 - THREE.MathUtils.smoothstep(c.elevationDeg, 16, 40)) * (1 - nightShare) * (1 - rain);
   return out;
 }
 
@@ -821,6 +838,7 @@ function applySkyLook(sky: Sky, sunDir: THREE.Vector3, look: SkyLook): void {
   u.nightSky.value = look.nightSky;
   u.nightStars.value = look.nightStars;
   u.rainVeil.value = look.rainVeil;
+  if (u.lowSun) u.lowSun.value = look.lowSun;
   (u.sunPosition.value as THREE.Vector3).copy(sunDir);
 }
 
