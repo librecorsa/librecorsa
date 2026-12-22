@@ -130,7 +130,8 @@ fn cars_alike_share_one_wet_plan_and_the_page_reads_it() {
     assert!(Arc::ptr_eq(plan_of(&w, 0), plan_of(&w, 1)) && Arc::ptr_eq(plan_of(&w, 1), plan_of(&w, 2)));
     let (dry, _) = grid(1, 0.0, None);
     let ((g, wet_rows), (h, dry_rows)) = (w.ai_plan_limits(0).unwrap(), dry.ai_plan_limits(0).unwrap());
-    assert_eq!(g, h);
+    // (what a driver was found to have over the table on a dry road is not taken for granted on a wet one)
+    assert!(g == h.min(1.0), "{g} {h}");
     for (a, b) in wet_rows.iter().zip(&dry_rows) {
         assert!(a[0] == b[0] && a[1] < 0.9 * b[1] && a[2] < 0.9 * b[2] && a[3] <= b[3].max(0.0), "{a:?} {b:?}");
     }
