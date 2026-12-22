@@ -3828,10 +3828,12 @@ mod driver_aids_tests {
 
     #[test]
     fn the_hud_lights_tc_while_it_cuts() {
-        let mut w = world(VEHICLE_CODE_LC26, 0.0, Some(SEMI_PRO));
+        let mut w = world(VEHICLE_CODE_LC26, 20.0, Some(SEMI_PRO));
         let mut sab = vec![0u8; SAB_TOTAL_BYTES];
         let mut cmd = InputCommand::zeroed();
+        // Flat out in a turn: straight on, the rear tyres may hold all the engine has
         cmd.throttle = 1.0;
+        cmd.steer = 0.3;
         cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
         let mut lit = false;
         for _ in 0..30 {
@@ -3839,7 +3841,7 @@ mod driver_aids_tests {
             let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
             lit |= h.flag_bits & hud_flag::TC_ACTIVE != 0;
         }
-        assert!(lit, "TC never lit on a flat-out standing start");
+        assert!(lit, "TC never lit flat out in a turn");
     }
 }
 
