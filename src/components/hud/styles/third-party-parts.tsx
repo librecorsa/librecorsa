@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CarTelemetry } from "@/types/f1";
 import { revLedBand, revLeds, type RevLedBand } from "@/lib/sim/rev-range";
 import { displayLapNumber, HUD_GREEN, HUD_RED, HUD_SHIFT, HUD_YELLOW } from "../hud-format";
@@ -107,18 +107,33 @@ function useFuelUse(t: CarTelemetry): number | null {
  * Seconds on track this run, ticking once a second: a restart starts again from zero, and the clock stops while the
  * game is paused or in a replay (the HUD hidden), as the session's own time does
  */
-function useRunClock(t: CarTelemetry): number {
+function makeClock() {
+  let seconds = 0;
+  const listeners = new Set<() => void>();
+  return {
+    read: () => seconds,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    advance() {
+      seconds++;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+function useRunClock(t: CarTelemetry) {
   const runId = t.runId ?? 0;
   const mode = useHudModeRef();
-  const [seconds, setSeconds] = useState(0);
+  const clock = useMemo(makeClock, [runId]);
   useEffect(() => {
-    setSeconds(0);
     const id = window.setInterval(() => {
-      if (mode.current !== "hidden") setSeconds((s) => s + 1);
+      if (mode.current !== "hidden") clock.advance();
     }, 1000);
     return () => window.clearInterval(id);
-  }, [runId, mode]);
-  return seconds;
+  }, [clock, mode]);
+  return clock;
 }
 
 /** Fuel on board when this run started (or at the last refuel) */
@@ -135,11 +150,11 @@ interface HudRun {
   laps: readonly LapRecord[];
   fuelPerLapKg: number | null;
   startFuelKg: number;
-  sessionS: number;
+  sessionS: ReturnType<typeof makeClock>;
   lapBase: number;
 }
 
-const HudRunContext = createContext<HudRun>({ laps: [], fuelPerLapKg: null, startFuelKg: 0, sessionS: 0, lapBase: 0 });
+const HudRunContext = createContext<HudRun>({ laps: [], fuelPerLapKg: null, startFuelKg: 0, sessionS: makeClock(), lapBase: 0 });
 
 /** Tracks the sim `lapCount` offset at the start of each session so solo sessions start at Lap 1 */
 function useSessionLapBase(t: CarTelemetry, sessionSeq: number): number {
@@ -192,5 +207,6 @@ export function useStartFuel(): number {
 
 /** Seconds on track this run, paused with the game */
 export function useSessionClock(): number {
-  return useContext(HudRunContext).sessionS;
+  const clock = useContext(HudRunContext).sessionS;
+  return useSyncExternalStore(clock.subscribe, clock.read, clock.read);
 }

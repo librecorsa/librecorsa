@@ -414,7 +414,7 @@ async function main() {
       ...overrides,
     }) as unknown as CarTelemetry;
 
-  const makeSource = (initial: CarTelemetry): HotTelemetrySource & { push: (t: CarTelemetry) => void } => {
+  const makeSource = (initial: CarTelemetry): HotTelemetrySource & { subscriptions: () => number; push: (t: CarTelemetry) => void } => {
     const commit = createHudTelemetryCommit();
     let current = commit(initial, { steerInput: 0, steerLockDeg: 180 });
     const listeners = new Set<() => void>();
@@ -423,6 +423,7 @@ async function main() {
         listeners.add(fn);
         return () => listeners.delete(fn);
       },
+      subscriptions: () => listeners.size,
       getSnapshot: () => current,
       push(t: CarTelemetry) {
         current = commit(t, { steerInput: 0, steerLockDeg: 180 });
@@ -617,6 +618,111 @@ async function main() {
 
     flushSync(() => root.unmount());
     doc.body.removeChild(container);
+  });
+
+  await check("live folded MFD follows a changing field without React commits and releases its subscriptions", async () => {
+    const { HotHudProvider } = await import("../../src/components/hud/hot-hud");
+    const { HotHudWriter } = await import("../../src/components/hud/hot-hud-writer");
+    storage.clear();
+    const container = doc.createElement("div");
+    doc.body.appendChild(container);
+    const root = createRoot(container as unknown as Element);
+    const initial = makeTelemetry(0);
+    const src = makeSource(initial);
+    const writer = new HotHudWriter(initial);
+    writer.attach(src);
+    let commits = 0;
+    try {
+      flushSync(() => root.render(React.createElement(I18nProvider, null,
+        React.createElement(HotHudProvider, { value: { writer, ctx: writer.ctx } },
+          React.createElement(React.Profiler, { id: "mfd", onRender: () => { commits++; } },
+            React.createElement(MultiPageMfd, {
+              telemetry: initial, source: src, tracker, trackLengthM: 5000, compound: "soft",
+              defaultFolded: true, autoFold: false, radarSheet: true,
+            }))))));
+      const mounted = commits;
+      assert.ok(mounted > 0 && container.textContent.includes("D04"));
+      for (let i = 1; i <= 60; i++) {
+        const sample = makeTelemetry(i, { gear: 4 + (i % 4), fuelKg: 40 });
+        sample.race!.standings[3].driverCode = "A" + i;
+        sample.race!.standings[5].driverCode = "B" + i;
+        flushSync(() => src.push(sample));
+      }
+      assert.ok(container.textContent.includes("A60") && container.textContent.includes("B60"), container.textContent);
+      assert.equal(commits, mounted);
+      flushSync(() => win.dispatchEvent(new win.CustomEvent(HUD_TOGGLE_EVENT.mfd) as unknown as Event));
+      assert.ok(commits > mounted && container.textContent.includes("YOU"));
+    } finally {
+      flushSync(() => root.unmount());
+      writer.dispose();
+      doc.body.removeChild(container);
+    }
+    assert.equal(src.subscriptions(), 0);
+  });
+
+  await check("moving radar, gaps and rim force stay live without commits until their shape changes", async () => {
+    const { HotHudProvider, LiveSlot } = await import("../../src/components/hud/hot-hud");
+    const { HotHudWriter } = await import("../../src/components/hud/hot-hud-writer");
+    const { ProximityRadar } = await import("../../src/components/hud/ProximityRadar");
+    const { SplitGaps, splitShape } = await import("../../src/components/hud/SplitGaps");
+    const { FfbMeter } = await import("../../src/components/hud/FfbMeter");
+    const { RaceBroadcast } = await import("../../src/components/hud/RaceBroadcast");
+    const reading = (step: number) => {
+      const t = makeTelemetry(step, { radar: [{ x: 2 + step / 100, z: -1, yaw: 0, color: "#f00" }] });
+      t.race!.splits = { ahead: { driverCode: "D04", teamColorHex: "#f00", gapS: 1 + step / 100, changeS: 0.3 } };
+      return t;
+    };
+    const initial = reading(0);
+    const src = makeSource(initial);
+    const writer = new HotHudWriter(initial);
+    writer.attach(src);
+    const container = doc.createElement("div");
+    doc.body.appendChild(container);
+    const root = createRoot(container as unknown as Element);
+    const meter = { force: 0, peak: 0, clipping: false };
+    let commits = 0;
+    const radarTransform = (node: MiniNode): string | undefined => {
+      if (node instanceof MiniElement && node.tagName === "RECT" && node.hasAttribute("transform")) return node.getAttribute("transform")!;
+      for (const child of node.childNodes) {
+        const value = radarTransform(child);
+        if (value) return value;
+      }
+    };
+    try {
+      flushSync(() => root.render(React.createElement(I18nProvider, null,
+        React.createElement(HotHudProvider, { value: { writer, ctx: writer.ctx } },
+          React.createElement(React.Profiler, { id: "shared", onRender: () => { commits++; } },
+            React.createElement(ProximityRadar, { blips: initial.radar }),
+            React.createElement(FfbMeter, { ...meter, readMeter: () => meter }),
+            React.createElement(RaceBroadcast, { race: initial.race!, context: null, playerDriving: true, shown: true, scale: 1, layout: "blade" }),
+            React.createElement(LiveSlot, { source: src, fallback: initial, keys: t => splitShape(t.race?.splits),
+              children: t => React.createElement(SplitGaps, { splits: t.race?.splits }) }),
+          )))));
+      const mounted = commits;
+      assert.ok(mounted && container.textContent.includes("1.000"));
+      for (let i = 1; i <= 50; i++) {
+        meter.force = -i / 100;
+        meter.peak = i / 80;
+        flushSync(() => src.push(reading(i)));
+      }
+      assert.equal(commits, mounted);
+      assert.ok(container.textContent.includes("1.500") && container.textContent.includes("-50%") &&
+        container.textContent.includes("63%"), container.textContent);
+      assert.ok(radarTransform(container)?.includes("2.50"));
+      const clear = reading(51);
+      clear.radar = [];
+      clear.race!.splits = {};
+      meter.clipping = true;
+      flushSync(() => src.push(clear));
+      assert.ok(commits > mounted && !container.textContent.includes("D04"));
+      assert.equal(radarTransform(container), undefined);
+      assert.ok(container.textContent.toLowerCase().includes("clip"), container.textContent);
+    } finally {
+      flushSync(() => root.unmount());
+      writer.dispose();
+      doc.body.removeChild(container);
+    }
+    assert.equal(src.subscriptions(), 0);
   });
 
   console.log(`\n${passed} checks passed`);
