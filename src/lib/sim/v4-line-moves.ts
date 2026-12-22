@@ -1,0 +1,44 @@
+/**
+ * Where a circuit's own racing line asks more of a car than it can do on V4, how far V4's driver moves off it (m,
+ * + right), every `LINE_MOVE_STEP_M` of the stretch; 0 at both ends. V3's driver and the drawn line keep the line as it is.
+ */
+import type { RacingLineId } from "@/types/f1";
+
+export interface V4LineMove {
+  line: RacingLineId;
+  /** Lap distance of the first move (m) */
+  from: number;
+  /** The moves (m, + right) from `from` on */
+  moves: readonly number[];
+}
+
+export const LINE_MOVE_STEP_M = 10;
+
+export const V4_LINE_MOVES: Readonly<Record<string, readonly V4LineMove[]>> = {
+  vir: [
+    // The climbing esses. The GT3s' line turns from right to left within 20 m and then holds the left side for the last
+    // right-hander. At 230 km/h the cars were 4 m right of it out of the left-hander, came back across it and left the
+    // road by up to 4 m on the left at 2236 m, every lap. Moved to the line of least curvature, and least change of it,
+    // within 3 m of it and 1.2 m inside the road's edges
+    {
+      line: "gt3",
+      from: 1930,
+      moves: [0, 0.02, 0.12, 0.22, 0.32, 0.38, 0.32, 0.19, 0.01, -0.1, -0.11, -0.01, 0.07, -0.09, -0.41, -0.53, -0.54, -0.36, -0.04, 0.44, 1, 1.67, 2.3, 2.76, 2.98, 2.97, 2.83, 2.66, 2.46, 2.26, 2.08, 1.92, 1.8, 1.67, 1.59, 1.67, 1.92, 2.25, 2.45, 2.31, 1.69, 0.92, 0.43, 0.17, 0.04, 0, 0],
+    },
+  ],
+};
+
+/** V4's move off `line` at lap distance `s` (m, + right), smooth between the stretch's moves; 0 off every stretch */
+export function v4LineMoveAt(trackId: string | undefined, line: RacingLineId, s: number): number {
+  const stretches = trackId !== undefined && Object.hasOwn(V4_LINE_MOVES, trackId) ? V4_LINE_MOVES[trackId] : [];
+  for (const { line: of, from, moves } of stretches) {
+    const u = (s - from) / LINE_MOVE_STEP_M;
+    if (of !== line || u < 0 || u >= moves.length - 1) continue;
+    const i = Math.floor(u);
+    const t = u - i;
+    // (Catmull-Rom: the line's curvature is what this is for, so no corners at the moves)
+    const [a, b, c, d] = [moves[i - 1] ?? 0, moves[i], moves[i + 1], moves[i + 2] ?? 0];
+    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+  }
+  return 0;
+}
