@@ -68,6 +68,10 @@ Browser offline play is not supported yet. If you clone the repository, you can 
 - **Wheels**: any wheel recognised by your OS as a game controller can steer, brake, and accelerate. Force feedback works directly in Chrome or Edge on many bases, or via a lightweight Windows bridge for the rest.
 - I have only tested a MOZA R9 personally, and a player has confirmed force feedback on a PXN V99 in Chrome on Windows; other listed wheels are supported in code but unverified on hardware. [Which wheels work](CONTROLS.md) has the compatibility table, and a wheel report on GitHub adds your wheel to it.
 
+### My Xbox controller doesn't vibrate on my Mac. Why?
+
+Over a USB cable, Chrome and other Chromium browsers on macOS (version 148 and later) report the controller's motors but nothing moves. Connect the controller by Bluetooth instead and vibration works, including the brake trigger's warning on the new physics. See [Controls](CONTROLS.md).
+
 ### How do I race my friends?
 
 Open **Multiplayer** and click **Host a room**, then share the invite link or six-character code. Rooms hold up to 16 players (you and 15 friends), and everyone needs the same game version. There is also a scheduled open race every 15 minutes, with a 30-to-45-minute race on the hour. See [Racing online](ONLINE.md).
@@ -81,6 +85,14 @@ Open **Multiplayer** and click **Host a room**, then share the invite link or si
 ### How are lap times checked? Are there cheaters?
 
 The leaderboard checks every lap for plausibility, though it cannot prove a lap was driven legitimately. If a time looks wrong, report the entry in a GitHub issue and I will inspect it.
+
+### What is the new physics?
+
+A second physics engine, written in Rust, that you can turn on in **Settings** under **Driving**. It works out your car's tyres, suspension, aerodynamics and hybrid system 2,000 times a second, and I have checked it against real telemetry and published figures for the cars that have them. It is a preview: it drives differently and it will have faults. The current physics stays the default. Please report what feels wrong in a [GitHub issue](https://github.com/librecorsa/librecorsa/issues/new/choose).
+
+### Why don't my laps count with the new physics?
+
+The two engines do not give the same lap times, so a shared board would not compare like with like. Laps on the new one go on no leaderboard, weekly challenge or career time. Turn the setting off and your laps count as before.
 
 ### Do I need an account? What do you collect?
 
