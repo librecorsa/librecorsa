@@ -55,6 +55,7 @@ import type { LedPlayerCar } from "@/lib/render/display-lead";
 import type { WebHidFfb } from "./input/webhid-ffb";
 import type { TrackFluxCoords, TrackFluxLine, V4AsphaltFlux } from "./render/webgpu";
 import type { TrackFluxFactory } from "./render/v4-session-hook";
+import type { SpawnPose } from "./sim/transport/v4-transport";
 import { pctScale, type ChassisSetup } from "./sim/car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
 import { type CarPhysicsConfig, F12026_CAR_CONFIG } from "./sim/f12026-car/F12026CarConfig";
@@ -722,6 +723,32 @@ export class V4PlaySession {
     this.respawnWanted = true;
     this.poseHidden = true;
     this.visual.resetWallContact();
+  }
+
+  /** V4's count of the times it put car 0 back after a fall through the ground (`lost_recoveries`); NaN without a sim */
+  lostRecoveries(): number {
+    return this.drive.sabHud?.raw?.lostRecoveries ?? NaN;
+  }
+
+  /**
+   * Car 0 moved to a pose as it is (`place_car`): its tyres, fuel and damage stay, where a `respawn()` puts a new car
+   * down. A sim without the call, or one that refuses it, gets the respawn
+   */
+  moveCar(at: SpawnPose): void {
+    const spawns = this.stats.spawns;
+    const instead = () => {
+      if (!this.disposed && spawns === this.stats.spawns) this.respawn();
+    };
+    this.visual.resetWallContact();
+    this.drive.fieldCall("place_car", [0, at.x, at.y, at.z, at.yawRad, at.speedMs]).then(
+      (r) => {
+        if (!r.applied) instead();
+      },
+      (err: unknown) => {
+        if (!this.disposed) this.log.warn("[sim] V4: the car could not be moved:", err);
+        instead();
+      }
+    );
   }
 
   /** The page drives the player's car (false in a replay or while watching another): V4's HUD only while it does */

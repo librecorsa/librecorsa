@@ -1004,6 +1004,32 @@ async function main(): Promise<void> {
       sock.reply(frame(WS_FRAME_KIND.POSES, 31, SAB_POSES_OFFSET, CarPoseFrame.size));
       v4.frame({}, 1 / 60, 868);
       check("6c. the first pose after the spawn: drawn again", v4.drawnPose(pos, quat) && pos.x === 31);
+      {
+        // Moved as it is (a car fallen through the ground): `place_car` alone, no new car, and drawn all the while
+        const drive = v4.controller;
+        const asked: unknown[] = [];
+        const n2 = sock.texts.length;
+        drive.fieldCall = async (name, args) => (asked.push([name, ...args]), { applied: true, result: null });
+        v4.moveCar({ x: 12, y: 3, z: -7, yawRad: 0.5, speedMs: 0 });
+        await settle();
+        v4.frame({}, 1 / 60, 885);
+        await settle();
+        check("6c. moveCar: place_car alone, at the pose given; no new car, drawn on", JSON.stringify(asked) === '[["place_car",0,12,3,-7,0.5,0]]' && sock.texts.length === n2 && v4.drawnPose(pos, quat), `${JSON.stringify(asked)} ${sock.texts.length - n2}`);
+        // A sim without the call, or one that refuses it (told in the log): the respawn, at the TS car's pose
+        for (const answer of ["lacks", "refuses"]) {
+          const n3 = sock.texts.length;
+          drive.fieldCall = async () => {
+            if (answer === "refuses") throw new Error("no");
+            return { applied: false, result: null };
+          };
+          v4.moveCar({ x: 12, y: 3, z: -7, yawRad: 0.5, speedMs: 0 });
+          await settle();
+          v4.frame({}, 1 / 60, 902);
+          await settle();
+          check(`6c. moveCar on a sim that ${answer} it: a respawn`, sock.texts.slice(n3).map((m) => m.type).join() === "applySetup,spawnCar", sock.texts.slice(n3).map((m) => m.type).join());
+        }
+        check("6c. ... the refusal told once", warns.splice(0).length === 1);
+      }
 
       sock.reply({ type: "ffbStatus", nativeFfbActive: true, suppressWebHid: false, errorCode: "0x800700AA" });
       await settle();
