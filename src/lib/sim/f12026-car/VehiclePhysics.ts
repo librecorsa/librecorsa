@@ -3803,9 +3803,9 @@ export class VehiclePhysics {
       const heave = axle.spec.heave;
       const preloaded = axle.heaveActive && heave.rate > 0 && heave.gap <= 0;
       // Static deflection d with springForce(d) + ½·heave rate·d = load (each wheel takes half the heave force): monotonic,
-      // so bisect below the corner-only deflection, or below the heave-only one on an axle with no corner springs
+      // so bisect below the corner-only deflection
       let lo = 0;
-      let hi = springs.wheel_rate > 0 || !preloaded ? springDeflectionFor(load, springs) : (2 * load) / heave.rate;
+      let hi = springDeflectionFor(load, springs);
       for (let k = 0; preloaded && k < 50; k++) {
         const mid = 0.5 * (lo + hi);
         if (springForce(mid, springs) + 0.5 * heave.rate * mid > load) hi = mid;
