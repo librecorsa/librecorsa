@@ -6,7 +6,8 @@
  * `createV4SimTransport()` picks the backend with `selectSimBackend` (the sidecar on lc-desktop's pinned address or
  * when asked for), then connects. The sidecar's hello is checked once, by the transport's own connect (no separate
  * probe socket). When the sidecar can't be reached, doesn't answer in time, or runs another ABI, the WASM sim starts
- * instead and `fallbackReason` says why; except that a sidecar asked for by name (`override: "native-sidecar"`) with
+ * instead and `fallbackReason` says why (the threaded build that fails to start is followed by the single-threaded one
+ * the same way); except that a sidecar asked for by name (`override: "native-sidecar"`) with
  * another ABI rejects with the `SidecarAbiMismatchError`, and `noFallback` rejects on any sidecar failure.
  *
  * Sidecar control: the track as its LCTG ground and LCTW walls in base64 (`loadTrack({ground, walls})`, as the WASM sim
@@ -424,12 +425,23 @@ export async function createV4SimTransport(opts: V4TransportOptions = {}): Promi
   const backend: SimBackend = mt ? "wasm-mt" : "wasm-st";
   // An st build still shares the buffer when the page can (isolated, SharedArrayBuffer): only SIMD or threads lacking
   const shared = mt || (caps.crossOriginIsolated && caps.sharedArrayBuffer && caps.atomics);
-  const t = new WasmWorkerTransport({ ...opts.wasm, shared, load: { ...opts.wasm?.load, ...(mt ? {} : { forceMode: "st" as const }) } });
+  const start = async (build: SimBackend): Promise<WasmV4> => {
+    const t = new WasmWorkerTransport({ ...opts.wasm, shared, load: { ...opts.wasm?.load, ...(build === "wasm-mt" ? {} : { forceMode: "st" as const }) } });
+    try {
+      await t.init();
+    } catch (err) {
+      await t.dispose();
+      throw err;
+    }
+    return new WasmV4(t, build, reasons.length ? reasons.join("; ") : undefined);
+  };
   try {
-    await t.init();
+    return await start(backend);
   } catch (err) {
-    await t.dispose();
-    throw err;
+    // The threaded build can fail where it should run (no memory for its threads' stacks, a worker the browser refuses):
+    // the single-threaded one drives then
+    if (!mt || opts.noFallback) throw err;
+    reasons.push(`threaded WASM failed: ${errText(err)}`);
+    return await start("wasm-st");
   }
-  return new WasmV4(t, backend, reasons.length ? reasons.join("; ") : undefined);
 }

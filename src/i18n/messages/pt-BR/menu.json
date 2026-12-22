@@ -98,7 +98,7 @@
     "supportModdersBody": "Os circuitos e carros são trabalho deles. Os créditos dizem como cada um está incluído: com a permissão de quem o fez, sob a licença com que foi lançado ou sem licença declarada. Se curtir algum, você pode agradecer diretamente a quem fez.",
     "moreWorks": "{works} e mais {count}",
     "physicsTitle": "Física e dinâmica",
-    "physicsBody": "Solver de corpo rígido 6-DOF a 500 Hz, modelos de pneu Pacejka Magic Formula e de escorregamento normalizado com dinâmica térmica de 9 nós, aerodinâmica ativa e ERS híbrido.",
+    "physicsBody": "Física de corpo rígido 6-DOF a 500 Hz escrita em Rust, com modelo de pneu do tipo escova, temperatura e desgaste dos pneus, aerodinâmica ativa e ERS híbrido.",
     "graphicsTitle": "Gráficos e áudio",
     "graphicsBody": "Renderização WebGL2 PBR com deformação de pneus na GPU, horários do amanhecer à noite, chuva com pista molhada e secando, faróis e postes de luz para corridas noturnas e síntese de áudio em várias camadas com Web Audio.",
     "hudTitle": "Layouts de HUD",
@@ -494,6 +494,15 @@
     "reloadPage": "Recarregar página",
     "retry": "Tentar de novo",
     "lower": "Mudar para Baixa e recarregar"
+  },
+  "physicsLost": {
+    "failedTitle": "A física parou de funcionar",
+    "failedBody": "A parte do jogo que move os carros não conseguiu iniciar ou parou. Recarregue a página para voltar a pilotar. Se continuar acontecendo, feche outras abas ou atualize seu navegador.",
+    "circuitTitle": "Não dá para pilotar nesta pista",
+    "circuitBody": "Ela não tem uma superfície por onde os carros possam andar. Escolha outra pista.",
+    "circuitAction": "Carregar outra pista",
+    "downloadTitle": "A pista não carregou",
+    "downloadBody": "Verifique sua conexão e recarregue a página."
   },
   "install": {
     "button": "Instalar app",

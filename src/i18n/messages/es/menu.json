@@ -98,7 +98,7 @@
     "supportModdersBody": "Los circuitos y los autos son obra suya. Los créditos indican cómo se incluye cada uno: con el permiso de su autor, bajo la licencia con la que se publicó o sin licencia indicada. Si disfrutas alguno, puedes darle las gracias directamente a su autor.",
     "moreWorks": "{works} y {count} más",
     "physicsTitle": "Física y dinámica",
-    "physicsBody": "Solver de cuerpo rígido de 6-DOF a 500 Hz, modelos de neumático Pacejka Magic Formula y de deslizamiento normalizado con dinámica térmica de 9 nodos, aerodinámica activa y ERS híbrido.",
+    "physicsBody": "Física de cuerpo rígido de 6-DOF a 500 Hz escrita en Rust, con modelo de neumático de cepillo, temperatura y desgaste de neumáticos, aerodinámica activa y ERS híbrido.",
     "graphicsTitle": "Gráficos y audio",
     "graphicsBody": "Renderizado WebGL2 PBR con deformación de neumáticos en GPU, horas del día del amanecer a la noche, lluvia con pistas que se mojan y se secan, faros y luminarias del circuito para carreras nocturnas, y síntesis de Web Audio multicapa.",
     "hudTitle": "Diseños de HUD",
@@ -494,6 +494,15 @@
     "reloadPage": "Recargar página",
     "retry": "Reintentar",
     "lower": "Cambiar a Baja y recargar"
+  },
+  "physicsLost": {
+    "failedTitle": "La física dejó de funcionar",
+    "failedBody": "La parte del juego que mueve los autos no pudo iniciarse o se detuvo. Recarga la página para volver a conducir. Si sigue ocurriendo, cierra otras pestañas o actualiza tu navegador.",
+    "circuitTitle": "No se puede conducir en este circuito",
+    "circuitBody": "No tiene una superficie por la que puedan circular los autos. Elige otro circuito.",
+    "circuitAction": "Cargar otro circuito",
+    "downloadTitle": "El circuito no se cargó",
+    "downloadBody": "Revisa tu conexión y recarga la página."
   },
   "install": {
     "button": "Instalar app",

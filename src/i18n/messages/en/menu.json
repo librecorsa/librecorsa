@@ -98,7 +98,7 @@
     "supportModdersBody": "The circuits and cars are their work. Each entry notes how it's included: with permission, under its original licence, or with no licence stated. If you enjoy their work, you can thank them directly.",
     "moreWorks": "{works} and {count} more",
     "physicsTitle": "Physics & dynamics",
-    "physicsBody": "500 Hz 6-DOF rigid-body solver, Pacejka Magic Formula and normalised-slip tyre models with 9-node thermal dynamics, active aerodynamics, and hybrid ERS.",
+    "physicsBody": "500 Hz 6-DOF rigid-body physics written in Rust, with a brush tyre model, tyre heat and wear, active aerodynamics, and hybrid ERS.",
     "graphicsTitle": "Graphics & audio",
     "graphicsBody": "3D lighting with tyre deformation, full day-to-night cycle, rain with wet and drying tracks, headlights and track lighting for night races, and layered engine and track audio.",
     "hudTitle": "HUD layouts",
@@ -494,6 +494,15 @@
     "reloadPage": "Reload page",
     "retry": "Try again",
     "lower": "Switch to Low and reload"
+  },
+  "physicsLost": {
+    "failedTitle": "The physics stopped working",
+    "failedBody": "The part of the game that drives the cars couldn't start, or it stopped. Reload the page to drive again. If it keeps happening, close other tabs or update your browser.",
+    "circuitTitle": "This circuit can't be driven",
+    "circuitBody": "It has no road surface for the cars to drive on. Choose another circuit.",
+    "circuitAction": "Load another circuit",
+    "downloadTitle": "The circuit didn't load",
+    "downloadBody": "Check your connection, then reload the page."
   },
   "install": {
     "button": "Install app",
