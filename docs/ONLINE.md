@@ -202,7 +202,7 @@ The page covers:
 - **Daily activity:** 30-day daily trends (hours, sessions, laps, countries) and average hours by day of the week.
 - **Circuits & cars:** Top active circuits and cars (requiring at least **10 sessions** in the 30-day window), driving-mode shares (`practice`, `time_trial`, `ai_race`, `open_race`, `room_race`), and top 15 countries (`≥ 10` sessions).
 - **How people play:** Independent 30-day hour shares by input device (`keyboard`, `controller`, `wheel`, `touch`), device class (`desktop`, `tablet`, `phone`), assists (`pro`, `semi_pro`, `assisted`), and weather (`dry`, `wet`).
-- **Boards & races:** Standing lap counts, 30-day board realism/tyre splits, recent weekly challenge participation, and scheduled open-race volume, grid size, and finish rate.
+- **Boards & races:** Standing lap counts, 30-day board tyre splits, recent weekly challenge participation, and scheduled open-race volume, grid size, and finish rate.
 
 ### Public JSON endpoints
 

@@ -173,6 +173,7 @@
       "trialLimits": "Ce tour a dépassé les limites de piste",
       "trialWall": "Ce tour a été supprimé après un contact avec la barrière",
       "wallHit": "Ce tour a heurté un mur violemment, il ne figure donc pas dans les classements en ligne",
+      "slowSim": "Sur cet appareil, ce tour a tourné plus lentement que le temps réel : il reste hors des classements en ligne",
       "trialAutopilot": "Le pilote automatique a conduit une partie de ce tour"
     }
   },
@@ -1053,8 +1054,6 @@
     "raceUpdate": "LibreCorsa a été mis à jour. Rechargez la page pour rejoindre la course.",
     "raceBanned": "Vous ne pouvez pas rejoindre les courses en ligne.",
     "versionMismatch": "Ce salon utilise une autre version de LibreCorsa. Tout le monde doit recharger la page.",
-    "physicsMismatch": "Ce salon utilise un moteur physique différent du vôtre : vous ne pouvez donc pas le rejoindre.",
-    "raceV4": "Les courses ouvertes utilisent la physique du jeu. Retirez ?sim= de l'adresse pour en rejoindre une.",
     "roomServerUnreachable": "Impossible de joindre le serveur du salon. Vérifiez votre connexion et réessayez, ou utilisez une connexion manuelle dans Avancé.",
     "idle": "Créez un salon et envoyez le lien, ou rejoignez-en un avec le code d’un ami.",
     "openingRoom": "Ouverture du salon {code}…",
@@ -1169,6 +1168,8 @@
     "racingLineHeld": "L’hôte a fixé la trajectoire idéale pour ce salon",
     "webgpuFallback": "Ultra n'a pas pu démarrer WebGPU ici : Élevée est utilisé pour l'instant",
     "webgpuFirefox": "Le WebGPU d'Ultra ne fonctionne pas encore sur Firefox : Élevée est utilisé",
+    "slowDevice": "Cet appareil ne suit pas avec autant de voitures. Baisser les graphismes peut aider.",
+    "slowDeviceCustom": "Cet appareil ne suit pas avec autant de voitures. Courez avec moins de voitures.",
     "preparingLights": "Préparation de l'éclairage pour les nouvelles conditions…",
     "preparingCar": "Préparation de la voiture…",
     "preparingGraphics": "Préparation des nouveaux graphismes…",

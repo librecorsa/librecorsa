@@ -31,7 +31,7 @@
  *   step        {steps}             N fixed steps with the newest command, in lockstep; ack {tickSeq}
  *   stateHash   {}                  ack {hex}
  *   dispose     {}                  a zero-force FFB sample, `world.free()`, ack {zeroForce: true}, then the worker closes
- *   input       {cmd: ArrayBuffer}  copy mode only, no id and no answer except the `frame` its steps make
+ *   input       {cmd: ArrayBuffer}  copy mode only, no id: answered by the `frame` its steps make, then `{type:"taken"}`
  * Worker to page, unasked: {type:"frame", tickSeq, bytes: ArrayBuffer} (copy mode, `FRAME_*` layout) and
  *   {type:"fatal", kind, message} (the world threw while stepping: it is not stepped again).
  *
@@ -217,9 +217,11 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "ai_pit_request",
   "ai_pit_cancel",
   "set_car_fuel",
+  "set_tyres_json",
   "measure_lap",
   "ai_plan_limits",
   "tyre_radii_m",
+  "battery_shares",
 ]);
 
 function carIndex(v: unknown): number {
@@ -591,6 +593,8 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         } catch {
           // fatal() has told the page
         }
+        // Copy mode: the page sends the next command only now (after this one's frame)
+        if (!sab) post({ type: "taken" });
         return;
       }
       if (m.type === "field") {

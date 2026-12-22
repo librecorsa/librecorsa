@@ -173,7 +173,7 @@ fn no_fleet_car_held_on_its_limiter_takes_harm() {
         .collect();
     cars.sort();
     if std::env::var_os("LC_SIM_REQUIRE_FLEET").is_some() {
-        assert_eq!(cars.len(), 30, "the fleet is 30 cars");
+        assert_eq!(cars.len(), 36, "the fleet is 36 cars");
     }
     const CODE: u32 = 60;
     let seconds = if cfg!(debug_assertions) { 4.0 } else { 10.0 };

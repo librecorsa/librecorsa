@@ -14,6 +14,7 @@ use lc_math::det64;
 
 use crate::config::BrakesData;
 use crate::js;
+use crate::vehicle::state::WheelState;
 
 fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
     if x < lo {
@@ -113,6 +114,15 @@ pub fn brush_peak_brake_slip_ratio(tan_peak: f64, long_stiffness_mult: f64) -> f
 pub fn brush_peak_drive_slip_ratio(tan_peak: f64, long_stiffness_mult: f64) -> f64 {
     let peak_x = js::max(MIN_PEAK_X, tan_peak / js::max(0.1, long_stiffness_mult));
     peak_x / js::max(MIN_DRIVE_DENOM, 1.0 - peak_x)
+}
+
+/// V4: the braking slip an ABS reads on a wheel (0 rolling free .. 1 stopped): the tyre's own on the road. Off the road
+/// a tyre has none, and an ABS going by that gave a lifted inside rear its full line pressure back; the disc stopped it
+/// in the air and it came down locked. There it goes by how fast the wheel turns, as a real one's sensor does.
+#[must_use]
+pub fn abs_wheel_slip(w: &WheelState) -> f64 {
+    let of_tyre = -w.slip_ratio;
+    if w.fz > 0.0 || w.vx <= 1.0 { of_tyre } else { js::max(of_tyre, js::min(1.0, 1.0 - w.omega * w.rolling_radius / w.vx)) }
 }
 
 /// Slip-target safety multiplier for low grip: 1 at `grip_state ≥ 0.92`, down to 0.76.

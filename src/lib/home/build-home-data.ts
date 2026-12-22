@@ -13,6 +13,7 @@ import {
 import { carBoardTag } from "@/lib/cars/board-tag";
 import { VEHICLE_MODEL_IDS, type VehicleModelId } from "@/types/f1";
 import { OFF_BOARD_VEHICLES } from "@/lib/sim/lap-types";
+import { CARS_ON_HOLD } from "@/lib/cars/cars-on-hold";
 import { REPO_CAR_IDS, REPO_TRACK_IDS } from "@/lib/hosted-content";
 import outlines from "@/lib/home/circuit-outlines.json";
 import carLiveriesJson from "@/lib/home/car-liveries.json";
@@ -66,7 +67,8 @@ function boardCarsByVehicle(): Map<VehicleModelId, CarDefinition[]> {
   for (const c of CARS) byVehicle.set(c.physics, [...(byVehicle.get(c.physics) ?? []), c]);
   for (const v of VEHICLE_MODEL_IDS) {
     const known = v === "f12026-car" || OFF_BOARD_VEHICLES.has(v) ? undefined : anyCarForVehicle(v);
-    if (known && !byVehicle.has(v)) byVehicle.set(v, [known]);
+    // (not a car on hold: nobody can drive it, so its board takes no time)
+    if (known && !CARS_ON_HOLD.has(known.id) && !byVehicle.has(v)) byVehicle.set(v, [known]);
   }
   return byVehicle;
 }

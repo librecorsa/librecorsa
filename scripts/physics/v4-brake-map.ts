@@ -4,7 +4,7 @@
  * `verify-v4-brake-table` fails until the table is of the physics it ships with.
  *
  *   npx tsx scripts/physics/v4-brake-map.ts            measure every car (about 15 minutes) and write both files
- *     --cars <a,b>      measure these cars only and keep every other car's rows as they are
+ *     --cars <a,b>      measure these cars only (a new car is added) and keep every other car's rows as they are
  *     --engine <dir>    the checkout whose crates are measured (default: this one)
  *     --test <name>     the measuring test's name there (default: v4_brake_window)
  *     --raw <file>      take a finished measurement (the JSON the test writes) instead of running it
@@ -101,14 +101,14 @@ function kept(raw: Raw): MeasuredFleet {
   };
 }
 
-/** The measured rows of the cars `ids` (a new car's put in by its id), among the rows kept of every other car */
+/** The measured rows of the cars `ids`, among the rows kept of every other car, by id */
 function merged(now: MeasuredFleet, ids: string[]): MeasuredFleet {
   const was = JSON.parse(fs.readFileSync(path.join(root, WINDOWS_FILE), "utf8")) as MeasuredFleet;
   if (was.physicsRevision !== now.physicsRevision) {
     throw new Error(`the other cars were measured on V4 revision ${was.physicsRevision}, these on ${now.physicsRevision}: measure every car`);
   }
-  const cars = [...was.cars.filter((c) => !ids.includes(c.id)), ...now.cars.filter((c) => ids.includes(c.id))];
-  return { ...was, cars: cars.sort((a, b) => (a.id < b.id ? -1 : 1)) };
+  const cars = Object.keys(VEHICLE_CODES).sort().map((id) => (ids.includes(id) ? now : was).cars.find((c) => c.id === id));
+  return { ...was, cars: cars.filter((c) => c !== undefined) };
 }
 
 const rawFile = opt("raw");

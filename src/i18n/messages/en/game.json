@@ -173,6 +173,7 @@
       "trialLimits": "This lap exceeded track limits",
       "trialWall": "This lap was deleted for touching a barrier",
       "wallHit": "Heavy wall contact: this lap isn't eligible for the online boards",
+      "slowSim": "This device ran slower than real time: this lap isn't eligible for the online boards",
       "trialAutopilot": "Autopilot was active during part of this lap"
     }
   },
@@ -1053,8 +1054,6 @@
     "raceUpdate": "LibreCorsa has been updated. Reload the page to join the race.",
     "raceBanned": "You can't join online races.",
     "versionMismatch": "This room is running a different version of LibreCorsa. Everyone needs to reload the page.",
-    "physicsMismatch": "This room races on a different physics engine than yours, so you can't join it.",
-    "raceV4": "Open races run on the game's own physics. Remove ?sim= from the address to join one.",
     "roomServerUnreachable": "Couldn't reach the room server. Check your connection and try again, or use a manual connection under Advanced.",
     "idle": "Host a room and send the link, or join with a friend's code.",
     "openingRoom": "Opening room {code}…",
@@ -1169,6 +1168,8 @@
     "racingLineHeld": "Racing line is controlled by the room host",
     "webgpuFallback": "WebGPU couldn't start for Ultra quality: using High instead",
     "webgpuFirefox": "WebGPU for Ultra quality isn't supported on Firefox yet: using High instead",
+    "slowDevice": "This device can't keep up with this many cars. Lower graphics can help.",
+    "slowDeviceCustom": "This device can't keep up with this many cars. Race with fewer cars.",
     "preparingLights": "Updating lighting for new conditions…",
     "preparingCar": "Preparing car…",
     "preparingGraphics": "Applying graphics settings…",

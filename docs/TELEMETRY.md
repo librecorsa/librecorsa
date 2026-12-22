@@ -112,7 +112,7 @@ Every UDP datagram is a single flat JSON object defined in `src/lib/input/teleme
 | `gLat`, `gLon` | `number` | Lateral (`+` = right) and longitudinal (`+` = forward) acceleration (`g`) |
 | `gVert` | `number` | Measured chassis vertical acceleration (`g`, `+` = up): `1` at rest on flat ground, `> 1` over bumps/compressions, `< 1` over crests, `0` airborne. Unaffected by aero downforce; low-passed at `20 Hz` (~`8 ms` lag) for motion rigs and shakers |
 | `yawRate` | `number` | Yaw angular velocity (`rad/s`, `+` = turning right) |
-| `pitch`, `roll` | `number` | Chassis pitch and roll angles (`rad`) |
+| `pitch`, `roll` | `number` | The car's pitch (`+` = nose up) and roll (`+` = right side down) from level (`rad`), the road's slope and bank included |
 | `ersPct` | `number` | Hybrid battery state of charge (`0..100 %`) |
 | `boost` | `boolean` | `true` when 2026 Overtake Mode / manual override (`350 kW`) is active |
 | `drs` | `boolean` | `true` when rear flap / DRS is open |

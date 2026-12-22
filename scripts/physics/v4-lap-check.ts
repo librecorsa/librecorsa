@@ -1,0 +1,163 @@
+/**
+ * Honest V4 laps against the boards' lap check: for every car the game lists, a flying lap of a circuit and a run up a
+ * hill climb driven by V4's AI driver at skill 1, timed by the page's lap clock and recorded by its lap recorder, then
+ * given to `checkLap` (cloudflare/api/lap-check.ts) as the API gets it; and a full-throttle launch on a flat pad. Each
+ * row says what the check answered and how close the lap's sustained acceleration comes to the car's cap
+ * (lap-plausibility.ts). One car at a time, in this process.
+ *
+ *   NEXT_PUBLIC_HOSTED_CONTENT=1 npx tsx scripts/physics/v4-lap-check.ts [--cars lc26,amg-gt3]
+ *     [--tracks okayama,watkins_glen_short] [--hill borgloh] [--hill-cars lc26,amg-gt3] [--json out]
+ *
+ * A lap's row also gives V4's time beside the circuit's plan lap (the physics before V4), where it has one.
+ */
+import { writeFileSync } from 'node:fs';
+import { checkLap } from '../../cloudflare/api/lap-check';
+import { CARS } from '../../src/lib/cars/car-registry';
+import { MAX_SUSTAINED_ACCEL_G, sustainedAccelG } from '../../src/lib/sim/lap-plausibility';
+import { LapRecorder } from '../../src/lib/sim/lap-recorder';
+import { LAP_SAMPLE_STRIDE, lapPhysicsVersion, type LapRecording } from '../../src/lib/sim/lap-types';
+import { sectorStartsOf, V4LapClock } from '../../src/lib/sim/v4-lap-clock';
+import { getActiveTrackMetadata } from '../../src/lib/track-data';
+import type { CarTelemetry, VehicleModelId } from '../../src/types/f1';
+import { type Circuit, loadCircuit, type Pose, startOf, STEP_S, v4Revision, V4Car, wheelFootprint, wheelsOffRoad } from './lib/v4-headless';
+import { POSE_FLAG } from '../../src/lib/sim/transport/abi';
+import { MAX_LAP_AVERAGE_KMH } from '../../src/lib/sim/lap-plausibility';
+
+const argv = process.argv.slice(2);
+const opt = (name: string): string | undefined => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const VEHICLES = (opt('cars')?.split(',') ?? [...new Set(CARS.map((c) => c.physics))]) as VehicleModelId[];
+const TRACKS = opt('tracks')?.split(',') ?? ['okayama'];
+const HILL = opt('hill') ?? 'borgloh';
+/** The cars that also run the hill (all without) */
+const HILL_CARS = opt('hill-cars')?.split(',');
+const JSON_OUT = opt('json');
+/** 500 Hz steps between two readings: about a frame */
+const BATCH = 8;
+/** Longest a run may take before it counts as not finished (s of the sim's clock) */
+const MAX_RUN_S = 600;
+
+let revision = 0;
+
+/** One timed lap (or hill-climb run) as the page records it, or null when it never finished */
+async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRecording; valid: boolean; startOk: boolean; topKmh: number } | null> {
+  const p2p = c.track.pointToPoint;
+  const { car: ts, start } = startOf(c, vehicle, !p2p);
+  const car = await V4Car.create(vehicle, c, start, { driver: { skill: 1, aggression: 0.5 }, line: ts.racingLineId ?? 'f1' });
+  const sectors = sectorStartsOf(c.track.samples);
+  const clock = new V4LapClock({ lapLengthM: c.track.totalLengthM, sectorStartsM: sectors, ...(p2p ? { pointToPoint: { finishS: p2p.finishS } } : {}) });
+  const recorder = new LapRecorder({ trackLengthM: c.track.totalLengthM, turns: [], trackId: c.id, vehicle, driverName: 'Measure', driverCode: 'MSR' });
+  const tel = { offTrack: false, runId: 0 } as unknown as CarTelemetry;
+  const wheels = wheelFootprint(ts);
+  // (the hand-over: never every wheel off the road and no barrier in the first 5 s)
+  let startOk = true;
+  let topKmh = 0;
+  try {
+    for (let t = 0; t < MAX_RUN_S; t += BATCH * STEP_S) {
+      const p = car.step(BATCH);
+      clock.update(p.t, p.s);
+      topKmh = Math.max(topKmh, p.speedKmh);
+      if (t < 5 && startOk) startOk = wheelsOffRoad(c, wheels, p).off < wheels.length && (p.flags & POSE_FLAG.WALL_CONTACT) === 0;
+      Object.assign(tel, {
+        speedKmh: p.speedKmh,
+        throttle: p.throttle,
+        brake: p.brake,
+        steering: p.steer,
+        gear: p.gear,
+        lapCount: clock.lapCount,
+        currentLapTimeMs: clock.currentLapTimeMs,
+        lastLapTimeMs: clock.lastLapTimeMs,
+        sectorTimesMs: clock.sectorTimesMs,
+        lapInvalid: clock.lapInvalid,
+        lastLapValid: clock.lastLapValid,
+        trackDistanceM: p.s,
+      });
+      const done = recorder.update({
+        telemetry: tel,
+        position: { x: p.x, y: p.y, z: p.z },
+        quaternion: { x: p.qx, y: p.qy, z: p.qz, w: p.qw },
+        conditions: {
+          assists: 'pro', compound: 'soft', surface: 'dry', realism: 'full', physicsVersion: lapPhysicsVersion(vehicle, c.id),
+          sim: 'v4', simRev: revision, autopilot: false,
+        },
+      });
+      if (done) return { rec: done.recording, valid: done.summary.valid, startOk, topKmh };
+    }
+    return null;
+  } finally {
+    car.free();
+  }
+}
+
+/** Samples of a 20 s full-throttle launch on a flat pad, in the lap's row layout */
+async function launch(vehicle: VehicleModelId): Promise<{ data: number[]; topKmh: number }> {
+  const car = await V4Car.create(vehicle, null, { x: 0, y: 0.6, z: 0, yawRad: 0, speedMs: 0 });
+  const data: number[] = [];
+  let s = 0;
+  let prev: Pose | null = null;
+  let topKmh = 0;
+  for (let k = 0; k <= 800; k++) {
+    const p = car.step(25, { throttle: 1, brake: 0, steer: 0 });
+    if (prev) s += Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+    prev = p;
+    topKmh = Math.max(topKmh, p.speedKmh);
+    const row = [k * 25 * STEP_S, s, p.x, p.y, p.z, p.qx, p.qy, p.qz, p.qw, p.speedKmh, 1, 0, 0, p.gear];
+    if (row.length !== LAP_SAMPLE_STRIDE) throw new Error('the lap sample layout has changed');
+    data.push(...row);
+  }
+  car.free();
+  return { data, topKmh };
+}
+
+async function main(): Promise<void> {
+  revision = await v4Revision();
+  console.log(`V4 physics revision ${revision}; average-speed cap ${MAX_LAP_AVERAGE_KMH} km/h`);
+  const circuits = [...TRACKS, HILL].map((id) => {
+    const c = loadCircuit(id);
+    if (!c) console.log(`SKIP  ${id}: files not here`);
+    return c;
+  });
+  const rows: object[] = [];
+  let refused = 0;
+  for (const vehicle of VEHICLES) {
+    if (JSON_OUT && rows.length) writeFileSync(JSON_OUT, JSON.stringify(rows, null, 1));
+    const cap = MAX_SUSTAINED_ACCEL_G[vehicle];
+    try {
+      const l = await launch(vehicle);
+      const g = sustainedAccelG(l.data);
+      rows.push({ car: vehicle, run: 'launch', g: +g.toFixed(3), cap, topKmh: +l.topKmh.toFixed(0) });
+      console.log(`${g > cap ? 'OVER' : 'ok  '}  ${vehicle.padEnd(28)} launch   ${g.toFixed(2)} g of ${cap}  top ${l.topKmh.toFixed(0)} km/h`);
+    } catch (err) {
+      console.log(`ERR   ${vehicle} launch: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    for (const c of circuits) {
+      if (!c || (c.id === HILL && HILL_CARS && !HILL_CARS.includes(vehicle))) continue;
+      try {
+        const run = await drive(vehicle, c);
+        if (!run) {
+          console.log(`NONE  ${vehicle.padEnd(28)} ${c.id}: no lap in ${MAX_RUN_S} s`);
+          rows.push({ car: vehicle, run: c.id, lapMs: null });
+          continue;
+        }
+        const checked = checkLap(JSON.parse(JSON.stringify(run.rec)));
+        const g = sustainedAccelG(run.rec.data);
+        c.activate();
+        const planS = getActiveTrackMetadata().aiPlans?.[vehicle]?.physicsLapS ?? null;
+        if (!checked.ok) refused++;
+        const avgKmh = ((c.track.pointToPoint?.finishS ?? c.track.totalLengthM) / run.rec.lapTimeMs) * 3600;
+        rows.push({ revision, car: vehicle, run: c.id, lapMs: run.rec.lapTimeMs, planS, avgKmh: +avgKmh.toFixed(0), topKmh: +run.topKmh.toFixed(0), startOk: run.startOk, valid: run.valid, g: +g.toFixed(3), cap, error: checked.ok ? null : checked.error });
+        console.log(
+          `${checked.ok ? 'ok  ' : 'REFUSED'}  ${vehicle.padEnd(28)} ${c.id.padEnd(18)} ${(run.rec.lapTimeMs / 1000).toFixed(3).padStart(8)} s  ${g.toFixed(2)} g of ${cap}${planS ? `  plan ${planS.toFixed(1)} s` : ''}  avg ${avgKmh.toFixed(0)} top ${run.topKmh.toFixed(0)}  start ${run.startOk ? 'ok' : 'BAD'}${run.valid ? '' : '  cut'}${checked.ok ? '' : `  ${checked.error}`}`
+        );
+      } catch (err) {
+        console.log(`ERR   ${vehicle} ${c.id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+  console.log(`\n${refused} laps refused; ${VEHICLES.length} cars`);
+  if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify(rows, null, 1));
+}
+
+void main().then(() => process.exit(0));

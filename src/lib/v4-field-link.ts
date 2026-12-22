@@ -8,6 +8,8 @@
  * - gives V4 the circuit as its AI track and each car its driver (`load_ai_track_json`, `load_ai_line`,
  *   `enable_ai_driver`: the field ABI request's M1) where the sim has them: without them the cars stand where they
  *   were put, and the race still runs round the player;
+ * - tells V4 what the session told each car, as it tells the player's (`tellSession`): its overtaking aids, the weather
+ *   on its stretch of road, the race's energy session, its fuel use and the damage level;
  * - keeps the field's racecraft for each car (`capMs` / `biasM`), for the sim's per-frame targets once it reads them.
  *
  * World calls by name go through the worker's `fieldCall`: one this sim lacks answers `applied: false`, is noted once
@@ -15,8 +17,11 @@
  */
 import { planCheckFor, type BuiltTrackData } from "@/lib/track-data";
 import type { PitLaneModel } from "./sim/pit/pit-lane";
-import type { RacingLineId, VehicleModelId } from "@/types/f1";
+import type { RacingLineId, TireCompound, VehicleModelId } from "@/types/f1";
+import type { AiErsIntent } from "./sim/ai-racecraft";
+import { DRAWN_ROAD_EDGES, drawnRoadRangeAt } from "./sim/drawn-road-edges";
 import { aiLineOffsetM } from "./sim/speed-profile";
+import { isRainCompound } from "./sim/wet-tyres";
 import type { V4FieldCar, V4FieldPort, V4FieldPose } from "./sim/v4-field-car";
 import {
   CarStatusEntry,
@@ -34,6 +39,8 @@ import {
 } from "./sim/transport/abi";
 import { isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
+import { newV4SessionState, V4SessionSync, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
+import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DriveController } from "./v4-drive-controller";
 import type { FieldCallResult } from "./sim/transport/wasm-worker-transport";
 
@@ -67,14 +74,24 @@ const MAX_BIAS_M = 6;
 /** A contact V4 recorded (`IncidentEntry`), handed on as numbers (no object a contact) */
 export type V4IncidentListener = (carA: number, carB: number, kind: number, severity: number, impactMs: number, trackSM: number) => void;
 
+/** An AI car's weather goes to V4 at most this often (ms): a field's worth of cars, each on its own stretch of road */
+const FIELD_WEATHER_MIN_MS = 1000;
+/** The AI cars' batteries are read once in this many frames (half a second at 60 Hz) */
+const BATTERY_FRAMES = 30;
+/** What an AI car is told of the session. Its tyres are its place's and its stops', its road and sky the world's */
+const FIELD_SESSION: ReadonlySet<V4SessionInput["type"]> = new Set(["setOvertakingRules", "setFuelUse", "setRaceSession", "setDamageLevel", "setWeather"]);
+
 /** A place waiting to go to V4 */
 interface PendingPlace {
+  car: V4FieldCar;
   vehicle: VehicleModelId;
   x: number;
   y: number;
   z: number;
   yawRad: number;
   speedMs: number;
+  /** The slicks the field has it on (absent: rain tyres) */
+  slicks?: TireCompound;
 }
 
 export class V4FieldLink implements V4FieldPort {
@@ -105,6 +122,11 @@ export class V4FieldLink implements V4FieldPort {
   readonly planLimits: (Float32Array | null)[] = new Array(MAX_GRID_CARS).fill(null);
   /** Each grid place's tyres' unloaded radius as V4 runs them (`tyre_radii_m`: front, rear, m; read after each spawn). Null: not known */
   readonly tyreR0: (Float64Array | null)[] = new Array(MAX_GRID_CARS).fill(null);
+  /** How full each grid place's battery is on V4 (`battery_shares`, a share of its store; −1: none, or not known) */
+  readonly battery = new Float32Array(MAX_GRID_CARS).fill(-1);
+  /** An AI car here has a battery to look after, and the frames until its store is read again */
+  private hybrids = false;
+  private batteryIn = 0;
   /** V4 has the circuit's pit lane (`load_pit_lane_json`, the field ABI request's M4): "lacking" where the sim has none */
   pits: "none" | "sent" | "lacking" = "none";
   /** Each contact V4 records, once, oldest first */
@@ -138,9 +160,20 @@ export class V4FieldLink implements V4FieldPort {
   /** The line the field drives: its first car's class line (a field is one class) */
   private lineId: RacingLineId | null = null;
   private disposed = false;
-  /** Each grid place's driver for V4 (`enable_ai_driver`'s json): pace 0.85..1.05, aggression 0..1 */
+  /** Each grid place's driver for V4 (`enable_ai_driver`'s json): pace 0.5..1.05, aggression 0..1 */
   private readonly driverSkill = new Float64Array(MAX_GRID_CARS).fill(0.97);
   private readonly driverAggression = new Float64Array(MAX_GRID_CARS).fill(0.5);
+  /** What each place's driver was last told to do with its battery; null: nothing since it went on */
+  private readonly ersIntentTold: (AiErsIntent | null)[] = new Array<AiErsIntent | null>(MAX_GRID_CARS).fill(null);
+  /** Grid places that were asked in for a stop: V4 keeps the last stop's compound for the place, so a spawn says its own */
+  private readonly stopAsked = new Uint8Array(MAX_GRID_CARS);
+  /** What each grid place's car was last told of the session, and the damage level the race runs */
+  private readonly told: (V4SessionSync | null)[] = new Array(MAX_GRID_CARS).fill(null);
+  private readonly toldState: V4SessionState = newV4SessionState();
+  private readonly toTell: V4SessionInput[] = [];
+  private damage: V4DamageLevel = "reduced";
+  /** Session inputs this sim lacks or refused, said once */
+  private readonly sessionLacks = new Set<string>();
   /** Grid places taken out of V4 (`retire_car` sent) */
   private readonly retiredSent = new Uint8Array(MAX_GRID_CARS);
   /** The field frame last read, and the contacts handed on (−1: none read yet) */
@@ -167,6 +200,8 @@ export class V4FieldLink implements V4FieldPort {
   private leadNow = 0;
   /** The player's car's pace cap while V4's driver has it (m/s; NaN: none) */
   private playerCapMs = NaN;
+  /** V4's driver is to have the player's car (`drivePlayer`) */
+  private playerWanted = false;
   /** The spawn of the player's car V4's driver was put in (`drivePlayer`'s `spawn`; -1: the player drives), and one refused */
   private playerDriven = -1;
   private playerRefused = -1;
@@ -174,8 +209,11 @@ export class V4FieldLink implements V4FieldPort {
   private playerBusy = false;
   private readonly writeTargets = (c: FieldCommandView): void => {
     for (let i = 0; i < MAX_GRID_CARS; i++) {
-      const cap = i === 0 ? this.playerCapMs : this.capMs[i];
-      const bias = i === 0 ? NaN : this.biasM[i];
+      // (the player's place has targets only while V4's driver has it: the lower of the field's cap and the cool-down's)
+      const mine = i === 0;
+      const field = mine && !this.playerWanted ? NaN : this.capMs[i];
+      const cap = mine && Number.isFinite(this.playerCapMs) ? Math.min(this.playerCapMs, Number.isFinite(field) ? field : Infinity) : field;
+      const bias = mine && !this.playerWanted ? NaN : this.biasM[i];
       // No cap (Infinity, NaN) is NaN to V4; a stop is ≤ 0 as the field writes it
       c.set(FieldCommand.f.cap_ms, Number.isFinite(cap) ? cap : NaN, i);
       c.set(FieldCommand.f.line_bias_m, Number.isFinite(bias) ? Math.max(-MAX_BIAS_M, Math.min(MAX_BIAS_M, bias)) : NaN, i);
@@ -222,7 +260,7 @@ export class V4FieldLink implements V4FieldPort {
     // Heading about world up from the quaternion: the model's nose is +Z
     const yawRad = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
     const p = car.worldPosition;
-    this.pending[slot] = { vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs) };
+    this.pending[slot] = { car, vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs), ...(isRainCompound(car.tireCompound) ? {} : { slicks: car.tireCompound }) };
     // Not followed until V4 has it there, and driven only once its driver is on again
     this.followFrom[slot] = -1;
     this.driven[slot] = 0;
@@ -285,6 +323,53 @@ export class V4FieldLink implements V4FieldPort {
     }
     if (t.writeFieldCommand && this.stats.spawns > 0 && t.writeFieldCommand(this.writeTargets)) this.stats.commands++;
     this.readField(t.view);
+    if (this.hybrids && --this.batteryIn <= 0) {
+      this.batteryIn = BATTERY_FRAMES;
+      void this.callFor(play!.controller, "battery_shares", []).then(
+        (b) => {
+          if (b instanceof Float32Array && b.length === MAX_GRID_CARS) this.battery.set(b);
+        },
+        () => undefined
+      );
+    }
+  }
+
+  /** The race's damage level, for every AI car (told with the rest of its session) */
+  setDamageLevel(level: V4DamageLevel): void {
+    this.damage = level;
+  }
+
+  /**
+   * What the session has told grid place `slot`'s car since V4 was last told, sent to V4 (each frame, by the car's step;
+   * before its spawn as well, which takes the rules and the race). V4 keeps it all for the place, so a car placed again
+   * has it
+   */
+  tellSession(slot: number, car: V4FieldCar): void {
+    const play = this.session();
+    if (this.disposed || !play?.ready || !this.spawned[slot]) return;
+    void this.sendSession(play.controller, slot, car);
+  }
+
+  private async sendSession(drive: V4DriveController, slot: number, car: V4FieldCar): Promise<void> {
+    if (typeof drive.sessionInput !== "function" || typeof car.v4SessionState !== "function") return;
+    const sync = (this.told[slot] ??= new V4SessionSync(slot, FIELD_WEATHER_MIN_MS));
+    const out = this.toTell;
+    out.length = 0;
+    car.v4SessionState(this.toldState);
+    sync.collect(this.toldState, this.damage, performance.now(), out);
+    if (out.length === 0) return;
+    // (posted in order, and copied, before the first wait: the next car's go into the same list)
+    const sent: Promise<void>[] = [];
+    for (const input of out) {
+      if (!FIELD_SESSION.has(input.type) || this.sessionLacks.has(input.type)) continue;
+      const noted = (why: unknown): void => {
+        if (this.sessionLacks.has(input.type) || this.disposed) return;
+        this.sessionLacks.add(input.type);
+        this.log.warn(`[sim] V4 field: ${input.type} is not in V4 for the AI cars:`, why);
+      };
+      sent.push(drive.sessionInput(input).then((ok) => (ok ? undefined : noted("this sim has none")), noted));
+    }
+    await Promise.all(sent);
   }
 
   /**
@@ -293,11 +378,24 @@ export class V4FieldLink implements V4FieldPort {
    */
   setDriver(slot: number, skill: number, aggression: number): void {
     if (slot <= 0 || slot >= MAX_GRID_CARS) return;
-    this.driverSkill[slot] = Math.max(0.85, Math.min(1.05, skill));
+    this.driverSkill[slot] = Math.max(0.5, Math.min(1.05, skill));
     this.driverAggression[slot] = Math.max(0, Math.min(1, aggression));
     const play = this.session();
     if (this.disposed || !play?.ready || !this.driven[slot]) return;
     void this.call(play.controller, "set_ai_driver_json", [slot, this.driverJson(slot)]).catch(() => undefined);
+  }
+
+  /**
+   * What the field's racecraft asks of the battery of grid place `slot`'s car (`FieldCar.craft`: attack in a battle, save
+   * under a yellow): told when it changes, and to a driver new to its car. V4 keeps a low battery for itself
+   */
+  setErsIntent(slot: number, intent: AiErsIntent | null): void {
+    this.hybrids = true;
+    if (intent === null || slot <= 0 || slot >= MAX_GRID_CARS || this.ersIntentTold[slot] === intent) return;
+    const play = this.session();
+    if (this.disposed || !play?.ready || !this.driven[slot]) return;
+    this.ersIntentTold[slot] = intent;
+    void this.call(play.controller, "set_ai_driver_json", [slot, JSON.stringify({ ersIntent: intent })]).catch(() => undefined);
   }
 
   private driverJson(slot: number): string {
@@ -536,6 +634,8 @@ export class V4FieldLink implements V4FieldPort {
       this.registered.add(code);
     }
     await this.sendAiTrack(drive);
+    await this.sendSession(drive, slot, p.car);
+    if (this.stopAsked[slot] && p.slicks) await this.call(drive, "set_tyres_json", [slot, JSON.stringify({ compound: p.slicks })]);
     const view = drive.transport?.view;
     const seq = view ? view.load("pose_seq") : 0;
     await drive.spawnCar(slot, code, { x: p.x, y: p.y, z: p.z, yawRad: p.yawRad, speedMs: p.speedMs }).catch((err: unknown) => {
@@ -555,6 +655,7 @@ export class V4FieldLink implements V4FieldPort {
     // Placed again meanwhile: that place goes next, and this one is not followed
     if (this.pending[slot] === null) this.followFrom[slot] = seq;
     if (this.aiTrack === "sent") {
+      const as = this.driverJson(slot);
       if (await this.call(drive, "enable_ai_driver", [slot, FIELD_LINE_ID, this.enableJson(slot, p.vehicle)])) {
         this.stats.drivers++;
         // The page's racecraft alone (its cap and bias as sent, as a TS field car drives), not the driver's own on top:
@@ -564,7 +665,12 @@ export class V4FieldLink implements V4FieldPort {
         const limits = await this.callFor(drive, "ai_plan_limits", [slot]).catch(() => undefined);
         this.planLimits[slot] = limits instanceof Float32Array && limits.length >= 2 + 4 * Math.max(1, limits[1]) ? limits : null;
         // (placed again meanwhile: driven once that place's driver is on)
-        if (this.pending[slot] === null) this.driven[slot] = 1;
+        if (this.pending[slot] === null) {
+          this.driven[slot] = 1;
+          this.ersIntentTold[slot] = null;
+          // (its pace changed while it went on)
+          if (this.driverJson(slot) !== as) void this.call(drive, "set_ai_driver_json", [slot, this.driverJson(slot)]).catch(() => undefined);
+        }
       }
     }
     // The hold the race wants it under (the grid's, until the lights), and its fuel (a car put back keeps what it had)
@@ -590,6 +696,7 @@ export class V4FieldLink implements V4FieldPort {
     const play = this.session();
     if (this.disposed || !play?.ready) return;
     this.playerCapMs = want?.coolDownCapMs ?? NaN;
+    this.playerWanted = want !== null;
     // (with a race on, `frame()` sends the cap with the field's)
     if (this.stats.spawns === 0 && this.playerDriven >= 0) play.controller.transport?.writeFieldCommand?.(this.writeTargets);
     if (this.playerBusy) return;
@@ -659,6 +766,7 @@ export class V4FieldLink implements V4FieldPort {
   pitRequest(slot: number, box: number, order: { compound: string; serviceS: number; repair: boolean; fuelKg: number }): boolean {
     const play = this.session();
     if (this.disposed || !play?.ready || this.pits !== "sent" || !this.spawned[slot] || slot <= 0) return false;
+    this.stopAsked[slot] = 1;
     void this.call(play.controller, "ai_pit_request", [slot, Math.max(0, box), JSON.stringify(order)]).catch(() => undefined);
     return true;
   }
@@ -760,35 +868,140 @@ export function pitLaneJson(lane: PitLaneModel): string {
 }
 
 /**
+ * V4's driver has one width a sample, half each side of its centre, and keeps a car's middle 1.1 m inside it
+ * (lc-ai driver.rs `EDGE_MARGIN_M`). Where a circuit's track data reaches past its drawn road (drawn-road-edges.ts),
+ * it is given a road ending this far inside the drawn edge, so that middle stays half a car and a little room inside it
+ */
+const DRAWN_EDGE_ROOM_M = 0.5;
+const DRIVER_EDGE_MARGIN_M = 1.1;
+/** The drawn edge is eased over this many samples either side */
+const EASE_SAMPLES = 8;
+/** The line's move off the drawn edge dies away over about this many samples; sweeps that solve it */
+const MOVE_EASE_SAMPLES = 6;
+const MOVE_SWEEPS = 4000;
+
+/** `v` round the lap, eased: a raised-cosine average of its running maximum, nowhere below `v`, 0 far from it */
+function easedOver(v: Float64Array): Float64Array {
+  const n = v.length;
+  const peak = v.map((_, i) => {
+    let m = 0;
+    for (let j = -EASE_SAMPLES; j <= EASE_SAMPLES; j++) m = Math.max(m, v[(i + j + n) % n]);
+    return m;
+  });
+  return v.map((_, i) => {
+    let sum = 0;
+    let weights = 0;
+    for (let j = -EASE_SAMPLES; j <= EASE_SAMPLES; j++) {
+      const w = 1 + Math.cos((Math.PI * j) / (EASE_SAMPLES + 1));
+      sum += w * peak[(i + j + n) % n];
+      weights += w;
+    }
+    return sum / weights;
+  });
+}
+
+/**
+ * The smallest, smoothest move of a lap's line within [lo, hi] at every sample: the least sum of squared second
+ * differences, plus a little of the move itself so that it dies away (projected Gauss-Seidel). Exactly 0 where no
+ * sample asks for a move
+ */
+function smoothestMove(lo: Float64Array, hi: Float64Array): Float64Array {
+  const n = lo.length;
+  const move = new Float64Array(n);
+  const stiffness = 6 + MOVE_EASE_SAMPLES ** -4;
+  for (let sweep = 0; sweep < MOVE_SWEEPS; sweep++) {
+    for (let i = 0; i < n; i++) {
+      const near = move[(i + n - 1) % n] + move[(i + 1) % n];
+      const far = move[(i + n - 2) % n] + move[(i + 2) % n];
+      move[i] = Math.min(hi[i], Math.max(lo[i], (4 * near - far) / stiffness));
+    }
+  }
+  return move;
+}
+
+/**
+ * The road V4 gets at its `n` samples where the circuit's drawn road ends short of the track data's: how far each side
+ * is cut in from the track data's edge (m, 0 where it isn't); null on every other circuit
+ */
+function drawnRoadCuts(track: BuiltTrackData, n: number): { left: Float64Array; right: Float64Array } | null {
+  if (!track.id || !Object.hasOwn(DRAWN_ROAD_EDGES, track.id)) return null;
+  const L = track.totalLengthM;
+  const left = new Float64Array(n);
+  const right = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    // (the deepest cut within half a sample: the edge is finer than V4's samples)
+    for (const d of [-0.5, 0, 0.5]) {
+      const s = (((i + d) * L) / n + L) % L;
+      const half = track.getSampleAtDistance(s).width / 2;
+      const range = drawnRoadRangeAt(track.id, s, L, half);
+      if (!range) continue;
+      if (range[0] > -half) left[i] = Math.max(left[i], range[0] + half + DRAWN_EDGE_ROOM_M);
+      if (range[1] < half) right[i] = Math.max(right[i], half - range[1] + DRAWN_EDGE_ROOM_M);
+    }
+  }
+  return { left: easedOver(left), right: easedOver(right) };
+}
+
+/**
  * The circuit as V4's AI track (`load_ai_track_json`, lc-ai `AiTrack::from_track_data_json`): its length and evenly
- * spaced centre-line samples (position, width, banking, kerbs), as the TS AI track samples it (ai-track.ts)
+ * spaced centre-line samples (position, width, banking, kerbs), as the TS AI track samples it (ai-track.ts). Where the
+ * drawn road ends short of the track data's (`drawnRoadCuts`), the sample is the middle of the road left, at its width,
+ * with no kerb on the cut side
  */
 export function aiTrackJson(track: BuiltTrackData): string {
   const L = track.totalLengthM;
   const n = Math.max(16, Math.round(L / LINE_DS_M));
+  const cuts = drawnRoadCuts(track, n);
   const samples: { p: [number, number, number]; w: number; b: number; kL?: 1; kR?: 1 }[] = [];
   for (let i = 0; i < n; i++) {
     const s = track.getSampleAtDistance((i * L) / n);
+    const left = cuts?.left[i] ?? 0;
+    const right = cuts?.right[i] ?? 0;
+    // (m right of the track data's centre)
+    const mid = 0.5 * (left - right);
     samples.push({
-      p: [s.position.x, s.position.y, s.position.z],
-      w: s.width,
+      p: [s.position.x + s.binormal.x * mid, s.position.y + s.binormal.y * mid, s.position.z + s.binormal.z * mid],
+      w: s.width - left - right,
       b: s.bankingRad,
-      ...(s.kerbLeft ? { kL: 1 as const } : {}),
-      ...(s.kerbRight ? { kR: 1 as const } : {}),
+      ...(s.kerbLeft && left === 0 ? { kL: 1 as const } : {}),
+      ...(s.kerbRight && right === 0 ? { kR: 1 as const } : {}),
     });
   }
   return JSON.stringify({ metadata: { lengthMeters: L }, samples });
 }
 
-/** The field's racing line for V4's driver (`load_ai_line`): `[s0, n0, s1, n1, …]`, m along the lap and m right of the centre */
+/**
+ * The field's racing line for V4's driver (`load_ai_line`): `[s0, n0, s1, n1, …]`, m along the lap and m right of the
+ * centre of V4's AI track (`aiTrackJson`). Where the drawn road is cut short, the line is moved inside it, the move
+ * eased in and out
+ */
 export function fieldLine(track: BuiltTrackData, line: RacingLineId): Float64Array {
   const L = track.totalLengthM;
   const n = Math.max(16, Math.round(L / LINE_DS_M));
+  const cuts = drawnRoadCuts(track, n);
   const out = new Float64Array(n * 2);
+  // The move the line may make at each sample: enough to be inside a cut side, never nearer an uncut one than the line
+  // was or the margin allows
+  const lo = new Float64Array(n);
+  const hi = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const s = (i * L) / n;
+    const sample = track.getSampleAtDistance(s);
+    const offset = aiLineOffsetM(sample, line);
     out[i * 2] = s;
-    out[i * 2 + 1] = aiLineOffsetM(track.getSampleAtDistance(s), line);
+    out[i * 2 + 1] = offset;
+    if (!cuts) continue;
+    const half = sample.width / 2;
+    const room = half - DRIVER_EDGE_MARGIN_M - DRAWN_EDGE_ROOM_M;
+    const left = cuts.left[i] > 0 ? -half + cuts.left[i] + DRIVER_EDGE_MARGIN_M : Math.min(offset, -room);
+    const right = cuts.right[i] > 0 ? half - cuts.right[i] - DRIVER_EDGE_MARGIN_M : Math.max(offset, room);
+    // (a road cut narrower than the two margins: its middle)
+    const mid = 0.5 * (cuts.left[i] - cuts.right[i]);
+    lo[i] = (left <= right ? left : mid) - offset;
+    hi[i] = (left <= right ? right : mid) - offset;
   }
+  if (!cuts) return out;
+  const move = smoothestMove(lo, hi);
+  for (let i = 0; i < n; i++) out[i * 2 + 1] += move[i] - 0.5 * (cuts.left[i] - cuts.right[i]);
   return out;
 }

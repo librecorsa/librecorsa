@@ -290,6 +290,7 @@
     "aboutWithRaces": "Herkese aynı araç ve ayar: aracın kendi ayarı ve aero paketi, tek lastik, sabit sürüş yardımları, haftanın sabit saatinde kuru pist. Aracın kendi elektroniğiyle başlarsın ve araçtan değiştirebilirsin. Uçan turlar, katı pist sınırları. Haftalık yarışlar Çok Oyunculu’da.",
     "aboutOwnSetup": "Herkese aynı araç, lastik ve sürüş yardımları, kuru pistte. Araç ayarı senin. Uçan turlar, katı pist sınırları.",
     "aboutMiddleGear": "Herkese aynı araç, kendi şasi ayarı ve lastik basınçlarıyla, tek lastik, sabit sürüş yardımları, kuru pist. Uçan turlar, katı pist sınırları.",
+    "restarted": "Bu tablo Fizik V4 ile yeniden başladı. Önceki süreler V3 tablosunda.",
     "drive": "Mücadeleyi sür",
     "driveShort": "Sür",
     "unavailable": "Pist veya araç bu sürümde yok. librecorsa.org üzerinde oyna.",

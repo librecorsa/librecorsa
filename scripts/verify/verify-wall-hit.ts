@@ -201,7 +201,7 @@ for (let f = 0; f < 60 * 900 && done.length < 6; f++) {
     telemetry: t,
     position: lc26.worldPosition,
     quaternion: lc26.worldQuaternion,
-    conditions: { assists: 'pro', compound: 'medium', surface: 'dry', realism: 'full', physicsVersion: CURRENT, autopilot: false, ...(damage === undefined ? {} : { damage }) },
+    conditions: { assists: 'pro', compound: 'medium', surface: 'dry', realism: 'full', physicsVersion: CURRENT, sim: 'v4', simRev: 1, autopilot: false, ...(damage === undefined ? {} : { damage }) },
     input: 'wheel',
     wallHardHits: hits,
   });

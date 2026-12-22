@@ -418,8 +418,8 @@ impl CarSlot {
         }
         let mut vin = *input;
         // An autonomous driver's speed cap and skill, for its energy
-        let skill = self.driver.as_ref().map_or(AiDriverConfig::default().skill, |d| d.cfg.skill);
-        let mut ai_energy = (self.control.is_some() || self.driver.is_some()).then_some((f64::INFINITY, skill));
+        let (skill, ers_intent) = self.driver.as_ref().map_or((AiDriverConfig::default().skill, None), |d| (d.cfg.skill, d.cfg.ers_intent));
+        let mut ai_energy = (self.control.is_some() || self.driver.is_some()).then_some((f64::INFINITY, skill, ers_intent));
         // The page's cap on a driven car's target speed (∞ none: the min leaves the driver's own as it was); a car it
         // holds (on the grid, parked) is on the hold's inputs, its driver and control idle until let go
         let field_cap = crate::js::min(self.field.cap_ms, self.pit.approach_cap_ms);
@@ -433,7 +433,7 @@ impl CarSlot {
         } else if let Some(ctl) = self.control.as_mut() {
             let state = control_state_of(&self.vehicle, &self.road, self.last_steer);
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);
-            ai_energy = Some((out.speed_cap_ms, skill));
+            ai_energy = Some((out.speed_cap_ms, skill, ers_intent));
             if !out.autopilot {
                 // Startled, its pedals held as they were for its reaction time: its ABS still works the brake. Spinning
                 // or stopped, both feet in, locked: a spinning car sliding on locked wheels goes straight on, and one
@@ -1288,6 +1288,19 @@ impl SimWorld {
         Some([v.tyre_radius_of(&v.wheels[0]), v.tyre_radius_of(&v.wheels[2])])
     }
 
+    /// How full each grid place's battery is, a share of its store; −1 where there is no car or it has no battery. For
+    /// a page whose racecraft decides what the AI cars do with theirs ([`crate::energy_rules::ErsIntent`]).
+    #[must_use]
+    pub fn battery_shares(&self) -> [f32; MAX_GRID_CARS] {
+        let mut out = [-1.0; MAX_GRID_CARS];
+        for s in self.slots.iter().filter(|s| has_battery(&s.vehicle)) {
+            #[allow(clippy::cast_possible_truncation)]
+            let share = (s.vehicle.ers_energy_j / s.vehicle.config.ers.ers_max_charge) as f32;
+            out[usize::from(s.car_index)] = share;
+        }
+        out
+    }
+
     /// The physics cars spawned from now on run; cars already on the grid keep theirs.
     pub fn set_physics_model(&mut self, model: PhysicsModel) {
         self.physics_model = model;
@@ -1717,6 +1730,7 @@ fn control_state_of(v: &VehiclePhysics, road: &RoadFrame, steer: f64) -> AiContr
         steer,
         throttle: v.telemetry.throttle,
         brake: v.telemetry.brake,
+        v4: v.model == PhysicsModel::V4,
     }
 }
 
@@ -2390,8 +2404,10 @@ impl SimWorld {
         if let Some(rho) = self.air_density {
             options.air_density = Some(rho);
         }
-        // The place's compound and air, so the start state is built on them
-        options.compound = tyres.compound.map(|c| options.config.compound_for_slot(c));
+        // The place's compound and air, so the start state is built on them. On V4 a place told none (an AI car's) starts
+        // on the one the player's car does
+        let start = (self.physics_model == PhysicsModel::V4).then(|| options.config.v4_start_slot());
+        options.compound = tyres.compound.or(start).map(|c| options.config.compound_for_slot(c));
         if let Some(w) = weather {
             options.air_density = Some(w.air_density(rho_27));
             options.ambient_c = Some(w.ambient_c);

@@ -72,7 +72,7 @@ const STEPS: u64 = 500;
 const STEPS_V4: u64 = 300;
 
 /// The V4 physics revision the V4 digests below were locked at.
-const V4_REVISION: u32 = 5;
+const V4_REVISION: u32 = 7;
 /// The locked digests: (model, every car at 2 kHz, `state_sha256_hex()`).
 const EXPECT: [(PhysicsModel, bool, &str); 4] = [
     (PhysicsModel::V3, false, "d30d2fe66c486ad55b357c64a1ff3bf27987abe0692e3e5268062cf1eea42843"),

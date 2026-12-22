@@ -321,8 +321,8 @@ impl WasmSimWorld {
     }
 
     /// Grid place `car_idx`'s cockpit dials turned while driving (`SimWorld::set_live_controls_json`), as text:
-    /// `{brakeBiasPct?, brakeBiasRangePct?, engineMap?, ersMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?,
-    /// diffEntry?, diffMid?, diffExit?}`.
+    /// `{brakeBiasPct?, brakeBiasRangePct?, brakeMigrationPct?, engineMap?, ersMode?, motorDeployKw?, regenKw?,
+    /// driveMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?, diffEntry?, diffMid?, diffExit?}`.
     /// On the car at once and kept for the place.
     ///
     /// # Errors
@@ -551,6 +551,13 @@ impl WasmSimWorld {
     #[must_use]
     pub fn tyre_radii_m(&self, car_idx: u32) -> Vec<f64> {
         self.world.tyre_radii_m(car_idx as usize).map(Vec::from).unwrap_or_default()
+    }
+
+    /// How full each grid place's battery is (`SimWorld::battery_shares`), a share of its store, by grid place; −1 with
+    /// no car or no battery there.
+    #[must_use]
+    pub fn battery_shares(&self) -> Vec<f32> {
+        self.world.battery_shares().to_vec()
     }
 
     /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.
