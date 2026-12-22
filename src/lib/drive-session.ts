@@ -2621,9 +2621,10 @@ export class DriveSession {
             },
             colliders: () => v4Track,
             webHidFfb,
-            // (read when V4 starts: declared further down; the renderer only goes on to V4 with the WebGPU kit)
+            // (read when V4 starts: declared further down; the renderer only goes on to V4 with the WebGPU kit, and the
+            // kit only makes the track flux, which no road reads yet: neither it nor its lap coordinates are made)
             renderer: () => renderer,
-            webgpuKit: () => webgpuKit,
+            webgpuKit: () => null,
             trackLine: () => track,
             // (a copy of the TS car's: the V4 HUD's snapshot starts with every field a layout reads)
             hudBase: () => ({ ...physics.telemetry }),
@@ -2909,8 +2910,8 @@ export class DriveSession {
      * mirrors); `?bare` strips them on WebGPU too
      */
     const webgpuKit = prepared && !bareRequested() ? prepared.kit : null;
-    // `?sim=` V4 only: the road built from here reads the sim's track flux once it is live (weighted 0 until then)
-    if (v4Requested) webgpuKit?.v4Asphalt.enable();
+    // The road is built without the V4 sim's track flux (webgpu/asphalt.ts `v4Flux`: nothing calls `v4Asphalt.enable`).
+    // Its two textures took a road at night to 18 of the 16 one shader stage may read: it was not drawn at all
     /**
      * The off-screen views (the cars' reflection probe, the wing mirrors, the HUD mirror): ported to WebGPU, so they run
      * on both renderers and only `?bare` strips them
@@ -12322,7 +12323,6 @@ export class DriveSession {
       v4Lap = null;
       v4Ffb.reset();
       v4GridHold.reset();
-      if (v4Requested) webgpuKit?.v4Asphalt.enable(false);
       onlineTail = [];
       onlineTailOf = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
