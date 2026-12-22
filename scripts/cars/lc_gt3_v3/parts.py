@@ -25,6 +25,14 @@ def grow(q, d):
     return q + np.stack([t[:, 1], -t[:, 0]], 1) * d
 
 
+def seal(part, L, form=BASE, closed=False, wide=0.012, under=0.0145):
+    """A dark strip under a gap along L, so nothing inside the car shows through it"""
+    P = polyline_resample(np.concatenate([L, L[:1]]) if closed else L, spacing=0.02 if closed else 0.05)
+    n = form.normal(P)
+    o = unit(np.cross(unit(np.gradient(P, axis=0)), n)) * wide
+    grid(part, np.stack([P - n * under - o, P - n * under + o]), "liner_black", N=np.stack([n, n]))
+
+
 def duct(part, fam, L, axis, depth, material, back=None, taper=0.0, corner=0.01, start=0.004, inset=0.0015, form=BASE, rows=2,
          back_material=None):
     """A duct behind an opening: walls from just under the panel's edge along `axis` for `depth`, narrowing by `taper`,
@@ -119,10 +127,11 @@ def across(q, axis, t):
     return (x.min(), x.max()) if len(x) >= 2 else None
 
 
-def louvres(part, fam, L, axis, n, overlap, rise, material, clear=0.0035, thick=0.0035, form=BASE, drop=0.0035, corner=0.02, end=0.12):
+def louvres(part, fam, L, axis, n, overlap, rise, material, clear=0.0035, thick=0.0035, form=BASE, drop=0.0035, corner=0.02, end=0.12, down=None, edge_h=0.035):
     """n blades across an opening, stacked along coordinate `axis`. Each one climbs `rise` from its front edge, which is
     tucked under the blade before it, to its rear edge just under the skin, so the slots between them open to the rear. The
-    last blade keeps the width it has `end` of a blade ahead of the opening's rear edge"""
+    last blade keeps the width it has `end` of a blade ahead of the opening's rear edge. `down`: sink the blades along this
+    direction instead of square to the skin, so their ends line up seen along it"""
     q = flat_loop(fam, L, corner)
     lo, hi = q[:, axis].min() + clear, q[:, axis].max() - clear
     pitch = (hi - lo) / n
@@ -143,10 +152,11 @@ def louvres(part, fam, L, axis, n, overlap, rise, material, clear=0.0035, thick=
             P = land(form, fam, f)
             N = form.normal(P)
             v = np.clip(p[:, 1] / chord, 0, 1)
-            return P - N * (drop + rise * (1 - v) ** 1.35)[:, None]
+            into = -N if down is None else np.asarray(down, float)
+            return P - N * drop + into * (rise * (1 - v) ** 1.35)[:, None]
 
         w = float((b - a).mean())
-        plate(part, [(0, 0), (w, 0), (w, chord), (0, chord)], lambda p, e=embed, w=w: e(p / [w, 1.0]), thick, material, h=0.045, edge_h=0.035, corner=0.002, round_n=1, angle=9)
+        plate(part, [(0, 0), (w, 0), (w, chord), (0, chord)], lambda p, e=embed, w=w: e(p / [w, 1.0]), thick, material, h=0.045, edge_h=edge_h, corner=0.002, round_n=1, angle=9)
     return part
 
 

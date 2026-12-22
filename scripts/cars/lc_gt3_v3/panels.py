@@ -238,7 +238,8 @@ def build_panels(L, H, face, only=None):
 
     # the hollow behind the wheel, under the wing's lower edge
     low = [("side", y, float(F.CREASE(y)) - 0.006) for y in (-0.945, -0.90, -0.80, -0.65, DOOR_Y)]
-    loop = chain(line(D, SIDEV, low), L["door_front_low"], line(D, SIDEV, [("side", -0.436, float(sill_z(-0.436)), "c"), ("side", -0.436, 0.074, "c"), ("side", -0.945, 0.074, "c"), low[0]]))
+    front_low = L["door_front_low"]
+    loop = chain(line(D, SIDEV, low), front_low[front_low[:, 2] < low[-1][2] - 0.004], line(D, SIDEV, [("side", -0.436, float(sill_z(-0.436)), "c"), ("side", -0.436, 0.074, "c"), ("side", -0.945, 0.074, "c"), low[0]]))
     cut("cove", "wheel_exit_skin", D, SIDEV, loop, CARBON, 0.004, 0.012, r=0.0040)
 
     foot_d = line(D, RIM, [("side", y, float(sill_z(y))) for y in (0.590, 0.35, 0.10, -0.15, -0.30, -0.436)])
@@ -249,7 +250,7 @@ def build_panels(L, H, face, only=None):
     loop = chain(L["door_rear_low"], line(D, SIDEV, [("side", y, float(sill_z(y))) for y in (0.590, 0.70, 0.80, y1)]),
                  line(D, SIDEV, [("side", y1, float(sill_z(y1))), ("side", y1, float(F.CREASE(y1)) - 0.012)]),
                  line(D, SIDEV, [("side", y, float(F.CREASE(y)) - 0.012) for y in (y1, 0.84, 0.75)] + [("side", SCOOP_TOP, float(F.CREASE(SCOOP_TOP)))]))
-    cut("cheek", "intake_cheek", D, SIDEV, loop, PAINT, 0.003, 0.012)
+    cut("cheek", "intake_cheek", D, SIDEV, loop, PAINT, 0.006, 0.012)
 
     corner = ("side", *arch_point("R", float(sill_z(0.985)), True))
     c0 = arch_angle("R", float(sill_z(0.985)), True)

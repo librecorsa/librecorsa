@@ -78,10 +78,14 @@ def trough(p):
     z = np.where(y < -0.42, 0.076 + (low - 0.076) * step(y, -0.92, -0.42), low)
     inner, outer = flank(DOOR, y, z) - [0.040, 0, 0], flank(BASE, y, z) - [0.005, 0, 0]
     grid(p, np.stack([inner, outer]), CARBON, out=(0, 0, 1))
+    # on to the rear wheel's opening, under the haunch's foot
+    y = np.linspace(0.900, 0.986, 4)
+    outer = flank(BASE, y, sill_z(y) - 0.0045) - [0.005, 0, 0]
+    grid(p, np.stack([outer - [0.035, 0, 0], outer]), CARBON, out=(0, 0, 1))
     # the dark at the back of the intake, where its duct turns in to the brake
     z = np.linspace(low[-1], float(F.CREASE(0.922)) - 0.004, 9)
     yy = np.full(9, 0.922)
-    grid(p, np.stack([flank(DOOR, yy, z) - [0.004, 0, 0], flank(BASE, yy, z) - [0.006, 0, 0]]), "liner_black", out=(0, -1, 0))
+    grid(p, np.stack([flank(DOOR, yy, z) - [0.004, 0, 0], flank(BASE, yy, z) - [0.026, 0, 0]]), "liner_black", out=(0, -1, 0))
 
 
 def vane(p):

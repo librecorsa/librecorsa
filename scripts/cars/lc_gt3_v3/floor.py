@@ -3,11 +3,12 @@
 import numpy as np
 
 import form as F
-from form import SIDEV, land
+from form import SIDEV, TOPV, land
 from panels import BASE, CARBON, DOOR
+from parts import seal
 from skin import Part, cap, grid, plate
-from smooth import path, polyline_resample, unit
-from top import LOUVRE_X, LOUVRE_Y
+from smooth import path
+from top import LOUVRE_X, LOUVRE_Y, exit_frame, hatch_loop
 
 CLEAR = 0.022           # the liner stands this far outside the opening's edge
 
@@ -87,9 +88,8 @@ def backing(L):
     q = Part("half")
     for form, names in ((BASE, outer), (DOOR, ("door_front_low", "door_rear_low"))):
         for name in names:
-            P = polyline_resample(L[name], spacing=0.05)
-            n = form.normal(P)
-            o = unit(np.cross(unit(np.gradient(P, axis=0)), n)) * 0.012
-            grid(q, np.stack([P - n * 0.0145 - o, P - n * 0.0145 + o]), "liner_black", N=np.stack([n, n]))
+            seal(q, L[name], form)
+    seal(q, land(BASE, TOPV, exit_frame()), closed=True)
     p.merge(q.both())
+    seal(p, hatch_loop(), closed=True)
     return p

@@ -92,7 +92,7 @@ def wheel_louvres(p):
     """Thin blades with open slots between them, over a shaft that goes down to the wheel arch. Each blade's front edge is
     tucked under the one before it, so straight from above the tyre stays covered"""
     a = arch_loop()
-    louvres(p, RIM, a, 0, 9, 0.011, 0.034, CARBON, corner=0.012, thick=0.0028, drop=0.0020, end=0.55)
+    louvres(p, RIM, a, 0, 9, 0.011, 0.034, CARBON, corner=0.012, thick=0.0028, drop=0.0020, end=0.55, down=(0, 0, -1), edge_h=0.018)
     q = grow(flat_loop(RIM, a, 0.012, h=0.04), -0.0015)
     top = land(BASE, RIM, q)
     c = F.ARCH["F"]
