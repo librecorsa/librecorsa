@@ -13,7 +13,7 @@ use sha2::Sha256;
 
 use lc_sim::vehicle::VehicleInputs;
 
-use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, SimWorld, WorldError, grid_place};
+use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, PitState, SimWorld, WorldError, grid_place};
 use crate::driver::{AiDriverConfig, AiDriverState};
 use crate::ggv_tables::ggv_table;
 use crate::ggv_tables_v4::ggv_table_v4;
@@ -34,6 +34,20 @@ const PLAN_GRIP_RANGE: (f64, f64) = (0.5, 1.2);
 const STUCK_M: f64 = 1.0;
 /// ... over this many fixed steps (5 s) is reported stuck.
 const STUCK_WINDOW_STEPS: u64 = 2500;
+
+/// A driven car slower than this along its nose with its driver racing (m/s) ...
+const STALL_MS: f64 = 2.0;
+/// ... and on the throttle past this (its traction control's least share of the pedal is 0.2) ...
+const STALL_THROTTLE: f64 = 0.1;
+/// ... for this long (s) is stalled: `recoverStuckCars`' speed and time, which count a car waiting behind others too.
+const STALL_S: f64 = 3.0;
+/// Under this (m/s) a car coasting on an empty tank has stopped: before a field that takes a car under [`STALL_MS`] for
+/// stuck (the page's, over 12 s later) would put it back on the road.
+const DRY_STOPPED_MS: f64 = 1.0;
+/// The marshals leave this much between the car they put back and one standing beside it (m).
+const MARSHAL_GAP_M: f64 = 0.6;
+/// A measured lap is given up when the car had to be put back this many times.
+const MEASURE_PUT_BACKS: u32 = 3;
 
 /// A driven car held by the page ([`SimWorld::set_car_hold`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -337,19 +351,38 @@ impl SimWorld {
         w.spawn_car(1, vehicle_code, x, y, z, track.heading_rad(s), 20.0).map_err(|e| e.to_string())?;
         w.set_car_fuel(1, kg, true)?;
         w.enable_ai_driver_on_line(1, line_id, r#"{"skill":1.03}"#)?;
+        w.flying_lap(track.length_m)
+    }
+
+    /// The first car's next flying lap of the `length_m` long AI track, for [`Self::measure_lap`]: from its first
+    /// crossing of the line to the next. A car that gets stuck is put back on the road as in a race, and its lap taken
+    /// from the crossing after; [`MEASURE_PUT_BACKS`] times is given up.
+    pub(super) fn flying_lap(&mut self, length_m: f64) -> Result<String, String> {
         let inputs = core::array::from_fn(|_| VehicleInputs::default());
         let mut start_kg = None;
         let mut prev = f64::NAN;
+        let mut put_back = self.slots[0].marshal_recoveries;
+        let give_up = put_back + MEASURE_PUT_BACKS;
         let mut progress = 0.0;
-        // Bound the synchronous worker call, including the out lap, even if the car gets stuck.
+        // Bound the synchronous worker call, including the out lap.
         for _ in 0..600_000 {
-            w.step_500hz(&inputs);
-            let car = &w.slots[0];
+            self.step_500hz(&inputs);
+            let car = &self.slots[0];
             let fuel = car.vehicle.fuel_mass_kg();
             if car.retired || car.recoveries != 0 || fuel <= 0.0 {
                 return Err("measure lap: car retired, recovered or ran dry".into());
             }
-            let p = car.road.s_m / track.length_m;
+            // Stuck and put back by the marshals: the lap it was on is no lap, and the next, on a sound car, is taken
+            if car.marshal_recoveries != put_back {
+                put_back = car.marshal_recoveries;
+                if put_back >= give_up {
+                    return Err(format!("measure lap: the car had to be put back on the road {MEASURE_PUT_BACKS} times"));
+                }
+                self.slots[0].repair();
+                (start_kg, progress, prev) = (None, 0.0, f64::NAN);
+                continue;
+            }
+            let p = car.road.s_m / length_m;
             if start_kg.is_some() {
                 progress += crate::energy_rules::forward_step(prev, p);
             }
@@ -368,6 +401,98 @@ impl SimWorld {
             prev = p;
         }
         Err("measure lap: no flying lap within 1200 seconds".into())
+    }
+
+    /// A driven V4 car that has coasted to a stop on an empty tank leaves the race where it stands ([`Self::retire_car`]):
+    /// nothing gets it going again, and it is out of the other cars' way. Fuelled before it stops, it drives on. One
+    /// held, told to stop or in its pit box waits there first.
+    pub(super) fn retire_dry_cars(&mut self) {
+        if self.physics_model != lc_sim::PhysicsModel::V4 {
+            return;
+        }
+        for k in 0..self.slots.len() {
+            let slot = &self.slots[k];
+            let f = &slot.field;
+            let told_to_stand = f.hold != HoldMode::Free || f.cap_ms < STALL_MS || slot.pit.state == PitState::InBox;
+            if slot.driver.is_some() && slot.dry() && !slot.retired && !told_to_stand && slot.vehicle.speed_ms() < DRY_STOPPED_MS {
+                let _ = self.retire_car(usize::from(slot.car_index));
+            }
+        }
+    }
+
+    /// `recoverStuckCars`: a driven V4 car stalled while racing (on the throttle and not moving: nose against a barrier,
+    /// beached without a spin) stops and rejoins as a spun one does, and one that then cannot get going again
+    /// ([`AiCarControl::needs_marshal`]) is put back on the road by the marshals once no car is coming up behind. A car
+    /// on the page's racecraft is the page's to put back, by the same rule; one held, told to stop, out of fuel, in the
+    /// pit lane or out of the race stands where it should.
+    ///
+    /// [`AiCarControl::needs_marshal`]: crate::control::AiCarControl::needs_marshal
+    pub(super) fn recover_stuck_cars(&mut self) {
+        if self.physics_model != lc_sim::PhysicsModel::V4 || self.ai.is_none() {
+            return;
+        }
+        for k in 0..self.slots.len() {
+            let slot = &mut self.slots[k];
+            let f = &slot.field;
+            let races = slot.driver.is_some() && !slot.dry() && !slot.retired && !f.withdrawn && !f.page_driven && f.hold == HoldMode::Free && f.cap_ms >= STALL_MS && !slot.pit.in_pit_lane();
+            let Some(ctl) = slot.control.as_mut().filter(|_| races) else {
+                slot.stalled_s = 0.0;
+                continue;
+            };
+            if !ctl.racing() || slot.vehicle.speed_ms() >= STALL_MS {
+                slot.stalled_s = 0.0;
+            } else if slot.vehicle.last_inputs.throttle > STALL_THROTTLE {
+                slot.stalled_s += super::FIXED_DT;
+            }
+            if slot.stalled_s > STALL_S {
+                slot.stalled_s = 0.0;
+                ctl.stall();
+            }
+            if ctl.needs_marshal && slot.clear_behind {
+                self.marshal_back(k);
+            }
+        }
+    }
+
+    /// The marshals set slot `k`'s car down at a standstill where it is along the lap, heading along the road: on its
+    /// line, or beside what stands there, the nearest place to its line with [`MARSHAL_GAP_M`] to spare. With no room
+    /// across the road it waits. Its damage, fuel and tyres stay.
+    fn marshal_back(&mut self, k: usize) {
+        let Some(track) = self.ai.as_deref().map(|f| Arc::clone(&f.track)) else { return };
+        let me = &self.slots[k];
+        let (s, line) = (me.road.s_m, me.road.racing_line_lat_m);
+        let (own, long) = (me.contact_box.half_width_m, 2.0 * me.contact_box.half_length_m);
+        // Where its centre cannot go, across the road: each car from 1.5 lengths behind to 3 ahead, as it stands there,
+        // and its own half
+        let mut taken = [(0.0f64, 0.0f64); MAX_GRID_CARS];
+        let mut m = 0;
+        for (j, o) in self.slots.iter().enumerate() {
+            let d = track.delta_s(s, o.road.s_m);
+            if j == k || o.field.withdrawn || o.pit.skips_contacts() || d < -1.5 * long || d > 3.0 * long {
+                continue;
+            }
+            let turned = lc_math::det64::sin(lc_math::det64::atan2(o.vehicle.ez.x, o.vehicle.ez.z) - o.road.heading_rad).abs();
+            let half = own + MARSHAL_GAP_M + o.contact_box.half_width_m * (1.0 - turned) + o.contact_box.half_length_m * turned;
+            taken[m] = (o.road.lateral_m - half, o.road.lateral_m + half);
+            m += 1;
+        }
+        let taken = &taken[..m];
+        let (lo, hi) = AiDriverState::road_range(&track, s);
+        let beside = taken.iter().flat_map(|&(a, b)| [a, b]).filter(|&n| n >= lo && n <= hi);
+        let free = |n: f64| taken.iter().all(|&(a, b)| n <= a || n >= b);
+        let nearest = core::iter::once(line).chain(beside).filter(|&n| free(n)).min_by(|a, b| (a - line).abs().total_cmp(&(b - line).abs()));
+        let Some(n) = nearest else { return };
+        let (x, y, z) = track.world_pos(s, n);
+        let (place, spins) = (usize::from(self.slots[k].car_index), self.slots[k].control.as_ref().map_or(0, |c| c.spins));
+        if self.place_car(place, x, y, z, track.heading_rad(s), 0.0).is_err() {
+            return;
+        }
+        let slot = &mut self.slots[k];
+        slot.marshal_recoveries += 1;
+        if let Some(c) = slot.control.as_mut() {
+            c.spins = spins;
+            c.marshalled();
+        }
     }
 
     /// Changes grid place `car_idx`'s autonomous driver live: `json` is `{skill?, aggression?, lineOffsetM?, lookS?}`

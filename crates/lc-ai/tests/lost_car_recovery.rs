@@ -15,7 +15,7 @@ use lc_ai::planner::{CarLimits, DrivePlan, GgvTable};
 use lc_ai::spline::{AiTrack, CenterlineSample};
 use lc_ai::{MAX_GRID_CARS, SimWorld};
 use lc_math::det64;
-use lc_sim::config::builtin::VEHICLE_CODE_AMG_GT3;
+use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
 use lc_sim::vehicle::VehicleInputs;
 use lc_track::{GroundHit, GroundQuery, TrackColliderQuery};
 
@@ -210,4 +210,80 @@ fn without_an_ai_track_a_car_off_the_edge_goes_back_to_where_it_last_stood_on_th
     assert!(v.wheels[2].grounded && v.wheels[3].grounded, "it stands on the pad");
     assert!(v.position.z > 30.0 && v.position.z < 40.0, "at the edge it went over ({:.2} m)", v.position.z);
     assert!(v.velocity.length() < 0.05, "stopped ({:.3} m/s)", v.velocity.length());
+}
+
+/// Puts a NaN somewhere in a car.
+type Poison = fn(&mut lc_sim::vehicle::VehiclePhysics);
+
+/// Two cars of `code` rolling on flat ground, the first given a NaN by `poison` after half a second, and a second more.
+fn poisoned(code: u32, config: Option<&str>, poison: Poison) -> SimWorld {
+    let mut w = SimWorld::on_flat_ground();
+    if let Some(json) = config {
+        w.register_car_config_json(code, json).unwrap();
+    }
+    for (i, x) in [(0, 0.0), (1, 60.0)] {
+        w.set_fuel_use(i, true).unwrap();
+        w.spawn_car(i, code, x, 0.0, 0.0, 0.0, 30.0).unwrap();
+    }
+    let inputs: [VehicleInputs; MAX_GRID_CARS] = core::array::from_fn(|_| VehicleInputs { throttle: 0.3, ..VehicleInputs::default() });
+    for step in 0..750 {
+        if step == 250 {
+            poison(&mut w.cars_mut()[0].vehicle);
+        }
+        w.step_500hz(&inputs);
+    }
+    assert_eq!(w.cars()[1].recoveries, 0, "the other car drives on");
+    assert!(w.cars()[1].vehicle.speed_ms() > 20.0);
+    w
+}
+
+#[test]
+fn a_nan_on_a_car_with_a_one_point_pad_table_does_not_stop_the_world() {
+    // The Vantage's, the Liana's and the kart's table: one share at every temperature
+    let mut config: serde_json::Value = serde_json::from_str(lc_sim::config::AMG_GT3_JSON).unwrap();
+    config["brakes"]["padMuCurve"] = serde_json::json!([[0, 1]]);
+    let config = config.to_string();
+    let faults: [(&str, Poison); 3] = [
+        ("velocity", |v| v.velocity.x = f64::NAN),
+        ("wheel speed", |v| v.wheels[0].omega = f64::NAN),
+        ("disc face", |v| v.wheels[0].brake_disc.surface_temp_c = f64::NAN),
+    ];
+    for (what, poison) in faults {
+        let w = poisoned(70, Some(&config), poison);
+        let c = &w.cars()[0];
+        assert!(c.vehicle.state_is_sane() && c.vehicle.tyre_state_sane(), "{what}: put back whole");
+        assert_eq!(c.recoveries, 1, "{what}");
+    }
+}
+
+#[test]
+fn a_recovery_leaves_no_nan_in_the_steering() {
+    let faults: [(&str, Poison); 2] = [("core", |v| v.wheels[0].core_temp_c = f64::NAN), ("gas", |v| v.wheels[0].gas_temp_c = f64::NAN)];
+    for (what, poison) in faults {
+        let mut w = poisoned(VEHICLE_CODE_AMG_GT3, None, poison);
+        assert_eq!(w.cars()[0].recoveries, 1, "{what}");
+        let v = &mut w.cars_mut()[0].vehicle;
+        assert!(v.telemetry.ffb_torque_norm.is_finite(), "{what}: the wheel's torque");
+        assert!(v.ffb_subframe_samples.iter().all(|x| x.is_finite()), "{what}: the sub-step samples");
+        assert!(v.take_ffb_average().is_finite(), "{what}: the frame's mean");
+        let (mut hits, mut hz) = ([0.0; 4], [0.0; 2]);
+        v.read_kerb_hits(&mut hits, &mut hz);
+        assert!(hits.iter().chain(&hz).all(|x| x.is_finite()), "{what}: the kerbs' rumble");
+    }
+}
+
+#[test]
+fn a_nan_in_the_tank_or_the_battery_is_noticed_and_cleared() {
+    let clean = poisoned(VEHICLE_CODE_LC26, None, |_| {});
+    let tank = poisoned(VEHICLE_CODE_LC26, None, |v| v.fuel_kg = f64::NAN);
+    let c = &tank.cars()[0];
+    assert_eq!(c.recoveries, 1, "a tank that is not a number is noticed");
+    let (kg, want) = (c.vehicle.fuel_mass_kg(), clean.cars()[0].vehicle.fuel_mass_kg());
+    assert!((kg - want).abs() < 0.05, "it keeps the fuel it had: {kg:.3} kg against {want:.3} kg");
+    assert!((c.vehicle.total_mass_kg - c.vehicle.config.chassis.total_mass_kg - kg).abs() < 1e-9, "and weighs it");
+
+    let battery = poisoned(VEHICLE_CODE_LC26, None, |v| v.ers_energy_j = f64::NAN);
+    let c = &battery.cars()[0];
+    assert_eq!(c.recoveries, 1, "a battery that is not a number is noticed");
+    assert!(c.vehicle.ers_energy_j.is_finite() && c.vehicle.telemetry.ers_charge.is_finite());
 }

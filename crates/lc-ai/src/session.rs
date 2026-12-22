@@ -185,7 +185,8 @@ impl TyreChoice {
         Ok(Self { compound, cold_garage_start: optional_bool(&o, "tyres", "coldGarageStart")?.unwrap_or(false), cold_psi, camber_deg })
     }
 
-    /// The camber onto `v`'s suspension (`staticCamber`; the setup's later loads keep it).
+    /// The camber onto `v`'s suspension (`staticCamber`; the setup's later loads keep it). A ported car's links on V4 add
+    /// what they gain up to the ride height (`VehiclePhysics::set_v4_ride_offset_m`).
     pub fn apply_camber(&self, v: &mut VehiclePhysics) {
         if let Some([front, rear]) = self.camber_deg {
             v.config.suspensions.front.static_camber = front;

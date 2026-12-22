@@ -474,7 +474,7 @@ impl AiDriverState {
     }
 
     /// The usable road at `s` (m, + right): the edges less [`EDGE_MARGIN_M`], a kerb's width more.
-    fn road_range(t: &AiTrack, s: f64) -> (f64, f64) {
+    pub(crate) fn road_range(t: &AiTrack, s: f64) -> (f64, f64) {
         let half = 0.5 * t.at(&t.width, s);
         let i = crate::spline::grid_index(s, t.ds, t.n);
         let lo = -half + EDGE_MARGIN_M - if t.kerb_l[i] != 0 { KERB_ALLOW_M } else { 0.0 };

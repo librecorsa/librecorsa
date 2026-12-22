@@ -117,8 +117,8 @@ impl GroundQuery for Kerbs {
 /// A V4 car's wishbone axles, front then rear.
 fn axles(c: &VehiclePhysics) -> [WishboneAxleV4; 2] {
     [
-        WishboneAxleV4::new(&c.front_susp_hardpoints, true).expect("front closes"),
-        WishboneAxleV4::new(&c.rear_susp_hardpoints, false).expect("rear closes"),
+        WishboneAxleV4::new(&c.front_susp_hardpoints, true, 0.0).expect("front closes"),
+        WishboneAxleV4::new(&c.rear_susp_hardpoints, false, 0.0).expect("rear closes"),
     ]
 }
 

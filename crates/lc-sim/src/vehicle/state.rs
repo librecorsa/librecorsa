@@ -716,6 +716,8 @@ pub struct VehiclePhysics {
     /// V4: how the tyres are built ([`Self::set_v4_tyre_construction`]), which sets a belt's mass where the tyre's own
     /// is not known.
     pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
+    /// V4: how far above their drawn position each axle's wheels stand at static ride (m; [`Self::set_v4_ride_offset_m`]).
+    pub v4_ride_offset_m: [f64; 2],
     /// V4: the dirty air a car of this class leaves the one behind ([`Self::set_v4_dirty_air`]).
     pub v4_dirty_air: Option<crate::v4::wake_v4::DirtyAirV4>,
     /// V4: the car's rules ban inerters ([`Self::ban_v4_inerters`]).
@@ -1354,6 +1356,7 @@ impl VehiclePhysics {
             v4_cure_by_compound: Vec::new(),
             v4_tyre_mass_kg: None,
             v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
+            v4_ride_offset_m: [0.0; 2],
             v4_dirty_air: None,
             v4_inerters_banned: false,
             v4_diff_share: [1.0; 2],
@@ -1961,6 +1964,14 @@ impl VehiclePhysics {
         self.v4_tyre_construction = construction;
     }
 
+    /// V4: how far above where its hardpoints are drawn each axle's wheels stand at static ride (m, front and rear;
+    /// below it for a minus), for a car whose data draws them elsewhere: its linkage starts from there, with the camber,
+    /// the toe and all else it has there. `static_camber` and the static toe stay the drawn position's. V3 ignores it.
+    pub fn set_v4_ride_offset_m(&mut self, offset_m: [f64; 2]) {
+        self.v4_ride_offset_m = offset_m;
+        self.v4_susp.params = None;
+    }
+
     /// V4: the differential's ramp angles turned from the car's (°, power and coast; each −20..20); V3 ignores them.
     pub fn set_v4_driveline_setup(&mut self, diff_ramp_power_deg: f64, diff_ramp_coast_deg: f64) {
         let f = |x: f64| clamp(if x.is_finite() { x } else { 0.0 }, -20.0, 20.0);
@@ -2318,6 +2329,10 @@ impl VehiclePhysics {
             if !w.band_load_shares.iter().all(|x| x.is_finite()) {
                 w.band_load_shares = [1.0 / 3.0; 3];
             }
+            // Its filtered loads weigh the steering: one that is not a number would stay so for good
+            if !(w.kerb_hit.load_fast_n + w.kerb_hit.load_mean_n + w.kerb_hit.hit_pow_n2 + w.kerb_hit.hit_rate_hz).is_finite() {
+                w.kerb_hit = create_kerb_hit_state();
+            }
         }
         self.clutch_engagement = 1.0;
         self.clutch_slip_norm = 0.0;
@@ -2356,9 +2371,14 @@ impl VehiclePhysics {
         self.extra_turbo_boosts.fill(0.0);
         self.ffb_sum = 0.0;
         self.ffb_samples = 0;
+        self.ffb_subframe_samples = [0.0; FFB_SUBFRAME_MAX];
         self.telemetry.ffb_torque_norm = 0.0;
         if !self.ers_energy_j.is_finite() {
             self.ers_energy_j = self.config.ers.ers_max_charge;
+        }
+        if !self.fuel_kg.is_finite() {
+            // What the car still weighs over its dry mass is its fuel
+            self.set_fuel_mass(self.total_mass_kg - self.config.chassis.total_mass_kg);
         }
     }
 
@@ -2395,12 +2415,12 @@ impl VehiclePhysics {
         })
     }
 
-    /// `stateIsSane`: the body and wheels finite, the car not flung.
+    /// `stateIsSane`: the body and wheels, the fuel and the battery's energy finite, the car not flung.
     #[must_use]
     pub fn state_is_sane(&self) -> bool {
         let (p, v, w, q) = (self.position, self.velocity, self.angular_velocity, self.quaternion);
         let sum = p.x + p.y + p.z + v.x + v.y + v.z + w.x + w.y + w.z + q.x + q.y + q.z + q.w + self.engine_omega + self.chassis_twist_rad;
-        if !sum.is_finite() {
+        if !(sum + self.fuel_kg + self.ers_energy_j).is_finite() {
             return false;
         }
         if v.length_sq() > BLOWN_UP_SPEED_MS * BLOWN_UP_SPEED_MS || w.length_sq() > BLOWN_UP_SPIN_RADS * BLOWN_UP_SPIN_RADS {

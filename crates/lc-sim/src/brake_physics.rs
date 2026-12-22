@@ -35,14 +35,15 @@ const fn disc_wear_mm_per_mj(compound: BrakeCompoundKind) -> f64 {
 /// A car's own pad friction against disc temperature: (°C, share of full torque), temperature ascending.
 pub type BrakePadMuCurve<'a> = &'a [[f64; 2]];
 
-/// `curve` at `temp_c`: linear between its points, held past its ends. The TS reads past the end of a curve that
-/// is not ascending and throws; this panics there.
+/// `curve` at `temp_c`: linear between its points, held past its ends. A curve of one point is that share at every
+/// temperature, one that is not a number included: the world puts such a car back, and a panic here would stop it for
+/// every car. The TS reads past the end of a curve that is not ascending and throws; this panics there.
 fn pad_curve_at(curve: &[[f64; 2]], temp_c: f64) -> f64 {
     let n = curve.len();
     if temp_c <= curve[0][0] {
         return curve[0][1];
     }
-    if temp_c >= curve[n - 1][0] {
+    if n == 1 || temp_c >= curve[n - 1][0] {
         return curve[n - 1][1];
     }
     let mut i = 1;
@@ -231,4 +232,21 @@ pub fn compute_dynamic_brake_migration(base_front_bias: f64, brake_pedal: f64, m
     let lin = if ramp_start > 0.0 { js::max(0.0, (pedal - ramp_start) / js::max(1e-6, 1.0 - ramp_start)) } else { pedal };
     let p = if exponent == 1.0 { lin } else { js::pow(lin, exponent) };
     js::max(0.35, js::min(0.75, base_front_bias + migration_range * p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pad_curve_holds_its_ends_and_survives_a_temperature_that_is_not_a_number() {
+        let mu = |c: &[[f64; 2]], t: f64| evaluate_brake_pad_mu_factor(t, BrakeCompoundKind::EnduranceSteel, 0.0, Some(c));
+        let one = [[0.0, 1.0]];
+        for t in [-50.0, 0.0, 400.0, f64::INFINITY, f64::NAN] {
+            assert_eq!(mu(&one, t), 1.0, "one point at {t}");
+        }
+        let two = [[0.0, 0.5], [100.0, 1.0]];
+        assert_eq!([mu(&two, -1.0), mu(&two, 50.0), mu(&two, 101.0)], [0.5, 0.75, 1.0]);
+        assert!(mu(&two, f64::NAN).is_nan(), "as the TS");
+    }
 }

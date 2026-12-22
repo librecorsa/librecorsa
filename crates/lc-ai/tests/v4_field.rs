@@ -8,6 +8,8 @@
 //! - A cap of 0 brings a driven car to rest on its line; lifting it, the car pulls away again. A cap holds its speed.
 //! - A `FieldCommand` is latched only whole and new; the recorded stream replayed headless gives the same digest.
 //! - A standing start from GRID: the car launches on release, from the step the page chose.
+//! - A driven car that runs dry coasts to a stop and retires, out of the others' way; fuelled before it stops, it drives
+//!   on (V4).
 //! - On the page's racecraft, a car let back to its line from wide keeps out of a car overlapping it there (V4).
 
 // Grid places index the readout and the test's own tables alike
@@ -533,6 +535,82 @@ fn a_car_the_page_commands_drives_the_pages_racecraft_alone() {
     assert!(car(&w, 1).driver.as_ref().unwrap().own_traffic && !car(&w, 1).field.page_driven);
     assert_eq!(flags(&sab, 1) & flag::PAGE_RACECRAFT, 0);
     assert!(w.set_page_racecraft(5, true).is_err(), "no car there");
+}
+
+/// Three driven cars in one lane on the straight, all burning fuel: place 1 leads with an empty tank at `lead_ms`, 0 and
+/// 2 come up behind it at 40 m/s.
+fn behind_a_dry_car(lead_ms: f64) -> SimWorld {
+    let mut w = stadium_world();
+    for (i, z, v, kg) in [(1, 200.0, lead_ms, 0.0), (0, 130.0, 40.0, 40.0), (2, 100.0, 40.0, 40.0)] {
+        w.spawn_car(i, VEHICLE_CODE_AMG_GT3, -1.0, 0.0, z, 0.0, v).unwrap();
+        w.enable_ai_driver_on_line(i, 1, r#"{"skill":0.95,"aggression":0.4}"#).unwrap();
+        w.set_fuel_use(i, true).unwrap();
+        w.cars_mut().iter_mut().find(|s| usize::from(s.car_index) == i).unwrap().vehicle.set_fuel_mass(kg);
+    }
+    w
+}
+
+#[test]
+fn a_car_that_runs_dry_retires_once_and_the_others_get_past() {
+    let mut w = behind_a_dry_car(8.0);
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    let length = 2.0 * 300.0 + 2.0 * core::f64::consts::PI * 80.0;
+    let mut out = Vec::new();
+    // How far each car has come along the lap (m) since the first 0.1 s
+    run(&mut w, &mut sab, 0.1);
+    let mut last = [0, 1, 2].map(|i| car(&w, i).road.s_m);
+    let mut come = [0.0; 3];
+    for tenth in 1..900 {
+        let was_out = car(&w, 1).retired;
+        run(&mut w, &mut sab, 0.1);
+        for i in 0..3 {
+            let s = car(&w, i).road.s_m;
+            come[i] += (s - last[i] + 1.5 * length).rem_euclid(length) - 0.5 * length;
+            last[i] = s;
+        }
+        if car(&w, 1).retired && !was_out {
+            out.push((f64::from(tenth) * 0.1, come[1], pos(&w, 1)));
+        }
+    }
+    let [(at_s, stop_m, place)] = out[..] else { panic!("retired {} times", out.len()) };
+    eprintln!("out after {at_s:.0} s and {stop_m:.0} m; the cars came {come:.0?} m; {} contacts", w.incident_count());
+    let c = car(&w, 1);
+    assert!(at_s > 20.0 && stop_m > 100.0, "it coasts to its stop first");
+    assert_eq!((c.retired, c.field.withdrawn, c.marshal_recoveries, c.recoveries), (true, true, 0, 0));
+    // It stays where it stopped, out of every contact, and the page is told
+    assert_eq!((pos(&w, 1), speed(&w, 1)), (place, 0.0));
+    assert_ne!(frame(&sab).cars[1].flags & flag::RETIRED, 0);
+    // The others pass it on the move, and again where it stands, lap after lap
+    for i in [0, 2] {
+        let o = car(&w, i);
+        assert!(!o.retired && o.marshal_recoveries == 0, "car {i} races on");
+        assert!(come[i] > stop_m + 100.0 + length && speed(&w, i) > 15.0, "car {i}: {:.0} m, {:.1} m/s", come[i], speed(&w, i));
+    }
+    assert_eq!(w.incident_count(), 0, "nobody touched it");
+}
+
+#[test]
+fn a_dry_car_fuelled_before_it_stops_drives_on() {
+    type Fuelling = fn(&mut SimWorld);
+    let ways: [(&str, Fuelling); 2] = [
+        ("set_car_fuel", |w| w.set_car_fuel(1, 10.0, true).unwrap()),
+        ("pit_service_json", |w| w.pit_service_json(1, r#"{"newSet":false,"repair":false,"fuelKg":10}"#).unwrap()),
+    ];
+    for (what, fuel) in ways {
+        let mut w = behind_a_dry_car(4.0);
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let mut tenths = 0;
+        while speed(&w, 1) > 2.0 {
+            run(&mut w, &mut sab, 0.1);
+            tenths += 1;
+            assert!(tenths < 600, "{what}: {} m/s on an empty tank", speed(&w, 1));
+        }
+        assert!(!car(&w, 1).retired, "{what}: still rolling");
+        fuel(&mut w);
+        run(&mut w, &mut sab, 15.0);
+        let c = car(&w, 1);
+        assert!(!c.retired && c.marshal_recoveries == 0 && c.vehicle.speed_ms() > 20.0, "{what}: {} m/s", c.vehicle.speed_ms());
+    }
 }
 
 #[test]

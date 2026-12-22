@@ -38,7 +38,7 @@ use super::body_ground::WHEEL_LEAN_UP;
 use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
 use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign, stored_slip};
 use crate::v4::suspension_v4::{
-    BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, WishboneAxleV4, corner_damper, damper_knee_scale,
+    AxleV4, BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, corner_damper, damper_knee_scale,
     heave_inertance_kg, step_hub_axle,
 };
 use crate::kernels::inerter::{Damper4Way, Packer};
@@ -246,6 +246,12 @@ impl VehiclePhysics {
     }
 }
 
+/// V4, an AI-lite car: how far the road under a hub has to leave the plane it was on to be an edge (m), and the change
+/// of slope that is one at speed. A kerb's face or a rumble strip's tooth rises 10 % and more; a road's crests, dips
+/// and mesh facets change by less than this from one probe to the next.
+const EDGE_MIN_M: f64 = 0.001;
+const EDGE_SLOPE: f64 = 0.04;
+
 impl VehiclePhysics {
     /// `substep`: one sub-step of `h` seconds. `query_ground`: probe the ground under each wheel (else ride the plane
     /// captured at the step's first sub-step); `probe_dt`: the time since the last probe; `first_of_step`: the outer
@@ -362,8 +368,8 @@ impl VehiclePhysics {
                 or_js(self.wheels[3].loaded_radius, rr),
             );
             // V4: the closed-form wishbones (the V3 table for an axle they cannot model)
-            let v4_axles = if v4_hubs { self.v4_susp.params.as_ref().map_or([None, None], |p| p.axles) } else { [None, None] };
-            if let Some(ax) = v4_axles[0].as_ref() {
+            let v4_axles = if v4_hubs { self.v4_susp.params.as_ref().map(|p| &p.axles) } else { None };
+            if let Some([ax, _]) = v4_axles {
                 let z = [self.wheels[0].compression, self.wheels[1].compression];
                 ax.solve_axle(z, -inp.steer * self.max_steer_rad, self.config.chassis.track_width_front, [l0, l1], &mut self.front_kin);
             } else {
@@ -388,7 +394,7 @@ impl VehiclePhysics {
                 && (l2 - key[2]).abs() <= REAR_KIN_CACHE_M
                 && (l3 - key[3]).abs() <= REAR_KIN_CACHE_M;
             if !cached {
-                if let Some(ax) = v4_axles[1].as_ref() {
+                if let Some([_, ax]) = v4_axles {
                     ax.solve_axle([z_l, z_r], 0.0, self.config.chassis.track_width_rear, [l2, l3], &mut self.rear_kin);
                 } else {
                     solve_axle_kinematics_3d(
@@ -1335,7 +1341,10 @@ impl VehiclePhysics {
             if a.heave_active && a.spec.heave.rate > 0.0 { HEAVE_INERTER_BASE_KG[ai] } else { 0.0 }
         };
         self.v4_susp.params = Some(V4SuspensionParams {
-            axles: [WishboneAxleV4::new(&self.front_susp_hardpoints, true), WishboneAxleV4::new(&self.rear_susp_hardpoints, false)],
+            axles: [
+                AxleV4::new(&self.front_susp_hardpoints, true, self.v4_ride_offset_m[0]),
+                AxleV4::new(&self.rear_susp_hardpoints, false, self.v4_ride_offset_m[1]),
+            ],
             heave_inerter_base_kg: [base(0), base(1)],
         });
     }
@@ -1460,10 +1469,18 @@ impl VehiclePhysics {
     }
 
     /// V4: the ground under wheel `i` from the 3 × 5 enveloping patch: its plane, its surface and the road's unevenness
-    /// across the tread. An AI-lite car probes at the hub alone, as under V3: it rides the captured plane between its
-    /// probes, and a patch straddling a kerb's edge tilts that plane far past the kerb's top. On its side or nose-down
-    /// any car probes at the hub alone. False when nothing is under it.
+    /// across the tread. An AI-lite car probes at the hub alone until the road leaves the slope it was on by more than
+    /// a smooth road does ([`EDGE_MIN_M`], [`EDGE_SLOPE`]): from that edge on it reads the patch until the patch is
+    /// clear of it. On its side or nose-down any car probes at the hub alone. False when nothing is under it.
     fn v4_envelope(&mut self, i: usize, ground: &dyn GroundQuery) -> bool {
+        let p = self.wheels[i].hardpoint_world;
+        let probe_y = p.y + GROUND_PROBE_UP_M;
+        self.v4.strip_dz[i] = [0.0; 3];
+        self.v4.kerb_fraction[i] = 0.0;
+        // (before the heading: its sine and cosine cost more than the probe)
+        if self.ai_lite_physics && !self.ai_edge_near(i, ground, probe_y) {
+            return self.wheels[i].grounded;
+        }
         let (ex, ez) = (self.ex, self.ez);
         let w = &self.wheels[i];
         let tyre = self.tyre(if w.is_front { 0 } else { 1 });
@@ -1474,11 +1491,7 @@ impl VehiclePhysics {
         let fx = ez.x * c + ex.x * s;
         let fz = ez.z * c + ex.z * s;
         let fl = det64::sqrt(fx * fx + fz * fz);
-        let p = w.hardpoint_world;
-        let probe_y = p.y + GROUND_PROBE_UP_M;
-        self.v4.strip_dz[i] = [0.0; 3];
-        self.v4.kerb_fraction[i] = 0.0;
-        if self.ai_lite_physics || fl < 1e-3 {
+        if fl < 1e-3 {
             return ground.query(p.x, p.z, probe_y, &mut self.wheels[i].ground);
         }
         let mut env = EnvelopedContact {
@@ -1496,5 +1509,28 @@ impl VehiclePhysics {
         self.v4.strip_dz[i] = env.strip_dz;
         self.v4.kerb_fraction[i] = env.kerb_fraction;
         true
+    }
+
+    /// V4, an AI-lite car: probes the ground under wheel `i`'s hub (into `wheels[i].ground` and `grounded`), and
+    /// whether an edge is under its tyre: the road left the plane the last probe found, or did so less than a patch's
+    /// length ago.
+    fn ai_edge_near(&mut self, i: usize, ground: &dyn GroundQuery, probe_y: f64) -> bool {
+        let w = &mut self.wheels[i];
+        let p = w.hardpoint_world;
+        let (dx, dz) = (p.x - w.ground_ref_x, p.z - w.ground_ref_z);
+        let expected = w.ground_ref_y - (w.ground.nx * dx + w.ground.nz * dz) / js::max(0.2, w.ground.ny);
+        let travel = det64::sqrt(dx * dx + dz * dz);
+        let was_down = w.grounded;
+        w.grounded = ground.query(p.x, p.z, probe_y, &mut w.ground);
+        if !w.grounded {
+            return false;
+        }
+        let left = &mut self.v4.edge_left_m[i];
+        *left = if was_down && (w.ground.height - expected).abs() > js::max(EDGE_MIN_M, EDGE_SLOPE * travel) {
+            2.0 * lc_track::enveloping::PATCH_HALF_LENGTH_MAX_M
+        } else {
+            js::max(0.0, *left - travel)
+        };
+        *left > 0.0
     }
 }
