@@ -713,6 +713,15 @@ const FILL_INTENSITY_KEYS: readonly Key[] = [[-18, 0.22], [-8, 0.20], [-3, 0.15]
 const FOG_COLOR_KEYS: readonly Key[] = [[-18, 0x0b1224], [-8, 0x1a2138], [-3, 0x5e5468], [4, 0xd49c7c], [14, FOG_COLOR], [35, 0xd8dade], [70, 0xc8d4e2]];
 const ENV_INTENSITY_KEYS: readonly Key[] = [[-18, 0.36], [-8, 0.36], [-3, 0.42], [4, 0.7], [14, 1], [70, 1.1]];
 const EXPOSURE_KEYS: readonly Key[] = [[-18, 1.85], [-8, 1.72], [-3, 1.55], [4, 1.32], [14, EXPOSURE], [35, 1.08], [70, 1.05]];
+/**
+ * The light the ground, the stands and the air send back by day, on top of the sky's own (WebGL; Ultra has its own light
+ * and keeps the curves above). The hemisphere light is there already, so a paler fill costs nothing, and without it a
+ * shadow took under a tenth of the sunlit road's light, where a camera sees about a fifth: the sides of the cars, the
+ * trees and the stands went to black
+ */
+const BOUNCE_KEYS: readonly Key[] = [[-4, 0], [2, 0.35], [8, 0.8], [14, 0.9], [35, 0.65], [70, 0.6]];
+const BOUNCE_SKY = 0xc3cde0;
+const BOUNCE_GROUND = 0x9a8468;
 const SKY_FILL_KEYS: readonly Key[] = SKY_FILL.colorKeys.map(([e, c]) => [e, c] as Key);
 /** `c` scaled to `ref`'s luminance (linear), keeping its hue */
 function matchLuminance(c: THREE.Color, ref: THREE.Color): THREE.Color {
@@ -1285,6 +1294,16 @@ export function createGoldenHourEnvironment(
         fillLight.color.lerp(skyTint, share);
         matchLuminance(skyTint.setHex(SKY_FILL.groundColor), fillLight.groundColor);
         fillLight.groundColor.lerp(skyTint, SKY_FILL.groundShare * share * (1 - rain));
+      }
+    }
+
+    if (webglLight) {
+      const bounce = curve(BOUNCE_KEYS, e) * (1 - nightShare) * (1 - 0.3 * rain);
+      if (bounce > 0) {
+        const total = fillLight.intensity + bounce;
+        fillLight.color.lerp(tint.setHex(BOUNCE_SKY), bounce / total);
+        fillLight.groundColor.lerp(tint.setHex(BOUNCE_GROUND), bounce / total);
+        fillLight.intensity = total;
       }
     }
 
