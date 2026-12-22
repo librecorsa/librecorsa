@@ -309,6 +309,7 @@ import {
   DisplayRate,
   FrameWorkWindow,
   frameBudgetMs,
+  pacedBudgetMs,
   hasHeadroom,
   isResolutionRung,
   stepBound,
@@ -12129,7 +12130,7 @@ export class DriveSession {
             const gpuMs = gpuLayer.recentGpuMs(nowMs);
             headroomNow = hasHeadroom(gpuMs, gpuMs === null ? frameWork.median(nowMs) : null, budgetMs);
           }
-          const event = governor.frame(nowMs, drawIntervalMs, budgetMs, cpuPressure(), headroomNow);
+          const event = governor.frame(nowMs, drawIntervalMs, pacedBudgetMs(pacer.cap, displayRate.intervalMs), cpuPressure(), headroomNow);
           if (event) onQualityEvent(event, nowMs);
           // Ultra's transparency rung built beside the frames (never holding the picture), a few seconds into the drive
           // (the keys settled) with nothing else compiling, in idle time (the start's grace is 20 s)

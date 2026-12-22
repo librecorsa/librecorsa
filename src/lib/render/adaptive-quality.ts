@@ -1131,6 +1131,19 @@ export function frameBudgetMs(capFps: number, displayIntervalMs: number): number
   return Math.max(1000 / 60, capMs, displayIntervalMs);
 }
 
+/**
+ * The budget drawn frames are judged slow against under a frame-rate limit. A limit's frames land on the screen's
+ * refreshes, so one the screen's rate can't be divided by comes at two intervals (45 on 60 Hz: 16.7 and 33.3 ms), and
+ * the longer is the 90th percentile of a computer that keeps up. A tenth of the frames or less at the longer interval
+ * doesn't move that percentile.
+ */
+export function pacedBudgetMs(capFps: number, displayIntervalMs: number): number {
+  const budgetMs = frameBudgetMs(capFps, displayIntervalMs);
+  if (!(capFps > 0) || !(displayIntervalMs > 0)) return budgetMs;
+  const refreshes = Math.max(1, Math.ceil(1000 / capFps / displayIntervalMs - 0.1));
+  return Math.max(budgetMs, refreshes * displayIntervalMs);
+}
+
 /** The value at fraction `q` of the sorted samples (nearest rank) */
 export function percentile(sorted: readonly number[], q: number): number {
   if (sorted.length === 0) return 0;
