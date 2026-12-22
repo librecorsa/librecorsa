@@ -8,7 +8,7 @@
 //! The cars are the fleet the generator exported (`$LC_SIM_ORACLE_DIR/fleet`, else `target/lc-sim-oracle/fleet`, as
 //! `lc-sim`'s `v4_multiclass_calibration` reads them), registered on the world through `register_car_config_json`.
 //! Without the export the suite skips, unless `LC_SIM_REQUIRE_FLEET` is set, which fails it instead; with it set all
-//! 30 cars must be there. Release runs every scenario for its full length; debug (`cargo test` without `--release`)
+//! 36 cars must be there. Release runs every scenario for its full length; debug (`cargo test` without `--release`)
 //! runs them shorter and the power-on search on a coarser grid ([`Budget`]).
 
 use std::path::PathBuf;
@@ -94,7 +94,7 @@ fn fleet() -> Option<Vec<(String, String)>> {
         .collect();
     cars.sort();
     if std::env::var_os("LC_SIM_REQUIRE_FLEET").is_some() {
-        assert_eq!(cars.len(), 30, "the fleet is 30 cars");
+        assert_eq!(cars.len(), 36, "the fleet is 36 cars");
     }
     Some(cars)
 }
