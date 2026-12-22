@@ -38,10 +38,10 @@ def roof(p, L):
     K.reveal(p, BASE, np.concatenate([h, h[:1]]), SKIN - 0.001, SKIN + 0.005, K.CARBON)
     for s in (1, -1):
         f = np.array([s, 1.0, 1.0])
-        for run in (L["screen_side"], L["dlo_top"], L["rear_side"], L["pillar_foot"]):
-            q = polyline_resample(run, spacing=0.020)
+        for name, step, high in (("screen_side", 0.020, 0.003), ("dlo_top", 0.020, 0.003), ("rear_side", 0.020, 0.003), ("pillar_foot", 0.006, 0.007)):
+            q = polyline_resample(L[name], spacing=step)
             n = BASE.normal(q)
-            A, B = (q - n * 0.003) * f, (q - n * (SKIN + 0.001)) * f
+            A, B = (q - n * high) * f, (q - n * (SKIN + 0.001)) * f
             K.bridge(p, A, B, K.CARBON)
     for run in (L["screen_top"], L["rear_top"]):
         q = np.concatenate([run[::-1] * [-1, 1, 1], run[1:]])
@@ -93,9 +93,16 @@ def sides(p, L):
     # what hangs from the glass at the foot of the windscreen and its pillar, down behind the dash
     beside = chain_open(L["pillar_foot"], split_at(L["dlo_foot"], -0.24)[0][1:])
     for run, material in ((L["screen_foot"], K.BLACK), (beside, K.CARBON)):
-        run = polyline_resample(run, spacing=0.012)
+        run = polyline_resample(run, spacing=0.012 if material == K.BLACK else 0.008)
         n = BASE.normal(run)
-        run = run + unit(np.array([0, 0.2, 0]) - run * [1, 1, 0]) * 0.005
+        inward = unit(np.array([0, 0.2, 0]) - run * [1, 1, 0])
+        if material == K.CARBON:                    # round the pillar's foot, square to the gap there, so that it stays behind the roof's edge
+            up = unit(np.cross(n, np.gradient(run, axis=0)))
+            up = up * np.where(up @ [0, 0.5, 1.0] < 0, -1.0, 1.0)[:, None]
+            far = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(run, axis=0), axis=1))]
+            end = np.linalg.norm(np.diff(L["pillar_foot"], axis=0), axis=1).sum()
+            inward = unit(inward + (up - inward) * np.interp(far, [0.004, 0.018, end - 0.018, end - 0.004], [0.0, 1.0, 1.0, 0.0])[:, None])
+        run = run + inward * 0.005
         deep = np.interp(run[:, 0], [0.715, 0.735], [0.060, DOOR_SKIN])[:, None]         # (deep by the cage's leg, then into the door's own lining)
         K.bridge(q, run - n * 0.0012, run - n * (deep if material == K.CARBON else 0.095), material)
     foot = polyline_resample(L["rear_foot"], spacing=0.02)
