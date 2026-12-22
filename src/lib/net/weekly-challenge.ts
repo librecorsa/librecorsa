@@ -10,6 +10,7 @@
 import { text as t } from "@/lib/text";
 import type { AssistPreset, TireCompound, VehicleModelId } from "@/types/f1";
 import { lapPhysicsVersion, type LapConditions } from "@/lib/sim/lap-types";
+import { v4LapS } from "@/lib/sim/v4-lap-times";
 import type { SimRealism } from "@/lib/sim/sim-realism";
 import type { TimeOfDayId } from "@/lib/sim/weather";
 
@@ -196,7 +197,8 @@ const raceLaps = (lapS: number, pace: number): number => Math.max(3, Math.round(
 export function challengeRaceLapS(trackId: string, vehicle: VehicleModelId): number | null {
   const lap = (LAP_S as Record<string, number>)[trackId];
   const pace = (PACE as Partial<Record<VehicleModelId, number>>)[vehicle];
-  return lap === undefined || pace === undefined ? null : lap * pace;
+  // V4's own lap where it was measured and differs
+  return v4LapS(trackId, vehicle) ?? (lap === undefined || pace === undefined ? null : lap * pace);
 }
 
 /** Every fourth week is for no assists; the others have some assists so anyone can set a time (`realism`: see `challengeMiss`) */
@@ -286,7 +288,7 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
 export const CHALLENGE_ROTATION: readonly ChallengeRules[] = WEEKS.map(([trackId, vehicle, car], week) => {
   const body = car === undefined ? {} : { car };
   const [raceTrack, raceCar, raceBody]: readonly [Circuit, Car, { car?: string }] = trackId === "dunsfold" ? [HOME, "lc26", {}] : [trackId, vehicle, body];
-  return { trackId, vehicle, ...body, ...weekRules(week), race: { trackId: raceTrack, vehicle: raceCar, ...raceBody, laps: raceLaps(LAP_S[raceTrack], PACE[raceCar]) } };
+  return { trackId, vehicle, ...body, ...weekRules(week), race: { trackId: raceTrack, vehicle: raceCar, ...raceBody, laps: raceLaps(challengeRaceLapS(raceTrack, raceCar)!, 1) } };
 });
 
 const DAY_MS = 86_400_000;

@@ -370,6 +370,7 @@ import { steeringAssistSettings } from "@/lib/sim/steering-assist";
 import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJson, v4BrakeFrontShare, v4SetupMode, type V4SetupMode } from "@/lib/v4-aids-serializer";
 import { v4BodyLength, v4RigConfig } from "@/lib/sim/v4-wheelbase";
 import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
+import { v4LapS } from "@/lib/sim/v4-lap-times";
 import { V4StartWait, type PhysicsLostKind } from "@/lib/sim/v4-start-wait";
 import { testHooksOn } from "@/lib/sim/test-hooks";
 import { PILOT_STUCK_S, PilotRescue } from "@/lib/sim/pilot-rescue";
@@ -1996,7 +1997,8 @@ export class DriveSession {
       // The plan check on the line this car drives here (the road cars' own, where it passed theirs)
       const check = planCheckFor(vehicleNow, physics.racingLineId ?? "f1");
       let ref: NonNullable<typeof quali>["ref"];
-      const v4RefS = field.refLapS;
+      // (the field's own V4 lap, else the measured one, else the plan's)
+      const v4RefS = field.refLapS ?? v4LapS(track.id, vehicleNow);
       if (v4RefS && v4RefS > 0) {
         // A V4 field's own lap of the car (V4's AI driver alone at full pace): the grid from V4's pace
         ref = { lapMs: Math.round(v4RefS * 1000), base: AUTOPILOT_REF_BASE, car: null, lap0: 0, simS: 0 };
