@@ -60,7 +60,7 @@ import { RaceControlConsole } from "./RaceControlConsole";
 import { EntryDialog, type EntryResult } from "./EntryDialog";
 import type { Entry } from "@/lib/net/entry-list";
 import { CUSTOM_ROOM_CODE_RE, normalizeRoomCode, ROOM_PASSWORD_MAX } from "@/lib/net/room-key";
-import { MAX_ROOM_AI, roomAiCapFor } from "@/lib/net/wire";
+import { MAX_ROOM_AI, ROOM_AI_ENABLED, roomAiCapFor } from "@/lib/net/wire";
 import { RACE_MINUTE_OPTIONS } from "@/lib/sim/race-length";
 import { aiSkillLabel } from "@/lib/sim/ai-tuning";
 import type { KeptReplayInfo } from "@/lib/drive-session";
@@ -406,8 +406,8 @@ function LobbySettingsCards({
   const aiDrivers = settings.aiDrivers ?? 0;
   const aiSkill = Math.round(roomAiSkillOf(settings));
   // This device's cap for the AI cars it would run as host (the same phone-class check the host's lobby holds to)
-  const [aiCap, setAiCap] = useState<number>(MAX_ROOM_AI);
-  useEffect(() => setAiCap(roomAiCapFor(mobileClassGpu())), []);
+  const [aiCap, setAiCap] = useState<number>(ROOM_AI_ENABLED ? MAX_ROOM_AI : 0);
+  useEffect(() => setAiCap(ROOM_AI_ENABLED ? roomAiCapFor(mobileClassGpu()) : 0), []);
 
   const cars = settings.vehicle ? (vehicleLabel?.(settings.vehicle) ?? settings.vehicle) : classRuleLabel(settings.carClass);
   const carsHint = settings.vehicle
@@ -552,7 +552,7 @@ function LobbySettingsCards({
           hint: gridOrderHint(settings.gridOrder),
         },
     // AI drivers: a private room's, run on the host's device (fewer on a phone or tablet)
-    isPrivate
+    isPrivate && aiCap > 0
       ? {
           id: "aiDrivers",
           label: tx("aiDrivers"),
@@ -571,7 +571,7 @@ function LobbySettingsCards({
           hint: aiCap < MAX_ROOM_AI ? tx("aiDriversHintPhoneMax", { max: aiCap }) : tx("aiDriversHintMax", { max: aiCap }),
         }
       : null,
-    isPrivate && aiDrivers > 0
+    isPrivate && aiCap > 0 && aiDrivers > 0
       ? {
           id: "aiSkill",
           label: tr("menu.raceRules.aiLevel"),
