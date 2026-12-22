@@ -105,7 +105,7 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 
 - Open **Lap times** from the main menu or pause menu (the same boards appear on the home page).
 - Each circuit and car pair has its own board. Every driver appears once with their fastest lap and metadata tags: realism (every lap since 22 December 2026 is **Full**; the V1 to V3 boards also hold **Standard** and **Casual**), assists (**Pro**, **Semi**, or **Assisted**), **Wet** (if any part of the lap was wet), and an input-device icon.
-- Switch between **My car** and **All cars** (every driver's fastest lap in any car), and use **Filters** for **No assists** or **Wet laps** (and **Full realism** on the older boards). Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
+- In the game the board shows the car you are driving; a record in another car opens that car's board, with a switch back to yours. On the home page, pick the car. Use **Filters** for **No assists** or **Wet laps** (and **Full realism** on the older boards). Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
 - Click **Race ghost** on any row for your loaded circuit to drive against that ghost, or **Apply setup** (on rows for your current car) to load the exact setup used.
 
 ### Uploading laps
@@ -201,7 +201,7 @@ The page covers:
 - **Daily activity:** 30-day daily trends (hours, sessions, laps, countries) and average hours by day of the week.
 - **Circuits & cars:** Top active circuits and cars (requiring at least **10 sessions** in the 30-day window), driving-mode shares (`practice`, `time_trial`, `ai_race`, `open_race`, `room_race`), and top 15 countries (`≥ 10` sessions).
 - **How people play:** Independent 30-day hour shares by input device (`keyboard`, `controller`, `wheel`, `touch`), device class (`desktop`, `tablet`, `phone`), assists (`pro`, `semi_pro`, `assisted`), and weather (`dry`, `wet`).
-- **Boards & races:** Standing lap counts, 30-day board realism/tyre splits, recent weekly challenge participation, and scheduled open-race volume, grid size, and finish rate.
+- **Boards & races:** Standing lap counts, 30-day board tyre splits, recent weekly challenge participation, and scheduled open-race volume, grid size, and finish rate.
 
 ### Public JSON endpoints
 
