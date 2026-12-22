@@ -354,7 +354,7 @@
 //! | copa-montana | 1.18, 124, −0.53 | 0 |
 //! | f1-2007 | 0.30, 47, −0.36 | 0.50, −114, 0.25 |
 //! | ferrari-488-gte, porsche-911-rsr | 0 | −0.10, 262, 0.02 |
-//! | liana | 0.06, 135, −0.03 | −0.15, −59, −0.15 |
+//! | liana | 0.06, 135, −0.03 | Suzuki's, 0.125 (below) |
 //! | ligier-jsp4 | 0.10, 99, −0.06 | 0.50, −86, 0.33 |
 //! | mtr-496r | 0 | 0.70, −163, 0.25 |
 //! | mx5-gt4 | −0.20, 125, 0.10 | −0.30, 158, 0.11 |
@@ -370,6 +370,14 @@
 //! reference set has 0.15 mm at both ends (−0.08 / 0.08), but its geometry and cambers are its own and its
 //! calibration on real laps was made without toe, so it keeps none, as do the cars whose data gives none (lc-gt3, lc25,
 //! lc26, f12026-car).
+//!
+//! The Liana's rear toe is Suzuki's own, for its data's lies outside Suzuki's tolerance: −0.15 mm on a rod 59 mm behind
+//! the axis turns both rear wheels out, −0.15° each, 3.1 mm over the two. Suzuki sets them in by 2.6 ± 2 mm in all, on a
+//! toe gauge at the tyre: 1.3 mm a wheel over the 185/65 R14's 596 mm, 0.125° (service bulletin TS 01 02033, the wheel
+//! alignment table of the 2003 manual of the Aerio, as the Liana was sold in America; bulletin TS 05 11225 takes back the
+//! 6.2 mm later manuals print, which wore the rear tyres, for the same 2.6). The rest of the data lies inside that table
+//! and stays: front toe 0 ± 2 mm (−0.6), camber +0°10′ ± 1° (−0.5°) and +0°36′ ± 1° (+1.3°). That is the first cars'
+//! table, this one's (2002); from 2004 the rear camber is −1°15′ ± 1°.
 //!
 //! **Not at parity, held**: the Pagani Zonda C12R (zonda-c12r), 1.2-1.8 % slower than the TS model driven and 1.4 % on
 //! the limit lap, because V4's auto shift goes from 3rd to 5th back to back near 172 km/h where the TS model holds 4th
@@ -1312,7 +1320,8 @@ pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
     }
 }
 
-/// Car `car_id`'s static toe at its front and rear wheels (°, + in), from its own data (the module's **Static toe**);
+/// Car `car_id`'s static toe at its front and rear wheels (°, + in), from its own data, the Liana's rear from its
+/// maker's setting (the module's **Static toe**);
 /// `None` for a car with none.
 #[must_use]
 pub fn static_toe_deg(car_id: &str) -> Option<[f64; 2]> {
@@ -1326,7 +1335,8 @@ pub fn static_toe_deg(car_id: &str) -> Option<[f64; 2]> {
         "copa-montana" => [-0.53, 0.0],
         "f1-2007" => [-0.36, 0.25],
         "ferrari-488-gte" | "porsche-911-rsr" => [0.0, 0.02],
-        "liana" => [-0.03, -0.15],
+        // The rear's is Suzuki's, in 2.6 mm over both wheels
+        "liana" => [-0.03, 0.125],
         "ligier-jsp4" => [-0.06, 0.33],
         "mtr-496r" => [0.0, 0.25],
         "mx5-gt4" => [0.10, 0.11],

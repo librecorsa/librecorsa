@@ -824,6 +824,20 @@ fn every_car_stands_on_its_own_static_toe_on_v4_only() {
     assert!(near(toe_of(v4(), "copa-montana", r#", "garage": {"static_toe_deg": [0, 0]}"#, [0.0; 2]).0, [-0.53, 0.0]));
 }
 
+#[test]
+fn the_lianas_rear_wheels_toe_in_as_suzuki_sets_them() {
+    // Suzuki's own setting, both wheels' toe on a gauge at the 185/65 R14 tyre's 596 mm: in 2.6 ± 2 mm at the rear, 0 ± 2 mm
+    // at the front
+    let gauge_mm = |deg: f64| 2.0 * 596.1 * lc_math::det64::sin(deg.to_radians());
+    let own = static_toe_deg("liana").expect("the Liana's toe");
+    assert!((gauge_mm(own[1]) - 2.6).abs() < 0.05, "the rear's total toe is {} mm", gauge_mm(own[1]));
+    assert!(gauge_mm(own[0]).abs() < 2.0, "the front's total toe is {} mm", gauge_mm(own[0]));
+    // The car stands on it on V4; on V3 it is bit for bit a car not listed
+    let on_v4 = toe_of(SimWorld::on_flat_ground(), "liana", "", [0.0; 2]).0;
+    assert!(on_v4.iter().zip(own).all(|(a, b)| (a - b).abs() < 1e-12), "{on_v4:?}");
+    assert_eq!(toe_of(SimWorld::on_flat_ground_v3(), "liana", "", [0.0; 2]), toe_of(SimWorld::on_flat_ground_v3(), "unlisted", "", [0.0; 2]));
+}
+
 /// The GT-R GT1's config from the fleet the generator exported (`$LC_SIM_ORACLE_DIR/fleet`, else
 /// `target/lc-sim-oracle/fleet`); `None` (skip) without the export, unless `LC_SIM_REQUIRE_FLEET` is set.
 fn gtr_config() -> Option<String> {
