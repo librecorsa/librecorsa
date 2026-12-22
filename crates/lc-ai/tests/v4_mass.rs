@@ -76,7 +76,7 @@ fn every_car_says_what_its_figures_are_of() {
         "nissan-r33-jgtc", "mx5-gt4", "copa-montana", "ligier-jsp4", "zonda-c12r", "f1-2007", "cat04",
     ] {
         assert!(whole(id), "{id}");
-        assert_eq!(mass_figures(id).inertia, InertiaFigure::Body, "{id}");
+        assert_eq!(mass_figures(id).inertia, if id == "vw-scirocco-gtx" { InertiaFigure::WholeCar } else { InertiaFigure::Body }, "{id}");
     }
     assert_eq!(mass_figures("lc-lmdh").inertia, InertiaFigure::WholeCar);
     assert_eq!(mass_figures("ka100").inertia, InertiaFigure::BodyWithHubYaw);
@@ -100,4 +100,44 @@ fn the_corners_and_the_tank_are_a_real_cars_on_v4_only() {
             assert_eq!(ch.fuel_tank.as_ref().unwrap().z, if model == PhysicsModel::V4 { tank.unwrap_or(0.0) } else { 0.0 }, "{id} on {model:?}");
         }
     }
+}
+
+/// A solid body turns no harder about one axis than about the other two together: Σ m (x² + z²) is at most
+/// Σ m (y² + z²) + Σ m (x² + y²). Three cars' data has 1.8 to 2.7 times that in yaw. No body is all on its own axis
+/// either: over 0.2 m of radius in roll, a third of a car's width.
+#[test]
+fn every_cars_body_is_a_solid_one() {
+    let dir = std::env::var_os("LC_SIM_ORACLE_DIR")
+        .map_or_else(|| std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/lc-sim-oracle")), std::path::PathBuf::from)
+        .join("fleet");
+    let Ok(cars) = std::fs::read_dir(&dir) else {
+        assert!(std::env::var_os("LC_SIM_REQUIRE_FLEET").is_none(), "{} is missing", dir.display());
+        println!("SKIP  fleet: not exported here");
+        return;
+    };
+    let mut wrong = Vec::new();
+    for path in cars.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
+        let id = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let cfg = std::fs::read_to_string(&path).unwrap();
+        let mut w = SimWorld::on_flat_ground().with_physics_model(PhysicsModel::V4);
+        w.register_car_config_json(70, &format!(r#"{{"config":{cfg},"carId":"{id}"}}"#)).unwrap();
+        w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        let v = &w.cars()[0].vehicle;
+        // The body with its fuel: what turns with the car less the hubs'
+        let ch = &v.config.chassis;
+        let hubs = [2.0 * ch.unsprung_mass_front, 2.0 * ch.unsprung_mass_rear];
+        let mut sideways = 0.0;
+        for k in 0..2 {
+            let (x, z) = (v.wheels[2 * k].hardpoint.x, v.wheels[2 * k].hardpoint.z);
+            sideways += hubs[k] * (x * x + z * z);
+        }
+        let i = v.inertia_body;
+        let yaw = i.y - sideways;
+        let radius = (i.z / (v.total_mass_kg - hubs[0] - hubs[1])).sqrt();
+        println!("{id}: body pitch {:.0}, yaw {yaw:.0}, roll {:.0} kg m², whole yaw {:.0}, {radius:.2} m in roll", i.x, i.z, i.y);
+        if yaw > i.x + i.z || i.x > yaw + i.z || i.z > yaw + i.x || radius < 0.2 {
+            wrong.push(id);
+        }
+    }
+    assert!(wrong.is_empty(), "no solid body: {wrong:?}");
 }
