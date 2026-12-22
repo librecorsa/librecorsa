@@ -52,8 +52,6 @@ import {
   type ScreenSettings,
 } from "@/lib/display/screen-layout";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
-import { SIM_REALISM_LABELS, SIM_REALISM_LEVELS } from "@/lib/sim/sim-realism";
-import { realismInForce } from "@/lib/sim/v4-realism";
 import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
 import { ASSIST_SLIDERS, keyboardSelfSteerDefault, type AssistSliderSpec } from "@/lib/sim/steering-assist";
 import { racingLineHeld } from "@/lib/sim/room-racing-line";
@@ -365,17 +363,6 @@ export const brakeHelp = toggle({
   get label() { return rt("brakeAssist.label"); },
   hint: () => rt("brakeAssist.hint"),
   ...kb("brakeAssist"),
-});
-
-export const realism = choice("segmented", {
-  id: "realism",
-  get label() { return rt("realism.label"); },
-  hint: (env) => SIM_REALISM_LABELS[realismInForce(env.settings.realism, env.v4Physics === true)].detail,
-  options: () => SIM_REALISM_LEVELS.map((id) => ({ id, label: SIM_REALISM_LABELS[id].label })),
-  off: (env) => env.rulesFixed ?? (env.v4Physics ? rt("realism.v4Fixed") : null),
-  ...top("realism"),
-  // (shown at Full under V4, which runs nothing else; the saved choice is kept for the game's own physics)
-  read: (env) => realismInForce(env.settings.realism, env.v4Physics === true),
 });
 
 /** What each practice damage level does (an AI race sets its own in the race rules, an online race the room's) */

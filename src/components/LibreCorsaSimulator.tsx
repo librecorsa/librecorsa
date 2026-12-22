@@ -374,7 +374,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const nameplatesRef = useRef<OverheadNameplatesSink | null>(null);
   /** The drive on the mounted circuit: the scene, the car and the frame loop (created once the container exists) */
   const [session, setSession] = useState<DriveSession | null>(null);
-  /** V4 is the physics: the realism is held at Full (v4-realism.ts) */
+  /** V4 is the physics (v4-realism.ts): the realism is always full */
   const [v4Physics] = useState(() => typeof window !== "undefined" && v4PhysicsRequested(window.location.search));
   /** The physics can't drive this session (DriveSessionHost.onV4Unavailable): said over everything, with the way on */
   const [physicsLost, setPhysicsLost] = useState<{ kind: PhysicsLostKind; threaded: boolean } | null>(null);
@@ -1114,7 +1114,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
 
 
-  /** The realism the session runs on: the player's choice, Full under V4 */
+  /** The realism the session runs on: full, whatever an older save holds (v4-realism.ts) */
   const realismNow = realismInForce(settings.realism, v4Physics);
   /** The career: its save, its screen and the rounds driven for it (career/useCareerDrive.ts) */
   const career = useCareerDrive({
@@ -1454,10 +1454,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       mp.setLobbySettings({ weather: conditions.weather, timeOfDay: conditions.timeOfDay, timeScale: conditions.timeScale });
     }
   }, [trackTimeOfDay]);
-  /** Simulation realism: saved, and every car on track takes it on its next step */
-  const handleChangeRealism = useCallback((realism: SimRealism) => {
-    if (!trialLockRef.current && !rulesHeldRef.current) setSettings((prev) => ({ ...prev, realism }));
-  }, []);
   const ownConditions = useMemo(
     () => resolveTimeOfDay(settings.conditions, settings.timeOfDayChosen, trackTimeOfDay),
     [settings.conditions, settings.timeOfDayChosen, trackTimeOfDay]
@@ -1767,7 +1763,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         assists: session?.car.assistPreset ?? DEFAULT_ASSIST_PRESET,
         compound: session?.car.tireCompound ?? "soft",
         lineWaterMm: getTrackEnv().weather.lineWaterMm,
-        realism: settingsRef.current.realism,
+        realism: realismInForce(settingsRef.current.realism, v4Physics),
         vehicle: vehicleModelRef.current,
         trackId,
         ...(v4Board ? { sim: "v4" as const } : {}),
@@ -4075,14 +4071,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     conditionsPanel: {
       conditions: ownConditions,
       trackTimeOfDay,
-      realism: realismNow,
-      realismFixed: v4Physics ? tr("settings.rows.realism.v4Fixed") : undefined,
       onChangeConditions: handleChangeConditions,
-      onChangeRealism: handleChangeRealism,
       hostControlled: roomLobby !== null && !isMpHost,
       // A career round's weather, time of day and grip are the round's own (its seed), not changed mid-round
       roundControlled: career.racing,
-      // A time trial's dry track, grip and realism are its own, and a fixed-setup week's time of day
+      // A time trial's dry track and grip are its own, and a fixed-setup week's time of day
       trialControlled: rulesFixedHint ?? undefined,
       // A scheduled race's time of day is held too: midday for everyone (D5)
       trialTimeControlled: Boolean(trialLock?.timeOfDay) || rulesHeld,

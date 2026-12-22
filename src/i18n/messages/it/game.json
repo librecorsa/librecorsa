@@ -44,14 +44,6 @@
     "assistedHint": "Ferma in griglia fino allo spegnimento dei semafori",
     "manualHint": "Tieni la frizione e porta su i giri, rilascia allo spegnimento dei semafori (falsa partenza: +5 s / +10 s)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "Nessuna usura gomme, temperature gomme permissive, pioggia più lieve",
-    "standard": "Standard",
-    "standardDetail": "Usura gomme attiva, temperature gomme attenuate, effetti pioggia quasi completi",
-    "full": "Completo",
-    "fullDetail": "Modello completo di gomme e bagnato, gomme e freni freddi in uscita dal box"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Monoposto",

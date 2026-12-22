@@ -1,3 +1,5 @@
+import { CARS_ON_HOLD } from "./cars/cars-on-hold";
+
 /**
  * What a copy of the game can list. The repository carries no car and no circuit: every one, RISE Motordrome and the
  * LC26 and LC25 Prototypes among them, lives on librecorsa.org only, in the librecorsa-assets R2 bucket, which
@@ -43,23 +45,7 @@ const DEV_LISTED_IDS: ReadonlySet<string> = new Set(
   process.env.NODE_ENV === "development" ? ["rwanda_official_short", "rwanda_official", "lc26", "lc25"] : []
 );
 
-/**
- * Cars the game's physics has no measured calibration for yet: hidden everywhere, their link and a saved choice
- * included, rather than driven on guesses. Take a car's line out once it passes the car check
- * (scripts/car-check.sh). The races' pairs for some of them start on 11 January 2027
- * (RACE_PAIRS_FROM_2027_W02_MS in net/race-rotation.ts): one still here then has to come off that list
- */
-export const CARS_ON_HOLD: ReadonlySet<string> = new Set([
-  "ka100",
-  "lamborghini-diablo-se30-jota",
-  "mx5-cup",
-  "mclaren-mp4-13",
-  "fr35-2014",
-  "euronascar",
-  "legends-car",
-]);
-
-/** Whether this copy lists a car */
+/** Whether this copy lists a car: never one still on hold (cars/cars-on-hold.ts) */
 export const carListed = (id: string): boolean => !CARS_ON_HOLD.has(id) && (REPO_CAR_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id));
 
 /** Whether this copy lists a circuit */

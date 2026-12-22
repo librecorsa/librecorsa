@@ -44,14 +44,6 @@
     "assistedHint": "Giữ xe trên hàng xuất phát cho đến khi tắt đèn xuất phát",
     "manualHint": "Giữ côn và vòng tua, nhả khi tắt đèn xuất phát (phạt +5 s / +10 s nếu xuất phát sớm)"
   },
-  "realism": {
-    "casual": "Dễ",
-    "casualDetail": "Không mòn lốp, nhiệt độ lốp dễ chịu, mưa nhẹ hơn",
-    "standard": "Tiêu chuẩn",
-    "standardDetail": "Bật độ mòn lốp, nhiệt độ lốp ít khắt khe hơn, gần đủ hiệu ứng mưa",
-    "full": "Tối đa",
-    "fullDetail": "Mô hình lốp và đường ướt đầy đủ, lốp và phanh nguội khi rời garage"
-  },
   "raceRules": {
     "auto": "Tự động",
     "openWheel": "Xe công thức",

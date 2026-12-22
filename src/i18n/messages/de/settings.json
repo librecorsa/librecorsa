@@ -218,9 +218,6 @@
       "label": "Bremshilfe",
       "hint": "Dosiert die Bremse beim Blockieren (Tastatur, ABS aus)"
     },
-    "realism": {
-      "label": "Simulationsrealismus"
-    },
     "launch": {
       "label": "Startmethode"
     },
