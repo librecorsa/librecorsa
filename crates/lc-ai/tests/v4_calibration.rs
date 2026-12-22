@@ -509,7 +509,7 @@ fn the_ts_parity_cars_get_no_factor_and_say_so() {
 #[test]
 fn every_car_runs_its_tyres_construction_on_v4() {
     use TyreConstruction::{BiasSlick, F1Slick, RadialSlick, Treaded};
-    let fleet: [(&str, TyreConstruction); 30] = [
+    let fleet: [(&str, TyreConstruction); 35] = [
         ("amg-gt3", RadialSlick), ("aston-vantage-gte", RadialSlick), ("audi-r8-hit", RadialSlick), ("bmw-m1-procar", BiasSlick),
         ("bmw-m6-gt3", RadialSlick), ("cat04", RadialSlick), ("chaparral-2d", BiasSlick), ("chaparral-2d-67", BiasSlick),
         ("copa-montana", RadialSlick), ("f1-2007", F1Slick), ("f12026-car", F1Slick), ("ferrari-488-gte", RadialSlick),
@@ -517,7 +517,8 @@ fn every_car_runs_its_tyres_construction_on_v4() {
         ("liana", Treaded), ("ligier-jsp4", RadialSlick), ("mtr-496r", RadialSlick), ("mx5-gt4", RadialSlick),
         ("nissan-gtr-gt1", RadialSlick), ("nissan-r32-jtcc", RadialSlick), ("nissan-r33-jgtc", RadialSlick), ("oreca-07", RadialSlick),
         ("porsche-911-rsr", RadialSlick), ("porsche-934-rsr", BiasSlick), ("vanwall-680", RadialSlick), ("vw-scirocco-gtx", Treaded),
-        ("zonda-c12r", RadialSlick),
+        ("zonda-c12r", RadialSlick), ("mx5-cup", RadialSlick), ("mclaren-mp4-13", F1Slick), ("fr35-2014", RadialSlick),
+        ("euronascar", RadialSlick), ("legends-car", Treaded),
     ];
     for (id, kind) in fleet {
         assert_eq!(tyre_construction(id), kind, "{id}");
@@ -582,6 +583,77 @@ fn the_ligier_brakes_sized_to_its_tyre_limit_on_v4_only() {
     let (c, _) = spawned_config(SimWorld::on_flat_ground(), "ligier-jsp4");
     assert_eq!(c.brakes.max_torque_nm, 4726.0);
     assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), "ligier-jsp4"), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"));
+}
+
+/// A car's own config from the exported fleet, as [`gtr_config`].
+fn fleet_config(id: &str) -> Option<String> {
+    let dir = std::env::var_os("LC_SIM_ORACLE_DIR").map_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/lc-sim-oracle"), Into::into);
+    let file = dir.join("fleet").join(format!("{id}.json"));
+    let json = std::fs::read_to_string(&file).ok();
+    assert!(json.is_some() || std::env::var_os("LC_SIM_REQUIRE_FLEET").is_none(), "LC_SIM_REQUIRE_FLEET set but {} is missing", file.display());
+    json
+}
+
+/// When each axle first locks (slip past −0.3; s) as the pedal goes down over a second from `kmh` with no aid, on `config`.
+fn locks_at(id: &str, config: &str, kmh: f64) -> [Option<f64>; 2] {
+    let mut w = SimWorld::on_flat_ground();
+    w.register_car_config_json(70, &format!(r#"{{"config": {config}, "carId": "{id}"}}"#)).unwrap();
+    w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, kmh / 3.6).unwrap();
+    let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
+    for _ in 0..150 {
+        w.step_500hz(&inputs);
+    }
+    let mut at = [None; 2];
+    for k in 0..1500 {
+        inputs[0].brake = (f64::from(k) / 500.0).min(1.0);
+        w.step_500hz(&inputs);
+        let v = &w.cars()[0].vehicle;
+        for (axle, first) in at.iter_mut().enumerate() {
+            if first.is_none() && v.wheels[2 * axle].slip_ratio.min(v.wheels[2 * axle + 1].slip_ratio) < -0.3 {
+                *first = Some(f64::from(k) / 500.0);
+            }
+        }
+        if at.iter().all(Option::is_some) || v.velocity.dot(v.ez) < 8.0 {
+            break;
+        }
+    }
+    at
+}
+
+#[test]
+fn the_december_cars_brake_to_their_tyre_limit_fronts_first_on_v4_only() {
+    for (id, nm, share, top) in [
+        ("mx5-cup", 2570.0, Some(0.73), 220),
+        ("mclaren-mp4-13", 4430.0, Some(0.565), 310),
+        ("fr35-2014", 4430.0, Some(0.57), 280),
+        ("euronascar", 3680.0, None, 240),
+        ("legends-car", 1205.0, Some(0.655), 190),
+    ] {
+        assert_eq!((brake_torque_nm(id), brake_front_share(id), ts_parity(id)), (Some(nm), share, false), "{id}");
+        assert_eq!(spawned_config(SimWorld::on_flat_ground_v3(), id), spawned_config(SimWorld::on_flat_ground_v3(), "unlisted"), "{id} on V3");
+        let Some(config) = fleet_config(id) else {
+            println!("SKIP  {id}'s own config: the fleet is not exported here");
+            continue;
+        };
+        for kmh in (100..=top).step_by(30).map(f64::from) {
+            let [front, rear] = locks_at(id, &config, kmh);
+            println!("{id} from {kmh} km/h: fronts {front:?} s, rears {rear:?} s");
+            let front = front.unwrap_or_else(|| panic!("{id} never locks its fronts from {kmh} km/h"));
+            assert!(rear.is_none_or(|r| r >= front), "{id} locks its rears first from {kmh} km/h: {front} and {rear:?} s");
+        }
+    }
+}
+
+#[test]
+fn the_december_cars_run_their_makers_power_on_v4_only() {
+    for (id, k, crank) in [("mx5-cup", None, true), ("mclaren-mp4-13", Some(1.046), false), ("fr35-2014", Some(0.976), false), ("euronascar", Some(1.064), false), ("legends-car", Some(0.937), false)] {
+        assert_eq!((power_scale(id), crank_torque_data(id)), (k, crank), "{id}");
+    }
+    let tyre = TyreSize { width: 0.33, radius: 0.35, rim_radius: 0.1905 };
+    assert_eq!((tyre_size("euronascar"), tyre_size("legends-car")), (Some([tyre; 2]), None));
+    assert_eq!((chassis_mass_kg("legends-car"), chassis_mass_kg("euronascar")), (Some(558.0), None));
+    assert_eq!((drag_scale("legends-car"), drag_scale("euronascar")), (Some(0.90), None));
+    assert_eq!(dirty_air("mclaren-mp4-13"), dirty_air("f1-2007"));
 }
 
 #[test]
@@ -770,10 +842,10 @@ fn the_zonda_carries_the_mclaren_f1_gtr_long_tails_downforce_and_drag_on_v4_only
 }
 
 /// The fleet that races on V4 (the kart does not).
-const V4_FLEET: [&str; 29] = [
+const V4_FLEET: [&str; 34] = [
     "amg-gt3", "aston-vantage-gte", "audi-r8-hit", "bmw-m1-procar", "bmw-m6-gt3", "cat04", "chaparral-2d", "chaparral-2d-67", "copa-montana", "f1-2007", "f12026-car", "ferrari-488-gte", "lc-gt3",
     "lc-lmdh", "lc25", "lc26", "liana", "ligier-jsp4", "mtr-496r", "mx5-gt4", "nissan-gtr-gt1", "nissan-r32-jtcc", "nissan-r33-jgtc", "oreca-07", "porsche-911-rsr", "porsche-934-rsr", "vanwall-680",
-    "vw-scirocco-gtx", "zonda-c12r",
+    "vw-scirocco-gtx", "zonda-c12r", "mx5-cup", "mclaren-mp4-13", "fr35-2014", "euronascar", "legends-car",
 ];
 
 #[test]
@@ -828,7 +900,7 @@ fn toe_of(mut w: SimWorld, id: &str, garage: &str, toe: [f64; 2]) -> ([f64; 2], 
 fn every_car_stands_on_its_own_static_toe_on_v4_only() {
     let near = |a: [f64; 2], b: [f64; 2]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-12);
     let toed = V4_FLEET.iter().filter(|id| static_toe_deg(id).is_some()).count();
-    assert_eq!(toed, 23);
+    assert_eq!(toed, 28);
     for id in ["amg-gt3", "bmw-m4-gt3", "lc-gt3", "lc25", "lc26", "f12026-car", "nissan-gtr-gt1", "ka100", "unlisted"] {
         assert_eq!(static_toe_deg(id), None, "{id}");
     }
@@ -927,18 +999,18 @@ fn the_cars_whose_data_gives_the_full_difference() {
     for id in [
         "aston-vantage-gte", "nissan-gtr-gt1", "audi-r8-hit", "bmw-m6-gt3", "mtr-496r", "nissan-r32-jtcc", "nissan-r33-jgtc", "bmw-m1-procar",
         "porsche-934-rsr", "vw-scirocco-gtx", "liana", "chaparral-2d", "chaparral-2d-67", "ferrari-488-gte", "oreca-07", "porsche-911-rsr",
-        "vanwall-680",
+        "vanwall-680", "legends-car",
     ] {
         assert_eq!(diff_share(id), Some([0.5, 1.0]), "{id}");
     }
-    for id in ["lc26", "lc25", "f12026-car", "f1-2007", "amg-gt3", "lc-gt3", "bmw-m4-gt3", "mx5-gt4", "cat04", "zonda-c12r", "ka100", "a-mod"] {
+    for id in ["lc26", "lc25", "f12026-car", "f1-2007", "amg-gt3", "lc-gt3", "bmw-m4-gt3", "mx5-gt4", "cat04", "zonda-c12r", "ka100", "mx5-cup", "mclaren-mp4-13", "fr35-2014", "euronascar", "a-mod"] {
         assert_eq!(diff_share(id), None, "{id}");
     }
 }
 
 #[test]
 fn the_cars_whose_rules_ban_inerters() {
-    for id in ["lc26", "f12026-car", "lc25", "lc-lmdh", "oreca-07", "vanwall-680"] {
+    for id in ["lc26", "f12026-car", "lc25", "lc-lmdh", "oreca-07", "vanwall-680", "fr35-2014"] {
         assert!(inerters_banned(id), "{id}");
     }
     for id in ["f1-2007", "audi-r8-hit", "mtr-496r", "amg-gt3", "a-mod"] {
