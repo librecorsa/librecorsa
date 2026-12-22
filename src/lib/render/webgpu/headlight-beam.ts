@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
-import { clamp, exp, float, Fn, max, pow, smoothstep, uniform } from "three/tsl";
-import type { HeadlightSpotParams } from "../car-headlights";
+import { clamp, exp, float, Fn, length, lightPosition, max, normalWorld, positionWorld, pow, renderGroup, smoothstep, sqrt, uniform } from "three/tsl";
+import { BEAM_IRRADIANCE_MAX, type HeadlightSpotParams } from "../car-headlights";
 import {
   CUTOFF_DEG,
   CUTOFF_SOFT_OVER,
@@ -53,19 +53,33 @@ function lowBeamNode(h: Node, v: Node): Node {
   return edge.mul(vert).mul(shape).add(stray.mul(float(1).sub(edge)));
 }
 
+/** How far a surface leans from level ground before the beam's limit holds it in full (its normal's height) */
+const LEVEL_NORMAL_Y = [0.6, 0.9] as const;
+
 /**
  * Shapes a headlight spot light as a low beam: its light times the profile at each lit point's angles off the beam's
  * axis, read from the spot's projected coordinate (its frustum spans the cone: tan of the half-angle across). The up
- * is the world's, as the projection's camera has it
+ * is the world's, as the projection's camera has it.
+ *
+ * What stands up in the beam (a board, a wall, the car ahead) takes no more of it than BEAM_IRRADIANCE_MAX, as on
+ * WebGL: it meets the beam square on, and at 40 m took forty times the road's light, a white block with a halo. The
+ * ground keeps all of it
  */
 export function shapeHeadlightSpot(light: THREE.SpotLight): void {
   const tanHalf = uniform(Math.tan(light.angle * light.shadow.focus));
+  const strength = uniform(0).setGroup(renderGroup).onRenderUpdate(() => light.intensity);
   // A TSL function (callable, and a node for the lights' cache key, as three's spot light node wants it)
   (light as THREE.SpotLight & { colorNode: unknown }).colorNode = Fn(([coord]: [THREE.Node<"vec3">]) => {
     const toDeg = tanHalf.mul(57.29578);
     const h = coord.x.mul(2).sub(1).mul(toDeg) as Node;
     const v = coord.y.mul(2).sub(1).mul(toDeg) as Node;
-    return lowBeamNode(h, v);
+    const beam = lowBeamNode(h, v).toVar();
+    const toLamp = lightPosition(light).sub(positionWorld);
+    const dist = max(length(toLamp), 0.1);
+    const facing = max(normalWorld.dot(toLamp).div(dist), 0);
+    const upright = float(1).sub(smoothstep(LEVEL_NORMAL_Y[0], LEVEL_NORMAL_Y[1], normalWorld.y));
+    const over = strength.mul(beam).mul(facing).mul(upright).div(pow(dist, light.decay)).div(BEAM_IRRADIANCE_MAX);
+    return beam.div(sqrt(over.mul(over).add(1)));
   });
 }
 
