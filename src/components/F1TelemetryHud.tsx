@@ -737,7 +737,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           trackName={trackInfo.name}
           vehicle={props.vehicleModel}
           driverName={props.displayPanel?.settings.profile.name ?? ""}
-          realism={props.conditionsPanel?.realism ?? props.displayPanel?.settings.realism ?? "full"}
+          // The realism in force (full under V4), never the setting alone: the board read is by it
+          realism={props.conditionsPanel?.realism ?? "full"}
           mode={hud?.boardWidget ?? "lapEnd"}
           onChangeMode={props.onChangeBoardWidget}
           keyName={boardKeyName && boardKeyName !== "—" ? boardKeyName : undefined}

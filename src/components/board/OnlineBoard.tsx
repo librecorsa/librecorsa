@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { VEHICLE_MODEL_IDS, type VehicleModelId } from "@/types/f1";
 import type { SimRealism } from "@/lib/sim/sim-realism";
-import { boardChoiceOf, boardChoices, revisionOnBoard, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { boardChoiceOf, boardChoices, revisionOnBoard, type LeaderboardEntry, CIRCUIT_REVISION_STEP, V4_FIRST_PHYSICS } from "@/lib/sim/lap-types";
 import {
   BOARD_FILTER_PREFS_KEY,
   BOARD_PAGE_SIZE,
@@ -197,8 +197,8 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
     setOtherCar(vehicle);
     setScope("other");
   };
-  // Open boards default to Full realism; Casual and Standard have their own separate leaderboards
-  const [realism, setRealism] = useState<SimRealism>("full");
+  // Boards from before Physics V4 split by realism: Full by default, Casual and Standard their own
+  const [realismPick, setRealism] = useState<SimRealism>("full");
   useEffect(() => {
     if (scopeOverride) {
       showCar(scopeOverride.vehicle);
@@ -264,6 +264,9 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   const older = !choice.current;
   /** The board's base revision (every car's board is read by it) */
   const version = choice.base;
+  // Under Physics V4 every lap is Full: there is one board, and no realism to pick
+  const splitByRealism = version % CIRCUIT_REVISION_STEP < V4_FIRST_PHYSICS;
+  const realism: SimRealism = splitByRealism ? realismPick : "full";
   const pickBoard = (id: string) => {
     setBoardPick({ id, on: boardOf });
     onBoardChoiceChange?.(id);
@@ -529,7 +532,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {event ? null : (
             <div className="flex flex-wrap items-center gap-2">
-              <Segmented
+              {splitByRealism ? <Segmented
                 aria-label={tx("realismBoard")}
                 size="sm"
                 value={realism}
@@ -539,7 +542,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
                   { id: "standard", label: tc("standard") },
                   { id: "casual", label: tc("casual") },
                 ]}
-              />
+              /> : null}
               <Button
                 size="sm"
                 variant="ghost"

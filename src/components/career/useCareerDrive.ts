@@ -63,6 +63,7 @@ import type { TimeOfDayId, WeatherPresetId } from "@/lib/sim/weather";
 import { accountActions } from "@/lib/account/account-store";
 import type { PlayerSettings } from "@/lib/settings/player-settings";
 import type { SimRealism } from "@/lib/sim/sim-realism";
+import { realismInForce, v4PhysicsRequested } from "@/lib/sim/v4-realism";
 import type { PitTelemetry, RaceStatus } from "@/types/f1";
 import type { CareerSummary } from "./career-screen-types";
 import { outcomeOf, recordCareerOutcome, retireCareerRound, retryCareerRound, retryOfferOf, type RetryBase, type RetryOffer } from "./career-record";
@@ -108,6 +109,9 @@ const retryBases = new Map<string, RetryBase>();
 const keepRetryBase = (runId: string, base: RetryBase | null) => void (base ? retryBases.set(runId, base) : retryBases.delete(runId));
 let queuedUnfinished: { runId: string; plan: CareerRacePlan } | null = null;
 
+/** The realism a round is driven at: the settings' own, or Full under V4 whatever they say (the score's multiplier) */
+const realismOf = (s: PlayerSettings): SimRealism => realismInForce(s.realism, v4PhysicsRequested());
+
 export interface CareerDriveDeps {
   session: DriveSession | null;
   trackId: string;
@@ -118,7 +122,7 @@ export interface CareerDriveDeps {
   /** The session's race is the career round's AI race (not online, not practice) */
   raceIsAi: boolean;
   settingsRef: React.RefObject<PlayerSettings>;
-  /** The realism level in force (the settings' own): each change is noted on the round under way, a pause's too */
+  /** The realism level in force: each change is noted on the round under way, a pause's too */
   realism: SimRealism;
   carIdRef: React.RefObject<CarId>;
   changeCar: (car: CarId, opts?: { remember?: boolean }) => void;
@@ -210,7 +214,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
       const session = d.session;
       const field = session?.race.kind === "ai" ? session.race.field : null;
       const tally = drive.tally.result(race, session?.raceLapMarks() ?? { strikes: [], offs: [] }, field?.qualifying?.refBase);
-      const done = recordCareerOutcome(run, drive.plan, outcomeOf(drive.plan, race, tally, d.settingsRef.current.realism), tally.pace, content);
+      const done = recordCareerOutcome(run, drive.plan, outcomeOf(drive.plan, race, tally, realismOf(d.settingsRef.current)), tally.pace, content);
       drive.recorded = true;
       setRoundRecorded(true);
       if (!done) return;
@@ -268,7 +272,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
       session.preRaceShow.arm(plan && conditions ? showContextOf(run, plan, profile, conditions) : (test?.show ?? null), SHOW_CUE_MARKERS);
       careerDrive = { runId, mode, plan, ownCar, tally: new RoundTally(), recorded: false, test };
       // The round's realism from the start of its qualifying (the grid is won there)
-      if (plan) careerDrive.tally.noteRealism(d.settingsRef.current.realism);
+      if (plan) careerDrive.tally.noteRealism(realismOf(d.settingsRef.current));
       setDriveRefused(null);
       setDriving(true);
       setRoundRecorded(false);
@@ -449,7 +453,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
       const status = session.race.kind === "ai" ? session.getTelemetry().race : undefined;
       const fresh = status && status !== last ? status : undefined;
       if (fresh) last = fresh;
-      cur.tally.update(fresh, d.settingsRef.current.realism, cur.plan?.laps ?? 0);
+      cur.tally.update(fresh, realismOf(d.settingsRef.current), cur.plan?.laps ?? 0);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d.session]);
@@ -469,7 +473,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
     const cur = careerDrive;
     if (!cur || cur.mode !== "race" || cur.recorded || !race || !raceIsAi) return;
     // Laps led, places at each lap's end, lap times, the realism level in force (career/round-tally.ts)
-    cur.tally.observe(race, d.settingsRef.current.realism, cur.plan?.laps ?? 0);
+    cur.tally.observe(race, realismOf(d.settingsRef.current), cur.plan?.laps ?? 0);
     if (!(race.phase === "finished" && race.resultsFinal)) return;
     const me = race.results?.find((r) => r.isPlayer);
     if (!me || !race.results) return;

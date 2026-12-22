@@ -10,6 +10,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import type { VehicleModelId } from "@/types/f1";
 import {
+  boardRestartNoted,
   MIDDLE_GEAR_CHALLENGE,
   challengeAt,
   challengeById,
@@ -53,6 +54,7 @@ function weekSpan(w: WeeklyChallenge): string {
 
 export const HomeBoards: React.FC<HomeBoardsProps> = ({ circuits, circuit, onCircuitChange, carTag, carChoices, carTitles }) => {
   const tx = useTranslations("home.boards");
+  const tc = useTranslations("menu.challenge");
   const [view, setView] = useState<View>("laps");
   // One board per car (no board of every car): the first car listed until one is picked
   const [car, setCar] = useState<VehicleModelId>(() => carChoices[0]?.id ?? "lc26");
@@ -188,9 +190,10 @@ export const HomeBoards: React.FC<HomeBoardsProps> = ({ circuits, circuit, onCir
               )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5" aria-label={tx("rules")}>
-              <LapConditionBadges assists={activeEvent.assists} realism={activeEvent.realism} />
+              <LapConditionBadges assists={activeEvent.assists} />
               <span className="lc-mono text-[12px] text-lc-slate">{challengeConditionsLabel(activeEvent.vehicle)}</span>
             </div>
+            {boardRestartNoted(activeEvent, now) ? <p className="lc-hint m-0">{tc("restarted")}</p> : null}
           </div>
         }
         emptyText={permanent ? tx("emptyPermanent") : thisWeek ? tx("emptyThisWeek") : tx("emptyPastWeek")}
