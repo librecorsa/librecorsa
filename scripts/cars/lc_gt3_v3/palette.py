@@ -20,9 +20,10 @@ TABLE = {
     "grille_mesh_black": dict(rgb=(0.02, 0.02, 0.022), rough=0.6),
     "grille_mesh_sheet": dict(rgb=(0.02, 0.02, 0.022), rough=0.6, honeycomb=True),
     "glass_window_tint": dict(rgb=(0.03, 0.035, 0.04), rough=0.03, alpha=0.45),
-    "lc_headlight_lens": dict(rgb=(0.02, 0.022, 0.025), rough=0.08, alpha=0.45),
-    "lc_headlight_housing": dict(rgb=(0.01, 0.01, 0.011), rough=0.4),
-    "lc_headlight_ring": dict(rgb=(0.9, 0.95, 1.0), rough=0.3, emission=((0.85, 0.93, 1.0), 6.0)),
+    # the lamps: the game lights whatever has "headlight" in its name, so only what gives light may be called that
+    "lamp_cover_glass": dict(rgb=(0.02, 0.022, 0.025), rough=0.03, alpha=0.16),
+    "lc_headlight_ring": dict(rgb=(0.62, 0.65, 0.68), rough=0.28, coat=1.0),
+    "lc_headlight_lens": dict(rgb=(0.13, 0.15, 0.17), rough=0.04, coat=1.0),
     "lc_taillight_ring": dict(rgb=(0.6, 0.02, 0.02), rough=0.3, emission=((1.0, 0.03, 0.02), 5.0)),
     "lc_rain_light_lens": dict(rgb=(0.10, 0.004, 0.004), rough=0.2),
     "alloy_bare": dict(rgb=(0.55, 0.55, 0.56), metallic=1.0, rough=0.35),

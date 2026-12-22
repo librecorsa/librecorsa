@@ -267,14 +267,14 @@ def mesh_sheet(part, q, embed, h=0.08):
     return part
 
 
-def fin(part, outline, x, thick, material, lean=0.0, z0=0.0, bend=None, h=0.08, corner=0.01, holes=(), edge_h=0.05):
+def fin(part, outline, x, thick, material, lean=0.0, z0=0.0, bend=None, h=0.08, corner=0.01, holes=(), edge_h=0.05, taper=None):
     """An upright plate seen from the side: `outline` in (y, z) at sideways position x; `lean` tips its top outwards,
-    `bend(y, z)` moves it sideways"""
+    `bend(y, z)` moves it sideways, `taper(points)` scales its thickness"""
     def embed(q):
         y, z = q[:, 0], q[:, 1]
         dx = (z - z0) * lean + (bend(y, z) if bend else 0.0)
         return np.stack([x + dx, y, z], 1)
-    plate(part, outline, embed, thick, material, h=h, corner=corner, round_n=1, holes=holes, angle=8, edge_h=edge_h)
+    plate(part, outline, embed, thick, material, h=h, corner=corner, round_n=1, holes=holes, angle=8, edge_h=edge_h, taper=taper)
     return part
 
 
@@ -290,6 +290,35 @@ def fasteners(part, form, P, material="alloy_bare", r=0.0085, segs=14):
         G = np.stack([ring(r * 1.32, -0.0004), ring(r * 1.25, 0.0006), ring(r * 1.02, 0.0007), ring(r * 0.95, 0.0002), ring(r * 0.9, 0.0010), ring(r * 0.4, 0.0014)])
         grid(part, G, material, closed_v=True, out=n)
         cap(part, G[-1], material, n)
+    return part
+
+
+def bolt(part, at, n, r=0.0060, high=0.0050, material="steel_dark", washer=0.0016, segs=6):
+    """A bolt's head on a washer, its foot at `at`, pointing along n: six-sided, or round with a hollow (segs over 6)"""
+    n = unit(np.asarray(n, float))
+    u = unit(np.cross(n, [0.0, 0.0, 1.0] if abs(n[2]) < 0.9 else [0.0, 1.0, 0.0]))
+    v, at = np.cross(n, u), np.asarray(at, float)
+
+    def rings(prof, m, k):
+        a = np.linspace(0, 2 * math.pi, k, endpoint=False)
+        o = np.cos(a)[:, None] * u + np.sin(a)[:, None] * v
+        for (r0, h0), (r1, h1) in zip(prof[:-1], prof[1:]):
+            A, B = at + o * r0 + n * h0, at + o * r1 + n * h1
+            if k > 8:
+                N = unit(o * (h1 - h0) + n * (r0 - r1))
+                grid(part, np.stack([A, B]), m, closed_v=True, N=np.stack([N, N]))
+            else:                                       # flat sides
+                for i in range(k):
+                    j = (i + 1) % k
+                    N = unit((o[i] + o[j]) * (h1 - h0) + 2 * n * (r0 - r1))
+                    grid(part, np.stack([A[[i, j]], B[[i, j]]]), m, N=np.tile(N, (2, 2, 1)))
+        cap(part, at + o * prof[-1][0] + n * prof[-1][1], m, n)
+    if washer:
+        rings([(r * 1.65, -0.0005), (r * 1.65, washer), (r * 0.9, washer)], material, 14)
+    if segs > 6:
+        rings([(r, washer), (r, washer + high * 0.8), (r * 0.85, washer + high), (r * 0.5, washer + high), (r * 0.5, washer + high * 0.5)], material, segs)
+    else:
+        rings([(r, washer), (r, washer + high * 0.85), (r * 0.86, washer + high)], material, 6)
     return part
 
 

@@ -3,7 +3,7 @@ import numpy as np
 
 from form import FRONTV, land
 from panels import BASE, CARBON
-from parts import fin
+from parts import bolt, fin
 from skin import Part, plate, tube
 from smooth import path, step, unit
 
@@ -30,17 +30,50 @@ def splitter():
     # end fences: a plate along each side edge, its top falling to the front, turned out along the top
     fence = path([(-2.040, 0.084, "c"), (-1.97, 0.112), (-1.88, 0.148), (-1.795, 0.174, "c"), (-1.762, 0.150), (-1.750, 0.100, "c"), (-1.90, 0.084)], per=5)
     fin(q, fence, 1.0, 0.0055, CARBON, bend=lambda y, z: edge_x(y) - 0.0125 - 1.0 + 0.9 * np.maximum(z - 0.125, 0) ** 1.5, corner=0.010)
-    # the stays that hold it, in line with the mouth's outer vanes, each with a fork at both ends
-    x = STAY_X
-    a = land(BASE, FRONTV, np.array([[x, 0.240]]))[0] + [0, -0.004, 0]
-    y1 = float(np.interp(x, [k[0] for k in OUTLINE], [k[1] for k in OUTLINE])) + 0.030
-    b = np.array([x, y1, float(splitter_height(np.array(x), np.array(y1))) + 0.010])
-    d = unit(b - a)
-    tube(q, [a - d * 0.012, b], 0.0038, "steel_dark", segs=8)
-    for e, s in ((a, 1), (b, -1)):
-        tube(q, [e - d * s * 0.004, e + d * s * 0.016], 0.0068, "steel_dark", segs=8)
+    stay(q)
+    # what holds it to the chin: a row of bolts along its foot
+    for x in (0.10, 0.27, 0.56, 0.72, 0.85):
+        P = land(BASE, FRONTV, np.array([[x, float(splitter_height(np.array(x), np.array(-2.05))) + 0.030]]))[0]
+        n = BASE.normal(P[None])[0] * [1, 1, 0]
+        y = P[1] + unit(n)[1] * 0.018
+        bolt(q, [P[0] + unit(n)[0] * 0.018, y, float(splitter_height(np.array(P[0]), np.array(y))) + 0.0100], (0, 0, 1), 0.0055, 0.0045)
     p.merge(q.both())
     return p
+
+
+def stay(p):
+    """One of the two rods that hold the splitter up, in line with the mouth's outer vanes: a bracket on the bumper and one on the
+    splitter, each two ears on a bolted foot with a pin through them, and between them the rod with its joints and lock nuts"""
+    x = STAY_X
+    a0 = land(BASE, FRONTV, np.array([[x, 0.2285]]))[0]
+    n0 = unit(BASE.normal(a0[None])[0] * [0, 1, 1])
+    y1 = float(np.interp(x, [k[0] for k in OUTLINE], [k[1] for k in OUTLINE])) + 0.040
+    b0, n1 = np.array([x, y1, float(splitter_height(np.array(x), np.array(y1))) + 0.0100]), np.array([0.0, 0.0, 1.0])
+    pins = []
+    for at, n, along, half in ((a0, n0, np.array([1.0, 0, 0]), (0.0175, 0.0062)), (b0, n1, np.array([0, 1.0, 0]), (0.0200, 0.0120))):
+        side = np.cross(n, along)
+        foot = np.array([(-half[0], -half[1]), (half[0], -half[1]), (half[0], half[1]), (-half[0], half[1])])
+        plate(p, foot, lambda q, at=at, n=n, along=along, side=side: at + q[:, :1] * along + q[:, 1:] * side + n * 0.0010, 0.0032, "steel_dark", corner=0.004, r=0.0008, h=0.05, round_n=1)
+        pin = at + n * 0.0165
+        for s in (1, -1):
+            # an ear, seen from the side of the car
+            t = np.array([0.0, n[2], -n[1]])
+            ear = path([(-0.0075, 0.0, "c"), (0.0075, 0.0, "c"), (0.0075, 0.0165), (0.0053, 0.0218), (0.0, 0.0240), (-0.0053, 0.0218), (-0.0075, 0.0165)], per=3, closed=True)
+            plate(p, ear, lambda q, at=at, n=n, t=t, s=s: at + q[:, :1] * t + q[:, 1:] * n + [s * 0.0068, 0, 0], 0.0026, "steel_dark", h=0.05, round_n=1)
+            bolt(p, pin + [s * 0.0081, 0, 0], (s, 0, 0), 0.0036, 0.0030, "alloy_bare", washer=0.0008)
+        for s in (1, -1):
+            bolt(p, at + along * s * half[0] * 0.70 + n * 0.0026, n, 0.0026, 0.0022, "alloy_bare", washer=0)
+        pins.append(pin)
+    a, b = pins
+    d, long = unit(b - a), float(np.linalg.norm(b - a))
+    for c, s in ((a, 1), (b, -1)):
+        tube(p, [c - [0.0050, 0, 0], c + [0.0050, 0, 0]], 0.0078, "alloy_bare", segs=14)                          # the joint's eye
+        tube(p, [c + d * s * k for k in (0.0060, 0.0240)], (0.0046, 0.0036), "alloy_bare", segs=10)
+        tube(p, [c + d * s * k for k in (0.0215, 0.0265)], 0.0068, "steel_dark", segs=6)
+    tube(p, [a + d * 0.0265, a + d * 0.034, b - d * 0.034, b - d * 0.0265], (0.0042, 0.0050, 0.0050, 0.0042), "steel_dark", segs=12)
+    m = 0.5 * (a + b)
+    tube(p, [m - d * 0.010, m + d * 0.010], 0.0064, "alloy_anodised", segs=6)
+    assert long > 0.08
 
 
 def edge_x(y):

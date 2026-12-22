@@ -1,37 +1,95 @@
-"""The corners of the LC-GT3 v3's nose: the upright duct under the lamp's outer end and the dive planes behind it."""
+"""
+The corners of the LC-GT3 v3's nose. The cheek under the lamp ends at an upright post; between the two stands a tall duct, whose upper
+end lies under the kink of the lamp's lower edge. Its inner side is a broad painted chamfer that leads the cheek's air in. The
+dive planes start from the duct's outer edge and climb at the angle of the lamp's lower edge behind it.
+"""
 import numpy as np
 
-from form import SIDEV, line
-from panels import BASE, CARBON
-from skin import grid, plate
+from form import FRONTV, RIM, land, line
+from panels import BASE, BLACK, CARBON, PAINT
+from parts import drawn, fin, flat_loop, grow
+from skin import cap, grid, plate
 from smooth import Spline, path, polyline_resample, step, unit
 from splitter import edge_x
 
+Z0, Z1 = 0.2545, 0.4170              # the duct's foot and its top
+IN, OUT = (0.8370, 0.8240), (0.9010, 0.8935)          # its inner and its outer edge, x at the foot and at the top
+INWARD = np.array([-0.16, 1.0, 0.04])
+LEAD = 0.0230                        # how wide the chamfer is on its inner side
+ROLL = 0.0030                        # the rounding of the paint's edge round it
+
+
+def edge(ends, z):
+    return ends[0] + (ends[1] - ends[0]) * (z - Z0) / (Z1 - Z0)
+
+
+def opening():
+    """The duct's opening, seen from the front"""
+    return drawn([(IN[0], Z0, "c"), (OUT[0], Z0, "c"), (OUT[1], Z1, "c"), (IN[1], Z1, "c")], per=12)
+
+
+def duct(p):
+    q = flat_loop(FRONTV, opening(), 0.005, h=0.02)
+    P = land(BASE, FRONTV, grow(q, 0.0007))
+    first = P - BASE.normal(P) * (ROLL + 0.0010)
+    # the chamfer ends on a flat frame: every point goes in by a share of how near it is to each side, so straight edges stay straight
+    x, z = q[:, 0], q[:, 1]
+    u, v = (x - edge(IN, z)) / (edge(OUT, z) - edge(IN, z)), (z - Z0) / (Z1 - Z0)
+    second = np.stack([x + LEAD * (1 - u) - 0.0045 * u, np.full(len(q), first[:, 1].max() + 0.012), z + 0.0120 * (1 - v) - 0.0120 * v], 1)
+    grid(p, np.stack([first, second]), PAINT, closed_v=True, N=flat_across(first, second))
+    mid = second.mean(0)
+    third = mid + (second - mid) * [0.955, 1, 0.985] + [0, 0.0012, 0]
+    grid(p, np.stack([second, third]), CARBON, closed_v=True, N=np.tile([0.0, -1.0, 0.0], (2, len(q), 1)))
+    back = mid + (third - mid) * [0.90, 1, 0.90] + INWARD * 0.150
+    grid(p, np.stack([third, back]), BLACK, closed_v=True, out=mid + INWARD * 0.075 - 0.5 * (third + back))
+    cap(p, back, "liner_black", -INWARD)
+    # a vane down the middle of it: the brake's air on one side, the wheel's on the other
+    y0 = mid[1] + 0.010
+    lean = lambda zz: 0.5 * (edge(IN, zz) + LEAD + edge(OUT, zz) - 0.0045)
+    z0, z1 = Z0 + 0.0125, Z1 - 0.0125
+    fin(p, [(y0, z0), (y0, z1), (y0 + 0.12, z1), (y0 + 0.12, z0)], 0.0, 0.0050, CARBON, bend=lambda yy, zz: lean(zz) - 0.16 * (yy - y0), corner=0.001, h=0.2, taper=lambda f: np.interp(f[:, 0] - y0, [0.0, 0.03, 0.12], [1.0, 1.0, 0.5]))
+
+
+def flat_across(A, B):
+    """The normals of a strip between two loops, the same across it, so that its two edges stay crisp"""
+    t = np.roll(B, -1, 0) - np.roll(B, 1, 0)
+    n = unit(np.cross(t, B - A))
+    n = n * np.sign((n * (A.mean(0) - A + [0, -0.05, 0])).sum(1, keepdims=True))
+    return np.stack([n, n])
+
+
+def dive_planes(p):
+    """Two on each corner, their front ends on the duct's outer edge, one under the other"""
+    for z, run, width in ((0.2680, [(-1.900, 0.2850), (-1.830, 0.3120), (-1.762, 0.3500)], [0.005, 0.026, 0.045, 0.056, 0.057, 0.052]),
+                          (0.3720, [(-1.900, 0.3930), (-1.830, 0.4200), (-1.757, 0.4580)], [0.005, 0.023, 0.040, 0.049, 0.050, 0.046])):
+        dive_plane(p, [("front", edge(OUT, z) + 0.0045, z)] + [("side", *k) for k in run], width)
+
 
 def dive_plane(p, root, width, thick=0.0055):
-    """A dive plane: a blade that follows a line on the nose's corner and stands out from it by `width` (along the line),
+    """A dive plane: a blade that follows a line on the nose's corner (`root`: keys for form.line) and stands out from it by `width` (along the line),
     never past the splitter's edge, with its outer edge turned up and a fillet where it meets the skin. Blade, edge and
     fillet all start from nothing at the front, so its tip grows out of the bumper"""
-    R = polyline_resample(line(BASE, SIDEV, [("side", *k) for k in root], per=8), n=60)
+    R = polyline_resample(line(BASE, RIM, root, per=8), n=60)
     s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=1))]
     total = s[-1]
-    out = unit(BASE.normal(R) * [1, 1, 0])
-    w = np.interp(s / total, np.linspace(0, 1, len(width)), width)
+    out = unit(BASE.normal(R) * [1, 0.35, 0])
+    w = Spline(np.linspace(0, 1, len(width)), width)(s / total)
     T = R + out * w[:, None]
     T[:, 0] = np.minimum(T[:, 0], edge_x(T[:, 1]) - 0.0050)
-    k = np.linspace(0, total, 7)
+    k = np.linspace(0, total, 15)
     fit = lambda A: Spline(k, np.stack([np.interp(k, s, A[:, i]) for i in range(3)], 1))
     r, e = fit(R), fit(T)
     wide = 0.06
 
     def embed(q):
         t, u = np.clip(q[:, 0], -0.01, total + 0.01), q[:, 1] / wide
+        u = np.where(u < 0, u * np.clip(t / 0.05, 0.12, 1), u)               # its root goes no deeper than the duct's wall at the front
         A, B = r(t), e(t)
         P = A + (B - A) * u[:, None]
-        P[:, 2] = A[:, 2] + 0.004 * np.maximum(u, 0) + 0.0125 * step(u, 0.70, 1.02) * step(t, 0.004, 0.075)
+        P[:, 2] = A[:, 2] + 0.004 * np.maximum(u, 0) + 0.0125 * step(u, 0.70, 1.02) * step(t, 0.0, 0.150)
         return P
     plate(p, path([(0.0, -0.016, "c"), (0.022, wide, "c"), (total - 0.004, wide, "c"), (total, -0.016, "c")], per=8), embed, thick, CARBON,
-          h=0.05, corner=0.008, edge_h=0.030, angle=8, round_n=2)
+          h=0.035, corner=0.008, edge_h=0.016, angle=7, round_n=2)
     # the fillets: a quarter round of 7 mm above and below
     n = 16
     t = np.linspace(0.010, total - 0.004, n)

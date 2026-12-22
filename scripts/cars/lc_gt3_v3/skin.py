@@ -297,7 +297,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
           corner=0.006, edge_material=None, sink=0.0, roll=2, edges=None, guides=()):
     """A panel of `form` bounded by `loops`: 3D polylines on the surface, the first the outline, the rest holes. Each is
     held back by gap/2 and rolled over r into a flange. `edges` gives (gap, r, flange) per loop where they differ;
-    `sink` drops the whole panel below the surface (glass). `guides`: (rows, mask) pairs, rows of points that follow a
+    `corner` rounds the loops' corners (a number, or a function of the place). `sink` drops the whole panel below the surface (glass). `guides`: (rows, mask) pairs, rows of points that follow a
     feature of the form, and the region they look after by themselves. Returns the finished rims (3D, normals) per loop"""
     Q = []
     for i, L in enumerate(loops):
@@ -311,7 +311,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         Q.append(q)
 
     land = lambda q: F.land(form, fam, q)
-    held = []
+    held, mitre = [], []
     e = 1e-4
     for i, q in enumerate(Q):
         g, rr, _f = edges[i] if edges else (gap, r, flange)
@@ -320,16 +320,22 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         Pu, Pv = Pu / (2 * e), Pv / (2 * e)
         n = form.normal(P)
         t = np.roll(P, -1, 0) - np.roll(P, 1, 0)
+        long = np.ones((len(P), 1))
+        if callable(corner):             # corners may be sharp: their edges stay as wide as their neighbours' right into the corner
+            a, b = unit(np.roll(P, -1, 0) - P), unit(P - np.roll(P, 1, 0))
+            sharp = (a * b).sum(1) < 0.94
+            t[sharp], long[sharp, 0] = (a + b)[sharp], np.minimum(1 / np.sqrt(0.5 + 0.5 * (a * b).sum(1)), 1.8)[sharp]
+        mitre.append(long)
         t = unit(t - (t * n).sum(1, keepdims=True) * n)
         face = np.sign((np.cross(Pu, Pv) * n).sum(1, keepdims=True))      # which way (u, v) sits on the surface
         o = np.cross(t, n) * face                                          # outwards, off the panel, in the surface
-        want = -o * (g / 2 + rr)
+        want = -o * (g / 2 + rr) * long
         a11, a12, a22 = (Pu * Pu).sum(1), (Pu * Pv).sum(1), (Pv * Pv).sum(1)
         b1, b2 = (Pu * want).sum(1), (Pv * want).sum(1)
         det = np.maximum(a11 * a22 - a12 * a12, 1e-12)
         dq = np.stack([(a22 * b1 - a12 * b2) / det, (a11 * b2 - a12 * b1) / det], 1)
         lim = np.linalg.norm(dq, axis=1, keepdims=True)
-        dq *= np.minimum(1.0, 3 * abs(g / 2 + rr) / np.maximum(lim, 1e-12))
+        dq *= np.minimum(1.0, 4 * abs(g / 2 + rr) / np.maximum(lim, 1e-12))
         held.append(q + dq)
     pts = lattice(land, form.normal, held, h=h, angle=angle)
     if len(guides):
@@ -364,6 +370,9 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
             rims.append((p, None, n))
             continue
         t = np.roll(p, -1, 0) - np.roll(p, 1, 0)
+        long = mitre[i]
+        sharp = long[:, 0] > 1
+        t[sharp] = (unit(np.roll(p, -1, 0) - p) + unit(p - np.roll(p, 1, 0)))[sharp]
         t = unit(t - (t * n).sum(1, keepdims=True) * n)
         o = np.cross(t, n)
         # outwards means away from the filled side
@@ -384,7 +393,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         rows, nors = [p], [n]
         if rr > 0:
             for a in np.linspace(0, math.pi / 2, roll + 1)[1:]:
-                rows.append(p + o * rr * math.sin(a) - n * rr * (1 - math.cos(a)))
+                rows.append(p + o * long * rr * math.sin(a) - n * rr * (1 - math.cos(a)))
                 nors.append(n * math.cos(a) + o * math.sin(a))
         else:
             rows.append(p.copy())

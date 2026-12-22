@@ -70,9 +70,9 @@ def _face(z, centre, sweep):
     return Table(z, [0.0, 0.25, 0.50, 0.70, 0.85, 1.0, 1.1], [[c + d * k for d in sweep] for c, k in centre], even=True)
 
 
-# the y of the front face over z and x: it leans forward from its foot up to the crest over the oval
+# the y of the front face over z and x: it swells round the oval, and falls away to its foot and to the crest
 NOSE = _face([0.05, 0.20, 0.35, 0.45, 0.52, 0.62, 0.75],
-             [(-2.110, 0.98), (-2.152, 1.0), (-2.179, 1.0), (-2.192, 1.0), (-2.190, 1.0), (-2.160, 0.98), (-2.09, 0.95)],
+             [(-2.096, 0.98), (-2.152, 1.0), (-2.188, 1.0), (-2.194, 1.0), (-2.185, 1.0), (-2.150, 0.98), (-2.08, 0.95)],
              [0.0, 0.006, 0.027, 0.075, 0.150, 0.300, 0.480])
 NOSE_K = 0.085         # the blend round the nose's corners
 # the y of the rear face: nearly flat, cut in under the deck's lip, and under TAIL_FOOT leaning in to the diffuser's roof
@@ -111,9 +111,11 @@ ROOF = Table(_ROOF_Y, [0.0, 0.2, 0.4, 0.55, 0.70, 0.85],
               for c, wf, wr in zip(_ROOF_C, _wF, _wR)], even=True)
 
 # How soft the shoulder is along the car (the blend between the side and the top), over y: one line runs from the lamps
-# over the front wing and the door, and sharpens over the rear wheel until it runs out in the tail's corner
-_K_SHOULDER = Table([-2.33, -2.02, -1.77, -1.35, -0.9, -0.5, 0.1, 0.7, 1.05, 1.4, 1.8, 2.23], [0.0, 1.0],
-                    [[v, v] for v in (0.008, 0.010, 0.022, 0.034, 0.036, 0.038, 0.036, 0.032, 0.028, 0.025, 0.021, 0.016)])
+# over the front wing and the door, and sharpens over the rear wheel until it runs out in the tail's corner. Ahead of the front
+# wheel it also changes across the car (x): the bonnet ends in a crisp crest over the oval, the wings roll down to the lamps
+_K_SHOULDER = Table([-2.33, -2.02, -1.77, -1.35, -0.9, -0.5, 0.1, 0.7, 1.05, 1.4, 1.8, 2.23], [0.0, 0.50, 0.64, 0.80, 1.0],
+                    [[0.008, 0.008, 0.014, 0.030, 0.032], [0.010, 0.010, 0.016, 0.034, 0.036], [0.024, 0.024, 0.026, 0.033, 0.034]]
+                    + [[v] * 5 for v in (0.034, 0.036, 0.038, 0.036, 0.032, 0.028, 0.025, 0.021, 0.016)])
 
 # the line the flank is cut in under, from the front wheel to the intake ahead of the rear one (its height over y), how
 # deep the cut goes and over what height it gets there
@@ -165,7 +167,7 @@ class Form:
     def side(self, y, z):
         x = SIDE(y, z)
         # the bands round the wheel openings; the front one has run out where it meets the shoulder over the wheel
-        low = TOP(y, np.full_like(y, 0.95)) - _K_SHOULDER(y, np.zeros_like(y))
+        low = TOP(y, np.full_like(y, 0.95)) - _K_SHOULDER(y, np.full_like(y, 0.95))
         x = x + flare(y, z, "F") * step(z, 0.02, 0.20) * step(z, low + 0.01, low - 0.07) + flare(y, z, "R") * step(z, 0.02, 0.20)
         x = x - cheek.side(y, z)
         return x - tuck(y, z) if self.door else x
@@ -181,7 +183,7 @@ class Form:
 
     @staticmethod
     def shoulder_k(x, y):
-        return _K_SHOULDER(y, np.zeros_like(y))
+        return _K_SHOULDER(y, np.minimum(np.abs(x), 1.0))
 
     def around(self, x, y, z):
         """The car's side, nose and tail as one wall"""

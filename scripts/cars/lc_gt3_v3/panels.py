@@ -235,7 +235,7 @@ def build_panels(L, H, face, only=None):
     face.cut_panels(cut, L)
 
     loop = chain(L["clip"][::-1], L["bonnet_side"], L["cowl_corner"], L["pillar_foot"], L["door_front"], L["wing_trail"][::-1], arch_run("F", LEAVE, a0, 80))
-    cut("wing", "front_wing", B, RIM, loop, PAINT, 0.007, 0.028, r=0.0020)
+    cut("wing", "front_wing", B, RIM, loop, PAINT, face.at_arch(0.007), 0.028, r=0.0020)
 
     # the hollow behind the wheel, under the wing's lower edge
     low = [("side", y, float(F.CREASE(y)) - 0.006) for y in (-0.945, -0.90, -0.80, -0.65, DOOR_Y)]

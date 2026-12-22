@@ -1,8 +1,9 @@
 """
-The LC-GT3's fixed cameras and the looks its shape is judged by: clay, zebra stripes, a quick material view and the same at night.
+The LC-GT3's fixed cameras and the looks its shape is judged by: clay, zebra stripes, a quick material view, the same with its
+lamps lit, and at night.
 
   Blender -b --threads 2 --python scripts/cars/lc_gt3_v3/studio.py -- --glb car.glb --out DIR
-      [--look clay,zebra,material,night,sun,dark] [--views front34,side,eye,...] [--size 1400 788] [--samples 16]
+      [--look clay,zebra,material,lit,night,sun,dark] [--views front34,side,eye,...] [--size 1400 788] [--samples 16]
 
 Eight cameras never move, so two builds of the car can be laid side by side (`--glb` also takes an older model). Clay is
 one grey for the body and a darker one for trim; zebra paints the stripes of a light tunnel's reflection, so a break in
@@ -65,6 +66,13 @@ EXTRA = {
     "flank": ((1.50, -1.42, 0.66), (0.93, 0.70, 0.46), 32),
     "scoop": ((2.1, -0.55, 0.75), (0.93, 0.72, 0.46), 60),
     "duct": ((1.9, -3.5, 0.55), (0.84, -1.95, 0.32), 85),
+    "ductfront": ((1.15, -3.6, 0.50), (0.86, -1.95, 0.35), 150),
+    "lampin": ((0.95, -3.1, 0.62), (0.74, -2.05, 0.47), 120),
+    "archend": ((2.2, -2.6, 0.62), (0.95, -1.78, 0.48), 200),
+    "ovalend": ((0.95, -3.3, 0.62), (0.42, -2.12, 0.38), 110),
+    "stay": ((0.95, -2.75, 0.33), (0.455, -2.19, 0.155), 85),
+    "archcorner": ((2.2, -2.6, 0.62), (0.97, -1.683, 0.490), 800),
+    "mouth": ((0.75, -3.4, 0.36), (0.40, -2.10, 0.17), 75),
     "foot": ((2.0, 3.9, 0.50), (0.80, 2.10, 0.40), 85),
     "neck": ((1.7, 0.75, 1.35), (0.40, 1.95, 1.05), 85),
     "wheelF": ((3.6, -1.35, 0.42), (0.85, -1.35, 0.34), 89),
@@ -352,7 +360,9 @@ def look_lit(scene, samples, clay, night=False):
             return m
         cm, glass, dark = flat("clay", (0.42, 0.41, 0.395), 0.38), flat("clay_glass", (0.05, 0.055, 0.062), 0.1), flat("clay_dark", (0.12, 0.12, 0.123), 0.5)
         half, soft = flat("clay_half", (0.235, 0.232, 0.225), 0.45), flat("clay_soft", (0.075, 0.075, 0.078), 0.8)
-        mesh = flat("clay_mesh", (0.12, 0.12, 0.123), 0.5)
+        mesh, clear = flat("clay_mesh", (0.12, 0.12, 0.123), 0.5), flat("clay_clear", (0.05, 0.055, 0.062), 0.05)
+        clear.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.14
+        clear.surface_render_method = "BLENDED"
         honeycomb = bpy.data.images.get("honeycomb")
         if honeycomb:
             t, cut = mesh.node_tree.nodes.new("ShaderNodeTexImage"), mesh.node_tree.nodes.new("ShaderNodeMath")
@@ -362,11 +372,21 @@ def look_lit(scene, samples, clay, night=False):
             mesh.node_tree.links.new(cut.outputs[0], mesh.node_tree.nodes["Principled BSDF"].inputs["Alpha"])
         # one grey for the body, a darker one for whatever is trim, tyre or mesh, so the shapes still read apart
         lit = {m.name.lower(): m for m in bpy.data.materials if "DISPLAY" in m.name or "lcd_page" in m.name or "rev_led" in m.name}
-        tones = [(mesh, ("mesh_sheet",)), (soft, ("flock", "foam", "cloth", "suede", "nylon", "cable")), (cm, ("cage", "mirror", "alloy_bare")), (glass, ("glass", "lens")), (half, ("interior", "twill", "anodised", "steer_print", "belt")),
+        tones = [(mesh, ("mesh_sheet",)), (soft, ("flock", "foam", "cloth", "suede", "nylon", "cable")), (cm, ("cage", "mirror", "alloy_bare")), (clear, ("lamp_cover",)), (glass, ("glass", "lens")), (half, ("interior", "twill", "anodised", "steer_print", "belt")),
                  (dark, ("tyre", "carbon", "trim", "grille", "rim_alloy", "seat", "grip", "liner", "steel"))]
         swap_materials(lambda n: lit[n] if n in lit else next((m for m, names in tones if any(k in n for k in names)), cm))
         fl.material_slots[0].material = fm
     return fl
+
+
+def lamps(lit):
+    """The car's lamps the way the game lights them: whatever is called a headlight or a tail light glows"""
+    for m in bpy.data.materials:
+        for key, colour, power in (("headlight", (0.86, 0.93, 1.0), 9.0), ("taillight", (1.0, 0.03, 0.02), 4.0), ("side_marker", (1.0, 0.36, 0.04), 5.0)):
+            if key in m.name.lower() and m.node_tree:
+                b = m.node_tree.nodes["Principled BSDF"]
+                b.inputs["Emission Color"].default_value = (*colour, 1)
+                b.inputs["Emission Strength"].default_value = power if lit else 0.0
 
 
 def look_sun(scene, samples):
@@ -413,6 +433,7 @@ def look_dark(scene, samples):
 def render(out, look, views, size, samples, tag="", nudges=(0.0,)):
     scene = bpy.context.scene
     before = set(bpy.data.objects)
+    lamps(look in ("night", "dark", "lit"))
     if look.startswith("zebra"):
         look_zebra(scene, look == "zebra2")
     elif look == "sun":
@@ -456,13 +477,18 @@ def main():
     ap.add_argument("--nudges", type=float, nargs="*", default=(0.0,), help="more than one picture of each view, the head moved this many metres to the left")
     ap.add_argument("--only", default="", help="show just the objects whose name contains one of these (comma separated)")
     ap.add_argument("--hide", default="", help="hide objects whose name contains one of these (comma separated)")
+    ap.add_argument("--paint", type=float, nargs=3, help="the paint's colour (linear), to see the shape by more than white")
     a = ap.parse_args(argv)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=a.glb)
     for o in list(bpy.data.objects):
         if any(h and h in o.name for h in a.hide.split(",")) or (a.only and not any(h in o.name for h in a.only.split(","))):
             o.hide_render = True
-    for look in sorted(a.look.split(","), key=["material", "night", "sun", "dark", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
+    if a.paint:
+        for m in bpy.data.materials:
+            if m.name.startswith("body_paint"):
+                m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*a.paint, 1)
+    for look in sorted(a.look.split(","), key=["material", "lit", "night", "sun", "dark", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
         render(a.out, look, a.views.split(","), a.size, a.samples, a.tag, a.nudges)
 
 
