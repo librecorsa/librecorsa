@@ -18,6 +18,7 @@ use crate::config::{HeightRef, WingName};
 use crate::js;
 use crate::plank_contact::{PLANK_FAR_M, PLANK_OUTLINE_MAX, PlankContactTelemetry, new_plank_outline};
 use crate::road_texture::road_texture_height_m;
+use crate::v4::aero_yaw::{air_yaw_rad, past_edge, side_past_edge};
 
 /// `openFlaps`: the flaps the driver's DRS opens now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +141,23 @@ impl VehiclePhysics {
         }
         let p = self.body_point(0.0, self.aero_side_params.pos_y, self.aero_side_params.pos_z);
         self.add_force_at(vec3(f), p);
+    }
+
+    /// A side force (N, + along the body's x) at the side centre of pressure's height, `z` ahead of the centre of gravity.
+    fn add_side_force(&mut self, side_n: f64, z: f64) {
+        let mut f = self.ex;
+        f.multiply_scalar(side_n);
+        let p = self.body_point(0.0, self.aero_side_params.pos_y, z);
+        self.add_force_at(f, p);
+    }
+
+    /// V4: the side force of a car past 15° of yaw ([`side_past_edge`]) and its yaw moment, put on the car.
+    fn add_side_past_edge(&mut self, yaw: f64, edge_side_n: f64, edge_drag_n: f64, drag_n: f64) -> (f64, f64) {
+        let mid_z = 0.5 * (self.cg_to_front_m - self.cg_to_rear_m);
+        let (n, z) = side_past_edge(yaw, edge_side_n, edge_drag_n, drag_n, self.aero_side_params.pos_z, mid_z);
+        let side_n = if yaw > 0.0 { -n } else { n };
+        self.add_side_force(side_n, z);
+        (side_n, side_n * z)
     }
 
     /// The air over the car (`_air`): its velocity less the wind.
@@ -372,7 +390,8 @@ impl VehiclePhysics {
     /// V4: the 4D aero map read at the two ride heights, the air's yaw and the road-relative roll; the flaps' open
     /// deltas by the flap blend, the bodywork lift, the cooling openings, the wake and damage multipliers on top. The
     /// downforce acts at the axles along the lift direction, the drag at its centre, the side force at its centre of
-    /// pressure; downforce and drag lag the air as the V3 aero's do.
+    /// pressure; downforce and drag lag the air as the V3 aero's do. Past the map's 15° of yaw the side force is
+    /// [`crate::v4::aero_yaw`]'s.
     pub fn apply_aero_v4(&mut self, h: f64) {
         // Built with the car under V4; here only for a car switched to V4 afterwards
         if self.v4_aero.map.is_none() {
@@ -391,7 +410,7 @@ impl VehiclePhysics {
         let v_f = air.dot(self.ez);
         let v_side = air.dot(self.ex);
         let speed = air.length();
-        let yaw = if v_f.abs() > 1.0 { det64::atan2(v_side, v_f.abs()) } else { 0.0 };
+        let yaw = air_yaw_rad(v_f, v_side);
         let s = {
             let map = self.v4_aero.map.as_mut().expect("V4 aero map");
             if map.retargets(front_target, rear_target) {
@@ -453,14 +472,19 @@ impl VehiclePhysics {
             self.add_drag_at_centre(air, drag_n / speed, centre);
         }
         // The side force (+ along the body's x) and its yaw moment, at the centre of pressure they put it at
-        let q_plane = 0.5 * self.air_density * (v_f * v_f + v_side * v_side);
-        let side_n = if v_f.abs() > 1.0 { q_plane * s.cy_a_side } else { 0.0 };
-        let yaw_moment_nm = if v_f.abs() > 1.0 { q_plane * s.cm_yaw_a } else { 0.0 };
-        if side_n != 0.0 {
-            let mut f = self.ex;
-            f.multiply_scalar(side_n);
-            let p = self.body_point(0.0, self.aero_side_params.pos_y, s.cm_yaw_a / s.cy_a_side);
-            self.add_force_at(f, p);
+        let v_plane_sq = v_f * v_f + v_side * v_side;
+        let q_plane = 0.5 * self.air_density * v_plane_sq;
+        let (mut side_n, mut yaw_moment_nm) = (0.0, 0.0);
+        if past_edge(yaw) {
+            // The map holds its 15° drag, so that is the drag acting now
+            let drag_in_plane_n = drag_n * (v_plane_sq.sqrt() / speed);
+            (side_n, yaw_moment_nm) = self.add_side_past_edge(yaw, q_plane * s.cy_a_side.abs(), drag_in_plane_n, drag_in_plane_n);
+        } else if v_f.abs() > 1.0 {
+            side_n = q_plane * s.cy_a_side;
+            yaw_moment_nm = q_plane * s.cm_yaw_a;
+            if side_n != 0.0 {
+                self.add_side_force(side_n, s.cm_yaw_a / s.cy_a_side);
+            }
         }
         self.v4_aero.side_n = side_n;
         self.v4_aero.yaw_moment_nm = yaw_moment_nm;

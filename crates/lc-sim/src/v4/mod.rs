@@ -16,12 +16,14 @@
 //! - [`suspension_v4`]: the closed-form double-wishbone solve, the axle's hubs with their heave inerter, implicit
 //!   dampers and packers, and the setup that scales them.
 //! - [`aero_v4`]: the 4D aero map over both ride heights, yaw and roll, with the floor's stall and the wing clicks.
+//! - [`aero_yaw`]: the side force of a car sliding past the map's 15° of yaw.
 //! - [`driveline_v4`]: the engine's stiff shaft, the clutch, the Salisbury differential and compliant half-shafts,
 //!   every spring Crank-Nicolson, solved together each sub-step.
 //! - [`coverage`]: which of these parts a car runs, and which it falls back to V3 for.
 //! - [`wake_v4`]: each car's trail of 40 wind-borne wake parcels, and the tow, dirty air and lost cooling a follower meets.
 
 pub mod aero_v4;
+pub mod aero_yaw;
 pub mod belt;
 pub mod brake_disc_v4;
 pub mod brush_v4;

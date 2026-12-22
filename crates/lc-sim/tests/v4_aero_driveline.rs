@@ -874,3 +874,131 @@ fn the_automatic_s_clutch_is_soon_home() {
         }
     }
 }
+
+// ---- a car sliding sideways
+
+/// The air on a car: its drag, its force across the car (+ toward −x) and up it, and its yaw moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AirOn {
+    drag_n: f64,
+    across: f64,
+    up: f64,
+    yaw_nm: f64,
+}
+
+impl AirOn {
+    /// What is left across the car without the drag's part, in air moving across it at `v_side` of `speed`.
+    fn side(&self, v_side: f64, speed: f64) -> f64 {
+        self.across - self.drag_n * v_side / speed
+    }
+
+    fn values(&self) -> [f64; 4] {
+        [self.drag_n, self.across, self.up, self.yaw_nm]
+    }
+}
+
+/// The air on `still` sliding at `v_f` along its nose and `v_side` across it.
+fn air_on(still: &VehiclePhysics, v_f: f64, v_side: f64) -> AirOn {
+    let mut c = still.clone();
+    let (x, z) = (c.ex, c.ez);
+    c.velocity = Vec3::new(v_f * z.x + v_side * x.x, v_f * z.y + v_side * x.y, v_f * z.z + v_side * x.z);
+    c.angular_velocity = Vec3::ZERO;
+    c.force = Vec3::ZERO;
+    c.torque = Vec3::ZERO;
+    c.apply_aero_v4(DT / 4.0);
+    AirOn { drag_n: c.aero_drag_n, across: -c.force.dot(c.ex), up: c.force.dot(c.ey), yaw_nm: c.torque.dot(c.ey) }
+}
+
+/// [`air_on`] at `yaw_deg` of a 50 m/s slide.
+fn air_at(still: &VehiclePhysics, yaw_deg: f64) -> AirOn {
+    let (s, c) = det64::sin_cos(yaw_deg.to_radians());
+    air_on(still, 50.0 * c, 50.0 * s)
+}
+
+/// Broadside, a car meets about three times the sideways air force it meets at 15° of yaw (Heald, NBS RP749, 1934),
+/// drag and side force together, whether it rolls forward, back or not at all.
+#[test]
+fn a_car_sliding_sideways_meets_the_air_a_wind_tunnel_measures() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (name, cfg) in CARS {
+        let still = car(cfg(), PhysicsModel::V4, 0.0, &flat);
+        let edge = air_at(&still, 15.0).across;
+        for (deg, due) in [(20.0, 1.32), (30.0, 2.02), (50.0, 2.74), (75.0, 2.93), (90.0, 2.93), (105.0, 2.93), (150.0, 2.02)] {
+            for side in [1.0, -1.0] {
+                let got = side * air_at(&still, side * deg).across / edge;
+                println!("{name} at {}°: {got:.3} times its 15° force, {due} due", side * deg);
+                assert!((got / due - 1.0).abs() < 0.01, "{name} at {}°: {got:.3} times its 15° force, {due} due", side * deg);
+            }
+        }
+    }
+}
+
+/// The air changes smoothly as a slide passes 15° of yaw, and as a car sliding sideways stops rolling forward and
+/// starts to roll back.
+#[test]
+fn a_slide_s_air_has_no_steps() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (name, cfg) in CARS {
+        let still = car(cfg(), PhysicsModel::V4, 0.0, &flat);
+        for side in [-1.0, 1.0] {
+            let (a, b) = (air_at(&still, side * 14.999), air_at(&still, side * 15.001));
+            for (x, y) in a.values().iter().zip(b.values()) {
+                assert!((x - y).abs() < 2e-3 * x.abs(), "{name} at {}°: {a:?}, then {b:?}", 15.0 * side);
+            }
+        }
+        let mut last = air_on(&still, 1.5, 30.0);
+        for i in 1..=300 {
+            let v_f = 1.5 - 0.01 * f64::from(i);
+            let now = air_on(&still, v_f, 30.0);
+            for (x, y) in last.values().iter().zip(now.values()) {
+                assert!((x - y).abs() < 2.0, "{name} at {v_f:.2} m/s forward, 30 sideways: {last:?}, then {now:?}");
+            }
+            last = now;
+        }
+    }
+}
+
+/// The side force left after the drag's own sideways part never points into the wind, however little of it the car has.
+#[test]
+fn the_side_force_never_points_into_the_wind() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (_, cfg) in CARS {
+        for slope_area in [0.0, 0.05, 0.2, 1.0] {
+            let mut config = cfg();
+            config.aero.side_force_slope_area = Some(slope_area);
+            let still = car(config, PhysicsModel::V4, 0.0, &flat);
+            for deg in (-180..=180).step_by(5) {
+                let s = det64::sin(f64::from(deg).to_radians());
+                let got = air_at(&still, f64::from(deg));
+                assert!(got.values().iter().all(|v| v.is_finite()) && got.side(s, 1.0) * s >= -1e-6 * got.drag_n, "slope {slope_area} m², {deg}°: {got:?}");
+            }
+        }
+    }
+}
+
+/// A car parked on its brakes in a 15 m/s crosswind feels a small steady push and stays where it is.
+#[test]
+fn a_parked_car_stands_still_in_a_crosswind() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (name, cfg) in CARS {
+        let mut c = car(cfg(), PhysicsModel::V4, 0.0, &flat);
+        c.wind_world = Vec3::new(15.0, 0.0, 0.0);
+        let inp = VehicleInputs { brake: 1.0, ..VehicleInputs::default() };
+        let env = VehicleEnv::ground(&flat);
+        let mut from = c.position;
+        let mut push = [f64::INFINITY, f64::NEG_INFINITY];
+        for step in 0..5000 {
+            c.step(DT, &inp, &env);
+            if step == 1500 {
+                from = c.position;
+            }
+            if step >= 1500 {
+                push = [push[0].min(c.v4_aero.side_n), push[1].max(c.v4_aero.side_n)];
+            }
+        }
+        let crept = det64::hypot(c.position.x - from.x, c.position.z - from.z);
+        println!("{name}: pushed {push:.1?} N, crept {:.3} mm in 7 s", 1000.0 * crept);
+        assert!(push[0] > 50.0 && push[1] < 700.0 && push[1] - push[0] < 0.02 * push[1], "{name}: pushed {push:?} N");
+        assert!(crept < 0.002, "{name} crept {:.1} mm", 1000.0 * crept);
+    }
+}
