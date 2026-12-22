@@ -156,15 +156,16 @@ const NF_ABS_V3: NonFactoryAbsDry = NonFactoryAbsDry {
     decel_gate_share: None,
 };
 
-/// The non-factory ABS on V4, measured on full-pedal stops (280/200/120 km/h, two biases) and a braked turn at 0.8 g on
-/// five cars. Level 1 brakes at 0.97 of the slip the tyre brakes hardest at and each level 0.02 lower, so higher levels
-/// act sooner. Over the fleet level 3 stops within 1 % of the best constant pedal without ABS or shorter (the CAT04 3 %
-/// longer, the kart 21 %), and level 8 within 3 %. Each wheel's valve acts on its own, reapplies at the full rate (150 Hz
-/// at most) and vents shallowly, and a wheel below 0.7 of its target is not held off by its own deceleration:
-/// V3's coupled, deep-venting, slow-reapplying cycle braked 4–25 % longer than ABS off on a dry road and kept the
-/// pressure low while the tyres were below their peak.
+/// The non-factory ABS on V4. Level 1 brakes at 1.02 of the slip the tyre brakes hardest at, level 3 at that slip and each
+/// level above 0.015 lower, so higher levels act sooner. A wheel swings around its target, so it is on the peak only in
+/// passing: over the 22 cars that take one, level 3 stops 2 % longer at the median than each wheel held at its peak
+/// would (full pedal, dry). Full-pedal stops from 100 and 200 km/h stay as physics revision 5's, within 0.8 % at the
+/// median at levels 1, 3 and 12. Each wheel's valve acts on its own, reapplies at the full rate (150 Hz at most) and
+/// vents shallowly, and a wheel below 0.7 of its target is not held off by its own deceleration: V3's coupled,
+/// deep-venting, slow-reapplying cycle braked 4–25 % longer than ABS off on a dry road and kept the pressure low while
+/// the tyres were below their peak.
 const NF_ABS_V4: NonFactoryAbsDry = NonFactoryAbsDry {
-    peak_share: [0.97, 0.95, 0.93, 0.91, 0.89, 0.87, 0.85, 0.83, 0.81, 0.79, 0.77, 0.75],
+    peak_share: [1.02, 1.01, 1.0, 0.985, 0.97, 0.955, 0.94, 0.925, 0.91, 0.895, 0.88, 0.865],
     max_rate_hz: 150.0,
     reapply: 1.0,
     independence: 1.0,
