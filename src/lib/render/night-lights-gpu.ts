@@ -15,6 +15,11 @@ export interface NightLightsGpu {
    * a light each, up to the pool's size); `on` false hides every light (the approximations take over again)
    */
   update(night: number, beams: readonly HeadlightBeam[], beamCount: number, camera: THREE.Vector3, on: boolean): void;
+  /**
+   * The car the camera rides in, its driver's eye in the chassis' axes; null in a view from outside. The other cars'
+   * lights have no shadow, so what is inside this car takes none of a beam from behind
+   */
+  setCabin(chassis: THREE.Object3D | null, eye?: THREE.Vector3): void;
   /** How many lamp and beam lights are lit now (for the profile line) */
   readonly litCount: number;
   dispose(): void;

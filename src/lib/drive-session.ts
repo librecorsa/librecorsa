@@ -11265,6 +11265,7 @@ export class DriveSession {
               }
             : null,
         });
+        nightLights?.setCabin(view.anchor !== null && camAnchors ? camChassis : null, camAnchors?.cockpit.pos);
         // Road detail blur (surface-detail.ts surfaceMotion): the camera's travel along the ground since the last drawn
         // frame; a cut (a camera change, a replay scrub) or the setting off draws the detail as always
         if (settingsNow.graphics.roadDetailBlur && !inMenu) {
