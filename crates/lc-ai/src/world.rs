@@ -369,9 +369,9 @@ impl CarSlot {
         self.vehicle.reset(x, z, yaw, 0.0, true, env.ground, env.walls);
         // What steered it carried the blow-up in its integrators: the driver starts again from the centre of the road
         if let Some(d) = self.driver.as_mut() {
-            let tyre_grip_ref = d.tyre_grip_ref;
+            let (tyre_grip_ref, water) = (d.tyre_grip_ref, core::mem::take(&mut d.water));
             *d = AiDriverState::new(Arc::clone(&d.plan), d.cfg);
-            d.tyre_grip_ref = tyre_grip_ref;
+            (d.tyre_grip_ref, d.water) = (tyre_grip_ref, water);
             if let Some(a) = ai {
                 d.hold_lane(a.track, s, 0.0);
             }
@@ -928,6 +928,7 @@ impl SimWorld {
         }
         if self.physics_model == PhysicsModel::V4 {
             self.step_wakes_v4();
+            self.look_at_water();
         }
         self.step_cars(inputs);
         self.resolve_contacts();
@@ -1266,7 +1267,8 @@ impl SimWorld {
     /// The limits the AI driver of the car at grid place `car_idx` plans on: its grip share, then per speed of its
     /// table `[speed (m/s), cornering (g), braking (g), full-throttle acceleration (g)]` on level ground before the grip
     /// share (the plan's level-ground cornering at `v` is `lat_g(v) · G · grip`, its braking `brake_g(v) · G · grip`).
-    /// A V4 car with a V4 table plans on it ([`crate::ggv_tables_v4`]). `None` for an empty place or a car with no AI
+    /// A V4 car with a V4 table plans on it ([`crate::ggv_tables_v4`]), on a wet road on what the water it plans on leaves
+    /// of it ([`crate::wet_plan`]). `None` for an empty place or a car with no AI
     /// driver.
     #[must_use]
     pub fn ai_plan_limits(&self, car_idx: usize) -> Option<(f64, Vec<[f64; 4]>)> {
@@ -1274,7 +1276,11 @@ impl SimWorld {
         let d = self.slots.iter().find(|s| usize::from(s.car_index) == idx)?.driver.as_ref()?;
         let l = &d.plan.limits;
         let t = l.table;
-        Some((l.grip_scale, (0..t.speeds_ms.len()).map(|k| [t.speeds_ms[k], t.lat_g[k], t.brake_g[k], t.accel_g[k]]).collect()))
+        let row = |k: usize| {
+            let v = t.speeds_ms[k];
+            l.wet.as_ref().map_or([v, t.lat_g[k], t.brake_g[k], t.accel_g[k]], |w| [v, t.lat_g[k] * w.lateral(v), t.brake_g[k] * w.braking(v), l.traction(v) / crate::planner::G])
+        };
+        Some((l.grip_scale, (0..t.speeds_ms.len()).map(row).collect()))
     }
 
     /// The unloaded radius (m) of the tyres of the car at grid place `car_idx`, `[front, rear]`, on its current

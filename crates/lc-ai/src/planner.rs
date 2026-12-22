@@ -10,6 +10,7 @@ use lc_math::det64;
 
 use crate::js;
 use crate::spline::AiTrack;
+use crate::wet_plan::WetShare;
 use lc_sim::config::CarPhysicsConfig;
 
 /// `G`.
@@ -60,7 +61,7 @@ impl GgvTable {
 }
 
 /// `interp`: piecewise linear in `xs`, held at the ends (or extrapolated past the last on the last segment's slope).
-fn interp(xs: &[f64], ys: &[f64], x: f64, extrapolate_tail: bool) -> f64 {
+pub(crate) fn interp(xs: &[f64], ys: &[f64], x: f64, extrapolate_tail: bool) -> f64 {
     let n = xs.len();
     if x <= xs[0] {
         return ys[0];
@@ -90,6 +91,8 @@ pub struct CarLimits {
     mu_brake: f64,
     /// Full-lock path curvature, `tan(lock) / wheelbase` (1/m).
     pub lock_kappa: f64,
+    /// What the water on the road leaves of the table's grip ([`crate::wet_plan`]); `None` on a dry road.
+    pub wet: Option<WetShare>,
 }
 
 impl CarLimits {
@@ -97,7 +100,7 @@ impl CarLimits {
     #[must_use]
     pub fn new(table: &'static GgvTable, grip_scale: f64) -> Self {
         let lock_kappa = det64::tan(table.lock_road_deg * (core::f64::consts::PI / 180.0)) / table.wheelbase_m;
-        Self { table, grip_scale, mu_lat: table.lat_g[0], mu_brake: table.brake_g[0], lock_kappa }
+        Self { table, grip_scale, mu_lat: table.lat_g[0], mu_brake: table.brake_g[0], lock_kappa, wet: None }
     }
 
     /// The limits of `config` driving as model `model_id` (`None` for a car with no measured table): the measured
@@ -131,20 +134,49 @@ impl CarLimits {
     /// `lateral(v, gEff)`.
     #[must_use]
     pub fn lateral(&self, v: f64, g_eff: f64) -> f64 {
-        js::max(0.5, interp(self.table.speeds_ms, self.table.lat_g, v, false) * G + self.mu_lat * self.extra_load(g_eff)) * self.grip_scale
+        let dry = js::max(0.5, interp(self.table.speeds_ms, self.table.lat_g, v, false) * G + self.mu_lat * self.extra_load(g_eff)) * self.grip_scale;
+        self.wet.as_ref().map_or(dry, |w| dry * w.lateral(v))
     }
 
     /// `braking(v, gEff)`.
     #[must_use]
     pub fn braking(&self, v: f64, g_eff: f64) -> f64 {
-        js::max(0.5, interp(self.table.speeds_ms, self.table.brake_g, v, false) * G + self.mu_brake * self.extra_load(g_eff)) * self.grip_scale
+        let dry = js::max(0.5, interp(self.table.speeds_ms, self.table.brake_g, v, false) * G + self.mu_brake * self.extra_load(g_eff)) * self.grip_scale;
+        self.wet.as_ref().map_or(dry, |w| dry * w.braking(v))
     }
 
     /// `traction(v)`: forward acceleration at full throttle on level ground; 0 at top speed.
     #[must_use]
     pub fn traction(&self, v: f64) -> f64 {
-        let base = js::max(0.0, interp(self.table.speeds_ms, self.table.accel_g, v, true) * G);
+        let mut base = js::max(0.0, interp(self.table.speeds_ms, self.table.accel_g, v, true) * G);
+        if let Some(w) = self.wet.as_ref() {
+            base = js::min(base, w.braking(v) * self.dry_traction_grip(v));
+        }
         if self.grip_scale < 1.0 { base * js::pow(js::max(0.25, self.grip_scale), 0.75) } else { base }
+    }
+
+    /// What the driven tyres could put down at `v` on a dry road with the power to spin them (m/s²), for a wet one's
+    /// share of it: at the table's lowest speed the car's own drive (its tyres' limit in most cars, its engine's in the
+    /// rest, so never more than they have), grown with its braking as its downforce is; and never under half its
+    /// braking, the driven axle's part of a car's weight.
+    fn dry_traction_grip(&self, v: f64) -> f64 {
+        let t = self.table;
+        let brake = interp(t.speeds_ms, t.brake_g, v, false);
+        js::max(t.accel_g[0] * brake / js::max(0.1, t.brake_g[0]), 0.5 * brake) * G
+    }
+
+    /// These limits on the water that leaves `wet` of their grip. A grip share over 1 is what a driver was found to have
+    /// left over the table on a dry road; none of that is known of a wet one, so there it plans on the table's own.
+    #[must_use]
+    pub fn on_water(self, wet: WetShare) -> Self {
+        Self { wet: Some(wet), grip_scale: js::min(1.0, self.grip_scale), ..self }
+    }
+
+    /// These limits on a dry road: what the pedals are measured against, wet or dry (the brakes' and the engine's
+    /// torque goes with the pedal, not with the road).
+    #[must_use]
+    pub fn dry(&self) -> Self {
+        Self { wet: None, ..*self }
     }
 
     /// `topSpeedMs`: where traction falls to 0 on level ground.

@@ -61,6 +61,9 @@ pub enum HoldMode {
     Parked,
 }
 
+/// A driver of the field looks at the water its car is on once in this many steps (50 ms; [`SimWorld::look_at_water`]):
+/// a field of 20 has all looked in a second.
+const WATER_LOOK_STEPS: u64 = 25;
 /// A line bias eases towards the page's at this rate (m/s across). This model's own.
 const BIAS_RATE_MS: f64 = 2.0;
 /// The page's line bias is held to this (m).
@@ -297,15 +300,58 @@ impl SimWorld {
         };
         self.enable_ai_driver(car_idx, plan, cfg).map_err(|e| e.to_string())?;
         self.slots[k].field.line = Some((key.0, grip));
+        self.plan_for_water(k, 0.0);
         Ok(())
+    }
+
+    /// V4: one of the field's drivers a [`WATER_LOOK_STEPS`], in turn, looks at the water its car is on, so at most one
+    /// plan is made in that time.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    pub(super) fn look_at_water(&mut self) {
+        let n = self.slots.len() as u64;
+        if n == 0 || self.steps % WATER_LOOK_STEPS != 0 {
+            return;
+        }
+        let k = (self.steps / WATER_LOOK_STEPS % n) as usize;
+        self.plan_for_water(k, (WATER_LOOK_STEPS * n) as f64 * FIXED_DT);
+    }
+
+    /// Slot `k`'s AI driver, `dt` after it last looked, plans on what the water its V4 car is on leaves of its limits
+    /// ([`crate::wet_plan`]): the line it was given at the speeds that leaves it. Back on a dry road (on slicks) it has
+    /// the plan it was given again. A car of its model on its line, water and tyres already has the same plan: shared.
+    fn plan_for_water(&mut self, k: usize, dt: f64) {
+        let Some(track) = self.ai.as_deref().map(|f| &f.track) else { return };
+        let slot = &mut self.slots[k];
+        let Some(d) = slot.driver.as_mut().filter(|_| slot.vehicle.model == lc_sim::PhysicsModel::V4 && !slot.retired) else { return };
+        let on = d.water.look(&slot.vehicle, dt);
+        if on == d.water.on {
+            return;
+        }
+        d.water.on = on;
+        let given = d.water.given.take().unwrap_or_else(|| Arc::clone(&d.plan));
+        let Some(key) = on else {
+            d.plan = given;
+            return;
+        };
+        let shared = self.slots.iter().enumerate().find_map(|(i, s)| {
+            let o = s.driver.as_ref().filter(|_| i != k)?;
+            let same = o.water.on == Some(key) && o.water.given.as_ref().is_some_and(|g| Arc::ptr_eq(g, &given));
+            same.then(|| Arc::clone(&o.plan))
+        });
+        let slot = &mut self.slots[k];
+        let plan = shared.unwrap_or_else(|| Arc::new(DrivePlan::new(track, &given.n, key.limits(&slot.vehicle, &given.limits))));
+        if let Some(d) = slot.driver.as_mut() {
+            (d.plan, d.water.given) = (plan, Some(given));
+        }
     }
 
     /// One flying lap at the page's race fuel pace. The private field shares the road and plans but has
     /// its own car, clock, wake and track evolution. The out lap warms the car before the first crossing.
-    /// `waterMm` defaults to `0` (dry) when omitted so wet live sessions do not bias slick-tyre fuel estimates.
+    /// `waterMm` defaults to `0` (dry) when omitted so wet live sessions do not bias slick-tyre fuel estimates; `compound`
+    /// to the slicks a car starts on, so a lap on water names the rain tyre it is driven on.
     ///
     /// # Errors
-    /// Requires V4, a track, a known car and line, and `{fuelKg, waterMm?}`. An incomplete or fuel-starved
+    /// Requires V4, a track, a known car and line, and `{fuelKg, waterMm?, compound?}`. An incomplete or fuel-starved
     /// lap cannot supply a consumption estimate.
     pub fn measure_lap(&self, vehicle_code: u32, line_id: u32, json: &str) -> Result<String, String> {
         const WHAT: &str = "measure lap";
@@ -313,7 +359,7 @@ impl SimWorld {
             return Err("measure lap requires V4".into());
         }
         let o = object(json, WHAT)?;
-        known(&o, WHAT, &["fuelKg", "waterMm"])?;
+        known(&o, WHAT, &["fuelKg", "waterMm", "compound"])?;
         let kg = optional(&o, WHAT, "fuelKg")?.filter(|&x| x > 0.0).ok_or("measure lap needs a positive fuel load")?;
         let water = optional(&o, WHAT, "waterMm")?.unwrap_or(0.0);
         if water < 0.0 {
@@ -348,6 +394,9 @@ impl SimWorld {
         w.set_water_mm(water);
         w.load_ai_track(track.clone());
         w.field_lines.clone_from(&self.field_lines);
+        if let Some(c) = o.get("compound") {
+            w.set_tyres_json(1, &format!(r#"{{"compound": {c}}}"#))?;
+        }
         w.spawn_car(1, vehicle_code, x, y, z, track.heading_rad(s), 20.0).map_err(|e| e.to_string())?;
         w.set_car_fuel(1, kg, true)?;
         w.enable_ai_driver_on_line(1, line_id, r#"{"skill":1.03}"#)?;

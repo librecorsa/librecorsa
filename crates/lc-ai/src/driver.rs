@@ -24,6 +24,7 @@ use lc_sim::vehicle::{VehicleInputs, VehiclePhysics};
 use crate::js;
 use crate::planner::{DrivePlan, G};
 use crate::spline::{AiTrack, sample_grid};
+use crate::wet_plan::{WaterWatch, rubber_grip};
 
 /// A car's place on the lap for the others to read (`(s, lateral, speed)`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -265,6 +266,9 @@ pub struct AiDriverState {
     pub abs_when_held: bool,
     /// Its tyres' grip as it first drove ([`tyre_condition_grip`]; 0 until then), kept through a reset.
     pub tyre_grip_ref: f64,
+    /// The water it plans on, and the plan it was given to go back to ([`crate::wet_plan`]); its `plan` is that one's
+    /// line at the speeds the water leaves it.
+    pub water: WaterWatch,
 }
 
 /// What [`AiDriverState::traffic`] makes of the cars around: the lane to aim for and the speed to hold.
@@ -299,6 +303,7 @@ impl AiDriverState {
             slows_for_its_line: false,
             abs_when_held: false,
             tyre_grip_ref: 0.0,
+            water: WaterWatch::default(),
         }
     }
 
@@ -784,6 +789,9 @@ impl AiDriverState {
             _ => 1.0,
         };
         let tyre_grip = js::min(1.0, tyre_grip_now + TYRE_GRIP_UNFELT);
+        // On a wet plan, its rubber's grip at the temperature the water has it at: all of it, in its pace and its guard
+        let rubber = if plan.limits.wet.is_some() { rubber_grip(v) } else { 1.0 };
+        let (tyre_grip_now, tyre_grip) = if rubber < 1.0 { (tyre_grip_now * rubber, tyre_grip * rubber) } else { (tyre_grip_now, tyre_grip) };
         let pace = if df_lost > 0.0 && df_lost.is_finite() {
             let aero_share = js::max(0.0, 1.0 - plan.limits.lateral(0.0, G) / plan.limits.lateral(speed, G));
             self.cfg.skill * js::max(0.5, 1.0 - aero_share * df_lost).sqrt()
@@ -793,6 +801,8 @@ impl AiDriverState {
         let pace = if tyre_grip < 1.0 { pace * tyre_grip.sqrt() } else { pace };
         let alien = js::clamp((self.cfg.skill - 0.95) / 0.1, 0.0, 1.0);
         let lead = js::max(3.0, speed * 0.15);
+        // The pedals' feed-forward is a share of what a whole pedal does on a dry road, on a wet one too
+        let pedals = plan.limits.dry();
         let v0 = sample_grid(&plan.v_open, p.s + lead, plan.ds) * pace;
         let v1 = sample_grid(&plan.v_open, p.s + lead + 6.0, plan.ds) * pace;
         let a_ff = (v1 * v1 - v0 * v0) / 12.0;
@@ -802,12 +812,12 @@ impl AiDriverState {
                 let ve0 = sample_grid(&plan.v_expected, p.s + lead, plan.ds) * pace;
                 let ve1 = sample_grid(&plan.v_expected, p.s + lead + 6.0, plan.ds) * pace;
                 let a_exp = (ve1 * ve1 - ve0 * ve0) / 12.0;
-                (js::min(v0, ve0), js::clamp(a_exp / js::max(1.0, plan.limits.traction(speed)), 0.0, 1.0))
+                (js::min(v0, ve0), js::clamp(a_exp / js::max(1.0, pedals.traction(speed)), 0.0, 1.0))
             } else {
                 (f64::INFINITY, 1.0)
             }
         } else {
-            let ff = if a_ff >= 0.0 { 0.0 } else { a_ff / js::max(1.0, plan.limits.braking(speed, G) / plan.limits.grip_scale) };
+            let ff = if a_ff >= 0.0 { 0.0 } else { a_ff / js::max(1.0, pedals.braking(speed, G) / pedals.grip_scale) };
             (v0, js::clamp(ff, -1.0, 1.0))
         };
         // A cap below the plan (traffic, a rejoin) rules, with no feed-forward of the plan's own
@@ -903,7 +913,10 @@ impl AiDriverState {
         // ---- Its own aids: traction control on the driven wheels' spin, ABS per wheel on its lock
         let [dl, dr] = v.driven_wheels;
         let spin = if speed > 3.0 { js::max(w[dl].slip_ratio, w[dr].slip_ratio) } else { 0.0 };
-        self.tc = if spin > TC_SPIN { js::max(0.2, self.tc - 12.0 * dt) } else { js::min(1.0, self.tc + 4.0 * dt) };
+        // On a wet plan the driven tyres peak at less slip than that, and what they hold sideways goes with it: past their
+        // peak, together
+        let spinning = if plan.limits.wet.is_some() { speed > 3.0 && js::max(w[dl].slip_of_peak, w[dr].slip_of_peak) > 1.0 } else { spin > TC_SPIN };
+        self.tc = if spinning { js::max(0.2, self.tc - 12.0 * dt) } else { js::min(1.0, self.tc + 4.0 * dt) };
         let abs = ai_abs(&mut self.abs, w, speed, v.model, dt);
         if !brake.is_finite() {
             brake = 0.0;
