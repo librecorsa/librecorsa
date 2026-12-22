@@ -217,6 +217,7 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "ai_pit_request",
   "ai_pit_cancel",
   "set_car_fuel",
+  "set_tyres_json",
   "measure_lap",
   "ai_plan_limits",
   "tyre_radii_m",
