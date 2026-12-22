@@ -1615,6 +1615,13 @@ export class AiOpponentField implements AiRace {
     this.planStop(car);
   }
 
+  /**
+   * Each AI car's pace this tick: `car.pace` (its driver's this lap) times `share`, what its racecraft, the flags and its
+   * mistakes make of it. In `aiPaceScale` already for this field's own cars; a field whose cars are driven elsewhere
+   * hands it on (V4AiField)
+   */
+  protected driverPaceNow(_car: object, _share: number): void {}
+
   /** An AI car's target speed: its limit profile with the tuning, the skill, what it learnt and this lap's errors */
   private rebuildTarget(car: FieldCar): void {
     const hooks = car.hooks;
@@ -4157,6 +4164,7 @@ export class AiOpponentField implements AiRace {
       const planOffLine = me.aiPlan && this.rc.planOffLinePace > 0 && tracksOwnPlanChecks(me.vehicleId ?? '') ? 1 - this.rc.planOffLinePace * Math.abs(car.biasM) : 1;
       const offLine = (me.aiPlan ? planOffLine : 1 - 0.012 * Math.abs(car.biasM)) * (1 - 0.015 * pastReach);
       me.aiPaceScale = Math.min(me.aiPlan ? 1.03 : 1.035, planned * attackPush * switchbackPaceMult) * offLine * dirtyAirPenalty * yellowLift * blueLift * mistakePaceMult;
+      this.driverPaceNow(car, attackPush * switchbackPaceMult * yellowLift * blueLift * mistakePaceMult);
       me.aiSpeedCapMs = speedCap;
       me.aiTopSpeedOpen = yellowLift === 1 && blueLift === 1;
       // Tactical ERS / battery intent: conserve under yellow, low SoC, or clear air when depleted;
