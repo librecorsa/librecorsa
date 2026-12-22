@@ -2,7 +2,9 @@
 Builds the LC-GT3, version 3 (docs/cars/lc-gt3.md): run inside Blender.
 
   Blender -b --factory-startup --threads 2 --python scripts/cars/build_lc_gt3_v3.py -- --out car.glb
-      [--blend car.blend] [--only nose,front]        (--only: just these panels and modules, while working on them)
+      [--blend car.blend] [--only nose,front] [--front low]
+
+--only builds just these panels and modules, while working on them; --front picks one of the front ends (car.FRONTS).
 
 The modules are in scripts/cars/lc_gt3_v3/: form.py is the body's shape, skin.py cuts panels and makes parts from it,
 panels.py has the shut lines, and the aero, openings and glass have a module each. studio.py renders the result.
@@ -28,10 +30,11 @@ def main():
     ap.add_argument("--blend")
     ap.add_argument("--no-wheels", action="store_true")
     ap.add_argument("--only", type=lambda v: v.split(","))
+    ap.add_argument("--front", default="round2", help="which proposal for the front end: round2, low, framed, ring")
     a = ap.parse_args(argv)
     t = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    report = car.build(wheels=not a.no_wheels, only=a.only)
+    report = car.build(with_wheels=not a.no_wheels, only=a.only, front=a.front)
     bpy.ops.export_scene.gltf(filepath=os.path.abspath(a.out), export_format="GLB", export_yup=True, export_apply=False,
                               export_animations=False, export_extras=True)
     if a.blend:

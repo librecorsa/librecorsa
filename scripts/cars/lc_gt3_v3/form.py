@@ -73,6 +73,7 @@ def _face(z, centre, sweep):
 NOSE = _face([0.05, 0.20, 0.35, 0.50, 0.62, 0.75],
              [(-2.164, 0.96), (-2.190, 1.0), (-2.182, 1.0), (-2.131, 0.98), (-2.045, 0.93), (-1.900, 0.87)],
              [0.0, 0.015, 0.060, 0.142, 0.249, 0.392, 0.545])
+NOSE_K = 0.125         # the blend round the nose's corners
 # the y of the rear face: nearly flat, cut in under the deck's lip, and under TAIL_FOOT leaning in to the diffuser's roof
 _TAIL = _face([0.05, 0.20, 0.38, 0.52, 0.66, 0.80, 0.92],
              [(2.040, 1.0), (2.092, 1.0), (2.136, 1.0), (2.150, 1.0), (2.156, 1.0), (2.170, 1.0), (2.222, 1.0)],
@@ -120,6 +121,14 @@ _TUCK = Spline([-1.0, -0.80, -0.62, -0.46, -0.30, -0.10, 0.20, 0.45, 0.65, 0.95]
 _TUCK_H = Spline([-1.0, -0.70, -0.46, 0.0, 0.65, 0.95], [0.110, 0.125, 0.150, 0.170, 0.150, 0.130])
 
 
+# what a front end carves into the views: how far its face, its sides and its top stand in, over (z, x), (y, z) and (x, y)
+CARVE = {"nose": None, "side": None, "top": None}
+
+
+def carved(view, a, b):
+    return CARVE[view](a, b) if CARVE[view] else 0.0
+
+
 def arch_r(y, z, end):
     a = ARCH[end]
     yc = (-WHEEL_Y if end == "F" else WHEEL_Y) + a["dy"]
@@ -165,6 +174,7 @@ class Form:
         # the bands round the wheel openings; the front one has run out where it meets the shoulder over the wheel
         low = TOP(y, np.full_like(y, 0.95)) - _K_SHOULDER(y, np.zeros_like(y))
         x = x + flare(y, z, "F") * step(z, 0.02, 0.20) * step(z, low + 0.01, low - 0.07) + flare(y, z, "R") * step(z, 0.02, 0.20)
+        x = x - carved("side", y, z)
         return x - tuck(y, z) if self.door else x
 
     def top(self, x, y):
@@ -172,7 +182,7 @@ class Form:
         # the bonnet's raised centre: a crisp-edged plateau that grows out of the nose and widens towards the screen
         xb = 0.415 + 0.145 * (y + 1.95)
         z = z + 0.013 * step(np.abs(x), xb + 0.042, xb) * step(y, -1.97, -1.62) * step(y, -0.60, -0.95)
-        return z
+        return z - carved("top", x, y)
 
     @staticmethod
     def shoulder_k(x, y):
@@ -180,7 +190,7 @@ class Form:
 
     def around(self, x, y, z):
         """The car's side, nose and tail as one wall"""
-        return smax(smax(x - self.side(y, z), NOSE(z, x) - y, 0.125), y - TAIL(z, x), TAIL_K)
+        return smax(smax(x - self.side(y, z), NOSE(z, x) + carved("nose", z, x) - y, NOSE_K), y - TAIL(z, x), TAIL_K)
 
     def f(self, P):
         x, y, z = np.abs(P[..., 0]), P[..., 1], P[..., 2]
@@ -279,6 +289,27 @@ class Top:
         return np.asarray(P, float)[:, :2].copy()
 
 
+class Hood(Top):
+    """(x, t) for a bonnet that runs on down over the nose: straight up like Top behind Y0, and ahead of it rays that fan
+    out forwards round a line across the car, t metres of arc of radius R"""
+    Y0, R = -1.95, 0.25
+
+    def __init__(self):
+        super().__init__(z0=0.40)
+
+    def rays(self, q):
+        O, D = super().rays(q)
+        a = np.maximum(self.Y0 - q[:, 1], 0.0) / self.R
+        O[:, 1] = np.maximum(q[:, 1], self.Y0)
+        D[:, 1], D[:, 2] = -np.sin(a), np.cos(a)
+        return O, D
+
+    def flat(self, P):
+        P = np.asarray(P, float)
+        a = np.arctan2(self.Y0 - P[:, 1], P[:, 2] - self.z0)
+        return np.stack([P[:, 0], np.where(P[:, 1] > self.Y0, P[:, 1], self.Y0 - self.R * a)], 1)
+
+
 class SideView:
     """(y, z) seen from the left: rays run outwards"""
     reach = 0.95
@@ -325,7 +356,7 @@ class Arc:
         return np.stack([self.R * np.arctan2(P[:, 0], P[:, 2] - self.Z0), P[:, 1]], 1)
 
 
-RIM, RIMT, ARC, TOPV, SIDEV, FRONTV, REARV = Rim(), Rim(tail=True, yr=1.48), Arc(), Top(), SideView(), EndView(-1), EndView(+1)
+RIM, RIMT, ARC, TOPV, HOOD, SIDEV, FRONTV, REARV = Rim(), Rim(tail=True, yr=1.48), Arc(), Top(), Hood(), SideView(), EndView(-1), EndView(+1)
 VIEWS = {"side": SIDEV, "top": TOPV, "front": FRONTV, "rear": REARV, "rim": RIM, "rimt": RIMT, "arc": ARC}
 
 
@@ -407,8 +438,8 @@ def search(form, fam, O, D, q, coarse=40, fine=22):
 # ---------------------------------------------------------------------------------------------------------------------
 def crest(form, fam, s, r):
     """The points at stations s of a rim family that lie at r across the shoulder (Form.shoulder)"""
-    lo, hi = np.full(len(s), 0.02), np.full(len(s), 0.52)
-    for _ in range(18):
+    lo, hi = np.full(len(s), -0.12), np.full(len(s), 0.52)
+    for _ in range(19):
         w = 0.5 * (lo + hi)
         low = form.shoulder(land(form, fam, np.stack([s, w], 1))) > r        # still on the side's half
         lo, hi = np.where(low, w, lo), np.where(low, hi, w)

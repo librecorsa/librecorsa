@@ -1,8 +1,8 @@
 """Puts the LC-GT3 v3 together: body panels, openings, aero, glass and wheels, as Blender objects."""
+import importlib
 import time
 
 import floor
-import front
 import palette
 import panels
 import rear
@@ -10,24 +10,28 @@ import sides
 import top
 import wheels
 
-MODULES = (front, top, sides, rear, floor)
+MODULES = (top, sides, rear, floor)
+FRONTS = {"round2": "front", "low": "face_low", "framed": "face_framed", "ring": "face_ring"}       # until one is chosen
 SIDED = ("wing", "cove", "door", "cheek", "quarter", "side_glass", "side_post", "side_rear")     # drawn on the left only
 
 
-def build(with_wheels=True, only=None):
-    """`only`: names of panels to cut and modules to run (front, top, sides, rear, wing, floor), while working on them"""
+def build(with_wheels=True, only=None, front="round2"):
+    """`only`: names of panels to cut and modules to run (front, top, sides, rear, wing, floor), while working on them. `front`:
+    which of the proposals for the front end"""
+    face = importlib.import_module(FRONTS[front])
+    face.shape()
     mats = palette.materials()
     t = time.time()
-    L = panels.shut_lines()
-    modules = {m.__name__: m for m in MODULES if only is None or m.__name__ in only}
+    L = panels.shut_lines(face)
+    modules = {name: m for name, m in ((("front", face),) + tuple((m.__name__, m) for m in MODULES)) if only is None or name in only}
     H = {}
     for m in modules.values():
         for name, (loops, edges) in (m.holes(L) if hasattr(m, "holes") else {}).items():
             H.setdefault(name, []).extend(loops)
             H.setdefault(name + "_edges", []).extend(edges)
     print("lines and openings", round(time.time() - t, 1), "s", flush=True)
-    P = panels.build_panels(L, H, only)
-    for name in SIDED:
+    P = panels.build_panels(L, H, face, only)
+    for name in SIDED + getattr(face, "SIDED", ()):
         if name in P:
             P[name].both()
     print("panels", round(time.time() - t, 1), "s", flush=True)

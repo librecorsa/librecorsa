@@ -4,6 +4,7 @@ Contact sheets from studio.py's pictures (needs Pillow: `uv run --with pillow py
   sheet.py OUT.jpg --cols 2 --width 1000 a.jpg b.jpg ...          any pictures in a grid, each with its file name
   sheet.py OUT.jpg --old DIR --new DIR --look clay --width 1000   the eight fixed views, old on the left, new on the right
                                                                   (--tags "round 1,round 2" names the two sides)
+  sheet.py OUT.jpg --columns "one=DIR,two=DIR" --rows clay_front,material_front34       a named column for each folder
 """
 import argparse
 import os
@@ -31,6 +32,8 @@ def main():
     ap.add_argument("--look", default="clay")
     ap.add_argument("--tags", default="old,new")
     ap.add_argument("--views", default=",".join(VIEWS))
+    ap.add_argument("--columns")
+    ap.add_argument("--rows")
     a = ap.parse_args()
     items = [(p, os.path.basename(p).rsplit(".", 1)[0]) for p in a.images]
     if a.old:
@@ -38,6 +41,10 @@ def main():
         for v in a.views.split(","):
             for d, tag in zip((a.old, a.new), a.tags.split(",")):
                 items.append((os.path.join(d, f"{a.look}_{v}.jpg"), f"{tag}  {v}"))
+    if a.columns:
+        columns = [c.split("=") for c in a.columns.split(",")]
+        a.cols = len(columns)
+        items = [(os.path.join(d, f"{row}.jpg"), f"{tag}   {row.replace('_', ' ')}") for row in a.rows.split(",") for tag, d in columns]
     pics = []
     for p, label in items:
         im = Image.open(p).convert("RGB")

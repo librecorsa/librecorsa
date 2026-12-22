@@ -8,14 +8,56 @@ through the bonnet's two exits (top.py). Each corner duct feeds the brake behind
 
 import numpy as np
 
-from form import FRONTV, RIM, SIDEV, land, line
-from panels import BASE, BLACK, CARBON, PAINT, lamp_loop, oval
+from form import FRONTV, RIM, SIDEV, TOPV, land, line
+from panels import BASE, BLACK, CARBON, CLIP_Z, PAINT, arch_angle, arch_point, arch_run, chain_open, oval, split_at, whole
 from parts import across, duct, fin, flat_loop, grow, hexmesh, mesh_sheet, recess
 from skin import Part, cap, grid, panel, plate, tube, wall
 from smooth import Spline, path, polyline_resample, round_corners, step, unit
 
 GRILLE = dict(a=0.578, b=0.096, z=0.390, p=3.0, q=2.3)
 MOUTH = (0.119, 0.223)              # its foot and its top
+
+
+def shape():
+    """This front end needs nothing changed in form.py's tables: they are its own"""
+
+
+def lines():
+    """The shut lines ahead of the front wheel"""
+    # the front end's shut line: over the bonnet's front edge just behind the crease, on over the lamp and down to the wheel, all one line
+    keys = [("top", 0, -2.006), ("top", 0.25, -1.998), ("top", 0.44, -1.970), ("top", 0.585, -1.922), ("top", 0.70, -1.867), ("top", 0.80, -1.804), ("top", 0.885, -1.737)]
+    over = line(BASE, TOPV, keys[:-1])
+    round_ = line(BASE, RIM, keys[3:] + [("side", -1.713, 0.640), ("side", -1.701, 0.572), ("side", *arch_point("F", CLIP_Z, True))])
+    bonnet_front, rest = split_at(over, 0.585, 0)
+    clip = chain_open(split_at(rest, 0.70, 0)[0], split_at(round_, 0.70, 0)[1])
+    return {"bonnet_front": bonnet_front, "clip": clip}
+
+
+CHIN_Z = 0.150
+
+
+def chin_line():
+    """Where the nose's paint ends and the carbon round the mouth begins, from the middle to the wheel opening"""
+    mid = line(BASE, FRONTV, [("front", 0, 0.262), ("front", 0.35, 0.261), ("front", 0.56, 0.250), ("front", 0.68, 0.205), ("front", 0.78, 0.164), ("front", 0.86, 0.153)])
+    end = line(BASE, RIM, [("front", 0.68, 0.205), ("front", 0.78, 0.164), ("front", 0.86, 0.153), ("side", -1.80, CHIN_Z), ("side", *arch_point("F", CHIN_Z, True))])
+    return chain_open(split_at(mid, 0.78, 0)[0], split_at(end, 0.78, 0)[1])
+
+
+def lamp_loop():
+    """The headlight's opening: a slim blade that starts at a point beside the grille and widens to the corner"""
+    keys = [("front", 0.452, 0.513, "c"), ("front", 0.58, 0.535), ("front", 0.72, 0.562), ("front", 0.882, 0.595, "c"), ("front", 0.896, 0.568),
+            ("front", 0.890, 0.543, "c"), ("front", 0.74, 0.520), ("front", 0.60, 0.509), ("front", 0.452, 0.513, "c")]
+    return line(BASE, FRONTV, keys)[:-1]
+
+
+def cut_panels(cut, L):
+    """The painted nose and the carbon under it"""
+    # nose clip: everything ahead of the bonnet and the wings, down to the carbon of the chin
+    chin = chin_line()
+    a0, a1 = arch_angle("F", CLIP_Z, True), arch_angle("F", CHIN_Z, True)
+    cut("nose", "nose", BASE, RIM, whole(chain_open(L["bonnet_front"], L["clip"], arch_run("F", a0, a1), chin[::-1])), PAINT, 0.005, 0.028)
+    foot_l = line(BASE, RIM, [("side", *arch_point("F", 0.105, True)), ("side", -1.75, 0.105), ("front", 0.80, 0.105), ("front", 0.5, 0.105), ("front", 0, 0.105)])
+    cut("chin", "chin", BASE, RIM, whole(chain_open(chin, arch_run("F", a1, arch_angle("F", 0.105, True), 8), foot_l)), CARBON, 0.004, 0.018)
 
 
 def grille_flat(d=0.0):
@@ -87,10 +129,12 @@ def grille(p):
 VANES = (0.215, 0.455)
 
 
-def mouth(p):
-    m = land(BASE, FRONTV, mouth_flat())
+def mouth(p, flat=None, vanes=None, top=MOUTH[1]):
+    """The duct over the splitter, with its mesh, the radiator behind it and turning vanes at `vanes`"""
+    flat = mouth_flat() if flat is None else flat
+    m = land(BASE, FRONTV, flat)
     duct(p, FRONTV, m, (0, 1, 0.22), 0.26, BLACK, taper=0.05, start=0.022, inset=0.005, corner=0, back_material=None, rows=1)
-    f = grow(flat_loop(FRONTV, mouth_flat()), -0.006)
+    f = grow(flat_loop(FRONTV, flat), -0.006)
 
     def back(q):
         P_ = land(BASE, FRONTV, q)
@@ -101,10 +145,10 @@ def mouth(p):
     core = np.stack([np.stack([x, np.full(9, -1.890 + 0.20 * k), np.full(9, 0.078 + 0.50 * k)], 1) for k in t])
     grid(p, core, "liner_black", out=(0, -1, 0.4))
     # turning vanes: two a side; the outer pair stands in line with the splitter's stays
-    for x in VANES:
+    for x in vanes or VANES:
         y0 = float(land(BASE, FRONTV, np.array([[x, 0.16]]))[0, 1])
         for s in (1, -1):
-            fin(p, [(y0 + 0.012, 0.075), (y0 + 0.030, MOUTH[1] + 0.012), (y0 + 0.19, MOUTH[1] + 0.012), (y0 + 0.22, 0.075)], s * x, 0.0065, CARBON, corner=0.008, h=0.2)
+            fin(p, [(y0 + 0.012, 0.075), (y0 + 0.030, top + 0.012), (y0 + 0.19, top + 0.012), (y0 + 0.22, 0.075)], s * x, 0.0065, CARBON, corner=0.008, h=0.2)
 
 
 def corner(p):
@@ -247,5 +291,6 @@ def dive_plane(p, root, width, thick=0.0055):
 
 
 def dive_planes(p):
+    """Two blades on each corner"""
     dive_plane(p, [(-1.898, 0.214), (-1.858, 0.232), (-1.812, 0.264), (-1.764, 0.312)], [0.010, 0.050, 0.060, 0.052])
     dive_plane(p, [(-1.890, 0.362), (-1.850, 0.380), (-1.802, 0.411), (-1.756, 0.456)], [0.010, 0.045, 0.055, 0.048])

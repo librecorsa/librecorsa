@@ -82,17 +82,12 @@ def leave_arch(end, keys, fam):
     return line(BASE, fam, on + keys, per=10)[20:]
 
 
-def shut_lines():
+def shut_lines(face):
+    """Every shut line by name. `face`: the module that draws the front end; the lines ahead of the front wheel are its own"""
     B, D = BASE, DOOR
-    L = {}
-    # the nose clip: over the bonnet's front edge just behind the crease, on over the lamp and down to the wheel, all one line
-    keys = [("top", 0, -2.006), ("top", 0.25, -1.998), ("top", 0.44, -1.970), ("top", 0.585, -1.922), ("top", 0.70, -1.867), ("top", 0.80, -1.804), ("top", 0.885, -1.737)]
-    over = line(B, TOPV, keys[:-1])
-    round_ = line(B, RIM, keys[3:] + [("side", -1.713, 0.640), ("side", -1.701, 0.572), ("side", *arch_point("F", 0.50, True))])
-    L["bonnet_front"], rest = split_at(over, 0.585, 0)
-    L["clip"] = chain_open(split_at(rest, 0.70, 0)[0], split_at(round_, 0.70, 0)[1])
+    L = face.lines()
     # bonnet: its sides in the valley beside the wings' crowns, its rear edge at the cowl
-    L["bonnet_side"] = line(B, TOPV, [("top", 0.585, -1.922), ("top", 0.600, -1.79), ("top", 0.622, -1.60), ("top", 0.643, -1.30),
+    L["bonnet_side"] = line(B, getattr(face, "BONNET", TOPV), [getattr(face, "BONNET_CORNER", ("top", 0.585, -1.922)), ("top", 0.600, -1.79), ("top", 0.622, -1.60), ("top", 0.643, -1.30),
                                       ("top", 0.658, -1.0), ("top", 0.667, -0.75), ("top", 0.672, -0.515)])
     L["bonnet_rear"] = line(B, TOPV, [("top", 0, -0.715), ("top", 0.30, -0.690), ("top", 0.52, -0.615), ("top", 0.672, -0.515)])
     # windscreen and rear screen
@@ -138,6 +133,7 @@ DOOR_Y = -0.462                       # the door's front edge where it crosses t
 SCOOP_TOP = 0.655                     # where the crease ends in the rear intake's lip
 LIP_Z, QUARTER_Z = 0.846, F.TAIL_FOOT       # the paint's edges at the back: under the deck's lip, and at the quarter's foot
 TAIL_C = 0.672
+CLIP_Z = 0.50                         # how high the front end's shut line meets the wheel opening
 
 
 def arch_point(end, z, front):
@@ -161,13 +157,6 @@ def bezel_flat(a, b):
     o = oval(a, b, n=120, p=3.6, q=2.6)
     o[:, 1] += TAIL_C + 0.006 * (o[:, 0] / a) ** 2
     return o
-
-
-def lamp_loop():
-    """The headlight's opening: a slim blade that starts at a point beside the grille and widens to the corner"""
-    keys = [("front", 0.452, 0.513, "c"), ("front", 0.58, 0.535), ("front", 0.72, 0.562), ("front", 0.882, 0.595, "c"), ("front", 0.896, 0.568),
-            ("front", 0.890, 0.543, "c"), ("front", 0.74, 0.520), ("front", 0.60, 0.509), ("front", 0.452, 0.513, "c")]
-    return line(BASE, F.FRONTV, keys)[:-1]
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -218,10 +207,14 @@ def guides(L, only=None):
     return G
 
 
-def build_panels(L, H, only=None):
+def build_panels(L, H, face, only=None):
     """Every body panel as a dict of Parts. H: the holes cut in them (loops on the surface) and those holes' edges, from
-    the modules that fill them. `only`: just the panels named"""
+    the modules that fill them. `face` cuts the panels ahead of the front wheel. `only`: just the panels named"""
     P, G = {}, guides(L, only)
+    for name, rows in (face.guides() if hasattr(face, "guides") else {}).items():
+        G[name] = G.get(name, []) + rows
+
+    a0 = arch_angle("F", CLIP_Z, True)
 
     def cut(name, title, form, fam, loop, material, corner, flange, r=0.0025, **kw):
         if only is None or name in only:
@@ -233,17 +226,12 @@ def build_panels(L, H, only=None):
     foot = split_at(L["dlo_foot"], 0.585)
 
     loop = chain(mirror_run(L["bonnet_front"]), L["bonnet_side"], mirror_run(L["bonnet_rear"])[::-1], L["bonnet_side"][::-1] * [-1, 1, 1])
-    cut("bonnet", "bonnet", B, TOPV, loop, PAINT, 0.014, 0.016)
+    cut("bonnet", "bonnet", B, getattr(face, "BONNET", TOPV), loop, PAINT, 0.014, 0.016)
 
     loop = whole(chain_open(L["bonnet_rear"], L["cowl_corner"], L["screen_foot"][::-1]))
     cut("cowl", "cowl", B, TOPV, loop, BLACK, 0.004, 0.012, sink=0.006)
 
-    # nose clip: everything ahead of the bonnet and the wings, down to the carbon of the chin
-    chin = chin_line()
-    a0, a1 = arch_angle("F", 0.50, True), arch_angle("F", CHIN_Z, True)
-    cut("nose", "nose", B, RIM, whole(chain_open(L["bonnet_front"], L["clip"], arch_run("F", a0, a1), chin[::-1])), PAINT, 0.005, 0.028)
-    foot_l = line(B, RIM, [("side", *arch_point("F", 0.105, True)), ("side", -1.75, 0.105), ("front", 0.80, 0.105), ("front", 0.5, 0.105), ("front", 0, 0.105)])
-    cut("chin", "chin", B, RIM, whole(chain_open(chin, arch_run("F", a1, arch_angle("F", 0.105, True), 8), foot_l)), CARBON, 0.004, 0.018)
+    face.cut_panels(cut, L)
 
     loop = chain(L["clip"][::-1], L["bonnet_side"], L["cowl_corner"], L["pillar_foot"], L["door_front"], L["wing_trail"][::-1], arch_run("F", LEAVE, a0, 80))
     cut("wing", "front_wing", B, RIM, loop, PAINT, 0.007, 0.028, r=0.0020)
@@ -285,14 +273,6 @@ def build_panels(L, H, only=None):
 
 
 TAIL_SINK = 0.009
-CHIN_Z = 0.150
-
-
-def chin_line():
-    """Where the nose's paint ends and the carbon round the mouth begins, from the middle to the wheel opening"""
-    mid = line(BASE, F.FRONTV, [("front", 0, 0.262), ("front", 0.35, 0.261), ("front", 0.56, 0.250), ("front", 0.68, 0.205), ("front", 0.78, 0.164), ("front", 0.86, 0.153)])
-    end = line(BASE, RIM, [("front", 0.68, 0.205), ("front", 0.78, 0.164), ("front", 0.86, 0.153), ("side", -1.80, CHIN_Z), ("side", *arch_point("F", CHIN_Z, True))])
-    return chain_open(split_at(mid, 0.78, 0)[0], split_at(end, 0.78, 0)[1])
 
 
 def chain_open(*runs):
