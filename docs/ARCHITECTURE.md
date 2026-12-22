@@ -50,7 +50,7 @@ The active circuit is stored as a module-level global (`src/lib/track-data.ts`),
 - **Extrapolation:** the page projects the latest state forward by velocity and yaw rate up to render time (`car-state.ts`), capped at 50 ms.
 - **Physics step:** 2 ms with four sub-steps (2 kHz), set by `FIXED_DT` and `SUBSTEPS` in `f12026-car/VehiclePhysics.ts`. Each 4 ms worker tick runs two physics steps. Race AI cars can use a lighter two-sub-step path.
 - **The frame-rate cap only skips drawing** (`render/frame-pacer.ts`): input, physics, networking, and lap timing keep running.
-- **Other workers:** car LOD simplification (`render/car-lod-worker.ts`), the meshopt decoder, the KTX2 transcoder, and the service worker (`public/sw.js`).
+- **Other workers:** car LOD simplification (`render/car-lod-worker.ts`), the meshopt decoder, the KTX2 transcoder, the model downloads (`loading/downloads.ts`), and the service worker (`public/sw.js`).
 
 ## Physics
 

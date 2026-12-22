@@ -1,6 +1,7 @@
-import { LoaderUtils } from "three";
+import { FileLoader, LoaderUtils } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder as ThreeMeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { startDownload, type DownloadProgress } from "@/lib/loading/downloads";
 import { takeEarly } from "@/lib/loading/early-files";
 import { activeKtx2Loader, ktx2ReleaseTexels, ktx2TextureCheck } from "@/lib/render/ktx2";
 import { isSealed, openSealed } from "@/lib/sealed-content";
@@ -98,19 +99,19 @@ export const MeshoptDecoder: typeof ThreeMeshoptDecoder = {
 
 /**
  * A GLTFLoader that opens sealed files first (sealed-content.ts): the hosted cars and circuits are sealed on R2. The
- * download is still three's (with its progress and the X-File-Size it reads); the file is opened when it is parsed, so
- * `load`, `loadAsync`, `parse` and `parseAsync` all take sealed and plain files alike.
+ * file comes in on a worker (loading/downloads.ts), or through three's own download where that can't; it is opened when
+ * it is parsed, so `load`, `loadAsync`, `parse` and `parseAsync` all take sealed and plain files alike.
  */
 class SealedGltfLoader extends GLTFLoader {
   /** A file the page's start asked for already (loading/early-files.ts) is taken over instead of asked for again */
   override load(url: string, onLoad: (gltf: GLTF) => void, onProgress?: (event: ProgressEvent) => void, onError?: (err: unknown) => void): void {
-    const early = takeEarly(url);
-    if (!early) {
+    const file = takeEarly(url) ?? startDownload(url);
+    if (!file) {
       super.load(url, onLoad, onProgress, onError);
       return;
     }
-    if (onProgress) early.onProgress((p) => onProgress(p as ProgressEvent));
-    early.bytes.then(
+    if (onProgress) file.onProgress((p) => onProgress(p as ProgressEvent));
+    file.bytes.then(
       (data) => {
         // (as three's load() does around parse: a file that throws fails its load rather than leaving it waiting)
         try {
@@ -143,6 +144,18 @@ class SealedGltfLoader extends GLTFLoader {
       }
     );
   }
+}
+
+/**
+ * A model file's bytes at low priority, to be parsed later: on the worker, or through three's own download where that
+ * can't
+ */
+export function loadBytesQuietly(url: string, onProgress: (progress: DownloadProgress) => void): Promise<ArrayBuffer> {
+  const threes = () => new FileLoader().setResponseType("arraybuffer").setPriority("low").loadAsync(url, onProgress) as Promise<ArrayBuffer>;
+  const file = startDownload(url, true);
+  if (!file) return threes();
+  file.onProgress(onProgress);
+  return file.bytes.catch(threes);
 }
 
 /**
