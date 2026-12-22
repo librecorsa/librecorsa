@@ -54,6 +54,12 @@ export const VEHICLE_CODES: Readonly<Record<VehicleModelId, number>> = Object.fr
   "oreca-07": 27,
   "vanwall-680": 28,
   ka100: 29,
+  "mclaren-mp4-13": 30,
+  "fr35-2014": 31,
+  "mx5-cup": 32,
+  euronascar: 33,
+  "lamborghini-diablo-se30-jota": 34,
+  "legends-car": 35,
 });
 
 const MODEL_OF_CODE: ReadonlyMap<number, VehicleModelId> = new Map(

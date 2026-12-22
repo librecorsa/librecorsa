@@ -86,6 +86,12 @@ import { COPA_MONTANA_CONFIG } from "./sim/stock/CopaMontanaConfig";
 import { F12007_CONFIG } from "./sim/f1-2007/F12007Config";
 import { VW_SCIROCCO_CONFIG } from "./sim/road/VwSciroccoConfig";
 import { KA100_KART_CONFIG } from "./sim/kart/Ka100Config";
+import { MCLAREN_MP4_13_CONFIG } from "./sim/formula/McLarenMp413Config";
+import { FR35_CONFIG } from "./sim/formula/Fr35Config";
+import { MX5_CUP_CONFIG } from "./sim/gt3/Mx5CupConfig";
+import { EURO_NASCAR_CONFIG } from "./sim/stock/EuroNascarConfig";
+import { DIABLO_SE30_JOTA_CONFIG } from "./sim/road/DiabloSe30JotaConfig";
+import { LEGENDS_CAR_CONFIG } from "./sim/stock/LegendsCarConfig";
 import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
 import { type AcquiredSlot, FIXED_DT_S, HudFrame, INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
 import { MAX_COMMAND_DT_S, MAX_STEPS_PER_CALL } from "./sim/transport/wasm-sim-worker";
@@ -139,6 +145,12 @@ const CAR_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
   "f1-2007": F12007_CONFIG as unknown as CarPhysicsConfig,
   cat04: CAT04_CONFIG as unknown as CarPhysicsConfig,
   ka100: KA100_KART_CONFIG as unknown as CarPhysicsConfig,
+  "mclaren-mp4-13": MCLAREN_MP4_13_CONFIG as unknown as CarPhysicsConfig,
+  "fr35-2014": FR35_CONFIG as unknown as CarPhysicsConfig,
+  "mx5-cup": MX5_CUP_CONFIG as unknown as CarPhysicsConfig,
+  euronascar: EURO_NASCAR_CONFIG as unknown as CarPhysicsConfig,
+  "lamborghini-diablo-se30-jota": DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig,
+  "legends-car": LEGENDS_CAR_CONFIG as unknown as CarPhysicsConfig,
 };
 
 /** The config JSON `registerCarConfigJson` takes for a car (carConfigToJson of the config the TS sim runs) */
