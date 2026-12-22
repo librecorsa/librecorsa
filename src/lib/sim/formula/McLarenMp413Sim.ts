@@ -79,6 +79,9 @@ export const MCLAREN_MP4_13_SIM_PROFILE: CarSimProfile = {
   coldPsiRange: [14, 29],
   frontCamberRange: [-4.1, 0],
   rearCamberRange: [-2.1, 0],
+  // −0.07° (toe-out) front, +0.1° (toe-in) rear [derived suspensions.ini TOE_OUT]: each tie rod that much longer, 0.15 mm
+  // on a 132 mm steering arm ahead of the front hub's kingpin axis, 0.3 mm on a 178 mm one behind the rear's
+  staticToeDeg: { front: -0.07, rear: 0.1 },
   // 200° of rim lock each way on a 13.6:1 rack [spec car.ini STEER_LOCK, STEER_RATIO]
   steerRatio: 13.6,
   tcMinSpeedMs: E.tcMinSpeedKmh / 3.6,

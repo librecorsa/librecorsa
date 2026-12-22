@@ -34,6 +34,7 @@ import { steadyRamp } from '../lib/handling-tests';
 import { measureDownshift, measureUpshift } from '../lib/upshift-test';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
 import { hasFile, noteSkip } from '../lib/hosted-files';
+import { DEFAULT_CHASSIS_SETUP } from '../../src/lib/sim/car-setup';
 import { anyCarById } from '../../src/lib/cars/car-registry';
 
 const failures: string[] = [];
@@ -148,6 +149,15 @@ console.log('\n== Aero against speed (flat, held speed, wings on 18 / 18)');
 }
 
 console.log('\n== Launch and straight line through the adapter');
+{
+  // The game applies the garage's setup at a session's start: the data's own toe sits under its offsets
+  const own = createMcLarenMp413Sim(pad);
+  own.applyChassisSetup(DEFAULT_CHASSIS_SETUP);
+  const deg = (rad: number) => (rad * 180) / Math.PI;
+  const toe = own.vehicle.staticToeRad;
+  check("the data's TOE_OUT: 0.07° toe-out front, 0.1° toe-in rear", Math.abs(deg(toe.front) + 0.07) < 1e-9 && Math.abs(deg(toe.rear) - 0.1) < 1e-9,
+    `${fmt(deg(toe.front), 2)}° / ${fmt(deg(toe.rear), 2)}° (+ = toe-in)`);
+}
 {
   // Flat out from rest on the auto clutch and the auto box with the TC in (semi-pro)
   const sim = createMcLarenMp413Sim(pad);
@@ -380,6 +390,7 @@ console.log('\n== Autopilot round the Red Bull Ring against the F1 2007');
     const track = getActiveTrackData();
     const root = loadGlbGeometry(glb);
     const lap = (sim: F12026CarSim, laps = 2) => {
+      sim.applyChassisSetup(DEFAULT_CHASSIS_SETUP);
       sim.resetToStartGrid(true);
       sim.aiAutopilot = true;
       sim.aiPaceScale = 1;
