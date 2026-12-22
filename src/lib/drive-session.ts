@@ -2692,7 +2692,8 @@ export class DriveSession {
     /** The car and field size the worker was last asked to build a spare field for */
     let workerPrepared: { physics: SimulatorCar; opponents: number } | null = null;
     this.prepareAiField = () => {
-      if (aiPrepQueued) return;
+      // V4's own field is made at the start of its race; a spare of the page's old cars would never race
+      if (v4FieldWanted || aiPrepQueued) return;
       aiPrepQueued = true;
       const run = () => {
         aiPrepQueued = false;
@@ -2737,12 +2738,13 @@ export class DriveSession {
       scheduleSessionIdle(run, AI_PREP_GAP_MS);
     };
     /**
-     * A race on V4 with V4's own AI cars (`?sim=v4&v4field=1`): the game's field on the page, every car in it V4's
-     * (v4-ai-field.ts). Null when the player's car is not one V4 can field (no TS car of its profile to stand in)
+     * A race: the game's field on the page, every car in it V4's (v4-ai-field.ts). Every car the game drives is on the
+     * rigid-body engine, which stands in for V4's cars here; one that is not would be raced on the old physics, so it
+     * is refused outright
      */
-    const buildV4Field = (car: SimulatorCar): V4AiField | null => {
+    const buildV4Field = (car: SimulatorCar): V4AiField => {
       const base = (car as { twin?: SimulatorCar }).twin ?? car;
-      if (!(base instanceof F12026CarSim)) return null;
+      if (!(base instanceof F12026CarSim)) throw new Error(`[sim] V4 field: ${carIdNow} is not on the rigid-body engine`);
       const link = new V4FieldLink(() => v4Play, track);
       v4DriverLink = link;
       const drivers = driversNow(raceSetupNow().opponents);
@@ -2757,12 +2759,8 @@ export class DriveSession {
     };
     this.takeAiField = () => {
       if (v4FieldWanted) {
-        const field = buildV4Field(physics);
-        if (field) {
-          aiFieldSpare = null;
-          return field;
-        }
-        console.warn("[sim] V4 field: this car has no TS car to stand in for V4's; the race runs on the TS field");
+        aiFieldSpare = null;
+        return buildV4Field(physics);
       }
       const link = workerRaceLink();
       if (link) {
@@ -3051,7 +3049,18 @@ export class DriveSession {
     const profiling = new URLSearchParams(window.location.search).has("profile");
     if (profiling) {
       // The physics driving the car, for the page checks: V4's session, whether it drew the car last frame, its telemetry
-      (window as unknown as { __lcV4?: unknown }).__lcV4 = { play: () => v4Play, reads: () => v4Reads(), telemetry: () => v4CarTel, drawn: () => carRig.root.position, shadow: () => physics };
+      (window as unknown as { __lcV4?: unknown }).__lcV4 = { play: () => v4Play, reads: () => v4Reads(), telemetry: () => v4CarTel, drawn: () => carRig.root.position, shadow: () => physics,
+        // For the pit checks: the lane, the stop, and the car put on the lane `m` metres along it
+        pit: () => ({ stop: pitStop, lane: pitStop.lane, at: playerPitLane(), s: playerPitS() }),
+        toPit: (m: number, speedMs: number) => {
+          const lane = pitStop.lane;
+          if (!lane || !physics.restorePose) return false;
+          const p = lane.pointAt(m);
+          physics.restorePose({ x: p.x, z: p.z, yawRad: Math.atan2(p.tx, p.tz), speedMs, s: lane.trackSAt(m), pitLane: true });
+          v4Play?.respawn();
+          return true;
+        },
+      };
       const w = window as unknown as { __lcRenderer?: unknown; __lcScene?: unknown; __lcGpuLayer?: unknown; __lcSurfaceQuality?: unknown };
       w.__lcRenderer = renderer;
       w.__lcScene = scene;
@@ -9661,8 +9670,7 @@ export class DriveSession {
               // does not count for a best lap: the car's own verdict, pit-lane.ts)
               active: limitsJudged({ autopilot: physics.aiAutopilot, frozen: mpFrozen, pitLane: fromV4 ? v4Play!.inPitLane : t.pitLane != null, phase: raceNow?.phase }),
               // Barriers: any touch while moving deletes a circuit's lap, and a hill climb's run (judged up to its finish
-              // line). The rigid-body cars count it; the LC26's older engine (`?lc26engine=classic`) reports none, so
-              // nothing is judged on it
+              // line). V4 counts it, and the rigid-body cars do
               wallContactS: wallS,
               wallRule: !track.pointToPoint
                 ? "lap"
