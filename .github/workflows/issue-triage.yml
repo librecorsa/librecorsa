@@ -69,6 +69,7 @@ jobs:
               "invalid-source": "b60205",
               "needs-permission": "d93f0b",
               "needs-more-info": "fbca04",
+              "needs-car-files": "fbca04",
             };
             for (const name of verdict.addLabels) {
               await github.rest.issues.createLabel({
@@ -100,7 +101,7 @@ jobs:
             }
 
   # Gemini checks (.github/scripts/issue_gemini.mjs): possible duplicates and known issues, permission proof on
-  # requests, and English translations. Labels and one comment only; the close-duplicates job below closes a
+  # requests, and English translations. Labels and one comment only; the daily-cleanup job below closes a
   # possible duplicate after 3 days without a reply. Runs after the rules above, and
   # skips issues they closed. Does nothing until the GEMINI_API_KEY secret is set.
   gemini:
@@ -157,7 +158,9 @@ jobs:
               core.warning(`Gemini checks failed: ${e.message}`);
             }
 
-  close-duplicates:
+  # Daily cleanup (.github/scripts/issue_gemini.mjs): closes possible duplicates nobody replied to in 3 days, and
+  # Sketchfab car requests (`needs-car-files`) with no reply in 3 days or whose reporter said the files don't exist.
+  daily-cleanup:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.issue_number == '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -173,20 +176,31 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Close possible duplicates nobody replied to
+      - name: Close stale duplicates and model-only car requests
         uses: actions/github-script@v9
         env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_DECISION_MODEL: ${{ vars.GEMINI_DECISION_MODEL }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         with:
           script: |
-            const { closeStaleDuplicates } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/issue_gemini.mjs`);
-            await closeStaleDuplicates({
-              github,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              dryRun: process.env.DRY_RUN === "true",
-              log: core.info,
-            });
+            const { closeStaleDuplicates, closeModelOnlyCars, geminiClient, DEFAULT_DECISION_MODEL } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/issue_gemini.mjs`
+            );
+            const common = { github, owner: context.repo.owner, repo: context.repo.repo, dryRun: process.env.DRY_RUN === "true", log: core.info };
+            const gemini = process.env.GEMINI_API_KEY
+              ? geminiClient({ apiKey: process.env.GEMINI_API_KEY, decisionModel: process.env.GEMINI_DECISION_MODEL || DEFAULT_DECISION_MODEL, log: core.info })
+              : null;
+            for (const [name, run] of [
+              ["duplicates", () => closeStaleDuplicates(common)],
+              ["model-only cars", () => closeModelOnlyCars({ ...common, gemini })],
+            ]) {
+              try {
+                await run();
+              } catch (e) {
+                core.warning(`Cleanup of ${name} failed: ${e.message}`);
+              }
+            }
 
   stale-questions:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.issue_number == '')

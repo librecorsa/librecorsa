@@ -8,6 +8,7 @@
 import {
   DUPLICATE_GRACE_DAYS,
   MARKER,
+  closeModelOnlyCars,
   closeStaleDuplicates,
   buildComment,
   fenceText,
@@ -331,6 +332,49 @@ async function main(): Promise<void> {
     check("Closes after the grace period, pointing at the first match", done.map((d: any) => `${d.number}>${d.original}`).join() === "10>281,14>281" && commentCalls.every((c) => c.body.includes("duplicate of #281")));
     check("Closed as duplicate, falling back to not planned", closedCalls.map((c) => `${c.issue_number}:${c.state_reason}`).join() === "10:duplicate,14:not_planned");
     check("Keeps: too new, reporter replied, labelled by hand", !done.some((d: any) => [11, 12, 13].includes(d.number)));
+  }
+
+  // ---- daily: model-only car requests
+  {
+    const day = 86400_000;
+    const now = Date.parse("2026-12-20T06:00:00Z");
+    const at = (daysAgo: number) => new Date(now - daysAgo * day).toISOString();
+    const bot = { type: "Bot", login: "github-actions[bot]" };
+    const asked = (daysAgo: number) => ({ user: bot, created_at: at(daysAgo), body: "<!-- librecorsa-triage:needs-car-files -->\nDo you have physics and sound files?" });
+    const reply = (login: string, daysAgo: number, body: string) => ({ user: { type: "User", login }, created_at: at(daysAgo), body });
+    const threads: Record<number, { author: string; comments: any[] }> = {
+      20: { author: "kid", comments: [asked(4)] },
+      21: { author: "kid", comments: [asked(1)] },
+      22: { author: "kid", comments: [asked(2), reply("kid", 1, "no i dont have them, only the model")] },
+      23: { author: "kid", comments: [asked(2), reply("kid", 1, "yes here https://www.overtake.gg/downloads/rb22.1/ and the modder said ok")] },
+      24: { author: "kid", comments: [asked(2), reply("KhazP", 1, "Let me check this one")] },
+    };
+    const closed: number[] = [];
+    const unlabelled: number[] = [];
+    const listForRepo = Symbol("listForRepo");
+    const github = {
+      paginate: async (fn: unknown, args: any) =>
+        fn === listForRepo ? Object.entries(threads).map(([n, t]) => ({ number: Number(n), user: { login: t.author } })) : threads[args.issue_number].comments,
+      rest: {
+        issues: {
+          listForRepo,
+          listComments: Symbol("listComments"),
+          createComment: async () => {},
+          update: async (a: any) => closed.push(a.issue_number),
+          removeLabel: async (a: any) => unlabelled.push(a.issue_number),
+        },
+      },
+    };
+    const gemini = {
+      decide: async (input: string) => ({ no_files: { type: "noul", noul: /dont have/.test(input) ? 0.96 : 0.03 } }),
+    };
+    const result = await closeModelOnlyCars({ github, owner: "o", repo: "r", gemini, now, log: quiet });
+    check("Model-only car: closes no reply after 3 days and 'don't have them'", result.join() === "20,22" && closed.join() === "20,22");
+    check("Model-only car: a real answer or a maintainer's comment goes to a maintainer", unlabelled.join() === "23,24");
+    closed.length = 0;
+    unlabelled.length = 0;
+    const noKey = await closeModelOnlyCars({ github, owner: "o", repo: "r", now, log: quiet });
+    check("Without a Gemini key, replies are left for a maintainer", noKey.join() === "20" && unlabelled.join() === "22,23,24");
   }
 }
 
