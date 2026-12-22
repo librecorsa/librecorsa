@@ -39,7 +39,8 @@ import { rivalPace } from "../../src/lib/career/rivals";
 import { combineCareers } from "../../src/lib/account/save-model";
 import { getActiveTrackData, getActiveTrackMetadata } from "../../src/lib/track-data";
 import { ReferenceLap } from "../../src/lib/sim/reference-lap";
-import { LINE_CHECK_REF_BASE } from "../../src/lib/sim/qualifying";
+import { v4LapS } from "../../src/lib/sim/v4-lap-times";
+import { AUTOPILOT_REF_BASE, LINE_CHECK_REF_BASE } from "../../src/lib/sim/qualifying";
 import { buildShowTimeline, CAR_S, DEFAULT_SHOW_MARKERS, TITLE_S, type ShowKind } from "../../src/lib/show/show-timeline";
 import { PreRaceShowDirector, type ShowCars, type ShowFrame, type ShowGridRow } from "../../src/lib/render/pre-race-show";
 import type { ShowContext } from "../../src/lib/show/show-context";
@@ -229,12 +230,15 @@ console.log("reference lap");
 {
   const ref = new ReferenceLap("lc26");
   const lineCheck = getActiveTrackMetadata().aiPlans?.lc26;
+  const own = v4LapS(getActiveTrackData().id, "lc26");
+  const fromV4 = own !== null && lineCheck !== undefined && Math.abs(own / lineCheck.physicsLapS - 1) > 0.01;
+  const want = lineCheck && Math.round((fromV4 ? own : lineCheck.physicsLapS) * 1000);
   check(
-    "a circuit's line check for the car: the reference at once, at the line check's level",
-    ref.done && lineCheck !== undefined && ref.lapMs === Math.round(lineCheck.physicsLapS * 1000) && ref.base === LINE_CHECK_REF_BASE,
+    "the reference at once: V4's lap where more than 1 % off the line check's, else the line check's",
+    ref.done && lineCheck !== undefined && ref.lapMs === want && ref.base === (fromV4 ? AUTOPILOT_REF_BASE : LINE_CHECK_REF_BASE),
     `${ref.lapMs} ${ref.base}`
   );
-  check("…stepping it does nothing more", ref.step(5) && ref.lapMs === Math.round(lineCheck!.physicsLapS * 1000));
+  check("…stepping it does nothing more", ref.step(5) && ref.lapMs === want);
 }
 
 // --- The save --------------------------------------------------------------------------------------------------------
