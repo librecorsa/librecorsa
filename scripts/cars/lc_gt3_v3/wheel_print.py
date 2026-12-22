@@ -22,7 +22,8 @@ MIDDLE_Z = 0.0055                               # the height on the wheel of the
 INKS = {"white": (0.70, 0.70, 0.68), "red": (0.62, 0.018, 0.012), "yellow": (0.78, 0.42, 0.010), "green": (0.035, 0.42, 0.075), "blue": (0.020, 0.20, 0.62),
         "orange": (0.80, 0.17, 0.010), "violet": (0.26, 0.075, 0.55), "teal": (0.004, 0.24, 0.27), "black": (0.012, 0.012, 0.013), "grey": (0.20, 0.20, 0.20)}
 TWILL = 0.032                                   # metres that one repeat of the carbon cloth covers
-SUEDE = 0.040
+TUB = 0.048                                     # and one of the coarser cloth that the tub and the doors are laid up from
+SUEDE = (0.050, 0.200)                          # the grips' suede: round the grip it repeats, along it once is enough
 
 
 def flat(P):
@@ -119,7 +120,7 @@ def face():
         a = 0 if guard else math.radians(118)
         print_on(*ring_cover(X, Z, at, 0.0092, 0.0098, -a or -math.pi, a or math.pi), colour)
         dx = -0.0010 * np.sign(at[0]) if name in ("FLASH", "PAGE") else 0.0
-        print_on(*write(name, 0.0036, at + [dx, -0.0120]), "white")
+        print_on(*write(name, 0.0036, at + [dx, -0.0133 if guard else -0.0120]), "white")
     for name, (at, first, last, _now, colour) in W.ROTARIES.items():
         at = np.array(at) * 1e-3
         dark = ring_cover(X, Z, at, 0.0, 0.0197)            # a black field, so the numbers don't sit on the weave
@@ -133,7 +134,7 @@ def face():
             a = W.dial_angle(name, k)
             e = np.array([-math.sin(a), math.cos(a)])
             print_on(*write(str(k), 0.0029, at + e * 0.0165, 0.17), "white")
-        print_on(*write(name, 0.0033, at + [0, -0.0163]), "white")
+        print_on(*write(name, 0.0033, at + [0, -0.0169]), "white")
     print_on(*write(W.BADGE[0], 0.0048, np.array(W.BADGE[1]) * 1e-3, 0.2), "white", 0.9)
     return col, rough, height
 
@@ -190,16 +191,51 @@ def carbon(n=512):
     return picture("lc_twill_colour", bright[..., None] * np.array([1.0, 1.0, 1.04]), True), picture("lc_twill_normal", A.heights_to_normals(height, (t, t)), False)
 
 
+def tub(n=512):
+    """The tub's cloth: tows of 3 mm under a satin resin, so it reads as one dark surface from the seat"""
+    t = TUB / n
+    u, v = np.meshgrid((np.arange(n) + 0.5) * t, (np.arange(n) + 0.5) * t)
+    bright, height = twill(u, v, tow=0.0030, seed=2)
+    bright = 0.0225 + 0.42 * (bright - bright.mean())
+    return picture("lc_tub_colour", bright[..., None] * np.array([1.0, 1.0, 1.04]), True), picture("lc_tub_normal", A.heights_to_normals(0.30 * height, (t, t)), False)
+
+
+def knit(n=256):
+    """The seat's cover: a fine flat knit"""
+    x, y = np.meshgrid(np.arange(n) + 0.5, np.arange(n) + 0.5)
+    k = 8.0                                       # a stitch is 0.9 mm wide
+    v = (y + 3.0 * np.abs((x / k) % 1 - 0.5) * 2) / 6.4
+    loop_ = np.abs(np.sin(math.pi * v)) * (0.55 + 0.45 * np.sin(math.pi * ((x / k) % 1)))
+    rng = np.random.default_rng(9)
+    col = 0.0165 * (0.62 + 0.55 * loop_) * (0.93 + 0.14 * rng.random((n, n)))
+    return picture("lc_knit_colour", col[..., None] * np.array([1.0, 1.0, 1.06]), True), picture("lc_knit_normal", A.heights_to_normals(0.00006 * loop_, (0.030 / n,) * 2), False)
+
+
 def suede(n=512):
-    """A short nap: fine noise at three sizes, brushed a little to one side"""
+    """A short nap: fine noise at three sizes. Where the palms sit, in the middle of the grip, it's rubbed flat and a little grey"""
+    v = np.linspace(0, 1, 2 * n)[:, None]
+    rng = np.random.default_rng(12)
+    blot = np.kron(rng.random((16, 8)), np.ones((n // 8, n // 8)))
+    for size in (n // 8, n // 16):
+        for axis in (0, 1):
+            blot = sum(np.roll(blot, k * size // 4, axis) for k in range(-2, 3)) / 5
+    worn = np.clip(1.25 * np.exp(-((v - 0.46) / 0.20) ** 4) * (0.35 + 1.3 * blot) - 0.25, 0, 1)
+    return nap("lc_suede", 0.0215 * (1 + 0.75 * worn), 0.24 * (1 - 0.5 * worn), 0.000020 * (1 - 0.6 * worn), (2 * n, n), (SUEDE[0] / n, SUEDE[1] / 2 / n))
+
+
+def flock(n=256):
+    """The dash's cover: darker and duller than suede, so it doesn't show in the glass"""
+    return nap("lc_flock", 0.0085, 0.16, 0.000012, (n, n), (0.040 / n,) * 2)
+
+
+def nap(name, tone, vary, deep, shape, texel):
     rng = np.random.default_rng(11)
-    total = np.zeros((n, n))
+    total = np.zeros(shape)
     for size, amount in ((1, 0.35), (2, 0.35), (5, 0.20), (32, 0.10)):
-        m = -(-n // size)
-        a = rng.random((m, m)).repeat(size, 0).repeat(size, 1)[:n, :n]
+        a = rng.random([-(-m // size) for m in shape]).repeat(size, 0).repeat(size, 1)[:shape[0], :shape[1]]
         for _ in range(2):
             a = (a + np.roll(a, max(1, size // 2), 0) + np.roll(a, max(1, size // 2), 1) + np.roll(a, (max(1, size // 2),) * 2, (0, 1))) / 4
         total += amount * (a - a.mean()) / max(a.std(), 1e-6)
     total /= total.std()
-    col = np.clip(0.0225 * (1 + 0.24 * total), 0.004, 1)[..., None] * np.array([1.0, 0.99, 1.0])
-    return picture("lc_suede_colour", col, True), picture("lc_suede_normal", A.heights_to_normals(0.000020 * total, (SUEDE / n,) * 2), False)
+    col = np.clip(tone * (1 + vary * total), 0.004, 1)[..., None] * np.array([1.0, 0.99, 1.0])
+    return picture(name + "_colour", col, True), picture(name + "_normal", A.heights_to_normals(deep * total, texel), False)

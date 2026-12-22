@@ -21,7 +21,7 @@ from skin import Part, cap, grid, plate, tube
 from smooth import Spline, area2, curve, unit
 from turned import disc_cap, revolve
 
-FACE, ALLOY, BARE, NYLON, TWILL, SUEDE = "steer_print", "alloy_anodised", "alloy_bare", "nylon_black", "carbon_twill", "grip_suede"
+FACE, ALLOY, BARE, NYLON, TWILL, SUEDE = "steer_print", "alloy_anodised", "alloy_bare", "trim_black_satin", "interior_carbon", "grip_suede"
 Y_PLATE, Y_POD, Y_BEZEL = 0.0100, 0.0128, 0.0152         # how far the plate's, the panels' and the screen frame's faces stand forward
 
 
@@ -111,31 +111,33 @@ def knob(colour):
     revolve(p, [(0, 0.0121), (0.0014, 0.0121), (0.0020, 0.0115), (0.0020, 0.0100)], 26, ALLOY, crisp=25)
     teeth, segs = 22, 22 * 3
     bite = lambda a, r: r - 0.00075 * np.abs(((a * teeth / (2 * math.pi)) % 1.0) - 0.5) * 2 * (r > 0.0101)
-    revolve(p, [(0.0020, 0.0107), (0.0112, 0.0107), (0.0122, 0.0098)], segs, ALLOY, crisp=25, lobes=bite)
+    revolve(p, [(0.0020, 0.0107), (0.0092, 0.0107), (0.0102, 0.0098)], segs, ALLOY, crisp=25, lobes=bite)
     first = len(p.V)
-    revolve(p, [(0.0122, 0.0098), (0.0122, 0.0086)], 28, FACE)
+    revolve(p, [(0.0102, 0.0098), (0.0102, 0.0086)], 28, FACE)
     laid(p, first, coloured(colour))
-    revolve(p, [(0.0122, 0.0086), (0.0108, 0.0082), (0.0108, 0.0)], 24, ALLOY, crisp=25)
+    revolve(p, [(0.0102, 0.0086), (0.0088, 0.0082), (0.0088, 0.0)], 24, ALLOY, crisp=25)
     # the bar, and the line on it (up is the way it points)
     bar = Part("bar")
     q = W.fillet([(2.1, 11.6, 1.2), (2.6, 0, 1), (2.3, -8.0, 1.6), (-2.3, -8.0, 1.6), (-2.6, 0, 1), (-2.1, 11.6, 1.2)], 40)
-    slab(bar, [q], 0.0108, 0.0168, ALLOY, bevel=0.0007, back=False)
+    slab(bar, [q], 0.0088, 0.0142, ALLOY, bevel=0.0007, back=False)
     first = len(bar.V)
-    V = np.array([(0.0006, 0.01686, 0.0012), (-0.0006, 0.01686, 0.0012), (-0.0006, 0.01686, 0.0106), (0.0006, 0.01686, 0.0106)])
+    V = np.array([(0.0006, 0.01426, 0.0012), (-0.0006, 0.01426, 0.0012), (-0.0006, 0.01426, 0.0106), (0.0006, 0.01426, 0.0106)])
     bar.add(V, np.tile([0, 1.0, 0], (4, 1)), [[0, 1, 2], [0, 2, 3]], FACE)
     laid(bar, first, coloured("white"))
     return p, bar
 
 
 def controls(p):
+    """The buttons on the panels. Returns the five rotaries, each a part of its own, drawn pointing straight up and standing on
+    its shaft: {node: (part, where it stands, how far it is turned)}"""
     for name, ((x, z), colour, guard) in W.BUTTONS.items():
         set_on(p, button(colour, guard), (x * 1e-3, z * 1e-3), Y_POD)
+    dials = {}
     for name, ((x, z), _a, _b, now, colour) in W.ROTARIES.items():
-        turn = W.dial_angle(name, now)
         body, bar = knob(colour)
-        set_on(p, body, (x * 1e-3, z * 1e-3), Y_PLATE, turn)
-        c, s = math.cos(turn), math.sin(turn)
-        p.merge(bar.moved([[c, 0, -s], [0, 1, 0], [s, 0, c]], (x * 1e-3, Y_PLATE, z * 1e-3)))
+        q = set_on(Part("ROT_" + name), body, (0, 0), 0.0).merge(bar)
+        dials[q.name] = (q, (x * 1e-3, Y_PLATE, z * 1e-3), W.dial_angle(name, now))
+    return dials
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -304,27 +306,29 @@ def release(p):
     ys = np.linspace(y - 0.0178, y - 0.0408, n)
     coil = np.stack([0.0212 * np.sin(a - 0.8), ys, 0.0212 * np.cos(a - 0.8)], 1)
     start = curve(np.array([(-0.030, y - 0.0165, -0.046), (-0.030, y - 0.0230, -0.044), (-0.0270, y - 0.0240, -0.020), coil[0]]), 5)
-    tube(p, np.concatenate([start[:-1], coil]), 0.0024, "nylon_black", segs=5)
+    tube(p, np.concatenate([start[:-1], coil]), 0.0024, NYLON, segs=5)
 
 
 def build():
-    """The steering wheel's parts: {name: Part} in the wheel's frame, and its shift lights in the order they come on"""
+    """The steering wheel's parts in the wheel's frame, its shift lights in the order they come on, and its rotaries"""
     p = Part("STEER_wheel")
     plates(p)
     glass, lights = screen(p)
-    controls(p)
+    dials = controls(p)
     for s in (1, -1):
         p.merge(grip(s))
         paddle(p, s, W.SHIFT, -0.0350, 0.0075, "-" if s > 0 else "+")
         paddle(p, s, W.CLUTCH, -0.0350, 0.0060)
     box(p)
     release(p)
-    return [p, glass], lights
+    return [p, glass], lights, dials
 
 
 def place(mats):
-    """The wheel as Blender objects under STEER, which the game turns about its own y (glTF's z)"""
-    parts, lights = build()
+    """The wheel as Blender objects under STEER, which the game turns about its own y (glTF's z). Its rotaries are the nodes
+    ROT_TC, ROT_ABS, ROT_CUT, ROT_MAP and ROT_SLIP under it, to be turned about their own y in the same way: at no turn a
+    knob points straight up, and wheel_plan.dial_angle says how far each number lies from there"""
+    parts, lights, dials = build()
     hub = bpy.data.objects.new("STEER", None)
     bpy.context.scene.collection.objects.link(hub)
     hub.location = C.PIVOT
@@ -336,4 +340,11 @@ def place(mats):
         o.parent = hub
         key = "REVLED_WHEEL" if q.name.startswith("REVLED") else q.name
         tris[key] = tris.get(key, 0) + len(o.data.polygons)
+    for name, (q, at, turn) in dials.items():
+        o = q.emit(mats)
+        o.parent = hub
+        o.location = at
+        o.rotation_mode = "QUATERNION"
+        o.rotation_quaternion = (math.cos(turn / 2), 0, -math.sin(turn / 2), 0)
+        tris["ROT"] = tris.get("ROT", 0) + len(o.data.polygons)
     return tris, [C.rev_light(q.name, i, len(lights)) for i, q in enumerate(lights)]
