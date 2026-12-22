@@ -102,4 +102,23 @@ check('the calls that move the car are handed out on such a session only', () =>
   has(page, /if \(!testHooksOn\(window\.location\.search\)\) return;\s*\(window as unknown as \{ __lcSim\?: unknown \}\)\.__lcSim = /);
 });
 
+console.log('5. The laps are V4\'s');
+check('a flashback cuts the lap under way in the recorder and takes V4\'s clock back to the moment', () => {
+  has(session, /lapRecorder\.invalidateCurrentLap\(\);\s*(?:\/\/[^\n]*\s*)*v4Lap\?\.rewind\(rewindS, snapField\?\.restoresV4World === true\);/);
+});
+check('a car put back mid-lap has its lap cut', () => {
+  has(session, /v4PitLane\.respawned\(\);\s*(?:\/\/[^\n]*\s*)*v4Lap\?\.invalidate\(\);\s*\},\s*\(\) => v4WorldRestoring/);
+});
+check('while V4 draws no car, no lap is recorded, and none is read for a room\'s qualifying or practice', () => {
+  has(session, /const lapsRun = driving && !aiField && !mpRace && !quali && \(v4DrewCar \|\| !v4Requested\);/);
+  has(session, /\} else if \(lapsRun\) \{/);
+  has(session, /const read = v4Reads\(\) \|\| !v4Requested;/);
+  has(session, /if \(driving && !mpRace && !aiField && !quali && \(v4Reads\(\) \|\| !v4Requested\)\) \{/);
+});
+check('the HUD and race control read the sector, corner and pit lane at V4\'s place', () => {
+  has(session, /v4CarTel\.currentSector = here\.sector;/);
+  has(session, /v4CarTel\.pitLane = v4PitLane\.pitLane;/);
+  has(session, /hudDriven: \(\) => drivenTel\(\),/);
+});
+
 console.log(`\nAll ${passed} checks passed.`);

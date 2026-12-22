@@ -239,6 +239,12 @@ export interface V4PlayOptions {
    */
   hudSession?: () => CarTelemetry | null;
   /**
+   * The driven car's telemetry as the page has it now (V4's, as drawn last), for what the HUD shows and the sim's frame
+   * does not carry: its sector, corner and slope, the pit lane, the others round it, the Boost and Overtake controls;
+   * absent: `hudSession`'s
+   */
+  hudDriven?: () => CarTelemetry | null;
+  /**
    * The player's car-to-car contact counter as V4 has it (a V4 field's contacts of car 0), for the drawn car's
    * `telemetry.carContact`; absent or undefined: none
    */
@@ -745,7 +751,7 @@ export class V4PlaySession {
     }
     if (hud === this.hudTold) return;
     this.hudTold?.setSessionSource(null);
-    hud?.setSessionSource(this.opts.hudSession ?? null);
+    hud?.setSessionSource(this.opts.hudSession ?? null, this.opts.hudDriven ?? null);
     this.hudTold = hud;
     this.opts.onSabHud?.(hud);
   }

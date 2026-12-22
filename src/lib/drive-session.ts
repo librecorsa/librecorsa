@@ -2254,6 +2254,8 @@ export class DriveSession {
           () => {
             v4Play?.respawn();
             v4PitLane.respawned();
+            // (put somewhere else mid-lap, however near: that lap can't count, as the TS car's own placements say)
+            v4Lap?.invalidate();
           },
           () => v4WorldRestoring
         );
@@ -2360,6 +2362,10 @@ export class DriveSession {
     const v4SimClock = new V4SimClock(MAX_FRAME_CATCH_UP_S);
     /** Whose laps the lap recorder had last frame (V4's or the TS car's): a change starts it over */
     let lapsFromV4 = false;
+    /** The top speed of the lap V4's car is on (km/h), and which lap of which run that is */
+    let v4TopKmh = 0;
+    let v4TopLap = -1;
+    let v4TopRun: number | undefined;
     /**
      * V4's force feedback (v4-ffb.ts): its ring drained each frame, so it never fills, its samples in the wheel's sign.
      * While V4 draws the car on a WASM backend the wheel is given V4's torque, on the page or through the worker's
@@ -2615,6 +2621,8 @@ export class DriveSession {
             hudBase: () => ({ ...physics.telemetry }),
             // ...and its session's fields live from the TS car's (race control, the race, the pit, the MFD's tuner)
             hudSession: () => physics.telemetry,
+            // ...and where V4's car is on the lap, who is round it and its controls from the driven car's
+            hudDriven: () => drivenTel(),
             // The player's car-to-car contacts in a V4 field (the pad's pulse, the replay, the pushed-off-track judge)
             carContact: () => {
               const field = aiFieldOf(raceNow());
@@ -6098,7 +6106,8 @@ export class DriveSession {
       physics.invalidateLap?.();
       // Invalidate the current lap in LapRecorder & reconcile TrackLimitsMonitor watches for the rewound window
       lapRecorder.invalidateCurrentLap();
-      v4Lap?.invalidate();
+      // The lap goes on from the time it showed then, and never counts
+      v4Lap?.rewind(rewindS, snapField?.restoresV4World === true);
       trackLimits.noteFlashback(performance.now(), rewindS, { crossedLine, inLastSector });
       // In an AI race, rewind every AI car and race clock together so there are no teleport glitches
       const field = aiFieldOf(raceNow());
@@ -9383,14 +9392,17 @@ export class DriveSession {
           ? multiplayerSync.activeQualifying
           : null;
       if (mpQuali) {
-        // (the driven car's laps: V4's while it drives, timed by its own lap clock)
+        // (the driven car's laps: V4's while it drives, timed by its own lap clock. While V4 draws no car, just after a
+        // tow to the box, none is read: the TS car's own is not a lap anybody drove)
+        const read = v4Reads() || !v4Requested;
         const t = v4Reads() ? v4CarTel! : physics.telemetry;
-        if (mpQualiId !== mpQuali.id) {
+        if (read && mpQualiId !== mpQuali.id) {
           mpQualiId = mpQuali.id;
           mpQualiBestMs = null;
           mpQualiSeenLap = t.lapCount;
         }
         if (
+          read &&
           driving &&
           mpQualiSeenLap !== null &&
           t.lapCount > mpQualiSeenLap &&
@@ -9406,12 +9418,12 @@ export class DriveSession {
             multiplayerSync.reportQualifyingLap(mpQualiBestMs);
           }
         }
-        mpQualiSeenLap = t.lapCount;
+        if (read) mpQualiSeenLap = t.lapCount;
       } else {
         mpQualiId = null;
         mpQualiBestMs = null;
         mpQualiSeenLap = null;
-        if (driving && !mpRace && !aiField && !quali) {
+        if (driving && !mpRace && !aiField && !quali && (v4Reads() || !v4Requested)) {
           const t = v4Reads() ? v4CarTel! : physics.telemetry;
           if (
             mpPracticeSeenLap !== null &&
@@ -9820,19 +9832,21 @@ export class DriveSession {
       // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. While V4 drives the drawn car
       // they are V4's (its lap clock, its pose, last frame's as drawn): the TS car under V4 is a shadow on the same
       // inputs, off V4's line, and its laps are not the ones driven. V4 laps are marked so (`sim: "v4"`): a board class
-      // of their own and never sent to a board (`lapGoesOnBoards`). A hand-over either way starts the recorder over (the
-      // lap it was in counts for nothing) and V4's clock on an out lap
+      // of their own and never sent to a board (`lapGoesOnBoards`). The first time V4 draws the car the recorder starts over
+      // and V4's clock is on an out lap. While it draws none (the frames after a replay, or a car put back) nothing is
+      // recorded: never the TS car's laps
       const v4Laps = v4DrewCar && v4CarTel !== null && v4Lap !== null;
-      if (driving && !aiField && !mpRace && !quali && v4DrewCar !== lapsFromV4) {
-        lapsFromV4 = v4DrewCar;
+      const lapsRun = driving && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);
+      if (lapsRun && v4DrewCar && !lapsFromV4) {
+        lapsFromV4 = true;
         lapRecorder.reset();
         // (on the lap the TS car, driven until now, numbers it: the two number laps alike from there, v4-lap-clock.ts)
         v4Lap?.restart(physics.telemetry.lapCount);
       }
-      if (driving && !aiField && !mpRace && !quali && v4DrewCar && !v4Laps) {
+      if (lapsRun && v4DrewCar && !v4Laps) {
         // (V4 draws the car on a course its clock does not time: nothing recorded)
         lapRecorder.invalidateCurrentLap();
-      } else if (driving && !aiField && !mpRace && !quali) {
+      } else if (lapsRun) {
         // Strict track limits, as the TS car's (F12026CarSim `updateTelemetry`): every wheel past the edge cuts the lap
         if (v4Laps && physics.trackLimitsMode === "strict" && v4CarTel!.offTrack) v4Lap!.invalidate();
         // A wheel in the pit lane (V4's surface code 4): a lap through it never counts (V4 has no pit limiter yet)
@@ -10737,6 +10751,23 @@ export class DriveSession {
         if (v4Vis) for (let i = 0; i < 4; i++) v4SpinRadS[i] = v4Vis.tyres[i ^ 1]?.spinVelRadS ?? 0;
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
         v4DrewCar = v4Drawn;
+        // Where it is on the lap, for the HUD, the cockpit's displays and race control (the TS car's own is elsewhere)
+        if (v4CarTel) {
+          const here = v4OnLap.sample;
+          v4CarTel.currentSector = here.sector;
+          v4CarTel.currentTurnNumber = here.turnNumber;
+          v4CarTel.currentTurnName = here.turnName;
+          v4CarTel.bankingDeg = here.bankingRad * (180 / Math.PI);
+          v4CarTel.slopePercent = here.slopeSin * 100;
+          v4CarTel.pitLane = v4PitLane.pitLane;
+          if (v4CarTel.lapCount !== v4TopLap || v4CarTel.runId !== v4TopRun) {
+            v4TopLap = v4CarTel.lapCount;
+            v4TopRun = v4CarTel.runId;
+            v4TopKmh = 0;
+          }
+          v4TopKmh = Math.max(v4TopKmh, v4CarTel.speedKmh);
+          v4CarTel.topSpeedThisLapKmh = v4TopKmh;
+        }
         // Its barrier time, as the TS car sums its own (touching while moving faster than 2 m/s)
         carRig.root.position.copy(renderCarPos);
         carRig.root.quaternion.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
@@ -12084,9 +12115,11 @@ export class DriveSession {
             : steerSource === "controller"
               ? (gamepadStick ?? 0)
               : (directSteer ?? 0);
-        setTelemetry(
-          hudTelemetryCommit(drivenTel(), { steerInput, steerLockDeg: physics.maxSteerAngleRad * (180 / Math.PI) })
-        );
+        const steerLockDeg = physics.maxSteerAngleRad * (180 / Math.PI);
+        // (the V4 HUD reads them off the page's telemetry, not off this commit)
+        physics.telemetry.steerInput = steerInput;
+        physics.telemetry.steerLockDeg = steerLockDeg;
+        setTelemetry(hudTelemetryCommit(drivenTel(), { steerInput, steerLockDeg }));
         if (replaying) {
           publishReplayUi();
         }
