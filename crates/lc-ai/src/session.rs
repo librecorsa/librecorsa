@@ -311,6 +311,8 @@ impl RaceSession {
 /// | `brakeMigrationPct` | points of the brake force, clamped to 0–6 | how far the front share moves forward by full pedal, over the bias and past the car's own start of the ramp (`compute_dynamic_brake_migration`): 0 holds the bias at every pressure. In place of the config's amount, which a car keeps until this comes; ignored on a car without brake-by-wire, whose bar can't move |
 /// | `engineMap` | 1–5, rounded | the engine map (torque and fuel flow) |
 /// | `ersMode` | `"PSH"`, `"RAC"`, `"BAL"`, `"LIC"` or `"CHR"` | the ERS performance mode; ignored on a car with no ERS deploy, with hybrid dials or with an electric drive |
+/// | `motorDeployKw`, `regenKw` | kW, taken to the nearest step of the car's `hybrid_dials` | a prototype's motor deployment and braking regeneration caps; ignored on a car without the dials |
+/// | `driveMode` | index into the electric drive's modes, rounded and clamped | an electric-drive hybrid's own drive mode; ignored on another car |
 /// | `tcLevel`, `tcSlipAngleLevel`, `absLevel` | 0–12, rounded (0 is off) | the driver layer's dial, its controllers running on |
 /// | `tc2Level` | 1–12, rounded | the TC cut dial |
 /// | `diffEntry`, `diffMid`, `diffExit` | 1–12, rounded | the differential's entry (coast), mid-corner and exit (power) dials; only on a car with them in the cockpit (garage `cockpit_diff`), any other keeps its own |
@@ -328,6 +330,10 @@ pub struct LiveControls {
     pub brake_migration: Option<f64>,
     pub engine_map: Option<f64>,
     pub ers_mode: Option<PerformanceModeName>,
+    pub motor_deploy_kw: Option<f64>,
+    pub regen_kw: Option<f64>,
+    /// Index into `electric_drive.modes`.
+    pub drive_mode: Option<f64>,
     pub tc_level: Option<f64>,
     pub tc2_level: Option<f64>,
     pub tc_slip_angle_level: Option<f64>,
@@ -347,7 +353,7 @@ impl LiveControls {
     pub fn from_json_str(json: &str, kept: &Self) -> Result<(Self, Self), String> {
         const WHAT: &str = "live controls";
         let o = object(json, WHAT)?;
-        known(&o, WHAT, &["brakeBiasPct", "brakeBiasRangePct", "brakeMigrationPct", "engineMap", "ersMode", "tcLevel", "tc2Level", "tcSlipAngleLevel", "absLevel", "diffEntry", "diffMid", "diffExit"])?;
+        known(&o, WHAT, &["brakeBiasPct", "brakeBiasRangePct", "brakeMigrationPct", "engineMap", "ersMode", "motorDeployKw", "regenKw", "driveMode", "tcLevel", "tc2Level", "tcSlipAngleLevel", "absLevel", "diffEntry", "diffMid", "diffExit"])?;
         let range = match o.get("brakeBiasRangePct") {
             None | Some(Value::Null) => None,
             Some(Value::Array(a)) => match a.as_slice() {
@@ -386,6 +392,9 @@ impl LiveControls {
             brake_migration: optional_num(&o, WHAT, "brakeMigrationPct")?.map(|pct| js::clamp(pct / 100.0, 0.0, 0.06)),
             engine_map: optional_num(&o, WHAT, "engineMap")?.map(|x| js::clamp(js::round(x), 1.0, 5.0)),
             ers_mode,
+            motor_deploy_kw: optional_num(&o, WHAT, "motorDeployKw")?.map(|x| js::max(0.0, x)),
+            regen_kw: optional_num(&o, WHAT, "regenKw")?.map(|x| js::max(0.0, x)),
+            drive_mode: optional_num(&o, WHAT, "driveMode")?,
             tc_level: level("tcLevel", 0.0)?,
             tc2_level: level("tc2Level", 1.0)?,
             tc_slip_angle_level: level("tcSlipAngleLevel", 0.0)?,
@@ -400,6 +409,9 @@ impl LiveControls {
             brake_migration: now.brake_migration.or(kept.brake_migration),
             engine_map: now.engine_map.or(kept.engine_map),
             ers_mode: now.ers_mode.or(kept.ers_mode),
+            motor_deploy_kw: now.motor_deploy_kw.or(kept.motor_deploy_kw),
+            regen_kw: now.regen_kw.or(kept.regen_kw),
+            drive_mode: now.drive_mode.or(kept.drive_mode),
             tc_level: now.tc_level.or(kept.tc_level),
             tc2_level: now.tc2_level.or(kept.tc2_level),
             tc_slip_angle_level: now.tc_slip_angle_level.or(kept.tc_slip_angle_level),
@@ -418,6 +430,15 @@ impl LiveControls {
         let has_modes = cfg.ers.ers_max_deploy > 0.0 && cfg.hybrid_dials.is_none() && cfg.electric_drive.is_none();
         if let Some(m) = self.ers_mode.filter(|_| has_modes) {
             v.set_performance_mode(m);
+        }
+        if let Some(d) = v.config.hybrid_dials.as_ref().filter(|_| v.config.electric_drive.is_none()) {
+            let step = |steps: &[f64], kw: f64| steps.iter().copied().min_by(|a, b| (a - kw).abs().total_cmp(&(b - kw).abs()));
+            let (deploy, regen) = (self.motor_deploy_kw.and_then(|x| step(&d.deploy_steps_kw, x)), self.regen_kw.and_then(|x| step(&d.regen_steps_kw, x)));
+            v.motor_deploy_kw = deploy.or(v.motor_deploy_kw);
+            v.regen_kw = regen.or(v.regen_kw);
+        }
+        if let Some(m) = self.drive_mode {
+            v.set_electric_drive_mode(m);
         }
         // A car braking on its rear axle alone (a kart) has no bias to dial
         if let Some(b) = self.brake_bias.filter(|_| v.config.brakes.front_bias >= 0.05) {
