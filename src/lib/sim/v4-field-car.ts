@@ -63,6 +63,8 @@ export interface V4FieldPort {
   readonly carTyreWear?: Uint8Array;
   /** What the session has told `car` goes to V4's car of grid place `slot`, where it changed */
   tellSession?(slot: number, car: V4FieldCar): void;
+  /** How full each grid place's battery is on V4 (a share of its store; −1: none, or not known) */
+  readonly battery?: Float32Array;
   /** What the field's racecraft asks of the battery of grid place `slot`'s car, for its V4 driver */
   setErsIntent?(slot: number, intent: AiErsIntent | null): void;
   /** Grid place `slot`'s race fuel for V4 (kg, burnt as it drives), sent once its car is there; `burns` false: out again */
@@ -147,6 +149,9 @@ export class V4FieldCar extends F12026CarSim {
     this.followExternalPose(p, dtSeconds);
     this.drawnLeadS = Math.max(0, port.leadS);
     this.poseYawRate = Number.isFinite(p.yawRate) ? p.yawRate : 0;
+    // Its own store, not the TS car's, which V4 never empties: what the racecraft asks of it goes by how full it is
+    const store = port.battery?.[this.slot] ?? -1;
+    if (store >= 0) this.telemetry.ersBatteryPercent = 100 * store;
     // In V4's pit lane: where along it is V4's to say (not yet in the frame), so only that it is
     this.telemetry.pitLane = (p.flags & POSE_IN_PIT) !== 0 ? this.inPitLane : null;
     return this.telemetry;

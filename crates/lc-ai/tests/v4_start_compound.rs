@@ -7,12 +7,12 @@
 
 use lc_ai::SimWorld;
 use lc_sim::PhysicsModel;
-use lc_sim::config::PhysicsTyreCompound::{self, F1Soft, F1SuperSoft, Gt3Hard, Gt3Medium, Gt3Soft, KartSlick, ProtoHard, ProtoMedium, ProtoSoft, RoadStreet};
+use lc_sim::config::PhysicsTyreCompound::{self, F1Medium, F1Soft, F1SuperSoft, Gt3Hard, Gt3Medium, Gt3Soft, KartSlick, ProtoHard, ProtoMedium, ProtoSoft, RoadStreet};
 
 const CODE: u32 = 90;
 
 /// `(car, slot, compound)`
-const START: [(&str, &str, PhysicsTyreCompound); 30] = [
+const START: [(&str, &str, PhysicsTyreCompound); 36] = [
     ("amg-gt3", "medium", Gt3Medium),
     ("aston-vantage-gte", "medium", Gt3Medium),
     ("audi-r8-hit", "medium", ProtoMedium),
@@ -22,17 +22,23 @@ const START: [(&str, &str, PhysicsTyreCompound); 30] = [
     ("chaparral-2d-67", "soft", Gt3Medium),
     ("chaparral-2d", "soft", Gt3Medium),
     ("copa-montana", "soft", Gt3Hard),
+    ("euronascar", "soft", Gt3Hard),
     ("f1-2007", "supersoft", F1SuperSoft),
     ("f12026-car", "soft", F1Soft),
     ("ferrari-488-gte", "soft", Gt3Hard),
+    ("fr35-2014", "soft", F1Medium),
     ("ka100", "soft", KartSlick),
+    ("lamborghini-diablo-se30-jota", "soft", RoadStreet),
     ("lc-gt3", "medium", Gt3Medium),
     ("lc-lmdh", "medium", ProtoMedium),
     ("lc25", "soft", F1Soft),
     ("lc26", "soft", F1Soft),
+    ("legends-car", "soft", Gt3Hard),
     ("liana", "soft", RoadStreet),
     ("ligier-jsp4", "soft", ProtoHard),
+    ("mclaren-mp4-13", "soft", F1Soft),
     ("mtr-496r", "medium", ProtoMedium),
+    ("mx5-cup", "soft", Gt3Hard),
     ("mx5-gt4", "soft", Gt3Hard),
     ("nissan-gtr-gt1", "medium", Gt3Medium),
     ("nissan-r32-jtcc", "medium", Gt3Medium),

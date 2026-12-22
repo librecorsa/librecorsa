@@ -292,8 +292,8 @@ fn the_ai_track_loads_from_track_data() {
     assert!(w.load_ai_track_json(r#"{"metadata": {"lengthMeters": 100}, "samples": [{"p": [0, 0], "w": 1}]}"#).is_err());
 }
 
-/// An AI car's battery goes with what the page asks: a slow driver, whose skill never boosts, boosts to attack, saves
-/// told to conserve, and with nothing asked runs as before to the bit.
+/// An AI car's battery goes with what the page asks: a slow driver, whose skill never boosts, boosts to attack; told
+/// to conserve or with nothing asked it runs its own plan, as before to the bit.
 #[test]
 fn an_ai_car_spends_its_battery_as_the_page_asks() {
     let run = |json: Option<&str>| {
@@ -318,9 +318,9 @@ fn an_ai_car_spends_its_battery_as_the_page_asks() {
     assert_eq!(run(Some(r#"{"ersIntent": null}"#)), own);
     let attack = run(Some(r#"{"ersIntent": "attack"}"#));
     assert_eq!((attack.0, attack.1), (true, false));
-    let saving = run(Some(r#"{"ersIntent": "conserve"}"#));
-    assert_eq!((saving.0, saving.1), (false, true));
-    assert!(f64::from_bits(attack.2[3]) < f64::from_bits(own.2[3]) && f64::from_bits(own.2[3]) < f64::from_bits(saving.2[3]));
+    // Saving: its own plan of the lap, which keeps the store by itself, and no Boost on top. A saver mode lost it 2 s a lap
+    assert_eq!(run(Some(r#"{"ersIntent": "conserve"}"#)), own);
+    assert!(f64::from_bits(attack.2[3]) < f64::from_bits(own.2[3]));
     let mut w = world_with_skills(PhysicsModel::V4, r#"{"session": "race"}"#, &[100.0], 45.0, Some(&[0.9]));
     assert!(w.set_ai_driver_json(0, r#"{"ersIntent": "all"}"#).is_err());
 }
@@ -398,4 +398,32 @@ fn an_ai_cars_intent_reaches_a_push_mode_and_a_motor_dial() {
     let mut w = other_car(|c| c["hybridDials"] = dials, true);
     let kw = ["null", r#""attack""#, r#""balanced""#, r#""conserve""#].map(|i| ask(&mut w, i).1);
     assert_eq!(kw, [Some(40.0), Some(50.0), Some(20.0), Some(0.0)]);
+}
+
+/// Overtake earned doesn't run the store flat: told what to do with its battery, an AI car takes Overtake's power on
+/// the overtaking stretches and the Boost only to attack, down to a floor; saving, neither. The page reads the store.
+#[test]
+fn an_ai_car_with_overtake_keeps_a_floor_in_its_store() {
+    let run = |intent: Option<&str>, store: f64| {
+        let mut w = world_with_skills(PhysicsModel::V4, r#"{"session": "race"}"#, &[100.0], 45.0, Some(&[0.9]));
+        if let Some(i) = intent {
+            w.set_ai_driver_json(0, &format!(r#"{{"ersIntent": "{i}"}}"#)).unwrap();
+        }
+        let full = w.cars()[0].vehicle.config.ers.ers_max_charge;
+        w.cars_mut()[0].vehicle.ers_energy_j = store * full;
+        w.cars_mut()[0].energy.active = true;
+        // Its place on the lap is known from the second step
+        step(&mut w, VehicleInputs::default());
+        step(&mut w, VehicleInputs::default());
+        let share = f64::from(w.battery_shares()[0]);
+        assert!((share - w.cars()[0].vehicle.ers_energy_j / full).abs() < 1e-6 && w.battery_shares()[1] < 0.0);
+        let v = &w.cars()[0].vehicle;
+        (v.ers_overtake, v.ers_boost)
+    };
+    assert_eq!(run(None, 0.3), (true, true), "nothing asked: as before");
+    assert_eq!(run(Some("balanced"), 0.3), (true, false));
+    assert_eq!(run(Some("attack"), 0.3), (true, true));
+    assert_eq!(run(Some("attack"), 0.19), (true, false), "the floor");
+    assert_eq!(run(Some("conserve"), 0.5), (false, false));
+    assert_eq!(run(Some("attack"), 0.1), (false, false), "a low store is saved");
 }

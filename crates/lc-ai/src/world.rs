@@ -1292,6 +1292,19 @@ impl SimWorld {
         Some([v.tyre_radius_of(&v.wheels[0]), v.tyre_radius_of(&v.wheels[2])])
     }
 
+    /// How full each grid place's battery is, a share of its store; −1 where there is no car or it has no battery. For
+    /// a page whose racecraft decides what the AI cars do with theirs ([`crate::energy_rules::ErsIntent`]).
+    #[must_use]
+    pub fn battery_shares(&self) -> [f32; MAX_GRID_CARS] {
+        let mut out = [-1.0; MAX_GRID_CARS];
+        for s in self.slots.iter().filter(|s| has_battery(&s.vehicle)) {
+            #[allow(clippy::cast_possible_truncation)]
+            let share = (s.vehicle.ers_energy_j / s.vehicle.config.ers.ers_max_charge) as f32;
+            out[usize::from(s.car_index)] = share;
+        }
+        out
+    }
+
     /// The physics cars spawned from now on run; cars already on the grid keep theirs.
     pub fn set_physics_model(&mut self, model: PhysicsModel) {
         self.physics_model = model;

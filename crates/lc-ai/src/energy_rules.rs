@@ -400,7 +400,10 @@ impl EnergyRules {
         let ok = self.available(racing);
         v.ers_safety_car = self.control.safety_car;
         let zone_now = in_overtaking_stretch(v);
-        let ai_overtake = ai.is_some() && straight && racing && ok && !low_grip && zone_now;
+        let ai_overtake = ai.is_some() && straight && racing && ok && !low_grip && zone_now && intent != Some(ErsIntent::Conserve);
+        // The Boost with it runs the store flat: told what to do with it, only to attack and down to a floor. An AI
+        // LC26 that earned Overtake emptied its store on the next straights and lost 200 m over the lap (Spielberg)
+        let ai_boost = ai_overtake && (intent.is_none() || (intent == Some(ErsIntent::Attack) && soc > ATTACK_STORE));
         // The AI's Boost on a straight's exit while its store has charge to spare
         self.boost_latched = match ai {
             Some((cap_ms, skill, _)) if straight && racing && !low_grip && v.ers_can_boost() && intent != Some(ErsIntent::Conserve) => {
@@ -418,8 +421,6 @@ impl EnergyRules {
             }
             _ => false,
         };
-        let saver = if soc <= 0.35 { PerformanceModeName::Chr } else { PerformanceModeName::Lic };
-        self.hold_mode(v, (intent == Some(ErsIntent::Conserve)).then_some(saver));
         v.extra_recharge_j = if straight && !low_grip && self.lap_extra {
             v.ers_circuit.as_ref().map_or(OVERTAKE_EXTRA_RECHARGE_J, |c| c.overtake_extra_j)
         } else {
@@ -439,7 +440,7 @@ impl EnergyRules {
         }
         let auto = straight && racing && ok && !low_grip && !self.in_use && ai.is_none() && self.control.auto_overtake && zone_now && inp.throttle >= 0.98;
         let manual = ai.is_none() && self.buttons.manual_override;
-        v.ers_boost = (manual || ai_overtake || self.boost_latched) && v.ers_can_boost();
+        v.ers_boost = (manual || ai_boost || self.boost_latched) && v.ers_can_boost();
         v.ers_overtake = straight && !low_grip && (!racing || self.in_use || ai_overtake || auto);
         v.ers_overtake_share = if auto { AUTO_OVERTAKE_SHARE } else { 1.0 };
     }

@@ -137,6 +137,28 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   check("3. no pit lane in V4: run without the stop, said once", f.pitStopsRequired === 0 && field.guarded.join() === "1 pit stop(s)" && infos.length === 1 && infos[0].includes("1 pit stop(s)"), field.guarded.join() + " | " + infos.join());
 }
 
+// 3b. In a race each V4 driver runs at the field's pace for it that moment: this lap's, and what a flag or a push makes of it
+{
+  const { field, drivers, link } = rig(5);
+  let told = 0;
+  const set = link.setDriver;
+  link.setDriver = (slot, skill, aggression) => (told++, set(slot, skill, aggression));
+  field.startRace(true);
+  const f = field as unknown as { cars: { ai: { slot?: number } | null; pace: number; basePace: number }[]; driverPaceNow(car: object, share: number): void };
+  for (let i = 0; i < 60 * 20 && phaseOf(field) !== "racing"; i++) field.update(1 / 60);
+  for (let i = 0; i < 10; i++) field.update(1 / 60);
+  const car = f.cars.find((c) => c.ai?.slot === 2)!;
+  check("3b. racing: this lap's pace", Math.abs(drivers.get(2)![0] - car.pace) < 0.02 && car.pace !== car.basePace, `${drivers.get(2)![0]} / ${car.pace}`);
+  told = 0;
+  f.driverPaceNow(car, 1);
+  const at = drivers.get(2)![0];
+  f.driverPaceNow(car, 0.9);
+  check("3b. a yellow's lift reaches it", Math.abs(drivers.get(2)![0] / at - 0.9) < 0.002, `${at} → ${drivers.get(2)![0]}`);
+  told = 0;
+  f.driverPaceNow(car, 0.901);
+  check("3b. told only of a real change", told === 0, String(told));
+}
+
 // 4. Stuck recovery: an undriven V4 car standing past the lights is never put back (no respawn storm)
 {
   const { field, places } = rig(5);
@@ -155,6 +177,8 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   const before = drivers.get(1)![0];
   field.setSkill(20);
   check("6. a lower difficulty: slower drivers", drivers.get(1)![0] < before, `${before} → ${drivers.get(1)![0]}`);
+  // An easy level takes its corners slower too, as its TS cars do
+  check("6. ... by more than its pace alone", paces().every(([slot, pace]) => drivers.get(slot)![0] < 0.99 * pace), JSON.stringify([...drivers]));
 }
 
 // 7. V4's contacts counted beside the field's own (walls apart), and told to race control as the field's own
