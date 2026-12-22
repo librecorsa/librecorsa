@@ -33,7 +33,7 @@ const CODE: u32 = 60;
 const CIRCUITS: [&str; 3] = ["istanbul_park", "rwanda_official", "spielberg"];
 /// The cars on the single-seaters' racing line; the rest take the GT3s', as a road car does where a circuit has no line
 /// of its own for it (none of these three has).
-const F1_LINE: [&str; 4] = ["lc25", "lc26", "f12026-car", "f1-2007"];
+const F1_LINE: [&str; 6] = ["lc25", "lc26", "f12026-car", "f1-2007", "mclaren-mp4-13", "fr35-2014"];
 /// Not raced on V4.
 const LEFT_OUT: [&str; 1] = ["ka100"];
 /// Fuel at the start of the measuring laps (kg), enough for the thirstiest car's two.
