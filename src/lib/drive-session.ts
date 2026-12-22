@@ -3057,6 +3057,7 @@ export class DriveSession {
           const p = lane.pointAt(m);
           physics.restorePose({ x: p.x, z: p.z, yawRad: Math.atan2(p.tx, p.tz), speedMs, s: lane.trackSAt(m), pitLane: true });
           v4Play?.respawn();
+          v4PitLane.respawned();
           return true;
         },
       };
