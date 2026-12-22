@@ -291,6 +291,28 @@ export function sunPosition(clockH: number): { elevationDeg: number; azimuthDeg:
   return { elevationDeg: a.elevationDeg, azimuthDeg: (((AZIMUTH_OFFSET_DEG - a.compassDeg) % 360) + 360) % 360 };
 }
 
+/** The sun's elevation at `clockH` (deg), as `sunPosition` gives it, with nothing allocated (read every frame) */
+export function sunElevationDeg(clockH: number): number {
+  const lat = LATITUDE_DEG * DEG;
+  const dec = DECLINATION_DEG * DEG;
+  const H = (clockH - 12) * 15 * DEG;
+  const sinAlt = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H);
+  return Math.asin(Math.max(-1, Math.min(1, sinAlt))) / DEG;
+}
+
+/**
+ * Sunlight on level ground (W/m²) with the sun `elevationDeg` up under `cloud` cover (0..1): Haurwitz's clear sky,
+ * 1098·sin h·exp(−0.057 / sin h), cut by Kasten and Czeplak's cloud factor 1 − 0.75·c^3.4; 0 with the sun down.
+ * Provisional: the page's own road heat is set in °C (`trackTargetTempC`), with no sunlight of its own; this is what
+ * V4's road is sent (`setSky`)
+ */
+export function solarIrradianceWm2(elevationDeg: number, cloud: number): number {
+  const sinH = Math.sin((elevationDeg * Math.PI) / 180);
+  if (!(sinH > 0)) return 0;
+  const c = Number.isFinite(cloud) ? Math.min(1, Math.max(0, cloud)) : 1;
+  return 1098 * sinH * Math.exp(-0.057 / sinH) * (1 - 0.75 * Math.pow(c, 3.4));
+}
+
 // ---------------------------------------------------------------------------
 // Temperatures
 // ---------------------------------------------------------------------------

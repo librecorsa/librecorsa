@@ -38,6 +38,8 @@ export interface ControlInputs {
   /** Handbrake [0..1] on the rear wheels of a car that has one (`BrakesData.handbrakeTorqueNm`); a car without one ignores it */
   handbrake?: number;
   manualOverride: boolean;
+  /** The pit limiter holds the car this frame (the session's `PitStopController.limiterOn`): V4's `PIT_LIMITER` bit */
+  pitLimiter?: boolean;
   /** One-frame press: use the Overtake earned in a race, or stop using it (a 2026 F1 car) */
   overtake?: boolean;
   toggleXMode: boolean;
@@ -720,6 +722,11 @@ export interface CarTelemetry {
   // 4-Corner Tires, Suspension & Brakes (Ordered FL, FR, RL, RR for HUD display)
   tireSlipRatio: [number, number, number, number]; // FL, FR, RL, RR combined normalized slip (0..1.5)
   wheelSlipRatios: [number, number, number, number]; // FL, FR, RL, RR signed longitudinal slip ratio
+  /**
+   * The braking slip of the wheel nearest to locking over the slip its own tyre brakes hardest at (1: the most braking it
+   * has). Only in the HUD's telemetry while V4 drives the car, whose sim knows each tyre's peak (NaN: not known yet)
+   */
+  brakeSlipOfPeak?: number;
   wheelSlipAnglesDeg: [number, number, number, number]; // FL, FR, RL, RR lateral slip angle (deg)
   wheelLoadsN: [number, number, number, number]; // FL, FR, RL, RR vertical contact load Fz (N)
   /**
@@ -1206,6 +1213,8 @@ export interface F12026Channels {
    * car's own (`ElectricDriveData`). Absent: as `hasErs`
    */
   hasBattery?: boolean;
+  /** The car models its engine coolant (`aero.cooling`): its temperature moves and can cut the power. Absent: no */
+  hasCoolantModel?: boolean;
   /** Traction control cutting the throttle / ABS releasing the brakes this step */
   tcActive: boolean;
   absActive: boolean;

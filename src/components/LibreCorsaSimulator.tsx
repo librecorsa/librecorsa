@@ -75,6 +75,7 @@ import {
   renameOnBoard,
   saveBoardMiss,
   MOD_LAP,
+  V4_LAP,
   type SubmitResult,
 } from "@/lib/net/leaderboard";
 import { boardWords } from "@/lib/net/board-words";
@@ -107,6 +108,8 @@ import { isTouchDevice, resetTouchInput } from "@/lib/input/touch-input";
 import { parseTiltZero } from "@/lib/input/tilt-steer";
 import { isFatalHidStatus } from "@/lib/input/webhid-ffb";
 import { SIM_REALISM_FLAGS, type SimRealism } from "@/lib/sim/sim-realism";
+import { realismInForce, v4PhysicsRequested } from "@/lib/sim/v4-realism";
+import { brakeSetupOf } from "@/lib/input/v4-brake-map";
 import { applyConditionsChoice, effectiveConditions, resolveTimeOfDay, type RoomConditionsOverride, type SessionConditions } from "@/lib/sim/weather";
 import { getTrackInfo, LISTED_TRACKS, trackDefaultTimeOfDay, TRACKS } from "@/lib/track-registry";
 import { roomTrackStatus } from "@/lib/mods/room-content";
@@ -155,6 +158,7 @@ import { clampFov, codeFromName, confirmDriverProfileName, DEFAULT_PLAYER_SETTIN
 import { signalBoardLap } from "@/components/hud/board-data";
 import type { AeroSetupPreset, AssistPreset, CameraMode, LiveTunerPatch, LiveryConfig, PitStrategyState, RaceResultEntry, RaceStatus, TireCompound, TyreSetup, VehicleModelId } from "@/types/f1";
 import { backToLobbyAfterKeptReplay } from "@/lib/sim/replay-buffer";
+import type { SabHudRuntime } from "@/components/hud/sab-hud-source";
 import { aiFieldOf, autoCompoundFor, DEFAULT_AERO_PRESET, DriveSession, idleDriveSnapshot, mpRaceOf, WebGLUnavailableError, type AppPhase, type RunResetReason, type SessionRace } from "@/lib/drive-session";
 import { prepareWebGPURenderer, rendererFor, rendererOverride, wantsHdrOutput, webgpuHeldBackInFirefox, type PreparedRenderer, type RendererRequest } from "@/lib/render/webgpu-renderer";
 import { probeWebGPU } from "@/lib/render/webgpu-support";
@@ -350,12 +354,34 @@ export interface LibreCorsaSimulatorProps {
   onRestart?: () => void;
 }
 
+/** The same peers with the same readings (the 1 s poll of the network stats renders only on a change) */
+function samePeerStats(a: readonly PeerNetStats[], b: readonly PeerNetStats[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x.peerId !== y.peerId || x.name !== y.name || x.code !== y.code || x.rttMs !== y.rttMs || x.lossPct !== y.lossPct || x.jitterMs !== y.jitterMs || x.relayed !== y.relayed) return false;
+  }
+  return true;
+}
+
 export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackId = DEFAULT_TRACK_ID, onSelectTrack, onRestart }) => {
   const tx = useTranslations("game.simulator");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const nameplatesRef = useRef<OverheadNameplatesSink | null>(null);
   /** The drive on the mounted circuit: the scene, the car and the frame loop (created once the container exists) */
   const [session, setSession] = useState<DriveSession | null>(null);
+  /** V4 is the physics (`?sim=v4|sidecar|wasm-mt|wasm-st`): the realism is held at Full (v4-realism.ts) */
+  const [v4Physics] = useState(() => typeof window !== "undefined" && v4PhysicsRequested(window.location.search));
+  /** The V4 sim's HUD runtime (`?sim=v4|sidecar|wasm-mt|wasm-st` only): set once when it starts, null otherwise */
+  const [v4SabHud, setV4SabHud] = useState<SabHudRuntime | null>(null);
+  /**
+   * The session V4 drove the car in (its HUD came up), for the boards: V4's laps have their own (`LapConditions.sim`).
+   * Kept while its HUD is down for a replay or while watching another car, so those do not bring the other board's ghost
+   */
+  const [v4BoardSession, setV4BoardSession] = useState<DriveSession | null>(null);
+  if (v4SabHud !== null && session !== null && v4BoardSession !== session) setV4BoardSession(session);
+  const v4Board = session !== null && v4BoardSession === session;
   const sessionRef = useRef<DriveSession | null>(null);
   sessionRef.current = session;
   /** The browser gave this page no WebGL context: only a page reload (or a browser restart) can bring it back */
@@ -444,6 +470,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
    * (race-fixed-setup.ts), which holds the setup and aero package but leaves the tyre, assists and conditions alone
    */
   const setupLock = useMemo(() => trialLock ?? (raceFixedSetup ? raceSetupLock() : null), [trialLock, raceFixedSetup]);
+  /** The brakes as they are set now, for the controller's brake curve in Settings (the drive reads its own) */
+  const brakePowerPct = (setupLock?.setup ? DEFAULT_CHASSIS_SETUP : chassisSetup).brakePowerPct;
+  const brakeBiasPct = telemetry.liveTuner?.brakeBiasPct;
+  const brakeSetup = useMemo(() => brakeSetupOf(brakePowerPct, brakeBiasPct), [brakePowerPct, brakeBiasPct]);
   const setupLockRef = useRef(setupLock);
   setupLockRef.current = setupLock;
   const [gamepadRumble, setGamepadRumble] = useState<boolean>(loadRumble);
@@ -1036,6 +1066,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       selectTrack: (id: string) => onSelectTrack?.(id, { remember: false }),
       changeCar: (id: CarId) => changeCar(id, { remember: false }),
       patchSettings: (fn: (prev: PlayerSettings) => PlayerSettings) => setSettings(fn),
+      // The player's car's arch limits (scripts/render/arch-room-table.mjs)
+      archRoom: () => session?.measureArchRoom() ?? null,
       // What the switches changed, so the harness can check each took effect
       state: () => ({
         car: carIdRef.current,
@@ -1062,6 +1094,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
 
 
+  /** The realism the session runs on: the player's choice, Full under V4 */
+  const realismNow = realismInForce(settings.realism, v4Physics);
   /** The career: its save, its screen and the rounds driven for it (career/useCareerDrive.ts) */
   const career = useCareerDrive({
     session,
@@ -1071,7 +1105,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     pit: telemetry.pit,
     raceIsAi: raceKind === "ai",
     settingsRef,
-    realism: settings.realism,
+    realism: realismNow,
     carIdRef,
     changeCar,
     startSession,
@@ -1446,8 +1480,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     session?.fitRecommendedTyre(true);
   }, [conditionsKey, getTrackEnv, session]);
   useEffect(() => {
-    getTrackEnv().setSimRealism(SIM_REALISM_FLAGS[settings.realism]);
-  }, [settings.realism, getTrackEnv]);
+    getTrackEnv().setSimRealism(SIM_REALISM_FLAGS[realismNow]);
+  }, [realismNow, getTrackEnv]);
 
   const handleOffTrackGlow = useCallback((on: boolean) => session?.setOffTrackGlow(on), [session]);
   /** The race results are up: the session quiets the drive and films the car from outside behind them */
@@ -1525,10 +1559,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           compoundFor: autoCompoundFor,
         },
         resolveTimeOfDay(next.conditions, next.timeOfDayChosen, trackTimeOfDay),
-        SIM_REALISM_FLAGS[next.realism]
+        SIM_REALISM_FLAGS[realismInForce(next.realism, v4Physics)]
       );
     },
-    [session, getTrackEnv, trackTimeOfDay]
+    [session, getTrackEnv, trackTimeOfDay, v4Physics]
   );
 
   /** Race control's calls in the room race under way, its own and the race director's (RaceDirectorDialog, WatchHud) */
@@ -1703,7 +1737,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
 
   // ---- Laps, ghosts, leaderboards
-  /** The board for what the player drives with now: their assists and realism, today's surface, this physics revision */
+  /**
+   * The board for what the player drives with now: their assists and realism, today's surface, this physics revision,
+   * and the V4 physics' own once V4 drove the car this session (`LapConditions.sim`)
+   */
   const currentBoard = useCallback(
     (): LapConditions =>
       lapConditionsNow({
@@ -1713,8 +1750,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         realism: settingsRef.current.realism,
         vehicle: vehicleModelRef.current,
         trackId,
+        ...(v4Board ? { sim: "v4" as const } : {}),
       }),
-    [session, getTrackEnv, trackId]
+    [session, getTrackEnv, trackId, v4Board]
   );
   const refreshLeaderboard = useCallback(async () => {
     // Several refreshes can overlap (car change, a saved lap): only the latest may land
@@ -2694,6 +2732,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           nameplatesRef,
           deferTrackModel: preferMenuAtStart,
           preferMenu: preferMenuAtStart,
+          onV4SabHud: setV4SabHud,
         });
       } catch (err) {
         // No WebGL for this page (switched off, or refused after a GPU reset): say so rather than the error screen
@@ -2985,7 +3024,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       const race = pkt.race ? raceFor(pkt.race.id) : null;
       if (race?.stewardHost) race.stewardIngest(pkt.peerId, pkt, hostMs);
     };
-    const timer = window.setInterval(() => setPeerStats(mp.getPeerStats()), 1000);
+    // Only a change renders: a fresh list every second (an empty one, offline) re-rendered the whole page, HUD and
+    // all, once a second while driving
+    const timer = window.setInterval(() => {
+      const next = mp.getPeerStats();
+      setPeerStats((prev) => (samePeerStats(prev, next) ? prev : next));
+    }, 1000);
     return () => {
       mp.onLobbyChange = undefined;
       mp.onRoomCarRule = undefined;
@@ -3485,7 +3529,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     race: raceKind,
     scheduledRace: inScheduledRace,
     assists: assistPreset,
-    realism: settings.realism,
+    realism: realismNow,
     lineWaterMm: trackEnvRef.current?.weather.lineWaterMm ?? 0,
     raceOver: telemetry.race?.phase === "finished",
     input: settings.device === "keyboard" && touchVisible ? "touch" : settings.device,
@@ -4005,7 +4049,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     conditionsPanel: {
       conditions: ownConditions,
       trackTimeOfDay,
-      realism: settings.realism,
+      realism: realismNow,
+      realismFixed: v4Physics ? tr("settings.rows.realism.v4Fixed") : undefined,
       onChangeConditions: handleChangeConditions,
       onChangeRealism: handleChangeRealism,
       hostControlled: roomLobby !== null && !isMpHost,
@@ -4059,6 +4104,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     settings,
     update: handleChangeSettings,
     rulesFixed: rulesFixedHint,
+    v4Physics,
+    brakeSetup,
     racingLineRule,
     rumble: gamepadRumble,
     onToggleRumble: handleToggleGamepadRumble,
@@ -4161,6 +4208,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           settingsEnv={settingsEnv}
           tyreCompounds={carTyreCompounds(menuProps.vehicleModel)}
           telemetrySource={telemetrySource}
+          sabHud={v4SabHud}
           hudEditor={hudEditing ? { onClose: () => setHudEditing(false) } : null}
           seatPanel={seatPanel}
           track={track}
@@ -4238,7 +4286,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                     boardState === "on" || boardState === "unreachable"
                       ? lapHasModContent(lapSummary.recording)
                         ? boardWords(MOD_LAP)
-                        : lapSummary.recording.wallHit && lapSummary.summary.valid && !lapSummary.summary.autopilot
+                        : lapSummary.recording.conditions?.sim === "v4"
+                          ? boardWords(V4_LAP)
+                          : lapSummary.recording.wallHit && lapSummary.summary.valid && !lapSummary.summary.autopilot
                           ? boardWords(WALL_HIT_OFF_BOARDS)
                           : undefined
                       : undefined,
@@ -4325,6 +4375,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   lapMarkers: replayUi.lapMarkers,
                   kept: replayUi.kept,
                   windowMinutes: replayUi.windowMinutes,
+                  flashbackReachMinutes: replayUi.flashbackReachMinutes,
                   hudShown: settings.hud.replayHud,
                   onToggleHud: handleToggleReplayHud,
                   highlights: replayUi.highlights,
@@ -4479,6 +4530,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
             settings={settings}
             onChangeSettings={handleChangeSettings}
             steerLockDeg={steerLockDeg}
+            v4Physics={v4Physics}
+            brakeSetup={brakeSetup}
             carId={carId}
             vehicleModel={vehicleModel}
             onChangeCar={handleChangeCar}

@@ -77,6 +77,11 @@ export const BOARD_UNREACHABLE_GAVE_UP = "Couldn't reach the online board";
 export const OLDER_PHYSICS_LAP = "This lap is from an older version of the physics or the circuit, and that board is read only";
 /** A lap with a mod package's car or circuit in it */
 export const MOD_LAP = "Laps with mod cars or mod circuits stay off the online boards";
+/** A lap driven on the V4 physics (`LapConditions.sim`): no board takes it until its physics version is decided */
+export const V4_LAP = "Laps driven on the V4 physics stay off the online boards for now";
+/** Why `lapGoesOnBoards` turned a lap down */
+export const offBoardsReason = (lap: Pick<LapRecording, "wallHit" | "conditions">): string =>
+  lap.wallHit ? WALL_HIT_OFF_BOARDS : lap.conditions?.sim === "v4" ? V4_LAP : MOD_LAP;
 /** Any refusal of a lap the game has no words for (a check its own should have caught, an answer with no reason) */
 export const LAP_REFUSED = "The online board refused this lap";
 
@@ -420,6 +425,8 @@ function toWirePayload(rec: LapRecording & { conditions: LapConditions }): LapRe
  * of reach (no answer to the switches, tried again now, or none to the upload) is `unreachable`, never "off"
  */
 export async function submitLap(rec: LapRecording, opts: { event?: string } = {}): Promise<SubmitResult> {
+  // Turned down before anything is asked of the network (and again once validated, below)
+  if (!lapGoesOnBoards(rec)) return { ok: false, error: offBoardsReason(rec) };
   const url = onlineUrl("/laps");
   if (!url) return { ok: false, error: "The online board is not available right now" };
   const online = await readOnlineConfig({ fresh: true });
@@ -428,7 +435,7 @@ export async function submitLap(rec: LapRecording, opts: { event?: string } = {}
   const valid = validateLapRecording(rec);
   if (!valid) return { ok: false, error: "The lap recording is invalid" };
   // A mod package's car or circuit, or a hard barrier hit: the lap is the player's own, never the board's
-  if (!lapGoesOnBoards(valid)) return { ok: false, error: valid.wallHit ? WALL_HIT_OFF_BOARDS : MOD_LAP };
+  if (!lapGoesOnBoards(valid)) return { ok: false, error: offBoardsReason(valid) };
   // Without its assists, realism, surface and physics revision a lap can't be shown fairly
   if (!valid.conditions) return { ok: false, error: "This lap was recorded by an older version of the game" };
   // Only the physics and the circuit as they are now take laps (a lap queued from before an update stays off)

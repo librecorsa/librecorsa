@@ -15,6 +15,7 @@ import { HudStep } from "./steps/HudStep";
 import { usePhoneLayout } from "@/components/hud/styles/PhoneHud";
 import type { SetupStepProps } from "./steps/types";
 import { isTouchDevice } from "@/lib/input/touch-input";
+import type { BrakeSetup } from "@/lib/input/v4-brake-map";
 import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
 import { Button, ScreenTransition, SettingsDetailProvider, useSlidingIndicator } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
@@ -36,6 +37,9 @@ export interface FirstRunWizardProps extends SetupStepProps {
   mode: WizardMode;
   /** The current car's steering lock (road-wheel degrees), for the countersteer sliders */
   steerLockDeg?: number;
+  /** V4 is the physics, and the car's brake pressure and bias (`SettingsEnv`): for the controller's brake curve */
+  v4Physics?: boolean;
+  brakeSetup?: BrakeSetup;
   /** Claims a new driver name on the online board: null once taken, else why not */
   onRenameDriver?: (name: string) => Promise<string | null>;
   /** Marks the current generated driver name as confirmed when the player finishes the Driver step */
@@ -111,9 +115,11 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
       steerLockDeg: props.steerLockDeg,
       carId: props.carId,
       vehicleModel: props.vehicleModel,
+      v4Physics: props.v4Physics,
+      brakeSetup: props.brakeSetup,
       onRenameDriver,
     }),
-    [props.settings, props.onChangeSettings, props.gamepadRumble, props.onToggleGamepadRumble, props.steerLockDeg, props.carId, props.vehicleModel, onRenameDriver],
+    [props.settings, props.onChangeSettings, props.gamepadRumble, props.onToggleGamepadRumble, props.steerLockDeg, props.carId, props.vehicleModel, props.v4Physics, props.brakeSetup, onRenameDriver],
   );
 
   const syncEnterHint = () => {

@@ -313,8 +313,17 @@
       "label": "Gaz eğrisi",
       "hint": "1’in üstü düşük gazı yumuşatır"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Fren eğrisi",
+      "hintCar": "Bu aracın frenlerine göre ayarlı",
+      "hintStandard": "Tüm araçlar için standart eğri",
+      "options": {
+        "car": "Araç",
+        "custom": "Özel"
+      }
+    },
+    "brakeGamma": {
+      "label": "Özel fren eğrisi",
       "hint": "1’in üstü hafif freni yumuşatır"
     },
     "stickPedalDeadzone": {
@@ -577,8 +586,8 @@
       "off": "Otomatik kalite açık olmalı"
     },
     "driverBody": {
-      "label": "Pilot gövdesi",
-      "hint": "Araç içi görünümlerde. Dışarıdan, tekrarlarda ve Pist Kenarı TV’de pilot her zaman görünür."
+      "label": "Pilot elleri",
+      "hint": "Araç içi görünümlerde pilotun direksiyondaki ellerini ve kollarını gösterir. Dışarıdan, tekrarlarda ve Pist Kenarı TV’de pilot her zaman görünür."
     },
     "carMirrors": {
       "label": "Aynalar",

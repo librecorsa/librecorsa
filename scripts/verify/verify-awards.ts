@@ -164,6 +164,7 @@ async function main(): Promise<void> {
   check("physicsIdOf: maps V1, V2, LC26 offsets (current and prior) and restarted circuits", physicsIdOf(7) === "v1" && physicsIdOf(527) === "v1" && physicsIdOf(1007) === "v1" && physicsIdOf(8) === "v2" && physicsIdOf(528) === "v2" && physicsIdOf(538) === "v2" && physicsIdOf(2538) === "v2");
   check("physicsIdOf: the LC-LMDH's own offset is V2, its earlier V2 laps too", physicsIdOf(18) === "v2" && physicsIdOf(1018) === "v2" && physicsIdOf(8) === "v2" && physicsIdOf(17) === "r17");
   check("physicsIdOf: maps V3, its LC26 and LC-LMDH offsets and restarted circuits", physicsIdOf(9) === "v3" && physicsIdOf(539) === "v3" && physicsIdOf(19) === "v3" && physicsIdOf(1009) === "v3" && physicsIdOf(2539) === "v3" && physicsIdOf(529) === "r529");
+  check("physicsIdOf: maps V4, its LC26 and LC-LMDH offsets and restarted circuits", physicsIdOf(10) === "v4" && physicsIdOf(540) === "v4" && physicsIdOf(20) === "v4" && physicsIdOf(1010) === "v4" && physicsIdOf(2540) === "v4" && physicsIdOf(530) === "r530");
 
   const ranked = rankPodiums(
     [

@@ -313,8 +313,17 @@
       "label": "Gaskurve",
       "hint": "Über 1 werden kleine Eingaben weicher"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Bremskurve",
+      "hintCar": "Auf die Bremsen dieses Autos abgestimmt",
+      "hintStandard": "Die Standardkurve für alle Autos",
+      "options": {
+        "car": "Fahrzeug",
+        "custom": "Eigene"
+      }
+    },
+    "brakeGamma": {
+      "label": "Eigene Bremskurve",
       "hint": "Über 1 wird leichtes Bremsen weicher"
     },
     "stickPedalDeadzone": {
@@ -577,8 +586,8 @@
       "off": "Benötigt automatische Qualität"
     },
     "driverBody": {
-      "label": "Fahrerkörper",
-      "hint": "In den Ansichten aus dem Auto. Von außen, im Replay und im Trackside-TV ist der Fahrer immer zu sehen."
+      "label": "Fahrerhände",
+      "hint": "Zeigt Hände und Arme des Fahrers am Lenkrad in den Ansichten aus dem Auto. Von außen, im Replay und im Trackside-TV ist der Fahrer immer zu sehen."
     },
     "carMirrors": {
       "label": "Spiegel",

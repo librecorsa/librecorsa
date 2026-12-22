@@ -3,7 +3,13 @@
 import React from "react";
 import { useTranslations } from "use-intl/react";
 import { t } from "@/i18n/runtime";
-import { DEFAULT_DEVICE_ASSIST_TUNING, ASSIST_PRESETS, assistPresetDetail, matchingAssistPreset } from "@/lib/sim/steering-assist";
+import {
+  DEFAULT_DEVICE_ASSIST_TUNING,
+  assistPresetDetail,
+  assistPresets,
+  matchingAssistPreset,
+  resolveKeyboardSelfSteer,
+} from "@/lib/sim/steering-assist";
 import { AssistCurve } from "@/components/menu/steps/setup-ui";
 import {
   assistLevel,
@@ -14,6 +20,7 @@ import {
   brakeHelp,
   controllerSteerAssist,
   ghost,
+  keyboardSelfSteerUnset,
   pedalHelpStrength,
   pitGuide,
   practiceDamage,
@@ -60,33 +67,45 @@ export function AssistsTab() {
   );
 }
 
-/** A device's steering assist preset, as a list chosen once (a preset replaces the tuning below it) */
+/**
+ * A device's steering assist preset, as a list chosen once (a preset replaces the tuning below it). The keyboard's
+ * Balanced has the physics' own self-steer (V4's on V4: `keyboardSelfSteerUnset`) and leaves it unset
+ */
 function presetRow(device: "keyboard" | "controller"): RowDef {
-  const tuningOf = (env: ReturnType<typeof useSettingsEnv>) =>
-    device === "keyboard" ? env.settings.keyboardTuning : env.settings.padTuning;
+  type Env = ReturnType<typeof useSettingsEnv>;
+  const tuningOf = (env: Env) =>
+    device === "keyboard" ? resolveKeyboardSelfSteer(env.settings.keyboardTuning, env.v4Physics === true) : env.settings.padTuning;
+  const presetsOf = (env: Env) => (device === "keyboard" ? assistPresets(keyboardSelfSteerUnset(env)) : assistPresets());
   return choice("select", {
     id: `${device}-assistPreset`,
     get label() { return t("settings.rows.steeringPreset.label"); },
     hint: (env) => {
-      const p = matchingAssistPreset(tuningOf(env));
+      const p = matchingAssistPreset(tuningOf(env), presetsOf(env));
       return p ? assistPresetDetail(p.tuning, env.steerLockDeg) : t("settings.rows.steeringPreset.custom");
     },
     advanced: true,
     options: (env) => [
-      ...ASSIST_PRESETS.map((p) => ({ id: p.id, label: p.label, detail: assistPresetDetail(p.tuning, env.steerLockDeg) })),
+      ...presetsOf(env).map((p) => ({ id: p.id, label: p.label, detail: assistPresetDetail(p.tuning, env.steerLockDeg) })),
       { id: "custom", label: t("settings.rows.steeringPreset.options.custom"), disabled: true },
     ],
-    read: (env) => matchingAssistPreset(tuningOf(env))?.id ?? "custom",
+    read: (env) => matchingAssistPreset(tuningOf(env), presetsOf(env))?.id ?? "custom",
     write: (env, id) => {
-      const preset = ASSIST_PRESETS.find((p) => p.id === id);
+      const preset = presetsOf(env).find((p) => p.id === id);
       if (!preset) return;
       env.update((s) =>
         device === "keyboard"
-          ? { ...s, keyboardTuning: { ...s.keyboardTuning, ...preset.tuning } }
+          ? {
+              ...s,
+              keyboardTuning: { ...s.keyboardTuning, ...preset.tuning, ...(preset.id === "balanced" ? { selfSteerStrength: undefined } : {}) },
+            }
           : { ...s, padTuning: { ...s.padTuning, ...preset.tuning } },
       );
     },
-    initial: () => matchingAssistPreset(DEFAULT_DEVICE_ASSIST_TUNING)?.id ?? "balanced",
+    initial: (env) => {
+      const unset = { ...DEFAULT_DEVICE_ASSIST_TUNING, selfSteerStrength: undefined };
+      const tuning = device === "keyboard" ? resolveKeyboardSelfSteer(unset, env.v4Physics === true) : DEFAULT_DEVICE_ASSIST_TUNING;
+      return matchingAssistPreset(tuning, presetsOf(env))?.id ?? "balanced";
+    },
   });
 }
 
@@ -102,7 +121,7 @@ export function SteeringHelpTab() {
     <>
       <SettingsCard title={tx("keyboardSteering")} rows={KEYBOARD_ROWS} first>
         <div className="max-w-[280px] pt-2">
-          <AssistCurve tuning={env.settings.keyboardTuning} device="keyboard" lockDeg={lock} />
+          <AssistCurve tuning={resolveKeyboardSelfSteer(env.settings.keyboardTuning, env.v4Physics === true)} device="keyboard" lockDeg={lock} />
         </div>
       </SettingsCard>
       <SettingsCard title={tx("controllerSteering")} rows={CONTROLLER_ROWS}>

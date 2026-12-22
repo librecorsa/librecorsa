@@ -1,9 +1,9 @@
 series,speed_kmh,g
-"Simulator",86.4,2.03388
-"Simulator",144,2.77101
-"Simulator",180,3.32823
-"Simulator",216,3.90188
-"Simulator",248.4,4.27164
+"Simulator",86.4,2.03382
+"Simulator",144,2.77083
+"Simulator",180,3.32793
+"Simulator",216,3.90135
+"Simulator",248.4,4.27099
 "Reference data",86.4,2.37513
 "Reference data",144,2.66055
 "Reference data",180,2.91539

@@ -16,6 +16,7 @@ import { createF1Car2026, type PortedSkin, type SimCarRig } from '@/lib/car-buil
 import { anyCarForVehicle, carForVehicle, portedSkinFor, type CarSkin } from '@/lib/cars/car-registry';
 import { lightCarMemory } from '@/lib/render/car-memory';
 import type { WheelSeating } from '@/lib/render/corner-rig';
+import { archRoomOf } from '@/lib/render/arch-room-table';
 import { createPortedCarRig, loadTemplate as loadPortedTemplate } from '@/lib/ported-car-model';
 import { defaultGtTyreBrand, type GtTyreBrand } from '@/lib/render/gt-tyre-sidewall';
 import { staticFloorOf } from '@/lib/render/body-floor';
@@ -1802,6 +1803,8 @@ export class SimVisualFxManager {
       wheels = entry.wheels ??= { ground: null, position: peer.position, quaternion: peer.quaternion };
       wheels.tyres = peer.wheels.tyres;
       wheels.ground = simpleOpp ? null : peer.wheels.ground;
+      // A V4 car's drawn hubs under its model's arches, as the player's
+      wheels.archRoom = peer.wheels.archClamp && peer.vehicle ? archRoomOf(peer.vehicle) : null;
       wheels.position = peer.position;
       wheels.quaternion = peer.quaternion;
       // Road samples under the treads, tyre shadows and opponent mesh LOD follow distance from the player's car

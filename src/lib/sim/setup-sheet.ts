@@ -634,6 +634,7 @@ const toe = (v: number) =>
   Math.abs(v) < 0.005 ? "0.00°" : tx(v > 0 ? "game.setupSheet.toeIn" : "game.setupSheet.toeOut", { angle: `${Math.abs(v).toFixed(2)}°` });
 const pct = (v: number) => `${Math.round(v)}%`;
 const signedPct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v)}%`;
+const signedDeg = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v)}°`;
 const mm = (v: number) => `${Math.round(v)} mm`;
 const int = (v: number) => String(Math.round(v));
 /** Diff levels 1–12 on F1's 10–100 % scale */
@@ -697,6 +698,10 @@ const FX = {
   rearTrackWidth: effect("rearTrackWidth"),
   heaveSpring: effect("heaveSpring"),
   heavePacker: effect("heavePacker"),
+  heaveInerter: effect("heaveInerter"),
+  damperKnee: effect("damperKnee"),
+  diffRampPower: effect("diffRampPower"),
+  diffRampCoast: effect("diffRampCoast"),
   cornerPacker: effect("cornerPacker"),
   tcSlipAngle: effect("tcSlipAngle"),
   motorDeploy: effect("motorDeploy"),
@@ -762,6 +767,9 @@ function lsdRampParams(b: CarBaseline): SetupParam[] {
       format: pct,
       fx: FX.diffCoast,
     }),
+    // The Salisbury ramp angles (V4 physics), from the car's own: a steeper ramp locks less
+    chassisParam("diffRampPowerDeg", { label: "diffPowerRamp", base: 0, min: -20, max: 20, step: CHASSIS_LIMITS.diffRampPowerDeg.step, format: signedDeg, fx: FX.diffRampPower }),
+    chassisParam("diffRampCoastDeg", { label: "diffCoastRamp", base: 0, min: -20, max: 20, step: CHASSIS_LIMITS.diffRampCoastDeg.step, format: signedDeg, fx: FX.diffRampCoast }),
   ];
 }
 
@@ -809,6 +817,9 @@ const dampers = (): SetupParam[] => {
     damper("reboundRearPct", "rearRebound", FX.rebound),
     damper("fastReboundFrontPct", "frontFastRebound", FX.fastRebound),
     damper("fastReboundRearPct", "rearFastRebound", FX.fastRebound),
+    // The digressive knee (V4 physics): where slow damping hands over to fast, % from the car's own knee speed
+    pctOf("damperKneeFrontPct", "frontDamperKnee", FX.damperKnee),
+    pctOf("damperKneeRearPct", "rearDamperKnee", FX.damperKnee),
   ];
 };
 
@@ -823,6 +834,12 @@ function packerParam(key: "heavePackerFrontMm" | "heavePackerRearMm", label: Set
 
 const pctOf = (key: keyof ChassisSetup, label: SetupLabel, fx: SetupEffect) =>
   chassisParam(key, { label, base: 0, min: -100, max: 100, step: CHASSIS_LIMITS[key].step, format: signedPct, fx });
+
+/** The third elements' inerters (V4 physics), % of the car's own inertance: −100 takes them out */
+const heaveInerters = (): SetupParam[] => [
+  pctOf("heaveInerterFrontPct", "frontThirdInerter", FX.heaveInerter),
+  pctOf("heaveInerterRearPct", "rearThirdInerter", FX.heaveInerter),
+];
 
 const rateParam = (key: keyof ChassisSetup, label: SetupLabel, baseNmm: number, fx: SetupEffect) =>
   chassisParam(key, { label, base: 0, min: -100, max: 100, step: CHASSIS_LIMITS[key].step, format: (v) => `${Math.round(baseNmm * (1 + v / 100))} N/mm`, fx });
@@ -1051,6 +1068,7 @@ function f1Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyre
               pctOf("heaveSpringRearPct", "rearThirdSpring", FX.heaveSpring),
               packerParam("heavePackerFrontMm", "frontThirdPacker", susp.front.heave.packerGap),
               packerParam("heavePackerRearMm", "rearThirdPacker", susp.rear.heave.packerGap),
+              ...heaveInerters(),
             ]
           : []),
       ],
@@ -1193,6 +1211,7 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
               pctOf("heaveSpringRearPct", "rearThirdSpring", FX.heaveSpring),
               packerParam("heavePackerFrontMm", "frontThirdPacker", susp.front.heave.packerGap),
               packerParam("heavePackerRearMm", "rearThirdPacker", susp.rear.heave.packerGap),
+              ...heaveInerters(),
               pctOf("heaveBumpFrontPct", "frontThirdBump", FX.bump),
               pctOf("heaveBumpRearPct", "rearThirdBump", FX.bump),
               pctOf("heaveFastBumpFrontPct", "frontThirdFastBump", FX.fastBump),

@@ -1,0 +1,431 @@
+//! What a car can do and the speeds it plans with along its line: `ggv.ts` (the car's limits against speed and
+//! effective vertical gravity), `speed-plan.ts` (the quasi-steady cornering, braking and traction passes) and
+//! `drive-plan.ts` (the line, its speeds and its curvature, which the driver tracks).
+//!
+//! The limits are the cars' measured g-g-v tables, as the TS plans on: measured on each car's own physics (warm tyres,
+//! half fuel, default setup), not a separate hand-set model. The full-lock curvature comes from the car's own config
+//! where one is given.
+
+use lc_math::det64;
+
+use crate::js;
+use crate::spline::AiTrack;
+use lc_sim::config::CarPhysicsConfig;
+
+/// `G`.
+pub const G: f64 = 9.81;
+
+/// `GgvTable`: steady cornering, braking (with the AI's ABS) and traction (with TC) against speed, on level ground.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GgvTable {
+    pub speeds_ms: &'static [f64],
+    pub lat_g: &'static [f64],
+    pub brake_g: &'static [f64],
+    pub accel_g: &'static [f64],
+    /// Share of the extra grip μ·(g̃ − g) a compression gives (crests always cost the full loss).
+    pub compression_gain: f64,
+    /// Road-wheel lock (deg) and wheelbase (m) the table's full-lock curvature is `tan(lock) / wheelbase` of.
+    pub lock_road_deg: f64,
+    pub wheelbase_m: f64,
+}
+
+/// `GGV_TABLES.lc26` (measured 2026-12-08 on the tuned car).
+pub const GGV_LC26: GgvTable = GgvTable {
+    speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
+    lat_g: &[1.799, 2.11, 2.456, 2.931, 3.482, 4.069, 4.676, 5.118],
+    brake_g: &[2.027, 2.201, 2.482, 2.941, 3.318, 3.755, 4.252, 4.645],
+    accel_g: &[0.875, 1.107, 1.365, 1.211, 0.92, 0.647, 0.375, 0.109],
+    compression_gain: 0.15,
+    lock_road_deg: 270.0 / 14.0,
+    wheelbase_m: 3.4,
+};
+
+/// `GGV_TABLES['amg-gt3']` (measured 2026-11-18 on the endurance trim).
+pub const GGV_AMG_GT3: GgvTable = GgvTable {
+    speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
+    lat_g: &[1.63, 1.711, 1.803, 1.937, 2.083, 2.247, 2.408, 2.487],
+    brake_g: &[1.68, 1.757, 1.86, 1.985, 2.129, 2.266, 2.337, 2.411],
+    accel_g: &[0.805, 0.718, 0.551, 0.403, 0.272, 0.157, 0.046, -0.397],
+    compression_gain: 1.0,
+    lock_road_deg: 320.0 / 12.6,
+    wheelbase_m: 2.65,
+};
+
+impl GgvTable {
+    /// The measured table of a car by its model id ([`crate::ggv_tables`]); `None` for a car with none of its own.
+    #[must_use]
+    pub fn for_model(model_id: &str) -> Option<&'static Self> {
+        crate::ggv_tables::has_ggv_table(model_id).then(|| crate::ggv_tables::ggv_table(model_id))
+    }
+}
+
+/// `interp`: piecewise linear in `xs`, held at the ends (or extrapolated past the last on the last segment's slope).
+fn interp(xs: &[f64], ys: &[f64], x: f64, extrapolate_tail: bool) -> f64 {
+    let n = xs.len();
+    if x <= xs[0] {
+        return ys[0];
+    }
+    if x >= xs[n - 1] {
+        if !extrapolate_tail {
+            return ys[n - 1];
+        }
+        let slope = (ys[n - 1] - ys[n - 2]) / (xs[n - 1] - xs[n - 2]);
+        return ys[n - 1] + slope * (x - xs[n - 1]);
+    }
+    let mut i = 1;
+    while xs[i] < x {
+        i += 1;
+    }
+    let t = (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
+    ys[i - 1] + (ys[i] - ys[i - 1]) * t
+}
+
+/// `CarLimits`: a car's limits as functions of speed (m/s) and effective vertical gravity g̃ (m/s²), in m/s².
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CarLimits {
+    pub table: &'static GgvTable,
+    /// Share of the measured limits planned on (the driver's margin).
+    pub grip_scale: f64,
+    mu_lat: f64,
+    mu_brake: f64,
+    /// Full-lock path curvature, `tan(lock) / wheelbase` (1/m).
+    pub lock_kappa: f64,
+}
+
+impl CarLimits {
+    /// `new CarLimits(table, gripScale)`.
+    #[must_use]
+    pub fn new(table: &'static GgvTable, grip_scale: f64) -> Self {
+        let lock_kappa = det64::tan(table.lock_road_deg * (core::f64::consts::PI / 180.0)) / table.wheelbase_m;
+        Self { table, grip_scale, mu_lat: table.lat_g[0], mu_brake: table.brake_g[0], lock_kappa }
+    }
+
+    /// The limits of `config` driving as model `model_id` (`None` for a car with no measured table): the measured
+    /// table, with the full lock from the config's own road-wheel lock and wheelbase.
+    #[must_use]
+    pub fn for_config(config: &CarPhysicsConfig, model_id: &str, grip_scale: f64) -> Option<Self> {
+        Some(Self::new(GgvTable::for_model(model_id)?, grip_scale).with_lock_of(config))
+    }
+
+    /// These limits with the full lock from `config`'s own road-wheel lock and wheelbase, where it gives them.
+    #[must_use]
+    pub fn with_lock_of(mut self, config: &CarPhysicsConfig) -> Self {
+        let ch = &config.chassis;
+        if ch.max_road_wheel_deg > 0.0 && ch.wheelbase > 0.0 {
+            self.lock_kappa = det64::tan(ch.max_road_wheel_deg * (core::f64::consts::PI / 180.0)) / ch.wheelbase;
+        }
+        self
+    }
+
+    /// `maxKappa`: the tightest curvature a line may ask of the car.
+    #[must_use]
+    pub fn max_kappa(&self) -> f64 {
+        self.lock_kappa * 0.85
+    }
+
+    fn extra_load(&self, g_eff: f64) -> f64 {
+        let d = g_eff - G;
+        if d > 0.0 { d * self.table.compression_gain } else { d }
+    }
+
+    /// `lateral(v, gEff)`.
+    #[must_use]
+    pub fn lateral(&self, v: f64, g_eff: f64) -> f64 {
+        js::max(0.5, interp(self.table.speeds_ms, self.table.lat_g, v, false) * G + self.mu_lat * self.extra_load(g_eff)) * self.grip_scale
+    }
+
+    /// `braking(v, gEff)`.
+    #[must_use]
+    pub fn braking(&self, v: f64, g_eff: f64) -> f64 {
+        js::max(0.5, interp(self.table.speeds_ms, self.table.brake_g, v, false) * G + self.mu_brake * self.extra_load(g_eff)) * self.grip_scale
+    }
+
+    /// `traction(v)`: forward acceleration at full throttle on level ground; 0 at top speed.
+    #[must_use]
+    pub fn traction(&self, v: f64) -> f64 {
+        let base = js::max(0.0, interp(self.table.speeds_ms, self.table.accel_g, v, true) * G);
+        if self.grip_scale < 1.0 { base * js::pow(js::max(0.25, self.grip_scale), 0.75) } else { base }
+    }
+
+    /// `topSpeedMs`: where traction falls to 0 on level ground.
+    #[must_use]
+    pub fn top_speed_ms(&self) -> f64 {
+        let mut v = self.table.speeds_ms[0];
+        while v < 120.0 && self.traction(v) > 0.05 {
+            v += 0.5;
+        }
+        v
+    }
+}
+
+/// `PathGeometry`: a line's own horizontal curvature (1/m, + right) and the length of each grid step along it (m).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathGeometry {
+    pub kappa: Vec<f64>,
+    pub seg: Vec<f64>,
+}
+
+/// `pathGeometry` (span 3): Menger curvature of (i − 3, i, i + 3), signed by the side the turn goes, lightly smoothed.
+#[must_use]
+pub fn path_geometry(t: &AiTrack, offsets: &[f64]) -> PathGeometry {
+    let n = t.n;
+    let px: Vec<f64> = (0..n).map(|i| t.x[i] + t.rx[i] * offsets[i]).collect();
+    let pz: Vec<f64> = (0..n).map(|i| t.z[i] + t.rz[i] * offsets[i]).collect();
+    let seg: Vec<f64> = (0..n)
+        .map(|i| {
+            let j = (i + 1) % n;
+            js::hypot(px[j] - px[i], pz[j] - pz[i])
+        })
+        .collect();
+    let k = 3;
+    let raw: Vec<f64> = (0..n)
+        .map(|i| {
+            let (a, b) = ((i + n - k) % n, (i + k) % n);
+            let (ax, az, bx, bz, cx, cz) = (px[a], pz[a], px[i], pz[i], px[b], pz[b]);
+            let cross = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+            let d1 = js::hypot(bx - ax, bz - az);
+            let d2 = js::hypot(cx - bx, cz - bz);
+            let d3 = js::hypot(cx - ax, cz - az);
+            let kk = (2.0 * cross.abs()) / js::max(1e-6, d1 * d2 * d3);
+            let (mx, mz) = (0.5 * (ax + cx), 0.5 * (az + cz));
+            let side = (mx - bx) * t.rx[i] + (mz - bz) * t.rz[i];
+            if side >= 0.0 { kk } else { -kk }
+        })
+        .collect();
+    let kappa = (0..n).map(|i| (raw[(i + n - 1) % n] + raw[i] + raw[(i + 1) % n]) / 3.0).collect();
+    PathGeometry { kappa, seg }
+}
+
+/// `SpeedPlan`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpeedPlan {
+    /// Planned speed per grid point, traction included (m/s).
+    pub v: Vec<f64>,
+    /// The cornering and braking limits only: what the car may carry.
+    pub v_limit: Vec<f64>,
+    /// `v_limit` with no top speed in it (the corners and braking zones its only limits).
+    pub v_open: Vec<f64>,
+    /// Lap time along the path (s).
+    pub lap_s: f64,
+    pub geometry: PathGeometry,
+}
+
+const COMBINED_EXP: f64 = 2.0;
+const OPEN_TOP_SHARE: f64 = 1.2;
+
+/// `longShare`: grip left along the road while `a_lat_used` of `a_lat_max` corners (friction ellipse).
+fn long_share(a_lat_used: f64, a_lat_max: f64) -> f64 {
+    let r = js::min(1.0, a_lat_used.abs() / js::max(1e-6, a_lat_max));
+    js::pow(js::max(0.0, 1.0 - js::pow(r, COMBINED_EXP)), 1.0 / COMBINED_EXP)
+}
+
+struct PlanCtx<'a> {
+    t: &'a AiTrack,
+    l: &'a CarLimits,
+    kappa: &'a [f64],
+    seg: &'a [f64],
+}
+
+impl PlanCtx<'_> {
+    fn g_eff(&self, i: usize, v: f64) -> f64 {
+        G * det64::cos(self.t.slope[i]) * det64::cos(self.t.bank[i]) + v * v * self.t.vcurv[i]
+    }
+
+    /// Banking's lateral gravity, + where the road is banked into the turn.
+    fn bank_help(&self, i: usize) -> f64 {
+        let k = self.kappa[i];
+        let sign = if k > 0.0 {
+            1.0
+        } else if k < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        G * det64::sin(self.t.bank[i]) * sign
+    }
+
+    fn corner_limit(&self, i: usize, v_max: f64) -> f64 {
+        let k = self.kappa[i].abs();
+        if k < 1e-5 {
+            return v_max;
+        }
+        let (mut lo, mut hi) = (1.0, v_max);
+        for _ in 0..30 {
+            let v = 0.5 * (lo + hi);
+            if v * v * k <= self.l.lateral(v, self.g_eff(i, v)) + self.bank_help(i) {
+                lo = v;
+            } else {
+                hi = v;
+            }
+        }
+        lo
+    }
+
+    fn backward(&self, v: &mut [f64]) {
+        let n = v.len();
+        for step in 0..2 * n {
+            let i = (2 * n - 1 - step) % n;
+            let j = (i + 1) % n;
+            let vj = v[j];
+            let a_lat_max = self.l.lateral(vj, self.g_eff(j, vj)) + self.bank_help(j);
+            let a_brake = self.l.braking(vj, self.g_eff(j, vj)) * long_share(vj * vj * self.kappa[j], a_lat_max) + G * det64::sin(self.t.slope[i]);
+            let v_max = (vj * vj + 2.0 * js::max(0.5, a_brake) * self.seg[i]).sqrt();
+            if v_max < v[i] {
+                v[i] = v_max;
+            }
+        }
+    }
+
+    fn forward(&self, v: &mut [f64]) {
+        let n = v.len();
+        for step in 0..2 * n {
+            let i = step % n;
+            let j = (i + 1) % n;
+            let vi = v[i];
+            let a_lat_max = self.l.lateral(vi, self.g_eff(i, vi)) + self.bank_help(i);
+            let a_acc = self.l.traction(vi) * long_share(vi * vi * self.kappa[i], a_lat_max) - G * det64::sin(self.t.slope[i]);
+            let v_max = js::max(0.0, vi * vi + 2.0 * a_acc * self.seg[i]).sqrt();
+            if v_max < v[j] {
+                v[j] = js::max(v_max, 1.0);
+            }
+        }
+    }
+}
+
+/// `planSpeeds(track, offsets, limits, geometry, withOpen = true)`: the cornering limit per point, then braking
+/// passes (and with them the open envelope), then two rounds of traction and braking, twice round the lap each.
+#[must_use]
+pub fn plan_speeds(t: &AiTrack, limits: &CarLimits, geometry: PathGeometry) -> SpeedPlan {
+    let n = t.n;
+    let ctx = PlanCtx { t, l: limits, kappa: &geometry.kappa, seg: &geometry.seg };
+    let v_top = limits.top_speed_ms();
+    let v_lat: Vec<f64> = (0..n).map(|i| ctx.corner_limit(i, v_top)).collect();
+    let mut v_limit = v_lat.clone();
+    ctx.backward(&mut v_limit);
+    ctx.backward(&mut v_limit);
+    let v_ceil = OPEN_TOP_SHARE * v_top;
+    let mut v_open: Vec<f64> = (0..n).map(|i| if v_lat[i] < v_top - 0.01 { v_lat[i] } else { ctx.corner_limit(i, v_ceil) }).collect();
+    ctx.backward(&mut v_open);
+    ctx.backward(&mut v_open);
+    let mut v = v_limit.clone();
+    for _ in 0..2 {
+        ctx.forward(&mut v);
+        ctx.backward(&mut v);
+    }
+    let mut lap_s = 0.0;
+    for i in 0..n {
+        lap_s += geometry.seg[i] / js::max(1.0, 0.5 * (v[i] + v[(i + 1) % n]));
+    }
+    SpeedPlan { v, v_limit, v_open, lap_s, geometry }
+}
+
+/// `AiDrivePlan`: what an AI car is asked to drive, per AI grid point.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrivePlan {
+    /// Lateral offset (m, + right).
+    pub n: Vec<f64>,
+    /// The speed the car may carry (the cornering and braking limit, m/s).
+    pub v: Vec<f64>,
+    /// `v` with no top speed in it (a car in a tow runs past its top speed and brakes from there on this).
+    pub v_open: Vec<f64>,
+    /// The full plan's speeds, traction included.
+    pub v_expected: Vec<f64>,
+    /// Path curvature (1/m, + right) and dn/ds.
+    pub kappa: Vec<f64>,
+    pub dnds: Vec<f64>,
+    pub limits: CarLimits,
+    pub lap_s: f64,
+    /// The grid it is on (the track's `ds` and `length_m`).
+    pub ds: f64,
+    pub length_m: f64,
+}
+
+impl DrivePlan {
+    /// `makeDrivePlan`: the line `offsets` (one per grid point of `t`) and its speeds on `limits`.
+    ///
+    /// # Panics
+    /// When `offsets` is not one per grid point.
+    #[must_use]
+    pub fn new(t: &AiTrack, offsets: &[f64], limits: CarLimits) -> Self {
+        assert_eq!(offsets.len(), t.n, "one offset per grid point");
+        let n = t.n;
+        let dnds = (0..n).map(|i| (offsets[(i + 1) % n] - offsets[(i + n - 1) % n]) / (2.0 * t.ds)).collect();
+        let plan = plan_speeds(t, &limits, path_geometry(t, offsets));
+        Self {
+            n: offsets.to_vec(),
+            v: plan.v_limit,
+            v_open: plan.v_open,
+            v_expected: plan.v,
+            kappa: plan.geometry.kappa,
+            dnds,
+            limits,
+            lap_s: plan.lap_s,
+            ds: t.ds,
+            length_m: t.length_m,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spline::CenterlineSample;
+
+    #[test]
+    fn limits_read_the_tables() {
+        let l = CarLimits::new(&GGV_AMG_GT3, 1.0);
+        assert!((l.lateral(15.0, G) - 1.63 * G).abs() < 1e-12);
+        assert!((l.lateral(40.0, G) - 0.5 * (1.803 + 1.937) * G).abs() < 1e-12);
+        // Past 85 m/s the traction row runs on downhill: the GT3 tops out between 75 and 85 m/s
+        let top = l.top_speed_ms();
+        assert!(top > 75.0 && top < 85.0, "{top}");
+        // A crest costs the full loss; a compression gives the table's share
+        assert!(l.lateral(30.0, G - 2.0) < l.lateral(30.0, G));
+        let f1 = CarLimits::new(&GGV_LC26, 1.0);
+        assert!((f1.lateral(30.0, G + 2.0) - f1.lateral(30.0, G) - 1.799 * 2.0 * 0.15).abs() < 1e-9);
+    }
+
+    #[test]
+    #[allow(clippy::cast_precision_loss)]
+    fn an_oval_brakes_before_its_bends() {
+        // A 1 km stadium: two 200 m straights, two 100 m-radius half circles, driven on the centreline
+        let r = 100.0;
+        let straight = 200.0;
+        let len = 2.0 * straight + 2.0 * core::f64::consts::PI * r;
+        let m = 1000;
+        let samples: Vec<CenterlineSample> = (0..m)
+            .map(|i| {
+                let s = len * i as f64 / m as f64;
+                let half = core::f64::consts::PI * r;
+                let (x, z) = if s < straight {
+                    (0.0, s)
+                } else if s < straight + half {
+                    let a = (s - straight) / r;
+                    (r - r * det64::cos(a), straight + r * det64::sin(a))
+                } else if s < 2.0 * straight + half {
+                    (2.0 * r, straight - (s - straight - half))
+                } else {
+                    let a = (s - 2.0 * straight - half) / r;
+                    (r + r * det64::cos(a), -r * det64::sin(a))
+                };
+                CenterlineSample { x, y: 0.0, z, width: 14.0, bank_rad: 0.0, kerb_l: false, kerb_r: false }
+            })
+            .collect();
+        let t = AiTrack::from_centerline(&samples, len).unwrap();
+        let limits = CarLimits::new(&GGV_AMG_GT3, 0.97);
+        let plan = DrivePlan::new(&t, &vec![0.0; t.n], limits);
+        let mid_bend = sample(&plan.v, &t, straight + 0.5 * core::f64::consts::PI * r);
+        let mid_straight = sample(&plan.v, &t, 0.5 * straight);
+        // A 100 m bend at ≈ 1.75 g: about 41 m/s; the straight carries more, and the expected lap is slower than the limit
+        assert!(mid_bend > 36.0 && mid_bend < 46.0, "{mid_bend}");
+        assert!(mid_straight > mid_bend + 3.0, "{mid_straight}");
+        assert!(plan.lap_s > len / 80.0 && plan.lap_s < len / 30.0, "{}", plan.lap_s);
+        for i in 0..t.n {
+            assert!(plan.v_expected[i] <= plan.v[i] + 1e-9 && plan.v[i] <= plan.v_open[i] + 1e-9);
+        }
+    }
+
+    fn sample(a: &[f64], t: &AiTrack, s: f64) -> f64 {
+        crate::spline::sample_grid(a, s, t.ds)
+    }
+}

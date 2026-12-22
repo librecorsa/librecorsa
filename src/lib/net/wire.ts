@@ -652,6 +652,8 @@ export type ControlMessage =
     }
   /** A room's host to a guest on another version of the game, or in a disallowed car class */
   | { type: 'refuse'; reason: 'version' }
+  /** ... or on the other physics (the game's own or the V4 test physics, `sim`): v4-realism.ts `physicsApart` */
+  | { type: 'refuse'; reason: 'physics' }
   | { type: 'refuse'; reason: 'car_class'; carClass?: CarClassRule; vehicle?: VehicleModelId }
   /** A room's host took this guest out of the room */
   | { type: 'refuse'; reason: 'kicked' }
@@ -1589,6 +1591,7 @@ export function sanitizeControl(v: unknown): ControlMessage | null {
     }
     case 'refuse':
       if (m.reason === 'version') return { type: 'refuse', reason: 'version' };
+      if (m.reason === 'physics') return { type: 'refuse', reason: 'physics' };
       if (m.reason === 'kicked') return { type: 'refuse', reason: 'kicked' };
       if (m.reason === 'car_class') {
         const carClass = CAR_CLASSES.includes(m.carClass as CarClassRule) ? (m.carClass as CarClassRule) : undefined;

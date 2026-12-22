@@ -472,6 +472,8 @@
     "formulaDetail": "Tableau de course, bulles de chrono, cadran d’énergie, état de la voiture",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Chrono, relatif, radar, instruments et pneus",
+    "simTelemetry": "Télémétrie",
+    "simTelemetryDetail": "Mesures physiques sur les bords : pneus, voiture, hybride, aides, tour",
     "tinypedalDetail": "Barres télémétriques, courbe, relatif et carburant",
     "irdashiesDetail": "Classement, chrono, commandes et témoins de changement de rapport",
     "racevisionDetail": "Classement, voitures proches, jauge de commandes et graphique",
@@ -551,6 +553,8 @@
     "gearSet": "Jeu de rapports",
     "frontThirdPacker": "Cale du 3e ressort avant",
     "rearThirdPacker": "Cale du 3e ressort arrière",
+    "frontThirdInerter": "Inerteur du 3e élément avant",
+    "rearThirdInerter": "Inerteur du 3e élément arrière",
     "frontBrakeDucts": "Conduits de frein avant",
     "rearBrakeDucts": "Conduits de frein arrière",
     "radiatorOpening": "Ouverture du radiateur",
@@ -562,6 +566,8 @@
     "rearRebound": "Détente arrière",
     "frontFastRebound": "Détente rapide avant",
     "rearFastRebound": "Détente rapide arrière",
+    "frontDamperKnee": "Coude d'amortisseur avant",
+    "rearDamperKnee": "Coude d'amortisseur arrière",
     "frontThirdSpring": "3e ressort avant",
     "rearThirdSpring": "3e ressort arrière",
     "frontThirdBump": "Compression 3e élément avant",
@@ -601,6 +607,8 @@
     "diffMidCorner": "Diff. mi-virage",
     "diffPower": "Diff. accélération",
     "diffCoast": "Diff. décélération",
+    "diffPowerRamp": "Rampe diff. accélération",
+    "diffCoastRamp": "Rampe diff. décélération",
     "finalDrive": "Rapport final",
     "rearSprocket": "Couronne arrière",
     "turboBoost": "Pression turbo",
@@ -778,6 +786,10 @@
       "more": "La roue revient plus lentement au sol après les vibreurs",
       "less": "La roue retombe vite"
     },
+    "damperKnee": {
+      "more": "Plus ferme sur bosses et vibreurs, plus de maintien",
+      "less": "S'assouplit plus tôt sur les vibreurs, moins de maintien"
+    },
     "ductFront": {
       "more": "Freins avant plus froids, plus de traînée",
       "less": "Freins avant plus chauds, moins de traînée"
@@ -801,6 +813,10 @@
     "heavePacker": {
       "more": "Plus de course avant la cale",
       "less": "La cale soutient le fond plat plus tôt"
+    },
+    "heaveInerter": {
+      "more": "Plateforme plus calme sur bosses et vibreurs, réagit plus lentement",
+      "less": "Plateforme plus réactive, le fond bouge davantage"
     },
     "cornerPacker": {
       "more": "Les butées arrivent plus tôt, plus plat en virage",
@@ -837,6 +853,14 @@
     "diffCoast": {
       "more": "Stable au freinage et lever, moins incisif",
       "less": "Inscrit plus vite, arrière plus mobile"
+    },
+    "diffRampPower": {
+      "more": "Moins de blocage en charge, sorties plus libres, la roue intérieure peut patiner",
+      "less": "Plus de blocage en charge, motricité plus forte, peut sous-virer"
+    },
+    "diffRampCoast": {
+      "more": "Moins de blocage au lever de pied, inscription plus vive, arrière plus libre",
+      "less": "Plus de blocage au lever de pied, entrée stable, résiste à l'inscription"
     },
     "finalDrive": {
       "more": "Rapports courts : meilleures relances, pointe réduite",
@@ -1037,6 +1061,8 @@
     "raceUpdate": "LibreCorsa a été mis à jour. Rechargez la page pour rejoindre la course.",
     "raceBanned": "Vous ne pouvez pas rejoindre les courses en ligne.",
     "versionMismatch": "Ce salon utilise une autre version de LibreCorsa. Tout le monde doit recharger la page.",
+    "physicsMismatch": "Ce salon utilise un moteur physique différent du vôtre : vous ne pouvez donc pas le rejoindre.",
+    "raceV4": "Les courses ouvertes utilisent la physique du jeu. Retirez ?sim= de l'adresse pour en rejoindre une.",
     "roomServerUnreachable": "Impossible de joindre le serveur du salon. Vérifiez votre connexion et réessayez, ou utilisez une connexion manuelle dans Avancé.",
     "idle": "Créez un salon et envoyez le lien, ou rejoignez-en un avec le code d’un ami.",
     "openingRoom": "Ouverture du salon {code}…",

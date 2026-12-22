@@ -193,9 +193,9 @@ export class CarExtAnimations {
     this.opponent = Boolean(opts?.opponent);
 
     // 1. Initialize extra switch defaults
-    if (extFx.extraSwitches) {
+    if (Array.isArray(extFx.extraSwitches)) {
       for (const def of extFx.extraSwitches) {
-        if (def.slot in this.switches) {
+        if (def && typeof def.slot === "string" && def.slot in this.switches) {
           this.switches[def.slot] = Boolean(def.defaultOn);
         }
       }
@@ -221,7 +221,7 @@ export class CarExtAnimations {
     });
 
     const findNode = (name: string | undefined): THREE.Object3D | null => {
-      if (!name) return null;
+      if (typeof name !== "string" || !name) return null;
       const exact = nodesByName.get(name);
       if (exact) return exact;
       for (const k of extNodeNameKeys(name)) {
@@ -232,7 +232,7 @@ export class CarExtAnimations {
     };
 
     const resolveNodes = (names: readonly string[] | undefined): THREE.Object3D[] => {
-      if (!names || names.length === 0) return [];
+      if (!Array.isArray(names) || names.length === 0) return [];
       const out: THREE.Object3D[] = [];
       const seen = new Set<THREE.Object3D>();
       for (const n of names) {
@@ -246,13 +246,13 @@ export class CarExtAnimations {
     };
 
     const findClip = (clipName: string | undefined): THREE.AnimationClip | null => {
-      if (!clipName || clips.length === 0) return null;
+      if (typeof clipName !== "string" || !clipName || clips.length === 0) return null;
       for (const c of clips) {
         if (c.name === clipName) return c;
       }
       const lower = clipName.toLowerCase();
       for (const c of clips) {
-        if (c.name.toLowerCase() === lower) return c;
+        if (typeof c.name === "string" && c.name.toLowerCase() === lower) return c;
       }
       return null;
     };
@@ -269,8 +269,9 @@ export class CarExtAnimations {
     };
 
     let bound3dWipers = false;
-    const animations = extFx.animations ?? [];
+    const animations = Array.isArray(extFx.animations) ? extFx.animations : [];
     for (const entry of animations) {
+      if (!entry || typeof entry !== "object") continue;
       const clip = findClip(entry.clipName);
       if (clip) {
         const m = ensureMixer();

@@ -313,8 +313,17 @@
       "label": "Đường cong chân ga",
       "hint": "Trên 1 sẽ dịu hơn khi nhấp ga nhẹ"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Đường cong phanh",
+      "hintCar": "Khớp với phanh của xe này",
+      "hintStandard": "Đường cong chuẩn cho mọi xe",
+      "options": {
+        "car": "Theo xe",
+        "custom": "Tùy chỉnh"
+      }
+    },
+    "brakeGamma": {
+      "label": "Đường cong phanh tùy chỉnh",
       "hint": "Trên 1 sẽ dịu hơn khi rà phanh nhẹ"
     },
     "stickPedalDeadzone": {
@@ -577,8 +586,8 @@
       "off": "Cần bật Chất lượng tự động"
     },
     "driverBody": {
-      "label": "Thân tay đua",
-      "hint": "Trong các góc nhìn từ trong xe. Từ bên ngoài, khi phát lại và trên TV ven đường đua, tay đua luôn hiện ra."
+      "label": "Bàn tay của tay đua",
+      "hint": "Hiển thị bàn tay và cánh tay của tay đua trên vô lăng trong các góc nhìn từ trong xe. Từ bên ngoài, khi phát lại và trên TV ven đường đua, tay đua luôn hiện ra."
     },
     "carMirrors": {
       "label": "Gương xe",

@@ -1,6 +1,7 @@
 import { keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOnTriggers, syncPedalsForSteerStick, type PadSteerStick } from "@/lib/input/bindings";
 import { PAD_SENSITIVITY } from "@/lib/input/device-input";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/input/free-look";
+import { PAD_BRAKE_CURVES } from "@/lib/input/pad-brake";
 import { ffbCurveFromSlider, ffbCurveSliderValue } from "@/lib/input/ffb-shaper";
 import { presetChosen } from "@/lib/sim/player-aids";
 import { HELMET_CAM_STRENGTH_MAX, HELMET_CAM_STRENGTH_MIN } from "@/lib/render/head-motion";
@@ -52,8 +53,9 @@ import {
 } from "@/lib/display/screen-layout";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
 import { SIM_REALISM_LABELS, SIM_REALISM_LEVELS } from "@/lib/sim/sim-realism";
+import { realismInForce } from "@/lib/sim/v4-realism";
 import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
-import { ASSIST_SLIDERS, type AssistSliderSpec } from "@/lib/sim/steering-assist";
+import { ASSIST_SLIDERS, keyboardSelfSteerDefault, type AssistSliderSpec } from "@/lib/sim/steering-assist";
 import { racingLineHeld } from "@/lib/sim/room-racing-line";
 import {
   EDGE_LINE_COLOURS,
@@ -368,10 +370,12 @@ export const brakeHelp = toggle({
 export const realism = choice("segmented", {
   id: "realism",
   get label() { return rt("realism.label"); },
-  hint: (env) => SIM_REALISM_LABELS[env.settings.realism].detail,
+  hint: (env) => SIM_REALISM_LABELS[realismInForce(env.settings.realism, env.v4Physics === true)].detail,
   options: () => SIM_REALISM_LEVELS.map((id) => ({ id, label: SIM_REALISM_LABELS[id].label })),
-  off: (env) => env.rulesFixed,
+  off: (env) => env.rulesFixed ?? (env.v4Physics ? rt("realism.v4Fixed") : null),
   ...top("realism"),
+  // (shown at Full under V4, which runs nothing else; the saved choice is kept for the game's own physics)
+  read: (env) => realismInForce(env.settings.realism, env.v4Physics === true),
 });
 
 /** What each practice damage level does (an AI race sets its own in the race rules, an online race the room's) */
@@ -414,9 +418,27 @@ export const ghost = toggle({
 
 // ---- Driving > Steering help
 
+/** The keyboard's self-steer while the player hasn't set one, for the physics the settings are shown on (V4's own on V4) */
+export const keyboardSelfSteerUnset = (env: SettingsEnv): number => keyboardSelfSteerDefault(env.v4Physics === true);
+
+/**
+ * The keyboard's self-steer slider: an unset one reads as the physics' default (`keyboardSelfSteerUnset`), and a value at
+ * that default (its Reset, or moved back onto it) is kept unset, so it follows the physics the race runs on
+ */
+const keyboardSelfSteer = {
+  read: (env: SettingsEnv) => env.settings.keyboardTuning.selfSteerStrength ?? keyboardSelfSteerUnset(env),
+  write: (env: SettingsEnv, value: number) => {
+    const step = ASSIST_SLIDERS.find((s) => s.key === "selfSteerStrength")!.step;
+    const unset = Math.abs(value - keyboardSelfSteerUnset(env)) < step / 2;
+    env.update((s) => ({ ...s, keyboardTuning: { ...s.keyboardTuning, selfSteerStrength: unset ? undefined : value } }));
+  },
+  initial: keyboardSelfSteerUnset,
+};
+
 /** A device's steering assist sliders; the countersteer cap stops at the current car's lock */
 export function assistSliders(device: "keyboard" | "controller"): RowDef[] {
-  const field = device === "keyboard" ? kb : pad;
+  const field = (key: AssistSliderSpec["key"]) =>
+    device === "controller" ? pad(key) : key === "selfSteerStrength" ? keyboardSelfSteer : kb(key);
   return ASSIST_SLIDERS.map((spec: AssistSliderSpec) => {
     const lockMax = (env: SettingsEnv) =>
       spec.key === "maxSelfSteerAngleDeg" && env.steerLockDeg !== undefined
@@ -609,6 +631,8 @@ export const steerStick = choice("segmented", {
   initial: () => DEFAULT_PLAYER_SETTINGS.padTuning.steerStick,
 });
 
+const customBrakeCurve = (env: SettingsEnv) => env.settings.padTuning.brakeCurve === "custom";
+
 export const controllerFineTuning: RowDef[] = [
   slider({
     id: "steeringRate",
@@ -655,10 +679,20 @@ export const controllerFineTuning: RowDef[] = [
     format: (v) => curve(v),
     ...pad("throttleGamma"),
   }),
+  // (the car's curve is fitted to its brakes on V4 only, input/v4-brake-map.ts: elsewhere it is the standard one)
+  choice("segmented", {
+    id: "brakeCurve",
+    get label() { return rt("brakeCurve.label"); },
+    hint: (env) => (customBrakeCurve(env) ? undefined : rt(env.v4Physics ? "brakeCurve.hintCar" : "brakeCurve.hintStandard")),
+    advanced: true,
+    options: () => PAD_BRAKE_CURVES.map((id) => ({ id, label: rt(`brakeCurve.options.${id}`) })),
+    ...pad("brakeCurve"),
+  }),
   slider({
     id: "brakeGamma",
     get label() { return rt("brakeGamma.label"); },
     hint: () => rt("brakeGamma.hint"),
+    hidden: (env) => !customBrakeCurve(env),
     advanced: true,
     min: 0.5,
     max: 3,

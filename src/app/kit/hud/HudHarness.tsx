@@ -42,6 +42,7 @@ import { GtCountdown } from "@/components/hud/gt-like/GtEvents";
 import { WAIT_TICKS } from "@/components/hud/gt-like/countdown";
 import { F1LikeHud } from "@/components/hud/styles/F1LikeHud";
 import { GT_SIM_STYLE, GtSimHud } from "@/components/hud/styles/GtSimHud";
+import { SIM_TELEMETRY_STYLE, SimTelemetryHud } from "@/components/hud/styles/SimTelemetryHud";
 import { HudPreview } from "@/components/settings/hud-preview";
 import { HUD_LAYOUTS, isHudPreset, ownsNotices, PHONE_HUD_ATTR, showsPhoneHud } from "@/lib/settings/hud-layouts";
 import { HUD_SCENARIOS, hudFixture, type HudScenario } from "./hud-fixture";
@@ -65,11 +66,12 @@ const STYLES: Record<string, { component: React.FC<HudDesignProps>; options: Hud
   touring: { component: GtLikeHud, options: GT_LIKE_STYLE },
   formula: { component: F1LikeHud, options: { bottomClearance: 160, mfdFolded: true } },
   "gt-sim": { component: GtSimHud, options: GT_SIM_STYLE },
+  "sim-telemetry": { component: SimTelemetryHud, options: SIM_TELEMETRY_STYLE },
   // The third-party layouts, as F1TelemetryHud's HUD_STYLES gives them
   tinypedal: { component: TinyPedalHud, options: TINYPEDAL_STYLE },
   irdashies: { component: IrDashiesHud, options: { bottomClearance: 200, mfdFolded: true } },
   racevision: { component: RaceVisionHud, options: { bottomClearance: 200, mfdFolded: true, topClearance: 80 } },
-  h2h: { component: HeadToHeadHud, options: { bottomClearance: 200, mfdFolded: true } },
+  h2h: { component: HeadToHeadHud, options: { bottomClearance: 216, mfdFolded: true } },
   retro: { component: RetroHud, options: { bottomClearance: 292, mfdFolded: true, topClearance: 120 } },
   blocks: { component: BlocksHud, options: { bottomClearance: 200, mfdFolded: true, topClearance: 124 } },
   "grand-prix": { component: GrandPrixHud, options: { bottomClearance: 120, mfdFolded: true } },

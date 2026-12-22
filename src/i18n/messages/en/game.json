@@ -472,6 +472,8 @@
     "formulaDetail": "Race tower, timing pills, energy dial, car status",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Timing plate, relative, radar, cluster, and tyres",
+    "simTelemetry": "Telemetry",
+    "simTelemetryDetail": "Physics readings on the edges: tyres, car, hybrid, aids, lap",
     "tinypedalDetail": "Telemetry bars, trailing trace, relative, and fuel",
     "irdashiesDetail": "Standings, lap timer, inputs and shift lights",
     "racevisionDetail": "Standings, relative, input pill and graph",
@@ -551,6 +553,8 @@
     "gearSet": "Gear set",
     "frontThirdPacker": "Front third packer",
     "rearThirdPacker": "Rear third packer",
+    "frontThirdInerter": "Front third inerter",
+    "rearThirdInerter": "Rear third inerter",
     "frontBrakeDucts": "Front brake ducts",
     "rearBrakeDucts": "Rear brake ducts",
     "radiatorOpening": "Radiator opening",
@@ -562,6 +566,8 @@
     "rearRebound": "Rear rebound",
     "frontFastRebound": "Front fast rebound",
     "rearFastRebound": "Rear fast rebound",
+    "frontDamperKnee": "Front damper knee",
+    "rearDamperKnee": "Rear damper knee",
     "frontThirdSpring": "Front third spring",
     "rearThirdSpring": "Rear third spring",
     "frontThirdBump": "Front third bump",
@@ -601,6 +607,8 @@
     "diffMidCorner": "Diff mid-corner",
     "diffPower": "Diff power",
     "diffCoast": "Diff coast",
+    "diffPowerRamp": "Diff power ramp",
+    "diffCoastRamp": "Diff coast ramp",
     "finalDrive": "Final drive",
     "rearSprocket": "Rear sprocket",
     "turboBoost": "Turbo boost",
@@ -778,6 +786,10 @@
       "more": "Wheel extends more slowly after kerbs",
       "less": "Wheel drops back quickly"
     },
+    "damperKnee": {
+      "more": "Firmer over bumps and kerbs, more body support",
+      "less": "Softens sooner over kerbs, less body support"
+    },
     "ductFront": {
       "more": "Cooler front brakes, more drag",
       "less": "Hotter front brakes, less drag"
@@ -801,6 +813,10 @@
     "heavePacker": {
       "more": "More travel before the packer",
       "less": "Packer engages sooner to support the floor"
+    },
+    "heaveInerter": {
+      "more": "Calmer platform over bumps and kerbs, slower to react",
+      "less": "Quicker platform response, more floor movement"
     },
     "cornerPacker": {
       "more": "Hits stops sooner, flatter in corners",
@@ -837,6 +853,14 @@
     "diffCoast": {
       "more": "Stable under braking and lift, resists turn-in",
       "less": "Turns in sharper on entry, looser rear"
+    },
+    "diffRampPower": {
+      "more": "Less lock on power, freer exits, inside wheel can spin",
+      "less": "More lock on power, stronger drive, can push"
+    },
+    "diffRampCoast": {
+      "more": "Less lock off throttle, sharper turn-in, looser rear",
+      "less": "More lock off throttle, stable entry, resists turn-in"
     },
     "finalDrive": {
       "more": "Shorter gears: quicker acceleration, lower top speed",
@@ -1037,6 +1061,8 @@
     "raceUpdate": "LibreCorsa has been updated. Reload the page to join the race.",
     "raceBanned": "You can't join online races.",
     "versionMismatch": "This room is running a different version of LibreCorsa. Everyone needs to reload the page.",
+    "physicsMismatch": "This room races on a different physics engine than yours, so you can't join it.",
+    "raceV4": "Open races run on the game's own physics. Remove ?sim= from the address to join one.",
     "roomServerUnreachable": "Couldn't reach the room server. Check your connection and try again, or use a manual connection under Advanced.",
     "idle": "Host a room and send the link, or join with a friend's code.",
     "openingRoom": "Opening room {code}…",

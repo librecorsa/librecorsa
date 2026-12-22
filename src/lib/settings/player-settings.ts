@@ -3,7 +3,8 @@
  * Everything is validated on load: a corrupt or partial save falls back field by field to the defaults.
  */
 import { DEFAULT_SCREEN_SETTINGS, parseScreenSettings, type ScreenSettings } from "@/lib/display/screen-layout";
-import { DEFAULT_RACE_SETUP, parseRaceSetup, type RaceSetup } from "@/lib/sim/race-setup";
+import { DEFAULT_RACE_SETUP, parseRaceSetup, raceOpponentCap, type RaceSetup } from "@/lib/sim/race-setup";
+import { activeGridCap, v4FieldRequested } from "@/lib/sim/v4-realism";
 import { TC_SCALE } from "@/lib/sim/tc-levels";
 import { ABS_SCALE } from "@/lib/sim/abs-levels";
 import {
@@ -68,6 +69,7 @@ import {
 } from "@/lib/input/touch-input";
 import { KB_STEER_RETURN_S, KB_STEER_RISE_S, KB_STEER_SENSITIVITY_DEFAULT, KB_STEER_SENSITIVITY_MAX, KB_STEER_SENSITIVITY_MIN } from "@/lib/input/keyboard-steer";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN } from "@/lib/input/free-look";
+import { PAD_BRAKE_CURVES, PAD_BRAKE_GAMMA, type PadBrakeCurve } from "@/lib/input/pad-brake";
 import { HELMET_CAM_STRENGTH_MAX, HELMET_CAM_STRENGTH_MIN } from "@/lib/render/head-motion";
 import { GYRO_LOCK_MAX_DEG, GYRO_LOCK_MIN_DEG, GYRO_SENSITIVITY_MAX, GYRO_SENSITIVITY_MIN } from "@/lib/input/gyro-steer";
 import { parseTiltZero } from "@/lib/input/tilt-steer";
@@ -256,7 +258,13 @@ export interface PadTuning extends DeviceAssistTuning, PadPedalTuning {
   linearity: number;
   /** Throttle / brake response curves, whatever they are read from: 1 linear, > 1 finer at light pressure (0.5..3) */
   throttleGamma: number;
+  /** The brake's own curve, on `brakeCurve` "custom" */
   brakeGamma: number;
+  /**
+   * The brake is on the car's curve (fitted to each car's brakes on V4, input/v4-brake-map.ts; the standard 1.8 on the
+   * game's own physics), or on the player's own (`brakeGamma`)
+   */
+  brakeCurve: PadBrakeCurve;
   /** Impulse-trigger rumble (Xbox): ABS in LT, wheelspin in RT */
   triggerRumble: boolean;
   /** Buzz LT / RT as the tyres near their peak slip with ABS / traction control on too (off: only with them off) */
@@ -340,7 +348,18 @@ export interface MousePedalSettings extends MousePedalTuning {
   buttonShift: boolean;
 }
 
-export interface KeyboardTuning extends DeviceAssistTuning {
+export interface KeyboardTuning extends Omit<DeviceAssistTuning, "selfSteerStrength"> {
+  /**
+   * The self-steer slider, undefined until the player moves it: then the physics' default (V4's own 0.7 on V4, the
+   * slider's 0.5 on V3: `resolveKeyboardSelfSteer`). A save from before V4's default with 0.5, the old default, in it
+   * loads unset
+   */
+  selfSteerStrength?: number;
+  /**
+   * The save leaves an unset self-steer out rather than writing 0.5 (every save since V4's default): a 0.5 in it is the
+   * player's own. Without it (an older save) a 0.5 is the old default and loads unset
+   */
+  selfSteerUnsetKept: boolean;
   /** Pedal ramp times 0 → 1 (s) */
   throttleRiseS: number;
   brakeRiseS: number;
@@ -664,9 +683,9 @@ export const DEFAULT_PAD_TUNING: PadTuning = {
   outerDeadzone: 0.02,
   linearity: 1,
   throttleGamma: 1,
-  // A softer first half of the trigger, so a light squeeze is light braking: the cars' brakes lock the fronts at under
-  // half pedal below 150 km/h, as a real car's do, with no pedal force to feel it by
-  brakeGamma: 1.8,
+  // A softer first half of the trigger, so a light squeeze is light braking, with no pedal force to feel it by
+  brakeGamma: PAD_BRAKE_GAMMA,
+  brakeCurve: "car",
   // The triggers until the player picks the right stick (Buttons card, or the GT classic layout)
   pedalSources: DEFAULT_PAD_PEDAL_SOURCES,
   stickPedalDeadzone: 0.1,
@@ -700,6 +719,8 @@ export const DEFAULT_KEYBOARD_TUNING: KeyboardTuning = {
   brakeAssist: true,
   pedalAssistStrength: 0.5,
   ...DEFAULT_DEVICE_ASSIST_TUNING,
+  selfSteerStrength: undefined,
+  selfSteerUnsetKept: true,
 };
 
 /** The fields each settings card shows: its Reset restores exactly these (the steering assist card's: ASSIST_SLIDERS) */
@@ -709,6 +730,7 @@ export const PAD_FINE_TUNING_FIELDS = [
   "outerDeadzone",
   "linearity",
   "throttleGamma",
+  "brakeCurve",
   "brakeGamma",
   "stickPedalDeadzone",
   "triggerRumble",
@@ -970,6 +992,11 @@ export const HEAD_LOCKED_V1_KEY = "bugesera.head_locked_v1";
  * (hud-parts.ts `keepHiddenPhoneTyres`). One never touched shows.
  */
 export const PHONE_TYRES_SHOWN_V1_KEY = "bugesera.phone_tyres_shown_v1";
+/**
+ * Set once the wheel brake curve default moved from 2.4 to 1.5 (`DEFAULT_WHEEL_SETTINGS.brakeGamma`): an older save
+ * still at the old 2.4 stock default is moved to 1.5 once. Any custom value is left alone.
+ */
+export const WHEEL_BRAKE_GAMMA_V1_KEY = "bugesera.wheel_brake_gamma_v1";
 
 /** Driver's-eye vertical FOV range (a calculated single-screen FOV is often near 30°) */
 export const COCKPIT_FOV_MIN_DEG = 25;
@@ -1217,13 +1244,16 @@ function parsePadTuning(v: unknown): PadTuning {
   if (!isObj(v)) return structuredClone(d);
   const steerStick = oneOf(v.steerStick, PAD_STEER_STICKS, d.steerStick);
   const phoneTilt = bool(v.phoneTilt, d.phoneTilt);
+  const brakeGamma = num(v.brakeGamma, 0.5, 3, d.brakeGamma);
   return {
     steeringRate: num(v.steeringRate, 0.1, 1.5, d.steeringRate),
     deadzone: num(v.deadzone, 0, 0.3, d.deadzone),
     outerDeadzone: num(v.outerDeadzone, 0, 0.3, d.outerDeadzone),
     linearity: num(v.linearity, 0.5, 3, d.linearity),
     throttleGamma: num(v.throttleGamma, 0.5, 3, d.throttleGamma),
-    brakeGamma: num(v.brakeGamma, 0.5, 3, d.brakeGamma),
+    brakeGamma,
+    // Saves from before the choice: one still on the standard curve takes the car's, a curve the player set is kept
+    brakeCurve: oneOf(v.brakeCurve, PAD_BRAKE_CURVES, brakeGamma === PAD_BRAKE_GAMMA ? "car" : "custom"),
     // Saves from before pedal sources have none: the triggers, as they drove
     pedalSources: parsePedalSources(v.pedalSources, steerStick, { phoneTilt }),
     stickPedalDeadzone: num(v.stickPedalDeadzone, 0, 0.3, d.stickPedalDeadzone),
@@ -1271,6 +1301,9 @@ function parseMousePedals(v: unknown): MousePedalSettings {
   };
 }
 
+/** The keyboard's self-steer default saves before V4's carry (the slider's then: `KeyboardTuning.selfSteerStrength`) */
+const OLD_KEYBOARD_SELF_STEER_DEFAULT = 0.5;
+
 function parseKeyboardTuning(v: unknown): KeyboardTuning {
   const d = DEFAULT_KEYBOARD_TUNING;
   if (!isObj(v)) return structuredClone(d);
@@ -1286,6 +1319,12 @@ function parseKeyboardTuning(v: unknown): KeyboardTuning {
     brakeAssist: bool(v.brakeAssist, d.brakeAssist),
     pedalAssistStrength: num(v.pedalAssistStrength, 0, 1, d.pedalAssistStrength),
     ...sanitizeAssistTuning(v),
+    // Unset while the save has none, or in an older save the old default (0.5: written before an unset one was kept out)
+    selfSteerStrength:
+      v.selfSteerStrength === undefined || (v.selfSteerUnsetKept !== true && v.selfSteerStrength === OLD_KEYBOARD_SELF_STEER_DEFAULT)
+        ? undefined
+        : sanitizeAssistTuning(v).selfSteerStrength,
+    selfSteerUnsetKept: true,
   };
 }
 
@@ -1530,7 +1569,11 @@ export function parsePlayerSettings(raw: unknown): PlayerSettings {
     profile: parseProfile(raw.profile),
     ghost: bool(raw.ghost, d.ghost),
     aiSkill: Math.round(num(raw.aiSkill, 0, 100, d.aiSkill)),
-    race: parseRaceSetup(raw.race),
+    // A V4 race's grid takes up to 19 AI cars (`?sim=v4&v4field=1`); both respect the device/worker grid cap
+    race: parseRaceSetup(
+      raw.race,
+      raceOpponentCap(v4FieldRequested(typeof location === "undefined" ? null : location.search), activeGridCap(mobileClassGpu())),
+    ),
     realism: oneOf(raw.realism, SIM_REALISM_LEVELS, d.realism),
     // A save from before this setting has none: off, as practice always was
     practiceDamage: oneOf(raw.practiceDamage, DAMAGE_LEVELS, d.practiceDamage),
@@ -1577,6 +1620,7 @@ export function loadPlayerSettings(): PlayerSettings {
     const beltMinV1 = localStorage.getItem(FFB_BELT_MIN_FORCE_V1_KEY) === "1";
     const headLockedV1 = localStorage.getItem(HEAD_LOCKED_V1_KEY) === "1";
     const tyresShownV1 = localStorage.getItem(PHONE_TYRES_SHOWN_V1_KEY) === "1";
+    const brakeGammaV1 = localStorage.getItem(WHEEL_BRAKE_GAMMA_V1_KEY) === "1";
     if (raw) {
       const json: unknown = JSON.parse(raw);
       rawProfile = isObj(json) ? json.profile : undefined;
@@ -1623,6 +1667,13 @@ export function loadPlayerSettings(): PlayerSettings {
         settings = { ...settings, hud: { ...settings.hud, parts: parseHudParts(json.hud.parts) } };
         migrated = true;
       }
+      if (!brakeGammaV1 && Math.abs(settings.wheel.brakeGamma - 2.4) < 1e-6) {
+        settings = { ...settings, wheel: { ...settings.wheel, brakeGamma: DEFAULT_WHEEL_SETTINGS.brakeGamma } };
+        if (isObj(json) && isObj(json.wheel)) {
+          json.wheel.brakeGamma = DEFAULT_WHEEL_SETTINGS.brakeGamma;
+          migrated = true;
+        }
+      }
       // The reset is stored before the flag that says it was done (just the migrated field(s), the rest of the save as
       // it was): a load that no save follows must not stamp the flag over a save that still says true
       if (migrated) {
@@ -1638,6 +1689,7 @@ export function loadPlayerSettings(): PlayerSettings {
     if (!beltMinV1) localStorage.setItem(FFB_BELT_MIN_FORCE_V1_KEY, "1");
     if (!headLockedV1) localStorage.setItem(HEAD_LOCKED_V1_KEY, "1");
     if (!tyresShownV1) localStorage.setItem(PHONE_TYRES_SHOWN_V1_KEY, "1");
+    if (!brakeGammaV1) localStorage.setItem(WHEEL_BRAKE_GAMMA_V1_KEY, "1");
   } catch {
     // Storage unavailable or corrupt JSON: defaults
   }
@@ -1680,6 +1732,7 @@ export function savePlayerSettings(settings: PlayerSettings) {
     localStorage.setItem(FFB_BELT_MIN_FORCE_V1_KEY, "1");
     localStorage.setItem(HEAD_LOCKED_V1_KEY, "1");
     localStorage.setItem(PHONE_TYRES_SHOWN_V1_KEY, "1");
+    localStorage.setItem(WHEEL_BRAKE_GAMMA_V1_KEY, "1");
   } catch {
     // Storage unavailable: the settings last for this session only
   }

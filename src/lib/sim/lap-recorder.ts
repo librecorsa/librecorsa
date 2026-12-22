@@ -359,6 +359,8 @@ export class LapRecorder {
       ...(c.fixedSetup === true && (!prev || prev.fixedSetup === true) ? { fixedSetup: true as const } : {}),
       // Damage on only for a lap it was on from its first moment to its last; a moment it is not known leaves it as it was
       ...damageFold(prev?.damage, c.damage, prev !== null),
+      // A lap V4 drove at any moment of is V4's: never on a board (`lapGoesOnBoards`), its best apart
+      ...(c.sim === "v4" || prev?.sim === "v4" ? { sim: "v4" as const } : {}),
     };
   }
 

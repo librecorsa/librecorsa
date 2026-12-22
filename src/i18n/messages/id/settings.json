@@ -313,8 +313,17 @@
       "label": "Kurva gas",
       "hint": "Di atas 1 melembutkan input rendah"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Kurva rem",
+      "hintCar": "Disesuaikan dengan rem mobil ini",
+      "hintStandard": "Kurva standar untuk semua mobil",
+      "options": {
+        "car": "Mobil",
+        "custom": "Kustom"
+      }
+    },
+    "brakeGamma": {
+      "label": "Kurva rem kustom",
       "hint": "Di atas 1 melembutkan pengereman ringan"
     },
     "stickPedalDeadzone": {
@@ -577,8 +586,8 @@
       "off": "Memerlukan Kualitas otomatis aktif"
     },
     "driverBody": {
-      "label": "Tubuh pembalap",
-      "hint": "Di tampilan dari dalam mobil. Dari luar, di tayangan ulang, dan di TV Sisi Trek, pembalap selalu terlihat."
+      "label": "Tangan pembalap",
+      "hint": "Tampilkan tangan dan lengan pembalap di setir pada tampilan dari dalam mobil. Dari luar, di tayangan ulang, dan di TV Sisi Trek, pembalap selalu terlihat."
     },
     "carMirrors": {
       "label": "Spion",

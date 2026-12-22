@@ -111,6 +111,7 @@ import { GtCountdown } from "./hud/gt-like/GtEvents";
 import { WAIT_TICKS } from "./hud/gt-like/countdown";
 import { F1LikeHud } from "./hud/styles/F1LikeHud";
 import { GT_SIM_STYLE, GtSimHud } from "./hud/styles/GtSimHud";
+import { SIM_TELEMETRY_STYLE, SimTelemetryHud } from "./hud/styles/SimTelemetryHud";
 import { switchGtSimList } from "@/lib/settings/gt-sim-hud";
 import { HudRunProvider } from "./hud/styles/third-party-parts";
 import {
@@ -143,6 +144,7 @@ import { playerDriving } from "@/lib/broadcast/battle";
 import type { RaceRecord } from "@/lib/sim/race-history";
 import { uiViewportWidth } from "@/lib/display/ui-frame";
 import { HotHudProvider, LIVE_KEYS, LiveSlot, useHotHud, type HotKeys } from "./hud/hot-hud";
+import type { SabHudRuntime } from "./hud/sab-hud-source";
 import { createHudStructGate, hotHudLayout } from "./hud/hud-struct";
 
 /** A full-screen HUD style and what the shared layer around it does for it */
@@ -163,7 +165,7 @@ const HUD_STYLES: Partial<Record<HudPreset, HudStyleDef>> = {
   tinypedal: { component: TinyPedalHud, ...TINYPEDAL_STYLE },
   irdashies: { component: IrDashiesHud, bottomClearance: 200, ownTrace: true, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownRadar: true },
   racevision: { component: RaceVisionHud, bottomClearance: 200, ownTrace: true, ownsBottomLeft: true, mfdFolded: true, topClearance: 80, ownDeltaBar: true, ownRadar: true },
-  h2h: { component: HeadToHeadHud, bottomClearance: 200, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownRadar: true },
+  h2h: { component: HeadToHeadHud, bottomClearance: 216, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownRadar: true },
   retro: { component: RetroHud, bottomClearance: 292, ownsBottomLeft: true, mfdFolded: true, topClearance: 120, ownDeltaBar: true, ownRadar: true, ownDamage: true },
   blocks: { component: BlocksHud, bottomClearance: 200, ownsBottomLeft: true, mfdFolded: true, topClearance: 124, ownDeltaBar: true, ownRadar: true },
   "grand-prix": { component: GrandPrixHud, bottomClearance: 120, ownsBottomLeft: true, ownTrace: true, mfdFolded: true, ownDeltaBar: true, ownRadar: true },
@@ -172,6 +174,8 @@ const HUD_STYLES: Partial<Record<HudPreset, HudStyleDef>> = {
   formula: { component: F1LikeHud, bottomClearance: 160, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownDamage: true },
   // ACC-Like: the game's own layout after a GT3 sim's race screen
   "gt-sim": { component: GtSimHud, ...GT_SIM_STYLE },
+  // Telemetry: the physics' readings on the edges, for watching it work (sim-telemetry-painter.ts)
+  "sim-telemetry": { component: SimTelemetryHud, ...SIM_TELEMETRY_STYLE },
 };
 /** Every preset gives way to the Phone HUD on a phone-sized screen, and the game's own wherever the touch controls are up (`showsPhoneHud`) */
 const PHONE_STYLE: HudStyleDef = { component: PhoneHud, bottomClearance: 16 };
@@ -184,6 +188,8 @@ const NO_TOUCH_PARTS: TouchParts = {};
 export interface TelemetrySource {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => CarTelemetry;
+  /** Moves when a snapshot updated in place should be read again (`HotTelemetrySource.version`) */
+  version?: () => number;
 }
 
 interface F1TelemetryHudProps extends MultiplayerPanelProps {
@@ -193,6 +199,11 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   telemetry: CarTelemetry;
   /** Live high-frequency telemetry store; when provided, the HUD subscribes directly without re-rendering its parent */
   telemetrySource?: TelemetrySource;
+  /**
+   * The V4 sim's HUD runtime (sab-hud-source.ts), reading the shared buffer: when given it is the telemetry store (in
+   * place of `telemetrySource`), and the Telemetry layout reads the frame's own readings from it
+   */
+  sabHud?: SabHudRuntime | null;
   aeroPreset: AeroSetupPreset;
   assistPreset: DriverAssistPreset;
   cameraMode: CameraMode;
@@ -450,7 +461,7 @@ function touchCarState(t: CarTelemetry, lights: boolean): TouchCarState {
 export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const {
     track,
-    telemetrySource,
+    telemetrySource: telemetrySourceProp,
     tireCompound,
     cameraMode,
     boostLatch,
@@ -463,6 +474,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
     paused,
     onCycleCamera,
   } = props;
+  // The V4 runtime, when there is one, is the store every live reading below subscribes to
+  const telemetrySource: TelemetrySource | undefined = props.sabHud ?? telemetrySourceProp;
   const tx = useTranslations("game");
   const th = useTranslations("hud.hiddenNote");
   // The race HUD keeps its layout in every language; panels that read like a page (results) follow the language
@@ -499,19 +512,24 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
    * did, and renders with it.
    */
   const hotHud = hotHudLayout(preset, phone) && Boolean(telemetrySource);
+  /**
+   * Telemetry draws its readings on its own canvas a display frame (SimTelemetryHud): like a hot layout, this layer
+   * renders for it only when something it lays out moves, and its panels that still want React watch their own
+   */
+  const structGated = hotHud || (preset === "sim-telemetry" && !phone && Boolean(telemetrySource));
 
   const fallbackTelemetry = useCallback(() => props.telemetry, [props.telemetry]);
   const liveSnapshot = telemetrySource?.getSnapshot ?? fallbackTelemetry;
   const gate = useRef<{ from: () => CarTelemetry; read: () => CarTelemetry } | null>(null);
-  if (gate.current === null || gate.current.from !== liveSnapshot) gate.current = { from: liveSnapshot, read: createHudStructGate(liveSnapshot) };
+  if (gate.current === null || gate.current.from !== liveSnapshot) gate.current = { from: liveSnapshot, read: createHudStructGate(liveSnapshot, telemetrySource?.version) };
   const liveTelemetry = useSyncExternalStore(
     telemetrySource?.subscribe ?? noTelemetrySubscribe,
-    hotHud ? gate.current.read : liveSnapshot,
+    structGated ? gate.current.read : liveSnapshot,
     fallbackTelemetry
   );
   const telemetry = telemetrySource ? liveTelemetry : props.telemetry;
   /** The store the panels that still render watch for themselves; null for a layout this layer renders for */
-  const liveSource = hotHud ? telemetrySource : null;
+  const liveSource = structGated ? telemetrySource : null;
   const live = (keys: HotKeys, render: (t: CarTelemetry) => React.ReactNode) => (
     <LiveSlot source={liveSource} fallback={telemetry} keys={keys}>
       {render}
@@ -889,7 +907,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         </div>
       ) : null}
       {/* A full-screen style (every layout: the game's own and the third-party ones): one layer. The run's laps, fuel
-          use and clock live above it, so hiding the HUD or switching layout keeps them */}
+          use and clock live above it, so hiding the HUD or switching layout keeps them. Under V4 a driving layout
+          shows only its own widgets, read from the sim's HUD frame like the TS car's telemetry; the canvas widgets
+          (hud-canvas-layer.ts) are drawn by the Telemetry layout alone */}
       {hudHidden ? null : style ? (
         <style.component
           t={telemetry}
@@ -920,6 +940,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           hudSettings={hud}
           ffbGain={ffbGain}
           limiterKey={props.keyNames?.pitLimiter}
+          liveTelemetry={telemetrySource?.getSnapshot}
+          sabHud={props.sabHud ?? null}
         />
       ) : (
         /* Fallback top-left: timing tower (race) and lap timing */
@@ -1296,13 +1318,13 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       </div>
       ) : null}
 
-      {/* Bottom-centre: the optional input trace (above the style's strip or dash) */}
-      <div
-        className="absolute bottom-3 left-1/2 -translate-x-1/2 sm:bottom-4"
-        style={style ? { bottom: Math.round(style.bottomClearance * scale) } : undefined}
-      >
-        <div className="flex flex-col items-center gap-2" style={anchor(scale, "bottom center")}>
-          {showTrace ? (
+      {/* Bottom-centre: the optional input trace (above the style's strip or dash), independently movable in the HUD editor */}
+      {showTrace ? (
+        <div
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 sm:bottom-4"
+          style={style ? { bottom: Math.round(style.bottomClearance * scale) } : undefined}
+        >
+          <div className="flex flex-col items-center gap-2" style={anchor(scale, "bottom center", "input-trace")}>
             <div className="hidden sm:block">
               {/* The trace takes a sample on every commit: it follows the car itself */}
               {live(LIVE_KEYS, (t) => {
@@ -1324,9 +1346,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
                 );
               })}
             </div>
-          ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
       </>
       )}
 

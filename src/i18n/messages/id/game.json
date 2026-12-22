@@ -472,6 +472,8 @@
     "formulaDetail": "Menara balapan, pil waktu, dial energi, status mobil",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Panel waktu, relatif, radar, instrumen, ban",
+    "simTelemetry": "Telemetri",
+    "simTelemetryDetail": "Data fisika di tepi layar: ban, mobil, hibrida, bantuan, lap",
     "tinypedalDetail": "Batang telemetri, grafik jejak, relatif, dan bahan bakar",
     "irdashiesDetail": "Klasemen, penghitung lap, input, dan lampu gigi",
     "racevisionDetail": "Klasemen, relatif, kapsul input, dan grafik",
@@ -551,6 +553,8 @@
     "gearSet": "Set rasio gigi",
     "frontThirdPacker": "Packer pegas ketiga depan",
     "rearThirdPacker": "Packer pegas ketiga belakang",
+    "frontThirdInerter": "Inerter pegas ketiga depan",
+    "rearThirdInerter": "Inerter pegas ketiga belakang",
     "frontBrakeDucts": "Saluran rem depan",
     "rearBrakeDucts": "Saluran rem belakang",
     "radiatorOpening": "Bukaan radiator",
@@ -562,6 +566,8 @@
     "rearRebound": "Rebound belakang",
     "frontFastRebound": "Rebound cepat depan",
     "rearFastRebound": "Rebound cepat belakang",
+    "frontDamperKnee": "Titik tekuk peredam depan",
+    "rearDamperKnee": "Titik tekuk peredam belakang",
     "frontThirdSpring": "Pegas ketiga depan",
     "rearThirdSpring": "Pegas ketiga belakang",
     "frontThirdBump": "Bump ketiga depan",
@@ -601,6 +607,8 @@
     "diffMidCorner": "Diff tengah tikungan",
     "diffPower": "Diff akselerasi",
     "diffCoast": "Diff deselerasi",
+    "diffPowerRamp": "Ramp diff akselerasi",
+    "diffCoastRamp": "Ramp diff deselerasi",
     "finalDrive": "Final gear",
     "rearSprocket": "Gir belakang",
     "turboBoost": "Tekanan turbo",
@@ -778,6 +786,10 @@
       "more": "Roda turun lebih lambat setelah kerb",
       "less": "Roda cepat kembali menapak"
     },
+    "damperKnee": {
+      "more": "Lebih kaku di gundukan dan kerb, bodi lebih tertopang",
+      "less": "Melunak lebih awal di kerb, bodi kurang tertopang"
+    },
     "ductFront": {
       "more": "Rem depan lebih dingin, hambatan udara bertambah",
       "less": "Rem depan lebih panas, hambatan udara berkurang"
@@ -801,6 +813,10 @@
     "heavePacker": {
       "more": "Jarak main lebih panjang sebelum packer",
       "less": "Packer menahan lantai mobil lebih cepat"
+    },
+    "heaveInerter": {
+      "more": "Platform lebih tenang di gundukan dan kerb, reaksi lebih lambat",
+      "less": "Respons platform lebih cepat, lantai lebih banyak bergerak"
     },
     "cornerPacker": {
       "more": "Bump stop bekerja lebih cepat, lebih rata di tikungan",
@@ -837,6 +853,14 @@
     "diffCoast": {
       "more": "Stabil saat mengerem, agak berat masuk tikungan",
       "less": "Masuk tikungan lebih tajam, belakang lebih bebas"
+    },
+    "diffRampPower": {
+      "more": "Kunci lebih lemah saat gas, keluar tikungan lebih bebas, roda dalam bisa selip",
+      "less": "Kunci lebih kuat saat gas, dorongan lebih kuat, bisa understeer"
+    },
+    "diffRampCoast": {
+      "more": "Kunci lebih lemah saat lepas gas, belok lebih tajam, buritan lebih liar",
+      "less": "Kunci lebih kuat saat lepas gas, masuk tikungan stabil, sulit berbelok"
     },
     "finalDrive": {
       "more": "Gigi pendek: akselerasi cepat, top speed turun",
@@ -1037,6 +1061,8 @@
     "raceUpdate": "LibreCorsa telah diperbarui. Muat ulang halaman untuk bergabung ke balapan.",
     "raceBanned": "Kamu tidak bisa bergabung ke balapan daring.",
     "versionMismatch": "Ruang ini menjalankan versi LibreCorsa yang berbeda. Semua pemain di dalamnya perlu memuat ulang halaman.",
+    "physicsMismatch": "Ruangan ini memakai mesin fisika yang berbeda darimu, jadi kamu tidak bisa bergabung.",
+    "raceV4": "Balapan terbuka memakai fisika bawaan game. Hapus ?sim= dari alamat untuk ikut.",
     "roomServerUnreachable": "Tidak dapat menghubungi server ruang. Periksa koneksimu dan coba lagi, atau gunakan koneksi manual di bawah Lanjutan.",
     "idle": "Buat ruang dan kirim tautannya, atau gabung dengan kode temanmu.",
     "openingRoom": "Membuka ruang {code}…",

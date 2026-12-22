@@ -1,0 +1,154 @@
+/**
+ * The realism under V4: always full. With V4 as the physics (`?sim=v4`, `sidecar`, `wasm-mt`, `wasm-st`) the session's
+ * realism setting softens nothing (tyre wear, tyre heat and grip, fuel, wet severity): the only easing is the driver's
+ * aids. The game's own physics, without `?sim=`, keeps the player's choice.
+ *
+ * No DOM, no three.js.
+ */
+import type { SimRealism } from "./sim-realism";
+
+/** `?sim=` values that make V4 the physics (drive-session.ts starts V4 for these) */
+export const V4_SIM_MODES: readonly string[] = ["v4", "sidecar", "wasm-mt", "wasm-st"];
+
+/** The page asks for V4 as the physics (`search`: `location.search`) */
+export function v4PhysicsRequested(search: string | null | undefined): boolean {
+  if (!search) return false;
+  return V4_SIM_MODES.includes(new URLSearchParams(search).get("sim") ?? "");
+}
+
+/** A race whose AI cars V4 drives (`?sim=v4&v4field=1`, drive-session.ts `takeAiField`) */
+export function v4FieldRequested(search: string | null | undefined): boolean {
+  return v4PhysicsRequested(search) && new URLSearchParams(search ?? "").has("v4field");
+}
+
+/**
+ * What marks a lap driven on a page that asked for V4 (`v4`: `v4PhysicsRequested`): `sim: "v4"`, whichever car drew it
+ * (V4's, or the TS car while V4 is not up yet or hands back), so no lap of such a page ever goes to a board, the weekly
+ * challenge or the account as one of the game's own physics (`lapGoesOnBoards`, cloudflare/api/lap-check.ts)
+ */
+export function v4LapMark(v4: boolean): { sim: "v4" } | Record<string, never> {
+  return v4 ? { sim: "v4" } : {};
+}
+
+/**
+ * A room's physics revision (the hello's and the lobby's `sim`, multiplayer-sync.ts) on a page that asked for V4: apart
+ * from every revision of the game's own physics (those are small numbers), so a room never mixes the two
+ */
+export const V4_ROOM_SIM_BASE = 900_000;
+/** V4's physics revision until the sim reports its own (a build without `v4_physics_revision`, or not loaded yet) */
+export const V4_PHYSICS_REVISION = 1;
+
+/** The revision the loaded V4 build reported (`noteV4PhysicsRevision`); null before */
+let reportedV4Revision: number | null = null;
+
+/**
+ * The loaded V4 build's own revision (`v4_physics_revision()`, the worker's ready): what this page says in a room from
+ * now on. Ignored unless a whole number in range (a build without it reports null)
+ */
+export function noteV4PhysicsRevision(revision: unknown): void {
+  if (typeof revision === "number" && Number.isInteger(revision) && revision > 0 && revision < V4_ROOM_SIM_BASE / 10) reportedV4Revision = revision;
+}
+
+/** V4's physics revision: the loaded build's, or `V4_PHYSICS_REVISION` until it has said */
+export function v4PhysicsRevision(): number {
+  return reportedV4Revision ?? V4_PHYSICS_REVISION;
+}
+
+/**
+ * The physics revision a page says in a room: the game's own (`tsRevision`), or V4's on a page that asked for it (the
+ * build's own once loaded: the lobby says it again with each update, so a late report is corrected there)
+ */
+export function roomSimRevision(tsRevision: number, v4: boolean): number {
+  return v4 ? V4_ROOM_SIM_BASE + v4PhysicsRevision() : tsRevision;
+}
+
+/** Two pages' revisions are on different physics: one V4 and the other not, or two V4 revisions (absent: an older page) */
+export function physicsApart(theirs: number | undefined, ours: number): boolean {
+  if (theirs === undefined || theirs === ours) return false;
+  return theirs >= V4_ROOM_SIM_BASE || ours >= V4_ROOM_SIM_BASE;
+}
+
+/** The realism the session runs on: the player's choice, or full under V4 */
+export function realismInForce(chosen: SimRealism, v4: boolean): SimRealism {
+  return v4 ? "full" : chosen;
+}
+
+/** The grid cap (total cars including player) the loaded V4 build reported (`noteV4GridCap`); null before */
+let reportedV4GridCap: number | null = null;
+
+/**
+ * The loaded V4 build's grid cap (`ready.gridCap` from the WASM worker, or `MAX_GRID_CARS` from the native sidecar).
+ * Ignored unless a finite number >= 2; passing `null` clears it.
+ */
+export function noteV4GridCap(gridCap: unknown): void {
+  if (gridCap === null) {
+    reportedV4GridCap = null;
+    return;
+  }
+  if (typeof gridCap === "number" && Number.isFinite(gridCap) && gridCap >= 2) {
+    reportedV4GridCap = Math.floor(gridCap);
+  }
+}
+
+/** The grid cap (total cars including player) reported by the loaded V4 build, or null before it has said */
+export function v4ReportedGridCap(): number | null {
+  return reportedV4GridCap;
+}
+
+/** Device signals used to estimate the grid cap before the WASM worker reports `ready.gridCap` */
+export interface DeviceGridCapEnv {
+  /** Touch-primary device (phone/tablet) or standalone headset */
+  mobileClass?: boolean;
+  /** `navigator.hardwareConcurrency` when reported */
+  cores?: number | null;
+  /** `navigator.deviceMemory` in GB when reported */
+  deviceMemoryGb?: number | null;
+  /** Whether the page is cross-origin isolated (can run the threaded WASM build) */
+  crossOriginIsolated?: boolean;
+}
+
+/** Total cars (including player) a device allows before the worker reports its own `gridCap` */
+export function estimateDeviceGridCap(env: DeviceGridCapEnv): number {
+  const lowRam =
+    typeof env.deviceMemoryGb === "number" &&
+    Number.isFinite(env.deviceMemoryGb) &&
+    env.deviceMemoryGb > 0 &&
+    env.deviceMemoryGb < 4;
+  if (env.mobileClass) return lowRam ? 5 : 10;
+  if (lowRam) return 10;
+  if (env.crossOriginIsolated === true) return 20;
+  const cores = typeof env.cores === "number" && Number.isFinite(env.cores) && env.cores > 0 ? env.cores : undefined;
+  return (cores ?? 4) >= 6 ? 20 : 12;
+}
+
+/** Reads `DeviceGridCapEnv` from the current runtime (`globalThis` / `navigator`) */
+export function readDeviceGridCapEnv(mobileClass = false): DeviceGridCapEnv {
+  const g = globalThis as { crossOriginIsolated?: unknown };
+  const nav = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { deviceMemory?: number });
+  const cores =
+    typeof nav?.hardwareConcurrency === "number" && Number.isFinite(nav.hardwareConcurrency) && nav.hardwareConcurrency > 0
+      ? nav.hardwareConcurrency
+      : null;
+  const mem =
+    typeof nav?.deviceMemory === "number" && Number.isFinite(nav.deviceMemory) && nav.deviceMemory > 0
+      ? nav.deviceMemory
+      : null;
+  return {
+    mobileClass,
+    cores,
+    deviceMemoryGb: mem,
+    crossOriginIsolated: g.crossOriginIsolated === true,
+  };
+}
+
+/**
+ * Active grid cap (total cars including player): the tighter of the estimated device cap and the cap reported by the
+ * loaded V4 worker/sidecar (`noteV4GridCap`). A lower worker cap (e.g. 12 on `wasm-st` fallback) always wins.
+ */
+export function activeGridCap(mobileClass = false, workerGridCap: number | null = reportedV4GridCap): number {
+  const deviceCap = estimateDeviceGridCap(readDeviceGridCapEnv(mobileClass));
+  if (typeof workerGridCap === "number" && Number.isFinite(workerGridCap) && workerGridCap >= 2) {
+    return Math.min(deviceCap, Math.floor(workerGridCap));
+  }
+  return deviceCap;
+}

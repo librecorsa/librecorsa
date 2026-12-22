@@ -8,7 +8,7 @@ import { useInputMode } from "./input-mode";
 import { focusables, useMoveHandler } from "./useFocusNav";
 import type { CarDefinition } from "@/lib/cars/car-registry";
 import type { TrackInfo } from "@/lib/track-registry";
-import { aiDriversFor, aiRaceCodes } from "@/lib/sim/ai-opponents";
+import { aiRaceCodes, raceDriversFor } from "@/lib/sim/ai-opponents";
 import { AI_SKILL_DEFAULT, aiSkillLabel } from "@/lib/sim/ai-tuning";
 import { raceStartSuffix, type RaceSetup } from "@/lib/sim/race-setup";
 import { RaceRules, useRaceDistance } from "./RaceRules";
@@ -46,7 +46,7 @@ interface GridSlot {
  * player's (`aiRaceCodes`), and the player in the chosen slot
  */
 function gridPreview(setup: RaceSetup, playerCode: string, playerColor: string | undefined): GridSlot[] {
-  const drivers = aiDriversFor(setup.opponents);
+  const drivers = raceDriversFor(setup.opponents);
   const codes = aiRaceCodes(drivers.map((d) => d.code), playerCode);
   const ai: GridSlot[] = drivers
     .map((d, i) => ({ code: codes[i], color: d.teamColorHex, pace: d.pace }))

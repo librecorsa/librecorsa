@@ -156,6 +156,11 @@ export interface HotHudStats {
 export interface HotTelemetrySource {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => CarTelemetry;
+  /**
+   * For a store whose snapshot is one object updated in place (the V4 HUD's mirror, sab-hud-source.ts): a number that
+   * moves when the panels React still renders should read it again. Without it a new snapshot object is the sign.
+   */
+  version?: () => number;
 }
 
 /**
@@ -235,6 +240,16 @@ const now = (): number => (typeof performance === "undefined" ? Date.now() : per
  * The writer itself: leaf nodes register their fields, it subscribes to the telemetry store, and every commit it reads
  * each field and writes only the ones that moved.
  */
+/**
+ * Every writer's ticks, counted together. A part that works a reading out once per commit keys on this as well as on
+ * the telemetry object: under V4 the store hands back one object updated in place (sab-hud-source.ts), so the object
+ * alone would keep the first commit's answer for good.
+ */
+let hotTicks = 0;
+export function hotTickSeq(): number {
+  return hotTicks;
+}
+
 export class HotHudWriter {
   readonly ctx: HotCtx;
   readonly derived: HudLiveDerived;
@@ -327,6 +342,7 @@ export class HotHudWriter {
     this.ctx.lapInvalid = this.derived.lapInvalid;
     this.ctx.ersState = this.derived.ersState;
     this.stats.ticks++;
+    hotTicks++;
     this.flush();
     for (let i = 0; i < this.onTicks.length; i++) this.onTicks[i](this.ctx);
     this.notifyWatchers();

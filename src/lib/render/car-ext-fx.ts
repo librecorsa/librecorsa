@@ -63,64 +63,76 @@ export function parseCarExtFx(raw: unknown): CarExtFx | null {
  * blade through its screen and swung the Vantage's off the car). A wiper the model's own clip drives is kept
  */
 export function withoutProceduralWipers(extFx: CarExtFx): CarExtFx {
-  if (!extFx.animations?.some((a) => a.kind === "wiper" && a.procedural)) return extFx;
+  if (!Array.isArray(extFx.animations) || !extFx.animations.some((a) => a?.kind === "wiper" && a.procedural)) return extFx;
   return {
     ...extFx,
-    animations: extFx.animations.map((a) => (a.kind === "wiper" && a.procedural ? { ...a, procedural: undefined } : a)),
+    animations: extFx.animations.map((a) => (a?.kind === "wiper" && a.procedural ? { ...a, procedural: undefined } : a)),
   };
 }
 
 /** Collects all GLB node names targeted by `extFx` so template static-mesh merging keeps them unmerged */
 export function collectExtFxPreservedNodes(extFx: CarExtFx | null | undefined): Set<string> {
   const out = new Set<string>();
-  if (!extFx) return out;
-  const add = (name: string | undefined) => {
-    if (!name) return;
+  if (!extFx || typeof extFx !== "object") return out;
+  const add = (name: unknown) => {
+    if (typeof name !== "string" || !name) return;
     out.add(name);
     for (const k of extNodeNameKeys(name)) out.add(k);
   };
-  for (const e of extFx.emissives ?? []) for (const n of e.nodes) add(n);
-  for (const p of extFx.ledPanels ?? []) for (const n of p.nodes) add(n);
-  for (const r of extFx.refractingHeadlights ?? []) {
-    for (const n of r.surfaceNodes) add(n);
-    for (const n of r.insideNodes) add(n);
+  const addList = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const n of list) add(n);
+  };
+  if (Array.isArray(extFx.emissives)) for (const e of extFx.emissives) addList(e?.nodes);
+  if (Array.isArray(extFx.ledPanels)) for (const p of extFx.ledPanels) addList(p?.nodes);
+  if (Array.isArray(extFx.refractingHeadlights)) {
+    for (const r of extFx.refractingHeadlights) {
+      addList(r?.surfaceNodes);
+      addList(r?.insideNodes);
+    }
   }
-  for (const n of extFx.brakeDiscs?.front?.nodes ?? []) add(n);
-  for (const n of extFx.brakeDiscs?.rear?.nodes ?? []) add(n);
-  for (const n of extFx.tyresFx?.allCompoundMeshes ?? []) add(n);
-  for (const n of extFx.tyresFx?.spikeNodes ?? []) add(n);
-  for (const a of extFx.animations ?? []) add(a.procedural?.node);
-  for (const n of extFx.animatedNodes ?? []) add(n);
-  for (const n of extFx.windscreen?.glassNodes ?? []) add(n);
-  for (const n of extFx.windscreen?.wiperNodes ?? []) add(n);
-  for (const p of extFx.physicsMeshFx ?? []) for (const n of p.nodes) add(n);
-  for (const o of extFx.odometers ?? []) add(o.node);
-  for (const n of extFx.instruments?.needles ?? []) add(n.node);
-  for (const ind of extFx.instruments?.indicators ?? []) add(ind.node);
-  for (const d of extFx.displays ?? []) for (const n of d.nodes) add(n);
-  for (const m of extFx.mirrors ?? []) add(m.node);
+  addList(extFx.brakeDiscs?.front?.nodes);
+  addList(extFx.brakeDiscs?.rear?.nodes);
+  addList(extFx.tyresFx?.allCompoundMeshes);
+  addList(extFx.tyresFx?.spikeNodes);
+  if (Array.isArray(extFx.animations)) for (const a of extFx.animations) add(a?.procedural?.node);
+  addList(extFx.animatedNodes);
+  addList(extFx.windscreen?.glassNodes);
+  addList(extFx.windscreen?.wiperNodes);
+  if (Array.isArray(extFx.physicsMeshFx)) for (const p of extFx.physicsMeshFx) addList(p?.nodes);
+  if (Array.isArray(extFx.odometers)) for (const o of extFx.odometers) add(o?.node);
+  if (Array.isArray(extFx.instruments?.needles)) for (const n of extFx.instruments.needles) add(n?.node);
+  if (Array.isArray(extFx.instruments?.indicators)) for (const ind of extFx.instruments.indicators) add(ind?.node);
+  if (Array.isArray(extFx.displays)) for (const d of extFx.displays) addList(d?.nodes);
+  if (Array.isArray(extFx.mirrors)) for (const m of extFx.mirrors) add(m?.node);
   return out;
 }
 
 /** Collects all GLB material names targeted by `extFx` so static-mesh merging keeps distinct channels intact */
 export function collectExtFxPreservedMaterials(extFx: CarExtFx | null | undefined): Set<string> {
   const out = new Set<string>();
-  if (!extFx) return out;
-  const add = (name: string | undefined) => {
-    if (name) out.add(name);
+  if (!extFx || typeof extFx !== "object") return out;
+  const add = (name: unknown) => {
+    if (typeof name === "string" && name) out.add(name);
   };
-  for (const e of extFx.emissives ?? []) for (const m of e.materials) add(m);
-  for (const p of extFx.ledPanels ?? []) for (const m of p.materials) add(m);
-  for (const r of extFx.refractingHeadlights ?? []) {
-    for (const m of r.surfaceMaterials) add(m);
-    for (const m of r.insideMaterials) add(m);
+  const addList = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const m of list) add(m);
+  };
+  if (Array.isArray(extFx.emissives)) for (const e of extFx.emissives) addList(e?.materials);
+  if (Array.isArray(extFx.ledPanels)) for (const p of extFx.ledPanels) addList(p?.materials);
+  if (Array.isArray(extFx.refractingHeadlights)) {
+    for (const r of extFx.refractingHeadlights) {
+      addList(r?.surfaceMaterials);
+      addList(r?.insideMaterials);
+    }
   }
-  for (const m of extFx.materialFx ?? []) add(m.material);
-  for (const m of extFx.brakeDiscs?.front?.materials ?? []) add(m);
-  for (const m of extFx.brakeDiscs?.rear?.materials ?? []) add(m);
-  for (const m of extFx.windscreen?.glassMaterials ?? []) add(m);
-  for (const ind of extFx.instruments?.indicators ?? []) add(ind.material);
-  for (const d of extFx.displays ?? []) for (const m of d.materials) add(m);
+  if (Array.isArray(extFx.materialFx)) for (const m of extFx.materialFx) add(m?.material);
+  addList(extFx.brakeDiscs?.front?.materials);
+  addList(extFx.brakeDiscs?.rear?.materials);
+  addList(extFx.windscreen?.glassMaterials);
+  if (Array.isArray(extFx.instruments?.indicators)) for (const ind of extFx.instruments.indicators) add(ind?.material);
+  if (Array.isArray(extFx.displays)) for (const d of extFx.displays) addList(d?.materials);
   return out;
 }
 
@@ -130,8 +142,12 @@ export function collectExtFxPreservedMaterials(extFx: CarExtFx | null | undefine
  */
 export function extraSlotsInUse(extFx: CarExtFx | null | undefined): ExtExtraSwitchDef["slot"][] {
   const used = new Set<ExtExtraSwitchDef["slot"]>();
-  if (!extFx) return [];
-  for (const def of extFx.extraSwitches ?? []) used.add(def.slot);
+  if (!extFx || typeof extFx !== "object") return [];
+  if (Array.isArray(extFx.extraSwitches)) {
+    for (const def of extFx.extraSwitches) {
+      if (def && typeof def.slot === "string") used.add(def.slot);
+    }
+  }
   const walk = (v: unknown, depth: number) => {
     if (!v || typeof v !== "object" || depth > 6) return;
     if (Array.isArray(v)) {

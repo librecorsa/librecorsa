@@ -11,7 +11,7 @@
  * detection point; an older car opens the rear flap alone, in a race only once race control (`raceControl`) says it
  * was within 1 s at that zone's detection point.
  */
-import { PitLaneTracker } from '../pit/pit-lane';
+import { PIT_LIMIT_KMH_DEFAULT, PitLaneTracker } from '../pit/pit-lane';
 import { newPlankContact } from '../plank-contact';
 import {
   BRAKE_DUCT_STEP,
@@ -66,6 +66,8 @@ import type { AeroWakeState } from '../aero-wake';
 import { type CarDamageEffects, withDamage } from '../car-damage';
 import type { TrackEvolutionSample } from '../track-evolution';
 import type { WeatherContactSample } from '../weather';
+import type { V4CircuitRules, V4SessionState } from '@/lib/v4-session-inputs';
+import { sectorStartsOf } from '../v4-lap-clock';
 import { SLICK_TRAITS, evaluateWlfGripMultiplier, wetGripFactor, wetnessFromWater } from '../wet-tyres';
 import { tyreGaugePressureAtTemperature } from '../tyre-pressure';
 import { FULL_REALISM, type SimRealismFlags } from '../sim-realism';
@@ -90,6 +92,7 @@ import { evaluateDynamicBrakingUrgency } from '../track-occupancy';
 import {
   type CarPhysicsConfig,
   carCompoundSlots,
+  v4StartCompoundSlot,
   compoundData,
   compoundForSlot,
   type DamperSettingsUnits,
@@ -113,7 +116,7 @@ import {
 } from './brake-hydraulics';
 import { createGroundHit, type GroundHit, type GroundQuery, PIT_MARGIN_SOURCE, type TrackSurfaceKind, type WallQuery } from './TrackColliderQuery';
 import { trackColliders } from '../track-colliders';
-import { AI_LITE_LEVERS, defaultColdPressurePsi, MIN_ROLLING_RADIUS_M, type VehicleEvent, type VehicleInputs, VehiclePhysics } from './VehiclePhysics';
+import { AI_LITE_LEVERS, defaultColdPressurePsi, type FollowedPose, MIN_ROLLING_RADIUS_M, type VehicleEvent, type VehicleInputs, VehiclePhysics } from './VehiclePhysics';
 import type { ContactBox } from '../contact-box';
 import { contactBoxOfBody } from './body-outline';
 import { KERB_PROFILE_L, kerbProfileM, surfaceRippleM } from '../track-surfaces';
@@ -1988,6 +1991,8 @@ export class F12026CarSim implements SimulatorCar {
   public autoOvertake = true;
   /** Race control's Low Grip Conditions (`WeatherContactSample.lowGrip`): the 2026 rules' wet-weather limits */
   private lowGrip = false;
+  /** The last weather the car was given (`setWeatherSample`), for V4 (`v4SessionState`); read only */
+  private lastWeather: WeatherContactSample | null = null;
   /** Seconds the autopilot has been off: `step` decides from it whether a takeover starts it afresh */
   private autopilotIdleS = 0;
   public gamepadAssistEnabled = true;
@@ -2164,6 +2169,10 @@ export class F12026CarSim implements SimulatorCar {
    * `spared`, its engine keeps firing on an empty tank. Null: the garage's load, burnt only with `realism.fuelUse`
    */
   private raceFuel: { spared: boolean } | null = null;
+  /** The last start was a standing one from the garage, where the realism's cold start applies (for V4) */
+  private coldStartPlace = false;
+  /** The race's load last given (`setRaceFuel`; null: none), for V4 (`v4SessionState`) */
+  private raceFuelLoad: RaceFuelLoad | null = null;
   /** The profile's TC / ABS gains over the defaults */
   private readonly aidControl: AidControlProfile;
   /** Rim lock each way (deg): `maxRoadWheelDeg` × the profile's steering ratio */
@@ -2233,6 +2242,8 @@ export class F12026CarSim implements SimulatorCar {
     const geo = compoundData(this.config, this.config.compoundSlots.soft);
     const vis = (radius: number): TyreVisualState => ({
       loadedRadiusM: radius,
+      // A number from the start (NaN: no other sim's size), never undefined: a field written both ways is boxed
+      r0M: Number.NaN,
       verticalDeflectionM: 0,
       lateralForceN: 0,
       camberRad: 0,
@@ -2333,6 +2344,7 @@ export class F12026CarSim implements SimulatorCar {
     this.channels.carId = profile.model ?? profile.id;
     this.channels.hasErs = profile.hasErs;
     this.channels.hasBattery = profile.hasErs || !!profile.config.electricDrive;
+    this.channels.hasCoolantModel = profile.config.aero.cooling !== undefined;
     this.channels.hasDrs = profile.hasDrs;
     if (profile.defaultOvertakingRules) this.setOvertakingRules(profile.defaultOvertakingRules);
     this.coldPsi = axlePressures(v.wheels[0].coldPressurePsi, v.wheels[2].coldPressurePsi);
@@ -2400,7 +2412,15 @@ export class F12026CarSim implements SimulatorCar {
 
   /** Instantiate an AI opponent car with the exact same vehicle profile and track colliders */
   public createAiPeerCar(): F12026CarSim {
-    const peer = new F12026CarSim(this.track, this.trackRoot, this.profile, { aiLite: true });
+    return this.createAiPeerCarOf((track, root, profile) => new F12026CarSim(track, root, profile, { aiLite: true }));
+  }
+
+  /**
+   * `createAiPeerCar` with another class of car made by `make` on this car's circuit, colliders and profile (the V4
+   * field's cars, `V4FieldCar`)
+   */
+  public createAiPeerCarOf<T extends F12026CarSim>(make: (track: BuiltTrackData, root: THREE.Object3D | null, profile: CarSimProfile) => T): T {
+    const peer = make(this.track, this.trackRoot, this.profile);
     peer.aiAutoTyres = true;
     peer.setOvertakingRules(this.rules);
     return peer;
@@ -2606,6 +2626,7 @@ export class F12026CarSim implements SimulatorCar {
    * from here on whatever the realism says. Null: the garage's load back in, and none burnt (leaving the race)
    */
   public setRaceFuel(load: RaceFuelLoad | null): void {
+    this.raceFuelLoad = load ? { needKg: load.needKg, ownOffset: load.ownOffset } : null;
     if (!load) {
       if (this.raceFuel === null) return;
       this.raceFuel = null;
@@ -2931,6 +2952,11 @@ export class F12026CarSim implements SimulatorCar {
     return carCompoundSlots(this.config.compoundSlots);
   }
 
+  /** The dry compound it starts on when V4 drives it (`v4StartCompoundSlot`) */
+  get v4StartCompound(): TireCompound {
+    return v4StartCompoundSlot(this.config.compoundSlots);
+  }
+
   /** Its qualifying tyre's slot, which an AI car doesn't race on (`CarPhysicsConfig.qualifyingSlot`) */
   get qualifyingCompound(): TireCompound | undefined {
     return this.config.qualifyingSlot;
@@ -3016,6 +3042,7 @@ export class F12026CarSim implements SimulatorCar {
   public setWeatherSample(sample: WeatherContactSample): void {
     if (![sample.waterMm, sample.wetness, sample.ambientC].every(Number.isFinite)) return;
     const v = this.vehicle;
+    this.lastWeather = sample;
     this.lowGrip = sample.lowGrip === true;
     v.waterMm = Math.max(0, sample.waterMm);
     if (sample.wheelWaterMm) {
@@ -3066,6 +3093,70 @@ export class F12026CarSim implements SimulatorCar {
   }
 
   /** Air density at this circuit's altitude (standard atmosphere): 1.07 at Rwanda, 1.21 at a sea-level track */
+  /**
+   * What the session has told this car, for the V4 sim (v4-session-inputs.ts), written into `out`: nothing here
+   * changes the car
+   */
+  public v4SessionState(out: V4SessionState): void {
+    out.rules = this.overtakingRules ?? 'none';
+    out.burnsFuel = this.burnsFuel;
+    out.raceFuelNeedKg = this.raceFuelLoad?.needKg ?? NaN;
+    out.raceFuelOwnOffset = this.raceFuelLoad?.ownOffset ?? false;
+    out.compound = this.compound;
+    // V4 runs full realism whatever the session's (v4-session-inputs.ts): its cold start, at a place that has one
+    out.coldGarageStart = FULL_REALISM.coldGarageStart && this.coldStartPlace;
+    const p = this.coldPsi;
+    out.coldPsi[0] = p.fl;
+    out.coldPsi[1] = p.fr;
+    out.coldPsi[2] = p.rl;
+    out.coldPsi[3] = p.rr;
+    const susp = this.config.suspensions;
+    out.camberDeg[0] = susp.front.staticCamber;
+    out.camberDeg[1] = susp.rear.staticCamber;
+    const pkg = this.profile.aeroPackagesDeg[this.aero];
+    out.aeroPackageDeg[0] = pkg?.[0] ?? 0;
+    out.aeroPackageDeg[1] = pkg?.[1] ?? 0;
+    out.inRace = this.inRace || !!this.raceControl?.racing;
+    out.timeTrial = this.energyTimeTrial;
+    const w = this.lastWeather;
+    out.hasWeather = w !== null;
+    if (w) {
+      out.waterMm = w.waterMm;
+      out.wetness = w.wetness;
+      out.ambientC = w.ambientC;
+      const ww = w.wheelWaterMm;
+      for (let i = 0; i < 4; i++) out.wheelWaterMm[i] = ww ? (ww[i] ?? NaN) : NaN;
+      out.windVxMs = w.windVxMs ?? 0;
+      out.windVzMs = w.windVzMs ?? 0;
+      out.lowGrip = w.lowGrip === true;
+    }
+  }
+
+  /** The circuit as this car is built with it, for the V4 sim (v4-session-inputs.ts `circuitJson`) */
+  public v4CircuitRules(): V4CircuitRules {
+    const track = this.track;
+    const L = track.totalLengthM;
+    const windows = straightModeWindows(track);
+    const rawSectors = track.samples.length > 0 ? sectorStartsOf(track.samples) : null;
+    const sectorStartsM =
+      rawSectors && rawSectors[0] > 0 && rawSectors[0] < rawSectors[1] && rawSectors[1] < L ? rawSectors : null;
+    return {
+      lapLengthM: L,
+      drsZones: RWANDA_DRS_ZONES,
+      straightZones: windows,
+      brakeAheadM: track.samples.length > 0 ? brakeAheadTable(track.samples, L) : null,
+      ersCircuit: track.samples.length > 0 ? f1EnergyCircuit(track.id ?? '', track.samples, L, windows, RWANDA_DRS_ZONES) : null,
+      // The limit the page's pit limiter holds (pit-stop.ts `limitKmh`), so both physics hold the same speed
+      pitLimitKmh: track.pitLane?.limitKmh ?? PIT_LIMIT_KMH_DEFAULT,
+      ...(sectorStartsM ? { sectorStartsM } : {}),
+    };
+  }
+
+  /** The circuit's air at 27 °C (kg/m³), its altitude's: what the weather scales by the air's temperature */
+  public get v4AirDensity27(): number {
+    return this.circuitAirDensity();
+  }
+
   private circuitAirDensity(): number {
     return airDensityAt(this.track.baseAltitudeM ?? BASE_ALTITUDE_M);
   }
@@ -3117,13 +3208,15 @@ export class F12026CarSim implements SimulatorCar {
     // Out of the garage at the full realism level: tyres raced without blankets and their brakes cold, for an out-lap
     // to warm. A race's grid and a rolling start come after a formation lap, a hill climb's start line after the
     // driver's own warm-up (it has no out-lap), and the autopilot's cars plan on warm brakes
-    this.vehicle.coldGarageStart = this.realism.coldGarageStart && !flyingStart && !raceStart && !pointToPoint && !this.aiAutopilot;
+    this.coldStartPlace = !flyingStart && !raceStart && !pointToPoint && !this.aiAutopilot;
+    this.vehicle.coldGarageStart = this.realism.coldGarageStart && this.coldStartPlace;
     this.runActive = false;
     this.atRestOnLine = false;
     this.speedLimiterMs = undefined;
     // Fuelled before it is seated, so it settles at the ride height of that load: the garage's, a race's going in after
     // (`setRaceFuel`)
     this.raceFuel = null;
+    this.raceFuelLoad = null;
     this.fillFuel();
     const L = this.track.totalLengthM;
     if (flyingStart) {
@@ -5192,6 +5285,90 @@ export class F12026CarSim implements SimulatorCar {
     this.syncPoseFromRail(yawRateRadS, steerRad);
     this.updateTiming(steppedS);
     this.updateTelemetryFromRail(sample);
+  }
+
+  /**
+   * The car is where another sim has it (the V4 field: `V4FieldCar`), `dtS` after its last pose: its body, speeds,
+   * wheels and pedals are that sim's, its place on the lap is the pose projected onto the circuit's line (as the
+   * page's `v4OnLap`), and its lap clock and telemetry run on that, as the rail's do. Nothing is integrated and no
+   * collider is queried; fuel, tyres and damage stay as they were (the other sim has its own)
+   */
+  public followExternalPose(p: FollowedPose, dtS: number): void {
+    const dt = Number.isFinite(dtS) && dtS > 0 ? dtS : 0;
+    const v = this.vehicle;
+    v.followPose(p, dt);
+    const L = this.track.totalLengthM;
+    const proj = this.track.projectWorldToTrackInto
+      ? this.track.projectWorldToTrackInto(p.pos[0], p.pos[2], _simProj, this.poseHintS)
+      : this.track.projectWorldToTrack(p.pos[0], p.pos[2], this.poseHintS);
+    const speedMs = Math.max(0, p.speedKmh / 3.6);
+    const prevSpeed = this.railSpeedMs;
+    this.s = wrap(proj.s, L);
+    this.lateral = proj.lateralOffset;
+    this.poseHintS = this.s;
+    this.progressHintS = this.s;
+    v.trackProgress = this.s / L;
+    this.invalidateTickProjection();
+    this.simTimeMs += dt * 1000;
+    this.stuckS = 0;
+    this.railSpeedMs = speedMs;
+    this.lastAxMs2 = dt > 0 ? (speedMs - prevSpeed) / dt : 0;
+    this.lastAyMs2 = speedMs * p.yawRate;
+    this.chassisG = 1;
+    this.wheelRotationRad = p.wheelSpinRad[2] % (Math.PI * 2);
+    this.syncPoseFromRail(p.yawRate, p.steerAngle);
+    this.syncFollowedHubs();
+    // Sideways speed in the body (+ left, model +X), which the rail leaves at 0
+    _ex.set(1, 0, 0).applyQuaternion(v.quaternion);
+    this.vyMs = v.velocity.dot(_ex);
+    this.updateTiming(dt);
+    const sample = this.track.getSampleAtDistanceInto ? this.track.getSampleAtDistanceInto(this.s, _simSample) : this.track.getSampleAtDistance(this.s);
+    this.updateTelemetryFromRail(sample);
+  }
+
+  /**
+   * The drawn wheels of a followed car (`followExternalPose`): each hub where the other sim's pose has it (`wheelHubY`),
+   * in the car frame as `syncPose` puts a stepped car's, and the contact under it by the car's own tyre. The rail's sync
+   * leaves the hubs as the car's last own step had them (the grid, a teleport), so a V4 car's wheels were drawn there
+   * all race while its body went where V4 had it: low in the arches at speed, out of them on a crest
+   */
+  private syncFollowedHubs(): void {
+    const v = this.vehicle;
+    const q = v.quaternion;
+    _ey.set(0, 1, 0).applyQuaternion(q);
+    const upY = Math.max(0.5, _ey.y);
+    for (let k = 0; k < 4; k++) {
+      const w = v.wheels[VF_ORDER[k]];
+      const vis = this.tyreVisuals[k];
+      _v.set(w.hardpoint.x, 0, w.hardpoint.z).applyQuaternion(q).add(this.worldPosition);
+      const hub = (vis.hubInCar ??= { x: 0, y: 0, z: 0 });
+      hub.x = w.hardpoint.x;
+      hub.y = (w.hubY - _v.y) / upY;
+      hub.z = w.hardpoint.z;
+      // Rides with the body as drawn: no rate of its own is sent
+      vis.hubRateInCarMs = 0;
+      vis.verticalDeflectionM = Math.max(0, w.deflection);
+      // The other sim's tyre size where it has said (V4 runs the car's real tyre), else this car's own
+      const r0 = this.followedTyreR0(w.isFront);
+      if (r0 > 0.05) {
+        vis.r0M = r0;
+        vis.loadedRadiusM = r0 - vis.verticalDeflectionM;
+      } else {
+        vis.r0M = Number.NaN;
+        vis.loadedRadiusM = w.loadedRadius;
+      }
+      // The set-up camber the car last had (the pose sends none), not the rail's upright wheel
+      vis.camberRad = w.camberLeftRad;
+      const c = vis.contactInCar!;
+      c.x = w.hardpoint.x;
+      c.y = hub.y - vis.loadedRadiusM;
+      c.z = w.hardpoint.z;
+    }
+  }
+
+  /** A followed car's tyre unloaded radius as the sim it follows runs it (front or rear, m); NaN: this car's own */
+  protected followedTyreR0(_front: boolean): number {
+    return Number.NaN;
   }
 
   /** Lightweight pose & wheel sync from Tier 3 rail (zero `projectWorldToTrack`, zero slide/skid FX) */

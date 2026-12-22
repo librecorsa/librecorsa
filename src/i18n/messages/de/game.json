@@ -472,6 +472,8 @@
     "formulaDetail": "Rennturm, Zeitenfelder, Energieanzeige, Autostatus",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Zeitentafel, Relativ, Radar, Instrumente, Reifen",
+    "simTelemetry": "Telemetrie",
+    "simTelemetryDetail": "Physikwerte an den Rändern: Reifen, Auto, Hybrid, Hilfen, Runde",
     "tinypedalDetail": "Telemetrie-Balken, Spurkurve, Relativ und Kraftstoff",
     "irdashiesDetail": "Wertung, Rundentimer, Eingaben und Schaltlichter",
     "racevisionDetail": "Wertung, Relativ, Eingabeanzeige und Graph",
@@ -551,6 +553,8 @@
     "gearSet": "Getriebesatz",
     "frontThirdPacker": "Hub-Packer vorne",
     "rearThirdPacker": "Hub-Packer hinten",
+    "frontThirdInerter": "Hub-Inerter vorne",
+    "rearThirdInerter": "Hub-Inerter hinten",
     "frontBrakeDucts": "Bremsbelüftung vorne",
     "rearBrakeDucts": "Bremsbelüftung hinten",
     "radiatorOpening": "Kühleröffnung",
@@ -562,6 +566,8 @@
     "rearRebound": "Zugstufe hinten",
     "frontFastRebound": "Schnelle Zugstufe vorne",
     "rearFastRebound": "Schnelle Zugstufe hinten",
+    "frontDamperKnee": "Dämpferknick vorne",
+    "rearDamperKnee": "Dämpferknick hinten",
     "frontThirdSpring": "Hubfeder vorne",
     "rearThirdSpring": "Hubfeder hinten",
     "frontThirdBump": "Hub-Druckstufe vorne",
@@ -601,6 +607,8 @@
     "diffMidCorner": "Diff Kurvenmitte",
     "diffPower": "Diff Zugstufe",
     "diffCoast": "Diff Schub",
+    "diffPowerRamp": "Diff-Rampe Zug",
+    "diffCoastRamp": "Diff-Rampe Schub",
     "finalDrive": "Achsübersetzung",
     "rearSprocket": "Kettenrad hinten",
     "turboBoost": "Ladedruck",
@@ -778,6 +786,10 @@
       "more": "Rad setzt nach Kerbs langsamer wieder auf",
       "less": "Rad fällt schnell zurück"
     },
+    "damperKnee": {
+      "more": "Straffer über Wellen und Kerbs, mehr Abstützung",
+      "less": "Gibt über Kerbs früher nach, weniger Abstützung"
+    },
     "ductFront": {
       "more": "Kühlere Vorderbremsen, mehr Luftwiderstand",
       "less": "Heißere Vorderbremsen, weniger Luftwiderstand"
@@ -801,6 +813,10 @@
     "heavePacker": {
       "more": "Mehr Federweg bis zum Packer",
       "less": "Der Packer stützt den Unterboden früher"
+    },
+    "heaveInerter": {
+      "more": "Ruhigere Plattform über Wellen und Kerbs, reagiert träger",
+      "less": "Plattform reagiert schneller, Unterboden bewegt sich mehr"
     },
     "cornerPacker": {
       "more": "Die Anschläge greifen früher, flacher in Kurven",
@@ -837,6 +853,14 @@
     "diffCoast": {
       "more": "Stabil beim Bremsen und Lupfen, lenkt träger ein",
       "less": "Lenkt spitzer ein, nervöseres Heck"
+    },
+    "diffRampPower": {
+      "more": "Weniger Sperre unter Last, freiere Ausfahrt, Innenrad kann durchdrehen",
+      "less": "Mehr Sperre unter Last, stärkerer Vortrieb, kann schieben"
+    },
+    "diffRampCoast": {
+      "more": "Weniger Sperre im Schub, schärferes Einlenken, lockeres Heck",
+      "less": "Mehr Sperre im Schub, stabile Anfahrt, lenkt zäher ein"
     },
     "finalDrive": {
       "more": "Kürzer übersetzt: schnellerer Antritt, weniger Spitze",
@@ -1037,6 +1061,8 @@
     "raceUpdate": "LibreCorsa wurde aktualisiert. Lade die Seite neu, um dem Rennen beizutreten.",
     "raceBanned": "Du kannst den Online-Rennen nicht beitreten.",
     "versionMismatch": "Dieser Raum läuft mit einer anderen Version von LibreCorsa. Alle darin müssen die Seite neu laden.",
+    "physicsMismatch": "Dieser Raum fährt mit einer anderen Physik-Engine als deiner, daher kannst du nicht beitreten.",
+    "raceV4": "Offene Rennen laufen mit der eigenen Physik des Spiels. Entferne ?sim= aus der Adresse, um teilzunehmen.",
     "roomServerUnreachable": "Der Raumserver ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut, oder nutze unter Erweitert eine manuelle Verbindung.",
     "idle": "Hoste einen Raum und sende den Link, oder tritt mit dem Code eines Freundes bei.",
     "openingRoom": "Raum {code} wird geöffnet…",

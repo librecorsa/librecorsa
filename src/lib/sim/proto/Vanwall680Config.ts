@@ -975,7 +975,8 @@ export const VANWALL_680_CONFIG = {
   // 4000 Nm at full pedal, 58 % of it on the front [spec brakes.ini MAX_TORQUE, FRONT_SHARE], bias adjustable in 0.5 %
   // steps [spec ADJUST_STEP]. The front pads' grip peaks from 300 to 680 °C, 80 % of it cold, 98 % at 150 °C, falling
   // past 680 to 70 % at 1000 [spec PERF_CURVE front]; the rears' peaks from 300 to 550 °C (90 % cold), and this model
-  // takes one curve. Steel discs [est]
+  // takes one curve. Steel discs [est] for the TS model; V4 runs the real car's carbon discs
+  // (crates/lc-ai/src/v4_calibration.rs, `brake_disc_material`)
   brakes: {
     maxTorqueNm: 4000,
     front_bias: 0.58,

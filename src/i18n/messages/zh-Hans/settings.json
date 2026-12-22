@@ -313,8 +313,17 @@
       "label": "油门曲线",
       "hint": "大于 1 会使轻踩区段更柔和"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "刹车曲线",
+      "hintCar": "按这款车的刹车调校",
+      "hintStandard": "所有车款通用的标准曲线",
+      "options": {
+        "car": "车款",
+        "custom": "自定义"
+      }
+    },
+    "brakeGamma": {
+      "label": "自定义刹车曲线",
       "hint": "大于 1 会使轻煞区段更柔和"
     },
     "stickPedalDeadzone": {
@@ -577,8 +586,8 @@
       "off": "需要开启「自动画质」"
     },
     "driverBody": {
-      "label": "车手身体模型",
-      "hint": "适用于车内视角。在车外视角、重播与场边转播视角中，始终会显示车手。"
+      "label": "车手双手",
+      "hint": "在车内视角下显示方向盘上的车手双手和手臂。在车外视角、重播与场边转播视角中，始终会显示车手。"
     },
     "carMirrors": {
       "label": "后视镜",

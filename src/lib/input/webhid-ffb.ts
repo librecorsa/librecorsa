@@ -2158,6 +2158,10 @@ export class WebHidFfb {
   private dropping: { session: FfbSession | null; done: Promise<void> } | null = null;
   private hotplugApi: HidApiLike | null = null;
   private hotplugTimer: unknown = null;
+  /** The native sidecar holds the wheel (see {@link setNativeFfbSuppressed}) */
+  private nativeSuppressed = false;
+  /** Whether the driver was armed (`wanted`) when the native side took the wheel: re-armed when it lets go */
+  private wantedBeforeNative = false;
   /** Ends the wait between setup attempts early (dispose) */
   private wakeRetry: (() => void) | null = null;
   /** Setup / teardown traffic and status changes, for {@link diagnose} */
@@ -2195,6 +2199,8 @@ export class WebHidFfb {
    * failed setup is reported at once, not retried. Only a chosen wheel arms the re-open on hotplug (see `wanted`).
    */
   connect(): Promise<string | null> {
+    // The native side holds the wheel: no picker, nothing opened
+    if (this.nativeSuppressed) return Promise.resolve(null);
     const hid = this.hidApi();
     if (!hid) return Promise.resolve(this.fail("unsupported", null, UNSUPPORTED_BROWSER));
     // A Connect click starts the restart count again
@@ -2241,12 +2247,13 @@ export class WebHidFfb {
    * take it yet.
    */
   reconnect(): Promise<string | null> {
+    if (this.nativeSuppressed) return Promise.resolve(null);
     const api = this.hidApi();
     if (api) this.want(api);
     return this.guard(async () => {
       const hid = this.hidApi();
       if (!hid) return this.fail("unsupported", null, UNSUPPORTED_BROWSER);
-      if (!this.wanted) return null;
+      if (!this.wanted || this.nativeSuppressed) return null;
       if (this.session && this.device) return deviceName(this.device);
       let devices: HidDeviceLike[];
       try {
@@ -2479,6 +2486,40 @@ export class WebHidFfb {
     }, true, true);
   }
 
+  /**
+   * The native sidecar holds the wheel (its FFB is running, or Windows reported ERROR_BUSY for the device): WebHID
+   * keeps off it. On: the open session is released, hotplug disarmed, the status set to a plain idle (not an error),
+   * and connect() / reconnect() / hotplug resolve to null without asking for, listing or opening any device. Off again:
+   * a driver that was armed before reconnects to a wheel granted earlier (no prompt). False unless set
+   */
+  setNativeFfbSuppressed(suppressed: boolean): void {
+    if (suppressed === this.nativeSuppressed) return;
+    this.nativeSuppressed = suppressed;
+    if (suppressed) {
+      this.wantedBeforeNative = this.wanted || this.session !== null;
+      this.trace.note("native FFB holds the wheel: WebHID let go");
+      this.unwant();
+      void this.guard(
+        async () => {
+          await this.release();
+          if (this.status.state !== "unsupported") this.setStatus("idle", null, null);
+          return null;
+        },
+        true,
+        true
+      );
+      return;
+    }
+    this.trace.note("native FFB let go of the wheel");
+    const rearm = this.wantedBeforeNative;
+    this.wantedBeforeNative = false;
+    if (rearm) void this.reconnect();
+  }
+
+  isNativeFfbSuppressed(): boolean {
+    return this.nativeSuppressed;
+  }
+
   /** useSyncExternalStore pair (bound, so they can be passed as they are) */
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -2515,7 +2556,7 @@ export class WebHidFfb {
     return this.guard(async () => {
       const hid = this.hidApi();
       const device = this.device;
-      if (!hid || !device || !this.session) return null;
+      if (!hid || !device || !this.session || this.nativeSuppressed) return null;
       const pick = pickFfbDevice([device]);
       if (!pick) return null;
       this.trace.note("setting the wheel up again for a condition effect switched on");
@@ -2669,12 +2710,12 @@ export class WebHidFfb {
    * {@link pickFfbDevice} accepts (a HID PID interface, a listed classic or HID++ Logitech wheel) schedules the re-open.
    */
   private onConnect = (e: { device: HidDeviceLike }) => {
-    if (!this.wanted || this.session || !pickFfbDevice([e.device])) return;
+    if (!this.wanted || this.session || this.nativeSuppressed || !pickFfbDevice([e.device])) return;
     this.trace.note(`connect event: ${deviceName(e.device)}; re-opening in ${HOTPLUG_DELAY_MS} ms`);
     if (this.hotplugTimer !== null) this.deps.clearTimer(this.hotplugTimer);
     this.hotplugTimer = this.deps.setTimer(() => {
       this.hotplugTimer = null;
-      if (this.wanted && !this.session) void this.reconnect();
+      if (this.wanted && !this.session && !this.nativeSuppressed) void this.reconnect();
     }, HOTPLUG_DELAY_MS);
   };
 
@@ -2814,4 +2855,19 @@ export class WebHidFfb {
     this.onStatus?.(this.status);
     for (const l of this.listeners) l();
   }
+}
+
+/** What {@link linkNativeFfbSuppression} needs of the native sidecar's transport (SidecarTransport has it) */
+export interface NativeFfbStatusSource {
+  isWebHidSuppressed(): boolean;
+  onFfbStatus(listener: (s: { nativeFfbActive: boolean; suppressWebHid: boolean; errorCode?: string }) => void): () => void;
+}
+
+/**
+ * Keeps `hid` off the wheel while the native sidecar holds it: synced now, then on every `ffbStatus` (an
+ * `ERROR_BUSY` / `0x800700AA` error code included, as `isWebHidSuppressed()` reads it). Returns the unsubscribe
+ */
+export function linkNativeFfbSuppression(source: NativeFfbStatusSource, hid: Pick<WebHidFfb, "setNativeFfbSuppressed">): () => void {
+  hid.setNativeFfbSuppressed(source.isWebHidSuppressed());
+  return source.onFfbStatus(() => hid.setNativeFfbSuppressed(source.isWebHidSuppressed()));
 }

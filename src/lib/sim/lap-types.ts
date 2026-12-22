@@ -66,7 +66,7 @@ export function drivingInputOf(f: {
  * Revision of the vehicle physics. Bump it whenever a physics change makes earlier lap times incomparable: laps
  * recorded under another revision then go on another leaderboard.
  */
-export const PHYSICS_VERSION = 9;
+export const PHYSICS_VERSION = 10;
 
 /**
  * The revision a lap in this car on this circuit is ranked under: the one its current board, ghosts, personal bests,
@@ -132,6 +132,7 @@ export const PHYSICS_VERSIONS = [
   { name: "V1", physics: 7, lc26Offset: 520, lmdhOffset: 0 },
   { name: "V2", physics: 8, lc26Offset: 530, priorLc26Offsets: [520], lmdhOffset: 10, priorLmdhOffsets: [0] },
   { name: "V3", physics: 9, lc26Offset: 530, lmdhOffset: 10 },
+  { name: "V4", physics: 10, lc26Offset: 530, lmdhOffset: 10 },
 ] as const satisfies readonly {
   name: string;
   physics: number;
@@ -295,6 +296,13 @@ export interface LapConditions {
    * laps with damage on. Not part of the board class. Absent on laps recorded before it was kept: unknown, never "on"
    */
   damage?: boolean;
+  /**
+   * Driven on the V4 physics (`?sim=v4`), not the game's own: its own board class (`lapBoardClass`), so its bests, latest
+   * lap and ghost stay apart from the game's own physics' (ghost-store.ts), and never sent to a board
+   * (`lapGoesOnBoards`) or the account (sync-engine.ts), until it is decided under which physics version V4 laps rank.
+   * Absent on every other lap
+   */
+  sim?: "v4";
 }
 
 /** Mean water on the racing line (mm) from which a lap counts as wet */
@@ -313,6 +321,8 @@ export function lapConditionsNow(c: {
   fixedSetup?: boolean;
   /** Car damage is judged right now (`LapConditions.damage`); absent: not known */
   damage?: boolean;
+  /** The V4 physics drives the car (`LapConditions.sim`) */
+  sim?: "v4";
 }): LapConditions {
   return {
     assists: c.assists,
@@ -322,6 +332,7 @@ export function lapConditionsNow(c: {
     physicsVersion: lapPhysicsVersion(c.vehicle, c.trackId),
     ...(c.fixedSetup ? { fixedSetup: true as const } : {}),
     ...(c.damage !== undefined ? { damage: c.damage } : {}),
+    ...(c.sim === "v4" ? { sim: "v4" as const } : {}),
   };
 }
 
@@ -335,8 +346,18 @@ export const TYRE_COMPOUNDS: readonly TireCompound[] = TIRE_COMPOUNDS;
  * "p2-pro-full-dry"
  */
 export function lapBoardClass(c: LapConditions): string {
-  return `p${c.physicsVersion}-${c.assists}-${c.realism}-${c.surface}`;
+  const base = `p${c.physicsVersion}-${c.assists}-${c.realism}-${c.surface}`;
+  return c.sim === "v4" ? `${base}${V4_BOARD_SUFFIX}` : base;
 }
+
+/** What a V4 lap's board class ends in (`LapConditions.sim`) */
+export const V4_BOARD_SUFFIX = "-v4";
+
+/** A board class (`lapBoardClass`) of laps driven on the V4 physics */
+export const isV4BoardClass = (board: string | null | undefined): boolean => typeof board === "string" && board.endsWith(V4_BOARD_SUFFIX);
+
+/** A saved best's key (ghost-store.ts: `track|vehicle|board[|modCar]`) is of a V4 lap */
+export const isV4GhostKey = (key: string): boolean => isV4BoardClass(key.split("|")[2]);
 
 /** Validates untrusted conditions; null when absent or malformed */
 export function parseLapConditions(raw: unknown): LapConditions | null {
@@ -354,6 +375,8 @@ export function parseLapConditions(raw: unknown): LapConditions | null {
   if (r.fixedSetup === true) out.fixedSetup = true;
   // Optional too: anything but a plain true or false reads as not known
   if (typeof r.damage === "boolean") out.damage = r.damage;
+  // Kept wherever the lap goes (a saved best, an exported file): it keeps a V4 lap off the boards
+  if (r.sim === "v4") out.sim = "v4";
   return out;
 }
 
@@ -469,10 +492,12 @@ export const lapModCar = (rec: Pick<LapRecording, "trackId" | "mod" | "modCar">)
 
 /**
  * Whether a lap may go on the online boards and the weekly challenge: never one with mod content in it, nor one in a car
- * with no board (`OFF_BOARD_VEHICLES`), nor one with a hard barrier hit (`LapRecording.wallHit`)
+ * with no board (`OFF_BOARD_VEHICLES`), nor one with a hard barrier hit (`LapRecording.wallHit`), nor one driven on the
+ * V4 physics (`LapConditions.sim`). `submitLap` and `postLap` (leaderboard.ts, board-queue.ts), the only ways a lap
+ * goes up, refuse a lap this says no to
  */
-export const lapGoesOnBoards = (rec: Pick<LapRecording, "trackId" | "mod" | "vehicle" | "wallHit">): boolean =>
-  !lapHasModContent(rec) && !OFF_BOARD_VEHICLES.has(rec.vehicle) && rec.wallHit !== true;
+export const lapGoesOnBoards = (rec: Pick<LapRecording, "trackId" | "mod" | "vehicle" | "wallHit" | "conditions">): boolean =>
+  !lapHasModContent(rec) && !OFF_BOARD_VEHICLES.has(rec.vehicle) && rec.wallHit !== true && rec.conditions?.sim !== "v4";
 
 /** A corner of the lap: the lowest speed through it, and the best seen on earlier laps */
 export interface CornerStat {

@@ -313,8 +313,17 @@
       "label": "Curva del acelerador",
       "hint": "Más de 1 suaviza entradas bajas"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Curva del freno",
+      "hintCar": "Ajustada a los frenos de este auto",
+      "hintStandard": "La curva estándar para todos los autos",
+      "options": {
+        "car": "Del auto",
+        "custom": "Personalizada"
+      }
+    },
+    "brakeGamma": {
+      "label": "Curva del freno personalizada",
       "hint": "Más de 1 suaviza frenadas suaves"
     },
     "stickPedalDeadzone": {
@@ -577,8 +586,8 @@
       "off": "Requiere calidad automática activada"
     },
     "driverBody": {
-      "label": "Cuerpo del piloto",
-      "hint": "En las vistas desde dentro del auto. Desde fuera, en las repeticiones y en la TV de pista, el piloto siempre se ve."
+      "label": "Manos del piloto",
+      "hint": "Muestra las manos y los brazos del piloto en el volante en las vistas desde dentro del auto. Desde fuera, en las repeticiones y en la TV de pista, el piloto siempre se ve."
     },
     "carMirrors": {
       "label": "Retrovisores",

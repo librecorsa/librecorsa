@@ -30,9 +30,9 @@ export interface DriverFigure {
   dispose: () => void;
 }
 
-/** Every figure alive, and the player's own ported driver's body, so the setting reaches the cars already built */
+/** Every player figure alive, and the player's own ported driver's body, so the setting reaches the cars already built */
 const figures = new Set<THREE.Object3D>();
-/** The Display setting "Driver body" */
+/** The Display setting "Driver hands" */
 let bodySetting = false;
 /** The camera is outside the car */
 let outsideView = false;
@@ -45,7 +45,7 @@ const applyBodyShown = () => {
   for (const g of figures) g.visible = shown;
 };
 
-/** The Display setting "Driver body": shows or hides every car's figure in the onboard views (the helmet always shows) */
+/** The Display setting "Driver hands": shows or hides the player's figure in the onboard views (the helmet always shows) */
 export function setDriverBodyShown(shown: boolean): void {
   bodySetting = shown;
   applyBodyShown();
@@ -512,8 +512,13 @@ export function createDriverFigure(options: DriverFigureOptions): DriverFigure {
     for (const a of arms) poseArm(a, handRad, liftM);
   };
   update(0, 0);
-  group.visible = bodyShown;
-  figures.add(group);
+  if (coarse) {
+    // Opponents are never governed by the player's "Driver hands" onboard toggle (matching ported-driver.ts)
+    group.visible = true;
+  } else {
+    group.visible = bodyShown;
+    figures.add(group);
+  }
 
   return {
     group,

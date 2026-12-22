@@ -472,6 +472,8 @@
     "formulaDetail": "赛事名次栏、计时标签、能量表盘、车况",
     "gtSim": "ACC-Like",
     "gtSimDetail": "计时面板、前后车距、雷达、仪表、轮胎",
+    "simTelemetry": "遥测",
+    "simTelemetryDetail": "两侧显示物理数据：轮胎、赛车、混动、辅助、圈速",
     "tinypedalDetail": "遥测条、踏板曲线、相对间距与燃油网格",
     "irdashiesDetail": "排名、单圈计时、操作输入与换档指示灯",
     "racevisionDetail": "排名、前后车距、操作输入条与曲线图",
@@ -551,6 +553,8 @@
     "gearSet": "齿比组合",
     "frontThirdPacker": "前第三弹簧垫片",
     "rearThirdPacker": "后第三弹簧垫片",
+    "frontThirdInerter": "前第三惯容器",
+    "rearThirdInerter": "后第三惯容器",
     "frontBrakeDucts": "前刹车导风口",
     "rearBrakeDucts": "后刹车导风口",
     "radiatorOpening": "散热器开度",
@@ -562,6 +566,8 @@
     "rearRebound": "后回弹阻尼",
     "frontFastRebound": "前高速回弹",
     "rearFastRebound": "后高速回弹",
+    "frontDamperKnee": "前减震器拐点",
+    "rearDamperKnee": "后减震器拐点",
     "frontThirdSpring": "前第三弹簧",
     "rearThirdSpring": "后第三弹簧",
     "frontThirdBump": "前第三压缩",
@@ -601,6 +607,8 @@
     "diffMidCorner": "弯中差速器",
     "diffPower": "加速差速锁止",
     "diffCoast": "减速差速锁止",
+    "diffPowerRamp": "加速差速坡道角",
+    "diffCoastRamp": "减速差速坡道角",
     "finalDrive": "主减速比",
     "rearSprocket": "后链轮齿数",
     "turboBoost": "涡轮增压值",
@@ -778,6 +786,10 @@
       "more": "过路肩后车轮回落较慢",
       "less": "车轮迅速回落贴地"
     },
+    "damperKnee": {
+      "more": "过颠簸与路肩时更硬，车身支撑更强",
+      "less": "过路肩时较早变软，车身支撑较弱"
+    },
     "ductFront": {
       "more": "前刹车温度较低，风阻增加",
       "less": "前刹车温度较高，风阻减少"
@@ -801,6 +813,10 @@
     "heavePacker": {
       "more": "触及垫片前的悬吊行程较长",
       "less": "垫片更早撑住底板高度"
+    },
+    "heaveInerter": {
+      "more": "过颠簸与路肩时平台更稳，反应较慢",
+      "less": "平台反应更快，底板起伏较大"
     },
     "cornerPacker": {
       "more": "较快触及限位，过弯更平稳",
@@ -837,6 +853,14 @@
     "diffCoast": {
       "more": "制动与收油更稳，入弯阻力增大",
       "less": "入弯更犀利，车尾更活跃"
+    },
+    "diffRampPower": {
+      "more": "加速锁止减弱，出弯更自由，内侧轮可能空转",
+      "less": "加速锁止增强，驱动力更强，可能推头"
+    },
+    "diffRampCoast": {
+      "more": "收油锁止减弱，入弯更灵敏，车尾更松",
+      "less": "收油锁止增强，入弯稳定，不易转向"
     },
     "finalDrive": {
       "more": "齿比更密：加速更快，极速更低",
@@ -1037,6 +1061,8 @@
     "raceUpdate": "LibreCorsa 已更新，请重新整理页面以加入赛事。",
     "raceBanned": "你无法加入线上赛事。",
     "versionMismatch": "此房间执行不同版本的 LibreCorsa，房内所有人都需要重新整理页面。",
+    "physicsMismatch": "此房间使用的物理引擎与你的不同，因此无法加入。",
+    "raceV4": "公开赛使用游戏自带的物理引擎。请从地址中删除 ?sim= 后再加入。",
     "roomServerUnreachable": "无法连接至房间服务器。请检查网络连接后重试，或改用「进阶」中的手动连接。",
     "idle": "建立房间并分享链接，或输入好友代码加入。",
     "openingRoom": "正在建立房间 {code}……",

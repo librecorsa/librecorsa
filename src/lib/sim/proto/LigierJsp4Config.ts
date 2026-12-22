@@ -944,6 +944,11 @@ export const LIGIER_JSP4_CONFIG = {
       [1200, 0.358],
       [1300, 0.321],
     ],
+    // Vented 355 × 32 mm discs front and rear [spec Ligier's JS P4 sheet: LMP3 discs, 355x32 mm front and rear]
+    discGeometry: {
+      front: { diameterMm: 355, thicknessMm: 32, vented: true },
+      rear: { diameterMm: 355, thicknessMm: 32, vented: true },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

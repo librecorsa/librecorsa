@@ -52,6 +52,14 @@ export const BUILT_IN_HUD_LAYOUTS = [
   { id: "gt-sim", get label() { return t("game.hudLayouts.gtSim"); }, get detail() { return t("game.hudLayouts.gtSimDetail"); } },
 ] as const satisfies readonly HudLayoutInfo[];
 
+/**
+ * The game's own tool layouts, after its driving layouts in the picker: Telemetry shows what the physics is doing, the
+ * centre of the view kept clear ("telemetry" was a retired layout's id, and saves on that one keep opening on Blade)
+ */
+export const TOOL_HUD_LAYOUTS = [
+  { id: "sim-telemetry", get label() { return t("game.hudLayouts.simTelemetry"); }, get detail() { return t("game.hudLayouts.simTelemetryDetail"); } },
+] as const satisfies readonly HudLayoutInfo[];
+
 /** Layouts recreated from other open-source HUD projects, credited to their authors */
 export const THIRD_PARTY_HUD_LAYOUTS = [
   {
@@ -103,10 +111,13 @@ export const THIRD_PARTY_HUD_LAYOUTS = [
   },
 ] as const satisfies readonly HudLayoutInfo[];
 
-export type HudPreset = (typeof BUILT_IN_HUD_LAYOUTS)[number]["id"] | (typeof THIRD_PARTY_HUD_LAYOUTS)[number]["id"];
+export type HudPreset =
+  | (typeof BUILT_IN_HUD_LAYOUTS)[number]["id"]
+  | (typeof TOOL_HUD_LAYOUTS)[number]["id"]
+  | (typeof THIRD_PARTY_HUD_LAYOUTS)[number]["id"];
 
 /** Every layout: the game's own first, then the credited third-party ones */
-export const HUD_LAYOUTS: readonly HudLayoutInfo<HudPreset>[] = [...BUILT_IN_HUD_LAYOUTS, ...THIRD_PARTY_HUD_LAYOUTS];
+export const HUD_LAYOUTS: readonly HudLayoutInfo<HudPreset>[] = [...BUILT_IN_HUD_LAYOUTS, ...TOOL_HUD_LAYOUTS, ...THIRD_PARTY_HUD_LAYOUTS];
 
 export const HUD_PRESETS: readonly HudPreset[] = HUD_LAYOUTS.map((l) => l.id);
 

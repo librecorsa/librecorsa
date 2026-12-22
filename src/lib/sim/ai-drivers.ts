@@ -34,14 +34,35 @@ export const AI_RESERVE_DRIVERS: AiDriverDef[] = [
   { code: 'KIB', teamColorHex: '#dc4468', pace: 0.947, aggression: 0.8, consistencyBias: -0.08 },
 ];
 
+/**
+ * Further down still, only for a V4 race's bigger grid (`?sim=v4&v4field=1`, up to MAX_V4_FIELD_OPPONENTS): made-up
+ * codes, as the field's are
+ */
+export const AI_V4_FIELD_DRIVERS: AiDriverDef[] = [
+  { code: 'GIC', teamColorHex: '#8f5cff', pace: 0.949, aggression: 0.3, consistencyBias: 0.01 },
+  { code: 'NGO', teamColorHex: '#f25c2a', pace: 0.945, aggression: -0.2, consistencyBias: 0.05 },
+  { code: 'KAY', teamColorHex: '#2ad1f2', pace: 0.942, aggression: 0.5, consistencyBias: -0.04 },
+  { code: 'RWA', teamColorHex: '#9be22a', pace: 0.939, aggression: 0, consistencyBias: 0.03 },
+  { code: 'NYG', teamColorHex: '#f2d22a', pace: 0.937, aggression: 0.7, consistencyBias: -0.07 },
+  { code: 'KIR', teamColorHex: '#c0c4ff', pace: 0.934, aggression: -0.6, consistencyBias: 0.07 },
+  { code: 'MUH', teamColorHex: '#ff5ca8', pace: 0.931, aggression: 0.2, consistencyBias: -0.01 },
+  { code: 'BUG', teamColorHex: '#5cffb0', pace: 0.928, aggression: -0.1, consistencyBias: 0.02 },
+];
+
 /** A field of `n` AI drivers: the five regulars, then the reserves */
 export function aiDriversFor(n: number): AiDriverDef[] {
   return [...AI_DRIVERS, ...AI_RESERVE_DRIVERS].slice(0, Math.max(1, Math.min(n, AI_DRIVERS.length + AI_RESERVE_DRIVERS.length)));
 }
 
+/** A quick race's field of `n` (`aiDriversFor`), and past its eleven the V4 grid's drivers (`AI_V4_FIELD_DRIVERS`) */
+export function raceDriversFor(n: number): AiDriverDef[] {
+  if (n <= AI_DRIVERS.length + AI_RESERVE_DRIVERS.length) return aiDriversFor(n);
+  return [...AI_DRIVERS, ...AI_RESERVE_DRIVERS, ...AI_V4_FIELD_DRIVERS].slice(0, Math.min(n, AI_DRIVERS.length + AI_RESERVE_DRIVERS.length + AI_V4_FIELD_DRIVERS.length));
+}
+
 /**
  * Codes a driver races under when the player's own code is theirs: made up, as the field's are (no real driver's), and
- * none of the eleven above
+ * none of the drivers above
  */
 const AI_SPARE_CODES = ['ZOL', 'VEK', 'ORA', 'TIB', 'MAV', 'QEN'];
 

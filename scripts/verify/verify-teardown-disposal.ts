@@ -512,12 +512,28 @@ async function main() {
     );
     check('SimVisualFxManager.dispose() detaches and clears group', fx.group.parent === null && fx.group.children.length === 0);
 
-    // Verify disposed driver figures are no longer tracked in driver-figure.ts `figures` Set
+    // Verify opponent driver figures stay visible (never registered in player toggle Set) and disposed player figures leave the registry
     setDriverBodyShown(false);
-    const visBefore = activePrimary.figureGroup.visible;
+    check('opponent rig figures remain visible when Driver hands is off', activePrimary.figureGroup.visible === true);
     setDriverBodyShown(true);
     setDriverBodyShown(false);
-    check('disposed rigs are removed from driver-figure figures registry', activePrimary.figureGroup.visible === visBefore);
+    check('opponent rig figures stay unaffected by Driver hands toggle after dispose', activePrimary.figureGroup.visible === true);
+
+    const playerWheel = new THREE.Group();
+    const playerFrame = new THREE.Group();
+    playerFrame.add(playerWheel);
+    const playerFigure = createDriverFigure({
+      helmet: new THREE.Vector3(0, 0.74, -0.05),
+      wheel: playerWheel,
+      frame: playerFrame,
+      coarse: false,
+    });
+    assert.equal(playerFigure.group.visible, false);
+    setDriverBodyShown(true);
+    assert.equal(playerFigure.group.visible, true);
+    playerFigure.dispose();
+    setDriverBodyShown(false);
+    check('disposed player figures are removed from driver-figure figures registry', playerFigure.group.visible === true);
   }
 
   // 4. Async SimVisualFxManager.prewarm() cancellation when dispose() runs while template loading is in flight

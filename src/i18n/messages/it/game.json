@@ -472,6 +472,8 @@
     "formulaDetail": "Torre di gara, tempi, quadrante dell’energia, stato dell’auto",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Tempi, relativo, radar, strumenti e gomme",
+    "simTelemetry": "Telemetria",
+    "simTelemetryDetail": "Dati fisici ai bordi: gomme, auto, ibrido, aiuti, giro",
     "tinypedalDetail": "Barre telemetria, grafico tracciato, relativo e carburante",
     "irdashiesDetail": "Classifica, cronometro, comandi e luci di cambiata",
     "racevisionDetail": "Classifica, relativo, indicatore dei comandi e grafico",
@@ -551,6 +553,8 @@
     "gearSet": "Set di rapporti",
     "frontThirdPacker": "Distanziale terza molla anteriore",
     "rearThirdPacker": "Distanziale terza molla posteriore",
+    "frontThirdInerter": "Inerter terza molla anteriore",
+    "rearThirdInerter": "Inerter terza molla posteriore",
     "frontBrakeDucts": "Condotti freni anteriori",
     "rearBrakeDucts": "Condotti freni posteriori",
     "radiatorOpening": "Apertura radiatore",
@@ -562,6 +566,8 @@
     "rearRebound": "Estensione posteriore",
     "frontFastRebound": "Estensione rapida anteriore",
     "rearFastRebound": "Estensione rapida posteriore",
+    "frontDamperKnee": "Ginocchio ammortizzatore anteriore",
+    "rearDamperKnee": "Ginocchio ammortizzatore posteriore",
     "frontThirdSpring": "Terza molla anteriore",
     "rearThirdSpring": "Terza molla posteriore",
     "frontThirdBump": "Compressione terza molla ant.",
@@ -601,6 +607,8 @@
     "diffMidCorner": "Diff. centro curva",
     "diffPower": "Diff. tiro",
     "diffCoast": "Diff. rilascio",
+    "diffPowerRamp": "Rampa diff. tiro",
+    "diffCoastRamp": "Rampa diff. rilascio",
     "finalDrive": "Rapporto finale",
     "rearSprocket": "Corona posteriore",
     "turboBoost": "Pressione turbo",
@@ -778,6 +786,10 @@
       "more": "La ruota torna a terra più lentamente dopo i cordoli",
       "less": "La ruota ricade subito"
     },
+    "damperKnee": {
+      "more": "Più rigido su buche e cordoli, più sostegno",
+      "less": "Cede prima sui cordoli, meno sostegno"
+    },
     "ductFront": {
       "more": "Freni anteriori più freddi, più resistenza",
       "less": "Freni anteriori più caldi, meno resistenza"
@@ -801,6 +813,10 @@
     "heavePacker": {
       "more": "Più corsa prima del distanziale",
       "less": "Il distanziale sostiene prima il fondo"
+    },
+    "heaveInerter": {
+      "more": "Piattaforma più calma su buche e cordoli, reagisce più lenta",
+      "less": "Piattaforma più reattiva, il fondo si muove di più"
     },
     "cornerPacker": {
       "more": "I tamponi arrivano prima, più piatta in curva",
@@ -837,6 +853,14 @@
     "diffCoast": {
       "more": "Stabile in frenata e rilascio, frena l'inserimento",
       "less": "Inserimento più rapido, posteriore più libero"
+    },
+    "diffRampPower": {
+      "more": "Meno bloccaggio in tiro, uscite più libere, la ruota interna può pattinare",
+      "less": "Più bloccaggio in tiro, più trazione, può sottosterzare"
+    },
+    "diffRampCoast": {
+      "more": "Meno bloccaggio in rilascio, inserimento più pronto, retro più libero",
+      "less": "Più bloccaggio in rilascio, ingresso stabile, inserimento più lento"
     },
     "finalDrive": {
       "more": "Marce corte: più ripresa, meno velocità massima",
@@ -1037,6 +1061,8 @@
     "raceUpdate": "LibreCorsa è stato aggiornato. Ricarica la pagina per unirti alla gara.",
     "raceBanned": "Non puoi partecipare alle gare online.",
     "versionMismatch": "Questa stanza usa un’altra versione di LibreCorsa. Tutti devono ricaricare la pagina.",
+    "physicsMismatch": "Questa stanza usa un motore fisico diverso dal tuo, quindi non puoi entrare.",
+    "raceV4": "Le gare aperte usano la fisica del gioco. Togli ?sim= dall'indirizzo per partecipare.",
     "roomServerUnreachable": "Impossibile raggiungere il server delle stanze. Controlla la connessione e riprova, oppure usa una connessione manuale in Avanzate.",
     "idle": "Crea una stanza e invia il link, oppure unisciti con il codice di un amico.",
     "openingRoom": "Apertura della stanza {code}…",

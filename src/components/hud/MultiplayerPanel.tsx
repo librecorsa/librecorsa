@@ -71,6 +71,7 @@ import { loadStreamerMode, maskRoomCode, maskRoomCodesInText, saveStreamerMode, 
 import { broadcastLink } from "@/lib/net/broadcast-feed";
 import { markMpNameAsked, mpNameDraft, shouldAskMpName } from "@/lib/settings/mp-name-prompt";
 import { canChangeRoomCar, roomCarChoices } from "@/lib/cars/room-car-choices";
+import { v4PhysicsRequested } from "@/lib/sim/v4-realism";
 
 export interface MultiplayerPanelProps {
   p2pStatus?: P2PConnectionStatus;
@@ -395,6 +396,9 @@ function LobbySettingsCards({
   const racingLineRuleLabel = (rule: MpRacingLineRule) =>
     rule === "off" ? tx("racingLineOff") : rule === "zones" ? tx("racingLineZones") : tx("racingLinePlayer");
   const isPrivate = state.roomKind !== "public";
+  // On the V4 test physics (`?sim=v4`) the other cars are ghosts to this car whatever the room's rule, until V4 takes
+  // them into its own contact: said where the room's contact rule is (drive-session.ts `v4GhostsOthers`)
+  const v4Ghosts = typeof window !== "undefined" && v4PhysicsRequested(window.location.search);
   const weather = settings.weather ?? state.weather?.conditions.weather ?? "clear";
   const timeOfDay = settings.timeOfDay ?? state.weather?.conditions.timeOfDay ?? DEFAULT_SESSION_CONDITIONS.timeOfDay;
   const timeScale = settings.timeScale ?? state.weather?.conditions.timeScale ?? 0;
@@ -676,8 +680,9 @@ function LobbySettingsCards({
             />
           ),
           // (switched off, the room goes back to the default, a ghosted lap 1; one set to full contact says so)
-          hint:
-            settings.collisions === "off"
+          hint: v4Ghosts
+            ? tx("v4GhostsHint")
+            : settings.collisions === "off"
               ? tx("ghostModeOnHint")
               : settings.collisions === "on"
                 ? collisionHint("on")
@@ -753,7 +758,7 @@ function LobbySettingsCards({
               onChange={(collisions) => set({ collisions })}
             />
           ),
-          hint: collisionHint(settings.collisions),
+          hint: v4Ghosts ? tx("v4GhostsHint") : collisionHint(settings.collisions),
         }
       : null,
   ];
@@ -797,9 +802,11 @@ function LeftDialog({ left, onClose }: { left: LeftNotice | undefined; onClose: 
           }
         : l.why === "version"
           ? { title: tx("versionTitle"), body: tx("versionBody"), todo: tx("versionDo") }
-          : l.why === "graphics"
-            ? { title: tx("graphicsTitle"), body: tx("graphicsBody"), todo: tx("graphicsDo") }
-            : { title: tx("lostHostTitle"), body: tx("lostHostBody"), todo: tx("lostHostDo") };
+          : l.why === "physics"
+            ? { title: tx("physicsTitle"), body: tx("physicsBody"), todo: tx("physicsDo") }
+            : l.why === "graphics"
+              ? { title: tx("graphicsTitle"), body: tx("graphicsBody"), todo: tx("graphicsDo") }
+              : { title: tx("lostHostTitle"), body: tx("lostHostBody"), todo: tx("lostHostDo") };
   return (
     <Modal
       open={left !== undefined}

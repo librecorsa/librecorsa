@@ -28,7 +28,7 @@ import {
 } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
-import { GT3_REF, measureGt3 } from '../lib/gt3-reference';
+import { GT3_REF, measureGt3, RHO } from '../lib/gt3-reference';
 import { createFlatTestTrack } from '../lib/flat-track';
 import { lineChart, seriesCsv, type ChartBand, type ChartSeries, type SeriesColor } from '../lib/svg-chart';
 
@@ -226,12 +226,44 @@ const tyreTable = [
 // ---------------------------------------------------------------------------
 
 const m = measureGt3();
-function gt3Chart(name: string, title: string, rows: [number, number, number][], lo: number, hi: number, yAxis: { min: number; max: number; step: number; label: string }) {
+
+/**
+ * The logs are a sprint trim's, the game's GT3 the endurance trim: verify-gt3-telemetry compares full-throttle g against
+ * the logs scaled by the endurance restrictors' torque and less the endurance bodywork's extra drag. The two constants
+ * are read from the suite itself (not copied), so the report shows the comparison the suite enforces
+ */
+const SUITE_SRC = fs.readFileSync(path.join(__dirname, '..', 'verify', 'verify-gt3-telemetry.ts'), 'utf8');
+function suiteConstant(name: string): number {
+  const hit = new RegExp(`const ${name} = ([0-9.]+)(?: / ([0-9.]+))?;`).exec(SUITE_SRC);
+  if (!hit) throw new Error(`physics-report: ${name} not found in verify-gt3-telemetry.ts (its full-throttle trim terms moved)`);
+  return hit[2] ? Number(hit[1]) / Number(hit[2]) : Number(hit[1]);
+}
+const BOP_TORQUE = suiteConstant('BOP_TORQUE');
+const SPRINT_CDA = suiteConstant('SPRINT_CDA');
+/** Full-throttle rows against the logs adjusted to the endurance trim, as the suite judges them: [km/h, ours, adjusted] */
+const throttleTrimmed = m.throttleG.map(([at, ours, ref], i) => {
+  const { dragG, speedMs, massKg } = m.throttleDrag[i];
+  const sprintDragG = (0.5 * RHO * SPRINT_CDA * speedMs ** 2) / (massKg * 9.81);
+  return [at, ours, ref * BOP_TORQUE - Math.max(0, dragG - sprintDragG)] as [number, number, number];
+});
+
+function gt3Chart(
+  name: string,
+  title: string,
+  rows: [number, number, number][],
+  lo: number,
+  hi: number,
+  yAxis: { min: number; max: number; step: number; label: string },
+  /** The logs as the suite judges them, when it adjusts them (the band is then around these) */
+  judged?: { rows: [number, number, number][]; name: string; note: string }
+) {
   const sim: ChartSeries = { name: 'Simulator', color: 's1', points: rows.map(([k, o]) => [k, o] as const), markers: true };
-  const ref: ChartSeries = { name: 'MoTeC (real car)', color: 's2', points: rows.map(([k, , r]) => [k, r] as const), line: false };
+  const ref: ChartSeries = { name: judged ? 'MoTeC (real car, sprint trim)' : 'MoTeC (real car)', color: judged ? 'muted' : 's2', points: rows.map(([k, , r]) => [k, r] as const), line: false };
+  const adj: ChartSeries | null = judged ? { name: judged.name, color: 's2', points: judged.rows.map(([k, , r]) => [k, r] as const), line: false } : null;
+  const bandRows = judged?.rows ?? rows;
   const band: ChartBand = {
-    lower: rows.map(([k, , r]) => [k, r * (1 + lo / 100)] as const),
-    upper: rows.map(([k, , r]) => [k, r * (1 + hi / 100)] as const),
+    lower: bandRows.map(([k, , r]) => [k, r * (1 + lo / 100)] as const),
+    upper: bandRows.map(([k, , r]) => [k, r * (1 + hi / 100)] as const),
     color: 's2',
     label: `CI tolerance ${String(lo).replace('-', '−')}…+${hi} %`,
   };
@@ -243,25 +275,32 @@ function gt3Chart(name: string, title: string, rows: [number, number, number][],
       subtitle: 'Mercedes-AMG GT3 model vs reference GT3 Evo MoTeC logs (Valencia, 3 runs)',
       x: { min: Math.floor(Math.min(...xs) / 20) * 20, max: Math.ceil(Math.max(...xs) / 20) * 20, step: 20, label: 'Speed (km/h)' },
       y: yAxis,
-      series: [sim, ref],
+      series: adj ? [sim, ref, adj] : [sim, ref],
       bands: [band],
-      description: `${title}: the simulator's GT3 against values extracted from real GT3 Evo telemetry at the same speeds, with the tolerance the verify-gt3-telemetry suite enforces on every commit.`,
+      description: `${title}: the simulator's GT3 against values extracted from real GT3 Evo telemetry at the same speeds, with the tolerance the verify-gt3-telemetry suite enforces on every commit.${judged ? ` ${judged.note}` : ''}`,
     }),
-    seriesCsv('speed_kmh', 'g', [sim, ref])
+    seriesCsv('speed_kmh', 'g', adj ? [sim, ref, adj] : [sim, ref])
   );
 }
 const gt3Lat = gt3Chart('gt3-lateral-g', 'GT3 sustained lateral g', m.lateralG, -12, 12, { min: 1.2, max: 2.6, step: 0.2, label: 'Lateral acceleration (g)' });
 const gt3Brk = gt3Chart('gt3-braking-g', 'GT3 braking g', m.brakingG, -12, 12, { min: 1.2, max: 2.6, step: 0.2, label: 'Deceleration (g)' });
-const gt3Thr = gt3Chart('gt3-throttle-g', 'GT3 full-throttle g', m.throttleG, -15, 20, { min: 0, max: 1.2, step: 0.2, label: 'Acceleration (g)' });
+const TRIM_NOTE = `The logs are a sprint trim's and the game's GT3 runs the endurance trim, so the suite compares against the logs × the endurance restrictors' ${BOP_TORQUE.toFixed(3)} (0.985 / 1.04 of the torque), less the endurance bodywork's drag over the sprint car's CD·A of ${SPRINT_CDA} m²; the band is around those adjusted values.`;
+const gt3Thr = gt3Chart('gt3-throttle-g', 'GT3 full-throttle g', m.throttleG, -15, 20, { min: 0, max: 1.2, step: 0.2, label: 'Acceleration (g)' }, {
+  rows: throttleTrimmed,
+  name: 'MoTeC adjusted to the endurance trim (as the suite)',
+  note: TRIM_NOTE,
+});
 const gt3Table = [
   '| Measurement | Speed / gear | Simulator | Real car | Difference |',
   '| :-- | --: | --: | --: | --: |',
   ...m.lateralG.map(([k, o, r]) => `| Sustained lateral g | ${k} km/h | ${fmt(o)} | ${fmt(r)} | ${pct(o, r)} |`),
   ...m.brakingG.map(([k, o, r]) => `| Braking g | ${k} km/h | ${fmt(o)} | ${fmt(r)} | ${pct(o, r)} |`),
-  ...m.throttleG.map(([k, o, r]) => `| Full-throttle g | ${k} km/h | ${fmt(o)} | ${fmt(r)} | ${pct(o, r)} |`),
+  ...throttleTrimmed.map(([k, o, adj], i) => `| Full-throttle g (endurance trim)¹ | ${k} km/h | ${fmt(o)} | ${fmt(adj)} (logs ${fmt(m.throttleG[i][2])}) | ${pct(o, adj)} |`),
   `| Understeer gradient | – | ${fmt(m.understeerDegPerG)} °/g | ${fmt(GT3_REF.understeerDegPerG)} °/g | ${pct(m.understeerDegPerG, GT3_REF.understeerDegPerG)} |`,
   ...m.rpmPerMs.map(([g, o, r]) => `| Engine rpm per m/s | gear ${g} | ${fmt(o, 1)} | ${fmt(r, 1)} | ${pct(o, r)} |`),
-  `| Limiter | – | ${m.limiterRpm} rpm | ${GT3_REF.limiterRpm} rpm | ${pct(m.limiterRpm, GT3_REF.limiterRpm)} |`,
+  `| Limiter (endurance trim)¹ | – | ${m.limiterRpm} rpm | ${GT3_REF.limiterRpm} rpm (sprint logs) | ${pct(m.limiterRpm, GT3_REF.limiterRpm)} |`,
+  '',
+  `¹ The logs are a sprint trim's; the game's GT3 runs the endurance trim (its balance of performance: less torque, a ${m.limiterRpm} rpm limiter, more drag). Full-throttle g is compared as \`verify-gt3-telemetry\` compares it: against the logs × ${BOP_TORQUE.toFixed(3)} (0.985 / 1.04 of the torque), less the endurance bodywork's drag over the sprint car's CD·A of ${SPRINT_CDA} m², with the logs' own value in brackets. Read raw against the logs, the car looks slower than it is; the limiter is the trim's, not a miss.`,
 ].join('\n');
 
 // ---------------------------------------------------------------------------
@@ -445,6 +484,8 @@ md.push(
   gt3Brk,
   '',
   gt3Thr,
+  '',
+  `<sub>${TRIM_NOTE}</sub>`,
   '',
   gt3Table,
   '',

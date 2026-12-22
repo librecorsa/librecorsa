@@ -8,11 +8,11 @@ import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/
 import {
   AI_GRID_LABELS,
   DEFAULT_RACE_SETUP,
-  MAX_RACE_OPPONENTS,
   PLAYER_GRID_LABELS,
   RACE_AGGRESSION_LABELS,
   RACE_MINUTE_OPTIONS,
   RACE_START_LABELS,
+  raceOpponentCap,
   type AiGridOrder,
   type PlayerGridSlot,
   type RaceAggression,
@@ -29,6 +29,8 @@ import {
   type TrackLimitsChoice,
 } from "@/lib/sim/race-rules";
 import { QUALIFYING_MINUTES, type QualifyingMinutes } from "@/lib/sim/qualifying";
+import { activeGridCap, v4FieldRequested } from "@/lib/sim/v4-realism";
+import { mobileClassGpu } from "@/lib/vr/headset";
 import { useUnits } from "@/lib/settings/ui-prefs";
 
 /** The segmented control's ids are strings: "0" (off), "5", "10", "15" */
@@ -40,7 +42,13 @@ import { DISTANCE_LABEL, distanceIn } from "@/lib/settings/units";
 const HEAVY_FIELD = 7;
 
 /** The field sizes on offer, the same list on the title's Race panel and in pause */
-const OPPONENT_COUNTS = Array.from({ length: MAX_RACE_OPPONENTS }, (_, i) => i + 1);
+/** 1…11 AI cars, or 1…19 on a V4 race's grid (`?sim=v4&v4field=1`), capped by the device/worker grid cap */
+const currentOpponentCap = (): number =>
+  raceOpponentCap(
+    v4FieldRequested(typeof location === "undefined" ? null : location.search),
+    activeGridCap(mobileClassGpu()),
+  );
+const opponentCounts = (cap: number): number[] => Array.from({ length: cap }, (_, i) => i + 1);
 /** Pause in practice or an AI race: the same list, with no field at all first */
 const OFF = "off";
 
@@ -106,7 +114,9 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
     normal: tx("aggressionNormal"),
     hard: tx("aggressionHard"),
   };
-  const opponentOptions = OPPONENT_COUNTS.map((n) => ({ id: String(n), label: tx("opponents", { count: n }) }));
+  const opponentCap = currentOpponentCap();
+  const effectiveOpponents = Math.min(setup.opponents, opponentCap);
+  const opponentOptions = opponentCounts(opponentCap).map((n) => ({ id: String(n), label: tx("opponents", { count: n }) }));
   // Pause with the switch at hand (not online, not on a hill climb): one row says whether there is a field and how big
   const canSwitch = pause && onToggleAiOpponents !== undefined;
   const racing = aiOpponents === true;
@@ -120,7 +130,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
   // In practice the race and its rules are for an AI race that is not running: they wait behind a fold, until a field
   // is picked for one
   const folded = fieldOff && !picked;
-  const heavy = !fieldOff && setup.opponents > HEAVY_FIELD;
+  const heavy = !fieldOff && effectiveOpponents > HEAVY_FIELD;
   // Any change of field restarts: the shell rebuilds a running AI race from the lights, and the switch restarts the
   // session either way
   const fieldHint = canSwitch
@@ -303,7 +313,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
           <SettingRow label={tx("aiOpponents")} hint={fieldHint}>
             <Select
               options={canSwitch && !(setUp && fieldOff) ? [{ id: OFF, label: tx("fieldOff") }, ...opponentOptions] : opponentOptions}
-              value={fieldOff && !picked ? OFF : String(setup.opponents)}
+              value={fieldOff && !picked ? OFF : String(effectiveOpponents)}
               onChange={pickField}
               className="w-32"
             />
@@ -362,7 +372,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
           >
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="lc-row-label truncate">{tx("readyToRace")}</span>
-              <span className="lc-hint truncate phone:hidden">{tx("opponents", { count: setup.opponents })}</span>
+              <span className="lc-hint truncate phone:hidden">{tx("opponents", { count: effectiveOpponents })}</span>
             </span>
             <Button variant="primary" size="lg" onClick={startRace} data-sound="start">
               {tx("startRace")}

@@ -472,6 +472,8 @@
     "formulaDetail": "Torre de carrera, píldoras de tiempos, dial de energía, estado del auto",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Tiempos, relativo, radar, instrumentos, neumáticos",
+    "simTelemetry": "Telemetría",
+    "simTelemetryDetail": "Datos físicos en los bordes: neumáticos, coche, híbrido, ayudas, vuelta",
     "tinypedalDetail": "Barras de telemetría, trazado, relativo y combustible",
     "irdashiesDetail": "Clasificación, cronómetro de vuelta, entradas y luces de cambio",
     "racevisionDetail": "Clasificación, relativo, píldora de entradas y gráfico",
@@ -551,6 +553,8 @@
     "gearSet": "Juego de marchas",
     "frontThirdPacker": "Packer del tercer elemento delantero",
     "rearThirdPacker": "Packer del tercer elemento trasero",
+    "frontThirdInerter": "Inerter del tercer elemento delantero",
+    "rearThirdInerter": "Inerter del tercer elemento trasero",
     "frontBrakeDucts": "Conductos de freno delanteros",
     "rearBrakeDucts": "Conductos de freno traseros",
     "radiatorOpening": "Apertura del radiador",
@@ -562,6 +566,8 @@
     "rearRebound": "Rebote trasero",
     "frontFastRebound": "Rebote rápido delantero",
     "rearFastRebound": "Rebote rápido trasero",
+    "frontDamperKnee": "Codo del amortiguador delantero",
+    "rearDamperKnee": "Codo del amortiguador trasero",
     "frontThirdSpring": "Tercer resorte delantero",
     "rearThirdSpring": "Tercer resorte trasero",
     "frontThirdBump": "Compresión del tercer elemento delantero",
@@ -601,6 +607,8 @@
     "diffMidCorner": "Dif. mitad curva",
     "diffPower": "Dif. tracción",
     "diffCoast": "Dif. retención",
+    "diffPowerRamp": "Rampa dif. tracción",
+    "diffCoastRamp": "Rampa dif. retención",
     "finalDrive": "Relación final",
     "rearSprocket": "Corona trasera",
     "turboBoost": "Presión turbo",
@@ -778,6 +786,10 @@
       "more": "La rueda tarda más en apoyarse tras los pianos",
       "less": "La rueda vuelve a caer rápido"
     },
+    "damperKnee": {
+      "more": "Más firme sobre baches y pianos, más soporte",
+      "less": "Se ablanda antes sobre los pianos, menos soporte"
+    },
     "ductFront": {
       "more": "Frenos delanteros más fríos, más resistencia",
       "less": "Frenos delanteros más calientes, menos resistencia"
@@ -801,6 +813,10 @@
     "heavePacker": {
       "more": "Más recorrido antes del packer",
       "less": "El packer sostiene el fondo antes"
+    },
+    "heaveInerter": {
+      "more": "Plataforma más calmada sobre baches y pianos, reacciona más lento",
+      "less": "Plataforma más rápida, el fondo se mueve más"
     },
     "cornerPacker": {
       "more": "Los topes llegan antes, más plano en curvas",
@@ -837,6 +853,14 @@
     "diffCoast": {
       "more": "Estable al frenar y soltar, gira menos",
       "less": "Gira más al entrar, trasera más suelta"
+    },
+    "diffRampPower": {
+      "more": "Menos bloqueo al acelerar, salidas más libres, la rueda interior puede patinar",
+      "less": "Más bloqueo al acelerar, más tracción, puede subvirar"
+    },
+    "diffRampCoast": {
+      "more": "Menos bloqueo al soltar, entrada más incisiva, trasera suelta",
+      "less": "Más bloqueo al soltar, entrada estable, cuesta girar"
     },
     "finalDrive": {
       "more": "Marchas cortas: más aceleración, menos punta",
@@ -1037,6 +1061,8 @@
     "raceUpdate": "LibreCorsa se actualizó. Recarga la página para unirte a la carrera.",
     "raceBanned": "No puedes unirte a las carreras en línea.",
     "versionMismatch": "Esta sala usa otra versión de LibreCorsa. Todos deben recargar la página.",
+    "physicsMismatch": "Esta sala usa un motor de física distinto al tuyo, así que no puedes unirte.",
+    "raceV4": "Las carreras abiertas usan la física propia del juego. Quita ?sim= de la dirección para unirte.",
     "roomServerUnreachable": "No se pudo conectar con el servidor de salas. Revisa tu conexión e inténtalo de nuevo, o usa una conexión manual en Avanzado.",
     "idle": "Crea una sala y envía el enlace, o únete con el código de un amigo.",
     "openingRoom": "Abriendo la sala {code}…",

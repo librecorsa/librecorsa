@@ -667,7 +667,9 @@ const ExpandedRelativeSheet: React.FC<{
   text: MfdText;
 }> = ({ t, tracker, trackLengthM, compound, code, trends, look, text }) => {
   const standings = t.race?.standings;
-  const rows = useMemo(() => computeRelatives(t, tracker, trackLengthM, compound, code), [t, tracker, trackLengthM, compound, code]);
+  // Each render, not memoised on `t`: V4's HUD store is one object updated in place, so a memo on it kept the first
+  // reading for the whole race (empty, or frozen gaps)
+  const rows = computeRelatives(t, tracker, trackLengthM, compound, code);
   const inPit = useMemo(() => new Set((standings ?? []).filter((s) => s.inPit).map((s) => s.driverCode)), [standings]);
   return <RelativeSheet rows={rows} racing={Boolean(t.race)} inPit={inPit} trends={trends} look={look} text={text} />;
 };

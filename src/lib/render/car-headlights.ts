@@ -1072,21 +1072,23 @@ function meshMatchesExtEmissive(
 ): boolean {
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
-    if (e.nodes.length > 0) {
+    if (!e || typeof e !== "object") continue;
+    if (Array.isArray(e.nodes) && e.nodes.length > 0) {
       for (let p: THREE.Object3D | null = mesh; p && p !== root; p = p.parent) {
-        if (!p.name) continue;
+        if (typeof p.name !== "string" || !p.name) continue;
         const pn = p.name.toLowerCase();
         for (let k = 0; k < e.nodes.length; k++) {
-          if (e.nodes[k].toLowerCase() === pn) return true;
+          if (typeof e.nodes[k] === "string" && e.nodes[k].toLowerCase() === pn) return true;
         }
       }
     }
-    if (e.materials.length > 0) {
+    if (Array.isArray(e.materials) && e.materials.length > 0) {
       for (let mIdx = 0; mIdx < mats.length; mIdx++) {
-        const mn = (mats[mIdx]?.name ?? "").toLowerCase();
+        const rawMatName = mats[mIdx]?.name;
+        const mn = typeof rawMatName === "string" ? rawMatName.toLowerCase() : "";
         if (!mn) continue;
         for (let k = 0; k < e.materials.length; k++) {
-          if (e.materials[k].toLowerCase() === mn) return true;
+          if (typeof e.materials[k] === "string" && e.materials[k].toLowerCase() === mn) return true;
         }
       }
     }
@@ -1349,8 +1351,8 @@ export class CarHeadlights {
     // If emissive roles are present and not already positioned by explicit extFx.lights, trigger a rescan
     // so front/rear lamps can align to the actual emissive meshes in the attached chassisGroup.
     if (
-      extFx.emissives &&
-      extFx.emissives.some((e) => e.role === "front" || e.role === "rear" || e.role === "brake")
+      Array.isArray(extFx.emissives) &&
+      extFx.emissives.some((e) => e?.role === "front" || e?.role === "rear" || e?.role === "brake")
     ) {
       this.scannedChildren = [];
       if (this.scannedRoot) this.scanMaterials();
@@ -1550,14 +1552,14 @@ export class CarHeadlights {
     let bodyMaxZ = -Infinity;
     let bodyMinZ = Infinity;
 
-    const extEmissives = this.extFx?.emissives;
+    const extEmissives = Array.isArray(this.extFx?.emissives) ? this.extFx.emissives : null;
     const extFrontEmissives =
       !this.extFxFrontFromLights && this.hasFront && extEmissives
-        ? extEmissives.filter((e) => e.role === "front")
+        ? extEmissives.filter((e) => e?.role === "front")
         : null;
     const extRearEmissives =
       !this.extFxRearFromLights && extEmissives
-        ? extEmissives.filter((e) => e.role === "brake" || e.role === "rear")
+        ? extEmissives.filter((e) => e?.role === "brake" || e?.role === "rear")
         : null;
     const derivedFrontLamps: LampPlacement[] = [];
     const derivedRearLamps: LampPlacement[] = [];
@@ -1565,7 +1567,9 @@ export class CarHeadlights {
     const lampBoxes: THREE.Box3[] = [];
     const covers: { mat: THREE.MeshStandardMaterial; box: THREE.Box3; name: string }[] = [];
 
-    const lensNames = this.profile.lensMaterials?.map((n) => n.toLowerCase()) ?? null;
+    const lensNames = Array.isArray(this.profile.lensMaterials)
+      ? this.profile.lensMaterials.filter((n): n is string => typeof n === "string").map((n) => n.toLowerCase())
+      : null;
     const isNamedLens = (m: THREE.MeshStandardMaterial, obj: THREE.Object3D): boolean => {
       if (!lensNames) return false;
       const kn5 = (m.userData.kn5 as unknown[] | undefined) ?? [];

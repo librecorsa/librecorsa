@@ -1,0 +1,510 @@
+/**
+ * V4FieldLink (node --import tsx src/lib/v4-field-link-test.ts): it puts each placed AI car into V4 (the AI track and
+ * the field's line once, the car, its driver), says which cars the field may put back when stuck (driven, not held),
+ * holds and frees them, and carries on where the sim lacks a call (told once, never sent again). On a fake V4 session
+ * and RISE Motordrome's track data (public/, hosted: `npm run fetch-dev-content`).
+ */
+import { readFileSync } from "node:fs";
+import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "./track-data";
+import type { V4FieldCar } from "./sim/v4-field-car";
+import type { V4DriveController } from "./v4-drive-controller";
+import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
+import { CarStatusEntry, FieldCommand, FieldCommandView, FieldFrame, IncidentEntry, SAB_FIELD_CMD_OFFSET, SimSharedBufferView } from "./sim/transport/abi";
+
+let failures = 0;
+let checks = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  checks++;
+  if (ok) console.log(`PASS  ${name}`);
+  else {
+    failures++;
+    console.log(`FAIL  ${name}${detail ? `: ${detail}` : ""}`);
+  }
+}
+
+const id = "rwanda_official";
+setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/track_data.json`, import.meta.url), "utf8")) as RawTrackJson);
+const track = getActiveTrackData(1200);
+
+/** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}) {
+  const calls: string[] = [];
+  /** `ai_plan_limits` asks, kept apart (the call orders below are the field's own) */
+  const limitAsks: number[] = [];
+  /** `tyre_radii_m` asks, kept apart too: every sim here has the call, unless `has` names "!tyre_radii_m" */
+  const radiusAsks: number[] = [];
+  /** `set_car_fuel` calls, kept apart to inspect slot, kg, and mode */
+  const fuelCalls: [number, number, number][] = [];
+  const warned: string[] = [];
+  // A real buffer: the field command is written into it, field frames are published from it
+  const view = SimSharedBufferView.create(false);
+  let commands = 0;
+  const controller = {
+    transport: {
+      view,
+      writeFieldCommand(write: (c: FieldCommandView) => void) {
+        commands++;
+        write(new FieldCommandView(view.view));
+        return true;
+      },
+    },
+    coordinator: null,
+    async fieldCall(name: string, args: readonly unknown[]) {
+      if (name === "tyre_radii_m") {
+        radiusAsks.push(args[0] as number);
+        return has.has("!tyre_radii_m") ? { applied: false, result: null } : { applied: true, result: results[name] ?? new Float64Array([0.34, 0.3525]) };
+      }
+      if (name === "ai_plan_limits") {
+        limitAsks.push(args[0] as number);
+        return has.has(name) ? { applied: true, result: results[name] ?? null } : { applied: false, result: null };
+      }
+      if (name === "set_car_fuel") {
+        fuelCalls.push([args[0] as number, args[1] as number, args[2] as number]);
+        return has.has(name) ? { applied: true, result: null } : { applied: false, result: null };
+      }
+      // The first number given (a grid place, a line id), else how many arguments
+      calls.push(`${name}(${typeof args[0] === "number" ? args[0] : args.length})`);
+      if (refuses.has(name)) throw new Error("RuntimeError: memory access out of bounds");
+      return has.has(name) ? { applied: true, result: results[name] ?? null } : { applied: false, result: null };
+    },
+    async registerCarConfigJson(code: number) {
+      calls.push(`register(${code})`);
+    },
+    async spawnCar(slot: number) {
+      calls.push(`spawn(${slot})`);
+    },
+  };
+  const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
+  const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
+  return { calls, warned, view, limitAsks, radiusAsks, fuelCalls, commands: () => commands, link: new V4FieldLink(() => session, track, quiet) };
+}
+/** What `place` reads of a field car */
+const car = (s: number) => {
+  const smp = track.getSampleAtDistance(s);
+  return { vehicleId: "amg-gt3", racingLineId: "gt3", worldQuaternion: { x: 0, y: 0, z: 0, w: 1 }, worldPosition: smp.position, vxMs: 0 } as unknown as V4FieldCar;
+};
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+const ALL = new Set(["load_ai_track_json", "load_ai_line", "load_pit_lane_json", "enable_ai_driver", "set_page_racecraft", "set_car_hold", "retire_car", "ai_plan_limits"]);
+
+async function main(): Promise<void> {
+  // 1. A sim with the field calls: AI track and line once, then each car and its driver, in order
+  {
+    const { calls, link } = rig(ALL);
+    link.place(3, car(100));
+    link.place(4, car(120));
+    await settle();
+    await settle();
+    check("1. the AI track, the line and the pit lane go once, before the first car", calls.slice(0, 3).join() === "load_ai_track_json(1),load_ai_line(1),load_pit_lane_json(1)", calls.join());
+    check("1. each car spawned, then its driver on the page's racecraft", calls.slice(3).join() === "spawn(3),enable_ai_driver(3),set_page_racecraft(3),spawn(4),enable_ai_driver(4),set_page_racecraft(4)", calls.join());
+    check("1. counted", link.stats.spawns === 2 && link.stats.drivers === 2 && link.stats.pageRacecraft === 2 && link.stats.lacking.length === 0, JSON.stringify(link.stats));
+    check("1. a driven car with no hold may be put back when stuck", link.recoverable(3) && link.recoverable(4));
+    check("1. a grid place with no car may not", !link.recoverable(5));
+
+    // 2. Held, it may not; freed, it may again
+    check("2. a hold is sent", await link.hold(3, 2), calls.join());
+    check("2. a held car may not be put back", !link.recoverable(3) && link.recoverable(4));
+    await link.hold(3, 0, 120);
+    check("2. freed (FREE after 120 steps), it may again", link.recoverable(3) && calls.at(-1) === "set_car_hold(3)", calls.join());
+    check("2. no hold on a grid place with no car", !(await link.hold(9, 1)));
+
+    // 3. Placed again: not driven until its driver is on again
+    link.place(4, car(400));
+    check("3. placed again, not put back before its new driver is on", !link.recoverable(4));
+    await settle();
+    await settle();
+    check("3. driven again once spawned anew, on the page's racecraft again (a spawn turns it off)", link.recoverable(4) && calls.slice(-2).join() === "enable_ai_driver(4),set_page_racecraft(4)", calls.join());
+
+    // 4. Leaving the race takes the cars out
+    link.dispose();
+    await settle();
+    check("4. each spawned car retired", calls.filter((c) => c.startsWith("retire_car")).length === 2, calls.join());
+  }
+
+  // 4b. The field's cars are drawn at the frame's time: their poses' lead is worked out in the field's frame, for the
+  // poses they read then (`polledLeadS`), not car 0's drawn lead (that of the last draw's pose to the last draw's time,
+  // which drew every field car a frame behind: each frame moved on by the frame before's length, back and forth)
+  {
+    let polled = 0.0042;
+    let asked = 0;
+    const { link } = rig(ALL, new Set(), {}, { drawnLeadS: 0.0123, polledLeadS: () => (asked++, polled) });
+    link.frame();
+    check("4b. the lead is the polled poses' at the field's frame", link.leadS === 0.0042 && asked === 1, `${link.leadS} (${asked} asked)`);
+    polled = 0.0171;
+    check("4b. read once a frame: the cars' reads in the frame all get the frame's", link.leadS === 0.0042 && link.leadS === 0.0042 && asked === 1, `${link.leadS}`);
+    link.frame();
+    check("4b. the next frame's is the next frame's", link.leadS === 0.0171 && asked === 2, `${link.leadS}`);
+    link.dispose();
+  }
+
+  // 5. A sim without the field's AI line (build 8): cars spawned, no driver, none put back; the missing call told once
+  {
+    const { calls, link } = rig(new Set(["load_ai_track_json"]));
+    for (let slot = 1; slot <= 3; slot++) link.place(slot, car(slot * 30));
+    for (let k = 0; k < 6; k++) await settle();
+    check("5. every car spawned", link.stats.spawns === 3, JSON.stringify(link.stats));
+    check("5. no driver asked for", !calls.some((c) => c.startsWith("enable_ai_driver")), calls.join());
+    check("5. load_ai_line asked once, listed once", calls.filter((c) => c.startsWith("load_ai_line")).length === 1 && link.stats.lacking.join() === "load_ai_line", calls.join());
+    check("5. no undriven car may be put back", !link.recoverable(1) && !link.recoverable(2) && !link.recoverable(3));
+    check("5. a hold the sim lacks: false, and the car stays undriven", !(await link.hold(1, 2)) && link.stats.lacking.includes("set_car_hold"));
+  }
+
+  // 5a. What each car's V4 driver plans on (`ai_plan_limits`), read once its driver is on after each spawn; a sim
+  // without the call: none, asked once and listed
+  {
+    const lim = new Float32Array([1, 2, 20, 1.5, 1.4, 0.5, 80, 2.2, 2.1, 0.2]);
+    const { link, limitAsks } = rig(ALL, new Set(), { ai_plan_limits: lim });
+    link.place(3, car(100));
+    await settle();
+    await settle();
+    check("5a. a car's plan limits read once its driver is on", limitAsks.join() === "3" && link.planLimits[3] === lim && link.planLimits[4] === null, `${limitAsks.join()} ${link.planLimits[3]}`);
+    link.place(3, car(300));
+    await settle();
+    await settle();
+    check("5a. spawned anew: read again", limitAsks.join() === "3,3" && link.planLimits[3] === lim, limitAsks.join());
+    const short = rig(ALL, new Set(), { ai_plan_limits: new Float32Array([1, 3, 20, 1, 1]) });
+    short.link.place(2, car(100));
+    await settle();
+    await settle();
+    check("5a. limits shorter than their rows: none taken", short.limitAsks.join() === "2" && short.link.planLimits[2] === null);
+    const old = rig(new Set([...ALL].filter((n) => n !== "ai_plan_limits")));
+    old.link.place(2, car(100));
+    old.link.place(5, car(140));
+    await settle();
+    await settle();
+    check("5a. a sim without ai_plan_limits: none, asked once and listed", old.limitAsks.join() === "2" && old.link.planLimits[2] === null && old.link.stats.lacking.includes("ai_plan_limits"), `${old.limitAsks.join()} ${old.link.stats.lacking.join()}`);
+  }
+
+  // 5c. Each car's tyre size as V4 runs it (`tyre_radii_m`), read after each spawn for the drawn wheels; a sim without
+  // the call, or an empty grid place's empty answer: none
+  {
+    const r0 = new Float64Array([0.2888, 0.2888]);
+    const { link, radiusAsks } = rig(ALL, new Set(), { tyre_radii_m: r0 });
+    link.place(3, car(100));
+    await settle();
+    await settle();
+    check("5c. a car's tyre radii read after its spawn", radiusAsks.join() === "3" && link.tyreR0[3] === r0 && link.tyreR0[4] === null, `${radiusAsks.join()} ${link.tyreR0[3]}`);
+    link.place(3, car(300));
+    await settle();
+    await settle();
+    check("5c. spawned anew: read again", radiusAsks.join() === "3,3" && link.tyreR0[3] === r0, radiusAsks.join());
+    const empty = rig(ALL, new Set(), { tyre_radii_m: new Float64Array(0) });
+    empty.link.place(2, car(100));
+    await settle();
+    await settle();
+    check("5c. an empty answer: none taken", empty.radiusAsks.join() === "2" && empty.link.tyreR0[2] === null);
+    const old = rig(new Set([...ALL, "!tyre_radii_m"]));
+    old.link.place(2, car(100));
+    old.link.place(5, car(140));
+    await settle();
+    await settle();
+    check("5c. a sim without tyre_radii_m: none, asked once and listed", old.radiusAsks.join() === "2" && old.link.tyreR0[2] === null && old.link.tyreR0[5] === null && old.link.stats.lacking.includes("tyre_radii_m"), `${old.radiusAsks.join()} ${old.link.stats.lacking.join()}`);
+  }
+
+  // 5b. A sim without set_page_racecraft (before 693ec1962): each car still driven, the call told once and not sent again
+  {
+    const { calls, link } = rig(new Set([...ALL].filter((n) => n !== "set_page_racecraft")));
+    link.place(1, car(40));
+    link.place(2, car(70));
+    for (let k = 0; k < 6; k++) await settle();
+    check("5b. driven all the same", link.stats.drivers === 2 && link.recoverable(1) && link.recoverable(2), JSON.stringify(link.stats));
+    check("5b. set_page_racecraft asked once, listed once", calls.filter((c) => c.startsWith("set_page_racecraft")).length === 1 && link.stats.lacking.join() === "set_page_racecraft" && link.stats.pageRacecraft === 0, calls.join());
+  }
+
+  // 7. The race's holds: wanted before the car is in V4, sent right after its driver; for a car in V4, sent at once
+  {
+    const { calls, link } = rig(ALL);
+    link.place(2, car(60));
+    link.setHold(2, 1);
+    for (let k = 0; k < 4; k++) await settle();
+    check("7. a hold asked before the spawn goes after the car and its driver", calls.slice(-4).join() === "spawn(2),enable_ai_driver(2),set_page_racecraft(2),set_car_hold(2)", calls.join());
+    check("7. held: not put back when stuck", !link.recoverable(2));
+    link.setHold(2, 0, 90);
+    await settle();
+    check("7. lights out: the FREE goes at once, and the car may be put back again", calls.at(-1) === "set_car_hold(2)" && link.recoverable(2), calls.join());
+    link.setHold(0, 1);
+    link.setHold(20, 1);
+    await settle();
+    check("7. no hold for the player's grid place or past the grid", calls.filter((c) => c === "set_car_hold(0)" || c === "set_car_hold(20)").length === 0);
+  }
+
+  // 8. A world call that throws names itself in the log (the call and its numbers), and nothing goes unhandled
+  {
+    const { warned, link } = rig(ALL, new Set(["set_car_hold"]));
+    link.place(3, car(80));
+    for (let k = 0; k < 3; k++) await settle();
+    link.setHold(3, 2, 0);
+    for (let k = 0; k < 3; k++) await settle();
+    check("8. the refused call is named with its arguments and message", warned.some((w) => w.includes("set_car_hold(3, 2, 0) failed: RuntimeError: memory access out of bounds")), warned.join(" | "));
+    check("8. then the hold's own warning", warned.some((w) => w.includes("car 3's hold was refused")), warned.join(" | "));
+    check("8. a refused call is not taken for a missing one", !link.stats.lacking.includes("set_car_hold"));
+  }
+
+  // 9. Each frame: the field's targets go to V4's drivers (no cap and no bias as NaN, the bias held to ±6 m, the
+  // player's place never), and V4's field frame comes back: each place's flags, damage and laps, and each contact once
+  {
+    const { view, link, commands } = rig(ALL);
+    link.place(3, car(100));
+    for (let k = 0; k < 3; k++) await settle();
+    link.capMs[3] = 12.5;
+    link.biasM[3] = 9;
+    link.capMs[4] = Infinity;
+    link.biasM[4] = -1.25;
+    link.capMs[0] = 3;
+    link.frame();
+    const at = (f: typeof FieldCommand.f.cap_ms, i: number) => view.view.getFloat32(SAB_FIELD_CMD_OFFSET + f.offset + i * 4, true);
+    check("9. a command written once a frame", commands() === 1 && link.stats.commands === 1);
+    check("9. car 3: its cap, its bias held to +6 m", at(FieldCommand.f.cap_ms, 3) === 12.5 && at(FieldCommand.f.line_bias_m, 3) === 6, `${at(FieldCommand.f.cap_ms, 3)} ${at(FieldCommand.f.line_bias_m, 3)}`);
+    check("9. car 4: no cap (Infinity) is NaN, its bias as set", Number.isNaN(at(FieldCommand.f.cap_ms, 4)) && at(FieldCommand.f.line_bias_m, 4) === -1.25);
+    check("9. the player's place and empty places: NaN", Number.isNaN(at(FieldCommand.f.cap_ms, 0)) && Number.isNaN(at(FieldCommand.f.cap_ms, 7)) && Number.isNaN(at(FieldCommand.f.line_bias_m, 7)));
+
+    /** Publishes a field frame: car 3's flags, damage and laps, and contacts [from, total) in the ring */
+    const publish = (flags: number, total: number, from = Math.max(0, total - 32)) => {
+      const slot = view.backSlot("field");
+      const base = view.fieldOffset(slot);
+      const dv = view.view;
+      new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+      dv.setUint32(base + FieldFrame.f.incident_total.offset, total, true);
+      const c3 = base + FieldFrame.f.cars.offset + 3 * CarStatusEntry.size;
+      dv.setUint32(c3 + CarStatusEntry.f.flags.offset, flags, true);
+      dv.setFloat32(c3 + CarStatusEntry.f.damage_overall.offset, 0.25, true);
+      dv.setUint16(c3 + CarStatusEntry.f.laps.offset, 4, true);
+      dv.setFloat32(c3 + CarStatusEntry.f.last_lap_s.offset, 136.5, true);
+      dv.setFloat32(c3 + CarStatusEntry.f.best_lap_s.offset, 135.25, true);
+      dv.setFloat32(c3 + CarStatusEntry.f.current_lap_s.offset, 12.75, true);
+      for (let k = from; k < total; k++) {
+        const e = base + FieldFrame.f.incidents.offset + (k % 32) * IncidentEntry.size;
+        dv.setUint8(e + IncidentEntry.f.car_a.offset, 3);
+        dv.setUint8(e + IncidentEntry.f.car_b.offset, k % 2 ? 255 : 5);
+        dv.setFloat32(e + IncidentEntry.f.impact_ms.offset, k, true);
+      }
+      view.publish("field", slot);
+    };
+    const seen: number[][] = [];
+    link.onIncident = (a, b, kind, sev, impact) => void seen.push([a, b, kind, sev, impact]);
+    publish(1 | (1 << 8), 3);
+    link.frame();
+    check("9. car 3's status read: flags, damage, laps", link.carFlags[3] === (1 | (1 << 8)) && link.carDamage[3] === 0.25 && link.carLaps[3] === 4 && link.carFlags[2] === 0);
+    check(
+      "9b. car 3's lap times read: last, best, so far (V4's lap clock)",
+      link.carLastLapS[3] === 136.5 && link.carBestLapS[3] === 135.25 && link.carCurrentLapS[3] === 12.75 && link.carBestLapS[2] === 0
+    );
+    check("9. the race's first 3 contacts, oldest first", seen.map((x) => x[4]).join() === "0,1,2" && seen[1][1] === 255 && seen[0][1] === 5, JSON.stringify(seen));
+    link.frame();
+    check("9. the same frame again: nothing handed on twice", seen.length === 3 && link.stats.fieldFrames === 1);
+    publish(0, 40);
+    link.frame();
+    check("9. 37 more, past the ring's 32: the 32 it holds, 5 counted as missed", seen.length === 35 && seen[3][4] === 8 && seen.at(-1)![4] === 39 && link.stats.incidentsMissed === 5, `${seen.length} ${seen[3]?.[4]} ${link.stats.incidentsMissed}`);
+    publish(0, 2);
+    link.frame();
+    check("9. fewer than read (a restore): read again from the ring's start", seen.length === 37 && seen.at(-1)![4] === 1, `${seen.length}`);
+    // Out of the race: taken out of V4 once
+    link.retire(3);
+    link.retire(3);
+    await settle();
+    check("9. retire_car sent once", link.stats.retired === 1);
+  }
+
+  // 6. What goes to V4: the AI track's samples and the line, evenly along the lap
+  {
+    const j = JSON.parse(aiTrackJson(track)) as { metadata: { lengthMeters: number }; samples: { p: number[]; w: number }[] };
+    check("6. the AI track: the lap's length, a sample every ~5 m", Math.abs(j.metadata.lengthMeters - track.totalLengthM) < 1e-9 && Math.abs(track.totalLengthM / j.samples.length - 5) < 0.1, `${j.samples.length}`);
+    check("6. every sample finite, a road width", j.samples.every((s) => s.p.every(Number.isFinite) && s.w > 3));
+    const line = fieldLine(track, "gt3");
+    let ok = line.length === j.samples.length * 2;
+    for (let i = 1; ok && i < line.length / 2; i++) ok = line[i * 2] > line[i * 2 - 2] && Number.isFinite(line[i * 2 + 1]);
+    check("6. the line: [s, n] pairs, s rising, n finite", ok);
+  }
+
+  // 10. Flashback (M3): the slots asked once, saves held once V4 has them (a newer save supersedes), a restore drops
+  // waiting places, sends none until the next frame, and follows each car again from the poses after it
+  {
+    const SNAP = new Set([...ALL, "snapshot_capacity", "snapshot_save", "snapshot_restore"]);
+    const { calls, link, view } = rig(SNAP, new Set(), { snapshot_capacity: 140 });
+    link.place(2, car(60));
+    for (let k = 0; k < 4; k++) await settle();
+    link.frame();
+    link.frame();
+    await settle();
+    check("10. snapshot_capacity asked once: 140 slots", link.snapshotSlots === 140 && calls.filter((c) => c.startsWith("snapshot_capacity")).length === 1, calls.join());
+    link.snapshotSave(7);
+    check("10. not held before V4 answers", !link.snapshotHeld(7));
+    await settle();
+    check("10. held once it has", link.snapshotHeld(7) && calls.at(-1) === "snapshot_save(7)");
+    link.snapshotSave(200);
+    check("10. no save past the slots", calls.at(-1) === "snapshot_save(7)");
+    check("10. no restore of a slot it doesn't hold", !link.snapshotRestore(9));
+    const spawnsBefore = link.stats.spawns;
+    check("10. a restore is sent", link.snapshotRestore(7));
+    link.place(2, car(500));
+    for (let k = 0; k < 4; k++) await settle();
+    check("10. a place during the rewind is not sent", link.stats.spawns === spawnsBefore && !calls.slice(calls.indexOf("snapshot_restore(7)")).some((c) => c.startsWith("spawn")), calls.join());
+    check("10. after the restore each car it drives is on the page's racecraft again", calls.slice(-2).join() === "snapshot_restore(7),set_page_racecraft(2)", calls.join());
+    link.frame();
+    link.place(2, car(700));
+    for (let k = 0; k < 4; k++) await settle();
+    check("10. after the next frame, places go again", link.stats.spawns === spawnsBefore + 1, calls.join());
+    void view;
+  }
+
+  // 10c. After a restore no field frame of before it is read (a car out of the race after the moment, back in it as V4
+  // has it now, is not taken out again): no place's status until V4's first frame with a later pose publish
+  {
+    const SNAP = new Set([...ALL, "snapshot_capacity", "snapshot_save", "snapshot_restore"]);
+    const { calls, link, view } = rig(SNAP, new Set(), { snapshot_capacity: 140 });
+    link.place(3, car(60));
+    for (let k = 0; k < 4; k++) await settle();
+    link.frame();
+    await settle();
+    /** A pose publish (its sequence), and a field frame of car 3's flags and pit state going with pose publish `poseSeq` */
+    const pose = () => view.publish("pose", view.backSlot("pose"));
+    const field = (flags: number, pit: number, poseSeq: number) => {
+      const slot = view.backSlot("field");
+      const base = view.fieldOffset(slot);
+      new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+      view.view.setUint32(base + FieldFrame.f.pose_seq.offset, poseSeq, true);
+      const c3 = base + FieldFrame.f.cars.offset + 3 * CarStatusEntry.size;
+      view.view.setUint32(c3 + CarStatusEntry.f.flags.offset, flags, true);
+      view.view.setUint8(c3 + CarStatusEntry.f.pit_state.offset, pit);
+      view.publish("field", slot);
+    };
+    link.snapshotSave(4);
+    await settle();
+    const OUT = 1 | 8 | 16 | 32; // AI_DRIVEN, PAGE_RACECRAFT, RETIRED, TERMINAL_DAMAGE
+    field(OUT, 2, pose());
+    link.frame();
+    check("10c. before the restore: car 3 out of the race, in the lane", link.carFlags[3] === OUT && link.carPitState[3] === 2);
+    check("10c. a restore is sent", link.snapshotRestore(4));
+    check("10c. at the restore: no status for any place", link.carFlags[3] === 0 && link.carPitState[3] === 0);
+    field(OUT, 2, view.load("pose_seq"));
+    link.frame();
+    check("10c. a frame while the restore is under way: not read", link.carFlags[3] === 0 && link.carPitState[3] === 0);
+    await settle();
+    check("10c. (the restore went)", calls.includes("snapshot_restore(4)"), calls.join());
+    field(OUT, 2, view.load("pose_seq"));
+    link.frame();
+    check("10c. a frame with the pose publish of the restore's time: not read", link.carFlags[3] === 0);
+    field(1 | 8, 0, pose());
+    link.frame();
+    check("10c. V4's first frame after the restore: read (car 3 back in the race, on the page's racecraft)", link.carFlags[3] === (1 | 8) && link.carPitState[3] === 0, String(link.carFlags[3]));
+    field(OUT, 3, view.load("pose_seq") + 0);
+    link.frame();
+    check("10c. …and the frames after it as ever", link.carFlags[3] === OUT && link.carPitState[3] === 3, String(link.carFlags[3]));
+  }
+
+  // 10b. A race's ring set before its first save: V4's earlier snapshots dropped, the count kept, the sim's own count no
+  // longer read; a sim without the calls keeps its own
+  {
+    const SNAP = new Set([...ALL, "snapshot_capacity", "snapshot_save", "snapshot_restore", "snapshot_clear", "snapshot_set_capacity"]);
+    const { calls, link } = rig(SNAP, new Set(), { snapshot_capacity: 140 });
+    link.place(2, car(60));
+    for (let k = 0; k < 4; k++) await settle();
+    link.frame();
+    await settle();
+    link.snapshotSave(3);
+    await settle();
+    check("10b. a save of the race before", link.snapshotHeld(3));
+    link.prepareSnapshots(88);
+    check("10b. the new race's ring: what V4 held dropped at once, 88 slots", !link.snapshotHeld(3) && link.snapshotSlots === 88);
+    await settle();
+    const i = calls.findIndex((c) => c.startsWith("snapshot_clear"));
+    check("10b. snapshot_clear then snapshot_set_capacity(88), in that order", i >= 0 && calls[i + 1] === "snapshot_set_capacity(88)", calls.join());
+    link.frame();
+    await settle();
+    check("10b. the sim's own count is not read over it", link.snapshotSlots === 88 && calls.filter((c) => c.startsWith("snapshot_capacity")).length === 1, calls.join());
+    link.snapshotSave(100);
+    check("10b. no save past the race's ring", !calls.includes("snapshot_save(100)"));
+    const old = rig(new Set([...ALL, "snapshot_capacity", "snapshot_save", "snapshot_restore"]), new Set(), { snapshot_capacity: 140 });
+    old.link.place(2, car(60));
+    for (let k = 0; k < 4; k++) await settle();
+    old.link.prepareSnapshots(88);
+    for (let k = 0; k < 3; k++) await settle();
+    old.link.frame();
+    for (let k = 0; k < 3; k++) await settle();
+    check("10b. a sim without the calls: its own count, as asked", old.link.snapshotSlots === 140, String(old.link.snapshotSlots));
+  }
+
+  // 11. Zero-fuel respawn sentinel: respawn before any live FieldFrame keeps wantFuelKg; respawn after a live FieldFrame
+  // reporting 0 kg preserves 0 kg; respawn after 12.5 kg preserves 12.5 kg; non-live frames do not clobber fuel status
+  {
+    const FUEL_ALL = new Set([...ALL, "set_car_fuel"]);
+    const { link, view, fuelCalls } = rig(FUEL_ALL);
+    const publishFuel = (carsLive: number, slot: number, fuelKg: number) => {
+      const fSlot = view.backSlot("field");
+      const base = view.fieldOffset(fSlot);
+      new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+      view.view.setUint32(base + FieldFrame.f.cars_live.offset, carsLive, true);
+      const entry = base + FieldFrame.f.cars.offset + slot * CarStatusEntry.size;
+      view.view.setFloat32(entry + CarStatusEntry.f.fuel_kg.offset, fuelKg, true);
+      view.publish("field", fSlot);
+    };
+
+    link.place(3, car(100));
+    link.setCarFuel(3, 50);
+    for (let k = 0; k < 4; k++) await settle();
+    check("11. initial spawn sends configured race fuel", fuelCalls.length === 1 && fuelCalls[0][0] === 3 && fuelCalls[0][1] === 50 && fuelCalls[0][2] === 1, JSON.stringify(fuelCalls));
+
+    // 11a. Respawn BEFORE any FieldFrame arrives keeps wantFuelKg (50), does not overwrite with 0
+    link.place(3, car(200));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11a. respawn before any FieldFrame keeps wantFuelKg (50)", fuelCalls.length === 2 && fuelCalls[1][1] === 50, JSON.stringify(fuelCalls));
+
+    // 11b. A FieldFrame where slot 3 is NOT live (cars_live bit clear) does not mark fuel as reported
+    publishFuel(0, 3, 0);
+    link.frame();
+    link.place(3, car(250));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11b. respawn after non-live FieldFrame still keeps wantFuelKg (50)", fuelCalls.length === 3 && fuelCalls[2][1] === 50, JSON.stringify(fuelCalls));
+
+    // 11c. Respawn AFTER a live FieldFrame reports 0.0 kg preserves 0 kg
+    publishFuel(1 << 3, 3, 0);
+    link.frame();
+    link.place(3, car(300));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11c. respawn after live FieldFrame reporting 0 kg sends set_car_fuel(3, 0, 1)", fuelCalls.length === 4 && fuelCalls[3][0] === 3 && fuelCalls[3][1] === 0 && fuelCalls[3][2] === 1, JSON.stringify(fuelCalls));
+
+    // 11d. Respawn AFTER a live FieldFrame reports 12.5 kg preserves 12.5 kg
+    publishFuel(1 << 3, 3, 12.5);
+    link.frame();
+    link.place(3, car(350));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11d. respawn after live FieldFrame reporting 12.5 kg sends set_car_fuel(3, 12.5, 1)", fuelCalls.length === 5 && fuelCalls[4][0] === 3 && fuelCalls[4][1] === 12.5 && fuelCalls[4][2] === 1, JSON.stringify(fuelCalls));
+
+    // 11e. A subsequent non-live FieldFrame does not clobber the last live 12.5 kg reading
+    publishFuel(0, 3, 0);
+    link.frame();
+    link.place(3, car(400));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11e. non-live FieldFrame does not overwrite reported 12.5 kg", fuelCalls.length === 6 && fuelCalls[5][1] === 12.5, JSON.stringify(fuelCalls));
+
+    // 11f. setCarFuel clears hasFieldStatus so a fresh fuel load is not overwritten before the next live frame
+    link.setCarFuel(3, 40);
+    for (let k = 0; k < 2; k++) await settle();
+    link.place(3, car(450));
+    for (let k = 0; k < 4; k++) await settle();
+    check("11f. respawn after new setCarFuel(40) keeps 40 until next live FieldFrame", fuelCalls.length === 8 && fuelCalls[6][1] === 40 && fuelCalls[7][1] === 40, JSON.stringify(fuelCalls));
+    link.dispose();
+  }
+
+  // 12. startRaceClock calls start_race_clock with no args and degrades gracefully on older sims
+  {
+    const { link, calls } = rig(new Set([...ALL, "start_race_clock"]));
+    link.startRaceClock();
+    await settle();
+    check("12. startRaceClock sends start_race_clock(0)", calls.includes("start_race_clock(0)") && link.stats.lacking.length === 0, JSON.stringify(calls));
+    link.dispose();
+
+    const old = rig(ALL);
+    old.link.startRaceClock();
+    await settle();
+    old.link.startRaceClock();
+    await settle();
+    check("12b. sim without start_race_clock records it lacking once", old.link.stats.lacking.filter((n) => n === "start_race_clock").length === 1, JSON.stringify(old.link.stats.lacking));
+    old.link.dispose();
+  }
+
+  console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);
+  process.exit(failures ? 1 : 0);
+}
+
+void main();

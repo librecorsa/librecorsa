@@ -391,9 +391,10 @@ export const DEFAULT_WHEEL_SETTINGS: WheelSettings = {
   brake: null,
   clutch: null,
   handbrake: null,
-  // Pedal^2.4, the brake curve of Assetto Corsa's stock wheel profile: 45 % of the braking at 72 % of the travel, so the
-  // lock-up point sits deep in the pedal (load-cell pedals, which measure force, may want 1.0)
-  brakeGamma: 2.4,
+  // Pedal^1.5, matching the settings hint (1.0 for load cell · 1.3 to 1.6 for potentiometers) and giving a wide,
+  // progressive threshold-braking travel window instead of compressing threshold modulation into the top ~4% of pedal
+  // travel (load-cell pedals, which measure force, may still prefer 1.0)
+  brakeGamma: 1.5,
   ffbEnabled: false,
   ffbGain: 1,
   ffbMinForce: 0,
