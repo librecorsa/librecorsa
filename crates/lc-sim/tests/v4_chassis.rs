@@ -218,23 +218,25 @@ fn a_steady_turn_pulls_through_the_real_centre_of_mass() {
 
 /// A bump rubber isn't bonded to the damper: however fast the wheel leaves it, it can lose its push but never pull.
 /// With every damper and inerter off, a corner in the rubber then carries at least what it carries at the rubber's
-/// edge. The cars are packed to a centimetre of travel, for the LC26's plank to leave its rubbers something to do.
+/// edge. The cars are packed to a centimetre of travel, for the LC26's plank to leave its rubbers something to do. They
+/// stand on their own dampers first: without, a car is still bouncing when it is lifted, and lands on one wheel.
 #[test]
 fn a_bump_rubber_never_pulls_the_wheel_up() {
     let flat = FlatGroundQuery::new(0.0);
     let env = VehicleEnv::ground(&flat);
     for (name, cfg) in CARS {
         let mut config = cfg();
-        for d in [&mut config.suspensions.dampers_controller.front, &mut config.suspensions.dampers_controller.rear] {
-            for m in [&mut d.base, &mut d.heave, &mut d.roll, &mut d.pitch] {
-                (m.slow_bump, m.fast_bump, m.slow_rebound, m.fast_rebound) = (0.0, 0.0, 0.0, 0.0);
-            }
-        }
         for axle in [&mut config.suspensions.front, &mut config.suspensions.rear] {
             (axle.bump_stop.range, axle.bump_stop.packer_gap) = (0.01, None);
         }
         let mut c = car(config, 0.0, &flat);
         c.ban_v4_inerters();
+        for a in &mut c.axles {
+            let d = &mut a.dampers;
+            for m in [&mut d.base, &mut d.heave, &mut d.roll, &mut d.pitch] {
+                (m.slow_bump, m.fast_bump, m.slow_rebound, m.fast_rebound) = (0.0, 0.0, 0.0, 0.0);
+            }
+        }
         lift(&mut c, 0.6);
         // Each corner's force at the rubber's edge on the way in, and the least it has inside on the way out
         let (mut edge, mut least) = ([0.0f64; 4], [f64::INFINITY; 4]);
