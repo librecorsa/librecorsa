@@ -666,6 +666,7 @@ impl Session {
                 let data: Vec<f64> = self.world.tyre_radii_m(arg_usize(args, 0, name)?).map(Vec::from).unwrap_or_default();
                 json!({ "__typed": "f64", "data": data })
             }
+            "battery_shares" => json!({ "__typed": "f32", "data": self.world.battery_shares().to_vec() }),
             _ => return Ok(json!({ "applied": false, "result": Value::Null })),
         };
         Ok(json!({ "applied": true, "result": result }))

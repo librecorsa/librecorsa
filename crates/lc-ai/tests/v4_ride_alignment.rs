@@ -30,7 +30,7 @@ type Ends = [f64; 2];
 
 /// Car, then at the ride height, front and rear: camber and toe (°; + top out, + in), and the roll centre over the road
 /// (mm; half the track times how far the contact patch moves out per unit of bump).
-const AT_RIDE: [(&str, Ends, Ends, Ends); 23] = [
+const AT_RIDE: [(&str, Ends, Ends, Ends); 28] = [
     ("aston-vantage-gte", [-2.77, -1.44], [0.09, 0.04], [67.0, 106.0]),
     ("audi-r8-hit", [-3.07, -2.38], [-0.03, 0.08], [126.0, 72.0]),
     ("bmw-m1-procar", [-1.61, 0.25], [-0.07, 0.10], [48.0, 142.0]),
@@ -39,12 +39,17 @@ const AT_RIDE: [(&str, Ends, Ends, Ends); 23] = [
     ("chaparral-2d", [-1.40, -1.11], [-0.11, 0.10], [51.0, 62.0]),
     ("chaparral-2d-67", [-1.38, -1.27], [-0.10, 0.22], [52.0, 40.0]),
     ("copa-montana", [-2.99, -2.63], [-0.20, -0.01], [18.0, 90.0]),
+    ("euronascar", [-2.19, 0.0], [-0.09, 0.0], [120.0, 260.0]),
     ("f1-2007", [-3.13, -1.87], [-0.36, 0.25], [29.0, 75.0]),
     ("ferrari-488-gte", [-3.57, -3.08], [-0.08, 0.09], [55.0, 38.0]),
+    ("fr35-2014", [-3.59, -2.52], [-0.20, 0.05], [-4.3, 38.4]),
+    ("legends-car", [-2.22, 0.0], [-0.73, 0.0], [-41.5, 222.5]),
     // The rear's toe is Suzuki's setting, not the data's −0.05
     ("liana", [-0.42, 0.39], [-0.04, 0.125], [72.0, 61.0]),
     ("ligier-jsp4", [-3.06, -2.09], [-0.15, 0.17], [20.0, 77.0]),
+    ("mclaren-mp4-13", [-3.29, -1.10], [-0.10, 0.07], [7.8, -40.8]),
     ("mtr-496r", [-2.14, -2.07], [-0.01, 0.26], [48.0, 106.0]),
+    ("mx5-cup", [-3.07, -4.01], [-0.20, -0.05], [59.1, 90.7]),
     ("mx5-gt4", [-2.50, -2.05], [-0.01, 0.05], [122.0, 184.0]),
     ("nissan-gtr-gt1", [-2.35, -2.75], [-0.08, -0.21], [-24.0, -46.0]),
     ("nissan-r32-jtcc", [-2.87, -1.79], [-0.21, -0.08], [105.0, 200.0]),
@@ -61,9 +66,10 @@ const AT_RIDE: [(&str, Ends, Ends, Ends); 23] = [
 /// An axle V4 holds more than [`NEAR_DEG`] or [`NEAR_MM`] from its data's own upright, by how much (camber and toe, °;
 /// roll centre, mm) and why. The first two causes' figures are that upright's own, solved with the toe or the camber left
 /// out and added after, as V4 does.
-const APART: [(&str, usize, [f64; 3], &str); 13] = [
+const APART: [(&str, usize, [f64; 3], &str); 14] = [
     ("copa-montana", 0, [-0.055, 0.0, 0.0], ROD),
     ("f1-2007", 1, [0.053, 0.0, 0.0], ROD),
+    ("legends-car", 0, [-0.050, 0.0, 0.0], ROD),
     ("ligier-jsp4", 1, [-0.081, 0.0, 0.0], ROD),
     ("mtr-496r", 1, [-0.076, 0.0, 0.0], ROD),
     ("oreca-07", 1, [0.102, 0.0, 0.0], ROD),
@@ -85,7 +91,14 @@ const NO_BUMP_STEER: &str = "the config moves the data's tie rod to where bump d
 const AS_THEY_ARE: [&str; 9] = ["amg-gt3", "bmw-m4-gt3", "lc-gt3", "lc-lmdh", "lc25", "lc26", "f12026-car", "ka100", "unlisted"];
 
 /// The cars whose registration carries their toe (their profiles' `staticToeDeg`).
-const REGISTERED_TOE: [(&str, [f64; 2]); 3] = [("audi-r8-hit", [-0.04, 0.06]), ("oreca-07", [0.0, 0.2]), ("vanwall-680", [-0.08, 0.0])];
+const REGISTERED_TOE: [(&str, [f64; 2]); 6] = [
+    ("audi-r8-hit", [-0.04, 0.06]),
+    ("oreca-07", [0.0, 0.2]),
+    ("vanwall-680", [-0.08, 0.0]),
+    ("mclaren-mp4-13", [-0.07, 0.1]),
+    ("fr35-2014", [-0.21, 0.05]),
+    ("legends-car", [-0.4, 0.0]),
+];
 
 fn fleet_config(id: &str) -> Option<String> {
     let dir = std::env::var_os("LC_SIM_ORACLE_DIR").map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/lc-sim-oracle")), Into::into);

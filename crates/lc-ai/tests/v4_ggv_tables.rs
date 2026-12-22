@@ -323,13 +323,15 @@ fn every_fleet_cars_v4_table_was_measured_on_the_car_it_is_now() {
     assert!(stale.is_empty(), "V4 g-g-v tables measured on another car: {stale:?}; re-measure (see this file's doc)");
 }
 
-/// Measures the whole fleet and prints `ggv_tables_v4.rs`'s numbers; fails where a car's table is not what it measures.
+/// Measures the fleet, or the cars named in `LC_GGV_CAR` (`a,b`), and prints `ggv_tables_v4.rs`'s numbers; fails where a
+/// car's table is not what it measures.
 #[test]
 #[ignore = "measures every fleet car: minutes in a debug build"]
 fn print() {
     let Some(cars) = fleet() else { return };
+    let only = std::env::var("LC_GGV_CAR").ok();
     let mut stale = Vec::new();
-    for (id, json) in &cars {
+    for (id, json) in cars.iter().filter(|c| only.as_deref().is_none_or(|o| o.split(',').any(|o| o == c.0))) {
         let m = measure(id, json);
         println!("{id} key: {}", key_of(id, json));
         let f = |x: &[f64]| x.iter().map(|g| format!("{g:.3}")).collect::<Vec<_>>().join(", ");
