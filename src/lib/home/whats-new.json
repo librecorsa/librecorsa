@@ -38,8 +38,8 @@
       "Fixed the game sometimes running several times too fast (#590, #609), browser page translation stopping the game mid-race (#336, #349) and a white panel on the Mercedes-AMG GT3 Evo with mirrors off (#535). Force feedback on Thrustmaster T150 and TMX wheels now stays on the page, which may help wheels that went limp once driving began (#144).",
       "The lap boards now refuse laps that do not cover the circuit's length or whose average speed is impossible."
     ],
-    "commits": 1031,
-    "lastSha": "a65fe82fac68fcac4aab4a1fe995501a864ab905"
+    "commits": 1040,
+    "lastSha": "674240a34038924858c9e5b2c9a2166966e251ef"
   },
   {
     "date": "2026-12-14",
