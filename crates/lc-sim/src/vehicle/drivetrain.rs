@@ -24,6 +24,10 @@ use crate::v4::PhysicsModel;
 use crate::v4::driveline_v4::{DrivelineV4Input, DrivelineV4Params, solve as solve_driveline_v4_rows};
 use super::config_ext::{turbo_boost_asked, turbo_steady_boost};
 
+/// The longest an automatic's clutch waits for the engine to meet a lower gear (s) [est]: a turbo engine off its boost
+/// needs about 0.4 s for 3,000 rpm. Past it the clutch comes home over its ramp, whatever the engine does.
+const REV_MATCH_MAX_S: f64 = 0.5;
+
 impl VehiclePhysics {
     // -----------------------------------------------------------------------------------------------------------------
     // Gears
@@ -414,11 +418,15 @@ impl VehiclePhysics {
         let mut plate = self.luts.throttle.evaluate(raw_throttle);
         // The blip of a down-shift opens the throttle on the free engine
         let dn = self.config.gearbox.downshift.clone();
-        let downshifting = dn.as_ref().is_some_and(|dn| self.since_downshift_s < dn.clutch_home_s && self.since_downshift_s < self.since_upshift_s);
+        // An automatic's clutch waits for the engine to meet the gear, however late that is
+        let wait_s = if self.v4_drive.rev_match { REV_MATCH_MAX_S } else { 0.0 };
+        let downshifting =
+            dn.as_ref().is_some_and(|dn| self.since_downshift_s < dn.clutch_home_s + wait_s && self.since_downshift_s < self.since_upshift_s);
+        self.v4_drive.rev_match &= downshifting;
         if let Some(dn) = &dn
             && downshifting
             && let Some(blip) = &dn.blip
-            && self.since_downshift_s < js::max(dn.neutral_s, dn.clutch_release_s)
+            && self.since_downshift_s < js::max(dn.neutral_s, dn.clutch_release_s) + wait_s
             && !stalled
         {
             let wanted = js::min((axle_omega * ratio).abs() * RADS2RPM, redline_rpm);
@@ -426,7 +434,8 @@ impl VehiclePhysics {
             let empties_s = eng.torque_response_s.as_ref().map_or(0.0, |r| r.fall) + 60.0 / js::max(rpm, idle_rpm);
             let still_gains = ((self.ice_plate * self.luts.power.evaluate(rpm) * 1000.0) / omega_e / eng.inertia) * empties_s * RADS2RPM;
             if rpm + still_gains < wanted {
-                plate = js::max(plate, blip.level * js::min(1.0, self.since_downshift_s / js::max(1e-6, blip.rise_s)));
+                let level = if self.v4_drive.rev_match { 1.0 } else { blip.level };
+                plate = js::max(plate, level * js::min(1.0, self.since_downshift_s / js::max(1e-6, blip.rise_s)));
             }
         }
         // Air path: the plate the cylinders see trails the pedal's, plus one crank revolution
@@ -608,9 +617,11 @@ impl VehiclePhysics {
         {
             let from = js::max(dn.neutral_s, dn.clutch_release_s);
             if self.since_downshift_s >= from && (rpm - wheel_side_rpm).abs() < 0.02 * js::max(rpm, wheel_side_rpm) {
-                self.since_downshift_s = dn.clutch_home_s;
+                self.since_downshift_s = js::max(self.since_downshift_s, dn.clutch_home_s);
+                self.v4_drive.rev_match = false;
             } else {
-                let home = if self.since_downshift_s < from { 0.0 } else { (self.since_downshift_s - from) / js::max(1e-6, dn.clutch_home_s - from) };
+                let late = self.since_downshift_s - from - wait_s;
+                let home = if late < 0.0 { 0.0 } else { late / js::max(1e-6, dn.clutch_home_s - from) };
                 engage = js::min(engage, home);
             }
         }

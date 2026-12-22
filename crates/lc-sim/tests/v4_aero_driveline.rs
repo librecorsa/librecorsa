@@ -786,3 +786,69 @@ fn v4_full_stack_zero_alloc_and_threads() {
     println!("LC26 V4 digest with the ramps and clicks set ({} build): {d}", if cfg!(debug_assertions) { "debug" } else { "release" });
 }
 
+
+// ---- 5. down-shifts
+
+/// A down-shift of a stop.
+#[derive(Debug)]
+struct DownShift {
+    step: usize,
+    /// How far the engine is off the gear when the clutch bites, as a share of the gear's speed.
+    off: f64,
+    /// The most the engine then holds the half-shafts back by (N·m).
+    held_back_nm: f64,
+}
+
+/// The down-shifts of a stop from 45 m/s at a held pedal, by the automatic or `by_hand`, the paddle pulled at those
+/// steps. The car's data opens the throttle too little to meet a gear, as the MX-5 GT4's and the Ligier's do.
+fn stop_down_the_gears(by_hand: Option<&[usize]>) -> Vec<DownShift> {
+    let mut config = CarPhysicsConfig::amg_gt3();
+    let blip = config.gearbox.downshift.as_mut().and_then(|d| d.blip.as_mut()).expect("the AMG blips");
+    blip.level = 0.3;
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    let mut c = car(config, PhysicsModel::V4, 45.0, &flat);
+    c.auto_shift = by_hand.is_none();
+    let mut shifts: Vec<DownShift> = Vec::new();
+    let mut open = false;
+    let mut gear = c.gear;
+    for step in 0..1600 {
+        let mut inp = VehicleInputs { brake: 0.4, steer: steer_to_line(&c), ..VehicleInputs::default() };
+        if by_hand.is_some_and(|at| at.contains(&step)) {
+            inp.shift_down = Some(true);
+        }
+        c.step(DT, &inp, &env);
+        if c.gear < gear {
+            shifts.push(DownShift { step, off: f64::NAN, held_back_nm: 0.0 });
+            open = true;
+        }
+        gear = c.gear;
+        let Some(s) = shifts.last_mut() else { continue };
+        if open && step > s.step + 2 && c.clutch_engagement > 0.02 {
+            open = false;
+            s.off = (c.engine_omega / (c.driven_omega() * c.total_ratio()) - 1.0).abs();
+        }
+        if !open {
+            let half = c.v4_drive.state.half_torque_nm;
+            s.held_back_nm = s.held_back_nm.max(-(half[0] + half[1]));
+        }
+    }
+    shifts
+}
+
+/// The automatic matches the revs on a down-shift, as a paddle box's control unit and a driver on heel and toe do: the
+/// clutch bites with the engine at the gear's speed, so the driven wheels feel no more than the engine's own braking.
+/// Shifted by hand at the same places with too small a blip, the wheels drag the engine up, and can still be locked.
+#[test]
+fn the_automatic_matches_the_revs_on_a_down_shift() {
+    let auto = stop_down_the_gears(None);
+    let at: Vec<usize> = auto.iter().map(|s| s.step).collect();
+    let hand = stop_down_the_gears(Some(&at));
+    println!("automatic {auto:#?}\nby hand {hand:#?}");
+    assert!(auto.len() >= 2 && hand.len() == auto.len(), "{} shifts, {} by hand", auto.len(), hand.len());
+    for (a, h) in auto.iter().zip(&hand) {
+        assert!(a.off < 0.03, "the automatic's clutch bit {:.1} % off the gear", 100.0 * a.off);
+        assert!(h.off > 0.05, "by hand the blip alone met the gear, {:.1} % off", 100.0 * h.off);
+        assert!(h.held_back_nm > 1.5 * a.held_back_nm, "{:.0} N·m by hand, {:.0} by the automatic", h.held_back_nm, a.held_back_nm);
+    }
+}

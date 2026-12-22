@@ -454,6 +454,8 @@ pub struct V4DriveState {
     pub ramp_delta_deg: [f64; 2],
     /// The differential last built, and the inputs it was built from.
     pub diff_cache: SalisburyCache,
+    /// An automatic's down-shift is on ([`VehiclePhysics::auto_request_shift`]): the clutch waits for the engine.
+    pub rev_match: bool,
 }
 
 /// A [`SalisburyDiff`] kept with the bits of the inputs it was built from, so a car rebuilds it (and its ramp
