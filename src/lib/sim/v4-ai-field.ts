@@ -152,7 +152,6 @@ interface V4PitCar extends FieldCarView {
   pitRun: unknown;
   pitBox: number;
   rng: () => number;
-  finishTimeS: number | null;
   damage: { pristine: boolean; overall: number; reset(): void };
   clock: { lapsDone: number };
   learner: { interrupt(): void } | null;
@@ -199,6 +198,8 @@ interface FieldCarView {
   retired: boolean;
   retiredAtS: number | null;
   retiredReason: string | null;
+  removed: boolean;
+  finishTimeS: number | null;
   control: { retire(): void; reset(): void; mode: string } | null;
 }
 
@@ -620,7 +621,8 @@ export class V4AiField extends AiOpponentField {
 
   /**
    * A car V4 has out of the race (wrecked, or taken out) is out of the field's too, a DNF in its results; one the field
-   * retires (its own damage judgement, a stop it cannot recover from) is taken out of V4's world
+   * retires (its own damage judgement, a stop it cannot recover from) is taken out of V4's world. One V4 has out after
+   * it took the flag (dry on its laps past it: its fuel was one lap over the distance) keeps its result, off the road
    */
   private syncRetirements(): void {
     const flags = this.link.carFlags;
@@ -628,14 +630,16 @@ export class V4AiField extends AiOpponentField {
     for (const c of this.fieldCars) {
       const slot = c.ai?.slot;
       if (slot === undefined) continue;
-      if (!c.retired && (flags[slot] & V4_OUT_OF_RACE) !== 0) {
+      if (!c.retired && c.finishTimeS !== null && (flags[slot] & V4_OUT_OF_RACE) !== 0) {
+        c.removed = true;
+      } else if (!c.retired && (flags[slot] & V4_OUT_OF_RACE) !== 0) {
         c.retired = true;
         c.retiredAtS = self.raceTimeS;
         c.retiredReason = "damage";
         c.control?.retire();
         self.incidents.push({ kind: "retired", code: c.code, isPlayer: false, s: c.sim.sMeters });
       }
-      if (c.retired) this.link.retire(slot);
+      if (c.retired || c.removed) this.link.retire(slot);
     }
   }
 
@@ -693,10 +697,13 @@ export class V4AiField extends AiOpponentField {
     return typeof b === "function" ? b.call(sim, Math.max(15, sim.vxMs)) : null;
   }
 
-  /** A V4 car stalls on the grid while held, and stands still with no driver: neither is stuck, so none is put back */
+  /**
+   * A V4 car stalls on the grid while held, stands still with no driver, or is out of the race: none is stuck, so none
+   * is put back
+   */
   protected override canRecover(sim: SimulatorCar): boolean {
     const slot = (sim as { slot?: number }).slot;
-    return slot === undefined || this.link.recoverable(slot);
+    return slot === undefined || ((this.link.carFlags[slot] & V4_OUT_OF_RACE) === 0 && this.link.recoverable(slot));
   }
 
   /** The session has left the race: V4's AI cars go with it */

@@ -201,6 +201,26 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
   check("5. the results show both out", report.cars.filter((c) => c.retired).length === 2, JSON.stringify(report.cars.map((c) => [c.code, c.retired])));
 }
 
+// 5b. A car V4 stops on its laps after the flag (its race fuel is one lap over the distance) keeps the result it has
+{
+  const { field, retired, link } = rig(4);
+  field.startRace(true);
+  for (let i = 0; i < 60 * 8; i++) field.update(1 / 60);
+  type Car = { code: string; ai: { slot?: number } | null; retired: boolean; removed: boolean; clock: { finishTimeS: number | null } };
+  const cars = (field as unknown as { cars: Car[] }).cars;
+  const winner = cars.find((c) => c.ai?.slot === 2)!;
+  const canRecover = (c: Car) => (field as unknown as { canRecover(sim: unknown): boolean }).canRecover(c.ai);
+  link.recoverable = () => true;
+  winner.clock.finishTimeS = 5;
+  field.update(1 / 60);
+  const placeOf = () => field.report().cars.find((c) => c.code === winner.code)!.position;
+  check("5b. before: it leads on the flag, and may be put back", placeOf() === 1 && canRecover(winner), String(placeOf()));
+  link.carFlags[2] = 1 << 4; // RETIRED
+  field.update(1 / 60);
+  check("5b. out of V4's world after the flag: it keeps its place, no DNF", !winner.retired && placeOf() === 1 && !field.incidents.some((e) => e.kind === "retired"), `place ${placeOf()}`);
+  check("5b. it is taken off the road, out of V4's world, and never put back", winner.removed && retired.join() === "2" && !canRecover(winner), retired.join());
+}
+
 // 8. Flashback: V4's snapshots in a tiered ring, a flashback back to the newest at or before the moment
 {
   const t140 = snapshotTiers(140);
