@@ -40,6 +40,8 @@ export interface PhysicalSkyConditions {
   /** Near-ground wind (m/s) along scene X and Z: the clouds drift with it, as the rain streaks do */
   windVxMs?: number;
   windVzMs?: number;
+  /** How much of the stars shows through the circuit's own light, 0..1 (WebGL; 1 without it) */
+  starlight?: number;
 }
 
 /**

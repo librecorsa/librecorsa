@@ -743,6 +743,8 @@ function matchLuminance(c: THREE.Color, ref: THREE.Color): THREE.Color {
   const target = 0.2126 * ref.r + 0.7152 * ref.g + 0.0722 * ref.b;
   return l > 1e-6 ? c.multiplyScalar(target / l) : c.copy(ref);
 }
+/** The stars' share over a floodlit circuit (WebGL): the camera is set for the lamps, and the lit air hides them */
+const FLOODLIT_STARLIGHT = 0.12;
 const NIGHT_FILL_SKY = 0x263a62;
 /** Fill added on a fully overcast night */
 const NIGHT_OVERCAST_FILL = 0.18;
@@ -1350,7 +1352,9 @@ export function createGoldenHourEnvironment(
     // The classic sky's overcast was mauve cloud with navy holes: a closed deck is grey, and pale where it is thin
     if (webglLight) skyLook.rainVeil = Math.max(skyLook.rainVeil, 0.9 * THREE.MathUtils.smoothstep(cloud, 0.62, 0.95) * (1 - nightShare));
     applySkyLook(sky, skySunDir, skyLook);
-    physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs });
+    const starlight = webglLight && floodlit ? FLOODLIT_STARLIGHT : 1;
+    if (starlight < 1) sky.material.uniforms.nightStars.value *= starlight;
+    physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs, starlight });
     const dElev = Math.abs(e - baked.elevationDeg);
     const dCloud = Math.abs(cloud - baked.cloud);
     const dRain = Math.abs(rain - baked.rain);
