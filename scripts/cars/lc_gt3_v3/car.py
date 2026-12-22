@@ -2,11 +2,15 @@
 import importlib
 import time
 
+import bpy
+
+import cockpit
 import floor
 import palette
 import panels
 import rear
 import sides
+import steering
 import top
 import wheels
 
@@ -44,4 +48,11 @@ def build(with_wheels=True, only=None, front="round2"):
             tris[name] = len(p.emit(mats).data.polygons)
     if with_wheels:
         tris.update(wheels.place(mats))
+    if only is None or "steering" in only:
+        made, lights = steering.place(mats)
+        tris.update(made)
+        root = bpy.data.objects.new("CAR", None)
+        bpy.context.scene.collection.objects.link(root)
+        for k, v in cockpit.extras(lights).items():
+            root[k] = v
     return {"triangles": tris, "total": sum(tris.values())}

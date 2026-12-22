@@ -4,7 +4,9 @@ import math
 import bpy
 import numpy as np
 
+import screens
 import tyres
+import wheel_print
 
 # name: colour (linear), metallic, roughness, and what else
 TABLE = {
@@ -25,13 +27,26 @@ TABLE = {
     "steel_dark": dict(rgb=(0.12, 0.12, 0.125), metallic=1.0, rough=0.4),
     "exhaust_titanium": dict(rgb=(0.50, 0.45, 0.40), metallic=1.0, rough=0.35),
     "mirror_glass": dict(rgb=(0.8, 0.8, 0.8), metallic=1.0, rough=0.02),
-    "tyre_rubber": dict(rgb=(0.02, 0.02, 0.021), rough=0.86, pictures="tyre"),
+    "tyre_rubber": dict(rgb=(0.02, 0.02, 0.021), rough=0.86, pictures=tyres.pictures),
     "rim_alloy_black": dict(rgb=(0.045, 0.047, 0.051), metallic=0.9, rough=0.34, coat=0.25),
     "hub_nut_alloy": dict(rgb=(0.36, 0.035, 0.022), metallic=1.0, rough=0.30),
     "brake_disc_iron": dict(rgb=(0.42, 0.41, 0.40), metallic=1.0, rough=0.36),
     "brake_caliper_teal": dict(rgb=(0.004, 0.17, 0.195), metallic=0.15, rough=0.32, coat=0.5),
     "lc_print_white": dict(rgb=(0.74, 0.74, 0.73), rough=0.5),
     "tow_red": dict(rgb=(0.55, 0.01, 0.008), rough=0.5),
+    # the steering wheel and the cabin
+    "steer_print": dict(rgb=(0.02, 0.02, 0.02), rough=0.5, pictures=wheel_print.wheel),
+    "carbon_twill": dict(rgb=(0.02, 0.02, 0.02), rough=0.32, coat=0.4, pictures=wheel_print.carbon),
+    "grip_suede": dict(rgb=(0.02, 0.02, 0.02), rough=0.93, pictures=wheel_print.suede),
+    "alloy_anodised": dict(rgb=(0.030, 0.031, 0.034), metallic=0.85, rough=0.42),
+    "nylon_black": dict(rgb=(0.013, 0.013, 0.014), rough=0.62),
+    "cable_black": dict(rgb=(0.010, 0.010, 0.011), rough=0.48),
+    "lc_rev_led_green": dict(rgb=(0.010, 0.040, 0.016), rough=0.25),
+    "lc_rev_led_yellow": dict(rgb=(0.050, 0.036, 0.006), rough=0.25),
+    "lc_rev_led_red": dict(rgb=(0.050, 0.008, 0.008), rough=0.25),
+    "lc_rev_led_shift": dict(rgb=(0.008, 0.016, 0.060), rough=0.25),
+    "INT_DISPLAY": dict(rgb=(0.004, 0.004, 0.005), rough=0.2, page=screens.wheel),
+    "dash_lcd_page": dict(rgb=(0.004, 0.004, 0.005), rough=0.2, page=screens.dash),
 }
 
 
@@ -58,6 +73,21 @@ def honeycomb(wire=0.17, n=128):
     return img
 
 
+def pictures(m, b, colour, bumps, rough=None):
+    """A material's pictures: colour, normals and, where it has one, roughness (in glTF's order: roughness is the green)"""
+    link, new = m.node_tree.links.new, m.node_tree.nodes.new
+    t, n, nm = new("ShaderNodeTexImage"), new("ShaderNodeTexImage"), new("ShaderNodeNormalMap")
+    t.image, n.image = colour, bumps
+    link(t.outputs["Color"], b.inputs["Base Color"])
+    link(n.outputs["Color"], nm.inputs["Color"])
+    link(nm.outputs["Normal"], b.inputs["Normal"])
+    if rough:
+        r, parts = new("ShaderNodeTexImage"), new("ShaderNodeSeparateColor")
+        r.image = rough
+        link(r.outputs["Color"], parts.inputs["Color"])
+        link(parts.outputs["Green"], b.inputs["Roughness"])
+
+
 def materials():
     out = {}
     for name, d in TABLE.items():
@@ -82,13 +112,13 @@ def materials():
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
             m.node_tree.links.new(t.outputs["Alpha"], cut.inputs[0])
             m.node_tree.links.new(cut.outputs[0], b.inputs["Alpha"])
-        if d.get("pictures") == "tyre":
-            colour, bumps = (m.node_tree.nodes.new("ShaderNodeTexImage") for _ in range(2))
-            colour.image, bumps.image = tyres.pictures()
-            nm = m.node_tree.nodes.new("ShaderNodeNormalMap")
-            m.node_tree.links.new(colour.outputs["Color"], b.inputs["Base Color"])
-            m.node_tree.links.new(bumps.outputs["Color"], nm.inputs["Color"])
-            m.node_tree.links.new(nm.outputs["Normal"], b.inputs["Normal"])
+        if "pictures" in d:
+            pictures(m, b, *d["pictures"]())
+        if "page" in d:
+            t = m.node_tree.nodes.new("ShaderNodeTexImage")
+            t.image = d["page"]()
+            m.node_tree.links.new(t.outputs["Color"], b.inputs["Emission Color"])
+            b.inputs["Emission Strength"].default_value = 1.0
         m.use_backface_culling = True
         out[name] = m
     return out

@@ -2,11 +2,14 @@
 The LC-GT3's fixed cameras and the looks its shape is judged by: clay, zebra stripes, a quick material view and the same at night.
 
   Blender -b --threads 2 --python scripts/cars/lc_gt3_v3/studio.py -- --glb car.glb --out DIR
-      [--look clay,zebra,material,night] [--views front34,side,...] [--size 1400 788] [--samples 16]
+      [--look clay,zebra,material,night] [--views front34,side,eye,...] [--size 1400 788] [--samples 16]
 
 Eight cameras never move, so two builds of the car can be laid side by side (`--glb` also takes an older model). Clay is
 one grey for the body and a darker one for trim; zebra paints the stripes of a light tunnel's reflection, so a break in
 the surface shows as a kink in a stripe; zebra2 has the tunnel's tubes run across the car, for its two ends. All in Eevee.
+
+The cabin is judged from the game's own cockpit camera (CABIN): the driver's eye of src/lib/render/onboard-views.ts, its 58
+degrees of vertical view, 4 degrees down, nothing drawn nearer than 12 cm.
 """
 import argparse
 import math
@@ -14,7 +17,10 @@ import os
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cockpit  # noqa: E402
 
 # name: (eye, target, lens in mm on a 36 mm sensor). The car's nose is at -y, its left at +x, z up, metres
 VIEWS = {
@@ -71,9 +77,111 @@ EXTRA = {
     "driver": ((0.36, 0.42, 0.98), (0.36, -2.0, 0.80), 24),
 }
 
+DRIVER = tuple(cockpit.EYE)
+# name: (eye, turn to the left, tilt up, vertical view, how far the steering wheel is turned to the left), in degrees
+CABIN = {
+    "eye": (DRIVER, 0, -4, 58, 0),
+    "eye40": (DRIVER, 0, -4, 40, 0),                 # a player who sits close to a wide screen, or has three of them
+    "eyeleft": (DRIVER, 62, -6, 58, 0),
+    "eyeright": (DRIVER, -62, -6, 58, 0),
+    "eyedown": (DRIVER, 0, -44, 58, 0),              # as far down as the look stick goes
+    "eyeup": (DRIVER, 0, 26, 58, 0),
+    "lock": (DRIVER, 0, -4, 58, 180),                # full lock: half a turn
+    "lock90": (DRIVER, 0, -4, 58, 90),
+    "dash": ((0.362, -0.170, 0.935), 0, -5, 58, 0),  # the game's dash view, 56 cm ahead of the eye
+    "shoulder": ((0.162, 0.610, 1.165), 0, -9, 61, 0),
+    "door": ((1.75, 0.02, 1.02), -97, -16, 46, 0),
+    "door34": ((1.45, -0.62, 1.22), -128, -26, 50, 0),
+    "passenger": ((-1.35, -0.25, 1.15), 110, -20, 52, 0),
+}
+
+# the steering wheel by itself: (eye, target) in its own frame (cockpit.WHEEL), and the lens
+WHEEL_VIEWS = {
+    "steer": ((0, 0.86, 0.006), (0, 0, 0.006), 90),
+    "steer34": ((0.40, 0.62, 0.26), (0.0, -0.02, 0.004), 84),
+    "steerback": ((-0.36, -0.60, 0.30), (0.0, -0.02, 0.0), 78),
+    "steerback2": ((0.30, -0.52, -0.22), (0.02, -0.03, 0.0), 78),
+    "steerclose": ((0.185, 0.21, 0.125), (0.088, 0.005, 0.045), 70),
+    "steerlow": ((-0.11, 0.22, 0.045), (-0.045, 0.008, -0.030), 62),
+    "steergrip": ((0.33, 0.12, 0.10), (0.115, -0.005, 0.02), 75),
+    "steertop": ((0.05, 0.16, 0.36), (0.02, -0.02, 0.03), 60),
+}
+IN_THE_WAY = {"door": ("door", "side_glass", "DOOR_L", "mirror", "MIRROR_1"), "door34": ("door", "side_glass", "DOOR_L", "mirror", "MIRROR_1", "windscreen"),
+              "passenger": ("door", "side_glass", "DOOR_R", "mirror", "MIRROR_2")}
+
+
+def cabin_camera(name):
+    eye, left, up, fov, _lock = CABIN[name]
+    cd = bpy.data.cameras.new("CAM_" + name)
+    cam = bpy.data.objects.new("CAM_" + name, cd)
+    bpy.context.scene.collection.objects.link(cam)
+    cam.location = eye
+    cam.rotation_euler = (math.radians(90 + up), 0.0, math.radians(180 + left))
+    cd.sensor_fit, cd.angle_y = "VERTICAL", math.radians(fov)
+    cd.clip_start, cd.clip_end = 0.12, 90
+    return cam
+
+
+def turn_wheel(deg):
+    """The steering wheel turned to the left about its column (its own y)"""
+    for o in bpy.data.objects:
+        if o.name == "STEER":
+            if "rest" not in o:
+                o["rest"] = [v for row in o.matrix_world for v in row]
+            r = list(o["rest"])
+            o.matrix_world = Matrix([r[i:i + 4] for i in range(0, 16, 4)]) @ Matrix.Rotation(math.radians(deg), 4, "Y")
+
+
+def cabin_scene(name, clay):
+    """For a view from inside: light enough to see by, clear glass, a road with white edges. Returns what puts it back"""
+    scene = bpy.context.scene
+    undo = []
+    for o in bpy.data.objects:
+        if any(k in o.name for k in IN_THE_WAY.get(name, ())) and not o.hide_render:
+            o.hide_render = True
+            undo.append(lambda o=o: setattr(o, "hide_render", False))
+    glass = bpy.data.materials.get("clay_glass")
+    if glass:
+        glass.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.06
+        glass.surface_render_method = "BLENDED"
+        undo.append(lambda: setattr(glass.node_tree.nodes["Principled BSDF"].inputs["Alpha"], "default_value", 1.0))
+        undo.append(lambda: setattr(glass, "surface_render_method", "DITHERED"))
+    bg = scene.world.node_tree.nodes["Background"].inputs[1]
+    before, exposure = bg.default_value, scene.view_settings.exposure
+    bg.default_value, scene.view_settings.exposure = 0.9, exposure + (0.7 if clay else 0.9)
+    undo += [lambda: setattr(bg, "default_value", before), lambda: setattr(scene.view_settings, "exposure", exposure)]
+    for led in ("lc_rev_led_green", "lc_rev_led_yellow"):           # the engine at three quarters of its range
+        m = bpy.data.materials.get(led)
+        if m:
+            m.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (0.02, 1, 0.09, 1) if "green" in led else (1, 0.6, 0.02, 1)
+            m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 2.5
+    me = bpy.data.meshes.new("road")
+    V, T = [], []
+    for x in (-5.0, 5.0):
+        k = len(V)
+        V += [(x - 0.08, -80, 0.003), (x + 0.08, -80, 0.003), (x + 0.08, 4, 0.003), (x - 0.08, 4, 0.003)]
+        T.append((k, k + 1, k + 2, k + 3))
+    me.from_pydata(V, [], T)
+    road = bpy.data.objects.new("road", me)
+    m = bpy.data.materials.new("road")
+    m.use_nodes = True
+    m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.9, 0.9, 0.9, 1)
+    me.materials.append(m)
+    scene.collection.objects.link(road)
+    undo.append(lambda: bpy.data.objects.remove(road, do_unlink=True))
+    turn_wheel(CABIN[name][4])
+    undo.append(lambda: turn_wheel(0))
+    return lambda: [u() for u in undo]
+
 
 def camera(name):
-    eye, target, lens = {**VIEWS, **EXTRA}[name]
+    if name in CABIN:
+        return cabin_camera(name)
+    if name in WHEEL_VIEWS:
+        eye, target, lens = WHEEL_VIEWS[name]
+        eye, target = cockpit.on_wheel(eye), cockpit.on_wheel(target)
+    else:
+        eye, target, lens = {**VIEWS, **EXTRA}[name]
     cd = bpy.data.cameras.new("CAM_" + name)
     cam = bpy.data.objects.new("CAM_" + name, cd)
     bpy.context.scene.collection.objects.link(cam)
@@ -246,7 +354,10 @@ def render(out, look, views, size, samples, tag=""):
             if o.name.startswith("floor") and len(o.data.vertices) == 4:
                 o.hide_render = v.startswith("under")
         r.filepath = os.path.join(out, f"{tag}{look}_{v}.jpg")
+        put_back = cabin_scene(v, look == "clay") if v in CABIN and not look.startswith("zebra") else None
         bpy.ops.render.render(write_still=True)
+        if put_back:
+            put_back()
         print("rendered", r.filepath, flush=True)
     for o in set(bpy.data.objects) - before:
         bpy.data.objects.remove(o, do_unlink=True)
