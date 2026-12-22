@@ -449,7 +449,7 @@
     "tyresNow": "Pneus e freios agora",
     "trialFixedAll": "Todos pilotam com o setup e o pacote aerodinâmico originais deste carro, no pneu do desafio, na hora do dia definida para a semana. Você começa com a eletrônica original do carro e pode mudá-la de dentro do carro. A pintura é sua, e seu setup volta quando você sai.",
     "trialFixedSetup": "Todos pilotam com o setup de chassi e as pressões originais deste carro, no pneu do desafio. A pintura, o pacote aerodinâmico e a eletrônica são seus.",
-    "trialFixedTyre": "O pneu, as assistências e o realismo são os do desafio. O setup e a pintura são seus.",
+    "trialFixedTyre": "O pneu e as assistências são os do desafio. O setup e a pintura são seus.",
     "raceFixedSetup": "Todos os carros desta corrida usam o setup e o pacote aerodinâmico originais do carro, então as mudanças de setup ficam bloqueadas até o fim. Seu setup volta depois da corrida. O pneu, a eletrônica e a pintura são seus.",
     "dialDiffMid": "Dif. meio",
     "tabChassis": "Chassi",

@@ -449,7 +449,7 @@
     "tyresNow": "Tyres and brakes now",
     "trialFixedAll": "Fixed factory setup, aero, spec tyre and time of day for everyone. Electronics start at factory settings and can be adjusted in-car. Your livery stays, and your setup returns when you leave.",
     "trialFixedSetup": "Fixed factory chassis setup, tyre pressures and spec tyre. Livery, aero package and electronics are open.",
-    "trialFixedTyre": "Spec tyre, assists and realism are locked for this challenge. Setup and livery are open.",
+    "trialFixedTyre": "Spec tyre and assists are locked for this challenge. Setup and livery are open.",
     "raceFixedSetup": "Fixed factory setup and aero for the whole grid; setup changes are locked until the race ends, then your setup returns. Tyre, electronics and livery are open.",
     "dialDiffMid": "Diff mid",
     "tabChassis": "Chassis",
