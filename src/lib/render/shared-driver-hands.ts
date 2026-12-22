@@ -24,6 +24,12 @@ import { measureSteerRim, type SteerRimMeasurement } from "./steer-rim-measure";
  */
 export const SHARED_DRIVER_URL = "/cars/shared/driver/f1-2007-driver.glb";
 
+/**
+ * Off: the file is not asked for, and every car without a driver of its own shows the procedural `DriverFigure`, as the
+ * live game does. On again once the figure's source and the permission for other cars are settled.
+ */
+const SHARED_DRIVER_ON: boolean = false;
+
 export interface SharedHandsBoneNames {
   center: string;
   hips: string;
@@ -208,6 +214,7 @@ whenNodePatchesStart(() => {
  * Resolves cleanly to `null` when unavailable (SSR, 404, offline fork without hosted assets).
  */
 export function loadSharedDriverTemplate(): Promise<SharedDriverTemplate | null> {
+  if (!SHARED_DRIVER_ON) return Promise.resolve(null);
   if (!templatePromise) {
     templatePromise = (async () => {
       if (typeof window === "undefined") return null;
