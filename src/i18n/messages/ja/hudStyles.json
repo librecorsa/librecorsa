@@ -1027,7 +1027,6 @@
     "positionOf": "{total}台中{position}位",
     "cols": {
       "driver": "ドライバー",
-      "int": "間隔",
       "gap": "差",
       "last": "前周"
     },

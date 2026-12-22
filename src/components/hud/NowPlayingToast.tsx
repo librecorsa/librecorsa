@@ -34,7 +34,8 @@ export function NowPlayingToast({ nowPlaying, quiet }: { nowPlaying: NowPlaying 
     if (quiet) notifications.dismiss(ID, "program");
     if (!nowPlaying || nowPlaying.seq <= lastSeq.current) return;
     lastSeq.current = nowPlaying.seq;
-    // Title and Career have music controls. Remember this song so it won't cover the HUD when leaving them.
+    // The title and Career have music controls; a race's results, podium and pre-race show have the screen to themselves.
+    // The song counts as announced, so it doesn't cover the HUD when the player leaves them.
     if (quiet || document.documentElement.hasAttribute("data-career-open")) return;
     notify({
       id: ID,

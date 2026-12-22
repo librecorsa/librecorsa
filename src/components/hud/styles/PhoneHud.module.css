@@ -1,0 +1,240 @@
+/* Each instrument has its own backing. No backdrop filters over the moving track. */
+.panel {
+  background: color-mix(in srgb, var(--color-lc-void) 86%, transparent);
+  color: var(--color-lc-chalk);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .13), 0 2px 5px rgb(0 0 0 / .18);
+  border-radius: 7px;
+}
+
+.position, .tyres, .drive, .timing {
+  position: absolute;
+  display: flex;
+  align-items: center;
+}
+
+.position, .tyres {
+  width: 132px;
+  height: 42px;
+  padding: 4px 9px;
+  justify-content: space-between;
+}
+
+.place {
+  font-size: 28px;
+  letter-spacing: -.04em;
+  white-space: nowrap;
+}
+
+.place > span {
+  color: var(--color-lc-fog);
+  font-size: 13px;
+  letter-spacing: 0;
+  margin-inline-start: 1px;
+}
+
+.lap {
+  border-inline-start: 1px solid rgb(255 255 255 / .24);
+  padding-inline-start: 7px;
+  margin-inline-start: 5px;
+  font-size: 12px;
+  line-height: 1.08;
+  text-align: end;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+}
+
+.solo {
+  font-size: 19px;
+  line-height: 1;
+}
+
+.temps {
+  display: grid;
+  grid-template-columns: repeat(2, 36px);
+  gap: 4px 2px;
+}
+
+.temp {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.temp::before {
+  content: "";
+  display: block;
+  height: 11px;
+  width: 4px;
+  border-radius: 2px;
+  background-color: currentColor;
+}
+
+.temp:nth-child(even) {
+  flex-direction: row-reverse;
+}
+
+.compound {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 32px;
+  gap: 2px;
+  padding-inline-start: 5px;
+  border-inline-start: 1px solid rgb(255 255 255 / .2);
+}
+
+.drive {
+  width: 156px;
+  height: 58px;
+  padding-inline-end: 9px;
+  gap: 5px;
+}
+
+.gear {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 52px;
+  border-radius: 7px 0 0 7px;
+  clip-path: polygon(0 0, 100% 0, 82% 100%, 0 100%);
+  padding-inline-end: 6px;
+  font-size: 42px;
+  color: var(--color-lc-void);
+  background: var(--color-lc-volt);
+}
+
+.gear[data-shift] {
+  background: var(--color-lc-cyan);
+}
+
+.rev {
+  display: flex;
+  gap: 2px;
+  height: 5px;
+  transform: skewX(-10deg);
+}
+
+.rev > span {
+  flex: 1;
+  border-radius: 1px;
+}
+
+.readout {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.speed, .energy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.speed {
+  font-size: 30px;
+  line-height: .97;
+  letter-spacing: -.05em;
+}
+
+.unit {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: end;
+  gap: 2px;
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  color: var(--color-lc-fog);
+}
+
+.energy {
+  gap: 4px;
+  height: 9px;
+}
+
+.battery {
+  flex: 1;
+  display: block;
+  border-radius: 1px;
+  overflow: hidden;
+  background: rgb(255 255 255 / .2);
+  height: 4px;
+}
+
+.battery > span {
+  display: block;
+  height: 100%;
+  background: var(--color-lc-info);
+  transform-origin: left;
+}
+
+.timing {
+  flex-direction: column;
+  align-items: flex-end;
+  width: 150px;
+  gap: 4px;
+}
+
+.clock {
+  display: flex;
+  align-items: center;
+  padding: 7px 10px;
+  justify-content: space-between;
+  width: 100%;
+  gap: 5px;
+}
+
+.time {
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: -.04em;
+}
+
+.clock:has([data-invalid]) {
+  color: var(--color-lc-loss);
+}
+
+.delta {
+  margin-top: 3px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+  align-items: center;
+}
+
+.delta:empty {
+  display: none;
+}
+
+.delta > span {
+  font-size: 12px;
+  line-height: 1;
+  padding: 1px 0;
+  background: none;
+  height: auto;
+  border: 0;
+  box-shadow: none;
+  color: var(--color-lc-chalk);
+}
+
+.delta[data-trend="gain"] > span {
+  color: var(--color-lc-gain);
+}
+
+.delta[data-trend="loss"] > span {
+  color: var(--color-lc-loss);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 7px;
+  padding: 4px 6px;
+  white-space: nowrap;
+}

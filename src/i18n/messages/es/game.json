@@ -44,14 +44,6 @@
     "assistedHint": "Retenido en la parrilla hasta que se apague el semáforo",
     "manualHint": "Mantén embrague y revoluciones, suelta al apagarse el semáforo (+5 s / +10 s por salida en falso)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "Sin desgaste de neumáticos, temperaturas permisivas, lluvia más suave",
-    "standard": "Estándar",
-    "standardDetail": "Con desgaste de neumáticos, temperaturas suavizadas, casi toda la lluvia",
-    "full": "Total",
-    "fullDetail": "Modelo completo de neumáticos y lluvia, neumáticos y frenos fríos al salir del garaje"
-  },
   "raceRules": {
     "auto": "Automático",
     "openWheel": "Monoplaza",

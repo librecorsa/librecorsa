@@ -44,14 +44,6 @@
     "assistedHint": "Işıklar sönene kadar gridde tutulur",
     "manualHint": "Debriyaj ve devri tut, ışıklar sönünce bırak (+5 s / +10 s erken çıkış cezası)"
   },
-  "realism": {
-    "casual": "Rahat",
-    "casualDetail": "Lastik aşınması yok, toleranslı lastik sıcaklıkları, daha hafif yağmur",
-    "standard": "Standart",
-    "standardDetail": "Lastik aşınması var, yumuşatılmış lastik sıcaklıkları, yağmurun çoğu devrede",
-    "full": "Tam",
-    "fullDetail": "Tam lastik ve yağmur modeli, garaj çıkışında soğuk lastikler ve frenler"
-  },
   "raceRules": {
     "auto": "Otomatik",
     "openWheel": "Açık tekerlekli",

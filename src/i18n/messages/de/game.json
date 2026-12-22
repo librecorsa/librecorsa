@@ -44,14 +44,6 @@
     "assistedHint": "Bis „Lichter aus“ in der Startaufstellung gehalten",
     "manualHint": "Kupplung und Drehzahl halten, bei „Lichter aus“ loslassen (+5 s / +10 s Frühstartstrafe)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "Kein Reifenverschleiß, nachsichtige Reifentemperaturen, mildere Nässe",
-    "standard": "Standard",
-    "standardDetail": "Reifenverschleiß an, abgeschwächte Reifentemperaturen, Großteil der Nässe",
-    "full": "Voll",
-    "fullDetail": "Komplettes Reifen- und Nässemodell, kalte Reifen und Bremsen beim Verlassen der Box"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Formel",

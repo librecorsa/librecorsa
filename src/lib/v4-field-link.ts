@@ -55,6 +55,11 @@ export interface V4FieldSession {
 const LINE_DS_M = 5;
 /** The line every AI car drives (`load_ai_line`'s id; 0 is V4's built-in centre line) */
 const FIELD_LINE_ID = 1;
+/** The line V4's driver takes the player's own car round on (`drivePlayer`): the car's class line, a field or none */
+const PLAYER_LINE_ID = 2;
+/** The player's car's driver: its pace on the Autopilot key, and round to the pits after the flag (the slowest there is) */
+const PLAYER_SKILL = 0.97;
+const PLAYER_COOL_DOWN_SKILL = 0.85;
 
 /** Bound in `FieldCommand.line_bias_m` (m) */
 const MAX_BIAS_M = 6;
@@ -160,9 +165,16 @@ export class V4FieldLink implements V4FieldPort {
   private fieldFrom = -1;
   /** The field's poses' lead this frame (`leadS`) */
   private leadNow = 0;
+  /** The player's car's pace cap while V4's driver has it (m/s; NaN: none) */
+  private playerCapMs = NaN;
+  /** The spawn of the player's car V4's driver was put in (`drivePlayer`'s `spawn`; -1: the player drives), and one refused */
+  private playerDriven = -1;
+  private playerRefused = -1;
+  private playerCoolDown = false;
+  private playerBusy = false;
   private readonly writeTargets = (c: FieldCommandView): void => {
     for (let i = 0; i < MAX_GRID_CARS; i++) {
-      const cap = i === 0 ? NaN : this.capMs[i];
+      const cap = i === 0 ? this.playerCapMs : this.capMs[i];
       const bias = i === 0 ? NaN : this.biasM[i];
       // No cap (Infinity, NaN) is NaN to V4; a stop is ≤ 0 as the field writes it
       c.set(FieldCommand.f.cap_ms, Number.isFinite(cap) ? cap : NaN, i);
@@ -298,9 +310,13 @@ export class V4FieldLink implements V4FieldPort {
    * V4's default (0.97, the TS field's `PLAN_GRIP`)
    */
   private enableJson(slot: number, vehicle: VehicleModelId): string {
-    const check = planCheckFor(vehicle, this.lineId ?? "f1");
-    const grip = check?.ok && typeof check.maxGrip === "number" && check.maxGrip > 0 ? Math.max(0.85, Math.min(1.1, check.maxGrip)) : undefined;
+    const grip = this.planGrip(vehicle, this.lineId ?? "f1");
     return JSON.stringify({ skill: this.driverSkill[slot], aggression: this.driverAggression[slot], ...(grip !== undefined ? { gripScale: grip } : {}) });
+  }
+
+  private planGrip(vehicle: VehicleModelId, line: RacingLineId): number | undefined {
+    const check = planCheckFor(vehicle, line);
+    return check?.ok && typeof check.maxGrip === "number" && check.maxGrip > 0 ? Math.max(0.85, Math.min(1.1, check.maxGrip)) : undefined;
   }
 
   /**
@@ -557,6 +573,67 @@ export class V4FieldLink implements V4FieldPort {
       if (this.hasFieldStatus[slot] && !Number.isNaN(this.wantFuelKg[slot])) this.wantFuelKg[slot] = this.carFuelKg[slot];
       this.sendFuel(slot);
     }
+  }
+
+  /** The race this link served is over, and it with it (`dispose`) */
+  get over(): boolean {
+    return this.disposed;
+  }
+
+  /**
+   * The player's car (grid place 0) driven by V4's own driver, on the Autopilot key or the cool-down after the flag, or
+   * given back to the player's commands (`want` null). Called every frame: V4 is told on a change, and again once
+   * it has a new car there (`spawn`: the session's count of them; a spawned car has no driver). Without a race this link
+   * needs no `frame()`
+   */
+  drivePlayer(want: { vehicle: VehicleModelId; line: RacingLineId; coolDownCapMs: number | null } | null, spawn: number): void {
+    const play = this.session();
+    if (this.disposed || !play?.ready) return;
+    this.playerCapMs = want?.coolDownCapMs ?? NaN;
+    // (with a race on, `frame()` sends the cap with the field's)
+    if (this.stats.spawns === 0 && this.playerDriven >= 0) play.controller.transport?.writeFieldCommand?.(this.writeTargets);
+    if (this.playerBusy) return;
+    const drive = play.controller;
+    let change: Promise<unknown> | null = null;
+    if (want !== null) {
+      const coolDown = want.coolDownCapMs !== null;
+      if (this.playerDriven === spawn ? this.playerCoolDown !== coolDown : this.playerRefused !== spawn) change = this.takePlayer(drive, want, spawn, coolDown);
+    } else if (this.playerDriven >= 0) {
+      this.playerDriven = -1;
+      change = this.call(drive, "disable_ai_driver", [0]);
+    } else this.playerRefused = -1;
+    if (!change) return;
+    this.playerBusy = true;
+    void change
+      .catch(() => {
+        // (named by `callFor`) Not asked again for this car until the player asks again
+        this.playerRefused = spawn;
+      })
+      .finally(() => {
+        this.playerBusy = false;
+      });
+  }
+
+  /** V4's driver has the player's car as spawned `spawn` */
+  drivesPlayer(spawn: number): boolean {
+    return this.playerDriven >= 0 && this.playerDriven === spawn;
+  }
+
+  private async takePlayer(drive: V4DriveController, want: { vehicle: VehicleModelId; line: RacingLineId }, spawn: number, coolDown: boolean): Promise<void> {
+    const skill = coolDown ? PLAYER_COOL_DOWN_SKILL : PLAYER_SKILL;
+    if (this.playerDriven === spawn) {
+      if (await this.call(drive, "set_ai_driver_json", [0, JSON.stringify({ skill })])) this.playerCoolDown = coolDown;
+      return;
+    }
+    await this.sendAiTrack(drive);
+    // (its line again each time: a race since may have given V4 the circuit anew, without it)
+    const line = this.aiTrack === "sent" && (await this.call(drive, "load_ai_line", [PLAYER_LINE_ID, fieldLine(this.track, want.line)]));
+    const gripScale = this.planGrip(want.vehicle, want.line);
+    const json = JSON.stringify({ skill, aggression: 0.5, ...(gripScale !== undefined ? { gripScale } : {}) });
+    if (line && (await this.call(drive, "enable_ai_driver", [0, PLAYER_LINE_ID, json]))) {
+      this.playerDriven = spawn;
+      this.playerCoolDown = coolDown;
+    } else this.playerRefused = spawn;
   }
 
   /** The circuit as V4's AI track and the field's line on it, once (where the sim has them) */

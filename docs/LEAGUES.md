@@ -60,7 +60,7 @@ The car reports these to the host, which makes them race control's penalties: th
 
 ### Pit stops
 
-In a private room's race the pit lane works as it does against AI cars: the limiter comes on at the pit entry, the crew changes tyres and fixes damage in the car's own box (one per grid slot), and speeding in the lane is a 5 s penalty when the room's penalties are on. Open races have no pit crew.
+In a private room's race the pit lane works as it does in an AI race: the limiter comes on at the pit entry, the crew changes tyres and fixes damage in the car's own box (one per grid slot), and speeding in the lane is a 5 s penalty when the room's penalties are on. Open races have no pit crew.
 
 Set **Mandatory pit stops** in the room's rules to 1 or 2 and every car has to make that many stops. A stop counts when the car stands still in the pit lane for at least 2 s and then drives out. These don't count:
 
@@ -111,7 +111,7 @@ A car that already took the flag, or was disqualified or removed, can't come bac
 
 ### If the host finishes first
 
-The host keeps the official result for the room. A host who takes the flag and leaves the results screen while others are still racing steps out of the race, and the result keeps going: the other finishes, race control and the final classification all still arrive. The room's AI cars are driven by the host's game, though, so they stop once the host steps out: with AI cars in the race, stay on the results screen until they're in. A host who leaves the race before their own flag ends it for everyone. A host who doesn't want to drive should watch instead (above).
+The host keeps the official result for the room. A host who takes the flag and leaves the results screen while others are still racing steps out of the race, and the result keeps going: the other finishes, race control and the final classification all still arrive. A host who leaves the race before their own flag ends it for everyone. A host who doesn't want to drive should watch instead (above).
 
 ## After the race
 
@@ -135,9 +135,9 @@ Anyone with the link can post to that channel, so keep it among the people who r
 [librecorsa.org/leagues](https://librecorsa.org/leagues) turns a season's results files into championship standings. Add each race's JSON file (the host's, once it's final) and pick the points:
 
 - **Points for each place**: F1, F1 2019–2024 (a point for the fastest lap in the top 10), MotoGP, IndyCar (a point for pole, retired cars score their place), the top 10 or top 20 on a straight count down, or the league's own list.
-- **Pole and fastest lap**: points for each. Pole goes to the best grid place among the cars that score, so a room's AI cars never take it from a driver. A disqualified car can't have the fastest lap.
+- **Pole and fastest lap**: points for each. Pole goes to the best grid place among the cars that score. A disqualified car can't have the fastest lap.
 - **Dropped rounds**: each driver's worst rounds are left out of their total, a missed round first.
-- **AI drivers**: left out by default, and the drivers keep their places among themselves.
+- **AI drivers**: rooms have none for now. In a results file that has them, they are left out by default, and the drivers keep their places among themselves.
 
 Equal points are split on count-back: more wins, then more second places, and so on. Teams and car numbers come from the room's entry list in the results files; the page's **Entry list** can set a driver's team itself (a team scores all its drivers' points, dropped rounds too) and joins a driver who raced under another name. A race added twice is one round, and a file that isn't the host's or isn't final is marked.
 

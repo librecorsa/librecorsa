@@ -61,7 +61,9 @@ export function ShellNotificationCentre({ over, quiet, covered, padJump }: Shell
       quiet={quiet}
       covered={covered}
       padJump={padJump}
-      topOffset={quiet ? (short ? DRIVING_TOP_SHORT : DRIVING_TOP) : undefined}
+      topOffset={quiet
+        ? `max(${short ? DRIVING_TOP_SHORT : DRIVING_TOP}, calc(var(--lc-race-calls-bottom, 0px) + 6px - env(safe-area-inset-top, 0px)))`
+        : undefined}
     />
   );
 }

@@ -29,7 +29,7 @@ import { HeadToHeadHud } from "@/components/hud/styles/HeadToHeadHud";
 import { RetroHud } from "@/components/hud/styles/RetroHud";
 import { BlocksHud } from "@/components/hud/styles/BlocksHud";
 import { GrandPrixHud } from "@/components/hud/styles/GrandPrixHud";
-import { PHONE_HUD_NOTICES, PhoneHud, usePhoneLayout } from "@/components/hud/styles/PhoneHud";
+import { PhoneHud, usePhoneHudLayout, usePhoneLayout } from "@/components/hud/styles/PhoneHud";
 import { anchor, buildHudMap, revRangeOf, setActiveHudParts, type HudDesignProps, type HudStyleOptions } from "@/components/hud/styles/hud-style-parts";
 import { BladeHud, BLADE_STYLE } from "@/components/hud/styles/BladeHud";
 import { TracksideHud, TRACKSIDE_STYLE } from "@/components/hud/styles/TracksideHud";
@@ -394,7 +394,10 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   const [strategy, setStrategy] = useState<PitStrategyState | null>(null);
   // A layout that calls race control and the pit entry itself (ownRaceControl, ownPit) reads the notices from the
   // telemetry, as in the race; the others get them in the shared column below
-  const own = STYLES[query.style]?.options;
+  const phoneSized = usePhoneLayout();
+  const phone = query.style === "phone" ||
+    (isHudPreset(query.style) ? showsPhoneHud(query.style, { phone: phoneSized, touchControls: Boolean(query.touch) }) : phoneSized);
+  const own = phone ? STYLES.phone.options : STYLES[query.style]?.options;
   const ownCalls = ownsNotices(own?.ownRaceControl, undefined);
   const ownPit = ownsNotices(own?.ownPit, undefined);
   // A moment that is a change (an overtake, laps run) draws the frames before it first, in turn, then this one
@@ -440,12 +443,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   const [touchParts, setTouchParts] = useState<TouchParts>(query.touch?.parts ?? {});
   // As F1TelemetryHud does: the layout's corner groups read the parts while they render (`anchor`)
   setActiveHudParts(parts, query.edit);
-  // A phone-sized screen draws the Phone HUD whatever the layout, as the in-race HUD does, and so do the game's own
-  // layouts wherever the touch controls are up
-  const phoneSized = usePhoneLayout();
-  const phone =
-    query.style === "phone" ||
-    (isHudPreset(query.style) ? showsPhoneHud(query.style, { phone: phoneSized, touchControls: Boolean(query.touch) }) : phoneSized);
+  const phoneLayout = usePhoneHudLayout(frameRef, phone, zoom * query.size, Boolean(query.touch));
   // As F1TelemetryHud does: the notices under the Phone HUD drop their blur and take its glass
   useEffect(() => {
     if (!phone) return;
@@ -496,6 +494,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             compound={fixture.compound}
             revRange={revRangeOf(fixture.t)}
             scale={zoom * query.size}
+            phoneLayout={phoneLayout}
             trackCode="RWA"
             mfd={phone || query.touch ? undefined : mfd}
             ffb={query.ffb ? <FfbMeter force={0.34} clipping={false} peak={0.78} /> : null}
@@ -519,10 +518,10 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
         {/* The top centre's race notices, where the in-race HUD stacks them under the layout's own group */}
         <div
           data-touch-ignore=""
-          className={`absolute left-1/2 w-max -translate-x-1/2 ${phone ? PHONE_HUD_NOTICES : ""}`}
-          style={phone ? undefined : { top: 16 + Math.round((style.options.topClearanceFor?.(undefined) ?? style.options.topClearance ?? 0) * zoom * query.size) }}
+          className="absolute left-1/2 w-max max-w-[calc(100cqw-2rem)] -translate-x-1/2"
+          style={phoneLayout ? { top: phoneLayout.noticeTop, maxWidth: phoneLayout.noticeWidth / phoneLayout.noticeScale } : { top: 16 + Math.round((style.options.topClearanceFor?.(undefined) ?? style.options.topClearance ?? 0) * zoom * query.size) }}
         >
-          <div className="flex flex-col items-center gap-2" style={anchor(zoom * query.size, "top center")}>
+          <div className={`flex flex-col items-center ${phone ? "gap-1" : "gap-2"}`} style={phoneLayout ? { transformOrigin: "top center", transform: `scale(${phoneLayout.noticeScale})` } : anchor(zoom * query.size, "top center")}>
             {/* An online race's grid phase draws the lights' countdown and the launch tip, as the in-race HUD does */}
             {query.scenario === "grid" ? <StartLights race={t.race} ownLightsS={gtRing ? WAIT_TICKS : undefined} /> : null}
             {/* GT-Like's countdown ring, in the gantry's place as the in-race HUD draws it */}
@@ -531,6 +530,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             <FinalLapNotice race={t.race} hold />
             {query.limits && !ownCalls ? (
               <RaceControlBanner
+                compact={phoneSized}
                 status={{
                   ...t.trackLimits!,
                   message: { kind: "lap_invalid", text: "Track limits · lap deleted", detail: "Turn 4", atMs: 0 },
@@ -539,9 +539,13 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
                 race={Boolean(t.race)}
               />
             ) : null}
-            {query.flag && t.race && !ownCalls ? (
+            {t.race && !ownCalls ? (
               <RaceIncidentFeed
+                compact={phoneSized}
                 messages={t.race.raceControl}
+                vsc={t.race.vsc}
+                yellow={t.race.yellow}
+                doubleYellow={t.race.doubleYellow}
                 blueFlag={t.race.blueFlag}
                 blueFlagWarn={t.race.blueFlagWarn}
                 lappedAhead={t.race.lappedAhead}

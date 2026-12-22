@@ -218,10 +218,6 @@
       "label": "Brake help",
       "hint": "Modulates brake on lock-up (keyboard, ABS off)"
     },
-    "realism": {
-      "label": "Simulation realism",
-      "v4Fixed": "Always Full with V4 physics: only the driving aids make the car easier"
-    },
     "launch": {
       "label": "Launch"
     },

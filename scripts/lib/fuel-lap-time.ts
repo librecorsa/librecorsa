@@ -86,7 +86,8 @@ export function runFuelLapChecks(group: FuelLapGroup): void {
       `${v}: more fuel, slower lap`,
       // The LC26's autopilot drives the track's fixed speed profile, so a light car can't corner faster on it and
       // only gains on the exits: there it has to be no slower than the default, not strictly quicker
-      (v === "lc26" ? light <= base + 0.1 : light < base) && base < heavy && per10 > 0.05 && per10 < 1,
+      // A car whose default load is its full tank drives one load for both, so there the two laps are equal
+      (v === "lc26" ? light <= base + 0.1 : light < base) && (f.defaultKg === f.maxKg ? base === heavy : base < heavy) && per10 > 0.05 && per10 < 1,
       `${light.toFixed(3)} / ${base.toFixed(3)} / ${heavy.toFixed(3)} s at ${f.minKg} / ${f.defaultKg} / ${f.maxKg} kg, ${per10.toFixed(3)} s per 10 kg`
     );
   }
