@@ -1990,6 +1990,8 @@ export class F12026CarSim implements SimulatorCar {
   private overtakeLap = 0;
   /** The player's Automatic Overtake (2026 F1) */
   public autoOvertake = true;
+  /** Times `restorePose` has put the car back, for V4 (`v4SessionState`) */
+  private timesPutBack = 0;
   /** Race control's Low Grip Conditions (`WeatherContactSample.lowGrip`): the 2026 rules' wet-weather limits */
   private lowGrip = false;
   /** The last weather the car was given (`setWeatherSample`), for V4 (`v4SessionState`); read only */
@@ -3147,6 +3149,9 @@ export class F12026CarSim implements SimulatorCar {
     out.aeroPackageDeg[1] = pkg?.[1] ?? 0;
     out.inRace = this.inRace || !!this.raceControl?.racing;
     out.timeTrial = this.energyTimeTrial;
+    out.aidsLocked = !!this.raceControl?.racing && !!this.raceControl.aidsLocked;
+    out.autoOvertake = this.autoOvertake;
+    out.putBack = this.timesPutBack;
     const w = this.lastWeather;
     out.hasWeather = w !== null;
     if (w) {
@@ -3350,6 +3355,7 @@ export class F12026CarSim implements SimulatorCar {
 
   /** Back on the ground at a recorded pose, rolling at its speed, with the tyres as they are now */
   public restorePose(pose: { x: number; z: number; yawRad: number; speedMs: number; s?: number; lapCount?: number; outLap?: boolean; pitLane?: boolean }): void {
+    this.timesPutBack++;
     // Put back: the lap under way can't count. Restore recorded outLap state when supplied (so rewinding from lap 1
     // back onto the out-lap does not count the out-lap as a lap), otherwise preserve the current out-lap flag.
     if (pose.outLap !== undefined) this.lineCrossingStartsLap = pose.outLap;
