@@ -98,6 +98,7 @@ EXTRA = {
     "aerials": ((0.90, 1.70, 1.65), (0.0, 0.84, 1.23), 100),
     "rearlamp": ((1.15, 3.30, 0.95), (0.66, 2.15, 0.69), 130),
     "rainlight": ((0.35, 3.10, 0.80), (0.0, 2.15, 0.622), 170),
+    "handle": ((2.3, 0.05, 1.05), (0.92, 0.500, 0.745), 170),
     "numberlamp": ((2.0, -0.20, 0.95), (0.91, 0.08, 0.80), 150),
     "marker": ((2.0, -1.20, 0.75), (0.98, -0.80, 0.62), 190),
     "dots": ((0.90, -1.00, 1.60), (0.38, -0.02, 1.13), 130),
@@ -132,6 +133,7 @@ DETAILS = {
     "d_dash": ((0.300, 0.300, 0.985), (0.215, -0.330, 0.800), 44, ("STEER", "ROT_", "REVLED_WHEEL")),
     "d_dashleft": ((0.420, 0.120, 0.960), (0.640, -0.360, 0.800), 40, ("STEER", "ROT_", "REVLED_WHEEL")),
     "d_seat": ((-0.300, -0.420, 1.080), (0.350, 0.470, 0.500), 44, ("windscreen", "STEER", "ROT_", "REVLED_WHEEL", "nets", "interior_dash", "MIRROR_0", "dash_display", "REVLED_COWL", "interior_switches")),
+    "d_seatall": ((-0.250, -0.720, 1.020), (0.340, 0.400, 0.610), 46, ("windscreen", "STEER", "ROT_", "REVLED_WHEEL", "nets", "interior_dash", "MIRROR_0", "dash_display", "REVLED_COWL", "interior_switches", "interior_roof", "roof", "bonnet", "interior_cage", "WIPER", "cowl", "front_wing", "interior_pedals", "interior_kit")),
     "d_seatfoot": ((-0.020, -0.330, 0.720), (0.330, 0.040, 0.350), 40, ("STEER", "ROT_", "REVLED_WHEEL", "nets", "interior_dash", "MIRROR_0", "dash_display", "REVLED_COWL", "interior_switches")),
     "d_pedals": ((0.330, 0.020, 0.640), (0.345, -0.640, 0.230), 50, ("STEER", "ROT_", "REVLED_WHEEL", "interior_dash", "dash_display", "REVLED_COWL", "MIRROR_0")),
     "d_door": ((0.260, 0.180, 0.900), (0.860, 0.080, 0.560), 74, ("STEER", "ROT_", "REVLED_WHEEL")),
@@ -399,14 +401,18 @@ def look_lit(scene, samples, clay, night=False):
     return fl
 
 
-def lamps(lit):
-    """The car's lamps the way the game lights them: whatever is called a headlight or a tail light glows"""
+JOBS = {"head": ("headlight", (0.86, 0.93, 1.0), 9.0), "tail": ("taillight", (1.0, 0.03, 0.02), 4.0), "marker": ("side_marker", (1.0, 0.36, 0.04), 5.0),
+        "brake": ("brakelight", (1.0, 0.03, 0.02), 6.0), "hazard": ("hazard", (1.0, 0.26, 0.01), 3.0), "rain": ("rain_light", (1.0, 0.03, 0.02), 9.0)}
+
+
+def lamps(on):
+    """The car's lamps the way the game lights them, by their materials' names; `on`: the jobs that are lit"""
     for m in bpy.data.materials:
-        for key, colour, power in (("headlight", (0.86, 0.93, 1.0), 9.0), ("taillight", (1.0, 0.03, 0.02), 4.0), ("side_marker", (1.0, 0.36, 0.04), 5.0)):
+        for job, (key, colour, power) in JOBS.items():
             if key in m.name.lower() and m.node_tree:
                 b = m.node_tree.nodes["Principled BSDF"]
                 b.inputs["Emission Color"].default_value = (*colour, 1)
-                b.inputs["Emission Strength"].default_value = power if lit else 0.0
+                b.inputs["Emission Strength"].default_value = power if job in on else 0.0
 
 
 def look_sun(scene, samples):
@@ -450,10 +456,10 @@ def look_dark(scene, samples):
     scene.view_settings.exposure = 1.3
 
 
-def render(out, look, views, size, samples, tag="", nudges=(0.0,)):
+def render(out, look, views, size, samples, tag="", nudges=(0.0,), cycles=False, lit=("head", "tail", "marker")):
     scene = bpy.context.scene
     before = set(bpy.data.objects)
-    lamps(look in ("night", "dark", "lit"))
+    lamps(lit if look in ("night", "dark", "lit") else ())
     if look.startswith("zebra"):
         look_zebra(scene, look == "zebra2")
     elif look == "sun":
@@ -463,6 +469,10 @@ def render(out, look, views, size, samples, tag="", nudges=(0.0,)):
     else:
         look_lit(scene, samples, look == "clay", look == "night")
     r = scene.render
+    if cycles:                                       # slow, but it traces real shadows: to tell the mesh from the renderer
+        r.engine = "CYCLES"
+        scene.cycles.device, scene.cycles.samples, scene.cycles.use_denoising = "CPU", samples, True
+        tag += "traced_"
     r.resolution_x, r.resolution_y, r.resolution_percentage = size[0], size[1], 100
     r.image_settings.file_format = "JPEG"
     r.image_settings.quality = 90
@@ -498,6 +508,8 @@ def main():
     ap.add_argument("--only", default="", help="show just the objects whose name contains one of these (comma separated)")
     ap.add_argument("--hide", default="", help="hide objects whose name contains one of these (comma separated)")
     ap.add_argument("--paint", type=float, nargs=3, help="the paint's colour (linear), to see the shape by more than white")
+    ap.add_argument("--lamps", default="head,tail,marker", help="which lamps burn in the looks lit and night (" + ", ".join(JOBS) + ")")
+    ap.add_argument("--traced", action="store_true", help="trace the light instead of Eevee's shadow maps")
     a = ap.parse_args(argv)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=a.glb)
@@ -509,7 +521,7 @@ def main():
             if m.name.startswith("body_paint"):
                 m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*a.paint, 1)
     for look in sorted(a.look.split(","), key=["material", "lit", "night", "sun", "dark", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
-        render(a.out, look, a.views.split(","), a.size, a.samples, a.tag, a.nudges)
+        render(a.out, look, a.views.split(","), a.size, a.samples, a.tag, a.nudges, a.traced, a.lamps.split(","))
 
 
 if __name__ == "__main__":
