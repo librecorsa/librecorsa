@@ -94,6 +94,10 @@ def mouth(p):
         P_ = land(BASE, FRONTV, q)
         return np.stack([q[:, 0], np.maximum(P_[:, 1], -2.18) + 0.105 + (q[:, 1] - 0.12) * 0.55, q[:, 1]], 1)
     hexmesh(p, f, back, 0.024, 0.0032, "grille_mesh_black")
+    # the radiator's face, leaning back behind the mouth and the grille
+    x, t = np.linspace(-0.66, 0.66, 9), np.array([0.0, 1.0])
+    core = np.stack([np.stack([x, np.full(9, -1.915 + 0.20 * k), np.full(9, 0.078 + 0.50 * k)], 1) for k in t])
+    grid(p, core, "liner_black", out=(0, -1, 0.4))
     # turning vanes: two a side, carrying the splitter
     for x, lean in ((0.215, 0.04), (0.455, 0.16)):
         for s in (1, -1):

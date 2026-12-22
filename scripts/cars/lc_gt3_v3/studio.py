@@ -38,6 +38,8 @@ EXTRA = {
     "gill": ((2.3, -0.1, 0.62), (0.85, -0.85, 0.42), 45),
     "deck": ((1.3, 3.4, 1.75), (0.1, 1.55, 0.85), 45),
     "under": ((1.8, -3.6, -1.6), (0.0, 0.0, 0.1), 32),
+    "arch": ((2.6, 2.6, 1.0), (0.95, 1.45, 0.72), 130),
+    "underwheel": ((1.7, -2.6, -0.9), (0.62, -1.3, 0.12), 60),
     "roof": ((2.4, -2.4, 2.0), (0.0, 0.2, 0.95), 50),
     "sill": ((2.6, 0.6, 0.45), (0.9, 0.0, 0.30), 40),
     "lamp": ((1.75, -3.35, 0.95), (0.74, -2.02, 0.56), 85),
@@ -210,7 +212,7 @@ def render(out, look, views, size, samples, tag=""):
         scene.camera = cam
         for o in bpy.data.objects:
             if o.name.startswith("floor") and len(o.data.vertices) == 4:
-                o.hide_render = v == "under"
+                o.hide_render = v.startswith("under")
         r.filepath = os.path.join(out, f"{tag}{look}_{v}.jpg")
         bpy.ops.render.render(write_still=True)
         print("rendered", r.filepath, flush=True)

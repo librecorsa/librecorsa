@@ -12,33 +12,35 @@ from smooth import path, polyline_resample, unit
 
 def build(P, L):
     p = P["floor"] = Part("floor")
-    half = path([(0.0, -1.735), (0.560, -1.735, "c"), (0.560, -0.950, "c"), (0.815, -0.940, "c"), (0.815, 0.965, "c"), (0.640, 0.975, "c"), (0.640, 1.115, "c"), (0.0, 1.115)], per=4)
+    half = path([(0.0, -1.735), (0.582, -1.735, "c"), (0.582, -0.950, "c"), (0.815, -0.940, "c"), (0.815, 0.965, "c"), (0.640, 0.975, "c"), (0.640, 1.115, "c"), (0.0, 1.115)], per=4)
     loop = np.concatenate([half, (half[::-1] * [-1, 1])[1:-1]])
     plate(p, loop, lambda q: np.stack([q[:, 0], q[:, 1], np.full(len(q), 0.066)], 1), 0.010, CARBON, h=0.4, corner=0.02, edge_h=0.2, round_n=2)
     q = Part("liners")
-    liner(q, "F", 0.575, -24, 196)
-    liner(q, "R", 0.625, -24, 205)
+    liner(q, "F", 0.575, -24, 196, (-0.948, 0.071), (-1.732, 0.071))
+    liner(q, "R", 0.625, -24, 205, (1.748, 0.184), (0.968, 0.071))
     P["liners"] = q.both()
     P["backing"] = backing(L)
 
 
-def liner(p, end, x_in, a0, a1):
-    """The inside of a wheel arch: a drum round the wheel from the inner wall to just inside the body's skin"""
+def liner(p, end, x_in, a0, a1, behind, ahead):
+    """The inside of a wheel arch: a drum round the wheel from the inner wall to just inside the body's skin, running
+    down at both ends to the floor (`behind` and `ahead`: y, z)"""
     c = F.ARCH[end]
     yc, zc = (-F.WHEEL_Y if end == "F" else F.WHEEL_Y) + c["dy"], F.HUB_Z[end] + c["dz"]
     r = c["r"] + 0.022
     a = np.radians(np.linspace(a0, a1, 45))
     y, z = yc + r * np.cos(a), zc + r * np.sin(a)
+    N = -np.stack([0 * y, np.cos(a), np.sin(a)], 1)
+    y, z = np.r_[behind[0], y, ahead[0]], np.r_[behind[1], z, ahead[1]]
+    N = np.concatenate([N[:1], N, N[-1:]])
     q = np.stack([y, z], 1)
     xb = land(BASE, SIDEV, q)[:, 0] - 0.010
     if end == "F":          # behind the front wheel the arch opens into the exit
         xb = np.where(y > yc, land(DOOR, SIDEV, q)[:, 0] - 0.004, xb)
     G = np.stack([np.stack([x_in + (xb - x_in) * t, y, z], 1) for t in (0, 0.5, 1)])
-    N = -np.stack([0 * y, np.cos(a), np.sin(a)], 1)
     grid(p, G, "liner_black", N=np.tile(N, (3, 1, 1)))
-    # the inner wall, with the wheel's bay closed off down to the floor
-    ring = np.stack([np.full(len(y), x_in), y, np.maximum(z, 0.072)], 1)
-    cap(p, ring, "liner_black", (1, 0, 0))
+    # the inner wall
+    cap(p, np.stack([np.full(len(y), x_in), y, z], 1), "liner_black", (1, 0, 0))
 
 
 def backing(L):

@@ -187,7 +187,7 @@ def guides(L, only=None):
     fl = np.array([-1, 1, 1])
     B = BASE
     want = lambda *names: only is None or any(n in only for n in names)
-    front_r, rear_r = (0.3800, 0.3930, 0.4055, 0.4095, 0.4140, 0.4185, 0.4230, 0.4275, 0.4320, 0.4365), (0.4170, 0.4215, 0.4260, 0.4310, 0.4360, 0.4410, 0.4460, 0.4510)
+    front_r, rear_r = (0.3800, 0.3930, 0.4055, 0.4095, 0.4140, 0.4185, 0.4230, 0.4275, 0.4320, 0.4365), (0.3920, 0.4045, 0.4170, 0.4215, 0.4260, 0.4310, 0.4360, 0.4410, 0.4460, 0.4510)
     if want("wing", "nose"):
         r = F.arch_guide(B, "F", front_r)
         m = F.arch_mask("F", front_r[0] - 0.006, front_r[-1] + 0.006)
@@ -197,7 +197,7 @@ def guides(L, only=None):
         G["wing"] = [(r, m), (sh, sm)]
     if want("quarter", "tail"):
         r = F.arch_guide(B, "R", rear_r)
-        m = F.arch_mask("R", rear_r[0] - 0.004, rear_r[-1] + 0.006)
+        m = F.arch_mask("R", rear_r[0] - 0.006, rear_r[-1] + 0.006)
         G["tail"] = [(np.concatenate([r, r * fl]), m)]
         a = float(RIM.flat(np.array([[0.9, 0.62, 0.8]]))[0, 0])
         sh = F.shoulder_guide(B, RIM, a, RIM.TOTAL - 0.05)
@@ -244,7 +244,7 @@ def build_panels(L, H, only=None):
 
     # the skin under the wing's trailing edge, behind the wheel
     loop = line(D, RIM, [("side", -0.462, 0.655, "c"), ("side", -0.60, 0.648), ("side", -0.78, 0.625), ("side", -0.94, 0.590, "c"), ("side", -0.965, 0.40),
-                         ("side", -0.955, 0.165, "c"), ("side", -0.70, 0.170), ("side", -0.440, sill_z(-0.44), "c")])
+                         ("side", -0.955, 0.078, "c"), ("side", -0.70, 0.078), ("side", -0.505, 0.078, "c"), ("side", -0.505, sill_z(-0.5), "c"), ("side", -0.440, sill_z(-0.44), "c")])
     cut("cove", "wheel_exit_skin", D, RIM, chain(loop, L["door_front_low"][::-1]), CARBON, 0.004, 0.014)
 
     foot_l = line(B, RIM, [("side", y, sill_z(y)) for y in (0.505, 0.13, -0.25)])
