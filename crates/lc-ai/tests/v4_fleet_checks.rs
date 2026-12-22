@@ -54,7 +54,7 @@ fn fleet() -> Option<Vec<(String, String)>> {
         .filter(|(id, _)| id != "ka100")
         .collect();
     cars.sort();
-    assert!(!required || cars.len() == 29, "the V4 fleet is 29 cars, not {}", cars.len());
+    assert!(!required || cars.len() == 35, "the V4 fleet is 35 cars, not {}", cars.len());
     Some(cars)
 }
 
