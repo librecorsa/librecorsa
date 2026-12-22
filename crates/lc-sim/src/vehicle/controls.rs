@@ -161,6 +161,15 @@ impl VehiclePhysics {
         self.request_shift(i32::from(gear), false);
     }
 
+    /// [`Self::request_shift`] by the automatic box. V4: down a gear, it does what a paddle box's control unit or a
+    /// driver on heel and toe does: the throttle opens as far as it takes and the clutch stays out until the engine
+    /// meets the new gear. A shift by hand has only the blip its car's data gives it, and may lock the driven wheels.
+    pub fn auto_request_shift(&mut self, target: i32) -> bool {
+        let shifted = self.request_shift(target, false);
+        self.v4_drive.rev_match |= shifted && self.model == PhysicsModel::V4 && self.since_downshift_s == 0.0;
+        shifted
+    }
+
     /// `requestShift`: the shift to `target` if the box takes it (`drum`: a motorcycle drum's step, as it is).
     pub fn request_shift(&mut self, target: i32, drum: bool) -> bool {
         let mut target = target;
@@ -204,6 +213,7 @@ impl VehiclePhysics {
             return false;
         }
         let down = g > 0 && g < self.gear;
+        self.v4_drive.rev_match = false;
         if g > self.gear {
             self.since_upshift_s = 0.0;
         }
@@ -240,7 +250,7 @@ impl VehiclePhysics {
 
     /// `autoShiftFor`: the auto box's shift for this step, if any.
     pub fn auto_shift_for(&mut self, throttle: f64, brake: f64) {
-        if !self.auto_shift || self.shift_timer > 0.0 {
+        if !self.auto_shift || self.shift_timer > 0.0 || self.v4_drive.rev_match {
             return;
         }
         if self.gear == 0 && throttle > 0.1 {
@@ -313,13 +323,13 @@ impl VehiclePhysics {
         if shift == 0 {
             let a = self.auto_shift_in;
             if self.ai_kickdown && self.kickdown_wanted(&a) {
-                self.request_shift(self.gear - 1, false);
+                self.auto_request_shift(self.gear - 1);
             }
             return;
         }
         let through_spin = shift > 0 && self.auto_shift_in.driven_spinning && road < self.auto_shift_schedule.upshift_rpm;
         // A shift taken through wheelspin is held like the driver's own: the gear below would only spin again
-        if self.request_shift(self.gear + i32::from(shift), false) && through_spin {
+        if self.auto_request_shift(self.gear + i32::from(shift)) && through_spin {
             let gear = self.gear;
             self.manual_shift.shifted(1, gear);
         }

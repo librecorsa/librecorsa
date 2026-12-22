@@ -24,6 +24,12 @@ use crate::v4::PhysicsModel;
 use crate::v4::driveline_v4::{DrivelineV4Input, DrivelineV4Params, solve as solve_driveline_v4_rows};
 use super::config_ext::{turbo_boost_asked, turbo_steady_boost};
 
+/// The longest an automatic's clutch waits for the engine to meet a lower gear (s) [est]: a turbo engine off its boost
+/// needs about 0.4 s for 3,000 rpm. Past it the clutch comes home over its ramp, whatever the engine does.
+const REV_MATCH_MAX_S: f64 = 0.5;
+/// How near the gear's speed the engine is when a down-shift's clutch goes home at once.
+const REV_MATCH_NEAR: f64 = 0.02;
+
 impl VehiclePhysics {
     // -----------------------------------------------------------------------------------------------------------------
     // Gears
@@ -414,19 +420,28 @@ impl VehiclePhysics {
         let mut plate = self.luts.throttle.evaluate(raw_throttle);
         // The blip of a down-shift opens the throttle on the free engine
         let dn = self.config.gearbox.downshift.clone();
-        let downshifting = dn.as_ref().is_some_and(|dn| self.since_downshift_s < dn.clutch_home_s && self.since_downshift_s < self.since_upshift_s);
+        // An automatic's clutch waits for the engine to meet the gear, however late that is
+        let wait_s = if self.v4_drive.rev_match { REV_MATCH_MAX_S } else { 0.0 };
+        let downshifting =
+            dn.as_ref().is_some_and(|dn| self.since_downshift_s < dn.clutch_home_s + wait_s && self.since_downshift_s < self.since_upshift_s);
+        self.v4_drive.rev_match &= downshifting;
         if let Some(dn) = &dn
             && downshifting
             && let Some(blip) = &dn.blip
-            && self.since_downshift_s < js::max(dn.neutral_s, dn.clutch_release_s)
+            && self.since_downshift_s < js::max(dn.neutral_s, dn.clutch_release_s) + wait_s
             && !stalled
         {
             let wanted = js::min((axle_omega * ratio).abs() * RADS2RPM, redline_rpm);
             let eng = &self.config.engine;
             let empties_s = eng.torque_response_s.as_ref().map_or(0.0, |r| r.fall) + 60.0 / js::max(rpm, idle_rpm);
             let still_gains = ((self.ice_plate * self.luts.power.evaluate(rpm) * 1000.0) / omega_e / eng.inertia) * empties_s * RADS2RPM;
-            if rpm + still_gains < wanted {
-                plate = js::max(plate, blip.level * js::min(1.0, self.since_downshift_s / js::max(1e-6, blip.rise_s)));
+            // What it still gains leaves the engine's friction out, so a blip that shuts by it can stop short of the
+            // gear. An automatic with its clutch ready to bite keeps the throttle open until the engine is there
+            let from = js::max(dn.neutral_s, dn.clutch_release_s);
+            let short = self.v4_drive.rev_match && self.since_downshift_s >= from && rpm < (1.0 - REV_MATCH_NEAR) * wanted;
+            if rpm + still_gains < wanted || short {
+                let level = if self.v4_drive.rev_match { 1.0 } else { blip.level };
+                plate = js::max(plate, level * js::min(1.0, self.since_downshift_s / js::max(1e-6, blip.rise_s)));
             }
         }
         // Air path: the plate the cylinders see trails the pedal's, plus one crank revolution
@@ -607,10 +622,12 @@ impl VehiclePhysics {
             && downshifting
         {
             let from = js::max(dn.neutral_s, dn.clutch_release_s);
-            if self.since_downshift_s >= from && (rpm - wheel_side_rpm).abs() < 0.02 * js::max(rpm, wheel_side_rpm) {
-                self.since_downshift_s = dn.clutch_home_s;
+            if self.since_downshift_s >= from && (rpm - wheel_side_rpm).abs() < REV_MATCH_NEAR * js::max(rpm, wheel_side_rpm) {
+                self.since_downshift_s = js::max(self.since_downshift_s, dn.clutch_home_s);
+                self.v4_drive.rev_match = false;
             } else {
-                let home = if self.since_downshift_s < from { 0.0 } else { (self.since_downshift_s - from) / js::max(1e-6, dn.clutch_home_s - from) };
+                let late = self.since_downshift_s - from - wait_s;
+                let home = if late < 0.0 { 0.0 } else { late / js::max(1e-6, dn.clutch_home_s - from) };
                 engage = js::min(engage, home);
             }
         }
@@ -1219,7 +1236,7 @@ impl VehiclePhysics {
         let power_w = smoothstep(inp.throttle, DIFF_POWER_PHASE[0], DIFF_POWER_PHASE[1]);
         let mut entry_w = brake_w * (1.0 - turned_in * (1.0 - brake_w));
         let mut exit_w = power_w * (1.0 - turned_in * (1.0 - power_w)) * (1.0 - brake_w);
-        let power_coeff;
+        let mut power_coeff;
         let mut coast_coeff = lerp(diff.coast, diff_cfg.coast_braking.unwrap_or(diff.coast), entry_w);
         if diff_cfg.three_phase == Some(true) {
             // Past the high-speed switch (and at a standstill launch) the exit map holds
@@ -1234,6 +1251,10 @@ impl VehiclePhysics {
             power_coeff = clamp((diff.power * ramp_diff_dial(self.diff_exit_level)) / ramp_diff_dial(self.diff_exit_default), 0.0, 1.0);
             coast_coeff = clamp((coast_coeff * ramp_diff_dial(self.diff_entry_level)) / ramp_diff_dial(self.diff_entry_default), 0.0, 1.0);
         }
+        // V4: the locking the data gives, in the solve's measure
+        let [ramp_share, preload_share] = if self.model == PhysicsModel::V4 { self.v4_diff_share } else { [1.0; 2] };
+        power_coeff *= ramp_share;
+        coast_coeff *= ramp_share;
         self.diff_active_phase = if entry_w > 0.5 {
             DiffPhase::Entry
         } else if exit_w > 0.5 {
@@ -1249,7 +1270,7 @@ impl VehiclePhysics {
         if v4_line {
             self.solve_driveline_v4(h, ratio, clutch_cap, t_driveline, tyre_torque, &w_w, &iw, [power_coeff, coast_coeff]);
         } else {
-            let diff_preload = diff.preload;
+            let diff_preload = diff.preload * preload_share;
             let mut lock_torque = diff_preload;
             // Four-wheel drive (`AwdData`): the centre coupling's row (a damper, implicit, clamped) and the coupled
             // axle's differential
@@ -1575,7 +1596,8 @@ impl VehiclePhysics {
         };
         let ds = &self.config.differential.settings;
         let delta = self.v4_drive.ramp_delta_deg;
-        let diff = self.v4_drive.diff_cache.get(&params, [ds.preload, coeff[0], coeff[1], ds.friction_faces, ds.power_ramp_deg + delta[0], ds.coast_ramp_deg + delta[1]]);
+        let preload = ds.preload * self.v4_diff_share[1];
+        let diff = self.v4_drive.diff_cache.get(&params, [preload, coeff[0], coeff[1], ds.friction_faces, ds.power_ramp_deg + delta[0], ds.coast_ramp_deg + delta[1]]);
         let mut wheel_inertia = *iw;
         let mut wheel_free = *w_w;
         let mut wheel_omega = [0.0; 4];

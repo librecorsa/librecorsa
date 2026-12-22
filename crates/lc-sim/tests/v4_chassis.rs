@@ -3,7 +3,7 @@
 
 use lc_math::det64;
 use lc_sim::PhysicsModel;
-use lc_sim::config::CarPhysicsConfig;
+use lc_sim::config::{CarPhysicsConfig, FuelTank};
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::{FlatGroundQuery, GroundHit, GroundQuery};
@@ -133,4 +133,206 @@ fn braking_on_a_bank_turns_the_car_as_leaning_gravity_does() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// ---- the wheels' spin
+
+/// In the air the brakes and the engine can only trade spin between the wheels and the rest of the car: braking four
+/// wheels that roll forward pitches the nose down by the angular momentum they lose.
+#[test]
+fn braking_the_wheels_in_the_air_pitches_the_nose_down() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (name, cfg) in CARS {
+        // The wheels' spin, and the pitch momentum of the body with its hubs, which rise and fall on their own (kg m²/s,
+        // + rolling forward and nose down, both about the car's left)
+        let fly = |brake: f64| {
+            let mut c = car(cfg(), 50.0, &flat);
+            lift(&mut c, 60.0);
+            for _ in 0..100 {
+                c.step(DT, &VehicleInputs { brake, ..Default::default() }, &env);
+            }
+            let ch = &c.config.chassis;
+            let (mut spin, mut pitch) = (0.0, c.angular_velocity.dot(c.ex) * c.inertia_body.x);
+            for w in &c.wheels {
+                spin += c.axles[usize::from(!w.is_front)].wheel_inertia * w.omega;
+                let hub_kg = if w.is_front { ch.unsprung_mass_front } else { ch.unsprung_mass_rear };
+                pitch -= hub_kg * w.hardpoint.z * (w.hub_vy - c.velocity.y);
+            }
+            (spin, pitch)
+        };
+        let ((rolling, free), (braked, nose_down)) = (fly(0.0), fly(1.0));
+        let (lost, got) = (rolling - braked, nose_down - free);
+        println!("{name}: the wheels lost {lost:.0} of {rolling:.0} kg m²/s, the car pitched by {got:.0}");
+        assert!(lost > 0.5 * rolling, "{name}: the wheels still spin, {braked:.0} of {rolling:.0} kg m²/s");
+        assert!((got - lost).abs() < 0.05 * lost, "{name}: the wheels lost {lost:.0} kg m²/s and the car pitched by {got:.0}");
+    }
+}
+
+// ---- where the mass is
+
+/// Round a steady turn the tyres' side forces act, taken together, through the car's centre of mass: that is what
+/// turning steadily is. Fuel in a tank behind the car moves that centre back, and so more of the turn onto the rear.
+#[test]
+fn a_steady_turn_pulls_through_the_real_centre_of_mass() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    const FUEL_KG: f64 = 100.0;
+    const TANK_Z_M: f64 = -1.2;
+    for (name, cfg) in CARS {
+        let centre = |fuel_kg: f64| {
+            let mut config = cfg();
+            config.chassis.fuel_tank = Some(FuelTank { y: -0.1, z: TANK_Z_M });
+            let mut options = VehiclePhysicsOptions::new(config);
+            options.air_density = Some(1.2);
+            options.model = PhysicsModel::V4;
+            let mut c = VehiclePhysics::new(options);
+            c.set_fuel_mass(fuel_kg);
+            c.compute_static_geometry();
+            c.reset(0.0, 0.0, 0.0, 20.0, false, &flat, None);
+            let (mut side, mut turn) = (0.0, 0.0);
+            for step in 0..3000 {
+                let forward = c.velocity.dot(c.ez);
+                c.step(DT, &VehicleInputs { throttle: (0.2 + 0.4 * (20.0 - forward)).clamp(0.0, 1.0), steer: 0.25, ..Default::default() }, &env);
+                if step >= 2500 {
+                    for w in &c.wheels {
+                        let (s, k) = det64::sin_cos(w.steer_rad);
+                        let (across, along) = (w.fx * s + w.fy * k, w.fx * k - w.fy * s);
+                        side += across;
+                        turn += w.hardpoint.z * across - w.hardpoint.x * along + w.mz + w.mz_twist;
+                    }
+                }
+            }
+            let across_g = side / 500.0 / c.total_mass_kg / 9.80665;
+            assert!(across_g.abs() > 0.3, "{name}: hardly turning, {across_g:.2} g");
+            (turn / side, c.total_mass_kg)
+        };
+        let ((dry, dry_kg), (full, full_kg)) = (centre(0.0), centre(FUEL_KG));
+        let want = (dry * dry_kg + FUEL_KG * TANK_Z_M) / full_kg;
+        println!("{name}: the turn pulls {full:.3} m ahead of the axle balance, {want:.3} due ({dry:.3} empty)");
+        assert!((full - want).abs() < 0.015, "{name}: the turn pulls {full:.3} m ahead of the axle balance, {want:.3} due ({dry:.3} empty)");
+    }
+}
+
+// ---- the bump rubbers
+
+/// A bump rubber isn't bonded to the damper: however fast the wheel leaves it, it can lose its push but never pull.
+/// With every damper and inerter off, a corner in the rubber then carries at least what it carries at the rubber's
+/// edge. The cars are packed to a centimetre of travel, for the LC26's plank to leave its rubbers something to do.
+#[test]
+fn a_bump_rubber_never_pulls_the_wheel_up() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (name, cfg) in CARS {
+        let mut config = cfg();
+        for d in [&mut config.suspensions.dampers_controller.front, &mut config.suspensions.dampers_controller.rear] {
+            for m in [&mut d.base, &mut d.heave, &mut d.roll, &mut d.pitch] {
+                (m.slow_bump, m.fast_bump, m.slow_rebound, m.fast_rebound) = (0.0, 0.0, 0.0, 0.0);
+            }
+        }
+        for axle in [&mut config.suspensions.front, &mut config.suspensions.rear] {
+            (axle.bump_stop.range, axle.bump_stop.packer_gap) = (0.01, None);
+        }
+        let mut c = car(config, 0.0, &flat);
+        c.ban_v4_inerters();
+        lift(&mut c, 0.6);
+        // Each corner's force at the rubber's edge on the way in, and the least it has inside on the way out
+        let (mut edge, mut least) = ([0.0f64; 4], [f64::INFINITY; 4]);
+        for _ in 0..500 {
+            c.step(DT, &VehicleInputs::default(), &env);
+            for (i, w) in c.wheels.iter().enumerate() {
+                if w.bump_stop_travel > 0.0 && w.compression_vel > 0.0 && least[i].is_infinite() {
+                    edge[i] = w.suspension_force;
+                } else if w.bump_stop_travel < 0.0 && w.compression_vel < -0.05 {
+                    least[i] = least[i].min(w.suspension_force);
+                }
+            }
+        }
+        println!("{name}: at the edge {edge:.0?} N, least inside {least:.0?} N");
+        for i in 0..4 {
+            assert!(edge[i] > 0.0 && least[i].is_finite(), "{name}: corner {i} never came back out of its rubber");
+            assert!(least[i] > 0.97 * edge[i], "{name}: corner {i} fell to {:.0} N in its rubber, {:.0} N at its edge", least[i], edge[i]);
+        }
+    }
+}
+
+// ---- a car off its wheels
+
+/// Turns the standing car about its length by `degrees`, `up` metres over the road. Its hubs stay where the engine keeps
+/// a turned car's: under their hardpoints by their travel times how upright it is, at least 0.3 of it.
+fn tip(c: &mut VehiclePhysics, degrees: f64, up: f64) {
+    let (s, k) = det64::sin_cos(0.5 * degrees.to_radians());
+    c.quaternion.set(0.0, 0.0, s, k);
+    c.position.y += up;
+    c.update_basis();
+    for w in &mut c.wheels {
+        let r = w.hardpoint.rotated(c.quaternion);
+        let from_hub = w.hub_y - w.hardpoint_world.y;
+        w.hardpoint_world.set(c.position.x + r.x, c.position.y + r.y, c.position.z + r.z);
+        w.hub_y = w.hardpoint_world.y + from_hub * c.ey.y.max(0.3);
+    }
+}
+
+/// The car's energy by its motion and height (J/kg).
+fn energy(c: &VehiclePhysics) -> f64 {
+    let (v, w) = (c.velocity, c.angular_velocity);
+    let hubs = c.total_mass_kg - c.sprung_mass_kg;
+    let i = c.inertia_body;
+    let spin = i.x * w.dot(c.ex) * w.dot(c.ex) + i.y * w.dot(c.ey) * w.dot(c.ey) + i.z * w.dot(c.ez) * w.dot(c.ez);
+    let rising: f64 = c.wheels.iter().map(|h| 0.25 * hubs * (0.5 * h.hub_vy * h.hub_vy + 9.80665 * h.hub_y)).sum();
+    (0.5 * c.total_mass_kg * (v.x * v.x + v.z * v.z) + c.sprung_mass_kg * (0.5 * v.y * v.y + 9.80665 * c.position.y) + 0.5 * spin + rising)
+        / c.total_mass_kg
+}
+
+/// Dropped from a metre up at any angle a car comes to rest on whatever is under it, never with more energy than it
+/// began with. Upside down it lies on its roof, its centre of mass as far up as the roof is over it.
+#[test]
+fn a_car_dropped_at_any_angle_comes_to_rest_on_the_road() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (name, cfg) in CARS {
+        for degrees in [0.0, 45.0, 85.0, 95.0, 135.0, 180.0] {
+            let mut c = car(cfg(), 0.0, &flat);
+            tip(&mut c, degrees, 1.0);
+            let start = energy(&c);
+            let mut most = start;
+            for _ in 0..3000 {
+                c.step(DT, &VehicleInputs::default(), &env);
+                assert!(c.state_is_sane(), "{name} at {degrees}°: blew up");
+                most = most.max(energy(&c));
+            }
+            println!("{name} at {degrees}°: {:+.2} J/kg at most, up {:.2}, centre {:.2} m up, {:.3} m/s, {:.3} rad/s", most - start, c.ey.y, c.position.y, c.velocity.length(), c.angular_velocity.length());
+            // What the springs held is in no figure here: under 1 J/kg, 10 cm of fall
+            assert!(most - start < 1.0, "{name} at {degrees}°: {:.1} J/kg out of nothing", most - start);
+            assert!(c.velocity.length() < 0.1 && c.angular_velocity.length() < 0.1, "{name} at {degrees}°: still moving");
+            let least_m = if degrees < 180.0 { 0.2 } else { 0.5 };
+            assert!(c.position.y > least_m, "{name} at {degrees}°: its centre is {:.2} m up", c.position.y);
+            assert!(degrees < 180.0 || c.ey.y < -0.9, "{name}: got up off its roof, {:.2} up", c.ey.y);
+        }
+    }
+}
+
+/// Bodywork on asphalt (Rose and Beauchamp, SAE 2009-01-0093).
+const BODY_FRICTION: f64 = 0.5;
+
+/// A car sliding on its roof slows as measured ones do, by the friction of bodywork on asphalt.
+#[test]
+fn a_car_on_its_roof_slides_as_bodywork_does() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (name, cfg) in CARS {
+        let mut c = car(cfg(), 0.0, &flat);
+        tip(&mut c, 180.0, 0.6);
+        // Down on its roof first
+        for _ in 0..1000 {
+            c.step(DT, &VehicleInputs::default(), &env);
+        }
+        c.velocity.z = 15.0;
+        for _ in 0..500 {
+            c.step(DT, &VehicleInputs::default(), &env);
+        }
+        let slowed_g = (15.0 - c.velocity.z) / 9.80665;
+        println!("{name}: {slowed_g:.3} g on its roof");
+        assert!((slowed_g - BODY_FRICTION).abs() < 0.05, "{name}: slows at {slowed_g:.2} g, {BODY_FRICTION} due");
+    }
 }

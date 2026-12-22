@@ -9,7 +9,7 @@
 //! | `aero_map_4d` | the car has no ride-height map of its own | the car's own map |
 //! | `wishbone` (front, rear) | the axle's hardpoints are a double wishbone that closes over its travel | the V3 table |
 //! | `driveline_cn` | two driven wheels, no four-wheel drive, no electric axle | the V3 driveline |
-//! | `heave_inerter` (front, rear) | the axle has a working heave spring | no inerter on that axle |
+//! | `heave_inerter` (front, rear) | the axle has a working heave spring and the car's rules allow an inerter | no inerter on that axle |
 //!
 //! On V3 every part is off.
 
@@ -62,7 +62,7 @@ impl VehiclePhysics {
         let [dl, dr] = self.driven_wheels;
         let heave = |ai: usize| {
             let a = &self.axles[ai];
-            a.heave_active && a.spec.heave.rate > 0.0
+            a.heave_active && a.spec.heave.rate > 0.0 && !self.v4_inerters_banned
         };
         V4Coverage {
             v4: true,

@@ -34,6 +34,7 @@ use crate::suspension_kinematics::solve_axle_kinematics_3d;
 use crate::tyre_aux::tyre_centrifugal_growth_m;
 use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
+use super::body_ground::WHEEL_LEAN_UP;
 use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
 use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign, stored_slip};
 use crate::v4::suspension_v4::{
@@ -302,7 +303,12 @@ impl VehiclePhysics {
         }
         for i in 0..4 {
             if query_ground {
-                let grounded = if self.model == PhysicsModel::V4 { self.v4_envelope(i, ground) } else { self.query_contact_patch(i, ground) };
+                let mut grounded = if self.model == PhysicsModel::V4 { self.v4_envelope(i, ground) } else { self.query_contact_patch(i, ground) };
+                if v4_hubs && grounded {
+                    // A car on its side or its roof is off its treads
+                    let g = &self.wheels[i].ground;
+                    grounded = self.ey.x * g.nx + self.ey.y * g.ny + self.ey.z * g.nz >= WHEEL_LEAN_UP;
+                }
                 let w = &mut self.wheels[i];
                 w.grounded = grounded;
                 if grounded {
@@ -1203,7 +1209,9 @@ impl VehiclePhysics {
         if v4_hubs {
             self.v4_step_hubs(h, twisting, &v4_hub_loads, &strut_scales);
         }
-        if self.config.chassis.unsprung_inertia_at_hubs == Some(true) {
+        if v4_hubs {
+            self.add_mass_moments_v4(h, twisting);
+        } else if self.config.chassis.unsprung_inertia_at_hubs == Some(true) {
             self.add_hub_inertia_moments(h, twisting);
         }
         if twisting {
@@ -1241,8 +1249,9 @@ impl VehiclePhysics {
         self.body_specific_force =
             Vec3::new(self.force.x / self.total_mass_kg, self.force.y / self.sprung_mass_kg, self.force.z / self.total_mass_kg);
         self.force.y -= self.sprung_mass_kg * G;
-        // The fuel's weight acts at the tank, not at the CG: the moment of that offset
-        if let Some(tank) = self.config.chassis.fuel_tank.as_ref()
+        // The fuel's weight acts at the tank, not at the CG: the moment of that offset (V4's is in its mass moments)
+        if !v4_hubs
+            && let Some(tank) = self.config.chassis.fuel_tank.as_ref()
             && self.fuel_kg > 0.0
         {
             let mut r = Vec3::new(0.0, tank.y, tank.z);
@@ -1274,6 +1283,16 @@ impl VehiclePhysics {
             hx += spin * det64::cos(w.steer_rad);
             hz -= spin * det64::sin(w.steer_rad);
         }
+        if self.model == PhysicsModel::V4 {
+            // V4: the moment that spins a wheel up or down turns the car the other way: without it the brakes and the
+            // engine could not pitch a car in the air, nor take their share of the load transfer on the road. A car
+            // held for its settle has its wheels' speeds set, not driven
+            if let Some([x, z]) = self.v4.wheel_spin {
+                tb.x -= (hx - x) / h;
+                tb.z -= (hz - z) / h;
+            }
+            self.v4.wheel_spin = if self.pinned_for_settle { None } else { Some([hx, hz]) };
+        }
         let lx = inertia.x * wb.x + hx;
         let ly = inertia.y * wb.y;
         let lz = inertia.z * wb.z + hz;
@@ -1299,6 +1318,9 @@ impl VehiclePhysics {
         }
 
         if !self.pinned_for_settle {
+            if v4_hubs {
+                self.v4_body_on_road(ground);
+            }
             self.apply_wall_contacts(walls);
         }
     }
@@ -1365,7 +1387,7 @@ impl VehiclePhysics {
             let knee = d.fast_threshold_ms;
             let rebound_knee = d.fast_rebound_threshold_ms.unwrap_or(knee);
             let knee_scale = damper_knee_scale(setup.damper_knee_pct[ai]);
-            let b = heave_inertance_kg(base[ai], setup.heave_inerter_pct[ai]);
+            let b = if self.v4_inerters_banned { 0.0 } else { heave_inertance_kg(base[ai], setup.heave_inerter_pct[ai]) };
             let bs = &axle.spec.bump_stop;
             let free_travel = js::max(0.002, bs.range - bs.packer_gap.unwrap_or(0.0));
             let kin = if ai == 0 { &self.front_kin } else { &self.rear_kin };
@@ -1393,7 +1415,14 @@ impl VehiclePhysics {
                 step.packer[side] = Packer {
                     gap_m: free_travel,
                     k: 0.0,
-                    c: if into > 0.0 { bs.damper.unwrap_or(rubber.damper) + bs.rising_damper.unwrap_or(rubber.rising_damper) * into } else { 0.0 },
+                    c: if into > 0.0 {
+                        let c = bs.damper.unwrap_or(rubber.damper) + bs.rising_damper.unwrap_or(rubber.rising_damper) * into;
+                        // The rubber isn't bonded to the damper's body: letting go, it can lose its push but not pull
+                        let push = (bs.rate + bs.progression * into) * into;
+                        if w.compression_vel < 0.0 { js::min(c, push / -w.compression_vel) } else { c }
+                    } else {
+                        0.0
+                    },
                 };
             }
             let v1 = step_hub_axle(&step, h);

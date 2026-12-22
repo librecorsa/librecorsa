@@ -11,6 +11,10 @@
 //! the brake ducts and the radiator ([`WakeSampleV4::cooling_airflow_multiplier`]). A crosswind carries the trail
 //! downwind, so the slipstream sits off the line the leader drove.
 //!
+//! How much downforce a car costs the one behind differs far more between classes than its downforce area alone says: a
+//! class with a published figure brings its own share and decay length ([`DirtyAirV4`], from the leader); the rest keep
+//! the constants below. The tow, the cooling and the spray are the same for all.
+//!
 //! Trails are fixed arrays (no allocation) and are read in car-index order.
 
 use lc_math::det64;
@@ -49,6 +53,37 @@ pub const CL_A_REF: f64 = 4.0;
 /// No wake felt nearer than this behind the leader (m).
 pub const WAKE_MIN_GAP_M: f64 = 2.2;
 
+/// A class's own dirty air: the share of its downforce a car of the class loses straight behind another, by the
+/// distance between them (front axle to front axle, and so centre to centre). It holds from [`DIRTY_AIR_FROM_M`] on, as
+/// the default wake's does; where the figure doesn't say how the front and the rear share it, they do as the default's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DirtyAirV4 {
+    /// The share lost 10 m behind.
+    pub loss_10m: f64,
+    /// The distance (m) over which it falls to 1/e.
+    pub decay_m: f64,
+}
+
+/// The dirty air grows no stronger nearer than this (m).
+pub const DIRTY_AIR_FROM_M: f64 = 8.0;
+/// The share of a car's downforce on its front axle that a loss of the whole is split by.
+pub const DF_FRONT_SHARE: f64 = 0.46;
+
+impl DirtyAirV4 {
+    /// The share of the downforce lost at `ds` m.
+    #[must_use]
+    pub fn loss(&self, ds: f64) -> f64 {
+        self.loss_10m * det64::exp(-(js::max(DIRTY_AIR_FROM_M, ds) - 10.0) / self.decay_m)
+    }
+
+    /// The front axle's and the rear's shares lost where the whole car loses `loss`.
+    #[must_use]
+    pub fn split(loss: f64) -> [f64; 2] {
+        let k = loss / (DF_FRONT_SHARE * FRONT_DF_LOSS + (1.0 - DF_FRONT_SHARE) * REAR_DF_LOSS);
+        [FRONT_DF_LOSS * k, REAR_DF_LOSS * k]
+    }
+}
+
 /// A car as its trail sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WakeEmitterV4 {
@@ -61,6 +96,8 @@ pub struct WakeEmitterV4 {
     /// Drag and downforce areas (m²).
     pub cd_a: f64,
     pub cl_a: f64,
+    /// The car's class's own dirty air, if it has one.
+    pub dirty_air: Option<DirtyAirV4>,
 }
 
 /// One parcel of wake.
@@ -184,6 +221,8 @@ impl Default for WakeSampleV4 {
 pub struct TrailHit {
     pub tow: f64,
     pub df: f64,
+    /// The share of downforce lost to a class's own dirty air ([`DirtyAirV4`]); 0 without one.
+    pub class_loss: f64,
     pub spray: f64,
     pub ds_m: f64,
     pub lateral_m: f64,
@@ -235,6 +274,9 @@ pub fn trail_hit(t: &LagrangianWakeTrail, p: [f64; 2]) -> TrailHit {
         if tow > best.tow {
             best.tow = tow;
         }
+        if let Some(class) = &e.dirty_air {
+            best.class_loss = js::max(best.class_loss, near * class.loss(ds) * df_lat * tow_fade);
+        }
         if df > best.df {
             best.df = df;
             best.ds_m = ds;
@@ -269,6 +311,7 @@ pub fn sample_wake_field(
     let mut spray_sq = 0.0;
     let mut df_sq = 0.0;
     let mut peak = 0.0f64;
+    let (mut front_cap, mut rear_cap) = (FRONT_DF_CAP, REAR_DF_CAP);
     for (j, t) in trails.iter().enumerate().take(count) {
         if j == car_idx || !t.live {
             continue;
@@ -279,8 +322,14 @@ pub fn sample_wake_field(
         }
         let h = trail_hit(t, pos_xz);
         let drag = TOW_DRAG_CUT * h.tow;
-        let front = FRONT_DF_LOSS * h.df;
-        let rear = REAR_DF_LOSS * h.df;
+        let (mut front, mut rear) = (FRONT_DF_LOSS * h.df, REAR_DF_LOSS * h.df);
+        if let Some(class) = &t.emitter.dirty_air {
+            [front, rear] = DirtyAirV4::split(h.class_loss);
+            // Several cars' together: capped as far over one's strongest as the default wake
+            let [f, r] = DirtyAirV4::split(class.loss(DIRTY_AIR_FROM_M));
+            front_cap = js::max(front_cap, f * (FRONT_DF_CAP / FRONT_DF_LOSS));
+            rear_cap = js::max(rear_cap, r * (REAR_DF_CAP / REAR_DF_LOSS));
+        }
         drag_sq += drag * drag;
         front_sq += front * front;
         rear_sq += rear * rear;
@@ -291,8 +340,8 @@ pub fn sample_wake_field(
     let wet = js::min(1.0, js::max(0.0, js::finite_or(wetness, 0.0)));
     WakeSampleV4 {
         drag_multiplier: 1.0 - js::min(DRAG_DEFICIT_CAP, det64::sqrt(drag_sq)),
-        front_downforce_multiplier: 1.0 - js::min(FRONT_DF_CAP, det64::sqrt(front_sq)),
-        rear_downforce_multiplier: 1.0 - js::min(REAR_DF_CAP, det64::sqrt(rear_sq)),
+        front_downforce_multiplier: 1.0 - js::min(front_cap, det64::sqrt(front_sq)),
+        rear_downforce_multiplier: 1.0 - js::min(rear_cap, det64::sqrt(rear_sq)),
         cooling_airflow_multiplier: js::max(COOLING_FLOOR, 1.0 - COOLING_LOSS * det64::sqrt(df_sq)),
         wake_intensity: js::min(1.0, peak),
         spray_intensity: if wet > 0.0 { js::min(1.0, det64::sqrt(spray_sq) * wet) } else { 0.0 },
@@ -308,7 +357,7 @@ mod tests {
         let v = 60.0;
         for n in 0..1500u32 {
             let z = v * f64::from(n) * 0.002;
-            let e = WakeEmitterV4 { x: 0.0, z, fwd_x: 0.0, fwd_z: 1.0, speed_ms: v, cd_a: 1.3, cl_a: 4.0 };
+            let e = WakeEmitterV4 { x: 0.0, z, fwd_x: 0.0, fwd_z: 1.0, speed_ms: v, cd_a: 1.3, cl_a: 4.0, dirty_air: None };
             trails[0].step(&e, [wind_x, 0.0], 0.002);
         }
         trails

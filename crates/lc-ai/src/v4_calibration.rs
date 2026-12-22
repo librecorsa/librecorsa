@@ -77,6 +77,100 @@
 //!
 //! The Porsche 911 RSR's 1325 kg is already its 2019 IMSA weight with the driver.
 //!
+//! **Unsprung mass** ([`unsprung_mass_kg`], applied by [`apply_mass`]), each front and each rear corner's, in place of
+//! the config's; the car's whole mass stays:
+//!
+//! | Car | Front, rear (kg) | Config's | Source |
+//! |---|---|---|---|
+//! | vw-scirocco-gtx, liana | 36, 27 | 90, 85 | [analogue: CarSim's B-class hatchback, 10.31 + 25.39 kg a side in front and 27.25 kg behind; arXiv 2111.10832, Table II] |
+//! | chaparral-2d, chaparral-2d-67 | 40, 47 | 65, 80 | [est]: the middle of a range from 34, 40 to 48, 54 kg for a 1966 sports-racer's magnesium wheel, tyre, disc and upright. No figure for the car or a named one is published, so this is the weaker of the two |
+//!
+//! The config's corners are 36 % of the Scirocco and 31 % of the Liana, against 13 and 11 % on the hatchback's; 34 and
+//! 31 % of the two Chaparrals, now 21 and 19 %.
+//!
+//! **Fuel tank** ([`fuel_tank_ahead_m`], applied by [`apply_mass`]): the porsche-911-rsr's 1.35 m ahead of the centre of
+//! gravity, in place of the config's 1.6, which puts it 0.25 m ahead of the front axle [analogue: its sister the 911 GT3
+//! Cup, whose cell sits over the front axle].
+//!
+//! **What the balance and the inertias are of** ([`mass_figures`]). V4 carries the sprung mass, the hubs and the fuel
+//! each where it is ([`lc_sim::v4::mass_v4`]), so it has to know which of them a config's figures count:
+//! - `frontWeightFraction` and `cgHeight` are the sprung mass's by the config's own definition, and are read so for the
+//!   LC25, LC26, F12026 and LC-LMDh, whose configs derive them that way, and for the AMG and the LC-GT3, whose two
+//!   readings differ by under 0.3 %. **Whole car**, hubs on, for 15 cars whose source data labels them "Front Weight
+//!   distribution" and "Actual CG height" of the "total vehicle weight … with driver and no fuel": aston-vantage-gte,
+//!   nissan-gtr-gt1, audi-r8-hit, bmw-m6-gt3, mtr-496r, nissan-r32-jtcc, bmw-m1-procar, porsche-934-rsr,
+//!   vw-scirocco-gtx, liana, chaparral-2d, chaparral-2d-67, ferrari-488-gte, oreca-07, porsche-911-rsr;
+//! - `inertia` is the **body's** without its hubs, for a body of the car's whole mass. Read as the whole car's, the F1
+//!   cars' would leave their bodies 3 to 17 kg m² in roll, which no body has (lc26, f12026-car, lc25). The Audi R8's is
+//!   the body's too: read as the whole car's, its yaw radius squared is 0.40 of the axles' distances' product. The
+//!   LC-LMDh's is the **whole car's**, as its config says (`LcLmdhConfig.ts`), and so are the Scirocco's measured ones
+//!   below; the KA100's config splits its own.
+//!
+//! The rest have the same fields in the same format with no label, so they are read the same way by **[analogy]**. What
+//! it would cost if that is wrong: the balance, as the front axle's share of the weight in points and the load
+//! transfer; the inertia, as the whole car's yaw inertia over what the other reading gives:
+//!
+//! | Car | Balance [analogy] | Front share, load transfer | Yaw inertia [analogy] |
+//! |---|---|---|---|
+//! | vanwall-680 | whole car (its height is labelled so, its split not) | +0.1, +6.0 % | +13 % |
+//! | nissan-r33-jgtc | whole car | +0.3, −1.1 % | +2 % |
+//! | mx5-gt4 | whole car | −0.3, −2.3 % | +5 % |
+//! | copa-montana | whole car | +0.2, −1.7 % | +1 % |
+//! | ligier-jsp4 | whole car | 0.0, +0.8 % | +4 % |
+//! | zonda-c12r | whole car | 0.0, +0.4 % | +3 % |
+//! | f1-2007 | whole car | −0.2, +4.7 % | +31 % |
+//! | cat04 | whole car | +0.9, −0.2 % | +17 % |
+//! | oreca-07, chaparral-2d, chaparral-2d-67 | labelled | - | +11, +14, +13 % |
+//! | porsche-911-rsr, amg-gt3, ferrari-488-gte, lc-gt3, aston-vantage-gte | - | - | +6 to +10 % |
+//! | every other car | - | - | under +9 % |
+//!
+//! **Body boxes** ([`body_box_m`], applied by [`apply_mass`]). Three cars' configs give inertias no solid body can have: a
+//! body's yaw inertia is at most its pitch and roll inertias together, and theirs is 1.8 to 2.7 times that, for yaw was
+//! taken on the car's outside dimensions and pitch and roll on a smaller box. On V4 all three come from one box of the
+//! car's mass, M/12 · (a² + b²), of its length, width and height:
+//!
+//! | Car | Length, width, height (m) | Source |
+//! |---|---|---|
+//! | zonda-c12r | 4.395, 2.055, 1.151 | the road car's, a C12 S 7.3 (https://auto-data.net/en/pagani-zonda-c12-s-7.3-v12-555hp-24005) |
+//! | ligier-jsp4 | 4.680, 1.900, 1.180 | length and width the car's (https://www.quaife.co.uk/new-ligier-js-p4-prototype-uses-quaife-transmission/); its height is not published [analogue: the same maker's closed Ligier JS P325, 1.18 m] |
+//! | copa-montana | 4.62, 1.83, 1.578 | length and width the config's own; no dimension of the race car is published [analogue for the height: the road Chevrolet Montana it is drawn as, second generation]. A race car sits lower: at 1.42 m roll would be 8 % less, pitch 2 % |
+//!
+//! **Measured inertias** ([`whole_car_inertia_kg_m2`], applied by [`apply_mass`]): the vw-scirocco-gtx's config turns
+//! harder for its size than any of 86 passenger cars NHTSA measured (yaw 0.33 of mass × wheelbase², theirs 0.21 to 0.30;
+//! SAE 1999-01-1336). On V4 its whole car has pitch 1393, roll 293 and yaw 1420 kg m² [class analogue: the 1986 Ford
+//! Escort XR3i of that database, 1039 kg on a wheelbase within 1 cm of the Scirocco's, 1491, 337 and 1519 kg m², scaled to
+//! the Scirocco's mass, wheelbase and track]. The config's: 1806, 386 and 1831.
+//!
+//! **Differential** ([`diff_share`], [`lc_sim::vehicle::VehiclePhysics::set_v4_diff_share`]): the solve's locking is each
+//! side's own, so while the differential slips its half-shafts differ by 2 · (preload + k · T). These cars' data gives
+//! that difference itself, so on V4 they lock with half of the config's figure:
+//!
+//! | Car | Ramps | Preload | What its data gives |
+//! |---|---|---|---|
+//! | lc-lmdh | ×0.5 | ×0.5 | both are the LMDh rules' measure, the full difference between input and output torque (Art. 9.11: 30 % on drive, 65 % on coast, 90 N·m) |
+//! | aston-vantage-gte, nissan-gtr-gt1, audi-r8-hit, bmw-m6-gt3, mtr-496r, nissan-r32-jtcc, nissan-r33-jgtc, bmw-m1-procar, porsche-934-rsr, vw-scirocco-gtx, liana, chaparral-2d, chaparral-2d-67, ferrari-488-gte, oreca-07, porsche-911-rsr, vanwall-680 | ×0.5 | the config's | the ramps' figure is labelled "1.0 = 100 % lock", and the solve locks fully at 0.5; their preload's label ("preload torque setting") doesn't say where it is measured, so it stays |
+//!
+//! Every other car's data doesn't say which it is, and keeps the config's.
+//!
+//! **Inerters** ([`inerters_banned`], [`lc_sim::vehicle::VehiclePhysics::ban_v4_inerters`]): V4 gives an axle with a
+//! heave spring an inerter, and the garage can turn it up or down. These cars' rules ban them, so they have none and the
+//! dial does nothing: lc26 and f12026-car (FIA F1 2026 Art. C10.2.6 a), lc25 (FIA F1 2025 Art. 10.2.6 a), oreca-07 (LMP2
+//! Art. 12.7), lc-lmdh and vanwall-680 (LMDh and LMH Art. 10.1.7). The f1-2007's season ran them; no rule was found for
+//! the audi-r8-hit or the mtr-496r: these three keep theirs.
+//!
+//! **Dirty air** ([`dirty_air`], [`lc_sim::v4::wake_v4::DirtyAirV4`]): the share of its downforce a Formula 1 car loses
+//! behind another, front axle to front axle, from the FIA's simulations as reported by The Race
+//! (https://www.the-race.com/formula-1/exclusive-new-data-f1-aero-losses-ruining-close-racing). Every other class keeps
+//! V4's one wake: no source was found for GT, LMDh, prototype or road cars.
+//!
+//! | Leader | 10 m behind | 20 m behind | Decay length |
+//! |---|---|---|---|
+//! | lc26, f12026-car | 20 % | 10 % | 14.4 m, through both |
+//! | lc25 (the 2022 rules' cars as they had become) | 24 % | 20 % | V4's own 56 m; only the 20 m figure is published |
+//! | f1-2007 | 45 % | 35 % | 39.8 m, through both [analogue: the 2019 car, the nearest one given; not the same rules] |
+//!
+//! How the front and the rear share the loss isn't published: as in V4's one wake, 0.28 to 0.16.
+//!
 //! **Drag** ([`drag_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `drag` and every wing's
 //! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift (but for [`lift_scale`]), the
 //! cooling openings' drag and the tow stay the config's:
@@ -335,7 +429,9 @@
 
 use lc_sim::config::{BrakeDiscGeometry, BrakeDiscSize, CarPhysicsConfig, DiscMaterial, HeightRef, LutPoints, WingData, WingName, PhysicsTyreCompound, TyresCompoundData, TyresModelData, TyresModelDataPartial};
 use lc_sim::vehicle::FFB_REFERENCE_NM;
+use lc_sim::v4::mass_v4::{InertiaFigure, MassFigures};
 use lc_sim::v4::thermal_v4::CureParams;
+use lc_sim::v4::wake_v4::{DF_DECAY_M, DirtyAirV4};
 
 use lc_math::det64;
 
@@ -360,6 +456,23 @@ pub struct AppliedCalibration {
     pub physics_model: Option<String>,
     /// `chassis.totalMassKg`, with the driver and no fuel (kg).
     pub mass_kg: Option<f64>,
+    /// `chassis.unsprungMassFront` and `Rear` (kg; [`unsprung_mass_kg`]).
+    pub unsprung_mass_kg: Option<[f64; 2]>,
+    /// The body box its inertias come from (length, width, height, m; [`body_box_m`]).
+    pub body_box_m: Option<[f64; 3]>,
+    /// `chassis.inertia` as the whole car's pitch, yaw and roll (kg m²; [`whole_car_inertia_kg_m2`]).
+    pub whole_car_inertia_kg_m2: Option<[f64; 3]>,
+    /// `chassis.fuelTank.z` (m; [`fuel_tank_ahead_m`]).
+    pub fuel_tank_ahead_m: Option<f64>,
+    /// The class's own dirty air ([`dirty_air`]).
+    pub dirty_air: Option<DirtyAirV4>,
+    /// The car's rules ban inerters: it has none ([`inerters_banned`]).
+    pub inerters_banned: bool,
+    /// The differential's ramps' and preload's share of the config's ([`diff_share`]).
+    pub diff_share: Option<[f64; 2]>,
+    /// What the config's balance and inertias are of ([`mass_figures`]); every identified car has one, so it is no value
+    /// applied.
+    pub mass_figures: Option<MassFigures>,
     /// The friction scales over the config's dry compounds.
     pub grip: Option<GripScale>,
     /// The dry compounds' peak friction past a load, in place of the config's curve there.
@@ -400,7 +513,7 @@ pub struct AppliedCalibration {
     pub upshift_rpm: Option<f64>,
     /// `brakes.discGeometry` ([`disc_geometry`]).
     pub disc_geometry: Option<BrakeDiscGeometry>,
-    /// The car was checked on V4 against the TS model and needs nothing ([`ts_parity`]).
+    /// The car was checked on V4 against the TS model and needs no factor ([`ts_parity`]).
     pub ts_parity: bool,
 }
 
@@ -413,6 +526,14 @@ impl AppliedCalibration {
             (Some(id), lc_sim::PhysicsModel::V4) => Self {
                 physics_model,
                 mass_kg: chassis_mass_kg(id),
+                unsprung_mass_kg: unsprung_mass_kg(id),
+                body_box_m: body_box_m(id),
+                whole_car_inertia_kg_m2: whole_car_inertia_kg_m2(id),
+                fuel_tank_ahead_m: fuel_tank_ahead_m(id),
+                dirty_air: dirty_air(id),
+                inerters_banned: inerters_banned(id),
+                diff_share: diff_share(id),
+                mass_figures: Some(mass_figures(id)),
                 grip: grip_scale(id),
                 load_curve: tyre_load_curve(id),
                 brake_torque_nm: brake_torque_nm(id),
@@ -449,11 +570,18 @@ impl AppliedCalibration {
             || self.tyre_size.is_some()
             || self.rotating_inertia.is_some()
             || self.tyre_mass_kg.is_some()
+            || self.unsprung_mass_kg.is_some()
+            || self.body_box_m.is_some()
+            || self.whole_car_inertia_kg_m2.is_some()
+            || self.diff_share.is_some()
+            || self.inerters_banned
+            || self.dirty_air.is_some()
+            || self.fuel_tank_ahead_m.is_some()
             || self.upshift_rpm.is_some()
             || self.disc_geometry.is_some()
     }
 
-    /// As JSON: `{physicsModel, identified, calibrated, massKg, lateral, longitudinal, loadCurve: {kneeN, exponent},
+    /// As JSON: `{physicsModel, identified, calibrated, massKg, unsprungMassKg: [front, rear], bodyBoxM: [length, width, height], wholeCarInertiaKgM2: [pitch, yaw, roll], fuelTankAheadM, diffShare: [ramps, preload], inertersBanned, dirtyAir: {loss10m, decayM}, massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
@@ -471,6 +599,17 @@ impl AppliedCalibration {
             "identified": self.physics_model.is_some(),
             "calibrated": self.any(),
             "massKg": self.mass_kg,
+            "unsprungMassKg": self.unsprung_mass_kg,
+            "bodyBoxM": self.body_box_m,
+            "wholeCarInertiaKgM2": self.whole_car_inertia_kg_m2,
+            "fuelTankAheadM": self.fuel_tank_ahead_m,
+            "diffShare": self.diff_share,
+            "inertersBanned": self.inerters_banned,
+            "dirtyAir": self.dirty_air.map(|d| lc_sim::serde_json::json!({"loss10m": d.loss_10m, "decayM": d.decay_m})),
+            "massFigures": self.mass_figures.map(|m| lc_sim::serde_json::json!({
+                "balance": if m.whole_car_balance { "wholeCar" } else { "sprung" },
+                "inertia": match m.inertia { InertiaFigure::Body => "body", InertiaFigure::WholeCar => "wholeCar", InertiaFigure::BodyWithHubYaw => "bodyWithHubYaw" },
+            })),
             "lateral": self.grip.map(|g| g.lateral),
             "longitudinal": self.grip.map(|g| g.longitudinal),
             "loadCurve": self.load_curve.map(|c| lc_sim::serde_json::json!({"kneeN": c.knee_n, "exponent": c.exponent})),
@@ -846,9 +985,26 @@ pub fn chassis_mass_kg(car_id: &str) -> Option<f64> {
     }
 }
 
-/// Car `car_id`'s V4 mass on `config` ([`chassis_mass_kg`]). The inertias scale with the mass, as a fuel load scales
-/// them; the centre of gravity's height, the weight distribution and the unsprung masses stay the config's.
+/// Car `car_id`'s V4 masses on `config`: the car's ([`chassis_mass_kg`]), its inertias scaled with it or from its own
+/// box ([`body_box_m`]) or measured ([`whole_car_inertia_kg_m2`]), its hubs' ([`unsprung_mass_kg`]) and where its fuel
+/// is ([`fuel_tank_ahead_m`]); the centre of gravity's height and the weight distribution stay the config's.
 pub fn apply_mass(car_id: &str, config: &mut CarPhysicsConfig) {
+    if let Some([length, width, height]) = body_box_m(car_id) {
+        let ch = &mut config.chassis;
+        let of = |a: f64, b: f64| ch.total_mass_kg / 12.0 * (a * a + b * b);
+        let (pitch, yaw, roll) = (of(length, height), of(length, width), of(width, height));
+        (ch.inertia.pitch, ch.inertia.yaw, ch.inertia.roll) = (pitch, yaw, roll);
+    }
+    if let Some([pitch, yaw, roll]) = whole_car_inertia_kg_m2(car_id) {
+        let i = &mut config.chassis.inertia;
+        (i.pitch, i.yaw, i.roll) = (pitch, yaw, roll);
+    }
+    if let Some([front, rear]) = unsprung_mass_kg(car_id) {
+        (config.chassis.unsprung_mass_front, config.chassis.unsprung_mass_rear) = (front, rear);
+    }
+    if let (Some(z), Some(tank)) = (fuel_tank_ahead_m(car_id), config.chassis.fuel_tank.as_mut()) {
+        tank.z = z;
+    }
     if let Some(m) = chassis_mass_kg(car_id) {
         let ch = &mut config.chassis;
         let k = m / ch.total_mass_kg;
@@ -857,6 +1013,98 @@ pub fn apply_mass(car_id: &str, config: &mut CarPhysicsConfig) {
         ch.inertia.roll *= k;
         ch.inertia.yaw *= k;
     }
+}
+
+/// Car `car_id`'s unsprung mass on V4, each front and each rear corner's (kg; see the module's table).
+#[must_use]
+pub fn unsprung_mass_kg(car_id: &str) -> Option<[f64; 2]> {
+    match physics_model(car_id) {
+        "vw-scirocco-gtx" | "liana" => Some([36.0, 27.0]),
+        "chaparral-2d" | "chaparral-2d-67" => Some([40.0, 47.0]),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s body box on V4, its length, width and height (m; see the module's table).
+#[must_use]
+pub fn body_box_m(car_id: &str) -> Option<[f64; 3]> {
+    match physics_model(car_id) {
+        "zonda-c12r" => Some([4.395, 2.055, 1.151]),
+        "ligier-jsp4" => Some([4.680, 1.900, 1.180]),
+        "copa-montana" => Some([4.62, 1.83, 1.578]),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s whole inertia on V4, hubs and all: pitch, yaw and roll (kg m²; see the module's text).
+#[must_use]
+pub fn whole_car_inertia_kg_m2(car_id: &str) -> Option<[f64; 3]> {
+    match physics_model(car_id) {
+        "vw-scirocco-gtx" => Some([1393.0, 1420.0, 293.0]),
+        _ => None,
+    }
+}
+
+/// The dirty air car `car_id`'s class leaves the car behind on V4 (see the module's table).
+#[must_use]
+pub fn dirty_air(car_id: &str) -> Option<DirtyAirV4> {
+    // Through the shares lost at 10 and 20 m
+    let through = |at_10: f64, at_20: f64| DirtyAirV4 { loss_10m: at_10, decay_m: 10.0 / det64::ln(at_10 / at_20) };
+    match physics_model(car_id) {
+        "lc26" | "f12026-car" => Some(through(0.20, 0.10)),
+        "lc25" => Some(DirtyAirV4 { loss_10m: 0.20 * det64::exp(10.0 / DF_DECAY_M), decay_m: DF_DECAY_M }),
+        "f1-2007" => Some(through(0.45, 0.35)),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s rules ban inerters, so on V4 it has none (see the module's note).
+#[must_use]
+pub fn inerters_banned(car_id: &str) -> bool {
+    matches!(physics_model(car_id), "lc26" | "f12026-car" | "lc25" | "lc-lmdh" | "oreca-07" | "vanwall-680")
+}
+
+/// The shares of its config's ramps and preload car `car_id`'s differential locks with on V4 (see the module's table).
+#[must_use]
+pub fn diff_share(car_id: &str) -> Option<[f64; 2]> {
+    match physics_model(car_id) {
+        "lc-lmdh" => Some([0.5, 0.5]),
+        "aston-vantage-gte" | "nissan-gtr-gt1" | "audi-r8-hit" | "bmw-m6-gt3" | "mtr-496r" | "nissan-r32-jtcc" | "nissan-r33-jgtc"
+        | "bmw-m1-procar" | "porsche-934-rsr" | "vw-scirocco-gtx" | "liana" | "chaparral-2d" | "chaparral-2d-67" | "ferrari-488-gte"
+        | "oreca-07" | "porsche-911-rsr" | "vanwall-680" => Some([0.5, 1.0]),
+        _ => None,
+    }
+}
+
+/// How far ahead of the centre of gravity car `car_id`'s fuel tank is on V4 (m; see the module's text).
+#[must_use]
+pub fn fuel_tank_ahead_m(car_id: &str) -> Option<f64> {
+    match physics_model(car_id) {
+        "porsche-911-rsr" => Some(1.35),
+        _ => None,
+    }
+}
+
+/// What car `car_id`'s config figures are of (see the module's table). A car not listed is read as the config defines
+/// its balance, the sprung mass's, and its inertias as the body's.
+#[must_use]
+pub fn mass_figures(car_id: &str) -> MassFigures {
+    let id = physics_model(car_id);
+    let whole_car_balance = matches!(
+        id,
+        // Labelled in the source data
+        "aston-vantage-gte" | "nissan-gtr-gt1" | "audi-r8-hit" | "bmw-m6-gt3" | "mtr-496r" | "nissan-r32-jtcc" | "bmw-m1-procar"
+            | "porsche-934-rsr" | "vw-scirocco-gtx" | "liana" | "chaparral-2d" | "chaparral-2d-67" | "ferrari-488-gte" | "oreca-07"
+            | "porsche-911-rsr"
+            // [analogy]
+            | "vanwall-680" | "nissan-r33-jgtc" | "mx5-gt4" | "copa-montana" | "ligier-jsp4" | "zonda-c12r" | "f1-2007" | "cat04"
+    );
+    let inertia = match id {
+        "lc-lmdh" | "vw-scirocco-gtx" => InertiaFigure::WholeCar,
+        "ka100" => InertiaFigure::BodyWithHubYaw,
+        _ => InertiaFigure::Body,
+    };
+    MassFigures { whole_car_balance, inertia }
 }
 
 /// An intermediate or a wet, which the grip scale leaves alone.
@@ -1156,8 +1404,8 @@ pub fn aero_kit(car_id: &str) -> Option<AeroKit> {
     }
 }
 
-/// Car `car_id` was checked on V4 against the TS model and needs nothing here: the module's **TS parity, no factor**.
-/// It gets no value; this is the record that it was looked at.
+/// Car `car_id` was checked on V4 against the TS model and needs no factor: the module's **TS parity, no factor**. This
+/// is the record that it was looked at; what its figures are of ([`diff_share`], [`mass_figures`]) is set apart from it.
 #[must_use]
 pub fn ts_parity(car_id: &str) -> bool {
     matches!(

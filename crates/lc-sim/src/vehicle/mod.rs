@@ -16,6 +16,7 @@
 //! - [`thermal`]: tyre, brake, rim, gas and coolant heat.
 
 pub mod aero;
+pub mod body_ground;
 pub mod config_ext;
 pub mod contact;
 pub mod controls;

@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, diff_share, dirty_air, drag_scale, inerters_banned, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -220,8 +220,8 @@ fn a_car_on_another_cars_physics_gets_that_cars_values() {
     let bare = driven(None);
     assert_ne!(bare.0, amg.0, "the uncalibrated AMG is another car");
     assert!(bare.1.contains(r#""identified":false"#) && bare.1.contains(r#""calibrated":false"#) && bare.1.contains(r#""massKg":null"#), "{}", bare.1);
-    // An id with no values is identified, and nothing is applied
-    let unlisted = driven(Some("mtr-496r"));
+    // An id V4 has nothing for is identified, and nothing is applied
+    let unlisted = driven(Some("a-mod"));
     assert_eq!(unlisted.0, bare.0);
     assert!(unlisted.1.contains(r#""identified":true"#) && unlisted.1.contains(r#""calibrated":false"#), "{}", unlisted.1);
 }
@@ -477,7 +477,7 @@ const TS_PARITY: [&str; 4] = [
 ];
 
 #[test]
-fn the_ts_parity_cars_get_nothing_and_say_so() {
+fn the_ts_parity_cars_get_no_factor_and_say_so() {
     let (plain, plain_ffb) = spawned_config(SimWorld::on_flat_ground(), "unlisted");
     for id in TS_PARITY {
         assert!(ts_parity(id), "{id}");
@@ -488,9 +488,12 @@ fn the_ts_parity_cars_get_nothing_and_say_so() {
             "{id}"
         );
         let applied = AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4);
-        assert!(!applied.any() && applied.ts_parity, "{id}");
+        // ... but the differential's share, where the config's figure is the full difference between its half-shafts,
+        // what the car's rules ban and its class's dirty air
+        let the_rest = AppliedCalibration { diff_share: None, inerters_banned: false, dirty_air: None, ..applied.clone() };
+        assert!(!the_rest.any() && applied.ts_parity, "{id}");
         let json = applied.to_json();
-        assert_eq!((json["calibrated"].as_bool(), json["tsParity"].as_bool()), (Some(false), Some(true)), "{id}");
+        assert_eq!((json["calibrated"].as_bool(), json["tsParity"].as_bool()), (Some(diff_share(id).is_some() || inerters_banned(id) || dirty_air(id).is_some()), Some(true)), "{id}");
         // Spawned on V4 it runs the config as given, as a car not listed
         assert_eq!(spawned_config(SimWorld::on_flat_ground(), id), (plain.clone(), plain_ffb), "{id}");
         // On V3 the readout names the car and nothing else
@@ -502,7 +505,7 @@ fn the_ts_parity_cars_get_nothing_and_say_so() {
     }
     // The readout of a car registered under one of them
     let readout = driven(Some("mtr-496r")).1;
-    assert!(readout.contains(r#""calibrated":false"#) && readout.contains(r#""tsParity":true"#), "{readout}");
+    assert!(readout.contains(r#""calibrated":true"#) && readout.contains(r#""tsParity":true"#), "{readout}");
 }
 
 #[test]
@@ -742,4 +745,29 @@ fn the_zonda_carries_the_mclaren_f1_gtr_long_tails_downforce_and_drag_on_v4_only
     let j = AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V4).to_json();
     assert_eq!((j["liftScale"].as_f64(), j["dragScale"].as_f64()), (Some(0.477), Some(1.049)));
     assert!(AppliedCalibration::of(Some("zonda-c12r"), lc_sim::PhysicsModel::V3).to_json()["liftScale"].is_null());
+}
+
+#[test]
+fn the_cars_whose_data_gives_the_full_difference() {
+    assert_eq!(diff_share("lc-lmdh"), Some([0.5, 0.5]));
+    for id in [
+        "aston-vantage-gte", "nissan-gtr-gt1", "audi-r8-hit", "bmw-m6-gt3", "mtr-496r", "nissan-r32-jtcc", "nissan-r33-jgtc", "bmw-m1-procar",
+        "porsche-934-rsr", "vw-scirocco-gtx", "liana", "chaparral-2d", "chaparral-2d-67", "ferrari-488-gte", "oreca-07", "porsche-911-rsr",
+        "vanwall-680",
+    ] {
+        assert_eq!(diff_share(id), Some([0.5, 1.0]), "{id}");
+    }
+    for id in ["lc26", "lc25", "f12026-car", "f1-2007", "amg-gt3", "lc-gt3", "bmw-m4-gt3", "mx5-gt4", "cat04", "zonda-c12r", "ka100", "a-mod"] {
+        assert_eq!(diff_share(id), None, "{id}");
+    }
+}
+
+#[test]
+fn the_cars_whose_rules_ban_inerters() {
+    for id in ["lc26", "f12026-car", "lc25", "lc-lmdh", "oreca-07", "vanwall-680"] {
+        assert!(inerters_banned(id), "{id}");
+    }
+    for id in ["f1-2007", "audi-r8-hit", "mtr-496r", "amg-gt3", "a-mod"] {
+        assert!(!inerters_banned(id), "{id}");
+    }
 }

@@ -1477,6 +1477,7 @@ impl SimWorld {
                 speed_ms: speed,
                 cd_a: v.aero_drag_n / q,
                 cl_a: v.aero_down_n / q,
+                dirty_air: v.v4_dirty_air,
             };
             trail.step(&e, wind, FIXED_DT);
         };
@@ -2403,6 +2404,14 @@ impl SimWorld {
             }
             v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
             v.set_v4_tyre_construction(crate::v4_calibration::tyre_construction(id));
+            v.set_v4_mass_figures(crate::v4_calibration::mass_figures(id));
+            v.set_v4_dirty_air(crate::v4_calibration::dirty_air(id));
+            if crate::v4_calibration::inerters_banned(id) {
+                v.ban_v4_inerters();
+            }
+            if let Some([ramps, preload]) = crate::v4_calibration::diff_share(id) {
+                v.set_v4_diff_share(ramps, preload);
+            }
         }
         if v.model == PhysicsModel::V4 && let Some(c) = construction {
             v.set_v4_tyre_construction(c);
@@ -3192,9 +3201,9 @@ mod v4_suspension_setup_tests {
                 let d4 = run(PhysicsModel::V4, code, &s);
                 println!("  {name}: V3 {d3}, V4 {d4}");
                 assert_eq!(d3, v3, "{car}: {name} moved a V3 car");
-                // The GT3 has no heave inerter: a negative setting leaves it at none
-                if code == VEHICLE_CODE_AMG_GT3 && name == "heaveInerterRearPct" {
-                    assert_eq!(d4, seen[0], "{car}: {name} below 0 on an axle without an inerter");
+                // The LC26's rules ban inerters, and the GT3 has none for a negative setting to take from
+                if name.starts_with("heaveInerter") && (code == VEHICLE_CODE_LC26 || name == "heaveInerterRearPct") {
+                    assert_eq!(d4, seen[0], "{car}: {name} on an axle that has no inerter");
                     continue;
                 }
                 assert!(!seen.contains(&d4), "{car}: {name} left the V4 car as it was");
@@ -3564,7 +3573,8 @@ mod registration_tests {
             let want = drive(&mut built_in, VEHICLE_CODE_LC26);
             let mut registered = SimWorld::on_flat_ground();
             registered.set_physics_model(model);
-            let lc26 = format!(r#"{{"config": {LC26_TUNED_JSON}, "garage": {lc26_garage}, "tyreConstruction": "f1Slick"}}"#);
+            // Under its id: V4 knows by it that the car's rules ban inerters
+            let lc26 = format!(r#"{{"config": {LC26_TUNED_JSON}, "garage": {lc26_garage}, "tyreConstruction": "f1Slick", "carId": "lc26"}}"#);
             registered.register_car_config_json(CODE, &lc26).expect("registers");
             assert_eq!(drive(&mut registered, CODE), want, "{model:?}: the LC26 as an envelope");
             // A bare config has no cockpit diff and the GT3's tables: not the built-in LC26
@@ -3820,10 +3830,12 @@ mod driver_aids_tests {
 
     #[test]
     fn the_hud_lights_tc_while_it_cuts() {
-        let mut w = world(VEHICLE_CODE_LC26, 0.0, Some(SEMI_PRO));
+        let mut w = world(VEHICLE_CODE_LC26, 20.0, Some(SEMI_PRO));
         let mut sab = vec![0u8; SAB_TOTAL_BYTES];
         let mut cmd = InputCommand::zeroed();
+        // Flat out in a turn: straight on, the rear tyres may hold all the engine has
         cmd.throttle = 1.0;
+        cmd.steer = 0.3;
         cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
         let mut lit = false;
         for _ in 0..30 {
@@ -3831,7 +3843,7 @@ mod driver_aids_tests {
             let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
             lit |= h.flag_bits & hud_flag::TC_ACTIVE != 0;
         }
-        assert!(lit, "TC never lit on a flat-out standing start");
+        assert!(lit, "TC never lit flat out in a turn");
     }
 }
 

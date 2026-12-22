@@ -1515,7 +1515,7 @@ impl DriverAids {
         if !(here > 0.0) || below < DRIVE_DOWNSHIFT_POWER_GAIN * here {
             return false;
         }
-        if !v.request_shift(gear - 1, false) {
+        if !v.auto_request_shift(gear - 1) {
             return false;
         }
         self.drive_hold_s = DRIVE_DOWNSHIFT_HOLD_S;

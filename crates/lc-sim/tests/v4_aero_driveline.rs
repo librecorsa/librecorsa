@@ -12,7 +12,7 @@ use std::cell::Cell;
 use lc_math::det64;
 use lc_sim::PhysicsModel;
 use lc_sim::aero_wake::AeroWakeState;
-use lc_sim::config::CarPhysicsConfig;
+use lc_sim::config::{ActiveAero, AeroRideHeightMap, CarPhysicsConfig};
 use lc_sim::kernels::driveline::DiffMode;
 use lc_sim::v4::aero_v4::{AeroMap4D, RH_KNOTS, ROLL_KNOTS, STALL_KEEP, YAW_KNOTS};
 use lc_sim::v4::driveline_v4::{DrivelineV4Input, DrivelineV4Params, DrivelineV4State, solve, torsion_frequency_hz};
@@ -256,7 +256,7 @@ fn emitter_of(c: &VehiclePhysics) -> WakeEmitterV4 {
     let speed = c.speed_ms();
     let len = det64::sqrt(c.ez.x * c.ez.x + c.ez.z * c.ez.z).max(1e-9);
     let q = 0.5 * c.air_density * (speed * speed).max(1.0);
-    WakeEmitterV4 { x: c.position.x, z: c.position.z, fwd_x: c.ez.x / len, fwd_z: c.ez.z / len, speed_ms: speed, cd_a: c.aero_drag_n / q, cl_a: c.aero_down_n / q }
+    WakeEmitterV4 { x: c.position.x, z: c.position.z, fwd_x: c.ez.x / len, fwd_z: c.ez.z / len, speed_ms: speed, cd_a: c.aero_drag_n / q, cl_a: c.aero_down_n / q, dirty_air: None }
 }
 
 fn to_aero_wake(w: &WakeSampleV4) -> AeroWakeState {
@@ -786,3 +786,302 @@ fn v4_full_stack_zero_alloc_and_threads() {
     println!("LC26 V4 digest with the ramps and clicks set ({} build): {d}", if cfg!(debug_assertions) { "debug" } else { "release" });
 }
 
+
+// ---- 5. down-shifts
+
+/// A down-shift of a stop.
+#[derive(Debug)]
+struct DownShift {
+    step: usize,
+    /// How long the clutch is out (s).
+    waited_s: f64,
+    /// How far the engine is off the gear when the clutch bites, as a share of the gear's speed.
+    off: f64,
+    /// The most the engine then holds the half-shafts back by (N·m).
+    held_back_nm: f64,
+}
+
+/// The down-shifts of a stop from 45 m/s at a held pedal, by the automatic or `by_hand`, the paddle pulled at those
+/// steps. The car's data opens the throttle too little to meet a gear, as the MX-5 GT4's and the Ligier's do; its engine
+/// has `inertia` of its own.
+fn stop_down_the_gears(inertia: f64, by_hand: Option<&[usize]>) -> Vec<DownShift> {
+    let mut config = CarPhysicsConfig::amg_gt3();
+    config.engine.inertia *= inertia;
+    let blip = config.gearbox.downshift.as_mut().and_then(|d| d.blip.as_mut()).expect("the AMG blips");
+    blip.level = 0.3;
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    let mut c = car(config, PhysicsModel::V4, 45.0, &flat);
+    c.auto_shift = by_hand.is_none();
+    let mut shifts: Vec<DownShift> = Vec::new();
+    let mut open = false;
+    let mut gear = c.gear;
+    for step in 0..1600 {
+        let mut inp = VehicleInputs { brake: 0.4, steer: steer_to_line(&c), ..VehicleInputs::default() };
+        if by_hand.is_some_and(|at| at.contains(&step)) {
+            inp.shift_down = Some(true);
+        }
+        c.step(DT, &inp, &env);
+        if c.gear < gear {
+            shifts.push(DownShift { step, waited_s: f64::NAN, off: f64::NAN, held_back_nm: 0.0 });
+            open = true;
+        }
+        gear = c.gear;
+        let Some(s) = shifts.last_mut() else { continue };
+        if open && step > s.step + 2 && c.clutch_engagement > 0.02 {
+            open = false;
+            #[allow(clippy::cast_precision_loss)]
+            {
+                s.waited_s = (step - s.step) as f64 * DT;
+            }
+            s.off = (c.engine_omega / (c.driven_omega() * c.total_ratio()) - 1.0).abs();
+        }
+        if !open {
+            let half = c.v4_drive.state.half_torque_nm;
+            s.held_back_nm = s.held_back_nm.max(-(half[0] + half[1]));
+        }
+    }
+    shifts
+}
+
+/// The automatic matches the revs on a down-shift, as a paddle box's control unit and a driver on heel and toe do: the
+/// clutch bites with the engine at the gear's speed, so the driven wheels feel no more than the engine's own braking.
+/// Shifted by hand at the same places with too small a blip, the wheels drag the engine up, and can still be locked.
+#[test]
+fn the_automatic_matches_the_revs_on_a_down_shift() {
+    let auto = stop_down_the_gears(1.0, None);
+    let at: Vec<usize> = auto.iter().map(|s| s.step).collect();
+    let hand = stop_down_the_gears(1.0, Some(&at));
+    println!("automatic {auto:#?}\nby hand {hand:#?}");
+    assert!(auto.len() >= 2 && hand.len() == auto.len(), "{} shifts, {} by hand", auto.len(), hand.len());
+    for (a, h) in auto.iter().zip(&hand) {
+        assert!(a.off < 0.03, "the automatic's clutch bit {:.1} % off the gear", 100.0 * a.off);
+        assert!(h.off > 0.05, "by hand the blip alone met the gear, {:.1} % off", 100.0 * h.off);
+        assert!(h.held_back_nm > 1.5 * a.held_back_nm, "{:.0} N·m by hand, {:.0} by the automatic", h.held_back_nm, a.held_back_nm);
+    }
+}
+
+/// The automatic's clutch waits for the engine, not for its time to run out: a light engine, which friction holds back
+/// more than the blip reckons with, meets the gear all the same.
+#[test]
+fn the_automatic_s_clutch_is_soon_home() {
+    for inertia in [0.3, 0.5, 1.0] {
+        let shifts = stop_down_the_gears(inertia, None);
+        println!("{inertia} of the inertia: {shifts:#?}");
+        assert!(shifts.len() >= 2, "{} shifts", shifts.len());
+        for s in &shifts {
+            assert!(s.waited_s < 0.25 && s.off < 0.03, "{inertia} of the inertia: {s:?}");
+        }
+    }
+}
+
+// ---- a car sliding sideways
+
+/// The air on a car: its drag, its force across the car (+ toward −x) and up it, and its yaw moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AirOn {
+    drag_n: f64,
+    across: f64,
+    up: f64,
+    yaw_nm: f64,
+}
+
+impl AirOn {
+    /// What is left across the car without the drag's part, in air moving across it at `v_side` of `speed`.
+    fn side(&self, v_side: f64, speed: f64) -> f64 {
+        self.across - self.drag_n * v_side / speed
+    }
+
+    fn values(&self) -> [f64; 4] {
+        [self.drag_n, self.across, self.up, self.yaw_nm]
+    }
+}
+
+/// The air on `still` sliding at `v_f` along its nose and `v_side` across it.
+fn air_on(still: &VehiclePhysics, v_f: f64, v_side: f64) -> AirOn {
+    air_on_turning(still, v_f, v_side, 0.0)
+}
+
+/// [`air_on`], the car turning at `yaw_rate` (rad/s).
+fn air_on_turning(still: &VehiclePhysics, v_f: f64, v_side: f64, yaw_rate: f64) -> AirOn {
+    let mut c = still.clone();
+    let (x, z) = (c.ex, c.ez);
+    c.velocity = Vec3::new(v_f * z.x + v_side * x.x, v_f * z.y + v_side * x.y, v_f * z.z + v_side * x.z);
+    c.angular_velocity = Vec3::new(c.ey.x * yaw_rate, c.ey.y * yaw_rate, c.ey.z * yaw_rate);
+    c.force = Vec3::ZERO;
+    c.torque = Vec3::ZERO;
+    if c.config.aero.rh_map.is_some() {
+        c.apply_map_aero(DT / 4.0);
+    } else {
+        c.apply_aero_v4(DT / 4.0);
+    }
+    AirOn { drag_n: c.aero_drag_n, across: -c.force.dot(c.ex), up: c.force.dot(c.ey), yaw_nm: c.torque.dot(c.ey) }
+}
+
+/// [`air_on`] at `yaw_deg` of a 50 m/s slide.
+fn air_at(still: &VehiclePhysics, yaw_deg: f64) -> AirOn {
+    let (s, c) = det64::sin_cos(yaw_deg.to_radians());
+    air_on(still, 50.0 * c, 50.0 * s)
+}
+
+/// Broadside, a car meets about three times the sideways air force it meets at 15° of yaw (Heald, NBS RP749, 1934),
+/// drag and side force together, whether it rolls forward, back or not at all.
+#[test]
+fn a_car_sliding_sideways_meets_the_air_a_wind_tunnel_measures() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (name, cfg) in CARS {
+        let still = car(cfg(), PhysicsModel::V4, 0.0, &flat);
+        let edge = air_at(&still, 15.0).across;
+        for (deg, due) in [(20.0, 1.32), (30.0, 2.02), (50.0, 2.74), (75.0, 2.93), (90.0, 2.93), (105.0, 2.93), (150.0, 2.02)] {
+            for side in [1.0, -1.0] {
+                let got = side * air_at(&still, side * deg).across / edge;
+                println!("{name} at {}°: {got:.3} times its 15° force, {due} due", side * deg);
+                assert!((got / due - 1.0).abs() < 0.01, "{name} at {}°: {got:.3} times its 15° force, {due} due", side * deg);
+            }
+        }
+    }
+}
+
+/// The air changes smoothly as a slide passes 15° of yaw, and as a car sliding sideways stops rolling forward and
+/// starts to roll back.
+#[test]
+fn a_slide_s_air_has_no_steps() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (name, cfg) in CARS {
+        let still = car(cfg(), PhysicsModel::V4, 0.0, &flat);
+        for side in [-1.0, 1.0] {
+            let (a, b) = (air_at(&still, side * 14.999), air_at(&still, side * 15.001));
+            for (x, y) in a.values().iter().zip(b.values()) {
+                assert!((x - y).abs() < 2e-3 * x.abs(), "{name} at {}°: {a:?}, then {b:?}", 15.0 * side);
+            }
+        }
+        let mut last = air_on(&still, 1.5, 30.0);
+        for i in 1..=300 {
+            let v_f = 1.5 - 0.01 * f64::from(i);
+            let now = air_on(&still, v_f, 30.0);
+            for (x, y) in last.values().iter().zip(now.values()) {
+                assert!((x - y).abs() < 2.0, "{name} at {v_f:.2} m/s forward, 30 sideways: {last:?}, then {now:?}");
+            }
+            last = now;
+        }
+    }
+}
+
+/// The side force left after the drag's own sideways part never points into the wind, however little of it the car has.
+#[test]
+fn the_side_force_never_points_into_the_wind() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (_, cfg) in CARS {
+        for slope_area in [0.0, 0.05, 0.2, 1.0] {
+            let mut config = cfg();
+            config.aero.side_force_slope_area = Some(slope_area);
+            let still = car(config, PhysicsModel::V4, 0.0, &flat);
+            for deg in (-180..=180).step_by(5) {
+                let s = det64::sin(f64::from(deg).to_radians());
+                let got = air_at(&still, f64::from(deg));
+                assert!(got.values().iter().all(|v| v.is_finite()) && got.side(s, 1.0) * s >= -1e-6 * got.drag_n, "slope {slope_area} m², {deg}°: {got:?}");
+            }
+        }
+    }
+}
+
+/// An AMG whose aero is a ride-height map of its own, its drag still rising past 15° of yaw.
+fn amg_with_its_own_aero_table() -> CarPhysicsConfig {
+    let mut config = CarPhysicsConfig::amg_gt3();
+    let flat = |v: f64| vec![vec![v; 2]; 2];
+    let one = vec![[-90.0, 1.0], [90.0, 1.0]];
+    config.aero.wings.clear();
+    config.aero.side_force_pos_z = Some(-0.4);
+    config.aero.rh_map = Some(AeroRideHeightMap {
+        cl_a: 1.2,
+        cd_a: 1.3,
+        front_pickup_y: config.aero.floor_offset_y,
+        rear_pickup_y: config.aero.floor_offset_y,
+        rear_rh: vec![0.0, 0.2],
+        front_rh: vec![0.0, 0.2],
+        cl: flat(1.0),
+        cd: flat(1.0),
+        balance: flat(0.4),
+        roll_cl: one.clone(),
+        roll_cd: one.clone(),
+        roll_balance: vec![[-90.0, 0.0], [90.0, 0.0]],
+        yaw_cl: vec![[-90.0, 0.6], [-10.0, 0.9], [0.0, 1.0], [10.0, 0.9], [90.0, 0.6]],
+        yaw_cd: vec![[-90.0, 2.0], [-10.0, 1.6], [0.0, 1.0], [10.0, 1.6], [90.0, 2.0]],
+        yaw_balance: vec![[-90.0, 0.0], [90.0, 0.0]],
+        front_delay_s: 0.0,
+        rear_delay_s: 0.0,
+        drag_delay_s: 0.0,
+        active_aero: ActiveAero { d_cl_a_front: 0.0, d_cl_a_rear: 0.0, d_cd_a: 0.0 },
+    });
+    config
+}
+
+/// A car whose aero is a table of its own meets the same air as the others once it slides past 15°. Up to 15°, and on
+/// V3 everywhere, its air is what it was, bit for bit.
+#[test]
+fn a_car_with_its_own_aero_table_meets_the_same_air_sideways() {
+    let flat = FlatGroundQuery::new(0.0);
+    let (v3, v4) = (PhysicsModel::V3, PhysicsModel::V4);
+    // One car, so both physics read the same pose
+    let as_v4 = car(amg_with_its_own_aero_table(), v4, 0.0, &flat);
+    let mut as_v3 = as_v4.clone();
+    as_v3.model = v3;
+    let slide = |model: PhysicsModel, deg: f64, yaw_rate: f64| {
+        let (s, c) = det64::sin_cos(deg.to_radians());
+        air_on_turning(if model == v4 { &as_v4 } else { &as_v3 }, 50.0 * c, 50.0 * s, yaw_rate)
+    };
+    let edge = slide(v4, 15.0, 0.0).across;
+    for (deg, due) in [(20.0, 1.32), (30.0, 2.02), (50.0, 2.74), (75.0, 2.93), (90.0, 2.93), (105.0, 2.93), (150.0, 2.02)] {
+        let got = slide(v4, deg, 0.0).across / edge;
+        println!("own table at {deg}°: {got:.3} times its 15° force, {due} due");
+        assert!((got / due - 1.0).abs() < 0.01, "{deg}°: {got:.3} times its 15° force, {due} due");
+    }
+    for deg in (-290..=290).step_by(10).map(|d| f64::from(d) / 20.0) {
+        for yaw_rate in [0.0, 0.2] {
+            assert_eq!(slide(v4, deg, yaw_rate), slide(v3, deg, yaw_rate), "{deg}° at {yaw_rate} rad/s");
+        }
+    }
+    // Turning, the yaw that counts is the side centre of pressure's: no step where that passes 15°
+    let mut last = slide(v4, 13.0, 1.0);
+    for i in 1..=400 {
+        let deg = 13.0 + 0.01 * f64::from(i);
+        let now = slide(v4, deg, 1.0);
+        assert!((now.across - last.across).abs() < 0.003 * edge && (now.yaw_nm - last.yaw_nm).abs() < 0.003 * edge, "{deg:.2}°: {last:?}, then {now:?}");
+        last = now;
+    }
+    // Spinning on the spot, only the centre of pressure meets air
+    let spinning = air_on_turning(&as_v4, 0.0, 0.0, 6.0);
+    assert!(spinning.values().iter().all(|v| v.is_finite()), "{spinning:?}");
+    // V3's own law, untouched: the slope area times the sine, all the way round
+    let broadside = slide(v3, 90.0, 0.0);
+    let at_edge = slide(v3, 15.0, 0.0);
+    let side = |a: &AirOn, deg: f64| a.across - a.drag_n * det64::sin(deg.to_radians());
+    assert!((side(&broadside, 90.0) / side(&at_edge, 15.0) * det64::sin(15f64.to_radians()) - 1.0).abs() < 1e-9);
+}
+
+/// A car parked on its brakes in a 15 m/s crosswind feels a small steady push and stays where it is.
+#[test]
+fn a_parked_car_stands_still_in_a_crosswind() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (name, cfg) in CARS {
+        let mut c = car(cfg(), PhysicsModel::V4, 0.0, &flat);
+        c.wind_world = Vec3::new(15.0, 0.0, 0.0);
+        let inp = VehicleInputs { brake: 1.0, ..VehicleInputs::default() };
+        let env = VehicleEnv::ground(&flat);
+        let mut from = c.position;
+        let mut push = [f64::INFINITY, f64::NEG_INFINITY];
+        for step in 0..5000 {
+            c.step(DT, &inp, &env);
+            if step == 1500 {
+                from = c.position;
+            }
+            if step >= 1500 {
+                push = [push[0].min(c.v4_aero.side_n), push[1].max(c.v4_aero.side_n)];
+            }
+        }
+        let crept = det64::hypot(c.position.x - from.x, c.position.z - from.z);
+        println!("{name}: pushed {push:.1?} N, crept {:.3} mm in 7 s", 1000.0 * crept);
+        assert!(push[0] > 50.0 && push[1] < 700.0 && push[1] - push[0] < 0.02 * push[1], "{name}: pushed {push:?} N");
+        assert!(crept < 0.002, "{name} crept {:.1} mm", 1000.0 * crept);
+    }
+}

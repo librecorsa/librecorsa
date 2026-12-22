@@ -12,21 +12,25 @@
 //! - [`thermal_v4`]: the corner's heat (three surface and three bulk tread nodes, carcass, gas, rim, disc, pad),
 //!   the gas's ideal-gas pressure and any puncture's leak, curing, graining and blistering.
 //! - [`wet_v4`]: hydroplaning strip by strip, from each strip's pressure, the tread's clearing and the film's depth.
+//! - [`mass_v4`]: the sprung mass, the hubs and the fuel each where it is, about the point the body turns on.
 //! - [`suspension_v4`]: the closed-form double-wishbone solve, the axle's hubs with their heave inerter, implicit
 //!   dampers and packers, and the setup that scales them.
 //! - [`aero_v4`]: the 4D aero map over both ride heights, yaw and roll, with the floor's stall and the wing clicks.
+//! - [`aero_yaw`]: the side force of a car sliding past the map's 15° of yaw.
 //! - [`driveline_v4`]: the engine's stiff shaft, the clutch, the Salisbury differential and compliant half-shafts,
 //!   every spring Crank-Nicolson, solved together each sub-step.
 //! - [`coverage`]: which of these parts a car runs, and which it falls back to V3 for.
 //! - [`wake_v4`]: each car's trail of 40 wind-borne wake parcels, and the tow, dirty air and lost cooling a follower meets.
 
 pub mod aero_v4;
+pub mod aero_yaw;
 pub mod belt;
 pub mod brake_disc_v4;
 pub mod brush_v4;
 pub mod coverage;
 pub mod driveline_v4;
 pub mod flat_spot_v4;
+pub mod mass_v4;
 pub mod suspension_v4;
 pub mod thermal_v4;
 pub mod wake_v4;
@@ -62,6 +66,9 @@ pub struct V4TyreState {
     pub belt_ties: [belt::BeltTieMemo; 4],
     /// Each belt's spin inertia (kg m²), out of its wheel's: the rim spins the rest.
     pub belt_spin_inertia: [f64; 4],
+    /// The wheels' spin about the body's left and forward axes at the last sub-step's end (kg m²/s); none on a car just
+    /// placed.
+    pub wheel_spin: Option<[f64; 2]>,
 }
 
 /// The V4 tyre's lasting state: what a tyre carries through a placement and across a stint (heat beyond the V3
