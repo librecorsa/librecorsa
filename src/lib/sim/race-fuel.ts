@@ -180,6 +180,7 @@ export const RAIL_FUEL_TRIM: Partial<Record<VehicleModelId, number>> = {
   "f1-2007": 1.07,
   cat04: 1.02,
   ka100: 1.10,
+  "legends-car": 1.18,
 };
 
 /** The trim on a car's rail burn (`RAIL_FUEL_TRIM`) */

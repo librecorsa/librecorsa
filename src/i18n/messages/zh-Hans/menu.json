@@ -98,7 +98,7 @@
     "supportModdersBody": "这些赛道和车辆都是他们的作品。制作群中写明了每一项的收录方式：经作者许可、依照其发布时附带的许可证，或未注明许可证。如果你喜欢某个作品，可以直接向它的作者致谢。",
     "moreWorks": "{works} 等另外 {count} 件作品",
     "physicsTitle": "物理与车辆动力学",
-    "physicsBody": "500 Hz 6-DOF 刚体解算器、结合 9 节点热力学的 Pacejka Magic Formula 与正规化滑移轮胎模型、主动空气力学，以及混合动力 ERS。",
+    "physicsBody": "以 Rust 编写的 500 Hz 6-DOF 刚体物理，采用刷子轮胎模型，模拟轮胎温度与磨损、主动空气动力学和混合动力 ERS。",
     "graphicsTitle": "画面与音讯",
     "graphicsBody": "支持 GPU 轮胎形变的 WebGL2 PBR 渲染、从黎明到夜晚的全时段光照、具备湿滑与渐干赛道的雨天系统、夜间赛事头灯与赛道照明，以及多层 Web Audio 音效合成。",
     "hudTitle": "HUD 配置",

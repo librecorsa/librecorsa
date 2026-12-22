@@ -6,7 +6,7 @@ A map of the repository showing where each subsystem lives and how the parts con
 
 - **The game is a static site.** Next.js 16 exports it to `out/` (`output: "export"` in `next.config.ts`). There is no server-side rendering at runtime.
 - **`/play` is the game.** `TrackGate` loads the circuit, `LibreCorsaSimulator` is the React shell (menus, settings, HUD), and `DriveSession` owns the renderer, scene, player's car, and frame loop.
-- **Physics runs in a Web Worker by default** at 500 Hz in fixed 2 ms steps. The page renders with Three.js and sends inputs.
+- **The physics is V4**, the Rust simulation in `crates/`, compiled to WebAssembly and run in a Web Worker at 500 Hz in fixed 2 ms steps. The page renders with Three.js and sends inputs.
 - **The online side is optional.** A Cloudflare Worker (`cloudflare/`) serves rooms, races, lap boards, accounts, and the usage counter. Without it, the game still supports peer-to-peer rooms and local lap times.
 - **Cars and circuits are not stored in git.** All assets (including RISE Motordrome and the LC26 and LC25 Prototypes) are served from R2 on librecorsa.org. `npm run dev` fetches RISE Motordrome, the LC26, and the LC25 on demand, and `npm run fetch-dev-content` downloads them into `public/` for local scripts. Car physics live in code under `src/lib/sim/`.
 
@@ -42,6 +42,8 @@ The active circuit is stored as a module-level global (`src/lib/track-data.ts`),
 
 ## Threads and the frame loop
 
+This section is about the TypeScript sim that runs underneath V4. V4 has its own worker: see [Physics V4 in Rust](#physics-v4-in-rust).
+
 - **Simulation mode** is chosen in `src/lib/sim/runtime/sim-mode.ts`. By default, the worker drives the player's car in practice and runs AI races on all devices. Online races run on the main thread, as does the full simulation if the worker cannot start or while WebHID force feedback is active (the page must emit torque within the current frame rather than waiting for a worker round-trip). Append `?sim=main` or `?sim=worker` to override.
 - **The worker** (`runtime/sim-worker.ts`) ticks every 4 ms (`SIM_TICK_S`), catches up to wall-clock time, and pauses if the page goes silent for 250 ms. Its thread-free core lives in `runtime/sim-runtime.ts`, which `scripts/verify/verify-sim-runtime.ts` exercises directly.
 - **Wheel input runs in frame lockstep:** each frame sends its controls with its elapsed time, and the worker advances the car immediately so laps match the main thread bit-for-bit (`scripts/verify/verify-wheel-sim-worker.ts`). Only when a frame arrives late does the worker step ahead on its own clock to keep force feedback continuous; the late frame then steps only its remaining time.
@@ -53,25 +55,27 @@ The active circuit is stored as a module-level global (`src/lib/track-data.ts`),
 - **The frame-rate cap only skips drawing** (`render/frame-pacer.ts`): input, physics, networking, and lap timing keep running.
 - **Other workers:** car LOD simplification (`render/car-lod-worker.ts`), the meshopt decoder, the KTX2 transcoder, the model downloads (`loading/downloads.ts`), and the service worker (`public/sw.js`).
 
-## Physics
+## The TypeScript physics (V3)
+
+This is the physics the game ran before V4. It still runs underneath for the session's bookkeeping, and its files hold each car's configuration.
 
 - **`src/lib/sim/simulator-car.ts`** defines the interface every car implements.
 - **`src/lib/sim/f12026-car/VehiclePhysics.ts`** is the shared rigid-body model: a 6-DOF body on circuit collider meshes, with five ground samples per wheel, double-wishbone suspension, a thermal tyre model, aero maps, and drivetrain.
 - **`f12026-car/F12026CarSim.ts`** wires that model into the game: track colliders, assists, DRS, and era overtaking rules.
 - **Each car is a configuration** on that model: `f12026-car/` (LC26 Prototype), `f12025-car/` (LC25 Prototype), `f1-2007/` (F1 2007), `gt3/`, `proto/` (LMDh, MTR 496R), `classic/`, and `road/`. Each `*Sim.ts` pairs a vehicle configuration with its audio.
 - **Car registry:** `src/lib/cars/car-registry.ts` pairs each car's body and audio with one of the vehicle models in `vehicle-models.ts`. Setups, telemetry, and lap boards are keyed by vehicle model.
-- **Shared subsystems:** suspension kinematics, aero wake, brakes, gearbox, 2026 energy rules (`f12026-car/ers-2026.ts`), wet tyres, and realism levels (`sim-realism.ts`; automated checks test "full").
+- **Shared subsystems:** suspension kinematics, aero wake, brakes, gearbox, 2026 energy rules (`f12026-car/ers-2026.ts`), and wet tyres.
 - **Ground queries:** `f12026-car/TrackColliderQuery.ts` answers raycasts against circuit collider meshes, and `sim/track-surfaces.ts` defines road, kerb, grass, and gravel properties.
 - **Weather and track state:** `sim/weather.ts` (deterministic from conditions and seed, modelling water as film depth), `sim/track-environment.ts`, and `sim/track-evolution.ts` (rubber, marbles, track temperature, and car-to-car contact).
 
-[Physics validation](physics/README.md) shows how the model is verified against real data.
+[Physics validation](physics/README.md) shows how the V3 model was checked against real data.
 
 ## Physics V4 in Rust
 
 - **The sim** is the Rust workspace in `crates/`: `lc-math` (deterministic `f64`/`f32` math through `fushimi` and `alice-det-math`, no FMA), `lc-track` (surfaces, the ground under a tyre, the road's evolution over 64 sectors), `lc-sim` (the 500 Hz kernel, four 2 kHz sub-steps) and `lc-ai` (race AI and the multi-car world, Rayon-parallel, reduced in car order). `cargo test` asserts pinned state digests, so every platform must produce the same bits; `rust-determinism.yml` runs it on Linux, macOS and Windows.
 - **The shared buffer:** every backend fills one `SimSharedBuffer` (`src/lib/sim/transport/abi.ts`, 64-byte-aligned sections; byte layout in [architecture/binary-abi.md](architecture/binary-abi.md)): the input command, triple-buffered car poses, the HUD frame, the 64-sector track flux and a force-feedback ring. Circuits reach the sim as LCTG (ground) and LCTW (walls) buffers (`transport/track-codec.ts`, [architecture/track-binary-abi.md](architecture/track-binary-abi.md)).
 - **Backends** (`transport/v4-transport.ts`, `V4SimTransport`, picked by `select-transport.ts`): the native sidecar in `lc-desktop` over `ws://127.0.0.1:47826/sim`, else the WASM sim in a worker (`wasm-sim-worker.ts`), threaded (`wasm-mt`, SharedArrayBuffer and Rayon) or single-threaded (`wasm-st`). `scripts/build-wasm.sh` builds both bundles into `public/wasm/` with the `wasm-release` Cargo profile; `scripts/verify-wasm-determinism.mjs` checks they match native bit for bit.
-- **On `/play` it is opt-in by address:** `?sim=v4` (the page picks the backend), `?sim=sidecar`, `?sim=wasm-mt` or `?sim=wasm-st` (`src/lib/v4-session-adapter.ts`, `v4-drive-controller.ts`). The TypeScript sim keeps running underneath for laps, race control, sound and replays, and is the fallback when V4 cannot start.
+- **On `/play` it is the physics on every page** (`src/lib/v4-session-adapter.ts`, `v4-drive-controller.ts`): it drives the player's car and the AI field. `?sim=sidecar`, `?sim=wasm-mt` or `?sim=wasm-st` pick how it runs, for testing. The TypeScript sim still runs underneath on the same inputs as the session's bookkeeper, for what V4 has no part of yet.
 - **Read side:** `render/v4-session-hook.ts` reads the buffer once per display frame into the renderer's poses (`render/v4-sab-bridge.ts`), the track surface on the GPU (`TrackFluxGpu`, `render/webgpu/track-flux.ts`) and the HUD (`SabHudRuntime`, `src/components/hud/sab-hud-source.ts`), which updates text nodes and one canvas layer at 60 Hz with no React renders while driving.
 - **Cross-origin isolation:** threads need SharedArrayBuffer, so pages are served with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, and assets with `Cross-Origin-Resource-Policy: same-origin` (`public/_headers`, `next.config.ts` for `npm run dev`). `public/sw.js` keeps COOP and COEP on the pages it serves from its cache. See [architecture/coi-audit.md](architecture/coi-audit.md).
 

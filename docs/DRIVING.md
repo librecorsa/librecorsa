@@ -2,11 +2,13 @@
 
 LibreCorsa models tyre thermodynamics, standing water and aquaplaning, evolving track rubber, FIA 2026 active aerodynamics and hybrid deployment, and class-specific garage setups on top of its 500 Hz rigid-body simulation.
 
-## One physics model for everyone
+## What is always simulated
 
-Every drive runs the complete model: tyre wear, tyre temperatures, brakes and wet grip. There are no realism levels to choose from; the driving aids are what make a car easier. Cars carry their chosen fuel load as fixed ballast, unless a race's rules turn on fuel use.
+There are no realism levels: tyre wear, flat spots, tyre temperatures and rain are always simulated in full. To make a car easier, use the driving aids: the assist level, traction control, and ABS under **Settings > Driving**.
 
 Cars without tyre blankets in their regulations leave the garage on cold tyres and cold brakes. Standing and rolling race starts follow a formation lap, so tyres and brakes start warm on the grid.
+
+All races are sprints. Cars carry their chosen fuel load as fixed ballast, unless a race has **Fuel use** on: then every car starts with fuel for the distance plus one lap and gets lighter as it burns it.
 
 ## Tyres, temperatures, and wet grip
 

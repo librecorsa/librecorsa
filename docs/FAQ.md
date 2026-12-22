@@ -68,6 +68,10 @@ Browser offline play is not supported yet. If you clone the repository, you can 
 - **Wheels**: any wheel recognised by your OS as a game controller can steer, brake, and accelerate. Force feedback works directly in Chrome or Edge on many bases, or via a lightweight Windows bridge for the rest.
 - I have only tested a MOZA R9 personally, and a player has confirmed force feedback on a PXN V99 in Chrome on Windows; other listed wheels are supported in code but unverified on hardware. [Which wheels work](CONTROLS.md) has the compatibility table, and a wheel report on GitHub adds your wheel to it.
 
+### My Xbox controller doesn't vibrate on my Mac. Why?
+
+Over a USB cable, Chrome and other Chromium browsers on macOS (version 148 and later) report the controller's motors but nothing moves. Connect the controller by Bluetooth instead and vibration works, including the brake trigger's warning. See [Controls](CONTROLS.md).
+
 ### How do I race my friends?
 
 Open **Multiplayer** and click **Host a room**, then share the invite link or six-character code. Rooms hold up to 16 players (you and 15 friends), and everyone needs the same game version. There is also a scheduled open race every 15 minutes, with a 30-to-45-minute race on the hour. See [Racing online](ONLINE.md).
@@ -81,6 +85,14 @@ Open **Multiplayer** and click **Host a room**, then share the invite link or si
 ### How are lap times checked? Are there cheaters?
 
 The leaderboard checks every lap for plausibility, though it cannot prove a lap was driven legitimately. If a time looks wrong, report the entry in a GitHub issue and I will inspect it.
+
+### What changed in the physics?
+
+LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI drivers run on it. The old one is gone. Tyres heat and wear in full, a hard lock-up leaves a flat spot that stays until you change tyres, and there are no realism levels any more. If a car feels too hard to drive, turn ABS and TC up: in **Settings**, under **Driving**, set the assist level to **Intermediate** or **Beginner**. I have checked the physics against real telemetry and published figures for the cars that have them, but it will have faults: please report what feels wrong in a [GitHub issue](https://github.com/librecorsa/librecorsa/issues/new/choose).
+
+### Where did my lap times go?
+
+All lap times started again with the new physics: the online leaderboards, personal bests and the weekly challenge. The cars drive differently, so old times can't be compared. The earlier boards are still there to read: pick **Physics V1**, **V2** or **V3** in a board's version picker. New laps go on **Physics V4**.
 
 ### Do I need an account? What do you collect?
 
