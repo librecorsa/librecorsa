@@ -14,6 +14,7 @@ import { CAREER_SERIES } from '../../src/lib/career/ladder';
 import { CARS_ON_HOLD } from '../../src/lib/cars/cars-on-hold';
 import { MAX_LAP_AVERAGE_KMH, MAX_SUSTAINED_ACCEL_G } from '../../src/lib/sim/lap-plausibility';
 import { challengeRaceLapS } from '../../src/lib/net/weekly-challenge';
+import { RACE_PAIRS } from '../../src/lib/net/race-rotation';
 import type { VehicleModelId } from '../../src/types/f1';
 
 interface Row {
@@ -27,16 +28,22 @@ interface Row {
   topKmh?: number;
   g?: number;
   error?: string | null;
+  /** Seconds with all four wheels off the road, and against a barrier (rows from before these were kept have neither) */
+  offS?: number;
+  wallS?: number;
   failed?: string;
   skipped?: string;
 }
 
+const MAX_OFF_S = 0.5;
 const [jobsFile, ...files] = process.argv.slice(2);
 const jobs = JSON.parse(readFileSync(jobsFile, 'utf8')) as string[];
 const rows = files
   .filter((f) => existsSync(f))
   .flatMap((f) => readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Row));
 const by = new Map(rows.map((r) => [`${r.track} ${r.car}`, r]));
+/** A lap the driver made a mistake on is no target */
+const clean = (r: Row) => (r.offS ?? 0) <= MAX_OFF_S && (r.wallS ?? 0) === 0;
 // Hill climbs have no lap target that reads the table: their rows are for the limits only
 const HILLS = new Set((JSON.parse(readFileSync('public/tracks/index.json', 'utf8')) as { id: string; type?: string }[]).filter((t) => t.type === 'hillclimb').map((t) => t.id));
 // The figures being compared are the ones without the table
@@ -62,8 +69,8 @@ const ratios = new Map<string, number[]>();
 for (const r of by.values()) {
   const pair = `${r.track} ${r.car}`;
   if (HILLS.has(r.track)) continue;
-  if (!r.lapMs || r.valid === false || r.error) {
-    unusable.push(`${pair}: ${r.skipped ?? r.failed ?? r.error ?? (r.lapMs ? 'lap cut' : 'no lap')}`);
+  if (!r.lapMs || r.valid === false || r.error || !clean(r)) {
+    unusable.push(`${pair}: ${r.skipped ?? r.failed ?? r.error ?? (!r.lapMs ? 'no lap' : r.valid === false ? 'lap cut' : `${r.offS} s off the road, ${r.wallS} s against a barrier`)}`);
     continue;
   }
   const lapS = r.lapMs / 1000;
@@ -84,7 +91,7 @@ for (const series of CAREER_SERIES) {
     for (const car of series.cars) {
       const pair = `${track} ${car}`;
       const row = by.get(pair);
-      if (CARS_ON_HOLD.has(car) || (row?.lapMs && row.valid !== false && !row.error) || out[track]?.[car] || scaled.includes(pair) || unscaled.includes(pair)) continue;
+      if (CARS_ON_HOLD.has(car) || (row?.lapMs && row.valid !== false && !row.error && clean(row)) || out[track]?.[car] || scaled.includes(pair) || unscaled.includes(pair)) continue;
       const plan = planOf(track, car);
       const own = ratios.get(car) ?? [];
       if (plan === null || own.length < 5) {
@@ -104,11 +111,19 @@ const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)} %`;
 const line = (c: (typeof changes)[number]) => `  ${c.pair}: ${c.what} ${c.ref.toFixed(1)} s, V4 ${c.v4.toFixed(1)} s (${pct(c.share)})`;
 changes.sort((a, b) => a.share - b.share);
 const measured = [...by.values()].filter((r) => r.lapMs).length;
-console.log(`revision ${[...new Set(rows.map((r) => r.revision))].join(',')}; ${measured} of ${jobs.length} listed laps measured; ${Object.values(out).reduce((n, row) => n + Object.keys(row).length, 0)} pairs written`);
+const unchecked = [...by.values()].filter((r) => r.lapMs && r.offS === undefined).length;
+console.log(`revision ${[...new Set(rows.map((r) => r.revision))].join(',')}; ${unchecked} laps without the off-road and barrier figures; ${measured} of ${jobs.length} listed laps measured; ${Object.values(out).reduce((n, row) => n + Object.keys(row).length, 0)} pairs written`);
 console.log(`V4 against the plan or calendar, median ${pct(median(changes.map((c) => c.share)))}; quickest:\n${changes.slice(0, 8).map(line).join('\n')}\nslowest:\n${changes.slice(-8).reverse().map(line).join('\n')}`);
 console.log(`career pairs scaled, not measured (${scaled.length}): ${scaled.join('; ') || 'none'}`);
 console.log(`career pairs left on the old figure (${unscaled.length}): ${unscaled.join('; ') || 'none'}`);
 console.log(`laps not usable as a target (${unusable.length}): ${unusable.join('; ') || 'none'}`);
+
+// The races' list sets its lengths by its own figure, which verify-race-schedule.ts holds to the track file's plan
+const races = RACE_PAIRS.flatMap((p) => {
+  const lapMs = by.get(`${p.trackId} ${p.vehicle}`)?.lapMs;
+  return lapMs && off(lapMs / 1000, p.lapS) ? [{ pair: `${p.trackId} ${p.vehicle}`, ref: p.lapS, v4: lapMs / 1000, share: lapMs / 1000 / p.lapS - 1, what: 'list' }] : [];
+}).sort((a, b) => a.share - b.share);
+console.log(`race-list figures more than 1 % off V4 (not changed): ${races.length} of ${RACE_PAIRS.length}; quickest:\n${races.slice(0, 5).map(line).join('\n')}\nslowest:\n${races.slice(-5).reverse().map(line).join('\n')}`);
 
 // The boards' limits against what V4 did
 const cars = [...new Set([...by.values()].filter((r) => r.lapMs).map((r) => r.car))].sort();

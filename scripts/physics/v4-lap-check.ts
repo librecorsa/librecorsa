@@ -45,7 +45,7 @@ const MAX_RUN_S = 600;
 let revision = 0;
 
 /** One timed lap (or hill-climb run) as the page records it, or null when it never finished */
-async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRecording; valid: boolean; startOk: boolean; topKmh: number } | null> {
+async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRecording; valid: boolean; startOk: boolean; topKmh: number; offS: number; wallS: number } | null> {
   const p2p = c.track.pointToPoint;
   const { car: ts, start } = startOf(c, vehicle, !p2p);
   const car = await V4Car.create(vehicle, c, start, { driver: { skill: 1, aggression: 0.5 }, line: ts.racingLineId ?? 'f1' });
@@ -57,13 +57,20 @@ async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRec
   // (the hand-over: never every wheel off the road and no barrier in the first 5 s)
   let startOk = true;
   let topKmh = 0;
+  // The driver's own mistakes: a lap with time all four wheels off or against a barrier is no lap target
+  let offS = 0;
+  let wallS = 0;
   try {
     for (let t = 0; t < MAX_RUN_S; t += BATCH * STEP_S) {
       const p = car.step(BATCH);
       // (with the speed: a hill climb's run counts only from a car at rest at its line)
       clock.update(p.t, p.s, p.speedKmh / 3.6);
       topKmh = Math.max(topKmh, p.speedKmh);
-      if (t < 5 && startOk) startOk = wheelsOffRoad(c, wheels, p).off < wheels.length && (p.flags & POSE_FLAG.WALL_CONTACT) === 0;
+      const allOff = wheelsOffRoad(c, wheels, p).off === wheels.length;
+      const onWall = (p.flags & POSE_FLAG.WALL_CONTACT) !== 0;
+      if (allOff) offS += BATCH * STEP_S;
+      if (onWall) wallS += BATCH * STEP_S;
+      if (t < 5 && startOk) startOk = !allOff && !onWall;
       Object.assign(tel, {
         speedKmh: p.speedKmh,
         throttle: p.throttle,
@@ -87,7 +94,7 @@ async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRec
           sim: 'v4', simRev: revision, autopilot: false,
         },
       });
-      if (done) return { rec: done.recording, valid: done.summary.valid, startOk, topKmh };
+      if (done) return { rec: done.recording, valid: done.summary.valid, startOk, topKmh, offS, wallS };
     }
     return null;
   } finally {
@@ -128,7 +135,7 @@ async function lapRow(vehicle: VehicleModelId, c: Circuit): Promise<object> {
     revision, car: vehicle, track: c.id, lapMs: run.rec.lapTimeMs, planS, valid: run.valid,
     avgKmh: +((lengthM / run.rec.lapTimeMs) * 3600).toFixed(1), topKmh: +run.topKmh.toFixed(0),
     g: +sustainedAccelG(run.rec.data).toFixed(3), samples: run.rec.data.length / LAP_SAMPLE_STRIDE,
-    error: checked.ok ? null : checked.error,
+    offS: +run.offS.toFixed(2), wallS: +run.wallS.toFixed(2), error: checked.ok ? null : checked.error,
   };
 }
 
