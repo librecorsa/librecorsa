@@ -113,7 +113,7 @@ import { brakeSetupOf } from "@/lib/input/v4-brake-map";
 import { applyConditionsChoice, effectiveConditions, resolveTimeOfDay, type RoomConditionsOverride, type SessionConditions } from "@/lib/sim/weather";
 import { getTrackInfo, LISTED_TRACKS, trackDefaultTimeOfDay, TRACKS } from "@/lib/track-registry";
 import { roomTrackStatus } from "@/lib/mods/room-content";
-import { isRoomAiId, roomAiCapFor, type StewardCall } from "@/lib/net/wire";
+import { isRoomAiId, ROOM_AI_ENABLED, roomAiCapFor, type StewardCall } from "@/lib/net/wire";
 import { racePresenceOf, raceRosterOf } from "@/lib/sim/room-ai-roster";
 import type { RaceKind } from "@/lib/sim/race-history";
 import { requestShellSync } from "@/lib/service-worker";
@@ -172,6 +172,7 @@ import { UiSound } from "@/components/ui/sound/UiSound";
 import { GpuLostNotice } from "@/components/menu/GpuLostNotice";
 import { PhysicsLostNotice } from "@/components/menu/PhysicsLostNotice";
 import type { PhysicsLostKind } from "@/lib/sim/v4-start-wait";
+import { testHooksOn } from "@/lib/sim/test-hooks";
 import { BrowserAdviceNotice } from "@/components/menu/BrowserAdviceNotice";
 import { markAdviceSaid } from "@/lib/render/browser-advice";
 import { noteLoadMilestone, noteShell, noteSimulatorMounted } from "@/lib/render/load-profiler";
@@ -1079,7 +1080,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   // `?profile`: the switches the player makes from the menus, for the perf harness to time (a circuit, a car, the
   // settings: conditions, graphics)
   useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has("profile")) return;
+    if (!testHooksOn(window.location.search)) return;
     (window as unknown as { __lcSim?: unknown }).__lcSim = {
       session,
       selectTrack: (id: string) => onSelectTrack?.(id, { remember: false }),
@@ -2879,7 +2880,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     setLocalPeerId(mp.localPeerId);
     setLobby(mp.lobby);
     // A room's AI drivers run on its host's device: fewer on a phone-class one; none in the host's own livery
-    mp.roomAiCap = roomAiCapFor(mobileClassGpu());
+    mp.roomAiCap = ROOM_AI_ENABLED ? roomAiCapFor(mobileClassGpu()) : 0;
     mp.roomAiHostLivery = () => settingsRef.current.liveryId ?? null;
     /**
      * Enforces the room's car class/spec lock immediately on join (in menus or while driving) with a clear toast,

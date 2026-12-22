@@ -128,7 +128,7 @@ export const RACE_PAIRS_2026_W51: readonly RacePair[] = [
   { trackId: "sachsenring", vehicle: "bmw-m6-gt3", lapS: 86.3, ownDriver: true },
   { trackId: "vir_grand_west", vehicle: "bmw-m6-gt3", lapS: 161.3, ownDriver: true },
   { trackId: "spielberg", vehicle: "bmw-m6-gt3", lapS: 92.9, ownDriver: true },
-  { trackId: "bridgehampton", vehicle: "bmw-m6-gt3", lapS: 87.5, ownDriver: true },
+  { trackId: "bridgehampton", vehicle: "bmw-m6-gt3", lapS: 88.8 },
   // GT4: Mazda MX-5 GT4
   { trackId: "chang", vehicle: "mx5-gt4", lapS: 111.9, ownDriver: true },
   { trackId: "okayama_piper", vehicle: "mx5-gt4", lapS: 57.5, ownDriver: true },
@@ -199,7 +199,7 @@ export const RACE_PAIRS_2026_W51: readonly RacePair[] = [
   { trackId: "okayama_piper", vehicle: "nissan-r32-jtcc", lapS: 59.6 },
   { trackId: "norisring", vehicle: "bmw-m1-procar", lapS: 58.6, ownDriver: true },
   { trackId: "watkins_glen", vehicle: "porsche-934-rsr", lapS: 139.1, ownDriver: true },
-  { trackId: "riverside_nascar", vehicle: "chaparral-2d", lapS: 91.7 },
+  { trackId: "riverside_nascar", vehicle: "chaparral-2d", lapS: 91.7, ownDriver: true },
   { trackId: "spielberg_south", vehicle: "chaparral-2d-67", lapS: 60.6, ownDriver: true },
 ];
 
@@ -211,8 +211,8 @@ export const RACE_PAIRS_2026_W51: readonly RacePair[] = [
  */
 export const RACE_PAIRS_FROM_2027_W02_MS = Date.UTC(2027, 0, 11);
 
-/** RACE_PAIRS before the cars on hold are left out */
-const RACE_PAIRS_ALL: readonly RacePair[] = [
+/** RACE_PAIRS before the cars and circuits on hold are left out: what the track files are checked against */
+export const RACE_PAIRS_ALL: readonly RacePair[] = [
   ...RACE_PAIRS_2026_W51,
   // NASCAR Whelen Euro Series car
   { trackId: "watkins_glen_short", vehicle: "euronascar", lapS: 83.9, ownDriver: true },

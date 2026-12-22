@@ -160,6 +160,23 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   check("9. the player's car is put back at the same pose", restored.length === 1 && restored[0] === target);
   // (its grid place 0 goes to the port as every placement's does; the link spawns no AI car there: v4-field-link.ts)
   check("9. V4's car 0 is respawned there", respawns === 1 && places.every((p) => p === 0), `${respawns} ${places.join()}`);
+
+  // The player's autopilot is the stand-in's, so the field races the car by its own rules and hands its cap and line to
+  // the port, as an AI car's. Off it, nothing of the last time is left
+  const mine = player as unknown as { aiAutopilot: boolean };
+  const was = given;
+  given = pose;
+  poseAt(700, 0, 40);
+  mine.aiAutopilot = true;
+  me.step(DT, NO_INPUT);
+  me.aiSpeedCapMs = 22;
+  me.aiLineBiasM = 1.25;
+  me.step(DT, NO_INPUT);
+  check("9. on the autopilot: the field's cap and line go to the port at place 0", me.aiAutopilot === true && port.capMs[0] === 22 && port.biasM[0] === 1.25, `${me.aiAutopilot} ${port.capMs[0]} ${port.biasM[0]}`);
+  mine.aiAutopilot = false;
+  me.step(DT, NO_INPUT);
+  check("9. taken back by the player: no cap, no line", me.aiAutopilot === false && !Number.isFinite(port.capMs[0]) && port.biasM[0] === 0, `${me.aiAutopilot} ${port.capMs[0]} ${port.biasM[0]}`);
+  given = was;
 }
 
 // 10. The session's car under V4: every restorePose is followed by V4's car 0 going there, unless a world restore says not
