@@ -202,11 +202,12 @@ const STANDING_MM: f64 = 2.4;
 /// Full wets have more tread than this (mm); intermediates are cut to 2.5, full wets to 5.5 and more.
 const FULL_WETS_TREAD_MM: f64 = 3.5;
 
-/// The share of `grip_scale` (the driver's on a dry road) it plans on, on tyres of `traits` in `water_mm` of water.
-fn driven_share(traits: Option<&WetTyreTraits>, water_mm: f64, grip_scale: f64) -> f64 {
+/// The share of `grip_scale` (the driver's on a dry road) it plans on, on tyres of `traits` in `water_mm` of water, for a
+/// car whose driver can hold `most` of its table.
+fn driven_share(traits: Option<&WetTyreTraits>, water_mm: f64, grip_scale: f64, most: f64) -> f64 {
     let full_wets = traits.and_then(|t| t.tread_depth_mm).unwrap_or(0.0) > FULL_WETS_TREAD_MM;
     let standing = if full_wets { 1.0 } else { js::clamp((water_mm - FILM_MM) / (STANDING_MM - FILM_MM), 0.0, 1.0) };
-    (1.0 - (1.0 - WETS_SHARE) * standing) * js::min(1.0, 1.0 / js::max(0.1, grip_scale))
+    (1.0 - (1.0 - WETS_SHARE) * standing) * js::min(1.0, most / js::max(0.1, grip_scale))
 }
 
 /// A driver's sense of the water: up to more of it in this time constant (s), back to less in the longer one, so it
@@ -245,9 +246,10 @@ impl WetKey {
         0.25 * f64::from(self.worn_quarters)
     }
 
-    /// The limits it leaves `v` of `dry`.
-    pub(crate) fn limits(self, v: &VehiclePhysics, dry: &CarLimits) -> CarLimits {
-        dry.on_water(WetShare::of(v, dry.table, self.water_mm(), self.wear()).of_it(driven_share(v.tyre(0).data.wet_traits.as_ref(), self.water_mm(), dry.grip_scale)))
+    /// The limits it leaves `v` of `dry`, for a car whose driver can hold `most` of its table.
+    pub(crate) fn limits(self, v: &VehiclePhysics, dry: &CarLimits, most: f64) -> CarLimits {
+        let share = driven_share(v.tyre(0).data.wet_traits.as_ref(), self.water_mm(), dry.grip_scale, most);
+        dry.on_water(WetShare::of(v, dry.table, self.water_mm(), self.wear()).of_it(share))
     }
 }
 

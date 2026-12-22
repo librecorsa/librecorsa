@@ -38,6 +38,8 @@ pub struct AiControlCarState {
     pub steer: f64,
     pub throttle: f64,
     pub brake: f64,
+    /// A V4 car: a slide counts as a spin only while it grows ([`AiCarControl::update`]).
+    pub v4: bool,
 }
 
 /// The `Partial<ControlInputs>` the control drives the car with when the autopilot does not: pedals and the
@@ -66,6 +68,8 @@ pub const KNOCK_LATERAL_MS: f64 = 0.9;
 pub const KNOCK_WALL_MS: f64 = 4.0;
 const SPIN_SLIP_RAD: f64 = 0.42;
 const SPIN_YAW_ERR_RADS: f64 = 1.6;
+/// V4: a car turning too fast is a spin only past this slip with its turn still adding to it (rad).
+const SPIN_GROWS_SLIP_RAD: f64 = 0.2;
 const STOPPED_MS: f64 = 3.0;
 const MIN_STOP_S: f64 = 1.2;
 const REJOIN_CAP_MS: f64 = 12.0;
@@ -204,18 +208,23 @@ impl AiCarControl {
             0.0
         };
         let yaw_err = (s.yaw_rate_rad_s - s.road_yaw_rate_rad_s).abs();
+        // Hit at 4.7 m/s into RISE's Turn 1 two V4 GT3s caught the slide, and the swing back through straight read as a
+        // spin: both feet in on locked wheels, they left the road and hit the barrier. A V4 car swinging back, or not
+        // yet sliding, is its driver's to catch
+        let spin_yaw = !s.v4 || (slip > SPIN_GROWS_SLIP_RAD && (s.yaw_rate_rad_s - s.road_yaw_rate_rad_s) * s.vy_ms > 0.0);
 
         self.since_recovered_s += dt;
         match self.mode {
             AiControlMode::Racing => {
-                if speed > 12.0 && (slip > SPIN_SLIP_RAD || yaw_err > SPIN_YAW_ERR_RADS) {
+                if speed > 12.0 && (slip > SPIN_SLIP_RAD || (yaw_err > SPIN_YAW_ERR_RADS && spin_yaw)) {
                     self.start_spin();
                 }
             }
             AiControlMode::Startled => {
                 self.timer_s -= dt;
                 if self.timer_s <= 0.0 {
-                    if slip < self.catch_slip_rad && yaw_err < 0.9 * SPIN_YAW_ERR_RADS {
+                    let catch = if s.v4 { SPIN_SLIP_RAD } else { self.catch_slip_rad };
+                    if slip < catch && (yaw_err < 0.9 * SPIN_YAW_ERR_RADS || !spin_yaw) {
                         self.mode = AiControlMode::Racing;
                         self.since_recovered_s = 0.0;
                     } else {
