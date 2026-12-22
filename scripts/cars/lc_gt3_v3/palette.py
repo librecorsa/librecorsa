@@ -4,6 +4,8 @@ import math
 import bpy
 import numpy as np
 
+import tyres
+
 # name: colour (linear), metallic, roughness, and what else
 TABLE = {
     "body_paint_primary": dict(rgb=(0.80, 0.81, 0.82), rough=0.30, coat=1.0),
@@ -23,6 +25,12 @@ TABLE = {
     "steel_dark": dict(rgb=(0.12, 0.12, 0.125), metallic=1.0, rough=0.4),
     "exhaust_titanium": dict(rgb=(0.50, 0.45, 0.40), metallic=1.0, rough=0.35),
     "mirror_glass": dict(rgb=(0.8, 0.8, 0.8), metallic=1.0, rough=0.02),
+    "tyre_rubber": dict(rgb=(0.02, 0.02, 0.021), rough=0.86, pictures="tyre"),
+    "rim_alloy_black": dict(rgb=(0.045, 0.047, 0.051), metallic=0.9, rough=0.34, coat=0.25),
+    "hub_nut_alloy": dict(rgb=(0.36, 0.035, 0.022), metallic=1.0, rough=0.30),
+    "brake_disc_iron": dict(rgb=(0.42, 0.41, 0.40), metallic=1.0, rough=0.36),
+    "brake_caliper_teal": dict(rgb=(0.004, 0.17, 0.195), metallic=0.15, rough=0.32, coat=0.5),
+    "lc_print_white": dict(rgb=(0.74, 0.74, 0.73), rough=0.5),
     "tow_red": dict(rgb=(0.55, 0.01, 0.008), rough=0.5),
 }
 
@@ -74,6 +82,13 @@ def materials():
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
             m.node_tree.links.new(t.outputs["Alpha"], cut.inputs[0])
             m.node_tree.links.new(cut.outputs[0], b.inputs["Alpha"])
+        if d.get("pictures") == "tyre":
+            colour, bumps = (m.node_tree.nodes.new("ShaderNodeTexImage") for _ in range(2))
+            colour.image, bumps.image = tyres.pictures()
+            nm = m.node_tree.nodes.new("ShaderNodeNormalMap")
+            m.node_tree.links.new(colour.outputs["Color"], b.inputs["Base Color"])
+            m.node_tree.links.new(bumps.outputs["Color"], nm.inputs["Color"])
+            m.node_tree.links.new(nm.outputs["Normal"], b.inputs["Normal"])
         m.use_backface_culling = True
         out[name] = m
     return out

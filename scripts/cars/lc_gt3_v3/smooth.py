@@ -52,8 +52,17 @@ class Table:
             assert q[0] == 0.0
             q = np.concatenate([-q[:0:-1], q])
             rows = np.concatenate([rows[:, :0:-1], rows], axis=1)
+        self.p, self.q, self.rows, self.even = list(p), q, rows, even
         self.sp = Spline(p, rows)
         self.sq = Spline(q, np.eye(len(q)))
+
+    def with_rows(self, new):
+        """The same table with other values in some rows, {p key: values}"""
+        half = len(self.q) // 2 if self.even else 0
+        rows = self.rows[:, half:].copy()
+        for p, v in new.items():
+            rows[self.p.index(p)] = v
+        return Table(self.p, self.q[half:], rows, self.even)
 
     def __call__(self, p, q):
         return np.einsum("...j,...j->...", self.sp(p), self.sq(q))
@@ -204,3 +213,26 @@ def loop_distance(Q, loops):
             t = np.clip(((q - A[None]) * e[None]).sum(-1) / ee[None], 0, 1)
             d[i:i + 2048] = np.minimum(d[i:i + 2048], np.linalg.norm(q - (A[None] + t[..., None] * e[None]), axis=-1).min(1))
     return d
+
+
+def simplify_closed(P, tol):
+    """A closed dense loop with as few points as keep it within `tol` of the old one"""
+    n = len(P)
+    a = 0
+    b = int(np.argmax(np.linalg.norm(P - P[0], axis=1)))
+    Q = np.vstack([P, P[:1]])
+    keep, todo = {a, b, n}, [(a, b), (b, n)]
+    while todo:
+        i, j = todo.pop()
+        if j - i < 2:
+            continue
+        d = Q[j] - Q[i]
+        L = np.linalg.norm(d)
+        w = Q[i + 1:j] - Q[i]
+        off = np.abs(w[:, 0] * d[1] - w[:, 1] * d[0]) / L if L > 1e-9 else np.linalg.norm(w, axis=1)
+        k = int(np.argmax(off))
+        if off[k] > tol:
+            m = i + 1 + k
+            keep.add(m)
+            todo += [(i, m), (m, j)]
+    return P[sorted(k for k in keep if k < n)]

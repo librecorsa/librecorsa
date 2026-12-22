@@ -22,13 +22,16 @@ class Part:
     def __init__(self, name):
         self.name = name
         self.V, self.N, self.T, self.M = [], [], [], []
+        self.U = {}            # texture coordinates, for the pieces that have them: {which piece: (n, 2)}
         self.n = 0
 
-    def add(self, V, N, T, material):
+    def add(self, V, N, T, material, uv=None):
         V, N, T = np.asarray(V, float), np.asarray(N, float), np.asarray(T, int).reshape(-1, 3)
         if len(T) == 0:
             return self
         assert np.isfinite(V).all(), self.name
+        if uv is not None:
+            self.U[len(self.V)] = np.asarray(uv, float)
         self.V.append(V)
         self.N.append(unit(N))
         self.T.append(T + self.n)
@@ -39,6 +42,8 @@ class Part:
     def merge(self, other):
         if other.n:
             V, N, T = other.arrays()
+            if other.U:
+                self.U[len(self.V)] = other.uvs()
             self.V.append(V)
             self.N.append(N)
             self.T.append(T + self.n)
@@ -49,12 +54,24 @@ class Part:
     def arrays(self):
         return np.concatenate(self.V), np.concatenate(self.N), np.concatenate(self.T)
 
+    def uvs(self):
+        """Every point's texture coordinates; zero where a piece has none"""
+        return np.concatenate([self.U.get(i, np.zeros((len(v), 2))) for i, v in enumerate(self.V)])
+
+    def moved(self, M, origin=(0.0, 0.0, 0.0)):
+        """This part turned by the 3 x 3 matrix M and moved"""
+        M = np.asarray(M, float)
+        self.V, self.N = [v @ M.T + origin for v in self.V], [n @ M.T for n in self.N]
+        return self
+
     def mirrored(self, name=None):
         out = Part(name or self.name)
         if self.n:
             V, N, T = self.arrays()
             f = np.array([-1.0, 1.0, 1.0])
             out.V, out.N, out.T, out.M, out.n = [V * f], [N * f], [T[:, ::-1]], list(self.M), len(V)
+            if self.U:
+                out.U = {0: self.uvs() * [-1, 1]}          # (so that lettering still reads the right way round)
         return out
 
     def both(self):
@@ -66,20 +83,21 @@ class Part:
         return sum(len(t) for t in self.T)
 
     def welded(self, eps=2e-5):
-        """Points that share place and normal become one"""
+        """Points that share place, normal and texture coordinates become one"""
         V, N, T = self.arrays()
-        key = np.concatenate([np.round(V / eps), np.round(N * 300)], axis=1).astype(np.int64)
+        U = self.uvs()
+        key = np.concatenate([np.round(V / eps), np.round(N * 300), np.round(U * 1e5)], axis=1).astype(np.int64)
         _u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
         T = inv.reshape(-1)[T]
         ok = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 2] != T[:, 0])
         A, B, C = (V[first][T[:, i]] for i in range(3))
         ok &= np.linalg.norm(np.cross(B - A, C - A), axis=1) > 1e-12
-        return V[first], N[first], T[ok], [m for m, k in zip(self.M, ok) if k]
+        return V[first], N[first], T[ok], [m for m, k in zip(self.M, ok) if k], U[first]
 
     def emit(self, mats, origin=(0, 0, 0)):
         """A Blender object with these normals; `mats` maps the material names used here to Blender materials"""
         import bpy
-        V, N, T, M = self.welded()
+        V, N, T, M, U = self.welded()
         V = V - np.asarray(origin, float)
         me = bpy.data.meshes.new(self.name)
         me.vertices.add(len(V))
@@ -99,6 +117,8 @@ class Part:
             from palette import CELL
             uv = (V[T.ravel()] / [CELL, 1.0, CELL * math.sqrt(3)])[:, [0, 2]]
             me.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.astype(np.float32).ravel())
+        elif self.U:
+            me.uv_layers.new(name="UVMap").data.foreach_set("uv", U[T.ravel()].astype(np.float32).ravel())
         me.normals_split_custom_set_from_vertices([tuple(n) for n in N])
         o = bpy.data.objects.new(self.name, me)
         o.location = origin

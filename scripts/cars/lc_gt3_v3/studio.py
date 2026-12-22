@@ -1,8 +1,8 @@
 """
-The LC-GT3's fixed cameras and the looks its shape is judged by: clay, zebra stripes and a quick material view.
+The LC-GT3's fixed cameras and the looks its shape is judged by: clay, zebra stripes, a quick material view and the same at night.
 
   Blender -b --threads 2 --python scripts/cars/lc_gt3_v3/studio.py -- --glb car.glb --out DIR
-      [--look clay,zebra,material] [--views front34,side,...] [--size 1400 788] [--samples 16]
+      [--look clay,zebra,material,night] [--views front34,side,...] [--size 1400 788] [--samples 16]
 
 Eight cameras never move, so two builds of the car can be laid side by side (`--glb` also takes an older model). Clay is
 one grey for the body and a darker one for trim; zebra paints the stripes of a light tunnel's reflection, so a break in
@@ -29,6 +29,11 @@ VIEWS = {
 }
 # more angles for working on the car, not part of the fixed set
 EXTRA = {
+    "louvre": ((0.55, -2.35, 1.75), (0.84, -1.33, 0.78), 110),
+    "louvretop": ((0.84, -1.34, 4.0), (0.84, -1.33, 0.78), 190),
+    "joint": ((1.9, -0.65, 0.62), (0.93, -0.47, 0.52), 160),
+    "scoopfoot": ((2.0, 0.35, 0.60), (0.93, 0.80, 0.26), 130),
+    "doorfoot": ((2.0, 0.35, 0.45), (0.93, 0.59, 0.23), 260),
     "front34hi": ((2.7, -4.6, 2.3), (0.0, -0.5, 0.5), 50),
     "rear34hi": ((2.7, 4.7, 2.4), (0.0, 0.5, 0.55), 50),
     "rwheel": ((2.7, 0.35, 0.85), (0.86, 1.30, 0.46), 50),
@@ -54,6 +59,15 @@ EXTRA = {
     "duct": ((1.9, -3.5, 0.55), (0.84, -1.95, 0.32), 85),
     "foot": ((2.0, 3.9, 0.50), (0.80, 2.10, 0.40), 85),
     "neck": ((1.7, 0.75, 1.35), (0.40, 1.95, 1.05), 85),
+    "wheelF": ((3.6, -1.35, 0.42), (0.85, -1.35, 0.34), 89),
+    "wheelF34": ((2.35, -2.45, 0.62), (0.88, -1.35, 0.33), 66),
+    "wheelFback": ((-0.75, -2.35, 0.62), (0.80, -1.33, 0.34), 66),
+    "wheelR": ((3.6, 1.35, 0.43), (0.845, 1.35, 0.3525), 86),
+    "wheelR34": ((2.35, 0.25, 0.63), (0.88, 1.35, 0.34), 66),
+    "wheelRback": ((-0.75, 2.35, 0.63), (0.80, 1.33, 0.35), 66),
+    "nut": ((1.75, -1.75, 0.50), (0.93, -1.35, 0.34), 120),
+    "nutR": ((1.75, 0.95, 0.52), (0.88, 1.35, 0.35), 120),
+    "caliper": ((1.95, -1.55, 0.70), (0.80, -1.22, 0.42), 135),
     "driver": ((0.36, 0.42, 0.98), (0.36, -2.0, 0.80), 24),
 }
 
@@ -160,7 +174,8 @@ def area(name, loc, target, size, power):
     return o
 
 
-def look_lit(scene, samples, clay):
+def look_lit(scene, samples, clay, night=False):
+    """The studio's lights. `night`: next to none of them, so the car shows by its own lamps"""
     eevee(scene, samples)
     ev = scene.eevee
     for k, v in dict(use_raytracing=not clay, use_shadows=True, use_fast_gi=True).items():
@@ -168,7 +183,7 @@ def look_lit(scene, samples, clay):
             setattr(ev, k, v)
     if clay and hasattr(ev, "use_raytracing"):
         ev.use_raytracing = True     # (the horizon scan gives the contact shadows a clay view needs)
-    world(scene, 0.4, 0.30 if clay else 0.42)
+    world(scene, 0.4, 0.30 if clay else 0.035 if night else 0.42)
     me = bpy.data.meshes.new("floor")
     me.from_pydata([(-30, -30, 0), (30, -30, 0), (30, 30, 0), (-30, 30, 0)], [], [(0, 1, 2, 3)])
     fl = bpy.data.objects.new("floor", me)
@@ -179,10 +194,11 @@ def look_lit(scene, samples, clay):
     b.inputs["Base Color"].default_value = (0.23, 0.235, 0.245, 1)
     b.inputs["Roughness"].default_value = 0.55
     me.materials.append(fm)
-    area("top", (0, 0.4, 5.2), (0, 0, 0), (2.2, 6.5), 210 if clay else 330)
-    area("key", (5.5, -5.0, 3.6), (0, -0.4, 0.5), (3.0, 2.2), 240 if clay else 330)
-    area("rim", (-5.8, 3.4, 2.8), (0, 0.4, 0.6), (3.0, 1.6), 200)
-    area("back", (4.6, 5.8, 2.6), (0, 1.0, 0.6), (2.6, 1.6), 170)
+    dim = 0.07 if night else 1.0
+    area("top", (0, 0.4, 5.2), (0, 0, 0), (2.2, 6.5), 210 if clay else 330 * dim)
+    area("key", (5.5, -5.0, 3.6), (0, -0.4, 0.5), (3.0, 2.2), 240 if clay else 330 * dim)
+    area("rim", (-5.8, 3.4, 2.8), (0, 0.4, 0.6), (3.0, 1.6), 200 * dim)
+    area("back", (4.6, 5.8, 2.6), (0, 1.0, 0.6), (2.6, 1.6), 170 * dim)
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
     scene.view_settings.exposure = 0.0 if clay else 0.35
@@ -216,7 +232,7 @@ def render(out, look, views, size, samples, tag=""):
     if look.startswith("zebra"):
         look_zebra(scene, look == "zebra2")
     else:
-        look_lit(scene, samples, look == "clay")
+        look_lit(scene, samples, look == "clay", look == "night")
     r = scene.render
     r.resolution_x, r.resolution_y, r.resolution_percentage = size[0], size[1], 100
     r.image_settings.file_format = "JPEG"
@@ -246,14 +262,15 @@ def main():
     ap.add_argument("--size", type=int, nargs=2, default=(1400, 788))
     ap.add_argument("--samples", type=int, default=16)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--only", default="", help="show just the objects whose name contains one of these (comma separated)")
     ap.add_argument("--hide", default="", help="hide objects whose name contains one of these (comma separated)")
     a = ap.parse_args(argv)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=a.glb)
     for o in list(bpy.data.objects):
-        if any(h and h in o.name for h in a.hide.split(",")):
+        if any(h and h in o.name for h in a.hide.split(",")) or (a.only and not any(h in o.name for h in a.only.split(","))):
             o.hide_render = True
-    for look in sorted(a.look.split(","), key=["material", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
+    for look in sorted(a.look.split(","), key=["material", "night", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
         render(a.out, look, a.views.split(","), a.size, a.samples, a.tag)
 
 
