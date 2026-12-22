@@ -91,11 +91,11 @@ Highlights below. See the [full feature list](docs/FEATURES.md) for details and 
 
 ### Physics
 - **500 Hz fixed-step physics** (four 2 kHz sub-steps) on a 6-DOF rigid body, with each wheel sampling the true track surface across its contact patch.
-- **Thermal tyre model**: Pacejka-style slip curves across a three-strip contact patch that heats and grips strip by strip, temperature-driven pressure changes, and progressive wear. Includes soft, medium, and hard slicks plus intermediates and full wets that aquaplane when standing water exceeds clearance capacity.
+- **Thermal tyre model**: a three-strip brush tyre on a sprung tread band that heats and grips strip by strip, with temperature-driven pressure changes and progressive wear. Includes soft, medium, and hard slicks plus intermediates and full wets that aquaplane when standing water exceeds clearance capacity.
 - **Hardpoint suspension and steering**: double-wishbone geometry modelling camber, Ackermann, and bump steer, with steering rack torque derived from front tyre forces around the kingpin axes.
 - **Dynamic aerodynamics**: ride-height sensitivity, air density, dirty air, 2026 active aero (Z-mode / X-mode), and 2025 DRS.
 - **Weather and time of day**: rain that pools, drains, and dries on the racing line first, tyre spray, windscreen rain and wipers on closed-cockpit cars, dynamic rubbering-in, seven times of day, and a physically based sky with volumetric clouds on Medium and High graphics.
-- **Assists and realism**: tunable traction control, ABS, and keyboard/gamepad steering assist, plus three realism presets (Casual, Standard, Full).
+- **Driving aids**: tunable traction control, ABS, and keyboard/gamepad steering assist. Tyre wear, tyre heat and weather are always simulated in full.
 
 ### Cars
 | Car | Notes |
@@ -180,17 +180,7 @@ Twenty-nine circuits (50 layouts) and two hill climbs. **RISE Motordrome** (defa
 
 ## Physics validation
 
-Physics is validated against real telemetry data, not just tuned by feel, and every chart is reproducible directly from the simulator code ([full report](docs/physics/README.md), `npm run physics:report`).
-
-- **GT3 vs. real telemetry**: the Mercedes-AMG GT3 runs the same manoeuvres as reference GT3 Evo MoTeC logs (sustained cornering, braking, full-throttle g by speed, gearing, and understeer gradient). Every point sits within -13 % to +17 % of the logs, enforced in CI by `npm run verify`.
-- **Tyre curves**: LC26 Prototype and GT3 force vs. slip angle across four vertical loads, plus grip vs. load, temperature, and pressure.
-- **Known gaps**: the LC26 Prototype corners 14 % below its reference curve at 86 km/h (front-grip limited) and 4-17 % above it from 144 km/h upward. The report documents these openly.
-- **Frame-rate independence**: fixed 2 ms steps (500 Hz, four 2 kHz substeps) keep a three-second launch within 0.3 km/h and 0.2 m across 30, 60, 144, and 240 fps.
-
-<p align="center">
-  <img src="docs/physics/gt3-lateral-g.svg" alt="GT3 sustained lateral g against speed: simulator line against MoTeC reference points, inside the shaded CI tolerance" width="49%" />
-  <img src="docs/physics/tyre-fy-vs-slip-gt3.svg" alt="GT3 tyre lateral force against slip angle at 2, 4, 6 and 8 kN, each peaking near 6 degrees" width="49%" />
-</p>
+The [validation report](docs/physics/README.md) measured the game's earlier physics (V3) against real telemetry and reference data. A report for V4 comes later.
 
 ---
 
