@@ -421,8 +421,6 @@ impl EnergyRules {
             }
             _ => false,
         };
-        let saver = if soc <= 0.35 { PerformanceModeName::Chr } else { PerformanceModeName::Lic };
-        self.hold_mode(v, (intent == Some(ErsIntent::Conserve)).then_some(saver));
         v.extra_recharge_j = if straight && !low_grip && self.lap_extra {
             v.ers_circuit.as_ref().map_or(OVERTAKE_EXTRA_RECHARGE_J, |c| c.overtake_extra_j)
         } else {

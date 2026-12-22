@@ -292,8 +292,8 @@ fn the_ai_track_loads_from_track_data() {
     assert!(w.load_ai_track_json(r#"{"metadata": {"lengthMeters": 100}, "samples": [{"p": [0, 0], "w": 1}]}"#).is_err());
 }
 
-/// An AI car's battery goes with what the page asks: a slow driver, whose skill never boosts, boosts to attack, saves
-/// told to conserve, and with nothing asked runs as before to the bit.
+/// An AI car's battery goes with what the page asks: a slow driver, whose skill never boosts, boosts to attack; told
+/// to conserve or with nothing asked it runs its own plan, as before to the bit.
 #[test]
 fn an_ai_car_spends_its_battery_as_the_page_asks() {
     let run = |json: Option<&str>| {
@@ -318,9 +318,9 @@ fn an_ai_car_spends_its_battery_as_the_page_asks() {
     assert_eq!(run(Some(r#"{"ersIntent": null}"#)), own);
     let attack = run(Some(r#"{"ersIntent": "attack"}"#));
     assert_eq!((attack.0, attack.1), (true, false));
-    let saving = run(Some(r#"{"ersIntent": "conserve"}"#));
-    assert_eq!((saving.0, saving.1), (false, true));
-    assert!(f64::from_bits(attack.2[3]) < f64::from_bits(own.2[3]) && f64::from_bits(own.2[3]) < f64::from_bits(saving.2[3]));
+    // Saving: its own plan of the lap, which keeps the store by itself, and no Boost on top. A saver mode lost it 2 s a lap
+    assert_eq!(run(Some(r#"{"ersIntent": "conserve"}"#)), own);
+    assert!(f64::from_bits(attack.2[3]) < f64::from_bits(own.2[3]));
     let mut w = world_with_skills(PhysicsModel::V4, r#"{"session": "race"}"#, &[100.0], 45.0, Some(&[0.9]));
     assert!(w.set_ai_driver_json(0, r#"{"ersIntent": "all"}"#).is_err());
 }
