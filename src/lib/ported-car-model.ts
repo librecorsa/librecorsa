@@ -16,6 +16,7 @@ import { CABIN_TRIM_KEY, cleanPortedCarMaterial, sharpenCarMaps } from "@/lib/re
 import { liftCabinTrim } from "@/lib/render/cabin-albedo-floor";
 import { hasBrakeDisc, installBrakeGlow, type BrakeGlow } from "@/lib/render/brake-glow";
 import { markPerCarCopy } from "@/lib/render/car-pool-source";
+import { onWheelNode, type AcDigitalItem } from "@/lib/render/ac-digital-items";
 import {
   relativeMatrix,
   updateCorners,
@@ -58,6 +59,7 @@ import {
   collectExtFxPreservedMaterials,
   collectExtFxPreservedNodes,
   parseCarExtFx,
+  withoutCoveredScreen,
   withoutProceduralWipers,
 } from "@/lib/render/car-ext-fx";
 import { extNodeNameKeys } from "@/lib/render/car-ext-signals";
@@ -134,7 +136,7 @@ interface PortedExtras {
   /** The wheel's shift lights (ported-wheel-dash.ts), handed on to the `STEER` node */
   revLeds?: unknown;
   /** The texts digital_instruments.ini draws (ac-digital-items.ts), handed on to the `STEER` node */
-  digitalItems?: unknown;
+  digitalItems?: AcDigitalItem[];
   /** GLB material name -> the file of a livery that replaces its colour texture */
   skinMaps?: Record<string, string>;
   /** PART_ node -> the livery variants that show it (`CarSkin.variant`, "base" for a livery that names none) */
@@ -914,7 +916,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         steerPivot = steerNode;
         steerRest.copy(steerNode.quaternion);
         if (extras.revLeds) steerNode.userData.revLeds = extras.revLeds;
-        if (extras.digitalItems) steerNode.userData.digitalItems = extras.digitalItems;
+        if (extras.digitalItems) steerNode.userData.digitalItems = onWheelNode(extras.digitalItems, steerNode);
       }
     }
     // The driver sits on the body (its floor drop with it); the livery's helmet, suit and gloves are among the
@@ -957,7 +959,9 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         ? { ...parsedExtFx, brakeDiscs: undefined }
         : parsedExtFx;
       // A wiper the windscreen pass sweeps has no second owner turning it
-      const extFxHere = options.ownWiper ? withoutProceduralWipers(extFxDiscs) : extFxDiscs;
+      // Nor does an LCD the car's own readings are written on
+      const extFxWipers = options.ownWiper ? withoutProceduralWipers(extFxDiscs) : extFxDiscs;
+      const extFxHere = withoutCoveredScreen(extFxWipers, extras.digitalItems);
       const eye = extras.cameras?.cockpit?.pos;
       extFxCtrl = new CarExtFxController(root, bodyGroup, model.animations, extFxHere, {
         opponent: !!options.opponent,
