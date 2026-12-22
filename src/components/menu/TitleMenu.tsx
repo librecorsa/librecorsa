@@ -2,7 +2,7 @@
 import { seriesById } from "@/lib/career/ladder";
 import { useBackGesture } from "@/lib/back-gesture";
 import { seriesName } from "@/components/career/career-ui";
-import { useTranslations } from "use-intl/react";
+import { useLocale, useTranslations } from "use-intl/react";
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
@@ -404,6 +404,7 @@ const CreditSupporters: React.FC = () => {
 
 const Credits: React.FC = () => {
   const tx = useTranslations("menu.credits");
+  const locale = useLocale();
   // Store builds leave out payment links (Patreon, PayPal), as ModderSupport does
   const store = useStoreBuild();
   return (
@@ -777,7 +778,15 @@ const Credits: React.FC = () => {
               {LISTED_TRACKS.filter((t, i, arr) => t.credit && arr.findIndex((o) => creditKey(o) === creditKey(t)) === i).map((t) => {
                 const c = t.credit!;
                 const source = c.short ?? c.url;
-                const author = c.authorUrl ? out(c.authorUrl) : iso;
+                const link = c.authorUrl ? out(c.authorUrl) : iso;
+                const coAuthors = c.coAuthors;
+                // Co-authors are listed with the author, whose name alone is the link
+                const author = coAuthors
+                  ? (chunks: React.ReactNode) =>
+                      new Intl.ListFormat(locale, { type: "conjunction" })
+                        .formatToParts([c.author, ...coAuthors])
+                        .map((part, i) => <React.Fragment key={i}>{part.value === c.author ? link(chunks) : part.type === "element" ? iso(part.value) : part.value}</React.Fragment>)
+                  : link;
                 return (
                   <React.Fragment key={t.id}>
                     {source
@@ -792,6 +801,12 @@ const Credits: React.FC = () => {
                       : tx.rich("workBy", { title: c.title, author: c.author, t: iso, a: author })}
                     {SEP}
                     <Licence name={c.license || tx("noLicence")} href={c.licenseUrl || undefined} />
+                    {c.noteInCredits && c.note ? (
+                      <>
+                        {SEP}
+                        <bdi>{c.note}</bdi>
+                      </>
+                    ) : null}
                     <br />
                   </React.Fragment>
                 );
