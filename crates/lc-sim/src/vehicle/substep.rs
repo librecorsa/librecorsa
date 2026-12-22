@@ -506,7 +506,10 @@ impl VehiclePhysics {
             };
             let unsprung_mass = self.axles[ax_i].unsprung_mass;
             let wheel_inertia = self.axles[ax_i].wheel_inertia;
-            let static_camber = self.axles[ax_i].spec.static_camber;
+            let mut static_camber = self.axles[ax_i].spec.static_camber;
+            if self.model == PhysicsModel::V4 {
+                static_camber += self.v4_ride_camber_deg[ax_i];
+            }
             let static_load = self.static_corner_load(w.is_front);
             let w_water_mm = self.wheel_water_depth_mm(i);
             let w_wetness = self.wheel_wetness(i);

@@ -2378,6 +2378,10 @@ impl SimWorld {
             if tables.static_toe_deg == [0.0; 2] && let Some(toe) = crate::v4_calibration::static_toe_deg(id) {
                 tables.static_toe_deg = toe;
             }
+            // Whichever it is holds where the car's data draws the suspension: on to its ride height
+            if let Some(ride) = crate::v4_calibration::ride_alignment(id) {
+                tables.static_toe_deg = [0, 1].map(|i| tables.static_toe_deg[i] + ride.toe_deg[i]);
+            }
         }
         let tables = Some(tables);
         let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default(), race_fuel: false };
@@ -2420,6 +2424,8 @@ impl SimWorld {
             for (compound, cure) in crate::v4_calibration::cure_laws(id) {
                 v.set_v4_cure(compound, Some(cure));
             }
+            // On top of whatever camber the car is given, its config's or the garage's
+            v.set_v4_ride_camber_deg(crate::v4_calibration::ride_alignment(id).map_or([0.0; 2], |r| r.camber_deg));
             v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
             v.set_v4_tyre_construction(crate::v4_calibration::tyre_construction(id));
         }

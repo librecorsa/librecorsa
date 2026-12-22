@@ -2,7 +2,7 @@
 //! model id or a registration's `carId`. A car without an id, another compound, or a V3 world get nothing.
 
 use lc_ai::SimWorld;
-use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, static_toe_deg, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm, wheelbase_m};
+use lc_ai::v4_calibration::{AeroKit, AppliedCalibration, GripScale, LoadCurve, RotatingInertia, TyreSize, aero_kit, brake_disc_material, brake_front_share, brake_torque_nm, relaxation_length_y, ride_alignment, tyre_dx_curve, chassis_mass_kg, crank_torque_data, cure_laws, drag_scale, fuel_flow, lift_scale, grip_scale, physics_model, power_scale, rotating_inertia, static_toe_deg, ts_parity, tyre_construction, tyre_load_curve, tyre_mass_kg, tyre_size, upshift_rpm, wheelbase_m};
 use lc_ai::MAX_GRID_CARS;
 use lc_sim::vehicle::VehicleInputs;
 use lc_sim::config::{CarPhysicsConfig, PhysicsTyreCompound};
@@ -807,11 +807,14 @@ fn every_car_stands_on_its_own_static_toe_on_v4_only() {
         assert_eq!(static_toe_deg(id), None, "{id}");
     }
     let (v4, v3) = (SimWorld::on_flat_ground, SimWorld::on_flat_ground_v3);
-    // The Copa's and the 496R's, the garage's changes on top, and on V3 none: bit for bit a car not listed
+    // The Copa's and the 496R's, taken to the ride height, the garage's changes on top, and on V3 none: bit for bit a car
+    // not listed
+    let at_ride = |id: &str, own: [f64; 2]| { let r = ride_alignment(id).unwrap().toe_deg; [own[0] + r[0], own[1] + r[1]] };
     for (id, own) in [("copa-montana", [-0.53, 0.0]), ("mtr-496r", [0.0, 0.25]), ("cat04", [0.47, 0.0])] {
         assert_eq!(static_toe_deg(id), Some(own), "{id}");
-        assert!(near(toe_of(v4(), id, "", [0.0; 2]).0, own), "{id}");
-        assert!(near(toe_of(v4(), id, "", [0.05, -0.1]).0, [own[0] + 0.05, own[1] - 0.1]), "{id} with the garage's changes");
+        let stands = at_ride(id, own);
+        assert!(near(toe_of(v4(), id, "", [0.0; 2]).0, stands), "{id}");
+        assert!(near(toe_of(v4(), id, "", [0.05, -0.1]).0, [stands[0] + 0.05, stands[1] - 0.1]), "{id} with the garage's changes");
         let (on_v3, plain) = (toe_of(v3(), id, "", [0.0; 2]), toe_of(v3(), "unlisted", "", [0.0; 2]));
         assert_eq!((on_v3.0, &on_v3.1), ([0.0; 2], &plain.1), "{id} on V3");
         assert_eq!(AppliedCalibration::of(Some(id), lc_sim::PhysicsModel::V4).to_json()["staticToeDeg"][0].as_f64(), Some(own[0]), "{id}");
@@ -819,9 +822,9 @@ fn every_car_stands_on_its_own_static_toe_on_v4_only() {
     }
     // A registration that gives a toe rules, on V4 as on V3; one that gives none does not take the car's away
     let own = r#", "garage": {"static_toe_deg": [-0.12, 0.2]}"#;
-    assert!(near(toe_of(v4(), "copa-montana", own, [0.0; 2]).0, [-0.12, 0.2]));
+    assert!(near(toe_of(v4(), "copa-montana", own, [0.0; 2]).0, at_ride("copa-montana", [-0.12, 0.2])));
     assert!(near(toe_of(v3(), "copa-montana", own, [0.0; 2]).0, [-0.12, 0.2]));
-    assert!(near(toe_of(v4(), "copa-montana", r#", "garage": {"static_toe_deg": [0, 0]}"#, [0.0; 2]).0, [-0.53, 0.0]));
+    assert!(near(toe_of(v4(), "copa-montana", r#", "garage": {"static_toe_deg": [0, 0]}"#, [0.0; 2]).0, at_ride("copa-montana", [-0.53, 0.0])));
 }
 
 #[test]
@@ -831,10 +834,10 @@ fn the_lianas_rear_wheels_toe_in_as_suzuki_sets_them() {
     let gauge_mm = |deg: f64| 2.0 * 596.1 * lc_math::det64::sin(deg.to_radians());
     let own = static_toe_deg("liana").expect("the Liana's toe");
     assert!((gauge_mm(own[1]) - 2.6).abs() < 0.05, "the rear's total toe is {} mm", gauge_mm(own[1]));
-    assert!(gauge_mm(own[0]).abs() < 2.0, "the front's total toe is {} mm", gauge_mm(own[0]));
-    // The car stands on it on V4; on V3 it is bit for bit a car not listed
+    // The car stands on it at its ride height on V4; on V3 it is bit for bit a car not listed
     let on_v4 = toe_of(SimWorld::on_flat_ground(), "liana", "", [0.0; 2]).0;
-    assert!(on_v4.iter().zip(own).all(|(a, b)| (a - b).abs() < 1e-12), "{on_v4:?}");
+    assert!((on_v4[1] - own[1]).abs() < 1e-12, "{on_v4:?}");
+    assert!(gauge_mm(on_v4[0]).abs() < 2.0, "the front's total toe is {} mm", gauge_mm(on_v4[0]));
     assert_eq!(toe_of(SimWorld::on_flat_ground_v3(), "liana", "", [0.0; 2]), toe_of(SimWorld::on_flat_ground_v3(), "unlisted", "", [0.0; 2]));
 }
 
