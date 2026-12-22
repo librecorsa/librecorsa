@@ -276,6 +276,20 @@ impl CarPhysicsConfig {
         }
     }
 
+    /// The dry slot a car starts on when V4 drives it (`v4StartCompoundSlot`), the player's and the AI's alike: the
+    /// medium on a car whose medium is a GT3 or prototype slick other than its softest; every other car its softest.
+    #[must_use]
+    pub fn v4_start_slot(&self) -> CompoundSlot {
+        use PhysicsTyreCompound as C;
+        let s = &self.compound_slots;
+        let softest = if s.supersoft.is_some() { CompoundSlot::Supersoft } else { CompoundSlot::Soft };
+        let gt_or_proto = matches!(
+            s.medium,
+            C::Gt3Soft | C::Gt3Medium | C::Gt3Hard | C::Gt3Intermediate | C::Gt3Wet | C::ProtoSoft | C::ProtoMedium | C::ProtoHard | C::ProtoIntermediate | C::ProtoWet
+        );
+        if gt_or_proto && s.medium != self.compound_for_slot(softest) { CompoundSlot::Medium } else { softest }
+    }
+
     /// The data of `compound`, if the car has it (`compoundData`, which throws where this is `None`).
     #[must_use]
     pub fn compound_data(&self, compound: PhysicsTyreCompound) -> Option<&TyresCompoundData> {

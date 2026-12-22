@@ -15,8 +15,9 @@
  */
 import { planCheckFor, type BuiltTrackData } from "@/lib/track-data";
 import type { PitLaneModel } from "./sim/pit/pit-lane";
-import type { RacingLineId, VehicleModelId } from "@/types/f1";
+import type { RacingLineId, TireCompound, VehicleModelId } from "@/types/f1";
 import { aiLineOffsetM } from "./sim/speed-profile";
+import { isRainCompound } from "./sim/wet-tyres";
 import type { V4FieldCar, V4FieldPort, V4FieldPose } from "./sim/v4-field-car";
 import {
   CarStatusEntry,
@@ -70,6 +71,8 @@ interface PendingPlace {
   z: number;
   yawRad: number;
   speedMs: number;
+  /** The slicks the field has it on (absent: rain tyres) */
+  slicks?: TireCompound;
 }
 
 export class V4FieldLink implements V4FieldPort {
@@ -136,6 +139,8 @@ export class V4FieldLink implements V4FieldPort {
   /** Each grid place's driver for V4 (`enable_ai_driver`'s json): pace 0.85..1.05, aggression 0..1 */
   private readonly driverSkill = new Float64Array(MAX_GRID_CARS).fill(0.97);
   private readonly driverAggression = new Float64Array(MAX_GRID_CARS).fill(0.5);
+  /** Grid places that were asked in for a stop: V4 keeps the last stop's compound for the place, so a spawn says its own */
+  private readonly stopAsked = new Uint8Array(MAX_GRID_CARS);
   /** Grid places taken out of V4 (`retire_car` sent) */
   private readonly retiredSent = new Uint8Array(MAX_GRID_CARS);
   /** The field frame last read, and the contacts handed on (−1: none read yet) */
@@ -210,7 +215,7 @@ export class V4FieldLink implements V4FieldPort {
     // Heading about world up from the quaternion: the model's nose is +Z
     const yawRad = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
     const p = car.worldPosition;
-    this.pending[slot] = { vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs) };
+    this.pending[slot] = { vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs), ...(isRainCompound(car.tireCompound) ? {} : { slicks: car.tireCompound }) };
     // Not followed until V4 has it there, and driven only once its driver is on again
     this.followFrom[slot] = -1;
     this.driven[slot] = 0;
@@ -520,6 +525,7 @@ export class V4FieldLink implements V4FieldPort {
       this.registered.add(code);
     }
     await this.sendAiTrack(drive);
+    if (this.stopAsked[slot] && p.slicks) await this.call(drive, "set_tyres_json", [slot, JSON.stringify({ compound: p.slicks })]);
     const view = drive.transport?.view;
     const seq = view ? view.load("pose_seq") : 0;
     await drive.spawnCar(slot, code, { x: p.x, y: p.y, z: p.z, yawRad: p.yawRad, speedMs: p.speedMs }).catch((err: unknown) => {
@@ -582,6 +588,7 @@ export class V4FieldLink implements V4FieldPort {
   pitRequest(slot: number, box: number, order: { compound: string; serviceS: number; repair: boolean; fuelKg: number }): boolean {
     const play = this.session();
     if (this.disposed || !play?.ready || this.pits !== "sent" || !this.spawned[slot] || slot <= 0) return false;
+    this.stopAsked[slot] = 1;
     void this.call(play.controller, "ai_pit_request", [slot, Math.max(0, box), JSON.stringify(order)]).catch(() => undefined);
     return true;
   }

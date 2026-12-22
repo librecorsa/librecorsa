@@ -511,6 +511,24 @@ async function main(): Promise<void> {
     old.link.dispose();
   }
 
+  // 13. V4 keeps a stop's compound for the place, so a car placed after one is given the field's own slicks first
+  {
+    const { link, calls } = rig(new Set([...ALL, "ai_pit_request", "set_tyres_json"]));
+    const on = (tireCompound: string, s: number) => ({ ...car(s), tireCompound }) as unknown as V4FieldCar;
+    link.place(3, on("medium", 100));
+    for (let k = 0; k < 3; k++) await settle();
+    check("13. a car that has not stopped starts on V4's own start", calls.includes("spawn(3)") && !calls.includes("set_tyres_json(3)"), calls.join());
+    link.pits = "sent";
+    check("13. a stop is asked for", link.pitRequest(3, 0, { compound: "hard", serviceS: 3, repair: false, fuelKg: 0 }), calls.join());
+    link.place(3, on("medium", 100));
+    for (let k = 0; k < 3; k++) await settle();
+    check("13. placed again after it: its slicks, then the car", calls.join().includes("ai_pit_request(3),set_tyres_json(3),spawn(3)"), calls.join());
+    link.place(3, on("wet", 100));
+    for (let k = 0; k < 3; k++) await settle();
+    check("13. rain tyres are V4's own stop's", calls.filter((c) => c === "set_tyres_json(3)").length === 1, calls.join());
+    link.dispose();
+  }
+
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);
   process.exit(failures ? 1 : 0);
 }

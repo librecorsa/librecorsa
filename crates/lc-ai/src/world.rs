@@ -2390,8 +2390,10 @@ impl SimWorld {
         if let Some(rho) = self.air_density {
             options.air_density = Some(rho);
         }
-        // The place's compound and air, so the start state is built on them
-        options.compound = tyres.compound.map(|c| options.config.compound_for_slot(c));
+        // The place's compound and air, so the start state is built on them. On V4 a place told none (an AI car's) starts
+        // on the one the player's car does
+        let start = (self.physics_model == PhysicsModel::V4).then(|| options.config.v4_start_slot());
+        options.compound = tyres.compound.or(start).map(|c| options.config.compound_for_slot(c));
         if let Some(w) = weather {
             options.air_density = Some(w.air_density(rho_27));
             options.ambient_c = Some(w.ambient_c);
