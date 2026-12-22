@@ -66,13 +66,18 @@ export function DeviceTab() {
   );
 }
 
-export const KeyboardTab = KeyboardSetup;
+export const KeyboardTab = () => <KeyboardSetup essentials />;
 export const ControllerTab = ControllerSetup;
 export const WheelTab = () => <WheelSetup first />;
+
+export const TOUCH_ROWS = [touchLayout, touchSteerSensitivity, touchAutoThrottle, touchAutoBrake];
+export const TILT_ROWS = [tiltSteer, tiltRange, tiltLinearity, tiltDeadZone, tiltInvert];
+export const PLACEMENT_ROWS = [touchSize, touchInset, touchLift, touchOpacity];
 
 export function TouchTab() {
   const env = useSettingsEnv();
   const tx = useTranslations("settings.controls");
+  const screen = useTranslations("settings.screen");
   const { touch } = env.settings;
   // The meter and Recentre only where tilt can steer: a touch screen, with Tilt to steer (or the controller's phone tilt) on
   const [touchScreen] = useState(isTouchDevice);
@@ -80,14 +85,19 @@ export function TouchTab() {
   const shown = touch.mode === "on" || (touch.mode === "auto" && touchScreen);
   return (
     <>
-      {/* The control styles and the driving help only where the touch controls drive: a desktop's tab stays as it was */}
-      <SettingsCard title={tx("touch")} rows={shown ? [touchMode, touchPreset, touchLayout, touchSteerSensitivity] : [touchMode, touchLayout]} first />
-      {shown ? (
-        <SettingsCard title={tx("drivingHelp.title")} rows={[touchAutoThrottle, touchAutoBrake]} resetWhat={tx("drivingHelp.resetWhat")} />
-      ) : null}
+      <SettingsCard title={tx("touch")} rows={shown ? [touchMode, touchPreset] : [touchMode]} first>
+        {env.onEditHudLayout && shown ? (
+          <SettingRow label={tx("touchPlacement.edit")} hint={tx("touchPlacement.editHint")}>
+            <Button size="sm" variant="secondary" onClick={() => env.onEditHudLayout?.({ category: "controls", tab: "touch" })}>
+              {tx("touchPlacement.editButton")}
+            </Button>
+          </SettingRow>
+        ) : null}
+      </SettingsCard>
+      <SettingsCard title={screen("steeringPedals")} rows={TOUCH_ROWS} />
       <SettingsCard
         title={tx("tilt.title")}
-        rows={[tiltSteer, tiltRange, tiltLinearity, tiltDeadZone, tiltInvert]}
+        rows={TILT_ROWS}
         resetWhat={tx("tilt.resetWhat")}
         extraReset={{
           changed: touch.tiltZeroDeg !== null,
@@ -98,7 +108,7 @@ export function TouchTab() {
       </SettingsCard>
       <SettingsCard
         title={tx("touchPlacement.title")}
-        rows={[touchSize, touchInset, touchLift, touchOpacity]}
+        rows={PLACEMENT_ROWS}
         extraReset={{
           changed: touchPartsMoved(touch.parts),
           reset: () => env.update((s) => ({ ...s, touch: { ...s.touch, parts: {} } })),
@@ -106,13 +116,6 @@ export function TouchTab() {
         resetWhat={tx("touchPlacement.resetWhat")}
       >
         <TouchPlacement />
-        {env.onEditHudLayout && shown ? (
-          <SettingRow label={tx("touchPlacement.edit")} hint={tx("touchPlacement.editHint")}>
-            <Button size="sm" variant="secondary" onClick={() => env.onEditHudLayout?.({ category: "controls", tab: "touch" })}>
-              {tx("touchPlacement.editButton")}
-            </Button>
-          </SettingRow>
-        ) : null}
       </SettingsCard>
     </>
   );

@@ -43,8 +43,24 @@ const DEV_LISTED_IDS: ReadonlySet<string> = new Set(
   process.env.NODE_ENV === "development" ? ["rwanda_official_short", "rwanda_official", "lc26", "lc25"] : []
 );
 
+/**
+ * Cars the game's physics has no measured calibration for yet: hidden everywhere, their link and a saved choice
+ * included, rather than driven on guesses. Take a car's line out once it passes the car check
+ * (scripts/car-check.sh). The races' pairs for some of them start on 11 January 2027
+ * (RACE_PAIRS_FROM_2027_W02_MS in net/race-rotation.ts): one still here then has to come off that list
+ */
+export const CARS_ON_HOLD: ReadonlySet<string> = new Set([
+  "ka100",
+  "lamborghini-diablo-se30-jota",
+  "mx5-cup",
+  "mclaren-mp4-13",
+  "fr35-2014",
+  "euronascar",
+  "legends-car",
+]);
+
 /** Whether this copy lists a car */
-export const carListed = (id: string): boolean => REPO_CAR_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id);
+export const carListed = (id: string): boolean => !CARS_ON_HOLD.has(id) && (REPO_CAR_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id));
 
 /** Whether this copy lists a circuit */
 export const trackListed = (id: string): boolean => REPO_TRACK_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id);

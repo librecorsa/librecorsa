@@ -806,6 +806,7 @@
     "body": "Las donaciones mantienen en marcha las carreras en línea y las clasificaciones, y los autos y circuitos son obra de modders.",
     "monthly": "Apoyar cada mes",
     "donate": "Donar",
+    "renewalNote": "El apoyo mensual se renueva automáticamente cada mes en Buy Me a Coffee hasta que lo canceles.",
     "notNow": "Ahora no"
   },
   "podiumOverlay": {

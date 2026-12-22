@@ -105,19 +105,19 @@ Size floors: nothing below 11 px in menus or pages, and nothing below 9 px in th
 
 | Token | Radius | Use |
 |---|---|---|
-| `rounded-lc-sheet` | 26 px | A sheet over the scene |
-| `rounded-lc-card` | 20 px | A card inside a sheet |
-| `rounded-lc-tile` | 16 px | Choice tiles, picture tiles, HUD panels |
-| `rounded-lc-row` | 12 px | Setting rows, wells, text fields |
-| `rounded-lc-nub` | 8 px | Badges, small tiles, and thumbnails inside a panel |
-| `rounded-lc-action` | pill | Buttons, icon buttons, selects, toasts |
-| `rounded-lc-pill` | pill | Segments, tabs, the rail's small links, and the chosen marker that slides between them |
-| `rounded-lc-track` | pill | The groove a row of pills sits in (segmented, tab strip, stepper) |
-| `rounded-lc-cap` | pill | Key caps |
+| `rounded-lc-sheet` | 16 px | A sheet over the scene |
+| `rounded-lc-card` | 12 px | A card inside a sheet |
+| `rounded-lc-tile` | 10 px | Choice tiles, picture tiles, HUD panels |
+| `rounded-lc-row` | 8 px | Setting rows, wells, text fields |
+| `rounded-lc-nub` | 5 px | Badges, small tiles, and thumbnails inside a panel |
+| `rounded-lc-action` | 8 px | Buttons, icon buttons, selects, toasts |
+| `rounded-lc-pill` | 6 px | Segments, tabs, the rail's small links, and the chosen marker that slides between them |
+| `rounded-lc-track` | 10 px | The groove a group of controls sits in (segmented, tab strip, stepper) |
+| `rounded-lc-cap` | 4 px | Key caps |
 | `rounded-lc-knob` | round | Switches and their knobs, round step buttons, the play disc, medals |
 | `rounded-full` | round | Dots, avatars and physical pad buttons only |
 
-The last five are roles rather than sizes: they are all pills, and each names what a part is rather than how round it is. A part takes its role, never `rounded-full`.
+Choose a radius by the role of the control. Reserve circles for physical controls, avatars and indicators.
 
 The finish is light and shade on the inside of a part, so nothing moves and no ring is clipped: a lit 1 px top edge on raised parts (`inset-shadow-lc-edge` on cards and tiles, `-volt-edge` on volt), a soft groove along the top of recessed ones (`inset-shadow-lc-groove`: wells, tracks, fields), and a lower lip on key caps (`inset-shadow-lc-key`). Chamfered corners (45° cuts drawn with `corner-shape: bevel`) and a hybrid of cuts and rounds were prototyped on `/kit` and rejected in favour of these rounds: the shape language is round. Never draw a shape with `clip-path`, which cuts off the volt cursor's ring and halo.
 
@@ -163,7 +163,7 @@ One component per job: screens never draw bespoke buttons, chips, toggles, tabs,
 - **Chosen and cursor.** Selected values use chalk text on `lc-line` with a white hairline (pills, segments, tabs) or a 1.5 px white border with a check mark (tiles). The focus cursor uses a volt fill on pills and a volt border plus halo on tiles and rows, always taking precedence over the chosen state. A completed primary action ("Current car") renders as a neutral status with a check mark, not a dimmed volt button. In `Segmented`, `Tabs` and `NavList` the chosen fill is one marker under the options (`useSlidingIndicator`) that glides to a new choice; the cursor's volt stays the option's own.
 - **States.** Every control has rest, hover (a step lighter, never volt), cursor (volt), pressed (a short detent in, released on the spring), chosen, disabled (40 %, or slate on titanium with a reason) and, where it applies, loading and error. Kit sheets force the cursor with `forceCursor` (or `forceCursorOn`), `RailRow` and `HeroAction` included.
 - **Button** / **IconButton**: `primary` (volt, one per view), `secondary`, `ghost`, `danger`. Places an optional key cap or pad glyph on the left; `loading` preserves width; `disabledReason` keeps a blocked action focusable and explains why. Passing `href` renders a link (`native` for files, mailto links, and the game entry).
-- **SettingRow**: label and one-line hint on the left, single control on the right, with the focus cursor ringing the entire row. Modified rows show a dot (its word, "Changed", in a Tooltip under the pointer or a held finger, and for screen readers in its own text) and can be reset via pointer or Tab (clicking the reset button), or via Delete / pad X in Settings and the Garage (listed in the prompt bar while focused). `advanced` rows hide in Simple mode (`SettingsDetailProvider`).
+- **SettingRow**: label and one-line hint on the left, single control on the right, with the focus cursor ringing the entire row. Modified rows show a dot (its word, "Changed", in a Tooltip under the pointer or a held finger, and for screen readers in its own text) and can be reset via pointer or Tab (clicking the reset button), or via Delete / pad X in Settings and the Garage (listed in the prompt bar while focused). The first-run wizard can hide fine adjustments. Settings exposes every applicable row and indexes it for search.
 - **Toggle**, **Slider**, **Stepper**, **Segmented** (2 to 5 short options), **Select** (longer lists), **OptionTile** (choices needing a description or preview image), **TextField** (label above; `multiline`). Use tiles or a select for expensive changes that should commit once.
 - **Tabs** (LB / RB or Q / E at the ends; `wrap` for many tabs in a narrow pane), **NavList** (vertical category list; an entry's name shows in a tooltip while it is cut short or kept for screen readers, never a native `title`), **Disclosure** (secondary detail whose title states what is inside or how many items are active).
 - **MediaTile**: the standard image tile for cars, circuits, and liveries across both the site and the simulator. A name it cuts short shows in full in a Tooltip (shown only while it is cut; the accessible name has all of it), never a native `title`; `tooltip` gives words of your own instead (always shown) or `false` for none. It takes a `ref` (or `controlProps.ref`) and a wrapper's handlers on its own button or link, so `<Tooltip content="…"><MediaTile tooltip={false} … /></Tooltip>` works. `previewed` marks the tile whose detail shows elsewhere while the cursor moves on: the hover edge and a short bar along its foot, with `aria-current`, apart from the cursor's volt edge and chosen's white edge and check. `imageArrive` fades an `<img>` picture in once it has loaded and decoded (opacity only, an animation, `.lc-media-arrive`); one that loads within 60 ms (the cache) shows at once, and one that fails shows as it is. The frame's own transition now covers opacity as well as scale, so a picture fading in by the caller's own opacity change runs too.
@@ -194,7 +194,7 @@ One component per job: screens never draw bespoke buttons, chips, toggles, tabs,
 - Entering a panel or zone resumes its previous focus; otherwise it starts on `data-nav-default` (the loaded circuit's card, the Garage's car, or the race setup's Circuit row), never a text field. Focusing a segmented row lands on its currently selected option.
 - Menu / Start triggers the screen's primary action (Drive on the title screen, Start race on race setup).
 - Returning from a full-screen sub-view (such as Controls or a circuit reload) restores the originating panel and focused entry.
-- Up / down moves between rows; left / right changes the focused row's value immediately. In Settings and the Garage, Delete / X resets the focused row to its default (elsewhere they do nothing; Tab reaches any row's reset button everywhere). Y (keyboard and pad) triggers the screen's single secondary action (Simple / Advanced in Settings). A toggle must always show its effect: a Simple page hiding settings ends with a note and a Show advanced button, while a page with no hidden settings states that in a notice. Tab remains the browser's focus key.
+- Up / down moves between rows; left / right changes the focused row's value immediately. In Settings and the Garage, Delete / X resets the focused row to its default (elsewhere they do nothing; Tab reaches any row's reset button everywhere). Y on the keyboard or controller opens search in Settings. Wheel paddles switch tabs on supported bases. On portrait phones, choose a category to open it and use Back to return to the list. Tab remains the browser's focus key.
 - LB / RB (Q / E) switch tabs or categories. B / Esc steps back exactly one level, never more.
 - Input-holding rows highlight the full row with a 2 px volt outline at the row radius (`--radius-lc-row`), and 6% volt tint.
 - Under controller input (`html[data-input="pad"]`), the focused element also gets a 5 px volt halo and soft glow.

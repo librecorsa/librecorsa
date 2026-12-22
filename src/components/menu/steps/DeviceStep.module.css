@@ -1,0 +1,28 @@
+/* A touch device may offer all six inputs. Keep each icon alongside its name and description. */
+@media (width < 64rem), (height <= 32rem) {
+  .choices {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr));
+  }
+  .choices > button {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    column-gap: 12px;
+    min-height: 72px;
+    padding: 12px;
+  }
+  .choices > button > :first-child {
+    grid-row: 1 / span 2;
+    align-self: center;
+    margin: 0;
+  }
+  .choices > button > :last-child {
+    display: block;
+  }
+}
+@media (height <= 32rem) {
+  .choices > button {
+    column-gap: 8px;
+    padding: 9px;
+  }
+}

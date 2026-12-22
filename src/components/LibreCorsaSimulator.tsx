@@ -170,6 +170,8 @@ import type { NotificationOver } from "@/components/ui/NotificationCentre";
 import { ShellNotificationCentre, SoundOnInputPrompt, wrapping } from "@/components/ShellNotifications";
 import { UiSound } from "@/components/ui/sound/UiSound";
 import { GpuLostNotice } from "@/components/menu/GpuLostNotice";
+import { PhysicsLostNotice } from "@/components/menu/PhysicsLostNotice";
+import type { PhysicsLostKind } from "@/lib/sim/v4-start-wait";
 import { BrowserAdviceNotice } from "@/components/menu/BrowserAdviceNotice";
 import { markAdviceSaid } from "@/lib/render/browser-advice";
 import { noteLoadMilestone, noteShell, noteSimulatorMounted } from "@/lib/render/load-profiler";
@@ -372,9 +374,18 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const nameplatesRef = useRef<OverheadNameplatesSink | null>(null);
   /** The drive on the mounted circuit: the scene, the car and the frame loop (created once the container exists) */
   const [session, setSession] = useState<DriveSession | null>(null);
-  /** V4 is the physics (`?sim=v4|sidecar|wasm-mt|wasm-st`): the realism is held at Full (v4-realism.ts) */
+  /** V4 is the physics: the realism is held at Full (v4-realism.ts) */
   const [v4Physics] = useState(() => typeof window !== "undefined" && v4PhysicsRequested(window.location.search));
-  /** The V4 sim's HUD runtime (`?sim=v4|sidecar|wasm-mt|wasm-st` only): set once when it starts, null otherwise */
+  /** The physics can't drive this session (DriveSessionHost.onV4Unavailable): said over everything, with the way on */
+  const [physicsLost, setPhysicsLost] = useState<{ kind: PhysicsLostKind; threaded: boolean } | null>(null);
+  /** The page again; after the threaded build failed, on the single-threaded one (`?sim=` only picks how V4 runs) */
+  const reloadForPhysics = () => {
+    if (!physicsLost?.threaded || physicsLost.kind !== "failed") return window.location.reload();
+    const url = new URL(window.location.href);
+    url.searchParams.set("sim", "wasm-st");
+    window.location.replace(url);
+  };
+  /** The V4 sim's HUD runtime: set once when it starts, null otherwise */
   const [v4SabHud, setV4SabHud] = useState<SabHudRuntime | null>(null);
   /**
    * The session V4 drove the car in (its HUD came up), for the boards: V4's laps have their own (`LapConditions.sim`).
@@ -2744,6 +2755,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           deferTrackModel: preferMenuAtStart,
           preferMenu: preferMenuAtStart,
           onV4SabHud: setV4SabHud,
+          onV4Unavailable: setPhysicsLost,
         });
       } catch (err) {
         // No WebGL for this page (switched off, or refused after a GPU reset): say so rather than the error screen
@@ -2778,6 +2790,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       });
     return () => {
       cancelled = true;
+      setPhysicsLost(null);
       if (!session) return;
       session.dispose();
       session = null;
@@ -4146,7 +4159,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     onEditHudLayout:
       phase === "title" || phase === "driving"
         ? (back?: { category: SettingsCategory; tab: string }) => {
-            setSettingsOpen((open) => (open ? { ...open, category: back?.category ?? "display", tab: back?.tab ?? "hud" } : open));
+            setSettingsOpen((open) => (open ? { ...open, category: back?.category ?? "hud", tab: back?.tab ?? "layout" } : open));
             setHudEditing(true);
           }
         : undefined,
@@ -4252,7 +4265,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           onOpenControls={() =>
             // A wheel whose pedals are not set up yet opens on its calibration (the HUD's "pedals not set up" too)
             settings.wheel.steer !== null && (!settings.wheel.throttle || !settings.wheel.brake)
-              ? openSettings("pause", "controls", "wheel")
+              ? openSettings("pause", "wheel", "wheel")
               : openSettings("pause")
           }
           onExitToTitle={career.driving ? career.backToCareer : leaveSession}
@@ -4471,7 +4484,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           onDrive={() => handleTitleStart(false)}
           onRaceAi={() => queueGuard("raceAi", () => handleTitleStart(true))}
           onControls={() => openSettings("title")}
-          onOpenSettings={(category?: SettingsCategory) => openSettings("title", category)}
+          onOpenSettings={(category?: SettingsCategory, tab?: string) => openSettings("title", category, tab)}
           onOpenCareer={career.openScreen}
           careerStatus={career.status}
           trackId={trackId}
@@ -4705,7 +4718,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       {/* A broadcast feed: nothing over the race but its own graphics, the card between races */}
       {broadcast ? null : (
         <>
-          <NowPlayingToast nowPlaying={nowPlaying} />
+          <NowPlayingToast nowPlaying={nowPlaying} quiet={phase === "title"} />
           {raceQueue.prompt}
         </>
       )}
@@ -4739,6 +4752,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         onLower={() => restartAfterGpuLoss(true)}
         onRetry={() => restartAfterGpuLoss(false)}
         onReloadPage={() => window.location.reload()}
+      />
+      {/* The picture's own notice first: a lost context may be why the physics stopped too */}
+      <PhysicsLostNotice
+        kind={gpuNoticeKind ? null : (physicsLost?.kind ?? null)}
+        onReloadPage={reloadForPhysics}
+        onOtherCircuit={() => void onSelectTrack?.(DEFAULT_TRACK_ID)}
       />
       {/* Loaded the first time it opens, then kept mounted, so it leaves with its motion */}
       {analysisLoaded ? (

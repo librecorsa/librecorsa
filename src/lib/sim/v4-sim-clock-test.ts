@@ -75,6 +75,16 @@ const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps;
   check("5. ...the starved one over more page frames (slow motion)", slow.frames > full.frames * 1.2, `${slow.frames} vs ${full.frames}`);
 }
 
+// 5b. Held (V4 has no pose of the player's car yet): no time passes, whichever clock runs, and none is owed after
+{
+  const c = new V4SimClock(0.25);
+  c.held = true;
+  const held = [c.frameDt(NaN, 0.016), c.frameDt(1, 0.016), c.frameDt(1.9, 0.016)];
+  c.held = false;
+  const after = c.frameDt(1.916, 0.016);
+  check("5b. a held clock gives no time, and owes none", held.every((d) => d === 0) && Math.abs(after - 0.016) < 1e-9, `${held} ${after}`);
+}
+
 // 6. The page's race clocks take the frame's race time (drive-session.ts): the field, the pit stop, the tow, the stuck
 // car's wait, the start and reaction watches, track-limits judging, qualifying's clock, the track's evolution, the replay
 {

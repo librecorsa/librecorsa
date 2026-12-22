@@ -89,7 +89,7 @@
     "bothPhysics": "Du bist {circuit} von <maker>{circuitMaker}</maker> gefahren, im {car}, Physik von <maker>{carMaker}</maker>.",
     "close": "Schließen",
     "thanks": "Sie machen das kostenlos. Wenn dir die Fahrt gefallen hat, kannst du dich direkt bei ihnen bedanken.",
-    "own": "LibreCorsa ist kostenlos und wird von einer einzigen Person gemacht. Wenn du oft spielst, hält ein monatlicher Kaffee die Server am Laufen.",
+    "own": "LibreCorsa ist kostenlos und wird von einer einzigen Person gemacht. Wenn du oft spielst, hält ein monatlicher Kaffee die Server am Laufen (verlängert sich auf Buy Me a Coffee jeden Monat automatisch, bis du kündigst).",
     "ownButton": "LibreCorsa unterstützen"
   },
   "credits": {
@@ -98,7 +98,7 @@
     "supportModdersBody": "Die Strecken und Autos sind ihr Werk. In den Credits steht, wie jedes davon enthalten ist: mit der Erlaubnis seines Machers, unter der Lizenz, mit der es veröffentlicht wurde, oder ohne angegebene Lizenz. Wenn dir eines gefällt, kannst du dich direkt beim Macher bedanken.",
     "moreWorks": "{works} und {count} weitere",
     "physicsTitle": "Physik & Dynamik",
-    "physicsBody": "500-Hz-6-DOF-Starrkörper-Solver, Pacejka Magic Formula und Reifenmodelle mit normalisiertem Schlupf und thermischer Dynamik mit 9 Knoten, aktive Aerodynamik und hybrides ERS.",
+    "physicsBody": "500-Hz-6-DOF-Starrkörperphysik in Rust mit Bürstenreifenmodell, Reifentemperatur und -verschleiß, aktiver Aerodynamik und hybridem ERS.",
     "graphicsTitle": "Grafik & Audio",
     "graphicsBody": "WebGL2-PBR-Rendering mit GPU-Reifenverformung, Tageszeiten vom Morgengrauen bis zur Nacht, Regen mit nassen und abtrocknenden Strecken, Scheinwerfer und Streckenlampen für Nachtrennen und Web-Audio-Synthese mit mehreren Ebenen.",
     "hudTitle": "HUD-Layouts",
@@ -494,6 +494,15 @@
     "reloadPage": "Seite neu laden",
     "retry": "Erneut versuchen",
     "lower": "Auf Niedrig stellen und neu laden"
+  },
+  "physicsLost": {
+    "failedTitle": "Die Physik funktioniert nicht mehr",
+    "failedBody": "Der Teil des Spiels, der die Autos fährt, konnte nicht starten oder wurde beendet. Lade die Seite neu, um weiterzufahren. Falls das öfter passiert, schließe andere Tabs oder aktualisiere deinen Browser.",
+    "circuitTitle": "Diese Strecke ist nicht befahrbar",
+    "circuitBody": "Sie hat keine Fahrbahn, auf der die Autos fahren können. Wähle eine andere Strecke.",
+    "circuitAction": "Andere Strecke laden",
+    "downloadTitle": "Die Strecke wurde nicht geladen",
+    "downloadBody": "Prüfe deine Verbindung und lade die Seite neu."
   },
   "install": {
     "button": "App installieren",

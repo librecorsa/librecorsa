@@ -806,6 +806,7 @@
     "body": "Donations keep online races and leaderboards running; the cars and circuits are built by modders.",
     "monthly": "Support monthly",
     "donate": "Donate",
+    "renewalNote": "Monthly support renews automatically each month on Buy Me a Coffee until cancelled.",
     "notNow": "Not now"
   },
   "podiumOverlay": {

@@ -10,7 +10,7 @@ LibreCorsa is a free, open-source racing simulator that runs in your browser at 
 ## Playing
 
 - **[Controls, controllers, and wheels](CONTROLS.md)**: Keyboard bindings, gamepads, DualSense features, touch controls, wheel calibration, and force feedback.
-- **[Driving, setups, weather, and 2026 rules](DRIVING.md)**: Realism levels, tyre thermodynamics and wet grip, track evolution, 2026 active aero and MGU-K rules, Garage setup sheets, race starts and pit stops, and Career mode.
+- **[Driving, setups, weather, and 2026 rules](DRIVING.md)**: Tyre thermodynamics and wet grip, track evolution, 2026 active aero and MGU-K rules, Garage setup sheets, race starts and pit stops, and Career mode.
 - **[Racing online and lap boards](ONLINE.md)**: Private multiplayer rooms, scheduled open races, leaderboards, ghosts, setup sharing, Time Trials, the weekly challenge, and the public `/stats` page and API.
 - **[Telemetry, UDP bridge, and lap files](TELEMETRY.md)**: Streaming 60 Hz JSON telemetry to dashboards, SimHub, bass shakers, and motion rigs, bridge CLI flags, and the exported `.json` lap/ghost file format.
 - **[Performance and troubleshooting](PERFORMANCE.md)**: System requirements, graphics presets, automatic quality scaling, offline caching, URL parameters, and fixes for common issues.

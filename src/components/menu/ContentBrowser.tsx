@@ -5,6 +5,8 @@ import { flushSync } from "react-dom";
 import { useTranslations } from "use-intl/react";
 import { Button, EmptyState, IconButton, MediaTile, Select, TextField, type MediaTileProps } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
+import { Overlay } from "@/components/ui/Overlay";
+import styles from "./ContentBrowser.module.css";
 import { KeyCap, PadGlyph, PromptBar } from "@/components/ui/prompts";
 import { cx, DURATION_MS, uiZoomOf } from "@/components/ui/styles";
 import { keyLabel } from "@/lib/input/bindings";
@@ -192,6 +194,7 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
   const { items, idOf, sorts, filterGroups, onToggleFavorite, onClose, searchText } = props;
   const { mode, family } = useInputMode();
   const tx = useTranslations("menu.browser");
+  const dialog = useTranslations("common.dialog");
   const kind = props.kind;
   const pad = mode === "pad";
   const baseId = useId();
@@ -231,6 +234,15 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
   }, []);
   /** Phones and short screens fold the filters and sort behind one Filters button, so the cards start on screen */
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // With no room beside the list, present the same details as a sheet. The list stays put under it.
+  const [detailOpen, setDetailOpen] = useState(false);
+  useEffect(() => {
+    if (!detailOpen) return;
+    const wide = window.matchMedia("(min-width: 64rem)");
+    const onResize = () => { if (wide.matches) setDetailOpen(false); };
+    wide.addEventListener("change", onResize);
+    return () => wide.removeEventListener("change", onResize);
+  }, []);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -349,6 +361,10 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
 
   /** The detail pane's main button, or its first control when that is disabled (already the active one) */
   const focusDetail = () => {
+    if (window.matchMedia("(width < 64rem)").matches) {
+      setDetailOpen(true);
+      return;
+    }
     const d = detailRef.current;
     if (!d) return;
     const main = d.querySelector<HTMLButtonElement>("[data-browser-primary] button");
@@ -359,12 +375,12 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
   const choose = (id: string) => {
     pendingRef.current = pendingPick(pendingRef.current, { kind: "pick", id });
     flushSync(() => setSelectedId(id));
-    // A pointer clicks the button itself; a pad or the keyboard is taken to it
-    if (currentInputMode() !== "pointer") return focusDetail();
-    // On a phone the detail pane sits under the grid: show it
-    const d = detailRef.current;
-    const g = gridRef.current;
-    if (d && g && d.getBoundingClientRect().top >= g.getBoundingClientRect().bottom - 1) d.scrollIntoView({ block: "nearest" }); // instant: a touch gesture would cancel a smooth scroll
+    if (currentInputMode() !== "pointer" || window.matchMedia("(width < 64rem)").matches) focusDetail();
+  };
+
+  const dismissDetail = () => {
+    pendingRef.current = pendingPick(pendingRef.current, { kind: "steppedBack" });
+    setDetailOpen(false);
   };
 
   /** The main action, by its button or a double click on the card: the pick is acted on, nothing is left pending */
@@ -448,6 +464,8 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
     if (!grid || !active) return false;
     // In the detail pane left / right stay on their row (layout switch, liveries); off its left edge back to the card
     const detail = detailRef.current;
+    // The phone sheet owns focus and movement while open.
+    if (detailOpen) return false;
     if (detail?.contains(active) && (dir === "left" || dir === "right")) {
       // A segmented row moves its own choice
       if (active.closest('[role="radiogroup"]')) return false;
@@ -477,8 +495,6 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
         return focusEl(row[0].el);
       }
       if (dir === "down") return true;
-      // Stacked under the grid (phones): up returns to the card
-      if (detail.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom - 1) return focusGrid() || true;
       return false;
     }
     if (!active.hasAttribute("data-browser-item") || !grid.contains(active)) return false;
@@ -511,9 +527,6 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
       return true;
     }
     if (dir === "up") return false;
-    // Below the last row: the detail pane where it is stacked under the grid (phones), else stay
-    const d = detailRef.current;
-    if (d && d.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom - 1) focusDetail();
     return true;
   });
 
@@ -593,16 +606,90 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
   // A group with one category narrows nothing worth a control
   const shownGroups = filterGroups.filter((g) => g.filters.length > 1 || g.filters.some((f) => f.id === ALL));
 
+  const details = (
+    <aside
+      ref={detailRef}
+      aria-label={tx("details")}
+      data-nav-zone="browser-detail"
+      className={cx("min-h-0 min-w-0 flex-col overflow-hidden rounded-lc-card border border-white/7 bg-lc-carbon", detailOpen ? styles.detail : "hidden lg:flex")}
+    >
+      {selected && action ? (
+        <>
+          <div data-nav-scroll className={cx(styles.detailsBody, "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4.5 [scrollbar-width:thin] [&>*]:shrink-0 phone:p-3.5")}>
+            {props.renderDetail(selected)}
+          </div>
+          <div className="flex shrink-0 items-center gap-2 border-t border-lc-line p-3">
+            {detailOpen ? (
+              <IconButton
+                variant="secondary"
+                aria-label={dialog("close")}
+                data-detail-close=""
+                icon={<Icon name="back" />}
+                onClick={dismissDetail}
+              />
+            ) : null}
+            <div data-browser-primary className="flex min-w-0 flex-1 flex-col gap-2">
+              {action.note ? (
+                <p dir="auto" className="lc-hint m-0 flex items-start gap-2 break-words">
+                  <Icon name="locked" size="xs" className="mt-0.5 shrink-0" />
+                  {action.note}
+                </p>
+              ) : null}
+              {action.current ? (
+                <div className="inline-flex h-13 items-center justify-center gap-2.5 rounded-lc-row bg-lc-titanium text-lc-fog phone:h-11">
+                  <Icon name="check" className="text-lc-chalk" />
+                  <span className="lc-title text-lc-row-lg">{action.label}</span>
+                </div>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  block
+                  onClick={runAction}
+                  disabled={action.disabled}
+                  prompt={action.disabled ? undefined : pad ? <PadGlyph button="a" family={family} /> : <KeyCap tone="ink">Enter</KeyCap>}
+                >
+                  {action.label}
+                </Button>
+              )}
+            </div>
+            {onToggleFavorite ? (
+              // Its key (F / Ⓧ) is in the prompts under the browser
+              <IconButton
+                variant="secondary"
+                aria-pressed={selectedFav}
+                aria-label={selectedFav ? tx("favRemove") : tx("favAdd")}
+                title={selectedFav ? tx("favourite") : tx("favAdd")}
+                onClick={() => onToggleFavorite(selected)}
+                icon={<Icon name={selectedFav ? "favouriteOn" : "favourite"} />}
+              />
+            ) : null}
+          </div>
+        </>
+      ) : visible.length ? (
+        <p className="lc-body m-0 p-4.5">{tx("pickCard")}</p>
+      ) : (
+        // Nothing to show: the wall says why and offers Clear; the pane only keeps its place, its picture well empty
+        <div className="flex flex-col gap-4 p-4.5 phone:p-3.5">
+          <span aria-hidden className="flex aspect-video items-center justify-center rounded-lc-tile bg-lc-well text-lc-dim">
+            <Icon name="browse" size="lg" />
+          </span>
+          <span className="sr-only">{tx("noCard")}</span>
+        </div>
+      )}
+    </aside>
+  );
+
   return (
     <div ref={rootRef} className="flex min-w-0 flex-col gap-4" role="region" aria-label={props.label}>
       {/* Search, filters and sort (on phones and short screens the filters and sort fold behind one button) */}
-      <div ref={filterBarRef} className="flex flex-wrap items-end gap-x-3 gap-y-2.5" data-nav-zone="browser-filters">
+      <div ref={filterBarRef} className="flex flex-wrap items-end gap-x-3 gap-y-2.5 max-lg:gap-2" data-nav-zone="browser-filters">
         {props.toolbar ? <div className="flex items-end self-stretch">{props.toolbar}</div> : null}
-        <div className="min-w-[min(100%,220px)] flex-1">
+        <div className="min-w-[min(100%,220px)] flex-1 max-lg:min-w-32">
         <TextField
           {...({ ref: searchRef } as object)}
           // The field's icon and placeholder say what it is: on a phone its name stays for screen readers only
-          className="[&_input::-webkit-search-cancel-button]:hidden phone:[&>label]:sr-only"
+          className="[&_input::-webkit-search-cancel-button]:hidden max-lg:[&>label]:sr-only"
           label={tx("search")}
           type="search"
           value={query}
@@ -630,7 +717,7 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
         />
         </div>
         {shownGroups.length || sorts.length > 1 ? (
-          <div ref={filtersToggleRef} className="hidden phone:flex">
+          <div ref={filtersToggleRef} className="hidden max-lg:flex">
             <Button
               variant="secondary"
               size="md"
@@ -649,7 +736,7 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
             </Button>
           </div>
         ) : null}
-        <div id={`${baseId}-filters`} className={filtersOpen ? "contents" : "contents phone:hidden"}>
+        <div id={`${baseId}-filters`} className={filtersOpen ? "contents" : "contents max-lg:hidden"}>
         {shownGroups.map((g, gi) => {
           const hasAll = g.filters.some((f) => f.id === ALL);
           const current = picks[g.id] && g.filters.some((f) => f.id === picks[g.id]) ? picks[g.id] : hasAll ? ALL : ANY;
@@ -710,7 +797,7 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
                     {run.key ? <p className="lc-mono m-0 mb-2 text-lc-caption text-lc-fog">{run.key}</p> : null}
                     {/* The wall's first arrival: tile after tile (the one under the cursor at once); a filter or a
                         sort later just shows its tiles where they are */}
-                    <div className={cx("grid grid-cols-[repeat(auto-fill,minmax(min(240px,calc(50%-6px)),1fr))] gap-3", arriving && "lc-stagger")}>
+                    <div className={cx(styles.cards, arriving && "lc-stagger")}>
                       {run.items.map((it) => {
                         const id = idOf(it);
                         const isSel = id === selectedKey;
@@ -748,7 +835,7 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
                             // (the pointer browses with the cursor elsewhere; the keys and pad bring the line along)
                             className={cx(
                               "scroll-mt-12 scroll-mb-2",
-                              isSel && "after:pointer-events-none after:absolute after:inset-x-[30%] after:-bottom-2 after:h-0.5 after:rounded-full after:bg-lc-chalk/70",
+                              isSel && "max-lg:after:hidden after:pointer-events-none after:absolute after:inset-x-[30%] after:-bottom-2 after:h-0.5 after:rounded-full after:bg-lc-chalk/70",
                             )}
                             controlProps={{
                               "data-browser-item": id,
@@ -809,69 +896,18 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
           {props.footnote}
         </div>
 
-        {/* Detail */}
-        <aside
-          ref={detailRef}
-          aria-label={tx("details")}
-          data-nav-zone="browser-detail"
-          className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lc-card border border-white/7 bg-lc-carbon/80"
-        >
-          {selected && action ? (
-            <>
-              <div data-nav-scroll className="flex min-h-0 flex-1 flex-col gap-4 p-4.5 [&>*]:shrink-0 phone:p-3.5 lg:overflow-y-auto lg:[scrollbar-width:thin]">
-                {props.renderDetail(selected)}
-              </div>
-              <div className="flex shrink-0 items-center gap-2 border-t border-lc-line p-3">
-                <div data-browser-primary className="flex min-w-0 flex-1 flex-col gap-2">
-                  {action.note ? (
-                    <p dir="auto" className="lc-hint m-0 flex items-start gap-2 break-words">
-                      <Icon name="locked" size="xs" className="mt-0.5 shrink-0" />
-                      {action.note}
-                    </p>
-                  ) : null}
-                  {action.current ? (
-                    <div className="inline-flex h-13 items-center justify-center gap-2.5 rounded-lc-row bg-lc-titanium text-lc-fog phone:h-11">
-                      <Icon name="check" className="text-lc-chalk" />
-                      <span className="lc-title text-[16px]">{action.label}</span>
-                    </div>
-                  ) : (
-                    <Button
-                      variant="primary"
-                      size="lg"
-                      block
-                      onClick={runAction}
-                      disabled={action.disabled}
-                      prompt={action.disabled ? undefined : pad ? <PadGlyph button="a" family={family} /> : <KeyCap tone="ink">Enter</KeyCap>}
-                    >
-                      {action.label}
-                    </Button>
-                  )}
-                </div>
-                {onToggleFavorite ? (
-                  // Its key (F / Ⓧ) is in the prompts under the browser
-                  <IconButton
-                    variant="secondary"
-                    aria-pressed={selectedFav}
-                    aria-label={selectedFav ? tx("favRemove") : tx("favAdd")}
-                    title={selectedFav ? tx("favourite") : tx("favAdd")}
-                    onClick={() => onToggleFavorite(selected)}
-                    icon={<Icon name={selectedFav ? "favouriteOn" : "favourite"} />}
-                  />
-                ) : null}
-              </div>
-            </>
-          ) : visible.length ? (
-            <p className="lc-body m-0 p-4.5">{tx("pickCard")}</p>
-          ) : (
-            // Nothing to show: the wall says why and offers Clear; the pane only keeps its place, its picture well empty
-            <div className="flex flex-col gap-4 p-4.5 phone:p-3.5">
-              <span aria-hidden className="flex aspect-video items-center justify-center rounded-lc-tile bg-lc-well text-lc-dim">
-                <Icon name="browse" size="lg" />
-              </span>
-              <span className="sr-only">{tx("noCard")}</span>
-            </div>
-          )}
-        </aside>
+        {detailOpen ? (
+          <Overlay
+            open
+            onDismiss={dismissDetail}
+            aria-label={tx("details")}
+            initialFocus={["[data-browser-primary] button:enabled", "[data-detail-close]"]}
+            layerClassName={styles.detailLayer}
+            className={styles.sheet}
+          >
+            {details}
+          </Overlay>
+        ) : details}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -880,7 +916,7 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
         </span>
         {/* Off on phones unless a controller is in use (its X and Y have no button on screen); the bar itself
             hides on touch screens until a controller is used */}
-        <span className={pad ? "contents" : "contents phone:hidden"}>
+        <span className={pad ? "contents" : "contents max-lg:hidden"}>
         <PromptBar
           rule={false}
           prompts={[

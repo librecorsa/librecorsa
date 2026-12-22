@@ -1,0 +1,1186 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "LibreCorsa Public API",
+    "version": "1.0.0",
+    "summary": "Read-only public API for LibreCorsa online leaderboards, scheduled races, driver records, Hall of Fame, stats, and voluntary support progress.",
+    "description": "Public, unauthenticated read-only GET endpoints served by https://librecorsa.org/api. All error responses (4xx/5xx) include `ok: false`, `error`, `code`, `message`, and `hint`. Administrative and webhook endpoints are intentionally excluded.",
+    "contact": {
+      "name": "LibreCorsa",
+      "url": "https://librecorsa.org/"
+    },
+    "license": {
+      "name": "AGPL-3.0-or-later",
+      "url": "https://github.com/librecorsa/librecorsa"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://librecorsa.org",
+      "description": "Production LibreCorsa site and API"
+    }
+  ],
+  "tags": [
+    { "name": "Status", "description": "Deployment feature availability and configuration." },
+    { "name": "Stats", "description": "Anonymous aggregate driving, popularity, and circuit totals." },
+    { "name": "Leaderboards", "description": "Online lap boards and stored lap ghost recordings." },
+    { "name": "Races", "description": "Upcoming scheduled open races and weekly race results." },
+    { "name": "Drivers", "description": "Public driver profiles, cross-circuit ratings, race records, and badges." },
+    { "name": "Awards", "description": "Weekly challenge Hall of Fame podiums and fastest-lap record holders." },
+    { "name": "Support", "description": "Voluntary server-funding progress and opt-in supporter credits." }
+  ],
+  "paths": {
+    "/api/config": {
+      "get": {
+        "operationId": "getOnlineConfig",
+        "tags": ["Status"],
+        "summary": "Get enabled online features",
+        "description": "Returns which online features (rooms, relay, scheduled races, lap boards, usage stats, live count, optional accounts, career board) are currently enabled on librecorsa.org, plus the interval between scheduled races in seconds.",
+        "responses": {
+          "200": {
+            "description": "Online feature flags and schedule interval.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OnlineConfigResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stats": {
+      "get": {
+        "operationId": "getStats",
+        "tags": ["Stats"],
+        "summary": "Get live player count and total drivers",
+        "description": "Returns the total number of proven drivers to date across lap boards and open races (`drivers`) and the count of active game tabs on /play (`live`). Either field is null if that feature is disabled.",
+        "responses": {
+          "200": {
+            "description": "Live count and drivers-to-date totals.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/StatsResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stats/totals": {
+      "get": {
+        "operationId": "getSiteTotals",
+        "tags": ["Stats"],
+        "summary": "Get all-time site driving totals",
+        "description": "Returns cumulative anonymous driving totals since usage counting began (`since`, `hours`, `laps`, `countries`, `drivers`). Must be called with no query string; any query parameter returns HTTP 400.",
+        "responses": {
+          "200": {
+            "description": "All-time anonymous usage totals.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SiteTotalsResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stats/popular": {
+      "get": {
+        "operationId": "getPopularRanks",
+        "tags": ["Stats"],
+        "summary": "Get most-driven circuits and cars",
+        "description": "Returns ordered lists of active circuit IDs and car IDs ranked by hours driven over the last 30 UTC days (requiring at least 50 sessions to appear). Must be called with no query string; any query parameter returns HTTP 400.",
+        "responses": {
+          "200": {
+            "description": "Ranked popular circuit and car IDs.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PopularRanksResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stats/public": {
+      "get": {
+        "operationId": "getPublicStats",
+        "tags": ["Stats"],
+        "summary": "Get 30-day public aggregate statistics",
+        "description": "Returns all-time totals plus a fixed 30-day anonymous breakdown (daily totals, top circuits, cars, modes, countries with >=10 sessions, input/device/weather/assists splits, lap board summary, and open race summary). Must be called with no query string; any query parameter returns HTTP 400.",
+        "responses": {
+          "200": {
+            "description": "Public 30-day aggregate statistics used by /stats.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PublicStatsResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/stats/circuit": {
+      "get": {
+        "operationId": "getCircuitStats",
+        "tags": ["Stats"],
+        "summary": "Get lap and driver counts for a circuit",
+        "description": "Returns total laps driven and unique drivers on the open board for a circuit, optionally narrowed to a single vehicle, physics revision, board base version (when vehicle=all), and realism level.",
+        "parameters": [
+          {
+            "name": "track",
+            "in": "query",
+            "required": true,
+            "description": "Circuit ID (for example `spielberg` or `monza`).",
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "vehicle",
+            "in": "query",
+            "required": false,
+            "description": "Vehicle model ID, or `all` (default) to count across every car.",
+            "schema": { "type": "string", "default": "all" }
+          },
+          {
+            "name": "physics",
+            "in": "query",
+            "required": false,
+            "description": "Lap physics revision integer when querying a specific vehicle.",
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "Board base physics revision when `vehicle=all` (defaults to the circuit's current board base).",
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "realism",
+            "in": "query",
+            "required": false,
+            "description": "Simulation realism filter for driver count (defaults to `full`; `all` counts across every level).",
+            "schema": { "type": "string", "enum": ["casual", "standard", "full", "all"], "default": "full" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Circuit lap and driver counts.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CircuitStatsResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/laps": {
+      "get": {
+        "operationId": "listLaps",
+        "tags": ["Leaderboards"],
+        "summary": "Query online lap leaderboard entries",
+        "description": "Lists ranked personal-best laps on a circuit leaderboard (one row per driver). Pass `vehicle=all` for the cross-car board, or pass a specific `vehicle` plus `physics` revision. Open boards default to `realism=full`. Supports filtering by assists, surface, damage, weekly/permanent event, pagination (`limit`/`offset`), and looking up a driver's position (`name` and optional `near`).",
+        "parameters": [
+          {
+            "name": "track",
+            "in": "query",
+            "required": true,
+            "description": "Circuit ID (e.g. `spielberg`).",
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "vehicle",
+            "in": "query",
+            "required": true,
+            "description": "Vehicle model ID (e.g. `lc26`) or `all` for every car on its revision under `version`.",
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "physics",
+            "in": "query",
+            "required": false,
+            "description": "Required when `vehicle` is not `all`. Integer lap physics revision.",
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "Optional board base revision when `vehicle=all` (defaults to the current board base).",
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "event",
+            "in": "query",
+            "required": false,
+            "description": "Optional weekly ISO challenge ID (e.g. `2026-W47`) or permanent challenge ID (e.g. `middle-gear`).",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "assists",
+            "in": "query",
+            "required": false,
+            "description": "Filter by driver assist preset.",
+            "schema": { "type": "string", "enum": ["pro", "semi_pro", "assisted"] }
+          },
+          {
+            "name": "realism",
+            "in": "query",
+            "required": false,
+            "description": "Filter by simulation realism level. Open boards default to `full`; pass `all` to combine levels.",
+            "schema": { "type": "string", "enum": ["casual", "standard", "full", "all"] }
+          },
+          {
+            "name": "surface",
+            "in": "query",
+            "required": false,
+            "description": "Filter by track surface condition.",
+            "schema": { "type": "string", "enum": ["dry", "wet"] }
+          },
+          {
+            "name": "damage",
+            "in": "query",
+            "required": false,
+            "description": "Set to `1` to include only laps driven with car damage enabled for the whole lap.",
+            "schema": { "type": "string", "enum": ["1"] }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Driver name (case-insensitive) to populate `me` with their standing and best lap.",
+            "schema": { "type": "string", "maxLength": 64 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum rows to return (1–100, default 20).",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Number of ranked drivers to skip for pagination (default 0).",
+            "schema": { "type": "integer", "minimum": 0, "maximum": 1000000, "default": 0 }
+          },
+          {
+            "name": "near",
+            "in": "query",
+            "required": false,
+            "description": "When `name` is provided, return up to this many drivers above and below them (1–5).",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 5 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked lap board page.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LapBoardResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/laps/{id}": {
+      "get": {
+        "operationId": "getLapGhost",
+        "tags": ["Leaderboards"],
+        "summary": "Download a lap ghost recording",
+        "description": "Fetches the immutable JSON `LapRecording` (ghost telemetry samples and optional sanitized setup) for a leaderboard lap UUID.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Lap UUID returned by `GET /api/laps` or `GET /api/drivers/profile`.",
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored lap ghost recording JSON.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LapGhostRecording" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/races/waiting": {
+      "get": {
+        "operationId": "getUpcomingRaces",
+        "tags": ["Races"],
+        "summary": "Get upcoming scheduled races and lobby queue",
+        "description": "Returns the server clock timestamp, next scheduled race start time, count and names of waiting drivers across splits, and the next three scheduled races (track, vehicle, laps, weekly flag, optional fixedSetup).",
+        "responses": {
+          "200": {
+            "description": "Upcoming scheduled races and waiting lobby status.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RaceWaitingResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/races/results": {
+      "get": {
+        "operationId": "listRaceResults",
+        "tags": ["Races"],
+        "summary": "Get weekly open race results and standings",
+        "description": "Returns up to the 10 most recent finished open races (with podiums) and top 20 standings among proven drivers for the specified ISO week ID.",
+        "parameters": [
+          {
+            "name": "week",
+            "in": "query",
+            "required": true,
+            "description": "ISO week challenge ID matching `^\\d{4}-W\\d{2}$` (e.g. `2026-W47`).",
+            "schema": { "type": "string", "pattern": "^\\d{4}-W\\d{2}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Weekly race results and driver standings.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RaceResultsResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/drivers/profile": {
+      "get": {
+        "operationId": "getDriverProfile",
+        "tags": ["Drivers"],
+        "summary": "Get a driver's cross-circuit lap profile and rating",
+        "description": "Returns a driver's best laps on official current Full-realism open boards along with their 1-based position, board size, and Bayesian percentile rating (0–100, or null if no laps on current official boards).",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "Driver name (1–64 characters, matched case-insensitively).",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 64 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Driver profile and official board laps.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DriverProfileResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/drivers/record": {
+      "get": {
+        "operationId": "getDriverRecord",
+        "tags": ["Drivers"],
+        "summary": "Get a driver's open race record and safety rating",
+        "description": "Returns a driver's lifetime open race starts, wins, podiums, best finish position, and safety rating (when available).",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "Driver name (1–64 characters, matched case-insensitively).",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 64 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Driver open race record and safety rating.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DriverRecordResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/hall-of-fame": {
+      "get": {
+        "operationId": "getHallOfFame",
+        "tags": ["Awards"],
+        "summary": "Get the weekly challenge Hall of Fame",
+        "description": "Returns weekly challenge podiums across physics versions (newest week first), the most decorated medal holders from finished weeks, and live fastest-lap record holders overall and per car class on contested open boards.",
+        "responses": {
+          "200": {
+            "description": "Hall of Fame podiums, most decorated drivers, and record holders.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HallOfFameResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/badges": {
+      "get": {
+        "operationId": "listDriverBadges",
+        "tags": ["Drivers"],
+        "summary": "Look up badges for up to 64 drivers",
+        "description": "Returns earned and granted badges (creator, goat, stig, weekly medals, fastest lap track records, OG, bulb, supporter) keyed by normalized driver name key for a comma-separated list of driver names (maximum 64 unique names).",
+        "parameters": [
+          {
+            "name": "names",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated driver names (up to 64 unique names, each max 64 characters).",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Map of normalized driver name keys to badge arrays.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BadgesResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/support/progress": {
+      "get": {
+        "operationId": "getSupportProgress",
+        "tags": ["Support"],
+        "summary": "Get monthly voluntary support goal progress",
+        "description": "Returns current calendar-month voluntary support totals in US cents (`monthCents`), active monthly supporter count (`monthlySupporters`), and total non-refunded supporters (`supporters`). Must be called with no query string; any query parameter returns HTTP 400.",
+        "responses": {
+          "200": {
+            "description": "Current month's support totals.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SupportProgressResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/support/credits": {
+      "get": {
+        "operationId": "getSupportCredits",
+        "tags": ["Support"],
+        "summary": "Get opt-in supporter credit names",
+        "description": "Returns an alphabetical list of driver names belonging to active/valid supporters who opted in to being thanked by name in the credits (maximum 500 names). Must be called with no query string; any query parameter returns HTTP 400.",
+        "responses": {
+          "200": {
+            "description": "Opt-in supporter names.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SupportCreditsResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid or missing query parameter or disallowed query string.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Resource not found or feature disabled in this deployment.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Rate limit exceeded for the requesting client IP.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Unexpected server or database error.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["ok", "error", "code", "message", "hint"],
+        "properties": {
+          "ok": { "type": "boolean", "const": false },
+          "error": { "type": "string", "description": "Human-readable error message (retained for backwards compatibility)." },
+          "code": { "type": "string", "description": "Machine-readable error code (e.g. BAD_REQUEST, NOT_FOUND, RATE_LIMITED, INTERNAL_ERROR)." },
+          "message": { "type": "string", "description": "Human-readable error description matching `error`." },
+          "hint": { "type": "string", "description": "Actionable suggestion for resolving the error." }
+        }
+      },
+      "OnlineConfigResponse": {
+        "type": "object",
+        "required": ["rooms", "relay", "races", "board", "raceSlotS", "usage", "live", "accounts", "accountProviders", "careerBoard"],
+        "properties": {
+          "rooms": { "type": "boolean" },
+          "relay": { "type": "boolean" },
+          "races": { "type": "boolean" },
+          "board": { "type": "boolean" },
+          "raceSlotS": { "type": "integer", "minimum": 30 },
+          "usage": { "type": "boolean" },
+          "live": { "type": "boolean" },
+          "accounts": { "type": "boolean" },
+          "accountProviders": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "careerBoard": { "type": "boolean" }
+        }
+      },
+      "StatsResponse": {
+        "type": "object",
+        "required": ["ok", "drivers", "live"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "drivers": { "type": ["integer", "null"], "minimum": 0 },
+          "live": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      },
+      "SiteTotals": {
+        "type": "object",
+        "required": ["since", "hours", "laps", "countries", "drivers"],
+        "properties": {
+          "since": { "type": ["string", "null"], "description": "First UTC day counted (YYYY-MM-DD), or null if empty." },
+          "hours": { "type": "integer", "minimum": 0 },
+          "laps": { "type": "integer", "minimum": 0 },
+          "countries": { "type": "integer", "minimum": 0 },
+          "drivers": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      },
+      "SiteTotalsResponse": {
+        "allOf": [
+          {
+            "type": "object",
+            "required": ["ok"],
+            "properties": {
+              "ok": { "type": "boolean", "const": true }
+            }
+          },
+          { "$ref": "#/components/schemas/SiteTotals" }
+        ]
+      },
+      "PopularRanksResponse": {
+        "type": "object",
+        "required": ["ok", "days", "circuits", "cars"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "days": { "type": "integer" },
+          "circuits": { "type": "array", "items": { "type": "string" } },
+          "cars": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "PublicUsageGroup": {
+        "type": "object",
+        "required": ["id", "sessions", "minutes", "laps"],
+        "properties": {
+          "id": { "type": "string" },
+          "sessions": { "type": "number" },
+          "minutes": { "type": "number" },
+          "laps": { "type": "number" }
+        }
+      },
+      "PublicShareGroup": {
+        "type": "object",
+        "required": ["id", "sessions", "minutes"],
+        "properties": {
+          "id": { "type": "string" },
+          "sessions": { "type": "number" },
+          "minutes": { "type": "number" }
+        }
+      },
+      "PublicCount": {
+        "type": "object",
+        "required": ["id", "n"],
+        "properties": {
+          "id": { "type": "string" },
+          "n": { "type": "number" }
+        }
+      },
+      "PublicStatsResponse": {
+        "type": "object",
+        "required": ["ok", "days", "from", "to", "allTime", "totals", "perDay", "byCircuit", "byCar", "byMode", "byCountry", "extras", "boards", "races"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "days": { "type": "integer" },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "allTime": { "$ref": "#/components/schemas/SiteTotals" },
+          "totals": {
+            "type": "object",
+            "required": ["sessions", "minutes", "laps", "countries", "lapsCounted"],
+            "properties": {
+              "sessions": { "type": "number" },
+              "minutes": { "type": "number" },
+              "laps": { "type": "number" },
+              "countries": { "type": "number" },
+              "lapsCounted": { "type": "boolean" }
+            }
+          },
+          "perDay": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["day", "sessions", "minutes", "laps", "countries"],
+              "properties": {
+                "day": { "type": "string" },
+                "sessions": { "type": "number" },
+                "minutes": { "type": "number" },
+                "laps": { "type": "number" },
+                "countries": { "type": "number" }
+              }
+            }
+          },
+          "byCircuit": { "type": "array", "items": { "$ref": "#/components/schemas/PublicUsageGroup" } },
+          "byCar": { "type": "array", "items": { "$ref": "#/components/schemas/PublicUsageGroup" } },
+          "byMode": { "type": "array", "items": { "$ref": "#/components/schemas/PublicUsageGroup" } },
+          "byCountry": { "type": "array", "items": { "$ref": "#/components/schemas/PublicUsageGroup" } },
+          "extras": {
+            "type": ["object", "null"],
+            "properties": {
+              "input": { "type": "array", "items": { "$ref": "#/components/schemas/PublicShareGroup" } },
+              "device": { "type": "array", "items": { "$ref": "#/components/schemas/PublicShareGroup" } },
+              "weather": { "type": "array", "items": { "$ref": "#/components/schemas/PublicShareGroup" } },
+              "assists": { "type": "array", "items": { "$ref": "#/components/schemas/PublicShareGroup" } }
+            }
+          },
+          "boards": {
+            "type": ["object", "null"],
+            "properties": {
+              "lapsTotal": { "type": "number" },
+              "lapsInRange": { "type": "number" },
+              "driversTotal": { "type": "number" },
+              "lapsBy": {
+                "type": "object",
+                "properties": {
+                  "assists": { "type": "array", "items": { "$ref": "#/components/schemas/PublicCount" } },
+                  "realism": { "type": "array", "items": { "$ref": "#/components/schemas/PublicCount" } },
+                  "surface": { "type": "array", "items": { "$ref": "#/components/schemas/PublicCount" } },
+                  "compound": { "type": "array", "items": { "$ref": "#/components/schemas/PublicCount" } }
+                }
+              },
+              "challenges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["event", "laps", "drivers"],
+                  "properties": {
+                    "event": { "type": "string" },
+                    "laps": { "type": "number" },
+                    "drivers": { "type": "number" }
+                  }
+                }
+              }
+            }
+          },
+          "races": {
+            "type": ["object", "null"],
+            "properties": {
+              "count": { "type": "number" },
+              "cars": { "type": "number" },
+              "finished": { "type": "number" },
+              "drivers": { "type": "number" },
+              "fieldMax": { "type": "number" },
+              "perDay": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["day", "races", "cars"],
+                  "properties": {
+                    "day": { "type": "string" },
+                    "races": { "type": "number" },
+                    "cars": { "type": "number" }
+                  }
+                }
+              },
+              "perWeek": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["week", "races", "cars"],
+                  "properties": {
+                    "week": { "type": "string" },
+                    "races": { "type": "number" },
+                    "cars": { "type": "number" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "CircuitStatsResponse": {
+        "type": "object",
+        "required": ["ok", "laps", "drivers"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "laps": { "type": "integer", "minimum": 0 },
+          "drivers": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "LapConditions": {
+        "type": "object",
+        "required": ["assists", "realism", "surface", "compound", "physicsVersion"],
+        "properties": {
+          "assists": { "type": "string", "enum": ["pro", "semi_pro", "assisted"] },
+          "realism": { "type": "string", "enum": ["casual", "standard", "full"] },
+          "surface": { "type": "string", "enum": ["dry", "wet"] },
+          "compound": { "type": "string", "enum": ["supersoft", "soft", "medium", "hard", "intermediate", "wet"] },
+          "physicsVersion": { "type": "integer" },
+          "input": { "type": "string", "enum": ["keyboard", "controller", "wheel", "touch"] },
+          "damage": { "type": "boolean" }
+        }
+      },
+      "LapEntry": {
+        "type": "object",
+        "required": ["id", "name", "code", "lapTimeMs", "sectorTimesMs", "vehicle", "trackId", "recordedAt", "conditions"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "code": { "type": "string" },
+          "lapTimeMs": { "type": "integer" },
+          "sectorTimesMs": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "vehicle": { "type": "string" },
+          "trackId": { "type": "string" },
+          "recordedAt": { "type": "integer" },
+          "hasSetup": { "type": "boolean" },
+          "conditions": { "$ref": "#/components/schemas/LapConditions" }
+        }
+      },
+      "LapBoardMe": {
+        "type": "object",
+        "required": ["rank", "pos", "lap", "aboveMs"],
+        "properties": {
+          "rank": { "type": "integer", "minimum": 1 },
+          "pos": { "type": "integer", "minimum": 1 },
+          "lap": { "$ref": "#/components/schemas/LapEntry" },
+          "aboveMs": { "type": ["integer", "null"] }
+        }
+      },
+      "LapBoardResponse": {
+        "type": "object",
+        "required": ["laps", "offset", "total", "physics", "me"],
+        "properties": {
+          "laps": { "type": "array", "items": { "$ref": "#/components/schemas/LapEntry" } },
+          "offset": { "type": "integer", "minimum": 0 },
+          "total": { "type": "integer", "minimum": 0 },
+          "physics": { "type": "array", "items": { "type": "integer" } },
+          "me": { "oneOf": [{ "$ref": "#/components/schemas/LapBoardMe" }, { "type": "null" }] },
+          "near": {
+            "type": "object",
+            "required": ["pos", "laps"],
+            "properties": {
+              "pos": { "type": "integer", "minimum": 1 },
+              "laps": { "type": "array", "items": { "$ref": "#/components/schemas/LapEntry" } }
+            }
+          },
+          "current": {
+            "type": "object",
+            "additionalProperties": { "type": "integer" },
+            "description": "Map of vehicle IDs to their physics revision on this board (returned when `vehicle=all`)."
+          }
+        }
+      },
+      "LapGhostRecording": {
+        "type": "object",
+        "description": "Recorded lap ghost payload stored in R2 (includes metadata, timing, conditions, telemetry samples, and optional sanitized setup).",
+        "properties": {
+          "trackId": { "type": "string" },
+          "vehicle": { "type": "string" },
+          "driverName": { "type": "string" },
+          "driverCode": { "type": "string" },
+          "lapTimeMs": { "type": "integer" },
+          "sectorTimesMs": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "recordedAt": { "type": "integer" },
+          "conditions": { "$ref": "#/components/schemas/LapConditions" },
+          "samples": { "type": "array", "items": { "type": "object" } },
+          "setup": { "type": "object" }
+        },
+        "additionalProperties": true
+      },
+      "ScheduledRaceSummary": {
+        "type": "object",
+        "required": ["index", "startsMs", "trackId", "vehicle", "laps", "weekly", "week"],
+        "properties": {
+          "index": { "type": "integer" },
+          "startsMs": { "type": "integer" },
+          "trackId": { "type": "string" },
+          "vehicle": { "type": "string" },
+          "car": { "type": "string" },
+          "laps": { "type": "integer" },
+          "raceMinutes": { "type": "integer" },
+          "weekly": { "type": "boolean" },
+          "week": { "type": "string" },
+          "fixedSetup": { "type": "boolean", "const": true }
+        }
+      },
+      "RaceWaitingResponse": {
+        "type": "object",
+        "required": ["ok", "now", "startsMs", "waiting", "names", "splits", "races"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "now": { "type": "integer" },
+          "startsMs": { "type": "integer" },
+          "waiting": { "type": "integer", "minimum": 0 },
+          "names": { "type": "array", "items": { "type": "string" } },
+          "seats": { "type": "integer", "minimum": 1 },
+          "splits": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+          "races": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduledRaceSummary" } }
+        }
+      },
+      "RaceResultsResponse": {
+        "type": "object",
+        "required": ["week", "races", "standings"],
+        "properties": {
+          "week": { "type": "string" },
+          "races": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "finishedMs", "trackId", "vehicle", "laps", "podium"],
+              "properties": {
+                "id": { "type": "string" },
+                "finishedMs": { "type": "integer" },
+                "trackId": { "type": "string" },
+                "vehicle": { "type": "string" },
+                "laps": { "type": "integer" },
+                "podium": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["position", "name", "code", "timeS", "dnf"],
+                    "properties": {
+                      "position": { "type": "integer" },
+                      "name": { "type": "string" },
+                      "code": { "type": "string" },
+                      "timeS": { "type": ["number", "null"] },
+                      "dnf": { "type": "boolean" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "standings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "starts", "wins", "podiums"],
+              "properties": {
+                "name": { "type": "string" },
+                "starts": { "type": "integer" },
+                "wins": { "type": "integer" },
+                "podiums": { "type": "integer" }
+              }
+            }
+          }
+        }
+      },
+      "DriverProfileLap": {
+        "type": "object",
+        "required": ["id", "trackId", "vehicle", "lapTimeMs", "sectorTimesMs", "recordedAt", "position", "boardSize", "conditions"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "trackId": { "type": "string" },
+          "vehicle": { "type": "string" },
+          "lapTimeMs": { "type": "integer" },
+          "sectorTimesMs": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "recordedAt": { "type": "integer" },
+          "position": { "type": "integer", "minimum": 1 },
+          "boardSize": { "type": "integer", "minimum": 1 },
+          "conditions": { "$ref": "#/components/schemas/LapConditions" }
+        }
+      },
+      "DriverProfileResponse": {
+        "type": "object",
+        "required": ["ok", "name", "nameKey", "code", "rating", "circuitsDriven", "boardsEntered", "laps"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "name": { "type": "string" },
+          "nameKey": { "type": "string" },
+          "code": { "type": ["string", "null"] },
+          "rating": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+          "circuitsDriven": { "type": "integer", "minimum": 0 },
+          "boardsEntered": { "type": "integer", "minimum": 0 },
+          "laps": { "type": "array", "items": { "$ref": "#/components/schemas/DriverProfileLap" } }
+        }
+      },
+      "DriverRecordResponse": {
+        "type": "object",
+        "required": ["name", "starts", "wins", "podiums", "bestFinish", "safety"],
+        "properties": {
+          "name": { "type": "string" },
+          "starts": { "type": "integer", "minimum": 0 },
+          "wins": { "type": "integer", "minimum": 0 },
+          "podiums": { "type": "integer", "minimum": 0 },
+          "bestFinish": { "type": ["integer", "null"], "minimum": 1 },
+          "safety": {
+            "type": ["object", "null"],
+            "properties": {
+              "sr": { "type": "number" },
+              "races": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      },
+      "PodiumPlace": {
+        "type": "object",
+        "required": ["place", "name", "nameKey", "lapTimeMs"],
+        "properties": {
+          "place": { "type": "integer", "enum": [1, 2, 3] },
+          "name": { "type": "string" },
+          "nameKey": { "type": "string" },
+          "lapTimeMs": { "type": ["integer", "null"] }
+        }
+      },
+      "HallOfFameEvent": {
+        "type": "object",
+        "required": ["event", "physics", "trackId", "vehicle", "current", "podium"],
+        "properties": {
+          "event": { "type": "string" },
+          "physics": { "type": "string" },
+          "trackId": { "type": "string" },
+          "vehicle": { "type": "string" },
+          "current": { "type": "boolean" },
+          "podium": { "type": "array", "items": { "$ref": "#/components/schemas/PodiumPlace" } }
+        }
+      },
+      "DecoratedDriver": {
+        "type": "object",
+        "required": ["name", "nameKey", "gold", "silver", "bronze", "total"],
+        "properties": {
+          "name": { "type": "string" },
+          "nameKey": { "type": "string" },
+          "gold": { "type": "integer", "minimum": 0 },
+          "silver": { "type": "integer", "minimum": 0 },
+          "bronze": { "type": "integer", "minimum": 0 },
+          "total": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "RecordBoard": {
+        "type": "object",
+        "required": ["trackId", "vehicle"],
+        "properties": {
+          "trackId": { "type": "string" },
+          "vehicle": { "type": "string" },
+          "lapTimeMs": { "type": "integer" },
+          "drivers": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "RecordHolder": {
+        "type": "object",
+        "required": ["name", "nameKey", "count", "byVehicle", "boards"],
+        "properties": {
+          "name": { "type": "string" },
+          "nameKey": { "type": "string" },
+          "count": { "type": "integer", "minimum": 0 },
+          "byVehicle": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["vehicle", "count"],
+              "properties": {
+                "vehicle": { "type": "string" },
+                "count": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "boards": { "type": "array", "items": { "$ref": "#/components/schemas/RecordBoard" } }
+        }
+      },
+      "HallOfFameResponse": {
+        "type": "object",
+        "required": ["ok", "current", "events", "mostDecorated", "recordHolders"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "current": { "type": "string" },
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/HallOfFameEvent" } },
+          "mostDecorated": { "type": "array", "items": { "$ref": "#/components/schemas/DecoratedDriver" } },
+          "recordHolders": {
+            "type": "object",
+            "required": ["minDrivers", "overall", "byClass"],
+            "properties": {
+              "minDrivers": { "type": "integer" },
+              "overall": { "type": "array", "items": { "$ref": "#/components/schemas/RecordHolder" } },
+              "byClass": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/RecordHolder" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "DriverBadge": {
+        "type": "object",
+        "required": ["type", "count"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["creator", "goat", "stig", "weekly_gold", "weekly_silver", "weekly_bronze", "track_record", "og", "bulb", "supporter"]
+          },
+          "count": { "type": "integer", "minimum": 1 },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["event", "physics"],
+              "properties": {
+                "event": { "type": "string" },
+                "physics": { "type": "string" }
+              }
+            }
+          },
+          "boards": { "type": "array", "items": { "$ref": "#/components/schemas/RecordBoard" } },
+          "note": { "type": "string" },
+          "monthly": { "type": "boolean" }
+        }
+      },
+      "BadgesResponse": {
+        "type": "object",
+        "required": ["ok", "badges"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "badges": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": { "$ref": "#/components/schemas/DriverBadge" }
+            }
+          }
+        }
+      },
+      "SupportProgressResponse": {
+        "type": "object",
+        "required": ["ok", "monthCents", "monthlySupporters", "supporters"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "monthCents": { "type": "integer", "minimum": 0 },
+          "monthlySupporters": { "type": "integer", "minimum": 0 },
+          "supporters": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "SupportCreditsResponse": {
+        "type": "object",
+        "required": ["ok", "names"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "names": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

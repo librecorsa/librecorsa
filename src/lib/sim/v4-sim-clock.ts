@@ -18,18 +18,27 @@ export class V4SimClock {
   private lastS = NaN;
   /** Simulated time not yet handed out: a frame's share is capped, the rest goes to the frames after it */
   private owedS = 0;
+  /** V4 has no pose of the player's car yet: frames stand for no time until it has (V4's own clock is still followed) */
+  held = false;
 
   /** `maxFrameS`: the most time one frame stands for (the page's own catch-up cap) */
   constructor(private readonly maxFrameS: number) {}
 
   /**
-   * This frame's time (s). `simTimeS` is V4's clock read this frame, or NaN when V4 isn't running the cars (not up
-   * yet, failed, handed back to the game's own physics): then the frame stands for `pageDtS`, the page's own time,
-   * as on the game's physics. The first reading, a paused sim and a sim set back (a flashback, a new world) stand for
+   * This frame's time (s), 0 while `held`. `simTimeS` is V4's clock read this frame, or NaN when V4 isn't running the
+   * cars: then the frame stands for `pageDtS`, the page's own time. The first reading, a paused sim and a sim set back (a flashback, a new world) stand for
    * nothing; time V4 simulated beyond `maxFrameS` in one frame is handed out over the next frames, so the frames add
    * up to V4's time exactly.
    */
   frameDt(simTimeS: number, pageDtS: number): number {
+    const dt = this.elapsed(simTimeS, pageDtS);
+    if (!this.held) return dt;
+    // (what a held frame leaves over isn't owed to the drive)
+    this.owedS = 0;
+    return 0;
+  }
+
+  private elapsed(simTimeS: number, pageDtS: number): number {
     if (!Number.isFinite(simTimeS)) {
       this.reset();
       return pageDtS;

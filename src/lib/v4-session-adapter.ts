@@ -216,6 +216,8 @@ export interface V4PlayOptions {
   webHidFfb?: Pick<WebHidFfb, "setNativeFfbSuppressed"> | null;
   /** The HUD runtime once the sim runs, and null when it stops */
   onSabHud?: (hud: SabHudRuntime | null) => void;
+  /** V4 will not drive this session: it could not start or set the car up, stopped, or the circuit has no road for it. Told once */
+  onUnavailable?: (kind: "failed" | "circuit", why: string) => void;
   log?: Pick<Console, "info" | "warn">;
   /**
    * The page's renderer and the WebGPU kit, read when V4 starts (null kit: WebGL, no track flux and the renderer not
@@ -347,8 +349,9 @@ export class V4PlaySession {
         webHidFfb: opts.webHidFfb ?? null,
       });
     } catch (err) {
-      log.warn("[sim] V4 could not start; the TS sim drives:", err);
+      log.warn("[sim] V4 could not start:", err);
       await drive.dispose();
+      opts.onUnavailable?.("failed", err instanceof Error ? err.message : String(err));
       return null;
     }
     log.info(`[sim] V4 on ${res.backend}${res.fallbackReason ? ` (${res.fallbackReason})` : ""}`);
@@ -400,6 +403,8 @@ export class V4PlaySession {
   private hudDriving = true;
   /** What `onSabHud` was last told (the page starts with none) */
   private hudTold: SabHudRuntime | null = null;
+  /** `onUnavailable` was told */
+  private toldUnavailable = false;
   /** The track flux the road reads, its lap coordinates, and the sector count last passed on */
   private boundFlux: unknown = null;
   private coords: TrackFluxCoords | null = null;
@@ -691,6 +696,11 @@ export class V4PlaySession {
     if (this.opts.colliders() !== null) this.loadTrackOnce().catch(() => undefined);
   }
 
+  /** The circuit is with the sim (its colliders in on the page: `colliders()`); rejects where the sim refuses it */
+  circuitIn(): Promise<void> {
+    return this.loadTrackOnce();
+  }
+
   /** The run started over: car 0 goes back to the TS car's pose on the next frame, and is not drawn until it has */
   respawn(): void {
     this.respawnWanted = true;
@@ -727,6 +737,11 @@ export class V4PlaySession {
       hud.setLapLength(this.opts.trackLine?.()?.totalLengthM ?? 0);
       // The driven car's tyres, for the temperature their grip is read at
       hud.setTyreGrip(v4HudTyreGrip(this.spawnedVehicle ?? this.opts.car().vehicle));
+    }
+    const lost = this.disposed ? null : (this.failed ?? (this.flatGround ? "no road collider" : null));
+    if (lost !== null && !this.toldUnavailable) {
+      this.toldUnavailable = true;
+      this.opts.onUnavailable?.(this.failed !== null ? "failed" : "circuit", lost);
     }
     if (hud === this.hudTold) return;
     this.hudTold?.setSessionSource(null);
@@ -1130,7 +1145,7 @@ export class V4PlaySession {
         this.stats.errors++;
         if (this.disposed) return;
         this.phase = "failed";
-        this.log.warn("[sim] V4 could not set the car up; the TS sim drives:", err);
+        this.log.warn("[sim] V4 could not set the car up:", err);
         this.poseHidden = true;
         this.syncHud();
       }

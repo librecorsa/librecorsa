@@ -35,6 +35,7 @@ export const CATALOGS: Record<string, Catalog> = {
   "vi": { name: "Tiếng Việt", load: () => import("./messages/vi") },
   "ar": { name: "العربية", dir: "rtl", load: () => import("./messages/ar") },
   "tr": { name: "Türkçe", load: () => import("./messages/tr") },
+  "ja": { name: "日本語", load: () => import("./messages/ja") },
   // i18n:catalogs (npm run i18n:add writes new languages above this line)
   [PSEUDO_LOCALE]: {
     name: "Pseudo (testing)",
