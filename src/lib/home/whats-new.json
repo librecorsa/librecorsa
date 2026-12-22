@@ -6,6 +6,7 @@
       "LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI cars now run on it. The old physics is gone.",
       "All lap times start again: the online leaderboards, your personal bests and this week's challenge. The cars drive differently, so old times can't be compared. The new boards are Physics V4, and the V1, V2 and V3 boards are still there to read in each board's version picker.",
       "Each lap board is now one car's: the board of every car is gone.",
+      "Online rooms have no AI cars for now: they can't drive on the new physics there yet. AI races are not affected.",
       "In your first laps you will notice that tyres heat up and wear in full, and that a hard lock-up leaves a flat spot that stays until you change tyres, which in a race means a pit stop. A setup you saved is still there but may need another look.",
       "If a car feels too hard to drive, turn ABS and TC up: in Settings, under Driving, set the assist level to Intermediate or Beginner. The driving aids are now the way to make a car easier, because the realism levels are gone.",
       "I checked the new physics against real telemetry and published figures (weights, power, top speeds and pole laps) for the cars that have them. It will still have faults: please report the ones you find.",

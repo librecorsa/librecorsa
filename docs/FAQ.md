@@ -88,7 +88,7 @@ The leaderboard checks every lap for plausibility, though it cannot prove a lap 
 
 ### What changed in the physics?
 
-LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI drivers run on it. The old one is gone. Tyres heat and wear in full, a hard lock-up leaves a flat spot that stays until you change tyres, and there are no realism levels any more. If a car feels too hard to drive, turn ABS and TC up: in **Settings**, under **Driving**, set the assist level to **Intermediate** or **Beginner**. I have checked the physics against real telemetry and published figures for the cars that have them, but it will have faults: please report what feels wrong in a [GitHub issue](https://github.com/librecorsa/librecorsa/issues/new/choose).
+LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI drivers run on it. The old one is gone. Tyres heat and wear in full, a hard lock-up leaves a flat spot that stays until you change tyres, and there are no realism levels any more. Online rooms have no AI cars for now: they can't drive on the new physics there yet. If a car feels too hard to drive, turn ABS and TC up: in **Settings**, under **Driving**, set the assist level to **Intermediate** or **Beginner**. I have checked the physics against real telemetry and published figures for the cars that have them, but it will have faults: please report what feels wrong in a [GitHub issue](https://github.com/librecorsa/librecorsa/issues/new/choose).
 
 ### Where did my lap times go?
 
