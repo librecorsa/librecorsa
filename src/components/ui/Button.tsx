@@ -15,7 +15,7 @@ export type ButtonSize = "lg" | "md" | "sm" | "xs";
  */
 const VARIANT: Record<ButtonVariant, string> = {
   primary: cx(
-    "bg-lc-volt text-lc-void shadow-lc-focus inset-shadow-lc-volt-edge hover:bg-lc-volt-hi active:bg-lc-volt-dim active:inset-shadow-none",
+    "bg-lc-volt text-lc-void inset-shadow-lc-volt-edge hover:bg-lc-volt-hi active:bg-lc-volt-dim active:inset-shadow-none",
     "focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-lc-volt",
     "in-data-[input=pad]:focus:outline-2 in-data-[input=pad]:focus:outline-offset-3 in-data-[input=pad]:focus:outline-lc-volt",
     "data-cursor:outline-2 data-cursor:outline-solid data-cursor:outline-offset-3 data-cursor:outline-lc-volt",
@@ -62,10 +62,10 @@ const PRESS = "active:scale-[calc(1-0.025*var(--lc-motion-travel))] motion-reduc
 const PRESS_HEAVY = "active:scale-[calc(1-0.035*var(--lc-motion-travel))] motion-reduce:active:scale-100";
 
 const SIZE: Record<ButtonSize, { box: string; label: string; withPrompt: string; icon: string }> = {
-  lg: { box: "h-13 gap-3 px-6.5 phone:h-11 phone:px-5", label: "text-[20px] phone:text-[17px]", withPrompt: "ps-2.5", icon: "[&_svg]:size-5" },
-  md: { box: "h-11 gap-2.5 px-5", label: "text-[16px]", withPrompt: "ps-2", icon: "[&_svg]:size-5" },
-  sm: { box: "h-9 gap-2 px-4 pointer-coarse:h-11", label: "text-[14px]", withPrompt: "ps-1.5", icon: "[&_svg]:size-4" },
-  xs: { box: "h-8 gap-1.5 px-2.5", label: "text-[12px]", withPrompt: "ps-1.5", icon: "[&_svg]:size-3.5" },
+  lg: { box: "h-13 gap-3 px-6.5 phone:h-11 phone:px-5", label: "text-lc-stat phone:text-lc-tile", withPrompt: "ps-2.5", icon: "[&_svg]:size-5" },
+  md: { box: "h-11 gap-2.5 px-5 phone:px-3.5", label: "text-lc-row-lg", withPrompt: "ps-2", icon: "[&_svg]:size-5" },
+  sm: { box: "h-9 gap-2 px-4 pointer-coarse:h-11 phone:px-3", label: "text-lc-ui", withPrompt: "ps-1.5", icon: "[&_svg]:size-4" },
+  xs: { box: "h-8 gap-1.5 px-2.5 pointer-coarse:min-h-11", label: "text-lc-caption", withPrompt: "ps-1.5", icon: "[&_svg]:size-3.5" },
 };
 
 interface CommonProps {
@@ -124,7 +124,7 @@ const Dots: React.FC = () => (
 
 /**
  * The one button: `primary` (the screen's main action), `secondary`, `ghost` and `danger`, in `lg` 52, `md` 44 and
- * `sm` 36 px pills (`rounded-lc-action`). With `href` it is a link with the same look.
+ * `sm` 36 px. With `href` it is a link with the same look.
  *
  * States: rest (raised: a lit top edge), hover (a step lighter), cursor (volt; on the main action the volt edge and
  * halo), pressed (a short detent in, released on the spring; the edge turns to a groove), disabled (greyed, or slate

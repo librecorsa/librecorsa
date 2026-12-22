@@ -9,3 +9,6 @@ public/files/
 public/favicon.svg
 public/apple-touch-icon.png
 public/opengraph-image.jpg
+public/sitemap.xml
+public/robots.txt
+public/llms.txt

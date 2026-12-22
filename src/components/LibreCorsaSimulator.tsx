@@ -4159,7 +4159,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     onEditHudLayout:
       phase === "title" || phase === "driving"
         ? (back?: { category: SettingsCategory; tab: string }) => {
-            setSettingsOpen((open) => (open ? { ...open, category: back?.category ?? "display", tab: back?.tab ?? "hud" } : open));
+            setSettingsOpen((open) => (open ? { ...open, category: back?.category ?? "hud", tab: back?.tab ?? "layout" } : open));
             setHudEditing(true);
           }
         : undefined,
@@ -4265,7 +4265,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           onOpenControls={() =>
             // A wheel whose pedals are not set up yet opens on its calibration (the HUD's "pedals not set up" too)
             settings.wheel.steer !== null && (!settings.wheel.throttle || !settings.wheel.brake)
-              ? openSettings("pause", "controls", "wheel")
+              ? openSettings("pause", "wheel", "wheel")
               : openSettings("pause")
           }
           onExitToTitle={career.driving ? career.backToCareer : leaveSession}
@@ -4484,7 +4484,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           onDrive={() => handleTitleStart(false)}
           onRaceAi={() => queueGuard("raceAi", () => handleTitleStart(true))}
           onControls={() => openSettings("title")}
-          onOpenSettings={(category?: SettingsCategory) => openSettings("title", category)}
+          onOpenSettings={(category?: SettingsCategory, tab?: string) => openSettings("title", category, tab)}
           onOpenCareer={career.openScreen}
           careerStatus={career.status}
           trackId={trackId}
@@ -4718,7 +4718,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       {/* A broadcast feed: nothing over the race but its own graphics, the card between races */}
       {broadcast ? null : (
         <>
-          <NowPlayingToast nowPlaying={nowPlaying} />
+          <NowPlayingToast nowPlaying={nowPlaying} quiet={phase === "title"} />
           {raceQueue.prompt}
         </>
       )}

@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl/react";
 import { Icon } from "./icons/Icon";
 import { NotificationAnnouncer, NotificationStack } from "./NotificationCentre";
 import { createNotificationStore, type NotificationItem, type NotificationStore, type NotificationTone } from "./notifications";
-import { cx, TONE_HAIRLINE, TONE_TEXT } from "./styles";
+import { cx, TONE_TEXT } from "./styles";
 
 export type ToastTone = "neutral" | "info" | "good" | "warn" | "bad";
 
@@ -25,7 +25,7 @@ const TO_TOAST: Record<NotificationTone, ToastTone> = { neutral: "neutral", info
 const InStack = createContext(false);
 
 export interface ToastProps {
-  /** Tone by icon and hairline, never by fill */
+  /** Tone by icon and leading stripe */
   tone?: ToastTone;
   /** Replaces the tone's own icon */
   icon?: React.ReactNode;
@@ -46,13 +46,12 @@ export function Toast({ tone = "neutral", icon, children, action, className }: T
     <div
       className={cx(
         inStack ? undefined : "lc-toast-in",
-        "lc-n-surface pointer-events-auto relative flex min-h-11 max-w-full items-center gap-2.5 rounded-lc-action bg-lc-carbon/95 py-1.5 ps-3.5 shadow-lc-pop",
+        "lc-n-surface pointer-events-auto relative flex min-h-11 max-w-full items-center gap-2.5 rounded-lc-action py-1.5 ps-2.5 shadow-lc-pop",
         action ? "pe-1.5" : "pe-5",
-        TONE_HAIRLINE[tone],
         className,
       )}
     >
-      <span aria-hidden className={cx("inline-flex shrink-0", TONE_TEXT[tone])}>
+      <span aria-hidden className={cx("lc-n-signal", TONE_TEXT[tone])}>
         {icon ?? TONE_ICON[tone]}
       </span>
       <span className="lc-n-body min-w-0 text-lc-ui leading-snug font-semibold text-lc-chalk">{children}</span>

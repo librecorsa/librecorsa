@@ -89,7 +89,7 @@
     "bothPhysics": "<maker>{circuitMaker}</maker> yapımı {circuit} pistinde fiziği <maker>{carMaker}</maker> tarafından yapılan {car} aracını sürdün.",
     "close": "Kapat",
     "thanks": "Bunları ücretsiz yapıyorlar. Sürüşten keyif aldıysan doğrudan teşekkür edebilirsin.",
-    "own": "LibreCorsa ücretsiz ve tek bir kişi tarafından yapılıyor. Sık oynuyorsan aylık bir kahve sunucuların çalışmasını sağlar.",
+    "own": "LibreCorsa ücretsiz ve tek bir kişi tarafından yapılıyor. Sık oynuyorsan aylık bir kahve sunucuların çalışmasını sağlar (iptal edilene kadar Buy Me a Coffee’de her ay otomatik olarak yenilenir).",
     "ownButton": "LibreCorsa’yı destekle"
   },
   "credits": {

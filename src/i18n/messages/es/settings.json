@@ -2,23 +2,18 @@
   "screen": {
     "title": "Ajustes",
     "dialogLabel": "Ajustes",
-    "detailLabel": "Cuántos ajustes mostrar",
-    "simple": "Simple",
-    "advanced": "Avanzado",
     "close": "Cerrar",
     "categoriesLabel": "Categorías de ajustes",
     "sectionsLabel": "Secciones de {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "No hay ajustes avanzados en esta página",
-    "moreInAdvanced": "Más ajustes en Avanzado",
-    "steeringInAdvanced": "La ayuda de dirección está en Avanzado",
     "categories": {
       "driving": "Conducción",
       "controls": "Controles",
       "ffb": "Force feedback",
       "display": "Pantalla",
       "audio": "Audio",
-      "profile": "Perfil y datos"
+      "profile": "Perfil y datos",
+      "wheel": "Volante y FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Cambiar",
       "tabs": "Pestañas",
       "resetRow": "Restablecer fila",
-      "showAdvanced": "Mostrar avanzados",
-      "showSimple": "Mostrar simples",
       "back": "Atrás"
-    }
+    },
+    "search": "Buscar ajustes",
+    "instruments": "Instrumentos",
+    "timing": "Tiempos y datos",
+    "presentation": "Presentación de la carrera",
+    "performance": "Rendimiento",
+    "imageQuality": "Calidad de imagen",
+    "steeringPedals": "Dirección y pedales",
+    "desktopLayouts": "Diseños de escritorio",
+    "touchHud": "HUD táctil"
   },
   "field": {
     "resetRow": "Restablecer {setting} al valor predeterminado",
@@ -67,8 +69,7 @@
     "resetTitle": "¿Restablecer {card}?",
     "resetConfirm": "Restablecer",
     "resetBody": "Restablece {what} a los valores predeterminados.",
-    "resetBodyDefault": "Restablece estos ajustes a los valores predeterminados.",
-    "showAdvanced": "Mostrar avanzados"
+    "resetBodyDefault": "Restablece estos ajustes a los valores predeterminados."
   },
   "values": {
     "off": "Desactivado",
@@ -192,14 +193,14 @@
       "hint": "Maneja el embrague por ti, así el motor nunca se apaga · Desactivado: embrague manual. Los autos de carreras antiguos con pedal de embrague se apagan cada vez que te detienes con una marcha puesta sin pisarlo",
       "off": {
         "gearbox": "Requiere cambio manual",
-        "wheel": "Asigna el embrague en Controles > Volante",
+        "wheel": "Asigna el embrague en Volante y FFB > Volante",
         "controller": "Asigna el embrague en Controles > Gamepad",
         "touch": "No disponible con controles táctiles",
         "keyboard": "Asigna el embrague en Controles > Teclado"
       },
       "overridden": {
         "gearbox": "Anulado temporalmente (requiere cambio manual); actívalo para restaurar el valor predeterminado",
-        "wheel": "Anulado temporalmente (asigna el embrague en controles > volante); actívalo para restaurar el valor predeterminado",
+        "wheel": "Anulado temporalmente (asigna el embrague en Volante y FFB > Volante); actívalo para restaurar el valor predeterminado",
         "controller": "Anulado temporalmente (asigna el embrague en controles > gamepad); actívalo para restaurar el valor predeterminado",
         "touch": "Anulado temporalmente (no disponible con controles táctiles); actívalo para restaurar el valor predeterminado",
         "keyboard": "Anulado temporalmente (asigna el embrague en controles > teclado); actívalo para restaurar el valor predeterminado"
@@ -1493,7 +1494,8 @@
       "createHint": "No hace falta otro método de inicio de sesión",
       "create": "Crear",
       "needsBrowserCode": "Iniciar sesión con {providers} requiere un navegador. Inicia sesión en librecorsa.org/account, elige Mostrar un código y escríbelo aquí.",
-      "needsBrowser": "Iniciar sesión con {providers} requiere un navegador."
+      "needsBrowser": "Iniciar sesión con {providers} requiere un navegador.",
+      "ageNote": "Las cuentas son para jugadores de 13 años o más (o la edad mínima de consentimiento digital en tu país)."
     },
     "signedIn": {
       "yourAccount": "Tu cuenta",
