@@ -420,6 +420,7 @@ console.log('\n== Autopilot round the Red Bull Ring against the F1 2007');
     // autopilot brakes into turn 3 down to first, the overrun sliding the grooved rears to 11°, and runs 1.3 m past the
     // asphalt on the way out as it changes up with the wheels spinning (the F1 2007 stays on): these bounds catch a spin
     // or a lost car, not a tidy line
+    // 12° and 1.5 m, wider than the FR3.5's 10° and 0.75 m, for the mod's coast torque (120 Nm, COAST_REF): not slack
     check("a flying lap completes 0–5 % slower than the F1 2007's, CG within 1.5 m of the edge, body slip under 12°", m.done && m.lapS > f.lapS && m.lapS < f.lapS * 1.05 &&
       Math.max(m.beyond[0], m.beyond[1], m.beyond[2]) <= 1.5 && m.maxSlip < 12,
       `best ${fmt(m.lapS, 2)} s (F1 2007 ${fmt(f.lapS, 2)}), top ${fmt(m.top, 0)} km/h (${fmt(f.top, 0)}), CG ${fmt(Math.max(0, m.beyond[1], m.beyond[2]), 2)} m past the edge, max body slip ${fmt(m.maxSlip, 1)}°`);
