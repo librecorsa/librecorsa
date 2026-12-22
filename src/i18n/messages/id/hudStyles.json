@@ -1027,7 +1027,6 @@
     "positionOf": "Posisi {position} dari {total}",
     "cols": {
       "driver": "Pembalap",
-      "int": "Int",
       "gap": "Gap",
       "last": "Lalu"
     },

@@ -1,5 +1,6 @@
 "use client";
 
+import { HudReading, useHudCue } from "./hot-hud";
 import React, { useMemo } from "react";
 import { useTranslations } from "use-intl/react";
 import { Button } from "@/components/ui";
@@ -15,6 +16,8 @@ interface FfbMeterProps {
   peak: number;
   /** Suggested FFB gain; shows a button when it is a number */
   suggestedGain?: number | null;
+  /** Absent for a static preview. Read alongside the HUD telemetry. */
+  readMeter?: () => Pick<FfbMeterProps, "force" | "peak" | "clipping" | "suggestedGain">;
   onApplySuggestedGain?: () => void;
 }
 
@@ -24,21 +27,35 @@ const clampForce = (v: number) => Math.max(-1, Math.min(1, v));
  * Compact centred force feedback meter: live force, peak hold ticks, a clipping badge and, when the force clips or
  * stays light, a strength for this car (it shows in Settings > Force feedback, where it can be cleared).
  */
-export const FfbMeter: React.FC<FfbMeterProps> = ({ force, clipping, peak, suggestedGain = null, onApplySuggestedGain }) => {
-  const f = clampForce(force);
-  const mag = Math.abs(f) / 2;
-  const peakMag = Math.abs(peak);
-  const peakPct = Math.min(1, peakMag) * 50;
+function forceText(force: number) {
+  return `${force >= 0 ? "+" : "-"}${Math.round(Math.abs(force) * 100)}%`;
+}
+
+export const FfbMeter: React.FC<FfbMeterProps> = (props) => {
+  const { readMeter, onApplySuggestedGain } = props;
+  const meter = () => readMeter?.() ?? props;
+  const gain = () => {
+    const value = meter().suggestedGain;
+    return value == null ? null : Math.round(value * 100);
+  };
+  // Only the clipping badge and the suggested-gain button change structure.
+  const { clipping, gainValue } = useHudCue(null, () => ({ clipping: meter().clipping, gainValue: gain() }),
+    () => null, (a, b) => a.clipping === b.clipping && a.gainValue === b.gainValue);
+  const force = () => clampForce(meter().force);
+  const peakPct = () => Math.min(1, Math.abs(meter().peak)) * 50;
   const fill = clipping ? "bg-lc-loss" : "bg-lc-info";
-  // The meter re-renders with the force every frame: its words are resolved once per language (the valued ones per value)
   const tx = useTranslations("hud.ffbMeter");
   const L = useMemo(() => ({ title: tx("title"), clipping: tx("clipping"), inRange: tx("inRange") }), [tx]);
-  const peakValue = Math.round(peakMag * 100);
-  const peakText = useMemo(
-    () => tx.rich("peak", { value: peakValue, v: (chunks) => <span className="lc-mono text-[11px] tracking-normal text-lc-fog">{chunks}</span> }),
-    [tx, peakValue]
-  );
-  const gainValue = typeof suggestedGain === "number" ? Math.round(suggestedGain * 100) : null;
+  // Keep the percent sign and spacing exactly where each translation puts them.
+  const peakText = tx.rich("peak", {
+    value: "{value}",
+    v: (chunks) => {
+      const [before, after] = String(chunks).split("{value}");
+      return <span className="lc-mono text-[11px] tracking-normal text-lc-fog">
+        {before}<HudReading fields={[{ to: "text", read: () => Math.round(Math.abs(meter().peak) * 100) }]} />{after}
+      </span>;
+    },
+  });
   const setCarText = useMemo(() => (gainValue === null ? "" : tx("setCar", { value: gainValue })), [tx, gainValue]);
 
   return (
@@ -52,39 +69,31 @@ export const FfbMeter: React.FC<FfbMeterProps> = ({ force, clipping, peak, sugge
 
       {/* Centred force bar: scaled from the centre, so it only animates transform */}
       <div className="relative h-2.5 overflow-hidden rounded-full bg-lc-titanium">
-        <span
+        <HudReading
           className={cx("absolute inset-y-0 left-1/2 w-1/2 origin-left", fill)}
-          style={{ transform: `scaleX(${f > 0 ? mag * 2 : 0})` }}
+          fields={[{ to: "style:transform", read: () => `scaleX(${Math.max(0, force())})` }]}
         />
-        <span
+        <HudReading
           className={cx("absolute inset-y-0 right-1/2 w-1/2 origin-right", fill)}
-          style={{ transform: `scaleX(${f < 0 ? mag * 2 : 0})` }}
+          fields={[{ to: "style:transform", read: () => `scaleX(${Math.max(0, -force())})` }]}
         />
-        {peakPct > 0 ? (
-          <>
-            {/* Peak ticks moved by transform (no layout every tick) */}
-            <span className="absolute inset-0" style={{ transform: `translateX(${-peakPct}%)` }}>
-              <span className="absolute inset-y-0 left-1/2 w-px bg-white/80" />
-            </span>
-            <span className="absolute inset-0" style={{ transform: `translateX(${peakPct}%)` }}>
-              <span className="absolute inset-y-0 left-1/2 w-px bg-white/80" />
-            </span>
-          </>
-        ) : null}
+        <HudReading className="absolute inset-0" fields={[{ to: "style:transform", read: () => `translateX(${-peakPct()}%)` }]}>
+          <span className="absolute inset-y-0 left-1/2 w-px bg-white/80" />
+        </HudReading>
+        <HudReading className="absolute inset-0" fields={[{ to: "style:transform", read: () => `translateX(${peakPct()}%)` }]}>
+          <span className="absolute inset-y-0 left-1/2 w-px bg-white/80" />
+        </HudReading>
         <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-lc-chalk/50" />
       </div>
 
       <div className="mt-2 flex items-baseline justify-between">
-        <span className={cx("lc-data text-[18px] leading-none", clipping ? "text-lc-loss" : "text-lc-chalk")}>
-          {f >= 0 ? "+" : "-"}
-          {Math.round(Math.abs(f) * 100)}%
-        </span>
+        <HudReading fields={[{ to: "text", read: () => forceText(force()) }]} className={cx("lc-data text-[18px] leading-none", clipping ? "text-lc-loss" : "text-lc-chalk")} />
         <span className={HUD_LBL}>
           {peakText}
         </span>
       </div>
 
-      {typeof suggestedGain === "number" ? (
+      {gainValue !== null ? (
         <div className="mt-2 flex justify-end">
           <Button size="sm" variant="secondary" onClick={onApplySuggestedGain} disabled={!onApplySuggestedGain}>
             {setCarText}

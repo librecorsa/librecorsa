@@ -1027,7 +1027,6 @@
     "positionOf": "المركز {position} من {total}",
     "cols": {
       "driver": "السائق",
-      "int": "الفاصل",
       "gap": "الفارق",
       "last": "الأخيرة"
     },

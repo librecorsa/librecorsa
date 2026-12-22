@@ -1027,7 +1027,6 @@
     "positionOf": "Vị trí {position}/{total}",
     "cols": {
       "driver": "Tay đua",
-      "int": "INT",
       "gap": "GAP",
       "last": "Trước"
     },

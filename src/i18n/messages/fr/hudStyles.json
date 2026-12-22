@@ -1027,7 +1027,6 @@
     "positionOf": "Position {position} sur {total}",
     "cols": {
       "driver": "Pilote",
-      "int": "Int",
       "gap": "Écart",
       "last": "Dern."
     },

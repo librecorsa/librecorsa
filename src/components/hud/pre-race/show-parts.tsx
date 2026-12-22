@@ -187,7 +187,7 @@ export const TyreArt: React.FC<{ compound: Compound; className?: string }> = ({ 
 };
 
 export interface InfoBarEntry {
-  text: string;
+  text: string | React.ReactElement;
   tone?: "chalk" | "fog" | "volt" | "info" | "ink";
   /** Optional small colour pip (token CSS colour) */
   dot?: string;

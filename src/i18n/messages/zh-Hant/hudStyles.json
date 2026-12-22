@@ -1027,7 +1027,6 @@
     "positionOf": "第 {position} 名，共 {total} 輛",
     "cols": {
       "driver": "車手",
-      "int": "間隔",
       "gap": "差距",
       "last": "上圈"
     },

@@ -870,7 +870,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   // ---- VR, FFB meter
   const [vrSupported, setVrSupported] = useState(false);
-  const [ffbMeter, setFfbMeter] = useState(wheelFfb.meter);
   const [touchVisible, setTouchVisible] = useState(false);
 
   /** The next view in the camera cycle, from the key, the pad, the touch pads and the menus alike */
@@ -3364,11 +3363,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     (settings.wheel.hidFfb && ffbHid.state === "ready") ||
     (ffbBridge.connection === "connected" && ffbBridge.device !== null && ffbBridge.error === null);
   const ffbMeterOn = phase === "driving" && settings.device === "wheel" && settings.wheel.ffbEnabled && ffbLive;
-  useEffect(() => {
-    if (!ffbMeterOn) return;
-    const id = window.setInterval(() => setFfbMeter({ ...wheelFfb.meter }), 100);
-    return () => window.clearInterval(id);
-  }, [ffbMeterOn]);
 
   useEffect(() => {
     const mode = settings.touch.mode;
@@ -4270,10 +4264,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           ffbMeter={
             ffbMeterOn
               ? {
-                  force: ffbMeter.force,
-                  clipping: ffbMeter.clipping,
-                  peak: ffbMeter.peak,
-                  suggestedGain: ffbMeter.suggestedGain,
+                  ...wheelFfb.meter,
+                  readMeter: () => wheelFfb.meter,
                   onApplySuggestedGain: handleApplySuggestedGain,
                 }
               : null
@@ -4711,7 +4703,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       {/* A broadcast feed: nothing over the race but its own graphics, the card between races */}
       {broadcast ? null : (
         <>
-          <NowPlayingToast nowPlaying={nowPlaying} quiet={phase === "title"} />
+          <NowPlayingToast nowPlaying={nowPlaying} quiet={phase === "title" || noticesOver === "results"} />
           {raceQueue.prompt}
         </>
       )}

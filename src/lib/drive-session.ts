@@ -11795,6 +11795,7 @@ export class DriveSession {
             carMirrorsCoverSides: wingMirrorsActive,
             racing: raceNow().kind !== "practice",
             peersOnTrack,
+            phoneHud: phoneHudDrawn(),
           });
         // The mirrors render every second drawn frame (30 times a second at 60 fps), and every drawn frame once the game
         // draws under about 45 fps (the 30 fps cap included), so they never drop below about 25 Hz. Low's every fourth

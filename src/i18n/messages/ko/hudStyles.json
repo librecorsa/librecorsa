@@ -1027,7 +1027,6 @@
     "positionOf": "{total}위 중 {position}위",
     "cols": {
       "driver": "드라이버",
-      "int": "간격",
       "gap": "격차",
       "last": "이전"
     },
