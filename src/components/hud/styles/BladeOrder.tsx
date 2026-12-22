@@ -301,7 +301,7 @@ const OrderRows: React.FC<{ t: CarTelemetry; w: Words; compound: TireCompound; g
           className="lc-mono text-right text-[10px] leading-none font-bold tracking-[0.16em] text-lc-slate uppercase"
           title={gaps === "you" ? w.gapToYou : w.gapToLeader}
         >
-          {gaps === "you" ? w.cols.int : w.cols.gap}
+          {w.cols.gap}
         </span>
         <span className="lc-mono pr-3 text-right text-[10px] leading-none font-bold tracking-[0.16em] text-lc-slate uppercase">{w.cols.last}</span>
       </div>

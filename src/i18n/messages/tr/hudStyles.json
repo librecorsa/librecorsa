@@ -1027,7 +1027,6 @@
     "positionOf": "{total} içinde {position}. sıra",
     "cols": {
       "driver": "Pilot",
-      "int": "Ara",
       "gap": "Fark",
       "last": "Son"
     },
