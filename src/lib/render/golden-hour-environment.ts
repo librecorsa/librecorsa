@@ -728,6 +728,8 @@ const SUN_INTENSITY_KEYS: readonly Key[] = [[-18, 0.72], [-6, 0.35], [-3, 0.18],
 const FILL_INTENSITY_KEYS: readonly Key[] = [[-18, 0.22], [-8, 0.20], [-3, 0.15], [4, 0.1], [14, FILL_INTENSITY], [40, 0.17], [70, 0.19]];
 const FOG_COLOR_KEYS: readonly Key[] = [[-18, 0x0b1224], [-8, 0x1a2138], [-3, 0x5e5468], [4, 0xd49c7c], [14, FOG_COLOR], [35, 0xd8dade], [70, 0xc8d4e2]];
 const ENV_INTENSITY_KEYS: readonly Key[] = [[-18, 0.36], [-8, 0.36], [-3, 0.42], [4, 0.7], [14, 1], [70, 1.1]];
+/** WebGL: rain by day opens the camera up by this much more. The road came out darker than the same road at night under its lamps */
+const RAIN_DAY_EXPOSURE = 0.3;
 const EXPOSURE_KEYS: readonly Key[] = [[-18, 1.85], [-8, 1.72], [-3, 1.55], [4, 1.32], [14, EXPOSURE], [35, 1.08], [70, 1.05]];
 /**
  * The light the ground, the stands and the air send back by day, on top of the sky's own (WebGL; Ultra has its own light
@@ -1339,6 +1341,7 @@ export function createGoldenHourEnvironment(
 
     scene.environmentIntensity = curve(ENV_INTENSITY_KEYS, e) * (1 - 0.25 * rain);
     baseExposure = curve(EXPOSURE_KEYS, e) * (1 + 0.3 * cloud);
+    if (webglLight) baseExposure *= 1 + RAIN_DAY_EXPOSURE * rain * (1 - nightShare);
     if (flood) {
       // Cloud does not dim a floodlight; rain and cloud keep their share of the haze
       sunLight.color.lerp(tint.setHex(flood.keyColor), nightShare);
