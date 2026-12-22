@@ -1575,6 +1575,7 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
       const frameAngle = currentSensorFrameAngle();
       const deg = screenTiltDeg(ev.beta, ev.gamma, frameAngle);
       if (deg === null) return;
+      touchInput.tiltSteers = true;
       // Portrait uses a different angle scale than landscape: re-zero cleanly on portrait<->landscape switch
       const isPortrait = ((Math.round(frameAngle / 90) % 2) + 2) % 2 === 0;
       if (lastPortrait !== null && lastPortrait !== isPortrait) {
@@ -1605,6 +1606,7 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
     return () => {
       window.clearTimeout(silent);
       window.removeEventListener("deviceorientation", onOrientation);
+      touchInput.tiltSteers = false;
       setSteer(0);
     };
   }, [tiltSteer, tiltStatus, suspended, setSteer, setTiltStatus]);

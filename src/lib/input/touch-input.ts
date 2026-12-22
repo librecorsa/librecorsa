@@ -16,6 +16,8 @@ export interface TouchInputState {
   steer: number;
   /** True while an analogue steering control (slider or ready device tilt) is driving `steer` */
   analogSteerActive: boolean;
+  /** True while the overlay's tilt is being read and steers: a tap then must not stop the sensor (tilt-touch.ts) */
+  tiltSteers: boolean;
   /** Digital touch buttons (Buttons layout; routed through the same smooth ramps / steering assist as keys) */
   steerLeft: boolean;
   steerRight: boolean;
@@ -48,6 +50,7 @@ export const touchInput: TouchInputState = {
   brake: 0,
   steer: 0,
   analogSteerActive: false,
+  tiltSteers: false,
   steerLeft: false,
   steerRight: false,
   throttleBtn: false,
@@ -98,6 +101,7 @@ export function clearTouchInputs(): void {
 export function resetTouchInput(): void {
   touchInput.active = false;
   touchInput.analogSteerActive = false;
+  touchInput.tiltSteers = false;
   clearTouchInputs();
 }
 
