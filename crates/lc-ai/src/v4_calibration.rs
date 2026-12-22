@@ -158,6 +158,19 @@
 //! Art. 12.7), lc-lmdh and vanwall-680 (LMDh and LMH Art. 10.1.7). The f1-2007's season ran them; no rule was found for
 //! the audi-r8-hit or the mtr-496r: these three keep theirs.
 //!
+//! **Dirty air** ([`dirty_air`], [`lc_sim::v4::wake_v4::DirtyAirV4`]): the share of its downforce a Formula 1 car loses
+//! behind another, front axle to front axle, from the FIA's simulations as reported by The Race
+//! (https://www.the-race.com/formula-1/exclusive-new-data-f1-aero-losses-ruining-close-racing). Every other class keeps
+//! V4's one wake: no source was found for GT, LMDh, prototype or road cars.
+//!
+//! | Leader | 10 m behind | 20 m behind | Decay length |
+//! |---|---|---|---|
+//! | lc26, f12026-car | 20 % | 10 % | 14.4 m, through both |
+//! | lc25 (the 2022 rules' cars as they had become) | 24 % | 20 % | V4's own 56 m; only the 20 m figure is published |
+//! | f1-2007 | 45 % | 35 % | 39.8 m, through both [analogue: the 2019 car, the nearest one given; not the same rules] |
+//!
+//! How the front and the rear share the loss isn't published: as in V4's one wake, 0.28 to 0.16.
+//!
 //! **Drag** ([`drag_scale`], applied by [`apply_grip_and_brakes`]) over the config's: the body's `drag` and every wing's
 //! `lutAOA_CD`, so every aero package and wing click carries the same share. The lift (but for [`lift_scale`]), the
 //! cooling openings' drag and the tow stay the config's:
@@ -418,6 +431,7 @@ use lc_sim::config::{BrakeDiscGeometry, BrakeDiscSize, CarPhysicsConfig, DiscMat
 use lc_sim::vehicle::FFB_REFERENCE_NM;
 use lc_sim::v4::mass_v4::{InertiaFigure, MassFigures};
 use lc_sim::v4::thermal_v4::CureParams;
+use lc_sim::v4::wake_v4::{DF_DECAY_M, DirtyAirV4};
 
 use lc_math::det64;
 
@@ -450,6 +464,8 @@ pub struct AppliedCalibration {
     pub whole_car_inertia_kg_m2: Option<[f64; 3]>,
     /// `chassis.fuelTank.z` (m; [`fuel_tank_ahead_m`]).
     pub fuel_tank_ahead_m: Option<f64>,
+    /// The class's own dirty air ([`dirty_air`]).
+    pub dirty_air: Option<DirtyAirV4>,
     /// The car's rules ban inerters: it has none ([`inerters_banned`]).
     pub inerters_banned: bool,
     /// The differential's ramps' and preload's share of the config's ([`diff_share`]).
@@ -514,6 +530,7 @@ impl AppliedCalibration {
                 body_box_m: body_box_m(id),
                 whole_car_inertia_kg_m2: whole_car_inertia_kg_m2(id),
                 fuel_tank_ahead_m: fuel_tank_ahead_m(id),
+                dirty_air: dirty_air(id),
                 inerters_banned: inerters_banned(id),
                 diff_share: diff_share(id),
                 mass_figures: Some(mass_figures(id)),
@@ -558,12 +575,13 @@ impl AppliedCalibration {
             || self.whole_car_inertia_kg_m2.is_some()
             || self.diff_share.is_some()
             || self.inerters_banned
+            || self.dirty_air.is_some()
             || self.fuel_tank_ahead_m.is_some()
             || self.upshift_rpm.is_some()
             || self.disc_geometry.is_some()
     }
 
-    /// As JSON: `{physicsModel, identified, calibrated, massKg, unsprungMassKg: [front, rear], bodyBoxM: [length, width, height], wholeCarInertiaKgM2: [pitch, yaw, roll], fuelTankAheadM, diffShare: [ramps, preload], inertersBanned, massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
+    /// As JSON: `{physicsModel, identified, calibrated, massKg, unsprungMassKg: [front, rear], bodyBoxM: [length, width, height], wholeCarInertiaKgM2: [pitch, yaw, roll], fuelTankAheadM, diffShare: [ramps, preload], inertersBanned, dirtyAir: {loss10m, decayM}, massFigures: {balance, inertia}, lateral, longitudinal, loadCurve: {kneeN, exponent},
     /// brakeTorqueNm, brakeDiscMaterial, brakeFrontShare, relaxationLengthY: [front, rear], tyreDxCurve, cureCompounds, fuelFlow, liftScale, dragScale, aeroKit: {clA, cdA, frontShare}, powerScale,
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
@@ -587,6 +605,7 @@ impl AppliedCalibration {
             "fuelTankAheadM": self.fuel_tank_ahead_m,
             "diffShare": self.diff_share,
             "inertersBanned": self.inerters_banned,
+            "dirtyAir": self.dirty_air.map(|d| lc_sim::serde_json::json!({"loss10m": d.loss_10m, "decayM": d.decay_m})),
             "massFigures": self.mass_figures.map(|m| lc_sim::serde_json::json!({
                 "balance": if m.whole_car_balance { "wholeCar" } else { "sprung" },
                 "inertia": match m.inertia { InertiaFigure::Body => "body", InertiaFigure::WholeCar => "wholeCar", InertiaFigure::BodyWithHubYaw => "bodyWithHubYaw" },
@@ -1022,6 +1041,19 @@ pub fn body_box_m(car_id: &str) -> Option<[f64; 3]> {
 pub fn whole_car_inertia_kg_m2(car_id: &str) -> Option<[f64; 3]> {
     match physics_model(car_id) {
         "vw-scirocco-gtx" => Some([1393.0, 1420.0, 293.0]),
+        _ => None,
+    }
+}
+
+/// The dirty air car `car_id`'s class leaves the car behind on V4 (see the module's table).
+#[must_use]
+pub fn dirty_air(car_id: &str) -> Option<DirtyAirV4> {
+    // Through the shares lost at 10 and 20 m
+    let through = |at_10: f64, at_20: f64| DirtyAirV4 { loss_10m: at_10, decay_m: 10.0 / det64::ln(at_10 / at_20) };
+    match physics_model(car_id) {
+        "lc26" | "f12026-car" => Some(through(0.20, 0.10)),
+        "lc25" => Some(DirtyAirV4 { loss_10m: 0.20 * det64::exp(10.0 / DF_DECAY_M), decay_m: DF_DECAY_M }),
+        "f1-2007" => Some(through(0.45, 0.35)),
         _ => None,
     }
 }

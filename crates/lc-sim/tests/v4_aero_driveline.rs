@@ -256,7 +256,7 @@ fn emitter_of(c: &VehiclePhysics) -> WakeEmitterV4 {
     let speed = c.speed_ms();
     let len = det64::sqrt(c.ez.x * c.ez.x + c.ez.z * c.ez.z).max(1e-9);
     let q = 0.5 * c.air_density * (speed * speed).max(1.0);
-    WakeEmitterV4 { x: c.position.x, z: c.position.z, fwd_x: c.ez.x / len, fwd_z: c.ez.z / len, speed_ms: speed, cd_a: c.aero_drag_n / q, cl_a: c.aero_down_n / q }
+    WakeEmitterV4 { x: c.position.x, z: c.position.z, fwd_x: c.ez.x / len, fwd_z: c.ez.z / len, speed_ms: speed, cd_a: c.aero_drag_n / q, cl_a: c.aero_down_n / q, dirty_air: None }
 }
 
 fn to_aero_wake(w: &WakeSampleV4) -> AeroWakeState {

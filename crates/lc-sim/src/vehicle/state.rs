@@ -707,6 +707,8 @@ pub struct VehiclePhysics {
     /// V4: how the tyres are built ([`Self::set_v4_tyre_construction`]), which sets a belt's mass where the tyre's own
     /// is not known.
     pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
+    /// V4: the dirty air a car of this class leaves the one behind ([`Self::set_v4_dirty_air`]).
+    pub v4_dirty_air: Option<crate::v4::wake_v4::DirtyAirV4>,
     /// V4: the car's rules ban inerters ([`Self::ban_v4_inerters`]).
     pub v4_inerters_banned: bool,
     /// V4: the differential's ramps' and preload's share of the config's ([`Self::set_v4_diff_share`]).
@@ -1342,6 +1344,7 @@ impl VehiclePhysics {
             v4_cure_by_compound: Vec::new(),
             v4_tyre_mass_kg: None,
             v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
+            v4_dirty_air: None,
             v4_inerters_banned: false,
             v4_diff_share: [1.0; 2],
             v4_mass_figures: MassFigures::default(),
@@ -1896,6 +1899,11 @@ impl VehiclePhysics {
         self.wheels[1].hardpoint.x = -tf * 0.5;
         self.wheels[2].hardpoint.x = tr * 0.5;
         self.wheels[3].hardpoint.x = -tr * 0.5;
+    }
+
+    /// V4: the car's class has its own dirty air (`None`: the default wake's). V3 ignores it.
+    pub fn set_v4_dirty_air(&mut self, dirty_air: Option<crate::v4::wake_v4::DirtyAirV4>) {
+        self.v4_dirty_air = dirty_air.filter(|d| d.loss_10m >= 0.0 && d.loss_10m <= 1.0 && d.decay_m > 0.0 && d.decay_m.is_finite());
     }
 
     /// V4: the car carries no heave inerter, whatever the setup asks: its rules ban them. V3 has none.

@@ -1477,6 +1477,7 @@ impl SimWorld {
                 speed_ms: speed,
                 cd_a: v.aero_drag_n / q,
                 cl_a: v.aero_down_n / q,
+                dirty_air: v.v4_dirty_air,
             };
             trail.step(&e, wind, FIXED_DT);
         };
@@ -2404,6 +2405,7 @@ impl SimWorld {
             v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
             v.set_v4_tyre_construction(crate::v4_calibration::tyre_construction(id));
             v.set_v4_mass_figures(crate::v4_calibration::mass_figures(id));
+            v.set_v4_dirty_air(crate::v4_calibration::dirty_air(id));
             if crate::v4_calibration::inerters_banned(id) {
                 v.ban_v4_inerters();
             }
