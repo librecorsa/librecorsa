@@ -221,6 +221,7 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "measure_lap",
   "ai_plan_limits",
   "tyre_radii_m",
+  "battery_shares",
 ]);
 
 function carIndex(v: unknown): number {

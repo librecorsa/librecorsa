@@ -553,6 +553,13 @@ impl WasmSimWorld {
         self.world.tyre_radii_m(car_idx as usize).map(Vec::from).unwrap_or_default()
     }
 
+    /// How full each grid place's battery is (`SimWorld::battery_shares`), a share of its store, by grid place; −1 with
+    /// no car or no battery there.
+    #[must_use]
+    pub fn battery_shares(&self) -> Vec<f32> {
+        self.world.battery_shares().to_vec()
+    }
+
     /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.
     ///
     /// # Errors
