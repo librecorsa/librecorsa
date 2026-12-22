@@ -44,14 +44,6 @@
     "assistedHint": "系統會在起跑格鎖定車輛，直到燈滅起跑",
     "manualHint": "踩住離合器並控制轉速，燈滅時放開（搶跑加罰 +5 s／+10 s）"
   },
-  "realism": {
-    "casual": "休閒",
-    "casualDetail": "無輪胎磨耗、寬鬆胎溫、較溫和雨勢",
-    "standard": "標準",
-    "standardDetail": "開啟輪胎磨耗、緩和胎溫、多數雨天效果",
-    "full": "完全",
-    "fullDetail": "完整輪胎與雨天模型，出車庫時為冷胎與冷煞車"
-  },
   "raceRules": {
     "auto": "自動",
     "openWheel": "方程式規則",

@@ -12,7 +12,6 @@ A complete overview of LibreCorsa: physics, cars, circuits, race modes, and hard
 - **Weather and time of day**: clear, overcast, light rain, heavy rain, drying, and dynamic weather. Water accumulates and drains in puddles and standing water, cars dry the racing line first, rain beads on closed-cockpit windscreens (with working wipers), and wet tyres throw lit spray. Seven times of day with time acceleration up to 60×. On Medium and High graphics, a physically based sky with volumetric clouds follows the weather and wet asphalt reflects trackside scenery and lights.
 - **Evolving track**: the racing line rubbers in as you drive.
 - **Assists**: friction-circle traction control, ABS, and a slip-angle-limited steering assist for keyboards and gamepads (S-curve key ramp, self-aligning, and slide catch) plus keyboard pedal modulation. Every assist is tunable, and all except keyboard steering assist can be disabled.
-- **Realism levels**: Casual (no tyre wear, forgiving tyre temperatures, milder rain), Standard, and Full.
 
 ## Cars
 | Car | Model | Notes |

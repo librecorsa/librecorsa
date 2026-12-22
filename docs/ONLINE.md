@@ -91,7 +91,7 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 
 - Thirty seconds before the start lights, the grid locks and places every driver on their slot, even from the pause or main menu. Drivers line up by their best lap-board time for that circuit and car, followed by drivers without a time in join order. If no other human joins, you race the AI field.
 - On the grid, a launch tip shows your start procedure: hold the clutch and revs and release at lights out for manual starts (jump starts cost `+5 s`, or `+10 s` for a large jump), or hold throttle for assisted starts.
-- Everyone spawns in the scheduled car on a dry track with the week's fixed assists and realism settings.
+- Everyone spawns in the scheduled car on a dry track with the week's fixed assists.
 - Start type follows the car class. GT3 and prototype races use rolling starts (the field holds in formation through the grid phase, then runs to green under the rolling-start pace limiter). All other classes use standing starts with five red lights illuminating one second apart and extinguishing after a random hold.
 - Open races enforce **Protected** collisions: all cars are ghosted on lap 1, and from lap 2 onward any car that is stopped, crawling, wrong-way, off-track, or attempting to ram passes harmlessly through others. Across all online modes, cars that have crossed the finish line also become ghosts.
 - If you disconnect mid-race, the client reconnects automatically; only drivers who started on the grid can rejoin an active race.

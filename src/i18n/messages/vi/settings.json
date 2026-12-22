@@ -218,9 +218,6 @@
       "label": "Hỗ trợ phanh",
       "hint": "Điều tiết phanh khi bó cứng bánh (bàn phím, tắt ABS)"
     },
-    "realism": {
-      "label": "Độ chân thực mô phỏng"
-    },
     "launch": {
       "label": "Đề-pa"
     },

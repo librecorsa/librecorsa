@@ -44,14 +44,6 @@
     "assistedHint": "Held on the grid until lights out",
     "manualHint": "Hold clutch and revs, release at lights out (+5 s / +10 s jump penalty)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "No tyre wear, forgiving tyre temperatures, milder rain",
-    "standard": "Standard",
-    "standardDetail": "Tyre wear on, gentler tyre temperatures, slightly reduced rain",
-    "full": "Full",
-    "fullDetail": "Complete tyre and wet-weather model, cold tyres and brakes out of the garage"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Open-wheel",
