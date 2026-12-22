@@ -98,7 +98,7 @@
     "supportModdersBody": "서킷과 차량은 모더들의 작품입니다. 크레딧에는 각 작품이 어떻게 포함되었는지 나와 있습니다: 제작자의 허가를 받아, 공개 당시의 라이선스에 따라, 또는 명시된 라이선스 없이. 마음에 드는 작품이 있다면 제작자에게 직접 감사를 전할 수 있습니다.",
     "moreWorks": "{works} 외 {count}건",
     "physicsTitle": "물리 및 역학",
-    "physicsBody": "500 Hz 6-DOF 강체 솔버, 9노드 열역학을 적용한 Pacejka Magic Formula 및 정규화 슬립 타이어 모델, 액티브 에어로, 하이브리드 ERS를 지원합니다.",
+    "physicsBody": "Rust로 작성한 500 Hz 6-DOF 강체 물리에 브러시 타이어 모델, 타이어 온도와 마모, 액티브 에어로, 하이브리드 ERS를 지원합니다.",
     "graphicsTitle": "그래픽 및 오디오",
     "graphicsBody": "GPU 타이어 변형을 지원하는 WebGL2 PBR 렌더링, 새벽부터 야간까지의 시간대, 비와 젖음·건조 노면, 야간 레이스용 헤드라이트와 서킷 조명, 다중 레이어 Web Audio 합성을 지원합니다.",
     "hudTitle": "HUD 레이아웃",
