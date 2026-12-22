@@ -96,7 +96,10 @@ def crash_box(p):
         q.U[i] = (a + q.V[i][:, 1:2]) / K.REPEAT[K.CARBON]
     for y, z in ((-0.085, 0.605), (-0.085, 0.365), (0.170, 0.612), (0.170, 0.360), (0.395, 0.365), (0.450, 0.605)):
         K.stud(q, np.array([y - mid[0], 0.0262, z - mid[1]]), np.eye(3), 0.0095, 0.0022, "quarter_turn", 12, turned=900 * y)
-    p.merge(q.moved(M, c))
+    q = q.moved(M, c)
+    for V in q.V:                                   # its flat back stays clear of the door's skin, which curves in at the front
+        V[:, 0] = np.minimum(V[:, 0], land(DOOR, SIDEV, V[:, 1:])[:, 0] - 0.006)
+    p.merge(q)
 
 
 def strap(p):
