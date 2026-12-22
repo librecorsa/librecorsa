@@ -250,8 +250,8 @@ const stops = (s: typeof FRONT_STOPS) => ({
 
 /**
  * Double wishbones in front, the solid axle behind (above). The front's hardpoints are the data's, [x inboard, y up,
- * z forward] from the wheel centre [spec]; its roll centre (32 mm) and camber gain (−7.5° per metre of bump) are what
- * the kinematic solver gives on them [derived]. The rear's virtual arms run to a far point on the line that puts the
+ * z forward] from the wheel centre [spec]; its roll centre (44 mm below the road) and camber gain (−5.1° per metre of
+ * bump) are what the kinematic solver gives on them [derived]. The rear's virtual arms run to a far point on the line that puts the
  * roll centre at the Panhard rod's 0.22 m, tipped in side view for the links' 29 % of anti-squat [spec J0–J3, derived]
  */
 const SUSPENSIONS: SuspensionsData = {
@@ -261,12 +261,12 @@ const SUSPENSIONS: SuspensionsData = {
     rockerProgressivityPerM: 0,
     // [spec STATIC_CAMBER]
     staticCamber: -2,
-    camberGainKinematic: -7.5,
+    camberGainKinematic: -5.1,
     springs: { wheel_rate: FRONT_SPRING_RATE, helper_rate: 0, helper_range: 0 },
     heave: NO_HEAVE,
     bumpStop: stops(FRONT_STOPS),
     droopTravel: mm(FRONT_STOPS.droopM),
-    rollCentreHeight: 0.0323,
+    rollCentreHeight: -0.044,
     // [spec ARB FRONT 0]
     arb: 0,
     allowNoArb: true,
@@ -287,9 +287,10 @@ const SUSPENSIONS: SuspensionsData = {
     type: 'SuspensionType_DoubleWishbone',
     actuation: 'push_rod',
     rockerProgressivityPerM: 0,
-    // A solid axle: no camber or toe of its own (the data's rear wishbone values don't apply to it)
+    // A solid axle: no camber or toe of its own (the data's rear wishbone values don't apply to it). The virtual arms'
+    // converging lines, 12 m long, lean the wheel 0.09° at 20 mm of travel [derived]
     staticCamber: 0,
-    camberGainKinematic: 0,
+    camberGainKinematic: -4.7,
     springs: { wheel_rate: REAR_SPRING_RATE, helper_rate: 0, helper_range: 0 },
     heave: NO_HEAVE,
     bumpStop: stops(REAR_STOPS),

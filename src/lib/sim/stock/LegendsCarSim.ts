@@ -32,7 +32,7 @@ export const LEGENDS_CAR_PROFILE_CAR: SpeedProfileCarModel = {
   rearDownforceShare: 0.5,
   rearWeightFraction: 1 - C.chassis.frontWeightFraction,
   muLat: 1.05,
-  muLong: 0.97,
+  muLong: 0.94,
   muLoadExp: 0.09,
   maxBrakeForceN:
     2 *
