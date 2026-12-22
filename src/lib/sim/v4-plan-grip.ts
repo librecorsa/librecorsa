@@ -15,11 +15,14 @@ const DEFAULT_PLAN_GRIP = 0.97;
 /** By car: on every circuit (`all`), or on the named one alone (its own figure before `all`) */
 export const V4_PLAN_GRIP_CAPS: Readonly<Partial<Record<VehicleModelId, Readonly<Record<string, number>>>>> = {
   // Off at Oschersleben and Road America at 0.97, clean at 0.95; off at Okayama on the 1.08 of its plan check. About 1 s
-  // a lap where 0.97 was clean. Riverside's fast kink before the esses: off at 0.92, clean at 0.9
-  "bmw-m1-procar": { all: 0.94, riverside: 0.9 },
+  // a lap where 0.97 was clean
+  "bmw-m1-procar": { all: 0.94 },
   // Clean at 0.95 on both, and quicker there than at 0.97
   "nissan-r33-jgtc": { oschersleben: 0.94, hokkaido: 0.94 },
   euronascar: { korea_national: 0.94 },
+  // Both slide off out of the chicane at Oschersleben at the default; clean at 0.95, and no slower than there
+  liana: { oschersleben: 0.94 },
+  "vw-scirocco-gtx": { oschersleben: 0.94 },
   // Its line runs a metre from the road's edge in the first bend: off at 0.94, clean at 0.92
   lc26: { grobnik: 0.9 },
 };
