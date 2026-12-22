@@ -314,10 +314,13 @@ for (const id of ["amg-gt3", "f12026-car", "lc-lmdh"] as const) {
 }
 
 console.log("\n== Differential dials");
+/** The cars with diff dials on their MFD. Being a single-seater doesn't give a car one: the MP4-13's and the Formula
+ * Renault 3.5's data have no dial, and they keep their own differential */
+const DIFF_DIALS: VehicleModelId[] = ["lc26", "lc25", "f12026-car", "f1-2007"];
 for (const id of MODELS) {
   const sim = MAKERS[id](flat);
   const tuner = sim.getLiveTunerState();
-  const f1 = VEHICLE_CLASS_OF[id] === "f1";
+  const dials = DIFF_DIALS.includes(id);
   const ids = carDials(tuner).map((d) => d.id);
   const shown = ids.includes("diffEntry") && ids.includes("diffMid") && ids.includes("diffExit");
   const any = ids.some((d) => d.startsWith("diff"));
@@ -326,8 +329,8 @@ for (const id of MODELS) {
   const after = sim.getLiveTunerState();
   const moved = after.diffEntry !== before[0] || after.diffMid !== before[1] || after.diffExit !== before[2];
   check(
-    `${id}: ${f1 ? "diff dials on the MFD and they turn" : "no diff dials, the car keeps its own"}`,
-    tuner.hasCockpitDiff === f1 && (f1 ? shown && moved : !any && !moved),
+    `${id}: ${dials ? "diff dials on the MFD and they turn" : "no diff dials, the car keeps its own"}`,
+    tuner.hasCockpitDiff === dials && (dials ? shown && moved : !any && !moved),
     `${ids.filter((d) => d.startsWith("diff")).join(", ") || "none"}; ${before.join("/")} → ${after.diffEntry}/${after.diffMid}/${after.diffExit}`
   );
 }
