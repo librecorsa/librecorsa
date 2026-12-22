@@ -37,6 +37,8 @@ const rows = files
   .filter((f) => existsSync(f))
   .flatMap((f) => readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Row));
 const by = new Map(rows.map((r) => [`${r.track} ${r.car}`, r]));
+// Hill climbs have no lap target that reads the table: their rows are for the limits only
+const HILLS = new Set((JSON.parse(readFileSync('public/tracks/index.json', 'utf8')) as { id: string; type?: string }[]).filter((t) => t.type === 'hillclimb').map((t) => t.id));
 // The figures being compared are the ones without the table
 for (const key of Object.keys(table)) delete (table as Record<string, unknown>)[key];
 
@@ -59,6 +61,7 @@ const unusable: string[] = [];
 const ratios = new Map<string, number[]>();
 for (const r of by.values()) {
   const pair = `${r.track} ${r.car}`;
+  if (HILLS.has(r.track)) continue;
   if (!r.lapMs || r.valid === false || r.error) {
     unusable.push(`${pair}: ${r.skipped ?? r.failed ?? r.error ?? (r.lapMs ? 'lap cut' : 'no lap')}`);
     continue;

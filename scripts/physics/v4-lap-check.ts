@@ -60,7 +60,8 @@ async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRec
   try {
     for (let t = 0; t < MAX_RUN_S; t += BATCH * STEP_S) {
       const p = car.step(BATCH);
-      clock.update(p.t, p.s);
+      // (with the speed: a hill climb's run counts only from a car at rest at its line)
+      clock.update(p.t, p.s, p.speedKmh / 3.6);
       topKmh = Math.max(topKmh, p.speedKmh);
       if (t < 5 && startOk) startOk = wheelsOffRoad(c, wheels, p).off < wheels.length && (p.flags & POSE_FLAG.WALL_CONTACT) === 0;
       Object.assign(tel, {
