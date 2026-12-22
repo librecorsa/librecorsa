@@ -130,12 +130,19 @@ import { filterChassisG } from '../chassis-g';
 import { beyondLayoutEdge, CourseCutWatch, inLapStretch, isCourseHop } from '../course-limits';
 import { coneLaneRangeAt } from '../cone-lanes';
 import { drawnRoadRangeAt } from '../drawn-road-edges';
+import v4StartSpeeds from '../v4-start-speeds.json';
 import { applySpeedLimiter, keptOnGrid, readyOnGrid } from '../race-start';
 import { heldGridGear, spawnsInNeutral } from '../neutral-spawn';
 import { Lut, type LutPoints } from '../lut';
 import { TC_LEVEL_PEAK_SHARE, TC_WET_RELEASE_SHARE, tcCombinedShare, tcLevelsForPeak } from '../tc-levels';
 import { ABS_LEVEL_PEAK_SHARE, NON_FACTORY_ABS_PEAK_SHARE } from '../abs-levels';
 import { isHardWallHit } from '../wall-hit';
+
+/**
+ * Hot-lap start speeds (m/s) by circuit and car, for cars whose drive plan is quicker than V4 itself is at the start's
+ * spot: V4's own pace there, written by scripts/physics/v4-held-starts.ts. No entry: the plan's speed
+ */
+const V4_START_SPEEDS: Partial<Record<string, Partial<Record<string, number>>>> = v4StartSpeeds;
 
 const G = 9.81;
 const DEG2RAD = Math.PI / 180;
@@ -3289,7 +3296,8 @@ export class F12026CarSim implements SimulatorCar {
         // last corner, where pointing a car at its line ahead turned one 19° across the road (Le Mans 1982's fourth slot)
         this.placeAt(s, lineAt(s), rollingStartSpeedMs(this.track, start, fieldSize, spotSpeed, cornerExit));
       } else {
-        const speed = hotLapStartSpeedMs(this.track, this.vehicleId, this.line, s, Math.min(spotSpeed(s), hot.maxSpeedMs ?? Infinity));
+        const capMs = Math.min(spotSpeed(s), hot.maxSpeedMs ?? Infinity, V4_START_SPEEDS[this.track.id ?? '']?.[this.vehicleId ?? ''] ?? Infinity);
+        const speed = hotLapStartSpeedMs(this.track, this.vehicleId, this.line, s, capMs);
         // Put down at speed with no yaw rate: pointed so that, hands-off, its tyres stay on the asphalt and clear of the
         // barriers for its first second at full throttle (`startPose`)
         const pose = startPose(

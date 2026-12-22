@@ -10,6 +10,7 @@
 import { text as t } from "@/lib/text";
 import type { AssistPreset, TireCompound, VehicleModelId } from "@/types/f1";
 import { lapPhysicsVersion, type LapConditions } from "@/lib/sim/lap-types";
+import { v4LapS } from "@/lib/sim/v4-lap-times";
 import type { SimRealism } from "@/lib/sim/sim-realism";
 import type { TimeOfDayId } from "@/lib/sim/weather";
 
@@ -189,15 +190,21 @@ type Car = keyof typeof PACE;
 const RACE_TARGET_S = 600;
 const DRIVER_PACE = 1.06;
 const raceLaps = (lapS: number, pace: number): number => Math.max(3, Math.round(RACE_TARGET_S / (lapS * pace * DRIVER_PACE)));
-/**
- * The ideal lap (s) of a week's race pair: the prototype's lap on the circuit times the car's pace. Null for a circuit or
- * car the weeks never race. The scheduled races (race-rotation.ts) set their own laps from it.
- */
-export function challengeRaceLapS(trackId: string, vehicle: VehicleModelId): number | null {
+/** The calendar's own estimate (s): the prototype's lap on the circuit times the car's pace */
+function calendarLapS(trackId: string, vehicle: VehicleModelId): number | null {
   const lap = (LAP_S as Record<string, number>)[trackId];
   const pace = (PACE as Partial<Record<VehicleModelId, number>>)[vehicle];
   return lap === undefined || pace === undefined ? null : lap * pace;
 }
+/**
+ * The ideal lap (s) of a week's race pair: V4's own where it was measured and differs, else the calendar's estimate. Null
+ * for a circuit or car the weeks never race. The scheduled races (race-rotation.ts) set their own laps from it.
+ */
+export function challengeRaceLapS(trackId: string, vehicle: VehicleModelId): number | null {
+  return v4LapS(trackId, vehicle) ?? calendarLapS(trackId, vehicle);
+}
+/** The list's entries to 2027-W03: their races stay as they were written (verify-weekly-challenge.ts's frozen copy) */
+const FROZEN_WEEKS = 11;
 
 /** Every fourth week is for no assists; the others have some assists so anyone can set a time (`realism`: see `challengeMiss`) */
 const weekRules = (week: number): Pick<ChallengeRules, "assists" | "realism"> =>
@@ -286,7 +293,7 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
 export const CHALLENGE_ROTATION: readonly ChallengeRules[] = WEEKS.map(([trackId, vehicle, car], week) => {
   const body = car === undefined ? {} : { car };
   const [raceTrack, raceCar, raceBody]: readonly [Circuit, Car, { car?: string }] = trackId === "dunsfold" ? [HOME, "lc26", {}] : [trackId, vehicle, body];
-  return { trackId, vehicle, ...body, ...weekRules(week), race: { trackId: raceTrack, vehicle: raceCar, ...raceBody, laps: raceLaps(LAP_S[raceTrack], PACE[raceCar]) } };
+  return { trackId, vehicle, ...body, ...weekRules(week), race: { trackId: raceTrack, vehicle: raceCar, ...raceBody, laps: raceLaps((week < FROZEN_WEEKS ? calendarLapS : challengeRaceLapS)(raceTrack, raceCar)!, 1) } };
 });
 
 const DAY_MS = 86_400_000;

@@ -9,8 +9,11 @@
  *     [--tracks okayama,watkins_glen_short] [--hill borgloh] [--hill-cars lc26,amg-gt3] [--json out]
  *
  * A lap's row also gives V4's time beside the circuit's plan lap (the physics before V4), where it has one.
+ *
+ * `--pairs file --out rows.jsonl [--shard 1/4]`: the laps of a list of "circuit car" strings instead (a JSON array), one
+ * row appended as each is driven; laps already in the file on this revision are not driven again.
  */
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { checkLap } from '../../cloudflare/api/lap-check';
 import { CARS } from '../../src/lib/cars/car-registry';
 import { MAX_SUSTAINED_ACCEL_G, sustainedAccelG } from '../../src/lib/sim/lap-plausibility';
@@ -42,7 +45,7 @@ const MAX_RUN_S = 600;
 let revision = 0;
 
 /** One timed lap (or hill-climb run) as the page records it, or null when it never finished */
-async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRecording; valid: boolean; startOk: boolean; topKmh: number } | null> {
+async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRecording; valid: boolean; startOk: boolean; topKmh: number; offS: number; wallS: number } | null> {
   const p2p = c.track.pointToPoint;
   const { car: ts, start } = startOf(c, vehicle, !p2p);
   const car = await V4Car.create(vehicle, c, start, { driver: { skill: 1, aggression: 0.5 }, line: ts.racingLineId ?? 'f1' });
@@ -54,12 +57,20 @@ async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRec
   // (the hand-over: never every wheel off the road and no barrier in the first 5 s)
   let startOk = true;
   let topKmh = 0;
+  // The driver's own mistakes: a lap with time all four wheels off or against a barrier is no lap target
+  let offS = 0;
+  let wallS = 0;
   try {
     for (let t = 0; t < MAX_RUN_S; t += BATCH * STEP_S) {
       const p = car.step(BATCH);
-      clock.update(p.t, p.s);
+      // (with the speed: a hill climb's run counts only from a car at rest at its line)
+      clock.update(p.t, p.s, p.speedKmh / 3.6);
       topKmh = Math.max(topKmh, p.speedKmh);
-      if (t < 5 && startOk) startOk = wheelsOffRoad(c, wheels, p).off < wheels.length && (p.flags & POSE_FLAG.WALL_CONTACT) === 0;
+      const allOff = wheelsOffRoad(c, wheels, p).off === wheels.length;
+      const onWall = (p.flags & POSE_FLAG.WALL_CONTACT) !== 0;
+      if (allOff) offS += BATCH * STEP_S;
+      if (onWall) wallS += BATCH * STEP_S;
+      if (t < 5 && startOk) startOk = !allOff && !onWall;
       Object.assign(tel, {
         speedKmh: p.speedKmh,
         throttle: p.throttle,
@@ -83,7 +94,7 @@ async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRec
           sim: 'v4', simRev: revision, autopilot: false,
         },
       });
-      if (done) return { rec: done.recording, valid: done.summary.valid, startOk, topKmh };
+      if (done) return { rec: done.recording, valid: done.summary.valid, startOk, topKmh, offS, wallS };
     }
     return null;
   } finally {
@@ -111,8 +122,54 @@ async function launch(vehicle: VehicleModelId): Promise<{ data: number[]; topKmh
   return { data, topKmh };
 }
 
+/** One pair's row for `--pairs` */
+async function lapRow(vehicle: VehicleModelId, c: Circuit): Promise<object> {
+  const run = await drive(vehicle, c);
+  c.activate();
+  const meta = getActiveTrackMetadata();
+  const planS = meta.aiPlans?.[vehicle]?.ok ? meta.aiPlans[vehicle]!.physicsLapS : null;
+  if (!run) return { revision, car: vehicle, track: c.id, lapMs: null, planS };
+  const checked = checkLap(JSON.parse(JSON.stringify(run.rec)));
+  const lengthM = c.track.pointToPoint?.finishS ?? c.track.totalLengthM;
+  return {
+    revision, car: vehicle, track: c.id, lapMs: run.rec.lapTimeMs, planS, valid: run.valid,
+    avgKmh: +((lengthM / run.rec.lapTimeMs) * 3600).toFixed(1), topKmh: +run.topKmh.toFixed(0),
+    g: +sustainedAccelG(run.rec.data).toFixed(3), samples: run.rec.data.length / LAP_SAMPLE_STRIDE,
+    offS: +run.offS.toFixed(2), wallS: +run.wallS.toFixed(2), error: checked.ok ? null : checked.error,
+  };
+}
+
+async function pairs(file: string, out: string): Promise<void> {
+  const [shard, shards] = (opt('shard') ?? '1/1').split('/').map(Number);
+  const done = new Set(
+    existsSync(out)
+      ? readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.revision === revision).map((r) => `${r.track} ${r.car}`)
+      : []
+  );
+  const all = (JSON.parse(readFileSync(file, 'utf8')) as string[]).filter((_, i) => i % shards === shard - 1).filter((p) => !done.has(p));
+  let circuit: Circuit | null = null;
+  let loaded = '';
+  for (const [i, pair] of all.entries()) {
+    const [track, vehicle] = pair.split(' ') as [string, VehicleModelId];
+    if (track !== loaded) {
+      circuit = loadCircuit(track);
+      loaded = track;
+    }
+    let row: object;
+    try {
+      row = circuit ? await lapRow(vehicle, circuit) : { revision, car: vehicle, track, skipped: 'files not here' };
+    } catch (err) {
+      row = { revision, car: vehicle, track, failed: err instanceof Error ? err.message : String(err) };
+    }
+    appendFileSync(out, `${JSON.stringify(row)}\n`);
+    console.log(`${i + 1}/${all.length} ${JSON.stringify(row)}`);
+  }
+}
+
 async function main(): Promise<void> {
   revision = await v4Revision();
+  const list = opt('pairs');
+  if (list) return pairs(list, opt('out')!);
   console.log(`V4 physics revision ${revision}; average-speed cap ${MAX_LAP_AVERAGE_KMH} km/h`);
   const circuits = [...TRACKS, HILL].map((id) => {
     const c = loadCircuit(id);
