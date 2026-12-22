@@ -220,6 +220,8 @@
       "setByQualifying": "Theo kết quả phân hạng",
       "aiDrivers": "Tay đua AI",
       "aiDriversNone": "Không có",
+      "aiDriversOff": "Tạm thời tắt",
+      "aiDriversOffHint": "Xe AI chưa chạy được với vật lý mới, nên hiện các phòng trực tuyến chưa có xe AI.",
       "aiDriversHintMax": "Chỉ tham gia đua chính, không tham gia luyện tập hay phân hạng. Chúng chạy trên thiết bị của bạn: tối đa {max} xe.",
       "aiDriversHintPhoneMax": "Chỉ tham gia đua chính, không tham gia luyện tập hay phân hạng. Chúng chạy trên thiết bị của bạn: tối đa {max} xe trên điện thoại hoặc máy tính bảng.",
       "start": "Kiểu xuất phát",

@@ -220,6 +220,8 @@
       "setByQualifying": "Sıralama turlarıyla belirlenir",
       "aiDrivers": "Yapay zeka pilotları",
       "aiDriversNone": "Yok",
+      "aiDriversOff": "Şimdilik kapalı",
+      "aiDriversOffHint": "Yapay zeka araçları henüz yeni fizikle süremiyor, bu yüzden çevrim içi odalarda şimdilik yoklar.",
       "aiDriversHintMax": "Yalnızca yarışta; antrenmanda veya sıralamada asla. Senin cihazında çalışırlar: en fazla {max}.",
       "aiDriversHintPhoneMax": "Yalnızca yarışta; antrenmanda veya sıralamada asla. Senin cihazında çalışırlar: telefon veya tablette en fazla {max}.",
       "start": "Kalkış",

@@ -406,8 +406,8 @@ function LobbySettingsCards({
   const aiDrivers = settings.aiDrivers ?? 0;
   const aiSkill = Math.round(roomAiSkillOf(settings));
   // This device's cap for the AI cars it would run as host (the same phone-class check the host's lobby holds to)
-  const [aiCap, setAiCap] = useState<number>(ROOM_AI_ENABLED ? MAX_ROOM_AI : 0);
-  useEffect(() => setAiCap(ROOM_AI_ENABLED ? roomAiCapFor(mobileClassGpu()) : 0), []);
+  const [aiCap, setAiCap] = useState<number>(MAX_ROOM_AI);
+  useEffect(() => setAiCap(roomAiCapFor(mobileClassGpu())), []);
 
   const cars = settings.vehicle ? (vehicleLabel?.(settings.vehicle) ?? settings.vehicle) : classRuleLabel(settings.carClass);
   const carsHint = settings.vehicle
@@ -552,7 +552,11 @@ function LobbySettingsCards({
           hint: gridOrderHint(settings.gridOrder),
         },
     // AI drivers: a private room's, run on the host's device (fewer on a phone or tablet)
-    isPrivate && aiCap > 0
+    // (a private room without them says why, to the host who had them and to the guests)
+    isPrivate && !ROOM_AI_ENABLED
+      ? { id: "aiDrivers", label: tx("aiDrivers"), read: tx("aiDriversOff"), hint: tx("aiDriversOffHint") }
+      : null,
+    isPrivate && ROOM_AI_ENABLED
       ? {
           id: "aiDrivers",
           label: tx("aiDrivers"),
@@ -571,7 +575,7 @@ function LobbySettingsCards({
           hint: aiCap < MAX_ROOM_AI ? tx("aiDriversHintPhoneMax", { max: aiCap }) : tx("aiDriversHintMax", { max: aiCap }),
         }
       : null,
-    isPrivate && aiCap > 0 && aiDrivers > 0
+    isPrivate && ROOM_AI_ENABLED && aiDrivers > 0
       ? {
           id: "aiSkill",
           label: tr("menu.raceRules.aiLevel"),

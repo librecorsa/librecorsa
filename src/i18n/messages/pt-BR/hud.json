@@ -220,6 +220,8 @@
       "setByQualifying": "Definida pela classificação",
       "aiDrivers": "Pilotos de IA",
       "aiDriversNone": "Nenhum",
+      "aiDriversOff": "Desativados por enquanto",
+      "aiDriversOffHint": "Os carros de IA ainda não andam com a nova física, então por enquanto as salas online não têm nenhum.",
       "aiDriversHintMax": "Só na corrida, nunca no treino livre ou na classificação. Eles rodam no seu dispositivo: {max} no máximo.",
       "aiDriversHintPhoneMax": "Só na corrida, nunca no treino livre ou na classificação. Eles rodam no seu dispositivo: no máximo {max} no celular ou tablet.",
       "start": "Largada",
