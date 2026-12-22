@@ -6,7 +6,7 @@ The LC-GT3's fixed cameras and the looks its shape is judged by: clay, zebra str
 
 Eight cameras never move, so two builds of the car can be laid side by side (`--glb` also takes an older model). Clay is
 one grey for the body and a darker one for trim; zebra paints the stripes of a light tunnel's reflection, so a break in
-the surface shows as a kink in a stripe. All in Eevee.
+the surface shows as a kink in a stripe; zebra2 has the tunnel's tubes run across the car, for its two ends. All in Eevee.
 """
 import argparse
 import math
@@ -48,6 +48,11 @@ EXTRA = {
     "apillar": ((1.9, -1.2, 1.35), (0.74, -0.35, 0.87), 160),
     "haunch": ((2.2, 0.9, 2.0), (0.86, 1.5, 0.88), 90),
     "corner": ((2.3, 4.2, 1.35), (0.72, 2.08, 0.78), 110),
+    "diffuser": ((0.50, 4.30, 0.24), (0.0, 1.95, 0.27), 50),
+    "flank": ((1.50, -1.42, 0.66), (0.93, 0.70, 0.46), 32),
+    "scoop": ((2.1, -0.55, 0.75), (0.93, 0.72, 0.46), 60),
+    "duct": ((1.9, -3.5, 0.55), (0.84, -1.95, 0.32), 85),
+    "neck": ((1.7, 0.75, 1.35), (0.40, 1.95, 1.05), 85),
     "driver": ((0.36, 0.42, 0.98), (0.36, -2.0, 0.80), 24),
 }
 
@@ -67,9 +72,11 @@ def camera(name):
     return cam
 
 
-def look_zebra(scene):
+def look_zebra(scene, across=False):
     """Stripes painted by what the surface reflects: a tunnel of light tubes running along the car, dark between them.
-    Where the surface runs on, so do the stripes; a crease breaks them, a flat spot swells them"""
+    Where the surface runs on, so do the stripes; a crease breaks them, a flat spot swells them. `across`: the
+    tubes run from side to side instead, which is the one to judge the nose and the tail by (seen end on, the first set's
+    stripes all meet where the reflection points along the car, on any shape)"""
     eevee(scene, 8)
     world(scene, 0.5, 0.0)
     m = bpy.data.materials.new("zebra")
@@ -98,7 +105,7 @@ def look_zebra(scene):
     L(geo.outputs["Normal"], refl.inputs[1])
     L(refl.outputs[0], sep.inputs[0])
     L(sep.outputs["Z"], ang.inputs[0])
-    L(sep.outputs["X"], ang.inputs[1])
+    L(sep.outputs["Y" if across else "X"], ang.inputs[1])
     L(ang.outputs[0], mul.inputs[0])
     L(mul.outputs[0], sin.inputs[0])
     L(sin.outputs[0], half.inputs[0])
@@ -187,9 +194,17 @@ def look_lit(scene, samples, clay):
             b.inputs["Roughness"].default_value = rough
             return m
         cm, glass, dark = flat("clay", (0.42, 0.41, 0.395), 0.38), flat("clay_glass", (0.05, 0.055, 0.062), 0.1), flat("clay_dark", (0.12, 0.12, 0.123), 0.5)
+        mesh = flat("clay_mesh", (0.12, 0.12, 0.123), 0.5)
+        honeycomb = bpy.data.images.get("honeycomb")
+        if honeycomb:
+            t, cut = mesh.node_tree.nodes.new("ShaderNodeTexImage"), mesh.node_tree.nodes.new("ShaderNodeMath")
+            t.image = honeycomb
+            cut.operation = "GREATER_THAN"
+            mesh.node_tree.links.new(t.outputs["Alpha"], cut.inputs[0])
+            mesh.node_tree.links.new(cut.outputs[0], mesh.node_tree.nodes["Principled BSDF"].inputs["Alpha"])
         # one grey for the body, a darker one for whatever is trim, tyre or mesh, so the shapes still read apart
-        swap_materials(lambda n: glass if ("glass" in n or "lens" in n) and "mirror" not in n
-                       else dark if any(k in n for k in ("tyre", "carbon", "trim", "grille", "interior", "rim_alloy", "seat", "belt", "grip", "liner")) else cm)
+        swap_materials(lambda n: mesh if "mesh_sheet" in n else glass if ("glass" in n or "lens" in n) and "mirror" not in n
+                       else dark if any(k in n for k in ("tyre", "carbon", "trim", "grille", "interior", "rim_alloy", "seat", "belt", "grip", "liner", "steel")) else cm)
         fl.material_slots[0].material = fm
     return fl
 
@@ -197,8 +212,8 @@ def look_lit(scene, samples, clay):
 def render(out, look, views, size, samples, tag=""):
     scene = bpy.context.scene
     before = set(bpy.data.objects)
-    if look == "zebra":
-        look_zebra(scene)
+    if look.startswith("zebra"):
+        look_zebra(scene, look == "zebra2")
     else:
         look_lit(scene, samples, look == "clay")
     r = scene.render
@@ -237,7 +252,7 @@ def main():
     for o in list(bpy.data.objects):
         if any(h and h in o.name for h in a.hide.split(",")):
             o.hide_render = True
-    for look in sorted(a.look.split(","), key=["material", "clay", "zebra"].index):   # material first: the others swap them
+    for look in sorted(a.look.split(","), key=["material", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
         render(a.out, look, a.views.split(","), a.size, a.samples, a.tag)
 
 

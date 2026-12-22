@@ -107,7 +107,7 @@ def lip(part, form, run, height, thick, material, lean=(0.0, 0.0, 0.0), root=0.0
     def embed(q):
         t = np.clip(q[:, 0], 0, s[-1])
         return cp(t) + unit(cn(t)) * (q[:, 1] * np.where(q[:, 1] > 0, share(t), 1.0))[:, None]
-    plate(part, [(0, -root), (s[-1], -root), (s[-1], top), (0, top)], embed, thick, material, h=h, corner=min(0.004, top * 0.4), edge_h=0.03, angle=9)
+    plate(part, [(0, -root), (s[-1], -root), (s[-1], top), (0, top)], embed, thick, material, h=h, corner=min(0.004, top * 0.4), edge_h=0.05, angle=9, round_n=1)
 
 
 def across(q, axis, t):
@@ -145,11 +145,11 @@ def louvres(part, fam, L, axis, n, overlap, rise, material, clear=0.0035, thick=
             return P - N * (drop + rise * (1 - v) ** 1.35)[:, None]
 
         w = float((b - a).mean())
-        plate(part, [(0, 0), (w, 0), (w, chord), (0, chord)], lambda p, e=embed, w=w: e(p / [w, 1.0]), thick, material, h=0.06, edge_h=0.04, corner=0.003, round_n=2, angle=9)
+        plate(part, [(0, 0), (w, 0), (w, chord), (0, chord)], lambda p, e=embed, w=w: e(p / [w, 1.0]), thick, material, h=0.08, edge_h=0.06, corner=0.002, round_n=1, angle=9)
     return part
 
 
-def shelves(part, fam, L, axis, n, depth, material, clear=0.0, thick=0.0042, form=BASE, proud=-0.0025, corner=0.02, tilt=0.0):
+def shelves(part, fam, L, axis, n, depth, material, clear=0.0, thick=0.0042, form=BASE, proud=-0.0025, corner=0.02, tilt=0.0, h=0.06):
     """n thin fins across an opening at even steps of coordinate `axis`, standing square to the skin from `proud` over it
     (negative: under it) to `depth` below; `tilt` moves their inner edge along `axis`"""
     q = flat_loop(fam, L, corner)
@@ -169,7 +169,7 @@ def shelves(part, fam, L, axis, n, depth, material, clear=0.0, thick=0.0042, for
             Q = land(form, fam, g)
             return Q + form.normal(P) * (proud - p[:, 1])[:, None]
         w = b - a
-        plate(part, [(0, 0), (w, 0), (w, depth + proud), (0, depth + proud)], embed, thick, material, h=0.06, edge_h=0.03, corner=0.002, round_n=2, angle=8)
+        plate(part, [(0, 0), (w, 0), (w, depth + proud), (0, depth + proud)], embed, thick, material, h=h, edge_h=h, corner=0.002, round_n=1, angle=8)
     return part
 
 
@@ -227,14 +227,31 @@ def hexmesh(part, q, embed, cell, wire, material, depth=0.004):
     return part
 
 
-def fin(part, outline, x, thick, material, lean=0.0, z0=0.0, bend=None, h=0.08, corner=0.01, holes=()):
+def mesh_sheet(part, q, embed, h=0.08):
+    """The honeycomb where nobody gets close: one sheet that carries it as a cut-out texture (palette.py), in a real rim"""
+    lo, hi = q.min(0), q.max(0)
+    g = np.stack(np.meshgrid(np.arange(lo[0] + h / 2, hi[0], h), np.arange(lo[1] + h / 2, hi[1], h), indexing="ij"), -1).reshape(-1, 2)
+    g = g[inside(g, [q])]
+    g = g[loop_distance(g, [q]) > 0.3 * h]
+    Q, T, _back = fill([q], g)
+    V, e = embed(Q), 1e-4
+    N = unit(np.cross(embed(Q + [e, 0]) - V, embed(Q + [0, e]) - V))
+    out = unit(BASE.normal(V).mean(0))
+    N = N * np.sign(N @ out)[:, None]
+    fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    T = np.where(((fn * N[T].mean(1)).sum(1) < 0)[:, None], T[:, ::-1], T)
+    part.add(V, N, T, "grille_mesh_sheet")
+    return part
+
+
+def fin(part, outline, x, thick, material, lean=0.0, z0=0.0, bend=None, h=0.08, corner=0.01, holes=(), edge_h=0.05):
     """An upright plate seen from the side: `outline` in (y, z) at sideways position x; `lean` tips its top outwards,
     `bend(y, z)` moves it sideways"""
     def embed(q):
         y, z = q[:, 0], q[:, 1]
         dx = (z - z0) * lean + (bend(y, z) if bend else 0.0)
         return np.stack([x + dx, y, z], 1)
-    plate(part, outline, embed, thick, material, h=h, corner=corner, round_n=2, holes=holes, angle=8)
+    plate(part, outline, embed, thick, material, h=h, corner=corner, round_n=1, holes=holes, angle=8, edge_h=edge_h)
     return part
 
 

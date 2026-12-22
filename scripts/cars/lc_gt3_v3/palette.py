@@ -1,5 +1,8 @@
 """The LC-GT3 v3's materials, by the names the game's shaders look for (src/lib/render/ported-car-materials.ts)."""
+import math
+
 import bpy
+import numpy as np
 
 # name: colour (linear), metallic, roughness, and what else
 TABLE = {
@@ -9,6 +12,7 @@ TABLE = {
     "trim_black_satin": dict(rgb=(0.016, 0.016, 0.018), rough=0.55),
     "liner_black": dict(rgb=(0.008, 0.008, 0.009), rough=0.9),
     "grille_mesh_black": dict(rgb=(0.02, 0.02, 0.022), rough=0.6),
+    "grille_mesh_sheet": dict(rgb=(0.02, 0.02, 0.022), rough=0.6, honeycomb=True),
     "glass_window_tint": dict(rgb=(0.03, 0.035, 0.04), rough=0.03, alpha=0.45),
     "lc_headlight_lens": dict(rgb=(0.02, 0.022, 0.025), rough=0.08, alpha=0.45),
     "lc_headlight_housing": dict(rgb=(0.01, 0.01, 0.011), rough=0.4),
@@ -21,6 +25,29 @@ TABLE = {
     "mirror_glass": dict(rgb=(0.8, 0.8, 0.8), metallic=1.0, rough=0.02),
     "tow_red": dict(rgb=(0.55, 0.01, 0.008), rough=0.5),
 }
+
+
+CELL = 0.024           # the honeycomb's cell, metres; skin.py lays the texture's coordinates out in these
+
+
+def honeycomb(wire=0.17, n=128):
+    """One repeat of a honeycomb (a cell wide, root three cells high) as a picture: wires solid, the rest cut out"""
+    h = int(round(n * math.sqrt(3)))
+    x, y = np.meshgrid((np.arange(n) + 0.5) / n, (np.arange(h) + 0.5) / n)
+    far = np.full(x.shape, -1.0)              # the distance from the nearest cell's edge, negative inside the cell
+    r3 = math.sqrt(3)
+    best = np.full(x.shape, 9.0)
+    for cx, cy in ((0, 0), (1, 0), (0.5, r3 / 2), (0, r3), (1, r3)):
+        dx, dy = np.abs(x - cx), np.abs(y - cy)
+        best = np.minimum(best, np.maximum(dx, 0.5 * dx + r3 / 2 * dy))        # a cell with upright sides, half a unit to each
+    far = 0.5 - best
+    a = np.clip((wire / 2 - far) * n / 1.5 + 0.5, 0, 1)
+    img = bpy.data.images.new("honeycomb", n, h, alpha=True)
+    px = np.empty((h, n, 4), np.float32)
+    px[..., :3], px[..., 3] = 0.16, a
+    img.pixels.foreach_set(px.ravel())
+    img.pack()
+    return img
 
 
 def materials():
@@ -39,6 +66,14 @@ def materials():
         if "alpha" in d:
             b.inputs["Alpha"].default_value = d["alpha"]
             m.surface_render_method = "BLENDED"
+        if d.get("honeycomb"):
+            t, cut = m.node_tree.nodes.new("ShaderNodeTexImage"), m.node_tree.nodes.new("ShaderNodeMath")
+            t.image = honeycomb()
+            cut.operation = "GREATER_THAN"
+            cut.inputs[1].default_value = 0.5
+            m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
+            m.node_tree.links.new(t.outputs["Alpha"], cut.inputs[0])
+            m.node_tree.links.new(cut.outputs[0], b.inputs["Alpha"])
         m.use_backface_culling = True
         out[name] = m
     return out

@@ -9,18 +9,21 @@ import math
 import numpy as np
 
 import form as F
-from form import RIM, RIMT, ARC, TOPV, SIDEV, line, land
+from form import RIM, RIMT, ARC, REARV, TOPV, SIDEV, line, land
 from skin import Part, densify, panel, thin
-from smooth import area2, inside, loop_distance, unit
+from smooth import Spline, area2, inside, loop_distance, unit
 
 BASE, DOOR = F.Form(), F.Form(door=True)
 GAP = 0.0040           # between two panels
 
 
-def sill_z(y):
-    """The top of the sill, and the foot of the doors: it climbs a little towards the rear wheel"""
-    return 0.205 + 0.045 * min(max((y + 0.5) / 1.5, 0.0), 1.0)
+_SILL = Spline([-0.96, -0.80, -0.62, -0.45, -0.25, 0.0, 0.50, 1.0], [0.306, 0.284, 0.238, 0.206, 0.198, 0.201, 0.224, 0.250])
 
+
+def sill_z(y):
+    """The top of the sill, which is the foot of the doors: it climbs a little towards the rear wheel, and more towards
+    the front one, where it becomes the board behind it"""
+    return _SILL(y)
 
 
 def mirror_run(P):
@@ -76,21 +79,37 @@ def chain(*runs):
 # ---------------------------------------------------------------------------------------------------------------------
 # The shut lines
 # ---------------------------------------------------------------------------------------------------------------------
+LEAVE = 38             # the angle at which both openings' edges leave the circle behind their wheel (0 straight behind, 90 above)
+
+
+def leave_arch(end, keys, fam):
+    """The edge that carries on from a wheel opening and runs out along the flank: it leaves the circle along its own line"""
+    c = F.ARCH[end]
+    yc = (-F.WHEEL_Y if end == "F" else F.WHEEL_Y) + c["dy"]
+    on = [("side", yc + c["r"] * math.cos(a), F.HUB_Z[end] + c["dz"] + c["r"] * math.sin(a)) for a in np.radians((LEAVE + 16, LEAVE + 8, LEAVE))]
+    return line(BASE, fam, on + keys, per=10)[20:]
+
+
 def shut_lines():
-    B = BASE
+    B, D = BASE, DOOR
     L = {}
-    # bonnet: its front edge over the nose, its sides in the valley beside the wings' crowns, its rear edge at the cowl
-    L["bonnet_front"] = line(B, TOPV, [("top", 0, -2.060), ("top", 0.25, -2.054), ("top", 0.44, -2.026), ("top", 0.585, -1.962)])
-    L["bonnet_side"] = line(B, TOPV, [("top", 0.585, -1.962), ("top", 0.601, -1.80), ("top", 0.622, -1.60), ("top", 0.643, -1.30),
+    # the nose clip: over the bonnet's front edge just behind the crease, on over the lamp and down to the wheel, all one line
+    keys = [("top", 0, -2.036), ("top", 0.25, -2.027), ("top", 0.44, -1.998), ("top", 0.585, -1.948), ("top", 0.70, -1.892), ("top", 0.80, -1.828), ("top", 0.885, -1.755)]
+    over = line(B, TOPV, keys[:-1])
+    round_ = line(B, RIM, keys[3:] + [("side", -1.702, 0.640), ("side", -1.688, 0.572), ("side", *arch_point("F", 0.50, True))])
+    L["bonnet_front"], rest = split_at(over, 0.585, 0)
+    L["clip"] = chain_open(split_at(rest, 0.70, 0)[0], split_at(round_, 0.70, 0)[1])
+    # bonnet: its sides in the valley beside the wings' crowns, its rear edge at the cowl
+    L["bonnet_side"] = line(B, TOPV, [("top", 0.585, -1.948), ("top", 0.601, -1.80), ("top", 0.622, -1.60), ("top", 0.643, -1.30),
                                       ("top", 0.658, -1.0), ("top", 0.667, -0.75), ("top", 0.672, -0.515)])
     L["bonnet_rear"] = line(B, TOPV, [("top", 0, -0.715), ("top", 0.30, -0.690), ("top", 0.52, -0.615), ("top", 0.672, -0.515)])
     # windscreen and rear screen
     L["screen_foot"] = line(B, TOPV, [("top", 0, -0.622), ("top", 0.30, -0.597), ("top", 0.52, -0.510), ("top", 0.705, -0.362)])
     L["screen_side"] = line(B, ARC, [("top", 0.705, -0.362), ("top", 0.680, -0.25), ("top", 0.640, -0.10), ("top", 0.585, 0.082)])
     L["screen_top"] = line(B, TOPV, [("top", 0, 0.050), ("top", 0.30, 0.056), ("top", 0.585, 0.082)])
-    L["rear_top"] = line(B, TOPV, [("top", 0, 0.985), ("top", 0.28, 0.990), ("top", 0.475, 1.010)])
-    L["rear_side"] = line(B, TOPV, [("top", 0.475, 1.010), ("top", 0.512, 1.20), ("top", 0.522, 1.42), ("top", 0.505, 1.60)])
-    L["rear_foot"] = line(B, TOPV, [("top", 0, 1.640), ("top", 0.28, 1.632), ("top", 0.505, 1.60)])
+    L["rear_top"] = line(B, TOPV, [("top", 0, 0.985), ("top", 0.30, 0.991), ("top", 0.535, 1.014)])
+    L["rear_side"] = line(B, TOPV, [("top", 0.535, 1.014), ("top", 0.556, 1.18), ("top", 0.553, 1.40), ("top", 0.525, 1.60)])
+    L["rear_foot"] = line(B, TOPV, [("top", 0, 1.640), ("top", 0.30, 1.631), ("top", 0.525, 1.60)])
     # the side glass's opening: its top edge from the front tip to the rear one, its bottom edge
     L["dlo_top"] = line(B, ARC, [("side", -0.318, 0.868), ("side", -0.302, 0.887), ("side", -0.262, 0.914), ("side", -0.20, 0.947), ("side", -0.05, 1.024), ("side", 0.10, 1.080), ("side", 0.30, 1.113),
                                  ("side", 0.50, 1.117), ("side", 0.70, 1.094), ("side", 0.90, 1.036), ("side", 1.09, 0.945)])
@@ -99,41 +118,34 @@ def shut_lines():
     # from the cowl to the screen's lower corner, and over the A-pillar's foot to the side glass's tip
     L["cowl_corner"] = line(B, RIM, [("top", 0.672, -0.515), ("top", 0.695, -0.44), ("top", 0.705, -0.362)])
     L["pillar_foot"] = line(B, ARC, [("top", 0.705, -0.362), ("top", 0.750, -0.350), ("side", -0.318, 0.868)])
-    # nose clip to front wing: from the bonnet's corner over the lamp to the wheel arch
-    L["clip"] = line(B, RIM, [("top", 0.585, -1.962), ("top", 0.70, -1.915), ("top", 0.80, -1.862), ("top", 0.885, -1.805),
-                              ("side", -1.742, 0.632), ("side", -1.708, 0.568), ("side", *arch_point("F", 0.50, True))])
-    # doors
-    L["door_front"] = line(B, RIM, [("side", -0.318, 0.868), ("side", -0.362, 0.812), ("side", -0.425, 0.74), ("side", -0.462, 0.655)])
-    L["door_front_low"] = line(DOOR, RIM, [("side", -0.462, 0.655), ("side", -0.478, 0.52), ("side", -0.468, 0.34), ("side", -0.440, sill_z(-0.44))])
+    # the front wing's lower edge: out of the wheel opening and into the crease along the door
+    zc = float(F.CREASE(DOOR_Y))
+    L["wing_trail"] = leave_arch("F", [("side", y, float(F.CREASE(y))) for y in (-1.005, -0.955, -0.90, -0.80, -0.65, DOOR_Y)], SIDEV)
+    # doors: down the outer skin to the crease, then on down the undercut
+    L["door_front"] = line(B, RIM, [("side", -0.318, 0.868), ("side", -0.362, 0.812), ("side", -0.420, 0.735), ("side", -0.452, 0.640), ("side", DOOR_Y, zc)])
+    L["door_front_low"] = line(D, SIDEV, [("side", DOOR_Y, zc), ("side", -0.460, 0.38), ("side", -0.450, 0.28), ("side", -0.436, float(sill_z(-0.436)))])
     rear_top = split_at(L["dlo_foot"], 0.585)[0][-1]
-    L["door_rear"] = line(B, RIM, [("side", rear_top[1], rear_top[2]), ("side", 0.618, 0.80), ("side", 0.642, 0.64), ("side", 0.625, 0.45),
-                                   ("side", 0.570, 0.28), ("side", 0.505, sill_z(0.505))])
-    # the front wing's trailing edge, over the open exit behind the wheel
-    L["wing_trail"] = line(B, RIM, [("side", -0.462, 0.655), ("side", -0.60, 0.618), ("side", -0.78, 0.555), ("side", -0.90, 0.508),
-                                    ("side", *arch_point("F", 0.468, False))])
-    # roof to rear quarter, over the C-pillar
-    L["pillar_rear"] = line(B, ARC, [("side", 1.09, 0.945), ("top", 0.625, 1.21), ("top", 0.568, 1.33), ("top", *rear_side_x(L, 1.44))])
-    # the tail: the light's bezel, deck, quarter and lower tail
-    L["bezel"] = bezel_loop(0.868, 0.150)
-    k = np.argmin(np.abs(L["bezel"][:, 0] - 0.62) + (L["bezel"][:, 2] < TAIL_C) * 9)
-    top_pt = L["bezel"][k]
-    L["deck_side"] = line(B, RIMT, [("top", 0.505, 1.60), ("top", 0.560, 1.72), ("top", 0.610, 1.87), ("top", 0.632, 2.03), ("rear", 0.628, 0.862),
-                                    ("rear", top_pt[0], top_pt[2])])
-    j = np.argmin(np.abs(L["bezel"][:, 0] - 0.800) + (L["bezel"][:, 2] > TAIL_C) * 9)
-    low_pt = L["bezel"][j]
-    L["tail_low"] = line(B, RIMT, [("side", *arch_point("R", 0.455, False)), ("side", 1.80, 0.474), ("side", 1.92, 0.508),
-                                   ("side", 2.02, 0.532), ("rear", low_pt[0], low_pt[2])])
-    L["bezel_keys"] = (k, j)
-    L["sill_top"] = line(B, RIM, [("side", y, sill_z(y)) for y in (-0.25, 0.2, 0.5, 0.75, 0.95)])
+    ys, zs = SCOOP_TOP, float(F.CREASE(SCOOP_TOP))
+    L["door_rear"] = line(B, RIM, [("side", rear_top[1], rear_top[2]), ("side", 0.622, 0.80), ("side", 0.648, 0.70), ("side", ys, zs)])
+    L["door_rear_low"] = line(D, SIDEV, [("side", ys, zs), ("side", 0.650, 0.45), ("side", 0.618, 0.30), ("side", 0.590, float(sill_z(0.590)))])
+    # the rear intake's lip: the haunch's leading edge, from the end of the crease down to the sill
+    L["scoop_lip"] = line(B, RIM, [("side", ys, zs), ("side", 0.714, 0.582), ("side", 0.764, 0.500), ("side", 0.792, 0.390), ("side", 0.803, 0.300), ("side", 0.806, float(sill_z(0.806)))])
+    # roof to rear quarter: from the side window's rear tip along the C-pillar's foot to the rear screen's lower corner
+    L["pillar_rear"] = line(B, ARC, [("side", 1.09, 0.945), ("top", 0.676, 1.22), ("top", 0.640, 1.36), ("top", 0.592, 1.50), ("top", 0.525, 1.60)])
+    # the tail: deck to quarter, the edge of the paint under the deck's lip, the quarter's rear edge, and its lower edge out of
+    # the wheel opening
+    L["deck_side"] = line(B, RIMT, [("top", 0.525, 1.60), ("top", 0.560, 1.72), ("top", 0.606, 1.88), ("top", 0.634, 2.05), ("rear", 0.645, LIP_Z)])
+    L["lip_in"], L["lip_out"] = split_at(line(B, REARV, [("rear", 0, LIP_Z), ("rear", 0.30, LIP_Z), ("rear", 0.645, LIP_Z), ("rear", 0.80, LIP_Z - 0.002), ("rear", 0.892, LIP_Z - 0.007)]), 0.645, 0)
+    L["quarter_rear"] = line(B, REARV, [("rear", 0.892, LIP_Z - 0.007), ("rear", 0.902, 0.70), ("rear", 0.902, 0.58), ("rear", 0.894, QUARTER_Z)])
+    L["quarter_low"] = leave_arch("R", [("side", 1.705, 0.542), ("side", 1.760, 0.516), ("side", 1.827, 0.506), ("side", 1.93, 0.504), ("side", 2.02, 0.5035), ("rear", 0.894, QUARTER_Z)], RIMT)
+    L["sill_top"] = line(B, RIM, [("side", y, float(sill_z(y))) for y in (-0.42, 0.0, 0.4, 0.75, 0.95)])
     return L
 
 
+DOOR_Y = -0.462                       # the door's front edge where it crosses the crease
+SCOOP_TOP = 0.655                     # where the crease ends in the rear intake's lip
+LIP_Z, QUARTER_Z = 0.846, 0.503       # the paint's edges at the back: under the deck's lip, and at the quarter's foot
 TAIL_C = 0.672
-
-
-def rear_side_x(L, y):
-    P = L["rear_side"]
-    return float(np.interp(y, P[:, 1], P[:, 0])), y
 
 
 def arch_point(end, z, front):
@@ -153,21 +165,17 @@ def oval(a, b, n=160, p=2.6, q=None, top=1.0):
 
 
 def bezel_flat(a, b):
-    """The tail light's outline in the rear view: a wide oval, a little flatter along the top, its ends drawn up"""
-    o = oval(a, b, n=220, p=3.4, q=2.5)
-    o[:, 1] += TAIL_C + 0.020 * (o[:, 0] / a) ** 2
+    """The tail light's outline in the rear view: a wide oval, a little flatter along the top"""
+    o = oval(a, b, n=120, p=3.6, q=2.6)
+    o[:, 1] += TAIL_C + 0.006 * (o[:, 0] / a) ** 2
     return o
 
 
-def bezel_loop(a, b):
-    return land(BASE, F.REARV, bezel_flat(a, b))
-
-
-def lamp_loop(grow=0.0):
+def lamp_loop():
     """The headlight's opening: a slim blade that starts at a point beside the grille and widens to the corner"""
-    keys = [("front", 0.455, 0.541, "c"), ("front", 0.58, 0.560), ("front", 0.72, 0.583), ("front", 0.84, 0.601), ("side", -1.812, 0.622, "c"),
-            ("side", -1.856, 0.583), ("front", 0.86, 0.556), ("front", 0.74, 0.536), ("front", 0.60, 0.524), ("front", 0.455, 0.541, "c")]
-    return line(BASE, RIM, keys)[:-1]
+    keys = [("front", 0.452, 0.513, "c"), ("front", 0.58, 0.535), ("front", 0.72, 0.562), ("front", 0.882, 0.595, "c"), ("front", 0.896, 0.568),
+            ("front", 0.890, 0.543, "c"), ("front", 0.74, 0.520), ("front", 0.60, 0.509), ("front", 0.452, 0.513, "c")]
+    return line(BASE, F.FRONTV, keys)[:-1]
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -182,32 +190,36 @@ def whole(half):
 
 
 def guides(L, only=None):
-    """The rows of points each panel follows over the shoulders and round the wheel openings"""
+    """The rows of points each panel follows over the shoulders, along the flank's crease and round the wheel openings"""
     G = {}
-    fl = np.array([-1, 1, 1])
-    B = BASE
+    both = lambda rows: rows + [r * [-1, 1, 1] for r in rows]
+    B, D = BASE, DOOR
     want = lambda *names: only is None or any(n in only for n in names)
-    front_r, rear_r = (0.3800, 0.3930, 0.4055, 0.4095, 0.4140, 0.4185, 0.4230, 0.4275, 0.4320, 0.4365), (0.3920, 0.4045, 0.4170, 0.4215, 0.4260, 0.4310, 0.4360, 0.4410, 0.4460, 0.4510)
+    at = lambda x, y, z: float(RIM.flat(np.array([[x, y, z]]))[0, 0])
+
+    def arch(end):
+        r = [F.ARCH[end]["r"] + F.LIP + d for d in (-0.018, -0.009, -0.0035, 0.0, 0.0035, 0.009, 0.020)]
+        return F.arch_guide(B, end, r), F.arch_mask(end, r[0] - 0.006, r[-1] + 0.006)
     if want("wing", "nose"):
-        r = F.arch_guide(B, "F", front_r)
-        m = F.arch_mask("F", front_r[0] - 0.006, front_r[-1] + 0.006)
-        G["nose"] = [(np.concatenate([r, r * fl]), m)]
-        sh = F.shoulder_guide(B, RIM, float(RIM.flat(np.array([[0.9, -1.88, 0.62]]))[0, 0]), float(RIM.flat(np.array([[0.9, -0.30, 0.8]]))[0, 0]))
-        sm = F.shoulder_mask(B, -1.90, -0.29)
-        G["wing"] = [(r, m), (sh, sm)]
-    if want("quarter", "tail"):
-        r = F.arch_guide(B, "R", rear_r)
-        m = F.arch_mask("R", rear_r[0] - 0.006, rear_r[-1] + 0.006)
-        G["tail"] = [(np.concatenate([r, r * fl]), m)]
-        a = float(RIM.flat(np.array([[0.9, 0.62, 0.8]]))[0, 0])
-        sh = F.shoulder_guide(B, RIM, a, RIM.TOTAL - 0.05)
-        sm = F.shoulder_mask(B, 0.61, 2.5)
-        G["quarter"] = [(r, m), (sh, sm)]
+        r, m = arch("F")
+        sh = F.shoulder_guide(B, RIM, 0.0, at(0.9, -1.72, 0.65))
+        G["nose"] = [(both(r), m), (both(sh), F.shoulder_mask(B, -2.4, -1.66))]
+        sh = F.shoulder_guide(B, RIM, at(0.9, -1.90, 0.62), at(0.9, -0.30, 0.8))
+        G["wing"] = [(r, m), (sh, F.shoulder_mask(B, -1.95, -0.29))]
+    if want("quarter"):
+        sh = F.shoulder_guide(B, RIM, at(0.9, 0.62, 0.8), RIM.TOTAL - 0.45)
+        G["quarter"] = [arch("R"), (sh, F.shoulder_mask(B, 0.61, 2.5)), (F.tail_corner(B, 0.515, 0.865), F.tail_corner_mask(B, 0.50, 0.872))]
+    if want("deck"):
+        sh = F.shoulder_guide(B, RIM, RIM.TOTAL - 0.80, RIM.TOTAL)
+        G["deck"] = [(both(sh), F.shoulder_mask(B, 1.95, 2.5))]
     if want("door", "quarter"):
         r = F.ledge_guide(B, RIM, L["dlo_foot"], -0.24, 0.90)
         m = F.ledge_mask(B, -0.25, 0.91)
         for name in ("door", "quarter"):
             G[name] = G.get(name, []) + [(r, m)]
+    if want("door"):
+        sh = F.shoulder_guide(B, RIM, at(0.9, -0.42, 0.8), at(0.9, 0.66, 0.8))
+        G["door"] += [(sh, F.shoulder_mask(B, -0.43, 0.67)), (F.crease_guide(D, DOOR_Y + 0.006, SCOOP_TOP - 0.004), F.crease_mask(DOOR_Y, SCOOP_TOP))]
     return G
 
 
@@ -223,61 +235,69 @@ def build_panels(L, H, only=None):
                   guides=G.get(name, ()), **kw)
 
     B, D = BASE, DOOR
-    foot, rside = split_at(L["dlo_foot"], 0.585), split_at(L["rear_side"], 1.44)
-    bez, (k, j) = L["bezel"], L["bezel_keys"]
-    n = len(bez)
+    foot = split_at(L["dlo_foot"], 0.585)
 
     loop = chain(mirror_run(L["bonnet_front"]), L["bonnet_side"], mirror_run(L["bonnet_rear"])[::-1], L["bonnet_side"][::-1] * [-1, 1, 1])
-    cut("bonnet", "bonnet", B, TOPV, loop, PAINT, 0.018, 0.016)
+    cut("bonnet", "bonnet", B, TOPV, loop, PAINT, 0.014, 0.016)
 
     loop = whole(chain_open(L["bonnet_rear"], L["cowl_corner"], L["screen_foot"][::-1]))
     cut("cowl", "cowl", B, TOPV, loop, BLACK, 0.004, 0.012, sink=0.006)
 
-    # nose clip: everything ahead of the bonnet and the wings, down to the splitter
-    a0, a1 = arch_angle("F", 0.50, True), arch_angle("F", 0.105, True)
-    foot_l = line(B, RIM, [("side", *arch_point("F", 0.105, True)), ("side", -1.80, 0.105), ("front", 0.80, 0.105), ("front", 0.5, 0.105), ("front", 0, 0.105)])
-    cut("nose", "nose", B, RIM, whole(chain_open(L["bonnet_front"], L["clip"], arch_run("F", a0, a1), foot_l)), PAINT, 0.005, 0.018)
+    # nose clip: everything ahead of the bonnet and the wings, down to the carbon of the chin
+    chin = chin_line()
+    a0, a1 = arch_angle("F", 0.50, True), arch_angle("F", CHIN_Z, True)
+    cut("nose", "nose", B, RIM, whole(chain_open(L["bonnet_front"], L["clip"], arch_run("F", a0, a1), chin[::-1])), PAINT, 0.005, 0.028)
+    foot_l = line(B, RIM, [("side", *arch_point("F", 0.105, True)), ("side", -1.75, 0.105), ("front", 0.80, 0.105), ("front", 0.5, 0.105), ("front", 0, 0.105)])
+    cut("chin", "chin", B, RIM, whole(chain_open(chin, arch_run("F", a1, arch_angle("F", 0.105, True), 8), foot_l)), CARBON, 0.004, 0.018)
 
-    b0, b1 = arch_angle("F", 0.468, False), arch_angle("F", 0.50, True)
-    loop = chain(L["clip"][::-1], L["bonnet_side"], L["cowl_corner"], L["pillar_foot"], L["door_front"], L["wing_trail"], arch_run("F", b0, b1, 80))
-    cut("wing", "front_wing", B, RIM, loop, PAINT, 0.007, 0.022, r=0.0028)
+    loop = chain(L["clip"][::-1], L["bonnet_side"], L["cowl_corner"], L["pillar_foot"], L["door_front"], L["wing_trail"][::-1], arch_run("F", LEAVE, a0, 80))
+    cut("wing", "front_wing", B, RIM, loop, PAINT, 0.007, 0.028, r=0.0020)
 
-    # the skin under the wing's trailing edge, behind the wheel
-    loop = line(D, RIM, [("side", -0.462, 0.655, "c"), ("side", -0.60, 0.648), ("side", -0.78, 0.625), ("side", -0.94, 0.590, "c"), ("side", -0.965, 0.40),
-                         ("side", -0.955, 0.078, "c"), ("side", -0.70, 0.078), ("side", -0.505, 0.078, "c"), ("side", -0.505, sill_z(-0.5), "c"), ("side", -0.440, sill_z(-0.44), "c")])
-    cut("cove", "wheel_exit_skin", D, RIM, chain(loop, L["door_front_low"][::-1]), CARBON, 0.004, 0.014)
+    # the hollow behind the wheel, under the wing's lower edge
+    low = [("side", y, float(F.CREASE(y)) - 0.006) for y in (-0.945, -0.90, -0.80, -0.65, DOOR_Y)]
+    loop = chain(line(D, SIDEV, low), L["door_front_low"], line(D, SIDEV, [("side", -0.436, float(sill_z(-0.436)), "c"), ("side", -0.436, 0.074, "c"), ("side", -0.945, 0.074, "c"), low[0]]))
+    cut("cove", "wheel_exit_skin", D, SIDEV, loop, CARBON, 0.004, 0.012, r=0.0040)
 
-    foot_l = line(B, RIM, [("side", y, sill_z(y)) for y in (0.505, 0.13, -0.25)])
-    foot_d = line(D, RIM, [("side", y, sill_z(y)) for y in (-0.25, -0.44)])
-    cut("door", "door", D, RIM, chain(foot[0], L["door_rear"], foot_l, foot_d, L["door_front_low"][::-1], L["door_front"][::-1]), PAINT, 0.014, 0.018)
+    foot_d = line(D, RIM, [("side", y, float(sill_z(y))) for y in (0.590, 0.35, 0.10, -0.15, -0.30, -0.436)])
+    loop = chain(foot[0], L["door_rear"], L["door_rear_low"], foot_d, L["door_front_low"][::-1], L["door_front"][::-1])
+    cut("door", "door", D, RIM, loop, PAINT, 0.006, 0.018)
+    # the cheek: the door's undercut carried on in under the haunch
+    y1 = 0.925
+    loop = chain(L["door_rear_low"], line(D, SIDEV, [("side", y, float(sill_z(y))) for y in (0.590, 0.70, 0.80, y1)]),
+                 line(D, SIDEV, [("side", y1, float(sill_z(y1))), ("side", y1, float(F.CREASE(y1)) - 0.012)]),
+                 line(D, SIDEV, [("side", y, float(F.CREASE(y)) - 0.012) for y in (y1, 0.84, 0.75)] + [("side", SCOOP_TOP, float(F.CREASE(SCOOP_TOP)))]))
+    cut("cheek", "intake_cheek", D, SIDEV, loop, PAINT, 0.003, 0.012)
 
-    c0, c1 = arch_angle("R", sill_z(1.0), True), arch_angle("R", 0.455, False)
-    corner = ("side", *arch_point("R", sill_z(1.0), True))
-    sill = line(B, RIM, [("side", 0.505, sill_z(0.505)), ("side", 0.75, sill_z(0.75)), corner])
-    bez_run = bez[np.arange(k, j - n - 1, -1) % n] if j > k else bez[np.arange(k, j - 1, -1)]
-    loop = chain(foot[1], L["pillar_rear"], rside[1], L["deck_side"], bez_run, L["tail_low"][::-1], arch_run("R", c1, c0, 80), sill[::-1], L["door_rear"][::-1])
-    cut("quarter", "rear_quarter", B, RIM, loop, PAINT, 0.012, 0.022, r=0.0028)
+    corner = ("side", *arch_point("R", float(sill_z(0.985)), True))
+    c0 = arch_angle("R", float(sill_z(0.985)), True)
+    sill = line(B, RIM, [corner, ("side", 0.90, float(sill_z(0.90))), ("side", 0.806, float(sill_z(0.806)))])
+    loop = chain(foot[1], L["pillar_rear"], L["deck_side"], L["lip_out"], L["quarter_rear"], L["quarter_low"][::-1], arch_run("R", LEAVE, c0, 80), sill, L["scoop_lip"][::-1],
+                 L["door_rear"][::-1])
+    cut("quarter", "rear_quarter", B, RIM, loop, PAINT, 0.005, 0.028, r=0.0022)
 
-    half = chain_open(L["screen_top"], L["screen_side"][::-1], L["pillar_foot"], L["dlo_top"], L["pillar_rear"], rside[0][::-1], L["rear_top"][::-1])
+    half = chain_open(L["screen_top"], L["screen_side"][::-1], L["pillar_foot"], L["dlo_top"], L["pillar_rear"], L["rear_side"][::-1], L["rear_top"][::-1])
     cut("roof", "roof", B, ARC, whole(half), PAINT, 0.007, 0.014)
 
-    top_run = bez[np.arange(k, n // 4 - 1, -1)] if k > n // 4 else bez[np.arange(k, n // 4 + 1)]
-    cut("deck", "deck", B, RIMT, whole(chain_open(L["rear_foot"], L["deck_side"], top_run)), PAINT, 0.012, 0.014)
+    cut("deck", "deck", B, RIMT, whole(chain_open(L["rear_foot"], L["deck_side"], L["lip_in"][::-1])), PAINT, 0.006, 0.020)
 
-    bot = bez[np.arange(3 * n // 4, j + 1)] if j > 3 * n // 4 else bez[np.arange(3 * n // 4, j - 1, -1)]
-    d0, d1 = arch_angle("R", 0.455, False), arch_angle("R", 0.205, False)
-    low = line(B, RIMT, [("side", *arch_point("R", 0.205, False)), ("side", 1.80, 0.208), ("side", 1.90, 0.232), ("rear", 0.90, 0.285, "c"), ("rear", 0.80, 0.338),
-                         ("rear", 0.70, 0.352, "c"), ("rear", 0.35, 0.352), ("rear", 0.0, 0.352)])
-    cut("tail", "tail_lower", B, RIMT, whole(chain_open(bot, L["tail_low"][::-1], arch_run("R", d0, d1, 24), low)), CARBON, 0.010, 0.018, r=0.0028)
-
-    # sill, under the door and up to the rear wheel
-    loop = chain(line(B, RIM, [("side", y, sill_z(y)) for y in (-0.50, 0.0, 0.5, 0.75)] + [corner]),
-                 arch_run("R", c0, arch_angle("R", 0.085, True), 12),
-                 line(B, RIM, [("side", *arch_point("R", 0.085, True)), ("side", 0.3, 0.085), ("side", -0.50, 0.085)]))
-    cut("sill", "sill", B, RIM, loop, CARBON, 0.006, 0.012)
+    # the panel round the light: carbon from corner to corner, set a little under the paint
+    foot_l = line(B, REARV, [("rear", 0.894, QUARTER_Z, "c"), ("rear", 0.840, 0.498), ("rear", 0.802, 0.472), ("rear", 0.786, 0.425), ("rear", 0.782, 0.377, "c"), ("rear", 0.40, 0.375),
+                             ("rear", 0.0, 0.375)])
+    cut("tail", "tail_panel", B, RIMT, whole(chain_open(L["lip_in"], L["lip_out"], L["quarter_rear"], foot_l)), CARBON, 0.005, 0.024, r=0.0030, sink=TAIL_SINK)
     if only is None or "glass" in only:
         glazing(P, L, H)
     return P
+
+
+TAIL_SINK = 0.009
+CHIN_Z = 0.150
+
+
+def chin_line():
+    """Where the nose's paint ends and the carbon round the mouth begins, from the middle to the wheel opening"""
+    mid = line(BASE, F.FRONTV, [("front", 0, 0.262), ("front", 0.35, 0.261), ("front", 0.56, 0.250), ("front", 0.68, 0.205), ("front", 0.78, 0.164), ("front", 0.86, 0.153)])
+    end = line(BASE, RIM, [("front", 0.68, 0.205), ("front", 0.78, 0.164), ("front", 0.86, 0.153), ("side", -1.80, CHIN_Z), ("side", *arch_point("F", CHIN_Z, True))])
+    return chain_open(split_at(mid, 0.78, 0)[0], split_at(end, 0.78, 0)[1])
 
 
 def chain_open(*runs):
@@ -322,8 +342,14 @@ def glazing(P, L, H):
                  split_at(f0[1], yb)[0][::-1], line(BASE, ARC, [("side", *f0[0][-1][1:]), ("side", *t0[0][-1][1:])]))
     panel(p, BASE, ARC, [post], BLACK, gap=0.003, r=0.0015, flange=0.010, corner=0.003)
     p = P["side_rear"] = Part("side_rear_panel")
-    rear = chain(t1[1], f1[1][::-1], line(BASE, ARC, [("side", *f1[0][-1][1:]), ("side", *t1[0][-1][1:])]))
+    rear = quarter_window(L)
     panel(p, BASE, ARC, [rear] + H.get("side_rear", []), CARBON, corner=0.010, sink=0.0015, edges=[(0.004, 0.0018, 0.010)] + H.get("side_rear_edges", []))
+
+
+def quarter_window(L):
+    """The panel behind the door's window: its outline"""
+    t, f = split_at(L["dlo_top"], 0.580)[1], split_at(L["dlo_foot"], 0.610)[1]
+    return chain(t, f[::-1], line(BASE, ARC, [("side", *f[0][1:]), ("side", *t[0][1:])]))
 
 
 def pane(part, fam, loop, band, sink=0.0030):

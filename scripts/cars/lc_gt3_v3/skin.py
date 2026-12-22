@@ -95,6 +95,10 @@ class Part:
         me.polygons.foreach_set("material_index", np.array([idx[m] for m in M], np.int32))
         me.update(calc_edges=True)
         me.polygons.foreach_set("use_smooth", np.ones(len(T), bool))
+        if "grille_mesh_sheet" in idx:          # the honeycomb's texture is laid on from the front
+            from palette import CELL
+            uv = (V[T.ravel()] / [CELL, 1.0, CELL * math.sqrt(3)])[:, [0, 2]]
+            me.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.astype(np.float32).ravel())
         me.normals_split_custom_set_from_vertices([tuple(n) for n in N])
         o = bpy.data.objects.new(self.name, me)
         o.location = origin
@@ -105,8 +109,9 @@ class Part:
 # ---------------------------------------------------------------------------------------------------------------------
 # Filling a flat region with triangles
 # ---------------------------------------------------------------------------------------------------------------------
-def fill(loops, pts, scale=(1.0, 1.0)):
-    """Triangles over the region the loops bound (a loop inside a loop is a hole), through the loose points `pts`.
+def fill(loops, pts, scale=(1.0, 1.0), runs=()):
+    """Triangles over the region the loops bound (a loop inside a loop is a hole), through the loose points `pts`; `runs`
+    are rows of points whose steps have to be edges of the triangles.
     Returns (Q, T, back): the points used, the triangles, and for each loop the indices of its points in Q"""
     from mathutils import Vector
     from mathutils.geometry import delaunay_2d_cdt
@@ -119,6 +124,11 @@ def fill(loops, pts, scale=(1.0, 1.0)):
         k += n
     if len(pts):
         allp.append(np.asarray(pts, float))
+        k += len(pts)
+    for L in runs:
+        allp.append(L)
+        edges += [(k + i, k + i + 1) for i in range(len(L) - 1)]
+        k += len(L)
     A = np.concatenate(allp)
     B = A * sc
     vo, _e, fo, vorig, _eo, _fo = delaunay_2d_cdt([Vector((float(a), float(b))) for a, b in B], edges, [], 0, 1e-9)
@@ -260,7 +270,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
           corner=0.006, edge_material=None, sink=0.0, roll=2, edges=None, guides=()):
     """A panel of `form` bounded by `loops`: 3D polylines on the surface, the first the outline, the rest holes. Each is
     held back by gap/2 and rolled over r into a flange. `edges` gives (gap, r, flange) per loop where they differ;
-    `sink` drops the whole panel below the surface (glass). `guides`: (points, mask) pairs, rows of points that follow a
+    `sink` drops the whole panel below the surface (glass). `guides`: (rows, mask) pairs, rows of points that follow a
     feature of the form, and the region they look after by themselves. Returns the finished rims (3D, normals) per loop"""
     Q = []
     for i, L in enumerate(loops):
@@ -300,10 +310,17 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         for _rows, mask in guides:
             keep = ~mask(P)
             pts, P = pts[keep], P[keep]
-        extra = fam.flat(np.concatenate([rows for rows, _mask in guides]))
-        extra = extra[inside(extra, held)]
-        pts = np.concatenate([pts, extra[loop_distance(extra, held) > 0.0035]])
-    P2, T, back = fill(held, pts)
+    runs = []
+    for rows, _mask in guides:
+        for row in rows:
+            q = fam.flat(row)
+            ok = inside(q, held)
+            ok[ok] = loop_distance(q[ok], held) > 0.0035
+            ok[1:] &= np.linalg.norm(np.diff(row, axis=0), axis=1) > 1e-5
+            cut = np.nonzero(~ok | np.r_[False, np.linalg.norm(np.diff(row, axis=0), axis=1) > 0.08])[0]
+            runs += [k[1:] if not ok[k[0]] else k for k in (r for r in np.split(np.arange(len(q)), cut) if len(r))]
+            runs = [q[k] if k.dtype.kind == "i" else k for k in runs if len(k)]
+    P2, T, back = fill(held, pts, runs=runs)
     V = land(P2)
     N = form.normal(V)
     # the family may turn the surface over (its (u, v) left-handed seen from outside): point the triangles out

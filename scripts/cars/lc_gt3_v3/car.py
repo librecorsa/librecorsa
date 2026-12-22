@@ -15,7 +15,7 @@ import top
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULES = (front, top, sides, rear, floor)
-SIDED = ("wing", "cove", "door", "quarter", "sill", "side_glass", "side_post", "side_rear")     # drawn on the left only
+SIDED = ("wing", "cove", "door", "cheek", "quarter", "side_glass", "side_post", "side_rear")     # drawn on the left only
 
 
 def build(wheels=True, only=None):
