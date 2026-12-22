@@ -40,6 +40,8 @@ export type V4SessionInput =
   | { type: "setAero"; carIdx: number; json: string }
   /** `{inRace?, timeTrial?}` */
   | { type: "setRaceSession"; carIdx: number; json: string }
+  /** `{aidsLocked?, safetyCar?, pitLane?, autoOvertake?}`: race control's calls on a car and its Automatic Overtake (a patch) */
+  | { type: "setRaceControl"; carIdx: number; json: string }
   | { type: "setDamageLevel"; carIdx: number; level: "off" | "reduced" | "full" }
   /**
    * `{brakeBiasPct?, brakeBiasRangePct?, engineMap?, ersMode?, tcLevel?, tc2Level?, tcSlipAngleLevel?, absLevel?,
@@ -82,6 +84,7 @@ export const V4_SESSION_INPUT_TYPES: readonly V4SessionInputType[] = [
   "setTyres",
   "setAero",
   "setRaceSession",
+  "setRaceControl",
   "setDamageLevel",
   "setLiveControls",
   "setSky",
@@ -107,6 +110,7 @@ export interface WasmSessionWorld {
   set_tyres_json?(carIdx: number, json: string): void;
   set_aero_json?(carIdx: number, json: string): void;
   set_race_session_json?(carIdx: number, json: string): void;
+  set_race_control_json?(carIdx: number, json: string): void;
   set_damage_level?(carIdx: number, level: string): void;
   set_live_controls_json?(carIdx: number, json: string): void;
   set_sky?(solarWm2: number, cloud: number, humidity: number, airC: number): void;
@@ -146,6 +150,8 @@ export function applySessionInput(w: WasmSessionWorld, m: V4SessionInput): boole
       return w.set_aero_json ? (w.set_aero_json(m.carIdx, m.json), true) : false;
     case "setRaceSession":
       return w.set_race_session_json ? (w.set_race_session_json(m.carIdx, m.json), true) : false;
+    case "setRaceControl":
+      return w.set_race_control_json ? (w.set_race_control_json(m.carIdx, m.json), true) : false;
     case "setDamageLevel":
       return w.set_damage_level ? (w.set_damage_level(m.carIdx, m.level), true) : false;
     case "setLiveControls":
@@ -194,6 +200,7 @@ export function sessionInputOf(m: Record<string, unknown>): V4SessionInput | nul
     case "setTyres":
     case "setAero":
     case "setRaceSession":
+    case "setRaceControl":
     case "setLiveControls":
       return carOk && json ? { type: t, carIdx: car as number, json: m.json as string } : null;
     case "setDamageLevel":

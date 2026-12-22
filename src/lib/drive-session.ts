@@ -2836,6 +2836,8 @@ export class DriveSession {
       prefetchSoundBank(soundFor(car).assetDir);
       lapRecorder.setContext({ vehicle, modCar: carById(car).mod ? car : null });
       lapDelta.reset();
+      // (the last car's laps, as the new TS car has none)
+      v4Lap?.startAfresh();
       // A running race restarts from the lights with the new car
       if (raceNow().kind === "ai") {
         const field = this.takeAiField();
@@ -10707,7 +10709,11 @@ export class DriveSession {
       // lap with it (in practice a new run keeps it: the same car, the same session)
       if (lapDeltaRun !== runId) {
         lapDeltaRun = runId;
-        if (raceNow().kind !== "practice") lapDelta.reset();
+        if (raceNow().kind !== "practice") {
+          lapDelta.reset();
+          // (V4's clock too; the TS car, just put on its grid, says whether that is ahead of the line)
+          v4Lap?.startAfresh(physics.telemetry.outLap === false);
+        }
       }
       lapDelta.update(drivenTel());
       // The cars as drawn this frame (the podium shot parks them); the opponents' engines play from where they are drawn

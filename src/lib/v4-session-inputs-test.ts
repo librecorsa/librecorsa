@@ -102,7 +102,7 @@ function syncChecks(): void {
   const sync = new V4SessionSync(0);
   const out: V4SessionInput[] = [];
   sync.collect(s, "full", 0, out);
-  check("1. the first collect sends every input but the weather, in order", types(out) === "setSimRealism,setOvertakingRules,setFuelUse,setDamageLevel,setTyres,setAero,setRaceSession", types(out));
+  check("1. the first collect sends every input but the weather, in order", types(out) === "setSimRealism,setOvertakingRules,setFuelUse,setDamageLevel,setTyres,setAero,setRaceSession,setRaceControl", types(out));
   out.length = 0;
   sync.collect(s, "full", 16, out);
   check("1. nothing changed: nothing sent", out.length === 0, types(out));
@@ -139,7 +139,7 @@ function syncChecks(): void {
   out.length = 0;
   sync.reset();
   sync.collect(s, "reduced", 90_000, out);
-  check("1. after reset: everything again, the weather too", types(out) === "setSimRealism,setOvertakingRules,setFuelUse,setDamageLevel,setTyres,setAero,setRaceSession,setWeather", types(out));
+  check("1. after reset: everything again, the weather too", types(out) === "setSimRealism,setOvertakingRules,setFuelUse,setDamageLevel,setTyres,setAero,setRaceSession,setRaceControl,setWeather", types(out));
   const c = JSON.parse(circuitJson({ lapLengthM: 1000, drsZones: [{ id: "d1", detection: 10, start: 20, end: 300 }], straightZones: [{ start: 20, end: 300 }], brakeAheadM: Float32Array.from([12.34, Infinity, -1]), ersCircuit: null }));
   check("1. the circuit's text: braking Infinity as null, rounded, never negative", c.brakeAheadM.join() === "12.3,,0" && c.brakeAheadM[1] === null && c.ersCircuit === null, JSON.stringify(c.brakeAheadM));
   const base = { lapLengthM: 1000, drsZones: [], straightZones: [], brakeAheadM: null, ersCircuit: null };

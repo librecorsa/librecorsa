@@ -25,7 +25,7 @@
  *   setWaterMm  {waterMm}
  *   initTrackEvolution {trackLengthM, baseTrackTempC}   the live track evolution (64 sectors into the flux)
  *   loadCircuit, setAirDensity, setWind, setOvertakingRules, setFuelUse, setWeather, setTyres, setAero,
- *               setRaceSession, setDamageLevel   the session's inputs (session-inputs.ts, the native sidecar's names and
+ *               setRaceSession, setRaceControl, setDamageLevel   the session's inputs (session-inputs.ts, the native sidecar's names and
  *               bodies); ack {applied}: false on a build without the entry point (nothing done)
  *   v4Coverage  {carIdx}            ack {coverage}: which V4 parts the car runs (`v4_coverage_json`), null without it
  *   step        {steps}             N fixed steps with the newest command, in lockstep; ack {tickSeq}

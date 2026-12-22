@@ -9,7 +9,7 @@
  * - The realism, once per world: always full (`"full"`). The session's realism setting does not soften V4: the only easing
  *   under V4 is the driver's aids.
  * - Per car (the player's, grid place 0; the AI's in a V4 field: v4-field-link.ts): the overtaking aids, fuel use, a race's fuel load, weather, tyres, aero
- *   package, race session and damage level. The weather moves every frame: it is sent when it has moved past a step (`WEATHER_STEP`), at most
+ *   package, race session, race control's lock on the aids, Automatic Overtake and damage level. The weather moves every frame: it is sent when it has moved past a step (`WEATHER_STEP`), at most
  *   every `WEATHER_MIN_MS`.
  *
  * The tyres go as one choice (`set_tyres_json` replaces the whole choice, and fits a new set of a compound it names):
@@ -21,6 +21,10 @@
  * its rate (`setTrackSurface`), the full-grip hold (`holdFullGrip`), then a restart of the road (`resetTrackEvolution`)
  * on the first collect and whenever the page's road starts over (`roadRestarts`). The sim has no entry point for these
  * yet (session-inputs.ts): until it does, each is told once as missing.
+ *
+ * Race control's lock and the Automatic Overtake go with the first collect, when either changes, and again after the car
+ * is put back at a pose: V4 keeps them for the place (through a respawn, a car change and a restart of the race), and a
+ * flashback's snapshot has them as they were then.
  *
  * A race's fuel load goes only to a car on the grid, after its spawn (`spawning()` / `spawned()`): a spawn fills the
  * garage's load, so the race's is sent again after each.
@@ -57,6 +61,12 @@ export interface V4SessionState {
   /** A race is on for the car, and its energy session */
   inRace: boolean;
   timeTrial: boolean;
+  /** Race control has closed the overtaking aids to it (a yellow, the virtual safety car, a formation lap) */
+  aidsLocked: boolean;
+  /** The player's Automatic Overtake is on */
+  autoOvertake: boolean;
+  /** Times the car has been put back at a pose (`restorePose`): a flashback takes V4's race control back with its world */
+  putBack: number;
   /** The weather under the car (`setWeatherSample`'s last; false before the first) */
   hasWeather: boolean;
   waterMm: number;
@@ -100,6 +110,9 @@ export function newV4SessionState(): V4SessionState {
     aeroPackageDeg: [0, 0],
     inRace: false,
     timeTrial: false,
+    aidsLocked: false,
+    autoOvertake: true,
+    putBack: 0,
     hasWeather: false,
     waterMm: 0,
     wetness: 0,
@@ -212,6 +225,7 @@ export const V4_REALISM_JSON = JSON.stringify("full");
 
 export const aeroJson = (s: V4SessionState): string => JSON.stringify({ packageDeg: [finiteOrNull(s.aeroPackageDeg[0]) ?? 0, finiteOrNull(s.aeroPackageDeg[1]) ?? 0] });
 export const raceSessionJson = (s: V4SessionState): string => JSON.stringify({ inRace: s.inRace, timeTrial: s.timeTrial });
+export const raceControlJson = (s: V4SessionState): string => JSON.stringify({ aidsLocked: s.aidsLocked, autoOvertake: s.autoOvertake });
 
 /** What was last sent for one car, compared number by number */
 class Sent {
@@ -229,6 +243,10 @@ class Sent {
   readonly aero = [NaN, NaN];
   inRace: boolean | null = null;
   timeTrial: boolean | null = null;
+  /** (never taken as V4's own: V4 keeps race control for the place, so one from the race before may be on it) */
+  aidsLocked: boolean | null = null;
+  autoOvertake: boolean | null = null;
+  putBack = NaN;
   weatherAtMs = -Infinity;
   hasWeather = false;
   waterMm = NaN;
@@ -339,6 +357,12 @@ export class V4SessionSync {
       z.inRace = s.inRace;
       z.timeTrial = s.timeTrial;
       out.push({ type: "setRaceSession", carIdx: car, json: raceSessionJson(s) });
+    }
+    if (z.aidsLocked !== s.aidsLocked || z.autoOvertake !== s.autoOvertake || z.putBack !== s.putBack) {
+      z.aidsLocked = s.aidsLocked;
+      z.autoOvertake = s.autoOvertake;
+      z.putBack = s.putBack;
+      out.push({ type: "setRaceControl", carIdx: car, json: raceControlJson(s) });
     }
     if (s.hasWeather && (!z.hasWeather || nowMs - z.weatherAtMs >= this.weatherMinMs) && this.weatherMoved(s)) {
       const json = weatherJson(s);

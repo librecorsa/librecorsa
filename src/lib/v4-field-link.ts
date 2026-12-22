@@ -79,7 +79,7 @@ const FIELD_WEATHER_MIN_MS = 1000;
 /** The AI cars' batteries are read once in this many frames (half a second at 60 Hz) */
 const BATTERY_FRAMES = 30;
 /** What an AI car is told of the session. Its tyres are its place's and its stops', its road and sky the world's */
-const FIELD_SESSION: ReadonlySet<V4SessionInput["type"]> = new Set(["setOvertakingRules", "setFuelUse", "setRaceSession", "setDamageLevel", "setWeather"]);
+const FIELD_SESSION: ReadonlySet<V4SessionInput["type"]> = new Set(["setOvertakingRules", "setFuelUse", "setRaceSession", "setRaceControl", "setDamageLevel", "setWeather"]);
 
 /** A place waiting to go to V4 */
 interface PendingPlace {
