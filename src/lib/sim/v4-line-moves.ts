@@ -15,6 +15,16 @@ export interface V4LineMove {
 export const LINE_MOVE_STEP_M = 10;
 
 export const V4_LINE_MOVES: Readonly<Record<string, readonly V4LineMove[]>> = {
+  bridgehampton: [
+    // The long right-hander at 3275 m (Light Bulb). The GT3s' line swings across to the left edge and turns in at 210 km/h where the cars
+    // brake: their rear stepped out there, and they left the road by 25 m or more on the left at 3100-3150 m. Moved to the
+    // line of least sideways g, and least change of it, at the speed a GT3 has on the way in: straighter while it brakes
+    {
+      line: "gt3",
+      from: 2820,
+      moves: [0, -0.03, -0.19, -0.49, -0.76, -0.96, -1.09, -1.11, -1.04, -0.89, -0.68, -0.46, -0.23, 0.08, 0.49, 0.87, 1.28, 1.6, 1.77, 1.74, 1.53, 1.17, 0.77, 0.38, 0, -0.34, -0.61, -0.87, -1.11, -1.22, -1.14, -0.89, -0.52, -0.13, 0.24, 0.47, 0.56, 0.48, 0.29, -0.04, -0.48, -1, -1.47, -1.87, -2.05, -1.99, -1.72, -1.32, -0.9, -0.49, -0.15, 0, 0],
+    },
+  ],
   vir: [
     // The climbing esses. The GT3s' line turns from right to left within 20 m and then holds the left side for the last
     // right-hander. At 230 km/h the cars were 4 m right of it out of the left-hander, came back across it and left the
