@@ -310,7 +310,7 @@ async function main(): Promise<void> {
       telemetry: t,
       position: car.worldPosition,
       quaternion: car.worldQuaternion,
-      conditions: { assists: 'pro', compound: 'medium', surface: 'dry', realism: 'full', physicsVersion: lapPhysicsVersion('lc26', 'rwanda_official_short'), autopilot: false },
+      conditions: { assists: 'pro', compound: 'medium', surface: 'dry', realism: 'full', physicsVersion: lapPhysicsVersion('lc26', 'rwanda_official_short'), sim: 'v4', simRev: 1, autopilot: false },
     });
     if (done && ++laps === 2) lap = done.recording;
   }

@@ -2,23 +2,18 @@
   "screen": {
     "title": "Ayarlar",
     "dialogLabel": "Ayarlar",
-    "detailLabel": "Kaç ayar gösterileceği",
-    "simple": "Basit",
-    "advanced": "Gelişmiş",
     "close": "Kapat",
     "categoriesLabel": "Ayar kategorileri",
     "sectionsLabel": "{category} bölümleri",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Bu sayfada gelişmiş ayar yok",
-    "moreInAdvanced": "Daha fazla ayar Gelişmiş görünümde",
-    "steeringInAdvanced": "Direksiyon yardımı Gelişmiş görünümde",
     "categories": {
       "driving": "Sürüş",
       "controls": "Kontroller",
       "ffb": "Force feedback",
       "display": "Görüntü",
       "audio": "Ses",
-      "profile": "Profil ve veriler"
+      "profile": "Profil ve veriler",
+      "wheel": "Direksiyon ve FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Değiştir",
       "tabs": "Sekmeler",
       "resetRow": "Satırı sıfırla",
-      "showAdvanced": "Gelişmişi göster",
-      "showSimple": "Basiti göster",
       "back": "Geri"
-    }
+    },
+    "search": "Ayarlarda ara",
+    "instruments": "Göstergeler",
+    "timing": "Süreler ve veriler",
+    "presentation": "Yarış sunumu",
+    "performance": "Performans",
+    "imageQuality": "Görüntü kalitesi",
+    "steeringPedals": "Direksiyon ve pedallar",
+    "desktopLayouts": "Masaüstü düzenleri",
+    "touchHud": "Dokunmatik HUD"
   },
   "field": {
     "resetRow": "{setting} ayarını varsayılana sıfırla",
@@ -67,8 +69,7 @@
     "resetTitle": "Sıfırlansın mı: {card}?",
     "resetConfirm": "Sıfırla",
     "resetBody": "Varsayılana sıfırlanacak: {what}.",
-    "resetBodyDefault": "Bu ayarları varsayılana sıfırlar.",
-    "showAdvanced": "Gelişmişi göster"
+    "resetBodyDefault": "Bu ayarları varsayılana sıfırlar."
   },
   "values": {
     "off": "Kapalı",
@@ -192,14 +193,14 @@
       "hint": "Debriyajı senin yerine kullanır, böylece motor asla stop etmez · Kapalı: manuel debriyaj. Debriyaj pedallı eski yarış araçları, viteste debriyaja basmadan durduğunda stop eder",
       "off": {
         "gearbox": "Manuel vites gerekir",
-        "wheel": "Kontroller > Direksiyon altından debriyaj ata",
+        "wheel": "Direksiyon ve FFB > Direksiyon altından debriyaj ata",
         "controller": "Kontroller > Kontrolcü altından debriyaj ata",
         "touch": "Dokunmatik kontrollerle kullanılamaz",
         "keyboard": "Kontroller > Klavye altından Debriyaj ata"
       },
       "overridden": {
         "gearbox": "Geçici olarak devre dışı (manuel vites gerekir); varsayılana dönmek için aç",
-        "wheel": "Geçici olarak devre dışı (kontroller > direksiyon altından debriyaj ata); varsayılana dönmek için aç",
+        "wheel": "Geçici olarak devre dışı (Direksiyon ve FFB > Direksiyon altından debriyaj ata); varsayılana dönmek için aç",
         "controller": "Geçici olarak devre dışı (kontroller > kontrolcü altından debriyaj ata); varsayılana dönmek için aç",
         "touch": "Geçici olarak devre dışı (dokunmatik kontrollerle kullanılamaz); varsayılana dönmek için aç",
         "keyboard": "Geçici olarak devre dışı (kontroller > klavye altından debriyaj ata); varsayılana dönmek için aç"
@@ -216,9 +217,6 @@
     "brakeAssist": {
       "label": "Fren yardımı",
       "hint": "Kilitlenmede freni otomatik ayarlar (klavye, ABS kapalı)"
-    },
-    "realism": {
-      "label": "Simülasyon gerçekçiliği"
     },
     "launch": {
       "label": "Kalkış yöntemi"
@@ -1493,7 +1491,8 @@
       "createHint": "Başka bir giriş yöntemi gerekmez",
       "create": "Oluştur",
       "needsBrowserCode": "{providers} girişi için tarayıcı gerekir. librecorsa.org/account adresinde giriş yap, Kod göster’i seç ve kodu buraya yaz.",
-      "needsBrowser": "{providers} girişi için tarayıcı gerekir."
+      "needsBrowser": "{providers} girişi için tarayıcı gerekir.",
+      "ageNote": "Hesaplar 13 yaş ve üzeri (veya ülkendeki asgari dijital rıza yaşındaki) oyuncular içindir."
     },
     "signedIn": {
       "yourAccount": "Hesabın",

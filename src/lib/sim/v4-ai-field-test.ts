@@ -271,7 +271,7 @@ const reactOf = (f: V4AiField) => (f as unknown as { cars: { ai: { slot?: number
     const feed = localizeRaceControlDetail("Out of fuel", (key) => hud.raceIncidentFeed.messages[key]);
     return { l, ok: Boolean(feed) && feed === hud.recoveryPrompt.title.fuel && hud.raceResults.dnfReasons.fuel === feed && (l === "en" || feed !== "Out of fuel") };
   });
-  check("5c. both say it in all 13 languages, in the words of the driver's own prompt", languages.length === 13 && words.every((w) => w.ok), words.filter((w) => !w.ok).map((w) => w.l).join());
+  check("5c. both say it in all 14 languages, in the words of the driver's own prompt", languages.length === 14 && words.every((w) => w.ok), words.filter((w) => !w.ok).map((w) => w.l).join());
 }
 
 // 8. Flashback: V4's snapshots in a tiered ring, a flashback back to the newest at or before the moment

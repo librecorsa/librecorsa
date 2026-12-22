@@ -2,23 +2,18 @@
   "screen": {
     "title": "설정",
     "dialogLabel": "설정",
-    "detailLabel": "표시할 설정 범위",
-    "simple": "간단",
-    "advanced": "고급",
     "close": "닫기",
     "categoriesLabel": "설정 카테고리",
     "sectionsLabel": "{category} 섹션",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "이 페이지에는 고급 설정이 없습니다",
-    "moreInAdvanced": "고급 모드에 더 많은 설정이 있습니다",
-    "steeringInAdvanced": "조향 보조는 고급 모드에 있습니다",
     "categories": {
       "driving": "주행",
       "controls": "조작",
       "ffb": "포스 피드백",
       "display": "디스플레이",
       "audio": "오디오",
-      "profile": "프로필 및 데이터"
+      "profile": "프로필 및 데이터",
+      "wheel": "휠 및 포스 피드백"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "변경",
       "tabs": "탭",
       "resetRow": "항목 초기화",
-      "showAdvanced": "고급 표시",
-      "showSimple": "간단 표시",
       "back": "뒤로"
-    }
+    },
+    "search": "설정 검색",
+    "instruments": "계기판",
+    "timing": "기록 및 데이터",
+    "presentation": "레이스 연출",
+    "performance": "성능",
+    "imageQuality": "화질",
+    "steeringPedals": "조향 및 페달",
+    "desktopLayouts": "데스크톱 레이아웃",
+    "touchHud": "터치 HUD"
   },
   "field": {
     "resetRow": "{setting} 기본값으로 초기화",
@@ -67,8 +69,7 @@
     "resetTitle": "{card}을(를) 초기화하시겠습니까?",
     "resetConfirm": "초기화",
     "resetBody": "{what}을(를) 기본값으로 초기화합니다.",
-    "resetBodyDefault": "이 설정들을 기본값으로 초기화합니다.",
-    "showAdvanced": "고급 표시"
+    "resetBodyDefault": "이 설정들을 기본값으로 초기화합니다."
   },
   "values": {
     "off": "꺼짐",
@@ -192,14 +193,14 @@
       "hint": "클러치를 대신 조작해 엔진이 꺼지지 않습니다 · 끔: 수동 클러치. 클러치 페달이 있는 구형 레이스카는 기어를 넣은 채 클러치 없이 멈추면 시동이 꺼집니다",
       "off": {
         "gearbox": "수동 변속기 필요",
-        "wheel": "조작 > 휠에서 클러치를 할당하십시오",
+        "wheel": "휠 및 포스 피드백 > 휠에서 클러치를 할당하십시오",
         "controller": "조작 > 컨트롤러에서 클러치를 할당하십시오",
         "touch": "터치 조작에서는 사용할 수 없습니다",
         "keyboard": "조작 > 키보드에서 클러치를 할당하십시오"
       },
       "overridden": {
         "gearbox": "일시적으로 꺼져 있습니다(수동 변속기 필요). 기본값을 복원하려면 켜십시오",
-        "wheel": "일시적으로 꺼져 있습니다(조작 > 휠에서 클러치 할당 필요). 기본값을 복원하려면 켜십시오",
+        "wheel": "일시적으로 꺼져 있습니다(휠 및 포스 피드백 > 휠에서 클러치 할당 필요). 기본값을 복원하려면 켜십시오",
         "controller": "일시적으로 꺼져 있습니다(조작 > 컨트롤러에서 클러치 할당 필요). 기본값을 복원하려면 켜십시오",
         "touch": "일시적으로 꺼져 있습니다(터치 조작에서는 사용 불가). 기본값을 복원하려면 켜십시오",
         "keyboard": "일시적으로 꺼져 있습니다(조작 > 키보드에서 클러치 할당 필요). 기본값을 복원하려면 켜십시오"
@@ -216,9 +217,6 @@
     "brakeAssist": {
       "label": "브레이크 보조",
       "hint": "록업 시 브레이크를 조절합니다(키보드, ABS 꺼짐)"
-    },
-    "realism": {
-      "label": "시뮬레이션 리얼리즘"
     },
     "launch": {
       "label": "출발 방식"
@@ -1493,7 +1491,8 @@
       "createHint": "다른 로그인 방법이 필요 없습니다",
       "create": "만들기",
       "needsBrowserCode": "{providers} 로그인에는 브라우저가 필요합니다. librecorsa.org/account에서 로그인하고 코드 표시를 선택한 뒤 여기에 코드를 입력하십시오.",
-      "needsBrowser": "{providers} 로그인에는 브라우저가 필요합니다."
+      "needsBrowser": "{providers} 로그인에는 브라우저가 필요합니다.",
+      "ageNote": "계정은 만 13세 이상(또는 거주 국가의 최소 디지털 동의 연령 이상) 플레이어를 위한 것입니다."
     },
     "signedIn": {
       "yourAccount": "내 계정",

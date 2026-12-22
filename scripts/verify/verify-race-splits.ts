@@ -20,6 +20,7 @@ import { reportRaceId } from '../../src/lib/net/report-client';
 import { raceSeatsOn } from '../../src/lib/net/grid-slots';
 import { PROTOCOL_VERSION, sanitizeControl, sanitizeLobby, type LobbyState, type RaceStartInfo } from '../../src/lib/net/wire';
 import { FakeSocket, fakeState } from '../lib/fake-cloudflare';
+import { roomSimRevision } from '../../src/lib/sim/v4-realism';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -43,6 +44,8 @@ Object.assign(globalThis, {
 
 const SLOT_S = 900;
 const V = String(PROTOCOL_VERSION);
+/** The physics a page says on its race socket (`&sim=`): the race server takes only its own */
+const SIM = String(roomSimRevision(0, true));
 const token = (c: string) => c.repeat(16);
 const lobbyOf = (ws: FakeSocket): LobbyState | undefined =>
   [...ws.sent].reverse().map((m) => sanitizeControl(m.ctl)).find((c) => c?.type === 'lobby')?.lobby as LobbyState | undefined;
@@ -82,7 +85,7 @@ function racesOf(now: () => number) {
 
 /** A race socket request as the game makes it (the Worker adds the slot) */
 const socketRequest = (peer: string, tok: string, extra = '') =>
-  new Request(`https://librecorsa.org/api/races/next?peer=${peer}&token=${tok}&v=${V}&sched=${RACE_SCHEDULE_VERSION}${extra}`, { headers: { Upgrade: 'websocket' } });
+  new Request(`https://librecorsa.org/api/races/next?peer=${peer}&token=${tok}&v=${V}&sched=${RACE_SCHEDULE_VERSION}&sim=${SIM}${extra}`, { headers: { Upgrade: 'websocket' } });
 
 async function main() {
   // A GT3 race (its seats from its circuit's grid)
@@ -187,7 +190,7 @@ async function main() {
     const srv = new RaceServer(st, {} as Env, now, 'inline');
     await srv
       .fetch(
-        new Request(`https://x/api/races/next?peer=peer_h&token=${token('h')}&v=${V}&sched=${RACE_SCHEDULE_VERSION}&slot=${slot.index}&slotS=${SLOT_S}&split=2`, {
+        new Request(`https://x/api/races/next?peer=peer_h&token=${token('h')}&v=${V}&sched=${RACE_SCHEDULE_VERSION}&sim=${SIM}&slot=${slot.index}&slotS=${SLOT_S}&split=2`, {
           headers: { Upgrade: 'websocket', [PAIR_HEADER]: JSON.stringify({ ...pair, index: slot.index + 1 }) },
         }),
       )
@@ -234,7 +237,7 @@ async function main() {
   nowMs = slot.startsMs + 60_000;
   const back = 'peer_' + (seats + 1);
   const backSocketsBefore = r.cars(s2).length;
-  await routeRaceSocket(r.ns, new Request(`https://librecorsa.org/api/races/${slot.index}?peer=${back}&token=${token('a')}&v=${V}&sched=${RACE_SCHEDULE_VERSION}`, { headers: { Upgrade: 'websocket' } }), SLOT_S, slot.index);
+  await routeRaceSocket(r.ns, new Request(`https://librecorsa.org/api/races/${slot.index}?peer=${back}&token=${token('a')}&v=${V}&sched=${RACE_SCHEDULE_VERSION}&sim=${SIM}`, { headers: { Upgrade: 'websocket' } }), SLOT_S, slot.index);
   const backWs = r.cars(s2).slice(backSocketsBefore)[0];
   check('a Split 2 car back in the race under way gets back into Split 2', backWs !== undefined && backWs.sent.some((m) => m.t === 'welcome' && m.split === 2) && !backWs.sent.some((m) => m.t === 'started'));
   // A car no split had is refused as one late for a race under way, by the last split asked

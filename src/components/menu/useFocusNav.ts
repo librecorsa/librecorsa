@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { connectedPads, hasHatSwitch, isLogitechHidppPad, padHatDirections, type PadLike } from "@/lib/input/menu-gamepad";
+import { connectedPads, menuNavState } from "@/lib/input/menu-gamepad";
 import { isMenuNavSuspended, padKey } from "./useMenuNav";
 import { notePadInput } from "./input-mode";
 import { focusOnHover, isTextEntry } from "./focus-hover";
@@ -31,7 +31,7 @@ export interface FocusNavOptions {
   onPrevTab?: () => void;
   /** RB / E */
   onNextTab?: () => void;
-  /** Y (pad) / Y (key): the screen's one extra action, such as Settings' Simple / Advanced switch */
+  /** Y (pad) / Y (key): the screen's one extra action, such as search in Settings */
   onAlt?: () => void;
   /** Esc calls onBack (off where another handler owns Esc); Backspace always does */
   keyboardBack?: boolean;
@@ -46,7 +46,6 @@ export interface FocusNavOptions {
 
 export type Dir = "up" | "down" | "left" | "right";
 
-const STICK_THRESHOLD = 0.6;
 const REPEAT_DELAY_MS = 360;
 const REPEAT_RATE_MS = 110;
 
@@ -550,67 +549,6 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
     // Controller & wheels: standard-mapping gamepads plus non-standard wheels with a POV hat switch (e.g. Logitech
     // G920 / G29 on Chrome macOS & Windows, any wheel's two hat axes on Linux). Button edges only (a button held from the previous screen does not fire),
     // directions auto-repeat while held. Non-standard wheels never read analog axes so resting pedals cannot scroll.
-    const menuNavState = (pad: PadLike): boolean[] | null => {
-      const down = (i: number) => Boolean(pad.buttons[i]?.pressed);
-      if (pad.mapping === "standard") {
-        const ax = pad.axes;
-        // up, down, left, right, A, B, Menu, LB, RB, X, Y, LT, RT
-        return [
-          down(12) || (ax[1] ?? 0) < -STICK_THRESHOLD,
-          down(13) || (ax[1] ?? 0) > STICK_THRESHOLD,
-          down(14) || (ax[0] ?? 0) < -STICK_THRESHOLD,
-          down(15) || (ax[0] ?? 0) > STICK_THRESHOLD,
-          down(0),
-          down(1),
-          down(9),
-          down(4),
-          down(5),
-          down(2),
-          down(3),
-          down(6),
-          down(7),
-        ];
-      }
-      const hasHat = hasHatSwitch(pad);
-      const hidpp = isLogitechHidppPad(pad.id) || /\bg920\b/i.test(pad.id);
-      if (!hasHat && !hidpp) return null;
-      const hat = padHatDirections(pad);
-      if (hidpp) {
-        // Logitech G920 / G923 Xbox raw HID layout: A=0, B=1, X=2, Y=3, Right paddle(RB)=4, Left paddle(LB)=5, Menu=6
-        return [
-          hat.has("up"),
-          hat.has("down"),
-          hat.has("left"),
-          hat.has("right"),
-          down(0),
-          down(1),
-          down(6),
-          down(5),
-          down(4),
-          down(2),
-          down(3),
-          false,
-          false,
-        ];
-      }
-      // Generic non-standard wheel with a POV hat switch: D-pad directions + primary buttons 0 (select) and 1 (back)
-      return [
-        hat.has("up"),
-        hat.has("down"),
-        hat.has("left"),
-        hat.has("right"),
-        down(0),
-        down(1),
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-      ];
-    };
-
     let raf = 0;
     const prevByPad = new Map<string, boolean[]>();
     const repeatByPad = new Map<string, number[]>();

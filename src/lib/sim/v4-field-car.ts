@@ -239,6 +239,19 @@ export class V4FieldPlayerCar extends V4FieldCar {
     return base.createAiPeerCarOf((track, root, profile) => new V4FieldPlayerCar(track, root, profile, port, player, respawn));
   }
 
+  /**
+   * On the autopilot when the session's car is: the field then races it by its own rules (following, room), and hands
+   * its cap and line to V4's driver as it does for its own cars. Off it, neither is left over from the last time
+   */
+  override step(dtSeconds: number, raw: Partial<ControlInputs>): CarTelemetry {
+    this.aiAutopilot = this.player.aiAutopilot === true;
+    if (!this.aiAutopilot) {
+      this.aiSpeedCapMs = Infinity;
+      this.aiLineBiasM = 0;
+    }
+    return super.step(dtSeconds, raw);
+  }
+
   override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {
     super.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
     // (not from the TS car's constructor, before this car has the player's)

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useSlidingIndicator } from "./sliding-indicator";
-import { CHOSEN_INK, CHOSEN_MARK, CHOSEN_PILL, CURSOR_PILL, cx, HOVER_PILL, MOTION, PRESSED_PILL } from "./styles";
+import { CHOSEN_INK, CURSOR_PILL, cx, HOVER_PILL, MOTION, PRESSED_PILL } from "./styles";
 import { edgeFadeStyle, NO_EDGES, sameEdges, stripEdges, type StripEdges } from "./edge-fade";
 
 export interface TabItem<T extends string> {
@@ -59,13 +59,24 @@ export function adjacentTab<T extends string>(tabs: readonly { id: T }[], value:
   return tabs[(i + dir + tabs.length) % tabs.length].id;
 }
 
+/** Reveal a tab without changing the vertical scroll of its screen. Rects work in both text directions. */
+function revealTab(list: HTMLElement, tab: HTMLElement) {
+  if (list.scrollWidth <= list.clientWidth + 1) return;
+  const frame = list.getBoundingClientRect();
+  const item = tab.getBoundingClientRect();
+  const zoom = frame.width / list.clientWidth;
+  const margin = Math.min(28 * zoom, (frame.width - item.width) / 2);
+  if (item.left < frame.left + margin) list.scrollLeft += (item.left - frame.left - margin) / zoom;
+  else if (item.right > frame.right - margin) list.scrollLeft += (item.right - frame.right + margin) / zoom;
+}
+
 /**
- * The tab strip: a pill track, the current tab chosen (white), the cursor volt. A tab is chosen as the cursor lands on
+ * The tab strip marks the current section with a white line. A tab is chosen as the cursor lands on
  * it (keys, D-pad), or by a click; the screen's shoulder buttons switch tabs through `adjacentTab`. Hovering does not
  * move the cursor here, since that would switch the page under the pointer. A strip too long for its pane scrolls
  * sideways, its cut ends fading out so it shows there is more.
  *
- * The chosen fill is one marker that glides to the new tab on a click or a shoulder button (useSlidingIndicator), and
+ * The underline glides to the new tab on a click or a shoulder button (useSlidingIndicator), and
  * lands at once when the cursor walks the strip; it follows a strip that wraps onto two rows.
  */
 export function Tabs<T extends string>({
@@ -122,7 +133,11 @@ export function Tabs<T extends string>({
       setEdges((e) => (sameEdges(e, next) ? e : next));
     };
     check();
-    const ro = new ResizeObserver(check);
+    const ro = new ResizeObserver(() => {
+      const chosen = list.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (chosen && list.clientWidth) revealTab(list, chosen);
+      check();
+    });
     ro.observe(list);
     list.addEventListener("scroll", check, { passive: true });
     // Measured before the display font arrived, the widths are the fallback's
@@ -138,14 +153,18 @@ export function Tabs<T extends string>({
     // `tabs` itself is a new array on most renders: its key says when the strip changed
   }, [squeeze, iconsOff, wrap, tabsKey]);
 
-  // Switched from outside (shoulder buttons) while the cursor is in the strip: the cursor follows the choice
+  // A shoulder press can switch tabs while the cursor is in the content. Scroll only this strip in that case,
+  // so the new choice is visible without pulling the rest of the page back to the header.
   useEffect(() => {
     const list = listRef.current;
     const active = document.activeElement;
-    if (!list || !active || !list.contains(active)) return;
+    if (!list) return;
     const tab = list.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(value)}"]`);
-    if (tab && tab !== active) tab.focus({ preventScroll: true });
-    tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!tab) return;
+    if (active && list.contains(active)) {
+      if (tab !== active) tab.focus({ preventScroll: true });
+      tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    } else if (list.clientWidth) revealTab(list, tab);
   }, [value]);
 
   const onFocus = (id: T) => (e: React.FocusEvent<HTMLButtonElement>) => {
@@ -195,8 +214,8 @@ export function Tabs<T extends string>({
           pointing.current = false;
         }}
         className={cx(
-          "relative flex min-w-0 gap-1 bg-lc-void/85 p-1 inset-ring inset-ring-lc-line inset-shadow-lc-groove",
-          wrap ? "flex-wrap rounded-lc-card" : "overflow-x-auto rounded-lc-track [scrollbar-width:none]",
+          "relative flex min-w-0 gap-1 border-b border-white/12 py-0.5",
+          wrap ? "flex-wrap" : "overflow-x-auto [scrollbar-width:none]",
           shared ? "w-full" : undefined,
         )}
         style={edgeFadeStyle(edges)}
@@ -205,7 +224,7 @@ export function Tabs<T extends string>({
           ref={indicatorRef}
           aria-hidden
           data-chosen=""
-          className={cx("lc-indicator rounded-lc-pill", CHOSEN_MARK, ready ? undefined : "invisible")}
+          className={cx("lc-indicator border-b-[3px] border-lc-chalk", ready ? undefined : "invisible")}
         />
         {tabs.map((t, i) => {
           const chosen = t.id === value;
@@ -231,13 +250,13 @@ export function Tabs<T extends string>({
               }}
               className={cx(
                 "group lc-title relative inline-flex shrink-0 cursor-pointer items-center rounded-lc-pill whitespace-nowrap",
-                squeeze ? "flex-1 justify-center gap-1.5 px-2" : fill ? "flex-1 justify-center gap-2 px-3" : "gap-2 px-4",
+                squeeze ? "flex-1 justify-center gap-1.5 px-2" : fill ? "flex-1 justify-center gap-2 px-3" : "gap-2 px-3.5 phone:px-3",
                 // A tab the cursor scrolls to stops clear of the strip's faded end
                 wrap ? undefined : "scroll-mx-7",
                 "pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0",
-                size === "md" ? "min-h-10 text-[15px]" : "min-h-9 text-[14px]",
+                size === "md" ? "min-h-10 text-lc-row-lg" : "min-h-9 text-lc-ui",
                 MOTION,
-                chosen ? (ready ? CHOSEN_INK : CHOSEN_PILL) : cx("text-lc-slate", HOVER_PILL),
+                chosen ? cx(CHOSEN_INK, !ready && "inset-shadow-[0_-3px_currentColor]") : cx("text-lc-slate", HOVER_PILL),
                 PRESSED_PILL,
                 CURSOR_PILL,
               )}

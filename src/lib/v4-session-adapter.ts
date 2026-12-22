@@ -1,8 +1,7 @@
 /**
- * The V4 sim on `/play`, opt-in by address only: `?sim=v4` (the page chooses), `?sim=sidecar`, `?sim=wasm-mt` or
- * `?sim=wasm-st`. drive-session.ts imports this module on demand, and only when one of them is in the address, so a
- * page without one loads none of it, starts no worker and no socket, and runs exactly as before. Nothing is stored:
- * the choice lives in the address.
+ * The V4 sim on `/play`: the game's physics, on every page. `?sim=sidecar`, `?sim=wasm-mt` or `?sim=wasm-st` in the
+ * address picks how it runs, for testing (else the page chooses: `selectSimBackend`). drive-session.ts imports this
+ * module on demand. Nothing is stored.
  *
  * While V4 runs, its player car (car 0) is the car that is drawn and that the camera follows, and the HUD reads its
  * shared buffer (`sabHud`, SabHudRuntime). The session's listeners of the drawn car read V4's telemetry too: the
@@ -56,7 +55,7 @@ import type { LedPlayerCar } from "@/lib/render/display-lead";
 import type { WebHidFfb } from "./input/webhid-ffb";
 import type { TrackFluxCoords, TrackFluxLine, V4AsphaltFlux } from "./render/webgpu";
 import type { TrackFluxFactory } from "./render/v4-session-hook";
-import type { ChassisSetup } from "./sim/car-setup";
+import { pctScale, type ChassisSetup } from "./sim/car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
 import { type CarPhysicsConfig, F12026_CAR_CONFIG } from "./sim/f12026-car/F12026CarConfig";
 import { LC26_TUNED_CONFIG } from "./sim/f12026-car/Lc26Tune";
@@ -104,11 +103,14 @@ import type { CarPoseSlot } from "./render/v4-sab-bridge";
 import type { V4FfbFeed } from "./input/v4-ffb";
 import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
 import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } from "./v4-visual-bridge";
+import { VEHICLE_MODELS } from "./cars/vehicle-models";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { circuitJson, newV4SessionState, V4SessionSync, type V4CircuitRules, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DrawWaitSlot } from "./v4-draw-wait";
-import { V4DriveController, parseV4SimOverride, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
+import { V4Driveline } from "./v4-driveline";
+import { V4Turbo } from "./v4-turbo";
+import { V4DriveController, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
 
 const DRIVEN_REAR: readonly [number, number] = [2, 3];
 const DRIVEN_FRONT: readonly [number, number] = [0, 1];
@@ -177,11 +179,6 @@ export function v4HudTyreGrip(vehicle: VehicleModelId): TyreGripLayers | null {
   return layers;
 }
 
-/** `?sim=` names a V4 backend (the gate drive-session.ts checks before importing this module) */
-export function v4SimRequested(search: string | null | undefined): boolean {
-  return parseV4SimOverride(search) !== null;
-}
-
 export interface Vec3Like {
   x: number;
   y: number;
@@ -222,6 +219,8 @@ export interface V4PlayOptions {
   webHidFfb?: Pick<WebHidFfb, "setNativeFfbSuppressed"> | null;
   /** The HUD runtime once the sim runs, and null when it stops */
   onSabHud?: (hud: SabHudRuntime | null) => void;
+  /** V4 will not drive this session: it could not start or set the car up, stopped, or the circuit has no road for it. Told once */
+  onUnavailable?: (kind: "failed" | "circuit", why: string) => void;
   log?: Pick<Console, "info" | "warn">;
   /**
    * The page's renderer and the WebGPU kit, read when V4 starts (null kit: WebGL, no track flux and the renderer not
@@ -242,6 +241,12 @@ export interface V4PlayOptions {
    * had them
    */
   hudSession?: () => CarTelemetry | null;
+  /**
+   * The driven car's telemetry as the page has it now (V4's, as drawn last), for what the HUD shows and the sim's frame
+   * does not carry: its sector, corner and slope, the pit lane, the others round it, the Boost and Overtake controls;
+   * absent: `hudSession`'s
+   */
+  hudDriven?: () => CarTelemetry | null;
   /**
    * The player's car-to-car contact counter as V4 has it (a V4 field's contacts of car 0), for the drawn car's
    * `telemetry.carContact`; absent or undefined: none
@@ -334,9 +339,8 @@ export function steerOf(inputs: Partial<ControlInputs>): number {
 type Phase = "waiting" | "configuring" | "ready" | "failed";
 
 export class V4PlaySession {
-  /** Starts V4 when `?sim=` asks for it: null when it doesn't, or when it could not start (logged, nothing left over) */
+  /** Starts V4: null when it could not start (logged, nothing left over) */
   static async start(opts: V4PlayOptions): Promise<V4PlaySession | null> {
-    if (!v4SimRequested(opts.search)) return null;
     const log = opts.log ?? console;
     const car = opts.car();
     const drive = opts.controller ?? new V4DriveController();
@@ -354,8 +358,9 @@ export class V4PlaySession {
         webHidFfb: opts.webHidFfb ?? null,
       });
     } catch (err) {
-      log.warn("[sim] V4 could not start; the TS sim drives:", err);
+      log.warn("[sim] V4 could not start:", err);
       await drive.dispose();
+      opts.onUnavailable?.("failed", err instanceof Error ? err.message : String(err));
       return null;
     }
     log.info(`[sim] V4 on ${res.backend}${res.fallbackReason ? ` (${res.fallbackReason})` : ""}`);
@@ -407,6 +412,8 @@ export class V4PlaySession {
   private hudDriving = true;
   /** What `onSabHud` was last told (the page starts with none) */
   private hudTold: SabHudRuntime | null = null;
+  /** `onUnavailable` was told */
+  private toldUnavailable = false;
   /** The track flux the road reads, its lap coordinates, and the sector count last passed on */
   private boundFlux: unknown = null;
   private coords: TrackFluxCoords | null = null;
@@ -485,11 +492,18 @@ export class V4PlaySession {
    * layer, or one that refuses it, is told once in the log and keeps driving on raw inputs
    */
   setDriverAids(json: string): void {
+    if (json !== this.aidsJson) {
+      // (`DriverAidsJson`'s two flags, read out of the text this session otherwise only passes on)
+      this.manualClutch = json.includes('"auto_shift":false') && json.includes('"auto_clutch":false');
+      if (this.visual.driveline) this.visual.driveline.manualClutch = this.manualClutch;
+    }
     this.aidsJson = json;
     this.pushDriverAids();
   }
 
   private aidsJson: string | null = null;
+  /** The driver works the clutch (the last aids') */
+  private manualClutch = false;
   /** The driver aids the sim has for the car spawned now (null: none since the spawn) */
   private aidsSent: string | null = null;
   private aidsInFlight = false;
@@ -698,6 +712,11 @@ export class V4PlaySession {
     if (this.opts.colliders() !== null) this.loadTrackOnce().catch(() => undefined);
   }
 
+  /** The circuit is with the sim (its colliders in on the page: `colliders()`); rejects where the sim refuses it */
+  circuitIn(): Promise<void> {
+    return this.loadTrackOnce();
+  }
+
   /** The run started over: car 0 goes back to the TS car's pose on the next frame, and is not drawn until it has */
   respawn(): void {
     this.respawnWanted = true;
@@ -735,9 +754,14 @@ export class V4PlaySession {
       // The driven car's tyres, for the temperature their grip is read at
       hud.setTyreGrip(v4HudTyreGrip(this.spawnedVehicle ?? this.opts.car().vehicle));
     }
+    const lost = this.disposed ? null : (this.failed ?? (this.flatGround ? "no road collider" : null));
+    if (lost !== null && !this.toldUnavailable) {
+      this.toldUnavailable = true;
+      this.opts.onUnavailable?.(this.failed !== null ? "failed" : "circuit", lost);
+    }
     if (hud === this.hudTold) return;
     this.hudTold?.setSessionSource(null);
-    hud?.setSessionSource(this.opts.hudSession ?? null);
+    hud?.setSessionSource(this.opts.hudSession ?? null, this.opts.hudDriven ?? null);
     this.hudTold = hud;
     this.opts.onSabHud?.(hud);
   }
@@ -1137,7 +1161,7 @@ export class V4PlaySession {
         this.stats.errors++;
         if (this.disposed) return;
         this.phase = "failed";
-        this.log.warn("[sim] V4 could not set the car up; the TS sim drives:", err);
+        this.log.warn("[sim] V4 could not set the car up:", err);
         this.poseHidden = true;
         this.syncHud();
       }
@@ -1203,6 +1227,13 @@ export class V4PlaySession {
     }
     await drive.applySetup(0, chassis, vehicle);
     this.stats.setups++;
+    if (vehicle !== this.spawnedVehicle || this.visual.driveline === null) {
+      const config = CAR_CONFIGS[vehicle];
+      this.visual.turbo = config?.engine.turbo ? new V4Turbo(config) : null;
+      this.visual.driveline = config ? new V4Driveline(config, VEHICLE_MODELS[vehicle].simProfile?.motorOnGearbox === true) : null;
+      if (this.visual.driveline) this.visual.driveline.manualClutch = this.manualClutch;
+    }
+    this.visual.wastegateShare = Math.min(1, Math.max(0.4, pctScale(chassis.turboBoostPct ?? 0)));
     const respawn = this.phase !== "ready" || this.respawnWanted || vehicle !== this.spawnedVehicle;
     if (respawn) {
       // The session's inputs for the place before the car is spawned there (a cold start is the spawn's; a race's fuel

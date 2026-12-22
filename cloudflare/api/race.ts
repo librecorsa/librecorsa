@@ -12,6 +12,7 @@
  *                     { t: "closed" | "full" | "started" | "taken" | "bad" | "update" } when it won't take the socket,
  *                     { t: "banned" } when the car's name, driver key or player account is barred (driver_bans)
  *                     ("update": the game is another version than this server's, PROTOCOL_VERSION, which it says in `v`,
+ *                     or it races on another physics revision (its socket's `sim`, v4-realism.ts `roomSimRevision`),
  *                     or a timed race, the hourly long race, has a game whose socket doesn't say `timed=1` and
  *                     `pits=1`: one that knows timed races, and has its crew in them)
  * Only the server ever sends a lobby, a start or a result. A socket speaks for one car: the id it connected with.
@@ -58,6 +59,7 @@ import { isRaceMinutes } from "../../src/lib/sim/race-length";
 import { ghostsOpeningLap } from "../../src/lib/sim/mp-contact";
 import { DRIVER_PACE, scheduledRace, type ScheduledRace } from "../../src/lib/net/race-rotation";
 import { lapPhysicsVersion } from "../../src/lib/sim/lap-types";
+import { roomSimRevision } from "../../src/lib/sim/v4-realism";
 import { addFinish, finishProblem, newResultBook, resultCloseMs, resultDue, resultMessage, setStewardTally, type FinishMessage, type ResultBook } from "../../src/lib/net/official-result";
 import { raceSeatsOn, MAX_CARS } from "../../src/lib/net/grid-slots";
 import { SERVER_RELAY_INTERVAL_MS, StateRelay } from "../../src/lib/net/state-relay";
@@ -88,6 +90,8 @@ import { storeRaceResult, type RaceEntrant } from "./results";
 import { workers, type D1Database, type D1PreparedStatement, type DurableObjectState, type Env, type ServerSocket } from "./types";
 
 export const RACE_SERVER_ID = "race_server";
+/** The physics revision a game's socket must say (`sim`): this server's V4 revision */
+const RACE_SIM = String(roomSimRevision(0, true));
 /** Most cars in a race; fewer on a circuit whose grid has fewer slots (`seats`) */
 export const MAX_RACERS = MAX_CARS;
 /** Names a look at the next race gives (the count covers everyone) */
@@ -320,8 +324,9 @@ export class RaceServer {
       return new Response("Expected a WebSocket", { status: 426 });
     }
     const q = new URL(request.url).searchParams;
-    // A game of another version (or on the old schedule) is told so before anything else, whichever race it asked for
-    if (q.get("v") !== String(PROTOCOL_VERSION) || q.get("sched") !== String(RACE_SCHEDULE_VERSION)) {
+    // A game of another version (or on the old schedule, or another physics revision) is told so before anything else,
+    // whichever race it asked for
+    if (q.get("v") !== String(PROTOCOL_VERSION) || q.get("sched") !== String(RACE_SCHEDULE_VERSION) || q.get("sim") !== RACE_SIM) {
       const pair = new workers.WebSocketPair();
       this.state.acceptWebSocket(pair[1], ["refused"]);
       send(pair[1], JSON.stringify({ t: "update", v: PROTOCOL_VERSION }));
@@ -337,7 +342,7 @@ export class RaceServer {
     const outcome = await this.connect(pair[1], q.get("peer") ?? "", q.get("token") ?? "", slot, q.get("v"), q.get("vehicle"), q.get("sched"), {
       split,
       spill: q.get("spill") === "1",
-    }, q.get("timed") === "1", q.get("pits") === "1");
+    }, q.get("timed") === "1", q.get("pits") === "1", q.get("sim"));
     if (outcome === "next") {
       // Not here: the Worker asks the next split, with this race's pair
       const meta = await this.getMeta();
@@ -421,7 +426,8 @@ export class RaceServer {
    * PROTOCOL_VERSION. `place.spill`: a full split (or a spilled one that doesn't know a car back in a race under way)
    * takes no socket and answers "next", for the Worker to ask the next split. `timed`: the game knows timed races (its
    * socket says `timed=1`); `pits`: it has its pit crew in them (`pits=1`). A timed race (the hourly long race) tells a
-   * game without both to reload, as another version
+   * game without both to reload, as another version. `sim`: the game's physics revision (its socket's `sim`; an older
+   * game says none): only the server's own V4 revision races
    */
   async connect(
     ws: ServerSocket,
@@ -434,6 +440,7 @@ export class RaceServer {
     place: SplitPlace = {},
     timed = true,
     pits = true,
+    sim: string | null = RACE_SIM,
   ): Promise<ConnectOutcome> {
     const refuse = (t: string, extra?: Record<string, unknown>): ConnectOutcome => {
       this.state.acceptWebSocket(ws, ["refused"]);
@@ -441,9 +448,9 @@ export class RaceServer {
       close(ws, 4000, t);
       return "taken";
     };
-    // Another version of the game (an older one says none), or one on the old schedule, can't race this one: it is
-    // told to reload
-    if (proto !== String(PROTOCOL_VERSION) || schedule !== String(RACE_SCHEDULE_VERSION)) return refuse("update");
+    // Another version of the game (an older one says none), one on the old schedule, or one on another physics
+    // revision (an older one says none) can't race this one: it is told to reload
+    if (proto !== String(PROTOCOL_VERSION) || schedule !== String(RACE_SCHEDULE_VERSION) || sim !== RACE_SIM) return refuse("update");
     if (!PEER_ID_RE.test(peer) || peer === RACE_SERVER_ID || !TOKEN_RE.test(token)) return refuse("bad");
     // A race kept from before the server chose the pairs: nobody is taken into it (it closes at its alarm)
     const stored = await this.getMeta();

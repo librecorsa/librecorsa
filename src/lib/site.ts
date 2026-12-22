@@ -22,6 +22,9 @@ export const PRESS_EMAIL = "press@librecorsa.org";
  */
 export const SUBREDDIT_URL = "https://www.reddit.com/r/librecorsa/";
 export const SUBREDDIT_NAME = "r/librecorsa";
+/** The game's official Discord server for clips, setups, lap times, and community racing */
+export const DISCORD_URL = "https://discord.gg/hCZCvsksgH";
+export const DISCORD_NAME = "Discord";
 /** Porting guides, app IDs and how the physics work (docs-site/, built from docs/) */
 export const DOCS_URL = "https://docs.librecorsa.org";
 /** The docs pages players look for most (docs-site/pages.mjs slugs), linked from the home page */

@@ -52,8 +52,6 @@ import {
   type ScreenSettings,
 } from "@/lib/display/screen-layout";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
-import { SIM_REALISM_LABELS, SIM_REALISM_LEVELS } from "@/lib/sim/sim-realism";
-import { realismInForce } from "@/lib/sim/v4-realism";
 import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
 import { ASSIST_SLIDERS, keyboardSelfSteerDefault, type AssistSliderSpec } from "@/lib/sim/steering-assist";
 import { racingLineHeld } from "@/lib/sim/room-racing-line";
@@ -365,17 +363,6 @@ export const brakeHelp = toggle({
   get label() { return rt("brakeAssist.label"); },
   hint: () => rt("brakeAssist.hint"),
   ...kb("brakeAssist"),
-});
-
-export const realism = choice("segmented", {
-  id: "realism",
-  get label() { return rt("realism.label"); },
-  hint: (env) => SIM_REALISM_LABELS[realismInForce(env.settings.realism, env.v4Physics === true)].detail,
-  options: () => SIM_REALISM_LEVELS.map((id) => ({ id, label: SIM_REALISM_LABELS[id].label })),
-  off: (env) => env.rulesFixed ?? (env.v4Physics ? rt("realism.v4Fixed") : null),
-  ...top("realism"),
-  // (shown at Full under V4, which runs nothing else; the saved choice is kept for the game's own physics)
-  read: (env) => realismInForce(env.settings.realism, env.v4Physics === true),
 });
 
 /** What each practice damage level does (an AI race sets its own in the race rules, an online race the room's) */
@@ -1447,41 +1434,35 @@ export const fpsCounter = toggle({
   ...hud("showFps"),
 });
 
-export const hudAdvanced: RowDef[] = [
-  toggle({
-    id: "inputTrace",
-    get label() { return rt("inputTrace.label"); },
-    advanced: true,
-    ...hud("inputTrace"),
-  }),
-  choice("segmented", {
-    id: "towerGaps",
-    get label() { return rt("towerGaps.label"); },
-    advanced: true,
-    options: () => [
-      { id: "interval", label: rt("towerGaps.options.interval") },
-      { id: "leader", label: rt("towerGaps.options.leader") },
-    ],
-    ...hud("towerGaps"),
-  }),
-  choice("segmented", {
-    id: "mapMode",
-    get label() { return rt("mapMode.label"); },
-    advanced: true,
-    options: () => [
-      { id: "full", label: rt("mapMode.options.full") },
-      { id: "local", label: rt("mapMode.options.local") },
-    ],
-    ...hud("mapMode"),
-  }),
-  toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, advanced: true, ...hud("splitGaps") }),
-  toggle({
-    id: "mfdAutoCollapse",
-    get label() { return rt("mfdAutoCollapse.label"); },
-    advanced: true,
-    ...hud("mfdAutoCollapse"),
-  }),
-];
+export const inputTrace = toggle({
+  id: "inputTrace",
+  get label() { return rt("inputTrace.label"); },
+  ...hud("inputTrace"),
+});
+export const towerGaps = choice("segmented", {
+  id: "towerGaps",
+  get label() { return rt("towerGaps.label"); },
+  options: () => [
+    { id: "interval", label: rt("towerGaps.options.interval") },
+    { id: "leader", label: rt("towerGaps.options.leader") },
+  ],
+  ...hud("towerGaps"),
+});
+export const mapMode = choice("segmented", {
+  id: "mapMode",
+  get label() { return rt("mapMode.label"); },
+  options: () => [
+    { id: "full", label: rt("mapMode.options.full") },
+    { id: "local", label: rt("mapMode.options.local") },
+  ],
+  ...hud("mapMode"),
+});
+export const splitGaps = toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, ...hud("splitGaps") });
+export const mfdAutoCollapse = toggle({
+  id: "mfdAutoCollapse",
+  get label() { return rt("mfdAutoCollapse.label"); },
+  ...hud("mfdAutoCollapse"),
+});
 
 // ---- Display > HUD > GT-Like layout (shown while it is the layout)
 
@@ -1970,7 +1951,7 @@ export const uiSoundVolume = slider({
   },
 });
 
-/** One switch per soundtrack track, by pool (Advanced): a track switched off never plays */
+/** One switch per soundtrack track, by pool: a track switched off never plays */
 export const musicTrackRows = (pool: MusicPool) =>
   MUSIC_TRACKS.filter((track) => track.pool === pool).map((track) =>
     toggle({
@@ -2010,5 +1991,3 @@ export const telemetryOut = toggle({
   advanced: true,
   ...wheel("telemetryOut"),
 });
-
-export const detail = ui("detail");

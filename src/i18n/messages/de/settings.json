@@ -2,23 +2,18 @@
   "screen": {
     "title": "Einstellungen",
     "dialogLabel": "Einstellungen",
-    "detailLabel": "Wie viele Einstellungen angezeigt werden",
-    "simple": "Einfach",
-    "advanced": "Erweitert",
     "close": "Schließen",
     "categoriesLabel": "Einstellungskategorien",
     "sectionsLabel": "Bereiche von {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Hier keine erweiterten Einstellungen",
-    "moreInAdvanced": "Mehr Einstellungen unter Erweitert",
-    "steeringInAdvanced": "Lenkhilfe ist unter Erweitert",
     "categories": {
       "driving": "Fahren",
       "controls": "Steuerung",
       "ffb": "Force Feedback",
       "display": "Anzeige",
       "audio": "Audio",
-      "profile": "Profil"
+      "profile": "Profil",
+      "wheel": "Lenkrad & FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Ändern",
       "tabs": "Tabs",
       "resetRow": "Zeile zurücksetzen",
-      "showAdvanced": "Erweitert zeigen",
-      "showSimple": "Einfach zeigen",
       "back": "Zurück"
-    }
+    },
+    "search": "Einstellungen suchen",
+    "instruments": "Instrumente",
+    "timing": "Zeiten und Daten",
+    "presentation": "Rennpräsentation",
+    "performance": "Leistung",
+    "imageQuality": "Bildqualität",
+    "steeringPedals": "Lenkung und Pedale",
+    "desktopLayouts": "Desktop-Layouts",
+    "touchHud": "Touch-HUD"
   },
   "field": {
     "resetRow": "{setting} auf Standard zurücksetzen",
@@ -67,8 +69,7 @@
     "resetTitle": "{card} zurücksetzen?",
     "resetConfirm": "Zurücksetzen",
     "resetBody": "Setzt {what} auf Standard zurück.",
-    "resetBodyDefault": "Setzt diese Einstellungen auf Standard zurück.",
-    "showAdvanced": "Erweitert zeigen"
+    "resetBodyDefault": "Setzt diese Einstellungen auf Standard zurück."
   },
   "values": {
     "off": "Aus",
@@ -192,14 +193,14 @@
       "hint": "Kuppelt für dich, so geht der Motor nie aus · Aus: manuelle Kupplung. Ältere Rennautos mit Kupplungspedal würgen ab, sobald du mit eingelegtem Gang ohne Kupplung anhältst",
       "off": {
         "gearbox": "Benötigt Schaltgetriebe",
-        "wheel": "Kupplung belegen unter Steuerung > Lenkrad",
+        "wheel": "Kupplung belegen unter Lenkrad & FFB > Lenkrad",
         "controller": "Kupplung belegen unter Steuerung > Controller",
         "touch": "Mit Touch-Steuerung nicht verfügbar",
         "keyboard": "Kupplung belegen unter Steuerung > Tastatur"
       },
       "overridden": {
         "gearbox": "Vorübergehend überschrieben (benötigt Schaltgetriebe); zum Wiederherstellen des Standards einschalten",
-        "wheel": "Vorübergehend überschrieben (Kupplung belegen unter Steuerung > Lenkrad); zum Wiederherstellen des Standards einschalten",
+        "wheel": "Vorübergehend überschrieben (Kupplung belegen unter Lenkrad & FFB > Lenkrad); zum Wiederherstellen des Standards einschalten",
         "controller": "Vorübergehend überschrieben (Kupplung belegen unter Steuerung > Controller); zum Wiederherstellen des Standards einschalten",
         "touch": "Vorübergehend überschrieben (mit Touch-Steuerung nicht verfügbar); zum Wiederherstellen des Standards einschalten",
         "keyboard": "Vorübergehend überschrieben (Kupplung belegen unter Steuerung > Tastatur); zum Wiederherstellen des Standards einschalten"
@@ -216,9 +217,6 @@
     "brakeAssist": {
       "label": "Bremshilfe",
       "hint": "Dosiert die Bremse beim Blockieren (Tastatur, ABS aus)"
-    },
-    "realism": {
-      "label": "Simulationsrealismus"
     },
     "launch": {
       "label": "Startmethode"
@@ -1493,7 +1491,8 @@
       "createHint": "Keine andere Anmeldung nötig",
       "create": "Erstellen",
       "needsBrowserCode": "Die Anmeldung mit {providers} braucht einen Browser. Melde dich auf librecorsa.org/account an, wähle „Code anzeigen“ und gib ihn hier ein.",
-      "needsBrowser": "Die Anmeldung mit {providers} braucht einen Browser."
+      "needsBrowser": "Die Anmeldung mit {providers} braucht einen Browser.",
+      "ageNote": "Konten sind für Spieler ab 13 Jahren gedacht (oder dem Mindestalter für digitale Einwilligung in deinem Land)."
     },
     "signedIn": {
       "yourAccount": "Dein Konto",

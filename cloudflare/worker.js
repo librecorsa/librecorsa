@@ -45,6 +45,11 @@ const MAX_LAPS = 2000;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.protocol === "http:" && url.hostname === "librecorsa.org") {
+      const httpsUrl = new URL(url.toString());
+      httpsUrl.protocol = "https:";
+      return Response.redirect(httpsUrl.toString(), 301);
+    }
     if (url.pathname === COEP_REPORT_PATH) return coepReport(request, env);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return handleApi(request, env, url);
     return withCoepReportOnly(await serveSite(request, env, url), env, url);
@@ -59,18 +64,26 @@ export default {
 async function serveSite(request, env, url) {
   if (url.pathname === "/__migrate") return migrate(request);
   if (request.method === "GET" || request.method === "HEAD") {
+    if (url.pathname.length > 1 && url.pathname.endsWith("/") && env.ASSETS) {
+      const strippedUrl = new URL(url.toString());
+      strippedUrl.pathname = url.pathname.replace(/\/+$/, "") || "/";
+      const candidate = await env.ASSETS.fetch(new Request(strippedUrl, { method: "HEAD" }));
+      if (candidate.status === 200) {
+        return Response.redirect(strippedUrl.toString(), 301);
+      }
+    }
     const key = bucketKey(url);
     if (key && isHostedKey(key) && proxyRefusal(request.headers)) return refusedResponse();
     const large = key && (await fromBucket(request, env, key));
     if (large) return large;
   }
-  return notFound(env, url);
+  return notFound(request, env, url);
 }
 
 // ---- COEP report-only staging (COEP_REPORT_ONLY "on")
-export const COEP_REPORT_PATH = "/api/coep-report";
+const COEP_REPORT_PATH = "/api/coep-report";
 /** The most a report POST may carry (bytes) */
-export const COEP_REPORT_MAX_BYTES = 16 * 1024;
+const COEP_REPORT_MAX_BYTES = 16 * 1024;
 /** Reports summarised per POST (a browser batches several) */
 const COEP_REPORTS_LOGGED = 20;
 
@@ -168,11 +181,71 @@ async function coepReport(request, env) {
   return plain(204);
 }
 
-async function notFound(env, url) {
+/**
+ * True when an Accept header explicitly requests text/markdown with q > 0 and weights it at least as high as
+ * text/html (or matching wildcards when text/html is omitted). Respects q=0 exclusions per RFC 9110.
+ */
+function acceptsMarkdown(acceptHeader) {
+  if (!acceptHeader) return false;
+  let mdQ = null;
+  let htmlExactQ = null;
+  let textWildQ = null;
+  let anyWildQ = null;
+  for (const part of acceptHeader.split(",")) {
+    const tokens = part.split(";").map((t) => t.trim());
+    const type = tokens[0]?.toLowerCase();
+    if (!type) continue;
+    let q = 1;
+    let valid = true;
+    for (let i = 1; i < tokens.length; i++) {
+      const m = /^q\s*=\s*([0-9]+(?:\.[0-9]*)?)$/i.exec(tokens[i]);
+      if (!m) continue;
+      const parsed = Number(m[1]);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+        valid = false;
+        break;
+      }
+      q = parsed;
+      break;
+    }
+    if (!valid) continue;
+    if (type === "text/markdown") mdQ = mdQ === null ? q : Math.max(mdQ, q);
+    else if (type === "text/html") htmlExactQ = htmlExactQ === null ? q : Math.max(htmlExactQ, q);
+    else if (type === "text/*") textWildQ = textWildQ === null ? q : Math.max(textWildQ, q);
+    else if (type === "*/*") anyWildQ = anyWildQ === null ? q : Math.max(anyWildQ, q);
+  }
+  if (mdQ === null || mdQ <= 0) return false;
+  const htmlQ = htmlExactQ ?? textWildQ ?? anyWildQ ?? 0;
+  return mdQ >= htmlQ;
+}
+
+async function notFound(request, env, url) {
+  if (acceptsMarkdown(request.headers.get("Accept"))) {
+    const body = `# 404 Not Found
+
+The requested path \`${url.pathname}\` does not exist on librecorsa.org.
+
+## Useful resources
+
+- [LibreCorsa LLM Guide (llms.txt)](https://librecorsa.org/llms.txt)
+- [Sitemap](https://librecorsa.org/sitemap.xml)
+- [OpenAPI 3.1 Specification](https://librecorsa.org/openapi.json)
+- [LibreCorsa Documentation](https://docs.librecorsa.org/)
+`;
+    return new Response(request.method === "HEAD" ? null : body, {
+      status: 404,
+      headers: {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Cache-Control": "no-store",
+        Vary: "Accept",
+      },
+    });
+  }
   const page = await env.ASSETS.fetch(new URL("/404.html", url));
   const headers = new Headers(page.headers);
   // Not kept at the edge: a path that 404s now may be a file the next upload adds
   headers.set("Cache-Control", "no-store");
+  headers.set("Vary", "Accept");
   headers.delete("ETag");
   return new Response(page.body, { status: 404, headers });
 }

@@ -189,7 +189,7 @@ function raceFuelRealismChecks(): void {
 }
 
 function realismUnderV4(): void {
-  check("6. ?sim=v4, sidecar, wasm-mt and wasm-st make V4 the physics; none or another ?sim= does not", ["?sim=v4", "?a=1&sim=sidecar", "?sim=wasm-mt", "?sim=wasm-st"].every(v4PhysicsRequested) && ![null, "", "?sim=ts", "?v4wait=1"].some(v4PhysicsRequested));
+  check("6. V4 is the physics whatever the address says", [undefined, null, "", "?sim=ts", "?sim=main", "?sim=worker", "?v4wait=1", "?sim=v4", "?a=1&sim=sidecar", "?sim=wasm-mt", "?sim=wasm-st"].every((s) => v4PhysicsRequested(s)));
   check("6. the realism in force: full under V4 whatever is chosen, the choice otherwise", realismInForce("casual", true) === "full" && realismInForce("standard", true) === "full" && realismInForce("casual", false) === "casual");
 }
 

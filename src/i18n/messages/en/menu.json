@@ -89,7 +89,7 @@
     "bothPhysics": "You drove {circuit} by <maker>{circuitMaker}</maker> in the {car}, physics by <maker>{carMaker}</maker>.",
     "close": "Close",
     "thanks": "They make these for free. If you enjoyed the drive, you can thank them directly.",
-    "own": "LibreCorsa is free and made by one person. If you play often, a monthly coffee keeps the servers running.",
+    "own": "LibreCorsa is free and made by one person. If you play often, a monthly coffee keeps the servers running (renews automatically each month on Buy Me a Coffee until cancelled).",
     "ownButton": "Support LibreCorsa"
   },
   "credits": {
@@ -98,7 +98,7 @@
     "supportModdersBody": "The circuits and cars are their work. Each entry notes how it's included: with permission, under its original licence, or with no licence stated. If you enjoy their work, you can thank them directly.",
     "moreWorks": "{works} and {count} more",
     "physicsTitle": "Physics & dynamics",
-    "physicsBody": "500 Hz 6-DOF rigid-body solver, Pacejka Magic Formula and normalised-slip tyre models with 9-node thermal dynamics, active aerodynamics, and hybrid ERS.",
+    "physicsBody": "500 Hz 6-DOF rigid-body physics written in Rust, with a brush tyre model, tyre heat and wear, active aerodynamics, and hybrid ERS.",
     "graphicsTitle": "Graphics & audio",
     "graphicsBody": "3D lighting with tyre deformation, full day-to-night cycle, rain with wet and drying tracks, headlights and track lighting for night races, and layered engine and track audio.",
     "hudTitle": "HUD layouts",
@@ -286,10 +286,11 @@
     "weeklyTitle": "Weekly",
     "timeLeft": "{timeLeft} left",
     "rules": "Rules",
-    "about": "Fixed car, factory setup and aero, spec tyre, locked assists and realism, dry track at the week's time of day. Electronics start at factory settings and can be adjusted in-car. Flying laps, strict track limits.",
-    "aboutWithRaces": "Fixed car, factory setup and aero, spec tyre, locked assists and realism, dry track at the week's time of day. Electronics start at factory settings and can be adjusted in-car. Flying laps, strict track limits. Weekly races are also in Multiplayer.",
-    "aboutOwnSetup": "Fixed car, spec tyre, locked assists and realism on a dry track. Open setup. Flying laps, strict track limits.",
-    "aboutMiddleGear": "Fixed car on factory chassis setup and tyre pressures, spec tyre, locked assists and realism, dry track. Flying laps, strict track limits.",
+    "about": "Fixed car, factory setup and aero, spec tyre, locked assists, dry track at the week's time of day. Electronics start at factory settings and can be adjusted in-car. Flying laps, strict track limits.",
+    "aboutWithRaces": "Fixed car, factory setup and aero, spec tyre, locked assists, dry track at the week's time of day. Electronics start at factory settings and can be adjusted in-car. Flying laps, strict track limits. Weekly races are also in Multiplayer.",
+    "aboutOwnSetup": "Fixed car, spec tyre, locked assists on a dry track. Open setup. Flying laps, strict track limits.",
+    "aboutMiddleGear": "Fixed car on factory chassis setup and tyre pressures, spec tyre, locked assists, dry track. Flying laps, strict track limits.",
+    "restarted": "This board started again with Physics V4. Earlier times are on the V3 board.",
     "drive": "Drive challenge",
     "driveShort": "Drive",
     "unavailable": "Circuit or car unavailable in this build. Play on librecorsa.org.",
@@ -350,9 +351,6 @@
     "grip": "Grip",
     "gripEvolution": "Grip evolution",
     "gripStatic": "Static",
-    "realism": "Simulation realism",
-    "realismHint": "{level}: {detail}",
-    "settings": "Settings",
     "sessionReset": "Changes reset current weather and track grip."
   },
   "garage": {
@@ -448,7 +446,7 @@
     "tyresNow": "Tyres and brakes now",
     "trialFixedAll": "Fixed factory setup, aero, spec tyre and time of day for everyone. Electronics start at factory settings and can be adjusted in-car. Your livery stays, and your setup returns when you leave.",
     "trialFixedSetup": "Fixed factory chassis setup, tyre pressures and spec tyre. Livery, aero package and electronics are open.",
-    "trialFixedTyre": "Spec tyre, assists and realism are locked for this challenge. Setup and livery are open.",
+    "trialFixedTyre": "Spec tyre and assists are locked for this challenge. Setup and livery are open.",
     "raceFixedSetup": "Fixed factory setup and aero for the whole grid; setup changes are locked until the race ends, then your setup returns. Tyre, electronics and livery are open.",
     "dialDiffMid": "Diff mid",
     "tabChassis": "Chassis",
@@ -494,6 +492,15 @@
     "reloadPage": "Reload page",
     "retry": "Try again",
     "lower": "Switch to Low and reload"
+  },
+  "physicsLost": {
+    "failedTitle": "The physics stopped working",
+    "failedBody": "The part of the game that drives the cars couldn't start, or it stopped. Reload the page to drive again. If it keeps happening, close other tabs or update your browser.",
+    "circuitTitle": "This circuit can't be driven",
+    "circuitBody": "It has no road surface for the cars to drive on. Choose another circuit.",
+    "circuitAction": "Load another circuit",
+    "downloadTitle": "The circuit didn't load",
+    "downloadBody": "Check your connection, then reload the page."
   },
   "install": {
     "button": "Install app",

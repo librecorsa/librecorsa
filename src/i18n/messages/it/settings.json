@@ -2,23 +2,18 @@
   "screen": {
     "title": "Impostazioni",
     "dialogLabel": "Impostazioni",
-    "detailLabel": "Quante impostazioni mostrare",
-    "simple": "Semplice",
-    "advanced": "Avanzate",
     "close": "Chiudi",
     "categoriesLabel": "Categorie delle impostazioni",
     "sectionsLabel": "Sezioni di {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Nessuna impostazione avanzata in questa pagina",
-    "moreInAdvanced": "Altre impostazioni in Avanzate",
-    "steeringInAdvanced": "L’assistenza allo sterzo è in Avanzate",
     "categories": {
       "driving": "Guida",
       "controls": "Comandi",
       "ffb": "Force feedback",
       "display": "Schermo",
       "audio": "Audio",
-      "profile": "Profilo e dati"
+      "profile": "Profilo e dati",
+      "wheel": "Volante e FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Cambia",
       "tabs": "Schede",
       "resetRow": "Reimposta riga",
-      "showAdvanced": "Mostra avanzate",
-      "showSimple": "Mostra semplici",
       "back": "Indietro"
-    }
+    },
+    "search": "Cerca impostazioni",
+    "instruments": "Strumenti",
+    "timing": "Tempi e dati",
+    "presentation": "Presentazione gara",
+    "performance": "Prestazioni",
+    "imageQuality": "Qualità immagine",
+    "steeringPedals": "Sterzo e pedali",
+    "desktopLayouts": "Layout desktop",
+    "touchHud": "HUD touch"
   },
   "field": {
     "resetRow": "Ripristina {setting} al valore predefinito",
@@ -67,8 +69,7 @@
     "resetTitle": "Reimpostare {card}?",
     "resetConfirm": "Reimposta",
     "resetBody": "Riporta {what} ai valori predefiniti.",
-    "resetBodyDefault": "Riporta queste impostazioni ai valori predefiniti.",
-    "showAdvanced": "Mostra avanzate"
+    "resetBodyDefault": "Riporta queste impostazioni ai valori predefiniti."
   },
   "values": {
     "off": "Off",
@@ -192,14 +193,14 @@
       "hint": "Gestisce la frizione per te, così il motore non si spegne mai · Off: frizione manuale. Le auto da corsa più vecchie con il pedale della frizione si spengono ogni volta che ti fermi con la marcia inserita senza premerla",
       "off": {
         "gearbox": "Richiede il cambio manuale",
-        "wheel": "Assegna la frizione in Comandi > Volante",
+        "wheel": "Assegna la frizione in Volante e FFB > Volante",
         "controller": "Assegna la frizione in Comandi > Controller",
         "touch": "Non disponibile con i comandi touch",
         "keyboard": "Assegna la frizione in Comandi > Tastiera"
       },
       "overridden": {
         "gearbox": "Temporaneamente forzata (richiede il cambio manuale); attivala per ripristinare il predefinito",
-        "wheel": "Temporaneamente forzata (assegna la frizione in comandi > volante); attivala per ripristinare il predefinito",
+        "wheel": "Temporaneamente forzata (assegna la frizione in Volante e FFB > Volante); attivala per ripristinare il predefinito",
         "controller": "Temporaneamente forzata (assegna la frizione in comandi > controller); attivala per ripristinare il predefinito",
         "touch": "Temporaneamente forzata (non disponibile con i comandi touch); attivala per ripristinare il predefinito",
         "keyboard": "Temporaneamente forzata (assegna la frizione in comandi > tastiera); attivala per ripristinare il predefinito"
@@ -216,9 +217,6 @@
     "brakeAssist": {
       "label": "Aiuto freno",
       "hint": "Modula il freno al bloccaggio (tastiera, ABS off)"
-    },
-    "realism": {
-      "label": "Realismo della simulazione"
     },
     "launch": {
       "label": "Avvio"
@@ -1493,7 +1491,8 @@
       "createHint": "Non serve nessun altro accesso",
       "create": "Crea",
       "needsBrowserCode": "L’accesso con {providers} richiede un browser. Accedi su librecorsa.org/account, scegli Mostra un codice e digitalo qui.",
-      "needsBrowser": "L’accesso con {providers} richiede un browser."
+      "needsBrowser": "L’accesso con {providers} richiede un browser.",
+      "ageNote": "Gli account sono riservati ai giocatori di almeno 13 anni (o all’età minima per il consenso digitale nel tuo Paese)."
     },
     "signedIn": {
       "yourAccount": "Il tuo account",

@@ -89,7 +89,7 @@
     "bothPhysics": "Vous avez conduit sur {circuit}, créé par <maker>{circuitMaker}</maker>, avec la {car}, physique de <maker>{carMaker}</maker>.",
     "close": "Fermer",
     "thanks": "Ils créent tout cela gratuitement. Si vous avez aimé conduire, vous pouvez les remercier directement.",
-    "own": "LibreCorsa est gratuit et fait par une seule personne. Si vous jouez souvent, un café par mois fait tourner les serveurs.",
+    "own": "LibreCorsa est gratuit et fait par une seule personne. Si vous jouez souvent, un café par mois fait tourner les serveurs (renouvelé automatiquement chaque mois sur Buy Me a Coffee jusqu’à annulation).",
     "ownButton": "Soutenir LibreCorsa"
   },
   "credits": {
@@ -98,7 +98,7 @@
     "supportModdersBody": "Les circuits et les voitures sont leur travail. Les crédits indiquent comment chacun est inclus : avec l’autorisation de son auteur, sous la licence avec laquelle il a été publié, ou sans licence indiquée. Si l’un d’eux vous plaît, vous pouvez remercier directement son auteur.",
     "moreWorks": "{works} et {count} de plus",
     "physicsTitle": "Physique et dynamique",
-    "physicsBody": "Solveur de corps rigides 6-DOF à 500 Hz, modèles de pneus Pacejka Magic Formula et à glissement normalisé avec dynamique thermique à 9 nœuds, aérodynamique active et ERS hybride.",
+    "physicsBody": "Physique de corps rigide 6-DOF à 500 Hz écrite en Rust, avec un modèle de pneu à brosse, température et usure des pneus, aérodynamique active et ERS hybride.",
     "graphicsTitle": "Graphismes et audio",
     "graphicsBody": "Rendu WebGL2 PBR avec déformation des pneus sur GPU, heures de la journée de l’aube à la nuit, pluie avec pistes mouillées puis séchantes, phares et lampadaires de circuit pour les courses de nuit, et synthèse Web Audio multicouche.",
     "hudTitle": "Dispositions du HUD",
@@ -286,10 +286,11 @@
     "weeklyTitle": "Hebdomadaire",
     "timeLeft": "Reste {timeLeft}",
     "rules": "Règles",
-    "about": "Même voiture et mêmes réglages pour tous : les réglages et le kit aéro d’origine de la voiture, un seul pneu, aides et réalisme imposés, piste sèche à l’heure de la journée fixée pour la semaine. Vous partez avec l’électronique d’origine de la voiture et pouvez la modifier depuis l’habitacle. Tours lancés, limites de piste strictes.",
-    "aboutWithRaces": "Même voiture et mêmes réglages pour tous : les réglages et le kit aéro d’origine de la voiture, un seul pneu, aides et réalisme imposés, piste sèche à l’heure de la journée fixée pour la semaine. Vous partez avec l’électronique d’origine de la voiture et pouvez la modifier depuis l’habitacle. Tours lancés, limites de piste strictes. Courses hebdomadaires disponibles en Multijoueur.",
-    "aboutOwnSetup": "Même voiture, même pneu, mêmes aides et même réalisme pour tous, sur piste sèche. Les réglages sont les vôtres. Tours lancés, limites de piste strictes.",
-    "aboutMiddleGear": "Même voiture pour tous, avec ses réglages de châssis et ses pressions d’origine, un seul pneu, aides et réalisme imposés, piste sèche. Tours lancés, limites de piste strictes.",
+    "about": "Même voiture et mêmes réglages pour tous : les réglages et le kit aéro d’origine de la voiture, un seul pneu, aides imposées, piste sèche à l’heure de la journée fixée pour la semaine. Vous partez avec l’électronique d’origine de la voiture et pouvez la modifier depuis l’habitacle. Tours lancés, limites de piste strictes.",
+    "aboutWithRaces": "Même voiture et mêmes réglages pour tous : les réglages et le kit aéro d’origine de la voiture, un seul pneu, aides imposées, piste sèche à l’heure de la journée fixée pour la semaine. Vous partez avec l’électronique d’origine de la voiture et pouvez la modifier depuis l’habitacle. Tours lancés, limites de piste strictes. Courses hebdomadaires disponibles en Multijoueur.",
+    "aboutOwnSetup": "Même voiture, même pneu et mêmes aides pour tous, sur piste sèche. Les réglages sont les vôtres. Tours lancés, limites de piste strictes.",
+    "aboutMiddleGear": "Même voiture pour tous, avec ses réglages de châssis et ses pressions d’origine, un seul pneu, aides imposées, piste sèche. Tours lancés, limites de piste strictes.",
+    "restarted": "Ce classement a redémarré avec la Physique V4. Les temps précédents sont dans le classement V3.",
     "drive": "Lancer le défi",
     "driveShort": "Conduire",
     "unavailable": "Circuit ou voiture indisponible dans cette version. Jouez sur librecorsa.org.",
@@ -350,9 +351,6 @@
     "grip": "Adhérence",
     "gripEvolution": "Évolution de l’adhérence",
     "gripStatic": "Statique",
-    "realism": "Réalisme de la simulation",
-    "realismHint": "{level} : {detail}",
-    "settings": "Paramètres",
     "sessionReset": "Les changements réinitialisent la météo et l’adhérence de la piste actuelles."
   },
   "garage": {
@@ -448,7 +446,7 @@
     "tyresNow": "Pneus et freins actuels",
     "trialFixedAll": "Tout le monde roule avec les réglages et le kit aéro d’origine de cette voiture, sur le pneu du défi, à l’heure de la journée fixée pour la semaine. Vous partez avec l’électronique d’origine de la voiture et pouvez la modifier depuis l’habitacle. La livrée est à vous, et vos réglages reviennent quand vous quittez le défi.",
     "trialFixedSetup": "Tout le monde roule avec les réglages de châssis et les pressions d’origine de cette voiture, sur le pneu du défi. La livrée, le kit aéro et l’électronique sont à vous.",
-    "trialFixedTyre": "Le pneu, les aides et le réalisme sont ceux du défi. Les réglages et la livrée sont à vous.",
+    "trialFixedTyre": "Le pneu et les aides sont ceux du défi. Les réglages et la livrée sont à vous.",
     "raceFixedSetup": "Toutes les voitures de cette course roulent avec les réglages et le kit aéro d’origine de la voiture, donc les réglages sont verrouillés jusqu’à la fin. Vos réglages reviennent après la course. Le pneu, l’électronique et la livrée sont à vous.",
     "dialDiffMid": "Diff. milieu",
     "tabChassis": "Châssis",
@@ -494,6 +492,15 @@
     "reloadPage": "Recharger la page",
     "retry": "Réessayer",
     "lower": "Passer en qualité Basse et recharger"
+  },
+  "physicsLost": {
+    "failedTitle": "La physique ne fonctionne plus",
+    "failedBody": "La partie du jeu qui fait rouler les voitures n’a pas pu démarrer ou s’est arrêtée. Rechargez la page pour reprendre le volant. Si cela se reproduit, fermez d’autres onglets ou mettez votre navigateur à jour.",
+    "circuitTitle": "Ce circuit n’est pas praticable",
+    "circuitBody": "Il n’a pas de surface sur laquelle les voitures peuvent rouler. Choisissez un autre circuit.",
+    "circuitAction": "Charger un autre circuit",
+    "downloadTitle": "Le circuit ne s’est pas chargé",
+    "downloadBody": "Vérifiez votre connexion, puis rechargez la page."
   },
   "install": {
     "button": "Installer l’app",

@@ -2,6 +2,7 @@
  * V4LapClock (node --expose-gc --import tsx src/lib/sim/v4-lap-clock-test.ts): a car driven round a 3,000 m lap at a
  * steady speed, read once a frame (1/60 s), against the times worked out by hand; and a reading allocates nothing
  */
+import { LapRecorder } from "./lap-recorder";
 import { V4LapClock, sectorStartsOf } from "./v4-lap-clock";
 
 let failures = 0;
@@ -214,6 +215,178 @@ else {
   t = run(ns, 0, 1995, 0, 1);
   run(ns, t + FRAME, 1995, 30, 52);
   check("10. a hill climb without sectors: the run timed, no sectors", ns.lapCount === 2 && near(ns.lastLapTimeMs, 50_000, 1e-6) && ns.sectorTimesMs.every((x) => x === 0), `${ns.lastLapTimeMs} ${ns.sectorTimesMs.join()}`);
+}
+
+// 11. A flashback: the lap goes on from the time it showed at the moment chosen, its sectors too, and it never counts,
+// however little of it was left to drive
+{
+  // Practice: the car alone goes back, the sim's clock runs on. 60 m/s: 50 s a lap. Out lap 5 s, lap 1 counts, 40 s into
+  // lap 2 (s = 2,400) back by 15 s (to 25 s in, s = 1,500)
+  const c = new V4LapClock(track);
+  let t = drive(c, 0, 2700, 60, 5 + 50 + 40);
+  const best = c.bestLapTimeMs;
+  check("11. 40 s into lap 2, two sectors done", c.lapCount === 2 && near(c.currentLapTimeMs, 40_000, 1e-3) && near(c.sectorTimesMs[1], 50_000 / 3, 1e-6) && near(best, 50_000, 1e-6), `${c.lapCount} ${c.currentLapTimeMs}`);
+  c.rewind(15, false);
+  check("11. at once: the lap can't count", c.lapInvalid);
+  // (the sim ran 0.1 s while the car was put back)
+  t += 0.1;
+  c.update(t, 1500);
+  check("11. the clock goes on from the time at that moment", c.lapCount === 2 && !c.outLap && near(c.currentLapTimeMs, 25_000, 1e-3), `${c.lapCount} ${c.outLap} ${c.currentLapTimeMs}`);
+  // On to the line: 25 s more
+  drive(c, t, 1500, 60, 25.05);
+  check("11. sector 2 is its time up to the moment and on (16,666.67 ms), not from the flashback", near(c.sectorTimesMs[1], 50_000 / 3, 1e-3), c.sectorTimesMs.join());
+  check("11. the lap ends at its whole time, not as a fast one", c.lapCount === 3 && near(c.lastLapTimeMs, 50_000, 1e-3), `${c.lapCount} ${c.lastLapTimeMs}`);
+  check("11. it does not count, and no best is from it", !c.lastLapValid && c.bestLapTimeMs === best && c.bestSectorTimesMs.every((x) => near(x, 50_000 / 3, 1e-6)), `${c.lastLapValid} ${c.bestLapTimeMs} ${c.bestSectorTimesMs.join()}`);
+  check("11. the next lap counts again", !c.lapInvalid && !c.outLap);
+}
+{
+  // Back over the line, into the lap before: that lap again, not a new one; and a second flashback after the first
+  const c = new V4LapClock(track);
+  let t = drive(c, 0, 2700, 60, 5 + 50 + 3);
+  check("11b. 3 s into lap 2", c.lapCount === 2 && near(c.currentLapTimeMs, 3000, 1e-3), `${c.lapCount} ${c.currentLapTimeMs}`);
+  c.rewind(5, false);
+  t += FRAME;
+  c.update(t, 2880);
+  check("11b. back in lap 1, 48 s in", c.lapCount === 1 && !c.outLap && c.lapInvalid && near(c.currentLapTimeMs, 48_000, 1e-3), `${c.lapCount} ${c.currentLapTimeMs}`);
+  t = drive(c, t, 2880, 60, 1);
+  c.rewind(11, false);
+  t += FRAME;
+  c.update(t, 2280);
+  check("11b. again, 10 s further back than the first: 38 s in", c.lapCount === 1 && c.lapInvalid && near(c.currentLapTimeMs, 38_000, 1e-3), `${c.lapCount} ${c.currentLapTimeMs}`);
+  drive(c, t, 2280, 60, 13);
+  check("11b. lap 1 ends at 50 s, uncounted; lap 2 begins", c.lapCount === 2 && near(c.lastLapTimeMs, 50_000, 1e-3) && !c.lastLapValid && !c.lapInvalid, `${c.lapCount} ${c.lastLapTimeMs} ${c.lastLapValid}`);
+}
+{
+  // A race: V4's whole world goes back with its clock; a reading from before that is left out
+  const c = new V4LapClock(track);
+  const t = drive(c, 0, 2700, 60, 5 + 50 + 20);
+  c.rewind(12, true);
+  c.update(t + FRAME, 1201);
+  check("11c. a reading of the race that no longer happened is left out", near(c.currentLapTimeMs, 20_000, 1e-3), `${c.currentLapTimeMs}`);
+  c.update(t - 12, 480);
+  check("11c. the lap at the world's own time", c.lapCount === 2 && c.lapInvalid && !c.outLap && near(c.currentLapTimeMs, 8000, 1e-3), `${c.lapCount} ${c.currentLapTimeMs}`);
+  drive(c, t - 12, 480, 60, 43);
+  check("11c. it ends at 50 s, uncounted", c.lapCount === 3 && near(c.lastLapTimeMs, 50_000, 1e-3) && !c.lastLapValid, `${c.lapCount} ${c.lastLapTimeMs}`);
+  // A world that never goes back leaves no lap to time
+  c.rewind(5, true);
+  drive(c, t + 40, 2000, 60, 3);
+  check("11c. never went back: an out lap", c.outLap, `${c.lapCount} ${c.currentLapTimeMs}`);
+}
+{
+  // In the out lap; and further back than the clock knows
+  const c = new V4LapClock(track);
+  const t = drive(c, 0, 1500, 60, 20);
+  c.rewind(5, false);
+  c.update(t + FRAME, 2400);
+  check("11d. an out lap stays one, its time that of the moment", c.outLap && !c.lapInvalid && near(c.currentLapTimeMs, 15_000, 1e-3), `${c.outLap} ${c.currentLapTimeMs}`);
+  c.rewind(500, false);
+  c.update(t + 2 * FRAME, 2400);
+  c.update(t + 3 * FRAME, 2401);
+  check("11d. further back than it knows: an out lap from there", c.outLap && c.currentLapTimeMs < 100, `${c.outLap} ${c.currentLapTimeMs}`);
+}
+{
+  // The moment and the place a few ms apart at the line: the place decides, so the count stays right
+  const c = new V4LapClock(track);
+  const t = drive(c, 0, 2700, 60, 5 + 50 + 10);
+  c.rewind(10.01, false);
+  c.update(t + FRAME, 1);
+  check("11e. just past the line by its place: lap 2", c.lapCount === 2 && c.currentLapTimeMs < 50, `${c.lapCount} ${c.currentLapTimeMs}`);
+  c.update(t + 2 * FRAME, 2);
+  c.rewind(0, false);
+  c.update(t + 3 * FRAME, 2999);
+  check("11e. just before it by its place: lap 1, 50 s in", c.lapCount === 1 && near(c.currentLapTimeMs, 50_000, 60), `${c.lapCount} ${c.currentLapTimeMs}`);
+}
+{
+  // A hill climb: the run under way goes on from its time and never counts
+  const c = new V4LapClock({ lapLengthM: 2000, sectorStartsM: [500, 1000], pointToPoint: { finishS: 1500 } });
+  for (let k = 0; k < 60; k++) c.update(k * FRAME, 1995, 0);
+  let t = 60 * FRAME;
+  const go = (s0: number, seconds: number) => {
+    const a = t;
+    for (let i = 0; i <= seconds * 60; i++) {
+      t = a + i * FRAME;
+      c.update(t, (s0 + 30 * (t - a)) % 2000, 30);
+    }
+  };
+  go(1995, 20);
+  check("11f. a run under way, valid", !c.lapInvalid && c.currentLapTimeMs > 19_000, `${c.currentLapTimeMs}`);
+  const was = c.currentLapTimeMs;
+  c.rewind(10, false);
+  t += FRAME;
+  c.update(t, 295, 30);
+  check("11f. the run from its time then, not counting", c.lapInvalid && near(c.currentLapTimeMs, was - 10_000, 1e-3), `${was} ${c.currentLapTimeMs}`);
+  go(295, 42);
+  check("11f. it ends at its whole time, no best", near(c.lastLapTimeMs, 50_000, 30) && !c.lastLapValid && c.bestLapTimeMs === null, `${c.lastLapTimeMs} ${c.lastLapValid} ${c.bestLapTimeMs}`);
+}
+
+// 12. The lap recorder on V4's clock, as the page runs them (drive-session.ts), through a flashback at every part of a lap
+// by every reach from 0 to past the line: no lap that had one is ever valid, a best or a fast one, and the laps after count
+{
+  let badValid = 0;
+  let fast = 0;
+  let badBest = 0;
+  let noNext = 0;
+  let cases = 0;
+  let first = "";
+  for (const world of [false, true]) {
+    for (let at = 0.02; at < 50; at += 1.37) {
+      for (const back of [0, 0.01, 0.4, 3, 12, 26, 49, 63]) {
+        cases++;
+        const c = new V4LapClock(track);
+        const rec = new LapRecorder({ trackLengthM: L, turns: [], trackId: "t", vehicle: "amg-gt3", driverName: "Test", driverCode: "TST" });
+        const tel = { speedKmh: 216, throttle: 1, brake: 0, steering: 0, gear: 5, offTrack: false, runId: 0 };
+        const done: { lap: number; ms: number; valid: boolean; after: boolean }[] = [];
+        let after = false;
+        // (where the car really is: distance driven since the start, 60 m/s; the out lap 5 s, then lap 1, then into lap 2)
+        const frames = (t0: number, d0: number, seconds: number) => {
+          let t = t0;
+          let d = d0;
+          for (let k = 0; k < Math.round(seconds / FRAME); k++) {
+            t = t0 + k * FRAME;
+            d = d0 + 60 * k * FRAME;
+            const lapS = d % L;
+            c.update(t, lapS);
+            const r = rec.update({
+              telemetry: { ...tel, lapCount: c.lapCount, currentLapTimeMs: c.currentLapTimeMs, lastLapTimeMs: c.lastLapTimeMs, sectorTimesMs: c.sectorTimesMs, lapInvalid: c.lapInvalid, lastLapValid: c.lastLapValid, trackDistanceM: lapS } as never,
+              position: { x: lapS, y: 0, z: 0 },
+              quaternion: { x: 0, y: 0, z: 0, w: 1 },
+            });
+            if (r) done.push({ lap: r.summary.lapNumber, ms: r.recording.lapTimeMs, valid: r.summary.valid, after });
+          }
+          return { t, d };
+        };
+        const p = frames(0, 2700, 5 + 50 + at);
+        rec.invalidateCurrentLap();
+        c.rewind(back, world);
+        after = true;
+        const n0 = done.length;
+        const lineAfter = Math.floor((p.d - 60 * back) / L) + 1;
+        // To the end of the lap gone back into, and one whole lap more
+        const d1 = p.d - 60 * back;
+        frames(world ? p.t - back - 1e-4 : p.t + 0.12, d1, (lineAfter * L - d1) / 60 + 50.2);
+        const later = done.slice(n0);
+        const touched = later.filter((x) => x.valid);
+        // (the one whole lap after it may count, and only that one, at its own 50 s)
+        if (touched.length > 1 || touched.some((x) => x !== later[later.length - 1])) {
+          badValid++;
+          first ||= `world ${world} at ${at.toFixed(2)} back ${back}: ${JSON.stringify(later)}`;
+        }
+        if (later.some((x) => x.ms < 49_990)) {
+          fast++;
+          first ||= `fast: world ${world} at ${at.toFixed(2)} back ${back}: ${JSON.stringify(later)}`;
+        }
+        if (c.bestLapTimeMs !== null && c.bestLapTimeMs < 49_990) badBest++;
+        if (touched.length !== 1) {
+          noNext++;
+          first ||= `next: world ${world} at ${at.toFixed(2)} back ${back}: ${JSON.stringify(later)} ${c.lapCount} ${c.lapInvalid}`;
+        }
+      }
+    }
+  }
+  check(`12. ${cases} flashbacks: no lap that had one is valid`, badValid === 0, `${badValid} ${first}`);
+  check("12. none ends as a fast lap", fast === 0, `${fast} ${first}`);
+  check("12. none is the best lap", badBest === 0, `${badBest}`);
+  check("12. the whole lap after it counts again", noNext === 0, `${noNext} ${first}`);
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 lap clock checks passed.`);

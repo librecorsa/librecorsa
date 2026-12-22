@@ -22,7 +22,7 @@ In rooms and open races, other drivers see your **Name**, three-letter **Code**,
 Ground rules for rooms:
 
 - **Host presence:** The host must keep the game tab open. If a room cannot be found, guests are prompted to check the code and make sure the host still has the game open.
-- **Capacity and reconnects:** On `librecorsa.org`, a room holds the host plus up to 23 guests (24 cars), capped by the circuit's starting grid (currently 20 places on every circuit). AI cars fill only empty slots. If the host briefly loses connectivity, their client reopens the room automatically under the same code.
+- **Capacity and reconnects:** On `librecorsa.org`, a room holds the host plus up to 23 guests (24 cars), capped by the circuit's starting grid (currently 20 places on every circuit). Rooms have no AI cars for now: they can't drive on the new physics there yet. If the host briefly loses connectivity, their client reopens the room automatically under the same code.
 - **Large rooms route through the server:** Up to 8 cars, vehicle state travels directly between players (relayed by the host when needed) for lowest latency. When a 9th car joins, the room server takes over relay at 20 Hz, matching open races, so no player's upload has to carry the whole grid. It switches back to direct once the room drops to 6 cars. Lobby control, starts, and race control stay with the host either way.
 - **Version matching:** Everyone in a room must run the same build. A mismatched client sees `"This room runs another version of LibreCorsa. Everyone in it needs to reload the page."`
 - **Hill climbs:** Multiplayer is disabled on hill-climb venues, which are single-car timed runs.
@@ -91,7 +91,7 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 
 - Thirty seconds before the start lights, the grid locks and places every driver on their slot, even from the pause or main menu. Drivers line up by their best lap-board time for that circuit and car, followed by drivers without a time in join order. If no other human joins, you race the AI field.
 - On the grid, a launch tip shows your start procedure: hold the clutch and revs and release at lights out for manual starts (jump starts cost `+5 s`, or `+10 s` for a large jump), or hold throttle for assisted starts.
-- Everyone spawns in the scheduled car on a dry track with the week's fixed assists and realism settings.
+- Everyone spawns in the scheduled car on a dry track with the week's fixed assists.
 - Start type follows the car class. GT3 and prototype races use rolling starts (the field holds in formation through the grid phase, then runs to green under the rolling-start pace limiter). All other classes use standing starts with five red lights illuminating one second apart and extinguishing after a random hold.
 - Open races enforce **Protected** collisions: all cars are ghosted on lap 1, and from lap 2 onward any car that is stopped, crawling, wrong-way, off-track, or attempting to ram passes harmlessly through others. Across all online modes, cars that have crossed the finish line also become ghosts.
 - If you disconnect mid-race, the client reconnects automatically; only drivers who started on the grid can rejoin an active race.
@@ -104,8 +104,9 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 ### Browsing boards
 
 - Open **Lap times** from the main menu or pause menu (the same boards appear on the home page).
-- Each circuit and car pair has its own board. Every driver appears once with their fastest lap and metadata tags: realism (**Full**, **Standard**, or **Casual**), assists (**Pro**, **Semi**, or **Assisted**), **Wet** (if any part of the lap was wet), and an input-device icon.
-- Switch between **My car** and **All cars** (every driver's fastest lap in any car), and use **Filters** for **No assists**, **Full realism**, or **Wet laps**. Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
+- Each circuit and car pair has its own board. Every driver appears once with their fastest lap and metadata tags: realism (every lap since 22 December 2026 is **Full**; the V1 to V3 boards also hold **Standard** and **Casual**), assists (**Pro**, **Semi**, or **Assisted**), **Wet** (if any part of the lap was wet), and an input-device icon.
+- In the game the board shows the car you are driving, and a record set in another car opens that car's board, with a switch back to yours. On the home page, pick the car. There is no board of every car.
+- Use **Filters** for **No assists** or **Wet laps** (and **Full realism** on the older boards). Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
 - Click **Race ghost** on any row for your loaded circuit to drive against that ghost, or **Apply setup** (on rows for your current car) to load the exact setup used.
 
 ### Uploading laps
@@ -113,8 +114,8 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 - Laps qualify for upload from **Drive** (practice) and the **Weekly challenge**. Race and AI qualifying laps are excluded.
 - Any valid lap that beats your current best uploads automatically under your name (including your best weekly challenge lap). Disable automatic uploads via **Auto-upload best laps** under **Settings > Profile and data > Driver**.
 - With auto-upload off, the lap summary card provides **Post online**; after a network error, it shows **Retry upload**.
-- Each lap is tagged with the highest assist level and lowest realism level active at any point on that lap, and marked **Wet** if tyres touched any wet surface.
-- The server stores one best lap per driver for every combination of assists, realism, and dry/wet conditions so filtered boards always show accurate category bests.
+- Each lap is tagged with the highest assist level active at any point on that lap, and marked **Wet** if tyres touched any wet surface.
+- The server stores one best lap per driver for every combination of assists and dry or wet conditions (and realism, on the V1 to V3 boards) so filtered boards always show accurate category bests.
 - Uploads and driver renames are rate-limited to 30 requests per hour per IP address.
 
 ### Lap validity and anti-cheat limits
@@ -150,6 +151,7 @@ Invalid laps display **Invalid: track limits** or **Invalid: touched a barrier**
 ### Physics and circuit version updates
 
 - When a physics update meaningfully alters lap times, the physics version increments and fresh boards open. New uploads require the current version.
+- Every board started again on 22 December 2026 with Physics V4, because the cars drive differently and old times can't be compared.
 - Older boards remain browsable via the version picker on each board (for example, **Physics V4 (New)** alongside **Physics V3**, **Physics V2** and **Physics V1**).
 - Submitting a lap from a stale tab left open across an update returns `"This lap is from an older version of the physics or the circuit. Reload the game to drive on the new one"`.
 - Circuit changes (kerbs, walls, track limits, or surface grip) can reset that circuit's boards independently without bumping the global physics version; its previous board stays in the picker.
@@ -162,19 +164,19 @@ Invalid laps display **Invalid: track limits** or **Invalid: touched a barrier**
 
 ## Time trials and weekly challenge
 
-**Time Trials** pairs the rotating **Weekly challenge** with permanent time trials. Every time trial standardises track and car conditions: dry, fully rubbered-in asphalt (no marbles or rain wash-off), the car's softest dry tyre compound (soft slicks, street tyres on the Liana and Scirocco, or vintage slicks/slicks on historic cars), and minimum permitted fuel load with fuel burn off (`"Dry track · Soft tyres · Low fuel"` on most cars). Clicking **Drive challenge** (after confirming your driver name if you still have a generated one) applies these rules automatically and restores your personal assists, realism, and weather settings afterwards.
+**Time Trials** pairs the rotating **Weekly challenge** with permanent time trials. Every time trial standardises track and car conditions: dry, fully rubbered-in asphalt (no marbles or rain wash-off), the car's softest dry tyre compound (soft slicks, street tyres on the Liana and Scirocco, or vintage slicks/slicks on historic cars), and minimum permitted fuel load with fuel burn off (`"Dry track · Soft tyres · Low fuel"` on most cars). Clicking **Drive challenge** (after confirming your driver name if you still have a generated one) applies these rules automatically and restores your personal assists and weather settings afterwards.
 
 ### Rotating weekly challenge
 
 - **Schedule:** Weeks run from **Monday 00:00 UTC** to the next Monday (`YYYY-Www` ISO week IDs), following a 48-week rotation through the week of **4 October 2027** before looping.
-- **Fixed rules per week:** Every driver runs the same circuit, car, assists, and realism preset. Every fourth week uses **Pro** assists with **Full** realism; all other weeks use **Semi** assists with **Standard** realism.
+- **Fixed rules per week:** Every driver runs the same circuit, car, and assists. Every fourth week uses **Pro** assists; all other weeks use **Semi** assists.
 - **Dual board posting:** Valid weekly challenge laps post to both **This week's times** (with a physics version picker) and the circuit's regular open board. Laps qualify for the weekly board only if driven under that week's rules and uploaded before the week closes; late uploads still post to the open board.
 - **Fixed setup (from week 2026-W50, Monday 7 December 2026):** Everyone drives the car's default chassis setup, tyre pressures, and aero package at the week's fixed time of day (the circuit's native time on night circuits; otherwise midday, 14:00, with the clock stopped). Each run starts on the car's default electronics (brake bias, traction control, ABS, and other in-car dials), which you can adjust on track; a flying restart keeps your adjustments. Only laps driven on the full fixed setup qualify for the weekly board (others still post to the open board). Earlier weeks left garage setups open, locking only fuel load and tyre compound.
 
 ### Middle Gear Lap Board
 
 - **Permanent benchmark:** Always active (`event: "middle-gear"`) in the **Suzuki Liana 1.6** around **Dunsfold Aerodrome**.
-- **Fixed factory setup:** Locks chassis and tyre setup to the factory baseline (lowest fuel), **Semi** assists, and **Standard** realism so every driver runs an identical car.
+- **Fixed factory setup:** Locks chassis and tyre setup to the factory baseline (lowest fuel), and **Semi** assists so every driver runs an identical car.
 - **`S.T.I.G.` badge:** Middle Gear never expires and awards no weekly medals. Instead, whoever holds **P1** on the current shipping physics revision wears the live **`S.T.I.G.`** badge across the boards; it transfers automatically when the record is beaten.
 
 ### Ghosts, setups, and lap telemetry
@@ -200,7 +202,7 @@ The page covers:
 - **Daily activity:** 30-day daily trends (hours, sessions, laps, countries) and average hours by day of the week.
 - **Circuits & cars:** Top active circuits and cars (requiring at least **10 sessions** in the 30-day window), driving-mode shares (`practice`, `time_trial`, `ai_race`, `open_race`, `room_race`), and top 15 countries (`≥ 10` sessions).
 - **How people play:** Independent 30-day hour shares by input device (`keyboard`, `controller`, `wheel`, `touch`), device class (`desktop`, `tablet`, `phone`), assists (`pro`, `semi_pro`, `assisted`), and weather (`dry`, `wet`).
-- **Boards & races:** Standing lap counts, 30-day board realism/tyre splits, recent weekly challenge participation, and scheduled open-race volume, grid size, and finish rate.
+- **Boards & races:** Standing lap counts, 30-day board tyre splits, recent weekly challenge participation, and scheduled open-race volume, grid size, and finish rate.
 
 ### Public JSON endpoints
 

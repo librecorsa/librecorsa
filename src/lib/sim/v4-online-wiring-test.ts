@@ -72,38 +72,40 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
   check("4. the start judges read the driven car (jump start, rolling speed)", has(src, "v4Reads() ? v4CarTel!.speedMs : physics.telemetry.speedMs") && has(src, "v4Reads() ? Math.abs(v4CarTel!.speedMs) * 3.6 : physics.telemetry.speedKmh"));
 }
 
-// 5. V4 drives in a room, the others ghosted to it, and says so only on a V4 page
+// 5. V4 drives in a room, and the other players go to it as bodies where the room's rule makes them solid
 {
   check("5. V4 drives the drawn car online too (not kept off in a room or a race)", has(src, "const v4Drives = !replaying && !watching;") && !/const v4Drives = [^;]*(mpRace|isInOnlineRoom)/.test(src));
   const tail = between("const otc = onlineCar(onlineTailCar);", "// (drawn see-through as the tail judged them)");
   check(
-    "5. the others are ghosts to V4's car unless they go to V4 as bodies (`?v4remote`): no half-applied contact",
-    has(tail, "const v4Remote = otc.fromV4 && v4RemoteOn && v4Play !== null ? v4Play : null;") &&
-      has(tail, "const v4GhostsOthers = otc.fromV4 && v4Remote === null;") &&
-      has(tail, "localSafetyGhost: localSafety.ghost || away || watching || v4GhostsOthers,")
+    "5. the others go to V4's car as bodies for every page, no address switch",
+    has(tail, "const v4Remote = otc.fromV4 && v4Play !== null ? v4Play : null;") &&
+      !has(src, "v4remote") && !has(src, "v4GhostsOthers") &&
+      has(tail, "localSafetyGhost: localSafety.ghost || away || watching,")
   );
   check(
-    "5. with `?v4remote` the solid ones go to V4 (set_remote_cars), not as a push on the TS shadow",
+    "5. the solid ones go to V4 (set_remote_cars), not as a push on the TS shadow",
     has(tail, "v4Feed: v4Remote ? { feed: v4RemoteFeed,") && has(tail, "if (v4Remote) v4Remote.setRemoteCars(v4RemoteFeed.end());")
   );
   check(
-    "5. with `?v4remote` and no AI field, car-0 remote incidents drain before begin() into the shared onPeerHit callback and carContact",
+    "5. and car-0 remote incidents drain before begin() into the shared onPeerHit callback and carContact",
     has(tail, "if (v4Remote && !aiField)") &&
       has(tail, "v4RemoteIncidents.drain(v4Remote.controller.transport?.view, v4RemoteFeed,") &&
       tail.indexOf("v4RemoteIncidents.drain(") < tail.indexOf("if (v4Remote) v4RemoteFeed.begin();") &&
       has(tail, "v4RemoteIncidents.reset();") &&
       has(src, "field instanceof V4AiField ? field.playerCarContact : v4RemoteIncidents.carContact")
   );
-  check("5. a V4 host's car is a ghost to the room's AI cars too, bodies or not", has(tail, "hostSafetyGhost: localSafety.ghost || away || otc.fromV4,"));
+  check("5. a V4 host's car is a ghost to the room's AI cars", has(tail, "hostSafetyGhost: localSafety.ghost || away || otc.fromV4,"));
   check("5. a room's qualifying and practice laps are the driven car's", (src.match(/const t = v4Reads\(\) \? v4CarTel! : physics\.telemetry;/g) ?? []).length >= 2);
   const panel = readFileSync(new URL("../../components/hud/MultiplayerPanel.tsx", import.meta.url), "utf8");
-  check("5. the room's rules say so, on a V4 page only", has(panel, "const v4Ghosts = typeof window !== \"undefined\" && v4PhysicsRequested(window.location.search);") && (panel.match(/v4Ghosts \? tx\("v4GhostsHint"\)|v4Ghosts\n            \? tx\("v4GhostsHint"\)/g) ?? []).length === 2);
-  const locales = ["ar", "de", "en", "es", "fr", "id", "it", "ko", "pt-BR", "tr", "vi", "zh-Hans", "zh-Hant"];
-  const said = locales.filter((l) => {
-    const hud = JSON.parse(readFileSync(new URL(`../../i18n/messages/${l}/hud.json`, import.meta.url), "utf8")) as { multiplayerPanel?: { settings?: Record<string, string> } };
-    return (hud.multiplayerPanel?.settings?.v4GhostsHint ?? "").length > 0;
-  });
-  check("5. in all 13 languages", said.length === locales.length, locales.filter((l) => !said.includes(l)).join());
+  check("5. the room's contact rule is said as it is (no `the others are ghosts` hint)", !has(panel, "v4GhostsHint") && has(panel, "collisionHint(settings.collisions)"));
+}
+
+// 6. A room race's damage, standing, HUD reads
+{
+  check("6. a room race's damage rule is V4's level for the car", (src.match(/mpRace \? \(mpRace\.start\.rules\?\.damage \?\? "off"\)/g) ?? []).length === 2);
+  check("6. and its readout and wreck are V4's while it drives", has(src, "const v4RoomDamage = mpRace?.damage && v4Reads()") && has(src, "v4Play?.damageStatus()?.terminal === true : mpRace?.damage?.terminal === true"));
+  check("6. the race's status gets the driven car's speed", has(src, "mpRace.status(mpFrame, drivenSpeedMs())"));
+  check("6. the radar, the tower's gaps and the flag panels read the driven car", has(src, "radarInvQ.copy(drivenQuat())") && has(src, "radarRel.copy(p.position).sub(drivenPos())") && has(src, "let deltaS = p.trackS - drivenS;") && has(src, "self.s = playerLapS();") && !has(src, "p.trackS - physics.sMeters"));
 }
 
 console.log(failures === 0 ? `All ${checks} V4 online wiring checks passed.` : `${failures} of ${checks} checks failed.`);

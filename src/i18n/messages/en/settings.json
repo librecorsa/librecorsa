@@ -2,23 +2,18 @@
   "screen": {
     "title": "Settings",
     "dialogLabel": "Settings",
-    "detailLabel": "Settings detail level",
-    "simple": "Simple",
-    "advanced": "Advanced",
     "close": "Close",
     "categoriesLabel": "Settings categories",
     "sectionsLabel": "{category} sections",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "No advanced settings on this page",
-    "moreInAdvanced": "More settings in Advanced",
-    "steeringInAdvanced": "Steering help is in Advanced",
     "categories": {
       "driving": "Driving",
       "controls": "Controls",
       "ffb": "Force feedback",
       "display": "Display",
       "audio": "Audio",
-      "profile": "Profile and data"
+      "profile": "Profile and data",
+      "wheel": "Wheel & FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Change",
       "tabs": "Tabs",
       "resetRow": "Reset row",
-      "showAdvanced": "Show advanced",
-      "showSimple": "Show simple",
       "back": "Back"
-    }
+    },
+    "search": "Search settings",
+    "instruments": "Instruments",
+    "timing": "Timing and data",
+    "presentation": "Race presentation",
+    "performance": "Performance",
+    "imageQuality": "Image quality",
+    "steeringPedals": "Steering and pedals",
+    "desktopLayouts": "Desktop layouts",
+    "touchHud": "Touch HUD"
   },
   "field": {
     "resetRow": "Reset {setting} to default",
@@ -67,8 +69,7 @@
     "resetTitle": "Reset {card}?",
     "resetConfirm": "Reset",
     "resetBody": "Resets {what} to defaults.",
-    "resetBodyDefault": "Resets these settings to defaults.",
-    "showAdvanced": "Show advanced"
+    "resetBodyDefault": "Resets these settings to defaults."
   },
   "values": {
     "off": "Off",
@@ -192,14 +193,14 @@
       "hint": "Operates the clutch automatically to prevent stalling. Off uses a manual clutch; older cars with a foot clutch will stall if you stop in gear.",
       "off": {
         "gearbox": "Requires manual gearbox",
-        "wheel": "Bind clutch under Controls > Wheel",
+        "wheel": "Bind clutch under Wheel & FFB > Wheel",
         "controller": "Bind clutch under Controls > Controller",
         "touch": "Unavailable with touch controls",
         "keyboard": "Bind clutch under Controls > Keyboard"
       },
       "overridden": {
         "gearbox": "Temporarily overridden (requires manual gearbox). Turn on to restore default.",
-        "wheel": "Temporarily overridden (bind clutch under Controls > Wheel). Turn on to restore default.",
+        "wheel": "Temporarily overridden (bind clutch under Wheel & FFB > Wheel). Turn on to restore default.",
         "controller": "Temporarily overridden (bind clutch under Controls > Controller). Turn on to restore default.",
         "touch": "Temporarily overridden (unavailable with touch controls). Turn on to restore default.",
         "keyboard": "Temporarily overridden (bind clutch under Controls > Keyboard). Turn on to restore default."
@@ -216,10 +217,6 @@
     "brakeAssist": {
       "label": "Brake help",
       "hint": "Modulates brake on lock-up (keyboard, ABS off)"
-    },
-    "realism": {
-      "label": "Simulation realism",
-      "v4Fixed": "Always Full with V4 physics: only the driving aids make the car easier"
     },
     "launch": {
       "label": "Launch"
@@ -592,7 +589,7 @@
     },
     "carMirrors": {
       "label": "Car mirrors (3D)",
-      "hint": "The mirrors on the car itself: wing mirrors, the interior mirror, a rear-view screen. Off, their glass is dark and the game saves a render pass, which helps most on phones. The rear-view strip at the top of the screen is a separate setting: Virtual mirror (HUD), under Display > HUD."
+      "hint": "The mirrors on the car itself: wing mirrors, the interior mirror, a rear-view screen. Off, their glass is dark and the game saves a render pass, which helps most on phones. The rear-view strip at the top of the screen is a separate setting: Virtual mirror (HUD), under HUD > Instruments."
     },
     "hudScale": {
       "label": "Size"
@@ -1494,7 +1491,8 @@
       "createHint": "No other sign-in needed",
       "create": "Create",
       "needsBrowserCode": "{providers} sign-in requires a browser. Sign in at librecorsa.org/account, select Show a code, and enter it here.",
-      "needsBrowser": "{providers} sign-in requires a browser."
+      "needsBrowser": "{providers} sign-in requires a browser.",
+      "ageNote": "Accounts are for players aged 13+ (or the minimum digital consent age in your country)."
     },
     "signedIn": {
       "yourAccount": "Your account",

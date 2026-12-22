@@ -277,7 +277,7 @@ export const RailRow: React.FC<RailRowProps> = ({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         {/* A badge that leaves the label no room goes under it ("Multiplayer" beside "Entered" in a long language) */}
         <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span ref={labelRef} className={cx("min-w-0 truncate", s.label)}>
+          <span ref={labelRef} data-rail-label="" className={cx("min-w-0 truncate", s.label)}>
             {label}
           </span>
           {badge ? <span className="inline-flex shrink-0 not-italic">{badge}</span> : null}
@@ -286,6 +286,7 @@ export const RailRow: React.FC<RailRowProps> = ({
           // Up to two lines, never cut mid-number ("5.8…") or, right to left, from its start
           <span
             ref={detailRef}
+            data-rail-detail=""
             className="line-clamp-2 text-lc-caption leading-snug break-words text-lc-slate group-focus:text-lc-void/75 group-data-cursor:text-lc-void/75 phone:text-lc-micro"
           >
             {detail}
@@ -335,18 +336,16 @@ export const RailRow: React.FC<RailRowProps> = ({
 /** The main action's three sizes: the title screen's hero, the pause rail, and the slim rail beside an open panel */
 export type HeroSize = "hero" | "rail" | "slim";
 
-const HERO_SIZE: Record<HeroSize, { box: string; disc: string; icon: "sm" | "md"; label: string; prompt: boolean; detail: boolean }> = {
+const HERO_SIZE: Record<HeroSize, { box: string; icon: "sm" | "md" | "lg"; label: string; prompt: boolean; detail: boolean }> = {
   hero: {
-    box: "min-h-22 gap-4.5 rounded-lc-card bg-lc-volt/6 py-3 pe-5 ps-3.5 inset-ring-2 inset-ring-lc-volt/40 hover:bg-lc-volt/10 compact:min-h-18 short:min-h-15 phone:min-h-13 phone:gap-3 phone:rounded-lc-tile phone:py-1.5 phone:ps-2.5",
-    disc: "size-14 compact:size-12 short:size-10 phone:size-9",
-    icon: "md",
+    box: "min-h-22 gap-4 rounded-lc-tile bg-lc-titanium px-5 py-3 hover:bg-lc-line compact:min-h-18 short:min-h-15 phone:min-h-13 phone:gap-3 phone:px-4 phone:py-1.5",
+    icon: "lg",
     label: "text-[44px] compact:text-[36px] short:text-[28px] phone:text-[24px]",
     prompt: true,
     detail: true,
   },
   rail: {
-    box: "mb-1 min-h-17 gap-3.5 rounded-lc-card bg-lc-volt/6 py-2 pe-4 ps-3 inset-ring-2 inset-ring-lc-volt/40 hover:bg-lc-volt/10 short:min-h-14 phone:min-h-13 phone:rounded-lc-tile",
-    disc: "size-11 short:size-9 phone:size-8",
+    box: "mb-1 min-h-17 gap-3.5 rounded-lc-tile bg-lc-titanium px-4 py-2 hover:bg-lc-line short:min-h-14 phone:min-h-13",
     icon: "md",
     label: "text-[30px] short:text-[24px] phone:text-[20px]",
     prompt: false,
@@ -354,7 +353,6 @@ const HERO_SIZE: Record<HeroSize, { box: string; disc: string; icon: "sm" | "md"
   },
   slim: {
     box: "min-h-13 gap-3 rounded-lc-row bg-transparent px-3 hover:bg-white/4",
-    disc: "size-8",
     icon: "sm",
     label: "text-[24px]",
     prompt: false,
@@ -362,11 +360,7 @@ const HERO_SIZE: Record<HeroSize, { box: string; disc: string; icon: "sm" | "md"
   },
 };
 
-/**
- * The rail's main action (Drive on the title screen, Resume in pause): the one volt thing at rest, a play disc and a
- * display label, where the focus starts. Under the pointer the play mark nudges forward; a press sinks the whole
- * action a touch (the disc a little more) and the spring lets it go.
- */
+/** Drive or Resume starts with the cursor. When it moves away the play mark still identifies the main action. */
 export const HeroAction: React.FC<{
   id: string;
   label: string;
@@ -399,24 +393,11 @@ export const HeroAction: React.FC<{
         s.box,
       )}
     >
-      <span
-        aria-hidden
-        className={cx(
-          "inline-flex shrink-0 items-center justify-center rounded-lc-knob bg-lc-volt text-lc-void inset-shadow-lc-volt-edge",
-          MOTION,
-          "group-active:scale-[calc(1-0.06*var(--lc-motion-travel))] motion-reduce:group-active:scale-100",
-          "group-focus:bg-lc-void group-focus:text-lc-volt group-focus:inset-shadow-none",
-          "group-data-cursor:bg-lc-void group-data-cursor:text-lc-volt group-data-cursor:inset-shadow-none",
-          "in-data-[input=keyboard]:group-focus:transition-none in-data-[input=pad]:group-focus:transition-none",
-          s.disc,
-        )}
-      >
-        <Icon
-          name="play"
-          size={s.icon}
-          className="translate-x-px transition-[translate] duration-lc-base ease-lc-spring group-hover:translate-x-[calc(1px+2px*var(--lc-motion-travel))] in-data-[input=keyboard]:transition-none in-data-[input=pad]:transition-none"
-        />
-      </span>
+      <Icon
+        name="play"
+        size={s.icon}
+        className="shrink-0 text-lc-volt transition-transform duration-lc-base group-focus:text-lc-void group-data-cursor:text-lc-void motion-safe:group-hover:translate-x-0.5"
+      />
       <span className="flex min-w-0 flex-1 flex-col gap-1 phone:gap-0.5">
         <span className={cx("lc-disp leading-none", s.label)}>{label}</span>
         {detail && s.detail ? (

@@ -130,16 +130,16 @@ export function PromptPill({
         "lc-n-surface relative flex max-w-full min-w-0 flex-wrap items-center shadow-lc-pop",
         wrapped || hasDetail ? "rounded-lc-tile" : "rounded-lc-action",
         compact
-          ? "min-h-9 gap-x-2.5 gap-y-1 bg-lc-void/88 py-1 ps-3 pe-4 inset-ring inset-ring-white/10"
+          ? "min-h-9 gap-x-2.5 gap-y-1 lc-n-quiet py-1 ps-2 pe-3"
           : cx(
-              "min-h-13 gap-x-3 gap-y-2 bg-lc-carbon/95 py-2 ps-4 inset-shadow-lc-edge inset-ring inset-ring-lc-line",
+              "min-h-13 gap-x-3 gap-y-2 py-2 ps-2.5",
               shown.length || notNow ? "pe-2" : "pe-5",
             ),
         className,
       )}
     >
       <span ref={bodyRef} className="lc-n-body flex min-w-0 flex-1 basis-auto items-center gap-x-3 gap-y-1">
-        <span aria-hidden className={cx("inline-flex shrink-0", TONE_TEXT[NOTIFICATION_TONE[tone]], compact ? "[&_svg]:size-4" : undefined)}>
+        <span aria-hidden className={cx("lc-n-signal", TONE_TEXT[NOTIFICATION_TONE[tone]], compact ? "[&_svg]:size-4" : undefined)}>
           {icon ?? NOTIFICATION_ICON[tone]}
         </span>
         {hasDetail ? (

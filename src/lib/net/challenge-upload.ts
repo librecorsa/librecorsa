@@ -6,6 +6,7 @@
  * No React: scripts/verify/verify-leaderboard.ts checks every state.
  */
 import type { LapRecording, LapSummaryData } from "@/lib/sim/lap-types";
+import { SLOW_SIM_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { WALL_HIT_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { challengeMissOf, challengeProblem, type TimeTrialEvent } from "./weekly-challenge";
 import type { SubmitResult } from "./leaderboard";
@@ -42,11 +43,12 @@ export function trialOfLap<T extends Pick<TimeTrialEvent, "trackId" | "vehicle">
  * A finished time trial lap that is never sent, and why, for the time trial panel (#9: a lap that didn't count left
  * the panel at "no time" without a word). Null when the lap goes on to the upload, which says the rest.
  */
-export function trialLapSkipped(summary: Pick<LapSummaryData, "valid" | "wallContact" | "wallHit" | "autopilot">, modContent: boolean): TrialUploadState | null {
+export function trialLapSkipped(summary: Pick<LapSummaryData, "valid" | "wallContact" | "wallHit" | "autopilot">, modContent: boolean, slowSim = false): TrialUploadState | null {
   if (summary.autopilot) return { state: "notEligible", reason: TRIAL_LAP_AUTOPILOT };
   if (!summary.valid) return { state: "notEligible", reason: summary.wallContact ? TRIAL_LAP_WALL : TRIAL_LAP_LIMITS };
-  // Before the mod check, which a caller may answer with `lapGoesOnBoards` (false for a hard hit too)
+  // Before the mod check, which a caller may answer with `lapGoesOnBoards` (false for a hard hit or slow motion too)
   if (summary.wallHit) return { state: "notEligible", reason: WALL_HIT_OFF_BOARDS };
+  if (slowSim) return { state: "notEligible", reason: SLOW_SIM_OFF_BOARDS };
   if (modContent) return { state: "notEligible", reason: MOD_CONTENT };
   return null;
 }

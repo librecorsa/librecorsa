@@ -89,7 +89,7 @@
     "bothPhysics": "Bạn đã lái tại {circuit} của <maker>{circuitMaker}</maker> trên chiếc {car}, vật lý của <maker>{carMaker}</maker>.",
     "close": "Đóng",
     "thanks": "Họ tạo ra những nội dung này miễn phí. Nếu bạn thích trải nghiệm vừa rồi, bạn có thể cảm ơn họ trực tiếp.",
-    "own": "LibreCorsa miễn phí và do một người làm. Nếu bạn chơi thường xuyên, một ly cà phê mỗi tháng giúp máy chủ tiếp tục chạy.",
+    "own": "LibreCorsa miễn phí và do một người làm. Nếu bạn chơi thường xuyên, một ly cà phê mỗi tháng giúp máy chủ tiếp tục chạy (tự động gia hạn mỗi tháng trên Buy Me a Coffee cho đến khi bạn hủy).",
     "ownButton": "Ủng hộ LibreCorsa"
   },
   "credits": {
@@ -98,7 +98,7 @@
     "supportModdersBody": "Các đường đua và xe là công sức của họ. Phần Ghi công cho biết mỗi mẫu được đưa vào như thế nào: với sự cho phép của tác giả, theo giấy phép mà mẫu được phát hành kèm, hoặc không nêu giấy phép. Nếu bạn thích mẫu nào, bạn có thể cảm ơn trực tiếp tác giả.",
     "moreWorks": "{works} và {count} tác phẩm khác",
     "physicsTitle": "Vật lý & động lực học",
-    "physicsBody": "Bộ giải vật rắn 6-DOF tần số 500 Hz, mô hình lốp Pacejka Magic Formula & trượt chuẩn hóa với nhiệt động học 9 nút, khí động học chủ động và hệ thống hybrid ERS.",
+    "physicsBody": "Vật lý vật rắn 6-DOF tần số 500 Hz viết bằng Rust, với mô hình lốp dạng chổi, nhiệt và độ mòn lốp, khí động học chủ động và hệ thống hybrid ERS.",
     "graphicsTitle": "Đồ họa & âm thanh",
     "graphicsBody": "Kết xuất WebGL2 PBR với biến dạng lốp bằng GPU, thời gian trong ngày từ bình minh đến ban đêm, mưa kèm mặt đường ướt và khô dần, đèn pha và đèn đường đua cho chặng đêm cùng tổng hợp âm thanh đa lớp Web Audio.",
     "hudTitle": "Bố cục HUD",
@@ -286,10 +286,11 @@
     "weeklyTitle": "Hằng tuần",
     "timeLeft": "Còn {timeLeft}",
     "rules": "Quy tắc",
-    "about": "Cùng xe và thiết lập cho mọi người: thiết lập và gói khí động học gốc của xe, một loại lốp, hỗ trợ lái và độ chân thực cố định, mặt đường khô vào thời gian trong ngày cố định của tuần. Bạn bắt đầu với hệ thống điện tử gốc của xe và có thể chỉnh nó ngay trong xe. Vòng chạy đà, giới hạn đường đua nghiêm ngặt.",
-    "aboutWithRaces": "Cùng xe và thiết lập cho mọi người: thiết lập và gói khí động học gốc của xe, một loại lốp, hỗ trợ lái và độ chân thực cố định, mặt đường khô vào thời gian trong ngày cố định của tuần. Bạn bắt đầu với hệ thống điện tử gốc của xe và có thể chỉnh nó ngay trong xe. Vòng chạy đà, giới hạn đường đua nghiêm ngặt. Các cuộc đua tuần có trong mục Chơi mạng.",
-    "aboutOwnSetup": "Cùng xe, lốp, hỗ trợ lái và độ chân thực cho mọi người, trên mặt đường khô. Thiết lập là của bạn. Vòng chạy đà, giới hạn đường đua nghiêm ngặt.",
-    "aboutMiddleGear": "Cùng xe cho mọi người với thiết lập khung gầm và áp suất lốp gốc, một loại lốp, hỗ trợ lái và độ chân thực cố định, mặt đường khô. Vòng chạy đà, giới hạn đường đua nghiêm ngặt.",
+    "about": "Cùng xe và thiết lập cho mọi người: thiết lập và gói khí động học gốc của xe, một loại lốp, hỗ trợ lái cố định, mặt đường khô vào thời gian trong ngày cố định của tuần. Bạn bắt đầu với hệ thống điện tử gốc của xe và có thể chỉnh nó ngay trong xe. Vòng chạy đà, giới hạn đường đua nghiêm ngặt.",
+    "aboutWithRaces": "Cùng xe và thiết lập cho mọi người: thiết lập và gói khí động học gốc của xe, một loại lốp, hỗ trợ lái cố định, mặt đường khô vào thời gian trong ngày cố định của tuần. Bạn bắt đầu với hệ thống điện tử gốc của xe và có thể chỉnh nó ngay trong xe. Vòng chạy đà, giới hạn đường đua nghiêm ngặt. Các cuộc đua tuần có trong mục Chơi mạng.",
+    "aboutOwnSetup": "Cùng xe, lốp và hỗ trợ lái cho mọi người, trên mặt đường khô. Thiết lập là của bạn. Vòng chạy đà, giới hạn đường đua nghiêm ngặt.",
+    "aboutMiddleGear": "Cùng xe cho mọi người với thiết lập khung gầm và áp suất lốp gốc, một loại lốp, hỗ trợ lái cố định, mặt đường khô. Vòng chạy đà, giới hạn đường đua nghiêm ngặt.",
+    "restarted": "Bảng này bắt đầu lại cùng Vật lý V4. Các thời gian trước đó nằm ở bảng V3.",
     "drive": "Lái thử thách",
     "driveShort": "Lái xe",
     "unavailable": "Đường đua hoặc xe không khả dụng trong bản dựng này. Hãy chơi trên librecorsa.org.",
@@ -350,9 +351,6 @@
     "grip": "Độ bám",
     "gripEvolution": "Biến đổi độ bám",
     "gripStatic": "Tĩnh",
-    "realism": "Độ chân thực mô phỏng",
-    "realismHint": "{level}: {detail}",
-    "settings": "Cài đặt",
     "sessionReset": "Thay đổi sẽ đặt lại thời tiết và độ bám mặt đường hiện tại."
   },
   "garage": {
@@ -448,7 +446,7 @@
     "tyresNow": "Lốp và phanh hiện tại",
     "trialFixedAll": "Mọi người đều dùng thiết lập và gói khí động học gốc của xe này, với lốp của thử thách, vào thời gian trong ngày cố định của tuần. Bạn bắt đầu với hệ thống điện tử gốc của xe và có thể chỉnh nó ngay trong xe. Màu sơn là của bạn, và thiết lập của bạn sẽ quay lại khi bạn rời đi.",
     "trialFixedSetup": "Mọi người đều dùng thiết lập khung gầm và áp suất lốp gốc của xe này, với lốp của thử thách. Màu sơn, gói khí động học và hệ thống điện tử là của bạn.",
-    "trialFixedTyre": "Lốp, hỗ trợ lái và độ chân thực do thử thách quy định. Thiết lập và màu sơn là của bạn.",
+    "trialFixedTyre": "Lốp và hỗ trợ lái do thử thách quy định. Thiết lập và màu sơn là của bạn.",
     "raceFixedSetup": "Mọi xe trong cuộc đua này đều dùng thiết lập và gói khí động học gốc của xe, nên thay đổi thiết lập bị khóa cho đến khi đua xong. Thiết lập của bạn sẽ quay lại sau cuộc đua. Lốp, hệ thống điện tử và màu sơn là của bạn.",
     "dialDiffMid": "Vi sai giữa",
     "tabChassis": "Khung",
@@ -494,6 +492,15 @@
     "reloadPage": "Tải lại trang",
     "retry": "Thử lại",
     "lower": "Chuyển sang Thấp và tải lại"
+  },
+  "physicsLost": {
+    "failedTitle": "Phần vật lý đã ngừng hoạt động",
+    "failedBody": "Phần điều khiển xe của trò chơi không khởi động được hoặc đã dừng. Hãy tải lại trang để lái tiếp. Nếu vẫn gặp lỗi này, hãy đóng các tab khác hoặc cập nhật trình duyệt.",
+    "circuitTitle": "Không thể lái trên đường đua này",
+    "circuitBody": "Đường đua này không có mặt đường để xe chạy. Hãy chọn đường đua khác.",
+    "circuitAction": "Tải đường đua khác",
+    "downloadTitle": "Không tải được đường đua",
+    "downloadBody": "Hãy kiểm tra kết nối rồi tải lại trang."
   },
   "install": {
     "button": "Cài đặt ứng dụng",

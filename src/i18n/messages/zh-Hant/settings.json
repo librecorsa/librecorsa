@@ -2,23 +2,18 @@
   "screen": {
     "title": "設定",
     "dialogLabel": "設定",
-    "detailLabel": "顯示設定的詳細程度",
-    "simple": "精簡",
-    "advanced": "進階",
     "close": "關閉",
     "categoriesLabel": "設定分類",
     "sectionsLabel": "{category}分區",
     "paneLabel": "{category}：{tab}",
-    "noAdvancedHere": "此頁面沒有進階設定",
-    "moreInAdvanced": "「進階」模式提供更多設定",
-    "steeringInAdvanced": "轉向輔助位於「進階」模式中",
     "categories": {
       "driving": "駕駛",
       "controls": "控制",
       "ffb": "力回饋",
       "display": "顯示",
       "audio": "音訊",
-      "profile": "檔案與資料"
+      "profile": "檔案與資料",
+      "wheel": "方向盤與力回饋"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "調整",
       "tabs": "切換分頁",
       "resetRow": "重設此項",
-      "showAdvanced": "顯示進階",
-      "showSimple": "顯示精簡",
       "back": "返回"
-    }
+    },
+    "search": "搜尋設定",
+    "instruments": "儀表",
+    "timing": "計時與資料",
+    "presentation": "賽事演出",
+    "performance": "效能",
+    "imageQuality": "畫質",
+    "steeringPedals": "轉向與踏板",
+    "desktopLayouts": "桌面配置",
+    "touchHud": "觸控 HUD"
   },
   "field": {
     "resetRow": "將「{setting}」重設為預設值",
@@ -67,8 +69,7 @@
     "resetTitle": "要重設「{card}」嗎？",
     "resetConfirm": "重設",
     "resetBody": "這會將「{what}」恢復為預設值。",
-    "resetBodyDefault": "這會將這些設定恢復為預設值。",
-    "showAdvanced": "顯示進階"
+    "resetBodyDefault": "這會將這些設定恢復為預設值。"
   },
   "values": {
     "off": "關閉",
@@ -192,14 +193,14 @@
       "hint": "替你操作離合器，引擎永不熄火 · 關閉：手動離合器。配備離合器踏板的老式賽車，掛著檔停車而不踩離合器就會熄火",
       "off": {
         "gearbox": "需要手動變速箱",
-        "wheel": "請至「控制 > 方向盤」綁定離合器",
+        "wheel": "請至「方向盤與力回饋 > 方向盤」綁定離合器",
         "controller": "請至「控制 > 控制器」綁定離合器",
         "touch": "觸控操作不支援此項",
         "keyboard": "請至「控制 > 鍵盤」綁定離合器"
       },
       "overridden": {
         "gearbox": "暫時被覆寫（需要手動變速箱）；開啟即可恢復預設",
-        "wheel": "暫時被覆寫（請至「控制 > 方向盤」綁定離合器）；開啟即可恢復預設",
+        "wheel": "暫時被覆寫（請至「方向盤與力回饋 > 方向盤」綁定離合器）；開啟即可恢復預設",
         "controller": "暫時被覆寫（請至「控制 > 控制器」綁定離合器）；開啟即可恢復預設",
         "touch": "暫時被覆寫（觸控操作不支援此項）；開啟即可恢復預設",
         "keyboard": "暫時被覆寫（請至「控制 > 鍵盤」綁定離合器）；開啟即可恢復預設"
@@ -216,9 +217,6 @@
     "brakeAssist": {
       "label": "煞車輔助",
       "hint": "車輪鎖死時自動調節煞車（鍵盤、關閉 ABS 時生效）"
-    },
-    "realism": {
-      "label": "模擬擬真度"
     },
     "launch": {
       "label": "起步控制"
@@ -1493,7 +1491,8 @@
       "createHint": "不需要其他登入方式",
       "create": "建立",
       "needsBrowserCode": "{providers} 登入需要使用瀏覽器。請前往 librecorsa.org/account 登入，選擇「顯示代碼」，再於此輸入。",
-      "needsBrowser": "{providers} 登入需要使用瀏覽器。"
+      "needsBrowser": "{providers} 登入需要使用瀏覽器。",
+      "ageNote": "帳號僅供年滿 13 歲（或達到所在國家／地區最低數位同意年齡）的玩家使用。"
     },
     "signedIn": {
       "yourAccount": "你的帳號",

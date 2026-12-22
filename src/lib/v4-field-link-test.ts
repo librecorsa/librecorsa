@@ -516,25 +516,95 @@ async function main(): Promise<void> {
     old.link.dispose();
   }
 
-  // 13. V4 keeps a stop's compound for the place, so a car placed after one is given the field's own slicks first
+  // 13. The player's car in the hands of V4's driver (the Autopilot key, the cool-down), and back
+  {
+    const has = new Set([...ALL, "disable_ai_driver", "set_ai_driver_json"]);
+    const { calls, link, view, commands } = rig(has);
+    const cap = () => new FieldCommandView(view.view).get(FieldCommand.f.cap_ms, 0);
+    const auto = { vehicle: "amg-gt3" as const, line: "gt3" as const, coolDownCapMs: null };
+    link.drivePlayer(null, 1);
+    await settle();
+    check("13. the player drives: V4 is asked nothing", calls.length === 0 && commands() === 0, calls.join());
+    link.drivePlayer(auto, 1);
+    link.drivePlayer(auto, 1);
+    for (let k = 0; k < 4; k++) await settle();
+    check("13. the autopilot: the AI track once, the car's own line, its driver on car 0", calls.join() === "load_ai_track_json(1),load_ai_line(1),load_pit_lane_json(1),load_ai_line(2),enable_ai_driver(0)" && link.drivesPlayer(1), calls.join());
+    link.drivePlayer(auto, 1);
+    await settle();
+    check("13. nothing sent twice, no pace cap", calls.length === 5 && Number.isNaN(cap()), `${calls.join()} ${cap()}`);
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    await settle();
+    check("13. the cool-down: a slower pace, capped", calls.at(-1) === "set_ai_driver_json(0)" && calls.length === 6 && cap() === 45, `${calls.join()} ${cap()}`);
+    // In a race the field plans the player's car on the autopilot too: its following cap and its line go to V4's driver
+    const bias = () => new FieldCommandView(view.view).get(FieldCommand.f.line_bias_m, 0);
+    link.capMs[0] = 30;
+    link.biasM[0] = 1.5;
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    check("13. in the cool-down, behind a slower car: the field's lower cap, and its line", cap() === 30 && bias() === 1.5, `${cap()} ${bias()}`);
+    link.capMs[0] = 60;
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    check("13. ... the cool-down's where it is the lower", cap() === 45, `${cap()}`);
+    link.capMs[0] = Infinity;
+    link.drivePlayer({ ...auto, coolDownCapMs: 45 }, 1);
+    check("13. ... and with nobody ahead", cap() === 45, `${cap()}`);
+    link.capMs[0] = NaN;
+    link.biasM[0] = NaN;
+    check("13. a car spawned since has no driver yet", !link.drivesPlayer(2));
+    link.drivePlayer(auto, 2);
+    for (let k = 0; k < 3; k++) await settle();
+    check("13. ... and gets it", calls.slice(6).join() === "load_ai_line(2),enable_ai_driver(0)" && link.drivesPlayer(2), calls.join());
+    link.drivePlayer(null, 2);
+    await settle();
+    link.drivePlayer(null, 2);
+    await settle();
+    check("13. handed back once", calls.slice(8).join() === "disable_ai_driver(0)" && !link.drivesPlayer(2), calls.join());
+
+    // The same in a race's own frame: the field's cap for the player's car goes out while V4's driver has it, not before
+    // or after
+    link.place(3, car(100));
+    for (let k = 0; k < 3; k++) await settle();
+    link.capMs[0] = 20;
+    link.biasM[0] = -1;
+    link.frame();
+    check("13. a race, the player drives: no target for their car", Number.isNaN(cap()) && Number.isNaN(bias()), `${cap()} ${bias()}`);
+    link.drivePlayer(auto, 2);
+    link.frame();
+    check("13. a race, the autopilot: the field's cap and line for it", cap() === 20 && bias() === -1, `${cap()} ${bias()}`);
+    link.drivePlayer(null, 2);
+    link.frame();
+    check("13. ... and gone when the player takes the car back", Number.isNaN(cap()) && Number.isNaN(bias()), `${cap()} ${bias()}`);
+    for (let k = 0; k < 6; k++) await settle();
+    link.dispose();
+
+    const refused = rig(has, new Set(["enable_ai_driver"]));
+    for (let k = 0; k < 6; k++) {
+      refused.link.drivePlayer(auto, 1);
+      await settle();
+    }
+    check("13b. refused: asked once, not every frame", refused.calls.filter((c) => c.startsWith("enable_ai_driver")).length === 1 && !refused.link.drivesPlayer(1), refused.calls.join());
+    refused.link.dispose();
+  }
+
+  // 14. V4 keeps a stop's compound for the place, so a car placed after one is given the field's own slicks first
   {
     const { link, calls } = rig(new Set([...ALL, "ai_pit_request", "set_tyres_json"]));
     const on = (tireCompound: string, s: number) => ({ ...car(s), tireCompound }) as unknown as V4FieldCar;
     link.place(3, on("medium", 100));
     for (let k = 0; k < 3; k++) await settle();
-    check("13. a car that has not stopped starts on V4's own start", calls.includes("spawn(3)") && !calls.includes("set_tyres_json(3)"), calls.join());
+    check("14. a car that has not stopped starts on V4's own start", calls.includes("spawn(3)") && !calls.includes("set_tyres_json(3)"), calls.join());
     link.pits = "sent";
-    check("13. a stop is asked for", link.pitRequest(3, 0, { compound: "hard", serviceS: 3, repair: false, fuelKg: 0 }), calls.join());
+    check("14. a stop is asked for", link.pitRequest(3, 0, { compound: "hard", serviceS: 3, repair: false, fuelKg: 0 }), calls.join());
     link.place(3, on("medium", 100));
     for (let k = 0; k < 3; k++) await settle();
-    check("13. placed again after it: its slicks, then the car", calls.join().includes("ai_pit_request(3),set_tyres_json(3),spawn(3)"), calls.join());
+    check("14. placed again after it: its slicks, then the car", calls.join().includes("ai_pit_request(3),set_tyres_json(3),spawn(3)"), calls.join());
     link.place(3, on("wet", 100));
     for (let k = 0; k < 3; k++) await settle();
-    check("13. on rain tyres: told them before the car", calls.join().endsWith("spawn(3)") === false && calls.filter((c) => c === "set_tyres_json(3)").length === 2 && calls.lastIndexOf("set_tyres_json(3)") < calls.lastIndexOf("spawn(3)"), calls.join());
+    check("14. on rain tyres: told them before the car", calls.join().endsWith("spawn(3)") === false && calls.filter((c) => c === "set_tyres_json(3)").length === 2 && calls.lastIndexOf("set_tyres_json(3)") < calls.lastIndexOf("spawn(3)"), calls.join());
     link.dispose();
   }
 
-  // 14. Each AI car is told its session as the player's is: before its spawn, then what changed
+  // 15. Each AI car is told its session as the player's is: before its spawn, then what changed
   {
     const { link, inputs, calls } = rig(new Set([...ALL, "session"]));
     const st = { rules: "straight-mode-2026", inRace: true, waterMm: 0 };
@@ -546,55 +616,55 @@ async function main(): Promise<void> {
     link.setDamageLevel("off");
     const wet = told(100, { waterMm: 1.2 });
     link.tellSession(3, wet);
-    check("14. nothing for a place with no car yet", inputs.length === 0, JSON.stringify(inputs));
+    check("15. nothing for a place with no car yet", inputs.length === 0, JSON.stringify(inputs));
     link.place(3, wet);
     for (let k = 0; k < 12; k++) await settle();
     const of = (type: string) => inputs.filter((m) => m.type === type) as (V4SessionInput & { carIdx: number })[];
     const sent = inputs.map((m) => m.type).sort().join();
-    check("14. its aids, fuel use, race, damage and weather, not its tyres or the world's road", sent === "setDamageLevel,setFuelUse,setOvertakingRules,setRaceSession,setWeather", sent);
-    check("14. for its own grid place", inputs.every((m) => (m as { carIdx?: number }).carIdx === 3), JSON.stringify(inputs));
-    check("14. before its spawn", calls.indexOf("session") >= 0 && calls.lastIndexOf("session") < calls.indexOf("spawn(3)"), calls.join());
-    check("14. the race's damage level and its own rules", JSON.stringify(of("setDamageLevel")).includes('"off"') && JSON.stringify(of("setOvertakingRules")).includes("straight-mode-2026"), JSON.stringify(inputs));
-    check("14. the water on its stretch of road", JSON.stringify(of("setWeather")).includes("1.2"), JSON.stringify(of("setWeather")));
+    check("15. its aids, fuel use, race, damage and weather, not its tyres or the world's road", sent === "setDamageLevel,setFuelUse,setOvertakingRules,setRaceSession,setWeather", sent);
+    check("15. for its own grid place", inputs.every((m) => (m as { carIdx?: number }).carIdx === 3), JSON.stringify(inputs));
+    check("15. before its spawn", calls.indexOf("session") >= 0 && calls.lastIndexOf("session") < calls.indexOf("spawn(3)"), calls.join());
+    check("15. the race's damage level and its own rules", JSON.stringify(of("setDamageLevel")).includes('"off"') && JSON.stringify(of("setOvertakingRules")).includes("straight-mode-2026"), JSON.stringify(inputs));
+    check("15. the water on its stretch of road", JSON.stringify(of("setWeather")).includes("1.2"), JSON.stringify(of("setWeather")));
     const n = inputs.length;
     link.tellSession(3, wet);
-    check("14. nothing again while nothing changes", inputs.length === n, JSON.stringify(inputs.slice(n)));
+    check("15. nothing again while nothing changes", inputs.length === n, JSON.stringify(inputs.slice(n)));
     link.setDamageLevel("full");
     link.tellSession(3, wet);
-    check("14. a change goes, alone", inputs.length === n + 1 && inputs[n].type === "setDamageLevel", JSON.stringify(inputs.slice(n)));
+    check("15. a change goes, alone", inputs.length === n + 1 && inputs[n].type === "setDamageLevel", JSON.stringify(inputs.slice(n)));
     link.tellSession(3, told(100, { waterMm: 1.5 }));
-    check("14. its weather at most once a second", inputs.length === n + 1, JSON.stringify(inputs.slice(n)));
+    check("15. its weather at most once a second", inputs.length === n + 1, JSON.stringify(inputs.slice(n)));
     link.dispose();
   }
 
-  // 15. What the racecraft asks of a car's battery goes to its driver when it changes, and to a driver new to the car
+  // 16. What the racecraft asks of a car's battery goes to its driver when it changes, and to a driver new to the car
   {
     const store = new Float32Array(MAX_GRID_CARS).fill(-1);
     store[3] = 0.5;
     const { link, drivers, calls } = rig(new Set([...ALL, "set_ai_driver_json", "battery_shares"]), new Set(), { battery_shares: store });
     link.frame();
     await settle();
-    check("15. no battery read without a hybrid here", !calls.includes("battery_shares(0)"), calls.join());
+    check("16. no battery read without a hybrid here", !calls.includes("battery_shares(0)"), calls.join());
     link.setErsIntent(3, "attack");
     link.place(3, car(100));
     for (let k = 0; k < 12; k++) await settle();
     const asks = () => drivers.filter(([slot, json]) => slot === 3 && json.includes("ersIntent")).map(([, json]) => (JSON.parse(json) as { ersIntent: string }).ersIntent).join();
-    check("15. nothing to a car with no driver yet", asks() === "", asks());
+    check("16. nothing to a car with no driver yet", asks() === "", asks());
     for (const i of [null, "attack", "attack", "balanced"] as const) link.setErsIntent(3, i);
     await settle();
-    check("15. told once each time it changes", asks() === "attack,balanced", asks());
+    check("16. told once each time it changes", asks() === "attack,balanced", asks());
     link.place(3, car(200));
     for (let k = 0; k < 12; k++) await settle();
     link.setErsIntent(3, "balanced");
     await settle();
-    check("15. told again to the driver new to the car", asks() === "attack,balanced,balanced", asks());
+    check("16. told again to the driver new to the car", asks() === "attack,balanced,balanced", asks());
     link.setErsIntent(0, "attack");
     link.frame();
     await settle();
     // How full each battery is: read for a car that has one to look after
-    check("15. the batteries are read", calls.includes("battery_shares(0)"), calls.join());
-    check("15. as V4 has them", link.battery[3] === 0.5 && link.battery[4] === -1, String(link.battery));
-    check("15. never to the player's place", drivers.every(([slot]) => slot !== 0), JSON.stringify(drivers));
+    check("16. the batteries are read", calls.includes("battery_shares(0)"), calls.join());
+    check("16. as V4 has them", link.battery[3] === 0.5 && link.battery[4] === -1, String(link.battery));
+    check("16. never to the player's place", drivers.every(([slot]) => slot !== 0), JSON.stringify(drivers));
 
     // A pace set while the driver goes on reaches it
     link.setDriver(3, 0.98, 0.5);
@@ -607,11 +677,11 @@ async function main(): Promise<void> {
     }
     for (let k = 0; k < 12; k++) await settle();
     const last = drivers.filter(([, json]) => json.includes("skill")).at(-1);
-    check("15. a pace changed while the driver goes on is not lost", !!last && (JSON.parse(last[1]) as { skill: number }).skill === 0.93, JSON.stringify(drivers));
+    check("16. a pace changed while the driver goes on is not lost", !!last && (JSON.parse(last[1]) as { skill: number }).skill === 0.93, JSON.stringify(drivers));
     link.dispose();
   }
 
-  // 16. V4's car on the rain tyres the field has it on, and in a wet race its driver's limits as the water leaves them
+  // 17. V4's car on the rain tyres the field has it on, and in a wet race its driver's limits as the water leaves them
   {
     const limits = Float32Array.from([1, 1, 20, 1.4, 1.3, 0.5]);
     const { link, calls, view, limitAsks } = rig(new Set([...ALL, "session", "set_tyres_json"]), new Set(), { ai_plan_limits: limits });
@@ -640,25 +710,25 @@ async function main(): Promise<void> {
     for (let k = 0; k < 6; k++) await settle();
     publish(255);
     run("medium", 0, 200);
-    check("16. on slicks: V4 is told none, and its limits are read once", told() === 0 && limitAsks.length === 1, `${calls.join()} ${limitAsks.length}`);
+    check("17. on slicks: V4 is told none, and its limits are read once", told() === 0 && limitAsks.length === 1, `${calls.join()} ${limitAsks.length}`);
     run("wet", 2.4, 10);
-    check("16. the field's car on wets: not at once", told() === 0, calls.join());
+    check("17. the field's car on wets: not at once", told() === 0, calls.join());
     run("wet", 2.4, 25);
-    check("16. told, once the difference has lasted", told() === 1, calls.join());
+    check("17. told, once the difference has lasted", told() === 1, calls.join());
     publish(5);
     run("wet", 2.4, 200);
-    check("16. not again once V4 has them on", told() === 1, calls.join());
+    check("17. not again once V4 has them on", told() === 1, calls.join());
     for (let k = 0; k < 6; k++) await settle();
-    check("16. in a wet race its driver's limits are read again as it goes", limitAsks.length > 3 && link.planLimits[3] === limits, String(limitAsks.length));
+    check("17. in a wet race its driver's limits are read again as it goes", limitAsks.length > 3 && link.planLimits[3] === limits, String(limitAsks.length));
     publish(5, 3);
     run("intermediate", 0.5, 200);
-    check("16. nothing while it is in its stop: V4 fits the stop's own", told() === 1, calls.join());
+    check("17. nothing while it is in its stop: V4 fits the stop's own", told() === 1, calls.join());
     publish(2, 0);
     run("soft", 0.1, 200);
-    check("16. other slicks than the field's stay as V4 has them", told() === 1, calls.join());
+    check("17. other slicks than the field's stay as V4 has them", told() === 1, calls.join());
     publish(4, 0);
     run("soft", 0, 40);
-    check("16. slicks for rain tyres are told too", told() === 2, calls.join());
+    check("17. slicks for rain tyres are told too", told() === 2, calls.join());
     link.dispose();
   }
 

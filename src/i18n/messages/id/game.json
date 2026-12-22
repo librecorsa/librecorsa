@@ -44,14 +44,6 @@
     "assistedHint": "Ditahan di grid sampai lampu padam",
     "manualHint": "Tahan kopling dan RPM, lepas saat lampu padam (penalti jump start +5 s / +10 s)"
   },
-  "realism": {
-    "casual": "Kasual",
-    "casualDetail": "Tanpa keausan ban, suhu ban lebih toleran, hujan lebih ringan",
-    "standard": "Standar",
-    "standardDetail": "Keausan ban aktif, suhu ban lebih ringan, sebagian besar efek hujan aktif",
-    "full": "Penuh",
-    "fullDetail": "Model ban dan cuaca basah lengkap, ban dan rem dingin saat keluar garasi"
-  },
   "raceRules": {
     "auto": "Otomatis",
     "openWheel": "Open-wheel",
@@ -181,6 +173,7 @@
       "trialLimits": "Lap ini melanggar batas trek",
       "trialWall": "Lap ini dihapus karena menyentuh pembatas",
       "wallHit": "Lap ini menabrak dinding dengan keras, jadi tidak masuk ke papan waktu daring",
+      "slowSim": "Di perangkat ini, lap ini berjalan lebih lambat dari waktu nyata, jadi tidak masuk papan online",
       "trialAutopilot": "Autopilot mengemudikan sebagian lap ini"
     }
   },
@@ -1061,8 +1054,6 @@
     "raceUpdate": "LibreCorsa telah diperbarui. Muat ulang halaman untuk bergabung ke balapan.",
     "raceBanned": "Kamu tidak bisa bergabung ke balapan daring.",
     "versionMismatch": "Ruang ini menjalankan versi LibreCorsa yang berbeda. Semua pemain di dalamnya perlu memuat ulang halaman.",
-    "physicsMismatch": "Ruangan ini memakai mesin fisika yang berbeda darimu, jadi kamu tidak bisa bergabung.",
-    "raceV4": "Balapan terbuka memakai fisika bawaan game. Hapus ?sim= dari alamat untuk ikut.",
     "roomServerUnreachable": "Tidak dapat menghubungi server ruang. Periksa koneksimu dan coba lagi, atau gunakan koneksi manual di bawah Lanjutan.",
     "idle": "Buat ruang dan kirim tautannya, atau gabung dengan kode temanmu.",
     "openingRoom": "Membuka ruang {code}…",
@@ -1177,6 +1168,8 @@
     "racingLineHeld": "Host telah mengatur racing line untuk ruang ini",
     "webgpuFallback": "Ultra tidak bisa menjalankan WebGPU di sini, jadi Tinggi dipakai untuk sementara",
     "webgpuFirefox": "WebGPU untuk Ultra belum berjalan di Firefox, jadi Tinggi dipakai",
+    "slowDevice": "Perangkat ini tidak sanggup dengan mobil sebanyak ini. Menurunkan grafis bisa membantu.",
+    "slowDeviceCustom": "Perangkat ini tidak sanggup dengan mobil sebanyak ini. Balapan dengan mobil lebih sedikit.",
     "preparingLights": "Menyiapkan pencahayaan untuk kondisi baru…",
     "preparingCar": "Menyiapkan mobil…",
     "preparingGraphics": "Menyiapkan grafis baru…",

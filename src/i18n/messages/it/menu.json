@@ -89,7 +89,7 @@
     "bothPhysics": "Hai guidato su {circuit} di <maker>{circuitMaker}</maker> con la {car}, fisica di <maker>{carMaker}</maker>.",
     "close": "Chiudi",
     "thanks": "Lo fanno gratis. Se ti sei divertito alla guida, puoi ringraziarli direttamente.",
-    "own": "LibreCorsa è gratuito e lo sviluppa una sola persona. Se giochi spesso, un caffè al mese tiene accesi i server.",
+    "own": "LibreCorsa è gratuito e lo sviluppa una sola persona. Se giochi spesso, un caffè al mese tiene accesi i server (si rinnova automaticamente ogni mese su Buy Me a Coffee fino all’annullamento).",
     "ownButton": "Sostieni LibreCorsa"
   },
   "credits": {
@@ -98,7 +98,7 @@
     "supportModdersBody": "Circuiti e auto sono opera loro. I crediti indicano come è incluso ciascuno: con il permesso di chi l’ha creato, con la licenza con cui è stato pubblicato o senza licenza indicata. Se ne apprezzi uno, puoi ringraziare direttamente chi l’ha creato.",
     "moreWorks": "{works} e altri {count}",
     "physicsTitle": "Fisica e dinamica",
-    "physicsBody": "Solutore a corpo rigido 6-DOF a 500 Hz, modelli di gomma Pacejka Magic Formula e a slittamento normalizzato con dinamica termica a 9 nodi, aerodinamica attiva ed ERS ibrido.",
+    "physicsBody": "Fisica a corpo rigido 6-DOF a 500 Hz scritta in Rust, con modello di gomma a spazzola, temperatura e usura delle gomme, aerodinamica attiva ed ERS ibrido.",
     "graphicsTitle": "Grafica e audio",
     "graphicsBody": "Rendering WebGL2 PBR con deformazione delle gomme su GPU, orari dall’alba alla notte, pioggia con pista bagnata e in asciugatura, fari e lampioni per le gare notturne e sintesi Web Audio multistrato.",
     "hudTitle": "Layout HUD",
@@ -286,10 +286,11 @@
     "weeklyTitle": "Settimanale",
     "timeLeft": "Mancano {timeLeft}",
     "rules": "Regole",
-    "about": "Stessa auto e stesso setup per tutti: il setup e il pacchetto aero di serie dell’auto, una gomma, aiuti e realismo fissi, pista asciutta all’ora del giorno fissata per la settimana. Parti con l’elettronica di serie dell’auto e puoi cambiarla dall’abitacolo. Giri lanciati, limiti della pista severi.",
-    "aboutWithRaces": "Stessa auto e stesso setup per tutti: il setup e il pacchetto aero di serie dell’auto, una gomma, aiuti e realismo fissi, pista asciutta all’ora del giorno fissata per la settimana. Parti con l’elettronica di serie dell’auto e puoi cambiarla dall’abitacolo. Giri lanciati, limiti della pista severi. Gare settimanali disponibili in Multiplayer.",
-    "aboutOwnSetup": "Stessa auto, gomma, aiuti e realismo per tutti, su pista asciutta. Il setup è tuo. Giri lanciati, limiti della pista severi.",
-    "aboutMiddleGear": "Stessa auto per tutti con setup del telaio e pressioni di serie, una gomma, aiuti e realismo fissi, pista asciutta. Giri lanciati, limiti della pista severi.",
+    "about": "Stessa auto e stesso setup per tutti: il setup e il pacchetto aero di serie dell’auto, una gomma, aiuti fissi, pista asciutta all’ora del giorno fissata per la settimana. Parti con l’elettronica di serie dell’auto e puoi cambiarla dall’abitacolo. Giri lanciati, limiti della pista severi.",
+    "aboutWithRaces": "Stessa auto e stesso setup per tutti: il setup e il pacchetto aero di serie dell’auto, una gomma, aiuti fissi, pista asciutta all’ora del giorno fissata per la settimana. Parti con l’elettronica di serie dell’auto e puoi cambiarla dall’abitacolo. Giri lanciati, limiti della pista severi. Gare settimanali disponibili in Multiplayer.",
+    "aboutOwnSetup": "Stessa auto, gomma e aiuti per tutti, su pista asciutta. Il setup è tuo. Giri lanciati, limiti della pista severi.",
+    "aboutMiddleGear": "Stessa auto per tutti con setup del telaio e pressioni di serie, una gomma, aiuti fissi, pista asciutta. Giri lanciati, limiti della pista severi.",
+    "restarted": "Questa classifica è ripartita con la Fisica V4. I tempi precedenti sono nella classifica V3.",
     "drive": "Guida la sfida",
     "driveShort": "Guida",
     "unavailable": "Circuito o auto non disponibile in questa versione. Gioca su librecorsa.org.",
@@ -350,9 +351,6 @@
     "grip": "Aderenza",
     "gripEvolution": "Evoluzione dell’aderenza",
     "gripStatic": "Statica",
-    "realism": "Realismo della simulazione",
-    "realismHint": "{level}: {detail}",
-    "settings": "Impostazioni",
     "sessionReset": "Le modifiche reimpostano meteo e aderenza della pista attuali."
   },
   "garage": {
@@ -448,7 +446,7 @@
     "tyresNow": "Gomme e freni ora",
     "trialFixedAll": "Tutti guidano con il setup e il pacchetto aero di serie di quest’auto, con la gomma della sfida, all’ora del giorno fissata per la settimana. Parti con l’elettronica di serie dell’auto e puoi cambiarla dall’abitacolo. La livrea è tua, e il tuo setup torna quando esci.",
     "trialFixedSetup": "Tutti guidano con il setup del telaio e le pressioni di serie di quest’auto, con la gomma della sfida. Livrea, pacchetto aero ed elettronica sono tuoi.",
-    "trialFixedTyre": "Gomma, aiuti e realismo sono quelli della sfida. Setup e livrea sono tuoi.",
+    "trialFixedTyre": "Gomma e aiuti sono quelli della sfida. Setup e livrea sono tuoi.",
     "raceFixedSetup": "Tutte le auto in questa gara usano il setup e il pacchetto aero di serie dell’auto, quindi le modifiche al setup sono bloccate fino alla fine. Il tuo setup torna dopo la gara. Gomma, elettronica e livrea sono tuoi.",
     "dialDiffMid": "Diff. centro",
     "tabChassis": "Telaio",
@@ -494,6 +492,15 @@
     "reloadPage": "Ricarica pagina",
     "retry": "Riprova",
     "lower": "Passa a Bassa e ricarica"
+  },
+  "physicsLost": {
+    "failedTitle": "La fisica ha smesso di funzionare",
+    "failedBody": "La parte del gioco che muove le auto non si è avviata o si è fermata. Ricarica la pagina per tornare a guidare. Se succede ancora, chiudi altre schede o aggiorna il browser.",
+    "circuitTitle": "Su questo circuito non si può guidare",
+    "circuitBody": "Non ha una superficie su cui le auto possano correre. Scegli un altro circuito.",
+    "circuitAction": "Carica un altro circuito",
+    "downloadTitle": "Il circuito non si è caricato",
+    "downloadBody": "Controlla la connessione, poi ricarica la pagina."
   },
   "install": {
     "button": "Installa app",

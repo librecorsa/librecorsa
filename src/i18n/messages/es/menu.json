@@ -89,7 +89,7 @@
     "bothPhysics": "Condujiste {circuit} de <maker>{circuitMaker}</maker> en el {car}, con física de <maker>{carMaker}</maker>.",
     "close": "Cerrar",
     "thanks": "Lo hacen gratis. Si disfrutaste la conducción, puedes darles las gracias directamente.",
-    "own": "LibreCorsa es gratis y lo hace una sola persona. Si juegas a menudo, un café al mes mantiene los servidores en marcha.",
+    "own": "LibreCorsa es gratis y lo hace una sola persona. Si juegas a menudo, un café al mes mantiene los servidores en marcha (se renueva automáticamente cada mes en Buy Me a Coffee hasta que lo canceles).",
     "ownButton": "Apoyar LibreCorsa"
   },
   "credits": {
@@ -98,7 +98,7 @@
     "supportModdersBody": "Los circuitos y los autos son obra suya. Los créditos indican cómo se incluye cada uno: con el permiso de su autor, bajo la licencia con la que se publicó o sin licencia indicada. Si disfrutas alguno, puedes darle las gracias directamente a su autor.",
     "moreWorks": "{works} y {count} más",
     "physicsTitle": "Física y dinámica",
-    "physicsBody": "Solver de cuerpo rígido de 6-DOF a 500 Hz, modelos de neumático Pacejka Magic Formula y de deslizamiento normalizado con dinámica térmica de 9 nodos, aerodinámica activa y ERS híbrido.",
+    "physicsBody": "Física de cuerpo rígido de 6-DOF a 500 Hz escrita en Rust, con modelo de neumático de cepillo, temperatura y desgaste de neumáticos, aerodinámica activa y ERS híbrido.",
     "graphicsTitle": "Gráficos y audio",
     "graphicsBody": "Renderizado WebGL2 PBR con deformación de neumáticos en GPU, horas del día del amanecer a la noche, lluvia con pistas que se mojan y se secan, faros y luminarias del circuito para carreras nocturnas, y síntesis de Web Audio multicapa.",
     "hudTitle": "Diseños de HUD",
@@ -286,10 +286,11 @@
     "weeklyTitle": "Semanal",
     "timeLeft": "Quedan {timeLeft}",
     "rules": "Reglas",
-    "about": "Mismo auto y setup para todos: el setup y el paquete aerodinámico de fábrica del auto, un neumático, ayudas y realismo fijos, pista seca a la hora del día fijada para la semana. Empiezas con la electrónica de fábrica del auto y puedes cambiarla desde el auto. Vueltas lanzadas, límites de pista estrictos.",
-    "aboutWithRaces": "Mismo auto y setup para todos: el setup y el paquete aerodinámico de fábrica del auto, un neumático, ayudas y realismo fijos, pista seca a la hora del día fijada para la semana. Empiezas con la electrónica de fábrica del auto y puedes cambiarla desde el auto. Vueltas lanzadas, límites de pista estrictos. Carreras semanales disponibles en Multijugador.",
-    "aboutOwnSetup": "Mismo auto, neumático, ayudas y realismo para todos, en pista seca. El setup es tuyo. Vueltas lanzadas, límites de pista estrictos.",
-    "aboutMiddleGear": "Mismo auto para todos con su setup de chasis y presiones de fábrica, un neumático, ayudas y realismo fijos, pista seca. Vueltas lanzadas, límites de pista estrictos.",
+    "about": "Mismo auto y setup para todos: el setup y el paquete aerodinámico de fábrica del auto, un neumático, ayudas fijas, pista seca a la hora del día fijada para la semana. Empiezas con la electrónica de fábrica del auto y puedes cambiarla desde el auto. Vueltas lanzadas, límites de pista estrictos.",
+    "aboutWithRaces": "Mismo auto y setup para todos: el setup y el paquete aerodinámico de fábrica del auto, un neumático, ayudas fijas, pista seca a la hora del día fijada para la semana. Empiezas con la electrónica de fábrica del auto y puedes cambiarla desde el auto. Vueltas lanzadas, límites de pista estrictos. Carreras semanales disponibles en Multijugador.",
+    "aboutOwnSetup": "Mismo auto, neumático y ayudas para todos, en pista seca. El setup es tuyo. Vueltas lanzadas, límites de pista estrictos.",
+    "aboutMiddleGear": "Mismo auto para todos con su setup de chasis y presiones de fábrica, un neumático, ayudas fijas, pista seca. Vueltas lanzadas, límites de pista estrictos.",
+    "restarted": "Esta tabla volvió a empezar con la Física V4. Los tiempos anteriores están en la tabla V3.",
     "drive": "Conducir el desafío",
     "driveShort": "Conducir",
     "unavailable": "Circuito o auto no disponible en esta versión. Juega en librecorsa.org.",
@@ -350,9 +351,6 @@
     "grip": "Agarre",
     "gripEvolution": "Evolución del agarre",
     "gripStatic": "Estático",
-    "realism": "Realismo de la simulación",
-    "realismHint": "{level}: {detail}",
-    "settings": "Ajustes",
     "sessionReset": "Los cambios restablecen el clima y el agarre de pista actuales."
   },
   "garage": {
@@ -448,7 +446,7 @@
     "tyresNow": "Neumáticos y frenos ahora",
     "trialFixedAll": "Todos conducen con el setup y el paquete aerodinámico de fábrica de este auto, con el neumático del desafío, a la hora del día fijada para la semana. Empiezas con la electrónica de fábrica del auto y puedes cambiarla desde el auto. La decoración es tuya, y tu setup vuelve cuando sales.",
     "trialFixedSetup": "Todos conducen con el setup de chasis y las presiones de fábrica de este auto, con el neumático del desafío. La decoración, el paquete aerodinámico y la electrónica son tuyos.",
-    "trialFixedTyre": "El neumático, las ayudas y el realismo son los del desafío. El setup y la decoración son tuyos.",
+    "trialFixedTyre": "El neumático y las ayudas son los del desafío. El setup y la decoración son tuyos.",
     "raceFixedSetup": "Todos los autos de esta carrera usan el setup y el paquete aerodinámico de fábrica del auto, así que los cambios de setup quedan bloqueados hasta que termine. Tu setup vuelve después de la carrera. El neumático, la electrónica y la decoración son tuyos.",
     "dialDiffMid": "Dif. medio",
     "tabChassis": "Chasis",
@@ -494,6 +492,15 @@
     "reloadPage": "Recargar página",
     "retry": "Reintentar",
     "lower": "Cambiar a Baja y recargar"
+  },
+  "physicsLost": {
+    "failedTitle": "La física dejó de funcionar",
+    "failedBody": "La parte del juego que mueve los autos no pudo iniciarse o se detuvo. Recarga la página para volver a conducir. Si sigue ocurriendo, cierra otras pestañas o actualiza tu navegador.",
+    "circuitTitle": "No se puede conducir en este circuito",
+    "circuitBody": "No tiene una superficie por la que puedan circular los autos. Elige otro circuito.",
+    "circuitAction": "Cargar otro circuito",
+    "downloadTitle": "El circuito no se cargó",
+    "downloadBody": "Revisa tu conexión y recarga la página."
   },
   "install": {
     "button": "Instalar app",

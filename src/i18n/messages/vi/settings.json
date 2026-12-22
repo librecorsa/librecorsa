@@ -2,23 +2,18 @@
   "screen": {
     "title": "Cài đặt",
     "dialogLabel": "Cài đặt",
-    "detailLabel": "Mức độ hiển thị cài đặt",
-    "simple": "Đơn giản",
-    "advanced": "Nâng cao",
     "close": "Đóng",
     "categoriesLabel": "Danh mục cài đặt",
     "sectionsLabel": "Các mục {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Không có cài đặt nâng cao trên trang này",
-    "moreInAdvanced": "Có thêm cài đặt ở chế độ Nâng cao",
-    "steeringInAdvanced": "Hỗ trợ đánh lái nằm ở chế độ Nâng cao",
     "categories": {
       "driving": "Lái xe",
       "controls": "Điều khiển",
       "ffb": "Phản hồi lực",
       "display": "Hiển thị",
       "audio": "Âm thanh",
-      "profile": "Hồ sơ và dữ liệu"
+      "profile": "Hồ sơ và dữ liệu",
+      "wheel": "Vô lăng và FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Đổi",
       "tabs": "Chuyển thẻ",
       "resetRow": "Đặt lại mục",
-      "showAdvanced": "Hiện nâng cao",
-      "showSimple": "Hiện đơn giản",
       "back": "Quay lại"
-    }
+    },
+    "search": "Tìm cài đặt",
+    "instruments": "Đồng hồ",
+    "timing": "Thời gian và dữ liệu",
+    "presentation": "Trình chiếu cuộc đua",
+    "performance": "Hiệu năng",
+    "imageQuality": "Chất lượng hình ảnh",
+    "steeringPedals": "Tay lái và bàn đạp",
+    "desktopLayouts": "Bố cục máy tính",
+    "touchHud": "HUD cảm ứng"
   },
   "field": {
     "resetRow": "Đặt lại {setting} về mặc định",
@@ -67,8 +69,7 @@
     "resetTitle": "Đặt lại {card}?",
     "resetConfirm": "Đặt lại",
     "resetBody": "Đặt lại {what} về mặc định.",
-    "resetBodyDefault": "Đặt lại các cài đặt này về mặc định.",
-    "showAdvanced": "Hiện nâng cao"
+    "resetBodyDefault": "Đặt lại các cài đặt này về mặc định."
   },
   "values": {
     "off": "Tắt",
@@ -192,14 +193,14 @@
       "hint": "Xử lý côn thay bạn, nên xe không bao giờ chết máy · Tắt: côn thủ công. Các xe đua đời cũ có bàn đạp côn sẽ chết máy mỗi khi bạn dừng lại mà vẫn vào số và không đạp côn",
       "off": {
         "gearbox": "Cần dùng hộp số sàn",
-        "wheel": "Gán côn trong Điều khiển > Vô lăng",
+        "wheel": "Gán côn trong Vô lăng và FFB > Vô lăng",
         "controller": "Gán côn trong Điều khiển > Tay cầm",
         "touch": "Không khả dụng với điều khiển cảm ứng",
         "keyboard": "Gán Côn trong Điều khiển > Bàn phím"
       },
       "overridden": {
         "gearbox": "Tạm thời bị ghi đè (cần dùng hộp số sàn); bật lại để khôi phục mặc định",
-        "wheel": "Tạm thời bị ghi đè (gán côn trong điều khiển > vô lăng); bật lại để khôi phục mặc định",
+        "wheel": "Tạm thời bị ghi đè (gán côn trong Vô lăng và FFB > Vô lăng); bật lại để khôi phục mặc định",
         "controller": "Tạm thời bị ghi đè (gán côn trong điều khiển > tay cầm); bật lại để khôi phục mặc định",
         "touch": "Tạm thời bị ghi đè (không khả dụng với điều khiển cảm ứng); bật lại để khôi phục mặc định",
         "keyboard": "Tạm thời bị ghi đè (gán côn trong điều khiển > bàn phím); bật lại để khôi phục mặc định"
@@ -216,9 +217,6 @@
     "brakeAssist": {
       "label": "Hỗ trợ phanh",
       "hint": "Điều tiết phanh khi bó cứng bánh (bàn phím, tắt ABS)"
-    },
-    "realism": {
-      "label": "Độ chân thực mô phỏng"
     },
     "launch": {
       "label": "Đề-pa"
@@ -1493,7 +1491,8 @@
       "createHint": "Không cần cách đăng nhập nào khác",
       "create": "Tạo",
       "needsBrowserCode": "Đăng nhập bằng {providers} cần dùng trình duyệt. Hãy đăng nhập tại librecorsa.org/account, chọn Hiện mã rồi nhập mã vào đây.",
-      "needsBrowser": "Đăng nhập bằng {providers} cần dùng trình duyệt."
+      "needsBrowser": "Đăng nhập bằng {providers} cần dùng trình duyệt.",
+      "ageNote": "Tài khoản dành cho người chơi từ 13 tuổi trở lên (hoặc độ tuổi đồng ý kỹ thuật số tối thiểu tại quốc gia của bạn)."
     },
     "signedIn": {
       "yourAccount": "Tài khoản của bạn",

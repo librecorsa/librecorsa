@@ -182,6 +182,8 @@ export interface LoadSimWasmOptions {
    * least its minimum, `maximum` at most its maximum): a misfit is a LinkError, and the loader falls back to `st`
    */
   memoryPages?: { initial: number; maximum: number };
+  /** How long the thread pool may take to start before the `st` build takes over (default `POOL_START_TIMEOUT_MS`) */
+  poolTimeoutMs?: number;
   /** Loads a glue module (default: a dynamic `import()` the bundler leaves alone) */
   importModule?: (url: string) => Promise<SimWasmModule>;
 }
@@ -209,8 +211,49 @@ export class AbiMismatchError extends Error {
 
 export const MT_GLUE = 'mt/lc-sim-mt.js';
 export const ST_GLUE = 'st/lc-sim-st.js';
-/** 20 MiB to start, up to 1 GiB */
-const DEFAULT_MEMORY_PAGES = { initial: 320, maximum: 16384 };
+/** 20 MiB to start */
+const INITIAL_MEMORY_PAGES = 320;
+/**
+ * The shared memory's maximum, tried in turn (1 GiB, 512 MiB, 256 MiB): a phone may refuse to reserve the larger ones.
+ * The biggest circuit with 20 cars takes under 128 MiB
+ */
+export const SHARED_MAXIMUM_PAGES: readonly number[] = [16384, 8192, 4096];
+/** A thread pool whose workers never answer (a nested worker that cannot load) is given up after this (ms) */
+export const POOL_START_TIMEOUT_MS = 15_000;
+
+/** A shared memory with the largest of `maxima` this device reserves; the last refusal thrown when none is */
+export function createSharedMemory(
+  initial: number,
+  maxima: readonly number[],
+  create: (d: WebAssembly.MemoryDescriptor) => WebAssembly.Memory = (d) => new WebAssembly.Memory(d)
+): WebAssembly.Memory {
+  let refused: unknown = new Error('no shared memory size to try');
+  for (const maximum of maxima) {
+    try {
+      return create({ initial, maximum, shared: true });
+    } catch (err) {
+      refused = err;
+    }
+  }
+  throw refused;
+}
+
+/** `p`, or a rejection once `ms` have passed */
+function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${what} took over ${ms} ms`)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 const defaultImport = (url: string): Promise<SimWasmModule> => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url);
 
@@ -259,15 +302,15 @@ export async function loadSimWasm(opts: LoadSimWasmOptions = {}): Promise<Loaded
   if (wantMt && capabilities.mtCapable) {
     try {
       const mod = await load(glueUrl(base, MT_GLUE, opts.origin));
-      const pages = opts.memoryPages ?? DEFAULT_MEMORY_PAGES;
-      const memory = new WebAssembly.Memory({ initial: pages.initial, maximum: pages.maximum, shared: true });
+      const pages = opts.memoryPages;
+      const memory = createSharedMemory(pages?.initial ?? INITIAL_MEMORY_PAGES, pages ? [pages.maximum] : SHARED_MAXIMUM_PAGES);
       await mod.default({ memory });
       // Before the pool: a build of another ABI never spawns workers
       verifyAbi(mod, 'mt');
       const threads = Math.max(1, Math.floor(opts.threads ?? recommendedWorkerThreads(hc)));
       if (threads > 1) {
         if (typeof mod.initThreadPool !== 'function') throw new Error('mt build exports no initThreadPool');
-        await mod.initThreadPool(threads);
+        await within(mod.initThreadPool(threads), opts.poolTimeoutMs ?? POOL_START_TIMEOUT_MS, 'the thread pool');
       }
       return { mode: 'mt', threads, gridCap: recommendedGridCap('mt', hc), module: mod, memory, capabilities };
     } catch (err) {

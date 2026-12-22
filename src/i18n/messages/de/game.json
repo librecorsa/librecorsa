@@ -44,14 +44,6 @@
     "assistedHint": "Bis „Lichter aus“ in der Startaufstellung gehalten",
     "manualHint": "Kupplung und Drehzahl halten, bei „Lichter aus“ loslassen (+5 s / +10 s Frühstartstrafe)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "Kein Reifenverschleiß, nachsichtige Reifentemperaturen, mildere Nässe",
-    "standard": "Standard",
-    "standardDetail": "Reifenverschleiß an, abgeschwächte Reifentemperaturen, Großteil der Nässe",
-    "full": "Voll",
-    "fullDetail": "Komplettes Reifen- und Nässemodell, kalte Reifen und Bremsen beim Verlassen der Box"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Formel",
@@ -181,6 +173,7 @@
       "trialLimits": "Diese Runde hat die Streckenlimits verletzt",
       "trialWall": "Diese Runde wurde wegen Bandenberührung gestrichen",
       "wallHit": "Diese Runde hatte einen harten Mauerkontakt und bleibt außerhalb der Online-Bestenlisten",
+      "slowSim": "Diese Runde lief auf diesem Gerät langsamer als in Echtzeit, deshalb kommt sie nicht in die Online-Bestenlisten",
       "trialAutopilot": "Der Autopilot ist einen Teil dieser Runde gefahren"
     }
   },
@@ -1061,8 +1054,6 @@
     "raceUpdate": "LibreCorsa wurde aktualisiert. Lade die Seite neu, um dem Rennen beizutreten.",
     "raceBanned": "Du kannst den Online-Rennen nicht beitreten.",
     "versionMismatch": "Dieser Raum läuft mit einer anderen Version von LibreCorsa. Alle darin müssen die Seite neu laden.",
-    "physicsMismatch": "Dieser Raum fährt mit einer anderen Physik-Engine als deiner, daher kannst du nicht beitreten.",
-    "raceV4": "Offene Rennen laufen mit der eigenen Physik des Spiels. Entferne ?sim= aus der Adresse, um teilzunehmen.",
     "roomServerUnreachable": "Der Raumserver ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut, oder nutze unter Erweitert eine manuelle Verbindung.",
     "idle": "Hoste einen Raum und sende den Link, oder tritt mit dem Code eines Freundes bei.",
     "openingRoom": "Raum {code} wird geöffnet…",
@@ -1177,6 +1168,8 @@
     "racingLineHeld": "Der Host hat die Ideallinie für diesen Raum festgelegt",
     "webgpuFallback": "Ultra konnte WebGPU hier nicht starten, daher ist vorerst Hoch aktiv",
     "webgpuFirefox": "Ultras WebGPU läuft in Firefox noch nicht, daher ist Hoch aktiv",
+    "slowDevice": "Dieses Gerät kommt mit so vielen Autos nicht mit. Niedrigere Grafik kann helfen.",
+    "slowDeviceCustom": "Dieses Gerät kommt mit so vielen Autos nicht mit. Fahre mit weniger Autos.",
     "preparingLights": "Die Beleuchtung wird für die neuen Bedingungen vorbereitet …",
     "preparingCar": "Das Auto wird vorbereitet…",
     "preparingGraphics": "Die neue Grafik wird vorbereitet…",

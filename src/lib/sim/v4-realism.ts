@@ -1,33 +1,38 @@
 /**
- * The realism under V4: always full. With V4 as the physics (`?sim=v4`, `sidecar`, `wasm-mt`, `wasm-st`) the session's
- * realism setting softens nothing (tyre wear, tyre heat and grip, fuel, wet severity): the only easing is the driver's
- * aids. The game's own physics, without `?sim=`, keeps the player's choice.
+ * V4 is the game's physics, on every page: every car a player sees is driven, timed and judged by it, the AI field too.
+ * Everything that asks which physics runs asks `v4PhysicsRequested` and `v4FieldRequested` here. No setting, address or
+ * fallback puts a player on the TypeScript sim, which only keeps the books underneath (drive-session.ts).
+ *
+ * The realism under V4 is always full: the session's realism setting softens nothing (tyre wear, tyre heat and grip,
+ * fuel, wet severity), the only easing is the driver's aids.
  *
  * No DOM, no three.js.
  */
 import type { SimRealism } from "./sim-realism";
 
-/** `?sim=` values that make V4 the physics (drive-session.ts starts V4 for these) */
+/**
+ * `?sim=` values that pick how V4 runs (v4-drive-controller.ts): the best this page can (`v4`, the same as none), the
+ * desktop app's own process, the threaded build or the single-threaded one
+ */
 export const V4_SIM_MODES: readonly string[] = ["v4", "sidecar", "wasm-mt", "wasm-st"];
 
-/** The page asks for V4 as the physics (`search`: `location.search`) */
-export function v4PhysicsRequested(search: string | null | undefined): boolean {
-  if (!search) return false;
-  return V4_SIM_MODES.includes(new URLSearchParams(search).get("sim") ?? "");
+/** V4 is the physics: on every page, whatever its address (`search`: `location.search`) says */
+export function v4PhysicsRequested(_search?: string | null): boolean {
+  return true;
 }
 
-/** A race whose AI cars V4 drives (`?sim=v4&v4field=1`, drive-session.ts `takeAiField`) */
-export function v4FieldRequested(search: string | null | undefined): boolean {
-  return v4PhysicsRequested(search) && new URLSearchParams(search ?? "").has("v4field");
+/** V4 drives a race's AI cars (drive-session.ts `takeAiField`): in every race */
+export function v4FieldRequested(search?: string | null): boolean {
+  return v4PhysicsRequested(search);
 }
 
 /**
- * What marks a lap driven on a page that asked for V4 (`v4`: `v4PhysicsRequested`): `sim: "v4"`, whichever car drew it
- * (V4's, or the TS car while V4 is not up yet or hands back), so no lap of such a page ever goes to a board, the weekly
- * challenge or the account as one of the game's own physics (`lapGoesOnBoards`, cloudflare/api/lap-check.ts)
+ * What marks a lap V4 drove (`v4Drove`): `sim: "v4"` and the revision of the build that drove it. A board, the weekly
+ * challenge and the account's board upload take no other lap of today's physics (`lapGoesOnBoards`,
+ * cloudflare/api/lap-check.ts)
  */
-export function v4LapMark(v4: boolean): { sim: "v4" } | Record<string, never> {
-  return v4 ? { sim: "v4" } : {};
+export function v4LapMark(v4Drove: boolean): { sim: "v4"; simRev: number } | Record<string, never> {
+  return v4Drove ? { sim: "v4", simRev: v4PhysicsRevision() } : {};
 }
 
 /**
@@ -35,7 +40,10 @@ export function v4LapMark(v4: boolean): { sim: "v4" } | Record<string, never> {
  * from every revision of the game's own physics (those are small numbers), so a room never mixes the two
  */
 export const V4_ROOM_SIM_BASE = 900_000;
-/** V4's physics revision until the sim reports its own (a build without `v4_physics_revision`, or not loaded yet) */
+/**
+ * V4's physics revision until the sim reports its own (a build without `v4_physics_revision`, or not loaded yet), and
+ * the race server's: `lc_sim::V4_PHYSICS_REVISION` (crates/lc-sim), which v4-online-guard-test.ts holds it to
+ */
 export const V4_PHYSICS_REVISION = 7;
 
 /** The revision the loaded V4 build reported (`noteV4PhysicsRevision`); null before */
@@ -107,18 +115,29 @@ export interface DeviceGridCapEnv {
   crossOriginIsolated?: boolean;
 }
 
-/** Total cars (including player) a device allows before the worker reports its own `gridCap` */
+/**
+ * Total cars (including player) a device allows before the worker reports its own `gridCap`. From V4's measured cost on
+ * 22 Dec 2026: the player's car and each AI car are about 7 % and 4 % of a fast laptop core on the single-thread build;
+ * the threaded build carries a field 2 to 2.5 times cheaper. A phone's core is slower and throttles when hot.
+ * `crossOriginIsolated` says whether the threaded build runs here.
+ *
+ * `cores` is no sign of a weak phone: WebKit reports 4 for every iPhone (any machine under 8 cores). `deviceMemoryGb` is
+ * Chromium's only.
+ */
 export function estimateDeviceGridCap(env: DeviceGridCapEnv): number {
-  const lowRam =
-    typeof env.deviceMemoryGb === "number" &&
-    Number.isFinite(env.deviceMemoryGb) &&
-    env.deviceMemoryGb > 0 &&
-    env.deviceMemoryGb < 4;
-  if (env.mobileClass) return lowRam ? 5 : 10;
-  if (lowRam) return 10;
-  if (env.crossOriginIsolated === true) return 20;
+  const mem =
+    typeof env.deviceMemoryGb === "number" && Number.isFinite(env.deviceMemoryGb) && env.deviceMemoryGb > 0
+      ? env.deviceMemoryGb
+      : undefined;
   const cores = typeof env.cores === "number" && Number.isFinite(env.cores) && env.cores > 0 ? env.cores : undefined;
-  return (cores ?? 4) >= 6 ? 20 : 12;
+  const threaded = env.crossOriginIsolated === true;
+  if (env.mobileClass) {
+    // A phone of 4 GB or less
+    if (mem !== undefined && mem <= 4) return threaded ? 5 : 4;
+    return threaded ? 10 : 6;
+  }
+  if ((mem !== undefined && mem < 4) || (cores !== undefined && cores <= 2)) return threaded ? 10 : 8;
+  return threaded ? 20 : 12;
 }
 
 /** Reads `DeviceGridCapEnv` from the current runtime (`globalThis` / `navigator`) */

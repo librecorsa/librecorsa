@@ -1,5 +1,6 @@
 /**
- * Simulation realism level (after Speed Dreams, which gates tyre wear and temperature effects by skill level):
+ * Simulation realism level (after Speed Dreams, which gates tyre wear and temperature effects by skill level). Not a
+ * player's choice any more: V4 runs Full always (v4-realism.ts). The other two are read in older saves and laps:
  *
  *  - Casual:   no tyre wear, mild tyre-temperature grip effects, half-strength wet weather
  *  - Standard: tyre wear on, softened tyre-temperature grip effects, wet weather at 3/4
@@ -8,8 +9,6 @@
  * The races are sprints: every car carries a fixed fuel load as ballast and burns none, at every level. The race rule
  * Fuel use burns a race's fuel whatever the level (race-fuel.ts).
  */
-import { text as t } from "@/lib/text";
-
 export type SimRealism = 'casual' | 'standard' | 'full';
 export const SIM_REALISM_LEVELS: readonly SimRealism[] = ['casual', 'standard', 'full'];
 
@@ -36,12 +35,6 @@ export const SIM_REALISM_FLAGS: Readonly<Record<SimRealism, Readonly<SimRealismF
 };
 
 export const FULL_REALISM: Readonly<SimRealismFlags> = SIM_REALISM_FLAGS.full;
-
-export const SIM_REALISM_LABELS: Record<SimRealism, { label: string; detail: string }> = {
-  casual: { get label() { return t("game.realism.casual"); }, get detail() { return t("game.realism.casualDetail"); } },
-  standard: { get label() { return t("game.realism.standard"); }, get detail() { return t("game.realism.standardDetail"); } },
-  full: { get label() { return t("game.realism.full"); }, get detail() { return t("game.realism.fullDetail"); } },
-};
 
 /** Tyre-temperature grip with the realism level's share of the loss applied */
 export function realismThermalGrip(thermal: number, flags: Readonly<SimRealismFlags>): number {

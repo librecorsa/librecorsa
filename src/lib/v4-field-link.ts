@@ -21,6 +21,7 @@ import { planCheckFor, type BuiltTrackData } from "@/lib/track-data";
 import type { PitLaneModel } from "./sim/pit/pit-lane";
 import type { RacingLineId, TireCompound, VehicleModelId } from "@/types/f1";
 import type { AiErsIntent } from "./sim/ai-racecraft";
+import { DRAWN_ROAD_EDGES, drawnRoadRangeAt } from "./sim/drawn-road-edges";
 import { aiLineOffsetM } from "./sim/speed-profile";
 import { isRainCompound } from "./sim/wet-tyres";
 import type { V4FieldCar, V4FieldPort, V4FieldPose } from "./sim/v4-field-car";
@@ -63,6 +64,11 @@ export interface V4FieldSession {
 const LINE_DS_M = 5;
 /** The line every AI car drives (`load_ai_line`'s id; 0 is V4's built-in centre line) */
 const FIELD_LINE_ID = 1;
+/** The line V4's driver takes the player's own car round on (`drivePlayer`): the car's class line, a field or none */
+const PLAYER_LINE_ID = 2;
+/** The player's car's driver: its pace on the Autopilot key, and round to the pits after the flag (the slowest there is) */
+const PLAYER_SKILL = 0.97;
+const PLAYER_COOL_DOWN_SKILL = 0.85;
 
 /** Bound in `FieldCommand.line_bias_m` (m) */
 const MAX_BIAS_M = 6;
@@ -208,10 +214,22 @@ export class V4FieldLink implements V4FieldPort {
   private fieldFrom = -1;
   /** The field's poses' lead this frame (`leadS`) */
   private leadNow = 0;
+  /** The player's car's pace cap while V4's driver has it (m/s; NaN: none) */
+  private playerCapMs = NaN;
+  /** V4's driver is to have the player's car (`drivePlayer`) */
+  private playerWanted = false;
+  /** The spawn of the player's car V4's driver was put in (`drivePlayer`'s `spawn`; -1: the player drives), and one refused */
+  private playerDriven = -1;
+  private playerRefused = -1;
+  private playerCoolDown = false;
+  private playerBusy = false;
   private readonly writeTargets = (c: FieldCommandView): void => {
     for (let i = 0; i < MAX_GRID_CARS; i++) {
-      const cap = i === 0 ? NaN : this.capMs[i];
-      const bias = i === 0 ? NaN : this.biasM[i];
+      // (the player's place has targets only while V4's driver has it: the lower of the field's cap and the cool-down's)
+      const mine = i === 0;
+      const field = mine && !this.playerWanted ? NaN : this.capMs[i];
+      const cap = mine && Number.isFinite(this.playerCapMs) ? Math.min(this.playerCapMs, Number.isFinite(field) ? field : Infinity) : field;
+      const bias = mine && !this.playerWanted ? NaN : this.biasM[i];
       // No cap (Infinity, NaN) is NaN to V4; a stop is ≤ 0 as the field writes it
       c.set(FieldCommand.f.cap_ms, Number.isFinite(cap) ? cap : NaN, i);
       c.set(FieldCommand.f.line_bias_m, Number.isFinite(bias) ? Math.max(-MAX_BIAS_M, Math.min(MAX_BIAS_M, bias)) : NaN, i);
@@ -448,9 +466,13 @@ export class V4FieldLink implements V4FieldPort {
    * V4's default (0.97, the TS field's `PLAN_GRIP`)
    */
   private enableJson(slot: number, vehicle: VehicleModelId): string {
-    const check = planCheckFor(vehicle, this.lineId ?? "f1");
-    const grip = check?.ok && typeof check.maxGrip === "number" && check.maxGrip > 0 ? Math.max(0.85, Math.min(1.1, check.maxGrip)) : undefined;
+    const grip = this.planGrip(vehicle, this.lineId ?? "f1");
     return JSON.stringify({ skill: this.driverSkill[slot], aggression: this.driverAggression[slot], ...(grip !== undefined ? { gripScale: grip } : {}) });
+  }
+
+  private planGrip(vehicle: VehicleModelId, line: RacingLineId): number | undefined {
+    const check = planCheckFor(vehicle, line);
+    return check?.ok && typeof check.maxGrip === "number" && check.maxGrip > 0 ? Math.max(0.85, Math.min(1.1, check.maxGrip)) : undefined;
   }
 
   /**
@@ -720,6 +742,68 @@ export class V4FieldLink implements V4FieldPort {
     }
   }
 
+  /** The race this link served is over, and it with it (`dispose`) */
+  get over(): boolean {
+    return this.disposed;
+  }
+
+  /**
+   * The player's car (grid place 0) driven by V4's own driver, on the Autopilot key or the cool-down after the flag, or
+   * given back to the player's commands (`want` null). Called every frame: V4 is told on a change, and again once
+   * it has a new car there (`spawn`: the session's count of them; a spawned car has no driver). Without a race this link
+   * needs no `frame()`
+   */
+  drivePlayer(want: { vehicle: VehicleModelId; line: RacingLineId; coolDownCapMs: number | null } | null, spawn: number): void {
+    const play = this.session();
+    if (this.disposed || !play?.ready) return;
+    this.playerCapMs = want?.coolDownCapMs ?? NaN;
+    this.playerWanted = want !== null;
+    // (with a race on, `frame()` sends the cap with the field's)
+    if (this.stats.spawns === 0 && this.playerDriven >= 0) play.controller.transport?.writeFieldCommand?.(this.writeTargets);
+    if (this.playerBusy) return;
+    const drive = play.controller;
+    let change: Promise<unknown> | null = null;
+    if (want !== null) {
+      const coolDown = want.coolDownCapMs !== null;
+      if (this.playerDriven === spawn ? this.playerCoolDown !== coolDown : this.playerRefused !== spawn) change = this.takePlayer(drive, want, spawn, coolDown);
+    } else if (this.playerDriven >= 0) {
+      this.playerDriven = -1;
+      change = this.call(drive, "disable_ai_driver", [0]);
+    } else this.playerRefused = -1;
+    if (!change) return;
+    this.playerBusy = true;
+    void change
+      .catch(() => {
+        // (named by `callFor`) Not asked again for this car until the player asks again
+        this.playerRefused = spawn;
+      })
+      .finally(() => {
+        this.playerBusy = false;
+      });
+  }
+
+  /** V4's driver has the player's car as spawned `spawn` */
+  drivesPlayer(spawn: number): boolean {
+    return this.playerDriven >= 0 && this.playerDriven === spawn;
+  }
+
+  private async takePlayer(drive: V4DriveController, want: { vehicle: VehicleModelId; line: RacingLineId }, spawn: number, coolDown: boolean): Promise<void> {
+    const skill = coolDown ? PLAYER_COOL_DOWN_SKILL : PLAYER_SKILL;
+    if (this.playerDriven === spawn) {
+      if (await this.call(drive, "set_ai_driver_json", [0, JSON.stringify({ skill })])) this.playerCoolDown = coolDown;
+      return;
+    }
+    await this.sendAiTrack(drive);
+    // (its line again each time: a race since may have given V4 the circuit anew, without it)
+    const line = this.aiTrack === "sent" && (await this.call(drive, "load_ai_line", [PLAYER_LINE_ID, fieldLine(this.track, want.line)]));
+    const gripScale = this.planGrip(want.vehicle, want.line);
+    const json = JSON.stringify({ skill, aggression: 0.5, ...(gripScale !== undefined ? { gripScale } : {}) });
+    if (line && (await this.call(drive, "enable_ai_driver", [0, PLAYER_LINE_ID, json]))) {
+      this.playerDriven = spawn;
+      this.playerCoolDown = coolDown;
+    } else this.playerRefused = spawn;
+  }
+
   /** The circuit as V4's AI track and the field's line on it, once (where the sim has them) */
   private sendAiTrack(drive: V4DriveController): Promise<void> {
     // (one send: a car's spawn and a lap measured both wait on it)
@@ -845,35 +929,140 @@ export function pitLaneJson(lane: PitLaneModel): string {
 }
 
 /**
+ * V4's driver has one width a sample, half each side of its centre, and keeps a car's middle 1.1 m inside it
+ * (lc-ai driver.rs `EDGE_MARGIN_M`). Where a circuit's track data reaches past its drawn road (drawn-road-edges.ts),
+ * it is given a road ending this far inside the drawn edge, so that middle stays half a car and a little room inside it
+ */
+const DRAWN_EDGE_ROOM_M = 0.5;
+const DRIVER_EDGE_MARGIN_M = 1.1;
+/** The drawn edge is eased over this many samples either side */
+const EASE_SAMPLES = 8;
+/** The line's move off the drawn edge dies away over about this many samples; sweeps that solve it */
+const MOVE_EASE_SAMPLES = 6;
+const MOVE_SWEEPS = 4000;
+
+/** `v` round the lap, eased: a raised-cosine average of its running maximum, nowhere below `v`, 0 far from it */
+function easedOver(v: Float64Array): Float64Array {
+  const n = v.length;
+  const peak = v.map((_, i) => {
+    let m = 0;
+    for (let j = -EASE_SAMPLES; j <= EASE_SAMPLES; j++) m = Math.max(m, v[(i + j + n) % n]);
+    return m;
+  });
+  return v.map((_, i) => {
+    let sum = 0;
+    let weights = 0;
+    for (let j = -EASE_SAMPLES; j <= EASE_SAMPLES; j++) {
+      const w = 1 + Math.cos((Math.PI * j) / (EASE_SAMPLES + 1));
+      sum += w * peak[(i + j + n) % n];
+      weights += w;
+    }
+    return sum / weights;
+  });
+}
+
+/**
+ * The smallest, smoothest move of a lap's line within [lo, hi] at every sample: the least sum of squared second
+ * differences, plus a little of the move itself so that it dies away (projected Gauss-Seidel). Exactly 0 where no
+ * sample asks for a move
+ */
+function smoothestMove(lo: Float64Array, hi: Float64Array): Float64Array {
+  const n = lo.length;
+  const move = new Float64Array(n);
+  const stiffness = 6 + MOVE_EASE_SAMPLES ** -4;
+  for (let sweep = 0; sweep < MOVE_SWEEPS; sweep++) {
+    for (let i = 0; i < n; i++) {
+      const near = move[(i + n - 1) % n] + move[(i + 1) % n];
+      const far = move[(i + n - 2) % n] + move[(i + 2) % n];
+      move[i] = Math.min(hi[i], Math.max(lo[i], (4 * near - far) / stiffness));
+    }
+  }
+  return move;
+}
+
+/**
+ * The road V4 gets at its `n` samples where the circuit's drawn road ends short of the track data's: how far each side
+ * is cut in from the track data's edge (m, 0 where it isn't); null on every other circuit
+ */
+function drawnRoadCuts(track: BuiltTrackData, n: number): { left: Float64Array; right: Float64Array } | null {
+  if (!track.id || !Object.hasOwn(DRAWN_ROAD_EDGES, track.id)) return null;
+  const L = track.totalLengthM;
+  const left = new Float64Array(n);
+  const right = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    // (the deepest cut within half a sample: the edge is finer than V4's samples)
+    for (const d of [-0.5, 0, 0.5]) {
+      const s = (((i + d) * L) / n + L) % L;
+      const half = track.getSampleAtDistance(s).width / 2;
+      const range = drawnRoadRangeAt(track.id, s, L, half);
+      if (!range) continue;
+      if (range[0] > -half) left[i] = Math.max(left[i], range[0] + half + DRAWN_EDGE_ROOM_M);
+      if (range[1] < half) right[i] = Math.max(right[i], half - range[1] + DRAWN_EDGE_ROOM_M);
+    }
+  }
+  return { left: easedOver(left), right: easedOver(right) };
+}
+
+/**
  * The circuit as V4's AI track (`load_ai_track_json`, lc-ai `AiTrack::from_track_data_json`): its length and evenly
- * spaced centre-line samples (position, width, banking, kerbs), as the TS AI track samples it (ai-track.ts)
+ * spaced centre-line samples (position, width, banking, kerbs), as the TS AI track samples it (ai-track.ts). Where the
+ * drawn road ends short of the track data's (`drawnRoadCuts`), the sample is the middle of the road left, at its width,
+ * with no kerb on the cut side
  */
 export function aiTrackJson(track: BuiltTrackData): string {
   const L = track.totalLengthM;
   const n = Math.max(16, Math.round(L / LINE_DS_M));
+  const cuts = drawnRoadCuts(track, n);
   const samples: { p: [number, number, number]; w: number; b: number; kL?: 1; kR?: 1 }[] = [];
   for (let i = 0; i < n; i++) {
     const s = track.getSampleAtDistance((i * L) / n);
+    const left = cuts?.left[i] ?? 0;
+    const right = cuts?.right[i] ?? 0;
+    // (m right of the track data's centre)
+    const mid = 0.5 * (left - right);
     samples.push({
-      p: [s.position.x, s.position.y, s.position.z],
-      w: s.width,
+      p: [s.position.x + s.binormal.x * mid, s.position.y + s.binormal.y * mid, s.position.z + s.binormal.z * mid],
+      w: s.width - left - right,
       b: s.bankingRad,
-      ...(s.kerbLeft ? { kL: 1 as const } : {}),
-      ...(s.kerbRight ? { kR: 1 as const } : {}),
+      ...(s.kerbLeft && left === 0 ? { kL: 1 as const } : {}),
+      ...(s.kerbRight && right === 0 ? { kR: 1 as const } : {}),
     });
   }
   return JSON.stringify({ metadata: { lengthMeters: L }, samples });
 }
 
-/** The field's racing line for V4's driver (`load_ai_line`): `[s0, n0, s1, n1, …]`, m along the lap and m right of the centre */
+/**
+ * The field's racing line for V4's driver (`load_ai_line`): `[s0, n0, s1, n1, …]`, m along the lap and m right of the
+ * centre of V4's AI track (`aiTrackJson`). Where the drawn road is cut short, the line is moved inside it, the move
+ * eased in and out
+ */
 export function fieldLine(track: BuiltTrackData, line: RacingLineId): Float64Array {
   const L = track.totalLengthM;
   const n = Math.max(16, Math.round(L / LINE_DS_M));
+  const cuts = drawnRoadCuts(track, n);
   const out = new Float64Array(n * 2);
+  // The move the line may make at each sample: enough to be inside a cut side, never nearer an uncut one than the line
+  // was or the margin allows
+  const lo = new Float64Array(n);
+  const hi = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const s = (i * L) / n;
+    const sample = track.getSampleAtDistance(s);
+    const offset = aiLineOffsetM(sample, line);
     out[i * 2] = s;
-    out[i * 2 + 1] = aiLineOffsetM(track.getSampleAtDistance(s), line);
+    out[i * 2 + 1] = offset;
+    if (!cuts) continue;
+    const half = sample.width / 2;
+    const room = half - DRIVER_EDGE_MARGIN_M - DRAWN_EDGE_ROOM_M;
+    const left = cuts.left[i] > 0 ? -half + cuts.left[i] + DRIVER_EDGE_MARGIN_M : Math.min(offset, -room);
+    const right = cuts.right[i] > 0 ? half - cuts.right[i] - DRIVER_EDGE_MARGIN_M : Math.max(offset, room);
+    // (a road cut narrower than the two margins: its middle)
+    const mid = 0.5 * (cuts.left[i] - cuts.right[i]);
+    lo[i] = (left <= right ? left : mid) - offset;
+    hi[i] = (left <= right ? right : mid) - offset;
   }
+  if (!cuts) return out;
+  const move = smoothestMove(lo, hi);
+  for (let i = 0; i < n; i++) out[i * 2 + 1] += move[i] - 0.5 * (cuts.left[i] - cuts.right[i]);
   return out;
 }

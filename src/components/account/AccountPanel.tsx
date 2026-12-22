@@ -217,6 +217,7 @@ function SignedOut({ where, state }: { where: AccountWhere; state: AccountState 
               : tx("needsBrowser", { providers: providerList(oauth) })}
           </p>
         ) : null}
+        <p className="lc-hint m-0 pt-1">{tx("ageNote")}</p>
         <ErrorLine error={error} className="pt-1" />
       </Card>
       {where === "settings" ? <LinkCodeDialog open={codeOpen} onClose={() => setCodeOpen(false)} /> : null}

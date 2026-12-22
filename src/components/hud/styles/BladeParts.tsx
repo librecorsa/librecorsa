@@ -93,7 +93,7 @@ export function useBladeWords() {
       outLap: tx("outLap"),
       raceLaps: formatOnce((laps: number) => tx("raceLaps", { laps })),
       positionOf: formatOnce((position: number, total: number) => tx("positionOf", { position, total })),
-      cols: { driver: tx("cols.driver"), int: tx("cols.int"), gap: tx("cols.gap"), last: tx("cols.last") },
+      cols: { driver: tx("cols.driver"), gap: tx("cols.gap"), last: tx("cols.last") },
       flags: {
         green: tx("flags.green"),
         yellow: tx("flags.yellow"),
