@@ -11,7 +11,7 @@
 //! The circuit's files are not in git (as `ai_autonomous_race`'s, locked by length and SHA-256 the same way); without
 //! them the test skips, unless `LC_TRACK_REQUIRE_ISTANBUL=1`. The cars are the fleet the generator exported
 //! (`$LC_SIM_ORACLE_DIR/fleet`, else `target/lc-sim-oracle/fleet`); without it the test skips, unless
-//! `LC_SIM_REQUIRE_FLEET` is set, which fails it instead and wants all 30 cars.
+//! `LC_SIM_REQUIRE_FLEET` is set, which fails it instead and wants all 36 cars.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -112,7 +112,7 @@ fn fleet() -> Option<Vec<(String, String)>> {
         .collect();
     cars.sort();
     if std::env::var_os("LC_SIM_REQUIRE_FLEET").is_some() {
-        assert_eq!(cars.len(), 30, "the fleet export has {} cars", cars.len());
+        assert_eq!(cars.len(), 36, "the fleet export has {} cars", cars.len());
     }
     Some(cars)
 }

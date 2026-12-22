@@ -74,6 +74,7 @@ fn every_car_says_what_its_figures_are_of() {
         "aston-vantage-gte", "nissan-gtr-gt1", "audi-r8-hit", "bmw-m6-gt3", "mtr-496r", "nissan-r32-jtcc", "bmw-m1-procar", "porsche-934-rsr",
         "vw-scirocco-gtx", "liana", "chaparral-2d", "chaparral-2d-67", "ferrari-488-gte", "oreca-07", "porsche-911-rsr", "vanwall-680",
         "nissan-r33-jgtc", "mx5-gt4", "copa-montana", "ligier-jsp4", "zonda-c12r", "f1-2007", "cat04",
+        "mx5-cup", "mclaren-mp4-13", "fr35-2014", "euronascar", "legends-car",
     ] {
         assert!(whole(id), "{id}");
         assert_eq!(mass_figures(id).inertia, if id == "vw-scirocco-gtx" { InertiaFigure::WholeCar } else { InertiaFigure::Body }, "{id}");
