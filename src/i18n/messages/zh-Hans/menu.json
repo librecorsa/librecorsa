@@ -135,6 +135,7 @@
     "f12007Work": "2007 年十一辆一级方程式赛车的模型、涂装、声音与物理，作者 <a>{author}</a>",
     "m6Work": "{car} 的模型、涂装、声音与物理，作者 {author}",
     "orecaMore": "基础 3D 模型：{model}，3D 部件：{parts}，重制：{rework}，空气动力学与数据：{data}，轮胎数据：{tyres}",
+    "virtuaMore": "物理：<a>{physics}</a>；物理测试：{testing}；音效：{sound}；3D：{model}；2D：{skins}；贴图：{textures}；社区：{community}；专家顾问：{advice}",
     "engineDataBy": "发动机、功率与电子系统数据：{name}",
     "reworkWork": "{car} 的模型重制、涂装、声音与物理，作者 {author}",
     "madeWith": "与 {name} 合作制作",

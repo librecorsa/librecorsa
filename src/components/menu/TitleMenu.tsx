@@ -641,6 +641,26 @@ const Credits: React.FC = () => {
               {tx("usedWithPermission")}
             </CreditRow>
           ) : null}
+          {carListed("mclaren-mp4-13") ? (
+            <CreditRow title="McLaren MP4-13">
+              {tx("m6Work", { car: "McLaren MP4-13", author: "Virtua Simulazioni" })}
+              {store ? null : <> ({out("http://www.virtuasimulazioni.com/")("virtuasimulazioni.com")})</>}
+              {SEP}
+              {tx("usedWithPermission")}
+              {SEP}
+              {tx.rich("virtuaMore", { physics: "David Dominguez", a: store ? iso : out("https://www.overtake.gg/members/david-dominguez.12340/"), testing: "Eduard Mallorquí", sound: "NeverKrash", model: "Andrea Isgro & Jormapaappa1235", skins: "SimonTek, Rickne & Niels Tieman", textures: "Garry Vale", community: "Joel Rautavaraa", advice: "Filippo Tocco" })}
+            </CreditRow>
+          ) : null}
+          {carListed("fr35-2014") ? (
+            <CreditRow title="Formula Renault 3.5 2014">
+              {tx("m6Work", { car: "Formula Renault 3.5 2014", author: "Virtua Simulazioni" })}
+              {store ? null : <> ({out("http://www.virtuasimulazioni.com/")("virtuasimulazioni.com")})</>}
+              {SEP}
+              {tx("usedWithPermission")}
+              {SEP}
+              {tx.rich("virtuaMore", { physics: "David Dominguez", a: store ? iso : out("https://www.overtake.gg/members/david-dominguez.12340/"), testing: "Eduard Mallorquí", sound: "NeverKrash", model: "Yagami93 & Jormapaappa12355", skins: "Rickne, Simontek27, Juandi Sanchez, btk150 & DOC", textures: "Garry Vale", community: "Jrv01", advice: "Filippo94" })}
+            </CreditRow>
+          ) : null}
           {carListed("bmw-m6-gt3") ? (
             <CreditRow title="BMW M6 GT3">
               {tx("m6Work", { car: "BMW M6 GT3", author: "vityaz" })}
