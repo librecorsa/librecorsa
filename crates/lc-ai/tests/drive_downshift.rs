@@ -222,7 +222,9 @@ fn no_fleet_car_over_revs() {
         let v = &w.cars()[0].vehicle;
         println!("{id:>22}: top {top:.0} rpm (redline {redline:.0} + {allowance:.0}), {downs} downshifts, {:.0} km/h", v.speed_ms() * 3.6);
         fired += usize::from(downs > 0);
-        if top > redline + allowance + 1.0 {
+        // (a driver back on the throttle in the middle of a shift revs the free engine into its limiter, which cuts it on the
+        // next 0.5 ms step: 15 rpm at the Oreca's 30,000 rpm/s)
+        if top > redline + allowance + 16.0 {
             fails.push(format!("{id}: {top:.0} rpm over {redline:.0} + {allowance:.0}"));
         }
     }
