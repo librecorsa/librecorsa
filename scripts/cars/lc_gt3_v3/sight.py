@@ -8,11 +8,13 @@ import math
 
 import numpy as np
 
+from cockpit import EYE
 from palette import TABLE
 
 CLEAR = [k for k, d in TABLE.items() if "alpha" in d or "honeycomb" in d]
 AWAY = ("bonnet",)                             # parts that come off
 FAR = 0.30                                     # a triangle that sees nothing this far away, in any direction, is shut in
+BAY = "bay_"                                    # the parts under the bonnet: these stay only if an eye outside can see them
 REACH, DARK = 0.42, 0.34                       # how far off a thing still takes light away, and what is left where no light gets to
 
 
@@ -21,6 +23,18 @@ def directions(n):
     z = 1 - (2 * np.arange(n) + 1) / n
     a = 2 * math.pi * np.arange(n) / g
     return np.stack([np.sqrt(1 - z * z) * np.cos(a), np.sqrt(1 - z * z) * np.sin(a), z], 1)
+
+
+def eyes():
+    """Where somebody may look from: all round the car, all over the cabin, and into the engine bay with the bonnet off"""
+    D = directions(110)
+    round_it = np.array([0, 0, 0.5]) + D[D[:, 2] > -0.75] * [2.6, 4.2, 2.6]
+    cabin = np.array([(x, y, z) for x in (-0.50, -0.30, -0.10, 0.10, 0.30, 0.50) for y in (-0.20, 0.05, 0.30, 0.60) for z in (0.62, 0.80, 0.96, 1.10)] + [EYE])
+    up = D[D[:, 2] > 0.12]
+    bay = [np.array([0, -1.40, 0.55]) + up * r for r in (1.1, 2.6)]
+    bay.append(np.array([(x, y, 0.98) for x in (-0.50, -0.25, 0.0, 0.25, 0.50) for y in (-1.95, -1.65, -1.35, -1.10)]))      # from close above
+    bay.append(np.array([(s * x, y, z) for s in (1, -1) for x, y, z in ((1.7, -1.35, 0.40), (1.7, -1.80, 0.60), (1.7, -0.90, 0.60), (0.9, -1.35, -0.60), (0.3, -3.60, 0.45), (0.8, -3.40, 0.30))]))
+    return np.concatenate([round_it, cabin]), np.concatenate(bay)
 
 
 def solid(P):
@@ -46,8 +60,9 @@ def turned(D, n, rng):
     return np.stack(out)
 
 
-def drop_hidden(P, keep=()):
-    """Takes out the triangles that are shut in; `keep`: materials that are left alone. How many went, by part"""
+def drop_hidden(P, keep=(), whole=()):
+    """Takes out the triangles that are shut in; `keep`, `whole`: materials and parts that are left alone. How many went, by part. Before one goes it is looked for once
+    more, from every place in `eyes`. In the engine bay it is those alone that count"""
     from mathutils import Vector
     rng = np.random.default_rng(5)
     # each triangle is looked out from at seven places, in 90 directions of its own at each; one that shares an edge with a triangle that is seen
@@ -60,23 +75,40 @@ def drop_hidden(P, keep=()):
         at = np.einsum("sk,kc->sc", places, C) + n * 2e-4
         lean = D @ n > 0.03
         return any(tree.ray_cast(Vector(at[s]), rays[s][j], FAR)[0] is None for s in range(len(places)) for j in np.flatnonzero(lean[s]))
+
+    def is_seen(C, n, places, E):
+        at = places @ C + n * 2e-4
+        E = E[(E - C.mean(0)) @ n > 0]
+        for p in at:
+            d = E - p
+            far = np.linalg.norm(d, axis=1)
+            d /= far[:, None]
+            if any(tree.ray_cast(Vector(p), Vector(w), k)[0] is None for w, k in zip(d.tolist(), far.tolist())):
+                return True
+        return False
+    car, bay = (rng.permutation(e) for e in eyes())
+    both = np.concatenate([more, first])
     sets = [(q, turned(directions(90), len(q), rng)) for q in (first, more)]
     sets = [(q, D, [[Vector(d) for d in k] for k in D]) for q, D in sets]
     gone = {}
     for name, p in P.items():
-        if not p.n:
+        if not p.n or name in whole:
             continue
         V, _N, T = p.arrays()
         C = V[T]
         n = np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0])
         n /= np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
-        seen = np.array([m in keep or m in CLEAR or looks_out(C[i], n[i], *sets[0]) for i, m in enumerate(p.M)])
+        inside = name.startswith(BAY)
+        seen = np.array([m in keep or m in CLEAR or (is_seen(C[i], n[i], first, bay) if inside else looks_out(C[i], n[i], *sets[0])) for i, m in enumerate(p.M)])
         _u, k = np.unique(np.round(V / 1e-5).astype(np.int64), axis=0, return_inverse=True)
         k = np.sort(k.reshape(-1)[T], axis=1)
         edges = np.stack([k[:, [0, 1]], k[:, [1, 2]], k[:, [0, 2]]], 1)
         edges = edges[..., 0] * (k.max() + 1) + edges[..., 1]
         for i in np.flatnonzero(~seen & np.isin(edges, edges[seen]).any(1)):
-            seen[i] = looks_out(C[i], n[i], *sets[1])
+            seen[i] = is_seen(C[i], n[i], more, bay) if inside else looks_out(C[i], n[i], *sets[1])
+        if not inside:
+            for i in np.flatnonzero(~seen):
+                seen[i] = is_seen(C[i], n[i], both, car)
         if not seen.all():
             gone[name] = int((~seen).sum())
             ends = np.cumsum([0] + [len(t) for t in p.T])

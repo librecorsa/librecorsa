@@ -32,7 +32,7 @@ def side_line(L, y, down, inwards):
 
 
 def arch_panel(p, L):
-    y = np.array([-2.135, -2.04, -1.93, -1.82, -1.72, -1.60, -1.48, -1.36, -1.24, -1.12, -1.03, -0.946, -0.944, -0.84, -0.72, -0.60, -0.535])
+    y = np.array([-2.135, -2.04, -1.93, -1.82, -1.72, -1.60, -1.48, -1.36, -1.24, -1.12, -1.03, -0.946, -0.944, -0.84, -0.72, -0.62, -0.565])      # (its rear end stays outside the cabin)
     top = side_line(L, y, 0.014, 0.004)
     foot = np.where(y < WALL_Y, FOOT, SHELF_Z)
     foot = np.where(y < -1.75, np.interp(y, [-2.135, -1.75], [0.46, FOOT]), foot)              # (ahead of the arch it ends on the splitter's stays)
@@ -44,7 +44,7 @@ def arch_panel(p, L):
     grid(p, np.stack(rows) + [0.002, 0, 0], CARBON, out=(1.0, 0, 0))              # (its back shows from the wheel arch, where the arms go through)
     grid(p, np.stack([rows[2], top]), CARBON, out=(0, 0, 1.0))              # (a ledge over the arch's liner, which comes up to a finger under the bonnet)
     # its rim turns in under the bonnet, with the seal on it
-    q = polyline_resample(side_line(L, np.linspace(-2.13, -0.54, 30), 0.0, 0.0), n=26)
+    q = polyline_resample(side_line(L, np.linspace(-2.13, -0.57, 30), 0.0, 0.0), n=26)
     a, b = q + [-0.004, 0, -0.014], q + [-0.020, 0, -0.015]
     grid(p, np.stack([a, b]), CARBON, out=(0, 0, 1.0))
     grid(p, np.stack([b, b - [0, 0, 0.010]]), CARBON, out=(-1.0, 0, 0))
@@ -81,7 +81,7 @@ def shelf(p, L):
     x = np.linspace(-0.655, 0.655, 15)
     ye, ze = np.interp(x, e[:, 0], e[:, 1]), np.interp(x, e[:, 0], e[:, 2])
     a = np.stack([x, np.full(15, WALL_Y - 0.014), np.full(15, SHELF_Z)], 1)
-    c = np.stack([x, ye - 0.002, ze - 0.016], 1)
+    c = np.stack([x, ye - 0.002 - 0.018 * np.clip((np.abs(x) - 0.46) / 0.10, 0, 1), ze - 0.016], 1)            # (its corners stay clear of the windscreen's)
     b = a * [1, 0.55, 0] + c * [0, 0.45, 0] + np.stack([0 * x, 0 * x, np.minimum(SHELF_Z + 0.012, c[:, 2] - 0.004)], 1)
     b[:, 0] = x
     grid(p, np.stack([a, b, c]), CARBON, out=(0, 0, 1.0))

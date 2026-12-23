@@ -75,26 +75,26 @@ def bank(p, s):
 
 
 def exhaust(p, s):
-    """Four pipes into one: grey where they leave the head, blue and straw where they meet"""
+    """Four pipes into one, titanium: blue where they leave the head, then straw, and grey where they meet"""
     u, v = np.array([s * R, 0, R]), np.array([s * R, 0, -R])
     for i, y in enumerate(CYLINDERS):
         a = np.array([0, y, CRANK]) + u * 0.262 + v * 0.062
-        end = np.array([s * (0.352 + 0.0205 * (1 if i in (1, 2) else -1)), -0.976, 0.176 + 0.0205 * (1 if i > 1 else -1)])
+        end = np.array([s * (0.352 + 0.0205 * (1 if i in (1, 2) else -1)), -1.010, 0.176 + 0.0205 * (1 if i > 1 else -1)])
         out = a + v * (0.052 + 0.004 * (3 - i))
-        mid = np.array([s * (0.352 + 0.012 * (1.5 - i)), 0.62 * y - 0.38 * 0.985, 0.262 - 0.010 * (3 - i)])
+        mid = np.array([s * (0.352 + 0.012 * (1.5 - i)), 0.62 * y - 0.38 * 1.015, 0.262 - 0.010 * (3 - i)])
         P = curve([a, out, mid, end], 3)
         t, n1, n2 = frames(P)
         th = np.linspace(0, 2 * np.pi, 8)
         N = n1[:, None] * np.cos(th)[None, :, None] + n2[:, None] * np.sin(th)[None, :, None]
         far = np.linspace(0, 1, len(P))
-        p.U[len(p.V)] = B.strip("heat", th[None] * 0.0205 + 0.13 * i, (0.97 - 0.90 * far)[:, None]).reshape(-1, 2)
+        p.U[len(p.V)] = B.strip("heat", th[None] * 0.0205 + 0.13 * i, (0.60 - 0.58 * far)[:, None]).reshape(-1, 2)
         grid(p, P[:, None] + N * 0.0205, SHEET, N=N)
         spin(p, [(-0.002, 0.029), (0.006, 0.029), (0.006, 0.020)], axle(v), a, segs=10, colour="steel", crisp=40)       # its flange
     M = axle((0.0, 1.0, -0.35))
-    spin(p, [(-0.012, 0.046), (0.0, 0.047), (0.020, 0.040), (0.050, 0.034)], M, (0.352 * s, -0.984, 0.178), segs=12, colour="steel")
+    spin(p, [(-0.012, 0.046), (0.0, 0.047), (0.020, 0.040), (0.050, 0.034)], M, (0.352 * s, -1.018, 0.178), segs=12, colour="steel")
     # a dimpled shield over them, and its two stays
     y = np.array([-1.235, -1.165, -1.095, -1.025, -0.962])
-    G = np.stack([np.stack([np.full(5, a * s), y, np.full(5, b)], 1) for a, b in ((0.300, 0.372), (0.345, 0.352), (0.392, 0.318), (0.410, 0.262))])
+    G = np.stack([np.stack([np.full(5, a * s), y, np.full(5, b)], 1) for a, b in ((0.334, 0.350), (0.362, 0.340), (0.395, 0.314), (0.410, 0.262))])
     sheet(p, G, "gold", across=0.55, out=(0.45 * s, 0, 0.9))
     sheet(p, G - [0.002 * s, 0, 0.004], "foil", across=0.4, out=(-0.45 * s, 0, -0.9))
 

@@ -72,7 +72,7 @@ def build(with_wheels=True, only=None):
         sight.light(P, [name for name in P if name.startswith("bay_")])
         print("the bay's light", round(time.time() - t, 1), "s", flush=True)
     if only is None:
-        gone = sight.drop_hidden(P, keep=(panels.PAINT,))
+        gone = sight.drop_hidden(P, keep=(panels.PAINT,), whole=("cabin_dash", "cabin_doors", "cabin_shell", "cabin_switches"))      # (these are right before the driver)
         print("out of sight", sum(gone.values()), gone, round(time.time() - t, 1), "s", flush=True)
     tris = {}
     for name, p in P.items():
