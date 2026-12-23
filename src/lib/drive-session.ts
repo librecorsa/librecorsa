@@ -3495,6 +3495,8 @@ export class DriveSession {
           if (profiling) (window as unknown as { __lcTraffic?: unknown }).__lcTraffic = made;
         }, (err) => console.warn("[traffic] the streets stay empty:", err));
     }
+    /** How far the lamps are on with the sun this high: a city's come on before a circuit's */
+    const lampShareOf = (elevationDeg: number) => (cityNight ? cityNight.cityLightShare(elevationDeg) : nightShareOf(elevationDeg));
     /**
      * WebGPU (Ultra): the night's material patches (the circuit lamps' map, the lamps' light on the cars, the other
      * cars' beams) go on at load on every session, day ones included. Put on later, the first rain or dusk patched
@@ -3545,7 +3547,7 @@ export class DriveSession {
       // (a city has too many lamps for the clustered lights: its map keeps them all)
       nightLights?.setLamps(cityNight ? [] : venueNight.lampLights);
       venueNight.setQuality(renderQuality(settings.graphics.quality));
-      venueNight.setNight(nightShareOf(getTrackEnv().weather.sun.elevationDeg));
+      venueNight.setNight(lampShareOf(getTrackEnv().weather.sun.elevationDeg));
       scene.add(venueNight.group);
       if (mode === "floodlit" || cityNight) env.setFloodlitNight(venueNight.look);
       // the cars take the lamps' light too (car-lamp-light.ts): their materials compile for it now, not under a lamp
@@ -3801,6 +3803,7 @@ export class DriveSession {
       if (disposed) return;
       noteLoadStep("circuit in: the session takes it on");
       trackRoot = root;
+      if (cityCoversSky() && lightingOn("city")) env.setTown(true);
       depthPrepass?.setRoot(root);
       // A circuit baked with occlusion (scripts/tracks/bake-ao.mjs) draws it; one without draws as before
       if (lightingOn("bakedao") && installVertexOcclusion([root], BAKED_AO.directShare)) console.info("[light] baked occlusion on the circuit");
@@ -11627,7 +11630,7 @@ export class DriveSession {
         // (the fill and the environment's light set afresh: a lit flash adds its share on top again)
         stormLightning?.lightsReset();
         const nightShare = nightShareOf(skyConditions.elevationDeg);
-        venueNight?.setNight(nightShare);
+        venueNight?.setNight(lampShareOf(skyConditions.elevationDeg));
         postFx.setNightShare(nightShare);
         // The weather's, the time's and the circuit's colour grade (a clear day at most circuits: today's look)
         if (gradeLut.update({ night: nightShare, elevationDeg: skyConditions.elevationDeg, cloud: wx.cloudCover, rain: wx.rainIntensity, trackId })) {
@@ -11826,7 +11829,7 @@ export class DriveSession {
           for (let i = 0; i < lampBeams; i++) volumeBeams.push(volumeLampBeams[i]);
           postFx.setVolumeLights({
             lamps: venueNight?.lampLights ?? null,
-            night: nightShareOf(skyConditions.elevationDeg),
+            night: lampShareOf(skyConditions.elevationDeg),
             beams: volumeBeams,
             beamCount: volumeBeams.length,
           });
@@ -11839,13 +11842,13 @@ export class DriveSession {
           cloudBaseM: env.cloudBaseM,
           setSkyFlash: postFx.setLightningFlash ? (level, toward) => postFx.setLightningFlash!(level, toward) : undefined,
         });
-        floodLights?.update(nightShareOf(skyConditions.elevationDeg), rainCamPos, drawDtS, view.anchor !== null ? FLOOD.onboardLamps : undefined);
+        floodLights?.update(lampShareOf(skyConditions.elevationDeg), rainCamPos, drawDtS, view.anchor !== null ? FLOOD.onboardLamps : undefined);
         if (opponentBeams) opponentBeams.update(beamScratch, realLamps ? 0 : beamCount, rainCamPos, beamShare);
         let wetLampCount = 0;
         if (wetRoadNow) {
           wetLampCount = carHeadlights.wetRoadLamps(wetLampScratch, 0);
           wetLampCount = visualFx.collectWetRoadLamps(wetLampScratch, wetLampCount, beamScratch, beamCount);
-          const lampNight = venueNight ? nightShareOf(skyConditions.elevationDeg) : 0;
+          const lampNight = venueNight ? lampShareOf(skyConditions.elevationDeg) : 0;
           if (venueNight && lampNight > 0.02) {
             for (const v of venueNight.wetLamps) {
               const dx = v.x - rainCamPos.x;

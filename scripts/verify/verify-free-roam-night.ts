@@ -10,12 +10,13 @@
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { attachCityScenery, citySets, resetCityScenery } from "../../src/lib/render/city-scenery";
-import { buildCityLightMap, CITY_NIGHT_LOOK, cityLamps, createCityNight, type CityLightMap } from "../../src/lib/render/city-night";
+import { buildCityLightMap, CITY_NIGHT_LOOK, cityLamps, cityLightShare, createCityNight, type CityLightMap } from "../../src/lib/render/city-night";
 import { signalAspect } from "../../src/lib/render/city-signals";
 import { buildingSeeds, roomTable, ROOM_LOOK, shopLight } from "../../src/lib/render/city-windows";
 import ROOMS from "../../src/lib/render/city-windows.json";
 import { NIGHT_CLOUD_GLOW, NIGHT_SKY_TOWN, nightSkyGlsl } from "../../src/lib/render/night-sky";
 import { skyLookFor } from "../../src/lib/render/physical-sky-look";
+import { sunPosition, TIME_OF_DAY_HOURS } from "../../src/lib/sim/weather";
 import { parseStreets } from "../../src/lib/streets";
 
 let failed = 0;
@@ -124,6 +125,9 @@ for (const m of [road, facade, lampGlass]) {
 }
 night.dispose();
 
+const lightsAt = (time: keyof typeof TIME_OF_DAY_HOURS) => cityLightShare(sunPosition(TIME_OF_DAY_HOURS[time]).elevationDeg);
+check("the lights are on at dusk, all of them at night", lightsAt("dusk") > 0.8 && lightsAt("night") === 1, `${lightsAt("dusk").toFixed(2)}, ${lightsAt("night")}`);
+check("and off by day, the golden hour included", lightsAt("morning") === 0 && lightsAt("midday") === 0 && lightsAt("golden_hour") === 0);
 console.log("The rooms");
 const models = Object.entries(ROOMS as Record<string, Record<string, number[]>>);
 const bad = models.filter(([, faces]) => Object.values(faces).some((cuts) => cuts.length < 2 || cuts.some((v, i) => i > 0 && v <= cuts[i - 1])));
@@ -173,6 +177,9 @@ const sky = skyLookFor({ cloud: 0.4, rain: 0, sunElevationSin: -0.5, volumetric:
 check("a night cloud over one is as it was", sky.cloudsNightGlow.every((v, i) => Math.abs(v - NIGHT_CLOUD_GLOW[i]) < 1e-9), sky.cloudsNightGlow.join(" "));
 const session = readFileSync(new URL("../../src/lib/drive-session.ts", import.meta.url), "utf8");
 check("the city's night is asked for on a free-roam map only", /freeRoam && lightingOn\("city"\)\s*\? import\("@\/lib\/render\/city-night"\)/.test(session));
+check("and its lamps' hours", /cityNight \? cityNight\.cityLightShare\(elevationDeg\) : nightShareOf\(elevationDeg\)/.test(session));
+const environment = readFileSync(new URL("../../src/lib/render/golden-hour-environment.ts", import.meta.url), "utf8");
+check("and its skyline in the sky's light", session.split("setTown(").length === 2 && /if \(cityCoversSky\(\) && lightingOn\("city"\)\) env\.setTown\(true\)/.test(session) && /let town = false;/.test(environment));
 resetCityScenery();
 check("and nothing of a city is left for the next one", citySets().length === 0);
 

@@ -311,17 +311,19 @@ vec4 lcRoomLight( const in vec3 albedo, const in float rough ) {
 			// two shops in five have shelves full of things along their walls
 			if ( t < ty && hit.y < 2.1 && shelves ) {
 				float board = hit.y / 0.42;
-				ivec3 item = ivec3( int( along * 5.0 ), int( board ), cell.x * 5 + row );
+				// goods of a kind stand together, none two alike
+				ivec3 item = ivec3( int( along * 8.0 ), int( board ), cell.x * 5 + row );
 				float a = lcDraw( item, 7u );
-				float b = lcDraw( item, 8u );
-				vec3 thing = mix( vec3( 0.5 ), 0.5 + 0.5 * cos( 6.283 * ( a + vec3( 0.0, 0.33, 0.67 ) ) ), 0.38 ) * ( 0.1 + 0.8 * b * b );
-				seen = ( 0.22 + glow ) * ( fract( board ) > 0.55 + 0.4 * a ? vec3( 0.12 ) : fract( board ) < 0.1 ? vec3( 0.8 ) : thing );
+				float b = lcDraw( ivec3( int( along * 1.3 ), item.yz ), 8u );
+				vec3 thing = mix( vec3( 0.42 ), 0.5 + 0.5 * cos( 6.283 * ( b + vec3( 0.0, 0.33, 0.67 ) ) ), 0.24 ) * ( 0.2 + 0.7 * a * b );
+				seen = ( 0.22 + glow ) * ( fract( board ) > 0.6 + 0.3 * a ? vec3( 0.14 ) : fract( board ) < 0.1 ? vec3( 0.6 ) : thing );
 			}
-			// ... the others are lobbies and offices: a counter's height of darker panelling, a picture here and there
+			// ... the others are lobbies and offices: a counter's height of darker panelling, a framed picture here and there
 			if ( t < ty && ! shelves ) {
-				float hung = lcDraw( ivec3( int( along * 0.55 ), cell.x, cell.z ), 7u );
+				float hung = lcDraw( ivec3( int( along * 0.45 ), cell.x, cell.z ), 7u );
+				float edge = max( abs( fract( along * 0.45 ) - 0.5 ) / ( 0.1 + 0.3 * hung ), abs( hit.y - 1.7 ) / 0.42 );
 				if ( hit.y < 0.95 ) seen *= 0.5;
-				else if ( hung < 0.5 && abs( fract( along * 0.55 ) - 0.5 ) < 0.22 && abs( hit.y - 1.75 ) < 0.42 ) seen *= mix( vec3( 0.25 ), 0.5 + 0.5 * cos( 6.283 * ( hung * 7.0 + vec3( 0.0, 0.33, 0.67 ) ) ), 0.2 );
+				else if ( hung < 0.3 && edge < 1.0 ) seen *= edge > 0.86 ? 0.12 : 0.3 + 0.4 * smoothstep( 1.4 + hung, 1.65 + hung, hit.y );
 			}
 			// rows of lamps in the ceiling
 			if ( t == ty && d.y > 0.0 && abs( fract( hit.x * 0.55 ) - 0.5 ) < 0.09 && fract( hit.z * 0.7 ) < 0.6 ) seen = vec3( 3.4 );

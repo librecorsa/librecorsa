@@ -3,7 +3,6 @@ import {
   Fn,
   If,
   abs,
-  attribute,
   cameraPosition,
   clamp,
   cos,
@@ -35,6 +34,7 @@ import {
   texture,
   textureLoad,
   uint,
+  uniform,
   uvec3,
   varying,
   vec2,
@@ -43,7 +43,7 @@ import {
 } from "three/tsl";
 import type { RoomLook, RoomUniforms } from "../city-windows";
 import { registerNodePatch } from "../node-patches";
-import { hookStep, perBuild, wrapModel, type LightingModelLike } from "./material-hooks";
+import { hookStep, perBuild, previousFromPlaced, wrapModel, type LightingModelLike } from "./material-hooks";
 import type { F, V2, V3, V4 } from "./world-noise";
 
 /*
@@ -79,9 +79,19 @@ const draw = Fn(([x, y, z, salt]: I[]) => {
 const lampHue = (t: F): V3 =>
   select(t.lessThan(0.5), vec3(1.0, 0.51, 0.19), select(t.lessThan(0.76), vec3(1.0, 0.63, 0.32), select(t.lessThan(0.93), vec3(1.0, 0.8, 0.57), vec3(0.8, 0.92, 1.0)))) as unknown as V3;
 
+/**
+ * One of the building's numbers (placeRooms), the same for every placement: read once per object here. As the vertex
+ * attributes the GLSL reads they were one input too many beside this frame's matrices and the last one's
+ */
+const ofBuilding = (name: string): V4 =>
+  uniform(new THREE.Vector4()).onObjectUpdate(({ object }, self) => {
+    const from = (object as THREE.Mesh | null)?.geometry?.getAttribute(name);
+    if (from) for (let i = 0; i < from.itemSize; i++) self.value.setComponent(i, from.getComponent(0, i));
+  }) as unknown as V4;
+
 /** What ROOM_VERTEX_PATCHES work out per vertex */
 function roomVaryings() {
-  const frame = attribute("aLcRoomFrame", "vec4") as unknown as V4;
+  const frame = ofBuilding("aLcRoomFrame");
   const instance = referenceAttribute("instanceMatrix", "mat4") as unknown as { element(i: number): V4; mul(v: V4): V4 };
   const turn = mat3(normalize(instance.element(0).xyz), normalize(instance.element(1).xyz), normalize(instance.element(2).xyz)) as unknown as { element(i: number): V3 };
   const eye = instance.mul(vec4(positionGeometry, 1.0) as unknown as V4).xyz.sub(cameraPosition) as unknown as V3;
@@ -92,7 +102,7 @@ function roomVaryings() {
     // (a row vector times the matrix, as the GLSL: into the building's own axes)
     eye: varying(vec3(dot(eye, turn.element(0)), dot(eye, turn.element(1)), dot(eye, turn.element(2))), "vLcRoomEye") as unknown as V3,
     face: varying(normalGeometry, "vLcRoomFace") as unknown as V3,
-    seed: flat(vec4(fract(dot(foot, vec2(0.731, 0.417))), fract(dot(foot, vec2(0.293, -0.619))), attribute("aLcRoomRow", "vec2") as unknown as V2), "vLcRoomSeed") as unknown as V4,
+    seed: flat(vec4(fract(dot(foot, vec2(0.731, 0.417))), fract(dot(foot, vec2(0.293, -0.619))), ofBuilding("aLcRoomRow").xy as unknown as V2), "vLcRoomSeed") as unknown as V4,
   };
 }
 
@@ -211,20 +221,21 @@ function roomLight(u: RoomUniforms, look: RoomLook, albedo: V3, rough: F | null)
             const run = select(back, hit.x, hit.z.add(40.0)).toVar();
             const shelves = fract(seed.y.mul(17.3)).lessThan(0.4).toVar() as unknown as B;
             If(t.lessThan(ty).and(shelves.not()), () => {
-              const hung = draw(int(run.mul(0.55)) as unknown as I, cx, cz, int(7)).toVar();
+              const hung = draw(int(run.mul(0.45)) as unknown as I, cx, cz, int(7)).toVar();
+              const edge = max(abs(fract(run.mul(0.45)).sub(0.5)).div(hung.mul(0.3).add(0.1)), abs(hit.y.sub(1.7)).div(0.42)).toVar();
               If(hit.y.lessThan(0.95), () => {
                 seen.mulAssign(0.5);
-              }).ElseIf(hung.lessThan(0.5).and(abs(fract(run.mul(0.55)).sub(0.5)).lessThan(0.22)).and(abs(hit.y.sub(1.75)).lessThan(0.42)), () => {
-                seen.mulAssign(mix(vec3(0.25), cos(vec3(0.0, 0.33, 0.67).add(hung.mul(7.0)).mul(6.283)).mul(0.5).add(0.5), 0.2));
+              }).ElseIf(hung.lessThan(0.3).and(edge.lessThan(1.0)), () => {
+                seen.mulAssign(select(edge.greaterThan(0.86), 0.12, smoothstep(hung.add(1.4), hung.add(1.65), hit.y).mul(0.4).add(0.3)));
               });
             });
             If(t.lessThan(ty).and(hit.y.lessThan(2.1)).and(shelves), () => {
               const board = hit.y.div(0.42).toVar();
-              const item = [int(run.mul(5.0)), int(board), cx.mul(int(5)).add(row)] as unknown as [I, I, I];
-              const a = draw(...item, int(7)).toVar();
-              const b = draw(...item, int(8)).toVar();
-              const thing = mix(vec3(0.5), cos(vec3(0.0, 0.33, 0.67).add(a).mul(6.283)).mul(0.5).add(0.5), 0.38).mul(b.mul(b).mul(0.8).add(0.1));
-              seen.assign(glow.add(0.22).mul(select(fract(board).greaterThan(a.mul(0.4).add(0.55)), vec3(0.12), select(fract(board).lessThan(0.1), vec3(0.8), thing))));
+              const shelf = [int(board), cx.mul(int(5)).add(row)] as unknown as [I, I];
+              const a = draw(int(run.mul(8.0)) as unknown as I, ...shelf, int(7)).toVar();
+              const b = draw(int(run.mul(1.3)) as unknown as I, ...shelf, int(8)).toVar();
+              const thing = mix(vec3(0.42), cos(vec3(0.0, 0.33, 0.67).add(b).mul(6.283)).mul(0.5).add(0.5), 0.24).mul(a.mul(b).mul(0.7).add(0.2));
+              seen.assign(glow.add(0.22).mul(select(fract(board).greaterThan(a.mul(0.3).add(0.6)), vec3(0.14), select(fract(board).lessThan(0.1), vec3(0.6), thing))));
             });
             If(flat.and(d.y.greaterThan(0.0)).and(abs(fract(hit.x.mul(0.55)).sub(0.5)).lessThan(0.09)).and(fract(hit.z.mul(0.7)).lessThan(0.6)), () => {
               seen.assign(vec3(3.4));
@@ -273,6 +284,14 @@ registerNodePatch("city-rooms", (material, ...args) => {
   // (one city's table a session: a later one's materials must not take this build)
   return `${table.id}${a.pane ? "-pane" : ""}`;
 });
+
+// --- city-scenery.ts ---------------------------------------------------------------------------------------------
+
+/**
+ * Last frame's place in the motion vectors is this frame's: three takes it from the same slot of last frame's matrices,
+ * which was another building before the selection was made again (the walls smeared sideways until the next one)
+ */
+registerNodePatch("city-still", (material) => previousFromPlaced(material));
 
 // --- city-night.ts -----------------------------------------------------------------------------------------------
 

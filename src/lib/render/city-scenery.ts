@@ -5,6 +5,7 @@ import { createCitySignals, type CitySignals } from "./city-signals";
 import { CITY_AROUND_LAYER, DETAIL_LAYER, SHADOW_PROXY_LAYER } from "./layers";
 import { leafShading } from "./leaf-shading";
 import { buildRoadClosures } from "./road-closures";
+import { applyNodePatch } from "./node-patches";
 
 /**
  * A city's scenery: tens of thousands of placements of a few hundred models. One THREE.LOD per model and tile, as the
@@ -236,6 +237,12 @@ export function attachCityScenery(trackRoot: THREE.Object3D, scenery: THREE.Obje
     signals = createCitySignals(lights);
     group.add(signals.group);
   }
+  // Ultra's motion vectors (WebGPU): a selection moves the placements about in the buffers, none of them moves
+  const materials = new Set<THREE.Material>();
+  group.traverse((o) => {
+    for (const mat of [(o as THREE.Mesh).material ?? []].flat()) materials.add(mat);
+  });
+  for (const mat of materials) applyNodePatch("city-still", mat);
   trackRoot.add(group);
   group.updateMatrixWorld(true);
   const closures = buildRoadClosures();
