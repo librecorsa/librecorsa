@@ -11002,7 +11002,7 @@ export class DriveSession {
         {
           // From the drawn body's plank (the model the rig was fitted to), where the physics says it slides
           const rig = rigModel(carRigCar);
-          // (V4 hands over no plank contact: its car's plank is read against the road where the car is drawn)
+          // (V4 hands over no plank contact: its car's plank is read against the road at V4's own last pose)
           const sparking = !driving || !rig.floorSparks ? null : v4Fx && v4Play ? v4Play.sparkCar(physics.groundQuery ?? null, drawDtS) : fxCar;
           floorSparks.update(drawDtS, sparking, drawnPlankOf(rig.rigConfig));
         }
