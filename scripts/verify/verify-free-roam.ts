@@ -75,6 +75,29 @@ async function main(): Promise<void> {
   const unaware = LAYOUTS.filter((name) => !/onFreeRoamMap\(\)/.test(readFileSync(`src/components/hud/styles/${name}.tsx`, "utf8")));
   check("every layout hides its lap box on a free-roam map", unaware.length === 0, unaware.join(", "));
 
+  console.log("The streets");
+  const { lanePose, nearestStreet, parseStreets, streetPlaceAt } = await import("../../src/lib/streets");
+  // An L: 100 m east (+x), then 50 m toward the viewer (+z); and a one-way street that ends at the first one's start
+  const net = parseStreets({
+    version: 1,
+    bounds: [-100, -100, 200, 200],
+    junctions: [[0, 5, 0], [100, 6, 50]],
+    streets: [
+      { a: 0, b: 1, widthM: 12, lanes: [1, 1], points: [0, 5, 0, 100, 6, 0, 100, 6, 50] },
+      { a: -1, b: 0, widthM: 6, lanes: [0, 2], points: [-60, 5, 0, 0, 5, 0] },
+    ],
+  });
+  const near = nearestStreet(net, 40, 3)!;
+  check("the nearest street, how far along, and which side of it", near.street === 0 && Math.abs(near.s - 40) < 1e-3 && Math.abs(near.distanceM - 3) < 1e-3 && Math.abs(near.rightM - 3) < 1e-3, JSON.stringify(near));
+  const corner = streetPlaceAt(net.streets[0], 120);
+  check("a place past a bend runs the way the street does there", Math.abs(corner.x - 100) < 1e-3 && Math.abs(corner.z - 20) < 1e-3 && Math.abs(corner.dirZ - 1) < 1e-3 && net.streets[0].lengthM === 150);
+  const east = lanePose(net, near, 1, 0.4);
+  const west = lanePose(net, near, -1, 0.4);
+  check("a car is put in the lane on the right of the way it looks", east.z === 3 && east.dirX === 1 && west.z === -3 && west.dirX === -1, `${east.z} ${west.z}`);
+  const oneWay = lanePose(net, nearestStreet(net, -30, 1)!, 1, 0);
+  check("... and a one-way street has only its own way, down its middle", oneWay.dirX === -1 && oneWay.z === 0);
+  check("a junction knows its streets; an open end is none", net.junctions[0].streets.join() === "0,1" && net.junctions[1].streets.join() === "0");
+
   console.log("A room");
   const messages = Object.fromEntries(
     ["board", "common", "game", "home", "hud", "hudStyles", "menu", "settings", "setup"].map((area) => [area, JSON.parse(readFileSync(`src/i18n/messages/en/${area}.json`, "utf8"))])
