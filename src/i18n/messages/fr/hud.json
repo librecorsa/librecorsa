@@ -1181,6 +1181,21 @@
     "critical": "Carburant critique",
     "lapsLeft": "{laps} tours restants"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · pas encore de record",
+    "startedBest": "{length} · record {time}",
+    "best": "Record {value}",
+    "newBest": "Nouveau record",
+    "newBestBy": "Nouveau record {delta}",
+    "nameBest": "{name} · record {value}",
+    "autopilot": "Pilote automatique : ne compte pas comme record",
+    "ended": {
+      "route": "Sprint terminé : vous avez quitté le parcours",
+      "moved": "Sprint terminé : la voiture a été déplacée",
+      "car": "Sprint terminé : vous avez changé de voiture",
+      "standing": "Sprint terminé : arrêt trop long"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "Caméra libre",
     "freeCameraDetail": "Direction et pédales désactivées · {how}",

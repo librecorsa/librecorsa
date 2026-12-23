@@ -1181,6 +1181,21 @@
     "critical": "Sắp cạn nhiên liệu",
     "lapsLeft": "Còn {laps} vòng"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · chưa có kỷ lục",
+    "startedBest": "{length} · kỷ lục {time}",
+    "best": "Kỷ lục {value}",
+    "newBest": "Kỷ lục mới",
+    "newBestBy": "Kỷ lục mới {delta}",
+    "nameBest": "{name} · kỷ lục {value}",
+    "autopilot": "Tự lái: không tính kỷ lục",
+    "ended": {
+      "route": "Kết thúc sprint: bạn đã rời lộ trình",
+      "moved": "Kết thúc sprint: xe đã bị dời chỗ",
+      "car": "Kết thúc sprint: bạn đã đổi xe",
+      "standing": "Kết thúc sprint: bạn đứng yên quá lâu"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "Camera tự do",
     "freeCameraDetail": "Đã tắt đánh lái và bàn đạp · {how}",

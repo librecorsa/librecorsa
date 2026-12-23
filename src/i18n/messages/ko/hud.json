@@ -1181,6 +1181,21 @@
     "critical": "연료 위험",
     "lapsLeft": "{laps}랩 남음"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · 최고 기록 없음",
+    "startedBest": "{length} · 최고 기록 {time}",
+    "best": "최고 기록 {value}",
+    "newBest": "최고 기록 경신",
+    "newBestBy": "최고 기록 경신 {delta}",
+    "nameBest": "{name} · 최고 기록 {value}",
+    "autopilot": "오토파일럿: 최고 기록으로 남지 않습니다",
+    "ended": {
+      "route": "스프린트 종료: 경로를 벗어났습니다",
+      "moved": "스프린트 종료: 차량이 옮겨졌습니다",
+      "car": "스프린트 종료: 차량을 바꿨습니다",
+      "standing": "스프린트 종료: 너무 오래 멈춰 있었습니다"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "자유 카메라",
     "freeCameraDetail": "조향 및 페달 꺼짐 · {how}",

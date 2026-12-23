@@ -1181,6 +1181,21 @@
     "critical": "油量危急",
     "lapsLeft": "剩餘 {laps} 圈"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · 尚無最佳成績",
+    "startedBest": "{length} · 最佳 {time}",
+    "best": "最佳 {value}",
+    "newBest": "刷新最佳",
+    "newBestBy": "刷新最佳 {delta}",
+    "nameBest": "{name} · 最佳 {value}",
+    "autopilot": "自動駕駛：不計入最佳成績",
+    "ended": {
+      "route": "衝刺結束：你離開了路線",
+      "moved": "衝刺結束：車輛被移動",
+      "car": "衝刺結束：你更換了車輛",
+      "standing": "衝刺結束：停車時間過長"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "自由視角",
     "freeCameraDetail": "轉向與踏板已停用 · {how}",

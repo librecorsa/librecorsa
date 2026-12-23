@@ -1181,6 +1181,21 @@
     "critical": "Yakıt kritik",
     "lapsLeft": "{laps} tur kaldı"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · henüz en iyi yok",
+    "startedBest": "{length} · en iyi {time}",
+    "best": "En iyi {value}",
+    "newBest": "Yeni en iyi",
+    "newBestBy": "Yeni en iyi {delta}",
+    "nameBest": "{name} · en iyi {value}",
+    "autopilot": "Otopilot: en iyi olarak sayılmaz",
+    "ended": {
+      "route": "Sprint bitti: rotadan çıktın",
+      "moved": "Sprint bitti: araba taşındı",
+      "car": "Sprint bitti: araba değiştirdin",
+      "standing": "Sprint bitti: çok uzun süre durdun"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "Serbest kamera",
     "freeCameraDetail": "Direksiyon ve pedallar devre dışı · {how}",

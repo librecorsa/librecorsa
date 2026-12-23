@@ -1181,6 +1181,21 @@
     "critical": "Fuel critical",
     "lapsLeft": "{laps} laps left"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · no best yet",
+    "startedBest": "{length} · best {time}",
+    "best": "Best {value}",
+    "newBest": "New best",
+    "newBestBy": "New best {delta}",
+    "nameBest": "{name} · best {value}",
+    "autopilot": "Autopilot: doesn't count as a best",
+    "ended": {
+      "route": "Sprint over: you left the route",
+      "moved": "Sprint over: the car was moved",
+      "car": "Sprint over: you changed cars",
+      "standing": "Sprint over: you stood still too long"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "Free camera",
     "freeCameraDetail": "Steering and pedals are off · {how}",
