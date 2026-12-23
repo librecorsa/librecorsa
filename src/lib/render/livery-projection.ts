@@ -210,6 +210,7 @@ export interface F1PointProjection {
   readonly side: F1SlotProjection;
   readonly end: F1SlotProjection;
   readonly haloInnerOverride: boolean;
+  readonly haloFrontOverride: boolean;
   readonly midCarRearFade: number;
   readonly weights: {
     readonly wx: number;
@@ -253,10 +254,11 @@ export function projectF1Point(
   const sideSample = f1ProjectToPanel(sidePanel, lx, ly, lz);
 
   const halo = F1_PROJECTION.haloInner;
-  const haloInnerOverride =
-    ly > halo.yMin && lz > halo.zMin && lz < halo.zMax && Math.abs(lx) < halo.absXMax && nx * lx < 0;
+  const onHalo = ly > halo.yMin && lz > halo.zMin && lz < halo.zMax && Math.abs(lx) < halo.absXMax;
+  const haloInnerOverride = onHalo && nx * lx < 0;
 
   const isRear = nz < 0;
+  const haloFrontOverride = onHalo && !isRear;
   const endPanel: F1PanelId = isRear ? "rear" : "front";
   const endSample = f1ProjectToPanel(endPanel, lx, ly, lz);
 
@@ -293,7 +295,7 @@ export function projectF1Point(
     addWeight("rear", wEnd * (1 - midCarRearFade));
     addWeight("top", wEnd * midCarRearFade);
   } else {
-    addWeight("front", wEnd);
+    addWeight(haloFrontOverride ? "top" : "front", wEnd);
   }
 
   let dominantPanel: F1PanelId = "top";
@@ -310,6 +312,7 @@ export function projectF1Point(
     side: { panel: sidePanel, sample: sideSample },
     end: { panel: endPanel, sample: endSample },
     haloInnerOverride,
+    haloFrontOverride,
     midCarRearFade,
     weights: { wx, wy, wz, wTop, wSide, wEnd },
     panelWeights,
@@ -417,7 +420,8 @@ if ( uLiveryEnabled > 0.5 ) {
 
 \t// The halo's inner faces (above the cockpit rim, facing the car's centre line) would take the far side's panel and
 \t// its halo sponsor, squeezed onto the curved tube: they take the top view's colour, like the rest of the hoop
-\tif ( lp.y > ${glslFixed2(halo.yMin)} && lp.z > ${glslFixed2(halo.zMin)} && lp.z < ${glslFixed2(halo.zMax)} && abs( lp.x ) < ${glslFixed2(halo.absXMax)} && ln.x * lp.x < 0.0 ) {
+\tbool onHalo = lp.y > ${glslFixed2(halo.yMin)} && lp.z > ${glslFixed2(halo.zMin)} && lp.z < ${glslFixed2(halo.zMax)} && abs( lp.x ) < ${glslFixed2(halo.absXMax)};
+\tif ( onHalo && ln.x * lp.x < 0.0 ) {
 \t\tcolSide = colTop;
 \t}
 
@@ -435,6 +439,8 @@ if ( uLiveryEnabled > 0.5 ) {
 \t} else {
 \t\tvec2 uvFront = vec2( ( lp.x - (${glslFixed2(b.xMin)}) ) / ${glslFixed2(b.xSpan)}, ( ${glslFixed2(ff.yMax)} - lp.y ) / ${glslFixed2(ff.ySpan)} );
 \t\tcolEnd = texture2D( uLiveryAtlas, f1AtlasClamp( uvFront, vec2( ${glslNum(frontRect.x / s)}, ${glslNum(frontRect.y / s)} ), vec2( ${glslNum(frontRect.w / s)}, ${glslNum(frontRect.h / s)} ) ) ).rgb;
+\t\t// The front view ends at the cowl: the hoop above it, facing forward, takes the top view's colour
+\t\tif ( onHalo ) colEnd = colTop;
 \t}
 
 \t// Sharp tri-orthographic weights so top/side/rear text stays crisp without ghosting
@@ -1372,8 +1378,8 @@ export function projectF1UnfoldPoint(
   const isFwEndplate = lz > fw.zMinTrigger && Math.abs(lx) > fw.absXMinTrigger;
   const appendage = isFwEndplate ? 0 : smoothstep(F1_UNFOLD.appendageFrom, F1_UNFOLD.appendageTo, s.aboveBody);
   const halo = F1_PROJECTION.haloInner;
-  const haloInnerOverride =
-    ly > halo.yMin && lz > halo.zMin && lz < halo.zMax && Math.abs(lx) < halo.absXMax && nx * lx < 0;
+  const onHalo = ly > halo.yMin && lz > halo.zMin && lz < halo.zMax && Math.abs(lx) < halo.absXMax;
+  const haloInnerOverride = onHalo && nx * lx < 0;
 
   const isRear = nz < 0;
   const rf = F1_PROJECTION.rearFace;
@@ -1405,6 +1411,8 @@ export function projectF1UnfoldPoint(
   if (isRear) {
     add("rear", wEnd * (1 - midCarRearFade), f1UnfoldProjectToPanel("rear", lx, ly, lz));
     add("body", wEnd * midCarRearFade, topSample);
+  } else if (onHalo) {
+    add("body", wEnd, topSample);
   } else {
     add("front", wEnd, f1UnfoldProjectToPanel("front", lx, ly, lz));
   }
@@ -1495,7 +1503,8 @@ if ( uLiveryEnabled > 0.5 ) {
 \t}
 
 \t// The halo's inner faces take the body area's colour, like the rest of the hoop
-\tif ( lp.y > ${glslFixed2(halo.yMin)} && lp.z > ${glslFixed2(halo.zMin)} && lp.z < ${glslFixed2(halo.zMax)} && abs( lp.x ) < ${glslFixed2(halo.absXMax)} && ln.x * lp.x < 0.0 ) {
+\tbool onHalo = lp.y > ${glslFixed2(halo.yMin)} && lp.z > ${glslFixed2(halo.zMin)} && lp.z < ${glslFixed2(halo.zMax)} && abs( lp.x ) < ${glslFixed2(halo.absXMax)};
+\tif ( onHalo && ln.x * lp.x < 0.0 ) {
 \t\tcolSide = colTop;
 \t}
 
@@ -1509,6 +1518,7 @@ if ( uLiveryEnabled > 0.5 ) {
 \t} else {
 \t\tvec2 uvFront = vec2( ( lp.x - (${glslFixed2(b.xMin)}) ) / ${glslFixed2(b.xSpan)}, ( ${glslFixed2(ff.yMax)} - lp.y ) / ${glslFixed2(ff.ySpan)} );
 \t\tcolEnd = texture2D( uLiveryAtlas, f1AtlasClamp( uvFront, ${rect(frontRect)} ) ).rgb;
+\t\tif ( onHalo ) colEnd = colTop;
 \t}
 
 \tfloat wx = pow( abs( ln.x ), ${glslNum(w.xPower)} );
@@ -1540,9 +1550,9 @@ export function f1LiveryTaps(pos: readonly [number, number, number], nrm: readon
   const p = projectF1Point(pos, nrm);
   const w = p.weights;
   const isRear = p.end.panel === "rear";
-  const topW = w.wTop + (p.haloInnerOverride ? w.wSide : 0) + (isRear ? w.wEnd * p.midCarRearFade : 0);
+  const topW = w.wTop + (p.haloInnerOverride ? w.wSide : 0) + (isRear ? w.wEnd * p.midCarRearFade : p.haloFrontOverride ? w.wEnd : 0);
   const sideW = p.haloInnerOverride ? 0 : w.wSide;
-  const endW = isRear ? w.wEnd * (1 - p.midCarRearFade) : w.wEnd;
+  const endW = isRear ? w.wEnd * (1 - p.midCarRearFade) : p.haloFrontOverride ? 0 : w.wEnd;
   return [
     [p.top.sample.u, p.top.sample.v, topW],
     [p.side.sample.u, p.side.sample.v, sideW],
