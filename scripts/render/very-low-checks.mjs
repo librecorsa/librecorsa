@@ -298,12 +298,14 @@ const CHECKS = {
       await pause(page);
       await button(page, /race the ai/i).click({ timeout: 15000 });
       await sleep(1500);
-      // Not "Restart race". The session changes to the race behind the pause menu; Resume runs it
+      // Not "Restart race"
       await button(page, /^start race$/i).click({ timeout: 15000 });
       const phase = () => page.evaluate(() => window.__lcSim.session.getSnapshot().telemetry?.race?.phase ?? null);
       await page.waitForFunction(() => window.__lcSim.session.getSnapshot().telemetry?.race?.phase === "lights", null, { timeout: 120000, polling: 250 });
-      await sleep(3000);
-      await button(page, /^resume/i).click({ timeout: 15000 });
+      // Where Start race left the menu open (it closes it since fix/start-race-closes-menu)
+      await sleep(500);
+      const resume = page.getByRole("button", { name: /^resume/i });
+      if (await resume.count()) await resume.first().click({ timeout: 15000 });
       for (let i = 0; i < 12; i++) {
         await sleep(800);
         await shot(run, `start-${String(i).padStart(2, "0")}`);
