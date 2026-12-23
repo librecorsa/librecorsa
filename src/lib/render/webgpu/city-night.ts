@@ -208,8 +208,17 @@ function roomLight(u: RoomUniforms, look: RoomLook, albedo: V3, rough: F | null)
           });
           const seen = vec3(glow.add(0.22).mul(wall)).toVar();
           If(shop, () => {
-            If(t.lessThan(ty).and(hit.y.lessThan(2.1)).and(fract(seed.y.mul(17.3)).lessThan(0.4)), () => {
-              const run = select(back, hit.x, hit.z.add(40.0));
+            const run = select(back, hit.x, hit.z.add(40.0)).toVar();
+            const shelves = fract(seed.y.mul(17.3)).lessThan(0.4).toVar() as unknown as B;
+            If(t.lessThan(ty).and(shelves.not()), () => {
+              const hung = draw(int(run.mul(0.55)) as unknown as I, cx, cz, int(7)).toVar();
+              If(hit.y.lessThan(0.95), () => {
+                seen.mulAssign(0.5);
+              }).ElseIf(hung.lessThan(0.5).and(abs(fract(run.mul(0.55)).sub(0.5)).lessThan(0.22)).and(abs(hit.y.sub(1.75)).lessThan(0.42)), () => {
+                seen.mulAssign(mix(vec3(0.25), cos(vec3(0.0, 0.33, 0.67).add(hung.mul(7.0)).mul(6.283)).mul(0.5).add(0.5), 0.2));
+              });
+            });
+            If(t.lessThan(ty).and(hit.y.lessThan(2.1)).and(shelves), () => {
               const board = hit.y.div(0.42).toVar();
               const item = [int(run.mul(5.0)), int(board), cx.mul(int(5)).add(row)] as unknown as [I, I, I];
               const a = draw(...item, int(7)).toVar();
