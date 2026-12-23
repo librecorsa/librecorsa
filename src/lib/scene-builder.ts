@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { bumpStaticShadows } from "@/lib/render/static-shadow-epoch";
 import type { BuiltTrackData } from "@/lib/track-data";
 import { withBasePath } from "@/lib/base-path";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import type { BrakingGuide } from "@/lib/sim/speed-profile";
 import {
   applyAsphaltSheen,
@@ -1579,6 +1580,8 @@ export function buildCircuitScene(
   const startRight = startSample.binormal.clone().normalize();
   const startLightGroup = new THREE.Group();
   startLightGroup.name = "StartLightPods";
+  // (nothing starts on a free-roam map, and no gantry carries them there)
+  startLightGroup.visible = !onFreeRoamMap();
   sceneGroup.add(startLightGroup);
 
   /** Lamp states (emissive colour and intensity) shared by the LibreCorsa pods and a converted circuit's own lamps */
