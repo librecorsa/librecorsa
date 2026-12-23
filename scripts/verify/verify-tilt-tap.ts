@@ -134,5 +134,17 @@ check("the drive guards both tilts, the touch controls' and the phone's for a co
   assert.match(drive, /tiltTouch\.set\(false\);/);
 });
 
+check('the touch buttons draw their pressed look themselves: a cancelled touch never sets :active', () => {
+  const overlay = source('src/components/hud/TouchControls.tsx');
+  for (const name of ['GhostButton', 'ChromeButton']) {
+    const body = overlay.slice(overlay.indexOf(`const ${name}`));
+    const button = body.slice(0, body.indexOf('</button>'));
+    for (const look of button.match(/(?<= )active:[\w-]+/g) ?? [])
+      assert.ok(button.includes(look.replace('active:', 'data-[pressed]:')), `${name}: ${look} has no pressed twin`);
+    assert.match(button, /\{\.\.\.releasePressed\}/, name);
+    assert.match(button, /showPressed\(e\.currentTarget\);/, name);
+  }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

@@ -1118,22 +1118,35 @@ interface GhostButtonProps {
   tone?: string;
 }
 
+/**
+ * The pressed look, by hand, as `data-pressed`: a touch the drive cancels (tilt-touch.ts) never sets `:active`, which
+ * Chrome takes from a gesture that a cancelled touch does not make
+ */
+const showPressed = (el: HTMLElement) => el.setAttribute("data-pressed", "");
+const releasePressed = {
+  onPointerUp: (e: React.PointerEvent<HTMLElement>) => e.currentTarget.removeAttribute("data-pressed"),
+  onPointerCancel: (e: React.PointerEvent<HTMLElement>) => e.currentTarget.removeAttribute("data-pressed"),
+  onLostPointerCapture: (e: React.PointerEvent<HTMLElement>) => e.currentTarget.removeAttribute("data-pressed"),
+};
+
 /** Round one-shot driving button (shift, boost, aero, reverse): fires on pointer down */
 const GhostButton: React.FC<GhostButtonProps> = ({ label, children, onTap, on, armed, dim, tone = HUD_INFO }) => (
   <button
     type="button"
     aria-label={label}
     aria-pressed={on === undefined ? undefined : on}
-    className={`pointer-events-auto touch-none flex size-(--lc-touch-button) items-center justify-center rounded-full active:scale-95 active:bg-lc-chalk active:text-lc-void ${dim ? "opacity-45" : ""}`}
+    className={`pointer-events-auto touch-none flex size-(--lc-touch-button) items-center justify-center rounded-full active:scale-95 active:bg-lc-chalk active:text-lc-void data-[pressed]:scale-95 data-[pressed]:bg-lc-chalk data-[pressed]:text-lc-void ${dim ? "opacity-45" : ""}`}
     style={{
       touchAction: "none",
       color: on ? HUD_VOID : HUD_WHITE,
       backgroundColor: on ? tone : GHOST_BG,
       boxShadow: on ? undefined : armed ? `inset 0 0 0 2px ${tone}, 0 0 0 1px rgb(0 0 0 / 0.16)` : GHOST_RING,
     }}
+    {...releasePressed}
     onPointerDown={(e) => {
       e.preventDefault();
       e.stopPropagation();
+      showPressed(e.currentTarget);
       onTap();
     }}
   >
@@ -1164,11 +1177,13 @@ const ChromeButton: React.FC<{
   <button
     type="button"
     aria-label={label}
-    className="pointer-events-auto touch-none flex size-11 items-center justify-center rounded-lc-row bg-lc-void/80 text-lc-chalk inset-ring inset-ring-white/25 active:scale-95 active:bg-lc-chalk active:text-lc-void"
+    className="pointer-events-auto touch-none flex size-11 items-center justify-center rounded-lc-row bg-lc-void/80 text-lc-chalk inset-ring inset-ring-white/25 active:scale-95 active:bg-lc-chalk active:text-lc-void data-[pressed]:scale-95 data-[pressed]:bg-lc-chalk data-[pressed]:text-lc-void"
     style={{ touchAction: "none" }}
+    {...releasePressed}
     onPointerDown={(e) => {
       e.preventDefault();
       e.stopPropagation();
+      showPressed(e.currentTarget);
       onTap();
     }}
   >
