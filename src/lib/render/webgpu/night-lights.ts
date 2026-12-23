@@ -129,9 +129,13 @@ interface DirectLight {
   lightDirection: V3;
   lightColor: V3;
 }
+/** What of a material's build `setupDirectLight` adds a light to (three's NodeBuilder) */
+interface LitBuilder {
+  context: { reflectedLight: { directSpecular?: V3 }; lightingModel: { clearcoatSpecularDirect?: V3 | null; sheenSpecularDirect?: V3 | null } };
+}
 interface ClusteredShading {
   _getLightData(index: unknown): ClusteredLight;
-  setupDirectLight(builder: unknown, lightNode: ClusteredShading, lightData: DirectLight): void;
+  setupDirectLight(builder: LitBuilder, lightNode: ClusteredShading, lightData: DirectLight): void;
 }
 
 /**
@@ -189,8 +193,12 @@ export function otherBeamLight(light: ClusteredLight, { lightDirection, lightCol
 const lightRead = new WeakMap<object, ClusteredLight>();
 
 /**
- * Lights the other cars' beams as `otherBeamLight` in the clustered loop, the circuit's lamps as three does. A beam is
- * told by its fall-off (HEADLIGHT_BEAM_DECAY; a lamp's is 2), so nothing is built again as cars come and go.
+ * Lights the other cars' beams as `otherBeamLight` in the clustered loop, the circuit's lamps as three does. A beam
+ * lights a surface as High's do (opponent-beams.ts): no mirror image of the lamp from the material itself. Looking
+ * back at a field, every lamp and the road between are seen at a grazing angle, where that image has no limit: a night
+ * race's road and barriers were white, wet or dry. (The wet road's own images of the lamps are asphalt.ts's, held to
+ * BEAM_SHEEN_MAX.) A beam is told by its fall-off (HEADLIGHT_BEAM_DECAY; a lamp's is 2), so nothing is built again as
+ * cars come and go.
  * three upgrade: check ClusteredLightsNode.setupLights still hands each light it reads to `setupDirectLight` next.
  */
 function shapeBeams(node: Clustered): void {
@@ -210,10 +218,18 @@ function shapeBeams(node: Clustered): void {
       return;
     }
     const lightColor = lightData.lightColor.toVar();
-    If(light.decay.lessThan(BEAM_DECAY_BELOW), () => {
+    const isBeam = light.decay.lessThan(BEAM_DECAY_BELOW);
+    If(isBeam, () => {
       lightColor.assign(otherBeamLight(light, { lightDirection: lightData.lightDirection, lightColor }));
     });
+    const { reflectedLight, lightingModel } = builder.context;
+    const mirrored = [reflectedLight.directSpecular, lightingModel.clearcoatSpecularDirect, lightingModel.sheenSpecularDirect]
+      .filter((sum): sum is V3 => !!sum)
+      .map((sum) => ({ sum, before: sum.toVar() }));
     direct(builder, lightNode, { ...lightData, lightColor: lightColor as unknown as V3 });
+    If(isBeam, () => {
+      for (const { sum, before } of mirrored) sum.assign(before);
+    });
   };
 }
 
@@ -360,7 +376,7 @@ export function createNightLights(scene: THREE.Scene): NightLightsGpu {
       }
       console.info(`[gpu] night lights: ${lamps.length} lamps`);
     },
-    update(night, list: readonly HeadlightBeam[], beamCount, camera, on) {
+    update(night, list: readonly HeadlightBeam[], beamCount, camera, on, beamShare = 1) {
       lit = 0;
       const k = on ? Math.max(0, Math.min(1, night)) : 0;
       for (const { light, intensity } of lamps) {
@@ -400,7 +416,7 @@ export function createNightLights(scene: THREE.Scene): NightLightsGpu {
         l.visible = true;
         l.position.copy(b.pos);
         l.target.position.copy(b.pos).addScaledVector(b.dir, 10);
-        l.intensity = b.intensity;
+        l.intensity = b.intensity * beamShare;
         l.distance = Math.max(1, b.range);
         lit++;
       }
