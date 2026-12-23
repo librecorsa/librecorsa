@@ -51,6 +51,8 @@ interface Batch {
 }
 
 export interface CitySet {
+  /** The model's name in the source ("SM_Apt28_A") */
+  name: string;
   count: number;
   /** Each placement's bounding sphere: x, y, z, radius */
   spheres: Float32Array;
@@ -94,6 +96,9 @@ export function setCityReach(scale: number): void {
 /** Whether the circuit has a city whose buildings hide the sky from its streets */
 export const cityCoversSky = (): boolean => covered;
 
+/** The city's models and where each one stands: what its night is made from (city-night.ts). Empty without a city */
+export const citySets = (): readonly Readonly<CitySet>[] => sets;
+
 /** Whether this scenery file is a city's */
 export const isCityScenery = (scenery: THREE.Object3D): boolean => {
   let city = false;
@@ -126,7 +131,7 @@ function batchOf(source: THREE.InstancedMesh[], capacity: number, layer: number,
 /** Takes a city's scenery under the circuit's root */
 export function attachCityScenery(trackRoot: THREE.Object3D, scenery: THREE.Object3D): void {
   scenery.updateMatrixWorld(true);
-  const byId = new Map<string, { extras: CityExtras; meshes: THREE.InstancedMesh[] }[]>();
+  const byId = new Map<string, { name: string; extras: CityExtras; meshes: THREE.InstancedMesh[] }[]>();
   const taken: THREE.Object3D[] = [];
   const cutouts = new Set<THREE.Material>();
   scenery.traverse((o) => {
@@ -154,7 +159,8 @@ export function attachCityScenery(trackRoot: THREE.Object3D, scenery: THREE.Obje
     });
     if (!meshes.length) return;
     if (!byId.has(e.citySet)) byId.set(e.citySet, []);
-    byId.get(e.citySet)!.push({ extras: e, meshes });
+    // "City_SM_Apt28_A_189": the model's own name, between the prefix and the set's number (and level)
+    byId.get(e.citySet)!.push({ name: o.name.replace(/^City_/, "").replace(/_\d+(_LOD\d+)?$/, ""), extras: e, meshes });
     taken.push(o);
   });
 
@@ -182,7 +188,7 @@ export function attachCityScenery(trackRoot: THREE.Object3D, scenery: THREE.Obje
       spheres.set([part.center.x, part.center.y, part.center.z, part.radius], i * 4);
       maxRadius = Math.max(maxRadius, part.radius);
     }
-    const set: CitySet = { count, spheres, last: new Uint8Array(count).fill(255), levels: [], maxRadius };
+    const set: CitySet = { name: levels[0].name, count, spheres, last: new Uint8Array(count).fill(255), levels: [], maxRadius };
     levels.forEach(({ extras, meshes }, k) => {
       const matrices = new Float32Array(count * 16);
       for (let i = 0; i < count; i++) {
