@@ -87,11 +87,16 @@ function paintOf(kind: TrafficKind, paint: number, out: THREE.Color): THREE.Colo
   return out.setHex(palette[0][0]);
 }
 
+/** How far the car that is put in came since the last frame (m): what Ultra's motion vectors go by, as its slot changes hands */
+const _move = new THREE.Vector3();
+const CAR_FLOATS = 8;
+
 /** One instanced draw: the parked cars' part first, then what moves */
 class Instances {
   readonly mesh: THREE.InstancedMesh;
   private readonly at: Float32Array;
-  private readonly car: THREE.InstancedBufferAttribute | null;
+  /** r, g, b and the lamps' bits (`aCar`), then how far it came since the last frame (`aMove`) */
+  private readonly car: THREE.InstancedInterleavedBuffer | null;
   private readonly color: Float32Array | null;
   private readonly room: number;
   private fixed = 0;
@@ -101,8 +106,12 @@ class Instances {
   constructor(parent: THREE.Object3D, name: string, geometry: THREE.BufferGeometry, material: THREE.Material, room: number, kind: "car" | "plain" | "colored") {
     const mesh = new THREE.InstancedMesh(geometry, material, room);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.car = kind === "car" ? new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4).setUsage(THREE.DynamicDrawUsage) : null;
-    if (this.car) geometry.setAttribute("aCar", this.car);
+    this.car = kind === "car" ? new THREE.InstancedInterleavedBuffer(new Float32Array(room * CAR_FLOATS), CAR_FLOATS) : null;
+    if (this.car) {
+      this.car.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute("aCar", new THREE.InterleavedBufferAttribute(this.car, 4, 0));
+      geometry.setAttribute("aMove", new THREE.InterleavedBufferAttribute(this.car, 3, 4));
+    }
     if (kind === "colored") {
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3);
       mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -138,10 +147,14 @@ class Instances {
     this.at.set(m, i * 16);
     if (this.car) {
       const a = this.car.array;
-      a[i * 4] = r;
-      a[i * 4 + 1] = g;
-      a[i * 4 + 2] = b;
-      a[i * 4 + 3] = lamps;
+      const k = i * CAR_FLOATS;
+      a[k] = r;
+      a[k + 1] = g;
+      a[k + 2] = b;
+      a[k + 3] = lamps;
+      a[k + 4] = _move.x;
+      a[k + 5] = _move.y;
+      a[k + 6] = _move.z;
     } else if (this.color) {
       this.color[i * 3] = r;
       this.color[i * 3 + 1] = g;
@@ -157,7 +170,7 @@ class Instances {
     mesh.visible = count > 0;
     if (count <= from) return;
     upload(mesh.instanceMatrix, from, count, 16);
-    if (this.car) upload(this.car, from, count, 4);
+    if (this.car) upload(this.car, from, count, CAR_FLOATS);
     if (mesh.instanceColor) upload(mesh.instanceColor, from, count, 3);
   }
 
@@ -169,7 +182,7 @@ class Instances {
 }
 
 /** Sends the instances from..to on: together with what an earlier frame wrote and nobody has drawn yet */
-function upload(attribute: THREE.InstancedBufferAttribute, from: number, to: number, size: number): void {
+function upload(attribute: THREE.InstancedBufferAttribute | THREE.InstancedInterleavedBuffer, from: number, to: number, size: number): void {
   let [start, end] = [from * size, to * size];
   for (const r of attribute.updateRanges) {
     start = Math.min(start, r.start);
@@ -227,6 +240,8 @@ export class TrafficCars {
   /** The colour of the car in each place of the pool: for its id */
   private readonly paintId = new Int32Array(1024).fill(-1);
   private readonly paint = new Float32Array(1024 * 3);
+  /** Where it was drawn last */
+  private readonly shown = new Float32Array(1024 * 3);
   private readonly bays: number[] = [];
   private readonly parkedAt = new THREE.Vector3(Infinity, 0, 0);
   private parkedVersion = -1;
@@ -296,6 +311,7 @@ export class TrafficCars {
     if (again) {
       this.parkedVersion = parked.version;
       parkedAt.copy(eye);
+      _move.set(0, 0, 0);
       const n = parked.near(eye.x, eye.z, PARKED_M, this.bays);
       for (let k = 0; k < n; k++) {
         const bay = this.bays[k];
@@ -312,15 +328,22 @@ export class TrafficCars {
   /** One car of the traffic, between its last two steps */
   private drive(car: TrafficCar, alpha: number, nowS: number, dtS: number, light: TrafficLight): void {
     const { index } = car;
-    if (this.paintId[index] !== car.id) {
+    const p = index * 3;
+    const fresh = this.paintId[index] !== car.id;
+    if (fresh) {
       this.paintId[index] = car.id;
-      paintOf(car.kind, car.paint, _color).toArray(this.paint, index * 3);
+      paintOf(car.kind, car.paint, _color).toArray(this.paint, p);
       this.dive[index] = 0;
       this.level[index] = 255;
     }
     const x = car.lastX + (car.x - car.lastX) * alpha;
     const y = car.lastY + (car.y - car.lastY) * alpha;
     const z = car.lastZ + (car.z - car.lastZ) * alpha;
+    if (fresh) _move.set(0, 0, 0);
+    else _move.set(x - this.shown[p], y - this.shown[p + 1], z - this.shown[p + 2]);
+    this.shown[p] = x;
+    this.shown[p + 1] = y;
+    this.shown[p + 2] = z;
     let dirX = car.lastDirX + (car.dirX - car.lastDirX) * alpha;
     let dirZ = car.lastDirZ + (car.dirZ - car.lastDirZ) * alpha;
     const long = Math.hypot(dirX, dirZ);
@@ -337,7 +360,6 @@ export class TrafficCars {
       (blinks && (car.blink === BLINK_RIGHT || car.blink === BLINK_HAZARD) ? LAMP_RIGHT : 0) +
       (lights ? LAMP_LIGHTS : 0);
     const rolled = car.lastRolled + (car.rolled - car.lastRolled) * alpha;
-    const p = index * 3;
     const far = this.place(car.model, x, y, z, dirX, dirZ, car.climb, this.dive[index], car.steer, rolled, this.paint[p], this.paint[p + 1], this.paint[p + 2], lamps, index);
     if (this.glow && far < GLOW_M && (lights || (light.night > 0.3 && lamps > 0))) this.shine(car.model, x, y, z, dirX, dirZ, car.climb, far, lamps);
     if (lights && far < BEAM_M) this.noteBeam(car.model, x, y, z, dirX, dirZ, car.climb, far);

@@ -14,7 +14,7 @@ import { hookStep } from "./material-hooks";
 // TSL's typings cannot follow the type promotions of shader maths written this freely; three checks the graphs
 type N = any;
 
-const { abs, attribute, diffuseColor, float, materialEmissive, mix, mod, reference, select, step, texture, varying, vec3, vec4 } = TSL as N;
+const { abs, attribute, diffuseColor, float, materialEmissive, mix, mod, positionLocal, positionPrevious, reference, select, step, texture, varying, vec3, vec4 } = TSL as N;
 
 const colour = (c: readonly number[]): N => vec3(c[0], c[1], c[2]);
 
@@ -48,6 +48,12 @@ registerNodePatch("traffic-cars", (material, ...args) => {
     ),
     "vLcTrafficGlow",
   );
+  // The motion vectors: three takes last frame's place from the same slot, which may have been another car's
+  hookStep(material as unknown as THREE.Material, "setupPosition", {
+    after: (_self, _result, builder) => {
+      if ((builder as unknown as { needsPreviousData(): boolean }).needsPreviousData()) positionPrevious.assign(positionLocal.sub(attribute("aMove", "vec3")));
+    },
+  });
   const map = u.uLcTrafficMap.value;
   hookStep(material as unknown as THREE.Material, "setupDiffuseColor", {
     after: () => {
