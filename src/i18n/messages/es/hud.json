@@ -971,6 +971,7 @@
       "buttonTitle": "Guardar la repetición hasta aquí como video",
       "title": "Exportar clip",
       "intro": "Un vídeo de la repetición hasta donde está en pausa, desde la cámara que estás viendo.",
+      "introCuts": "Un vídeo de la repetición hasta donde está en pausa, con los cambios de cámara de la Repetición musical.",
       "length": "Duración del clip",
       "sound": "Sonido",
       "soundNote": "Los coches tal como los oyes en la repetición.",

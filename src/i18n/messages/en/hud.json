@@ -971,6 +971,7 @@
       "buttonTitle": "Save replay up to this point as a video",
       "title": "Export clip",
       "intro": "Exports video from the current camera angle up to the paused point.",
+      "introCuts": "Exports video up to the paused point, with Music replay cutting between cameras.",
       "length": "Clip length",
       "sound": "Sound",
       "soundNote": "Includes replay car audio.",

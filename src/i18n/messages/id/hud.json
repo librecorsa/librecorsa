@@ -971,6 +971,7 @@
       "buttonTitle": "Simpan tayangan ulang sampai sini sebagai video",
       "title": "Ekspor klip",
       "intro": "Video tayangan ulang sampai titik jeda, dari kamera yang sedang kamu tonton.",
+      "introCuts": "Video tayangan ulang sampai titik jeda, dengan pergantian kamera dari Tayangan ulang musik.",
       "length": "Durasi klip",
       "sound": "Suara",
       "soundNote": "Suara mobil seperti yang kamu dengar di tayangan ulang.",

@@ -971,6 +971,7 @@
       "buttonTitle": "Tekrarı buraya kadar video olarak kaydet",
       "title": "Klip dışa aktar",
       "intro": "İzlediğin kameradan, tekrarın durdurduğun yere kadarki kısmının videosu.",
+      "introCuts": "Tekrarın durdurduğun yere kadarki kısmının videosu, Müzikli tekrarın kamera geçişleriyle.",
       "length": "Klip uzunluğu",
       "sound": "Ses",
       "soundNote": "Arabalar tekrarda duyduğun gibi.",

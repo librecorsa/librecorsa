@@ -46,6 +46,8 @@ export interface ClipExportProps {
   /** The rate the drive's sound would be recorded at, or null when it can't be */
   soundRate: () => number | null;
   trackId: string;
+  /** Music replay is on: a clip with the music gets its camera cuts */
+  cuts?: boolean;
   /** Compact sizing for dense mobile replay toolbars */
   compact?: boolean;
   /** The dialog is open: the replay bar's keys stand aside */
@@ -131,6 +133,7 @@ function ClipExportDialog({
   timeS,
   record,
   trackId,
+  cuts,
   withSound,
   silent,
   onClose,
@@ -391,7 +394,7 @@ function ClipExportDialog({
     <Modal open onClose={cancel} title={tx("title")} size="md">
       {stage.kind === "setup" ? (
         <>
-          <p className="m-0 text-[14px] text-lc-fog">{tx("intro")}</p>
+          <p className="m-0 text-[14px] text-lc-fog">{tx(cuts && musicOn && soundOn && withSound ? "introCuts" : "intro")}</p>
           <SettingRow label={tx("length")}>
             <Select
               options={lengths.map((l) => ({ id: String(l.s), label: lengthLabel(l) }))}

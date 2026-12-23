@@ -588,7 +588,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
               </Button>
             ) : null}
 
-            {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} compact={phone} onOpenChange={setClipOpen} /> : null}
+            {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} cuts={musicReplay && !musicSilent && !inFreeCam} compact={phone} onOpenChange={setClipOpen} /> : null}
 
             <Button variant="secondary" size={btnSize} prompt={<KeyCap>{exitKeyLabel}</KeyCap>} onClick={onExit} className="shrink-0">
               {L.exit}

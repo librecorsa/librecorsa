@@ -971,6 +971,7 @@
       "buttonTitle": "Lưu phát lại đến đây thành video",
       "title": "Xuất clip",
       "intro": "Video phát lại đến chỗ đang tạm dừng, từ camera bạn đang xem.",
+      "introCuts": "Video phát lại đến chỗ đang tạm dừng, camera chuyển theo nhịp nhạc.",
       "length": "Độ dài clip",
       "sound": "Âm thanh",
       "soundNote": "Tiếng xe như bạn nghe trong bản phát lại.",

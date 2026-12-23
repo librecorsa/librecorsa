@@ -971,6 +971,7 @@
       "buttonTitle": "Enregistrer le replay jusqu’ici en vidéo",
       "title": "Exporter un clip",
       "intro": "Une vidéo du replay jusqu’à l’endroit où il est en pause, depuis la caméra affichée.",
+      "introCuts": "Une vidéo du replay jusqu’à l’endroit où il est en pause, avec les changements de caméra du Replay musical.",
       "length": "Durée du clip",
       "sound": "Son",
       "soundNote": "Les voitures telles que vous les entendez dans le replay.",

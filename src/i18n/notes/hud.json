@@ -983,6 +983,7 @@
   "replayBar.clip.buttonTitle": "Tooltip of the Export clip button. 'Up to here' means up to the replay's current position.",
   "replayBar.clip.title": "Title of the clip export dialog (no label line above it).",
   "replayBar.clip.intro": "First line of the clip dialog: the video ends at the replay's current position and uses the replay camera being watched.",
+  "replayBar.clip.introCuts": "First line of the clip dialog while Music replay is on and the music goes in the clip: the video ends at the replay's current position and has Music replay's camera cuts. Use the same name for Music replay as replayBar.musicReplay.",
   "replayBar.clip.length": "Label of the choice of clip length (15 s up to 10 min, or the whole replay).",
   "replayBar.clip.sound": "Label of the switch that puts the cars' sound in the clip.",
   "replayBar.clip.soundNote": "Hint under the Sound switch: the clip has the cars' sound as heard in the replay, but not the game's music.",

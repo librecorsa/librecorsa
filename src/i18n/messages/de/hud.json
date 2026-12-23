@@ -971,6 +971,7 @@
       "buttonTitle": "Das Replay bis hierher als Video speichern",
       "title": "Clip exportieren",
       "intro": "Ein Video des Replays bis zur angehaltenen Stelle, aus der Kamera, die du gerade siehst.",
+      "introCuts": "Ein Video des Replays bis zur angehaltenen Stelle, mit den Kamerawechseln des Musik-Replays.",
       "length": "Clip-Länge",
       "sound": "Ton",
       "soundNote": "Die Autos so, wie du sie im Replay hörst.",
