@@ -527,16 +527,18 @@
         "low": "Thấp",
         "medium": "Trung bình",
         "high": "Cao",
-        "ultra": "Siêu cao (beta)"
+        "ultra": "Siêu cao (beta)",
+        "custom": "Tùy chỉnh"
       },
       "details": {
-        "verylow": "Mức Thấp bỏ hiệu ứng màn hình",
+        "verylow": "Ít chi tiết trên màn hình hơn, không hiệu ứng màn hình",
         "low": "Không đổ bóng hoặc tỏa sáng, độ phân giải thấp hơn",
         "medium": "Có đổ bóng, không hiệu ứng tỏa sáng",
         "mediumTouch": "Có đổ bóng, không tỏa sáng hay MSAA",
         "high": "Đầy đủ hiệu ứng",
         "highTouch": "Đầy đủ hiệu ứng trừ MSAA",
-        "ultra": "Hiệu ứng của mức Cao trên WebGPU"
+        "ultra": "Hiệu ứng của mức Cao trên WebGPU",
+        "custom": "Tự chỉnh từng tính năng"
       },
       "weakHigh": "Chip đồ họa này chạy mức Cao chậm: mức Thấp hợp hơn.",
       "weakUltra": "Chip đồ họa này chạy mức Siêu cao chậm: mức Thấp hợp hơn.",
@@ -1214,6 +1216,69 @@
         "label": "Chỉ dẫn cua",
         "hint": "Sector hiện tại, số và tên góc cua, cùng độ dốc mặt đường."
       }
+    },
+    "screenEffects": {
+      "label": "Hiệu ứng màn hình",
+      "hint": "Tắt thì vẽ thẳng lên màn hình: không khử răng cưa, bầu trời chi tiết hay quầng sáng",
+      "ultra": "Luôn bật ở Ultra",
+      "views": "Luôn bật với ba màn hình và VR",
+      "needed": "Cần hiệu ứng màn hình"
+    },
+    "smoothing": {
+      "label": "Làm mịn cạnh",
+      "options": {
+        "basic": "Cơ bản",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Bóng đổ",
+      "hint": "Hình bóng của xe đổi từ đường đua tiếp theo",
+      "options": {
+        "off": "Tắt",
+        "hard": "Sắc nét",
+        "soft": "Mềm"
+      }
+    },
+    "sky": {
+      "label": "Trời và mây",
+      "options": {
+        "simple": "Đơn giản",
+        "real": "Bầu trời thật",
+        "clouds": "Mây chi tiết"
+      }
+    },
+    "reflections": {
+      "label": "Phản chiếu trên xe",
+      "options": {
+        "off": "Tắt",
+        "medium": "Vừa",
+        "high": "Cao"
+      }
+    },
+    "glow": {
+      "label": "Quầng sáng và đổ bóng góc",
+      "hint": "Đổ bóng góc làm tối các góc, quầng sáng làm vật sáng tỏa sáng",
+      "options": {
+        "off": "Tắt",
+        "shading": "Bóng góc",
+        "on": "Cả hai"
+      }
+    },
+    "crowds": {
+      "label": "Khán giả và trọng tài đường",
+      "hint": "Người trên khán đài và tại các trạm trọng tài"
+    },
+    "trackside": {
+      "label": "Chi tiết ven đường",
+      "hint": "Tối thiểu còn làm thưa cây và, từ đường đua tiếp theo, bớt đồ vật xung quanh",
+      "options": {
+        "minimum": "Tối thiểu",
+        "low": "Thấp",
+        "medium": "Vừa",
+        "high": "Cao"
+      }
     }
   },
   "driving": {
@@ -1290,7 +1355,9 @@
       "switchNow": "Chuyển ngay",
       "ultraOnWebGL": "Siêu cao đang chạy như mức Cao",
       "ultraOnWebGLHint": "WebGPU vừa gặp lỗi trên trình duyệt này, nên trò chơi vẽ bằng WebGL.",
-      "tryAgain": "Thử lại"
+      "tryAgain": "Thử lại",
+      "customTitle": "Đồ họa tùy chỉnh",
+      "customHint": "Bắt đầu từ {preset}. Chất lượng tự động vẫn có thể hạ xuống."
     },
     "hud": {
       "title": "Nội dung hiển thị trên HUD",

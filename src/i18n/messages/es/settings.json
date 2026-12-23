@@ -527,16 +527,18 @@
         "low": "Baja",
         "medium": "Media",
         "high": "Alta",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Personalizado"
       },
       "details": {
-        "verylow": "Baja sin los efectos de pantalla",
+        "verylow": "Menos en pantalla, sin efectos de pantalla",
         "low": "Sin sombras ni bloom, menor resolución",
         "medium": "Sombras, sin bloom",
         "mediumTouch": "Sombras, sin bloom ni MSAA",
         "high": "Efectos completos",
         "highTouch": "Efectos completos salvo MSAA",
-        "ultra": "Los efectos de Alta con WebGPU"
+        "ultra": "Los efectos de Alta con WebGPU",
+        "custom": "Ajusta cada función tú mismo"
       },
       "weakHigh": "Este chip gráfico mueve Alta con lentitud: le va mejor Baja.",
       "weakUltra": "Este chip gráfico mueve Ultra con lentitud: le va mejor Baja.",
@@ -1214,6 +1216,69 @@
         "label": "Navegación de curvas",
         "hint": "Sector actual, número y nombre de la curva, y pendiente de la pista."
       }
+    },
+    "screenEffects": {
+      "label": "Efectos de pantalla",
+      "hint": "Desactivados dibuja directo a la pantalla: sin suavizado, cielo detallado ni resplandor",
+      "ultra": "Siempre activos en Ultra",
+      "views": "Siempre activos con tres pantallas y VR",
+      "needed": "Requiere efectos de pantalla"
+    },
+    "smoothing": {
+      "label": "Suavizado de bordes",
+      "options": {
+        "basic": "Básico",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Sombras",
+      "hint": "Las formas de sombra de los coches cambian con el próximo circuito",
+      "options": {
+        "off": "No",
+        "hard": "Duras",
+        "soft": "Suaves"
+      }
+    },
+    "sky": {
+      "label": "Cielo y nubes",
+      "options": {
+        "simple": "Simple",
+        "real": "Cielo real",
+        "clouds": "Nubes detalladas"
+      }
+    },
+    "reflections": {
+      "label": "Reflejos de los coches",
+      "options": {
+        "off": "No",
+        "medium": "Medios",
+        "high": "Altos"
+      }
+    },
+    "glow": {
+      "label": "Resplandor y sombreado",
+      "hint": "El sombreado oscurece los rincones; el resplandor ilumina lo brillante",
+      "options": {
+        "off": "No",
+        "shading": "Sombreado",
+        "on": "Ambos"
+      }
+    },
+    "crowds": {
+      "label": "Público y comisarios",
+      "hint": "Gente en las gradas y en los puestos de comisarios"
+    },
+    "trackside": {
+      "label": "Detalle junto a la pista",
+      "hint": "Mínimo también reduce los árboles y, desde el próximo circuito, lo que lo rodea",
+      "options": {
+        "minimum": "Mínimo",
+        "low": "Bajo",
+        "medium": "Medio",
+        "high": "Alto"
+      }
     }
   },
   "driving": {
@@ -1290,7 +1355,9 @@
       "switchNow": "Cambiar ahora",
       "ultraOnWebGL": "Ultra funciona como Alta",
       "ultraOnWebGLHint": "WebGPU falló hace poco en este navegador, así que el juego dibuja con WebGL.",
-      "tryAgain": "Reintentar"
+      "tryAgain": "Reintentar",
+      "customTitle": "Gráficos personalizados",
+      "customHint": "Parte de {preset}. La calidad automática aún puede bajarlos."
     },
     "hud": {
       "title": "Qué muestra el HUD",

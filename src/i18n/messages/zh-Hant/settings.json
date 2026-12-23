@@ -527,16 +527,18 @@
         "low": "低",
         "medium": "中",
         "high": "高",
-        "ultra": "極致（測試版）"
+        "ultra": "極致（測試版）",
+        "custom": "自訂"
       },
       "details": {
-        "verylow": "拿掉螢幕特效的「低」",
+        "verylow": "畫面內容更少，無螢幕特效",
         "low": "無陰影與泛光，較低解析度",
         "medium": "有陰影，無泛光",
         "mediumTouch": "有陰影，無泛光與 MSAA",
         "high": "完整特效",
         "highTouch": "完整特效（不含 MSAA）",
-        "ultra": "以 WebGPU 呈現高畫質的特效"
+        "ultra": "以 WebGPU 呈現高畫質的特效",
+        "custom": "自行設定各項功能"
       },
       "weakHigh": "這顆顯示晶片跑「高」會很慢：「低」比較適合。",
       "weakUltra": "這顆顯示晶片跑「極致」會很慢：「低」比較適合。",
@@ -1214,6 +1216,69 @@
         "label": "彎道資訊",
         "hint": "目前賽段、彎道編號與名稱，以及路面坡度。"
       }
+    },
+    "screenEffects": {
+      "label": "螢幕特效",
+      "hint": "關閉後直接繪製到螢幕：沒有反鋸齒、精細天空和光暈",
+      "ultra": "Ultra 下一律開啟",
+      "views": "三螢幕和 VR 下一律開啟",
+      "needed": "需要螢幕特效"
+    },
+    "smoothing": {
+      "label": "反鋸齒",
+      "options": {
+        "basic": "基本",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "陰影",
+      "hint": "賽車本身的陰影形狀從下一條賽道起改變",
+      "options": {
+        "off": "關閉",
+        "hard": "硬陰影",
+        "soft": "柔和陰影"
+      }
+    },
+    "sky": {
+      "label": "天空和雲",
+      "options": {
+        "simple": "簡單",
+        "real": "真實天空",
+        "clouds": "精細雲層"
+      }
+    },
+    "reflections": {
+      "label": "車身反射",
+      "options": {
+        "off": "關閉",
+        "medium": "中",
+        "high": "高"
+      }
+    },
+    "glow": {
+      "label": "光暈和明暗",
+      "hint": "明暗讓角落變暗，光暈讓亮處發光",
+      "options": {
+        "off": "關閉",
+        "shading": "僅明暗",
+        "on": "兩者"
+      }
+    },
+    "crowds": {
+      "label": "觀眾和賽道裁判",
+      "hint": "看台和裁判站上的人"
+    },
+    "trackside": {
+      "label": "賽道旁細節",
+      "hint": "最低還會減少樹木，並從下一條賽道起減少周圍物件",
+      "options": {
+        "minimum": "最低",
+        "low": "低",
+        "medium": "中",
+        "high": "高"
+      }
     }
   },
   "driving": {
@@ -1290,7 +1355,9 @@
       "switchNow": "立即切換",
       "ultraOnWebGL": "極致正以高畫質執行",
       "ultraOnWebGLHint": "WebGPU 最近在此瀏覽器失敗，所以遊戲改以 WebGL 繪製。",
-      "tryAgain": "再試一次"
+      "tryAgain": "再試一次",
+      "customTitle": "自訂畫質",
+      "customHint": "以{preset}為起點。自動畫質仍可能降低它。"
     },
     "hud": {
       "title": "HUD 顯示項目",

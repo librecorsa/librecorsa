@@ -53,6 +53,7 @@ import {
   gtLikeRows,
   pressureUnit,
   quality,
+  customRows,
   radar,
   renderScale,
   sharpLow,
@@ -82,6 +83,8 @@ import {
 } from "@/lib/display/screen-layout";
 import { clampFov } from "@/lib/settings/player-settings";
 import { PHONE_HUD_PARTS, layoutMoved, withLayoutParts } from "@/lib/settings/hud-parts";
+import { customInUse } from "@/lib/render/custom-graphics";
+import type { GraphicsQuality } from "@/lib/render/graphics-preset";
 import { useSettingsEnv, type SettingsEnv } from "../env";
 import { SettingsCard } from "../fields";
 import { HUD_TOUCH_NOTE, HudLayoutPicker } from "../HudLayoutPicker";
@@ -121,6 +124,8 @@ export function GraphicsTab() {
   const env = useSettingsEnv();
   const tx = useTranslations("settings.display.graphics");
   const screen = useTranslations("settings.screen");
+  const presets = useTranslations("settings.rows.quality.options");
+  const preset = (q: GraphicsQuality) => presets(q);
   // VR runs on WebGL only: on Ultra (the WebGPU renderer) it is not offered, rather than rebuilding the session on
   // WebGL first (the headset's request needs the click itself, which a rebuild of a few seconds would outlast)
   const vrOff = !env.vrSupported ? tx("vrOff") : env.vrNeedsWebGL ? tx("vrUltra") : null;
@@ -128,6 +133,9 @@ export function GraphicsTab() {
     <>
       <SoftwareRenderNotice spot="settings" />
       <SettingsCard title={tx("title")} before={<RendererStatusRow />} rows={GRAPHICS_ROWS} first />
+      {customInUse(env.settings.graphics) && (
+        <SettingsCard title={tx("customTitle")} description={tx("customHint", { preset: preset(env.settings.graphics.quality) })} rows={customRows} />
+      )}
       <SettingsCard title={screen("imageQuality")} rows={imageRows(env)} />
       <SettingsCard title={screen("performance")} rows={PERFORMANCE_ROWS}>
         <SettingRow

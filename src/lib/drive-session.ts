@@ -244,6 +244,7 @@ import { applyRetroreflection, retroUniforms, updateRetroBeams } from "@/lib/ren
 import { LEAN_SCENERY_DENSITY, LEAN_SCENERY_REACH, setSceneryDensityScale, setSceneryReach, SHORT_SCENERY_DENSITY, SHORT_SCENERY_REACH, ULTRA_REACH } from "@/lib/render/scenery-instances";
 import { setLeanCars, thinWithin } from "@/lib/render/car-lod";
 import { leanCircuit } from "@/lib/render/lean-circuit";
+import { customInUse } from "@/lib/render/custom-graphics";
 import { setSurfaceDetailQuality, surfaceMotion, surfaceQuality } from "@/lib/render/surface-detail";
 import { setAnisotropyQuality } from "@/lib/render/texture-anisotropy";
 import { setTracksideWetness } from "@/lib/render/trackside-wet";
@@ -1792,6 +1793,8 @@ export class DriveSession {
     let settings: PlayerSettings = forSession(initialSettings);
     /** The preset the player picked, as this session holds it (the copy above may say another: Very Low, Ultra on WebGL) */
     let presetChoice: GraphicsQuality = initialSettings.graphics.quality;
+    /** Custom graphics' rows in force, by the player's own preset rather than the session's copy of it */
+    const customRows = () => customInUse({ quality: presetChoice, custom: settings.graphics.custom });
     /** That preset by name in reports and counts: Very Low as itself, else what is drawn */
     const presetShown = (): GraphicsQuality => (presetChoice === "verylow" ? presetChoice : settings.graphics.quality);
     /** Straight to the screen, no post chain (the host built this session for it: graphics-preset.ts straightToScreen) */
@@ -3246,7 +3249,7 @@ export class DriveSession {
      */
     const drawnNow = (): DrawnGraphics =>
       planNow ??
-      drawnGraphics(settings.graphics.quality, presetPlan(settings.graphics.quality, 1, { touch: touchGraphics }), { touch: touchGraphics, straight: direct });
+      drawnGraphics(settings.graphics.quality, presetPlan(settings.graphics.quality, 1, { touch: touchGraphics, lowest: presetChoice === "verylow", custom: customRows() }), { touch: touchGraphics, straight: direct, custom: customRows() });
     const tightMemory = touchGraphics || xboxBrowser || gpuClass === "software";
     markLoad("session: post chain", programCount());
     // The circuit and the player's car drawn depth-only first into High's multisampled scene buffer on an Apple GPU,
@@ -4494,6 +4497,7 @@ export class DriveSession {
         sharpen: g.sharpen,
         // Very Low, which this session's copy of the settings calls Low: less on screen
         lowest: presetChoice === "verylow",
+        custom: customRows(),
         // The player's Lowest resolution: the resolution rungs stop there (the effects rungs still run)
         minScale: g.autoQualityMinScale,
         order: rungOrder,
@@ -4629,7 +4633,7 @@ export class DriveSession {
       const opts = planOpts(g);
       const level = forcedQualityLevel ?? (g.autoQuality ? governor.level : 0);
       const lowest = { ...(level > 0 ? planAt(g.quality, g.renderScale, level, opts) : presetPlan(g.quality, g.renderScale, opts)), ...planPatch };
-      const plan = drawnGraphics(g.quality, lowest, { touch: touchGraphics, straight: direct });
+      const plan = drawnGraphics(g.quality, lowest, { touch: touchGraphics, straight: direct, custom: customRows() });
       applyGraphicsQuality(renderer, postFx, env, plan);
       planNow = plan;
       // Ultra's shaped headlight: decided by the session's first plan

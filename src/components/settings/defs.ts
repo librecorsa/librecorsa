@@ -11,7 +11,8 @@ import { MOUSE_PEDAL_DEADZONE_MAX, MOUSE_PEDAL_TRAVEL_MAX, MOUSE_PEDAL_TRAVEL_MI
 import { MOUSE_STEER_TRAVEL_MAX, MOUSE_STEER_TRAVEL_MIN } from "@/lib/input/mouse-steer";
 import { TILT_DEAD_ZONE_MAX_DEG, TILT_LINEARITY_MAX, TILT_LINEARITY_MIN, isTouchDevice, requestTiltPermission } from "@/lib/input/touch-input";
 import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
-import { renderQuality, straightToScreen } from "@/lib/render/graphics-preset";
+import { renderQuality, straightToScreen, type GraphicsQuality } from "@/lib/render/graphics-preset";
+import { NEEDS_SCREEN_EFFECTS, customInUse, presetRows, rowChoices, withRow, type CustomRow, type CustomValues } from "@/lib/render/custom-graphics";
 import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES } from "@/lib/render/camera-modes";
 import { RENDER_SCALE_FLOOR, UPSCALE_MODES, sharpLowStepAllowed } from "@/lib/render/adaptive-quality";
 import { MAX_VISIBLE_CARS_CHOICES, autoMaxVisibleCars, parseMaxVisibleCars } from "@/lib/render/visible-cars";
@@ -1161,7 +1162,7 @@ export const revLights = toggle({
 
 /** Very Low with one view: no post chain, so the rows that live in it say so (graphics-preset.ts straightToScreen) */
 const drawsStraight = (env: SettingsEnv): boolean =>
-  straightToScreen(env.settings.graphics.quality, { triple: env.settings.screens.mode === "triple", headset: isStandaloneHeadset() });
+  straightToScreen(env.settings.graphics.quality, { triple: env.settings.screens.mode === "triple", headset: isStandaloneHeadset() }, customInUse(env.settings.graphics)?.screenEffects);
 
 export const quality = choice("tiles", {
   id: "quality",
@@ -1176,9 +1177,10 @@ export const quality = choice("tiles", {
       { id: "medium", label: rt("quality.options.medium"), detail: rt(touch ? "quality.details.mediumTouch" : "quality.details.medium") },
       { id: "high", label: rt("quality.options.high"), detail: rt(touch ? "quality.details.highTouch" : "quality.details.high") },
       ...(env.ultraAvailable ? [{ id: "ultra", label: rt("quality.options.ultra"), detail: rt("quality.details.ultra") }] : []),
+      { id: "custom", label: rt("quality.options.custom"), detail: rt("quality.details.custom") },
     ];
   },
-  columns: (env) => (env.ultraAvailable ? 5 : 4),
+  columns: (env) => (env.ultraAvailable ? 3 : 5),
   // A desktop whose GPU can't carry the preset chosen (gpu-health.ts: an older Intel chip on High or Ultra, a CPU
   // rasteriser above Low) is told so, with the preset that suits it. Phones have their own defaults
   hint: (env) => {
@@ -1190,10 +1192,75 @@ export const quality = choice("tiles", {
     return undefined;
   },
   // (the renderer a switch to or from Ultra waits on, and Ultra drawn on WebGL, have a row of their own: GraphicsTab)
-  ...graphics("quality"),
+  // Custom keeps the preset it was made from saved beside its rows; picking a preset leaves them behind
+  write: (env, id) =>
+    env.update((s) => ({
+      ...s,
+      graphics: id === "custom" ? { ...s.graphics, custom: customInUse(s.graphics) ?? { base: s.graphics.quality } } : { ...s.graphics, quality: id as GraphicsQuality, custom: null },
+    })),
+  initial: () => defaultPlayerSettings().graphics.quality,
   // A saved Ultra where it isn't offered (WebGPU gone, or failed lately) draws High: the row says so
-  read: (env) => (env.settings.graphics.quality === "ultra" && !env.ultraAvailable ? "high" : env.settings.graphics.quality),
+  read: (env) => (customInUse(env.settings.graphics) ? "custom" : env.settings.graphics.quality === "ultra" && !env.ultraAvailable ? "high" : env.settings.graphics.quality),
 });
+
+/** What a custom graphics row stands at: the player's own, else the preset's */
+const rowValue = <K extends CustomRow>(env: SettingsEnv, row: K): CustomValues[K] => {
+  const g = env.settings.graphics;
+  if (NEEDS_SCREEN_EFFECTS.includes(row) && drawsStraight(env)) return rowChoices(row, mobileClassGpu())[0];
+  return (customInUse(g)?.[row] ?? presetRows(g.quality, mobileClassGpu())[row]) as CustomValues[K];
+};
+const setRow = <K extends CustomRow>(env: SettingsEnv, row: K, value: CustomValues[K]) =>
+  env.update((s) => ({
+    ...s,
+    graphics: { ...s.graphics, custom: withRow(customInUse(s.graphics) ?? { base: s.graphics.quality }, row, value, mobileClassGpu()) },
+  }));
+/** What the custom rows share: there only while Custom is chosen, and why one that needs the effects pass can't be used */
+const customCommon = (row: CustomRow) => ({
+  advanced: true,
+  hidden: (env: SettingsEnv) => !customInUse(env.settings.graphics) || rowChoices(row, mobileClassGpu()).length < 2,
+  off: (env: SettingsEnv) => (NEEDS_SCREEN_EFFECTS.includes(row) && drawsStraight(env) ? rt("screenEffects.needed") : null),
+});
+const customChoice = <K extends Exclude<CustomRow, "screenEffects" | "crowds">>(row: K, label: () => string, option: (id: CustomValues[K]) => string, hint?: () => string) =>
+  choice("segmented", {
+    id: `custom-${row}`,
+    get label() { return label(); },
+    hint,
+    ...customCommon(row),
+    options: () => rowChoices(row, mobileClassGpu()).map((id) => ({ id, label: option(id) })),
+    read: (env) => rowValue(env, row),
+    write: (env, id) => setRow(env, row, id as CustomValues[K]),
+    initial: (env) => presetRows(env.settings.graphics.quality, mobileClassGpu())[row],
+  });
+const customSwitch = <K extends "screenEffects" | "crowds">(row: K, label: () => string, hint: () => string, off?: (env: SettingsEnv) => string | null) =>
+  toggle({
+    id: `custom-${row}`,
+    get label() { return label(); },
+    hint,
+    ...customCommon(row),
+    ...(off ? { off } : {}),
+    read: (env) => rowValue(env, row),
+    write: (env, on) => setRow(env, row, on as CustomValues[K]),
+    initial: (env) => presetRows(env.settings.graphics.quality, mobileClassGpu())[row],
+  });
+
+/** Custom graphics (render/custom-graphics.ts), in the order the pane shows them */
+export const customRows = [
+  customSwitch(
+    "screenEffects",
+    () => rt("screenEffects.label"),
+    () => rt("screenEffects.hint"),
+    // These always draw through the effects pass
+    (env) =>
+      env.settings.graphics.quality === "ultra" ? rt("screenEffects.ultra") : env.settings.screens.mode === "triple" || isStandaloneHeadset() ? rt("screenEffects.views") : null,
+  ),
+  customChoice("smoothing", () => rt("smoothing.label"), (id) => rt(`smoothing.options.${id}`)),
+  customChoice("shadows", () => rt("shadows.label"), (id) => rt(`shadows.options.${id}`), () => rt("shadows.hint")),
+  customChoice("sky", () => rt("sky.label"), (id) => rt(`sky.options.${id}`)),
+  customChoice("reflections", () => rt("reflections.label"), (id) => rt(`reflections.options.${id}`)),
+  customChoice("glow", () => rt("glow.label"), (id) => rt(`glow.options.${id}`), () => rt("glow.hint")),
+  customSwitch("crowds", () => rt("crowds.label"), () => rt("crowds.hint")),
+  customChoice("trackside", () => rt("trackside.label"), (id) => rt(`trackside.options.${id}`), () => rt("trackside.hint")),
+];
 
 export const sharpLow = toggle({
   id: "sharpLow",

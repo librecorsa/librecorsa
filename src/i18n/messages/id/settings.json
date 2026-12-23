@@ -527,16 +527,18 @@
         "low": "Rendah",
         "medium": "Sedang",
         "high": "Tinggi",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Kustom"
       },
       "details": {
-        "verylow": "Rendah tanpa efek layar",
+        "verylow": "Lebih sedikit di layar, tanpa efek layar",
         "low": "Tanpa bayangan atau bloom, resolusi lebih rendah",
         "medium": "Bayangan, tanpa bloom",
         "mediumTouch": "Bayangan, tanpa bloom atau MSAA",
         "high": "Efek penuh",
         "highTouch": "Efek penuh kecuali MSAA",
-        "ultra": "Efek Tinggi dengan WebGPU"
+        "ultra": "Efek Tinggi dengan WebGPU",
+        "custom": "Atur tiap fitur sendiri"
       },
       "weakHigh": "Chip grafis ini menjalankan Tinggi dengan lambat: Rendah lebih cocok.",
       "weakUltra": "Chip grafis ini menjalankan Ultra dengan lambat: Rendah lebih cocok.",
@@ -1214,6 +1216,69 @@
         "label": "Navigasi tikungan",
         "hint": "Sektor saat ini, nomor dan nama tikungan, serta kemiringan jalan."
       }
+    },
+    "screenEffects": {
+      "label": "Efek layar",
+      "hint": "Mati berarti digambar langsung ke layar: tanpa penghalusan, langit detail, atau pendar",
+      "ultra": "Selalu aktif di Ultra",
+      "views": "Selalu aktif dengan tiga layar dan VR",
+      "needed": "Perlu efek layar"
+    },
+    "smoothing": {
+      "label": "Penghalusan tepi",
+      "options": {
+        "basic": "Dasar",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Bayangan",
+      "hint": "Bentuk bayangan mobil berubah mulai sirkuit berikutnya",
+      "options": {
+        "off": "Mati",
+        "hard": "Tegas",
+        "soft": "Lembut"
+      }
+    },
+    "sky": {
+      "label": "Langit dan awan",
+      "options": {
+        "simple": "Sederhana",
+        "real": "Langit nyata",
+        "clouds": "Awan detail"
+      }
+    },
+    "reflections": {
+      "label": "Pantulan mobil",
+      "options": {
+        "off": "Mati",
+        "medium": "Sedang",
+        "high": "Tinggi"
+      }
+    },
+    "glow": {
+      "label": "Pendar dan bayang sudut",
+      "hint": "Bayang sudut menggelapkan sudut, pendar membuat benda terang bersinar",
+      "options": {
+        "off": "Mati",
+        "shading": "Bayang sudut",
+        "on": "Keduanya"
+      }
+    },
+    "crowds": {
+      "label": "Penonton dan marshal",
+      "hint": "Orang di tribun dan di pos marshal"
+    },
+    "trackside": {
+      "label": "Detail pinggir trek",
+      "hint": "Minimum juga menjarangkan pohon dan, mulai sirkuit berikutnya, benda di sekitarnya",
+      "options": {
+        "minimum": "Minimum",
+        "low": "Rendah",
+        "medium": "Sedang",
+        "high": "Tinggi"
+      }
     }
   },
   "driving": {
@@ -1290,7 +1355,9 @@
       "switchNow": "Ganti sekarang",
       "ultraOnWebGL": "Ultra berjalan sebagai Tinggi",
       "ultraOnWebGLHint": "WebGPU baru saja gagal di browser ini, jadi game digambar dengan WebGL.",
-      "tryAgain": "Coba lagi"
+      "tryAgain": "Coba lagi",
+      "customTitle": "Grafis kustom",
+      "customHint": "Berawal dari {preset}. Kualitas otomatis masih bisa menurunkannya."
     },
     "hud": {
       "title": "Yang ditampilkan HUD",

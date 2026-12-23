@@ -527,16 +527,18 @@
         "low": "低",
         "medium": "中",
         "high": "高",
-        "ultra": "ウルトラ（ベータ）"
+        "ultra": "ウルトラ（ベータ）",
+        "custom": "カスタム"
       },
       "details": {
-        "verylow": "画面効果なしの「低」",
+        "verylow": "表示を減らし、画面効果なし",
         "low": "影・ブルームなし、低解像度",
         "medium": "影あり、ブルームなし",
         "mediumTouch": "影あり、ブルーム・MSAAなし",
         "high": "全エフェクト",
         "highTouch": "MSAAを除く全エフェクト",
-        "ultra": "WebGPUによる全エフェクト"
+        "ultra": "WebGPUによる全エフェクト",
+        "custom": "各項目を自分で設定"
       },
       "weakHigh": "このGPUでは「高」が重くなる可能性があります。「低」を推奨します。",
       "weakUltra": "このGPUでは「ウルトラ」が重くなる可能性があります。「低」を推奨します。",
@@ -1214,6 +1216,69 @@
         "label": "コーナーナビゲーション",
         "hint": "現在のセクター、コーナー番号と名称、路面勾配。"
       }
+    },
+    "screenEffects": {
+      "label": "画面効果",
+      "hint": "オフにすると画面へ直接描画し、アンチエイリアス・詳細な空・グローはなくなります",
+      "ultra": "Ultra では常にオン",
+      "views": "3 画面と VR では常にオン",
+      "needed": "画面効果が必要です"
+    },
+    "smoothing": {
+      "label": "輪郭の滑らかさ",
+      "options": {
+        "basic": "基本",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "影",
+      "hint": "車の影の形は次のコースから変わります",
+      "options": {
+        "off": "オフ",
+        "hard": "くっきり",
+        "soft": "やわらか"
+      }
+    },
+    "sky": {
+      "label": "空と雲",
+      "options": {
+        "simple": "シンプル",
+        "real": "リアルな空",
+        "clouds": "詳細な雲"
+      }
+    },
+    "reflections": {
+      "label": "車の映り込み",
+      "options": {
+        "off": "オフ",
+        "medium": "中",
+        "high": "高"
+      }
+    },
+    "glow": {
+      "label": "グローと陰影",
+      "hint": "陰影は隅を暗くし、グローは明るいものを光らせます",
+      "options": {
+        "off": "オフ",
+        "shading": "陰影",
+        "on": "両方"
+      }
+    },
+    "crowds": {
+      "label": "観客とマーシャル",
+      "hint": "スタンドとマーシャルポストの人々"
+    },
+    "trackside": {
+      "label": "コース脇の描き込み",
+      "hint": "最小は木を減らし、次のコースから周囲の物も減らします",
+      "options": {
+        "minimum": "最小",
+        "low": "低",
+        "medium": "中",
+        "high": "高"
+      }
     }
   },
   "driving": {
@@ -1290,7 +1355,9 @@
       "switchNow": "今すぐ切り替え",
       "ultraOnWebGL": "ウルトラを「高」として動作中",
       "ultraOnWebGLHint": "このブラウザで最近WebGPUが失敗したため、標準レンダラーが有効です。",
-      "tryAgain": "再試行"
+      "tryAgain": "再試行",
+      "customTitle": "カスタムグラフィック",
+      "customHint": "{preset} を基にします。自動画質はさらに下げることがあります。"
     },
     "hud": {
       "title": "HUDの表示項目",

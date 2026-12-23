@@ -527,16 +527,18 @@
         "low": "Low",
         "medium": "Medium",
         "high": "High",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Custom"
       },
       "details": {
-        "verylow": "Low without the screen effects",
+        "verylow": "Less on screen, no screen effects",
         "low": "No shadows or bloom, lower resolution",
         "medium": "Shadows, no bloom",
         "mediumTouch": "Shadows, no bloom or MSAA",
         "high": "Full effects",
         "highTouch": "Full effects except MSAA",
-        "ultra": "Full effects on WebGPU"
+        "ultra": "Full effects on WebGPU",
+        "custom": "Set each feature yourself"
       },
       "weakHigh": "High may run slowly on this GPU; Low is recommended.",
       "weakUltra": "Ultra may run slowly on this GPU; Low is recommended.",
@@ -1214,6 +1216,69 @@
         "label": "Corner navigation",
         "hint": "Current sector, corner number and name, and road gradient."
       }
+    },
+    "screenEffects": {
+      "label": "Screen effects",
+      "hint": "Off draws straight to the screen: no smoothing, detailed sky or glow",
+      "ultra": "Always on with Ultra",
+      "views": "Always on with three screens and VR",
+      "needed": "Needs Screen effects"
+    },
+    "smoothing": {
+      "label": "Edge smoothing",
+      "options": {
+        "basic": "Basic",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Shadows",
+      "hint": "The cars' own shadow shapes change with the next circuit",
+      "options": {
+        "off": "Off",
+        "hard": "Hard",
+        "soft": "Soft"
+      }
+    },
+    "sky": {
+      "label": "Sky and clouds",
+      "options": {
+        "simple": "Simple",
+        "real": "Real sky",
+        "clouds": "Detailed clouds"
+      }
+    },
+    "reflections": {
+      "label": "Car reflections",
+      "options": {
+        "off": "Off",
+        "medium": "Medium",
+        "high": "High"
+      }
+    },
+    "glow": {
+      "label": "Glow and shading",
+      "hint": "Shading darkens corners, glow lights up bright things",
+      "options": {
+        "off": "Off",
+        "shading": "Shading",
+        "on": "Both"
+      }
+    },
+    "crowds": {
+      "label": "Crowds and marshals",
+      "hint": "People in the stands and at the marshal posts"
+    },
+    "trackside": {
+      "label": "Trackside detail",
+      "hint": "Minimum also thins the trees and, from the next circuit, what stands around it",
+      "options": {
+        "minimum": "Minimum",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      }
     }
   },
   "driving": {
@@ -1290,7 +1355,9 @@
       "switchNow": "Switch now",
       "ultraOnWebGL": "Ultra is running as High",
       "ultraOnWebGLHint": "WebGPU recently failed in this browser, so the standard renderer is active.",
-      "tryAgain": "Try again"
+      "tryAgain": "Try again",
+      "customTitle": "Custom graphics",
+      "customHint": "Starts from {preset}. Automatic quality can still lower it."
     },
     "hud": {
       "title": "What the HUD shows",

@@ -166,6 +166,7 @@ import { probeWebGPU } from "@/lib/render/webgpu-support";
 import { noteUsageRecovery } from "@/lib/net/usage-render";
 import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
 import { renderQuality, straightToScreen, type GraphicsQuality } from "@/lib/render/graphics-preset";
+import { customInUse, type CustomGraphics } from "@/lib/render/custom-graphics";
 import { notify } from "@/components/ui/notifications";
 import type { NotificationOver } from "@/components/ui/NotificationCentre";
 import { ShellNotificationCentre, SoundOnInputPrompt, wrapping } from "@/components/ShellNotifications";
@@ -2581,9 +2582,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
    * Very Low on WebGL draws straight to the screen, on a session built for it (graphics-preset.ts straightToScreen): the
    * canvas is made anti-aliased and there is no post chain. Changes of it rebuild the session as Ultra's renderer does
    */
-  const straightWanted = (s: { graphics: { quality: GraphicsQuality }; screens: { mode: string } }): boolean =>
+  const straightWanted = (s: { graphics: { quality: GraphicsQuality; custom?: CustomGraphics | null }; screens: { mode: string } }): boolean =>
     rendererWanted(s.graphics.quality) === "webgl" &&
-    straightToScreen(s.graphics.quality, { triple: s.screens.mode === "triple", headset: isStandaloneHeadset() });
+    straightToScreen(s.graphics.quality, { triple: s.screens.mode === "triple", headset: isStandaloneHeadset() }, customInUse(s.graphics)?.screenEffects);
   const [rendererChoice, setRendererChoice] = useState<RendererRequest>(() =>
     typeof window === "undefined" ? "webgl" : rendererWanted(loadPlayerSettings().graphics.quality)
   );
