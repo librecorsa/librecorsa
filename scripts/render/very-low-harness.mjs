@@ -85,7 +85,8 @@ export async function settled(page) {
 
 /** From the title menu onto the track */
 export async function drive(page) {
-  await page.keyboard.press("Enter");
+  // By name: coming back from a title screen's page, Enter would open it again
+  await page.getByRole("button", { name: /^drive\b/i }).first().click({ timeout: 30000 });
   await page.waitForFunction(() => window.__lcV4?.reads?.() ?? false, null, { timeout: 180000, polling: 500 });
   await sleep(5000);
 }
