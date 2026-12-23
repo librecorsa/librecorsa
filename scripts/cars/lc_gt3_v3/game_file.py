@@ -28,6 +28,7 @@ DOOR_HINGE = (0.900, 0.343, 0.430)
 DOOR_MIRRORS = {"MIRROR_1": 1, "MIRROR_2": -1}
 BONNET_PARTS = ("bonnet", "bonnet_openings")
 BONNET_HINGE = (0.0, 0.850, 0.530)
+CABIN_PARTS = ("interior_", "seat_", "STEER_", "ROT_")
 # repeats of the carbon weave's picture in a metre, as on the bonnet's other parts
 WEAVE_PER_M = 14.0
 
@@ -56,8 +57,8 @@ LAMPS = [
 PAINT = "body_paint_primary"
 
 
-def moving_parts(wiper):
-    """What moves by itself or on a switch. A node turns about an axis of its own frame"""
+def moving_parts():
+    """What moves by itself or on a switch. A node turns about an axis of its own frame; the wiper has a clip"""
     def turn(name, kind, source, seconds, node, axis, degrees):
         return {"id": name, "kind": kind, "source": source, "durationS": seconds,
                 "procedural": {"node": node, "axis": axis, "angleDeg": degrees}}
@@ -65,7 +66,7 @@ def moving_parts(wiper):
     return {
         "version": 1,
         "animations": [
-            turn("wiper", "wiper", "always", 0.6, "WIPER", [0.0, 1.0, 0.0], wiper),
+            {"id": "wiper", "kind": "wiper", "source": "always", "durationS": 0.6, "clipName": "WIPER"},
             turn("door_left", "door", "open_door", 0.9, "DOOR_L", [0.0, 1.0, 0.0], -62.0),
             turn("door_right", "door", "open_door", 0.9, "DOOR_R", [0.0, 1.0, 0.0], 62.0),
             turn("bonnet", "hood", "extra_b", 1.4, "BONNET", [1.0, 0.0, 0.0], -42.0),
@@ -74,7 +75,7 @@ def moving_parts(wiper):
         "extraSwitches": [{"slot": "a", "name": "Doors", "defaultOn": False},
                           {"slot": "b", "name": "Bonnet", "defaultOn": False}],
         "windscreen": {"glassNodes": [], "glassMaterials": [], "wiperNodes": ["WIPER"], "bladeCount": 1,
-                       "has3dWiperClip": False},
+                       "has3dWiperClip": True},
     }
 
 
@@ -110,10 +111,12 @@ class File:
         return out.reshape(-1, wide) if wide > 1 else out
 
     def add(self, numbers, target, **about):
+        """`target`: what the graphics card uses the numbers for, None when it doesn't get them"""
         while len(self.blob) % 4:
             self.blob.append(0)
         data = numbers.tobytes()
-        self.doc["bufferViews"].append({"buffer": 0, "byteOffset": len(self.blob), "byteLength": len(data), "target": target})
+        view = {"buffer": 0, "byteOffset": len(self.blob), "byteLength": len(data)}
+        self.doc["bufferViews"].append(view if target is None else {**view, "target": target})
         self.blob += data
         self.doc["accessors"].append({"bufferView": len(self.doc["bufferViews"]) - 1, "count": len(numbers), **about})
         return len(self.doc["accessors"]) - 1
@@ -121,10 +124,11 @@ class File:
     def add_indices(self, numbers):
         return self.add(numbers.astype(np.uint32), 34963, componentType=5125, type="SCALAR")
 
-    def add_points(self, numbers):
+    def add_points(self, numbers, target=34962):
         numbers = numbers.astype(np.float32)
         ends = {"min": numbers.min(axis=0).tolist(), "max": numbers.max(axis=0).tolist()}
-        return self.add(numbers, 34962, componentType=5126, type=f"VEC{numbers.shape[1]}", **ends)
+        kind = {1: "SCALAR", 2: "VEC2", 3: "VEC3", 4: "VEC4"}[numbers.shape[1]]
+        return self.add(numbers, target, componentType=5126, type=kind, **ends)
 
     def node(self, name):
         found = [i for i, n in enumerate(self.doc["nodes"]) if n["name"] == name]
@@ -156,6 +160,25 @@ class File:
         return len(self.doc["meshes"]) - 1
 
 
+def keep_cabin_dry(glb):
+    """The game puts rain and road dirt on every material but the cabin's, which it knows by the name. The cabin's
+    metal, trim and suede get materials of their own that say so"""
+    doc = glb.doc
+    names = [m["name"] for m in doc["materials"]]
+    inside = {}
+    for n in doc["nodes"]:
+        if "mesh" not in n or not n["name"].startswith(CABIN_PARTS):
+            continue
+        for part in doc["meshes"][n["mesh"]]["primitives"]:
+            old = part["material"]
+            if names[old].startswith(("interior_", "seat_", "INT_")):
+                continue
+            if old not in inside:
+                inside[old] = len(doc["materials"])
+                doc["materials"].append({**doc["materials"][old], "name": f"interior_{names[old]}"})
+            part["material"] = inside[old]
+
+
 def line_bonnet(glb):
     """The bonnet's underside: its own skin 3 mm further in, turned over, in bare carbon. A face is drawn from its front
     only, so without this an open bonnet is see-through from below"""
@@ -173,6 +196,46 @@ def line_bonnet(glb):
         "indices": glb.add_indices(glb.read(outer["indices"]).reshape(-1, 3)[:, ::-1].reshape(-1)),
         "material": carbon,
     })
+
+
+def turned(base, axis, degrees):
+    """The rotations (x, y, z, w) of a node that rests at `base`, turned by each of `degrees` about x or y of its own"""
+    half = np.radians(degrees) / 2
+    x, y, z, w = base
+    s, c = np.sin(half), np.cos(half)
+    if axis == "x":
+        return np.stack([x * c + w * s, y * c + z * s, z * c - y * s, w * c - x * s], axis=1)
+    return np.stack([x * c - z * s, y * c + w * s, z * c + x * s, w * c - y * s], axis=1)
+
+
+def sweep_wiper(glb):
+    """The wiper's stroke as a clip: from its park out to the driver's side, back through park to the other side, and
+    home. Along the way the arm lifts, the blade tips and its rubber bends by the numbers in the model's notes, which
+    keep it on the curved glass. The game steps through the clip in time with the water it wipes off
+    (src/lib/render/windscreen-water.ts, the same swing in its own words)"""
+    doc = glb.doc
+    notes = doc["nodes"][glb.node("WIPER")]["extras"]["wiper"]
+    order = np.argsort(notes["turns"])
+    turns = np.array(notes["turns"])[order]
+    ends = turns[0], turns[-1]
+    time = np.linspace(0.0, 1.0, 65)
+    turn = (ends[0] + ends[1]) / 2 - (ends[1] - ends[0]) / 2 * np.sin(2 * np.pi * time)
+
+    def along(key):
+        return np.interp(turn, turns, np.array(notes[key])[order])
+
+    clock = glb.add_points(time[:, None], None)
+    clip = {"name": "WIPER", "samplers": [], "channels": []}
+
+    def track(node, path, values):
+        clip["channels"].append({"sampler": len(clip["samplers"]), "target": {"node": node, "path": path}})
+        clip["samplers"].append({"input": clock, "output": glb.add_points(values, None), "interpolation": "LINEAR"})
+
+    for name, axis, degrees in (("WIPER", "y", turn), ("WIPER_ARM", "x", along("lifts")), ("WIPER_BLADE", "x", along("tips"))):
+        node = glb.node(name)
+        track(node, "rotation", turned(doc["nodes"][node].get("rotation", (0.0, 0.0, 0.0, 1.0)), axis, degrees))
+    track(glb.node("wiper_blade"), "weights", along("bends")[:, None])
+    doc.setdefault("animations", []).append(clip)
 
 
 def hang(glb, node, hinge):
@@ -210,6 +273,11 @@ def arrange(glb):
         hang(glb, n, BONNET_HINGE)
     bonnet = glb.add_node("BONNET", lid, BONNET_HINGE)
 
+    # The rain looks for glass whose name has no "screen" in it, which is how it tells a windscreen from a display
+    glass = doc["nodes"][glb.node("windscreen")]
+    glass["name"] = doc["meshes"][glass["mesh"]]["name"] = "windshield"
+    keep_cabin_dry(glb)
+
     fixed = sorted(loose - axle - gone - set(lid))
     body = glb.add_node("BODY", [*fixed, *doors.values(), bonnet])
     doc["nodes"][car]["children"] = [body, *sorted(axle)]
@@ -217,7 +285,7 @@ def arrange(glb):
 
     at = {c: doc["nodes"][glb.node(f"WHEEL_{c}")]["translation"] for c in CORNERS}
     end = {c: "F" if c.endswith("F") else "R" for c in CORNERS}
-    turns = doc["nodes"][glb.node("WIPER")]["extras"]["wiper"]["turns"]
+    sweep_wiper(glb)
     notes.update({
         "wheelCentres": {f"WHEEL_{c}": [round(v, 5) for v in at[c]] for c in CORNERS},
         "tyreRadius": {c: TYRE[end[c]][0] for c in CORNERS},
@@ -227,11 +295,11 @@ def arrange(glb):
         "cameras": CAMERAS,
         "source": {"title": "LC-GT3", "author": "LibreCorsa", "license": "AGPL-3.0",
                    "note": "Modelled by scripts/cars/build_lc_gt3_v3.py"},
-        "extFx": moving_parts(turns[-1]),
+        "extFx": moving_parts(),
     })
     for m in doc["materials"]:
         if m["name"] != PAINT:
-            m.setdefault("extras", {})["ownFinish"] = True
+            m["extras"] = {**m.get("extras", {}), "ownFinish": True}
 
 
 def main(source, target):
@@ -257,6 +325,9 @@ def drop_unused(glb):
         if "children" in n:
             n["children"] = [place[c] for c in n["children"]]
     doc["scenes"][0]["nodes"] = [place[i] for i in doc["scenes"][0]["nodes"]]
+    for clip in doc.get("animations", []):
+        for channel in clip["channels"]:
+            channel["target"]["node"] = place[channel["target"]["node"]]
     meshes = sorted({n["mesh"] for n in doc["nodes"] if "mesh" in n})
     place = {old: new for new, old in enumerate(meshes)}
     doc["meshes"] = [doc["meshes"][i] for i in meshes]
