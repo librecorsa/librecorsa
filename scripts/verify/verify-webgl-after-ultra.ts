@@ -12,8 +12,9 @@
  */
 import * as THREE from "three";
 import { registerCutout, setAlphaToCoverage } from "../../src/lib/render/alpha-coverage";
-import { setCarSurfaceQuality, updateCarSurface } from "../../src/lib/render/car-surface";
+import { registerFinishLobe, setCarSurfaceQuality, updateCarSurface } from "../../src/lib/render/car-surface";
 import { nodeSessionActive, registerNodePatch, setNodeSession } from "../../src/lib/render/node-patches";
+import { placeholderMaterial } from "../../src/lib/render/placeholder-material";
 import { installProbeGrid, setProbeGrid } from "../../src/lib/render/probe-grid";
 import { ProbeGrid } from "../../src/lib/render/probe-grid-host";
 
@@ -73,12 +74,16 @@ setAlphaToCoverage(false, false);
 const before = { dirt: dirtDrawn(paint()), fence: fenceDraw(fence()) };
 check("a dirty car's paint is drawn dirty, a far fence blended", before.dirt > 0.2 && before.fence === "blended", `dirt ${before.dirt.toFixed(2)}, ${before.fence}`);
 
+const boxOfMedium = placeholderMaterial();
+
 // ... goes to Ultra: the patches register, the session draws on WebGPU. The circuit's materials stay in the page
 registerNodePatch("a-patch-of-ultra", () => {});
 setNodeSession(true);
 setAlphaToCoverage(false, false);
 const kept = fence();
 check("on Ultra without its temporal resolve the fence is cut (the far blend is WebGL's)", nodeSessionActive() && fenceDraw(kept) === "cut", fenceDraw(kept));
+
+check("a car's stand-in is made again for Ultra's patches", placeholderMaterial() !== boxOfMedium && placeholderMaterial() === placeholderMaterial());
 
 // ... and back to Medium
 setNodeSession(false);
@@ -87,6 +92,22 @@ const after = { dirt: dirtDrawn(paint()), fence: fenceDraw(fence()) };
 check("after Ultra a dirty car's paint is drawn as dirty as before", Math.abs(after.dirt - before.dirt) < 1e-6, `dirt ${after.dirt.toFixed(2)}`);
 check("after Ultra a new circuit's far fences are blended as before", after.fence === before.fence, after.fence);
 check("...and those of a circuit kept from Ultra", fenceDraw(kept) === before.fence, fenceDraw(kept));
+
+// --- The finishes three draws itself (carbon, brushed metal, seats, the visor), on a car whose materials the page keeps:
+// the session that ends lets go of them (disposeTree), the next one draws them again
+{
+  const carbon = new THREE.MeshPhysicalMaterial();
+  registerFinishLobe(carbon, (on) => {
+    carbon.anisotropy = on ? 0.6 : 0;
+  });
+  const onHigh = carbon.anisotropy;
+  carbon.dispose();
+  setCarSurfaceQuality("low");
+  const onLow = carbon.anisotropy;
+  carbon.dispose();
+  setCarSurfaceQuality("high");
+  check("a kept car's carbon follows the quality from session to session", onHigh === 0.6 && onLow === 0 && carbon.anisotropy === 0.6, `High ${onHigh}, Low ${onLow}, High ${carbon.anisotropy}`);
+}
 
 // --- The next circuit's covered places, on a car whose materials the page keeps
 {
@@ -99,7 +120,7 @@ check("...and those of a circuit kept from Ultra", fenceDraw(kept) === before.fe
   const strength = () => program.uniforms.uLcProbeStrength.value as number;
   first.uniforms.uLcProbeStrength.value = 1;
   const inFirst = strength();
-  // (the new session is made before the old one is let go)
+  // (in either order: a session that ends must not take the next one's with it)
   const second = new ProbeGrid([straight(1000)]);
   setProbeGrid(second.uniforms);
   installProbeGrid(car, true);

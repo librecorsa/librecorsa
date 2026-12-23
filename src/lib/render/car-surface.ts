@@ -91,6 +91,10 @@ interface MaterialUniforms {
 const materialUniforms = new WeakMap<THREE.Material, MaterialUniforms>();
 /** Patched materials, for the quality switch (dropped when disposed) */
 const patched = new Set<THREE.Material>();
+/** (one listener for all: a car's materials are kept in the page and would collect one more with every session) */
+const forgetPatched = (event: { target: THREE.Material }) => {
+  patched.delete(event.target);
+};
 const PATCHED_FN = Symbol("lcCarSurface");
 
 const ZERO4 = new THREE.Vector4(0, 0, 0, 0);
@@ -484,7 +488,7 @@ function patchMaterial(mat: THREE.Material, kind: Kind): void {
   }
   if (!patched.has(mat)) {
     patched.add(mat);
-    mat.addEventListener("dispose", () => patched.delete(mat));
+    mat.addEventListener("dispose", forgetPatched);
   }
   mat.needsUpdate = true;
 }
@@ -738,14 +742,20 @@ export function carDirtOf(root: THREE.Object3D): number {
 
 // --- Lobes three draws itself ---------------------------------------------------------------------------------------
 
-const lobes = new Map<THREE.Material, (on: boolean) => void>();
+/**
+ * Each material's lobe, for as long as the material lives. A session that ends disposes its cars' materials, but the
+ * page keeps the models (their templates) and the next session draws the same materials again: forgotten on dispose,
+ * a car would keep the finish of the first quality it was ever drawn in.
+ */
+const lobes = new WeakMap<THREE.Material, (on: boolean) => void>();
+const lobed = new Set<WeakRef<THREE.Material>>();
 
 /**
  * A finish lobe three compiles in only when its value is above 0 (anisotropy, sheen, iridescence): `apply(on)` sets it
  * on or to 0. Applied now for the current quality, and again whenever the quality switches.
  */
 export function registerFinishLobe(mat: THREE.Material, apply: (on: boolean) => void): void {
-  if (!lobes.has(mat)) mat.addEventListener("dispose", () => lobes.delete(mat));
+  if (!lobes.has(mat)) lobed.add(new WeakRef(mat));
   lobes.set(mat, apply);
   apply(detailOn);
   mat.needsUpdate = true;
@@ -761,8 +771,13 @@ export function setCarSurfaceQuality(quality: CarSurfaceQuality): void {
   if (on === detailOn) return;
   detailOn = on;
   for (const m of patched) m.needsUpdate = true;
-  for (const [m, apply] of lobes) {
-    apply(on);
+  for (const ref of lobed) {
+    const m = ref.deref();
+    if (!m) {
+      lobed.delete(ref);
+      continue;
+    }
+    lobes.get(m)?.(on);
     m.needsUpdate = true;
   }
 }

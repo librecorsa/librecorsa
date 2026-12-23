@@ -48,7 +48,7 @@ const sparse = new Map<THREE.Material, { transparent: boolean; depthWrite: boole
 const farUniform = { value: 0 };
 let enabled = false;
 let temporal = false;
-/** The renderer the cut-outs were last set for: a circuit kept from an Ultra session keeps its materials */
+/** What the cut-outs were last set for: WebGPU or WebGL. Some may be registered before their session has said which */
 let onNodes = false;
 
 const forget = (event: { target: THREE.Material }) => {

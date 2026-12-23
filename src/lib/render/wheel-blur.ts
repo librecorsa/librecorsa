@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { whenNodePatchesStart } from "./node-patches";
 
 /*
  * Wheels at speed. A wheel turns about 200° per frame at 250 km/h, so its spokes strobe: they stand still, crawl or
@@ -63,6 +64,8 @@ function discGeometry(radiusM: number, isLeft: boolean): THREE.BufferGeometry {
 
 /** Shared fallback disc materials for cars that share their materials, by colour */
 const sharedDiscs = new Map<number, THREE.MeshStandardMaterial>();
+// Those made before a WebGPU session carry none of its patches: made again for it
+whenNodePatchesStart(() => sharedDiscs.clear());
 
 function discMaterial(colour: THREE.Color, own: boolean): THREE.MeshStandardMaterial {
   const key = colour.getHex();
