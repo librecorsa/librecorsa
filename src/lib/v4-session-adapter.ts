@@ -409,6 +409,8 @@ export class V4PlaySession {
   private readonly workerCarry = new WorkerCarry();
   /** How far `drawnPose()` last carried the pose forward (s) */
   private leadS = 0;
+  /** The sim's clock at the pose `drawnPose()` last read (s); NaN when the HUD's stamp was another command's */
+  private poseS = NaN;
   /** The last pose drawn is the one the frame's own command made */
   private poseOwn = false;
   /** This frame's command, by its wall time (NaN: none sent this frame) */
@@ -908,6 +910,7 @@ export class V4PlaySession {
       }
     }
     if (this.hudF64 === null || this.hudF64.buffer !== view.buffer) this.hudF64 = new Float64Array(view.buffer);
+    if (ahead === 0) this.poseS = this.hudF64[(view.hudOffset(this.hudTaken.slot) + HudFrame.f.sim_time_s.offset) >> 3];
     const at = (view.hudOffset(this.hudTaken.slot) + HudFrame.f.wall_ms.offset) >> 3;
     const n = Math.min(this.sentCount, SENT_RING);
     for (let j = 1; j <= n; j++) {
@@ -938,6 +941,7 @@ export class V4PlaySession {
    */
   drawnPose(pos: Vec3Like, quat: QuatLike): boolean {
     this.leadS = 0;
+    this.poseS = NaN;
     this.poseOwn = false;
     // A spawn on its way, or no pose read since its ack: the pose is the car before it
     if (!this.ready || this.poseHidden) return false;
@@ -1106,6 +1110,15 @@ export class V4PlaySession {
   /** Car 0's pose as last read (only meaningful after `drawnPose()` gave true this frame) */
   get pose(): CarPoseSlot | null {
     return this.drive.coordinator?.bridge.poses[0] ?? null;
+  }
+
+  /**
+   * The sim's clock at `pose` as it was read (s): what a line crossed between two poses is timed with. NaN in a frame
+   * whose pose and clock were not one command's (the next one's are), and without a pose
+   */
+  get poseTimeS(): number {
+    // (the native sidecar stamps no frames: its clock as read, which may be a frame off)
+    return this.drive.backend === "wasm-mt" || this.drive.backend === "wasm-st" ? this.poseS : this.simTimeS();
   }
 
   /** Car 0 is in the pit lane, by V4's pose (`POSE_FLAG.IN_PIT`; false without a pose) */
