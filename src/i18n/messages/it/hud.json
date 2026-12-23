@@ -522,6 +522,7 @@
       "conditions": "Condizioni",
       "garage": "Garage",
       "corners": "Curve",
+      "map": "Mappa",
       "multiplayer": "Multiplayer",
       "lapTimes": "Tempi sul giro",
       "feedback": "Feedback"
@@ -608,6 +609,15 @@
         "timeDetail": "Intenso nelle ore di punta, leggero di notte",
         "room": "In una stanza privata non c’è traffico, solo quando guidi per conto tuo"
       }
+    },
+    "map": {
+      "title": "Mappa",
+      "mapLabel": "Mappa delle strade della città, con il nord in alto",
+      "you": "Tu",
+      "others": "Altre auto",
+      "sprint": "Partenza sprint",
+      "trap": "Autovelox",
+      "finish": "Traguardo"
     },
     "corners": {
       "title": "Curve",

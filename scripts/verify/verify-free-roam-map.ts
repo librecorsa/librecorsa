@@ -7,9 +7,13 @@
  *   npx tsx scripts/verify/verify-free-roam-map.ts
  */
 import { existsSync, readFileSync } from "node:fs";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { IntlProvider } from "use-intl/react";
+import { CityMapPanel } from "../../src/components/hud/CityMapPanel";
 import { STREET_CIRCLE, STREET_COLOURS, StreetMapPainter, type StreetMapLook } from "../../src/components/hud/styles/street-map-painter";
 import { STREET_CELL_M, STREET_MAP_ZOOM, StreetHere, StreetMapView, StreetShapes, feedStreetMap, streetMapNet, watchStreetMap, type StreetMapFrame, type StreetShape } from "../../src/lib/street-map";
-import type { StreetMarker } from "../../src/lib/street-markers";
+import { setStreetMarkers, type StreetMarker } from "../../src/lib/street-markers";
 import { parseStreets, streetPlaceAt, type StreetNetwork } from "../../src/lib/streets";
 
 let failed = 0;
@@ -269,6 +273,26 @@ const without = WITH_MAP.filter((f) => {
   return !/streetMapNet\(\)/.test(source) || !/<StreetMap /.test(source);
 });
 check("every layout with a circuit map draws the streets on a free-roam one", without.length === 0, without.join(", "));
+
+console.log("The pause menu");
+{
+  const messages = { hud: JSON.parse(readFileSync("src/i18n/messages/en/hud.json", "utf8")) };
+  const draw = () => renderToStaticMarkup(React.createElement(IntlProvider, { locale: "en", messages, timeZone: "UTC", children: React.createElement(CityMapPanel, { net: made }) }));
+  const words = (html: string) => html.slice(html.indexOf("<ul")).replace(/<[^>]*>/g, " ").trim().replace(/\s+/g, " ");
+  const bare = draw();
+  const [, w, h] = /viewBox="0 0 (\d+) (\d+)"/.exec(bare)!.map(Number);
+  const drawnAt = [.../<path d="([^"]+)" fill="none"/.exec(bare)![1].matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map((m) => [+m[1], +m[2]]);
+  check("its map holds the whole city", drawnAt.length > 40 && drawnAt.every(([x, y]) => x >= 0 && y >= 0 && x <= w && y <= h), `${w} x ${h}`);
+  check("with nothing marked its key has the car alone", words(bare) === "You", words(bare));
+  const { minX, minZ, maxX, maxZ } = made.bounds;
+  // A trap in the north-west corner of the city, a sprint's start in the south-east one
+  setStreetMarkers("test", [{ id: "nw", kind: "trap", x: minX, z: minZ }, { id: "se", kind: "sprint", x: maxX, z: maxZ }]);
+  const marked = draw();
+  setStreetMarkers("test", []);
+  const places = [...marked.matchAll(/<g transform="translate\(([-\d.]+) ([-\d.]+)\)/g)].map((m) => [+m[1], +m[2]]);
+  check("the marks are on it, north at the top", places.length === 2 && places[0][0] > w - 20 && places[0][1] > h - 20 && places[1][0] < 20 && places[1][1] < 20, places.join(" | "));
+  check("... and in its key", words(marked) === "You Sprint start Speed trap", words(marked));
+}
 
 console.log(failed ? `\n${failed} street map check(s) failed` : "\nall street map checks passed");
 if (failed) process.exit(1);

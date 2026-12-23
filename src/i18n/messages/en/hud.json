@@ -522,6 +522,7 @@
       "conditions": "Conditions",
       "garage": "Garage",
       "corners": "Corners",
+      "map": "Map",
       "multiplayer": "Multiplayer",
       "lapTimes": "Lap times",
       "feedback": "Feedback"
@@ -608,6 +609,15 @@
         "timeDetail": "Heavy in the rush hours, light at night",
         "room": "A private room has no traffic. It is only there when you drive alone"
       }
+    },
+    "map": {
+      "title": "Map",
+      "mapLabel": "Street map of the city, north at the top",
+      "you": "You",
+      "others": "Other cars",
+      "sprint": "Sprint start",
+      "trap": "Speed trap",
+      "finish": "Finish"
     },
     "corners": {
       "title": "Corners",

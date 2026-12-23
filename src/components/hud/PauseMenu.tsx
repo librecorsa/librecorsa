@@ -24,6 +24,7 @@ import {
 } from "@/lib/track-data";
 import { CIRCUIT_TYPE_LABELS, getTrackInfo, isFreeRoam } from "@/lib/track-registry";
 import { noRacesHere } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { useBackGesture } from "@/lib/back-gesture";
 import type { ChassisSetup } from "@/lib/sim/car-setup";
 import { pendingRaceSetupKeys, raceStartKindOf, type RaceSetup, type RaceStartKind } from "@/lib/sim/race-setup";
@@ -63,6 +64,7 @@ import type { ReportFacts } from "@/lib/diagnostics/report-details";
 import { SourceChip } from "@/components/SourceChip";
 import { carModelSource, trackModelSource } from "@/lib/model-source";
 import type { SettingsEnv } from "@/components/settings/env";
+import { CityMapPanel } from "./CityMapPanel";
 import { QuickSettings } from "./QuickSettings";
 import { CareerPausePanel } from "./CareerPausePanel";
 import type { CareerLivePanel } from "@/lib/career/live-round";
@@ -232,7 +234,7 @@ export interface PauseMenuProps extends MultiplayerPanelProps {
  * The tabs, and the race's own panel: an AI race's field and rules, opened from the rail (Race the AI in practice, Race
  * settings in the race) rather than a tab, so the first tab is the same quick settings in every session
  */
-type Panel = "settings" | "race" | "conditions" | "setup" | "corners" | "multiplayer" | "leaderboard" | "report";
+type Panel = "settings" | "race" | "conditions" | "setup" | "corners" | "map" | "multiplayer" | "leaderboard" | "report";
 
 /** A tab as the anonymous usage counter names it (the race's panel is counted by its rail row) */
 const TAB_USE: Record<Exclude<Panel, "race">, PauseUse> = {
@@ -240,6 +242,7 @@ const TAB_USE: Record<Exclude<Panel, "race">, PauseUse> = {
   conditions: "tab_conditions",
   setup: "tab_garage",
   corners: "tab_corners",
+  map: "tab_map",
   multiplayer: "tab_multiplayer",
   leaderboard: "tab_lap_times",
   report: "tab_feedback",
@@ -451,6 +454,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   const trackInfo = getTrackInfo(ACTIVE_TRACK_ID);
   const tx = useTranslations("hud.pauseMenu");
   const freeRoam = isFreeRoam(trackInfo);
+  const streets = streetMapNet();
 
   const tabs = useMemo(
     () =>
@@ -459,15 +463,17 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
         { id: "settings" as const, label: tx("tabs.quick"), icon: "options" as const },
         ...(conditionsPanel ? [{ id: "conditions" as const, label: tx("tabs.conditions"), icon: "conditions" as const }] : []),
         { id: "setup" as const, label: tx("tabs.garage"), icon: "garage" as const },
-        // No jumping round the circuit in an online race; a free-roam map has no corners to practise nor laps to list
+        // No jumping round the circuit in an online race; a free-roam map has no corners to practise nor laps to list,
+        // but streets to find the way in
         ...(mpRace || career || freeRoam ? [] : [{ id: "corners" as const, label: tx("tabs.corners"), icon: "corners" as const }]),
+        ...(streets ? [{ id: "map" as const, label: tx("tabs.map"), icon: "freeRoam" as const }] : []),
         ...(props.careerDrive ? [] : [{ id: "multiplayer" as const, label: tx("tabs.multiplayer"), icon: "multiplayer" as const }]),
         ...(leaderboardPanel && !freeRoam ? [{ id: "leaderboard" as const, label: tx("tabs.lapTimes"), icon: "lapTimes" as const }] : []),
         // A bug report from where it happened: the car's place on the circuit and a picture of the scene go with it. The
         // title menu's name for the same form
         ...(props.reportFacts ? [{ id: "report" as const, label: tx("tabs.feedback"), icon: "feedback" as const }] : []),
       ] satisfies { id: Panel; label: string; icon: IconName }[],
-    [leaderboardPanel, mpRace, career, freeRoam, props.careerDrive, conditionsPanel, props.reportFacts, tx]
+    [leaderboardPanel, mpRace, career, freeRoam, streets, props.careerDrive, conditionsPanel, props.reportFacts, tx]
   );
   // The race's field and rules, where this session has them to change: not a career round, and in practice not on a
   // hill climb (one car on the road at a time: there is no race to start) nor in free roam
@@ -921,6 +927,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                     }}
                   />
                 ) : null}
+                {panel === "map" && streets ? <CityMapPanel net={streets} /> : null}
                 {panel === "multiplayer" ? <MultiplayerPanel {...props} /> : null}
                 {panel === "leaderboard" && leaderboardPanel ? <LeaderboardPanel {...leaderboardPanel} /> : null}
                 {panel === "report" && props.reportFacts ? (

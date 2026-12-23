@@ -522,6 +522,7 @@
       "conditions": "Kondisi",
       "garage": "Garasi",
       "corners": "Tikungan",
+      "map": "Peta",
       "multiplayer": "Multipemain",
       "lapTimes": "Waktu Lap",
       "feedback": "Masukan"
@@ -608,6 +609,15 @@
         "timeDetail": "Padat di jam sibuk, sepi di malam hari",
         "room": "Tidak ada lalu lintas di ruang pribadi, hanya saat kamu mengemudi sendiri"
       }
+    },
+    "map": {
+      "title": "Peta",
+      "mapLabel": "Peta jalan kota, utara di atas",
+      "you": "Anda",
+      "others": "Mobil lain",
+      "sprint": "Start sprint",
+      "trap": "Kamera kecepatan",
+      "finish": "Finis"
     },
     "corners": {
       "title": "Tikungan",

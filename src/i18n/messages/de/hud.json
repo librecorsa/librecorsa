@@ -522,6 +522,7 @@
       "conditions": "Bedingungen",
       "garage": "Garage",
       "corners": "Kurven",
+      "map": "Karte",
       "multiplayer": "Mehrspieler",
       "lapTimes": "Rundenzeiten",
       "feedback": "Feedback"
@@ -608,6 +609,15 @@
         "timeDetail": "Viel zu den Stoßzeiten, wenig in der Nacht",
         "room": "In einem privaten Raum gibt es keinen Verkehr, nur wenn du allein fährst"
       }
+    },
+    "map": {
+      "title": "Karte",
+      "mapLabel": "Straßenkarte der Stadt, Norden oben",
+      "you": "Du",
+      "others": "Andere Autos",
+      "sprint": "Sprint-Start",
+      "trap": "Blitzer",
+      "finish": "Ziel"
     },
     "corners": {
       "title": "Kurven",

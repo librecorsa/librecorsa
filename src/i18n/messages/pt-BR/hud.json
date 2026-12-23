@@ -522,6 +522,7 @@
       "conditions": "Condições",
       "garage": "Garagem",
       "corners": "Curvas",
+      "map": "Mapa",
       "multiplayer": "Multiplayer",
       "lapTimes": "Tempos de volta",
       "feedback": "Feedback"
@@ -608,6 +609,15 @@
         "timeDetail": "Intenso nos horários de pico, leve à noite",
         "room": "Em uma sala privada não há trânsito. Ele só aparece quando você dirige sem outros jogadores"
       }
+    },
+    "map": {
+      "title": "Mapa",
+      "mapLabel": "Mapa das ruas da cidade, com o norte no alto",
+      "you": "Você",
+      "others": "Outros carros",
+      "sprint": "Largada do sprint",
+      "trap": "Radar",
+      "finish": "Chegada"
     },
     "corners": {
       "title": "Curvas",

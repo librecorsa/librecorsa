@@ -522,6 +522,7 @@
       "conditions": "Điều kiện",
       "garage": "Garage",
       "corners": "Khúc cua",
+      "map": "Bản đồ",
       "multiplayer": "Chơi mạng",
       "lapTimes": "Thành tích vòng",
       "feedback": "Góp ý"
@@ -608,6 +609,15 @@
         "timeDetail": "Đông vào giờ cao điểm, thưa vào ban đêm",
         "room": "Phòng riêng không có xe cộ. Chỉ có khi bạn lái một mình"
       }
+    },
+    "map": {
+      "title": "Bản đồ",
+      "mapLabel": "Bản đồ đường phố, hướng bắc ở trên",
+      "you": "Bạn",
+      "others": "Xe khác",
+      "sprint": "Điểm xuất phát sprint",
+      "trap": "Bẫy tốc độ",
+      "finish": "Đích"
     },
     "corners": {
       "title": "Khúc cua",

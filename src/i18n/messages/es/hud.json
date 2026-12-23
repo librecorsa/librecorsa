@@ -522,6 +522,7 @@
       "conditions": "Condiciones",
       "garage": "Garaje",
       "corners": "Curvas",
+      "map": "Mapa",
       "multiplayer": "Multijugador",
       "lapTimes": "Tiempos de vuelta",
       "feedback": "Comentarios"
@@ -608,6 +609,15 @@
         "timeDetail": "Mucho en las horas pico, poco de noche",
         "room": "En una sala privada no hay tráfico, solo cuando conduces a solas"
       }
+    },
+    "map": {
+      "title": "Mapa",
+      "mapLabel": "Mapa de las calles de la ciudad, con el norte arriba",
+      "you": "Tú",
+      "others": "Otros coches",
+      "sprint": "Salida de sprint",
+      "trap": "Radar",
+      "finish": "Meta"
     },
     "corners": {
       "title": "Curvas",

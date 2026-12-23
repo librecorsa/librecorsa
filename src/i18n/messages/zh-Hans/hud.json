@@ -522,6 +522,7 @@
       "conditions": "赛道条件",
       "garage": "车库",
       "corners": "弯道",
+      "map": "地图",
       "multiplayer": "多人联机",
       "lapTimes": "圈速纪录",
       "feedback": "意见反馈"
@@ -608,6 +609,15 @@
         "timeDetail": "高峰时段密集，夜间稀少",
         "room": "私人房间里没有车流，只有单独驾驶时才有"
       }
+    },
+    "map": {
+      "title": "地图",
+      "mapLabel": "城市街道地图，上方为北",
+      "you": "你",
+      "others": "其他车辆",
+      "sprint": "冲刺赛起点",
+      "trap": "测速点",
+      "finish": "终点"
     },
     "corners": {
       "title": "弯道",
