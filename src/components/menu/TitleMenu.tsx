@@ -411,6 +411,7 @@ const Credits: React.FC = () => {
   return (
     <div className="flex flex-col gap-4.5">
       <p className="m-0 max-w-[760px] text-[18px] leading-snug font-semibold text-lc-chalk sm:text-[20px]">{tx("intro")}</p>
+      <p className="lc-body m-0 max-w-[70ch]">{tx("modsPermission")}</p>
 
       <ModderSupport />
       <CreditSupporters />

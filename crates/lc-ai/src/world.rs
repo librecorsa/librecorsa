@@ -369,9 +369,7 @@ impl CarSlot {
         self.vehicle.reset(x, z, yaw, 0.0, true, env.ground, env.walls);
         // What steered it carried the blow-up in its integrators: the driver starts again from the centre of the road
         if let Some(d) = self.driver.as_mut() {
-            let tyre_grip_ref = d.tyre_grip_ref;
-            *d = AiDriverState::new(Arc::clone(&d.plan), d.cfg);
-            d.tyre_grip_ref = tyre_grip_ref;
+            d.start_over();
             if let Some(a) = ai {
                 d.hold_lane(a.track, s, 0.0);
             }
@@ -418,8 +416,8 @@ impl CarSlot {
         }
         let mut vin = *input;
         // An autonomous driver's speed cap and skill, for its energy
-        let skill = self.driver.as_ref().map_or(AiDriverConfig::default().skill, |d| d.cfg.skill);
-        let mut ai_energy = (self.control.is_some() || self.driver.is_some()).then_some((f64::INFINITY, skill));
+        let (skill, ers_intent) = self.driver.as_ref().map_or((AiDriverConfig::default().skill, None), |d| (d.cfg.skill, d.cfg.ers_intent));
+        let mut ai_energy = (self.control.is_some() || self.driver.is_some()).then_some((f64::INFINITY, skill, ers_intent));
         // The page's cap on a driven car's target speed (∞ none: the min leaves the driver's own as it was); a car it
         // holds (on the grid, parked) is on the hold's inputs, its driver and control idle until let go
         let field_cap = crate::js::min(self.field.cap_ms, self.pit.approach_cap_ms);
@@ -429,11 +427,11 @@ impl CarSlot {
         } else if self.pit.in_pit_lane()
             && let Some(lane) = pit_lane
         {
-            vin = lane.compute_pit_inputs(&mut self.pit, &self.vehicle, self.field.cap_ms, FIXED_DT);
+            vin = lane.compute_pit_inputs(&mut self.pit, &self.vehicle, field_cap, FIXED_DT);
         } else if let Some(ctl) = self.control.as_mut() {
             let state = control_state_of(&self.vehicle, &self.road, self.last_steer);
             let out = ctl.update(FIXED_DT, &state, self.clear_behind);
-            ai_energy = Some((out.speed_cap_ms, skill));
+            ai_energy = Some((out.speed_cap_ms, skill, ers_intent));
             if !out.autopilot {
                 // Startled, its pedals held as they were for its reaction time: its ABS still works the brake. Spinning
                 // or stopped, both feet in, locked: a spinning car sliding on locked wheels goes straight on, and one
@@ -928,6 +926,7 @@ impl SimWorld {
         }
         if self.physics_model == PhysicsModel::V4 {
             self.step_wakes_v4();
+            self.look_at_water();
         }
         self.step_cars(inputs);
         self.resolve_contacts();
@@ -1266,7 +1265,8 @@ impl SimWorld {
     /// The limits the AI driver of the car at grid place `car_idx` plans on: its grip share, then per speed of its
     /// table `[speed (m/s), cornering (g), braking (g), full-throttle acceleration (g)]` on level ground before the grip
     /// share (the plan's level-ground cornering at `v` is `lat_g(v) · G · grip`, its braking `brake_g(v) · G · grip`).
-    /// A V4 car with a V4 table plans on it ([`crate::ggv_tables_v4`]). `None` for an empty place or a car with no AI
+    /// A V4 car with a V4 table plans on it ([`crate::ggv_tables_v4`]), on a wet road on what the water it plans on leaves
+    /// of it ([`crate::wet_plan`]). `None` for an empty place or a car with no AI
     /// driver.
     #[must_use]
     pub fn ai_plan_limits(&self, car_idx: usize) -> Option<(f64, Vec<[f64; 4]>)> {
@@ -1274,7 +1274,11 @@ impl SimWorld {
         let d = self.slots.iter().find(|s| usize::from(s.car_index) == idx)?.driver.as_ref()?;
         let l = &d.plan.limits;
         let t = l.table;
-        Some((l.grip_scale, (0..t.speeds_ms.len()).map(|k| [t.speeds_ms[k], t.lat_g[k], t.brake_g[k], t.accel_g[k]]).collect()))
+        let row = |k: usize| {
+            let v = t.speeds_ms[k];
+            l.wet.as_ref().map_or([v, t.lat_g[k], t.brake_g[k], t.accel_g[k]], |w| [v, t.lat_g[k] * w.lateral(v), t.brake_g[k] * w.braking(v), l.traction(v) / crate::planner::G])
+        };
+        Some((l.grip_scale, (0..t.speeds_ms.len()).map(row).collect()))
     }
 
     /// The unloaded radius (m) of the tyres of the car at grid place `car_idx`, `[front, rear]`, on its current
@@ -1286,6 +1290,19 @@ impl SimWorld {
         let idx = grid_place(car_idx).ok()?;
         let v = &self.slots.iter().find(|s| usize::from(s.car_index) == idx)?.vehicle;
         Some([v.tyre_radius_of(&v.wheels[0]), v.tyre_radius_of(&v.wheels[2])])
+    }
+
+    /// How full each grid place's battery is, a share of its store; −1 where there is no car or it has no battery. For
+    /// a page whose racecraft decides what the AI cars do with theirs ([`crate::energy_rules::ErsIntent`]).
+    #[must_use]
+    pub fn battery_shares(&self) -> [f32; MAX_GRID_CARS] {
+        let mut out = [-1.0; MAX_GRID_CARS];
+        for s in self.slots.iter().filter(|s| has_battery(&s.vehicle)) {
+            #[allow(clippy::cast_possible_truncation)]
+            let share = (s.vehicle.ers_energy_j / s.vehicle.config.ers.ers_max_charge) as f32;
+            out[usize::from(s.car_index)] = share;
+        }
+        out
     }
 
     /// The physics cars spawned from now on run; cars already on the grid keep theirs.
@@ -1717,6 +1734,7 @@ fn control_state_of(v: &VehiclePhysics, road: &RoadFrame, steer: f64) -> AiContr
         steer,
         throttle: v.telemetry.throttle,
         brake: v.telemetry.brake,
+        v4: v.model == PhysicsModel::V4,
     }
 }
 
@@ -2390,8 +2408,10 @@ impl SimWorld {
         if let Some(rho) = self.air_density {
             options.air_density = Some(rho);
         }
-        // The place's compound and air, so the start state is built on them
-        options.compound = tyres.compound.map(|c| options.config.compound_for_slot(c));
+        // The place's compound and air, so the start state is built on them. On V4 a place told none (an AI car's) starts
+        // on the one the player's car does
+        let start = (self.physics_model == PhysicsModel::V4).then(|| options.config.v4_start_slot());
+        options.compound = tyres.compound.or(start).map(|c| options.config.compound_for_slot(c));
         if let Some(w) = weather {
             options.air_density = Some(w.air_density(rho_27));
             options.ambient_c = Some(w.ambient_c);

@@ -16,6 +16,10 @@ export const V4_BRAKE_FRONT_SHARE: Readonly<Partial<Record<VehicleModelId, numbe
   "zonda-c12r": 0.673,
   "copa-montana": 0.635,
   "f12026-car": 0.565,
+  "mclaren-mp4-13": 0.565,
+  "fr35-2014": 0.57,
+  "legends-car": 0.655,
+  "mx5-cup": 0.73,
 };
 
 /** Under this front share a car brakes on its rear axle alone and has no bias to dial (`F12026CarSim.setLiveTuner`) */

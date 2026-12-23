@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import type { CarTelemetry, TireCompound } from "@/types/f1";
 import { CompoundGlyph } from "@/components/ui/badges/CompoundBadge";
 import { Icon } from "@/components/ui/icons/Icon";
@@ -37,7 +37,7 @@ import { type ErsState } from "./game-style-parts";
 import { HotEl, HotHudProvider, HotSlot, useHotCtx, useHotLayer } from "../hot-hud";
 import type { HotCtx, HotField } from "../hot-hud-writer";
 import { anchor, gearLabel, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
-import { BLADE_W, CORNER_EDGE, DEEP, EDGE, HARD, LBL, LBL_TYPE, NONE, PLATE, scaleOf, useBladeFit, useBladeWords, useOwnWidth, type Words } from "./BladeParts";
+import { BLADE_W, CORNER_EDGE, DEEP, EDGE, HARD, LBL, LBL_TYPE, NONE, PLATE, scaleOf, useBladeFit, useBladeWords, useOwnWidth, useRoomUnder, type Words } from "./BladeParts";
 import { cornerBeside } from "./corner-beside";
 import { BladeMap, BladeOrder } from "./BladeOrder";
 
@@ -710,6 +710,14 @@ export const BladeHud: React.FC<HudDesignProps> = ({
   const w = useBladeWords();
   const { s, half } = useBladeFit(scale);
   const [leftRef, leftW] = useOwnWidth();
+  const headRef = useRef<HTMLDivElement | null>(null);
+  const extraRef = useRef<HTMLDivElement | null>(null);
+  const cornerRef = useRef<HTMLDivElement | null>(null);
+  const bottomLeftRef = useCallback((el: HTMLDivElement | null) => {
+    leftRef(el);
+    cornerRef.current = el;
+  }, [leftRef]);
+  const room = useRoomUnder(headRef, extraRef, cornerRef);
   const inputs = !ffb || Boolean(showTrace);
   const [rightRef, rightW] = useOwnWidth();
   const centre = anchor(s, "bottom center");
@@ -729,15 +737,30 @@ export const BladeHud: React.FC<HudDesignProps> = ({
   };
   // Drawn out here so the trace's own render never redraws them: they keep themselves up to date
   const pedals = <PedalBars t={t} showFfb={false} showClutch={false} />;
+  // A race's split gaps and damage, under the circuit. Where the inputs leave no room for both the split gaps are left
+  // out (the order window has the same gaps), and where there is none for the damage either it stands beside the inputs,
+  // above the blade's bar: under the lap timing it hid the car's own mirror
+  const place = t.race ? room : "all";
+  const extras = leftExtra ? (
+    <div
+      ref={extraRef}
+      className={`flex flex-col gap-2 ${place === "beside" ? "absolute left-full ml-2 w-max" : "relative mt-3 w-full"} ${place === "all" ? "" : "[&>[data-hud-splits]]:invisible [&>[data-hud-splits]]:absolute"} ${HARD}`}
+      style={place === "beside" ? { bottom: cornerBottom("left", leftW, left) === EDGE ? Math.round((108 * bladeK) / scaleOf(left)) : 0 } : undefined}
+    >
+      {leftExtra}
+    </div>
+  ) : null;
 
   return (
     <HotHudProvider value={layer}>
     <div className="pointer-events-none absolute inset-0 select-none">
       {/* Top left: the order window, the circuit under it, then the split gaps, damage and lap board */}
       <div className="absolute flex w-[408px] flex-col items-start" style={{ top: EDGE, left: EDGE, ...anchor(s, "top left") }}>
-        <BladeOrder t={t} w={w} compound={compound} lapInvalid={lapInvalid} gaps={towerGaps === "leader" ? "leader" : "you"} weather={weather} />
-        <BladeMap map={map} t={t} local={mapMode === "local"} label={w.map} className="mt-6 ml-2" />
-        {leftExtra ? <div className={`mt-3 flex w-full flex-col gap-2 ${HARD}`}>{leftExtra}</div> : null}
+        <div ref={headRef} className="flex w-full flex-col items-start">
+          <BladeOrder t={t} w={w} compound={compound} lapInvalid={lapInvalid} gaps={towerGaps === "leader" ? "leader" : "you"} weather={weather} />
+          <BladeMap map={map} t={t} local={mapMode === "local"} label={w.map} className="mt-6 ml-2" />
+        </div>
+        {place === "beside" ? null : extras}
       </div>
 
       {/* Top right: lap timing. The weather is in the order window's footer, so the shared weather panel is not drawn */}
@@ -748,9 +771,10 @@ export const BladeHud: React.FC<HudDesignProps> = ({
       {/* Bottom left: the driver's inputs without a force-feedback wheel (or with the Input trace setting on), the
           wheel's force meter with one; under the touch controls, their steering pad's */}
       {!touch && (ffb || inputs) ? (
-        <div ref={leftRef} className={`absolute flex flex-col items-start gap-2 ${HARD}`} style={{ bottom: cornerBottom("left", leftW, left), left: CORNER_EDGE, ...left }}>
+        <div ref={bottomLeftRef} className={`absolute flex flex-col items-start gap-2 ${HARD}`} style={{ bottom: cornerBottom("left", leftW, left), left: CORNER_EDGE, ...left }}>
           {inputs ? <BladeInputs pedals={pedals} /> : null}
           {ffb}
+          {place === "beside" ? extras : null}
         </div>
       ) : null}
 

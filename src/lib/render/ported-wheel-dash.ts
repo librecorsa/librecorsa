@@ -9,7 +9,7 @@ import {
   type LiveWheelScreen,
 } from "./gt3-dash-display";
 import { LazyDashScreen } from "./simhub-dash/lazy-screen";
-import { cabinBacklight } from "./cabin-backlight";
+import { backlit, cabinBacklight, nightlit } from "./cabin-backlight";
 
 /** One shift light: its node under `STEER`, the rpm it comes on at and its colour (0..1 RGB) */
 interface RevLed {
@@ -70,6 +70,19 @@ const BODY_DASHES: Readonly<Record<string, { url: string; material: string }>> =
 };
 
 /**
+ * LCDs with black digits lit from behind, by car: the screen's material, and the colour and strength its own picture
+ * glows with, all day or (`nightOnly`) as the daylight goes. The model carries only the picture
+ */
+const LIT_SCREENS: Readonly<Record<string, { material: string; color: readonly [number, number, number]; glow: number; nightOnly?: boolean }>> = {
+  // The Euro NASCAR's blue dash logger, lit whenever the car runs [spec digital_instruments.ini FUEL_WARNING_1
+  // EMISSIVE 0,8,19]; the picture's grey is 0.009 linear, so this glow puts it at 0.8 of its blue
+  euronascar: { material: "lcd_013", color: [0, 8 / 19, 1], glow: 90 },
+  // The MX-5 Cup's grey LCD: daylight reads it, and at night it was as black as its digits. The mod gives it no light;
+  // this one is ours, about half as bright as the Euro NASCAR's at night
+  "mx5-cup": { material: "lcd_007", color: [1, 1, 1], glow: 0.12, nightOnly: true },
+};
+
+/**
  * The live steering wheel of a ported car: its screen (the `INT_DISPLAY` mesh under `STEER`, drawn by
  * `SteeringWheelDisplay` with the car's own LED range, or a dedicated prototype page for `lc-lmdh`) and its shift
  * lights (the `STEER` children the CAR node's `revLeds` extras list, which the rig puts on `STEER`: each lit in its
@@ -87,6 +100,8 @@ export class PortedWheelDash {
   private readonly blinkHz: number = 5;
   /** The texts the mod's digital_instruments.ini writes in the wheel's LCD windows (the CAR node's `digitalItems`) */
   private readonly items: AcDigitalItems | null = null;
+  /** The screen lit from behind (`LIT_SCREENS`): its meshes, the template's material and this car's lit copy */
+  private readonly litScreen: { meshes: THREE.Mesh[]; original: THREE.Material; mat: THREE.MeshStandardMaterial; unlit: () => void } | null = null;
   /** The baked dash on the body's dash screen (`BODY_DASHES`) */
   private readonly bodyDash: LazyDashScreen | null = null;
 
@@ -105,7 +120,8 @@ export class PortedWheelDash {
       table,
       revRange,
       carId === undefined ? undefined : WHEEL_SCREENS[carId],
-      bodyDash && new LazyDashScreen(root, { ...bodyDash, revRange, maxRpm: maxRpm ?? revRange[1] })
+      bodyDash && new LazyDashScreen(root, { ...bodyDash, revRange, maxRpm: maxRpm ?? revRange[1] }),
+      carId === undefined ? undefined : LIT_SCREENS[carId]
     );
   }
 
@@ -114,9 +130,25 @@ export class PortedWheelDash {
     table: RevLedTable | null,
     revRange: readonly [number, number],
     spec?: PortedWheelScreenConfig,
-    bodyDash?: LazyDashScreen
+    bodyDash?: LazyDashScreen,
+    litScreen?: (typeof LIT_SCREENS)[string]
   ) {
     this.bodyDash = bodyDash ?? null;
+    if (litScreen) {
+      const meshes: THREE.Mesh[] = [];
+      steer.parent?.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && !Array.isArray(m.material) && m.material.name === litScreen.material) meshes.push(m);
+      });
+      const original = meshes[0]?.material as THREE.MeshStandardMaterial | undefined;
+      if (original?.isMeshStandardMaterial && original.map) {
+        const mat = original.clone();
+        mat.emissive.setRGB(...litScreen.color);
+        mat.emissiveMap = original.map;
+        for (const m of meshes) m.material = mat;
+        this.litScreen = { meshes, original, mat, unlit: (litScreen.nightOnly ? nightlit : backlit)(mat, litScreen.glow) };
+      }
+    }
     if (spec?.kind === "lmdh") {
       this.screen = createLmdhWheelScreen(steer, revRange);
     } else {
@@ -171,7 +203,7 @@ export class PortedWheelDash {
       const live = new AcDigitalItems(steer, items);
       this.items = live.found ? live : null;
     }
-    this.found = this.screen !== null || this.leds.length > 0 || this.items !== null || this.bodyDash !== null;
+    this.found = this.screen !== null || this.leds.length > 0 || this.items !== null || this.bodyDash !== null || this.litScreen !== null;
   }
 
   update(t: CarTelemetry, nowMs: number, extra?: { deltaMs?: number | null; presetNotice?: { name: string; seq: number } | null }): void {
@@ -188,6 +220,12 @@ export class PortedWheelDash {
     this.screen?.dispose();
     this.items?.dispose();
     this.bodyDash?.dispose();
+    if (this.litScreen) {
+      const { meshes, original, mat, unlit } = this.litScreen;
+      unlit();
+      for (const m of meshes) m.material = original;
+      mat.dispose();
+    }
     for (const h of this.hiddenOverlays) h.mesh.visible = h.visible;
     this.hiddenOverlays.length = 0;
     for (const { meshes, originals, mat } of this.leds) {

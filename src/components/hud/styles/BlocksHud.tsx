@@ -544,10 +544,11 @@ const Inputs: React.FC<{ t: CarTelemetry; ffb: boolean }> = ({ t, ffb }) => {
   // is the TC level and its cut: a "5/12" here read as a second, different TC)
   const level = (n: number | undefined) => (n === undefined ? "--" : n === 0 ? w.aidOff : String(n));
   const hasErs = t.f12026?.hasErs ?? tuner?.hasErs ?? false;
-  // A hybrid's battery where the source shows the turbo's boost (gauge, over the atmosphere's 1 bar: 0.00 without a turbo)
+  // A hybrid's battery where the source shows the turbo's boost (gauge, over the atmosphere's 1 bar: 0.00 without a turbo,
+  // a dash where there is no reading)
   const fourth: [string, string] = hasErs
     ? ["ERS", `${Math.round(t.ersBatteryPercent)}%`]
-    : [w.turbo, Math.max(0, t.turboBoostBar - 1).toFixed(2)];
+    : [w.turbo, Number.isFinite(t.turboBoostBar) ? Math.max(0, t.turboBoostBar - 1).toFixed(2) : "--"];
   const cells: [string, string, boolean][] = [
     ["ABS", level(tuner?.absLevel), aids.abs],
     [w.brakeBias, tuner ? `${tuner.brakeBiasPct.toFixed(1)}%` : "--", false],

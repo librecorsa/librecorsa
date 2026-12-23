@@ -60,7 +60,7 @@ import { RaceControlConsole } from "./RaceControlConsole";
 import { EntryDialog, type EntryResult } from "./EntryDialog";
 import type { Entry } from "@/lib/net/entry-list";
 import { CUSTOM_ROOM_CODE_RE, normalizeRoomCode, ROOM_PASSWORD_MAX } from "@/lib/net/room-key";
-import { MAX_ROOM_AI, roomAiCapFor } from "@/lib/net/wire";
+import { MAX_ROOM_AI, ROOM_AI_ENABLED, roomAiCapFor } from "@/lib/net/wire";
 import { RACE_MINUTE_OPTIONS } from "@/lib/sim/race-length";
 import { aiSkillLabel } from "@/lib/sim/ai-tuning";
 import type { KeptReplayInfo } from "@/lib/drive-session";
@@ -71,7 +71,6 @@ import { loadStreamerMode, maskRoomCode, maskRoomCodesInText, saveStreamerMode, 
 import { broadcastLink } from "@/lib/net/broadcast-feed";
 import { markMpNameAsked, mpNameDraft, shouldAskMpName } from "@/lib/settings/mp-name-prompt";
 import { canChangeRoomCar, roomCarChoices } from "@/lib/cars/room-car-choices";
-import { v4PhysicsRequested } from "@/lib/sim/v4-realism";
 
 export interface MultiplayerPanelProps {
   p2pStatus?: P2PConnectionStatus;
@@ -396,9 +395,6 @@ function LobbySettingsCards({
   const racingLineRuleLabel = (rule: MpRacingLineRule) =>
     rule === "off" ? tx("racingLineOff") : rule === "zones" ? tx("racingLineZones") : tx("racingLinePlayer");
   const isPrivate = state.roomKind !== "public";
-  // On the V4 test physics (`?sim=v4`) the other cars are ghosts to this car whatever the room's rule, until V4 takes
-  // them into its own contact: said where the room's contact rule is (drive-session.ts `v4GhostsOthers`)
-  const v4Ghosts = typeof window !== "undefined" && v4PhysicsRequested(window.location.search);
   const weather = settings.weather ?? state.weather?.conditions.weather ?? "clear";
   const timeOfDay = settings.timeOfDay ?? state.weather?.conditions.timeOfDay ?? DEFAULT_SESSION_CONDITIONS.timeOfDay;
   const timeScale = settings.timeScale ?? state.weather?.conditions.timeScale ?? 0;
@@ -556,7 +552,24 @@ function LobbySettingsCards({
           hint: gridOrderHint(settings.gridOrder),
         },
     // AI drivers: a private room's, run on the host's device (fewer on a phone or tablet)
-    isPrivate
+    // (a private room without them says why, to the host who had them and to the guests)
+    isPrivate && !ROOM_AI_ENABLED
+      ? {
+          id: "aiDrivers",
+          label: tx("aiDrivers"),
+          // The read-out shows no hints (`SettingsCard`): the reason goes with the value there
+          read: (
+            <>
+              {tx("aiDriversOff")}
+              <span className="w-full text-lc-ui-sm font-normal text-lc-slate">{tx("aiDriversOffHint")}</span>
+            </>
+          ),
+          // The host's row keeps the reason as its hint
+          edit: <ReadValue>{tx("aiDriversOff")}</ReadValue>,
+          hint: tx("aiDriversOffHint"),
+        }
+      : null,
+    isPrivate && ROOM_AI_ENABLED
       ? {
           id: "aiDrivers",
           label: tx("aiDrivers"),
@@ -575,7 +588,7 @@ function LobbySettingsCards({
           hint: aiCap < MAX_ROOM_AI ? tx("aiDriversHintPhoneMax", { max: aiCap }) : tx("aiDriversHintMax", { max: aiCap }),
         }
       : null,
-    isPrivate && aiDrivers > 0
+    isPrivate && ROOM_AI_ENABLED && aiDrivers > 0
       ? {
           id: "aiSkill",
           label: tr("menu.raceRules.aiLevel"),
@@ -680,9 +693,8 @@ function LobbySettingsCards({
             />
           ),
           // (switched off, the room goes back to the default, a ghosted lap 1; one set to full contact says so)
-          hint: v4Ghosts
-            ? tx("v4GhostsHint")
-            : settings.collisions === "off"
+          hint:
+            settings.collisions === "off"
               ? tx("ghostModeOnHint")
               : settings.collisions === "on"
                 ? collisionHint("on")
@@ -758,7 +770,7 @@ function LobbySettingsCards({
               onChange={(collisions) => set({ collisions })}
             />
           ),
-          hint: v4Ghosts ? tx("v4GhostsHint") : collisionHint(settings.collisions),
+          hint: collisionHint(settings.collisions),
         }
       : null,
   ];
@@ -802,8 +814,6 @@ function LeftDialog({ left, onClose }: { left: LeftNotice | undefined; onClose: 
           }
         : l.why === "version"
           ? { title: tx("versionTitle"), body: tx("versionBody"), todo: tx("versionDo") }
-          : l.why === "physics"
-            ? { title: tx("physicsTitle"), body: tx("physicsBody"), todo: tx("physicsDo") }
             : l.why === "graphics"
               ? { title: tx("graphicsTitle"), body: tx("graphicsBody"), todo: tx("graphicsDo") }
               : { title: tx("lostHostTitle"), body: tx("lostHostBody"), todo: tx("lostHostDo") };

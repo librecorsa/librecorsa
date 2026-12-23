@@ -1,10 +1,10 @@
 /**
- * Race fuel on V4 before V4 has driven the race's own circuit: what each car burns a kilometre there
- * (v4-fuel-per-km.json, written by crates/lc-ai/tests/v4_fuel_per_km.rs: the most of three circuits' flying laps by
- * V4's own AI driver), and whether a race set up in the menu fits in the car's tank.
+ * Race fuel on V4: what each car burns a kilometre there (v4-fuel-per-km.json, written by
+ * crates/lc-ai/tests/v4_fuel_per_km.rs: the most of three circuits' flying laps by V4's own AI driver), and whether a
+ * race set up in the menu fits in the car's tank.
  *
- * V4's own lap of the race's circuit (`measure_lap`, v4-ai-field.ts) replaces the table once it is there. The TS car's
- * lap is never used: it is another engine's burn.
+ * V4's own lap of the race's circuit (`measure_lap`) is not asked for: it holds up the race (v4-ai-field.ts). The TS
+ * car's lap is never used: it is another engine's burn.
  *
  * No three.js and no DOM.
  */
@@ -18,6 +18,12 @@ import table from "./v4-fuel-per-km.json";
 
 /** On top of the table's burn: another circuit may ask more of the car than the three it was measured on */
 export const V4_FUEL_TABLE_MARGIN = 1.1;
+/**
+ * The margin on a lap under `TIGHT_LAP_M`, slow corners one after another: at Spielberg's inner layout (0.9 km) the AMG
+ * burns 1.46 times its row a kilometre and the Liana 1.28, a prototype under one
+ */
+export const V4_FUEL_TIGHT_MARGIN = 1.5;
+const TIGHT_LAP_M = 1000;
 /** The run from the back of a full grid to the line (m), for a check made before the grid is drawn */
 const GRID_RUN_M = 250;
 
@@ -47,7 +53,7 @@ export function v4TableFuelLap(vehicle: string | undefined, lapM: number, lapS?:
     kgPerLap: (row.kgPerKm * lapM) / 1000,
     lapS: lapS !== undefined && lapS > 0 ? lapS : lapM / (row.kmh / 3.6),
     tankKg,
-    margin: V4_FUEL_TABLE_MARGIN,
+    margin: lapM < TIGHT_LAP_M ? V4_FUEL_TIGHT_MARGIN : V4_FUEL_TABLE_MARGIN,
   };
 }
 

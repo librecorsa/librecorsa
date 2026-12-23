@@ -319,6 +319,7 @@
   "lapSummary.pb": "Badge: personal best lap. Short form; keep it 2-3 letters.",
   "lapSummary.invalidWall": "Badge: the lap doesn't count because the car touched a wall or barrier.",
   "lapSummary.invalidLimits": "Badge: the lap doesn't count because the car left the track.",
+  "lapSummary.invalidStart": "Badge: a hill climb's run doesn't count because the car was not standing still at its start spot before it set off. 'Standing start' is the motorsport term.",
   "lapSummary.autopilot": "Badge: the computer drove part of the lap, so it isn't put on the online board.",
   "lapSummary.online": "Badge: the lap went up to the online board.",
   "lapSummary.onlineRank": "Badge: the lap's place on the online board. P = position. {rank}: a number.",

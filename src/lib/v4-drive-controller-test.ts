@@ -849,7 +849,7 @@ async function main(): Promise<void> {
       /out\.hasSky = true/.test(stateBody) && /solarIrradianceWm2\(sunElevationDeg\(w\.clockH\), w\.cloudCover\)/.test(stateBody) && /out\.humidity = w\.humidityPct \/ 100/.test(stateBody) && /out\.surfacePreset = /.test(stateBody) && /out\.fullGripHeld = env\.trackEvolution\.fullGrip/.test(stateBody) && /out\.roadRestarts = env\.weatherRestarts/.test(stateBody),
       stateBody.slice(0, 120)
     );
-    check("6a. practice damage is not judged on the TS shadow while V4 draws the car (V4 judges its own)", /const soloDamage = soloDamageOn\(\) && !v4Reads\(\) \? practiceDamage : null;/.test(session) && /v4DamageLevel = aiField \? aiField\.damageLevel : soloDamageOn\(\) \? settingsNow\.practiceDamage : "off";/.test(session));
+    check("6a. practice damage is not judged on the TS shadow while V4 draws the car (V4 judges its own)", /const soloDamage = soloDamageOn\(\) && !v4Reads\(\) \? practiceDamage : null;/.test(session) && /v4DamageLevel = aiField \? aiField\.damageLevel : mpRace \? \(mpRace\.start\.rules\?\.damage \?\? "off"\) : soloDamageOn\(\) \? settingsNow\.practiceDamage : "off";/.test(session));
     check("6a. the road (its water per wheel, rubber, wake) is read at V4's car while V4 draws it, the weather V4 is told with it", /trackEnv\.placeAt\(physics, v4Reads\(\) && v4EnvPlaced \? v4EnvPlace : null\);\n\s*trackEnv\.update\(/.test(session) && /v4EnvPlace\.wheels = v4Fx \? v4Fx\.wheels : NO_PLACE_WHEELS;/.test(session) && /v4EnvPlace\.sMeters = v4OnLap\.s;/.test(session));
   });
 
@@ -1004,6 +1004,32 @@ async function main(): Promise<void> {
       sock.reply(frame(WS_FRAME_KIND.POSES, 31, SAB_POSES_OFFSET, CarPoseFrame.size));
       v4.frame({}, 1 / 60, 868);
       check("6c. the first pose after the spawn: drawn again", v4.drawnPose(pos, quat) && pos.x === 31);
+      {
+        // Moved as it is (a car fallen through the ground): `place_car` alone, no new car, and drawn all the while
+        const drive = v4.controller;
+        const asked: unknown[] = [];
+        const n2 = sock.texts.length;
+        drive.fieldCall = async (name, args) => (asked.push([name, ...args]), { applied: true, result: null });
+        v4.moveCar({ x: 12, y: 3, z: -7, yawRad: 0.5, speedMs: 0 });
+        await settle();
+        v4.frame({}, 1 / 60, 885);
+        await settle();
+        check("6c. moveCar: place_car alone, at the pose given; no new car, drawn on", JSON.stringify(asked) === '[["place_car",0,12,3,-7,0.5,0]]' && sock.texts.length === n2 && v4.drawnPose(pos, quat), `${JSON.stringify(asked)} ${sock.texts.length - n2}`);
+        // A sim without the call, or one that refuses it (told in the log): the respawn, at the TS car's pose
+        for (const answer of ["lacks", "refuses"]) {
+          const n3 = sock.texts.length;
+          drive.fieldCall = async () => {
+            if (answer === "refuses") throw new Error("no");
+            return { applied: false, result: null };
+          };
+          v4.moveCar({ x: 12, y: 3, z: -7, yawRad: 0.5, speedMs: 0 });
+          await settle();
+          v4.frame({}, 1 / 60, 902);
+          await settle();
+          check(`6c. moveCar on a sim that ${answer} it: a respawn`, sock.texts.slice(n3).map((m) => m.type).join() === "applySetup,spawnCar", sock.texts.slice(n3).map((m) => m.type).join());
+        }
+        check("6c. ... the refusal told once", warns.splice(0).length === 1);
+      }
 
       sock.reply({ type: "ffbStatus", nativeFfbActive: true, suppressWebHid: false, errorCode: "0x800700AA" });
       await settle();
@@ -1262,7 +1288,7 @@ async function main(): Promise<void> {
         return true;
       }
     });
-    check("6d. all 30 cars serialize", all.length === 30 && bad.length === 0, bad.join());
+    check("6d. all 36 cars serialize", all.length === 36 && bad.length === 0, bad.join());
 
     // A circuit with no road collider: V4 on flat ground, never drawn
     const s3 = new StubDrive();

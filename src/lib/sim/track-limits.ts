@@ -521,6 +521,11 @@ export class TrackLimitsMonitor {
     };
   }
 
+  /** A hill climb's car backed up behind its start spot: a run from there does not count (run-start.ts) */
+  noteBackedUp(nowMs: number): void {
+    this.message = { kind: "lap_invalid", text: t("game.trackLimits.startBackedUp"), detail: t("game.trackLimits.startFromSpot"), atMs: nowMs };
+  }
+
   get mode(): TrackLimitsSession {
     return this.session;
   }

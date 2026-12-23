@@ -39,7 +39,8 @@ export default function AboutPage() {
           <Link href="/circuits" className={TEXT_LINK}>
             circuit
           </Link>{" "}
-          lists, complete with creator credits.
+          lists, complete with creator credits. Mods are used with permission from their original modders, unless their
+          credits say otherwise.
         </p>
         <dl className="m-0 flex max-w-[68ch] flex-col">
           {GAME_FACTS.map((fact) => {

@@ -126,9 +126,10 @@ Outside races (in practice and Time Trials), track-limits enforcement is strict:
 - **Final-corner forfeit zone:** Going off-track or touching a barrier inside the final-corner zone (from `120 m` before the final turn's apex, or `450 m` before start/finish on circuits without turn markers, never extending past Sector 3; on the out-lap, the whole run from the hot-lap start) through the timing line invalidates **both the current lap and the next lap** so you cannot carry an illegal launch onto the main straight. Restarting clears the next-lap forfeit. Using **Flashback** in practice or time trials also invalidates the current lap, and rewinding across Start/Finish or inside Sector 3 forfeits the next lap as well.
 - **Course cuts:** Skipping part of the circuit triggers `"Course cut · lap deleted"`.
 - **Wall contact:** Touching a barrier while moving (from `2 m/s`) deletes the lap with `"Wall contact · lap deleted"`, however lightly. Scraping or bouncing along a wall counts once, until the car has been clear of every barrier for `3 s`. The pit lane is not judged. On hill climbs, any barrier contact ends the run immediately.
+- **Hill climb starts:** A run counts only from a standing start at the start spot (`6 m` before the line). Backing up behind it for a longer run-up shows `"Backed up · run won't count"`; stop at the start spot again or restart.
 - **Autopilot:** Laps where autopilot was engaged at any point display locally but are never ranked.
 
-Invalid laps display **Invalid: track limits** or **Invalid: touched a barrier** on the lap card. Before accepting an upload, the server validates that the lap starts and ends at the timing line (except hill climbs), sector times sum to total lap time, lap time matches ghost telemetry duration, speeds match distance covered without exceeding `420 km/h` or teleporting, acceleration stays within each car's physical limit (checked over every second of the lap), and the lap matches the current physics version.
+Invalid laps display **Invalid: track limits**, **Invalid: touched a barrier** or **Invalid: no standing start** on the lap card. Before accepting an upload, the server validates that the lap starts and ends at the timing line (except hill climbs), sector times sum to total lap time, lap time matches ghost telemetry duration, speeds match distance covered without exceeding `420 km/h` or teleporting, acceleration stays within each car's physical limit (checked over every second of the lap), and the lap matches the current physics version.
 
 > **Honest limitation:** Server checks catch casual tampering (such as attaching a faster lap time to a genuine ghost), but browser-side telemetry cannot cryptographically prove a lap was genuinely driven; a carefully fabricated payload can still pass. If you spot a cheated time, click the driver's name to open their profile and press the flag beside the lap to open a pre-filled **[Lap Issue]** report on GitHub. Drivers found cheating lose their laps and can be barred from the boards.
 
@@ -202,7 +203,7 @@ The page covers:
 - **Daily activity:** 30-day daily trends (hours, sessions, laps, countries) and average hours by day of the week.
 - **Circuits & cars:** Top active circuits and cars (requiring at least **10 sessions** in the 30-day window), driving-mode shares (`practice`, `time_trial`, `ai_race`, `open_race`, `room_race`), and top 15 countries (`≥ 10` sessions).
 - **How people play:** Independent 30-day hour shares by input device (`keyboard`, `controller`, `wheel`, `touch`), device class (`desktop`, `tablet`, `phone`), assists (`pro`, `semi_pro`, `assisted`), and weather (`dry`, `wet`).
-- **Boards & races:** Standing lap counts, 30-day board realism/tyre splits, recent weekly challenge participation, and scheduled open-race volume, grid size, and finish rate.
+- **Boards & races:** Standing lap counts, 30-day board tyre splits, recent weekly challenge participation, and scheduled open-race volume, grid size, and finish rate.
 
 ### Public JSON endpoints
 

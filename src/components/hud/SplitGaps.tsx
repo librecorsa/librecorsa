@@ -75,7 +75,7 @@ export const SplitGaps: React.FC<{ splits: RaceSplits | undefined; variant?: "pi
   if (variant === "panel") {
     // Stacked under the timing tower, so the middle of the screen stays on the road
     return (
-      <div className={`flex w-full flex-col gap-1.5 rounded-lc-tile px-3.5 py-2.5 ${HUD_GLASS}`} aria-label={region}>
+      <div data-hud-splits className={`flex w-full flex-col gap-1.5 rounded-lc-tile px-3.5 py-2.5 ${HUD_GLASS}`} aria-label={region}>
         {splits.ahead ? <Split split={splits.ahead} side="ahead" wide /> : null}
         {splits.behind ? <Split split={splits.behind} side="behind" wide /> : null}
       </div>

@@ -190,6 +190,8 @@ export interface TelemetrySource {
   getSnapshot: () => CarTelemetry;
   /** Moves when a snapshot updated in place should be read again (`HotTelemetrySource.version`) */
   version?: () => number;
+  /** ... and its newest reading as an object of its own, which React renders from (`HotTelemetrySource.commit`) */
+  commit?: () => CarTelemetry;
 }
 
 interface F1TelemetryHudProps extends MultiplayerPanelProps {
@@ -519,9 +521,11 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const structGated = hotHud || (preset === "sim-telemetry" && !phone && Boolean(telemetrySource));
 
   const fallbackTelemetry = useCallback(() => props.telemetry, [props.telemetry]);
-  const liveSnapshot = telemetrySource?.getSnapshot ?? fallbackTelemetry;
+  // V4's store updates one object in place: React renders from its commits, a new object each (`commit`)
+  const liveSnapshot = telemetrySource?.commit ?? telemetrySource?.getSnapshot ?? fallbackTelemetry;
   const gate = useRef<{ from: () => CarTelemetry; read: () => CarTelemetry } | null>(null);
-  if (gate.current === null || gate.current.from !== liveSnapshot) gate.current = { from: liveSnapshot, read: createHudStructGate(liveSnapshot, telemetrySource?.version) };
+  if (gate.current === null || gate.current.from !== liveSnapshot)
+    gate.current = { from: liveSnapshot, read: createHudStructGate(telemetrySource?.getSnapshot ?? fallbackTelemetry, telemetrySource?.version, telemetrySource?.commit) };
   const liveTelemetry = useSyncExternalStore(
     telemetrySource?.subscribe ?? noTelemetrySubscribe,
     structGated ? gate.current.read : liveSnapshot,

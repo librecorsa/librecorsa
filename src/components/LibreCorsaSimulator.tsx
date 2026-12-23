@@ -5,6 +5,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { useTranslations } from "use-intl/react";
 import { t as tr } from "@/i18n/runtime";
 import { sendReport } from "@/lib/net/report-client";
+import { sessionPhase } from "@/lib/loading/swap-phase";
 import type { ReportProps } from "@/components/hud/ReportDriverDialog";
 import { ACTIVE_TRACK_ID, DEFAULT_TRACK_ID, TURN_METADATA, getActivePointToPoint, getActiveTrackData, resolveLivery } from "@/lib/track-data";
 import { FfbPairPrompt } from "@/components/hud/FfbPairPrompt";
@@ -57,8 +58,8 @@ import type { RaceDirectorProps } from "@/components/hud/RaceDirectorDialog";
 import { pageBuild } from "@/lib/build-id";
 import { PHYSICS_VERSION } from "@/lib/sim/lap-types";
 import { GhostPlayer } from "@/lib/sim/lap-recorder";
-import { currentBoardBase, lapBoardClass, lapConditionsNow, lapGoesOnBoards, lapHasModContent, lapModCar, UNNAMED_MOD_CAR, type LapConditions, type LapRecording, type LapSummaryData, type LeaderboardEntry } from "@/lib/sim/lap-types";
-import { WALL_HIT_OFF_BOARDS } from "@/lib/sim/wall-hit";
+import { currentBoardBase, lapBoardClass, lapConditionsNow, isLapOfCurrentPhysics, lapGoesOnBoards, lapHasModContent, lapModCar, UNNAMED_MOD_CAR, type LapConditions, type LapRecording, type LapSummaryData, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { WALL_HIT_OFF_BOARDS, SLOW_SIM_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { exportLapFile, importLapFile, listBestLaps, loadBestLap, loadLatestLap, saveBestLapIfFaster, saveLatestLap } from "@/lib/sim/ghost-store";
 import { recordDrivingTime, recordLapDistance } from "@/lib/sim/driver-stats";
 import { sectorSplitsFromSamples, selectCarBestLap, type SessionLapEntry } from "@/lib/sim/lap-analysis";
@@ -75,7 +76,6 @@ import {
   renameOnBoard,
   saveBoardMiss,
   MOD_LAP,
-  V4_LAP,
   type SubmitResult,
 } from "@/lib/net/leaderboard";
 import { boardWords } from "@/lib/net/board-words";
@@ -113,7 +113,7 @@ import { brakeSetupOf } from "@/lib/input/v4-brake-map";
 import { applyConditionsChoice, effectiveConditions, resolveTimeOfDay, type RoomConditionsOverride, type SessionConditions } from "@/lib/sim/weather";
 import { getTrackInfo, LISTED_TRACKS, trackDefaultTimeOfDay, TRACKS } from "@/lib/track-registry";
 import { roomTrackStatus } from "@/lib/mods/room-content";
-import { isRoomAiId, roomAiCapFor, type StewardCall } from "@/lib/net/wire";
+import { isRoomAiId, ROOM_AI_ENABLED, roomAiCapFor, type StewardCall } from "@/lib/net/wire";
 import { racePresenceOf, raceRosterOf } from "@/lib/sim/room-ai-roster";
 import type { RaceKind } from "@/lib/sim/race-history";
 import { requestShellSync } from "@/lib/service-worker";
@@ -172,6 +172,7 @@ import { UiSound } from "@/components/ui/sound/UiSound";
 import { GpuLostNotice } from "@/components/menu/GpuLostNotice";
 import { PhysicsLostNotice } from "@/components/menu/PhysicsLostNotice";
 import type { PhysicsLostKind } from "@/lib/sim/v4-start-wait";
+import { testHooksOn } from "@/lib/sim/test-hooks";
 import { BrowserAdviceNotice } from "@/components/menu/BrowserAdviceNotice";
 import { markAdviceSaid } from "@/lib/render/browser-advice";
 import { noteLoadMilestone, noteShell, noteSimulatorMounted } from "@/lib/render/load-profiler";
@@ -370,6 +371,7 @@ function samePeerStats(a: readonly PeerNetStats[], b: readonly PeerNetStats[]): 
 
 export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackId = DEFAULT_TRACK_ID, onSelectTrack, onRestart }) => {
   const tx = useTranslations("game.simulator");
+  const txGrid = useTranslations("hud.pauseMenu.actions");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const nameplatesRef = useRef<OverheadNameplatesSink | null>(null);
   /** The drive on the mounted circuit: the scene, the car and the frame loop (created once the container exists) */
@@ -387,13 +389,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   };
   /** The V4 sim's HUD runtime: set once when it starts, null otherwise */
   const [v4SabHud, setV4SabHud] = useState<SabHudRuntime | null>(null);
-  /**
-   * The session V4 drove the car in (its HUD came up), for the boards: V4's laps have their own (`LapConditions.sim`).
-   * Kept while its HUD is down for a replay or while watching another car, so those do not bring the other board's ghost
-   */
-  const [v4BoardSession, setV4BoardSession] = useState<DriveSession | null>(null);
-  if (v4SabHud !== null && session !== null && v4BoardSession !== session) setV4BoardSession(session);
-  const v4Board = session !== null && v4BoardSession === session;
   const sessionRef = useRef<DriveSession | null>(null);
   sessionRef.current = session;
   /** The browser gave this page no WebGL context: only a page reload (or a browser restart) can bring it back */
@@ -448,6 +443,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     seatPanel,
     boostLatch,
     mousePedalsWaiting,
+    settingGrid,
     tireCompound,
     tyreSetup,
     defaultTyreSetup,
@@ -503,10 +499,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     },
     [session]
   );
-  // The session takes the phase on once it exists too (setPhase above tells it of every change at once)
-  useEffect(() => {
-    session?.setPhase(phaseRef.current);
-  }, [session]);
   /** The loading screen stays mounted while it fades out over the title menu */
   const [loadingVisible, setLoadingVisible] = useState(true);
   // `?perf=1`: the load report's milestones, each loading screen and phase as it shows (render/load-profiler.ts;
@@ -569,6 +561,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const preferMenu = nothingWaiting && swapCover === null;
   const preferMenuRef = useRef(preferMenu);
   preferMenuRef.current = preferMenu;
+  // The session takes the phase on once it exists too (setPhase above tells it of every change at once), and again
+  // once a swap's cover lifts (swap-phase.ts)
+  const underSwapCover = swapCover !== null && session !== null && session !== swapCover.from;
+  useEffect(() => {
+    session?.setPhase(sessionPhase(phaseRef.current, underSwapCover));
+  }, [session, underSwapCover]);
   useEffect(() => {
     session?.setPreferMenu(preferMenu);
   }, [session, preferMenu]);
@@ -1079,7 +1077,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   // `?profile`: the switches the player makes from the menus, for the perf harness to time (a circuit, a car, the
   // settings: conditions, graphics)
   useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has("profile")) return;
+    if (!testHooksOn(window.location.search)) return;
     (window as unknown as { __lcSim?: unknown }).__lcSim = {
       session,
       selectTrack: (id: string) => onSelectTrack?.(id, { remember: false }),
@@ -1752,10 +1750,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
 
   // ---- Laps, ghosts, leaderboards
-  /**
-   * The board for what the player drives with now: their assists and realism, today's surface, this physics revision,
-   * and the V4 physics' own once V4 drove the car this session (`LapConditions.sim`)
-   */
+  /** The board for what the player drives with now: their assists, today's surface and this physics revision */
   const currentBoard = useCallback(
     (): LapConditions =>
       lapConditionsNow({
@@ -1765,9 +1760,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         realism: realismInForce(settingsRef.current.realism, v4Physics),
         vehicle: vehicleModelRef.current,
         trackId,
-        ...(v4Board ? { sim: "v4" as const } : {}),
       }),
-    [session, getTrackEnv, trackId, v4Board]
+    [session, getTrackEnv, trackId, v4Physics]
   );
   const refreshLeaderboard = useCallback(async () => {
     // Several refreshes can overlap (car change, a saved lap): only the latest may land
@@ -1782,7 +1776,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     if (req !== leaderboardReqRef.current) return;
     setLocalLaps(local);
     setBoardVersion((v) => v + 1);
-    setAllTimeBestLap(selectCarBestLap(all, trackId, vehicleNow, modCarNow));
+    // (compared against this session's laps: today's physics only)
+    setAllTimeBestLap(selectCarBestLap(all.filter(isLapOfCurrentPhysics), trackId, vehicleNow, modCarNow));
   }, [trackId]);
 
   /** Races the personal best of this car as the ghost, replacing whichever lap was chosen */
@@ -1854,7 +1849,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       if (activeTrialRef.current) setTrialUpload(null);
       // A lap of the time trial that is never sent says why on its panel (#9)
       const lapTrial = trialOfLap(activeTrialRef.current, recording);
-      const skipped = lapTrial ? trialLapSkipped(summary, Boolean(carById(carIdRef.current).mod) || !lapGoesOnBoards(recording)) : null;
+      const skipped = lapTrial ? trialLapSkipped(summary, Boolean(carById(carIdRef.current).mod) || !lapGoesOnBoards(recording), recording.slowSim === true) : null;
       if (lapTrial && skipped) showTrialUpload(lapTrial.id, recording, skipped);
       // Every lap the player drove counts towards the circuit's laps driven, a cut one too
       if (!summary.autopilot) countUsageLap();
@@ -2706,6 +2701,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     if (adviceShown) markAdviceSaid(browserStore(), adviceShown.kind, Date.now());
   }, [adviceShown]);
   const closeAdvice = useCallback(() => setAdviceClosed(browserAdvice), [browserAdvice]);
+  // An AI race this device can't keep up with: said once. A custom race can take a smaller field, a career round can't
+  useEffect(
+    () =>
+      session?.onSlowDevice(() => {
+        const text = tx(career.driving ? "slowDevice" : "slowDeviceCustom");
+        notify({ key: "slow-device", tone: "caution", title: wrapping(text), announce: text, duration: 12000, driving: true });
+      }),
+    [session, tx, career.driving]
+  );
   const firefoxUltraToldRef = useRef(false);
   useEffect(() => {
     if (!session || !assetsReady || loadingVisible) return;
@@ -2870,7 +2874,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     setLocalPeerId(mp.localPeerId);
     setLobby(mp.lobby);
     // A room's AI drivers run on its host's device: fewer on a phone-class one; none in the host's own livery
-    mp.roomAiCap = roomAiCapFor(mobileClassGpu());
+    mp.roomAiCap = ROOM_AI_ENABLED ? roomAiCapFor(mobileClassGpu()) : 0;
     mp.roomAiHostLivery = () => settingsRef.current.liveryId ?? null;
     /**
      * Enforces the room's car class/spec lock immediately on join (in menus or while driving) with a clear toast,
@@ -4297,10 +4301,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                     boardState === "on" || boardState === "unreachable"
                       ? lapHasModContent(lapSummary.recording)
                         ? boardWords(MOD_LAP)
-                        : lapSummary.recording.conditions?.sim === "v4"
-                          ? boardWords(V4_LAP)
-                          : lapSummary.recording.wallHit && lapSummary.summary.valid && !lapSummary.summary.autopilot
+                        : lapSummary.recording.wallHit && lapSummary.summary.valid && !lapSummary.summary.autopilot
                           ? boardWords(WALL_HIT_OFF_BOARDS)
+                          : lapSummary.recording.slowSim && lapSummary.summary.valid && !lapSummary.summary.autopilot
+                          ? boardWords(SLOW_SIM_OFF_BOARDS)
                           : undefined
                       : undefined,
                   driverName: settings.profile.name,
@@ -4724,6 +4728,13 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           <p className="m-0 text-center text-[15px] font-semibold text-lc-chalk">
             {tx(preparingLights ? "preparingLights" : preparingGraphics ? "preparingGraphics" : "preparingCar")}
           </p>
+        </div>
+      ) : null}
+
+      {/* A race's start that waits for its cars to get into the physics (`V4AiField.startWaits`): the lights stay dark */}
+      {settingGrid && !broadcast ? (
+        <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 top-1/2 z-(--z-lc-toast) flex justify-center px-4">
+          <p className="m-0 rounded-lc-row bg-lc-void/70 px-4 py-2 text-center text-[15px] font-semibold text-lc-chalk">{txGrid("endingQualifying")}</p>
         </div>
       ) : null}
 

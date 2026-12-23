@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
-import { clamp, exp, float, Fn, max, pow, smoothstep, uniform } from "three/tsl";
-import type { HeadlightSpotParams } from "../car-headlights";
+import { abs, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, Fn, length, lightPosition, lightShadowMatrix, max, normalWorld, positionView, positionWorld, pow, renderGroup, smoothstep, sqrt, uniform, vec4 } from "three/tsl";
+import { BEAM_IRRADIANCE_MAX, type HeadlightSpotParams } from "../car-headlights";
 import {
   CUTOFF_DEG,
   CUTOFF_SOFT_OVER,
@@ -33,7 +33,7 @@ import { headlightCasters, useHeadlightCasters } from "./headlight-casters";
  * map reads it) through the light's colour node: no texture, so the night costs every lit material one sampled
  * texture less than an IES map did (the circuit's asphalt went past the 16 a stage may have on Ultra at night, and its
  * pipeline failed: the road drew flat). The rung switches the shadow off (its intensity to 0, its map no longer
- * drawn) and keeps the light.
+ * drawn: car-headlights.ts drawSpotShadow) and keeps the light, whose projection is then brought up to date here.
  */
 
 type Node = THREE.Node<"float">;
@@ -53,19 +53,57 @@ function lowBeamNode(h: Node, v: Node): Node {
   return edge.mul(vert).mul(shape).add(stray.mul(float(1).sub(edge)));
 }
 
+/** How far a surface leans from level ground before the beam's limit holds it in full (its normal's height) */
+const LEVEL_NORMAL_Y = [0.6, 0.9] as const;
+/** The same of the face itself: one this level is ground, whatever its normals say (painted lines have odd ones) */
+const LEVEL_FACE_Y = [0.8, 0.95] as const;
+
+/**
+ * Keeps the projection the beam's shape reads (the light's shadow matrix) on the lamp while its shadow is off. three
+ * works it out as it draws the shadow map, and otherwise only for a light that casts none: with the shadow's rung taken
+ * it stayed where the car was then, and what lay outside it further on took the lamp's whole light, unshaped (three's
+ * spot light node leaves it so there): road, boards and cars burnt white
+ */
+function followLampUnshadowed(light: THREE.SpotLight): void {
+  const matrix = lightShadowMatrix(light);
+  const own = matrix.update.bind(matrix);
+  matrix.update = (frame: THREE.NodeFrame) => {
+    if (light.castShadow && light.shadow.intensity === 0) light.shadow.updateMatrices(light);
+    return own(frame);
+  };
+}
+
 /**
  * Shapes a headlight spot light as a low beam: its light times the profile at each lit point's angles off the beam's
  * axis, read from the spot's projected coordinate (its frustum spans the cone: tan of the half-angle across). The up
- * is the world's, as the projection's camera has it
+ * is the world's, as the projection's camera has it.
+ *
+ * What stands up in the beam (a board, a wall, the car ahead) takes no more of it than BEAM_IRRADIANCE_MAX, as on
+ * WebGL: it meets the beam square on, and at 40 m took forty times the road's light, a white block with a halo. The
+ * ground keeps all of it
  */
 export function shapeHeadlightSpot(light: THREE.SpotLight): void {
   const tanHalf = uniform(Math.tan(light.angle * light.shadow.focus));
+  const strength = uniform(0).setGroup(renderGroup).onRenderUpdate(() => light.intensity);
+  followLampUnshadowed(light);
   // A TSL function (callable, and a node for the lights' cache key, as three's spot light node wants it)
   (light as THREE.SpotLight & { colorNode: unknown }).colorNode = Fn(([coord]: [THREE.Node<"vec3">]) => {
     const toDeg = tanHalf.mul(57.29578);
     const h = coord.x.mul(2).sub(1).mul(toDeg) as Node;
     const v = coord.y.mul(2).sub(1).mul(toDeg) as Node;
-    return lowBeamNode(h, v);
+    const beam = lowBeamNode(h, v).toVar();
+    const toLamp = lightPosition(light).sub(positionWorld);
+    const dist = max(length(toLamp), 0.1);
+    const facing = max(normalWorld.dot(toLamp).div(dist), 0);
+    // The face's own normal, from the view's positions: near the camera, so exact anywhere on the circuit. Its length
+    // goes to 0 on a face seen edge-on: held above it (0/0 is a black block once bloom spreads it), such a face isn't level
+    const face = cross(dFdx(positionView), dFdy(positionView)).toVar();
+    const faceY = abs(dot(face, cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz)).div(max(length(face), 1e-12));
+    const upright = float(1)
+      .sub(smoothstep(LEVEL_NORMAL_Y[0], LEVEL_NORMAL_Y[1], normalWorld.y))
+      .mul(float(1).sub(smoothstep(LEVEL_FACE_Y[0], LEVEL_FACE_Y[1], faceY)));
+    const over = strength.mul(beam).mul(facing).mul(upright).div(pow(dist, light.decay)).div(BEAM_IRRADIANCE_MAX);
+    return beam.div(sqrt(over.mul(over).add(1)));
   });
 }
 

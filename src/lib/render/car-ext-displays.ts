@@ -1020,10 +1020,13 @@ function drawRaceDashDisplay(
     ctx.fillText(rows[i][1], rightX + colW - 8, ry);
   }
 
-  // ERS / Turbo bar on row 5
+  // ERS / Turbo bar on row 5: the battery's charge, or the boost of a car without one (absolute bar, 1 is no boost). With
+  // neither there is no bar
+  const hybrid = t.ersBatteryPercent > 0.1 || t.f12026?.hasErs === true;
+  const useTurbo = !hybrid && t.turboBoostBar > 1.005;
+  if (!hybrid && !useTurbo) return;
   const barTop = bodyY + rowH * 4.18;
   const barH = Math.max(10, Math.round(rowH * 0.48));
-  const useTurbo = !(t.ersBatteryPercent > 0.1) && (t.turboBoostBar > 0.01);
   const frac = useTurbo
     ? clamp01((t.turboBoostBar || 0) / 2.5)
     : clamp01((t.ersBatteryPercent || 0) / 100);

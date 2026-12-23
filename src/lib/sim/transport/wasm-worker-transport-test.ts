@@ -10,6 +10,7 @@
  *  1. Shared mode (mt build, SharedArrayBuffer + Atomics) and copy mode (st build, ArrayBuffer): track (raw buffers
  *     copied, LCTG / LCTW encoded in the worker), setup (LCS4), two cars, then 600 ticks of sendInput + step read by SabHudRuntime and V4RenderBridge
  *  2. autoStep: commands advance the sim by their frame time (Atomics.waitAsync wake in shared mode)
+ *  2c. A worker that is behind (its next command always waiting) still answers the page's calls between two commands
  *  3. stateHash round trip; the two modes end in the same state
  *  4. Another ABI, no WasmSimWorld, a worker crash, a world that throws: `failed` latches, calls reject
  *  5. dispose(): a zero-force sample, `world.free()`, the worker closed
@@ -37,6 +38,7 @@ import {
   FieldFrame,
   FieldFrameView,
   HudFrame,
+  INPUT_FLAG,
   InputCommand,
   MAX_GRID_CARS,
   POSE_FLAG,
@@ -125,6 +127,8 @@ class FakeWorld implements WasmSimWorldLike {
   evolution: [number, number] | null = null;
   inputSum = 0;
   lastCmdSeq = 0;
+  /** Every command's flags stepped, OR-ed */
+  seenFlags = 0;
   freed = false;
   stepCalls = 0;
   zeroStepCalls = 0;
@@ -174,6 +178,7 @@ class FakeWorld implements WasmSimWorldLike {
     const throttle = dv.getFloat32(SAB_CMD_OFFSET + IF.throttle.offset, true);
     const steer = dv.getFloat32(SAB_CMD_OFFSET + IF.steer.offset, true);
     this.lastCmdSeq = dv.getUint32(SAB_CMD_OFFSET + IF.seq.offset, true);
+    this.seenFlags |= dv.getUint32(SAB_CMD_OFFSET + IF.flags.offset, true);
     const fseq = dv.getUint32(SAB_FIELD_CMD_OFFSET + FieldCommand.f.seq.offset, true);
     if (fseq !== 0 && fseq === dv.getUint32(SAB_FIELD_CMD_OFFSET + FieldCommand.f.seq_end.offset, true) && fseq !== this.lastFieldSeq) {
       this.lastFieldSeq = fseq;
@@ -538,6 +543,107 @@ async function main(): Promise<void> {
     });
   }
 
+  await run("2c. shared autoStep, the worker behind: calls answered between two commands, every step the same", async () => {
+    const FRAMES = 300;
+    /**
+     * A worker that is always behind: each step writes the page's next frame before it returns, FRAMES of them.
+     * `call(k)`: what the page asks meanwhile, `k` frames written
+     */
+    const behind = async (call: (t: WasmWorkerTransport, k: number, world: FakeWorld) => void) => {
+      const r = rig({ shared: true, mode: "mt", autoStep: true });
+      const t = r.transport;
+      const step = FakeWorld.prototype.step_500hz;
+      let k = 0;
+      const next = () => {
+        const i = k++;
+        t.sendInput((c) => {
+          c.set(IF.frame_dt_s, 0.002 * (1 + (i % 3)));
+          c.set(IF.throttle, throttleAt(i));
+          c.set(IF.steer, steerAt(i));
+        });
+      };
+      try {
+        await t.init();
+        await t.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 10 });
+        const world = FakeWorld.instances.at(-1)!;
+        FakeWorld.prototype.step_500hz = function (this: FakeWorld, img: Uint8Array, steps: number): number {
+          const out = step.call(this, img, steps);
+          if (this === world && k < FRAMES) {
+            next();
+            call(t, k, world);
+          }
+          return out;
+        };
+        next();
+        await until(() => k >= FRAMES, 20_000);
+        for (let i = 0; i < 20; i++) await tick();
+        return { t, world, calls: world.stepCalls, hash: world.freed ? "" : world.state_sha256_hex() };
+      } finally {
+        FakeWorld.prototype.step_500hz = step;
+        r.end();
+      }
+    };
+    const steps = Array.from({ length: FRAMES }, (_, i) => 1 + (i % 3)).reduce((a, b) => a + b, 0);
+
+    const quiet = await behind(() => undefined);
+    check("no call: every frame its own step batch", quiet.calls === FRAMES && quiet.world.tick === steps, `${quiet.calls} ${quiet.world.tick}`);
+    // The same frames sent one at a time to a worker that waits for each
+    const alone = rig({ shared: true, mode: "mt", autoStep: true });
+    await alone.transport.init();
+    await alone.transport.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 10 });
+    const waited = FakeWorld.instances.at(-1)!;
+    for (let i = 0; i < FRAMES; i++) {
+      alone.transport.sendInput((c) => {
+        c.set(IF.frame_dt_s, 0.002 * (1 + (i % 3)));
+        c.set(IF.throttle, throttleAt(i));
+        c.set(IF.steer, steerAt(i));
+      });
+      await until(() => waited.stepCalls === i + 1);
+    }
+    check("...and the state of a worker that keeps up", quiet.hash === waited.state_sha256_hex(), `${quiet.hash} ${waited.state_sha256_hex()}`);
+    await alone.transport.dispose();
+    alone.end();
+
+    // A call every tenth frame: V4 has it before the second frame after, however far behind it is
+    const asked: number[] = [];
+    const took: number[] = [];
+    await behind((t, k, world) => {
+      if (k % 10 !== 0) return;
+      const n = asked.push(world.stepCalls) - 1;
+      const set = world.set_water_mm;
+      world.set_water_mm = (mm) => {
+        took[mm] = world.stepCalls - asked[mm];
+        set.call(world, mm);
+      };
+      void t.setWaterMm(n).catch(() => undefined);
+    });
+    check("a call asked in a frame's steps: done within one command", asked.length >= 29 && took.length === asked.length && took.every((d) => d <= 1), took.join());
+
+    // Many calls at once: all answered, and the steps go on between
+    let answered = 0;
+    let atLast = 0;
+    const flood = await behind((t, k, world) => {
+      if (k % 5 !== 0) return;
+      for (let i = 0; i < 200; i++)
+        void t.setWaterMm(1).then(
+          () => (answered++, (atLast = world.stepCalls)),
+          () => undefined
+        );
+    });
+    check("200 calls every fifth frame: every one answered, no step lost", answered === 59 * 200 + 200 * (FRAMES % 5 === 0 ? 1 : 0) && flood.calls === FRAMES && flood.world.tick === steps && atLast > 0, `${answered} ${flood.calls} ${flood.world.tick}`);
+
+    // Closed while behind: no step after the one that was running
+    let atDispose = 0;
+    let disposed: Promise<void> | null = null;
+    const left = await behind((t, k, world) => {
+      if (k !== 50) return;
+      atDispose = world.stepCalls;
+      disposed = t.dispose();
+    }).catch((err: unknown) => (check("closed while behind", false, String(err)), null));
+    await disposed;
+    check("closed while behind: the world freed, at most one more command run", left !== null && left.world.freed && left.world.stepCalls - atDispose <= 1, `${left?.world.stepCalls} ${atDispose}`);
+  });
+
   await run("2b. shared autoStep: a command the worker has not taken yet passes its frame time to the next (none lost)", async () => {
     const r = rig({ shared: true, mode: "mt", autoStep: true });
     const t = r.transport;
@@ -562,6 +668,38 @@ async function main(): Promise<void> {
       send(0.05);
       send(0.05);
       check("150 ms written together: at most 0.1 s stepped (50 steps)", await at(58), `${hud.raw.tickSeq}`);
+      await t.dispose();
+    } finally {
+      r.end();
+    }
+  });
+
+  await run("2c. copy autoStep: one command out at a time, the frames meanwhile folded into one (no queue, no press lost)", async () => {
+    const r = rig({ shared: false, mode: "st", autoStep: true });
+    const t = r.transport;
+    try {
+      await t.init();
+      await t.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 10 });
+      const hud = new SabHudRuntime(t.sab, baseTelemetry(), { scheduler: null });
+      const at = async (want: number) => until(() => (hud.poll(), hud.raw.tickSeq === want));
+      const send = (dt: number, thr: number, flags = 0) =>
+        t.sendInput((c) => {
+          c.set(IF.frame_dt_s, dt);
+          c.set(IF.throttle, thr);
+          c.set(IF.flags, flags);
+        });
+      // The first goes at once; the next three wait for the worker and become one, its press kept
+      send(0.004, 0.25);
+      send(0.004, 0.5, INPUT_FLAG.SHIFT_UP);
+      send(0.004, 0.5);
+      send(0.004, 0.75);
+      check("every frame's time stepped: eight steps", await at(8), `${hud.raw.tickSeq}`);
+      check("in two commands", t.stats.folded === 2 && FakeWorld.instances.at(-1)!.stepCalls === 2, `${t.stats.folded} ${FakeWorld.instances.at(-1)!.stepCalls}`);
+      check("the newest inputs, and the press from the folded one", hud.getSnapshot().throttle === 0.75 && (FakeWorld.instances.at(-1)!.seenFlags & INPUT_FLAG.SHIFT_UP) !== 0);
+      // A long run of frames on a busy worker: one command, at most 0.1 s
+      send(0.004, 1);
+      for (let i = 0; i < 60; i++) send(0.004, 1);
+      check("240 ms held back: 0.1 s of it stepped", await at(8 + 2 + 50), `${hud.raw.tickSeq}`);
       await t.dispose();
     } finally {
       r.end();

@@ -356,6 +356,6 @@ fn fleet_reads_back_whole() {
         let json = std::fs::read_to_string(p).unwrap();
         leaves += round_trips(&json, &p.display().to_string()).1;
     }
-    assert_eq!(names.len(), 30, "the fleet is 30 cars");
+    assert_eq!(names.len(), 36, "the fleet is 36 cars");
     println!("fleet: {} cars read, {leaves} JSON leaves read back as written", names.len());
 }

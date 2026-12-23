@@ -30,6 +30,7 @@ export function cabinBacklightFor(sunElevationDeg: number): number {
 
 type Lit =
   | { kind: "emissive"; mat: THREE.MeshStandardMaterial; base: number }
+  | { kind: "night"; mat: THREE.MeshStandardMaterial; base: number }
   | { kind: "color"; mat: THREE.MeshBasicMaterial; base: THREE.Color };
 
 const lit = new Set<Lit>();
@@ -37,6 +38,7 @@ let level = 1;
 
 function apply(l: Lit): void {
   if (l.kind === "emissive") l.mat.emissiveIntensity = l.base * level;
+  else if (l.kind === "night") l.mat.emissiveIntensity = (l.base * (1 - level)) / (1 - CABIN_BACKLIGHT_NIGHT);
   else l.mat.color.copy(l.base).multiplyScalar(level);
 }
 
@@ -59,6 +61,19 @@ export function setCabinBacklight(sunElevationDeg: number): void {
  */
 export function backlit(mat: THREE.MeshStandardMaterial, base: number): () => void {
   const l: Lit = { kind: "emissive", mat, base };
+  lit.add(l);
+  apply(l);
+  return () => {
+    lit.delete(l);
+  };
+}
+
+/**
+ * An LCD that daylight reads by, with a light of its own that comes on with the car's lamps: dark by day, its emissive
+ * glows at `base` at night. Returns the call that lets it go
+ */
+export function nightlit(mat: THREE.MeshStandardMaterial, base: number): () => void {
+  const l: Lit = { kind: "night", mat, base };
   lit.add(l);
   apply(l);
   return () => {

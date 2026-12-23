@@ -41,7 +41,7 @@
 
 use lc_math::det64;
 use lc_sim::brake_hydraulics::{
-    AbsChannelStepInput, AbsChannelStepOut, AbsTargetInput, TcDynamicPeakOut, abs_solenoid_pulse_factor, compute_abs_wheel_target,
+    AbsChannelStepInput, AbsChannelStepOut, AbsTargetInput, TcDynamicPeakOut, abs_solenoid_pulse_factor, abs_wheel_slip, compute_abs_wheel_target,
     compute_tc_dynamic_peak, low_grip_slip_scale, step_abs_channel_valve,
 };
 use lc_sim::PhysicsModel;
@@ -1740,7 +1740,7 @@ impl DriverAids {
                 step_abs_channel_valve(
                     &AbsChannelStepInput {
                         current_cut: self.abs_wheel_cut[i],
-                        slip_lock: -wi.slip_ratio,
+                        slip_lock: if v4 { abs_wheel_slip(wi) } else { -wi.slip_ratio },
                         wheel_accel_rad_s2: wheel_accel,
                         car_decel_rad_s2: car_decel / js::max(0.15, wi.rolling_radius),
                         rolling_radius_m: wi.rolling_radius,

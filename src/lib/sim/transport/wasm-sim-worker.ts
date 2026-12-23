@@ -25,19 +25,21 @@
  *   setWaterMm  {waterMm}
  *   initTrackEvolution {trackLengthM, baseTrackTempC}   the live track evolution (64 sectors into the flux)
  *   loadCircuit, setAirDensity, setWind, setOvertakingRules, setFuelUse, setWeather, setTyres, setAero,
- *               setRaceSession, setDamageLevel   the session's inputs (session-inputs.ts, the native sidecar's names and
+ *               setRaceSession, setRaceControl, setDamageLevel   the session's inputs (session-inputs.ts, the native sidecar's names and
  *               bodies); ack {applied}: false on a build without the entry point (nothing done)
  *   v4Coverage  {carIdx}            ack {coverage}: which V4 parts the car runs (`v4_coverage_json`), null without it
  *   step        {steps}             N fixed steps with the newest command, in lockstep; ack {tickSeq}
  *   stateHash   {}                  ack {hex}
  *   dispose     {}                  a zero-force FFB sample, `world.free()`, ack {zeroForce: true}, then the worker closes
- *   input       {cmd: ArrayBuffer}  copy mode only, no id and no answer except the `frame` its steps make
+ *   input       {cmd: ArrayBuffer}  copy mode only, no id: answered by the `frame` its steps make, then `{type:"taken"}`
  * Worker to page, unasked: {type:"frame", tickSeq, bytes: ArrayBuffer} (copy mode, `FRAME_*` layout) and
  *   {type:"fatal", kind, message} (the world threw while stepping: it is not stepped again).
  *
  * `autoStep`: each new command advances the sim by its `frame_dt_s` (whole fixed steps, the rest carried, at most
  * 0.1 s a command). Off, only `step` moves it (replays, headless checks). In shared mode a new command is noticed
- * through `Atomics.waitAsync` on the wake word, never a blocking wait (that would starve the message queue).
+ * through `Atomics.waitAsync` on the wake word, never a blocking wait (that would starve the message queue). A worker
+ * that is behind has its next command waiting already and never gets to that wait: it lets the messages in between two
+ * commands instead, or the page's calls would go unanswered for as long as it stays behind.
  *
  * Worker-safe: no DOM, no three.js. `createWasmWorkerCore(port, deps)` runs headlessly over any message port; the
  * module binds itself to `self` only inside a real dedicated worker.
@@ -173,6 +175,21 @@ function defaultWaitWake(sab: SimSharedBufferView, seen: number): Promise<unknow
   return new Promise((resolve) => setTimeout(resolve, 4));
 }
 
+/**
+ * One turn of the message queue: the messages already waiting are taken before it resolves. (A message to itself: browsers
+ * hold a timer back 4 ms and more)
+ */
+function messageTurn(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(0);
+  });
+}
+
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 function asBytes(v: unknown, what: string): Uint8Array {
@@ -217,9 +234,11 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "ai_pit_request",
   "ai_pit_cancel",
   "set_car_fuel",
+  "set_tyres_json",
   "measure_lap",
   "ai_plan_limits",
   "tyre_radii_m",
+  "battery_shares",
 ]);
 
 function carIndex(v: unknown): number {
@@ -345,15 +364,24 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
 
   /** Shared mode with autoStep: wakes on the wake word, steps when a new command is there */
   async function pump(): Promise<void> {
+    // The last command's steps are done and nothing has been waited for since: no message can have come in
+    let straightOn = false;
     while (!disposed && !dead && sab) {
       if (sab.load("cmd_write_seq") !== lastCmdSeq) {
+        if (straightOn) {
+          straightOn = false;
+          await messageTurn();
+          continue;
+        }
         // Through the queue, so a step / dispose message and a command never interleave
         queue = queue.then(() => {
           if (!disposed && !dead && takeCommand()) advance();
         });
         await queue.catch(() => undefined);
+        straightOn = true;
         continue;
       }
+      straightOn = false;
       await waitWake(sab, sab.load("wake_word"));
     }
   }
@@ -591,6 +619,8 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         } catch {
           // fatal() has told the page
         }
+        // Copy mode: the page sends the next command only now (after this one's frame)
+        if (!sab) post({ type: "taken" });
         return;
       }
       if (m.type === "field") {

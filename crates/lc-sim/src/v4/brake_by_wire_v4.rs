@@ -1,4 +1,4 @@
-//! V4: the engine's inertia in the rear brake-by-wire.
+//! V4: the engine's inertia in the rear brake-by-wire, and an ABS's hold on the whole axle.
 //!
 //! A brake-by-wire car's rear axle owes its share of what the pedal asks, `1 - bias`, whatever does the braking. The
 //! control unit takes what the engine's drag and the MGU-K do off the rear discs. Slowing the car also slows the
@@ -11,6 +11,14 @@
 //!
 //! It goes by the car's own deceleration, never a wheel's: a rear wheel on its way to a lock slows its engine faster,
 //! and must not be given more brake for it.
+//!
+//! An ABS lets go of the axle, not only of the discs ([`abs_hold`]). The motor's harvest is a power, so its torque at
+//! the wheels grows as the car slows: 350 kW is 12 kN of the rear tyres at 105 km/h, more than they hold in a turn.
+//! With the discs already off, an ABS that can only let go of them left both rears locked for a quarter to a half of a
+//! stop from 130-160 km/h at 0.8 g on a part-full battery. Road hybrids take the regeneration off while the ABS works
+//! (US 5,615,933, General Motors, 1997; US 11,273,713, 2022: a generator "tends to lock up the wheels"). The FIA's
+//! 2026 rules and the LMDh's ban anti-lock brakes (C11.4.1; LMDh 11.5.1), so this is only the game's own aid's: with
+//! the ABS off the harvest stays the driver's, held to the rear axle's share of the pedal as before.
 
 use crate::js;
 
@@ -64,6 +72,15 @@ impl EngineSpin {
 #[must_use]
 pub fn rear_disc_nm(demand: f64, driveline: f64, spin: f64) -> f64 {
     js::max(0.0, js::min(MAX_OVER_DEMAND * demand, demand - driveline + spin))
+}
+
+/// The share of the driven axle's brake demand an ABS leaves on it (0..1, 1 with none at work): the lower of its two
+/// wheels' line pressures over the pedal's `brake`, as a differential hands both the same torque. `scale` is what the
+/// ABS lets each wheel have.
+#[must_use]
+pub fn abs_hold(brake: f64, scale: [f64; 2], pressure: [f64; 2]) -> f64 {
+    let of = |i: usize| if scale[i] < 0.999 { js::max(0.0, js::min(1.0, pressure[i] / js::max(1e-3, brake))) } else { 1.0 };
+    js::min(of(0), of(1))
 }
 
 #[cfg(test)]
@@ -125,6 +142,15 @@ mod tests {
         assert!((spin.step(H, &SpinInput { forward_ms: 3.0, ..FIRST }) - held).abs() < 1e-9);
         assert_eq!(spin.step(H, &SpinInput { forward_ms: 1.0, ..FIRST }), 0.0);
         assert_eq!(spin.step(H, &SpinInput { forward_ms: -4.0, ..FIRST }), 0.0);
+    }
+
+    #[test]
+    fn an_abs_at_work_holds_the_axle_to_the_lower_wheels_line() {
+        assert_eq!(abs_hold(0.8, [1.0, 1.0], [0.1, 0.8]), 1.0, "no ABS at work");
+        assert_eq!(abs_hold(0.8, [0.2, 1.0], [0.4, 0.8]), 0.5);
+        assert_eq!(abs_hold(0.8, [0.2, 0.1], [0.4, 0.2]), 0.25);
+        assert_eq!(abs_hold(0.8, [0.9, 1.0], [0.9, 0.8]), 1.0, "never past the pedal");
+        assert_eq!(abs_hold(0.0, [0.5, 0.5], [0.0, 0.0]), 0.0);
     }
 
     #[test]

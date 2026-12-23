@@ -4,6 +4,7 @@
  * the laps, or the time, that fit.
  */
 import type { VehicleModelId } from "@/types/f1";
+import { CARS_ON_HOLD } from "@/lib/cars/cars-on-hold";
 import { FUEL_LOAD } from "./car-setup";
 import { raceFuelLaps, raceFuelLapsPossible, raceFuelNeedKg, shownKg } from "./race-fuel";
 import { v4RaceFuelShort, v4TableFuelLap } from "./v4-race-fuel";
@@ -19,8 +20,8 @@ function check(name: string, ok: boolean, detail = ""): void {
   }
 }
 
-// (the kart is not raced on V4)
-const cars = (Object.keys(FUEL_LOAD) as VehicleModelId[]).filter((v) => v !== "ka100");
+// (a car on hold is not raced on V4: the kart, and those without a calibration)
+const cars = (Object.keys(FUEL_LOAD) as VehicleModelId[]).filter((v) => !CARS_ON_HOLD.has(v));
 // Le Mans 1982, the longest lap here
 const LONG_M = 13_626;
 
@@ -34,7 +35,7 @@ const LONG_M = 13_626;
 {
   const wrong: string[] = [];
   for (const v of cars)
-    for (const lapM of [1200, 3309.26, 5895, LONG_M])
+    for (const lapM of [932, 1200, 3309.26, 5895, LONG_M])
       for (const lead of [0, 0.03, 0.07]) {
         const lap = v4TableFuelLap(v, lapM)!;
         const most = raceFuelLapsPossible(lap, lead);
@@ -56,6 +57,15 @@ const LONG_M = 13_626;
   check("3. an hour doesn't fit: the longest time on offer that does", hour !== null && minutes >= 10 && minutes < 60 && v4RaceFuelShort({ ...base, length: "time", minutes }, "amg-gt3", lapM) === null, `${JSON.stringify(hour)} ${raceFuelLaps(0, 60, lap.lapS)}`);
 }
 check("4. a need over its tank reads so", shownKg(74.02, "up") === 75 && shownKg(74, "down") === 74 && shownKg(5.71, "up") === 5.8 && shownKg(5.7, "down") === 5.7);
+{
+  // Spielberg's inner layout (932 m): V4's AMG burns 0.639 kg a lap there (measure_lap), half as much again as its row
+  const lapM = 931.91;
+  const lap = v4TableFuelLap("amg-gt3", lapM)!;
+  const need = (laps: number) => raceFuelNeedKg(lap, laps, 250 / lapM);
+  check("5. a layout under a kilometre: the load covers what V4 burnt there, over any distance", [1, 3, 10, 40].every((n) => need(n) > 0.639 * (n + 250 / lapM)), [1, 3, 10, 40].map((n) => `${n}: ${need(n)}`).join());
+  const long = v4RaceFuelShort({ fuelUse: true, length: "laps", laps: 500, minutes: 15 }, "amg-gt3", lapM)!;
+  check("5. the menu's tank check is on the same margin as the grid's loads", long.needKg === need(500) && need(long.lapsPossible) <= lap.tankKg && need(long.lapsPossible + 1) > lap.tankKg, JSON.stringify(long));
+}
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 race fuel checks passed.`);
 process.exit(failures ? 1 : 0);
