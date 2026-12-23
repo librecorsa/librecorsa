@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useId, useMemo } from "react";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { getActivePointToPoint } from "@/lib/track-data";
 import type { CarTelemetry, RaceStandingEntry, RadarBlip, TireCompound } from "@/types/f1";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
@@ -887,7 +888,7 @@ export const RacingLineHud: React.FC<HudDesignProps> = ({
 
       {/* Top right: lap timing over the bare circuit map */}
       <div className="absolute flex flex-col items-end" style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
-        <TimingPlate t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} />
+        {onFreeRoamMap() ? null : <TimingPlate t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} />}
         <div className="mt-[17px] mr-1">
           <CircuitMap map={map} t={t} local={mapMode === "local"} w={w} />
         </div>

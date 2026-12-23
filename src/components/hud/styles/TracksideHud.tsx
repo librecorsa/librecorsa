@@ -61,7 +61,7 @@ import { LapMarkGlyph, MiniMap, anchor, formatOnce, gearLabel, type HudDesignPro
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
 
 import { raceClockText } from "@/components/hud/race-clock";
-import { untimedLapWord } from "@/lib/free-roam";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 /**
  * Trackside: almost no panels. The readouts sit on the scene in the four corners, with a 12-degree slanted tag only
  * where a surface is needed. Top left the position, the lap clock and the live delta, best / last / predicted and a
@@ -808,7 +808,7 @@ export const TracksideHud: React.FC<HudDesignProps> = ({
     <div className="pointer-events-none absolute inset-0 select-none">
       {/* Top left: timing, the bare circuit line, then the shared extras (split gaps, damage, the lap board) */}
       <div className={`absolute flex flex-col items-start ${SH} ${SCRIM_TL}`} style={{ top: EDGE, left: EDGE, ...anchor(s, "top left") }}>
-        <Timing t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} narrow={narrow} w={w} />
+        {onFreeRoamMap() ? null : <Timing t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} narrow={narrow} w={w} />}
         <div role="img" aria-label={w.circuit} className="mt-5 -ml-1.5 hidden md:block">
           <MiniMap map={map} t={t} local={local} stroke={20} className={`block h-[184px] ${local ? "w-[184px]" : "w-[270px]"}`} />
         </div>

@@ -25,6 +25,7 @@ import { upper } from "@/i18n/runtime";
 import type { CarTelemetry, RaceStandingEntry } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
 import { tokenColor } from "@/components/ui/token-color";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { aidsActive, formatDeltaFit, formatGap, formatLapTime, formatSpeed, formatTemp, HUD_BEST, HUD_CAUTION, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, HUD_SLATE, hudClassCode, NO_TIME, sessionWord, speedUnit } from "../hud-format";
 import type { CarClassCode } from "@/components/ui/badges/class-colors";
@@ -234,7 +235,7 @@ const Standings: React.FC<{
       <div className="flex items-center justify-between gap-3 px-0.5 font-black">
         <span className="truncate">
           {race ? w.race : upper(sessionWord(t))}
-          <span className="ps-2">{race?.totalLaps ? w.lapShortOfTotal(lap, race.totalLaps) : w.lapShort(lap)}</span>
+          <span className="ps-2">{race?.totalLaps ? w.lapShortOfTotal(lap, race.totalLaps) : onFreeRoamMap() ? upper(untimedLapWord("")) : w.lapShort(lap)}</span>
         </span>
         {/* The session's running time, where the source shows its clock */}
         {/* (a timed race: the time left) */}
@@ -256,7 +257,7 @@ const Standings: React.FC<{
             <StandingRow key={e.driverCode + (e.name ?? "")} e={e} pos={race.standings.indexOf(e) + 1} gaps={gaps} sessionBest={sessionBest} narrow={narrow} w={w} pit={pitGap(e)} />
           ))}
         </div>
-      ) : (
+      ) : onFreeRoamMap() ? null : (
         <div className="flex flex-col gap-0.5">
           {/* The running lap: gold, the live delta beside it */}
           <div className="flex h-6 items-stretch">

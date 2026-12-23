@@ -13,6 +13,7 @@ import React, { useMemo } from "react";
 import { useTranslations } from "use-intl/react";
 import { upper } from "@/i18n/runtime";
 import type { CarTelemetry, TireCompound } from "@/types/f1";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { TEMPERATURE_LABEL, temperatureIn } from "@/lib/settings/units";
 import {
@@ -120,6 +121,7 @@ function sessionLabel(t: CarTelemetry, w: GrandPrixWords): string {
     return out ? upper(out) : w.sessionFinished;
   }
   if (t.qualifying) return w.sessionQualifying;
+  if (onFreeRoamMap()) return upper(untimedLapWord(""));
   if (t.outLap) return w.sessionOutLap;
   return upper(sessionWord(t));
 }
@@ -494,6 +496,8 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
   const teamColor = me?.teamColorHex ?? "#22d3ee";
   const comp = compoundMeta(me?.compound ?? compound);
   const sess = sessionLabel(t, w);
+  // No lap times on a free-roam map: the cards keep the driver and the session, and the timing card goes
+  const roam = onFreeRoamMap();
   const aero = aeroReadout(t);
 
   const hasErs = channels?.hasErs ?? t.liveTuner?.hasErs ?? false;
@@ -534,7 +538,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   GP
                 </span>
                 <span className="text-[10px] font-bold tracking-[0.12em] text-lc-slate">
-                  {clock ?? w.towerLap(lap, totalLaps ?? 0)}
+                  {roam ? null : (clock ?? w.towerLap(lap, totalLaps ?? 0))}
                 </span>
               </div>
               <div className={palette.tvSessionBar}>{sess}</div>
@@ -571,7 +575,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                     <span className={`${palette.tvPos} ${palette.tvPosLead}`}>1</span>
                     <span className="h-3.5 rounded-full" style={{ backgroundColor: teamColor }} />
                     <span className={palette.tvCode}>{driverCode}</span>
-                    <span className={palette.tvGap}>{formatLapTime(t.bestLapTimeMs)}</span>
+                    <span className={palette.tvGap}>{roam ? null : formatLapTime(t.bestLapTimeMs)}</span>
                     <span className={palette.tvTyre} style={{ color: comp.color }}>
                       {comp.letter}
                     </span>
@@ -627,7 +631,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
               </span>
             </div>
             <div className={palette.driverCardAccent} style={{ backgroundColor: teamColor }} />
-            <div className={palette.driverCardBody}>
+            {roam ? null : <><div className={palette.driverCardBody}>
               <span
                 className={palette.driverCardPrimary}
                 style={{
@@ -657,7 +661,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   <span>S{idx + 1}</span>
                 </div>
               ))}
-            </div>
+            </div></>}
           </div>
         </div>
 
@@ -712,10 +716,10 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
             </span>
             <span className={palette.stdSessionTitle}>{sess}</span>
           </div>
-          <div className={palette.stdLapStrip}>
+          {roam ? null : <div className={palette.stdLapStrip}>
             <span>{clock ?? w.stripLap(lap, totalLaps ?? 0)}</span>
             <span className="text-lc-slate">{race ? `P${myPos}` : ""}</span>
-          </div>
+          </div>}
           <div>
             {race?.standings.length ? (
               compactStandings(race.standings).map(({ e, i }) => {
@@ -747,16 +751,18 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   <span className="font-black" style={{ color: comp.color }}>
                     {comp.letter}
                   </span>
-                  <span className={palette.mono}>{formatLapTime(t.bestLapTimeMs)}</span>
+                  <span className={palette.mono}>{roam ? null : formatLapTime(t.bestLapTimeMs)}</span>
                 </div>
-                <div className={palette.stdRow}>
-                  <span className="text-lc-slate">2</span>
-                  <span className="truncate text-lc-fog">{w.lastLap}</span>
-                  <span className="font-black" style={{ color: comp.color }}>
-                    {comp.letter}
-                  </span>
-                  <span className={palette.mono}>{formatLapTime(t.lastLapTimeMs)}</span>
-                </div>
+                {roam ? null : (
+                  <div className={palette.stdRow}>
+                    <span className="text-lc-slate">2</span>
+                    <span className="truncate text-lc-fog">{w.lastLap}</span>
+                    <span className="font-black" style={{ color: comp.color }}>
+                      {comp.letter}
+                    </span>
+                    <span className={palette.mono}>{formatLapTime(t.lastLapTimeMs)}</span>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -778,7 +784,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
       </div>
 
       {/* Bottom-left: Lap Time, Sectors & Delta Bar (always bottom-left) */}
-      {!touch ? (
+      {!touch && !roam ? (
         <div
           data-hud-avoid
           className="absolute"

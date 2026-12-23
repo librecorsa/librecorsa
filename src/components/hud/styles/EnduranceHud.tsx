@@ -2,6 +2,7 @@
 
 import React from "react";
 import type { CarTelemetry, RaceStandingEntry, RaceStatus, TireCompound } from "@/types/f1";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { getActivePointToPoint } from "@/lib/track-data";
 import { CompoundGlyph } from "@/components/ui/badges/CompoundBadge";
 import { Icon } from "@/components/ui/icons/Icon";
@@ -276,71 +277,77 @@ const Timing: React.FC<{
   const bestIsSession = t.bestLapTimeMs !== null && sessionBest !== null && t.bestLapTimeMs <= sessionBest + 0.5;
   const value = "lc-mono text-[16px] leading-none font-semibold";
   const level = deltaS !== null && formatDeltaFit(deltaS).startsWith("±");
+  if (onFreeRoamMap() && !weather) return null;
   return (
     <section aria-label={w.timing} className={`border-t-[3px] border-lc-chalk ${PLATE}`}>
-      <div className={KV}>
-        <span className={LBL}>{w.last}</span>
-        <span className={`${value} flex items-center gap-2 ${t.lastLapValid === false ? "text-lc-loss" : "text-lc-chalk"}`}>
-          {t.lastLapValid === false && t.lastLapTimeMs ? <span className={`${TAG} bg-lc-loss text-lc-void`}>{w.lapCut}</span> : null}
-          <span>{formatLapTime(t.lastLapTimeMs)}</span>
-        </span>
-      </div>
-      <div className={KV}>
-        <span className={LBL}>{w.best}</span>
-        <span className={`${value} flex items-center gap-1.5 ${t.bestLapTimeMs && bestIsSession ? "text-lc-best" : "text-lc-chalk"}`}>
-          {t.bestLapTimeMs && bestIsSession ? <Icon name="time" size="xs" className="size-3.5" /> : null}
-          <span>{formatLapTime(t.bestLapTimeMs)}</span>
-        </span>
-      </div>
-      <div className={`flex h-[46px] items-center justify-between gap-3 border-b px-3.5 ${HAIR}`}>
-        <span className="flex flex-col items-start gap-1.5">
-          <span className={LBL}>{w.current}</span>
-          {lapInvalid ? <span className={`${TAG} bg-lc-loss text-lc-void`}>{w.invalid}</span> : null}
-        </span>
-        <span className={`lc-mono text-[30px] leading-none font-semibold tracking-[-0.02em] ${lapInvalid ? "text-lc-loss" : "text-lc-chalk"}`}>{formatLapClock(t)}</span>
-      </div>
-      <div className="grid grid-cols-3 gap-[2px] px-3.5 py-2">
-        {[0, 1, 2].map((i) => {
-          const done = sectorDone(t, i);
-          const ms = t.sectorTimesMs[i];
-          const best = t.bestSectorTimesMs[i];
-          const mark = done ? lapMark(ms, best, solo) : null;
-          const active = !t.outLap && i + 1 === t.currentSector;
-          const cls =
-            mark === "best"
-              ? "bg-lc-best text-lc-chalk"
-              : mark === "pb"
-                ? "bg-lc-gain text-lc-void"
-                : mark === "slower"
-                  ? "bg-lc-caution text-lc-void"
-                  : active
-                    ? "bg-lc-titanium text-lc-chalk shadow-[inset_0_-2px_0_var(--color-lc-chalk)]"
-                    : "bg-lc-titanium text-lc-fog";
-          return (
-            <span key={i} className={`lc-mono grid h-[22px] place-items-center text-[11px] leading-none font-extrabold tracking-[0.08em] whitespace-nowrap uppercase ${cls}`}>
-              {mark === "best"
-                ? `${w.sectors[i]} ${w.markBest}`
-                : mark === "pb"
-                  ? `${w.sectors[i]} ${w.markPb}`
-                  : mark === "slower" && best
-                    ? `${w.sectors[i]} +${Math.min(99.99, (ms - best) / 1000).toFixed(2)}`
-                    : w.sectors[i]}
+      {/* No lap times on a free-roam map: the plate is left with the conditions */}
+      {onFreeRoamMap() ? null : (
+        <>
+          <div className={KV}>
+            <span className={LBL}>{w.last}</span>
+            <span className={`${value} flex items-center gap-2 ${t.lastLapValid === false ? "text-lc-loss" : "text-lc-chalk"}`}>
+              {t.lastLapValid === false && t.lastLapTimeMs ? <span className={`${TAG} bg-lc-loss text-lc-void`}>{w.lapCut}</span> : null}
+              <span>{formatLapTime(t.lastLapTimeMs)}</span>
             </span>
-          );
-        })}
-      </div>
-      {showDelta && deltaS !== null ? (
-        <div className={`flex h-[50px] items-center justify-between gap-3 px-3.5 text-lc-void ${deltaS <= 0 ? "bg-lc-gain" : "bg-lc-loss"}`}>
-          <span className={`${LBL} flex items-center gap-1.5 text-lc-void`}>
-            <Trend direction={level ? "level" : deltaS < 0 ? "up" : "down"} size={10} />
-            <span className="flex flex-col gap-1">
-              <span>{w.vsBest}</span>
-              <span>{level ? w.level : deltaS < 0 ? w.faster : w.slower}</span>
+          </div>
+          <div className={KV}>
+            <span className={LBL}>{w.best}</span>
+            <span className={`${value} flex items-center gap-1.5 ${t.bestLapTimeMs && bestIsSession ? "text-lc-best" : "text-lc-chalk"}`}>
+              {t.bestLapTimeMs && bestIsSession ? <Icon name="time" size="xs" className="size-3.5" /> : null}
+              <span>{formatLapTime(t.bestLapTimeMs)}</span>
             </span>
-          </span>
-          <span className="lc-data text-[32px] leading-none tracking-[-0.02em]">{formatDeltaFit(deltaS)}</span>
-        </div>
-      ) : null}
+          </div>
+          <div className={`flex h-[46px] items-center justify-between gap-3 border-b px-3.5 ${HAIR}`}>
+            <span className="flex flex-col items-start gap-1.5">
+              <span className={LBL}>{w.current}</span>
+              {lapInvalid ? <span className={`${TAG} bg-lc-loss text-lc-void`}>{w.invalid}</span> : null}
+            </span>
+            <span className={`lc-mono text-[30px] leading-none font-semibold tracking-[-0.02em] ${lapInvalid ? "text-lc-loss" : "text-lc-chalk"}`}>{formatLapClock(t)}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-[2px] px-3.5 py-2">
+            {[0, 1, 2].map((i) => {
+              const done = sectorDone(t, i);
+              const ms = t.sectorTimesMs[i];
+              const best = t.bestSectorTimesMs[i];
+              const mark = done ? lapMark(ms, best, solo) : null;
+              const active = !t.outLap && i + 1 === t.currentSector;
+              const cls =
+                mark === "best"
+                  ? "bg-lc-best text-lc-chalk"
+                  : mark === "pb"
+                    ? "bg-lc-gain text-lc-void"
+                    : mark === "slower"
+                      ? "bg-lc-caution text-lc-void"
+                      : active
+                        ? "bg-lc-titanium text-lc-chalk shadow-[inset_0_-2px_0_var(--color-lc-chalk)]"
+                        : "bg-lc-titanium text-lc-fog";
+              return (
+                <span key={i} className={`lc-mono grid h-[22px] place-items-center text-[11px] leading-none font-extrabold tracking-[0.08em] whitespace-nowrap uppercase ${cls}`}>
+                  {mark === "best"
+                    ? `${w.sectors[i]} ${w.markBest}`
+                    : mark === "pb"
+                      ? `${w.sectors[i]} ${w.markPb}`
+                      : mark === "slower" && best
+                        ? `${w.sectors[i]} +${Math.min(99.99, (ms - best) / 1000).toFixed(2)}`
+                        : w.sectors[i]}
+                </span>
+              );
+            })}
+          </div>
+          {showDelta && deltaS !== null ? (
+            <div className={`flex h-[50px] items-center justify-between gap-3 px-3.5 text-lc-void ${deltaS <= 0 ? "bg-lc-gain" : "bg-lc-loss"}`}>
+              <span className={`${LBL} flex items-center gap-1.5 text-lc-void`}>
+                <Trend direction={level ? "level" : deltaS < 0 ? "up" : "down"} size={10} />
+                <span className="flex flex-col gap-1">
+                  <span>{w.vsBest}</span>
+                  <span>{level ? w.level : deltaS < 0 ? w.faster : w.slower}</span>
+                </span>
+              </span>
+              <span className="lc-data text-[32px] leading-none tracking-[-0.02em]">{formatDeltaFit(deltaS)}</span>
+            </div>
+          ) : null}
+        </>
+      )}
       <Conditions t={t} weather={weather} w={w} />
     </section>
   );

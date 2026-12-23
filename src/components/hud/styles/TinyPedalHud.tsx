@@ -27,6 +27,7 @@
 import React, { useEffect, useId, useMemo, useRef, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, TireCompound } from "@/types/f1";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { temperatureIn } from "@/lib/settings/units";
 import {
@@ -207,7 +208,7 @@ const SessionBar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
         {raceClockText(race) ?? formatClock(clock)}
       </span>
       <span className="flex h-6 items-center bg-(--tpd-session-laps) px-2 text-(--tpd-ink)">
-        {race?.totalLaps ? w.lapShortOfTotal(race.lap, race.totalLaps) : w.lapShort(lap)}
+        {race?.totalLaps ? w.lapShortOfTotal(race.lap, race.totalLaps) : onFreeRoamMap() ? untimedLapWord("") : w.lapShort(lap)}
       </span>
       {race ? (
         <span className="flex h-6 items-center bg-(--tpd-bg-dark) px-2 text-(--tpd-ink)">
@@ -1419,7 +1420,7 @@ export const TinyPedalHud: React.FC<HudDesignProps> = ({
               <RelativeTable t={t} lengthM={map.lengthM} />
             ) : null}
           </>
-        ) : s.timing ? (
+        ) : s.timing && !onFreeRoamMap() ? (
           <PracticeTiming t={t} deltaS={deltaS} lapInvalid={lapInvalid} />
         ) : null}
         {leftExtra ? <div className="mt-1 w-[244px]">{leftExtra}</div> : null}

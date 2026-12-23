@@ -22,6 +22,7 @@
 import React, { useMemo } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CarTelemetry } from "@/types/f1";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import {
   aidsActive,
@@ -816,7 +817,7 @@ export const RetroHud: React.FC<HudDesignProps> = ({
       className="absolute flex w-[300px] flex-col gap-2 max-lg:w-[256px] max-md:w-[220px]"
       style={{ top: touch ? 68 : EDGE, left: EDGE, ...anchor(scale, "top left") }}
     >
-      {t.race ? <RelativePanel t={t} map={map} /> : <LapsPanel t={t} lapInvalid={lapInvalid} />}
+      {t.race ? <RelativePanel t={t} map={map} /> : onFreeRoamMap() ? null : <LapsPanel t={t} lapInvalid={lapInvalid} />}
       {leftExtra}
     </div>
 

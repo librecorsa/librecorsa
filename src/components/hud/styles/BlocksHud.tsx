@@ -23,6 +23,7 @@
 import React, { useMemo } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, RaceStandingEntry } from "@/types/f1";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import {
   aidsActive,
@@ -377,10 +378,12 @@ const SessionBlocks: React.FC<{ t: CarTelemetry }> = ({ t }) => {
           <span className="text-[18px]">/{pad2(race.fieldSize || race.standings.length)}</span>
         </SessionBlock>
       ) : null}
-      <SessionBlock label={w.laps} className="hidden min-w-[60px] md:flex">
-        {pad2(lap)}
-        {race?.totalLaps ? <span className="text-[18px]">/{pad2(race.totalLaps)}</span> : null}
-      </SessionBlock>
+      {onFreeRoamMap() ? null : (
+        <SessionBlock label={w.laps} className="hidden min-w-[60px] md:flex">
+          {pad2(lap)}
+          {race?.totalLaps ? <span className="text-[18px]">/{pad2(race.totalLaps)}</span> : null}
+        </SessionBlock>
+      )}
       {/* (a timed race: the time left, shown on more screens: it stands for the race's length) */}
       <SessionBlock label={race ? w.race : sessionWord(t)} className={`hidden min-w-[164px] ${raceClockText(race) !== null ? "md:flex" : "xl:flex"}`}>
         {raceClockText(race) ?? hms(clock)}
@@ -801,6 +804,8 @@ export const BlocksHud: React.FC<HudDesignProps> = ({
 }) => {
   const race = t.race;
   const laps = useLapHistory(6);
+  // No lap times on a free-roam map
+  const roam = onFreeRoamMap();
   const hasFuel = t.fuelKg > 0;
 
   return (
@@ -815,8 +820,12 @@ export const BlocksHud: React.FC<HudDesignProps> = ({
       <div className="absolute left-1/2 -translate-x-1/2" style={{ top: topInset ?? EDGE }}>
         <div className="flex flex-col items-center gap-1.5" style={anchor(scale, "top center")}>
           <div className="flex flex-col">
-            <SectorBar t={t} laps={laps} />
-            <FlagRow t={t} lapInvalid={lapInvalid} />
+            {roam ? null : (
+              <>
+                <SectorBar t={t} laps={laps} />
+                <FlagRow t={t} lapInvalid={lapInvalid} />
+              </>
+            )}
           </div>
           {showDeltaBar !== false ? <DeltaBlock t={t} deltaS={deltaS} /> : null}
         </div>
@@ -826,7 +835,7 @@ export const BlocksHud: React.FC<HudDesignProps> = ({
       <div className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
         <SessionBlocks t={t} />
         {weather ? <WeatherBlocks weather={weather} /> : null}
-        {touch ? <Timing t={t} lapInvalid={lapInvalid} /> : null}
+        {touch && !roam ? <Timing t={t} lapInvalid={lapInvalid} /> : null}
         {rightExtra}
       </div>
 
@@ -840,7 +849,7 @@ export const BlocksHud: React.FC<HudDesignProps> = ({
           className="absolute hidden flex-col items-start gap-6 md:flex"
           style={{ bottom: EDGE, left: EDGE, ...anchor(scale, "bottom left") }}
         >
-          <Timing t={t} lapInvalid={lapInvalid} />
+          {roam ? null : <Timing t={t} lapInvalid={lapInvalid} />}
           {laps.length > 0 ? (
             <div className="hidden xl:block">
               <LapHistory t={t} laps={laps} />

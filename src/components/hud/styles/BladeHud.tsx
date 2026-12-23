@@ -5,6 +5,7 @@ import type { CarTelemetry, TireCompound } from "@/types/f1";
 import { CompoundGlyph } from "@/components/ui/badges/CompoundBadge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { Trend } from "@/components/ui/icons/Trend";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import {
   HUD_CAUTION,
@@ -590,6 +591,7 @@ const Blade: React.FC<{
 }> = ({ t, compound, revRange, showDeltaBar, w }) => {
   const revFull = revRange[1];
   const hasErs = t.f12026?.hasErs !== false;
+  const freeRoam = onFreeRoamMap();
   const led = (i: number) => {
     const lights = (c: HotCtx) => ledsOf(c, revRange);
     return (
@@ -621,8 +623,9 @@ const Blade: React.FC<{
         <FuelCell t={t} w={w} />
         <SpeedCell t={t} w={w} />
         <div />
-        <DeltaCell showBar={showDeltaBar} w={w} />
-        {hasErs ? <EnergyCell t={t} w={w} /> : <RpmCell revFull={revFull} w={w} />}
+        {/* No lap to compare with on a free-roam map: the revs have the delta's place (and only that one) */}
+        {freeRoam ? <RpmCell revFull={revFull} w={w} /> : <DeltaCell showBar={showDeltaBar} w={w} />}
+        {hasErs ? <EnergyCell t={t} w={w} /> : freeRoam ? <div /> : <RpmCell revFull={revFull} w={w} />}
         <ElectronicsCell w={w} />
       </div>
 
@@ -765,7 +768,7 @@ export const BladeHud: React.FC<HudDesignProps> = ({
 
       {/* Top right: lap timing. The weather is in the order window's footer, so the shared weather panel is not drawn */}
       <div className="absolute flex w-[392px] flex-col items-end" style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
-        <LapTiming t={t} w={w} />
+        {onFreeRoamMap() ? null : <LapTiming t={t} w={w} />}
       </div>
 
       {/* Bottom left: the driver's inputs without a force-feedback wheel (or with the Input trace setting on), the

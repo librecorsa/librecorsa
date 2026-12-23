@@ -21,6 +21,7 @@ import React, { useMemo, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, RaceStandingEntry } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import {
   aidsActive,
@@ -659,7 +660,7 @@ export const IrDashiesHud: React.FC<HudDesignProps> = ({
       className="absolute top-[clamp(14px,2.2cqw,24px)] left-[clamp(14px,2.2cqw,24px)] flex flex-col items-start gap-2"
       style={{ ...(touch ? { top: 68 } : null), ...anchor(scale, "top left") }}
     >
-      {t.race ? <Standings t={t} lengthM={map.lengthM} gaps={towerGaps} weather={weather} /> : <LapTimer t={t} deltaS={deltaS} lapInvalid={lapInvalid} />}
+      {t.race ? <Standings t={t} lengthM={map.lengthM} gaps={towerGaps} weather={weather} /> : onFreeRoamMap() ? null : <LapTimer t={t} deltaS={deltaS} lapInvalid={lapInvalid} />}
       {leftExtra ? <div className="w-[244px] lg:w-[300px]">{leftExtra}</div> : null}
     </div>
 

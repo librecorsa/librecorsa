@@ -45,7 +45,7 @@ import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { usePitGap } from "../pit-clock";
 
 import { raceClockText } from "@/components/hud/race-clock";
-import { untimedLapWord } from "@/lib/free-roam";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 /**
  * F1-Like: the race screen laid out the way a Formula game lays it out, in LibreCorsa's visual language.
  * Top-left five-row relative running order with top accent rule and race-state strip; top-right three-sector timing
@@ -910,7 +910,7 @@ export const F1LikeHud: React.FC<HudDesignProps> = ({
 
       {/* Top right: three-sector timing card */}
       <div className="absolute flex w-[258px] flex-col gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
-        <TimingCard t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} w={w} />
+        {onFreeRoamMap() ? null : <TimingCard t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} w={w} />}
         {rightExtra}
       </div>
 

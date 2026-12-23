@@ -576,7 +576,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   // The lap board is for large screens only: not mounted below 1280 × 720
   const largeScreen = useLargeScreen();
   const renderedLapInvalid = useLapInvalid(telemetry);
-  const lapInvalid = hotLayer ? hotLayer.ctx.lapInvalid : renderedLapInvalid;
+  // (a free-roam map has no lap to cut, no track limits and no lap to compare with)
+  const freeRoam = onFreeRoamMap();
+  const lapInvalid = !freeRoam && (hotLayer ? hotLayer.ctx.lapInvalid : renderedLapInvalid);
   // The mouse-steer key as bound, named as printed on this keyboard
   useKeyLayout();
   const mouseSteerKey = keyLabel(props.displayPanel?.settings.keys.mouseSteer[0] ?? "KeyV");
@@ -704,7 +706,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const ownPitStop = ownsNotices(style?.ownPit, hud) || gtPitPanel;
   const thirdPartySkin = thirdPartySkinOf(preset, phone);
   const isThirdParty = thirdPartySkin !== null;
-  const showDelta = Boolean(hud?.deltaBar && !phone && !lightsPhase);
+  const showDelta = Boolean(hud?.deltaBar && !phone && !lightsPhase && !freeRoam);
   const showRadar = hud?.radar !== false && !lightsPhase;
   // Split gaps (AI races, multiplayer) and weather sit under the top corner groups, not in the middle of the screen
   // The gaps to the cars either side move with the race: the strip watches the car itself
@@ -879,7 +881,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   }, [hidden, mirrorTop, topClearance, scale, phoneLayout?.noticeTop, phoneLayout?.noticeScale]);
   // The off-track edge glow is drawn into the frame (the last render pass), not as a page layer over the canvas; it
   // hides with the HUD and during the start lights
-  const offTrackGlow = telemetry.offTrack && !lightsPhase && !hidden;
+  const offTrackGlow = telemetry.offTrack && !lightsPhase && !hidden && !freeRoam;
   const { onOffTrackGlow } = props;
   useEffect(() => {
     onOffTrackGlow?.(offTrackGlow);
@@ -971,7 +973,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         /* Fallback top-left: timing tower (race) and lap timing */
         <div className="absolute top-3 start-3 flex flex-col gap-2 sm:top-4 sm:start-4" style={anchor(scale, "top left")}>
           {race ? <TimingTower race={race} trackCode={trackInfo.country.slice(0, 3).toUpperCase()} gaps={hud?.towerGaps} /> : null}
-          <LapPanel telemetry={telemetry} deltaS={deltaS} lapInvalid={lapInvalid} />
+          {freeRoam ? null : <LapPanel telemetry={telemetry} deltaS={deltaS} lapInvalid={lapInvalid} />}
           {leftNode}
           {weatherNode}
         </div>
@@ -1042,7 +1044,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         {lightsPhase && race?.qualifying && race.countdownS ? <QualifyingGrid rows={race.qualifying} /> : null}
         {/* The ±1 s ribbon sits under every preset except the Phone HUD, whose gear and speed own this spot, and the
             layouts that show the delta up here themselves */}
-        {hud?.deltaBar && !phone && !style?.ownDeltaBar && !lightsPhase && !rollingPhase ? <DeltaBar deltaS={deltaS} runId={telemetry.runId ?? 0} /> : null}
+        {showDelta && !style?.ownDeltaBar && !rollingPhase ? <DeltaBar deltaS={deltaS} runId={telemetry.runId ?? 0} /> : null}
         {/* The race's last lap, called as the leader starts it (mounted through the lights, which arm it) */}
         {/* It ends on its own clock: under the hot writer this layer does not render again to end it */}
         {race ? <FinalLapNotice race={race} /> : null}
@@ -1056,7 +1058,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             (t) => (
               <RaceControlBanner
                 status={t.trackLimits}
-                offTrack={t.offTrack}
+                offTrack={t.offTrack && !freeRoam}
                 race={Boolean(t.race)}
                 yellow={Boolean(t.race?.yellow || t.race?.vsc)}
                 yellowGiveBack={t.race?.giveBack}
@@ -1066,7 +1068,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             ),
           )
         ) : null}
-        {!lightsPhase && !onFreeRoamMap() ? (
+        {!lightsPhase && !freeRoam ? (
           <WrongWayNotice
             t={telemetry}
             lapLengthM={track.totalLengthM}

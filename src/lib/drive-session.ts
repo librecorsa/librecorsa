@@ -9861,7 +9861,8 @@ export class DriveSession {
             }
             mpRace.compound = physics.tireCompound;
           }
-          t.trackLimits = trackLimits.snapshot(nowMs);
+          // (none on a free-roam map: no layout then draws a count of them)
+          t.trackLimits = freeRoam ? undefined : trackLimits.snapshot(nowMs);
         });
         // The player's box: the race may have moved it (its field gives each car a box)
         if (pitStop.box && pitStop.box.index !== pitBoxShownIndex) {

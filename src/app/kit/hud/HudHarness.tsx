@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getActiveTrackData } from "@/lib/track-data";
 import { activateTrack, DEFAULT_TRACK_ID } from "@/lib/track-registry";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { useUiZoom } from "@/lib/ui-zoom";
 import { parseGtLikeSettings, type GtLikeSettings } from "@/lib/settings/gt-like-hud";
 import { DEFAULT_TINYPEDAL_HUD, parseTinyPedalHud, TINYPEDAL_PARTS, type TinyPedalHudSettings } from "@/lib/settings/tinypedal-hud";
@@ -354,6 +355,7 @@ function readGtLike(raw: string | null): GtLikeSettings {
  * `limits=1` race control's banner calling the lap deleted, `flag=blue|blueWarn|lapped` the blue flag (large for its
  * first seconds), after its warning, or a lapped car ahead, `pit=approach` the pit pill after a Box call on the way in.
  * `invalid=1` cuts the running lap for track limits, and `delta=none` draws the HUD before there is a lap to compare with; `aero=open` opens DRS / X-mode.
+ * `track=<id>` puts the HUD on that map; on a free-roam one it is drawn as the game draws it there (no lap being timed).
  * `chrome=0` drops the page's own switcher, for screenshots; `?previews=1`
  * shows every layout's picker picture instead.
  */
@@ -362,10 +364,10 @@ export function HudHarness() {
   const [previews, setPreviews] = useState(false);
   useEffect(() => {
     setPreviews(new URLSearchParams(window.location.search).get("previews") === "1");
-    // The HUD stands on the default circuit, fetched as the game fetches it. Development runs this twice: the first
+    // The HUD stands on the default circuit (or `track=`), fetched as the game fetches it. Development runs this twice: the first
     // load is overtaken by the second, and only the one still wanted answers
     let wanted = true;
-    void activateTrack(DEFAULT_TRACK_ID, { remember: false }).then(
+    void activateTrack(new URLSearchParams(window.location.search).get("track") ?? DEFAULT_TRACK_ID, { remember: false }).then(
       () => wanted && setQuery(readQuery()),
       (err) => wanted && console.error("HUD test: the default circuit didn't load:", err)
     );
@@ -417,7 +419,11 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   }, [fixture]);
   const t = useMemo(() => {
     const frame = step < before.length ? before[step] : fixture.t;
-    const now = query.aeroOpen ? { ...frame, activeAeroMode: "X_MODE" as const } : frame;
+    // What the session gives on a free-roam map: always the out lap, no times and no track limits
+    const roam = onFreeRoamMap()
+      ? { ...frame, outLap: true, currentLapTimeMs: 0, lastLapTimeMs: null, bestLapTimeMs: null, trackLimits: undefined }
+      : frame;
+    const now = query.aeroOpen ? { ...roam, activeAeroMode: "X_MODE" as const } : roam;
     let withPit = now.pit && strategy ? { ...now, pit: { ...now.pit, strategy } } : now;
     if (ownCalls && query.limits && withPit.trackLimits) {
       withPit = { ...withPit, trackLimits: { ...withPit.trackLimits, message: { kind: "lap_invalid", text: "Track limits · lap deleted", detail: "Turn 4", atMs: 0 } } };
@@ -503,7 +509,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             mapMode={query.map}
             weather={query.scenario === "lights" ? null : fixture.weather}
             leftExtra={leftExtra}
-            showDeltaBar
+            showDeltaBar={!onFreeRoamMap()}
             showRadar
             showTrace={query.trace}
             cameraMode="chase"

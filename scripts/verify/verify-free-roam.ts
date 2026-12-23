@@ -67,6 +67,14 @@ async function main(): Promise<void> {
   const session = readFileSync("src/lib/drive-session.ts", "utf8");
   check("the drive records no laps and judges no track limits there", /const lapsRun = driving && !freeRoam &&/.test(session) && /active: !freeRoam && limitsJudged\(/.test(session));
 
+  check("... and hands the HUD no track limits count", /t\.trackLimits = freeRoam \? undefined : /.test(session));
+
+  console.log("The HUD");
+  // Every layout with a lap box of its own asks whether the map is a free-roam one
+  const LAYOUTS = ["BladeHud", "TracksideHud", "PitWallHud", "EnduranceHud", "RacingLineHud", "MinimalHud", "GtLikeHud", "F1LikeHud", "GtSimHud", "SimTelemetryHud", "TinyPedalHud", "IrDashiesHud", "RaceVisionHud", "HeadToHeadHud", "RetroHud", "BlocksHud", "GrandPrixHud", "PhoneHud"];
+  const unaware = LAYOUTS.filter((name) => !/onFreeRoamMap\(\)/.test(readFileSync(`src/components/hud/styles/${name}.tsx`, "utf8")));
+  check("every layout hides its lap box on a free-roam map", unaware.length === 0, unaware.join(", "));
+
   console.log("A room");
   const messages = Object.fromEntries(
     ["board", "common", "game", "home", "hud", "hudStyles", "menu", "settings", "setup"].map((area) => [area, JSON.parse(readFileSync(`src/i18n/messages/en/${area}.json`, "utf8"))])

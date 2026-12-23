@@ -33,7 +33,7 @@ import { aeroReadout } from "../aero-label";
 
 import { raceClockText } from "@/components/hud/race-clock";
 import { PHONE_SCREEN_QUERY } from "@/lib/settings/hud-layouts";
-import { untimedLapWord } from "@/lib/free-roam";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 /** A phone in either orientation: narrow, or a landscape screen this short */
 const PHONE_QUERY = PHONE_SCREEN_QUERY;
 
@@ -346,7 +346,7 @@ export const PhoneHud: React.FC<HudDesignProps> = ({
         </div>
 
         <section aria-label={w.timing} data-phone-timing="" className={styles.timing} style={{ top: 12, right: inset, ...anchor(k, "top right") }}>
-          <div className={`${styles.clock} ${styles.panel}`}>
+          {onFreeRoamMap() ? null : <div className={`${styles.clock} ${styles.panel}`}>
             <HotSlot keys={(c) => [c.lapInvalid]}>
               {(c) => c.lapInvalid ? <Icon name="trackLimits" /> : <Icon name="lapTimes" className="text-lc-fog" />}
             </HotSlot>
@@ -358,7 +358,7 @@ export const PhoneHud: React.FC<HudDesignProps> = ({
                   : <PhoneDelta />}
               </HotSlot>
             </div>
-          </div>
+          </div>}
           <StatusChips s={status} w={w} />
         </section>
       </div>
