@@ -103,7 +103,26 @@ export function widenAttributeForNodes(
   geometry.setAttribute(name, copy);
 }
 
-/** True once any WebGPU patch is registered: a WebGPU session is running in this page */
+/** True once any WebGPU patch is registered: a WebGPU session runs in this page, or ran in it before this one */
 export function nodePatchesActive(): boolean {
   return patches.size > 0;
+}
+
+/** What the running session draws on, once it has said so (setNodeSession) */
+let nodeSession: boolean | null = null;
+
+/**
+ * Says whether the session that starts draws on WebGPU. The patches stay registered for as long as the page is open, so
+ * after a switch from Ultra to another quality they say nothing about the session that draws now.
+ */
+export function setNodeSession(on: boolean): void {
+  nodeSession = on;
+}
+
+/**
+ * True while the running session draws on WebGPU: for what WebGL does in another way and WebGPU's patches do not need
+ * (car-surface.ts's per-draw values, alpha-coverage.ts's far fences). Before any session has said, the patches decide.
+ */
+export function nodeSessionActive(): boolean {
+  return nodeSession ?? patches.size > 0;
 }

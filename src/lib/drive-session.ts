@@ -14,6 +14,7 @@ import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
 import { trackColliders } from "@/lib/sim/track-colliders";
 import { hotLapStartPoint, type SimulatorCar } from "@/lib/sim/simulator-car";
 import { setCornerRigContext, setCornerRigRenderer, type WheelSeating } from "@/lib/render/corner-rig";
+import { setNodeSession } from "@/lib/render/node-patches";
 import { measureArchRoom, type ArchCorner, type ArchRoomMeasure } from "@/lib/render/arch-room";
 import { archRoomOf } from "@/lib/render/arch-room-table";
 import { meanTyreLook, setFieldTyreLook, tyreLooksFromTelemetry, type TyreLook } from "@/lib/render/tyre-look";
@@ -2896,6 +2897,8 @@ export class DriveSession {
 
     let renderer: THREE.WebGLRenderer;
     const prepared = host.prepared ?? null;
+    // What this session draws on, for what WebGL and WebGPU do in different ways (node-patches.ts nodeSessionActive)
+    setNodeSession(prepared !== null);
     // The wheels' WebGL-only seating shortcuts (corner-rig.ts): decided once, before anything is seated
     setCornerRigRenderer(prepared !== null);
     /**

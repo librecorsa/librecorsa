@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { markDraw, newDrawMark, sameMaterialBound } from "./draw-mark";
-import { applyNodePatch, nodePatchesActive } from "./node-patches";
+import { applyNodePatch, nodeSessionActive } from "./node-patches";
 import { leverOn, leverOptIn } from "./shader-levers";
 import type { ShaderPatch } from "./shader-patch";
 import { looseSurfaceCode } from "@/lib/sim/tyre-slide-fx";
@@ -514,7 +514,7 @@ const lastDraw = newDrawMark();
 
 function hook(mesh: THREE.Mesh, state: CarSurfaceState, clean = false): void {
   meshCars.set(mesh, state);
-  if (nodePatchesActive()) return; // WebGPU reads the values per draw itself
+  if (nodeSessionActive()) return; // WebGPU reads the values per draw itself
   const before = mesh.onBeforeRender;
   const after = mesh.onAfterRender;
   if (leverOptIn("uniforms")) {
