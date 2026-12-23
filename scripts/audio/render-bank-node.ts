@@ -100,17 +100,25 @@ class Ctx {
   }
   async decodeAudioData(data: ArrayBuffer) {
     const file = Buffer.from(data);
-    // The channel count in the Vorbis identification header, when one side is asked for
+    // The channel count in the Vorbis identification header (0: not a Vorbis file, left to ffmpeg)
     const head = file.indexOf('\x01vorbis');
-    const channels = channel < 0 || head < 0 ? 1 : file[head + 11];
-    const mix = channel < 0 || head < 0 ? ['-ac', '1'] : [];
+    const channels = head < 0 ? 0 : file[head + 11];
+    // (ffmpeg's own down-mix of floats adds the two sides at 0.707 each, 3 dB louder than either: mixed here instead)
+    const mix = channels ? [] : ['-ac', '1'];
     const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-i', 'pipe:0', ...mix, '-ar', String(RATE), '-f', 'f32le', 'pipe:1'], {
       input: file,
       maxBuffer: 1 << 28,
     });
     if (r.status !== 0) throw new Error(String(r.stderr));
     let pcm = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.byteLength));
-    if (channels > 1) pcm = pcm.filter((_, i) => i % channels === Math.min(channel, channels - 1));
+    if (channels > 1) {
+      const sides = pcm;
+      pcm = new Float32Array(sides.length / channels);
+      for (let i = 0; i < pcm.length; i++) {
+        const at = i * channels;
+        pcm[i] = channel < 0 ? (sides[at] + sides[at + 1]) / 2 : sides[at + Math.min(channel, channels - 1)];
+      }
+    }
     return { duration: pcm.length / RATE, length: pcm.length, sampleRate: RATE, numberOfChannels: 1, getChannelData: () => pcm };
   }
   render(out: Float32Array, at: number): void {
@@ -160,7 +168,7 @@ class Node_ {
 }
 
 const scratch = new Float64Array(BLOCK);
-/** `--channel`: the side of the stereo files rendered; -1, their mix */
+/** `--channel`: the side of the stereo files rendered; -1, their average */
 let channel = -1;
 
 class Gain extends Node_ {
