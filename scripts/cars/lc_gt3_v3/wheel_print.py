@@ -194,12 +194,13 @@ def carbon(n=512):
 
 
 def carbon_outside(n=512):
-    """The body's carbon: the same cloth, tighter lit and a little darker, for daylight and a satin lacquer over it"""
+    """The body's carbon: the same cloth under a satin lacquer, a dark grey rather than a black. Most of it lies under the tail, in the car's own shade, where a
+    true black shows no shape at all; its threads differ less than the cabin's, so that they don't flicker from a few metres off"""
     t = TWILL / n
     u, v = np.meshgrid((np.arange(n) + 0.5) * t, (np.arange(n) + 0.5) * t)
     bright, height = twill(u, v)
-    bright = 0.60 * bright.mean() + 0.62 * (bright - bright.mean())
-    return picture("lc_weave_colour", np.maximum(bright, 0.002)[..., None] * np.array([1.0, 1.0, 1.05]), True), picture("lc_weave_normal", A.heights_to_normals(0.55 * height, (t, t)), False)
+    bright = 2.60 * bright.mean() + 1.35 * (bright - bright.mean())
+    return picture("lc_weave_colour", np.maximum(bright, 0.002)[..., None] * np.array([1.0, 1.0, 1.05]), True), picture("lc_weave_normal", A.heights_to_normals(0.42 * height, (t, t)), False)
 
 
 def knit(n=256):

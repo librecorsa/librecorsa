@@ -16,8 +16,8 @@ import wheel_print
 # name: colour (linear), metallic, roughness, and what else
 TABLE = {
     "body_paint_primary": dict(rgb=(1.0, 1.0, 1.0), rough=0.30, coat=1.0, look=paint_look.dress),
-    "carbon_fibre": dict(rgb=(0.02, 0.02, 0.02), rough=0.42, coat=0.7, coat_rough=0.16, pictures=wheel_print.carbon_outside),
-    "trim_black_satin": dict(rgb=(0.016, 0.016, 0.018), rough=0.55),
+    "carbon_fibre": dict(rgb=(0.02, 0.02, 0.02), rough=0.42, coat=0.25, coat_rough=0.16, pictures=wheel_print.carbon_outside),
+    "trim_black_satin": dict(rgb=(0.036, 0.036, 0.039), rough=0.55),
     "liner_black": dict(rgb=(0.008, 0.008, 0.009), rough=0.9),
     "grille_mesh_sheet": dict(rgb=(0.02, 0.02, 0.022), rough=0.6, honeycomb=True),
     "exterior_details": dict(rgb=(0.02, 0.02, 0.02), rough=0.5, pictures=exterior_print.pictures),
