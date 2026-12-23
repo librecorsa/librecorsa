@@ -295,6 +295,17 @@ export class AudioBGMController {
     return this.ctx !== null && this.levelOf(pool) > 0 && MUSIC_TRACKS.some((t) => t.pool === pool && this.playable(t.id));
   }
 
+  /**
+   * The track the music is on and where it is in its file (s, `<audio>.currentTime`), while it sounds; null while it is
+   * held, paused, still loading or muted. Music replay cuts the cameras on it (replay/music-cut-director.ts)
+   */
+  positionS(): { id: string; pool: MusicPool; timeS: number } | null {
+    const deck = this.decks[this.active];
+    if (!deck?.track || !deck.pool || deck.pool !== this.playing || deck.leaving || !deck.started || !deck.ready) return null;
+    if (deck.el.paused || this.masterLevel() === 0) return null;
+    return { id: deck.track.id, pool: deck.pool, timeS: deck.el.currentTime };
+  }
+
   /** Where the pre-race show's cue is (s into the cue, from its start point), while it sounds; null otherwise */
   showPositionS(): number | null {
     const deck = this.decks[this.active];
