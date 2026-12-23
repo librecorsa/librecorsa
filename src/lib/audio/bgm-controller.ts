@@ -29,7 +29,7 @@
  */
 import { withBasePath } from "@/lib/base-path";
 import { MUSIC_TRACKS, musicTrack, musicUrl, type MusicPool, type MusicTrack } from "./music-catalog";
-import { TrackBag, type MusicCue } from "./music-director";
+import { TrackBag, type BagState, type MusicCue } from "./music-director";
 
 export interface NowPlaying {
   id: string;
@@ -162,8 +162,58 @@ function silentWav(): string {
 }
 
 const OPENERS = MUSIC_TRACKS.filter((t) => t.opener).map((t) => t.id);
-const dbToGain = (db: number) => 10 ** (db / 20);
 
+/** The music's shuffle on this device (storage.ts, save-model.ts): each pool's run carries on from one visit to the next */
+export const MUSIC_SHUFFLE_KEY = "librecorsa.musicShuffle";
+/** The pools whose shuffle is saved (the show has one cue) */
+const SHUFFLED: readonly MusicPool[] = ["menu", "race", "results"];
+
+export interface ShuffleSave {
+  /** An opener has played on this device: the menus start from the shuffle from then on */
+  opener: boolean;
+  bags: Partial<Record<MusicPool, BagState>>;
+}
+
+/** Where the shuffle is kept between visits */
+export interface ShuffleStore {
+  load(): unknown;
+  save(value: ShuffleSave): void;
+}
+
+/** This browser's localStorage (nothing kept where it is blocked) */
+export const browserShuffleStore: ShuffleStore = {
+  load() {
+    try {
+      const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(MUSIC_SHUFFLE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+  save(value) {
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(MUSIC_SHUFFLE_KEY, JSON.stringify(value));
+    } catch {
+      // Storage full or blocked: the shuffle starts afresh next visit
+    }
+  },
+};
+
+/** A saved shuffle, its unknown ids dropped; null for anything else */
+export function parseShuffle(raw: unknown): ShuffleSave | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as { opener?: unknown; bags?: unknown };
+  const bags: Partial<Record<MusicPool, BagState>> = {};
+  const src = r.bags && typeof r.bags === "object" ? (r.bags as Record<string, unknown>) : {};
+  for (const pool of SHUFFLED) {
+    const b = src[pool] as { queue?: unknown; last?: unknown } | undefined;
+    if (!b || !Array.isArray(b.queue)) continue;
+    const known = (id: unknown): id is string => typeof id === "string" && musicTrack(id)?.pool === pool;
+    bags[pool] = { queue: [...new Set(b.queue.filter(known))], last: known(b.last) ? b.last : null };
+  }
+  return { opener: r.opener === true, bags };
+}
+const dbToGain = (db: number) => 10 ** (db / 20);
 
 export class AudioBGMController {
   private ctx: AudioContext | null = null;
@@ -186,10 +236,10 @@ export class AudioBGMController {
   private disabled: ReadonlySet<string> = new Set();
   /** Tracks whose file would not load (absent in this checkout, or a network error): left out until a reload */
   private readonly unavailable = new Set<string>();
-  private readonly bags: Record<MusicPool, TrackBag> = { menu: new TrackBag(), race: new TrackBag(), results: new TrackBag(), show: new TrackBag() };
+  private readonly bags: Record<MusicPool, TrackBag>;
   /** Where a held pool's track stopped, to pick up from there */
   private readonly held: Partial<Record<MusicPool, { id: string; timeS: number }>> = {};
-  private openerPlayed = false;
+  private openerPlayed: boolean;
   private seq = 0;
   /** The page is hidden: every deck pauses, and the one the music is on plays on when the page is back */
   private pausedForHidden = false;
@@ -221,6 +271,14 @@ export class AudioBGMController {
   current: NowPlaying | null = null;
   /** Each track as last announced: picked up again, it is the same announcement (the toast does not show it twice) */
   private readonly announced = new Map<string, NowPlaying>();
+
+  /** `store` keeps the shuffle between visits (the page's player: this browser's localStorage); none starts afresh */
+  constructor(private readonly store: ShuffleStore | null = null) {
+    const saved = parseShuffle(store?.load());
+    const bag = (pool: MusicPool) => new TrackBag(Math.random, saved?.bags[pool]);
+    this.bags = { menu: bag("menu"), race: bag("race"), results: bag("results"), show: new TrackBag() };
+    this.openerPlayed = saved?.opener ?? false;
+  }
 
   /** Calls `listener` with each track started; returns the unsubscribe */
   subscribe(listener: (now: NowPlaying | null) => void): () => void {
@@ -715,12 +773,20 @@ export class AudioBGMController {
     this.play(track, pool, track.startS ?? 0, true, outS, entryS);
   }
 
-  /** The shuffle's next track of `pool` (the first menu track of all is an opener) */
+  private saveShuffle(): void {
+    if (!this.store) return;
+    const bags: Partial<Record<MusicPool, BagState>> = {};
+    for (const pool of SHUFFLED) bags[pool] = this.bags[pool].state;
+    this.store.save({ opener: this.openerPlayed, bags });
+  }
+
+  /** The shuffle's next track of `pool` (the first menu track of all on this device is an opener) */
   private pick(pool: MusicPool): MusicTrack | undefined {
     const ids = MUSIC_TRACKS.filter((t) => t.pool === pool && this.playable(t.id)).map((t) => t.id);
     const opener = pool === "menu" && !this.openerPlayed ? OPENERS : undefined;
     const id = this.bags[pool].next(ids, opener);
     if (id && pool === "menu") this.openerPlayed = true;
+    if (id) this.saveShuffle();
     return id ? musicTrack(id) : undefined;
   }
 
@@ -758,6 +824,8 @@ export class AudioBGMController {
       this.decks.find((d) => !this.sounding(d)) ??
       this.decks.reduce((a, b) => (this.gainOf(b) < this.gainOf(a) ? b : a));
     this.active = this.decks.indexOf(deck);
+    // The track loaded beforehand plays: it is no longer waiting (nor goes back to the shuffle)
+    if (deck.armed && deck.track?.id === track.id) deck.armed = null;
     this.announce(track, pool, announce);
     if (!this.sounding(deck)) {
       this.begin(deck, track, pool, atS, outS, entryS);
@@ -929,6 +997,11 @@ export class AudioBGMController {
 
   /** The deck takes new work: its pending stop, its loaded-beforehand state and old events are dropped */
   private claim(deck: Deck): number {
+    // A track loaded beforehand and left unplayed goes back to its shuffle, to come next
+    if (deck.armed && deck.track && deck.pool && deck.pool !== "show") {
+      this.bags[deck.pool].putBack(deck.track.id);
+      this.saveShuffle();
+    }
     deck.gen++;
     deck.leaving = false;
     deck.blocked = false;
@@ -1177,5 +1250,5 @@ export class AudioBGMController {
 /** The page's music player (kept on globalThis, so a hot reload in development hands over instead of doubling it) */
 export function sharedMusic(): AudioBGMController {
   const g = globalThis as unknown as { __lcMusic?: AudioBGMController };
-  return (g.__lcMusic ??= new AudioBGMController());
+  return (g.__lcMusic ??= new AudioBGMController(browserShuffleStore));
 }
