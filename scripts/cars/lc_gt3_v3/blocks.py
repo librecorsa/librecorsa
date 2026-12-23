@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 
+import bay_print
 import trim_sheet as D
 import wheel_plan as W
 from form import land
@@ -16,6 +17,7 @@ from wheel_print import TWILL
 # the cabin's materials (palette.py); a name with "interior" or "seat" in it is kept readable in a dark cabin by the game
 CARBON, FLOCK, CAGE, NYLON, BLACK, ALLOY = "interior_carbon", "interior_flock", "interior_cage", "trim_black_satin", "liner_black", "alloy_anodised"
 CLOTH, BARE, DETAIL, PRINT, SUEDE = "seat_cloth", "alloy_bare", "interior_details", "interior_print", "grip_suede"
+SHEETS = {DETAIL: D, bay_print.SHEET: bay_print}                                # the pictures of small stuff: the cabin's, and the engine bay's
 REPEAT = {CARBON: TWILL, CLOTH: 0.030, FLOCK: 0.040, WOVEN: OUTSIDE}           # metres that one repeat of each cloth covers
 
 
@@ -101,7 +103,7 @@ def box(p, at, size, material, M=None, r=0.006, bevel=0.002, edge=None, holes=()
     t = Part("box")
     r = min(r, 0.49 * min(w, h))
     slab(t, [plaque(w, h, r, 15.0 if r > 0.009 else 30.0 if max(w, h) > 0.100 else 45.0)] + [np.asarray(q) for q in holes], -d / 2, d / 2, material, edge=edge, bevel=min(bevel, 0.4 * d), back=None if back else False, back_bevel=0.0)
-    if material == DETAIL:
+    if material in SHEETS:
         coloured(t, 0, colour or "black")
     return p.merge(t.moved(np.eye(3) if M is None else M, at))
 
@@ -126,7 +128,7 @@ def brick(p, at, size, material, M=None, colour=None):
         a, b = np.roll(n, 1) * s, np.roll(n, 2)
         V = np.array([(n + a * u + b * v) * (w, d, h) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
         q.add(V, np.tile(n, (4, 1)), [[0, 1, 2], [0, 2, 3]] if np.cross(a, b) @ n > 0 else [[0, 2, 1], [0, 3, 2]], material)
-    if material == DETAIL:
+    if material in SHEETS:
         coloured(q, 0, colour or "black")
     return p.merge(q.moved(M, at))
 
@@ -215,20 +217,20 @@ def tape(p, run, side, width, strip="web", thick=0.0020, material=DETAIL):
     G = np.stack([P + e + d, P - e + d, P - e - d, P + e - d], 1)
     far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
     for i, j, nn, a, b in ((0, 1, n, 0, 1), (1, 2, -s, 0.98, 1), (2, 3, -n, 1, 0), (3, 0, s, 0, 0.02)):
-        p.U[len(p.V)] = np.concatenate([D.strip(strip, far, k) for k in (a, b)])
+        p.U[len(p.V)] = np.concatenate([SHEETS[material].strip(strip, far, k) for k in (a, b)])
         grid(p, np.stack([G[:, i], G[:, j]]), material, N=np.stack([nn, nn]))
     return p
 
 
-def patch(p, name, at, across, up, size, off=0.0, both=False):
-    """A square of the trim sheet's small pictures laid on something: a sewn joint, a plug's face"""
+def patch(p, name, at, across, up, size, off=0.0, both=False, material=DETAIL):
+    """A square of a sheet's small pictures laid on something: a sewn joint, a plug's face"""
     x, z = unit(np.asarray(across, float)), unit(np.asarray(up, float))
     n = np.cross(z, x)
     w, h = np.broadcast_to(size, 2)
     for s in (1, -1) if both else (1,):
         V = np.array([at + n * off * s + x * a * w / 2 * s + z * b * h / 2 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
         # (seen from where n points, x runs to the left)
-        p.add(V, np.tile(n * s, (4, 1)), _facing(V, n * s), DETAIL, uv=D.cell(name, [1, -1, -1, 1], [-1, -1, 1, 1]))
+        p.add(V, np.tile(n * s, (4, 1)), _facing(V, n * s), material, uv=SHEETS[material].cell(name, [1, -1, -1, 1], [-1, -1, 1, 1]))
     return p
 
 
@@ -244,7 +246,8 @@ def spin(p, prof, M, at, material=DETAIL, segs=16, colour="alloy", crisp=30.0, s
     P = np.array(prof, float)
     first = len(t.V)
     revolve(t, P, segs, material, crisp=crisp)
-    if material == DETAIL:
+    D = SHEETS.get(material)
+    if D:
         for i in range(first, len(t.V)):
             if strip:
                 V = t.V[i]
@@ -254,19 +257,19 @@ def spin(p, prof, M, at, material=DETAIL, segs=16, colour="alloy", crisp=30.0, s
                 t.U[i] = np.tile(D.plain(colour), (len(t.V[i]), 1))
     if face:
         r = face_r or P[-1, 1]
-        disc_cap(t, P[-1, 0], r, segs, DETAIL)
+        disc_cap(t, P[-1, 0], r, segs, material if D else DETAIL)
         V = t.V[-1]
-        t.U[len(t.V) - 1] = D.cell(face, -V[:, 2] / r * 0.98, V[:, 1] / r * 0.98)
+        t.U[len(t.V) - 1] = SHEETS[material if D else DETAIL].cell(face, -V[:, 2] / r * 0.98, V[:, 1] / r * 0.98)
     return p.merge(set_on(Part("s"), t, (0, 0), 0).moved(M, at))
 
 
-def stud(p, at, M, r=0.005, h=0.003, face="socket", segs=10, colour="alloy", turned=0.0):
+def stud(p, at, M, r=0.005, h=0.003, face="socket", segs=10, colour="alloy", turned=0.0, material=DETAIL):
     """A fastener stood on a face, along M's y, for next to no triangles"""
-    return spin(p, [(0, r), (h * 0.65, r), (h, r * 0.86)], np.asarray(M) @ turn("y", turned), at, segs=segs, colour=colour, crisp=70, face=face)
+    return spin(p, [(0, r), (h * 0.65, r), (h, r * 0.86)], np.asarray(M) @ turn("y", turned), at, material, segs=segs, colour=colour, crisp=70, face=face)
 
 
-def pipe(p, P, r, strip="sleeve", segs=8, wraps=1, caps=False):
-    """A round run in one of the trim sheet's strips, which goes `wraps` times round it"""
+def pipe(p, P, r, strip="sleeve", segs=8, wraps=1, caps=False, material=DETAIL):
+    """A round run in one of a sheet's strips, which goes `wraps` times round it"""
     P = np.asarray(P, float)
     t, a, b = frames(P)
     rr = np.broadcast_to(np.asarray(r, float), (len(P),))[:, None, None]
@@ -274,21 +277,22 @@ def pipe(p, P, r, strip="sleeve", segs=8, wraps=1, caps=False):
     N = a[:, None] * np.cos(th)[None, :, None] + b[:, None] * np.sin(th)[None, :, None]
     far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
     share = np.abs((np.linspace(0, wraps, segs + 1) + 1) % 2 - 1) if wraps > 1 else np.linspace(0, 1, segs + 1)
-    p.U[len(p.V)] = D.strip(strip, far[:, None], share[None]).reshape(-1, 2)
-    grid(p, P[:, None] + N * rr, DETAIL, N=N)
+    p.U[len(p.V)] = SHEETS[material].strip(strip, far[:, None], share[None]).reshape(-1, 2)
+    grid(p, P[:, None] + N * rr, material, N=N)
     if caps:
         for k, s in ((0, -1), (-1, 1)):
             q = Part("cap")
-            cap(q, (P[k] + N[k] * rr[k])[:-1], DETAIL, t[k] * s)
-            q.U[0] = np.tile(D.plain("black"), (len(q.V[0]), 1))
+            cap(q, (P[k] + N[k] * rr[k])[:-1], material, t[k] * s)
+            q.U[0] = np.tile(SHEETS[material].plain("black"), (len(q.V[0]), 1))
             p.merge(q)
     return p
 
 
 def coloured(p, first, name):
-    """The pieces of p since `first` in one flat colour of the trim sheet"""
+    """The pieces of p since `first` in one flat colour of their sheet"""
+    names = p.pieces()
     for i in range(first, len(p.V)):
-        p.U[i] = np.tile(D.plain(name), (len(p.V[i]), 1))
+        p.U[i] = np.tile(SHEETS.get(names[i], D).plain(name), (len(p.V[i]), 1))
     return p
 
 

@@ -22,6 +22,8 @@ def build(P, L):
     front_liner(q, L)
     rear_liner(q, L)
     P["liners"] = q.both()
+    if "bonnet_openings" in P:
+        exit_backing(P["bonnet_openings"])
     P["backing"] = backing(L)
 
 
@@ -75,6 +77,13 @@ def rear_liner(p, L):
     cap(p, np.stack([np.full(len(ring), x_in), ring[:, 0], ring[:, 1]], 1), "liner_black", (1, 0, 0))
 
 
+def exit_backing(p):
+    """The same round the bonnet's two exits; it comes off with the bonnet"""
+    q = Part("half")
+    seal(q, land(BASE, TOPV, exit_frame()), closed=True)
+    p.merge(q.both())
+
+
 def backing(L):
     """A dark strip under every shut line, so no gap shows daylight"""
     p = Part("backing")
@@ -84,7 +93,6 @@ def backing(L):
     for form, names in ((BASE, outer), (DOOR, ("door_front_low", "door_rear_low"))):
         for name in names:
             seal(q, L[name], form)
-    seal(q, land(BASE, TOPV, exit_frame()), closed=True)
     p.merge(q.both())
     seal(p, hatch_loop(), closed=True)
     return p

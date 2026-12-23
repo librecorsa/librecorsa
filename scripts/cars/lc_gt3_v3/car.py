@@ -3,6 +3,10 @@ import time
 
 import bpy
 
+import bay_air
+import bay_engine
+import bay_frame
+import bay_tub
 import blocks
 import cabin_cage
 import cabin_dash
@@ -25,6 +29,7 @@ import palette
 import panels
 import rear_lamp
 import sides
+import sight
 import skin
 import steering
 import tail
@@ -34,7 +39,8 @@ import wing
 import wiper
 
 CABIN = (cabin_shell, cabin_doors, cabin_roof, cabin_cage, cabin_dash, cabin_switches, cabin_pedals, cabin_seat, cabin_nets, cabin_kit, cabin_rear)
-MODULES = (front, top, sides, tail, rear_lamp, diffuser, wing, hardware, floor) + CABIN
+BAY = (bay_tub, bay_air, bay_engine, bay_frame)
+MODULES = (front, top, sides, tail, rear_lamp, diffuser, wing, hardware, floor) + BAY + CABIN
 SIDED = ("wing", "cove", "door", "cheek", "quarter", "side_glass", "side_post", "side_rear")     # drawn on the left only
 
 
@@ -61,6 +67,12 @@ def build(with_wheels=True, only=None):
     if paint_map.LAYOUT or only is None:
         for name, row in paint_map.lay(P).items():
             print("paint", name, *row, flush=True)
+    if any(name.startswith("bay_") for name in P):
+        sight.light(P, [name for name in P if name.startswith("bay_")])
+        print("the bay's light", round(time.time() - t, 1), "s", flush=True)
+    if only is None:
+        gone = sight.drop_hidden(P, keep=(panels.PAINT,))
+        print("out of sight", sum(gone.values()), gone, round(time.time() - t, 1), "s", flush=True)
     tris = {}
     for name, p in P.items():
         if p.n:

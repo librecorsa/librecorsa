@@ -4,6 +4,7 @@ import math
 import bpy
 import numpy as np
 
+import bay_print
 import cabin_print
 import exterior_print
 import paint_look
@@ -20,6 +21,7 @@ TABLE = {
     "liner_black": dict(rgb=(0.008, 0.008, 0.009), rough=0.9),
     "grille_mesh_sheet": dict(rgb=(0.02, 0.02, 0.022), rough=0.6, honeycomb=True),
     "exterior_details": dict(rgb=(0.02, 0.02, 0.02), rough=0.5, pictures=exterior_print.pictures),
+    "bay_details": dict(rgb=(0.02, 0.02, 0.02), rough=0.5, pictures=bay_print.pictures),
     "glass_window_tint": dict(rgb=(0.03, 0.035, 0.04), rough=0.03, alpha=0.45),
     "glass_window_clear": dict(rgb=(0.03, 0.036, 0.04), rough=0.03, alpha=0.10),
     # the lamps: the game lights whatever has "headlight" in its name, so only what gives light may be called that
@@ -134,7 +136,7 @@ def pictures(m, b, colour, bumps, rough=None, glow=None):
         r.image = rough
         link(r.outputs["Color"], parts.inputs["Color"])
         link(parts.outputs["Green"], b.inputs["Roughness"])
-        if rough.name.startswith(("lc_details", "lc_print", "lc_exterior")):
+        if rough.name.startswith(("lc_details", "lc_print", "lc_exterior", "lc_bay")):
             link(parts.outputs["Blue"], b.inputs["Metallic"])
     if glow:
         e = new("ShaderNodeTexImage")

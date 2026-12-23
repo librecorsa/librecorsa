@@ -87,7 +87,7 @@ def main():
     if not (a.only or a.no_shade):
         paint_look.bake()
     bpy.ops.export_scene.gltf(filepath=os.path.abspath(a.out), export_format="GLB", export_yup=True, export_apply=False,
-                              export_animations=False, export_extras=True)
+                              export_animations=False, export_extras=True, export_vertex_color="ACTIVE")
     finish(a.out)
     if a.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.blend))

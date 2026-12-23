@@ -82,18 +82,18 @@ def build(P, L):
 
 
 def radiator_exit(p):
-    """One exit: a carbon surround set a little under the paint, a ramp up from the radiator, two vanes the length of it"""
+    """One exit: a carbon surround set a little under the paint, open to the radiator's duct in the engine bay (bay_air), with two vanes across it"""
     frame, e = land(BASE, TOPV, exit_frame()), exit_flat()
     panel(p, BASE, TOPV, [frame, land(BASE, TOPV, e)], CARBON, corner=0, sink=0.0045, edges=[(GAP, 0.0015, 0.010), (0.0, 0.0050, 0.012)])
-    share = lambda q: np.clip((q[:, 1] - exit_front(np.abs(q[:, 0]))) / (exit_rear(np.abs(q[:, 0])) - exit_front(np.abs(q[:, 0]))), 0, 1)
-    depth = lambda q: 0.0220 + 0.160 * (1 - share(q)) ** 1.7
-    shift = lambda q: np.stack([0 * q[:, 0], -0.050 * (1 - share(q)) ** 2, 0 * q[:, 0]], 1)
-    floor = recess(p, TOPV, e, depth, CARBON, "liner_black", shift=shift, corner=0, start=0.008, h=0.05)
+    edge = land(BASE, TOPV, e)
+    n = BASE.normal(edge)
+    grid(p, np.stack([edge - n * 0.0100, edge - n * 0.0290]), CARBON, closed_v=True, out=edge.mean(0) - edge)
     for x in (0.168, 0.282):
-        y = np.linspace(exit_front(x) + 0.010, exit_rear(x) - 0.004, 9)
+        y = np.linspace(exit_front(x) + 0.006, exit_rear(x) - 0.002, 9)
         fan = 0.16 * x
         q = np.stack([x + fan * (y - y[0]), y], 1)
-        top, low = land(BASE, TOPV, q)[:, 1:] - [0, 0.0065], floor(q)[:, 1:] - [0, 0.004]
+        top = land(BASE, TOPV, q)[:, 1:] - [0, 0.0065]
+        low = top - np.stack([0.022 * np.linspace(1, 0, 9), 0.024 + 0.052 * np.sin(np.linspace(0.25, 0.92, 9) * np.pi)], 1)
         fin(p, np.concatenate([low, top[::-1]]), x, 0.0050, CARBON, bend=lambda yy, zz, y0=y[0], fan=fan: fan * (yy - y0), corner=0.002, h=0.12)
     # a small upstand ahead of the exit, that pulls the air out
     x = np.linspace(0.085, 0.368, 10)

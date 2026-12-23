@@ -28,6 +28,7 @@ class Part:
         self.V, self.N, self.T, self.M = [], [], [], []
         self.U = {}            # texture coordinates, for the pieces that have them: {which piece: (n, 2)}
         self.n = 0
+        self.shade = None       # how much light each point gets, 0 to 1 (sight.py)
 
     def add(self, V, N, T, material, uv=None):
         V, N, T = np.asarray(V, float), np.asarray(N, float), np.asarray(T, int).reshape(-1, 3)
@@ -100,12 +101,12 @@ class Part:
         ok = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 2] != T[:, 0])
         A, B, C = (V[first][T[:, i]] for i in range(3))
         ok &= np.linalg.norm(np.cross(B - A, C - A), axis=1) > 1e-12
-        return V[first], N[first], T[ok], [m for m, k in zip(self.M, ok) if k], U[first]
+        return V[first], N[first], T[ok], [m for m, k in zip(self.M, ok) if k], U[first], None if self.shade is None else self.shade[first]
 
     def emit(self, mats, origin=(0, 0, 0)):
         """A Blender object with these normals; `mats` maps the material names used here to Blender materials"""
         import bpy
-        V, N, T, M, U = self.welded()
+        V, N, T, M, U, shade = self.welded()
         V = V - np.asarray(origin, float)
         me = bpy.data.meshes.new(self.name)
         me.vertices.add(len(V))
@@ -130,6 +131,10 @@ class Part:
                 uv[k] = np.stack([np.where(side, at[:, 1], at[:, 0]) / CELL, at[:, 2] / (CELL * math.sqrt(3))], 1)
             me.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.astype(np.float32).ravel())
         me.normals_split_custom_set_from_vertices([tuple(n) for n in N])
+        if shade is not None:
+            c = me.color_attributes.new("shade", "FLOAT_COLOR", "POINT")
+            c.data.foreach_set("color", np.stack([shade, shade, shade, np.ones(len(V))], 1).astype(np.float32).ravel())
+            me.color_attributes.active_color = c
         o = bpy.data.objects.new(self.name, me)
         o.location = origin
         bpy.context.scene.collection.objects.link(o)

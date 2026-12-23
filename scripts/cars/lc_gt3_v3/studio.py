@@ -116,6 +116,22 @@ EXTRA = {
     "roofvent": ((0.40, -0.75, 1.72), (0.0, 0.38, 1.235), 130),
     "quarterlight": ((2.1, 1.55, 1.25), (0.72, 0.82, 0.98), 120),
     "disc": ((2.10, -1.90, 0.50), (0.80, -1.35, 0.34), 90),
+    # the engine bay, its bonnet off (--hide bonnet)
+    "bayfront34": ((1.75, -3.55, 1.75), (0.0, -1.42, 0.55), 58),
+    "bayabove": ((0.0, -1.44, 4.3), (0.0, -1.40, 0.5), 95),
+    "bayleft": ((1.75, -1.35, 1.65), (0.05, -1.30, 0.55), 56),
+    "bayright": ((-1.75, -1.35, 1.65), (-0.05, -1.30, 0.55), 56),
+    "bayengine": ((-0.42, -0.62, 1.50), (0.15, -1.16, 0.50), 58),
+    "baybank": ((-0.62, -1.24, 1.18), (-0.20, -1.12, 0.46), 62),
+    "baydamper": ((0.30, -1.52, 1.46), (0.505, -1.318, 0.66), 80),
+    "baytank": ((0.10, -1.16, 1.42), (-0.38, -1.07, 0.55), 70),
+    "exit": ((0.62, -2.75, 1.42), (0.23, -1.56, 0.70), 90),
+    # and from below
+    "underfront": ((0.95, -3.70, -1.05), (0.10, -1.30, 0.06), 50),
+    "underrear": ((1.35, 3.30, -0.95), (0.05, 0.95, 0.08), 48),
+    "underjack": ((0.85, -0.35, -0.75), (0.42, -1.05, 0.06), 62),
+    "frontlow": ((1.55, -4.60, 0.16), (0.35, -1.90, 0.16), 70),
+    "rearlow": ((1.30, 4.70, 0.16), (0.10, 1.90, 0.20), 62),
     # for the paint
     "sideright": ((-9.6, 0.0, 0.95), (0.0, 0.0, 0.60), 62),
     "rear34right": ((-3.25, 5.15, 1.30), (-0.02, 0.42, 0.56), 52),
@@ -537,6 +553,28 @@ def look_low(scene, samples):
     scene.world.node_tree.nodes["Background"].inputs[1].default_value = 0.55
 
 
+def shaded():
+    """Points that carry a shade of grey darken their colour with it, as the game does; Blender's importer leaves them out"""
+    made = {}
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o.data.color_attributes:
+            for s in o.material_slots:
+                if s.material.name not in made:
+                    m = made[s.material.name] = s.material.copy()
+                    b, t = m.node_tree.nodes["Principled BSDF"], m.node_tree
+                    mix, att = t.nodes.new("ShaderNodeMix"), t.nodes.new("ShaderNodeVertexColor")
+                    mix.data_type, mix.blend_type, att.layer_name = "RGBA", "MULTIPLY", o.data.color_attributes[0].name
+                    mix.inputs[0].default_value = 1.0
+                    at = b.inputs["Base Color"]
+                    if at.links:
+                        t.links.new(at.links[0].from_socket, mix.inputs[6])
+                    else:
+                        mix.inputs[6].default_value = at.default_value
+                    t.links.new(att.outputs["Color"], mix.inputs[7])
+                    t.links.new(mix.outputs[2], at)
+                s.material = made[s.material.name]
+
+
 def wear(path):
     """Puts a livery on the car: its colour picture, and beside it the one with its shine (lacquer red, roughness green, metal blue)"""
     m = bpy.data.materials["body_paint_primary"]
@@ -661,6 +699,7 @@ def main():
     ap.add_argument("--nudges", type=float, nargs="*", default=(0.0,), help="more than one picture of each view, the head moved this many metres to the left")
     ap.add_argument("--only", default="", help="show just the objects whose name contains one of these (comma separated)")
     ap.add_argument("--hide", default="", help="hide objects whose name contains one of these (comma separated)")
+    ap.add_argument("--also", help="a second model, shown with the first; its objects take the place of the first's that have the same name")
     ap.add_argument("--paint", type=float, nargs=3, help="the paint's colour (linear), to see the shape by more than white")
     ap.add_argument("--livery", help="a livery's colour picture (its NAME_finish.webp beside it is used too)")
     ap.add_argument("--lamps", default="head,tail,marker", help="which lamps burn in the looks lit and night (" + ", ".join(JOBS) + ")")
@@ -669,6 +708,13 @@ def main():
     a = ap.parse_args(argv)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=a.glb)
+    if a.also:
+        first = {o.name: o for o in bpy.data.objects if o.type == "MESH"}
+        bpy.ops.import_scene.gltf(filepath=a.also)
+        for o in list(bpy.data.objects):
+            if o.type == "MESH" and o.name not in first and o.name.rsplit(".", 1)[0] in first:
+                first[o.name.rsplit(".", 1)[0]].hide_render = True
+    shaded()
     for o in list(bpy.data.objects):
         if any(h and h in o.name for h in a.hide.split(",")) or (a.only and not any(h in o.name for h in a.only.split(","))):
             o.hide_render = True
