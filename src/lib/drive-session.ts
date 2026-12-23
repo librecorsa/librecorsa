@@ -80,7 +80,7 @@ import { createVenueNightLighting, type VenueNightLighting } from "@/lib/render/
 import { createFloodLights, type FloodLights } from "@/lib/render/flood-lights";
 import { BAKED_AO, FLOOD, PROBES, lightingOn } from "@/lib/render/lighting-look";
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
-import { installProbeGrid, type CorridorLine, type ProbeBakeJob } from "@/lib/render/probe-grid";
+import { installProbeGrid, setProbeGrid, type CorridorLine, type ProbeBakeJob } from "@/lib/render/probe-grid";
 import { ProbeGrid } from "@/lib/render/probe-grid-host";
 import { cityCoversSky, updateCityScenery } from "@/lib/render/city-scenery";
 import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-screens";
@@ -3572,7 +3572,7 @@ export class DriveSession {
           }
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
-          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, grid.uniforms, true)) patched++;
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, true)) patched++;
         });
       }
       if (patched > 0 && profiling) console.info(`[probes] ${patched} car materials patched (${why})`);
@@ -3636,6 +3636,7 @@ export class DriveSession {
       }
       const grid = new ProbeGrid(lines, canyon);
       probeGrid = grid;
+      setProbeGrid(grid.uniforms);
       const seen = new Set<THREE.Material>();
       root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -3643,7 +3644,7 @@ export class DriveSession {
         for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
           if (seen.has(m)) continue;
           seen.add(m);
-          installProbeGrid(m, grid.uniforms);
+          installProbeGrid(m);
         }
       });
       patchCarsForProbes("grid made");

@@ -1,9 +1,12 @@
 /**
- * High, Medium and Low look the same after an Ultra session as in a page that never had one (src/lib/render/).
+ * High, Medium and Low look the same after an Ultra session as in a page that never had one, and a session takes nothing
+ * of the circuit before it (src/lib/render/).
  *
  * A switch away from Ultra builds a new session on WebGL in the same page. The WebGPU patches stay registered and the
  * cars' and circuits' materials are kept, so whatever asked "are there WebGPU patches?" for "do we draw on WebGPU?", or
  * held on to a value of the Ultra session, was wrong from then on: the cars stayed clean, and the far fences flickered.
+ * The same goes for the grid of covered places (probe-grid.ts): a car model's materials are kept too, and read the first
+ * circuit's tunnels on every circuit after it.
  *
  *   node scripts/verify/run-verify.mjs webgl-after-ultra
  */
@@ -11,6 +14,8 @@ import * as THREE from "three";
 import { registerCutout, setAlphaToCoverage } from "../../src/lib/render/alpha-coverage";
 import { setCarSurfaceQuality, updateCarSurface } from "../../src/lib/render/car-surface";
 import { nodeSessionActive, registerNodePatch, setNodeSession } from "../../src/lib/render/node-patches";
+import { installProbeGrid, setProbeGrid } from "../../src/lib/render/probe-grid";
+import { ProbeGrid } from "../../src/lib/render/probe-grid-host";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = "") => {
@@ -82,6 +87,29 @@ const after = { dirt: dirtDrawn(paint()), fence: fenceDraw(fence()) };
 check("after Ultra a dirty car's paint is drawn as dirty as before", Math.abs(after.dirt - before.dirt) < 1e-6, `dirt ${after.dirt.toFixed(2)}`);
 check("after Ultra a new circuit's far fences are blended as before", after.fence === before.fence, after.fence);
 check("...and those of a circuit kept from Ultra", fenceDraw(kept) === before.fence, fenceDraw(kept));
+
+// --- The next circuit's covered places, on a car whose materials the page keeps
+{
+  const straight = (x: number) => ({ xyz: Array.from({ length: 20 }, (_, i) => [x, 0, i * 10]).flat(), halfWidth: 6, marginM: 10 });
+  const car = paint();
+  const first = new ProbeGrid([straight(0)]);
+  setProbeGrid(first.uniforms);
+  installProbeGrid(car, true);
+  const program = built(car);
+  const strength = () => program.uniforms.uLcProbeStrength.value as number;
+  first.uniforms.uLcProbeStrength.value = 1;
+  const inFirst = strength();
+  // (the new session is made before the old one is let go)
+  const second = new ProbeGrid([straight(1000)]);
+  setProbeGrid(second.uniforms);
+  installProbeGrid(car, true);
+  first.dispose();
+  check("on the next circuit a car reads that circuit's covered places", inFirst === 1 && program.uniforms.uLcProbeBox.value === second.uniforms.uLcProbeBox.value && program.uniforms.uLcProbeA.value === second.uniforms.uLcProbeA.value);
+  check("...and none before they are baked", strength() === 0, `strength ${strength()}`);
+  second.uniforms.uLcProbeStrength.value = 1;
+  second.dispose();
+  check("without a grid (Low, a phone) it reads none", strength() === 0 && (program.uniforms.uLcProbeA.value as THREE.Texture).isTexture, `strength ${strength()}`);
+}
 
 if (failures.length > 0) {
   console.error(`\n${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);

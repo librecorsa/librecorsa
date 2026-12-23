@@ -32,8 +32,9 @@ registerNodePatch("probe-grid", (material, ...args) => {
         const n = normalWorld as unknown as V3;
         const pw = positionWorld as unknown as V3;
         const puv = pw.xz.add(n.xz.mul(cell.mul(0.5))).sub(box.xy).mul(box.zw).toVar();
-        const pa = (texture(u.uLcProbeA.value, puv) as unknown as N4).toVar();
-        const pb = (texture(u.uLcProbeB.value, puv) as unknown as N4).toVar();
+        // (the grid in use, a later session's too: the shader is kept with the material)
+        const pa = (texture(u.uLcProbeA.value, puv).onRenderUpdate(() => u.uLcProbeA.value) as unknown as N4).toVar();
+        const pb = (texture(u.uLcProbeB.value, puv).onRenderUpdate(() => u.uLcProbeB.value) as unknown as N4).toVar();
         const inside = step(0.0, puv.x).mul(step(puv.x, 1.0)).mul(step(0.0, puv.y)).mul(step(puv.y, 1.0));
         const roofGate = select(
           pb.w.greaterThan(0.5),
