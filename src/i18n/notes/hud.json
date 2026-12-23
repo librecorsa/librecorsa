@@ -1350,5 +1350,6 @@
   "pauseMenu.quick.traffic.heavy": "Traffic setting: many cars.",
   "pauseMenu.quick.traffic.time": "Traffic setting: follows the time of day in the game.",
   "pauseMenu.quick.traffic.timeDetail": "Line under it in the list: many cars in the morning and evening rush, few at night.",
-  "pauseMenu.quick.traffic.room": "Under the setting while it can't be changed: with other players in a private room the city has no traffic."
+  "pauseMenu.quick.traffic.room": "Under the setting while it can't be changed: with other players in a private room the city has no traffic.",
+  "pauseMenu.quick.traffic.autopilot": "Under the setting while the computer drives the player's car: the city has no traffic then."
 }

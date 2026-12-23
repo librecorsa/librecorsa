@@ -607,7 +607,8 @@
         "heavy": "Intenso",
         "time": "Conforme a hora",
         "timeDetail": "Intenso nos horários de pico, leve à noite",
-        "room": "Em uma sala privada não há trânsito. Ele só aparece quando você dirige sem outros jogadores"
+        "room": "Em uma sala privada não há trânsito. Ele só aparece quando você dirige sem outros jogadores",
+        "autopilot": "Sem trânsito enquanto o piloto automático dirige"
       }
     },
     "map": {

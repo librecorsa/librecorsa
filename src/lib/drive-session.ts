@@ -10371,7 +10371,8 @@ export class DriveSession {
           [play.massKg, play.yawInertiaKgM2] = remoteContactMass(physics.vehicleId);
           eye.x = camera.matrixWorld.elements[12];
           eye.z = camera.matrixWorld.elements[14];
-          play.setLevel(multiplayerSync.lobby ? "off" : trafficLevel(), trackEnv.weather.clockH);
+          // (Autopilot laps the streets as a circuit, on both sides of the road and through the parked cars)
+          play.setLevel(multiplayerSync.lobby || physics.aiAutopilot ? "off" : trafficLevel(), trackEnv.weather.clockH);
           play.advance(driving ? simDtS : 0, Date.now() / 1000);
           if (v4Remote && !away) play.feed(v4RemoteFeed, Math.max(0, (performance.now() - nowMs) / 1000));
         }

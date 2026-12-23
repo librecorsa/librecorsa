@@ -607,7 +607,8 @@
         "heavy": "Padat",
         "time": "Menurut waktu",
         "timeDetail": "Padat di jam sibuk, sepi di malam hari",
-        "room": "Tidak ada lalu lintas di ruang pribadi, hanya saat kamu mengemudi sendiri"
+        "room": "Tidak ada lalu lintas di ruang pribadi, hanya saat kamu mengemudi sendiri",
+        "autopilot": "Tidak ada lalu lintas selama Autopilot mengemudi"
       }
     },
     "map": {

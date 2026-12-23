@@ -198,7 +198,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
         {/* Two columns once there is room; up / down read down the left column, then the right (menu-shell) */}
         <div data-nav-columns="" className="grid grid-cols-1 items-start gap-3 @min-[760px]:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
-            {onFreeRoamMap() ? <FreeRoamCard inRoom={Boolean(p.inRoom)} /> : null}
+            {onFreeRoamMap() ? <FreeRoamCard inRoom={Boolean(p.inRoom)} autopilot={p.autopilot} /> : null}
             <CameraCard {...p} link={link("display", "camera", tx("cameraSettings"), "camera")} />
             <Card title={tx("view")} action={link("hud", "layout", tx("hudSettings"), "hud")}>
               <SettingField def={ROWS.mirror} first />
@@ -252,7 +252,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
 };
 
 /** What only a free-roam map has: how much traffic its streets carry, to a player on their own */
-const FreeRoamCard: React.FC<{ inRoom: boolean }> = ({ inRoom }) => {
+const FreeRoamCard: React.FC<{ inRoom: boolean; autopilot: boolean }> = ({ inRoom, autopilot }) => {
   const tx = useTranslations("hud.pauseMenu.quick.traffic");
   const tg = useTranslations("game.circuitType");
   const level = useSyncExternalStore(subscribeTrafficLevel, trafficLevel, () => DEFAULT_TRAFFIC_LEVEL);
@@ -265,6 +265,7 @@ const FreeRoamCard: React.FC<{ inRoom: boolean }> = ({ inRoom }) => {
     <Card title={tg("freeroam")}>
       <SettingRow
         label={tx("label")}
+        hint={autopilot ? tx("autopilot") : undefined}
         disabled={inRoom}
         disabledReason={tx("room")}
         changed={!inRoom && level !== DEFAULT_TRAFFIC_LEVEL}
