@@ -372,7 +372,7 @@ export class SimVisualFxManager {
   private graphicsQuality: 'low' | 'medium' | 'high' = 'high';
   /** Auto-quality `farCars` rung: earlier instanced-pool & far-LOD handover and halved CPU puff/debris budgets */
   private simplerOpponents = false;
-  /** Very Low's other cars: all drawn by the pool, their simpler meshes at any distance, the far level sooner */
+  /** Very Low's other cars: all drawn by the pool, without the parts nobody sees, the far level sooner */
   private leanOpponents = false;
   /** Active puff particle budget (scaled by quality and halved under `simplerOpponents`) */
   private particleBudget: number = PARTICLE_BUDGET.high;
@@ -1829,8 +1829,8 @@ export class SimVisualFxManager {
       if (this.playerPosValid) {
         const distM = peer.position.distanceTo(this.playerPos);
         wheels.detail = simpleOpp ? 0 : tyreDetailAt(distM);
-        const enterM = this.leanOpponents ? 0 : simpleOpp ? OPPONENT_LOD1_LOW_ENTER_M : OPPONENT_LOD1_ENTER_M;
-        const exitM = this.leanOpponents ? -1 : simpleOpp ? OPPONENT_LOD1_LOW_EXIT_M : OPPONENT_LOD1_EXIT_M;
+        const enterM = simpleOpp ? OPPONENT_LOD1_LOW_ENTER_M : OPPONENT_LOD1_ENTER_M;
+        const exitM = simpleOpp ? OPPONENT_LOD1_LOW_EXIT_M : OPPONENT_LOD1_EXIT_M;
         const prevLod = entry.lod ?? 0;
         const nextLod: 0 | 1 =
           prevLod === 0

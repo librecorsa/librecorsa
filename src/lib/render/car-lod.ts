@@ -213,10 +213,10 @@ function getOrBuildLod1Geometry(
 }
 
 /**
- * `indices` over `positions` (m) thinned in the LOD worker without moving a surface more than `errorM` (lean-circuit.ts).
- * `lockEdges`: open edges stay, so neighbouring meshes still meet. Null: no worker, or nothing to gain. Takes both arrays
+ * `indices` over `positions` (m) thinned in the LOD worker without moving a surface more than `errorM`, open edges held
+ * so parts that meet still meet (lean-circuit.ts). Null: no worker, or nothing to gain. Takes both arrays
  */
-export function thinWithin(positions: Float32Array, indices: Uint32Array, targetIndexCount: number, errorM: number, lockEdges: boolean): Promise<Uint16Array | Uint32Array | null> {
+export function thinWithin(positions: Float32Array, indices: Uint32Array, targetIndexCount: number, errorM: number): Promise<Uint16Array | Uint32Array | null> {
   const worker = getLodWorker();
   if (!worker) return Promise.resolve(null);
   if (idleTimer !== null) {
@@ -226,7 +226,7 @@ export function thinWithin(positions: Float32Array, indices: Uint32Array, target
   const id = nextJobId++;
   return new Promise((resolve) => {
     pendingJobs.set(id, { resolve });
-    const job: CarLodJob = { id, positions, indices, targetIndexCount, targetError: errorM, flags: lockEdges ? ["LockBorder", "ErrorAbsolute"] : ["ErrorAbsolute"] };
+    const job: CarLodJob = { id, positions, indices, targetIndexCount, targetError: errorM, flags: ["LockBorder", "ErrorAbsolute"] };
     try {
       worker.postMessage(job, [positions.buffer, indices.buffer]);
     } catch {

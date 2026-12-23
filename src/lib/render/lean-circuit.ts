@@ -1,38 +1,32 @@
 /**
- * The lowest trackside detail (Very Low): the same circuit with less to draw. Small decoration goes, meshes that share a
- * material become one draw per patch of ground, and the dense meshes are thinned to within a few centimetres.
+ * The lowest trackside detail (Very Low): the same circuit with less to draw. Loose props go (people, parked cars, bins,
+ * furniture), meshes that share a material become one draw per patch of ground, and dense meshes are thinned.
  *
- * Nothing a driver reads goes: the road, kerbs, lines, barriers, tyre walls, cones, boards, signs, lights and the start
- * gantry are kept, and the road, kerbs and lines are not thinned either. Physics does not read these meshes.
+ * Nothing may get a hole. A part is hidden only where its name says it stands alone, never by its size: a converted
+ * circuit's windows, doors and roof pieces are small meshes of their own. Thinning holds every open edge, so parts
+ * that meet still meet, and leaves alone what a driver reads (road, lines, boards, signs, fences, lights). Physics does
+ * not read these meshes.
  *
  * One way: a session that wants them back takes them from the next circuit load.
  */
 import * as THREE from "three";
-import { DETAIL_LAYER } from "./layers";
 import { mergeStaticMeshesByMaterial } from "./merge-static-meshes";
 
 /** What a driver reads: never hidden */
-export const LEAN_KEEP = /board|brake|distance|sign|light|lamp|start|semaphore|road|asphalt|kerb|curb|line|paint|mark|barrier|armco|wall|tyre|tire|tecpro|cone|screen|gantry|marshal_?post/i;
-/** Decoration: hidden whatever its size */
-export const LEAN_DECOR = /marshals?|marshall|worker|people|person|crowd|spectator|photograph|vehicle|parked|truck|caravan|camper|(?:^|[^a-z])cars?(?:[^a-z]|$)|rubbish|(?:^|[^a-z])bins?(?:[^a-z]|$)|misc|marquee|tent|portacabin|furniture|bench|chair|umbrella|flag|crane|balloon|blimp|village|fan_?zone|(?:^|[^a-z])kart|papyrus|reed|riprap/i;
-/** The shape of the place: kept however small */
-export const LEAN_PLACE = /terrain|ground|grass|gravel|sand|earth|runoff|tree|bush|forest|oak|maple|willow|building|stand|facade|pit|paddock|village|house|roof|dome|spire|bridge|tunnel|lake|water|horizon|mountain|city|skid|groove/i;
-/** Surfaces the car is seen standing on: never thinned */
-const LEAN_EXACT = /road|asphalt|kerb|curb|line|paint|mark|pit|startlight|semaphore/i;
+export const LEAN_KEEP = /board|brake|distance|sign|hoarding|banner|advert|light|lamp|start|semaphore|road|asphalt|kerb|curb|line|paint|mark|barrier|armco|wall|tyre|tire|tecpro|cone|screen|gantry|marshal_?post/i;
+/** Loose props, which have nothing behind them to show through: hidden. Nothing else is */
+export const LEAN_DECOR = /marshals?|marshall|worker|people|person|crowd|spectator|photograph|vehicle|parked|truck|caravan|camper|(?:^|[^a-z])cars?(?:[^a-z]|$)|rubbish|(?:^|[^a-z])bins?(?:[^a-z]|$)|furniture|bench|chair|umbrella|balloon|blimp/i;
+/** Never thinned: the surfaces the car is seen standing on, what a driver reads, and see-through cards (fences, wire) */
+const LEAN_EXACT = /road|asphalt|kerb|curb|line|paint|mark|pit|board|brake|distance|sign|hoarding|banner|advert|fence(?!_?post)|mesh|wire|chain|screen|light|lamp|gantry|start|semaphore|cone/i;
 
-/** What the mirrors still show beside what a driver reads: the lie of the land */
-const LEAN_GROUND = /terrain|ground|grass|gravel|sand|earth|runoff|water|lake/i;
-
-/** A mesh of fewer triangles than this is a draw for next to nothing to see */
-export const LEAN_SMALL_TRIS = 3000;
 const THIN_FROM_TRIS = 2000;
-/** How much a thinned mesh keeps of its triangles at best, and how far its surface may move (m): the ground's, then a prop's */
-const THIN = { ground: { ratio: 0.35, errorM: 0.04 }, prop: { ratio: 0.2, errorM: 0.06 } };
+/** How much a thinned mesh keeps of its triangles at best, and how far its surface may move (m) */
+const THIN_RATIO = 0.25;
+export const LEAN_ERROR_M = 0.04;
 /** Merged meshes keep to patches this wide (m), so the camera still leaves out what is behind it */
 const PATCH_M = 300;
 
-/** `lockEdges`: the mesh's open edges stay put, so the ground's neighbouring meshes still meet */
-export type ThinIndices = (positions: Float32Array, indices: Uint32Array, targetIndexCount: number, errorM: number, lockEdges: boolean) => Promise<Uint16Array | Uint32Array | null>;
+export type ThinIndices = (positions: Float32Array, indices: Uint32Array, targetIndexCount: number, errorM: number) => Promise<Uint16Array | Uint32Array | null>;
 
 const trisOf = (g: THREE.BufferGeometry) => Math.floor((g.index ? g.index.count : (g.attributes.position?.count ?? 0)) / 3);
 
@@ -44,10 +38,8 @@ function namesOf(mesh: THREE.Mesh, root: THREE.Object3D): string {
   return names.join(" ");
 }
 
-export function leanHides(names: string, tris: number): boolean {
-  if (LEAN_KEEP.test(names)) return false;
-  if (LEAN_DECOR.test(names)) return true;
-  return tris < LEAN_SMALL_TRIS && !LEAN_PLACE.test(names);
+export function leanHides(names: string): boolean {
+  return !LEAN_KEEP.test(names) && LEAN_DECOR.test(names);
 }
 
 export interface LeanCircuitResult {
@@ -68,14 +60,9 @@ export function leanCircuit(root: THREE.Object3D, thin: ThinIndices | null): Lea
 
   let hidden = 0;
   for (const m of plain) {
-    const names = namesOf(m, root);
-    if (leanHides(names, trisOf(m.geometry))) {
-      m.visible = false;
-      hidden++;
-    } else if (!LEAN_KEEP.test(names) && !LEAN_GROUND.test(names)) {
-      // The view's own: the mirrors leave it out
-      m.layers.set(DETAIL_LAYER);
-    }
+    if (!leanHides(namesOf(m, root))) continue;
+    m.visible = false;
+    hidden++;
   }
 
   const box = new THREE.Box3();
@@ -117,10 +104,7 @@ async function thinCircuit(root: THREE.Object3D, thin: ThinIndices): Promise<num
     const indices = new Uint32Array(g.index!.count);
     for (let i = 0; i < indices.length; i++) indices[i] = g.index!.getX(i);
     const before = indices.length / 3;
-    // A barrier or a tyre stack is many small closed pieces: holding their edges would keep nearly all of them
-    const ground = LEAN_GROUND.test(namesOf(mesh, root));
-    const { ratio, errorM } = ground ? THIN.ground : THIN.prop;
-    const out = await thin(positions, indices, Math.floor(before * ratio) * 3, errorM, ground);
+    const out = await thin(positions, indices, Math.floor(before * THIN_RATIO) * 3, LEAN_ERROR_M);
     // Taken down while the worker ran, or swapped by something else: leave it
     if (!out || mesh.geometry !== g || !mesh.parent) continue;
     g.setIndex(new THREE.BufferAttribute(out, 1));
