@@ -1,21 +1,20 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TrackSignal } from "@/lib/track-json";
+import { signalAspect } from "@/lib/traffic/lights";
+
+// (when they change is the traffic's too: traffic/lights.ts)
+export { signalAspect };
 
 /*
  * The free-roam city's traffic lights (track_data.json `signals`, scripts/tracks/signals_from_xodr.py): a post on the
  * kerb across the junction with a head on it and one on an arm over the road, as American cities have them. Drawn here,
  * as the city's own model has none. They take turns, slowly, by the clock on the wall, so players in one room see the
- * same ones; nothing stops for them.
+ * same ones (traffic/lights.ts); the traffic stops for them.
  *
  * Three instanced draws (posts, lenses, halos), filled with the lights near the camera a few times a second.
  */
 
-/** One round of a junction's lights (s): each of its two turns is green, then amber, then all wait a moment */
-const GREEN_S = 22;
-const AMBER_S = 3.5;
-const CLEAR_S = 2;
-const TURN_S = GREEN_S + AMBER_S + CLEAR_S;
 /** Drawn up to here (m), and how often the draws are filled again (ms) or after how far (m) */
 const REACH_M = 420;
 const FILL_MS = 250;
@@ -29,13 +28,6 @@ const HEADS: readonly THREE.Vector3[] = [new THREE.Vector3(-0.2, 3.1, -0.06), ne
 const LIT = [new THREE.Color(3, 0.06, 0.03), new THREE.Color(3, 1.05, 0.04), new THREE.Color(0.04, 2.2, 0.95)];
 const NIGHT_DIM = 0.42;
 const OUT = [new THREE.Color(0.05, 0.006, 0.005), new THREE.Color(0.05, 0.022, 0.004), new THREE.Color(0.004, 0.036, 0.018)];
-
-/** 0 red, 1 amber, 2 green: what a junction's `turn` (0 or 1) shows at `s` seconds of the clock */
-export function signalAspect(s: number, junction: number, turn: number): 0 | 1 | 2 {
-  // the junctions are out of step with each other, by a share of the round that looks like chance
-  const at = (((s + ((junction * 0.618034) % 1) * 2 * TURN_S - turn * TURN_S) % (2 * TURN_S)) + 2 * TURN_S) % (2 * TURN_S);
-  return at < GREEN_S ? 2 : at < GREEN_S + AMBER_S ? 1 : 0;
-}
 
 /** A post with its arm, both housings and the hoods over the lenses, in the light's own frame */
 function postGeometry(): THREE.BufferGeometry {
