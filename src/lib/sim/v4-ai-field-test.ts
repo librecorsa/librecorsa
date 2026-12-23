@@ -451,7 +451,7 @@ function raceFuel(): void {
     check("12. the next start: its own distance's", covers(r.lapsOf(TABLE_KG), 5), r.lapsOf(TABLE_KG).join());
   }
   {
-    // Rain on the grid: the dry burn, the higher of the two (the road may dry)
+    // Rain on the grid: the table's burn too (the road may dry)
     const r = fuelRig(10);
     r.env.weather.reset({ ...r.env.weather.conditions, weather: "heavy_rain" });
     r.field.startRace(true);
