@@ -38,6 +38,7 @@ export interface MusicTrack {
 
 const COMMONS = "Wikimedia Commons";
 const MUSOPEN = "Musopen Kickstarter recordings (Internet Archive)";
+const MUSOPEN_CHOPIN = "Musopen Chopin recordings (Internet Archive)";
 
 export const MUSIC_TRACKS: readonly MusicTrack[] = [
   // The menus: one pool for every menu screen, so a track plays on across them
@@ -54,9 +55,16 @@ export const MUSIC_TRACKS: readonly MusicTrack[] = [
   { id: "haydn-lark-adagio", title: "\"Lark\" Quartet: II. Adagio cantabile", composer: "Joseph Haydn", performer: "Musopen String Quartet", pool: "menu", gainDb: 0.7, startS: 0.2, endS: 290.4, licence: "CC0", source: MUSOPEN },
   { id: "schubert-d664-andante", title: "Sonata in A major, D. 664: II. Andante", composer: "Franz Schubert", performer: "Paul Pitman", pool: "menu", gainDb: 0.4, startS: 2.0, endS: 290.7, licence: "CC0", source: MUSOPEN },
   { id: "hebrides-overture", title: "The Hebrides (Fingal's Cave)", composer: "Felix Mendelssohn", performer: "Czech National Symphony Orchestra", pool: "menu", gainDb: 0.8, startS: 0.41, licence: "CC0", source: MUSOPEN },
+  { id: "chopin-raindrop", title: "Prelude Op. 28 No. 15 \"Raindrop\"", composer: "Frédéric Chopin", performer: "Jeannette Fang", pool: "menu", gainDb: 2.5, startS: 0.75, endS: 313.1, licence: "CC0", source: MUSOPEN_CHOPIN },
+  { id: "jesu-joy", title: "Jesu, Joy of Man's Desiring", composer: "J.S. Bach", performer: "Orchestra Gli Armonici", pool: "menu", gainDb: 1.3, startS: 0.73, licence: "CC0", source: COMMONS },
+  { id: "pathetique-adagio", title: "Sonata \"Pathétique\": II. Adagio cantabile", composer: "Ludwig van Beethoven", performer: "Paul Pitman", pool: "menu", gainDb: 7.1, licence: "CC0", source: COMMONS },
+  { id: "chopin-waltz-64-2", title: "Waltz in C-sharp minor, Op. 64 No. 2", composer: "Frédéric Chopin", performer: "Olga Gurevich", pool: "menu", gainDb: 2.9, startS: 0.14, endS: 227.4, licence: "CC0", source: MUSOPEN_CHOPIN },
+  { id: "chopin-tristesse", title: "Étude Op. 10 No. 3 \"Tristesse\"", composer: "Frédéric Chopin", performer: "Edward Neeman", pool: "menu", gainDb: 3.7, startS: 0.87, licence: "CC0", source: MUSOPEN_CHOPIN },
+  { id: "la-campanella", title: "La Campanella", composer: "Franz Liszt", performer: "Romuald Greiss", pool: "menu", gainDb: 6.2, startS: 0.86, licence: "Public domain", source: COMMONS },
 
-  // Racing: from the lights out (or the first metres of a lap) to the flag. The Saltarello, the Magic Flute and Egmont
-  // open quietly (their first 20 s sit 4-10 LU under the whole): they start at their first loud section
+  // Racing: from the lights out (or the first metres of a lap) to the flag. The Saltarello, the Magic Flute, Egmont, the
+  // Can-Can, the Scottish scherzo and the Florentiner open quietly (their first 20 s sit 4-14 LU under the whole): they
+  // start at their first loud section
   { id: "william-tell", title: "William Tell Overture: Finale", composer: "Gioachino Rossini", performer: "US Marine Band", pool: "race", gainDb: -0.8, licence: "Public domain", source: COMMONS },
   { id: "toreador", title: "Carmen: Toreador", composer: "Georges Bizet", performer: "Musopen", pool: "race", gainDb: 0.7, startS: 0.07, endS: 270.4, licence: "CC0", source: COMMONS },
   { id: "hall-of-the-mountain-king", title: "In the Hall of the Mountain King", composer: "Edvard Grieg", performer: "Czech National Symphony Orchestra", pool: "race", gainDb: -2.0, startS: 0.17, endS: 151.9, licence: "CC0", source: MUSOPEN },
@@ -67,6 +75,11 @@ export const MUSIC_TRACKS: readonly MusicTrack[] = [
   { id: "brahms-4-giocoso", title: "Symphony No. 4: III. Allegro giocoso", composer: "Johannes Brahms", performer: "Czech National Symphony Orchestra", pool: "race", gainDb: 0.2, startS: 0.15, endS: 378.5, licence: "CC0", source: MUSOPEN },
   { id: "tchaikovsky-6-march", title: "\"Pathétique\" Symphony: III. Allegro molto vivace", composer: "Pyotr Ilyich Tchaikovsky", performer: "Czech National Symphony Orchestra", pool: "race", gainDb: -1.2, startS: 0.32, endS: 592.6, licence: "CC0", source: MUSOPEN },
   { id: "egmont-overture", title: "Egmont Overture", composer: "Ludwig van Beethoven", performer: "Czech National Symphony Orchestra", pool: "race", gainDb: -0.2, startS: 150.1, endS: 540.3, licence: "CC0", source: MUSOPEN },
+  { id: "orpheus-can-can", title: "Orpheus in the Underworld: Can-Can", composer: "Jacques Offenbach", performer: "Musopen", pool: "race", gainDb: 2.0, startS: 15.6, endS: 106.2, licence: "Public domain", source: COMMONS },
+  { id: "vivaldi-summer-presto", title: "The Four Seasons: Summer, III. Presto", composer: "Antonio Vivaldi", performer: "The Modena Chamber Orchestra", pool: "race", gainDb: 1.6, licence: "Public domain", source: COMMONS },
+  { id: "mozart-40-finale", title: "Symphony No. 40: IV. Allegro assai", composer: "W.A. Mozart", performer: "Czech National Symphony Orchestra", pool: "race", gainDb: 0.9, startS: 0.28, endS: 284.1, licence: "CC0", source: MUSOPEN },
+  { id: "mendelssohn-scottish-scherzo", title: "\"Scottish\" Symphony: II. Vivace non troppo", composer: "Felix Mendelssohn", performer: "Czech National Symphony Orchestra", pool: "race", gainDb: 3.0, startS: 40.8, endS: 263.5, licence: "CC0", source: MUSOPEN },
+  { id: "florentiner-march", title: "Florentiner March", composer: "Julius Fučík", performer: "US Navy Band", pool: "race", gainDb: 3.3, startS: 18.0, endS: 351.4, licence: "Public domain", source: COMMONS },
 
   // The flag, the cool-down lap, the podium, the results and the replays
   { id: "canon-in-d", title: "Canon in D", composer: "Johann Pachelbel", performer: "US Air Force Strolling Strings", pool: "results", gainDb: -0.4, startS: 0.45, endS: 224.2, licence: "Public domain", source: COMMONS },
@@ -74,6 +87,10 @@ export const MUSIC_TRACKS: readonly MusicTrack[] = [
   { id: "brahms-2-finale", title: "Symphony No. 2: IV. Allegro con spirito", composer: "Johannes Brahms", performer: "Czech National Symphony Orchestra", pool: "results", gainDb: -0.3, startS: 0.23, endS: 583.8, licence: "CC0", source: MUSOPEN },
   { id: "haydn-lark-allegro", title: "\"Lark\" Quartet: I. Allegro moderato", composer: "Joseph Haydn", performer: "Musopen String Quartet", pool: "results", gainDb: 0.1, startS: 0.13, endS: 370.9, licence: "CC0", source: MUSOPEN },
   { id: "dvorak-american-finale", title: "\"American\" Quartet: IV. Finale", composer: "Antonín Dvořák", performer: "Musopen String Quartet", pool: "results", gainDb: -0.5, startS: 0.13, endS: 350.4, licence: "CC0", source: MUSOPEN },
+  { id: "chopin-military-polonaise", title: "Polonaise Op. 40 No. 1 \"Military\"", composer: "Frédéric Chopin", performer: "Aya Higuchi", pool: "results", gainDb: 0.4, startS: 0.34, endS: 311.0, licence: "CC0", source: MUSOPEN_CHOPIN },
+  { id: "chopin-fantaisie-impromptu", title: "Fantaisie-Impromptu, Op. 66", composer: "Frédéric Chopin", performer: "Frank Levy", pool: "results", gainDb: 0.6, startS: 0.94, endS: 323.6, licence: "CC0", source: MUSOPEN_CHOPIN },
+  { id: "stars-and-stripes", title: "The Stars and Stripes Forever", composer: "John Philip Sousa", performer: "US Marine Band", pool: "results", gainDb: 3.3, licence: "Public domain", source: COMMONS },
+  { id: "holst-first-suite-march", title: "First Suite in E-flat: III. March", composer: "Gustav Holst", performer: "US Marine Band", pool: "results", gainDb: 4.1, licence: "Public domain", source: COMMONS },
 
   // The career's pre-race show: the finale's opening, cut so its brass returns on the tyres (43 s), its coda drives the
   // grid and peaks on pole (88 s), and its last chord holds over the start card. Played once, from the top

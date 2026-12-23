@@ -282,7 +282,7 @@ Most are ported from Assetto Corsa FMOD Studio `.bank` (`FSB5`) sound mods into 
 
 ### Music (`public/music/`, on librecorsa.org)
 
-The soundtrack of the menus, races, results and the career's pre-race show (whose cue is Dvořák's "New World" Symphony) is public-domain classical recordings (CC0 or US government works) from the Musopen recordings on the Internet Archive and from Wikimedia Commons. Each piece's composer, performer, licence and source is listed in `src/lib/audio/music-catalog.ts`, and the game names the composer while a piece plays.
+The soundtrack of the menus, races, results and the career's pre-race show (whose cue is Dvořák's "New World" Symphony) is public-domain classical recordings from the Musopen recordings on the Internet Archive (its Kickstarter orchestral and chamber sets and its complete Chopin) and from Wikimedia Commons: CC0 releases, recordings their performers placed in the public domain, and US government works by the US Marine, Navy and Air Force bands. Each piece's composer, performer, licence and source is listed in `src/lib/audio/music-catalog.ts`, and the game names the composer while a piece plays.
 
 ### Fonts (`src/app/fonts/`)
 
