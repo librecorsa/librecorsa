@@ -1,77 +1,63 @@
 """
-The still pages on the cabin's two live screens. The game redraws both while you drive (src/lib/render/steering-display.ts
-and gt3-dash-display.ts); these are what shows until it does, and in the studio. No number stands on both: the wheel has what the
-driver sets and needs at once, the dash the race and the engine.
+The still pages on the cabin's two live screens: what they show in the studio, on the cars nobody sits in, and until the game
+draws its own. They're laid out like the live ones (src/lib/render/lc-gt3-displays.ts: same boxes, same colours, positions from the
+top left), with the numbers of a car that stands in the pits. No number stands on both: the wheel has the driver's, the dash the car's
+and the stint's.
 """
 import numpy as np
 
 import lettering as A
 from wheel_plan import ROTARIES
-from wheel_print import INKS, picture
+from wheel_print import picture
 
-WHITE, CYAN, LINE, BLACK = (0.85, 0.87, 0.87), (0.02, 0.55, 0.62), (0.085, 0.090, 0.095), (0.0025, 0.0025, 0.0025)
+
+def ink(code):
+    """A colour written as the web does (#rrggbb), as light"""
+    c = np.array([int(code[i:i + 2], 16) for i in (1, 3, 5)]) / 255
+    return tuple(np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4))
+
+
+PANEL, WHITE, NAME, DIM, DARK = ink("#10151b"), ink("#f3f6f8"), ink("#3fc6d0"), ink("#8793a0"), ink("#05070a")
+DIALS = {"TC": (ink("#2c7be6"), WHITE), "ABS": (ink("#efb21a"), DARK), "MAP": (ink("#d5281e"), WHITE), "BB": (ink("#2fb457"), DARK)}
+WARM = ink("#2ee06b")                           # a tyre in its window
+CAPS = 0.72                                     # how much of a type size its capitals fill, as in the live pages' font
 
 
 def page(name, size, boxes, words):
-    """A black page `size` texels large. `boxes`: (x, y, w, h, colour), `words`: (text, x, y, height, colour, stroke), in texels
-    from the lower left; words are centred"""
+    """A black page `size` texels large. `boxes`: (x, y, w, h, colour), `words`: (text, x, y, type size, colour, side) with y at the
+    letters' middle and x at their middle, their left end ("left") or their right end ("right")"""
     w, h = size
-    px = np.zeros((h, w, 3)) + 0.0025
+    px = np.zeros((h, w, 3)) + 0.0008
     for x, y, a, b, colour in boxes:
-        px[int(y):int(y + b), int(x):int(x + a)] = colour
-    for text, x, y, tall, colour, stroke in words:
-        lines, _wide = A.strokes(text, tall, stroke=stroke, gap=0.24)
-        c = A.paint((h, w), (1, 1), lines, tall * stroke, (x - w / 2, y - h / 2))[..., None]
+        px[int(h - y - b):int(h - y), int(x):int(x + a)] = colour
+    for text, x, y, type_size, colour, side in words:
+        lines, wide = A.strokes(text, CAPS * type_size, stroke=0.18, gap=0.20)
+        x += {"middle": 0, "left": wide / 2, "right": -wide / 2}[side]
+        c = A.paint((h, w), (1, 1), lines, CAPS * type_size * 0.18, (x - w / 2, h / 2 - y))[..., None]
         px = px * (1 - c) + np.array(colour) * c
     return picture(name, px, True)
 
 
-def tile(x, y, w, h, colour, label, value):
-    """A coloured box with a name over a number"""
-    ink = (0.01, 0.01, 0.01) if sum(colour) > 0.75 else WHITE
-    return (x, y, w, h, colour), [(label, x + w / 2, y + 0.80 * h, 0.23 * h, ink, 0.18), (value, x + w / 2, y + 0.35 * h, 0.50 * h, ink, 0.17)]
-
-
-def lay(tiles):
-    boxes, words = [], []
-    for t in tiles:
-        b, w = tile(*t)
-        boxes.append(b)
-        words += w
-    return boxes, words
-
-
 def wheel():
-    """What the driver sets and needs at once: gear, speed, and the numbers of the five dials and the brakes' balance, in their colours"""
-    now = {name: str(v[3]) for name, v in ROTARIES.items()}
-    boxes, words = lay([(8, 8, 118, 78, INKS["blue"], "TC", now["TC"]), (134, 8, 118, 78, INKS["yellow"], "ABS", now["ABS"]), (260, 8, 118, 78, INKS["red"], "MAP", now["MAP"]),
-                        (386, 8, 118, 78, INKS["green"], "BB", "56"), (386, 197, 118, 93, INKS["blue"], "CUT", now["CUT"]), (386, 96, 118, 93, INKS["blue"], "SLIP", now["SLIP"])])
-    boxes += [(186, 100, 2, 186, LINE), (376, 100, 2, 186, LINE)]
-    words += [("N", 281, 194, 158, INKS["yellow"], 0.17), ("0", 96, 216, 84, WHITE, 0.15), ("KM/H", 96, 134, 24, CYAN, 0.17)]
+    """The driver's numbers: revs along the top, gear, speed, how this lap compares and its time"""
+    boxes = [(8, 8, 496, 24, PANEL), (8, 8, 74, 24, WHITE), (8, 42, 188, 248, PANEL), (206, 42, 298, 108, PANEL), (206, 160, 298, 68, PANEL), (206, 238, 298, 52, PANEL)]
+    words = [("N", 102, 166, 226, WHITE, "middle"), ("0", 412, 98, 112, WHITE, "right"), ("KM/H", 420, 124, 28, NAME, "left"),
+             ("--.--", 355, 194, 60, DIM, "middle"), ("0:00.0", 355, 264, 46, WHITE, "middle")]
     return page("lc_wheel_page", (512, 298), boxes, words)
 
 
-def cell(x, y, w, h, name, value, tall, colour=WHITE):
-    """A framed field of the race page: its name small at the top, the number under it"""
-    return [(x, y, w, h, LINE), (x + 2, y + 2, w - 4, h - 4, BLACK)], [(name, x + w / 2, y + h - 18, 18, CYAN, 0.18), (value, x + w / 2, y + (h - 26) / 2, tall, colour, 0.16)]
-
-
 def dash():
-    """The race and the engine: this lap and how it compares, the position, fuel and how far it goes, and what's warm and under pressure"""
-    boxes, words = [], []
-    for c in ((10, 262, 130, 104, "POSITION", "4", 62), (150, 262, 235, 104, "LAST", "1:48.31", 46), (395, 262, 235, 104, "BEST", "1:47.90", 46, INKS["violet"]),
-              (10, 134, 180, 118, "FUEL L", "46.2", 58, INKS["yellow"]), (200, 134, 185, 118, "LAPS LEFT", "15", 58),
-              (10, 10, 118, 114, "WATER", "84", 46), (138, 10, 118, 114, "OIL", "97", 46), (266, 10, 119, 114, "OIL BAR", "5.1", 46)):
-        b, w = cell(*c)
-        boxes += b
-        words += w
-    # this lap's time, and how far ahead of the best lap it is
-    boxes += [(10, 376, 375, 94, (0.030, 0.033, 0.035)), (395, 376, 235, 94, INKS["green"])]
-    words += [("LAP 7", 52, 452, 18, CYAN, 0.18), ("1:12.4", 197, 416, 60, WHITE, 0.15), ("DELTA", 512, 454, 18, BLACK, 0.18), ("-0.21", 512, 413, 48, BLACK, 0.16)]
-    # the four tyres where they are on the car: pressure over temperature
-    boxes += [(395, 10, 235, 242, LINE), (397, 12, 231, 238, BLACK)]
-    words.append(("TYRES BAR", 512, 234, 18, CYAN, 0.18))
-    for x, y, bar, warm in ((405, 120, "1.86", "88"), (517, 120, "1.85", "86"), (405, 20, "1.83", "91"), (517, 20, "1.82", "90")):
-        boxes.append((x, y, 103, 94, (0.012, 0.150, 0.030)))
-        words += [(bar, x + 51, y + 61, 34, WHITE, 0.17), (warm, x + 51, y + 22, 22, WHITE, 0.17)]
+    """The car and the stint: fuel, each tyre with its brake on its inner side, the dials' settings, the lap and the last one"""
+    boxes = [(10, 10, 305, 112, PANEL), (325, 10, 305, 112, PANEL), (10, 132, 398, 112, PANEL), (10, 254, 398, 112, PANEL), (10, 376, 152, 94, PANEL), (172, 376, 458, 94, PANEL)]
+    words = [("FUEL", 22, 70, 38, NAME, "left"), ("60.0", 301, 66, 78, WHITE, "right"), ("LAPS", 337, 70, 38, NAME, "left"), ("--", 616, 66, 78, DIM, "right"),
+             ("L", 20, 426, 44, NAME, "left"), ("1", 152, 424, 58, WHITE, "right"), ("LAST", 184, 426, 42, NAME, "left"), ("-:--.-", 616, 424, 62, DIM, "right")]
+    for i, (tyre, brake) in enumerate((("84", "310"), ("84", "305"), ("86", "265"), ("86", "260"))):
+        x, y = (286 if i % 2 else 10), 132 + 122 * (i // 2)
+        boxes.append((x, y, 122, 112, WARM))
+        words += [(tyre, x + 61, y + 56, 74, DARK, "middle"), (brake, x - 38 if i % 2 else x + 160, y + 56, 32, WHITE, "middle")]
+    set_to = {"TC": str(ROTARIES["TC"][3]), "ABS": str(ROTARIES["ABS"][3]), "MAP": str(ROTARIES["MAP"][3]), "BB": "56.0"}
+    for i, (name, (back, letters)) in enumerate(DIALS.items()):
+        x, y = 418 + 111 * (i % 2), 132 + 122 * (i // 2)
+        boxes += [(x, y, 101, 112, PANEL), (x, y, 101, 42, back)]
+        words += [(name, x + 50, y + 22, 34, letters, "middle"), (set_to[name], x + 50, y + 78, 64 if len(set_to[name]) < 3 else 42, WHITE, "middle")]
     return page("lc_dash_page", (640, 480), boxes, words)
