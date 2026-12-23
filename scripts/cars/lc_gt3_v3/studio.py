@@ -3,12 +3,12 @@ The LC-GT3's fixed cameras and the looks its shape is judged by: clay, zebra str
 lamps lit, and at night.
 
   Blender -b --threads 2 --python scripts/cars/lc_gt3_v3/studio.py -- --glb car.glb --out DIR
-      [--look clay,zebra,material,lit,night,sun,dark] [--views front34,side,eye,...] [--size 1400 788] [--samples 16]
+      [--look clay,zebra,material,lit,night,sun,day,low,dark] [--views front34,side,eye,...] [--size 1400 788] [--samples 16]
 
 Eight cameras never move, so two builds of the car can be laid side by side (`--glb` also takes an older model). Clay is
 one grey for the body and a darker one for trim; zebra paints the stripes of a light tunnel's reflection, so a break in
 the surface shows as a kink in a stripe; zebra2 has the tunnel's tubes run across the car, for its two ends. Sun is a clear
-afternoon, its light coming in through the glass; dark is a night without lamps outside, so the cabin shows by its displays,
+afternoon, its light coming in through the glass, day the same with the sun on the car's left, low its last hour; dark is a night without lamps outside, so the cabin shows by its displays,
 its lit legends and the lamp in the roof. All in Eevee; `--game` shows a picture through the game's own tone mapping, the one
 to judge lamps and liveries by.
 
@@ -120,8 +120,8 @@ EXTRA = {
     "sideright": ((-9.6, 0.0, 0.95), (0.0, 0.0, 0.60), 62),
     "rear34right": ((-3.25, 5.15, 1.30), (-0.02, 0.42, 0.56), 52),
     "front34right": ((-3.05, -5.05, 0.78), (-0.02, -0.42, 0.54), 52),
-    "doorclose": ((3.05, -0.05, 0.92), (0.93, 0.02, 0.62), 72),
-    "doorright": ((-3.05, -0.05, 0.92), (-0.93, 0.02, 0.62), 72),
+    "doorclose": ((3.05, 0.04, 0.86), (0.93, 0.08, 0.53), 66),
+    "doorright": ((-3.05, 0.04, 0.86), (-0.93, 0.08, 0.53), 66),
     "smalltext": ((1.80, -0.06, 0.70), (0.95, 0.08, 0.57), 95),
     "shutline": ((2.1, -0.95, 0.95), (0.95, -0.47, 0.60), 110),
     "banner": ((0.0, -3.6, 1.55), (0.0, -0.30, 1.02), 95),
@@ -517,6 +517,12 @@ def look_sun(scene, samples):
     scene.view_settings.exposure = 0.55
 
 
+def look_day(scene, samples):
+    """The same clear sky with the sun high over the car's front left: for liveries, whose colours the studio's big lamps would wash out"""
+    look_sun(scene, samples)
+    bpy.data.objects["sun"].rotation_euler = Vector((-0.66, 0.36, -0.66)).to_track_quat("-Z", "Y").to_euler()
+
+
 def look_low(scene, samples):
     """The last hour of the day: a low, warm sun from ahead and to the left, long shadows, and a pale band along the horizon"""
     look_sun(scene, samples)
@@ -569,7 +575,7 @@ def look_dark(scene, samples):
     scene.view_settings.exposure = 1.3
 
 
-def as_in_game(scene, path):
+def as_in_game(scene, path, look):
     """Renders to `path` through the game's own tone mapping"""
     import game_tone
     r = scene.render
@@ -582,7 +588,7 @@ def as_in_game(scene, path):
     os.remove(r.filepath)
     bpy.data.images.remove(raw)
     px = px.reshape(h, w, 4)
-    px[..., :3] = game_tone.screen(px[..., :3] * 2 ** (scene.view_settings.exposure + GAME_EXPOSURE))
+    px[..., :3] = game_tone.screen(px[..., :3] * 2 ** (scene.view_settings.exposure + GAME_EXPOSURE.get(look, 0.5)))
     px[..., 3] = 1
     done = bpy.data.images.new("done", w, h)
     done.pixels.foreach_set(px.ravel())
@@ -592,7 +598,7 @@ def as_in_game(scene, path):
     r.image_settings.file_format = "JPEG"
 
 
-GAME_EXPOSURE = 0.5                          # white paint in the studio's light then comes out as it does on a clear day in the game
+GAME_EXPOSURE = {"sun": -0.10, "day": -0.25, "low": 0.10}        # (0.5 otherwise) white paint then comes out as it does on a clear day in the game
 
 
 def render(out, look, views, size, samples, tag="", nudges=(0.0,), cycles=False, lit=("head", "tail", "marker"), game=False):
@@ -603,6 +609,8 @@ def render(out, look, views, size, samples, tag="", nudges=(0.0,), cycles=False,
         look_zebra(scene, look == "zebra2")
     elif look == "sun":
         look_sun(scene, samples)
+    elif look == "day":
+        look_day(scene, samples)
     elif look == "low":
         look_low(scene, samples)
     elif look == "dark":
@@ -628,7 +636,7 @@ def render(out, look, views, size, samples, tag="", nudges=(0.0,), cycles=False,
         r.filepath = os.path.join(out, f"{tag}{look}_{v}{'_' + str(i) if len(nudges) > 1 else ''}.jpg")
         put_back = cabin_scene(v, look) if (v in CABIN or v in DETAILS) and not look.startswith("zebra") else None
         if game:
-            as_in_game(scene, r.filepath)
+            as_in_game(scene, r.filepath, look)
         else:
             bpy.ops.render.render(write_still=True)
         if put_back:
@@ -671,7 +679,7 @@ def main():
                 b.inputs["Base Color"].default_value = (*a.paint, 1)
     if a.livery:
         wear(a.livery)
-    for look in sorted(a.look.split(","), key=["material", "lit", "night", "sun", "low", "dark", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
+    for look in sorted(a.look.split(","), key=["material", "lit", "night", "sun", "day", "low", "dark", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
         render(a.out, look, a.views.split(","), a.size, a.samples, a.tag, a.nudges, a.traced, a.lamps.split(","), a.game)
 
 
