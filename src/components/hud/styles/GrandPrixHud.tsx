@@ -14,6 +14,7 @@ import { useTranslations } from "use-intl/react";
 import { upper } from "@/i18n/runtime";
 import type { CarTelemetry, TireCompound } from "@/types/f1";
 import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { TEMPERATURE_LABEL, temperatureIn } from "@/lib/settings/units";
 import {
@@ -40,6 +41,8 @@ import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { ersButtons } from "../ers-buttons";
 import { ProximityRadar } from "../ProximityRadar";
 import { anchor, formatOnce, gearLabel, MiniMap, type HudDesignProps } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_COLOURS, type StreetMapLook } from "./street-map-painter";
 import palette from "./grand-prix.module.css";
 import { HaloCluster } from "./grand-prix-halo";
 import { useDisplayLap } from "./third-party-parts";
@@ -47,6 +50,9 @@ import { usePitGap } from "../pit-clock";
 
 import { raceClockText } from "@/components/hud/race-clock";
 const EDGE = "clamp(14px,2.2cqw,24px)";
+
+/** A free-roam map's streets, over the whole of the circuit's plate */
+const GP_STREETS: StreetMapLook = { ...STREET_COLOURS, w: 204, h: 170, corner: 4, acrossM: 320, carAt: 0.66 };
 const TOUCH_TOP = 68;
 
 
@@ -461,6 +467,23 @@ const TyreWearCard: React.FC<{
  * MAIN COMPONENT
  * ============================================================================ */
 
+/** The circuit on the layout's plate, so the line reads over a bright sky or grandstand; on a free-roam map, its streets */
+const MapPlate: React.FC<Pick<HudDesignProps, "map" | "t">> = ({ map, t }) => {
+  const streets = streetMapNet();
+  if (streets) {
+    return (
+      <div className={`${palette.plate} overflow-hidden rounded-lc-nub`}>
+        <StreetMap net={streets} look={GP_STREETS} />
+      </div>
+    );
+  }
+  return (
+    <div className={`${palette.plate} h-[156px] w-[206px] rounded-lc-nub p-2`}>
+      <MiniMap map={map} t={t} sectors stroke={24} className="size-full" />
+    </div>
+  );
+};
+
 export const GrandPrixHud: React.FC<HudDesignProps> = ({
   t,
   deltaS,
@@ -667,10 +690,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
 
         {/* Top-right: Larger track layout (always top-right) + weather/extra if present */}
         <div className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
-          {/* On the layout's plate, so the line reads over a bright sky or grandstand */}
-          <div className={`${palette.plate} h-[156px] w-[206px] rounded-lc-nub p-2`}>
-            <MiniMap map={map} t={t} sectors stroke={24} className="size-full" />
-          </div>
+          <MapPlate map={map} t={t} />
           {rightExtra}
         </div>
 
@@ -776,10 +796,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
         className="absolute flex flex-col items-end gap-2"
         style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}
       >
-        {/* On the layout's plate, so the line reads over a bright sky or grandstand */}
-        <div className={`${palette.plate} h-[156px] w-[206px] rounded-lc-nub p-2`}>
-          <MiniMap map={map} t={t} sectors stroke={24} className="size-full" />
-        </div>
+        <MapPlate map={map} t={t} />
         {rightExtra}
       </div>
 

@@ -27,7 +27,7 @@ import type { PhysicalSkyConditions, SkyQuality } from "./physical-sky-look";
 import type { HdrStage } from "./webgpu/post";
 import type { HeadlightBeam } from "./car-headlights";
 import type { VenueLampLight } from "./venue-night-lighting";
-import { NIGHT_SKY_HORIZON, NIGHT_SKY_ZENITH, nightShareOfElevation, nightSkyGlsl, starShare } from "./night-sky";
+import { NIGHT_SKY_HORIZON, NIGHT_SKY_TOWN, NIGHT_SKY_ZENITH, nightShareOfElevation, nightSkyGlsl, starShare } from "./night-sky";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { renderSizes, type RenderPlan, type Upscaler } from "./adaptive-quality";
 import { POINT_SCALE } from "./point-scale";
@@ -202,6 +202,11 @@ export interface FloodlitNightLook {
   exposure: number;
   /** Haze lit by the venue, for the fog */
   fogColor: number;
+  /** The colour of the light from above and from the ground at night, where it isn't the moonlit country's (a city) */
+  fillSky?: number;
+  fillGround?: number;
+  /** A city's glow in the sky over it: linear radiance at the horizon (night-sky.ts NIGHT_SKY_TOWN) */
+  skyGlow?: readonly [number, number, number];
 }
 
 /** The original look: clear sky, sun at 14 deg / 127 deg */
@@ -627,10 +632,11 @@ function configureSkyUniforms(sky: Sky, showSunDisc: boolean): void {
   // quarter of the frame crossed the bloom threshold. Scaled, only the glow around the sun blooms.
   u.nightSky = { value: 0 };
   u.nightStars = { value: 0 };
+  u.nightTown = NIGHT_SKY_TOWN;
   u.rainVeil = { value: 0 };
   u.lowSun = { value: 0 };
   sky.material.fragmentShader = patchShader(
-    "uniform float skyRadianceScale;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainVeil;\nuniform float lowSun;\n" + sky.material.fragmentShader,
+    "uniform float skyRadianceScale;\nuniform float nightSky;\nuniform float nightStars;\nuniform vec3 nightTown;\nuniform float rainVeil;\nuniform float lowSun;\n" + sky.material.fragmentShader,
     [
       [
         "vec3 sundiscColor = ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 );",
@@ -749,6 +755,8 @@ function matchLuminance(c: THREE.Color, ref: THREE.Color): THREE.Color {
 }
 /** The stars' share over a floodlit circuit (WebGL): the camera is set for the lamps, and the lit air hides them */
 const FLOODLIT_STARLIGHT = 0.12;
+/** Over a city only the brightest are left, on every renderer */
+const TOWN_STARLIGHT = 0.04;
 const NIGHT_FILL_SKY = 0x263a62;
 /** Fill added on a fully overcast night */
 const NIGHT_OVERCAST_FILL = 0.18;
@@ -872,6 +880,7 @@ export interface NodeSkyLook {
   sunDiscMax: number;
   nightHorizon: readonly number[];
   nightZenith: readonly number[];
+  nightTown: { readonly value: THREE.Vector3 };
 }
 /** Ultra's sky extras (adaptive-quality.ts RenderPlan): all off below Ultra and on WebGL */
 export interface UltraSky {
@@ -920,7 +929,7 @@ export interface NodePhysicalSky extends PhysicalSkyBase {
   tick(dtSeconds: number): void;
 }
 
-const NODE_SKY_LOOK: NodeSkyLook = { sunDiscMax: SUN_DISC_MAX_RADIANCE, nightHorizon: NIGHT_SKY_HORIZON, nightZenith: NIGHT_SKY_ZENITH };
+const NODE_SKY_LOOK: NodeSkyLook = { sunDiscMax: SUN_DISC_MAX_RADIANCE, nightHorizon: NIGHT_SKY_HORIZON, nightZenith: NIGHT_SKY_ZENITH, nightTown: NIGHT_SKY_TOWN };
 
 class SkyBaker {
   private readonly scene = new THREE.Scene();
@@ -1141,6 +1150,7 @@ export function createGoldenHourEnvironment(
   let disposed = false;
   let current: SkyConditions = { ...GOLDEN_HOUR_SKY };
   let floodlit: Readonly<FloodlitNightLook> | null = null;
+  NIGHT_SKY_TOWN.value.set(0, 0, 0);
   const tint = new THREE.Color();
   const skyTint = new THREE.Color();
   const skyFill = lightingOn("skyfill");
@@ -1347,6 +1357,8 @@ export function createGoldenHourEnvironment(
       sunLight.color.lerp(tint.setHex(flood.keyColor), nightShare);
       sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, flood.keyIntensity, nightShare);
       fillLight.intensity = THREE.MathUtils.lerp(fillLight.intensity, flood.fillIntensity, nightShare);
+      if (flood.fillSky !== undefined) fillLight.color.lerp(tint.setHex(flood.fillSky), nightShare);
+      if (flood.fillGround !== undefined) fillLight.groundColor.lerp(tint.setHex(flood.fillGround), nightShare);
       fog.color.lerp(tint.setHex(flood.fogColor), nightShare);
       scene.environmentIntensity = THREE.MathUtils.lerp(scene.environmentIntensity, flood.environmentIntensity, nightShare);
       baseExposure = THREE.MathUtils.lerp(baseExposure, flood.exposure, nightShare);
@@ -1357,7 +1369,7 @@ export function createGoldenHourEnvironment(
     // The classic sky's overcast was mauve cloud with navy holes: a closed deck is grey, and pale where it is thin
     if (webglLight) skyLook.rainVeil = Math.max(skyLook.rainVeil, 0.9 * THREE.MathUtils.smoothstep(cloud, 0.62, 0.95) * (1 - nightShare));
     applySkyLook(sky, skySunDir, skyLook);
-    const starlight = webglLight && floodlit ? FLOODLIT_STARLIGHT : 1;
+    const starlight = floodlit?.skyGlow ? TOWN_STARLIGHT : webglLight && floodlit ? FLOODLIT_STARLIGHT : 1;
     if (starlight < 1) sky.material.uniforms.nightStars.value *= starlight;
     physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs, starlight });
     const dElev = Math.abs(e - baked.elevationDeg);
@@ -1447,6 +1459,7 @@ export function createGoldenHourEnvironment(
     setFloodlitNight(look): void {
       if (disposed || look === floodlit) return;
       floodlit = look;
+      NIGHT_SKY_TOWN.value.set(...(look?.skyGlow ?? ([0, 0, 0] as const)));
       setConditions(current);
       // the environment's ground is lit by the key light: bake it again if it is night now
       if (nightShareOf(current.elevationDeg) > 0) pendingBake = true;

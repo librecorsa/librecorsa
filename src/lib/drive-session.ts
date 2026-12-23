@@ -158,6 +158,7 @@ import { COOL_DOWN_CAP_MS, CoolDown } from "@/lib/sim/cool-down";
 import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
 import { isFreeRoamMap } from "@/lib/track-registry";
+import { activeStreets } from "@/lib/streets";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
 import { lightCarMemory } from "@/lib/render/car-memory";
 import { graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
@@ -392,6 +393,7 @@ import { axleSlipFromTelemetry, createAxleSlipSample } from "@/lib/sim/tyre-slip
 import { carMirrorsOn, clampFov, DEFAULT_KEYBOARD_TUNING, type PlayerSettings } from "@/lib/settings/player-settings";
 import { sharedMusic, type NowPlaying } from "@/lib/audio/bgm-controller";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
+import { feedStreetMap } from "@/lib/street-map";
 import { MusicDirector } from "@/lib/audio/music-director";
 import { noteDrivingFrame, noteDrivingInput, noteFrameGraphics } from "@/lib/render/frame-stats";
 import { frameHoldOf, noteUsageAutoStep, noteUsagePressure, noteUsageQuality, noteUsageRecovery, noteUsageRender } from "@/lib/net/usage-render";
@@ -3453,6 +3455,12 @@ export class DriveSession {
     /** The circuit's video screens (circuit-screens.ts): set up once its model is in */
     let circuitScreens: CircuitScreens | null = null;
     const lampSpec = track.nightLighting ? null : circuitNightSpec(trackId);
+    /** The free-roam city's own night (city-night.ts), in once its module is: no circuit downloads it */
+    let cityNight: typeof import("@/lib/render/city-night") | null = null;
+    const cityNightIn =
+      freeRoam && lightingOn("city")
+        ? import("@/lib/render/city-night").then((m) => void (cityNight = m), (err) => console.warn("[night] the city stays dark:", err))
+        : null;
     /**
      * WebGPU (Ultra): the night's material patches (the circuit lamps' map, the lamps' light on the cars, the other
      * cars' beams) go on at load on every session, day ones included. Put on later, the first rain or dusk patched
@@ -3476,31 +3484,35 @@ export class DriveSession {
      */
     const ensureVenueNight = (root: THREE.Object3D) => {
       if (venueNight || disposed) return;
-      if (!track.nightLighting && !(lampSpec && nightPossible())) return;
+      if (!track.nightLighting && !((lampSpec || cityNight) && nightPossible())) return;
       const modelLamps = lampSpec ? applyCircuitNightLights(root, track, lampSpec) : [];
-      const mode = lampSpec?.mode ?? "floodlit";
+      const mode = cityNight ? "lamps" : (lampSpec?.mode ?? "floodlit");
       // WebGL Medium / High: the nearest lamps as real lights on the cars (the count is fixed for the session)
       const startQuality = renderQuality(settings.graphics.quality);
       // (the owner's option `?lever-flood2=on`: High's two nearest lamps, shader-levers.ts)
       const floodCount = startQuality === "high" ? (leverOptIn("flood2") ? 2 : FLOOD.webglLightsHigh) : startQuality === "medium" ? FLOOD.webglLightsMedium : 0;
       const flood = !webgpuKit && nightLights === null && floodCount > 0 && !touchGraphics && lightingOn("flood");
-      venueNight = createVenueNightLighting(root, track, track.nightLighting ?? {}, {
-        mode,
-        keyScale: lampSpec?.keyScale,
-        modelLamps,
-        poolsSwitchable: nightLights !== null,
-        poolHandoff: flood,
-      });
+      venueNight = cityNight
+        ? cityNight.createCityNight(root, { streets: activeStreets(), poolHandoff: flood })
+        : createVenueNightLighting(root, track, track.nightLighting ?? {}, {
+            mode,
+            keyScale: lampSpec?.keyScale,
+            modelLamps,
+            poolsSwitchable: nightLights !== null,
+            poolHandoff: flood,
+          });
+      if (!venueNight) return;
       // The lamps' glow and glare points as sized sprites (WebGPU draws a point one pixel wide)
       webgpuKit?.pointsAsSprites(venueNight.group);
       if (flood) floodLights = createFloodLights(venueNight, floodCount);
       // `?profile`: the lamps on the cars, to switch on and off in one session (A/B frame times under the same load)
       if (profiling && floodLights) (window as unknown as { __lcFlood?: FloodLights }).__lcFlood = floodLights;
-      nightLights?.setLamps(venueNight.lampLights);
+      // (a city has too many lamps for the clustered lights: its map keeps them all)
+      nightLights?.setLamps(cityNight ? [] : venueNight.lampLights);
       venueNight.setQuality(renderQuality(settings.graphics.quality));
       venueNight.setNight(nightShareOf(getTrackEnv().weather.sun.elevationDeg));
       scene.add(venueNight.group);
-      if (mode === "floodlit") env.setFloodlitNight(venueNight.look);
+      if (mode === "floodlit" || cityNight) env.setFloodlitNight(venueNight.look);
       // the cars take the lamps' light too (car-lamp-light.ts): their materials compile for it now, not under a lamp
       if (mode === "lamps" || floodLights) {
         if (!probeGrid) carLampsBeforeGrid = true;
@@ -3749,7 +3761,7 @@ export class DriveSession {
     const noLampLight = new THREE.Color(0, 0, 0);
     const darkOpponentForLamps = (root: THREE.Object3D) => lightCarByLamps(root, noLampLight, performance.now());
     // Track_Collider_Road / surface colliders and Track_Collider_Wall_* barriers for the f12026-car
-    void builtCircuit.trackRoot.then((root) => {
+    void (cityNightIn ? cityNightIn.then(() => builtCircuit.trackRoot) : builtCircuit.trackRoot).then((root) => {
       if (disposed) return;
       noteLoadStep("circuit in: the session takes it on");
       trackRoot = root;
@@ -11177,6 +11189,8 @@ export class DriveSession {
         }
         rainCockpitCarId = camCarId;
         rainCockpitChassis = camChassis;
+        // A free-roam map's street map (nothing on a circuit)
+        feedStreetMap(camCarPos, camCar.worldQuaternion, camCar.telemetry.speedKmh, drawnPeers, replaying ? (rp.focusedCarId === "player" ? null : rp.focusedCarId) : watchFollowing, replaying ? renderCarPos : null);
         // Looking around with the right stick while driving, when it is on and no pedal (nor the steering) sits on the stick; the camera
         // keeps it to the onboard views (CameraModeSpec.freeLook)
         let freeLook: LookAngles | null = null;

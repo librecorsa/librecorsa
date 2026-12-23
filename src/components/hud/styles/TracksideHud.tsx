@@ -58,10 +58,13 @@ import { useDisplayLap, useFuelPerLap, useSessionClock } from "./third-party-par
 import { FINAL_LAP_TONE, arcPath, onFinalLap, useErsState, type ErsState } from "./game-style-parts";
 import { TracksideRadar } from "./TracksideRadar";
 import { LapMarkGlyph, MiniMap, anchor, formatOnce, gearLabel, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_CIRCLE, type StreetMapLook } from "./street-map-painter";
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
 
 import { raceClockText } from "@/components/hud/race-clock";
 import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 /**
  * Trackside: almost no panels. The readouts sit on the scene in the four corners, with a 12-degree slanted tag only
  * where a surface is needed. Top left the position, the lap clock and the live delta, best / last / predicted and a
@@ -83,6 +86,9 @@ export const TRACKSIDE_STYLE: HudStyleOptions = {
 };
 
 const EDGE = "clamp(14px,2.2cqw,24px)";
+
+/** A free-roam map's streets, in the circuit's place */
+const TRACKSIDE_STREETS: StreetMapLook = { ...STREET_CIRCLE, w: 216, h: 216, acrossM: 320, carAt: 0.62 };
 
 /** Bare type over the scene: a tight dark edge and a soft halo, no blur of the scene itself */
 const SH = "[text-shadow:0_0_2px_rgb(0_0_0/0.9),0_1px_2px_rgb(0_0_0/0.95),0_0_10px_rgb(0_0_0/0.75)]";
@@ -802,6 +808,7 @@ export const TracksideHud: React.FC<HudDesignProps> = ({
   const s = (scale ?? 1) * fit;
   const lights = t.race?.phase === "lights";
   const local = mapMode === "local";
+  const streets = streetMapNet();
   const showRelative = Boolean(t.race && t.race.standings.length > 1);
 
   return (
@@ -810,7 +817,11 @@ export const TracksideHud: React.FC<HudDesignProps> = ({
       <div className={`absolute flex flex-col items-start ${SH} ${SCRIM_TL}`} style={{ top: EDGE, left: EDGE, ...anchor(s, "top left") }}>
         {onFreeRoamMap() ? null : <Timing t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} narrow={narrow} w={w} />}
         <div role="img" aria-label={w.circuit} className="mt-5 -ml-1.5 hidden md:block">
-          <MiniMap map={map} t={t} local={local} stroke={20} className={`block h-[184px] ${local ? "w-[184px]" : "w-[270px]"}`} />
+          {streets ? (
+            <StreetMap net={streets} look={TRACKSIDE_STREETS} />
+          ) : (
+            <MiniMap map={map} t={t} local={local} stroke={20} className={`block h-[184px] ${local ? "w-[184px]" : "w-[270px]"}`} />
+          )}
         </div>
         {leftExtra ? <div className={`mt-3 flex w-[240px] flex-col gap-2 ${NO_SH}`}>{leftExtra}</div> : null}
       </div>
