@@ -6,7 +6,7 @@
  * Here is where it goes and when it is needed; drive-session.ts moves the car. The rest of the game asks with
  * `putBackOnRoad()` and hears of every one with `onBackOnRoad()`, whoever asked. No DOM, no three.js.
  */
-import { lanePose, nearestStreet, streetPlaceAt, type LanePose, type Street, type StreetNetwork } from "@/lib/streets";
+import { lanePose, nearestStreet, streetPlaceAt, type LanePose, type StreetNetwork } from "@/lib/streets";
 
 /**
  * A car goes no nearer to a street's end than this (m). The streets stop at the junctions' edges, so it stands clear of
@@ -23,8 +23,6 @@ export const TAKEN_ASIDE_M = 2.2;
  * as this much further away (m). In a junction that is the street the driver was making for, not the one crossing it
  */
 const SQUARE_ACROSS_M = 6;
-/** The widest a driving lane is taken to be (m): what is left of a wide street is parking along its kerbs */
-const LANE_MAX_M = 3;
 /** The ground this far from the street's own height (m) is not the street: a bridge over it, a hole under it */
 const STREET_GROUND_M = 1.5;
 /** The ground is looked at under the car's middle and this far ahead and behind (m) */
@@ -35,15 +33,6 @@ export interface RoadProbe {
   groundY: (x: number, z: number) => number | null;
   /** Where the other cars are now */
   others: readonly { x: number; z: number }[];
-}
-
-/** The middle of the outer driving lane that runs along (dirX, dirZ), at a place on a street */
-function drivingLane(street: Street, pose: LanePose, along: boolean, place: { x: number; z: number }): { x: number; z: number } {
-  if (street.lanesAlong === 0 || street.lanesAgainst === 0) return pose;
-  // lanePose stands in the middle of that half of the pavement, parking and all: across the line beside a parking lane
-  const laneM = Math.min(LANE_MAX_M, street.widthM / (street.lanesAlong + street.lanesAgainst));
-  const right = ((along ? street.lanesAlong : street.lanesAgainst) - 0.5) * laneM;
-  return { x: place.x - pose.dirZ * right, z: place.z + pose.dirX * right };
 }
 
 /** The ground's height where a car can stand there: at the street's height under all of it, and no other car in the place */
@@ -89,9 +78,8 @@ export function placeOnRoad(net: StreetNetwork, x: number, z: number, lookX: num
         const place = streetPlaceAt(street, at);
         // (along the street as it was at the start: a bend must not turn the car round halfway)
         const pose = lanePose(net, place, ahead * place.dirX, ahead * place.dirZ);
-        const spot = { ...pose, ...drivingLane(street, pose, ahead > 0, place) };
-        const y = freeGroundY(spot, probe);
-        if (y !== null) return { street: street.id, s: place.s, x: spot.x, y, z: spot.z, dirX: pose.dirX, dirZ: pose.dirZ };
+        const y = freeGroundY(pose, probe);
+        if (y !== null) return { ...pose, y };
       }
     }
   }

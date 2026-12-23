@@ -1,6 +1,7 @@
 """
 The streets of a free-roam map (src/lib/streets.ts) from the city's OpenDRIVE file: each street's centre line, paved
-width and lanes per direction, and the junctions they meet at, in the track's own coordinates.
+width and lanes per direction, where its right-hand lanes run, and the junctions they meet at, in the track's own
+coordinates.
 
     python3 scripts/tracks/streets_from_xodr.py <map.xodr> public/tracks/<id> --window <x0> <z0> <size>
 
@@ -108,7 +109,10 @@ class Road:
         raise ValueError(f'road {self.id}: {kind} is not read')
 
     def at(self, s):
-        """The middle of the paved lanes at s (glTF axes), their width, and the driving lanes along and against s"""
+        """
+        The middle of the paved lanes at s (glTF axes), their width, and the driving lanes along and against s: how many,
+        and how far the middle of the outermost is to the right of that middle, the way it is driven
+        """
         x, y, h = self.reference(s)
         s0, sides = self.sections[0]
         for section in self.sections:
@@ -116,19 +120,23 @@ class Road:
                 break
             s0, sides = section
         middle = value(self.offsets, s)
-        edges, lanes = [], {'left': 0, 'right': 0}
+        edges, lanes, outer = [], {'left': 0, 'right': 0}, {}
         for side, sign in (('left', 1), ('right', -1)):
             out = 0.0
             for _, kind, widths in sides[side]:
                 inner, out = out, out + value(widths, s - s0)
                 if kind in PAVED:
                     edges += [middle + sign * inner, middle + sign * out]
-                    lanes[side] += kind == 'driving'
+                    if kind == 'driving':
+                        lanes[side] += 1
+                        outer[side] = middle + sign * (inner + out) / 2
         if not edges:
             return None
         m = 0.5 * (max(edges) + min(edges))
         # Right-hand traffic: the right lanes run along s, the left ones against it
-        return (x - m * math.sin(h), value(self.elevation, s), -(y + m * math.cos(h))), max(edges) - min(edges), lanes['right'], lanes['left']
+        along = (lanes['right'], m - outer.get('right', m))
+        against = (lanes['left'], outer.get('left', m) - m)
+        return (x - m * math.sin(h), value(self.elevation, s), -(y + m * math.cos(h))), max(edges) - min(edges), along, against
 
 
 def simplified(points):
@@ -231,10 +239,13 @@ def main():
         'bounds': [round(x0 + move[0], 1), round(z0 + move[2], 1), round(x0 + size + move[0], 1), round(z0 + size + move[2], 1)],
         'junctions': [moved([sum(p[k] for p in ps) / len(ps) for k in range(3)]) for ps in nodes.values()],
         'streets': [
-            {'a': index.get(a, -1), 'b': index.get(b, -1), 'widthM': round(w, 1), 'lanes': [along, against], 'points': [c for p in simplified(points) for c in moved(p)]}
+            {'a': index.get(a, -1), 'b': index.get(b, -1), 'widthM': round(w, 1), 'lanes': [along[0], against[0]], 'laneM': [round(along[1], 2), round(against[1], 2)], 'points': [c for p in simplified(points) for c in moved(p)]}
             for a, b, w, along, against, points in streets
         ],
     }
+    # (where the map's edge closes a street is city-physics.mjs's)
+    if 'closed' in track.get('streets', {}):
+        out['closed'] = track['streets']['closed']
     track['streets'] = out
     with open(path, 'w') as f:
         json.dump(track, f, separators=(',', ':'))

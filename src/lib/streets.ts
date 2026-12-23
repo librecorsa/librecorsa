@@ -22,6 +22,8 @@ export interface StreetsJson {
     widthM: number;
     /** Driving lanes from `a` to `b`, and from `b` to `a`. Traffic keeps right; a one-way street has 0 one way */
     lanes: number[];
+    /** The middle of the outermost of those lanes, this far to the right of the pavement's middle the way it is driven (m) */
+    laneM?: number[];
     /** x, y, z, x, y, z ... along the middle of the pavement, from `a` to `b` */
     points: number[];
   }[];
@@ -37,6 +39,9 @@ export interface Street {
   widthM: number;
   lanesAlong: number;
   lanesAgainst: number;
+  /** The middle of the outer lane that runs from `a` to `b`, and of the one from `b` to `a`, right of the centre line as it is driven (m) */
+  laneAlongM: number;
+  laneAgainstM: number;
   lengthM: number;
   /** x, y, z of each point, and how far along the street it is (m) */
   points: Float32Array;
@@ -89,6 +94,15 @@ export interface LanePose {
   dirZ: number;
 }
 
+/** The widest a driving lane is taken to be where the file doesn't say where the lanes are (m): the rest is parking along the kerbs */
+const LANE_MAX_M = 3;
+
+function outerLaneM(raw: StreetsJson["streets"][number], way: 0 | 1): number {
+  const [along, against] = raw.lanes;
+  if (raw.laneM) return raw.laneM[way];
+  return along === 0 || against === 0 ? 0 : (raw.lanes[way] - 0.5) * Math.min(LANE_MAX_M, raw.widthM / (along + against));
+}
+
 export function parseStreets(json: StreetsJson): StreetNetwork {
   const [minX, minZ, maxX, maxZ] = json.bounds;
   const junctions: StreetJunction[] = json.junctions.map(([x, y, z], id) => ({ id, x, y, z, streets: [] }));
@@ -98,7 +112,8 @@ export function parseStreets(json: StreetsJson): StreetNetwork {
     for (let i = 1; i < at.length; i++) at[i] = at[i - 1] + Math.hypot(points[i * 3] - points[i * 3 - 3], points[i * 3 + 2] - points[i * 3 - 1]);
     junctions[raw.a]?.streets.push(id);
     junctions[raw.b]?.streets.push(id);
-    return { id, a: raw.a, b: raw.b, widthM: raw.widthM, lanesAlong: raw.lanes[0], lanesAgainst: raw.lanes[1], lengthM: at[at.length - 1], points, at };
+    const [lanesAlong, lanesAgainst] = raw.lanes;
+    return { id, a: raw.a, b: raw.b, widthM: raw.widthM, lanesAlong, lanesAgainst, laneAlongM: outerLaneM(raw, 0), laneAgainstM: outerLaneM(raw, 1), lengthM: at[at.length - 1], points, at };
   });
   return { bounds: { minX, minZ, maxX, maxZ }, junctions, streets };
 }
@@ -158,8 +173,8 @@ export function nearestStreet(net: StreetNetwork, x: number, z: number): Nearest
 }
 
 /**
- * The lane at a place on a street for a car looking along (lookX, lookZ): the right-hand side of the street in the
- * direction nearer to that, or the only one a one-way street has. In the middle of that side's lanes
+ * The lane at a place on a street for a car looking along (lookX, lookZ): the outer one on the right-hand side of the
+ * street in the direction nearer to that, or the way a one-way street runs. In the middle of that lane
  */
 export function lanePose(net: StreetNetwork, place: StreetPlace, lookX: number, lookZ: number): LanePose {
   const street = net.streets[place.street];
@@ -167,7 +182,7 @@ export function lanePose(net: StreetNetwork, place: StreetPlace, lookX: number, 
   const along = oneWay ? street.lanesAlong >= street.lanesAgainst : lookX * place.dirX + lookZ * place.dirZ >= 0;
   const dirX = along ? place.dirX : -place.dirX;
   const dirZ = along ? place.dirZ : -place.dirZ;
-  const right = oneWay ? 0 : street.widthM / 4;
+  const right = along ? street.laneAlongM : street.laneAgainstM;
   return { street: street.id, s: place.s, x: place.x - dirZ * right, y: place.y, z: place.z + dirX * right, dirX, dirZ };
 }
 
