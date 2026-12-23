@@ -348,7 +348,26 @@ function loadTrackGlb(
   const gen = ++trackLoadGen;
   const current = () => gen === trackLoadGen && !isDisposed();
   resetSceneryInstances();
-  const loadScenery = () => Promise.all(sceneryUrls.map(loadSceneryInstances));
+  type ProgressNote = { loaded: number; total: number; lengthComputable?: boolean };
+  /**
+   * What has come of each file: the circuit's own model, then its scenery. One count for the track's task, or a city,
+   * whose scenery is most of its bytes, stood still on the loading screen and was given up on as stalled
+   */
+  const fileBytes: ProgressNote[] = [];
+  const bytesOf = (file: number) => (event: ProgressNote) => {
+    // A superseded download keeps running: its bytes must not move the newer load's progress bar
+    if (!current()) return;
+    fileBytes[file] = { loaded: event.loaded, total: event.total, lengthComputable: event.lengthComputable };
+    const all: Required<ProgressNote> = { loaded: 0, total: 0, lengthComputable: true };
+    fileBytes.forEach((f) => {
+      all.loaded += f.loaded;
+      all.total += f.total;
+      all.lengthComputable &&= f.lengthComputable !== false;
+    });
+    if (taskBegun) assetProgress.progress("track", all);
+    else earlyNote = all;
+  };
+  const loadScenery = () => Promise.all(sceneryUrls.map((file, i) => loadSceneryInstances(file, bytesOf(i + 1))));
   // The gate also opens when the circuit is disposed before it would have (so the KTX2 loader is let go): each wait on
   // it starts nothing for a load that is no longer current
   const sceneryLoad = parseGate ? parseGate.then(() => (current() ? loadScenery() : [])) : loadScenery();
@@ -357,7 +376,6 @@ function loadTrackGlb(
   const showColliders = new URLSearchParams(window.location.search).get("colliders") === "1";
   /** Each source material's decal clones, by polygon offset and decal flag: meshes that share a material share them */
   const decalClones = new WeakMap<THREE.Material, Map<string, THREE.Material>>();
-  type ProgressNote = { loaded: number; total: number; lengthComputable?: boolean };
   // Early bytes: the track's task begins once the gate opens (so the watchdog's stall clock starts with it), and shows
   // at once what came in before
   let taskBegun = !parseGate;
@@ -370,12 +388,7 @@ function loadTrackGlb(
       if (earlyNote) assetProgress.progress("track", earlyNote);
     });
   } else assetProgress.begin("track");
-  // A superseded download keeps running: its bytes must not move the newer load's progress bar
-  const onProgress = (event: ProgressNote) => {
-    if (!current()) return;
-    if (taskBegun) assetProgress.progress("track", event);
-    else earlyNote = { loaded: event.loaded, total: event.total, lengthComputable: event.lengthComputable };
-  };
+  const onProgress = bytesOf(0);
   // Circuit scans are meshopt-compressed (scripts/tracks/compress-track-glb.mjs)
   const ownUrl = url;
   const loadGlb = (file: string) => {
