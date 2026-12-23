@@ -25,6 +25,8 @@ export interface StreetsJson {
     /** x, y, z, x, y, z ... along the middle of the pavement, from `a` to `b` */
     points: number[];
   }[];
+  /** Where the map's edge closes a street: x, y, z, the way out (x, z) and the street's width along the edge (m) */
+  closed?: number[][];
 }
 
 export interface Street {
