@@ -2,7 +2,8 @@
  * The free-roam city's traffic (src/lib/traffic): minutes of it without a picture, on a small city made here and, when
  * its files are on this computer, on the real one. No two cars overlap, nobody runs a red light or a stop sign or
  * leaves the lanes, nothing locks up, cars come and go out of sight only, the player is noticed, what is hit slides,
- * stands and is taken away, the same seed gives the same run, and it costs next to nothing.
+ * stands and is taken away, the same seed gives the same run, and it costs next to nothing. Then what the player's
+ * drive makes of it (play.ts): the setting, the bodies its physics gets, a hit, and the bodies drawn in code.
  *
  *   npx tsx scripts/verify/verify-free-roam-traffic.ts
  */
@@ -10,7 +11,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { BLINK_HAZARD, BLINK_LEFT, BLINK_RIGHT, DRIVES, STRUCK, type TrafficCar, type TrafficModel } from "../../src/lib/traffic/car";
 import { AMBER, GREEN, RED, signalAspect } from "../../src/lib/traffic/lights";
 import { CROSSES, laneAt, MERGES, parseTraffic, PARTS, type TrafficJson, type TrafficNet } from "../../src/lib/traffic/net";
+import { parseTrafficLevel, TRAFFIC_LEVELS, trafficPerKm } from "../../src/lib/traffic/level";
+import { TrafficPlay, type TrafficTouch } from "../../src/lib/traffic/play";
 import { STEP_S, TrafficSim } from "../../src/lib/traffic/sim";
+import { plainTrafficBodies } from "../../src/lib/render/traffic-bodies";
+import { readTrafficModels } from "../../src/lib/render/traffic-models";
+import { MAX_REMOTE_CARS, REMOTE_CAR_FLOATS, V4RemoteFeed } from "../../src/lib/sim/v4-remote-cars";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -447,6 +453,91 @@ console.log("The lamps");
   }
   check("who turns has the indicator on that side on", turning > 500 && right === turning, `${right} of ${turning}`);
   check("who stands has the brake lamps on", standing > 500 && lit / standing > 0.98, `${lit} of ${standing}`);
+}
+
+console.log("Beside the player's drive");
+{
+  const hours = Array.from({ length: 24 * 4 }, (_, i) => trafficPerKm("time", i / 4));
+  const [light, normal, heavy] = (["light", "normal", "heavy"] as const).map((l) => trafficPerKm(l, 12));
+  check("by the time of day: heavy in both rush hours, normal at noon, light at night", trafficPerKm("time", 8) === heavy && trafficPerKm("time", 17.5) === heavy && trafficPerKm("time", 12) === normal && trafficPerKm("time", 2) === light && 0 < light && light < normal && normal < heavy);
+  check("... and never a jump from one to the next", hours.every((n, i) => Math.abs(n - hours[(i + 1) % hours.length]) < 4));
+  check("a saved choice nobody knows is Normal", parseTrafficLevel("rush") === "normal" && parseTrafficLevel(null) === "normal" && TRAFFIC_LEVELS.every((l) => parseTrafficLevel(l) === l));
+
+  const play = new TrafficPlay(small, [...MODELS, BUS], 8);
+  const { sim } = play;
+  const feed = new V4RemoteFeed();
+  const touches: TrafficTouch[] = [];
+  play.onTouch = (t) => void touches.push({ ...t });
+  Object.assign(sim.eye, there);
+  // In the wide street, which has cars parked along it
+  const wide = small.lanes.filter((l) => l.junction < 0 && (l.left >= 0 || l.right >= 0));
+  const from = (l: (typeof wide)[number]) => Math.hypot((l.points[0] + l.points[l.points.length - 3]) / 2 - there.x, (l.points[2] + l.points[l.points.length - 1]) / 2 - there.z);
+  const lane = wide.reduce((a, b) => (from(b) < from(a) ? b : a));
+  putPlayer(sim, lane.id, lane.lengthM * 0.45, 0);
+  play.setLevel("off", 12);
+  play.advance(0.04, 100);
+  feed.begin();
+  play.feed(feed, 0);
+  check("Off: no cars, none at the kerbs, nothing for the player's physics", sim.used === 0 && feed.count === 0 && sim.parked.near(there.x, there.z, 200, []) === 0);
+  play.setLevel("heavy", 12);
+  play.advance(0.04, 100);
+  check("on: the streets are full at once", sim.cars.filter((c) => c.on).length > 10 && sim.parked.near(there.x, there.z, 200, []) > 20, `${sim.cars.filter((c) => c.on).length} cars`);
+
+  // Whatever is near the player goes to its physics, and nothing that is not sound
+  let [most, unsound, parkedToo] = [0, 0, false];
+  for (let n = 1; n < 60 / STEP_S; n++) {
+    play.advance(STEP_S, 100 + n * STEP_S);
+    feed.begin();
+    play.feed(feed, 0.01);
+    most = Math.max(most, feed.count);
+    for (let k = 0; k < MAX_REMOTE_CARS; k++) {
+      const key = feed.peerAt(k);
+      if (!key) continue;
+      parkedToo ||= key[0] === "p";
+      const f = feed.feed.subarray(k * REMOTE_CAR_FLOATS, (k + 1) * REMOTE_CAR_FLOATS);
+      // (the limits of crates/lc-ai/src/world/remote.rs)
+      if (!f.every(Number.isFinite) || Math.abs(Math.hypot(f[4], f[5]) - 1) > 1e-3 || f[10] > 4 || f[11] > 1.5 || f[13] > 3000 || f[14] > 10000 || Math.hypot(f[6], f[8]) > 30) unsound++;
+    }
+  }
+  check("the cars near the player are bodies its physics takes, the parked ones too", most > 3 && most <= MAX_REMOTE_CARS && parkedToo && unsound === 0, `up to ${most}`);
+
+  // The physics says it hit the parked car beside it, then a driving one
+  const bays: number[] = [];
+  sim.parked.near(sim.player.x, sim.player.z, 30, bays);
+  const bay = bays[0];
+  // (nose first into its side)
+  const [intoX, intoZ] = [-sim.parked.dirZ[bay], sim.parked.dirX[bay]];
+  Object.assign(sim.player, { x: sim.parked.x[bay] - intoX * 3.2, z: sim.parked.z[bay] - intoZ * 3.2, dirX: intoX, dirZ: intoZ, vx: intoX * 6, vz: intoZ * 6 });
+  play.hit(`p${bay}`, 6);
+  const hit = touches[0]?.car;
+  check("a parked car that was hit is one of the cars, and moves away from the player", hit?.parked && hit.mode === STRUCK && hit.vx * intoX + hit.vz * intoZ > 1.5 && hit.vx * intoX + hit.vz * intoZ < 6 && touches[0].impactMs === 6, `${Math.hypot(hit?.vx, hit?.vz).toFixed(1)} m/s`);
+  const speed = Math.hypot(hit.vx, hit.vz);
+  play.hit(`t${hit.id}`, 6);
+  check("the same hit told twice pushes once", Math.abs(Math.hypot(hit.vx, hit.vz) - speed) < 0.5 && touches.length === 2, `${Math.hypot(hit.vx, hit.vz).toFixed(1)} m/s`);
+  const driven = sim.cars.find((c) => c.on && c.mode === DRIVES && c.v > 5)!;
+  Object.assign(sim.player, { x: driven.x - driven.dirX * 4.6, z: driven.z - driven.dirZ * 4.6, dirX: driven.dirX, dirZ: driven.dirZ, vx: driven.dirX * (driven.v + 8), vz: driven.dirZ * (driven.v + 8) });
+  const v = driven.v;
+  play.hit(`t${driven.id}`, 8);
+  const after = driven.vx * driven.dirX + driven.vz * driven.dirZ;
+  check("a car hit from behind is shoved on, by less than the difference", (driven.mode as number) === STRUCK && after > v + 2 && after < v + 8, `${v.toFixed(1)} to ${after.toFixed(1)} m/s`);
+  play.hit("t999999", 5);
+  check("a body that is long gone is nobody", touches.length === 3);
+  play.setLevel("off", 12);
+  play.advance(STEP_S, 200);
+  check("Off again: all gone", sim.used === 0 || sim.cars.every((c) => !c.on));
+}
+
+console.log("The bodies");
+{
+  const { models } = readTrafficModels(plainTrafficBodies());
+  const sizes = models.map((m) => {
+    const box = m.levels[0].geometry.boundingBox ?? (m.levels[0].geometry.computeBoundingBox(), m.levels[0].geometry.boundingBox!);
+    // (a taxi's sign stands above its roof)
+    return Math.abs(box.max.z - box.min.z - m.length) < 0.12 && Math.abs(box.max.y - m.height) < (m.kind === "taxi" ? 0.2 : 0.12) && box.max.x - box.min.x < m.width + 0.5;
+  });
+  // (the wheels are a mesh of their own near by, and part of the body further away)
+  const size = (g: { index: { count: number } | null }) => g.index!.count;
+  check("every plain body is as large as it says, stands on its wheels, and comes in levels that get simpler", models.length >= 5 && sizes.every(Boolean) && models.every((m) => m.levels.length >= 3 && m.wheelsAt.length >= 4 && m.levels.every((l, i) => i === 0 || (l.from > m.levels[i - 1].from && size(l.geometry) < size(m.levels[i - 1].geometry) + (i === 1 ? size(m.wheel!) * 4 : 0)))), models.map((m, i) => `${m.id}${sizes[i] ? "" : " (size)"}`).join(" "));
 }
 
 const FILE = "public/tracks/carla_town13_slice/traffic.json";
