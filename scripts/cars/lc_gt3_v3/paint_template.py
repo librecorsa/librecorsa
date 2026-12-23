@@ -135,8 +135,8 @@ def checker(c):
         c.flank(art, 0.08, 0.40, sides=(side,))
     # and on what one sees from behind
     say = lambda text, tall: drawing([(T.words(text, tall, "bold", spread=0.05), "#14171c")]).fine(0.001)
-    c.behind(say("TAIL, LEFT", 24), -0.40, 0.530)
-    c.behind(say("TAIL, RIGHT", 24), 0.40, 0.530)
+    c.behind(say("TAIL, LEFT", 24), 0.40, 0.529)
+    c.behind(say("TAIL, RIGHT", 24), -0.40, 0.529)
     c.behind(say("UNDER THE WING", 120), 0.0, only=("wing_under",))
     c.behind(say("THE WING'S LIP", 16), 0.0, only=("lip",))
     c.above(say("ON THE WING", 120), 0.0, 2.18, only=("wing_top",))

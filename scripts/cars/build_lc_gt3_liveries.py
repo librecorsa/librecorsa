@@ -24,6 +24,7 @@ from livery_factory import DIRECTIONS  # noqa: E402
 from paint_canvas import Canvas  # noqa: E402
 
 LIVERIES = {"dornvek": dornvek, **DIRECTIONS}
+DRAWN = {**LIVERIES, "checker": lambda c, _lines: paint_template.checker(c)}
 
 
 def preview(a, lines):
@@ -33,7 +34,7 @@ def preview(a, lines):
     for view in a.preview:
         look = Look(a.glb, view, a.width)
         for name in a.only or LIVERIES:
-            LIVERIES[name](look, lines)
+            DRAWN[name](look, lines)
             Image.fromarray(look.show()).save(os.path.join(a.out, f"look_{name}_{view}.jpg"), quality=90)
         print(view, flush=True)
 
@@ -62,7 +63,7 @@ def main():
     if a.dust:
         paint_dust.save(canvas, os.path.join(a.out, "dust.webp"))
         print("dust", os.path.getsize(os.path.join(a.out, "dust.webp")) // 1024, "KB", round(time.time() - t, 1), "s", flush=True)
-    for name, draw in {**LIVERIES, "checker": lambda c, _lines: paint_template.checker(c)}.items():
+    for name, draw in DRAWN.items():
         if name not in (a.only or LIVERIES):
             continue
         draw(canvas, lines)

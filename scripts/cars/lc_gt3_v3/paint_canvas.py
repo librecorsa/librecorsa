@@ -19,7 +19,7 @@ from paint_raster import shares, triangles
 
 ROOF_NUMBER = (0.0, 0.60)          # where the middle of the roof's start number lies: across the car and along it
 BARE = ("tail", "wing_top", "wing_under")          # what stays plain dark carbon on a livery that doesn't draw on it
-WING_MIDDLE = 2.180                # the rear wing's middle along the car
+WING_MIDDLE = {"wing_top": 2.110, "wing_under": 2.250}         # along the car: the middle of what the cameras behind it see of the rear wing, from above and from below
 
 TYPES = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -192,14 +192,14 @@ class Canvas:
 
     def behind(self, art, x, z=None, y=None, only=("tail",), **kw):
         """A mark on what one sees from behind the car, read from there. The tail's face: its middle at the height z. The rear wing, `only=("wing_under",)` for what the cameras
-        behind the car see of it, or `("wing_top",)`: at y along the car (absent: the middle), and `only=("lip",)` on its trailing edge"""
+        behind the car see of it, or `("wing_top",)`: at y along the car (absent: the middle of what shows), and `only=("lip",)` on its trailing edge"""
         if "lip" in only:
             near = self.lip() & (np.abs(self.x - x) < 0.05)
             return self.stamp(art, (x, None, float(np.median(self.z[near]))), where=self.lip(), towards=(0, 1, 0), **kw) if near.any() else self
         if "tail" in only:
             return self.stamp(art, (x, None, z), where=(self.N[:, 1] > 0.3) & self.on(*only), **kw)
         up = (0, 1, 0) if "wing_under" in only else (0, -1, 0)                                                     # (from below, what is nearer stands higher)
-        return self.stamp(art, (x, WING_MIDDLE if y is None else y, None), up=up, where=self.on(*only) & (np.abs(self.N[:, 1]) < 0.8), **kw)
+        return self.stamp(art, (x, WING_MIDDLE[only[0]] if y is None else y, None), up=up, where=self.on(*only) & (np.abs(self.N[:, 1]) < 0.8), **kw)
 
     # -- pictures ---------------------------------------------------------------------------------------------------
     def spread(self, values, steps=10):
