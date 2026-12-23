@@ -17,12 +17,17 @@ from paint_canvas import OBJECTS, TYPES, WIDTHS, Canvas, srgb, unit
 from paint_map import PIECES
 from paint_raster import shares, triangles
 
+GAME = 91.5                        # the game's camera: 60 degrees high at 16:9
 # name: (eye, target, width of the view in degrees; 0: drawn to scale, and then the width in metres)
 VIEWS = {"side": ((9, 0.0, 0.62), (0, 0.0, 0.62), 0, 4.9), "sideright": ((-9, 0.0, 0.62), (0, 0.0, 0.62), 0, 4.9), "top": ((0, 0.0, 9), (0, 0.0, 0), 0, 4.9), "front": ((0, -9, 0.62), (0, 0, 0.62), 0, 2.4),
          "rear": ((0, 9, 0.62), (0, 0, 0.62), 0, 2.4), "front34": ((3.05, -5.05, 1.05), (0.02, -0.35, 0.54), 40, 0), "rear34": ((3.25, 5.15, 1.45), (0.02, 0.35, 0.56), 40, 0),
          "front34high": ((2.7, -4.6, 2.5), (0.0, -0.3, 0.5), 42, 0), "door": ((9, 0.08, 0.62), (0, 0.08, 0.62), 0, 1.5), "nose": ((1.0, -4.2, 1.1), (0.1, -1.9, 0.5), 38, 0),
          "wingside": ((9, -0.95, 0.62), (0, -0.95, 0.62), 0, 1.3), "quarterside": ((9, 1.55, 0.72), (0, 1.55, 0.72), 0, 1.3), "deck": ((0.9, 4.0, 2.2), (0.0, 1.6, 0.9), 34, 0),
-         "roof": ((0, 0.5, 9), (0, 0.5, 0), 0, 1.6), "bonnet": ((0, -1.4, 9), (0, -1.4, 0), 0, 1.9)}
+         "roof": ((0, 0.5, 9), (0, 0.5, 0), 0, 1.6), "bonnet": ((0, -1.4, 9), (0, -1.4, 0), 0, 1.9),
+         # as the game shows the car from behind: from 6 m at a follower's height, and the chase camera
+         "rear6": ((-1.0, 5.8, 0.90), (0.0, 1.3, 0.55), GAME, 0), "chase": ((0.0, 4.50, 1.93), (0.0, 3.503, 1.853), GAME, 0),
+         "tail": ((0, 9, 0.70), (0, 0, 0.70), 0, 2.1), "wingunder": ((0.0, 5.2, 0.05), (0.0, 2.18, 1.10), 40, 0), "wingtop": ((0, 2.18, 9), (0, 2.18, 0), 0, 2.1)}
+SHAPES = {"side": 0.30, "sideright": 0.30, "top": 0.46, "door": 0.5, "roof": 0.95, "bonnet": 1.0, "rear6": 9 / 16, "chase": 9 / 16, "tail": 0.40, "wingtop": 0.24}
 TONES = {"glass": (0.035, 0.04, 0.045), "tyre": (0.02, 0.02, 0.02), "rim": (0.10, 0.10, 0.11), "lens": (0.5, 0.52, 0.55), "headlight": (0.6, 0.62, 0.65), "taillight": (0.35, 0.01, 0.01), "carbon": (0.03, 0.031, 0.034)}
 
 
@@ -86,7 +91,7 @@ def seen(path, view, width):
     d = V - eye
     far = d @ ahead
     k = width / (2 * math.tan(math.radians(wide / 2))) / far if wide else np.full(len(V), width / metres)
-    height = round(width * (0.5 if wide else {"side": 0.30, "sideright": 0.30, "top": 0.46, "door": 0.5, "roof": 0.95, "bonnet": 1.0}.get(view, 0.62)))
+    height = round(width * SHAPES.get(view, 0.5 if wide else 0.62))
     q = np.stack([width / 2 + d @ right * k, height / 2 - d @ up * k], 1)
     a, b, c = (V[T[:, i]] for i in range(3))
     n = np.cross(b - a, c - a)
@@ -123,9 +128,11 @@ class Look(Canvas):
         self.at, self.size = np.arange(n), 4096
         self.colour, self.coat, self.rough, self.metal = np.zeros((n, 3), np.float32), np.ones(n, np.float32), np.full(n, 0.3, np.float32), np.zeros(n, np.float32)
         self.x, self.y, self.z = self.P.T
+        self.drawn = set()
 
     def show(self):
         """The view as a picture (rows, columns, 3), 0..255"""
+        self.finished()
         inside = self.what[self.what >= 0]
         base = np.array([next((v for k, v in TONES.items() if k in m), (0.045, 0.046, 0.05)) for m, _o in self.names], np.float32)[inside]
         base[self.mine] = self.colour

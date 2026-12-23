@@ -11,7 +11,7 @@ from paint_canvas import band, drawing
 from paint_map import LAYOUT, PIECES, SIZE
 
 NAMES = {"nose": "NOSE", "bonnet": "BONNET", "roof": "ROOF", "hatch": "ROOF HATCH", "deck": "REAR DECK", "banner": "WINDSCREEN BANNER", "wing": "FRONT WING", "door": "DOOR", "cheek": "INTAKE",
-         "quarter": "REAR QUARTER", "mirror": "MIRROR", "plate": "END PLATE"}
+         "quarter": "REAR QUARTER", "mirror": "MIRROR", "plate": "END PLATE", "tail": "TAIL", "wing_top": "REAR WING, TOP", "wing_under": "REAR WING, UNDERSIDE"}
 SPACED = 0.10                    # metres between two lines of the net; every fifth is stronger
 
 
@@ -65,7 +65,7 @@ def labels(px, c, dark, halo):
     for name in LAYOUT:
         x, y, quarter = LAYOUT[name]
         panel, side, kind = PIECES[name]
-        m = c.on(name)
+        m = c.texels(name)
         rows, cols = np.unravel_index(c.at[m], (n, n))
         w, h = np.ptp(cols), np.ptp(rows)
         long_ = (w if quarter % 2 == 0 else h) / k
@@ -73,15 +73,15 @@ def labels(px, c, dark, halo):
         j = np.argmin((cols - cols.mean()) ** 2 + (rows - rows.mean()) ** 2)
         text = NAMES[panel] + ("" if side == 0 else " LEFT" if side > 0 else " RIGHT")
         tall = float(np.clip(long_ / len(text) * 0.62, 15, 46))
-        front = {"side": 180 if side > 0 else 0, "front": -90, "top": 180}[kind]
+        front = {"side": 180 if side > 0 else 0, "front": -90, "back": -90, "under": -90, "top": 180}[kind]
         g.save()
         g.translate(float(cols[j]), float(rows[j]))
         g.rotate(-90 * quarter)
         g.scale(k, -k)
         words = T.words(text, tall, "bold", spread=0.05)
         arrow = T.polygon([(-0.5, -0.16), (0.1, -0.16), (0.1, -0.46), (0.75, 0.0), (0.1, 0.46), (0.1, 0.16), (-0.5, 0.16)])
-        arrow.transform(skia.Matrix.RotateDeg(front) if kind != "front" else skia.Matrix.RotateDeg(-90))
-        items = [words, T.moved(arrow, 0, -1.55 * tall, 1.1 * tall), T.moved(T.words("FRONT" if kind != "front" else "GROUND", 0.42 * tall, "bold", spread=0.06), 0, -2.75 * tall)]
+        arrow.transform(skia.Matrix.RotateDeg(front))
+        items = [words, T.moved(arrow, 0, -1.55 * tall, 1.1 * tall), T.moved(T.words("GROUND" if kind in ("front", "back") else "FRONT", 0.42 * tall, "bold", spread=0.06), 0, -2.75 * tall)]
         if panel == "roof":                         # (the rule: paint_canvas.py, on_roof)
             rule = T.words("THE NUMBER READS FROM BEHIND", 0.5 * tall, "bold", spread=0.06)
             rule.transform(skia.Matrix.RotateDeg(90))
@@ -103,8 +103,8 @@ def save(c, folder, name="lc-gt3-map"):
     os.makedirs(folder, exist_ok=True)
     thin, strong = net(c)
     edge = outlines(c, max(1, round(3 * c.size / 4096)))
-    tint = {"side": (0.965, 0.980, 1.0, 1.0), "top": (0.940, 0.985, 0.975, 1.0), "front": (1.0, 0.965, 0.925, 1.0)}
-    fills = [(c.on(k).astype(np.float32), tint[PIECES[k][2]]) for k in LAYOUT]
+    tint = {"side": (0.965, 0.980, 1.0, 1.0), "top": (0.940, 0.985, 0.975, 1.0), "front": (1.0, 0.965, 0.925, 1.0), "back": (1.0, 0.965, 0.925, 1.0), "under": (0.940, 0.985, 0.975, 1.0)}
+    fills = [(c.texels(k).astype(np.float32), tint[PIECES[k][2]]) for k in LAYOUT]
     ink = (0.07, 0.09, 0.13)
     guide = picture(c, fills + [(thin, (*ink, 0.20)), (strong, (*ink, 0.50)), (edge, (*ink, 1.0))], (0.79, 0.82, 0.86, 1.0))
     guide = labels(guide, c, "#12171f", "#f4f7fa")
@@ -133,4 +133,11 @@ def checker(c):
     for side, text in ((1, "LEFT SIDE 3"), (-1, "RIGHT SIDE 3")):
         art = drawing([(T.rounded(0, 0, 780, 150, 14), "#f4f7fa"), (T.words(text, 80, "bold", spread=0.05), "#14171c")]).fine(0.001)
         c.flank(art, 0.08, 0.40, sides=(side,))
+    # and on what one sees from behind
+    say = lambda text, tall: drawing([(T.words(text, tall, "bold", spread=0.05), "#14171c")]).fine(0.001)
+    c.behind(say("TAIL, LEFT", 24), -0.40, 0.530)
+    c.behind(say("TAIL, RIGHT", 24), 0.40, 0.530)
+    c.behind(say("UNDER THE WING", 120), 0.0, only=("wing_under",))
+    c.behind(say("THE WING'S LIP", 16), 0.0, only=("lip",))
+    c.above(say("ON THE WING", 120), 0.0, 2.18, only=("wing_top",))
 

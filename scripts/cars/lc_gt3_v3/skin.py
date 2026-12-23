@@ -280,6 +280,38 @@ def lattice(land, normal, loops, h=0.045, angle=7.0, smallest=0.0032, clear=0.35
     return pts[ok]
 
 
+def cut(V, N, T, d):
+    """A sheet of triangles cut in two along d = 0 (a number for each point), its shape unchanged: (V, N, T) of the part above it and of the part below"""
+    V, N, T, d = list(V), list(N), np.asarray(T), list(d)
+    made, sides = {}, ([], [])
+
+    def point(a, b):
+        k = (min(a, b), max(a, b))
+        if k not in made:
+            t = d[a] / (d[a] - d[b])
+            V.append(V[a] + (V[b] - V[a]) * t)
+            N.append(unit(N[a] + (N[b] - N[a]) * t))
+            d.append(0.0)
+            made[k] = len(V) - 1
+        return made[k]
+    for tri in T.tolist():
+        for side, sign in enumerate((1, -1)):
+            out = []
+            for a, b in zip(tri, tri[1:] + tri[:1]):
+                if d[a] * sign >= 0:
+                    out.append(a)
+                if d[a] * d[b] < 0:
+                    out.append(point(a, b))
+            if len(out) > 2 and any(d[k] * sign > 0 for k in out):
+                sides[side].extend([out[0], out[i], out[i + 1]] for i in range(1, len(out) - 1))
+    V, N = np.array(V), np.array(N)
+    result = []
+    for t in sides:
+        used, t = np.unique(np.array(t), return_inverse=True)
+        result.append((V[used], N[used], t.reshape(-1, 3)))
+    return result
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Panels
 # ---------------------------------------------------------------------------------------------------------------------

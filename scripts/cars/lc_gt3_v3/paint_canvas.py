@@ -18,6 +18,8 @@ from paint_map import PIECES, SIZE
 from paint_raster import shares, triangles
 
 ROOF_NUMBER = (0.0, 0.60)          # where the middle of the roof's start number lies: across the car and along it
+BARE = ("tail", "wing_top", "wing_under")          # what stays plain dark carbon on a livery that doesn't draw on it
+WING_MIDDLE = 2.180                # the rear wing's middle along the car
 
 TYPES = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -67,7 +69,7 @@ def painted_mesh(path, material="body_paint_primary"):
 
 OBJECTS = {"nose": "nose", "front_openings": "nose", "bonnet": "bonnet", "roof": "roof", "roof_hatch": "hatch", "deck": "deck", "front_wing": "wing", "door": "door", "intake_cheek": "cheek",
            "rear_quarter": "quarter", "mirrors": "mirror",
-           "windscreen_banner": "banner", "rear_wing": "plate"}
+           "windscreen_banner": "banner", "rear_wing": "plate", "tail_panel": "tail", "rear_wing_top": "wing_top", "rear_wing_under": "wing_under"}
 
 
 class Canvas:
@@ -90,12 +92,38 @@ class Canvas:
         self.rough = np.full(len(self.at), 0.28, np.float32)
         self.metal = np.zeros(len(self.at), np.float32)
         self.x, self.y, self.z = self.P.T
-        self.box = {}
+        self.drawn = set()
+
+    def texels(self, *names):
+        """The texels of these pieces ("door" is both doors, "door_left" one)"""
+        want = [i for i, k in enumerate(PIECES) if k in names or k.removesuffix("_left").removesuffix("_right") in names]
+        return np.isin(self.piece, want)
 
     def on(self, *names):
-        """The texels of these pieces ("door" is both doors, "door_left" one)"""
-        want = [i for i, k in enumerate(PIECES) if k in names or k.rsplit("_", 1)[0] in names]
-        return np.isin(self.piece, want)
+        """The texels of these pieces, to draw on. The tail's face and the two sides of the rear wing (BARE) only show what is drawn on them if the livery
+        asks for them here by their names, or puts a mark on them with behind(); if not, they stay carbon"""
+        self.drawn.update(k for k in names if k in BARE)
+        return self.texels(*names)
+
+    def lip(self):
+        """The upright strip along the wing's trailing edge (the gurney's rear face, 26 mm high): from the chase camera it is the wing's clearest part"""
+        return self.on("wing_under") & (self.N[:, 1] > 0.8)
+
+    def finished(self):
+        """Lays carbon on what the livery hasn't drawn on, and forgets what it has, for the next livery on this canvas"""
+        for k in BARE:
+            if k not in self.drawn:
+                self.carbon(self.texels(k))
+        self.drawn = set()
+        return self
+
+    def carbon(self, where):
+        """Bare carbon as on the car's floor and diffuser: a fine twill in dark grey under a satin lacquer"""
+        k = np.nonzero(where)[0]
+        side, flat = np.abs(self.N[k, 0]) > 0.7, np.abs(self.N[k, 2]) > 0.6
+        u, v = np.where(side, self.y[k], self.x[k]) / 0.004, np.where(flat, self.y[k], self.z[k]) / 0.004
+        warp = (np.floor(u) + np.floor(v)) % 4 < 2
+        return self.lay(1.0, np.where(warp, 0.080, 0.050)[:, None] * np.array([1.0, 1.0, 1.05]), k, coat=0.25, rough=0.42, metal=0.0)
 
     # -- laying paint on --------------------------------------------------------------------------------------------
     def lay(self, cover, colour=None, where=None, coat=None, rough=None, metal=None):
@@ -162,6 +190,17 @@ class Canvas:
         """A mark on what faces forward"""
         return self.stamp(art, (x, None, z), where=(self.N[:, 1] < -0.3) & self.on(*only), **kw)
 
+    def behind(self, art, x, z=None, y=None, only=("tail",), **kw):
+        """A mark on what one sees from behind the car, read from there. The tail's face: its middle at the height z. The rear wing, `only=("wing_under",)` for what the cameras
+        behind the car see of it, or `("wing_top",)`: at y along the car (absent: the middle), and `only=("lip",)` on its trailing edge"""
+        if "lip" in only:
+            near = self.lip() & (np.abs(self.x - x) < 0.05)
+            return self.stamp(art, (x, None, float(np.median(self.z[near]))), where=self.lip(), towards=(0, 1, 0), **kw) if near.any() else self
+        if "tail" in only:
+            return self.stamp(art, (x, None, z), where=(self.N[:, 1] > 0.3) & self.on(*only), **kw)
+        up = (0, 1, 0) if "wing_under" in only else (0, -1, 0)                                                     # (from below, what is nearer stands higher)
+        return self.stamp(art, (x, WING_MIDDLE if y is None else y, None), up=up, where=self.on(*only) & (np.abs(self.N[:, 1]) < 0.8), **kw)
+
     # -- pictures ---------------------------------------------------------------------------------------------------
     def spread(self, values, steps=10):
         """A picture (rows, columns, channels) with the texels' values, run on past the pieces' edges"""
@@ -186,6 +225,7 @@ class Canvas:
     def save(self, path, finish=None, quality=92):
         """Writes the colour picture, and with `finish` the one that says how it shines: lacquer in red, roughness in green, metal in blue"""
         from PIL import Image
+        self.finished()
         px = np.clip(srgb(self.spread(self.colour)) * 255 + 0.5, 0, 255).astype(np.uint8)
         Image.fromarray(px).save(path, quality=quality, method=5)
         if finish:

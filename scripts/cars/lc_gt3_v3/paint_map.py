@@ -24,12 +24,13 @@ for _s, _k in (("left", 1), ("right", -1)):
     PIECES.update({f"{n}_{_s}": (n, _k, "side") for n in ("wing", "door", "cheek", "quarter", "plate")})
     PIECES[f"mirror_{_s}"] = ("mirror", _k, "top")
 PARTS = {"mirror": "mirrors", "plate": "wing_plane"}         # the parts that aren't called what their panel is ("plate": the rear wing's end plates)
-# where each piece's middle lies on the picture (texels, from the left and from the top), and by how many quarter turns it is turned. A livery's picture depends on it
-LAYOUT = {"roof": (990.0, 982.5, 0), "quarter_left": (2238.0, 737.3, 0), "wing_left": (2619.3, 1316.4, 0), "banner": (787.7, 95.0, 2),
-          "quarter_right": (1037.9, 2241.3, 0), "hatch": (3329.3, 277.9, 0), "bonnet": (2800.4, 2312.8, 0), "cheek_right": (188.7, 485.5, 0),
-          "door_right": (576.4, 2929.2, 0), "nose": (3776.7, 1321.4, 3), "wing_right": (2107.3, 3172.4, 0), "mirror_left": (106.0, 870.1, 0),
-          "door_left": (3488.4, 3393.2, 0), "cheek_left": (188.7, 1189.5, 0), "mirror_right": (730.0, 886.1, 0), "deck": (666.6, 3719.3, 3),
-          "plate_right": (1570.0, 3850.0, 0), "plate_left": (2020.0, 3850.0, 0)}
+# where each piece's middle lies on the picture (texels, from the left and from the top), and by how many quarter turns it is turned; some lie at a slant, to fit. A livery's picture
+# depends on it
+LAYOUT = {"banner": (699.2, 1585.7, 1), "bonnet": (3405.4, 2451.5, 1), "cheek_left": (649.5, 519.7, 1), "cheek_right": (1543.7, 3033.5, 2), "deck": (691.3, 3038.6, 2),
+          "door_left": (1204.4, 1652.4, 3), "door_right": (2004.5, 1588.4, 1), "hatch": (1333.3, 609.9, 0), "mirror_left": (3419.0, 519.1, 0), "mirror_right": (2131.0, 3535.1, 0),
+          "nose": (2620.0, 2045.0, 1), "plate_left": (3686.1, 2491.7, 3), "plate_right": (755.7, 806.1, 0), "quarter_left": (3647.6, 870.3, 2.87778),
+          "quarter_right": (2446.8, 583.6, 0.12222), "roof": (1454.6, 3028.6, 2), "tail": (891.3, 170.5, 2), "wing_left": (3150.7, 3712.1, 0), "wing_right": (321.8, 1283.7, 1.08889),
+          "wing_top": (168.2, 3162.0, 0), "wing_under": (1274.0, 3974.4, 0)}
 
 ROUNDS = {"banner": 1500}        # a long thin arc takes the solver many more steps than the rest
 
@@ -160,8 +161,7 @@ def local(p, i):
 def placed(name, q):
     """A piece's flat points in the picture: texels from its left and top edge"""
     x, y, quarter = LAYOUT[name]
-    a = quarter * math.pi / 2
-    q = q @ np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]]) * 1e3 / SCALE
+    q = turned(q, quarter) * 1e3 / SCALE
     lo, hi = q.min(0), q.max(0)
     q = q - 0.5 * (lo + hi)
     return np.stack([x + q[:, 0], y - q[:, 1]], 1)
@@ -178,7 +178,7 @@ def lay(P):
     flat = pieces(P)
     if set(PIECES) - set(LAYOUT) and not set(PIECES) - set(flat):
         LAYOUT.clear()
-        LAYOUT.update(pack(P))
+        LAYOUT.update(pack({k: (q, local(p, i)) for k, (p, i, q) in flat.items()}))
     for name, (p, i, q) in flat.items():
         if name not in LAYOUT:
             print("no place on the map for", name, flush=True)
@@ -245,66 +245,79 @@ def cover(q, T, cell):
     return got.reshape(n[1], fine, n[0], fine).any((1, 3)), lo
 
 
-# an order in which they fit, for the search to start from
-ORDER = ["roof", "banner", "quarter_left", "cheek_left", "mirror_right", "wing_left", "quarter_right", "bonnet", "wing_right", "deck", "cheek_right", "door_right", "hatch", "door_left", "mirror_left", "nose", "plate_right", "plate_left"]
+# degrees by which these may be turned as well, to lie better beside the others
+SLANTS = {"wing_left": -8.0, "wing_right": 8.0, "quarter_left": -11.0, "quarter_right": 11.0}
 
 
-def pack(P, cell=16, tries=900, seed=1):
-    """Looks for places for all the pieces at SCALE: one after the other, each as far up and to the left as it goes; then the order is changed a little and kept
-    if it got better. Prints LAYOUT and returns it"""
-    flat = pieces(P)
+def turned(q, quarter):
+    a = quarter * math.pi / 2
+    return q @ np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])
+
+
+def pack(flat, cell=8, hours=2.0, seed=1):
+    """Looks for places for all the pieces ({name: (flat points, triangles)}) at SCALE. One after the other goes as deep into a corner of the picture as it can, the small ones last, into
+    the holes of the others. The big ones' order, their corners and turns are then changed a little again and again, and a change stays if more finds room, or, less
+    and less often, although it doesn't. It fills three quarters of the picture, so it takes long. Prints LAYOUT and returns it"""
+    import time
     n = SIZE // cell
     shapes = {}
-    for name, (p, i, q) in flat.items():
-        for quarter in (0, 1, 2, 3):
-            a = quarter * math.pi / 2
-            r = q @ np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]]) * [1e3 / SCALE, -1e3 / SCALE]
-            m, lo = cover(r, local(p, i), cell)
-            shapes[name, quarter] = m, lo, 0.5 * (r.min(0) + r.max(0)), np.fft.rfft2(m[::-1, ::-1].astype(np.float32), (2 * n, 2 * n))
-    size = {k: int(shapes[k, 0][0].sum()) for k in flat}
-    print("used", sum(size.values()) / n ** 2, flush=True)
-
-    def place(order, turns):
-        used, where, deep = np.zeros((n, n), np.float32), {}, 0
-        for name in order:
-            F = np.fft.rfft2(used, (2 * n, 2 * n))
-            found = None
-            for quarter in ((0, 2) if PIECES[name][2] == "side" else (0, 1, 2, 3)):
-                m, lo, mid, G = shapes[name, quarter]
-                h, w = m.shape
-                if h > n or w > n:
-                    continue
-                y, x = np.nonzero(np.fft.irfft2(F * G, (2 * n, 2 * n))[h - 1:n, w - 1:n] < 0.5)
-                if not len(y):
-                    continue
-                cost = np.maximum(y + h, deep) * 4.0 + y + 0.6 * x + (0 if quarter == turns.get(name, 0) else 40)
-                k = int(np.argmin(cost))
-                if found is None or cost[k] < found[0]:
-                    found = (cost[k], quarter, x[k], y[k])
-            if found is None:
-                continue
-            _c, quarter, x, y = found
-            m, lo, mid, _G = shapes[name, quarter]
-            used[y:y + m.shape[0], x:x + m.shape[1]] += m
-            deep = max(deep, y + m.shape[0])
-            where[name] = (round(float(x * cell + mid[0] - lo[0]), 1), round(float(y * cell + mid[1] - lo[1]), 1), quarter)
-        return (sum(size[k] for k in where), -deep), where
+    for name, (q, T) in flat.items():
+        slant = SLANTS.get(name, 0.0) / 90
+        for quarter in [k + s for s in {0.0, slant} for k in range(4)]:
+            r = turned(q, quarter) * [1e3 / SCALE, -1e3 / SCALE]
+            m, lo = cover(r, T, cell)
+            if max(m.shape) <= n:
+                shapes.setdefault(name, []).append((quarter, m, 0.5 * (r.min(0) + r.max(0)) - lo, np.fft.rfft2(m[::-1, ::-1].astype(np.float32), (2 * n, 2 * n))))
+    size = {k: int(v[0][1].sum()) for k, v in shapes.items()}
+    whole_ = sum(size.values())
+    big = sorted((k for k in size if size[k] > 0.02 * n * n), key=lambda k: -size[k])
+    small = sorted((k for k in size if k not in big), key=lambda k: -size[k])
+    print("used", whole_ / n ** 2, flush=True)
     rng = np.random.default_rng(seed)
-    order, turns = [k for k in ORDER if k in flat], {}
-    best, where = place(order, turns)
-    for attempt in range(tries):
-        if len(where) == len(flat):
-            break
-        new, t = list(order), dict(turns)
+
+    def place(order, turn, corner):
+        used, where = np.zeros((n, n), np.float32), {}
+        for name in order + small:
+            F, found = np.fft.rfft2(used, (2 * n, 2 * n)), None
+            for k, (quarter, m, mid, G) in enumerate(shapes[name]):
+                if turn.get(name, k) != k:
+                    continue
+                h, w = m.shape
+                y, x = np.nonzero(np.fft.irfft2(F * G, (2 * n, 2 * n))[h - 1:n, w - 1:n] < 0.5)
+                if len(y):
+                    c = corner[name]
+                    a, b = (n - h - y if c & 1 else y), (n - w - x if c & 2 else x)
+                    cost = 3 * b + a if c & 4 else 3 * a + b
+                    j = int(np.argmin(cost))
+                    if found is None or cost[j] < found[0]:
+                        found = cost[j], quarter, x[j], y[j], m, mid
+            if found:
+                _c, quarter, x, y, m, mid = found
+                used[y:y + m.shape[0], x:x + m.shape[1]] += m
+                where[name] = (round(float(x * cell + mid[0]), 1), round(float(y * cell + mid[1]), 1), round(quarter, 5))
+        return sum(size[k] for k in where), where
+    plan = [big[i] for i in rng.permutation(len(big))], {}, {k: int(rng.integers(0, 8)) for k in size}
+    now, where = place(*plan)
+    best, kept, t = now, where, time.time()
+    while len(where) < len(flat) and time.time() - t < 3600 * hours:
+        order, turn, corner = list(plan[0]), dict(plan[1]), dict(plan[2])
         for _ in range(rng.integers(1, 4)):
-            i, j = rng.integers(0, len(new), 2)
-            new.insert(j, new.pop(i))
-        if rng.random() < 0.5:
-            t[new[rng.integers(0, len(new))]] = int(rng.integers(0, 4))
-        score, got = place(new, t)
-        if score >= best:
-            if score > best:
-                print("try", attempt, "placed", len(got), "of", len(flat), "down to", -score[1] / n, flush=True)
-            best, where, order, turns = score, got, new, t
-    print("LAYOUT =", where, flush=True)
-    return where
+            what, k = rng.random(), big[rng.integers(0, len(big))]
+            if what < 0.55:
+                order.remove(k)
+                order.insert(rng.integers(0, len(order) + 1), k)
+            elif what < 0.8:
+                corner[k] = int(rng.integers(0, 8))
+            elif rng.random() < 0.3:
+                turn.pop(k, None)
+            else:
+                turn[k] = int(rng.integers(0, len(shapes[k])))
+        got, where = place(order, turn, corner)
+        heat = 0.03 * whole_ * max(0.0, 1 - (time.time() - t) / (3600 * hours)) ** 1.5 + 1
+        if got >= now or rng.random() < math.exp((got - now) / heat):
+            plan, now = (order, turn, corner), got
+        if got > best:
+            best, kept = got, where
+            print(round(time.time() - t), "s, placed", len(where), "of", len(flat), round(got / whole_, 3), flush=True)
+    print("LAYOUT =", kept, flush=True)
+    return kept

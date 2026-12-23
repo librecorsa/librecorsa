@@ -40,6 +40,8 @@ VIEWS = {
 }
 # more angles for working on the car, not part of the fixed set
 EXTRA = {
+    "rear6": ((-1.0, 5.8, 0.90), (0.0, 1.3, 0.55), 17.5),                 # as the game shows it from behind: a follower's view, and the chase camera
+    "chase": ((0.0, 4.50, 1.93), (0.0, 3.503, 1.853), 17.5),
     "louvre": ((0.55, -2.35, 1.75), (0.84, -1.33, 0.78), 110),
     "louvretop": ((0.84, -1.34, 4.0), (0.84, -1.33, 0.78), 190),
     "joint": ((1.9, -0.65, 0.62), (0.93, -0.47, 0.52), 160),

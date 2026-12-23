@@ -10,7 +10,7 @@ from form import TOPV, land
 from milled import screw, slab
 from panels import BASE, CARBON, GAP, PAINT
 from parts import bolt, drawn, fin
-from skin import Part, cap, densify, grid, panel, plate
+from skin import Part, cap, cut, densify, grid, panel, plate
 from smooth import round_corners, step, unit
 
 
@@ -35,6 +35,7 @@ def build(P, L):
 
 HALF, CHORD = 0.925, 0.305
 LE_Y, LE_Z = 2.030, 1.110
+UNDER_FROM = 0.128                            # how far from the nose, round the section, the livery's piece of the underside begins
 
 
 def aerofoil(n=20, camber=0.085, thick=0.115, tail=0.010):
@@ -74,14 +75,18 @@ def wing_top(x, share):
     return np.array([np.interp(s, np.arange(len(P)), P[:, i]) for i in range(3)])
 
 
+def across():
+    """The places across the car where the plane's section is drawn"""
+    xs = np.concatenate([[0, 0.24], np.linspace(0.44, 0.84, 7), [HALF]])
+    return np.concatenate([-xs[:0:-1], xs])
+
+
 def skins():
     """The plane itself, for the livery to paint, in two sheets that meet at its nose and at its trailing edge: what shows from above and from ahead, with the
     front of the gurney, and what shows from behind and from below, with the gurney's rear face. Each brings its own flat shape along, as the
     plane is the same all the way across: x, and the way round its section from the nose"""
     top, under = aerofoil()
-    top = top[::-1]
-    xs = np.concatenate([[0, 0.24], np.linspace(0.44, 0.84, 7), [HALF]])
-    xs = np.concatenate([-xs[:0:-1], xs])
+    top, xs = top[::-1], across()
     A = np.stack([place(x, top[-1:])[0] for x in xs[1:-1]])
 
     def gurney(q):
@@ -102,15 +107,22 @@ def skins():
             q.add(V, g.N[i], g.T[i] - sum(len(v) for v in g.V[:i]), PAINT)
             round_ = np.maximum(gurney(np.stack([V[:, 0], height(V)], 1))[:, 1] + 0.0015 - V[:, 1], 0) if i == 2 else 0.0
             flat.append(np.stack([V[:, 0], way[-1] + (np.maximum(height(V), 0) if up > 0 else height(V) + 0.0075) + round_], 1))
-        out.append(q.joined(np.concatenate(flat)))
+        q = q.joined(np.concatenate(flat))
+        if up < 0:
+            # The underside's front part turns away from who looks from behind: it only takes on the colour of the rest
+            (V, N, T), (W, M, S) = cut(np.hstack([q.V[0], q.flat[0]]), q.N[0], q.T[0], q.flat[0][:, 1] - UNDER_FROM)
+            q = Part(name)
+            q.add(V[:, :3], N, T, PAINT)
+            q.add(W[:, :3], M, S, PAINT)
+            q.flat[0] = V[:, 3:]
+        out.append(q)
     return out
 
 
 def wing():
     p = Part("rear_wing")
     top, under = aerofoil()
-    xs = np.linspace(-HALF, HALF, 3)
-    grid(p, np.stack([np.stack([place(x, k)[0] for x in xs]) for k in (top[:1], under[-1:])]), CARBON, out=(0, 1, 0))         # its trailing edge, behind the gurney
+    grid(p, np.stack([np.stack([place(x, k)[0] for x in across()]) for k in (top[:1], under[-1:])]), CARBON, out=(0, 1, 0))         # its trailing edge, behind the gurney
     q = Part("tmp")
     end_plate(q)
     neck(q)

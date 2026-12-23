@@ -136,6 +136,8 @@ def shapes(c, lines):
     c.lay(band(over, 0.012, 0.022), GREEN, **gloss)
     slash = band(t, 0.700, 0.745) * c.on("quarter") * soft(-over + 0.012)
     c.lay(slash, GREEN, **gloss)
+    # the bumper's face round the lamp in the same satin black
+    c.lay(1.0, BLACK, c.on("tail"), coat=0.0, rough=0.40, metal=0.0)
     # the deck's lip over the lamp, and the mirrors
     c.lay(soft(0.052 - ring) * c.on("deck", "quarter"), GREEN, **gloss)
     c.lay(1.0, GREEN, c.on("mirror"), **gloss)

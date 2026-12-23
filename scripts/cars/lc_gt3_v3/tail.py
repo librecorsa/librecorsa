@@ -13,13 +13,14 @@ from form import SIDEV, land
 from milled import screw
 from panels import BASE, BLACK, CARBON, PAINT, TAIL_C, arch_run
 from parts import bolt, recess, shelves
-from skin import Part, cap, grid, panel, tube
+from skin import Part, cap, cut, grid, panel, tube
 from smooth import Spline, curve, polyline_resample, smax, step, unit
 from turned import disc_cap, revolve
 
 DARK = "liner_black"
 TURN = np.array([[0.0, 0, 1], [1, 0, 0], [0, 1, 0]])                            # stands what is turned about x on a face that looks to the rear
 TOP_Z, FOOT_Z = 0.838, 0.512                   # the bumper's upper edge, under the deck's lip, and its lower one
+FACE_Y = 1.970                                 # how far forward round the corners the livery's piece of the bumper goes
 SPLIT = Spline([1.27, 1.70, 1.80, 1.92, 2.04, 2.13, 2.19], [0.612, 0.617, 0.645, 0.704, 0.755, 0.780, 0.788])      # the diffuser's side walls, seen from above
 
 
@@ -93,8 +94,13 @@ def belt(form, y0, low, high, n=60):
 def upper(p):
     import rear_lamp
     loop = belt(UPPER, 1.755, FOOT_Z, TOP_Z)
-    # (its face wears the livery, right across the car: from behind it is most of what one sees)
-    panel(p, UPPER, WRAP, [loop, land(UPPER, BACK, rear_lamp.outline())], PAINT, corner=0.010, edges=[(0.0, 0.0032, 0.022), (0.0, 0.0034, 0.004)], edge_h=0.045, h=0.07, angle=10)
+    # Its face wears the livery, right across the car: from behind it is most of what one sees. On the flanks, behind the outlets' blades, the colour just runs on
+    q = Part("face")
+    panel(q, UPPER, WRAP, [loop, land(UPPER, BACK, rear_lamp.outline())], PAINT, corner=0.010, edges=[(0.0, 0.0032, 0.022), (0.0, 0.0034, 0.004)], edge_h=0.045, h=0.07, angle=10)
+    for k in cut(q.V[0], q.N[0], q.T[0], q.V[0][:, 1] - FACE_Y):
+        p.add(*k, PAINT)
+    for i in range(1, len(q.V)):
+        p.add(q.V[i], q.N[i], q.T[i] - sum(len(v) for v in q.V[:i]), PAINT)
     # the dark behind the gap under the deck's lip, and the ledge under the bumper
     s = np.linspace(loop[0, 0], WRAP.right(loop[0, 0]), 48)
     at = lambda z: land(UPPER, WRAP, np.stack([s, np.full(len(s), z - 1.0)], 1))
