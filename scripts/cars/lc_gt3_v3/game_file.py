@@ -287,6 +287,8 @@ def arrange(glb):
     glass = doc["nodes"][glb.node("windscreen")]
     glass["name"] = doc["meshes"][glass["mesh"]]["name"] = "windshield"
     keep_cabin_dry(glb)
+    # The screen on the dash shows a camera's picture, this many degrees wide, where the door mirrors reflect
+    doc["nodes"][glb.node("MIRROR_0")]["extras"]["mirror"]["cameraDeg"] = 60
 
     fixed = sorted(loose - axle - gone - set(lid))
     body = glb.add_node("BODY", [*fixed, *doors.values(), bonnet])
