@@ -718,6 +718,8 @@ def main():
                 first[o.name.rsplit(".", 1)[0]].hide_render = True
     shaded()
     for o in list(bpy.data.objects):
+        if o.name.startswith("BELTS_WORN"):                 # (they go round a driver, whom only the game has)
+            o.hide_render = True
         if any(h and h in o.name for h in a.hide.split(",")) or (a.only and not any(h in o.name for h in a.only.split(","))):
             o.hide_render = True
     if a.paint:
