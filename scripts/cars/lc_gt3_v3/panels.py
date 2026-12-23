@@ -307,6 +307,8 @@ def glazing(P, L, H):
     pane(p, TOPV, loop, screen_band(L), dots=True, holes=[strip])
     # the strip of vinyl along its top, painted with the livery. It takes the glass's place there, so the two never flicker
     panel(P.setdefault("banner", Part("windscreen_banner")), BASE, TOPV, [strip], PAINT, corner=0.012, sink=0.0030, edges=[(0.0, 0.0, 0.0)], h=0.06)
+    V, N, T = P["banner"].arrays()
+    p.add(V - N * 0.0006, -N, T[:, ::-1], TINTED)                  # from inside it's a dark strip the driver can still see the start lights through
     p = P["rear_screen"] = Part("rear_screen")
     loop = whole(chain_open(L["rear_top"], L["rear_side"], L["rear_foot"][::-1]))
     pane(p, TOPV, loop, 0.022, dots=True)
