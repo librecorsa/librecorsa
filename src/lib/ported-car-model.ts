@@ -149,7 +149,22 @@ interface PortedExtras {
   partVariants?: Record<string, string[]>;
   /** Car extension effects manifest (scripts/cars/ac_ext_config.py -> render/car-ext-fx.ts) */
   extFx?: CarExtFx;
+  /** Knobs on the wheel that follow the driver's dials */
+  rotaries?: PortedRotary[];
 }
+
+/** A knob under `STEER`: about its own z, `fromDeg` at the dial's lowest value to `toDeg` at its highest */
+interface PortedRotary {
+  node: string;
+  dial: "tcLevel" | "tc2Level" | "tcSlipAngleLevel" | "absLevel" | "engineMap";
+  min: number;
+  max: number;
+  fromDeg: number;
+  toDeg: number;
+}
+
+/** How fast a knob turns to its new position (rad/s): a step of the dial takes a few hundredths of a second */
+const ROTARY_RAD_PER_S = 10;
 
 /** Livery textures, loaded once each and shared by every car wearing them */
 const skinTextures = new Map<string, Promise<THREE.Texture | null>>();
@@ -487,6 +502,7 @@ export function loadTemplate(url: string, length = 1): Promise<THREE.Group | nul
         // The car extension effects' nodes and materials (lamps, displays, needles, wipers...) stay apart on BODY and STEER
         const extFxNodes = collectExtFxPreservedNodes(extras.extFx);
         const extFxMats = collectExtFxPreservedMaterials(extras.extFx);
+        const rotaryNodes = new Set((extras.rotaries ?? []).map((r) => r.node));
         const body = scene.getObjectByName("BODY");
         if (body) {
           if (url.includes("lc-lmdh")) parkLcLmdhWiper(body);
@@ -516,7 +532,7 @@ export function loadTemplate(url: string, length = 1): Promise<THREE.Group | nul
               // three's loader strips reserved characters ("ren_wheel.008" -> "ren_wheel008") and keeps the GLB's name
               const glbName = typeof obj.userData?.name === "string" ? obj.userData.name : obj.name;
               if (variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
-              if (extFxNodes.has(obj.name) || extFxNodes.has(glbName)) return true;
+              if (extFxNodes.has(obj.name) || extFxNodes.has(glbName) || rotaryNodes.has(glbName)) return true;
               if (obj.name.startsWith("PART_") || PRESERVED_STEER_NODE_RE.test(obj.name)) return true;
               const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
               if (m && (PRESERVED_STEER_NODE_RE.test(m.name) || extFxMats.has(m.name))) return true;
@@ -744,6 +760,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
 
   const corners: RigCorner[] = [];
   let steerPivot: THREE.Object3D | null = null;
+  const rotaries: (Omit<PortedRotary, "node"> & { node: THREE.Object3D })[] = [];
   const steerRest = new THREE.Quaternion();
   let opponentLod: OpponentLodController | null = null;
   let lastLod: 0 | 1 = 0;
@@ -924,6 +941,10 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       } else {
         steerPivot = steerNode;
         steerRest.copy(steerNode.quaternion);
+        for (const rotary of extras.rotaries ?? []) {
+          const node = steerNode.getObjectByName(rotary.node);
+          if (node) rotaries.push({ ...rotary, node });
+        }
         if (extras.revLeds) steerNode.userData.revLeds = extras.revLeds;
         if (extras.digitalItems) steerNode.userData.digitalItems = onWheelNode(extras.digitalItems, steerNode);
       }
@@ -1191,6 +1212,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       skinSlots.length = 0;
       parts.length = 0;
       steerPivot = null;
+      rotaries.length = 0;
       bodyGroup.removeFromParent();
     };
 
@@ -1286,6 +1308,13 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       // About the column (local +Z): a positive angle takes the top of the rim to -X, i.e. right
       steerPivot.quaternion.copy(steerRest);
       steerPivot.rotateZ(t.steering * steerLockRad);
+    }
+    for (const { node, dial, min, max, fromDeg, toDeg } of rotaries) {
+      const value = t.liveTuner?.[dial];
+      if (typeof value !== "number") continue;
+      const target = THREE.MathUtils.degToRad(THREE.MathUtils.mapLinear(THREE.MathUtils.clamp(value, min, max), min, max, fromDeg, toDeg));
+      const step = ROTARY_RAD_PER_S * (_dtSeconds ?? 1 / 60);
+      node.rotation.z += THREE.MathUtils.clamp(target - node.rotation.z, -step, step);
     }
     updateCorners(corners, roadWheel, wheelRotationRad, wheels, t.speedMs);
     brakeGlow?.update(t.brakeTempsC);

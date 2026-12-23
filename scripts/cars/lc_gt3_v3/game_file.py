@@ -60,6 +60,11 @@ LAMPS = [
 # The paint is the livery's and the game's; every other material keeps the finish it was made with
 PAINT = "body_paint_primary"
 
+# The wheel's knobs: which of the driver's dials each one shows, with the dial's lowest and highest value
+KNOBS = {"ROT_TC": ("tcLevel", 0, 12), "ROT_CUT": ("tc2Level", 1, 12), "ROT_SLIP": ("tcSlipAngleLevel", 0, 12),
+         "ROT_ABS": ("absLevel", 0, 12), "ROT_MAP": ("engineMap", 1, 5)}
+KNOB_SWEEP = 146.0
+
 
 def moving_parts():
     """What moves by itself or on a switch. A node turns about an axis of its own frame; the wiper has a clip"""
@@ -301,6 +306,8 @@ def arrange(glb):
         "source": {"title": "LC-GT3", "author": "LibreCorsa", "license": "AGPL-3.0",
                    "note": "Modelled by scripts/cars/build_lc_gt3_v3.py"},
         "extFx": moving_parts(),
+        "rotaries": [{"node": knob, "dial": dial, "min": low, "max": high, "fromDeg": -KNOB_SWEEP, "toDeg": KNOB_SWEEP}
+                     for knob, (dial, low, high) in KNOBS.items()],
     })
     for m in doc["materials"]:
         if m["name"] != PAINT:
