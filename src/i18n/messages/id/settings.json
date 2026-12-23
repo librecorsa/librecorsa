@@ -1272,7 +1272,7 @@
     },
     "trackside": {
       "label": "Detail pinggir trek",
-      "hint": "Minimum juga menjarangkan pohon dan, mulai sirkuit berikutnya, benda di sekitarnya",
+      "hint": "Minimum langsung mengurangi pohon dan benda di sekitar trek. Jika dinaikkan lagi, bagian itu kembali pada sirkuit yang dimuat berikutnya.",
       "options": {
         "minimum": "Minimum",
         "low": "Rendah",

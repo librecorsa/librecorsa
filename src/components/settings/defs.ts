@@ -1203,6 +1203,19 @@ export const quality = choice("tiles", {
   read: (env) => (customInUse(env.settings.graphics) ? "custom" : env.settings.graphics.quality === "ultra" && !env.ultraAvailable ? "high" : env.settings.graphics.quality),
 });
 
+/** The preset as the pause menu lists it: Custom is set up in Settings, where its rows are, so it is listed once chosen */
+export const quickQuality = choice("select", {
+  id: quality.id,
+  get label() { return quality.label; },
+  hint: quality.hint,
+  off: quality.off,
+  options: (env) =>
+    (typeof quality.options === "function" ? quality.options(env) : quality.options).filter((o) => o.id !== "custom" || customInUse(env.settings.graphics) !== null),
+  read: (env) => quality.read(env),
+  write: (env, id) => quality.write(env, id),
+  initial: (env) => quality.initial(env),
+});
+
 /** What a custom graphics row stands at: the player's own, else the preset's */
 const rowValue = <K extends CustomRow>(env: SettingsEnv, row: K): CustomValues[K] => {
   const g = env.settings.graphics;

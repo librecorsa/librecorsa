@@ -1272,7 +1272,7 @@
     },
     "trackside": {
       "label": "Trackside detail",
-      "hint": "Minimum also thins the trees and, from the next circuit, what stands around it",
+      "hint": "Minimum thins the trees and what stands around the track at once. Going back up, those parts return with the next circuit you load.",
       "options": {
         "minimum": "Minimum",
         "low": "Low",

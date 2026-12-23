@@ -1272,7 +1272,7 @@
     },
     "trackside": {
       "label": "Details am Streckenrand",
-      "hint": "Minimum lichtet auch die Bäume und ab der nächsten Strecke das Drumherum",
+      "hint": "Minimum lichtet Bäume und Drumherum sofort. Zurückgestellt ist mit der nächsten geladenen Strecke wieder alles da.",
       "options": {
         "minimum": "Minimum",
         "low": "Niedrig",

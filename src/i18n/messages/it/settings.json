@@ -1272,7 +1272,7 @@
     },
     "trackside": {
       "label": "Dettagli a bordo pista",
-      "hint": "Minimo sfoltisce anche gli alberi e, dal prossimo circuito, ciò che lo circonda",
+      "hint": "Minimo sfoltisce subito gli alberi e ciò che circonda la pista. Rialzandolo, tutto torna dal prossimo circuito caricato.",
       "options": {
         "minimum": "Minimo",
         "low": "Bassi",

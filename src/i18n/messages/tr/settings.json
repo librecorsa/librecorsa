@@ -1272,7 +1272,7 @@
     },
     "trackside": {
       "label": "Pist kenarı ayrıntısı",
-      "hint": "En düşük, ağaçları seyreltir ve sonraki pistten itibaren çevredeki nesneleri de azaltır",
+      "hint": "En düşük, ağaçları ve pist çevresindeki nesneleri hemen azaltır. Geri yükseltince o nesneler sonraki yüklenen pistte döner.",
       "options": {
         "minimum": "En düşük",
         "low": "Düşük",

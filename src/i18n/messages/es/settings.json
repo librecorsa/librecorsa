@@ -1272,7 +1272,7 @@
     },
     "trackside": {
       "label": "Detalle junto a la pista",
-      "hint": "Mínimo también reduce los árboles y, desde el próximo circuito, lo que lo rodea",
+      "hint": "Mínimo reduce al momento los árboles y lo que rodea la pista. Al subirlo, eso vuelve con el próximo circuito que cargues.",
       "options": {
         "minimum": "Mínimo",
         "low": "Bajo",

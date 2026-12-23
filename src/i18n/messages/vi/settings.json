@@ -1272,7 +1272,7 @@
     },
     "trackside": {
       "label": "Chi tiết ven đường",
-      "hint": "Tối thiểu còn làm thưa cây và, từ đường đua tiếp theo, bớt đồ vật xung quanh",
+      "hint": "Tối thiểu làm thưa cây và đồ vật quanh đường đua ngay lập tức. Khi tăng lại, chúng trở lại từ đường đua tải tiếp theo.",
       "options": {
         "minimum": "Tối thiểu",
         "low": "Thấp",

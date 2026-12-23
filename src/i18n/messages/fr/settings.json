@@ -1272,7 +1272,7 @@
     },
     "trackside": {
       "label": "Détails du bord de piste",
-      "hint": "Minimum éclaircit aussi les arbres et, au prochain circuit, ce qui l'entoure",
+      "hint": "Minimum éclaircit aussitôt les arbres et les abords. En remontant, ces éléments reviennent au prochain circuit chargé.",
       "options": {
         "minimum": "Minimum",
         "low": "Faibles",
