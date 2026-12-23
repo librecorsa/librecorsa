@@ -59,10 +59,10 @@ import { BladeMap, BladeOrder } from "./BladeOrder";
  * value — an arrow turning round, a sector going purple, a tag appearing — is drawn in a `HotSlot`, which renders only
  * when its own readings move.
  */
+export const BLADE_STYLE: HudStyleOptions = { bottomClearance: 176, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownTrace: true };
+
 /** A free-roam map's streets, in the circuit's place */
 const BLADE_STREETS: StreetMapLook = { ...STREET_CIRCLE, w: 232, h: 232, acrossM: 330, carAt: 0.62 };
-
-export const BLADE_STYLE: HudStyleOptions = { bottomClearance: 176, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownTrace: true };
 
 const REV_LEDS = 8;
 
