@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { registerCutout } from "./alpha-coverage";
 import { CITY_AROUND_LAYER, DETAIL_LAYER, SHADOW_PROXY_LAYER } from "./layers";
 import { leafShading } from "./leaf-shading";
+import { buildRoadClosures } from "./road-closures";
 
 /**
  * A city's scenery: tens of thousands of placements of a few hundred models. One THREE.LOD per model and tile, as the
@@ -220,6 +221,8 @@ export function attachCityScenery(trackRoot: THREE.Object3D, scenery: THREE.Obje
   trackRoot.add(scenery);
   trackRoot.add(group);
   group.updateMatrixWorld(true);
+  const closures = buildRoadClosures();
+  if (closures) trackRoot.add(closures);
   dirty = true;
 }
 

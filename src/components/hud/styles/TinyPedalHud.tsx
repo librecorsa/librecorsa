@@ -28,6 +28,7 @@ import React, { useEffect, useId, useMemo, useRef, useSyncExternalStore } from "
 import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, TireCompound } from "@/types/f1";
 import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { temperatureIn } from "@/lib/settings/units";
 import {
@@ -83,6 +84,8 @@ import {
   type HudMap,
   type HudStyleOptions,
 } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_COLOURS, type StreetMapLook } from "./street-map-painter";
 import { useDisplayLap, useFuelPerLap, useLapHistory, useSessionClock, useStartFuel } from "./third-party-parts";
 import {
   tinyPedalBrakeColor,
@@ -132,6 +135,22 @@ export const TINYPEDAL_STYLE: HudStyleOptions = {
 };
 
 const EDGE = "clamp(12px,2cqw,22px)";
+
+/** A free-roam map's streets, over the whole of the track map's panel: its white line, and the red player */
+const TINYPEDAL_STREETS: StreetMapLook = {
+  ...STREET_COLOURS,
+  w: 196,
+  h: 160,
+  acrossM: 310,
+  carAt: 0.66,
+  street: "#8a8a8a",
+  here: "#ffffff",
+  edge: "#000000",
+  car: "var(--tpd-car-player)",
+  carEdge: "#ffffff",
+  ink: "#000000",
+  light: "#ffffff",
+};
 const TOUCH_TOP = 68;
 
 /** A short window (landscape tablet or compact laptop): relative & lap history trim a couple of rows */
@@ -1379,6 +1398,7 @@ export const TinyPedalHud: React.FC<HudDesignProps> = ({
   const startFuel = useStartFuel();
   const fuelSummary = tinyPedalFuelSummary(t, perLap, startFuel);
   const damage = t.race?.damage ?? t.practiceDamage;
+  const streets = streetMapNet();
 
   const hasBottomLeftMain =
     (s.fuel && t.fuelKg > 0) ||
@@ -1444,7 +1464,13 @@ export const TinyPedalHud: React.FC<HudDesignProps> = ({
       >
         {s.trackMap ? (
           <div className="w-full">
-            <TinyPedalMap map={map} t={t} local={mapMode === "local"} />
+            {streets ? (
+              <div className="bg-[rgb(34_34_34/0.62)]">
+                <StreetMap net={streets} look={TINYPEDAL_STREETS} label={w.trackMap} />
+              </div>
+            ) : (
+              <TinyPedalMap map={map} t={t} local={mapMode === "local"} />
+            )}
           </div>
         ) : null}
         {s.navigation ? (

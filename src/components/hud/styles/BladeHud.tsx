@@ -6,6 +6,7 @@ import { CompoundGlyph } from "@/components/ui/badges/CompoundBadge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { Trend } from "@/components/ui/icons/Trend";
 import { onFreeRoamMap } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import {
   HUD_CAUTION,
@@ -38,6 +39,8 @@ import { type ErsState } from "./game-style-parts";
 import { HotEl, HotHudProvider, HotSlot, useHotCtx, useHotLayer } from "../hot-hud";
 import type { HotCtx, HotField } from "../hot-hud-writer";
 import { anchor, gearLabel, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_CIRCLE, type StreetMapLook } from "./street-map-painter";
 import { BLADE_W, CORNER_EDGE, DEEP, EDGE, HARD, LBL, LBL_TYPE, NONE, PLATE, scaleOf, useBladeFit, useBladeWords, useOwnWidth, useRoomUnder, type Words } from "./BladeParts";
 import { cornerBeside } from "./corner-beside";
 import { BladeMap, BladeOrder } from "./BladeOrder";
@@ -57,6 +60,9 @@ import { BladeMap, BladeOrder } from "./BladeOrder";
  * when its own readings move.
  */
 export const BLADE_STYLE: HudStyleOptions = { bottomClearance: 176, ownsBottomLeft: true, mfdFolded: true, ownDeltaBar: true, ownTrace: true };
+
+/** A free-roam map's streets, in the circuit's place */
+const BLADE_STREETS: StreetMapLook = { ...STREET_CIRCLE, w: 232, h: 232, acrossM: 330, carAt: 0.62 };
 
 const REV_LEDS = 8;
 
@@ -721,6 +727,7 @@ export const BladeHud: React.FC<HudDesignProps> = ({
     cornerRef.current = el;
   }, [leftRef]);
   const room = useRoomUnder(headRef, extraRef, cornerRef);
+  const streets = streetMapNet();
   const inputs = !ffb || Boolean(showTrace);
   const [rightRef, rightW] = useOwnWidth();
   const centre = anchor(s, "bottom center");
@@ -761,7 +768,11 @@ export const BladeHud: React.FC<HudDesignProps> = ({
       <div className="absolute flex w-[408px] flex-col items-start" style={{ top: EDGE, left: EDGE, ...anchor(s, "top left") }}>
         <div ref={headRef} className="flex w-full flex-col items-start">
           <BladeOrder t={t} w={w} compound={compound} lapInvalid={lapInvalid} gaps={towerGaps === "leader" ? "leader" : "you"} weather={weather} />
-          <BladeMap map={map} t={t} local={mapMode === "local"} label={w.map} className="mt-6 ml-2" />
+          {streets ? (
+            <StreetMap net={streets} look={BLADE_STREETS} label={w.map} className="mt-4 ml-1" />
+          ) : (
+            <BladeMap map={map} t={t} local={mapMode === "local"} label={w.map} className="mt-6 ml-2" />
+          )}
         </div>
         {place === "beside" ? null : extras}
       </div>

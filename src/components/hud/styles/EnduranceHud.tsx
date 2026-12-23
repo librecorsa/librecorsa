@@ -3,6 +3,7 @@
 import React from "react";
 import type { CarTelemetry, RaceStandingEntry, RaceStatus, TireCompound } from "@/types/f1";
 import { onFreeRoamMap } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { getActivePointToPoint } from "@/lib/track-data";
 import { CompoundGlyph } from "@/components/ui/badges/CompoundBadge";
 import { Icon } from "@/components/ui/icons/Icon";
@@ -23,6 +24,8 @@ import {
 } from "../third-party-data";
 import { useDisplayLap, useSessionClock } from "./third-party-parts";
 import { anchor, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_CIRCLE, type StreetMapLook } from "./street-map-painter";
 import { FINAL_LAP_TONE, fastestLap, onFinalLap } from "./game-style-parts";
 import { EDGE, HAIR, LBL, PLATE, TAG, inkOn, useEnduranceWords, type EnduranceWords } from "./EnduranceWords";
 import { EnduranceMap } from "./EnduranceMap";
@@ -37,6 +40,16 @@ import { raceClockText } from "@/components/hud/race-clock";
  * round dial beside the car from above, with fuel and energy as two bars in words and the electronics under them.
  * The top and bottom centre stay empty: the start lights, the notices and the radar have them.
  */
+/** A free-roam map's streets, in the circuit's place, with the zoomed circuit's ring round them */
+const ENDURANCE_STREETS: StreetMapLook = {
+  ...STREET_CIRCLE,
+  w: 208,
+  h: 208,
+  acrossM: 310,
+  carAt: 0.62,
+  ring: "color-mix(in srgb, var(--color-lc-chalk) 30%, transparent)",
+};
+
 export const ENDURANCE_STYLE: HudStyleOptions = {
   // Nothing of the layout sits at the bottom centre: the optional input trace goes straight to the edge
   bottomClearance: 16,
@@ -373,6 +386,7 @@ export const EnduranceHud: React.FC<HudDesignProps> = ({
   showDeltaBar,
 }) => {
   const w = useEnduranceWords();
+  const streets = streetMapNet();
   return (
     <div className="pointer-events-none absolute inset-0 select-none">
       {/* Top left: the order, what the shared layer adds to it (split gaps, the lap board), the map */}
@@ -380,7 +394,7 @@ export const EnduranceHud: React.FC<HudDesignProps> = ({
         <Order t={t} gaps={towerGaps} w={w} />
         {leftExtra}
         <div className="hidden pt-1 pl-1 sm:block">
-          <EnduranceMap map={map} t={t} local={mapMode === "local"} label={w.map} />
+          {streets ? <StreetMap net={streets} look={ENDURANCE_STREETS} label={w.map} /> : <EnduranceMap map={map} t={t} local={mapMode === "local"} label={w.map} />}
         </div>
       </div>
 

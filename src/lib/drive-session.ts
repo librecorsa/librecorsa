@@ -393,6 +393,7 @@ import { axleSlipFromTelemetry, createAxleSlipSample } from "@/lib/sim/tyre-slip
 import { carMirrorsOn, clampFov, DEFAULT_KEYBOARD_TUNING, type PlayerSettings } from "@/lib/settings/player-settings";
 import { sharedMusic, type NowPlaying } from "@/lib/audio/bgm-controller";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
+import { feedStreetMap } from "@/lib/street-map";
 import { MusicDirector } from "@/lib/audio/music-director";
 import { noteDrivingFrame, noteDrivingInput, noteFrameGraphics } from "@/lib/render/frame-stats";
 import { frameHoldOf, noteUsageAutoStep, noteUsagePressure, noteUsageQuality, noteUsageRecovery, noteUsageRender } from "@/lib/net/usage-render";
@@ -3118,6 +3119,13 @@ export class DriveSession {
           physics.restorePose({ x: p.x, z: p.z, yawRad: Math.atan2(p.tx, p.tz), speedMs, s: lane.trackSAt(m), pitLane: true });
           v4Play?.respawn();
           v4PitLane.respawned();
+          return true;
+        },
+        // ...or anywhere, for the checks of a free-roam map's streets
+        toPose: (x: number, z: number, yawRad: number, speedMs: number) => {
+          if (!physics.restorePose || raceNow().kind === "mp") return false;
+          physics.restorePose({ x, z, yawRad, speedMs, s: physics.sMeters });
+          v4Play?.respawn();
           return true;
         },
       };
@@ -11188,6 +11196,8 @@ export class DriveSession {
         }
         rainCockpitCarId = camCarId;
         rainCockpitChassis = camChassis;
+        // A free-roam map's street map (nothing on a circuit)
+        feedStreetMap(camCarPos, camCar.worldQuaternion, camCar.telemetry.speedKmh, drawnPeers, replaying ? (rp.focusedCarId === "player" ? null : rp.focusedCarId) : watchFollowing, replaying ? renderCarPos : null);
         // Looking around with the right stick while driving, when it is on and no pedal (nor the steering) sits on the stick; the camera
         // keeps it to the onboard views (CameraModeSpec.freeLook)
         let freeLook: LookAngles | null = null;
