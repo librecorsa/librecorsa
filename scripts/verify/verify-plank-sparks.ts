@@ -20,7 +20,7 @@
  *    Its friction work is worked out on the page with V4's own plank: the numbers are the ones in the Rust source, a hard
  *    touch throws many times a light one's sparks, and on the physics that logs its own work it comes to the same.
  * 6. The road the sparks fly over: downhill, uphill, through a dip, over a crest and across a banking they stay on it, on
- *    High's pool as thrown and on Ultra by the road each spawn is given.
+ *    High's pool as thrown and on Ultra by the road each spawn is given; the light on the road stays under the car.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
@@ -352,6 +352,24 @@ console.log('\n== The road the sparks fly over');
   // A hole ahead (or a bridge's deck) is no road
   const hole = flown((_x, z) => (z > 70 ? -40 : 2), true).high;
   check('a hole in the ground ahead does not pull them down', hole <= 42 + HIGHEST_M, `${hole.toFixed(1)} m over the hole's bottom, 42 deep`);
+
+  // The light on the road: under the car while it shows, not where the floor first touched
+  const { ground, c } = onRoad((_x, z) => 300 - 0.12 * z);
+  const fs = new FloorSparks();
+  fs.update(1e-6, { ...c, telemetry: { plankContact: window(0) } }, null, ground);
+  fs.update(1e-6, { ...c, telemetry: { plankContact: window(400, 0.054) } }, null, ground);
+  const under = fs.contact.clone().sub(c.worldPosition);
+  let astray = 0;
+  let held = 0;
+  // (the 0.08 s it is held and the 0.12 s it fades: 17 m on)
+  for (let f = 0; f < 12; f++) {
+    c.worldPosition.z += SPEED / 60;
+    c.worldPosition.y = 300 - 0.12 * c.worldPosition.z;
+    fs.update(1 / 60, { ...c, telemetry: { plankContact: window(0) } }, null, ground);
+    if (fs.scraping) held++;
+    astray = Math.max(astray, fs.contact.clone().sub(c.worldPosition).distanceTo(under));
+  }
+  check('the light on the road drives on with the car while it shows', held > 0 && held < 12 && astray < 1e-6 && Math.abs(under.z + 1.544) < 0.02, `${(1000 * astray).toFixed(1)} mm astray after ${(12 * SPEED / 60).toFixed(0)} m, held ${held} frames`);
 
   // Ultra's own numbers, as the GPU gets and uses them
   const gpuSource = readFileSync('src/lib/render/webgpu/gpu-particles.ts', 'utf8');
