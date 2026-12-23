@@ -415,6 +415,8 @@ export interface PostFx {
    * the frame the water on the glass refracts)
    */
   addScenePass(pass: Pass): void;
+  /** Very Low (straight-post.ts): the player's car, whose tinted glass it draws lighter. The chain takes no notice */
+  setCarRoot?(root: THREE.Object3D): void;
   /**
    * Puts the physical sky's clouds (and High desktop aerial perspective) into the chain, once; later calls are no-ops.
    * `createView` gives each side screen its own clouds.

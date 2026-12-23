@@ -146,6 +146,19 @@ straight.setSize(320, 180);
 check("the glass pass takes the canvas's size", passSize === "640x360", passSize);
 check("the canvas's anti-aliasing stands in for the chain's", straight.multisampled === true);
 check("no target for the loading's compiles to stand in for", straight.composer.inputBuffer === null);
+// As the composer's addPass: without the renderer the water never drew its drop map, and the windscreen stayed dry
+const given: { renderer?: unknown; renderOnScreen(): void; setSize(): void } = { renderOnScreen: () => {}, setSize: () => {} };
+straight.addScenePass(given as never);
+check("a pass drawn on the screen is handed the renderer", given.renderer === fake);
+// Tinted glass blends in the canvas's encoded values: the car's glass is marked for its own alpha, nothing else
+const car = new THREE.Group();
+const material = (name: string, opacity: number) => Object.assign(new THREE.MeshPhysicalMaterial({ transparent: true, opacity }), { name });
+const glasses = [material("car_windows_Glass_In", 0.35), material("EXT_Glass", 0.3), material("Glass_Sticker_banner", 0.5), material("smoke", 0.5), material("EXT_Glass_clear", 0)];
+for (const m of glasses) car.add(new THREE.Mesh(new THREE.BufferGeometry(), m));
+straight.setCarRoot?.(car);
+straight.render(0.016);
+check("the car's tinted glass is marked, stickers and the rest are not", glasses.map((m) => m.defines?.LC_STRAIGHT_GLASS === "").join() === "true,true,false,false,false", glasses.map((m) => String(m.defines?.LC_STRAIGHT_GLASS)).join());
+check("the glass's alpha is eased only where the material tone maps", /#if defined\( TONE_MAPPING \) && defined\( LC_STRAIGHT_GLASS \)/.test(THREE.ShaderChunk.opaque_fragment));
 
 // ---- the wiring
 const read = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");

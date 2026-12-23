@@ -3920,6 +3920,7 @@ export class DriveSession {
       return rig;
     };
     let carRig = createCarRig(carIdNow);
+    postFx.setCarRoot?.(carRig.chassisGroup);
     let carRigCar: CarId = carIdNow;
     // The showroom opened the car's doors and bonnet: they shut again once the title screen is left
     let showroomPanels = false;
@@ -4158,6 +4159,7 @@ export class DriveSession {
       }
       livery = resolveLivery(settings.liveryId, settings.customLivery, car);
       carRig = createCarRig(car);
+      postFx.setCarRoot?.(carRig.chassisGroup);
       carRigCar = car;
       showroomPanels = false;
       carHeadlights = makeHeadlights(car, desiredHeadlightSpots());

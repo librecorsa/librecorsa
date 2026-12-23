@@ -1,7 +1,32 @@
 import * as THREE from "three";
 import type { Pass } from "postprocessing";
 import { createBarePostFx } from "./bare-post";
+import { isTintedGlass } from "./car-surface";
 import { edgeGlowLevel, type PostFx } from "./golden-hour-environment";
+
+/**
+ * The canvas blends in its encoded values, the post chain in linear light: a tinted glass then darkens what is behind it
+ * by its whole opacity (the road through the windscreen came out a fifth darker than on Low). This alpha looks the same
+ * through a dark tint. Only marked glass, and only where the material tone maps, so never into the chain's buffers
+ */
+const GLASS_ALPHA = `
+#if defined( TONE_MAPPING ) && defined( LC_STRAIGHT_GLASS )
+gl_FragColor.a = 1.0 - pow( 1.0 - gl_FragColor.a, 0.4545 );
+#endif
+`;
+
+/** Marks the car's tinted glass; its textures and models come in after the car does, so it is looked at again */
+function markGlass(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const material = (o as THREE.Mesh).material;
+    if (!material) return;
+    for (const m of Array.isArray(material) ? material : [material]) {
+      if (m.defines?.LC_STRAIGHT_GLASS !== undefined || !isTintedGlass(m)) continue;
+      m.defines = { ...m.defines, LC_STRAIGHT_GLASS: "" };
+      m.needsUpdate = true;
+    }
+  });
+}
 
 /** A scene pass that can draw over the finished frame on the canvas (windscreen-water.ts) */
 type ScreenPass = Pass & { renderOnScreen(renderer: THREE.WebGLRenderer): void };
@@ -17,6 +42,9 @@ export function createStraightPostFx(renderer: THREE.WebGLRenderer, scene: THREE
   const passes: ScreenPass[] = [];
   const size = new THREE.Vector2();
   let view = camera;
+  if (!THREE.ShaderChunk.opaque_fragment.includes("LC_STRAIGHT_GLASS")) THREE.ShaderChunk.opaque_fragment += GLASS_ALPHA;
+  let carRoot: THREE.Object3D | null = null;
+  let glassLookIn = 0;
   // As the composer leaves it: the session's other draws (the mirrors, the water map) are written for it, and clear
   // what they mean to
   renderer.autoClear = false;
@@ -65,6 +93,10 @@ export function createStraightPostFx(renderer: THREE.WebGLRenderer, scene: THREE
       view = next;
     },
     render() {
+      if (carRoot && glassLookIn-- <= 0) {
+        glassLookIn = 30;
+        markGlass(carRoot);
+      }
       renderer.setRenderTarget(null);
       renderer.clear();
       renderer.render(scene, view);
@@ -77,7 +109,14 @@ export function createStraightPostFx(renderer: THREE.WebGLRenderer, scene: THREE
       for (const pass of passes) pass.setSize(size.x, size.y);
     },
     addScenePass(pass) {
-      if ("renderOnScreen" in pass) passes.push(pass as ScreenPass);
+      if (!("renderOnScreen" in pass)) return;
+      // As the composer's addPass does: the water draws its drop map with this renderer
+      (pass as unknown as { renderer: THREE.WebGLRenderer }).renderer = renderer;
+      passes.push(pass as ScreenPass);
+    },
+    setCarRoot(root) {
+      carRoot = root;
+      glassLookIn = 0;
     },
     setEdgeGlow(color) {
       if (color === null) {
