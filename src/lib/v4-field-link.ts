@@ -159,8 +159,22 @@ export class V4FieldLink implements V4FieldPort {
   /** The hold each grid place's car should be under (-1: none asked), and the steps a FREE waits, sent once it is in V4 */
   private readonly wantHold = new Int8Array(MAX_GRID_CARS).fill(-1);
   private readonly wantReleaseSteps = new Uint32Array(MAX_GRID_CARS);
-  /** Each grid place's race fuel for V4 (kg; NaN: none asked) */
+  /**
+   * Each grid place's race fuel for V4 (kg; NaN: none asked): the load asked for, then what its car has left of it, as
+   * V4's frames have it. `fuelOff`: a race's fuel taken out, the load the garage's again and burning none, until V4 is told
+   */
   private readonly wantFuelKg = new Float64Array(MAX_GRID_CARS).fill(NaN);
+  private readonly fuelOff = new Uint8Array(MAX_GRID_CARS);
+  /**
+   * The field frame after which a grid place's fuel is what its car has left (Infinity: none yet). A spawn puts a new car
+   * there on its garage's load, and V4 steps on and shows it so while the page waits for the spawn's answer: such a frame
+   * says nothing of the race's fuel. Counted from V4's answer that the load is in this car
+   */
+  private readonly fuelFrom = new Float64Array(MAX_GRID_CARS).fill(Infinity);
+  /** The loads sent to each grid place and the cars spawned there, so that a late answer about an earlier car is known */
+  private readonly fuelSends = new Uint32Array(MAX_GRID_CARS);
+  /** The grid place whose new car V4 has been asked for and has not answered yet (-1: none) */
+  private spawning = -1;
   /** Grid places whose fuel has been reported by a live `FieldFrame` (`cars_live & (1 << i)`) since last reset/set */
   private readonly hasFieldStatus = new Uint8Array(MAX_GRID_CARS);
   private readonly registered = new Set<number>();
@@ -619,6 +633,7 @@ export class V4FieldLink implements V4FieldPort {
       this.carPitState[i] = st.get(CarStatusEntry.f.pit_state);
       if ((carsLive & (1 << i)) !== 0) {
         this.carFuelKg[i] = st.get(CarStatusEntry.f.fuel_kg);
+        if (this.lastFieldSeq > this.fuelFrom[i]) this.wantFuelKg[i] = this.carFuelKg[i];
         this.carCompound[i] = st.get(CarStatusEntry.f.tyre_compound);
         this.hasFieldStatus[i] = 1;
       }
@@ -700,10 +715,20 @@ export class V4FieldLink implements V4FieldPort {
     if (tyres && (this.compoundTold[slot] || isRainCompound(tyres))) await this.tellCompound(drive, slot, tyres);
     const view = drive.transport?.view;
     const seq = view ? view.load("pose_seq") : 0;
-    await drive.spawnCar(slot, code, { x: p.x, y: p.y, z: p.z, yawRad: p.yawRad, speedMs: p.speedMs }).catch((err: unknown) => {
-      throw new Error(`spawn_car(${slot}, ${code}): ${err instanceof Error ? err.message : String(err)}`);
-    });
-    this.spawned[slot] = 1;
+    // (from here a frame can show the new car: what the old one had left is what the last frame before said)
+    this.fuelFrom[slot] = Infinity;
+    this.fuelSends[slot]++;
+    this.spawning = slot;
+    try {
+      await drive.spawnCar(slot, code, { x: p.x, y: p.y, z: p.z, yawRad: p.yawRad, speedMs: p.speedMs }).catch((err: unknown) => {
+        throw new Error(`spawn_car(${slot}, ${code}): ${err instanceof Error ? err.message : String(err)}`);
+      });
+      this.spawned[slot] = 1;
+    } finally {
+      this.spawning = -1;
+      // The race's fuel, or what a car put back had left of it, before anything else (refused: into the car still there)
+      if (this.spawned[slot]) this.sendFuel(slot);
+    }
     // (a new car: its driver's limits are read again once it has one)
     this.planLimits[slot] = null;
     // Its tyres' size as V4 runs them, for the drawn wheels (V4's real tyre where the car's data has another)
@@ -735,12 +760,8 @@ export class V4FieldLink implements V4FieldPort {
         }
       }
     }
-    // The hold the race wants it under (the grid's, until the lights), and its fuel (a car put back keeps what it had)
-    if (this.pending[slot] === null) {
-      this.sendHold(slot);
-      if (this.hasFieldStatus[slot] && !Number.isNaN(this.wantFuelKg[slot])) this.wantFuelKg[slot] = this.carFuelKg[slot];
-      this.sendFuel(slot);
-    }
+    // The hold the race wants it under (the grid's, until the lights)
+    if (this.pending[slot] === null) this.sendHold(slot);
   }
 
   /** The race this link served is over, and it with it (`dispose`) */
@@ -843,26 +864,38 @@ export class V4FieldLink implements V4FieldPort {
   /**
    * Grid place `slot`'s race fuel (kg, burnt as it drives: `set_car_fuel`), sent once its car is in V4 (and again to a
    * car put back on the road, at what it had left). `burns` false: a race's fuel taken out, `kg` its fixed load again
-   * (nothing to do for a car that was never given one: a spawn has its garage's load and burns none)
+   * (nothing to do for a car that was never given one: a spawn has its garage's load and burns none). The newest wins,
+   * also over a spawn under way
    */
   setCarFuel(slot: number, kg: number, burns = true): void {
     if (this.disposed || slot <= 0 || slot >= MAX_GRID_CARS || !(kg >= 0)) return;
     if (!burns && Number.isNaN(this.wantFuelKg[slot])) return;
-    this.wantFuelKg[slot] = burns ? kg : NaN;
+    this.wantFuelKg[slot] = kg;
+    this.fuelOff[slot] = burns ? 0 : 1;
+    this.fuelFrom[slot] = Infinity;
     this.hasFieldStatus[slot] = 0;
-    if (!this.spawned[slot] || this.pending[slot] !== null) return;
-    if (burns) this.sendFuel(slot);
-    else {
-      const play = this.session();
-      if (play?.ready) void this.call(play.controller, "set_car_fuel", [slot, kg, 0]).catch(() => undefined);
-    }
+    // (a car waiting for its place, or being spawned, is given it with the new car)
+    if (!this.spawned[slot] || this.pending[slot] !== null || this.spawning === slot) return;
+    this.sendFuel(slot);
   }
 
   private sendFuel(slot: number): void {
     const kg = this.wantFuelKg[slot];
     const play = this.session();
-    if (Number.isNaN(kg) || !play?.ready) return;
-    void this.call(play.controller, "set_car_fuel", [slot, kg, 1]).catch(() => undefined);
+    if (this.disposed || Number.isNaN(kg) || !play?.ready) return;
+    const send = ++this.fuelSends[slot];
+    const drive = play.controller;
+    if (this.fuelOff[slot]) {
+      this.wantFuelKg[slot] = NaN;
+      void this.call(drive, "set_car_fuel", [slot, kg, 0]).catch(() => undefined);
+      return;
+    }
+    void this.call(drive, "set_car_fuel", [slot, kg, 1]).then(
+      (applied) => {
+        if (applied && send === this.fuelSends[slot]) this.fuelFrom[slot] = drive.transport?.view.load("field_seq") ?? Infinity;
+      },
+      () => undefined
+    );
   }
 
   /** A world call by name: false when the sim lacks it (told once, not sent again) */
