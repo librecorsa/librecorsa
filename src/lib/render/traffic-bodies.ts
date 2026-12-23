@@ -165,13 +165,14 @@ interface Wheels {
 }
 
 /** One wheel round the origin, its outer face to +X */
-function wheel({ radius, width }: Wheels, fine: boolean): Shell {
+function wheel({ radius, width }: Wheels, level: number): Shell {
   const shell = new Shell();
-  const sides = fine ? 20 : 9;
-  const turned = (r0: number, r1: number, w: number, x: number) => new THREE.CylinderGeometry(r0, r1, w, sides, 1).rotateZ(-Math.PI / 2).translate(x, 0, 0);
+  const sides = [20, 9, 6][level];
+  // (from far away there is only its outside)
+  const turned = (r0: number, r1: number, w: number, x: number) => new THREE.CylinderGeometry(r0, r1, w, sides, 1, level === 2).rotateZ(-Math.PI / 2).translate(x, 0, 0);
   shell.add("Body", turned(radius, radius, width, -width / 2), DARK);
-  if (!fine) {
-    shell.add("Body", new THREE.CircleGeometry(radius * 0.64, sides).rotateY(Math.PI / 2).translate(0.006, 0, 0), RIM);
+  if (level > 0) {
+    shell.add("Body", new THREE.CircleGeometry(radius * (level === 1 ? 0.64 : 1), sides).rotateY(Math.PI / 2).translate(0.006, 0, 0), level === 1 ? RIM : GREY);
     return shell;
   }
   shell.add("Body", new THREE.CircleGeometry(radius * 0.66, sides).rotateY(Math.PI / 2).translate(0.004, 0, 0), GREY);
@@ -192,16 +193,22 @@ interface Build {
   body(shell: Shell, level: number): void;
 }
 
-/** Both sides of something at (x, y, z), and the lamps every car has: at the front, at the back, the indicators outside them */
-function lamps(shell: Shell, w: number, front: { x: number; y: number; z: number; w: number; h: number }, back: { x: number; y: number; z: number; w: number; h: number }): void {
+/** The lamps every car has: at the front, at the back, the indicators outside them. `flat`: for the furthest level */
+function lamps(shell: Shell, w: number, front: { x: number; y: number; z: number; w: number; h: number }, back: { x: number; y: number; z: number; w: number; h: number }, flat: boolean): void {
+  const lamp = (part: Part, [w, h, l]: V3, [x, y, z]: V3): void => {
+    if (!flat) return shell.box(part, [w, h, l], [x, y, z]);
+    const out = Math.sign(z);
+    const [a, b] = [x - (out * w) / 2, x + (out * w) / 2];
+    shell.face(part, [a, y - h / 2, z + (out * l) / 2], [b, y - h / 2, z + (out * l) / 2], [b, y + h / 2, z + (out * l) / 2], [a, y + h / 2, z + (out * l) / 2]);
+  };
   for (const side of [1, -1]) {
     const [head, tail] = [side * front.x, side * back.x];
     const turn: Part = side > 0 ? "Indicator_L" : "Indicator_R";
-    shell.box("Head", [front.w, front.h, 0.1], [head, front.y, front.z]);
-    shell.box(turn, [0.09, front.h, 0.12], [side * Math.min(front.x + front.w / 2 + 0.045, w / 2 - 0.02), front.y, front.z - 0.05]);
-    shell.box("Tail", [back.w * 0.55, back.h, 0.08], [tail + side * back.w * 0.22, back.y, back.z]);
-    shell.box("Brake", [back.w * 0.42, back.h, 0.08], [tail - side * back.w * 0.28, back.y, back.z]);
-    shell.box(turn, [0.08, back.h, 0.12], [side * Math.min(back.x + back.w / 2 + 0.03, w / 2 - 0.02), back.y, back.z + 0.05]);
+    lamp("Head", [front.w, front.h, 0.1], [head, front.y, front.z]);
+    lamp(turn, [0.09, front.h, 0.12], [side * Math.min(front.x + front.w / 2 + 0.045, w / 2 - 0.02), front.y, front.z - 0.05]);
+    lamp("Tail", [back.w * 0.55, back.h, 0.08], [tail + side * back.w * 0.22, back.y, back.z]);
+    lamp("Brake", [back.w * 0.42, back.h, 0.08], [tail - side * back.w * 0.28, back.y, back.z]);
+    lamp(turn, [0.08, back.h, 0.12], [side * Math.min(back.x + back.w / 2 + 0.03, w / 2 - 0.02), back.y, back.z + 0.05]);
   }
 }
 
@@ -268,7 +275,7 @@ function car(c: CarShape): Build {
         windows: c.windows,
         rearWindow: true,
       });
-      lamps(shell, c.width, { x: half * 0.63, y: c.nose - 0.17, z: end - 0.12, w: 0.36, h: 0.13 }, { x: half * 0.66, y: c.tail - 0.17, z: -end + 0.05, w: 0.34, h: 0.15 });
+      lamps(shell, c.width, { x: half * 0.63, y: c.nose - 0.17, z: end - 0.12, w: 0.36, h: 0.13 }, { x: half * 0.66, y: c.tail - 0.17, z: -end + 0.05, w: 0.34, h: 0.15 }, level === 2);
       if (level === 2) return;
       // The bumpers' dark lower half, the grille and the plates
       shell.box("Body", [c.width * 0.62, 0.15, 0.1], [0, c.nose - 0.36, end - 0.045], DARK);
@@ -351,7 +358,7 @@ function van(): Build {
       shell.face("Glass", [-0.82, y0, z(y0)], [0.82, y0, z(y0)], [0.76, y1, z(y1)], [-0.76, y1, z(y1)]);
       sideGlass(shell, half, 1.28, 1.98, z(1.98) - 0.12, z(1.98) - 0.98);
       shell.face("Glass", [0.78, 1.3, -end - 0.006], [-0.78, 1.3, -end - 0.006], [-0.76, 1.95, -end - 0.006], [0.76, 1.95, -end - 0.006]);
-      lamps(shell, width, { x: 0.68, y: 0.84, z: end - 0.12, w: 0.3, h: 0.17 }, { x: 0.88, y: 1.05, z: -end + 0.03, w: 0.14, h: 0.34 });
+      lamps(shell, width, { x: 0.68, y: 0.84, z: end - 0.12, w: 0.3, h: 0.17 }, { x: 0.88, y: 1.05, z: -end + 0.03, w: 0.14, h: 0.34 }, level === 2);
       if (level === 2) return;
       shell.box("Body", [1.2, 0.2, 0.1], [0, 0.62, end - 0.05], DARK);
       shell.box("Body", [width * 0.94, 0.14, 0.12], [0, 0.42, -end], DARK);
@@ -389,7 +396,7 @@ function truck(): Build {
       shell.box("Body", [width, height - 0.98, cab + end - 0.12], [0, (height + 0.98) / 2, (cab - end - 0.12) / 2 + 0.06], WHITE);
       shell.box("Body", [0.9, 0.22, length - 0.5], [0, 0.72, -0.1], DARK);
       shell.box("Body", [width * 0.96, 0.26, 0.14], [0, 0.5, end - 0.02], GREY);
-      lamps(shell, width, { x: 0.8, y: 0.86, z: end - 0.02, w: 0.34, h: 0.18 }, { x: 0.92, y: 0.78, z: -end + 0.06, w: 0.36, h: 0.14 });
+      lamps(shell, width, { x: 0.8, y: 0.86, z: end - 0.02, w: 0.34, h: 0.18 }, { x: 0.92, y: 0.78, z: -end + 0.06, w: 0.36, h: 0.14 }, level === 2);
       if (level === 2) return;
       shell.box("Body", [1.1, 0.28, 0.05], [0, 0.98, end + 0.005], DARK);
       shell.box("Body", [width * 0.9, 0.1, 0.08], [0, 0.55, -end + 0.05], GREY);
@@ -426,7 +433,7 @@ function bus(): Build {
       const bays = level === 2 ? 1 : 7;
       const [from, to] = [end - 0.3, -end + 0.35];
       for (let i = 0; i < bays; i++) sideGlass(shell, half, 1.32, 2.42, from + ((to - from) * i) / bays - 0.04, from + ((to - from) * (i + 1)) / bays + 0.04);
-      lamps(shell, width, { x: 0.92, y: 0.72, z: end - 0.03, w: 0.3, h: 0.2 }, { x: 1.02, y: 0.95, z: -end + 0.03, w: 0.2, h: 0.4 });
+      lamps(shell, width, { x: 0.92, y: 0.72, z: end - 0.03, w: 0.3, h: 0.2 }, { x: 1.02, y: 0.95, z: -end + 0.03, w: 0.2, h: 0.4 }, level === 2);
       if (level === 2) return;
       shell.box("Body", [width * 0.92, 0.2, 0.08], [0, 0.44, end - 0.01], DARK);
       // (the doors are on the kerb's side, the right)
@@ -523,7 +530,7 @@ export function plainTrafficBodies(): THREE.Group {
         own.name = `Wheel_${name}`;
         own.position.set(side * wheels.out, wheels.radius, z);
         own.rotation.y = side > 0 ? 0 : Math.PI;
-        wheel(wheels, level === 0).into(own);
+        wheel(wheels, level).into(own);
         node.add(own);
       }
       group.add(node);

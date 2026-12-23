@@ -535,9 +535,21 @@ console.log("The bodies");
     // (a taxi's sign stands above its roof)
     return Math.abs(box.max.z - box.min.z - m.length) < 0.12 && Math.abs(box.max.y - m.height) < (m.kind === "taxi" ? 0.2 : 0.12) && box.max.x - box.min.x < m.width + 0.5;
   });
+  // What a skin holds, by its triangles' winding: next to nothing, or less, when some of it is inside out
+  const holds = (g: (typeof models)[number]["levels"][number]["geometry"]) => {
+    const [p, index] = [g.attributes.position, g.index!];
+    let volume = 0;
+    for (let i = 0; i < index.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => index.getX(i + k)).map((k) => [p.getX(k), p.getY(k), p.getZ(k)]);
+      volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    }
+    return volume;
+  };
+  const full = models.flatMap((m) => m.levels.map((l) => holds(l.geometry) / (m.length * m.width * m.height)));
   // (the wheels are a mesh of their own near by, and part of the body further away)
   const size = (g: { index: { count: number } | null }) => g.index!.count;
   check("every plain body is as large as it says, stands on its wheels, and comes in levels that get simpler", models.length >= 5 && sizes.every(Boolean) && models.every((m) => m.levels.length >= 3 && m.wheelsAt.length >= 4 && m.levels.every((l, i) => i === 0 || (l.from > m.levels[i - 1].from && size(l.geometry) < size(m.levels[i - 1].geometry) + (i === 1 ? size(m.wheel!) * 4 : 0)))), models.map((m, i) => `${m.id}${sizes[i] ? "" : " (size)"}`).join(" "));
+  check("... with its outside out", full.every((v) => v > 0.5), `at least ${Math.min(...full).toFixed(2)} of its box`);
 }
 
 const FILE = "public/tracks/carla_town13_slice/traffic.json";
