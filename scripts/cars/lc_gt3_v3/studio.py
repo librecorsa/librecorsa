@@ -422,7 +422,9 @@ def look_lit(scene, samples, clay, night=False):
     """The studio's lights. `night`: next to none of them, so the car shows by its own lamps"""
     eevee(scene, samples)
     ev = scene.eevee
-    for k, v in dict(use_raytracing=not clay, use_shadows=True, use_fast_gi=True).items():
+    # (with its usual few rays Eevee leaves grain on plain surfaces, as if the paint had it)
+    for k, v in dict(use_raytracing=not clay, use_shadows=True, use_fast_gi=True, fast_gi_ray_count=8, fast_gi_step_count=16, fast_gi_resolution="1",
+                     shadow_ray_count=4, shadow_step_count=16).items():
         if hasattr(ev, k):
             setattr(ev, k, v)
     if clay and hasattr(ev, "use_raytracing"):

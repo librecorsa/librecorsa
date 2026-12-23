@@ -124,7 +124,7 @@ def checker(c):
     c.lay(1.0, np.where(odd[:, None] == 1, np.float32([0.88, 0.89, 0.90]), tones[big] ** 1.8), coat=1.0, rough=0.35, metal=0.0)
     # a stripe drawn once from the side and once from above, and words on both flanks
     d = (c.z - 0.62) - 0.12 * (c.y + 0.2)
-    c.lay(band(d, -0.020, 0.020) * (np.abs(c.N[:, 0]) > 0.45), "#14171c")
+    c.lay(band(d, -0.020, 0.020) * c.on("wing", "door", "quarter") * (c.N[:, 2] < 0.6), "#14171c")
     c.lay(band(c.x + 0.25 * c.y, -0.020, 0.020) * (c.N[:, 2] > 0.5), "#14171c")
     for side, text in ((1, "LEFT SIDE 3"), (-1, "RIGHT SIDE 3")):
         art = drawing([(T.rounded(0, 0, 780, 150, 14), "#f4f7fa"), (T.words(text, 80, "bold", spread=0.05), "#14171c")]).fine(0.001)
