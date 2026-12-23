@@ -10,6 +10,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { parseStreetEvents, placeOnRoute, type StreetEventsJson, type StreetGate } from "../../src/lib/street-events/data";
 import { STANDING_S, StreetEventRules, TURN_BEGUN_M, nextTurn, type StreetEvent, type StreetReading } from "../../src/lib/street-events/rules";
 import { STREET_BESTS_KEY, StreetBests } from "../../src/lib/street-events/bests";
+import { StreetEventsRuntime } from "../../src/lib/street-events/runtime";
+import { sprintLive, streetHud } from "../../src/lib/street-events/live";
+import { streetMarkers } from "../../src/lib/street-markers";
+import { setHudCueSink, type HudCue } from "../../src/lib/audio/hud-cues";
 import { nearestStreet, parseStreets } from "../../src/lib/streets";
 import { STORAGE_KEYS } from "../../src/components/settings/storage";
 import { classifyKey } from "../../src/lib/account/save-model";
@@ -263,6 +267,68 @@ function bestsPart(): void {
   check("the key is in the settings' list and the account's", STORAGE_KEYS.some((k) => k.key === STREET_BESTS_KEY) && classifyKey(STREET_BESTS_KEY) !== null, String(classifyKey(STREET_BESTS_KEY)));
 }
 
+function runtimePart(): void {
+  console.log("One drive");
+  const data = new Map<string, string>();
+  const bests = new StreetBests({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) });
+  const cues: HudCue[] = [];
+  const stop = setHudCueSink((cue) => cues.push(cue));
+  const runtime = new StreetEventsRuntime(events, bests);
+  const marks = () => streetMarkers().map((m) => m.kind).join(" ");
+  check("the map marks the traps and the starts", marks() === "trap sprint sprint", marks());
+
+  let nowMs = 0;
+  let clock = 0;
+  const shown: string[] = [];
+  let sets = 0;
+  const unsubscribe = streetHud.subscribe(() => sets++);
+  const sees = (what: string) => what !== shown[shown.length - 1] && shown.push(what);
+  /** Hook driven at a speed; `carId` and `autopilot` as told; what the HUD showed, in turn */
+  const go = (speedMs: number, autopilot = false, path = HOOK) => {
+    shown.length = 0;
+    cues.length = 0;
+    const from = clock;
+    let panel = { timeS: NaN, leftM: NaN, turnM: NaN, turnDeg: null as number | null };
+    drive(path, { speed: () => speedMs, on: (r) => {
+      clock = from + r.timeS;
+      nowMs += 1000 / 60;
+      runtime.update({ pose: { pos: [r.x, 0, r.z], vel: [r.speedMs, 0, 0] }, poseTimeS: clock, stats: { spawns: 1 } }, "lc26", autopilot, nowMs);
+      const { sprint, notice } = streetHud.getState();
+      if (sprint && r.x > 199 && r.x < 201 && r.z < 10) panel = { ...sprintLive };
+      sees(notice ? `${notice.kind}${"newBest" in notice && notice.newBest ? "!" : ""}` : sprint ? "panel" : "");
+      return null;
+    } });
+    return panel;
+  };
+  const panel = go(20);
+  check("the HUD: the start, the trap on the way, the panel, the result", shown.join(" ").trim() === "started panel trap! panel finished!", shown.join(" "));
+  check("the panel's numbers at 200 m", near(panel.timeS, 10, 0.06) && near(panel.leftM, 500, 1.1) && near(panel.turnM, 100, 1.1) && panel.turnDeg === 90, JSON.stringify(panel));
+  check("its sounds: the start, a new best at the trap, a first best at the end", cues.join(" ") === "count_go sector_pb lap_pb", cues.join(" "));
+  check("the bests are kept", bests.trap("trap", "lc26") === 72 && near(bests.sprint("hook", "lc26", 700)?.timeS ?? NaN, 34.4, 0.002), JSON.stringify([...data.values()]));
+  check("the finish's mark goes with the run", marks() === "trap sprint sprint", marks());
+  const setsBefore = sets;
+  go(20);
+  const { notice } = streetHud.getState();
+  check("the same again is no new best, and says how far off it was", notice?.kind === "finished" && !notice.newBest && near(notice.timeS - (notice.bestS ?? NaN), 0, 0.002));
+  check("the HUD is told only when something happens, not each frame", sets - setsBefore < 12, `${sets - setsBefore} times in a run of ${Math.round(34.4 * 60)} frames`);
+  go(40);
+  check("a quicker one is: each split ahead, a new best", cues.join(" ") === "count_go sector_pb sector_pb sector_pb sector_pb lap_pb", cues.join(" "));
+  const kept = data.get(STREET_BESTS_KEY);
+  go(60, true);
+  const auto = streetHud.getState().notice;
+  check("what the autopilot drives is shown and not kept", auto?.kind === "finished" && auto.autopilot && !auto.newBest && data.get(STREET_BESTS_KEY) === kept);
+  go(20, false, [[-50, 0], [500, 0]]);
+  check("a run that ends says so once, quietly", streetHud.getState().sprint === null && shown.join(" ").trim().endsWith("panel ended") && marks() === "trap sprint sprint", shown.join(" "));
+  go(20, false, [[-50, 0], [60, 0]]);
+  check("a run under way: its finish is on the map", streetHud.getState().sprint?.sprint.id === "hook" && marks() === "trap sprint sprint finish", marks());
+  runtime.update(null, "lc26", false, nowMs + 60_000);
+  check("a notice goes by itself, while a replay is watched too", streetHud.getState().notice === null && streetHud.getState().sprint !== null);
+  runtime.dispose();
+  check("nothing is left behind after the drive", streetHud.getState().sprint === null && streetMarkers().length === 0);
+  unsubscribe();
+  stop();
+}
+
 function cityPart(): void {
   const file = "public/tracks/carla_town13_slice/track_data.json";
   console.log("The city's events");
@@ -318,6 +384,7 @@ function cityPart(): void {
 
 rulesPart();
 bestsPart();
+runtimePart();
 cityPart();
 console.log(failed === 0 ? "\nAll passed" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);
