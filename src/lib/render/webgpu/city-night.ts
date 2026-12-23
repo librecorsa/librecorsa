@@ -43,7 +43,7 @@ import {
 } from "three/tsl";
 import type { RoomLook, RoomUniforms } from "../city-windows";
 import { registerNodePatch } from "../node-patches";
-import { hookStep, perBuild, wrapModel, type LightingModelLike } from "./material-hooks";
+import { hookStep, perBuild, previousFromPlaced, wrapModel, type LightingModelLike } from "./material-hooks";
 import type { F, V2, V3, V4 } from "./world-noise";
 
 /*
@@ -284,6 +284,14 @@ registerNodePatch("city-rooms", (material, ...args) => {
   // (one city's table a session: a later one's materials must not take this build)
   return `${table.id}${a.pane ? "-pane" : ""}`;
 });
+
+// --- city-scenery.ts ---------------------------------------------------------------------------------------------
+
+/**
+ * Last frame's place in the motion vectors is this frame's: three takes it from the same slot of last frame's matrices,
+ * which was another building before the selection was made again (the walls smeared sideways until the next one)
+ */
+registerNodePatch("city-still", (material) => previousFromPlaced(material));
 
 // --- city-night.ts -----------------------------------------------------------------------------------------------
 
