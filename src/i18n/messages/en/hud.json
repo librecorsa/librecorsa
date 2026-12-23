@@ -536,6 +536,7 @@
       "pending": "Pending",
       "gridStart": "Grid start",
       "backToStart": "Back to the start",
+      "backOnRoad": "Back on the road",
       "rollingStart": "Rolling start",
       "standingStart": "Standing start",
       "flyingLap": "Flying lap",
@@ -1988,7 +1989,8 @@
     "retireAsk": "Retire from the race? Do it again to confirm",
     "towTitle": "Tow",
     "towing": "In the pits, crew at work · {seconds} s",
-    "recovering": "Marshals recovering the car · {seconds} s"
+    "recovering": "Marshals recovering the car · {seconds} s",
+    "road": "Back on the road"
   },
   "stallPrompt": {
     "text": "Stalling? <b>Auto clutch</b> handles the clutch for you so the engine won't stall.",

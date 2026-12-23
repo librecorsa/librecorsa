@@ -536,6 +536,7 @@
       "pending": "대기 중",
       "gridStart": "그리드 스타트",
       "backToStart": "출발 지점으로 돌아가기",
+      "backOnRoad": "도로로 돌아가기",
       "rollingStart": "롤링 스타트",
       "standingStart": "스탠딩 스타트",
       "flyingLap": "플라잉 랩",
@@ -1988,7 +1989,8 @@
     "retireAsk": "레이스에서 리타이어하시겠습니까? 확인하려면 한 번 더 입력하십시오",
     "towTitle": "견인",
     "towing": "피트에서 정비 중 · {seconds} s",
-    "recovering": "마셜이 차량 회수 중 · {seconds} s"
+    "recovering": "마셜이 차량 회수 중 · {seconds} s",
+    "road": "도로로 돌아가기"
   },
   "stallPrompt": {
     "text": "시동이 자꾸 꺼지나요? <b>자동 클러치</b>가 클러치를 대신 조작해 엔진이 꺼지지 않습니다.",

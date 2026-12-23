@@ -536,6 +536,7 @@
       "pending": "Pendente",
       "gridStart": "Largada no grid",
       "backToStart": "Voltar à largada",
+      "backOnRoad": "Voltar para a rua",
       "rollingStart": "Largada lançada",
       "standingStart": "Largada parada",
       "flyingLap": "Volta lançada",
@@ -1988,7 +1989,8 @@
     "retireAsk": "Abandonar a corrida? Faça de novo para confirmar",
     "towTitle": "Reboque",
     "towing": "No box, equipe trabalhando · {seconds} s",
-    "recovering": "Fiscais resgatando o carro · {seconds} s"
+    "recovering": "Fiscais resgatando o carro · {seconds} s",
+    "road": "Voltar para a rua"
   },
   "stallPrompt": {
     "text": "O motor está apagando? <b>Embreagem automática</b> cuida da embreagem para você, e o motor nunca apaga.",

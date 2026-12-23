@@ -536,6 +536,7 @@
       "pending": "Bekliyor",
       "gridStart": "Grid kalkışı",
       "backToStart": "Başlangıca dön",
+      "backOnRoad": "Yola dön",
       "rollingStart": "Hareketli kalkış",
       "standingStart": "Duran kalkış",
       "flyingLap": "Uçan tur",
@@ -1988,7 +1989,8 @@
     "retireAsk": "Yarıştan çekilmek istiyor musun? Onaylamak için tekrarla",
     "towTitle": "Çekici",
     "towing": "Pitte, ekip çalışıyor · {seconds} s",
-    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s"
+    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s",
+    "road": "Yola dön"
   },
   "stallPrompt": {
     "text": "Motor stop mu ediyor? <b>Otomatik debriyaj</b> debriyajı senin yerine kullanır, böylece motor asla stop etmez.",

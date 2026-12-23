@@ -536,6 +536,7 @@
       "pending": "Tertunda",
       "gridStart": "Start grid",
       "backToStart": "Kembali ke titik start",
+      "backOnRoad": "Kembali ke jalan",
       "rollingStart": "Start bergulir",
       "standingStart": "Start berdiri",
       "flyingLap": "Flying lap",
@@ -1988,7 +1989,8 @@
     "retireAsk": "Mundur dari balapan? Lakukan lagi untuk konfirmasi",
     "towTitle": "Derek",
     "towing": "Di pit, kru sedang bekerja · {seconds} s",
-    "recovering": "Marshal mengevakuasi mobil · {seconds} s"
+    "recovering": "Marshal mengevakuasi mobil · {seconds} s",
+    "road": "Kembali ke jalan"
   },
   "stallPrompt": {
     "text": "Mesin sering mati? <b>Kopling otomatis</b> mengatur kopling untukmu, jadi mesin tidak pernah mati.",

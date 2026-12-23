@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import { text as tx } from '@/lib/text';
 import { DEFAULT_TRACK_ID } from '@/lib/track-data';
+import { onFreeRoamMap } from '@/lib/free-roam';
 import type { CustomLiveryColors, VehicleModelId } from '@/types/f1';
 import type { WeatherSyncState } from './weather';
 import type { TyreVisualState } from './simulator-car';
@@ -601,6 +602,16 @@ const PREDICT_MAX_CATCHUP_MS = 24;
 const PREDICT_SNAP_M = 3;
 const PREDICT_HARD_SNAP_M = 15;
 const PREDICT_GRACE_MS = 400;
+/**
+ * Between two of its packets the car went further than it can have driven: it was put somewhere else. Asked in free roam
+ * alone, where a car goes back on the road from a few metres off it (back-on-road.ts): gliding there, it would be drawn
+ * sliding sideways through a wall
+ */
+const wasPutElsewhere = (from: NetworkVehiclePacket, to: NetworkVehiclePacket): boolean => {
+  const speedMs = Math.max(Math.hypot(...from.linVel), Math.hypot(...to.linVel));
+  const movedM = Math.hypot(to.pos[0] - from.pos[0], to.pos[1] - from.pos[1], to.pos[2] - from.pos[2]);
+  return movedM > (speedMs * Math.max(0, to.timestampMs - from.timestampMs)) / 1000 + PREDICT_SNAP_M;
+};
 /**
  * A room's standing start: everyone is put on their grid slot and held there this long before the lights (ms), the
  * scheduled races' grid phase (issue #222)
@@ -4432,7 +4443,7 @@ export class MultiplayerSyncManager {
       const shown = this.tempVec1.copy(out.position).addScaledVector(out.linearVelocity, frameS);
       p.corrPos.copy(shown).sub(rawPos);
       const corrLen = p.corrPos.length();
-      if (corrLen > PREDICT_HARD_SNAP_M) {
+      if (corrLen > PREDICT_HARD_SNAP_M || (s0 && onFreeRoamMap() && wasPutElsewhere(s0, s1))) {
         p.corrPos.set(0, 0, 0);
         p.corrQuat.identity();
         p.graceUntilMs = nowMs + PREDICT_GRACE_MS;

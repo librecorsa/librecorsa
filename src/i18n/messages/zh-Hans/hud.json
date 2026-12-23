@@ -536,6 +536,7 @@
       "pending": "待应用",
       "gridStart": "发车位起步",
       "backToStart": "返回起点",
+      "backOnRoad": "返回道路",
       "rollingStart": "动态起跑",
       "standingStart": "静止起跑",
       "flyingLap": "飞行单圈",
@@ -1988,7 +1989,8 @@
     "retireAsk": "确定要退赛吗？再次操作以确认",
     "towTitle": "拖车",
     "towing": "在维修区，技师正在维修 · {seconds} s",
-    "recovering": "赛道工作人员正在回收车辆 · {seconds} s"
+    "recovering": "赛道工作人员正在回收车辆 · {seconds} s",
+    "road": "返回道路"
   },
   "stallPrompt": {
     "text": "老是熄火？<b>自动离合器</b>会替你操作离合器，引擎就不会熄火。",
