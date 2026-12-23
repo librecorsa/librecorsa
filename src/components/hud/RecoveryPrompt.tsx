@@ -54,7 +54,7 @@ const Way: React.FC<{
       }}
     >
       {control ? (
-        <span className="inline-flex items-center gap-1">
+        <span className={`inline-flex items-center gap-1 ${action === "road" ? "me-1.5" : ""}`}>
           {holdWord ? <span className="lc-mono text-[10px] uppercase opacity-80">{holdWord}</span> : null}
           {plus ? (
             <>
@@ -77,8 +77,8 @@ const Way: React.FC<{
  * The car cannot move: why, in plain words, and the two ways out (playtest, Dec 2026: cars that would not drive after
  * a crash with no word of why, one left on the racing line for three races). A tow to the pits and retiring from the
  * race, each with the control to hold on the device the player drives with, and as buttons for the pointer and the
- * touch screen. In free roam the one way out is back on the road, at once. A stalled engine gets its restart first (the manual start's cue, `StallCue`), the ways out once it has
- * stayed stalled. While the tow is under way it counts it down.
+ * touch screen. A stalled engine gets its restart first (the manual start's cue, `StallCue`), the ways out once it has
+ * stayed stalled. While the tow is under way it counts it down. In free roam the one way out is back on the road.
  *
  * In the notice column whatever the HUD's "Race messages" setting says, and with the HUD hidden: without it the
  * player has a car that does nothing. `compact` (the HUD's slim notices, the phone) leaves the explanation out.
