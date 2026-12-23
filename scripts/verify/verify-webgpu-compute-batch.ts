@@ -140,7 +140,7 @@ async function theParticles(): Promise<void> {
   const spawn: GpuParticleSpawn = {
     x: 0, y: 1, z: 0,
     vx: 0, vy: 2, vz: 0,
-    ground: 0,
+    ground: 0, groundSlopeX: 0, groundSlopeZ: 0,
     life: 0.2,
     size0: 0.2, size1: 1,
     alpha: 1,

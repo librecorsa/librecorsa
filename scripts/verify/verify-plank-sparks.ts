@@ -19,6 +19,8 @@
  *    the drawn one, carried ahead of it), on every car that sparks, and a car clear of the road costs two ground lookups.
  *    Its friction work is worked out on the page with V4's own plank: the numbers are the ones in the Rust source, a hard
  *    touch throws many times a light one's sparks, and on the physics that logs its own work it comes to the same.
+ * 6. The road the sparks fly over: downhill, uphill, through a dip, over a crest and across a banking they stay on it, on
+ *    High's pool as thrown and on Ultra by the road each spawn is given.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
@@ -247,6 +249,120 @@ console.log('\n== The plank\'s outline, from made-up contact');
   a.outline!.minClearanceM[2] = -0.001;
   mergePlankContact(b, a);
   check('two outlines merge: time on the road added, least clearance kept', Math.abs(b.outline!.contactS[2] - 0.01) < 1e-12 && b.outline!.minClearanceM[2] === -0.002 && b.outline!.count === 4);
+}
+
+console.log('\n== The road the sparks fly over');
+{
+  /** A road `height(x, z)` high, and a car on it at (10, 50), heading +Z and standing as the road does there */
+  const onRoad = (height: (x: number, z: number) => number) => {
+    const ground = {
+      query(x: number, z: number, probeY: number, out: GroundHit) {
+        const h = height(x, z);
+        Object.assign(out, createGroundHit(), { height: h, ny: 1, surface: 'road' });
+        return h <= probeY;
+      },
+    };
+    const e = 0.5;
+    const ahead = new THREE.Vector3(0, (height(10, 50 + e) - height(10, 50 - e)) / (2 * e), 1).normalize();
+    const left = new THREE.Vector3(1, (height(10 + e, 50) - height(10 - e, 50)) / (2 * e), 0).normalize();
+    const up = new THREE.Vector3().crossVectors(ahead, left).normalize();
+    const c = car(window(400, 0.054));
+    c.worldPosition.set(10, height(10, 50), 50);
+    c.worldQuaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(left, up, ahead));
+    return { ground, c };
+  };
+  /**
+   * How far from the road, straight up (m), the sparks of 40 strikes get in their lives: the lowest and the highest.
+   * `gpu`: flown by the numbers Ultra's GPU is handed, by its own law (webgpu/gpu-particles.ts), its air drag too
+   */
+  const flown = (height: (x: number, z: number) => number, gpu: boolean, known = true) => {
+    const { ground, c } = onRoad(height);
+    let low = Infinity;
+    let high = -Infinity;
+    let end = 0;
+    let n = 0;
+    const seen = (x: number, y: number, z: number) => {
+      low = Math.min(low, y - height(x, z));
+      high = Math.max(high, y - height(x, z));
+    };
+    const DT = 1 / 60;
+    for (let i = 0; i < 40; i++) {
+      const fs = new FloorSparks();
+      const spawns: GpuParticleSpawn[] = [];
+      if (gpu) fs.gpuSink = { spawn: (_g, s) => void spawns.push({ ...s }), thicken: { smoke: 2, spray: 2, dust: 2, sparks: 4 } };
+      fs.update(1e-6, { ...c, telemetry: { plankContact: window(0) } }, null, known ? ground : null);
+      fs.update(1e-6, { ...c, telemetry: { plankContact: window(400, 0.054) } }, null, known ? ground : null);
+      for (const s of spawns) {
+        n++;
+        for (let t = 0; t < s.life; t += DT) {
+          const air = Math.exp(-s.drag * DT);
+          s.vx *= air;
+          s.vy = s.vy * air - s.gravity * DT;
+          s.vz *= air;
+          const [x0, z0] = [s.x, s.z];
+          s.x += s.vx * DT;
+          s.y += s.vy * DT;
+          s.z += s.vz * DT;
+          s.ground += s.groundSlopeX * (s.x - x0) + s.groundSlopeZ * (s.z - z0);
+          if (s.y < s.ground) {
+            s.y = s.ground;
+            const away = s.vy - s.groundSlopeX * s.vx - s.groundSlopeZ * s.vz;
+            if (away < 0) {
+              s.vx *= 0.62;
+              s.vz *= 0.62;
+              s.vy = -away * s.bounce + s.groundSlopeX * s.vx + s.groundSlopeZ * s.vz;
+            }
+          }
+          seen(s.x, s.y, s.z);
+          end = Math.max(end, s.z - 50);
+        }
+      }
+      if (gpu) continue;
+      n += live(fs).length;
+      for (let f = 0; f < 40; f++) {
+        fs.update(DT, null);
+        for (const { p } of live(fs)) {
+          seen(p.x, p.y, p.z);
+          end = Math.max(end, p.z - 50);
+        }
+      }
+    }
+    return { low, high, end, n };
+  };
+  // A spark leaves the road at 2.5 m/s at most: 0.32 m up, and 20 mm for where it starts (off a banking, square to it:
+  // further straight up). Through a bend of the road the plane it flies over is a few centimetres off
+  const HIGHEST_M = 0.4;
+  const roads: [string, (x: number, z: number) => number, number, number?][] = [
+    ['level', () => 2, 0.002],
+    ['12 % downhill', (_x, z) => 300 - 0.12 * z, 0.002],
+    ['12 % uphill', (_x, z) => 300 + 0.12 * z, 0.002],
+    ['through a dip (8 % down, 8 % up 200 m on)', (_x, z) => 2 - 0.08 * z + (0.16 / 400) * z * z, 0.15],
+    ['over a crest (6 % up, 6 % down 200 m on)', (_x, z) => 2 + 0.06 * z - (0.12 / 400) * z * z, 0.15],
+    ['on a 30° banking', (x) => 2 + 0.577 * x, 0.002, 1 / Math.cos(Math.PI / 6) ** 2],
+  ];
+  for (const [name, height, off, steeper = 1] of roads) {
+    for (const gpu of [false, true]) {
+      const r = flown(height, gpu);
+      check(`${gpu ? 'Ultra' : 'High'}, ${name}: on the road as far as they fly`, r.n > 400 && r.low >= -off && r.high <= HIGHEST_M * steeper + off, `${(1000 * r.low).toFixed(0)} to ${(1000 * r.high).toFixed(0)} mm over it, ${r.end.toFixed(0)} m on`);
+    }
+  }
+  // No road to read: it goes on as steep as the car stands
+  const blind = flown((_x, z) => 300 - 0.12 * z, false, false);
+  check('with no road to read, it goes on as steep as the car stands', blind.low >= -0.01 && blind.high <= HIGHEST_M + 0.01, `${(1000 * blind.low).toFixed(0)} to ${(1000 * blind.high).toFixed(0)} mm`);
+  // A hole ahead (or a bridge's deck) is no road
+  const hole = flown((_x, z) => (z > 70 ? -40 : 2), true).high;
+  check('a hole in the ground ahead does not pull them down', hole <= 42 + HIGHEST_M, `${hole.toFixed(1)} m over the hole's bottom, 42 deep`);
+
+  // Ultra's own numbers, as the GPU gets and uses them
+  const gpuSource = readFileSync('src/lib/render/webgpu/gpu-particles.ts', 'utf8');
+  check(
+    'the GPU bounces them off that road (its height and slope in the record, and in the step)',
+    /recs\[o \+ 11\] = soft \? s\.ground : s\.ground - s\.groundSlopeX \* s\.x - s\.groundSlopeZ \* s\.z;/.test(gpuSource) &&
+      /recs\[o \+ 14\] = soft \? s\.glow : s\.groundSlopeX;\s+recs\[o \+ 15\] = soft \? s\.glowFade : s\.groundSlopeZ;/.test(gpuSource) &&
+      /const ground = S\.element\(instanceIndex\)\.w\.add\(dot\(slope, pos\.xz\)\)/.test(gpuSource)
+  );
+  const page = readFileSync('src/lib/drive-session.ts', 'utf8');
+  check('the page gives the sparks the road', /floorSparks\.update\([^;]*physics\.groundQuery \?\? null\);/.test(page));
 }
 
 console.log('\n== V4\'s car: its plank read against the road at V4\'s own pose');
