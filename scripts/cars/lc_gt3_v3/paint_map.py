@@ -197,7 +197,44 @@ def lay(P):
             for j, m in enumerate(o.pieces()):
                 if m == PAINT and not (o is p and j == i) and j not in o.U and (PIECES[name][1] == 0 or PIECES[name][1] * o.V[j][:, 0].mean() > 0):
                     o.U[j] = coordinates(carried_on(t, p.V[i], local(p, i), o.V[j])) + ASIDE
+    shared = clashes(P)
+    print("on the map twice:", dict(shared) or "nothing", flush=True)
+    assert sum(shared.values()) < 20, "two places of the car share a place on the map, so a livery can't draw on both"        # (a corner's texel or two may)
     return report
+
+
+def clashes(P, size=2048, apart=0.01):
+    """Where the paint of two places on the car, more than `apart` metres from each other, lies on the same texels of the map, one piece against itself too: {(part, part): texels}.
+    The rolled edges don't count, as they lie aside"""
+    from collections import Counter
+
+    from paint_raster import shares, triangles
+    V, T, U, name, n = [], [], [], [], 0
+    for part, p in P.items():
+        for i, m in enumerate(p.pieces()):
+            if m == PAINT and i in p.U:
+                V.append(p.V[i])
+                U.append(p.U[i])
+                T.append(local(p, i) + n)
+                name += [part] * len(p.T[i])
+                n += len(p.V[i])
+    if not T:
+        return Counter()
+    V, T, U, name = np.concatenate(V), np.concatenate(T), np.concatenate(U), np.array(name)
+    q = np.stack([U[:, 0], 1 - U[:, 1]], 1) * size
+    out = Counter()
+    # the last triangle on a texel against the first: where they aren't the same place, two lie there
+    order = np.arange(len(T))[::-1]
+    a, b = triangles(q, T, (size, size), inside=-1e-6), triangles(q, T[order], (size, size), inside=-1e-6)
+    y, x = np.nonzero(a >= 0)
+    first, last = order[b[y, x]], a[y, x]
+    at = []
+    for which, tris in ((a, T), (b, T[order])):
+        share, t = shares(q, tris, which)
+        at.append((V[t] * share[..., None]).sum(1))
+    far = np.linalg.norm(at[0] - at[1], axis=1) > apart
+    out.update(zip(name[last[far]].tolist(), name[first[far]].tolist()))
+    return out
 
 
 def rim(T):

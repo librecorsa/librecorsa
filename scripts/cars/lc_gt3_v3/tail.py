@@ -94,13 +94,17 @@ def belt(form, y0, low, high, n=60):
 def upper(p):
     import rear_lamp
     loop = belt(UPPER, 1.755, FOOT_Z, TOP_Z)
-    # Its face wears the livery, right across the car: from behind it is most of what one sees. On the flanks, behind the outlets' blades, the colour just runs on
+    # Its face wears the livery, right across the car: from behind it is most of what one sees. Its flanks, inside the outlets and behind their blades, stay carbon
     q = Part("face")
     panel(q, UPPER, WRAP, [loop, land(UPPER, BACK, rear_lamp.outline())], PAINT, corner=0.010, edges=[(0.0, 0.0032, 0.022), (0.0, 0.0034, 0.004)], edge_h=0.045, h=0.07, angle=10)
-    for k in cut(q.V[0], q.N[0], q.T[0], q.V[0][:, 1] - FACE_Y):
-        p.add(*k, PAINT)
-    for i in range(1, len(q.V)):
-        p.add(q.V[i], q.N[i], q.T[i] - sum(len(v) for v in q.V[:i]), PAINT)
+    for i in range(len(q.V)):
+        T = q.T[i] - sum(len(v) for v in q.V[:i])
+        if i < 2:                                                       # (the face, and its outer edge)
+            face, flank = cut(q.V[i], q.N[i], T, q.V[i][:, 1] - FACE_Y)
+            p.add(*face, PAINT)
+            p.add(*flank, CARBON)
+        else:
+            p.add(q.V[i], q.N[i], T, PAINT)
     # the dark behind the gap under the deck's lip, and the ledge under the bumper
     s = np.linspace(loop[0, 0], WRAP.right(loop[0, 0]), 48)
     at = lambda z: land(UPPER, WRAP, np.stack([s, np.full(len(s), z - 1.0)], 1))
