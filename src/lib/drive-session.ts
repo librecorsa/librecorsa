@@ -2970,7 +2970,7 @@ export class DriveSession {
               alpha: false,
               depth: true,
               stencil: false,
-              antialias: direct,
+              antialias: false,
               premultipliedAlpha: true,
               preserveDrawingBuffer: true,
               powerPreference: "high-performance",
@@ -2982,10 +2982,10 @@ export class DriveSession {
       }
       renderer = new THREE.WebGLRenderer({
         ...(canvas && context ? { canvas, context } : {}),
-        // MSAA happens in the post-processing composer's half-float target instead (straight to the screen there is
-        // none: the canvas's own). A standalone headset asks for it here: three gives the headset's eye buffers 4x
+        // MSAA happens in the post-processing composer's half-float target instead (straight to the screen, Very Low,
+        // there is none, as in Low). A standalone headset asks for it here: three gives the headset's eye buffers 4x
         // MSAA only with it, and its tiled GPU resolves it on chip
-        antialias: headset || direct,
+        antialias: headset,
         stencil: false,
         powerPreference: "high-performance",
         // Float precision across the 0.12 m .. 5.5 km depth range (kerbs, lines and decals stop z-fighting at

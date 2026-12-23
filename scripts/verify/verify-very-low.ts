@@ -179,7 +179,11 @@ check("the chunks are back as three had them with the last view", threes().every
 const read = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");
 const session = read("src/lib/drive-session.ts");
 check("the session draws a copy that says Low", /s\.graphics\.quality === "verylow" \? "low"/.test(session));
-check("the canvas is anti-aliased when straight", /antialias: headset \|\| direct,/.test(session));
+// The context settings in order: a headset's own context, the low-latency canvas, the renderer
+const antialias = [...session.matchAll(/^\s*antialias: (.*),$/gm)].map((m) => m[1]).join();
+check("Very Low's canvas has no anti-aliasing, as Low's", antialias === "true,false,headset", antialias);
+check("?bare's has none either, on WebGL or WebGPU", !/antialias: [^,\n]*(direct|straight|bare)/i.test(session) && /antialias: false,/.test(read("src/lib/render/webgpu-renderer.ts")));
+check("a headset keeps its anti-aliasing", /antialias: true,[^}]*xrCompatible: true/.test(session) && /antialias: headset,/.test(session));
 check("no physical sky or depth prepass when straight", /&& !direct && !gentle/.test(session) && /!bare && !direct && !tightMemory/.test(session));
 check("the virtual mirror still works (only ?bare strips the off-screen views)", /const offscreenBare = bareRequested\(\);/.test(session));
 const sim = read("src/components/LibreCorsaSimulator.tsx");

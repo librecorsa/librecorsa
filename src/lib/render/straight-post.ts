@@ -87,9 +87,10 @@ type ScreenPass = Pass & { renderOnScreen(renderer: THREE.WebGLRenderer): void }
 
 /**
  * Very Low's stand-in for the post-processing chain (graphics-preset.ts straightToScreen): the scene drawn straight to
- * the canvas, tone mapped and converted to sRGB by the materials (GT7, installed by configureRenderer) and anti-aliased
- * by the canvas itself. The rain on the glass is drawn over the finished frame; the off-track edge glow and the speed
- * vignette are page layers over the canvas. No bloom, clouds, sharpening, colour grade or radial blur, and one view.
+ * the canvas, tone mapped and converted to sRGB by the materials (GT7, installed by configureRenderer). The rain on the
+ * glass is drawn over the finished frame; the off-track edge glow and the speed vignette are page layers over the
+ * canvas. No anti-aliasing (Low's FXAA goes with the chain), bloom, clouds, sharpening, colour grade or radial blur, and
+ * one view.
  */
 export function createStraightPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): PostFx {
   const bare = createBarePostFx(renderer, scene, camera);
