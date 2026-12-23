@@ -17,7 +17,8 @@ def splitter_height(x, y):
     raised = 0.030 * step(ax, STEP_X[1], STEP_X[0]) * (1 - step(y, -2.02, -1.76) * 0.7)
     roll = 0.008 * step(y, -2.22, -2.30)                                                # the front edge turned up a little
     ends = 0.018 * step(ax, 0.88, 1.02) * step(y, -1.93, -1.74)                         # its corners kicked up behind
-    return 0.073 + raised + roll + ends
+    climb = 0.046 * step(ax, 0.590, 0.635) * step(ax, 0.880, 0.835) * np.clip((y + 1.935) / 0.225, 0, 1) ** 1.5      # the front diffuser: up to the wheel arch
+    return 0.073 + raised + roll + ends + climb
 
 
 def splitter():

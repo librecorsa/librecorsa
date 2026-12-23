@@ -72,6 +72,9 @@ def rear_liner(p, L):
     """The drum over the wheel; behind it the arch runs on into the outlet beside the bumper (tail.py), and under the shell's edge it is open"""
     x_in, y_end = 0.622, 1.800
     D = drum(p, "R", x_in, 58, 205)
+    foot = np.stack([D[-1], [0.958, 0.069]])                    # and ahead of the wheel down to the floor's end
+    x = land(BASE, SIDEV, foot)[:, 0] - 0.010
+    grid(p, np.stack([np.stack([np.full(2, x_in), foot[:, 0], foot[:, 1]], 1), np.stack([x, foot[:, 0], foot[:, 1]], 1)]), "liner_black", out=(0, 1.0, 0))
     y = np.linspace(y_end, D[0, 0], 9)[:-1]
     ring = np.concatenate([[(y_end, 0.071)], np.stack([y, np.interp(y, [D[0, 0], 1.68, y_end], [D[0, 1], 0.750, 0.806])], 1), D, [(0.968, 0.071)]])
     cap(p, np.stack([np.full(len(ring), x_in), ring[:, 0], ring[:, 1]], 1), "liner_black", (1, 0, 0))

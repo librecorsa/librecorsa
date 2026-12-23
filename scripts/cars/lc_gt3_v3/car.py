@@ -34,13 +34,14 @@ import skin
 import steering
 import tail
 import top
+import underbody
 import wheels
 import wing
 import wiper
 
 CABIN = (cabin_shell, cabin_doors, cabin_roof, cabin_cage, cabin_dash, cabin_switches, cabin_pedals, cabin_seat, cabin_nets, cabin_kit, cabin_rear)
 BAY = (bay_tub, bay_air, bay_engine, bay_frame)
-MODULES = (front, top, sides, tail, rear_lamp, diffuser, wing, hardware, floor) + BAY + CABIN
+MODULES = (front, top, sides, tail, rear_lamp, diffuser, wing, hardware, floor, underbody) + BAY + CABIN
 SIDED = ("wing", "cove", "door", "cheek", "quarter", "side_glass", "side_post", "side_rear")     # drawn on the left only
 
 
