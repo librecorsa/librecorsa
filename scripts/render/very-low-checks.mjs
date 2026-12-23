@@ -380,8 +380,8 @@ const CHECKS = {
         await set(k, false);
       };
       const press = (k) => hold(k, 90).then(() => sleep(90));
-      // The pad repeats at one pace
-      if (!(await limitByNav(run, press, hold, 5))) return;
+      // A held direction speeds up, as a held key does
+      if (!(await limitByNav(run, press, hold, 15))) return;
       await limitHeld(run, () => backOut(page, press), LIMIT);
     },
   },
