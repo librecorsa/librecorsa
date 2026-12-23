@@ -6,6 +6,7 @@
  * - Taking over (the first frame it has music), it cuts at once, so the player sees it is on.
  * - From then on it cuts as the music passes each cut time, once, never twice within MIN_SHOT_S and never to the view
  *   already up.
+ * - A view picked by hand (pick) shows until the next cut.
  * - A break in the music's clock (another track, a seek, a resume after a pause) makes it pick up at the next cut
  *   ahead: no catching up on the ones passed.
  */
@@ -35,6 +36,23 @@ export const MIN_SHOT_S = 1.8;
 export const SEEK_AHEAD_S = 1;
 export const SEEK_BACK_S = 0.25;
 
+/** A view the director had up, from the replay time it took over (s): what a clip with the music plays back */
+export interface MusicShot {
+  atS: number;
+  mode: CameraMode;
+  shot: number | null;
+}
+
+/** The shot on air at `atS` in a list taken in order; the first one before them all, null for an empty list */
+export function shotAt(shots: readonly MusicShot[], atS: number): MusicShot | null {
+  let on = shots[0] ?? null;
+  for (const s of shots) {
+    if (s.atS > atS) break;
+    on = s;
+  }
+  return on;
+}
+
 /** The first cut after `timeS` */
 function nextCut(cuts: readonly number[], timeS: number): number {
   let lo = 0;
@@ -50,6 +68,11 @@ function nextCut(cuts: readonly number[], timeS: number): number {
 export class MusicCutDirector {
   /** The view it holds: null until it first cuts (and again once released) */
   camera: CameraMode | null = null;
+  /**
+   * A number in [0, 1) drawn with each cut: where the helicopter and the trackside cameras stand for that shot
+   * (camera-rig.ts). Null: where they always stand (nothing held, or a view picked by hand)
+   */
+  shot: number | null = null;
   /** The music at the last frame; null after a frame without it */
   private last: MusicPositionS | null = null;
   private next = 0;
@@ -85,6 +108,14 @@ export class MusicCutDirector {
     return this.cut(onScreen);
   }
 
+  /** A view picked by hand while it holds the camera: that one shows until the next cut, its shot starting over */
+  pick(mode: CameraMode): void {
+    if (this.camera === null) return;
+    this.camera = mode;
+    this.shot = null;
+    this.shotS = 0;
+  }
+
   /**
    * Switched off, or the replay closed: the player's own view is back, and it takes over afresh next time. True when it
    * held a view, which the session's cameras then leave
@@ -92,6 +123,7 @@ export class MusicCutDirector {
   release(): boolean {
     const held = this.camera !== null;
     this.camera = null;
+    this.shot = null;
     this.last = null;
     this.shotS = 0;
     return held;
@@ -103,6 +135,7 @@ export class MusicCutDirector {
     let at = this.random() * choices.reduce((sum, c) => sum + c.weight, 0);
     const pick = choices.find((c) => (at -= c.weight) < 0) ?? choices[choices.length - 1];
     this.camera = pick.mode;
+    this.shot = this.random();
     this.shotS = 0;
     return pick.mode;
   }
