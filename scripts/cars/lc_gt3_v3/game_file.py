@@ -10,11 +10,14 @@ divided left from right.
 
 Axes here are the file's: x to the car's left, y up, z forward, metres.
 """
+import io
 import json
+import re
 import struct
 import sys
 
 import numpy as np
+from PIL import Image
 
 CORNERS = ("LF", "RF", "LR", "RR")
 # with the car on its wheels: tyre radius and half the tread's width
@@ -29,6 +32,13 @@ DOOR_MIRRORS = {"MIRROR_1": 1, "MIRROR_2": -1}
 BONNET_PARTS = ("bonnet", "bonnet_openings")
 BONNET_HINGE = (0.0, 0.850, 0.530)
 CABIN_PARTS = ("interior_", "seat_", "STEER_", "ROT_")
+# The materials that are one plain colour. A field of each goes on one small picture, so that parts in different colours are
+# drawn in one go: on the wheels, brakes and doors alone that saves some fifty draw calls
+PLAIN = ("liner_black", "trim_black_satin", "alloy_anodised", "steel_dark", "alloy_bare")
+FIELD = 16
+# A part whose name has one of these words the game leaves as it is, to find its lamps, glass and displays
+# (PRESERVED_BODY_NODE_RE in src/lib/ported-car-model.ts). What else such a part is made of can go with the rest of the car
+KEPT = re.compile(r"(?:^|[^a-z])(?:head|light|lamp|tail|brake|stop|rear_?led|mirror|dash|display|screen|glass|lens|beam|bulb|drl|fog)", re.I)
 # repeats of the carbon weave's picture in a metre, as on the bonnet's other parts
 WEAVE_PER_M = 14.0
 
@@ -140,6 +150,18 @@ class File:
         kind = {1: "SCALAR", 2: "VEC2", 3: "VEC3", 4: "VEC4"}[numbers.shape[1]]
         return self.add(numbers, target, componentType=5126, type=kind, **ends)
 
+    def add_picture(self, name, texels):
+        """A small picture (rows of 0..255 RGB) as a texture"""
+        file = io.BytesIO()
+        Image.fromarray(texels.astype(np.uint8)).save(file, "PNG")
+        while len(self.blob) % 4:
+            self.blob.append(0)
+        self.doc["bufferViews"].append({"buffer": 0, "byteOffset": len(self.blob), "byteLength": len(file.getvalue())})
+        self.blob += file.getvalue()
+        self.doc["images"].append({"name": name, "mimeType": "image/png", "bufferView": len(self.doc["bufferViews"]) - 1})
+        self.doc["textures"].append({"source": len(self.doc["images"]) - 1})
+        return {"index": len(self.doc["textures"]) - 1}
+
     def node(self, name):
         found = [i for i, n in enumerate(self.doc["nodes"]) if n["name"] == name]
         assert len(found) == 1, f"{len(found)} nodes are called {name}"
@@ -187,6 +209,107 @@ def keep_cabin_dry(glb):
                 inside[old] = len(doc["materials"])
                 doc["materials"].append({**doc["materials"][old], "name": f"interior_{names[old]}"})
             part["material"] = inside[old]
+
+
+def share_plain(glb):
+    """Puts the plain colours on one picture, once for the outside and once for the cabin, which the game treats differently"""
+    doc = glb.doc
+    made = {m["name"]: m["pbrMetallicRoughness"] for m in doc["materials"]}
+    colours = np.array([made[n]["baseColorFactor"][:3] for n in PLAIN])
+    finish = np.array([(1.0, made[n]["roughnessFactor"], made[n].get("metallicFactor", 1.0)) for n in PLAIN])
+    colours = np.where(colours <= 0.0031308, colours * 12.92, 1.055 * colours ** (1 / 2.4) - 0.055)
+    fields = [glb.add_picture(name, np.round(255 * v).repeat(FIELD, 0)[None].repeat(FIELD, 0))
+              for name, v in (("plain_colours", colours), ("plain_finish", finish))]
+    shared = {}
+    for inside in ("", "interior_"):
+        doc["materials"].append({"name": f"{inside}plain_colours", "pbrMetallicRoughness": {"baseColorTexture": fields[0], "metallicRoughnessTexture": fields[1]}})
+        shared.update({f"{inside}{n}": (len(doc["materials"]) - 1, (k + 0.5) / len(PLAIN)) for k, n in enumerate(PLAIN)})
+    at = {}
+    for mesh in doc["meshes"]:
+        for part in mesh["primitives"]:
+            name = doc["materials"][part["material"]]["name"]
+            if name not in shared:
+                continue
+            part["material"], u = shared[name]
+            points = doc["accessors"][part["attributes"]["POSITION"]]["count"]
+            if (points, u) not in at:
+                at[points, u] = glb.add_points(np.tile([u, 0.5], (points, 1)))
+            part["attributes"] = {**part["attributes"], "TEXCOORD_0": at[points, u]}
+
+
+def layout(glb, part):
+    """What two pieces need to have in common to become one"""
+    about = lambda a: (a["componentType"], a["type"], a.get("normalized", False))
+    return (part["material"], *sorted((k, *about(glb.doc["accessors"][v])) for k, v in part["attributes"].items()))
+
+
+def join(glb, parts):
+    """The pieces of some meshes that hang in the same place, with one piece for each material"""
+    alike, out = {}, []
+    for part in parts:
+        if "targets" in part:
+            out.append(part)
+        else:
+            alike.setdefault(layout(glb, part), []).append(part)
+    for group in alike.values():
+        if len(group) == 1:
+            out.append(group[0])
+            continue
+        attributes, corners, points = {}, [], 0
+        for part in group:
+            corners.append(glb.read(part["indices"]).astype(np.uint32) + points)
+            points += glb.doc["accessors"][part["attributes"]["POSITION"]]["count"]
+        for name, first in group[0]["attributes"].items():
+            numbers = np.concatenate([glb.read(part["attributes"][name]) for part in group])
+            if name == "POSITION":
+                attributes[name] = glb.add_points(numbers)
+            else:
+                kind = {k: v for k, v in glb.doc["accessors"][first].items() if k in ("componentType", "type", "normalized")}
+                attributes[name] = glb.add(numbers, 34962, **kind)
+        out.append({**group[0], "attributes": attributes, "indices": glb.add_indices(np.concatenate(corners))})
+    return out
+
+
+def join_nodes(glb, nodes, into):
+    """Moves the pieces of `nodes`, which must hang in the same place, to the first of them; glass and mirrors stay where they are. Gives back the
+    nodes that still hold something"""
+    doc = glb.doc
+    place = lambda n: {k: v for k, v in doc["nodes"][n].items() if k in ("translation", "rotation", "scale")}
+    nodes = [n for n in nodes if "mesh" in doc["nodes"][n] and "extras" not in doc["nodes"][n] and place(n) == place(into)]
+    common, stay = [], {}
+    for n in nodes:
+        for part in doc["meshes"][doc["nodes"][n]["mesh"]]["primitives"]:
+            see_through = doc["materials"][part["material"]].get("alphaMode") == "BLEND"
+            (stay.setdefault(n, []) if see_through and n != into else common).append(part)
+    for n in nodes:
+        parts = join(glb, common) if n == into else stay.get(n)
+        if parts:
+            doc["meshes"].append({"name": doc["nodes"][n]["name"], "primitives": parts})
+            doc["nodes"][n]["mesh"] = len(doc["meshes"]) - 1
+    return {n for n in nodes if n != into and n not in stay}
+
+
+def free_plain_parts(glb, nodes):
+    """Takes the ordinary pieces out of parts the game leaves alone for their names, into nodes of their own that it may join with the rest"""
+    doc, new = glb.doc, []
+    for n in nodes:
+        node = doc["nodes"][n]
+        if "mesh" not in node or "extras" in node or "children" in node or not KEPT.search(node["name"]):
+            continue
+        parts = doc["meshes"][node["mesh"]]["primitives"]
+        special = [p for p in parts if KEPT.search(doc["materials"][p["material"]]["name"]) or doc["materials"][p["material"]].get("alphaMode") == "BLEND"
+                   or doc["materials"][p["material"]]["name"].startswith("lc_")]
+        ordinary = [p for p in parts if p not in special]
+        if not ordinary:
+            continue
+        doc["meshes"].append({"name": f"plain_{len(new)}", "primitives": ordinary})
+        new.append(glb.add_node(f"plain_{len(new)}", at=node.get("translation"), mesh=len(doc["meshes"]) - 1))
+        if special:
+            doc["meshes"].append({"name": node["name"], "primitives": special})
+            node["mesh"] = len(doc["meshes"]) - 1
+        else:
+            del node["mesh"]
+    return new
 
 
 def line_bonnet(glb):
@@ -260,6 +383,11 @@ def arrange(glb):
     car = glb.node("CAR")
     notes = doc["nodes"][car]["extras"]
 
+    keep_cabin_dry(glb)
+    share_plain(glb)
+    for mesh in doc["meshes"]:
+        mesh["primitives"] = join(glb, mesh["primitives"])
+
     loose = {i for i in top if i != car}
     axle = {glb.node(f"{kind}_{c}") for kind in ("WHEEL", "HUB") for c in CORNERS} | {glb.node("STEER")}
 
@@ -273,7 +401,8 @@ def arrange(glb):
         hung += [glb.node(m) for m, s in DOOR_MIRRORS.items() if s == side]
         for n in hung:
             hang(glb, n, hinge)
-        doors[name] = glb.add_node(name, hung, hinge)
+        empty = join_nodes(glb, hung, hung[0])
+        doors[name] = glb.add_node(name, [n for n in hung if n not in empty], hinge)
         loose -= set(hung)
     gone = {glb.node(part) for part in DOOR_PARTS}
 
@@ -281,18 +410,25 @@ def arrange(glb):
     lid = [glb.node(part) for part in BONNET_PARTS]
     for n in lid:
         hang(glb, n, BONNET_HINGE)
-    bonnet = glb.add_node("BONNET", lid, BONNET_HINGE)
+    empty = join_nodes(glb, lid, lid[0])
+    bonnet = glb.add_node("BONNET", [n for n in lid if n not in empty], BONNET_HINGE)
 
     # The rain looks for glass whose name has no "screen" in it, which is how it tells a windscreen from a display
     glass = doc["nodes"][glb.node("windscreen")]
     glass["name"] = doc["meshes"][glass["mesh"]]["name"] = "windshield"
-    keep_cabin_dry(glb)
     # A far car leaves out what is inside it, which the game too tells by the name: the engine bay is
     next(m for m in doc["materials"] if m["name"] == "bay_details")["name"] = "interior_bay_details"
     # The screen on the dash shows a camera's picture, this many degrees wide, where the door mirrors reflect
     doc["nodes"][glb.node("MIRROR_0")]["extras"]["mirror"]["cameraDeg"] = 60
 
+    # Each corner's brake and upright steer together
+    for c in CORNERS:
+        hub = doc["nodes"][glb.node(f"HUB_{c}")]
+        empty = join_nodes(glb, hub["children"], hub["children"][0])
+        hub["children"] = [n for n in hub["children"] if n not in empty]
+
     fixed = sorted(loose - axle - gone - set(lid))
+    fixed += free_plain_parts(glb, fixed)
     body = glb.add_node("BODY", [*fixed, *doors.values(), bonnet])
     doc["nodes"][car]["children"] = [body, *sorted(axle)]
     doc["scenes"][0]["nodes"] = [car]
