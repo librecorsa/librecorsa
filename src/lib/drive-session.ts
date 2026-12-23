@@ -4492,6 +4492,8 @@ export class DriveSession {
         weakGpu,
         sharpLow: g.sharpLow,
         sharpen: g.sharpen,
+        // Very Low, which this session's copy of the settings calls Low: less on screen
+        lowest: presetChoice === "verylow",
         // The player's Lowest resolution: the resolution rungs stop there (the effects rungs still run)
         minScale: g.autoQualityMinScale,
         order: rungOrder,

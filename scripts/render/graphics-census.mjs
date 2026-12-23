@@ -117,6 +117,14 @@ for (const preset of PRESETS) {
       settings: process.env.SETTINGS ? JSON.parse(process.env.SETTINGS) : {},
       query: process.env.QUERY ?? "",
       context,
+      // The lean circuit says when its thinned meshes are in
+      init: () => {
+        const info = console.info.bind(console);
+        console.info = (...args) => {
+          if (String(args[0]).includes("lean circuit")) window.__lcLeanLine = String(args[0]);
+          info(...args);
+        };
+      },
     });
     const shot = async (name) => {
       if (!process.env.SHOTS) return;
@@ -124,6 +132,10 @@ for (const preset of PRESETS) {
       await page.screenshot({ path: `${process.env.SHOTS}/${preset}-${name}.png` });
     };
     await drive(page);
+    if (preset === "verylow" || process.env.SETTINGS) {
+      const line = await page.waitForFunction(() => window.__lcLeanLine, null, { timeout: 180000, polling: 1000 }).then((h) => h.jsonValue()).catch(() => "no lean circuit line");
+      console.log(`${preset.padEnd(8)} ${line}`);
+    }
     await page.evaluate(() => window.__lcSim.patchSettings((p) => ({ ...p, race: { ...p.race, opponents: 19 } })));
     await page.keyboard.press("Escape");
     await sleep(1500);

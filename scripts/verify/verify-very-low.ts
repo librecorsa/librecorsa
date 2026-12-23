@@ -77,6 +77,10 @@ check("rain streaks and drops on the glass as Low's", RAIN_STREAK_BUDGET.verylow
 check("max visible cars as Low's", autoMaxVisibleCars("verylow", false) === autoMaxVisibleCars("low", false) && autoMaxVisibleCars("verylow", true) === autoMaxVisibleCars("low", true));
 check("no outside mirrors in chase", !chaseOutsideMirrors("verylow"));
 
+// The session's copy of the settings calls Very Low "low": it says the rest through the plan's options
+check("Low with `lowest` plans as Very Low", alike(presetPlan("low", 1, { lowest: true }), presetPlan("verylow", 1)) && alike(presetPlan("low", 1, { lowest: false }), presetPlan("low", 1)));
+check("its ladder too", same(ladderFor("low", 1, { lowest: true }).map((r) => r.id), ladderFor("verylow", 1).map((r) => r.id)));
+
 // ---- one object says what is drawn (drawn-graphics.ts)
 const features = (q: (typeof GRAPHICS_QUALITIES)[number], touch = false, level = 0) =>
   drawnGraphics(q, level ? planAt(q, 1, level, { touch }) : presetPlan(q, 1, { touch }), { touch, straight: straightToScreen(q) });
@@ -186,6 +190,7 @@ check("the chunks are back as three had them with the last view", threes().every
 const read = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");
 const session = read("src/lib/drive-session.ts");
 check("the session draws a copy that says Low", /s\.graphics\.quality === "verylow" \? "low"/.test(session));
+check("and tells the plan it is Very Low", /lowest: presetChoice === "verylow",/.test(session));
 // The context settings in order: a headset's own context, the low-latency canvas, the renderer
 const antialias = [...session.matchAll(/^\s*antialias: (.*),$/gm)].map((m) => m[1]).join();
 check("Very Low's canvas has no anti-aliasing, as Low's", antialias === "true,false,headset", antialias);

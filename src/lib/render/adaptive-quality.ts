@@ -294,6 +294,8 @@ export interface RenderPlan {
 export interface PlanOptions {
   /** Touch device (phones / tablets): disables MSAA in presets and puts resolution rungs last */
   touch?: boolean;
+  /** Very Low's levers that leave less on screen (cars, trees, circuit), for a session whose copy of the settings says Low */
+  lowest?: boolean;
   /** Keep the 1.5x pixel-ratio cap on Low instead of dropping to 1x ("Sharp Low") */
   sharpLow?: boolean;
   /** Contrast-adaptive sharpening in the final post-processing pass */
@@ -346,7 +348,7 @@ export function presetPlan(quality: GraphicsQuality, renderScale: number, opts?:
     return plan;
   }
   const touch = opts?.touch ?? false;
-  const lowest = quality === "verylow";
+  const lowest = quality === "verylow" || opts?.lowest;
   quality = renderQuality(quality); // Very Low plans Low's, with less on screen
   return {
     quality,
@@ -1426,7 +1428,7 @@ let lastSession: { key: string; level: number; atMs: number; order?: readonly Ru
 
 // The Lowest resolution is part of it: a level from another floor's ladder would name another rung
 const choiceKey = (quality: GraphicsQuality, renderScale: number, opts?: PlanOptions) =>
-  `${quality}@${renderScale.toFixed(2)}${opts?.touch ? ":t" : ""}${opts?.sharpLow ? ":s" : ""}${opts?.upscale ? `:u${opts.upscale}` : ""}${opts?.skip?.length ? `:k${opts.skip.join("+")}` : ""}>${minScaleOf(opts).toFixed(2)}`;
+  `${quality}@${renderScale.toFixed(2)}${opts?.touch ? ":t" : ""}${opts?.sharpLow ? ":s" : ""}${opts?.lowest ? ":l" : ""}${opts?.upscale ? `:u${opts.upscale}` : ""}${opts?.skip?.length ? `:k${opts.skip.join("+")}` : ""}>${minScaleOf(opts).toFixed(2)}`;
 
 /**
  * Where a new session starts: one rung better than the last ended, when that was recent and on the same graphics.
