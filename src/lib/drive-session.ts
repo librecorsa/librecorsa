@@ -11847,6 +11847,7 @@ export class DriveSession {
         if (probeGrid) {
           probeGrid.setEnabled(probesOn());
           probeGrid.update(drawDtS, env.sunLight);
+          env.setTownProbes(probeGrid.uniforms.uLcProbeStrength.value);
           // The sun moved after a bake that kept nothing to follow it with: bake again, keeping it this time
           if (followProbeSun && probeGrid.takeFollowRequest()) {
             const follow = followProbeSun;
