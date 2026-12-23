@@ -83,6 +83,8 @@ export interface VenueNightLighting {
    * The map keeps them: the ground is lit by the map either way. At most POOL_HANDOFF_MAX
    */
   setPoolHandoff(slots: ReadonlyArray<{ light: VenueLampLight; weight: number }>): void;
+  /** Has the lamps light what stands under `root` too, which is not the circuit's (a city's traffic). Once each */
+  light?(root: THREE.Object3D): void;
   /** 0 by day .. 1 at night (the environment's night share) */
   setNight(share: number): void;
   setQuality(quality: "low" | "medium" | "high"): void;

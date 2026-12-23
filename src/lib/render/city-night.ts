@@ -566,7 +566,7 @@ export function createCityNight(root: THREE.Object3D, opts: CityNightOptions): V
     if (isLampGlass(set.name)) for (const level of set.levels) for (const mesh of level.view.meshes) lampGlass.add(mesh.material as THREE.Material);
   }
   const patched = new Set<THREE.Material>();
-  root.traverse((o) => {
+  const light = (under: THREE.Object3D) => under.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
@@ -588,6 +588,7 @@ export function createCityNight(root: THREE.Object3D, opts: CityNightOptions): V
       }
     }
   });
+  light(root);
 
   // --- The lamps' halos: one draw of glow points, one of glare --------------------------------------------
   const alight = lamps.filter((l) => l.strength > 0);
@@ -659,6 +660,7 @@ export function createCityNight(root: THREE.Object3D, opts: CityNightOptions): V
     mode: "lamps",
     wetLamps,
     lampLights,
+    light,
     // The map keeps the lamps on every renderer: Ultra's clustered lights hold half of them at most
     setLampPools(): void {},
     setPoolHandoff(slots): void {
