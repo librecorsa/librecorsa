@@ -36,6 +36,11 @@ function check(name: string, ok: boolean, detail = "") {
   if (!ok) failed++;
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The same fields and values, in any order */
+const alike = (a: object, b: object) => same(Object.entries(a).sort(), Object.entries(b).sort());
+/** What Very Low draws less of than Low, and the automatic quality's rungs that do the same */
+const LESS = { leanCars: true, leanTrackside: true, halfMirrors: true, farCars: true, shortScenery: true };
+const TAKEN = ["mirrors", "farCars", "scenery"];
 
 // ---- the helpers
 check("five presets, Very Low first", same(GRAPHICS_QUALITIES, ["verylow", "low", "medium", "high", "ultra"]));
@@ -53,8 +58,10 @@ for (const touch of [false, true]) {
       const tag = `${touch ? "touch" : "desktop"} ${JSON.stringify(extra)} x${scale}`;
       const low = presetPlan("low", scale, opts);
       const very = presetPlan("verylow", scale, opts);
-      check(`plan as Low's: ${tag}`, same(very, low), JSON.stringify(very));
-      check(`automatic quality's ladder as Low's: ${tag}`, same(ladderFor("verylow", scale, opts).map((r) => r.id), ladderFor("low", scale, opts).map((r) => r.id)));
+      // Low's plan with the levers that leave less on screen, and a ladder without the rungs it has taken already
+      check(`plan as Low's but for what it draws less of: ${tag}`, alike(very, { ...low, ...LESS }), JSON.stringify(very));
+      const rungs = ladderFor("low", scale, opts).map((r) => r.id).filter((id) => !TAKEN.includes(id));
+      check(`automatic quality's ladder as Low's without those rungs: ${tag}`, same(ladderFor("verylow", scale, opts).map((r) => r.id), rungs), ladderFor("verylow", scale, opts).map((r) => r.id).join());
       check(`a weak GPU's start as Low's: ${tag}`, weakGpuStartLevel("verylow", scale, opts) === weakGpuStartLevel("low", scale, opts));
     }
   }
@@ -76,7 +83,7 @@ const features = (q: (typeof GRAPHICS_QUALITIES)[number], touch = false, level =
 for (const touch of [false, true]) {
   const { straight: veryStraight, ...very } = features("verylow", touch);
   const { straight: lowStraight, ...low } = features("low", touch);
-  check(`Very Low draws Low's, feature by feature (${touch ? "touch" : "desktop"})`, same(very, low) && veryStraight && !lowStraight);
+  check(`Very Low draws Low's features with less of them (${touch ? "touch" : "desktop"})`, alike(very, { ...low, ...LESS }) && veryStraight && !lowStraight);
 }
 const table = GRAPHICS_QUALITIES.map((q) => {
   const f = features(q);
