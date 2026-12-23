@@ -24,6 +24,7 @@ export const STORAGE_KEYS: readonly { key: string; holds: string }[] = [
   { key: "bugesera.onboarded", holds: "first-run setup done" },
   { key: "bugesera.rumble", holds: "controller vibration" },
   { key: "bugesera.vehicle", holds: "the car last chosen" },
+  { key: "librecorsa.freeRoamCar", holds: "the car last driven in free roam" },
   { key: "bugesera.track", holds: "the circuit last chosen" },
   { key: "bugesera.tyreSetup.<car>", holds: "tyre setup per car" },
   { key: "bugesera.turn", holds: "own relay server for multiplayer" },

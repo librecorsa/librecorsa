@@ -42,6 +42,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   // Synced
   [SETTINGS_KEY]: "synced",
   "bugesera.vehicle": "synced",
+  // The car last driven in free roam (settings/car-choice.ts)
+  "librecorsa.freeRoamCar": "synced",
   "bugesera.track": "synced",
   // The 2026 Prototype's tyre setup has the key without a car (tyre-setup.ts)
   "bugesera.tyreSetup": "synced",

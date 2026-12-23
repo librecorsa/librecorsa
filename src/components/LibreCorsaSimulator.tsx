@@ -269,6 +269,23 @@ const roomCarSwitch = (rule: { vehicle?: VehicleModelId; carClass: CarClassRule 
   if (vehicleModelsFor(rule.carClass).includes(current)) return null;
   return listedVehiclesForClassRule(rule.carClass)[0] ?? null;
 };
+/** The car a room's or a race's rule put the player in on a free-roam map (enforceLobbyCar); null when none has */
+let streetsRoomCar: CarId | null = null;
+/**
+ * The car a circuit or a free-roam map opens with: its own last choice. Where the room's car rule leaves that one out,
+ * the car the player comes from is kept if it is allowed (a GT3 room going out on the streets, a race starting from
+ * them): no car is loaded only to be swapped by enforceLobbyCar
+ */
+const openingCar = (): CarId => {
+  const freeRoam = onFreeRoamMap();
+  const own = loadCarChoice(freeRoam);
+  const mp = getMultiplayerManager();
+  const race = mp.inScheduledRace ? (mp.scheduledRace ?? joiningRace) : null;
+  const rule = race ? { carClass: vehicleClassOf(race.vehicle), vehicle: race.vehicle } : mp.lobby?.settings;
+  if (!rule || !isVehicleRestricted(rule) || !roomCarSwitch(rule, carPhysics(own))) return own;
+  const had = freeRoam ? loadCarChoice(false) : streetsRoomCar;
+  return had && !roomCarSwitch(rule, carPhysics(had)) ? had : own;
+};
 /**
  * The game's own car to race in place of a mod car, or null when the car may race: the others see a car by its
  * vehicle model only, so no mod car runs in a scheduled race (an official result), and none with physics of its own
@@ -399,7 +416,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   const track = useMemo(() => getActiveTrackData(1200), []);
   /** The chosen car, and the vehicle model it drives on */
-  const [carId, setCarId] = useState<CarId>(loadCarChoice);
+  const [carId, setCarId] = useState<CarId>(openingCar);
   const carIdRef = useRef(carId);
   const [vehicleModel, setVehicleModel] = useState<VehicleModelId>(() => carPhysics(carId));
   const vehicleModelRef = useRef(vehicleModel);
@@ -1072,8 +1089,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       vehicleModelRef.current = carPhysics(next);
       setVehicleModel(vehicleModelRef.current);
       setSetupBoardNotice(null);
-      // A career round's car is the round's: the player's own choice stays saved
-      if (opts?.remember !== false) saveCarChoice(next);
+      // A career round's car is the round's: the player's own choice stays saved. Free roam's car is kept apart
+      if (opts?.remember !== false) saveCarChoice(next, onFreeRoamMap());
       session?.setCar(next);
     },
     [session]
@@ -1107,7 +1124,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       const switchTo = roomCarSwitch(rule, vehicleModelRef.current);
       if (!switchTo) return false;
       const target = raceCarFor(switchTo, scheduled);
-      changeCar(target.id);
+      // The car for a free-roam map is the player's own pick there, not a room's
+      const freeRoam = onFreeRoamMap();
+      if (freeRoam) streetsRoomCar = target.id;
+      changeCar(target.id, { remember: !freeRoam });
       showMpCarNotice(tr("game.simulator.carAutoSwitched", { car: target.title, rule: vehicleRuleLabel(rule) }));
       return true;
     },
@@ -2896,7 +2916,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       }
       if (!switched) {
         const modSwap = modCarSwap(carIdRef.current, mp.inScheduledRace);
-        if (modSwap) changeCar(modSwap);
+        if (modSwap) changeCar(modSwap, { remember: !onFreeRoamMap() });
       }
     };
     mp.onRoomCarRule = (rule) => {
