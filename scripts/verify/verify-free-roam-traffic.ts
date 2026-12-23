@@ -14,6 +14,9 @@ import { CROSSES, laneAt, MERGES, parseTraffic, PARTS, type TrafficJson, type Tr
 import { parseTrafficLevel, TRAFFIC_LEVELS, trafficPerKm } from "../../src/lib/traffic/level";
 import { TrafficPlay, type TrafficTouch } from "../../src/lib/traffic/play";
 import { STEP_S, TrafficSim } from "../../src/lib/traffic/sim";
+import * as THREE from "three";
+import { TrafficCars } from "../../src/lib/render/traffic-cars";
+import { createTrafficMaterial } from "../../src/lib/render/traffic-material";
 import { plainTrafficBodies } from "../../src/lib/render/traffic-bodies";
 import { readTrafficModels } from "../../src/lib/render/traffic-models";
 import { MAX_REMOTE_CARS, REMOTE_CAR_FLOATS, V4RemoteFeed } from "../../src/lib/sim/v4-remote-cars";
@@ -565,6 +568,39 @@ if (existsSync(FILE)) {
     steps += (6 * 60) / STEP_S;
   }
   check("a step costs well under a millisecond", ms / steps < 1.5, `${(ms / steps).toFixed(3)} ms, at 25 steps a second`);
+
+  // A minute behind the wheel at Normal, at 60 frames a second: the steps, the bodies for the physics, the buffers to draw
+  const { models } = readTrafficModels(plainTrafficBodies());
+  const play = new TrafficPlay(city, models, 5);
+  const cars = new TrafficCars(models, createTrafficMaterial(null));
+  const feed = new V4RemoteFeed();
+  const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 3000);
+  const at = { x: 0, y: 0, z: 0, dirX: 1, dirZ: 0 };
+  let [lane, s, drawn] = [city.lanes.find((l) => l.junction < 0 && l.lengthM > 60)!, 0, 0];
+  const frames = 3600;
+  const spent: number[] = [];
+  for (let i = 0; i < frames; i++) {
+    s += 14 / 60;
+    if (s > lane.lengthM) [lane, s] = [city.lanes[lane.next[i % lane.next.length]] ?? city.lanes[0], 0];
+    laneAt(lane, s, 1, at);
+    Object.assign(play.sim.eye, { x: at.x, z: at.z });
+    Object.assign(play.sim.player, { on: true, ...at, vx: at.dirX * 14, vz: at.dirZ * 14 });
+    camera.position.set(at.x, at.y + 1.2, at.z);
+    camera.lookAt(at.x + at.dirX, at.y + 1.2, at.z + at.dirZ);
+    camera.updateMatrixWorld();
+    const from = performance.now();
+    play.setLevel("normal", 12);
+    play.advance(1 / 60, 1000 + i / 60);
+    feed.begin();
+    play.feed(feed, 0.01);
+    cars.update(play.sim, play.alpha, camera, { lights: true, night: 1 }, i / 60, 1 / 60);
+    spent.push(performance.now() - from);
+    drawn += cars.group.children.reduce((n, m) => n + (/_\d$/.test(m.name) ? (m as THREE.InstancedMesh).count : 0), 0);
+  }
+  // (without the worst twentieth: what else this computer is doing)
+  const calm = spent.sort((a, b) => a - b).slice(0, frames * 0.95);
+  const cost = calm.reduce((a, b) => a + b, 0) / calm.length;
+  check("a drawn frame at Normal costs less than a millisecond of the page's thread", cost < 1, `${cost.toFixed(3)} ms, ${(drawn / frames).toFixed(0)} cars drawn, the parked ones with them`);
 } else console.log("(Town13's files are not on this computer: the small city only)");
 
 console.log(failed ? `\n${failed} free roam traffic check(s) failed` : "\nall free roam traffic checks passed");
