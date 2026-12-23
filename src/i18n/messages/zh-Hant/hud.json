@@ -79,7 +79,10 @@
       "tiltMore": "向上仰視",
       "fov": "FOV",
       "fovLess": "縮小視野",
-      "fovMore": "擴大視野"
+      "fovMore": "擴大視野",
+      "halo": "Halo 立柱",
+      "haloShown": "顯示",
+      "haloHidden": "隱藏"
     },
     "viewGroup": "視角",
     "resetView": "重設視角",

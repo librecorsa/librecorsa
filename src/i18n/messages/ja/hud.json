@@ -79,7 +79,10 @@
       "tiltMore": "上向き",
       "fov": "FOV",
       "fovLess": "狭く",
-      "fovMore": "広く"
+      "fovMore": "広く",
+      "halo": "ヘイローの支柱",
+      "haloShown": "表示",
+      "haloHidden": "非表示"
     },
     "viewGroup": "視点",
     "resetView": "視点リセット",

@@ -10766,6 +10766,7 @@ export class DriveSession {
       if (view.driverEye) camera.layers.disable(DRIVER_HEAD_LAYER);
       else camera.layers.enable(DRIVER_HEAD_LAYER);
       setDriverBodyOutsideView(view.anchor === null);
+      carRig.setHaloPillarShown?.(settings.hud.haloPillar || !view.inCabin);
 
       // A race times its own laps: the car's best lap went at its start (`clearLapTimes`), and the delta's reference
       // lap with it (in practice a new run keeps it: the same car, the same session)

@@ -696,6 +696,11 @@
         "static": "Bloccato"
       }
     },
+    "haloPillar": {
+      "label": "Pilone dell'halo",
+      "hint": "Il montante davanti a te nelle viste onboard della LC26 e della LC25",
+      "offCar": "Solo LC26 e LC25"
+    },
     "wheelScreen": {
       "label": "Schermo del volante",
       "hint": "La pagina sul volante della LC26 e della LC25",

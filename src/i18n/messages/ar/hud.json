@@ -79,7 +79,10 @@
       "tiltMore": "إمالة للأعلى",
       "fov": "FOV",
       "fovLess": "أضيق",
-      "fovMore": "أوسع"
+      "fovMore": "أوسع",
+      "halo": "عمود الهالة",
+      "haloShown": "ظاهر",
+      "haloHidden": "مخفي"
     },
     "viewGroup": "المنظور",
     "resetView": "إعادة تعيين المنظور",

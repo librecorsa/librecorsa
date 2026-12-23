@@ -52,6 +52,9 @@ export interface CameraModeSpec {
   virtualMirror: "always" | "noSideMirrors" | "onRequest" | "never";
 }
 
+/** The cars with a halo, whose pillar the player can leave out of the views from inside (`hud.haloPillar`) */
+export const HALO_CARS: readonly string[] = ["lc26", "lc25"];
+
 export const CAMERA_MODES: Readonly<Record<CameraMode, CameraModeSpec>> = {
   chase_close: {
     get label() { return t("game.camera.chaseClose"); },

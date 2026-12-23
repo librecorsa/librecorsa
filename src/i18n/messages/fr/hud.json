@@ -79,7 +79,10 @@
       "tiltMore": "Incliner vers le haut",
       "fov": "FOV",
       "fovLess": "Plus étroit",
-      "fovMore": "Plus large"
+      "fovMore": "Plus large",
+      "halo": "Pilier du halo",
+      "haloShown": "Visible",
+      "haloHidden": "Masqué"
     },
     "viewGroup": "Vue",
     "resetView": "Réinitialiser la vue",

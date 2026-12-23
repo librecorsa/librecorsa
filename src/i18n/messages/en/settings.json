@@ -696,6 +696,11 @@
         "static": "Locked"
       }
     },
+    "haloPillar": {
+      "label": "Halo pillar",
+      "hint": "The upright in front of you in the LC26 and LC25 onboard views",
+      "offCar": "LC26 and LC25 only"
+    },
     "wheelScreen": {
       "label": "Wheel screen",
       "hint": "Display page on the LC26 and LC25 steering wheel",

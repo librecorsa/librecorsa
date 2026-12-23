@@ -696,6 +696,11 @@
         "static": "Terkunci"
       }
     },
+    "haloPillar": {
+      "label": "Tiang halo",
+      "hint": "Tiang di depan Anda pada tampilan onboard LC26 dan LC25",
+      "offCar": "Hanya LC26 dan LC25"
+    },
     "wheelScreen": {
       "label": "Layar setir",
       "hint": "Halaman di setir LC26 dan LC25",

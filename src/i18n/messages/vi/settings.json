@@ -696,6 +696,11 @@
         "static": "Khóa cố định"
       }
     },
+    "haloPillar": {
+      "label": "Trụ halo",
+      "hint": "Trụ đứng trước mặt bạn trong các góc nhìn trên xe của LC26 và LC25",
+      "offCar": "Chỉ LC26 và LC25"
+    },
     "wheelScreen": {
       "label": "Màn hình vô lăng",
       "hint": "Trang hiển thị trên vô lăng của LC26 và LC25",

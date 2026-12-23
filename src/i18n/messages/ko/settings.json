@@ -696,6 +696,11 @@
         "static": "고정"
       }
     },
+    "haloPillar": {
+      "label": "헤일로 기둥",
+      "hint": "LC26과 LC25의 온보드 시점에서 정면에 보이는 기둥",
+      "offCar": "LC26과 LC25 전용"
+    },
     "wheelScreen": {
       "label": "휠 화면",
       "hint": "LC26과 LC25 휠에 표시되는 페이지",

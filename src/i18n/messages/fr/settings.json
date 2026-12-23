@@ -696,6 +696,11 @@
         "static": "Verrouillé"
       }
     },
+    "haloPillar": {
+      "label": "Pilier du halo",
+      "hint": "Le montant devant vous dans les vues embarquées de la LC26 et de la LC25",
+      "offCar": "LC26 et LC25 uniquement"
+    },
     "wheelScreen": {
       "label": "Écran du volant",
       "hint": "La page affichée sur le volant de la LC26 et de la LC25",

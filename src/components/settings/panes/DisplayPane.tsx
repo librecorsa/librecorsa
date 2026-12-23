@@ -32,6 +32,7 @@ import {
   fullPodium,
   headMovement,
   helmetCam,
+  haloPillar,
   wheelScreen,
   helmetCamStrength,
   inputTrace,
@@ -265,7 +266,7 @@ export function HudMessagesTab() {
   );
 }
 
-export const CAMERA_ROWS = [defaultView, fieldOfView, headMovement, helmetCam, helmetCamStrength, wheelScreen];
+export const CAMERA_ROWS = [defaultView, fieldOfView, headMovement, helmetCam, helmetCamStrength, haloPillar, wheelScreen];
 export const SCREEN_ROWS = [screensMode, screenSize, screenDistance, screenBezel, sideAngle, eyeHeight];
 export const UNIT_ROWS = [speedUnit, temperatureUnit, pressureUnit];
 

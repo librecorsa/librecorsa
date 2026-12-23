@@ -696,6 +696,11 @@
         "static": "Sabit"
       }
     },
+    "haloPillar": {
+      "label": "Halo direği",
+      "hint": "LC26 ve LC25'in araç içi görünümlerinde önünüzdeki direk",
+      "offCar": "Yalnızca LC26 ve LC25"
+    },
     "wheelScreen": {
       "label": "Direksiyon ekranı",
       "hint": "LC26 ve LC25'in direksiyonundaki sayfa",
