@@ -27,8 +27,8 @@ HEIGHT_TOLERANCE_M = 0.02
 EDGE_IN_M = 10
 EDGE_ROOM_M = 8
 # Two ways through a junction are in each other's way where their middle lines are closer than this (m): two cars' half
-# widths and a hand's breadth between them
-APART_M = 2.35
+# widths (one of them a lorry) and a hand's breadth between them
+APART_M = 2.6
 # Straight on up to this turn (degrees)
 STRAIGHT_DEG = 30
 MPH = 0.44704
@@ -251,7 +251,8 @@ def main():
                 if came in lanes:
                     joins[came].add(key)
 
-    # ---- Only what can be driven for ever: the largest set of lanes each of which leads to all the others
+    # ---- Only what can be driven for ever: the largest set of lanes each of which leads to all the others, without a
+    # change of lanes (a lane that ends would have to be left in time, which a queue beside it does not allow)
     beside = defaultdict(list)
     for (rid, k, lane), what in lanes.items():
         if what['junction'] != '-1':
@@ -260,7 +261,7 @@ def main():
             if other != 0 and other * lane > 0 and (rid, k, other) in lanes:
                 beside[(rid, k, lane)].append((rid, k, other))
     order = {key: i for i, key in enumerate(sorted(lanes, key=lambda q: (int(q[0]), q[1], q[2])))}
-    edges = {key: sorted([*joins[key], *beside[key]], key=order.get) for key in order}
+    edges = {key: sorted(joins[key], key=order.get) for key in order}
     index, low, on, stack, groups, count = {}, {}, set(), [], [], 0
     for start in order:
         if start in index:
