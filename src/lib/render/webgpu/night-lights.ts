@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { If, abs, cameraViewMatrix, cross, dot, max, normalize, normalView, positionView, renderGroup, smoothstep, uniform, vec4 } from "three/tsl";
+import { If, abs, cameraViewMatrix, cross, dot, float, max, normalize, normalView, positionView, renderGroup, smoothstep, uniform, vec4 } from "three/tsl";
 import ClusteredLightsNode from "three/examples/jsm/tsl/lighting/ClusteredLightsNode.js";
 import type { HeadlightBeam } from "../car-headlights";
 import { BEAM_IRRADIANCE_MAX, HEADLIGHT_BEAM_DECAY, LOW_BEAM_GAIN } from "../car-headlights";
@@ -131,10 +131,12 @@ interface DirectLight {
 }
 /** What of a material's build `setupDirectLight` adds a light to (three's NodeBuilder) */
 interface LitBuilder {
+  material?: THREE.Material | null;
   context: { reflectedLight: { directSpecular?: V3 }; lightingModel: { clearcoatSpecularDirect?: V3 | null; sheenSpecularDirect?: V3 | null } };
 }
 interface ClusteredShading {
   _getLightData(index: unknown): ClusteredLight;
+  setupLights(builder: LitBuilder, lightNodes: unknown[]): void;
   setupDirectLight(builder: LitBuilder, lightNode: ClusteredShading, lightData: DirectLight): void;
 }
 
@@ -162,11 +164,22 @@ const toCabin = uniform(new THREE.Matrix4())
   });
 
 /**
+ * The most all the other cars' beams together put on a car's body. High's light the circuit alone, never a car; held
+ * each to BEAM_IRRADIANCE_MAX like a board's, three cars close behind burnt a white car's tail to one flat glare. The
+ * limit is on the light, before the surface's angle to it, so the body keeps its shape
+ */
+export const CAR_BEAMS_MAX = 1.4;
+
+/** A car's body or anything else patched as one (car-surface.ts). `applyNodePatch` has it in the key a build is kept by */
+const isCarSurface = (material: THREE.Material | null | undefined): boolean => material?.customProgramCacheKey().includes("|np:car-surface") === true;
+
+/**
  * The light of another car's beam, as High has it (opponent-beams.ts): the low beam's shape, dark above its cut-off,
  * and never more on a surface than BEAM_IRRADIANCE_MAX. As a bare cone it burnt whatever faced it: a car close behind
- * turned the player's cockpit and tail white, a car ahead the boards and barriers beside the road
+ * turned the player's cockpit and tail white, a car ahead the boards and barriers beside the road.
+ * `room` (a car's body): the share of CAR_BEAMS_MAX the beams before this one left, which it takes its part of
  */
-export function otherBeamLight(light: ClusteredLight, { lightDirection, lightColor }: DirectLight): V3 {
+export function otherBeamLight(light: ClusteredLight, { lightDirection, lightColor }: DirectLight, room: Room | null = null): V3 {
   const ray = lightDirection.negate();
   const fwd = normalize(light.spotDirection).negate();
   const right = normalize(cross(fwd, cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz));
@@ -175,7 +188,7 @@ export function otherBeamLight(light: ClusteredLight, { lightDirection, lightCol
   const ahead = max(dot(ray, fwd), 0.1);
   const shape = lowBeamLite(dot(ray, right).div(ahead).mul(57.29578) as unknown as F, dot(ray, up).div(ahead).mul(57.29578) as unknown as F);
   const shaped = lightColor.mul(shape.mul(LOW_BEAM_GAIN)).toVar();
-  const falling = max(shaped.x, max(shaped.y, shaped.z)).mul(max(dot(normalView, lightDirection), 0));
+  const strongest = max(shaped.x, max(shaped.y, shaped.z));
   // ... and none of one from behind inside the car the camera rides in
   const inCabin = toCabin.mul(vec4(positionView, 1)).xyz.toVar();
   const inside = smoothstep(CABIN_SIDE_M[0], CABIN_SIDE_M[1], abs(inCabin.x))
@@ -183,7 +196,17 @@ export function otherBeamLight(light: ClusteredLight, { lightDirection, lightCol
     .mul(smoothstep(CABIN_AHEAD_M[0], CABIN_AHEAD_M[1], inCabin.z).oneMinus())
     .mul(smoothstep(-CABIN_BEHIND_M[1], -CABIN_BEHIND_M[0], inCabin.z));
   const behind = smoothstep(-1, 0, toCabin.mul(vec4(light.viewPosition, 1)).z).oneMinus();
-  return shaped.div(falling.div(BEAM_IRRADIANCE_MAX).add(1)).mul(inside.mul(behind).oneMinus()) as unknown as V3;
+  const seen = inside.mul(behind).oneMinus();
+  const facing = max(dot(normalView, lightDirection), 0);
+  if (!room) {
+    const falling = strongest.mul(facing);
+    return shaped.div(falling.div(BEAM_IRRADIANCE_MAX).add(1)).mul(seen) as unknown as V3;
+  }
+  const over = strongest.div(CAR_BEAMS_MAX).toVar();
+  const lit = shaped.div(over.add(1)).mul(room).mul(seen).toVar();
+  // (one the surface faces away from takes no part: a car behind left the nose none of an oncoming one's)
+  room.mulAssign(over.div(over.add(1)).mul(seen).mul(smoothstep(0, 0.1, facing)).oneMinus());
+  return lit as unknown as V3;
 }
 
 /**
@@ -191,6 +214,9 @@ export function otherBeamLight(light: ClusteredLight, { lightDirection, lightCol
  * properties into its cache key, so a light on it had every lit material built again with each one that was built
  */
 const lightRead = new WeakMap<object, ClusteredLight>();
+/** What the beams so far leave of CAR_BEAMS_MAX (1 before the first): per car material's build and clustered node */
+type Room = F & { mulAssign(by: unknown): void };
+const roomLeft = new WeakMap<LitBuilder, Map<object, Room>>();
 
 /**
  * Lights the other cars' beams as `otherBeamLight` in the clustered loop, the circuit's lamps as three does. A beam
@@ -209,6 +235,15 @@ function shapeBeams(node: Clustered): void {
     lightRead.set(node, light);
     return light;
   };
+  const lit = own.setupLights.bind(node);
+  own.setupLights = (builder, lightNodes) => {
+    // (before the loop over the lights, which is built next: every beam takes its part of the one sum)
+    if (isCarSurface(builder.material)) {
+      const rooms = roomLeft.get(builder) ?? new Map<object, Room>();
+      roomLeft.set(builder, rooms.set(node, float(1).toVar() as unknown as Room));
+    }
+    lit(builder, lightNodes);
+  };
   const direct = own.setupDirectLight.bind(node);
   // (a material's own lights node hands its lights to the scene's: the light read is on the node that hands it)
   own.setupDirectLight = (builder, lightNode, lightData) => {
@@ -220,7 +255,7 @@ function shapeBeams(node: Clustered): void {
     const lightColor = lightData.lightColor.toVar();
     const isBeam = light.decay.lessThan(BEAM_DECAY_BELOW);
     If(isBeam, () => {
-      lightColor.assign(otherBeamLight(light, { lightDirection: lightData.lightDirection, lightColor }));
+      lightColor.assign(otherBeamLight(light, { lightDirection: lightData.lightDirection, lightColor }, roomLeft.get(builder)?.get(lightNode)));
     });
     const { reflectedLight, lightingModel } = builder.context;
     const mirrored = [reflectedLight.directSpecular, lightingModel.clearcoatSpecularDirect, lightingModel.sheenSpecularDirect]
