@@ -118,7 +118,7 @@ async function walkTo(run, press, row) {
   return false;
 }
 /** Keyboard and pad: into the Display pane, Custom picked, the slider moved singly, held, and to LIMIT */
-async function limitByNav(run, press, hold) {
+async function limitByNav(run, press, hold, heldAtLeast) {
   const { page } = run;
   await openDisplaySettings(page);
   await page.getByRole("tab", { name: /display/i }).first().focus();
@@ -146,7 +146,7 @@ async function limitByNav(run, press, hold) {
   await hold("right", 1500);
   await sleep(300);
   const held = await limitValue(page);
-  expect(run, held - before >= 15, `holding right for 1.5 s speeds up (${before} to ${held})`);
+  expect(run, held - before >= heldAtLeast, `holding right for 1.5 s moves at least ${heldAtLeast} (${before} to ${held})`);
   for (let i = 0; i < 80; i++) {
     const v = await limitValue(page);
     if (v === LIMIT) break;
@@ -364,7 +364,8 @@ const CHECKS = {
         }
         await page.keyboard.up(KEY[k]);
       };
-      if (!(await limitByNav(run, press, hold))) return;
+      // A held key speeds up
+      if (!(await limitByNav(run, press, hold, 15))) return;
       await limitHeld(run, () => backOut(page, press), LIMIT);
     },
   },
@@ -379,7 +380,8 @@ const CHECKS = {
         await set(k, false);
       };
       const press = (k) => hold(k, 90).then(() => sleep(90));
-      if (!(await limitByNav(run, press, hold))) return;
+      // The pad repeats at one pace
+      if (!(await limitByNav(run, press, hold, 5))) return;
       await limitHeld(run, () => backOut(page, press), LIMIT);
     },
   },
@@ -404,6 +406,9 @@ const CHECKS = {
       await sleep(600);
       const tapped = await limitValue(page);
       expect(run, Math.abs(tapped - 120) <= 8, `a tap on the track sets about 120 (${tapped})`);
+      // The track must not have moved with that first change
+      const after = await slider.boundingBox();
+      expect(run, Math.abs(after.x - box.x) < 2 && Math.abs(after.y - box.y) < 2 && Math.abs(after.width - box.width) < 16, `the track stays put (${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)} px to ${Math.round(after.x)},${Math.round(after.y)} ${Math.round(after.width)} px)`);
       const cdp = await page.context().newCDPSession(page);
       const touch = (type, p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [p] : [] });
       const [from, to] = [at(tapped), at(LIMIT)];
