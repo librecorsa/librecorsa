@@ -49,9 +49,9 @@ def case(p, at, size, name, sockets, fins=0, wide=None):
 def plug(p, at, M, r=0.012):
     """A round locking plug: its flange with four screws' worth of plate, the knurled ring, and the rubber boot of its cable"""
     K.box(p, at + M @ [0, 0.0012, 0], (2.5 * r, 0.0024, 2.5 * r), K.DETAIL, M, r=0.004, bevel=0.0005, colour="dark")
-    K.spin(p, [(0.002, 0.88 * r), (0.007, 0.88 * r)], M, at, segs=12, colour="alloy")
-    K.spin(p, [(0.007, r), (0.021, r), (0.022, 0.80 * r)], M, at, segs=14, strip="knurl", crisp=40)
-    K.spin(p, [(0.022, 0.78 * r), (0.030, 0.60 * r), (0.046, 0.46 * r)], M, at, segs=10, colour="rubber")
+    K.spin(p, [(0.002, 0.88 * r), (0.007, 0.88 * r)], M, at, segs=10, colour="alloy")
+    K.spin(p, [(0.007, r), (0.021, r), (0.022, 0.80 * r)], M, at, segs=12, strip="knurl", crisp=40)
+    K.spin(p, [(0.022, 0.78 * r), (0.030, 0.60 * r), (0.046, 0.46 * r)], M, at, segs=8, colour="rubber")
     return at + M @ [0, 0.044, 0]
 
 
@@ -88,7 +88,7 @@ def looms(p):
     loom = curve(np.array([(-0.170, BULKHEAD_Y - 0.01, 0.262), (-0.166, 0.50, 0.205), (-0.166, 0.0, 0.190), (-0.166, -0.35, 0.205), (-0.150, -0.520, 0.360), (-0.110, -0.500, 0.640)]), 5)
     K.pipe(p, loom, 0.0130, "sleeve", 10, wraps=2)
     off = loom + [-0.002, 0, 0.026]
-    tube(p, off, 0.0062, K.NYLON, segs=7)
+    tube(p, off, 0.0062, K.NYLON, segs=6)
     for i in range(3, len(loom) - 5, 4):
         q = loom[i]
         K.box(p, q + [0.010, 0, 0.012], (0.052, 0.0120, 0.062), K.DETAIL, np.stack([[0, 0, 1.0], [0, 1.0, 0], [-1.0, 0, 0]], 1), r=0.014, bevel=0.0016, colour="dark")
@@ -101,7 +101,7 @@ def fire(p):
     the nozzles: one at the driver's legs, one in the engine bay"""
     at = np.array([-0.430, 0.130, FLOOR_Z + 0.086])
     lie = np.stack([[0, 1.0, 0], [1.0, 0, 0], [0, 0, -1.0]], 1)         # its axle towards the tunnel
-    K.spin(p, [(-0.180, 0.0), (-0.180, 0.045), (-0.172, 0.058), (-0.150, 0.066), (0.130, 0.066), (0.154, 0.060), (0.172, 0.040), (0.178, 0.022)], lie, at, K.BARE, segs=28, crisp=40)
+    K.spin(p, [(-0.180, 0.0), (-0.180, 0.045), (-0.172, 0.058), (-0.150, 0.066), (0.130, 0.066), (0.154, 0.060), (0.172, 0.040), (0.178, 0.022)], lie, at, K.BARE, segs=24, crisp=40)
     K.spin(p, [(0.176, 0.024), (0.186, 0.024), (0.187, 0.019), (0.226, 0.019), (0.228, 0.016)], lie, at, segs=14, colour="dark", face="cap")
     wrapped(p, "bottle", at, 0.0664, 0.170, -18, 80, np.eye(3))
     for x in (-0.118, 0.102):
@@ -116,12 +116,12 @@ def fire(p):
     M = np.stack([[1.0, 0, 0], [0, 0.5, 0.866], [0, -0.866, 0.5]], 1)
     K.spin(p, [(0.012, 0.0135), (0.030, 0.0135), (0.032, 0.0125)], M, at + [0.204, 0, 0], segs=16, colour="alloy", face="gauge", face_r=0.0125)
     run = curve(np.array([(-0.200, 0.130, 0.191), (-0.176, 0.090, 0.215), (-0.158, -0.060, 0.262), (-0.156, -0.400, 0.262), (-0.140, -0.640, 0.262), (-0.120, FIREWALL_Y, 0.300)]), 5)
-    tube(p, run, 0.0048, K.BARE, segs=7)
+    tube(p, run, 0.0048, K.BARE, segs=5)
     for i in (9, 14, 19):                                               # clipped along the tunnel's edge
         K.box(p, run[i] + [0.004, 0, 0], (0.016, 0.0120, 0.017), K.DETAIL, r=0.004, bevel=0.0010, colour="dark")
     K.spin(p, [(-0.012, 0.0075), (0.012, 0.0075)], K.turn("x", 0), run[6], segs=6, colour="blue", crisp=70)
     # the nozzle over the tunnel's edge
-    tube(p, curve(np.array([run[9], run[9] + [0.020, -0.030, 0.050], [-0.060, run[9][1] - 0.050, 0.312], [0.040, run[9][1] - 0.060, 0.310]]), 4), 0.0042, K.BARE, segs=7)
+    tube(p, curve(np.array([run[9], run[9] + [0.020, -0.030, 0.050], [-0.060, run[9][1] - 0.050, 0.312], [0.040, run[9][1] - 0.060, 0.310]]), 4), 0.0042, K.BARE, segs=5)
     q = np.array([0.044, run[9][1] - 0.060, 0.312])
     K.box(p, q, (0.020, 0.026, 0.020), K.ALLOY, r=0.004, bevel=0.0012)
     N = np.stack([[0, 1.0, 0], [0.94, 0, -0.34], [-0.34, 0, -0.94]], 1)
@@ -135,7 +135,7 @@ def radio(p):
     K.box(p, c - M[:, 1] * 0.021, (0.128, 0.0420, 0.056), K.ALLOY, M, r=0.006, bevel=0.0020)
     label(p, "radio", M, c + M[:, 1] * 0.0002, 0.116)
     for x in (-0.044, 0.044):
-        K.spin(p, [(0, 0.0095), (0.0110, 0.0085), (0.0120, 0.0075)], M, c + M @ [x, 0, 0.004], segs=16, strip="knurl", face="cap", face_r=0.0075, crisp=40)
+        K.spin(p, [(0, 0.0095), (0.0110, 0.0085), (0.0120, 0.0075)], M, c + M @ [x, 0, 0.004], segs=12, strip="knurl", face="cap", face_r=0.0075, crisp=40)
     for x in (-0.050, 0.050):
         K.brick(p, c + M @ [x, -0.030, -0.030], (0.012, 0.050, 0.020), K.DETAIL, M, "dark")
     end = plug(p, c - M[:, 1] * 0.021 - M[:, 0] * 0.064, np.stack([M[:, 1], -M[:, 0], M[:, 2]], 1), 0.0090)          # in its end
@@ -151,7 +151,7 @@ def radio(p):
     down = np.stack([J[:, 0], -J[:, 2], J[:, 1]], 1)
     top = plug(p, b + J @ [0, 0.0100, -0.0250], down, 0.0080)
     base = curve(np.array([end, end + [-0.004, 0.040, 0.000], (-0.090, 0.430, 0.325), (-0.010, 0.590, 0.420), (0.070, 0.625, 0.585), top - J[:, 2] * 0.040, top]), 20)
-    turns, n = 13, 13 * 8
+    turns, n = 13, 13 * 7
     a, t = np.linspace(0, 2 * np.pi * turns, n), np.linspace(0, 1, n)
     q = np.stack([np.interp(t, np.linspace(0, 1, len(base)), base[:, i]) for i in range(3)], 1)
     fade = np.clip(np.minimum(t - 0.08, 0.90 - t) * 14, 0, 1)[:, None]
@@ -179,7 +179,7 @@ def drink(p):
     K.spin(p, [(0.100, 0.026), (0.122, 0.026), (0.124, 0.022)], up, at, segs=16, strip="knurl", crisp=40, face="cap", face_r=0.022)
     band(p, "drink", at - [0, 0, 0.02], 0.0464, 0.060, -90)
     # its holder: a cup on the tunnel, the plate behind it on two spacers, two straps with their buckles
-    K.spin(p, [(-0.139, 0.044), (-0.137, 0.0525), (-0.092, 0.0525), (-0.090, 0.0505), (-0.090, 0.0465)], up, at, K.NYLON, segs=22, crisp=30)
+    K.spin(p, [(-0.139, 0.044), (-0.137, 0.0525), (-0.092, 0.0525), (-0.090, 0.0505), (-0.090, 0.0465)], up, at, K.NYLON, segs=20, crisp=30)
     F = np.stack([[-1.0, 0, 0], [0, -1.0, 0], [0, 0, 1.0]], 1)
     K.box(p, at + [0, 0.0555, 0.0], (0.064, 0.0080, 0.232), K.ALLOY, F, r=0.010, bevel=0.0016)
     for z in (-0.098, 0.098):
@@ -211,25 +211,25 @@ def blower(p):
     for x in (-0.125, 0.125):
         for y in (-0.095, 0.095):
             K.stud(p, c + [x, y, 0.0900], UP, 0.0070, 0.0020, "quarter_turn", 10, turned=500 * x)
-    K.spin(p, [(0, 0.082), (0.022, 0.082), (0.028, 0.076), (0.029, 0.068)], UP, c + [0.030, -0.006, 0.0895], K.NYLON, segs=28, crisp=30, face="grille", face_r=0.068)
+    K.spin(p, [(0, 0.082), (0.022, 0.082), (0.028, 0.076), (0.029, 0.068)], UP, c + [0.030, -0.006, 0.0895], K.NYLON, segs=24, crisp=30, face="grille", face_r=0.068)
     label(p, "air", UP, c + [-0.092, 0.040, 0.0900], 0.056)
     # where the seat's hose goes in: a flange on the shell's back
     into, n = lying(0.625, -0.030, -0.012)
     out = -n
     x = unit(np.cross(out, [0, 0, 1.0]))
     F = np.stack([x, out, np.cross(x, out)], 1)
-    K.spin(p, [(-0.002, 0.0460), (0.0040, 0.0460), (0.0056, 0.0440), (0.0056, 0.0330), (0.0220, 0.0310), (0.0230, 0.0290)], F, into, K.NYLON, segs=24, crisp=30)
+    K.spin(p, [(-0.002, 0.0460), (0.0040, 0.0460), (0.0056, 0.0440), (0.0056, 0.0330), (0.0220, 0.0310), (0.0230, 0.0290)], F, into, K.NYLON, segs=18, crisp=30)
     for k in range(6):
         a = np.pi / 3 * k + 0.4
-        K.stud(p, into + F @ [0.0392 * np.cos(a), 0.0056, 0.0392 * np.sin(a)], F, 0.0038, 0.0018, "socket", 8)
+        K.stud(p, into + F @ [0.0392 * np.cos(a), 0.0056, 0.0392 * np.sin(a)], F, 0.0038, 0.0018, "socket", 6)
     K.spin(p, [(0.0230, 0.0284), (0.0340, 0.0284)], F, into, segs=18, colour="alloy")
     rail = np.array([0.258, 0.640, under_roof(0.258, 0.640, 0.070)[2]])
     for q, r, run in ((c + [0.145, 0.040, 0.034], 0.0260, [(-0.150, 0.640, 0.330), (0.050, 0.700, 0.430), (0.225, 0.725, 0.500), into + out * 0.080, into + out * 0.018]),
                       (c + [0.080, 0.115, 0.060], 0.0190, [(-0.330, 0.740, 0.420), (-0.250, 0.752, 0.800), (-0.120, 0.755, 1.060), under_roof(0.080, HOOP_Y - 0.035, 0.070), under_roof(0.215, HOOP_Y - 0.048, 0.070), under_roof(0.256, HOOP_Y - 0.100, 0.070), rail, rail + [0.004, -0.045, -0.022]])):
         way = np.array([1.0, 0, 0]) if r > 0.02 else np.array([0, 1.0, 0])
         M = np.stack([np.cross(way, [0, 0, 1.0]), way, [0, 0, 1.0]], 1)
-        K.spin(p, [(-0.004, r + 0.004), (0.014, r + 0.004)], M, q, segs=18, colour="black")
-        K.spin(p, [(0.014, r + 0.0022), (0.026, r + 0.0022)], M, q, segs=18, colour="alloy")                       # the hose's clip
+        K.spin(p, [(-0.004, r + 0.004), (0.014, r + 0.004)], M, q, segs=14, colour="black")
+        K.spin(p, [(0.014, r + 0.0022), (0.026, r + 0.0022)], M, q, segs=14, colour="alloy")                       # the hose's clip
         K.hose(p, curve(np.array([q + way * 0.010, q + way * 0.045, *run]), 8), r, 10)
     # the helmet's hose is strapped to the hoop and to the roof's bar, clear of the hatch's latch, and ends in its coupling
     lash(p, under_roof(0.080, HOOP_Y - 0.035, 0.070), 0.0190, under_roof(0.080, HOOP_Y), 0.0190, (1.0, 0, 0))

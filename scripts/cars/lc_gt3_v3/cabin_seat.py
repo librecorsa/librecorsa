@@ -1,6 +1,6 @@
 """
-The driver's seat: a one-piece carbon shell with deep sides and a head restraint, its edge rolled over; knitted pads sewn in
-panels; the mount. The six belts are there twice, each time as a part of its own, for the game to show one of them: in the empty seat they lie the way they were dropped, their
+The driver's seat: a one-piece carbon shell with deep sides and a head restraint, its edge rolled over; the insert, a block of
+foam moulded to the driver's back and legs and covered in knitted cloth, which fills the shell up to them; the mount. The six belts are there twice, each time as a part of its own, for the game to show one of them: in the empty seat they lie the way they were dropped, their
 buckle on the cushion; round the driver they are pulled tight.
 """
 import functools
@@ -11,7 +11,7 @@ import numpy as np
 import blocks as K
 import trim_sheet as D
 from cabin_cage import HOOP_Y, TUBE
-from cabin_print import label
+from cabin_print import PLACES, corners, label
 from cabin_shell import FLOOR_Z
 from milled import slab
 from skin import Part, grid, grid_normals
@@ -82,22 +82,129 @@ def lying(k, x, off):
     return q, n if n @ (np.array([X, 0.30, 0.62]) - q) > 0 else -n
 
 
+# The insert, taken off the driver whom the game puts in the seat (src/lib/render/shared-driver-hands.ts) as that figure sits in this car, so that its back and thighs rest on it. One row
+# for each station: k on the shell; the insert's face down the middle, (y, z); how much higher it stands 0.08, 0.12 and 0.145 to each side of that; how far up the shell's side it ends (of 1)
+INSERT = [(0.030, 0.012, 0.366, -0.006, 0.000, 0.022, 0.50), (0.085, 0.071, 0.367, -0.003, 0.007, 0.030, 0.52), (0.122, 0.113, 0.378, 0.000, 0.013, 0.038, 0.54), (0.170, 0.169, 0.397, 0.005, 0.019, 0.045, 0.54),
+          (0.228, 0.230, 0.422, 0.008, 0.022, 0.047, 0.50), (0.283, 0.276, 0.444, 0.009, 0.025, 0.048, 0.42), (0.345, 0.314, 0.462, 0.012, 0.030, 0.048, 0.33), (0.405, 0.345, 0.482, 0.015, 0.032, 0.046, 0.33),
+          (0.460, 0.379, 0.507, 0.016, 0.031, 0.043, 0.48), (0.520, 0.411, 0.539, 0.014, 0.027, 0.038, 0.60), (0.580, 0.446, 0.581, 0.011, 0.021, 0.033, 0.68), (0.638, 0.478, 0.631, 0.010, 0.018, 0.030, 0.74),
+          (0.698, 0.505, 0.690, 0.013, 0.023, 0.035, 0.78), (0.752, 0.515, 0.747, 0.017, 0.030, 0.043, 0.80), (0.782, 0.516, 0.782, 0.020, 0.036, 0.050, 0.80)]
+PIPING = 0.108                                                                                      # its panels in the middle are sewn to those at the sides this far from the seat's middle
+MIDDLE, EDGE = 14, 10                                                                               # strips across the middle, and across each side
+SEAMS = (0.205, 0.345, 0.530, 0.665)                                                                # and across the seat at these k
+
+
+@functools.cache
+def moulded():
+    T = np.array(INSERT)
+    return Spline(T[:, 0], T[:, 1:])
+
+
+def across(k):
+    """The insert's face at k, from the right of the seat to its left, evenly spaced: the driver's form, over the edge in a soft roll, and down to the shell's side"""
+    y, z, a, b, c, up = moulded()(k)
+    P, d, _T = spine()
+    foot = np.array([np.interp(k, d, P[:, i]) for i in (0, 1)])
+    n = unit(np.array([y, z]) - foot)
+    x = np.linspace(0, 0.145, 30)
+    rise = Spline([-0.145, -0.12, -0.08, 0, 0.08, 0.12, 0.145], [c, b, a, 0, a, b, c])(x)
+    top = np.stack([X + x, y + n[0] * rise, z + n[1] * rise], 1)
+    q, G = section(k, -0.002), shell_points([k], -0.002)[0]
+    half = slice(len(q) // 2, None)
+    end = np.array([np.interp(up * float(SIDE(k)), q[half, 1], G[half, i]) for i in range(3)])
+    run = polyline_resample(np.vstack([(top * [-1, 1, 1] + [2 * X, 0, 0])[:0:-1], top]), n=161)
+    flank = polyline_resample(np.vstack([top[-1:], end[None]]), n=81)[1:]
+    whole = polyline_resample(np.vstack([(flank * [-1, 1, 1] + [2 * X, 0, 0])[::-1], run, flank]), n=241)
+    soft = np.vstack([2 * whole[0] - whole[8:0:-1], whole, 2 * whole[-1] - whole[-2:-10:-1]])
+    for _ in range(2):
+        soft = np.stack([np.convolve(soft[:, i], np.ones(9) / 9, "same") for i in range(3)], 1)
+    soft = np.vstack([whole[:1], soft[9:-9], whole[-1:]])
+    i, j = (np.searchsorted(soft[:, 0], X + s * PIPING) for s in (-1, 1))
+    a, b = (np.array([np.interp(X + s * PIPING, soft[:, 0], soft[:, c]) for c in range(3)])[None] for s in (-1, 1))
+    runs = np.vstack([soft[:i], a]), np.vstack([a, soft[i:j], b]), np.vstack([b, soft[j:]])
+    return np.vstack([polyline_resample(run, n=n + 1)[first:] for run, n, first in zip(runs, (EDGE, MIDDLE, EDGE), (0, 1, 1))])
+
+
+def resting(k, x, off):
+    """A point `off` over the insert's face at k, x to the driver's left of its middle, and the way out of the seat there"""
+    at = lambda k, x: np.array([np.interp(X + x, (G := across(k))[:, 0], G[:, i]) for i in range(3)])
+    q = at(k, x)
+    n = unit(np.cross(at(k, x + 0.008) - at(k, x - 0.008), at(k + 0.012, x) - at(k - 0.012, x)))
+    return q + n * off, n
+
+
+def sewn_on(p, name, k, wide):
+    """A label in the middle of the insert at k, bent as the insert is"""
+    _x, _y, w, h = PLACES[name]
+    a = resting(k - 0.02, 0.0, 0.0)[0], resting(k + 0.02, 0.0, 0.0)[0]
+    tall = 0.04 * wide * h / w / np.linalg.norm(a[1] - a[0])
+    x, z = np.linspace(0.5, -0.5, 7), np.linspace(-0.5, 0.5, 3)
+    V, N = np.array([resting(k + tall * j, wide * i, 0.0014) for j in z for i in x]).transpose(1, 0, 2)
+    (u0, v0), _b, (u1, v1), _d = corners(name)
+    uv = np.stack([np.tile(np.linspace(u0, u1, 7), 3), np.repeat(np.linspace(v0, v1, 3), 7)], 1)
+    i = (np.arange(6) + 7 * np.arange(2)[:, None]).ravel()
+    p.add(V, N, np.concatenate([np.stack([i, i + 1, i + 8], 1), np.stack([i, i + 8, i + 7], 1)]), "interior_print", uv=uv)
+
+
+def insert(p):
+    """The foam insert: one skin over its face, its ends rolled over down to the shell; sewn from panels, and at the top a channel under each shoulder belt"""
+    ks = np.concatenate([np.linspace(INSERT[0][0], 0.30, 12), np.linspace(0.30, 0.46, 9)[1:], np.linspace(0.46, INSERT[-1][0], 12)[1:]])
+    beside = [0.012 / np.linalg.norm(moulded()(k + 0.01)[:2] - moulded()(k)[:2]) * 0.01 for k in SEAMS]
+    ks = np.sort(np.concatenate([ks[(np.abs(ks[:, None] - SEAMS) > 1.3 * np.array(beside)).all(1)]] + [k + np.array([-d, 0, d]) for k, d in zip(SEAMS, beside)]))
+    G = np.array([across(k) for k in ks])
+    out = np.array([X, 0.10, 0.80]) - G
+    N = grid_normals(G)
+    N *= np.sign((N * out).sum())
+    side = np.abs(G[..., 0] - X)
+    groove = np.zeros(side.shape)                                       # pulled in where the panels meet
+    groove[:, [EDGE, EDGE + MIDDLE]] = 0.0050
+    groove[[0, -1]] = 0
+    groove[np.isin(ks, SEAMS), EDGE:EDGE + MIDDLE + 1] = 0.0050
+    channel = np.clip(1.6 - np.abs(side - 0.082) / 0.022, 0, 1)
+    G = G - N * (groove + 0.0060 * channel * np.clip((ks - 0.66) / 0.10, 0, 1)[:, None])[..., None]
+    K.draped(p, np.concatenate([end(G, ks, 0, channel * 0)[::-1], G, end(G, ks, -1, channel)]), K.CLOTH, out=np.array([X, 0.10, 0.80]))
+    for run, n in [(G[1:-1, i], N[1:-1, i]) for i in (EDGE, EDGE + MIDDLE)] + [(G[i, EDGE:EDGE + MIDDLE + 1], N[i, EDGE:EDGE + MIDDLE + 1]) for i in np.flatnonzero(np.isin(ks, SEAMS))]:
+        sewn(p, run, n)
+
+
+def sewn(p, c, n):
+    """A double seam along c on a face that looks along n"""
+    side = unit(np.cross(n, np.gradient(c, axis=0)))
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]
+    p.U[len(p.V)] = np.concatenate([D.strip("seam", far, w) for w in (0.0, 0.5, 1.0)])
+    grid(p, np.stack([c + side * 0.0085 * d + n * (0.0010 + 0.0034 * (d != 0)) for d in (-1, 0, 1)]), K.DETAIL, out=n[None] * np.ones((3, 1, 1)))
+
+
+def end(G, ks, i, channel):
+    """The insert's edge at its front (i 0) or its top (-1): it's rolled over, and runs back to the shell"""
+    run, before = G[i], G[1 if i == 0 else -2]
+    shell = shell_points([ks[i]], -0.002)[0]
+    base = np.stack([run[:, 0], *(np.interp(run[:, 0], shell[:, 0], shell[:, j]) for j in (1, 2))], 1)
+    base[[0, -1]] = run[[0, -1]]
+    deep = np.linalg.norm(base - run, axis=1)[:, None]
+    down = (base - run) / np.maximum(deep, 1e-6)
+    along = run - before
+    along = unit(along - down * (along * down).sum(1, keepdims=True))
+    r = np.minimum(0.016, 0.45 * deep)
+    out = [run + along * r * math.sin(a) + down * r * (1 - math.cos(a)) for a in np.radians((22, 45, 68, 90))]
+    out.append(base + along * r)
+    return np.array([q - along * (0.007 * channel[i][:, None] * f) for q, f in zip(out, (0.4, 0.7, 0.9, 1, 1))])
+
+
 def build(P, L):
     p = P["cabin_seat"] = Part("seat_shell")
     ks = np.concatenate([np.linspace(0, 0.5, 18), np.linspace(0.5, 1, 18)[1:]])
-    A, B = shell_points(ks), shell_points(ks, -0.012)
+    A, B = shell_points(ks), shell_points(ks[::2], -0.012)
     middle = np.array([X, 0.30, 0.62])
     K.draped(p, A, K.CARBON, N=calm(A, middle - A))
     K.draped(p, B, K.CARBON, N=calm(B, B - middle))
     # the edge is rolled over a rope of cloth, all the way round
-    rim = polyline_resample(np.vstack([(r := curve(rolled(0.5 * (A + B)), 2)), r[:1]]), spacing=0.015)[:-1]
-    K.rope(p, rim, 0.0088, K.CARBON)
+    rim = polyline_resample(np.vstack([(r := curve(rolled(shell_points(ks, -0.006)), 2)), r[:1]]), spacing=0.020)[:-1]
+    K.rope(p, rim, 0.0088, K.CARBON, 6)
     m = COLUMNS - 1
-    for k0, k1, i0, i1, thick, seams in ((0.02, 0.30, 0.11, 0.89, 0.030, (0.30, 0.70)), (0.33, 0.50, 0.11, 0.89, 0.024, ()), (0.53, 0.66, 0.09, 0.91, 0.026, (0.28, 0.72)), (0.68, 0.80, 0.13, 0.87, 0.022, (0.28, 0.72)),
-                                         (0.05, 0.30, 0.02, 0.11, 0.020, None), (0.05, 0.30, 0.89, 0.98, 0.020, None), (0.845, 0.985, 0.18, 0.82, 0.030, ()), (0.845, 0.985, 0.02, 0.16, 0.030, ()), (0.845, 0.985, 0.84, 0.98, 0.030, ())):
-        pad(p, k0, k1, int(round(i0 * m)), int(round(i1 * m)) + 1, thick, seams)
-    q, n = lying(0.735, 0.0, 0.0235)
-    label(p, "seat", facing(n), q, 0.085)
+    for k0, k1, i0, i1, thick in ((0.05, 0.30, 0.02, 0.11, 0.020), (0.05, 0.30, 0.89, 0.98, 0.020), (0.845, 0.985, 0.18, 0.82, 0.030), (0.845, 0.985, 0.02, 0.16, 0.030), (0.845, 0.985, 0.84, 0.98, 0.030)):
+        pad(p, k0, k1, int(round(i0 * m)), int(round(i1 * m)) + 1, thick, k1 < 0.5)
+    insert(p)
+    sewn_on(p, "seat", 0.722, 0.085)
     mount(p)
     slots(p)
     P["cabin_belts"], P["cabin_belts_worn"] = Part("BELTS_LOOSE"), Part("BELTS_WORN")
@@ -135,10 +242,8 @@ def facing(n, up=(0, 0, 1.0)):
     return np.stack([np.cross(n, z), n, z], 1)
 
 
-def pad(p, k0, k1, i0, i1, thick, seams):
-    """A cushion laid in the shell, its edges rolled down to it, with double seams where its panels are sewn together. No list of
-    seams: the pads on the sides, which the driver slides in over, are covered in hide and rubbed smooth"""
-    hide, seams = seams is None, seams or ()
+def pad(p, k0, k1, i0, i1, thick, hide):
+    """A cushion laid in the shell, its edges rolled down to it. The pads on the sides, which the driver slides in over, are covered in `hide` and rubbed smooth"""
     rows = max(8, int((k1 - k0) * 42))
     share = lambda n: 0.5 - 0.5 * np.cos(math.pi * np.linspace(0, 1, n))          # close together at the edges, where it rolls over
     ks = k0 + (k1 - k0) * share(rows)
@@ -147,13 +252,10 @@ def pad(p, k0, k1, i0, i1, thick, seams):
     pick = lambda G: np.stack([np.stack([np.interp(fine, np.arange(G.shape[1]), r[:, j]) for j in range(3)], 1) for r in G])
     A, B = pick(shell_points(ks)), pick(shell_points(ks, thick))
     u = np.minimum(share(rows), 1 - share(rows)) * (k1 - k0) * 1.65            # metres from the nearest edge, roughly
-    v = (fine - i0) / (i1 - 1 - i0)
-    v = np.minimum(v, 1 - v) * 0.030 * (i1 - 1 - i0)
+    share_v = (fine - i0) / (i1 - 1 - i0)
+    v = np.minimum(share_v, 1 - share_v) * 0.030 * (i1 - 1 - i0)
     f = np.minimum(u[:, None] / 0.030, 1) * np.minimum(v[None] / 0.030, 1)
     f = np.sqrt(np.clip(1 - (1 - f) ** 2, 0, 1))
-    share_v = (fine - i0) / (i1 - 1 - i0)
-    for s in seams:                                                             # it's pulled in along its seams
-        f = f - 0.18 * np.exp(-((share_v[None] - s) * (i1 - i0) * 0.030 / 0.012) ** 2) * f
     G = A + (B - A) * f[..., None] + (A - B) * 0.02
     if hide:
         far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(G[:, G.shape[1] // 2], axis=0), axis=1))]
@@ -161,48 +263,48 @@ def pad(p, k0, k1, i0, i1, thick, seams):
         grid(p, G, K.DETAIL, out=B - A)
     else:
         K.draped(p, G, K.CLOTH, out=B - A)
-    N = unit(B - A)
-    for s in seams:
-        c = np.array([[np.interp(s, share_v, r[:, j]) for j in range(3)] for r in G])
-        n = np.array([[np.interp(s, share_v, r[:, j]) for j in range(3)] for r in N])
-        side = unit(np.cross(n, np.gradient(c, axis=0)))
-        k = slice(1, -1)
-        far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c[k], axis=0), axis=1))]
-        S = np.stack([c[k] + side[k] * 0.010 * d + n[k] * (0.0010 + 0.0016 * (d != 0)) for d in (-1, 0, 1)])
-        p.U[len(p.V)] = np.concatenate([D.strip("seam", far, w) for w in (0.0, 0.5, 1.0)])
-        grid(p, S, K.DETAIL, out=n[k][None] * np.ones((3, 1, 1)))
 
 
 def mount(p):
     """Two milled side plates on the floor, with slots to move the seat, and the bolts through the shell"""
     for s in (1, -1):
         plate_ = [(-205, -70, 8), (205, -70, 8), (190, -46, 12), (120, 28, 30), (70, 62, 12), (-60, 62, 12), (-120, 30, 30), (-190, -46, 12)]
-        hole = lambda x, z, w, h: K.plaque(w * 1e-3, h * 1e-3, 0.45e-3 * min(w, h)) + np.array([x, z]) * 1e-3
+        hole = lambda x, z, w, h: K.plaque(w * 1e-3, h * 1e-3, 0.45e-3 * min(w, h), 45.0) + np.array([x, z]) * 1e-3
         q = Part("side")
-        slab(q, [K.W.fillet(plate_, 20), hole(-70, 38, 60, 11), hole(60, 38, 60, 11), hole(-60, -12, 66, 40), hole(48, -12, 74, 40)], -0.003, 0.003, K.ALLOY, bevel=0.0010, bevel_material=K.BARE)
+        slab(q, [K.W.fillet(plate_, 45), hole(-70, 38, 60, 11), hole(60, 38, 60, 11), hole(-60, -12, 66, 40), hole(48, -12, 74, 40)], -0.003, 0.003, K.ALLOY, bevel=0.0010, bevel_material=K.BARE)
         c = np.array([X + s * 0.222, 0.270, FLOOR_Z + 0.078])
         p.merge(q.moved(K.turn("z", -90 * s), c))
         for y in (-0.062, 0.050):
-            K.stud(p, c + [s * 0.003, y, 0.038], K.turn("z", -90 * s), 0.0085, 0.0070, "socket", 12)
+            K.stud(p, c + [s * 0.003, y, 0.038], K.turn("z", -90 * s), 0.0085, 0.0070, "socket", 8)
         K.box(p, c + [s * 0.012, 0, -0.0725], (0.030, 0.0060, 0.420), K.ALLOY, K.turn("x", 90), r=0.004, bevel=0.0010)
         for y in (-0.180, -0.060, 0.060, 0.180):
-            K.stud(p, c + [s * 0.016, y, -0.0695], K.turn("x", 90), 0.0062, 0.0048, "socket", 10)
+            K.stud(p, c + [s * 0.016, y, -0.0695], K.turn("x", 90), 0.0062, 0.0048, "socket", 6)
 
 
 def slots(p):
-    """Where the belts come through the shell: a moulded frame round a dark slot"""
+    """Where the belts come through the shell, and through the insert between the legs: a moulded frame round a dark slot"""
     for k, x, size in ((0.812, 0.082, (0.072, 0.020)), (0.812, -0.082, (0.072, 0.020)), (0.150, 0.0, (0.100, 0.022))):
-        q, n = lying(k, x, 0.0005 if k > 0.5 else 0.0310)
+        q, n = lying(k, x, 0.0005) if k > 0.5 else resting(k, x, 0.0005)
         M = facing(n, (0, 0, 1.0) if k > 0.5 else (0, -1.0, 0.0))
         K.box(p, q, (size[0], 0.0060, size[1]), K.NYLON, M, r=0.45 * size[1], bevel=0.0020)
         K.box(p, q + n * 0.0031, (size[0] - 0.010, 0.0004, size[1] - 0.010), K.BLACK, M, r=0.004, bevel=0.0, back=False)
 
 
 def along_seat(keys, per=6):
-    """A run of points lying in the seat through (k, x, how far off the shell), and the way out of the seat at each"""
+    """A run of points lying on the insert through (k, x, how far off it), and the way out of the seat at each"""
     q = curve(np.array(keys, float), per)
-    got = [lying(float(np.clip(k, 0, 1)), x, off) for k, x, off in q]
+    got = [resting(k, x, off) for k, x, off in q]
     return np.array([g[0] for g in got]), np.array([g[1] for g in got])
+
+
+def over_the_top(x):
+    """From the slot in the shell over the insert's top edge, in its channel, to where the strap turns down its face"""
+    k = INSERT[-1][0]
+    (a, n), b = resting(k, x, 0.0), lying(k, x, 0.0)[0]
+    up = unit(np.cross(n, [1.0, 0, 0]))
+    up = up * np.sign(up[2])
+    P = [lying(0.812, x, 0.004)[0], a + 0.70 * (b - a) + up * 0.0135, a + 0.35 * (b - a) + up * 0.0125, a - n * 0.0045 + up * 0.0100]
+    return np.array(P), np.array([up, up, up, unit(n + up)])
 
 
 def strap(p, P, n, width, strip="belt"):
@@ -216,7 +318,7 @@ def slide(p, at, t, n, width):
     M = np.stack([np.cross(n, t), n, t], 1)
     q = Part("slide")
     w = width + 0.012
-    slab(q, [K.plaque(w, 0.036, 0.005), K.plaque(width + 0.002, 0.009, 0.002) + [0, 0.0085], K.plaque(width + 0.002, 0.009, 0.002) + [0, -0.0085]], 0.0024, 0.0054, K.BARE, bevel=0.0007)
+    slab(q, [K.plaque(w, 0.036, 0.005, 45.0), K.plaque(width + 0.002, 0.009, 0.002, 90.0) + [0, 0.0085], K.plaque(width + 0.002, 0.009, 0.002, 90.0) + [0, -0.0085]], 0.0014, 0.0054, K.BARE, bevel=0.0007, back=False)
     K.brick(q, (0, 0.0060, 0.0), (width - 0.002, 0.0026, 0.0075), K.DETAIL, colour="black")
     p.merge(q.moved(M, at))
 
@@ -257,19 +359,20 @@ def worn(p):
 def belts(p, seat):
     """Six straps to one buckle, in the empty seat; what runs behind and beside the `seat` belongs to it"""
     kb, xb = 0.215, 0.012
-    cushion = 0.0325
-    at, n = lying(kb, xb, cushion + 0.012)
+    at, n = resting(kb, xb, 0.012)
     for s in (1, -1):
-        # over the shoulder: from the cage's bar through the shell, down the back rest, then in a slack fold over the cushion
-        keys = [(0.812, s * 0.082, 0.004), (0.785, s * 0.081, 0.026), (0.70, s * 0.078, 0.0255), (0.60, s * 0.070, 0.0305), (0.505, s * 0.064, 0.036), (0.440, s * 0.075, 0.046), (0.375, s * 0.088, 0.038), (0.315, s * 0.078, 0.040), (0.270, s * 0.050, 0.046), (kb + 0.022, xb + s * 0.022, cushion + 0.010)]
-        P, m = along_seat(keys, 5)
+        # over the shoulder: from the cage's bar through the shell, over the insert's top edge and down its face, then in a slack fold over the cushion
+        keys = [(0.755, s * 0.081, -0.0020), (0.70, s * 0.078, 0.0015), (0.60, s * 0.070, 0.0035), (0.505, s * 0.064, 0.0050), (0.440, s * 0.075, 0.0110), (0.375, s * 0.088, 0.0080), (0.315, s * 0.078, 0.0080), (0.270, s * 0.050, 0.0120), (kb + 0.022, xb + s * 0.022, 0.0100)]
+        (P, m), (Q, o) = along_seat(keys, 4), over_the_top(s * 0.082)
+        Q = curve(np.vstack([Q, P[:3]]), 3)[:-6]
+        P, m = np.vstack([Q, P]), unit(np.vstack([curve(np.vstack([o, m[:3]]), 3)[:-6], m]))
         t = strap(p, P, m, 0.050)
         i = int(0.56 * len(P))
         slide(p, P[i], t[i], m[i], 0.050)
         if s > 0:
             j = int(0.23 * len(P))
             label(p, "belt", np.stack([np.cross(m[j], -t[j]), m[j], -t[j]], 1), P[j] + m[j] * 0.0022, 0.030)
-        tail, tm = along_seat([(0.434, s * 0.078, 0.0485), (0.405, s * 0.094, 0.0470), (0.370, s * 0.113, 0.0410), (0.335, s * 0.124, 0.0340)], 4)
+        tail, tm = along_seat([(0.434, s * 0.078, 0.0150), (0.405, s * 0.094, 0.0130), (0.350, s * 0.110, 0.0080), (0.300, s * 0.118, 0.0030)], 4)
         strap(p, tail, tm, 0.047)
         j = int(0.90 * len(P))
         K.patch(p, "belt_stitch", P[j] + m[j] * 0.0016, np.cross(m[j], t[j]), t[j], 0.042)
@@ -278,9 +381,9 @@ def belts(p, seat):
         a = np.linspace(-2.4, 2.4, 9)
         ring = np.stack([np.full(9, X + s * 0.084), HOOP_Y + (TUBE + 0.0022) * -np.cos(a), 0.715 + (TUBE + 0.0022) * np.sin(a)], 1)
         K.tape(seat, ring, (1, 0, 0), 0.050, "belt", 0.0024)                 # and round the bar
-        lap_belt(p, seat, s, kb, xb, cushion)
+        lap_belt(p, seat, s, kb, xb)
         # between the legs
-        P, m = along_seat([(0.150, s * 0.024, 0.0335), (0.170, s * 0.024, 0.044), (0.190, xb + s * 0.016, cushion + 0.012), (kb - 0.016, xb + s * 0.012, cushion + 0.010)], 4)
+        P, m = along_seat([(0.150, s * 0.024, 0.0030), (0.170, s * 0.024, 0.0130), (0.190, xb + s * 0.016, 0.0120), (kb - 0.016, xb + s * 0.012, 0.0100)], 4)
         strap(p, P, m, 0.044)
     buckle(p, at, n)
 
@@ -296,17 +399,17 @@ def in_the_side(k, height, s):
     return face(k, height), face(k, height, -0.012), n if n[0] * s < 0 else -n, along
 
 
-def lap_belt(p, seat, s, kb, xb, cushion):
-    """From its eye bolt on the tunnel or the sill, through a slot in the seat's side, over the cushion to the buckle"""
+def lap_belt(p, seat, s, kb, xb):
+    """From its eye bolt on the tunnel or the sill, through a slot in the seat's side, over the insert's edge to the buckle"""
     a, b, n, along = in_the_side(0.385, 0.100, s)
     M = np.stack([along, n, np.cross(along, n)], 1)
     for at, way in ((a, 1), (b, -1)):
         F = M * [way, way, 1]
         K.box(seat, at + n * way * 0.0005, (0.074, 0.0060, 0.024), K.NYLON, F, r=0.0105, bevel=0.0020)
         K.box(seat, at + n * way * 0.0036, (0.062, 0.0004, 0.011), K.BLACK, F, r=0.0045, bevel=0.0, back=False)
-    # inside: the slack lies on the cushion's edge
-    Q, m = along_seat([(0.335, s * 0.140, 0.040), (0.300, s * 0.108, 0.038), (0.262, s * 0.072, 0.044), (kb + 0.006, xb + s * 0.028, cushion + 0.010)], 5)
-    into = curve(np.array([a, a + n * 0.022 - [0, 0, 0.002], Q[0]]), 6)[:-1]
+    # inside: up beside the insert, and the slack lies over its edge
+    Q, m = along_seat([(0.378, s * 0.184, 0.0075), (0.362, s * 0.168, 0.0060), (0.338, s * 0.146, 0.0050), (0.300, s * 0.108, 0.0050), (0.262, s * 0.072, 0.0110), (kb + 0.006, xb + s * 0.028, 0.0100)], 5)
+    into = curve(np.array([a, a + n * 0.007 + [0, 0, 0.003], Q[0]]), 5)[:-1]
     P = np.concatenate([into, Q])
     t = unit(np.gradient(P, axis=0))
     side = np.cross(m, t[len(into):])
@@ -338,5 +441,5 @@ def buckle(p, at, n):
     K.spin(q, [(0.0052, 0.0215), (0.0120, 0.0205), (0.0135, 0.0190)], np.eye(3), (0, 0, 0), segs=24, strip="knurl", crisp=30, face="buckle", face_r=0.0190)
     for a, w in ((28, 0.040), (-28, 0.040), (92, 0.040), (-92, 0.040), (160, 0.034), (-160, 0.034)):
         R = K.turn("y", a)
-        K.box(q, R @ [0, -0.0030, 0.0360], (w, 0.0026, 0.0200), K.BARE, R, r=0.004, bevel=0.0007)
+        K.box(q, R @ [0, -0.0030, 0.0360], (w, 0.0026, 0.0200), K.BARE, R, r=0.004, bevel=0.0007, back=False)
     p.merge(q.moved(M, at))

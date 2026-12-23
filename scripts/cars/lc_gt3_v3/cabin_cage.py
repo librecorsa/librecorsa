@@ -62,16 +62,16 @@ def build(P, L):
     x = np.linspace(-0.590, 0.590, 15)
     head = np.array([under_roof(q, 0.086 + 0.02 * (abs(q) / 0.59) ** 2) for q in x])
     head[0], head[-1] = corner * [-1, 1, 1], corner
-    tube(p, head, TUBE, K.CAGE, segs=14)
+    tube(p, head, TUBE, K.CAGE, segs=12)
     dash = Dash(L)
     for s in (1, -1):
         f = np.array([s, 1.0, 1.0])
         shoulder = rail[-1]
-        tube(p, run * f, TUBE, K.CAGE, segs=16)
+        tube(p, run * f, TUBE, K.CAGE, segs=14)
         gaiter(p, run, dash, f)
         # the hoop's leg, and its foot on the sill
         hoop = K.bent([[0.735, HOOP_Y, SILL_Z], [0.735, HOOP_Y, 0.800], shoulder, under_roof(0.30, HOOP_Y), under_roof(0.0, HOOP_Y)], [0.16, 0.10, 0.3])
-        tube(p, hoop * f, TUBE, K.CAGE, segs=16)
+        tube(p, hoop * f, TUBE, K.CAGE, segs=14)
         for q in (foot, np.array([0.735, HOOP_Y, SILL_Z])):
             base_plate(p, q * f)
         # the door's cross, and the plates over the middle of it
@@ -80,20 +80,20 @@ def build(P, L):
         out = np.array([0.022, 0, 0])
         for u, v in ((a0, b1), (a1, b0)):
             m = 0.5 * (u + v) + out
-            tube(p, K.bent([u, m, v], 0.6) * f, STAY, K.CAGE, segs=14)
+            tube(p, K.bent([u, m, v], 0.6) * f, STAY, K.CAGE, segs=12)
             for e in (u, v):
                 K.weld(p, K.joint(m * f, (e - m) * f, STAY, e * f, (0, 0, 1), TUBE))
         c = 0.5 * (a0 + b1) + out
         diamond(p, c, f)
         # roof: from the screen's header to the hoop, beside the hatch
         bar = np.array([under_roof(0.300, y, 0.044) for y in np.linspace(0.095, HOOP_Y, 8)]) * f
-        tube(p, bar, STAY, K.CAGE, segs=14)
+        tube(p, bar, STAY, K.CAGE, segs=12)
         K.weld(p, K.joint(bar[1], bar[0] - bar[1], STAY, bar[0], (1, 0, 0), TUBE))
         K.weld(p, K.joint(bar[-2], bar[-1] - bar[-2], STAY, bar[-1], (1, 0, 0), TUBE))
         K.weld(p, K.joint(head[-2] * f, (head[-1] - head[-2]) * f, TUBE, corner * f, bend * f, TUBE))
         # back over the fuel cell
         stay = np.array([under_roof(0.500, HOOP_Y + 0.01, 0.055), [0.500, 1.545, 0.888]]) * f
-        tube(p, stay, STAY, K.CAGE, segs=14)
+        tube(p, stay, STAY, K.CAGE, segs=12)
         K.weld(p, K.joint(stay[1], stay[0] - stay[1], STAY, stay[0], (1, 0, 0), TUBE))
         gusset(p, corner, under_roof(0.608, 0.235), under_roof(0.455, 0.103), f)
         gusset(p, under_roof(0.590, HOOP_Y - 0.004), under_roof(0.606, 0.66), under_roof(0.46, HOOP_Y), f)
@@ -101,14 +101,14 @@ def build(P, L):
         along = polyline_resample(np.array([q for q in run if 0.222 < q[1] < 0.72 and q[2] > 1.0]), spacing=0.045)
         padding(p, along * f, straps=(0.06, 0.36, 0.66, 0.94))
         K.weld(p, K.joint(np.array([0.60 * s, HOOP_Y, 0.715]), (s, 0, 0), TUBE, np.array([0.735 * s, HOOP_Y, 0.715]), (0, 0, 1), TUBE))
-    tube(p, [(-0.735, HOOP_Y, 0.715), (0.735, HOOP_Y, 0.715)], TUBE, K.CAGE, segs=16)             # the belts' bar
+    tube(p, [(-0.735, HOOP_Y, 0.715), (0.735, HOOP_Y, 0.715)], TUBE, K.CAGE, segs=14)             # the belts' bar
     a, b = np.array([0.600, HOOP_Y, 1.080]), np.array([-0.725, HOOP_Y, 0.275])
-    tube(p, [a, b], STAY, K.CAGE, segs=14)
+    tube(p, [a, b], STAY, K.CAGE, segs=12)
     m = 0.5 * (a + b)
     K.weld(p, K.joint(m, b - m, STAY, b, (0, 0, 1), TUBE))
     tube(p, [(-0.742, -0.440, 0.706), (0.742, -0.440, 0.706)], STAY, K.CAGE, segs=10)             # inside the dash
     a, b = np.array([-0.500, 1.500, 0.905]), np.array([0.440, HOOP_Y + 0.02, 1.130])
-    tube(p, [a, b], STAY, K.CAGE, segs=14)
+    tube(p, [a, b], STAY, K.CAGE, segs=12)
     m = 0.5 * (a + b)
     K.weld(p, K.joint(m, a - m, STAY, a, (0, 1, 0.1), STAY))
     padding(p, np.array([under_roof(k, HOOP_Y) for k in np.linspace(0.230, 0.500, 5)]), straps=(0.12, 0.88))
@@ -191,7 +191,7 @@ def base_plate(p, at):
     K.box(p, at + [out, 0, 0.0025], (0.088, 0.0060, 0.130), K.CAGE, UP, r=0.012, bevel=0.0012)
     for x in (-0.031, 0.031):
         for y in (-0.050, 0.050):
-            K.spin(p, [(0, 0.0105), (0.0012, 0.0105), (0.0012, 0.0070)], UP, at + [out + x, y, 0.0055], segs=14, colour="alloy")
+            K.spin(p, [(0, 0.0105), (0.0012, 0.0105), (0.0012, 0.0070)], UP, at + [out + x, y, 0.0055], segs=10, colour="alloy")
             K.stud(p, at + [out + x, y, 0.0067], UP, 0.0078, 0.0060, "stud", 6, turned=700 * x + 300 * y)
     a = np.linspace(0, 2 * math.pi, 12, endpoint=False)
     K.weld(p, at + np.stack([(TUBE + 0.001) * np.cos(a), (TUBE + 0.001) * np.sin(a), 0 * a + 0.0060], 1))
