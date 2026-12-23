@@ -372,7 +372,7 @@ export class SimVisualFxManager {
   private graphicsQuality: 'low' | 'medium' | 'high' = 'high';
   /** Auto-quality `farCars` rung: earlier instanced-pool & far-LOD handover and halved CPU puff/debris budgets */
   private simplerOpponents = false;
-  /** Very Low's other cars: all drawn by the pool, without the parts nobody sees, the far level sooner */
+  /** Very Low's other cars: all drawn by the pool, without the parts nobody sees */
   private leanOpponents = false;
   /** Active puff particle budget (scaled by quality and halved under `simplerOpponents`) */
   private particleBudget: number = PARTICLE_BUDGET.high;
@@ -405,7 +405,7 @@ export class SimVisualFxManager {
     const quality = this.graphicsQuality;
     const simple = this.simplerOpponents;
     // The AI cars hand over to their one-draw far level (car-far-lod.ts) sooner on phones, lighter tiers, and under `farCars`
-    this.carPool.setFarPixels(...(this.leanOpponents ? LEAN_FAR_PX[phone ? 'phone' : 'desk'] : farPixelsFor(quality, phone, simple)));
+    this.carPool.setFarPixels(...(this.leanOpponents ? LEAN_FAR_PX : farPixelsFor(quality, phone, simple)));
     const baseDebris = phone ? DEBRIS_BUDGET.phone : DEBRIS_BUDGET[quality];
     this.debrisPool.setBudget(simple ? Math.max(16, Math.round(baseDebris * 0.5)) : baseDebris);
     const baseRate = phone || quality === 'low' ? 0.4 : quality === 'medium' ? 0.65 : 1;
@@ -1915,8 +1915,11 @@ export class SimVisualFxManager {
  * samples cost ~25 µs a car per frame at full detail, so the radii are generous (chase and TV shots frame cars well
  * away from the player's)
  */
-/** Very Low's handover, px: a car about 15 m ahead is on its far level */
-const LEAN_FAR_PX: Record<'desk' | 'phone', [number, number]> = { desk: [260, 190], phone: [220, 155] };
+/**
+ * Very Low's handover, px: Low's distance, where the far level's colours and shape still read clean (nearer it shows
+ * gaps), over a narrow band: with no anti-aliasing the dithered crossfade shows as speckles
+ */
+const LEAN_FAR_PX: [number, number] = [95, 85];
 
 /** The far level's handover (start, full) in px of a car's length on its render target; `?carFarPx` overrides */
 function farPixelsFor(quality: 'low' | 'medium' | 'high', phone: boolean, simpler = false): [number, number] {
