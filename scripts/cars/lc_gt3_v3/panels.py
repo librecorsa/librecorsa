@@ -208,6 +208,9 @@ def guides(L, only=None):
     return G
 
 
+SMOOTH = dict(even=0.20, angle=4.5)     # the painted skin's mesh: how far its shading may lie beside the form, and how far it may bend from one point to the next (degrees)
+
+
 def build_panels(L, H, face, only=None):
     """Every body panel as a dict of Parts. H: the holes cut in them (loops on the surface) and those holes' edges, from
     the modules that fill them. `face` cuts the panels ahead of the front wheel. `only`: just the panels named"""
@@ -221,7 +224,7 @@ def build_panels(L, H, face, only=None):
         if only is None or name in only:
             p = P[name] = Part(title)
             panel(p, form, fam, [loop] + H.get(name, []), material, corner=corner, edges=[(GAP, r, flange)] + H.get(name + "_edges", []),
-                  guides=G.get(name, ()), **kw)
+                  guides=G.get(name, ()), **{**(SMOOTH if material == PAINT else {}), **kw})
 
     B, D = BASE, DOOR
     foot = split_at(L["dlo_foot"], 0.585)

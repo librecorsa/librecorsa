@@ -181,9 +181,10 @@ def fill(loops, pts, scale=(1.0, 1.0), runs=()):
     return Q, T, back
 
 
-def lattice(land, normal, loops, h=0.045, angle=7.0, smallest=0.0032, clear=0.35):
+def lattice(land, normal, loops, h=0.045, angle=7.0, smallest=0.0032, clear=0.35, even=None):
     """Loose points for a region: a grid of cells h wide, each halved (along the way it bends) until the surface turns
-    less than `angle` degrees across it"""
+    less than `angle` degrees across it. `even`: and until halfway between its corners the surface faces, to that many degrees, where
+    shading that runs evenly from corner to corner says it does; a highlight's edge then has no kinks"""
     P = np.concatenate(loops)
     lo, hi = P.min(0), P.max(0)
     nx, ny = max(1, int(np.ceil((hi[0] - lo[0]) / h))), max(1, int(np.ceil((hi[1] - lo[1]) / h)))
@@ -225,6 +226,11 @@ def lattice(land, normal, loops, h=0.045, angle=7.0, smallest=0.0032, clear=0.35
         w, hh = c - a, d - b
         su = (du < cos) & (w > 2 * smallest)
         sv = (dv < cos) & (hh > 2 * smallest)
+        if even:
+            tell = math.cos(math.radians(even))
+            for one, two, x, y, sel, wide in (((n00, n10, (a + c) / 2, b, su, w), (n01, n11, (a + c) / 2, d, su, w), (n00, n01, a, (b + d) / 2, sv, hh), (n10, n11, c, (b + d) / 2, sv, hh))):
+                off = ((unit(one + two) * normals(np.stack([x, y], 1))).sum(1) < tell) & (wide > 0.007)
+                sel |= off
         both = (mid < cos) & ~su & ~sv & (np.maximum(w, hh) > 2 * smallest)
         su |= both & (w >= hh)
         sv |= both & (hh > w)
@@ -356,7 +362,7 @@ def crest(P, n):
 
 
 def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h=0.045, angle=7.0, edge_h=0.030,
-          corner=0.006, edge_material=None, sink=0.0, roll=2, edges=None, guides=()):
+          corner=0.006, edge_material=None, sink=0.0, roll=2, edges=None, guides=(), even=None):
     """A panel of `form` bounded by `loops`: 3D polylines on the surface, the first the outline, the rest holes. Each is
     held back by gap/2 and rolled over r into a flange. `edges` gives (gap, r, flange) per loop where they differ;
     `corner` rounds the loops' corners (a number, or a function of the place). `sink` drops the whole panel below the surface (glass). `guides`: (rows, mask) pairs, rows of points that follow a
@@ -402,7 +408,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         lim = np.linalg.norm(dq, axis=1, keepdims=True)
         dq *= np.minimum(1.0, 4 * abs(g / 2 + rr) / np.maximum(lim, 1e-12))
         held.append(q + dq)
-    pts = lattice(land, form.normal, held, h=h, angle=angle)
+    pts = lattice(land, form.normal, held, h=h, angle=angle, even=even)
     if len(guides):
         P = land(pts)
         for _rows, mask in guides:
