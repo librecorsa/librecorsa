@@ -215,7 +215,7 @@ export class FloorSparks {
       if (window?.outline && window.outline.count > 0) {
         // The plank's outline: the skids, where they are on the road
         const total = outlineSparkCounts(window, car.vxMs, SPARK_CLEARANCE_M, _outlineCounts);
-        if (total > 0) emitted = this.emitOutline(car, window, body);
+        if (total > 0) emitted = this.emitOutline(car, window, body, Math.min(1, MAX_SPARKS_PER_FRAME / total));
       } else if (window && window.count > 0) {
         const total = plankSparkCounts(window, car.vxMs, SPARK_CLEARANCE_M, _counts);
         if (total > 0) emitted = this.emit(car, window, body);
@@ -363,9 +363,10 @@ export class FloorSparks {
 
   /**
    * Throws the sparks owed (`_outlineCounts`) from each skid of `w`'s outline, on the road under it; returns how many.
-   * `body`: the drawn plank's ends, onto which the outline's span is laid end to end
+   * `body`: the drawn plank's ends, onto which the outline's span is laid end to end. `scale`: the share of them the
+   * frame can throw, each skid giving up as much, so a burst at both ends isn't all at the front
    */
-  private emitOutline(car: SparkingCar, w: PlankContactTelemetry, body: DrawnPlank | null): number {
+  private emitOutline(car: SparkingCar, w: PlankContactTelemetry, body: DrawnPlank | null, scale: number): number {
     const o = w.outline!;
     const q = car.worldQuaternion;
     const forward = this.fwd.set(0, 0, 1).applyQuaternion(q);
@@ -381,7 +382,7 @@ export class FloorSparks {
     let heaviest = -1;
     let thrown = 0;
     for (let k = 0; k < o.count; k++) {
-      const owed = _outlineCounts[k];
+      const owed = _outlineCounts[k] * scale;
       let n = Math.floor(owed) + (Math.random() < owed - Math.floor(owed) ? 1 : 0);
       n = Math.min(n, MAX_SPARKS_PER_FRAME - thrown);
       if (n <= 0) continue;
@@ -390,7 +391,7 @@ export class FloorSparks {
       const z = toBody(o.points[3 * k + 2]);
       const clear = o.minClearanceM[k] < PLANK_FAR_M ? THREE.MathUtils.clamp(o.minClearanceM[k], -0.03, 0.05) : 0;
       const roadY = py - clear;
-      if (owed > (heaviest >= 0 ? _outlineCounts[heaviest] : 0)) heaviest = k;
+      if (_outlineCounts[k] > (heaviest >= 0 ? _outlineCounts[heaviest] : 0)) heaviest = k;
       for (let i = 0; i < n; i++) {
         _local.set(px + (Math.random() * 2 - 1) * SKID_HALF_WIDTH_M, roadY, z).applyQuaternion(q).add(car.worldPosition);
         const ground = _local.y;

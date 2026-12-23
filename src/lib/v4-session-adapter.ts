@@ -1065,25 +1065,28 @@ export class V4PlaySession {
     return f;
   }
 
-  /** The drawn car's plank, for the car V4 runs, and the car `sparkCar()` gives */
+  /** The car's plank, for the car V4 runs, and the car `sparkCar()` gives */
   private plank: { of: VehicleModelId; probe: PlankProbe } | null = null;
   private readonly sparkProxy = { vxMs: 0, telemetry: {} } as { -readonly [K in keyof SparkingCar]: SparkingCar[K] };
 
   /**
-   * The car `fxCar()` gave this frame for the floor sparks, its plank read against `ground` where it is drawn
-   * (plank-probe.ts): V4's frames carry no plank contact. Null: `fxCar()` gave none, or there is no ground to read. Call
-   * it once a frame, for a car that throws sparks: each call adds the frame's `dtS` to the contact's window
+   * The car `fxCar()` gave this frame for the floor sparks, its plank read against `ground` (plank-probe.ts): V4's
+   * frames carry no plank contact. It is read at the pose V4 published, not at the drawn one, which is that pose carried
+   * ahead (`drawnPose()`); the sparks leave the drawn car. Null: `fxCar()` gave none, or there is no ground to read.
+   * Call it once a frame, for a car that throws sparks: each call adds the frame's `dtS` to the contact's window
    */
   sparkCar(ground: GroundQuery | null, dtS: number): SparkingCar | null {
     const vehicle = this.spawnedVehicle;
     const config = vehicle !== null ? CAR_CONFIGS[vehicle] : undefined;
-    if (!this.fxReady || this.drawnTel === null || !ground || vehicle === null || !config) return null;
+    const p = this.pose;
+    if (!this.fxReady || this.drawnTel === null || !ground || vehicle === null || !config || !p?.valid) return null;
     if (this.plank?.of !== vehicle) this.plank = { of: vehicle, probe: new PlankProbe(config) };
     const { fxProxy: f, sparkProxy: s } = this;
     s.worldPosition = f.worldPosition;
     s.worldQuaternion = f.worldQuaternion;
     s.vxMs = f.vxMs;
-    s.telemetry.plankContact = this.plank.probe.probe(f.worldPosition, f.worldQuaternion, ground, dtS);
+    const v = p.vel;
+    s.telemetry.plankContact = this.plank.probe.probe(p.pos, p.quat, ground, dtS, Math.hypot(v[0], v[1], v[2]));
     return s;
   }
 

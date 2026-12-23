@@ -15,8 +15,10 @@
  * 4. The plank's outline (`AeroData.plankOutline`): only its skids spark, where its own probe puts them on the road;
  *    the physics' work at an end goes to that end's skids on the road and nowhere else; it crosses the worker whole.
  *    The LC26's outline is the 2026 rules' plank, and probing it changes nothing the car does.
- * 5. V4's car, whose frames carry no plank contact: its skids are read against the road where the page draws it, on
- *    every car that sparks, and a car clear of the road costs two ground lookups.
+ * 5. V4's car, whose frames carry no plank contact: its skids are read against the road at the pose V4 published (not at
+ *    the drawn one, carried ahead of it), on every car that sparks, and a car clear of the road costs two ground lookups.
+ *    Its friction work is worked out on the page with V4's own plank: the numbers are the ones in the Rust source, a hard
+ *    touch throws many times a light one's sparks, and on the physics that logs its own work it comes to the same.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
@@ -24,6 +26,7 @@ import { FloorSparks, outlineSparkCounts, plankSparkCounts, SPARK_CLEARANCE_M } 
 import type { GpuParticleGroup, GpuParticleSink, GpuParticleSpawn } from '../../src/lib/render/gpu-particles-gpu';
 import { copyPlankContact, drainPlankContact, mergePlankContact, newPlankContact, newPlankOutline, PLANK_FAR_M, PLANK_OUTLINE_MAX } from '../../src/lib/sim/plank-contact';
 import { createGroundHit, type GroundHit } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
+import { PLANK_EXP_CAP_M, PLANK_FRICTION, PLANK_HALF_WIDTH_M, PLANK_RATE, PlankProbe } from '../../src/lib/sim/plank-probe';
 import { v4CarConfig, V4PlaySession } from '../../src/lib/v4-session-adapter';
 import type { PlankContactTelemetry, VehicleModelId } from '../../src/types/f1';
 
@@ -246,7 +249,7 @@ console.log('\n== The plank\'s outline, from made-up contact');
   check('two outlines merge: time on the road added, least clearance kept', Math.abs(b.outline!.contactS[2] - 0.01) < 1e-12 && b.outline!.minClearanceM[2] === -0.002 && b.outline!.count === 4);
 }
 
-console.log('\n== V4\'s car: its plank read against the road where the page draws it');
+console.log('\n== V4\'s car: its plank read against the road at V4\'s own pose');
 {
   /** A level road at `roadY`, and how often it was asked */
   const road = { roadY: 0, asked: 0 };
@@ -257,27 +260,35 @@ console.log('\n== V4\'s car: its plank read against the road where the page draw
       return true;
     },
   };
-  /** V4's session as it is once it draws `vehicle` at `at` (its sim and HUD left out) */
-  const drawing = (vehicle: VehicleModelId, at: THREE.Vector3, q: THREE.Quaternion) =>
+  /** V4's session as it is with `vehicle` at `pose` (its sim and HUD left out), drawn at `at` */
+  const drawing = (vehicle: VehicleModelId, pose: { pos: number[]; quat: number[] }, at: THREE.Vector3, q: THREE.Quaternion) =>
     Object.assign(Object.create(V4PlaySession.prototype) as Pick<V4PlaySession, 'sparkCar'>, {
       spawnedVehicle: vehicle, fxReady: true, drawnTel: {}, plank: null, sparkProxy: { vxMs: 0, telemetry: {} },
       fxProxy: { worldPosition: at, worldQuaternion: q, vxMs: SPEED },
+      drive: { coordinator: { bridge: { poses: [{ valid: true, vel: [0, 0, SPEED], ...pose }] } } },
     });
   const DT = 1 / 60;
-  /** Sparks a second off a car held `clearM` over the road at 300 km/h, and what it takes to know */
-  const thrown = (vehicle: VehicleModelId, clearM: number, pitchRad = 0) => {
+  /** Sparks a second off a car held `clearM` over the road at 300 km/h (drawn `drawnUpM` higher), and what it takes to know */
+  const thrown = (vehicle: VehicleModelId, clearM: number, pitchRad = 0, drawnUpM = 0) => {
     const cfg = v4CarConfig(vehicle)!;
     const y = cfg.chassis.cgHeight + (cfg.aero.plankOutline?.y ?? cfg.aero.plank?.y ?? cfg.aero.floorOffsetY);
     const at = new THREE.Vector3(10, road.roadY + clearM - y, 50);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitchRad);
-    const v4 = drawing(vehicle, at, q);
+    const pose = { pos: at.toArray(), quat: q.toArray() };
+    at.y += drawnUpM;
+    const v4 = drawing(vehicle, pose, at, q);
     const fs = new FloorSparks();
     fs.update(DT, v4.sparkCar(ground, DT));
     road.asked = 0;
     const live0: number[] = [];
-    fs.gpuSink = { spawn: (_g, s) => void live0.push(s.z), thicken: { smoke: 2, spray: 2, dust: 2, sparks: 4 } };
-    for (let f = 0; f < 60; f++) fs.update(DT, v4.sparkCar(ground, DT));
-    return { n: live0.length, z: live0.map((z) => z - at.z), asked: road.asked / 60 };
+    const heights: number[] = [];
+    fs.gpuSink = { spawn: (_g, s) => (live0.push(s.z - at.z), void heights.push(s.y - at.y)), thicken: { smoke: 2, spray: 2, dust: 2, sparks: 4 } };
+    // (driving on: the road's texture under it changes)
+    for (let f = 0; f < 60; f++) {
+      at.z = pose.pos[2] += SPEED * DT;
+      fs.update(DT, v4.sparkCar(ground, DT));
+    }
+    return { n: live0.length, z: live0, y: heights, asked: road.asked / 60 };
   };
   // (well past the road's own texture, some 3 mm of it)
   const down = thrown('lc26', -0.01);
@@ -292,6 +303,30 @@ console.log('\n== V4\'s car: its plank read against the road where the page draw
     const off = thrown(id, 0.04);
     check(`${id}: from both ends of its plank on the road, none off it`, on.z.some((z) => z > 0) && on.z.some((z) => z < 0) && off.n === 0, `${on.n} and ${off.n} a second`);
   }
+  // The pose V4 published, not the one carried ahead for drawing, which puts the nose in the road under braking
+  const drawnIn = thrown('lc26', 0.012, 0, -0.022);
+  check('drawn 10 mm into the road, clear of it on V4: none', drawnIn.n === 0, `${drawnIn.n} a second`);
+  const drawnOff = thrown('lc26', -0.01, 0, 0.022);
+  check('on the road on V4, drawn clear of it: they come off the drawn car', drawnOff.n > 60 && drawnOff.y.every((y) => y > 0 && y < 0.12), `${drawnOff.n} a second`);
+  // Its friction work: V4's own plank, worked out here
+  const rust = readFileSync('crates/lc-sim/src/vehicle/helpers.rs', 'utf8');
+  for (const [name, here] of Object.entries({ PLANK_RATE, PLANK_FRICTION, PLANK_HALF_WIDTH_M, PLANK_EXP_CAP_M })) {
+    const there = Number(new RegExp(`pub const ${name}: f64 = ([\\d_.]+);`).exec(rust)?.[1].replaceAll('_', ''));
+    check(`${name} is V4's (crates/lc-sim/src/vehicle/helpers.rs)`, there === here, `${here} here, ${there} there`);
+  }
+  const pressed = (depthM: number) => {
+    const cfg = v4CarConfig('lc26')!;
+    const probe = new PlankProbe(cfg);
+    const c = probe.probe([10, road.roadY - depthM - cfg.chassis.cgHeight - cfg.aero.plank!.y, 50], [0, 0, 0, 1], ground, DT, SPEED);
+    return c.workJ[0];
+  };
+  check('1 mm into the road at 300 km/h: 2,000 N at each end, 35 % of it friction', Math.abs(pressed(0.001) - 0.35 * 2000 * SPEED * DT) < 1e-6, `${pressed(0.001).toFixed(0)} J a frame`);
+  const light = thrown('lc26', -0.0001);
+  const hard = thrown('lc26', -0.002);
+  check('a hard touch bursts, a light one throws a few', light.n > 0 && hard.n > 4 * light.n, `${hard.n} a second 2 mm in, ${light.n} at 0.1 mm`);
+  check('a burst over the most a frame throws is shared by both ends', hard.z.filter((z) => z > 0).length > hard.n / 4 && hard.z.filter((z) => z < 0).length > hard.n / 4, `${hard.z.filter((z) => z > 0).length} front, ${hard.z.filter((z) => z < 0).length} rear`);
+  const block = new PlankProbe(v4CarConfig('lc-lmdh')!);
+  check('a car with a wearing skid block is read at its four corners', block.contact.count === 4 && block.contact.points.slice(0, 6).filter((x) => Math.abs(x) === PLANK_HALF_WIDTH_M).length === 2);
   const page = readFileSync('src/lib/drive-session.ts', 'utf8');
   check('the page gives the sparks the car V4 draws', /v4Play\.sparkCar\(/.test(page) && !/v4Fx === null \? fxCar : null/.test(page));
 }
@@ -446,6 +481,8 @@ async function main(): Promise<void> {
     let outlineOnS = 0;
     let skidOnS = 0;
     let apart = 0;
+    // The same car read by the page's probe of its pose, as V4's is
+    const probe = new PlankProbe(v4CarConfig('lc26')!);
     // From the flying start past the T1 kerb and on to s ≈ 2800 m, where the front of the floor strikes
     for (let t = 0; t < 70; t += 1 / 120) {
       car.step(1 / 120, {});
@@ -459,6 +496,8 @@ async function main(): Promise<void> {
       work += w.workJ[0] + w.workJ[1];
       minClear = Math.min(minClear, w.minClearanceM[0], w.minClearanceM[1]);
       drainPlankContact(w);
+      const { x, y, z } = car.worldPosition;
+      probe.probe([x, y, z], car.worldQuaternion.toArray(), car.groundQuery!, 1 / 120, car.vxMs);
     }
     proto.addForceAt = add;
     proto.applyPlankContact = plank;
@@ -467,6 +506,8 @@ async function main(): Promise<void> {
     check('the export logs the contact time of exactly the substeps the plank pushed', Math.abs(contactS - pushedS) <= 1e-9 * Math.max(pushedS, 1e-3),`${(contactS * 1000).toFixed(2)} ms logged, ${(pushedS * 1000).toFixed(2)} ms pushed`);
     check('its peak normal force within the pushes (friction on top: ≤ √(1 + 0.35²))', peak > 0 && peak <= maxPush + 1e-6 && peak >= maxPush / Math.hypot(1, 0.35) - 1e-6, `${peak.toFixed(0)} N, push ${maxPush.toFixed(0)} N`);
     check('and friction work slid off', work > 0, `${work.toFixed(0)} J`);
+    const read = probe.contact.workJ[0] + probe.contact.workJ[1];
+    check('read off its pose 120 times a second, as V4\'s car is, the work comes to the same', Math.abs(read / work - 1) < 0.1, `${read.toFixed(0)} J`);
     check('probing the plank\'s outline changes nothing the car does', apart === 0 && bare.vehicle.config.aero.plankOutline === undefined, `${apart} m (or m/s) apart`);
     check('the outline meets the road where the floor strikes, its skids too', outlineOnS + skidOnS > 0 && skidOnS > 0, `skids ${(skidOnS * 1000).toFixed(0)} ms, plank ${(outlineOnS * 1000).toFixed(0)} ms`);
     // The rules' plank (Section C, C3.6 and RV-PLANK) from the axles: XF = 430 to XR = -350, the front skid at XF = 500
