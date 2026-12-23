@@ -6,7 +6,9 @@
  * up to a hundred times the light the beams are held to. In a night race a car close behind turned the player's
  * cockpit and tail white, and the cars ahead burnt out the boards and barriers beside the road. Behind the player, in
  * the mirrors and on the TV cameras, a field's lamps turned the whole road white: by the material's own mirror image of
- * each lamp, which at a grazing angle has no limit, and by day as by night.
+ * each lamp, which at a grazing angle has no limit, and by day as by night. And the player's own white car, seen from
+ * behind with three cars after it, was one flat glare: each beam kept to the limit of a board beside the road, all of
+ * them added.
  *
  * The shader's own nodes are worked out here with numbers: a light through the lights node the renderer gets, on
  * surfaces round a beam, against the profile in plain numbers (headlight-profile.ts) and High's formula.
@@ -21,7 +23,9 @@ import * as TSL from "three/tsl";
 import { BEAM_IRRADIANCE_MAX, beamDaylightShare, HEADLIGHT_BEAM_DECAY, LOW_BEAM_GAIN, type HeadlightBeam } from "../../src/lib/render/car-headlights";
 import { lowBeamLite } from "../../src/lib/render/headlight-profile";
 import { CONE_OUTER_RAD } from "../../src/lib/render/opponent-beams";
-import { createNightLights, installClusteredLighting } from "../../src/lib/render/webgpu/night-lights";
+import { prepareCarSurfaceMaterial } from "../../src/lib/render/car-surface";
+import { CAR_BEAMS_MAX, createNightLights, installClusteredLighting } from "../../src/lib/render/webgpu/night-lights";
+import "../../src/lib/render/webgpu/car-surface";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -215,6 +219,49 @@ function shade(lamp: THREE.Vector3, dir: THREE.Vector3, intensity: number, decay
   return { light: lit, onSurface: lit * Math.max(normal.dot(direction), 0), mirrored: sums.map((sum) => (work(sum, known) as number) - 0.5) };
 }
 
+/**
+ * What the headlights at `lamps`, along `dir` (one for all, or each its own), put together on a surface of `material` at the origin facing `normal`:
+ * the lights node set up for the material's build, then its loop over the lights
+ */
+function together(lamps: THREE.Vector3[], dir: THREE.Vector3 | THREE.Vector3[], intensity: number, decay: number, normal: THREE.Vector3, material: THREE.Material): number {
+  const proto = Object.getPrototypeOf(renderer.lighting.createNode([])) as Record<string, unknown>;
+  const three = { _getLightData: proto._getLightData, setupLights: proto.setupLights };
+  const given: { light: AnyNode; facing: number }[] = [];
+  camera.position.set(0, 3, -60);
+  camera.updateMatrixWorld(true);
+  const seen = (v: THREE.Vector3) => v.clone().sub(camera.position);
+  let block: AnyNode[];
+  try {
+    proto._getLightData = (i: number) => {
+      const p = seen(lamps[i]);
+      const along = Array.isArray(dir) ? dir[i] : dir;
+      return { viewPosition: tsl.vec3(p.x, p.y, p.z), color: tsl.vec3(intensity, intensity, intensity), decay: tsl.float(decay), spotDirection: tsl.vec3(-along.x * 6, -along.y * 6, -along.z * 6) };
+    };
+    proto.setupLights = () => {};
+    const node = renderer.lighting.createNode([]) as unknown as Record<string, (...a: unknown[]) => void>;
+    const builder = { material, context: { reflectedLight: {}, lightingModel: { direct: (d: { lightColor: AnyNode; facing: number }) => given.push({ light: d.lightColor, facing: d.facing }) } } };
+    block = built(() => {
+      node.setupLights(builder, []);
+      lamps.forEach((lamp, i) => {
+        const to = lamp.clone().normalize();
+        const raw = (intensity * Math.max(0, 1 - (lamp.length() / 280) ** 4) ** 2) / Math.pow(lamp.length(), decay);
+        node._getLightData(i);
+        node.setupDirectLight(builder, node, { lightDirection: tsl.vec3(to.x, to.y, to.z), lightColor: tsl.vec3(raw, raw, raw), facing: Math.max(normal.dot(to), 0) });
+      });
+    });
+  } finally {
+    Object.assign(proto, three);
+  }
+  const at = seen(new THREE.Vector3());
+  const known = new Map<unknown, Num>([
+    [tsl.normalView, normal.toArray()],
+    [tsl.positionView, at.toArray()],
+    [tsl.cameraViewMatrix, [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]],
+  ]);
+  run(block, known);
+  return given.reduce((sum, g) => sum + Math.max(...(work(g.light, known) as number[])) * g.facing, 0);
+}
+
 // A GT3's merged lamp (car-headlights.ts beam): 1.0 m up, aimed at 0.35 m 48 m on
 const LAMP = new THREE.Vector3(0, 1.0, 0);
 const DIR = new THREE.Vector3(0, 0.35 - 1.0, 48).normalize();
@@ -275,6 +322,34 @@ const FACING = new THREE.Vector3(0, 0, -1);
   // Looking back at a field: the camera ahead of the car, the road between them seen at a grazing angle
   const seen = [8, 20, 40].flatMap((d) => [false, true].map((own) => shade(LAMP, DIR, INTENSITY, HEADLIGHT_BEAM_DECAY, new THREE.Vector3(0, 0, d), UP, own, new THREE.Vector3(0, 1.4, 60)).mirrored));
   check("another car's beam has no mirror image of its own in the road or the paint, as on High", seen.flat().every((m) => m === 0), [...new Set(seen.flat())].join(", "));
+}
+{
+  // The player's white tail, 0.6 m up, the camera behind it: cars 9, 16 and 24 m back, all with their beams on it
+  const paint = new THREE.MeshPhysicalMaterial({ color: 0xffffff });
+  prepareCarSurfaceMaterial(paint);
+  const board = new THREE.MeshStandardMaterial({ color: 0xffffff });
+  const behind = [[-0.8, 9], [1.2, 16], [-0.4, 24]].map(([x, d]) => new THREE.Vector3(x, LAMP.y - 0.6, -d));
+  const field = [...behind, ...Array.from({ length: 16 }, (_, i) => new THREE.Vector3(i % 2 ? 1.5 : -1.5, LAMP.y - 0.6, -32 - 8 * i))];
+  const beams = (lamps: THREE.Vector3[], normal: THREE.Vector3, m: THREE.Material = paint) => together(lamps, DIR, INTENSITY, HEADLIGHT_BEAM_DECAY, normal, m);
+  const three = beams(behind, FACING);
+  const all = beams(field, FACING);
+  check("all the cars behind together put no more on a car's body than its limit", all <= CAR_BEAMS_MAX && three > 0.5 * CAR_BEAMS_MAX, `three cars ${three.toFixed(2)}, nineteen ${all.toFixed(2)} of ${CAR_BEAMS_MAX}`);
+  // Seen at Lusail at night, a GT3's white bumper with a car 9 m behind and more after it: 251 of 255 with a board's limit
+  // for each, 158 with 2.4 for all together, about 130 with 1.4, 39 to 47 with none of their light
+  check("...which is well under what turns white paint to a flat glare", CAR_BEAMS_MAX < 2 && beams(behind, FACING, board) > 3, `a board there takes ${beams(behind, FACING, board).toFixed(2)}`);
+  const order = beams([...behind].reverse(), FACING);
+  check("...whichever of them is worked out first", Math.abs(order / three - 1) < 0.02, `${order.toFixed(3)}, ${three.toFixed(3)}`);
+  // On the nose, an oncoming car's beam with a car behind worked out before it, and after
+  const oncoming = new THREE.Vector3(0.5, LAMP.y - 0.6, 12);
+  const its = new THREE.Vector3(DIR.x, DIR.y, -DIR.z);
+  const nose = [[behind[0], oncoming], [oncoming, behind[0]]].map((lamps, k) => together(lamps, k ? [its, DIR] : [DIR, its], INTENSITY, HEADLIGHT_BEAM_DECAY, new THREE.Vector3(0, 0, 1), paint));
+  check("...and a car behind takes none of an oncoming one's light off the nose", Math.min(...nose) > 0.9 * CAR_BEAMS_MAX && Math.abs(nose[0] - nose[1]) < 1e-6, nose.map((x) => x.toFixed(2)).join(", "));
+  // A deck that leans away: as much less as its angle, so the body keeps its shape (a limit on the surface lit both alike)
+  const deck = new THREE.Vector3(0, Math.sin(1.37), -Math.cos(1.37));
+  const lean = beams(behind.slice(0, 1), deck) / beams(behind.slice(0, 1), FACING);
+  check("...and a panel that leans away takes less, by its angle", lean > 0.15 && lean < 0.3, `${(lean * 100).toFixed(0)} % at 78 deg`);
+  const lamp = (m: THREE.Material) => together([new THREE.Vector3(0, 15, 0)], new THREE.Vector3(0, -1, 0), 3000, 2, UP, m);
+  check("a circuit's lamps light a car as they do the road", Math.abs(lamp(paint) - lamp(board)) < 1e-9 && lamp(paint) > 10, lamp(paint).toFixed(2));
 }
 {
   // The lights as the session has them: told apart by their fall-off alone
