@@ -37,7 +37,10 @@ import { modelNormalMatrix, modelWorldMatrixInverse, velocity } from "three/tsl"
  * whose instance buffers are written again for every render (dynamic usage). Everything else they read is checked as
  * a static draw's is (three's observer is told of the buffers' new versions first, so its other checks still run);
  * when it all holds, the draw uploads its buffers and takes the shared refresh instead of a full one (each draw of
- * a writer is at least a shared refresh: its previous-instance buffer is copied after the draw).
+ * a writer is at least a shared refresh: its previous-instance buffer is copied after the draw). Those are its vertex
+ * buffers and, for a geometry with more attributes than leave room for the matrices among WebGPU's eight vertex buffers
+ * (Instance.js `canReferenceInstanceData`), the uniform buffers of its own three puts the matrices in: a shared refresh
+ * uploads neither.
  *
  * three upgrade: check `NodeManager.needsRefresh` / `NodeMaterialObserver.needsRefresh` / `equals` still have these
  * names and meanings, that `ReferenceNode.node`, `Object3DNode.uniformNode` / `.scope` hold, and `RenderObjectRefreshType`
@@ -52,7 +55,7 @@ const FULL = 2;
 const MATRIX_SCOPES = new Set(["worldMatrix", "position", "scale", "direction", "radius"]);
 
 interface InstancedLike {
-  instanceMatrix?: { version: number } | null;
+  instanceMatrix?: { version: number; array?: unknown } | null;
   instanceColor?: { version: number } | null;
 }
 interface Loose {
@@ -72,6 +75,8 @@ interface UniformEntry {
 interface BindingLike extends Loose {
   groupNode?: { shared?: boolean };
   uniforms?: UniformEntry[];
+  /** (a buffer node's uniform buffer) the node */
+  nodeUniform?: { node?: { value?: unknown } };
   isSampledTexture?: boolean;
   isSampler?: boolean;
   isStorageBuffer?: boolean;
@@ -192,6 +197,11 @@ interface Record {
   textures: BindingLike[];
   /** Storage bindings, and the attribute and version each had at the last check */
   storages: { binding: BindingLike; attribute: unknown; version: number }[];
+  /**
+   * (an instance writer) the buffer nodes' uniform buffers of its own (its instance matrices, the previous ones), and
+   * for the matrices the version it holds (null: uploaded at every refresh, what it holds has no version to read)
+   */
+  buffers: { binding: BindingLike; version: number | null }[];
   movedFrame: number;
   /** The world matrix the last check saw (tells a move from other changes when three's check fails) */
   matrix: Float64Array;
@@ -368,15 +378,20 @@ function recordFor(records: WeakMap<RenderObjectLike, Record | null>, ro: Render
   if (plan && (!dynamic || writer)) {
     const textures: BindingLike[] = [];
     const storages: Record["storages"] = [];
+    const buffers: Record["buffers"] = [];
+    const inst = ro.object as unknown as InstancedLike;
     for (const group of ro.getBindings()) {
       for (const b of group.bindings) {
         if (b.groupNode?.shared === true) continue;
         if (b.isSampledTexture || b.isSampler) textures.push(b);
         else if (b.isStorageBuffer) storages.push({ binding: b, attribute: b.attribute ?? null, version: b.attribute?.version ?? -1 });
+        else if (writer && b.isNodeUniformBuffer === true) {
+          const current = inst.instanceMatrix != null && b.nodeUniform?.node?.value === inst.instanceMatrix.array;
+          buffers.push({ binding: b, version: current ? -1 : null });
+        }
       }
     }
     const matrix = Float64Array.from((ro.object.matrixWorld as { elements: number[] }).elements);
-    const inst = ro.object as unknown as InstancedLike;
     rec = {
       plan,
       light: null,
@@ -385,6 +400,7 @@ function recordFor(records: WeakMap<RenderObjectLike, Record | null>, ro: Render
       snaps: new Array(plan.watches.length).fill(undefined),
       textures,
       storages,
+      buffers,
       movedFrame: -10,
       matrix,
       fullFrame: -1,
@@ -457,7 +473,7 @@ export function installStaticDraws(renderer: unknown): StaticDrawStats | null {
   // Draws given a shared refresh, with the updates it runs (consumed by the update that follows in the same draw)
   const pendingShared = new Map<RenderObjectLike, NodeLike[]>();
   // Instance writers given a shared refresh: their buffers go up first
-  const pendingBuffers = new Set<RenderObjectLike>();
+  const pendingBuffers = new Map<RenderObjectLike, Record>();
   // Draws given a light refresh: their object buffers go up in the update that follows
   const pendingObject = new Map<RenderObjectLike, Record>();
   const backend = (renderer as { backend: { updateBinding(b: unknown): void; updateBindings(...a: unknown[]): void } }).backend;
@@ -470,7 +486,12 @@ export function installStaticDraws(renderer: unknown): StaticDrawStats | null {
       return;
     }
     pendingShared.delete(ro);
-    if (pendingBuffers.delete(ro)) geometries!.updateForRender(ro);
+    const writer = pendingBuffers.size > 0 ? pendingBuffers.get(ro) : undefined;
+    if (writer !== undefined) {
+      pendingBuffers.delete(ro);
+      geometries!.updateForRender(ro);
+      updateInstanceBuffers(ro, writer);
+    }
     const frame = nodes.getNodeFrameForRender(ro);
     if (!stats.dedupe) {
       for (let i = 0; i < list.length; i++) frame.updateNode(list[i]);
@@ -504,6 +525,18 @@ export function installStaticDraws(renderer: unknown): StaticDrawStats | null {
       }
     }
   };
+  /** An instance writer's own uniform buffers (its matrices, where three keeps them there), as a full refresh uploads them */
+  function updateInstanceBuffers(ro: RenderObjectLike, rec: Record): void {
+    const buffers = rec.buffers;
+    if (buffers.length === 0) return;
+    const version = (ro.object as unknown as InstancedLike).instanceMatrix?.version ?? 0;
+    for (let i = 0; i < buffers.length; i++) {
+      const b = buffers[i];
+      if (b.version === version) continue;
+      if (b.version !== null) b.version = version;
+      backend.updateBinding(b.binding);
+    }
+  }
   /** Render and frame updates the node frame has stamped in this render (the shared refreshes' updates) */
   const done = { rid: -1, nodes: new Set<NodeLike>() };
   /** (`?gateCheck`) a skipped update: the node frame must have it stamped for this render or frame */
@@ -728,7 +761,7 @@ export function installStaticDraws(renderer: unknown): StaticDrawStats | null {
       stats.lights++;
       pendingShared.set(ro, first ? rec.plan.sharedNodes : NO_NODES);
       pendingObject.set(ro, rec);
-      if (writer) pendingBuffers.add(ro);
+      if (writer) pendingBuffers.set(ro, rec);
       if (stats.check) pendingCheck.set(ro, shortcut ? "light refresh (override material)" : "light refresh");
       return SHARED;
     }
@@ -738,7 +771,7 @@ export function installStaticDraws(renderer: unknown): StaticDrawStats | null {
       monitor.renderId = frame.renderId;
       stats.shared++;
       pendingShared.set(ro, first ? rec.plan.sharedNodes : NO_NODES);
-      pendingBuffers.add(ro);
+      pendingBuffers.set(ro, rec);
       if (stats.check && shortcut) pendingCheck.set(ro, "shared refresh (override material)");
       return SHARED;
     }
