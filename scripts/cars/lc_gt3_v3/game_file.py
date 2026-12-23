@@ -38,6 +38,10 @@ CAMERAS = {
 }
 
 
+# The paint is the livery's and the game's; every other material keeps the finish it was made with
+PAINT = "body_paint_primary"
+
+
 def moving_parts(wiper):
     """What moves by itself or on a switch. A node turns about an axis of its own frame"""
     def turn(name, kind, source, seconds, node, axis, degrees):
@@ -183,6 +187,9 @@ def arrange(glb):
                    "note": "Modelled by scripts/cars/build_lc_gt3_v3.py"},
         "extFx": moving_parts(turns[-1]),
     })
+    for m in doc["materials"]:
+        if m["name"] != PAINT:
+            m.setdefault("extras", {})["ownFinish"] = True
 
 
 def main(source, target):
