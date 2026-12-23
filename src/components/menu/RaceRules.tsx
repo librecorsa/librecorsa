@@ -67,6 +67,8 @@ export interface RaceRulesProps {
    */
   aiOpponents?: boolean;
   onToggleAiOpponents?: () => void;
+  /** Pause only: Start race, where it does more than switch the AI opponents on (the pause menu closes after it) */
+  onStartRace?: () => void;
   /** Circuit length in metres, for the race distance under Laps */
   trackLengthM?: number;
   /** The player's car, the whole field's in a V4 race: its vehicle model and name, for whether Fuel use fits its tank */
@@ -102,6 +104,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
   onChangeAiSkill,
   aiOpponents,
   onToggleAiOpponents,
+  onStartRace,
   trackLengthM,
   car,
   autoGearbox = false,
@@ -171,7 +174,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
   /** Start race from practice: the session switches to the AI race with the field and rules set here */
   const startRace = () => {
     setPicked(false);
-    onToggleAiOpponents?.();
+    (onStartRace ?? onToggleAiOpponents)?.();
   };
 
   const raceRows = (
