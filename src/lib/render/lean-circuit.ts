@@ -8,16 +8,20 @@
  * One way: a session that wants them back takes them from the next circuit load.
  */
 import * as THREE from "three";
+import { DETAIL_LAYER } from "./layers";
 import { mergeStaticMeshesByMaterial } from "./merge-static-meshes";
 
 /** What a driver reads: never hidden */
 export const LEAN_KEEP = /board|brake|distance|sign|light|lamp|start|semaphore|road|asphalt|kerb|curb|line|paint|mark|barrier|armco|wall|tyre|tire|tecpro|cone|screen|gantry|marshal_?post/i;
 /** Decoration: hidden whatever its size */
-export const LEAN_DECOR = /marshals?|marshall|worker|people|person|crowd|spectator|photograph|vehicle|parked|truck|caravan|camper|(?:^|[^a-z])cars?(?:[^a-z]|$)|rubbish|(?:^|[^a-z])bins?(?:[^a-z]|$)|misc|marquee|tent|portacabin|furniture|bench|chair|umbrella|flag|crane|balloon|blimp/i;
+export const LEAN_DECOR = /marshals?|marshall|worker|people|person|crowd|spectator|photograph|vehicle|parked|truck|caravan|camper|(?:^|[^a-z])cars?(?:[^a-z]|$)|rubbish|(?:^|[^a-z])bins?(?:[^a-z]|$)|misc|marquee|tent|portacabin|furniture|bench|chair|umbrella|flag|crane|balloon|blimp|village|fan_?zone|(?:^|[^a-z])kart|papyrus|reed|riprap/i;
 /** The shape of the place: kept however small */
 export const LEAN_PLACE = /terrain|ground|grass|gravel|sand|earth|runoff|tree|bush|forest|oak|maple|willow|building|stand|facade|pit|paddock|village|house|roof|dome|spire|bridge|tunnel|lake|water|horizon|mountain|city|skid|groove/i;
 /** Surfaces the car is seen standing on: never thinned */
 const LEAN_EXACT = /road|asphalt|kerb|curb|line|paint|mark|pit|startlight|semaphore/i;
+
+/** What the mirrors still show beside what a driver reads: the lie of the land */
+const LEAN_GROUND = /terrain|ground|grass|gravel|sand|earth|runoff|water|lake/i;
 
 /** A mesh of fewer triangles than this is a draw for next to nothing to see */
 export const LEAN_SMALL_TRIS = 3000;
@@ -64,9 +68,14 @@ export function leanCircuit(root: THREE.Object3D, thin: ThinIndices | null): Lea
 
   let hidden = 0;
   for (const m of plain) {
-    if (!leanHides(namesOf(m, root), trisOf(m.geometry))) continue;
-    m.visible = false;
-    hidden++;
+    const names = namesOf(m, root);
+    if (leanHides(names, trisOf(m.geometry))) {
+      m.visible = false;
+      hidden++;
+    } else if (!LEAN_KEEP.test(names) && !LEAN_GROUND.test(names)) {
+      // The view's own: the mirrors leave it out
+      m.layers.set(DETAIL_LAYER);
+    }
   }
 
   const box = new THREE.Box3();

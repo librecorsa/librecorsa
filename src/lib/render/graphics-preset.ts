@@ -22,8 +22,9 @@ export function renderQuality(quality: GraphicsQuality): RenderQuality {
  * Whether the frame goes straight to the screen: Very Low, with one view. Three screens and a headset need the post
  * chain's side views and eye handling, so they draw Low's.
  */
-export function straightToScreen(quality: GraphicsQuality, views: { triple?: boolean; headset?: boolean } = {}): boolean {
-  return quality === "verylow" && !views.triple && !views.headset;
+export function straightToScreen(quality: GraphicsQuality, views: { triple?: boolean; headset?: boolean } = {}, screenEffects?: boolean): boolean {
+  // Custom graphics' "Screen effects" row where set, else the preset's own
+  return !(screenEffects ?? quality !== "verylow") && !views.triple && !views.headset;
 }
 
 /** The preset's English name, for reports and the console (players see the translated label) */

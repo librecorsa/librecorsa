@@ -110,6 +110,7 @@
  * 100 % builds the EASU pass and the terminal pass's off-screen variant (one frame of about 165 ms; later steps none).
  */
 
+import type { CustomGraphics } from "./custom-graphics";
 import type { CpuPressureState } from "./cpu-pressure";
 import { renderQuality, type GraphicsQuality, type RenderQuality } from "./graphics-preset";
 import { lightingOn } from "./lighting-look";
@@ -285,6 +286,12 @@ export interface RenderPlan {
   farCars?: boolean;
   /** Shorter trackside scenery draw distance: tighter foliage LOD switch distances and thinner instanced trees */
   shortScenery?: boolean;
+  /** Custom graphics: the sky and its clouds drawn as this preset's (else the plan's own `quality`) */
+  sky?: "low" | "medium" | "high";
+  /** Custom graphics: trackside detail (road texture, screens, tree density) as this preset's */
+  trackLevel?: "low" | "medium" | "high";
+  /** Custom graphics: the scene buffer's MSAA samples */
+  samples?: 2 | 4;
   /** Very Low's cars: the others' simpler meshes and far level sooner, the player's own thinned (visual-fx.ts) */
   leanCars?: boolean;
   /** The lowest trackside detail: thinner trees, and the circuit with less to draw (lean-circuit.ts) */
@@ -296,6 +303,8 @@ export interface PlanOptions {
   touch?: boolean;
   /** Very Low's levers that leave less on screen (cars, trees, circuit), for a session whose copy of the settings says Low */
   lowest?: boolean;
+  /** The player's own rows on top of the preset (custom-graphics.ts) */
+  custom?: CustomGraphics | null;
   /** Keep the 1.5x pixel-ratio cap on Low instead of dropping to 1x ("Sharp Low") */
   sharpLow?: boolean;
   /** Contrast-adaptive sharpening in the final post-processing pass */
@@ -350,7 +359,7 @@ export function presetPlan(quality: GraphicsQuality, renderScale: number, opts?:
   const touch = opts?.touch ?? false;
   const lowest = quality === "verylow" || opts?.lowest;
   quality = renderQuality(quality); // Very Low plans Low's, with less on screen
-  return {
+  const plan: RenderPlan = {
     quality,
     renderScale,
     reflections: quality !== "low",
@@ -364,6 +373,34 @@ export function presetPlan(quality: GraphicsQuality, renderScale: number, opts?:
     ...(opts?.weakGpu ? { stretch: true } : {}),
     ...(lowest ? { leanCars: true, leanTrackside: true, halfMirrors: true, farCars: true, shortScenery: true } : {}),
   };
+  return opts?.custom ? withRows(plan, opts.custom, touch) : plan;
+}
+
+/** The plan with the player's rows in the preset's place. Without screen effects, the rows that need them are at their lowest */
+function withRows(plan: RenderPlan, custom: CustomGraphics, touch: boolean): RenderPlan {
+  const rows: CustomGraphics = custom.screenEffects === false ? { ...custom, smoothing: "basic", sky: "simple", glow: "off" } : custom;
+  const out = { ...plan };
+  if (rows.shadows !== undefined) {
+    out.shadows = rows.shadows === "off" ? "off" : "full";
+    out.softShadows = rows.shadows === "soft" && !touch && lightingOn("pcss");
+  }
+  if (rows.smoothing !== undefined) {
+    out.msaa = rows.smoothing !== "basic" && !touch;
+    if (out.msaa) out.samples = rows.smoothing === "2x" ? 2 : 4;
+  }
+  if (rows.sky !== undefined) out.sky = rows.sky === "simple" ? "low" : rows.sky === "real" ? "medium" : "high";
+  if (rows.reflections !== undefined) out.reflections = rows.reflections !== "off";
+  if (rows.glow !== undefined) {
+    out.bloom = rows.glow === "on";
+    out.ao = rows.glow !== "off" && !touch && lightingOn("ao");
+  }
+  if (rows.trackside !== undefined) {
+    const minimum = rows.trackside === "minimum";
+    out.leanTrackside = minimum;
+    out.shortScenery = minimum;
+    out.trackLevel = rows.trackside === "minimum" ? "low" : rows.trackside;
+  }
+  return out;
 }
 
 /** An Ultra extra is on unless the address says `?ultra-<name>=off` (for A/B measuring) */
@@ -977,6 +1014,7 @@ const samePlan = (a: RenderPlan, b: RenderPlan) =>
   Math.abs(a.renderScale - b.renderScale) < 1e-6 &&
   a.reflections === b.reflections &&
   a.msaa === b.msaa &&
+  a.samples === b.samples &&
   a.bloom === b.bloom &&
   a.shadows === b.shadows &&
   Boolean(a.ao) === Boolean(b.ao) &&

@@ -41,7 +41,8 @@ const road = mesh("road", asphalt, 40, 0);
 const flag = mesh("flag", flags, 2, 20);
 const collider = mesh("Track_Collider_Wall_1", steel, 40, 10);
 collider.visible = false;
-root.add(...rails, road, flag, collider);
+const building = mesh("Prop_Facades_Metal", new THREE.MeshStandardMaterial({ name: "Facade" }), 40, 60);
+root.add(...rails, road, flag, collider, building);
 
 const asked: number[] = [];
 const result = leanCircuit(root, async (_positions, indices) => {
@@ -53,8 +54,9 @@ const meshes = () => root.children.filter((c): c is THREE.Mesh => (c as THREE.Me
 check("the flag is hidden and counted", !flag.visible && result.hidden === 1, `${result.hidden}`);
 check("two rails of one patch are one draw, the far one its own", result.merged === 1 && meshes().filter((m) => m.material === steel).length === 2, `${result.merged}`);
 check("a hidden collider is left as it is", collider.parent === root && !collider.visible);
+check("the mirrors leave out what the view alone needs", rails.every((r) => r.layers.isEnabled(0)) && road.layers.isEnabled(0) && !building.layers.isEnabled(0), building.layers.mask.toString(2));
 void result.thinned.then((saved) => {
-  check("dense meshes are thinned, the road never", asked.length === 2 && road.geometry.index!.count === 40 * 40 * 6 && saved > 0, `${asked.join()} saved ${saved}`);
+  check("dense meshes are thinned, the road never", asked.length === 3 && road.geometry.index!.count === 40 * 40 * 6 && saved > 0, `${asked.join()} saved ${saved}`);
   check("a thinned mesh draws its new indices", meshes().filter((m) => m.material === steel).every((m) => m.geometry.index!.count === 300));
   console.log(failed ? `\n${failed} lean circuit check(s) FAILED` : "\nall lean circuit checks passed");
   process.exit(failed ? 1 : 0);

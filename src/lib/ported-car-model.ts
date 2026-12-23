@@ -254,7 +254,7 @@ const OPPONENT_MICRO_EXCLUDE_RE =
   /(?:wind_?screen|wind_?shield|window|glass|head_?light|head_?lamp|tail_?light|tail_?lamp|brake_?light|brake_?lamp|rear_?led|stop_?light|stop_?lamp|lamp|drl|fog)/i;
 
 /** Parts inside an opponent's body, hidden with Very Low's cars (glass and lamps stay) */
-const LEAN_INSIDE_RE = /(?:^|[^a-z])int_|interior|cockpit|console|seat|belt|harness|dash|engine|suspension|calip|disc|screw|(?:^|[^a-z])net(?:[^a-z]|$)|exhaust/i;
+const LEAN_INSIDE_RE = /(?:^|[^a-z])int_|interior|cockpit|console|seat|belt|harness|dash|engine|suspension|calip|disc|screw|(?:^|[^a-z])net(?:[^a-z]|$)|exhaust|pedal|stitch|grille|sticker/i;
 
 /** The meshes under `roots` whose material matches `re`, none of them glass or a lamp */
 function partsOf(roots: readonly THREE.Object3D[], re: RegExp): THREE.Object3D[] {
@@ -262,7 +262,7 @@ function partsOf(roots: readonly THREE.Object3D[], re: RegExp): THREE.Object3D[]
   for (const root of roots) {
     root.traverse((o) => {
       const m = (o as THREE.Mesh).material;
-      if (!m || Array.isArray(m) || m.transparent || !o.visible) return;
+      if (!m || Array.isArray(m) || !o.visible) return;
       if (re.test(m.name) && !OPPONENT_MICRO_EXCLUDE_RE.test(m.name)) out.push(o);
     });
   }

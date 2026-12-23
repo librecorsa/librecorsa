@@ -3,6 +3,7 @@
  * fills it here, on top of the plan automatic quality has lowered (adaptive-quality.ts), so what a rung takes away is
  * gone from it too. A player's own choice of features would be another way to fill the same object.
  */
+import type { CustomGraphics } from "./custom-graphics";
 import type { RenderPlan } from "./adaptive-quality";
 import type { CrowdTier } from "./crowds";
 import { renderQuality, type GraphicsQuality } from "./graphics-preset";
@@ -49,24 +50,28 @@ export interface DrawnGraphics extends RenderPlan {
  * The object for a preset and its plan. `quality` is the session's own copy of the choice (High for Ultra on WebGL);
  * the plan's lowered rungs are folded in
  */
-export function drawnGraphics(quality: GraphicsQuality, plan: RenderPlan, opts: { touch: boolean; straight: boolean }): DrawnGraphics {
+export function drawnGraphics(quality: GraphicsQuality, plan: RenderPlan, opts: { touch: boolean; straight: boolean; custom?: CustomGraphics | null }): DrawnGraphics {
   const level: DrawLevel = quality === "verylow" ? "low" : quality;
   const drawn = renderQuality(quality);
   const low = drawn === "low";
+  // Custom graphics: the plan already holds its rows (presetPlan); these are the levels named after presets
+  const rows = opts.custom;
+  const presetCrowds: CrowdTier = low ? "off" : level === "ultra" ? (plan.crowds === false ? "high" : "ultra") : drawn;
   return {
     ...plan,
     straight: opts.straight,
     lightLevel: level,
     rainLevel: level,
     smokeLevel: drawn,
-    sceneryLevel: level,
-    surfaceLevel: plan.quality === "high" && level === "ultra" ? "ultra" : plan.quality,
+    sceneryLevel: plan.trackLevel ?? level,
+    surfaceLevel: (plan.trackLevel ?? plan.quality) === "high" && level === "ultra" ? "ultra" : (plan.trackLevel ?? plan.quality),
     trackState: opts.touch || low ? "off" : level === "ultra" ? "ultra" : drawn === "medium" ? MEDIUM_TRACK_STATE_QUALITY : "high",
-    reflectionLevel: plan.reflections && !low ? drawn : "off",
+    reflectionLevel: !plan.reflections ? "off" : rows?.reflections !== undefined ? rows.reflections : low ? "off" : drawn,
     coveredPlaces: low ? "off" : level === "ultra" && plan.probes === false ? "faded" : "on",
-    crowdTier: low || plan.shortScenery ? "off" : level === "ultra" ? (plan.crowds === false ? "high" : "ultra") : drawn,
+    // (a player's own "on" keeps them on a preset without, and through the shorter draw distance)
+    crowdTier: rows?.crowds === false ? "off" : rows?.crowds === true ? (presetCrowds === "off" ? "medium" : presetCrowds) : plan.shortScenery ? "off" : presetCrowds,
     carsLevel: level,
     chaseMirrors: level === "high" || level === "ultra",
-    shadowTwins: !low,
+    shadowTwins: plan.shadows !== "off",
   };
 }
