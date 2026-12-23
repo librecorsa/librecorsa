@@ -9,7 +9,8 @@ Eight cameras never move, so two builds of the car can be laid side by side (`--
 one grey for the body and a darker one for trim; zebra paints the stripes of a light tunnel's reflection, so a break in
 the surface shows as a kink in a stripe; zebra2 has the tunnel's tubes run across the car, for its two ends. Sun is a clear
 afternoon, its light coming in through the glass; dark is a night without lamps outside, so the cabin shows by its displays,
-its lit legends and the lamp in the roof. All in Eevee.
+its lit legends and the lamp in the roof. All in Eevee; `--game` shows a picture through the game's own tone mapping, the one
+to judge lamps and liveries by.
 
 The cabin is judged from the game's own cockpit camera (CABIN): the driver's eye of src/lib/render/onboard-views.ts, its 58
 degrees of vertical view, 4 degrees down, nothing drawn nearer than 12 cm.
@@ -20,6 +21,7 @@ import os
 import sys
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -64,6 +66,7 @@ EXTRA = {
     "mirroredge": ((1.9, -1.15, 1.10), (0.965, -0.400, 0.957), 420),
     "haunch": ((2.2, 0.9, 2.0), (0.86, 1.5, 0.88), 90),
     "corner": ((2.3, 4.2, 1.35), (0.72, 2.08, 0.78), 110),
+    "crest": ((1.45, 3.35, 1.42), (0.66, 2.17, 0.88), 230),
     "diffuser": ((0.50, 4.30, 0.24), (0.0, 1.95, 0.27), 50),
     "flank": ((1.50, -1.42, 0.66), (0.93, 0.70, 0.46), 32),
     "scoop": ((2.1, -0.55, 0.75), (0.93, 0.72, 0.46), 60),
@@ -113,6 +116,21 @@ EXTRA = {
     "roofvent": ((0.40, -0.75, 1.72), (0.0, 0.38, 1.235), 130),
     "quarterlight": ((2.1, 1.55, 1.25), (0.72, 0.82, 0.98), 120),
     "disc": ((2.10, -1.90, 0.50), (0.80, -1.35, 0.34), 90),
+    # for the paint
+    "sideright": ((-9.6, 0.0, 0.95), (0.0, 0.0, 0.60), 62),
+    "rear34right": ((-3.25, 5.15, 1.30), (-0.02, 0.42, 0.56), 52),
+    "front34right": ((-3.05, -5.05, 0.78), (-0.02, -0.42, 0.54), 52),
+    "doorclose": ((3.05, -0.05, 0.92), (0.93, 0.02, 0.62), 72),
+    "doorright": ((-3.05, -0.05, 0.92), (-0.93, 0.02, 0.62), 72),
+    "smalltext": ((1.80, -0.06, 0.70), (0.95, 0.08, 0.57), 95),
+    "shutline": ((2.1, -0.95, 0.95), (0.95, -0.47, 0.60), 110),
+    "banner": ((0.0, -3.6, 1.55), (0.0, -0.30, 1.02), 95),
+    "weave05": ((0.35, -2.72, 0.42), (0.42, -2.28, 0.10), 50),
+    "weave3": ((1.60, -4.85, 0.95), (0.42, -2.20, 0.16), 50),
+    "weave10": ((4.2, -11.6, 1.5), (0.42, -2.20, 0.30), 90),
+    "rear05": ((0.42, 2.66, 0.45), (0.36, 2.16, 0.33), 40),
+    "rear3": ((1.25, 5.0, 0.80), (0.30, 2.15, 0.36), 50),
+    "rear10": ((3.6, 11.8, 1.5), (0.0, 2.0, 0.50), 100),
 }
 
 DRIVER = tuple(cockpit.EYE)
@@ -221,8 +239,17 @@ def cabin_scene(name, look):
             undo.append(lambda m=m: setattr(m, "use_backface_culling", False))
     bg = scene.world.node_tree.nodes["Background"].inputs[1]
     before, exposure = bg.default_value, scene.view_settings.exposure
-    if look in ("clay", "material") and not name.startswith("g_"):
-        bg.default_value, scene.view_settings.exposure = 0.9, exposure + (0.7 if clay else 0.9)
+    if clay and not name.startswith("g_"):
+        bg.default_value, scene.view_settings.exposure = 0.9, exposure + 0.7
+    elif look == "material" and not name.startswith("g_"):            # daylight through the windscreen and the door's window, and not much from all round
+        bg.default_value, scene.view_settings.exposure = 0.42, exposure + 1.0
+        for at, to, size, power in (((0.5, -2.6, 2.7), (0.1, 0.0, 0.4), (2.6, 1.6), 190), ((2.9, 0.2, 2.0), (0.1, 0.0, 0.4), (1.8, 1.2), 90)):
+            sky = area("sky", at, to, size, power)
+            undo.append(lambda sky=sky: bpy.data.objects.remove(sky, do_unlink=True))
+        for m in bpy.data.materials:
+            if "glass_window" in m.name and hasattr(m, "use_transparent_shadow"):
+                m.use_transparent_shadow = True
+    undo.append(rear_picture())
     undo += [lambda: setattr(bg, "default_value", before), lambda: setattr(scene.view_settings, "exposure", exposure)]
     for led in ("lc_rev_led_green", "lc_rev_led_yellow"):           # the engine at three quarters of its range
         m = bpy.data.materials.get(led)
@@ -246,6 +273,41 @@ def cabin_scene(name, look):
     turn_wheel(CABIN[name][4] if name in CABIN else 0)
     undo.append(lambda: turn_wheel(0))
     return lambda: [u() for u in undo]
+
+
+def rear_picture():
+    """What the game shows on the rear camera's screen, near enough: a road with white edges under a pale sky. A mirror there would
+    show the studio, and bits of the car in front of it. Returns what puts it back"""
+    screen = bpy.data.objects.get("MIRROR_0")
+    if not screen:
+        return lambda: None
+    m = bpy.data.materials.new("rear_picture")
+    m.use_nodes = True
+    w, h = 320, 160
+    x, y = np.meshgrid((np.arange(w) + 0.5) / w * 2 - 1, (np.arange(h) + 0.5) / h)
+    px = np.ones((h, w, 4), np.float32)
+    px[..., :3] = np.array((0.62, 0.70, 0.78)) + (y[..., None] - 0.6) * np.array((-0.30, -0.18, -0.06))
+    ground = y < 0.58
+    depth = np.clip(0.58 - y, 1e-3, 1)
+    side = np.abs(x) / depth
+    px[ground, :3] = np.where((side < 1.55)[..., None], (0.27, 0.275, 0.285), (0.22, 0.31, 0.17))[ground]
+    px[ground & (np.abs(side - 1.45) < 0.07), :3] = 0.80
+    img = bpy.data.images.new("rear_picture", w, h)
+    img.pixels.foreach_set(px.ravel())
+    new, link, b = m.node_tree.nodes.new, m.node_tree.links.new, m.node_tree.nodes["Principled BSDF"]
+    where, sep, uv, t = new("ShaderNodeTexCoord"), new("ShaderNodeSeparateXYZ"), new("ShaderNodeCombineXYZ"), new("ShaderNodeTexImage")
+    t.image, t.extension = img, "EXTEND"
+    link(where.outputs["Generated"], sep.inputs[0])
+    link(sep.outputs["X"], uv.inputs[0])
+    link(sep.outputs["Z"], uv.inputs[1])
+    link(uv.outputs[0], t.inputs[0])
+    b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value = (0.004, 0.004, 0.005, 1), 0.25
+    link(t.outputs["Color"], b.inputs["Emission Color"])
+    b.inputs["Emission Strength"].default_value = 0.55
+    slot = screen.material_slots[0]
+    before = slot.material
+    slot.material = m
+    return lambda: setattr(slot, "material", before)
 
 
 def camera(name, nudge=0.0):
@@ -413,8 +475,8 @@ def look_lit(scene, samples, clay, night=False):
     return fl
 
 
-JOBS = {"head": ("headlight", (0.86, 0.93, 1.0), 9.0), "tail": ("taillight", (1.0, 0.03, 0.02), 4.0), "marker": ("side_marker", (1.0, 0.36, 0.04), 5.0),
-        "brake": ("brakelight", (1.0, 0.03, 0.02), 6.0), "hazard": ("hazard", (1.0, 0.26, 0.01), 3.0), "rain": ("rain_light", (1.0, 0.03, 0.02), 9.0)}
+JOBS = {"head": ("headlight", (0.86, 0.93, 1.0), 9.0), "tail": ("taillight", (1.0, 0.004, 0.002), 0.5), "marker": ("side_marker", (1.0, 0.36, 0.04), 5.0),
+        "brake": ("brakelight", (1.0, 0.004, 0.002), 1.05), "hazard": ("hazard", (1.0, 0.26, 0.01), 3.0), "rain": ("rain_light", (1.0, 0.004, 0.002), 1.05)}
 
 
 def lamps(on):
@@ -423,6 +485,8 @@ def lamps(on):
         for job, (key, colour, power) in JOBS.items():
             if key in m.name.lower() and m.node_tree:
                 b = m.node_tree.nodes["Principled BSDF"]
+                for k in list(b.inputs["Emission Color"].links) + list(b.inputs["Emission Strength"].links):
+                    m.node_tree.links.remove(k)
                 b.inputs["Emission Color"].default_value = (*colour, 1)
                 b.inputs["Emission Strength"].default_value = power if job in on else 0.0
 
@@ -453,6 +517,43 @@ def look_sun(scene, samples):
     scene.view_settings.exposure = 0.55
 
 
+def look_low(scene, samples):
+    """The last hour of the day: a low, warm sun from ahead and to the left, long shadows, and a pale band along the horizon"""
+    look_sun(scene, samples)
+    sun = bpy.data.objects["sun"]
+    sun.rotation_euler = Vector((-0.80, 0.52, -0.20)).to_track_quat("-Z", "Y").to_euler()
+    sun.data.energy, sun.data.color = 4.6, (1.0, 0.72, 0.46)
+    ramp = next(n for n in scene.world.node_tree.nodes if n.bl_idname == "ShaderNodeValToRGB").color_ramp
+    for e, c in zip(ramp.elements, ((0.98, 0.72, 0.50, 1), (0.52, 0.56, 0.68, 1), (0.13, 0.20, 0.40, 1))):
+        e.color = c
+    scene.world.node_tree.nodes["Background"].inputs[1].default_value = 0.55
+
+
+def wear(path):
+    """Puts a livery on the car: its colour picture, and beside it the one with its shine (lacquer red, roughness green, metal blue)"""
+    m = bpy.data.materials["body_paint_primary"]
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    for socket in ("Base Color", "Coat Weight", "Roughness", "Metallic"):
+        for k in list(b.inputs[socket].links):
+            nt.links.remove(k)
+    uv = nt.nodes.new("ShaderNodeUVMap")
+    uv.uv_map = "UVMap"
+    colour = nt.nodes.new("ShaderNodeTexImage")
+    colour.image = bpy.data.images.load(os.path.abspath(path))
+    nt.links.new(uv.outputs[0], colour.inputs[0])
+    nt.links.new(colour.outputs["Color"], b.inputs["Base Color"])
+    finish = path.rsplit(".", 1)[0] + "_finish.webp"
+    if os.path.exists(finish):
+        shine, sep = nt.nodes.new("ShaderNodeTexImage"), nt.nodes.new("ShaderNodeSeparateColor")
+        shine.image = bpy.data.images.load(os.path.abspath(finish))
+        shine.image.colorspace_settings.name = "Non-Color"
+        nt.links.new(uv.outputs[0], shine.inputs[0])
+        nt.links.new(shine.outputs["Color"], sep.inputs[0])
+        for k, socket in enumerate(("Coat Weight", "Roughness", "Metallic")):
+            nt.links.new(sep.outputs[k], b.inputs[socket])
+
+
 def look_dark(scene, samples):
     """Night on an unlit road: the displays, the lit legends and the lamp in the roof"""
     look_lit(scene, samples, False, True)
@@ -468,7 +569,33 @@ def look_dark(scene, samples):
     scene.view_settings.exposure = 1.3
 
 
-def render(out, look, views, size, samples, tag="", nudges=(0.0,), cycles=False, lit=("head", "tail", "marker")):
+def as_in_game(scene, path):
+    """Renders to `path` through the game's own tone mapping"""
+    import game_tone
+    r = scene.render
+    r.image_settings.file_format, r.image_settings.color_depth, r.filepath = "OPEN_EXR", "16", path[:-4] + ".exr"
+    bpy.ops.render.render(write_still=True)
+    raw = bpy.data.images.load(r.filepath)
+    w, h = raw.size
+    px = np.empty(w * h * 4, np.float32)
+    raw.pixels.foreach_get(px)
+    os.remove(r.filepath)
+    bpy.data.images.remove(raw)
+    px = px.reshape(h, w, 4)
+    px[..., :3] = game_tone.screen(px[..., :3] * 2 ** (scene.view_settings.exposure + GAME_EXPOSURE))
+    px[..., 3] = 1
+    done = bpy.data.images.new("done", w, h)
+    done.pixels.foreach_set(px.ravel())
+    done.filepath_raw, done.file_format = path, "JPEG"
+    done.save(quality=92)
+    bpy.data.images.remove(done)
+    r.image_settings.file_format = "JPEG"
+
+
+GAME_EXPOSURE = 0.5                          # white paint in the studio's light then comes out as it does on a clear day in the game
+
+
+def render(out, look, views, size, samples, tag="", nudges=(0.0,), cycles=False, lit=("head", "tail", "marker"), game=False):
     scene = bpy.context.scene
     before = set(bpy.data.objects)
     lamps(lit if look in ("night", "dark", "lit") else ())
@@ -476,6 +603,8 @@ def render(out, look, views, size, samples, tag="", nudges=(0.0,), cycles=False,
         look_zebra(scene, look == "zebra2")
     elif look == "sun":
         look_sun(scene, samples)
+    elif look == "low":
+        look_low(scene, samples)
     elif look == "dark":
         look_dark(scene, samples)
     else:
@@ -498,7 +627,10 @@ def render(out, look, views, size, samples, tag="", nudges=(0.0,), cycles=False,
                 o.hide_render = v.startswith("under")
         r.filepath = os.path.join(out, f"{tag}{look}_{v}{'_' + str(i) if len(nudges) > 1 else ''}.jpg")
         put_back = cabin_scene(v, look) if (v in CABIN or v in DETAILS) and not look.startswith("zebra") else None
-        bpy.ops.render.render(write_still=True)
+        if game:
+            as_in_game(scene, r.filepath)
+        else:
+            bpy.ops.render.render(write_still=True)
         if put_back:
             put_back()
         print("rendered", r.filepath, flush=True)
@@ -520,8 +652,10 @@ def main():
     ap.add_argument("--only", default="", help="show just the objects whose name contains one of these (comma separated)")
     ap.add_argument("--hide", default="", help="hide objects whose name contains one of these (comma separated)")
     ap.add_argument("--paint", type=float, nargs=3, help="the paint's colour (linear), to see the shape by more than white")
+    ap.add_argument("--livery", help="a livery's colour picture (its NAME_finish.webp beside it is used too)")
     ap.add_argument("--lamps", default="head,tail,marker", help="which lamps burn in the looks lit and night (" + ", ".join(JOBS) + ")")
     ap.add_argument("--traced", action="store_true", help="trace the light instead of Eevee's shadow maps")
+    ap.add_argument("--game", action="store_true", help="the game's own tone mapping instead of Blender's")
     a = ap.parse_args(argv)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=a.glb)
@@ -531,9 +665,14 @@ def main():
     if a.paint:
         for m in bpy.data.materials:
             if m.name.startswith("body_paint"):
-                m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*a.paint, 1)
-    for look in sorted(a.look.split(","), key=["material", "lit", "night", "sun", "dark", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
-        render(a.out, look, a.views.split(","), a.size, a.samples, a.tag, a.nudges, a.traced, a.lamps.split(","))
+                b = m.node_tree.nodes["Principled BSDF"]
+                for k in list(b.inputs["Base Color"].links):
+                    m.node_tree.links.remove(k)
+                b.inputs["Base Color"].default_value = (*a.paint, 1)
+    if a.livery:
+        wear(a.livery)
+    for look in sorted(a.look.split(","), key=["material", "lit", "night", "sun", "low", "dark", "clay", "zebra", "zebra2"].index):   # material first: the others swap them
+        render(a.out, look, a.views.split(","), a.size, a.samples, a.tag, a.nudges, a.traced, a.lamps.split(","), a.game)
 
 
 if __name__ == "__main__":
