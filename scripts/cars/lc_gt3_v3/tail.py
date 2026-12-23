@@ -1,5 +1,5 @@
 """
-The LC-GT3 v3's tail. The painted shell ends in an open edge, and the carbon bumper stands free inside it: round in plan, back under the
+The LC-GT3 v3's tail. The painted shell ends in an open edge, and the bumper, painted too, stands free inside it: round in plan, back under the
 deck's lip, with the lamp's ring let into its face (rear_lamp.py). Beside it, behind each wheel, an upright outlet with blades empties
 the wheel arch. Under it, cut in, sits a piece of its own: the crash structure in the middle with the rain light in its end, an outlet
 either side for the gearbox's cooler, and at its corners a pocket for the towing strap and one for the air jacks' line.
@@ -11,7 +11,7 @@ import form as F
 from blocks import brick
 from form import SIDEV, land
 from milled import screw
-from panels import BASE, BLACK, CARBON, TAIL_C, arch_run
+from panels import BASE, BLACK, CARBON, PAINT, TAIL_C, arch_run
 from parts import bolt, recess, shelves
 from skin import Part, cap, grid, panel, tube
 from smooth import Spline, curve, polyline_resample, smax, step, unit
@@ -93,7 +93,8 @@ def belt(form, y0, low, high, n=60):
 def upper(p):
     import rear_lamp
     loop = belt(UPPER, 1.755, FOOT_Z, TOP_Z)
-    panel(p, UPPER, WRAP, [loop, land(UPPER, BACK, rear_lamp.outline())], CARBON, corner=0.010, edges=[(0.0, 0.0032, 0.022), (0.0, 0.0034, 0.004)], edge_h=0.045, h=0.07, angle=10)
+    # (its face wears the livery, right across the car: from behind it is most of what one sees)
+    panel(p, UPPER, WRAP, [loop, land(UPPER, BACK, rear_lamp.outline())], PAINT, corner=0.010, edges=[(0.0, 0.0032, 0.022), (0.0, 0.0034, 0.004)], edge_h=0.045, h=0.07, angle=10)
     # the dark behind the gap under the deck's lip, and the ledge under the bumper
     s = np.linspace(loop[0, 0], WRAP.right(loop[0, 0]), 48)
     at = lambda z: land(UPPER, WRAP, np.stack([s, np.full(len(s), z - 1.0)], 1))

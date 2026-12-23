@@ -19,7 +19,7 @@ SCALE = 1.0                      # millimetres a texel
 GUTTER = 4                       # texels kept clear round every piece, for its colour to run on into
 # the pieces: which panel, which side of the car (0: both), and how it is looked at
 PIECES = {"nose": ("nose", 0, "front"), "bonnet": ("bonnet", 0, "top"), "roof": ("roof", 0, "top"), "hatch": ("hatch", 0, "top"), "deck": ("deck", 0, "top"),
-          "banner": ("banner", 0, "front")}
+          "banner": ("banner", 0, "front"), "tail": ("tail", 0, "back"), "wing_top": ("wing_top", 0, "top"), "wing_under": ("wing_under", 0, "under")}
 for _s, _k in (("left", 1), ("right", -1)):
     PIECES.update({f"{n}_{_s}": (n, _k, "side") for n in ("wing", "door", "cheek", "quarter", "plate")})
     PIECES[f"mirror_{_s}"] = ("mirror", _k, "top")
@@ -40,6 +40,10 @@ def views(kind, side):
         return np.array([0.0, side, 0.0]), np.array([0.0, 0.0, 1.0])
     if kind == "front":
         return np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    if kind == "back":
+        return np.array([-1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    if kind == "under":                                              # (from below and behind: what is nearer to the eye stands higher)
+        return np.array([-1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
     return np.array([0.0, 1.0, 0.0]), np.array([-1.0, 0.0, 0.0])
 
 
@@ -139,7 +143,7 @@ def pieces(P):
         mine = [i for i, m in enumerate(p.pieces()) if m == PAINT and (side == 0 or side * p.V[i][:, 0].mean() > 0)]
         i = max(mine, key=size)
         V, T = p.V[i], local(p, i)
-        q = unwrap(V, T, ROUNDS.get(name, 60))
+        q = p.flat[i] if i in p.flat else unwrap(V, T, ROUNDS.get(name, 60))
         if flat_area(q, T).sum() < 0:
             q = q * [-1, 1]
         w = np.zeros(len(V))

@@ -30,6 +30,7 @@ def holes(L):
 
 def build(P, L):
     P["wing_plane"] = wing()
+    P["wing_top"], P["wing_under"] = skins()
 
 
 HALF, CHORD = 0.925, 0.305
@@ -73,23 +74,43 @@ def wing_top(x, share):
     return np.array([np.interp(s, np.arange(len(P)), P[:, i]) for i in range(3)])
 
 
-def wing():
-    p = Part("rear_wing")
+def skins():
+    """The plane itself, for the livery to paint, in two sheets that meet at its nose and at its trailing edge: what shows from above and from ahead, with the
+    front of the gurney, and what shows from behind and from below, with the gurney's rear face. Each brings its own flat shape along, as the
+    plane is the same all the way across: x, and the way round its section from the nose"""
     top, under = aerofoil()
+    top = top[::-1]
     xs = np.concatenate([[0, 0.24], np.linspace(0.44, 0.84, 7), [HALF]])
     xs = np.concatenate([-xs[:0:-1], xs])
-    for S, up in ((top, 1), (under, -1)):
-        G = np.stack([place(x, S) for x in xs])
-        grid(p, G, CARBON, out=(0, 0, up))
-    te = np.stack([np.stack([place(x, top[:1])[0] for x in xs]), np.stack([place(x, under[-1:])[0] for x in xs])])
-    grid(p, te, CARBON, out=(0, 1, 0))
-    # the gurney standing on its trailing edge
-    A = np.stack([place(x, top[:1])[0] for x in xs[1:-1]])
+    A = np.stack([place(x, top[-1:])[0] for x in xs[1:-1]])
 
     def gurney(q):
         t = np.clip(q[:, 0], A[0, 0], A[-1, 0])
         return np.stack([q[:, 0], np.interp(t, A[:, 0], A[:, 1]) + 0.0012 + 0.12 * q[:, 1], np.interp(t, A[:, 0], A[:, 2]) + q[:, 1]], 1)
-    plate(p, [(-HALF + 0.004, -0.006), (HALF - 0.004, -0.006), (HALF - 0.004, 0.0205), (-HALF + 0.004, 0.0205)], gurney, 0.0030, CARBON, h=0.14, edge_h=0.14, angle=9, round_n=1)
+    # the gurney standing on its trailing edge
+    g = Part("gurney")
+    plate(g, [(-HALF + 0.004, -0.006), (HALF - 0.004, -0.006), (HALF - 0.004, 0.0205), (-HALF + 0.004, 0.0205)], gurney, 0.0030, PAINT, h=0.14, edge_h=0.14, angle=9, round_n=1)
+    height = lambda V: V[:, 2] - np.interp(V[:, 0], A[:, 0], A[:, 2])
+    out = []
+    for name, S, up in (("rear_wing_top", top, 1), ("rear_wing_under", under, -1)):
+        q = Part(name)
+        grid(q, np.stack([place(x, S) for x in xs]), PAINT, out=(0, 0, up))
+        way = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(S, axis=0), axis=1))] * CHORD
+        flat = [np.stack([q.V[0][:, 0], np.tile(way, len(xs))], 1)]
+        for i in (0,) if up > 0 else (1, 2):                                    # (the gurney's front; its rear face and its rounded edges)
+            V = g.V[i]
+            q.add(V, g.N[i], g.T[i] - sum(len(v) for v in g.V[:i]), PAINT)
+            round_ = np.maximum(gurney(np.stack([V[:, 0], height(V)], 1))[:, 1] + 0.0015 - V[:, 1], 0) if i == 2 else 0.0
+            flat.append(np.stack([V[:, 0], way[-1] + (np.maximum(height(V), 0) if up > 0 else height(V) + 0.0075) + round_], 1))
+        out.append(q.joined(np.concatenate(flat)))
+    return out
+
+
+def wing():
+    p = Part("rear_wing")
+    top, under = aerofoil()
+    xs = np.linspace(-HALF, HALF, 3)
+    grid(p, np.stack([np.stack([place(x, k)[0] for x in xs]) for k in (top[:1], under[-1:])]), CARBON, out=(0, 1, 0))         # its trailing edge, behind the gurney
     q = Part("tmp")
     end_plate(q)
     neck(q)

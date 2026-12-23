@@ -27,6 +27,7 @@ class Part:
         self.name = name
         self.V, self.N, self.T, self.M = [], [], [], []
         self.U = {}            # texture coordinates, for the pieces that have them: {which piece: (n, 2)}
+        self.flat = {}         # a painted piece's own flat shape in metres, where it needn't be worked out (paint_map.py)
         self.n = 0
         self.shade = None       # how much light each point gets, 0 to 1 (sight.py)
 
@@ -53,6 +54,14 @@ class Part:
         self.M += other.M
         self.n += other.n
         return self
+
+    def joined(self, flat):
+        """All its pieces as one, with one flat shape for all their points; they have to be of one material"""
+        out = Part(self.name)
+        V, N, T = self.arrays()
+        out.add(V, N, T, self.M[0])
+        out.flat[0] = flat
+        return out
 
     def pieces(self):
         """The material of each piece"""
