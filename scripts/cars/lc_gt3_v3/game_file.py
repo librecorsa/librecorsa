@@ -31,7 +31,7 @@ DOOR_HINGE = (0.900, 0.343, 0.430)
 DOOR_MIRRORS = {"MIRROR_1": 1, "MIRROR_2": -1}
 BONNET_PARTS = ("bonnet", "bonnet_openings")
 BONNET_HINGE = (0.0, 0.850, 0.530)
-CABIN_PARTS = ("interior_", "seat_", "STEER_", "ROT_")
+CABIN_PARTS = ("interior_", "seat_", "STEER_", "ROT_", "BELTS_")
 # The materials that are one plain colour. A field of each goes on one small picture, so that parts in different colours are
 # drawn in one go: on the wheels, brakes and doors alone that saves some fifty draw calls
 PLAIN = ("liner_black", "trim_black_satin", "alloy_anodised", "steel_dark", "alloy_bare")

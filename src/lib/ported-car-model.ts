@@ -50,7 +50,7 @@ import {
 } from "@/lib/render/paint-map-livery";
 import { installPortedDriver, type PortedDriver } from "@/lib/render/ported-driver";
 import { createDriverHelmet, type DriverHelmet } from "@/lib/render/driver-helmet";
-import { createDriverFigure, type DriverFigure } from "@/lib/render/driver-figure";
+import { createDriverFigure, governDriverBody, governEmptySeat, type DriverFigure } from "@/lib/render/driver-figure";
 import {
   captureWheelPoseInFrame,
   createSharedDriverHands,
@@ -257,6 +257,10 @@ export function portedCarRoot(model: THREE.Object3D): THREE.Object3D {
   });
   return root ?? model.getObjectByName("CAR") ?? model;
 }
+
+/** A body's belts where it has them twice: lying in the empty seat, and round the shared driver (LC-GT3: cabin_seat.py) */
+const BELTS_LOOSE = "BELTS_LOOSE";
+const BELTS_WORN = "BELTS_WORN";
 
 /** Named body nodes/materials kept unmerged so headlight, taillight, mirror and dash hooks can find them cleanly */
 const PRESERVED_BODY_NODE_RE = /(?:^|[^a-z])(?:head|light|lamp|tail|brake|stop|rear_?led|mirror|dash|display|screen|glass|lens|beam|bulb|drl|fog)/i;
@@ -515,7 +519,7 @@ export function loadTemplate(url: string, length = 1): Promise<THREE.Group | nul
               const glbName = typeof obj.userData?.name === "string" ? obj.userData.name : obj.name;
               if (obj.name === "STEER" || variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
               if (extFxNodes.has(obj.name) || extFxNodes.has(glbName) || extNodeNameKeys(obj.name).some((k) => extFxNodes.has(k))) return true;
-              if (obj.name.startsWith("PART_")) return true;
+              if (obj.name.startsWith("PART_") || obj.name === BELTS_LOOSE || obj.name === BELTS_WORN) return true;
               if (PRESERVED_BODY_NODE_RE.test(obj.name)) return true;
               const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
               if (m && (PRESERVED_BODY_NODE_RE.test(m.name) || extFxMats.has(m.name))) return true;
@@ -771,6 +775,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   let standInHelmet: DriverHelmet | null = null;
   let standInFigure: DriverFigure | null = null;
   let standInHands: SharedDriverHands | null = null;
+  /** Takes the model's two sets of belts out of the driver's body's rule (governDriverBody) */
+  let releaseBelts: (() => void)[] = [];
   let lastRimRad = 0;
   let lastTelemetry: CarTelemetry | null = null;
   let extFxCtrl: CarExtFxController | null = null;
@@ -1115,7 +1121,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       const twinStartMs = performance.now();
       shadowTwin = installShadowTwin(body, {
         skip: (obj) =>
-          obj.name === "STEER" || variantNodes.has(obj.name) || obj.name.startsWith("PART_") || extMoving.has(obj.name),
+          obj.name === "STEER" || variantNodes.has(obj.name) || obj.name.startsWith("PART_") || obj.name === BELTS_LOOSE || obj.name === BELTS_WORN || extMoving.has(obj.name),
       });
       if (shadowTwin) {
         const twin = shadowTwin;
@@ -1190,6 +1196,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       standInHelmet = null;
       standInHands?.dispose();
       standInHands = null;
+      for (const release of releaseBelts) release();
+      releaseBelts = [];
       standInFigure?.dispose();
       standInFigure = null;
       opponentWheel = null;
@@ -1239,6 +1247,11 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
           fovDeg: anchors.cockpit.fovDeg + 3,
         };
     cameraAnchors = options.cameraAnchors?.(cameraFit, anchors) ?? anchors;
+    // Belts round the shared driver show only with it: until it is there, and in an opponent's car, they lie in the seat
+    const beltsWorn = bodyGroup.getObjectByName(BELTS_WORN);
+    const beltsLoose = bodyGroup.getObjectByName(BELTS_LOOSE);
+    if (beltsWorn) beltsWorn.visible = false;
+    for (const belts of [beltsWorn, beltsLoose]) belts?.traverse((o) => (o.castShadow = false));
     // A model without a driver of its own (every port but the F1 2007's) would show an empty seat from outside (#22:
     // replays and Trackside TV): the 2026 car's helmet goes where the driver's eye is (its centre 5.5 cm behind the
     // eye, as on the 2026 car) and, on the player's car, the figure under it holds the steering wheel. Added after the
@@ -1287,6 +1300,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
           standInFigure = null;
           standInHands = hands;
           hands.update(lastRimRad, lastTelemetry, 0);
+          if (beltsWorn) releaseBelts.push(governDriverBody(beltsWorn));
+          if (beltsWorn && beltsLoose) releaseBelts.push(governEmptySeat(beltsLoose));
         });
       }
     }
@@ -1395,6 +1410,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       standInHelmet = null;
       standInHands?.dispose();
       standInHands = null;
+      for (const release of releaseBelts) release();
+      releaseBelts = [];
       standInFigure?.dispose();
       standInFigure = null;
       proceduralLivery?.dispose();

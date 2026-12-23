@@ -1,6 +1,7 @@
 """
 The driver's seat: a one-piece carbon shell with deep sides and a head restraint, its edge rolled over; knitted pads sewn in
-panels; the mount. The six belts lie in the empty seat the way they were dropped, their buckle on the cushion.
+panels; the mount. The six belts are there twice, each time as a part of its own, for the game to show one of them: in the empty seat they lie the way they were dropped, their
+buckle on the cushion; round the driver they are pulled tight.
 """
 import functools
 import math
@@ -99,7 +100,9 @@ def build(P, L):
     label(p, "seat", facing(n), q, 0.085)
     mount(p)
     slots(p)
-    belts(p)
+    P["cabin_belts"], P["cabin_belts_worn"] = Part("BELTS_LOOSE"), Part("BELTS_WORN")
+    belts(P["cabin_belts"], p)
+    worn(P["cabin_belts_worn"])
 
 
 def calm(G, out, rounds=6):
@@ -218,8 +221,41 @@ def slide(p, at, t, n, width):
     p.merge(q.moved(M, at))
 
 
-def belts(p):
-    """Six straps to one buckle"""
+# Where the straps lie on the driver whom the game puts in the seat, along their middles: (from the seat's middle to the side, y, z). They were pulled tight over that figure as it sits in
+# this car (src/lib/render/shared-driver-hands.ts), 6 mm off its suit
+OVER_SHOULDER = [(0.082, 0.630, 0.827), (0.083, 0.569, 0.834), (0.084, 0.523, 0.840), (0.087, 0.462, 0.848), (0.086, 0.430, 0.849), (0.081, 0.401, 0.842), (0.076, 0.362, 0.825), (0.071, 0.324, 0.806),
+                 (0.065, 0.288, 0.782), (0.060, 0.254, 0.756), (0.055, 0.221, 0.728), (0.045, 0.187, 0.700), (0.035, 0.154, 0.672), (0.024, 0.118, 0.641)]
+# (and which way they face there)
+OVER_LAP = [((0.216, 0.391, 0.344), (0.90, 0.10, 0.10)), ((0.203, 0.342, 0.392), (0.92, 0.05, 0.05)), ((0.189, 0.292, 0.440), (0.94, 0.0, 0.0)), ((0.178, 0.251, 0.480), (0.95, -0.05, 0.0)), ((0.171, 0.227, 0.503), (0.95, -0.10, 0.02)),
+            ((0.163, 0.194, 0.535), (0.93, -0.20, 0.14)), ((0.155, 0.178, 0.550), (0.88, -0.32, 0.29)), ((0.142, 0.165, 0.563), (0.79, -0.42, 0.42)), ((0.118, 0.147, 0.580), (0.60, -0.50, 0.62)), ((0.088, 0.132, 0.593), (0.42, -0.57, 0.70)),
+            ((0.059, 0.119, 0.606), (0.25, -0.56, 0.79)), ((0.030, 0.108, 0.618), (0.08, -0.54, 0.84))]
+UP_BETWEEN_LEGS = [(0.013, 0.100, 0.612), (0.016, 0.070, 0.606), (0.017, 0.035, 0.598), (0.016, 0.000, 0.586), (0.014, -0.030, 0.562), (0.012, -0.045, 0.535)]
+BUCKLE = ((0.0, 0.105, 0.621), (0.0, -0.54, 0.84))
+
+
+def worn(p):
+    """The six belts round the driver"""
+    for s in (1, -1):
+        out = np.array([X, 0, 0]) + np.array(OVER_SHOULDER) * [s, 1, 1]
+        P = curve(out, 3)
+        K.tape(p, P, (1.0, 0, 0), 0.050, "belt", 0.0024)
+        t = unit(np.gradient(P, axis=0))
+        n = unit(np.cross(t, [1.0, 0, 0]))
+        n *= np.sign((n * (P - [X, 0.40, 0.60])).sum(1, keepdims=True))
+        i = int(0.70 * len(P))
+        slide(p, P[i], t[i], n[i], 0.050)
+        at, face = (np.array([k[j] for k in OVER_LAP]) * [s, 1, 1] for j in (0, 1))
+        P, n = curve(at + [X, 0, 0], 3), unit(curve(face, 3))
+        t = unit(np.gradient(P, axis=0))
+        K.tape(p, P, np.cross(n, t), 0.050, "belt", 0.0024)
+        i = int(0.74 * len(P))
+        slide(p, P[i], t[i], unit(n[i] - t[i] * (n[i] @ t[i])), 0.050)
+        K.tape(p, curve(np.array(UP_BETWEEN_LEGS) * [s, 1, 1] + [X, 0, 0], 3), (1.0, 0, 0), 0.044, "belt", 0.0024)
+    buckle(p, np.array(BUCKLE[0]) + [X, 0, 0], unit(np.array(BUCKLE[1])))
+
+
+def belts(p, seat):
+    """Six straps to one buckle, in the empty seat; what runs behind and beside the `seat` belongs to it"""
     kb, xb = 0.215, 0.012
     cushion = 0.0325
     at, n = lying(kb, xb, cushion + 0.012)
@@ -238,11 +274,11 @@ def belts(p):
         j = int(0.90 * len(P))
         K.patch(p, "belt_stitch", P[j] + m[j] * 0.0016, np.cross(m[j], t[j]), t[j], 0.042)
         back = curve(np.array([lying(0.812, s * 0.082, 0.004)[0], [X + s * 0.082, 0.700, 0.742], [X + s * 0.084, HOOP_Y - TUBE - 0.004, 0.722]]), 4)
-        K.tape(p, back, (1, 0, 0), 0.050, "belt", 0.0024)
+        K.tape(seat, back, (1, 0, 0), 0.050, "belt", 0.0024)
         a = np.linspace(-2.4, 2.4, 9)
         ring = np.stack([np.full(9, X + s * 0.084), HOOP_Y + (TUBE + 0.0022) * -np.cos(a), 0.715 + (TUBE + 0.0022) * np.sin(a)], 1)
-        K.tape(p, ring, (1, 0, 0), 0.050, "belt", 0.0024)                    # and round the bar
-        lap_belt(p, s, kb, xb, cushion)
+        K.tape(seat, ring, (1, 0, 0), 0.050, "belt", 0.0024)                 # and round the bar
+        lap_belt(p, seat, s, kb, xb, cushion)
         # between the legs
         P, m = along_seat([(0.150, s * 0.024, 0.0335), (0.170, s * 0.024, 0.044), (0.190, xb + s * 0.016, cushion + 0.012), (kb - 0.016, xb + s * 0.012, cushion + 0.010)], 4)
         strap(p, P, m, 0.044)
@@ -260,14 +296,14 @@ def in_the_side(k, height, s):
     return face(k, height), face(k, height, -0.012), n if n[0] * s < 0 else -n, along
 
 
-def lap_belt(p, s, kb, xb, cushion):
+def lap_belt(p, seat, s, kb, xb, cushion):
     """From its eye bolt on the tunnel or the sill, through a slot in the seat's side, over the cushion to the buckle"""
     a, b, n, along = in_the_side(0.385, 0.100, s)
     M = np.stack([along, n, np.cross(along, n)], 1)
     for at, way in ((a, 1), (b, -1)):
         F = M * [way, way, 1]
-        K.box(p, at + n * way * 0.0005, (0.074, 0.0060, 0.024), K.NYLON, F, r=0.0105, bevel=0.0020)
-        K.box(p, at + n * way * 0.0036, (0.062, 0.0004, 0.011), K.BLACK, F, r=0.0045, bevel=0.0, back=False)
+        K.box(seat, at + n * way * 0.0005, (0.074, 0.0060, 0.024), K.NYLON, F, r=0.0105, bevel=0.0020)
+        K.box(seat, at + n * way * 0.0036, (0.062, 0.0004, 0.011), K.BLACK, F, r=0.0045, bevel=0.0, back=False)
     # inside: the slack lies on the cushion's edge
     Q, m = along_seat([(0.335, s * 0.140, 0.040), (0.300, s * 0.108, 0.038), (0.262, s * 0.072, 0.044), (kb + 0.006, xb + s * 0.028, cushion + 0.010)], 5)
     into = curve(np.array([a, a + n * 0.022 - [0, 0, 0.002], Q[0]]), 6)[:-1]
@@ -287,11 +323,11 @@ def lap_belt(p, s, kb, xb, cushion):
     eye = np.array([0.6805, 0.400, 0.188]) if s > 0 else np.array([0.0930, 0.430, 0.218])
     P = curve(np.array([b, b - n * 0.020 - [0, 0, 0.003], [eye[0], 0.5 * (b[1] + eye[1]), 0.5 * (b[2] + eye[2])], eye + [0, 0, 0.026]]), 5)
     turn = np.linspace(0, 1, len(P))[:, None]
-    K.tape(p, P, along * (1 - turn) + np.array([0, np.sign(along[1]), 0]) * turn, 0.050, "belt", 0.0024)
-    K.box(p, eye + [0, 0, 0.012], (0.046, 0.0040, 0.060), K.BARE, K.turn("z", 90), r=0.008, bevel=0.0010)
+    K.tape(seat, P, along * (1 - turn) + np.array([0, np.sign(along[1]), 0]) * turn, 0.050, "belt", 0.0024)
+    K.box(seat, eye + [0, 0, 0.012], (0.046, 0.0040, 0.060), K.BARE, K.turn("z", 90), r=0.008, bevel=0.0010)
     W = K.turn("z", 90 * s)                                         # seen from the seat
-    K.box(p, eye + [s * 0.0050, 0, 0.004], (0.078, 0.0050, 0.066), K.CAGE, W, r=0.010, bevel=0.0010)                  # a doubler welded on, for its bolt
-    K.stud(p, eye + [-s * 0.002, 0, 0.004], W, 0.0110, 0.0090, "stud", 6)
+    K.box(seat, eye + [s * 0.0050, 0, 0.004], (0.078, 0.0050, 0.066), K.CAGE, W, r=0.010, bevel=0.0010)                  # a doubler welded on, for its bolt
+    K.stud(seat, eye + [-s * 0.002, 0, 0.004], W, 0.0110, 0.0090, "stud", 6)
 
 
 def buckle(p, at, n):
