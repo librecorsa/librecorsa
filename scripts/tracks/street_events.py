@@ -48,6 +48,9 @@ NEAR_STREET_M = 4.0
 # A line stays this far from a street's ends, so none is drawn in a junction (m)
 CLEAR_OF_JUNCTION_M = 25.0
 LENGTH_M = (400.0, 1500.0)
+# The map ends a little inside the streets' bounds (city_walls.py): an event, and the road to pull up on after it, stays
+# this far within them (m)
+CLEAR_OF_EDGE_M = 40.0
 # Where the way ahead bends less than this through a junction it is straight on, not a turn (degrees)
 TURN_DEG = 25.0
 # Points through a junction, and between two split times and the nearest junction (m)
@@ -244,10 +247,19 @@ def main():
             raise SystemExit(f'{key}: its line is {min(s, street.length - s):.1f} m from the end of street {street.id}')
         return street, s
 
+    x0, z0, x1, z1 = data['streets']['bounds']
+
+    def inside(key, points):
+        for x, z in points:
+            room = min(x - x0, x1 - x, z - z0, z1 - z)
+            if room < CLEAR_OF_EDGE_M:
+                raise SystemExit(f'{key}: ({x:.0f}, {z:.0f}) is {room:.0f} m from the edge of the streets')
+
     sprints, used = [], {}
     for key, name, points in SPRINTS:
         stops = [stop(key, p, i in (0, len(points) - 1)) for i, p in enumerate(points)]
         made, ids = sprint(at_junction, key, name, stops)
+        inside(key, zip(made['points'][::3], made['points'][2::3]))
         for i in ids:
             if i in used:
                 raise SystemExit(f'{key} and {used[i]} both use street {i}')
@@ -261,6 +273,7 @@ def main():
             raise SystemExit(f'{key} and {used[street.id]} both use street {street.id}')
         used[street.id] = key
         traps.append({'id': key, 'name': name, **gate(street, s, True)})
+        inside(key, [(traps[-1]['x'], traps[-1]['z'])])
         print(f'{name}: trap on street {street.id}, {street.width} m wide, {s:.0f} m along its {street.length:.0f}')
 
     data['streetEvents'] = {'version': 1, 'traps': traps, 'sprints': sprints}
