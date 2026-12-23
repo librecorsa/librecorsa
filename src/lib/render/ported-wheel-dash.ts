@@ -3,6 +3,7 @@ import type { CarTelemetry } from "@/types/f1";
 import { SteeringWheelDisplay, type WheelScreenSpec } from "./steering-display";
 import { AcDigitalItems, type AcDigitalItem } from "./ac-digital-items";
 import {
+  createLcGt3WheelScreen,
   createLmdhWheelScreen,
   LMDH_WHEEL_HIDE_MATERIALS,
   LMDH_WHEEL_SCREEN_MATERIAL,
@@ -42,12 +43,12 @@ function nodeByGlbName(root: THREE.Object3D, name: string): THREE.Object3D | und
 const LED_INTENSITY = 2.4;
 
 /**
- * Wheels whose screen is not an `INT_DISPLAY` mesh, by car: where the screen is, whether it uses a custom prototype
+ * Wheels whose screen is not an `INT_DISPLAY` mesh, or shows a page of the car's own, by car: where the screen is, the
  * page, and the materials of the still pictures printed over it that the live page replaces (hidden)
  */
 interface PortedWheelScreenConfig extends WheelScreenSpec {
   hide?: readonly string[];
-  kind?: "lmdh";
+  kind?: "lmdh" | "lc-gt3";
 }
 
 const WHEEL_SCREENS: Readonly<Record<string, PortedWheelScreenConfig>> = {
@@ -58,6 +59,8 @@ const WHEEL_SCREENS: Readonly<Record<string, PortedWheelScreenConfig>> = {
     kind: "lmdh",
     hide: LMDH_WHEEL_HIDE_MATERIALS,
   },
+  // The LC-GT3's 1.72 : 1 screen, with a page of its own
+  "lc-gt3": { material: "INT_DISPLAY", kind: "lc-gt3" },
 };
 
 /**
@@ -151,6 +154,8 @@ export class PortedWheelDash {
     }
     if (spec?.kind === "lmdh") {
       this.screen = createLmdhWheelScreen(steer, revRange);
+    } else if (spec?.kind === "lc-gt3") {
+      this.screen = createLcGt3WheelScreen(steer, revRange);
     } else {
       const screen = new SteeringWheelDisplay(steer, revRange, spec);
       this.screen = screen.found ? screen : null;
