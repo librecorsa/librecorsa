@@ -597,6 +597,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
   const cameraMode: CameraMode = settings.camera ?? DEFAULT_DRIVING_CAMERA;
   const activeCameraMode: CameraMode = cameraOverride ?? cameraMode;
+  // The replay bar names the view on screen, Music replay's cuts included (the HUD's camera pop-up keeps to the player's)
+  const replayCameraMode: CameraMode = activeCameraMode === "free" ? activeCameraMode : (replayUi.musicCamera ?? activeCameraMode);
   const setPreference = useCallback(<K extends keyof PlayerSettings>(key: K, value: PlayerSettings[K]) => {
     setSettings((prev) => (prev[key] === value ? prev : { ...prev, [key]: value }));
   }, []);
@@ -828,7 +830,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     const snap = sessionRef.current?.getSnapshot();
     if (snap?.replay.active) {
       // Replay camera cycling is transient and never overwrites the player's saved driving camera
-      const cur = snap.cameraOverride ?? settingsRef.current.camera ?? DEFAULT_DRIVING_CAMERA;
+      // (from the view on screen, which under Music replay is the one it cut to)
+      const cur = sessionRef.current?.musicReplayCamera() ?? snap.cameraOverride ?? settingsRef.current.camera ?? DEFAULT_DRIVING_CAMERA;
       sessionRef.current?.setCameraOverride(cur === "free" ? (settingsRef.current.camera ?? DEFAULT_DRIVING_CAMERA) : nextCameraMode(cur));
       return;
     }
@@ -3425,6 +3428,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     () => handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, replayHud: !prev.hud.replayHud } })),
     [handleChangeSettings]
   );
+  /** The replay bar's Music replay switch, kept with the HUD settings; switching it on starts a replay standing still */
+  const handleToggleMusicReplay = useCallback(() => {
+    if (!settingsRef.current.hud.musicReplay) sessionRef.current?.replayPlayForMusic();
+    handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, musicReplay: !prev.hud.musicReplay } }));
+  }, [handleChangeSettings]);
   /** The lap board's gear sets when it opens: the same HUD setting as in Settings */
   const handleChangeBoardWidget = useCallback(
     (mode: BoardWidgetMode) => handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, boardWidget: mode } })),
@@ -4318,8 +4326,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   endS: replayUi.endS,
                   playing: replayUi.playing,
                   speed: replayUi.speed,
-                  cameraMode: activeCameraMode,
-                  cameraLabel: CAMERA_MODES[activeCameraMode].label,
+                  cameraMode: replayCameraMode,
+                  cameraLabel: CAMERA_MODES[replayCameraMode].label,
                   focusedCarId: replayUi.focusedCarId,
                   cars: replayUi.cars,
                   lapMarkers: replayUi.lapMarkers,
@@ -4327,6 +4335,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   windowMinutes: replayUi.windowMinutes,
                   hudShown: settings.hud.replayHud,
                   onToggleHud: handleToggleReplayHud,
+                  musicReplay: settings.hud.musicReplay,
+                  onToggleMusicReplay: handleToggleMusicReplay,
+                  musicSilent: settings.audio.muted || settings.audio.musicMuted || settings.audio.volume === 0 || settings.audio.replayMusic === 0,
                   highlights: replayUi.highlights,
                   reel: replayUi.reel,
                   onPlayHighlights: () => session?.replayPlayHighlights(),

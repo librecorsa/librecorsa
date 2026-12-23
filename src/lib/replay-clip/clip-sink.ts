@@ -5,7 +5,8 @@
  * without sound, at once) it plays the replay from `startS` to `endS` at a fixed step of 1 / `fps` s a drawn frame,
  * whatever the screen's rate or the time each frame takes, and each drawn frame is given to `frame` while the canvas
  * still holds it (the same task). While `busy` says the encoder is behind, no frame is drawn and the replay waits. The
- * camera and the car followed stay as they were at the start for both passes.
+ * camera and the car followed stay as they were at the start for both passes; except under Music replay with the music
+ * in the clip, where the camera cuts in the sound pass and the picture pass films the same cuts.
  */
 export interface ClipSink {
   startS: number;

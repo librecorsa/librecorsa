@@ -249,6 +249,8 @@ const COVERAGE_SAMPLES = 9;
 const MIN_CLEAR_SHARE = 0.6;
 /** How far over a camera the ground is looked for (m): a camera under it is inside an embankment */
 const BURIED_REACH_M = 60;
+/** Other placements kept per station for Music replay's shots: enough for variety, and the search stops there */
+const SHOT_VARIANTS = 3;
 /**
  * Fallback placements for a blocked station: [side multiplier, offset from centreline (m), extra height (m)], in order
  * of preference (the first fully clear one is taken, else the one that sees the most): the other side, closer in,
@@ -339,6 +341,8 @@ export class TracksideBroadcastDirector {
   private readonly centreS: Float64Array;
   private readonly curves: THREE.CatmullRomCurve3[];
   private readonly stationSide: number[] = [];
+  /** Each station's other placements that see all of its sector: where a Music replay shot may put its camera */
+  private readonly variants: THREE.CatmullRomCurve3[][] = [];
   /** Stations still filming: occlusionSteps drops one that sees too little of its sector from anywhere it tried */
   private readonly active: boolean[] = [];
   /** Half the track distance between stations: the car's travel through one station's sector (m) */
@@ -406,6 +410,7 @@ export class TracksideBroadcastDirector {
 
       this.stationSide.push(side);
       this.active.push(true);
+      this.variants.push([]);
       this.curves.push(this.buildDolly(centre, side, OFFSET_M, HEIGHTS_M[k % HEIGHTS_M.length]));
     }
   }
@@ -526,9 +531,27 @@ export class TracksideBroadcastDirector {
       changed++;
     }
     yield changed;
+    // Then, for Music replay's shots: the other placements that see all of a station's sector (a blocked one is given
+    // up at its first blocked line)
+    for (let k = 0; k < this.stationCount; k++) {
+      if (!this.active[k]) continue;
+      const height = HEIGHTS_M[k % HEIGHTS_M.length];
+      for (const [sideMul, offset, extraH] of OCCLUSION_ALTERNATIVES) {
+        const curve = this.buildDolly(this.centreS[k], this.stationSide[k] * sideMul, offset, height + extraH);
+        if (this.variants[k].length >= SHOT_VARIANTS) break;
+        if (curve.points[0].distanceToSquared(this.curves[k].points[0]) < 1) continue;
+        if ((yield* clearShare(curve, this.centreS[k], 1)) >= 1) this.variants[k].push(curve);
+      }
+    }
   }
 
-  update(dt: number, carPos: THREE.Vector3, carS: number, carVel: THREE.Vector3, onKerb: boolean): BroadcastCameraOutput {
+  /** How many other placements station `k` has for a Music replay shot (after occlusionSteps) */
+  stationVariants(k: number): number {
+    return this.variants[k]?.length ?? 0;
+  }
+
+  /** `shot` (Music replay, [0, 1)) picks among a station's clear placements; null: the station as it always films */
+  update(dt: number, carPos: THREE.Vector3, carS: number, carVel: THREE.Vector3, onKerb: boolean, shot: number | null = null): BroadcastCameraOutput {
     const out = this.out;
     const h = dt > 0 ? Math.min(dt, 0.1) : 0;
 
@@ -572,7 +595,8 @@ export class TracksideBroadcastDirector {
     // dropped neighbour's)
     const d = this.wrapDelta(carS - this.centreS[k]);
     const u = clamp01((d + this.sectorHalfM) / (2 * this.sectorHalfM));
-    this.curves[k].getPoint(u, out.position);
+    const other = shot === null ? 0 : Math.floor(shot * (this.variants[k].length + 1));
+    (other > 0 ? this.variants[k][other - 1] : this.curves[k]).getPoint(u, out.position);
 
     // Look-at: critically damped, leading the car by its velocity
     this.lead.copy(carVel).multiplyScalar(LOOK_LEAD_S).add(carPos);
@@ -729,6 +753,11 @@ export interface CameraRigFrame {
   feel?: CameraFeelFrame;
   /** The helmet cam, when the player turned it on (render/head-motion.ts); null or absent: off */
   helmetCam?: CameraRigHelmetCam | null;
+  /**
+   * Music replay's shot, a number in [0, 1): where the helicopter and the trackside TV cameras stand for it. Null or
+   * absent: where they always stand
+   */
+  shot?: number | null;
 }
 
 export interface CameraRigHelmetCam {
@@ -1063,13 +1092,25 @@ export class CameraRig {
       camera.fov = 64 + speedNorm * 4;
       camera.updateProjectionMatrix();
     } else if (mode === "helicopter") {
-      const heliTarget = target.copy(renderCarPos).addScaledVector(carForward, -28);
-      heliTarget.x += 14;
-      heliTarget.y += 24;
-      heliTarget.z += 14;
+      const shot = f.shot ?? null;
+      const heliTarget = target.copy(renderCarPos);
+      if (shot === null) {
+        heliTarget.addScaledVector(carForward, -28);
+        heliTarget.x += 14;
+        heliTarget.y += 24;
+        heliTarget.z += 14;
+      } else {
+        // A Music replay shot: any side of the car (a bearing fixed in the world), 26-40 m out and 20-30 m up
+        const bearing = shot * Math.PI * 2;
+        const radiusM = 26 + 14 * ((shot * 7.31) % 1);
+        heliTarget.x += Math.cos(bearing) * radiusM;
+        heliTarget.y += 20 + 10 * ((shot * 3.77) % 1);
+        heliTarget.z += Math.sin(bearing) * radiusM;
+      }
       // Updated only while this view is on, like the chase and TV cameras: a car further than one frame allows from where
       // it last saw it (another view was on, a replay scrub) puts the helicopter straight over it rather than flying across
-      const lookTarget = this.lookTarget.copy(renderCarPos).addScaledVector(carForward, 14);
+      // (from any side of the car, a look point near it keeps it in shot on a narrow, upright screen too)
+      const lookTarget = this.lookTarget.copy(renderCarPos).addScaledVector(carForward, shot === null ? 14 : 4);
       if (this.heliSnap || carJumped(this.heliLastCarPos, renderCarPos, f.carVelocity, dtSeconds)) {
         this.heliSnap = false;
         this.smoothedHeliPos.copy(heliTarget);
@@ -1102,7 +1143,8 @@ export class CameraRig {
         renderCarPos,
         drawnS,
         f.carVelocity,
-        physics.telemetry.onKerbLeft || physics.telemetry.onKerbRight
+        physics.telemetry.onKerbLeft || physics.telemetry.onKerbRight,
+        f.shot ?? null
       );
       camera.position.copy(tv.position);
       camera.up.set(0, 1, 0);
