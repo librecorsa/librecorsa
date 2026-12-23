@@ -10,7 +10,9 @@
  *   clip       a clip exports, saves and has a picture
  *   still      the still the Feedback form saves (`captureFrame`), driving, paused and in the replay. The game has no
  *              photo mode besides this and the replay's free camera
- *   race       an AI race: the start lights, then the racing line and brake lights with other cars (pictures only)
+ *   race       an AI race: the start lights, the racing line with other cars, then another car followed in the
+ *              replay for its brake lights (pictures to look at)
+ *   lamps      the car from behind, coasting and braking (pictures only, for its brake lamps)
  *   fps-keys   the custom frame limit set by keyboard, then held while driving
  *   fps-pad    the same by gamepad (a stand-in `navigator.getGamepads`)
  *   fps-touch  the same by touch, on a phone-sized page
@@ -296,11 +298,18 @@ const CHECKS = {
       await pause(page);
       await button(page, /race the ai/i).click({ timeout: 15000 });
       await sleep(1500);
-      await button(page, /start race/i).click({ timeout: 15000 });
+      // Not "Restart race". The session changes to the race behind the pause menu; Resume runs it
+      await button(page, /^start race$/i).click({ timeout: 15000 });
+      const phase = () => page.evaluate(() => window.__lcSim.session.getSnapshot().telemetry?.race?.phase ?? null);
+      await page.waitForFunction(() => window.__lcSim.session.getSnapshot().telemetry?.race?.phase === "lights", null, { timeout: 120000, polling: 250 });
+      await sleep(3000);
+      await button(page, /^resume/i).click({ timeout: 15000 });
       for (let i = 0; i < 12; i++) {
         await sleep(800);
         await shot(run, `start-${String(i).padStart(2, "0")}`);
       }
+      await page.waitForFunction(() => window.__lcSim.session.getSnapshot().telemetry?.race?.phase !== "lights", null, { timeout: 60000, polling: 250 }).catch(() => {});
+      expect(run, (await phase()) !== "lights", `the lights go out (race phase ${await phase()})`);
       await page.keyboard.down("KeyW");
       for (let i = 0; i < 18; i++) {
         await sleep(800);
@@ -308,6 +317,38 @@ const CHECKS = {
       }
       await page.keyboard.up("KeyW");
       await lit(run, "end");
+      // Brake lights: another car followed from behind in the replay, from the start (its BRK bar says when it brakes)
+      await pause(page);
+      await button(page, /watch replay/i).click({ timeout: 15000 });
+      await sleep(3000);
+      for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowLeft");
+      await button(page, /next car/i).click({ timeout: 15000 });
+      await button(page, /replay camera angle/i).click({ timeout: 15000 });
+      await page.getByRole("option", { name: /chase/i }).first().click({ timeout: 15000 });
+      // The controls lie over the car's lamps
+      await button(page, /hide replay controls/i).click({ timeout: 15000 });
+      await page.keyboard.press("Space");
+      for (let i = 0; i < 36; i++) {
+        await sleep(700);
+        await shot(run, `followed-${String(i).padStart(2, "0")}`);
+      }
+      await lit(run, "followed-end");
+    },
+  },
+  lamps: {
+    // The player's own car from behind, coasting and then braking
+    open: { settings: { camera: "chase" } },
+    async run(run) {
+      const { page } = run;
+      await drive(page);
+      await throttle(page, 5000);
+      await sleep(500);
+      await shot(run, "coasting");
+      await page.keyboard.down("KeyS");
+      await sleep(400);
+      await shot(run, "braking");
+      await page.keyboard.up("KeyS");
+      await lit(run, "after");
     },
   },
   "fps-keys": {
