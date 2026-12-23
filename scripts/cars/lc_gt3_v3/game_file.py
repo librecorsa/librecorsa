@@ -38,6 +38,17 @@ CAMERAS = {
 }
 
 
+def lamp(name, source, material, colour, **more):
+    return {"id": name, "source": source, "nodes": [], "materials": [material], "color": colour, **more}
+
+
+# The lamps with a signal of their own; the head lamps and the tail ring are the game's own rules (car-headlights.ts)
+LAMPS = [
+    lamp("brake_blocks", "brake", "lc_brakelight_blocks", [6.0, 0.3, 0.2], lagUpS=0.02, lagDownS=0.05),
+    lamp("rain_light", "rain_light", "lc_rain_light_lens", [5.0, 0.2, 0.15], blinkHz=4),
+    lamp("hazard_ends", "hazard", "lc_hazard_ends", [5.0, 1.6, 0.1], blinkHz=1.5),
+    lamp("side_markers", "headlights", "lc_side_marker", [2.4, 0.8, 0.05]),
+]
 # The paint is the livery's and the game's; every other material keeps the finish it was made with
 PAINT = "body_paint_primary"
 
@@ -56,6 +67,7 @@ def moving_parts(wiper):
             turn("door_right", "door", "open_door", 0.9, "DOOR_R", [0.0, 1.0, 0.0], 62.0),
             turn("bonnet", "hood", "extra_b", 1.4, "BONNET", [1.0, 0.0, 0.0], -42.0),
         ],
+        "emissives": LAMPS,
         "extraSwitches": [{"slot": "a", "name": "Doors", "defaultOn": False},
                           {"slot": "b", "name": "Bonnet", "defaultOn": False}],
         "windscreen": {"glassNodes": [], "glassMaterials": [], "wiperNodes": ["WIPER"], "bladeCount": 1,
