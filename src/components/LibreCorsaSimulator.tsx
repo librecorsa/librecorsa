@@ -5,6 +5,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { useTranslations } from "use-intl/react";
 import { t as tr } from "@/i18n/runtime";
 import { sendReport } from "@/lib/net/report-client";
+import { sessionPhase } from "@/lib/loading/swap-phase";
 import type { ReportProps } from "@/components/hud/ReportDriverDialog";
 import { ACTIVE_TRACK_ID, DEFAULT_TRACK_ID, TURN_METADATA, getActivePointToPoint, getActiveTrackData, resolveLivery } from "@/lib/track-data";
 import { FfbPairPrompt } from "@/components/hud/FfbPairPrompt";
@@ -497,10 +498,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     },
     [session]
   );
-  // The session takes the phase on once it exists too (setPhase above tells it of every change at once)
-  useEffect(() => {
-    session?.setPhase(phaseRef.current);
-  }, [session]);
   /** The loading screen stays mounted while it fades out over the title menu */
   const [loadingVisible, setLoadingVisible] = useState(true);
   // `?perf=1`: the load report's milestones, each loading screen and phase as it shows (render/load-profiler.ts;
@@ -563,6 +560,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const preferMenu = nothingWaiting && swapCover === null;
   const preferMenuRef = useRef(preferMenu);
   preferMenuRef.current = preferMenu;
+  // The session takes the phase on once it exists too (setPhase above tells it of every change at once), and again
+  // once a swap's cover lifts (swap-phase.ts)
+  const underSwapCover = swapCover !== null && session !== null && session !== swapCover.from;
+  useEffect(() => {
+    session?.setPhase(sessionPhase(phaseRef.current, underSwapCover));
+  }, [session, underSwapCover]);
   useEffect(() => {
     session?.setPreferMenu(preferMenu);
   }, [session, preferMenu]);
