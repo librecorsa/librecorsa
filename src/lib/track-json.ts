@@ -34,6 +34,8 @@ export type RawTrackJson = {
   streets?: StreetsJson;
   /** ... and its traffic lights (city-signals.ts) */
   signals?: TrackSignal[];
+  /** ... and its traffic: the lanes' file, and the car models' if it has its own (traffic/net.ts, render/traffic-models.ts) */
+  traffic?: { url: string; cars?: string };
   metadata: {
     name: string;
     shortName: string;

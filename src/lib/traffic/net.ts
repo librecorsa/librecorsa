@@ -98,6 +98,8 @@ export interface ParkingBays {
   y: Float32Array;
   z: Float32Array;
   look: Float32Array;
+  /** How much the road climbs there the way the car looks, as a slope */
+  climb: Float32Array;
 }
 
 /** A bend is taken at this much to the side (m/s2), and slowed down for at this much (m/s2) */
@@ -245,14 +247,18 @@ export function parseTraffic(json: TrafficJson): TrafficNet {
 
 function baysOf(rows: number[][]): ParkingBays {
   const count = rows.reduce((n, r) => n + r[4], 0);
-  const bays: ParkingBays = { count, x: new Float32Array(count), y: new Float32Array(count), z: new Float32Array(count), look: new Float32Array(count) };
+  const bays: ParkingBays = { count, x: new Float32Array(count), y: new Float32Array(count), z: new Float32Array(count), look: new Float32Array(count), climb: new Float32Array(count) };
   let k = 0;
   for (const [x, z, dx, dz, n, look, y0, y1] of rows) {
+    // A row along the kerb climbs as its cars do; one of cars side by side says nothing of it
+    const along = dx * Math.cos((look * Math.PI) / 180) + dz * Math.sin((look * Math.PI) / 180);
+    const climb = n > 1 && Math.abs(along) > 3 ? (y1 - y0) / (n - 1) / along : 0;
     for (let i = 0; i < n; i++, k++) {
       bays.x[k] = x + dx * i;
       bays.z[k] = z + dz * i;
       bays.y[k] = n > 1 ? y0 + ((y1 - y0) * i) / (n - 1) : y0;
       bays.look[k] = (look * Math.PI) / 180;
+      bays.climb[k] = climb;
     }
   }
   return bays;

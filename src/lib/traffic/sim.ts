@@ -167,6 +167,7 @@ export class TrafficSim {
     car.z = car.lastZ = parked.z[bay];
     car.dirX = car.lastDirX = parked.dirX[bay];
     car.dirZ = car.lastDirZ = parked.dirZ[bay];
+    car.climb = net.bays.climb[bay];
     car.parked = true;
     car.lane = -1;
     parked.leave(bay);

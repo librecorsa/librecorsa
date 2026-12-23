@@ -1,11 +1,13 @@
 /**
  * Puts a free-roam map's traffic (traffic_from_xodr.py) on the ground the game has: the lanes' heights from the model's
  * colliders, the parking spaces something stands in left out and the rest packed as rows, and where a building hides
- * what is behind it, so that cars can come and go out of sight. Run after city-physics.mjs.
+ * what is behind it, so that cars can come and go out of sight. Then track_data.json names the file, and the car models
+ * beside it if there are any (traffic-cars.ktx2.glb, or traffic-cars.glb; without them the game makes plain ones). Run
+ * after city-physics.mjs.
  *
  *   npx tsx scripts/tracks/traffic-ground.ts <id>
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 (process.env as Record<string, string | undefined>).NODE_ENV = "development";
 
@@ -168,6 +170,12 @@ async function main(): Promise<void> {
   const { lanes } = traffic;
   writeFileSync(file, JSON.stringify({ version: 1, lanes, rows, hides: { x: minX, z: minZ, cell: CELL_M, nx, nz, bits: Buffer.from(bits).toString("base64") } }));
   console.log(`${file}: ${(readFileSync(file).length / 1024).toFixed(0)} KB`);
+
+  // (read again: what the game made of it above is not what goes into the file)
+  const track = JSON.parse(readFileSync(`${dir}/track_data.json`, "utf8"));
+  const cars = ["traffic-cars.ktx2.glb", "traffic-cars.glb"].find((name) => existsSync(`${dir}/${name}`));
+  track.traffic = { url: `/tracks/${id}/traffic.json`, ...(cars ? { cars: `/tracks/${id}/${cars}` } : {}) };
+  writeFileSync(`${dir}/track_data.json`, JSON.stringify(track));
 }
 
 main().catch((e) => {
