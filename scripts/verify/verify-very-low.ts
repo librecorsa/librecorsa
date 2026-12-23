@@ -137,6 +137,8 @@ const fake = {
   getDrawingBufferSize: (v: THREE.Vector2) => v.set(640, 360),
   getContextAttributes: () => ({ antialias: true }),
 };
+const threes = () => [THREE.ShaderChunk.opaque_fragment, THREE.ShaderChunk.tonemapping_fragment, THREE.ShaderChunk.fog_fragment];
+const asThreeHasThem = threes();
 const straight = createStraightPostFx(fake as unknown as THREE.WebGLRenderer, new THREE.Scene(), new THREE.PerspectiveCamera());
 let passSize = "";
 straight.addScenePass({ renderOnScreen: () => void calls.push("glass"), setSize: (w: number, h: number) => (passSize = `${w}x${h}`) } as never);
@@ -162,6 +164,16 @@ const chunks = THREE.ShaderChunk;
 check("on the canvas the fog goes in ahead of the tone mapping, in linear light", /#define LC_FOGGED[\s\S]*sRGBTransferEOTF\( vec4\( fogColor[\s\S]*toneMapping\( gl_FragColor\.rgb \)/.test(chunks.tonemapping_fragment));
 check("...and three's own fog stands aside there only", /#ifndef LC_FOGGED\s+#ifdef USE_FOG[\s\S]*#endif/.test(chunks.fog_fragment));
 check("the glass's alpha is eased only where the material tone maps", /#if defined\( TONE_MAPPING \) && defined\( LC_STRAIGHT_GLASS \)/.test(THREE.ShaderChunk.opaque_fragment));
+// Nothing of Very Low outlives it (a headset after a switch drew with the patch)
+const patched = threes().join();
+const second = createStraightPostFx(fake as unknown as THREE.WebGLRenderer, new THREE.Scene(), new THREE.PerspectiveCamera());
+check("a second view patches nothing twice", threes().join() === patched);
+straight.dispose();
+straight.dispose();
+check("still patched while the other view lives", threes().join() === patched);
+check("the car's glass goes back to plain with its view", glasses.every((m) => m.defines?.LC_STRAIGHT_GLASS === undefined));
+second.dispose();
+check("the chunks are back as three had them with the last view", threes().every((c, i) => c === asThreeHasThem[i]));
 
 // ---- the wiring
 const read = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");

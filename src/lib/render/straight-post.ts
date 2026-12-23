@@ -34,17 +34,33 @@ const FOG_THEN_TONE_MAP = `
 #endif
 ${TONE_MAP}`;
 
-/** Patches three's shader chunks, once: only materials that tone map, those drawn to the canvas, take the change */
-function patchChunks(): void {
+/** Very Low views alive: the chunks are patched while there is one, and three's own again with the last */
+let patchedViews = 0;
+let plainChunks: Partial<typeof THREE.ShaderChunk> = {};
+
+/**
+ * Patches three's shader chunks for one view (only materials that tone map, those drawn to the canvas, take the
+ * change) and returns its way out, so nothing of Very Low outlives it: a headset after a switch drew with the patch
+ */
+function patchChunks(): () => void {
   const chunk = THREE.ShaderChunk;
-  if (chunk.opaque_fragment.includes("LC_STRAIGHT_GLASS")) return;
-  chunk.opaque_fragment += GLASS_ALPHA;
-  chunk.tonemapping_fragment = chunk.tonemapping_fragment.replace(TONE_MAP, FOG_THEN_TONE_MAP);
-  chunk.fog_fragment = `\n#ifndef LC_FOGGED\n${chunk.fog_fragment}\n#endif\n`;
+  if (patchedViews++ === 0) {
+    const { opaque_fragment, tonemapping_fragment, fog_fragment } = chunk;
+    plainChunks = { opaque_fragment, tonemapping_fragment, fog_fragment };
+    chunk.opaque_fragment = opaque_fragment + GLASS_ALPHA;
+    chunk.tonemapping_fragment = tonemapping_fragment.replace(TONE_MAP, FOG_THEN_TONE_MAP);
+    chunk.fog_fragment = `\n#ifndef LC_FOGGED\n${fog_fragment}\n#endif\n`;
+  }
+  let gone = false;
+  return () => {
+    if (gone) return;
+    gone = true;
+    if (--patchedViews === 0) Object.assign(chunk, plainChunks);
+  };
 }
 
 /** Marks the car's tinted glass; its textures and models come in after the car does, so it is looked at again */
-function markGlass(root: THREE.Object3D): void {
+function markGlass(root: THREE.Object3D, marked: Set<THREE.Material>): void {
   root.traverse((o) => {
     const material = (o as THREE.Mesh).material;
     if (!material) return;
@@ -52,8 +68,18 @@ function markGlass(root: THREE.Object3D): void {
       if (m.defines?.LC_STRAIGHT_GLASS !== undefined || !isTintedGlass(m)) continue;
       m.defines = { ...m.defines, LC_STRAIGHT_GLASS: "" };
       m.needsUpdate = true;
+      marked.add(m);
     }
   });
+}
+
+/** The car models stay loaded across sessions: their glass goes back to plain */
+function unmarkGlass(marked: Set<THREE.Material>): void {
+  for (const m of marked) {
+    delete m.defines?.LC_STRAIGHT_GLASS;
+    m.needsUpdate = true;
+  }
+  marked.clear();
 }
 
 /** A scene pass that can draw over the finished frame on the canvas (windscreen-water.ts) */
@@ -70,7 +96,8 @@ export function createStraightPostFx(renderer: THREE.WebGLRenderer, scene: THREE
   const passes: ScreenPass[] = [];
   const size = new THREE.Vector2();
   let view = camera;
-  patchChunks();
+  const unpatch = patchChunks();
+  const glass = new Set<THREE.Material>();
   let carRoot: THREE.Object3D | null = null;
   let glassLookIn = 0;
   // As the composer leaves it: the session's other draws (the mirrors, the water map) are written for it, and clear
@@ -123,7 +150,7 @@ export function createStraightPostFx(renderer: THREE.WebGLRenderer, scene: THREE
     render() {
       if (carRoot && glassLookIn-- <= 0) {
         glassLookIn = 30;
-        markGlass(carRoot);
+        markGlass(carRoot, glass);
       }
       renderer.setRenderTarget(null);
       renderer.clear();
@@ -161,6 +188,8 @@ export function createStraightPostFx(renderer: THREE.WebGLRenderer, scene: THREE
       vignette.set(v, v > 0 ? "radial-gradient(ellipse farthest-corner, transparent 35%, rgb(0 0 0 / 0.6) 100%)" : undefined);
     },
     dispose() {
+      unpatch();
+      unmarkGlass(glass);
       glow.remove();
       vignette.remove();
     },
