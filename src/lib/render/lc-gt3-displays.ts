@@ -131,9 +131,11 @@ export class LcGt3WheelPage implements PageSpec {
     p.text(WHEEL.gear.x + WHEEL.gear.w / 2, WHEEL.gear.y + WHEEL.gear.h / 2, v.gear, 236, INK);
     if (v.popup) {
       const { x, y, w, h } = WHEEL.popup;
-      p.rect(WHEEL.popup, INK);
-      p.text(x + w / 2, y + 48, v.popup.title, 42, DARK, w - 20);
-      p.text(x + w / 2, y + h / 2 + 34, v.popup.value, 122, DARK, w - 24);
+      // Only its head is bright: a white field this large dazzled, and its dark figures went grey in the glow
+      p.rect(WHEEL.popup, PANEL);
+      p.rect({ x, y, w, h: 76 }, NAME);
+      p.text(x + w / 2, y + 40, v.popup.title, 50, DARK, w - 20);
+      p.text(x + w / 2, y + 76 + (h - 76) / 2, v.popup.value, 140, INK, w - 24);
       return;
     }
     p.rect(WHEEL.speed, PANEL);
