@@ -53,6 +53,12 @@ const clone = player.material.clone();
 player.root.add(new THREE.Mesh(new THREE.BufferGeometry(), clone));
 first.applyNow(1);
 const unseen = player.material.clone();
+// Garages go through dozens of cars: the probe must not be what keeps them (no collector needed to see that)
+const held = (p: object, m: THREE.Material) =>
+  Object.values(p).some((v) => (v instanceof Set || v instanceof Map || Array.isArray(v)) && [...(v as Iterable<unknown>)].includes(m));
+const wearers = (first as unknown as { wearers: unknown[] }).wearers;
+check("the probe holds none of the materials it handed its map", !held(first, player.material) && !held(first, clone));
+check("...only weak references, one a material however often it is seen", wearers.every((w) => w instanceof WeakRef) && wearers.length === 2, `${wearers.length}`);
 // As the session's end does it: the player's car is untracked, then the probe disposed
 first.untrack(player.root);
 first.dispose();
