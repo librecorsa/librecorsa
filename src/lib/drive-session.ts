@@ -200,6 +200,7 @@ import { CarBrakeCurve } from "@/lib/input/v4-brake-map";
 import { V4_BRAKE_DEFAULTS, v4BrakeTrial } from "@/lib/input/v4-brake-trial";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
+import { V4HudWait } from "@/lib/v4-hud-wait";
 import { V4PitLane } from "@/lib/v4-pit-lane";
 import { V4FallWatch } from "@/lib/sim/v4-fall-watch";
 import { V4GridHold } from "@/lib/sim/v4-grid-hold";
@@ -2360,6 +2361,8 @@ export class DriveSession {
      * and its place on the lap (`v4OnLap`) are last frame's as drawn
      */
     const v4Reads = (): boolean => v4DrewCar && v4CarTel !== null;
+    /** The page's HUD: V4's, but not the last race's while a grid waits for its cars */
+    const v4HudWait = new V4HudWait<SabHudRuntime>((hud) => host.onV4SabHud?.(hud));
     /** The barrier time the track-limit judge read last was V4's (a hand-over gives it none for a frame: no false touch) */
     let wallJudgedFromV4 = false;
     /**
@@ -2604,7 +2607,7 @@ export class DriveSession {
         }
         hud?.setLapClock(v4Lap);
         v4HudTold = hud;
-        host.onV4SabHud?.(hud);
+        v4HudWait.tell(hud);
       };
       void import("@/lib/v4-session-adapter")
         .then(({ V4PlaySession }) =>
@@ -9195,6 +9198,7 @@ export class DriveSession {
             v4CarTel ? v4CarTel.gear !== 0 : false
           );
           v4Play.frame(v4Inputs, gridWaits ? 0 : dtSeconds, nowMs);
+          v4HudWait.frame(gridWaits, v4Reads());
           // The autopilot, and the cool-down with it, is V4's driver (nothing is asked of V4 until one is first wanted)
           if (physics.aiAutopilot || v4DriverLink !== null) {
             v4PlayerDriver().drivePlayer(
