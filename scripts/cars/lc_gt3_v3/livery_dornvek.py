@@ -123,7 +123,7 @@ def shapes(c, lines):
     # carbon: all that faces up between the crests, and the rear quarters from the door's rear edge on
     t = c.y - 0.40 * (c.z - 0.60)
     quarter = soft(t - 0.70) * c.on("quarter")
-    weave(c, np.maximum(soft(over - 0.030) * ~c.on("roof", "hatch", "banner"), quarter))
+    weave(c, np.maximum(np.maximum(soft(over - 0.030) * ~c.on("roof", "hatch", "banner"), quarter), c.on("plate")))
     # satin black along the bonnet's middle, between the exits, as wide as its raised centre
     middle = 0.415 + 0.145 * (c.y + 1.95)
     c.lay(soft(middle - 0.012 - np.abs(c.x)) * c.on("bonnet") * soft(over - 0.030), BLACK, coat=0.0, rough=0.40, metal=0.0)
@@ -139,6 +139,7 @@ def shapes(c, lines):
     # the deck's lip over the lamp, and the mirrors
     c.lay(soft(0.052 - ring) * c.on("deck", "quarter"), GREEN, **gloss)
     c.lay(1.0, GREEN, c.on("mirror"), **gloss)
+    c.lay(soft(c.z - 1.006 - 0.06 * (c.y - 2.18)) * c.on("plate"), GREEN, **gloss)               # the wing's end plates, but for their foot
     c.lay(1.0, GREEN, c.on("banner"), **gloss)
 
 
@@ -153,8 +154,8 @@ def marks(c):
     above(number(400), 0, 0.60, only=("roof", "hatch"))
     # the title partner
     flank(title(104, WHITE), 0.060, 0.340)
-    above(title(62, DARK), 0, -0.030, only=("banner",))
-    above(title(84, WHITE), 0, 1.93, behind=True, only=("deck",))
+    above(title(60, DARK), 0, -0.040, only=("banner",))
+    flank(title(27, DARK), 2.176, 1.054, only=("plate",))
     above(number(52, DARK), 0.420, -0.040, only=("banner",))
     above(text("LIBRECORSA GT", 16, DARK, "wide"), -0.420, -0.045, only=("banner",))
     flank(text("   ".join(DRIVERS), 20, WHITE, "petch", spread=0.06), 0.300, 1.137, flat=False, only=("roof",), least=0.25)

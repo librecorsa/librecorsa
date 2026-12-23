@@ -303,10 +303,9 @@ def glazing(P, L, H):
     """Windscreen, rear screen and side glass: each pane sits a few millimetres under the body in a black band"""
     p = P["screen"] = Part("windscreen")
     loop = whole(chain_open(L["screen_top"], L["screen_side"][::-1], L["screen_foot"][::-1]))
-    strip = banner(L)
-    pane(p, TOPV, loop, screen_band(L), dots=True, holes=[strip])
-    # the strip of vinyl along its top, painted with the livery. It takes the glass's place there, so the two never flicker
-    panel(P.setdefault("banner", Part("windscreen_banner")), BASE, TOPV, [strip], PAINT, corner=0.012, sink=0.0030, edges=[(0.0, 0.0, 0.0)], h=0.06)
+    # the strip of vinyl along its top, from band to band, painted with the livery. It takes the glass's place there, so the two never flicker
+    strip = pane(p, TOPV, loop, screen_band(L), dots=True, cut=banner_foot(L))
+    panel(P.setdefault("banner", Part("windscreen_banner")), BASE, TOPV, [strip], PAINT, corner=0, sink=0.0030, edges=[(0.0, 0.0, 0.0)], h=0.06)
     V, N, T = P["banner"].arrays()
     p.add(V - N * 0.0006, -N, T[:, ::-1], TINTED)                  # from inside it's a dark strip the driver can still see the start lights through
     p = P["rear_screen"] = Part("rear_screen")
@@ -347,36 +346,62 @@ def quarter_window(L):
     return chain(t, f[::-1], line(BASE, ARC, [("side", *f[0][1:]), ("side", *t[0][1:])]))
 
 
-def banner(L, high=0.104):
-    """The outline of the strip along the windscreen's top, from just under the black band down by `high` (seen from above)"""
-    top, side = L["screen_top"][:, :2], L["screen_side"][::-1, :2]
-    row = lambda x, d: np.stack([x, np.interp(np.abs(x), top[:, 0], top[:, 1]) - FRIT - 0.002 - d], 1)
-    end = lambda d: next(x for x in np.linspace(0.60, 0.50, 201) if x < np.interp(row(np.array([x]), d)[0, 1], side[::-1, 1], side[::-1, 0]) - PILLAR_FRIT - 0.010)
-    a, b = end(0.0), end(high)
-    return land(BASE, TOPV, np.concatenate([row(np.linspace(-a, a, 41), 0.0), row(np.linspace(b, -b, 41), high)]))
+def banner_foot(L, high=0.106):
+    """The lower edge of the strip along the windscreen's top, `high` under the black band (seen from above): its y at x"""
+    top = L["screen_top"][:, :2]
+    return lambda x: np.interp(np.abs(x), top[:, 0], top[:, 1]) - FRIT - high
 
 
-def pane(part, fam, loop, band, glass=TINTED, dots=False, sink=0.0030, holes=()):
+def cut_across(q, line):
+    """A flat loop cut in two along y = line(x): the part behind the line and the part ahead of it, with the same points along the cut"""
+    q = densify(q, 0.004)
+    over = q[:, 1] - line(q[:, 0])
+    k = np.nonzero((over > 0) & (np.roll(over, 1) <= 0))[0][0]
+    q, over = np.roll(q, -k, 0), np.roll(over, -k)                 # starts just behind the line
+    m = int(np.nonzero(over <= 0)[0][0])
+    assert (over[m:] <= 0).all()
+    cross = lambda i, j: q[i] + (q[j] - q[i]) * over[i] / (over[i] - over[j])
+    a, b = cross(-1, 0), cross(m - 1, m)
+    x = np.linspace(b[0], a[0], 48)
+    seam = np.concatenate([[b], np.stack([x, line(x)], 1)[1:-1], [a]])
+    clear = lambda run: run[(np.linalg.norm(run - a, axis=1) > 0.003) & (np.linalg.norm(run - b, axis=1) > 0.003)]
+    return np.concatenate([seam, clear(q[:m])]), np.concatenate([seam[::-1], clear(q[m:])])
+
+
+def pane(part, fam, loop, band, glass=TINTED, dots=False, sink=0.0030, cut=None):
     """A pane with the black band printed behind its edge: the band is a frame of its own, as smooth as the glass and flush with it, and
-    the pane's cut edge is the glass's own green. `dots`: the print runs out in dots"""
+    the pane's cut edge is the glass's own green. `dots`: the print runs out in dots. `cut`: the glass stops at this line, y at x; what's
+    left of the pane behind it comes back as an outline"""
     inner = shrink(BASE, fam, loop, band)
     k = len(part.V)
     panel(part, BASE, fam, [loop, inner], X.SHEET, gap=0.004, r=0.0016, flange=0.012, corner=0.014, sink=sink,
           edges=[(0.005, 0.0016, 0.012), (0.0, 0.0, 0.0)])
     part.U[k] = np.tile(X.plain("gloss"), (len(part.V[k]), 1))
     X.dye(part, "edge", k + 1)
-    panel(part, BASE, fam, [inner, *holes], glass, corner=0.014 if not len(holes) else lambda q: 0.012 if abs(q[1] + 0.05) < 0.12 else 0.014, sink=sink, edges=[(0.0, 0.0, 0.0)] * (1 + len(holes)))
+    edge, rest = round_corners(fam.flat(inner), 0.014), None
+    if cut:
+        rest, clear = cut_across(edge, cut)
+        panel(part, BASE, fam, [clear], glass, corner=0, sink=sink, edges=[(0.0, 0.0, 0.0)])
+    else:
+        panel(part, BASE, fam, [inner], glass, corner=0.014, sink=sink, edges=[(0.0, 0.0, 0.0)])
     if dots:
-        fringe(part, fam, round_corners(fam.flat(inner), 0.014), sink + 0.0012)
+        fringe(part, fam, edge, sink + 0.0012, cut=cut)
+    return rest
 
 
-def fringe(part, fam, q, sink, wide=0.0160):
-    """Rows of dots along the inside of a band's edge, a hair under the glass. `q`: that edge, a flat loop, anticlockwise"""
-    P = land(BASE, fam, thin(densify(q, 0.030), 0.012))
-    P = np.concatenate([P, P[:1]])
+def fringe(part, fam, q, sink, wide=0.0160, cut=None):
+    """Rows of dots along the inside of a band's edge, a hair under the glass. `q`: that edge, a flat loop, anticlockwise. `cut`: none behind this line"""
+    if cut:
+        q = densify(q, 0.004)
+        ahead = q[:, 1] <= cut(q[:, 0])
+        k = np.nonzero(ahead & ~np.roll(ahead, 1))[0][0]
+        q = np.roll(q, -k, 0)[np.roll(ahead, -k)]
+    P = land(BASE, fam, thin(densify(q, 0.030) if not cut else q, 0.012))
+    if not cut:
+        P = np.concatenate([P, P[:1]])
     n = BASE.normal(P)
     a = unit(np.diff(P, axis=0))
-    a = np.concatenate([a[-1:], a, a[:1]])
+    a = np.concatenate([a[:1], a, a[-1:]] if cut else [a[-1:], a, a[:1]])
     t, share = unit(a[:-1] + a[1:]), np.sqrt(0.5 + 0.5 * (a[:-1] * a[1:]).sum(1))
     o = np.cross(n, t) / np.maximum(share, 0.6)[:, None]
     s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]

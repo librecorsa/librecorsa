@@ -11,7 +11,7 @@ from paint_canvas import band, drawing
 from paint_map import LAYOUT, PIECES, SIZE
 
 NAMES = {"nose": "NOSE", "bonnet": "BONNET", "roof": "ROOF", "hatch": "ROOF HATCH", "deck": "REAR DECK", "banner": "WINDSCREEN BANNER", "wing": "FRONT WING", "door": "DOOR", "cheek": "INTAKE",
-         "quarter": "REAR QUARTER", "mirror": "MIRROR"}
+         "quarter": "REAR QUARTER", "mirror": "MIRROR", "plate": "END PLATE"}
 SPACED = 0.10                    # metres between two lines of the net; every fifth is stronger
 
 

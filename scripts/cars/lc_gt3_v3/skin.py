@@ -18,7 +18,7 @@ from smooth import unit, inside, loop_distance, round_corners, area2
 # ---------------------------------------------------------------------------------------------------------------------
 # Mesh collection
 # ---------------------------------------------------------------------------------------------------------------------
-SHEETS = ("interior_details", "interior_print", "steer_print", "exterior_details")
+SHEETS = ("interior_details", "interior_print", "steer_print", "exterior_details", "bay_details")
 WOVEN, REPEAT = "carbon_fibre", 0.032        # the outside's carbon, and the metres that one repeat of its cloth covers
 
 
@@ -592,9 +592,10 @@ def tube(part, P, r, material, segs=10, closed=False, caps=True):
 
 
 def plate(part, outline, embed, thick, material, r=None, h=0.05, angle=7.0, corner=0.0, holes=(), edge_h=0.03,
-          round_n=3, taper=None, edge_material=None, bottom=True, lattice_pts=True):
+          round_n=3, taper=None, edge_material=None, bottom=True, lattice_pts=True, face=None):
     """A sheet of real thickness: a flat outline (u, v), bent into place by `embed` (an (n, 2) array to points on its
-    middle surface), with rounded edges. `taper(q)` scales the thickness at a point (thin trailing edges)"""
+    middle surface), with rounded edges. `taper(q)` scales the thickness at a point (thin trailing edges); `face`: another
+    material for its upper side"""
     r = thick / 2 if r is None else min(r, thick / 2)
     loops = [np.asarray(outline, float)] + [np.asarray(x, float) for x in holes]
     held = []
@@ -632,7 +633,7 @@ def plate(part, outline, embed, thick, material, r=None, h=0.05, angle=7.0, corn
     if (fn * N[T].mean(1)).sum() < 0:
         T = T[:, ::-1]
     cloth = Q / REPEAT if material == WOVEN else None
-    part.add(M + N * ht[:, None], N, T, material, uv=cloth)
+    part.add(M + N * ht[:, None], N, T, face or material, uv=None if face else cloth)
     if bottom:
         part.add(M - N * ht[:, None], -N, T[:, ::-1], material, uv=cloth)
     for (a, b), idx in zip(held, back):

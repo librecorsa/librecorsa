@@ -273,14 +273,14 @@ def mesh_sheet(part, q, embed, h=0.08):
     return part
 
 
-def fin(part, outline, x, thick, material, lean=0.0, z0=0.0, bend=None, h=0.08, corner=0.01, holes=(), edge_h=0.05, taper=None):
+def fin(part, outline, x, thick, material, lean=0.0, z0=0.0, bend=None, h=0.08, corner=0.01, holes=(), edge_h=0.05, taper=None, face=None):
     """An upright plate seen from the side: `outline` in (y, z) at sideways position x; `lean` tips its top outwards,
-    `bend(y, z)` moves it sideways, `taper(points)` scales its thickness"""
+    `bend(y, z)` moves it sideways, `taper(points)` scales its thickness; `face`: another material for its left side"""
     def embed(q):
         y, z = q[:, 0], q[:, 1]
         dx = (z - z0) * lean + (bend(y, z) if bend else 0.0)
         return np.stack([x + dx, y, z], 1)
-    plate(part, outline, embed, thick, material, h=h, corner=corner, round_n=1, holes=holes, angle=8, edge_h=edge_h, taper=taper)
+    plate(part, outline, embed, thick, material, h=h, corner=corner, round_n=1, holes=holes, angle=8, edge_h=edge_h, taper=taper, face=face)
     return part
 
 

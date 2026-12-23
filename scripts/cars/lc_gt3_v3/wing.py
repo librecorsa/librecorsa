@@ -8,7 +8,7 @@ import numpy as np
 
 from form import TOPV, land
 from milled import screw, slab
-from panels import BASE, CARBON, GAP
+from panels import BASE, CARBON, GAP, PAINT
 from parts import bolt, drawn, fin
 from skin import Part, cap, densify, grid, panel, plate
 from smooth import round_corners, step, unit
@@ -101,11 +101,11 @@ PLATE_X = HALF + 0.0042
 
 
 def end_plate(p):
-    """An upright carbon plate: its nose raked, a notch cut out of its rear edge under the plane, and its foot bent outwards. Four flush
+    """An upright carbon plate, its outer face painted with the livery: its nose raked, a notch cut out of its rear edge under the plane, and its foot bent outwards. Four flush
     screws hold the plane; where the rear one goes through the adjuster's row of holes, it sets the plane's angle"""
     outline = drawn([(1.992, 1.092, "c"), (2.032, 1.186, "c"), (2.352, 1.219, "c"), (2.352, 1.122, "c"), (2.304, 1.090, "c"), (2.304, 1.020, "c"), (2.326, 0.996, "c"), (2.316, 0.957, "c"), (2.136, 0.957, "c"), (2.060, 1.036, "c")],
                     lambda c: 0.026 if 2.29 < c[0] < 2.31 else 0.013)
-    fin(p, outline, PLATE_X, 0.0072, CARBON, corner=0, h=0.05, bend=lambda y, z: 0.030 * np.clip((1.030 - z) / 0.072, 0, 1) ** 2, edge_h=0.030)
+    fin(p, outline, PLATE_X, 0.0072, CARBON, corner=0, h=0.05, bend=lambda y, z: 0.030 * np.clip((1.030 - z) / 0.072, 0, 1) ** 2, edge_h=0.030, face=PAINT)
     out = PLATE_X + 0.0036
     at = lambda s, d=0.0: place(HALF, np.array([[s, -0.052 + d]]))[0] * [0, 1, 1] + [out, 0, 0]
     pivot = at(0.20)

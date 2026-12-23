@@ -65,7 +65,7 @@ def painted_mesh(path, material="body_paint_primary"):
 
 OBJECTS = {"nose": "nose", "front_openings": "nose", "bonnet": "bonnet", "roof": "roof", "roof_hatch": "hatch", "deck": "deck", "front_wing": "wing", "door": "door", "intake_cheek": "cheek",
            "rear_quarter": "quarter", "mirrors": "mirror",
-           "windscreen_banner": "banner"}
+           "windscreen_banner": "banner", "rear_wing": "plate"}
 
 
 class Canvas:

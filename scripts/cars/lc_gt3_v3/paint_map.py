@@ -20,13 +20,17 @@ GUTTER = 4                       # texels kept clear round every piece, for its 
 PIECES = {"nose": ("nose", 0, "front"), "bonnet": ("bonnet", 0, "top"), "roof": ("roof", 0, "top"), "hatch": ("hatch", 0, "top"), "deck": ("deck", 0, "top"),
           "banner": ("banner", 0, "front")}
 for _s, _k in (("left", 1), ("right", -1)):
-    PIECES.update({f"{n}_{_s}": (n, _k, "side") for n in ("wing", "door", "cheek", "quarter")})
+    PIECES.update({f"{n}_{_s}": (n, _k, "side") for n in ("wing", "door", "cheek", "quarter", "plate")})
     PIECES[f"mirror_{_s}"] = ("mirror", _k, "top")
+PARTS = {"mirror": "mirrors", "plate": "wing_plane"}         # the parts that aren't called what their panel is ("plate": the rear wing's end plates)
 # where each piece's middle lies on the picture (texels, from the left and from the top), and by how many quarter turns it is turned. A livery's picture depends on it
-LAYOUT = {"roof": (990.0, 982.5, 0), "quarter_left": (2238.0, 737.3, 0), "wing_left": (2619.3, 1316.4, 0), "banner": (787.7, 125.9, 0),
+LAYOUT = {"roof": (990.0, 982.5, 0), "quarter_left": (2238.0, 737.3, 0), "wing_left": (2619.3, 1316.4, 0), "banner": (787.7, 95.0, 2),
           "quarter_right": (1037.9, 2241.3, 0), "hatch": (3329.3, 277.9, 0), "bonnet": (2800.4, 2312.8, 0), "cheek_right": (188.7, 485.5, 0),
           "door_right": (576.4, 2929.2, 0), "nose": (3776.7, 1321.4, 3), "wing_right": (2107.3, 3172.4, 0), "mirror_left": (106.0, 870.1, 0),
-          "door_left": (3488.4, 3393.2, 0), "cheek_left": (188.7, 1189.5, 0), "mirror_right": (730.0, 886.1, 0), "deck": (666.6, 3719.3, 3)}
+          "door_left": (3488.4, 3393.2, 0), "cheek_left": (188.7, 1189.5, 0), "mirror_right": (730.0, 886.1, 0), "deck": (666.6, 3719.3, 3),
+          "plate_right": (1570.0, 3850.0, 0), "plate_left": (2020.0, 3850.0, 0)}
+
+ROUNDS = {"banner": 1500}        # a long thin arc takes the solver many more steps than the rest
 
 
 def views(kind, side):
@@ -55,15 +59,15 @@ def whole(T):
     return of == np.bincount(of).argmax()
 
 
-def unwrap(V, T):
-    """A sheet of triangles laid flat with the least stretch, in metres (Blender's solver). Slivers that only touch it in a corner go on past its edge"""
+def unwrap(V, T, rounds=60):
+    """A sheet of triangles laid flat with the least stretch, in metres (Blender's solver, `rounds` steps of it). Slivers that only touch it in a corner go on past its edge"""
     main = whole(T)
     if not main.all():
         use = np.unique(T[main])
         at = np.full(len(V), -1)
         at[use] = np.arange(len(use))
         q = np.zeros((len(V), 2))
-        q[use] = unwrap(V[use], at[T[main]])
+        q[use] = unwrap(V[use], at[T[main]], rounds)
         rest = np.nonzero(at < 0)[0]
         if len(rest):
             q[rest] = carried_on(q[use], V[use], at[T[main]], V[rest], far=0.03, texel=1.0, down=False)
@@ -78,7 +82,7 @@ def unwrap(V, T):
     o.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.unwrap(method="MINIMUM_STRETCH", fill_holes=True, correct_aspect=False, iterations=60, no_flip=True, margin=0.0)
+    bpy.ops.uv.unwrap(method="MINIMUM_STRETCH", fill_holes=True, correct_aspect=False, iterations=rounds, no_flip=True, margin=0.0)
     bpy.ops.object.mode_set(mode="OBJECT")
     uv = np.empty(2 * len(me.loops), np.float32)
     me.uv_layers[0].data.foreach_get("uv", uv)
@@ -127,14 +131,14 @@ def pieces(P):
     """Every piece on its own: {name: (part, piece's number in it, flat points in metres)}"""
     out = {}
     for name, (panel, side, kind) in PIECES.items():
-        p = P.get("mirrors" if panel == "mirror" else panel)
+        p = P.get(PARTS.get(panel, panel))
         if p is None:
             continue
         size = lambda i: np.linalg.norm(np.cross(*(p.V[i][local(p, i)[:, k]] - p.V[i][local(p, i)[:, 0]] for k in (1, 2))), axis=1).sum()
         mine = [i for i, m in enumerate(p.pieces()) if m == PAINT and (side == 0 or side * p.V[i][:, 0].mean() > 0)]
         i = max(mine, key=size)
         V, T = p.V[i], local(p, i)
-        q = unwrap(V, T)
+        q = unwrap(V, T, ROUNDS.get(name, 60))
         if flat_area(q, T).sum() < 0:
             q = q * [-1, 1]
         w = np.zeros(len(V))
@@ -237,7 +241,7 @@ def cover(q, T, cell):
 
 
 # an order in which they fit, for the search to start from
-ORDER = ["roof", "banner", "quarter_left", "cheek_left", "mirror_right", "wing_left", "quarter_right", "bonnet", "wing_right", "deck", "cheek_right", "door_right", "hatch", "door_left", "mirror_left", "nose"]
+ORDER = ["roof", "banner", "quarter_left", "cheek_left", "mirror_right", "wing_left", "quarter_right", "bonnet", "wing_right", "deck", "cheek_right", "door_right", "hatch", "door_left", "mirror_left", "nose", "plate_right", "plate_left"]
 
 
 def pack(P, cell=16, tries=900, seed=1):
