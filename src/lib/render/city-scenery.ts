@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { registerCutout } from "./alpha-coverage";
+import { layRoadTextures } from "./city-road-texture";
 import { CITY_AROUND_LAYER, DETAIL_LAYER, SHADOW_PROXY_LAYER } from "./layers";
 import { leafShading } from "./leaf-shading";
 import { buildRoadClosures } from "./road-closures";
@@ -126,6 +127,7 @@ function batchOf(source: THREE.InstancedMesh[], capacity: number, layer: number,
 
 /** Takes a city's scenery under the circuit's root */
 export function attachCityScenery(trackRoot: THREE.Object3D, scenery: THREE.Object3D): void {
+  layRoadTextures(trackRoot);
   scenery.updateMatrixWorld(true);
   const byId = new Map<string, { extras: CityExtras; meshes: THREE.InstancedMesh[] }[]>();
   const taken: THREE.Object3D[] = [];

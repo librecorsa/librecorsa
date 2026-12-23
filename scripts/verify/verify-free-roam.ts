@@ -142,6 +142,30 @@ async function main(): Promise<void> {
   check("the pause menu's panel has no Drive button (Resume is there)", !shows(room(MAP, "h", { onDrive: undefined }), "Drive"));
   check("a race still under way when the room moves there can still be ended", shows(room(MAP, "h", { raceRunning: true, onAbortRace: () => {} }), "End race for everyone"));
 
+  console.log("The road's textures");
+  {
+    const THREE = await import("three");
+    const { layRoadTextures } = await import("../../src/lib/render/city-road-texture");
+    // Two pieces of one road far out in the city, their texture coordinates rounded to whole tiles
+    const piece = (name: string, x: number) => {
+      const g = new THREE.PlaneGeometry(4, 40, 1, 8).rotateX(-Math.PI / 2);
+      g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(g.getAttribute("position").count * 2).fill(2250), 2));
+      const mesh = new THREE.Mesh(g, Object.assign(new THREE.MeshStandardMaterial(), { name }));
+      mesh.position.set(x, 3, 1200.3);
+      return mesh;
+    };
+    const [a, b, kerb] = [piece("Asphalt1_Road", 2248.4), piece("LaneMarking1_Marking", 2252.4), piece("Concrete1_Sidewalk", 2256.4)];
+    const laid = layRoadTextures(new THREE.Group().add(a, b, kerb));
+    const at = (mesh: typeof a, i: number) => {
+      const [p, uv] = [mesh.geometry.getAttribute("position"), mesh.geometry.getAttribute("uv")];
+      return { x: p.getX(i) + mesh.position.x, z: p.getZ(i) + mesh.position.z, u: uv.getX(i), v: uv.getY(i) };
+    };
+    const whole = (n: number) => Math.abs(n - Math.round(n)) < 1e-3;
+    const flat = [a, b].every((mesh) => Array.from({ length: mesh.geometry.getAttribute("position").count }, (_, i) => at(mesh, i)).every((p) => whole(p.x - p.u) && whole(p.z - p.v) && Math.abs(p.u) < 100 && Math.abs(p.v) < 100));
+    check("asphalt and markings: a tile a metre, one piece meeting the next", laid === 2 && flat);
+    check("... and the pavement keeps its own", kerb.geometry.getAttribute("uv").getX(0) === 2250);
+  }
+
   console.log(failed ? `\n${failed} free roam check(s) failed` : "\nall free roam checks passed");
   if (failed) process.exit(1);
 }
