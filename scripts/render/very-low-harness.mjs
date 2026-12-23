@@ -57,6 +57,9 @@ export async function openGame(browser, base, preset, { settings = {}, query = "
       if (localStorage.getItem("lc-very-low-check")) return;
       localStorage.setItem("lc-very-low-check", "1");
       localStorage.setItem("bugesera.onboarded", "1");
+      // Without this an older save's "automatic quality off" is turned on again (player-settings.ts), and a slow
+      // moment would step one preset down under the comparison
+      localStorage.setItem("bugesera.auto_quality_on_v2", "1");
       localStorage.setItem("bugesera.vehicle", car);
       if (track) localStorage.setItem("bugesera.track", track);
       localStorage.setItem("bugesera.settings.v1", JSON.stringify(saved));
