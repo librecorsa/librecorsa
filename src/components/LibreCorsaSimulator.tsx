@@ -111,7 +111,8 @@ import { SIM_REALISM_FLAGS, type SimRealism } from "@/lib/sim/sim-realism";
 import { realismInForce, v4PhysicsRequested } from "@/lib/sim/v4-realism";
 import { brakeSetupOf } from "@/lib/input/v4-brake-map";
 import { applyConditionsChoice, effectiveConditions, resolveTimeOfDay, type RoomConditionsOverride, type SessionConditions } from "@/lib/sim/weather";
-import { getTrackInfo, LISTED_TRACKS, trackDefaultTimeOfDay, TRACKS } from "@/lib/track-registry";
+import { getTrackInfo, isFreeRoam, LISTED_TRACKS, trackDefaultTimeOfDay, TRACKS } from "@/lib/track-registry";
+import { noRacesHere, onFreeRoamMap } from "@/lib/free-roam";
 import { roomTrackStatus } from "@/lib/mods/room-content";
 import { isRoomAiId, ROOM_AI_ENABLED, roomAiCapFor, type StewardCall } from "@/lib/net/wire";
 import { racePresenceOf, raceRosterOf } from "@/lib/sim/room-ai-roster";
@@ -299,8 +300,8 @@ const challengeTrackName = (id: string) => {
   const t = getTrackInfo(id);
   return TRACKS.some((o) => o.id !== t.id && o.name === t.name) ? `${t.name} · ${t.layout}` : t.name;
 };
-/** Every listed circuit for the online board's picker, by name (the panel puts the loaded one first) */
-const BOARD_CIRCUITS = LISTED_TRACKS.map((t) => ({ id: t.id, label: challengeTrackName(t.id) })).sort((a, b) => a.label.localeCompare(b.label));
+/** Every listed circuit for the online board's picker, by name (the panel puts the loaded one first); a free-roam map has no laps */
+const BOARD_CIRCUITS = LISTED_TRACKS.filter((t) => !isFreeRoam(t)).map((t) => ({ id: t.id, label: challengeTrackName(t.id) })).sort((a, b) => a.label.localeCompare(b.label));
 /** The snapshot store before the session exists: nothing to subscribe to */
 const noSubscribe = () => () => {};
 
@@ -323,6 +324,8 @@ let pendingQualifying: { id: string; trackId: string } | null = null;
  * whether as a race against the AI (a scheduled race nobody else entered) rather than practice
  */
 let pendingChallenge: { id: string; race: RaceSpec | null } | null = null;
+/** The free-roam map to go out on once it has loaded (the title menu's Free roam, pressed on another circuit) */
+let pendingFreeRoam: string | null = null;
 /** The grid's rules banner stays at least this long (ms), however late the car got to the grid */
 const GRID_RULES_MIN_MS = 6000;
 /**
@@ -539,6 +542,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     !(driveLink && onboarded) &&
     !drivePending &&
     pendingChallenge === null &&
+    pendingFreeRoam === null &&
     pendingRaceStart === null &&
     pendingQualifying === null &&
     !careerStartPending();
@@ -1260,7 +1264,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       // In a multiplayer race only the host can restart it (for everyone); others keep their place
       const race = session.race;
       if (race.kind === "mp") {
-        if (isMpHostRef.current && !flyingStart && !getActivePointToPoint()) getMultiplayerManager().startRace();
+        if (isMpHostRef.current && !flyingStart && !noRacesHere()) getMultiplayerManager().startRace();
         return;
       }
       // polish:A — a flying restart outside a race puts the time trial's conditions on first
@@ -1277,8 +1281,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   const handleToggleAiOpponents = useCallback(() => {
     session?.unlockAudio();
-    // Not in a multiplayer race: the AI field would run alongside it. Not on a hill climb: one car at a time
-    if (!session || session.race.kind === "mp" || getActivePointToPoint()) return;
+    // Not in a multiplayer race: the AI field would run alongside it. Not on a hill climb (one car at a time) or in free roam
+    if (!session || session.race.kind === "mp" || noRacesHere()) return;
     session.resetRun("race");
     setSessionSeq((n) => n + 1);
     if (session.race.kind === "ai") {
@@ -1374,8 +1378,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   }, [enforceLobbyCar]);
   const handleSetReady = useCallback((ready: boolean) => getMultiplayerManager().setReady(ready), []);
   const handleStartMpRace = useCallback(() => {
-    // A hill climb has no races: one car at a time, start to finish
-    if (getActivePointToPoint()) return;
+    // A hill climb has no races (one car at a time, start to finish), nor has free roam
+    if (noRacesHere()) return;
     getMultiplayerManager().startSession();
   }, []);
   const handleAbortMpRace = useCallback(() => getMultiplayerManager().abortRace(), []);
@@ -1523,8 +1527,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   /** Leaves the menus for the car: a practice run from the grid, or a race against the AI field */
   const startDriving = useCallback(
     (race: boolean) => {
-      // A hill climb has no races: one car at a time, start to finish
-      if (getActivePointToPoint()) race = false;
+      // A hill climb has no races (one car at a time, start to finish), nor has free roam
+      if (noRacesHere()) race = false;
       const field = race && session ? (aiFieldOf(session.race) ?? session.takeAiField()) : null;
       // Qualifying first when the race setup asks for it: the player alone on a flying lap, the field waiting
       const qualifyingMin = settingsRef.current.race.qualifying;
@@ -3253,6 +3257,31 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         : undefined,
     [onSelectTrack, queueGuard]
   );
+  /**
+   * The title menu's Free roam: out on that map, loaded first from another circuit. The map isn't remembered as the
+   * player's circuit: the game opens on the one they picked themselves next time
+   */
+  const handleFreeRoam = useCallback(
+    (id: string) => {
+      if (id === trackId) return handleTitleStart(false);
+      if (!onSelectTrack) return;
+      pendingFreeRoam = id;
+      void onSelectTrack(id, { remember: false });
+    },
+    [trackId, onSelectTrack, handleTitleStart]
+  );
+  // ... now that it has loaded
+  useEffect(() => {
+    if (!assetsReady || !pendingFreeRoam) return;
+    const asked = pendingFreeRoam;
+    pendingFreeRoam = null;
+    if (asked !== trackId) return;
+    if (phaseRef.current === "loading") {
+      session?.unlockAudio();
+      setLoadingVisible(false);
+    }
+    handleTitleStart(false);
+  }, [assetsReady, trackId, session, handleTitleStart]);
   // The time trial asked for from another circuit, now that this one has loaded
   useEffect(() => {
     if (!assetsReady || !pendingChallenge) return;
@@ -4041,7 +4070,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     vehiclesForClass: vehicleModelsFor,
     carsForClass: classCars,
     raceRunning: raceKind === "mp",
-    startBlocked: getActivePointToPoint() ? tx("noRacesOnHillClimb") : undefined,
+    startBlocked: onFreeRoamMap() ? tx("noRacesInFreeRoam") : getActivePointToPoint() ? tx("noRacesOnHillClimb") : undefined,
     onHostLocal: handleHostLocal,
     onSetLobbySettings: handleSetLobbySettings,
     onSetReady: handleSetReady,
@@ -4472,6 +4501,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           firstRun={!onboarded}
           onDrive={() => handleTitleStart(false)}
           onRaceAi={() => queueGuard("raceAi", () => handleTitleStart(true))}
+          onFreeRoam={onSelectTrack ? (id) => queueGuard("circuit", () => handleFreeRoam(id)) : undefined}
           onControls={() => openSettings("title")}
           onOpenSettings={(category?: SettingsCategory, tab?: string) => openSettings("title", category, tab)}
           onOpenCareer={career.openScreen}

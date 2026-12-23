@@ -23,7 +23,7 @@ import { isPermanentChallenge, timeLeftLabel } from "@/lib/net/weekly-challenge"
 import { LeaderboardPanel } from "@/components/hud/LeaderboardPanel";
 import { buildHudMap } from "@/components/hud/styles/hud-style-parts";
 import { ACTIVE_TRACK_ID, getActivePointToPoint, getTrackData } from "@/lib/track-data";
-import { getTrackInfo, DEFAULT_TRACK_ID, LISTED_TRACKS, type TrackInfo } from "@/lib/track-registry";
+import { CIRCUIT_VENUES, FREE_ROAM_VENUES, getTrackInfo, DEFAULT_TRACK_ID, isFreeRoamMap, LISTED_TRACKS, ROOM_VENUES, type TrackInfo } from "@/lib/track-registry";
 import { SCENERY_CREDITS } from "@/lib/render/scenery-credits";
 import { isLikelyWheel, padDisplayName } from "@/lib/input/device-input";
 import { isTouchDevice } from "@/lib/input/touch-input";
@@ -155,6 +155,8 @@ export interface TitleMenuProps extends PauseMenuProps {
   onDrive: () => void;
   /** Starts the AI race (from the race setup panel's Start race) */
   onRaceAi: () => void;
+  /** Out on a free-roam map, loaded first when it isn't the one loaded; the circuit picked stays the player's next one */
+  onFreeRoam?: (trackId: string) => void;
   onControls: () => void;
   initialPanel?: TitlePanel | null;
   /**
@@ -1017,6 +1019,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const tp = useTranslations("menu.prompts");
   const tn = useTranslations("menu.upNext");
   const th = useTranslations("home.hub");
+  const tg = useTranslations("game.circuitType");
   const tk = useTranslations("board.kinds");
   const tcommon = useTranslations("common");
   const tstate = useTranslations("common.state");
@@ -1166,6 +1169,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   }, [lobbyCarRule, props.vehicleLabel]);
   // A hill climb is driven one car at a time, from the start line to the finish: no races against the AI
   const hillClimb = activeTrackId === trackId && getActivePointToPoint() !== null;
+  // On a free-roam map there is nothing to race: Race AI picks its circuit first
+  const freeRoam = isFreeRoamMap(trackId);
   // This car's personal best on this circuit, for the Lap times entry and the Up next sheet alike: this car's own laps
   // only (another car's never stands in), a lap on the current physics before an older one. Live: a best saved or
   // deleted, here or in another tab, shows at once
@@ -1197,7 +1202,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     {
       id: "drive",
       label: t("drive"),
-      detail: firstRun ? t("driveQuickSetup") : hillClimb ? t("driveTimedRun") : undefined,
+      detail: firstRun ? t("driveQuickSetup") : hillClimb ? t("driveTimedRun") : freeRoam ? tg("freeroam") : undefined,
       icon: "drive" as const,
       run: onDrive,
       primary: true,
@@ -1205,16 +1210,35 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     ...(hillClimb ? [] : [{
       id: "race",
       label: t("raceAi"),
-      detail: t("raceAiDetail", {
-        opponents: raceSetup.opponents,
-        laps: raceSetup.laps,
-        skill: aiSkillLabel(props.aiSkill ?? AI_SKILL_DEFAULT),
-        start: raceStartSuffix(raceSetup.startMode, " · "),
-      }),
+      detail: freeRoam
+        ? t("raceAiPickCircuit")
+        : t("raceAiDetail", {
+            opponents: raceSetup.opponents,
+            laps: raceSetup.laps,
+            skill: aiSkillLabel(props.aiSkill ?? AI_SKILL_DEFAULT),
+            start: raceStartSuffix(raceSetup.startMode, " · "),
+          }),
       icon: "race" as const,
       // The race is set up first; its panel has the start (without a setter there is nothing to set: straight to the lights)
-      ...(props.onChangeRaceSetup ? { panel: "race" as const, run: () => openPanel("race") } : { run: onRaceAi }),
+      ...(freeRoam
+        ? { run: () => openPanel("circuit", { returnTo: "race" }) }
+        : props.onChangeRaceSetup
+          ? { panel: "race" as const, run: () => openPanel("race") }
+          : { run: onRaceAi }),
     } satisfies MenuItem]),
+    // Only where there is a map to roam (and a way to load it)
+    ...(props.onFreeRoam && FREE_ROAM_VENUES.length > 0
+      ? [
+          {
+            id: "freeRoam",
+            label: tg("freeroam"),
+            detail: FREE_ROAM_VENUES[0].name,
+            icon: "freeRoam" as const,
+            // (the map already loaded, else the first there is)
+            run: () => props.onFreeRoam?.(freeRoam ? trackId : FREE_ROAM_VENUES[0].id),
+          } satisfies MenuItem,
+        ]
+      : []),
     ...(props.onOpenCareer
       ? [
           {
@@ -1747,6 +1771,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                 <>
                   <HeroAction id={drive.id} label={drive.label} onClick={drive.run!} size="slim" sound="start" />
                   {byId(["race", "career", "multiplayer", "challenge"]).map((item) => row(item, "md", true, marked))}
+                  {byId(["freeRoam"]).map((item) => row(item, "md", true, marked))}
                   <div aria-hidden className="h-3" />
                   {byId(["circuit", "car", "garage", "conditions", "leaderboard", "settings", "showroom"]).map((item) => row(item, "md", true, marked))}
                   <div aria-hidden className="h-3" />
@@ -1818,6 +1843,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                           : undefined
                       }
                       library={props.library}
+                      // A room can be a drive about on a free-roam map; a race or a solo drive picks a circuit
+                      venues={returnToRef.current === "multiplayer" ? ROOM_VENUES : CIRCUIT_VENUES}
                     />
                   ) : null}
                   {panel === "conditions" && props.conditionsPanel ? (
@@ -1894,6 +1921,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
               <div className={styles.modes} data-modes="">
                 <HeroAction id={drive.id} label={drive.label} detail={drive.detail} onClick={drive.run!} sound="start" />
                 {byId(["race", "career", "multiplayer", "challenge"]).map((item) => row(item, "lg"))}
+                {byId(["freeRoam"]).map((item) => row(item, "lg"))}
               </div>
               <div className={styles.shortcuts}>
                 <div className={styles.tools}>
@@ -1941,7 +1969,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                   </span>
                   <span className={cx(styles.classLine, "text-lc-caption")}>
                     <TrackQualityBadge track={track} size="sm" />
-                    {tn.rich("turns", { count: track.turns, n: (chunks) => <span className="lc-mono">{chunks}</span> })}
+                    {freeRoam ? tg("freeroam") : tn.rich("turns", { count: track.turns, n: (chunks) => <span className="lc-mono">{chunks}</span> })}
                   </span>
                 </span>
                 <Icon name="next" />
@@ -1978,7 +2006,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
               <div className={styles.setup}>
                 <button type="button" className={setupClass} onPointerEnter={focusOnHover} onClick={() => props.onOpenSettings ? props.onOpenSettings("driving", "assists") : onControls()}>
                   <span>{tn("assists")}</span>
-                  {props.showRacingLine ? tn("withRacingLine", { assists }) : assists}
+                  {props.showRacingLine && !freeRoam ? tn("withRacingLine", { assists }) : assists}
                 </button>
                 {hudPreset ? (
                   <button type="button" className={setupClass} onPointerEnter={focusOnHover} onClick={() => props.onOpenSettings?.("hud", "layout")}>
@@ -1986,11 +2014,13 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                     {hudLayout(hudPreset).label}
                   </button>
                 ) : null}
-                <span>
-                  <span>{tn("personalBest")}</span>
-                  {pb?.legacyPhysics ? <span className="text-lc-caption text-lc-fog">{tn("oldPhysics")}</span> : null}
-                  {pb ? <span className="lc-mono">{formatLapTime(pb.lapTimeMs)}</span> : tn("noTimeYet")}
-                </span>
+                {freeRoam ? null : (
+                  <span>
+                    <span>{tn("personalBest")}</span>
+                    {pb?.legacyPhysics ? <span className="text-lc-caption text-lc-fog">{tn("oldPhysics")}</span> : null}
+                    {pb ? <span className="lc-mono">{formatLapTime(pb.lapTimeMs)}</span> : tn("noTimeYet")}
+                  </span>
+                )}
               </div>
             </section>
 
