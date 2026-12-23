@@ -4636,6 +4636,8 @@ export class DriveSession {
       const plan = drawnGraphics(g.quality, lowest, { touch: touchGraphics, straight: direct, custom: customRows() });
       applyGraphicsQuality(renderer, postFx, env, plan);
       planNow = plan;
+      // The page checks read what each graphics row came to
+      if (profiling) Object.assign(window, { __lcDrawn: plan });
       // Ultra's shaped headlight: decided by the session's first plan
       if (beamsSession === null) {
         beamsSession = webgpuKit !== null && plan.beams === true;
