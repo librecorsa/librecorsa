@@ -175,6 +175,10 @@ check("a change to or from it rebuilds the session, held while in the car", /str
 for (const shader of ["src/lib/render/headlight-cones.ts", "src/lib/render/tyre-spray.ts", "src/lib/render/rain-fx.ts", "src/lib/sim/visual-fx.ts", "src/lib/render/windscreen-water.ts"]) {
   check(`tone mapped and sRGB on the canvas: ${shader.split("/").pop()}`, /#include <tonemapping_fragment>\s*\n\s*#include <colorspace_fragment>/.test(read(shader)));
 }
+// Rain, spray and smoke blend after tone mapping on the canvas: they take more alpha there, or Very Low sees through them
+for (const shader of ["src/lib/render/rain-fx.ts", "src/lib/render/tyre-spray.ts", "src/lib/sim/visual-fx.ts"]) {
+  check(`no thinner straight to the screen: ${shader.split("/").pop()}`, /#ifdef TONE_MAPPING\s+a = 1\.0 - pow\(1\.0 - a, [12]\.5\);\s+#endif/.test(read(shader)));
+}
 
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

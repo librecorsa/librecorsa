@@ -433,6 +433,11 @@ void main() {
   float along = smoothstep(0.0, 0.12, vQuad.y) * (1.0 - 0.65 * smoothstep(0.25, 1.0, vQuad.y));
   float a = uOpacity * vAlpha * across * along;
   if (a < 0.003) discard;
+  // Straight to the screen (Very Low) this is tone mapped and encoded before it blends and comes out thinner than through
+  // the chain, which would see further through rain and smoke: more alpha there
+  #ifdef TONE_MAPPING
+  a = 1.0 - pow(1.0 - a, 2.5);
+  #endif
   gl_FragColor = vec4(vColor, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

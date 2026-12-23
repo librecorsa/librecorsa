@@ -170,6 +170,11 @@ void main() {
   float wisp = 0.55 * noise(q * 5.0 + 3.1) + 0.45 * noise(q * 11.0 - 1.7);
   float a = body * body * (0.45 + 0.75 * wisp) * vAlpha;
   if (a < 0.003) discard;
+  // Straight to the screen (Very Low) this is tone mapped and encoded before it blends and comes out thinner than through
+  // the chain, which would see further through rain and smoke: more alpha there
+  #ifdef TONE_MAPPING
+  a = 1.0 - pow(1.0 - a, 1.5);
+  #endif
   gl_FragColor = vec4(vColor * uLight, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
