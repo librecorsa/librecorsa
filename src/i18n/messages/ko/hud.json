@@ -597,7 +597,17 @@
       "skipTrack": "트랙 건너뛰기",
       "graphicsSettings": "그래픽 설정",
       "fullScreen": "전체 화면",
-      "fullScreenEsc": "Esc로 계속 일시 정지합니다. 전체 화면을 종료하려면 Esc를 길게 누르십시오"
+      "fullScreenEsc": "Esc로 계속 일시 정지합니다. 전체 화면을 종료하려면 Esc를 길게 누르십시오",
+      "traffic": {
+        "label": "교통량",
+        "off": "끔",
+        "light": "적음",
+        "normal": "보통",
+        "heavy": "많음",
+        "time": "시간대에 따라",
+        "timeDetail": "출퇴근 시간에는 많고 밤에는 적습니다",
+        "room": "비공개 방에는 다른 차량이 없습니다. 혼자 주행할 때만 나옵니다"
+      }
     },
     "corners": {
       "title": "코너",

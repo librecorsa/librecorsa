@@ -597,7 +597,17 @@
       "skipTrack": "Lewati lagu",
       "graphicsSettings": "Pengaturan grafis",
       "fullScreen": "Layar penuh",
-      "fullScreenEsc": "Esc tetap menjeda; tahan Esc untuk keluar dari layar penuh"
+      "fullScreenEsc": "Esc tetap menjeda; tahan Esc untuk keluar dari layar penuh",
+      "traffic": {
+        "label": "Lalu lintas",
+        "off": "Mati",
+        "light": "Sepi",
+        "normal": "Normal",
+        "heavy": "Padat",
+        "time": "Menurut waktu",
+        "timeDetail": "Padat di jam sibuk, sepi di malam hari",
+        "room": "Tidak ada lalu lintas di ruang pribadi, hanya saat kamu mengemudi sendiri"
+      }
     },
     "corners": {
       "title": "Tikungan",

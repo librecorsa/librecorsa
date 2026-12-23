@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CameraMode } from "@/types/f1";
 import { Button, Card, Select, SettingRow, Toggle } from "@/components/ui";
@@ -33,6 +33,8 @@ import { isNudgeView } from "@/lib/settings/camera-nudges";
 import { HUD_LAYOUTS, type HudPreset } from "@/lib/settings/hud-layouts";
 import { captureTiltZero, isTouchDevice } from "@/lib/input/touch-input";
 import { parseTiltZero } from "@/lib/input/tilt-steer";
+import { saveTrafficLevel, subscribeTrafficLevel, trafficLevel } from "@/lib/settings/traffic-level";
+import { DEFAULT_TRAFFIC_LEVEL, TRAFFIC_LEVELS, type TrafficLevel } from "@/lib/traffic/level";
 import { onFreeRoamMap } from "@/lib/free-roam";
 import { fullscreenAvailable, keyboardLockSupported, toggleFullscreen, useFullscreen } from "@/lib/fullscreen";
 import type { NowPlaying } from "@/lib/audio/bgm-controller";
@@ -112,6 +114,8 @@ export interface QuickSettingsProps {
   /** Tilt steering is on: Recentre tilt saves how the screen is held now as straight ahead */
   onCalibrateTilt?: (zeroDeg: number) => void;
   vrActive?: boolean;
+  /** In a private room: a free-roam map has no traffic there */
+  inRoom?: boolean;
   onOpenSettings?: (category?: SettingsCategory, tab?: string) => void;
   /** Closes the menu: the free and TV cameras start as the drive resumes */
   onResume: () => void;
@@ -194,6 +198,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
         {/* Two columns once there is room; up / down read down the left column, then the right (menu-shell) */}
         <div data-nav-columns="" className="grid grid-cols-1 items-start gap-3 @min-[760px]:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
+            {onFreeRoamMap() ? <FreeRoamCard inRoom={Boolean(p.inRoom)} /> : null}
             <CameraCard {...p} link={link("display", "camera", tx("cameraSettings"), "camera")} />
             <Card title={tx("view")} action={link("hud", "layout", tx("hudSettings"), "hud")}>
               <SettingField def={ROWS.mirror} first />
@@ -243,6 +248,32 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
         </div>
       </div>
     </SettingsEnvProvider>
+  );
+};
+
+/** What only a free-roam map has: how much traffic its streets carry, to a player on their own */
+const FreeRoamCard: React.FC<{ inRoom: boolean }> = ({ inRoom }) => {
+  const tx = useTranslations("hud.pauseMenu.quick.traffic");
+  const tg = useTranslations("game.circuitType");
+  const level = useSyncExternalStore(subscribeTrafficLevel, trafficLevel, () => DEFAULT_TRAFFIC_LEVEL);
+  const options = useMemo(() => TRAFFIC_LEVELS.map((id) => ({ id, label: tx(id), detail: id === "time" ? tx("timeDetail") : undefined })), [tx]);
+  const choose = (next: TrafficLevel) => {
+    notePauseUse("traffic");
+    saveTrafficLevel(next);
+  };
+  return (
+    <Card title={tg("freeroam")}>
+      <SettingRow
+        label={tx("label")}
+        disabled={inRoom}
+        disabledReason={tx("room")}
+        changed={!inRoom && level !== DEFAULT_TRAFFIC_LEVEL}
+        onReset={() => choose(DEFAULT_TRAFFIC_LEVEL)}
+        resetLabel={tx(DEFAULT_TRAFFIC_LEVEL)}
+      >
+        <Select options={options} value={inRoom ? "off" : level} onChange={choose} />
+      </SettingRow>
+    </Card>
   );
 };
 

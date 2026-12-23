@@ -597,7 +597,17 @@
       "skipTrack": "Qua bài nhạc",
       "graphicsSettings": "Cài đặt đồ họa",
       "fullScreen": "Toàn màn hình",
-      "fullScreenEsc": "Esc vẫn tạm dừng; giữ Esc để thoát toàn màn hình"
+      "fullScreenEsc": "Esc vẫn tạm dừng; giữ Esc để thoát toàn màn hình",
+      "traffic": {
+        "label": "Giao thông",
+        "off": "Tắt",
+        "light": "Thưa",
+        "normal": "Bình thường",
+        "heavy": "Đông",
+        "time": "Theo giờ trong ngày",
+        "timeDetail": "Đông vào giờ cao điểm, thưa vào ban đêm",
+        "room": "Phòng riêng không có xe cộ. Chỉ có khi bạn lái một mình"
+      }
     },
     "corners": {
       "title": "Khúc cua",

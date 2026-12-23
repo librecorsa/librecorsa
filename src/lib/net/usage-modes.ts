@@ -139,7 +139,7 @@ export const PAUSE_USES = [
   // The tabs, chosen (Quick settings is open first: chosen means came back to it)
   "tab_quick", "tab_conditions", "tab_garage", "tab_corners", "tab_multiplayer", "tab_lap_times", "tab_feedback",
   // Quick settings changed
-  "camera_view", "free_camera", "tv_camera", "fov", "mirror", "racing_line", "hud_layout", "autopilot",
+  "camera_view", "free_camera", "tv_camera", "fov", "mirror", "racing_line", "hud_layout", "autopilot", "traffic",
   "volume", "race_music", "skip_track", "spotter", "ffb_strength", "steering_feel", "rumble", "mouse_steer",
   "mouse_pedals", "touch_layout", "tilt_steer", "recentre_tilt", "auto_accelerate", "auto_brake", "quality", "full_screen",
   // A card's button to its Settings page

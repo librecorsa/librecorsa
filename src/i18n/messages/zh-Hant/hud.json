@@ -597,7 +597,17 @@
       "skipTrack": "跳至下一首",
       "graphicsSettings": "畫面設定",
       "fullScreen": "全螢幕",
-      "fullScreenEsc": "Esc 仍可暫停；長按 Esc 離開全螢幕"
+      "fullScreenEsc": "Esc 仍可暫停；長按 Esc 離開全螢幕",
+      "traffic": {
+        "label": "車流",
+        "off": "關閉",
+        "light": "稀少",
+        "normal": "正常",
+        "heavy": "密集",
+        "time": "隨時間變化",
+        "timeDetail": "尖峰時段密集，夜間稀少",
+        "room": "私人房間裡沒有車流，只有單獨駕駛時才有"
+      }
     },
     "corners": {
       "title": "彎道",

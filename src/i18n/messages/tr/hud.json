@@ -597,7 +597,17 @@
       "skipTrack": "Parçayı atla",
       "graphicsSettings": "Grafik ayarları",
       "fullScreen": "Tam ekran",
-      "fullScreenEsc": "Esc yine duraklatır; tam ekrandan çıkmak için Esc’yi basılı tut"
+      "fullScreenEsc": "Esc yine duraklatır; tam ekrandan çıkmak için Esc’yi basılı tut",
+      "traffic": {
+        "label": "Trafik",
+        "off": "Kapalı",
+        "light": "Az",
+        "normal": "Normal",
+        "heavy": "Yoğun",
+        "time": "Günün saatine göre",
+        "timeDetail": "Sabah ve akşam yoğun, gece az",
+        "room": "Özel odada trafik olmaz, yalnızca tek başına sürerken olur"
+      }
     },
     "corners": {
       "title": "Virajlar",

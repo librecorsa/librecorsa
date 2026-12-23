@@ -597,7 +597,17 @@
       "skipTrack": "Piste suivante",
       "graphicsSettings": "Paramètres graphiques",
       "fullScreen": "Plein écran",
-      "fullScreenEsc": "Esc met toujours en pause ; maintenez Esc pour quitter le plein écran"
+      "fullScreenEsc": "Esc met toujours en pause ; maintenez Esc pour quitter le plein écran",
+      "traffic": {
+        "label": "Circulation",
+        "off": "Aucune",
+        "light": "Légère",
+        "normal": "Normale",
+        "heavy": "Dense",
+        "time": "Selon l’heure",
+        "timeDetail": "Dense aux heures de pointe, légère la nuit",
+        "room": "Pas de circulation dans un salon privé, seulement en solo"
+      }
     },
     "corners": {
       "title": "Virages",
