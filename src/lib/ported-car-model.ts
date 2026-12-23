@@ -1228,16 +1228,18 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       standInHelmet.group.position.set(eye.x, eye.y + 0.005, eye.z - 0.055);
       bodyGroup.add(standInHelmet.group);
       // The shoulder view, straight behind the eye, would be filled by the helmet: it goes over the inboard shoulder
-      // as the 2026 car's does (over the left rim for a central seat)
+      // as the 2026 car's does (over the left rim for a central seat), unless the model places its own
       const inboard = Math.abs(eye.x) > 0.1 ? -Math.sign(eye.x) : 1;
-      cameraAnchors = {
-        ...cameraAnchors,
-        shoulder: {
-          pos: cameraAnchors.cockpit.pos.clone().add(new THREE.Vector3(0.2 * inboard, 0.2, -0.22)),
-          pitchRad: -9 * THREE.MathUtils.DEG2RAD,
-          fovDeg: cameraAnchors.cockpit.fovDeg + 3,
-        },
-      };
+      if (!shoulder) {
+        cameraAnchors = {
+          ...cameraAnchors,
+          shoulder: {
+            pos: cameraAnchors.cockpit.pos.clone().add(new THREE.Vector3(0.2 * inboard, 0.2, -0.22)),
+            pitchRad: -9 * THREE.MathUtils.DEG2RAD,
+            fovDeg: cameraAnchors.cockpit.fovDeg + 3,
+          },
+        };
+      }
       if (options.opponent) disableCarCastShadow(standInHelmet.group);
       else if (steerNode) {
         const helmetPos = standInHelmet.group.position.clone();

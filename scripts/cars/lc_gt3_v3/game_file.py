@@ -1,7 +1,7 @@
 """The model file as the game wants it.
 
-Blender writes every part of the car as an object of its own. The game (src/lib/ported-car-model.ts) looks for one root,
-CAR, that carries the car's measures, and under it BODY (what's sprung), STEER, WHEEL_xx and HUB_xx. The panels that open
+Blender writes every part of the car as an object of its own. The game (src/lib/ported-car-model.ts) looks for one
+root, CAR, that carries the car's measures, and under it BODY (what's sprung), STEER, WHEEL_xx and HUB_xx. The panels that open
 are nodes of their own with their origin on the hinge. This step changes the tree and the notes on CAR, and gives the
 bonnet an underside; every point of every part stays where Blender put it. Parts that hold both doors at once are
 divided left from right.
@@ -34,9 +34,13 @@ WEAVE_PER_M = 14.0
 
 CAMERAS = {
     "cockpit": {"pos": [0.362, 0.965, -0.39], "pitchDeg": -4, "fov": 58},
-    "tcam": {"pos": [0.0, 1.323, -0.58], "pitchDeg": -7, "fov": 58},
+    # between the seats: from behind the helmet the roof and the cage fill the picture
+    "shoulder": {"pos": [-0.05, 1.04, -0.58], "pitchDeg": -7, "fov": 61},
+    # clear of the roof's vent
+    "tcam": {"pos": [0.0, 1.400, -0.55], "pitchDeg": -7, "fov": 58},
     "dash": {"pos": [0.37, 0.89, 0.015], "pitchDeg": -3, "fov": 58},
-    "bumper": {"pos": [0.0, 0.55, 1.7], "pitchDeg": -3, "fov": 60},
+    # just ahead of the grille
+    "bumper": {"pos": [0.0, 0.50, 2.28], "pitchDeg": -3, "fov": 60},
     "nearChase": {"pos": [0.0, 1.55, -5.366], "pitchDeg": -10, "fov": 60},
     "farChase": {"pos": [0.0, 2.05, -7.366], "pitchDeg": -10, "fov": 60},
 }
@@ -83,7 +87,8 @@ class File:
     """A .glb, opened: `doc` is its tree, `blob` its numbers"""
 
     def __init__(self, path):
-        raw = open(path, "rb").read()
+        with open(path, "rb") as file:
+            raw = file.read()
         size = struct.unpack_from("<I", raw, 12)[0]
         self.doc = json.loads(raw[20:20 + size])
         at = 20 + size
@@ -217,9 +222,9 @@ def sweep_wiper(glb):
     notes = doc["nodes"][glb.node("WIPER")]["extras"]["wiper"]
     order = np.argsort(notes["turns"])
     turns = np.array(notes["turns"])[order]
-    ends = turns[0], turns[-1]
     time = np.linspace(0.0, 1.0, 65)
-    turn = (ends[0] + ends[1]) / 2 - (ends[1] - ends[0]) / 2 * np.sin(2 * np.pi * time)
+    # the game's swing is the same to both sides, so the driver's end (the shorter one) sets it
+    turn = turns[0] * np.sin(2 * np.pi * time)
 
     def along(key):
         return np.interp(turn, turns, np.array(notes[key])[order])
