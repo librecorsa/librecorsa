@@ -103,6 +103,8 @@ import { worstBrakingSlip } from "./sim/tyre-slip";
 import type { CarPoseSlot } from "./render/v4-sab-bridge";
 import type { V4FfbFeed } from "./input/v4-ffb";
 import type { GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
+import { PlankProbe } from "./sim/plank-probe";
+import type { SparkingCar } from "./render/floor-sparks";
 import { bodyVelocity, V4VisualBridge, type V4HudReadings, type V4VisualBase } from "./v4-visual-bridge";
 import { VEHICLE_MODELS } from "./cars/vehicle-models";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
@@ -155,6 +157,11 @@ const CAR_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
   "lamborghini-diablo-se30-jota": DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig,
   "legends-car": LEGENDS_CAR_CONFIG as unknown as CarPhysicsConfig,
 };
+
+/** A car's physics as the TS sim runs it */
+export function v4CarConfig(vehicle: VehicleModelId): CarPhysicsConfig | undefined {
+  return CAR_CONFIGS[vehicle];
+}
 
 /** The config JSON `registerCarConfigJson` takes for a car (carConfigToJson of the config the TS sim runs) */
 export function serializeCarConfigJson(vehicle: VehicleModelId): string {
@@ -1056,6 +1063,28 @@ export class V4PlaySession {
     f.yawRateRadS = p && p.valid && Number.isFinite(p.yawRate) ? -p.yawRate : 0;
     f.telemetry = t;
     return f;
+  }
+
+  /** The drawn car's plank, for the car V4 runs, and the car `sparkCar()` gives */
+  private plank: { of: VehicleModelId; probe: PlankProbe } | null = null;
+  private readonly sparkProxy = { vxMs: 0, telemetry: {} } as { -readonly [K in keyof SparkingCar]: SparkingCar[K] };
+
+  /**
+   * The car `fxCar()` gave this frame for the floor sparks, its plank read against `ground` where it is drawn
+   * (plank-probe.ts): V4's frames carry no plank contact. Null: `fxCar()` gave none, or there is no ground to read. Call
+   * it once a frame, for a car that throws sparks: each call adds the frame's `dtS` to the contact's window
+   */
+  sparkCar(ground: GroundQuery | null, dtS: number): SparkingCar | null {
+    const vehicle = this.spawnedVehicle;
+    const config = vehicle !== null ? CAR_CONFIGS[vehicle] : undefined;
+    if (!this.fxReady || this.drawnTel === null || !ground || vehicle === null || !config) return null;
+    if (this.plank?.of !== vehicle) this.plank = { of: vehicle, probe: new PlankProbe(config) };
+    const { fxProxy: f, sparkProxy: s } = this;
+    s.worldPosition = f.worldPosition;
+    s.worldQuaternion = f.worldQuaternion;
+    s.vxMs = f.vxMs;
+    s.telemetry.plankContact = this.plank.probe.probe(f.worldPosition, f.worldQuaternion, ground, dtS);
+    return s;
   }
 
   cameraCar(base: CameraRigCar, pos: Vec3Like, quat: QuatLike, telemetry: CameraRigCar["telemetry"] | null = null): CameraRigCar {

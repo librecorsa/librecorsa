@@ -15,13 +15,17 @@
  * 4. The plank's outline (`AeroData.plankOutline`): only its skids spark, where its own probe puts them on the road;
  *    the physics' work at an end goes to that end's skids on the road and nowhere else; it crosses the worker whole.
  *    The LC26's outline is the 2026 rules' plank, and probing it changes nothing the car does.
+ * 5. V4's car, whose frames carry no plank contact: its skids are read against the road where the page draws it, on
+ *    every car that sparks, and a car clear of the road costs two ground lookups.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { FloorSparks, outlineSparkCounts, plankSparkCounts, SPARK_CLEARANCE_M } from '../../src/lib/render/floor-sparks';
 import type { GpuParticleGroup, GpuParticleSink, GpuParticleSpawn } from '../../src/lib/render/gpu-particles-gpu';
 import { copyPlankContact, drainPlankContact, mergePlankContact, newPlankContact, newPlankOutline, PLANK_FAR_M, PLANK_OUTLINE_MAX } from '../../src/lib/sim/plank-contact';
-import type { PlankContactTelemetry } from '../../src/types/f1';
+import { createGroundHit, type GroundHit } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
+import { v4CarConfig, V4PlaySession } from '../../src/lib/v4-session-adapter';
+import type { PlankContactTelemetry, VehicleModelId } from '../../src/types/f1';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -240,6 +244,56 @@ console.log('\n== The plank\'s outline, from made-up contact');
   a.outline!.minClearanceM[2] = -0.001;
   mergePlankContact(b, a);
   check('two outlines merge: time on the road added, least clearance kept', Math.abs(b.outline!.contactS[2] - 0.01) < 1e-12 && b.outline!.minClearanceM[2] === -0.002 && b.outline!.count === 4);
+}
+
+console.log('\n== V4\'s car: its plank read against the road where the page draws it');
+{
+  /** A level road at `roadY`, and how often it was asked */
+  const road = { roadY: 0, asked: 0 };
+  const ground = {
+    query(_x: number, _z: number, _probeY: number, out: GroundHit) {
+      road.asked++;
+      Object.assign(out, createGroundHit(), { height: road.roadY, ny: 1, surface: 'road' });
+      return true;
+    },
+  };
+  /** V4's session as it is once it draws `vehicle` at `at` (its sim and HUD left out) */
+  const drawing = (vehicle: VehicleModelId, at: THREE.Vector3, q: THREE.Quaternion) =>
+    Object.assign(Object.create(V4PlaySession.prototype) as Pick<V4PlaySession, 'sparkCar'>, {
+      spawnedVehicle: vehicle, fxReady: true, drawnTel: {}, plank: null, sparkProxy: { vxMs: 0, telemetry: {} },
+      fxProxy: { worldPosition: at, worldQuaternion: q, vxMs: SPEED },
+    });
+  const DT = 1 / 60;
+  /** Sparks a second off a car held `clearM` over the road at 300 km/h, and what it takes to know */
+  const thrown = (vehicle: VehicleModelId, clearM: number, pitchRad = 0) => {
+    const cfg = v4CarConfig(vehicle)!;
+    const y = cfg.chassis.cgHeight + (cfg.aero.plankOutline?.y ?? cfg.aero.plank?.y ?? cfg.aero.floorOffsetY);
+    const at = new THREE.Vector3(10, road.roadY + clearM - y, 50);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitchRad);
+    const v4 = drawing(vehicle, at, q);
+    const fs = new FloorSparks();
+    fs.update(DT, v4.sparkCar(ground, DT));
+    road.asked = 0;
+    const live0: number[] = [];
+    fs.gpuSink = { spawn: (_g, s) => void live0.push(s.z), thicken: { smoke: 2, spray: 2, dust: 2, sparks: 4 } };
+    for (let f = 0; f < 60; f++) fs.update(DT, v4.sparkCar(ground, DT));
+    return { n: live0.length, z: live0.map((z) => z - at.z), asked: road.asked / 60 };
+  };
+  // (well past the road's own texture, some 3 mm of it)
+  const down = thrown('lc26', -0.01);
+  check('the LC26\'s skids pressed into the road throw sparks', down.n > 60, `${down.n} a second`);
+  const clear = thrown('lc26', 0.04);
+  check('clear of the road by 40 mm: none, for two ground lookups a frame', clear.n === 0 && clear.asked === 2, `${clear.n} sparks, ${clear.asked} lookups`);
+  // The nose down under braking: the front skid alone (its leading end 20 mm lower than the middle)
+  const nose = thrown('lc26', 0.012, 0.015);
+  check('nose down they come off the front', nose.n > 0 && nose.z.every((z) => z > 0), `${nose.n} from z ${Math.min(...nose.z).toFixed(2)} on`);
+  for (const id of ['lc25', 'f12026-car', 'f1-2007', 'mclaren-mp4-13', 'fr35-2014'] as const) {
+    const on = thrown(id, -0.01);
+    const off = thrown(id, 0.04);
+    check(`${id}: from both ends of its plank on the road, none off it`, on.z.some((z) => z > 0) && on.z.some((z) => z < 0) && off.n === 0, `${on.n} and ${off.n} a second`);
+  }
+  const page = readFileSync('src/lib/drive-session.ts', 'utf8');
+  check('the page gives the sparks the car V4 draws', /v4Play\.sparkCar\(/.test(page) && !/v4Fx === null \? fxCar : null/.test(page));
 }
 
 async function main(): Promise<void> {
