@@ -78,38 +78,63 @@ export class V4RemoteFeed {
     const box = remoteContactBox(p.vehicle);
     const [mass, yawInertia] = remoteContactMass(p.vehicle);
     const { position: x, linearVelocity: u } = p;
-    const yawRate = p.yawRateRadS ?? 0;
+    return this.put(p.peerId, x.x, x.y, x.z, fx, fz, u.x, u.y, u.z, p.yawRateRadS ?? 0, box.halfLengthM, box.halfWidthM, box.centreAheadM, mass, yawInertia, ageS);
+  }
+
+  /**
+   * One body by its numbers, in the feed's order (a car of a free-roam city's traffic is one). False as `add` is, for
+   * an `id` already in
+   */
+  put(
+    id: string,
+    x: number,
+    y: number,
+    z: number,
+    fx: number,
+    fz: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    yawRateRight: number,
+    halfLengthM: number,
+    halfWidthM: number,
+    centreAheadM: number,
+    massKg: number,
+    yawInertiaKgM2: number,
+    ageS: number,
+  ): boolean {
+    if (!this.open || this.slots.includes(id)) return false;
     const fin = Number.isFinite;
-    if (!(fin(x.x) && fin(x.y) && fin(x.z) && fin(u.x) && fin(u.y) && fin(u.z) && fin(yawRate) && fin(ageS))) return false;
+    if (!(fin(x) && fin(y) && fin(z) && fin(vx) && fin(vy) && fin(vz) && fin(yawRateRight) && fin(ageS))) return false;
     // Its slot last frame if still free, else the first free one
-    let k = this.lastSlot.get(p.peerId) ?? -1;
+    let k = this.lastSlot.get(id) ?? -1;
     if (k < 0 || this.slots[k] !== null) k = this.slots.indexOf(null);
     if (k < 0) return false;
-    let tag = this.tags.get(p.peerId);
+    let tag = this.tags.get(id);
     if (tag === undefined) {
       tag = this.nextTag;
       this.nextTag = this.nextTag >= TAG_MAX ? 1 : this.nextTag + 1;
-      this.tags.set(p.peerId, tag);
+      this.tags.set(id, tag);
     }
     const f = this.feed;
     const o = k * REMOTE_CAR_FLOATS;
     f[o] = tag;
-    f[o + 1] = x.x;
-    f[o + 2] = x.y;
-    f[o + 3] = x.z;
+    f[o + 1] = x;
+    f[o + 2] = y;
+    f[o + 3] = z;
     f[o + 4] = fx;
     f[o + 5] = fz;
-    f[o + 6] = u.x;
-    f[o + 7] = u.y;
-    f[o + 8] = u.z;
-    f[o + 9] = yawRate;
-    f[o + 10] = box.halfLengthM;
-    f[o + 11] = box.halfWidthM;
-    f[o + 12] = box.centreAheadM;
-    f[o + 13] = mass;
-    f[o + 14] = yawInertia;
+    f[o + 6] = vx;
+    f[o + 7] = vy;
+    f[o + 8] = vz;
+    f[o + 9] = yawRateRight;
+    f[o + 10] = halfLengthM;
+    f[o + 11] = halfWidthM;
+    f[o + 12] = centreAheadM;
+    f[o + 13] = massKg;
+    f[o + 14] = yawInertiaKgM2;
     f[o + 15] = Math.max(0, ageS);
-    this.slots[k] = p.peerId;
+    this.slots[k] = id;
     this.count++;
     return true;
   }
