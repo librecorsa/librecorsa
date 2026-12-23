@@ -39,6 +39,8 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   const radiusAsks: number[] = [];
   /** `set_car_fuel` calls, kept apart to inspect slot, kg, and mode */
   const fuelCalls: [number, number, number][] = [];
+  /** What happens in V4 on the way: as a spawn is asked for, once V4 has the new car, as its driver goes on */
+  const during: { asked?: (slot: number) => void; spawned?: (slot: number) => void; driver?: (slot: number) => void } = {};
   const warned: string[] = [];
   /** What each driver was told (`enable_ai_driver`, `set_ai_driver_json`): its place and the json */
   const drivers: [number, string][] = [];
@@ -70,6 +72,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
         fuelCalls.push([args[0] as number, args[1] as number, args[2] as number]);
         return has.has(name) ? { applied: true, result: null } : { applied: false, result: null };
       }
+      if (name === "enable_ai_driver") during.driver?.(args[0] as number);
       if (name === "enable_ai_driver" || name === "set_ai_driver_json") drivers.push([args[0] as number, args[args.length - 1] as string]);
       // The first number given (a grid place, a line id), else how many arguments
       calls.push(`${name}(${typeof args[0] === "number" ? args[0] : args.length})`);
@@ -87,11 +90,14 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
     },
     async spawnCar(slot: number) {
       calls.push(`spawn(${slot})`);
+      during.asked?.(slot);
+      await Promise.resolve();
+      during.spawned?.(slot);
     },
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, commands: () => commands, link: new V4FieldLink(() => session, circuit, quiet) };
+  return { calls, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, during, commands: () => commands, link: new V4FieldLink(() => session, circuit, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -549,6 +555,146 @@ async function main(): Promise<void> {
     for (let k = 0; k < 4; k++) await settle();
     check("11f. respawn after new setCarFuel(40) keeps 40 until next live FieldFrame", fuelCalls.length === 8 && fuelCalls[6][1] === 40 && fuelCalls[7][1] === 40, JSON.stringify(fuelCalls));
     link.dispose();
+  }
+
+  // 11g.-11m. V4 steps on while a car is spawned (0.1 s and more in a browser), and its frames then show the new car on
+  // its garage's load, 30 kg. The rig's V4: what each place's car has is what the last call left it, a spawn's 30 kg,
+  // and a frame of it is read at every step of the way, before the calls' answers are
+  {
+    const slots = [3, 4, 5];
+    const start = (has: ReadonlySet<string> = new Set([...ALL, "set_car_fuel"])) => {
+      const r = rig(has);
+      const kg = new Map<number, number>();
+      let seen = 0;
+      const frame = () => {
+        for (; seen < r.fuelCalls.length; seen++) kg.set(r.fuelCalls[seen][0], r.fuelCalls[seen][1]);
+        const at = r.view.backSlot("field");
+        const base = r.view.fieldOffset(at);
+        new Uint8Array(r.view.buffer, base, FieldFrame.size).fill(0);
+        let live = 0;
+        for (const [slot, fuel] of kg) {
+          live |= 1 << slot;
+          r.view.view.setFloat32(base + FieldFrame.f.cars.offset + slot * CarStatusEntry.size + CarStatusEntry.f.fuel_kg.offset, fuel, true);
+        }
+        r.view.view.setUint32(base + FieldFrame.f.cars_live.offset, live, true);
+        r.view.publish("field", at);
+        r.link.frame();
+      };
+      r.during.spawned = (slot) => {
+        for (; seen < r.fuelCalls.length; seen++) kg.set(r.fuelCalls[seen][0], r.fuelCalls[seen][1]);
+        kg.set(slot, 30);
+        frame();
+      };
+      r.during.driver = frame;
+      const run = async () => {
+        for (let k = 0; k < 8; k++) {
+          await settle();
+          frame();
+        }
+      };
+      return { ...r, kg, frame, run };
+    };
+    const has = (kg: ReadonlyMap<number, number>, want: readonly number[]) => slots.every((slot, i) => kg.get(slot) === want[i]);
+    const told = (kg: ReadonlyMap<number, number>) => JSON.stringify([...kg]);
+
+    const g = start();
+    // (the race's order: every car placed, then each given its fuel)
+    for (const slot of slots) g.link.place(slot, car(100 * slot));
+    for (const slot of slots) g.link.setCarFuel(slot, 16.5);
+    await g.run();
+    check("11g. a race's first spawn: every car on the race's load, frames of it on its garage's load coming in meanwhile", has(g.kg, [16.5, 16.5, 16.5]), told(g.kg));
+
+    // Driven down to 4 kg; the same session's next race asks for 12 kg, each place's status still the last race's
+    for (const slot of slots) g.kg.set(slot, 4);
+    g.frame();
+    for (const slot of slots) g.link.place(slot, car(100 * slot));
+    for (const slot of slots) g.link.setCarFuel(slot, 12);
+    await g.run();
+    check("11h. a second race in the same session: its own load, not what the last one left", has(g.kg, [12, 12, 12]), told(g.kg));
+
+    // Car 4 has 7.25 kg left, and is put back
+    g.kg.set(4, 7.25);
+    g.frame();
+    g.link.place(4, car(700));
+    await g.run();
+    check("11i. a car put back keeps what it had left", has(g.kg, [12, 7.25, 12]), told(g.kg));
+
+    // Put back, and again while V4 is still spawning it
+    g.kg.set(4, 6.5);
+    g.frame();
+    let again = 1;
+    g.during.asked = (slot) => {
+      if (slot === 4 && again-- > 0) g.link.place(4, car(800));
+    };
+    g.link.place(4, car(750));
+    await g.run();
+    check("11i. ... and placed again while that spawn is under way", has(g.kg, [12, 6.5, 12]) && g.calls.filter((c) => c === "spawn(4)").length === 5, `${told(g.kg)} ${g.calls.filter((c) => c === "spawn(4)").length}`);
+
+    // A stop puts fuel in: a later put-back has it, not what the car came in with
+    g.kg.set(5, 1.5);
+    g.frame();
+    g.kg.set(5, 21.5);
+    g.frame();
+    g.link.place(5, car(900));
+    await g.run();
+    check("11j. refuelled at a stop, then put back: with what the stop put in", has(g.kg, [12, 6.5, 21.5]), told(g.kg));
+
+    // New loads while a spawn is under way: as it is asked for, once the new car is there, and as its driver goes on
+    for (const [when, load] of [["asked", 9], ["spawned", 10], ["driver", 11]] as const) {
+      const was = g.during[when];
+      g.during.asked = undefined;
+      g.during[when] = (slot) => {
+        was?.(slot);
+        if (slot === 3) g.link.setCarFuel(3, load);
+        g.frame();
+      };
+      g.link.place(3, car(1000));
+      await g.run();
+      check(`11k. a load set during a spawn (${when}) wins over what the car had and what a new one has`, g.kg.get(3) === load, told(g.kg));
+      g.during[when] = when === "asked" ? undefined : was;
+    }
+
+    // Fuel use off after a race with it: the garage's load back in, burning none, also asked during a spawn
+    for (const slot of slots) g.link.setCarFuel(slot, 30, false);
+    for (const slot of slots) g.link.place(slot, car(100 * slot));
+    await g.run();
+    const last = (slot: number) => g.fuelCalls.filter((c) => c[0] === slot).at(-1);
+    check("11l. fuel use off after a race with it: the garage's load, burning none", has(g.kg, [30, 30, 30]) && slots.every((slot) => last(slot)?.[2] === 0), `${told(g.kg)} ${JSON.stringify(slots.map(last))}`);
+    g.link.setCarFuel(4, 8);
+    await g.run();
+    g.during.asked = (slot) => {
+      if (slot === 4) g.link.setCarFuel(4, 30, false);
+    };
+    g.link.place(4, car(1100));
+    await g.run();
+    check("11l. ... also when it is taken out during a spawn", g.kg.get(4) === 30 && last(4)?.[2] === 0, `${told(g.kg)} ${JSON.stringify(last(4))}`);
+    g.link.dispose();
+
+    // A frame V4 wrote before the load was in the car, read only after its answer
+    const late = start();
+    late.link.place(3, car(300));
+    await late.run();
+    late.link.setCarFuel(3, 16.5);
+    const at = late.view.backSlot("field");
+    const entry = late.view.fieldOffset(at) + FieldFrame.f.cars.offset + 3 * CarStatusEntry.size;
+    late.view.view.setUint32(late.view.fieldOffset(at) + FieldFrame.f.cars_live.offset, 1 << 3, true);
+    late.view.view.setFloat32(entry + CarStatusEntry.f.fuel_kg.offset, 30, true);
+    late.view.publish("field", at);
+    await settle();
+    late.link.frame();
+    late.link.place(3, car(400));
+    await late.run();
+    check("11n. a frame from before the load went in is not what the car has left", late.kg.get(3) === 16.5, told(late.kg));
+    late.link.dispose();
+
+    const off = start();
+    for (const slot of slots) off.link.place(slot, car(100 * slot));
+    for (const slot of slots) off.link.setCarFuel(slot, 30, false);
+    await off.run();
+    off.link.place(4, car(700));
+    await off.run();
+    check("11m. a race without fuel use: V4 is told no fuel, the cars on their garage's load", off.fuelCalls.length === 0 && has(off.kg, [30, 30, 30]), `${told(off.kg)} ${JSON.stringify(off.fuelCalls)}`);
+    off.link.dispose();
   }
 
   // 12. startRaceClock calls start_race_clock with no args and degrades gracefully on older sims
