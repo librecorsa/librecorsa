@@ -3425,6 +3425,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     () => handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, replayHud: !prev.hud.replayHud } })),
     [handleChangeSettings]
   );
+  /** The replay bar's Music replay switch, kept with the HUD settings */
+  const handleToggleMusicReplay = useCallback(
+    () => handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, musicReplay: !prev.hud.musicReplay } })),
+    [handleChangeSettings]
+  );
   /** The lap board's gear sets when it opens: the same HUD setting as in Settings */
   const handleChangeBoardWidget = useCallback(
     (mode: BoardWidgetMode) => handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, boardWidget: mode } })),
@@ -4327,6 +4332,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   windowMinutes: replayUi.windowMinutes,
                   hudShown: settings.hud.replayHud,
                   onToggleHud: handleToggleReplayHud,
+                  musicReplay: settings.hud.musicReplay,
+                  onToggleMusicReplay: handleToggleMusicReplay,
+                  musicSilent: settings.audio.muted || settings.audio.musicMuted || settings.audio.volume === 0 || settings.audio.replayMusic === 0,
                   highlights: replayUi.highlights,
                   reel: replayUi.reel,
                   onPlayHighlights: () => session?.replayPlayHighlights(),
