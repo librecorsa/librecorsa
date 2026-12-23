@@ -114,7 +114,14 @@ export class CarReflectionProbe {
   private quality: ReflectionQuality = "high";
   /** Car roots whose materials take the probe (the player's car, the opponents) */
   private readonly roots = new Set<THREE.Object3D>();
-  private readonly assigned = new WeakSet<THREE.Material>();
+  /**
+   * Every material seen wearing the map (copies carry it): handed back at dispose, whether its car is still tracked.
+   * Held weakly, so a car or livery dropped meanwhile (livery-repaint.ts evictOldest) is not kept alive by the probe
+   */
+  private readonly known = new WeakSet<THREE.Material>();
+  private wearers: WeakRef<THREE.MeshStandardMaterial>[] = [];
+  /** The list's length at which the collected ones are dropped from it */
+  private sweepAt = 64;
   private primed = false;
   /** The visible sky's sun-disc switch: hidden while the probe films (as the sky's own environment bake does) */
   private sunDisc: { value: number } | null = null;
@@ -416,6 +423,8 @@ export class CarReflectionProbe {
       this.cubeTarget.texture,
       this.envTarget as unknown as THREE.WebGLCubeRenderTarget | null
     );
+    // Known as a probe's map by any later probe (applyTo)
+    if (this.envTarget.texture?.userData) this.envTarget.texture.userData.lcCarProbe = true;
   }
 
   /** Sets (or clears, with null) the reflection map on every car material; cheap when nothing changed */
@@ -429,22 +438,41 @@ export class CarReflectionProbe {
           const std = m as THREE.MeshStandardMaterial;
           if (!std.isMeshStandardMaterial) continue;
           if (std.envMap !== tex) {
-            // Owned maps (a mirror's, a material's own) are left alone
-            if (std.envMap && !this.assigned.has(std)) continue;
+            // Owned maps (a mirror's, a material's own) are left alone; an earlier probe's is not one
+            if (std.envMap && !std.envMap.userData?.lcCarProbe) continue;
             std.envMap = tex;
             std.needsUpdate = true;
-            if (tex) this.assigned.add(std);
-            else this.assigned.delete(std);
           }
-          if (tex) std.envMapIntensity = probeEnvIntensityFor(std, intensity);
+          if (tex) {
+            this.note(std);
+            std.envMapIntensity = probeEnvIntensityFor(std, intensity);
+          }
         }
       });
     }
   }
 
+  private note(material: THREE.MeshStandardMaterial): void {
+    if (this.known.has(material)) return;
+    this.known.add(material);
+    this.wearers.push(new WeakRef(material));
+    if (this.wearers.length < this.sweepAt) return;
+    this.wearers = this.wearers.filter((ref) => ref.deref() !== undefined);
+    this.sweepAt = Math.max(64, this.wearers.length * 2);
+  }
+
   dispose(): void {
     this.applyTo(null);
     this.roots.clear();
+    // The session untracks the player's car first, and the car models stay loaded for the next session: a WebGPU map
+    // left on them threw on every WebGL frame after a switch away from Ultra, and the picture stayed black
+    for (const ref of this.wearers) {
+      const std = ref.deref();
+      if (!std || std.envMap !== this.envTarget?.texture) continue;
+      std.envMap = null;
+      std.needsUpdate = true;
+    }
+    this.wearers = [];
     this.cubeTarget.dispose();
     this.envTarget?.dispose();
     this.pmrem.dispose();
