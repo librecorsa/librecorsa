@@ -19,6 +19,7 @@ import { mrt, output, velocity } from "three/tsl";
 import { OpponentCarPool, type PoolCarValues } from "../../src/lib/render/opponent-instanced-pool";
 import { installStaticDraws } from "../../src/lib/render/webgpu/static-draws";
 import { dedupeDynamicUploads, mergeUniformUploads } from "../../src/lib/render/webgpu/upload-merge";
+import { blank, canvas, device, onWrite, type FakeBuffer } from "../lib/fake-webgpu";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = "") => {
@@ -26,65 +27,13 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures.push(name);
 };
 
-// --- A device that records -------------------------------------------------------------------------------------------
-
-interface FakeBuffer {
-  label: string;
-  size: number;
-  bytes: Uint8Array;
-  getMappedRange(): ArrayBuffer;
-  unmap(): void;
-  destroy(): void;
-}
-const flags = () => new Proxy({}, { get: (_t, k) => (typeof k === "string" ? 1 : undefined) });
-Object.assign(globalThis, { GPUBufferUsage: flags(), GPUShaderStage: { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 }, GPUTextureUsage: flags(), GPUMapMode: flags(), GPUColorWrite: flags(), GPURenderBundleEncoder: class {} });
-(globalThis as { self?: unknown }).self ??= globalThis;
-(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame ??= () => 0;
-(globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame ??= () => {};
-
-/** Anything the device makes that nothing here reads: every call on it returns another */
-function blank(label = ""): unknown {
-  const target = () => {};
-  return new Proxy(target, {
-    get: (_t, k) => (k === "then" || typeof k === "symbol" ? undefined : k === "label" ? label : k === "width" || k === "height" ? 64 : blank(label)),
-    set: () => true,
-    apply: () => blank(label),
-  });
-}
 /** The pool's first room for a part (opponent-instanced-pool.ts): a uniform buffer of matrices has as many */
 const CAPACITY = 16;
 /** Uniform buffers of matrices written since the last reset */
 let matricesWritten = 0;
-const queue = {
-  writeBuffer(buffer: FakeBuffer, offset: number, data: ArrayBuffer | ArrayBufferView, start = 0, size?: number) {
-    const view = ArrayBuffer.isView(data) ? data : new Uint8Array(data);
-    const unit = (view as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT ?? 1;
-    const from = view.byteOffset + start * unit;
-    const length = size !== undefined ? size * unit : view.byteLength - start * unit;
-    buffer.bytes.set(new Uint8Array(view.buffer, from, length), offset);
-    if (buffer.label.startsWith("bindingBuffer") && length === CAPACITY * 64) matricesWritten++;
-  },
-  submit() {},
-  writeTexture() {},
-  copyExternalImageToTexture() {},
-  onSubmittedWorkDone: async () => {},
+onWrite.fn = (buffer, bytes) => {
+  if (buffer.label.startsWith("bindingBuffer") && bytes === CAPACITY * 64) matricesWritten++;
 };
-const device = new Proxy(
-  {
-    features: new Set(["core-features-and-limits"]),
-    limits: new Proxy({ maxUniformBufferBindingSize: 65536 } as Record<string, number>, { get: (t, k) => t[k as string] ?? 65536 }),
-    lost: new Promise(() => {}),
-    queue,
-    pushErrorScope() {},
-    popErrorScope: async () => null,
-    createBuffer({ label, size }: { label: string; size: number }): FakeBuffer {
-      const bytes = new Uint8Array(size);
-      return { label: label ?? "", size, bytes, getMappedRange: () => bytes.buffer as ArrayBuffer, unmap() {}, destroy() {} };
-    },
-  } as Record<string, unknown>,
-  { get: (t, k) => (k in t ? t[k as string] : k === "then" || typeof k === "symbol" ? undefined : blank(String(k))), set: (t, k, v) => ((t[k as string] = v), true) }
-);
-const canvas = { width: 64, height: 64, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => blank("context") };
 
 // --- A field of cars over it ----------------------------------------------------------------------------------------
 

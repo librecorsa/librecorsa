@@ -30,6 +30,7 @@ import {
   positionWorld,
   pow,
   reference,
+  renderGroup,
   roughness,
   smoothstep,
   sqrt,
@@ -542,8 +543,9 @@ registerNodePatch("asphalt-sheen", (material, ...args) => {
       const wakeW = puddle.add(film.mul(wet).mul(0.6)).clamp(0.0, 1.0).mul(float(1.0).sub(smoothstep(0.03, 0.08, foot))).toVar();
       If(f(a.wakes.uWakeOn).greaterThan(0.5).and(wakeW.greaterThan(0.01)), () => {
         // The arrays themselves (their vectors are set in place), as the other per-frame arrays on WebGPU are read
-        const wakeArr = uniformArray(a.wakes.uWakes.value, "vec4") as unknown as { element(i: unknown): THREE.Node<"vec4"> };
-        const dirArr = uniformArray(a.wakes.uWakeDirs.value, "vec4") as unknown as { element(i: unknown): THREE.Node<"vec4"> };
+        // (in the render's own uniforms: as each draw's they would go up once, the gate of static-draws.ts skips the rest)
+        const wakeArr = uniformArray(a.wakes.uWakes.value, "vec4").setGroup(renderGroup) as unknown as { element(i: unknown): THREE.Node<"vec4"> };
+        const dirArr = uniformArray(a.wakes.uWakeDirs.value, "vec4").setGroup(renderGroup) as unknown as { element(i: unknown): THREE.Node<"vec4"> };
         const now = f(a.wakes.uWakeTime);
         const slope = vec2(0.0).toVar();
         const churn = float(0.0).toVar();
