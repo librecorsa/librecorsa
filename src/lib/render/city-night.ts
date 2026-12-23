@@ -57,16 +57,16 @@ export const CITY_NIGHT_LOOK: Readonly<FloodlitNightLook> = {
 /** What a lamp's light is multiplied by: the map holds 0..1 */
 const LIGHT_SCALE = 6;
 /** Light on the ground under a lamp of strength 1, as a share of LIGHT_SCALE */
-const LAMP_PEAK = 0.78;
+const LAMP_PEAK = 0.82;
 /** How far a lamp lights along its street and across it (m): where its light has fallen to about a third */
-const LAMP_ALONG_M = 10.5;
-const LAMP_ACROSS_M = 7.5;
+const LAMP_ALONG_M = 9.5;
+const LAMP_ACROSS_M = 7.2;
 const LAMP_REACH_M = 32;
 /** Share of the light the road and the walls throw back, and how far it spreads (m) */
 const BOUNCE_SHARE = 0.11;
 const BOUNCE_SPREAD_M = 26;
 /** The shops' light on the pavement: strength, and how far out it reaches (m) */
-const SHOP_SPILL = 0.3;
+const SHOP_SPILL = 0.75;
 const SHOP_REACH_M = 9;
 /** The halo round a lamp's head (m): close round it, and the wide faint one */
 const GLOW_SIZE_M = 2.6;
@@ -96,6 +96,14 @@ export interface CityLamp {
   color: readonly [number, number, number];
   /** 0 a lamp that is out */
   strength: number;
+}
+
+/**
+ * How much of the city's light is on with the sun this high (degrees), 0..1: it comes on before a circuit's does
+ * (nightShareOf), as the streets are in the buildings' shade long before the sky is dark. All of it soon after sunset
+ */
+export function cityLightShare(elevationDeg: number): number {
+  return 1 - THREE.MathUtils.smoothstep(elevationDeg, -1.5, 6);
 }
 
 /** 0..1 from two whole numbers, the same every time */
@@ -325,7 +333,7 @@ export function buildCityLightMap(lamps: readonly CityLamp[], shops: readonly { 
   }
   // The shops' windows look at the street: they light the pavement where the lamps do, not the yards behind
   const street = new Float32Array(size * size);
-  for (let i = 0; i < street.length; i++) street[i] = Math.min(1, light[i * 3] * 9);
+  for (let i = 0; i < street.length; i++) street[i] = Math.min(1, light[i * 3] * 20);
   for (const { place: p, color } of shops) {
     const reach = Math.hypot(p.halfX, p.halfZ) + SHOP_REACH_M;
     lay(p.x, p.z, p.y, reach, color[0] * SHOP_SPILL, color[1] * SHOP_SPILL, color[2] * SHOP_SPILL, (dx, dz) => {
