@@ -16,7 +16,7 @@ import { revLedBand, revLeds } from "@/lib/sim/rev-range";
  * cars nobody sits in, are laid out the same way (scripts/cars/lc_gt3_v3/screens.py).
  */
 
-const PANEL = "#10151b";
+const PANEL = "#080b0f";
 const INK = "#f3f6f8";
 const NAME = "#3fc6d0";
 const DIM = "#8793a0";
@@ -29,9 +29,10 @@ const SHIFT = "#2f7bff";
 const BAND = { green: "#2fe070", yellow: "#ffcf24", red: "#ff3a30", shift: SHIFT } as const;
 /** The dials' colours, as their rings on the wheel */
 const DIAL: Record<AidKind, { name: string; back: string; ink: string }> = {
-  tc: { name: "TC", back: "#2c7be6", ink: INK },
+  // dark enough to keep their colour, and the white word on it, when the screen is lit against the sun
+  tc: { name: "TC", back: "#0b3f96", ink: INK },
   abs: { name: "ABS", back: "#efb21a", ink: DARK },
-  map: { name: "MAP", back: "#d5281e", ink: INK },
+  map: { name: "MAP", back: "#a5160e", ink: INK },
   bias: { name: "BB", back: "#2fb457", ink: DARK },
 };
 /** Race fuel, kg per litre */
