@@ -9,9 +9,11 @@
  *
  *   npx tsx scripts/audio/render-bank-node.ts --bank <dir> --limiter 8000 --view int --out x.wav \
  *     (--csv <trace.csv> [--from 0 --to 40] | --steady <rpm>:<throttle>:<seconds>[:gear[:kmh]][,...])
- *     [--seed 7] [--pops amg]
+ *     [--seed 7] [--pops amg] [--channel 0|1]
  *
- * `--steady` holds each state in turn, a hard step between them; the trace is `render-bank-drive.ts`'s.
+ * `--steady` holds each state in turn, a hard step between them; the trace is `render-bank-drive.ts`'s. The output is
+ * mono (a stereo file mixed down); `--channel` renders one side of the stereo files instead, so two runs of one seed
+ * are the left and the right of a stereo render (every node is the same for both).
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -97,12 +99,18 @@ class Ctx {
     return new Source(this);
   }
   async decodeAudioData(data: ArrayBuffer) {
-    const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-i', 'pipe:0', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', 'pipe:1'], {
-      input: Buffer.from(data),
+    const file = Buffer.from(data);
+    // The channel count in the Vorbis identification header, when one side is asked for
+    const head = file.indexOf('\x01vorbis');
+    const channels = channel < 0 || head < 0 ? 1 : file[head + 11];
+    const mix = channel < 0 || head < 0 ? ['-ac', '1'] : [];
+    const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-i', 'pipe:0', ...mix, '-ar', String(RATE), '-f', 'f32le', 'pipe:1'], {
+      input: file,
       maxBuffer: 1 << 28,
     });
     if (r.status !== 0) throw new Error(String(r.stderr));
-    const pcm = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.byteLength));
+    let pcm = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.byteLength));
+    if (channels > 1) pcm = pcm.filter((_, i) => i % channels === Math.min(channel, channels - 1));
     return { duration: pcm.length / RATE, length: pcm.length, sampleRate: RATE, numberOfChannels: 1, getChannelData: () => pcm };
   }
   render(out: Float32Array, at: number): void {
@@ -152,6 +160,8 @@ class Node_ {
 }
 
 const scratch = new Float64Array(BLOCK);
+/** `--channel`: the side of the stereo files rendered; -1, their mix */
+let channel = -1;
 
 class Gain extends Node_ {
   gain = new Param(1);
@@ -338,6 +348,7 @@ async function main(): Promise<void> {
   const dir = resolve(arg('bank'));
   const view = arg('view', 'ext') as 'ext' | 'int';
   const limiterRpm = Number(arg('limiter', '8000'));
+  channel = Number(arg('channel', '-1'));
   const seed = Number(arg('seed', '7'));
   const steady = arg('steady', '');
   const rows = steady ? inputsFromStates(steady) : inputsFromTrace(resolve(arg('csv')));
