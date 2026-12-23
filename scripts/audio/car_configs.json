@@ -1506,7 +1506,8 @@
       "wholeLoops": true,
       "loopedPlaylists": true,
       "seamFadeMs": 20,
-      "levelDb": -3
+      "levelDb": -3,
+      "raise": [{ "view": "ext", "layer": "off", "db": 1.25, "toRpm": 3800, "fadeRpm": 4000 }]
     },
     "eventsFromBank": {
       "gear": { "int": "gear_int", "ext": "gear_ext" },

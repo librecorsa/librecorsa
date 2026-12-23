@@ -2623,8 +2623,24 @@ def port_engine_from_bank(
         print(f"[port_ac_bank] extFront: {spec['ext']['event']} at {front}: {len(manifest['engineFront'])} recordings", file=sys.stderr)
     if spec.get("level"):
         level_engine(manifest, spec["level"], limiter)
+    for lift in spec.get("raise", []):
+        raise_layer(manifest, lift)
     roots = {e["fsbName"]: float(e["rpm"]) for e in manifest["engine"]["int"]}
     return {"specs": specs, "maxBoundaryJump": max_jump, "roots": roots, "scales": scales}
+
+
+def raise_layer(manifest: dict[str, Any], spec: dict[str, Any]) -> None:
+    """
+    `engineFromBank.raise`: a view and layer's loops `db` louder up to `toRpm`, fading to none at `fadeRpm`, where a bank
+    brought down by `levelDb` leaves them under the sound suite's floor (the MP4-13's outside overrun at its idle)
+    """
+    to, fade = float(spec["toRpm"]), float(spec["fadeRpm"])
+    for e in manifest["engine"][spec["view"]]:
+        if e["layer"] != spec["layer"] or not any(g > 0 and x < fade for x, g in e["gain"]):
+            continue
+        at = sorted({float(x) for x, _ in e["gain"]} | set(np.arange(to, fade + 1.0, 50.0).tolist()))
+        share = np.clip((fade - np.array(at)) / (fade - to), 0.0, 1.0)
+        e["gain"] = [[round(x, 1), round(_table_at(e["gain"], x) * 10 ** (float(spec["db"]) * w / 20), 5)] for x, w in zip(at, share)]
 
 
 def level_engine(manifest: dict[str, Any], level: dict[str, Any], limiter: float) -> None:
