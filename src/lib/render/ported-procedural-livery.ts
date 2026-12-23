@@ -125,8 +125,6 @@ export const PROCEDURAL_PROFILE_BY_MATERIAL: Readonly<Record<string, ProceduralB
   paint_accent: PROCEDURAL_BODY_PROFILES["lc-lmdh"],
   paint_secondary: PROCEDURAL_BODY_PROFILES["lc-lmdh"],
   liana_body_paint: PROCEDURAL_BODY_PROFILES.liana,
-  body_paint_primary: PROCEDURAL_BODY_PROFILES["lc-gt3"],
-  body_paint_accent: PROCEDURAL_BODY_PROFILES["lc-gt3"],
 };
 
 /**

@@ -42,6 +42,12 @@ import {
   type ProceduralLiveryController,
   type ProceduralLiverySurface,
 } from "@/lib/render/ported-procedural-livery";
+import {
+  clearPaintMapPictures,
+  installPaintMap,
+  PAINT_MAP_MATERIALS,
+  type PaintMapController,
+} from "@/lib/render/paint-map-livery";
 import { installPortedDriver, type PortedDriver } from "@/lib/render/ported-driver";
 import { createDriverHelmet, type DriverHelmet } from "@/lib/render/driver-helmet";
 import { createDriverFigure, type DriverFigure } from "@/lib/render/driver-figure";
@@ -185,6 +191,7 @@ function loadSkinTexture(url: string, like: THREE.Texture | null): Promise<THREE
 /** Disposes and clears cached skin textures (used by offline batch thumbnail rendering to cap VRAM across dozens of skins) */
 export async function clearSkinTextureCache(): Promise<void> {
   clearAllProceduralLiveryCaches();
+  clearPaintMapPictures();
   const entries = [...skinTextures.values()];
   skinTextures.clear();
   for (const p of entries) {
@@ -757,6 +764,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   // The livery: this rig's copies of the materials it repaints (with their own textures), and the skin it wears
   const skinSlots: SkinSlot[] = [];
   let proceduralLivery: ProceduralLiveryController | null = null;
+  let paintMap: PaintMapController | null = null;
   let brakeGlow: BrakeGlow | null = null;
   let shadowTwin: ShadowTwin | null = null;
   let wantShadowTwin = Boolean(options.shadowTwin);
@@ -774,9 +782,10 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     } else {
       proceduralLivery?.set(wearing?.procedural ?? null);
     }
+    if (paintMap) pending.push(paintMap.set(wearing?.paint ?? null));
     for (const slot of skinSlots) {
       // No livery, procedural / painted-atlas livery, or one that leaves this file as the model has it
-      if (!wearing || wearing.procedural || wearing.atlas || (wearing.files && !wearing.files.includes(slot.file))) {
+      if (!wearing || wearing.procedural || wearing.atlas || wearing.paint || (wearing.files && !wearing.files.includes(slot.file))) {
         slot.mat.map = slot.own;
         slot.mat.needsUpdate = true;
         continue;
@@ -1057,6 +1066,15 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         proceduralLivery = installPortedProceduralLivery(procSurfaces, procProfile);
       }
     }
+    // A body with a paint map of its own (the LC-GT3's): this car's copies of its paint, for `paint` liveries
+    const paintSlots = collectSkinSlots(
+      [bodyGroup],
+      Object.fromEntries(Object.keys(PAINT_MAP_MATERIALS).map((name) => [name, name])),
+      new Set(extFxCtrl?.getOwnedMaterials() ?? [])
+    );
+    if (paintSlots.length > 0) {
+      paintMap = installPaintMap(paintSlots.map((s) => s.mat as THREE.MeshPhysicalMaterial), !!options.opponent);
+    }
     const skinned = applySkin();
     // Each corner's own disc material, glowing by its temperature (a livery's slots and the tyres stay as they are)
     brakeGlow = installBrakeGlow(
@@ -1156,6 +1174,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       opponentWheel = null;
       proceduralLivery?.dispose();
       proceduralLivery = null;
+      paintMap?.dispose();
+      paintMap = null;
       brakeGlow?.dispose();
       brakeGlow = null;
       shadowTwin?.dispose();
@@ -1303,6 +1323,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         next?.variant === skin?.variant &&
         next?.procedural === skin?.procedural &&
         next?.atlas === skin?.atlas &&
+        next?.paint === skin?.paint &&
         next?.finish === skin?.finish &&
         next?.wingPanel === skin?.wingPanel
       ) {
@@ -1347,6 +1368,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       standInFigure = null;
       proceduralLivery?.dispose();
       proceduralLivery = null;
+      paintMap?.dispose();
+      paintMap = null;
       brakeGlow?.dispose();
       brakeGlow = null;
       shadowTwin?.dispose();
