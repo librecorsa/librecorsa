@@ -26,13 +26,13 @@ const LEAN_GROUND = /terrain|ground|grass|gravel|sand|earth|runoff|water|lake/i;
 /** A mesh of fewer triangles than this is a draw for next to nothing to see */
 export const LEAN_SMALL_TRIS = 3000;
 const THIN_FROM_TRIS = 2000;
-const THIN_RATIO = 0.35;
-/** How far a thinned surface may move (m) */
-export const LEAN_ERROR_M = 0.04;
+/** How much a thinned mesh keeps of its triangles at best, and how far its surface may move (m): the ground's, then a prop's */
+const THIN = { ground: { ratio: 0.35, errorM: 0.04 }, prop: { ratio: 0.2, errorM: 0.06 } };
 /** Merged meshes keep to patches this wide (m), so the camera still leaves out what is behind it */
 const PATCH_M = 300;
 
-export type ThinIndices = (positions: Float32Array, indices: Uint32Array, targetIndexCount: number, errorM: number) => Promise<Uint16Array | Uint32Array | null>;
+/** `lockEdges`: the mesh's open edges stay put, so the ground's neighbouring meshes still meet */
+export type ThinIndices = (positions: Float32Array, indices: Uint32Array, targetIndexCount: number, errorM: number, lockEdges: boolean) => Promise<Uint16Array | Uint32Array | null>;
 
 const trisOf = (g: THREE.BufferGeometry) => Math.floor((g.index ? g.index.count : (g.attributes.position?.count ?? 0)) / 3);
 
@@ -117,7 +117,10 @@ async function thinCircuit(root: THREE.Object3D, thin: ThinIndices): Promise<num
     const indices = new Uint32Array(g.index!.count);
     for (let i = 0; i < indices.length; i++) indices[i] = g.index!.getX(i);
     const before = indices.length / 3;
-    const out = await thin(positions, indices, Math.floor(before * THIN_RATIO) * 3, LEAN_ERROR_M);
+    // A barrier or a tyre stack is many small closed pieces: holding their edges would keep nearly all of them
+    const ground = LEAN_GROUND.test(namesOf(mesh, root));
+    const { ratio, errorM } = ground ? THIN.ground : THIN.prop;
+    const out = await thin(positions, indices, Math.floor(before * ratio) * 3, errorM, ground);
     // Taken down while the worker ran, or swapped by something else: leave it
     if (!out || mesh.geometry !== g || !mesh.parent) continue;
     g.setIndex(new THREE.BufferAttribute(out, 1));
