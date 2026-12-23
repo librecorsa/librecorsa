@@ -27,16 +27,29 @@ export type PaintMapLivery =
       finish: LiveryFinish;
     };
 
-/** A piece of a paint map: left, top, width, height, as shares of the picture */
-type MapRect = readonly [number, number, number, number];
+/** A piece of a paint map: its outline, x and y in turn, in texels of a 4096 picture */
+type MapShape = readonly number[];
+const MAP_TEXELS = 4096;
 
-/** The materials that wear a paint map, and where the mirror caps lie on it */
-export const PAINT_MAP_MATERIALS: Readonly<Record<string, { mirrorCaps: readonly MapRect[] }>> = {
-  // LC-GT3, measured on the model (texels of 4096, two to spare on every side)
+/** Where some pieces of a body lie on its paint map: the mirror caps, and what plain paint leaves as bare carbon */
+interface PaintMapPlaces {
+  mirrorCaps: readonly MapShape[];
+  carbon: readonly MapShape[];
+}
+
+/** The materials that wear a paint map */
+export const PAINT_MAP_MATERIALS: Readonly<Record<string, PaintMapPlaces>> = {
+  // LC-GT3, measured on the model, a few texels to spare on every side
   body_paint_primary: {
     mirrorCaps: [
-      [18 / 4096, 738 / 4096, 176 / 4096, 264 / 4096],
-      [642 / 4096, 754 / 4096, 176 / 4096, 264 / 4096],
+      [3330, 449, 3333, 429, 3347, 419, 3417, 394, 3454, 386, 3478, 431, 3497, 518, 3507, 601, 3505, 628, 3495, 651, 3388, 630, 3364, 622, 3355, 610, 3338, 556, 3331, 515],
+      [2050, 3497, 2070, 3437, 2082, 3429, 2171, 3407, 2207, 3402, 2219, 3435, 2216, 3481, 2207, 3548, 2189, 3625, 2166, 3667, 2114, 3655, 2051, 3630, 2044, 3621, 2042, 3604, 2043, 3538],
+    ],
+    // The tail's face, and the rear wing from above and from below
+    carbon: [
+      [1733, 0, 1744, 27, 1754, 87, 1758, 128, 1757, 221, 1752, 280, 1744, 321, 1737, 339, 593, 340, 45, 339, 37, 319, 29, 271, 23, 206, 24, 127, 39, 24, 48, 1],
+      [2, 2234, 334, 2234, 334, 4090, 2, 4090],
+      [346, 3858, 2202, 3858, 2202, 4094, 346, 4094],
     ],
   },
 };
@@ -49,6 +62,8 @@ const OTHERS_SIZE = 2048;
 const LIGHT_SIZE = 1024;
 /** Plain paint's picture: big enough for the mirror caps' edges */
 const PLAIN_SIZE = 1024;
+/** Bare carbon under a satin lacquer, as on the car's floor and diffuser: its colour, lacquer, roughness and metal */
+const CARBON = { colour: "#46464a", clearcoat: 0.25, roughness: 0.42, metalness: 0 } as const;
 
 const pictures = new Map<string, Promise<THREE.Texture | null>>();
 
@@ -81,23 +96,34 @@ function loadPicture(url: string, size: number, colours: boolean): Promise<THREE
   return tex;
 }
 
-/** Plain paint as a picture: one colour, the mirror caps in theirs */
-function plainPicture(colour: string, mirrors: string, caps: readonly MapRect[]): Promise<THREE.Texture | null> {
-  const key = `${colour}|${mirrors}`;
+/** A picture of plain paint: `base` all over, and other colours on some pieces */
+function plainPicture(base: string, pieces: readonly { style: string; at: readonly MapShape[] }[], colours: boolean): Promise<THREE.Texture | null> {
+  const key = `${base}|${pieces.map((p) => p.style).join("|")}`;
   let tex = pictures.get(key);
   if (!tex) {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = PLAIN_SIZE;
     const ctx = canvas.getContext("2d");
     if (!ctx) return Promise.resolve(null);
-    ctx.fillStyle = colour;
+    ctx.fillStyle = base;
     ctx.fillRect(0, 0, PLAIN_SIZE, PLAIN_SIZE);
-    ctx.fillStyle = mirrors;
-    for (const [x, y, w, h] of caps) ctx.fillRect(x * PLAIN_SIZE, y * PLAIN_SIZE, w * PLAIN_SIZE, h * PLAIN_SIZE);
-    tex = Promise.resolve(asPaintMap(new THREE.CanvasTexture(canvas), true));
+    for (const { style, at } of pieces) {
+      ctx.fillStyle = style;
+      for (const shape of at) {
+        ctx.beginPath();
+        for (let i = 0; i < shape.length; i += 2) ctx.lineTo((shape[i] / MAP_TEXELS) * PLAIN_SIZE, (shape[i + 1] / MAP_TEXELS) * PLAIN_SIZE);
+        ctx.fill();
+      }
+    }
+    tex = Promise.resolve(asPaintMap(new THREE.CanvasTexture(canvas), colours));
     pictures.set(key, tex);
   }
   return tex;
+}
+
+/** How paint shines as a colour of a finish picture: lacquer in red, roughness in green, metal in blue */
+function finishStyle(f: { clearcoat: number; roughness: number; metalness: number }): string {
+  return `rgb(${[f.clearcoat, f.roughness, f.metalness].map((v) => Math.round(255 * v)).join(",")})`;
 }
 
 /** Drops every livery picture (`clearSkinTextureCache`) */
@@ -140,25 +166,36 @@ export function installPaintMap(materials: readonly THREE.MeshPhysicalMaterial[]
         });
         return;
       }
-      const caps = PAINT_MAP_MATERIALS[materials[0]?.name]?.mirrorCaps ?? [];
+      const places = PAINT_MAP_MATERIALS[materials[0]?.name];
+      const profile = LIVERY_FINISH_PROFILES["finish" in livery ? livery.finish : "gloss"];
       const [colours, finish] = await Promise.all(
         "picture" in livery
           ? [
               loadPicture(livery.picture, size(), true),
               livery.finishPicture ? loadPicture(livery.finishPicture, size() / 2, false) : null,
             ]
-          : [plainPicture(livery.colour, livery.mirrors ?? livery.colour, caps), null]
+          : [
+              plainPicture(
+                livery.colour,
+                [
+                  { style: livery.mirrors ?? livery.colour, at: places?.mirrorCaps ?? [] },
+                  { style: CARBON.colour, at: places?.carbon ?? [] },
+                ],
+                true
+              ),
+              plainPicture(finishStyle(profile), [{ style: finishStyle(CARBON), at: places?.carbon ?? [] }], false),
+            ]
       );
       if (turn !== latest || !colours) return;
-      const profile = LIVERY_FINISH_PROFILES["finish" in livery ? livery.finish : "gloss"];
+      const painted = "picture" in livery && finish !== null;
       for (const m of materials) {
         m.map = colours;
         m.roughnessMap = m.metalnessMap = m.clearcoatMap = finish;
         m.roughness = finish ? 1 : profile.roughness;
         m.metalness = finish ? 1 : profile.metalness;
         m.clearcoat = finish ? 1 : profile.clearcoat;
-        m.clearcoatRoughness = finish ? LACQUER_ROUGHNESS : profile.clearcoatRoughness;
-        m.specularIntensity = finish ? 1 : profile.specularIntensity;
+        m.clearcoatRoughness = painted ? LACQUER_ROUGHNESS : profile.clearcoatRoughness;
+        m.specularIntensity = painted ? 1 : profile.specularIntensity;
         m.needsUpdate = true;
       }
     },
