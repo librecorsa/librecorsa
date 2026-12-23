@@ -241,6 +241,21 @@ def share_plain(glb):
             part["attributes"] = {**part["attributes"], "TEXCOORD_0": at[points, u]}
 
 
+def edges_back(glb):
+    """The paint's rolled edges lie one picture beside the map in the built model, so that no livery is drawn on them (paint_map.py). The game gets them on the
+    map itself, as its pictures don't repeat"""
+    doc, done = glb.doc, {}
+    for mesh in doc["meshes"]:
+        for part in mesh["primitives"]:
+            if doc["materials"][part["material"]]["name"] == PAINT:
+                k = part["attributes"]["TEXCOORD_0"]
+                if k not in done:
+                    uv = glb.read(k).copy()
+                    uv[:, 0] -= uv[:, 0] > 1
+                    done[k] = glb.add_points(uv)
+                part["attributes"] = {**part["attributes"], "TEXCOORD_0": done[k]}
+
+
 def layout(glb, part):
     """What two pieces need to have in common to become one"""
     about = lambda a: (a["componentType"], a["type"], a.get("normalized", False))
@@ -389,6 +404,7 @@ def arrange(glb):
 
     keep_cabin_dry(glb)
     share_plain(glb)
+    edges_back(glb)
     for mesh in doc["meshes"]:
         mesh["primitives"] = join(glb, mesh["primitives"])
 

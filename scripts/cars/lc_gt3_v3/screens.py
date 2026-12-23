@@ -17,8 +17,8 @@ def ink(code):
     return tuple(np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4))
 
 
-PANEL, WHITE, NAME, DIM, DARK = ink("#10151b"), ink("#f3f6f8"), ink("#3fc6d0"), ink("#8793a0"), ink("#05070a")
-DIALS = {"TC": (ink("#2c7be6"), WHITE), "ABS": (ink("#efb21a"), DARK), "MAP": (ink("#d5281e"), WHITE), "BB": (ink("#2fb457"), DARK)}
+PANEL, WHITE, NAME, DIM, DARK = ink("#080b0f"), ink("#f3f6f8"), ink("#3fc6d0"), ink("#8793a0"), ink("#05070a")
+DIALS = {"TC": (ink("#0b3f96"), WHITE), "ABS": (ink("#efb21a"), DARK), "MAP": (ink("#a5160e"), WHITE), "BB": (ink("#2fb457"), DARK)}
 WARM = ink("#2ee06b")                           # a tyre in its window
 CAPS = 0.72                                     # how much of a type size its capitals fill, as in the live pages' font
 

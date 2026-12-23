@@ -67,6 +67,19 @@ def dress(m):
     link(shade.outputs["Color"], g.inputs["Occlusion"])
 
 
+def aside(me, back):
+    """Brings the rolled edges, which lie one picture further to the right (paint_map.ASIDE), onto the picture, and with -1 back again"""
+    uv = np.empty(2 * len(me.loops), np.float32)
+    data = me.uv_layers[0].data
+    data.foreach_get("uv", uv)
+    if back > 0:
+        me["aside"] = (uv[::2] > 1).tobytes()
+    uv[::2] -= back * np.frombuffer(me["aside"], bool)
+    data.foreach_set("uv", uv)
+    if back < 0:
+        del me["aside"]
+
+
 def bake(reach=0.22, samples=24):
     """Works the shade out from the car as it stands: how much of the sky each spot of the paint sees within `reach` metres"""
     scene = bpy.context.scene
@@ -86,6 +99,8 @@ def bake(reach=0.22, samples=24):
         if o.type == "MESH" and any(s.material and s.material.name == PAINT for s in o.material_slots):
             o.select_set(True)
             mine.append(o)
+    for o in mine:
+        aside(o.data, 1)                       # (the shade is worked out on the rolled edges too)
     bpy.context.view_layer.objects.active = mine[0]
     if not scene.world:
         scene.world = bpy.data.worlds.new("shade")
@@ -95,6 +110,8 @@ def bake(reach=0.22, samples=24):
     scene.render.threads_mode, scene.render.threads = "FIXED", 2
     scene.render.bake.margin = 6
     bpy.ops.object.bake(type="AO", use_clear=False)
+    for o in mine:
+        aside(o.data, -1)
     px = np.empty(SHADE * SHADE * 4, np.float32)
     im.pixels.foreach_get(px)
     a = px.reshape(SHADE, SHADE, 4)[..., 0]

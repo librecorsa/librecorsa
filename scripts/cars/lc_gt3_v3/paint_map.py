@@ -4,8 +4,9 @@ The paint's map: every painted panel unfolded flat onto one square picture, so t
 A piece is one panel, cut only along its shut lines and never mirrored: the two doors are two pieces, so lettering reads the right
 way round on both. Each is unfolded with as little stretch as its shape allows, to the same scale, and turned the way it is seen from
 outside the car: the sides upright, whatever faces up with the nose to the left, the nose from ahead. One rule for every livery drawn on it: the start
-number on the roof reads from behind the car (paint_canvas.py, on_roof), the one on the bonnet from ahead. A piece's rolled edges and flanges carry
-its colour on round the edge. Where the pieces lie is in LAYOUT, worked out once by pack(): empty it to have the next build look for places again.
+number on the roof reads from behind the car (paint_canvas.py, on_roof), the one on the bonnet from ahead. A piece's rolled edges and flanges show the
+gutter beside it, which every livery gets filled with the edge's own colours (paint_canvas.py, spread), so its colour runs on round the edge.
+Where the pieces lie is in LAYOUT, worked out once by pack(): empty it to have the next build look for places again.
 """
 import math
 
@@ -17,6 +18,7 @@ PAINT = "body_paint_primary"
 SIZE = 4096                      # the picture's width and height in texels, for the player's car
 SCALE = 1.0                      # millimetres a texel
 GUTTER = 4                       # texels kept clear round every piece, for its colour to run on into
+ASIDE = np.array([1.0, 0.0])     # a rolled edge is laid beside its piece, but one whole picture further: it looks the same there, and nobody can draw on it by mistake
 # the pieces: which panel, which side of the car (0: both), and how it is looked at
 PIECES = {"nose": ("nose", 0, "front"), "bonnet": ("bonnet", 0, "top"), "roof": ("roof", 0, "top"), "hatch": ("hatch", 0, "top"), "deck": ("deck", 0, "top"),
           "banner": ("banner", 0, "front"), "tail": ("tail", 0, "back"), "wing_top": ("wing_top", 0, "top"), "wing_under": ("wing_under", 0, "under")}
@@ -194,7 +196,7 @@ def lay(P):
         for o in others:
             for j, m in enumerate(o.pieces()):
                 if m == PAINT and not (o is p and j == i) and j not in o.U and (PIECES[name][1] == 0 or PIECES[name][1] * o.V[j][:, 0].mean() > 0):
-                    o.U[j] = coordinates(carried_on(t, p.V[i], local(p, i), o.V[j]))
+                    o.U[j] = coordinates(carried_on(t, p.V[i], local(p, i), o.V[j])) + ASIDE
     return report
 
 
