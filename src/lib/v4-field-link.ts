@@ -171,6 +171,11 @@ export class V4FieldLink implements V4FieldPort {
    * says nothing of the race's fuel. Counted from V4's answer that the load is in this car
    */
   private readonly fuelFrom = new Float64Array(MAX_GRID_CARS).fill(Infinity);
+  /**
+   * The field frame after which a grid place's flags are its car's (Infinity: its new car is not in V4 yet). Until then
+   * they are the car's before it, and one the last race had out would be out of the new one from its first frame
+   */
+  private readonly flagsFrom = new Float64Array(MAX_GRID_CARS).fill(-1);
   /** The loads sent to each grid place and the cars spawned there, so that a late answer about an earlier car is known */
   private readonly fuelSends = new Uint32Array(MAX_GRID_CARS);
   /** The grid place whose new car V4 has been asked for and has not answered yet (-1: none) */
@@ -296,6 +301,8 @@ export class V4FieldLink implements V4FieldPort {
     // Not followed until V4 has it there, and driven only once its driver is on again
     this.followFrom[slot] = -1;
     this.driven[slot] = 0;
+    this.carFlags[slot] = 0;
+    this.flagsFrom[slot] = Infinity;
     this.pump();
   }
 
@@ -588,6 +595,8 @@ export class V4FieldLink implements V4FieldPort {
     // the restore (else a car out of the race after the moment would be taken out again, back in it as it is)
     this.fieldFrom = Infinity;
     this.carFlags.fill(0);
+    // (the places that were waiting are dropped: each has the snapshot's car)
+    this.flagsFrom.fill(-1);
     this.carPitState.fill(0);
     this.carFuelKg.fill(0);
     this.hasFieldStatus.fill(0);
@@ -624,7 +633,7 @@ export class V4FieldLink implements V4FieldPort {
     const st = (this.statusView ??= new CarStatusEntryView(view.view, base));
     for (let i = 0; i < MAX_GRID_CARS; i++) {
       st.base = f.carOffset(i);
-      this.carFlags[i] = st.get(CarStatusEntry.f.flags);
+      if (this.lastFieldSeq > this.flagsFrom[i]) this.carFlags[i] = st.get(CarStatusEntry.f.flags);
       this.carDamage[i] = st.get(CarStatusEntry.f.damage_overall);
       this.carLaps[i] = st.get(CarStatusEntry.f.laps);
       this.carLastLapS[i] = st.get(CarStatusEntry.f.last_lap_s);
@@ -696,6 +705,8 @@ export class V4FieldLink implements V4FieldPort {
       })
       .finally(() => {
         this.busy = false;
+        // (also where it could not be placed: its flags are then of the car still there)
+        if (this.pending[slot] === null) this.flagsFrom[slot] = play.controller.transport?.view.load("field_seq") ?? -1;
         this.pump();
       });
   }

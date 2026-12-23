@@ -697,6 +697,60 @@ async function main(): Promise<void> {
     off.link.dispose();
   }
 
+  // 11o. A place's flags are its car's: what the car of the last race was (out of it) is not told of the new one, however
+  // long V4 takes to spawn it; nor of a car that comes back out of a snapshot with its place still waiting
+  {
+    const OUT = 1 << 4;
+    const { link, view, during } = rig(new Set([...ALL, "snapshot_capacity", "snapshot_save", "snapshot_restore"]), new Set(), { snapshot_capacity: 8 });
+    const flagged = (...slots: number[]) => {
+      const at = view.backSlot("field");
+      const base = view.fieldOffset(at);
+      new Uint8Array(view.buffer, base, FieldFrame.size).fill(0);
+      view.view.setUint32(base + FieldFrame.f.cars_live.offset, (1 << 3) | (1 << 4), true);
+      view.view.setUint32(base + FieldFrame.f.pose_seq.offset, view.load("pose_seq") + 1, true);
+      for (const slot of slots) view.view.setUint32(base + FieldFrame.f.cars.offset + slot * CarStatusEntry.size + CarStatusEntry.f.flags.offset, OUT, true);
+      view.publish("field", at);
+      link.frame();
+    };
+    const run = async () => {
+      for (let k = 0; k < 6; k++) await settle();
+    };
+    link.place(3, car(100));
+    link.place(4, car(120));
+    await run();
+    flagged(3);
+    check("11o. a car V4 has out of the race is told so", link.carFlags[3] === OUT && link.carFlags[4] === 0, `${link.carFlags[3]} ${link.carFlags[4]}`);
+    const seen: number[] = [];
+    during.asked = (slot) => {
+      if (slot !== 3) return;
+      flagged(3, 4);
+      seen.push(link.carFlags[3]);
+    };
+    link.place(3, car(100));
+    seen.push(link.carFlags[3]);
+    flagged(3, 4);
+    seen.push(link.carFlags[3]);
+    check("11o. placed for a new race: the last race's flag is gone at once, and stays gone until the new car is there", (await run(), seen.join() === "0,0,0"), seen.join());
+    check("11o. ... another place's flag goes on being told", link.carFlags[4] === OUT, String(link.carFlags[4]));
+    flagged();
+    check("11o. the new car is in the race", link.carFlags[3] === 0);
+    flagged(3);
+    check("11o. ... and told out when it is", link.carFlags[3] === OUT, String(link.carFlags[3]));
+
+    link.snapshotSave(0);
+    await run();
+    // (place 4 takes V4 a while; place 3 waits behind it as the flashback comes)
+    during.asked = undefined;
+    link.place(4, car(500));
+    link.place(3, car(520));
+    check("11o. a flashback with a place still waiting", link.snapshotRestore(0));
+    await run();
+    flagged();
+    flagged(3);
+    check("11o. ... that car's flags are told again", link.carFlags[3] === OUT, String(link.carFlags[3]));
+    link.dispose();
+  }
+
   // 12. startRaceClock calls start_race_clock with no args and degrades gracefully on older sims
   {
     const { link, calls } = rig(new Set([...ALL, "start_race_clock"]));
