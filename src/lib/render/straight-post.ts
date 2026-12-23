@@ -15,6 +15,34 @@ gl_FragColor.a = 1.0 - pow( 1.0 - gl_FragColor.a, 0.4545 );
 #endif
 `;
 
+/**
+ * The chain mixes the fog into linear light and tone maps the mix. Three's materials tone map and encode first and fog
+ * after, so the far end of a circuit showed through a thinner fog than on Low (rain most of all). On the canvas the fog
+ * goes in ahead of the tone mapping and three's own step stands aside. A shader that fades by the fog itself defines
+ * LC_OWN_FOG (headlight-cones.ts)
+ */
+const TONE_MAP = "gl_FragColor.rgb = toneMapping( gl_FragColor.rgb );";
+const FOG_THEN_TONE_MAP = `
+#if defined( USE_FOG ) && ! defined( LC_OWN_FOG )
+  #define LC_FOGGED
+  #ifdef FOG_EXP2
+    float lcFog = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+  #else
+    float lcFog = smoothstep( fogNear, fogFar, vFogDepth );
+  #endif
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, sRGBTransferEOTF( vec4( fogColor, 1.0 ) ).rgb, lcFog );
+#endif
+${TONE_MAP}`;
+
+/** Patches three's shader chunks, once: only materials that tone map, those drawn to the canvas, take the change */
+function patchChunks(): void {
+  const chunk = THREE.ShaderChunk;
+  if (chunk.opaque_fragment.includes("LC_STRAIGHT_GLASS")) return;
+  chunk.opaque_fragment += GLASS_ALPHA;
+  chunk.tonemapping_fragment = chunk.tonemapping_fragment.replace(TONE_MAP, FOG_THEN_TONE_MAP);
+  chunk.fog_fragment = `\n#ifndef LC_FOGGED\n${chunk.fog_fragment}\n#endif\n`;
+}
+
 /** Marks the car's tinted glass; its textures and models come in after the car does, so it is looked at again */
 function markGlass(root: THREE.Object3D): void {
   root.traverse((o) => {
@@ -42,7 +70,7 @@ export function createStraightPostFx(renderer: THREE.WebGLRenderer, scene: THREE
   const passes: ScreenPass[] = [];
   const size = new THREE.Vector2();
   let view = camera;
-  if (!THREE.ShaderChunk.opaque_fragment.includes("LC_STRAIGHT_GLASS")) THREE.ShaderChunk.opaque_fragment += GLASS_ALPHA;
+  patchChunks();
   let carRoot: THREE.Object3D | null = null;
   let glassLookIn = 0;
   // As the composer leaves it: the session's other draws (the mirrors, the water map) are written for it, and clear

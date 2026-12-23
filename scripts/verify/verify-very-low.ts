@@ -158,6 +158,9 @@ for (const m of glasses) car.add(new THREE.Mesh(new THREE.BufferGeometry(), m));
 straight.setCarRoot?.(car);
 straight.render(0.016);
 check("the car's tinted glass is marked, stickers and the rest are not", glasses.map((m) => m.defines?.LC_STRAIGHT_GLASS === "").join() === "true,true,false,false,false", glasses.map((m) => String(m.defines?.LC_STRAIGHT_GLASS)).join());
+const chunks = THREE.ShaderChunk;
+check("on the canvas the fog goes in ahead of the tone mapping, in linear light", /#define LC_FOGGED[\s\S]*sRGBTransferEOTF\( vec4\( fogColor[\s\S]*toneMapping\( gl_FragColor\.rgb \)/.test(chunks.tonemapping_fragment));
+check("...and three's own fog stands aside there only", /#ifndef LC_FOGGED\s+#ifdef USE_FOG[\s\S]*#endif/.test(chunks.fog_fragment));
 check("the glass's alpha is eased only where the material tone maps", /#if defined\( TONE_MAPPING \) && defined\( LC_STRAIGHT_GLASS \)/.test(THREE.ShaderChunk.opaque_fragment));
 
 // ---- the wiring

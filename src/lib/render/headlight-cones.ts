@@ -73,6 +73,8 @@ varying float vFacing;
 varying float vHeight;
 varying float vNear;
 #include <fog_pars_fragment>
+// (faded by the fog below, not tinted by it: Very Low's fog leaves this shader alone, straight-post.ts)
+#define LC_OWN_FOG
 void main() {
   // Bright near the lamp (but not a point at it), fading out along the beam; soft at the cone's silhouette
   float along = smoothstep(0.0, 0.06, vAlong) * pow(1.0 - vAlong, 3.0);
