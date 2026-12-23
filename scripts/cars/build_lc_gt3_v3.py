@@ -28,10 +28,13 @@ import paint_look  # noqa: E402
 import palette  # noqa: E402
 
 
+PACK = {"normal": 12, "uv": 16, "step": 2.0 ** -17}         # how finely compress-car-glb.mjs may pack it for the site
+
+
 def finish(path):
-    """Two things Blender's exporter can't do, done in the finished file. The rear lamps carry a picture of their glow but give no light until the
+    """Three things Blender's exporter can't do, done in the finished file. The rear lamps carry a picture of their glow but give no light until the
     game switches them on; the exporter would leave the picture out if they were off, so their factor is set to nothing here. And meshes
-    whose material has no picture lose their texture coordinates, which nothing reads (a megabyte)"""
+    whose material has no picture lose their texture coordinates, which nothing reads (a megabyte). The third is how finely the file wants to be packed"""
     with open(path, "rb") as f:
         head, size = f.read(12), struct.unpack("<II", f.read(8))[0]
         g, data = json.loads(f.read(size)), f.read()[8:]
@@ -40,6 +43,7 @@ def finish(path):
             assert "emissiveTexture" in m, m["name"]
             m["emissiveFactor"] = [0, 0, 0]
             m.get("extensions", {}).pop("KHR_materials_emissive_strength", None)
+    g["asset"]["extras"] = {"pack": PACK}
     bare = [i for i, m in enumerate(g["materials"]) if 'exture"' not in json.dumps(m)]
     keep = set()
     for p in (p for m in g["meshes"] for p in m["primitives"]):
