@@ -1979,9 +1979,6 @@ export class DriveSession {
       publishQualifying();
       // In the rain the AI cars lap slower, as they race (the reference laps are dry)
       const weather = Math.max(0.5, getTrackEnv().weatherPaceScale(physics));
-      // V4's own lap of the car, where its field has measured one since qualifying began
-      const v4RefS = q.field.refLapS;
-      if (v4RefS && v4RefS > 0) q.ref = { lapMs: Math.round(v4RefS * 1000), base: AUTOPILOT_REF_BASE, car: null, lap0: 0, simS: 0 };
       q.field.qualifying = {
         playerMs: q.session.bestMs,
         refLapMs: q.ref.lapMs !== null ? Math.round(q.ref.lapMs / weather) : null,
@@ -1999,10 +1996,10 @@ export class DriveSession {
       // The plan check on the line this car drives here (the road cars' own, where it passed theirs)
       const check = planCheckFor(vehicleNow, physics.racingLineId ?? "f1");
       let ref: NonNullable<typeof quali>["ref"];
-      // (the field's own V4 lap, else the measured one, else the plan's)
-      const v4RefS = field.refLapS ?? v4LapS(track.id, vehicleNow);
+      // (V4's lap where the table has one, else the plan's. V4 isn't asked to drive one now: its worker steps this car)
+      const v4RefS = v4LapS(track.id, vehicleNow);
       if (v4RefS && v4RefS > 0) {
-        // A V4 field's own lap of the car (V4's AI driver alone at full pace): the grid from V4's pace
+        // V4's AI driver alone at full pace: the grid from V4's pace
         ref = { lapMs: Math.round(v4RefS * 1000), base: AUTOPILOT_REF_BASE, car: null, lap0: 0, simS: 0 };
       } else if (check?.ok && check.physicsLapS > 0) {
         ref = { lapMs: Math.round(check.physicsLapS * 1000), base: LINE_CHECK_REF_BASE, car: null, lap0: 0, simS: 0 };
