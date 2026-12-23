@@ -224,11 +224,13 @@ export interface CircuitVenue {
 
 /**
  * The local-only circuits: the Test Pad (`test-content/tracks/test_pad/`, CC0, `scripts/tracks/build-test-pad.ts`), for
- * `npm run dev` and Node scripts without the live site's `NEXT_PUBLIC_HOSTED_CONTENT=1`. Never in a production build:
- * the condition is written out here, on the inlined `process.env` values, so the bundler drops the entry and its name.
+ * `npm run dev` and Node scripts without the live site's `NEXT_PUBLIC_HOSTED_CONTENT=1`. Never in a production build,
+ * unless it is made with `LC_LOCAL_TRACKS=1` to measure one of them on this machine (next.config.ts): the condition is
+ * written out here, on the inlined `process.env` values, so the bundler drops the entry and its name.
  */
 const DEV_TRACKS: readonly TrackInfo[] =
   process.env.NODE_ENV === "development" ||
+  process.env.LC_LOCAL_TRACKS === "1" ||
   (process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_HOSTED_CONTENT !== "1")
     ? [
         {
