@@ -771,6 +771,8 @@ const TOWN_EXPOSURE_KEYS: readonly Key[] = [[0, 1], [6, 1.2], [14, 1.3], [35, 1.
 const BOUNCE_KEYS: readonly Key[] = [[-4, 0], [2, 0.35], [8, 0.8], [14, 0.9], [35, 0.65], [70, 0.6]];
 const BOUNCE_SKY = 0xc3cde0;
 const BOUNCE_GROUND = 0x9a8468;
+/** Between buildings it comes off their sunlit walls, not out of the open air (every renderer: setTown) */
+const TOWN_BOUNCE_SKY = 0xe2d3bc;
 const SKY_FILL_KEYS: readonly Key[] = SKY_FILL.colorKeys.map(([e, c]) => [e, c] as Key);
 /** `c` scaled to `ref`'s luminance (linear), keeping its hue */
 function matchLuminance(c: THREE.Color, ref: THREE.Color): THREE.Color {
@@ -1395,11 +1397,11 @@ export function createGoldenHourEnvironment(
       }
     }
 
-    if (webglLight) {
+    if (webglLight || town) {
       const bounce = curve(BOUNCE_KEYS, e) * (1 - nightShare) * (1 - 0.3 * rain);
       if (bounce > 0) {
         const total = fillLight.intensity + bounce;
-        fillLight.color.lerp(tint.setHex(BOUNCE_SKY), bounce / total);
+        fillLight.color.lerp(tint.setHex(town ? TOWN_BOUNCE_SKY : BOUNCE_SKY), bounce / total);
         fillLight.groundColor.lerp(tint.setHex(BOUNCE_GROUND), bounce / total);
         fillLight.intensity = total;
       }
