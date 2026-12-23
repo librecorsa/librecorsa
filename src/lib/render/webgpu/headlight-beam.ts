@@ -74,6 +74,16 @@ function followLampUnshadowed(light: THREE.SpotLight): void {
 }
 
 /**
+ * How wide the light's projection is, as the tangent of half its angle, as the light is each frame: the session's lamp
+ * is made before the car's, at a stand-in angle, and takes each car's own later
+ */
+export function projectionTan(light: THREE.SpotLight) {
+  return uniform(0)
+    .setGroup(renderGroup)
+    .onRenderUpdate(() => Math.tan(light.angle * light.shadow.focus));
+}
+
+/**
  * Shapes a headlight spot light as a low beam: its light times the profile at each lit point's angles off the beam's
  * axis, read from the spot's projected coordinate (its frustum spans the cone: tan of the half-angle across). The up
  * is the world's, as the projection's camera has it.
@@ -83,7 +93,7 @@ function followLampUnshadowed(light: THREE.SpotLight): void {
  * ground keeps all of it
  */
 export function shapeHeadlightSpot(light: THREE.SpotLight): void {
-  const tanHalf = uniform(Math.tan(light.angle * light.shadow.focus));
+  const tanHalf = projectionTan(light);
   const strength = uniform(0).setGroup(renderGroup).onRenderUpdate(() => light.intensity);
   followLampUnshadowed(light);
   // A TSL function (callable, and a node for the lights' cache key, as three's spot light node wants it)

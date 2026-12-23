@@ -11,6 +11,9 @@
  * the first frame, and a lamp lit after the rung. Every point the cone lights has to lie in the projection, at the
  * angles off the beam it really has.
  *
+ * And the width the shape takes the projection for is the lamp's own: the session makes its lamp at a stand-in angle and
+ * sets the car's later, and the beam came out up to a sixth too wide and too high.
+ *
  *   node scripts/verify/run-verify.mjs headlight-shadow-off
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -19,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import * as THREE from "three/webgpu";
 import { lightShadowMatrix } from "three/tsl";
 import { drawSpotShadow, HEADLIGHT_BEAM_DECAY } from "../../src/lib/render/car-headlights";
-import { makeShapedHeadlight } from "../../src/lib/render/webgpu/headlight-beam";
+import { makeShapedHeadlight, projectionTan } from "../../src/lib/render/webgpu/headlight-beam";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -151,6 +154,25 @@ const shaped = (r: { outside: number; worstDeg: number }) => r.outside === 0 && 
   spot.intensity = lit;
   const r = run(1, true);
   check("the lamp switched on with its shadow: no map while dark, shaped in its first frame", dark.drawn === 0 && r.drawn === 1 && shaped(r), said(r));
+}
+
+{
+  // The lamp as the session makes it (drive-session.ts ensureHeadlightSlot), then as a car sets it
+  const spot = makeShapedHeadlight({ color: 0xffffff, intensity: 0, distance: 100, angle: 0.6, penumbra: 0.7, decay: HEADLIGHT_BEAM_DECAY });
+  const width = projectionTan(spot);
+  const read = () => {
+    width.update({} as unknown as THREE.NodeFrame);
+    return width.value as number;
+  };
+  const made = read();
+  spot.angle = 0.673;
+  spot.shadow.updateMatrices(spot);
+  const camera = spot.shadow.camera as THREE.PerspectiveCamera;
+  const drawnTan = Math.tan((camera.fov / 2) * (Math.PI / 180));
+  const now = read();
+  check("the shape's width follows the lamp's angle, as the projection's does", Math.abs(now - drawnTan) < 1e-6 && now > made * 1.1, `tan ${made.toFixed(3)} as made, ${now.toFixed(3)} for the car, ${drawnTan.toFixed(3)} in the projection`);
+  const beam = readFileSync(join(repo, "src/lib/render/webgpu/headlight-beam.ts"), "utf8");
+  check("...and is what the shape reads", beam.includes("const tanHalf = projectionTan(light);") && beam.includes("const toDeg = tanHalf.mul("));
 }
 
 // What the checks above take from three: read again when three is upgraded
