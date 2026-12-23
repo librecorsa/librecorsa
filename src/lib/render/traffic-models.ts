@@ -154,7 +154,8 @@ export function readTrafficModels(root: THREE.Object3D): { models: DrawnModel[];
           at.multiplyMatrices(toModel, mesh.matrixWorld);
           if (!own) body.add(mesh, at);
           // (one wheel is drawn four times: the front left one, moved to the origin)
-          else if (own.name === "Wheel_FL") {
+          // (the loader numbers a name the file has once a model; the file's own is in userData)
+          else if ((own.userData.name ?? own.name) === "Wheel_FL") {
             const hub = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().multiplyMatrices(toModel, own.matrixWorld));
             wheel.add(mesh, at.premultiply(new THREE.Matrix4().makeTranslation(-hub.x, -hub.y, -hub.z)));
           }
