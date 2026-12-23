@@ -275,7 +275,7 @@ function car(c: CarShape): Build {
         windows: c.windows,
         rearWindow: true,
       });
-      lamps(shell, c.width, { x: half * 0.63, y: c.nose - 0.17, z: end - 0.12, w: 0.36, h: 0.13 }, { x: half * 0.66, y: c.tail - 0.17, z: -end + 0.05, w: 0.34, h: 0.15 }, level === 2);
+      lamps(shell, c.width, { x: half * 0.62, y: c.nose - 0.21, z: end - 0.035, w: 0.34, h: 0.12 }, { x: half * 0.64, y: c.tail - 0.185, z: -end + 0.02, w: 0.34, h: 0.14 }, level === 2);
       if (level === 2) return;
       // The bumpers' dark lower half, the grille and the plates
       shell.box("Body", [c.width * 0.62, 0.15, 0.1], [0, c.nose - 0.36, end - 0.045], DARK);
@@ -358,9 +358,9 @@ function van(): Build {
       shell.face("Glass", [-0.82, y0, z(y0)], [0.82, y0, z(y0)], [0.76, y1, z(y1)], [-0.76, y1, z(y1)]);
       sideGlass(shell, half, 1.28, 1.98, z(1.98) - 0.12, z(1.98) - 0.98);
       shell.face("Glass", [0.78, 1.3, -end - 0.006], [-0.78, 1.3, -end - 0.006], [-0.76, 1.95, -end - 0.006], [0.76, 1.95, -end - 0.006]);
-      lamps(shell, width, { x: 0.68, y: 0.84, z: end - 0.12, w: 0.3, h: 0.17 }, { x: 0.88, y: 1.05, z: -end + 0.03, w: 0.14, h: 0.34 }, level === 2);
+      lamps(shell, width, { x: 0.66, y: 0.76, z: end - 0.035, w: 0.27, h: 0.16 }, { x: 0.88, y: 1.05, z: -end + 0.03, w: 0.14, h: 0.34 }, level === 2);
       if (level === 2) return;
-      shell.box("Body", [1.2, 0.2, 0.1], [0, 0.62, end - 0.05], DARK);
+      shell.box("Body", [0.96, 0.18, 0.1], [0, 0.62, end - 0.035], DARK);
       shell.box("Body", [width * 0.94, 0.14, 0.12], [0, 0.42, -end], DARK);
       shell.box("Body", [0.31, 0.15, 0.02], [0, 0.72, -end - 0.01], WHITE);
       if (level === 1) return;
