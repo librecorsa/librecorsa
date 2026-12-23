@@ -599,7 +599,18 @@
       "skipTrack": "Salta brano",
       "graphicsSettings": "Impostazioni grafiche",
       "fullScreen": "Schermo intero",
-      "fullScreenEsc": "Esc mette ancora in pausa; tieni premuto Esc per uscire dallo schermo intero"
+      "fullScreenEsc": "Esc mette ancora in pausa; tieni premuto Esc per uscire dallo schermo intero",
+      "traffic": {
+        "label": "Traffico",
+        "off": "Nessuno",
+        "light": "Leggero",
+        "normal": "Normale",
+        "heavy": "Intenso",
+        "time": "In base all’ora",
+        "timeDetail": "Intenso nelle ore di punta, leggero di notte",
+        "room": "In una stanza privata non c’è traffico, solo quando guidi per conto tuo",
+        "autopilot": "Niente traffico mentre guida il pilota automatico"
+      }
     },
     "map": {
       "title": "Mappa",

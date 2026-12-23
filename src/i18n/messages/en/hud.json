@@ -599,7 +599,18 @@
       "skipTrack": "Skip track",
       "graphicsSettings": "Graphics settings",
       "fullScreen": "Full screen",
-      "fullScreenEsc": "Esc still pauses; hold Esc to exit full screen"
+      "fullScreenEsc": "Esc still pauses; hold Esc to exit full screen",
+      "traffic": {
+        "label": "Traffic",
+        "off": "Off",
+        "light": "Light",
+        "normal": "Normal",
+        "heavy": "Heavy",
+        "time": "By time of day",
+        "timeDetail": "Heavy in the rush hours, light at night",
+        "room": "A private room has no traffic. It is only there when you drive alone",
+        "autopilot": "No traffic while Autopilot drives"
+      }
     },
     "map": {
       "title": "Map",

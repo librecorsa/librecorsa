@@ -599,7 +599,18 @@
       "skipTrack": "跳至下一首",
       "graphicsSettings": "画面设置",
       "fullScreen": "全屏",
-      "fullScreenEsc": "Esc 仍可暂停；长按 Esc 退出全屏"
+      "fullScreenEsc": "Esc 仍可暂停；长按 Esc 退出全屏",
+      "traffic": {
+        "label": "车流",
+        "off": "关闭",
+        "light": "稀少",
+        "normal": "正常",
+        "heavy": "密集",
+        "time": "随时间变化",
+        "timeDetail": "高峰时段密集，夜间稀少",
+        "room": "私人房间里没有车流，只有单独驾驶时才有",
+        "autopilot": "自动驾驶期间没有车流"
+      }
     },
     "map": {
       "title": "地图",

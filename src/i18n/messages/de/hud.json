@@ -599,7 +599,18 @@
       "skipTrack": "Titel überspringen",
       "graphicsSettings": "Grafikeinstellungen",
       "fullScreen": "Vollbild",
-      "fullScreenEsc": "Esc pausiert weiterhin; Esc gedrückt halten verlässt das Vollbild"
+      "fullScreenEsc": "Esc pausiert weiterhin; Esc gedrückt halten verlässt das Vollbild",
+      "traffic": {
+        "label": "Verkehr",
+        "off": "Aus",
+        "light": "Wenig",
+        "normal": "Normal",
+        "heavy": "Viel",
+        "time": "Nach Tageszeit",
+        "timeDetail": "Viel zu den Stoßzeiten, wenig in der Nacht",
+        "room": "In einem privaten Raum gibt es keinen Verkehr, nur wenn du allein fährst",
+        "autopilot": "Kein Verkehr, solange der Autopilot fährt"
+      }
     },
     "map": {
       "title": "Karte",

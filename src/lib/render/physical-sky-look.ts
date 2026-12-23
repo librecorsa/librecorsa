@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Ellipsoid, Geodetic, radians } from "@takram/three-geospatial";
 import { AZIMUTH_OFFSET_DEG, LATITUDE_DEG } from "@/lib/sim/weather";
 import type { CloudSkySetup } from "./cloud-recipes";
-import { NIGHT_CLOUD_GLOW, nightShareOfElevation, starShare } from "./night-sky";
+import { NIGHT_CLOUD_GLOW, NIGHT_SKY_TOWN, nightShareOfElevation, starShare } from "./night-sky";
 
 /*
  * What the physical sky looks like at our settings, shared by its two builds: WebGL's (physical-sky.ts, the takram
@@ -223,7 +223,12 @@ export function skyLookFor({ cloud, rain, sunElevationSin, volumetric, aerialAct
     rainDeckScale: cloudsScale,
     nightSky: night * (1 - 0.5 * gloom),
     nightStars: starShare(night, cloud, rain),
-    cloudsNightGlow: [NIGHT_CLOUD_GLOW[0] * night, NIGHT_CLOUD_GLOW[1] * night, NIGHT_CLOUD_GLOW[2] * night],
+    // (over a city its light on them besides)
+    cloudsNightGlow: [
+      (NIGHT_CLOUD_GLOW[0] + 0.8 * NIGHT_SKY_TOWN.value.x) * night,
+      (NIGHT_CLOUD_GLOW[1] + 0.8 * NIGHT_SKY_TOWN.value.y) * night,
+      (NIGHT_CLOUD_GLOW[2] + 0.8 * NIGHT_SKY_TOWN.value.z) * night,
+    ],
     showSunDisc: 1 - smoothstep(cloud, 0.55, 0.9),
     aerialRadianceScale: SKY_RADIANCE_SCALE * (1 - 0.4 * gloom),
     aerialGrey: Math.min(1, 0.65 * gloom + 0.25 * smoothstep(cloud, 0.8, 1)),

@@ -599,7 +599,18 @@
       "skipTrack": "曲をスキップ",
       "graphicsSettings": "グラフィック設定",
       "fullScreen": "フルスクリーン",
-      "fullScreenEsc": "Escでポーズ、長押しでフルスクリーン解除"
+      "fullScreenEsc": "Escでポーズ、長押しでフルスクリーン解除",
+      "traffic": {
+        "label": "交通量",
+        "off": "なし",
+        "light": "少なめ",
+        "normal": "普通",
+        "heavy": "多め",
+        "time": "時間帯に合わせる",
+        "timeDetail": "ラッシュ時は多く、夜は少なくなります",
+        "room": "プライベートルームでは一般車は走りません。ひとりで走るときだけ走ります",
+        "autopilot": "オートパイロット中は一般車は走りません"
+      }
     },
     "map": {
       "title": "マップ",

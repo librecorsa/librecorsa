@@ -1362,5 +1362,14 @@
   "careerRound.calibration.almost": "HUD chip text during a career test day: one or two clean laps set, the adaptive AI almost knows the player's pace.",
   "careerRound.calibration.ready": "HUD chip text during a career test day: enough clean laps, the adaptive AI has the player's pace.",
   "supportCard.renewalNote": "Short auto-renewal disclosure directly under the Monthly/Donate buttons on the post-race / title-menu support card.",
-  "multiplayerPanel.drivers.freeRoamHint": "Under the Drive button in a room on a free-roam map: nobody has to wait for the host."
+  "multiplayerPanel.drivers.freeRoamHint": "Under the Drive button in a room on a free-roam map: nobody has to wait for the host.",
+  "pauseMenu.quick.traffic.label": "Setting, on a free-roam map only: how many other cars drive in the city.",
+  "pauseMenu.quick.traffic.off": "Traffic setting: no other cars.",
+  "pauseMenu.quick.traffic.light": "Traffic setting: few cars.",
+  "pauseMenu.quick.traffic.normal": "Traffic setting: the usual number of cars.",
+  "pauseMenu.quick.traffic.heavy": "Traffic setting: many cars.",
+  "pauseMenu.quick.traffic.time": "Traffic setting: follows the time of day in the game.",
+  "pauseMenu.quick.traffic.timeDetail": "Line under it in the list: many cars in the morning and evening rush, few at night.",
+  "pauseMenu.quick.traffic.room": "Under the setting while it can't be changed: with other players in a private room the city has no traffic.",
+  "pauseMenu.quick.traffic.autopilot": "Under the setting while the computer drives the player's car: the city has no traffic then."
 }

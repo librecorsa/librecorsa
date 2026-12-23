@@ -6,7 +6,7 @@ import { mobileClassGpu } from "@/lib/vr/headset";
 import { compilingDrawn, hasParallelCompile, linkedAhead } from "./compile-slices";
 import { patchShader, type ShaderPatch } from "./shader-patch";
 import { cloudSkyFor, describeClouds, pickCloudRecipe, type CloudRecipe, type CloudSkySetup } from "./cloud-recipes";
-import { nightShareOfElevation, nightSkyGlsl } from "./night-sky";
+import { NIGHT_SKY_TOWN, nightShareOfElevation, nightSkyGlsl } from "./night-sky";
 import {
   cloudBaseAltitude,
   cloudsQualityFor,
@@ -67,6 +67,8 @@ interface SkyExtraUniforms {
   nightSky: THREE.IUniform<number>;
   /** 0..1: its stars (none in the environment bake) */
   nightStars: THREE.IUniform<number>;
+  /** The glow of a city under it (NIGHT_SKY_TOWN) */
+  nightTown: THREE.IUniform<THREE.Vector3>;
   /**
    * 0..1: how far rain flattens the sky above the horizon to one grey deck. The veil keeps the clear sky's bright
    * horizon band, while the rain clouds on screen are about as bright at the horizon as overhead
@@ -106,7 +108,7 @@ type PatchedSkyMaterial = SkyMaterial & { uniforms: SkyMaterial["uniforms"] & Sk
 export const SKY_FRAGMENT_PATCHES: readonly ShaderPatch[] = [
   [
     "uniform vec3 groundAlbedo;",
-    "uniform vec3 groundAlbedo;\nuniform float skyRadianceScale;\nuniform float showSunDisc;\nuniform float overcast;\nuniform vec3 overcastTint;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainDeck;\nuniform float rainDeckScale;\nuniform float airHaze;\nuniform vec3 airGlow;",
+    "uniform vec3 groundAlbedo;\nuniform float skyRadianceScale;\nuniform float showSunDisc;\nuniform float overcast;\nuniform vec3 overcastTint;\nuniform float nightSky;\nuniform float nightStars;\nuniform vec3 nightTown;\nuniform float rainDeck;\nuniform float rainDeckScale;\nuniform float airHaze;\nuniform vec3 airGlow;",
   ],
   ["radiance += transmittance * GetSolarRadiance() * antialias;", "radiance += transmittance * GetSolarRadiance() * antialias * showSunDisc;"],
   [
@@ -387,6 +389,7 @@ export function createSkyMaterial(sun: boolean, reversedDepth: boolean): Patched
     overcastTint: { value: OVERCAST_TINT.clone() },
     nightSky: { value: 0 },
     nightStars: { value: 0 },
+    nightTown: NIGHT_SKY_TOWN,
     rainDeck: { value: 0 },
     rainDeckScale: { value: SKY_RADIANCE_SCALE },
     airHaze: { value: 0 },

@@ -58,6 +58,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   // Careers (career/career-state.ts): combined per career, the newer of the two copies of one winning
   "librecorsa.career": "synced",
   "librecorsa.f1ModPhysics": "synced",
+  // How much traffic free roam has (settings/traffic-level.ts)
+  "librecorsa.freeRoamTraffic": "synced",
   // Credentials and network: each device keeps its own key and registers it with the account
   "bugesera.driverKey": "device",
   "bugesera.turn": "device",

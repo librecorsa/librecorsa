@@ -8,7 +8,7 @@ import { SpotterEngine } from "@/lib/sim/spotter";
 import { FlagCues } from "@/lib/sim/flag-cues";
 import { text as tx } from "@/lib/text";
 import { perLanguage } from "@/lib/per-language";
-import { TURN_METADATA, createTrackSampleBuffer, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData, type TrackProjectionResult } from "@/lib/track-data";
+import { TURN_METADATA, createTrackSampleBuffer, getActiveTrackSource, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData, type TrackProjectionResult } from "@/lib/track-data";
 import { AUTOPILOT_REF_BASE, LINE_CHECK_REF_BASE, QualifyingSession } from "@/lib/sim/qualifying";
 import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
 import { trackColliders } from "@/lib/sim/track-colliders";
@@ -128,7 +128,7 @@ import { LiveBrakingGuide } from "@/lib/sim/live-braking-guide";
 import { sampleProfile, type BrakingGuide } from "@/lib/sim/speed-profile";
 import { evaluateDynamicBrakingUrgency } from "@/lib/sim/track-occupancy";
 import { opponentLiveryOf, SimVisualFxManager } from "@/lib/sim/visual-fx";
-import { AiOpponentField, raceDriversFor, type AiDriverDef } from "@/lib/sim/ai-opponents";
+import { AiOpponentField, raceDriversFor, remoteContactBox, remoteContactMass, type AiDriverDef } from "@/lib/sim/ai-opponents";
 import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
 import { followPlacements, V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
@@ -393,9 +393,11 @@ import { timeTrialConditions } from "@/lib/sim/time-trial-lock";
 import { putOwnSetupBack, putRaceFixedSetup, raceHoldsFixedSetup } from "@/lib/sim/race-fixed-setup";
 import { axleSlipFromTelemetry, createAxleSlipSample } from "@/lib/sim/tyre-slip";
 import { carMirrorsOn, clampFov, DEFAULT_KEYBOARD_TUNING, type PlayerSettings } from "@/lib/settings/player-settings";
+import { trafficLevel } from "@/lib/settings/traffic-level";
 import { sharedMusic, type NowPlaying } from "@/lib/audio/bgm-controller";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
 import { feedStreetMap } from "@/lib/street-map";
+import type { TrafficCar } from "@/lib/traffic/car";
 import { MusicDirector } from "@/lib/audio/music-director";
 import { noteDrivingFrame, noteDrivingInput, noteFrameGraphics } from "@/lib/render/frame-stats";
 import { frameHoldOf, noteUsageAutoStep, noteUsagePressure, noteUsageQuality, noteUsageRecovery, noteUsageRender } from "@/lib/net/usage-render";
@@ -2532,7 +2534,7 @@ export class DriveSession {
       const look = carAxis.set(0, 0, 1).applyQuaternion(drivenQuat());
       const to = placeOnRoad(streets, x, z, look.x, look.z, {
         groundY: (gx, gz) => (physics.groundQuery?.query(gx, gz, 1e4, roadGroundHit) ? roadGroundHit.height : null),
-        others: latestRemotePeers.map((p) => p.position),
+        others: [...latestRemotePeers.map((p) => p.position), ...(cityTraffic?.play.sim.takenRound(x, z, 250) ?? [])],
       });
       if (!to) return false;
       roadMovedAtMs = nowMs;
@@ -3546,6 +3548,39 @@ export class DriveSession {
     /** The circuit's video screens (circuit-screens.ts): set up once its model is in */
     let circuitScreens: CircuitScreens | null = null;
     const lampSpec = track.nightLighting ? null : circuitNightSpec(trackId);
+    /** The free-roam city's own night (city-night.ts), in once its module is: no circuit downloads it */
+    let cityNight: typeof import("@/lib/render/city-night") | null = null;
+    const cityNightIn =
+      freeRoam && lightingOn("city")
+        ? import("@/lib/render/city-night").then((m) => void (cityNight = m), (err) => console.warn("[night] the city stays dark:", err))
+        : null;
+    /** The free-roam city's traffic (city-traffic.ts): in when its files are, and nothing waits for them */
+    let cityTraffic: import("@/lib/render/city-traffic").CityTraffic | null = null;
+    const trafficNear: TrafficCar[] = [];
+    let trafficNearCount = 0;
+    const trafficFiles = freeRoam && !bareRequested() ? getActiveTrackSource().raw.traffic : undefined;
+    if (trafficFiles) {
+      void import("@/lib/render/city-traffic")
+        .then((m) => m.loadCityTraffic(trafficFiles, (Math.random() * 2 ** 32) >>> 0))
+        .then(async (made) => {
+          if (!made) return;
+          const { group } = made.cars;
+          venueNight?.light?.(group);
+          // Later than the loading's warm-up: its programs are built before anything is drawn with them (WebGPU builds them as it draws)
+          if (warmupSettled && !webgpuKit && !disposed) await renderer.compileAsync(group, camera, scene).catch(() => undefined);
+          if (disposed) {
+            made.dispose();
+            return;
+          }
+          const hit = createGroundHit();
+          made.play.ground = (x, z, y) => (physics.groundQuery?.query(x, z, y + 2, hit) ? hit.height : null);
+          scene.add(group);
+          cityTraffic = made;
+          if (profiling) (window as unknown as { __lcTraffic?: unknown }).__lcTraffic = made;
+        }, (err) => console.warn("[traffic] the streets stay empty:", err));
+    }
+    /** How far the lamps are on with the sun this high: a city's come on before a circuit's */
+    const lampShareOf = (elevationDeg: number) => (cityNight ? cityNight.cityLightShare(elevationDeg) : nightShareOf(elevationDeg));
     /**
      * WebGPU (Ultra): the night's material patches (the circuit lamps' map, the lamps' light on the cars, the other
      * cars' beams) go on at load on every session, day ones included. Put on later, the first rain or dusk patched
@@ -3569,31 +3604,36 @@ export class DriveSession {
      */
     const ensureVenueNight = (root: THREE.Object3D) => {
       if (venueNight || disposed) return;
-      if (!track.nightLighting && !(lampSpec && nightPossible())) return;
+      if (!track.nightLighting && !((lampSpec || cityNight) && nightPossible())) return;
       const modelLamps = lampSpec ? applyCircuitNightLights(root, track, lampSpec) : [];
-      const mode = lampSpec?.mode ?? "floodlit";
+      const mode = cityNight ? "lamps" : (lampSpec?.mode ?? "floodlit");
       // WebGL Medium / High: the nearest lamps as real lights on the cars (the count is fixed for the session)
       const startQuality = renderQuality(settings.graphics.quality);
       // (the owner's option `?lever-flood2=on`: High's two nearest lamps, shader-levers.ts)
       const floodCount = startQuality === "high" ? (leverOptIn("flood2") ? 2 : FLOOD.webglLightsHigh) : startQuality === "medium" ? FLOOD.webglLightsMedium : 0;
       const flood = !webgpuKit && nightLights === null && floodCount > 0 && !touchGraphics && lightingOn("flood");
-      venueNight = createVenueNightLighting(root, track, track.nightLighting ?? {}, {
-        mode,
-        keyScale: lampSpec?.keyScale,
-        modelLamps,
-        poolsSwitchable: nightLights !== null,
-        poolHandoff: flood,
-      });
+      venueNight = cityNight
+        ? cityNight.createCityNight(root, { streets: activeStreets(), poolHandoff: flood })
+        : createVenueNightLighting(root, track, track.nightLighting ?? {}, {
+            mode,
+            keyScale: lampSpec?.keyScale,
+            modelLamps,
+            poolsSwitchable: nightLights !== null,
+            poolHandoff: flood,
+          });
+      if (!venueNight) return;
+      if (cityTraffic) venueNight.light?.(cityTraffic.cars.group);
       // The lamps' glow and glare points as sized sprites (WebGPU draws a point one pixel wide)
       webgpuKit?.pointsAsSprites(venueNight.group);
       if (flood) floodLights = createFloodLights(venueNight, floodCount);
       // `?profile`: the lamps on the cars, to switch on and off in one session (A/B frame times under the same load)
       if (profiling && floodLights) (window as unknown as { __lcFlood?: FloodLights }).__lcFlood = floodLights;
-      nightLights?.setLamps(venueNight.lampLights);
+      // (a city has too many lamps for the clustered lights: its map keeps them all)
+      nightLights?.setLamps(cityNight ? [] : venueNight.lampLights);
       venueNight.setQuality(renderQuality(settings.graphics.quality));
-      venueNight.setNight(nightShareOf(getTrackEnv().weather.sun.elevationDeg));
+      venueNight.setNight(lampShareOf(getTrackEnv().weather.sun.elevationDeg));
       scene.add(venueNight.group);
-      if (mode === "floodlit") env.setFloodlitNight(venueNight.look);
+      if (mode === "floodlit" || cityNight) env.setFloodlitNight(venueNight.look);
       // the cars take the lamps' light too (car-lamp-light.ts): their materials compile for it now, not under a lamp
       if (mode === "lamps" || floodLights) {
         if (!probeGrid) carLampsBeforeGrid = true;
@@ -3604,6 +3644,7 @@ export class DriveSession {
     // The other cars' headlights on the road (opponent-beams.ts): set up with the night, on every circuit
     let opponentBeams: OpponentBeams | null = null;
     const beamScratch: HeadlightBeam[] = [];
+    const trafficLight = { lights: false, night: 0 };
     /** The lamps a wet road could mirror this frame (wet-road-lamps.ts), reused frame to frame */
     const wetLampScratch: WetLamp[] = [];
     const ensureOpponentBeams = (root: THREE.Object3D) => {
@@ -3844,10 +3885,11 @@ export class DriveSession {
     const noLampLight = new THREE.Color(0, 0, 0);
     const darkOpponentForLamps = (root: THREE.Object3D) => lightCarByLamps(root, noLampLight, performance.now());
     // Track_Collider_Road / surface colliders and Track_Collider_Wall_* barriers for the f12026-car
-    void builtCircuit.trackRoot.then((root) => {
+    void (cityNightIn ? cityNightIn.then(() => builtCircuit.trackRoot) : builtCircuit.trackRoot).then((root) => {
       if (disposed) return;
       noteLoadStep("circuit in: the session takes it on");
       trackRoot = root;
+      if (cityCoversSky() && lightingOn("city")) env.setTown(true);
       depthPrepass?.setRoot(root);
       // A circuit baked with occlusion (scripts/tracks/bake-ao.mjs) draws it; one without draws as before
       if (lightingOn("bakedao") && installVertexOcclusion([root], BAKED_AO.directShare)) console.info("[light] baked occlusion on the circuit");
@@ -10323,6 +10365,7 @@ export class DriveSession {
           v4RemoteIncidents.drain(v4Remote.controller.transport?.view, v4RemoteFeed, (peerId, impactMs) => {
             const p = tailPeers.find((peer) => peer.peerId === peerId);
             if (p) onPeerHit(p, impactMs);
+            else cityTraffic?.play.hit(peerId, impactMs);
           });
         }
         if (v4Remote) v4RemoteFeed.begin();
@@ -10417,6 +10460,32 @@ export class DriveSession {
           vel,
           onPeerHit
         );
+        // A free-roam city's traffic, in the player's own drive only: a room has none yet (nobody would see the same cars)
+        if (cityTraffic && !inMenu) {
+          const { play } = cityTraffic;
+          const { player, eye } = play.sim;
+          const box = remoteContactBox(physics.vehicleId);
+          const nose = tailVelScratch.set(0, 0, 1).applyQuaternion(otc.fromV4 ? otc.quat : physics.worldQuaternion);
+          const flat = Math.hypot(nose.x, nose.z) || 1;
+          player.on = !watching;
+          player.dirX = nose.x / flat;
+          player.dirZ = nose.z / flat;
+          player.x = pos.x + player.dirX * box.centreAheadM;
+          player.z = pos.z + player.dirZ * box.centreAheadM;
+          player.vx = seenVel.x;
+          player.vz = seenVel.z;
+          player.turnRate = otc.yawRateRadS;
+          player.halfLengthM = box.halfLengthM;
+          player.halfWidthM = box.halfWidthM;
+          player.flashes = playerFlashing;
+          [play.massKg, play.yawInertiaKgM2] = remoteContactMass(physics.vehicleId);
+          eye.x = camera.matrixWorld.elements[12];
+          eye.z = camera.matrixWorld.elements[14];
+          // (Autopilot laps the streets as a circuit, on both sides of the road and through the parked cars)
+          play.setLevel(multiplayerSync.lobby || physics.aiAutopilot ? "off" : trafficLevel(), trackEnv.weather.clockH);
+          play.advance(driving ? simDtS : 0, Date.now() / 1000);
+          if (v4Remote && !away) play.feed(v4RemoteFeed, Math.max(0, (performance.now() - nowMs) / 1000));
+        }
         if (v4Remote) v4Remote.setRemoteCars(v4RemoteFeed.end());
         // (drawn see-through as the tail judged them)
         if (tailLater) for (let i = 0; i < playersDrawn; i++) samePeers[i].passThrough = tailPeers[i].passThrough;
@@ -11303,7 +11372,8 @@ export class DriveSession {
         rainCockpitCarId = camCarId;
         rainCockpitChassis = camChassis;
         // A free-roam map's street map (nothing on a circuit)
-        feedStreetMap(camCarPos, camCar.worldQuaternion, camCar.telemetry.speedKmh, drawnPeers, replaying ? (rp.focusedCarId === "player" ? null : rp.focusedCarId) : watchFollowing, replaying ? renderCarPos : null);
+        trafficNearCount = cityTraffic && !replaying ? cityTraffic.play.sim.near(camCarPos.x, camCarPos.z, 400, trafficNear) : 0;
+        feedStreetMap(camCarPos, camCar.worldQuaternion, camCar.telemetry.speedKmh, drawnPeers, replaying ? (rp.focusedCarId === "player" ? null : rp.focusedCarId) : watchFollowing, replaying ? renderCarPos : null, trafficNear, trafficNearCount);
         // Looking around with the right stick while driving, when it is on and no pedal (nor the steering) sits on the stick; the camera
         // keeps it to the onboard views (CameraModeSpec.freeLook)
         let freeLook: LookAngles | null = null;
@@ -11527,6 +11597,7 @@ export class DriveSession {
         dt: dtSeconds,
         lowQuality: settingsNow.graphics.quality === "low",
       });
+      if (driving) cityTraffic?.hear(audio?.context ?? null, audio?.output ?? null, camera, CAMERA_MODES[mode].interiorAudio);
       audio?.setCameraMode(mode);
       audio?.setPaused(!(driving || replayAud.focusEngine));
       // Behind the race results the whole drive (the engine, the other cars, the spotter) fades to silence on the
@@ -11676,7 +11747,7 @@ export class DriveSession {
         // (the fill and the environment's light set afresh: a lit flash adds its share on top again)
         stormLightning?.lightsReset();
         const nightShare = nightShareOf(skyConditions.elevationDeg);
-        venueNight?.setNight(nightShare);
+        venueNight?.setNight(lampShareOf(skyConditions.elevationDeg));
         postFx.setNightShare(nightShare);
         // The weather's, the time's and the circuit's colour grade (a clear day at most circuits: today's look)
         if (gradeLut.update({ night: nightShare, elevationDeg: skyConditions.elevationDeg, cloud: wx.cloudCover, rain: wx.rainIntensity, trackId })) {
@@ -11776,6 +11847,7 @@ export class DriveSession {
         if (probeGrid) {
           probeGrid.setEnabled(probesOn());
           probeGrid.update(drawDtS, env.sunLight);
+          env.setTownProbes(probeGrid.uniforms.uLcProbeStrength.value);
           // The sun moved after a bake that kept nothing to follow it with: bake again, keeping it this time
           if (followProbeSun && probeGrid.takeFollowRequest()) {
             const follow = followProbeSun;
@@ -11848,7 +11920,14 @@ export class DriveSession {
         // Ultra's wet reflections: traced once the road is wet, or from the start where the circuit has water
         postFx.setReflective?.(wetRoadNow || circuitWaterCount() > 0);
         // Every car's beams: the opponent beams, the rain they light (rain-fx.ts) and their lamps in the wet road
-        const beamCount = visualFx.collectBeams(beamScratch);
+        let beamCount = visualFx.collectBeams(beamScratch);
+        // The city's traffic as the frame shows it (in a replay only what is parked: it is not recorded)
+        if (cityTraffic) {
+          trafficLight.lights = headlights.opponents;
+          trafficLight.night = nightShareOf(skyConditions.elevationDeg);
+          cityTraffic.cars.update(cityTraffic.play.sim, cityTraffic.play.alpha, camera, trafficLight, nowMs / 1000, drawDtS, replaying);
+          beamCount = cityTraffic.cars.collectBeams(beamScratch, beamCount);
+        }
         const opponentBeamCount = beamCount;
         // Ultra's real lights take over from the map's pools and the merged beams
         const realLamps = nightLights !== null && planNow?.lamps === true;
@@ -11868,7 +11947,7 @@ export class DriveSession {
           for (let i = 0; i < lampBeams; i++) volumeBeams.push(volumeLampBeams[i]);
           postFx.setVolumeLights({
             lamps: venueNight?.lampLights ?? null,
-            night: nightShareOf(skyConditions.elevationDeg),
+            night: lampShareOf(skyConditions.elevationDeg),
             beams: volumeBeams,
             beamCount: volumeBeams.length,
           });
@@ -11881,13 +11960,13 @@ export class DriveSession {
           cloudBaseM: env.cloudBaseM,
           setSkyFlash: postFx.setLightningFlash ? (level, toward) => postFx.setLightningFlash!(level, toward) : undefined,
         });
-        floodLights?.update(nightShareOf(skyConditions.elevationDeg), rainCamPos, drawDtS, view.anchor !== null ? FLOOD.onboardLamps : undefined);
+        floodLights?.update(lampShareOf(skyConditions.elevationDeg), rainCamPos, drawDtS, view.anchor !== null ? FLOOD.onboardLamps : undefined);
         if (opponentBeams) opponentBeams.update(beamScratch, realLamps ? 0 : beamCount, rainCamPos, beamShare);
         let wetLampCount = 0;
         if (wetRoadNow) {
           wetLampCount = carHeadlights.wetRoadLamps(wetLampScratch, 0);
           wetLampCount = visualFx.collectWetRoadLamps(wetLampScratch, wetLampCount, beamScratch, beamCount);
-          const lampNight = venueNight ? nightShareOf(skyConditions.elevationDeg) : 0;
+          const lampNight = venueNight ? lampShareOf(skyConditions.elevationDeg) : 0;
           if (venueNight && lampNight > 0.02) {
             for (const v of venueNight.wetLamps) {
               const dx = v.x - rainCamPos.x;
@@ -12465,6 +12544,7 @@ export class DriveSession {
       haptics.stop();
       dualSense.stop();
       opponentAudio.dispose();
+      cityTraffic?.dispose();
       spotter.dispose();
       menuIdle.dispose();
       wheelFfb.dispose();
