@@ -46,6 +46,7 @@ import {
 import { singlePassTransparency } from "@/lib/render/static-scene";
 import { createSuspensionArms, type ArmHub } from "@/lib/render/suspension-arms";
 import { disableCarCastShadow } from "@/lib/render/car-shadow-proxy";
+import { HALO_PILLAR_NODE, separateHaloPillar, showHaloPillar } from "@/lib/render/halo-pillar";
 import { mergeStaticMeshesByMaterial, skinMovingParts } from "@/lib/render/merge-static-meshes";
 import { createOpponentLodController } from "@/lib/render/car-lod";
 
@@ -90,6 +91,8 @@ export interface Lc26ModelInstance {
   setTireCompound: (compound: TireCompound) => void;
   /** Livery colours for the masked paint */
   setLivery: (livery: LiveryConfig) => void;
+  /** Leaves the halo's pillar out of the view, or puts it back (the player's car; its shadow stays either way) */
+  setHaloPillarShown?: (shown: boolean) => void;
   /** Install the simplified WebGL shadow twin lazily if skipped at initial attach */
   ensureShadowTwin?: () => void;
   dispose: () => void;
@@ -158,6 +161,7 @@ export function loadLc26Template(modelUrl: string = LC26_MODEL_URL, task: AssetT
           }
         });
         scene.updateMatrixWorld(true);
+        if (modelUrl === LC26_MODEL_URL) separateHaloPillar(scene);
         assetProgress.done(task);
         return scene;
       } catch (err) {
@@ -227,6 +231,8 @@ export function attachLc26Model(
     cameras?: Record<string, { pos: [number, number, number]; pitchDeg: number; fov: number }>;
     driver?: { steerClip: string; fps: number; steerAngleDeg: number[] };
     helmet?: { pos: [number, number, number] };
+    /** Where the driver's heels rest: height and distance ahead, and the pitch of the feet on the pedals */
+    footwell?: { heel: [number, number]; footPitchDeg: number };
     liveryMask?: boolean;
   };
   const find = (name: string) => model.getObjectByName(name);
@@ -514,6 +520,7 @@ export function attachLc26Model(
         wheelPose,
         opponent: options.opponent,
         openCockpit: true,
+        footwell: extras.footwell,
       });
       if (options.opponent) {
         moveToDetailLayer(hands.group);
@@ -533,6 +540,12 @@ export function attachLc26Model(
   // Merge static same-material meshes on BODY (on opponents this also collapses all 18 ARM_* wishbones into 1 EXT_carbon
   // draw and shares the merged BufferGeometry across every opponent) and on the player's STEER_BASE.
   const ownMergedGeometries: THREE.BufferGeometry[] = [];
+  // The player can hide the halo's pillar, so theirs stays a mesh of its own. The cockpit's small parts (switches, belts,
+  // labels) are for the player's own eyes, and lie too deep in the tub to throw a shadow anyone would see
+  const haloPillar = options.opponent ? undefined : bodyNode?.getObjectByName(HALO_PILLAR_NODE);
+  const cockpitDetail = bodyNode?.getObjectByName("COCKPIT_DETAIL");
+  if (options.opponent) cockpitDetail?.removeFromParent();
+  else cockpitDetail?.traverse((obj) => (obj.castShadow = false));
   if (bodyNode) {
     let geometryCache: Map<string, THREE.BufferGeometry> | undefined;
     if (options.opponent) {
@@ -547,7 +560,7 @@ export function attachLc26Model(
       geometryCache,
       createdGeometries: geometryCache ? undefined : ownMergedGeometries,
       skip: (obj) => {
-        if (obj === steerBase || obj === driver || obj === helmet || obj === harnessNode) return true;
+        if (obj === steerBase || obj === driver || obj === helmet || obj === harnessNode || obj === haloPillar) return true;
         if (obj.userData?.aeroClosed) return true;
         if (!options.opponent && obj.userData?.arm) return true;
         const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
@@ -756,5 +769,7 @@ export function attachLc26Model(
     }
   };
 
-  return { bodyGroup, cameraAnchors, update, setTireCompound, setLivery, ensureShadowTwin, dispose };
+  const setHaloPillarShown = haloPillar ? (shown: boolean) => showHaloPillar(haloPillar, shown) : undefined;
+
+  return { bodyGroup, cameraAnchors, update, setTireCompound, setLivery, setHaloPillarShown, ensureShadowTwin, dispose };
 }
