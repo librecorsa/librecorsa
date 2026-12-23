@@ -41,9 +41,9 @@ const OVER_WHEEL: Readonly<Record<CarId, OverWheelView>> = {
   // Past its wheel (whose rim reaches 0.46 m ahead of the eye), 5 cm under the windscreen, the dash top 12 cm below the
   // lens [measured on nissan-gtr-gt1.glb]
   "nissan-gtr-gt1": { fromEye: [0, 0.02, 0.52], pitchDeg: -4, fovDeg: 58 },
-  // Past its wheel (whose paddles reach 0.42 m ahead of the eye) and over the dash cowl, which stays just under the
-  // view, the windscreen 7 cm above the lens: its dash runs 0.35 m out to the screen's foot, a third of the picture
-  "lc-gt3": { fromEye: [0, -0.03, 0.56], pitchDeg: -5, fovDeg: 58 },
+  // Past its wheel and over the front of the dash hood, 5 cm under the windscreen: the hood drops out of the picture
+  // and the dash behind the screen's foot takes its bottom quarter
+  "lc-gt3": { fromEye: [0, -0.01, 0.72], pitchDeg: -4, fovDeg: 58 },
   // Just past its wheel (whose screen and paddles reach 0.70 m ahead of the eye), 5 cm under the windscreen
   "mtr-496r": { fromEye: [0, -0.05, 0.7], pitchDeg: -4, fovDeg: 58 },
   // Past its wheel (whose rim reaches 0.59 m ahead of the eye) and 5 cm under the windscreen's top edge: its dash runs
