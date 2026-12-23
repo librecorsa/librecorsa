@@ -20,8 +20,14 @@
  *   and lifts do not pump it.
  * - The pause duck (-6 dB through a 600 Hz low-pass over 150 ms) and the race carve (-3 dB at 1 kHz) move the shared
  *   filters, which stay in the chain.
+ * - A pause from outside (headphones pulled out, a call, the OS) holds the music until the player's next press, or until
+ *   the call that interrupted it ends. A file that fails to load is fetched again from where it was; a missing one, or
+ *   one that keeps failing, is left out until a reload.
+ * - The OS's media controls (lock screen, media keys, headphone buttons) show the track and its composer; their Pause and
+ *   Play switch the music off and on as the title screen's button does, and Next skips.
  * Volume, mute and each pool's level come from the saved settings; a pool at zero plays nothing at all.
  */
+import { withBasePath } from "@/lib/base-path";
 import { MUSIC_TRACKS, musicTrack, musicUrl, type MusicPool, type MusicTrack } from "./music-catalog";
 import { TrackBag, type MusicCue } from "./music-director";
 
@@ -87,6 +93,14 @@ export const LOAD_RELEASE_S = 4;
  */
 export const RACE_COMP = { threshold: -28, knee: 12, ratio: 2, attack: 0.05, release: 0.5 } as const;
 export const RACE_COMP_TRIM_DB = -0.9;
+/** A file that fails this often (a network error each time) is left out until a reload */
+export const MAX_LOAD_TRIES = 3;
+/** A failed file is fetched again after this, times the tries so far */
+export const RETRY_S = 1.5;
+/** The presses that let a paused or refused deck play again (each one a user activation in every browser) */
+const PRESS_EVENTS = ["keydown", "pointerdown", "pointerup", "touchend"] as const;
+/** HTMLMediaElement's MEDIA_ERR_SRC_NOT_SUPPORTED: a 404, or a format the browser can't play */
+const ERR_NOT_THERE = 4;
 
 interface Deck {
   el: HTMLAudioElement;
@@ -102,6 +116,7 @@ interface Deck {
   onEnded: () => void;
   onError: () => void;
   onTime: () => void;
+  onPause: () => void;
   track: MusicTrack | null;
   pool: MusicPool | null;
   /** Bumped whenever the deck takes new work: a timer or event left from earlier work does nothing */
@@ -149,6 +164,7 @@ function silentWav(): string {
 const OPENERS = MUSIC_TRACKS.filter((t) => t.opener).map((t) => t.id);
 const dbToGain = (db: number) => 10 ** (db / 20);
 
+
 export class AudioBGMController {
   private ctx: AudioContext | null = null;
   private decks: Deck[] = [];
@@ -184,6 +200,16 @@ export class AudioBGMController {
   private loadAt = 0;
   private loadSetAt = -1;
   private warned = false;
+  /** Each track's failed loads this page (a network error is retried; MAX_LOAD_TRIES leave it out) */
+  private readonly failures = new Map<string, number>();
+  /** Listening for the player's next press, to play a deck that was paused from outside or refused */
+  private pressListening = false;
+  /** The context was interrupted (a call, Siri, another app's audio on iOS): its end plays the music on */
+  private interrupted = false;
+  /** What the OS's Play and Pause do: switch the music on and off (set by the session; null pauses it here) */
+  private remote: ((on: boolean) => void) | null = null;
+  /** Paused from the OS's controls with no session to tell: the music holds until their Play */
+  private remoteOff = false;
   /**
    * Each parameter's last scheduled move, to know its value mid-fade without reading AudioParam.value back (browsers
    * differ on what it returns during automation)
@@ -250,7 +276,8 @@ export class AudioBGMController {
       }
     }
     const ctx = this.ctx;
-    if (ctx && ctx.state === "suspended") {
+    // Suspended (no press yet), or interrupted (iOS: a call or another app's audio took it)
+    if (ctx && ctx.state !== "running" && ctx.state !== "closed") {
       try {
         void Promise.resolve(ctx.resume()).catch(() => {});
       } catch {
@@ -260,9 +287,77 @@ export class AudioBGMController {
     this.prime();
   }
 
+  /**
+   * What the OS's Play and Pause do (lock screen, media keys, headphone buttons): the session switches the music on and
+   * off with them, as the title screen's button does. Returns the unset, which leaves a newer session's alone.
+   */
+  setRemote(remote: (on: boolean) => void): () => void {
+    this.remote = remote;
+    return () => {
+      if (this.remote === remote) this.remote = null;
+    };
+  }
+
   private onTrack(now: NowPlaying | null): void {
     this.current = now;
+    this.showInOs(now);
     for (const listener of this.listeners) listener(now);
+  }
+
+  private mediaSession(): MediaSession | null {
+    try {
+      return typeof navigator !== "undefined" && navigator.mediaSession ? navigator.mediaSession : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The OS's media controls: Play and Pause switch the music on and off, Next skips */
+  private takeOsControls(): void {
+    const ms = this.mediaSession();
+    if (!ms) return;
+    const set = (action: MediaSessionAction, handler: MediaSessionActionHandler) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // An action this browser doesn't know
+      }
+    };
+    set("play", () => this.fromOs(true));
+    set("pause", () => this.fromOs(false));
+    set("stop", () => this.fromOs(false));
+    set("nexttrack", () => this.playNextInPool());
+  }
+
+  private fromOs(on: boolean): void {
+    if (on) this.unlock();
+    if (this.remote) {
+      this.remote(on);
+      return;
+    }
+    // No session to switch the saved setting: the music holds here until the OS's Play
+    if (this.remoteOff === !on) return;
+    this.remoteOff = !on;
+    this.reconcile();
+  }
+
+  /** The track the OS's media controls show (they keep the last one while the music holds, so Play can bring it back) */
+  private showInOs(now: NowPlaying | null): void {
+    const ms = this.mediaSession();
+    if (!ms) return;
+    try {
+      if (now && typeof MediaMetadata === "function") {
+        ms.metadata = new MediaMetadata({
+          title: now.title,
+          artist: now.composer,
+          album: now.performer,
+          artwork: [{ src: withBasePath("/branding/icon-512.png"), sizes: "512x512", type: "image/png" }],
+        });
+      }
+      ms.playbackState = now ? "playing" : "paused";
+    } catch {
+      // Ignore: the music plays on without the OS's controls
+    }
   }
 
   /** The graph, once */
@@ -321,6 +416,7 @@ export class AudioBGMController {
         onEnded: () => this.onEnded(deck),
         onError: () => this.onError(deck),
         onTime: () => this.onTime(deck),
+        onPause: () => this.onPause(deck),
         track: null,
         pool: null,
         gen: 0,
@@ -336,6 +432,7 @@ export class AudioBGMController {
       el.addEventListener("ended", deck.onEnded);
       el.addEventListener("error", deck.onError);
       el.addEventListener("timeupdate", deck.onTime);
+      el.addEventListener("pause", deck.onPause);
       this.decks.push(deck);
     }
     this.ctx = ctx;
@@ -345,6 +442,8 @@ export class AudioBGMController {
     this.loadGain = loadGain;
     this.master = master;
     document.addEventListener("visibilitychange", this.onVisibility);
+    if (typeof ctx.addEventListener === "function") ctx.addEventListener("statechange", this.onContextState);
+    this.takeOsControls();
   }
 
   /** Each deck plays once inside the press (a silent clip, or a play the browser refused earlier) */
@@ -482,6 +581,12 @@ export class AudioBGMController {
       }
     };
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibility);
+    this.stopPressListening();
+    try {
+      this.ctx?.removeEventListener?.("statechange", this.onContextState);
+    } catch {
+      // Ignore
+    }
     this.dropHandover();
     for (const deck of this.decks) {
       this.claim(deck);
@@ -489,6 +594,7 @@ export class AudioBGMController {
         deck.el.removeEventListener?.("ended", deck.onEnded);
         deck.el.removeEventListener?.("error", deck.onError);
         deck.el.removeEventListener?.("timeupdate", deck.onTime);
+        deck.el.removeEventListener?.("pause", deck.onPause);
         deck.el.pause();
         deck.el.removeAttribute("src");
         deck.el.load();
@@ -536,7 +642,7 @@ export class AudioBGMController {
   private levelOf(pool: MusicPool): number {
     // The pre-race show has no slider of its own: the cars are silent under it, so it sits at the menus' level
     const level = pool === "show" ? this.levels.menu : this.levels[pool];
-    return this.levels.musicMuted ? 0 : Math.min(1, Math.max(0, level));
+    return this.levels.musicMuted || this.remoteOff ? 0 : Math.min(1, Math.max(0, level));
   }
 
   private playable(id: string): boolean {
@@ -773,7 +879,10 @@ export class AudioBGMController {
       .catch((err: unknown) => {
         if (gen !== deck.gen) return;
         // Refused for want of a press: the next press plays it (prime). An abort is a newer src taking over.
-        if (err instanceof DOMException && err.name === "NotAllowedError") deck.blocked = true;
+        if (err instanceof DOMException && err.name === "NotAllowedError") {
+          deck.blocked = true;
+          this.listenForPress();
+        }
         // The music before it goes either way
         this.finishHandover(deck, gen);
       });
@@ -785,6 +894,8 @@ export class AudioBGMController {
     if (gen !== deck.gen || !deck.started || !deck.ready || !deck.pool || deck.leaving || deck !== this.decks[this.active]) return;
     this.fade(deck.gain.gain, this.levelOf(deck.pool), deck.entryS);
     this.finishHandover(deck, gen);
+    // Played on after a pause from outside: the OS's controls show it playing again
+    if (this.current) this.showInOs(this.current);
   }
 
   /** The music sounding now waits for `deck` (its new track) to sound, or for HANDOVER_WAIT_S */
@@ -868,18 +979,94 @@ export class AudioBGMController {
     this.playNext(deck.pool, TAIL_FADE_S, ENTRY_S);
   }
 
+  /**
+   * A file that would not load: a network error is fetched again from where it was (after RETRY_S times the tries); a
+   * missing file, or one failing MAX_LOAD_TRIES times, is left out until a reload and the next track plays
+   */
   private onError(deck: Deck): void {
-    if (!deck.track || deck.el.getAttribute("src") === this.silent) return;
-    this.unavailable.add(deck.track.id);
+    const track = deck.track;
+    if (!track || deck.el.getAttribute("src") === this.silent) return;
+    const tries = (this.failures.get(track.id) ?? 0) + 1;
+    this.failures.set(track.id, tries);
+    const gone = deck.el.error?.code === ERR_NOT_THERE || tries >= MAX_LOAD_TRIES;
+    if (gone) this.unavailable.add(track.id);
     if (deck.armed) {
+      // Loaded beforehand: the handover picks again when it comes
       deck.armed = null;
       return;
     }
-    if (deck === this.decks[this.active] && !deck.leaving && deck.pool && deck.pool === this.playing) {
-      console.warn(`[music] ${deck.track.id} would not load: skipped`);
-      this.playNext(deck.pool);
+    const pool = deck.pool;
+    if (deck !== this.decks[this.active] || deck.leaving || !pool || pool !== this.playing) return;
+    if (gone) {
+      console.warn(`[music] ${track.id} would not load: skipped`);
+      this.playNext(pool);
+      return;
     }
+    const atS = deck.el.currentTime > 0 ? deck.el.currentTime : (track.startS ?? 0);
+    const gen = deck.gen;
+    if (deck.stopTimer !== null) clearTimeout(deck.stopTimer);
+    deck.stopTimer = setTimeout(() => {
+      deck.stopTimer = null;
+      if (gen !== deck.gen || deck.leaving || deck !== this.decks[this.active] || this.playing !== pool) return;
+      // The same file again: a fresh request
+      deck.el.removeAttribute("src");
+      this.begin(deck, track, pool, atS, CROSSFADE_S, CROSSFADE_S);
+    }, RETRY_S * tries * 1000);
   }
+
+  /**
+   * The deck playing was paused from outside (headphones pulled out, a call, the OS): it waits for the player's next
+   * press, or for the interruption to end. The player's own pauses (a fade's end, a hidden page, a deck the music left)
+   * and a file's natural end are not this.
+   */
+  private onPause(deck: Deck): void {
+    if (deck !== this.decks[this.active] || deck.leaving || !deck.started || deck.el.ended || this.pausedForHidden) return;
+    if (!deck.pool || deck.pool !== this.playing || !deck.el.paused) return;
+    deck.blocked = true;
+    const ms = this.mediaSession();
+    if (ms) {
+      try {
+        ms.playbackState = "paused";
+      } catch {
+        // Ignore
+      }
+    }
+    this.listenForPress();
+  }
+
+  /** iOS's interruptions: the context goes "interrupted" during a call and back to "running" after it */
+  private readonly onContextState = () => {
+    const state = this.ctx?.state as string | undefined;
+    if (state === "interrupted") {
+      this.interrupted = true;
+      return;
+    }
+    if (state !== "running" || !this.interrupted) return;
+    this.interrupted = false;
+    const deck = this.decks[this.active];
+    if (!deck?.blocked || deck.leaving || deck.pool !== this.playing) return;
+    deck.blocked = false;
+    this.startDeck(deck, deck.gen);
+  };
+
+  /** The next press plays a deck waiting for one (paused from outside, or refused before a press) */
+  private listenForPress(): void {
+    if (this.pressListening || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    this.pressListening = true;
+    for (const type of PRESS_EVENTS) window.addEventListener(type, this.onPress, { capture: true, passive: true });
+  }
+
+  private stopPressListening(): void {
+    if (!this.pressListening) return;
+    this.pressListening = false;
+    for (const type of PRESS_EVENTS) window.removeEventListener(type, this.onPress, { capture: true });
+  }
+
+  private readonly onPress = () => {
+    this.stopPressListening();
+    // Inside the press: the context resumes and each waiting deck plays (refused again, it listens again)
+    this.unlock();
+  };
 
   private readonly onVisibility = () => {
     if (!this.decks.length) return;

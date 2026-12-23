@@ -1618,6 +1618,8 @@ export class DriveSession {
       music.setDisabled(new Set(a.musicOff));
     };
     const stopNowPlaying = music.subscribe((nowPlaying) => this.publish({ nowPlaying }));
+    // The OS's media controls (lock screen, media keys, headphone buttons): Pause and Play are the title's music switch
+    const stopMusicRemote = music.setRemote((on) => setSettings((prev) => ({ ...prev, audio: { ...prev.audio, musicMuted: !on } })));
     this.nextTrack = () => music.playNextInPool();
     this.unlockAudio = () => {
       if (disposed) return;
@@ -11413,6 +11415,7 @@ export class DriveSession {
       audio?.dispose();
       // The music plays on into the next circuit's session (or the menus)
       stopNowPlaying();
+      stopMusicRemote();
     };
   }
 
