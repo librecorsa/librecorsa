@@ -2,8 +2,9 @@
 
 Blender writes every part of the car as an object of its own. The game (src/lib/ported-car-model.ts) looks for one root,
 CAR, that carries the car's measures, and under it BODY (what's sprung), STEER, WHEEL_xx and HUB_xx. The panels that open
-are nodes of their own with their origin on the hinge. This step only changes the tree and the notes on CAR: every point
-of every part stays where Blender put it. Parts that hold both doors at once are divided left from right.
+are nodes of their own with their origin on the hinge. This step changes the tree and the notes on CAR, and gives the
+bonnet an underside; every point of every part stays where Blender put it. Parts that hold both doors at once are
+divided left from right.
 
     python3 scripts/cars/lc_gt3_v3/game_file.py IN.glb OUT.glb
 
@@ -27,6 +28,8 @@ DOOR_HINGE = (0.900, 0.343, 0.430)
 DOOR_MIRRORS = {"MIRROR_1": 1, "MIRROR_2": -1}
 BONNET_PARTS = ("bonnet", "bonnet_openings")
 BONNET_HINGE = (0.0, 0.850, 0.530)
+# repeats of the carbon weave's picture in a metre, as on the bonnet's other parts
+WEAVE_PER_M = 14.0
 
 CAMERAS = {
     "cockpit": {"pos": [0.362, 0.965, -0.39], "pitchDeg": -4, "fov": 58},
@@ -106,15 +109,22 @@ class File:
         out = np.frombuffer(bytes(self.blob[start:start + a["count"] * wide * kind().nbytes]), kind)
         return out.reshape(-1, wide) if wide > 1 else out
 
-    def add_indices(self, numbers):
+    def add(self, numbers, target, **about):
         while len(self.blob) % 4:
             self.blob.append(0)
-        data = numbers.astype(np.uint32).tobytes()
-        self.doc["bufferViews"].append({"buffer": 0, "byteOffset": len(self.blob), "byteLength": len(data), "target": 34963})
+        data = numbers.tobytes()
+        self.doc["bufferViews"].append({"buffer": 0, "byteOffset": len(self.blob), "byteLength": len(data), "target": target})
         self.blob += data
-        self.doc["accessors"].append({"bufferView": len(self.doc["bufferViews"]) - 1, "componentType": 5125,
-                                      "count": int(numbers.size), "type": "SCALAR"})
+        self.doc["accessors"].append({"bufferView": len(self.doc["bufferViews"]) - 1, "count": len(numbers), **about})
         return len(self.doc["accessors"]) - 1
+
+    def add_indices(self, numbers):
+        return self.add(numbers.astype(np.uint32), 34963, componentType=5125, type="SCALAR")
+
+    def add_points(self, numbers):
+        numbers = numbers.astype(np.float32)
+        ends = {"min": numbers.min(axis=0).tolist(), "max": numbers.max(axis=0).tolist()}
+        return self.add(numbers, 34962, componentType=5126, type=f"VEC{numbers.shape[1]}", **ends)
 
     def node(self, name):
         found = [i for i, n in enumerate(self.doc["nodes"]) if n["name"] == name]
@@ -146,6 +156,25 @@ class File:
         return len(self.doc["meshes"]) - 1
 
 
+def line_bonnet(glb):
+    """The bonnet's underside: its own skin 3 mm further in, turned over, in bare carbon. A face is drawn from its front
+    only, so without this an open bonnet is see-through from below"""
+    skin = glb.doc["meshes"][glb.doc["nodes"][glb.node("bonnet")]["mesh"]]["primitives"]
+    outer = skin[0]
+    points = glb.read(outer["attributes"]["POSITION"])
+    normals = glb.read(outer["attributes"]["NORMAL"])
+    carbon = next(i for i, m in enumerate(glb.doc["materials"]) if m["name"] == "carbon_fibre")
+    skin.append({
+        "attributes": {
+            "POSITION": glb.add_points(points - normals * 0.003),
+            "NORMAL": glb.add_points(-normals),
+            "TEXCOORD_0": glb.add_points(points[:, [0, 2]] * WEAVE_PER_M),
+        },
+        "indices": glb.add_indices(glb.read(outer["indices"]).reshape(-1, 3)[:, ::-1].reshape(-1)),
+        "material": carbon,
+    })
+
+
 def hang(glb, node, hinge):
     """Puts a node under a hinge without moving it: the hinge's place is taken off its own"""
     n = glb.doc["nodes"][node]
@@ -175,6 +204,7 @@ def arrange(glb):
         loose -= set(hung)
     gone = {glb.node(part) for part in DOOR_PARTS}
 
+    line_bonnet(glb)
     lid = [glb.node(part) for part in BONNET_PARTS]
     for n in lid:
         hang(glb, n, BONNET_HINGE)
