@@ -89,6 +89,12 @@ export const musicTrack = (id: string): MusicTrack | undefined => MUSIC_TRACKS.f
 
 export const musicUrl = (track: MusicTrack): string => withBasePath(`/music/${track.id}.mp3`);
 
+/**
+ * The light copy for phones and data saving: HE-AAC at 64 kbps, about half the MP3's size, encoded from it by
+ * scripts/audio/music-lite.ts (same start, length and loudness)
+ */
+export const musicLiteUrl = (track: MusicTrack): string => withBasePath(`/music/lite/${track.id}.m4a`);
+
 export const POOL_LABEL: Record<MusicPool, string> = {
   get menu() { return tx("game.music.poolMenu"); },
   get race() { return tx("game.music.poolRace"); },

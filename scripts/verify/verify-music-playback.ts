@@ -4,10 +4,10 @@
  * the player's own pauses and a file's end do not; a network error fetches the file again from where it was, a missing
  * file or one failing again and again is skipped; the lock screen shows the track, and its Play, Pause and Next work;
  * the shuffle carries on across visits, an opener plays only on a device's first visit, and a track loaded beforehand
- * but never played goes back to its shuffle.
+ * but never played goes back to its shuffle; a phone plays the light copies, and the MP3s where they are missing.
  * Run: npx tsx scripts/verify/verify-music-playback.ts
  */
-import { AudioBGMController, MAX_LOAD_TRIES, RETRY_S, type ShuffleSave, type ShuffleStore } from '../../src/lib/audio/bgm-controller';
+import { AudioBGMController, MAX_LOAD_TRIES, RETRY_S, preferLiteMusic, type ShuffleSave, type ShuffleStore } from '../../src/lib/audio/bgm-controller';
 import { MUSIC_TRACKS, musicTrack, type MusicPool } from '../../src/lib/audio/music-catalog';
 
 let passed = 0;
@@ -243,7 +243,7 @@ async function main(): Promise<void> {
   const cue = (pool: MusicPool | null, arm: MusicPool | null = null) => ({ pool, duck: false, driveEq: false, arm, load: 0 });
   const levels = { volume: 1, muted: false, musicMuted: false, menu: 1, race: 1, results: 1 };
 
-  const player = async (store: ShuffleStore | null = null) => {
+  const player = async (store: ShuffleStore | null = null, lite = false) => {
     FakeAudio.made = [];
     FakeAudio.refuse = false;
     pressListeners.length = 0;
@@ -251,7 +251,7 @@ async function main(): Promise<void> {
     mediaSession.metadata = null;
     mediaSession.playbackState = 'none';
     mediaSession.handlers.clear();
-    const c = new AudioBGMController(store);
+    const c = new AudioBGMController(store, lite);
     c.setLevels(levels);
     c.unlock();
     await settle();
@@ -478,6 +478,40 @@ async function main(): Promise<void> {
     advance(1500);
     await settle();
     check('the next race starts with it', c.current?.id === armed?.track);
+  }
+
+  console.log('Light copies');
+  {
+    check('no HE-AAC in this browser: the MP3s', preferLiteMusic() === false);
+    const { c, decks } = await player(null, true);
+    await startMenu(c);
+    const el = activeEl(c, decks);
+    const id = c.current!.id;
+    check('a phone plays the light copy', el.getAttribute('src')?.endsWith(`/music/lite/${id}.m4a`) === true);
+    const lead = musicTrack(id)!.startS ?? 0;
+    check('…from the same start point', el.currentTime === lead, `${el.currentTime} vs ${lead}`);
+    c.playNextInPool();
+    await settle();
+    advance(1500);
+    await settle();
+    check('the next track too', activeEl(c, decks).getAttribute('src')?.includes('/music/lite/') === true);
+  }
+  {
+    const { c, decks } = await player(null, true);
+    await startMenu(c);
+    const el = activeEl(c, decks);
+    const id = c.current!.id;
+    el.fail(4);
+    await settle();
+    advance(1500);
+    await settle();
+    check('no light copy here: the same track from its MP3', c.current?.id === id && el.getAttribute('src')?.endsWith(`/music/${id}.mp3`) === true && !el.paused);
+    check('…not counted as a failure', c.debugState().unavailable.length === 0);
+    c.playNextInPool();
+    await settle();
+    advance(1500);
+    await settle();
+    check('the MP3s from then on', activeEl(c, decks).getAttribute('src')?.endsWith('.mp3') === true);
   }
 
   console.log(`\n${passed} checks passed`);

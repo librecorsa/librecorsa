@@ -28,7 +28,7 @@
  * Volume, mute and each pool's level come from the saved settings; a pool at zero plays nothing at all.
  */
 import { withBasePath } from "@/lib/base-path";
-import { MUSIC_TRACKS, musicTrack, musicUrl, type MusicPool, type MusicTrack } from "./music-catalog";
+import { MUSIC_TRACKS, musicLiteUrl, musicTrack, musicUrl, type MusicPool, type MusicTrack } from "./music-catalog";
 import { TrackBag, type BagState, type MusicCue } from "./music-director";
 
 export interface NowPlaying {
@@ -135,6 +135,8 @@ interface Deck {
   started: boolean;
   /** Its fade-in once it sounds */
   entryS: number;
+  /** Where its track was asked to play from (s): a failed load starts again there */
+  fromS: number;
 }
 
 /** A short silent WAV: each deck plays it once inside a press, which unlocks it for later plays (iOS) */
@@ -162,6 +164,23 @@ function silentWav(): string {
 }
 
 const OPENERS = MUSIC_TRACKS.filter((t) => t.opener).map((t) => t.id);
+
+/**
+ * The light copies (music-catalog.ts musicLiteUrl) suit this device: a phone or tablet, data saving on, or a slow
+ * connection, where the browser plays HE-AAC
+ */
+export function preferLiteMusic(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  try {
+    const probe = typeof document !== "undefined" ? document.createElement("audio") : null;
+    if (!probe || !probe.canPlayType('audio/mp4; codecs="mp4a.40.5"')) return false;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (conn?.saveData || /(^|-)2g$|^3g$/.test(conn?.effectiveType ?? "")) return true;
+    return typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return false;
+  }
+}
 
 /** The music's shuffle on this device (storage.ts, save-model.ts): each pool's run carries on from one visit to the next */
 export const MUSIC_SHUFFLE_KEY = "librecorsa.musicShuffle";
@@ -272,8 +291,14 @@ export class AudioBGMController {
   /** Each track as last announced: picked up again, it is the same announcement (the toast does not show it twice) */
   private readonly announced = new Map<string, NowPlaying>();
 
-  /** `store` keeps the shuffle between visits (the page's player: this browser's localStorage); none starts afresh */
-  constructor(private readonly store: ShuffleStore | null = null) {
+  /**
+   * `store` keeps the shuffle between visits (the page's player: this browser's localStorage); none starts afresh.
+   * `lite` plays the light copies (preferLiteMusic), back to the MP3s at the first one missing.
+   */
+  constructor(
+    private readonly store: ShuffleStore | null = null,
+    private lite = false
+  ) {
     const saved = parseShuffle(store?.load());
     const bag = (pool: MusicPool) => new TrackBag(Math.random, saved?.bags[pool]);
     this.bags = { menu: bag("menu"), race: bag("race"), results: bag("results"), show: new TrackBag() };
@@ -486,6 +511,7 @@ export class AudioBGMController {
         ready: true,
         started: false,
         entryS: CROSSFADE_S,
+        fromS: 0,
       };
       el.addEventListener("ended", deck.onEnded);
       el.addEventListener("error", deck.onError);
@@ -839,7 +865,7 @@ export class AudioBGMController {
    * loaded beforehand when it is this track), with the music before it fading once it sounds
    */
   private play(track: MusicTrack, pool: MusicPool, atS: number, announce: boolean, outS: number, entryS: number, seek = false): void {
-    const url = musicUrl(track);
+    const url = this.urlOf(track);
     // A seek (the show's cue jumping) takes the other deck even though this one holds the track, and is no new track
     if (!announce && !seek) {
       const holder = this.decks.find(
@@ -892,6 +918,7 @@ export class AudioBGMController {
   private begin(deck: Deck, track: MusicTrack, pool: MusicPool, atS: number, outS: number, entryS: number): void {
     const gen = this.load(deck, track, pool);
     deck.entryS = entryS;
+    deck.fromS = atS;
     this.beginHandover(deck, gen, outS);
     this.seekThen(deck, gen, atS, () => this.sound(deck, gen));
     this.startDeck(deck, gen);
@@ -907,9 +934,14 @@ export class AudioBGMController {
     this.ramp(deck.trim.gain, dbToGain(track.gainDb), 0);
     this.ramp(deck.dry.gain, race ? 0 : 1, 0);
     this.ramp(deck.wet.gain, race ? dbToGain(RACE_COMP_TRIM_DB) : 0, 0);
-    const url = musicUrl(track);
+    const url = this.urlOf(track);
     if (deck.el.getAttribute("src") !== url) deck.el.src = url;
     return gen;
+  }
+
+  /** The file a track plays from: its light copy on a phone or with data saving, else the MP3 */
+  private urlOf(track: MusicTrack): string {
+    return this.lite ? musicLiteUrl(track) : musicUrl(track);
   }
 
   /** The pool's next track, loaded and seeked on the idle deck (the race's first while the grid waits) */
@@ -1103,6 +1135,23 @@ export class AudioBGMController {
   private onError(deck: Deck): void {
     const track = deck.track;
     if (!track || deck.el.getAttribute("src") === this.silent) return;
+    // A light copy that isn't there (not uploaded, or a copy of the site without them): the MP3s from now on
+    if (this.lite && deck.el.getAttribute("src") === musicLiteUrl(track) && deck.el.error?.code === ERR_NOT_THERE) {
+      this.lite = false;
+      console.warn("[music] no light copies here: playing the MP3s");
+      const fromS = deck.el.currentTime > 0 ? deck.el.currentTime : deck.fromS;
+      deck.el.removeAttribute("src");
+      const pool = deck.pool;
+      if (deck.armed && pool) {
+        const atS = deck.armed.atS;
+        const gen = this.load(deck, track, pool);
+        deck.armed = { atS };
+        this.seekThen(deck, gen, atS, () => {});
+      } else if (pool && deck === this.decks[this.active] && !deck.leaving && pool === this.playing) {
+        this.begin(deck, track, pool, fromS, CROSSFADE_S, deck.entryS);
+      }
+      return;
+    }
     const tries = (this.failures.get(track.id) ?? 0) + 1;
     this.failures.set(track.id, tries);
     const gone = deck.el.error?.code === ERR_NOT_THERE || tries >= MAX_LOAD_TRIES;
@@ -1119,7 +1168,7 @@ export class AudioBGMController {
       this.playNext(pool);
       return;
     }
-    const atS = deck.el.currentTime > 0 ? deck.el.currentTime : (track.startS ?? 0);
+    const atS = deck.el.currentTime > 0 ? deck.el.currentTime : deck.fromS;
     const gen = deck.gen;
     if (deck.stopTimer !== null) clearTimeout(deck.stopTimer);
     deck.stopTimer = setTimeout(() => {
@@ -1294,5 +1343,5 @@ export class AudioBGMController {
 /** The page's music player (kept on globalThis, so a hot reload in development hands over instead of doubling it) */
 export function sharedMusic(): AudioBGMController {
   const g = globalThis as unknown as { __lcMusic?: AudioBGMController };
-  return (g.__lcMusic ??= new AudioBGMController(browserShuffleStore));
+  return (g.__lcMusic ??= new AudioBGMController(browserShuffleStore, preferLiteMusic()));
 }
