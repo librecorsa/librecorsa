@@ -1161,10 +1161,11 @@ export class AudioBGMController {
   }
 
   private afterError(deck: Deck, track: MusicTrack, url: string, missing: boolean): void {
-    // A light copy that isn't there (not uploaded, or a copy of the site without them): the MP3s from now on
-    if (missing && this.lite && url === musicLiteUrl(track)) {
+    // A light copy that isn't there (not uploaded, or a copy of the site without them): the MP3s from now on. A copy
+    // asked for before the switch (the other deck's) comes back the same way, and plays from its MP3 too.
+    if (missing && url === musicLiteUrl(track)) {
+      if (this.lite) console.warn("[music] no light copies here: playing the MP3s");
       this.lite = false;
-      console.warn("[music] no light copies here: playing the MP3s");
       const fromS = deck.el.currentTime > 0 ? deck.el.currentTime : deck.fromS;
       deck.el.removeAttribute("src");
       const pool = deck.pool;

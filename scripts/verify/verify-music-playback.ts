@@ -609,6 +609,30 @@ async function main(): Promise<void> {
     await settle();
     check('the MP3s from then on', activeEl(c, decks).getAttribute('src')?.endsWith('.mp3') === true);
   }
+  {
+    // Both decks asked for a light copy before the first 404 came back (a skip while the first loaded)
+    const { c, decks } = await player(null, true);
+    c.setCue(cue('menu'));
+    await settle();
+    c.playNextInPool();
+    await settle();
+    const second = activeEl(c, decks);
+    const first = decks.find((d) => d !== second)!;
+    const id = c.current!.id;
+    headStatus = 404;
+    first.fail(4);
+    second.fail(4);
+    await settle();
+    await settle();
+    advance(1500);
+    await settle();
+    check(
+      'two light copies missing at once: the second plays from its MP3 too',
+      c.current?.id === id && second.getAttribute('src')?.endsWith(`/music/${id}.mp3`) === true && !second.paused,
+      `${c.current?.id} ${second.getAttribute('src')}`
+    );
+    check('…and nothing is left out', c.debugState().unavailable.length === 0, JSON.stringify(c.debugState().unavailable));
+  }
 
   console.log(`\n${passed} checks passed`);
 }
