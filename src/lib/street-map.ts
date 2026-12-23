@@ -23,6 +23,9 @@ export interface StreetMapFrame {
   /** The other cars: the first `count` of a list kept between frames */
   cars: { x: number; z: number; color: string }[];
   count: number;
+  /** The city's traffic near the car: the first `trafficCount` of the session's own list */
+  traffic?: readonly { x: number; z: number }[];
+  trafficCount?: number;
 }
 
 interface Place {
@@ -45,7 +48,8 @@ function addCar(at: Place, color: string): void {
 
 /**
  * The session's one line for the map, every frame it draws: the car on screen as drawn, and the others. `followed` is
- * the other car the view is on (null: the player's own), and `own` then the player's car, where there is one.
+ * the other car the view is on (null: the player's own), and `own` then the player's car, where there is one. The first
+ * `trafficCount` of `traffic` are small dots.
  */
 export function feedStreetMap(
   at: Place,
@@ -53,7 +57,9 @@ export function feedStreetMap(
   speedKmh: number,
   others: readonly { peerId: string; position: Place; teamColorHex: string; ghost?: boolean }[],
   followed: string | null,
-  own: Place | null
+  own: Place | null,
+  traffic?: readonly Place[],
+  trafficCount = 0
 ): void {
   if (maps.size === 0) return;
   frame.x = at.x;
@@ -69,6 +75,8 @@ export function feedStreetMap(
     if (!p.ghost && p.peerId !== followed) addCar(p.position, p.teamColorHex);
   }
   if (own && followed !== null) addCar(own, OWN_CAR_COLOR);
+  frame.traffic = traffic;
+  frame.trafficCount = trafficCount;
   for (const draw of maps) draw(frame);
 }
 

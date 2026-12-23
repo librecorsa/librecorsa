@@ -71,6 +71,8 @@ const EDGE_IN = 9;
 const NORTH_IN = 13;
 /** One of them nearer than this to north moves in by what is missing, so both can be read (px) */
 const NORTH_CLEAR = 26;
+/** A car of the traffic (px) */
+const SPECK_PX = 2.2;
 /** A circle's fade, from this share of its radius to the rim */
 const FADE_FROM = 0.86;
 
@@ -222,6 +224,20 @@ export class StreetMapPainter {
       if (this.room(dx, dy, EDGE_IN) < 1) continue;
       this.at(dx, dy);
       this.solid(mark.kind === "trap" ? m.trap : m.sprint, mark.kind === "trap" ? colours.trap : colours.sprint, 3);
+    }
+    // The traffic: specks, all in one go
+    if (f.traffic && f.trafficCount) {
+      ctx.setTransform(ratio, 0, 0, ratio, this.carX * ratio, this.carY * ratio);
+      ctx.beginPath();
+      for (let i = 0; i < f.trafficCount; i++) {
+        const dx = view.right(f.traffic[i].x, f.traffic[i].z) * pxPerM;
+        const dy = view.down(f.traffic[i].x, f.traffic[i].z) * pxPerM;
+        if (this.room(dx, dy, SPECK_PX + 1) < 1) continue;
+        ctx.moveTo(dx + SPECK_PX, dy);
+        ctx.arc(dx, dy, SPECK_PX, 0, 2 * Math.PI);
+      }
+      ctx.fillStyle = colours.ink;
+      ctx.fill();
     }
     for (let i = 0; i < f.count; i++) {
       const car = f.cars[i];
