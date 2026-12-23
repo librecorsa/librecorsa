@@ -26,9 +26,14 @@ type RawPlanCheck = {
   maxGrip: number;
 };
 
+/** A traffic light: x, y, z of its foot (m), the way the waiting cars look (degrees, 0 = +x, 90 = +z), its junction, and which of the two turns it goes in */
+export type TrackSignal = [x: number, y: number, z: number, look: number, junction: number, turn: number];
+
 export type RawTrackJson = {
   /** A free-roam map's streets (streets.ts); no circuit has any */
   streets?: StreetsJson;
+  /** ... and its traffic lights (city-signals.ts) */
+  signals?: TrackSignal[];
   metadata: {
     name: string;
     shortName: string;

@@ -1,5 +1,7 @@
 import * as THREE from "three";
+import { getActiveTrackSource } from "@/lib/track-data";
 import { registerCutout } from "./alpha-coverage";
+import { createCitySignals, type CitySignals } from "./city-signals";
 import { CITY_AROUND_LAYER, DETAIL_LAYER, SHADOW_PROXY_LAYER } from "./layers";
 import { leafShading } from "./leaf-shading";
 
@@ -72,6 +74,7 @@ interface CityExtras {
 }
 
 let sets: CitySet[] = [];
+let signals: CitySignals | null = null;
 let covered = false;
 let reach = 1;
 let dirty = true;
@@ -98,6 +101,9 @@ export const cityCoversSky = (): boolean => covered;
 
 /** The city's models and where each one stands: what its night is made from (city-night.ts). Empty without a city */
 export const citySets = (): readonly Readonly<CitySet>[] => sets;
+
+/** The city's traffic lights, if the map has any */
+export const citySignals = (): CitySignals | null => signals;
 
 /** Whether this scenery file is a city's */
 export const isCityScenery = (scenery: THREE.Object3D): boolean => {
@@ -224,6 +230,11 @@ export function attachCityScenery(trackRoot: THREE.Object3D, scenery: THREE.Obje
   for (const o of taken) o.removeFromParent();
   scenery.name = "City_Scenery";
   trackRoot.add(scenery);
+  const lights = getActiveTrackSource().raw.signals;
+  if (lights?.length) {
+    signals = createCitySignals(lights);
+    group.add(signals.group);
+  }
   trackRoot.add(group);
   group.updateMatrixWorld(true);
   dirty = true;
@@ -320,6 +331,7 @@ export function updateCityScenery(camera: THREE.PerspectiveCamera, allRound = fa
   if (!sets.length) return;
   camera.updateMatrixWorld();
   _eye.setFromMatrixPosition(camera.matrixWorld);
+  signals?.update(_eye);
   camera.getWorldDirection(_dir);
   const projection = camera.projectionMatrix.elements[0] + camera.projectionMatrix.elements[5] * 7 + (allRound ? 1000 : 0);
   if (dirty || projection !== viewProjection || _eye.distanceToSquared(viewAt) > VIEW_MOVE_M * VIEW_MOVE_M || _dir.dot(viewDir) < VIEW_TURN_COS) {
@@ -341,6 +353,7 @@ export function updateCityScenery(camera: THREE.PerspectiveCamera, allRound = fa
 /** Forgets the city of a previous circuit (its meshes are disposed with the scene) */
 export function resetCityScenery(): void {
   sets = [];
+  signals = null;
   covered = false;
   dirty = true;
   viewAt.set(Infinity, 0, 0);

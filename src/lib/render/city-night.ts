@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { StreetNetwork } from "@/lib/streets";
-import { citySets, type CitySet } from "./city-scenery";
+import { citySets, citySignals, type CitySet } from "./city-scenery";
 import { buildingSeeds, hasRooms, placeRooms, ROOM_LOOK, ROOM_VERTEX_PATCHES, roomFragmentPatches, roomTable, shopLight, type BuildingPlace, type RoomUniforms } from "./city-windows";
 import type { FloodlitNightLook } from "./golden-hour-environment";
 import { FLOOD } from "./lighting-look";
@@ -641,6 +641,7 @@ export function createCityNight(root: THREE.Object3D, opts: CityNightOptions): V
     uniforms.uLcCityNight.value = k;
     roomUniforms.uLcRoomNight.value = k;
     for (const { mat, strength } of glowing) mat.emissiveIntensity = strength * k;
+    citySignals()?.setNight(k);
     // with bloom (High) the heads make their own halo: the glow points only hint at it
     if (glow) {
       glow.opacity = (high ? 0.55 : 1) * k;
