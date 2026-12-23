@@ -19,6 +19,7 @@ from smooth import unit, inside, loop_distance, round_corners, area2
 # Mesh collection
 # ---------------------------------------------------------------------------------------------------------------------
 SHEETS = ("interior_details", "interior_print", "steer_print", "exterior_details")
+WOVEN, REPEAT = "carbon_fibre", 0.032        # the outside's carbon, and the metres that one repeat of its cloth covers
 
 
 class Part:
@@ -324,6 +325,36 @@ def ease(q, P, n, off=0.00008, angle=5.0, bend=9.0, longest=0.060):
     return q[keep]
 
 
+def over_crests(q, normal, angle=9.0, shortest=0.0012):
+    """A closed flat loop with points added halfway wherever the surface turns by more than `angle` degrees from one to the next"""
+    for _ in range(3):
+        n, after = normal(q), np.roll(q, -1, 0)
+        split = ((n * np.roll(n, -1, 0)).sum(1) < math.cos(math.radians(angle))) & (np.linalg.norm(after - q, axis=1) > 2 * shortest)
+        if not split.any():
+            break
+        q = np.concatenate([np.stack([a, b])[:1 + k] for a, b, k in zip(q, 0.5 * (q + after), split)])
+    return q
+
+
+def layers(rows):
+    """The cloth's coordinates on a cut edge, a list of rows of points side by side: drawn out along the edge and close across it, so that the
+    laminate's layers show as fine lines"""
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(rows[0], axis=0), axis=1))]
+    across = np.r_[0.0, np.cumsum([np.linalg.norm(b - a, axis=1).mean() for a, b in zip(rows[:-1], rows[1:])])]
+    return np.concatenate([np.stack([along * 0.04, np.full(len(along), k * 5.0)], 1) for k in across]) / REPEAT
+
+
+def crest(P, n):
+    """How far below each point of a closed edge the normals of its neighbours meet: the radius it bends over by, endless where it is flat or
+    hollow"""
+    step, turn = np.roll(P, -1, 0) - P, np.roll(n, -1, 0) - n
+    bend = (step * turn).sum(1) / np.maximum((step * step).sum(1), 1e-12)
+    for _ in range(2):
+        bend = np.maximum(bend, np.maximum(0.8 * np.roll(bend, 1), 0.8 * np.roll(bend, -1)))
+    bend = np.maximum(bend, np.roll(bend, 1))
+    return 1 / np.maximum(bend, 1e-3)
+
+
 def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h=0.045, angle=7.0, edge_h=0.030,
           corner=0.006, edge_material=None, sink=0.0, roll=2, edges=None, guides=()):
     """A panel of `form` bounded by `loops`: 3D polylines on the surface, the first the outline, the rest holes. Each is
@@ -335,7 +366,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
         L = np.asarray(L, float)
         q = fam.flat(L) if L.shape[1] == 3 else L
         q = round_corners(q, corner)
-        q = thin(densify(q, edge_h), 0.004)
+        q = over_crests(thin(densify(q, edge_h), 0.004), lambda k: form.normal(F.land(form, fam, k)))
         if not len(guides) and (edges[i] if edges else (gap, r, flange))[1] > 0:        # (where another panel carries on, both keep the same points)
             P = F.land(form, fam, q)
             q = ease(q, P, form.normal(P))
@@ -395,7 +426,7 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
     if (fn * N[T].mean(1)).sum() < 0:
         T = T[:, ::-1]
     V = V - N * sink
-    part.add(V, N, T, material)
+    part.add(V, N, T, material, uv=P2 / REPEAT if material == WOVEN else None)
     rims = []
     for i, idx in enumerate(back):
         g, rr, fl = edges[i] if edges else (gap, r, flange)
@@ -433,15 +464,15 @@ def panel(part, form, fam, loops, material, gap=0.004, r=0.0022, flange=0.012, h
             rows.append(p.copy())
             nors.append(o)
             rows[0], nors[0] = p, o
-        if fl > 0:
-            rows.append(rows[-1] - n * fl)
+        if fl > 0:                       # (where the edge runs over a crest the flange stops short of where its sides would cross)
+            rows.append(rows[-1] - n * np.minimum(fl, 0.62 * crest(rows[-1], n))[:, None])
             nors.append(o)
         VV, NN = np.concatenate(rows), np.concatenate(nors)
         TT = np.concatenate([ring_faces(k * m, (k + 1) * m, m) for k in range(len(rows) - 1)])
         a, b, c_ = (VV[TT[:, k]] for k in range(3))
         if (np.cross(b - a, c_ - a) * NN[TT].mean(1)).sum() < 0:
             TT = TT[:, ::-1]
-        part.add(VV, NN, TT, edge_material or material)
+        part.add(VV, NN, TT, edge_material or material, uv=layers(rows) if (edge_material or material) == WOVEN else None)
         rims.append((rows[-1], o, n))
     return rims
 
@@ -594,9 +625,10 @@ def plate(part, outline, embed, thick, material, r=None, h=0.05, angle=7.0, corn
     fn = np.cross(M[T[:, 1]] - M[T[:, 0]], M[T[:, 2]] - M[T[:, 0]])
     if (fn * N[T].mean(1)).sum() < 0:
         T = T[:, ::-1]
-    part.add(M + N * ht[:, None], N, T, material)
+    cloth = Q / REPEAT if material == WOVEN else None
+    part.add(M + N * ht[:, None], N, T, material, uv=cloth)
     if bottom:
-        part.add(M - N * ht[:, None], -N, T[:, ::-1], material)
+        part.add(M - N * ht[:, None], -N, T[:, ::-1], material, uv=cloth)
     for (a, b), idx in zip(held, back):
         m = len(idx)
         p, n = M[idx], N[idx]
@@ -618,5 +650,5 @@ def plate(part, outline, embed, thick, material, r=None, h=0.05, angle=7.0, corn
         A, B, C = (VV[TT[:, k]] for k in range(3))
         if (np.cross(B - A, C - A) * NN[TT].mean(1)).sum() < 0:
             TT = TT[:, ::-1]
-        part.add(VV, NN, TT, edge_material or material)
+        part.add(VV, NN, TT, edge_material or material, uv=layers(rows) if (edge_material or material) == WOVEN else None)
     return part

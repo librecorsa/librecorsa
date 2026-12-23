@@ -6,6 +6,7 @@ and amber round both ends (hazard lights). The rain light sits in the end of the
 import numpy as np
 
 import exterior_print as X
+import palette
 from form import land
 from panels import BLACK, CARBON, TAIL_C, bezel_flat
 from parts import flat_loop, grow, mesh_sheet
@@ -83,6 +84,7 @@ def ring(p, at):
     G = np.stack([at(*q) for q in prof])
     d = np.gradient(np.array(prof), axis=0)
     d[3], d[4] = d[3] * [1, 0], d[4] * [1, 0]
+    p.U[len(p.V)] = palette.glow_uv("tail", *G.shape[:2])
     grid(p, G, "lc_taillight_ring", N=unit(-in_[None] * d[:, None, 1:2] - face[None] * d[:, None, 0:1]))
     blocks(p, at, face)
     # the cover, a little crowned
@@ -110,6 +112,8 @@ def blocks(p, at, face, step_=0.0385, gap=0.0045, outer=-0.0240, inner=-0.0378):
         f = np.stack([np.interp(t, s, face[:, m]) for m in range(3)], 1)
         for k, (L, (_d, y)) in enumerate(zip(rows, prof)):
             G[k] = np.stack([np.interp(t, s, L[:, m]) for m in range(3)], 1) + f * np.where(low, y0, np.where(lip, min(y, y1 - e), y))[:, None]
+        if not amber:
+            p.U[len(p.V)] = palette.glow_uv("brake", *G.shape[:2])
         grid(p, G, "lc_hazard_ends" if amber else "lc_brakelight_blocks", out=G - (G.mean((0, 1)) - f.mean(0) * 0.012))
 
 

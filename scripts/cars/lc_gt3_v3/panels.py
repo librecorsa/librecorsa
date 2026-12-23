@@ -300,7 +300,10 @@ def glazing(P, L, H):
     """Windscreen, rear screen and side glass: each pane sits a few millimetres under the body in a black band"""
     p = P["screen"] = Part("windscreen")
     loop = whole(chain_open(L["screen_top"], L["screen_side"][::-1], L["screen_foot"][::-1]))
-    pane(p, TOPV, loop, screen_band(L), dots=True)
+    strip = banner(L)
+    pane(p, TOPV, loop, screen_band(L), dots=True, holes=[strip])
+    # the strip of vinyl along its top, painted with the livery. It takes the glass's place there, so the two never flicker
+    panel(P.setdefault("banner", Part("windscreen_banner")), BASE, TOPV, [strip], PAINT, corner=0.012, sink=0.0030, edges=[(0.0, 0.0, 0.0)], h=0.06)
     p = P["rear_screen"] = Part("rear_screen")
     loop = whole(chain_open(L["rear_top"], L["rear_side"], L["rear_foot"][::-1]))
     pane(p, TOPV, loop, 0.022, dots=True)
@@ -339,7 +342,16 @@ def quarter_window(L):
     return chain(t, f[::-1], line(BASE, ARC, [("side", *f[0][1:]), ("side", *t[0][1:])]))
 
 
-def pane(part, fam, loop, band, glass=TINTED, dots=False, sink=0.0030):
+def banner(L, high=0.104):
+    """The outline of the strip along the windscreen's top, from just under the black band down by `high` (seen from above)"""
+    top, side = L["screen_top"][:, :2], L["screen_side"][::-1, :2]
+    row = lambda x, d: np.stack([x, np.interp(np.abs(x), top[:, 0], top[:, 1]) - FRIT - 0.002 - d], 1)
+    end = lambda d: next(x for x in np.linspace(0.60, 0.50, 201) if x < np.interp(row(np.array([x]), d)[0, 1], side[::-1, 1], side[::-1, 0]) - PILLAR_FRIT - 0.010)
+    a, b = end(0.0), end(high)
+    return land(BASE, TOPV, np.concatenate([row(np.linspace(-a, a, 41), 0.0), row(np.linspace(b, -b, 41), high)]))
+
+
+def pane(part, fam, loop, band, glass=TINTED, dots=False, sink=0.0030, holes=()):
     """A pane with the black band printed behind its edge: the band is a frame of its own, as smooth as the glass and flush with it, and
     the pane's cut edge is the glass's own green. `dots`: the print runs out in dots"""
     inner = shrink(BASE, fam, loop, band)
@@ -348,7 +360,7 @@ def pane(part, fam, loop, band, glass=TINTED, dots=False, sink=0.0030):
           edges=[(0.005, 0.0016, 0.012), (0.0, 0.0, 0.0)])
     part.U[k] = np.tile(X.plain("gloss"), (len(part.V[k]), 1))
     X.dye(part, "edge", k + 1)
-    panel(part, BASE, fam, [inner], glass, corner=0.014, sink=sink, edges=[(0.0, 0.0, 0.0)])
+    panel(part, BASE, fam, [inner, *holes], glass, corner=0.014 if not len(holes) else lambda q: 0.012 if abs(q[1] + 0.05) < 0.12 else 0.014, sink=sink, edges=[(0.0, 0.0, 0.0)] * (1 + len(holes)))
     if dots:
         fringe(part, fam, round_corners(fam.flat(inner), 0.014), sink + 0.0012)
 

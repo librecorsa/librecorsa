@@ -94,15 +94,16 @@ def scratches(rng, h, n, middle, spread, lengths, lean):
 
 def painted(v, h, rng):
     """The shell's satin paint. Across the strip: from the middle of the floor (0) to its corner (0.3), and from there up the walls:
-    dust and rubber lie in the corner, shoes have scuffed what is near it, and it's clean higher up"""
+    dust and rubber lie in the corner, shoes have scuffed what is near it, and it's clean higher up. Only the driver's footwell uses the
+    dirty rows (cabin_paint.grime); everywhere else it is sheet metal with smooth, even paint"""
     k = v / (h - 1)
-    soft, fine = cloud(rng, v.shape, 22, 7), cloud(rng, v.shape, 5, 2)
-    dirt = np.clip(0.62 * np.exp(-((k - 0.30) / 0.045) ** 2) + 0.20 * np.exp(-((k - 0.30) / 0.14) ** 2) + 0.10 * (k < 0.30), 0, 1) * np.clip(0.75 + 0.30 * soft + 0.10 * fine, 0, 1.3)
-    c = ink(SHELL_GREY) * (1 + 0.020 * soft + 0.012 * fine)[..., None]
+    soft = cloud(rng, v.shape, 26, 9)
+    dirt = np.clip(0.52 * np.exp(-((k - 0.30) / 0.040) ** 2) + 0.16 * np.exp(-((k - 0.30) / 0.10) ** 2), 0, 1) * np.clip(0.80 + 0.25 * soft, 0, 1.2)
+    c = ink(SHELL_GREY) * (1 + 0.006 * soft)[..., None]
     c = c * (1 - 0.72 * dirt[..., None]) + np.array((0.040, 0.036, 0.031)) * 0.72 * dirt[..., None]
-    scuff = scratches(rng, h, 120, 0.35 * h, 0.04 * h, (6, 22), 0.03) + scratches(rng, h, 90, 0.10 * h, 0.09 * h, (6, 22), 0.05)
+    scuff = scratches(rng, h, 90, 0.35 * h, 0.03 * h, (6, 22), 0.03) + scratches(rng, h, 60, 0.18 * h, 0.05 * h, (6, 22), 0.05)
     c = c * (1 - 0.13 * np.clip(scuff, 0, 1))[..., None]
-    return c, 0.45 + 0.25 * dirt + 0.015 * soft, 0, 0
+    return c, 0.31 + 0.38 * dirt, 0, 0
 
 
 def strips():
@@ -158,11 +159,11 @@ def strips():
         elif name == "shell":
             c, r, m, z = painted(v, h, rng)
         elif name == "caulk":                     # sealant smoothed into a corner with a finger, and painted over
-            c, r, m, z = ink(SHELL_GREY) * (0.86 + 0.05 * cloud(rng, v.shape, 9, 5))[..., None], 0.52, 0, 0.25 * cloud(rng, v.shape, 7, 4)
+            c, r, m, z = ink(SHELL_GREY) * (0.90 + 0.025 * cloud(rng, v.shape, 9, 5))[..., None], 0.40, 0, 0.14 * cloud(rng, v.shape, 7, 4)
         elif name == "spots":                     # the edge of one sheet on another, held by a row of spot welds
             far = np.hypot((u % 80) - 40, v - (h - 1) / 2)
             c = ink(SHELL_GREY) * (1.02 - 0.20 * np.exp(-((far - 10) / 2.0) ** 2))[..., None]
-            r, m, z = 0.46, 0, -1.1 * np.clip((11 - far) / 3, 0, 1)
+            r, m, z = 0.33, 0, -1.1 * np.clip((11 - far) / 3, 0, 1)
         k = slice(_foot[name], _foot[name] + h)
         col[k], rough[k], metal[k], high[k] = c, r, m, z / mm
     return col, rough, metal, high

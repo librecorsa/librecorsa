@@ -12,7 +12,7 @@ import numpy as np
 import form as F
 import exterior_print as X
 from form import ARC, SIDEV, TOPV, land, line
-from panels import BASE, BLACK, CARBON, DOOR, quarter_window, shrink, sill_z
+from panels import BASE, BLACK, CARBON, DOOR, PAINT, quarter_window, shrink, sill_z
 from parts import bolt, duct, fin, louvres, recess
 from skin import Part, cap, grid, plate
 from smooth import curve, path, step, unit
@@ -173,7 +173,7 @@ def mirror(p, glass):
     mid = ring(0.5, whole).mean(0)
     # the shell in two halves that meet in a seam round its edge
     tiny = 6e-5                                          # (the seam's half width as an angle: the edge is that blunt)
-    for a, b, m in ((0.0, np.pi, "body_paint_accent"), (-np.pi, 0.0, CARBON)):
+    for a, b, m in ((0.0, np.pi, PAINT), (-np.pi, 0.0, CARBON)):
         th = spread(a)
         th[0], th[-1] = a + tiny, b - tiny
         S = np.stack([ring(k, th) for k in tt])

@@ -14,6 +14,7 @@ too; check.py measures the body against its rules, cabin_check.py what the drive
 import argparse
 import json
 import os
+import struct
 import sys
 import time
 
@@ -23,21 +24,67 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "lc_gt3_v3"))
 
 import car  # noqa: E402
+import paint_look  # noqa: E402
+import palette  # noqa: E402
+
+
+def finish(path):
+    """Two things Blender's exporter can't do, done in the finished file. The rear lamps carry a picture of their glow but give no light until the
+    game switches them on; the exporter would leave the picture out if they were off, so their factor is set to nothing here. And meshes
+    whose material has no picture lose their texture coordinates, which nothing reads (a megabyte)"""
+    with open(path, "rb") as f:
+        head, size = f.read(12), struct.unpack("<II", f.read(8))[0]
+        g, data = json.loads(f.read(size)), f.read()[8:]
+    for m in g["materials"]:
+        if m["name"] in [k for k, d in palette.TABLE.items() if "glow" in d]:
+            assert "emissiveTexture" in m, m["name"]
+            m["emissiveFactor"] = [0, 0, 0]
+            m.get("extensions", {}).pop("KHR_materials_emissive_strength", None)
+    bare = [i for i, m in enumerate(g["materials"]) if 'exture"' not in json.dumps(m)]
+    keep = set()
+    for p in (p for m in g["meshes"] for p in m["primitives"]):
+        for k in [k for k in p["attributes"] if k.startswith("TEXCOORD") and p["material"] in bare]:
+            del p["attributes"][k]
+        keep |= {p["indices"], *p["attributes"].values(), *(i for t in p.get("targets", ()) for i in t.values())}
+    keep = sorted(keep)
+    for p in (p for m in g["meshes"] for p in m["primitives"]):
+        p["indices"] = keep.index(p["indices"])
+        p["attributes"] = {k: keep.index(v) for k, v in p["attributes"].items()}
+        if "targets" in p:                             # (the wiper's blade follows the glass)
+            p["targets"] = [{k: keep.index(v) for k, v in t.items()} for t in p["targets"]]
+    g["accessors"] = [g["accessors"][i] for i in keep]
+    users = g["accessors"] + [i for i in g["images"] if "bufferView" in i]
+    views, out = [], bytearray()
+    for u in users:                                    # (every accessor and picture has a stretch of the file of its own)
+        v = g["bufferViews"][u["bufferView"]]
+        views.append({**v, "byteOffset": len(out)})
+        out += data[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
+        out += bytes(-len(out) % 4)
+        u["bufferView"] = len(views) - 1
+    g["bufferViews"], g["buffers"] = views, [{"byteLength": len(out)}]
+    text = json.dumps(g, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    with open(path, "wb") as f:
+        f.write(head[:8] + struct.pack("<III", 28 + len(text) + len(out), len(text), 0x4E4F534A) + text + struct.pack("<II", len(out), 0x004E4942) + out)
 
 
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser(prog="build_lc_gt3_v3.py")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default="car.glb")
     ap.add_argument("--blend")
     ap.add_argument("--no-wheels", action="store_true")
     ap.add_argument("--only", type=lambda v: v.split(","))
+    ap.add_argument("--no-shade", action="store_true", help="leave out the shade in the paint's shut lines, which takes a minute or two")
     a = ap.parse_args(argv)
     t = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     report = car.build(with_wheels=not a.no_wheels, only=a.only)
+    if not (a.only or a.no_shade):
+        paint_look.bake()
     bpy.ops.export_scene.gltf(filepath=os.path.abspath(a.out), export_format="GLB", export_yup=True, export_apply=False,
                               export_animations=False, export_extras=True)
+    finish(a.out)
     if a.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.blend))
     report["seconds"] = round(time.time() - t, 1)

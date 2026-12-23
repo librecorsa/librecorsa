@@ -12,10 +12,11 @@ import math
 import bpy
 import numpy as np
 
+import blocks
 import brakes
 import tyres
 from parts import ring_flat
-from skin import Part, cap, fill, grid, tube
+from skin import WOVEN, Part, cap, fill, grid, tube
 from smooth import Spline, simplify_closed, smin, unit
 from turned import block, bolt, disc_cap, polar, revolve
 
@@ -240,7 +241,7 @@ def place(mats):
                 parent = turning if name.isupper() else still
                 m = q if sign > 0 else q.mirrored()
                 m.name = f"{parent.name}_{name}"
-                o = m.emit(mats)
+                o = blocks.weave(m, WOVEN).emit(mats)
                 o.parent = parent
                 tris[f"{axle} {name}"] = tris.get(f"{axle} {name}", 0) + len(o.data.polygons)
     return tris

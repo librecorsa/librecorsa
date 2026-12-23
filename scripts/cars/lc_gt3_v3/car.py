@@ -20,10 +20,12 @@ import diffuser
 import floor
 import front
 import hardware
+import paint_map
 import palette
 import panels
 import rear_lamp
 import sides
+import skin
 import steering
 import tail
 import top
@@ -56,10 +58,13 @@ def build(with_wheels=True, only=None):
     for name, m in modules.items():
         m.build(P, L)
         print(name, round(time.time() - t, 1), "s", flush=True)
+    if paint_map.LAYOUT or only is None:
+        for name, row in paint_map.lay(P).items():
+            print("paint", name, *row, flush=True)
     tris = {}
     for name, p in P.items():
         if p.n:
-            o = (blocks.weave(p) if name.startswith("cabin_") else p).emit(mats)
+            o = blocks.weave(p, None if name.startswith("cabin_") else skin.WOVEN).emit(mats)
             tris[name] = len(o.data.polygons)
             if name.startswith("MIRROR_"):
                 o["mirror"] = {"node": name, "kn5": []}          # the game draws a live picture on these

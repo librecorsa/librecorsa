@@ -178,7 +178,7 @@ class Form:
         xb = 0.415 + 0.145 * (y + 1.95)
         z = z + 0.013 * step(np.abs(x), xb + 0.042, xb) * step(y, -1.97, -1.62) * step(y, -0.60, -0.95)
         # it falls away to the foot of the glass over its last hand's breadth, where the driver looks down on it
-        z = z - 0.017 * step(np.abs(x), 0.66, 0.50) * step(y, -0.90, -0.70)
+        z = z - 0.017 * step(np.abs(x), 0.66, 0.50) * step(y, -0.90, -0.70) * step(y, 0.30, -0.20)
         return z
 
     @staticmethod

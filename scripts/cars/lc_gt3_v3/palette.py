@@ -6,6 +6,7 @@ import numpy as np
 
 import cabin_print
 import exterior_print
+import paint_look
 import screens
 import trim_sheet
 import tyres
@@ -13,9 +14,8 @@ import wheel_print
 
 # name: colour (linear), metallic, roughness, and what else
 TABLE = {
-    "body_paint_primary": dict(rgb=(0.80, 0.81, 0.82), rough=0.30, coat=1.0),
-    "body_paint_accent": dict(rgb=(0.003, 0.15, 0.175), rough=0.30, coat=1.0),
-    "carbon_fibre": dict(rgb=(0.012, 0.012, 0.013), rough=0.35, coat=0.3),
+    "body_paint_primary": dict(rgb=(1.0, 1.0, 1.0), rough=0.30, coat=1.0, look=paint_look.dress),
+    "carbon_fibre": dict(rgb=(0.02, 0.02, 0.02), rough=0.42, coat=0.7, coat_rough=0.16, pictures=wheel_print.carbon_outside),
     "trim_black_satin": dict(rgb=(0.016, 0.016, 0.018), rough=0.55),
     "liner_black": dict(rgb=(0.008, 0.008, 0.009), rough=0.9),
     "grille_mesh_sheet": dict(rgb=(0.02, 0.02, 0.022), rough=0.6, honeycomb=True),
@@ -26,8 +26,8 @@ TABLE = {
     "lamp_cover_glass": dict(rgb=(0.02, 0.022, 0.025), rough=0.03, alpha=0.16),
     "lc_headlight_ring": dict(rgb=(0.62, 0.65, 0.68), rough=0.28, coat=1.0),
     "lc_headlight_lens": dict(rgb=(0.13, 0.15, 0.17), rough=0.04, coat=1.0),
-    "lc_taillight_ring": dict(rgb=(0.46, 0.010, 0.008), rough=0.16, coat=1.0),
-    "lc_brakelight_blocks": dict(rgb=(0.30, 0.007, 0.006), rough=0.14, coat=1.0),
+    "lc_taillight_ring": dict(rgb=(0.46, 0.010, 0.008), rough=0.16, coat=1.0, glow=True),
+    "lc_brakelight_blocks": dict(rgb=(0.30, 0.007, 0.006), rough=0.14, coat=1.0, glow=True),
     "lc_hazard_ends": dict(rgb=(0.60, 0.19, 0.010), rough=0.14, coat=1.0),
     "lc_rain_light_lens": dict(rgb=(0.20, 0.006, 0.005), rough=0.12, coat=1.0),
     "lc_side_marker": dict(rgb=(0.62, 0.20, 0.010), rough=0.15, coat=1.0),
@@ -56,6 +56,34 @@ TABLE = {
     "INT_DISPLAY": dict(rgb=(0.004, 0.004, 0.005), rough=0.2, page=screens.wheel),
     "dash_lcd_page": dict(rgb=(0.004, 0.004, 0.005), rough=0.2, page=screens.dash),
 }
+
+
+# What the red lamps give off when the game lights them. It multiplies a lamp's own glow picture by 4.2 for the brakes and 1.1 for the
+# tail light; a lamp without one burns at 3.6 in a lighter red, which its tone mapping turns orange. With these the brightest red
+# comes out at (255, 11, 0) on the screen
+GLOW = {"tail": (0.80, 0.0032, 0.0016), "brake": (0.45, 0.0018, 0.0009)}
+
+
+def glow_uv(lamp, rows, n):
+    """Where a lamp's strip, `rows` across and n along, lies on the glow picture"""
+    u = (0.25 if lamp == "tail" else 0.75) + 0.2 * np.linspace(-1, 1, n)
+    return np.stack(np.broadcast_arrays(u[None], np.linspace(0.05, 0.95, rows)[:, None]), -1).reshape(-1, 2)
+
+
+def glow():
+    """The picture behind it: the tail light's half and the brakes', each brightest along the lamp's middle"""
+    img = bpy.data.images.get("lc_red_glow")
+    if img:
+        return img
+    n = 32
+    px = np.ones((n, 2 * n, 4), np.float32)
+    middle = 0.62 + 0.38 * np.sin(math.pi * (np.arange(n) + 0.5) / n)
+    for i, lamp in enumerate(GLOW):
+        px[:, i * n:(i + 1) * n, :3] = middle[:, None, None] * np.array(GLOW[lamp])
+    img = bpy.data.images.new("lc_red_glow", 2 * n, n)
+    img.pixels.foreach_set(np.where(px <= 0.0031308, 12.92 * px, 1.055 * px ** (1 / 2.4) - 0.055).ravel())
+    img.pack()
+    return img
 
 
 CELL = 0.024           # the honeycomb's cell, metres; skin.py lays the texture's coordinates out in these
@@ -125,6 +153,7 @@ def materials():
         b.inputs["Metallic"].default_value = d.get("metallic", 0.0)
         b.inputs["Roughness"].default_value = d["rough"]
         b.inputs["Coat Weight"].default_value = d.get("coat", 0.0)
+        b.inputs["Coat Roughness"].default_value = d.get("coat_rough", 0.03)
         if "alpha" in d:
             b.inputs["Alpha"].default_value = d["alpha"]
             m.surface_render_method = "BLENDED"
@@ -135,11 +164,13 @@ def materials():
             cut(m, t, b)
         if "pictures" in d:
             pictures(m, b, *d["pictures"]())
-        if "page" in d:
+        if "page" in d or "glow" in d:
             t = m.node_tree.nodes.new("ShaderNodeTexImage")
-            t.image = d["page"]()
+            t.image = d["page"]() if "page" in d else glow()
             m.node_tree.links.new(t.outputs["Color"], b.inputs["Emission Color"])
             b.inputs["Emission Strength"].default_value = 1.0
+        if "look" in d:
+            d["look"](m)
         m.use_backface_culling = True
         out[name] = m
     return out

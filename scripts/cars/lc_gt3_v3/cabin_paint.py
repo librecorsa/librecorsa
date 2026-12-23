@@ -1,7 +1,7 @@
 """
 The cabin's painted metal: one satin grey over floor, sills, tunnel, bulkheads and roof, with what a welded shell has on it: ribs
 pressed into the sheets, sealant in the corners, and flanges held by a row of spot welds. The paint is a strip of the trim sheet,
-laid on by where a point is: dirty in the floor's corners, scuffed low down, clean above.
+laid on by where a point is: dirty and scuffed in the driver's footwell, clean everywhere else.
 """
 import math
 
@@ -17,11 +17,14 @@ LANES = ((0.090, 0.690), (-0.690, -0.150))       # the floor either side of the 
 
 
 def grime(V, N):
-    """How far across the strip of paint a point lies: 0 in the middle of a floor, 0.3 in its corner, more up the walls"""
-    x, z = V[:, 0], V[:, 2]
-    wall = 0.30 + 0.62 * np.clip((z - FLOOR) / 0.95, 0, 1) ** 0.8
+    """How far across the strip of paint a point lies: 0 in the middle of a floor, 0.3 in the corners where the driver's shoes get to,
+    0.6 and more up the walls and wherever they don't"""
+    x, y, z = V.T
+    shoes = np.clip((0.16 - y) / 0.30, 0, 1) * (x > 0.02)               # the driver's footwell; elsewhere nothing but the clean rows
+    high = np.clip((z - FLOOR) / 0.95, 0, 1) ** 0.8
+    wall = 0.62 - 0.32 * shoes * np.clip(1 - high / 0.35, 0, 1) + 0.30 * high
     a, b = np.where(x[:, None] > 0, LANES[0], LANES[1]).T
-    floor = 0.30 * np.clip(np.abs(2 * (x - a) / (b - a) - 1), 0, 1)
+    floor = 0.02 + 0.28 * shoes * np.clip(np.abs(2 * (x - a) / (b - a) - 1), 0, 1)
     return np.where((z < FLOOR + 0.012) & (N[:, 2] > 0.5), floor, wall)
 
 

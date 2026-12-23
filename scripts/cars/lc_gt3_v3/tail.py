@@ -190,7 +190,8 @@ def lower(p, q):
     both = [L[0]] + L[1:] + [k * [-1, 1, 1] for k in L[1:]]
     loop = belt(LOWER, 1.790, lambda S: ramp(S[:, 1]) + 0.007, FOOT_Z + 0.022, n=52)
     corner = lambda c: 0.014
-    panel(p, LOWER, WRAP, [loop] + both, CARBON, corner=corner, edges=[(0.0, 0.0016, 0.006)] + [(0.0, 0.0034, 0.010)] * 5, edge_h=0.045, h=0.09, angle=17)
+    # (painted satin black: between the woven bumper and the woven diffuser it reads as a part of its own, from far off too)
+    panel(p, LOWER, WRAP, [loop] + both, BLACK, corner=corner, edges=[(0.0, 0.0016, 0.006)] + [(0.0, 0.0034, 0.010)] * 5, edge_h=0.045, h=0.09, angle=17)
     recess(p, BACK, L[0], lambda f: np.full(len(f), 0.055), DARK, corner=0.014, start=0.010, h=0.08, form=LOWER)
     recess(q, BACK, L[1], lambda f: np.full(len(f), 0.070), DARK, corner=0.014, start=0.010, h=0.08, form=LOWER)
     shelves(q, BACK, L[1], 1, 2, 0.050, CARBON, proud=-0.006, tilt=0.016, h=0.14, form=LOWER, thick=0.0034)
