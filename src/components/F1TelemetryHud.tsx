@@ -77,6 +77,7 @@ import { RaceIncidentFeed } from "./hud/RaceIncidentFeed";
 import { noticesCompact } from "./hud/race-messages";
 import { WrongWayNotice } from "./hud/WrongWayNotice";
 import { RecoveryPrompt } from "./hud/RecoveryPrompt";
+import { StreetEventsHud } from "./hud/StreetEventsHud";
 import { LowFuelNotice } from "./hud/LowFuelNotice";
 import { InputOffNotice } from "./hud/InputOffNotice";
 import { inputOffNotice } from "@/lib/input/input-off-notice";
@@ -1028,6 +1029,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       <div ref={callsRef} className={`flex flex-col items-center ${phone ? "gap-1" : "gap-2"}`} style={phoneLayout ? { transformOrigin: "top center", transform: `scale(${phoneLayout.noticeScale})` } : anchor(scale, "top center")}>
         {/* The touch controls carry their own pause button */}
         {style && !touch ? menuButton : null}
+        {/* A free-roam map's speed traps and sprints: first, so a notice that comes under them never moves them */}
+        {freeRoam && !props.replay && !props.watch && !hudHidden ? <StreetEventsHud compact={compactNotices} /> : null}
         {/* The gantry counts down and a rolling start shows the pace speed: live while either runs, idle otherwise */}
         {live(
           (t) => (t.race && (t.race.phase === "lights" || t.race.rollingFormation) ? null : [Boolean(t.race), t.race?.phase, t.startReactionMs]),

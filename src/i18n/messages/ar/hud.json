@@ -1192,6 +1192,21 @@
     "critical": "وقود حرج",
     "lapsLeft": "{laps} لفة متبقية"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · لا يوجد أفضل رقم بعد",
+    "startedBest": "{length} · الأفضل {time}",
+    "best": "الأفضل {value}",
+    "newBest": "أفضل رقم جديد",
+    "newBestBy": "أفضل رقم جديد {delta}",
+    "nameBest": "{name} · الأفضل {value}",
+    "autopilot": "القيادة الآلية: لا تُحتسب كأفضل رقم",
+    "ended": {
+      "route": "انتهى السباق القصير: خرجت عن المسار",
+      "moved": "انتهى السباق القصير: نُقلت السيارة",
+      "car": "انتهى السباق القصير: غيّرت السيارة",
+      "standing": "انتهى السباق القصير: توقفت طويلًا"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "كاميرا حرة",
     "freeCameraDetail": "التوجيه والدواسات معطّلة · {how}",

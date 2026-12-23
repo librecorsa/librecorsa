@@ -1192,6 +1192,21 @@
     "critical": "Combustible crítico",
     "lapsLeft": "{laps} vueltas restantes"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · aún sin mejor marca",
+    "startedBest": "{length} · mejor marca {time}",
+    "best": "Mejor {value}",
+    "newBest": "Nueva mejor marca",
+    "newBestBy": "Nueva mejor marca {delta}",
+    "nameBest": "{name} · mejor marca {value}",
+    "autopilot": "Piloto automático: no cuenta como mejor marca",
+    "ended": {
+      "route": "Sprint terminado: te saliste del recorrido",
+      "moved": "Sprint terminado: el coche se ha movido de sitio",
+      "car": "Sprint terminado: cambiaste de coche",
+      "standing": "Sprint terminado: estuviste parado demasiado tiempo"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "Cámara libre",
     "freeCameraDetail": "Dirección y pedales desactivados · {how}",

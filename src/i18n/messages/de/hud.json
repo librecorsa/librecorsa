@@ -1192,6 +1192,21 @@
     "critical": "Kraftstoff kritisch",
     "lapsLeft": "Noch {laps} Runden"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · noch keine Bestzeit",
+    "startedBest": "{length} · Bestzeit {time}",
+    "best": "Bestwert {value}",
+    "newBest": "Neuer Bestwert",
+    "newBestBy": "Neue Bestzeit {delta}",
+    "nameBest": "{name} · Bestwert {value}",
+    "autopilot": "Autopilot: zählt nicht als Bestwert",
+    "ended": {
+      "route": "Sprint vorbei: Strecke verlassen",
+      "moved": "Sprint vorbei: Auto wurde versetzt",
+      "car": "Sprint vorbei: Auto gewechselt",
+      "standing": "Sprint vorbei: zu lange gestanden"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "Freie Kamera",
     "freeCameraDetail": "Lenkung und Pedale sind aus · {how}",

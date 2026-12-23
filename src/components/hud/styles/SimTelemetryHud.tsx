@@ -27,6 +27,8 @@ export const SIM_TELEMETRY_STYLE: HudStyleOptions = {
   ownTrace: true,
   ownsBottomLeft: true,
   mfdFolded: true,
+  // A sprint's panel stays up for a minute on a free-roam map: under the rev lights, not over them
+  topClearanceFor: () => (onFreeRoamMap() ? 32 : 0),
   ownDeltaBar: true,
   ownRadar: true,
   ownDamage: true,

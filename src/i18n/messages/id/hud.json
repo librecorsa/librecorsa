@@ -1192,6 +1192,21 @@
     "critical": "Bahan bakar kritis",
     "lapsLeft": "Sisa {laps} lap"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · belum ada rekor",
+    "startedBest": "{length} · rekor {time}",
+    "best": "Rekor {value}",
+    "newBest": "Rekor baru",
+    "newBestBy": "Rekor baru {delta}",
+    "nameBest": "{name} · rekor {value}",
+    "autopilot": "Autopilot: tidak dihitung sebagai rekor",
+    "ended": {
+      "route": "Sprint selesai: kamu keluar dari rute",
+      "moved": "Sprint selesai: mobil dipindahkan",
+      "car": "Sprint selesai: kamu ganti mobil",
+      "standing": "Sprint selesai: kamu berhenti terlalu lama"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "Kamera bebas",
     "freeCameraDetail": "Kemudi dan pedal mati · {how}",

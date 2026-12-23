@@ -1192,6 +1192,21 @@
     "critical": "燃料残りわずか",
     "lapsLeft": "残り{laps}周"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · ベスト記録なし",
+    "startedBest": "{length} · ベスト {time}",
+    "best": "ベスト {value}",
+    "newBest": "ベスト更新",
+    "newBestBy": "ベスト更新 {delta}",
+    "nameBest": "{name} · ベスト {value}",
+    "autopilot": "オートパイロット：ベストには記録されません",
+    "ended": {
+      "route": "スプリント終了：ルートを外れました",
+      "moved": "スプリント終了：車が移動しました",
+      "car": "スプリント終了：車を変更しました",
+      "standing": "スプリント終了：長く停車しました"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "フリーカメラ",
     "freeCameraDetail": "ステアリング・ペダル無効 · {how}",

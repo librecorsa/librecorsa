@@ -1192,6 +1192,21 @@
     "critical": "油量告急",
     "lapsLeft": "剩余 {laps} 圈"
   },
+  "streetEvents": {
+    "startedFirst": "{length} · 暂无最佳成绩",
+    "startedBest": "{length} · 最佳 {time}",
+    "best": "最佳 {value}",
+    "newBest": "刷新最佳",
+    "newBestBy": "刷新最佳 {delta}",
+    "nameBest": "{name} · 最佳 {value}",
+    "autopilot": "自动驾驶：不计入最佳成绩",
+    "ended": {
+      "route": "冲刺结束：你离开了路线",
+      "moved": "冲刺结束：车辆被移动",
+      "car": "冲刺结束：你更换了车辆",
+      "standing": "冲刺结束：停车时间过长"
+    }
+  },
   "inputOffNotice": {
     "freeCamera": "自由视角",
     "freeCameraDetail": "转向与踏板已停用 · {how}",

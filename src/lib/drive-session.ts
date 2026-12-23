@@ -87,6 +87,7 @@ import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-
 import { applyCircuitNightLights, circuitNightSpec } from "@/lib/render/circuit-night-lights";
 import { createCrowds, crowdsRequested, type CrowdTier, type Crowds } from "@/lib/render/crowds";
 import { createFlagPanels, flagPanelsRequested, type FlagCarPose, type FlagPanels } from "@/lib/render/flag-panels";
+import { createStreetEvents, type StreetEventsSession } from "@/lib/street-events/session";
 import { FlashTimer, HeadlightButton } from "@/lib/input/headlight-button";
 import { floodPlayerOnly, lightCarByLamps, prepareCarForLamps } from "@/lib/render/car-lamp-light";
 import { extFxOfRig } from "@/lib/render/car-ext-fx";
@@ -3613,6 +3614,8 @@ export class DriveSession {
     let crowds: Crowds | null = null;
     // The marshal posts' flag panels (flag-panels.ts): what race control shows, at the posts it shows it at
     let flagPanels: FlagPanels | null = null;
+    // A free-roam map's speed traps and sprints (street-events/)
+    let streetEvents: StreetEventsSession | null = null;
     /**
      * The cars race control reads each frame, and the poses they are written into. A frame fills the pool's poses
      * again instead of building a new one per car: the flag posts read them within the call and keep nothing
@@ -3881,6 +3884,13 @@ export class DriveSession {
           scene.add(flagPanels.group);
           staticShadowRoots.add(flagPanels.group);
           if (profiling) (window as unknown as { __lcFlagPanels?: unknown }).__lcFlagPanels = flagPanels.survey;
+        }
+      }
+      if (!bareRequested() && freeRoam) {
+        streetEvents = createStreetEvents(physics.groundQuery ?? null);
+        if (streetEvents) {
+          scene.add(streetEvents.group);
+          staticShadowRoots.add(streetEvents.group);
         }
       }
       // Ultra on WebGPU: signs, marker boards and vests shine back in the headlights (`?ultra-retro=off` leaves it out)
@@ -10945,6 +10955,7 @@ export class DriveSession {
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
         v4DrewCar = v4Drawn;
         if (v4Drawn) landOnRoad();
+        streetEvents?.update(v4Drawn ? v4Play : null, carIdNow, physics.aiAutopilot === true, skyConditions.elevationDeg, nowMs);
         if (v4CarTel && v4Play) v4Falls.drawn(v4OnLap.s, v4CarTel.wheelLoadsN, v4Play.lostRecoveries());
         // Where it is on the lap, for the HUD, the cockpit's displays and race control (the TS car's own is elsewhere)
         if (v4CarTel) {
@@ -12477,6 +12488,7 @@ export class DriveSession {
       // (only this session's: a session started meanwhile keeps its own)
       staticShadowRoots.delete(builtCircuit.sceneGroup);
       if (flagPanels) staticShadowRoots.delete(flagPanels.group);
+      if (streetEvents) staticShadowRoots.delete(streetEvents.group);
       if (staticShadowFrame.armedFor === camera) staticShadowFrame.armedFor = null;
       if (staticShadowFrame.mover === carRig.root) staticShadowFrame.mover = null;
       for (const m of shadowDepthKeep.values()) m.dispose();
@@ -12550,6 +12562,7 @@ export class DriveSession {
       probeGrid?.dispose();
       crowds?.dispose();
       flagPanels?.dispose();
+      streetEvents?.dispose();
       nightLights?.dispose();
       for (const spot of darkSpots) {
         forgetOffscreen(spot);
