@@ -57,7 +57,7 @@ let errorCount = 0;
 for (let run = 0; run < RUNS; run++) {
   for (const preset of run % 2 ? [...PRESETS].reverse() : PRESETS) {
     const load = loadavg()[0];
-    const browser = await launch(["--disable-frame-rate-limit", "--disable-gpu-vsync"]);
+    const browser = await launch(base, ["--disable-frame-rate-limit", "--disable-gpu-vsync"]);
     try {
       const { page, errors } = await openGame(browser, base, preset, { context: { viewport, deviceScaleFactor: DPR } });
       await drive(page);

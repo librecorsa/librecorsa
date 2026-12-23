@@ -13,7 +13,8 @@ import { chromium } from "playwright-core";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const CAR = process.env.CAR ?? "amg-gt3";
 
-export async function launch(extraArgs = []) {
+/** `base`: the copy under test, the only host its pages may reach (nothing is asked of any outside server) */
+export async function launch(base, extraArgs = []) {
   return chromium.launch({
     ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" }),
     headless: process.env.HEADLESS === "1",
@@ -31,6 +32,7 @@ export async function launch(extraArgs = []) {
       "--disable-renderer-backgrounding",
       "--use-mock-keychain",
       "--password-store=basic",
+      `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${new URL(base).hostname}, EXCLUDE localhost`,
       ...extraArgs,
     ],
   });

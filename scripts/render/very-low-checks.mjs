@@ -224,16 +224,25 @@ const CHECKS = {
       const { page } = run;
       await openReplay(run);
       await lit(run, "1");
+      // It opens paused
+      await page.keyboard.press("Space");
+      await sleep(500);
       const a = await shot(run, "moving-a");
-      await sleep(2500);
+      await sleep(1500);
       const b = await shot(run, "moving-b");
       expect(run, !a.equals(b), "the picture changes while it plays");
-      for (let i = 2; i <= 6; i++) {
-        await button(page, /cycle replay camera/i).click({ timeout: 15000 });
+      const camera = button(page, /replay camera angle/i);
+      await camera.click({ timeout: 15000 });
+      const cameras = await page.getByRole("option").count();
+      expect(run, cameras > 1, `${cameras} cameras offered`);
+      await camera.click();
+      for (let i = 0; i < cameras; i++) {
+        await camera.click({ timeout: 15000 });
+        await page.getByRole("option").nth(i).click({ timeout: 15000 });
         await sleep(2000);
-        await lit(run, `camera-${i}`);
+        await lit(run, `camera-${i + 1}`);
       }
-      await button(page, /^exit/i).click({ timeout: 15000 });
+      await button(page, /\bexit$/i).click({ timeout: 15000 });
       await sleep(3000);
       await lit(run, "after-exit");
     },
@@ -384,7 +393,7 @@ for (const check of picked) {
   const dir = join(OUT, check);
   mkdirSync(dir, { recursive: true });
   for (const preset of PRESETS) {
-    const browser = await launch();
+    const browser = await launch(base);
     const run = { check, preset, dir };
     let errors = [];
     try {
