@@ -592,6 +592,50 @@ export class AudioBGMController {
     else if (pool && !this.current && MUSIC_TRACKS.some((t) => t.pool === pool && this.playable(t.id))) this.playNext(pool);
   }
 
+  /**
+   * The music as a replay clip takes it (drive-session.ts recordClip): carried from its own context into `target` (the
+   * car sounds' context, whose clock the clip is cut on), before the pause duck, the player's volume and mute, as the
+   * cars' mix is. Null before the music has started, or where the browser can't carry it over.
+   */
+  clipFeed(target: AudioContext): { node: AudioNode; stop: () => void } | null {
+    const ctx = this.ctx;
+    const eq = this.eq;
+    if (!ctx || !eq || typeof ctx.createMediaStreamDestination !== "function" || typeof target.createMediaStreamSource !== "function") {
+      return null;
+    }
+    try {
+      const level = ctx.createGain();
+      level.gain.value = MUSIC_BASE;
+      const out = ctx.createMediaStreamDestination();
+      eq.connect(level);
+      level.connect(out);
+      const node = target.createMediaStreamSource(out.stream);
+      let live = true;
+      return {
+        node,
+        stop: () => {
+          if (!live) return;
+          live = false;
+          for (const n of [node, level]) {
+            try {
+              n.disconnect();
+            } catch {
+              // Gone with its context
+            }
+          }
+          try {
+            eq.disconnect(level);
+          } catch {
+            // Gone with its context
+          }
+          for (const t of out.stream.getTracks()) t.stop();
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
   /** Skip: the next track of the pool playing, crossfaded (nothing while the music is held) */
   playNextInPool(): void {
     if (!this.playing) return;

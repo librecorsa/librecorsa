@@ -28,6 +28,8 @@ export interface ClipSink {
  * hidden under it: the mix went on without the replay): what was given before is dropped.
  */
 export interface ClipSound {
+  /** The music playing in the replay goes in with the cars, at its level against them as the player hears it */
+  music?: boolean;
   /** The sound starts (or starts over) at this rate */
   begin(sampleRate: number): void;
   /** The clip's next samples, stereo, in order from `startS` */

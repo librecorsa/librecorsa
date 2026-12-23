@@ -5620,7 +5620,24 @@ export class DriveSession {
       audio?.setMuted(settings.audio.muted);
       audio?.resync();
       this.unlockAudio();
-      void startMixTap(ctx, mix, (first, left, right) => {
+      // With the music: the cars' mix and the music summed (the music carried over from its own context)
+      const feed = run.sink.sound?.music ? music.clipFeed(ctx) : null;
+      let taken: AudioNode = mix;
+      if (feed) {
+        taken = ctx.createGain();
+        mix.connect(taken);
+        feed.node.connect(taken);
+      }
+      const release = () => {
+        if (!feed) return;
+        feed.stop();
+        try {
+          mix.disconnect(taken);
+        } catch {
+          // Gone with its context
+        }
+      };
+      void startMixTap(ctx, taken, (first, left, right) => {
         const w = pass.window;
         if (clipRun !== run || run.sound !== pass || pass.held || !w) return;
         w.take(first, left, right, (l, r) => run.sink.sound?.pcm(l, r));
@@ -5635,12 +5652,25 @@ export class DriveSession {
         if (clipRun === run) startClipPicture(run);
       }).then(
         (tap) => {
-          if (clipRun !== run || run.sound !== pass || pass.held) return tap?.stop();
-          if (!tap) return endClip(false);
-          pass.tap = tap;
+          if (clipRun !== run || run.sound !== pass || pass.held) {
+            release();
+            return tap?.stop();
+          }
+          if (!tap) {
+            release();
+            return endClip(false);
+          }
+          pass.tap = {
+            sampleRate: tap.sampleRate,
+            stop: () => {
+              tap.stop();
+              release();
+            },
+          };
           run.sink.sound?.begin(tap.sampleRate);
         },
         () => {
+          release();
           if (clipRun === run && run.sound === pass) endClip(false);
         }
       );

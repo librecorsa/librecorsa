@@ -2,8 +2,9 @@
 
 /**
  * Replay clip export: a button on the replay bar, and the dialog it opens. The player picks a length ending at the
- * playhead (up to the whole replay, as long as there is room for the file) and whether the cars' sound goes in. With
- * sound, the drive first plays the stretch at its own pace and records the mix (drive-session.ts recordClip); then it
+ * playhead (up to the whole replay, as long as there is room for the file), whether the cars' sound goes in, and the
+ * music with it. With sound, the drive first plays the stretch at its own pace and records the mix (drive-session.ts
+ * recordClip); then it
  * plays it frame by frame off the clock and each frame is encoded (replay-clip/clip-export.ts, loaded only now), the
  * sound laid in beside it. Then the file is shared where the browser can share files (phones), or saved. The button
  * shows only where the browser encodes a video (clip-codec.ts).
@@ -140,6 +141,8 @@ function ClipExportDialog({
   const [endS] = useState(timeS);
   const availableS = Math.max(0, endS - startS);
   const [soundOn, setSoundOn] = useState(withSound !== null);
+  // The replay's music with the cars (when it plays): on by default, the recordings being public domain
+  const [musicOn, setMusicOn] = useState(true);
   const format = soundOn && withSound ? withSound : silent;
   // The free room of the page's private storage (null: the clip is built in memory), once the last clips are cleared
   const [diskRoom, setDiskRoom] = useState<number | null | undefined>(undefined);
@@ -299,6 +302,7 @@ function ClipExportDialog({
       ...(audio
         ? {
             sound: {
+              music: musicOn,
               begin: (rate: number) => {
                 sound?.cancel();
                 sound = null;
@@ -398,6 +402,9 @@ function ClipExportDialog({
           </SettingRow>
           <SettingRow label={tx("sound")} hint={withSound ? tx("soundNote") : tx("soundUnavailable")} disabled={!withSound}>
             <Toggle checked={soundOn && withSound !== null} onChange={setSoundOn} disabled={!withSound} />
+          </SettingRow>
+          <SettingRow label={tx("music")} hint={tx("musicNote")} disabled={!withSound || !soundOn}>
+            <Toggle checked={musicOn && soundOn && withSound !== null} onChange={setMusicOn} disabled={!withSound || !soundOn} />
           </SettingRow>
           <p className="lc-mono m-0 text-[12px] text-lc-fog">{quality}</p>
           <div className="flex flex-wrap justify-end gap-2">
