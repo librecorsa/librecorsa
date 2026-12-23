@@ -72,17 +72,21 @@ export interface Lane {
   against: number;
   roomLeftM: number;
   roomRightM: number;
-  crossings: Crossing[];
+  /** A way's number among its junction's ways, and where it and each of those others are in each other's way */
+  place: number;
+  versus: Crossing[][];
   /** x, y, z of each point, how far along each is (m), and how fast a car may be there for the bends from there on (m/s) */
   points: Float32Array;
   at: Float32Array;
   bend: Float32Array;
-  /** Its tightest bend (m) */
+  /** Its tightest bend (m), and how fast that lets a car go (m/s) */
   radiusM: number;
+  slowMs: number;
 }
 
 export interface TrafficNet {
   lanes: Lane[];
+  junctions: number;
   bays: ParkingBays;
   hides: HidingGrid;
 }
@@ -98,7 +102,7 @@ export interface ParkingBays {
 
 /** A bend is taken at this much to the side (m/s2), and slowed down for at this much (m/s2) */
 const BEND_SIDE_MS2 = 2.5;
-const BEND_BRAKE_MS2 = 1.5;
+export const BEND_BRAKE_MS2 = 1.5;
 /** A bend is read over this far either side of a point (m): the kept points are good to 2 cm */
 const BEND_REACH_M = 2.2;
 
@@ -131,6 +135,24 @@ export function laneAt(lane: Lane, s: number, hint: number, out: LanePlace): num
   return i;
 }
 
+/** A lorry or a bus has more than this between its axles (m) */
+export const LONG_BASE_M = 3.6;
+/** The widest a long car swings out in a turn (m) */
+const SWING_MOST_M = 1.5;
+
+/**
+ * How far to the side of a way's middle a car's front axle goes (m, + to the right): out in a turn, as its rear axle cuts
+ * in, and until that is through. `s`: how far along the way the front axle is, on beyond its end
+ */
+export function swingAt(way: Lane, s: number, baseM: number): number {
+  const over = way.lengthM + baseM;
+  if (way.turn === 0 || s <= 0 || s >= over) return 0;
+  const half = Math.sin((Math.PI * s) / over);
+  // (a short one hardly has to)
+  const share = baseM > LONG_BASE_M ? 3 : 8;
+  return -way.turn * Math.min((baseM * baseM) / (share * way.radiusM), SWING_MOST_M) * half * half;
+}
+
 /** How fast a car may be `s` metres along a lane for the bends from there on (m/s) */
 export function bendSpeed(lane: Lane, s: number, hint: number): number {
   const { at, bend } = lane;
@@ -159,6 +181,7 @@ function bendsOf(lane: Lane): void {
     lane.radiusM = Math.min(lane.radiusM, radius);
     bend[i] = Math.sqrt(BEND_SIDE_MS2 * Math.min(radius, 1e4));
   }
+  lane.slowMs = Math.min(lane.speedMs, Math.sqrt(BEND_SIDE_MS2 * Math.min(lane.radiusM, 1e4)));
   for (let i = at.length - 2; i >= 0; i--) bend[i] = Math.min(bend[i], Math.sqrt(bend[i + 1] ** 2 + 2 * BEND_BRAKE_MS2 * (at[i + 1] - at[i])));
 }
 
@@ -194,22 +217,30 @@ export function parseTraffic(json: TrafficJson): TrafficNet {
       against: raw.o ?? -1,
       roomLeftM: raw.w?.[0] ?? 0,
       roomRightM: raw.w?.[1] ?? 0,
-      crossings: [],
+      place: -1,
+      versus: [],
       points,
       at,
       bend: new Float32Array(n),
       radiusM: Infinity,
+      slowMs: Infinity,
     };
   });
+  const ways: number[] = [];
+  for (const lane of lanes) {
+    if (lane.junction < 0) continue;
+    ways[lane.junction] ??= 0;
+    lane.place = ways[lane.junction]++;
+  }
   json.lanes.forEach((raw, id) => {
     for (const to of raw.n) lanes[to].from.push(id);
     for (const [other, from, to, otherFrom, otherTo, kind, gives] of raw.x ?? []) {
-      lanes[id].crossings.push({ other, from, to, otherFrom, otherTo, kind, gives });
-      lanes[other].crossings.push({ other: id, from: otherFrom, to: otherTo, otherFrom: from, otherTo: to, kind, gives: gives === 2 ? 2 : 1 - gives });
+      (lanes[id].versus[lanes[other].place] ??= []).push({ other, from, to, otherFrom, otherTo, kind, gives });
+      (lanes[other].versus[lanes[id].place] ??= []).push({ other: id, from: otherFrom, to: otherTo, otherFrom: from, otherTo: to, kind, gives: gives === 2 ? 2 : 1 - gives });
     }
   });
   for (const lane of lanes) bendsOf(lane);
-  return { lanes, bays: baysOf(json.rows), hides: new HidingGrid(json.hides) };
+  return { lanes, junctions: ways.length, bays: baysOf(json.rows), hides: new HidingGrid(json.hides) };
 }
 
 function baysOf(rows: number[][]): ParkingBays {
@@ -241,6 +272,15 @@ export class HidingGrid {
     const raw = atob(json.bits);
     this.bits = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) this.bits[i] = raw.charCodeAt(i);
+  }
+
+  /** Whether a point is inside a building */
+  inside(x: number, z: number): boolean {
+    const i = Math.floor((x - this.x) / this.cell);
+    const k = Math.floor((z - this.z) / this.cell);
+    if (i < 0 || k < 0 || i >= this.nx || k >= this.nz) return false;
+    const at = k * this.nx + i;
+    return (this.bits[at >> 3] & (1 << (at & 7))) !== 0;
   }
 
   /** Whether a building stands between two points on the ground plane */
