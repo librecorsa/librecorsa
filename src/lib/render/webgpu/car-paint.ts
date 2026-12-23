@@ -362,7 +362,11 @@ registerNodePatch("f1-livery", (material, ...args) => {
         .and(abs(lp.x).lessThan(w.rearWingAbsXMax))
         .and(ln.z.lessThan(w.rearWingNzMax));
       const wz = select(rearWing, max(wz0, w.rearWingWzMin), wz0);
-      const livCol = colTop.mul(wy).add(colSide.mul(wx)).add(colEnd.mul(wz)).div(max(wx.add(wy).add(wz), 1e-4)) as unknown as V3;
+      const blend = colTop.mul(wy).add(colSide.mul(wx)).add(colEnd.mul(wz)).div(max(wx.add(wy).add(wz), 1e-4));
+      // The front wing's flaps, where they look up, take the top view's colour
+      const besideNose = lp.z.greaterThan(fw.zMinTrigger).and(abs(lp.x).greaterThan(p.fwFlap.absXMin));
+      const flapTop = select(besideNose, smoothstep(p.fwFlap.nyFrom, p.fwFlap.nyTo, ln.y), 0.0);
+      const livCol = mix(blend, colTop, flapTop) as unknown as V3;
       const enabled = (liv ? liv.x : own("uLiveryEnabled", 0, "float")) as unknown as F;
       const strength = (liv ? liv.y : own("uLiveryCarbonStrength", 0, "float")) as unknown as F;
       finishLivery(self, enabled, livCol, lp, nrmRaw, { from: p.carbon.smoothFrom, to: p.carbon.smoothTo }, strength);

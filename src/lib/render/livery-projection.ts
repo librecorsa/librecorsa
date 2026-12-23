@@ -87,6 +87,12 @@ export const F1_PROJECTION = {
     yMax: 0.46,
     ySpan: 0.38,
   },
+  /** The front wing's flaps: faces beside the nose that look up, by the normal's height from (none) and to (all) */
+  fwFlap: {
+    absXMin: 0.2,
+    nyFrom: 0.25,
+    nyTo: 0.45,
+  },
   haloInner: {
     yMin: 0.8,
     zMin: -0.06,
@@ -211,6 +217,8 @@ export interface F1PointProjection {
   readonly end: F1SlotProjection;
   readonly haloInnerOverride: boolean;
   readonly haloFrontOverride: boolean;
+  /** How far the side and front views give way to the top view on the front wing's flaps (0..1) */
+  readonly flapTop: number;
   readonly midCarRearFade: number;
   readonly weights: {
     readonly wx: number;
@@ -266,6 +274,8 @@ export function projectF1Point(
   const midCarRearFade = isRear
     ? smoothstep(rf.midCarZFrom, rf.midCarZTo, lz) * smoothstep(rf.midCarYFrom, rf.midCarYTo, ly)
     : 0;
+  const flap = F1_PROJECTION.fwFlap;
+  const flapTop = lz > fw.zMinTrigger && Math.abs(lx) > flap.absXMin ? smoothstep(flap.nyFrom, flap.nyTo, ny) : 0;
 
   const wp = F1_PROJECTION.weights;
   const wx = Math.pow(Math.abs(nx), wp.xPower);
@@ -280,9 +290,9 @@ export function projectF1Point(
     wz = Math.max(wz, wp.rearWingWzMin);
   }
   const wSum = Math.max(wx + wy + wz, 1e-4);
-  const wTop = wy / wSum;
-  const wSide = wx / wSum;
-  const wEnd = wz / wSum;
+  const wTop = (wy + (wx + wz) * flapTop) / wSum;
+  const wSide = (wx * (1 - flapTop)) / wSum;
+  const wEnd = (wz * (1 - flapTop)) / wSum;
 
   const panelWeights: Partial<Record<F1PanelId, number>> = {};
   const addWeight = (panel: F1PanelId, w: number) => {
@@ -313,6 +323,7 @@ export function projectF1Point(
     end: { panel: endPanel, sample: endSample },
     haloInnerOverride,
     haloFrontOverride,
+    flapTop,
     midCarRearFade,
     weights: { wx, wy, wz, wTop, wSide, wEnd },
     panelWeights,
@@ -350,6 +361,7 @@ export function buildF1LiveryShaders(): F1LiveryShaderChunks {
   const b = p.bounds;
   const s = p.atlasSize;
   const fw = p.fwEndplate;
+  const flap = p.fwFlap;
   const halo = p.haloInner;
   const rf = p.rearFace;
   const ff = p.frontFace;
@@ -452,6 +464,11 @@ if ( uLiveryEnabled > 0.5 ) {
 \t\twz = max( wz, ${glslNum(w.rearWingWzMin)} );
 \t}
 \tvec3 livCol = ( colTop * wy + colSide * wx + colEnd * wz ) / max( wx + wy + wz, 1e-4 );
+\t// The front wing's flaps lean inwards and forwards, so the nose's flank and the endplate's sponsor came out smeared
+\t// over them: what looks up out there takes the top view's colour
+\tif ( lp.z > ${glslFixed2(fw.zMinTrigger)} && abs( lp.x ) > ${glslFixed2(flap.absXMin)} ) {
+\t\tlivCol = mix( livCol, colTop, smoothstep( ${glslFixed2(flap.nyFrom)}, ${glslFixed2(flap.nyTo)}, ln.y ) );
+\t}
 \tdiffuseColor.rgb = livCol;
 
 \t// Detect exposed dark carbon regions (linear max channel < 0.028) for subtle 2x2 twill sheen modulation
