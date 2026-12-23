@@ -102,13 +102,13 @@ function skin(stations: readonly Station[], fine: boolean): THREE.BufferGeometry
   for (let i = 0; i + 1 < rings.length; i++) {
     for (let k = 0; k + 1 < n; k++) {
       const [a, b, c, d] = [i * n + k, i * n + k + 1, (i + 1) * n + k, (i + 1) * n + k + 1];
-      index.push(a, c, b, b, c, d);
+      index.push(a, b, c, b, d, c);
     }
   }
   const last = (rings.length - 1) * n;
   for (let k = 1; k + 1 < n; k++) {
-    index.push(0, k, k + 1);
-    index.push(last, last + k + 1, last + k);
+    index.push(0, k + 1, k);
+    index.push(last, last + k, last + k + 1);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(Float32Array.from(positions), 3));
