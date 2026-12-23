@@ -276,6 +276,16 @@ The loudness along both drives stays within 0.4 LU of the old bank's. `scripts/a
 through the game's player without a browser. Not blind-tested against the old bank yet. The skid and the tyre rolling
 recordings are the same in both mods, so they come from Assetto Corsa and not from either author.
 
+### Two voices of its own, not chosen yet
+
+`scripts/audio/mix_lc_gt3_voice.py` (`--voice A` or `B`, on top of the mixed bank) makes the recordings the only thing
+heard: the simulated engine's loops just time them. Both are stereo, a bank of cylinders a side, with their own formants,
+balance, resonances, drive, overrun and gear changes. A keeps close to the mixed bank's spectrum; B reads slower
+recordings (deeper), brings up the NASCAR's cross-plane rumble and drives harder. The gear whine and final-drive loops
+are still the synthesized ones. Against the Ligier's and the NASCAR's banks the third-octave shape differs by 5-9 dB
+RMS on average, and no loop steps at its wrap. Through the gears, played in stereo, both sit within about 1.5 dB of the
+AMG GT3 and the BMW M4.
+
 ### Engine script
 
 Every number is tagged: [sourced] from published engine data or engineering texts, [calibrated] set so the

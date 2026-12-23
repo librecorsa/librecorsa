@@ -41,6 +41,8 @@ M = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(M)
 F1 = M.F1
 RATE = M.RATE
+# Both sides of a loop at a lower Vorbis quality than one: the bank stays under the sound suite's 3.4 MB
+STEREO_QUALITY = 2
 
 # A layer: (recordings, names along the revs, engine orders dB, everything else dB, formant low revs, formant at the top,
 # left dB, right dB)
@@ -199,7 +201,7 @@ def encode(ffmpeg: str, x: np.ndarray, path: Path) -> None:
     x = x if x.ndim == 2 else x[:, None]
     subprocess.run(
         [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", str(x.shape[1]),
-         "-i", "pipe:0", "-c:a", "libvorbis", "-q:a", str(F1.OGG_QUALITY), str(path)],
+         "-i", "pipe:0", "-c:a", "libvorbis", "-q:a", str(STEREO_QUALITY), str(path)],
         input=np.clip(x, -1, 1).astype("<f4").tobytes(), check=True,
     )
 
