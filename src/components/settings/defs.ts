@@ -1277,6 +1277,8 @@ export const frameRateCustom = slider({
   max: FPS_CAP_MAX,
   step: 1,
   bigStep: 10,
+  // Its long hint left the track no room beside it on a phone, and the first change moved it under the finger
+  steady: true,
   format: (v) => rt("fpsCap.options.fps", { fps: v }),
   read: (env) => env.settings.graphics.fpsCap || CUSTOM_FPS_START,
   write: (env, fps) => {
