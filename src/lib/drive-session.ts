@@ -8406,7 +8406,7 @@ export class DriveSession {
       // Phone tilt (phone-tilt.ts): a phone clamped in a controller steers it by its own tilt, with the touch tilt's
       // range, curve, dead zone, invert and straight ahead; the reader asks for it only while a controller drives
       const phoneTiltOn = settings.padTuning.phoneTilt && !renderer.xr.isPresenting;
-      phoneTilt.setWanted(phoneTiltOn);
+      phoneTilt.setWanted(phoneTiltOn, settings.touch.tiltZeroDeg);
       if (phoneTiltOn && settings.touch !== phoneTiltTouch) {
         const t = settings.touch;
         phoneTiltTouch = t;

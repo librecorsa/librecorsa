@@ -7,6 +7,7 @@ import {
   clearTouchInputs,
   fingerStillOn,
   currentSensorFrameAngle,
+  currentWheelHold,
   queueTouchShift,
   readScreenTilt,
   requestTiltPermission,
@@ -1588,7 +1589,7 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
       if (ev.beta === null && ev.gamma === null) return;
       heard = true;
       const frameAngle = currentSensorFrameAngle();
-      const deg = screenTiltDeg(ev.beta, ev.gamma, frameAngle);
+      const deg = screenTiltDeg(ev.beta, ev.gamma, frameAngle, currentWheelHold(frameAngle, tiltTuning.current.savedZero));
       if (deg === null) return;
       touchInput.tiltSteers = true;
       // Portrait uses a different angle scale than landscape: re-zero cleanly on portrait<->landscape switch
