@@ -371,6 +371,7 @@ function samePeerStats(a: readonly PeerNetStats[], b: readonly PeerNetStats[]): 
 
 export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackId = DEFAULT_TRACK_ID, onSelectTrack, onRestart }) => {
   const tx = useTranslations("game.simulator");
+  const txGrid = useTranslations("hud.pauseMenu.actions");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const nameplatesRef = useRef<OverheadNameplatesSink | null>(null);
   /** The drive on the mounted circuit: the scene, the car and the frame loop (created once the container exists) */
@@ -442,6 +443,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     seatPanel,
     boostLatch,
     mousePedalsWaiting,
+    settingGrid,
     tireCompound,
     tyreSetup,
     defaultTyreSetup,
@@ -4726,6 +4728,13 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           <p className="m-0 text-center text-[15px] font-semibold text-lc-chalk">
             {tx(preparingLights ? "preparingLights" : preparingGraphics ? "preparingGraphics" : "preparingCar")}
           </p>
+        </div>
+      ) : null}
+
+      {/* A race's start that waits for its cars to get into the physics (`V4AiField.startWaits`): the lights stay dark */}
+      {settingGrid && !broadcast ? (
+        <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 top-1/2 z-(--z-lc-toast) flex justify-center px-4">
+          <p className="m-0 rounded-lc-row bg-lc-void/70 px-4 py-2 text-center text-[15px] font-semibold text-lc-chalk">{txGrid("endingQualifying")}</p>
         </div>
       ) : null}
 

@@ -49,6 +49,12 @@ export interface V4FieldLinkLike {
   retire(slot: number): void;
   /** Each contact V4 records (car a, car b: 255 a wall, kind 0 car to car, …), once */
   onIncident: ((carA: number, carB: number, kind: number, severity: number, impactMs: number, trackSM: number) => void) | null;
+  /** Cars are still on their way into V4 (they go one after another). Absent: never */
+  readonly placing?: boolean;
+  /** V4's answers so far, to whatever the race asks of it */
+  readonly answers?: number;
+  /** Grid place `slot`'s car as last placed is in V4 (false: still on its way, or V4 refused it) */
+  placed?(slot: number): boolean;
   /** A race starts: V4's cars repaired, their dice from the field's seed and race count, its contact log cleared */
   startRace?(seed: number, raceCount: number): void;
   /** Lights out: syncs V4's lap-1 race clock to the green-flag moment */
@@ -176,6 +182,9 @@ const PACE_STEP = 0.002;
  */
 const PAGE_WET_PACE: boolean = false;
 
+/** A race's start waits for its cars no longer than this without an answer from V4 (s, of the page's driven frames) */
+const START_SILENT_S = 10;
+
 /** What V4AiField reads and sets of the field's own cars (`FieldCar`, private to it) */
 interface FieldCarView {
   code: string;
@@ -219,6 +228,11 @@ export class V4AiField extends AiOpponentField {
   private nextSnapshotS = 0;
   /** A flashback brings back V4's world, the player's car 0 included: the session doesn't put car 0 back itself */
   readonly restoresV4World = true;
+  /** A race's start waits for its cars (`startWaits`): for how long so far, and since V4's last answer (s) */
+  private startWaiting = false;
+  private startWaitedS = 0;
+  private startSilentS = 0;
+  private startAnswers = 0;
   /** The race's pit stops were dropped (V4 has no pit lane), once */
   private pitsDropped = false;
 
@@ -303,6 +317,41 @@ export class V4AiField extends AiOpponentField {
     // The ring for this grid on this device, before the first save (wasm memory never shrinks: never filled and cut)
     this.link.prepareSnapshots?.(v4SnapshotSlots(this.fieldCars.length, v4SnapshotBudgetMib(snapshotDevice())));
     for (const c of this.fieldCars) if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, standing ? 1 : 0);
+    this.startWaiting = true;
+    this.startWaitedS = this.startSilentS = 0;
+  }
+
+  /**
+   * A race's start waits until its cars are in V4: they go in one after another, each let down onto its springs first
+   * (some 0.1 s of the worker's time on a fast laptop, a second on a slow phone). The session lets no V4 time pass while
+   * this is true, for the lights (they run on V4's time, and would go out on a slow device with cars still missing) and
+   * for every car: in a race started again the first ones in would stand among the last race's, still driving.
+   *
+   * Asked each driven frame with the page's time since the last. False for good once every car is in, or once V4 has
+   * answered nothing for {@link START_SILENT_S}: a car not in by then, or one V4 refused, is out of this race
+   */
+  startWaits(dtS: number): boolean {
+    if (!this.startWaiting) return false;
+    this.startWaitedS += dtS;
+    const answers = this.link.answers ?? 0;
+    this.startSilentS = answers === this.startAnswers ? this.startSilentS + dtS : 0;
+    this.startAnswers = answers;
+    if (this.link.placing === true && this.startSilentS < START_SILENT_S) return true;
+    this.startWaiting = false;
+    for (const c of this.fieldCars) {
+      const slot = c.ai?.slot;
+      if (slot === undefined || this.link.placed?.(slot) !== false) continue;
+      c.retired = c.removed = true;
+      c.retiredAtS = this.raceClockS;
+      c.control?.retire();
+      this.log.info(`[sim] V4 race: car ${slot} did not get into V4; the race starts without it`);
+    }
+    return false;
+  }
+
+  /** How long the race's start has waited for its cars (s; 0: it doesn't) */
+  get startWaitS(): number {
+    return this.startWaiting ? this.startWaitedS : 0;
   }
 
   /**

@@ -1,7 +1,8 @@
 /**
  * V4FieldLink (node --import tsx src/lib/v4-field-link-test.ts): it puts each placed AI car into V4 (the AI track and
  * the field's line once, the car, its driver), says which cars the field may put back when stuck (driven, not held),
- * holds and frees them, and carries on where the sim lacks a call (told once, never sent again). On a fake V4 session
+ * holds and frees them, says when every car is in (a race's start waits for it), leaves no car behind when the race is
+ * left meanwhile, and carries on where the sim lacks a call (told once, never sent again). On a fake V4 session
  * and RISE Motordrome's track data (public/, hosted: `npm run fetch-dev-content`).
  */
 import { readFileSync } from "node:fs";
@@ -982,6 +983,97 @@ async function main(): Promise<void> {
     run("soft", 0, 40);
     check("17. slicks for rain tyres are told too", told() === 2, calls.join());
     link.dispose();
+  }
+
+  // 18. Cars on their way into V4 (a race's start waits for them): from the place asked for to the driver and the hold on
+  {
+    const { calls, link } = rig(ALL);
+    check("18. nothing on its way", !link.placing && !link.placed(3) && link.answers === 0);
+    link.place(3, car(100));
+    link.place(4, car(120));
+    link.setHold(3, 1);
+    link.setHold(4, 1);
+    check("18. two places asked for: both on their way", link.placing && !link.placed(3) && !link.placed(4));
+    const seen: string[] = [];
+    let last = link.answers;
+    for (let k = 0; k < 400 && link.placing; k++) {
+      await Promise.resolve();
+      if (link.answers < last) seen.push("answers fell");
+      last = link.answers;
+      if (link.placed(3) && !link.placed(4) && seen.length === 0) seen.push(calls.at(-1)!);
+    }
+    check("18. the first in once its hold is on, the second still on its way", seen[0] === "set_car_hold(3)", seen.join());
+    const then = link.answers;
+    await settle();
+    check("18. nothing on its way: V4 has answered the last car's hold too", link.answers === then, `${then} ${link.answers}`);
+    check("18. both in, each held; V4's answers were counted", !link.placing && link.placed(3) && link.placed(4) && calls.at(-1) === "set_car_hold(4)" && link.answers >= 10, `${calls.join()} ${link.answers}`);
+    link.place(3, car(300));
+    check("18. placed again: on its way again", link.placing && !link.placed(3) && link.placed(4));
+    link.dispose();
+    check("18. the race left: nothing is", !link.placing);
+  }
+  {
+    // Refused: not in, and nothing waits for it
+    const { during, link } = rig(ALL);
+    during.asked = (slot) => {
+      if (slot === 3) throw new Error("no ground there");
+    };
+    link.place(3, car(100));
+    link.place(4, car(120));
+    for (let k = 0; k < 6; k++) await settle();
+    check("18. a car V4 refuses: not in, the next one is, and nothing waits", !link.placing && !link.placed(3) && link.placed(4) && link.stats.placeFailures === 1, JSON.stringify(link.stats));
+    during.asked = undefined;
+    link.place(3, car(100));
+    for (let k = 0; k < 6; k++) await settle();
+    check("18. placed again, and taken: in", link.placed(3));
+  }
+  {
+    // Out of the race before it went in: it doesn't
+    const { calls, link } = rig(ALL);
+    link.place(3, car(100));
+    link.place(4, car(120));
+    link.retire(4);
+    for (let k = 0; k < 6; k++) await settle();
+    check("18. a car out of the race before its turn: never put in", !link.placing && calls.includes("spawn(3)") && !calls.includes("spawn(4)"), calls.join());
+  }
+
+  // 19. The race restarted while its cars are still going in: every car ends up where the second start put it, once each
+  // more at most (the one V4 was busy with), held as the second start wants it
+  {
+    const { calls, during, link } = rig(ALL);
+    const slots = [1, 2, 3, 4, 5];
+    const grid = (s0: number) => {
+      for (const s of slots) link.place(s, car(s0 - s * 8));
+      for (const s of slots) link.setHold(s, 1);
+    };
+    during.asked = (slot) => {
+      if (slot !== 3) return;
+      during.asked = undefined;
+      grid(400);
+    };
+    grid(200);
+    for (let k = 0; k < 20; k++) await settle();
+    const spawns = slots.map((s) => calls.filter((c) => c === `spawn(${s})`).length);
+    check("19. every car of the second start in, driven and held", !link.placing && slots.every((s) => link.placed(s) && !link.recoverable(s)) && link.stats.placeFailures === 0, JSON.stringify(link.stats));
+    check("19. the three that had gone in went in again, the others once", spawns.join() === "2,2,2,1,1", spawns.join());
+    check("19. each car's last word is its driver's, then its hold", slots.every((s) => calls.lastIndexOf(`set_car_hold(${s})`) > calls.lastIndexOf(`enable_ai_driver(${s})`) && calls.lastIndexOf(`enable_ai_driver(${s})`) > calls.lastIndexOf(`spawn(${s})`)), calls.join());
+  }
+
+  // 20. The race left while a car is on its way: no car of it stays behind in V4
+  {
+    const { calls, during, link } = rig(ALL);
+    during.asked = (slot) => {
+      if (slot === 4) link.dispose();
+    };
+    for (const s of [3, 4, 5]) link.place(s, car(100 + s * 8));
+    for (let k = 0; k < 8; k++) await settle();
+    check("20. left while V4 puts car 4 in: it leaves again, with no driver", calls.indexOf("retire_car(4)") > calls.indexOf("spawn(4)") && !calls.includes("enable_ai_driver(4)"), calls.join());
+    check("20. ...as does the one already in, and the next never goes in", calls.includes("retire_car(3)") && !calls.includes("spawn(5)") && !link.placing, calls.join());
+    const early = rig(ALL);
+    early.link.place(3, car(100));
+    early.link.dispose();
+    for (let k = 0; k < 8; k++) await settle();
+    check("20. left before its spawn was asked for: never put in", !early.calls.some((c) => c.startsWith("spawn")), early.calls.join());
   }
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);

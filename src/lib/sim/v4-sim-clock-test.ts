@@ -109,5 +109,23 @@ const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps;
   check("6. none of them left on the page's time", !/aiField\?\.update\(dtSeconds\)|replayClockS \+= dtSeconds|quali\.session\.update\(dtSeconds/.test(src));
 }
 
+// 7. A race's start waits for its cars (V4AiField.startWaits, asked with the page's time on driven frames only, so not
+// paused or in a menu): V4's frames stand for no time, the race's clocks stand with it, and neither the slow-motion watch
+// nor the automatic quality takes that for a device that can't keep up
+{
+  const src = readFileSync(new URL("../drive-session.ts", import.meta.url), "utf8");
+  const parts = [
+    "const v4Grid = driving && v4Play?.ready ? aiFieldOf(raceNow()) : null;",
+    "const gridWaits = v4Grid instanceof V4AiField && v4Grid.startWaits(dtSeconds);",
+    "const v4Hold = driving && (gridWaits || !v4Reads());\n      v4SimClock.held = v4Hold;",
+    "v4Play.frame(v4Inputs, gridWaits ? 0 : dtSeconds, nowMs);",
+    "if (driving && v4Reads() && !pageAway && !gridWaits) paceWatch.frame(",
+    "if (driving && !gridWaits && settingsNow.graphics.autoQuality && !inVr) {",
+    "if (driving && !gridWaits && draw && !inVr) {",
+  ];
+  const missing = parts.filter((p) => !src.includes(p));
+  check("7. a start that waits for its cars: no V4 time, no race time, no word of a slow device", missing.length === 0, missing.join(" | "));
+}
+
 console.log(`\n${checks - failures}/${checks} passed`);
 if (failures > 0) process.exit(1);

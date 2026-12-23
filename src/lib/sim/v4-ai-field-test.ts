@@ -4,7 +4,8 @@
  * the lights-out frame); a rolling start holds none; a race's pit stops are left out and said so; its fuel is from V4's
  * table, the same on every run, V4 is never asked to drive a lap for it (nor for the grid after qualifying: its worker
  * would step no race meanwhile), and a race longer than a tank burns none and says so; no car
- * V4 holds or that has no driver is put back by the marshals; a car out on an empty tank is out of fuel, not damaged; and a flashback goes back to V4's newest snapshot at or
+ * V4 holds or that has no driver is put back by the marshals; a race's start waits, no time passing, until V4 has its
+ * cars, and starts without one V4 refused or stopped answering about; a car out on an empty tank is out of fuel, not damaged; and a flashback goes back to V4's newest snapshot at or
  * before the moment, in a ring of one a second then one every 15 s, with the field's own state. On a fake link and RISE Motordrome's track data
  * (public/, hosted: `npm run fetch-dev-content`).
  */
@@ -722,6 +723,106 @@ function raceFuel(): void {
   const same = [...loads].every(([, [a, b]]) => a === b && a !== "not started");
   const onDry = loads.get("Fuel use on, clear")![0];
   check("18. ...and the same race has the same fuel on every run, dry or wet", same && onDry.split(" ").length === 3 && loads.get("Fuel use on, heavy_rain")![0] === onDry, JSON.stringify([...loads]));
+}
+
+// 19. A race's start waits until its cars are in V4, as the session asks it each driven frame: no time passes meanwhile,
+// so no car is missing when the lights go out (or stands on a rolling start's road among cars already moving)
+{
+  const DT = 1 / 60;
+  /** A field whose link takes its cars one by one: `take(slot)` puts one in, `answers` counts V4's answers */
+  const waiting = (nAi: number) => {
+    const r = rig(nAi);
+    const v4 = { in: new Set<number>(), out: new Set<number>(), answers: 0 };
+    const slots = Array.from({ length: nAi }, (_, i) => i + 1);
+    Object.defineProperties(r.link, {
+      placing: { get: () => slots.some((s) => !v4.in.has(s) && !v4.out.has(s)) },
+      answers: { get: () => v4.answers },
+      placed: { value: (s: number) => v4.in.has(s) },
+    });
+    /** One driven frame of the session: whether the start waited in it */
+    const frame = () => {
+      const waits = r.field.startWaits(DT);
+      r.field.update(waits ? 0 : DT);
+      return waits;
+    };
+    const seconds = (s: number) => {
+      let waited = 0;
+      for (let i = 0; i < Math.round(s * 60); i++) if (frame()) waited++;
+      return waited / 60;
+    };
+    const take = (slot: number) => (v4.in.add(slot), v4.answers++);
+    const cars = () => (r.field as unknown as { cars: { ai: { slot?: number } | null; retired: boolean; removed: boolean }[] }).cars.filter((c) => c.ai);
+    const gone = () => cars().filter((c) => c.retired || c.removed).map((c) => c.ai!.slot!).sort((a, b) => a - b).join();
+    const clock = () => (r.field as unknown as { raceTimeS: number }).raceTimeS;
+    return { ...r, v4, slots, frame, seconds, take, gone, clock };
+  };
+
+  {
+    const w = waiting(7);
+    w.field.startRace(true);
+    let waited = 0;
+    for (const s of w.slots) {
+      waited += w.seconds(1.5);
+      w.take(s);
+    }
+    check("19. standing: waits for as long as cars go in, past the 10 s, and says how long", Math.abs(waited - 10.5) < 0.02 && Math.abs(w.field.startWaitS - 10.5) < 0.02, `${waited} ${w.field.startWaitS}`);
+    check("19. ...with the lights dark and no car let go", phaseOf(w.field) === "lights" && w.field.lightsOn === 0 && !w.holds.some((h) => h.mode === 0));
+    let lightsS = 0;
+    let waits = 0;
+    while (phaseOf(w.field) === "lights" && lightsS < 30) {
+      if (w.frame()) waits++;
+      lightsS += DT;
+    }
+    check("19. every car in: the lights run their whole time from there", waits === 0 && lightsS > 5 && lightsS < 9 && w.field.startWaitS === 0, `${waits} ${lightsS}`);
+    check("19. ...and every car is let go in the frame they go out", w.holds.filter((h) => h.mode === 0 && h.frame === w.frameNow()).length === 7 && w.gone() === "", w.gone());
+    // A car placed again in the race (the marshals, a stop) holds nothing up
+    w.v4.in.delete(3);
+    const t0 = w.clock();
+    check("19. a car placed again mid-race: no wait", w.seconds(1) === 0 && w.clock() - t0 > 0.98 && w.gone() === "", w.gone());
+  }
+  {
+    const w = waiting(5);
+    w.field.startRace(false);
+    w.seconds(2);
+    const stood = w.clock();
+    for (const s of w.slots) w.take(s);
+    check("19. rolling: the race's clock stands too, then runs", stood === 0 && w.seconds(1) === 0 && w.clock() > 0.98, `${stood} ${w.clock()}`);
+  }
+  {
+    const w = waiting(5);
+    w.field.startRace(true);
+    for (const s of [1, 2, 4, 5]) w.take(s);
+    w.v4.out.add(3);
+    w.seconds(0.1);
+    check("19. a car V4 refused: the race starts without it, and its car there leaves V4", w.gone() === "3" && w.retired.includes(3) && !w.retired.includes(2) && w.infos.some((m) => m.includes("car 3")), `${w.gone()} ${w.infos.join()}`);
+    w.v4.out.clear();
+    w.v4.in.clear();
+    w.field.startRace(true);
+    check("19. it is in the next race again", w.gone() === "" && w.frame());
+  }
+  {
+    const w = waiting(5);
+    w.field.startRace(true);
+    for (const s of [1, 2, 3]) w.take(s);
+    const waited = w.seconds(9);
+    // (paused, in a menu, or the page hidden: the session does not ask, or the frame stands for no time)
+    for (let i = 0; i < 6000; i++) w.field.startWaits(0);
+    check("19. V4 silent for 9 s, then a pause: still waiting", Math.abs(waited - 9) < 0.02 && w.frame());
+    const more = w.seconds(5);
+    check("19. silent for 10 s of driven frames: on without the cars not in", more > 0.9 && more < 1.1 && w.gone() === "4,5", `${more} ${w.gone()}`);
+  }
+  {
+    const w = waiting(5);
+    w.field.startRace(true);
+    for (const s of [1, 2, 3]) w.take(s);
+    w.seconds(8);
+    // The race restarted while it waits: every car goes in anew
+    w.v4.in.clear();
+    w.field.startRace(true);
+    const waited = w.seconds(9);
+    for (const s of w.slots) w.take(s);
+    check("19. restarted while it waits: waits anew, its 10 s from the start again, no car lost", Math.abs(waited - 9) < 0.02 && !w.frame() && w.gone() === "", `${waited} ${w.gone()}`);
+  }
 }
 
 raceFuel();
