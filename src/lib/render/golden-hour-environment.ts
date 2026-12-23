@@ -154,8 +154,11 @@ const TOWN_HEIGHT_DEG = [11, 30] as const;
 const TOWN_NIGHT_GLOW = [0.034, 0.023, 0.013] as const;
 /** The share of the clear sky's blue the fill keeps between buildings (of SKY_FILL.dayShare) */
 const TOWN_SKY_SHARE = 0.2;
-/** The streets' probe grid takes the light of the sky the buildings hide, and the skyline here has taken it once already */
-const TOWN_ENV_GAIN = 1.6;
+/**
+ * The streets' probe grid takes the light of the sky the buildings hide, and the skyline here has taken it once already:
+ * given back, or the shade has under a fifteenth of the sunlit road's light, where a street has about a tenth
+ */
+const TOWN_ENV_GAIN = 2.2;
 const EXPOSURE = 1.15;
 /**
  * Post-tonemap contrast & saturation grade (DisplayGradeEffect): zeroed under GT7 tone mapping
@@ -754,6 +757,8 @@ const ENV_INTENSITY_KEYS: readonly Key[] = [[-18, 0.36], [-8, 0.36], [-3, 0.42],
 /** WebGL: rain by day opens the camera up by this much more. The road came out darker than the same road at night under its lamps */
 const RAIN_DAY_EXPOSURE = 0.3;
 const EXPOSURE_KEYS: readonly Key[] = [[-18, 1.85], [-8, 1.72], [-3, 1.55], [4, 1.32], [14, EXPOSURE], [35, 1.08], [70, 1.05]];
+/** A city's streets are in the shade most of the day, the more the lower the sun: the camera opens up for them (setTown) */
+const TOWN_EXPOSURE_KEYS: readonly Key[] = [[0, 1], [6, 1.2], [14, 1.3], [35, 1.12], [70, 1.05]];
 /**
  * The light the ground, the stands and the air send back by day, on top of the sky's own (WebGL; Ultra has its own light
  * and keeps the curves above). The hemisphere light is there already, so a paler fill costs nothing, and without it a
@@ -1406,6 +1411,7 @@ export function createGoldenHourEnvironment(
     scene.environmentIntensity = curve(ENV_INTENSITY_KEYS, e) * (1 - 0.25 * rain);
     if (town) scene.environmentIntensity *= TOWN_ENV_GAIN;
     baseExposure = curve(EXPOSURE_KEYS, e) * (1 + 0.3 * cloud);
+    if (town) baseExposure *= curve(TOWN_EXPOSURE_KEYS, e);
     if (webglLight) baseExposure *= 1 + RAIN_DAY_EXPOSURE * rain * (1 - nightShare);
     if (flood) {
       // Cloud does not dim a floodlight; rain and cloud keep their share of the haze
