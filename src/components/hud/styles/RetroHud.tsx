@@ -23,6 +23,7 @@ import React, { useMemo } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CarTelemetry } from "@/types/f1";
 import { onFreeRoamMap } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import {
   aidsActive,
@@ -53,6 +54,8 @@ import { worstPart } from "../damage-words";
 import { pedalLayers } from "../PedalBars";
 import { type WeatherHudState } from "../WeatherBadge";
 import { anchor, deltaColor, formatOnce, gearLabel, liveMessage, MiniMap, type HudDesignProps, type HudMap } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_COLOURS, type StreetMapLook } from "./street-map-painter";
 import {
   dayClock,
   driverLabel,
@@ -647,9 +650,34 @@ const ConditionPanel: React.FC<{ t: CarTelemetry }> = ({ t }) => {
 
 /* ---------------------------------------------------------------- Map */
 
+/** A free-roam map's streets, over the whole of the map's panel */
+const RETRO_STREETS: StreetMapLook = {
+  ...STREET_COLOURS,
+  w: 202,
+  h: 180,
+  corner: 12,
+  acrossM: 310,
+  carAt: 0.66,
+  street: "color-mix(in srgb, var(--tp-secondary) 88%, var(--tp-void))",
+  here: "var(--tp-primary)",
+  edge: "#0b0907",
+  ink: "#0b0907",
+  light: "var(--tp-primary)",
+  trap: "var(--tp-red)",
+  sprint: "var(--tp-cyan)",
+};
+
 const MapPanel: React.FC<Pick<HudDesignProps, "t" | "map" | "mapMode">> = ({ t, map, mapMode = "full" }) => {
   const corner = cornerLabel(t.currentTurnNumber, t.currentTurnName);
   const w = useRetroWords();
+  const streets = streetMapNet();
+  if (streets) {
+    return (
+      <Frame size="large">
+        <StreetMap net={streets} look={RETRO_STREETS} />
+      </Frame>
+    );
+  }
   return (
     <Frame size="large" faceClassName="flex flex-col gap-1.5 px-2.5 pt-2 pb-2">
       <MiniMap

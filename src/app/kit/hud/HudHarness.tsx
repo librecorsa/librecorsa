@@ -47,6 +47,7 @@ import { SIM_TELEMETRY_STYLE, SimTelemetryHud } from "@/components/hud/styles/Si
 import { HudPreview } from "@/components/settings/hud-preview";
 import { HUD_LAYOUTS, isHudPreset, ownsNotices, PHONE_HUD_ATTR, showsPhoneHud } from "@/lib/settings/hud-layouts";
 import { HUD_SCENARIOS, hudFixture, type HudScenario } from "./hud-fixture";
+import { runRoamFixture } from "./roam-fixture";
 import { LapSummary } from "@/components/hud/LapSummary";
 import { RaceControlBanner } from "@/components/hud/RaceControlBanner";
 import { RaceIncidentFeed } from "@/components/hud/RaceIncidentFeed";
@@ -355,7 +356,8 @@ function readGtLike(raw: string | null): GtLikeSettings {
  * `limits=1` race control's banner calling the lap deleted, `flag=blue|blueWarn|lapped` the blue flag (large for its
  * first seconds), after its warning, or a lapped car ahead, `pit=approach` the pit pill after a Box call on the way in.
  * `invalid=1` cuts the running lap for track limits, and `delta=none` draws the HUD before there is a lap to compare with; `aero=open` opens DRS / X-mode.
- * `track=<id>` puts the HUD on that map; on a free-roam one it is drawn as the game draws it there (no lap being timed).
+ * `track=<id>` puts the HUD on that map; on a free-roam one it is drawn as the game draws it there (no lap being timed),
+ * its street map round a car in a street, or driving with `drive=50` (roam-fixture.ts).
  * `chrome=0` drops the page's own switcher, for screenshots; `?previews=1`
  * shows every layout's picker picture instead.
  */
@@ -442,6 +444,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   const onChangePitStrategy = (patch: Partial<PitStrategyState>) =>
     setStrategy((s) => (fixture.t.pit ? { ...(s ?? fixture.t.pit.strategy), ...patch } : s));
   const { tracker } = useLapDeltaTracker(fixture.t, track.totalLengthM);
+  useEffect(() => runRoamFixture(new URLSearchParams(window.location.search)), []);
   const startCue = startView(fixture.t.startNotice, { lightsPhase: fixture.t.race?.phase === "lights", launchCue: Boolean(fixture.t.start) });
   const zoom = useUiZoom();
   const frameRef = useRef<HTMLDivElement>(null);
