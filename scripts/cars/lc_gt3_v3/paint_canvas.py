@@ -17,6 +17,8 @@ import skia
 from paint_map import PIECES, SIZE
 from paint_raster import shares, triangles
 
+ROOF_NUMBER = (0.0, 0.60)          # where the middle of the roof's start number lies: across the car and along it
+
 TYPES = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
@@ -151,6 +153,10 @@ class Canvas:
         """A mark on what faces up, read from ahead of the car, or from `behind` it"""
         where = self.N[:, 2] > 0.35
         return self.stamp(art, (x, y, None), up=(0, -1 if behind else 1, 0), where=where if only is None else where & self.on(*only), **kw)
+
+    def on_roof(self, art, **kw):
+        """The start number on the roof, the same place in every livery. It always reads from behind the car: the player looks at it from there all the time"""
+        return self.above(art, *ROOF_NUMBER, behind=True, only=("roof", "hatch"), **kw)
 
     def ahead(self, art, x, z, only=("nose",), **kw):
         """A mark on what faces forward"""

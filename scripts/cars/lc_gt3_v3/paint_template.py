@@ -82,6 +82,10 @@ def labels(px, c, dark, halo):
         arrow = T.polygon([(-0.5, -0.16), (0.1, -0.16), (0.1, -0.46), (0.75, 0.0), (0.1, 0.46), (0.1, 0.16), (-0.5, 0.16)])
         arrow.transform(skia.Matrix.RotateDeg(front) if kind != "front" else skia.Matrix.RotateDeg(-90))
         items = [words, T.moved(arrow, 0, -1.55 * tall, 1.1 * tall), T.moved(T.words("FRONT" if kind != "front" else "GROUND", 0.42 * tall, "bold", spread=0.06), 0, -2.75 * tall)]
+        if panel == "roof":                         # (the rule: paint_canvas.py, on_roof)
+            rule = T.words("THE NUMBER READS FROM BEHIND", 0.5 * tall, "bold", spread=0.06)
+            rule.transform(skia.Matrix.RotateDeg(90))
+            items.append(T.moved(rule, -7.5 * tall, 0))
         for p in items:
             pen = T.ink(halo, 0.36 * tall, skia.Paint.kRound_Join)
             g.drawPath(p, pen)

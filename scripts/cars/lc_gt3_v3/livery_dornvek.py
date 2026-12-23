@@ -151,7 +151,7 @@ def marks(c):
     # numbers and plates
     flank(plate(226), 0.050, 0.663)
     above(number(280), 0, -0.99)
-    above(number(400), 0, 0.60, only=("roof", "hatch"))
+    c.on_roof(number(400), **vinyl)
     # the title partner
     flank(title(104, WHITE), 0.060, 0.340)
     above(title(60, DARK), 0, -0.040, only=("banner",))

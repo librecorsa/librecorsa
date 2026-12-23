@@ -3,7 +3,8 @@ The paint's map: every painted panel unfolded flat onto one square picture, so t
 
 A piece is one panel, cut only along its shut lines and never mirrored: the two doors are two pieces, so lettering reads the right
 way round on both. Each is unfolded with as little stretch as its shape allows, to the same scale, and turned the way it is seen from
-outside the car: the sides upright, whatever faces up with the nose to the left, the nose from ahead. Its rolled edges and flanges carry
+outside the car: the sides upright, whatever faces up with the nose to the left, the nose from ahead. One rule for every livery drawn on it: the start
+number on the roof reads from behind the car (paint_canvas.py, on_roof), the one on the bonnet from ahead. A piece's rolled edges and flanges carry
 its colour on round the edge. Where the pieces lie is in LAYOUT, worked out once by pack(): empty it to have the next build look for places again.
 """
 import math

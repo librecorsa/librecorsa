@@ -45,7 +45,7 @@ def crest(c, lines):
     c.flank(number(0.215, BLACK), 0.085, 0.668)
     c.flank(name(0.088, WHITE), 0.075, 0.372)
     c.above(number(0.30, WHITE), 0, -1.00)
-    c.above(number(0.50, WHITE), 0, 0.62)
+    c.on_roof(number(0.50, WHITE))
     c.above(name(0.066, WHITE), 0, 1.99, behind=True, only=("deck",))
     c.lay(1.0, BLACK, c.on("banner"), **PLAIN)
     c.above(name(0.060, WHITE), 0, -0.03, only=("banner",))
