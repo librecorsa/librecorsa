@@ -307,9 +307,10 @@ export class V4AiField extends AiOpponentField {
 
   /**
    * A car's lap of fuel for the race's loads: V4's table of what the car burns a kilometre (v4-race-fuel.ts), the same
-   * on every device and in the wet, where a car burns less; never the TS car's lap, another engine's burn. V4 is asked
-   * for no lap of its own (`measure_lap`): it drives one in the worker that steps the race, which stood still for it,
-   * 4 s and more on a fast laptop
+   * on every device and in the wet; never the TS car's lap, another engine's burn. In 2.5 mm of water at RISE eight of
+   * nine cars measured burn 8 to 44 % less than their row, the CAT04 14 % more, which the margin and the lap in hand
+   * cover for some 25 laps. V4 is asked for no lap of its own (`measure_lap`): it drives one in the worker that steps
+   * the race, which stood still for it, 4 s and more on a fast laptop
    */
   protected override raceFuelLapOf(sim: SimulatorCar): RaceFuelLap | null {
     const lapM = this.v4Track.totalLengthM;
