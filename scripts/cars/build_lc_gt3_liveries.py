@@ -19,9 +19,10 @@ sys.path.insert(0, os.path.join(HERE, "lc_gt3_v3"))
 import paint_dust  # noqa: E402
 import paint_lines  # noqa: E402
 import paint_template  # noqa: E402
+from livery_factory import DIRECTIONS  # noqa: E402
 from paint_canvas import Canvas  # noqa: E402
 
-LIVERIES = {}
+LIVERIES = {**DIRECTIONS}
 
 
 def preview(a, lines):
