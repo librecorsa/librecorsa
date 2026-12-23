@@ -287,6 +287,8 @@ def arrange(glb):
     glass = doc["nodes"][glb.node("windscreen")]
     glass["name"] = doc["meshes"][glass["mesh"]]["name"] = "windshield"
     keep_cabin_dry(glb)
+    # A far car leaves out what is inside it, which the game too tells by the name: the engine bay is
+    next(m for m in doc["materials"] if m["name"] == "bay_details")["name"] = "interior_bay_details"
     # The screen on the dash shows a camera's picture, this many degrees wide, where the door mirrors reflect
     doc["nodes"][glb.node("MIRROR_0")]["extras"]["mirror"]["cameraDeg"] = 60
 
