@@ -20,9 +20,9 @@ SIZE, HIGH = 1024, 1344                         # columns and rows
 STRIPS = {"foil": (160, 0.8), "gold": (96, 0.8), "silicone": (48, 0.8), "steel": (32, 0.4), "sleeve": (48, 0.6), "duct": (32, 0.5), "heat": (64, 1.0), "fins": (64, 0.5), "wrap": (48, 0.5), "crackle": (96, 0.4)}
 TEAL = (0.004, 0.115, 0.130)
 # name: colour, roughness, metal
-PLAIN = {"black": ((0.013, 0.013, 0.014), 0.50, 0), "white": ((0.62, 0.62, 0.60), 0.45, 0), "tank": ((0.50, 0.49, 0.42), 0.38, 0), "coolant": ((0.040, 0.30, 0.27), 0.36, 0), "alloy": ((0.56, 0.56, 0.57), 0.34, 1),
+PLAIN = {"black": ((0.013, 0.013, 0.014), 0.50, 0), "white": ((0.62, 0.62, 0.60), 0.45, 0), "tank": ((0.50, 0.49, 0.42), 0.38, 0), "coolant": ((0.040, 0.30, 0.27), 0.36, 0), "alloy": ((0.52, 0.52, 0.53), 0.46, 1),
          "cast": ((0.30, 0.30, 0.305), 0.62, 0.85), "steel": ((0.34, 0.34, 0.35), 0.40, 1), "dark": ((0.050, 0.051, 0.055), 0.42, 1), "blue": ((0.010, 0.085, 0.42), 0.34, 0.80), "red": ((0.42, 0.010, 0.010), 0.34, 0.80),
-         "gold": ((0.62, 0.38, 0.10), 0.32, 1), "teal": (TEAL, 0.42, 0), "plank": ((0.150, 0.088, 0.042), 0.72, 0), "rubber": ((0.010, 0.010, 0.010), 0.88, 0), "tube": ((0.30, 0.305, 0.315), 0.42, 0), "yellow": ((0.60, 0.33, 0.012), 0.45, 0)}
+         "gold": ((0.55, 0.34, 0.09), 0.50, 1), "teal": (TEAL, 0.42, 0), "plank": ((0.150, 0.088, 0.042), 0.72, 0), "rubber": ((0.010, 0.010, 0.010), 0.88, 0), "tube": ((0.30, 0.305, 0.315), 0.42, 0), "yellow": ((0.60, 0.33, 0.012), 0.45, 0)}
 CELLS = ["socket", "turn", "pins", "cap", "coil", "clamp", "hot", "water", "oil", "badge_l", "badge_r", "vent", "mesh", "catch", "fuel", "pulley"]
 CELL, PATCH = 128, 64
 _foot, _y = {}, 0
@@ -81,15 +81,15 @@ def strips():
     for name, (h, mm) in STRIPS.items():
         u, v = np.meshgrid(np.arange(SIZE) + 0.0, np.arange(h) + 0.0)
         soft = D.cloud(rng, (h, SIZE), 40, 14)
-        if name in ("foil", "gold"):
-            tone = (0.74, 0.74, 0.75) if name == "foil" else (0.80, 0.50, 0.15)
+        if name in ("foil", "gold"):                        # both matt enough that the sun doesn't burn out on them
+            tone = (0.66, 0.66, 0.67) if name == "foil" else (0.60, 0.37, 0.11)
             fold = 1 - np.clip(np.abs(D.cloud(rng, (h, SIZE), 26, 12)) * 2.6, 0, 1)             # soft folds from being pressed on by hand
             z = 0.55 * fold + 0.10 * D.cloud(rng, (h, SIZE), 7, 5)
             if name == "foil":                              # a quilted blanket: a small dimple every 8 mm, a taped seam along its edge
                 a, b = (u + 5 * (np.floor(v / 10) % 2)) % 10 - 5, v % 10 - 5
                 z = z * 0.45 + 0.42 * np.clip(1 - np.hypot(a, b) / 4.5, 0, 1)
                 z = np.where(v > h - 24, 0.3 * z + 0.5, z)
-            c, r, m = (0.95 + 0.04 * fold + 0.03 * soft)[..., None] * np.array(tone), 0.31 + 0.03 * soft, 0.72 if name == "foil" else 0.88
+            c, r, m = (0.95 + 0.04 * fold + 0.03 * soft)[..., None] * np.array(tone), 0.46 + 0.05 * soft if name == "foil" else 0.54 + 0.06 * soft, 0.72 if name == "foil" else 0.80
             if name == "foil":
                 c = c * np.where((v > h - 27) & (v < h - 24), 0.62, 1.0)[..., None]
         elif name == "silicone":

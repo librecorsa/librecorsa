@@ -83,15 +83,22 @@ def duct(p):
     q = Part("lining")
     loft(q, inner[::2], CARBON)
     lined(p, q, CARBON, 0.0)
-    # its rim: a flange with the seal that the bonnet presses on
+    # its rim: a satin alloy frame, bent down a little way into the duct, with the seal on it that the bonnet presses on. Its bright edge is what shows
+    # from outside that this is an opening and not a black lid
     m2 = exit_mouth(0.019)
     rim = under(m2[:, 0], m2[:, 1], 0.026)
-    grid(p, np.stack([top, rim]), CARBON, closed_v=True, out=(0, 0, 1.0))
-    grid(p, np.stack([rim, rim - [0, 0, 0.004]]), CARBON, closed_v=True, out=rim - rim.mean(0))
+    down = unit(inner[-2] - top)
+    lip = top + unit(top.mean(0) - top) * 0.0012
+    f = Part("frame")
+    grid(f, np.stack([lip + down * 0.016, lip]), SHEET, closed_v=True, out=top.mean(0) - top)
+    grid(f, np.stack([lip, rim]), SHEET, closed_v=True, out=(0, 0, 1.0))
+    grid(f, np.stack([rim, rim - [0, 0, 0.004]]), SHEET, closed_v=True, out=rim - rim.mean(0))
+    p.merge(K.coloured(f, 0, "cast"))
     m3 = exit_mouth(0.013)
     s = Part("seal")
     tube(s, under(m3[:, 0], m3[:, 1], 0.0215), 0.0050, SHEET, segs=5, closed=True)
     p.merge(K.coloured(s, 0, "rubber"))
+    guide_vanes(p)
     # it is made in two halves: their flanges and rivets run round it
     a, b = (rows[3] + (rows[3] - rows[3].mean(0)) * k for k in (0.0, 0.052))
     for f in (a, b):
@@ -110,6 +117,26 @@ def duct(p):
         d = 1.0 if rows[t][j, 0] > 0.25 else -1.0
         at = 0.5 * (rows[t][j] + rows[t + 1][j]) + [0.0016 * d, 0, 0]
         patch(p, "catch", at, (0, -d, 0), (0, 0, 1.0), (0.030, 0.030))
+
+
+def guide_vanes(p):
+    """Four bent plates across the duct's mouth, that turn the air up and out. They stand where daylight still reaches, so whoever opens the bonnet
+    sees satin metal there instead of two black holes"""
+    mouth = exit_mouth(-0.0045)
+    front, rear = mouth[:, 1].min(), mouth[:, 1].max()
+    chord = np.array([(0.0, 0.034), (-0.010, 0.050), (-0.026, 0.064), (-0.048, 0.074)])           # from the upper edge: how far ahead, how far under the bonnet
+    q = Part("vanes")
+    for s in (0.20, 0.42, 0.64, 0.86):
+        y = front + (rear - front) * s
+        a, b = mouth, np.roll(mouth, -1, 0)
+        cut = (a[:, 1] - y) * (b[:, 1] - y) < 0
+        x = np.sort(a[cut, 0] + (b[cut, 0] - a[cut, 0]) * (y - a[cut, 1]) / (b[cut, 1] - a[cut, 1]))
+        G = np.stack([under(np.linspace(x[0], x[-1], 5), y + d, z) for d, z in chord])
+        thick = np.array([0, 0.0022, 0])
+        grid(q, G, SHEET, out=(0, -0.4, 1.0))
+        grid(q, G + thick, SHEET, out=(0, 0.4, -1.0))
+        grid(q, np.stack([G[0], G[0] + thick]), SHEET, out=(0, 0, 1.0))
+    p.merge(K.coloured(q, 0, "tube"))
 
 
 def radiator_back(p):

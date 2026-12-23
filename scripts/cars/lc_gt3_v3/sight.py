@@ -15,7 +15,7 @@ CLEAR = [k for k, d in TABLE.items() if "alpha" in d or "honeycomb" in d]
 AWAY = ("bonnet",)                             # parts that come off
 FAR = 0.30                                     # a triangle that sees nothing this far away, in any direction, is shut in
 BAY = "bay_"                                    # the parts under the bonnet: these stay only if an eye outside can see them
-REACH, DARK = 0.42, 0.34                       # how far off a thing still takes light away, and what is left where no light gets to
+REACH, DARK = 0.42, 0.60                       # how far off a thing still takes light away, and what is left where no light gets to (the game darkens hollows once more by itself)
 
 
 def directions(n):
