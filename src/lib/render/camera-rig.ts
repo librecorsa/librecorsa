@@ -249,6 +249,8 @@ const COVERAGE_SAMPLES = 9;
 const MIN_CLEAR_SHARE = 0.6;
 /** How far over a camera the ground is looked for (m): a camera under it is inside an embankment */
 const BURIED_REACH_M = 60;
+/** Other placements kept per station for Music replay's shots: enough for variety, and the search stops there */
+const SHOT_VARIANTS = 3;
 /**
  * Fallback placements for a blocked station: [side multiplier, offset from centreline (m), extra height (m)], in order
  * of preference (the first fully clear one is taken, else the one that sees the most): the other side, closer in,
@@ -536,6 +538,7 @@ export class TracksideBroadcastDirector {
       const height = HEIGHTS_M[k % HEIGHTS_M.length];
       for (const [sideMul, offset, extraH] of OCCLUSION_ALTERNATIVES) {
         const curve = this.buildDolly(this.centreS[k], this.stationSide[k] * sideMul, offset, height + extraH);
+        if (this.variants[k].length >= SHOT_VARIANTS) break;
         if (curve.points[0].distanceToSquared(this.curves[k].points[0]) < 1) continue;
         if ((yield* clearShare(curve, this.centreS[k], 1)) >= 1) this.variants[k].push(curve);
       }
