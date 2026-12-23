@@ -38,7 +38,8 @@ const Way: React.FC<{
   control?: StartClutchControl;
   plus?: StartClutchControl;
   danger?: boolean;
-  holdWord: string;
+  /** Absent: a press of the control does it */
+  holdWord?: string;
 }> = ({ action, label, hold, control, plus, danger = false, holdWord }) => (
   <span className="relative inline-flex">
     <Button
@@ -54,7 +55,7 @@ const Way: React.FC<{
     >
       {control ? (
         <span className="inline-flex items-center gap-1">
-          <span className="lc-mono text-[10px] uppercase opacity-80">{holdWord}</span>
+          {holdWord ? <span className="lc-mono text-[10px] uppercase opacity-80">{holdWord}</span> : null}
           {plus ? (
             <>
               <Control control={plus} />
@@ -76,7 +77,7 @@ const Way: React.FC<{
  * The car cannot move: why, in plain words, and the two ways out (playtest, Dec 2026: cars that would not drive after
  * a crash with no word of why, one left on the racing line for three races). A tow to the pits and retiring from the
  * race, each with the control to hold on the device the player drives with, and as buttons for the pointer and the
- * touch screen. A stalled engine gets its restart first (the manual start's cue, `StallCue`), the ways out once it has
+ * touch screen. In free roam the one way out is back on the road, at once. A stalled engine gets its restart first (the manual start's cue, `StallCue`), the ways out once it has
  * stayed stalled. While the tow is under way it counts it down.
  *
  * In the notice column whatever the HUD's "Race messages" setting says, and with the HUD hidden: without it the
@@ -114,6 +115,7 @@ export const RecoveryPrompt: React.FC<{
       retireConfirm: tx("retireConfirm"),
       retireAsk: tx("retireAsk"),
       towTitle: tx("towTitle"),
+      road: tx("road"),
     }),
     [tx],
   );
@@ -158,9 +160,12 @@ export const RecoveryPrompt: React.FC<{
   const detail =
     r.cause === "damage" ? L.detail[r.reason ?? "damage"] : r.cause === "stalled" ? null : L.detail[r.cause];
   const ways =
-    r.tow || r.retire ? (
+    r.tow || r.retire || r.road ? (
       <span className="flex flex-wrap items-center justify-center gap-2">
         {r.tow ? <Way action="tow" label={towWords.tow} hold={r.tow.hold} control={r.tow.control} holdWord={L.hold} /> : null}
+        {r.road ? (
+          <Way action="road" label={L.road} hold={r.road.hold ?? 0} control={r.road.control} holdWord={r.road.hold === undefined ? undefined : L.hold} />
+        ) : null}
         {r.retire ? (
           <Way
             action="retire"

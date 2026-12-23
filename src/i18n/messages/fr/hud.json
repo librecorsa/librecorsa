@@ -535,6 +535,7 @@
       "pending": "En attente",
       "gridStart": "Départ sur la grille",
       "backToStart": "Retour au départ",
+      "backOnRoad": "Retour sur la route",
       "rollingStart": "Départ lancé",
       "standingStart": "Départ arrêté",
       "flyingLap": "Tour lancé",
@@ -1978,7 +1979,8 @@
     "retireAsk": "Abandonner la course ? Recommencez pour confirmer",
     "towTitle": "Remorquage",
     "towing": "Aux stands, équipe à l’œuvre · {seconds} s",
-    "recovering": "Les commissaires dégagent la voiture · {seconds} s"
+    "recovering": "Les commissaires dégagent la voiture · {seconds} s",
+    "road": "Retour sur la route"
   },
   "stallPrompt": {
     "text": "Vous calez ? <b>Embrayage auto</b> gère l’embrayage pour vous, et le moteur ne cale plus jamais.",

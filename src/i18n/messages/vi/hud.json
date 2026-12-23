@@ -535,6 +535,7 @@
       "pending": "Đang chờ",
       "gridStart": "Xuất phát từ vạch",
       "backToStart": "Về điểm xuất phát",
+      "backOnRoad": "Trở lại đường",
       "rollingStart": "Xuất phát lăn bánh",
       "standingStart": "Xuất phát đứng yên",
       "flyingLap": "Vòng chạy đà",
@@ -1978,7 +1979,8 @@
     "retireAsk": "Bỏ cuộc đua này? Thực hiện lại để xác nhận",
     "towTitle": "Kéo xe",
     "towing": "Trong pit, đội kỹ thuật đang sửa · {seconds} s",
-    "recovering": "Nhân viên đường đua đang cứu hộ xe · {seconds} s"
+    "recovering": "Nhân viên đường đua đang cứu hộ xe · {seconds} s",
+    "road": "Trở lại đường"
   },
   "stallPrompt": {
     "text": "Hay chết máy? <b>Côn tự động</b> xử lý côn thay bạn, nên xe không bao giờ chết máy.",

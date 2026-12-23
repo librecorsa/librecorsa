@@ -535,6 +535,7 @@
       "pending": "未反映",
       "gridStart": "グリッドスタート",
       "backToStart": "スタート地点に戻る",
+      "backOnRoad": "道路に戻る",
       "rollingStart": "ローリングスタート",
       "standingStart": "スタンディングスタート",
       "flyingLap": "フライングラップ",
@@ -1978,7 +1979,8 @@
     "retireAsk": "リタイアしますか？もう一度操作して確定",
     "towTitle": "牽引中",
     "towing": "ピットで修復作業中 · {seconds}秒",
-    "recovering": "マーシャルが車両を回収中 · {seconds}秒"
+    "recovering": "マーシャルが車両を回収中 · {seconds}秒",
+    "road": "道路に戻る"
   },
   "stallPrompt": {
     "text": "エンストしませんか？<b>オートクラッチ</b>をオンにすると自動でクラッチ操作します。",

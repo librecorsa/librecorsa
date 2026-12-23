@@ -535,6 +535,7 @@
       "pending": "Ausstehend",
       "gridStart": "Startaufstellung",
       "backToStart": "Zurück zum Start",
+      "backOnRoad": "Zurück auf die Straße",
       "rollingStart": "Fliegender Start",
       "standingStart": "Stehender Start",
       "flyingLap": "Fliegende Runde",
@@ -1978,7 +1979,8 @@
     "retireAsk": "Rennen aufgeben? Zum Bestätigen wiederholen",
     "towTitle": "Abschleppen",
     "towing": "In der Boxengasse, Crew arbeitet · {seconds} s",
-    "recovering": "Streckenposten bergen das Auto · {seconds} s"
+    "recovering": "Streckenposten bergen das Auto · {seconds} s",
+    "road": "Zurück auf die Straße"
   },
   "stallPrompt": {
     "text": "Motor abgewürgt? <b>Auto-Kupplung</b> kuppelt für dich, so geht der Motor nie aus.",

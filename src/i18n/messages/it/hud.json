@@ -535,6 +535,7 @@
       "pending": "In attesa",
       "gridStart": "Partenza da griglia",
       "backToStart": "Torna alla partenza",
+      "backOnRoad": "Torna in strada",
       "rollingStart": "Partenza lanciata",
       "standingStart": "Partenza da fermo",
       "flyingLap": "Giro lanciato",
@@ -1978,7 +1979,8 @@
     "retireAsk": "Ritirarti dalla gara? Ripeti per confermare",
     "towTitle": "Rimorchio",
     "towing": "Ai box, meccanici al lavoro · {seconds} s",
-    "recovering": "I commissari recuperano l’auto · {seconds} s"
+    "recovering": "I commissari recuperano l’auto · {seconds} s",
+    "road": "Torna in strada"
   },
   "stallPrompt": {
     "text": "Ti si spegne il motore? <b>Frizione automatica</b> gestisce la frizione per te, così il motore non si spegne mai.",

@@ -24,6 +24,8 @@ import {
 } from "@/lib/track-data";
 import { CIRCUIT_TYPE_LABELS, getTrackInfo, isFreeRoam } from "@/lib/track-registry";
 import { noRacesHere } from "@/lib/free-roam";
+import { putBackOnRoad } from "@/lib/back-on-road";
+import { keyLabel } from "@/lib/input/bindings";
 import { useBackGesture } from "@/lib/back-gesture";
 import type { ChassisSetup } from "@/lib/sim/car-setup";
 import { pendingRaceSetupKeys, raceStartKindOf, type RaceSetup, type RaceStartKind } from "@/lib/sim/race-setup";
@@ -41,7 +43,7 @@ import { MultiplayerPanel, type MultiplayerPanelProps } from "./MultiplayerPanel
 import { PerfReportCard } from "./PerfReportCard";
 import { LeaderboardPanel, type LeaderboardPanelProps } from "./LeaderboardPanel";
 import { focusables, focusInZone, focusOnHover, focusZone, useFocusNav } from "@/components/menu/useFocusNav";
-import { useInputMode } from "@/components/menu/input-mode";
+import { padButtonName, useInputMode } from "@/components/menu/input-mode";
 import { TrackQualityBadge } from "@/components/menu/menu-content-ui";
 import { HeroAction, RailRow, RESET_ROW_PROMPT, ShellPrompts, usePanelReadingOrder, useRowResettable } from "@/components/menu/menu-shell";
 import { Button, Card, ConfirmDialog, exitDelay, ScreenTransition, Tabs, Tooltip, useNotifications, usePresence } from "@/components/ui";
@@ -421,6 +423,14 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
     },
     [onResetCar, onTogglePause]
   );
+  // Free roam: the car on the nearest street, and the drive goes on from there. A room's guests too, not one watching
+  const watchingRoom = Boolean(props.watching && props.lobby);
+  const backOnRoadAndResume = useCallback(() => {
+    putBackOnRoad();
+    requestAnimationFrame(() => {
+      if (mounted.current) onTogglePause();
+    });
+  }, [onTogglePause]);
   // Start race from practice switches the session to the race and closes the menu, as Restart race does
   const { onToggleAiOpponents } = props;
   const startRaceAndResume = useCallback(() => {
@@ -451,6 +461,18 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   const trackInfo = getTrackInfo(ACTIVE_TRACK_ID);
   const tx = useTranslations("hud.pauseMenu");
   const freeRoam = isFreeRoam(trackInfo);
+  // The control for Back on the road while driving; a controller with no button for it holds Restart (drive-session.ts)
+  const txLaunch = useTranslations("hud.launchCue");
+  const keysAndButtons = props.settings;
+  const roadControl = useMemo(() => {
+    const pad = keysAndButtons?.padButtons;
+    if (mode === "pad") {
+      if (pad?.backOnRoad != null) return padButtonName(pad.backOnRoad, family);
+      return pad?.restart != null ? txLaunch("holdNamed", { control: padButtonName(pad.restart, family) }) : undefined;
+    }
+    const key = props.touchInput ? undefined : keysAndButtons?.keys.backOnRoad?.[0];
+    return key ? tx("quick.key", { key: keyLabel(key) }) : undefined;
+  }, [mode, family, props.touchInput, keysAndButtons, tx, txLaunch]);
 
   const tabs = useMemo(
     () =>
@@ -506,6 +528,18 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
               highlight: pendingRestart,
               icon: "restart" as const,
               run: () => (restartAsks ? setAsking("restart") : restartAndResume(false)),
+            },
+          ]
+        : []),
+      ...(freeRoam && !watchingRoom
+        ? [
+            {
+              id: "road",
+              use: "back_on_road" as const,
+              label: tx("actions.backOnRoad"),
+              detail: roadControl,
+              icon: "backOnRoad" as const,
+              run: backOnRoadAndResume,
             },
           ]
         : []),
@@ -603,6 +637,9 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       pendingRestart,
       startWord,
       restartAndResume,
+      watchingRoom,
+      roadControl,
+      backOnRoadAndResume,
       onEndQualifying,
       endingQualifying,
       endQualifyingAndResume,

@@ -84,6 +84,7 @@ import {
   Plus,
   RadioTower,
   RectangleGoggles,
+  Road,
   RotateCcw,
   RotateCw,
   ScrollText,
@@ -282,6 +283,7 @@ export const ICONS = {
   ghost: Ghost,
   time: Clock,
   corners: CornerDownRight,
+  backOnRoad: Road,
 
   // Car
   fuel: Fuel,

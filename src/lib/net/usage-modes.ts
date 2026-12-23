@@ -135,7 +135,7 @@ export function usageExtrasOf(raw: Record<string, unknown>): UsageExtras {
 export const PAUSE_USES = [
   "opened",
   // The rail
-  "resume", "restart", "flying_lap", "renderer", "end_qualifying", "race", "replay", "vr", "settings", "main_menu",
+  "resume", "restart", "back_on_road", "flying_lap", "renderer", "end_qualifying", "race", "replay", "vr", "settings", "main_menu",
   // The tabs, chosen (Quick settings is open first: chosen means came back to it)
   "tab_quick", "tab_conditions", "tab_garage", "tab_corners", "tab_multiplayer", "tab_lap_times", "tab_feedback",
   // Quick settings changed
