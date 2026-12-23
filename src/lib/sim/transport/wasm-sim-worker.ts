@@ -37,7 +37,9 @@
  *
  * `autoStep`: each new command advances the sim by its `frame_dt_s` (whole fixed steps, the rest carried, at most
  * 0.1 s a command). Off, only `step` moves it (replays, headless checks). In shared mode a new command is noticed
- * through `Atomics.waitAsync` on the wake word, never a blocking wait (that would starve the message queue).
+ * through `Atomics.waitAsync` on the wake word, never a blocking wait (that would starve the message queue). A worker
+ * that is behind has its next command waiting already and never gets to that wait: it lets the messages in between two
+ * commands instead, or the page's calls would go unanswered for as long as it stays behind.
  *
  * Worker-safe: no DOM, no three.js. `createWasmWorkerCore(port, deps)` runs headlessly over any message port; the
  * module binds itself to `self` only inside a real dedicated worker.
@@ -171,6 +173,21 @@ function defaultWaitWake(sab: SimSharedBufferView, seen: number): Promise<unknow
     return r.async ? (r.value as Promise<unknown>) : Promise.resolve(r.value);
   }
   return new Promise((resolve) => setTimeout(resolve, 4));
+}
+
+/**
+ * One turn of the message queue: the messages already waiting are taken before it resolves. (A message to itself: browsers
+ * hold a timer back 4 ms and more)
+ */
+function messageTurn(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(0);
+  });
 }
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -347,15 +364,24 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
 
   /** Shared mode with autoStep: wakes on the wake word, steps when a new command is there */
   async function pump(): Promise<void> {
+    // The last command's steps are done and nothing has been waited for since: no message can have come in
+    let straightOn = false;
     while (!disposed && !dead && sab) {
       if (sab.load("cmd_write_seq") !== lastCmdSeq) {
+        if (straightOn) {
+          straightOn = false;
+          await messageTurn();
+          continue;
+        }
         // Through the queue, so a step / dispose message and a command never interleave
         queue = queue.then(() => {
           if (!disposed && !dead && takeCommand()) advance();
         });
         await queue.catch(() => undefined);
+        straightOn = true;
         continue;
       }
+      straightOn = false;
       await waitWake(sab, sab.load("wake_word"));
     }
   }

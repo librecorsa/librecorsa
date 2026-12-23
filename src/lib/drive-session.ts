@@ -473,6 +473,8 @@ const stallNeutralWords = perLanguage(neutralWords);
 export const DEFAULT_AERO_PRESET: AeroSetupPreset = "balanced";
 /** Longest frame (s) simulated in full; must not exceed the physics' own F1Physics2026.MAX_CATCH_UP_S */
 const MAX_FRAME_CATCH_UP_S = F1Physics2026.MAX_CATCH_UP_S;
+/** An AI race's start that waits for its cars longer than this says so (s) */
+const SETTING_GRID_AFTER_S = 2;
 
 // Keyboard-only input shaping: a key press becomes a pedal squeeze, not a step
 /** A moment this car touched another in an online race: the other car's code, on the replay's and the race's clocks */
@@ -892,6 +894,8 @@ export interface DriveSnapshot {
   qualifying: boolean;
   /** The mouse pedals are on and wait for the pointer to come back to the middle of the window (mouse-pedals.ts) */
   mousePedalsWaiting: boolean;
+  /** An AI race's start has waited a while for V4 to take its cars (`V4AiField.startWaits`): the lights stay dark */
+  settingGrid: boolean;
 }
 
 /** A lost WebGL context: whether the page was hidden at the time, and where the player was */
@@ -951,6 +955,7 @@ export function idleDriveSnapshot(track: BuiltTrackData): DriveSnapshot {
     keptReplay: null,
     qualifying: false,
     mousePedalsWaiting: false,
+    settingGrid: false,
   };
 }
 
@@ -2309,6 +2314,7 @@ export class DriveSession {
       keptReplay: null,
       qualifying: false,
       mousePedalsWaiting: false,
+      settingGrid: false,
     };
 
     /**
@@ -8476,7 +8482,14 @@ export class DriveSession {
       const driving = !inMenu && !frozen && !replaying && !watching && !device.wheelLost;
       // V4 has no pose of this car yet (its spawn, or one starting the run over, is on its way): the car stands where it
       // was put and no clock runs until it has one. V4 takes the frame's inputs meanwhile, so it answers on its first step
-      const v4Hold = driving && !v4Reads();
+      // Nor does V4's time pass while an AI race's cars are still on their way into V4: its lights run on it, and on a
+      // slow device they went out with some of the grid not there yet. In a race started again the ones already in stood
+      // among the last race's cars, still driving, and were hit off their grid spots
+      const v4Grid = driving && v4Play?.ready ? aiFieldOf(raceNow()) : null;
+      const gridWaits = v4Grid instanceof V4AiField && v4Grid.startWaits(dtSeconds);
+      const settingGrid = gridWaits && v4Grid.startWaitS >= SETTING_GRID_AFTER_S;
+      if (settingGrid !== this.snapshot.settingGrid) this.publish({ settingGrid });
+      const v4Hold = driving && (gridWaits || !v4Reads());
       v4SimClock.held = v4Hold;
       // The race's time this frame: V4's own while it runs the cars, so a V4 starved of CPU shows as slow motion, never
       // as slower laps (the field's clock, its laps, gaps and bests, the timed race, the flashback's reach, the pit, tow
@@ -9181,7 +9194,7 @@ export class DriveSession {
             v4CarTel ? v4CarTel.speedKmh / 3.6 : 0,
             v4CarTel ? v4CarTel.gear !== 0 : false
           );
-          v4Play.frame(v4Inputs, dtSeconds, nowMs);
+          v4Play.frame(v4Inputs, gridWaits ? 0 : dtSeconds, nowMs);
           // The autopilot, and the cool-down with it, is V4's driver (nothing is asked of V4 until one is first wanted)
           if (physics.aiAutopilot || v4DriverLink !== null) {
             v4PlayerDriver().drivePlayer(
@@ -9954,7 +9967,8 @@ export class DriveSession {
 
       // How V4 kept up with the real clock (sim-pace-watch.ts): a lap in slow motion goes on no board, and an AI race
       // that stays behind is told so. After the laps: one just completed is judged on its own frames
-      if (driving && v4Reads() && !pageAway) paceWatch.frame(rawDtSeconds, simDtS, v4CarTel!.lapCount);
+      // (a grid that waits for its cars stands on purpose)
+      if (driving && v4Reads() && !pageAway && !gridWaits) paceWatch.frame(rawDtSeconds, simDtS, v4CarTel!.lapCount);
       if (aiField && paceWatch.takeSlowWarning()) for (const listener of slowDeviceListeners) listener();
 
       // The braking guide the player is shown, and the HUD's target speed and braking cue from it while it follows the
@@ -12081,8 +12095,9 @@ export class DriveSession {
         }
       }
 
-      // Automatic quality: judged on the frames drawn while driving (not paused, in a menu or a replay)
-      if (driving && settingsNow.graphics.autoQuality && !inVr) {
+      // Automatic quality: judged on the frames drawn while driving (not paused, in a menu or a replay, nor while a race
+      // waits for its cars: the worker is at its busiest then, and nothing moves)
+      if (driving && !gridWaits && settingsNow.graphics.autoQuality && !inVr) {
         governorFed = true;
         if (draw) {
           if (resolutionGraceFromMs < 0) resolutionGraceFromMs = nowMs;
@@ -12117,7 +12132,7 @@ export class DriveSession {
         governor.interrupt();
       }
       // The bug report's frame rate: the same frames, whether or not the automatic quality is on
-      if (driving && draw && !inVr) {
+      if (driving && !gridWaits && draw && !inVr) {
         if (firstDrivingFrameMs < 0) firstDrivingFrameMs = nowMs;
         if (lowFps?.frame(nowMs, nowMs - firstDrivingFrameMs, STEP_DOWN.startGraceMs, pacer.cap, displayRate.intervalMs)) {
           console.info(`[gpu] under ${LOW_FPS} fps on integrated graphics (${gpuName}): the menus suggest High performance`);
@@ -12141,7 +12156,7 @@ export class DriveSession {
           console.info(`[gpu] the page is held near 30 fps (${displayRate.intervalMs.toFixed(1)} ms): the menus suggest the battery saver`);
           this.publish({ browserAdvice: { kind: "held30", touch: touchGraphics } });
         }
-      } else if (!driving) lowFps?.interrupt();
+      } else if (!driving || gridWaits) lowFps?.interrupt();
 
       // Paused or in menus: 4 Hz keeps remote players current without burning 30 Hz HUD commits.
       // Driving: 30 Hz on desktop, 20 Hz on touch devices to reduce mobile main-thread React overhead.
