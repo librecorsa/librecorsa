@@ -372,7 +372,7 @@ export class SimVisualFxManager {
   private graphicsQuality: 'low' | 'medium' | 'high' = 'high';
   /** Auto-quality `farCars` rung: earlier instanced-pool & far-LOD handover and halved CPU puff/debris budgets */
   private simplerOpponents = false;
-  /** Very Low's other cars: all drawn by the pool, without the parts nobody sees */
+  /** Very Low's other cars: all drawn by the pool, the near ones too */
   private leanOpponents = false;
   /** Active puff particle budget (scaled by quality and halved under `simplerOpponents`) */
   private particleBudget: number = PARTICLE_BUDGET.high;

@@ -242,7 +242,7 @@ import { offroadUniforms } from "@/lib/render/offroad-uniforms";
 import { GrassEdge, type GpuReadback } from "@/lib/render/grass-edge";
 import { applyRetroreflection, retroUniforms, updateRetroBeams } from "@/lib/render/retroreflection";
 import { LEAN_SCENERY_DENSITY, LEAN_SCENERY_REACH, setSceneryDensityScale, setSceneryReach, SHORT_SCENERY_DENSITY, SHORT_SCENERY_REACH, ULTRA_REACH } from "@/lib/render/scenery-instances";
-import { setLeanCars, thinWithin } from "@/lib/render/car-lod";
+import { thinWithin } from "@/lib/render/car-lod";
 import { leanCircuit } from "@/lib/render/lean-circuit";
 import { customInUse } from "@/lib/render/custom-graphics";
 import { setSurfaceDetailQuality, surfaceMotion, surfaceQuality } from "@/lib/render/surface-detail";
@@ -4652,7 +4652,6 @@ export class DriveSession {
       crowds?.setTier(crowdTier());
       visualFx.setGraphicsQuality(plan.smokeLevel);
       visualFx.setSimplerOpponents(Boolean(plan.farCars));
-      setLeanCars(Boolean(plan.leanCars));
       visualFx.setLeanOpponents(Boolean(plan.leanCars));
       applyLeanCircuit();
       visualFx.setMaxVisibleCars(resolveMaxVisibleCars(g.maxVisibleCars, plan.carsLevel, touchGraphics));

@@ -292,7 +292,7 @@ export interface RenderPlan {
   trackLevel?: "low" | "medium" | "high";
   /** Custom graphics: the scene buffer's MSAA samples */
   samples?: 2 | 4;
-  /** Very Low's cars: the others' simpler meshes and far level sooner, the player's own thinned (visual-fx.ts) */
+  /** Very Low's other cars: all drawn by the instanced pool, the near ones too (visual-fx.ts) */
   leanCars?: boolean;
   /** The lowest trackside detail: thinner trees, and the circuit with less to draw (lean-circuit.ts) */
   leanTrackside?: boolean;
