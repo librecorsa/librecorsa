@@ -104,6 +104,8 @@ export interface AsphaltNodeArgs {
       rainRoughness: number;
       stretch: number;
       share: number;
+      /** The most it adds (asphalt-sheen.ts BEAM_SHEEN_MAX) */
+      max: number;
       coneCos: number;
       coneInnerCos: number;
       cover: readonly [number, number, number, number, number];
@@ -751,7 +753,8 @@ registerNodePatch("asphalt-sheen", (material, ...args) => {
               });
             });
           });
-          (reflected.directSpecular as V3).addAssign(vec3(...sheenK.color).mul(sheen.mul(cover).mul(s.mirror).mul(sheenK.share)));
+          const shine = sheen.mul(cover).mul(s.mirror).mul(sheenK.share).toVar();
+          (reflected.directSpecular as V3).addAssign(vec3(...sheenK.color).mul(shine.div(shine.div(sheenK.max).add(1.0))));
         });
       });
       return lm;

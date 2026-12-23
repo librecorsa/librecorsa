@@ -122,11 +122,6 @@ export interface AiRace {
   /** A flashback brings back the V4 world, the player's car 0 included */
   readonly restoresV4World?: boolean;
   /**
-   * The field's own flying lap of its car, alone at full pace (s): the qualifying grid's reference (V4's `measure_lap`;
-   * null until measured). Absent: the session's (the line check's lap, or a copy of the car on its autopilot)
-   */
-  readonly refLapS?: number | null;
-  /**
    * Live eligibility flags for each non-player car keyed by standing `driverCode` (`car.label`), used by track-limits
    * illegal-overtake checks so pitting, retired, off-track, or spun/crawling cars are never counted as racing passes.
    */

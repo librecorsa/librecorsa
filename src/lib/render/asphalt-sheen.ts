@@ -556,6 +556,7 @@ export function applyAsphaltSheen(material: THREE.MeshStandardMaterial, mask: Ra
         rainRoughness: BEAM_SHEEN_RAIN_ROUGHNESS,
         stretch: BEAM_SHEEN_STRETCH,
         share: BEAM_SHEEN_SHARE,
+        max: BEAM_SHEEN_MAX,
         coneCos: Math.cos(CONE_OUTER_RAD),
         coneInnerCos: Math.cos(CONE_OUTER_RAD * BEAM_SHEEN_CONE_SOFT),
         cover: BEAM_SHEEN_COVER,

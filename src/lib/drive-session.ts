@@ -35,6 +35,7 @@ import {
   CarHeadlights,
   canSessionGetDark,
   carHasHeadlights,
+  drawSpotShadow,
   headlightSpotCountFor,
   prepareHeadlightMaterialsUnder,
   resolveHeadlightStates,
@@ -199,6 +200,7 @@ import { CarBrakeCurve } from "@/lib/input/v4-brake-map";
 import { V4_BRAKE_DEFAULTS, v4BrakeTrial } from "@/lib/input/v4-brake-trial";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
 import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
+import { V4HudWait } from "@/lib/v4-hud-wait";
 import { V4PitLane } from "@/lib/v4-pit-lane";
 import { V4FallWatch } from "@/lib/sim/v4-fall-watch";
 import { V4GridHold } from "@/lib/sim/v4-grid-hold";
@@ -476,6 +478,8 @@ const stallNeutralWords = perLanguage(neutralWords);
 export const DEFAULT_AERO_PRESET: AeroSetupPreset = "balanced";
 /** Longest frame (s) simulated in full; must not exceed the physics' own F1Physics2026.MAX_CATCH_UP_S */
 const MAX_FRAME_CATCH_UP_S = F1Physics2026.MAX_CATCH_UP_S;
+/** An AI race's start that waits for its cars longer than this says so (s) */
+const SETTING_GRID_AFTER_S = 2;
 
 // Keyboard-only input shaping: a key press becomes a pedal squeeze, not a step
 /** A moment this car touched another in an online race: the other car's code, on the replay's and the race's clocks */
@@ -895,6 +899,8 @@ export interface DriveSnapshot {
   qualifying: boolean;
   /** The mouse pedals are on and wait for the pointer to come back to the middle of the window (mouse-pedals.ts) */
   mousePedalsWaiting: boolean;
+  /** An AI race's start has waited a while for V4 to take its cars (`V4AiField.startWaits`): the lights stay dark */
+  settingGrid: boolean;
 }
 
 /** A lost WebGL context: whether the page was hidden at the time, and where the player was */
@@ -954,6 +960,7 @@ export function idleDriveSnapshot(track: BuiltTrackData): DriveSnapshot {
     keptReplay: null,
     qualifying: false,
     mousePedalsWaiting: false,
+    settingGrid: false,
   };
 }
 
@@ -1999,9 +2006,6 @@ export class DriveSession {
       publishQualifying();
       // In the rain the AI cars lap slower, as they race (the reference laps are dry)
       const weather = Math.max(0.5, getTrackEnv().weatherPaceScale(physics));
-      // V4's own lap of the car, where its field has measured one since qualifying began
-      const v4RefS = q.field.refLapS;
-      if (v4RefS && v4RefS > 0) q.ref = { lapMs: Math.round(v4RefS * 1000), base: AUTOPILOT_REF_BASE, car: null, lap0: 0, simS: 0 };
       q.field.qualifying = {
         playerMs: q.session.bestMs,
         refLapMs: q.ref.lapMs !== null ? Math.round(q.ref.lapMs / weather) : null,
@@ -2019,10 +2023,10 @@ export class DriveSession {
       // The plan check on the line this car drives here (the road cars' own, where it passed theirs)
       const check = planCheckFor(vehicleNow, physics.racingLineId ?? "f1");
       let ref: NonNullable<typeof quali>["ref"];
-      // (the field's own V4 lap, else the measured one, else the plan's)
-      const v4RefS = field.refLapS ?? v4LapS(track.id, vehicleNow);
+      // (V4's lap where the table has one, else the plan's. V4 isn't asked to drive one now: its worker steps this car)
+      const v4RefS = v4LapS(track.id, vehicleNow);
       if (v4RefS && v4RefS > 0) {
-        // A V4 field's own lap of the car (V4's AI driver alone at full pace): the grid from V4's pace
+        // V4's AI driver alone at full pace: the grid from V4's pace
         ref = { lapMs: Math.round(v4RefS * 1000), base: AUTOPILOT_REF_BASE, car: null, lap0: 0, simS: 0 };
       } else if (check?.ok && check.physicsLapS > 0) {
         ref = { lapMs: Math.round(check.physicsLapS * 1000), base: LINE_CHECK_REF_BASE, car: null, lap0: 0, simS: 0 };
@@ -2331,6 +2335,7 @@ export class DriveSession {
       keptReplay: null,
       qualifying: false,
       mousePedalsWaiting: false,
+      settingGrid: false,
     };
 
     /**
@@ -2376,6 +2381,8 @@ export class DriveSession {
      * and its place on the lap (`v4OnLap`) are last frame's as drawn
      */
     const v4Reads = (): boolean => v4DrewCar && v4CarTel !== null;
+    /** The page's HUD: V4's, but not the last race's while a grid waits for its cars */
+    const v4HudWait = new V4HudWait<SabHudRuntime>((hud) => host.onV4SabHud?.(hud));
     /** The barrier time the track-limit judge read last was V4's (a hand-over gives it none for a frame: no false touch) */
     let wallJudgedFromV4 = false;
     /**
@@ -2620,7 +2627,7 @@ export class DriveSession {
         }
         hud?.setLapClock(v4Lap);
         v4HudTold = hud;
-        host.onV4SabHud?.(hud);
+        v4HudWait.tell(hud);
       };
       void import("@/lib/v4-session-adapter")
         .then(({ V4PlaySession }) =>
@@ -8500,7 +8507,14 @@ export class DriveSession {
       const driving = !inMenu && !frozen && !replaying && !watching && !device.wheelLost;
       // V4 has no pose of this car yet (its spawn, or one starting the run over, is on its way): the car stands where it
       // was put and no clock runs until it has one. V4 takes the frame's inputs meanwhile, so it answers on its first step
-      const v4Hold = driving && !v4Reads();
+      // Nor does V4's time pass while an AI race's cars are still on their way into V4: its lights run on it, and on a
+      // slow device they went out with some of the grid not there yet. In a race started again the ones already in stood
+      // among the last race's cars, still driving, and were hit off their grid spots
+      const v4Grid = driving && v4Play?.ready ? aiFieldOf(raceNow()) : null;
+      const gridWaits = v4Grid instanceof V4AiField && v4Grid.startWaits(dtSeconds);
+      const settingGrid = gridWaits && v4Grid.startWaitS >= SETTING_GRID_AFTER_S;
+      if (settingGrid !== this.snapshot.settingGrid) this.publish({ settingGrid });
+      const v4Hold = driving && (gridWaits || !v4Reads());
       v4SimClock.held = v4Hold;
       // The race's time this frame: V4's own while it runs the cars, so a V4 starved of CPU shows as slow motion, never
       // as slower laps (the field's clock, its laps, gaps and bests, the timed race, the flashback's reach, the pit, tow
@@ -9205,7 +9219,8 @@ export class DriveSession {
             v4CarTel ? v4CarTel.speedKmh / 3.6 : 0,
             v4CarTel ? v4CarTel.gear !== 0 : false
           );
-          v4Play.frame(v4Inputs, dtSeconds, nowMs);
+          v4Play.frame(v4Inputs, gridWaits ? 0 : dtSeconds, nowMs);
+          v4HudWait.frame(gridWaits, v4Reads());
           // The autopilot, and the cool-down with it, is V4's driver (nothing is asked of V4 until one is first wanted)
           if (physics.aiAutopilot || v4DriverLink !== null) {
             v4PlayerDriver().drivePlayer(
@@ -9978,7 +9993,8 @@ export class DriveSession {
 
       // How V4 kept up with the real clock (sim-pace-watch.ts): a lap in slow motion goes on no board, and an AI race
       // that stays behind is told so. After the laps: one just completed is judged on its own frames
-      if (driving && v4Reads() && !pageAway) paceWatch.frame(rawDtSeconds, simDtS, v4CarTel!.lapCount);
+      // (a grid that waits for its cars stands on purpose)
+      if (driving && v4Reads() && !pageAway && !gridWaits) paceWatch.frame(rawDtSeconds, simDtS, v4CarTel!.lapCount);
       if (aiField && paceWatch.takeSlowWarning()) for (const listener of slowDeviceListeners) listener();
 
       // The braking guide the player is shown, and the HUD's target speed and braking cue from it while it follows the
@@ -11286,6 +11302,7 @@ export class DriveSession {
               }
             : null,
         });
+        nightLights?.setCabin(view.anchor !== null && camAnchors ? camChassis : null, camAnchors?.cockpit.pos);
         // Road detail blur (surface-detail.ts surfaceMotion): the camera's travel along the ground since the last drawn
         // frame; a cut (a camera change, a replay scrub) or the setting off draws the detail as always
         if (settingsNow.graphics.roadDetailBlur && !inMenu) {
@@ -11695,18 +11712,12 @@ export class DriveSession {
         }
         carHeadlights.setFlash(playerFlashing && !replaying);
         carHeadlights.setLensesLit(garageLensesLit);
-        // Daylight drowns a dipped beam (Ultra's own lights keep their strength)
-        const beamShare = webgpuKit ? 1 : beamDaylightShare(skyConditions.elevationDeg);
+        // Daylight drowns a dipped beam
+        const beamShare = beamDaylightShare(skyConditions.elevationDeg);
         carHeadlights.setDaylight(beamShare);
         carHeadlights.setEnabled(headlights.player, playerBrakingNow, camera, view.anchor !== null && (!replaying || rp.focusedCarId === "player"));
         // Ultra's shaped headlight draws its shadow only while it shines, and not once the rung took it
-        if (carHeadlights.shaped) {
-          const shadowed = planNow?.beams === true;
-          for (const spot of carHeadlights.spotLights) {
-            spot.shadow.autoUpdate = shadowed && spot.intensity > 0;
-            spot.shadow.intensity = shadowed ? 1 : 0;
-          }
-        }
+        if (carHeadlights.shaped) for (const spot of carHeadlights.spotLights) drawSpotShadow(spot, planNow?.beams === true);
         // Its rear lamps light its spray red: dim tail lamps by day, brighter with the lights on and braking
         visualFx.setPlayerLamps((headlights.player ? 1 : 0.3) + (playerBrakingNow ? 0.7 : 0));
         visualFx.setHeadlights(headlights.opponents, camera, skyConditions.elevationDeg, wx.rainIntensity);
@@ -11720,7 +11731,7 @@ export class DriveSession {
         // Ultra's real lights take over from the map's pools and the merged beams
         const realLamps = nightLights !== null && planNow?.lamps === true;
         venueNight?.setLampPools(!realLamps);
-        nightLights?.update(nightShareOf(skyConditions.elevationDeg), beamScratch, beamCount, rainCamPos, realLamps);
+        nightLights?.update(nightShareOf(skyConditions.elevationDeg), beamScratch, beamCount, rainCamPos, realLamps, beamShare);
         // Ultra's beams in the air: the player's headlights, every other car's, the circuit's lamps
         if (postFx.setVolumeLights && planNow?.volumetric === true) {
           // each lamp's own beam from its lens (the merged beams start half a metre above the lamps, between them:
@@ -12110,8 +12121,9 @@ export class DriveSession {
         }
       }
 
-      // Automatic quality: judged on the frames drawn while driving (not paused, in a menu or a replay)
-      if (driving && settingsNow.graphics.autoQuality && !inVr) {
+      // Automatic quality: judged on the frames drawn while driving (not paused, in a menu or a replay, nor while a race
+      // waits for its cars: the worker is at its busiest then, and nothing moves)
+      if (driving && !gridWaits && settingsNow.graphics.autoQuality && !inVr) {
         governorFed = true;
         if (draw) {
           if (resolutionGraceFromMs < 0) resolutionGraceFromMs = nowMs;
@@ -12146,7 +12158,7 @@ export class DriveSession {
         governor.interrupt();
       }
       // The bug report's frame rate: the same frames, whether or not the automatic quality is on
-      if (driving && draw && !inVr) {
+      if (driving && !gridWaits && draw && !inVr) {
         if (firstDrivingFrameMs < 0) firstDrivingFrameMs = nowMs;
         if (lowFps?.frame(nowMs, nowMs - firstDrivingFrameMs, STEP_DOWN.startGraceMs, pacer.cap, displayRate.intervalMs)) {
           console.info(`[gpu] under ${LOW_FPS} fps on integrated graphics (${gpuName}): the menus suggest High performance`);
@@ -12170,7 +12182,7 @@ export class DriveSession {
           console.info(`[gpu] the page is held near 30 fps (${displayRate.intervalMs.toFixed(1)} ms): the menus suggest the battery saver`);
           this.publish({ browserAdvice: { kind: "held30", touch: touchGraphics } });
         }
-      } else if (!driving) lowFps?.interrupt();
+      } else if (!driving || gridWaits) lowFps?.interrupt();
 
       // Paused or in menus: 4 Hz keeps remote players current without burning 30 Hz HUD commits.
       // Driving: 30 Hz on desktop, 20 Hz on touch devices to reduce mobile main-thread React overhead.
