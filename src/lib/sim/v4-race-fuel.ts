@@ -18,6 +18,12 @@ import table from "./v4-fuel-per-km.json";
 
 /** On top of the table's burn: another circuit may ask more of the car than the three it was measured on */
 export const V4_FUEL_TABLE_MARGIN = 1.1;
+/**
+ * The margin on a lap under `TIGHT_LAP_M`, slow corners one after another: at Spielberg's inner layout (0.9 km) the AMG
+ * burns 1.46 times its row a kilometre and the Liana 1.28, a prototype under one
+ */
+export const V4_FUEL_TIGHT_MARGIN = 1.5;
+const TIGHT_LAP_M = 1000;
 /** The run from the back of a full grid to the line (m), for a check made before the grid is drawn */
 const GRID_RUN_M = 250;
 
@@ -47,7 +53,7 @@ export function v4TableFuelLap(vehicle: string | undefined, lapM: number, lapS?:
     kgPerLap: (row.kgPerKm * lapM) / 1000,
     lapS: lapS !== undefined && lapS > 0 ? lapS : lapM / (row.kmh / 3.6),
     tankKg,
-    margin: V4_FUEL_TABLE_MARGIN,
+    margin: lapM < TIGHT_LAP_M ? V4_FUEL_TIGHT_MARGIN : V4_FUEL_TABLE_MARGIN,
   };
 }
 
