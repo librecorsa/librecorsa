@@ -2534,7 +2534,7 @@ export class DriveSession {
       const look = carAxis.set(0, 0, 1).applyQuaternion(drivenQuat());
       const to = placeOnRoad(streets, x, z, look.x, look.z, {
         groundY: (gx, gz) => (physics.groundQuery?.query(gx, gz, 1e4, roadGroundHit) ? roadGroundHit.height : null),
-        others: latestRemotePeers.map((p) => p.position),
+        others: [...latestRemotePeers.map((p) => p.position), ...(cityTraffic?.play.sim.takenRound(x, z, 250) ?? [])],
       });
       if (!to) return false;
       roadMovedAtMs = nowMs;

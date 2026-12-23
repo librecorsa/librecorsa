@@ -38,6 +38,8 @@ const PRESS_MS3 = 14;
 const FLASH_M = 55;
 /** The eye jumps further than this in a step (m): the player is somewhere else, and so is the traffic */
 const JUMP_M = 120;
+/** Where a car will be counts as taken this far ahead in time (s): it could not stop for one put down in front of it */
+const SOON_S = [0, 0.8, 1.6];
 /** Behind something that stands there for no reason a driver keeps this much more room, to get round it (m) */
 const KEEP_MORE_M = 3.6;
 /** That close to the light's line it may only be waiting (m) */
@@ -137,6 +139,13 @@ export class TrafficSim {
       if (car.on && (car.x - x) ** 2 + (car.z - z) ** 2 < reach * reach) out[n++] = car;
     }
     return n;
+  }
+
+  /** Where the cars round a place are, and where they come in the next moments: nobody should be put down there (rarely asked) */
+  takenRound(x: number, z: number, reach: number): { x: number; z: number }[] {
+    const cars: TrafficCar[] = [];
+    this.near(x, z, reach, cars);
+    return cars.flatMap((car) => SOON_S.map((t) => ({ x: car.x + car.dirX * car.v * t, z: car.z + car.dirZ * car.v * t })));
   }
 
   /** Something hit a car: from now on it moves so (m/s, and rad/s, + to the left), then stands there with its hazards on */

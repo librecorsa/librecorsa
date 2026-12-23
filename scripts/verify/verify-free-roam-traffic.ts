@@ -8,6 +8,7 @@
  *   npx tsx scripts/verify/verify-free-roam-traffic.ts
  */
 import { existsSync, readFileSync } from "node:fs";
+import { TAKEN_AHEAD_M, TAKEN_ASIDE_M } from "../../src/lib/back-on-road";
 import { BLINK_HAZARD, BLINK_LEFT, BLINK_RIGHT, DRIVES, STRUCK, type TrafficCar, type TrafficModel } from "../../src/lib/traffic/car";
 import { AMBER, GREEN, RED, signalAspect } from "../../src/lib/traffic/lights";
 import { CROSSES, laneAt, MERGES, parseTraffic, PARTS, type TrafficJson, type TrafficNet } from "../../src/lib/traffic/net";
@@ -370,6 +371,29 @@ run(small, {
   },
 });
 check("a player who does not wait at the junctions is let through", hits < 1 / STEP_S, `${(hits * STEP_S).toFixed(1)} s in touch with somebody in 4 minutes`);
+// It is put back on the road somewhere, over and over, where the way back finds room between the cars (back-on-road.ts)
+let [landings, crushed, spot] = [0, 0, 0];
+run(small, {
+  seed: 8,
+  perKm: 14,
+  minutes: 10,
+  ...there,
+  each: (sim, t) => {
+    const step = Math.round(t / STEP_S);
+    if (step % 250 === 0) sim.player.on = false;
+    if (!sim.player.on && t > 20) {
+      const l = small.lanes[(spot = (spot + 7) % small.lanes.length)];
+      if (l.junction >= 0 || l.lengthM < 40) return;
+      putPlayer(sim, l.id, 12 + ((spot * 37) % (l.lengthM - 24)), 0);
+      const { x, z, dirX, dirZ } = sim.player;
+      const taken = sim.takenRound(x, z, 250).some((o) => Math.abs((o.x - x) * dirX + (o.z - z) * dirZ) < TAKEN_AHEAD_M && Math.abs((o.z - z) * dirX - (o.x - x) * dirZ) < TAKEN_ASIDE_M);
+      if (taken) sim.player.on = false;
+      else landings++;
+    }
+    if (sim.player.on) for (const c of sim.cars) if (c.on && overlap(boxOf(c), playerBox(sim)) > 0) crushed++;
+  },
+});
+check("a car put back on the road is not run into", landings > 40 && crushed === 0, `${landings} times, ${crushed} steps in touch`);
 // It follows one and flashes
 let [asked, moved] = [0, 0];
 for (let seed = 10; seed < 18; seed++) {
