@@ -22,7 +22,8 @@ import {
   getTrackData,
   inDeadZone,
 } from "@/lib/track-data";
-import { getTrackInfo } from "@/lib/track-registry";
+import { CIRCUIT_TYPE_LABELS, getTrackInfo, isFreeRoam } from "@/lib/track-registry";
+import { noRacesHere } from "@/lib/free-roam";
 import { useBackGesture } from "@/lib/back-gesture";
 import type { ChassisSetup } from "@/lib/sim/car-setup";
 import { pendingRaceSetupKeys, raceStartKindOf, type RaceSetup, type RaceStartKind } from "@/lib/sim/race-setup";
@@ -449,6 +450,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   const panelId = useId();
   const trackInfo = getTrackInfo(ACTIVE_TRACK_ID);
   const tx = useTranslations("hud.pauseMenu");
+  const freeRoam = isFreeRoam(trackInfo);
 
   const tabs = useMemo(
     () =>
@@ -457,19 +459,19 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
         { id: "settings" as const, label: tx("tabs.quick"), icon: "options" as const },
         ...(conditionsPanel ? [{ id: "conditions" as const, label: tx("tabs.conditions"), icon: "conditions" as const }] : []),
         { id: "setup" as const, label: tx("tabs.garage"), icon: "garage" as const },
-        // No jumping round the circuit in an online race
-        ...(mpRace || career ? [] : [{ id: "corners" as const, label: tx("tabs.corners"), icon: "corners" as const }]),
+        // No jumping round the circuit in an online race; a free-roam map has no corners to practise nor laps to list
+        ...(mpRace || career || freeRoam ? [] : [{ id: "corners" as const, label: tx("tabs.corners"), icon: "corners" as const }]),
         ...(props.careerDrive ? [] : [{ id: "multiplayer" as const, label: tx("tabs.multiplayer"), icon: "multiplayer" as const }]),
-        ...(leaderboardPanel ? [{ id: "leaderboard" as const, label: tx("tabs.lapTimes"), icon: "lapTimes" as const }] : []),
+        ...(leaderboardPanel && !freeRoam ? [{ id: "leaderboard" as const, label: tx("tabs.lapTimes"), icon: "lapTimes" as const }] : []),
         // A bug report from where it happened: the car's place on the circuit and a picture of the scene go with it. The
         // title menu's name for the same form
         ...(props.reportFacts ? [{ id: "report" as const, label: tx("tabs.feedback"), icon: "feedback" as const }] : []),
       ] satisfies { id: Panel; label: string; icon: IconName }[],
-    [leaderboardPanel, mpRace, career, props.careerDrive, conditionsPanel, props.reportFacts, tx]
+    [leaderboardPanel, mpRace, career, freeRoam, props.careerDrive, conditionsPanel, props.reportFacts, tx]
   );
   // The race's field and rules, where this session has them to change: not a career round, and in practice not on a
-  // hill climb (one car on the road at a time: there is no race to start)
-  const raceRules = Boolean(props.onChangeRaceSetup) && (aiOpponents || mpRace || !getActivePointToPoint());
+  // hill climb (one car on the road at a time: there is no race to start) nor in free roam
+  const raceRules = Boolean(props.onChangeRaceSetup) && (aiOpponents || mpRace || !noRacesHere());
   // Practice with the switch to a race at hand: the rail offers the race itself
   const raceOffered = raceRules && !aiOpponents && !mpRace && Boolean(props.onToggleAiOpponents);
   const raceLabel = raceOffered ? tx("actions.raceTheAi") : tx("actions.raceSettings");
@@ -497,7 +499,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
             {
               id: "grid",
               use: "restart" as const,
-              label: pendingRestart ? tx("actions.applyAndRestart") : aiOpponents || mpRace ? tx("actions.restartRace") : tx("actions.gridStart"),
+              label: pendingRestart ? tx("actions.applyAndRestart") : aiOpponents || mpRace ? tx("actions.restartRace") : freeRoam ? tx("actions.backToStart") : tx("actions.gridStart"),
               detail:
                 career?.restartNote ??
                 (ownAiRace ? (pendingRestart ? tx("actions.applyAndRestartDetail", { start: startWord }) : startWord) : undefined),
@@ -507,7 +509,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
             },
           ]
         : []),
-      ...(canFly
+      ...(canFly && !freeRoam
         ? [
             {
               id: "flying",
@@ -595,6 +597,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       canRestart,
       restartAsks,
       canFly,
+      freeRoam,
       career,
       ownAiRace,
       pendingRestart,
@@ -751,6 +754,8 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                   ? `${tx("header.lap", { lap: displayLap })} · ${raceClockText(race)}`
                   : race?.totalLaps
                   ? tx("header.lapOf", { lap: displayLap, total: race.totalLaps })
+                  : !race && freeRoam
+                    ? CIRCUIT_TYPE_LABELS.freeroam
                   : !race && getActivePointToPoint()
                     ? tx("header.run", { lap: displayLap })
                     : tx("header.lap", { lap: displayLap })}

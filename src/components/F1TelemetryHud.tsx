@@ -28,7 +28,7 @@ import type { ConditionsPanelProps } from "./menu/ConditionsPanel";
 import type { SettingsCategory } from "./settings/SettingsScreen";
 import type { LeaderboardPanelProps } from "./hud/LeaderboardPanel";
 import type { CarId } from "@/lib/cars/car-registry";
-import { type BuiltTrackData } from "@/lib/track-data";
+import { type BuiltTrackData, getActivePointToPoint } from "@/lib/track-data";
 import { HUD_TOGGLE_EVENT, keyLabel } from "@/lib/input/bindings";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
 import { ChallengeTargetPanel, LapPanel, TimingTower } from "./hud/TimingPanels";
@@ -90,7 +90,8 @@ import type { ReplayCarOption } from "@/lib/drive-session";
 import { TouchControls, type TouchCarState, type TouchControlsProps } from "./hud/TouchControls";
 import { getTrackInfo } from "@/lib/track-registry";
 import { useInputMode } from "./menu/input-mode";
-import { ACTIVE_TRACK_ID, getActivePointToPoint } from "@/lib/track-data";
+import { ACTIVE_TRACK_ID } from "@/lib/track-data";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { BladeHud, BLADE_STYLE } from "./hud/styles/BladeHud";
 import { TracksideHud, TRACKSIDE_STYLE } from "./hud/styles/TracksideHud";
 import { PitWallHud, PIT_WALL_STYLE } from "./hud/styles/PitWallHud";
@@ -1065,7 +1066,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             ),
           )
         ) : null}
-        {!lightsPhase ? (
+        {!lightsPhase && !onFreeRoamMap() ? (
           <WrongWayNotice
             t={telemetry}
             lapLengthM={track.totalLengthM}

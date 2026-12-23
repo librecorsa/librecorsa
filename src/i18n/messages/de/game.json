@@ -304,7 +304,8 @@
     "permanent": "Permanent",
     "street": "Stadtkurs",
     "oval": "Oval",
-    "hillclimb": "Bergrennen"
+    "hillclimb": "Bergrennen",
+    "freeroam": "Freie Fahrt"
   },
   "livery": {
     "grid2026": "Grid 2026",
@@ -1161,6 +1162,7 @@
     "launchTouch": "Gas halten zum Losfahren",
     "launchKey": "{key} halten zum Losfahren · Esc Menü",
     "noRacesOnHillClimb": "Keine Rennen bei einem Bergrennen",
+    "noRacesInFreeRoam": "Keine Rennen in der freien Fahrt",
     "backToRaces": "Zurück zu den Rennen",
     "backToCareer": "Zurück zur Karriere",
     "restartMulligan": "{count, plural, one {Kostet einen Mulligan: # übrig} other {Kostet einen Mulligan: # übrig}}",

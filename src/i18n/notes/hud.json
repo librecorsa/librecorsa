@@ -249,6 +249,7 @@
   "pauseMenu.actions.applyAndRestartDetail": "Line under Apply & restart race. {start}: Standing start or Rolling start, already translated.",
   "pauseMenu.actions.pending": "Small tag beside the Apply & restart race button at the top of the race settings (pause menu): race settings were changed and wait for the restart.",
   "pauseMenu.actions.gridStart": "Pause menu (practice, no AI cars): restart from a standing start on the grid.",
+  "pauseMenu.actions.backToStart": "Pause menu entry in free roam: puts the car back where the drive began.",
   "pauseMenu.actions.rollingStart": "Line under Restart race (race against AI): the restart is a rolling start (the field already moving), as chosen in the race settings.",
   "pauseMenu.actions.standingStart": "Line under Restart race (race against AI): the restart is from a standing start on the grid, as chosen in the race settings.",
   "pauseMenu.pending.title": "Heading of a box at the top of the pause menu's race settings during a race against AI, when race settings (laps, start, damage, rules…) were changed: they only apply once the race is restarted.",
@@ -1340,5 +1341,6 @@
   "careerRound.calibration.start": "HUD chip text during a career test day: no clean lap set yet, so the adaptive AI cannot judge the player's pace. An instruction: drive one clean lap.",
   "careerRound.calibration.almost": "HUD chip text during a career test day: one or two clean laps set, the adaptive AI almost knows the player's pace.",
   "careerRound.calibration.ready": "HUD chip text during a career test day: enough clean laps, the adaptive AI has the player's pace.",
-  "supportCard.renewalNote": "Short auto-renewal disclosure directly under the Monthly/Donate buttons on the post-race / title-menu support card."
+  "supportCard.renewalNote": "Short auto-renewal disclosure directly under the Monthly/Donate buttons on the post-race / title-menu support card.",
+  "multiplayerPanel.drivers.freeRoamHint": "Under the Drive button in a room on a free-roam map: nobody has to wait for the host."
 }

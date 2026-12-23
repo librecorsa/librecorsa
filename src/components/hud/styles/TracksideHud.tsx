@@ -61,6 +61,7 @@ import { LapMarkGlyph, MiniMap, anchor, formatOnce, gearLabel, type HudDesignPro
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { untimedLapWord } from "@/lib/free-roam";
 /**
  * Trackside: almost no panels. The readouts sit on the scene in the four corners, with a 12-degree slanted tag only
  * where a surface is needed. Top left the position, the lap clock and the live delta, best / last / predicted and a
@@ -127,7 +128,7 @@ function useTracksideWords() {
       lap: formatOnce((lap: number) => tx("lap", { lap })),
       lapOf: formatOnce((lap: number, total: number) => tx("lapOf", { lap, total })),
       run: formatOnce((lap: number) => tx("run", { lap })),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       green: tx("green"),
       yellow: tx("yellow"),
       doubleYellow: tx("doubleYellow"),

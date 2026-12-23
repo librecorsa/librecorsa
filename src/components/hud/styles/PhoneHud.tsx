@@ -33,6 +33,7 @@ import { aeroReadout } from "../aero-label";
 
 import { raceClockText } from "@/components/hud/race-clock";
 import { PHONE_SCREEN_QUERY } from "@/lib/settings/hud-layouts";
+import { untimedLapWord } from "@/lib/free-roam";
 /** A phone in either orientation: narrow, or a landscape screen this short */
 const PHONE_QUERY = PHONE_SCREEN_QUERY;
 
@@ -66,7 +67,7 @@ function usePhoneWords() {
   return useMemo(
     () => ({
       timing: tx("timing"),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       /** "Lap 3" on a circuit, "Run 3" on a hill climb */
       lapOrRun: formatOnce((kind: "lap" | "run", lap: number) => tx("lapOrRun", { kind, lap: String(lap) })),
       raceLap: formatOnce((lap: number, total: number) =>

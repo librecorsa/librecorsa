@@ -304,7 +304,8 @@
     "permanent": "Permanente",
     "street": "Urbano",
     "oval": "Óvalo",
-    "hillclimb": "Subida de montaña"
+    "hillclimb": "Subida de montaña",
+    "freeroam": "Conducción libre"
   },
   "livery": {
     "grid2026": "Parrilla 2026",
@@ -1161,6 +1162,7 @@
     "launchTouch": "Mantén el acelerador para salir",
     "launchKey": "Mantén {key} para salir · Esc Menú",
     "noRacesOnHillClimb": "No hay carreras en una subida de montaña",
+    "noRacesInFreeRoam": "No hay carreras en la conducción libre",
     "backToRaces": "Volver a las carreras",
     "backToCareer": "Volver a la trayectoria",
     "restartMulligan": "{count, plural, one {Usa un mulligan: queda #} other {Usa un mulligan: quedan #}}",

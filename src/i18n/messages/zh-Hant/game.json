@@ -304,7 +304,8 @@
     "permanent": "常設賽道",
     "street": "街道賽道",
     "oval": "橢圓賽道",
-    "hillclimb": "爬山賽"
+    "hillclimb": "爬山賽",
+    "freeroam": "自由漫遊"
   },
   "livery": {
     "grid2026": "2026 賽季塗裝",
@@ -1161,6 +1162,7 @@
     "launchTouch": "按住油門起跑",
     "launchKey": "按住 {key} 起跑 · Esc 選單",
     "noRacesOnHillClimb": "爬山賽不開放競速賽事",
+    "noRacesInFreeRoam": "自由漫遊不開放競速賽事",
     "backToRaces": "返回賽事列表",
     "backToCareer": "返回生涯模式",
     "restartMulligan": "{count, plural, other {將使用一次重賽機會：剩 # 次}}",

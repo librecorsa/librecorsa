@@ -45,6 +45,7 @@ import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { usePitGap } from "../pit-clock";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { untimedLapWord } from "@/lib/free-roam";
 /**
  * F1-Like: the race screen laid out the way a Formula game lays it out, in LibreCorsa's visual language.
  * Top-left five-row relative running order with top accent rule and race-state strip; top-right three-sector timing
@@ -72,7 +73,7 @@ function useF1Words() {
       lapOf: formatOnce((lap: number, total: number) => tx("lapOf", { lap, total })),
       lap: formatOnce((lap: number) => tx("lap", { lap })),
       sessionLap: formatOnce((session: string, kind: string, lap: number) => tx("sessionLap", { session, kind, lap })),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       finalLap: tx("finalLap"),
       chequered: tx("chequered"),
       vsc: tx("vsc"),

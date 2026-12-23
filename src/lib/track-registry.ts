@@ -125,14 +125,18 @@ export interface TrackInfo {
   mod?: ModOrigin;
 }
 
-/** "hillclimb": a road from a start line to a finish line somewhere else, driven as one timed run */
-export type CircuitType = "permanent" | "street" | "oval" | "hillclimb";
-export const CIRCUIT_TYPES: readonly CircuitType[] = ["permanent", "street", "oval", "hillclimb"];
+/**
+ * "hillclimb": a road from a start line to a finish line somewhere else, driven as one timed run.
+ * "freeroam": open roads to drive about on, with no races, lap times or racing line (free-roam.ts)
+ */
+export type CircuitType = "permanent" | "street" | "oval" | "hillclimb" | "freeroam";
+export const CIRCUIT_TYPES: readonly CircuitType[] = ["permanent", "street", "oval", "hillclimb", "freeroam"];
 export const CIRCUIT_TYPE_LABELS: Record<CircuitType, string> = {
   get permanent() { return tx("game.circuitType.permanent"); },
   get street() { return tx("game.circuitType.street"); },
   get oval() { return tx("game.circuitType.oval"); },
   get hillclimb() { return tx("game.circuitType.hillclimb"); },
+  get freeroam() { return tx("game.circuitType.freeroam"); },
 };
 
 export const circuitQualityMeta = (t: Pick<TrackInfo, "quality">): CircuitQualityMeta => CIRCUIT_QUALITY_META[t.quality];
@@ -265,6 +269,7 @@ const DEV_TRACKS: readonly TrackInfo[] =
             licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
           },
           quality: "sim",
+          type: "freeroam",
         },
       ]
     : [];
@@ -300,8 +305,17 @@ export const groupVenues = (tracks: readonly TrackInfo[]): CircuitVenue[] =>
     return venues;
   }, []);
 
-/** The listed circuits grouped by venue (refilled in place by `registerModTracks`) */
-export const CIRCUIT_VENUES: readonly CircuitVenue[] = groupVenues(LISTED_TRACKS);
+/** Open roads to drive about on rather than a circuit to lap */
+export const isFreeRoam = (t: Pick<TrackInfo, "type">): boolean => t.type === "freeroam";
+
+/** The listed circuits grouped by venue, without the free-roam maps (refilled in place by `registerModTracks`) */
+export const CIRCUIT_VENUES: readonly CircuitVenue[] = groupVenues(LISTED_TRACKS.filter((t) => !isFreeRoam(t)));
+
+/** The listed free-roam maps, for the title menu's Free roam entry (refilled likewise) */
+export const FREE_ROAM_VENUES: readonly CircuitVenue[] = groupVenues(LISTED_TRACKS.filter(isFreeRoam));
+
+/** What a private room can be on: every listed circuit and free-roam map (refilled likewise) */
+export const ROOM_VENUES: readonly CircuitVenue[] = groupVenues(LISTED_TRACKS);
 
 /** The game's own circuits, before any mod package added its own */
 const BUILT_IN_TRACKS: readonly TrackInfo[] = [...TRACKS];
@@ -317,13 +331,18 @@ export function registerModTracks(modTracks: readonly TrackInfo[]): void {
   const added = modTracks.filter((t) => t.mod && !builtIn.has(t.id));
   refill(TRACKS, [...BUILT_IN_TRACKS, ...added]);
   refill(LISTED_TRACKS as TrackInfo[], listedTracks(TRACKS, LINKED_TRACK_ID));
-  refill(CIRCUIT_VENUES as CircuitVenue[], groupVenues(LISTED_TRACKS));
+  refill(CIRCUIT_VENUES as CircuitVenue[], groupVenues(LISTED_TRACKS.filter((t) => !isFreeRoam(t))));
+  refill(FREE_ROAM_VENUES as CircuitVenue[], groupVenues(LISTED_TRACKS.filter(isFreeRoam)));
+  refill(ROOM_VENUES as CircuitVenue[], groupVenues(LISTED_TRACKS));
 }
 
 function refill<T>(target: T[], items: readonly T[]): void {
   target.length = 0;
   target.push(...items);
 }
+
+/** Whether the map `trackId` is a free-roam one */
+export const isFreeRoamMap = (trackId: string): boolean => TRACKS.some((t) => t.id === trackId && isFreeRoam(t));
 
 export const venueOf = (trackId: string): CircuitVenue | undefined => CIRCUIT_VENUES.find((v) => v.layouts.some((l) => l.id === trackId));
 

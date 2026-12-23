@@ -157,6 +157,7 @@ import { damageStatusOf, PlayerDamageFeed, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WID
 import { COOL_DOWN_CAP_MS, CoolDown } from "@/lib/sim/cool-down";
 import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
+import { isFreeRoamMap } from "@/lib/track-registry";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
 import { lightCarMemory } from "@/lib/render/car-memory";
 import { graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
@@ -1383,6 +1384,8 @@ export class DriveSession {
       settings: initialSettings,
     } = host;
 
+    /** A free-roam map (free-roam.ts): no laps, limits, racing line, crowd or marshals */
+    const freeRoam = isFreeRoamMap(trackId);
     let disposed = false;
     const pendingIdle = new Set<() => void>();
     const scheduleSessionIdle = (
@@ -2604,7 +2607,8 @@ export class DriveSession {
           const sectors = sectorStartsOf(track.samples);
           // (a hill climb's runs are timed with or without sectors; a circuit's laps need its three)
           const p2p = track.pointToPoint;
-          if (p2p) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors, pointToPoint: { finishS: p2p.finishS, startBoxM: runStartBoxM(track) } });
+          if (freeRoam) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors, timed: false });
+          else if (p2p) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors, pointToPoint: { finishS: p2p.finishS, startBoxM: runStartBoxM(track) } });
           else if (sectors !== null) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors });
         }
         hud?.setLapClock(v4Lap);
@@ -3405,7 +3409,7 @@ export class DriveSession {
     /** A league's broadcast feed (broadcast-feed.ts): no driving aids drawn on the road, the race on the TV cameras */
     const broadcastFeed = isBroadcastFeed();
     // (never in a replay either: racing-line-shown.ts; the frame loop passes the replay's state, declared further down)
-    const lineShown = (on: boolean, replaying = false) => racingLineShown({ on, broadcastFeed, phase: appPhaseNow, replaying });
+    const lineShown = (on: boolean, replaying = false) => racingLineShown({ on, broadcastFeed, phase: appPhaseNow, replaying, freeRoam });
     /** The last frame was a replay's: the frame that starts one takes the edge lines off, then the line is left alone */
     let lineReplayWas = false;
     builtCircuit.racingLineMesh.visible = lineShown(settings.racingLine);
@@ -3771,7 +3775,7 @@ export class DriveSession {
         if (profiling) (window as unknown as { __lcGrass?: unknown }).__lcGrass = grassEdge;
       }
       // After the attach: the marshals without posts stand on the colliders' ground
-      if (!bareRequested() && crowdsRequested()) {
+      if (!bareRequested() && !freeRoam && crowdsRequested()) {
         crowds = createCrowds(root, track, physics.groundQuery ?? null, trackId.length * 7919 + trackId.charCodeAt(0));
         if (crowds) {
           crowds.setTier(crowdTier());
@@ -3779,7 +3783,7 @@ export class DriveSession {
           if (profiling) (window as unknown as { __lcCrowds?: unknown }).__lcCrowds = crowds.survey;
         }
       }
-      if (!bareRequested() && flagPanelsRequested()) {
+      if (!bareRequested() && !freeRoam && flagPanelsRequested()) {
         flagPanels = createFlagPanels(root, track, physics.groundQuery ?? null);
         if (flagPanels) {
           scene.add(flagPanels.group);
@@ -4953,6 +4957,8 @@ export class DriveSession {
       this.resetRun("restart");
       putTimeTrialOn(false);
       // A solo lap from the boards' start; qualifying's and a career drive's at the car's own pace
+      // (a free-roam map has no lap to start: back to where the drive began, at a standstill)
+      if (freeRoam) return physics.resetToStartGrid(false);
       physics.resetToStartGrid(true, 0, undefined, false, careerFairStart || quali !== null);
     };
     this.setLiveTuner = (asked) => {
@@ -9785,7 +9791,7 @@ export class DriveSession {
               posZ: fromV4 ? v4Pos.z : physics.worldPosition.z,
               // In the pit lane nothing is judged: off the racing surface by design, along its walls (the lap through it
               // does not count for a best lap: the car's own verdict, pit-lane.ts)
-              active: limitsJudged({ autopilot: physics.aiAutopilot, frozen: mpFrozen, pitLane: fromV4 ? v4Play!.inPitLane : t.pitLane != null, phase: raceNow?.phase }),
+              active: !freeRoam && limitsJudged({ autopilot: physics.aiAutopilot, frozen: mpFrozen, pitLane: fromV4 ? v4Play!.inPitLane : t.pitLane != null, phase: raceNow?.phase }),
               // Barriers: any touch while moving deletes a circuit's lap, and a hill climb's run (judged up to its finish
               // line). V4 counts it, and the rigid-body cars do
               wallContactS: wallS,
@@ -9902,7 +9908,7 @@ export class DriveSession {
       // recorder starts over and V4's clock is on an out lap. While it draws none (the frames after a replay, or a car put
       // back) nothing is recorded: never the TS car's laps
       const v4Laps = v4DrewCar && v4CarTel !== null && v4Lap !== null;
-      const lapsRun = driving && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);
+      const lapsRun = driving && !freeRoam && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);
       if (lapsRun && v4DrewCar && !lapsFromV4) {
         lapsFromV4 = true;
         lapRecorder.reset();

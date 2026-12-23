@@ -33,6 +33,7 @@ import { isNudgeView } from "@/lib/settings/camera-nudges";
 import { HUD_LAYOUTS, type HudPreset } from "@/lib/settings/hud-layouts";
 import { captureTiltZero, isTouchDevice } from "@/lib/input/touch-input";
 import { parseTiltZero } from "@/lib/input/tilt-steer";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { fullscreenAvailable, keyboardLockSupported, toggleFullscreen, useFullscreen } from "@/lib/fullscreen";
 import type { NowPlaying } from "@/lib/audio/bgm-controller";
 import { notePauseUse } from "@/lib/net/use-usage-counter";
@@ -196,7 +197,8 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
             <CameraCard {...p} link={link("display", "camera", tx("cameraSettings"), "camera")} />
             <Card title={tx("view")} action={link("hud", "layout", tx("hudSettings"), "hud")}>
               <SettingField def={ROWS.mirror} first />
-              <SettingField def={ROWS.racingLine} />
+              {/* No racing line on a free-roam map */}
+              {onFreeRoamMap() ? null : <SettingField def={ROWS.racingLine} />}
               {p.hudLayout ? <HudLayoutRow /> : null}
               <SettingRow label={tx("autopilot")} hint={tx("key", { key: p.keyNames?.autopilot ?? "P" })}>
                 <Toggle

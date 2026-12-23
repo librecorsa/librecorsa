@@ -304,7 +304,8 @@
     "permanent": "常設",
     "street": "市街地",
     "oval": "オーバル",
-    "hillclimb": "ヒルクライム"
+    "hillclimb": "ヒルクライム",
+    "freeroam": "フリーラン"
   },
   "livery": {
     "grid2026": "2026 グリッド",
@@ -1161,6 +1162,7 @@
     "launchTouch": "スロットル長押しでスタート",
     "launchKey": "{key} 長押しでスタート · Esc メニュー",
     "noRacesOnHillClimb": "ヒルクライムではレースできません。",
+    "noRacesInFreeRoam": "フリーランではレースできません。",
     "backToRaces": "レース一覧へ戻る",
     "backToCareer": "キャリアへ戻る",
     "restartMulligan": "{count, plural, other {マリガンを消費（残り#回）}}",
