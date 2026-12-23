@@ -180,6 +180,7 @@ check("the city's night is asked for on a free-roam map only", /freeRoam && ligh
 check("and its lamps' hours", /cityNight \? cityNight\.cityLightShare\(elevationDeg\) : nightShareOf\(elevationDeg\)/.test(session));
 const environment = readFileSync(new URL("../../src/lib/render/golden-hour-environment.ts", import.meta.url), "utf8");
 check("and its skyline in the sky's light", session.split("setTown(").length === 2 && /if \(cityCoversSky\(\) && lightingOn\("city"\)\) env\.setTown\(true\)/.test(session) && /let town = false;/.test(environment));
+check("the skyline's light follows the streets' probe grid in", /probeGrid\.update\(drawDtS, env\.sunLight\);\s*env\.setTownProbes\(probeGrid\.uniforms\.uLcProbeStrength\.value\);/.test(session) && /setTownProbes\(share\): void \{\s*if \(disposed \|\| !town /.test(environment));
 resetCityScenery();
 check("and nothing of a city is left for the next one", citySets().length === 0);
 

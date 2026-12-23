@@ -156,9 +156,10 @@ const TOWN_NIGHT_GLOW = [0.034, 0.023, 0.013] as const;
 const TOWN_SKY_SHARE = 0.2;
 /**
  * The streets' probe grid takes the light of the sky the buildings hide, and the skyline here has taken it once already:
- * given back, or the shade has under a fifteenth of the sunlit road's light, where a street has about a tenth
+ * given back, or the shade has under a fifteenth of the sunlit road's light, where a street has about a tenth. The first
+ * figure is for the streets without the grid (Low, and the minute or two its bake takes): the shade is near the same then
  */
-const TOWN_ENV_GAIN = 2.2;
+const TOWN_ENV_GAIN = [1.2, 2.2] as const;
 const EXPOSURE = 1.15;
 /**
  * Post-tonemap contrast & saturation grade (DisplayGradeEffect): zeroed under GT7 tone mapping
@@ -292,6 +293,8 @@ export interface GoldenHourEnvironment {
    * sky's blue. Off over a circuit
    */
   setTown(on: boolean): void;
+  /** How far the streets' probe grid is in (0..1, each frame): the skyline's light follows it */
+  setTownProbes(share: number): void;
   /**
    * A new session's clouds: the seed picks the cloud types, their heights and where the pattern sits (cloud-recipes.ts),
    * with the conditions of the next setConditions. Call it before that setConditions. Cheap: no shader change
@@ -1210,6 +1213,8 @@ export function createGoldenHourEnvironment(
   let floodlit: Readonly<FloodlitNightLook> | null = null;
   NIGHT_SKY_TOWN.value.set(0, 0, 0);
   let town = false;
+  let townProbes = 0;
+  const townEnvGain = () => THREE.MathUtils.lerp(TOWN_ENV_GAIN[0], TOWN_ENV_GAIN[1], townProbes);
   const tint = new THREE.Color();
   const skyTint = new THREE.Color();
   const skyFill = lightingOn("skyfill");
@@ -1409,7 +1414,7 @@ export function createGoldenHourEnvironment(
     syncFogDensity();
 
     scene.environmentIntensity = curve(ENV_INTENSITY_KEYS, e) * (1 - 0.25 * rain);
-    if (town) scene.environmentIntensity *= TOWN_ENV_GAIN;
+    if (town) scene.environmentIntensity *= townEnvGain();
     baseExposure = curve(EXPOSURE_KEYS, e) * (1 + 0.3 * cloud);
     if (town) baseExposure *= curve(TOWN_EXPOSURE_KEYS, e);
     if (webglLight) baseExposure *= 1 + RAIN_DAY_EXPOSURE * rain * (1 - nightShare);
@@ -1531,6 +1536,13 @@ export function createGoldenHourEnvironment(
       baker?.setTown(on);
       setConditions(current);
       pendingBake = true;
+    },
+    setTownProbes(share): void {
+      if (disposed || !town || share === townProbes) return;
+      const before = townEnvGain();
+      townProbes = share;
+      // (scaled where it stands, a lightning flash's share with it; the city's lamps set the night's own)
+      scene.environmentIntensity *= Math.pow(townEnvGain() / before, 1 - nightShareOf(current.elevationDeg));
     },
     setHeadsetSky(on: boolean): void {
       headsetSky = on;
