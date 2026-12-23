@@ -10,7 +10,7 @@ from cabin_shell import DOOR_SKIN
 from form import RIM, SIDEV, land, line
 from milled import slab
 from panels import BASE, DOOR, sill_z, split_at
-from skin import Part, tube
+from skin import Part, densify, tube
 from smooth import curve, polyline_resample, unit
 
 BOX = [(-120, 640, 30), (-120, 330, 40), (430, 330, 40), (490, 640, 30)]          # the crash box: (y, z), corner radius, mm
@@ -84,7 +84,8 @@ def crash_box(p):
     mid = np.array([0.185, 0.485])
     c, M = flat(*mid, 0.610, 0.310)
     q = Part("box")
-    slab(q, [K.W.fillet([(y - 185, z - 485, r) for y, z, r in BOX], 18)], -0.030, 0.026, K.CARBON, bevel=0.0060, back=False)
+    edge = densify(K.W.fillet([(y - 185, z - 485, r) for y, z, r in BOX], 18), 0.045)          # (points enough for its ends to follow the door's undercut)
+    slab(q, [edge], -0.030, 0.026, K.CARBON, bevel=0.0060, back=False)
     for i in range(len(q.V)):                       # its cloth runs on a slant, as cut from the roll
         a = np.stack([0.6 * q.V[i][:, 0] - 0.8 * q.V[i][:, 2], 0.8 * q.V[i][:, 0] + 0.6 * q.V[i][:, 2]], 1)
         q.U[i] = (a + q.V[i][:, 1:2]) / K.REPEAT[K.CARBON]
