@@ -12,9 +12,10 @@ export interface NightLightsGpu {
   setLamps(lamps: readonly VenueLampLight[]): void;
   /**
    * Per drawn frame: the night share scales the lamps; the other cars' beams this frame (the nearest to `camera` get
-   * a light each, up to the pool's size); `on` false hides every light (the approximations take over again)
+   * a light each, up to the pool's size); `on` false hides every light (the approximations take over again);
+   * `beamShare`: the beams' share of their night strength (car-headlights.ts beamDaylightShare)
    */
-  update(night: number, beams: readonly HeadlightBeam[], beamCount: number, camera: THREE.Vector3, on: boolean): void;
+  update(night: number, beams: readonly HeadlightBeam[], beamCount: number, camera: THREE.Vector3, on: boolean, beamShare?: number): void;
   /**
    * The car the camera rides in, its driver's eye in the chassis' axes; null in a view from outside. The other cars'
    * lights have no shadow, so what is inside this car takes none of a beam from behind

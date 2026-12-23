@@ -4,7 +4,9 @@
  *
  * They are real lights there, in three's clustered loop, and were a bare cone with no limit: a surface facing one took
  * up to a hundred times the light the beams are held to. In a night race a car close behind turned the player's
- * cockpit and tail white, and the cars ahead burnt out the boards and barriers beside the road.
+ * cockpit and tail white, and the cars ahead burnt out the boards and barriers beside the road. Behind the player, in
+ * the mirrors and on the TV cameras, a field's lamps turned the whole road white: by the material's own mirror image of
+ * each lamp, which at a grazing angle has no limit, and by day as by night.
  *
  * The shader's own nodes are worked out here with numbers: a light through the lights node the renderer gets, on
  * surfaces round a beam, against the profile in plain numbers (headlight-profile.ts) and High's formula.
@@ -16,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three/webgpu";
 import * as TSL from "three/tsl";
-import { BEAM_IRRADIANCE_MAX, HEADLIGHT_BEAM_DECAY, LOW_BEAM_GAIN, type HeadlightBeam } from "../../src/lib/render/car-headlights";
+import { BEAM_IRRADIANCE_MAX, beamDaylightShare, HEADLIGHT_BEAM_DECAY, LOW_BEAM_GAIN, type HeadlightBeam } from "../../src/lib/render/car-headlights";
 import { lowBeamLite } from "../../src/lib/render/headlight-profile";
 import { CONE_OUTER_RAD } from "../../src/lib/render/opponent-beams";
 import { createNightLights, installClusteredLighting } from "../../src/lib/render/webgpu/night-lights";
@@ -34,7 +36,7 @@ const check = (name: string, ok: boolean, detail = "") => {
 type AnyNode = Record<string, unknown> & { type: string };
 const tsl = TSL as unknown as {
   vec3(...v: number[]): AnyNode;
-  float(v: number): AnyNode;
+  float(v: number): AnyNode & { toVar(): AnyNode & { addAssign(v: number): void } };
   stack(): AnyNode & { nodes: AnyNode[] };
   setCurrentStack(s: unknown): void;
   getCurrentStack(): unknown;
@@ -155,6 +157,8 @@ interface Shot {
   /** The light the surface's shading gets (its largest channel), and what of it meets the surface */
   light: number;
   onSurface: number;
+  /** What the material's own mirror image of the lamp and its clear coat's come to, of 1 the material adds to each */
+  mirrored: number[];
 }
 /**
  * The light of `intensity` at `lamp` shining along `dir`, on a surface at `at` facing `normal`, as the clustered loop
@@ -174,7 +178,16 @@ function shade(lamp: THREE.Vector3, dir: THREE.Vector3, intensity: number, decay
   const lampSeen = lamp.clone().sub(eye);
   const light = { viewPosition: tsl.vec3(lampSeen.x, lampSeen.y, lampSeen.z), color: tsl.vec3(intensity, intensity, intensity), decay: tsl.float(decay), spotDirection: tsl.vec3(-dir.x * 6, -dir.y * 6, -dir.z * 6) };
   let given: AnyNode | null = null;
-  const builder = { context: { reflectedLight: {}, lightingModel: { direct: (d: { lightColor: AnyNode }) => { given = d.lightColor; } } } };
+  // (a sum of 0.5 so far, to which the material adds 1 for this light)
+  const sums = [tsl.float(0.5).toVar(), tsl.float(0.5).toVar()];
+  const lightingModel = {
+    clearcoatSpecularDirect: sums[1],
+    direct: (d: { lightColor: AnyNode }) => {
+      given = d.lightColor;
+      for (const sum of sums) sum.addAssign(1);
+    },
+  };
+  const builder = { context: { reflectedLight: { directSpecular: sums[0] }, lightingModel } };
   // As setupLights does: the light read on the clustered node, then handed to the material's lights node
   const proto = Object.getPrototypeOf(renderer.lighting.createNode([])) as Record<string, unknown>;
   const three = proto._getLightData;
@@ -199,7 +212,7 @@ function shade(lamp: THREE.Vector3, dir: THREE.Vector3, intensity: number, decay
   ]);
   run(block, known);
   const lit = Math.max(...(work(given!, known) as number[]));
-  return { light: lit, onSurface: lit * Math.max(normal.dot(direction), 0) };
+  return { light: lit, onSurface: lit * Math.max(normal.dot(direction), 0), mirrored: sums.map((sum) => (work(sum, known) as number) - 0.5) };
 }
 
 // A GT3's merged lamp (car-headlights.ts beam): 1.0 m up, aimed at 0.35 m 48 m on
@@ -256,6 +269,12 @@ const FACING = new THREE.Vector3(0, 0, -1);
   const down = new THREE.Vector3(0, -1, 0);
   const s = shade(new THREE.Vector3(0, 15, 15), down, 3000, 2, at, UP);
   check("a circuit's lamp keeps its own light", Math.abs(s.light - (3000 / 225) * (1 - (15 / 280) ** 4) ** 2) < 1e-6, s.light.toFixed(3));
+  check("...and its mirror image in the paint and the road", s.mirrored.every((m) => m === 1), s.mirrored.join(", "));
+}
+{
+  // Looking back at a field: the camera ahead of the car, the road between them seen at a grazing angle
+  const seen = [8, 20, 40].flatMap((d) => [false, true].map((own) => shade(LAMP, DIR, INTENSITY, HEADLIGHT_BEAM_DECAY, new THREE.Vector3(0, 0, d), UP, own, new THREE.Vector3(0, 1.4, 60)).mirrored));
+  check("another car's beam has no mirror image of its own in the road or the paint, as on High", seen.flat().every((m) => m === 0), [...new Set(seen.flat())].join(", "));
 }
 {
   // The lights as the session has them: told apart by their fall-off alone
@@ -268,6 +287,10 @@ const FACING = new THREE.Vector3(0, 0, -1);
   scene.traverse((o) => void ((o as THREE.SpotLight).isSpotLight && o.visible && spots.push(o as THREE.SpotLight)));
   const beams = spots.filter((l) => l.decay < 1);
   check("the session's beams are told from its lamps", spots.length === 3 && beams.length === 2 && beams.every((l) => l.intensity === INTENSITY) && spots.some((l) => l.decay === 2), `${beams.length} beams, ${spots.length - beams.length} lamp`);
+  // Daylight drowns a dipped beam: with the sun up the lights take the share High's beams take
+  const day = beamDaylightShare(40);
+  lights.update(0, [beam, beam], 2, add(LAMP, DIR, -10), true, day);
+  check("...and by day they keep the share of their strength High's beams keep", day < 0.5 && beams.every((l) => Math.abs(l.intensity - INTENSITY * day) < 1e-6), `${beams.map((l) => (l.intensity / INTENSITY).toFixed(2)).join(", ")} of ${day}`);
   lights.dispose();
 }
 {
@@ -311,6 +334,12 @@ const FACING = new THREE.Vector3(0, 0, -1);
   // With the real lights off (the automatic quality's step), the merged beams of Ultra's own shader: the same limit
   const merged = readFileSync(join(repo, "src/lib/render/webgpu/car-light.ts"), "utf8");
   check("the merged beams that stand in for them have the limit too", merged.includes("lit.addAssign(color.mul(e.div(e.div(BEAM_IRRADIANCE_MAX).add(1.0))));"));
+  // What the session hands them: the day's share on every quality, to the real lights as to the merged ones
+  const session = readFileSync(join(repo, "src/lib/drive-session.ts"), "utf8");
+  check("the session's day share goes to every quality's beams", session.includes("const beamShare = beamDaylightShare(skyConditions.elevationDeg);") && /nightLights\?\.update\([^;]*, realLamps, beamShare\);/.test(session) && /opponentBeams\.update\([^;]*, beamShare\);/.test(session));
+  // The lamps' images in the wet road (asphalt-sheen.ts, webgpu/asphalt.ts): the same limit in both shaders
+  const wet = [readFileSync(join(repo, "src/lib/render/asphalt-sheen.ts"), "utf8"), readFileSync(join(repo, "src/lib/render/webgpu/asphalt.ts"), "utf8")];
+  check("the beams' sheen on the wet road has High's limit", wet[0].includes("max: BEAM_SHEEN_MAX,") && wet[0].includes("lc26Sheen / ( 1.0 + lc26Sheen * ${(1 / BEAM_SHEEN_MAX)") && wet[1].includes("shine.div(shine.div(sheenK.max).add(1.0))"));
   const three = readFileSync(join(repo, "node_modules/three/examples/jsm/tsl/lighting/ClusteredLightsNode.js"), "utf8").replace(/\s+/g, " ");
   const read = three.indexOf("this._getLightData( lightIndex.sub( 1 ) )");
   const handed = three.indexOf("builder.lightsNode.setupDirectLight( builder, this, directPointLight(");

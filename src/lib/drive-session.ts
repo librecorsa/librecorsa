@@ -11672,8 +11672,8 @@ export class DriveSession {
         }
         carHeadlights.setFlash(playerFlashing && !replaying);
         carHeadlights.setLensesLit(garageLensesLit);
-        // Daylight drowns a dipped beam (Ultra's own lights keep their strength)
-        const beamShare = webgpuKit ? 1 : beamDaylightShare(skyConditions.elevationDeg);
+        // Daylight drowns a dipped beam
+        const beamShare = beamDaylightShare(skyConditions.elevationDeg);
         carHeadlights.setDaylight(beamShare);
         carHeadlights.setEnabled(headlights.player, playerBrakingNow, camera, view.anchor !== null && (!replaying || rp.focusedCarId === "player"));
         // Ultra's shaped headlight draws its shadow only while it shines, and not once the rung took it
@@ -11691,7 +11691,7 @@ export class DriveSession {
         // Ultra's real lights take over from the map's pools and the merged beams
         const realLamps = nightLights !== null && planNow?.lamps === true;
         venueNight?.setLampPools(!realLamps);
-        nightLights?.update(nightShareOf(skyConditions.elevationDeg), beamScratch, beamCount, rainCamPos, realLamps);
+        nightLights?.update(nightShareOf(skyConditions.elevationDeg), beamScratch, beamCount, rainCamPos, realLamps, beamShare);
         // Ultra's beams in the air: the player's headlights, every other car's, the circuit's lamps
         if (postFx.setVolumeLights && planNow?.volumetric === true) {
           // each lamp's own beam from its lens (the merged beams start half a metre above the lamps, between them:
