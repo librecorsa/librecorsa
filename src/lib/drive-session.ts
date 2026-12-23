@@ -11004,7 +11004,7 @@ export class DriveSession {
           const rig = rigModel(carRigCar);
           // (V4 hands over no plank contact: its car's plank is read against the road at V4's own last pose)
           const sparking = !driving || !rig.floorSparks ? null : v4Fx && v4Play ? v4Play.sparkCar(physics.groundQuery ?? null, drawDtS) : fxCar;
-          floorSparks.update(drawDtS, sparking, drawnPlankOf(rig.rigConfig));
+          floorSparks.update(drawDtS, sparking, drawnPlankOf(rig.rigConfig), physics.groundQuery ?? null);
         }
         // Ultra's particles: its extras, then the GPU's step for everything thrown this frame
         ultraParticles?.frame(renderer, drawDtS, driving ? fxCar : null, fxPeers);
