@@ -1313,12 +1313,23 @@ export class AudioBGMController {
     return m.from + (m.to - m.from) * x;
   }
 
-  /** Holds a parameter where it is now (an interrupted fade carries on from its current value, not its target) */
+  /**
+   * Holds a parameter where it is now (an interrupted fade carries on from its current value, not its target). A curve
+   * is cleared from its start and its value set again: Chromium refuses to hold inside a curve that itself began at an
+   * earlier hold ("overlaps"), which a skip during a crossfade, or a hidden page during one, would hit.
+   */
   private hold(p: AudioParam, t: number): number {
     const v = this.valueAt(p, t);
-    if (typeof p.cancelAndHoldAtTime === "function") p.cancelAndHoldAtTime(t);
-    else {
-      p.cancelScheduledValues(t);
+    const m = this.moves.get(p);
+    try {
+      if (m?.shape !== "eq" && typeof p.cancelAndHoldAtTime === "function") p.cancelAndHoldAtTime(t);
+      else {
+        p.cancelScheduledValues(m?.shape === "eq" ? Math.min(t, m.t0) : t);
+        p.setValueAtTime(v, t);
+      }
+    } catch {
+      // Anything else the timeline refuses: clear all of it and hold the value
+      p.cancelScheduledValues(0);
       p.setValueAtTime(v, t);
     }
     return v;

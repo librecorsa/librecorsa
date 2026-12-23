@@ -29,10 +29,28 @@ const fire = (list: Listener[], type: string) => {
   }
 };
 
+/** Chromium's timeline, as far as curves go: a hold inside a curve that itself began at an earlier hold throws */
 class FakeParam {
+  static refusals = 0;
+  private curves: { t0: number; s: number; afterHold: boolean }[] = [];
+  private heldAt = -1;
   constructor(public value = 0) {}
-  cancelAndHoldAtTime(): void {}
-  cancelScheduledValues(): void {}
+  cancelAndHoldAtTime(t: number): void {
+    const running = this.curves.find((c) => c.t0 < t && t < c.t0 + c.s);
+    if (running?.afterHold) {
+      FakeParam.refusals++;
+      throw new Error('NotSupportedError: setValueCurveAtTime overlaps setValueCurveAtTime');
+    }
+    this.curves = this.curves.filter((c) => c.t0 <= t);
+    if (running) {
+      running.s = t - running.t0;
+      this.heldAt = t;
+    }
+  }
+  cancelScheduledValues(t: number): void {
+    this.curves = this.curves.filter((c) => c.t0 < t);
+    if (this.heldAt >= t) this.heldAt = -1;
+  }
   setValueAtTime(v: number): void {
     this.value = v;
   }
@@ -42,7 +60,8 @@ class FakeParam {
   exponentialRampToValueAtTime(v: number): void {
     this.value = v;
   }
-  setValueCurveAtTime(curve: Float32Array): void {
+  setValueCurveAtTime(curve: Float32Array, t: number, s: number): void {
+    this.curves.push({ t0: t, s, afterHold: this.heldAt === t });
     this.value = curve[curve.length - 1];
   }
 }
@@ -210,7 +229,22 @@ async function main(): Promise<void> {
       if (at >= 0) pressListeners.splice(at, 1);
     },
   };
-  g.document = { hidden: false, addEventListener(): void {}, removeEventListener(): void {} };
+  const docListeners: Listener[] = [];
+  const doc = {
+    hidden: false,
+    addEventListener(type: string, fn: () => void): void {
+      docListeners.push({ type, fn, once: false });
+    },
+    removeEventListener(type: string, fn: () => void): void {
+      const at = docListeners.findIndex((l) => l.type === type && l.fn === fn);
+      if (at >= 0) docListeners.splice(at, 1);
+    },
+  };
+  g.document = doc;
+  const setHidden = (hidden: boolean) => {
+    doc.hidden = hidden;
+    for (const l of [...docListeners]) if (l.type === 'visibilitychange') l.fn();
+  };
   g.Audio = FakeAudio;
   g.MediaMetadata = FakeMetadata;
   /** What the server answers a HEAD with (a missing file: 404; a dropped request answers 200 on the check) */
@@ -254,6 +288,8 @@ async function main(): Promise<void> {
     FakeAudio.made = [];
     FakeAudio.refuse = false;
     pressListeners.length = 0;
+    docListeners.length = 0;
+    doc.hidden = false;
     timers.clear();
     mediaSession.metadata = null;
     mediaSession.playbackState = 'none';
@@ -316,6 +352,38 @@ async function main(): Promise<void> {
     first.fire('pause');
     await settle();
     check('a skip\'s fade-out pause is the player\'s own', pressListeners.length === 0 && !activeEl(c, decks).paused);
+  }
+  {
+    // A dropped request fades the music before it out at once, and the track fades in when it is fetched again; a skip
+    // in that fade-in turns it round, and a page hidden in the turn holds inside a curve that began at a hold, which
+    // Chromium refuses (seen in a real phone-sized Chromium)
+    const { c, decks } = await player();
+    await startMenu(c);
+    headStatus = 200;
+    c.playNextInPool();
+    await settle();
+    activeEl(c, decks).fail(2);
+    await settle();
+    advance(RETRY_S * 1000 + 10);
+    await settle();
+    advance(300);
+    await settle();
+    c.playNextInPool();
+    await settle();
+    advance(250);
+    await settle();
+    const refusals = FakeParam.refusals;
+    let threw: unknown = null;
+    try {
+      setHidden(true);
+    } catch (e) {
+      threw = e;
+    }
+    check('a hidden page while a fade-in turns round: no refused hold', threw === null && FakeParam.refusals === refusals, String(threw ?? ''));
+    check('…and every deck pauses', decks.every((d) => d.paused));
+    setHidden(false);
+    await settle();
+    check('…and the music plays on when it is back', !activeEl(c, decks).paused);
   }
   {
     const { c, decks, ctx } = await player();
