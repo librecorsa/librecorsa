@@ -154,6 +154,16 @@ export function beamDaylightShare(sunElevationDeg: number): number {
   return 1 - (1 - BEAM_DAY_SHARE) * THREE.MathUtils.smoothstep(sunElevationDeg, BEAM_DAY_DEG[0], BEAM_DAY_DEG[1]);
 }
 
+/**
+ * Ultra's shaped headlight with its shadow or without (the automatic quality's `beams` rung). The map is drawn only
+ * while the lamp shines. The shadow's intensity goes to 0, never `castShadow`: that would compile every lit material
+ * again. The light's projection, which the map's draw keeps on the car, is then webgpu/headlight-beam.ts's to move
+ */
+export function drawSpotShadow(spot: THREE.SpotLight, on: boolean): void {
+  spot.shadow.autoUpdate = on && spot.intensity > 0;
+  spot.shadow.intensity = on ? 1 : 0;
+}
+
 /** three's spot term, as WebGL's lights_pars_begin chunk has it */
 const SPOT_TERM = "float spotAttenuation = getSpotAttenuation( spotLight.coneCos, spotLight.penumbraCos, angleCos );";
 const SPOT_INFO = "\tvoid getSpotLightInfo(";

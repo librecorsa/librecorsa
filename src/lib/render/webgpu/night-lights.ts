@@ -1,11 +1,14 @@
 import * as THREE from "three/webgpu";
+import { If, abs, cameraViewMatrix, cross, dot, max, normalize, normalView, positionView, renderGroup, smoothstep, uniform, vec4 } from "three/tsl";
 import ClusteredLightsNode from "three/examples/jsm/tsl/lighting/ClusteredLightsNode.js";
 import type { HeadlightBeam } from "../car-headlights";
-import { HEADLIGHT_BEAM_DECAY } from "../car-headlights";
+import { BEAM_IRRADIANCE_MAX, HEADLIGHT_BEAM_DECAY, LOW_BEAM_GAIN } from "../car-headlights";
 import type { NightLightsGpu } from "../night-lights-gpu";
 import { BEAM_CULL_M, CONE_OUTER_RAD, CONE_PENUMBRA } from "../opponent-beams";
 import { LAMP_MAP_FILL, type VenueLampLight } from "../venue-night-lighting";
+import { lowBeamLite } from "./car-light";
 import { markComputeUploaded } from "./static-draws";
+import type { F, V3 } from "./world-noise";
 
 /*
  * Ultra's night (night-lights-gpu.ts): the circuit's lamps and the other cars' headlights as real spot lights,
@@ -56,6 +59,7 @@ class NightLighting extends THREE.Lighting {
       create(clusterCount);
     };
     reuseLastGrid(node);
+    shapeBeams(node);
     return (node as unknown as THREE.LightsNode).setLights(lights);
   }
 
@@ -112,6 +116,105 @@ class NightLighting extends THREE.Lighting {
     const s = scene as THREE.Object3D & { isScene?: boolean; isGroup?: boolean };
     if (s.isScene === true || s.isGroup === true) this.active.set(scene, (this.active.get(scene) ?? 1) - 1);
   }
+}
+
+/** What the clustered loop reads of a light (three's _getLightData: view space, the spot's direction towards the lamp, scaled) */
+interface ClusteredLight {
+  viewPosition: V3;
+  color: V3;
+  decay: F;
+  spotDirection: V3;
+}
+interface DirectLight {
+  lightDirection: V3;
+  lightColor: V3;
+}
+interface ClusteredShading {
+  _getLightData(index: unknown): ClusteredLight;
+  setupDirectLight(builder: unknown, lightNode: ClusteredShading, lightData: DirectLight): void;
+}
+
+/**
+ * The inside of the car the camera rides in (m, each from all of it to none): to the sides of its middle (the outside
+ * mirrors and a car alongside lie beyond), ahead of the driver's eye (to the end of the bonnet) and behind it. These
+ * lights cast no shadow: one from behind shone through the tail and lit the whole cockpit as by day
+ */
+const CABIN_SIDE_M = [0.95, 1.1] as const;
+const CABIN_AHEAD_M = [2.7, 3.1] as const;
+const CABIN_BEHIND_M = [1.3, 1.6] as const;
+
+/** The car the camera rides in (NightLightsGpu.setCabin): none in the chase views, the TV cameras and the free camera */
+const cabin: { chassis: THREE.Object3D | null; eye: THREE.Vector3 } = { chassis: null, eye: new THREE.Vector3() };
+const cabinAt = new THREE.Vector3();
+const cabinWorld = new THREE.Matrix4();
+const viewToCabin = new THREE.Matrix4();
+/** From the view of the camera being drawn (a mirror's too) to the cabin: x to the left of the car's middle, z ahead of the driver's eye */
+const toCabin = uniform(new THREE.Matrix4())
+  .setGroup(renderGroup)
+  .onRenderUpdate(({ camera }: { camera: THREE.Camera | null }) => {
+    if (!cabin.chassis || !camera) return viewToCabin.makeTranslation(0, 0, 1e6);
+    cabinWorld.copy(cabin.chassis.matrixWorld).setPosition(cabinAt.set(0, cabin.eye.y, cabin.eye.z).applyMatrix4(cabin.chassis.matrixWorld));
+    return viewToCabin.multiplyMatrices(cabinWorld.invert(), camera.matrixWorld);
+  });
+
+/**
+ * The light of another car's beam, as High has it (opponent-beams.ts): the low beam's shape, dark above its cut-off,
+ * and never more on a surface than BEAM_IRRADIANCE_MAX. As a bare cone it burnt whatever faced it: a car close behind
+ * turned the player's cockpit and tail white, a car ahead the boards and barriers beside the road
+ */
+export function otherBeamLight(light: ClusteredLight, { lightDirection, lightColor }: DirectLight): V3 {
+  const ray = lightDirection.negate();
+  const fwd = normalize(light.spotDirection).negate();
+  const right = normalize(cross(fwd, cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz));
+  const up = cross(right, fwd);
+  // the point's angles off the beam's axis, right and up (tangents in degrees; the cone keeps it ahead of the lamp)
+  const ahead = max(dot(ray, fwd), 0.1);
+  const shape = lowBeamLite(dot(ray, right).div(ahead).mul(57.29578) as unknown as F, dot(ray, up).div(ahead).mul(57.29578) as unknown as F);
+  const shaped = lightColor.mul(shape.mul(LOW_BEAM_GAIN)).toVar();
+  const falling = max(shaped.x, max(shaped.y, shaped.z)).mul(max(dot(normalView, lightDirection), 0));
+  // ... and none of one from behind inside the car the camera rides in
+  const inCabin = toCabin.mul(vec4(positionView, 1)).xyz.toVar();
+  const inside = smoothstep(CABIN_SIDE_M[0], CABIN_SIDE_M[1], abs(inCabin.x))
+    .oneMinus()
+    .mul(smoothstep(CABIN_AHEAD_M[0], CABIN_AHEAD_M[1], inCabin.z).oneMinus())
+    .mul(smoothstep(-CABIN_BEHIND_M[1], -CABIN_BEHIND_M[0], inCabin.z));
+  const behind = smoothstep(-1, 0, toCabin.mul(vec4(light.viewPosition, 1)).z).oneMinus();
+  return shaped.div(falling.div(BEAM_IRRADIANCE_MAX).add(1)).mul(inside.mul(behind).oneMinus()) as unknown as V3;
+}
+
+/**
+ * The light each clustered node read last, whose shading is built next. Kept off the node: three takes a node's
+ * properties into its cache key, so a light on it had every lit material built again with each one that was built
+ */
+const lightRead = new WeakMap<object, ClusteredLight>();
+
+/**
+ * Lights the other cars' beams as `otherBeamLight` in the clustered loop, the circuit's lamps as three does. A beam is
+ * told by its fall-off (HEADLIGHT_BEAM_DECAY; a lamp's is 2), so nothing is built again as cars come and go.
+ * three upgrade: check ClusteredLightsNode.setupLights still hands each light it reads to `setupDirectLight` next.
+ */
+function shapeBeams(node: Clustered): void {
+  const own = node as unknown as ClusteredShading;
+  const read = own._getLightData.bind(node);
+  own._getLightData = (index) => {
+    const light = read(index);
+    lightRead.set(node, light);
+    return light;
+  };
+  const direct = own.setupDirectLight.bind(node);
+  // (a material's own lights node hands its lights to the scene's: the light read is on the node that hands it)
+  own.setupDirectLight = (builder, lightNode, lightData) => {
+    const light = lightRead.get(lightNode);
+    if (!light) {
+      direct(builder, lightNode, lightData);
+      return;
+    }
+    const lightColor = lightData.lightColor.toVar();
+    If(light.decay.lessThan(BEAM_DECAY_BELOW), () => {
+      lightColor.assign(otherBeamLight(light, { lightDirection: lightData.lightDirection, lightColor }));
+    });
+    direct(builder, lightNode, { ...lightData, lightColor: lightColor as unknown as V3 });
+  };
 }
 
 /** `?profile`: renders that found the light grid as the compute before them left it, and computes run (A/B switch) */
@@ -212,6 +315,9 @@ export function installClusteredLighting(renderer: unknown, scene?: THREE.Scene,
 /** How many of the other cars' beams get a light (the nearest; the rest light nothing, as beyond the merged eight) */
 const BEAM_LIGHTS = 24;
 const BEAM_COLOR = 0xf6f9ff;
+/** A clustered light that falls off slower than this is a car's beam (HEADLIGHT_BEAM_DECAY), else a lamp (LAMP_DECAY) */
+const BEAM_DECAY_BELOW = 1;
+const LAMP_DECAY = 2;
 
 export function createNightLights(scene: THREE.Scene): NightLightsGpu {
   const group = new THREE.Group();
@@ -246,7 +352,7 @@ export function createNightLights(scene: THREE.Scene): NightLightsGpu {
         l.distance = v.distance;
         l.angle = v.angle;
         l.penumbra = v.penumbra;
-        l.decay = 2;
+        l.decay = LAMP_DECAY;
         l.intensity = 0;
         l.visible = false;
         // The map keeps a share of the pool as fill (LAMP_MAP_FILL): the light brings the rest
@@ -299,10 +405,15 @@ export function createNightLights(scene: THREE.Scene): NightLightsGpu {
         lit++;
       }
     },
+    setCabin(chassis, eye) {
+      cabin.chassis = chassis;
+      if (eye) cabin.eye.copy(eye);
+    },
     get litCount() {
       return lit;
     },
     dispose() {
+      cabin.chassis = null;
       group.removeFromParent();
       for (const { light } of lamps) light.dispose();
       for (const l of beams) l.dispose();

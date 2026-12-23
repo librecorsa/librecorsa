@@ -4,7 +4,7 @@ import { isPooled, poolVaryings } from "./car-surface";
 import { registerNodePatch } from "../node-patches";
 import { hookStep, wrapModel, type LightingModelLike } from "./material-hooks";
 import type { F, V3, V4 } from "./world-noise";
-import { LOW_BEAM_GAIN } from "../car-headlights";
+import { BEAM_IRRADIANCE_MAX, LOW_BEAM_GAIN } from "../car-headlights";
 import {
   CUTOFF_DEG,
   CUTOFF_SOFT_OVER,
@@ -151,7 +151,9 @@ registerNodePatch("opponent-beams", (material, ...args) => {
           const spot = lowBeamLite(dot(ray, right).div(z).mul(57.29578) as unknown as F, dot(ray, up).div(z).mul(57.29578) as unknown as F);
           const ndl = max(dot(n, ray).negate(), 0.0);
           const win = float(1.0).sub(r.mul(r).mul(r).mul(r));
-          lit.addAssign(color.mul(p.w.mul(LOW_BEAM_GAIN).mul(spot).mul(ndl).mul(win).mul(win).div(pow(max(dist, 0.1), 0.8))));
+          const e = p.w.mul(LOW_BEAM_GAIN).mul(spot).mul(ndl).mul(win).mul(win).div(pow(max(dist, 0.1), 0.8));
+          // what faces the beam eases towards a limit rather than burning out (car-headlights.ts BEAM_IRRADIANCE_MAX)
+          lit.addAssign(color.mul(e.div(e.div(BEAM_IRRADIANCE_MAX).add(1.0))));
         });
       }
     });

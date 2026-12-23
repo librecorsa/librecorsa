@@ -35,6 +35,7 @@ import {
   CarHeadlights,
   canSessionGetDark,
   carHasHeadlights,
+  drawSpotShadow,
   headlightSpotCountFor,
   prepareHeadlightMaterialsUnder,
   resolveHeadlightStates,
@@ -11261,6 +11262,7 @@ export class DriveSession {
               }
             : null,
         });
+        nightLights?.setCabin(view.anchor !== null && camAnchors ? camChassis : null, camAnchors?.cockpit.pos);
         // Road detail blur (surface-detail.ts surfaceMotion): the camera's travel along the ground since the last drawn
         // frame; a cut (a camera change, a replay scrub) or the setting off draws the detail as always
         if (settingsNow.graphics.roadDetailBlur && !inMenu) {
@@ -11675,13 +11677,7 @@ export class DriveSession {
         carHeadlights.setDaylight(beamShare);
         carHeadlights.setEnabled(headlights.player, playerBrakingNow, camera, view.anchor !== null && (!replaying || rp.focusedCarId === "player"));
         // Ultra's shaped headlight draws its shadow only while it shines, and not once the rung took it
-        if (carHeadlights.shaped) {
-          const shadowed = planNow?.beams === true;
-          for (const spot of carHeadlights.spotLights) {
-            spot.shadow.autoUpdate = shadowed && spot.intensity > 0;
-            spot.shadow.intensity = shadowed ? 1 : 0;
-          }
-        }
+        if (carHeadlights.shaped) for (const spot of carHeadlights.spotLights) drawSpotShadow(spot, planNow?.beams === true);
         // Its rear lamps light its spray red: dim tail lamps by day, brighter with the lights on and braking
         visualFx.setPlayerLamps((headlights.player ? 1 : 0.3) + (playerBrakingNow ? 0.7 : 0));
         visualFx.setHeadlights(headlights.opponents, camera, skyConditions.elevationDeg, wx.rainIntensity);
