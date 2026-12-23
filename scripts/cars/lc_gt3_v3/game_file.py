@@ -63,6 +63,8 @@ def lamp(name, source, material, colour, **more):
 # The lamps with a signal of their own; the head lamps and the tail ring are the game's own rules (car-headlights.ts)
 LAMPS = [
     lamp("brake_blocks", "brake", "lc_brakelight_blocks", [6.0, 0.3, 0.2], lagUpS=0.02, lagDownS=0.05),
+    # with the lights on the blocks glow a little too: the ring alone is a thin line from a few cars back
+    lamp("tail_blocks", "headlights", "lc_brakelight_blocks", [0.8, 0.04, 0.03]),
     lamp("rain_light", "rain_light", "lc_rain_light_lens", [5.0, 0.2, 0.15], blinkHz=4),
     lamp("hazard_ends", "hazard", "lc_hazard_ends", [5.0, 1.6, 0.1], blinkHz=1.5),
     lamp("side_markers", "headlights", "lc_side_marker", [2.4, 0.8, 0.05]),
