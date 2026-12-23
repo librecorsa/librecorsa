@@ -14,6 +14,7 @@ import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
 import { trackColliders } from "@/lib/sim/track-colliders";
 import { hotLapStartPoint, type SimulatorCar } from "@/lib/sim/simulator-car";
 import { setCornerRigContext, setCornerRigRenderer, type WheelSeating } from "@/lib/render/corner-rig";
+import { setNodeSession } from "@/lib/render/node-patches";
 import { measureArchRoom, type ArchCorner, type ArchRoomMeasure } from "@/lib/render/arch-room";
 import { archRoomOf } from "@/lib/render/arch-room-table";
 import { meanTyreLook, setFieldTyreLook, tyreLooksFromTelemetry, type TyreLook } from "@/lib/render/tyre-look";
@@ -79,7 +80,7 @@ import { createVenueNightLighting, type VenueNightLighting } from "@/lib/render/
 import { createFloodLights, type FloodLights } from "@/lib/render/flood-lights";
 import { BAKED_AO, FLOOD, PROBES, lightingOn } from "@/lib/render/lighting-look";
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
-import { installProbeGrid, type CorridorLine, type ProbeBakeJob } from "@/lib/render/probe-grid";
+import { installProbeGrid, setProbeGrid, type CorridorLine, type ProbeBakeJob } from "@/lib/render/probe-grid";
 import { ProbeGrid } from "@/lib/render/probe-grid-host";
 import { cityCoversSky, updateCityScenery } from "@/lib/render/city-scenery";
 import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-screens";
@@ -2905,6 +2906,8 @@ export class DriveSession {
 
     let renderer: THREE.WebGLRenderer;
     const prepared = host.prepared ?? null;
+    // What this session draws on, for what WebGL and WebGPU do in different ways (node-patches.ts nodeSessionActive)
+    setNodeSession(prepared !== null);
     // The wheels' WebGL-only seating shortcuts (corner-rig.ts): decided once, before anything is seated
     setCornerRigRenderer(prepared !== null);
     /**
@@ -3578,7 +3581,7 @@ export class DriveSession {
           }
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
-          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, grid.uniforms, true)) patched++;
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, true)) patched++;
         });
       }
       if (patched > 0 && profiling) console.info(`[probes] ${patched} car materials patched (${why})`);
@@ -3642,6 +3645,7 @@ export class DriveSession {
       }
       const grid = new ProbeGrid(lines, canyon);
       probeGrid = grid;
+      setProbeGrid(grid.uniforms);
       const seen = new Set<THREE.Material>();
       root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -3649,7 +3653,7 @@ export class DriveSession {
         for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
           if (seen.has(m)) continue;
           seen.add(m);
-          installProbeGrid(m, grid.uniforms);
+          installProbeGrid(m);
         }
       });
       patchCarsForProbes("grid made");

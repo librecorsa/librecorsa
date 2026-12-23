@@ -26,8 +26,9 @@ import { modelNormalMatrix, modelWorldMatrixInverse, velocity } from "three/tsl"
  * the others draw as they are. Under an override material (a shadow pass: one material for every draw, given each
  * draw's alpha test and maps without a version) the material's uniforms are watched too. Skinned meshes, buffers
  * with dynamic usage (three uploads those on every full refresh, version or not, and writers rely on it: the pools,
- * crowds, grass, tree batches), storage buffers the CPU writes or per-object updates of an unknown kind keep three's
- * path. A storage buffer only a compute pass writes (Ultra's night: the clustered lights' `lightIndexes`, bound to
+ * crowds, grass, tree batches), storage buffers the CPU writes, uniform arrays of the object's own (`uniformArray`: read
+ * from their vectors every render, with nothing to say they changed; one in the render's group is shared and goes up
+ * with it) or per-object updates of an unknown kind keep three's path. A storage buffer only a compute pass writes (Ultra's night: the clustered lights' `lightIndexes`, bound to
  * every lit draw) is watched as the buffer it is and its version: the GPU fills it each frame, a skipped refresh keeps
  * the same buffer bound, and a new or re-uploaded one refreshes in full. The textures that compute pass reads (the
  * lights' data, sorted again for every render's camera) are uploaded by the compute's own bindings before any draw of
@@ -76,7 +77,7 @@ interface BindingLike extends Loose {
   groupNode?: { shared?: boolean };
   uniforms?: UniformEntry[];
   /** (a buffer node's uniform buffer) the node */
-  nodeUniform?: { node?: { value?: unknown } };
+  nodeUniform?: { value?: unknown; isArrayBufferNode?: boolean };
   isSampledTexture?: boolean;
   isSampler?: boolean;
   isStorageBuffer?: boolean;
@@ -385,8 +386,11 @@ function recordFor(records: WeakMap<RenderObjectLike, Record | null>, ro: Render
         if (b.groupNode?.shared === true) continue;
         if (b.isSampledTexture || b.isSampler) textures.push(b);
         else if (b.isStorageBuffer) storages.push({ binding: b, attribute: b.attribute ?? null, version: b.attribute?.version ?? -1 });
-        else if (writer && b.isNodeUniformBuffer === true) {
-          const current = inst.instanceMatrix != null && b.nodeUniform?.node?.value === inst.instanceMatrix.array;
+        else if (!writer && b.nodeUniform?.isArrayBufferNode === true) {
+          records.set(ro, null);
+          return null;
+        } else if (writer && b.isNodeUniformBuffer === true) {
+          const current = inst.instanceMatrix != null && b.nodeUniform?.value === inst.instanceMatrix.array;
           buffers.push({ binding: b, version: current ? -1 : null });
         }
       }
