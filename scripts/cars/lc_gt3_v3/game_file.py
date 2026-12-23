@@ -222,7 +222,9 @@ def share_plain(glb):
               for name, v in (("plain_colours", colours), ("plain_finish", finish))]
     shared = {}
     for inside in ("", "interior_"):
-        doc["materials"].append({"name": f"{inside}plain_colours", "pbrMetallicRoughness": {"baseColorTexture": fields[0], "metallicRoughnessTexture": fields[1]}})
+        # The game's far cars take one colour from a picture, unless it is said to be made of fields (car-far-lod.ts)
+        doc["materials"].append({"name": f"{inside}plain_colours", "extras": {"colourFields": True},
+                                 "pbrMetallicRoughness": {"baseColorTexture": fields[0], "metallicRoughnessTexture": fields[1]}})
         shared.update({f"{inside}{n}": (len(doc["materials"]) - 1, (k + 0.5) / len(PLAIN)) for k, n in enumerate(PLAIN)})
     at = {}
     for mesh in doc["meshes"]:
