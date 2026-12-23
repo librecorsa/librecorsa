@@ -195,9 +195,11 @@ export class FloorSparks {
    */
   gpuSink: GpuParticleSink | null = null;
   private readonly gpuSpawn = newSpawn();
-  /** Whether the car scraped lately, and where (the heaviest contact, on the road): Ultra lights the road there */
+  /** Whether the car scraped lately, and where on the road under it (the heaviest contact): Ultra lights the road there */
   scraping = false;
   readonly contact = new THREE.Vector3();
+  /** The same place in the car's frame: the light on the road is under the car as long as it shows, and moves with it */
+  private readonly contactOnCar = new THREE.Vector3();
   private scrapeHeldS = 0;
   /** The road's height (m) at the car and every `roadStepM` ahead of it, for the sparks this frame throws */
   private readonly roadY = new Float64Array(ROAD_AHEAD + 1);
@@ -249,6 +251,7 @@ export class FloorSparks {
     if (c) drainPlankContact(c);
     this.scrapeHeldS = emitted > 0 ? SCRAPE_HOLD_S : Math.max(0, this.scrapeHeldS - dt);
     this.scraping = !!car && this.scrapeHeldS > 0;
+    if (car) this.contact.copy(this.contactOnCar).applyQuaternion(car.worldQuaternion).add(car.worldPosition);
 
     for (let i = 0; i < SPARK_COUNT; i++) {
       if (this.lives[i] > 0) {
@@ -435,10 +438,7 @@ export class FloorSparks {
       const k = heaviest;
       const pz = w.points[3 * k + 2];
       const clear = w.minClearanceM[k] < PLANK_FAR_M ? THREE.MathUtils.clamp(w.minClearanceM[k], -0.03, 0.05) : 0;
-      this.contact
-        .set(w.count === 4 ? w.points[3 * k] : 0, w.points[3 * k + 1] - clear, body ? (pz > 0 ? body.frontZ : body.rearZ) : pz)
-        .applyQuaternion(q)
-        .add(car.worldPosition);
+      this.contactOnCar.set(w.count === 4 ? w.points[3 * k] : 0, w.points[3 * k + 1] - clear, body ? (pz > 0 ? body.frontZ : body.rearZ) : pz);
     }
     return thrown;
   }
@@ -484,10 +484,7 @@ export class FloorSparks {
     if (heaviest >= 0) {
       const k = heaviest;
       const clear = o.minClearanceM[k] < PLANK_FAR_M ? THREE.MathUtils.clamp(o.minClearanceM[k], -0.03, 0.05) : 0;
-      this.contact
-        .set(o.points[3 * k], o.points[3 * k + 1] - clear, toBody(o.points[3 * k + 2]))
-        .applyQuaternion(q)
-        .add(car.worldPosition);
+      this.contactOnCar.set(o.points[3 * k], o.points[3 * k + 1] - clear, toBody(o.points[3 * k + 2]));
     }
     return thrown;
   }
