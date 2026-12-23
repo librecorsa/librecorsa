@@ -536,6 +536,7 @@
       "pending": "Pendente",
       "gridStart": "Largada no grid",
       "backToStart": "Voltar à largada",
+      "backOnRoad": "Voltar para a rua",
       "rollingStart": "Largada lançada",
       "standingStart": "Largada parada",
       "flyingLap": "Volta lançada",
@@ -1201,6 +1202,21 @@
     "low": "Combustível baixo",
     "critical": "Combustível crítico",
     "lapsLeft": "{laps} voltas restantes"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · ainda sem recorde",
+    "startedBest": "{length} · recorde {time}",
+    "best": "Recorde {value}",
+    "newBest": "Novo recorde",
+    "newBestBy": "Novo recorde {delta}",
+    "nameBest": "{name} · recorde {value}",
+    "autopilot": "Piloto automático: não conta como recorde",
+    "ended": {
+      "route": "Sprint encerrado: você saiu do trajeto",
+      "moved": "Sprint encerrado: o carro foi movido",
+      "car": "Sprint encerrado: você trocou de carro",
+      "standing": "Sprint encerrado: você ficou parado tempo demais"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Câmera livre",
@@ -1999,7 +2015,8 @@
     "retireAsk": "Abandonar a corrida? Faça de novo para confirmar",
     "towTitle": "Reboque",
     "towing": "No box, equipe trabalhando · {seconds} s",
-    "recovering": "Fiscais resgatando o carro · {seconds} s"
+    "recovering": "Fiscais resgatando o carro · {seconds} s",
+    "road": "Voltar para a rua"
   },
   "stallPrompt": {
     "text": "O motor está apagando? <b>Embreagem automática</b> cuida da embreagem para você, e o motor nunca apaga.",

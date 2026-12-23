@@ -536,6 +536,7 @@
       "pending": "Bekliyor",
       "gridStart": "Grid kalkışı",
       "backToStart": "Başlangıca dön",
+      "backOnRoad": "Yola dön",
       "rollingStart": "Hareketli kalkış",
       "standingStart": "Duran kalkış",
       "flyingLap": "Uçan tur",
@@ -1201,6 +1202,21 @@
     "low": "Yakıt az",
     "critical": "Yakıt kritik",
     "lapsLeft": "{laps} tur kaldı"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · henüz en iyi yok",
+    "startedBest": "{length} · en iyi {time}",
+    "best": "En iyi {value}",
+    "newBest": "Yeni en iyi",
+    "newBestBy": "Yeni en iyi {delta}",
+    "nameBest": "{name} · en iyi {value}",
+    "autopilot": "Otopilot: en iyi olarak sayılmaz",
+    "ended": {
+      "route": "Sprint bitti: rotadan çıktın",
+      "moved": "Sprint bitti: araba taşındı",
+      "car": "Sprint bitti: araba değiştirdin",
+      "standing": "Sprint bitti: çok uzun süre durdun"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Serbest kamera",
@@ -1999,7 +2015,8 @@
     "retireAsk": "Yarıştan çekilmek istiyor musun? Onaylamak için tekrarla",
     "towTitle": "Çekici",
     "towing": "Pitte, ekip çalışıyor · {seconds} s",
-    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s"
+    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s",
+    "road": "Yola dön"
   },
   "stallPrompt": {
     "text": "Motor stop mu ediyor? <b>Otomatik debriyaj</b> debriyajı senin yerine kullanır, böylece motor asla stop etmez.",

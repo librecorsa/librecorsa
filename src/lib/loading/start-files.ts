@@ -10,11 +10,12 @@ import { ktx2Expected } from "@/lib/render/ktx2";
 import { loadCarChoice } from "@/lib/settings/car-choice";
 import { loadOnboarded, loadPlayerSettings } from "@/lib/settings/player-settings";
 import { ACTIVE_TRACK_ID, getActiveTrackMetadata } from "@/lib/track-data";
+import { isFreeRoamMap } from "@/lib/track-registry";
 import { venueModelFiles } from "@/lib/venue-models";
 
 /** The file the player's car comes in (drive-session.ts createCarRig), or null for a body drawn without one */
 function carFile(): string | null {
-  const id = loadCarChoice();
+  const id = loadCarChoice(isFreeRoamMap(ACTIVE_TRACK_ID));
   const def = carById(id);
   if (def.modelUrl) return portedSkinFor(id, carSkinFor(id))?.modelUrl ?? def.modelUrl;
   if (def.classId !== "f1") return null;

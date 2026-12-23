@@ -536,6 +536,7 @@
       "pending": "Pendiente",
       "gridStart": "Salida de parrilla",
       "backToStart": "Volver a la salida",
+      "backOnRoad": "Volver a la calle",
       "rollingStart": "Salida lanzada",
       "standingStart": "Salida parada",
       "flyingLap": "Vuelta lanzada",
@@ -1201,6 +1202,21 @@
     "low": "Combustible bajo",
     "critical": "Combustible crítico",
     "lapsLeft": "{laps} vueltas restantes"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · aún sin mejor marca",
+    "startedBest": "{length} · mejor marca {time}",
+    "best": "Mejor {value}",
+    "newBest": "Nueva mejor marca",
+    "newBestBy": "Nueva mejor marca {delta}",
+    "nameBest": "{name} · mejor marca {value}",
+    "autopilot": "Piloto automático: no cuenta como mejor marca",
+    "ended": {
+      "route": "Sprint terminado: te saliste del recorrido",
+      "moved": "Sprint terminado: el coche se ha movido de sitio",
+      "car": "Sprint terminado: cambiaste de coche",
+      "standing": "Sprint terminado: estuviste parado demasiado tiempo"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Cámara libre",
@@ -1999,7 +2015,8 @@
     "retireAsk": "¿Retirarse de la carrera? Hazlo de nuevo para confirmar",
     "towTitle": "Remolque",
     "towing": "En boxes, equipo trabajando · {seconds} s",
-    "recovering": "Comisarios recuperando el auto · {seconds} s"
+    "recovering": "Comisarios recuperando el auto · {seconds} s",
+    "road": "Volver a la calle"
   },
   "stallPrompt": {
     "text": "¿Se te apaga el motor? <b>Embrague automático</b> maneja el embrague por ti, así el motor nunca se apaga.",

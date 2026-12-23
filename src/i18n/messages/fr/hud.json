@@ -536,6 +536,7 @@
       "pending": "En attente",
       "gridStart": "Départ sur la grille",
       "backToStart": "Retour au départ",
+      "backOnRoad": "Retour sur la route",
       "rollingStart": "Départ lancé",
       "standingStart": "Départ arrêté",
       "flyingLap": "Tour lancé",
@@ -1201,6 +1202,21 @@
     "low": "Carburant bas",
     "critical": "Carburant critique",
     "lapsLeft": "{laps} tours restants"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · pas encore de record",
+    "startedBest": "{length} · record {time}",
+    "best": "Record {value}",
+    "newBest": "Nouveau record",
+    "newBestBy": "Nouveau record {delta}",
+    "nameBest": "{name} · record {value}",
+    "autopilot": "Pilote automatique : ne compte pas comme record",
+    "ended": {
+      "route": "Sprint terminé : vous avez quitté le parcours",
+      "moved": "Sprint terminé : la voiture a été déplacée",
+      "car": "Sprint terminé : vous avez changé de voiture",
+      "standing": "Sprint terminé : arrêt trop long"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Caméra libre",
@@ -1999,7 +2015,8 @@
     "retireAsk": "Abandonner la course ? Recommencez pour confirmer",
     "towTitle": "Remorquage",
     "towing": "Aux stands, équipe à l’œuvre · {seconds} s",
-    "recovering": "Les commissaires dégagent la voiture · {seconds} s"
+    "recovering": "Les commissaires dégagent la voiture · {seconds} s",
+    "road": "Retour sur la route"
   },
   "stallPrompt": {
     "text": "Vous calez ? <b>Embrayage auto</b> gère l’embrayage pour vous, et le moteur ne cale plus jamais.",

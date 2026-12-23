@@ -87,6 +87,7 @@ import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-
 import { applyCircuitNightLights, circuitNightSpec } from "@/lib/render/circuit-night-lights";
 import { createCrowds, crowdsRequested, type CrowdTier, type Crowds } from "@/lib/render/crowds";
 import { createFlagPanels, flagPanelsRequested, type FlagCarPose, type FlagPanels } from "@/lib/render/flag-panels";
+import { createStreetEvents, type StreetEventsSession } from "@/lib/street-events/session";
 import { FlashTimer, HeadlightButton } from "@/lib/input/headlight-button";
 import { floodPlayerOnly, lightCarByLamps, prepareCarForLamps } from "@/lib/render/car-lamp-light";
 import { extFxOfRig } from "@/lib/render/car-ext-fx";
@@ -159,6 +160,7 @@ import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
 import { isFreeRoamMap } from "@/lib/track-registry";
 import { activeStreets } from "@/lib/streets";
+import { announceBackOnRoad, LyingCarWatch, placeOnRoad, setRoadMover, type BackOnRoad, type BackOnRoadReason } from "@/lib/back-on-road";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
 import { lightCarMemory } from "@/lib/render/car-memory";
 import { graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
@@ -620,6 +622,13 @@ const RETIRED_SAID_S = 3;
 
 /** How long a car put out by damage in practice stays put before it starts a flying lap, repaired (s of driving) */
 const PRACTICE_WRECK_HOLD_S = 1.5;
+
+/**
+ * Free roam's back on the road: how long the Restart button is held for it where it has no button of its own (long
+ * enough to be no tap), and how soon after one it can be asked for again (ms)
+ */
+const ROAD_HOLD_MS = 500;
+const ROAD_MOVE_AGAIN_MS = 500;
 
 /** Telemetry-out rate (Hz) */
 const TELEMETRY_OUT_HZ = 60;
@@ -1559,6 +1568,7 @@ export class DriveSession {
     const onRecoveryAsk = (e: Event) => {
       const asked = (e as CustomEvent<unknown>).detail;
       if (asked === "tow" || asked === "retire") recoveryAsked = asked;
+      else if (asked === "road") moveToRoad("asked");
     };
     window.addEventListener(RECOVERY_EVENT, onRecoveryAsk);
     /**
@@ -2504,6 +2514,80 @@ export class DriveSession {
     const drivenSpeedMs = (): number => (v4Reads() ? v4CarTel!.speedMs : physics.vxMs);
     const drivenPos = (): THREE.Vector3 => (v4Reads() ? v4Pos : physics.worldPosition);
     const drivenQuat = (): THREE.Quaternion => (v4Reads() ? v4Quat : physics.worldQuaternion);
+
+    // Free roam: back on the road (back-on-road.ts), for the player's key, button and pause menu, and for a car that
+    // fell off the ground, lies on its side or roof, or is wrecked
+    const lyingCar = new LyingCarWatch();
+    const roadGroundHit = createGroundHit();
+    const carAxis = new THREE.Vector3();
+    let roadMovedAtMs = -Infinity;
+    /** Where the car was put, until V4 has published it there: the camera cuts with it (`landOnRoad`) */
+    let roadLanding: BackOnRoad | null = null;
+    const moveToRoad = (reason: BackOnRoadReason): boolean => {
+      const streets = freeRoam ? activeStreets() : null;
+      const watching = multiplayerSync.watching && multiplayerSync.lobby !== null;
+      if (!streets || disposed || watching || replay.active || !physics.restorePose || raceNow().kind !== "practice") return false;
+      const nowMs = performance.now();
+      // (a key pressed over and over: the car it moves is already there)
+      if (reason === "asked" && nowMs - roadMovedAtMs < ROAD_MOVE_AGAIN_MS) return false;
+      const { x, z } = drivenPos();
+      const look = carAxis.set(0, 0, 1).applyQuaternion(drivenQuat());
+      const to = placeOnRoad(streets, x, z, look.x, look.z, {
+        groundY: (gx, gz) => (physics.groundQuery?.query(gx, gz, 1e4, roadGroundHit) ? roadGroundHit.height : null),
+        others: latestRemotePeers.map((p) => p.position),
+      });
+      if (!to) return false;
+      roadMovedAtMs = nowMs;
+      const at = { x: to.x, y: to.y, z: to.z, yawRad: Math.atan2(to.dirX, to.dirZ), speedMs: 0 };
+      // A wreck or an empty tank can't drive on: a new car (`followPlacements`). Any other keeps its tyres, its fuel and
+      // its knocks, moved as it is
+      const asNew = reason === "wrecked" || drivenTel().fuelKg <= 0 || (v4Reads() && v4Play?.damageStatus()?.terminal === true);
+      if (asNew) repairCar();
+      v4CarMoved = !asNew;
+      try {
+        physics.restorePose(at);
+      } finally {
+        v4CarMoved = false;
+      }
+      if (!asNew) v4Play?.moveCar(at);
+      physics.aiAutopilot = false;
+      wheelFfb.stop();
+      releaseHeldKeys();
+      immobile.reset();
+      lyingCar.reset();
+      // (in a room: the others pass through it for a moment, as after any rescue)
+      localContactSafety.armSpawnProtection(nowMs);
+      cameraRig.reset();
+      roadLanding = { ...to, reason };
+      announceBackOnRoad(roadLanding);
+      return true;
+    };
+    /** Each frame V4's car is drawn: the first with it where it was put */
+    const landOnRoad = () => {
+      if (!roadLanding) return;
+      const look = carAxis.set(0, 0, 1).applyQuaternion(v4Quat);
+      const turned = (look.x * roadLanding.dirX + look.z * roadLanding.dirZ) / Math.hypot(look.x, look.z);
+      if (Math.hypot(v4Pos.x - roadLanding.x, v4Pos.z - roadLanding.z) > 1 || turned < 0.99) return;
+      roadLanding = null;
+      cameraRig.reset();
+      // V4 puts a car down in first: a driver with the clutch to work gets it in neutral, or it stalls (neutral-spawn.ts)
+      if (physics.restInNeutral) heldKeys.neutral = true;
+    };
+    /** The recovery prompt's way out in free roam: the control on the device the player drives with */
+    const roadWay = (device: ReturnType<typeof resolveActiveClutchBinding>["activeDevice"], nowMs: number): NonNullable<CarTelemetry["recovery"]>["road"] => {
+      const { keys, padButtons, wheel } = settings;
+      const key = keys.backOnRoad?.[0];
+      if (device === "keyboard") return { control: key ? { key: keyLabel(key) } : undefined };
+      const name = (button: Parameters<ReturnType<typeof stallNeutralWords>["wheelButton"]>[0]) => ({ name: stallNeutralWords().wheelButton(button) });
+      if (device === "controller" && padButtons.backOnRoad != null) return { control: { pad: padButtons.backOnRoad } };
+      if (device === "wheel" && wheel.buttons.backOnRoad) return { control: name(wheel.buttons.backOnRoad) };
+      // No button of its own: Restart, held
+      const hold = padRestartHeldSinceMs === null ? 0 : Math.min(1, (nowMs - padRestartHeldSinceMs) / ROAD_HOLD_MS);
+      if (device === "controller" && padButtons.restart != null) return { control: { pad: padButtons.restart }, hold };
+      if (device === "wheel" && wheel.buttons.restart) return { control: name(wheel.buttons.restart), hold };
+      return {};
+    };
+    const takeBackMover = setRoadMover(() => moveToRoad("asked"));
     /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
     let v4OnLapHint = NaN;
     /**
@@ -3571,6 +3655,8 @@ export class DriveSession {
     let crowds: Crowds | null = null;
     // The marshal posts' flag panels (flag-panels.ts): what race control shows, at the posts it shows it at
     let flagPanels: FlagPanels | null = null;
+    // A free-roam map's speed traps and sprints (street-events/)
+    let streetEvents: StreetEventsSession | null = null;
     /**
      * The cars race control reads each frame, and the poses they are written into. A frame fills the pool's poses
      * again instead of building a new one per car: the flag posts read them within the call and keep nothing
@@ -3840,6 +3926,13 @@ export class DriveSession {
           scene.add(flagPanels.group);
           staticShadowRoots.add(flagPanels.group);
           if (profiling) (window as unknown as { __lcFlagPanels?: unknown }).__lcFlagPanels = flagPanels.survey;
+        }
+      }
+      if (!bareRequested() && freeRoam) {
+        streetEvents = createStreetEvents(physics.groundQuery ?? null);
+        if (streetEvents) {
+          scene.add(streetEvents.group);
+          staticShadowRoots.add(streetEvents.group);
         }
       }
       // Ultra on WebGPU: signs, marker boards and vests shine back in the headlights (`?ultra-retro=off` leaves it out)
@@ -5582,6 +5675,9 @@ export class DriveSession {
           break;
         case "flyingLap":
           this.restartFlyingLap();
+          break;
+        case "backOnRoad":
+          moveToRoad("asked");
           break;
         case "replay":
           this.toggleReplay();
@@ -8628,6 +8724,7 @@ export class DriveSession {
       // With the GPU lost the notice over the game has the buttons: the pad's Menu must not open the pause menu under it
       let lightsPressed = false;
       let mfdPagePressed = false;
+      const roadButtonBound = device.source === "wheel" ? settingsNow.wheel.buttons.backOnRoad != null : settingsNow.padButtons.backOnRoad != null;
       const towButtonBound = device.source === "wheel" ? settingsNow.wheel.buttons.towToPit != null : settingsNow.padButtons.towToPit != null;
       if (!inMenu && !gpuLost) {
         for (const action of device.pressed) {
@@ -8653,8 +8750,9 @@ export class DriveSession {
           }
           if (!driving) continue;
           // The Restart button while the recovery prompt offers a tow and the tow has no button of its own (no layout
-          // has one free): a tap restarts as ever, on release; held for a second it tows the car
-          if (action === "restart" && towOfferedLast && !towButtonBound) {
+          // has one free): a tap restarts as ever, on release; held for a second it tows the car. In free roam it puts the
+          // car back on the road instead, whenever it is held
+          if (action === "restart" && (freeRoam ? !roadButtonBound : towOfferedLast && !towButtonBound)) {
             padRestartHeldSinceMs = nowMs;
             padRestartRetireHold = false;
             continue;
@@ -8686,6 +8784,10 @@ export class DriveSession {
           const askedRetire = padRestartRetireHold;
           padRestartRetireHold = false;
           if (driving && !tow.towing && !askedRetire) runAction("restart");
+        }
+        if (freeRoam && padRestartHeldSinceMs !== null && nowMs - padRestartHeldSinceMs >= ROAD_HOLD_MS) {
+          padRestartHeldSinceMs = null;
+          runAction("backOnRoad");
         }
         if (padCameraHeldSinceMs !== null) {
           if (!driving) padCameraHeldSinceMs = null;
@@ -9288,7 +9390,9 @@ export class DriveSession {
           // the road where it was before the fall, stopped, on the tyres it has. Not in a race against AI cars (V4 knows
           // their road and has it there already), nor on the grid, in the pit lane or after the flag
           const v4Fell = v4Falls.step(v4Play.carPoseLive, v4Play.stats.spawns, v4Play.lostRecoveries());
-          if (v4Fell && !aiField && carStepped && !gridHeld && !coolDown.active && !playerPitLane()) {
+          // (in free roam the lap is only the loop its autopilot drives: the player's own car goes to the nearest street)
+          if (v4Fell && freeRoam && !physics.aiAutopilot && moveToRoad("fell")) console.info("[sim] V4: the car fell off the ground; put back on the nearest street");
+          else if (v4Fell && !aiField && carStepped && !gridHeld && !coolDown.active && !playerPitLane()) {
             const s = v4Falls.placeS(playerLapS());
             const { position, tangent } = track.getSampleAtDistance(s);
             // (the page's own car goes with it, and says the lap under way can't count)
@@ -9306,6 +9410,10 @@ export class DriveSession {
             if (mpRace) mpRace.lapClock.invalidateCurrentLap();
             if (online) localContactSafety.armSpawnProtection(nowMs);
             console.info(`[sim] V4: the car fell through the ground; put back on the road at ${Math.round(s)} m`);
+          }
+          if (freeRoam && !physics.aiAutopilot && carStepped && v4Reads()) {
+            const { x, z } = drivenPos();
+            if (lyingCar.step(dtSeconds, carAxis.set(0, 1, 0).applyQuaternion(drivenQuat()).y, x, z)) moveToRoad("lying");
           }
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car
@@ -9615,7 +9723,7 @@ export class DriveSession {
           // (`practiceWreckS`)
           terminal: mpRace?.damage && v4Reads() ? v4Play?.damageStatus()?.terminal === true : mpRace?.damage?.terminal === true,
           terminalReason: v4Reads() ? undefined : mpRace?.damage?.terminalReason,
-          fuelEmpty: aiField?.fuelUse === true && drawnTel.fuelKg <= 0,
+          fuelEmpty: (aiField?.fuelUse === true || freeRoam) && drawnTel.fuelKg <= 0,
           offTrack: drawnTel.offTrack,
           limiterHolds: limiterMs !== undefined && limiterMs !== null && limiterMs < 2,
         });
@@ -9636,7 +9744,8 @@ export class DriveSession {
           // An AI race's field counts the player's distance from the lap position alone, and is not the page's to rewind
           countsForward: Boolean(aiField) && !mpRace,
         });
-        const towOffered = immobileNow?.actions === true && immobileNow.cause !== "fuel";
+        // (nor in free roam, which has no pits to tow to: back on the road is the way out there, `roadWay`)
+        const towOffered = immobileNow?.actions === true && immobileNow.cause !== "fuel" && !freeRoam;
         const padTowHeld =
           device.held?.has("towToPit") === true || (padRestartHeldSinceMs !== null && device.held?.has("restart") === true);
         // The same control with the brake held asks to retire, so the two are never one slip apart
@@ -9717,6 +9826,7 @@ export class DriveSession {
             reason: immobileNow.reason,
             tow: towOffered ? { control, hold: towStep.hold, timeS: plan.timeS } : undefined,
             retire: retireOffered && !retireStep.retire ? { control, plus, hold: retireStep.hold, confirm: retireStep.confirm } : undefined,
+            road: freeRoam && immobileNow.actions ? roadWay(activeClutchDevice, nowMs) : undefined,
           };
         } else recoveryNow = undefined;
       }
@@ -10411,7 +10521,9 @@ export class DriveSession {
           practiceWreckS = soloDamage.terminal ? practiceWreckS + dtSeconds : 0;
           if (practiceWreckS >= PRACTICE_WRECK_HOLD_S) {
             practiceWreckS = 0;
-            queueMicrotask(() => this.restartFlyingLap());
+            queueMicrotask(() => {
+              if (!moveToRoad("wrecked")) this.restartFlyingLap();
+            });
           }
         }
       } else {
@@ -10427,7 +10539,9 @@ export class DriveSession {
           practiceWreckS = v4Damage.terminal ? practiceWreckS + dtSeconds : 0;
           if (practiceWreckS >= PRACTICE_WRECK_HOLD_S) {
             practiceWreckS = 0;
-            queueMicrotask(() => this.restartFlyingLap());
+            queueMicrotask(() => {
+              if (!moveToRoad("wrecked")) this.restartFlyingLap();
+            });
           }
         }
       }
@@ -10909,6 +11023,8 @@ export class DriveSession {
         if (v4Vis) for (let i = 0; i < 4; i++) v4SpinRadS[i] = v4Vis.tyres[i ^ 1]?.spinVelRadS ?? 0;
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
         v4DrewCar = v4Drawn;
+        if (v4Drawn) landOnRoad();
+        streetEvents?.update(v4Drawn ? v4Play : null, carIdNow, physics.aiAutopilot === true, skyConditions.elevationDeg, nowMs);
         if (v4CarTel && v4Play) v4Falls.drawn(v4OnLap.s, v4CarTel.wheelLoadsN, v4Play.lostRecoveries());
         // Where it is on the lap, for the HUD, the cockpit's displays and race control (the TS car's own is elsewhere)
         if (v4CarTel) {
@@ -12451,6 +12567,7 @@ export class DriveSession {
       // (only this session's: a session started meanwhile keeps its own)
       staticShadowRoots.delete(builtCircuit.sceneGroup);
       if (flagPanels) staticShadowRoots.delete(flagPanels.group);
+      if (streetEvents) staticShadowRoots.delete(streetEvents.group);
       if (staticShadowFrame.armedFor === camera) staticShadowFrame.armedFor = null;
       if (staticShadowFrame.mover === carRig.root) staticShadowFrame.mover = null;
       for (const m of shadowDepthKeep.values()) m.dispose();
@@ -12476,6 +12593,7 @@ export class DriveSession {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener(RECOVERY_EVENT, onRecoveryAsk);
+      takeBackMover();
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       containerRo?.disconnect();
       window.removeEventListener("resize", onResize);
@@ -12523,6 +12641,7 @@ export class DriveSession {
       probeGrid?.dispose();
       crowds?.dispose();
       flagPanels?.dispose();
+      streetEvents?.dispose();
       nightLights?.dispose();
       for (const spot of darkSpots) {
         forgetOffscreen(spot);

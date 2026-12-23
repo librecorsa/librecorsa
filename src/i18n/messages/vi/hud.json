@@ -536,6 +536,7 @@
       "pending": "Đang chờ",
       "gridStart": "Xuất phát từ vạch",
       "backToStart": "Về điểm xuất phát",
+      "backOnRoad": "Trở lại đường",
       "rollingStart": "Xuất phát lăn bánh",
       "standingStart": "Xuất phát đứng yên",
       "flyingLap": "Vòng chạy đà",
@@ -1201,6 +1202,21 @@
     "low": "Nhiên liệu thấp",
     "critical": "Sắp cạn nhiên liệu",
     "lapsLeft": "Còn {laps} vòng"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · chưa có kỷ lục",
+    "startedBest": "{length} · kỷ lục {time}",
+    "best": "Kỷ lục {value}",
+    "newBest": "Kỷ lục mới",
+    "newBestBy": "Kỷ lục mới {delta}",
+    "nameBest": "{name} · kỷ lục {value}",
+    "autopilot": "Tự lái: không tính kỷ lục",
+    "ended": {
+      "route": "Kết thúc sprint: bạn đã rời lộ trình",
+      "moved": "Kết thúc sprint: xe đã bị dời chỗ",
+      "car": "Kết thúc sprint: bạn đã đổi xe",
+      "standing": "Kết thúc sprint: bạn đứng yên quá lâu"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Camera tự do",
@@ -1999,7 +2015,8 @@
     "retireAsk": "Bỏ cuộc đua này? Thực hiện lại để xác nhận",
     "towTitle": "Kéo xe",
     "towing": "Trong pit, đội kỹ thuật đang sửa · {seconds} s",
-    "recovering": "Nhân viên đường đua đang cứu hộ xe · {seconds} s"
+    "recovering": "Nhân viên đường đua đang cứu hộ xe · {seconds} s",
+    "road": "Trở lại đường"
   },
   "stallPrompt": {
     "text": "Hay chết máy? <b>Côn tự động</b> xử lý côn thay bạn, nên xe không bao giờ chết máy.",

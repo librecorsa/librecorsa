@@ -4,6 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getActiveTrackData } from "@/lib/track-data";
 import { activateTrack, DEFAULT_TRACK_ID } from "@/lib/track-registry";
 import { onFreeRoamMap } from "@/lib/free-roam";
+import { activeStreetEvents } from "@/lib/street-events/data";
+import { sprintLive, streetHud, type StreetHudState } from "@/lib/street-events/live";
+import { StreetEventsHud } from "@/components/hud/StreetEventsHud";
 import { useUiZoom } from "@/lib/ui-zoom";
 import { parseGtLikeSettings, type GtLikeSettings } from "@/lib/settings/gt-like-hud";
 import { DEFAULT_TINYPEDAL_HUD, parseTinyPedalHud, TINYPEDAL_PARTS, type TinyPedalHudSettings } from "@/lib/settings/tinypedal-hud";
@@ -329,6 +332,24 @@ function readTinyPedal(raw: string | null): TinyPedalHudSettings {
   return parseTinyPedalHud(out);
 }
 
+/** `street=`: a moment of a sprint or a speed trap, as the drive would have it (street-events/runtime.ts) */
+function showStreet(kind: string | null): void {
+  const sprint = activeStreetEvents()?.sprints[0];
+  if (!sprint) return;
+  const best = { timeS: 41.386, splits: [10.2, 20.9, 31.4] };
+  const last = kind === "last";
+  Object.assign(sprintLive, last ? { timeS: 38.952, leftM: 64, turnM: 0, turnDeg: null } : { timeS: 21.384, leftM: 412, turnM: 128, turnDeg: 90 });
+  const split = kind === "ahead" ? { index: 1, deltaS: -0.312 } : kind === "behind" || last ? { index: 1, deltaS: 1.204 } : null;
+  const shown: Record<string, Partial<StreetHudState>> = {
+    start: { sprint: { key: 1, sprint, best, split: null }, notice: { kind: "started", key: 2, sprint, best } },
+    trap: { notice: { kind: "trap", key: 2, name: "Midtown", kmh: 143.6, bestKmh: 151.2, newBest: false, autopilot: false } },
+    best: { notice: { kind: "trap", key: 2, name: "Midtown", kmh: 163.8, bestKmh: 151.2, newBest: true, autopilot: false } },
+    finish: { notice: { kind: "finished", key: 2, name: sprint.name, timeS: 40.974, bestS: 41.386, newBest: true, autopilot: false } },
+    ended: { notice: { kind: "ended", key: 2, name: sprint.name, why: "route" } },
+  };
+  streetHud.set((kind && shown[kind]) || { sprint: { key: 1, sprint, best: kind === "run" ? null : best, split } });
+}
+
 /** `gt=revCounter:analog,brakeCue:1,damage:always`: the GT-Like layout's settings, changed from their defaults */
 function readGtLike(raw: string | null): GtLikeSettings {
   const out: Record<string, unknown> = {};
@@ -358,6 +379,7 @@ function readGtLike(raw: string | null): GtLikeSettings {
  * `invalid=1` cuts the running lap for track limits, and `delta=none` draws the HUD before there is a lap to compare with; `aero=open` opens DRS / X-mode.
  * `track=<id>` puts the HUD on that map; on a free-roam one it is drawn as the game draws it there (no lap being timed),
  * its street map round a car in a street, or driving with `drive=50` (roam-fixture.ts).
+ * `street=start|run|ahead|behind|last|trap|best|finish|ended` puts one of its sprints or speed traps in the top centre.
  * `chrome=0` drops the page's own switcher, for screenshots; `?previews=1`
  * shows every layout's picker picture instead.
  */
@@ -370,7 +392,12 @@ export function HudHarness() {
     // load is overtaken by the second, and only the one still wanted answers
     let wanted = true;
     void activateTrack(new URLSearchParams(window.location.search).get("track") ?? DEFAULT_TRACK_ID, { remember: false }).then(
-      () => wanted && setQuery(readQuery()),
+      () => {
+        if (!wanted) return;
+        const street = new URLSearchParams(window.location.search).get("street");
+        if (street) showStreet(street);
+        setQuery(readQuery());
+      },
       (err) => wanted && console.error("HUD test: the default circuit didn't load:", err)
     );
     return () => {
@@ -531,6 +558,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
           style={phoneLayout ? { top: phoneLayout.noticeTop, maxWidth: phoneLayout.noticeWidth / phoneLayout.noticeScale } : { top: 16 + Math.round((style.options.topClearanceFor?.(undefined) ?? style.options.topClearance ?? 0) * zoom * query.size) }}
         >
           <div className={`flex flex-col items-center ${phone ? "gap-1" : "gap-2"}`} style={phoneLayout ? { transformOrigin: "top center", transform: `scale(${phoneLayout.noticeScale})` } : anchor(zoom * query.size, "top center")}>
+            {onFreeRoamMap() ? <StreetEventsHud compact={phoneSized} /> : null}
             {/* An online race's grid phase draws the lights' countdown and the launch tip, as the in-race HUD does */}
             {query.scenario === "grid" ? <StartLights race={t.race} ownLightsS={gtRing ? WAIT_TICKS : undefined} /> : null}
             {/* GT-Like's countdown ring, in the gantry's place as the in-race HUD draws it */}

@@ -536,6 +536,7 @@
       "pending": "In attesa",
       "gridStart": "Partenza da griglia",
       "backToStart": "Torna alla partenza",
+      "backOnRoad": "Torna in strada",
       "rollingStart": "Partenza lanciata",
       "standingStart": "Partenza da fermo",
       "flyingLap": "Giro lanciato",
@@ -1201,6 +1202,21 @@
     "low": "Poco carburante",
     "critical": "Carburante critico",
     "lapsLeft": "{laps} giri rimasti"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · ancora nessun record",
+    "startedBest": "{length} · record {time}",
+    "best": "Record {value}",
+    "newBest": "Nuovo record",
+    "newBestBy": "Nuovo record {delta}",
+    "nameBest": "{name} · record {value}",
+    "autopilot": "Pilota automatico: non conta come record",
+    "ended": {
+      "route": "Sprint finito: hai lasciato il percorso",
+      "moved": "Sprint finito: l'auto è stata spostata",
+      "car": "Sprint finito: hai cambiato auto",
+      "standing": "Sprint finito: sei rimasto fermo troppo a lungo"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Camera libera",
@@ -1999,7 +2015,8 @@
     "retireAsk": "Ritirarti dalla gara? Ripeti per confermare",
     "towTitle": "Rimorchio",
     "towing": "Ai box, meccanici al lavoro · {seconds} s",
-    "recovering": "I commissari recuperano l’auto · {seconds} s"
+    "recovering": "I commissari recuperano l’auto · {seconds} s",
+    "road": "Torna in strada"
   },
   "stallPrompt": {
     "text": "Ti si spegne il motore? <b>Frizione automatica</b> gestisce la frizione per te, così il motore non si spegne mai.",

@@ -536,6 +536,7 @@
       "pending": "未反映",
       "gridStart": "グリッドスタート",
       "backToStart": "スタート地点に戻る",
+      "backOnRoad": "道路に戻る",
       "rollingStart": "ローリングスタート",
       "standingStart": "スタンディングスタート",
       "flyingLap": "フライングラップ",
@@ -1201,6 +1202,21 @@
     "low": "燃料低下",
     "critical": "燃料残りわずか",
     "lapsLeft": "残り{laps}周"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · ベスト記録なし",
+    "startedBest": "{length} · ベスト {time}",
+    "best": "ベスト {value}",
+    "newBest": "ベスト更新",
+    "newBestBy": "ベスト更新 {delta}",
+    "nameBest": "{name} · ベスト {value}",
+    "autopilot": "オートパイロット：ベストには記録されません",
+    "ended": {
+      "route": "スプリント終了：ルートを外れました",
+      "moved": "スプリント終了：車が移動しました",
+      "car": "スプリント終了：車を変更しました",
+      "standing": "スプリント終了：長く停車しました"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "フリーカメラ",
@@ -1999,7 +2015,8 @@
     "retireAsk": "リタイアしますか？もう一度操作して確定",
     "towTitle": "牽引中",
     "towing": "ピットで修復作業中 · {seconds}秒",
-    "recovering": "マーシャルが車両を回収中 · {seconds}秒"
+    "recovering": "マーシャルが車両を回収中 · {seconds}秒",
+    "road": "道路に戻る"
   },
   "stallPrompt": {
     "text": "エンストしませんか？<b>オートクラッチ</b>をオンにすると自動でクラッチ操作します。",

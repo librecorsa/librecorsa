@@ -578,6 +578,11 @@ export interface RecoveryTelemetry {
    * already, the next hold retires the car
    */
   retire?: { control?: StartClutchControl; plus?: StartClutchControl; hold: number; confirm: boolean };
+  /**
+   * Free roam's way out, back on the road (back-on-road.ts): the control that does it, and how far the hold of it has
+   * got (0..1; absent: a press does it)
+   */
+  road?: { control?: StartClutchControl; hold?: number };
   /** The tow is under way: the seconds left of it, of how many; `pit`: the car stands in its pit box meanwhile */
   towing?: { leftS: number; totalS: number; pit: boolean };
 }

@@ -4,6 +4,7 @@
  * circuit is hosted on librecorsa.org now, so none is in the repository to read it from. The fields newer circuits add
  * are in `TrackMetaExtras` (track-data.ts).
  */
+import type { StreetEventsJson } from "./street-events/data";
 import type { StreetsJson } from "./streets";
 
 /** A braking zone of a racing line */
@@ -36,6 +37,8 @@ export type RawTrackJson = {
   signals?: TrackSignal[];
   /** ... and its traffic: the lanes' file, and the car models' if it has its own (traffic/net.ts, render/traffic-models.ts) */
   traffic?: { url: string; cars?: string };
+  /** Its speed traps and sprints (street-events/data.ts) */
+  streetEvents?: StreetEventsJson;
   metadata: {
     name: string;
     shortName: string;

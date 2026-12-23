@@ -33,6 +33,7 @@ Default bindings follow physical key position, so an AZERTY keyboard automatical
 | Camera (hold: seat & camera), free camera, trackside TV camera | `C`, `F7`, `F8` |
 | Racing line, autopilot, mouse steering | `R`, `P`, `V` |
 | Restart, restart lap (flying start), instant replay (`F` inside offline replay: Flashback) | `Backspace`, `L`, `T` |
+| Back on the road (free roam) | `4` |
 | Headlights on / off, flash headlights (hold) | `U`, `Y` |
 | Pit speed limiter | `\` |
 | Show / hide HUD, open / close lap board | `H`, `J` |
@@ -93,6 +94,7 @@ Xbox and PlayStation controllers work out of the box through the browser's Gamep
 | MFD (tap: next tab, hold: open / close); show / hide HUD | `B`, `LB` | `○`, `L1` |
 | MFD: pick a row, change it (on Info, left / right switch the sheet) | D-pad up / down, left / right | D-pad up / down, left / right |
 | Restart, pause menu | `View`, `Menu` | `Create`, `Options` |
+| Back on the road (free roam) | Hold `View` | Hold `Create` |
 
 Pressing gear up and gear down simultaneously shifts into neutral. All controller options live under **Controls > Controller**:
 

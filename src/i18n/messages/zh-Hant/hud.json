@@ -536,6 +536,7 @@
       "pending": "待套用",
       "gridStart": "起跑格起步",
       "backToStart": "返回起點",
+      "backOnRoad": "返回道路",
       "rollingStart": "動態起跑",
       "standingStart": "靜止起跑",
       "flyingLap": "飛行單圈",
@@ -1201,6 +1202,21 @@
     "low": "油量偏低",
     "critical": "油量危急",
     "lapsLeft": "剩餘 {laps} 圈"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · 尚無最佳成績",
+    "startedBest": "{length} · 最佳 {time}",
+    "best": "最佳 {value}",
+    "newBest": "刷新最佳",
+    "newBestBy": "刷新最佳 {delta}",
+    "nameBest": "{name} · 最佳 {value}",
+    "autopilot": "自動駕駛：不計入最佳成績",
+    "ended": {
+      "route": "衝刺結束：你離開了路線",
+      "moved": "衝刺結束：車輛被移動",
+      "car": "衝刺結束：你更換了車輛",
+      "standing": "衝刺結束：停車時間過長"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "自由視角",
@@ -1999,7 +2015,8 @@
     "retireAsk": "確定要退賽嗎？請再操作一次以確認",
     "towTitle": "拖吊",
     "towing": "已進維修區，技師搶修中 · {seconds} s",
-    "recovering": "賽道工作人員正在救援車輛 · {seconds} s"
+    "recovering": "賽道工作人員正在救援車輛 · {seconds} s",
+    "road": "返回道路"
   },
   "stallPrompt": {
     "text": "老是熄火？<b>自動離合器</b>會替你操作離合器，引擎就不會熄火。",
