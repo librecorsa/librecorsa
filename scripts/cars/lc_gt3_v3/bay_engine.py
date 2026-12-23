@@ -84,7 +84,7 @@ def exhaust(p, s):
         mid = np.array([s * (0.352 + 0.012 * (1.5 - i)), 0.62 * y - 0.38 * 1.015, 0.262 - 0.010 * (3 - i)])
         P = curve([a, out, mid, end], 3)
         t, n1, n2 = frames(P)
-        th = np.linspace(0, 2 * np.pi, 8)
+        th = np.linspace(0, 2 * np.pi, 11)
         N = n1[:, None] * np.cos(th)[None, :, None] + n2[:, None] * np.sin(th)[None, :, None]
         far = np.linspace(0, 1, len(P))
         p.U[len(p.V)] = B.strip("heat", th[None] * 0.0205 + 0.13 * i, (0.60 - 0.58 * far)[:, None]).reshape(-1, 2)

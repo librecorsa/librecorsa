@@ -38,10 +38,10 @@ def tubes(p):
     # the brace from the middle of the firewall to the tower
     a, b = np.array([0.030, -0.982, 0.7545]), np.array([0.498, -1.236, 0.7270])
     d = unit(b - a)
-    bar(p, [a + d * 0.030, b - d * 0.046], TUBE, segs=14)
+    bar(p, [a + d * 0.036, b - d * 0.036], TUBE, segs=16)
     for q, w in ((a, 1), (b, -1)):                             # each end screwed in, with a spherical bearing
         M = axle(d * w)
-        spin(p, [(0.004, 0.0105), (0.030, 0.0105), (0.030, 0.0165), (0.044, 0.0195), (0.049, 0.0195)], M, q, segs=12, colour="alloy", crisp=40)
+        spin(p, [(0.004, 0.0105), (0.030, 0.0105), (0.030, 0.0180), (0.033, 0.0212), (0.049, 0.0212), (0.049, 0.0185)], M, q, segs=16, colour="alloy", crisp=40)
         box(p, q, (0.026, 0.014, 0.026), M=axle((0, 0, 1.0), d), r=0.012, bevel=0.003, colour="steel")
         stud(p, q + [0, 0, 0.007], UPRIGHT, 0.0095, 0.0060, "socket", 10, colour="blue")
 
@@ -66,8 +66,8 @@ def damper(p):
     spin(p, [(-0.040, 0.010), (-0.040, 0.0235), (0.165, 0.0235), (0.170, 0.019), (0.172, 0.0072)], M, FOOT, segs=14, colour="gold", crisp=40)
     spin(p, [(0.170, 0.0072), (long, 0.0072)], M, FOOT, segs=8, colour="steel")
     for a, colour in ((0.060, "alloy"), (long - 0.036, "blue")):        # the spring's two seats
-        spin(p, [(a - 0.006, 0.0240), (a - 0.006, 0.0390), (a + 0.003, 0.0390), (a + 0.003, 0.0080)], M, FOOT, segs=18, colour=colour, crisp=40)
-    spin(p, [(-0.015, 0.0070), (-0.015, 0.0165), (0.015, 0.0165), (0.015, 0.0070)], axle((0, 1.0, 0)), TOWER, segs=14, colour="alloy", crisp=40)
+        spin(p, [(a - 0.006, 0.0240), (a - 0.006, 0.0390), (a + 0.003, 0.0390), (a + 0.003, 0.0080)], M, FOOT, segs=26, colour=colour, crisp=40)
+    spin(p, [(-0.015, 0.0070), (-0.015, 0.0165), (0.015, 0.0165), (0.015, 0.0070)], axle((0, 1.0, 0)), TOWER, segs=20, colour="alloy", crisp=40)
     turns, n = 5.5, 45
     a, k = np.linspace(0, 2 * np.pi * turns, n), np.linspace(0, 1, n)
     lift = 0.068 + (long - 0.036 - 0.012 - 0.068) * (0.06 * np.sin(2 * np.pi * k) * -0.4 + k)
@@ -113,18 +113,18 @@ def steering(p):
 def oil(p):
     """The dry sump's tank in the right rear corner, strapped to the frame, its lines, and the two catch cans on the firewall"""
     c, r = np.array([-0.4680, -1.0620, 0.150]), 0.0640
-    spin(p, [(0.0, 0.046), (0.014, 0.060), (0.020, r), (0.458, r), (0.474, 0.058), (0.486, 0.034), (0.492, 0.030)], UPRIGHT, c, segs=18, colour="alloy", crisp=50)
-    spin(p, [(0.490, 0.031), (0.512, 0.031), (0.515, 0.028)], UPRIGHT, c, segs=16, colour="black", face="cap")
-    a = np.linspace(0, 2 * np.pi, 15)
+    spin(p, [(0.0, 0.046), (0.014, 0.060), (0.020, r), (0.458, r), (0.474, 0.058), (0.486, 0.034), (0.492, 0.030)], UPRIGHT, c, segs=28, colour="alloy", crisp=50)
+    spin(p, [(0.490, 0.031), (0.512, 0.031), (0.515, 0.028)], UPRIGHT, c, segs=22, colour="black", face="cap")
+    a = np.linspace(0, 2 * np.pi, 29)
     for z in (0.170, 0.390):
-        K.tape(p, c + np.stack([(r + 0.0014) * np.cos(a), (r + 0.0014) * np.sin(a), np.full(15, z)], 1), (0, 0, 1.0), 0.020, "sleeve", 0.0020, material=SHEET)
+        K.tape(p, c + np.stack([(r + 0.0014) * np.cos(a), (r + 0.0014) * np.sin(a), np.full(29, z)], 1), (0, 0, 1.0), 0.020, "sleeve", 0.0020, material=SHEET)
     label(p, "oil", c + [0, 0, 0.305], r + 0.0006, 64, 0.052)
     line(p, [c + [0.030, 0.046, 0.485], c + [0.034, 0.056, 0.520], (-0.395, -0.985, 0.655), (-0.330, -0.972, 0.590), (-0.285, -0.962, 0.505)], 0.0085, "steel", ("blue", "red"), 6)
     line(p, [c + [-0.030, -0.052, 0.060], (-0.515, -1.170, 0.210), (-0.536, -1.300, 0.235), (-0.536, -1.600, 0.250), (-0.524, -1.860, 0.215)], 0.0110, "steel", ("blue", "red"), 6, per=2, clips=(0.35, 0.75))
     line(p, [c + [0.030, -0.052, 0.040], (-0.420, -1.180, 0.170), (-0.470, -1.300, 0.165), (-0.505, -1.600, 0.185), (-0.505, -1.860, 0.165)], 0.0110, "wrap", ("blue", "red"), 6, per=2)
     for i, x in enumerate((-0.232, -0.300)):
         at = np.array([x, WALL_Y - 0.040, 0.572])
-        spin(p, [(0.0, 0.022), (0.004, 0.0290), (0.086, 0.0290), (0.090, 0.0300), (0.102, 0.0300), (0.106, 0.020)], UPRIGHT, at, segs=14, colour="black" if i else "alloy", face="turn", face_r=0.020, crisp=50)
+        spin(p, [(0.0, 0.022), (0.004, 0.0290), (0.086, 0.0290), (0.090, 0.0300), (0.102, 0.0300), (0.106, 0.020)], UPRIGHT, at, segs=22, colour="black" if i else "alloy", face="turn", face_r=0.020, crisp=50)
         label(p, "oil" if i else "water", at + [0, 0, 0.044], 0.0296, -90, 0.034)
         line(p, [at + [0, 0.004, 0.110], at + [0.006, 0.0, 0.130], (x * 0.98 + 0.030, -1.000, 0.690), (x + 0.050, -0.990, 0.600), (-0.215 + 0.012 * i, -0.965, 0.470)], 0.0068, "sleeve", None, 6)
     brick(p, (-0.266, WALL_Y - 0.006, 0.625), (0.150, 0.010, 0.026), colour="alloy")
@@ -146,7 +146,7 @@ def water(p):
         box(p, c + [0, 0, z], (0.128, h, 0.146), M=UPRIGHT, r=0.022, bevel=0.007 if colour == "tank" else 0.001, colour=colour)
     box(p, c + [0, 0, 0.001], (0.136, 0.0050, 0.154), M=UPRIGHT, r=0.025, bevel=0.0012, colour="tank")
     top = c + [0.010, -0.012, 0.052]
-    spin(p, [(0.0, 0.0250), (0.010, 0.0250), (0.010, 0.0275), (0.026, 0.0275), (0.029, 0.0245)], UPRIGHT, top, segs=16, colour="black", face="cap", crisp=40)
+    spin(p, [(0.0, 0.0250), (0.010, 0.0250), (0.010, 0.0275), (0.026, 0.0275), (0.029, 0.0245)], UPRIGHT, top, segs=22, colour="black", face="cap", crisp=40)
     patch(p, "hot", c + [-0.034, 0.030, 0.0533], (0, -1.0, 0), (-1.0, 0, 0), 0.036)
     patch(p, "water", c + [-0.0646, 0.012, 0.030], (0, 1.0, 0), (0, 0, 1.0), 0.038)
     pipe(p, curve([c + [-0.030, -0.040, -0.050], c + [-0.034, -0.075, -0.095], (0.352, -1.260, 0.470), (0.290, -1.385, 0.400), (0.205, -1.392, 0.372), (0.188, -1.356, 0.370)], 3), 0.0130, "silicone", 8)
