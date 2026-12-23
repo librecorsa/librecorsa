@@ -20,7 +20,18 @@ const DEFAULT_TYRE_RATIO = 0.30;
 const DEFAULT_TARGET_ERROR = 0.035;
 const WORKER_IDLE_MS = 15_000;
 
+/** Very Low's cars (graphics-preset.ts): the opponents without the parts inside them, the player's own thinned a little */
+let lean = false;
+export function setLeanCars(on: boolean): void {
+  lean = on;
+}
+export const leanCars = (): boolean => lean;
+
 export interface OpponentLodOptions {
+  /** Hidden while Very Low's cars are wanted (parts inside the car, seen by nobody outside it) */
+  leanHidden?: readonly THREE.Object3D[];
+  /** How far a simplified surface may stray, as a share of the mesh's size (default 0.035) */
+  error?: number;
   /** Close-range sub-pixel meshes hidden entirely at LOD1 (uprights, driver, harness, mirror glass, interior, exhaust) */
   microMeshes?: readonly THREE.Object3D[];
   /** Target triangle ratio for bodywork / wings / rims (default 0.22) */
@@ -130,9 +141,10 @@ function shareAttributesWithIndex(
 
 function getOrBuildLod1Geometry(
   src: THREE.BufferGeometry,
-  ratio: number
+  ratio: number,
+  error: number
 ): Promise<THREE.BufferGeometry | null> {
-  const ratioKey = Math.round(ratio * 100);
+  const ratioKey = Math.round(ratio * 100) + error;
   let byRatio = lod1Cache.get(src);
   if (!byRatio) {
     byRatio = new Map();
@@ -186,7 +198,7 @@ function getOrBuildLod1Geometry(
       positions,
       indices,
       targetIndexCount,
-      targetError: DEFAULT_TARGET_ERROR,
+      targetError: error,
     };
     try {
       worker.postMessage(job, [positions.buffer, indices.buffer]);
@@ -198,6 +210,30 @@ function getOrBuildLod1Geometry(
 
   byRatio.set(ratioKey, promise);
   return promise;
+}
+
+/**
+ * `indices` over `positions` (m) thinned in the LOD worker without moving a surface more than `errorM`, its open edges
+ * held so neighbouring meshes still meet (lean-circuit.ts). Null: no worker, or nothing to gain. Takes both arrays
+ */
+export function thinWithin(positions: Float32Array, indices: Uint32Array, targetIndexCount: number, errorM: number): Promise<Uint16Array | Uint32Array | null> {
+  const worker = getLodWorker();
+  if (!worker) return Promise.resolve(null);
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+  const id = nextJobId++;
+  return new Promise((resolve) => {
+    pendingJobs.set(id, { resolve });
+    const job: CarLodJob = { id, positions, indices, targetIndexCount, targetError: errorM, flags: ["LockBorder", "ErrorAbsolute"] };
+    try {
+      worker.postMessage(job, [positions.buffer, indices.buffer]);
+    } catch {
+      pendingJobs.delete(id);
+      resolve(null);
+    }
+  });
 }
 
 /**
@@ -258,6 +294,8 @@ export function createOpponentLodController(
     return false;
   };
 
+  const leanList = options.leanHidden ? [...options.leanHidden] : [];
+  let leanNow = false;
   const slots: TrackedSlot[] = [];
   let currentLod: 0 | 1 = 0;
   let disposed = false;
@@ -282,7 +320,7 @@ export function createOpponentLodController(
       const slot: TrackedSlot = { mesh, lod0: geom, lod1: null };
       slots.push(slot);
       const ratio = mesh.name.endsWith("_TYRE") ? tyreRatio : bodyRatio;
-      void getOrBuildLod1Geometry(geom, ratio).then((lod1) => {
+      void getOrBuildLod1Geometry(geom, ratio, options.error ?? DEFAULT_TARGET_ERROR).then((lod1) => {
         if (disposed || !lod1) return;
         slot.lod1 = lod1;
         if (currentLod === 1 && slot.mesh.geometry === slot.lod0) {
@@ -294,7 +332,12 @@ export function createOpponentLodController(
 
   return {
     setLod(lod: 0 | 1): void {
-      if (disposed || lod === currentLod) return;
+      if (disposed) return;
+      if (leanNow !== lean) {
+        leanNow = lean;
+        for (const obj of leanList) obj.visible = !leanNow;
+      }
+      if (lod === currentLod) return;
       currentLod = lod;
       const showMicro = lod === 0;
       for (const obj of microList) obj.visible = showMicro;
@@ -312,6 +355,7 @@ export function createOpponentLodController(
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      if (leanNow) for (const obj of leanList) obj.visible = true;
       for (const s of slots) {
         if (s.lod1 && s.mesh.geometry === s.lod1) s.mesh.geometry = s.lod0;
       }

@@ -285,6 +285,10 @@ export interface RenderPlan {
   farCars?: boolean;
   /** Shorter trackside scenery draw distance: tighter foliage LOD switch distances and thinner instanced trees */
   shortScenery?: boolean;
+  /** Very Low's cars: the others' simpler meshes and far level sooner, the player's own thinned (visual-fx.ts) */
+  leanCars?: boolean;
+  /** The lowest trackside detail: thinner trees, and the circuit with less to draw (lean-circuit.ts) */
+  leanTrackside?: boolean;
 }
 
 export interface PlanOptions {
@@ -342,7 +346,8 @@ export function presetPlan(quality: GraphicsQuality, renderScale: number, opts?:
     return plan;
   }
   const touch = opts?.touch ?? false;
-  quality = renderQuality(quality); // Very Low plans Low's
+  const lowest = quality === "verylow";
+  quality = renderQuality(quality); // Very Low plans Low's, with less on screen
   return {
     quality,
     renderScale,
@@ -355,6 +360,7 @@ export function presetPlan(quality: GraphicsQuality, renderScale: number, opts?:
     sharpLow: opts?.sharpLow ?? false,
     sharpen: opts?.sharpen ?? false,
     ...(opts?.weakGpu ? { stretch: true } : {}),
+    ...(lowest ? { leanCars: true, leanTrackside: true, halfMirrors: true, farCars: true, shortScenery: true } : {}),
   };
 }
 

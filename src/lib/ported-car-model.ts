@@ -32,7 +32,7 @@ import { disableCarCastShadow } from "@/lib/render/car-shadow-proxy";
 import { installShadowTwin, type ShadowTwin } from "@/lib/render/car-shadow-twin";
 import { moveToDetailLayer, PORTED_OPPONENT_MICRO } from "@/lib/render/layers";
 import { mergeStaticMeshesByMaterial } from "@/lib/render/merge-static-meshes";
-import { createOpponentLodController, type OpponentLodController } from "@/lib/render/car-lod";
+import { createOpponentLodController, leanCars, type OpponentLodController } from "@/lib/render/car-lod";
 import {
   clearAllProceduralLiveryCaches,
   installPortedProceduralLivery,
@@ -252,6 +252,22 @@ const OPPONENT_MICRO_MAT_RE =
 /** Exterior glass, windows and lamps must stay on layer 0 and remain visible at LOD1 */
 const OPPONENT_MICRO_EXCLUDE_RE =
   /(?:wind_?screen|wind_?shield|window|glass|head_?light|head_?lamp|tail_?light|tail_?lamp|brake_?light|brake_?lamp|rear_?led|stop_?light|stop_?lamp|lamp|drl|fog)/i;
+
+/** Parts inside an opponent's body, hidden with Very Low's cars (glass and lamps stay) */
+const LEAN_INSIDE_RE = /(?:^|[^a-z])int_|interior|cockpit|console|seat|belt|harness|dash|engine|suspension|calip|disc|screw|(?:^|[^a-z])net(?:[^a-z]|$)|exhaust/i;
+
+/** The meshes under `roots` whose material matches `re`, none of them glass or a lamp */
+function partsOf(roots: readonly THREE.Object3D[], re: RegExp): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  for (const root of roots) {
+    root.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (!m || Array.isArray(m) || m.transparent || !o.visible) return;
+      if (re.test(m.name) && !OPPONENT_MICRO_EXCLUDE_RE.test(m.name)) out.push(o);
+    });
+  }
+  return out;
+}
 
 function isOpponentMicroMaterial(m: THREE.Material): boolean {
   if (m.transparent) return false;
@@ -740,6 +756,9 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   const steerRest = new THREE.Quaternion();
   let opponentLod: OpponentLodController | null = null;
   let lastLod: 0 | 1 = 0;
+  // The player's own car with Very Low's cars: made when first wanted, so other presets simplify nothing
+  let ownLean: OpponentLodController | null = null;
+  let makeOwnLean: (() => OpponentLodController) | null = null;
   // The mod's driver, when the model has one, and an opponent's steering wheel it holds
   let driver: PortedDriver | null = null;
   // A model without one: the 2026 car's helmet where the driver's eye is, and the shared skinned F1 2007 hands/arms
@@ -1133,9 +1152,15 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       if (PORTED_OPPONENT_MICRO) for (const obj of opponentCloseDetails) moveToDetailLayer(obj);
       opponentLod = createOpponentLodController([bodyGroup, ...corners.map((c) => c.steer)], {
         microMeshes: PORTED_OPPONENT_MICRO ? opponentCloseDetails : driver?.fullDetail,
+        leanHidden: partsOf([bodyGroup, ...corners.map((c) => c.steer)], LEAN_INSIDE_RE),
       });
       opponentLod.setLod(lastLod);
       driver?.setLevel(lastLod);
+    } else {
+      makeOwnLean = () => {
+        const roots = [bodyGroup, ...corners.map((c) => c.steer)];
+        return createOpponentLodController(roots, { bodyRatio: 0.5, tyreRatio: 0.5, error: 0.006, leanHidden: partsOf(roots, /engine|screw/i) });
+      };
     }
     // What this body put on the rig, for a livery that brings another (the template's own geometry and materials stay
     // with the template, for every car still wearing it)
@@ -1144,6 +1169,9 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       extFxCtrl = null;
       opponentLod?.dispose();
       opponentLod = null;
+      ownLean?.dispose();
+      ownLean = null;
+      makeOwnLean = null;
       driver?.dispose();
       driver = null;
       standInHelmet?.group.removeFromParent();
@@ -1277,6 +1305,9 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       if (opponentWheel) opponentWheel.visible = lod === 0;
       // The stand-in helmet goes where a mod's driver would (past the tyres' flattening reach)
       if (standInHelmet) standInHelmet.group.visible = (wheels?.detail ?? 1) !== 0;
+    } else if (ownLean || (leanCars() && makeOwnLean)) {
+      ownLean ??= makeOwnLean!();
+      ownLean.setLod(leanCars() ? 1 : 0);
     }
     const rimRad = t.steering * steerLockRad;
     lastRimRad = rimRad;
@@ -1337,6 +1368,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       extFxCtrl = null;
       opponentLod?.dispose();
       opponentLod = null;
+      ownLean?.dispose();
+      ownLean = null;
       driver?.dispose();
       driver = null;
       standInHelmet?.dispose();

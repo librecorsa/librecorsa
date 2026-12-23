@@ -53,6 +53,9 @@ let quality: Quality = "high";
 export const ULTRA_REACH = 1.6;
 export const SHORT_SCENERY_REACH = 0.6;
 export const SHORT_SCENERY_DENSITY = 0.65;
+/** The lowest trackside detail (Very Low) */
+export const LEAN_SCENERY_REACH = 0.45;
+export const LEAN_SCENERY_DENSITY = 0.35;
 let reach = 1;
 let densityScale = 1;
 const meshes = new Set<THREE.InstancedMesh>();

@@ -13,7 +13,7 @@ export interface CarLodJob {
   /** Share of the triangles the result must cut, else null (default 0.15) */
   minCut?: number;
   /** meshoptimizer's simplifier flags (the far level collapses across seams and drops small parts) */
-  flags?: ("Prune" | "Permissive")[];
+  flags?: ("Prune" | "Permissive" | "LockBorder" | "ErrorAbsolute")[];
   /**
    * Weld first: vertices within this grid (m) become one (each index points at its group's first vertex, so the
    * positions stay as sent), and the triangles the weld collapses go

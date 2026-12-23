@@ -241,7 +241,9 @@ import { OffroadMap } from "@/lib/render/offroad-map";
 import { offroadUniforms } from "@/lib/render/offroad-uniforms";
 import { GrassEdge, type GpuReadback } from "@/lib/render/grass-edge";
 import { applyRetroreflection, retroUniforms, updateRetroBeams } from "@/lib/render/retroreflection";
-import { setSceneryDensityScale, setSceneryReach, SHORT_SCENERY_DENSITY, SHORT_SCENERY_REACH, ULTRA_REACH } from "@/lib/render/scenery-instances";
+import { LEAN_SCENERY_DENSITY, LEAN_SCENERY_REACH, setSceneryDensityScale, setSceneryReach, SHORT_SCENERY_DENSITY, SHORT_SCENERY_REACH, ULTRA_REACH } from "@/lib/render/scenery-instances";
+import { setLeanCars, thinWithin } from "@/lib/render/car-lod";
+import { leanCircuit } from "@/lib/render/lean-circuit";
 import { setSurfaceDetailQuality, surfaceMotion, surfaceQuality } from "@/lib/render/surface-detail";
 import { setAnisotropyQuality } from "@/lib/render/texture-anisotropy";
 import { setTracksideWetness } from "@/lib/render/trackside-wet";
@@ -3201,6 +3203,14 @@ export class DriveSession {
     }
     /** The plan drawn now (applyGraphics) */
     let planNow: DrawnGraphics | null = null;
+    // The lowest trackside detail: the circuit with less to draw, once per circuit (lean-circuit.ts)
+    let leanRoot: THREE.Object3D | null = null;
+    const applyLeanCircuit = () => {
+      if (!planNow?.leanTrackside || !trackRoot || leanRoot === trackRoot) return;
+      leanRoot = trackRoot;
+      const lean = leanCircuit(trackRoot, thinWithin);
+      void lean.thinned.then((tris) => console.info(`[graphics] lean circuit: ${lean.hidden} parts hidden, ${lean.merged} draws merged, ${Math.round(tris / 1000)}k triangles thinned away`));
+    };
     // The sun's static shadow casters (the circuit) drawn into the cascades only when their fit moves, the cars over
     // them every frame: static-shadow-cache.ts on WebGL, the kit's sun shadow node on WebGPU (`?shadowcache=off` draws
     // everything every frame, for comparing)
@@ -3777,6 +3787,8 @@ export class DriveSession {
       physics.attachTrackRoot?.(root);
       // After the attach: the probes stand on the colliders' ground
       buildProbeGrid(root);
+      // Once everything has found its own meshes, and before the warm-up draws them
+      applyLeanCircuit();
       // Ultra on WebGPU: the trackside grass, planted on the colliders' grass near the camera as it goes
       const groundForGrass = physics.groundQuery;
       if (webgpuKit && GrassEdge.available() && settings.graphics.quality === "ultra" && !touchGraphics && !bareRequested() && groundForGrass?.stateless === true) {
@@ -4632,6 +4644,9 @@ export class DriveSession {
       crowds?.setTier(crowdTier());
       visualFx.setGraphicsQuality(plan.smokeLevel);
       visualFx.setSimplerOpponents(Boolean(plan.farCars));
+      setLeanCars(Boolean(plan.leanCars));
+      visualFx.setLeanOpponents(Boolean(plan.leanCars));
+      applyLeanCircuit();
       visualFx.setMaxVisibleCars(resolveMaxVisibleCars(g.maxVisibleCars, plan.carsLevel, touchGraphics));
       const halfMirrors = Boolean(plan.halfMirrors);
       mirrorClock.setHalfRate(halfMirrors);
@@ -4652,8 +4667,8 @@ export class DriveSession {
       grassWanted = offroadWanted && plan.grass === true;
       grassEdge?.setEnabled(grassWanted);
       // Ultra's trees keep their detail further out; the auto-quality `scenery` rung pulls reach and density in
-      setSceneryReach(plan.shortScenery ? SHORT_SCENERY_REACH : webgpuKit !== null && plan.ultra === true && plan.reach === true ? ULTRA_REACH : 1);
-      setSceneryDensityScale(plan.shortScenery ? SHORT_SCENERY_DENSITY : 1);
+      setSceneryReach(plan.leanTrackside ? LEAN_SCENERY_REACH : plan.shortScenery ? SHORT_SCENERY_REACH : webgpuKit !== null && plan.ultra === true && plan.reach === true ? ULTRA_REACH : 1);
+      setSceneryDensityScale(plan.leanTrackside ? LEAN_SCENERY_DENSITY : plan.shortScenery ? SHORT_SCENERY_DENSITY : 1);
       // Ultra's moving water in the harbour, ponds and pools (WebGPU)
       setCircuitWater(webgpuKit !== null && plan.water === true);
       // The cars' contact shadows: darkest where the sun casts none, Ultra's own (its sky fills the cars' shadows more)
