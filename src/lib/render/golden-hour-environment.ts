@@ -144,6 +144,18 @@ const FILL_INTENSITY = 0.13;
 /** Albedo of the stand-in ground in the sky's environment bake, and the sky light it gets at least */
 const GROUND_ALBEDO = 0x3a3833;
 const GROUND_SKY_LIGHT = 0.6;
+/**
+ * A city's skyline in the environment (setTown): the light its walls throw back (a colour the bake's sun and sky
+ * multiply: brighter than a wall is, for all the walls behind the front ones), how high it stands (degrees), and its own
+ * light at night (linear)
+ */
+const TOWN_WALLS = [1.33, 1.22, 1.07] as const;
+const TOWN_HEIGHT_DEG = [11, 30] as const;
+const TOWN_NIGHT_GLOW = [0.034, 0.023, 0.013] as const;
+/** The share of the clear sky's blue the fill keeps between buildings (of SKY_FILL.dayShare) */
+const TOWN_SKY_SHARE = 0.2;
+/** The streets' probe grid takes the light of the sky the buildings hide, and the skyline here has taken it once already */
+const TOWN_ENV_GAIN = 1.6;
 const EXPOSURE = 1.15;
 /**
  * Post-tonemap contrast & saturation grade (DisplayGradeEffect): zeroed under GT7 tone mapping
@@ -272,6 +284,11 @@ export interface GoldenHourEnvironment {
    * instead of the moon, and fill, environment, fog and exposure follow. null: moonlit nights again. Day is unchanged.
    */
   setFloodlitNight(look: Readonly<FloodlitNightLook> | null): void;
+  /**
+   * In a city's streets the lower sky is buildings: the environment gets a skyline round it, and the fill less of the
+   * sky's blue. Off over a circuit
+   */
+  setTown(on: boolean): void;
   /**
    * A new session's clouds: the seed picks the cloud types, their heights and where the pattern sits (cloud-recipes.ts),
    * with the conditions of the next setConditions. Call it before that setConditions. Cheap: no shader change
@@ -944,6 +961,7 @@ class SkyBaker {
   /** The environment map: one target, filtered again in place by every bake */
   private target: THREE.WebGLCubeRenderTarget | null = null;
   private readonly clearColor = new THREE.Color();
+  private town: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial> | null = null;
 
   /** The physical sky's sun-less quad, baked in place of the classic sky while it shows */
   private physicalSky: THREE.Object3D | null = null;
@@ -976,12 +994,24 @@ class SkyBaker {
     this.scene.add(quad);
   }
 
+  /** A ring of buildings round the bake: glass mirrors a skyline, and what the sky lights is lit less blue (setTown) */
+  setTown(on: boolean): void {
+    if (on && !this.town) {
+      this.town = new THREE.Mesh(townRing(), new THREE.MeshLambertMaterial());
+      this.town.material.color.setRGB(TOWN_WALLS[0], TOWN_WALLS[1], TOWN_WALLS[2]);
+    }
+    if (!this.town) return;
+    if (on) this.scene.add(this.town);
+    else this.town.removeFromParent();
+  }
+
   /** Bakes the sky into the environment map and returns its texture: the same texture on every call */
   bake(sunDir: THREE.Vector3, keyDir: THREE.Vector3, look: SkyLook, sun: GroundLight, fill: THREE.HemisphereLight): THREE.Texture {
     applySkyLook(this.sky, sunDir, look);
     // the night sky's glow lights the bake; its stars would only speckle the reflections
     this.sky.material.uniforms.nightStars.value = 0;
     this.sky.visible = !this.physicalSky?.visible;
+    this.town?.material.emissive.setRGB(TOWN_NIGHT_GLOW[0], TOWN_NIGHT_GLOW[1], TOWN_NIGHT_GLOW[2]).multiplyScalar(look.nightSky);
     // The ground takes the scene's own key (sun, moon or floodlight) and sky fill, so it sits at the real circuit's brightness
     this.groundSun.color.copy(sun.color);
     this.groundSun.intensity = sun.intensity;
@@ -1026,9 +1056,32 @@ class SkyBaker {
     this.sky.material.dispose();
     this.ground.geometry.dispose();
     this.ground.material.dispose();
+    this.town?.geometry.dispose();
+    this.town?.material.dispose();
     // The physical sky's quad is the PhysicalSky's to dispose
     this.scene.clear();
   }
+}
+
+/** The skyline as seen from a street: flat fronts at one distance, each its own height, all facing in */
+function townRing(): THREE.BufferGeometry {
+  const FRONTS = 72;
+  const R = 100;
+  const position: number[] = [];
+  const normal: number[] = [];
+  for (let i = 0; i < FRONTS; i++) {
+    const a0 = (i / FRONTS) * Math.PI * 2;
+    const a1 = ((i + 1) / FRONTS) * Math.PI * 2;
+    const chance = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+    const top = R * Math.tan(THREE.MathUtils.degToRad(TOWN_HEIGHT_DEG[0] + (TOWN_HEIGHT_DEG[1] - TOWN_HEIGHT_DEG[0]) * Math.abs(chance)));
+    const [x0, z0, x1, z1] = [R * Math.cos(a0), R * Math.sin(a0), R * Math.cos(a1), R * Math.sin(a1)];
+    position.push(x0, -2, z0, x1, -2, z1, x1, top, z1, x0, -2, z0, x1, top, z1, x0, top, z0);
+    for (let k = 0; k < 6; k++) normal.push(-Math.cos((a0 + a1) / 2), 0, -Math.sin((a0 + a1) / 2));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
+  return g;
 }
 
 // ---------------------------------------------------------------------------
@@ -1151,6 +1204,7 @@ export function createGoldenHourEnvironment(
   let current: SkyConditions = { ...GOLDEN_HOUR_SKY };
   let floodlit: Readonly<FloodlitNightLook> | null = null;
   NIGHT_SKY_TOWN.value.set(0, 0, 0);
+  let town = false;
   const tint = new THREE.Color();
   const skyTint = new THREE.Color();
   const skyFill = lightingOn("skyfill");
@@ -1322,7 +1376,7 @@ export function createGoldenHourEnvironment(
     fillLight.intensity = curve(FILL_INTENSITY_KEYS, e) * (1 + 1.1 * cloud) + NIGHT_OVERCAST_FILL * nightShare * cloud;
     if (skyFill) {
       // The clear sky's colour by day (lighting-look.ts SKY_FILL), at the fill's own luminance
-      const share = SKY_FILL.dayShare * THREE.MathUtils.smoothstep(e, SKY_FILL.fadeInDeg[0], SKY_FILL.fadeInDeg[1]) * (1 - cloud) * (1 - nightShare);
+      const share = SKY_FILL.dayShare * (town ? TOWN_SKY_SHARE : 1) * THREE.MathUtils.smoothstep(e, SKY_FILL.fadeInDeg[0], SKY_FILL.fadeInDeg[1]) * (1 - cloud) * (1 - nightShare);
       if (share > 0) {
         matchLuminance(colorCurve(SKY_FILL_KEYS, e, skyTint), fillLight.color);
         fillLight.color.lerp(skyTint, share);
@@ -1350,6 +1404,7 @@ export function createGoldenHourEnvironment(
     syncFogDensity();
 
     scene.environmentIntensity = curve(ENV_INTENSITY_KEYS, e) * (1 - 0.25 * rain);
+    if (town) scene.environmentIntensity *= TOWN_ENV_GAIN;
     baseExposure = curve(EXPOSURE_KEYS, e) * (1 + 0.3 * cloud);
     if (webglLight) baseExposure *= 1 + RAIN_DAY_EXPOSURE * rain * (1 - nightShare);
     if (flood) {
@@ -1463,6 +1518,13 @@ export function createGoldenHourEnvironment(
       setConditions(current);
       // the environment's ground is lit by the key light: bake it again if it is night now
       if (nightShareOf(current.elevationDeg) > 0) pendingBake = true;
+    },
+    setTown(on): void {
+      if (disposed || on === town) return;
+      town = on;
+      baker?.setTown(on);
+      setConditions(current);
+      pendingBake = true;
     },
     setHeadsetSky(on: boolean): void {
       headsetSky = on;

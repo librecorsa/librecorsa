@@ -3764,6 +3764,7 @@ export class DriveSession {
       if (disposed) return;
       noteLoadStep("circuit in: the session takes it on");
       trackRoot = root;
+      if (cityCoversSky() && lightingOn("city")) env.setTown(true);
       depthPrepass?.setRoot(root);
       // A circuit baked with occlusion (scripts/tracks/bake-ao.mjs) draws it; one without draws as before
       if (lightingOn("bakedao") && installVertexOcclusion([root], BAKED_AO.directShare)) console.info("[light] baked occlusion on the circuit");
