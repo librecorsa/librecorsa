@@ -2621,8 +2621,61 @@ def port_engine_from_bank(
         if lp:
             manifest["cone"]["lowpassHz"] = lp
         print(f"[port_ac_bank] extFront: {spec['ext']['event']} at {front}: {len(manifest['engineFront'])} recordings", file=sys.stderr)
+    if spec.get("level"):
+        level_engine(manifest, spec["level"], limiter)
     roots = {e["fsbName"]: float(e["rpm"]) for e in manifest["engine"]["int"]}
     return {"specs": specs, "maxBoundaryJump": max_jump, "roots": roots, "scales": scales}
+
+
+def level_engine(manifest: dict[str, Any], level: dict[str, Any], limiter: float) -> None:
+    """
+    `engineFromBank.level`: one view's loops brought to a level that climbs smoothly with the revs, where the source's own
+    mix jumps (the FR3.5's cockpit, 8 dB louder over 300 rpm near the top). Only the loops' gains over rpm change.
+
+    `view`; the on-load loops at full throttle keep their level below `fromRpm`, then climb `riseDb` to the limiter; the
+    whole view moves by `gainDb`; the overrun's loops at a shut throttle stay at least `offUnderDb` under the on-load
+    ones and climb no more than `offDbPer300` a 300 rpm. `crossfades`: [low, high, from, to] widens the handover between
+    two on-load loops (by their rpm) to an equal-power fade from `from` to `to` rpm
+    """
+    view = level["view"]
+    entries = manifest["engine"][view]
+    start, rise, shift_db = float(level["fromRpm"]), float(level["riseDb"]), float(level.get("gainDb", 0.0))
+    grid = sorted({float(r) for r in range(0, 20001, 100)} | {start, limiter})
+    gain = [np.array([_table_at(e["gain"], r) for r in grid]) for e in entries]
+    x = np.array(grid)
+
+    def loop(rpm: float) -> int:
+        return next(i for i, e in enumerate(entries) if e["layer"] == "on" and e["rpm"] == rpm)
+
+    for low, high, a, b in level.get("crossfades", []):
+        lo, hi = loop(low), loop(high)
+        ref = float(np.interp(a, x, gain[lo])) * entries[lo]["rms"]
+        f = np.clip((x - a) / (b - a), 0.0, 1.0) * np.pi / 2
+        gain[lo] = np.where(x < a, gain[lo], ref / entries[lo]["rms"] * np.cos(f))
+        gain[lo][x >= b] = 0.0
+        gain[hi] = np.where(x < a, 0.0, ref / entries[hi]["rms"] * np.sin(f))
+
+    def heard(layer: str) -> tuple[list[int], np.ndarray]:
+        """A layer's loops and its level over the grid (dB) at its own end of the pedal"""
+        t = 1.0 if layer == "on" else 0.0
+        mine = [i for i, e in enumerate(entries) if e["layer"] == layer]
+        of_layer = manifest["throttleGain"][view][layer]
+        power = sum((entries[i]["rms"] * gain[i] * _table_at(entries[i].get("throttle") or [[0, 1]], t) * _table_at(of_layer, t)) ** 2 for i in mine)
+        return mine, 10 * np.log10(power + 1e-12)
+
+    on, on_now = heard("on")
+    below = float(np.interp(start, x, on_now))
+    on_want = np.where(x < start, on_now, below + rise * np.clip((x - start) / (limiter - start), 0.0, 1.0)) + shift_db
+    off, off_now = heard("off")
+    off_want = np.minimum(off_now + shift_db, on_want - float(level["offUnderDb"]))
+    slope = float(level["offDbPer300"]) / 300.0
+    for i in range(len(grid) - 2, -1, -1):
+        off_want[i] = max(off_want[i], off_want[i + 1] - slope * (grid[i + 1] - grid[i]))
+    for mine, now, want in ((on, on_now, on_want), (off, off_now, off_want)):
+        # (where a layer is silent there is nothing to move)
+        g = np.where(now > -100, 10 ** ((want - now) / 20), 1.0)
+        for i in mine:
+            entries[i]["gain"] = [[round(r, 1), round(float(v), 5)] for r, v in zip(grid, gain[i] * g)]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

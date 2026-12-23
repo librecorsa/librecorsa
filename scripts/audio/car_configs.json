@@ -1546,7 +1546,8 @@
       "wholeLoops": true,
       "loopedPlaylists": true,
       "seamFadeMs": 20,
-      "levelDb": -4
+      "levelDb": -4,
+      "level": { "view": "int", "fromRpm": 5000, "riseDb": 3.6, "gainDb": 4.9, "offUnderDb": 0.8, "offDbPer300": 1.4, "crossfades": [[7800, 8800, 8100, 9100]] }
     },
     "eventsFromBank": {
       "transmission": { "event": "transmission", "speedParam": "drivetrain_speed" },
