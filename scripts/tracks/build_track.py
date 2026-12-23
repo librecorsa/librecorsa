@@ -49,6 +49,12 @@ KERB_EDGE_OUT_M = 2.6
 KERB_UV_M = 6.0
 # Road surface: largest departure from the fitted bank plane kept from the scan (m)
 ROAD_RESIDUAL_M = 0.04
+# The most a banked turn's road (collider_meshes' `scan_road`) leaves the profile for the scan's own road
+SCAN_ROAD_CLAMP_M = 0.5
+# and over how far along the lap its departures from the profile are smoothed (a gaussian's sigma, m)
+SCAN_ROAD_SMOOTH_M = 5.0
+# past a banked turn's rows (scan_road), the bands' scan heights fade into the eased ones over this along the lap
+SCAN_BAND_FADE_M = 10.0
 # A profile column counts as road once the road's edge is past it, and comes in over this far as the edge moves out past
 # it; the column after it is eased in past the edge over the same distance (road_profile_height)
 EDGE_COLUMN_RAMP_M = 0.5
@@ -460,7 +466,7 @@ def smooth_road_profile(yprof, width, ds, sigma=1.5, crest_r=400.0, dip_r=120.0,
     """A race track is a smooth banked plane across its width: scans carry humps and overlapping layers (a 0.5 m,
     10 m long ridge on one half of the road launches a car at 120 km/h). Fit the bank plane
     through the road points, keep at most `residual` of departure from it (a few cm; `roadResidualM` for a road that
-    is not one plane, such as an oval's flat apron below its banking), then smooth that residual along the track:
+    is not one plane, such as an oval's flat apron below its banking; one a sample, or one for all), then smooth that residual along the track:
     sigma 1.5 samples (~7.5 m) takes out 10-20 m scan ripple (a washboard at speed) and keeps >80% of crests of 80 m+.
     Then vertical curves along each line: crests no sharper than `crest_r` (R 400 m by default: taken flat at
     230 km/h without going light), compressions no sharper than `dip_r` (R 120 m)."""
@@ -472,7 +478,8 @@ def smooth_road_profile(yprof, width, ds, sigma=1.5, crest_r=400.0, dip_r=120.0,
         coef, *_ = np.linalg.lstsq(A, yprof[i, on], rcond=None)
         plane = coef[0] + coef[1] * lat_a
         res = yprof[i] - plane
-        res[on] = np.clip(res[on], -residual, residual)
+        r = residual[i] if np.ndim(residual) else residual
+        res[on] = np.clip(res[on], -r, r)
         yprof[i] = plane + res
     yprof = ndimage.gaussian_filter1d(yprof, sigma, axis=0, mode='wrap')
     for k in range(len(LAT)):
@@ -1361,17 +1368,66 @@ def subdivide_twisted_road(P, F, ncol, max_twist_m, k_lat=2):
     return np.concatenate(V), Fo
 
 
+def other_road_limits(xz, rgt, hw, reach_m, apart_m=90.0, margin_m=1.6, step_m=1.0):
+    """How far out each row's bands may reach, (n, 2) left and right (inf where nothing stops them): half way from its
+    road's edge to another part of the lap's road met along its line, that is a point whose nearest row lies more than
+    `apart_m` along the lap and within that row's half width and `margin_m` (its road collider's reach). The grass of
+    Monza 1966's oval, 12 m behind a barrier 41 m out, reached 53 m: over the road course's edge beside the main
+    straight, 2 m up, where it stood as a ramp a car drove into"""
+    from scipy.spatial import cKDTree
+    xz = np.asarray(xz, float)
+    hw = np.asarray(hw, float)
+    n = len(xz)
+    out = np.full((n, 2), np.inf)
+    if n < 3:
+        return out
+    tree = cKDTree(xz)
+    step = float(np.median(np.linalg.norm(np.diff(xz, axis=0), axis=1)))
+    apart = max(2, int(math.ceil(apart_m / max(step, 0.1))))
+    rows = np.arange(n)
+    for si, side in enumerate((-1.0, 1.0)):
+        found = np.full(n, np.inf)
+        for d in np.arange(step_m, reach_m + step_m, step_m):
+            todo = np.isinf(found)
+            if not todo.any():
+                break
+            i = rows[todo]
+            dist, j = tree.query(xz[i] + rgt[i] * (side * d))
+            gap = np.abs(j - i)
+            gap = np.minimum(gap, n - gap)
+            hit = (gap > apart) & (dist < hw[j] + margin_m)
+            found[i[hit]] = d
+        out[:, si] = np.where(np.isfinite(found), np.maximum(hw, (hw + found) / 2), np.inf)
+    return out
+
+
 def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerbL, kerbR, run, grav, wall, off, scan_kerbs=False,
                     surface_mats=None, edge_blend_m=None, wall_open=None, valid_runoff=None, closure=None, skip=None,
-                    road_twist_m=None, pit_lane_xz=None, blend_surfaces=True):
+                    road_twist_m=None, pit_lane_xz=None, blend_surfaces=True, scan_road=None):
     """Hidden physics meshes in final world space (source world minus `off`). `scan_kerbs` (`scanKerbs`): the physics
     kerb is the scan's own kerb paint (scan_kerb_mesh) and no generated kerb is drawn over it. `skip`: samples with
     no surfaces (a point-to-point course's dead stretch; pass `wall_open` there too). `road_twist_m` (`roadTwistM`):
     the road surface is cut finer where its quads twist more than this (subdivide_twisted_road). `blend_surfaces`
     off (`scanRunoff`): the run-off, gravel and grass take the scan's heights from the road's edge out instead of
     easing off the road's plane (edge_blend), for a road that is the scan's own at its edge (an oval's banking above
-    its flat apron, whose plane carried a metre past the edge dug a ditch 0.4 m deep along it)"""
+    its flat apron, whose plane carried a metre past the edge dug a ditch 0.4 m deep along it). `scan_road`: rows whose
+    road takes the scan's own road heights, within SCAN_ROAD_CLAMP_M of the profile, in place of the profile's: a
+    banked turn's bowl, which the profile's nine columns and its edge rule (road_profile_height) lay flat at the edges,
+    0.35 m under Monza 1966's banking"""
     n = len(xz)
+    if scan_road is not None:
+        sr = np.asarray(scan_road, bool)
+        road_clamp = (np.where(sr, SCAN_ROAD_CLAMP_M, 0.0), np.where(sr, SCAN_ROAD_CLAMP_M, 0.0))
+        # how far the bands take the scan's own heights from the road's edge (edge_blend): wholly on scan_road rows,
+        # fading out over SCAN_BAND_FADE_M along the lap past them (a step there jolted a car 2 m off the GT7 ring)
+        between = max(0.1, float(np.median(np.linalg.norm(np.diff(xz, axis=0), axis=1))))
+        if sr.any():
+            far = ndimage.distance_transform_edt(~np.tile(sr, 3))[n:2 * n] * between
+            scan_w = np.clip(1.0 - far / SCAN_BAND_FADE_M, 0.0, 1.0)
+        else:
+            scan_w = np.zeros(n)
+    else:
+        road_clamp = (0.0, 0.0)
 
     def prof_y(i, lat):
         if -12.0 <= lat <= 12.0:
@@ -1382,12 +1438,17 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
     def edge_blend(i, lat, y):
         """`edgeBlendM` = (flat, ease): off the road, the road's own plane carried on for `flat` m past the edge, then
         eased onto the scan's height `y` over `ease` m, so run-off, kerbs and grass meet the road without a step (the
-        scan sits up to ~12 cm off the smoothed road at the edge)"""
+        scan sits up to ~12 cm off the smoothed road at the edge). Not on `scan_road` rows, whose road is the scan's
+        own at its edge (and fading out past them, scan_w): there the road's plane carried on ran up to 0.6 m under the
+        top of Monza 1966's banking, which curves up to its wall, and the run-off laid on it sank a car into the drawn
+        asphalt"""
         if edge_blend_m is None:
             return y
         d = abs(lat) - hw[i]
         pl = plane_out(i, lat) if d > 0 else prof_y(i, lat)
         w = min(1.0, max(0.0, (d - edge_blend_m[0]) / edge_blend_m[1]))
+        if scan_road is not None:
+            w += (1.0 - w) * float(scan_w[i])
         return pl + w * (y - pl)
 
     def strip(a, bnd, ncol, prefer, window, from_prof, clamp=None, prof=None, blend=False):
@@ -1396,6 +1457,7 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
         off the road's plane (edge_blend) when `blend`."""
         prof_y_ = prof or prof_y
         V = np.zeros((n, ncol, 3))
+        PY = np.zeros((n, ncol))
         for i in range(n):
             lats = np.linspace(a[i], bnd[i], ncol)
             # march outwards from the side nearest the centre so the predicted height follows the ground
@@ -1408,10 +1470,18 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
                 h = soup.height_near(q[0], q[1], pred, window, prefer=prefer)
                 y = h[0] if h is not None else pred
                 if clamp is not None:
-                    py = prof_y_(i, lat)
-                    y = min(max(y, py - clamp[0]), py + clamp[1])
+                    py = PY[i, c] = prof_y_(i, lat)
+                    below = clamp[0][i] if np.ndim(clamp[0]) else clamp[0]
+                    above = clamp[1][i] if np.ndim(clamp[1]) else clamp[1]
+                    y = min(max(y, py - below), py + above)
                 prev = y
                 V[i, c] = (q[0], edge_blend(i, lat, y) if blend else y, q[1])
+        if scan_road is not None and clamp is not None and np.ndim(clamp[0]) and sr.any():
+            # a banked turn's road keeps the scan's shape across it, smoothed along the lap as the profile is: its
+            # bumps taken a metre at a time threw a car at 250 km/h off Monza 1966's banking
+            row_m = max(0.1, float(np.median(np.linalg.norm(np.diff(xz, axis=0), axis=1))))
+            dev = ndimage.gaussian_filter1d(V[:, :, 1] - PY, SCAN_ROAD_SMOOTH_M / row_m, axis=0, mode='wrap')
+            V[sr, :, 1] = PY[sr] + dev[sr]
         ok = (bnd - a) > 0.05
         if skip is not None:
             ok = ok & ~skip
@@ -1569,15 +1639,15 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
         return plane_out(i, lat)
 
     if edge_blend_m is None:
-        out.append(('Track_Collider_Road', *strip(-hw - 1.6, hw + 1.6, 3, road_set, 0.8, True, (0.0, 0.0), prof_road), {'collider': 'road'}))
+        out.append(('Track_Collider_Road', *strip(-hw - 1.6, hw + 1.6, 3, road_set, 0.8, True, road_clamp, prof_road), {'collider': 'road'}))
     else:
         # jointed at the road edges, where the surfaces past them start: one slope from the centre out to ±(hw + 1.6)
         # stood up to 7 cm off the road's edge on a banking
-        out.append(('Track_Collider_Road', *merge([strip(-hw - 1.6, -hw, 2, road_set, 0.8, True, (0.0, 0.0), prof_road),
-                                                   strip(-hw, hw, 3, road_set, 0.8, True, (0.0, 0.0), prof_road),
-                                                   strip(hw, hw + 1.6, 2, road_set, 0.8, True, (0.0, 0.0), prof_road)]),
+        out.append(('Track_Collider_Road', *merge([strip(-hw - 1.6, -hw, 2, road_set, 0.8, True, road_clamp, prof_road),
+                                                   strip(-hw, hw, 3, road_set, 0.8, True, road_clamp, prof_road),
+                                                   strip(hw, hw + 1.6, 2, road_set, 0.8, True, road_clamp, prof_road)]),
                     {'collider': 'road'}))
-    road_surface = strip(-hw, hw, 7, road_set, 0.8, True, (0.0, 0.0))
+    road_surface = strip(-hw, hw, 7, road_set, 0.8, True, road_clamp)
     if road_twist_m:
         road_surface = subdivide_twisted_road(*road_surface, 7, float(road_twist_m))
     out.append(('Track_Surface_Road', *road_surface, {'surface': 'road', 'grip': 1.0}))
@@ -1601,6 +1671,9 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
             out.append(('Track_Surface_Kerb', kP, kF, {'surface': 'kerb', 'uvScaleM': KERB_UV_M, '_uv': kUV}))
     r0L, r0R = hw + kl, hw + kr
     rL, rR = r0L + np.maximum(0, run[:, 0] - kl), r0R + np.maximum(0, run[:, 1] - kr)
+    # no band reaches over another part of the lap: each stops half way to it (other_road_limits)
+    far = other_road_limits(xz, rgt, hw, float(np.max(wall)) + 13.0)
+    rL, rR = np.minimum(rL, np.maximum(r0L, far[:, 0])), np.minimum(rR, np.maximum(r0R, far[:, 1]))
     # a barrier flush with the road (an oval's outside wall): nothing between the edge and the wall but the road
     # collider on the smoothed profile (the scan's wall foot made a narrow bumpy run-off there), and the grass
     # starts behind the wall
@@ -1610,6 +1683,7 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
     out.append(('Track_Surface_Runoff', *merge([strip(-rL, -r0L, 7, None, 2.0, False, blend=blend_surfaces), strip(r0R, rR, 7, None, 2.0, False, blend=blend_surfaces)]),
                 {'surface': 'runoff'}))
     gL, gR = np.where(flushL, rL, rL + grav[:, 0]), np.where(flushR, rR, rR + grav[:, 1])
+    gL, gR = np.minimum(gL, np.maximum(rL, far[:, 0])), np.minimum(gR, np.maximum(rR, far[:, 1]))
     out.append(('Track_Surface_Gravel', *merge([strip(-gL, -rL, 3, None, 1.5, False, blend=blend_surfaces), strip(rR, gR, 3, None, 1.5, False, blend=blend_surfaces)]),
                 {'surface': 'gravel'}))
     # (1 m behind it: ground starting on the wall line, at the scan's wall-foot height, was a 10-17 cm invisible bump
@@ -1623,6 +1697,7 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
     for wv, sgn in ((wL, -1.0), (wR, 1.0)):
         k_in = ndimage.maximum_filter1d(np.clip(sgn * ks, 0, None), 17, mode='wrap')
         reach.append(np.minimum(wv + 12.0, np.maximum(wv + 2.0, 0.85 / np.maximum(k_in, 1e-6))))
+    reach = [np.minimum(reach[0], np.maximum(gL, far[:, 0])), np.minimum(reach[1], np.maximum(gR, far[:, 1]))]
     out.append(('Track_Surface_Grass', *merge([strip(-reach[0], -gL, 7, None, 2.0, False, blend=blend_surfaces), strip(gR, reach[1], 7, None, 2.0, False, blend=blend_surfaces)]),
                 {'surface': 'grass'}))
     if surface_mats is not None:

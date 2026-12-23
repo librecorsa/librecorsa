@@ -1847,7 +1847,8 @@ def read_kn5_full(path):
             idx = np.frombuffer(r.take(r.i32() * 2), '<u2').copy()
             mat_idx = r.i32()
             r.i32()
-            r.take(8)
+            # the distances from the camera it is drawn between (lodIn, lodOut; 0 for none)
+            lod_in, lod_out = (float(x) for x in np.frombuffer(bytes(r.take(8)), '<f4'))
             renderable = True
             if kind == 2:
                 r.take(16)
@@ -1862,6 +1863,8 @@ def read_kn5_full(path):
                 'transparent': transparent,
                 'renderable': renderable,
                 'cast_shadow': cast_shadow,
+                'lod_in': lod_in,
+                'lod_out': lod_out,
             }
         nodes.append({
             'name': name,
@@ -1875,6 +1878,12 @@ def read_kn5_full(path):
 
     parse_node(np.eye(4), True)
     return textures, materials, nodes
+
+
+def drawn_near(m):
+    """Whether the game draws a mesh close up: one drawn only from `lodIn` metres away is a stand-in for others at a
+    distance (Spa's terrain from 680 m, a coarse copy that cut through the road where it was drawn near)"""
+    return not (m.get('lod_in', 0.0) > 0.0)
 
 
 # Set by a mod's import (mod_main): the files of a mod no one has looked at are read as leniently as the game reads them
@@ -2092,7 +2101,7 @@ def extra_model_items(cfg, tex_pool, materials, seen_mat_names):
             if m is None or not re.search(spec['nodes'], nd['name']):
                 continue
             mat = mats[m['mat']]
-            if not (nd['active'] and m['visible'] and m['renderable']) or mat['shader'].lower() == 'ksgrass':
+            if not (nd['active'] and m['visible'] and m['renderable'] and drawn_near(m)) or mat['shader'].lower() == 'ksgrass':
                 continue
             if spec.get('hideTextures') and re.search(spec['hideTextures'], mat['maps'].get('txDiffuse', ''), re.I):
                 continue
@@ -2173,7 +2182,7 @@ def drifting_object_items(cfg, tex_pool, materials, seen_mat_names):
             meshes = []
             for nd in nodes:
                 m = nd['mesh']
-                if m is None or not (nd['active'] and m['visible'] and m['renderable']):
+                if m is None or not (nd['active'] and m['visible'] and m['renderable'] and drawn_near(m)):
                     continue
                 if mats[m['mat']]['shader'].lower() == 'ksflags':
                     continue
@@ -4090,11 +4099,15 @@ def sync_track_configs(built_tracks):
 WALL_BANKED_MAX_NY = 0.8
 
 
-def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d):
+def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d, yprof=None, by_prof=None):
     """raycast_walls_3d for wall faces leaning over the road (bt.wall_lean): each face is cut by the upright plane across
     the road at the sample, and met at the nearest point of that cut a car's height over the road (0.15-1.5 m, as
     raycast_walls_3d's test), not by its outline seen from above. Riverside's Turn 9 wall is a face 31 m tall whose
-    top hangs 5 m in over the banking: by its outline, the barrier stood 5.1 m inside the drawn wall"""
+    top hangs 5 m in over the banking: by its outline, the barrier stood 5.1 m inside the drawn wall. The road's height
+    at the cut's ends is raycast_walls_3d's: from the cross profile `yprof` when given (on `by_prof` samples the
+    profile alone), else the bank's line. The test course's inner wall is a slope rising from the kerb, 12-13 m in
+    from a bowl's centre: the bank's line ran 1.5 m under the kerb there, and the slope's foot seemed out of a car's
+    reach"""
     n = len(xz)
     out = np.full((n, 2), max_d)
     if not len(T):
@@ -4133,9 +4146,17 @@ def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d):
         k = np.arange(len(P))
         L1, L2 = L[k, ends[:, 0]][cut], L[k, ends[:, 1]][cut]
         Y1, Y2 = Y[k, ends[:, 0]][cut], Y[k, ends[:, 1]][cut]
-        # height over the road along the cut (the road's height at a lateral offset: the sample's, tilted by its bank)
+        # height over the road along the cut (the road's height at a lateral offset: the sample's, tilted by its bank,
+        # or the cross profile's at the cut's ends)
         g = math.sin(bank[i])
-        h1, h2 = Y1 - (yc[i] - g * L1), Y2 - (yc[i] - g * L2)
+        if yprof is None:
+            h1, h2 = Y1 - (yc[i] - g * L1), Y2 - (yc[i] - g * L2)
+        elif by_prof is not None and by_prof[i]:
+            h1, h2 = Y1 - np.interp(L1, bt.LAT, yprof[i]), Y2 - np.interp(L2, bt.LAT, yprof[i])
+        else:
+            e1, e2 = np.clip(L1, bt.LAT[0], bt.LAT[-1]), np.clip(L2, bt.LAT[0], bt.LAT[-1])
+            h1 = Y1 - (np.interp(e1, bt.LAT, yprof[i]) - g * (L1 - e1))
+            h2 = Y2 - (np.interp(e2, bt.LAT, yprof[i]) - g * (L2 - e2))
         dh = h2 - h1
         flat = np.abs(dh) < 1e-9
         ua = np.where(flat, 0.0, (0.15 - h1) / np.where(flat, 1.0, dh))
@@ -4152,15 +4173,34 @@ def raycast_leaning_walls(T, xz, rgt, yc, bank, max_d, min_d):
     return out
 
 
-def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False):
+def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False, yprof=None, soup=None):
     """Raycast horizontal lateral rays from each sample directly against 3D 1WALL* triangles (including subdivided
     W-beam guardrail and tyre-wall strips with dh in 0.05..0.35 m that 2D wall_raster drops). `banked`
     (`bankedWalls`): a triangle's steepness is judged against the road's own plane at the sample (its bank) rather
     than the vertical, and the road's height at the hit from the bank's slope, so an oval's barrier standing square
     to a 31° banking (|n_y| ~0.58) counts as one. Otherwise a face leaning over the road (bt.wall_lean) is met where it
-    stands at a car's height (raycast_leaning_walls)"""
+    stands at a car's height (raycast_leaning_walls). `yprof` (the road's cross profiles, at bt.LAT): on a banked
+    turn's samples (banked_turn_limits: banked past the cap that holds every other road) the ground's height at a hit
+    is the profile's, not the bank's line carried on: beside Monza 1966's banking the apron is flat, the line ran 2 m
+    under it 9 m out, and the inner wall standing there seemed to float over the ground. Elsewhere too the profile
+    gives the height across its width, and the bank's line carries it on from the profile's end: a bowl that steepens
+    towards its rim (the test course's, banked 0.17 at its middle) rose 1.3 m over the line by 12 m out, and the low
+    barrier on its rim was taken for one standing over the ground. A face whose foot is over 1.5 m up still stands
+    on the ground when the wall's other faces the ray meets within 1 m of it (sloping ones too) reach from its foot
+    down to the ground: at the top of Monza 1966's banking the barrier stands on a steep lip of the wall's own mesh,
+    its foot 1.7 m over the banking's profile, and the rail drawn there had no wall. `soup` (the mod's ground): past
+    the profile's width, where the bank's line only guesses the ground, a face that seems to float still stands when
+    the mod's ground just in front of it lies within 0.5 m of its foot, and that ground is between 1 m under and 4 m
+    over the guess (no bridge's parapet): the paved run-off left of Spa's Bus Stop rises 2.4 m over the line by 30 m
+    out, and AC's wall standing on it there was dropped. Only the lap's own wall passes are given it: walls_past_cap
+    and walls_off_paving, given walls farther out, moved nearer ones out to them (Vallelunga's, 12 m out, to 44 m)"""
     n = len(xz)
     out = np.full((n, 2), max_d)
+    by_prof = None
+    if yprof is not None and not banked:
+        by_prof = np.abs(np.asarray(bank)) > math.atan(BANK_CAP_FALL) + 0.01
+        if not by_prof.any():
+            by_prof = None
     if len(T_wall) == 0:
         return out
     nrm = np.cross(T_wall[:, 1] - T_wall[:, 0], T_wall[:, 2] - T_wall[:, 0])
@@ -4171,7 +4211,7 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False):
     keep = (nlen > 1e-6) & (ny < (WALL_BANKED_MAX_NY if banked else 0.55)) & ((ymax_t - ymin_t) > 0.05)
     if not banked:
         lean = keep & bt.wall_lean(T_wall)
-        out = raycast_leaning_walls(T_wall[lean], xz, rgt, yc, bank, max_d, min_d)
+        out = raycast_leaning_walls(T_wall[lean], xz, rgt, yc, bank, max_d, min_d, yprof, by_prof)
         keep &= ~lean
     Tw = T_wall[keep]
     ymin_w = ymin_t[keep]
@@ -4199,6 +4239,21 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False):
     N_seg = np.concatenate(segs_n, 0) if banked else None
     mid = 0.5 * (P0 + P1)
     seg_tree = cKDTree(mid)
+    # every face of the wall meshes but floors, as the feet a face may stand on (stacked_on_ground)
+    feet = (nlen > 1e-6) & (ny < 0.95)
+    Tf = T_wall[feet]
+    fp0, fp1, fy0, fy1 = [], [], [], []
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        p0 = Tf[:, a, [0, 2]]
+        p1 = Tf[:, b, [0, 2]]
+        ok = np.sum((p1 - p0) ** 2, axis=1) > 1e-4
+        fp0.append(p0[ok])
+        fp1.append(p1[ok])
+        fy0.append(ymin_t[feet][ok])
+        fy1.append(ymax_t[feet][ok])
+    F0, F1 = np.concatenate(fp0, 0), np.concatenate(fp1, 0)
+    FY0, FY1 = np.concatenate(fy0, 0), np.concatenate(fy1, 0)
+    foot_tree = cKDTree(0.5 * (F0 + F1)) if len(F0) else None
 
     for i in range(n):
         idxs = seg_tree.query_ball_point(xz[i], max_d + 8.0)
@@ -4233,18 +4288,84 @@ def raycast_walls_3d(T_wall, xz, rgt, yc, bank, max_d, min_d=1.8, banked=False):
                 steep = np.abs(N_seg[idxs][ok][hit] @ n_road) < 0.55
                 vert_ok = steep & (y1_h > yb + 0.15) & (y0_h < yb + 1.5)
             else:
-                yb = yc[i] - side * math.sin(bank[i]) * t_hit
+                if by_prof is not None and by_prof[i]:
+                    yb = np.interp(side * t_hit, bt.LAT, yprof[i])
+                elif yprof is not None:
+                    lat = side * t_hit
+                    edge = np.clip(lat, bt.LAT[0], bt.LAT[-1])
+                    yb = np.interp(edge, bt.LAT, yprof[i]) - math.sin(bank[i]) * (lat - edge)
+                else:
+                    yb = yc[i] - side * math.sin(bank[i]) * t_hit
                 vert_ok = (y1_h > yb + 0.15) & (y0_h < yb + 1.5)
+                if soup is not None and yprof is not None and not (by_prof is not None and by_prof[i]):
+                    vert_ok |= standing_on_soup(soup, xz[i], d_vec, t_hit, y0_h, y1_h, yb, ~vert_ok
+                                                & (side * t_hit < bt.LAT[0]) | ~vert_ok & (side * t_hit > bt.LAT[-1]))
+                lifted = (y1_h > yb + 0.15) & ~vert_ok
+                if foot_tree is not None and np.any(lifted):
+                    vert_ok |= stacked_on_ground(F0, F1, FY0, FY1, foot_tree, xz[i], d_vec, t_hit, y0_h, yb, lifted,
+                                                 max_d)
             if np.any(vert_ok):
                 out[i, si] = min(out[i, si], float(np.min(t_hit[vert_ok])))
     return out
 
 
-def fill_short_wall_gaps(wall, wall_cap, max_gap=4):
-    """Interpolate short (<= max_gap) raycast miss runs linearly between adjacent barrier hits."""
+def standing_on_soup(soup, o, d_vec, t_hit, y0_h, y1_h, yb, cand, foot_m=0.5, under_m=1.0, over_m=4.0):
+    """Which candidate hits stand on the mod's ground: its height 0.3 m in front of the hit within `foot_m` of the
+    face's foot, the face reaching 0.15 m over it, and that ground within (`under_m` below, `over_m` above) the
+    rays' guess `yb` (raycast_walls_3d)"""
+    out = np.zeros(len(t_hit), bool)
+    for k in np.nonzero(cand)[0]:
+        q = o + d_vec * max(0.0, t_hit[k] - 0.3)
+        h = soup.height_near(q[0], q[1], y0_h[k], foot_m)
+        if h is None:
+            continue
+        g = h[0]
+        out[k] = (y1_h[k] > g + 0.15) and (yb[k] - under_m < g < yb[k] + over_m)
+    return out
+
+
+def stacked_on_ground(F0, F1, FY0, FY1, foot_tree, o, d_vec, t_hit, y0_h, yb, lifted, max_d, near_m=1.0, joint_m=0.1):
+    """Which of a ray's lifted hits (foot over 1.5 m above the ground `yb`) stand on other faces of the wall meshes
+    that the ray meets within `near_m` of them: faces reaching from within `joint_m` of the foot down, stacked until
+    one's foot is within 1.5 m of the ground (raycast_walls_3d)"""
+    out = np.zeros(len(t_hit), bool)
+    idxs = foot_tree.query_ball_point(o, max_d + 8.0)
+    if not idxs:
+        return out
+    p0 = F0[idxs] - o
+    v = F1[idxs] - F0[idxs]
+    denom = d_vec[0] * (-v[:, 1]) - d_vec[1] * (-v[:, 0])
+    ok = np.abs(denom) > 1e-8
+    t = np.full(len(idxs), np.nan)
+    u = np.full(len(idxs), np.nan)
+    t[ok] = (p0[ok, 0] * (-v[ok, 1]) - p0[ok, 1] * (-v[ok, 0])) / denom[ok]
+    u[ok] = (d_vec[0] * p0[ok, 1] - d_vec[1] * p0[ok, 0]) / denom[ok]
+    met = ok & (u >= -0.02) & (u <= 1.02)
+    tf, fy0, fy1 = t[met], FY0[idxs][met], FY1[idxs][met]
+    for k in np.nonzero(lifted)[0]:
+        near = np.abs(tf - t_hit[k]) < near_m
+        lo, hi = fy0[near], fy1[near]
+        ground = yb[k] + 1.5 if np.ndim(yb) else yb + 1.5
+        foot = y0_h[k]
+        for _ in range(4):
+            under = (hi >= foot - joint_m) & (lo < foot)
+            if not np.any(under):
+                break
+            foot = float(np.min(lo[under]))
+            if foot < ground:
+                out[k] = True
+                break
+    return out
+
+
+def fill_short_wall_gaps(wall, wall_cap, max_gap=4, past_cap=None):
+    """Interpolate short (<= max_gap) raycast miss runs linearly between adjacent barrier hits. `past_cap`: hits
+    beyond the cap (walls_past_cap)"""
     n = len(wall)
     for si in range(2):
         hit = wall[:, si] < (wall_cap - 0.1)
+        if past_cap is not None:
+            hit = hit | past_cap[:, si]
         if not hit.any() or hit.all():
             continue
         i = 0
@@ -4787,13 +4908,14 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
 
 
 def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fall_max=0.27, crest_r=400.0, sigma=1.5,
-                            residual=None, banked_start=False):
+                            residual=None, banked_start=False, banked_turns=False):
     """Sample centreline elevation, 9-point lateral profile yprof, and banking on xz. `crest_r`: the sharpest crest
     the profile keeps, `sigma` its smoothing along the lap in samples, `residual` its largest departure from the
     road's fitted plane (build_track.smooth_road_profile). `fall_max` (`maxCrossfall`): the steepest crossfall kept,
     rise per metre across the road (~15° by default; Daytona's turns are banked 31°). `banked_start`: the first
     sample has no crossfall before it to predict from, so its window widens by the crossfall allowed (a start on a
-    banked tri-oval is metres off the flat guess)"""
+    banked tri-oval is metres off the flat guess). `banked_turns`: stretches of the mod's road banked past `fall_max`
+    keep their banking (banked_turn_limits)"""
     n = len(xz)
     yc = np.full(n, np.nan)
     y_prev = float(y_ai_mapped[0])
@@ -4835,28 +4957,96 @@ def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fa
                 continue
             plane = row[kin] + (row[kin] - row[kin2]) / (bt.LAT[kin] - bt.LAT[kin2]) * (lat - bt.LAT[kin])
             row[k] = plane + 0.8 * (pred - plane)
+    res_lim = bt.ROAD_RESIDUAL_M if residual is None else float(residual)
+    if banked_turns:
+        fall_max, res_lim = banked_turn_limits(yprof, width, ds, fall_max, res_lim)
+    fall_max = np.broadcast_to(np.asarray(fall_max, float), (n,))
     # beside the road the ground may fall away a little steeper than the road itself does
-    out_fall = 0.35 if fall_max <= 0.27 else max(0.35, fall_max + 0.08)
+    out_fall = np.where(fall_max <= 0.27, 0.35, np.maximum(0.35, fall_max + 0.08))
     for k, lat in enumerate(bt.LAT):
         dev = yprof[:, k] - yprof[:, 4]
         lim = np.where(np.abs(lat) <= width / 2, fall_max * abs(lat) + 0.1, out_fall * abs(lat) + 0.5)
         yprof[:, k] = yprof[:, 4] + np.clip(dev, -lim, lim)
-    yprof = bt.smooth_road_profile(yprof, width, ds, sigma=sigma, crest_r=crest_r,
-                                   residual=bt.ROAD_RESIDUAL_M if residual is None else float(residual))
+    yprof = bt.smooth_road_profile(yprof, width, ds, sigma=sigma, crest_r=crest_r, residual=res_lim)
     yc = yprof[:, 4].copy()
     bank = bt.bank_from_profile(yprof, fall_max)
     return yc, yprof, bank
 
 
+BANKED_TURN_MIN_M = 60.0
+# the crossfall every road but an oval's is held to (maxCrossfall's default); a bank past it is a banked turn's
+BANK_CAP_FALL = 0.27
+BANKED_TURN_MAX_FALL = 0.7
+BANKED_TURN_MAX_RESIDUAL_M = 1.5
+
+
+def banked_turn_limits(yprof, width, ds, fall_max, residual):
+    """Per sample, the steepest crossfall and the largest departure from the road's plane to keep: `fall_max` and
+    `residual` (the road held to ~15° and a few cm, as a road circuit's is), but on a stretch at least 60 m long where
+    the mod's own road, as measured across it (`yprof` before any clipping), is banked steeper than `fall_max`, its
+    measured crossfall (to 0.7, an oval's) and its departure from a plane (to 1.5 m: a banked bowl is curved). Monza
+    1966's banking was held to 15°, its ground laid up to 1 m under the drawn banking, and the cars sank into it"""
+    n = len(yprof)
+    lat_a = np.array(bt.LAT)
+    slope = np.zeros(n)
+    dev = np.zeros(n)
+    for i in range(n):
+        on = (np.abs(lat_a) <= width[i] / 2 + 0.3) & np.isfinite(yprof[i])
+        if on.sum() < 3:
+            continue
+        A = np.stack([np.ones(on.sum()), lat_a[on]], 1)
+        coef, *_ = np.linalg.lstsq(A, yprof[i, on], rcond=None)
+        slope[i] = abs(coef[1])
+        dev[i] = float(np.max(np.abs(yprof[i, on] - (coef[0] + coef[1] * lat_a[on]))))
+    slope = ndimage.median_filter(slope, 5, mode='wrap')
+    steep = slope > float(fall_max)
+    run = max(2, int(round(BANKED_TURN_MIN_M / max(ds, 0.1))))
+    banked = ndimage.binary_opening(steep, np.ones(run))
+    if not banked.any():
+        return fall_max, residual
+    # a margin round each banked stretch, where its banking eases in and out
+    banked = ndimage.binary_dilation(banked, np.ones(5))
+    fall = np.full(n, float(fall_max))
+    fall[banked] = np.clip(ndimage.maximum_filter1d(slope, 5, mode='wrap')[banked] + 0.05, float(fall_max),
+                           BANKED_TURN_MAX_FALL)
+    res = np.full(n, float(residual))
+    res[banked] = np.clip(ndimage.maximum_filter1d(dev, 5, mode='wrap')[banked] + 0.02, float(residual),
+                          BANKED_TURN_MAX_RESIDUAL_M)
+    log(f'  banked turns: {int(banked.sum() * ds)} m of the road banked past {float(fall_max):.2f}, kept as the mod '
+        f'banks it (to {float(fall[banked].max()):.2f} a metre across)')
+    return fall, res
+
+
+# refine_ac_width looks for the road on the cross profile too only where it lies this far off the sample's plane: a
+# road curving away from its plane, not a road under a thin layer just off it (Le Mans' chicanes, 5 cm under a mat
+# that is not road, whose edges moved 3 m)
+PROFILE_OFF_PLANE_M = 0.3
+# how far refine_ac_width's edge may pass one sample's nearer wall where its neighbours' walls stand farther out
+WALL_LIMIT_SMOOTH_M = 0.3
+
+
 def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, max_w, w3d=None,
-                    med_samples=7, smooth_sigma=1.8, modelled_kerbs=False):
-    """Find the true asphalt-to-kerb/verge boundary on each side of `xz` and return `(new_width, edge_shift)`."""
+                    med_samples=7, smooth_sigma=1.8, modelled_kerbs=False, yprof=None):
+    """Find the true asphalt-to-kerb/verge boundary on each side of `xz` and return `(new_width, edge_shift)`.
+
+    The road is looked for near the height of the sample's plane (`yc`, `bank`), and where none is found there, near
+    the height of its cross profile `yprof` (the heights at build_track.LAT, its outer slope carried on past them)
+    where that lies over PROFILE_OFF_PLANE_M off the plane: a banked bowl curves up, and its outer lane stood 1.9 m
+    over the plane 13 m out (the test course), so it was left off the road."""
     n = len(xz)
+    lat_cols = np.asarray(bt.LAT, float)
     half = width / 2
     step = 0.25
     span = 4.0
     offs = np.arange(-span, span + 1e-9, step)
     eshift = np.zeros((n, 2))
+
+    def profile_at(yp, lat):
+        if lat > lat_cols[-1]:
+            return yp[-1] + (yp[-1] - yp[-2]) / (lat_cols[-1] - lat_cols[-2]) * (lat - lat_cols[-1])
+        if lat < lat_cols[0]:
+            return yp[0] + (yp[0] - yp[1]) / (lat_cols[1] - lat_cols[0]) * (lat_cols[0] - lat)
+        return float(np.interp(lat, lat_cols, yp))
     for i in range(n):
         for si, side in enumerate((-1.0, 1.0)):
             h0 = half[i]
@@ -4867,6 +5057,11 @@ def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, 
                 p = xz[i] + rgt[i] * side * lat
                 pred = yc[i] - side * math.sin(bank[i]) * lat
                 h = soup.height_near(p[0], p[1], pred, 0.9)
+                y_prof = None if yprof is None else profile_at(yprof[i], side * lat)
+                if y_prof is not None and abs(y_prof - pred) > PROFILE_OFF_PLANE_M and (h is None or h[1] not in road_set):
+                    hp = soup.height_near(p[0], p[1], y_prof, 0.9)
+                    if hp is not None and hp[1] in road_set:
+                        h = hp
                 if h is not None:
                     rd[k] = h[1] in road_set
                     kb[k] = h[1] in kerb_mats
@@ -4898,8 +5093,18 @@ def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, 
     hwL = np.clip(half + eshift[:, 0], 0.5 * min_w, 0.5 * max_w)
     hwR = np.clip(half + eshift[:, 1], 0.5 * min_w, 0.5 * max_w)
     if w3d is not None:
-        hwL = np.minimum(hwL, np.maximum(0.5 * min_w, w3d[:, 0] - 0.12))
-        hwR = np.minimum(hwR, np.maximum(0.5 * min_w, w3d[:, 1] - 0.12))
+        # the walls' limit through a median of three samples, moved out only, by WALL_LIMIT_SMOOTH_M at most: one ray
+        # meeting the wall 0.23 m nearer than its neighbours narrowed the road for a sample where it runs to the wall
+        # (the top of Monza 1966's banking), and the road's profile, whose edge rule follows the width, dipped 10 cm
+        # there and spun a Proto 26 at 258 km/h. A wall's end standing a metre or more in (a sample or two) still
+        # holds the edge back
+        for si in range(2):
+            lim = np.maximum(0.5 * min_w, w3d[:, si] - 0.12)
+            lim = np.clip(ndimage.median_filter(lim, 3, mode='wrap'), lim, lim + WALL_LIMIT_SMOOTH_M)
+            if si == 0:
+                hwL = np.minimum(hwL, lim)
+            else:
+                hwR = np.minimum(hwR, lim)
     eshift[:, 0] = hwL - half
     eshift[:, 1] = hwR - half
     new_w = np.clip(hwL + hwR, min_w, max_w)
@@ -5221,6 +5426,7 @@ def build_ac_track(tid, cfg, args):
                 and nd['active']
                 and m['visible']
                 and m['renderable']
+                and drawn_near(m)
                 and mat_name.lower() != 'node'
                 and sh_name != 'ksgrass'
                 and not is_ac_editor_marker(name)
@@ -5311,6 +5517,7 @@ def build_ac_track(tid, cfg, args):
     rgt_ai = cl.rights(cl.tangents(xz_ai))
     n_ai = len(xz_ai)
     min_w = float(cfg.get('minWidthM', 8.5))
+    ai_sides = None
     if cfg.get('fixedWidthM'):
         sh_ai = np.zeros(n_ai)
         w_ai = np.full(n_ai, float(cfg['fixedWidthM']))
@@ -5338,6 +5545,8 @@ def build_ac_track(tid, cfg, args):
         w_ai = np.interp(idx_a, idx_a[valid], w_ai[valid], period=period)
         sh_ai = ndimage.gaussian_filter1d(ndimage.median_filter(sh_ai, 15, mode=fmode), 6.0, mode=fmode)
         w_ai = ndimage.gaussian_filter1d(ndimage.median_filter(w_ai, 15, mode=fmode), 4.0, mode=fmode)
+        ai_sides = {'xz': xz_ai, 'rgt': rgt_ai, 'left': sl, 'right': sr, 'shift': sh_ai, 'width': w_ai,
+                    'wrap': not cfg.get('pointToPoint')}
 
     xz0 = xz_ai + rgt_ai * sh_ai[:, None]
     start_pt = xz0[0].copy()
@@ -5349,6 +5558,7 @@ def build_ac_track(tid, cfg, args):
         'road_mat_names': road_mat_names,
         'xz0': xz0,
         'w_ai': w_ai,
+        'ai_sides': ai_sides,
         'y_ai': y_ai,
         'start_pt': start_pt,
         'ahead_pt': ahead_pt,
@@ -5363,6 +5573,257 @@ def build_ac_track(tid, cfg, args):
         ),
     }
     return build_from_sources(tid, cfg, args, src)
+
+
+def walls_off_paving(wall, wall_hit, wall_open, closure, wall_lim, wall_cap, soup, paved, T_wall, xz, rgt, yc, bank,
+                     allow_open, banked=False, reach_m=30.0, yprof=None):
+    """A barrier with none of the mod's walls to stand at is put at a set distance (`wallCapM`, nearer on a bend's
+    inside), and there it may stand on paved ground: a run-off's mouth, another layout's road beside the lap
+    (Silverstone's), the far side of the circuit. Such a wall moves out past that ground to where it ends, within the
+    same limit (a bend's inside) and `reach_m` past the cap, or to a wall of the mod's found on the way; with neither it
+    is left open (no barrier, as the mod has none). In place, on `wall` and `wall_open`"""
+    cand = ~wall_hit & ~wall_open & ~closure
+    if not cand.any():
+        return
+    far = raycast_walls_3d(T_wall, xz, rgt, yc, bank, wall_cap + reach_m, min_d=0.8, banked=banked, yprof=yprof) \
+        if len(T_wall) else \
+        np.full(wall.shape, np.inf)
+    moved = opened = 0
+    for si, sgn in ((0, -1.0), (1, 1.0)):
+        for i in np.where(cand[:, si])[0]:
+            # the ground's height followed out from the road a metre at a time, not the road's camber carried out
+            # tens of metres (Spa's field inside the final chicane lies 3.5 m over that)
+            last = [None]
+
+            def on_paving(d):
+                p = xz[i] + rgt[i] * sgn * d
+                if last[0] is None:
+                    h = soup.height_near(p[0], p[1], yc[i] - sgn * math.sin(bank[i]) * d, 3.0)
+                else:
+                    h = soup.height_near(p[0], p[1], last[0], 1.5)
+                if h is not None:
+                    last[0] = h[0]
+                return h is not None and h[1] in paved
+            for dd in np.arange(2.0, float(wall[i, si]), 1.0):
+                on_paving(float(dd))
+            d = float(wall[i, si])
+            if not on_paving(d):
+                continue
+            stop = min(float(wall_lim[i, si]), wall_cap + reach_m)
+            own = float(far[i, si])
+            while d < stop and d < own and (on_paving(d) or on_paving(d + 0.5)):
+                d += 0.5
+            if own <= d and own < wall_cap + reach_m - 0.05:
+                wall[i, si] = own
+                moved += 1
+            elif d < stop:
+                wall[i, si] = min(d + 1.0, own)
+                moved += 1
+            elif allow_open:
+                wall_open[i, si] = True
+                opened += 1
+    if moved or opened:
+        log(f'  walls off paving: {moved} moved past the paving they stood on, {opened} left open')
+
+
+def lane_confirmed_road(R, road, xz, rgt, ai, tol_m=3.0, max_m=40.0):
+    """The points of `xz` in a tight bend where the road's raster across them is as wide as fast_lane.ai's sides say
+    the road is there: within `tol_m` narrower, or a quarter of the width wider (the lane's sides reach over the kerbs,
+    the raster's road stops at them, and across a bend's fanned points the raster reads wider). There the raster's
+    edges can be trusted past the circuit's usual width (a hairpin that fans out); a pit merge or a junction, which
+    widens the raster and not the lane, cannot. Returns the mask and the raster's edge distances, (N, 2) left, right"""
+    ed = cl.edge_distances(R, road, xz, rgt, max_m=max_m)
+    _, j = cKDTree(ai['xz']).query(xz)
+    mode = 'wrap' if ai['wrap'] else 'nearest'
+    w_lane = ndimage.median_filter(ai['left'] + ai['right'], 5, mode=mode)[j]
+    # across a bend's own points the raster reads wider than the lane's sides, measured across the racing line: up to a
+    # quarter of the width more (5 m across La Source's apex); a pit merge adds far more
+    w_road = ed.sum(1)
+    # ... and against the lane's widest within two points either side (a bend's points fan round its apex, and the
+    # lane's point nearest each one was measured across another part of the bend)
+    w_near = ndimage.maximum_filter1d(w_lane, 5, mode=mode)
+    wider = w_road - w_near > np.maximum(tol_m, 0.25 * w_lane)
+    ok = ~wider & (w_lane - w_road <= tol_m) & (ed < max_m - 1).all(1) & (ed > 0.5).all(1)
+    # a junction's paving can be in the lane's sides too (Monza 1966's junior layout turning off): there the raster is
+    # far wider than the lane just before or after it, so nothing within three points of a raster wider than the lane
+    if wider.any():
+        ok &= ~ndimage.binary_dilation(wider, np.ones(7))
+    # only in tight bends (radius within about three widths), where the lane's centre and the road's middle part: a
+    # straight's or a gentle bend's raster widens at junction mouths and crossings, and its lane centre stands
+    k = ndimage.gaussian_filter1d(np.abs(bt.curvature(xz, 2)), 1.0, mode=mode)
+    tight = ndimage.binary_dilation(k * w_lane > 0.3, np.ones(5)) if (k * w_lane > 0.3).any() else k < 0
+    ok &= tight
+    ok = ndimage.binary_opening(ok, np.ones(3), border_value=0) if ok.any() else ok
+    return ok, ed
+
+
+def centre_on_confirmed_road(R, road, xz, ai, iters=2, sigma=1.0):
+    """The centreline moved to the middle of the road's raster wherever the lane confirms the raster's width there
+    (lane_confirmed_road). fast_lane.ai's centre is the middle of its sides measured across the racing line; across a
+    hairpin's own samples, which fan round the apex, the road's middle lies further out (Spa's La Source: 4.5 m), and
+    the road's edge on the outside stopped 5-9 m short of the kerb"""
+    mode = 'wrap' if ai['wrap'] else 'nearest'
+    for _ in range(iters):
+        rgt = cl.rights(cl.tangents(xz))
+        ok, ed = lane_confirmed_road(R, road, xz, rgt, ai)
+        wgt = ndimage.gaussian_filter1d(ok.astype(float), sigma, mode=mode)
+        num = ndimage.gaussian_filter1d(np.where(ok, 0.5 * (ed[:, 1] - ed[:, 0]), 0.0), sigma, mode=mode)
+        off = np.where(wgt > 1e-3, num / np.maximum(wgt, 1e-3), 0.0) * np.clip(wgt * 2.0, 0.0, 1.0)
+        xz = xz + rgt * off[:, None]
+    return xz
+
+
+def lap_road_finder(xz, width, margin_m=0.5):
+    """`on_other_road(p, i)`: whether the point `p` (xz) lies on the lap's own road somewhere other than sample `i`'s
+    stretch: its nearest sample is more than the stretch a ray from `i` could reach along the lap (90 m) away, and
+    `p` is within that sample's half width. A ray from a hairpin's entry crossing the infield to the lap's other
+    straight met that straight's far barrier, 54 m out (Vallelunga)"""
+    xz = np.asarray(xz, float)
+    n = len(xz)
+    tree = cKDTree(xz)
+    step = float(np.median(np.linalg.norm(np.diff(xz, axis=0), axis=1))) if n > 1 else 1.0
+    apart = max(2, int(math.ceil(90.0 / max(step, 0.1))))
+    half = np.asarray(width, float) / 2 + margin_m
+
+    def on_other_road(p, i):
+        d, j = tree.query(p)
+        gap = abs(int(j) - int(i))
+        return min(gap, n - gap) > apart and d < half[j]
+
+    return on_other_road
+
+
+def ray_over_ground(soup, ground, p0, direction, y0, bank_slope, d_from, d_to, step=1.0, off_lap=None):
+    """Whether the mod's ground along a ray from `p0` (xz) runs from `d_from` to `d_to` m out over kinds in `ground`
+    with no gap, its height followed out from the road a metre at a time (`y0` at the road, `bank_slope` per metre
+    while none is found yet). `off_lap(p)`: false where the point is on another part of the lap's road, which stops it"""
+    last = None
+    for d in np.arange(2.0, d_to - 0.25, step):
+        p = p0 + direction * d
+        if off_lap is not None and not off_lap(p):
+            return False
+        if last is None:
+            h = soup.height_near(p[0], p[1], y0 - bank_slope * d, 3.0)
+        else:
+            h = soup.height_near(p[0], p[1], last, 1.5)
+        if h is None:
+            if d > d_from:
+                return False
+            continue
+        last = h[0]
+        if d > d_from and h[1] not in ground:
+            return False
+    return True
+
+
+def walls_past_cap(wall, wall_cap, T_wall, soup, ground, xz, rgt, yc, bank, width, reach_m=30.0, banked=False,
+                   yprof=None):
+    """A sample whose ray met none of the mod's walls within `wallCapM` was given a wall straight between the hits
+    either side of it (fill_short_wall_gaps), there in the middle of the ground a car drives on where the mod's wall
+    lies farther out (Spa's La Source, the escape road's far corner 55-60 m out, its wall put 29-35 m out). Its ray is
+    cast `reach_m` farther: a wall of the mod's met there, over ground of `ground`'s kinds all the way and never over
+    another part of the lap's road (`width`, the samples' widths), is its wall.
+    In place, on `wall`; returns the samples so found (n, 2), counted as hits"""
+    found = np.zeros(wall.shape, bool)
+    miss = wall >= wall_cap - 0.05
+    if not miss.any() or not len(T_wall):
+        return found
+    far = raycast_walls_3d(T_wall, xz, rgt, yc, bank, wall_cap + reach_m, banked=banked, yprof=yprof)
+    on_other_road = lap_road_finder(xz, width)
+    for si, sgn in ((0, -1.0), (1, 1.0)):
+        for i in np.where(miss[:, si] & (far[:, si] < wall_cap + reach_m - 0.05))[0]:
+            if ray_over_ground(soup, ground, xz[i], rgt[i] * sgn, yc[i], sgn * math.sin(bank[i]), 2.0,
+                               float(far[i, si]), off_lap=lambda p, i=i: not on_other_road(p, i)):
+                wall[i, si] = far[i, si]
+                found[i, si] = True
+    return found
+
+
+def found_within_bends(wall, hit, found, lim):
+    """A wall walls_past_cap found, past a bend's inside limit (`lim`, the samples' 0.85/k there): the rays there
+    cross beyond the bend's centre, and a wall laid along them folds into teeth standing out into the ground (Monza's
+    first chicane, 52-58 m out on the inside of its second bend). Such a wall is no hit, as if never found: the bend's
+    rule then caps it or leaves it open. One side's arrays, in place"""
+    beyond = found & (wall > lim + 1.0)
+    hit[beyond] = False
+    found[beyond] = False
+    return beyond
+
+
+def walls_round_corners(k, xz, rgt, bank, width, wall, wall_open, closure, yc, wall_s, wall_hit, soup, ground, T_wall,
+                        banked=False, margin_m=0.75, spread_m=5.0, yprof=None):
+    """The collider's rows cut `k` times between the samples (upsample_rows) take their walls straight between the
+    samples' and across their directions: round the outside of a hairpin, between two samples whose rays met the mod's
+    walls on two sides of a run-off's corner (Spa's La Source, the escape road straight on), that line cut the corner
+    off 20-25 m before the mod's barrier. A row's own ray finds the wall there: where it meets one of the mod's walls
+    farther out, over ground of `ground`'s kinds all the way (followed out a metre at a time), the row's wall moves out
+    to it; where it meets one nearer than that line, the line ran past the mod's wall, and the row's wall moves in to
+    it, never onto the road (`width`, the rows' widths). Only between two samples that met the mod's walls (`wall_s`,
+    their distances), and within `spread_m` of those: a row's ray slipping past a barrier's end found walls 90 m out
+    (Spa's escape road beside the final chicane), and its wall drawn to them crossed the road. Never over another part
+    of the lap's road (lap_road_finder). `yc`: the samples' heights. In place, on `wall`; returns how many rows moved"""
+    n_rows = len(xz)
+    n = n_rows // k
+    f = np.arange(n_rows) / k
+    i0 = np.floor(f).astype(int) % n
+    i1 = (i0 + 1) % n
+    t = f - np.floor(f)
+    yc_r = yc[i0] * (1 - t) + yc[i1] * t
+    far = raycast_walls_3d(T_wall, xz, rgt, yc_r, bank, float(np.max(wall)) + 40.0, banked=banked, yprof=yprof)
+    on_other_road = lap_road_finder(xz, width)
+    moved = 0
+    for si, sgn in ((0, -1.0), (1, 1.0)):
+        lo = np.minimum(wall_s[i0, si], wall_s[i1, si]) - spread_m
+        hi = np.maximum(wall_s[i0, si], wall_s[i1, si]) + spread_m
+        # the samples' own rows too: their distance was measured along the sample's direction, and the row's own (a
+        # curve through the samples) differs by a few degrees in a hairpin, metres 40-60 m out
+        both = wall_hit[i0, si] & wall_hit[i1, si]
+        cand = both & ~wall_open[:, si] & ~closure[:, si] & (far[:, si] > wall[:, si] + margin_m) & (far[:, si] <= hi)
+        for r in np.where(cand)[0]:
+            ok = ray_over_ground(soup, ground, xz[r], rgt[r] * sgn, yc_r[r], sgn * math.sin(bank[r]),
+                                 float(wall[r, si]), float(far[r, si]),
+                                 off_lap=lambda p, r=r: not on_other_road(p, r))
+            if ok:
+                wall[r, si] = far[r, si]
+                moved += 1
+        # and the straight line past the mod's wall (a corner's other side): the row's wall in to the one it meets
+        inward = both & ~wall_open[:, si] & ~closure[:, si] & (far[:, si] < wall[:, si] - margin_m) \
+            & (far[:, si] >= np.asarray(width) / 2 - 0.05) & (far[:, si] >= lo)
+        wall[inward, si] = far[inward, si]
+        moved += int(inward.sum())
+    return moved
+
+
+def ai_sides_where_road(R, road, ai, tol_m=1.0, max_m=40.0):
+    """The lane's centre and width from fast_lane.ai's own side distances wherever they stay on the road. The lane's
+    sides are otherwise trusted only near the circuit's usual width (a pit merge or a junction widens them), so a
+    hairpin that fans out past it (Spa's La Source: 23.5 m at the apex, the line 2 m off the inside) kept the racing
+    line's place, and the centreline cut across the apex and its wall. Where both of the lane's edges lie on the road
+    and kerbs (`road`, cut by the walls), within `tol_m` of where they end, for a run of points, the lane's own centre
+    and width are used; elsewhere the filtered lane stands"""
+    xz, rgt, sl, sr = ai['xz'], ai['rgt'], ai['left'], ai['right']
+    ed = cl.edge_distances(R, road, xz, rgt, max_m=max_m)
+    agree = (sl <= ed[:, 0] + tol_m) & (sr <= ed[:, 1] + tol_m) & (sl >= 0.2) & (sr >= 0.2) \
+        & (sl < max_m - 1) & (sr < max_m - 1)
+    # only runs of agreement (a lone point is chance)
+    agree = ndimage.binary_opening(agree, np.ones(5), border_value=0) if agree.any() else agree
+    mode = 'wrap' if ai['wrap'] else 'nearest'
+    sigma = 3.0
+
+    def blend(old, raw):
+        # the old values moved toward the raw ones where they agree, smoothly (normalised convolution)
+        wgt = ndimage.gaussian_filter1d(agree.astype(float), sigma, mode=mode)
+        num = ndimage.gaussian_filter1d(np.where(agree, raw - old, 0.0), sigma, mode=mode)
+        return old + np.where(wgt > 1e-3, num / np.maximum(wgt, 1e-3), 0.0) * np.clip(wgt * 2.0, 0.0, 1.0)
+
+    sl = ndimage.median_filter(sl, 5, mode=mode)
+    sr = ndimage.median_filter(sr, 5, mode=mode)
+    shift = blend(ai['shift'], 0.5 * (sr - sl))
+    width = blend(ai['width'], sl + sr)
+    moved = np.abs(shift - ai['shift'])
+    log(f'  lane sides: the road agrees at {int(agree.sum())} of {len(xz)} lane points; the centre moved by up to '
+        f'{moved.max():.1f} m ({int((moved > 1.0).sum())} points over 1 m), width up to {width.max():.1f} m')
+    return xz + rgt * shift[:, None], width
 
 
 # `modRoadSurface`: the other surfaces follow the mod's road where they meet it, in full within this far past the road's
@@ -5801,6 +6262,10 @@ FILL_GROUND_CELL_M = 0.25
 # `fillGround`: a face of the mod's ground standing this far or more over another (m) is the top of a wall or a post
 # the mod's drivable meshes have (Daytona's SAFER barrier 0.9 m up, its posts 4.7 m), not ground
 FILL_GROUND_OVER_M = 0.3
+# `fillGround` when a circuit's settings don't give it (m past the lap's edge): as far as a barrier with none of the
+# mod's walls to stand at can move out over the mod's ground (walls_off_paving: `wallCapM` and 30 m), so a car let past
+# one finds the ground the mod has there. 0 leaves the ground to the bands
+FILL_GROUND_DEFAULT_M = 70.0
 
 
 def indexed_tris(V):
@@ -6392,6 +6857,16 @@ def build_from_sources(tid, cfg, args, src):
     R, trace, road = cl.build_masks(T_road, np.zeros(len(T_road), np.int32), [0], [])
     if len(T_wall):
         bt.cut_masks(R, trace, road, {}, 1.0, T_wall_feet)
+    if src.get('ai_sides') is not None and cfg.get('aiSidesWhereRoad', True):
+        # the lane's sides reach over the kerbs: its edges are checked on the road and kerbs, cut by the walls as the road
+        track = road.copy()
+        if phys_tris['kerb']:
+            T_kerb = np.concatenate(phys_tris['kerb'], 0)
+            track = cv2.morphologyEx(R.fill(track, T_kerb[cl.horizontal(T_kerb)][:, :, [0, 2]]), cv2.MORPH_CLOSE,
+                                     np.ones((5, 5), np.uint8))
+            if len(T_wall):
+                bt.cut_masks(R, track.copy(), track, {}, 1.0, T_wall_feet)
+        xz0, w_ai = ai_sides_where_road(R, track, src['ai_sides'])
     p2p = None
     if cfg.get('pointToPoint'):
         p2p, xz0, w_ai, y_ai = (mod_p2p_loop if '_auto' in cfg else p2p_loop)(cfg, base, xz0, w_ai, y_ai, R, road, T_road)
@@ -6408,6 +6883,10 @@ def build_from_sources(tid, cfg, args, src):
             r = float(cfg['maxWidthRatio'])
             rc_kw = {'max_width_ratio': r, 'max_local_ratio': r}
         xz = cl.recentre(R, road, xz, sample_ds, iters=2, max_shift=1.5, keep_radius=True, **rc_kw)
+    lane_road = src.get('ai_sides') is not None and cfg.get('aiSidesWhereRoad', True) and not cfg.get('fixedWidthM') \
+        and not p2p
+    if lane_road:
+        xz = centre_on_confirmed_road(R, road, xz, src['ai_sides'])
     xz = bt.roll_to_start(xz, start_pt, ahead_pt)
     xz, L = cl.resample_closed(xz, sample_ds)
     xz = bt.roll_to_start(xz, start_pt, ahead_pt)
@@ -6439,6 +6918,18 @@ def build_from_sources(tid, cfg, args, src):
         # Use raster width where valid, blended with fast_lane.ai width where the mesh is narrow
         width = np.where(np.abs(w_rast - width_ai) < 3.0, w_rast, width_ai)
         width = np.clip(ndimage.gaussian_filter1d(width, 2.0, mode='wrap'), min_w, max_w)
+        if lane_road:
+            # the road's own width where the lane confirms it, past `maxWidthM` too (a hairpin's apex), and the cap
+            # raised there for the edges' refinement
+            ok, ed_c = lane_confirmed_road(R, road, xz, rgt2, src['ai_sides'])
+            w_ok = np.where(ok, ed_c.sum(1), 0.0)
+            wide = ok & (w_ok > max_w)
+            max_w = np.where(ndimage.binary_dilation(wide, np.ones(5)) if wide.any() else wide,
+                             np.maximum(max_w, ndimage.maximum_filter1d(w_ok, 5, mode='wrap') + 0.5), max_w)
+            width = np.where(ok, np.clip(w_ok, min_w, max_w), width)
+            if wide.any():
+                log(f'  road confirmed past {float(cfg.get("maxWidthM", 22.0)):.0f} m wide at {int(wide.sum())} samples '
+                    f'(to {w_ok.max():.1f} m)')
 
     log(f'  centreline: {L:.1f} m ({n} samples, ds={ds:.3f} m), width median={np.median(width):.1f} m ({width.min():.1f}..{width.max():.1f} m)')
 
@@ -6473,12 +6964,17 @@ def build_from_sources(tid, cfg, args, src):
     # 4. Elevation, lateral profile & 2-pass kerb-aligned edge refinement + recentring
     # `maxCrossfall` / `roadResidualM`: an oval's banking past ~15° and its flat apron (sample_profile_and_bank)
     profile_kw = {'fall_max': float(cfg.get('maxCrossfall', 0.27)), 'residual': cfg.get('roadResidualM'),
-                  'banked_start': 'maxCrossfall' in cfg}
+                  'banked_start': 'maxCrossfall' in cfg,
+                  'banked_turns': 'maxCrossfall' not in cfg and bool(cfg.get('bankedTurns', True))}
+
+    def wall_prof(yp):
+        # the wall rays judge the ground's height at a wall on the cross profile (raycast_walls_3d)
+        return yp
     yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
                                                 crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
                                                 sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
     wall_cap = float(cfg.get('wallCapM', bt.WALL_CAP_M))
-    refine_wall_cap = min(wall_cap, max(11.5, 0.5 * max_w + 0.5))
+    refine_wall_cap = min(wall_cap, max(11.5, 0.5 * float(np.max(max_w)) + 0.5))
 
     if cfg.get('refineEdges', True):
         r_passes = int(cfg.get('refinePasses', 2))
@@ -6487,10 +6983,10 @@ def build_from_sources(tid, cfg, args, src):
         r_sh_sig = float(cfg.get('refineShiftSmoothSamples', 1.5))
         for _ in range(r_passes):
             w3d_pass = raycast_walls_3d(T_wall, xz, rgt2, yc, bank, refine_wall_cap, min_d=1.8,
-                                        banked=bool(cfg.get('bankedWalls')))
+                                        banked=bool(cfg.get('bankedWalls')), yprof=wall_prof(yprof), soup=soup)
             width, eshift = refine_ac_width(
                 soup, road_set, kerb_mats, xz, rgt2, yc, bank, width, min_w, max_w, w3d_pass,
-                med_samples=r_med, smooth_sigma=r_sig, modelled_kerbs=bool(cfg.get('modelledKerbs')),
+                med_samples=r_med, smooth_sigma=r_sig, modelled_kerbs=bool(cfg.get('modelledKerbs')), yprof=yprof,
             )
             if cfg.get('recentre', True):
                 sh = ndimage.gaussian_filter1d(0.5 * (eshift[:, 1] - eshift[:, 0]), r_sh_sig, mode='wrap')
@@ -6511,6 +7007,10 @@ def build_from_sources(tid, cfg, args, src):
             yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
                                                 crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
                                                 sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
+        if lane_road:
+            # a bend's inside edge must not run backwards: the half width stays under the centreline's radius
+            k_abs = ndimage.gaussian_filter1d(np.abs(bt.curvature(xz, 2)), 1.0, mode='wrap')
+            width = np.minimum(width, np.maximum(min_w, 1.9 / np.maximum(k_abs, 1e-6)))
         log(f'  refined width: median={np.median(width):.1f} m ({width.min():.1f}..{width.max():.1f} m)')
     log(f'  elevation: {yc.min():.1f}..{yc.max():.1f} m, closure={yc[-1] - yc[0]:+.2f} m')
     if p2p:
@@ -6597,7 +7097,8 @@ def build_from_sources(tid, cfg, args, src):
         'ymin': np.full((R.H, R.W), np.inf),
         'ymax': np.full((R.H, R.W), -np.inf),
     }
-    w3d = raycast_walls_3d(T_wall, xz, rgt2, yc, bank, wall_cap, min_d=0.8, banked=bool(cfg.get('bankedWalls')))
+    w3d = raycast_walls_3d(T_wall, xz, rgt2, yc, bank, wall_cap, min_d=0.8, banked=bool(cfg.get('bankedWalls')),
+                           yprof=wall_prof(yprof), soup=soup)
     kerbL = np.zeros(n, bool)
     kerbR = np.zeros(n, bool)
     run = np.zeros((n, 2))
@@ -6694,9 +7195,19 @@ def build_from_sources(tid, cfg, args, src):
     for a in (run, grav):
         for si in range(2):
             a[:, si] = ndimage.median_filter(a[:, si], 5, mode='wrap')
-    fill_short_wall_gaps(wall, wall_cap, max_gap=4)
+    fill_reach = float(cfg.get('fillGround', FILL_GROUND_DEFAULT_M) or 0.0)
+    ground_mats = road_set | kerb_mats | paved_mats | ({MAT_GRASS, MAT_GRAVEL} if fill_reach > 0 else set())
+    past_cap = None
+    if cfg.get('wallsPastCap', True):
+        past_cap = walls_past_cap(wall, wall_cap, T_wall, soup, ground_mats, xz, rgt2, yc, bank, width,
+                                  banked=bool(cfg.get('bankedWalls')), yprof=wall_prof(yprof))
+        if past_cap.any():
+            log(f'  walls past the cap: {int(past_cap.sum())} rays met walls of the mod farther out, over its ground')
+    fill_short_wall_gaps(wall, wall_cap, max_gap=4, past_cap=past_cap)
     wall_gap = float(cfg.get('wallMinGapM', 1.2))
     wall_hit = wall < (wall_cap - 0.1)
+    if past_cap is not None:
+        wall_hit |= past_cap
     for si in range(2):
         w_med = ndimage.median_filter(wall[:, si], 3, mode='wrap')
         wall[:, si] = np.where(
@@ -6707,9 +7218,13 @@ def build_from_sources(tid, cfg, args, src):
     ks = ndimage.gaussian_filter1d(bt.curvature(xz, 2), 1.0, mode='wrap')
     wall_open = np.zeros((n, 2), bool)
     allow_open_walls = bool(cfg.get('openWalls', True))
+    wall_lim = np.zeros((n, 2))
     for si, sgn in ((0, -1.0), (1, 1.0)):
         k_in = ndimage.maximum_filter1d(np.clip(sgn * ks, 0, None), 17, mode='wrap')
         lim = np.maximum(0.85 / np.maximum(k_in, 1e-6), width / 2 + max(0.35, wall_gap))
+        wall_lim[:, si] = lim
+        if past_cap is not None:
+            found_within_bends(wall[:, si], wall_hit[:, si], past_cap[:, si], lim)
         if allow_open_walls:
             wall_open[:, si] = (~wall_hit[:, si]) & (wall[:, si] > lim + 1.0)
         wall[:, si] = np.where(wall_hit[:, si], wall[:, si], np.minimum(wall[:, si], lim))
@@ -6736,6 +7251,12 @@ def build_from_sources(tid, cfg, args, src):
         closure[sel, si] = False
         log(f'  walls opened {side_} {s0:.0f}..{s1:.0f} m ({int(sel.sum())} samples)')
 
+    if cfg.get('wallsOffPaving', True):
+        # with the mod's ground filled in, its grass and gravel are ground a car reaches too (a field inside a chicane)
+        walls_off_paving(wall, wall_hit, wall_open, closure, wall_lim, wall_cap, soup,
+                         ground_mats, T_wall, xz, rgt2, yc, bank, allow_open_walls, banked=bool(cfg.get('bankedWalls')),
+                         yprof=wall_prof(yprof))
+
     use_scan_kerbs =bool(phys_tris['kerb']) and bool(cfg.get('scanKerbs', True))
     kerbL = ndimage.binary_closing(kerbL, np.ones(3), border_value=0) & ndimage.binary_opening(kerbL | np.roll(kerbL, 1), np.ones(2))
     kerbR = ndimage.binary_closing(kerbR, np.ones(3), border_value=0) & ndimage.binary_opening(kerbR | np.roll(kerbR, 1), np.ones(2))
@@ -6754,7 +7275,6 @@ def build_from_sources(tid, cfg, args, src):
         wall_open[dead] = True
         closure[dead] = False
     log(f'  kerbs L={kerbL.mean():.2f} R={kerbR.mean():.2f} (scan_kerbs={use_scan_kerbs}), runoff med={np.median(run):.1f} m, gravel={np.mean(grav > 1):.2f}, wall med L={np.median(wall[:, 0]):.1f} R={np.median(wall[:, 1]):.1f} m')
-
     remeasured = None
     if shipped is not None:
         # The shipped kerbs, run-off, gravel and walls in place of the ones measured on its rows above, except in the
@@ -6790,10 +7310,12 @@ def build_from_sources(tid, cfg, args, src):
     data['metadata']['mesh']['roadMaterials'] = sorted(road_mat_names)
     # The sim fits these surfaces to the road at load and caps the block-modelled kerbs (TrackColliderQuery.ts)
     data['metadata']['mesh']['conformSurfaces'] = True
-    if cfg.get('scanRunoff'):
-        # the run-off, gravel and grass are the mod's own heights from the road's edge (collider_meshes'
-        # blend_surfaces): the sim leaves them as they are rather than fitting them to the road's plane
-        data['metadata']['mesh']['scanRunoff'] = True
+    # the run-off, gravel and grass are the mod's own heights from the road's edge (collider_meshes'
+    # blend_surfaces off), or already eased onto the road's plane at its edge (edge_blend): the sim leaves them
+    # as they are rather than fitting them to the road's plane. Its fit holds every band within 8 cm of that
+    # plane carried 10 m out: where the mod's ground leans the other way the bands stood 0.7 m under its drawn
+    # run-off (Spa's Bus Stop, left of its exit) or 0.8 m over its grass, ending in a step 10 m out
+    data['metadata']['mesh']['scanRunoff'] = True
     if p2p:
         p2p_track_data(data, cfg, n, ds, L, finS, endS, stS, splitS, dead, pos3)
     surf_table = parse_surface_overrides(data_dir) or {}
@@ -6940,6 +7462,13 @@ def build_from_sources(tid, cfg, args, src):
             rows = bt.upsample_rows(k_rows, *rows)
             log(f'  collider rows: {len(xz)} -> {len(rows[0])}, heights curved between the samples')
         c_xz, c_rgt, c_yprof, c_width, c_bank, c_kL, c_kR, c_run, c_grav, c_wall, c_open, c_closure = rows
+        if k_rows > 1 and not p2p and cfg.get('wallsRoundCorners', True) and len(T_wall):
+            c_wall = np.array(c_wall, float)
+            moved = walls_round_corners(k_rows, c_xz, c_rgt, c_bank, c_width, c_wall, np.asarray(c_open, bool),
+                                        np.asarray(c_closure, bool), yc, wall, wall_hit, soup, ground_mats, T_wall,
+                                        banked=bool(cfg.get('bankedWalls')), yprof=wall_prof(c_yprof))
+            if moved:
+                log(f'  walls round corners: {moved} collider rows to walls of the mod their straight line missed')
         c_apron = None
         if paving_apron is not None:
             f_r = np.arange(len(c_xz)) * (n / len(c_xz))
@@ -6948,10 +7477,18 @@ def build_from_sources(tid, cfg, args, src):
             c_apron = paving_apron[i_r] * (1 - t_r) + paving_apron[(i_r + 1) % n] * t_r
         pit_cl = data.get('pitLane', {}).get('centerline') or []
         pit_lane_xz = (np.array([[p[0] + off[0], p[2] + off[2]] for p in pit_cl], dtype=float) if len(pit_cl) >= 2 else None)
+        # a banked turn (banked_turn_limits let its bank past the cap) and 40 m either side, where its banking eases
+        # in and out under the cap: its road follows the mod's own
+        scan_road = None
+        if profile_kw['banked_turns']:
+            scan_road = np.abs(np.asarray(c_bank)) > math.atan(float(cfg.get('maxCrossfall', 0.27))) + 0.01
+            row_m = max(0.1, float(np.median(np.linalg.norm(np.diff(np.asarray(c_xz), axis=0), axis=1))))
+            scan_road = ndimage.binary_dilation(scan_road, np.ones(2 * int(round(40.0 / row_m)) + 1)) \
+                if scan_road.any() else scan_road
         extra = bt.collider_meshes(
             soup, road_set, kerb_mats, c_xz, c_rgt, c_yprof, c_width, c_bank,
             c_kL, c_kR, c_run, c_grav, c_wall, off,
-            scan_kerbs=use_scan_kerbs,
+            scan_kerbs=use_scan_kerbs, scan_road=scan_road,
             surface_mats=(paved_mats, grass_mats),
             edge_blend_m=(1.0, 4.0),
             blend_surfaces=not cfg.get('scanRunoff'),
@@ -6999,8 +7536,8 @@ def build_from_sources(tid, cfg, args, src):
             # after the heights are final: the faces are only renamed and cut, their surface kept
             extra = ground_kinds(extra, soup, off, c_xz, c_rgt, c_width,
                                  (MAT_ROAD, MAT_KERB) if cfg.get('pavedOffLap') else (), c_apron)
-        if cfg.get('fillGround'):
-            extra = fill_ground(extra, soup, off, c_xz, c_width, float(cfg['fillGround']))
+        if fill_reach > 0:
+            extra = fill_ground(extra, soup, off, c_xz, c_width, fill_reach)
         if physics_only:
             write_physics_glb(extra, os.path.join(out_dir, f'{tid}.physics.glb'))
             return data
