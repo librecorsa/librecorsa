@@ -353,6 +353,9 @@ import { carMirrorsOn, clampFov, DEFAULT_KEYBOARD_TUNING, type PlayerSettings } 
 import { sharedMusic, type NowPlaying } from "@/lib/audio/bgm-controller";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
 import { MusicDirector } from "@/lib/audio/music-director";
+import musicCutData from "@/lib/audio/music-cuts.json";
+import { mulberry32 } from "@/lib/audio/ui-sound";
+import { MusicCutDirector } from "@/lib/replay/music-cut-director";
 import { noteDrivingFrame, noteDrivingInput, noteFrameGraphics } from "@/lib/render/frame-stats";
 import { frameHoldOf, noteUsageAutoStep, noteUsagePressure, noteUsageQuality, noteUsageRecovery, noteUsageRender } from "@/lib/net/usage-render";
 import { CLIP_SOUND_PREROLL_S, clipFrameCount, clipSampleCount, type ClipSink } from "@/lib/replay-clip/clip-sink";
@@ -494,6 +497,8 @@ const KB_CLUTCH_IN_S = 0.08;
 const KB_CLUTCH_OUT_S = 0.4;
 /** Holding the camera key or button this long opens the seat panel; a shorter press changes the view */
 const SEAT_PANEL_HOLD_MS = 450;
+/** A scrub of the replay's timeline holds Music replay's cuts for this long after its last move */
+const MUSIC_CUT_SCRUB_HOLD_MS = 500;
 
 /**
  * Session flow: assets loading → "press any key" → title menu → (first-run / controls setup) → driving.
@@ -1604,6 +1609,11 @@ export class DriveSession {
      */
     const music = sharedMusic();
     const musicDirector = new MusicDirector();
+    /** Music replay: the replay camera cuts in time with its music (replay/music-cut-director.ts) */
+    const musicCuts: Readonly<Record<string, { cutsS: readonly number[] }>> = musicCutData;
+    const musicCut = new MusicCutDirector((id) => musicCuts[id]?.cutsS, mulberry32((Math.random() * 2 ** 32) >>> 0));
+    /** A scrub holds Music replay's cuts until this time (ms): the timeline is being dragged */
+    let musicCutHoldMs = 0;
     const applyMusicSettings = (s: PlayerSettings) => {
       const a = s.audio;
       music.setLevels({
@@ -4533,6 +4543,11 @@ export class DriveSession {
     };
     this.setCameraOverride = (next: CameraMode | null) => {
       if (disposed) return;
+      // A view picked by hand while Music replay holds the camera switches it off, so the pick shows
+      if (next !== null && next !== "free" && cameraOverride !== "free" && replay.active && musicCut.release()) {
+        setSettings((prev) => ({ ...prev, hud: { ...prev.hud, musicReplay: false } }));
+        cameraRig.reset();
+      }
       if (cameraOverride === next) return;
       if (next === null) {
         clearCameraOverride();
@@ -5820,6 +5835,7 @@ export class DriveSession {
     this.replaySeek = (tS) => {
       if (clipRun) return;
       replayReel = null;
+      musicCutHoldMs = performance.now() + MUSIC_CUT_SCRUB_HOLD_MS;
       replay.timeS = THREE.MathUtils.clamp(tS, replay.buffer.startS, replay.buffer.endS);
       audio?.resync();
       publishReplayUi();
@@ -9823,8 +9839,19 @@ export class DriveSession {
       // The race results are up over the drive: its sound fades, and outside a headset the car is filmed from outside
       const resultsBackdrop = resultsBackdropOn({ shown: resultsShown, driving: !inMenu, replaying, watching });
       const resultsOrbit = resultsOrbitOn(resultsBackdrop, inVr) && !podium.playing;
+      // Music replay: while the replay plays at 1x to its music, the camera cuts with it. Paused, slowed, scrubbed,
+      // recorded or in free camera it holds its view; switched off or closed, the player's own view is back
+      if (!replaying || !settingsNow.hud.musicReplay) {
+        if (musicCut.release()) cameraRig.reset();
+      } else {
+        const cutting = rp.playing && rp.speed === 1 && !frozen && !clipRun && !inVr && cameraOverride !== "free" && nowMs >= musicCutHoldMs;
+        const at = cutting ? music.positionS() : null;
+        const own = cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA;
+        if (musicCut.update(at?.pool === "results" ? at : null, own)) cameraRig.reset();
+      }
+      const cutMode = cameraOverride === "free" ? null : musicCut.camera;
       const mode: CameraMode =
-        inVr ? "cockpit" : inMenu || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
+        inVr ? "cockpit" : inMenu || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (clipRun?.cameraMode ?? cutMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
       const view = CAMERA_MODES[mode];
       const lc26Cams = carRig.getCameraAnchors();
       const carFovDeg = lc26Cams ? lc26Cams.cockpit.fovDeg : FALLBACK_COCKPIT_FOV_DEG;

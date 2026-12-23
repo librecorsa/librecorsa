@@ -85,11 +85,16 @@ export class MusicCutDirector {
     return this.cut(onScreen);
   }
 
-  /** Switched off, or the replay closed: the player's own view is back, and it takes over afresh next time */
-  release(): void {
+  /**
+   * Switched off, or the replay closed: the player's own view is back, and it takes over afresh next time. True when it
+   * held a view, which the session's cameras then leave
+   */
+  release(): boolean {
+    const held = this.camera !== null;
     this.camera = null;
     this.last = null;
     this.shotS = 0;
+    return held;
   }
 
   private cut(onScreen: CameraMode): CameraMode {
