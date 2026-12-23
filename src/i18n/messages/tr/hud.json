@@ -522,6 +522,7 @@
       "conditions": "Koşullar",
       "garage": "Garaj",
       "corners": "Virajlar",
+      "map": "Harita",
       "multiplayer": "Çok Oyunculu",
       "lapTimes": "Tur zamanları",
       "feedback": "Geri Bildirim"
@@ -598,6 +599,15 @@
       "graphicsSettings": "Grafik ayarları",
       "fullScreen": "Tam ekran",
       "fullScreenEsc": "Esc yine duraklatır; tam ekrandan çıkmak için Esc’yi basılı tut"
+    },
+    "map": {
+      "title": "Harita",
+      "mapLabel": "Şehrin sokak haritası, kuzey yukarıda",
+      "you": "Sen",
+      "others": "Diğer arabalar",
+      "sprint": "Sprint başlangıcı",
+      "trap": "Hız tuzağı",
+      "finish": "Bitiş"
     },
     "corners": {
       "title": "Virajlar",

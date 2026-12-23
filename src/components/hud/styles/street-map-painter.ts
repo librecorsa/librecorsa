@@ -74,31 +74,37 @@ const NORTH_CLEAR = 26;
 /** A circle's fade, from this share of its radius to the rim */
 const FADE_FROM = 0.86;
 
-/* The marks, drawn about 0, 0 (px). Each kind has its own outline, so none is told by its colour alone */
+/** The marks' outlines about 0, 0 (px), as SVG paths: each kind has its own, so none is told by its colour alone */
+export const STREET_MARK_PATHS = {
+  car: "M0-9.5L7 6.5L0 3L-7 6.5Z",
+  trap: "M0 6L6.2-4.6L-6.2-4.6Z",
+  sprint: "M0-6.4L6.4 0L0 6.4L-6.4 0Z",
+  /** The finish: a board, and the light squares on it */
+  board: "M-5.25-5.25H5.25V5.25H-5.25Z",
+  chequers: [0, 2, 4, 6, 8].map((i) => `M${-5.25 + 3.5 * (i % 3)} ${-5.25 + 3.5 * Math.floor(i / 3)}h3.5v3.5h-3.5Z`).join(""),
+} as const;
+
+/* ... and as the canvas draws them */
 let marks: { car: Path2D; dot: Path2D; tip: Path2D; trap: Path2D; sprint: Path2D; board: Path2D; chequers: Path2D; north: Path2D; letter: Path2D } | null = null;
 
 function markPaths(): NonNullable<typeof marks> {
   if (marks) return marks;
   const dot = new Path2D();
   dot.arc(0, 0, 4, 0, 2 * Math.PI);
-  const board = new Path2D();
-  board.rect(-5.25, -5.25, 10.5, 10.5);
-  const chequers = new Path2D();
-  for (let i = 0; i < 9; i += 2) chequers.rect(-5.25 + 3.5 * (i % 3), -5.25 + 3.5 * Math.floor(i / 3), 3.5, 3.5);
   // A disc drawn out to a point: the point turns to north, the letter on it stays upright
   const north = new Path2D();
   north.arc(0, 0, 7, -0.27 * Math.PI, 1.27 * Math.PI);
   north.lineTo(0, -11);
   north.closePath();
   marks = {
-    car: new Path2D("M0-9.5L7 6.5L0 3L-7 6.5Z"),
+    car: new Path2D(STREET_MARK_PATHS.car),
     dot,
     // At the frame, pointing out: up here, turned to where the thing is
     tip: new Path2D("M0-6L5 3L-5 3Z"),
-    trap: new Path2D("M0 6L6.2-4.6L-6.2-4.6Z"),
-    sprint: new Path2D("M0-6.4L6.4 0L0 6.4L-6.4 0Z"),
-    board,
-    chequers,
+    trap: new Path2D(STREET_MARK_PATHS.trap),
+    sprint: new Path2D(STREET_MARK_PATHS.sprint),
+    board: new Path2D(STREET_MARK_PATHS.board),
+    chequers: new Path2D(STREET_MARK_PATHS.chequers),
     north,
     letter: new Path2D("M-2.4 3.5L-2.4-3.5L2.4 3.5L2.4-3.5"),
   };

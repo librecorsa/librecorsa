@@ -522,6 +522,7 @@
       "conditions": "Condições",
       "garage": "Garagem",
       "corners": "Curvas",
+      "map": "Mapa",
       "multiplayer": "Multiplayer",
       "lapTimes": "Tempos de volta",
       "feedback": "Feedback"
@@ -598,6 +599,15 @@
       "graphicsSettings": "Configurações gráficas",
       "fullScreen": "Tela cheia",
       "fullScreenEsc": "Esc continua pausando; segure Esc para sair da tela cheia"
+    },
+    "map": {
+      "title": "Mapa",
+      "mapLabel": "Mapa das ruas da cidade, com o norte no alto",
+      "you": "Você",
+      "others": "Outros carros",
+      "sprint": "Largada do sprint",
+      "trap": "Radar",
+      "finish": "Chegada"
     },
     "corners": {
       "title": "Curvas",

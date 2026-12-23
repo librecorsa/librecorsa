@@ -522,6 +522,7 @@
       "conditions": "Kondisi",
       "garage": "Garasi",
       "corners": "Tikungan",
+      "map": "Peta",
       "multiplayer": "Multipemain",
       "lapTimes": "Waktu Lap",
       "feedback": "Masukan"
@@ -598,6 +599,15 @@
       "graphicsSettings": "Pengaturan grafis",
       "fullScreen": "Layar penuh",
       "fullScreenEsc": "Esc tetap menjeda; tahan Esc untuk keluar dari layar penuh"
+    },
+    "map": {
+      "title": "Peta",
+      "mapLabel": "Peta jalan kota, utara di atas",
+      "you": "Anda",
+      "others": "Mobil lain",
+      "sprint": "Start sprint",
+      "trap": "Kamera kecepatan",
+      "finish": "Finis"
     },
     "corners": {
       "title": "Tikungan",

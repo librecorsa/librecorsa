@@ -522,6 +522,7 @@
       "conditions": "賽道條件",
       "garage": "車庫",
       "corners": "彎道",
+      "map": "地圖",
       "multiplayer": "多人連線",
       "lapTimes": "圈速紀錄",
       "feedback": "意見回饋"
@@ -598,6 +599,15 @@
       "graphicsSettings": "畫面設定",
       "fullScreen": "全螢幕",
       "fullScreenEsc": "Esc 仍可暫停；長按 Esc 離開全螢幕"
+    },
+    "map": {
+      "title": "地圖",
+      "mapLabel": "城市街道地圖，上方為北",
+      "you": "你",
+      "others": "其他車輛",
+      "sprint": "衝刺賽起點",
+      "trap": "測速點",
+      "finish": "終點"
     },
     "corners": {
       "title": "彎道",

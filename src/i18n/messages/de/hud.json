@@ -522,6 +522,7 @@
       "conditions": "Bedingungen",
       "garage": "Garage",
       "corners": "Kurven",
+      "map": "Karte",
       "multiplayer": "Mehrspieler",
       "lapTimes": "Rundenzeiten",
       "feedback": "Feedback"
@@ -598,6 +599,15 @@
       "graphicsSettings": "Grafikeinstellungen",
       "fullScreen": "Vollbild",
       "fullScreenEsc": "Esc pausiert weiterhin; Esc gedrückt halten verlässt das Vollbild"
+    },
+    "map": {
+      "title": "Karte",
+      "mapLabel": "Straßenkarte der Stadt, Norden oben",
+      "you": "Du",
+      "others": "Andere Autos",
+      "sprint": "Sprint-Start",
+      "trap": "Blitzer",
+      "finish": "Ziel"
     },
     "corners": {
       "title": "Kurven",

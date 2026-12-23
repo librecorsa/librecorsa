@@ -522,6 +522,7 @@
       "conditions": "Conditions",
       "garage": "Garage",
       "corners": "Virages",
+      "map": "Carte",
       "multiplayer": "Multijoueur",
       "lapTimes": "Temps au tour",
       "feedback": "Commentaires"
@@ -598,6 +599,15 @@
       "graphicsSettings": "Paramètres graphiques",
       "fullScreen": "Plein écran",
       "fullScreenEsc": "Esc met toujours en pause ; maintenez Esc pour quitter le plein écran"
+    },
+    "map": {
+      "title": "Carte",
+      "mapLabel": "Plan des rues de la ville, nord en haut",
+      "you": "Vous",
+      "others": "Autres voitures",
+      "sprint": "Départ de sprint",
+      "trap": "Radar",
+      "finish": "Arrivée"
     },
     "corners": {
       "title": "Virages",

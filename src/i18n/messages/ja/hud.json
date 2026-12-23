@@ -522,6 +522,7 @@
       "conditions": "コンディション",
       "garage": "ガレージ",
       "corners": "コーナー",
+      "map": "マップ",
       "multiplayer": "マルチプレイ",
       "lapTimes": "ラップタイム",
       "feedback": "フィードバック"
@@ -598,6 +599,15 @@
       "graphicsSettings": "グラフィック設定",
       "fullScreen": "フルスクリーン",
       "fullScreenEsc": "Escでポーズ、長押しでフルスクリーン解除"
+    },
+    "map": {
+      "title": "マップ",
+      "mapLabel": "街の道路マップ（上が北）",
+      "you": "自分",
+      "others": "ほかの車",
+      "sprint": "スプリントのスタート",
+      "trap": "スピードトラップ",
+      "finish": "フィニッシュ"
     },
     "corners": {
       "title": "コーナー",

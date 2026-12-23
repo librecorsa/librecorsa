@@ -522,6 +522,7 @@
       "conditions": "Condizioni",
       "garage": "Garage",
       "corners": "Curve",
+      "map": "Mappa",
       "multiplayer": "Multiplayer",
       "lapTimes": "Tempi sul giro",
       "feedback": "Feedback"
@@ -598,6 +599,15 @@
       "graphicsSettings": "Impostazioni grafiche",
       "fullScreen": "Schermo intero",
       "fullScreenEsc": "Esc mette ancora in pausa; tieni premuto Esc per uscire dallo schermo intero"
+    },
+    "map": {
+      "title": "Mappa",
+      "mapLabel": "Mappa delle strade della città, con il nord in alto",
+      "you": "Tu",
+      "others": "Altre auto",
+      "sprint": "Partenza sprint",
+      "trap": "Autovelox",
+      "finish": "Traguardo"
     },
     "corners": {
       "title": "Curve",
