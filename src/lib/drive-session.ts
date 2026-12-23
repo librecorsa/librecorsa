@@ -3119,6 +3119,13 @@ export class DriveSession {
           v4PitLane.respawned();
           return true;
         },
+        // ...or anywhere, for the checks of a free-roam map's streets
+        toPose: (x: number, z: number, yawRad: number, speedMs: number) => {
+          if (!physics.restorePose || raceNow().kind === "mp") return false;
+          physics.restorePose({ x, z, yawRad, speedMs, s: physics.sMeters });
+          v4Play?.respawn();
+          return true;
+        },
       };
       const w = window as unknown as { __lcRenderer?: unknown; __lcScene?: unknown; __lcGpuLayer?: unknown; __lcSurfaceQuality?: unknown };
       w.__lcRenderer = renderer;
