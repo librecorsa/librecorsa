@@ -24,16 +24,23 @@ function wayText(metres: number, unit: SpeedUnit): string {
   return `${Math.round(way / step) * step} ${HEIGHT_LABEL[unit]}`;
 }
 
+/** A turn past this comes back on itself; none is drawn sharper than the other (degrees) */
+const SHARP_DEG = 110;
+const SHARPEST_DEG = 140;
+
 /** The arrow of a turn by its angle (degrees, + right): up to the junction, then off the way the street goes */
 const arrows = new Map<number, string>();
 function arrowPath(deg: number): string {
   let path = arrows.get(deg);
   if (path === undefined) {
-    const a = (deg * Math.PI) / 180;
+    // One that comes back on itself: the bend at the top and a longer arm, never down onto the way there
+    const sharp = Math.abs(deg) > SHARP_DEG;
+    const a = (Math.max(-SHARPEST_DEG, Math.min(SHARPEST_DEG, deg)) * Math.PI) / 180;
     const [sin, cos] = [Math.sin(a), Math.cos(a)];
-    // The bend a little to the other side, and higher up the sharper the turn, so every arrow fills its square
-    const [x, y] = [12 - sin * 5.5, 7 + cos * (cos > 0 ? 6.5 : 2.5)];
-    const [tx, ty] = [x + sin * 11, y - cos * 11];
+    // The bend a little to the other side, so every arrow fills its square
+    const [x, y] = sharp ? [12 - Math.sign(deg) * 6, 4] : [12 - sin * 5.5, 7 + cos * (cos > 0 ? 6.5 : 2.5)];
+    const arm = sharp ? 15 : 11;
+    const [tx, ty] = [x + sin * arm, y - cos * arm];
     const barb = (turn: number) => {
       const b = a + (turn * Math.PI) / 180;
       return `${(tx + Math.sin(b) * 6.5).toFixed(2)} ${(ty - Math.cos(b) * 6.5).toFixed(2)}`;
