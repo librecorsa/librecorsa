@@ -197,12 +197,13 @@ def tub(p):
 
 
 def pressed(p):
-    """The ribs in the tub's sheets, clear of what stands on them, the flanges along the tunnel's foot, and the sealed corners"""
+    """The ribs in the tub's sheets, clear of what stands on them, the flanges along the tunnel's foot, and the sealed corners. The passenger's footwell
+    has none: from the driver's seat the game's own shading of hollows turned each into a black smear"""
     up = (0, 0, 1.0)
     line_ = lambda x, a, b: [(x, a, FLOOR_Z), (x, b, FLOOR_Z)]
-    ribs(p, [line_(x, *b) for x in (-0.245, -0.360, -0.475, -0.590) for b in ((-0.895, -0.570), (0.230, 0.405), (0.640, 0.850))], up)
+    ribs(p, [line_(x, *b) for x in (-0.245, -0.360, -0.475, -0.590) for b in ((0.230, 0.405), (0.640, 0.850))], up)
     ribs(p, [line_(x, *b) for x in (0.160, 0.612) for b in ((-0.895, -0.500), (-0.430, 0.040), (0.510, 0.850))] + [line_(x, 0.560, 0.850) for x in (0.273, 0.386, 0.499)], up)
-    ribs(p, [[(x, FIREWALL_Y, 0.170), (x, FIREWALL_Y, 0.520)] for x in (0.140, 0.235, 0.330, 0.425, 0.520, 0.615, -0.215, -0.325, -0.435, -0.545, -0.645)], (0, 1.0, 0))
+    ribs(p, [[(x, FIREWALL_Y, 0.170), (x, FIREWALL_Y, 0.520)] for x in (0.140, 0.235, 0.330, 0.425, 0.520, 0.615)], (0, 1.0, 0))
     ribs(p, [[(a, BULKHEAD_Y, z), (b, BULKHEAD_Y, z)] for a, b, z in ((-0.660, -0.060, 0.760), (0.060, 0.660, 0.760), (0.130, 0.640, 0.330), (-0.640, -0.300, 0.330), (0.130, 0.640, 0.230), (-0.640, -0.300, 0.230))], (0, -1.0, 0))
     over = lambda x, a, b: np.stack([np.full(8, x), np.linspace(a, b, 8), np.interp(np.linspace(a, b, 8), SHELF[:, 1], SHELF[:, 2]) + 0.0002], 1)
     ribs(p, [over(s * x, a, b) for s in (1, -1) for x, a, b in ((0.350, 0.950, 1.440), (0.440, 0.950, 1.440), (0.655, 0.950, 1.440))], unit(np.array([0, -0.10, 1.0])), spacing=0.12)
