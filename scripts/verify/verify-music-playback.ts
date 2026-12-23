@@ -213,6 +213,13 @@ async function main(): Promise<void> {
   g.document = { hidden: false, addEventListener(): void {}, removeEventListener(): void {} };
   g.Audio = FakeAudio;
   g.MediaMetadata = FakeMetadata;
+  /** What the server answers a HEAD with (a missing file: 404; a dropped request answers 200 on the check) */
+  let headStatus = 404;
+  let heads = 0;
+  g.fetch = async () => {
+    heads++;
+    return { status: headStatus, ok: headStatus < 300 };
+  };
   Object.defineProperty(globalThis, 'navigator', { value: { mediaSession }, configurable: true });
   let clockMs = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
@@ -363,12 +370,31 @@ async function main(): Promise<void> {
     const { c, decks } = await player();
     await startMenu(c);
     const id = c.current!.id;
+    headStatus = 404;
     activeEl(c, decks).fail(4);
+    await settle();
     await settle();
     advance(1500);
     await settle();
     check('a missing file: the next track plays', c.current !== null && c.current.id !== id);
     check('…and the missing one is left out', c.debugState().unavailable.includes(id));
+  }
+  {
+    const { c, decks } = await player();
+    await startMenu(c);
+    const el = activeEl(c, decks);
+    const id = c.current!.id;
+    const loads = el.srcSets;
+    headStatus = 200;
+    const asked = heads;
+    el.fail(4);
+    await settle();
+    await settle();
+    check('"not supported" on a file the server has (a request dropped before its first bytes): asked', heads === asked + 1);
+    advance(RETRY_S * 1000 + 10);
+    await settle();
+    check('…and fetched again, not skipped', c.current?.id === id && el.srcSets === loads + 1 && c.debugState().unavailable.length === 0);
+    headStatus = 404;
   }
   {
     const { c, decks } = await player();
@@ -501,7 +527,9 @@ async function main(): Promise<void> {
     await startMenu(c);
     const el = activeEl(c, decks);
     const id = c.current!.id;
+    headStatus = 404;
     el.fail(4);
+    await settle();
     await settle();
     advance(1500);
     await settle();

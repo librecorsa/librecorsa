@@ -1129,14 +1129,40 @@ export class AudioBGMController {
   }
 
   /**
-   * A file that would not load: a network error is fetched again from where it was (after RETRY_S times the tries); a
-   * missing file, or one failing MAX_LOAD_TRIES times, is left out until a reload and the next track plays
+   * A file that would not load: fetched again from where it was (after RETRY_S times the tries), unless the server says
+   * it isn't there, or it failed MAX_LOAD_TRIES times; then it is left out until a reload and the next track plays. A
+   * light copy that isn't there switches the page to the MP3s.
    */
   private onError(deck: Deck): void {
     const track = deck.track;
-    if (!track || deck.el.getAttribute("src") === this.silent) return;
+    const url = deck.el.getAttribute("src");
+    if (!track || !url || url === this.silent) return;
+    const gen = deck.gen;
+    // A load that fails before its first bytes reads as "not supported" whether the file is missing or the request was
+    // dropped (Chromium): the server says which
+    if (deck.el.error?.code === ERR_NOT_THERE) {
+      void this.missing(url).then((missing) => {
+        if (gen === deck.gen && deck.el.getAttribute("src") === url) this.afterError(deck, track, url, missing);
+      });
+      return;
+    }
+    this.afterError(deck, track, url, false);
+  }
+
+  /** The server has no such file (a HEAD answered 404, 410 or 403); a network error or a server error is no answer */
+  private async missing(url: string): Promise<boolean> {
+    try {
+      if (typeof fetch !== "function") return false;
+      const res = await fetch(url, { method: "HEAD", cache: "no-store" });
+      return res.status === 404 || res.status === 410 || res.status === 403;
+    } catch {
+      return false;
+    }
+  }
+
+  private afterError(deck: Deck, track: MusicTrack, url: string, missing: boolean): void {
     // A light copy that isn't there (not uploaded, or a copy of the site without them): the MP3s from now on
-    if (this.lite && deck.el.getAttribute("src") === musicLiteUrl(track) && deck.el.error?.code === ERR_NOT_THERE) {
+    if (missing && this.lite && url === musicLiteUrl(track)) {
       this.lite = false;
       console.warn("[music] no light copies here: playing the MP3s");
       const fromS = deck.el.currentTime > 0 ? deck.el.currentTime : deck.fromS;
@@ -1154,7 +1180,7 @@ export class AudioBGMController {
     }
     const tries = (this.failures.get(track.id) ?? 0) + 1;
     this.failures.set(track.id, tries);
-    const gone = deck.el.error?.code === ERR_NOT_THERE || tries >= MAX_LOAD_TRIES;
+    const gone = missing || tries >= MAX_LOAD_TRIES;
     if (gone) this.unavailable.add(track.id);
     if (deck.armed) {
       // Loaded beforehand: the handover picks again when it comes
