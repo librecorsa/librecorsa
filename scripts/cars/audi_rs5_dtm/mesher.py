@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -209,6 +210,65 @@ def simplify(V, T, zone_v, N, target, error, keep=None, weights=(0.35, 0.35, 0.3
             raise RuntimeError(r.stderr)
         T2 = np.fromfile(os.path.join(d, "out.bin"), dtype="<u4").reshape(-1, 3).astype(np.int32)
     return T2, r.stdout.strip()
+
+
+def refine(fn, gradient, V, T, where, angle=9.0, shortest=0.0022, rounds=3):
+    """Halve the edges over which the surface turns more than `angle` degrees and put the new vertices on it, so that a
+    tight fillet has enough triangles across it. `where`: a mask of the points that may be touched."""
+    lim = np.cos(np.radians(angle))
+    for _ in range(rounds):
+        g = gradient(fn, V)
+        g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)
+        E = np.sort(np.stack([T, np.roll(T, -1, 1)], 2).reshape(-1, 2), axis=1)         # edges 01, 12, 20
+        key, first, inv = np.unique(E[:, 0].astype(np.int64) * len(V) + E[:, 1], return_index=True, return_inverse=True)
+        e = E[first]
+        split = ((g[e[:, 0]] * g[e[:, 1]]).sum(1) < lim) & (np.linalg.norm(V[e[:, 0]] - V[e[:, 1]], axis=1) > shortest)
+        split[split] = where(V[e[split]].mean(1))
+        if not split.any():
+            break
+        mid = V[e[split]].mean(1)
+        mid = project(fn, mid, gradient, 0.002, steps=2)
+        nid = np.full(len(e), -1, np.int64)
+        nid[split] = np.arange(split.sum()) + len(V)
+        M_ = nid[inv].reshape(-1, 3)
+        V = np.concatenate([V, mid])
+        n = (M_ >= 0).sum(1)
+        out = [T[n == 0]]
+        a, b, c = T[n == 3].T
+        x, y, z = M_[n == 3].T
+        out += [np.stack(q, 1) for q in ((a, x, z), (x, b, y), (z, y, c), (x, y, z))]
+        for k in range(3):
+            m = (n == 1) & (M_[:, k] >= 0)
+            a, b, c, x = T[m, k], T[m, (k + 1) % 3], T[m, (k + 2) % 3], M_[m, k]
+            out += [np.stack([a, x, c], 1), np.stack([x, b, c], 1)]
+            m = (n == 2) & (M_[:, k] < 0)                                              # edge k whole
+            a, b, c, y, z = T[m, k], T[m, (k + 1) % 3], T[m, (k + 2) % 3], M_[m, (k + 1) % 3], M_[m, (k + 2) % 3]
+            out += [np.stack([a, b, y], 1), np.stack([a, y, z], 1), np.stack([z, y, c], 1)]
+        T = np.concatenate(out).astype(T.dtype)
+    return V, T
+
+
+def simplify_tiled(V, T, N, error, turn, size=0.5, passes=(0.0, 0.5, 0.25)):
+    """`simplify` in cubes of `size` metres with their borders held, then again with the cubes moved. meshoptimizer
+    works in single precision on coordinates scaled to what it is given: over a whole car its rounding is a millimetre
+    at the far end, and a normal's weight grows with the length. `turn`: the error in metres that a normal one radian
+    out counts for."""
+    def one(k):
+        v, t, n = compact(V, T[k], N)
+        used = np.unique(T[k])
+        w = turn / max(np.ptp(v, axis=0).max(), 1e-6)
+        t, _ = simplify(v - v.min(0), t, None, n, 1, error, weights=(w,) * 3, flags=("ErrorAbsolute", "LockBorder"))
+        return used[t]
+
+    with ThreadPoolExecutor(4) as pool:
+        for off in passes:
+            cell = np.floor(V[T].mean(1) / size + off).astype(np.int64)
+            _, inv = np.unique(cell, axis=0, return_inverse=True)
+            inv = inv.ravel()
+            o = np.argsort(inv, kind="stable")
+            parts = np.split(o, np.nonzero(np.diff(inv[o]))[0] + 1)
+            T = np.concatenate(list(pool.map(one, parts))).astype(T.dtype)
+    return T
 
 
 def compact(V, T, *attrs):

@@ -64,7 +64,7 @@ def _charts():
     y += ZT + GAP
     left = Chart("left", (1, 0, 0), (0, 0, -1), X0, -ZT, L, ZT, 0, y)
     y += ZT + GAP
-    top = Chart("top", (1, 0, 0), (0, 1, 0), X0, -0.98, L, 1.96, 0, y)          # seen from above, nose to the left
+    top = Chart("top", (1, 0, 0), (0, -1, 0), X0, -0.98, L, 1.96, 0, y)          # seen from above, nose to the left
     y += 1.96 + GAP
     front = Chart("front", (0, -1, 0), (0, 0, -1), -0.98, -0.64, 1.96, 0.64, 0, y)
     rear = Chart("rear", (0, 1, 0), (0, 0, -1), -0.98, -0.83, 1.96, 0.83, 1.96 + GAP, y)

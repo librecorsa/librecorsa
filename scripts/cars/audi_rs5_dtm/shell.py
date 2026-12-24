@@ -1,5 +1,5 @@
 """The painted shell: field.py polygonised, outlines.py cut into it, simplified, with exact normals. Works on the right
-half; `Shell.half(side)` gives each side's triangles by zone."""
+half; `Shell.zones(side)` gives each side's triangles by zone."""
 from __future__ import annotations
 
 import numpy as np
@@ -50,13 +50,20 @@ def sharpen(V, h, reach=0.62):
     return V
 
 
-def build(h=0.006, target=45000, error=0.0004, log=print):
+def build(h=0.006, error=0.0001, turn=0.010, log=print):
+    return reduce(*polygonise(h, log), error, turn, log)
+
+
+def polygonise(h, log=print):
+    """The right half, one fine mesh: (V, T, zone, names)"""
     lo, hi = (-0.96, -3 * h, 0.0), (3.86, 0.995, 1.17)
     lo = (lo[0], lo[1], 0.004 - 2.5 * h)
     V, T, _ = M.surface_nets(lambda x, y, z: F.body(x, np.abs(y), z), lo, hi, h)
     log("nets", len(V), len(T))
     V = M.project(F.body, V, F.gradient, 0.6 * h, steps=2)
     V = sharpen(V, h)
+    V, T = M.refine(F.body, F.gradient, V, T, lambda p: (p[:, 1] > -h) & (F.at(outer_field, p) > -0.002))
+    log("refined", len(V), len(T))
     m = M.Mesh(V, T)
     m.weld_degenerate()
     m.cut(lambda p: p[:, 1])
@@ -98,17 +105,77 @@ def build(h=0.006, target=45000, error=0.0004, log=print):
     m.weld_degenerate()
     log("zoned", len(m.T), {n: int((m.zone == i).sum()) for i, n in enumerate(m.names)})
 
+    return m.V, m.T, m.zone, m.names
+
+
+def reduce(V, T, zone, names, error, turn, log=print):
+    """Simplified and shaded"""
+    m = M.Mesh(V, T, zone)
+    m.names = names
     V, T, zv, _ = m.wedge()
     N = normals(V, T)
-    house = m.names.index("house")
-    T2, note = M.simplify(V, T, zv, N, target, error, weights=(0.010,) * 3)
-    log("simplified", note)
-    # the wheelhouses again, coarser, up to their borders
-    k = zv[T2[:, 0]] == house
-    H, note = M.simplify(V, T2[k], None, N, 5000, 0.004, weights=(0.002,) * 3, flags=("ErrorAbsolute", "LockBorder"))
-    log("houses", note)
-    V, T2, zv, N = M.compact(V, np.vstack([T2[~k], H]), zv, N)
-    return Shell(V, T2, normals(V, T2), zv[T2[:, 0]], m.names)
+    house = names.index("house")
+    k = zv[T[:, 0]] == house
+    # each has the border between them held by the other's absence, so they still meet
+    skin = M.simplify_tiled(V, T[~k], N, error, turn)
+    log("simplified", len(T) - k.sum(), "->", len(skin))
+    # the wheelhouses and ducts, coarser
+    hidden = M.simplify_tiled(V, T[k], N, 0.002, 0.004, size=1.0, passes=(0.0, 0.5))
+    log("houses", k.sum(), "->", len(hidden))
+    V, T2, zv = M.compact(V, np.vstack([skin, hidden]), zv)
+    V, T2, N, zone = shading(V, T2, zv[T2[:, 0]])
+    log("shaded", len(V))
+    return Shell(V, T2, N, zone, names)
+
+
+# where the exact surface is read in each triangle: barycentric, three rings towards the corners and the middle
+_B = np.array([(1, 1, 1), (4, 1, 1), (1, 4, 1), (1, 1, 4), (10, 1, 1), (1, 10, 1), (1, 1, 10), (5, 5, 1), (1, 5, 5), (5, 1, 5)], float)
+_B /= _B.sum(1, keepdims=True)
+_FIT = np.linalg.inv(_B.T @ _B) @ _B.T
+
+
+def shading(V, T, zone, fold=32.0):
+    """Normals for the finished triangles: (V, T, N, zone), vertices split where the surface folds.
+
+    A big flat triangle beside a tight fillet must keep its flat normal, or the highlight runs into it in spikes. So each
+    triangle first gets the three corner normals whose blend follows the exact surface best over its whole area. At each
+    vertex the corners within `fold` degrees of the largest triangle's share one normal, weighted by area."""
+    p = V[T]
+    q = np.einsum("sk,tkc->tsc", _B, p)
+    g = F.gradient(F.body, q.reshape(-1, 3))
+    g = (g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)).reshape(q.shape)
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    area = np.linalg.norm(n, axis=1)
+    n /= np.maximum(area, 1e-12)[:, None]
+    off = (g * n[:, None]).sum(2) < 0.35                    # samples that fell across a fold or a thin sheet
+    g = np.where(off[..., None], n[:, None], g)
+    c = np.einsum("ks,tsc->tkc", _FIT, g)
+    c /= np.maximum(np.linalg.norm(c, axis=2, keepdims=True), 1e-9)
+
+    corner = T.ravel()
+    cn, w = c.reshape(-1, 3), np.repeat(area, 3) + 1e-12
+    left = np.ones(len(corner), bool)
+    new, N, src = np.zeros(len(corner), np.int64), [], []
+    count, lim = 0, np.cos(np.radians(fold))
+    while left.any():
+        i = np.nonzero(left)[0]
+        i = i[np.lexsort((-w[i], corner[i]))]
+        first = np.r_[True, corner[i][1:] != corner[i][:-1]]
+        group = np.cumsum(first) - 1
+        seed = cn[i[first]]
+        near = ((cn[i] * seed[group]).sum(1) > lim) | first
+        i, group = i[near], group[near]
+        acc = np.zeros((group[-1] + 1, 3))
+        np.add.at(acc, group, cn[i] * w[i, None])
+        N.append(acc)
+        src.append(corner[i[np.r_[True, group[1:] != group[:-1]]]])
+        new[i] = count + group
+        count += len(acc)
+        left[i] = False
+    N, src = np.concatenate(N), np.concatenate(src)
+    N[V[src][:, 1] < 1e-6, 1] = 0.0                         # the two halves meet smoothly on the centre line
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+    return V[src], new.reshape(-1, 3).astype(np.int32), N, zone
 
 
 def normals(V, T):

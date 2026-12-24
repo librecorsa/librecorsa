@@ -226,6 +226,23 @@ def trim(objs, planar=1.5, ratio=None):
     return objs
 
 
+def into_tub(objs):
+    """The LC-GT3's cabin reaches out to its sills. Here the monocoque's sides stand 0.60 m off the centre line under the
+    door line, with the side ducts outside them, and the rear wheels' houses come in to 0.58 m"""
+    for o in objs:
+        if o.type != "MESH":
+            continue
+        co = np.empty(len(o.data.vertices) * 3, np.float32)
+        o.data.vertices.foreach_get("co", co)
+        P = co.reshape(-1, 3)
+        lim = np.where(P[:, 2] < 0.345, 0.588, 9.0)
+        lim = np.where((P[:, 1] > 0.93) & (P[:, 2] < 0.72), 0.565, lim)
+        P[:, 0] = np.clip(P[:, 0], -lim, lim)
+        o.data.vertices.foreach_set("co", co)
+        o.data.update()
+    return objs
+
+
 def draw_legends():
     """The console's and the wheel's labels with this car's words, into a folder of their own"""
     d = tempfile.mkdtemp(prefix="rs5-dtm-legends-")
@@ -233,8 +250,14 @@ def draw_legends():
     tx = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tx)
     tx.legends(d)
+    # the still pages of the screens (the game draws them live): Class 1 has neither traction control nor ABS
+    word, swap = tx._word, {"TC": "ALS", "ABS": "P2P"}
+    tx._word = lambda d_, xy, w, *a_, **k_: word(d_, xy, swap.get(w, w), *a_, **k_)
+    tx.displays(d)
     return {"interior_legend_console": dict(MAT.SPECS["interior_legend_console"], map=os.path.join(d, LG.CONSOLE["file"])),
-            "steer_label_print": dict(MAT.SPECS["steer_label_print"], map=os.path.join(d, LG.WHEEL["file"]))}
+            "steer_label_print": dict(MAT.SPECS["steer_label_print"], map=os.path.join(d, LG.WHEEL["file"])),
+            "INT_DISPLAY": dict(MAT.SPECS["INT_DISPLAY"], emit=os.path.join(d, LG.WHEEL_SCREEN["file"])),
+            "dash_lcd_page": dict(MAT.SPECS["dash_lcd_page"], emit=os.path.join(d, LG.DASH_SCREEN["file"]))}
 
 
 def build_car(pal, W, opts):
@@ -242,7 +265,7 @@ def build_car(pal, W, opts):
     objs, parts, fit = build_exterior(pal, opts)
     cabin = []
     if not opts.no_cabin:
-        cabin = trim(CK.cockpit(v1, fit, pal), ratio=0.72)
+        cabin = into_tub(trim(CK.cockpit(v1, fit, pal), ratio=0.66))
     bpy.data.objects.remove(fit, do_unlink=True)
     for p in cabin:
         if p.type == "MESH" and not any(q.use_smooth for q in p.data.polygons):

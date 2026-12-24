@@ -429,7 +429,7 @@ def rear(k, zones):
     for r in range(3):
         for i in range(24):
             y = (i - 11.5) * 0.0083
-            k.add("light_rain", g_box((0.003, 0.0060, 0.0060), 0.0008), xf((3.7690, y, 0.2555 + 0.0085 * r)), side=0)
+            k.add("light_rain", g_box((0.003, 0.0060, 0.0060)), xf((3.7690, y, 0.2555 + 0.0085 * r)), side=0)
     k.add("rain_lens", slab(CK.rounded_rect(0.212, 0.0275, 0.004) + [0, 0.264], 3.7700, 3.7722, 0), side=0)
     k.add("black", slab(CK.rounded_rect(0.135, 0.052, 0.008) + [0, 0.205], 3.58, 3.748, 0.004), side=0)
     k.add("steel", g_cyl(0.017, 0.05, 20, 0.003), xf((3.735, 0.040, 0.205), CK.rot("y", 90)))
@@ -442,7 +442,7 @@ def rear(k, zones):
     k.add("black", slab(CK.rounded_rect(0.044, 0.128, 0.008) + [0.690, 0.330], 3.756, 3.7665, 0.002))
     for i in range(10):
         for j in (-1, 0, 1):
-            k.add("light_rain", g_box((0.0028, 0.0078, 0.0085), 0.001), xf((3.7670, 0.690 + 0.0105 * j, 0.330 + (i - 4.5) * 0.0112)))
+            k.add("light_rain", g_box((0.0028, 0.0078, 0.0085)), xf((3.7670, 0.690 + 0.0105 * j, 0.330 + (i - 4.5) * 0.0112)))
     k.add("rain_lens", slab(CK.rounded_rect(0.036, 0.118, 0.006) + [0.690, 0.330], 3.7680, 3.7700, 0))
     # the turned-under skin from the arch's lower edge to the panel
     xs = np.linspace(3.24, 3.742, 10)
