@@ -72,6 +72,8 @@ const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off">; phone
             {row("avg")}
             {row("low")}
             {row("worst", false, true)}
+            {/* Online: in the two cells free beside the slowest frame and the renderer, so the panel grows no taller */}
+            {advanced && !phone ? row("ping", false, true) : null}
           </div>
           {/* The graph reads left to right, oldest first, in every language */}
           <div data-perf-cut className="border-t border-white/7 px-4 py-2 phone:px-3 phone:py-1">
@@ -81,6 +83,7 @@ const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off">; phone
             {row("quality")}
             {row("picture")}
             {row("renderer")}
+            {advanced && !phone ? row("loss") : null}
           </div>
           {advanced ? (
             <div data-perf-cut className="grid grid-cols-2 gap-x-6 gap-y-2.5 border-t border-white/7 px-4 py-2.5 phone:block phone:columns-3 phone:gap-x-4 phone:px-3 phone:py-1">
@@ -120,13 +123,15 @@ const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off">; phone
                   {row("auto")}
                 </>
               )}
-              {group(
-                "order-5",
-                <>
-                  {row("ping")}
-                  {row("loss")}
-                </>
-              )}
+              {phone
+                ? group(
+                    "order-5",
+                    <>
+                      {row("ping")}
+                      {row("loss")}
+                    </>
+                  )
+                : null}
             </div>
           ) : null}
         </>
