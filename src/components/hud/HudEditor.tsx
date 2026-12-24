@@ -110,6 +110,18 @@ function panelBox(el: HTMLElement): Box | null {
   return { left: Math.round(l), top: Math.round(t), width: Math.round(r - l), height: Math.round(b - t) };
 }
 
+/**
+ * A part that places itself stands off its corner by a CSS `translate` (the performance overlay, use-perf-place.ts):
+ * that move as an offset (% of the window's height), for a drag to start from where the part is seen. Null otherwise
+ */
+function selfPlaced(root: HTMLElement | null, id: HudPartId): { el: HTMLElement; y: number } | null {
+  for (const el of Array.from(root?.querySelectorAll<HTMLElement>("[style*='--lc-hud-part']") ?? [])) {
+    if (!el.style.translate || el.style.getPropertyValue("--lc-hud-part").trim() !== id) continue;
+    return { el, y: (parseFloat(el.style.translate.split(" ")[1] ?? "0") / window.innerHeight) * 100 };
+  }
+  return null;
+}
+
 /** Every corner group on screen, by part (a layout may anchor more than one block to a corner: their union) */
 function measure(root: HTMLElement): Partial<Record<HudPartId, Box>> {
   const out: Partial<Record<HudPartId, Box>> = {};
@@ -366,7 +378,12 @@ export function HudEditor({ parts, hudRootRef, onChange, touch, onDone, onCancel
         if (d.tap) setSelected(d.target);
       }
       if (d.target.kind === "hud") {
-        const part = d.part as HudPart;
+        let part = d.part as HudPart;
+        const placed = d.mode === "move" && part.x === 0 && part.y === 0 ? selfPlaced(hudRootRef.current, d.target.id) : null;
+        if (placed) {
+          part = d.part = { ...part, y: placed.y };
+          placed.el.style.translate = "";
+        }
         // The window, or the centre screen of three (the panels' boxes are in window pixels)
         const vw = uiViewportWidth();
         const left = d.box.left - (uiFrame()?.x ?? 0);

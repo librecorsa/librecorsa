@@ -44,7 +44,16 @@ export function usePerfPlace(root: RefObject<HTMLElement | null>, level: Exclude
       wrapper.style.translate = `0 ${(slot.top - box.top) / zoom}px`;
     };
     const stop = watchLayout(BOXES, place, () => el);
+    // A move, a resize or a reset in the HUD editor changes only the wrapper's transform: no box changes size
+    let transform = wrapper.style.transform;
+    const styled = new MutationObserver(() => {
+      if (wrapper.style.transform === transform) return;
+      transform = wrapper.style.transform;
+      place();
+    });
+    styled.observe(wrapper, { attributeFilter: ["style"] });
     return () => {
+      styled.disconnect();
       stop();
       reset();
     };
