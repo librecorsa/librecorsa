@@ -4,8 +4,11 @@
 //!
 //! Past [`BODY_LEAN_UP`] the body's corners (sills, waist and roof) stand on the road as rigid points: an impulse at each
 //! that lets it go no deeper, with the friction of a car sliding on its bodywork, and no bounce, for the bodywork folds.
-//! Past [`WHEEL_LEAN_UP`] a tyre no longer rolls on its tread, and carries nothing ([`VehiclePhysics::substep`]). An
-//! upright car meets neither: its nose and sills over a kerb are the plank's, as before.
+//! Past [`WHEEL_LEAN_UP`] a tyre no longer rolls on its tread, and carries nothing ([`VehiclePhysics::substep`]).
+//!
+//! An upright car meets the road with the ends of its underside ([`V4Underside`]): its splitter or front wing, its sills
+//! and its tail, each a spring that gives way as the part does, over the plank between the axles. A car whose model gives
+//! no sure heights for them has the plank alone.
 
 use super::math3d::Vec3;
 use super::state::VehiclePhysics;
@@ -41,6 +44,46 @@ const PROBE_UP_M: f64 = 1.0;
 const POINTS: usize = 12;
 const ITERATIONS: usize = 8;
 
+/// What a part of the underside gives by (N/m), and how far it springs back from (m); past that it bends or breaks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PartGive {
+    pub rate: f64,
+    pub springs_m: f64,
+}
+
+/// A splitter on its stays, each side: the WEC's test lets one give at most 15 mm under 8000 N in all
+/// (decision WEC_2023_D0004, 1 February 2023), so this is the softest that passes. A diffuser's end is taken as the same
+/// [est].
+pub const SPLITTER: PartGive = PartGive { rate: 0.5 * 8000.0 / 0.015, springs_m: 0.015 };
+/// A single-seater's front wing, each side: Formula 1's test lets it give at most 10 mm under 1000 N (2025).
+pub const FRONT_WING: PartGive = PartGive { rate: 1000.0 / 0.010, springs_m: 0.010 };
+/// A sill: the same WEC decision's test of the front skid block, at most 5 mm under 2500 N [analogue: a sill is the
+/// floor's own edge].
+const SILL: PartGive = PartGive { rate: 2500.0 / 0.005, springs_m: 0.005 };
+/// What the parts take up of a blow while they spring (N·s/m) [est: 0.4 of critical for a splitter against the share of a
+/// GT3 on it].
+const UNDERSIDE_DAMP: f64 = 5_000.0;
+/// Skid material on asphalt, as the plank's.
+const UNDERSIDE_FRICTION: f64 = super::helpers::PLANK_FRICTION;
+/// The road is looked for from this far over a point of the underside (m).
+const UNDERSIDE_PROBE_UP_M: f64 = 0.5;
+/// An AI car looks for the road under a point only where it is within this of the road under the wheel next to it, run
+/// on to the point (m).
+const UNDERSIDE_LITE_NEAR_M: f64 = 0.03;
+
+/// Where an upright car's underside meets the road, on each side: `[across, over the floor, ahead]` (m) of the end of
+/// its splitter or front wing and of its front sill, ahead of the front axle, then of its rear sill and of its tail,
+/// ahead of the rear axle (a minus: behind).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct V4Underside {
+    pub nose: [f64; 3],
+    pub sill_front: [f64; 3],
+    pub sill_rear: [f64; 3],
+    pub tail: [f64; 3],
+    /// What the nose gives by, each side: [`SPLITTER`] or [`FRONT_WING`].
+    pub nose_give: PartGive,
+}
+
 /// A corner on the road.
 #[derive(Clone, Copy, Default)]
 struct Touch {
@@ -49,6 +92,11 @@ struct Touch {
     n: Vec3,
     /// The speed out of the road it is given.
     out_ms: f64,
+    /// A spring's: the speed it gives by for each unit of impulse, and the most impulse it carries; 0 and no end for a
+    /// rigid point.
+    soft: f64,
+    most: f64,
+    friction: f64,
     /// Impulses so far.
     normal: f64,
     slide: Vec3,
@@ -92,12 +140,12 @@ impl VehiclePhysics {
         (dv, dw)
     }
 
-    /// The mass the body puts against an impulse along the unit `d` at `r`.
-    fn v4_mass_along(&self, r: Vec3, d: Vec3) -> f64 {
+    /// The mass the body puts against an impulse along the unit `d` at `r`, through a spring that gives by `soft`.
+    fn v4_mass_along(&self, r: Vec3, d: Vec3, soft: f64) -> f64 {
         let (dv, dw) = self.v4_impulse(r, d);
         let mut at = Vec3::ZERO;
         at.cross_vectors(dw, r).add(dv);
-        1.0 / at.dot(d)
+        1.0 / (at.dot(d) + soft)
     }
 
     fn v4_push(&mut self, r: Vec3, j: Vec3) {
@@ -106,9 +154,11 @@ impl VehiclePhysics {
         self.angular_velocity.add(dw);
     }
 
-    /// The end of a V4 sub-step: a leaning body's corners against the road.
-    pub(super) fn v4_body_on_road(&mut self, ground: &dyn GroundQuery) {
+    /// The end of a V4 sub-step of `h`: the body against the road, on its corners while it leans and on the ends of its
+    /// underside while it is upright.
+    pub(super) fn v4_body_on_road(&mut self, h: f64, ground: &dyn GroundQuery) {
         if self.ey.y >= BODY_LEAN_UP {
+            self.v4_underside_on_road(h, ground);
             return;
         }
         let mut touches = [Touch::default(); POINTS];
@@ -123,17 +173,63 @@ impl VehiclePhysics {
             let depth = (hit.height - p.y) * hit.ny;
             if depth > 0.0 {
                 let out_ms = js::min(PUSH_OUT_MS, PUSH_OUT_PER_S * js::max(0.0, depth - SLOP_M));
-                touches[n] = Touch { r, n: Vec3::new(hit.nx, hit.ny, hit.nz), out_ms, ..Touch::default() };
+                touches[n] = Touch { r, n: Vec3::new(hit.nx, hit.ny, hit.nz), out_ms, most: f64::INFINITY, friction: BODY_FRICTION, ..Touch::default() };
                 n += 1;
             }
         }
+        self.v4_hold_touches(&mut touches[..n]);
+    }
+
+    /// The ends of an upright car's underside against the road. Each springs as far as its part does, on a spring and a
+    /// damper solved with the body's speed at the end of the sub-step, so a stiff one can't ring. Deeper than that the
+    /// part bends: it holds the body with as much more, but gives nothing back.
+    fn v4_underside_on_road(&mut self, h: f64, ground: &dyn GroundQuery) {
+        let Some(u) = self.v4_underside else { return };
+        let axles = [self.cg_to_front_m, -self.cg_to_rear_m];
+        let mut touches = [Touch::default(); 16];
+        let mut n = 0;
+        let mut hit = GroundHit::default();
+        for ([x, y, z], axle, give) in [(u.nose, 0, u.nose_give), (u.sill_front, 0, SILL), (u.sill_rear, 1, SILL), (u.tail, 1, SPLITTER)] {
+            for (side, sign) in [1.0, -1.0].into_iter().enumerate() {
+                let r = Vec3::new(sign * x, self.floor_offset_y + y, axles[axle] + z).rotated(self.quaternion);
+                let p = Vec3::new(self.position.x + r.x, self.position.y + r.y, self.position.z + r.z);
+                if self.ai_lite_physics {
+                    let w = &self.wheels[2 * axle + side];
+                    let g = &w.ground;
+                    let road = g.height - (g.nx * (p.x - w.hardpoint_world.x) + g.nz * (p.z - w.hardpoint_world.z)) / g.ny;
+                    if w.grounded && p.y - road > UNDERSIDE_LITE_NEAR_M {
+                        continue;
+                    }
+                }
+                if !ground.query(p.x, p.z, p.y + UNDERSIDE_PROBE_UP_M, &mut hit) {
+                    continue;
+                }
+                let depth = (hit.height - p.y) * hit.ny;
+                if depth <= 0.0 {
+                    continue;
+                }
+                let held = Touch { r, n: Vec3::new(hit.nx, hit.ny, hit.nz), friction: UNDERSIDE_FRICTION, ..Touch::default() };
+                let resist = UNDERSIDE_DAMP + h * give.rate;
+                touches[n] = Touch { out_ms: give.rate * depth / resist, soft: 1.0 / (h * resist), most: h * give.rate * give.springs_m, ..held };
+                n += 1;
+                if depth > give.springs_m {
+                    touches[n] = Touch { most: h * give.rate * (depth - give.springs_m), ..held };
+                    n += 1;
+                }
+            }
+        }
+        self.v4_hold_touches(&mut touches[..n]);
+    }
+
+    /// Gives the body the impulses that hold `touches`, with their friction.
+    fn v4_hold_touches(&mut self, touches: &mut [Touch]) {
         for _ in 0..ITERATIONS {
-            for t in &mut touches[..n] {
+            for t in &mut *touches {
                 let (r, normal) = (t.r, t.n);
                 let mut v = Vec3::ZERO;
                 v.cross_vectors(self.angular_velocity, r).add(self.velocity);
-                let more = (t.out_ms - v.dot(normal)) * self.v4_mass_along(r, normal);
-                let total = js::max(0.0, t.normal + more);
+                let more = (t.out_ms - v.dot(normal) - t.soft * t.normal) * self.v4_mass_along(r, normal, t.soft);
+                let total = js::min(t.most, js::max(0.0, t.normal + more));
                 let mut j = normal;
                 j.multiply_scalar(total - t.normal);
                 t.normal = total;
@@ -146,8 +242,8 @@ impl VehiclePhysics {
                     let mut dir = v;
                     dir.multiply_scalar(1.0 / slide);
                     let mut want = t.slide;
-                    want.add_scaled_vector(dir, -slide * self.v4_mass_along(r, dir));
-                    let (size, most) = (det64::sqrt(want.length_sq()), BODY_FRICTION * t.normal);
+                    want.add_scaled_vector(dir, -slide * self.v4_mass_along(r, dir, 0.0));
+                    let (size, most) = (det64::sqrt(want.length_sq()), t.friction * t.normal);
                     if size > most {
                         want.multiply_scalar(most / size);
                     }

@@ -721,6 +721,8 @@ pub struct AppliedCalibration {
     /// How far above its drawn position each axle stands at static ride (m; [`ride_offset_m`]). The car's own data, so no
     /// value applied.
     pub ride_offset_m: Option<[f64; 2]>,
+    /// Its splitter, sills and tail meet the road ([`crate::v4_underside`]). The car's own model, so no value applied.
+    pub underside: bool,
     /// The rear suspension's points in place of the config's ([`rear_hardpoints`]). The car's own data, so no value applied.
     pub rear_hardpoints: Option<[[f64; 3]; 8]>,
     /// The car was checked on V4 against the TS model and needs no factor ([`ts_parity`]).
@@ -767,6 +769,7 @@ impl AppliedCalibration {
                 disc_geometry: disc_geometry(id),
                 static_toe_deg: static_toe_deg(id),
                 ride_offset_m: ride_offset_m(id),
+                underside: crate::v4_underside::underside(id).is_some(),
                 rear_hardpoints: rear_hardpoints(id),
                 ts_parity: ts_parity(id),
             },
@@ -800,7 +803,7 @@ impl AppliedCalibration {
     /// crankTorqueData,
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
     /// rear], tyreConstruction, upshiftRpm, discGeometry: [{diameterMm, thicknessMm, vented, duct}, …],
-    /// staticToeDeg: [front, rear], rideOffsetM: [front, rear], rearHardpoints: [[x, y, z], …], tsParity}`, a value not
+    /// staticToeDeg: [front, rear], rideOffsetM: [front, rear], underside, rearHardpoints: [[x, y, z], …], tsParity}`, a value not
     /// applied as `null`. `tsParity` is true for a car checked at the TS model's pace with nothing applied, so
     /// `calibrated: false` there is a result.
     #[must_use]
@@ -851,6 +854,7 @@ impl AppliedCalibration {
             "discGeometry": self.disc_geometry.as_ref().map(|g| [&g.front, &g.rear].map(|d| lc_sim::serde_json::json!({"diameterMm": d.diameter_mm, "thicknessMm": d.thickness_mm, "vented": d.vented, "duct": d.duct}))),
             "staticToeDeg": self.static_toe_deg,
             "rideOffsetM": self.ride_offset_m,
+            "underside": self.underside,
             "rearHardpoints": self.rear_hardpoints,
             "tsParity": self.ts_parity,
         })
