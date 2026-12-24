@@ -191,7 +191,9 @@ export class SimTelemetryPainter {
     readonly width: number,
     readonly height: number,
     v4: boolean,
-    private readonly words: SimTelemetryWords = SIM_TELEMETRY_WORDS_EN
+    private readonly words: SimTelemetryWords = SIM_TELEMETRY_WORDS_EN,
+    /** The Lap rows are drawn (not on a free-roam map) */
+    private readonly laps = true
   ) {
     this.layout = simTelemetryLayout(width, height, v4);
     this.layer = new HudCanvasLayer(ctx, source, width, height, this.layout);
@@ -379,6 +381,7 @@ export class SimTelemetryPainter {
       this.quad(r, w.suspension, w.corners, m.damageSusp, m.damageFlat);
     }
 
+    if (!this.laps) return;
     this.header(r, w.lap);
     this.row(r, w.current, this.lapTime(m.currentLapMs));
     this.row(r, w.last, this.lapTime(m.lastLapMs));

@@ -304,7 +304,8 @@
     "permanent": "Kalıcı",
     "street": "Sokak",
     "oval": "Oval",
-    "hillclimb": "Tırmanma"
+    "hillclimb": "Tırmanma",
+    "freeroam": "Serbest sürüş"
   },
   "livery": {
     "grid2026": "2026 Gridi",
@@ -362,6 +363,8 @@
     "headlightFlash": "Selektör (basılı tut)",
     "pitLimiter": "Pit hız sınırlayıcı",
     "towToPit": "Pite çek (basılı tut)",
+    "backOnRoad": "Yola dön (serbest sürüş)",
+    "quickMenu": "Hızlı menü (serbest sürüş)",
     "tearOff": "Vizör koruma filmini çıkar",
     "extraA": "Ek anahtar A",
     "extraB": "Ek anahtar B",
@@ -399,6 +402,8 @@
     "headlightFlash": "Selektör (basılı tut)",
     "pitLimiter": "Pit hız sınırlayıcı",
     "towToPit": "Pite çek (basılı tut)",
+    "backOnRoad": "Yola dön (serbest sürüş)",
+    "quickMenu": "Hızlı menü (serbest sürüş)",
     "tearOff": "Vizör koruma filmini çıkar",
     "extraA": "Ek anahtar A",
     "extraB": "Ek anahtar B",
@@ -1161,6 +1166,7 @@
     "launchTouch": "Kalkış için gaza basılı tut",
     "launchKey": "Kalkış için {key} tuşuna basılı tut · Esc Menü",
     "noRacesOnHillClimb": "Tırmanma etabında yarış yapılamaz",
+    "noRacesInFreeRoam": "Serbest sürüşte yarış yapılamaz",
     "backToRaces": "Yarışlara dön",
     "backToCareer": "Kariyere dön",
     "restartMulligan": "{count, plural, one {Bir tekrar hakkı kullanılır: # kaldı} other {Bir tekrar hakkı kullanılır: # kaldı}}",

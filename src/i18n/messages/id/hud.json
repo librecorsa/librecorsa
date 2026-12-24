@@ -304,6 +304,7 @@
       "raceRunning": "Balapan sedang berlangsung.",
       "qualifyingRunning": "Kualifikasi sedang berlangsung.",
       "waitingForHost": "Menunggu host memulai.",
+      "freeRoamHint": "Tidak ada balapan di sini: semua orang bisa mengemudi kapan saja.",
       "confirmEndQualifying": "Akhiri kualifikasi?",
       "confirmEndRace": "Akhiri balapan untuk semua?",
       "confirmEndQualifyingButton": "Akhiri kualifikasi",
@@ -521,6 +522,7 @@
       "conditions": "Kondisi",
       "garage": "Garasi",
       "corners": "Tikungan",
+      "map": "Peta",
       "multiplayer": "Multipemain",
       "lapTimes": "Waktu Lap",
       "feedback": "Masukan"
@@ -533,6 +535,8 @@
       "applyAndRestartDetail": "{start} · dengan perubahanmu",
       "pending": "Tertunda",
       "gridStart": "Start grid",
+      "backToStart": "Kembali ke titik start",
+      "backOnRoad": "Kembali ke jalan",
       "rollingStart": "Start bergulir",
       "standingStart": "Start berdiri",
       "flyingLap": "Flying lap",
@@ -595,7 +599,33 @@
       "skipTrack": "Lewati lagu",
       "graphicsSettings": "Pengaturan grafis",
       "fullScreen": "Layar penuh",
-      "fullScreenEsc": "Esc tetap menjeda; tahan Esc untuk keluar dari layar penuh"
+      "fullScreenEsc": "Esc tetap menjeda; tahan Esc untuk keluar dari layar penuh",
+      "traffic": {
+        "label": "Lalu lintas",
+        "off": "Mati",
+        "light": "Sepi",
+        "normal": "Normal",
+        "heavy": "Padat",
+        "time": "Menurut waktu",
+        "timeDetail": "Padat di jam sibuk, sepi di malam hari",
+        "room": "Host yang memilih lalu lintas untuk room ini",
+        "autopilot": "Tidak ada lalu lintas selama Autopilot mengemudi"
+      },
+      "damage": {
+        "label": "Kerusakan mobil",
+        "off": "Benturan tidak merusak mobilmu",
+        "reduced": "Benturan merusak mobilmu separuhnya. “Kembali ke jalan” memperbaikinya",
+        "full": "Benturan merusak mobilmu seperti dalam balapan. “Kembali ke jalan” memperbaikinya"
+      }
+    },
+    "map": {
+      "title": "Peta",
+      "mapLabel": "Peta jalan kota, utara di atas",
+      "you": "Anda",
+      "others": "Mobil lain",
+      "sprint": "Start sprint",
+      "trap": "Kamera kecepatan",
+      "finish": "Finis"
     },
     "corners": {
       "title": "Tikungan",
@@ -958,6 +988,9 @@
     "flashbackReach": "Flashback: {minutes} mnt terakhir",
     "showHud": "Tampilkan HUD tayangan ulang",
     "hideHud": "Sembunyikan HUD tayangan ulang",
+    "musicReplay": "Tayangan ulang musik",
+    "musicReplayTitle": "Tayangan ulang musik: kamera berganti mengikuti irama musik",
+    "musicReplaySilentTitle": "Tayangan ulang musik: nyalakan musik tayangan ulang untuk memakainya",
     "highlights": "Sorotan",
     "highlightsTitle": "Putar {count, plural, other {# sorotan}} secara berurutan",
     "skipHighlight": "Lewati",
@@ -979,10 +1012,13 @@
       "buttonTitle": "Simpan tayangan ulang sampai sini sebagai video",
       "title": "Ekspor klip",
       "intro": "Video tayangan ulang sampai titik jeda, dari kamera yang sedang kamu tonton.",
+      "introCuts": "Video tayangan ulang sampai titik jeda, dengan pergantian kamera dari Tayangan ulang musik.",
       "length": "Durasi klip",
       "sound": "Suara",
-      "soundNote": "Suara mobil seperti yang kamu dengar di tayangan ulang, tanpa musik.",
+      "soundNote": "Suara mobil seperti yang kamu dengar di tayangan ulang.",
       "soundUnavailable": "Browser ini tidak bisa menambahkan suara ke video.",
+      "music": "Musik",
+      "musicNote": "Musik tayangan ulang, dicampur seperti yang kamu dengar.",
       "seconds": "{seconds} dtk",
       "minutes": "{minutes} mnt",
       "whole": "Seluruh tayangan ulang ({duration})",
@@ -1178,6 +1214,22 @@
     "low": "BBM rendah",
     "critical": "Bahan bakar kritis",
     "lapsLeft": "Sisa {laps} lap"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · belum ada rekor",
+    "startedBest": "{length} · rekor {time}",
+    "best": "Rekor {value}",
+    "newBest": "Rekor baru",
+    "newBestBy": "Rekor baru {delta}",
+    "nameBest": "{name} · rekor {value}",
+    "autopilot": "Autopilot: tidak dihitung sebagai rekor",
+    "ended": {
+      "route": "Sprint selesai: kamu keluar dari rute",
+      "moved": "Sprint selesai: mobil dipindahkan",
+      "car": "Sprint selesai: kamu ganti mobil",
+      "standing": "Sprint selesai: kamu berhenti terlalu lama",
+      "quit": "Sprint dibatalkan"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Kamera bebas",
@@ -2014,7 +2066,8 @@
     "retireAsk": "Mundur dari balapan? Lakukan lagi untuk konfirmasi",
     "towTitle": "Derek",
     "towing": "Di pit, kru sedang bekerja · {seconds} s",
-    "recovering": "Marshal mengevakuasi mobil · {seconds} s"
+    "recovering": "Marshal mengevakuasi mobil · {seconds} s",
+    "road": "Kembali ke jalan"
   },
   "stallPrompt": {
     "text": "Mesin sering mati? <b>Kopling otomatis</b> mengatur kopling untukmu, jadi mesin tidak pernah mati.",
@@ -2162,5 +2215,37 @@
       "almost": "Hampir terkalibrasi",
       "ready": "Terkalibrasi"
     }
+  },
+  "quickMenu": {
+    "title": "Menu cepat",
+    "map": "Peta jalan",
+    "sprintStart": "Mulai sprint",
+    "sprintGiveUp": "Batalkan sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Tampilan",
+    "conditions": "Waktu dan cuaca",
+    "timeOfDay": "Waktu",
+    "weather": "Cuaca",
+    "music": "Musik",
+    "musicNext": "Lagu berikutnya",
+    "musicOn": "Saat mengemudi",
+    "musicVolume": "Volume",
+    "car": "Ganti mobil",
+    "carClass": "Kelas",
+    "carModel": "Mobil",
+    "carDrive": "Kendarai mobil ini",
+    "carFromStart": "Mobil baru mulai dari titik awal peta.",
+    "settings": "Pengaturan",
+    "on": "Nyala",
+    "off": "Mati",
+    "back": "Kembali",
+    "close": "Tutup",
+    "select": "Pilih",
+    "change": "Ubah",
+    "move": "Geser",
+    "zoom": "Zoom",
+    "zoomIn": "Perbesar",
+    "zoomOut": "Perkecil",
+    "mapMove": "Geser ke tanda untuk memilihnya"
   }
 }

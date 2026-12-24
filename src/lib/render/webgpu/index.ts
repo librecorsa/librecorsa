@@ -17,6 +17,12 @@ import { effects } from "./effects";
 import type { EffectsGpu } from "../effects-gpu";
 // The world materials' node patches register themselves (node-patches.ts)
 import "./world-patches";
+// The free-roam city's lit windows and street lamps (city-night.ts)
+import "./city-night";
+// The free-roam city's traffic (traffic-material.ts)
+import "./traffic-cars";
+// The people on a free-roam city's pavements (people-material.ts's twin)
+import "./people";
 // Specular anti-aliasing over every standard and physical node material (specular-aa.ts)
 import "./specular-aa";
 // Wires kept about a pixel wide (wire-aa.ts)

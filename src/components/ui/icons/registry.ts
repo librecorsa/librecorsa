@@ -59,6 +59,7 @@ import {
   LoaderCircle,
   Lock,
   LogOut,
+  Map as MapIcon,
   Maximize,
   Minimize,
   Menu,
@@ -83,6 +84,7 @@ import {
   Plus,
   RadioTower,
   RectangleGoggles,
+  Road,
   RotateCcw,
   RotateCw,
   ScrollText,
@@ -162,6 +164,7 @@ export const ICONS = {
   race: Chequered,
   multiplayer: Users,
   challenge: Trophy,
+  freeRoam: MapIcon,
   circuit: TrackCircuit,
   car: CarFront,
   conditions: CloudSun,
@@ -280,6 +283,7 @@ export const ICONS = {
   ghost: Ghost,
   time: Clock,
   corners: CornerDownRight,
+  backOnRoad: Road,
 
   // Car
   fuel: Fuel,

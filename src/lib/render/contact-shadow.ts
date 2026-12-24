@@ -37,7 +37,7 @@ function shadowTexture(shape: keyof typeof SHAPE): THREE.CanvasTexture | null {
   // Typed as always present, but missing from canvases in older Safari
   if (typeof (ctx as { filter?: unknown }).filter === "string") {
     ctx.filter = `blur(${blur}px)`;
-    ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
+    ctx.fillStyle = "#000";
     ctx.beginPath();
     ctx.roundRect(across, along, size - 2 * across, size - 2 * along, radius);
     ctx.fill();
@@ -46,7 +46,7 @@ function shadowTexture(shape: keyof typeof SHAPE): THREE.CanvasTexture | null {
     const steps = 14;
     for (let i = steps; i >= 0; i--) {
       const grow = (i / steps) * spread - spread * 0.36;
-      ctx.fillStyle = `rgba(0, 0, 0, ${(0.85 / steps) * 1.15})`;
+      ctx.fillStyle = `rgba(0, 0, 0, ${1.15 / steps})`;
       ctx.beginPath();
       ctx.roundRect(across - grow, along - grow, size - 2 * across + 2 * grow, size - 2 * along + 2 * grow, radius + Math.max(0, grow));
       ctx.fill();
@@ -80,18 +80,25 @@ const FOOTPRINT: Record<ShadowKind, [number, number]> = {
 const LIFT_M = 0.012;
 
 /** The footprint's darkness on Medium and High, beside the sun's shadow and the ambient occlusion */
-const OPACITY = 0.62;
+const OPACITY = 0.527;
 /** Low's: it has neither, so the footprint alone holds the car to the road */
-const LOW_OPACITY = 0.85;
+const LOW_OPACITY = 0.7225;
 /**
  * Ultra's: its sky lights the road in the car's own shadow more than the other presets do (the sun shadow's core under
  * the car about a quarter lighter, measured with the car drawn invisibly), so the footprint is darker there to ground
  * the car as WebGL's High does
  */
-const ULTRA_OPACITY = 0.83;
+const ULTRA_OPACITY = 0.7055;
+/**
+ * Under a city's street lamps: they light the road under a car as if it weren't there, and the ambient occlusion only
+ * darkens a strip in front of the bumper, so with the day's footprint the car hung over that strip
+ */
+const LAMPS_OPACITY = 0.93;
 export type ContactShadowLook = "low" | "standard" | "ultra";
 let look: ContactShadowLook = "standard";
-const opacityOf = (l: ContactShadowLook) => (l === "ultra" ? ULTRA_OPACITY : l === "low" ? LOW_OPACITY : OPACITY);
+/** How far a city's street lamps are on, 0..1 */
+let lamps = 0;
+const opacityOf = (l: ContactShadowLook) => THREE.MathUtils.lerp(l === "ultra" ? ULTRA_OPACITY : l === "low" ? LOW_OPACITY : OPACITY, LAMPS_OPACITY, lamps);
 
 /** The footprint of the graphics level (the session's plan; every car's contact shadow shares the material) */
 export function setContactShadowLook(next: ContactShadowLook): void {
@@ -100,6 +107,13 @@ export function setContactShadowLook(next: ContactShadowLook): void {
   material.opacity = opacityOf(next);
   const map = shadowTexture(next === "ultra" ? "ultra" : "wide");
   if (map) material.map = map;
+}
+
+/** How far the street lamps of a free-roam city are on (0 on every circuit) */
+export function setContactShadowLamps(share: number): void {
+  if (share === lamps) return;
+  lamps = share;
+  if (material) material.opacity = opacityOf(look);
 }
 
 /** The material every contact shadow shares (and the AI field's pool); null without a document */

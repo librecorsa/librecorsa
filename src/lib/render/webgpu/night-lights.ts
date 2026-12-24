@@ -170,8 +170,11 @@ const toCabin = uniform(new THREE.Matrix4())
  */
 export const CAR_BEAMS_MAX = 1.4;
 
-/** A car's body or anything else patched as one (car-surface.ts). `applyNodePatch` has it in the key a build is kept by */
-const isCarSurface = (material: THREE.Material | null | undefined): boolean => material?.customProgramCacheKey().includes("|np:car-surface") === true;
+/**
+ * A car's body or anything else patched as one (car-surface.ts), and a city's traffic (traffic-cars.ts): a white car at
+ * the kerb went all white as the others drove past it. `applyNodePatch` has it in the key a build is kept by
+ */
+const isCarSurface = (material: THREE.Material | null | undefined): boolean => /\|np:(car-surface|traffic-cars)/.test(material?.customProgramCacheKey() ?? "");
 
 /**
  * The light of another car's beam, as High has it (opponent-beams.ts): the low beam's shape, dark above its cut-off,

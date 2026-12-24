@@ -21,6 +21,8 @@ import type { DamageLevel } from '../sim/car-damage';
 import type { CarClassId } from '../cars/car-registry';
 import { isRaceMinutes, TIMED_RACE_MAX_LAPS } from '../sim/race-length';
 import { entryFields } from './entry-list';
+import { type CityHit, sanitizeCityHit } from './traffic-codec';
+import { TRAFFIC_LEVELS, type TrafficLevel } from '../traffic/level';
 
 // The car state packet travels in binary (state-codec.ts); everything else is JSON
 export {
@@ -279,6 +281,8 @@ export interface LobbySettings {
    * friend on the phone can't tell a driver what is coming. Private rooms only; absent: live
    */
   watchDelayS?: WatchDelayS;
+  /** A free-roam room's traffic, as the host has chosen it; absent: none (a host from before it, or another map) */
+  traffic?: TrafficLevel;
 }
 
 /** The spectator delays a room's host can pick (s); 0 is live */
@@ -638,7 +642,8 @@ export type ControlMessage =
    * `proto`, `sim`: the sender's protocol version and physics revision (absent from older clients). `ai`: the sender
    * knows a room's AI drivers (`LobbyState.ai`); absent from builds before them. `aiMax`: the most AI drivers its build
    * takes (MAX_ROOM_AI); absent from builds before #328, which take LEGACY_ROOM_AI (`helloRoomAiLimit`). `timed`: the
-   * sender knows timed races (`LobbySettings.raceMinutes`, race-length.ts); absent from builds before them
+   * sender knows timed races (`LobbySettings.raceMinutes`, race-length.ts); absent from builds before them. `traffic`:
+   * the sender shows its host's free-roam traffic (traffic-codec.ts); absent from builds before it
    */
   | {
       type: 'hello';
@@ -652,6 +657,7 @@ export type ControlMessage =
       ai?: true;
       aiMax?: number;
       timed?: true;
+      traffic?: true;
       /** Joins to watch, not to drive: a spectator, never on a grid */
       watch?: true;
     }
@@ -673,6 +679,8 @@ export type ControlMessage =
   | { type: 'finish'; id: string; timeS: number; penaltyS: number; laps: number; bestLapMs: number | null; dq?: boolean; tl?: number }
   /** The official result, only ever from the race server or the room's host; final once it no longer changes */
   | { type: 'result'; id: string; final: boolean; rows: OfficialResultRow[] }
+  /** A free-roam guest's car met one of its host's traffic (to the host, traffic-codec.ts) */
+  | ({ type: 'city_hit' } & CityHit)
   /** The driver key, once after hello on a race server's socket (never in a URL): proves the name for the results */
   | { type: 'identify'; driverKey: string }
   /** A driver's valid best lap during a private room's qualifying session (sent to host) */
@@ -1076,6 +1084,8 @@ export function sanitizeLobbySettings(v: unknown, roomKind?: RoomKind): LobbySet
   if (roomKind !== 'public' && WATCH_DELAYS_S.includes(st.watchDelayS as WatchDelayS) && st.watchDelayS !== 0) out.watchDelayS = st.watchDelayS as WatchDelayS;
   // A timed race is a private room's choice: an open race's length is its server's (the start says it)
   if (roomKind !== 'public' && isRaceMinutes(st.raceMinutes)) out.raceMinutes = st.raceMinutes;
+  // A free-roam room's traffic is its host's choice
+  if (roomKind !== 'public' && TRAFFIC_LEVELS.includes(st.traffic as TrafficLevel)) out.traffic = st.traffic as TrafficLevel;
   // Only the package the circuit comes from: a reference left from the room's last mod circuit (settings are merged
   // over the old ones) or one naming another package says nothing about this circuit
   const trackMod = asModRef(st.trackMod);
@@ -1589,6 +1599,7 @@ export function sanitizeControl(v: unknown): ControlMessage | null {
         ...(m.ai === true ? { ai: true as const } : {}),
         ...(typeof m.aiMax === 'number' && Number.isFinite(m.aiMax) ? { aiMax: Math.max(0, Math.min(64, Math.floor(m.aiMax))) } : {}),
         ...(m.timed === true ? { timed: true as const } : {}),
+        ...(m.traffic === true ? { traffic: true as const } : {}),
         ...(m.watch === true ? { watch: true as const } : {}),
       };
     }
@@ -1683,6 +1694,10 @@ export function sanitizeControl(v: unknown): ControlMessage | null {
       if (m.car === undefined) return { type: 'resume', id: m.id.slice(0, 32) };
       const car = sanitizeRejoinRecord(m.car);
       return car ? { type: 'resume', id: m.id.slice(0, 32), car } : null;
+    }
+    case 'city_hit': {
+      const hit = sanitizeCityHit(m);
+      return hit ? { type: 'city_hit', ...hit } : null;
     }
     default:
       return null;

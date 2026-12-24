@@ -68,6 +68,8 @@
   "credits.nissansTitle": "Credits heading for two Nissan Skyline race cars.",
   "credits.pfalzdriverTitle": "Credits heading: three car names. Only 'and' is translated.",
   "credits.sceneryTitle": "Credits heading: 3D scenery placed beside the RISE Motordrome circuit (a circuit name, not translated).",
+  "credits.citySoundsTitle": "Credits heading: recordings heard in the free-roam city. Free roam is named as in game.circuitType.freeroam.",
+  "credits.citySoundsNote": "What was done to the recordings listed below it (by other people, from Freesound). Levelled: brought to one loudness.",
   "credits.rightsBody": "'me' is the game's solo developer.",
   "credits.builtWith": "Keep the product and licence names (Next.js, React, Three.js, Tailwind CSS, GNU AGPL v3.0) as they are.",
   "browser.search": "Label of the search field in the circuit and car browsers.",
@@ -278,6 +280,7 @@
   "loading.tipFreeCamera": "{freeKey}, {tvKey}: key names, e.g. F7 and F8. Trackside TV = TV-style cameras beside the track.",
   "loading.tipLine": "{key}: a key name, e.g. R. The braking line is the drawn ideal line on the road.",
   "loading.tipBoost": "Boost = the hybrid battery's extra power.",
+  "loading.tipQuickMenu": "Loading screen tip on a free-roam map. {button}: a key or a controller's or wheel's button, e.g. 5, Y or Button 4. Quick menu, change car, settings: the words of hud.quickMenu.",
   "loading.tipAltitude": "{altitude}: metres above sea level, already formatted.",
   "loading.ready": "Loading finished.",
   "loading.startingUp": "Loading screen status before anything has started to arrive (the game's code is still starting). Short, like a status line.",
@@ -870,5 +873,7 @@
   "physicsLost.failedBody": "Notice over the game when its physics engine could not start in this browser, or stopped. Physics = the simulation that drives the cars.",
   "physicsLost.circuitTitle": "Notice: the circuit loaded has no road the cars can drive on (an imported circuit).",
   "physicsLost.circuitAction": "Button: opens the game's default circuit instead.",
-  "physicsLost.downloadTitle": "Notice: the circuit's file could not be downloaded."
+  "physicsLost.downloadTitle": "Notice: the circuit's file could not be downloaded.",
+  "title.raceAiPickCircuit": "Small line under 'Race AI' while a free-roam map is loaded: pressing it opens the circuit list.",
+  "circuitBrowser.freeRoamHint": "What a free-roam map is, in the circuit list of a private room."
 }

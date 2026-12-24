@@ -8,12 +8,13 @@ import { SpotterEngine } from "@/lib/sim/spotter";
 import { FlagCues } from "@/lib/sim/flag-cues";
 import { text as tx } from "@/lib/text";
 import { perLanguage } from "@/lib/per-language";
-import { TURN_METADATA, createTrackSampleBuffer, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData, type TrackProjectionResult } from "@/lib/track-data";
+import { TURN_METADATA, createTrackSampleBuffer, getActiveTrackSource, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData, type TrackProjectionResult } from "@/lib/track-data";
 import { AUTOPILOT_REF_BASE, LINE_CHECK_REF_BASE, QualifyingSession } from "@/lib/sim/qualifying";
 import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
 import { trackColliders } from "@/lib/sim/track-colliders";
 import { hotLapStartPoint, type SimulatorCar } from "@/lib/sim/simulator-car";
 import { setCornerRigContext, setCornerRigRenderer, type WheelSeating } from "@/lib/render/corner-rig";
+import { setNodeSession } from "@/lib/render/node-patches";
 import { measureArchRoom, type ArchCorner, type ArchRoomMeasure } from "@/lib/render/arch-room";
 import { archRoomOf } from "@/lib/render/arch-room-table";
 import { meanTyreLook, setFieldTyreLook, tyreLooksFromTelemetry, type TyreLook } from "@/lib/render/tyre-look";
@@ -79,13 +80,14 @@ import { createVenueNightLighting, type VenueNightLighting } from "@/lib/render/
 import { createFloodLights, type FloodLights } from "@/lib/render/flood-lights";
 import { BAKED_AO, FLOOD, PROBES, lightingOn } from "@/lib/render/lighting-look";
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
-import { installProbeGrid, type CorridorLine, type ProbeBakeJob, type ProbeGridUniforms } from "@/lib/render/probe-grid";
+import { installProbeGrid, setProbeGrid, type CorridorLine, type ProbeBakeJob, type ProbeGridUniforms } from "@/lib/render/probe-grid";
 import { openProbeUniforms, ProbeGrid } from "@/lib/render/probe-grid-host";
 import { cityCoversSky, updateCityScenery } from "@/lib/render/city-scenery";
 import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-screens";
 import { applyCircuitNightLights, circuitNightSpec } from "@/lib/render/circuit-night-lights";
 import { createCrowds, crowdsRequested, type CrowdTier, type Crowds } from "@/lib/render/crowds";
 import { createFlagPanels, flagPanelsRequested, type FlagCarPose, type FlagPanels } from "@/lib/render/flag-panels";
+import { createStreetEvents, type StreetEventsSession } from "@/lib/street-events/session";
 import { FlashTimer, HeadlightButton } from "@/lib/input/headlight-button";
 import { floodPlayerOnly, lightCarByLamps, prepareCarForLamps } from "@/lib/render/car-lamp-light";
 import { extFxOfRig } from "@/lib/render/car-ext-fx";
@@ -126,7 +128,7 @@ import { LiveBrakingGuide } from "@/lib/sim/live-braking-guide";
 import { sampleProfile, type BrakingGuide } from "@/lib/sim/speed-profile";
 import { evaluateDynamicBrakingUrgency } from "@/lib/sim/track-occupancy";
 import { opponentLiveryOf, SimVisualFxManager } from "@/lib/sim/visual-fx";
-import { AiOpponentField, raceDriversFor, type AiDriverDef } from "@/lib/sim/ai-opponents";
+import { AiOpponentField, raceDriversFor, remoteContactBox, remoteContactMass, type AiDriverDef } from "@/lib/sim/ai-opponents";
 import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
 import { followPlacements, V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
@@ -156,6 +158,12 @@ import { damageStatusOf, PlayerDamageFeed, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WID
 import { COOL_DOWN_CAP_MS, CoolDown } from "@/lib/sim/cool-down";
 import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
+import { isFreeRoamMap } from "@/lib/track-registry";
+import { activeStreets } from "@/lib/streets";
+import { announceBackOnRoad, LyingCarWatch, placeBeforeGate, placeOnRoad, setRoadMover, type BackOnRoad, type BackOnRoadReason, type RoadProbe } from "@/lib/back-on-road";
+import { QuickMenuInput } from "@/lib/quick-menu/input";
+import { quickMenu } from "@/lib/quick-menu/store";
+import { activeStreetEvents, type StreetGate } from "@/lib/street-events/data";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
 import { lightCarMemory } from "@/lib/render/car-memory";
 import { graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
@@ -337,7 +345,7 @@ import {
   WEBGPU_UNBUILT_RUNGS,
 } from "@/lib/render/adaptive-quality";
 import { pageBuild } from "@/lib/build-id";
-import { addContactShadow, seatContactShadow, setContactShadowLook } from "@/lib/render/contact-shadow";
+import { addContactShadow, seatContactShadow, setContactShadowLamps, setContactShadowLook } from "@/lib/render/contact-shadow";
 import {
   buildKeyLookup,
   HUD_TOGGLE_EVENT,
@@ -393,9 +401,17 @@ import { timeTrialConditions } from "@/lib/sim/time-trial-lock";
 import { putOwnSetupBack, putRaceFixedSetup, raceHoldsFixedSetup } from "@/lib/sim/race-fixed-setup";
 import { axleSlipFromTelemetry, createAxleSlipSample } from "@/lib/sim/tyre-slip";
 import { carMirrorsOn, clampFov, DEFAULT_KEYBOARD_TUNING, type PlayerSettings } from "@/lib/settings/player-settings";
+import { freeRoamDamage } from "@/lib/settings/free-roam-damage";
+import { trafficLevel } from "@/lib/settings/traffic-level";
+import { peopleShare } from "@/lib/people/level";
 import { sharedMusic, type NowPlaying } from "@/lib/audio/bgm-controller";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
+import { feedStreetMap } from "@/lib/street-map";
+import type { TrafficCar } from "@/lib/traffic/car";
 import { MusicDirector } from "@/lib/audio/music-director";
+import musicCutData from "@/lib/audio/music-cuts.json";
+import { mulberry32 } from "@/lib/audio/ui-sound";
+import { MusicCutDirector, shotAt, type MusicShot } from "@/lib/replay/music-cut-director";
 import { noteDrivingFrame, noteDrivingInput, noteFrameGraphics } from "@/lib/render/frame-stats";
 import { frameHoldOf, noteUsageAutoStep, noteUsagePressure, noteUsageQuality, noteUsageRecovery, noteUsageRender } from "@/lib/net/usage-render";
 import { CLIP_SOUND_PREROLL_S, clipFrameCount, clipSampleCount, type ClipSink } from "@/lib/replay-clip/clip-sink";
@@ -512,6 +528,8 @@ interface ClipRun {
   endS: number;
   /** The camera both passes film from (the car followed can't change while a clip runs either) */
   cameraMode: CameraMode;
+  /** A clip with the music under Music replay: its camera cuts, taken in the sound pass and played back for the picture */
+  shots: MusicShot[] | null;
   sound: ClipSoundPass | null;
   index: number;
   total: number;
@@ -542,6 +560,8 @@ const KB_CLUTCH_IN_S = 0.08;
 const KB_CLUTCH_OUT_S = 0.4;
 /** Holding the camera key or button this long opens the seat panel; a shorter press changes the view */
 const SEAT_PANEL_HOLD_MS = 450;
+/** A scrub of the replay's timeline holds Music replay's cuts for this long after its last move */
+const MUSIC_CUT_SCRUB_HOLD_MS = 500;
 
 /**
  * Session flow: assets loading → "press any key" → title menu → (first-run / controls setup) → driving.
@@ -619,6 +639,13 @@ const RETIRED_SAID_S = 3;
 
 /** How long a car put out by damage in practice stays put before it starts a flying lap, repaired (s of driving) */
 const PRACTICE_WRECK_HOLD_S = 1.5;
+
+/**
+ * Free roam's back on the road: how long the Restart button is held for it where it has no button of its own (long
+ * enough to be no tap), and how soon after one it can be asked for again (ms)
+ */
+const ROAD_HOLD_MS = 500;
+const ROAD_MOVE_AGAIN_MS = 500;
 
 /** Telemetry-out rate (Hz) */
 const TELEMETRY_OUT_HZ = 60;
@@ -1072,6 +1099,8 @@ export interface ReplayUi {
   speed: number;
   /** True only in solo Practice and active regular AI races (never online rooms, Weekly Challenge, or Qualifying) */
   canFlashback: boolean;
+  /** The view Music replay has on screen (null or absent: the player's own) */
+  musicCamera?: CameraMode | null;
   /** Which car the replay camera is currently following ("player" or an AI/peer ID) */
   focusedCarId: string;
   /** Cars recorded in this replay, ordered with player first */
@@ -1303,6 +1332,10 @@ export class DriveSession {
   readonly replayTogglePlay: () => void;
   readonly replaySeek: (timeS: number) => void;
   readonly replaySpeed: (speed: number) => void;
+  /** Music replay switched on: a paused or slowed replay plays at 1x */
+  readonly replayPlayForMusic: () => void;
+  /** The view Music replay has on screen (null: the player's own) */
+  readonly musicReplayCamera: () => CameraMode | null;
   readonly replayStepFrame: (dir: 1 | -1) => void;
   readonly replayFocusCar: (carId: string) => void;
   readonly replayCycleCar: (dir: 1 | -1) => void;
@@ -1396,6 +1429,8 @@ export class DriveSession {
       settings: initialSettings,
     } = host;
 
+    /** A free-roam map (free-roam.ts): no laps, limits, racing line, crowd or marshals */
+    const freeRoam = isFreeRoamMap(trackId);
     let disposed = false;
     const pendingIdle = new Set<() => void>();
     const scheduleSessionIdle = (
@@ -1565,6 +1600,7 @@ export class DriveSession {
     const onRecoveryAsk = (e: Event) => {
       const asked = (e as CustomEvent<unknown>).detail;
       if (asked === "tow" || asked === "retire") recoveryAsked = asked;
+      else if (asked === "road") moveToRoad("asked");
     };
     window.addEventListener(RECOVERY_EVENT, onRecoveryAsk);
     /**
@@ -1720,6 +1756,14 @@ export class DriveSession {
      */
     const music = sharedMusic();
     const musicDirector = new MusicDirector();
+    /** Music replay: the replay camera cuts in time with its music (replay/music-cut-director.ts) */
+    const musicCuts: Readonly<Record<string, { cutsS: readonly number[] }>> = musicCutData;
+    const musicCut = new MusicCutDirector((id) => musicCuts[id]?.cutsS, mulberry32((Math.random() * 2 ** 32) >>> 0));
+    /** A scrub holds Music replay's cuts until this time (ms): the timeline is being dragged */
+    let musicCutHoldMs = 0;
+    /** The director's view on screen (null: the player's own): a change of it starts the smoothed cameras over */
+    let musicCutShown: CameraMode | null = null;
+    let musicShotShown: number | null = null;
     const applyMusicSettings = (s: PlayerSettings) => {
       const a = s.audio;
       music.setLevels({
@@ -1734,6 +1778,8 @@ export class DriveSession {
       music.setDisabled(new Set(a.musicOff));
     };
     const stopNowPlaying = music.subscribe((nowPlaying) => this.publish({ nowPlaying }));
+    // The OS's media controls (lock screen, media keys, headphone buttons): Pause and Play are the title's music switch
+    const stopMusicRemote = music.setRemote((on) => setSettings((prev) => ({ ...prev, audio: { ...prev.audio, musicMuted: !on } })));
     this.nextTrack = () => music.playNextInPool();
     this.unlockAudio = () => {
       if (disposed) return;
@@ -2100,6 +2146,8 @@ export class DriveSession {
      * (the room's rules) or practice's (the Practice damage setting), each change handed to the car once
      */
     const damageFeed = new PlayerDamageFeed();
+    /** What hits do to the player's car in practice: on a free-roam map, alone or in a room, its own setting */
+    const soloDamageLevel = (): DamageLevel => (freeRoam ? freeRoamDamage() : settings.practiceDamage);
     /** Practice and time-trial damage, driven alone; repaired with every new run (resetRun) */
     const practiceDamage = new CarDamage(settings.practiceDamage, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M);
     /** Driving time since a hit put the car out in practice (s): the car starts a flying lap, repaired, after a moment */
@@ -2510,6 +2558,97 @@ export class DriveSession {
     const drivenSpeedMs = (): number => (v4Reads() ? v4CarTel!.speedMs : physics.vxMs);
     const drivenPos = (): THREE.Vector3 => (v4Reads() ? v4Pos : physics.worldPosition);
     const drivenQuat = (): THREE.Quaternion => (v4Reads() ? v4Quat : physics.worldQuaternion);
+
+    // Free roam: back on the road (back-on-road.ts), for the player's key, button and pause menu, and for a car that
+    // fell off the ground, lies on its side or roof, or is wrecked
+    const lyingCar = new LyingCarWatch();
+    const roadGroundHit = createGroundHit();
+    const carAxis = new THREE.Vector3();
+    let roadMovedAtMs = -Infinity;
+    /** Where the car was put, until V4 has published it there: the camera cuts with it (`landOnRoad`) */
+    let roadLanding: BackOnRoad | null = null;
+    // (`gate`: not the nearest street but a sprint's start)
+    const moveToRoad = (reason: BackOnRoadReason, gate?: StreetGate): boolean => {
+      const streets = freeRoam ? activeStreets() : null;
+      const watching = multiplayerSync.watching && multiplayerSync.lobby !== null;
+      if (!streets || disposed || watching || replay.active || !physics.restorePose || raceNow().kind !== "practice") return false;
+      const nowMs = performance.now();
+      // (a key pressed over and over: the car it moves is already there)
+      if (reason === "asked" && !gate && nowMs - roadMovedAtMs < ROAD_MOVE_AGAIN_MS) return false;
+      const { x, z } = drivenPos();
+      const look = carAxis.set(0, 0, 1).applyQuaternion(drivenQuat());
+      const probe: RoadProbe = {
+        groundY: (gx, gz) => (physics.groundQuery?.query(gx, gz, 1e4, roadGroundHit) ? roadGroundHit.height : null),
+        others: [...latestRemotePeers.map((p) => p.position), ...(cityTraffic?.play.sim.takenRound(gate?.x ?? x, gate?.z ?? z, 250) ?? [])],
+      };
+      const to = gate ? placeBeforeGate(streets, gate, probe) : placeOnRoad(streets, x, z, look.x, look.z, probe);
+      if (!to) return false;
+      roadMovedAtMs = nowMs;
+      const at = { x: to.x, y: to.y, z: to.z, yawRad: Math.atan2(to.dirX, to.dirZ), speedMs: 0 };
+      // A wreck or an empty tank can't drive on: a new car (`followPlacements`). Any other keeps its tyres and its fuel,
+      // and is repaired: the way to have that done in a room too, where a guest has no restart
+      const asNew = reason === "wrecked" || drivenTel().fuelKg <= 0 || (v4Reads() && v4Play?.damageStatus()?.terminal === true);
+      repairCar();
+      v4CarMoved = !asNew;
+      try {
+        physics.restorePose(at);
+      } finally {
+        v4CarMoved = false;
+      }
+      if (!asNew) {
+        v4Play?.moveCar(at);
+        v4Play?.servicePit({ newSet: false, repair: true });
+      }
+      physics.aiAutopilot = false;
+      wheelFfb.stop();
+      releaseHeldKeys();
+      immobile.reset();
+      lyingCar.reset();
+      // (in a room: the others pass through it for a moment, as after any rescue)
+      localContactSafety.armSpawnProtection(nowMs);
+      cameraRig.reset();
+      roadLanding = { ...to, reason };
+      announceBackOnRoad(roadLanding);
+      return true;
+    };
+    /** Each frame V4's car is drawn: the first with it where it was put */
+    const landOnRoad = () => {
+      if (!roadLanding) return;
+      const look = carAxis.set(0, 0, 1).applyQuaternion(v4Quat);
+      const turned = (look.x * roadLanding.dirX + look.z * roadLanding.dirZ) / Math.hypot(look.x, look.z);
+      if (Math.hypot(v4Pos.x - roadLanding.x, v4Pos.z - roadLanding.z) > 1 || turned < 0.99) return;
+      roadLanding = null;
+      cameraRig.reset();
+      // V4 puts a car down in first: a driver with the clutch to work gets it in neutral, or it stalls (neutral-spawn.ts)
+      if (physics.restInNeutral) heldKeys.neutral = true;
+    };
+    /** The recovery prompt's way out in free roam: the control on the device the player drives with */
+    const roadWay = (device: ReturnType<typeof resolveActiveClutchBinding>["activeDevice"], nowMs: number): NonNullable<CarTelemetry["recovery"]>["road"] => {
+      const { keys, padButtons, wheel } = settings;
+      const key = keys.backOnRoad?.[0];
+      if (device === "keyboard") return { control: key ? { key: keyLabel(key) } : undefined };
+      const name = (button: Parameters<ReturnType<typeof stallNeutralWords>["wheelButton"]>[0]) => ({ name: stallNeutralWords().wheelButton(button) });
+      if (device === "controller" && padButtons.backOnRoad != null) return { control: { pad: padButtons.backOnRoad } };
+      if (device === "wheel" && wheel.buttons.backOnRoad) return { control: name(wheel.buttons.backOnRoad) };
+      // No button of its own: Restart, held
+      const hold = padRestartHeldSinceMs === null ? 0 : Math.min(1, (nowMs - padRestartHeldSinceMs) / ROAD_HOLD_MS);
+      if (device === "controller" && padButtons.restart != null) return { control: { pad: padButtons.restart }, hold };
+      if (device === "wheel" && wheel.buttons.restart) return { control: name(wheel.buttons.restart), hold };
+      return {};
+    };
+    const takeBackMover = setRoadMover(() => moveToRoad("asked"));
+    // Free roam's quick menu (quick-menu/): what it asks of the drive, and the pad while it is up
+    const quickMenuInput = freeRoam ? new QuickMenuInput() : null;
+    const takeBackQuickMenu = quickMenuInput
+      ? quickMenu.setDrive({
+          backOnRoad: () => moveToRoad("asked"),
+          startSprint: (id) => {
+            const sprint = activeStreetEvents()?.sprints.find((s) => s.id === id);
+            return sprint ? moveToRoad("asked", sprint.start) : false;
+          },
+          giveUpSprint: () => streetEvents?.giveUp(),
+        })
+      : null;
     /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
     let v4OnLapHint = NaN;
     /**
@@ -2617,7 +2756,8 @@ export class DriveSession {
           const sectors = sectorStartsOf(track.samples);
           // (a hill climb's runs are timed with or without sectors; a circuit's laps need its three)
           const p2p = track.pointToPoint;
-          if (p2p) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors, pointToPoint: { finishS: p2p.finishS, startBoxM: runStartBoxM(track) } });
+          if (freeRoam) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors, timed: false });
+          else if (p2p) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors, pointToPoint: { finishS: p2p.finishS, startBoxM: runStartBoxM(track) } });
           else if (sectors !== null) v4Lap = new V4LapClock({ lapLengthM: track.totalLengthM, sectorStartsM: sectors });
         }
         hud?.setLapClock(v4Lap);
@@ -2920,6 +3060,8 @@ export class DriveSession {
 
     let renderer: THREE.WebGLRenderer;
     const prepared = host.prepared ?? null;
+    // What this session draws on, for what WebGL and WebGPU do in different ways (node-patches.ts nodeSessionActive)
+    setNodeSession(prepared !== null);
     // The wheels' WebGL-only seating shortcuts (corner-rig.ts): decided once, before anything is seated
     setCornerRigRenderer(prepared !== null);
     /**
@@ -3126,6 +3268,13 @@ export class DriveSession {
           physics.restorePose({ x: p.x, z: p.z, yawRad: Math.atan2(p.tx, p.tz), speedMs, s: lane.trackSAt(m), pitLane: true });
           v4Play?.respawn();
           v4PitLane.respawned();
+          return true;
+        },
+        // ...or anywhere, for the checks of a free-roam map's streets
+        toPose: (x: number, z: number, yawRad: number, speedMs: number) => {
+          if (!physics.restorePose || raceNow().kind === "mp") return false;
+          physics.restorePose({ x, z, yawRad, speedMs, s: physics.sMeters });
+          v4Play?.respawn();
           return true;
         },
       };
@@ -3418,7 +3567,7 @@ export class DriveSession {
     /** A league's broadcast feed (broadcast-feed.ts): no driving aids drawn on the road, the race on the TV cameras */
     const broadcastFeed = isBroadcastFeed();
     // (never in a replay either: racing-line-shown.ts; the frame loop passes the replay's state, declared further down)
-    const lineShown = (on: boolean, replaying = false) => racingLineShown({ on, broadcastFeed, phase: appPhaseNow, replaying });
+    const lineShown = (on: boolean, replaying = false) => racingLineShown({ on, broadcastFeed, phase: appPhaseNow, replaying, freeRoam });
     /** The last frame was a replay's: the frame that starts one takes the edge lines off, then the line is left alone */
     let lineReplayWas = false;
     builtCircuit.racingLineMesh.visible = lineShown(settings.racingLine);
@@ -3462,6 +3611,82 @@ export class DriveSession {
     /** The circuit's video screens (circuit-screens.ts): set up once its model is in */
     let circuitScreens: CircuitScreens | null = null;
     const lampSpec = track.nightLighting ? null : circuitNightSpec(trackId);
+    /** The free-roam city's own night (city-night.ts), in once its module is: no circuit downloads it */
+    let cityNight: typeof import("@/lib/render/city-night") | null = null;
+    const cityNightIn =
+      freeRoam && lightingOn("city")
+        ? import("@/lib/render/city-night").then((m) => void (cityNight = m), (err) => console.warn("[night] the city stays dark:", err))
+        : null;
+    /** The free-roam city's traffic (city-traffic.ts): in when its files are, and nothing waits for them */
+    let cityTraffic: import("@/lib/render/city-traffic").CityTraffic | null = null;
+    /** Whose cars those are: the player's own, or in a private room the host's (room-traffic.ts) */
+    let roomTraffic: import("@/lib/traffic/room-traffic").RoomTraffic | null = null;
+    const trafficNear: TrafficCar[] = [];
+    let trafficNearCount = 0;
+    const trafficFiles = freeRoam && !bareRequested() ? getActiveTrackSource().raw.traffic : undefined;
+    if (trafficFiles) {
+      void import("@/lib/render/city-traffic")
+        .then((m) => m.loadCityTraffic(trafficFiles, (Math.random() * 2 ** 32) >>> 0))
+        .then(async (made) => {
+          if (!made) return;
+          const { RoomTraffic } = await import("@/lib/traffic/room-traffic");
+          const { group } = made.cars;
+          venueNight?.light?.(group);
+          // Later than the loading's warm-up: its programs are built before anything is drawn with them (WebGPU builds them as it draws)
+          if (warmupSettled && !webgpuKit && !disposed) await renderer.compileAsync(group, camera, scene).catch(() => undefined);
+          if (disposed) {
+            made.dispose();
+            return;
+          }
+          const hit = createGroundHit();
+          made.play.ground = (x, z, y) => (physics.groundQuery?.query(x, z, y + 2, hit) ? hit.height : null);
+          made.pieces.ground = made.play.ground;
+          made.play.sim.state.onCrash = (c) => {
+            citySound?.crash(c);
+            made.pieces.crash(c, visualFx.crashSink, visualFx.crashShare, made.play.sim.timeS);
+          };
+          scene.add(group);
+          cityTraffic = made;
+          roomTraffic = new RoomTraffic(made.play, multiplayerSync);
+          if (profiling) (window as unknown as { __lcTraffic?: unknown }).__lcTraffic = made;
+        }, (err) => console.warn("[traffic] the streets stay empty:", err));
+    }
+    /** The people on a free-roam city's pavements (city-people.ts), in the same way; on Low none are even loaded */
+    let cityPeople: import("@/lib/render/city-people").CityPeople | null = null;
+    const peopleFiles = freeRoam && !bareRequested() ? getActiveTrackSource().raw.people : undefined;
+    const peopleMuch = peopleFiles ? peopleShare(settings.graphics.quality, touchGraphics) : 0;
+    if (peopleFiles && peopleMuch > 0) {
+      void import("@/lib/render/city-people")
+        .then((m) => m.loadCityPeople(peopleFiles, (Math.random() * 2 ** 32) >>> 0, peopleMuch))
+        .then(async (made) => {
+          if (!made) return;
+          const { group } = made.draw;
+          venueNight?.light?.(group);
+          if (warmupSettled && !webgpuKit && !disposed) await renderer.compileAsync(group, camera, scene).catch(() => undefined);
+          if (disposed) {
+            made.dispose();
+            return;
+          }
+          scene.add(group);
+          cityPeople = made;
+          if (profiling) (window as unknown as { __lcPeople?: unknown }).__lcPeople = made;
+        }, (err) => console.warn("[people] the pavements stay empty:", err));
+    }
+    /** The world's time the cars the people keep clear of have come by this frame (s) */
+    let peopleDtS = 0;
+    const keepPeopleClear = (root: THREE.Object3D) => cityPeople?.keepClearOfRig(root, remoteContactBox(undefined), peopleDtS);
+    /** What the free-roam city sounds like (city-sound.ts), and how far its lamps are on: its night begins with them */
+    let citySound: import("@/lib/audio/city/city-sound").CitySound | null = null;
+    let cityLampShare = 0;
+    if (freeRoam && !bareRequested()) {
+      void import("@/lib/audio/city/city-sound").then((m) => {
+        if (disposed) return;
+        citySound = new m.CitySound(activeStreets());
+        if (profiling) (window as unknown as { __lcCity?: unknown }).__lcCity = citySound;
+      }, (err) => console.warn("[city] the city stays silent:", err));
+    }
+    /** How far the lamps are on with the sun this high: a city's come on before a circuit's */
+    const lampShareOf = (elevationDeg: number) => (cityNight ? cityNight.cityLightShare(elevationDeg) : nightShareOf(elevationDeg));
     /**
      * WebGPU (Ultra): the night's material patches (the circuit lamps' map, the lamps' light on the cars, the other
      * cars' beams) go on at load on every session, day ones included. Put on later, the first rain or dusk patched
@@ -3485,31 +3710,37 @@ export class DriveSession {
      */
     const ensureVenueNight = (root: THREE.Object3D) => {
       if (venueNight || disposed) return;
-      if (!track.nightLighting && !(lampSpec && nightPossible())) return;
+      if (!track.nightLighting && !((lampSpec || cityNight) && nightPossible())) return;
       const modelLamps = lampSpec ? applyCircuitNightLights(root, track, lampSpec) : [];
-      const mode = lampSpec?.mode ?? "floodlit";
+      const mode = cityNight ? "lamps" : (lampSpec?.mode ?? "floodlit");
       // WebGL Medium / High: the nearest lamps as real lights on the cars (the count is fixed for the session)
       const startQuality = renderQuality(settings.graphics.quality);
       // (the owner's option `?lever-flood2=on`: High's two nearest lamps, shader-levers.ts)
       const floodCount = startQuality === "high" ? (leverOptIn("flood2") ? 2 : FLOOD.webglLightsHigh) : startQuality === "medium" ? FLOOD.webglLightsMedium : 0;
       const flood = !webgpuKit && nightLights === null && floodCount > 0 && !touchGraphics && lightingOn("flood");
-      venueNight = createVenueNightLighting(root, track, track.nightLighting ?? {}, {
-        mode,
-        keyScale: lampSpec?.keyScale,
-        modelLamps,
-        poolsSwitchable: nightLights !== null,
-        poolHandoff: flood,
-      });
+      venueNight = cityNight
+        ? cityNight.createCityNight(root, { streets: activeStreets(), poolHandoff: flood })
+        : createVenueNightLighting(root, track, track.nightLighting ?? {}, {
+            mode,
+            keyScale: lampSpec?.keyScale,
+            modelLamps,
+            poolsSwitchable: nightLights !== null,
+            poolHandoff: flood,
+          });
+      if (!venueNight) return;
+      if (cityTraffic) venueNight.light?.(cityTraffic.cars.group);
+      if (cityPeople) venueNight.light?.(cityPeople.draw.group);
       // The lamps' glow and glare points as sized sprites (WebGPU draws a point one pixel wide)
       webgpuKit?.pointsAsSprites(venueNight.group);
       if (flood) floodLights = createFloodLights(venueNight, floodCount);
       // `?profile`: the lamps on the cars, to switch on and off in one session (A/B frame times under the same load)
       if (profiling && floodLights) (window as unknown as { __lcFlood?: FloodLights }).__lcFlood = floodLights;
-      nightLights?.setLamps(venueNight.lampLights);
+      // (a city has too many lamps for the clustered lights: its map keeps them all)
+      nightLights?.setLamps(cityNight ? [] : venueNight.lampLights);
       venueNight.setQuality(renderQuality(settings.graphics.quality));
-      venueNight.setNight(nightShareOf(getTrackEnv().weather.sun.elevationDeg));
+      venueNight.setNight(lampShareOf(getTrackEnv().weather.sun.elevationDeg));
       scene.add(venueNight.group);
-      if (mode === "floodlit") env.setFloodlitNight(venueNight.look);
+      if (mode === "floodlit" || cityNight) env.setFloodlitNight(venueNight.look);
       // the cars take the lamps' light too (car-lamp-light.ts): their materials compile for it now, not under a lamp
       if (mode === "lamps" || floodLights) {
         // (a car whose materials are new takes the grid's patch first here too)
@@ -3522,6 +3753,7 @@ export class DriveSession {
     // The other cars' headlights on the road (opponent-beams.ts): set up with the night, on every circuit
     let opponentBeams: OpponentBeams | null = null;
     const beamScratch: HeadlightBeam[] = [];
+    const trafficLight = { lights: false, night: 0 };
     /** The lamps a wet road could mirror this frame (wet-road-lamps.ts), reused frame to frame */
     const wetLampScratch: WetLamp[] = [];
     const ensureOpponentBeams = (root: THREE.Object3D) => {
@@ -3532,6 +3764,8 @@ export class DriveSession {
     let crowds: Crowds | null = null;
     // The marshal posts' flag panels (flag-panels.ts): what race control shows, at the posts it shows it at
     let flagPanels: FlagPanels | null = null;
+    // A free-roam map's speed traps and sprints (street-events/)
+    let streetEvents: StreetEventsSession | null = null;
     /**
      * The cars race control reads each frame, and the poses they are written into. A frame fills the pool's poses
      * again instead of building a new one per car: the flag posts read them within the call and keep nothing
@@ -3591,8 +3825,7 @@ export class DriveSession {
       carTreesChanged = true;
     };
     const patchCarsForProbes = (why: string) => {
-      const uniforms = probeUniforms;
-      if (!uniforms) return;
+      if (!probeUniforms) return;
       carTreesChanged = false;
       if (probeGrid) probeGrid.timing.carSweeps++;
       let patched = 0;
@@ -3604,7 +3837,7 @@ export class DriveSession {
           }
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
-          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, uniforms, true)) patched++;
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, true)) patched++;
         });
       }
       if (patched > 0 && profiling) console.info(`[probes] ${patched} car materials patched (${why})`);
@@ -3668,6 +3901,7 @@ export class DriveSession {
       const grid = new ProbeGrid(lines, canyon, probeUniforms);
       probeGrid = grid;
       probeUniforms = grid.uniforms;
+      setProbeGrid(grid.uniforms);
       const seen = new Set<THREE.Material>();
       root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -3675,7 +3909,7 @@ export class DriveSession {
         for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
           if (seen.has(m)) continue;
           seen.add(m);
-          installProbeGrid(m, grid.uniforms);
+          installProbeGrid(m);
         }
       });
       patchCarsForProbes("grid made");
@@ -3766,10 +4000,11 @@ export class DriveSession {
     const noLampLight = new THREE.Color(0, 0, 0);
     const darkOpponentForLamps = (root: THREE.Object3D) => lightCarByLamps(root, noLampLight, performance.now());
     // Track_Collider_Road / surface colliders and Track_Collider_Wall_* barriers for the f12026-car
-    void builtCircuit.trackRoot.then((root) => {
+    void (cityNightIn ? cityNightIn.then(() => builtCircuit.trackRoot) : builtCircuit.trackRoot).then((root) => {
       if (disposed) return;
       noteLoadStep("circuit in: the session takes it on");
       trackRoot = root;
+      if (cityCoversSky() && lightingOn("city")) env.setTown(true);
       depthPrepass?.setRoot(root);
       // A circuit baked with occlusion (scripts/tracks/bake-ao.mjs) draws it; one without draws as before
       if (lightingOn("bakedao") && installVertexOcclusion([root], BAKED_AO.directShare)) console.info("[light] baked occlusion on the circuit");
@@ -3792,7 +4027,7 @@ export class DriveSession {
         if (profiling) (window as unknown as { __lcGrass?: unknown }).__lcGrass = grassEdge;
       }
       // After the attach: the marshals without posts stand on the colliders' ground
-      if (!bareRequested() && crowdsRequested()) {
+      if (!bareRequested() && !freeRoam && crowdsRequested()) {
         crowds = createCrowds(root, track, physics.groundQuery ?? null, trackId.length * 7919 + trackId.charCodeAt(0));
         if (crowds) {
           crowds.setTier(crowdTier());
@@ -3800,12 +4035,19 @@ export class DriveSession {
           if (profiling) (window as unknown as { __lcCrowds?: unknown }).__lcCrowds = crowds.survey;
         }
       }
-      if (!bareRequested() && flagPanelsRequested()) {
+      if (!bareRequested() && !freeRoam && flagPanelsRequested()) {
         flagPanels = createFlagPanels(root, track, physics.groundQuery ?? null);
         if (flagPanels) {
           scene.add(flagPanels.group);
           staticShadowRoots.add(flagPanels.group);
           if (profiling) (window as unknown as { __lcFlagPanels?: unknown }).__lcFlagPanels = flagPanels.survey;
+        }
+      }
+      if (!bareRequested() && freeRoam) {
+        streetEvents = createStreetEvents(physics.groundQuery ?? null);
+        if (streetEvents) {
+          scene.add(streetEvents.group);
+          staticShadowRoots.add(streetEvents.group);
         }
       }
       // Ultra on WebGPU: signs, marker boards and vests shine back in the headlights (`?ultra-retro=off` leaves it out)
@@ -5161,6 +5403,8 @@ export class DriveSession {
       this.resetRun("restart");
       putTimeTrialOn(false);
       // A solo lap from the boards' start; qualifying's and a career drive's at the car's own pace
+      // (a free-roam map has no lap to start: back to where the drive began, at a standstill)
+      if (freeRoam) return physics.resetToStartGrid(false);
       physics.resetToStartGrid(true, 0, undefined, false, careerFairStart || quali !== null);
     };
     this.setLiveTuner = (asked) => {
@@ -5339,6 +5583,8 @@ export class DriveSession {
     };
     this.setCameraOverride = (next: CameraMode | null) => {
       if (disposed) return;
+      // A view picked by hand while Music replay holds the camera shows until the next cut
+      if (next !== "free" && cameraOverride !== "free" && replay.active && !clipRun) musicCut.pick(next ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
       if (cameraOverride === next) return;
       if (next === null) {
         clearCameraOverride();
@@ -5362,8 +5608,9 @@ export class DriveSession {
     };
     this.toggleTvCamera = () => {
       if (disposed) return;
-      this.setCameraOverride(cameraOverride === "tv_side" ? null : "tv_side");
+      this.setCameraOverride((this.musicReplayCamera() ?? cameraOverride) === "tv_side" ? null : "tv_side");
     };
+    this.musicReplayCamera = () => (replay.active && !clipRun && cameraOverride !== "free" ? musicCut.camera : null);
     this.resetFreeCamera = () => {
       if (!disposed) cameraRig.freeCamera.reset();
     };
@@ -5733,6 +5980,12 @@ export class DriveSession {
           break;
         case "flyingLap":
           this.restartFlyingLap();
+          break;
+        case "backOnRoad":
+          moveToRoad("asked");
+          break;
+        case "quickMenu":
+          if (quickMenuInput && appPhaseNow === "driving" && !this.snapshot.paused && !this.snapshot.seatPanel && !replay.active) quickMenu.send("toggle");
           break;
         case "replay":
           this.toggleReplay();
@@ -6129,6 +6382,7 @@ export class DriveSession {
         playing: rp.playing,
         speed: rp.speed,
         canFlashback: rp.active && canFlashbackNow(),
+        musicCamera: this.musicReplayCamera(),
         focusedCarId: rp.focusedCarId,
         cars: rp.cars,
         lapMarkers: rp.lapMarkers,
@@ -6452,6 +6706,11 @@ export class DriveSession {
         sinceMs: performance.now(),
       };
       run.sound = pass;
+      // The director takes over afresh with each try, so the cuts kept are the ones under this sound
+      if (run.shots) {
+        run.shots.length = 0;
+        musicCut.release();
+      }
       rp.timeS = run.startS - pass.prerollS;
       rp.prevTimeS = rp.timeS;
       rp.speed = 1;
@@ -6459,7 +6718,24 @@ export class DriveSession {
       audio?.setMuted(settings.audio.muted);
       audio?.resync();
       this.unlockAudio();
-      void startMixTap(ctx, mix, (first, left, right) => {
+      // With the music: the cars' mix and the music summed (the music carried over from its own context)
+      const feed = run.sink.sound?.music ? music.clipFeed(ctx) : null;
+      let taken: AudioNode = mix;
+      if (feed) {
+        taken = ctx.createGain();
+        mix.connect(taken);
+        feed.node.connect(taken);
+      }
+      const release = () => {
+        if (!feed) return;
+        feed.stop();
+        try {
+          mix.disconnect(taken);
+        } catch {
+          // Gone with its context
+        }
+      };
+      void startMixTap(ctx, taken, (first, left, right) => {
         const w = pass.window;
         if (clipRun !== run || run.sound !== pass || pass.held || !w) return;
         w.take(first, left, right, (l, r) => run.sink.sound?.pcm(l, r));
@@ -6474,12 +6750,25 @@ export class DriveSession {
         if (clipRun === run) startClipPicture(run);
       }).then(
         (tap) => {
-          if (clipRun !== run || run.sound !== pass || pass.held) return tap?.stop();
-          if (!tap) return endClip(false);
-          pass.tap = tap;
+          if (clipRun !== run || run.sound !== pass || pass.held) {
+            release();
+            return tap?.stop();
+          }
+          if (!tap) {
+            release();
+            return endClip(false);
+          }
+          pass.tap = {
+            sampleRate: tap.sampleRate,
+            stop: () => {
+              tap.stop();
+              release();
+            },
+          };
           run.sink.sound?.begin(tap.sampleRate);
         },
         () => {
+          release();
           if (clipRun === run && run.sound === pass) endClip(false);
         }
       );
@@ -6513,6 +6802,7 @@ export class DriveSession {
         endS,
         // Both passes see the replay from the same camera and car: the sound's voices and panning follow them
         cameraMode: cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA,
+        shots: settings.hud.musicReplay && sink.sound?.music && cameraOverride !== "free" ? [] : null,
         sound: null,
         index: 0,
         total: clipFrameCount(startS, endS, sink.fps),
@@ -6631,9 +6921,16 @@ export class DriveSession {
       audio?.resync();
       publishReplayUi();
     };
+    // Music replay switched on: the replay plays at 1x, where the camera cuts (from the start, if it stood at its end)
+    this.replayPlayForMusic = () => {
+      if (clipRun || !replay.active) return;
+      if (replay.speed !== 1) this.replaySpeed(1);
+      if (!replay.playing) this.replayTogglePlay();
+    };
     this.replaySeek = (tS) => {
       if (clipRun) return;
       replayReel = null;
+      musicCutHoldMs = performance.now() + MUSIC_CUT_SCRUB_HOLD_MS;
       replay.timeS = THREE.MathUtils.clamp(tS, replay.buffer.startS, replay.buffer.endS);
       audio?.resync();
       publishReplayUi();
@@ -8718,14 +9015,28 @@ export class DriveSession {
       }
       // The headset's hand controllers drive as a pad of their own, after any pad plugged in (vr/xr-pad.ts)
       const vrPad = vr.readPad();
+      // Free roam's quick menu is for a car being driven with nothing over it; its pad buttons never reach the car
+      const quickMenuAllowed =
+        quickMenuInput !== null &&
+        appPhaseNow === "driving" &&
+        !this.snapshot.paused &&
+        !this.snapshot.seatPanel &&
+        !gpuLost &&
+        !replay.active &&
+        !renderer.xr.isPresenting &&
+        !(multiplayerSync.watching && multiplayerSync.lobby !== null);
+      // Night or rain picked in the menu pauses the drive while the lights compile (compileForRelight): it waits that out
+      const quickMenuWaits = this.snapshot.preparingLights && quickMenu.isOpen();
+      const carPads = quickMenuInput && !quickMenuWaits ? quickMenuInput.before(pads, settings, nowMs, quickMenuAllowed) : pads;
       const device = deviceInput.read(
-        vrPad ? [...pads, vrPad] : pads,
+        vrPad ? [...carPads, vrPad] : carPads,
         settings,
         dtSeconds,
         vehicleNow,
         gyroSteer,
         phoneTiltOn ? readPhoneTilt : undefined,
       );
+      if (!quickMenuWaits) quickMenuInput?.after(device, nowMs, quickMenuAllowed);
       const appPhase = appPhaseNow;
       const inMenu = appPhase !== "driving";
       // The last frames behind the loading screen (settleWarmup): drawn as the drive's first ones, with nothing stepped
@@ -8869,6 +9180,7 @@ export class DriveSession {
       // With the GPU lost the notice over the game has the buttons: the pad's Menu must not open the pause menu under it
       let lightsPressed = false;
       let mfdPagePressed = false;
+      const roadButtonBound = device.source === "wheel" ? settingsNow.wheel.buttons.backOnRoad != null : settingsNow.padButtons.backOnRoad != null;
       const towButtonBound = device.source === "wheel" ? settingsNow.wheel.buttons.towToPit != null : settingsNow.padButtons.towToPit != null;
       if (!inMenu && !gpuLost) {
         for (const action of device.pressed) {
@@ -8894,8 +9206,9 @@ export class DriveSession {
           }
           if (!driving) continue;
           // The Restart button while the recovery prompt offers a tow and the tow has no button of its own (no layout
-          // has one free): a tap restarts as ever, on release; held for a second it tows the car
-          if (action === "restart" && towOfferedLast && !towButtonBound) {
+          // has one free): a tap restarts as ever, on release; held for a second it tows the car. In free roam it puts the
+          // car back on the road instead, whenever it is held
+          if (action === "restart" && (freeRoam ? !roadButtonBound : towOfferedLast && !towButtonBound)) {
             padRestartHeldSinceMs = nowMs;
             padRestartRetireHold = false;
             continue;
@@ -8927,6 +9240,10 @@ export class DriveSession {
           const askedRetire = padRestartRetireHold;
           padRestartRetireHold = false;
           if (driving && !tow.towing && !askedRetire) runAction("restart");
+        }
+        if (freeRoam && padRestartHeldSinceMs !== null && nowMs - padRestartHeldSinceMs >= ROAD_HOLD_MS) {
+          padRestartHeldSinceMs = null;
+          runAction("backOnRoad");
         }
         if (padCameraHeldSinceMs !== null) {
           if (!driving) padCameraHeldSinceMs = null;
@@ -9498,13 +9815,13 @@ export class DriveSession {
           wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
         }
         // The session's damage for V4 as of this frame, before its command (and a spawn it brings) takes it: an AI race's
-        // level, an online race's room rule, the player's practice damage where it is judged alone (as `soloDamageOn`
-        // below), else none
+        // level, an online race's room rule, the player's practice damage where it is judged (as `soloDamageOn` below),
+        // else none
         if (v4Play) {
           const lobbyTrack = multiplayerSync.lobby?.settings.trackId;
           const roomQuali = !mpRace && !aiField && !quali && (!lobbyTrack || lobbyTrack === trackId) && multiplayerSync.activeQualifying !== null;
-          const alone = raceNow().kind === "practice" && !quali && !roomQuali && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
-          v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : alone && settingsNow.practiceDamage !== "off" ? settingsNow.practiceDamage : "off";
+          const alone = raceNow().kind === "practice" && !quali && !roomQuali && (freeRoam || !isInOnlineRoom(multiplayerSync.status, peersOnTrack));
+          v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : alone ? soloDamageLevel() : "off";
         }
         // V4's command goes out first, as soon as the frame's inputs are known: the worker steps it while the page does
         // the rest of the frame, and the draw takes its pose late (v4-draw-wait.ts)
@@ -9541,7 +9858,9 @@ export class DriveSession {
           // the road where it was before the fall, stopped, on the tyres it has. Not in a race against AI cars (V4 knows
           // their road and has it there already), nor on the grid, in the pit lane or after the flag
           const v4Fell = v4Falls.step(v4Play.carPoseLive, v4Play.stats.spawns, v4Play.lostRecoveries());
-          if (v4Fell && !aiField && carStepped && !gridHeld && !coolDown.active && !playerPitLane()) {
+          // (in free roam the lap is only the loop its autopilot drives: the player's own car goes to the nearest street)
+          if (v4Fell && freeRoam && !physics.aiAutopilot && moveToRoad("fell")) console.info("[sim] V4: the car fell off the ground; put back on the nearest street");
+          else if (v4Fell && !aiField && carStepped && !gridHeld && !coolDown.active && !playerPitLane()) {
             const s = v4Falls.placeS(playerLapS());
             const { position, tangent } = track.getSampleAtDistance(s);
             // (the page's own car goes with it, and says the lap under way can't count)
@@ -9559,6 +9878,10 @@ export class DriveSession {
             if (mpRace) mpRace.lapClock.invalidateCurrentLap();
             if (online) localContactSafety.armSpawnProtection(nowMs);
             console.info(`[sim] V4: the car fell through the ground; put back on the road at ${Math.round(s)} m`);
+          }
+          if (freeRoam && !physics.aiAutopilot && carStepped && v4Reads()) {
+            const { x, z } = drivenPos();
+            if (lyingCar.step(dtSeconds, carAxis.set(0, 1, 0).applyQuaternion(drivenQuat()).y, x, z)) moveToRoad("lying");
           }
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car
@@ -9868,7 +10191,7 @@ export class DriveSession {
           // (`practiceWreckS`)
           terminal: mpRace?.damage && v4Reads() ? v4Play?.damageStatus()?.terminal === true : mpRace?.damage?.terminal === true,
           terminalReason: v4Reads() ? undefined : mpRace?.damage?.terminalReason,
-          fuelEmpty: aiField?.fuelUse === true && drawnTel.fuelKg <= 0,
+          fuelEmpty: (aiField?.fuelUse === true || freeRoam) && drawnTel.fuelKg <= 0,
           offTrack: drawnTel.offTrack,
           limiterHolds: limiterMs !== undefined && limiterMs !== null && limiterMs < 2,
         });
@@ -9889,7 +10212,8 @@ export class DriveSession {
           // An AI race's field counts the player's distance from the lap position alone, and is not the page's to rewind
           countsForward: Boolean(aiField) && !mpRace,
         });
-        const towOffered = immobileNow?.actions === true && immobileNow.cause !== "fuel";
+        // (nor in free roam, which has no pits to tow to: back on the road is the way out there, `roadWay`)
+        const towOffered = immobileNow?.actions === true && immobileNow.cause !== "fuel" && !freeRoam;
         const padTowHeld =
           device.held?.has("towToPit") === true || (padRestartHeldSinceMs !== null && device.held?.has("restart") === true);
         // The same control with the brake held asks to retire, so the two are never one slip apart
@@ -9970,6 +10294,7 @@ export class DriveSession {
             reason: immobileNow.reason,
             tow: towOffered ? { control, hold: towStep.hold, timeS: plan.timeS } : undefined,
             retire: retireOffered && !retireStep.retire ? { control, plus, hold: retireStep.hold, confirm: retireStep.confirm } : undefined,
+            road: freeRoam && immobileNow.actions ? roadWay(activeClutchDevice, nowMs) : undefined,
           };
         } else recoveryNow = undefined;
       }
@@ -10095,7 +10420,7 @@ export class DriveSession {
               posZ: fromV4 ? v4Pos.z : physics.worldPosition.z,
               // In the pit lane nothing is judged: off the racing surface by design, along its walls (the lap through it
               // does not count for a best lap: the car's own verdict, pit-lane.ts)
-              active: limitsJudged({ autopilot: physics.aiAutopilot, frozen: mpFrozen, pitLane: fromV4 ? v4Play!.inPitLane : t.pitLane != null, phase: raceNow?.phase }),
+              active: !freeRoam && limitsJudged({ autopilot: physics.aiAutopilot, frozen: mpFrozen, pitLane: fromV4 ? v4Play!.inPitLane : t.pitLane != null, phase: raceNow?.phase }),
               // Barriers: any touch while moving deletes a circuit's lap, and a hill climb's run (judged up to its finish
               // line). V4 counts it, and the rigid-body cars do
               wallContactS: wallS,
@@ -10165,7 +10490,8 @@ export class DriveSession {
             }
             mpRace.compound = physics.tireCompound;
           }
-          t.trackLimits = trackLimits.snapshot(nowMs);
+          // (none on a free-roam map: no layout then draws a count of them)
+          t.trackLimits = freeRoam ? undefined : trackLimits.snapshot(nowMs);
         });
         // The player's box: the race may have moved it (its field gives each car a box)
         if (pitStop.box && pitStop.box.index !== pitBoxShownIndex) {
@@ -10196,15 +10522,16 @@ export class DriveSession {
       );
 
       // Practice damage (the player's setting) is judged in practice and time trials driven alone, not qualifying for an
-      // AI race nor anything in an online room, where restarts are not the player's alone (as for Flashback)
+      // AI race nor anything in an online room, where restarts are not the player's alone (as for Flashback). A
+      // free-roam map's streets are the same in a room: there each player has the damage they chose
       const soloDamageOn = (): boolean =>
         raceNow().kind === "practice" &&
         !quali &&
         !mpQuali &&
-        !isInOnlineRoom(multiplayerSync.status, peersOnTrack) &&
-        settingsNow.practiceDamage !== "off";
+        (freeRoam || !isInOnlineRoom(multiplayerSync.status, peersOnTrack)) &&
+        soloDamageLevel() !== "off";
       // (and every frame, the menus' too: a spawn before the drive takes it; the same as worked out before V4's command)
-      v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : soloDamageOn() ? settingsNow.practiceDamage : "off";
+      v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : soloDamageOn() ? soloDamageLevel() : "off";
       // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. While V4 drives the drawn car
       // they are V4's (its lap clock, its pose, last frame's as drawn): the TS car under V4 is a shadow on the same
       // inputs, off V4's line, and its laps are not the ones driven. No lap is recorded unless V4 drove it, and it is
@@ -10212,7 +10539,7 @@ export class DriveSession {
       // recorder starts over and V4's clock is on an out lap. While it draws none (the frames after a replay, or a car put
       // back) nothing is recorded: never the TS car's laps
       const v4Laps = v4DrewCar && v4CarTel !== null && v4Lap !== null;
-      const lapsRun = driving && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);
+      const lapsRun = driving && !freeRoam && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);
       if (lapsRun && v4DrewCar && !lapsFromV4) {
         lapsFromV4 = true;
         lapRecorder.reset();
@@ -10507,6 +10834,7 @@ export class DriveSession {
           v4RemoteIncidents.drain(v4Remote.controller.transport?.view, v4RemoteFeed, (peerId, impactMs) => {
             const p = tailPeers.find((peer) => peer.peerId === peerId);
             if (p) onPeerHit(p, impactMs);
+            else roomTraffic?.hit(peerId, impactMs);
           });
         }
         if (v4Remote) v4RemoteFeed.begin();
@@ -10601,6 +10929,39 @@ export class DriveSession {
           vel,
           onPeerHit
         );
+        // A free-roam city's traffic: in the player's own drive, and in a private room the host's for everybody
+        if (cityTraffic && roomTraffic && (!inMenu || roomTraffic.busy)) {
+          const { play } = cityTraffic;
+          const { player, eye } = play.sim;
+          const box = remoteContactBox(physics.vehicleId);
+          const nose = tailVelScratch.set(0, 0, 1).applyQuaternion(otc.fromV4 ? otc.quat : physics.worldQuaternion);
+          const flat = Math.hypot(nose.x, nose.z) || 1;
+          player.on = !watching && !inMenu;
+          player.dirX = nose.x / flat;
+          player.dirZ = nose.z / flat;
+          player.x = pos.x + player.dirX * box.centreAheadM;
+          player.z = pos.z + player.dirZ * box.centreAheadM;
+          player.vx = seenVel.x;
+          player.vz = seenVel.z;
+          player.turnRate = otc.yawRateRadS;
+          player.halfLengthM = box.halfLengthM;
+          player.halfWidthM = box.halfWidthM;
+          player.flashes = playerFlashing;
+          [play.massKg, play.yawInertiaKgM2] = remoteContactMass(physics.vehicleId);
+          eye.x = camera.matrixWorld.elements[12];
+          eye.z = camera.matrixWorld.elements[14];
+          roomTraffic.step({
+            dtS: dtSeconds,
+            driveDtS: driving ? simDtS : 0,
+            chosen: trafficLevel(),
+            // (Autopilot laps the streets as a circuit, on both sides of the road and through the parked cars)
+            level: physics.aiAutopilot ? "off" : trafficLevel(),
+            hour: trackEnv.weather.clockH,
+            trackId,
+            inMenu,
+          });
+          if (v4Remote && !away) play.feed(v4RemoteFeed, Math.max(0, (performance.now() - nowMs) / 1000));
+        }
         if (v4Remote) v4Remote.setRemoteCars(v4RemoteFeed.end());
         // (drawn see-through as the tail judged them)
         if (tailLater) for (let i = 0; i < playersDrawn; i++) samePeers[i].passThrough = tailPeers[i].passThrough;
@@ -10636,7 +10997,9 @@ export class DriveSession {
           practiceWreckS = soloDamage.terminal ? practiceWreckS + dtSeconds : 0;
           if (practiceWreckS >= PRACTICE_WRECK_HOLD_S) {
             practiceWreckS = 0;
-            queueMicrotask(() => this.restartFlyingLap());
+            queueMicrotask(() => {
+              if (!moveToRoad("wrecked")) this.restartFlyingLap();
+            });
           }
         }
       } else {
@@ -10652,7 +11015,9 @@ export class DriveSession {
           practiceWreckS = v4Damage.terminal ? practiceWreckS + dtSeconds : 0;
           if (practiceWreckS >= PRACTICE_WRECK_HOLD_S) {
             practiceWreckS = 0;
-            queueMicrotask(() => this.restartFlyingLap());
+            queueMicrotask(() => {
+              if (!moveToRoad("wrecked")) this.restartFlyingLap();
+            });
           }
         }
       }
@@ -11057,8 +11422,30 @@ export class DriveSession {
       // The race results are up over the drive: its sound fades, and outside a headset the car is filmed from outside
       const resultsBackdrop = resultsBackdropOn({ shown: resultsShown, driving: !inMenu, replaying, watching });
       const resultsOrbit = resultsOrbitOn(resultsBackdrop, inVr) && !podium.playing;
+      // Music replay: while the replay plays at 1x to its music, the camera cuts with it. Paused, slowed or scrubbed it
+      // holds its view; the free camera and a clip without the music use the player's; switched off or closed, the
+      // player's view is back. A clip with the music takes the cuts in its sound pass and films the same ones after
+      const clipShots = clipRun?.shots ?? null;
+      if (!replaying || !(clipShots || settingsNow.hud.musicReplay)) musicCut.release();
+      else {
+        const cutting = rp.playing && rp.speed === 1 && !frozen && !inVr && nowMs >= musicCutHoldMs && (clipRun ? !!(clipShots && clipRun.sound) : cameraOverride !== "free");
+        const at = cutting ? music.positionS() : null;
+        const onScreen = clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA;
+        musicCut.update(at?.pool === "results" ? at : null, onScreen);
+        if (cutting && clipShots && musicCut.camera && (musicCut.camera !== clipShots.at(-1)?.mode || musicCut.shot !== clipShots.at(-1)?.shot)) {
+          clipShots.push({ atS: rp.timeS, mode: musicCut.camera, shot: musicCut.shot });
+        }
+      }
+      const clipShot = clipShots ? shotAt(clipShots, rp.timeS) : null;
+      const cutMode = clipRun ? (clipShot?.mode ?? null) : cameraOverride === "free" ? null : musicCut.camera;
+      const cutShot = cutMode === null ? null : clipRun ? (clipShot?.shot ?? null) : musicCut.shot;
+      if (cutMode !== musicCutShown || cutShot !== musicShotShown) {
+        musicCutShown = cutMode;
+        musicShotShown = cutShot;
+        cameraRig.reset();
+      }
       const mode: CameraMode =
-        inVr ? "cockpit" : (inMenu && !settling) || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
+        inVr ? "cockpit" : (inMenu && !settling) || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (cutMode ?? clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
       const view = CAMERA_MODES[mode];
       const lc26Cams = carRig.getCameraAnchors();
       const carFovDeg = lc26Cams ? lc26Cams.cockpit.fovDeg : FALLBACK_COCKPIT_FOV_DEG;
@@ -11134,6 +11521,8 @@ export class DriveSession {
         if (v4Vis) for (let i = 0; i < 4; i++) v4SpinRadS[i] = v4Vis.tyres[i ^ 1]?.spinVelRadS ?? 0;
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
         v4DrewCar = v4Drawn;
+        if (v4Drawn) landOnRoad();
+        streetEvents?.update(v4Drawn ? v4Play : null, carIdNow, physics.aiAutopilot === true, skyConditions.elevationDeg, nowMs);
         if (v4CarTel && v4Play) v4Falls.drawn(v4OnLap.s, v4CarTel.wheelLoadsN, v4Play.lostRecoveries());
         // Where it is on the lap, for the HUD, the cockpit's displays and race control (the TS car's own is elsewhere)
         if (v4CarTel) {
@@ -11318,6 +11707,7 @@ export class DriveSession {
           drawnPeers,
           driving
         );
+        if (cityTraffic && driving) cityTraffic.pieces.update(visualFx.crashSink, cityTraffic.play.sim.timeS, drawDtS);
         fxPeers = visualFx.drawnOnly(drawnPeers, fxPeerScratch);
         // The same wheels' marks on the road itself, and every other car's (not while replaying: they were laid live)
         trackState.update(drawDtS, driving ? fxCar : null, drawnPeers, !replaying && !frozen && !podium.playing);
@@ -11480,6 +11870,9 @@ export class DriveSession {
         }
         rainCockpitCarId = camCarId;
         rainCockpitChassis = camChassis;
+        // A free-roam map's street map (nothing on a circuit)
+        trafficNearCount = cityTraffic && !replaying ? cityTraffic.play.sim.near(camCarPos.x, camCarPos.z, 400, trafficNear) : 0;
+        feedStreetMap(camCarPos, camCar.worldQuaternion, camCar.telemetry.speedKmh, drawnPeers, replaying ? (rp.focusedCarId === "player" ? null : rp.focusedCarId) : watchFollowing, replaying ? renderCarPos : null, trafficNear, trafficNearCount);
         // Looking around with the right stick while driving, when it is on and no pedal (nor the steering) sits on the stick; the camera
         // keeps it to the onboard views (CameraModeSpec.freeLook)
         let freeLook: LookAngles | null = null;
@@ -11587,6 +11980,7 @@ export class DriveSession {
           freeMinY,
           freeLook,
           helmetCam,
+          shot: cutShot,
           feel: camFeel,
           menu: inMenu && !settling
             ? {
@@ -11703,6 +12097,24 @@ export class DriveSession {
         dt: dtSeconds,
         lowQuality: settingsNow.graphics.quality === "low",
       });
+      if (citySound) {
+        const { weather } = getTrackEnv();
+        const walls = driving ? drivenTel().f12026 : undefined;
+        if (walls) citySound.own(liveVel.x, liveVel.z, walls.wallContact, walls.wallContactS, dtSeconds);
+        citySound.update({
+          context: audio?.context ?? null,
+          output: audio?.output ?? null,
+          active: driving || replayAud.active,
+          camera,
+          inside: CAMERA_MODES[mode].interiorAudio,
+          night: cityLampShare,
+          rain: weather.rainIntensity,
+          wet: wetnessFromWater(weather.waterMm),
+          traffic: driving ? (cityTraffic?.play.sim ?? null) : null,
+          crowd: cityPeople?.crowd(camera.position.x, camera.position.z),
+          dt: dtSeconds,
+        });
+      }
       audio?.setCameraMode(mode);
       audio?.setPaused(!(driving || replayAud.focusEngine));
       // Behind the race results the whole drive (the engine, the other cars, the spotter) fades to silence on the
@@ -11852,7 +12264,9 @@ export class DriveSession {
         // (the fill and the environment's light set afresh: a lit flash adds its share on top again)
         stormLightning?.lightsReset();
         const nightShare = nightShareOf(skyConditions.elevationDeg);
-        venueNight?.setNight(nightShare);
+        cityLampShare = lampShareOf(skyConditions.elevationDeg);
+        venueNight?.setNight(cityLampShare);
+        setContactShadowLamps(cityNight ? cityLampShare : 0);
         postFx.setNightShare(nightShare);
         // The weather's, the time's and the circuit's colour grade (a clear day at most circuits: today's look)
         if (gradeLut.update({ night: nightShare, elevationDeg: skyConditions.elevationDeg, cloud: wx.cloudCover, rain: wx.rainIntensity, trackId })) {
@@ -11952,6 +12366,7 @@ export class DriveSession {
         if (probeGrid) {
           probeGrid.setEnabled(probesOn());
           probeGrid.update(drawDtS, env.sunLight);
+          env.setTownProbes(probeGrid.uniforms.uLcProbeStrength.value);
           // The sun moved after a bake that kept nothing to follow it with: bake again, keeping it this time
           if (followProbeSun && probeGrid.takeFollowRequest()) {
             const follow = followProbeSun;
@@ -12024,7 +12439,24 @@ export class DriveSession {
         // Ultra's wet reflections: traced once the road is wet, or from the start where the circuit has water
         postFx.setReflective?.(wetRoadNow || circuitWaterCount() > 0);
         // Every car's beams: the opponent beams, the rain they light (rain-fx.ts) and their lamps in the wet road
-        const beamCount = visualFx.collectBeams(beamScratch);
+        let beamCount = visualFx.collectBeams(beamScratch);
+        // The city's traffic as the frame shows it (in a replay only what is parked: it is not recorded)
+        if (cityTraffic) {
+          trafficLight.lights = headlights.opponents;
+          trafficLight.night = nightShareOf(skyConditions.elevationDeg);
+          cityTraffic.cars.update(cityTraffic.play.sim, cityTraffic.play.alpha, camera, trafficLight, nowMs / 1000, drawDtS, replaying);
+          beamCount = cityTraffic.cars.collectBeams(beamScratch, beamCount);
+        }
+        // ...and its people, clear of every car the frame shows
+        if (cityPeople) {
+          peopleDtS = replaying ? (rp.playing ? drawDtS * Math.max(rp.speed, 0) : 0) : inMenu || frozen ? 0 : drawDtS;
+          cityPeople.begin();
+          if (!watching) cityPeople.keepClearOfRig(carRig.root, remoteContactBox(physics.vehicleId), peopleDtS);
+          visualFx.forEachOpponentRoot(keepPeopleClear);
+          if (cityTraffic && !replaying) cityPeople.keepClearOfTraffic(cityTraffic.play.sim);
+          cityPeople.share = peopleShare(settingsNow.graphics.quality, touchGraphics);
+          cityPeople.frame(camera, peopleDtS, roomTraffic?.shownLevel ?? trafficLevel(), wx.clockH, wx.rainIntensity);
+        }
         const opponentBeamCount = beamCount;
         // Ultra's real lights take over from the map's pools and the merged beams
         const realLamps = nightLights !== null && planNow?.lamps === true;
@@ -12044,7 +12476,7 @@ export class DriveSession {
           for (let i = 0; i < lampBeams; i++) volumeBeams.push(volumeLampBeams[i]);
           postFx.setVolumeLights({
             lamps: venueNight?.lampLights ?? null,
-            night: nightShareOf(skyConditions.elevationDeg),
+            night: lampShareOf(skyConditions.elevationDeg),
             beams: volumeBeams,
             beamCount: volumeBeams.length,
           });
@@ -12057,13 +12489,13 @@ export class DriveSession {
           cloudBaseM: env.cloudBaseM,
           setSkyFlash: postFx.setLightningFlash ? (level, toward) => postFx.setLightningFlash!(level, toward) : undefined,
         });
-        floodLights?.update(nightShareOf(skyConditions.elevationDeg), rainCamPos, drawDtS, view.anchor !== null ? FLOOD.onboardLamps : undefined);
+        floodLights?.update(lampShareOf(skyConditions.elevationDeg), rainCamPos, drawDtS, view.anchor !== null ? FLOOD.onboardLamps : undefined);
         if (opponentBeams) opponentBeams.update(beamScratch, realLamps ? 0 : beamCount, rainCamPos, beamShare);
         let wetLampCount = 0;
         if (wetRoadNow) {
           wetLampCount = carHeadlights.wetRoadLamps(wetLampScratch, 0);
           wetLampCount = visualFx.collectWetRoadLamps(wetLampScratch, wetLampCount, beamScratch, beamCount);
-          const lampNight = venueNight ? nightShareOf(skyConditions.elevationDeg) : 0;
+          const lampNight = venueNight ? lampShareOf(skyConditions.elevationDeg) : 0;
           if (venueNight && lampNight > 0.02) {
             for (const v of venueNight.wetLamps) {
               const dx = v.x - rainCamPos.x;
@@ -12646,6 +13078,10 @@ export class DriveSession {
       haptics.stop();
       dualSense.stop();
       opponentAudio.dispose();
+      roomTraffic?.dispose();
+      cityTraffic?.dispose();
+      cityPeople?.dispose();
+      citySound?.dispose();
       spotter.dispose();
       menuIdle.dispose();
       wheelFfb.dispose();
@@ -12673,6 +13109,7 @@ export class DriveSession {
       // (only this session's: a session started meanwhile keeps its own)
       staticShadowRoots.delete(builtCircuit.sceneGroup);
       if (flagPanels) staticShadowRoots.delete(flagPanels.group);
+      if (streetEvents) staticShadowRoots.delete(streetEvents.group);
       if (staticShadowFrame.armedFor === camera) staticShadowFrame.armedFor = null;
       if (staticShadowFrame.mover === carRig.root) staticShadowFrame.mover = null;
       for (const m of shadowDepthKeep.values()) m.dispose();
@@ -12698,6 +13135,8 @@ export class DriveSession {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener(RECOVERY_EVENT, onRecoveryAsk);
+      takeBackMover();
+      takeBackQuickMenu?.();
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       containerRo?.disconnect();
       window.removeEventListener("resize", onResize);
@@ -12746,6 +13185,7 @@ export class DriveSession {
       if (!probeGrid && probeUniforms) for (const t of [probeUniforms.uLcProbeA.value, probeUniforms.uLcProbeB.value]) t.dispose();
       crowds?.dispose();
       flagPanels?.dispose();
+      streetEvents?.dispose();
       nightLights?.dispose();
       for (const spot of darkSpots) {
         forgetOffscreen(spot);
@@ -12791,6 +13231,7 @@ export class DriveSession {
       audio?.dispose();
       // The music plays on into the next circuit's session (or the menus)
       stopNowPlaying();
+      stopMusicRemote();
     };
   }
 

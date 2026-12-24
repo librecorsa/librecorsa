@@ -304,7 +304,8 @@
     "permanent": "Permanente",
     "street": "Urbano",
     "oval": "Óvalo",
-    "hillclimb": "Subida de montaña"
+    "hillclimb": "Subida de montaña",
+    "freeroam": "Conducción libre"
   },
   "livery": {
     "grid2026": "Parrilla 2026",
@@ -362,6 +363,8 @@
     "headlightFlash": "Ráfagas de faros (mantener)",
     "pitLimiter": "Limitador de pit lane",
     "towToPit": "Remolcar a boxes (mantener)",
+    "backOnRoad": "Volver a la calle (conducción libre)",
+    "quickMenu": "Menú rápido (conducción libre)",
     "tearOff": "Lámina desechable del visor",
     "extraA": "Interruptor extra A",
     "extraB": "Interruptor extra B",
@@ -399,6 +402,8 @@
     "headlightFlash": "Ráfagas de faros (mantener)",
     "pitLimiter": "Limitador de pit lane",
     "towToPit": "Remolcar a boxes (mantener)",
+    "backOnRoad": "Volver a la calle (conducción libre)",
+    "quickMenu": "Menú rápido (conducción libre)",
     "tearOff": "Lámina desechable del visor",
     "extraA": "Interruptor extra A",
     "extraB": "Interruptor extra B",
@@ -1161,6 +1166,7 @@
     "launchTouch": "Mantén el acelerador para salir",
     "launchKey": "Mantén {key} para salir · Esc Menú",
     "noRacesOnHillClimb": "No hay carreras en una subida de montaña",
+    "noRacesInFreeRoam": "No hay carreras en la conducción libre",
     "backToRaces": "Volver a las carreras",
     "backToCareer": "Volver a la trayectoria",
     "restartMulligan": "{count, plural, one {Usa un mulligan: queda #} other {Usa un mulligan: quedan #}}",

@@ -304,7 +304,8 @@
     "permanent": "상설",
     "street": "시가지",
     "oval": "오벌",
-    "hillclimb": "힐 클라임"
+    "hillclimb": "힐 클라임",
+    "freeroam": "자유 주행"
   },
   "livery": {
     "grid2026": "2026 그리드",
@@ -362,6 +363,8 @@
     "headlightFlash": "상향등 점멸(누르고 있기)",
     "pitLimiter": "피트 리미터",
     "towToPit": "피트로 견인(누르고 있기)",
+    "backOnRoad": "도로로 돌아가기 (자유 주행)",
+    "quickMenu": "빠른 메뉴 (자유 주행)",
     "tearOff": "바이저 티어오프",
     "extraA": "추가 스위치 A",
     "extraB": "추가 스위치 B",
@@ -399,6 +402,8 @@
     "headlightFlash": "상향등 점멸(누르고 있기)",
     "pitLimiter": "피트 리미터",
     "towToPit": "피트로 견인(누르고 있기)",
+    "backOnRoad": "도로로 돌아가기 (자유 주행)",
+    "quickMenu": "빠른 메뉴 (자유 주행)",
     "tearOff": "바이저 티어오프",
     "extraA": "추가 스위치 A",
     "extraB": "추가 스위치 B",
@@ -1161,6 +1166,7 @@
     "launchTouch": "스로틀을 길게 눌러 출발",
     "launchKey": "{key} 길게 눌러 출발 · Esc 메뉴",
     "noRacesOnHillClimb": "힐 클라임에서는 레이스를 진행할 수 없습니다",
+    "noRacesInFreeRoam": "자유 주행에서는 레이스를 진행할 수 없습니다",
     "backToRaces": "레이스 목록으로 돌아가기",
     "backToCareer": "커리어로 돌아가기",
     "restartMulligan": "{count, plural, other {멀리건 1회 사용: #회 남음}}",

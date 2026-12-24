@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { evaluateSampleLateralHeightM, type BuiltTrackData } from "@/lib/track-data";
 import type { TrackSamplePoint } from "@/types/f1";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { aiLineOffsetM } from "@/lib/sim/speed-profile";
 import { topographicalPuddleFactor } from "@/lib/sim/weather";
 import { applyNodePatch } from "./node-patches";
@@ -471,12 +472,15 @@ export function createRacingLineMask(
       };
 
       // Outer faint band, mid band, bright core: stacked strokes give a soft falloff without ctx.filter
-      // (not supported on every browser). Values accumulate towards the core. Red only: green holds the water
-      const bands: Array<[widthM: number, alpha: number]> = [
-        [coreWidthM * 2.05, 0.28],
-        [coreWidthM * 1.4, 0.5],
-        [coreWidthM, 0.9],
-      ];
+      // (not supported on every browser). Values accumulate towards the core. Red only: green holds the water.
+      // City streets have no line laid down by race cars: none on a free-roam map
+      const bands: Array<[widthM: number, alpha: number]> = onFreeRoamMap()
+        ? []
+        : [
+            [coreWidthM * 2.05, 0.28],
+            [coreWidthM * 1.4, 0.5],
+            [coreWidthM, 0.9],
+          ];
       for (const [widthM, alpha] of bands) {
         ctx.strokeStyle = `rgba(255,0,0,${alpha})`;
         ctx.lineWidth = widthM * scale;

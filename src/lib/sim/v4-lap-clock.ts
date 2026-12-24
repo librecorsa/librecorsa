@@ -36,6 +36,8 @@ export interface V4LapTrack {
    * may stand for a standing start (m, `runStartBoxM`)
    */
   pointToPoint?: { readonly finishS: number; readonly startBoxM: number };
+  /** false: no lap is timed (a free-roam map): an out lap for good, its clock at 0 */
+  timed?: boolean;
 }
 
 /** The lap times the HUD shows and the lap recorder reads (`CarTelemetry`'s fields of the same names) */
@@ -118,7 +120,10 @@ export class V4LapClock implements V4LapTimes {
   /** A point-to-point car came to rest at the start line since it last moved off it */
   private atRestOnLine = false;
 
+  private readonly timed: boolean;
+
   constructor(track: V4LapTrack) {
+    this.timed = track.timed !== false;
     this.lapLengthM = track.lapLengthM;
     this.hasSectors = track.sectorStartsM !== null;
     this.sector2M = track.sectorStartsM?.[0] ?? Infinity;
@@ -283,6 +288,7 @@ export class V4LapClock implements V4LapTimes {
 
   /** Takes `reading` */
   step(): void {
+    if (!this.timed) return;
     const simTimeS = this.reading[0];
     const trackS = this.reading[1];
     if (!Number.isFinite(simTimeS) || !Number.isFinite(trackS)) return;

@@ -3,6 +3,7 @@ import { PROBES } from "./lighting-look";
 import {
   bounceSteps,
   coversSky,
+  dropProbeGrid,
   openGridData,
   planProbeGrid,
   runProbeBake,
@@ -515,6 +516,7 @@ export class ProbeGrid {
   dispose(): void {
     this.cancelWorker();
     this.localBaker = null;
+    dropProbeGrid(this.uniforms);
     this.uniforms.uLcProbeA.value.dispose();
     this.uniforms.uLcProbeB.value.dispose();
   }

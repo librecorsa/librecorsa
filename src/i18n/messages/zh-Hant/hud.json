@@ -304,6 +304,7 @@
       "raceRunning": "賽事進行中。",
       "qualifyingRunning": "排位賽進行中。",
       "waitingForHost": "等待房主開始。",
+      "freeRoamHint": "這裡沒有比賽：每個人都可以隨時上路。",
       "confirmEndQualifying": "要結束排位賽嗎？",
       "confirmEndRace": "要為所有人結束賽事嗎？",
       "confirmEndQualifyingButton": "結束排位賽",
@@ -521,6 +522,7 @@
       "conditions": "賽道條件",
       "garage": "車庫",
       "corners": "彎道",
+      "map": "地圖",
       "multiplayer": "多人連線",
       "lapTimes": "圈速紀錄",
       "feedback": "意見回饋"
@@ -533,6 +535,8 @@
       "applyAndRestartDetail": "{start} · 套用你的變更",
       "pending": "待套用",
       "gridStart": "起跑格起步",
+      "backToStart": "返回起點",
+      "backOnRoad": "返回道路",
       "rollingStart": "動態起跑",
       "standingStart": "靜止起跑",
       "flyingLap": "飛行單圈",
@@ -595,7 +599,33 @@
       "skipTrack": "跳至下一首",
       "graphicsSettings": "畫面設定",
       "fullScreen": "全螢幕",
-      "fullScreenEsc": "Esc 仍可暫停；長按 Esc 離開全螢幕"
+      "fullScreenEsc": "Esc 仍可暫停；長按 Esc 離開全螢幕",
+      "traffic": {
+        "label": "車流",
+        "off": "關閉",
+        "light": "稀少",
+        "normal": "正常",
+        "heavy": "密集",
+        "time": "隨時間變化",
+        "timeDetail": "尖峰時段密集，夜間稀少",
+        "room": "房間的交通量由房主決定",
+        "autopilot": "自動駕駛期間沒有車流"
+      },
+      "damage": {
+        "label": "賽車損傷",
+        "off": "碰撞不會損壞你的車",
+        "reduced": "碰撞造成一半的損傷，「返回道路」即可修復",
+        "full": "碰撞造成與比賽相同的損傷，「返回道路」即可修復"
+      }
+    },
+    "map": {
+      "title": "地圖",
+      "mapLabel": "城市街道地圖，上方為北",
+      "you": "你",
+      "others": "其他車輛",
+      "sprint": "衝刺賽起點",
+      "trap": "測速點",
+      "finish": "終點"
     },
     "corners": {
       "title": "彎道",
@@ -958,6 +988,9 @@
     "flashbackReach": "回溯：最後 {minutes} 分鐘",
     "showHud": "顯示重播 HUD",
     "hideHud": "隱藏重播 HUD",
+    "musicReplay": "音樂重播",
+    "musicReplayTitle": "音樂重播：視角隨音樂節奏切換",
+    "musicReplaySilentTitle": "音樂重播：開啟重播音樂後即可使用",
     "highlights": "精彩片段",
     "highlightsTitle": "連續播放 {count, plural, other {# 個精彩片段}}",
     "skipHighlight": "略過",
@@ -979,10 +1012,13 @@
       "buttonTitle": "將重播至此處存成影片",
       "title": "匯出片段",
       "intro": "從你正在觀看的鏡頭，錄下重播到暫停處為止的影片。",
+      "introCuts": "錄下重播到暫停處為止的影片，鏡頭依音樂重播切換。",
       "length": "片段長度",
       "sound": "聲音",
-      "soundNote": "重播中聽到的賽車聲音，不含音樂。",
+      "soundNote": "重播中聽到的賽車聲音。",
       "soundUnavailable": "這個瀏覽器無法在影片中加入聲音。",
+      "music": "音樂",
+      "musicNote": "重播中的音樂，按你聽到的方式混音。",
       "seconds": "{seconds} 秒",
       "minutes": "{minutes} 分鐘",
       "whole": "整段重播（{duration}）",
@@ -1178,6 +1214,22 @@
     "low": "油量偏低",
     "critical": "油量危急",
     "lapsLeft": "剩餘 {laps} 圈"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · 尚無最佳成績",
+    "startedBest": "{length} · 最佳 {time}",
+    "best": "最佳 {value}",
+    "newBest": "刷新最佳",
+    "newBestBy": "刷新最佳 {delta}",
+    "nameBest": "{name} · 最佳 {value}",
+    "autopilot": "自動駕駛：不計入最佳成績",
+    "ended": {
+      "route": "衝刺結束：你離開了路線",
+      "moved": "衝刺結束：車輛被移動",
+      "car": "衝刺結束：你更換了車輛",
+      "standing": "衝刺結束：停車時間過長",
+      "quit": "已放棄衝刺賽"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "自由視角",
@@ -2014,7 +2066,8 @@
     "retireAsk": "確定要退賽嗎？請再操作一次以確認",
     "towTitle": "拖吊",
     "towing": "已進維修區，技師搶修中 · {seconds} s",
-    "recovering": "賽道工作人員正在救援車輛 · {seconds} s"
+    "recovering": "賽道工作人員正在救援車輛 · {seconds} s",
+    "road": "返回道路"
   },
   "stallPrompt": {
     "text": "老是熄火？<b>自動離合器</b>會替你操作離合器，引擎就不會熄火。",
@@ -2162,5 +2215,37 @@
       "almost": "即將校準完成",
       "ready": "已校準"
     }
+  },
+  "quickMenu": {
+    "title": "快捷選單",
+    "map": "街道地圖",
+    "sprintStart": "開始衝刺賽",
+    "sprintGiveUp": "放棄衝刺賽",
+    "sprintAway": "{name} · {distance}",
+    "camera": "視角",
+    "conditions": "時間與天氣",
+    "timeOfDay": "時段",
+    "weather": "天氣",
+    "music": "音樂",
+    "musicNext": "下一首",
+    "musicOn": "駕駛時播放",
+    "musicVolume": "音量",
+    "car": "更換車輛",
+    "carClass": "組別",
+    "carModel": "車輛",
+    "carDrive": "駕駛這輛車",
+    "carFromStart": "新車會從地圖的起點出發。",
+    "settings": "設定",
+    "on": "開",
+    "off": "關",
+    "back": "返回",
+    "close": "關閉",
+    "select": "選擇",
+    "change": "變更",
+    "move": "移動",
+    "zoom": "縮放",
+    "zoomIn": "放大",
+    "zoomOut": "縮小",
+    "mapMove": "移到標記上即可選取"
   }
 }

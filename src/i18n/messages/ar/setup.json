@@ -74,6 +74,7 @@
     "leftStick": "العصا اليسرى",
     "pressFor": "اضغط زرًا لـ {action}",
     "boundAria": "{action}: {button}. تغيير",
+    "automatic": "{button} (تلقائي)",
     "unboundAria": "{action}: غير معيّن. تغيير",
     "unbind": "إلغاء تعيين {button} من {action}",
     "pressButton": "اضغط زرًا",

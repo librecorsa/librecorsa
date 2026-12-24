@@ -304,6 +304,7 @@
       "raceRunning": "Cuộc đua đang diễn ra.",
       "qualifyingRunning": "Phiên phân hạng đang diễn ra.",
       "waitingForHost": "Đang chờ chủ phòng bắt đầu.",
+      "freeRoamHint": "Ở đây không có cuộc đua: ai cũng có thể lái bất cứ lúc nào.",
       "confirmEndQualifying": "Kết thúc phân hạng?",
       "confirmEndRace": "Kết thúc cuộc đua cho tất cả?",
       "confirmEndQualifyingButton": "Kết thúc phân hạng",
@@ -521,6 +522,7 @@
       "conditions": "Điều kiện",
       "garage": "Garage",
       "corners": "Khúc cua",
+      "map": "Bản đồ",
       "multiplayer": "Chơi mạng",
       "lapTimes": "Thành tích vòng",
       "feedback": "Góp ý"
@@ -533,6 +535,8 @@
       "applyAndRestartDetail": "{start} · với thay đổi của bạn",
       "pending": "Đang chờ",
       "gridStart": "Xuất phát từ vạch",
+      "backToStart": "Về điểm xuất phát",
+      "backOnRoad": "Trở lại đường",
       "rollingStart": "Xuất phát lăn bánh",
       "standingStart": "Xuất phát đứng yên",
       "flyingLap": "Vòng chạy đà",
@@ -595,7 +599,33 @@
       "skipTrack": "Qua bài nhạc",
       "graphicsSettings": "Cài đặt đồ họa",
       "fullScreen": "Toàn màn hình",
-      "fullScreenEsc": "Esc vẫn tạm dừng; giữ Esc để thoát toàn màn hình"
+      "fullScreenEsc": "Esc vẫn tạm dừng; giữ Esc để thoát toàn màn hình",
+      "traffic": {
+        "label": "Giao thông",
+        "off": "Tắt",
+        "light": "Thưa",
+        "normal": "Bình thường",
+        "heavy": "Đông",
+        "time": "Theo giờ trong ngày",
+        "timeDetail": "Đông vào giờ cao điểm, thưa vào ban đêm",
+        "room": "Chủ phòng chọn mật độ giao thông cho phòng",
+        "autopilot": "Không có xe cộ khi chế độ Tự lái đang bật"
+      },
+      "damage": {
+        "label": "Hư hỏng xe",
+        "off": "Va chạm không làm hỏng xe của bạn",
+        "reduced": "Va chạm làm hỏng xe ở mức một nửa. “Trở lại đường” sẽ sửa xe",
+        "full": "Va chạm làm hỏng xe như trong cuộc đua. “Trở lại đường” sẽ sửa xe"
+      }
+    },
+    "map": {
+      "title": "Bản đồ",
+      "mapLabel": "Bản đồ đường phố, hướng bắc ở trên",
+      "you": "Bạn",
+      "others": "Xe khác",
+      "sprint": "Điểm xuất phát sprint",
+      "trap": "Bẫy tốc độ",
+      "finish": "Đích"
     },
     "corners": {
       "title": "Khúc cua",
@@ -958,6 +988,9 @@
     "flashbackReach": "Flashback: {minutes} phút cuối",
     "showHud": "Hiện HUD phát lại",
     "hideHud": "Ẩn HUD phát lại",
+    "musicReplay": "Phát lại theo nhạc",
+    "musicReplayTitle": "Phát lại theo nhạc: camera chuyển theo nhịp nhạc",
+    "musicReplaySilentTitle": "Phát lại theo nhạc: hãy bật nhạc phát lại để dùng",
     "highlights": "Pha nổi bật",
     "highlightsTitle": "Phát liên tiếp {count, plural, other {# pha nổi bật}}",
     "skipHighlight": "Bỏ qua",
@@ -979,10 +1012,13 @@
       "buttonTitle": "Lưu phát lại đến đây thành video",
       "title": "Xuất clip",
       "intro": "Video phát lại đến chỗ đang tạm dừng, từ camera bạn đang xem.",
+      "introCuts": "Video phát lại đến chỗ đang tạm dừng, camera chuyển theo nhịp nhạc.",
       "length": "Độ dài clip",
       "sound": "Âm thanh",
-      "soundNote": "Tiếng xe như bạn nghe trong bản phát lại, không có nhạc.",
+      "soundNote": "Tiếng xe như bạn nghe trong bản phát lại.",
       "soundUnavailable": "Trình duyệt này không thể thêm âm thanh vào video.",
+      "music": "Nhạc",
+      "musicNote": "Nhạc của bản phát lại, phối như bạn nghe.",
       "seconds": "{seconds} giây",
       "minutes": "{minutes} phút",
       "whole": "Toàn bộ phát lại ({duration})",
@@ -1178,6 +1214,22 @@
     "low": "Nhiên liệu thấp",
     "critical": "Sắp cạn nhiên liệu",
     "lapsLeft": "Còn {laps} vòng"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · chưa có kỷ lục",
+    "startedBest": "{length} · kỷ lục {time}",
+    "best": "Kỷ lục {value}",
+    "newBest": "Kỷ lục mới",
+    "newBestBy": "Kỷ lục mới {delta}",
+    "nameBest": "{name} · kỷ lục {value}",
+    "autopilot": "Tự lái: không tính kỷ lục",
+    "ended": {
+      "route": "Kết thúc sprint: bạn đã rời lộ trình",
+      "moved": "Kết thúc sprint: xe đã bị dời chỗ",
+      "car": "Kết thúc sprint: bạn đã đổi xe",
+      "standing": "Kết thúc sprint: bạn đứng yên quá lâu",
+      "quit": "Đã bỏ cuộc sprint"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Camera tự do",
@@ -2014,7 +2066,8 @@
     "retireAsk": "Bỏ cuộc đua này? Thực hiện lại để xác nhận",
     "towTitle": "Kéo xe",
     "towing": "Trong pit, đội kỹ thuật đang sửa · {seconds} s",
-    "recovering": "Nhân viên đường đua đang cứu hộ xe · {seconds} s"
+    "recovering": "Nhân viên đường đua đang cứu hộ xe · {seconds} s",
+    "road": "Trở lại đường"
   },
   "stallPrompt": {
     "text": "Hay chết máy? <b>Côn tự động</b> xử lý côn thay bạn, nên xe không bao giờ chết máy.",
@@ -2162,5 +2215,37 @@
       "almost": "Sắp hiệu chỉnh xong",
       "ready": "Đã hiệu chỉnh"
     }
+  },
+  "quickMenu": {
+    "title": "Menu nhanh",
+    "map": "Bản đồ đường phố",
+    "sprintStart": "Bắt đầu sprint",
+    "sprintGiveUp": "Bỏ sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Góc nhìn",
+    "conditions": "Giờ và thời tiết",
+    "timeOfDay": "Thời điểm trong ngày",
+    "weather": "Thời tiết",
+    "music": "Nhạc",
+    "musicNext": "Bài tiếp theo",
+    "musicOn": "Phát khi lái",
+    "musicVolume": "Âm lượng",
+    "car": "Đổi xe",
+    "carClass": "Hạng",
+    "carModel": "Xe",
+    "carDrive": "Lái xe này",
+    "carFromStart": "Xe mới bắt đầu từ điểm xuất phát của bản đồ.",
+    "settings": "Cài đặt",
+    "on": "Bật",
+    "off": "Tắt",
+    "back": "Quay lại",
+    "close": "Đóng",
+    "select": "Chọn",
+    "change": "Thay đổi",
+    "move": "Di chuyển",
+    "zoom": "Thu phóng",
+    "zoomIn": "Phóng to",
+    "zoomOut": "Thu nhỏ",
+    "mapMove": "Di đến một ký hiệu để chọn"
   }
 }

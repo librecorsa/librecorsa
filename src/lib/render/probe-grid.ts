@@ -530,10 +530,56 @@ const fragmentPatches = (car: boolean): readonly ShaderPatch[] => [
   ],
 ];
 
+/** The grid of the session that draws (setProbeGrid) */
+let live: ProbeGridUniforms | null = null;
+let none: ProbeGridUniforms | null = null;
+/** No grid: a strength of 0, over a texture of one open texel */
+function noGrid(): ProbeGridUniforms {
+  if (none) return none;
+  const texel = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+  texel.magFilter = texel.minFilter = THREE.LinearFilter;
+  texel.needsUpdate = true;
+  none = {
+    uLcProbeA: { value: texel },
+    uLcProbeB: { value: texel },
+    uLcProbeBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uLcProbeCell: { value: 1 },
+    uLcProbeStrength: { value: 0 },
+    uLcProbeLamp: { value: new THREE.Color(0, 0, 0) },
+    uLcProbeSun: { value: new THREE.Color(0, 0, 0) },
+  };
+  return none;
+}
+
+/**
+ * What the patched materials read: the grid in use, whichever it is. A material can outlive the session that patched it
+ * (a car model's are shared by every car made from it, in every session of the page): bound to that session's grid, the
+ * car would be dimmed by the tunnels of the circuit before, for good.
+ */
+const gridInUse: ProbeGridUniforms = {
+  uLcProbeA: { get value() { return (live ?? noGrid()).uLcProbeA.value; } },
+  uLcProbeB: { get value() { return (live ?? noGrid()).uLcProbeB.value; } },
+  uLcProbeBox: { get value() { return (live ?? noGrid()).uLcProbeBox.value; } },
+  uLcProbeCell: { get value() { return (live ?? noGrid()).uLcProbeCell.value; } },
+  uLcProbeStrength: { get value() { return (live ?? noGrid()).uLcProbeStrength.value; } },
+  uLcProbeLamp: { get value() { return (live ?? noGrid()).uLcProbeLamp.value; } },
+  uLcProbeSun: { get value() { return (live ?? noGrid()).uLcProbeSun.value; } },
+};
+
+/** The session's grid from now on, for every material that has the patch */
+export function setProbeGrid(uniforms: ProbeGridUniforms): void {
+  live = uniforms;
+}
+
+/** The end of a grid: no material reads it any more (a session made after it may have put its own in use already) */
+export function dropProbeGrid(uniforms: ProbeGridUniforms): void {
+  if (live === uniforms) live = null;
+}
+
 const patched = new WeakSet<THREE.Material>();
 
-/** Puts the grid on a lit material (MeshStandardMaterial and up); `car`: its reflections are the live probe's */
-export function installProbeGrid(material: THREE.Material, uniforms: ProbeGridUniforms, car = false): boolean {
+/** Makes a lit material (MeshStandardMaterial and up) read the grid in use; `car`: its reflections are the live probe's */
+export function installProbeGrid(material: THREE.Material, car = false): boolean {
   const std = material as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial || patched.has(material)) return false;
   patched.add(material);
@@ -545,7 +591,7 @@ export function installProbeGrid(material: THREE.Material, uniforms: ProbeGridUn
   const patches = fragmentPatches(car);
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, gridInUse);
     // A clone of a patched material (a car's rim per car) carries the patch in `prev` already: twice would declare the
     // grid's uniforms twice and the program would not compile
     if (shader.fragmentShader.includes("uniform sampler2D uLcProbeA;")) return;
@@ -553,7 +599,7 @@ export function installProbeGrid(material: THREE.Material, uniforms: ProbeGridUn
   };
   material.customProgramCacheKey = () => `${prevKey()}|probe-grid${car ? "-car" : ""}`;
   material.needsUpdate = true;
-  applyNodePatch("probe-grid", material, uniforms, car);
+  applyNodePatch("probe-grid", material, gridInUse, car);
   return true;
 }
 

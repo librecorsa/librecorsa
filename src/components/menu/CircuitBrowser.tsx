@@ -14,6 +14,7 @@ import {
   circuitModder,
   circuitQualityMeta,
   circuitType,
+  isFreeRoam,
   type CircuitQuality,
   type CircuitType,
   type CircuitVenue,
@@ -155,7 +156,7 @@ export const CircuitBrowser: React.FC<{
   /** Switches circuit (reloads the scene); settles when the load fails (on success the menu is replaced) */
   onSelect?: (id: string) => void | Promise<void>;
   library?: LibraryProps;
-  /** The venues to list (default every venue in the registry) */
+  /** The venues to list (default every circuit in the registry, without the free-roam maps) */
   venues?: readonly CircuitVenue[];
 }> = ({ trackId, vehicleModel, modCar = null, driverName, boardVersion, onSelect, library, venues = CIRCUIT_VENUES }) => {
   const units = useUnits();
@@ -354,6 +355,11 @@ export const CircuitBrowser: React.FC<{
                   {tx("hillClimb")}
                 </Badge>
               ) : null}
+              {isFreeRoam(t) ? (
+                <Badge size="sm" icon="freeRoam">
+                  {CIRCUIT_TYPE_LABELS.freeroam}
+                </Badge>
+              ) : null}
               {v.layouts.length > 1 ? <Badge size="sm">{tx("layouts", { count: v.layouts.length })}</Badge> : null}
             </>
           ),
@@ -378,6 +384,8 @@ export const CircuitBrowser: React.FC<{
               </p>
               <p className="lc-hint m-0">
                 {(() => {
+                  // (a free-roam map is driven any way round)
+                  if (isFreeRoam(t)) return lengthOf(t, units);
                   const kind = dirKind(t.direction);
                   const facts = { length: lengthOf(t, units), turns: t.turns, direction: kind ? tx(kind) : t.direction.toLowerCase() };
                   return active && BASE_ALTITUDE_M > 0
@@ -388,7 +396,7 @@ export const CircuitBrowser: React.FC<{
               <span className="mt-1 flex flex-wrap gap-1.5">
                 <TrackQualityBadge track={t} size="sm" />
                 {[...typesOf(v)].map((ty) => (
-                  <Badge key={ty} size="sm" icon={ty === "hillclimb" ? "trackHillClimb" : "trackCircuit"}>
+                  <Badge key={ty} size="sm" icon={ty === "hillclimb" ? "trackHillClimb" : ty === "freeroam" ? "freeRoam" : "trackCircuit"}>
                     {CIRCUIT_TYPE_LABELS[ty]}
                   </Badge>
                 ))}
@@ -411,6 +419,7 @@ export const CircuitBrowser: React.FC<{
             {hill ? (
               <p className="lc-hint m-0">{tx("pointToPoint")}</p>
             ) : null}
+            {isFreeRoam(t) ? <p className="lc-hint m-0">{tx("freeRoamHint")}</p> : null}
             {/* "Circuit by Alp Yalay [Source]", as the pause menu says it, at the pane's foot against the main action
                 when the pane has room */}
             {source ? (
