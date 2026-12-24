@@ -123,7 +123,11 @@ export function NavList<T extends string>({
     return focusZone(zoneRoot(listRef.current, paneZone), paneZone);
   };
   // The D-pad's right goes into the pane at its default row, not to whatever happens to sit nearest
-  useMoveHandler((dir) => (dir === "right" ? enterPane() : false));
+  useMoveHandler((dir) => {
+    const list = listRef.current;
+    const toPane = list && getComputedStyle(list).direction === "rtl" ? "left" : "right";
+    return dir === toPane ? enterPane() : false;
+  });
 
   // Chosen from outside (a shoulder button), or a tap whose focus came late: the cursor follows the choice
   useEffect(() => {
@@ -172,6 +176,7 @@ export function NavList<T extends string>({
       aria-orientation="vertical"
       {...aria}
       data-nav-zone={navZone}
+      data-nav-enter="choice"
       onKeyDown={onKeyDown}
       onPointerDown={() => {
         pointing.current = true;
