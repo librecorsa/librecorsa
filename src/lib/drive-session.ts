@@ -79,8 +79,8 @@ import { createVenueNightLighting, type VenueNightLighting } from "@/lib/render/
 import { createFloodLights, type FloodLights } from "@/lib/render/flood-lights";
 import { BAKED_AO, FLOOD, PROBES, lightingOn } from "@/lib/render/lighting-look";
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
-import { installProbeGrid, type CorridorLine, type ProbeBakeJob } from "@/lib/render/probe-grid";
-import { ProbeGrid } from "@/lib/render/probe-grid-host";
+import { installProbeGrid, type CorridorLine, type ProbeBakeJob, type ProbeGridUniforms } from "@/lib/render/probe-grid";
+import { openProbeUniforms, ProbeGrid } from "@/lib/render/probe-grid-host";
 import { cityCoversSky, updateCityScenery } from "@/lib/render/city-scenery";
 import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-screens";
 import { applyCircuitNightLights, circuitNightSpec } from "@/lib/render/circuit-night-lights";
@@ -3498,7 +3498,9 @@ export class DriveSession {
       if (mode === "floodlit") env.setFloodlitNight(venueNight.look);
       // the cars take the lamps' light too (car-lamp-light.ts): their materials compile for it now, not under a lamp
       if (mode === "lamps" || floodLights) {
-        if (!probeGrid) carLampsBeforeGrid = true;
+        // (a car whose materials are new takes the grid's patch first here too)
+        if (probeUniforms) patchCarsForProbes("before the lamps");
+        else carLampsBeforeGrid = true;
         prepareCarForLamps(carRig.root);
         visualFx.forEachRigRoot(prepareCarForLamps);
       }
@@ -3533,6 +3535,13 @@ export class DriveSession {
     // Covered places (probe-grid.ts): Medium, High and Ultra off touch screens; `?light-probes=off` leaves it out. Its two
     // texture reads per lit pixel measured below the noise at 4K on WebGL High (29 Nov 2026), so Medium has it too
     let probeGrid: ProbeGrid | null = null;
+    /** The session has a grid (made with the circuit): not on touch screens, bare, or on Low */
+    const probesWanted = () => !touchGraphics && !bareRequested() && lightingOn("probes") && settings.graphics.quality !== "low";
+    /**
+     * WebGL: the grid's uniforms from the session's start, so the car in the garage compiles with its patch once, not
+     * again when the circuit arrives (probe-grid-host.ts openProbeUniforms). Null where no car is patched yet
+     */
+    let probeUniforms: ProbeGridUniforms | null = !prepared && probesWanted() ? openProbeUniforms() : null;
     /** Bakes the grid again keeping what follows the sun (once: the grid asks, takeFollowRequest), or null */
     let followProbeSun: (() => void) | null = null;
     /** Cancels any in-flight probe prepare/bake when the player switches to Low mid-bake */
@@ -3568,10 +3577,10 @@ export class DriveSession {
       carTreesChanged = true;
     };
     const patchCarsForProbes = (why: string) => {
-      const grid = probeGrid;
-      if (!grid) return;
+      const uniforms = probeUniforms;
+      if (!uniforms) return;
       carTreesChanged = false;
-      grid.timing.carSweeps++;
+      if (probeGrid) probeGrid.timing.carSweeps++;
       let patched = 0;
       for (const carRoot of [carRig.root, visualFx.group]) {
         carRoot.traverse((obj) => {
@@ -3581,7 +3590,7 @@ export class DriveSession {
           }
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
-          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, grid.uniforms, true)) patched++;
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, uniforms, true)) patched++;
         });
       }
       if (patched > 0 && profiling) console.info(`[probes] ${patched} car materials patched (${why})`);
@@ -3622,8 +3631,7 @@ export class DriveSession {
       patchCarsInOrder(why, [carRig.root, ...roots]);
     };
     const buildProbeGrid = (root: THREE.Object3D) => {
-      const q = settings.graphics.quality;
-      if (disposed || touchGraphics || bareRequested() || !lightingOn("probes") || q === "low") return;
+      if (disposed || !probesWanted()) return;
       if (probeGrid) {
         if (probeBakeState === "idle") restartProbeBake?.();
         return;
@@ -3643,8 +3651,9 @@ export class DriveSession {
         for (let i = 0; i < pit.px.length; i++) pxyz.push(pit.px[i], pit.py[i], pit.pz[i]);
         lines.push({ xyz: pxyz, halfWidth: 6, marginM: PROBES.pitMarginM });
       }
-      const grid = new ProbeGrid(lines, canyon);
+      const grid = new ProbeGrid(lines, canyon, probeUniforms);
       probeGrid = grid;
+      probeUniforms = grid.uniforms;
       const seen = new Set<THREE.Material>();
       root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -11693,9 +11702,9 @@ export class DriveSession {
             followProbeSun = null;
             follow();
           }
-          // A material swapped in place (settleCars takes new cars and copies)
-          if (++probeCarSweep % 30 === 0) patchCarsForProbes("sweep");
         }
+        // A material swapped in place (settleCars takes new cars and copies)
+        if (probeUniforms && ++probeCarSweep % 30 === 0) patchCarsForProbes("sweep");
         const headlights = resolveHeadlightStates(headlightMode, skyConditions.elevationDeg, wx.rainIntensity);
         // Onboard views (cockpit, dash, nose, shoulder, T-cam) sit on/behind the nose; hide the player's own front flares
         const playerBrakingNow = (replaying ? replayPlayerTelemetry : drivenTel()).brake > 0.05;
@@ -12475,6 +12484,7 @@ export class DriveSession {
       floodLights?.dispose();
       venueNight?.dispose();
       probeGrid?.dispose();
+      if (!probeGrid && probeUniforms) for (const t of [probeUniforms.uLcProbeA.value, probeUniforms.uLcProbeB.value]) t.dispose();
       crowds?.dispose();
       flagPanels?.dispose();
       nightLights?.dispose();
