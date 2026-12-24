@@ -467,6 +467,7 @@ export class V4VisualBridge {
       const pqw = hasPoseQuat ? pQuat[3] : qw;
       const poseUpClamped = Math.max(0.5, 1 - 2 * (pqx * pqx + pqz * pqz));
       const rate = dtS > 0 && Number.isFinite(dtS) ? 1 / dtS : 0;
+      const rpm = raw?.wheelRpm && raw.wheelRpm.length >= 4 ? raw.wheelRpm : null;
       for (let k = 0; k < 4; k++) {
         const i = VF_ORDER[k];
         const from = src![k];
@@ -533,7 +534,13 @@ export class V4VisualBridge {
         out.carcassDeflectionXM = 0;
         out.carcassDeflectionYM = 0;
         const spin = pose.wheelSpinRad[i];
-        if (this.hasLastSpin && rate > 0) {
+        // The wheel's rate is the sim's own reading where the HUD frame has one. The angle's change over a drawn frame
+        // is no rate: a frame the sim has not stepped for hands over the same angle, which read 0 (the rim's blur fell
+        // out for that frame: wheel-blur.ts) and double on the next
+        const own = rpm ? rpm[i] * RPM_TO_RAD_S : Number.NaN;
+        if (Number.isFinite(own)) {
+          out.spinVelRadS = own;
+        } else if (this.hasLastSpin && rate > 0) {
           let d = (spin - this.lastSpin[i]) % TWO_PI;
           if (d > Math.PI) d -= TWO_PI;
           else if (d < -Math.PI) d += TWO_PI;

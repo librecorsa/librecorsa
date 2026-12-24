@@ -365,6 +365,15 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   spin.set([1, 1, 1, 1]);
   b.update(p, { x: 0, y: 0, z: 0 }, ID, base, null, 0.01);
   check("5. reset(): no rate across a respawn", b.tyres.every((t) => t.spinVelRadS === 0));
+  // A drawn frame the sim has not stepped for hands over the same pose: the wheel's rate is the HUD's, never the
+  // angle's change (0 there and double on the next, and the rim's blur fell out for a frame: wheel-blur.ts)
+  const raw = { flagBits: 0, wheelRpm: [600, 600, 900, 900] } as unknown as V4HudRaw;
+  for (const step of [0.6, 0, 1.2, 0, 0]) {
+    for (let k = 0; k < 4; k++) spin[k] += step;
+    b.update(p, { x: 0, y: 0, z: 0 }, ID, base, null, 0.008, null, raw);
+    const r = b.tyres.map((t) => t.spinVelRadS!);
+    check(`5. the sim's wheel speed, the pose ${step ? "moved" : "held"} (${step})`, near(r[0], 20 * Math.PI, 1e-6) && near(r[2], 30 * Math.PI, 1e-6), r.join());
+  }
 }
 
 // 6. Body speeds

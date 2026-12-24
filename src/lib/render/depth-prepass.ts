@@ -66,6 +66,8 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
   let root: THREE.Object3D | null = null;
   let car: THREE.Object3D | null = null;
   let meshes: THREE.Mesh[] = [];
+  /** Their levels of detail, parents before children */
+  let lods: THREE.LOD[] = [];
   /** Where the car's meshes start in `meshes` */
   let carFrom = 0;
   let scannedAt = -Infinity;
@@ -82,7 +84,9 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
   };
   const scan = () => {
     const found: THREE.Mesh[] = [];
+    lods = [];
     const take = (o: THREE.Object3D) => {
+      if ((o as THREE.LOD).isLOD) lods.push(o as THREE.LOD);
       const mesh = o as THREE.Mesh;
       const g = mesh.geometry as (THREE.BufferGeometry & { isInstancedBufferGeometry?: boolean }) | undefined;
       // (instanced through its own attributes, which the vertex stage reads: the crowds')
@@ -123,6 +127,7 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
       if (next === root) return;
       for (const m of meshes) m.layers.disable(PREPASS_LAYER);
       meshes = [];
+      lods = [];
       root = next;
       scannedAt = -Infinity;
     },
@@ -161,6 +166,10 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
       // the pre-pass draws through the circuit's and the car's roots, whose renders don't walk the rest
       if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
       if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+      // Levels of detail picked for this camera, as the scene's draw is about to: the last pick may be the reflection
+      // probe's or a mirror's (their eye is the car, a TV camera's is far from it), and a level drawn here that the
+      // scene's draw then hides leaves its depth behind, a black hole in what stands there
+      for (const lod of lods) if (lod.autoUpdate && lod.layers.test(savedLayers) && shown(lod)) lod.update(camera);
       const shadows = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
       camera.layers.set(PREPASS_LAYER);
@@ -188,6 +197,7 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
     dispose() {
       for (const m of meshes) m.layers.disable(PREPASS_LAYER);
       meshes = [];
+      lods = [];
       for (const m of depthBySide.values()) m.dispose();
       depthBySide.clear();
     },
