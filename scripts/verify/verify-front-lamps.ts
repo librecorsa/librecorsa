@@ -7,6 +7,7 @@
  *   node scripts/verify/run-verify.mjs front-lamps
  */
 import * as THREE from "three";
+import type { WetLamp } from "../../src/lib/render/wet-road-lamps";
 import { CarHeadlights } from "../../src/lib/render/car-headlights";
 import type { CarExtFx } from "../../src/lib/render/car-ext-fx-types";
 import { CarExtLights } from "../../src/lib/render/car-ext-lights";
@@ -97,6 +98,19 @@ for (const brake of [0, 1]) {
   const lit = (body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
   const { r, g } = lit.emissive;
   check(`MX-5 Cup lenses, brake ${brake ? "on" : "off"}: they glow red`, r > 0.5 && g < 0.05 && lit.emissiveIntensity > 1, `emissive ${r.toFixed(2)},${g.toFixed(2)} x ${lit.emissiveIntensity.toFixed(1)}`);
+}
+
+// The wet road mirrors the tail lamps only towards where they shine: behind the car, however it is turned
+for (const yaw of [0, 2]) {
+  const headlights = new CarHeadlights("mx5-cup", { spotCount: 2 });
+  headlights.group.rotation.y = yaw;
+  headlights.setEnabled(true, false);
+  const lamps: WetLamp[] = [];
+  const n = headlights.wetRoadLamps(lamps, 0);
+  const forward = new THREE.Vector3(0, 0, 1).applyEuler(headlights.group.rotation);
+  const back = lamps.slice(0, n).every((l) => l.dir !== null && l.dir.dot(forward) < -0.99 && l.coneCos > -1);
+  check(`wet road, car turned ${yaw} rad: the tail lamps are mirrored behind the car only`, n > 0 && back, `${n} lamps`);
+  headlights.dispose();
 }
 
 // An AI car has no extension lighting: its glows stand where the table puts them (CAR_PROFILE_OVERRIDES), and the class's
