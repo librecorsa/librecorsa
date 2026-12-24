@@ -336,6 +336,32 @@ impl WishboneAxleV4 {
     }
 }
 
+/// The wheels of a solid axle, from the arms that stand in for it (`VehiclePhysics::set_v4_solid_rear_axle`): square to
+/// the axle, so to the road, however the body leans, and upright when both rise together. An arm to the axle's roll
+/// centre holds its own wheel only, and leans it in as it rises. The two ends' fore-aft travel turns the axle: with its
+/// links rising to the front the outer end goes back, and it steers out of the turn. `z`: the ends' compressions (m).
+pub fn join_solid_axle(z: [f64; 2], track_width_m: f64, out: &mut AxleKinematicsState) {
+    let (l, r) = (&mut out.left, &mut out.right);
+    let camber = 0.5 * (l.upright_camber_rad - r.upright_camber_rad);
+    let forward = 0.5 * (l.hub_forward_per_bump + r.hub_forward_per_bump);
+    let steer = -forward * (z[0] - z[1]) / js::max(0.5, track_width_m);
+    for (k, side) in [(l, 1.0), (r, -1.0)] {
+        k.dynamic_camber_delta_rad = side * camber;
+        k.upright_camber_rad = side * camber;
+        k.bump_steer_toe_in_rad = -side * steer;
+        k.road_steer_rad = steer;
+        k.wheel_steer_rad = steer;
+    }
+}
+
+/// What a solid axle's ends do (left, right: a compression or its rate) at its springs, `spring_base` of the way out from
+/// the middle; and what the springs' forces there come to at its ends, by the same shares.
+#[must_use]
+pub fn solid_axle_at(spring_base: f64, ends: [f64; 2]) -> [f64; 2] {
+    let (both, tilt) = (0.5 * (ends[0] + ends[1]), 0.5 * spring_base * (ends[0] - ends[1]));
+    [both + tilt, both - tilt]
+}
+
 /// An axle's heave inertance (kg) from its base and the setup's `pct`.
 #[must_use]
 pub fn heave_inertance_kg(base_kg: f64, pct: f64) -> f64 {

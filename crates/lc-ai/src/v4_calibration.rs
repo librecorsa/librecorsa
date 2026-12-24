@@ -572,6 +572,17 @@
 //! they are; V3 keeps the config's. The car rests on its rear droop stops: `d` is where the springs alone would hold the
 //! hub, 36.7 mm below its drawn height, and the stops lift it 73.5 mm from there on V4 itself.
 //!
+//! **Solid axle** ([`solid_rear_axle`]): the Legends car's rear wheels sit on one axle on trailing links and a Panhard rod
+//! (its data's `TYPE=AXLE`; the series' rules hold the rear end locked and the Panhard bar to 23.5 in,
+//! https://www.inexseries.com/documents/2023-inex-rulebook.pdf). The config stands arms in for it that run to a point 12 m
+//! off and hold each wheel square to the *body*: at 1.13 g and 2.9° of roll the outer rear tyre stood 2.8° out at the top,
+//! where a solid axle keeps it upright but for the tyres' own squash. V4 takes arms that meet on the car's centreline at the
+//! Panhard rod's height, and runs their two wheels as one axle: no camber when both rise together, no lift off the outer
+//! tyre's own arm, and the links' slope turns the axle as the body rolls. Its springs and dampers stand 0.61 of the way out
+//! to the wheels (ATTACH_REL_POS), so as the body rolls they hold the axle with 0.37 of what they would at the wheels, where
+//! the config has them. The Euro NASCAR's config has such arms already, one a wheel; its wheels lean in as both rise (2.3°
+//! at 30 mm).
+//!
 //! Two makers' figures bear the heights out: at rest the Liana's rear camber is 0.2° from Suzuki's +0.6° and the Scirocco's
 //! front at Volkswagen's +0.33° within 0.02°, where the data's own figures are 0.7° and 0.9° out. The cars whose points are
 //! no such data's (amg-gt3, bmw-m4-gt3, lc-gt3, lc-lmdh, lc25, lc26, f12026-car) have no `d`: theirs are drawn at the ride
@@ -725,6 +736,8 @@ pub struct AppliedCalibration {
     pub underside: bool,
     /// The rear suspension's points in place of the config's ([`rear_hardpoints`]). The car's own data, so no value applied.
     pub rear_hardpoints: Option<[[f64; 3]; 8]>,
+    /// The rear axle is solid ([`solid_rear_axle`]). The car's own data, so no value applied.
+    pub solid_rear_axle: Option<SolidRearAxle>,
     /// The car was checked on V4 against the TS model and needs no factor ([`ts_parity`]).
     pub ts_parity: bool,
 }
@@ -771,6 +784,7 @@ impl AppliedCalibration {
                 ride_offset_m: ride_offset_m(id),
                 underside: crate::v4_underside::underside(id).is_some(),
                 rear_hardpoints: rear_hardpoints(id),
+                solid_rear_axle: solid_rear_axle(id),
                 ts_parity: ts_parity(id),
             },
             _ => Self { physics_model, ..Self::default() },
@@ -804,8 +818,8 @@ impl AppliedCalibration {
     /// tyreSize: [{width, radius, rimRadius}, …], rotatingInertia: {wheelFront, wheelRear, engine}, tyreMassKg: [front,
     /// rear], tyreConstruction, upshiftRpm, discGeometry: [{diameterMm, thicknessMm, vented, duct}, …],
     /// staticToeDeg: [front, rear], rideOffsetM: [front, rear], underside, rearHardpoints: [[x, y, z], …], tsParity}`, a value not
-    /// applied as `null`. `tsParity` is true for a car checked at the TS model's pace with nothing applied, so
-    /// `calibrated: false` there is a result.
+    /// applied as `null`, and `solidRearAxle: {arms: [[x, y, z], …], springBase}` on a car with one. `tsParity` is true for a
+    /// car checked at the TS model's pace with nothing applied, so `calibrated: false` there is a result.
     #[must_use]
     pub fn to_json(&self) -> lc_sim::serde_json::Value {
         let flow = self.fuel_flow.as_ref().map(|f| match f {
@@ -814,7 +828,7 @@ impl AppliedCalibration {
             FuelFlow::EngineWork { fuel_j_per_kg, idle_kg_s } => format!("{:.2} MJ/kg at the crank, idle {idle_kg_s} kg/s", fuel_j_per_kg / 1e6),
             FuelFlow::Curve(_) => "a curve x throttle".to_string(),
         });
-        lc_sim::serde_json::json!({
+        let mut json = lc_sim::serde_json::json!({
             "physicsModel": self.physics_model,
             "identified": self.physics_model.is_some(),
             "calibrated": self.any(),
@@ -857,7 +871,11 @@ impl AppliedCalibration {
             "underside": self.underside,
             "rearHardpoints": self.rear_hardpoints,
             "tsParity": self.ts_parity,
-        })
+        });
+        if let Some(a) = self.solid_rear_axle {
+            json["solidRearAxle"] = lc_sim::serde_json::json!({"arms": a.arms, "springBase": a.spring_base});
+        }
+        json
     }
 }
 
@@ -1898,9 +1916,42 @@ pub fn rear_hardpoints(car_id: &str) -> Option<[[f64; 3]; 8]> {
     }
 }
 
-/// Car `car_id`'s V4 rear suspension points on `config` ([`rear_hardpoints`]).
+/// A solid rear axle as V4 runs it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SolidRearAxle {
+    /// The arms that stand in for its links, in the config's order (m).
+    pub arms: [[f64; 3]; 8],
+    /// How far out its springs and dampers stand, over half the track.
+    pub spring_base: f64,
+}
+
+/// Car `car_id`'s solid rear axle, on a car whose rear wheels V4 runs as one
+/// ([`lc_sim::vehicle::VehiclePhysics::set_v4_solid_rear_axle`]; the module's **Solid axle**).
+#[must_use]
+pub fn solid_rear_axle(car_id: &str) -> Option<SolidRearAxle> {
+    match physics_model(car_id) {
+        // They meet on the centreline (0.651 m in) at the Panhard rod's middle, 41.5 mm under the wheel centre (AXLE J3_CAR,
+        // J3_AXLE), and rise to the front as the config's do
+        "legends-car" => Some(SolidRearAxle {
+            arms: [
+                [0.45, -0.0044, 0.1],
+                [0.45, -0.0174, -0.1],
+                [0.45, -0.0378, 0.1],
+                [0.45, -0.0508, -0.1],
+                [0.05, 0.05, 0.0],
+                [0.05, -0.05, 0.0],
+                [0.45, -0.0341, -0.1],
+                [0.05, 0.0, -0.1],
+            ],
+            spring_base: 0.61,
+        }),
+        _ => None,
+    }
+}
+
+/// Car `car_id`'s V4 rear suspension points on `config` ([`rear_hardpoints`], [`solid_rear_axle`]).
 pub fn apply_rear_hardpoints(car_id: &str, config: &mut CarPhysicsConfig) {
-    if let Some(points) = rear_hardpoints(car_id) {
+    if let Some(points) = rear_hardpoints(car_id).or_else(|| solid_rear_axle(car_id).map(|a| a.arms)) {
         config.suspensions.rear.hardpoints = Some(points.to_vec());
     }
 }
