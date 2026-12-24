@@ -137,7 +137,7 @@ def sewn_on(p, name, k, wide):
     _x, _y, w, h = PLACES[name]
     a = resting(k - 0.02, 0.0, 0.0)[0], resting(k + 0.02, 0.0, 0.0)[0]
     tall = 0.04 * wide * h / w / np.linalg.norm(a[1] - a[0])
-    x, z = np.linspace(0.5, -0.5, 7), np.linspace(-0.5, 0.5, 3)
+    x, z = np.linspace(-0.5, 0.5, 7), np.linspace(-0.5, 0.5, 3)            # from the reader's left, who looks at the seat from ahead
     V, N = np.array([resting(k + tall * j, wide * i, 0.0014) for j in z for i in x]).transpose(1, 0, 2)
     (u0, v0), _b, (u1, v1), _d = corners(name)
     uv = np.stack([np.tile(np.linspace(u0, u1, 7), 3), np.repeat(np.linspace(v0, v1, 3), 7)], 1)
