@@ -57,10 +57,11 @@
       "Tilt steering: a tap no longer stops it on Chrome for Android, tablets made to be held sideways steer correctly, and Android tablets set to \"Desktop site\" read their controllers properly.",
       "Force feedback now works on the Thrustmaster TS-PC Racer on Windows, thanks to a fix by Moamen Mostafa.",
       "I greyed out the settings that can't do anything with the controls or driving aids you're using, and each one says why. A steering or pedal help set to 0 % is now really off.",
-      "With a controller's steering assist off, I made the stick give less lock the faster you go, instead of full lock at any speed."
+      "With a controller's steering assist off, I made the stick give less lock the faster you go, instead of full lock at any speed.",
+      "I fixed long freezes on Windows on the title screen and when you change cars."
     ],
-    "commits": 1294,
-    "lastSha": "70345e9cf179a73ca0dca0179322131dda2897ea"
+    "commits": 1299,
+    "lastSha": "084a392e2ed5e3a09dd3916cc9fc3fc003691d81"
   },
   {
     "date": "2026-12-14",
