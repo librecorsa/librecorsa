@@ -1,0 +1,456 @@
+# Audi RS 5 DTM (Class 1, 2019 and 2020): vehicle parameters
+#
+# Plain data for a physics engine to read; nothing in the game loads it yet. `check_physics.py` beside it reads this
+# file, checks it for contradictions and drives it through a small stand-alone model.
+#
+# Units are in the names: _m, _kg, _n (newton), _nm (newton metre), _pa, _bar, _deg, _s ... A name without a unit is a
+# ratio. Pressures are gauge pressures unless the name says _abs.
+#
+# Axes: x forward, y to the car's left, z up. Origin: on the reference plane, on the centre line, under the front axle.
+# The rear axle is therefore at x = -2.75. The reference plane is the regulations' (z = 0); the skid under it is 30 mm
+# lower. "Ride height" is the reference plane's height over the road at an axle.
+#
+# Where a value comes from:
+#   [spec]     the 2019 DTM Technical Regulations, or a data sheet or press release by Audi, BMW or a supplier
+#   [derived]  worked out from [spec] values, or solved to fit inside the regulations' volumes
+#   [est]      an engineering estimate. Teams never published it; tune it first when you have better data
+# Sources are listed in docs/cars/audi-rs5-dtm.md.
+
+schema = 1
+id = "audi-rs5-dtm"
+name = "Audi RS 5 DTM"
+years = [2019, 2020]
+
+
+[mass]
+car_dry_kg = 986.0                              # [spec] art. 4.2, minimum without driver and fuel
+driver_kg = 84.0                                # [spec] art. 4.3, with kit
+total_no_fuel_kg = 1070.0                       # [spec] art. 4.1
+front_share = 0.495                             # [est] with driver, no fuel
+cg_height_road_m = 0.345                        # [est] above the road at the static ride height, whole car
+yaw_inertia_kg_m2 = 1650.0                      # [est] whole car with driver, no fuel, about its centre of mass
+pitch_inertia_kg_m2 = 1500.0                    # [est]
+roll_inertia_kg_m2 = 340.0                      # [est]
+unsprung_front_kg = 34.0                        # [est] each corner: wheel, tyre, upright, brake, half the links
+unsprung_rear_kg = 36.0                         # [est]
+unsprung_cg_height_wheel_m = 0.0                # above the wheel centre
+
+[mass.fuel]
+tank_l = 120.0                                  # [spec]
+density_kg_per_l = 0.75                         # [derived] RON 98 petrol
+start_race_l = 100.0                            # [est]
+cg_m = [-2.05, 0.0, 0.33]                       # [derived] the cell's place behind the cabin's rear bulkhead
+
+
+[dimensions]
+wheelbase_m = 2.750                             # [spec] +-10 mm
+length_m = 4.958                                # [spec]
+width_m = 1.950                                 # [spec] without mirrors
+height_m = 1.150                                # [spec] roof over the reference plane
+track_front_m = 1.600                           # [derived] contact patch centres, tyres flush with the 1.95 m body
+track_rear_m = 1.580                            # [derived]
+skid_below_reference_m = 0.030                  # [spec]
+skid_x_m = [-0.33, -2.42]                       # [est] front and rear end of the skid
+
+
+[engine]
+layout = "inline 4, 2.0 l, direct injection, one turbocharger, exhaust to the right"    # [spec]
+displacement_m3 = 0.0019984                     # [est] the regulations' limit is 2.0 l
+max_rpm = 9500                                  # [spec] art. 5.1.2, under power
+idle_rpm = 2200                                 # [est]
+max_boost_bar_abs = 3.5                         # [spec] art. 5.6.1
+overshoot_bar = 0.15                            # [spec] allowed for at most overshoot_s
+overshoot_s = 0.5                               # [spec]
+inertia_kg_m2 = 0.050                           # [est] crank, flywheel and clutch, at the crank
+rotation = "counter-clockwise, seen in driving direction"                               # [spec]
+throttle_tau_s = 0.03                           # [est] electronic throttle, first-order lag
+engine_maps = 4                                 # [spec] at most, on the wheel
+traction_control = false                        # [spec] banned
+mass_kg = 85.0                                  # [spec] minimum
+
+# Power is capped by the fuel flow, so the torque is the smaller of two limits:
+#   boost limit: torque_at_max_boost_nm
+#   fuel limit:  fuel_flow / bsfc / angular speed
+# Below about 6200 to 6900 rpm the boost limits it, above that the fuel does: from there power is nearly flat.
+[engine.full_load]
+rpm                  = [2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500, 9000, 9500]
+torque_at_max_boost_nm = [230, 300, 390, 490, 575, 625, 650, 660, 662, 662, 662, 662, 662, 662, 662, 662]   # [est] peak from the published "more than 650 Nm"
+bsfc_g_per_kwh       = [256, 243, 233, 226, 221, 217, 214.5, 213, 212, 211.5, 211, 211.5, 213, 215.5, 219, 223]   # [est] set so that the peaks meet the published power
+
+# The same thing worked out, for an engine that wants a plain torque curve (crank torque, Nm, on the rpm above)
+[engine.full_load.torque_nm]                                                             # [derived]
+season_2019          = [230, 300, 390, 490, 575, 625, 650, 660, 662, 660, 614, 572, 532, 495, 460, 428]   # 95 kg/h
+season_2020          = [230, 300, 390, 490, 575, 625, 650, 660, 662, 625, 582, 542, 504, 469, 436, 406]   # 90 kg/h
+push_to_pass         = [230, 300, 390, 490, 575, 625, 650, 660, 662, 662, 647, 602, 560, 521, 484, 451]   # 100 kg/h, both years
+
+[engine.fuel_flow_kg_per_h]
+season_2019 = 95.0                              # [spec] art. 5.1.3
+season_2020 = 90.0                              # [spec] Audi's 2020 data sheet
+push_to_pass = 100.0                            # [spec] art. 5.1.3.1
+
+[engine.published]                              # what the curves are held to by check_physics.py
+power_ps_2019 = 610                             # [spec] Audi: "more than 610 horsepower", without push-to-pass
+power_ps_2020 = 580                             # [spec] 580 hp and 60 more on push-to-pass
+power_ps_push_2019 = 640                        # [spec]
+power_ps_push_2020 = 640                        # [spec]
+torque_nm = 650                                 # [spec] "more than 650 Nm", as the press quoted Audi in 2019
+
+[engine.coast]                                  # closed throttle, anti-lag off
+rpm       = [2000, 3500, 5000, 6500, 8000, 9500]
+torque_nm = [-25, -33, -42, -52, -62, -73]      # [est]
+
+[engine.boost]
+full_load_rpm     = [2000, 2500, 3000, 3500, 4000, 4500, 5000, 6500, 7000, 8000, 9000, 9500]
+full_load_bar_abs = [1.50, 1.85, 2.30, 2.80, 3.20, 3.42, 3.50, 3.50, 3.30, 3.05, 2.88, 2.82]     # [est] for 95 kg/h
+spool_tau_s = 0.75                              # [est] first-order lag without anti-lag, at 5000 rpm
+spool_tau_anti_lag_s = 0.15                     # [est]
+decay_tau_s = 0.25                              # [est] throttle shut, no anti-lag
+# Torque follows the boost: torque = full load torque x (boost / full load boost), as long as the fuel allows it
+
+[engine.anti_lag]                               # [spec] allowed through throttle, injection and ignition only
+held_boost_share = 0.75                         # [est] of full load boost, on a closed throttle
+coast_torque_scale = 0.5                        # [est] it also pushes the car a little: engine braking halves
+fuel_flow_kg_per_h = 12.0                       # [est]
+min_rpm = 4000                                  # [est]
+
+[engine.thermal]                                # [est] all of it
+water_target_c = 88.0
+water_warning_c = 108.0
+oil_target_c = 105.0
+oil_warning_c = 135.0
+oil_pressure_bar_at_rpm = [[2200, 3.0], [5000, 4.6], [9500, 5.9]]
+oil_pressure_warning_bar = 2.0
+
+
+[driveline]
+layout = "rear-wheel drive, transaxle"          # [spec]
+clutch_torque_nm = 1100.0                       # [est] four carbon plates; the regulations' clutch has a foot pedal
+driveline_efficiency = 0.94                     # [est] crank to hubs, in every gear
+wheel_inertia_front_kg_m2 = 1.50                # [est] each wheel with tyre, disc and hub
+wheel_inertia_rear_kg_m2 = 1.85                 # [est]
+shaft_inertia_at_wheels_kg_m2 = 0.10            # [est] gears, differential and half shafts, seen at the wheels
+
+[driveline.gearbox]                             # Hewland DTT-200, the same in every car [spec]
+gears_teeth = [[14, 32], [16, 28], [19, 27], [20, 24], [20, 21], [26, 24]]               # [spec] driving, driven
+reverse_ratio = -2.60                           # [est]
+drop_gears_teeth = [[15, 26], [18, 30], [16, 26], [19, 30], [19, 29], [17, 25], [18, 26], [20, 28], [19, 26], [19, 25], [22, 28]]   # [spec] the team picks one for the circuit
+drop_gear_default = 6                           # [est] index of 18:26, for Hockenheim
+final_drive_teeth = [10, 31]                    # [spec]
+upshift_s = 0.045                               # [est] torque cut, pneumatic paddle shift
+downshift_s = 0.090                             # [est] with a throttle blip, which the regulations allow
+upshift_rpm = [8700, 8500, 8400, 8300, 8300]    # [derived] near the best points of the curves above, a little late so the turbo stays on song
+max_downshift_rpm = 9500                        # [est] the box refuses a downshift that would overrev the engine
+
+[driveline.differential]                        # plate limited slip [spec]
+ramp_drive_deg = 45.0                           # [spec]
+ramp_coast_deg = 65.0                           # [spec]
+friction_faces = 12                             # [est]
+preload_nm = 60.0                               # [est] free to choose
+lock_drive = 0.45                               # [est] torque difference as a share of the axle's torque
+lock_coast = 0.22                               # [est]
+
+
+# Suspension points, left side; the right side mirrors y. They hold for the ride height points_ride_height_m, about where
+# the car runs at speed. Standing still it is higher (static_ride_height_m), so the wheels then hang that much lower in
+# the body: move them there with the links' lengths kept. Inner points lie inside the regulations' volumes; the outer
+# ones were solved for the kinematics below [derived].
+[suspension.front]
+type = "double wishbone, pushrod"               # [spec]
+wheel_centre_m      = [0.000, 0.800, 0.2960]
+upper_front_inner_m = [0.110, 0.393, 0.3200]
+upper_rear_inner_m  = [-0.430, 0.371, 0.3060]
+lower_front_inner_m = [0.122, 0.215, 0.0960]
+lower_rear_inner_m  = [-0.430, 0.336, 0.1240]
+rack_end_m          = [0.176, 0.300, 0.3300]
+upper_ball_joint_m  = [-0.022, 0.700, 0.3769]
+lower_ball_joint_m  = [0.012, 0.752, 0.1293]
+steering_arm_m      = [0.135, 0.720, 0.4158]
+spring_n_per_m = 250000.0                       # [est]
+spring_motion_ratio = 0.90                      # [est] spring travel per wheel travel
+anti_roll_bar_nm_per_deg = 2000.0               # [est] roll stiffness it adds to the axle
+anti_roll_bar_range_nm_per_deg = [1200.0, 3800.0]                                        # [est] set in the pits only [spec]
+points_ride_height_m = 0.0377                   # [derived] loaded radius less the wheel centre's height
+static_ride_height_m = 0.056                    # [est]
+static_camber_deg = -3.0                        # [est] negative: top leans in
+static_toe_deg = -0.08                          # [est] each wheel; negative: toe out
+bump_travel_m = 0.045                           # [est] to the bump rubber
+droop_travel_m = 0.050                          # [est]
+bump_rubber_n_per_m = [[0.000, 90000.0], [0.010, 320000.0]]                              # [est] stiffness against its compression, at the wheel
+packers_mm = [1, 2, 4]                          # [spec] at most three on a damper
+
+[suspension.rear]
+type = "double wishbone, pushrod"               # [spec]
+wheel_centre_m      = [-2.7500, 0.7900, 0.2650]
+upper_front_inner_m = [-2.4735, 0.2145, 0.3520]
+upper_rear_inner_m  = [-2.9720, 0.1940, 0.3720]
+lower_front_inner_m = [-2.4710, 0.2155, 0.2060]
+lower_rear_inner_m  = [-2.9900, 0.1710, 0.1960]
+toe_link_inner_m    = [-2.9900, 0.1710, 0.2550]
+upper_ball_joint_m  = [-2.7680, 0.7000, 0.4380]
+lower_ball_joint_m  = [-2.7500, 0.7350, 0.2331]
+toe_link_outer_m    = [-2.8900, 0.7250, 0.3022]
+spring_n_per_m = 180000.0                       # [est]
+spring_motion_ratio = 0.88                      # [est]
+anti_roll_bar_nm_per_deg = 1500.0               # [est]
+anti_roll_bar_range_nm_per_deg = [500.0, 2000.0]                                         # [est]
+points_ride_height_m = 0.0822                   # [derived]
+static_ride_height_m = 0.098                    # [est]
+static_camber_deg = -1.8                        # [est]
+static_toe_deg = 0.12                           # [est] each wheel, toe in
+bump_travel_m = 0.055                           # [est]
+droop_travel_m = 0.060                          # [est]
+bump_rubber_n_per_m = [[0.000, 70000.0], [0.012, 260000.0]]                              # [est]
+packers_mm = [1, 2, 4]                          # [spec]
+
+# What those points give, for an engine that takes curves instead of points. check_physics.py recomputes these.
+[suspension.front.kinematics]                                                            # [derived]
+roll_centre_height_m = 0.030                    # over the road
+camber_deg_per_m = -30.0                        # per metre of bump
+toe_deg_per_m = 0.0                             # positive: toe in as the wheel rises
+caster_deg = 7.8
+kingpin_inclination_deg = 11.9
+scrub_radius_m = 0.030
+mechanical_trail_m = 0.036
+anti_dive = 0.35                                # at brakes.front_share
+
+[suspension.rear.kinematics]                                                             # [derived]
+roll_centre_height_m = 0.060
+camber_deg_per_m = -24.0
+toe_deg_per_m = 0.6
+caster_deg = 5.0
+kingpin_inclination_deg = 9.7
+scrub_radius_m = 0.012
+mechanical_trail_m = 0.028
+anti_lift = 0.34                                # at brakes.front_share
+anti_squat = 0.04
+
+# Damper force at the damper, for a damper moving at speed_m_per_s. Damper travel is the spring's (same motion ratio).
+[suspension.front.damper]                       # [est] 0.55 of critical in slow bump, 0.80 in slow rebound
+speed_m_per_s = [0.0, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5]
+bump_n        = [0.0, 240.0, 480.0, 730.0, 1250.0, 1770.0, 2810.0]
+rebound_n     = [0.0, 350.0, 690.0, 1020.0, 1680.0, 2330.0, 3650.0]
+
+[suspension.rear.damper]                        # [est]
+speed_m_per_s = [0.0, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5]
+bump_n        = [0.0, 210.0, 420.0, 640.0, 1090.0, 1550.0, 2450.0]
+rebound_n     = [0.0, 300.0, 600.0, 890.0, 1460.0, 2040.0, 3180.0]
+
+
+# Aerodynamics. Force = 0.5 x air density x speed^2 x area coefficient, with cla the downforce coefficient times area
+# (positive pushes down) and cda drag times area, both in m2. No team published any of this: all [est], held to the
+# 300 km/h top speed, to about 3 g of braking and to the cars' lap times.
+[aero]
+air_density_kg_per_m3 = 1.20
+reference_ride_height_m = [0.056, 0.098]        # front, rear: the state the coefficients below are for
+
+# For a simple model: the whole car, DRS shut, at the reference ride height
+[aero.total]
+cla_m2 = 3.60
+cda_m2 = 1.20
+front_share = 0.475                             # of the downforce, with the drag's own pitching moment in it
+cda_drs_open_m2 = 1.06
+cla_drs_open_m2 = 2.94
+
+[[aero.component]]
+name = "front"                                  # splitter, dive planes, wheel arch vents
+cla_m2 = 1.56
+cda_m2 = 0.22
+at_m = [0.35, 0.0, 0.10]
+ride_height = "front"
+
+[[aero.component]]
+name = "floor"                                  # flat floor and the rear diffuser
+cla_m2 = 1.24
+cda_m2 = 0.16
+at_m = [-1.55, 0.0, 0.03]
+ride_height = "mean"
+
+[[aero.component]]
+name = "rear wing"
+cla_m2 = 0.90                                   # at wing.default_angle_deg; see [aero.wing]
+cda_m2 = 0.24
+at_m = [-3.735, 0.0, 1.05]
+
+[[aero.component]]
+name = "body"                                   # lift and drag of the car without its devices
+cla_m2 = -0.10
+cda_m2 = 0.58
+at_m = [-1.40, 0.0, 0.50]
+
+[aero.wing]                                     # one plane that turns as a whole, for the setup and for DRS [spec] art. 3.16
+default_angle_deg = 9.0
+setup_range_deg = [-5.0, 20.0]                  # [spec]
+drs_turns_deg = 18.0                            # [spec] at most
+drs_min_angle_deg = -8.0                        # [spec]
+drs_open_s = 0.15                               # [est]
+drs_close_s = 0.15                              # [est] shuts by itself on the brake
+angle_deg = [-8.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0]
+cla_m2    = [0.24, 0.36, 0.57, 0.76, 0.93, 1.06, 1.12]
+cda_m2    = [0.100, 0.110, 0.140, 0.185, 0.245, 0.320, 0.410]
+
+# Factors on a component's cla. The first table's height is the one named by the component's ride_height
+[aero.ride_height]
+height_m      = [0.015, 0.025, 0.035, 0.045, 0.055, 0.075, 0.100, 0.130]
+front_factor  = [0.72, 0.92, 1.03, 1.03, 0.99, 0.90, 0.79, 0.68]                         # against the front ride height
+mean_height_m = [0.030, 0.045, 0.060, 0.077, 0.092, 0.110, 0.140]
+mean_factor   = [0.78, 0.96, 1.03, 1.00, 0.93, 0.83, 0.70]                               # against the mean of both
+rake_deg      = [-0.5, 0.0, 0.5, 0.88, 1.4, 2.0, 2.6]
+rake_factor   = [0.72, 0.86, 0.95, 1.00, 1.02, 0.98, 0.88]                               # on the floor too, on top of the mean's
+
+[aero.yaw]
+angle_deg   = [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 15.0]
+cla_factor  = [1.00, 0.99, 0.97, 0.94, 0.90, 0.85, 0.70]
+cda_factor  = [1.00, 1.00, 1.01, 1.03, 1.05, 1.08, 1.16]
+cya_m2      = [0.00, 0.10, 0.21, 0.32, 0.43, 0.54, 0.80]                                 # side force, against the slide
+side_force_at_m = [-1.75, 0.0, 0.45]                                                     # behind the centre of mass: it steadies the car
+
+[aero.wake]                                     # following another car closely
+gap_m             = [5.0, 10.0, 20.0, 40.0, 80.0]
+cda_factor        = [0.70, 0.76, 0.84, 0.92, 0.98]
+cla_front_factor  = [0.66, 0.74, 0.84, 0.92, 0.98]
+cla_rear_factor   = [0.78, 0.83, 0.89, 0.95, 0.99]
+
+
+# Tyres: Hankook slicks, the same for everyone [spec: sizes, minimum pressure]. The curves are Magic Formula (MF5.2
+# form), fz0 4000 N, and all [est]:
+#   dfz = (fz - fz0) / fz0
+#   mu_y = (pdy1 + pdy2 dfz) (1 - pdy3 camber^2),  mu_x = (pdx1 + pdx2 dfz)
+#   cornering stiffness  Ky = pky1 fz0 sin(2 atan(fz / (pky2 fz0)))      N/rad
+#   slip stiffness       Kx = fz (pkx1 + pkx2 dfz) exp(pkx3 dfz)         N per unit slip
+#   B = K / (C mu fz),   F = mu fz sin(C atan(B s - E (B s - atan(B s))))
+#   combined: Fx x cos(rcx1 atan(Bxa alpha)) with Bxa = rbx1 cos(atan(rbx2 kappa)),
+#             Fy x cos(rcy1 atan(Byk kappa)) with Byk = rby1 cos(atan(rby2 alpha))
+[tyre]
+fz0_n = 4000.0
+minimum_pressure_bar = 1.30                     # [spec] cold
+reference_pressure_bar = 1.75                   # [est] hot
+rolling_resistance = 0.013
+relaxation_lateral_m = 0.30
+relaxation_longitudinal_m = 0.12
+
+[tyre.front]
+size = "300/680-18"                             # [spec]
+rim = "12 x 18"                                 # [spec]
+free_radius_m = 0.3425                          # [spec] the largest diameter allowed, 685 mm
+loaded_radius_m = 0.3337                        # [derived] at the static load
+rolling_radius_m = 0.3396                       # [derived] distance rolled per radian
+vertical_stiffness_n_per_m = 300000.0           # [est]
+vertical_damping_ns_per_m = 500.0               # [est]
+pcy1 = 1.45
+pdy1 = 1.76
+pdy2 = -0.16
+pdy3 = 1.5
+pey1 = -0.60
+pky1 = 43.6
+pky2 = 1.80
+pcx1 = 1.60
+pdx1 = 1.82
+pdx2 = -0.15
+pex1 = -0.30
+pkx1 = 39.0
+pkx2 = -1.0
+pkx3 = 0.10
+rbx1 = 12.3
+rbx2 = -10.0
+rcx1 = 1.09
+rby1 = 10.6
+rby2 = 8.0
+rcy1 = 1.08
+pneumatic_trail_m = 0.040                       # at small slip angles
+trail_gone_at_deg = 7.5                         # falls to nothing here
+camber_stiffness_n_per_rad = 6500.0             # side force of a leaning tyre, at fz0
+
+[tyre.rear]
+size = "320/710-18"                             # [spec]
+rim = "13 x 18"                                 # [spec]
+free_radius_m = 0.3560                          # [spec] 712 mm
+loaded_radius_m = 0.3472
+rolling_radius_m = 0.3531
+vertical_stiffness_n_per_m = 315000.0
+vertical_damping_ns_per_m = 500.0
+pcy1 = 1.45
+pdy1 = 1.78
+pdy2 = -0.15
+pdy3 = 1.5
+pey1 = -0.60
+pky1 = 46.0
+pky2 = 1.80
+pcx1 = 1.60
+pdx1 = 1.84
+pdx2 = -0.14
+pex1 = -0.30
+pkx1 = 40.0
+pkx2 = -1.0
+pkx3 = 0.10
+rbx1 = 12.3
+rbx2 = -10.0
+rcx1 = 1.09
+rby1 = 10.6
+rby2 = 8.0
+rcy1 = 1.08
+pneumatic_trail_m = 0.042
+trail_gone_at_deg = 7.5
+camber_stiffness_n_per_rad = 6800.0
+
+[tyre.grip]                                     # factors on mu
+tread_c          = [20.0, 40.0, 60.0, 80.0, 90.0, 100.0, 110.0, 125.0, 150.0]
+tread_factor     = [0.70, 0.80, 0.90, 0.985, 1.00, 1.00, 0.975, 0.92, 0.80]
+pressure_bar     = [1.20, 1.50, 1.75, 2.00, 2.30]
+pressure_factor  = [0.93, 0.985, 1.00, 0.985, 0.94]
+wear             = [0.0, 0.3, 0.6, 0.9, 1.0]                                             # share of the tread gone
+wear_factor      = [1.00, 0.985, 0.965, 0.92, 0.80]
+
+[tyre.thermal]                                  # lumped tread and carcass, each tyre
+tread_heat_capacity_j_per_k = 5200.0
+carcass_heat_capacity_j_per_k = 9500.0
+tread_to_carcass_w_per_k = 85.0
+tread_to_road_w_per_k = 60.0
+tread_to_air_w_per_k_at_60_m_per_s = 75.0
+sliding_heat_to_tread_share = 0.55
+cold_pressure_bar = 1.35                        # at 25 C; rises with the carcass's absolute temperature
+stint_length_km = 80.0                          # a set lasts about this at race pace
+
+
+[brakes]
+type = "carbon discs and pads, six-piston calipers, no servo, no ABS"                    # [spec]
+disc_diameter_front_m = 0.380                   # [est]
+disc_diameter_rear_m = 0.355                    # [est]
+torque_per_bar_front_nm = 41.0                  # [est] each wheel, disc in its working range
+torque_per_bar_rear_nm = 29.0                   # [est]
+front_share = 0.585                             # [est] of the braking torque, at equal pressures 41 : 29
+front_share_range = [0.54, 0.64]                # [est] mechanical balance bar, by a dial in the cockpit [spec]
+max_pressure_bar = 130.0                        # [est] a hard stamp on the pedal
+build_up_s = 0.06                               # [est]
+
+[brakes.thermal]                                # [est]
+disc_mass_front_kg = 2.6
+disc_mass_rear_kg = 2.1
+heat_capacity_j_per_kg_k = 1500.0
+cooling_front_w_per_k_at_60_m_per_s = 95.0
+cooling_rear_w_per_k_at_60_m_per_s = 75.0
+disc_c          = [50.0, 200.0, 350.0, 500.0, 700.0, 850.0, 1000.0]
+friction_factor = [0.45, 0.72, 0.95, 1.00, 1.00, 0.93, 0.78]
+water_spray_l = 7.5                             # [spec] at most, on a button; optional
+
+
+[steering]
+type = "rack and pinion with a hydraulic servo"                                          # [spec]
+ratio = 12.5                                    # [est] steering wheel to road wheel, at the centre
+lock_to_lock_deg = 600.0                        # [est] both ways together
+max_road_wheel_deg = 24.0                       # [est]
+ackermann = 0.35                                # [est] share of full Ackermann
+servo_share = 0.55                              # [est] of the rack force the driver doesn't feel
+
+
+[overtaking.push_to_pass]
+fuel_flow_kg_per_h = 100.0                      # [spec]
+max_s = 5.0                                     # [spec] each use
+uses_per_race_2019 = 12                         # [spec]
+uses_per_race_2020 = 24                         # [spec]
+once_per_lap_2020 = true                        # [spec] and never for the leader of the race
+
+[overtaking.drs]
+activations_per_lap = 3                         # [spec]
+activations_2019 = 36                           # [spec] over 12 laps
+laps_share_2020 = 0.5                           # [spec] on half of the expected laps
+max_gap_s_2019 = 3.0                            # [spec] to the car ahead; the 2020 rules dropped this
