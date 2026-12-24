@@ -706,6 +706,11 @@
         "static": "Fijo"
       }
     },
+    "haloPillar": {
+      "label": "Pilar del halo",
+      "hint": "El pilar que tienes delante en las vistas a bordo del LC26 y el LC25",
+      "offCar": "Solo LC26 y LC25"
+    },
     "wheelScreen": {
       "label": "Pantalla del volante",
       "hint": "La página del volante del LC26 y el LC25",

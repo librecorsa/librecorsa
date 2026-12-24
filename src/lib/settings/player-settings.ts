@@ -433,6 +433,8 @@ export interface HudSettings {
   headMovement: "natural" | "static";
   /** The LC26's and LC25's wheel screen: the game's own page, or the blue F1 dash (simhub-dash/lazy-screen.ts) */
   wheelScreen: F1WheelScreenChoice;
+  /** The halo's upright in front of the driver, drawn in the views from inside the LC26 and LC25 (render/halo-pillar.ts) */
+  haloPillar: boolean;
   /**
    * Helmet cam: the driver's head moves with the g-forces (forward under braking, back under power, out in corners,
    * down over bumps) and, in an open cockpit, shakes in the wind with speed. Off by default: some players find it
@@ -799,6 +801,7 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   shiftBeep: false,
   headMovement: "static",
   wheelScreen: "blue",
+  haloPillar: true,
   helmetCam: false,
   helmetCamStrength: 1,
   boardWidget: "lapEnd",
@@ -1377,6 +1380,7 @@ function parseHud(v: unknown): HudSettings {
     // Older saves: Neck FX switched off asked for a still camera
     headMovement: oneOf(v.headMovement, ["natural", "static"] as const, v.neckFx === false ? "static" : d.headMovement),
     wheelScreen: oneOf(v.wheelScreen, F1_WHEEL_SCREENS, d.wheelScreen),
+    haloPillar: bool(v.haloPillar, d.haloPillar),
     helmetCam: bool(v.helmetCam, d.helmetCam),
     helmetCamStrength: num(v.helmetCamStrength, HELMET_CAM_STRENGTH_MIN, HELMET_CAM_STRENGTH_MAX, d.helmetCamStrength),
     boardWidget: oneOf(v.boardWidget, BOARD_WIDGET_MODES, d.boardWidget),

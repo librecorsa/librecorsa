@@ -79,7 +79,10 @@
       "tiltMore": "Yukarı eğ",
       "fov": "FOV",
       "fovLess": "Daralt",
-      "fovMore": "Genişlet"
+      "fovMore": "Genişlet",
+      "halo": "Halo direği",
+      "haloShown": "Görünür",
+      "haloHidden": "Gizli"
     },
     "viewGroup": "Görünüm",
     "resetView": "Görünümü sıfırla",

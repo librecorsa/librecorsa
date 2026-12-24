@@ -14,7 +14,7 @@ import { TILT_DEAD_ZONE_MAX_DEG, TILT_LINEARITY_MAX, TILT_LINEARITY_MIN, isTouch
 import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
 import { renderQuality, straightToScreen, type GraphicsQuality } from "@/lib/render/graphics-preset";
 import { NEEDS_SCREEN_EFFECTS, customInUse, presetRows, rowChoices, withRow, type CustomRow, type CustomValues } from "@/lib/render/custom-graphics";
-import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES } from "@/lib/render/camera-modes";
+import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES, HALO_CARS } from "@/lib/render/camera-modes";
 import { RENDER_SCALE_FLOOR, UPSCALE_MODES, sharpLowStepAllowed } from "@/lib/render/adaptive-quality";
 import { MAX_VISIBLE_CARS_CHOICES, autoMaxVisibleCars, parseMaxVisibleCars } from "@/lib/render/visible-cars";
 import { CAMERA_FEEL_FOV_MAX_DEG } from "@/lib/render/camera-feel";
@@ -1683,6 +1683,14 @@ export const headMovement = choice("segmented", {
     { id: "static", label: rt("headMovement.options.static") },
   ],
   ...hud("headMovement"),
+});
+
+export const haloPillar = toggle({
+  id: "haloPillar",
+  get label() { return rt("haloPillar.label"); },
+  hint: () => rt("haloPillar.hint"),
+  off: (env) => (HALO_CARS.includes(env.carId) ? null : rt("haloPillar.offCar")),
+  ...hud("haloPillar"),
 });
 
 /** The LC26's and LC25's wheel page: the game's own or the blue dash (hosted, so not in a clone of the repository) */

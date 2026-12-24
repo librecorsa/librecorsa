@@ -79,7 +79,10 @@
       "tiltMore": "Ngẩng lên",
       "fov": "FOV",
       "fovLess": "Hẹp hơn",
-      "fovMore": "Rộng hơn"
+      "fovMore": "Rộng hơn",
+      "halo": "Trụ halo",
+      "haloShown": "Hiện",
+      "haloHidden": "Ẩn"
     },
     "viewGroup": "Góc nhìn",
     "resetView": "Đặt lại góc nhìn",

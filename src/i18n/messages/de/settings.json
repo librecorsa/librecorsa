@@ -706,6 +706,11 @@
         "static": "Fixiert"
       }
     },
+    "haloPillar": {
+      "label": "Halo-Strebe",
+      "hint": "Die Strebe vor dir in den Onboard-Ansichten des LC26 und LC25",
+      "offCar": "Nur LC26 und LC25"
+    },
     "wheelScreen": {
       "label": "Lenkradbildschirm",
       "hint": "Die Seite auf dem Lenkrad des LC26 und LC25",

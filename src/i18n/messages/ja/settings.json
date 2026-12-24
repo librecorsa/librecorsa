@@ -706,6 +706,11 @@
         "static": "固定"
       }
     },
+    "haloPillar": {
+      "label": "ヘイローの支柱",
+      "hint": "LC26およびLC25の車内視点で正面に見える支柱",
+      "offCar": "LC26およびLC25専用"
+    },
     "wheelScreen": {
       "label": "ステアリング画面",
       "hint": "LC26およびLC25のステアリングに表示するページ",

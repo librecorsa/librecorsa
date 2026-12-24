@@ -79,7 +79,10 @@
       "tiltMore": "Tilt up",
       "fov": "FOV",
       "fovLess": "Narrower",
-      "fovMore": "Wider"
+      "fovMore": "Wider",
+      "halo": "Halo pillar",
+      "haloShown": "Shown",
+      "haloHidden": "Hidden"
     },
     "viewGroup": "View",
     "resetView": "Reset view",

@@ -79,7 +79,10 @@
       "tiltMore": "Nach oben neigen",
       "fov": "FOV",
       "fovLess": "Enger",
-      "fovMore": "Weiter"
+      "fovMore": "Weiter",
+      "halo": "Halo-Strebe",
+      "haloShown": "Sichtbar",
+      "haloHidden": "Verborgen"
     },
     "viewGroup": "Ansicht",
     "resetView": "Ansicht zurücksetzen",

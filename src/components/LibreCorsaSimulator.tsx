@@ -123,7 +123,7 @@ import { shouldAskMpName } from "@/lib/settings/mp-name-prompt";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
 import { BroadcastCard, type BroadcastResult } from "./hud/BroadcastCard";
 import { hasDriveLink, takeCareerLink, takeDriveLink } from "@/lib/home/drive-link";
-import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, nextCameraMode } from "@/lib/render/camera-modes";
+import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, HALO_CARS, nextCameraMode } from "@/lib/render/camera-modes";
 import { clampTyreSetup, saveTyreSetup } from "@/lib/sim/tyre-setup";
 import { garageTunerFrom, resolveSetupForCar, summarizeSharedSetup } from "@/lib/sim/setup-share";
 import { LoadingScreen } from "@/components/menu/LoadingScreen";
@@ -1523,6 +1523,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       setSettings((prev) => ({ ...prev, cameraNudges: stepNudge(prev.cameraNudges, carId, seatView, step) }));
     },
     [carId, seatView]
+  );
+  const handleHaloPillar = useCallback(
+    (shown: boolean) => setSettings((prev) => ({ ...prev, hud: { ...prev.hud, haloPillar: shown } })),
+    []
   );
 
   /** Leaves the menus for the car: a practice run from the grid, or a race against the AI field */
@@ -4246,6 +4250,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           )}
           onStep={handleSeatStep}
           onSetView={setCameraMode}
+          haloPillar={HALO_CARS.includes(carId) ? settings.hud.haloPillar : null}
+          onSetHaloPillar={handleHaloPillar}
           onClose={() => session?.closeSeatPanel()}
           cameraKeys={settings.keys.camera}
           cameraButton={settings.padButtons.camera}

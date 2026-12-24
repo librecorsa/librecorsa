@@ -56,6 +56,8 @@ export interface SimCarRig {
   getLc26Body: () => THREE.Group | null;
   /** Extension effects controller when the ported GLB carries `CAR.extras.extFx` (null until loaded or absent) */
   getExtFx?: () => CarExtFxController | null;
+  /** Leaves the halo's pillar out of the view, or puts it back (F1 cars; its shadow stays either way) */
+  setHaloPillarShown?: (shown: boolean) => void;
   /** Install the WebGL shadow twin lazily when quality is raised off Low after the rig was built */
   ensureShadowTwin?: () => void;
   updateFromTelemetry: (
@@ -2981,6 +2983,7 @@ export function createF1Car2026(
     setTireCompound,
     getCameraAnchors: () => lc26?.cameraAnchors ?? null,
     getLc26Body: () => lc26?.bodyGroup ?? null,
+    setHaloPillarShown: (shown: boolean) => lc26?.setHaloPillarShown?.(shown),
     ensureShadowTwin: () => {
       if (options.opponent) return;
       attachOpts.shadowTwin = true;

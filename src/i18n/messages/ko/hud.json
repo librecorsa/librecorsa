@@ -79,7 +79,10 @@
       "tiltMore": "위로 기울이기",
       "fov": "FOV",
       "fovLess": "좁게",
-      "fovMore": "넓게"
+      "fovMore": "넓게",
+      "halo": "헤일로 기둥",
+      "haloShown": "표시",
+      "haloHidden": "숨김"
     },
     "viewGroup": "시점",
     "resetView": "시점 초기화",

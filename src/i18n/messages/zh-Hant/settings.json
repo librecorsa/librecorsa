@@ -706,6 +706,11 @@
         "static": "鎖定"
       }
     },
+    "haloPillar": {
+      "label": "Halo 立柱",
+      "hint": "LC26 與 LC25 車內視角中位於正前方的立柱",
+      "offCar": "僅限 LC26 與 LC25"
+    },
     "wheelScreen": {
       "label": "方向盤螢幕",
       "hint": "LC26 與 LC25 方向盤上的頁面",

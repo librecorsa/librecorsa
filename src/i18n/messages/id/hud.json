@@ -79,7 +79,10 @@
       "tiltMore": "Miring ke atas",
       "fov": "FOV",
       "fovLess": "Lebih sempit",
-      "fovMore": "Lebih lebar"
+      "fovMore": "Lebih lebar",
+      "halo": "Tiang halo",
+      "haloShown": "Tampil",
+      "haloHidden": "Sembunyi"
     },
     "viewGroup": "Tampilan",
     "resetView": "Reset tampilan",
