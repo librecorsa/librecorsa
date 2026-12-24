@@ -14,6 +14,7 @@
 #   [spec]     the 2019 DTM Technical Regulations, or a data sheet or press release by Audi, BMW or a supplier
 #   [derived]  worked out from [spec] values, or solved to fit inside the regulations' volumes
 #   [est]      an engineering estimate. Teams never published it; tune it first when you have better data
+#   [measured] heard in recordings of the 2019 car (docs/cars/audi-rs5-dtm.md, "Sound")
 # Sources are listed in docs/cars/audi-rs5-dtm.md.
 
 schema = 1
@@ -57,7 +58,9 @@ skid_x_m = [-0.33, -2.42]                       # [est] front and rear end of th
 layout = "inline 4, 2.0 l, direct injection, one turbocharger, exhaust to the right"    # [spec]
 displacement_m3 = 0.0019984                     # [est] the regulations' limit is 2.0 l
 max_rpm = 9500                                  # [spec] art. 5.1.2, under power
-idle_rpm = 2200                                 # [est]
+idle_rpm = 2490                                 # [measured] heard at rest, in the garage, on the grid and at the pit stop
+first_gear_limiter_rpm = 8800                   # [measured] leaving the pits, cutting 20 to 25 times a second. Not heard in any other gear
+pit_limiter_rpm = 3870                          # [measured] in 1st gear
 max_boost_bar_abs = 3.5                         # [spec] art. 5.6.1
 overshoot_bar = 0.15                            # [spec] allowed for at most overshoot_s
 overshoot_s = 0.5                               # [spec]
@@ -118,7 +121,7 @@ water_target_c = 88.0
 water_warning_c = 108.0
 oil_target_c = 105.0
 oil_warning_c = 135.0
-oil_pressure_bar_at_rpm = [[2200, 3.0], [5000, 4.6], [9500, 5.9]]
+oil_pressure_bar_at_rpm = [[2490, 3.0], [5000, 4.6], [9500, 5.9]]
 oil_pressure_warning_bar = 2.0
 
 
@@ -135,6 +138,9 @@ gears_teeth = [[14, 32], [16, 28], [19, 27], [20, 24], [20, 21], [26, 24]]      
 reverse_ratio = -2.60                           # [est]
 drop_gears_teeth = [[15, 26], [18, 30], [16, 26], [19, 30], [19, 29], [17, 25], [18, 26], [20, 28], [19, 26], [19, 25], [22, 28]]   # [spec] the team picks one for the circuit
 drop_gear_default = 6                           # [est] index of 18:26, for Hockenheim
+drop_gear_zolder = 7                            # [measured] index of 20:28, Rast's car at Zolder in 2019. Its whine sounds at 20 x
+                                                # (driving / driven) a crank turn in 3rd to 6th, and only 20:28 has 20 driving teeth.
+                                                # The speed on screen reads 3 % low for it: tyre slip, or the display
 final_drive_teeth = [10, 31]                    # [spec]
 upshift_s = 0.045                               # [est] torque cut, pneumatic paddle shift
 downshift_s = 0.090                             # [est] with a throttle blip, which the regulations allow

@@ -30,12 +30,14 @@ import { LC_GT3_SOUND } from '../../src/lib/sim/gt3/LcGt3Sim';
 import { LC26_ENGINE } from '../../src/lib/sim/lc26-data';
 import { MTR_496R_SOUND } from '../../src/lib/sim/proto/Mtr496rSim';
 import { ZONDA_C12R_SOUND } from '../../src/lib/sim/proto/ZondaC12rSim';
+import { AUDI_RS5_DTM_SOUND } from '../../src/lib/sim/rs5-dtm-sound';
 
 const SOUNDS: Record<string, CarSoundSource> = {
   'lc-gt3': LC_GT3_SOUND,
   'amg-gt3': AMG_GT3_SOUND,
   'bmw-m6-gt3': BMW_M6_GT3_SOUND,
   'mtr-496r': MTR_496R_SOUND,
+  'audi-rs5-dtm': AUDI_RS5_DTM_SOUND,
   // Other banks, so a change to the player can be rendered against them (the trace's revs as they are)
   lc26: { id: 'lc26', assetDir: '', limiterRpm: LC26_ENGINE.limiterRpm },
   'f12026-ford': { id: 'f12026', assetDir: '', limiterRpm: 12500 },
@@ -127,7 +129,9 @@ function bundlePlayer(): string {
   return out.outputFiles[0].text;
 }
 
+/** The browser to render in: `CHROMIUM_PATH`, a Mac's Playwright download, or (undefined) the one Playwright finds */
 function chromiumPath(): string | undefined {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
   const p = join(
     homedir(),
     'Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'

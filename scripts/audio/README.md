@@ -127,3 +127,7 @@ Recipe skeleton (paths relative to the recipe file for `sourceDir`, to the repos
 ```
 
 `manifest` passes sections through to `manifest.json` as they are, including the player's optional ones: `shift.cutS`, `driveline` (transmission loops pitched by driveshaft speed and levelled by driveshaft torque), `loadFilter`, `viewTone` (`src/lib/sim/lc26-audio.ts`; `scripts/verify/verify-bank-layers.ts` checks them). Recordings and recipes stay out of the repository (`/reference_data/` is ignored).
+
+## The Audi RS 5 DTM's bank (`build_rs5_dtm_bank.py`)
+
+Cuts a whole bank, with the sweeps `granular-engine.ts` plays, out of three recordings of the car. `rs5-dtm-cuts.json` lists every cut: its recording, start and end, and the engine speed through it. The script follows the crank by the firing note, lines the cuts up by their engine cycles, averages neighbouring cycles to quieten the wind, and joins them. It isolates the gear whine by its pitch, which the gears' teeth and the road speed give. The recordings and the bank stay out of the repository; [docs/cars/audi-rs5-dtm.md](../../docs/cars/audi-rs5-dtm.md#sound) says why, how to run it and what the bank holds.

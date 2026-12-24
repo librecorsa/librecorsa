@@ -81,6 +81,7 @@ modelled.
 - `[spec]`: from the regulations, a data sheet or a manufacturer's statement
 - `[derived]`: worked out from those
 - `[est]`: an engineering estimate
+- `[measured]`: heard in recordings of the 2019 car (see [Sound](#sound))
 
 **What is estimated**: tyre curves, downforce and drag, spring, bar and damper rates, inertias, the balance and the shape
 of the torque curve were never published. They are set so that the whole car reaches the published figures, so tune them
@@ -120,6 +121,54 @@ This writes pictures of every page and `ddu10-demo.html`, a stand-alone page to 
 
 ![The display's pages](audi-rs5-dtm/renders/ddu10.jpg)
 
+## Sound
+
+The sound bank is cut from three recordings of the real 2019 car. Nothing in it is synthesised: the recordings are cut, filtered,
+levelled, crossfaded and played faster or slower, and neighbouring engine cycles are averaged to quieten wind and road noise.
+
+**The bank isn't in the repository.** The recordings belong to their makers, and nobody has given permission to share them, so
+neither the recordings nor the bank may be committed or put on a public server ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
+Ask the owners first. The repository has the script and the cut list, which rebuild the bank from the recordings:
+
+| Name | Recording | Used for |
+|---|---|---|
+| `zolder` | [Zolder 2019, race 2, René Rast's onboard](https://www.youtube.com/watch?v=PZy4mnuSnE4), a 750-second cut of it | everything in the cockpit |
+| `dyno` | [Turbo 610 HP Engine Sound, track, onboard and dyno test](https://www.youtube.com/watch?v=W8408csZ4WA) | outside, 5500 rpm and up |
+| `shakedown` | [2019 Audi RS5 DTM Shakedown](https://www.youtube.com/watch?v=cU69DAigwfo) | outside at low revs, idle, backfires |
+
+The cut list's times fit those exact files, so another cut of the Zolder video needs its times moved.
+
+```bash
+uv run --python 3.14 --no-project --with numpy --with scipy python3 -P scripts/audio/build_rs5_dtm_bank.py \
+  --zolder zolder.webm --dyno dyno.webm --shakedown shakedown.webm --out public/cars/audi-rs5-dtm/audio
+```
+
+| Part | Files | |
+|---|---|---|
+| Engine sweeps | 4 | cockpit and outside, on and off the throttle: 134 s, which the game plays engine cycle by engine cycle |
+| Engine loops | 40 | ten engine speeds from 2400 to 8900 rpm for each of the four, for the other cars and older browsers |
+| Gear whine | 5 | three under power, two coasting |
+| Gear shifts | 17 | nine up, eight down |
+| Backfires | 14 | six in the cockpit, eight outside |
+
+**What the recordings show**
+
+- It idles at 2490 rpm and shifts up at about 8540. The limiter holds 8800 in first gear and the pit limiter 3870.
+- Off the throttle the anti-lag turns the engine's note into a roar almost as loud as full power.
+- The faint whistle at 6 to 9 kHz in the cockpit isn't the turbo. It follows the road speed, and its pitch fits a gear with 20 teeth on the
+  gearbox's output shaft in every gear it can be heard in. The regulations allow one drop gear like that, 20:28.
+
+**What it lacks**
+
+- No turbo or blow-off sound of its own: neither can be told apart in the recordings. Averaged over 81 lifts of the throttle there is no
+  blow-off, only the anti-lag.
+- The limiter from outside wasn't recorded. There the bank plays the dyno's highest revs 3 to 4.5 % faster.
+- Outside, the engine speeds given to the anti-lag cuts are estimates, because the roar has no clear note. The levels between the dyno and the
+  trackside recordings, and the whine's level (raised above the recording's), are set by design.
+
+`AUDI_RS5_DTM_SOUND` (`src/lib/sim/rs5-dtm-sound.ts`) declares the bank. To hear it along a drive without starting the game,
+`scripts/audio/render-bank-drive.ts --car audi-rs5-dtm` plays it through the game's own sound code.
+
 ## Connect it to the game
 
 1. **Physics**: read `physics.toml`. Its header gives the axes and the origin, and each formula stands beside its table.
@@ -152,7 +201,10 @@ This writes pictures of every page and `ddu10-demo.html`, a stand-alone page to 
 8. **Shift points**: `upshift_rpm` in `physics.toml` and `RS5_DTM_SHIFT_RPM` in `rs5-dtm-pages.ts` must agree;
    `verify-ddu10.ts` checks it.
 
-There is no engine sound yet, and the car hasn't been driven in the game: its movements were tried in the game's own rig code
+9. **Sound**: put the bank in `public/cars/audi-rs5-dtm/audio/` (git ignores that folder) and give the car's registry entry
+   `AUDI_RS5_DTM_SOUND`. Without the bank the car is silent. `verify-car-sounds.ts` then needs an entry for it, with `maxIdleRpm: 2600`.
+
+The car hasn't been driven in the game: its movements were tried in the game's own rig code, and its sound in the game's own player,
 outside a session.
 
 ## Sources
