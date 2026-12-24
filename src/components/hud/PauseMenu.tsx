@@ -420,6 +420,14 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
     },
     [onResetCar, onTogglePause]
   );
+  // Start race from practice switches the session to the race and closes the menu, as Restart race does
+  const { onToggleAiOpponents } = props;
+  const startRaceAndResume = useCallback(() => {
+    onToggleAiOpponents?.();
+    requestAnimationFrame(() => {
+      if (mounted.current) onTogglePause();
+    });
+  }, [onToggleAiOpponents, onTogglePause]);
   // Ending qualifying lines the race up (a moment's work when the AI cars' reference lap is still on track), then the
   // menu closes on the grid
   const { onEndQualifying } = props;
@@ -886,6 +894,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                       aiOpponents={aiOpponents}
                       // An online race has no AI cars to add (the shell ignores the switch there too)
                       onToggleAiOpponents={mpRace ? undefined : props.onToggleAiOpponents}
+                      onStartRace={startRaceAndResume}
                       // Opened from Race the AI: the race's rows are open and Start race is offered at once
                       setUp={raceOffered}
                       trackLengthM={getActiveTimedLengthM()}
