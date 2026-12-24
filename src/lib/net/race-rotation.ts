@@ -233,11 +233,15 @@ export const RACE_PAIRS_ALL: readonly RacePair[] = [
   { trackId: "vir_north", vehicle: "mx5-cup", lapS: 104.4, ownDriver: true },
   { trackId: "spielberg_south", vehicle: "mclaren-mp4-13", lapS: 42.1, ownDriver: true },
   { trackId: "spielberg_south", vehicle: "fr35-2014", lapS: 44.2, ownDriver: true },
+  // LibreCorsa's own GT3: at the Norisring, where the DTM races its GT3s, and at home (24 Dec 2026)
+  { trackId: "norisring", vehicle: "lc-gt3", lapS: 51.1, ownDriver: true },
+  { trackId: "rwanda_official", vehicle: "lc-gt3", lapS: 131.9, ownDriver: true },
+  { trackId: "rwanda_official_short", vehicle: "lc-gt3", lapS: 111.0, ownDriver: true },
 ];
 
 /**
  * The pairs the races are dealt from as the list stands (from RACE_PAIRS_FROM_2027_W02_MS): RACE_PAIRS_2026_W51 and the
- * cars and circuits added since, each on its own driver (scripts/ai/check-lines.ts --own on the track files, 21 and 22
+ * cars and circuits added since, each on its own driver (scripts/ai/check-lines.ts --own on the track files, 21 to 24
  * Dec 2026: 0 barrier hits, 0 off-track frames). Each pair is where the car's series raced, or the closest there is.
  * Not on it yet: the Diablo SE30 Jota and the Legends Car. A car on hold (cars/cars-on-hold.ts) or a circuit on hold
  * (circuits-on-hold.ts) is dealt no race: one let back in after that Monday deals the week it returns in again
