@@ -6,6 +6,7 @@
  *   - a lost context (or the session's end) ends the wait at once, and gives nothing up
  *   - without parallel compile (Firefox) nothing waits for a link that can't be asked about
  *   - the textures go up a few MB a frame, and stop when the wait is over
+ *   - shadow casters with a depth material of their own (the tyres) have that one compiled, not what they show
  * Not covered: a browser's own links; three.js's WebGL renderer is not run here.
  *
  *   npx tsx scripts/verify/verify-link-gate.ts
@@ -32,6 +33,7 @@ const program = (ready: boolean): Program => {
 async function main() {
   (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = (fn: () => void) => setTimeout(fn, 2);
   const { LinkGate, LINK_GATE_MAX_MS, stillLinking, uploadAhead } = await import("../../src/lib/render/link-gate");
+  const { compileShadowCasters } = await import("../../src/lib/render/compile-slices");
   const shown = (programs: Program[]) => ({ programs: new Set(programs), materials: new Set<THREE.Material>(), units: programs.length });
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -125,6 +127,30 @@ async function main() {
     await uploadAhead(renderer, all, () => up.length >= 1, 8 * 1024 * 1024);
     check("... and stop when the wait is over", up.length === 1);
     clearInterval(tick);
+  }
+
+  {
+    const compiled: THREE.Material[] = [];
+    const renderer = {
+      shadowMap: { enabled: true, type: THREE.PCFShadowMap },
+      localClippingEnabled: false,
+      extensions: { has: () => true, get: () => ({}) },
+      getRenderTarget: () => null,
+      setRenderTarget: () => {},
+      properties: { get: () => ({ currentProgram: { isReady: () => true, getUniforms: () => undefined } }) },
+      compile: (some: { traverse(fn: (o: THREE.Mesh) => void): void }) => some.traverse((o) => compiled.push(o.material as THREE.Material)),
+    } as unknown as THREE.WebGLRenderer;
+    const scene = new THREE.Scene();
+    const map = new THREE.Texture();
+    const tyre = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map }));
+    const depth = new THREE.MeshDepthMaterial();
+    tyre.castShadow = true;
+    tyre.customDepthMaterial = depth;
+    scene.add(tyre);
+    await compileShadowCasters(renderer, scene, new THREE.PerspectiveCamera(), { target: null }, new Map());
+    check("a caster's own depth material is what is compiled", compiled.includes(depth) && !compiled.includes(tyre.material), compiled.map((m) => m.type).join(" "));
+    check("... dressed as the shadow pass dresses it", depth.map === map && depth.side === THREE.BackSide);
+    check("... and the object keeps what it wears", (tyre.material as THREE.Material).type === "MeshStandardMaterial");
   }
 
   console.log(failed === 0 ? "ALL PASS" : `${failed} FAILED`);

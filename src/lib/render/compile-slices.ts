@@ -702,12 +702,19 @@ export function compileShadowCasters(
     if (!obj.castShadow || !m.visible || (obj as unknown as THREE.Sprite).isSprite) return null;
     const side = m.shadowSide ?? SHADOW_SIDE[m.side];
     const custom = (obj as THREE.Mesh).customDepthMaterial;
-    if (custom) {
-      custom.side = side;
-      return { material: custom, key: `custom|${custom.uuid}|${side}` };
-    }
     const sm = m as THREE.MeshStandardMaterial;
     const alphaTest = sm.alphaToCoverage ? 0.5 : sm.alphaTest;
+    if (custom) {
+      // As the shadow pass dresses it before the draw, and worn by a stand-in: the object itself wears its visible
+      // material, and that is what was compiled here (the tyres' shadow then linked in the frame that drew it first,
+      // behind every link already queued)
+      const own = custom as THREE.MeshDepthMaterial;
+      own.side = side;
+      own.map = sm.map ?? null;
+      own.alphaMap = sm.alphaMap ?? null;
+      own.alphaTest = alphaTest;
+      return { material: own, key: `custom|${own.uuid}|${side}`, standIn: true };
+    }
     const clip = renderer.localClippingEnabled && sm.clipShadows && Array.isArray(sm.clippingPlanes) ? sm.clippingPlanes.length : 0;
     const disp = sm.displacementMap && sm.displacementScale !== 0 ? sm.displacementMap.channel : -1;
     const key = `depth|${side}|${sm.map ? sm.map.channel : -1}|${sm.alphaMap ? sm.alphaMap.channel : -1}|${alphaTest > 0}|${disp}|${clip}|${sm.wireframe}`;
