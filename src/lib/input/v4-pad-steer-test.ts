@@ -1,8 +1,8 @@
 /**
- * The trial pad-steering variants under V4 (v4-pad-steer.ts), headlessly:
+ * How a controller steers under V4 (v4-pad-steer.ts), headlessly:
  *
- *  1. `?padsteer=` reads `a` to `f` (any case, spaces around them) and nothing else; a test build's own variant stands
- *     when the address names none, and `?padsteer=today` turns it off.
+ *  1. Every player has `f`. `?padsteer=` reads `a` to `f` (any case, spaces around them) and nothing else; a test build's
+ *     own variant stands when the address names none, and only there `?padsteer=today` turns it off.
  *  2. Without a variant, no argument and null give the same driver-aids JSON, byte for byte, for every car on every
  *     assist preset.
  *  3. With `a` or `b`, only the pad's `steering_rate` and `rate_increase_with_speed` change; with `c`, `d` or `e`, only
@@ -27,6 +27,7 @@ import {
   V4_PAD_FREE_WHEEL_FIELD,
   V4_PAD_RETURN_FIELD,
   V4_PAD_STEADY_FIELD,
+  V4_PAD_STEER_DEFAULT,
   V4_PAD_STEER_A_SAME_KMH,
   V4_PAD_STEER_A_SPEED_EXP,
   V4_PAD_STEER_B_SCALE,
@@ -45,7 +46,7 @@ function check(name: string, ok: boolean, detail = ""): void {
 }
 
 // 1. The address
-check("no address: none", v4PadSteerVariant(null) === null && v4PadSteerVariant("") === null && v4PadSteerVariant(undefined) === null);
+check("no address: f, as every player has it", V4_PAD_STEER_DEFAULT === "f" && [null, "", undefined].every((q) => v4PadSteerVariant(q, null) === "f"));
 check("?padsteer=a", v4PadSteerVariant("?sim=v4&padsteer=a") === "a");
 check("?padsteer=B (any case)", v4PadSteerVariant("?padsteer=B") === "b");
 check("?padsteer=%20b%20 (spaces)", v4PadSteerVariant("?padsteer=%20b%20") === "b");
@@ -53,11 +54,11 @@ check("URLSearchParams", v4PadSteerVariant(new URLSearchParams("padsteer=a")) ==
 check("?padsteer=c, ?padsteer=D and ?padsteer=e", v4PadSteerVariant("?sim=v4&padsteer=c") === "c" && v4PadSteerVariant("?padsteer=D") === "d" && v4PadSteerVariant("?padsteer=e") === "e");
 check("?padsteer=f and ?padsteer=F", v4PadSteerVariant("?sim=v4&padsteer=f") === "f" && v4PadSteerVariant("?padsteer=F") === "f");
 check(
-  "anything else: none",
-  ["?padsteer=", "?padsteer=g", "?padsteer=today", "?padsteer=1", "?padsteer=ab", "?padsteer=cd", "?padsteer=default", "?sim=v4"].every((q) => v4PadSteerVariant(q) === null)
+  "anything else, `today` too in the game's own build: f",
+  ["?padsteer=", "?padsteer=g", "?padsteer=today", "?padsteer=1", "?padsteer=ab", "?padsteer=cd", "?padsteer=default", "?sim=v4"].every((q) => v4PadSteerVariant(q, null) === "f")
 );
-check("a test build's variant stands when the address names none", v4PadSteerVariant("?sim=v4", "f") === "f" && v4PadSteerVariant("", "f") === "f" && v4PadSteerVariant(null, "f") === "f");
-check("the address overrides it, and ?padsteer=today turns it off", v4PadSteerVariant("?padsteer=c", "f") === "c" && v4PadSteerVariant("?padsteer=Today", "f") === null);
+check("a test build's variant stands when the address names none", v4PadSteerVariant("?sim=v4", "c") === "c" && v4PadSteerVariant("", "c") === "c" && v4PadSteerVariant(null, "c") === "c");
+check("the address overrides it, and there ?padsteer=today turns it off", v4PadSteerVariant("?padsteer=c", "f") === "c" && v4PadSteerVariant("?padsteer=Today", "f") === null);
 
 // 2-3. The driver-aids JSON
 const vehicles = Object.keys(VEHICLE_MODELS) as VehicleModelId[];

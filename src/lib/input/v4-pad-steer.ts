@@ -1,12 +1,13 @@
 /**
- * Trial pad-steering variants under V4, opt-in by address only (`?padsteer=a` to `f`), so the default feel
- * is the one every player has. `a` and `b` change only how quickly V4's stick smoother (lc-ai `driver_aids.rs`
- * `SmoothTowards`, scaled by `steering_rate_mult`) follows the stick, through the two numbers of the controller's
- * resolved settings that set it: `steering_rate` and `rate_increase_with_speed`. Both scale the player's own pad
- * tuning rather than replace it, so the steering-rate and speed-sensitivity sliders keep working. Under them the grip
- * limit, the self-steer and the countersteer are untouched. Under all of them so are the stick's dead zones and curve, a
- * wheel, the mouse and touch, which steer the rack directly, and the keyboard, whose keys go through the same smoother at
- * the keyboard's own rate (`keyboard` in the JSON, not changed here). The pad's gyro is added to the stick, so it changes with it.
+ * How a controller steers under V4. Every player has `f`; the others are trials, opt-in by address only (`?padsteer=a`
+ * to `e`), each a change to "today's" steering, the one V4 had before `f`. `a` and `b` change only how quickly V4's stick
+ * smoother (lc-ai `driver_aids.rs` `SmoothTowards`, scaled by `steering_rate_mult`) follows the stick, through the two
+ * numbers of the controller's resolved settings that set it: `steering_rate` and `rate_increase_with_speed`. Both scale the
+ * player's own pad tuning rather than replace it, so the steering-rate and speed-sensitivity sliders keep working. Under
+ * them the grip limit, the self-steer and the countersteer are untouched. Under all of them so are the stick's dead zones
+ * and curve, a wheel, the mouse and touch, which steer the rack directly, and the keyboard, whose keys go through the same
+ * smoother at the keyboard's own rate (`keyboard` in the JSON, not changed here). The pad's gyro is added to the stick, so
+ * it changes with it.
  *
  * V4's rate at speed `v` (m/s) is `(lock / min(g(v), lock))^k × rate`, with `g(v) = 65 / (max(v, 8) − 7.3) + 3.5`
  * degrees and `lock` the car's road-wheel lock.
@@ -29,8 +30,8 @@
  *   grows into a spin. Held full into the turn, they reach full lock, where today's grip limit closes to straight ahead
  *   (a donut). Below the rear tyres' peak slip it is today's steering.
  *
- * A test build can have one of them on for everybody: `NEXT_PUBLIC_V4_PAD_STEER` names it, and `?padsteer=today` turns
- * it off again. The game's own builds leave it unset.
+ * A test build can have another of them on for everybody: `NEXT_PUBLIC_V4_PAD_STEER` names it (`f` too), and only there
+ * `?padsteer=today` turns it off, to drive the two against each other. The game's own builds leave it unset.
  *
  * Worker-safe: no DOM, no three.js.
  */
@@ -68,17 +69,19 @@ function asVariant(v: string | null | undefined): V4PadSteerVariant | null {
   return q === "a" || q === "b" || q === "c" || q === "d" || q === "e" || q === "f" ? q : null;
 }
 
+/** What every player drives with */
+export const V4_PAD_STEER_DEFAULT: V4PadSteerVariant = "f";
 /** The variant a test build drives with when its address names none; null in the game's own builds */
-const BUILD_VARIANT = asVariant(process.env.NEXT_PUBLIC_V4_PAD_STEER);
+const TEST_BUILD_VARIANT = asVariant(process.env.NEXT_PUBLIC_V4_PAD_STEER);
 
 /**
- * `?padsteer=a` to `f` (any case); `?padsteer=today`: null (today's steering); anything else, or none: `build`, the
- * test build's own (null in the game's)
+ * `?padsteer=a` to `f` (any case); anything else, or none: the test build's own, or [`V4_PAD_STEER_DEFAULT`] in the
+ * game's. `?padsteer=today`: null (the steering before `f`), in a test build only
  */
-export function v4PadSteerVariant(search: string | URLSearchParams | null | undefined, build: V4PadSteerVariant | null = BUILD_VARIANT): V4PadSteerVariant | null {
+export function v4PadSteerVariant(search: string | URLSearchParams | null | undefined, testBuild: V4PadSteerVariant | null = TEST_BUILD_VARIANT): V4PadSteerVariant | null {
   const q = (typeof search === "string" ? new URLSearchParams(search) : search)?.get("padsteer");
-  if (q?.trim().toLowerCase() === "today") return null;
-  return asVariant(q) ?? build;
+  if (testBuild && q?.trim().toLowerCase() === "today") return null;
+  return asVariant(q) ?? testBuild ?? V4_PAD_STEER_DEFAULT;
 }
 
 /** V4's speed term (degrees): the lock the car needs at `speedMs`, as `steering_rate_mult` has it */
