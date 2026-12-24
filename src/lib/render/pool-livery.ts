@@ -79,7 +79,7 @@ export function poolLiveryFragment(source: string, names: { atlas: string; enabl
     .replace(`uniform float ${names.carbon};\n`, "")
     .replace(
       `uniform sampler2D ${names.atlas};`,
-      `uniform sampler2D ${names.atlas};\nvarying vec4 vLcLivTile;\nvarying vec2 vLcLiv;\nvec4 lcLivSheet( vec2 uv ) {\n\treturn texture2D( ${names.atlas}, vLcLivTile.xy + uv * abs( vLcLivTile.zw ) );\n}`
+      `uniform sampler2D ${names.atlas};\nvarying vec4 vLcLivTile;\nvarying vec2 vLcLiv;\nvec4 lcLivSheet( vec2 uv ) {\n\treturn texture2D( ${names.atlas}, vLcLivTile.xy + uv * vec2( abs( vLcLivTile.z ), vLcLivTile.w ) );\n}`
     );
   out = out.split(`texture2D( ${names.atlas}, ${names.clamp}`).join(`lcLivSheet( ${names.clamp}`);
   out = out.split(names.enabled).join("vLcLiv.x").split(names.carbon).join("vLcLiv.y");
