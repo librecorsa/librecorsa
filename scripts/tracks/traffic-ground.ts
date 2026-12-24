@@ -3,7 +3,7 @@
  * colliders, the parking spaces something stands in left out and the rest packed as rows, and where a building hides
  * what is behind it, so that cars can come and go out of sight. Then track_data.json names the file, and the car models
  * beside it if there are any (traffic-cars.ktx2.glb, or traffic-cars.glb; without them the game makes plain ones). Run
- * after city-physics.mjs.
+ * after city-physics.mjs. A file that is on the ground already stays as it is and only the car models are looked for again.
  *
  *   npx tsx scripts/tracks/traffic-ground.ts <id>
  */
@@ -36,7 +36,10 @@ async function main(): Promise<void> {
     rows?: unknown;
     hides?: unknown;
   };
-  if (traffic.rows) throw new Error(`${file} is on the ground already: run traffic_from_xodr.py first`);
+  if (traffic.rows) {
+    console.log(`${file} is on the ground already (after new lanes run traffic_from_xodr.py first)`);
+    return nameFiles(id, dir);
+  }
   const { ground, walls } = trackColliders(loadTrackGeometry({ id, meshUrl: raw.metadata.mesh.url }));
   if (!ground) throw new Error("no ground");
   const hit = createGroundHit();
@@ -170,12 +173,16 @@ async function main(): Promise<void> {
   const { lanes } = traffic;
   writeFileSync(file, JSON.stringify({ version: 1, lanes, rows, hides: { x: minX, z: minZ, cell: CELL_M, nx, nz, bits: Buffer.from(bits).toString("base64") } }));
   console.log(`${file}: ${(readFileSync(file).length / 1024).toFixed(0)} KB`);
+  nameFiles(id, dir);
+}
 
-  // (read again: what the game made of it above is not what goes into the file)
+/** Tells track_data.json which traffic and car models the map has (read again: what the game made of it is not what goes into the file) */
+function nameFiles(id: string, dir: string): void {
   const track = JSON.parse(readFileSync(`${dir}/track_data.json`, "utf8"));
   const cars = ["traffic-cars.ktx2.glb", "traffic-cars.glb"].find((name) => existsSync(`${dir}/${name}`));
   track.traffic = { url: `/tracks/${id}/traffic.json`, ...(cars ? { cars: `/tracks/${id}/${cars}` } : {}) };
   writeFileSync(`${dir}/track_data.json`, JSON.stringify(track));
+  console.log(`car models: ${cars ?? "none, the game makes plain ones"}`);
 }
 
 main().catch((e) => {
