@@ -228,7 +228,7 @@ fn measure(id: &str, envelope: &str, c: &Case) -> Option<Value> {
     let mut out = json!({ "kmh": c.kmh, "water": c.water, "pressure": c.pressure, "bias": c.bias, "compound": c.compound });
     out["gear"] = json!(base.cars()[0].vehicle.gear);
     let (_, full) = brake(&base, 1.0, HOLD_STEPS);
-    let (mut free, mut lock) = (0.1, 1.0);
+    let (mut free, mut lock) = (0.0, 1.0);
     if full.is_some() {
         while lock - free > PEDAL_STEP {
             let m = 0.5 * (free + lock);
@@ -242,13 +242,14 @@ fn measure(id: &str, envelope: &str, c: &Case) -> Option<Value> {
     if !c.lock_only {
         let mut best = (0.0, 0.0);
         for i in 0..=16 {
-            let b = free - 0.005 * f64::from(i);
+            // (in the wet a wheel locks on less than the whole of this stretch)
+            let b = (free - 0.005 * f64::from(i)).max(0.0);
             let (g, _) = brake(&base, b, HOLD_STEPS);
             if g > best.1 {
                 best = (b, g);
             }
         }
-        let (mut under, mut from) = (0.1, best.0);
+        let (mut under, mut from) = (0.0, best.0);
         while from - under > PEDAL_STEP {
             let m = 0.5 * (under + from);
             if brake(&base, m, HOLD_STEPS).0 >= 0.97 * best.1 { from = m } else { under = m }
