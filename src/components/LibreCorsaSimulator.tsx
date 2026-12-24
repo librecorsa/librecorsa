@@ -2604,6 +2604,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   }, []);
   const quality = settings.graphics.quality;
   const screensMode = settings.screens.mode;
+  /** Custom graphics' "Screen effects" row, which the session is also built for (straightWanted) */
+  const screenEffects = customInUse(settings.graphics)?.screenEffects;
   /** The preset (and screens) the session is built for: the save's until it has been read, then the live ones */
   const builtForRef = useRef<{ graphics: { quality: GraphicsQuality }; screens: { mode: string } } | null>(null);
   if (settingsHydrated) builtForRef.current = settings;
@@ -2669,7 +2671,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     setStraightChoice(straight);
     // rendererWanted reads the address and the failure memory: the effect follows the choices that move them
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsHydrated, quality, screensMode, phase, lobby, rendererChoice, straightChoice, gpuLost, webgpuLossInMenus, webgpuRetry, rendererSwapPending]);
+  }, [settingsHydrated, quality, screensMode, screenEffects, phase, lobby, rendererChoice, straightChoice, gpuLost, webgpuLossInMenus, webgpuRetry, rendererSwapPending]);
 
   // Ultra fell back to WebGL (WebGPU wouldn't start, or its device was lost): told once per failure, once the circuit
   // is on screen so the loading screen doesn't hide it
