@@ -6,6 +6,8 @@
     "raceAi": "Corrida com IA",
     "raceAiDetail": "{opponents} IA · {laps, plural, one {# volta} other {# voltas}} · {skill}{start}",
     "raceAiPickCircuit": "Escolha antes um circuito",
+    "freeRoamDownload": "{map} · download de {mb} MB",
+    "freeRoamDevice": "Só no computador",
     "multiplayer": "Multiplayer",
     "multiplayerEntered": "Inscrito",
     "multiplayerInLobby": "{count} no lobby",

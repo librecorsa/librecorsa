@@ -1214,6 +1214,7 @@
     "weakGpu": "Grafik für diese Grafikkarte auf Niedrig mit Automatischer Qualität gesetzt. Du kannst das in den Einstellungen ändern.",
     "loadFailedStaying": "Laden der Strecke fehlgeschlagen. {circuit} bleibt geladen.",
     "loadFailedDefault": "Laden der Strecke fehlgeschlagen. {circuit} geladen.",
+    "freeRoamDevice": "Freie Fahrt braucht einen Computer. Die Stadt belegt mehr Speicher, als Handys, Tablets und Headsets dafür haben.",
     "loadCrashedDefault": "{failed} konnte nicht fertig geladen werden. Stattdessen wurde {circuit} geöffnet.",
     "loadCrashedLow": "Grafik auf Niedrig gesetzt, nachdem das letzte Laden unerwartet abgebrochen wurde.",
     "noCircuitsTitle": "Keine Strecken in dieser Kopie",

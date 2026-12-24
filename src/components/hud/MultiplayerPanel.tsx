@@ -1463,6 +1463,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
               <Icon name="warning" className="mt-px" />
               {roomTrack === "ok"
                 ? tx("drivers.hostOn", { circuit: trackName(settings.trackId) })
+                : roomTrack === "device"
+                ? tr("game.trackGate.freeRoamDevice")
                 : tx(roomTrack === "missing" ? "drivers.modMissing" : "drivers.modDifferent", {
                     // The package and its version, as far as the host said
                     mod: settings.trackMod ? [settings.trackMod.name, settings.trackMod.version].filter(Boolean).join(" ") : settings.trackId,

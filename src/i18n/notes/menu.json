@@ -875,5 +875,7 @@
   "physicsLost.circuitAction": "Button: opens the game's default circuit instead.",
   "physicsLost.downloadTitle": "Notice: the circuit's file could not be downloaded.",
   "title.raceAiPickCircuit": "Small line under 'Race AI' while a free-roam map is loaded: pressing it opens the circuit list.",
+  "title.freeRoamDownload": "Small line under 'Free roam' in the title menu. {map}: the map's name, not translated. {mb}: the size of its files in megabytes, downloaded the first time.",
+  "title.freeRoamDevice": "Small line under 'Free roam' in the title menu on a phone, tablet or VR headset, where it can't be started.",
   "circuitBrowser.freeRoamHint": "What a free-roam map is, in the circuit list of a private room."
 }

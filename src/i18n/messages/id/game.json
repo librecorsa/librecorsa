@@ -1214,6 +1214,7 @@
     "weakGpu": "Grafis diatur ke Rendah dengan Kualitas otomatis untuk kartu grafis ini. Kamu bisa mengubahnya di Pengaturan.",
     "loadFailedStaying": "Gagal memuat sirkuit. Tetap di {circuit}.",
     "loadFailedDefault": "Gagal memuat sirkuit. Memuat {circuit}.",
+    "freeRoamDevice": "Jelajah bebas memerlukan komputer. Kota ini memakai memori lebih banyak daripada yang tersedia di ponsel, tablet, dan headset.",
     "loadCrashedDefault": "{failed} gagal selesai dimuat. Membuka {circuit} sebagai gantinya.",
     "loadCrashedLow": "Grafis diatur ke Rendah setelah pemuatan terakhir berhenti mendadak.",
     "noCircuitsTitle": "Tidak ada sirkuit di salinan ini",

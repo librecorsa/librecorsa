@@ -58,7 +58,11 @@
       "Force feedback now works on the Thrustmaster TS-PC Racer on Windows, thanks to a fix by Moamen Mostafa.",
       "I greyed out the settings that can't do anything with the controls or driving aids you're using, and each one says why. A steering or pedal help set to 0 % is now really off.",
       "With a controller's steering assist off, I made the stick give less lock the faster you go, instead of full lock at any speed.",
-      "I fixed long freezes on Windows on the title screen and when you change cars."
+      "I fixed long freezes on Windows on the title screen and when you change cars.",
+      "Added free roam: a new button on the title screen puts you in a city to drive around, alone or with friends in a private room. Nothing is timed as a lap and there are no races or lap boards there. The streets have traffic and people on the pavements, a street map takes the place of the circuit map, there are speed traps and street sprints, crashes damage your car and theirs, and the windows light up at night. The city is the downtown of Town13 by the CARLA team (CC BY 4.0). It downloads about 150 MB the first time and needs a computer: phones, tablets and headsets don't have enough memory for it.",
+      "Added fifteen classical pieces to the music (Chopin, Bach, Liszt, Offenbach, Vivaldi and marches). Music now starts again after a call or another app stopped it, shows in your system's media controls, and its shuffle carries on from your last visit. Phones and slow connections download lighter copies.",
+      "Added Music replay: a switch on the replay bar that changes the camera in time with the music. Exported clips can carry the music too.",
+      "Trees no longer change their detail all at once as you get closer, and their shadows no longer pop in. The grid boxes in Las Vegas are white and yellow again."
     ],
     "commits": 1299,
     "lastSha": "084a392e2ed5e3a09dd3916cc9fc3fc003691d81"

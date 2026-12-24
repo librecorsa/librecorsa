@@ -121,6 +121,8 @@ export interface TrackInfo {
    * everywhere: a stored choice, a room's circuit, a board.
    */
   unlisted?: boolean;
+  /** What its files weigh to download the first time (MB), said where a free-roam map is offered */
+  downloadMb?: number;
   /** The mod package it comes from; absent for the game's own circuits */
   mod?: ModOrigin;
 }
@@ -183,6 +185,8 @@ const COUNTRY_REGION: Record<string, CircuitRegion> = {
   Netherlands: "Europe",
   Russia: "Europe",
   Croatia: "Europe",
+  // Town13 is a made-up city; the team that made it is in Barcelona
+  CARLA: "Europe",
   Australia: "Oceania",
   "New Zealand": "Oceania",
 };
@@ -251,27 +255,6 @@ const DEV_TRACKS: readonly TrackInfo[] =
             licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
           },
           quality: "original",
-        },
-        {
-          // A downtown loop cut from CARLA's Town13, built locally and never hosted: for judging the city's looks and frame time
-          id: "carla_town13_slice",
-          name: "Town13 Downtown",
-          layout: "City loop",
-          country: "CARLA",
-          city: "Town13",
-          lengthM: 5153,
-          turns: 14,
-          direction: "clockwise",
-          dataUrl: "/tracks/carla_town13_slice/track_data.json",
-          credit: {
-            title: "Town13",
-            author: "CARLA Team (CVC, UAB)",
-            url: "https://carla.org",
-            license: "CC BY 4.0",
-            licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
-          },
-          quality: "sim",
-          type: "freeroam",
         },
       ]
     : [];

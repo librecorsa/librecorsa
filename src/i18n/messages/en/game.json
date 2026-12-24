@@ -1214,6 +1214,7 @@
     "weakGpu": "Graphics set to Low (Automatic quality) for this GPU. You can change this in Settings.",
     "loadFailedStaying": "Track load failed. Staying on {circuit}.",
     "loadFailedDefault": "Track load failed. Loaded {circuit}.",
+    "freeRoamDevice": "Free roam needs a computer. The city uses more memory than phones, tablets and headsets have for it.",
     "loadCrashedDefault": "{failed} failed to load. Opened {circuit} instead.",
     "loadCrashedLow": "Graphics set to Low after the previous load stopped unexpectedly.",
     "noCircuitsTitle": "No circuits in this copy",

@@ -1214,6 +1214,7 @@
     "weakGpu": "Gráficos en Baja con Calidad automática para esta tarjeta gráfica. Puedes cambiarlo en Ajustes.",
     "loadFailedStaying": "Falló la carga de la pista. Se mantiene {circuit}.",
     "loadFailedDefault": "Falló la carga de la pista. Se cargó {circuit}.",
+    "freeRoamDevice": "La conducción libre necesita un ordenador. La ciudad usa más memoria de la que los móviles, las tabletas y los visores tienen para ella.",
     "loadCrashedDefault": "{failed} no pudo terminar de cargarse. Se abrió {circuit} en su lugar.",
     "loadCrashedLow": "Gráficos en Baja tras detenerse de forma inesperada la última carga.",
     "noCircuitsTitle": "No hay pistas en esta copia",

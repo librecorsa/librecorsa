@@ -1214,6 +1214,7 @@
     "weakGpu": "Bu ekran kartı için grafikler Düşük olarak ayarlandı ve Otomatik kalite açıldı. Ayarlar'dan değiştirebilirsin.",
     "loadFailedStaying": "Pist yüklenemedi. {circuit} pistinde kalınıyor.",
     "loadFailedDefault": "Pist yüklenemedi. {circuit} yüklendi.",
+    "freeRoamDevice": "Serbest sürüş için bilgisayar gerekir. Şehir; telefon, tablet ve başlıkların ayırabildiğinden daha fazla bellek kullanır.",
     "loadCrashedDefault": "{failed} yüklenmesi tamamlanamadı. Bunun yerine {circuit} açıldı.",
     "loadCrashedLow": "Son yükleme beklenmedik biçimde durduğu için grafikler Düşük olarak ayarlandı.",
     "noCircuitsTitle": "Bu kopyada pist yok",

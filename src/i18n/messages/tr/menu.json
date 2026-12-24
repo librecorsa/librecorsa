@@ -6,6 +6,8 @@
     "raceAi": "Yapay zeka yarışı",
     "raceAiDetail": "{opponents} YZ · {laps, plural, one {# tur} other {# tur}} · {skill}{start}",
     "raceAiPickCircuit": "Önce bir pist seç",
+    "freeRoamDownload": "{map} · {mb} MB indirme",
+    "freeRoamDevice": "Yalnızca bilgisayarda",
     "multiplayer": "Çok Oyunculu",
     "multiplayerEntered": "Katıldın",
     "multiplayerInLobby": "Lobide {count}",

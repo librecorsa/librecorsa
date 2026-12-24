@@ -1214,6 +1214,7 @@
     "weakGpu": "이 그래픽 카드에 맞춰 그래픽 품질을 낮음으로, 자동 품질을 켜짐으로 설정했습니다. 설정에서 바꿀 수 있습니다.",
     "loadFailedStaying": "서킷을 불러오지 못했습니다. 현재 서킷({circuit})을 유지합니다.",
     "loadFailedDefault": "서킷을 불러오지 못했습니다. 대신 {circuit}을 불러왔습니다.",
+    "freeRoamDevice": "자유 주행에는 컴퓨터가 필요합니다. 이 도시는 휴대폰, 태블릿, 헤드셋에서 쓸 수 있는 것보다 많은 메모리를 사용합니다.",
     "loadCrashedDefault": "{failed} 불러오기를 마치지 못했습니다. 대신 {circuit}을(를) 열었습니다.",
     "loadCrashedLow": "이전 불러오기가 예기치 않게 중단되어 그래픽 품질이 낮음으로 설정되었습니다.",
     "noCircuitsTitle": "이 사본에는 서킷이 없습니다",
