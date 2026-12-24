@@ -5,9 +5,9 @@ The body is an implicit solid (audi_rs5_dtm/field.py) built on the 2019 DTM Tech
 (wheelbase, plan contour, design line, arches, roof and glass lines) and corrected against five photographs of the 2019
 car whose cameras were solved together. Lamps, glass, vents and shut lines were traced on those photographs and
 projected onto it (outlines.py). shell.py turns it into triangles with exact normals; parts.py adds the aero, lamps,
-wing, mirrors and suspension; livery.py paints one picture over the whole shell. The cabin, its steering wheel and the
-wheels' mesh tools come from the LC-GT3 (lc_gt3_v2), refitted to this shell and to the DTM's controls: no traction
-control and no ABS in Class 1, but DRS and push-to-pass.
+wing, mirrors and suspension; livery.py paints one picture over the whole shell; cockpit.py builds the Class 1 cabin
+and its wheel after photographs of the real ones. The mesh tools, the seat's surface and the wheels' come from the
+LC-GT3 (lc_gt3_v2).
 
   python3 scripts/cars/build_audi_rs5_dtm.py [--out public/cars/audi-rs5-dtm/model/audi-rs5-dtm.glb]
       (Python 3.13, `pip install bpy==5.3.1 pillow scipy`; node, with `npm ci` run in the repository)
@@ -35,6 +35,7 @@ DATA = os.path.join(HERE, "audi_rs5_dtm")
 sys.path[:0] = [p for p in (DATA, os.path.join(HERE, "lc_gt3_v2"), HERE) if p not in sys.path]
 
 import build_lc_gt3_body as v1  # noqa: E402
+import cockpit as CAB  # noqa: E402
 import field as F  # noqa: E402
 import kit as KIT  # noqa: E402
 import livery as LV  # noqa: E402
@@ -42,7 +43,6 @@ import parts as PARTS  # noqa: E402
 import shell as SH  # noqa: E402
 import wheels as WH  # noqa: E402
 import lc_gt3_cockpit as CK  # noqa: E402
-import lc_gt3_legends as LG  # noqa: E402
 import lc_gt3_materials as MAT  # noqa: E402
 
 SOURCE = {
@@ -64,20 +64,16 @@ def configure():
     v1.DRIVER_X = 0.36
     v1.STEER_PIVOT = Vector((0.36, 0.060, 0.745))
     v1.SOURCE = SOURCE
-    CK.EYE = (0.352, 0.425, 0.945)
+    CK.EYE = (0.352, 0.450, 0.945)                           # regulations: the helmet behind x = 1745 mm, under z = 1000
     CK.FLOOR_Z = 0.110
     CK.FIREWALL_Y = -0.905
     CK.DASH_Z = 0.800
-    CK.DASH_LIP_Y = -0.330
-    CK.SEAT_AT = (0.335, -0.030)
-    CK.HOOP_Y = 0.830
-    CK.BULKHEAD_Y = 0.880
+    CK.SEAT_AT = (0.360, -0.030)
+    CK.SEAT_STATIONS = CAB.SEAT
+    CK.HOOP_Y = 0.850
+    CK.BULKHEAD_Y = 0.900
     CK.HEADER_Y = -0.02
-    CK.REV_RANGE = (7600.0, 9400.0)                          # the engine's limit is 9500 rpm
-    LG.WHEEL_WORDS = {1: ("RADIO", "PIT", "FLASH", "WIPER", "N/R", "RAIN"), -1: ("P2P", "PAGE", "ALS+", "ALS-", "DRINK", "DRS")}
-    LG.WHEEL_ROTARIES = ((0.046, -0.050, "MAP"), (0.0, -0.062, "ALS"), (-0.046, -0.050, "DASH"))
-    LG.WHEEL_THUMBS = ((0.072, -0.014, "BB"), (-0.072, -0.014, "DIFF"))
-    LG.ROTARY_WORDS = ("MAP", "ALS", "WATER")
+    CK.REV_RANGE = (7000.0, 8500.0)                          # the first shift light and the shift point; the limit is 9500
     return WH.setup()
 
 
@@ -106,11 +102,12 @@ def palette():
         "tail_lens": m("lc_taillight_lens", (0.10, 0.002, 0.003), rough=0.04, alpha=0.38),
         "tail_tray": m("lc_taillight_tray", (0.016, 0.001, 0.0012), rough=0.35),
         "rain_lens": m("lc_rain_light_lens", (0.10, 0.004, 0.004), rough=0.15, alpha=0.30),
-        "disc": m("brake_disc_carbon", (0.045, 0.045, 0.047), metallic=0.3, rough=0.42),
+        "disc": m("brake_disc_cc", (0.045, 0.045, 0.047), metallic=0.3, rough=0.42),    # not "carbon": the game would lacquer it
         "caliper": m("brake_caliper_gold", (0.42, 0.25, 0.045), metallic=0.55, rough=0.36),
         "nut": m("hub_nut_alloy", (0.06, 0.06, 0.065), metallic=1.0, rough=0.35),
+        "steer_plate": m("steer_plate_alloy_black", (0.030, 0.030, 0.033), metallic=1.0, rough=0.42),
         "belt": m("interior_seat_belt", (0.42, 0.006, 0.012), rough=0.8),
-    })
+    }, **CAB.palette(m))
     return p
 
 
@@ -118,6 +115,7 @@ SPECS = {
     "body_paint_accent": dict(color=(0.42, 0.004, 0.012), rough=0.38, metal=0.0, coat=1.0, coat_rough=0.03),
     "suspension_carbon": dict(set="carbon", uv="auto", tile="carbon", color=(0.022, 0.022, 0.024), rough=0.7, metal=1.0, normal=0.8),
     "interior_wheelhouse_carbon": dict(set="carbon", uv="auto", tile="carbon", color=(0.018, 0.018, 0.019), rough=1.0, metal=1.0, normal=0.6),
+    "steer_plate_alloy_black": dict(color=(0.030, 0.030, 0.033), rough=0.42, metal=1.0),
     "interior_seat_belt": dict(set="fabric", uv="auto", tile="belt", color=(0.42, 0.006, 0.012), rough=1.0, metal=1.0, normal=0.7, sheen=(0.4, 0.5)),
     "rim_alloy_black": dict(color=(0.016, 0.016, 0.018), rough=0.38, metal=0.0),
     "hub_nut_alloy": dict(color=(0.58, 0.58, 0.60), rough=0.28, metal=1.0),
@@ -299,20 +297,11 @@ def into_tub(objs, clear=0.004):
 
 
 def draw_legends():
-    """The console's and the wheel's labels with this car's words, into a folder of their own"""
-    d = tempfile.mkdtemp(prefix="rs5-dtm-legends-")
+    """The cabin's printed and lit faces, drawn into a folder of their own: their materials' specs"""
     spec = importlib.util.spec_from_file_location("lc_tex", os.path.join(HERE, "lc_gt3_v2", "textures", "make_lc_gt3_textures.py"))
     tx = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tx)
-    tx.legends(d)
-    # the still pages of the screens (the game draws them live): Class 1 has neither traction control nor ABS
-    word, swap = tx._word, {"TC": "ALS", "ABS": "P2P"}
-    tx._word = lambda d_, xy, w, *a_, **k_: word(d_, xy, swap.get(w, w), *a_, **k_)
-    tx.displays(d)
-    return {"interior_legend_console": dict(MAT.SPECS["interior_legend_console"], map=os.path.join(d, LG.CONSOLE["file"])),
-            "steer_label_print": dict(MAT.SPECS["steer_label_print"], map=os.path.join(d, LG.WHEEL["file"])),
-            "INT_DISPLAY": dict(MAT.SPECS["INT_DISPLAY"], emit=os.path.join(d, LG.WHEEL_SCREEN["file"])),
-            "dash_lcd_page": dict(MAT.SPECS["dash_lcd_page"], emit=os.path.join(d, LG.DASH_SCREEN["file"]))}
+    return CAB.draw(tempfile.mkdtemp(prefix="rs5-dtm-legends-"), tx)
 
 
 def build_car(pal, W, opts):
@@ -320,13 +309,13 @@ def build_car(pal, W, opts):
     objs, parts, fit = build_exterior(pal, opts)
     cabin = []
     if not opts.no_cabin:
-        cabin = into_tub(trim(CK.cockpit(v1, fit, pal), ratio=0.66))
+        cabin = into_tub(trim(CAB.cockpit(v1, fit, pal), ratio=0.66))
     bpy.data.objects.remove(fit, do_unlink=True)
     for p in cabin:
         if p.type == "MESH" and not any(q.use_smooth for q in p.data.polygons):
             v1.shade_smooth(p, 35)
     loose = [p for p in parts + cabin if p.name.startswith(("REVLED", "MIRROR_", "BADGE_"))]
-    # MIRROR_0 is the cabin's; the doors' follow the porter's numbering
+    # MIRROR_0 is the cabin's monitor; the doors' follow the porter's numbering
     for n, o in (("MIRROR_1", "MIRROR_R"), ("MIRROR_2", "MIRROR_L")):
         bpy.data.objects[o].name = n
     # the glass stays out of the body's join: v1.join welds nothing, but the shell's own normals must survive it
@@ -337,7 +326,7 @@ def build_car(pal, W, opts):
     for p in loose:
         p.parent = body
         p.matrix_parent_inverse = body.matrix_world.inverted()
-    steer, col = CK.steering_wheel(v1, pal, trim=lambda o: trim(o, planar=1.0, ratio=0.7))
+    steer, col = CAB.steering_wheel(v1, pal, trim=lambda o: trim(o, planar=1.0, ratio=0.7))
     steer.parent = car
     corners = W.build_wheels(v1, pal, car)
     rig = {"BODY": body, "STEER": steer}
