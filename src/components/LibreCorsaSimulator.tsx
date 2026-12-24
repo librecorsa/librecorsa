@@ -139,6 +139,7 @@ import type { SettingsCategory } from "@/components/settings/SettingsScreen";
 import type { RendererStatus, SettingsEnv } from "@/components/settings/env";
 import { applyInterfaceSettings } from "@/lib/settings/ui-prefs";
 import { keyLabel, padButtonLabel, pressPedalText } from "@/lib/input/bindings";
+import { quickMenuButton } from "@/lib/quick-menu/pad";
 import { neutralWords } from "@/lib/input/neutral-control";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
 import {
@@ -2533,7 +2534,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   }, [launchHint, session]);
   // A car's first drive also names the seat panel in the launch hint; once it has shown (or the panel opened), not again
   const [seatHintOn, setSeatHintOn] = useState(false);
-  const showsSeatHint = settings.device === "wheel" || settings.device === "controller";
+  const showsSeatHint = !onFreeRoamMap() && (settings.device === "wheel" || settings.device === "controller");
   useEffect(() => {
     if (launchHint && showsSeatHint) {
       setSeatHintOn(!seatHintSeen(carId));
@@ -3570,6 +3571,20 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         : touchVisible && vrState !== "on"
           ? tx("launchTouch")
           : tx("launchKey", { key: keyLabel(settings.keys.throttle[0]) });
+  /** What opens free roam's quick menu on the device in hand, for the launch hint there; null where nothing does */
+  const quickMenuControl = (): string | null => {
+    if (!onFreeRoamMap()) return null;
+    if (settings.device === "wheel") {
+      const button = settings.wheel.buttons.quickMenu;
+      return button ? neutralWords().wheelButton(button) : null;
+    }
+    if (settings.device === "controller") {
+      const button = quickMenuButton(settings.padButtons, settings.padTuning.pedalSources);
+      return button === null ? null : padButtonLabel(button);
+    }
+    return touchVisible || !settings.keys.quickMenu[0] ? null : keyLabel(settings.keys.quickMenu[0]);
+  };
+  const quickMenuOpener = quickMenuControl();
 
   // The one derivation of hosting: the lobby names this client as its host
   /** Entered in a scheduled race: its lobby is the race server's, shown on the Races card, not as a room */
@@ -4294,7 +4309,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           weather={weatherHud}
           boostLatch={boostLatch}
           showLaunchHint={launchHint}
-          launchHintText={launchHintText}
+          launchHintText={quickMenuOpener ? `${launchHintText} · ${quickMenuOpener} ${tr("hud.quickMenu.title")}` : launchHintText}
           hudToggleButton={settings.padButtons.hud === null ? undefined : padButtonLabel(settings.padButtons.hud)}
           freeCameraButtons={freeCameraButtons}
           wheelUncalibrated={

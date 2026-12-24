@@ -492,7 +492,7 @@
   "simulator.launchPad": "Prompt on the grid with a controller. {press}: how to press the throttle, already translated, e.g. 'Hold RT' or 'Push the right stick up'.",
   "simulator.launchPadSeat": "Prompt on the grid with a controller. {press}: e.g. 'Hold RT'. {button}: the camera button's name, e.g. RB.",
   "simulator.launchTouch": "Prompt on the grid with the touch controls.",
-  "simulator.launchKey": "Prompt on the grid with a keyboard. {key}: the throttle key, e.g. W. Esc is a key; Menu = it opens the menu.",
+  "simulator.launchKey": "Prompt on the grid with a keyboard. {key}: the throttle key, e.g. W. Esc is a key; Menu = it opens the menu. In free roam ' · 5 Quick menu' (hud.quickMenu.title) may follow.",
   "simulator.noRacesOnHillClimb": "Why a race can't start: a hill climb is driven one car at a time.",
   "simulator.noRacesInFreeRoam": "Why a race can't start: the map loaded is a free-roam one.",
   "simulator.backToRaces": "Button after a scheduled online race: back to the list of races.",

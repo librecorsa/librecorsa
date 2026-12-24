@@ -4,6 +4,7 @@
  */
 import type { CarClassId, CarId } from "@/lib/cars/car-registry";
 import { CAMERA_CYCLE } from "@/lib/render/camera-modes";
+import { DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
 import { TIME_OF_DAY_PRESETS, WEATHER_PRESETS, type TimeOfDayId, type WeatherPresetId } from "@/lib/sim/weather";
 import type { StreetMarker } from "@/lib/street-markers";
 import { TRAFFIC_LEVELS, type TrafficLevel } from "@/lib/traffic/level";
@@ -14,7 +15,7 @@ export type QuickMenuView = "root" | "map" | "conditions" | "music" | "car";
 
 export type QuickMenuEntry =
   // the first list, the most used first
-  | "map" | "sprint" | "road" | "traffic" | "camera" | "conditions" | "music" | "car" | "settings"
+  | "map" | "sprint" | "road" | "traffic" | "damage" | "camera" | "conditions" | "music" | "car" | "settings"
   // behind "conditions", "music" and "car"
   | "timeOfDay" | "weather"
   | "musicNext" | "musicOn" | "musicVolume"
@@ -27,8 +28,10 @@ export interface QuickMenuContext {
     /** The one whose start is nearest; null on a map with none */
     nearest: { id: string; name: string; distanceM: number } | null;
   };
-  /** Null: not the player's to set here (a private room has no traffic) */
+  /** Null: the host's to set (a guest in a private room) */
   traffic: TrafficLevel | null;
+  /** What hits do to the player's car: each player's own, in a room too */
+  damage: DamageLevel;
   camera: CameraMode | null;
   /** Null: the host's to set (a guest in a private room) */
   conditions: { timeOfDay: TimeOfDayId; weather: WeatherPresetId } | null;
@@ -61,6 +64,7 @@ export type QuickMenuEffect =
   | { kind: "sprintStart"; id: string }
   | { kind: "sprintGiveUp" }
   | { kind: "traffic"; level: TrafficLevel }
+  | { kind: "damage"; level: DamageLevel }
   | { kind: "camera"; mode: CameraMode }
   | { kind: "timeOfDay"; timeOfDay: TimeOfDayId }
   | { kind: "weather"; weather: WeatherPresetId }
@@ -119,6 +123,7 @@ export function quickMenuEntries(view: QuickMenuView, ctx: QuickMenuContext): Qu
           (ctx.sprint.running !== null || ctx.sprint.nearest !== null) && "sprint",
           "road",
           ctx.traffic !== null && "traffic",
+          "damage",
           ctx.camera !== null && "camera",
           ctx.conditions !== null && "conditions",
           "music",
@@ -170,6 +175,8 @@ function act(state: QuickMenuState, ctx: QuickMenuContext, entry: QuickMenuEntry
       return confirmed ? still(state, { kind: "backOnRoad" }, { kind: "close" }) : still(state);
     case "traffic":
       return ctx.traffic === null ? still(state) : still(state, { kind: "traffic", level: turn(TRAFFIC_LEVELS, ctx.traffic, step) });
+    case "damage":
+      return still(state, { kind: "damage", level: turn(DAMAGE_LEVELS, ctx.damage, step) });
     case "camera":
       return ctx.camera === null ? still(state) : still(state, { kind: "camera", mode: turn(CAMERA_CYCLE, ctx.camera, step) });
     case "conditions":

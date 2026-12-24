@@ -191,6 +191,7 @@ async function main(): Promise<void> {
   const ctx: Ctx = {
     sprint: { running: null, nearest: { id: "west", name: "West", distanceM: 120 } },
     traffic: "normal",
+    damage: "reduced",
     camera: "tv_pod",
     conditions: { timeOfDay: "midday", weather: "clear" },
     music: { on: false, volume: 0.2 },
@@ -199,12 +200,10 @@ async function main(): Promise<void> {
     map: { bounds: { minX: -800, minZ: -900, maxX: 1200, maxZ: 1000 }, marks: [{ id: "sprint:west", kind: "sprint", x: 100, z: 100 }], at: { x: 0, z: 0 } },
   };
   const root = model.quickMenuEntries("root", ctx);
-  check("the first level, the most used first", root.join() === "map,sprint,road,traffic,camera,conditions,music,car,settings", root.join());
+  check("the first level, the most used first", root.join() === "map,sprint,road,traffic,damage,camera,conditions,music,car,settings", root.join());
   const guest = model.quickMenuEntries("root", { ...ctx, traffic: null, conditions: null });
-  check("a room's guest gets no traffic and no weather", guest.join() === "map,sprint,road,camera,music,car,settings", guest.join());
-  const host2 = model.quickMenuEntries("root", { ...ctx, traffic: null });
-  check("... its host the weather", host2.includes("conditions") && !host2.includes("traffic"));
-  check("6 to 9 entries in each case", [root, guest, host2].every((e) => e.length >= 6 && e.length <= 9));
+  check("a room's guest gets no traffic and no weather", guest.join() === "map,sprint,road,damage,camera,music,car,settings", guest.join());
+  check("6 to 10 entries in each case", [root, guest].every((e) => e.length >= 6 && e.length <= 10));
   check("the second levels", model.quickMenuEntries("conditions", ctx).length === 2 && model.quickMenuEntries("music", ctx).length === 3 && model.quickMenuEntries("car", ctx).length === 3);
 
   console.log("What a press does");
@@ -227,6 +226,8 @@ async function main(): Promise<void> {
   const traffic = run(start, ["down", "down", "down"]).state;
   check("traffic steps on with A and right, back with left", run(traffic, ["confirm"]).json.includes('"heavy"') && run(traffic, ["right"]).json.includes('"heavy"') && run(traffic, ["left"]).json.includes('"light"'));
   check("... and the menu stays", !run(traffic, ["confirm"]).json.includes("close"));
+  const damage = run(traffic, ["down"]).state;
+  check("car damage steps the same way", run(damage, ["right"]).json === '[{"kind":"damage","level":"full"}]' && run(damage, ["left"]).json === '[{"kind":"damage","level":"off"}]');
   const music = run(start, ["up", "up", "up", "confirm"]);
   check("music is a second level; off, the cursor starts on turning it on", music.state.view === "music" && music.at === "musicOn");
   check("... on, on the next piece", run(start, ["up", "up", "up", "confirm"], { ...ctx, music: { on: true, volume: 0.2 } }).at === "musicNext");

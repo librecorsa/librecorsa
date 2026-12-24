@@ -1520,7 +1520,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             ? props.conditionsPanel
             : undefined
         }
-        inRoom={Boolean(props.lobby || props.raceRunning || telemetry.race?.multiplayer)}
+        guest={Boolean(props.lobby || telemetry.race?.multiplayer) && props.isHost !== true}
         onSkipTrack={props.onSkipTrack}
         onOpenSettings={props.onOpenSettingsFromDrive}
       />

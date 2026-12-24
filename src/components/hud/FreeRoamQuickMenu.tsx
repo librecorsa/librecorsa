@@ -25,10 +25,12 @@ import {
 } from "@/lib/quick-menu/model";
 import { quickMenu } from "@/lib/quick-menu/store";
 import { CAMERA_MODES } from "@/lib/render/camera-modes";
+import { DEFAULT_FREE_ROAM_DAMAGE, freeRoamDamage, saveFreeRoamDamage, subscribeFreeRoamDamage } from "@/lib/settings/free-roam-damage";
 import type { PlayerSettings } from "@/lib/settings/player-settings";
 import { saveTrafficLevel, subscribeTrafficLevel, trafficLevel } from "@/lib/settings/traffic-level";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { useUiZoom } from "@/lib/ui-zoom";
+import { DAMAGE_LEVEL_LABELS } from "@/lib/sim/car-damage";
 import { TIME_OF_DAY_LABELS, WEATHER_LABELS, type SessionConditions } from "@/lib/sim/weather";
 import { activeStreetEvents } from "@/lib/street-events/data";
 import { streetHud } from "@/lib/street-events/live";
@@ -55,8 +57,8 @@ export interface FreeRoamQuickMenuProps {
   onChangeCar?: (car: CarId) => void;
   /** Absent where the weather is not the player's to change */
   conditions?: { conditions: SessionConditions; onChangeConditions: (next: SessionConditions) => void };
-  /** A private room: no traffic there */
-  inRoom: boolean;
+  /** A guest in a private room: the traffic is the host's */
+  guest: boolean;
   onSkipTrack?: () => void;
   /** The Settings screen, and back to the drive when it closes */
   onOpenSettings?: () => void;
@@ -137,6 +139,7 @@ function windowFit(uiZoom: number, phone: boolean): number {
 const Panel: React.FC<FreeRoamQuickMenuProps> = (props) => {
   const tx = useTranslations("hud.quickMenu");
   const traffic = useTranslations("hud.pauseMenu.quick.traffic");
+  const damage = useTranslations("hud.pauseMenu.quick.damage");
   const actions = useTranslations("hud.pauseMenu.actions");
   const unit = useUnits().speed;
   const { mode, family } = useInputMode();
@@ -148,6 +151,7 @@ const Panel: React.FC<FreeRoamQuickMenuProps> = (props) => {
   const stateRef = useRef(state);
   const sprints = useSprints();
   const level = useSyncExternalStore(subscribeTrafficLevel, trafficLevel, () => DEFAULT_TRAFFIC_LEVEL);
+  const damageLevel = useSyncExternalStore(subscribeFreeRoamDamage, freeRoamDamage, () => DEFAULT_FREE_ROAM_DAMAGE);
   const net = activeStreets();
   const { audio } = props.settings;
 
@@ -182,7 +186,8 @@ const Panel: React.FC<FreeRoamQuickMenuProps> = (props) => {
   const classes = carClassesInUse();
   const ctx: QuickMenuContext = {
     sprint: { running: sprints.running, nearest: sprints.nearest },
-    traffic: props.inRoom ? null : level,
+    traffic: props.guest ? null : level,
+    damage: damageLevel,
     camera: props.onSelectCamera ? props.cameraMode : null,
     conditions,
     music: { on: !audio.musicMuted && audio.raceMusicOn && audio.raceMusic > 0, volume: audio.raceMusic },
@@ -207,6 +212,8 @@ const Panel: React.FC<FreeRoamQuickMenuProps> = (props) => {
         return quickMenu.drive()?.giveUpSprint();
       case "traffic":
         return saveTrafficLevel(effect.level);
+      case "damage":
+        return saveFreeRoamDamage(effect.level);
       case "camera":
         return props.onSelectCamera?.(effect.mode);
       case "timeOfDay":
@@ -283,6 +290,8 @@ const Panel: React.FC<FreeRoamQuickMenuProps> = (props) => {
         return { label: actions("backOnRoad"), kind: "act" };
       case "traffic":
         return { label: traffic("label"), value: traffic(ctx.traffic!), kind: "step" };
+      case "damage":
+        return { label: damage("label"), value: DAMAGE_LEVEL_LABELS[ctx.damage], kind: "step" };
       case "camera":
         return { label: tx("camera"), value: CAMERA_MODES[ctx.camera!].label, kind: "step" };
       case "conditions":
