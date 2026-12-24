@@ -1,0 +1,125 @@
+/**
+ * Headless checks of the performance overlay (src/lib/perf-overlay, Settings > Display > Graphics): its four levels,
+ * the carry from the old "Show frame rate" switch, the numbers from a recording of frames, which rows each level
+ * writes (none the browser can't fill), that Off makes no probe and mounts nothing, and that only Advanced wraps the
+ * renderer, and puts it back.
+ *
+ *   npx tsx scripts/verify/verify-perf-overlay.ts
+ */
+import { readFileSync } from 'node:fs';
+import { hudClock } from '../../src/lib/perf-overlay/hud-clock';
+import { PERF_OVERLAY_LEVELS } from '../../src/lib/perf-overlay/levels';
+import { PerfProbe, type PerfProbeDeps, type PerfSnapshot } from '../../src/lib/perf-overlay/probe';
+import { FrameRing, PERF_WINDOW_MS, type FrameStats } from '../../src/lib/perf-overlay/stats';
+import { compactCount, perfRows, type PerfText } from '../../src/lib/perf-overlay/view';
+import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
+
+const failures: string[] = [];
+const check = (name: string, ok: boolean, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(64)} ${detail}`);
+  if (!ok) failures.push(name);
+};
+
+// ---- Levels and old saves
+
+const level = (hud: object) => parsePlayerSettings({ hud }).hud.perfOverlay;
+check('the four levels', PERF_OVERLAY_LEVELS.join() === 'off,basic,medium,advanced', PERF_OVERLAY_LEVELS.join());
+check('off unless the player turns it on', DEFAULT_PLAYER_SETTINGS.hud.perfOverlay === 'off' && level({}) === 'off');
+for (const id of PERF_OVERLAY_LEVELS) check(`a saved "${id}" is kept`, level({ perfOverlay: id }) === id);
+check('"Show frame rate" on becomes Basic', level({ showFps: true }) === 'basic');
+check('"Show frame rate" off stays Off', level({ showFps: false }) === 'off');
+check('a saved level wins over the old switch', level({ perfOverlay: 'off', showFps: true }) === 'off' && level({ perfOverlay: 'medium', showFps: false }) === 'medium');
+check('an unknown level is Off', level({ perfOverlay: 'huge' }) === 'off');
+check('the old switch is not kept', !('showFps' in parsePlayerSettings({ hud: { showFps: true } }).hud));
+
+// ---- The numbers, against the same frames summed here
+
+/** 12 s at 120 Hz with a slow frame every 37th and two long ones */
+const recording: number[] = Array.from({ length: 1440 }, (_, i) => (i === 1300 ? 90 : i === 1400 ? 55 : i % 37 === 0 ? 16.67 : 8.33));
+const ring = new FrameRing();
+const times: number[] = [];
+let now = 0;
+for (const ms of recording) {
+  now += ms;
+  times.push(now);
+  ring.add(now, ms);
+}
+const stats: FrameStats = { fps: 0, frameMs: 0, avgFps: 0, lowFps: 0, worstMs: 0, hitchMs: 0 };
+check('a summary once there are frames', ring.summary(now, stats) && !new FrameRing().summary(now, stats));
+ring.summary(now, stats);
+const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+const inLast = (windowMs: number) => recording.filter((_, i) => now - times[i] <= windowMs);
+const window10 = inLast(PERF_WINDOW_MS);
+const second = inLast(1000);
+const slowest = [...window10].sort((a, b) => b - a).slice(0, Math.round(window10.length / 100));
+const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+check('frames a second over the last second', near(stats.fps, (second.length * 1000) / sum(second)), stats.fps.toFixed(2));
+check('frame time of those frames', near(stats.frameMs, sum(second) / second.length), stats.frameMs.toFixed(3));
+check('average over the last 10 s', near(stats.avgFps, (window10.length * 1000) / sum(window10)), stats.avgFps.toFixed(2));
+check('1 % low: the slowest hundredth of the frames', near(stats.lowFps, (slowest.length * 1000) / sum(slowest)), `${stats.lowFps.toFixed(2)} over ${slowest.length}`);
+check('the slowest frame', near(stats.worstMs, 90), stats.worstMs.toFixed(1));
+check('a hitch is 2.4 times the typical frame and over 30 ms', near(stats.hitchMs, 30), stats.hitchMs.toFixed(1));
+const columns = new Float32Array(200);
+ring.columns(now, columns);
+check('the graph: the slowest frame stays visible, the newest at the right', Math.max(...columns) === 90 && columns[199] > 0);
+ring.add(now + 5000, 5000);
+ring.summary(now + 5000, stats);
+check('a hidden tab\'s gap is not a frame', stats.worstMs < 2000);
+
+// ---- The rows
+
+const echo: PerfText = (key, values) => `${key}:${Object.values(values ?? {}).join(',')}`;
+const gauges: PerfSnapshot['gauges'] = {
+  quality: 'high', width: 1920, height: 1080, renderer: 'WebGL', screenHz: null, fpsCap: 0, auto: null, pingMs: null, lossPct: null,
+};
+const bare: PerfSnapshot = {
+  frames: stats,
+  gauges,
+  advanced: {
+    scriptMs: 3, sceneMs: 2, hudMs: 0.4, otherMs: 0.6, drawCalls: 0, triangles: 0, textures: 0, geometries: 0,
+    gpuMs: null, physics: null, heapMb: null,
+  },
+};
+const written = (id: 'basic' | 'medium' | 'advanced', s = bare) =>
+  Object.entries(perfRows(id, s, echo, (q) => q)).filter(([, text]) => text).map(([row]) => row).join();
+check('Basic writes one line', written('basic') === 'head', written('basic'));
+check('Medium adds the averages and the picture', written('medium') === 'head,stats,picture', written('medium'));
+check('what the browser can\'t fill is left out', written('advanced') === 'head,stats,picture,script,screen,auto', written('advanced'));
+const full: PerfSnapshot = {
+  frames: stats,
+  gauges: { ...gauges, screenHz: 120, fpsCap: 60, auto: { level: 2, floor: 5 }, pingMs: 42, lossPct: 0 },
+  advanced: { ...bare.advanced!, drawCalls: 412, triangles: 1_234_000, textures: 85, geometries: 230, gpuMs: 5.2, physics: { stepMs: 0.05, busyPct: 12, behindMs: 4 }, heapMb: 412 },
+};
+check('with everything there, every row', written('advanced', full) === 'head,stats,picture,script,gpu,physics,draws,memory,screen,auto,net', written('advanced', full));
+check('a measured 0 % loss is written', perfRows('advanced', full, echo, (q) => q).net === 'ping:42 · loss:0.0');
+check('large counts are short', compactCount(950) === '950' && compactCount(12_300) === '12 k' && compactCount(1_234_000) === '1.2 M');
+
+// ---- What it costs while not asked for
+
+const source = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+check('Off mounts nothing', source('src/components/F1TelemetryHud.tsx').includes('hud && hud.perfOverlay !== "off" ? ('));
+check('Off makes no probe', /level === "off"\s*\?\s*null\s*:\s*new PerfProbe\(/.test(source('src/lib/drive-session.ts')));
+check('the frame loop goes straight through without one', source('src/lib/drive-session.ts').includes('else drawLoop(nowMs);'));
+
+const render = () => {};
+const info = { autoReset: true, render: { calls: 0, triangles: 0 }, memory: {} };
+const renderer = { render, info, getContext: () => ({}) };
+const deps = {
+  renderer, gpuLayer: { timer: null }, webgpuSampler: null, worker: null, workerKeepsPerf: false,
+  drawnAtMs: () => -1, stateAgeMs: () => null, gauges: () => gauges,
+} as unknown as PerfProbeDeps;
+for (const id of ['basic', 'medium'] as const) {
+  const probe = new PerfProbe(id, deps);
+  check(`${id} wraps nothing and times no HUD`, renderer.render === render && info.autoReset && !hudClock.on);
+  probe.dispose();
+}
+const advanced = new PerfProbe('advanced', deps);
+check('Advanced wraps the renders and times the HUD', renderer.render !== render && !info.autoReset && hudClock.on);
+advanced.dispose();
+check('and puts them back', renderer.render === render && info.autoReset && !hudClock.on);
+
+if (failures.length) {
+  console.error(`\n${failures.length} check(s) failed`);
+  process.exit(1);
+}
+console.log('\nAll performance overlay checks passed');
