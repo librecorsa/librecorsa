@@ -17,7 +17,7 @@ import styles from "./StreetEventsHud.module.css";
 const FEET_TO_MILES = 1000;
 
 /** A way to go, in the player's unit: tens from a hundred up, fives below, so the number can be read at speed */
-function wayText(metres: number, unit: SpeedUnit): string {
+export function wayText(metres: number, unit: SpeedUnit): string {
   const way = heightIn(metres, unit);
   if (unit === "mph" && way >= FEET_TO_MILES) return `${distanceIn(metres / 1000, unit).toFixed(1)} ${DISTANCE_LABEL[unit]}`;
   const step = way >= 100 ? 10 : 5;

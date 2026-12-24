@@ -51,5 +51,5 @@ export const StreetMap: React.FC<{ net: StreetNetwork; look: StreetMapLook; labe
       if (width > 0) painter.paint(frame, streetMarkers(), performance.now());
     });
   }, [net, look, shown]);
-  return <canvas ref={ref} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} className={`block ${className}`} style={{ width: look.w, height: look.h }} />;
+  return <canvas ref={ref} data-street-map="" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} className={`block ${className}`} style={{ width: look.w, height: look.h }} />;
 });

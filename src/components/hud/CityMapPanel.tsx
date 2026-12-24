@@ -17,8 +17,8 @@ const MARK_SCALE = 1.25;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const C = STREET_COLOURS;
 
-/** The whole city fitted to the drawing, north at the top */
-class CityView {
+/** The whole city fitted to the drawing, north at the top (the quick menu's map draws with it too) */
+export class CityView {
   readonly width: number;
   readonly height: number;
   private readonly scale: number;
@@ -53,7 +53,7 @@ const MARK_FILL: Record<StreetMarker["kind"], string> = { trap: C.trap, sprint: 
 const MARK_KINDS = ["sprint", "trap", "finish"] as const satisfies readonly StreetMarker["kind"][];
 
 /** One of the map's marks, about 0, 0, with the dark line that keeps it readable on a light street */
-const Mark: React.FC<{ kind: "car" | StreetMarker["kind"] }> = ({ kind }) =>
+export const Mark: React.FC<{ kind: "car" | StreetMarker["kind"] }> = ({ kind }) =>
   kind === "finish" ? (
     <>
       <path d={STREET_MARK_PATHS.board} fill={C.ink} stroke={C.light} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke" />

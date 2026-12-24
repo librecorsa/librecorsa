@@ -2354,7 +2354,17 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     },
     [session]
   );
-  const closeSettings = useCallback(() => setSettingsOpen(null), []);
+  // Opened from free roam's quick menu: closing it goes back to the drive, not to the pause menu
+  const driveOnAfterSettingsRef = useRef(false);
+  const openSettingsFromDrive = useCallback(() => {
+    openSettings("pause");
+    driveOnAfterSettingsRef.current = true;
+  }, [openSettings]);
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(null);
+    if (driveOnAfterSettingsRef.current) session?.endPause();
+    driveOnAfterSettingsRef.current = false;
+  }, [session]);
   // Signed out with accounts on: the Lap times panel and the first lap on a board offer Settings > Account
   const signedOut = useAccountState().phase === "signed-out";
   // Every way out of the pause (the touch pause button, a wheel's pause button, a race restart) closes it too
@@ -2362,7 +2372,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   useEffect(() => {
     const resumed = wasPausedRef.current && !paused;
     wasPausedRef.current = paused;
-    if (settingsOpen?.from === "pause" && (resumed || phase !== "driving")) setSettingsOpen(null);
+    if (settingsOpen?.from === "pause" && (resumed || phase !== "driving")) {
+      setSettingsOpen(null);
+      driveOnAfterSettingsRef.current = false;
+    }
     if (settingsOpen?.from === "title" && phase !== "title") setSettingsOpen(null);
   }, [settingsOpen, paused, phase]);
 
@@ -4310,6 +4323,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           }
           onExitToTitle={career.driving ? career.backToCareer : leaveSession}
           onOpenSettings={(category?: SettingsCategory, tab?: string) => openSettings("pause", category, tab)}
+          onOpenSettingsFromDrive={openSettingsFromDrive}
+          preparingLights={preparingLights}
           hud={settings.hud}
           virtualMirror={virtualMirrorOn}
           gridRulesBanner={gridRules ? <RaceRulesBanner key={gridRules.seq} rules={gridRules.rules} /> : raceQueue.gridSoonBanner}
