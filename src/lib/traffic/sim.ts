@@ -2,7 +2,7 @@ import { BACK_OVER_M, BLINK_HAZARD, BLINK_LEFT, BLINK_OFF, BLINK_RIGHT, DRIVES, 
 import { follow, HARDEST_MS2 } from "./driver";
 import { Junctions } from "./junctions";
 import { GREEN, signalAspect } from "./lights";
-import { LooseCars, newPlayer } from "./loose";
+import { LooseCars, newPlayer, type OtherPlayer, type TrafficPlayer } from "./loose";
 import { ASIDE_MS, Manoeuvres, ROUND_MS } from "./manoeuvres";
 import { BEND_BRAKE_MS2, bendSpeed, laneAt, type LanePlace, LONG_BASE_M, swingAt, type TrafficNet } from "./net";
 import { ParkedCars } from "./parked";
@@ -52,6 +52,8 @@ export class TrafficSim {
   readonly player = newPlayer();
   /** Where it is looked at from: cars come and go out of its sight */
   readonly eye = { x: 0, z: 0 };
+  /** The other players of a room this game hosts (room-host.ts): none when the player is alone */
+  readonly others: OtherPlayer[] = [];
   /** How many cars there are on a kilometre of lane */
   perKm = 0;
 
@@ -74,8 +76,8 @@ export class TrafficSim {
     this.parked = new ParkedCars(net.bays, models, seed);
     this.loose = new LooseCars(this.state);
     this.junctions = new Junctions(this.state);
-    this.manoeuvres = new Manoeuvres(this.state, this.parked, (car) => this.plan(car));
-    this.population = new Population(this.state, models, (car, model, lane, s) => this.enter(car, model, lane, s));
+    this.manoeuvres = new Manoeuvres(this.state, this.parked, (car) => this.plan(car), this.others);
+    this.population = new Population(this.state, models, (car, model, lane, s) => this.enter(car, model, lane, s), this.others);
     this.struck = new StruckCars(this.state, this.parked, (car, vx, vz, spin) => this.strike(car, vx, vz, spin), (bay) => this.unpark(bay));
     this.struck.sizeOf = (model) => models[model];
   }
@@ -101,21 +103,35 @@ export class TrafficSim {
 
   /** One step. `lightS`: the clock the traffic lights go by (s) */
   step(lightS: number): void {
-    const { state, player, eye, lastEye } = this;
+    const { state, player, eye, lastEye, others } = this;
     const { cars } = state;
     state.timeS += STEP_S;
     state.lightS = lightS;
     state.tick++;
-    if (!(Math.hypot(eye.x - lastEye.x, eye.z - lastEye.z) < JUMP_M)) {
+    const jumped = !(Math.hypot(eye.x - lastEye.x, eye.z - lastEye.z) < JUMP_M);
+    // (with others in the room a jump of the host's own must not take the cars from in front of them)
+    if (jumped && (others.length === 0 || lastEye.x === Infinity)) {
       this.clear();
       this.population.fill(eye.x, eye.z, this.perKm, player);
-    } else if (state.tick % TEND_STEPS === 0) this.population.tend(eye.x, eye.z, this.perKm);
+    } else {
+      if (jumped) this.population.arrive(eye.x, eye.z, eye.x, eye.z, this.perKm, player);
+      if (state.tick % TEND_STEPS === 0) this.population.tend(eye.x, eye.z, this.perKm);
+    }
+    for (const other of others) {
+      if (!other.jumped) continue;
+      other.jumped = false;
+      this.population.arrive(other.x, other.z, eye.x, eye.z, this.perKm, player);
+    }
     lastEye.x = eye.x;
     lastEye.z = eye.z;
 
-    if (player.flashes && !this.flashed) this.askAside();
+    if (player.flashes && !this.flashed) this.askAside(player);
     this.flashed = player.flashes;
-    this.loose.gather(player);
+    for (const other of others) {
+      if (other.flashes && !other.flashed) this.askAside(other);
+      other.flashed = other.flashes;
+    }
+    this.loose.gather(player, others);
     for (let i = 0; i < state.used; i++) if (cars[i].on && cars[i].mode === DRIVES) this.decide(cars[i]);
     for (let i = 0; i < state.used; i++) {
       const car = cars[i];
@@ -184,6 +200,40 @@ export class TrafficSim {
     return car;
   }
 
+  // ---- For a room
+
+  /** A car in nobody's lane, to be put where a room's host has it (room-guest.ts), or null: there is no room for another */
+  puppet(model: number, paint: number): TrafficCar | null {
+    const car = this.state.take();
+    if (car) this.shape(car, model, paint);
+    return car;
+  }
+
+  /** Such a car, when this game has to drive it on itself: along `lane`, its front bumper at `s`, `lat` to the side of its middle */
+  takeOver(car: TrafficCar, lane: number, s: number, lat: number): void {
+    this.temper(car);
+    car.lane = lane;
+    car.s = s;
+    car.hint = 1;
+    car.odo = car.latAt = car.latTo = 0;
+    car.lat = car.latFrom = lat;
+    car.latOver = 12;
+    this.state.link(car);
+    this.plan(car);
+    if (this.net.lanes[lane].junction >= 0) this.state.claim(car, lane);
+  }
+
+  /** A car that was hit moves on by itself for a step, touching nothing: what it meets is the host's to say */
+  coast(car: TrafficCar): void {
+    this.struck.coast(car);
+  }
+
+  /** The cars there are belong to an eye here: the next step keeps them */
+  keepFor(x: number, z: number): void {
+    this.lastEye.x = x;
+    this.lastEye.z = z;
+  }
+
   private shape(car: TrafficCar, model: number, paint: number): void {
     const m = this.models[model];
     car.model = model;
@@ -197,10 +247,9 @@ export class TrafficSim {
     car.massKg = KIND_MASS[m.kind];
   }
 
-  /** A car comes on to the road */
-  private enter(car: TrafficCar, model: number, lane: number, s: number): void {
+  /** How its driver drives */
+  private temper(car: TrafficCar): void {
     const { state } = this;
-    this.shape(car, model, state.random());
     const heavy = car.kind === "truck" || car.kind === "bus";
     // Most drive a little under or over the limit, few a lot (the sum of two dice)
     car.pace = (heavy ? 0.88 : 0.97) + (state.random() + state.random() - 1) * 0.11;
@@ -212,6 +261,13 @@ export class TrafficSim {
     car.patienceS = 3.5 + state.random() * 4;
     car.reactS = 0.25 + state.random() * 0.8;
     car.beat = Math.floor(state.random() * 25);
+  }
+
+  /** A car comes on to the road */
+  private enter(car: TrafficCar, model: number, lane: number, s: number): void {
+    const { state } = this;
+    this.shape(car, model, state.random());
+    this.temper(car);
     car.lane = lane;
     car.s = s;
     const l = this.net.lanes[lane];
@@ -274,7 +330,7 @@ export class TrafficSim {
   // ---- What each driver does
 
   private decide(car: TrafficCar): void {
-    const { state, loose, player } = this;
+    const { state, loose, player, others } = this;
     const { lanes } = this.net;
     const { cars, last } = state;
     const lane = lanes[car.lane];
@@ -329,9 +385,9 @@ export class TrafficSim {
     this.manoeuvres.lanes(car, wish, player);
     if (car.asideAt > 0 && state.timeS > car.asideAt) {
       car.asideAt = 0;
-      this.manoeuvres.makeRoom(car, wish, player);
+      this.manoeuvres.makeRoom(car, wish, others.length ? this.nearestPlayer(car) : player);
     }
-    this.manoeuvres.comeBack(car, player);
+    if (car.roundTo === Infinity) this.manoeuvres.comeBack(car, others.length ? this.nearestPlayer(car) : player);
 
     // The foot takes a moment, unless it is an emergency
     const least = a < -4 ? -HARDEST_MS2 : car.a - PRESS_MS3 * STEP_S;
@@ -361,7 +417,20 @@ export class TrafficSim {
     }
     if (car.heldS < (o ? 2 : car.patienceS + 1.5) || (state.tick + car.beat) % 12 !== 0) return;
     if (o) this.manoeuvres.round(car, o.x, o.z, o.dirX, o.dirZ, o.lengthM / 2, o.halfWidthM, player);
-    else this.manoeuvres.round(car, player.x, player.z, player.dirX, player.dirZ, player.halfLengthM, player.halfWidthM, player);
+    else {
+      const who = loose.car < -1 ? this.others[-2 - loose.car] : player;
+      this.manoeuvres.round(car, who.x, who.z, who.dirX, who.dirZ, who.halfLengthM, who.halfWidthM, player);
+    }
+  }
+
+  private nearestPlayer(car: TrafficCar): TrafficPlayer {
+    let best = this.player;
+    let least = best.on ? Math.hypot(best.x - car.x, best.z - car.z) : Infinity;
+    for (const other of this.others) {
+      const far = Math.hypot(other.x - car.x, other.z - car.z);
+      if (other.on && far < least) [best, least] = [other, far];
+    }
+    return best;
   }
 
   private signal(car: TrafficCar, turn: number, inside: boolean, toEnd: number): void {
@@ -373,9 +442,9 @@ export class TrafficSim {
     else car.blink = BLINK_OFF;
   }
 
-  /** The player flashes its headlights: the car ahead of it in its lane will make room, once it has seen it */
-  private askAside(): void {
-    const { state, player } = this;
+  /** A player flashes its headlights: the car ahead of it in its lane will make room, once it has seen it */
+  private askAside(player: TrafficPlayer): void {
+    const { state } = this;
     if (!player.on) return;
     let [nearest, best]: [TrafficCar | null, number] = [null, FLASH_M];
     for (let i = 0; i < state.used; i++) {

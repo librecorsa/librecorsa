@@ -26,6 +26,11 @@ const WRECK_S = 20;
 const WRECK_M = 260;
 /** One that has waited so long for its turn makes way for another, out of sight (s) */
 const STUCK_S = 75;
+/** A room has this much more of one player's traffic for each other player, for so many of them at most: its host simulates it all */
+const SHARE_EACH = 0.6;
+const SHARE_MOST = 5;
+/** Eyes counted one by one */
+const EYES_MOST = 32;
 
 export class Population {
   private readonly lane: Int32Array;
@@ -37,11 +42,17 @@ export class Population {
   private looking = 0;
   /** How many cars there are to be in this moment */
   wanted = 0;
+  /** ... out of what every player's streets would have between them (0..1): below 1 where a room's cap holds it */
+  private thinned = 1;
+  /** Of each eye, the places round it */
+  private readonly round = new Int32Array(EYES_MOST);
 
   constructor(
     private readonly state: TrafficState,
     private readonly models: readonly TrafficModel[],
     private readonly enter: (car: TrafficCar, model: number, lane: number, s: number) => void,
+    /** The other players of a room this game hosts: the streets round them have traffic too, and none comes or goes in their sight */
+    private readonly others: readonly TrafficPlayer[] = [],
   ) {
     const { lanes } = state.net;
     const [lane, s, x, z]: number[][] = [[], [], [], []];
@@ -76,7 +87,7 @@ export class Population {
     let missing = Math.min(Math.ceil(this.wanted - count), 3);
     for (let tries = 0; tries < 40 && missing > 0; tries++) {
       const i = Math.floor(state.random() * this.lane.length);
-      const far = Math.hypot(this.x[i] - eyeX, this.z[i] - eyeZ);
+      const far = this.far(this.x[i], this.z[i], eyeX, eyeZ);
       if (far > FAR_M || far < NEAR_M || (far > ROUND_M && !this.seen[i])) continue;
       if (far < FAR_M - 50 && !this.isHidden(i, eyeX, eyeZ)) continue;
       if (this.come(i)) missing--;
@@ -90,10 +101,60 @@ export class Population {
     let missing = Math.round(this.wanted);
     for (let tries = 0; tries < 4000 && missing > 0; tries++) {
       const i = Math.floor(this.state.random() * this.lane.length);
-      const far = Math.hypot(this.x[i] - eyeX, this.z[i] - eyeZ);
-      if (far > FAR_M || (far > ROUND_M && !this.seen[i]) || (player.on && Math.hypot(this.x[i] - player.x, this.z[i] - player.z) < 22)) continue;
+      const far = this.far(this.x[i], this.z[i], eyeX, eyeZ);
+      if (far > FAR_M || (far > ROUND_M && !this.seen[i]) || this.onAPlayer(i, player)) continue;
       if (this.come(i)) missing--;
     }
+  }
+
+  /**
+   * A player appears somewhere in a room (a guest who joins, or somebody who jumps there): the streets round that place
+   * fill at once, but not where another of them can see it
+   */
+  arrive(atX: number, atZ: number, eyeX: number, eyeZ: number, perKm: number, player: TrafficPlayer): void {
+    this.look(eyeX, eyeZ, 1);
+    this.want(eyeX, eyeZ, perKm);
+    const { state } = this;
+    let spots = 0;
+    for (let i = 0; i < this.lane.length; i++) {
+      const far = Math.hypot(this.x[i] - atX, this.z[i] - atZ);
+      if (far < ROUND_M || (this.seen[i] && far < FAR_M)) spots++;
+    }
+    let missing = Math.round(((spots * SPOT_M * perKm) / 1000) * this.thinned);
+    for (let i = 0; i < state.used; i++) if (state.cars[i].on && Math.hypot(state.cars[i].x - atX, state.cars[i].z - atZ) < FAR_M) missing--;
+    for (let tries = 0; tries < 4000 && missing > 0; tries++) {
+      const i = Math.floor(state.random() * this.lane.length);
+      const far = Math.hypot(this.x[i] - atX, this.z[i] - atZ);
+      if (far > FAR_M || (far > ROUND_M && !this.seen[i]) || this.onAPlayer(i, player) || this.seenFromElsewhere(i, atX, atZ, eyeX, eyeZ)) continue;
+      if (this.come(i)) missing--;
+    }
+  }
+
+  private onAPlayer(i: number, player: TrafficPlayer): boolean {
+    if (player.on && Math.hypot(this.x[i] - player.x, this.z[i] - player.z) < 22) return true;
+    for (const other of this.others) if (other.on && Math.hypot(this.x[i] - other.x, this.z[i] - other.z) < 22) return true;
+    return false;
+  }
+
+  /** Whether an eye that is not at (atX, atZ) sees a place */
+  private seenFromElsewhere(i: number, atX: number, atZ: number, eyeX: number, eyeZ: number): boolean {
+    const { hides } = this.state.net;
+    const sees = (x: number, z: number) => Math.hypot(x - atX, z - atZ) > NEAR_M && Math.hypot(this.x[i] - x, this.z[i] - z) < FAR_M && !hides.hidden(x, z, this.x[i], this.z[i]);
+    return sees(eyeX, eyeZ) || this.others.some((o) => sees(o.x, o.z));
+  }
+
+  /** From the nearest eye (m) */
+  private far(x: number, z: number, eyeX: number, eyeZ: number): number {
+    let far = Math.hypot(x - eyeX, z - eyeZ);
+    for (const other of this.others) far = Math.min(far, Math.hypot(x - other.x, z - other.z));
+    return far;
+  }
+
+  private hiddenFromAll(x: number, z: number, eyeX: number, eyeZ: number): boolean {
+    const { hides } = this.state.net;
+    if (!hides.hidden(eyeX, eyeZ, x, z)) return false;
+    for (const other of this.others) if (!hides.hidden(other.x, other.z, x, z)) return false;
+    return true;
   }
 
   private takeAway(eyeX: number, eyeZ: number): number {
@@ -102,7 +163,7 @@ export class Population {
     for (let i = 0; i < state.used; i++) {
       const car = state.cars[i];
       if (!car.on) continue;
-      const far = Math.hypot(car.x - eyeX, car.z - eyeZ);
+      const far = this.far(car.x, car.z, eyeX, eyeZ);
       const wreck = car.mode === STRUCK;
       // (a bus that can only go on by a turn too tight for it is spared that where nobody sees it)
       const may = wreck ? car.stillS > WRECK_S : far > ROUND_M + LEAVE_M || (far > NEAR_M && (car.waitS > STUCK_S || !this.fits(car)));
@@ -117,23 +178,41 @@ export class Population {
   }
 
   private look(eyeX: number, eyeZ: number, inTurns: number): void {
-    const { hides } = this.state.net;
     this.looking = (this.looking + 1) % inTurns;
     for (let i = this.looking; i < this.lane.length; i += inTurns) {
-      const far = Math.hypot(this.x[i] - eyeX, this.z[i] - eyeZ);
-      this.seen[i] = far < FAR_M && !hides.hidden(eyeX, eyeZ, this.x[i], this.z[i]) ? 1 : 0;
+      const far = this.far(this.x[i], this.z[i], eyeX, eyeZ);
+      this.seen[i] = far < FAR_M && !this.hiddenFromAll(this.x[i], this.z[i], eyeX, eyeZ) ? 1 : 0;
     }
   }
 
   private want(eyeX: number, eyeZ: number, perKm: number): void {
+    const { others, round } = this;
+    const eyes = Math.min(others.length + 1, round.length);
+    round.fill(0, 0, eyes);
     let spots = 0;
     for (let i = 0; i < this.lane.length; i++) {
-      const dx = this.x[i] - eyeX;
-      const dz = this.z[i] - eyeZ;
-      const far2 = dx * dx + dz * dz;
-      if (far2 < ROUND_M * ROUND_M || (this.seen[i] && far2 < FAR_M * FAR_M)) spots++;
+      let any = false;
+      for (let k = 0; k < eyes; k++) {
+        const dx = this.x[i] - (k === 0 ? eyeX : others[k - 1].x);
+        const dz = this.z[i] - (k === 0 ? eyeZ : others[k - 1].z);
+        const far2 = dx * dx + dz * dz;
+        if (far2 < ROUND_M * ROUND_M || (this.seen[i] && far2 < FAR_M * FAR_M)) {
+          round[k]++;
+          any = true;
+        }
+      }
+      if (any) spots++;
     }
-    this.wanted = Math.min((spots * SPOT_M * perKm) / 1000, this.state.cars.length - 24);
+    const all = (spots * SPOT_M * perKm) / 1000;
+    let most = this.state.cars.length - 24;
+    // A room: as much as the busiest of the eyes would have alone, and a share of that for each of the others
+    if (others.length > 0) {
+      let one = 0;
+      for (let k = 0; k < eyes; k++) one = Math.max(one, round[k]);
+      most = Math.min(most, ((one * SPOT_M * perKm) / 1000) * (1 + SHARE_EACH * Math.min(others.length, SHARE_MOST)));
+    }
+    this.wanted = Math.min(all, most);
+    this.thinned = all > 0 ? this.wanted / all : 1;
   }
 
   /** One too many: the first that is out of sight goes */
@@ -142,22 +221,20 @@ export class Population {
     const from = Math.floor(state.random() * state.used);
     for (let k = 0; k < state.used; k++) {
       const car = state.cars[(from + k) % state.used];
-      if (!car.on || car.mode !== DRIVES || Math.hypot(car.x - eyeX, car.z - eyeZ) < NEAR_M * 2 || !this.carHidden(car, eyeX, eyeZ)) continue;
+      if (!car.on || car.mode !== DRIVES || this.far(car.x, car.z, eyeX, eyeZ) < NEAR_M * 2 || !this.carHidden(car, eyeX, eyeZ)) continue;
       state.drop(car);
       return;
     }
   }
 
   private carHidden(car: TrafficCar, eyeX: number, eyeZ: number): boolean {
-    const { hides } = this.state.net;
     const half = car.lengthM / 2 + 1;
-    for (let k = -1; k <= 1; k++) if (!hides.hidden(eyeX, eyeZ, car.x + car.dirX * half * k, car.z + car.dirZ * half * k)) return false;
+    for (let k = -1; k <= 1; k++) if (!this.hiddenFromAll(car.x + car.dirX * half * k, car.z + car.dirZ * half * k, eyeX, eyeZ)) return false;
     return true;
   }
 
   private isHidden(i: number, eyeX: number, eyeZ: number): boolean {
-    const { hides } = this.state.net;
-    for (const [dx, dz] of AROUND) if (!hides.hidden(eyeX, eyeZ, this.x[i] + dx, this.z[i] + dz)) return false;
+    for (const [dx, dz] of AROUND) if (!this.hiddenFromAll(this.x[i] + dx, this.z[i] + dz, eyeX, eyeZ)) return false;
     return true;
   }
 
