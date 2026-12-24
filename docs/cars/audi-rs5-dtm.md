@@ -37,7 +37,7 @@ python3 scripts/cars/build_audi_rs5_dtm.py --renders artifacts/audi-rs5-dtm/rend
 ```
 
 This writes `public/cars/audi-rs5-dtm/model/audi-rs5-dtm.glb`, which stays out of git like every car model. About
-266 000 triangles, 10 MB; 4.6 MB after `scripts/cars/compress-car-glb.mjs`. The first run takes two or three minutes,
+267 000 triangles, 10 MB; 4.6 MB after `scripts/cars/compress-car-glb.mjs`. The first run takes two or three minutes,
 because it meshes the body; later runs reuse that shell from the system's temporary folder.
 
 - **Body**: 4.958 m long, 1.950 m wide, on a 2.750 m wheelbase, inside the regulations' volumes: splitter, dive

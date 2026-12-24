@@ -283,7 +283,10 @@ def duct(path, outline, wall=0.004, mouth=0.07, up=(0, 0, 1), scale=None):
     return g_loft(rings), g_loft([ring(-1, wall + 0.0008, mouth - 0.012), ring(-1, wall + 0.0008, mouth - 0.009)])
 
 
-def hose(path, r, ribs=0.0024, per=0.0042, segs=12):
+HOSE_ANGLE = 80                                                       # no other part has it, so the hose is a mesh of its own
+
+
+def hose(path, r, ribs=0.0026, per=0.0056, segs=14):
     """A ribbed hose: a ring every `per` metres, in and out"""
     P = catmull(np.asarray(path, float), 24)
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
@@ -763,7 +766,7 @@ def build_helmet_hose(k, legs, mouth, fit):
     off = np.stack([leg[:, 0] - 0.052, leg[:, 1] + 0.012, leg[:, 2] - 0.022], 1)
     off = off[np.linspace(0, len(off) - 1, 9).astype(int)]
     path = np.concatenate([[mouth[len(mouth) // 2] + _v(-0.01, 0.0, 0.034), off[0] + _v(-0.012, -0.01, -0.050)], off, [off[-1] + _v(-0.06, 0.06, -0.035), off[-1] + _v(-0.115, 0.07, -0.060)]])
-    k.add("boot", hose(fit.clamp(path, 0.028), 0.0185), angle=80)
+    k.add("boot", hose(fit.clamp(path, 0.028), 0.0185), angle=HOSE_ANGLE)
     for i in (2, 4, 6):
         p, q = off[i], leg[np.argmin(np.linalg.norm(leg - off[i], axis=1))]
         k.add("black", g_rev([(-0.0022, 0.0218), (0.0022, 0.0218)], 14), frame(p, off[i + 1] - off[i]))

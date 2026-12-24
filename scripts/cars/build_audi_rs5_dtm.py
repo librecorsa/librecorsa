@@ -210,9 +210,10 @@ def build_exterior(pal, opts):
 
 
 def trim(objs, planar=1.5, ratio=None):
-    """Flat areas merged, then a collapse to `ratio` of what is left; sharp edges and materials are kept"""
+    """Flat areas merged, then a collapse to `ratio` of what is left; sharp edges and materials are kept. The ribbed air
+    hose in the driver's view stays as it is: a collapse crumples it"""
     for o in objs:
-        if o.type != "MESH" or len(o.data.polygons) < 50 or o.name.startswith(("REVLED", "MIRROR_")):
+        if o.type != "MESH" or len(o.data.polygons) < 50 or o.name.startswith(("REVLED", "MIRROR_")) or o.name.endswith(f"boot_{CAB.HOSE_ANGLE}"):
             continue
         d = o.modifiers.new("planar", "DECIMATE")
         d.decimate_type, d.angle_limit, d.delimit = "DISSOLVE", math.radians(planar), {"SHARP", "MATERIAL"}
