@@ -150,6 +150,8 @@
     "lianaWork": "Physics from “<t>{title}</t>” (<s>{site}</s>) by <a>{author}</a>",
     "sceneryTitle": "Trackside scenery (RISE Motordrome)",
     "sceneryNote": "Simplified with re-encoded textures and placed at the circuit's tree, bush and helicopter spots. Grandstands and other props are original.",
+    "citySoundsTitle": "City sounds (Free roam)",
+    "citySoundsNote": "Cut to short loops, levelled and compressed.",
     "rightsTitle": "Rights holders and takedown",
     "rightsBody": "If you created a model, texture, sound or other asset used here and it is uncredited, miscredited, under the wrong licence, or shouldn't be in LibreCorsa, let me know: I'll fix or remove it, usually within 7 days.",
     "rightsButton": "Rights or takedown request",

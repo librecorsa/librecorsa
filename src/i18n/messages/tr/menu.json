@@ -150,6 +150,8 @@
     "lianaWork": "Fizik: “<t>{title}</t>” (<s>{site}</s>), <a>{author}</a> tarafından",
     "sceneryTitle": "Pist kenarı çevresi (RISE Motordrome)",
     "sceneryNote": "Basitleştirildi, dokular yeniden kodlandı, pistin ağaç, çalı ve helikopter noktalarına yerleştirildi. Tribünler ve diğer nesneler projenin kendisine aittir.",
+    "citySoundsTitle": "Şehir sesleri (Serbest sürüş)",
+    "citySoundsNote": "Kısa döngüler hâlinde kesildi, ses düzeyleri eşitlendi ve sıkıştırıldı.",
     "rightsTitle": "Hak sahipleri ve kaldırma",
     "rightsBody": "Burada kullanılan bir model, doku, ses veya başka bir öğe sana aitse ve adın geçmiyorsa, yanlış yazıldıysa, yanlış lisans altındaysa ya da LibreCorsa’da yer alması gerekmiyorsa bana bildir: genellikle 7 gün içinde düzeltirim veya kaldırırım.",
     "rightsButton": "Hak veya kaldırma talebi",

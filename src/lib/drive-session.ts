@@ -3579,6 +3579,16 @@ export class DriveSession {
           if (profiling) (window as unknown as { __lcTraffic?: unknown }).__lcTraffic = made;
         }, (err) => console.warn("[traffic] the streets stay empty:", err));
     }
+    /** What the free-roam city sounds like (city-sound.ts), and how far its lamps are on: its night begins with them */
+    let citySound: import("@/lib/audio/city/city-sound").CitySound | null = null;
+    let cityLampShare = 0;
+    if (freeRoam && !bareRequested()) {
+      void import("@/lib/audio/city/city-sound").then((m) => {
+        if (disposed) return;
+        citySound = new m.CitySound(activeStreets());
+        if (profiling) (window as unknown as { __lcCity?: unknown }).__lcCity = citySound;
+      }, (err) => console.warn("[city] the city stays silent:", err));
+    }
     /** How far the lamps are on with the sun this high: a city's come on before a circuit's */
     const lampShareOf = (elevationDeg: number) => (cityNight ? cityNight.cityLightShare(elevationDeg) : nightShareOf(elevationDeg));
     /**
@@ -11597,7 +11607,21 @@ export class DriveSession {
         dt: dtSeconds,
         lowQuality: settingsNow.graphics.quality === "low",
       });
-      if (driving) cityTraffic?.hear(audio?.context ?? null, audio?.output ?? null, camera, CAMERA_MODES[mode].interiorAudio);
+      if (citySound) {
+        const { weather } = getTrackEnv();
+        citySound.update({
+          context: audio?.context ?? null,
+          output: audio?.output ?? null,
+          active: driving || replayAud.active,
+          camera,
+          inside: CAMERA_MODES[mode].interiorAudio,
+          night: cityLampShare,
+          rain: weather.rainIntensity,
+          wet: wetnessFromWater(weather.waterMm),
+          traffic: driving ? (cityTraffic?.play.sim ?? null) : null,
+          dt: dtSeconds,
+        });
+      }
       audio?.setCameraMode(mode);
       audio?.setPaused(!(driving || replayAud.focusEngine));
       // Behind the race results the whole drive (the engine, the other cars, the spotter) fades to silence on the
@@ -11747,8 +11771,9 @@ export class DriveSession {
         // (the fill and the environment's light set afresh: a lit flash adds its share on top again)
         stormLightning?.lightsReset();
         const nightShare = nightShareOf(skyConditions.elevationDeg);
-        venueNight?.setNight(lampShareOf(skyConditions.elevationDeg));
-        setContactShadowLamps(cityNight ? lampShareOf(skyConditions.elevationDeg) : 0);
+        cityLampShare = lampShareOf(skyConditions.elevationDeg);
+        venueNight?.setNight(cityLampShare);
+        setContactShadowLamps(cityNight ? cityLampShare : 0);
         postFx.setNightShare(nightShare);
         // The weather's, the time's and the circuit's colour grade (a clear day at most circuits: today's look)
         if (gradeLut.update({ night: nightShare, elevationDeg: skyConditions.elevationDeg, cloud: wx.cloudCover, rain: wx.rainIntensity, trackId })) {
@@ -12546,6 +12571,7 @@ export class DriveSession {
       dualSense.stop();
       opponentAudio.dispose();
       cityTraffic?.dispose();
+      citySound?.dispose();
       spotter.dispose();
       menuIdle.dispose();
       wheelFfb.dispose();

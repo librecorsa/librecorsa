@@ -150,6 +150,8 @@
     "lianaWork": "Fisika dari “<t>{title}</t>” (<s>{site}</s>) oleh <a>{author}</a>",
     "sceneryTitle": "Lanskap sisi trek (RISE Motordrome)",
     "sceneryNote": "Disederhanakan, tekstur dikodekan ulang, ditempatkan di titik pohon, semak, dan helikopter sirkuit. Tribun dan properti lainnya adalah karya proyek ini sendiri.",
+    "citySoundsTitle": "Suara kota (Jelajah bebas)",
+    "citySoundsNote": "Dipotong menjadi loop pendek, volumenya disamakan, dan dikompresi.",
     "rightsTitle": "Pemegang hak dan penghapusan",
     "rightsBody": "Jika kamu pembuat model, tekstur, suara, atau aset lain yang digunakan di sini dan belum dicantumkan, salah dicantumkan, menggunakan lisensi yang keliru, atau tidak seharusnya ada di LibreCorsa, beri tahu aku: aku akan memperbaikinya atau menghapusnya, biasanya dalam 7 hari.",
     "rightsButton": "Permintaan hak atau penghapusan",

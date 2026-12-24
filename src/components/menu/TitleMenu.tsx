@@ -24,6 +24,7 @@ import { LeaderboardPanel } from "@/components/hud/LeaderboardPanel";
 import { buildHudMap } from "@/components/hud/styles/hud-style-parts";
 import { ACTIVE_TRACK_ID, getActivePointToPoint, getTrackData } from "@/lib/track-data";
 import { CIRCUIT_VENUES, FREE_ROAM_VENUES, getTrackInfo, DEFAULT_TRACK_ID, isFreeRoamMap, LISTED_TRACKS, ROOM_VENUES, type TrackInfo } from "@/lib/track-registry";
+import { CITY_SOUND_CREDITS } from "@/lib/audio/city/credits";
 import { SCENERY_CREDITS } from "@/lib/render/scenery-credits";
 import { isLikelyWheel, padDisplayName } from "@/lib/input/device-input";
 import { isTouchDevice } from "@/lib/input/touch-input";
@@ -886,6 +887,16 @@ const Credits: React.FC = () => {
             {SCENERY_CREDITS.map((c) => (
               <React.Fragment key={c.id}>
                 {tx.rich("workFromBy", { title: c.title, site: "sketchfab.com", author: c.author, t: iso, s: out(c.url), a: iso })}
+                {SEP}
+                <Licence name={c.license} href={c.licenseUrl} />
+                <br />
+              </React.Fragment>
+            ))}
+          </CreditRow>
+          <CreditRow title={tx("citySoundsTitle")} note={tx("citySoundsNote")}>
+            {CITY_SOUND_CREDITS.map((c) => (
+              <React.Fragment key={c.id}>
+                {tx.rich("workFromBy", { title: c.title, site: "freesound.org", author: c.author, t: iso, s: out(c.url), a: iso })}
                 {SEP}
                 <Licence name={c.license} href={c.licenseUrl} />
                 <br />

@@ -150,6 +150,8 @@
     "lianaWork": "물리: “<t>{title}</t>” (<s>{site}</s>), 제작: <a>{author}</a>",
     "sceneryTitle": "트랙 주변 풍경(RISE Motordrome)",
     "sceneryNote": "단순화 및 텍스처 재인코딩 후 서킷의 나무, 덤불, 헬리콥터 위치에 배치되었습니다. 관중석 및 기타 소품은 프로젝트 자체 제작입니다.",
+    "citySoundsTitle": "도시 소리(자유 주행)",
+    "citySoundsNote": "짧은 반복 구간으로 자르고 음량을 맞춘 뒤 압축했습니다.",
     "rightsTitle": "권리자 및 삭제 요청",
     "rightsBody": "이곳에 사용된 모델, 텍스처, 사운드 또는 기타 에셋의 제작자이신데 크레딧이 누락되었거나 잘못 표기되었거나 라이선스가 틀렸거나 LibreCorsa에 포함될 의도가 없었다면 알려 주십시오. 보통 7일 이내에 수정하거나 삭제하겠습니다.",
     "rightsButton": "권리 또는 삭제 요청",

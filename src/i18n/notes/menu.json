@@ -68,6 +68,8 @@
   "credits.nissansTitle": "Credits heading for two Nissan Skyline race cars.",
   "credits.pfalzdriverTitle": "Credits heading: three car names. Only 'and' is translated.",
   "credits.sceneryTitle": "Credits heading: 3D scenery placed beside the RISE Motordrome circuit (a circuit name, not translated).",
+  "credits.citySoundsTitle": "Credits heading: recordings heard in the free-roam city. Free roam is named as in game.circuitType.freeroam.",
+  "credits.citySoundsNote": "What was done to the recordings listed below it (by other people, from Freesound). Levelled: brought to one loudness.",
   "credits.rightsBody": "'me' is the game's solo developer.",
   "credits.builtWith": "Keep the product and licence names (Next.js, React, Three.js, Tailwind CSS, GNU AGPL v3.0) as they are.",
   "browser.search": "Label of the search field in the circuit and car browsers.",

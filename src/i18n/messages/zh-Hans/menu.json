@@ -150,6 +150,8 @@
     "lianaWork": "物理取自“<t>{title}</t>”（<s>{site}</s>），作者 <a>{author}</a>",
     "sceneryTitle": "场边景观（RISE Motordrome）",
     "sceneryNote": "经简化与重新编码材质后配置于赛道旁的树木、灌木与直升机点位。看台与其余物件则为本专案原创。",
+    "citySoundsTitle": "城市音效（自由漫游）",
+    "citySoundsNote": "已剪成短循环、统一音量并压缩。",
     "rightsTitle": "着作权人与下架申请",
     "rightsBody": "若此处使用的模型、材质、音效或其他素材为你所创作，且未获署名、署名有误、授权不符，或不应收录于 LibreCorsa 中，请告诉我：我通常会在 7 天内修正或下架。",
     "rightsButton": "着作权或下架申请",

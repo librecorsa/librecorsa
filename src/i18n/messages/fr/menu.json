@@ -150,6 +150,8 @@
     "lianaWork": "Physique issue de « <t>{title}</t> » (<s>{site}</s>) par <a>{author}</a>",
     "sceneryTitle": "Décors en bord de piste (RISE Motordrome)",
     "sceneryNote": "Simplifiés, textures ré-encodées, placés aux emplacements des arbres, buissons et hélicoptères du circuit. Les tribunes et les autres éléments sont ceux du projet.",
+    "citySoundsTitle": "Sons de la ville (Conduite libre)",
+    "citySoundsNote": "Découpés en courtes boucles, volume égalisé et compressés.",
     "rightsTitle": "Ayants droit et retrait",
     "rightsBody": "Si vous avez créé un modèle, une texture, un son ou un autre élément utilisé ici et qu’il n’est pas crédité, mal crédité, sous la mauvaise licence ou n’a pas vocation à figurer dans LibreCorsa, dites-le-moi : je le corrigerai ou le retirerai, généralement sous 7 jours.",
     "rightsButton": "Demande d’ayant droit ou de retrait",
