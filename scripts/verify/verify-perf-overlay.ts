@@ -8,6 +8,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { hudClock } from '../../src/lib/perf-overlay/hud-clock';
+import { placeInColumn } from '../../src/lib/perf-overlay/place';
 import { PERF_OVERLAY_LEVELS } from '../../src/lib/perf-overlay/levels';
 import { unionMs } from '../../src/lib/perf-overlay/stamps';
 import { PerfProbe, judgeGpuTime, type GpuVerdict, type PerfProbeDeps, type PerfSnapshot } from '../../src/lib/perf-overlay/probe';
@@ -148,6 +149,22 @@ check('passes over each other count once', near(covered([[0, 6], [2, 5], [4, 9]]
 check('the gaps between passes do not count', near(covered([[0, 2], [5, 6], [1, 3]])!, 4));
 check('a later pass may have started first', near(covered([[4, 6], [0, 5]])!, 6));
 check('a stamp never written is left out', near(covered([[0, 2], [-1, -1], [3, 4]])!, 3) && covered([[-1, -1]]) === null);
+
+// ---- Its place among the HUD's boxes (measured at 1280x720: the column's boxes, Advanced 380 high, its own place 172)
+const box = (top: number, bottom: number) => ({ top, bottom });
+const place = (...taken: { top: number; bottom: number }[]) => placeInColumn(taken, 172, 380, 720, 6);
+const clear = (slot: { top: number; bottom: number }, taken: { top: number; bottom: number }[]) =>
+  taken.every((b) => slot.bottom <= b.top || slot.top >= b.bottom);
+const folded = [box(21, 164), box(580, 699), box(571, 602)];
+const unfolded = [box(21, 164), box(580, 699), box(267, 602)];
+check('its own place where all of it fits there', place(...folded).top === 172);
+check('over an open MFD: only what fits above it', clear(place(...unfolded), unfolded) && place(...unfolded).bottom === 261);
+const lower = [box(17, 220), box(416, 703)];
+check('under a taller timing box, down to the cluster', clear(place(...lower), lower) && place(...lower).top === 226);
+const high = [box(21, 59), box(507, 699)];
+check('up where its own place is too short', place(...high).top === 65 && clear(place(...high), high));
+check('a full column still gives a place inside the screen', place(box(0, 720)).top === 172);
+check('Basic may sit on the padding of the box under it', placeInColumn([box(21, 164)], 2, 25, 720, -8).top === 2);
 
 // ---- What it costs while not asked for
 

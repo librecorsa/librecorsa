@@ -200,7 +200,9 @@ export function startPerfView(
   };
 
   size();
-  window.addEventListener("resize", size);
+  // (the canvas's own box: the window resized, or the graph left off for want of room and back)
+  const resize = canvas && typeof ResizeObserver !== "undefined" ? new ResizeObserver(size) : null;
+  if (canvas) resize?.observe(canvas);
   let turn = 0;
   const tick = () => {
     if (turn++ % TEXT_EVERY === 0) write();
@@ -210,6 +212,6 @@ export function startPerfView(
   const timer = window.setInterval(tick, TICK_MS);
   return () => {
     window.clearInterval(timer);
-    window.removeEventListener("resize", size);
+    resize?.disconnect();
   };
 }
