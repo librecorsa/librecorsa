@@ -196,6 +196,26 @@ export function compileShown(renderer: THREE.WebGLRenderer, draw: () => void): S
 }
 
 /**
+ * WebGL: keeps the shadow maps' programs to one set for each set of lights. three draws a scene's shadow maps before it
+ * counts that draw's lights, so their programs (whose source has no lights in it) go by the counts of whatever was
+ * drawn or compiled with the scene last: a compile under the circuit's lights, and the garage's next frame linked its
+ * casters' programs again in the middle of the draw, behind every link then queued (1.2 s of a car change). So
+ * compiles leave the scene's own counts alone (they get a stand-in for it, which three keeps apart), and `count`, asked
+ * as a draw under other lights than the last one's begins (scene.onBeforeRender), takes the ones shown now.
+ */
+export function keepSceneLights(renderer: THREE.WebGLRenderer): { count(scene: THREE.Scene, camera: THREE.Camera): void } {
+  const compile = renderer.compile;
+  const nothing = { traverse: () => {}, traverseVisible: () => {} } as unknown as THREE.Object3D;
+  // (a stand-in passed already, compileUnits' own, is no scene of the draws')
+  const drawn = (o: THREE.Object3D | null): o is THREE.Scene => (o as THREE.Scene | null)?.isScene === true && Object.prototype.hasOwnProperty.call(o, "uuid");
+  renderer.compile = (obj, camera, target = null) => {
+    if (target) return compile.call(renderer, obj, camera, drawn(target) ? (Object.create(target) as THREE.Scene) : target);
+    return compile.call(renderer, drawn(obj) ? (Object.create(obj) as THREE.Scene) : obj, camera, null);
+  };
+  return { count: (scene, camera) => void compile.call(renderer, nothing, camera, scene) };
+}
+
+/**
  * WebGL with parallel compile: runs `compile` (which makes programs without drawing: compileDrawn, three's compile)
  * and waits, a frame at a time, until the programs it made report their links done (at most `maxMs`: a lost context's
  * never do), so the draw after finds them linked rather than waiting on them in its own task

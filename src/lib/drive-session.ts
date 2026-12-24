@@ -274,7 +274,7 @@ import { opponentPoolsUnder } from "@/lib/render/opponent-instanced-pool";
 import { resolveMaxVisibleCars } from "@/lib/render/visible-cars";
 import { perCarCopiesMade } from "@/lib/render/car-pool-source";
 import { carFxPoolsUnder } from "@/lib/render/car-fx-pool";
-import { afterPaint, compileDrawn, compileShadowCasters, compileShown, compileView, compilingDrawn, firstUsesAhead, hasParallelCompile, pipelinesBesideLinks, standInTarget, type LinkingProgram } from "@/lib/render/compile-slices";
+import { afterPaint, compileDrawn, compileShadowCasters, compileShown, compileView, compilingDrawn, firstUsesAhead, hasParallelCompile, keepSceneLights, pipelinesBesideLinks, standInTarget, type LinkingProgram } from "@/lib/render/compile-slices";
 import { LinkGate, linkedAndUsed, shownMaterialsKey, stillLinking, texturesNotUp, untilOver, uploadAhead, type GateCompile } from "@/lib/render/link-gate";
 import { createBarePostFx } from "@/lib/render/bare-post";
 import { makeWetLamp, pickWetRoadBeams, pickWetRoadLamps, WET_BEAMS_BY_QUALITY, WET_LAMPS_BY_QUALITY, type WetLamp } from "@/lib/render/wet-road-lamps";
@@ -3385,6 +3385,9 @@ export class DriveSession {
     scene.add(builtCircuit.sceneGroup);
     // The showroom's garage, built the first time it is shown; the circuit is hidden for each draw while it is up
     const showroomGarage = new ShowroomGarage(scene, renderer, webgpuKit?.nodeSky.createPmrem);
+    // WebGL: the garage's lights and the circuit's, each its own count for the shadow maps' programs (compile-slices.ts)
+    const sceneLights = prepared ? null : keepSceneLights(renderer);
+    let lightsCountedFor: "garage" | "circuit" | null = null;
 
     staticShadowRoots.add(builtCircuit.sceneGroup);
     /**
@@ -4524,6 +4527,11 @@ export class DriveSession {
     // frame's poses; frames where none draws leave it to the main render
     let offscreenPosesFresh = false;
     scene.onBeforeRender = (renderer, _scene, cam, target) => {
+      const lightsNow = showroomGarage.up ? "garage" : "circuit";
+      if (sceneLights && lightsCountedFor !== lightsNow) {
+        lightsCountedFor = lightsNow;
+        sceneLights.count(scene, cam);
+      }
       if (!prepared && !scene.matrixWorldAutoUpdate && !offscreenPosesFresh) {
         offscreenPosesFresh = true;
         visualFx.group.updateMatrixWorld();
