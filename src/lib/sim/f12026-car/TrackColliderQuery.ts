@@ -963,6 +963,8 @@ export class TrackColliderQuery implements GroundQuery {
     options: {
       conformSurfaces?: boolean;
       scanRunoff?: boolean;
+      /** The off-road ground is the model's own (`metadata.mesh.ownGround`): nothing is cut off the road */
+      ownGround?: boolean;
       skipConformPass?: boolean;
       prepare?: (root: THREE.Object3D) => void;
       splitDenseCells?: boolean;
@@ -971,7 +973,8 @@ export class TrackColliderQuery implements GroundQuery {
     if (options.conformSurfaces && !options.skipConformPass) {
       conformTrackSurfaceColliders(root, options.scanRunoff);
       // After the fitting: the pieces kept of a face split here lie in its fitted plane, where the fitting left it
-      clearOffroadOverRoad(root);
+      // (a model's own ground shares its corners with the road and only laps it: cut, its pieces left slits beside it)
+      if (!options.ownGround) clearOffroadOverRoad(root);
     }
     options.prepare?.(root);
     root.updateMatrixWorld(true);

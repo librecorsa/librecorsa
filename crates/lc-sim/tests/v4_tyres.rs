@@ -13,6 +13,7 @@ use lc_sim::config::CarPhysicsConfig;
 use lc_sim::v4::V4TyreState;
 use lc_sim::v4::belt::{BeltLoads, BeltParams, RigidRingBelt};
 use lc_sim::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4};
+use lc_sim::v4::slide_v4::SLICK;
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::{EnvelopedContact, EnvelopingPatch3x5, FlatGroundQuery, GroundHit, GroundQuery};
@@ -194,7 +195,7 @@ fn belt_resonance_pressure_and_stability() {
 // ---- 3. brush
 
 fn brush(tan_alpha: f64, tan_camber: f64) -> BrushV4Output {
-    let p = BrushV4Params { tan_peak: 0.12, long_stiffness_mult: 1.15, half_length_m: 0.08, width_m: 0.315, slide_level: 0.85, strip_rate_n_m: 87_000.0 };
+    let p = BrushV4Params { tan_peak: 0.12, long_stiffness_mult: 1.15, half_length_m: 0.08, width_m: 0.315, slide: SLICK, strip_rate_n_m: 87_000.0 };
     let i = BrushV4Input {
         fz: 4000.0,
         mu_x: 1.7,

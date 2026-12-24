@@ -462,6 +462,17 @@ Each model below is licensed under [Creative Commons Attribution 4.0 (CC BY 4.0)
 
 Made for this project. © 2026 Alp Yalay, all rights reserved ([its licence](docs/licenses/rise-motordrome.md), and a copy beside the circuit): it is played in LibreCorsa, on librecorsa.org only, and in Assetto Corsa from its [release on OverTake](https://www.overtake.gg/downloads/rise-motordrome-bugesera-rwanda.88890/), and anything else needs my permission. Until December 2026 its files and build scripts were in this repository under CC BY-NC-SA 4.0; copies taken from there keep that licence, which doesn't reach anything changed or added since. The licence covers the model, its data and its build scripts; it gives no rights to the real circuit's design or name. The build scripts make the circuit in Blender from the published renders and figures of the official design. Its textures are drawn by the scripts; the barrier, fence, pit wall and gantry textures are the project's own too, drawn by an earlier script of this project. The ground's heights come from [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, hosted by AWS; here SRTM data by NASA / USGS). Tree spots, ground colours and the lake's outline were read from Esri World Imagery and, around the venue, from the published aerial render; no imagery is in the files. The model also carries the scenery, colours and barrier changes of my Assetto Corsa release of the circuit, read back by the build scripts.
 
+### Nürburgring Nordschleife (`public/tracks/nordschleife/`)
+
+Made for this project by Alp Yalay from open survey data; no part of it comes from another game or mod. The road, its bumps, the kerbs, guard rails, fences, woods and hills are measured from these sources, then modelled by scripts:
+
+* Terrain and surface models, laser points, aerial photos and LoD2 buildings of the [state survey office of Rhineland-Palatinate](https://lvermgeo.rlp.de/geodaten-geoshop/open-data): **© GeoBasis-DE / LVermGeoRP 2025, [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), www.lvermgeo.rlp.de [data edited]**.
+* Course and corner names: **© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors**, ODbL.
+* Grain of the asphalt, gravel and forest floor (Asphalt 04, Gravel Floor 02, Forest Leaves 02), spruce twigs (Fir Tree 01) and Pine Bark: [Poly Haven](https://polyhaven.com), [CC0](https://polyhaven.com/license).
+* Leaves and bark of the broadleaved trees (LeafSet001, 014, 018 and 024, Bark001, 009 and 010): Lennart Demes, [ambientCG](https://ambientcg.com), [CC0](https://docs.ambientcg.com/license/).
+
+The other textures, boards and signs are drawn by the scripts. Nürburgring and Nordschleife are names of the circuit's owner, which has no part in this.
+
 ---
 
 ## 3. Open Source Frameworks & Tools

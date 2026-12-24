@@ -942,9 +942,15 @@
       "label": "Kumanda giriş olayları",
       "hint": "Kumandaları, varsa Chrome'un giriş olaylarından okur (bir bayrak veya deneme arkasında). Aynı değerler, bazen daha güncel."
     },
-    "showFps": {
-      "label": "Kare hızı sayacı",
-      "hint": "Sürerken sağ üst köşede saniyedeki kare sayısı"
+    "perfOverlay": {
+      "label": "Performans göstergesi",
+      "hint": "Sürerken kare hızı ve kare süresi; Orta bir grafik ekler, Gelişmiş zamanın nereye gittiğini gösterir",
+      "options": {
+        "off": "Kapalı",
+        "basic": "Basit",
+        "medium": "Orta",
+        "advanced": "Gelişmiş"
+      }
     },
     "gtLike": {
       "order": {

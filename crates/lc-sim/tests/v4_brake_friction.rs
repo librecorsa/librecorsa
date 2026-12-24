@@ -1,5 +1,5 @@
 //! V4's brake friction is V3's: the pad curves (the TS car data) are written against the disc's surface temperature,
-//! so V4 reads them there too, not at its pad node's interface. Four stops from 75 to 25 m/s at 0.8 pedal on flat
+//! so V4 reads them there too, not at its pad node's interface. Four stops from 75 to 25 m/s at 0.7 pedal on flat
 //! ground, each car under both physics: the mean friction factor of each axle, stop by stop, within 0.01. The rear
 //! axle of a car with brake-by-wire within 0.015: V4's makes up for what the engine's spin takes from it
 //! (`v4/brake_by_wire_v4.rs`), so its rear discs do more of the stop and run a little hotter than V3's. Friction read at
@@ -13,6 +13,9 @@ use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::FlatGroundQuery;
 
 const DT: f64 = 0.002;
+/// Under the pedal the LC26's front wheels lock at: with them locked (0.8) a stop is about the tyres, which slide on V4
+/// as V3's don't, and the longer stop heats the rear discs more.
+const PEDAL: f64 = 0.7;
 
 /// Front and rear mean friction factor over each stop.
 fn stops(json: &str, upshift_rpm: f64, model: PhysicsModel) -> Vec<[f64; 2]> {
@@ -32,7 +35,7 @@ fn stops(json: &str, upshift_rpm: f64, model: PhysicsModel) -> Vec<[f64; 2]> {
         }
         let (mut sum, mut n) = ([0.0; 2], 0.0);
         while c.speed_ms() > 25.0 && n < 20_000.0 {
-            c.step(DT, &VehicleInputs { brake: 0.8, ..Default::default() }, &env);
+            c.step(DT, &VehicleInputs { brake: PEDAL, ..Default::default() }, &env);
             let mu = |i: usize| c.wheels[i].brake_disc.mu_factor;
             sum[0] += 0.5 * (mu(0) + mu(1));
             sum[1] += 0.5 * (mu(2) + mu(3));

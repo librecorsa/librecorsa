@@ -1529,7 +1529,8 @@
       "center": "Radar",
       "bottom-left": "Abajo a la izquierda",
       "bottom-center": "Abajo al centro",
-      "bottom-right": "Abajo a la derecha"
+      "bottom-right": "Abajo a la derecha",
+      "performance": "Indicador de rendimiento"
     },
     "touchParts": {
       "steer": "Dirección",
@@ -1950,9 +1951,46 @@
       "laps": "{count, plural, one {# vuelta} other {# vueltas}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Tasa de fotogramas"
+  "perf": {
+    "label": "Rendimiento",
+    "waiting": "Midiendo…",
+    "rows": {
+      "avg": "Media",
+      "low": "1 % bajo",
+      "worst": "Más lento",
+      "quality": "Gráficos",
+      "picture": "Imagen",
+      "renderer": "Motor",
+      "script": "Scripts",
+      "scene": "Escena",
+      "hud": "HUD",
+      "other": "Resto",
+      "card": "Gráfica",
+      "step": "Paso física",
+      "load": "Carga física",
+      "delay": "Retraso física",
+      "draws": "Dibujados",
+      "triangles": "Triángulos",
+      "textures": "Texturas",
+      "meshes": "Mallas",
+      "memory": "Memoria",
+      "screen": "Pantalla",
+      "limit": "Límite FPS",
+      "auto": "Calidad auto",
+      "ping": "Ping",
+      "loss": "Pérdida"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n} %",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Ninguno",
+      "off": "No",
+      "full": "Completa",
+      "steps": "{level} de {floor}"
+    }
   },
   "seatPrompt": {
     "text": "¿Asiento demasiado alto, demasiado lejos o la vista demasiado amplia? Mantén <b>{key}</b> para mover el asiento y ajustar el campo de visión.",

@@ -26,7 +26,8 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { t } from "@/i18n/runtime";
 import type { UiSoundEvent } from "@/lib/audio/ui-sound-control";
 import { useInputMode } from "./input-mode";
-import { focusables, focusOnHover, useMoveHandler, type Dir } from "./useFocusNav";
+import { inLine } from "./nav-geometry";
+import { nextAmong, focusables, focusOnHover, useMoveHandler, type Dir } from "./useFocusNav";
 
 /**
  * The parts the two menu shells share (the title menu and the pause menu): the rail's rows, the one main action at
@@ -470,28 +471,6 @@ function boxOf(el: HTMLElement): DOMRect {
   return (row ?? el).getBoundingClientRect();
 }
 
-/** The nearest control in `items` straight up or down from `from` */
-function nearestVertical(from: HTMLElement, items: HTMLElement[], dir: "up" | "down"): HTMLElement | null {
-  const a = boxOf(from);
-  let best: HTMLElement | null = null;
-  let bestScore = Infinity;
-  for (const el of items) {
-    if (el === from) continue;
-    const b = boxOf(el);
-    const ahead = dir === "down" ? b.top + b.height / 2 - (a.top + a.height / 2) : a.top + a.height / 2 - (b.top + b.height / 2);
-    if (ahead <= 2) continue;
-    const gap = Math.max(0, dir === "down" ? b.top - a.bottom : a.top - b.bottom);
-    let side = Math.max(0, b.left - a.right, a.left - b.right);
-    if (side === 0) side = Math.abs(b.left + b.width / 2 - (a.left + a.width / 2)) * 0.05;
-    const score = gap + side * 2.5;
-    if (score < bestScore) {
-      bestScore = score;
-      best = el;
-    }
-  }
-  return best;
-}
-
 function land(target: HTMLElement) {
   // A row of options is entered on the one it is set to (moving inside the group goes where it points)
   const group = target.closest('[role="radiogroup"]');
@@ -502,12 +481,11 @@ function land(target: HTMLElement) {
 }
 
 /**
- * Up and down inside a shell's open panel follow reading order and stay in the panel:
- * - In a block of side-by-side columns (`data-nav-columns` on their container), down runs to the end of a column,
- *   then on to the top of the next one; up runs back the same way. Without this, down from the end of a short left
- *   column jumps sideways into the middle of the right one.
- * - Down from the panel's last control stays in the panel (the rail sits lower on the left and used to take it); the
- *   screen scrolls on instead, to any text below.
+ * Up and down inside a shell's open panel stay in the panel:
+ * - In a block of side-by-side columns (`data-nav-columns` on their container) they keep to their column, then go on to
+ *   what lies past the whole block. Never across into the next column: left / right do that.
+ * - A bar pinned over the panel's foot is the end of the reading order, never a stop on the way down to the rows.
+ * - Down from the panel's last control stays in the panel; the screen scrolls on instead, to any text below.
  */
 export function usePanelReadingOrder(rootRef: React.RefObject<HTMLElement | null>, zone = "panel"): void {
   const scrollingRef = useRef(false);
@@ -520,50 +498,27 @@ export function usePanelReadingOrder(rootRef: React.RefObject<HTMLElement | null
     // A control that takes up / down itself (a slider) is the navigation's to handle
     if (active instanceof HTMLSelectElement) return false;
 
-    const grid = active.closest<HTMLElement>("[data-nav-columns]");
-    if (grid && panel.contains(grid)) {
-      const cols = Array.from(grid.children).filter((c): c is HTMLElement => c instanceof HTMLElement && focusables(c).length > 0);
-      const col = cols.find((c) => c.contains(active));
-      if (col) {
-        const inCol = nearestVertical(active, focusables(col), dir);
-        if (inCol) {
-          land(inCol);
-          return true;
-        }
-        const i = cols.indexOf(col);
-        const next = cols[dir === "down" ? i + 1 : i - 1];
-        if (next) {
-          const items = focusables(next);
-          const target = dir === "down" ? items[0] : items[items.length - 1];
-          if (target) {
-            land(target);
-            return true;
-          }
-        }
-      }
-    }
-
-    // A bar pinned over the bottom of the panel (the race's start bar, `data-nav-pinned`) sits on top of the rows that
-    // scroll under it: it is the end of the reading order, never a stop on the way down to them
+    const pick = (items: HTMLElement[]) => nextAmong(active, items, dir, root);
+    const all = focusables(panel);
     const pinned = (el: Element) => el.closest("[data-nav-pinned]") !== null;
-    if (pinned(active)) {
-      if (dir === "down") return true;
-    } else {
-      const next = nearestVertical(active, focusables(panel), dir);
-      if (next && pinned(next)) {
-        const unpinned = nearestVertical(
-          active,
-          focusables(panel).filter((el) => !pinned(el)),
-          dir,
-        );
-        if (unpinned) {
-          land(unpinned);
-          return true;
-        }
-      }
+    const grid = active.closest<HTMLElement>("[data-nav-columns]");
+    const column = grid && panel.contains(grid) ? Array.from(grid.children).find((c) => c.contains(active)) : undefined;
+    let next: HTMLElement | null = null;
+    if (pinned(active) && dir === "down") return true;
+    if (column) {
+      // A block narrower than the columns stacks them: one lying below this one is next, one beside it is not
+      const under = all.filter((el) => grid!.contains(el) && !pinned(el) && inLine(boxOf(active), boxOf(el), dir));
+      next = pick(focusables(column)) ?? pick(under) ?? pick(all.filter((el) => !grid!.contains(el)));
     }
-
-    if (dir === "down" && !nearestVertical(active, focusables(panel), "down")) {
+    else {
+      next = pick(all);
+      if (next && pinned(next) && !pinned(active)) next = pick(all.filter((el) => !pinned(el))) ?? next;
+    }
+    if (next) {
+      land(next);
+      return true;
+    }
+    if (dir === "down") {
       // Nothing further down in the panel: hold the cursor and show the rest of the page
       if (!scrollingRef.current) {
         scrollingRef.current = true;
@@ -572,6 +527,7 @@ export function usePanelReadingOrder(rootRef: React.RefObject<HTMLElement | null
       }
       return true;
     }
-    return false;
+    // Up past the top of a column: what is above the panel, or nothing; never the column beside
+    return Boolean(column) && !focusables(root).some((el) => !panel.contains(el) && el.getBoundingClientRect().bottom <= active.getBoundingClientRect().top);
   });
 }

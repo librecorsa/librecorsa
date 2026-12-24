@@ -1,6 +1,8 @@
 import * as THREE from "three";
+import { patchStandIn } from "./depth-prepass";
 import { applyNodePatch } from "./node-patches";
 import { patchShader } from "./shader-patch";
+import { chainShaderPatch } from "./venue-night-lighting";
 
 /** Leaves' specular against the stock material's, and how much each mip level the map is sampled at scales the alpha */
 const SPECULAR = 0.2;
@@ -19,6 +21,8 @@ const THROUGH_TINT: readonly [number, number, number] = [1.08, 1.12, 0.55];
  */
 const CROWN_UP = 0.6;
 const CROWN_AMBIENT = 1.45;
+/** Cards seen almost edge-on (material extra `edgeFade`): how much of their width is left when they are gone, and whole */
+const EDGE_FADE: [number, number] = [0.12, 0.42];
 
 /**
  * Leaf cards (Rwanda's instanced foliage, scenery-instances.ts, and the converted circuits' alpha-tested
@@ -37,11 +41,32 @@ const CROWN_AMBIENT = 1.45;
  *    sky's light reaches into the whole crown.
  *  - Leaves are matte. With the sun low ahead the crowns' upward normals sit at the grazing angle where the standard
  *    Fresnel term climbs to full white: the canopy glinted silver-grey. Their specular is cut to a fifth.
+ * Two glTF material extras for a kit whose crowns are many small cards at all angles: `edgeFade` (a card seen almost
+ * edge-on smears its leaves into long strokes, so it thins out as it turns away) and `alphaPerMip` (its own scale: the
+ * stock one fills such a card in, and the crown turns into solid lumps a few car lengths away).
  */
 export function leafShading(mat: THREE.Material): void {
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial || !std.map || !(std.alphaTest > 0) || std.userData.leafShading) return;
   std.userData.leafShading = true;
+  const edgeFade = std.userData.edgeFade === true;
+  const alphaPerMip = typeof std.userData.alphaPerMip === "number" ? std.userData.alphaPerMip : ALPHA_PER_MIP;
+  // The leaves' share of each pixel, in the shaded draw and in its stand-in in the depth pre-pass
+  const alpha = /* glsl */ `
+#ifdef USE_MAP
+	vec2 leafTexel = vMapUv * vec2( textureSize( map, 0 ) );
+	vec2 leafDx = dFdx( leafTexel );
+	vec2 leafDy = dFdy( leafTexel );
+	float leafMip = max( 0.0, 0.5 * log2( max( max( dot( leafDx, leafDx ), dot( leafDy, leafDy ) ), 1e-8 ) ) );
+	diffuseColor.a *= 1.0 + leafMip * ${alphaPerMip.toFixed(3)};${
+          edgeFade
+            ? `
+	float leafFacing = abs( leafDx.x * leafDy.y - leafDx.y * leafDy.x ) / max( max( dot( leafDx, leafDx ), dot( leafDy, leafDy ) ), 1e-8 );
+	diffuseColor.a *= smoothstep( ${EDGE_FADE[0]}, ${EDGE_FADE[1]}, leafFacing );`
+            : ""
+        }
+#endif
+#include <alphatest_fragment>`;
   std.onBeforeCompile = (shader) => {
     shader.fragmentShader = patchShader(shader.fragmentShader, [
       [
@@ -81,19 +106,17 @@ export function leafShading(mat: THREE.Material): void {
       ],
       [
         "#include <alphatest_fragment>",
-        /* glsl */ `
-#ifdef USE_MAP
-	vec2 leafTexel = vMapUv * vec2( textureSize( map, 0 ) );
-	vec2 leafDx = dFdx( leafTexel );
-	vec2 leafDy = dFdy( leafTexel );
-	float leafMip = max( 0.0, 0.5 * log2( max( max( dot( leafDx, leafDx ), dot( leafDy, leafDy ) ), 1e-8 ) ) );
-	diffuseColor.a *= 1.0 + leafMip * ${ALPHA_PER_MIP};
-#endif
-#include <alphatest_fragment>`,
+        alpha,
       ],
     ], "scenery leaves");
   };
-  std.customProgramCacheKey = () => "scenery-leaf-v4";
+  const variant = `${edgeFade ? "-edge" : ""}${alphaPerMip === ALPHA_PER_MIP ? "" : `-${alphaPerMip}`}`;
+  std.customProgramCacheKey = () => `scenery-leaf-v4${variant}`;
   std.needsUpdate = true;
-  applyNodePatch("leaf-shading", std, { specular: SPECULAR, alphaPerMip: ALPHA_PER_MIP });
+  patchStandIn(std, (standIn) =>
+    chainShaderPatch(standIn, `leaf-alpha${variant}`, (shader) => {
+      shader.fragmentShader = patchShader(shader.fragmentShader, [["#include <alphatest_fragment>", alpha]], "leaf stand-in");
+    })
+  );
+  applyNodePatch("leaf-shading", std, { specular: SPECULAR, alphaPerMip, edgeFade: edgeFade ? EDGE_FADE : null });
 }

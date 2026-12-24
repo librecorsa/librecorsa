@@ -942,9 +942,15 @@
       "label": "Controller-Eingabeereignisse",
       "hint": "Liest Controller über Chromes Eingabeereignisse, wo vorhanden (hinter einem Flag oder Test). Gleiche Werte, manchmal aktueller."
     },
-    "showFps": {
-      "label": "Bildratenanzeige",
-      "hint": "Bilder pro Sekunde oben rechts während der Fahrt"
+    "perfOverlay": {
+      "label": "Leistungsanzeige",
+      "hint": "Bildrate und Bildzeit während der Fahrt; Mittel zeigt zusätzlich einen Verlauf, Erweitert, wofür die Zeit gebraucht wird",
+      "options": {
+        "off": "Aus",
+        "basic": "Einfach",
+        "medium": "Mittel",
+        "advanced": "Erweitert"
+      }
     },
     "gtLike": {
       "order": {

@@ -407,19 +407,100 @@ export function registerWheelMenuProfile(resolve: (id: string) => KnownDevice | 
   wheelProfile = resolve;
 }
 
-const STICK_THRESHOLD = 0.6;
+/** A stick push counts from here on its main axis... */
+const STICK_PRESS = 0.6;
+/** ...and is over only below this, so one trembling at the threshold is one push */
+const STICK_RELEASE = 0.4;
+/** While one direction is held, the other axis takes over only when this far ahead of it */
+const STICK_TURN = 0.25;
+/** A let-go stick springs past the middle: the opposite direction this soon after must hold, to count */
+const SNAPBACK_MS = 120;
+const SNAPBACK_HOLD_MS = 60;
 
-/** Direction, select/back, menu, tabs, reset/search and paging, in the order consumed by useFocusNav. */
-export function menuNavState(pad: PadLike): boolean[] | null {
+const DIRECTIONS: readonly HatDirection[] = ["up", "down", "left", "right"];
+const OPPOSITE_DIRECTION: Record<HatDirection, HatDirection> = { up: "down", down: "up", left: "right", right: "left" };
+
+/** What one pad's stick and D-pad were doing, kept from frame to frame by {@link menuDirection} */
+export interface DirectionTrack {
+  stick: HatDirection | null;
+  /** The D-pad took over while the stick was held: the stick has to come back first */
+  stickSpent: boolean;
+  released: HatDirection | null;
+  releasedAt: number;
+  pendingAt: number | null;
+  dpad: HatDirection | null;
+  /** D-pad directions that came in beside the held one: they count again only once let go */
+  blocked: Set<HatDirection>;
+}
+
+export const createDirectionTrack = (): DirectionTrack => ({
+  stick: null,
+  stickSpent: false,
+  released: null,
+  releasedAt: 0,
+  pendingAt: null,
+  dpad: null,
+  blocked: new Set(),
+});
+
+function readStick(track: DirectionTrack, x: number, y: number, t: number): HatDirection | null {
+  const value: Record<HatDirection, number> = { up: -y, down: y, left: -x, right: x };
+  // The main axis; a dead heat goes to up / down
+  const main: HatDirection = Math.abs(x) > Math.abs(y) ? (x < 0 ? "left" : "right") : y < 0 ? "up" : "down";
+  const held = track.stick;
+  if (held) {
+    const turned = main !== held && value[main] >= STICK_PRESS && value[main] - value[held] > STICK_TURN;
+    if (value[held] >= STICK_RELEASE && !turned) return held;
+    track.released = held;
+    track.releasedAt = t;
+    track.stick = null;
+    track.stickSpent = false;
+  }
+  if (value[main] < STICK_PRESS) {
+    track.pendingAt = null;
+    return null;
+  }
+  if (track.released && main === OPPOSITE_DIRECTION[track.released] && t - track.releasedAt < SNAPBACK_MS) {
+    track.pendingAt ??= t;
+    if (t - track.pendingAt < SNAPBACK_HOLD_MS) return null;
+  }
+  track.pendingAt = null;
+  track.stick = main;
+  return main;
+}
+
+/**
+ * The one direction a pad asks for at time `t` (ms): the D-pad (or a wheel's hat or menu buttons) before the stick, a
+ * diagonal as one direction only, the stick by its main axis with separate press and release points.
+ */
+export function menuDirection(track: DirectionTrack, dpad: readonly boolean[], x: number, y: number, t: number): HatDirection | null {
+  const pressed = DIRECTIONS.filter((_, i) => dpad[i]);
+  for (const dir of track.blocked) if (!pressed.includes(dir)) track.blocked.delete(dir);
+  if (track.dpad && !pressed.includes(track.dpad)) track.dpad = null;
+  track.dpad ??= pressed.find((dir) => !track.blocked.has(dir)) ?? null;
+  for (const dir of pressed) if (dir !== track.dpad) track.blocked.add(dir);
+  const stick = readStick(track, x, y, t);
+  if (pressed.length) {
+    if (stick) track.stickSpent = true;
+    return track.dpad;
+  }
+  return track.stickSpent ? null : stick;
+}
+
+/**
+ * Direction, select/back, menu, tabs, reset/search and paging, in the order consumed by useFocusNav. With a `track`
+ * (and the frame's time) the directions are one at a time and steadied from frame to frame.
+ */
+export function menuNavState(pad: PadLike, track?: DirectionTrack, t = 0): boolean[] | null {
   const down = (i: number) => Boolean(pad.buttons[i]?.pressed);
+  const one = (dpad: boolean[], x: number, y: number) => {
+    const dir = menuDirection(track ?? createDirectionTrack(), dpad, x, y, t);
+    return DIRECTIONS.map((d) => d === dir);
+  };
   if (pad.mapping === "standard") {
-    const ax = pad.axes;
     // up, down, left, right, A, B, Menu, LB, RB, X, Y, LT, RT
     return [
-      down(12) || (ax[1] ?? 0) < -STICK_THRESHOLD,
-      down(13) || (ax[1] ?? 0) > STICK_THRESHOLD,
-      down(14) || (ax[0] ?? 0) < -STICK_THRESHOLD,
-      down(15) || (ax[0] ?? 0) > STICK_THRESHOLD,
+      ...one([down(12), down(13), down(14), down(15)], pad.axes[0] ?? 0, pad.axes[1] ?? 0),
       down(0),
       down(1),
       down(9),
@@ -444,11 +525,14 @@ export function menuNavState(pad: PadLike): boolean[] | null {
   const back = layout?.mfdPage === select ? 1 : layout?.mfdPage ?? 1;
   // Some rims use their paddles as the primary pair. Never fire two actions on one press.
   const tab = (button?: number) => button !== select && button !== back && held(button);
-  return [
+  const dirs = [
     hat.has("up") || held(layout?.mfdUp),
     hat.has("down") || held(layout?.mfdDown),
     hat.has("left") || held(layout?.mfdPrev),
     hat.has("right") || held(layout?.mfdNext),
+  ];
+  return [
+    ...(track ? one(dirs, 0, 0) : dirs),
     down(select),
     down(back),
     held(layout?.pause ?? (hidpp ? 6 : undefined)),

@@ -200,7 +200,7 @@ import { padBrakePedal } from "@/lib/input/pad-brake";
 import { CarBrakeCurve } from "@/lib/input/v4-brake-map";
 import { V4_BRAKE_DEFAULTS, v4BrakeTrial } from "@/lib/input/v4-brake-trial";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
-import { v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
+import { V4_PAD_STEER_DEFAULT, v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4HudWait } from "@/lib/v4-hud-wait";
 import { V4PitLane } from "@/lib/v4-pit-lane";
 import { V4FallWatch } from "@/lib/sim/v4-fall-watch";
@@ -309,6 +309,8 @@ import { markLoad, resetLoadTimeline } from "@/lib/render/load-timeline";
 import { noteLoadStep } from "@/lib/render/load-profiler";
 import { cpuPressure, msSinceHotPressure, startCpuPressure } from "@/lib/render/cpu-pressure";
 import { FramePacer } from "@/lib/render/frame-pacer";
+import { PerfProbe, perfProbe, setPerfProbe, type PerfGauges } from "@/lib/perf-overlay/probe";
+import type { PerfOverlayLevel } from "@/lib/perf-overlay/levels";
 import {
   carriedLevel,
   carriedOrder,
@@ -2444,9 +2446,9 @@ export class DriveSession {
      * 0.1 % more dropped frames at 60 Hz
      */
     const v4WaitOn = v4Requested && v4DrawWaitWanted(window.location.search);
-    // A trial pad-steering variant (`?padsteer=a` to `e`, input/v4-pad-steer.ts): V4 only, today's steering unless asked for
+    // How a controller steers (input/v4-pad-steer.ts), V4 only: every player's, or a trial one from the address (`?padsteer=`)
     const v4PadSteer = v4Requested ? v4PadSteerVariant(window.location.search) : null;
-    if (v4PadSteer) console.info(`[sim] V4: pad steering variant ${v4PadSteer}`);
+    if (v4PadSteer && v4PadSteer !== V4_PAD_STEER_DEFAULT) console.info(`[sim] V4: pad steering variant ${v4PadSteer}`);
     // Another brake curve or warning before a lock-up to compare with the game's own (`?v4brake=`, `?v4warn=`,
     // input/v4-brake-trial.ts): V4 only, the game's own unless asked for
     const v4Brake = v4BrakeTrial(v4Requested ? window.location.search : null);
@@ -4810,6 +4812,52 @@ export class DriveSession {
       }
     };
     setDriverBodyShown(settings.graphics.driverBody);
+    /**
+     * The performance overlay's probe (lib/perf-overlay/probe.ts), only while the setting is on. Its readings of the
+     * session are asked for later (by then everything they name is set up)
+     */
+    let overlay: PerfProbe | null = null;
+    const overlayGauges = (): Omit<PerfGauges, "screenHz"> => {
+      const g = settings.graphics;
+      let pingMs: number | null = null;
+      let lossPct: number | null = null;
+      for (const peer of getMultiplayerManager().getPeerStats()) {
+        if (peer.rttMs !== null) pingMs = Math.max(pingMs ?? 0, peer.rttMs);
+        lossPct = Math.max(lossPct ?? 0, peer.lossPct);
+      }
+      const [width, height] = gpuLayer.drawingBufferSize().split("x").map(Number);
+      return {
+        quality: g.quality,
+        width,
+        height,
+        renderer: gpuLayer.backend === "webgl" ? "WebGL" : gpuLayer.backend === "webgpu" ? "WebGPU" : "WebGPU (WebGL2)",
+        fpsCap: pacer.cap,
+        auto: g.autoQuality ? { level: governor.level, floor: governor.floor } : null,
+        pingMs,
+        lossPct,
+      };
+    };
+    const setOverlay = (level: PerfOverlayLevel) => {
+      if ((overlay?.level ?? "off") === level) return;
+      overlay?.dispose();
+      overlay =
+        level === "off"
+          ? null
+          : new PerfProbe(level, {
+              renderer,
+              gpuLayer,
+              webgpuSampler: prepared ? (out) => prepared.kit.createFrameSampler(renderer, out) : null,
+              webgpuBusy: prepared ? () => prepared.kit.createBusyTime(renderer) : null,
+              worker: simWorker,
+              workerKeepsPerf: sessionPerf !== null,
+              drawnAtMs: () => lastDrawMs,
+              stateAgeMs: () =>
+                simHost?.droveLastFrame && simHost.stateWallMs !== null ? performance.timeOrigin + performance.now() - simHost.stateWallMs : null,
+              gauges: overlayGauges,
+            });
+      setPerfProbe(overlay);
+    };
+
     const applySettingsNow = (raw: PlayerSettings, opts?: { holdQuality?: boolean }) => {
       const prev = settings;
       const effectiveRaw = opts?.holdQuality && raw.graphics.quality !== prev.graphics.quality
@@ -4825,6 +4873,7 @@ export class DriveSession {
       if (next.gamepadEvents !== prev.gamepadEvents) setGamepadEvents(next.gamepadEvents);
       // From the next hit (switched off, the frame loop repairs the car)
       practiceDamage.level = next.practiceDamage;
+      if (next.hud.perfOverlay !== prev.hud.perfOverlay) setOverlay(next.hud.perfOverlay);
       if (next.audio !== prev.audio) {
         if (next.audio.muted !== this.snapshot.muted) this.publish({ muted: next.audio.muted });
         audio?.setMuted(next.audio.muted);
@@ -12419,9 +12468,11 @@ export class DriveSession {
       }
       if (++run.index >= run.total) endClip(true);
     };
+    setOverlay(settings.hud.perfOverlay);
     const clipLoop = (nowMs: number) => {
       const workStartMs = performance.now();
-      drawLoop(nowMs);
+      if (overlay) overlay.run(drawLoop, nowMs);
+      else drawLoop(nowMs);
       // The page's own work on a drawn driving frame, for the automatic quality's CPU reading (desktop)
       if (lastDrawMs === nowMs && appPhaseNow === "driving" && !touchGraphics) frameWork.add(nowMs, performance.now() - workStartMs);
       clipFrame(nowMs);
@@ -12484,6 +12535,10 @@ export class DriveSession {
       onlineTail = [];
       onlineTailOf = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      // The overlay went on last, so it comes off first (a session started meanwhile keeps its own probe)
+      if (perfProbe() === overlay) setPerfProbe(null);
+      overlay?.dispose();
+      overlay = null;
       // Before the GPU layer: each puts back the shadow pass it wrapped, in the reverse order
       passMeter?.dispose();
       shadowCache?.dispose();

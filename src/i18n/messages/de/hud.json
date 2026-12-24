@@ -1529,7 +1529,8 @@
       "center": "Radar",
       "bottom-left": "Unten links",
       "bottom-center": "Unten Mitte",
-      "bottom-right": "Unten rechts"
+      "bottom-right": "Unten rechts",
+      "performance": "Leistungsanzeige"
     },
     "touchParts": {
       "steer": "Lenkung",
@@ -1950,9 +1951,46 @@
       "laps": "{count, plural, one {# Runde} other {# Runden}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Bildrate"
+  "perf": {
+    "label": "Leistung",
+    "waiting": "Wird gemessen …",
+    "rows": {
+      "avg": "Schnitt",
+      "low": "1-%-Tief",
+      "worst": "Längstes Bild",
+      "quality": "Grafik",
+      "picture": "Bild",
+      "renderer": "Renderer",
+      "script": "Skripte",
+      "scene": "Szene",
+      "hud": "HUD",
+      "other": "Sonstiges",
+      "card": "Grafikkarte",
+      "step": "Physikschritt",
+      "load": "Physiklast",
+      "delay": "Physikverzug",
+      "draws": "Draw Calls",
+      "triangles": "Dreiecke",
+      "textures": "Texturen",
+      "meshes": "Modelle",
+      "memory": "Speicher",
+      "screen": "Bildschirm",
+      "limit": "Bildlimit",
+      "auto": "Autoqualität",
+      "ping": "Ping",
+      "loss": "Verlust"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n} %",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Keins",
+      "off": "Aus",
+      "full": "Voll",
+      "steps": "{level} von {floor}"
+    }
   },
   "seatPrompt": {
     "text": "Sitz zu hoch, zu weit weg oder die Sicht zu weit? Halte <b>{key}</b>, um den Sitz zu verschieben und das Sichtfeld einzustellen.",

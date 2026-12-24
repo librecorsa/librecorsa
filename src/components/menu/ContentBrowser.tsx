@@ -455,13 +455,16 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
   }, [groups]);
 
   /**
-   * The d-pad / arrows on a card walk the grid by rows and columns; off the grid's edge: right = detail, up = the
-   * filter bar (the navigation's own search finds the nearest field).
+   * The d-pad / arrows on a card walk the grid by rows and columns, a short row on its nearest card. Off the grid's
+   * edge the navigation's own search goes on: the detail pane, the rail, the filter bar.
    */
   useMoveHandler((dir: Dir) => {
     const grid = gridRef.current;
     const active = document.activeElement as HTMLElement | null;
     if (!grid || !active) return false;
+    // The detail pane sits after the grid: on the left of it in a right-to-left language
+    const rtl = getComputedStyle(grid).direction === "rtl";
+    const toGrid: Dir = rtl ? "right" : "left";
     // In the detail pane left / right stay on their row (layout switch, liveries); off its left edge back to the card
     const detail = detailRef.current;
     // The phone sheet owns focus and movement while open.
@@ -478,7 +481,7 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
         .filter(({ r }) => r.top <= ay && r.bottom >= ay && (dir === "right" ? r.left + r.width / 2 > ax + 2 : r.left + r.width / 2 < ax - 2))
         .sort((x, y) => Math.abs(x.r.left - a.left) - Math.abs(y.r.left - a.left))[0];
       if (next) return focusEl(next.el);
-      return dir === "left" ? focusGrid() || false : true;
+      return dir === toGrid ? focusGrid() || false : true;
     }
     // Up / down walk the pane's own controls; past its top the filter bar, past its bottom nowhere
     if (detail?.contains(active)) {
@@ -521,13 +524,8 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
       }
     }
     if (target) return focusEl(target);
-    if (dir === "left") return true;
-    if (dir === "right") {
-      focusDetail();
-      return true;
-    }
-    if (dir === "up") return false;
-    return true;
+    // Off the wall's edges the shared rules take over: the pane or the rail beside it, the filter bar over it
+    return dir === "down";
   });
 
   // Ⓧ / F stars the focused card (or the one in the detail pane); Ⓨ / "/" goes to the search
@@ -775,6 +773,7 @@ export function ContentBrowser<T>(props: ContentBrowserProps<T>) {
         <div
           ref={gridRef}
           data-nav-zone="browser-grid"
+          data-nav-enter="in-view"
           data-nav-scroll
           aria-label={tx("gridLabel", { label: props.label, shownOf: shownOf })}
           role="group"

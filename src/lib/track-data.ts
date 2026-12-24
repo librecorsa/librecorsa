@@ -1223,6 +1223,7 @@ export interface TrackMetaExtras {
    * (TrackColliderQuery.ts), for converted circuits whose surfaces don't meet the road edge as exported, and the bands
    * are taken off the road where they lie on it; `scanRunoff`: the run-off, gravel and grass bands lie on the mod's
    * own heights from the road's edge and are left as they are (only the road collider is fitted);
+   * `ownGround`: they are the model's own faces, meeting the road at its edge, and nothing is cut off the road;
    * `scenery`: scenery files drawn with the circuit (instanced trees: scenery-instances.ts);
    * `barrierMeshes`: drawn barriers the converted circuit gives no collider (Monaco's Armco ends and orange blocks),
    * by mesh name: the cars hit them and the racing line keeps clear of them as of the `Track_Collider_Wall_*` walls;
@@ -1236,6 +1237,7 @@ export interface TrackMetaExtras {
     cutMaterials?: string[];
     conformSurfaces?: boolean;
     scanRunoff?: boolean;
+    ownGround?: boolean;
     scenery?: string[];
     barrierMeshes?: string[];
     barrierAreas?: DrawnBarrierArea[];
@@ -1267,6 +1269,18 @@ export interface TrackMetaExtras {
    * plan-tracking.ts), on any line. A road car drives the road line where its check on it passed (`racingLineFor`)
    */
   aiPlansByLine?: Partial<Record<RacingLineId, Partial<Record<string, AiPlanCheck>>>>;
+  /**
+   * The field takes its drive plans from the grid here, also the cars that race lap 1 on their own driver elsewhere
+   * (`planLap1Own`): on a 21 km lap that is seven minutes. In one-lap races of eight on the Nordschleife the
+   * two Chaparrals, the MTR and the R33 hit the barriers 15-34 times a race on their own driver and never on their
+   * plans, the LMDh about 50 times and 14-21 (23 Dec 2026)
+   */
+  aiPlansFromGrid?: boolean;
+  /**
+   * The centreline curvature (1/m) from which the field takes a bend for a corner here and keeps passing and defending
+   * cars near their line (`FIELD_CORNER_K`, 0.006, elsewhere)
+   */
+  aiCornerK?: number;
 }
 
 /**

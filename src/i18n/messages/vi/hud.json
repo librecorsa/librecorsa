@@ -1529,7 +1529,8 @@
       "center": "Radar",
       "bottom-left": "Dưới bên trái",
       "bottom-center": "Dưới giữa",
-      "bottom-right": "Dưới bên phải"
+      "bottom-right": "Dưới bên phải",
+      "performance": "Bảng hiệu năng"
     },
     "touchParts": {
       "steer": "Đánh lái",
@@ -1950,9 +1951,46 @@
       "laps": "{count, plural, other {# vòng}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Tốc độ khung hình"
+  "perf": {
+    "label": "Hiệu năng",
+    "waiting": "Đang đo…",
+    "rows": {
+      "avg": "Trung bình",
+      "low": "1% thấp",
+      "worst": "Chậm nhất",
+      "quality": "Đồ họa",
+      "picture": "Hình",
+      "renderer": "Bộ dựng",
+      "script": "Mã trang",
+      "scene": "Cảnh",
+      "hud": "HUD",
+      "other": "Khác",
+      "card": "Card đồ họa",
+      "step": "Bước vật lý",
+      "load": "Tải vật lý",
+      "delay": "Trễ vật lý",
+      "draws": "Lệnh vẽ",
+      "triangles": "Tam giác",
+      "textures": "Texture",
+      "meshes": "Lưới",
+      "memory": "Bộ nhớ",
+      "screen": "Màn hình",
+      "limit": "Giới hạn FPS",
+      "auto": "Tự chỉnh",
+      "ping": "Ping",
+      "loss": "Mất gói"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n}%",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Không",
+      "off": "Tắt",
+      "full": "Đầy đủ",
+      "steps": "{level}/{floor}"
+    }
   },
   "seatPrompt": {
     "text": "Ghế quá cao, quá xa, hay góc nhìn quá rộng? Giữ <b>{key}</b> để chỉnh ghế và đặt góc nhìn.",

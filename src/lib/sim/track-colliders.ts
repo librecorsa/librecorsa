@@ -1401,6 +1401,7 @@ export function trackColliders(root: THREE.Object3D): TrackColliders {
       ? TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), {
           conformSurfaces,
           scanRunoff: mesh?.scanRunoff === true,
+          ownGround: mesh?.ownGround === true,
           // Where the circuit's drawn surfaces say what its physics got wrong (drawn-surfaces.ts)
           prepare: (r) => applyDrawnSurfaceRules(r, track, mesh?.roadMaterials, undefined, getActiveSurfaceTable()),
         })

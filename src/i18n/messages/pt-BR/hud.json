@@ -1529,7 +1529,8 @@
       "center": "Radar",
       "bottom-left": "Inferior esquerdo",
       "bottom-center": "Inferior central",
-      "bottom-right": "Inferior direito"
+      "bottom-right": "Inferior direito",
+      "performance": "Indicador de desempenho"
     },
     "touchParts": {
       "steer": "Direção",
@@ -1950,9 +1951,46 @@
       "laps": "{count, plural, one {# volta} other {# voltas}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Taxa de quadros"
+  "perf": {
+    "label": "Desempenho",
+    "waiting": "Medindo…",
+    "rows": {
+      "avg": "Média",
+      "low": "1% baixo",
+      "worst": "Mais lento",
+      "quality": "Gráficos",
+      "picture": "Imagem",
+      "renderer": "Renderizador",
+      "script": "Scripts",
+      "scene": "Cena",
+      "hud": "HUD",
+      "other": "Resto",
+      "card": "Placa de vídeo",
+      "step": "Passo física",
+      "load": "Carga física",
+      "delay": "Atraso física",
+      "draws": "Desenhos",
+      "triangles": "Triângulos",
+      "textures": "Texturas",
+      "meshes": "Malhas",
+      "memory": "Memória",
+      "screen": "Tela",
+      "limit": "Limite FPS",
+      "auto": "Qualidade auto",
+      "ping": "Ping",
+      "loss": "Perda"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n}%",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Nenhum",
+      "off": "Não",
+      "full": "Total",
+      "steps": "{level} de {floor}"
+    }
   },
   "seatPrompt": {
     "text": "Banco alto demais, longe demais ou visão aberta demais? Segure <b>{key}</b> para mover o banco e ajustar o campo de visão.",

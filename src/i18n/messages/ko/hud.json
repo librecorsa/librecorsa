@@ -1529,7 +1529,8 @@
       "center": "레이더",
       "bottom-left": "왼쪽 아래",
       "bottom-center": "가운데 아래",
-      "bottom-right": "오른쪽 아래"
+      "bottom-right": "오른쪽 아래",
+      "performance": "성능 표시"
     },
     "touchParts": {
       "steer": "조향",
@@ -1950,9 +1951,46 @@
       "laps": "{count, plural, other {#랩}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "프레임 레이트"
+  "perf": {
+    "label": "성능",
+    "waiting": "측정 중…",
+    "rows": {
+      "avg": "평균",
+      "low": "하위 1%",
+      "worst": "가장 느림",
+      "quality": "그래픽",
+      "picture": "화면 크기",
+      "renderer": "렌더러",
+      "script": "스크립트",
+      "scene": "장면",
+      "hud": "HUD",
+      "other": "기타",
+      "card": "GPU",
+      "step": "물리 스텝",
+      "load": "물리 부하",
+      "delay": "물리 지연",
+      "draws": "드로우 콜",
+      "triangles": "삼각형",
+      "textures": "텍스처",
+      "meshes": "메시",
+      "memory": "메모리",
+      "screen": "주사율",
+      "limit": "FPS 제한",
+      "auto": "자동 품질",
+      "ping": "핑",
+      "loss": "패킷 손실"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n}%",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "없음",
+      "off": "끔",
+      "full": "전체",
+      "steps": "{floor} 중 {level}"
+    }
   },
   "seatPrompt": {
     "text": "시트가 너무 높거나 멀거나, 시야가 너무 넓습니까? <b>{key}</b>를 길게 눌러 시트를 옮기고 시야각을 설정하십시오.",

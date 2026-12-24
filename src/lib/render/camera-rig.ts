@@ -213,6 +213,8 @@ function clampAbs(x: number, limit: number): number {
 const STATION_SPACING_M = 280;
 const STATION_MIN = 14;
 const STATION_MAX = 20;
+/** A lap longer than this (m) gets a camera every STATION_SPACING_M however many that takes: 20 of them stand 1 km apart on the Nordschleife */
+const STATION_LONG_LAP_M = 15_000;
 /** Share of the car's travel through a station's sector that the dolly follows (the car passes a slower camera) */
 const DOLLY_RATIO = 0.55;
 /** Control points per dolly spline (enough to follow a corner over the longer travel) */
@@ -376,7 +378,8 @@ export class TracksideBroadcastDirector {
     this.lengthM = track.totalLengthM;
     this.ds = this.lengthM / this.sampleCount;
 
-    const n = Math.min(STATION_MAX, Math.max(STATION_MIN, Math.round(this.lengthM / STATION_SPACING_M)));
+    const most = this.lengthM > STATION_LONG_LAP_M ? Infinity : STATION_MAX;
+    const n = Math.min(most, Math.max(STATION_MIN, Math.round(this.lengthM / STATION_SPACING_M)));
     this.stationCount = n;
     this.sectorHalfM = this.lengthM / n / 2;
     this.dollyHalfM = this.sectorHalfM * DOLLY_RATIO;

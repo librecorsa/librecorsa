@@ -21,6 +21,7 @@ use lc_sim::config::{CarPhysicsConfig, WetTyreTraits};
 use lc_sim::v4::belt::{BeltParams, PRESSURE_SCALE_MIN};
 use lc_sim::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4};
 use lc_sim::v4::flat_spot_v4::{FLAT_BIN_RAD, FLAT_BINS};
+use lc_sim::v4::slide_v4::SLICK;
 use lc_sim::v4::thermal_v4::{
     BLISTER_BAND_SPREAD_K, CureParams, ThermalV4Corner, ThermalV4Input, ThermalV4Params, cure_grip, step_thermal_v4,
     tread_condition_grip,
@@ -458,8 +459,10 @@ fn flat_spot_64bin_vibration_and_relock() {
     assert!(err_deg < 1.5 * FLAT_BIN_RAD.to_degrees(), "{err_deg}");
     assert!(max_mm > 0.2 && bins_hit < 16, "{max_mm} {bins_hit}");
 
-    // Coasting on (after half a second to spin back up): the load beats once a turn, far over a round tyre's
-    for _ in 0..250 {
+    // Coasting on: the load beats once a turn, far over a round tyre's. After 2 s, for the wheel to spin back up and the
+    // car's own rocking from the lock to die away: sooner, a round tyre's load still reads 1 to 8 N of it (32 to 36 N is
+    // the flat's own, whenever it is read)
+    for _ in 0..1000 {
         c.step(DT, &VehicleInputs::default(), &env);
     }
     let after_lock = c.clone();
@@ -585,7 +588,7 @@ fn camber_weighted_aquaplaning_and_worn_grooves() {
     // The brush's own trail on the shortened patch, before full aquaplaning
     let mid = wet(neg, v_cut, a, 0.0, &SLICK_TRAITS);
     let trail = |half: f64, load: f64, sh: [f64; 3]| {
-        let bp = BrushV4Params { tan_peak: 0.12, long_stiffness_mult: 1.0, half_length_m: half, width_m: geo.width, slide_level: 1.0, strip_rate_n_m: rate / 3.0 };
+        let bp = BrushV4Params { tan_peak: 0.12, long_stiffness_mult: 1.0, half_length_m: half, width_m: geo.width, slide: SLICK, strip_rate_n_m: rate / 3.0 };
         let bi = BrushV4Input { fz: load, mu_x: 1.4, mu_y: 1.4, kappa: 0.0, tan_alpha: 0.02, tan_alpha_camber: 0.0, inward: 1.0, shares: sh, strip_dz: [0.0; 3], vsx: 0.0, vsy: 1.0 };
         let mut o = BrushV4Output::default();
         brush_v4(&bp, &bi, &mut o);

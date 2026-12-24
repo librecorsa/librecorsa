@@ -1751,6 +1751,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
               itemsKey={items.map((i) => i.id).join("|")}
               className="flex flex-col gap-0.5 max-lg:hidden"
               data-nav-zone="rail"
+              data-nav-enter="choice"
               aria-label={t("mainMenu")}
             >
               {(marked) => (
@@ -1900,7 +1901,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
           </div>
         ) : (
           <div className={styles.board} data-start-board="">
-            <nav className={styles.rail} data-nav-zone="rail" aria-label={t("mainMenu")}>
+            <nav className={styles.rail} data-nav-zone="rail" data-nav-enter="choice" aria-label={t("mainMenu")}>
               <div className={styles.modes} data-modes="">
                 <HeroAction id={drive.id} label={drive.label} detail={drive.detail} onClick={drive.run!} sound="start" />
                 {byId(["race", "career", "multiplayer", "challenge"]).map((item) => row(item, "lg"))}

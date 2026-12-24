@@ -2443,6 +2443,7 @@ impl SimWorld {
                 v.set_v4_cure(compound, Some(cure));
             }
             v.set_v4_ride_offset_m(crate::v4_calibration::ride_offset_m(id).unwrap_or_default());
+            v.set_v4_underside(crate::v4_underside::underside(id));
             v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
             v.set_v4_tyre_construction(crate::v4_calibration::tyre_construction(id));
             v.set_v4_mass_figures(crate::v4_calibration::mass_figures(id));

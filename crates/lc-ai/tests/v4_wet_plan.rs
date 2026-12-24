@@ -101,6 +101,26 @@ fn a_wet_road_is_lapped_on_the_road_at_the_pace_its_tyres_have_on_it() {
     }
 }
 
+/// Turning in on rain tyres it asks for no more than its rears can follow: before it did, an AMG GT3 here was 15° sideways
+/// into the second bend, and at Istanbul it spun every lap.
+#[test]
+fn on_rain_tyres_its_rears_follow_it_into_a_bend() {
+    let (mut w, _) = grid(1, 0.5, Some("wet"));
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    let (mut most, mut at) = (0.0f64, 0.0);
+    while w.cars()[0].lap.laps < 2 {
+        w.step_sab_image(&mut sab, 1).unwrap();
+        let c = &w.cars()[0];
+        let v = &c.vehicle;
+        let slide = det64::atan2(v.velocity.dot(v.ex), v.velocity.dot(v.ez)).abs().to_degrees();
+        if slide > most {
+            (most, at) = (slide, c.road.s_m);
+        }
+        assert!(slide < 8.0, "{slide:.1}° sideways at {:.0} m, {:.0} km/h", c.road.s_m, 3.6 * v.speed_ms());
+    }
+    println!("0.5 mm on the wet: {most:.1}° at most, at {at:.0} m; lap {:.2} s", w.cars()[0].lap.last_s);
+}
+
 #[test]
 fn on_a_dry_road_the_driver_keeps_the_plan_it_was_given() {
     let (mut w, _) = grid(1, 0.0, None);

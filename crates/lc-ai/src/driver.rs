@@ -110,6 +110,14 @@ const YAW_I_LET_GO: f64 = 4.0;
 const AP_REAR_GUARD: f64 = 0.9;
 const AP_REAR_GUARD_GAIN: f64 = 4.0;
 const AP_PEDAL_P: f64 = 0.5;
+/// On a wet plan a driver asks for less turn as its rears near their peak: from this share of their peak slip angle to
+/// this one, the most it asks for goes from this much of its cornering limit on its tyres as they are now to this much
+/// (all this model's own). The pursuit's turn runs ahead of its line's as it turns in, up to 1.5 times it. A dry tyre
+/// takes that; on rain tyres, which peak at less slip and hold less past it, the nose came round faster than the rears
+/// could follow: a lone LC-GT3 and a lone AMG GT3 in 0.5 mm spun at Istanbul's lap m 1436 every lap, 7 % or 12 % of
+/// their cornering kept in hand or not.
+const WET_REAR_SLIP: [f64; 2] = [0.5, 0.9];
+const WET_TURN_MOST: [f64; 2] = [1.4, 0.9];
 /// The rack turned no faster than this (normalised steer per second: about 900°/s at the rim).
 const STEER_RATE: f64 = 3.0;
 /// A lane's own bends: read this far ahead (m), every so far (m), each over a chord this long either side (m), braked
@@ -184,9 +192,10 @@ fn projected_line_miss(away: f64, outward: f64, clearance: f64, half_track: f64)
 /// V4: its tyres' grip (heat, pressure and wear: `condition_grip`), each axle's two wheels weighted by their load,
 /// the weaker axle's; none while an axle is off the ground. The driver reads it against its tyres' grip as it first
 /// drove ([`AiDriverState::tyre_grip_ref`]), the state its plan's g-g-v table was measured from (a car on blankets
-/// starts in its window, a cold one below it), and never above 1, so it only ever slows for it. Held at one steer at
-/// 41 m/s an AMG GT3's lateral fell from 1.83 g to 1.68 g in 38 s as its loaded front reached 143 °C and 0.90 of its
-/// grip, and on a 100 m ring at the plan's speed it ran 1.5 m wide of its line.
+/// starts in its window, a cold one below it), or on a wet plan against its tyres at their best, and never above 1, so
+/// it only ever slows for it. Held at one steer at 41 m/s an AMG GT3's lateral fell from 1.83 g to 1.68 g in 38 s as
+/// its loaded front reached 143 °C and 0.90 of its grip, and on a 100 m ring at the plan's speed it ran 1.5 m wide of
+/// its line.
 pub(crate) fn tyre_condition_grip(w: &[WheelState; 4]) -> Option<f64> {
     let axle = |a: usize, b: usize| {
         let fz = w[a].fz + w[b].fz;
@@ -769,6 +778,17 @@ impl AiDriverState {
                 }
             }
         }
+        // Its rears near their peak on a wet road: no more turn than its tyres have ([`WET_REAR_SLIP`])
+        let rubber = if plan.limits.wet.is_some() { rubber_grip(v) } else { 1.0 };
+        if plan.limits.wet.is_some() {
+            let share = v.wheels[2..].iter().fold(0.0, |m, q| js::max(m, q.slip_angle_rad.abs() / js::max(0.02, q.peak_slip_angle_rad)));
+            let near = js::min(1.0, (share - WET_REAR_SLIP[0]) / (WET_REAR_SLIP[1] - WET_REAR_SLIP[0]));
+            if near > 0.0 {
+                let grip = plan.limits.lateral(speed, G) * js::min(1.0, tyre_condition_grip(&v.wheels).unwrap_or(1.0) * rubber);
+                let most = (WET_TURN_MOST[0] + (WET_TURN_MOST[1] - WET_TURN_MOST[0]) * near) * grip / js::max(25.0, speed * speed);
+                kappa = js::clamp(kappa, -most, most);
+            }
+        }
         let yaw_err = speed * kappa - yaw_rate;
         let k_yaw = v.wheelbase_m / js::max(10.0, speed);
         let k_yaw_p = 0.5 + 3.0 * js::clamp((speed - 65.0) / 30.0, 0.0, 1.0);
@@ -804,19 +824,20 @@ impl AiDriverState {
         // the share of its grip that is downforce at this speed read off its own limits
         let df_lost = 1.0 - v.aero_wake.total_downforce_multiplier;
         // On V4 its speeds fall with the root of its tyres' grip now against as it first drove
-        // ([`tyre_condition_grip`]) past the first [`TYRE_GRIP_UNFELT`] of it, and its line guard's limit with all of it
+        // ([`tyre_condition_grip`]) past the first [`TYRE_GRIP_UNFELT`] of it, and its line guard's limit with all of it.
+        // On a wet plan, against its tyres at their best: that is what the plan counts on, and a rain tyre may start
+        // well under it (a GT3's at 0.88)
         let tyre_grip_now = match tyre_condition_grip(w) {
             Some(g) if v.model == PhysicsModel::V4 => {
                 if self.tyre_grip_ref <= 0.0 {
                     self.tyre_grip_ref = g;
                 }
-                js::clamp(g / self.tyre_grip_ref, 0.5, 1.0)
+                js::clamp(if plan.limits.wet.is_some() { g } else { g / self.tyre_grip_ref }, 0.5, 1.0)
             }
             _ => 1.0,
         };
         let tyre_grip = js::min(1.0, tyre_grip_now + TYRE_GRIP_UNFELT);
-        // On a wet plan, its rubber's grip at the temperature the water has it at: all of it, in its pace and its guard
-        let rubber = if plan.limits.wet.is_some() { rubber_grip(v) } else { 1.0 };
+        // On a wet plan, its rubber's grip at its temperature on the water: all of it, in its pace and its guard
         let (tyre_grip_now, tyre_grip) = if rubber < 1.0 { (tyre_grip_now * rubber, tyre_grip * rubber) } else { (tyre_grip_now, tyre_grip) };
         // No push past its plan on a wet road: there the plan is at the limit already
         let skill = if plan.limits.wet.is_some() { js::min(1.0, self.cfg.skill) } else { self.cfg.skill };

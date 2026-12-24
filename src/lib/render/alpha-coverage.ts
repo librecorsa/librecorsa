@@ -51,6 +51,9 @@ let temporal = false;
 /** What the cut-outs were last set for: WebGPU or WebGL. Some may be registered before their session has said which */
 let onNodes = false;
 
+/** Whether the scene is resolved by a temporal AA now (Ultra's) */
+export const hasTemporalAa = (): boolean => temporal;
+
 const forget = (event: { target: THREE.Material }) => {
   cutouts.delete(event.target);
   sparse.delete(event.target);

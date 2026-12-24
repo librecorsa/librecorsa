@@ -20,7 +20,7 @@ import { useBackGesture } from "@/lib/back-gesture";
 import { useMenuLayout } from "@/lib/touch-ui";
 import styles from "./SettingsScreen.module.css";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
-import { focusables, scrollPast, tabStops, useFocusNav, useMoveHandler } from "@/components/menu/useFocusNav";
+import { focusables, nextAmong, scrollPast, tabStops, useFocusNav, useMoveHandler } from "@/components/menu/useFocusNav";
 import { isMenuNavSuspended } from "@/components/menu/useMenuNav";
 import { currentInputMode, useInputMode } from "@/components/menu/input-mode";
 import { t } from "@/i18n/runtime";
@@ -172,27 +172,8 @@ export function SettingsScreen({ env, initialCategory, initialTab, onClose }: Se
     const pane = zone(PANE);
     const from = document.activeElement as HTMLElement | null;
     if (!pane || !from) return false;
-    // A control alone in its row is seen as the row; a row of several (tiles, a key's slots) keeps each one's own box
-    const boxOf = (el: HTMLElement) => {
-      const row = el.closest("[data-setting-row]");
-      return (row && focusables(row).length === 1 ? row : el).getBoundingClientRect();
-    };
-    const a = boxOf(from);
-    const ax = a.left + a.width / 2;
-    let best: HTMLElement | null = null;
-    let bestScore = Infinity;
-    for (const el of focusables(pane)) {
-      if (el === from || el.closest("[data-card-reset]")) continue;
-      const b = boxOf(el);
-      const ahead = dir === "down" ? b.top - (a.bottom - 4) : a.top + 4 - b.bottom;
-      if (ahead < 0) continue;
-      const side = Math.max(0, b.left - a.right, a.left - b.right) || Math.abs(b.left + b.width / 2 - ax) * 0.05;
-      const score = ahead + side * 2.5;
-      if (score < bestScore) {
-        bestScore = score;
-        best = el;
-      }
-    }
+    const items = focusables(pane).filter((el) => !el.closest("[data-card-reset]"));
+    const best = rootRef.current ? nextAmong(from, items, dir, rootRef.current) : null;
     if (best) {
       // A choice row is entered on the option it is set to
       const group = best.closest('[role="radiogroup"]');
@@ -393,7 +374,7 @@ export function SettingsScreen({ env, initialCategory, initialTab, onClose }: Se
           </header>
 
           {directory ? (
-            <nav className={styles.directory} data-nav-zone={NAV} data-nav-scroll="" aria-label={tx("categoriesLabel")}>
+            <nav className={styles.directory} data-nav-zone={NAV} data-nav-enter="choice" data-nav-scroll="" aria-label={tx("categoriesLabel")}>
               {items.map((item) => (
                 <button
                   key={item.id}

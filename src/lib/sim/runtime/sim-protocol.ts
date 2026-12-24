@@ -364,7 +364,7 @@ export type SimEvent =
    * The simulation's own timing since the last one (with `perf` on): `ticks` simulated in `spanMs` of wall time,
    * `busyMs` spent simulating and sending them, `maxWakeMs` the longest single wake. Not about any one car
    */
-  | { type: "perf"; spanMs: number; ticks: number; busyMs: number; maxWakeMs: number }
+  | { type: "perf"; spanMs: number; ticks: number; frameTicks: number; busyMs: number; maxWakeMs: number }
   /**
    * The worker's bridge socket: its state whenever it changes (`opened`: the socket has opened since `connect`), or a
    * message for the bridge the worker cannot send itself (its socket is not open: the page's is)

@@ -14,6 +14,7 @@ import {
   masterVolume,
   mirror,
   mousePedals,
+  perfOverlay,
   mouseSteer,
   phoneTilt,
   quickQuality,
@@ -60,6 +61,7 @@ const ROWS = {
   raceMusicOn: counted(raceMusicOn, "race_music"),
   raceMusic: counted(shownWhen(raceMusic, (env) => !env.settings.audio.raceMusicOn), "race_music"),
   spotterOn: counted(spotterOn, "spotter"),
+  perfOverlay,
   ffbStrength: counted(ffbStrength, "ffb_strength"),
   vibration: counted(vibration, "rumble"),
   mouseSteer: counted(mouseSteer, "mouse_steer"),
@@ -235,6 +237,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
             </Card>
             <Card title={sx("tabs.display.graphics")} action={link("display", "graphics", tx("graphicsSettings"), "graphics")}>
               <SettingField def={ROWS.quality} />
+              <SettingField def={ROWS.perfOverlay} />
               <FullScreenRow vrActive={p.vrActive} />
             </Card>
           </div>

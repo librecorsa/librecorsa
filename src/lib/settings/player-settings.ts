@@ -2,6 +2,7 @@
  * The player's saved controls and driving preferences (localStorage, `bugesera.*` keys).
  * Everything is validated on load: a corrupt or partial save falls back field by field to the defaults.
  */
+import { parsePerfOverlay, type PerfOverlayLevel } from "@/lib/perf-overlay/levels";
 import { DEFAULT_SCREEN_SETTINGS, parseScreenSettings, type ScreenSettings } from "@/lib/display/screen-layout";
 import { DEFAULT_RACE_SETUP, parseRaceSetup, raceOpponentCap, type RaceSetup } from "@/lib/sim/race-setup";
 import { activeGridCap, v4FieldRequested } from "@/lib/sim/v4-realism";
@@ -449,8 +450,8 @@ export interface HudSettings {
   showPlayerNames: boolean;
   /** Advanced bottom-right suspension, grip and aero engineering telemetry widget */
   engineeringTelemetry: boolean;
-  /** A frames-per-second counter in the top-right corner while driving (#21); off unless the player turns it on */
-  showFps: boolean;
+  /** The performance overlay while driving (#21): off unless the player turns it on */
+  perfOverlay: PerfOverlayLevel;
   /** The career's pre-race show before each round (the circuit, the weather, the tyres, the grid) */
   preRaceShow: boolean;
   /** After an offline AI race, the full-screen podium (the top three, the top ten, the fastest lap) before the table */
@@ -803,7 +804,7 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   boardWidget: "lapEnd",
   showPlayerNames: true,
   engineeringTelemetry: false,
-  showFps: false,
+  perfOverlay: "off",
   preRaceShow: true,
   fullPodium: true,
   raceEventCards: true,
@@ -1381,7 +1382,7 @@ function parseHud(v: unknown): HudSettings {
     boardWidget: oneOf(v.boardWidget, BOARD_WIDGET_MODES, d.boardWidget),
     showPlayerNames: bool(v.showPlayerNames, d.showPlayerNames),
     engineeringTelemetry: bool(v.engineeringTelemetry, d.engineeringTelemetry),
-    showFps: bool(v.showFps, d.showFps),
+    perfOverlay: parsePerfOverlay(v.perfOverlay, v.showFps, d.perfOverlay),
     preRaceShow: bool(v.preRaceShow, d.preRaceShow),
     fullPodium: bool(v.fullPodium, d.fullPodium),
     raceEventCards: bool(v.raceEventCards, d.raceEventCards),
