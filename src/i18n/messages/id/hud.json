@@ -608,7 +608,7 @@
         "heavy": "Padat",
         "time": "Menurut waktu",
         "timeDetail": "Padat di jam sibuk, sepi di malam hari",
-        "room": "Tidak ada lalu lintas di ruang pribadi, hanya saat kamu mengemudi sendiri",
+        "room": "Host yang memilih lalu lintas untuk room ini",
         "autopilot": "Tidak ada lalu lintas selama Autopilot mengemudi"
       }
     },

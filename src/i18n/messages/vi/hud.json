@@ -608,7 +608,7 @@
         "heavy": "Đông",
         "time": "Theo giờ trong ngày",
         "timeDetail": "Đông vào giờ cao điểm, thưa vào ban đêm",
-        "room": "Phòng riêng không có xe cộ. Chỉ có khi bạn lái một mình",
+        "room": "Chủ phòng chọn mật độ giao thông cho phòng",
         "autopilot": "Không có xe cộ khi chế độ Tự lái đang bật"
       }
     },
