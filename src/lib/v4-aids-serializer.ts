@@ -10,8 +10,8 @@
  * - `serializeDriverAidsJson(...)`: the player's driver layer for `set_driver_aids` (schema `DriverAidsJson` below):
  *   the assist preset, the TC / ABS dials as they are on the TS car, the gearbox and clutch automation, the steering
  *   assist's resolved settings for the pad and the keyboard, and the car's own electronics and assist tables the dials
- *   read. A trial pad-steering variant (`?padsteer=`, input/v4-pad-steer.ts), when one is given, changes the pad's
- *   rate there and nothing else.
+ *   read. How a controller steers (input/v4-pad-steer.ts: every player's variant, or the address's), when it is given,
+ *   changes the pad's settings there and nothing else.
  *
  * - `effectiveChassisSetup(mode, garage)`: the chassis setup the TS car runs, which V4's car gets too.
  *
