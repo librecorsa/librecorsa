@@ -881,7 +881,7 @@ impl VehiclePhysics {
                         long_stiffness_mult: bt.long_stiffness_mult,
                         half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection) * length_scale,
                         width_m: geo_width,
-                        slide_level: if model.use_slip_falloff { model.falloff_level } else { 1.0 },
+                        slide: tyre.v4_slide.at(w_wetness),
                         strip_rate_n_m: w.vertical_rate / 3.0,
                     };
                     if abs_vx < V4_MIN_RELAX_SPEED_MS {

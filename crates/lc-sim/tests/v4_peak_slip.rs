@@ -8,6 +8,7 @@ use lc_sim::PhysicsModel;
 use lc_sim::brush_tyre::{BrushTyre, brush_peak_slip_tan};
 use lc_sim::config::CarPhysicsConfig;
 use lc_sim::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve};
+use lc_sim::v4::slide_v4::SLICK;
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::FlatGroundQuery;
@@ -41,7 +42,7 @@ fn data_peak(c: &VehiclePhysics, i: usize) -> (BrushTyre, f64) {
 
 /// The V4 brush's force at slip ratio `kappa` and tan(slip angle) `tan_alpha`, its falls with sliding speed left out.
 fn force(b: &BrushTyre, tan_peak: f64, kappa: f64, tan_alpha: f64) -> f64 {
-    let p = BrushV4Params { tan_peak, long_stiffness_mult: b.long_stiffness_mult, half_length_m: 0.09, width_m: 0.3, slide_level: 1.0, strip_rate_n_m: 90_000.0 };
+    let p = BrushV4Params { tan_peak, long_stiffness_mult: b.long_stiffness_mult, half_length_m: 0.09, width_m: 0.3, slide: SLICK, strip_rate_n_m: 90_000.0 };
     let i = BrushV4Input { fz: 4000.0, mu_x: 1.6, mu_y: 1.6, kappa, tan_alpha, inward: 1.0, shares: [1.0 / 3.0; 3], ..BrushV4Input::default() };
     let mut o = BrushV4Output::default();
     brush_v4_curve(&p, Some(b), &i, &mut o);
