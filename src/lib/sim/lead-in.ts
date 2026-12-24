@@ -94,7 +94,7 @@ export class LeadIn {
     this.driverDtS = 0;
   }
 
-  /** No lead-in (a run that starts any other way, or the lead-in switched off): the car is the driver's, at full force */
+  /** No lead-in (a run that starts any other way): the car is the driver's, at full force */
   reset(): void {
     this.leftS = 0;
     this.sinceGoS = Infinity;

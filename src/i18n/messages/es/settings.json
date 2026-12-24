@@ -180,10 +180,6 @@
       "label": "Guía a boxes",
       "hint": "Cuando pides «Box en esta vuelta» en la página «Box», una línea te saca de la línea de carrera y te lleva a tu box"
     },
-    "startCountdown": {
-      "label": "Cuenta atrás de la vuelta lanzada",
-      "hint": "Las vueltas lanzadas empiezan con una cuenta atrás de 3 segundos en la que el coche va solo y el force feedback queda desactivado, para que primero agarres bien el volante."
-    },
     "autoGearbox": {
       "label": "Cambio automático",
       "hint": "Teclas manuales: {up} / {down}"

@@ -230,7 +230,7 @@ export const SETTINGS_SPLIT = {
   ui: "split",
   // Live-tuner MPS rotary switch presets stay with this device's wheel / button bindings
   tunerPresets: "device",
-} as const satisfies Record<Exclude<keyof PlayerSettings, "startCountdown">, SettingsShare>;
+} as const satisfies Record<keyof PlayerSettings, SettingsShare>;
 
 export const AUDIO_SPLIT = {
   volume: "device",

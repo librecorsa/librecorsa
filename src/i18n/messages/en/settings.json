@@ -180,10 +180,6 @@
       "label": "Pit guide",
       "hint": "Draws a guide line from the racing line into your pit box after you call Box this lap on the Pit page."
     },
-    "startCountdown": {
-      "label": "Flying lap countdown",
-      "hint": "Flying laps start with a 3-second countdown while the car drives itself and force feedback stays off, so you can take hold of the wheel first."
-    },
     "autoGearbox": {
       "label": "Automatic gearbox",
       "hint": "Manual keys: {up} / {down}"

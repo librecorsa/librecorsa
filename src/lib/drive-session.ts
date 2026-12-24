@@ -1514,11 +1514,10 @@ export class DriveSession {
     const leadInQuat = new THREE.Quaternion();
     const leadInVel = new THREE.Vector3();
     /**
-     * No lead-in on a point-to-point road (a standing start), with the setting off, or in an online room (the others
-     * would see the car held on the road)
+     * No lead-in on a point-to-point road (a standing start) or in an online room (the others would see the car held
+     * on the road)
      */
-    const leadInWanted = (): boolean =>
-      settings.startCountdown !== false && !track.pointToPoint && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
+    const leadInWanted = (): boolean => !track.pointToPoint && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
     /** The car is the driver's now: GO, or anything that moved it */
     const endLeadIn = () => {
       leadIn.reset();

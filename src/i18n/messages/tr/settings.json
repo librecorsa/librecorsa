@@ -180,10 +180,6 @@
       "label": "Pit rehberi",
       "hint": "“Pit” sayfasında “Bu tur pite gir”i seçtiğinde, bir çizgi seni yarış çizgisinden kendi pit alanına götürür"
     },
-    "startCountdown": {
-      "label": "Uçan tur geri sayımı",
-      "hint": "Uçan turlar 3 saniyelik geri sayımla başlar; bu sırada araç kendi gider ve force feedback kapalı kalır, böylece önce direksiyonu kavrayabilirsin."
-    },
     "autoGearbox": {
       "label": "Otomatik vites",
       "hint": "Manuel tuşlar: {up} / {down}"

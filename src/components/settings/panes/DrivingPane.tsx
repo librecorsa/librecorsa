@@ -23,7 +23,6 @@ import {
   keyboardSelfSteerUnset,
   pedalHelpStrength,
   pitGuide,
-  startCountdown,
   practiceDamage,
   RACING_LINE_OPTION_ROWS,
   racingLine,
@@ -36,7 +35,7 @@ import { choice, SettingsCard, type RowDef } from "../fields";
 
 export const DRIVING_AIDS = [assistLevel, tcAbs, autoGearbox, autoClutch, autoOvertake, launch];
 export const PEDAL_HELP = [throttleHelp, brakeHelp, pedalHelpStrength];
-export const ON_TRACK = [practiceDamage, ghost, startCountdown];
+export const ON_TRACK = [practiceDamage, ghost];
 export const LINE_ROWS = [racingLine, ...RACING_LINE_OPTION_ROWS, pitGuide];
 
 export function AssistsTab() {

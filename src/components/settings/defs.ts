@@ -305,13 +305,6 @@ export const pitGuide = toggle({
   ...top("pitGuide"),
 });
 
-export const startCountdown = toggle({
-  id: "startCountdown",
-  get label() { return rt("startCountdown.label"); },
-  hint: () => rt("startCountdown.hint"),
-  ...top("startCountdown"),
-});
-
 export const autoGearbox = toggle({
   id: "autoGearbox",
   get label() { return rt("autoGearbox.label"); },

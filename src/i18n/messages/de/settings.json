@@ -180,10 +180,6 @@
       "label": "Boxen-Leitlinie",
       "hint": "Sobald du auf der Seite „Box“ „Diese Runde an die Box“ wählst, führt dich eine Linie von der Ideallinie an deinen Boxenplatz"
     },
-    "startCountdown": {
-      "label": "Countdown zur fliegenden Runde",
-      "hint": "Fliegende Runden beginnen mit einem 3-Sekunden-Countdown. Solange fährt das Auto selbst und Force Feedback bleibt aus, damit du zuerst das Lenkrad greifen kannst."
-    },
     "autoGearbox": {
       "label": "Automatikgetriebe",
       "hint": "Manuelle Tasten: {up} / {down}"

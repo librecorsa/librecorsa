@@ -180,10 +180,6 @@
       "label": "Dẫn đường vào pit",
       "hint": "Khi bạn chọn “Vào pit vòng này” trên trang “Pit”, một đường dẫn sẽ đưa bạn rời đường chạy lý tưởng vào ô pit của mình"
     },
-    "startCountdown": {
-      "label": "Đếm ngược vòng chạy đà",
-      "hint": "Vòng chạy đà bắt đầu bằng 3 giây đếm ngược: xe tự chạy và phản hồi lực tắt, để bạn kịp cầm chắc vô lăng."
-    },
     "autoGearbox": {
       "label": "Hộp số tự động",
       "hint": "Phím số sàn: {up} / {down}"
