@@ -21,6 +21,7 @@ import {
   ordinalUsage,
   parsePidLayout,
   PID,
+  pidUsageOrderFor,
   RESTART_LIMIT,
   RESTART_WINDOW_MS,
   selectorValue,
@@ -686,6 +687,133 @@ async function main() {
     assert.equal(selectorValue(et, PID.ET_CONSTANT_FORCE), 1);
     assert.equal(selectorValue(et, PID.ET_FRICTION), 11);
     assert.equal(selectorValue(et, pid(0x28)), 12);
+  });
+  await check("TS-PC Racer (044f:b689) on Windows: selectors in the order Thrustmaster's driver declares, not the PID spec's", async () => {
+    // As Chrome 158 on Windows lists the TS-PC's arrays under Thrustmaster's driver 2.11.57 (Copy diagnostics, 21 Dec
+    // 2026). The values asserted below are what Windows' own HID parser (HidP_SetUsages) encodes for each usage on that
+    // wheel, and the wheel moved with them and stayed still with the PID spec's: Effect Operation 1 is Stop there
+    const types = [0x41, 0x40, 0x34, 0x33, 0x31, 0x32, 0x30, 0x26].map(pid);
+    const block = variable([pid(0x22)], 8, 1, 0, 255);
+    const flag = (u: number) => variable([u], 1, 1, 0, 0);
+    const cols: HidCollectionLike[] = [
+      {
+        usagePage: 0x01,
+        usage: 0x04,
+        inputReports: [{ reportId: 7, items: [variable([X], 16, 1, 0, 65535)] }],
+        outputReports: [
+          {
+            reportId: 20,
+            items: [
+              block,
+              selector(types),
+              variable([pid(0x2c)], 4, 1, 0, 15),
+              flag(pid(0x29)),
+              flag(pid(0x56)),
+              flag(X),
+              flag(Y),
+              variable([pid(0x50)], 16, 1, 0, 65534),
+              variable([pid(0x57)], 16, 1, 0, 65535),
+              variable([pid(0xa7)], 16, 1, 0, 65534),
+              variable([pid(0x53)], 7, 1, 0, 127),
+              flag(pid(0x2a)),
+              variable([pid(0x54)], 16, 1, 0, 65534),
+              padding(408),
+            ],
+          },
+          { reportId: 22, items: [block, variable([pid(0x70)], 16, 1, -32767, 32767), padding(480)] },
+          {
+            reportId: 24,
+            items: [
+              block,
+              variable([pid(0x23)], 8, 1, 0, 1),
+              variable([pid(0x61)], 16, 1, -32767, 32767),
+              variable([pid(0x62)], 16, 1, -32767, 32767),
+              variable([pid(0x60)], 16, 1, -32767, 32767),
+              variable([pid(0x65)], 16, 1, 0, 65535),
+              variable([pid(0x63)], 16, 1, 0, 32767),
+              variable([pid(0x64)], 16, 1, 0, 32767),
+              padding(392),
+            ],
+          },
+          { reportId: 67, items: [variable([pid(0x7e)], 8, 1, 0, 255), padding(496)] },
+          { reportId: 81, items: [block, selector([0x7a, 0x79, 0x7b].map(pid)), variable([pid(0x7c)], 8, 1, 0, 254), padding(480)] },
+          { reportId: 82, items: [selector([0x9c, 0x9b, 0x98, 0x97, 0x99, 0x9a].map(pid)), padding(496)] },
+          { reportId: 88, items: [block, padding(496)] },
+        ],
+        featureReports: [
+          { reportId: 21, items: [selector(types), padding(176)] },
+          { reportId: 22, items: [selector([0x8e, 0x8d, 0x8c].map(pid)), block, padding(168)] },
+        ],
+      },
+    ];
+    const tspc = { vendorId: 0x044f, productId: 0xb689 };
+    const l = parsePidLayout(cols, pidUsageOrderFor(tspc, "unordered"));
+    assert.ok(l);
+    const et = field(l.setEffect!, PID.EFFECT_TYPE);
+    const want: [number, number][] = [
+      [PID.ET_CONSTANT_FORCE, 1],
+      [pid(0x30), 2], // square
+      [pid(0x32), 3], // triangle
+      [pid(0x31), 4], // sine
+      [pid(0x33), 5],
+      [pid(0x34), 6],
+      [pid(0x40), 7],
+      [PID.ET_DAMPER, 8],
+    ];
+    for (const [u, v] of want) {
+      assert.equal(selectorValue(et, u), v, `Set Effect type 0x${(u & 0xffff).toString(16)}`);
+      assert.equal(selectorValue(field(l.createNewEffect!, PID.EFFECT_TYPE), u), v, `Create New Effect type 0x${(u & 0xffff).toString(16)}`);
+    }
+    const op = field(l.effectOperation, PID.EFFECT_OPERATION);
+    assert.equal(selectorValue(op, PID.OP_EFFECT_STOP), 1);
+    assert.equal(selectorValue(op, PID.OP_EFFECT_START), 2);
+    assert.equal(selectorValue(op, pid(0x7a)), 3, "Start Solo");
+    const dc = field(l.deviceControl!, PID.DEVICE_CONTROL);
+    assert.deepEqual(
+      [0x9a, 0x99, 0x97, 0x98, 0x9b, 0x9c].map((u) => selectorValue(dc, pid(u))),
+      [1, 2, 3, 4, 5, 6],
+      "Device Control: Reset, Stop All, Enable, Disable, Pause, Continue"
+    );
+    const bl = field(l.blockLoad!, PID.BLOCK_LOAD_STATUS);
+    assert.equal(selectorValue(bl, PID.BLOCK_LOAD_SUCCESS), 1);
+    assert.equal(selectorValue(bl, PID.BLOCK_LOAD_FULL), 2);
+
+    // Only where the browser lists arrays unordered, and only for this wheel
+    assert.equal(pidUsageOrderFor(tspc, "descriptor"), "descriptor", "a browser that reads the descriptor keeps its order");
+    assert.equal(pidUsageOrderFor({ vendorId: 0x044f, productId: 0xb66e }, "unordered"), "unordered", "other Thrustmaster ids unchanged");
+    assert.equal(pidUsageOrderFor({ vendorId: 0x1234, productId: 0x5678 }, "unordered"), "unordered");
+
+    // Through setup and teardown as Chrome on Windows runs it: the driver parses the layout itself
+    const realNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+      value: { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36" },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const dev = new FakeHidDevice(cols, l.blockLoad);
+      dev.vendorId = 0x044f;
+      dev.productId = 0xb689;
+      dev.productName = "B689";
+      dev.blockLoadReply = "withIdPadded";
+      dev.blockIndex = 1;
+      dev.laterBlocks = [2];
+      const res = await setupPidDevice(dev, { deps: new FakeClock().deps });
+      assert.ok(res.ok);
+      const dcs = dev.log.filter((x) => x.kind === "out" && x.id === 82).map((x) => x.data[0]);
+      assert.deepEqual(dcs, [0x01, 0x02, 0x03], "setup: Reset, Stop All, Enable Actuators");
+      assert.deepEqual(dev.log.filter((x) => x.kind === "feature" && x.id === 21).map((x) => x.data[0]), [0x01, 0x08], "creates Constant Force, Damper");
+      const starts = dev.log.filter((x) => x.kind === "out" && x.id === 81).map((x) => x.data[1]);
+      assert.deepEqual(starts, [0x02, 0x02], "Effect Operation Start (0x02) for both blocks, not Stop (0x01)");
+      assert.match(describeHidDevice(dev), /Selector order: Thrustmaster TS-PC Racer's/);
+      dev.log.length = 0;
+      if (res.ok) await teardownPidSession(res.session);
+      const stops = dev.log.filter((x) => x.kind === "out" && x.id === 81).map((x) => x.data[1]);
+      assert.deepEqual(stops, [0x01, 0x01], "teardown: Effect Operation Stop (0x01) for both blocks");
+    } finally {
+      if (realNavigator) Object.defineProperty(globalThis, "navigator", realNavigator);
+      else delete (globalThis as { navigator?: unknown }).navigator;
+    }
   });
   await check("PXN V10 / V99 (11ff:3245) quirk: trigger 0, Direction Enable set, Stop All, loop 1, 30 / 20 ms pauses", async () => {
     const cols = pidCollections({ triggerButton: variable([pid(0x53)], 8, 1, 1, 8) });

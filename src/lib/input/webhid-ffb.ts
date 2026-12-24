@@ -314,11 +314,23 @@ function expandUsages(item: HidReportItemLike): number[] {
  * Windows' preparsed data, one per usage, and sorts them by report id and bit position with an unstable sort
  * (CreateReportDescriptions in services/device/hid/hid_service_win.cc), so the usages of one array item, which share a
  * position, come out shuffled (MOZA R9 Base: the effect types reversed, Effect Operation as Start, Stop, Start Solo).
+ * A {@link SelectorOrder}: in no fixed order either, but put back into the order a wheel's descriptor is known to
+ * declare (a {@link PID_QUIRKS} entry), where that is not the PID spec's.
  */
-export type UsageOrder = "descriptor" | "unordered";
+export type UsageOrder = "descriptor" | "unordered" | SelectorOrder;
+
+/**
+ * The PID selector usages in the order one wheel's descriptor declares them, for a browser that lists them unordered;
+ * a usage it does not name goes after those it does, in the PID spec's order
+ */
+export interface SelectorOrder {
+  /** Who the order was measured on, for Copy diagnostics */
+  readonly name: string;
+  readonly usages: readonly number[];
+}
 
 /** The usage order of the browser this runs in (Windows: "unordered") */
-export function platformUsageOrder(): UsageOrder {
+export function platformUsageOrder(): "descriptor" | "unordered" {
   const ua = typeof navigator !== "undefined" && typeof navigator.userAgent === "string" ? navigator.userAgent : "";
   return /\bWindows\b/.test(ua) ? "unordered" : "descriptor";
 }
@@ -334,23 +346,30 @@ const SPEC_SELECTOR_ORDER: readonly number[] = [
   0x97, 0x98, 0x99, 0x9a, 0x9b, 0x9c, // Device Control: Enable / Disable Actuators, Stop All, Reset, Pause, Continue
 ].map(pidUsage);
 
-/** `usages` in {@link SPEC_SELECTOR_ORDER}; any usage it does not name goes last, by id */
-function inSpecOrder(usages: readonly number[]): number[] {
+/**
+ * `usages` in the order `first` names them, then in {@link SPEC_SELECTOR_ORDER}; any usage neither names goes last, by
+ * id
+ */
+function inSelectorOrder(usages: readonly number[], first: readonly number[] = []): number[] {
   const rank = (u: number) => {
+    const own = first.indexOf(u);
+    if (own >= 0) return own;
     const i = SPEC_SELECTOR_ORDER.indexOf(u);
-    return i >= 0 ? i : SPEC_SELECTOR_ORDER.length + (u & 0xffff);
+    return first.length + (i >= 0 ? i : SPEC_SELECTOR_ORDER.length + (u & 0xffff));
   };
   return [...usages].sort((a, b) => rank(a) - rank(b));
 }
 
 /**
  * Which selector an array item is (by the page-0x0F child usages it lists), with its list reduced to those usages; an
- * "unordered" list is put into the PID spec's order
+ * "unordered" list is put into the PID spec's order, and a {@link SelectorOrder} into its own
  */
 function detectSelector(usages: readonly number[], order: UsageOrder): { key: number; usages: number[] } | null {
   for (const s of SELECTORS) {
     const mine = usages.filter((u) => u >>> 16 === PAGE_PID && (u & 0xffff) >= s.lo && (u & 0xffff) <= s.hi);
-    if (mine.length > 0) return { key: s.key, usages: order === "unordered" ? inSpecOrder(mine) : mine };
+    if (mine.length === 0) continue;
+    if (order === "descriptor") return { key: s.key, usages: mine };
+    return { key: s.key, usages: inSelectorOrder(mine, order === "unordered" ? [] : order.usages) };
   }
   return null;
 }
@@ -931,12 +950,37 @@ export const THRUSTMASTER_PID_PROFILE: PidProfile = {
 };
 
 /**
+ * The PID selector order of the descriptor Thrustmaster's Windows driver (2.11.57) gives the TS-PC Racer (B689): the
+ * order Windows' HID parser (HidP_SetUsages) encodes each usage in on that wheel, measured 21 Dec 2026. Effect
+ * Operation 1 is Stop there, not Start, and Device Control 1 is Reset, not Enable Actuators: with the PID spec's order
+ * the page's Start was a Stop, every write was accepted and the rim never moved. Replaying the page's sequence through
+ * Windows' HID API with these values turned it, right then left. The effect types swap Sine and Triangle; Block Load
+ * is the spec's.
+ */
+const THRUSTMASTER_TS_PC_SELECTOR_ORDER: SelectorOrder = {
+  name: "Thrustmaster TS-PC Racer",
+  usages: [
+    0x26, 0x30, 0x32, 0x31, 0x33, 0x34, 0x40, 0x41, // Effect Type: Constant, Square, Triangle, Sine, Saw Up / Down, Spring, Damper
+    0x7b, 0x79, 0x7a, // Effect Operation: Stop, Start, Start Solo
+    0x8c, 0x8d, 0x8e, // Block Load Status: Success, Full, Error
+    0x9a, 0x99, 0x97, 0x98, 0x9b, 0x9c, // Device Control: Reset, Stop All, Enable / Disable Actuators, Pause, Continue
+  ].map(pidUsage),
+};
+
+/**
  * Wheels with their own profile, by USB vendor / product id (an entry without `productId` applies to that vendor's
  * HID PID devices when no product-specific quirk matches). PXN V10 / V99: the values 2ef8324 made the default for every
  * wheel while it targeted the V99. Both wheels use the id (Linux hid-ids.h names it the V10; a V99 owner's kernel log
- * shows it too).
+ * shows it too). `selectorOrder`: the order the wheel's descriptor declares its PID selectors in, where it is not the
+ * PID spec's and the browser lists them unordered (Chrome on Windows); see {@link pidUsageOrderFor}.
  */
-export const PID_QUIRKS: readonly { vendorId: number; productId?: number; name: string; profile: PidProfile }[] = [
+export const PID_QUIRKS: readonly {
+  vendorId: number;
+  productId?: number;
+  name: string;
+  profile: PidProfile;
+  selectorOrder?: SelectorOrder;
+}[] = [
   {
     vendorId: 0x11ff,
     productId: 0x3245,
@@ -953,6 +997,13 @@ export const PID_QUIRKS: readonly { vendorId: number; productId?: number; name: 
   },
   {
     vendorId: THRUSTMASTER_VENDOR_ID,
+    productId: 0xb689,
+    name: "Thrustmaster TS-PC Racer",
+    profile: THRUSTMASTER_PID_PROFILE,
+    selectorOrder: THRUSTMASTER_TS_PC_SELECTOR_ORDER,
+  },
+  {
+    vendorId: THRUSTMASTER_VENDOR_ID,
     name: "Thrustmaster",
     profile: THRUSTMASTER_PID_PROFILE,
   },
@@ -963,6 +1014,19 @@ function pidQuirkFor(device: Pick<HidDeviceLike, "vendorId" | "productId">) {
     PID_QUIRKS.find((q) => q.vendorId === device.vendorId && q.productId === device.productId) ??
     PID_QUIRKS.find((q) => q.vendorId === device.vendorId && q.productId === undefined)
   );
+}
+
+/**
+ * The selector order to parse a device's PID reports with: the browser's own where it keeps the descriptor's order,
+ * else the device's {@link PID_QUIRKS} `selectorOrder`, else the PID spec's ("unordered"). `platform` is the browser's
+ * {@link platformUsageOrder}
+ */
+export function pidUsageOrderFor(
+  device: Pick<HidDeviceLike, "vendorId" | "productId">,
+  platform: "descriptor" | "unordered" = platformUsageOrder()
+): UsageOrder {
+  if (platform === "descriptor") return platform;
+  return pidQuirkFor(device)?.selectorOrder ?? platform;
 }
 
 export function pidProfileFor(device: Pick<HidDeviceLike, "vendorId" | "productId">): PidProfile {
@@ -1241,7 +1305,7 @@ export async function setupPidDevice(device: HidDeviceLike, options: PidSetupOpt
   }
   const deps = options.deps ?? defaultFfbDeps;
   const profile = pidProfileFor(device);
-  const layout = options.layout ?? parsePidLayout(device.collections);
+  const layout = options.layout ?? parsePidLayout(device.collections, pidUsageOrderFor(device));
   if (!layout) return { ok: false, unsupported: true, message: NO_PID_MESSAGE };
   const forceField = getField(layout.constantForce, PID.MAGNITUDE);
   const startValue = getField(layout.effectOperation, PID.EFFECT_OPERATION);
@@ -1908,7 +1972,7 @@ export function describeHidDevice(device: HidDeviceLike): string {
   out.push(`${deviceName(device)}  [${hex(device.vendorId, 4)}:${hex(device.productId, 4)}]${device.opened ? "  (open)" : ""}`);
   out.push("Report descriptor:");
   describeCollections(device.collections, 1, out);
-  const layout = parsePidLayout(device.collections);
+  const layout = parsePidLayout(device.collections, pidUsageOrderFor(device));
   if (!layout) {
     out.push(describeNonPid(device));
     return out.join("\n");
@@ -1917,10 +1981,13 @@ export function describeHidDevice(device: HidDeviceLike): string {
     out.push(`Refused for the bridge (HID PID ignored): ${thrustmasterRefusal(device)}`);
   }
   out.push(`PID profile: ${pidProfileName(device)}`);
+  const order = pidUsageOrderFor(device);
   out.push(
-    platformUsageOrder() === "unordered"
-      ? "Selector order: the PID spec's (this browser lists array usages in no fixed order)"
-      : "Selector order: the report descriptor's"
+    order === "descriptor"
+      ? "Selector order: the report descriptor's"
+      : order === "unordered"
+        ? "Selector order: the PID spec's (this browser lists array usages in no fixed order)"
+        : `Selector order: ${order.name}'s (this browser lists array usages in no fixed order)`
   );
   out.push("HID PID reports:");
   for (const [key, name] of PID_REPORT_NAMES) {
@@ -2067,7 +2134,7 @@ function pickFfbDevice(devices: readonly HidDeviceLike[]): FfbPick | null {
     // The T500RS and start-up ids stay on the bridge even if the browser shows a HID PID collection for them (#189);
     // the T150 and TMX take the PID driver (#144)
     if (isThrustmasterBridgeOnly(device.vendorId, device.productId)) continue;
-    const layout = parsePidLayout(device.collections);
+    const layout = parsePidLayout(device.collections, pidUsageOrderFor(device));
     if (!layout) continue;
     const score = pidLayoutScore(layout);
     if (!bestPid || score > bestPid.score) bestPid = { device, layout, score };
