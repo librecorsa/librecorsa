@@ -875,6 +875,9 @@ export class V4PlaySession {
   /** A command sent: its frame time, and the sim time and the worker's carry after it, as the worker counts them */
   private noteSent(frameDtS: number, wallMs: number): void {
     const dt = Number.isFinite(frameDtS) && frameDtS > 0 ? Math.min(frameDtS, MAX_COMMAND_DT_S) : 0;
+    // A command of no time steps nothing, so no pose is ever stamped with it: left out of the ring, which keeps the last
+    // stepped command through a car held still (a flying lap's lead-in), and its pose is carried on from there
+    if (dt === 0) return;
     this.sentTotalS += dt;
     this.sentCarryS += dt;
     const steps = Math.min(Math.floor(this.sentCarryS / FIXED_DT_S + 1e-9), MAX_STEPS_PER_CALL);

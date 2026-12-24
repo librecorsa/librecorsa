@@ -81,6 +81,7 @@ import { FreeRoamQuickMenu } from "./hud/FreeRoamQuickMenu";
 import { StreetEventsHud } from "./hud/StreetEventsHud";
 import { LowFuelNotice } from "./hud/LowFuelNotice";
 import { InputOffNotice } from "./hud/InputOffNotice";
+import { LeadInCountdown } from "./hud/LeadInCountdown";
 import { inputOffNotice } from "@/lib/input/input-off-notice";
 import { DamageWidget } from "./hud/DamageWidget";
 import { carClassCode } from "./hud/styles/game-style-parts";
@@ -1051,6 +1052,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           (t) => (t.race && (t.race.phase === "lights" || t.race.rollingFormation) ? null : [Boolean(t.race), t.race?.phase, t.startReactionMs]),
           (t) => <StartLights race={t.race} speedKmh={t.speedKmh} reactionMs={t.startReactionMs} ownLightsS={gtRing ? WAIT_TICKS : undefined} />,
         )}
+        {/* A flying lap's lead-in: 3, 2, 1 as the car comes up to its start, then GO as it is the driver's (sim/lead-in.ts) */}
+        {props.replay || props.watch ? null : <LeadInCountdown compact={compactNotices || phone} />}
         {/* GT-Like's countdown ring in the gantry's place, the grid and launch notices under it */}
         {gtRing ? <GtCountdown t={telemetry} beeps={gtLike.countdownBeeps} /> : null}
         {props.gridRulesBanner ?? null}

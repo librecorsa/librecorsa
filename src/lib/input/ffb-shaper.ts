@@ -370,6 +370,14 @@ export class FfbShaper {
   }
 
   /**
+   * Something else is fading the force in (a flying lap's lead-in ramp, `scaleFfbShaped`): the fade after a reset is not
+   * multiplied onto it
+   */
+  skipResetFade(): void {
+    this.sinceResetS = Math.max(this.sinceResetS, FFB_RESET_FADE_S);
+  }
+
+  /**
    * Forgets the driving state: the next frame starts over (no rim speed against an old angle, no filter or guard carried
    * over), the physics' force fading in again. `fadeIn` false: the wheel kept getting the force from elsewhere (the
    * simulation worker's own shaper), so a frame worked out here next must not fade from nothing
@@ -384,6 +392,26 @@ export class FfbShaper {
     this.lastRimDeg = null;
     this.filtered = 0;
   }
+}
+
+/**
+ * A frame's force and vibrations faded by `k` (0..1): a flying lap's lead-in brings the force in gently once the car is
+ * the driver's (sim/lead-in.ts). The meter's `shaped` is left as it was, so the strength suggestion is not skewed by the
+ * fade. `k` of 1 (or more) gives `out` back as it is
+ */
+export function scaleFfbShaped(out: FfbShaped, k: number): FfbShaped {
+  if (!(k < 1)) return out;
+  const s = Math.max(0, k);
+  return {
+    ...out,
+    force: out.force * s,
+    subframes: out.subframes?.map((v) => Math.round(v * s * 1e4) / 1e4),
+    kerb: out.kerb * s,
+    abs: out.abs * s,
+    rough: out.rough * s,
+    slide: out.slide * s,
+    shift: out.shift * s,
+  };
 }
 
 /** The bridge's force packet for a frame's shaped force (`scripts/ffb-bridge`: `{ t: "f", f, k, a, s? }`) */

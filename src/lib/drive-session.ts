@@ -156,6 +156,8 @@ import { RetireConfirm, TowToPit, towPlan } from "@/lib/sim/car-recovery";
 import { followedCarOvertakingRules } from "@/lib/sim/replay-focus-rules";
 import { damageStatusOf, PlayerDamageFeed, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M, repairPlayerDamage } from "@/lib/sim/player-damage";
 import { COOL_DOWN_CAP_MS, CoolDown } from "@/lib/sim/cool-down";
+import { LeadIn, leadInBackM, leadInRunUp, leadInShown } from "@/lib/sim/lead-in";
+import { LeadInPose } from "@/lib/render/lead-in-pose";
 import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
 import { isFreeRoamMap } from "@/lib/track-registry";
@@ -662,6 +664,8 @@ const TELEMETRY_OUT_HZ = 60;
 
 /** A multiplayer race while this guest has not yet measured the host's clock: the grid is held, the lights off */
 const MP_CLOCK_UNSYNCED_FRAME: MultiplayerRaceFrame = { phase: "countdown", lightsOn: 0, countdownS: 0, raceTimeS: 0 };
+/** What the car is given through a flying lap's lead-in: none of the player's (it is held until GO) */
+const LEAD_IN_INPUTS: Partial<ControlInputs> = {};
 
 /** A loading task with no progress for this long is given up on (the procedural stand-in stays) */
 const ASSET_STALL_MS = 25_000;
@@ -1568,6 +1572,50 @@ export class DriveSession {
     const runEnd = { stoppedS: 0, holdS: 0 };
     // polish:B the cool-down lap after the player's flag: the autopilot has the car, the player's inputs are ignored
     const coolDown = new CoolDown();
+    /**
+     * A flying lap's lead-in (lead-in.ts): the car is held where the flying lap puts it down while it is drawn coming
+     * there and the HUD counts 3, 2, 1, GO, the player's inputs ignored and a wheel's force feedback limp, then faded in
+     */
+    const leadIn = new LeadIn();
+    const leadInPose = new LeadInPose();
+    /** How far back the car is drawn by the countdown left (`leadInRunUp`) */
+    let leadInTable: Float64Array = new Float64Array(1);
+    const leadInQuat = new THREE.Quaternion();
+    const leadInVel = new THREE.Vector3();
+    /** The run-up is laid out for V4's car, not only for the put-down one; and where V4 has it on the lap then */
+    let leadInOnV4 = false;
+    const leadInAt: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
+    /**
+     * The lead-in holds the car once V4 has the one put down. Until then the frames run as without a countdown, which
+     * drives the new car a few metres, braking: GO's car is the flying start's own, so are its times
+     */
+    const leadHolds = (): boolean => leadIn.active && (v4Play === null || v4Play.carPoseLive);
+    /**
+     * No lead-in on a point-to-point road (a standing start) or in an online room (the others would see the car held
+     * on the road)
+     */
+    const leadInWanted = (): boolean => !track.pointToPoint && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
+    /** The car is the driver's now: GO, or anything that moved it */
+    const endLeadIn = () => {
+      leadIn.reset();
+      leadInShown.set(null);
+    };
+    /**
+     * Puts the car down for a flying lap (practice, the time trial, qualifying), exactly as without the lead-in, and
+     * with it starts the countdown; `fair` as for `resetToStartGrid`
+     */
+    const putDownFlying = (fair: boolean) => {
+      physics.resetToStartGrid(true, 0, undefined, false, fair);
+      endLeadIn();
+      if (!leadInWanted()) return;
+      leadIn.start();
+      leadInTable = leadInRunUp(track, physics.sMeters, Math.abs(physics.telemetry.speedMs));
+      leadInPose.begin(track, physics.sMeters, physics.racingLineId ?? "f1");
+      leadInOnV4 = false;
+      cameraRig.reset();
+      // (the wheel limp from here, whatever the last frame's force was)
+      wheelFfb.stop();
+    };
     /** The boost latch, for the frame loop and the HUD at once */
     const setLatch = (boostLatch: boolean) => this.publish({ boostLatch });
     /** The latched boost has seen full throttle since it was latched: a lift from it lets the latch go */
@@ -2118,7 +2166,7 @@ export class DriveSession {
       quali = { field, session: new QualifyingSession(minutes * 60), ref, ending: null };
       publishQualifying();
       // Its laps never go on a board: a flying lap at the car's own pace, the first one as quick as the next
-      physics.resetToStartGrid(true, 0, undefined, false, true);
+      putDownFlying(true);
     };
     this.finishQualifyingNow = () => {
       const q = quali;
@@ -2227,7 +2275,7 @@ export class DriveSession {
       }
     };
     this.toggleAutopilot = () => {
-      if (disposed || raceNow().kind === "mp" || coolDown.active) return;
+      if (disposed || raceNow().kind === "mp" || coolDown.active || leadIn.active) return;
       physics.aiAutopilot = !physics.aiAutopilot;
     };
     // A circuit switch remounts this component: its track and warm-up load again (the car models stay cached)
@@ -2358,6 +2406,7 @@ export class DriveSession {
         followPlacements(
           car,
           () => {
+            endLeadIn();
             v4Play?.respawn();
             v4PitLane.respawned();
             // (put somewhere else mid-lap, however near: that lap can't count, as the TS car's own placements say)
@@ -5459,10 +5508,10 @@ export class DriveSession {
       // Out of a replay first (the reset does that), then the conditions, then the car moves
       this.resetRun("restart");
       putTimeTrialOn(false);
-      // A solo lap from the boards' start; qualifying's and a career drive's at the car's own pace
+      // A solo lap from the boards' start; qualifying's and a career drive's at the car's own pace (after a lead-in)
       // (a free-roam map has no lap to start: back to where the drive began, at a standstill)
       if (freeRoam) return physics.resetToStartGrid(false);
-      physics.resetToStartGrid(true, 0, undefined, false, careerFairStart || quali !== null);
+      putDownFlying(careerFairStart || quali !== null);
     };
     /** A room's qualifying placed the car in this box (`placeForQualifying`): the crew's box until the session ends */
     let qualifyingBox: { slot: number; count: number } | null = null;
@@ -6653,6 +6702,7 @@ export class DriveSession {
       const inLastSector = !track.pointToPoint && targetS >= finalCornerStartS;
       // Invalidate before and after restoring pose so both the worker's immediate placement report and local twin see it
       physics.invalidateLap?.();
+      endLeadIn();
       const playerPose = poseFromReplayCar(car);
       v4WorldRestoring = snapField?.restoresV4World === true;
       try {
@@ -6969,6 +7019,8 @@ export class DriveSession {
       lapMarks.autopilot.length = 0;
       cameraRig.reset();
       lapRecorder.reset();
+      // (a flying lap's put-down starts its own lead-in after this)
+      endLeadIn();
       physics.aiAutopilot = false;
       physics.aiSpeedCapMs = Infinity;
       physics.aiLineBiasM = 0;
@@ -9199,7 +9251,7 @@ export class DriveSession {
       const settingGrid = gridWaits && v4Grid.startWaitS >= SETTING_GRID_AFTER_S;
       if (settingGrid !== this.snapshot.settingGrid) this.publish({ settingGrid });
       const v4Hold = driving && (gridWaits || !v4Reads());
-      v4SimClock.held = v4Hold;
+      v4SimClock.held = v4Hold || leadHolds();
       // The race's time this frame: V4's own while it runs the cars, so a V4 starved of CPU shows as slow motion, never
       // as slower laps (the field's clock, its laps, gaps and bests, the timed race, the flashback's reach, the pit, tow
       // and penalty timers, the replay's timeline); the page's in a replay or a room watched (v4-sim-clock.ts)
@@ -9714,6 +9766,20 @@ export class DriveSession {
         },
         driving ? dtSeconds : 0
       );
+      // A flying lap's lead-in: the car is held until GO, then it is the driver's (it ends with the run, and outside
+      // practice). Counted in driving time, and only once the car is there to be seen: a pause, a menu or a replay waits
+      if (leadIn.active && raceNow().kind !== "practice") endLeadIn();
+      const leadGo = leadIn.update(driving && v4Reads() ? dtSeconds : 0);
+      const leadHeld = leadHolds();
+      /** What the car is stepped by: nothing while it is held, on the GO frame what is left of the frame after GO */
+      const carDtS = leadHeld ? 0 : leadGo ? leadIn.driverDtS : dtSeconds;
+      wheelFfb.forceScale = leadIn.ffbScale;
+      // The count on the HUD, with a beep on each of 3, 2, 1 and the green tone on GO (as a rolling start's)
+      const leadCount = leadIn.count;
+      if (leadCount !== leadInShown.get()) {
+        leadInShown.set(leadCount);
+        if (leadCount !== null) audio?.cue(leadCount === 0 ? "rolling_green" : "rolling_countdown");
+      }
       // V4's force feedback: drained every frame; the wheel is given it while V4 drew the car last frame
       if (v4Play) v4Play.drainFfb(v4Ffb, nowMs);
       if (v4CarTel) {
@@ -9892,7 +9958,7 @@ export class DriveSession {
         physics.speedLimiterMs = effectiveLimiterMs;
         // (the worker steps a frozen car no more than the page does)
         // (nor one V4 has no pose of yet)
-        carStepped = !v4Hold && ((!aiField?.playerFrozen && !mpFrozen) || gridHeld);
+        carStepped = !v4Hold && !leadHeld && ((!aiField?.playerFrozen && !mpFrozen) || gridHeld);
         // A steering wheel's car runs in the worker in lockstep with the frames: stepped by this frame's own time, as it
         // would be here, so its laps are the page's to the bit; its force feedback is worked out there, on the frame's
         // rim (`sim-runtime.ts`, `worker-ffb.ts`). Online every car does, whatever drives it: its contacts with the
@@ -9906,10 +9972,10 @@ export class DriveSession {
         }
         if (simHost && simHost.remote && (raceInWorker || carStepped)) {
           // Coalesce FFB frame metadata onto the `inputs` command so wheel driving posts 1 message per frame instead of 2
-          simHost.ffbFrame = wheelFfb.prepareStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
+          simHost.ffbFrame = wheelFfb.prepareStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel" && !leadIn.active, vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
         } else {
           if (simHost) simHost.ffbFrame = null;
-          wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
+          wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel" && !leadIn.active, vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
         }
         // The session's damage for V4 as of this frame, before its command (and a spawn it brings) takes it: an AI race's
         // level, an online race's room rule, the player's practice damage where it is judged (as `soloDamageOn` below),
@@ -9925,12 +9991,12 @@ export class DriveSession {
         if (v4Play && driving) {
           syncV4DriverAids(nowMs, inputs.clutchBound !== false);
           const v4Inputs = v4GridHold.inputsFor(
-            coolDown.active ? coolDown.inputs() : inputs,
-            gridHeld ? "held" : carStepped ? "free" : "frozen",
+            coolDown.active ? coolDown.inputs() : leadIn.active ? LEAD_IN_INPUTS : inputs,
+            gridHeld ? "held" : carStepped || leadHeld ? "free" : "frozen",
             v4CarTel ? v4CarTel.speedKmh / 3.6 : 0,
             v4CarTel ? v4CarTel.gear !== 0 : false
           );
-          v4Play.frame(v4Inputs, gridWaits ? 0 : dtSeconds, nowMs);
+          v4Play.frame(v4Inputs, gridWaits ? 0 : carDtS, nowMs);
           v4HudWait.frame(gridWaits, v4Reads());
           // The autopilot, and the cool-down with it, is V4's driver (nothing is asked of V4 until one is first wanted)
           if (physics.aiAutopilot || v4DriverLink !== null) {
@@ -9983,7 +10049,7 @@ export class DriveSession {
         }
         // Online, the last frame's contact pushes, now everything before the step has read the car
         heldContacts.release(physics);
-        if (raceInWorker || carStepped) physics.step(dtSeconds, coolDown.active ? coolDown.inputs() : inputs);
+        if (raceInWorker || carStepped) physics.step(carDtS, coolDown.active ? coolDown.inputs() : inputs);
         aiField?.update(simDtS);
         // (+=: online, the last frame's tail has added the room's AI cars already)
         if (sessionPerf) frameSimMs += performance.now() - simStartMs;
@@ -10069,7 +10135,8 @@ export class DriveSession {
       // (V4's drawn car as last drawn, when V4 drives it)
       const feltTel = v4CarTel ?? physics.telemetry;
       const brakePeaks = v4CarTel ? V4_BRAKE_PEAKS : undefined;
-      haptics.update(feltTel, dtSeconds, rumbleEnabled && driving, {
+      // (no vibration while a lead-in holds the car)
+      haptics.update(feltTel, dtSeconds, rumbleEnabled && driving && !leadIn.active, {
         triggerRumble: padTuning.triggerRumble && triggerPedals,
         warnWithoutTriggers: padTuning.triggerRumble,
         triggerSlipAlwaysOn: padTuning.triggerSlipAlwaysOn,
@@ -10079,7 +10146,7 @@ export class DriveSession {
       });
       dualSense.update(feltTel, dtSeconds, {
         driving,
-        rumbleOn: rumbleEnabled,
+        rumbleOn: rumbleEnabled && !leadIn.active,
         settings: settingsNow.dualSense,
         triggerSlipAlwaysOn: padTuning.triggerSlipAlwaysOn,
         brakePeaks,
@@ -10096,7 +10163,8 @@ export class DriveSession {
         settingsNow.wheel,
         pads,
         nowMs,
-        driving && carStepped && settingsNow.device === "wheel",
+        // (limp through a flying lap's lead-in: the player takes hold of the rim before it pulls)
+        driving && carStepped && settingsNow.device === "wheel" && !leadIn.active,
         vehicleNow,
         // (the worker worked this frame's force out itself, and sent it)
         simHost !== null && simHost.lockstep && simHost.droveLastFrame
@@ -10449,7 +10517,7 @@ export class DriveSession {
           physics.trackLimitsMode = trackLimits.mode === "race" ? "judged" : "strict";
           // (online, a state from before the frame is judged already or the frame before's: the frame's time waits for
           // the next state judged)
-          const judged = driving && tailStateAheadMs() >= 0;
+          const judged = driving && !leadIn.active && tailStateAheadMs() >= 0;
           if (!judged) trackLimitsWaitS = driving ? trackLimitsWaitS + simDtS : 0;
           if (judged) {
             // V4's car while it is the one driven (its telemetry, place on the lap, pose and barrier time); the race's
@@ -10721,7 +10789,7 @@ export class DriveSession {
       // How V4 kept up with the real clock (sim-pace-watch.ts): a lap in slow motion goes on no board, and an AI race
       // that stays behind is told so. After the laps: one just completed is judged on its own frames
       // (a grid that waits for its cars stands on purpose)
-      if (driving && v4Reads() && !pageAway && !gridWaits) paceWatch.frame(rawDtSeconds, simDtS, v4CarTel!.lapCount);
+      if (driving && v4Reads() && !pageAway && !gridWaits && !leadIn.active) paceWatch.frame(rawDtSeconds, simDtS, v4CarTel!.lapCount);
       if (aiField && paceWatch.takeSlowWarning()) for (const listener of slowDeviceListeners) listener();
 
       // The braking guide the player is shown, and the HUD's target speed and braking cue from it while it follows the
@@ -11612,6 +11680,26 @@ export class DriveSession {
         v4Play?.setHudDriving(v4Drives);
         const v4Drawn = v4Play !== null && v4Drives && v4Play.drawnPose(v4Pos, v4Quat);
         if (v4Drawn) renderCarPos.copy(v4Pos);
+        // A flying lap's lead-in: the car is drawn further back along the line, coming to where it is held
+        const leadDrawn = leadIn.active && v4Drives;
+        if (leadDrawn) {
+          leadInQuat.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
+          if (!v4Drawn) renderCarPos.copy(physics.worldPosition);
+          // V4's car is a few metres on and slower than as put down (`leadHolds`): the run-up is laid out again from
+          // there, so the drawn car arrives at GO where the car is held, at its speed
+          if (v4Drawn && !leadInOnV4 && v4Play!.drawnVelocity(leadInVel) && track.projectWorldToTrackInto) {
+            track.projectWorldToTrackInto(v4Pos.x, v4Pos.z, leadInAt, physics.sMeters);
+            leadInTable = leadInRunUp(track, leadInAt.s, leadInVel.length());
+            leadInPose.begin(track, leadInAt.s, physics.racingLineId ?? "f1");
+            cameraRig.reset();
+            leadInOnV4 = true;
+          }
+          leadInPose.apply(renderCarPos, leadInQuat, leadInBackM(leadInTable, leadIn.secondsLeft), physics.groundQuery ?? null);
+          if (v4Drawn) {
+            v4Pos.copy(renderCarPos);
+            v4Quat.copy(leadInQuat);
+          }
+        }
         // Its place on the lap, as the TS car's is found (its distance, the HUD's map, its lap clock)
         if (v4Drawn && v4Play && track.projectWorldToTrackInto) {
           track.projectWorldToTrackInto(v4Pos.x, v4Pos.z, v4OnLap, Number.isFinite(v4OnLapHint) ? v4OnLapHint : undefined);
@@ -11648,7 +11736,7 @@ export class DriveSession {
         }
         // Its barrier time, as the TS car sums its own (touching while moving faster than 2 m/s)
         carRig.root.position.copy(renderCarPos);
-        carRig.root.quaternion.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
+        carRig.root.quaternion.copy(leadDrawn ? leadInQuat : v4Drawn ? v4Quat : physics.worldQuaternion);
         // Watching: no car of its own on the road
         // (nor while the car it replaces is still up: releaseOutgoingCar)
         carRig.root.visible = !watching && !outgoingRig;
@@ -11872,9 +11960,12 @@ export class DriveSession {
           }
         }
         // Resolve camera target: during replay, allow focusing any car (player or AI opponent) with full camera switching
-        let camCar: CameraRigCar = v4Drawn && v4Play ? v4Play.cameraCar(physics, v4Pos, v4Quat, v4CarTel) : physics;
+        let camCar: CameraRigCar =
+          v4Play && (v4Drawn || leadDrawn) ? v4Play.cameraCar(physics, renderCarPos, v4Drawn ? v4Quat : leadInQuat, v4CarTel) : physics;
         let camCarPos: THREE.Vector3 = renderCarPos;
         let camCarVel: THREE.Vector3 = v4Drawn && v4Play && v4Play.drawnVelocity(v4Vel) ? v4Vel : carVelocityWorld;
+        // (turned with the car where the lead-in draws it)
+        if (leadDrawn) camCarVel = leadInVel.copy(camCarVel).applyQuaternion(leadInPose.turn);
         let camChassis: THREE.Object3D = carRig.chassisGroup;
         let camAnchors = lc26Cams;
         let camCarId: CarId = carRigCar;
@@ -12874,7 +12965,8 @@ export class DriveSession {
           const t0 = loggedFirstFrame && !firstFrameLog ? 0 : performance.now();
           startupMonitor?.begin();
           // V4's pose read again last thing before the draw: the car (and a view riding on it) turned and moved onto it
-          if (v4DrewCar && v4LateNudge && v4Play) {
+          // (not while a lead-in draws the car further back than V4 holds it: it would be pulled up to the start)
+          if (v4DrewCar && v4LateNudge && v4Play && !leadIn.active) {
             if (v4WaitOn) {
               const pressure = cpuPressure();
               v4DrawWait.plan(displayRate, !touchGraphics && governor.level === 0 && pressure !== "serious" && pressure !== "critical");
@@ -13194,6 +13286,7 @@ export class DriveSession {
       simHost?.dispose();
       // (the sim zeroes its force and lets go of the wheel hand-off)
       v4Wait.dispose();
+      leadInShown.set(null);
       void v4Play?.dispose();
       v4Play = null;
       v4CarTel = null;

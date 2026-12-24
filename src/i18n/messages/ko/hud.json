@@ -1280,6 +1280,12 @@
       "underReview": "심의 중"
     }
   },
+  "leadIn": {
+    "go": "출발",
+    "hint": "준비하세요: “출발”에 차를 넘겨받습니다",
+    "countLabel": "{count}초 후 플라잉 랩 시작",
+    "goLabel": "출발: 이제 직접 운전하세요"
+  },
   "startLights": {
     "startsIn": "레이스 시작까지 <n>{seconds}</n>",
     "lightsLabel": "스타트 라이트: {total}개 중 {lit}개 점등",

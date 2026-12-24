@@ -1280,6 +1280,12 @@
       "underReview": "İnceleniyor"
     }
   },
+  "leadIn": {
+    "go": "Başla",
+    "hint": "Hazırlan: “Başla” dendiğinde araç senin",
+    "countLabel": "Uçan tur {count} saniye sonra başlıyor",
+    "goLabel": "Başla: araç senin"
+  },
   "startLights": {
     "startsIn": "Yarış <n>{seconds}</n> sn içinde başlıyor",
     "lightsLabel": "Kalkış ışıkları: {total} ışıktan {lit} tanesi yanıyor",

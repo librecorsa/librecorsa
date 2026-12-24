@@ -1280,6 +1280,12 @@
       "underReview": "Sedang ditinjau"
     }
   },
+  "leadIn": {
+    "go": "Jalan",
+    "hint": "Bersiaplah: mobil jadi milikmu saat “Jalan”",
+    "countLabel": "Flying lap dimulai dalam {count}",
+    "goLabel": "Jalan: mobil milikmu"
+  },
   "startLights": {
     "startsIn": "Balapan dimulai dalam <n>{seconds}</n>",
     "lightsLabel": "Lampu start: {lit} dari {total} menyala",

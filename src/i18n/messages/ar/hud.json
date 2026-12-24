@@ -1280,6 +1280,12 @@
       "underReview": "قيد المراجعة"
     }
   },
+  "leadIn": {
+    "go": "انطلق",
+    "hint": "استعد: تصبح السيارة لك عند «انطلق»",
+    "countLabel": "تبدأ اللفة الطائرة خلال {count}",
+    "goLabel": "انطلق: السيارة لك"
+  },
   "startLights": {
     "startsIn": "يبدأ السباق خلال <n>{seconds}</n>",
     "lightsLabel": "أضواء الانطلاق: {lit} من {total} مضاءة",

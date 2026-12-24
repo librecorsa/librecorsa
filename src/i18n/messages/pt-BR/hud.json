@@ -1280,6 +1280,12 @@
       "underReview": "Em análise"
     }
   },
+  "leadIn": {
+    "go": "Vai",
+    "hint": "Prepare-se: o carro é seu no “Vai”",
+    "countLabel": "A volta lançada começa em {count}",
+    "goLabel": "Vai: o carro é seu"
+  },
   "startLights": {
     "startsIn": "Largada em <n>{seconds}</n>",
     "lightsLabel": "Luzes de largada: {lit} de {total} acesas",

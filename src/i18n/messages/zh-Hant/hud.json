@@ -1280,6 +1280,12 @@
       "underReview": "審查中"
     }
   },
+  "leadIn": {
+    "go": "出發",
+    "hint": "做好準備：「出發」時由你接手賽車",
+    "countLabel": "飛行單圈將在 {count} 後開始",
+    "goLabel": "出發：賽車交給你了"
+  },
   "startLights": {
     "startsIn": "距離起跑 <n>{seconds}</n> 秒",
     "lightsLabel": "起跑燈：已亮起 {lit}／{total} 盞",

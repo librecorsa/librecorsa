@@ -1280,6 +1280,12 @@
       "underReview": "確認中"
     }
   },
+  "leadIn": {
+    "go": "Go",
+    "hint": "準備してください。「Go」で操作が始まります",
+    "countLabel": "フライングラップ開始まで {count}",
+    "goLabel": "Go：操作を開始してください"
+  },
   "startLights": {
     "startsIn": "スタートまで <n>{seconds}</n>",
     "lightsLabel": "スタートシグナル: {lit}/{total}点灯",

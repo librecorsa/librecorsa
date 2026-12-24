@@ -19,6 +19,7 @@ import {
   FfbShaper,
   type FfbShapeSettings,
   KERB_BUZZ_HZ,
+  scaleFfbShaped,
   ZERO_FORCE_PACKET,
 } from "@/lib/input/ffb-shaper";
 import { WebHidFfb, type FfbDeps, type HidApiLike, type HidDeviceLike } from "@/lib/input/webhid-ffb";
@@ -177,6 +178,8 @@ export class WorkerFfb {
   /** The page's last frame: it drives with the wheel, the rim's angle, the force feedback's time since its last frame */
   private active = false;
   private rimDeg: number | null = null;
+  /** The page's fade on the force (a flying lap's lead-in, sim/lead-in.ts): 1 = full */
+  private scale = 1;
   private frameDtS = 0;
   /** The frame's time is used by its first step: steps after it (the worker running on while the page is late) are their own */
   private frameDtUsed = false;
@@ -316,6 +319,7 @@ export class WorkerFfb {
       case "frame":
         this.active = command.active;
         this.rimDeg = command.rimDeg;
+        this.scale = command.scale ?? 1;
         this.frameDtS = command.dtS;
         this.frameDtUsed = false;
         this.v4 = command.v4 ?? null;
@@ -398,15 +402,20 @@ export class WorkerFfb {
     const hwDamper = useHid && this.hidDriver!.hasHardwareDamper();
     const v4 = this.v4;
     if (v4) telemetry = this.overV4(telemetry, v4);
-    const out = this.shaper.shape({
-      telemetry,
-      wheel: this.settings,
-      dtS: ffbDtS,
-      rimDeg,
-      carLockDeg: this.carLockDeg,
-      hwDamper,
-      vehicle: this.vehicle,
-    });
+    // (a lead-in's ramp is the only fade-in while it runs)
+    if (this.scale < 1) this.shaper.skipResetFade();
+    const out = scaleFfbShaped(
+      this.shaper.shape({
+        telemetry,
+        wheel: this.settings,
+        dtS: ffbDtS,
+        rimDeg,
+        carLockDeg: this.carLockDeg,
+        hwDamper,
+        vehicle: this.vehicle,
+      }),
+      this.scale
+    );
     this.frameDtUsed = true;
     if (v4) this.v4Used = true;
     this.shaping = true;

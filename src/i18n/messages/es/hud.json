@@ -1280,6 +1280,12 @@
       "underReview": "En revisión"
     }
   },
+  "leadIn": {
+    "go": "Adelante",
+    "hint": "Prepárate: el coche es tuyo en «Adelante»",
+    "countLabel": "La vuelta lanzada empieza en {count}",
+    "goLabel": "Adelante: el coche es tuyo"
+  },
   "startLights": {
     "startsIn": "La carrera empieza en <n>{seconds}</n>",
     "lightsLabel": "Luces de salida: {lit} de {total} encendidas",

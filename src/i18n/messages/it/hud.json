@@ -1280,6 +1280,12 @@
       "underReview": "In valutazione"
     }
   },
+  "leadIn": {
+    "go": "Vai",
+    "hint": "Preparati: al «Vai» l’auto è tua",
+    "countLabel": "Il giro lanciato parte tra {count}",
+    "goLabel": "Vai: l’auto è tua"
+  },
   "startLights": {
     "startsIn": "La gara parte tra <n>{seconds}</n>",
     "lightsLabel": "Semafori di partenza: {lit} accesi su {total}",
