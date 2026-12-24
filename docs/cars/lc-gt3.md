@@ -15,8 +15,7 @@ LibreCorsa's own GT3 car: an original design that is not modelled on, and carrie
 | Electronics | 12-position ABS, traction control on engine output (three dials); no stability control |
 
 Physics: `src/lib/sim/gt3/LcGt3Config.ts`, `src/lib/sim/gt3/LcGt3Sim.ts`. Body: `scripts/cars/build_lc_gt3_v3.py`.
-Liveries: `src/lib/cars/lc-gt3-skins.ts`. The car is in the registry as a preview (`preview: true`, reached by
-`?car=lc-gt3`).
+Liveries: `src/lib/cars/lc-gt3-skins.ts`. Its files are hosted in `public/cars/lc-gt3-r3/` (model, liveries, audio).
 
 ## What the GT3 rules fix, and how the car meets them
 
@@ -104,7 +103,7 @@ node scripts/cars/compress-car-glb.mjs lc-gt3.glb
 ```
 
 The first step takes 5 to 40 minutes, depending on what else the machine does. The last file goes to
-`public/cars/lc-gt3/model/lc-gt3.glb` (hosted like every car's files). `studio.py` renders a build through fixed cameras,
+`public/cars/lc-gt3-r3/model/lc-gt3.glb` (hosted like every car's files). `studio.py` renders a build through fixed cameras,
 `check.py` measures it against the rules above, and `cabin_check.py` casts rays from the game's cockpit camera: no line of
 sight may leave the cabin except through glass, and displays and shift lights have to show past the wheel. The model has
 469 383 triangles and takes 8.9 MB; its limit is 470 000.
@@ -180,10 +179,13 @@ Apart from LibreCorsa and Alp Yalay, the drivers, teams and partners named on th
 | 62 | Keldberg GT | `lc_gt3_pine_heritage` | `keldberg` |
 | 88 | Dornvek Carbon | `lc_gt3_obsidian_volt` | `dornvek_violet` |
 
-The pictures are hosted beside the model (`public/cars/lc-gt3/liveries/`, 6.8 MB for all ten) and aren't in the
+The pictures are hosted beside the model (`public/cars/lc-gt3-r3/liveries/`, 6.8 MB for all ten) and aren't in the
 repository. If a panel's outline or its place on the map changes, every livery has to be drawn again.
 
 ## Sound
+
+The game plays voice B (below, "Voice B, chosen"): recordings of two modders' engines, timed to the car's own simulated
+engine, which is not heard. What follows is how that simulated engine and the bank it drives are made.
 
 The engine is simulated, not recorded: `scripts/audio/engine-sim/lc_gt3_v8.mr` defines the car's own 5.4 L flat-plane
 V8 for [Engine Simulator](https://github.com/ange-yaghi/engine-sim) (AngeTheGreat, MIT), and

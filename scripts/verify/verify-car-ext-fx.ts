@@ -1331,7 +1331,7 @@ function testExtraSwitchControls(): void {
     check("panel car: shut again after 2 s", turned("DOOR_L") < 2 && turned("BONNET") < 2, `${turned("DOOR_L").toFixed(1)} ${turned("BONNET").toFixed(1)}`);
   }
   // The LC-GT3's own model, where it is built locally (git-ignored; the build writes it, hosted copies are sealed)
-  const glb = process.env.LC_GT3_GLB ?? join(process.cwd(), "public/cars/lc-gt3/model/lc-gt3.glb");
+  const glb = process.env.LC_GT3_GLB ?? join(process.cwd(), "public/cars/lc-gt3-r3/model/lc-gt3.glb");
   if (!existsSync(glb)) {
     console.log(`  SKIP  LC-GT3 GLB not at ${glb} (LC_GT3_GLB=<built glb>)`);
     return;

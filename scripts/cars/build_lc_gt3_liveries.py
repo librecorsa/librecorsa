@@ -30,7 +30,7 @@ from livery_roscorvo import roscorvo_gt  # noqa: E402
 from livery_svalbrik import svalbrik_racing  # noqa: E402
 from paint_canvas import Canvas  # noqa: E402
 
-# by the names of their pictures in public/cars/lc-gt3/liveries (src/lib/cars/lc-gt3-skins.ts)
+# by the names of their pictures in public/cars/lc-gt3-r3/liveries (src/lib/cars/lc-gt3-skins.ts)
 LIVERIES = {"handover": handover, "crest": crest, "echo": echo, "svalbrik": svalbrik_racing, **ALP, "roscorvo": roscorvo_gt, "halvorn": halvorn, "keldberg": keldberg,
             "dornvek_violet": dornvek}
 DRAWN = {**LIVERIES, "checker": lambda c, _lines: paint_template.checker(c)}

@@ -5,7 +5,7 @@ const painted = (id: string, name: string, swatch: CarSkin["swatch"], picture: s
   id,
   name,
   swatch,
-  paint: { picture: `/cars/lc-gt3/liveries/${picture}.webp`, finishPicture: `/cars/lc-gt3/liveries/${picture}_finish.webp` },
+  paint: { picture: `/cars/lc-gt3-r3/liveries/${picture}.webp`, finishPicture: `/cars/lc-gt3-r3/liveries/${picture}_finish.webp` },
 });
 
 /** The LC-GT3's liveries, all LibreCorsa's own, each drawn for this body (scripts/cars/build_lc_gt3_liveries.py) */

@@ -1142,13 +1142,13 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     sound: NISSAN_GTR_GT1_SOUND,
   },
   {
-    // Until its body, sound and liveries are in: preview flag lives in CAR_META_BY_ID (reached only by ?car=lc-gt3)
     ...CAR_META_BY_ID["lc-gt3"],
     classId: "gt3",
     sub: "GT3 · 5.4 L V8 · front-engine, rear-wheel drive",
     badge: "LC-GT3",
     quality: "own",
-    // LibreCorsa's own design, body and sound made for the game (docs/cars/lc-gt3.md)
+    // LibreCorsa's own design: the body built in the repository, the sound mixed from two modders' recorded engines
+    // (docs/cars/lc-gt3.md, CREDITS.md)
     credit: {
       title: "LC-GT3",
       author: "LibreCorsa",
@@ -1157,7 +1157,7 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
       licenseUrl: "https://github.com/librecorsa/librecorsa/blob/main/LICENSE",
     },
     year: 2026,
-    modelUrl: "/cars/lc-gt3/model/lc-gt3.glb",
+    modelUrl: "/cars/lc-gt3-r3/model/lc-gt3.glb",
     skins: LC_GT3_SKINS,
     sound: LC_GT3_SOUND,
   },
