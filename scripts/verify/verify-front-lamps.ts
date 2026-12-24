@@ -99,5 +99,16 @@ for (const brake of [0, 1]) {
   check(`MX-5 Cup lenses, brake ${brake ? "on" : "off"}: they glow red`, r > 0.5 && g < 0.05 && lit.emissiveIntensity > 1, `emissive ${r.toFixed(2)},${g.toFixed(2)} x ${lit.emissiveIntensity.toFixed(1)}`);
 }
 
+// An AI car has no extension lighting: its glows stand where the table puts them (CAR_PROFILE_OVERRIDES), and the class's
+// places float in front of and behind a car as short as an MX-5. Nose and tail: the model's own ends, in chassis space
+for (const [id, nose, tail] of [["mx5-cup", 1.82, -2.09], ["mx5-gt4", 1.96, -2.1]] as const) {
+  const lamps = new CarHeadlights(id, { lightsOnly: true, pooledFlares: true });
+  const h = lamps as unknown as { frontFlares: THREE.Object3D[]; rearFlares: THREE.Object3D[] };
+  const front = h.frontFlares.map((f) => f.position.z);
+  const rear = h.rearFlares.map((f) => f.position.z);
+  check(`${id}, an AI car: the glows stand on the car`, front.every((z) => z > 1.2 && z < nose) && rear.every((z) => z < 0 && z > tail), `front ${front.map((z) => z.toFixed(2))}, rear ${rear.map((z) => z.toFixed(2))}`);
+  lamps.dispose();
+}
+
 console.log(failed ? `\n${failed} lamp check(s) FAILED` : "\nall lamp checks passed");
 process.exit(failed ? 1 : 0);
