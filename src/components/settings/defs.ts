@@ -1311,7 +1311,7 @@ export const sharpen = toggle({
   id: "sharpen",
   get label() { return rt("sharpen.label"); },
   hint: () => rt("sharpen.hint"),
-  off: (env) => (drawsStraight(env) ? rt("sharpen.offVeryLow") : null),
+  off: (env) => (drawsStraight(env) ? rt(customInUse(env.settings.graphics) ? "screenEffects.needed" : "sharpen.offVeryLow") : null),
   ...graphics("sharpen"),
 });
 
@@ -1759,7 +1759,7 @@ export const radialBlur = slider({
   max: 1,
   step: 0.05,
   format: pctOrOff,
-  off: (env) => (drawsStraight(env) ? rt("radialBlur.offVeryLow") : feelOff(env)),
+  off: (env) => (drawsStraight(env) ? rt(customInUse(env.settings.graphics) ? "screenEffects.needed" : "radialBlur.offVeryLow") : feelOff(env)),
   ...camFeel("radialBlur"),
 });
 
