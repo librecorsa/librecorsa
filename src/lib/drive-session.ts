@@ -157,7 +157,6 @@ import { damageStatusOf, PlayerDamageFeed, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WID
 import { COOL_DOWN_CAP_MS, CoolDown } from "@/lib/sim/cool-down";
 import { LeadIn, leadInBackM, leadInRunUp, leadInShown } from "@/lib/sim/lead-in";
 import { LeadInPose } from "@/lib/render/lead-in-pose";
-import { FIXED_DT_S } from "@/lib/sim/transport/abi";
 import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
@@ -1550,6 +1549,14 @@ export class DriveSession {
     let leadInTable: Float64Array = new Float64Array(1);
     const leadInQuat = new THREE.Quaternion();
     const leadInVel = new THREE.Vector3();
+    /** The run-up is laid out for V4's car, not only for the put-down one; and where V4 has it on the lap then */
+    let leadInOnV4 = false;
+    const leadInAt: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
+    /**
+     * The lead-in holds the car once V4 has the one put down. Until then the frames run as without a countdown, which
+     * drives the new car a few metres, braking: GO's car is the flying start's own, so are its times
+     */
+    const leadHolds = (): boolean => leadIn.active && (v4Play === null || v4Play.carPoseLive);
     /**
      * No lead-in on a point-to-point road (a standing start) or in an online room (the others would see the car held
      * on the road)
@@ -1571,6 +1578,7 @@ export class DriveSession {
       leadIn.start();
       leadInTable = leadInRunUp(track, physics.sMeters, Math.abs(physics.telemetry.speedMs));
       leadInPose.begin(track, physics.sMeters, physics.racingLineId ?? "f1");
+      leadInOnV4 = false;
       cameraRig.reset();
       // (the wheel limp from here, whatever the last frame's force was)
       wheelFfb.stop();
@@ -8752,7 +8760,7 @@ export class DriveSession {
       const settingGrid = gridWaits && v4Grid.startWaitS >= SETTING_GRID_AFTER_S;
       if (settingGrid !== this.snapshot.settingGrid) this.publish({ settingGrid });
       const v4Hold = driving && (gridWaits || !v4Reads());
-      v4SimClock.held = v4Hold || leadIn.active;
+      v4SimClock.held = v4Hold || leadHolds();
       // The race's time this frame: V4's own while it runs the cars, so a V4 starved of CPU shows as slow motion, never
       // as slower laps (the field's clock, its laps, gaps and bests, the timed race, the flashback's reach, the pit, tow
       // and penalty timers, the replay's timeline); the page's in a replay or a room watched (v4-sim-clock.ts)
@@ -9253,8 +9261,9 @@ export class DriveSession {
       // practice). Counted in driving time, and only once the car is there to be seen: a pause, a menu or a replay waits
       if (leadIn.active && raceNow().kind !== "practice") endLeadIn();
       const leadGo = leadIn.update(driving && v4Reads() ? dtSeconds : 0);
+      const leadHeld = leadHolds();
       /** What the car is stepped by: nothing while it is held, on the GO frame what is left of the frame after GO */
-      const carDtS = leadIn.active ? 0 : leadGo ? leadIn.driverDtS : dtSeconds;
+      const carDtS = leadHeld ? 0 : leadGo ? leadIn.driverDtS : dtSeconds;
       wheelFfb.forceScale = leadIn.ffbScale;
       // The count on the HUD, with a beep on each of 3, 2, 1 and the green tone on GO (as a rolling start's)
       const leadCount = leadIn.count;
@@ -9440,7 +9449,7 @@ export class DriveSession {
         physics.speedLimiterMs = effectiveLimiterMs;
         // (the worker steps a frozen car no more than the page does)
         // (nor one V4 has no pose of yet)
-        carStepped = !v4Hold && !leadIn.active && ((!aiField?.playerFrozen && !mpFrozen) || gridHeld);
+        carStepped = !v4Hold && !leadHeld && ((!aiField?.playerFrozen && !mpFrozen) || gridHeld);
         // A steering wheel's car runs in the worker in lockstep with the frames: stepped by this frame's own time, as it
         // would be here, so its laps are the page's to the bit; its force feedback is worked out there, on the frame's
         // rim (`sim-runtime.ts`, `worker-ffb.ts`). Online every car does, whatever drives it: its contacts with the
@@ -9474,12 +9483,11 @@ export class DriveSession {
           syncV4DriverAids(nowMs, inputs.clutchBound !== false);
           const v4Inputs = v4GridHold.inputsFor(
             coolDown.active ? coolDown.inputs() : leadIn.active ? LEAD_IN_INPUTS : inputs,
-            gridHeld ? "held" : carStepped || leadIn.active ? "free" : "frozen",
+            gridHeld ? "held" : carStepped || leadHeld ? "free" : "frozen",
             v4CarTel ? v4CarTel.speedKmh / 3.6 : 0,
             v4CarTel ? v4CarTel.gear !== 0 : false
           );
-          // (held by a lead-in, V4 takes no time; a step at a time until it has put the car down and shows it)
-          v4Play.frame(v4Inputs, gridWaits ? 0 : leadIn.active ? (v4Reads() ? 0 : FIXED_DT_S) : carDtS, nowMs);
+          v4Play.frame(v4Inputs, gridWaits ? 0 : carDtS, nowMs);
           v4HudWait.frame(gridWaits, v4Reads());
           // The autopilot, and the cool-down with it, is V4's driver (nothing is asked of V4 until one is first wanted)
           if (physics.aiAutopilot || v4DriverLink !== null) {
@@ -11120,6 +11128,15 @@ export class DriveSession {
         if (leadDrawn) {
           leadInQuat.copy(v4Drawn ? v4Quat : physics.worldQuaternion);
           if (!v4Drawn) renderCarPos.copy(physics.worldPosition);
+          // V4's car is a few metres on and slower than as put down (`leadHolds`): the run-up is laid out again from
+          // there, so the drawn car arrives at GO where the car is held, at its speed
+          if (v4Drawn && !leadInOnV4 && v4Play!.drawnVelocity(leadInVel) && track.projectWorldToTrackInto) {
+            track.projectWorldToTrackInto(v4Pos.x, v4Pos.z, leadInAt, physics.sMeters);
+            leadInTable = leadInRunUp(track, leadInAt.s, leadInVel.length());
+            leadInPose.begin(track, leadInAt.s, physics.racingLineId ?? "f1");
+            cameraRig.reset();
+            leadInOnV4 = true;
+          }
           leadInPose.apply(renderCarPos, leadInQuat, leadInBackM(leadInTable, leadIn.secondsLeft), physics.groundQuery ?? null);
           if (v4Drawn) {
             v4Pos.copy(renderCarPos);

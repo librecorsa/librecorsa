@@ -117,9 +117,11 @@ const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps;
   const parts = [
     "const v4Grid = driving && v4Play?.ready ? aiFieldOf(raceNow()) : null;",
     "const gridWaits = v4Grid instanceof V4AiField && v4Grid.startWaits(dtSeconds);",
-    "const v4Hold = driving && (gridWaits || !v4Reads());\n      v4SimClock.held = v4Hold;",
-    "v4Play.frame(v4Inputs, gridWaits ? 0 : dtSeconds, nowMs);",
-    "if (driving && v4Reads() && !pageAway && !gridWaits) paceWatch.frame(",
+    "const v4Hold = driving && (gridWaits || !v4Reads());\n      v4SimClock.held = v4Hold || leadHolds();",
+    // (the frame's own time but for a flying lap's lead-in, which holds the car until GO)
+    "const carDtS = leadHeld ? 0 : leadGo ? leadIn.driverDtS : dtSeconds;",
+    "v4Play.frame(v4Inputs, gridWaits ? 0 : carDtS, nowMs);",
+    "if (driving && v4Reads() && !pageAway && !gridWaits && !leadIn.active) paceWatch.frame(",
     "if (driving && !gridWaits && settingsNow.graphics.autoQuality && !inVr) {",
     "if (driving && !gridWaits && draw && !inVr) {",
   ];
