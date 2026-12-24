@@ -459,8 +459,10 @@ fn flat_spot_64bin_vibration_and_relock() {
     assert!(err_deg < 1.5 * FLAT_BIN_RAD.to_degrees(), "{err_deg}");
     assert!(max_mm > 0.2 && bins_hit < 16, "{max_mm} {bins_hit}");
 
-    // Coasting on (after half a second to spin back up): the load beats once a turn, far over a round tyre's
-    for _ in 0..250 {
+    // Coasting on: the load beats once a turn, far over a round tyre's. After 2 s, for the wheel to spin back up and the
+    // car's own rocking from the lock to die away: sooner, a round tyre's load still reads 1 to 8 N of it (32 to 36 N is
+    // the flat's own, whenever it is read)
+    for _ in 0..1000 {
         c.step(DT, &VehicleInputs::default(), &env);
     }
     let after_lock = c.clone();
