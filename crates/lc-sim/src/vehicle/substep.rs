@@ -36,7 +36,7 @@ use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
 use super::body_ground::WHEEL_LEAN_UP;
 use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
-use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign, stored_slip};
+use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, hold_slips, smooth_sign, stored_slip};
 use crate::v4::suspension_v4::{
     AxleV4, BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, corner_damper, damper_knee_scale,
     heave_inertance_kg, step_hub_axle,
@@ -702,8 +702,9 @@ impl VehiclePhysics {
                     let sigma = js::max(lc_track::enveloping::patch_half_length_m(r0, w.deflection), V4_MIN_RELAXATION_M);
                     let f = lc_math::relaxation_factor(v_reg, h, sigma);
                     v4_slip_gain = (1.0 - f) / v_reg;
-                    lag.slip_long[i] = relax(lag.slip_long[i], clamp(vsx_p / v_reg, -5.0, 5.0), f);
-                    lag.slip_lat[i] = relax(lag.slip_lat[i], clamp(vy_p / v_reg, -5.0, 5.0), f);
+                    let (long, lat) = hold_slips(vsx_p / v_reg, vy_p / v_reg);
+                    lag.slip_long[i] = relax(lag.slip_long[i], long, f);
+                    lag.slip_lat[i] = relax(lag.slip_lat[i], lat, f);
                 } else if fz > 0.0 {
                     // Slower than that, the lag is the same law solved exactly, σ ds/dt = v_slip − |vx| s, with the
                     // real rolling speed: at rest it adds up the patch's slide, a deflection, so the tread holds the car
@@ -714,8 +715,8 @@ impl VehiclePhysics {
                     // (1 − f) / |vx|, → h / σ at rest (series below x = 1e-4, where the difference loses its digits)
                     let x = abs_vx * h / sigma;
                     v4_slip_gain = if x < 1e-4 { (h / sigma) * (1.0 - 0.5 * x + x * x / 6.0) } else { (1.0 - f) / abs_vx };
-                    lag.slip_long[i] = clamp(lag.slip_long[i] * f + v4_slip_gain * vsx_p, -5.0, 5.0);
-                    lag.slip_lat[i] = clamp(lag.slip_lat[i] * f + v4_slip_gain * vy_p, -5.0, 5.0);
+                    (lag.slip_long[i], lag.slip_lat[i]) =
+                        hold_slips(lag.slip_long[i] * f + v4_slip_gain * vsx_p, lag.slip_lat[i] * f + v4_slip_gain * vy_p);
                 } else {
                     let air_decay = det64::exp(-h / AIR_SLIP_DECAY_TAU_S);
                     lag.slip_long[i] *= air_decay;

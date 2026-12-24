@@ -38,6 +38,8 @@ use lc_math::det64;
 
 /// Floor of `1 + κ` in the theoretical slips.
 const MIN_ROLLING_SHARE: f64 = 1e-3;
+/// The most slip the tread's lag follows, on either axis.
+const MAX_SLIP: f64 = 5.0;
 /// Overturning moment: the strips' load centroid's lever as a share of their spacing (a strip's load sits at its
 /// pressure centroid, near the patch's middle, not at the strip's own centre).
 const STRIP_CENTROID_LEVER_SHARE: f64 = 0.18;
@@ -190,6 +192,15 @@ pub fn stored_slip(p: &BrushV4Params, exponent: f64, kappa: f64, tan_alpha: f64,
     let q = most / theta;
     let k = q * sx / (1.0 - q * sx);
     (k, q * sy * (1.0 + k))
+}
+
+/// The slips `(κ, tan α)` held to [`MAX_SLIP`] along their own direction. Held apart, a wheel spinning at more than five
+/// times the road speed kept its sideways slip whole and lost most of the other, and the force of its sliding tread
+/// turned sideways by a third.
+#[must_use]
+pub fn hold_slips(kappa: f64, tan_alpha: f64) -> (f64, f64) {
+    let over = js::max(kappa.abs(), tan_alpha.abs()) / MAX_SLIP;
+    if over > 1.0 { (kappa / over, tan_alpha / over) } else { (kappa, tan_alpha) }
 }
 
 /// The brush's forces at `inp` without a compound's curve. Writes `out`.
@@ -426,6 +437,15 @@ mod tests {
             let (locked, across, spinning) = (share(-1.0, 0.0), share(0.0, 1e3), share(5.0, 0.0));
             assert!((locked - across).abs() < 1e-3 && locked < 1.0, "{v} m/s: {locked} and {across}");
             assert!((spinning - SLICK.share(v, 5.0 / 6.0 / 0.12)).abs() < 1e-9 && spinning >= locked && spinning - locked < 0.05, "{v} m/s: {spinning}");
+        }
+    }
+
+    #[test]
+    fn slip_held_at_the_lags_limit_keeps_its_direction() {
+        assert_eq!(hold_slips(4.9, -5.0), (4.9, -5.0));
+        for (k, t) in [(20.0, 1.0), (-1.0, 40.0), (8.0, -8.0)] {
+            let (kh, th) = hold_slips(k, t);
+            assert!((js::max(kh.abs(), th.abs()) - MAX_SLIP).abs() < 1e-12 && (kh * t - th * k).abs() < 1e-9 && kh * k > 0.0);
         }
     }
 
