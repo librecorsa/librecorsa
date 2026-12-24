@@ -582,6 +582,16 @@ const Credits: React.FC = () => {
               {tx("allRightsReserved")}
             </CreditRow>
           ) : null}
+          {/* LibreCorsa's own car: only its engine sound is made from other people's recordings */}
+          {carListed("lc-gt3") ? (
+            <CreditRow title="LC-GT3">
+              {tx.rich("engineSound", { title: "Euro NASCAR", author: "Pessio Garage", t: iso, a: out("https://pessiogarage.com/") })}
+              {SEP}
+              {tx.rich("engineSound", { title: "Ligier JS P4", author: "iballobar13", t: iso, a: out("https://www.overtake.gg/members/iballobar13.1550202/") })}
+              {SEP}
+              {tx("usedWithPermission")}
+            </CreditRow>
+          ) : null}
           {carListed("mtr-496r") ? (
             <CreditRow title="MTRacing 496R">
               {tx.rich("mtrWork", { title: "MTRacing 496R", author: "munyuturbo", t: iso, a: out("https://www.overtake.gg/members/munyuturbo.1202939/") })}

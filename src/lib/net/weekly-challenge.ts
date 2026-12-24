@@ -166,7 +166,8 @@ const HOME: Circuit = "rwanda_official";
  * Copa Montana's: the median of their laps over the LC26's plan lap on six circuits each (the plan's lap, or the own
  * driver's where the car races on it; check-lines.ts on the hosted track files, 10 Dec 2026). The MP4-13's, the Formula
  * Renault 3.5's, the MX-5 Cup's and the Euro NASCAR's: the same median over Spielberg, Chang, Oschersleben, Grobnik,
- * Okayama and Barbagallo, the clean laps only (22 Dec 2026)
+ * Okayama and Barbagallo, the clean laps only (22 Dec 2026). The LC-GT3's: its own driver's laps on the same six, held to
+ * the AMG's figure here (measured the same way the two are 1.244 and 1.26; 24 Dec 2026)
  */
 const PACE = {
   lc26: 1,
@@ -176,6 +177,7 @@ const PACE = {
   "lc-lmdh": 1.15,
   "audi-r8-hit": 1.17,
   "amg-gt3": 1.2,
+  "lc-gt3": 1.19,
   "mtr-496r": 1.22,
   "nissan-r33-jgtc": 1.3,
   "nissan-r32-jtcc": 1.4,
@@ -262,7 +264,7 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
   ["le_mans_82", "lc-lmdh"], // 7 Jun: the 24 hours, 12-13 Jun
   ["okayama_piper", "nissan-r32-jtcc"], // 14 Jun
   ["watkins_glen", "lc-lmdh"], // 21 Jun: the Six Hours of the Glen, 24-27 Jun
-  ["norisring", "amg-gt3"], // 28 Jun: GT3 race weekend, 2-4 Jul
+  ["norisring", "lc-gt3"], // 28 Jun: GT3 race weekend, 2-4 Jul
   ["spielberg", "lc26"], // 5 Jul: the grand prix, 9-11 Jul
   ["watkins_glen_short", "euronascar"], // 12 Jul
   ["hokkaido", "nissan-r33-jgtc"], // 19 Jul
@@ -272,7 +274,7 @@ const WEEKS: readonly (readonly [circuit: Circuit | "dunsfold", vehicle: Car, ca
   ["vir", "amg-gt3"], // 16 Aug: GT race weekend, 20-22 Aug
   ["spielberg_south", "nissan-r32-jtcc"], // 23 Aug
   ["oschersleben", "mtr-496r"], // 30 Aug
-  ["rwanda_official_short", "amg-gt3"], // 6 Sep
+  ["rwanda_official_short", "lc-gt3"], // 6 Sep
   ["watkins_glen_short", "copa-montana"], // 13 Sep: NASCAR's Cup race on the short course, 17-19 Sep, in the stock car
   ["sachsenring", "amg-gt3"], // 20 Sep: GT3 race weekend, 24-26 Sep
   ["istanbul_park", "lc26"], // 27 Sep: the grand prix, 1-3 Oct

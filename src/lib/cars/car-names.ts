@@ -71,7 +71,7 @@ export const BUILT_IN_CAR_META: readonly CarDisplayMeta[] = [
   { id: "porsche-911-rsr", physics: "porsche-911-rsr", title: "Porsche 911 RSR" },
   { id: "ferrari-488-gte", physics: "ferrari-488-gte", title: "Ferrari 488 GTE Evo" },
   { id: "nissan-gtr-gt1", physics: "nissan-gtr-gt1", title: "Nissan GT-R NISMO GT1" },
-  { id: "lc-gt3", physics: "lc-gt3", title: "LC-GT3", preview: true },
+  { id: "lc-gt3", physics: "lc-gt3", title: "LC-GT3" },
   { id: "mtr-496r", physics: "mtr-496r", title: "MTRacing 496R" },
   { id: "zonda-c12r", physics: "zonda-c12r", title: "Pagani Zonda C12R" },
   { id: "ligier-jsp4", physics: "ligier-jsp4", title: "Ligier JS P4" },

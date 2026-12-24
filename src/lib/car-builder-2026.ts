@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { afterCompiles } from "@/lib/render/compile-queue";
 import type { CarTelemetry, LiveryConfig, LiveryFinish, TireCompound } from "@/types/f1";
+import type { PaintMapLivery } from "@/lib/render/paint-map-livery";
 import { paintMaterial, SATIN_PAINT } from "@/lib/render/paint-finish";
 import {
   applyLiveryFinishToMaterial,
@@ -35,6 +36,8 @@ export interface PortedSkin {
   finish?: LiveryFinish;
   /** The atlas draws the rear wing's top in a panel of its own (`CarSkin.wingPanel`) */
   wingPanel?: boolean;
+  /** A livery on the car's own paint map (`CarSkin.paint`) */
+  paint?: PaintMapLivery;
   /** The body it comes on (`CarSkin.modelUrl`): absent, the car's own GLB */
   modelUrl?: string;
 }

@@ -667,7 +667,7 @@ async function main(): Promise<void> {
       const dunsfold = CHALLENGE_ROTATION.filter((c) => c.trackId === 'dunsfold');
       check('challenge: a Dunsfold week\'s races name no car', dunsfold.every((c) => c.race.car === undefined));
       const cars = new Set(CHALLENGE_ROTATION.map((c) => c.vehicle));
-      const weekCars = ['lc26', 'lc25', 'lc-lmdh', 'audi-r8-hit', 'amg-gt3', 'mtr-496r', 'ligier-jsp4', 'copa-montana', 'liana', 'nissan-r33-jgtc', 'nissan-r32-jtcc', 'mx5-cup', 'fr35-2014', 'euronascar', 'mclaren-mp4-13'];
+      const weekCars = ['lc26', 'lc25', 'lc-lmdh', 'audi-r8-hit', 'amg-gt3', 'mtr-496r', 'ligier-jsp4', 'copa-montana', 'liana', 'nissan-r33-jgtc', 'nissan-r32-jtcc', 'mx5-cup', 'fr35-2014', 'euronascar', 'mclaren-mp4-13', 'lc-gt3'];
       check('challenge: every car but the F1 team cars has its weeks', weekCars.every((v) => cars.has(v as never)) && cars.size === weekCars.length, [...cars].join(', '));
       check('challenge: a week\'s races are 3 to 14 laps (ten minutes or so on the shortest and the longest lap)', CHALLENGE_ROTATION.every((c) => c.race.laps >= 3 && c.race.laps <= 14), CHALLENGE_ROTATION.map((c) => c.race.laps).join(' '));
     }

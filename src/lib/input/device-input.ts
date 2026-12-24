@@ -250,6 +250,8 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "f12026-car": 360,
   // 12.6 : 1 to its 21.4° at the road wheels, as the simulation's rack (AmgGt3Config.ts)
   "amg-gt3": 540,
+  // 270° each way, the turn its model's wheel and rack are drawn for
+  "lc-gt3": 540,
   // 283° each way [spec car.ini STEER_LOCK]
   "bmw-m6-gt3": 566,
   // 450° each way [spec car.ini STEER_LOCK]
