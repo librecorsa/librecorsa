@@ -11951,7 +11951,7 @@ export class DriveSession {
         const garageUp = (appPhase === "title" || appPhase === "wizard") && !renderer.xr.isPresenting;
         if (garageUp) {
           showroomGarage.place(carRig.root.position, carRig.root.quaternion);
-          showroomGarage.begin(carRig.root);
+          showroomGarage.begin(carRig.root, outgoingRig?.rig.root);
         }
         // WebGPU: not while a queued precompile yields either (three leaves its target and MRT outputs bound then);
         // once the showroom's own precompile is done, the garage draws behind the title/wizard while the circuit loads
@@ -12108,7 +12108,7 @@ export class DriveSession {
           const liveMirrors = liveMirrorsFrame === wingMirrors ? liveMirrorsFrame : null;
           liveMirrorsFrame = null;
           const unlive = liveMirrors?.showLiveForWarmUp();
-          if (garageUp) showroomGarage.begin(carRig.root);
+          if (garageUp) showroomGarage.begin(carRig.root, outgoingRig?.rig.root);
           try {
             updateCityScenery(camera, screensNow !== null);
             postFx.render(drawDtS);
