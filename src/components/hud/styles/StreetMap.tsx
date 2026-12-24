@@ -28,10 +28,16 @@ export const StreetMap: React.FC<{ net: StreetNetwork; look: StreetMapLook; labe
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!shown || !canvas || !ctx) return;
-    // The page's colours, resolved where the canvas stands: it cannot read a CSS variable itself
+    // The page's colours, resolved where the canvas stands: it cannot read a CSS variable itself. Each on an element of
+    // its own, so none can come back as the one read before it (a style that is easing from one colour to the next)
     const resolved = (css: string): string => {
-      canvas.style.color = css;
-      return getComputedStyle(canvas).color;
+      const probe = document.createElement("i");
+      probe.style.cssText = "display:none;transition:none";
+      probe.style.color = css;
+      canvas.after(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
     };
     const painter = new StreetMapPainter(ctx, net, look, resolved);
     let frames = 0;

@@ -62,6 +62,8 @@ export function feedStreetMap(
   trafficCount = 0
 ): void {
   if (maps.size === 0) return;
+  // A place that is none (a car being put somewhere else) would stay in the view's turn for good: the last frame stands
+  if (!Number.isFinite(at.x + at.z + turn.x + turn.y + turn.z + turn.w)) return;
   frame.x = at.x;
   frame.z = at.z;
   // The car's +z axis on the ground plane. Standing on its nose it points nowhere: the last bearing stays
