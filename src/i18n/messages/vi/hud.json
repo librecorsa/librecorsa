@@ -1215,7 +1215,8 @@
       "route": "Kết thúc sprint: bạn đã rời lộ trình",
       "moved": "Kết thúc sprint: xe đã bị dời chỗ",
       "car": "Kết thúc sprint: bạn đã đổi xe",
-      "standing": "Kết thúc sprint: bạn đứng yên quá lâu"
+      "standing": "Kết thúc sprint: bạn đứng yên quá lâu",
+      "quit": "Đã bỏ cuộc sprint"
     }
   },
   "inputOffNotice": {
@@ -2164,5 +2165,37 @@
       "almost": "Sắp hiệu chỉnh xong",
       "ready": "Đã hiệu chỉnh"
     }
+  },
+  "quickMenu": {
+    "title": "Menu nhanh",
+    "map": "Bản đồ đường phố",
+    "sprintStart": "Bắt đầu sprint",
+    "sprintGiveUp": "Bỏ sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Góc nhìn",
+    "conditions": "Giờ và thời tiết",
+    "timeOfDay": "Thời điểm trong ngày",
+    "weather": "Thời tiết",
+    "music": "Nhạc",
+    "musicNext": "Bài tiếp theo",
+    "musicOn": "Phát khi lái",
+    "musicVolume": "Âm lượng",
+    "car": "Đổi xe",
+    "carClass": "Hạng",
+    "carModel": "Xe",
+    "carDrive": "Lái xe này",
+    "carFromStart": "Xe mới bắt đầu từ điểm xuất phát của bản đồ.",
+    "settings": "Cài đặt",
+    "on": "Bật",
+    "off": "Tắt",
+    "back": "Quay lại",
+    "close": "Đóng",
+    "select": "Chọn",
+    "change": "Thay đổi",
+    "move": "Di chuyển",
+    "zoom": "Thu phóng",
+    "zoomIn": "Phóng to",
+    "zoomOut": "Thu nhỏ",
+    "mapMove": "Di đến một ký hiệu để chọn"
   }
 }

@@ -1215,7 +1215,8 @@
       "route": "Sprint over: you left the route",
       "moved": "Sprint over: the car was moved",
       "car": "Sprint over: you changed cars",
-      "standing": "Sprint over: you stood still too long"
+      "standing": "Sprint over: you stood still too long",
+      "quit": "Sprint given up"
     }
   },
   "inputOffNotice": {
@@ -2164,5 +2165,37 @@
       "almost": "Almost calibrated",
       "ready": "Calibrated"
     }
+  },
+  "quickMenu": {
+    "title": "Quick menu",
+    "map": "Street map",
+    "sprintStart": "Start sprint",
+    "sprintGiveUp": "Give up sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "View",
+    "conditions": "Time and weather",
+    "timeOfDay": "Time of day",
+    "weather": "Weather",
+    "music": "Music",
+    "musicNext": "Next piece",
+    "musicOn": "While driving",
+    "musicVolume": "Volume",
+    "car": "Change car",
+    "carClass": "Class",
+    "carModel": "Car",
+    "carDrive": "Drive this car",
+    "carFromStart": "A new car starts where the map does.",
+    "settings": "Settings",
+    "on": "On",
+    "off": "Off",
+    "back": "Back",
+    "close": "Close",
+    "select": "Select",
+    "change": "Change",
+    "move": "Move",
+    "zoom": "Zoom",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "mapMove": "Move onto a mark to pick it"
   }
 }
