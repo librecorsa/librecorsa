@@ -236,10 +236,10 @@ export class PerfProbe {
     if (worker) {
       const unlisten = worker.listen((event) => {
         if (event.type !== "perf") return;
-        const e = event as unknown as { spanMs: number; busyMs: number; ticks: number };
+        const e = event as unknown as { spanMs: number; busyMs: number; ticks: number; frameTicks: number };
         this.spanMs += e.spanMs;
         this.busyMs += e.busyMs;
-        this.steps += e.ticks;
+        this.steps += e.ticks + e.frameTicks;
       });
       if (!deps.workerKeepsPerf) worker.post({ type: "perf", on: true });
       this.restore.push(() => {
