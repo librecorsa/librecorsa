@@ -174,17 +174,31 @@ fn steer(m: &Value, h: &mut Hands, c: &VehiclePhysics, now: Seen, t: f64, rig: &
             (h.rim, true)
         }
         // Nobody's hands: the rack's own torque turns the front wheels and the rim (`telemetry.ffb`, its power steering
-        // off and its scale opened, `Job::run`), against `rub_nm` of dry friction and `visc` N m s at the rim
-        "free" => {
+        // off and its scale opened, `Job::run`), against `rub_nm` of dry friction and `visc` N m s at the rim. "catch": a
+        // driver who lets it run so and, `react` s behind the car, pulls it with up to `hand_nm` at the rim (`hand_k` per
+        // radian of rim) to where the car went (`kb`), against its yaw (`kr`)
+        "free" | "catch" => {
             let kp = c.telemetry.ffb_torque_norm * c.ffb_reference_nm;
             let j = num(m, "j_wheels", 1.8) + num(m, "j_rim", 0.045) * rig.ratio * rig.ratio;
             let rub = num(m, "rub_nm", 0.6) * rig.ratio;
             let visc = num(m, "visc", 0.03) * rig.ratio * rig.ratio;
             // `kp` + turns the wheels left (body axes); the rim's angle here is + right
-            let push = -kp - visc * h.rim_vel;
+            let mut push = -kp - visc * h.rim_vel;
+            let react = num(m, "react", 0.2);
+            if mode == "catch" && t >= react {
+                let s = h.ago(react);
+                let older = h.ago(react + 0.05);
+                let beta = s.beta + num(m, "lead", 0.0) * (s.beta - older.beta) / 0.05;
+                let want = -num(m, "kb", 1.0) * beta - num(m, "kr", 0.15) * s.r;
+                let off = (want - h.rim * rig.lock_rad) * rig.ratio;
+                let most = num(m, "hand_nm", 12.0);
+                push += (num(m, "hand_k", 8.0) * off).clamp(-most, most) * rig.ratio;
+            }
             let mut vel = h.rim_vel + push / j * DT;
             let bite = rub / j * DT;
-            vel = if vel.abs() <= bite { 0.0 } else { vel - bite * vel.signum() };
+            // (a rim runs through the hands at 900 degrees a second at the most)
+            let fastest = num(m, "rim_deg_s", 900.0) / DEG / rig.ratio;
+            vel = if vel.abs() <= bite { 0.0 } else { (vel - bite * vel.signum()).clamp(-fastest, fastest) };
             let x = h.rim + vel * DT / rig.lock_rad;
             h.rim_vel = if x.abs() > 1.0 { 0.0 } else { vel };
             h.rim = x.clamp(-1.0, 1.0);
@@ -215,6 +229,15 @@ fn pedals(m: &Value, h: &mut Hands, now: Seen, t: f64) -> (f64, f64) {
         }
         // The foot held where it is
         "hold" => (h.foot, 0.0),
+        // A driver's feet in a slide: `delay` s behind it the throttle eases to `throttle` over `ease_s` and the brake,
+        // `brake_before` until then, comes off over `off_s`
+        "ease" => {
+            let past = t - num(m, "delay", 0.2);
+            if past > 0.0 {
+                h.foot = toward(h.foot, num(m, "throttle", 0.15), 1.0 / num(m, "ease_s", 0.3));
+            }
+            (h.foot, num(m, "brake_before", 0.0) * (1.0 - past / num(m, "off_s", 0.15)).clamp(0.0, 1.0))
+        }
         "speed" => {
             let e = num(m, "kmh", 100.0) / 3.6 - now.v;
             h.speed_i = (h.speed_i + 0.4 * e * DT).clamp(-0.5, 1.0);
@@ -305,6 +328,10 @@ fn run(job: &Value, cars: &str, out: &str) -> Value {
     let v0 = num(job, "v0_kmh", 100.0) / 3.6;
     w.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, v0).expect("spawn");
     w.start_race(1, 1);
+    // The front axle's share of the brakes, over the one V4's calibration gives the car
+    if let Some(share) = job.get("front_share").and_then(Value::as_f64) {
+        w.cars_mut()[0].vehicle.set_brake_bias(share);
+    }
     if job.get("free_rack").and_then(Value::as_bool) == Some(true) {
         let c = &mut w.cars_mut()[0].vehicle;
         c.power_steering = None;
@@ -354,6 +381,11 @@ fn run(job: &Value, cars: &str, out: &str) -> Value {
                 let share = (v * det64::cos(b)) / now.vf.max(1.0);
                 for wh in &mut c.wheels {
                     wh.omega *= share;
+                }
+                // (the driven rears already spinning at `spin` times that)
+                let spin = num(s, "spin", 1.0);
+                for wh in &mut c.wheels[2..] {
+                    wh.omega *= spin;
                 }
             }
             if let Some(g) = p.get("hands") {
