@@ -12144,7 +12144,8 @@ export class DriveSession {
           const t0 = loggedFirstFrame && !firstFrameLog ? 0 : performance.now();
           startupMonitor?.begin();
           // V4's pose read again last thing before the draw: the car (and a view riding on it) turned and moved onto it
-          if (v4DrewCar && v4LateNudge && v4Play) {
+          // (not while a lead-in draws the car further back than V4 holds it: it would be pulled up to the start)
+          if (v4DrewCar && v4LateNudge && v4Play && !leadIn.active) {
             if (v4WaitOn) {
               const pressure = cpuPressure();
               v4DrawWait.plan(displayRate, !touchGraphics && governor.level === 0 && pressure !== "serious" && pressure !== "critical");
