@@ -2139,8 +2139,10 @@ export class CarHeadlights {
       lamp.pos.copy(_wetLampSum).divideScalar(count);
       lamp.color.setRGB(1, 0.07, 0.035).multiplyScalar(strength * Math.min(2, count));
       lamp.radiusM = size * 0.5;
-      lamp.dir = null;
-      lamp.coneCos = -2;
+      // Seen from ahead of the car its tail lamps are behind it: they shine backwards only
+      this.group.updateWorldMatrix(true, false);
+      lamp.dir = (lamp.dir ?? new THREE.Vector3()).set(0, 0, -1).transformDirection(this.group.matrixWorld);
+      lamp.coneCos = -0.2;
       n++;
     }
     return n;
