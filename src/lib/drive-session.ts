@@ -3556,6 +3556,8 @@ export class DriveSession {
         : null;
     /** The free-roam city's traffic (city-traffic.ts): in when its files are, and nothing waits for them */
     let cityTraffic: import("@/lib/render/city-traffic").CityTraffic | null = null;
+    /** Whose cars those are: the player's own, or in a private room the host's (room-traffic.ts) */
+    let roomTraffic: import("@/lib/traffic/room-traffic").RoomTraffic | null = null;
     const trafficNear: TrafficCar[] = [];
     let trafficNearCount = 0;
     const trafficFiles = freeRoam && !bareRequested() ? getActiveTrackSource().raw.traffic : undefined;
@@ -3564,6 +3566,7 @@ export class DriveSession {
         .then((m) => m.loadCityTraffic(trafficFiles, (Math.random() * 2 ** 32) >>> 0))
         .then(async (made) => {
           if (!made) return;
+          const { RoomTraffic } = await import("@/lib/traffic/room-traffic");
           const { group } = made.cars;
           venueNight?.light?.(group);
           // Later than the loading's warm-up: its programs are built before anything is drawn with them (WebGPU builds them as it draws)
@@ -3576,6 +3579,7 @@ export class DriveSession {
           made.play.ground = (x, z, y) => (physics.groundQuery?.query(x, z, y + 2, hit) ? hit.height : null);
           scene.add(group);
           cityTraffic = made;
+          roomTraffic = new RoomTraffic(made.play, multiplayerSync);
           if (profiling) (window as unknown as { __lcTraffic?: unknown }).__lcTraffic = made;
         }, (err) => console.warn("[traffic] the streets stay empty:", err));
     }
@@ -10375,7 +10379,7 @@ export class DriveSession {
           v4RemoteIncidents.drain(v4Remote.controller.transport?.view, v4RemoteFeed, (peerId, impactMs) => {
             const p = tailPeers.find((peer) => peer.peerId === peerId);
             if (p) onPeerHit(p, impactMs);
-            else cityTraffic?.play.hit(peerId, impactMs);
+            else roomTraffic?.hit(peerId, impactMs);
           });
         }
         if (v4Remote) v4RemoteFeed.begin();
@@ -10470,14 +10474,14 @@ export class DriveSession {
           vel,
           onPeerHit
         );
-        // A free-roam city's traffic, in the player's own drive only: a room has none yet (nobody would see the same cars)
-        if (cityTraffic && !inMenu) {
+        // A free-roam city's traffic: in the player's own drive, and in a private room the host's for everybody
+        if (cityTraffic && roomTraffic && (!inMenu || roomTraffic.busy)) {
           const { play } = cityTraffic;
           const { player, eye } = play.sim;
           const box = remoteContactBox(physics.vehicleId);
           const nose = tailVelScratch.set(0, 0, 1).applyQuaternion(otc.fromV4 ? otc.quat : physics.worldQuaternion);
           const flat = Math.hypot(nose.x, nose.z) || 1;
-          player.on = !watching;
+          player.on = !watching && !inMenu;
           player.dirX = nose.x / flat;
           player.dirZ = nose.z / flat;
           player.x = pos.x + player.dirX * box.centreAheadM;
@@ -10491,9 +10495,16 @@ export class DriveSession {
           [play.massKg, play.yawInertiaKgM2] = remoteContactMass(physics.vehicleId);
           eye.x = camera.matrixWorld.elements[12];
           eye.z = camera.matrixWorld.elements[14];
-          // (Autopilot laps the streets as a circuit, on both sides of the road and through the parked cars)
-          play.setLevel(multiplayerSync.lobby || physics.aiAutopilot ? "off" : trafficLevel(), trackEnv.weather.clockH);
-          play.advance(driving ? simDtS : 0, Date.now() / 1000);
+          roomTraffic.step({
+            dtS: dtSeconds,
+            driveDtS: driving ? simDtS : 0,
+            chosen: trafficLevel(),
+            // (Autopilot laps the streets as a circuit, on both sides of the road and through the parked cars)
+            level: physics.aiAutopilot ? "off" : trafficLevel(),
+            hour: trackEnv.weather.clockH,
+            trackId,
+            inMenu,
+          });
           if (v4Remote && !away) play.feed(v4RemoteFeed, Math.max(0, (performance.now() - nowMs) / 1000));
         }
         if (v4Remote) v4Remote.setRemoteCars(v4RemoteFeed.end());
@@ -12570,6 +12581,7 @@ export class DriveSession {
       haptics.stop();
       dualSense.stop();
       opponentAudio.dispose();
+      roomTraffic?.dispose();
       cityTraffic?.dispose();
       citySound?.dispose();
       spotter.dispose();
