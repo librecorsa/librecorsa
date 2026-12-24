@@ -372,7 +372,8 @@ fn bent_exit_lane_json() -> String {
         .collect();
     let mut cum = vec![0.0_f64; pts.len()];
     for i in 1..pts.len() {
-        cum[i] = cum[i - 1] + ((pts[i].0 - pts[i - 1].0).powi(2) + (pts[i].1 - pts[i - 1].1).powi(2)).sqrt();
+        let (dx, dz) = (pts[i].0 - pts[i - 1].0, pts[i].1 - pts[i - 1].1);
+        cum[i] = cum[i - 1] + (dx * dx + dz * dz).sqrt();
     }
     let m_at_z = |z: f64| cum[(((z - 20.0) / 2.0).round() as usize).min(pts.len() - 1)];
     let path: Vec<Value> = pts.iter().zip(&cum).map(|(&(x, z), &m)| json!({"m": m, "x": x, "y": 0.0, "z": z})).collect();
