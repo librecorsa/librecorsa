@@ -9,7 +9,7 @@
  * - a sprint follows its route: progress along it gives its split times and the next turn, and its finish line ends it
  *   only near the route's end, so no short cut to the line counts;
  * - it ends untimed when the car is put somewhere else (a flashback, back to the start), is another car, is away from the
- *   route for some seconds, or stands still for long.
+ *   route for some seconds, stands still for long, or the player gives it up.
  *
  * The lap of the map is nowhere in this. No DOM, no three.js, nothing kept but what is running.
  */
@@ -52,7 +52,7 @@ export interface StreetReading {
   autopilot: boolean;
 }
 
-export type SprintEnd = "moved" | "car" | "route" | "standing";
+export type SprintEnd = "moved" | "car" | "route" | "standing" | "quit";
 
 export interface SprintRun {
   readonly sprint: Sprint;
@@ -110,6 +110,11 @@ export class StreetEventRules {
     last.carId = now.carId;
     last.placement = now.placement;
     last.autopilot = now.autopilot;
+  }
+
+  /** The player gives the sprint under way up */
+  giveUp(): void {
+    this.end("quit");
   }
 
   private drive(now: StreetReading, dtS: number, wayM: number): void {
