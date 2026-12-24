@@ -329,7 +329,7 @@
       {"kmh":120,"water":1,"bias":0,"gear":2,"g":0.798,"best":0.583,"from":0.561,"lock":0.584,"wheel":0,"free":0.181,"catch":0.325},
       {"kmh":200,"water":1,"bias":0,"gear":3,"g":0.845,"best":0.615,"from":0.588,"lock":0.616,"wheel":1,"free":0.115,"catch":0.273}
     ]},
-    {"id":"lc-gt3","key":"1bb4e06d61ccb56a","bias":0.635, "windows": [
+    {"id":"lc-gt3","key":"029c84d8d93a5de6","bias":0.635, "windows": [
       {"kmh":70,"water":0,"bias":0,"gear":1,"g":1.565,"best":0.777,"from":0.751,"lock":0.778,"wheel":1,"free":0.516,"catch":0.649},
       {"kmh":100,"water":0,"bias":0,"gear":1,"g":1.674,"best":0.822,"from":0.783,"lock":0.823,"wheel":1,"free":0.497,"catch":0.653},
       {"kmh":120,"water":0,"bias":0,"gear":2,"g":1.718,"best":0.823,"from":0.794,"lock":0.824,"wheel":0,"free":0.509,"catch":0.67},
