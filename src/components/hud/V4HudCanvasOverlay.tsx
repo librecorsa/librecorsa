@@ -14,6 +14,7 @@
 import { useEffect, useRef } from "react";
 import { HudCanvasLayer, type HudCanvasLayout } from "./hud-canvas-layer";
 import type { SabHudRuntime } from "./sab-hud-source";
+import { hudEnd, hudStart } from "@/lib/perf-overlay/hud-clock";
 
 export interface V4HudCanvasOverlayProps {
   runtime: SabHudRuntime | null | undefined;
@@ -57,8 +58,10 @@ function ActiveOverlay({ runtime, layout }: { runtime: SabHudRuntime; layout?: H
 
     const frame = () => {
       raf = requestAnimationFrame(frame);
+      const startMs = hudStart();
       runtime.poll();
       layer?.draw();
+      hudEnd(startMs);
     };
 
     resize();

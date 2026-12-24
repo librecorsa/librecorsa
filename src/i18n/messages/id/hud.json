@@ -1522,7 +1522,8 @@
       "center": "Radar",
       "bottom-left": "Kiri bawah",
       "bottom-center": "Tengah bawah",
-      "bottom-right": "Kanan bawah"
+      "bottom-right": "Kanan bawah",
+      "performance": "Indikator performa"
     },
     "touchParts": {
       "steer": "Kemudi",
@@ -1943,9 +1944,46 @@
       "laps": "{count, plural, other {# lap}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Frame rate"
+  "perf": {
+    "label": "Performa",
+    "waiting": "Mengukur…",
+    "rows": {
+      "avg": "Rata-rata",
+      "low": "1% terendah",
+      "worst": "Terlambat",
+      "quality": "Grafis",
+      "picture": "Gambar",
+      "renderer": "Perender",
+      "script": "Skrip",
+      "scene": "Adegan",
+      "hud": "HUD",
+      "other": "Lainnya",
+      "card": "Kartu grafis",
+      "step": "Langkah fisika",
+      "load": "Beban fisika",
+      "delay": "Jeda fisika",
+      "draws": "Perintah gambar",
+      "triangles": "Segitiga",
+      "textures": "Tekstur",
+      "meshes": "Mesh",
+      "memory": "Memori",
+      "screen": "Layar",
+      "limit": "Batas FPS",
+      "auto": "Kualitas auto",
+      "ping": "Ping",
+      "loss": "Paket hilang"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n}%",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Tidak ada",
+      "off": "Mati",
+      "full": "Penuh",
+      "steps": "{level} dari {floor}"
+    }
   },
   "seatPrompt": {
     "text": "Kursi terlalu tinggi, terlalu jauh, atau pandangan terlalu lebar? Tahan <b>{key}</b> untuk menggeser kursi dan mengatur bidang pandang.",

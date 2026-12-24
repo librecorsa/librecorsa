@@ -4,6 +4,7 @@ import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/
 import { PAD_BRAKE_CURVES } from "@/lib/input/pad-brake";
 import { ffbCurveFromSlider, ffbCurveSliderValue } from "@/lib/input/ffb-shaper";
 import { presetChosen } from "@/lib/sim/player-aids";
+import { PERF_OVERLAY_LEVELS } from "@/lib/perf-overlay/levels";
 import { HELMET_CAM_STRENGTH_MAX, HELMET_CAM_STRENGTH_MIN } from "@/lib/render/head-motion";
 import { F1_WHEEL_CARS } from "@/lib/render/simhub-dash/choices";
 import { HOSTED_CONTENT } from "@/lib/hosted-content";
@@ -1276,6 +1277,14 @@ export const autoQualityMinScale = choice("select", {
   initial: () => defaultPlayerSettings().graphics.autoQualityMinScale.toFixed(1),
 });
 
+export const perfOverlay = choice("select", {
+  id: "perfOverlay",
+  get label() { return rt("perfOverlay.label"); },
+  hint: () => rt("perfOverlay.hint"),
+  options: () => PERF_OVERLAY_LEVELS.map((id) => ({ id, label: rt(`perfOverlay.options.${id}`) })),
+  ...hud("perfOverlay"),
+});
+
 export const driverBody = toggle({
   id: "driverBody",
   get label() { return rt("driverBody.label"); },
@@ -1425,13 +1434,6 @@ export const engineeringTelemetry = toggle({
   get label() { return rt("engineeringTelemetry.label"); },
   hint: () => rt("engineeringTelemetry.hint"),
   ...hud("engineeringTelemetry"),
-});
-
-export const fpsCounter = toggle({
-  id: "showFps",
-  get label() { return rt("showFps.label"); },
-  hint: () => rt("showFps.hint"),
-  ...hud("showFps"),
 });
 
 export const inputTrace = toggle({

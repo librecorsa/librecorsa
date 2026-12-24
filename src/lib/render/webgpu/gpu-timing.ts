@@ -16,6 +16,7 @@
  */
 import { InspectorBase, TimestampQuery, type WebGPURenderer } from "three/webgpu";
 import type * as THREE from "three";
+import { unionMs } from "../../perf-overlay/stamps";
 import type { GpuFrameTime, GpuPass, GpuTimer } from "../gpu-layer";
 import { currentPassScope } from "../pass-meter";
 
@@ -27,6 +28,14 @@ interface TimestampBackend {
   getTimestampFrames(type: string): number[];
   hasTimestampQuery(uid: string): boolean;
   getTimestamp(uid: string): number;
+  timestampQueryPool?: { render?: StampPool | null };
+}
+
+/** The pool three keeps its render passes' stamps in (r187) */
+interface StampPool {
+  resultBuffer: GPUBuffer | null;
+  /** The frames in the read-back last mapped */
+  frames: number[];
 }
 
 const backendOf = (renderer: THREE.WebGLRenderer) => (renderer as unknown as WebGPURenderer).backend as unknown as TimestampBackend;
@@ -138,6 +147,92 @@ export function createGpuTimer(renderer: THREE.WebGLRenderer, wanted: boolean): 
     return null;
   }
   return new WebGPUGpuTimer(renderer as unknown as WebGPURenderer);
+}
+
+export interface BusyTime {
+  /** Watches the pool three made, once it has one (before the read-back to be measured) */
+  attach(): void;
+  /** The card's busy time per frame of the read-back last mapped (ms), or null before one */
+  read(): number | null;
+  dispose(): void;
+}
+
+/**
+ * The performance overlay's figure from the stamps three reads back: the time the passes cover (perf-overlay/stamps.ts),
+ * read off the result buffer as three maps it. Null on the WebGL2 backend, which has no stamps
+ */
+export function createBusyTime(renderer: THREE.WebGLRenderer): BusyTime | null {
+  const backend = backendOf(renderer);
+  if (!backend.isWebGPUBackend) return null;
+  let pool: StampPool | null = null;
+  let buffer: GPUBuffer | null = null;
+  let busyMs: number | null = null;
+  const starts = new Float64Array(1024);
+  const ends = new Float64Array(1024);
+  // (the watch is the buffer's own property over the method it inherits)
+  const detach = () => {
+    if (buffer) delete (buffer as { getMappedRange?: unknown }).getMappedRange;
+    buffer = null;
+  };
+  return {
+    attach() {
+      const next = backend.timestampQueryPool?.render;
+      if (!next?.resultBuffer || next.resultBuffer === buffer) return;
+      detach();
+      pool = next;
+      const target = (buffer = next.resultBuffer);
+      const range = target.getMappedRange;
+      target.getMappedRange = (offset, size) => {
+        const mapped = range.call(target, offset, size);
+        busyMs = unionMs(new Uint32Array(mapped), starts, ends);
+        return mapped;
+      };
+    },
+    read: () => (busyMs === null || !pool || pool.frames.length === 0 ? null : busyMs / pool.frames.length),
+    dispose: detach,
+  };
+}
+
+/**
+ * The performance overlay's own timing where no timer above runs: one frame at a time (lib/perf-overlay/probe.ts).
+ * Timestamps are on only between `begin` and `end`, and that frame's passes are read back together. Null where the
+ * device writes none, or the Inspector resolves them itself.
+ */
+export function createFrameSampler(
+  renderer: THREE.WebGLRenderer,
+  out: (ms: number) => void
+): { begin(): void; end(drawn: boolean): void; dispose(): void } | null {
+  const backend = backendOf(renderer);
+  if (inspectorRequested()) return null;
+  if (backend.isWebGPUBackend ? !backend.device?.features.has("timestamp-query") : !backend.disjoint) return null;
+  const gpu = renderer as unknown as WebGPURenderer;
+  const busy = createBusyTime(renderer);
+  let live = true;
+  return {
+    begin() {
+      backend.trackTimestamp = true;
+    },
+    end(drawn) {
+      // Asked while timestamps are still on (three refuses with them off); the times come later
+      if (drawn) {
+        busy?.attach();
+        gpu
+          .resolveTimestampsAsync(TimestampQuery.RENDER)
+          .then((sum) => {
+            // (WebGPU: the time the passes cover, not three's sum of them)
+            const ms = busy ? busy.read() : sum;
+            if (live && typeof ms === "number" && ms > 0) out(ms);
+          })
+          .catch(() => {});
+      }
+      backend.trackTimestamp = false;
+    },
+    dispose() {
+      live = false;
+      busy?.dispose();
+      backend.trackTimestamp = false;
+    },
+  };
 }
 
 /** Opens three's Inspector on the renderer (loaded on demand: its own chunk) */

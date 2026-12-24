@@ -1522,7 +1522,8 @@
       "center": "Radar",
       "bottom-left": "Sol alt",
       "bottom-center": "Orta alt",
-      "bottom-right": "Sağ alt"
+      "bottom-right": "Sağ alt",
+      "performance": "Performans göstergesi"
     },
     "touchParts": {
       "steer": "Direksiyon",
@@ -1943,9 +1944,46 @@
       "laps": "{count, plural, one {# tur} other {# tur}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Kare hızı"
+  "perf": {
+    "label": "Performans",
+    "waiting": "Ölçülüyor…",
+    "rows": {
+      "avg": "Ortalama",
+      "low": "%1 düşük",
+      "worst": "En yavaş",
+      "quality": "Grafik",
+      "picture": "Görüntü",
+      "renderer": "İşleyici",
+      "script": "Betikler",
+      "scene": "Sahne",
+      "hud": "HUD",
+      "other": "Diğer",
+      "card": "Ekran kartı",
+      "step": "Fizik adımı",
+      "load": "Fizik yükü",
+      "delay": "Fizik gecikme",
+      "draws": "Çizim çağrısı",
+      "triangles": "Üçgen",
+      "textures": "Doku",
+      "meshes": "Model",
+      "memory": "Bellek",
+      "screen": "Ekran hızı",
+      "limit": "Kare sınırı",
+      "auto": "Oto kalite",
+      "ping": "Ping",
+      "loss": "Paket kaybı"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "%{n}",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Yok",
+      "off": "Kapalı",
+      "full": "Tam",
+      "steps": "{level}/{floor}"
+    }
   },
   "seatPrompt": {
     "text": "Koltuk çok mu yüksek, çok mu uzak, ya da görüş çok mu geniş? Koltuğu kaydırmak ve görüş açısını ayarlamak için <b>{key}</b> tuşunu basılı tut.",

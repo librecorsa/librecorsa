@@ -931,9 +931,15 @@
       "label": "Event input kontroler",
       "hint": "Membaca kontroler dari event input Chrome jika tersedia (di balik flag atau uji coba). Nilai sama, terkadang lebih baru."
     },
-    "showFps": {
-      "label": "Penghitung frame rate",
-      "hint": "Frame per detik di pojok kanan atas saat mengemudi"
+    "perfOverlay": {
+      "label": "Indikator performa",
+      "hint": "Frame rate dan waktu per frame saat mengemudi; Sedang menambah grafik, Lanjutan menunjukkan ke mana waktunya",
+      "options": {
+        "off": "Mati",
+        "basic": "Dasar",
+        "medium": "Sedang",
+        "advanced": "Lanjutan"
+      }
     },
     "gtLike": {
       "order": {

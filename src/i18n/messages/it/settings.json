@@ -931,9 +931,15 @@
       "label": "Eventi di input del controller",
       "hint": "Legge i controller dagli eventi di input di Chrome dove li offre (dietro un flag o una prova). Stessi valori, a volte più recenti."
     },
-    "showFps": {
-      "label": "Contatore frame rate",
-      "hint": "Frame al secondo nell’angolo in alto a destra mentre guidi"
+    "perfOverlay": {
+      "label": "Indicatore delle prestazioni",
+      "hint": "Frame al secondo e tempo per frame mentre guidi; Medio aggiunge un grafico, Avanzato mostra dove va il tempo",
+      "options": {
+        "off": "No",
+        "basic": "Base",
+        "medium": "Medio",
+        "advanced": "Avanzato"
+      }
     },
     "gtLike": {
       "order": {
