@@ -370,6 +370,14 @@ export class FfbShaper {
   }
 
   /**
+   * Something else is fading the force in (a flying lap's lead-in ramp, `scaleFfbShaped`): the fade after a reset is not
+   * multiplied onto it
+   */
+  skipResetFade(): void {
+    this.sinceResetS = Math.max(this.sinceResetS, FFB_RESET_FADE_S);
+  }
+
+  /**
    * Forgets the driving state: the next frame starts over (no rim speed against an old angle, no filter or guard carried
    * over), the physics' force fading in again. `fadeIn` false: the wheel kept getting the force from elsewhere (the
    * simulation worker's own shaper), so a frame worked out here next must not fade from nothing

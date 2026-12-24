@@ -138,7 +138,7 @@ console.log("\nWheel");
     onKerbLeft: true, onKerbRight: false, surface: "kerb", f12026: { absActive: true, tcActive: false, carId: "lc26" },
   } as unknown as CarTelemetry;
   const DT = 1 / 60;
-  const run = (hid: boolean, withLeadIn: boolean) => {
+  const run = (hid: boolean, withLeadIn: boolean, filterS = 0.05) => {
     const client = new WheelFfbClient();
     const sent: { f?: number; k?: number; a?: number; s?: number[] }[] = [];
     const hidOut: number[] = [];
@@ -146,7 +146,7 @@ console.log("\nWheel");
     inner.send = (m) => (sent.push(m), true);
     inner.keepConnection = () => {};
     if (hid) client.hidSink = (f) => hidOut.push(f);
-    const wheel = { ...DEFAULT_WHEEL_SETTINGS, ffbEnabled: true, hidFfb: hid, ffbFilterS: 0.05 };
+    const wheel = { ...DEFAULT_WHEEL_SETTINGS, ffbEnabled: true, hidFfb: hid, ffbFilterS: filterS };
     const lead = new LeadIn();
     if (withLeadIn) lead.start();
     const force: number[] = [];
@@ -175,6 +175,17 @@ console.log("\nWheel");
     check(`${name}: no force or buzz through the countdown, in a hard corner`, lead.limp && Math.abs(full) > 0.3, `(full force ${full.toFixed(2)})`);
     check(`${name}: comes in after GO without a step, to the force with no lead-in`, step < 0.05 * Math.abs(full) && Math.abs(lead.force.at(-1)! - full) < 1e-6, `largest step ${(step / Math.abs(full) * 100).toFixed(1)}% of full`);
     check(`${name}: a stop still zeroes it`, lead.zeroed);
+    // With no low-pass, every frame after GO is the full force times the ramp: the fade after a reset is not on top
+    const bare = run(hid, true, 0);
+    const want = new LeadIn();
+    want.start();
+    const off = Math.max(
+      ...bare.force.map((f, i) => {
+        want.update(DT);
+        return i < counted - 1 ? 0 : Math.abs(f - run(hid, false, 0).force[i] * want.ffbScale);
+      })
+    );
+    check(`${name}: the countdown's ramp is the only fade after GO`, off < 1e-3, `off by ${off.toExponential(1)}`);
   }
   // The worker's car: the page tells it each frame
   const client = new WheelFfbClient();

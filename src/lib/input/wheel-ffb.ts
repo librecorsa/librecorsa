@@ -423,6 +423,8 @@ export class WheelFfbClient {
       }
     } else if (driving && wheel.ffbEnabled) {
       const steerPad = wheel.steer ? findPad(pads, wheel.steer.padId) : undefined;
+      // (a lead-in's ramp is the only fade-in while it runs)
+      if (this.forceScale < 1) this.shaper.skipResetFade();
       const out = scaleFfbShaped(
         this.shaper.shape({
           telemetry,

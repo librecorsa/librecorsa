@@ -402,6 +402,8 @@ export class WorkerFfb {
     const hwDamper = useHid && this.hidDriver!.hasHardwareDamper();
     const v4 = this.v4;
     if (v4) telemetry = this.overV4(telemetry, v4);
+    // (a lead-in's ramp is the only fade-in while it runs)
+    if (this.scale < 1) this.shaper.skipResetFade();
     const out = scaleFfbShaped(
       this.shaper.shape({
         telemetry,
