@@ -55,10 +55,12 @@
       "The AI drivers no longer rub Monaco's left wall on the run to the line.",
       "\"Start race\" in the pause menu now closes the menu.",
       "Tilt steering: a tap no longer stops it on Chrome for Android, tablets made to be held sideways steer correctly, and Android tablets set to \"Desktop site\" read their controllers properly.",
-      "Force feedback now works on the Thrustmaster TS-PC Racer on Windows, thanks to a fix by Moamen Mostafa."
+      "Force feedback now works on the Thrustmaster TS-PC Racer on Windows, thanks to a fix by Moamen Mostafa.",
+      "I greyed out the settings that can't do anything with the controls or driving aids you're using, and each one says why. A steering or pedal help set to 0 % is now really off.",
+      "With a controller's steering assist off, I made the stick give less lock the faster you go, instead of full lock at any speed."
     ],
-    "commits": 1291,
-    "lastSha": "6f31c14f0cb151e1bc0846f3b3b7db9bd6d1bbc7"
+    "commits": 1294,
+    "lastSha": "70345e9cf179a73ca0dca0179322131dda2897ea"
   },
   {
     "date": "2026-12-14",
