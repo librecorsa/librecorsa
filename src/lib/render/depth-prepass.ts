@@ -15,15 +15,32 @@ import * as THREE from "three";
  * shaded draw puts there, whatever the two programs' rounding), and the scene's draws then run as before, in the same
  * order with the same depth test, writing their own depth: what was nearest still wins, what was hidden is still
  * hidden. Only surfaces whose shaded draw puts their vertices where three's own vertex stages do take part (opaque,
- * written depth, no cut-out, no polygon offset, no displacement, no patch that moves vertices: the crowds, the
- * drifting objects and the deformed tyres mark theirs with `markMovesVertices`; the wires' grown tubes are see-through),
- * and only what the camera's layers show: the circuit's meshes and the player's car's.
+ * written depth, no cut-out but the leaves below, no polygon offset, no displacement, no patch that moves vertices:
+ * the crowds, the drifting objects and the deformed tyres mark theirs with `markMovesVertices`; the wires' grown tubes
+ * are see-through), and only what the camera's layers show: the circuit's meshes and the player's car's.
+ *
+ * Leaves (24 Dec 2026): a wood's leaf cards stand many deep, and every one was shaded at every sample. A cut-out takes
+ * part once its shader's own code for the pixels it covers is given for the stand-in too (`patchStandIn`:
+ * leaf-shading.ts). It covers a little less there (CUT_MARGIN), so no pixel has its depth without its colour.
  */
 
 /** The layer the pre-pass draws (only it: the camera's own mask is put back after) */
 const PREPASS_LAYER = 30;
 /** How often the circuit is walked for its meshes (ms): a lamp, a level of detail or a cut-out switched since */
 const RESCAN_MS = 2000;
+
+/** How much higher a cut-out's stand-in cuts than the cut-out itself */
+const CUT_MARGIN = 0.08;
+
+/** What makes a cut-out's stand-in cover the pixels the cut-out covers */
+const standInPatches = new WeakMap<THREE.Material, (standIn: THREE.MeshBasicMaterial) => void>();
+
+/** Lets a cut-out take part: `patch` gives its stand-in the cut-out's own code for its alpha */
+export function patchStandIn(mat: THREE.Material, patch: (standIn: THREE.MeshBasicMaterial) => void): void {
+  standInPatches.set(mat, patch);
+}
+
+const isCutout = (m: THREE.Material) => m.alphaTest > 0 || m.alphaToCoverage;
 
 /** Marks a material whose shader moves its vertices (the pre-pass, with three's own vertex stages, leaves it out) */
 export function markMovesVertices(mat: THREE.Material): void {
@@ -35,7 +52,8 @@ function eligible(m: THREE.Material | null | undefined): m is THREE.Material {
   const s = m as THREE.MeshStandardMaterial & { isShaderMaterial?: boolean; isRawShaderMaterial?: boolean; alphaHash?: boolean };
   if (s.isShaderMaterial || s.isRawShaderMaterial) return false;
   if (!(s.isMeshStandardMaterial || (m as THREE.MeshLambertMaterial).isMeshLambertMaterial || (m as THREE.MeshPhongMaterial).isMeshPhongMaterial || (m as THREE.MeshBasicMaterial).isMeshBasicMaterial)) return false;
-  if (m.transparent || m.alphaTest > 0 || m.alphaToCoverage || s.alphaHash) return false;
+  if (m.transparent || s.alphaHash) return false;
+  if (isCutout(m) && !(standInPatches.has(m) && m.alphaTest > 0 && s.map && !s.alphaMap && m.opacity === 1)) return false;
   if (!m.depthTest || !m.depthWrite || !m.colorWrite || m.polygonOffset || m.blending !== THREE.NormalBlending) return false;
   if (s.wireframe || (s.displacementMap && s.displacementScale !== 0)) return false;
   if (m.clippingPlanes && m.clippingPlanes.length > 0) return false;
@@ -71,8 +89,14 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
   /** Where the car's meshes start in `meshes` */
   let carFrom = 0;
   let scannedAt = -Infinity;
-  /** The depth-only stand-ins, one per face side */
+  /** The depth-only stand-ins, one per face side; and one per cut-out */
   const depthBySide = new Map<THREE.Side, THREE.MeshBasicMaterial>();
+  const cutoutStandIns = new Map<THREE.Material, THREE.MeshBasicMaterial>();
+  const forget = (event: { target: THREE.Material }) => {
+    event.target.removeEventListener("dispose", forget);
+    cutoutStandIns.get(event.target)?.dispose();
+    cutoutStandIns.delete(event.target);
+  };
   const standIn = (side: THREE.Side): THREE.MeshBasicMaterial => {
     let m = depthBySide.get(side);
     if (!m) {
@@ -81,6 +105,25 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
       depthBySide.set(side, m);
     }
     return m;
+  };
+  const standInFor = (mat: THREE.Material): THREE.MeshBasicMaterial => {
+    if (!isCutout(mat)) return standIn(mat.side);
+    let own = cutoutStandIns.get(mat);
+    if (!own) {
+      own = standIn(mat.side).clone();
+      standInPatches.get(mat)!(own);
+      cutoutStandIns.set(mat, own);
+      mat.addEventListener("dispose", forget);
+    }
+    // (the cut-off and the coverage follow the graphics settings: alpha-coverage.ts)
+    own.map = (mat as THREE.MeshStandardMaterial).map;
+    own.alphaTest = Math.min(0.98, mat.alphaTest + CUT_MARGIN);
+    if (own.alphaToCoverage !== mat.alphaToCoverage || own.vertexColors !== mat.vertexColors) {
+      own.alphaToCoverage = mat.alphaToCoverage;
+      own.vertexColors = mat.vertexColors;
+      own.needsUpdate = true;
+    }
+    return own;
   };
   const scan = () => {
     const found: THREE.Mesh[] = [];
@@ -151,10 +194,10 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
         let swap: THREE.Material | THREE.Material[];
         if (Array.isArray(mat)) {
           if (!mat.every(eligible)) continue;
-          swap = mat.map((m) => standIn(m.side));
+          swap = mat.map(standInFor);
         } else {
           if (!eligible(mat)) continue;
-          swap = standIn(mat.side);
+          swap = standInFor(mat);
         }
         mesh.layers.enable(PREPASS_LAYER);
         taking.push(mesh);
@@ -200,6 +243,11 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
       lods = [];
       for (const m of depthBySide.values()) m.dispose();
       depthBySide.clear();
+      for (const [mat, own] of cutoutStandIns) {
+        mat.removeEventListener("dispose", forget);
+        own.dispose();
+      }
+      cutoutStandIns.clear();
     },
   };
 }

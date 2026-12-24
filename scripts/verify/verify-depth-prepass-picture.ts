@@ -1,12 +1,15 @@
 /**
  * The depth pre-pass (src/lib/render/depth-prepass.ts) writes depth only where the picture's own draw then puts a
  * surface: its levels of detail are the ones this camera picks, whichever camera picked last (a mirror's or the
- * reflection probe's eye is the car, a TV camera's may be 2 km from it).
+ * reflection probe's eye is the car, a TV camera's may be 2 km from it); and a leaf's stand-in cuts its own picture
+ * out, with the leaf's own code, a little tighter than the leaf.
  *
  *   node scripts/verify/run-verify.mjs depth-prepass-picture
  */
 import * as THREE from "three";
-import { createDepthPrepass } from "../../src/lib/render/depth-prepass";
+import { registerCutout, setAlphaToCoverage } from "../../src/lib/render/alpha-coverage";
+import { createDepthPrepass, markMovesVertices } from "../../src/lib/render/depth-prepass";
+import { leafShading } from "../../src/lib/render/leaf-shading";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = "") => {
@@ -90,6 +93,71 @@ const lodAt = (name: string, x: number) => {
   }
   check("a hidden level of detail keeps its pick", hidden.getCurrentLevel() === 0 && hidden.levels.every((l) => l.object.visible));
   check("one that is switched by hand is left alone", held.levels.every((l) => l.object.visible));
+  prepass.dispose();
+}
+
+{
+  const texture = () => new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  const cutout = (p: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
+    new THREE.MeshStandardMaterial({ map: texture(), alphaTest: 0.5, side: THREE.DoubleSide, ...p });
+  const leafy = (p: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
+    const m = cutout(p);
+    leafShading(m);
+    registerCutout(m);
+    return m;
+  };
+  const moving = leafy();
+  markMovesVertices(moving);
+  const leaf = leafy({ vertexColors: true });
+  const circuit = new THREE.Group();
+  circuit.add(
+    mesh("leaf", leaf),
+    mesh("otherLeaf", leafy()),
+    mesh("fence", cutout()),
+    mesh("movingLeaf", moving),
+    mesh("seeThroughLeaf", leafy({ opacity: 0.5 })),
+    mesh("maskedLeaf", leafy({ alphaMap: texture() }))
+  );
+  const scene = new THREE.Scene();
+  scene.add(circuit);
+  const view = new THREE.PerspectiveCamera();
+  const prepass = createDepthPrepass(() => false);
+  prepass.setRoot(circuit);
+  const draw = () => {
+    drawn = [];
+    prepass.draw(renderer, scene, view);
+    return drawn.find((d) => d.name === "leaf")?.material as THREE.MeshBasicMaterial;
+  };
+  const standIn = draw();
+  check("leaves take part; other cut-outs, moving, see-through and masked leaves don't", names() === "leaf,otherLeaf", names());
+  check(
+    "a leaf's stand-in: depth only, its picture, both sides, its vertex colours",
+    standIn.colorWrite === false && standIn.map === leaf.map && standIn.side === THREE.DoubleSide && standIn.vertexColors
+  );
+  check("cut a little tighter than the leaf", standIn.alphaTest > leaf.alphaTest && standIn.alphaTest < leaf.alphaTest + 0.15, `${standIn.alphaTest} > ${leaf.alphaTest}`);
+
+  // Both programs work the leaf's share of a pixel out with the same code, up to the alpha test
+  const alphaCode = (m: THREE.Material, lib: { vertexShader: string; fragmentShader: string }) => {
+    const shader = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
+    m.onBeforeCompile(shader as THREE.WebGLProgramParametersWithUniforms, renderer);
+    const from = shader.fragmentShader.indexOf("leafTexel");
+    return from < 0 ? "" : shader.fragmentShader.slice(from, shader.fragmentShader.indexOf("#include <alphatest_fragment>"));
+  };
+  const own = alphaCode(leaf, THREE.ShaderLib.physical);
+  check("the stand-in has the leaf's own code for its alpha", own.length > 50 && own === alphaCode(standIn, THREE.ShaderLib.basic));
+  check("and a program of its own", standIn.customProgramCacheKey() !== new THREE.MeshBasicMaterial().customProgramCacheKey());
+
+  // The graphics settings switch alpha-to-coverage and its cut-off
+  setAlphaToCoverage(true);
+  const soft = draw();
+  check("follows the leaf's coverage and cut-off", soft === standIn && soft.alphaToCoverage && soft.alphaTest > leaf.alphaTest && soft.alphaTest < 0.5, `${soft.alphaTest} > ${leaf.alphaTest}`);
+  setAlphaToCoverage(false);
+
+  let disposed = 0;
+  standIn.addEventListener("dispose", () => disposed++);
+  leaf.dispose();
+  check("a disposed leaf takes its stand-in with it", disposed === 1);
+  draw();
   prepass.dispose();
 }
 
