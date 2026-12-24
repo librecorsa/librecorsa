@@ -28,6 +28,8 @@ const AVERAGE_MS = 1000;
 const JUDGE_MS = 2000;
 const JUDGE_SAMPLES = 4;
 const GPU_OVER_RATIO = 1.05;
+/** The slack for WebGPU's covered time: a full card reads right at the frame time, and a little past it */
+const COVERED_OVER_RATIO = 1.25;
 /** The row appears after this many stretches running under their frames, so a bad timer's row doesn't come and go */
 const GPU_TRUSTED_AFTER = 3;
 
@@ -41,9 +43,9 @@ export interface GpuVerdict {
 }
 
 /** One stretch's averages into `verdict` */
-export function judgeGpuTime(verdict: GpuVerdict, gpuMs: number, frameMs: number): void {
+export function judgeGpuTime(verdict: GpuVerdict, gpuMs: number, frameMs: number, slack = GPU_OVER_RATIO): void {
   if (verdict.unusable) return;
-  if (gpuMs > frameMs * GPU_OVER_RATIO) {
+  if (gpuMs > frameMs * slack) {
     verdict.under = 0;
     if (++verdict.over >= 2) verdict.unusable = true;
   } else {
@@ -194,6 +196,7 @@ export class PerfProbe {
   private gpuMs = 0;
   private gpuFrames = 0;
   private readonly verdict: GpuVerdict;
+  private slack = GPU_OVER_RATIO;
   private judgedAtMs = -1;
   private judgeGpuMs = 0;
   private judgeGpuFrames = 0;
@@ -225,9 +228,13 @@ export class PerfProbe {
       this.judgeGpuMs += ms;
       this.judgeGpuFrames++;
     };
+    // (null on WebGL, whose timer's own number is all there is)
+    const busy = deps.webgpuBusy?.() ?? null;
+    if (busy) {
+      this.slack = COVERED_OVER_RATIO;
+      this.restore.push(() => busy.dispose());
+    }
     if (deps.gpuLayer.timer) {
-      const busy = deps.webgpuBusy?.() ?? null;
-      if (busy) this.restore.push(() => busy.dispose());
       this.restore.push(
         deps.gpuLayer.onGpuFrame((frame) => {
           busy?.attach();
@@ -378,7 +385,7 @@ export class PerfProbe {
     if (!this.ring.summary(nowMs, this.stats)) return null;
     if (this.advanced && this.judgedAtMs < 0) this.judgedAtMs = nowMs;
     if (this.advanced && nowMs - this.judgedAtMs >= JUDGE_MS && this.judgeGpuFrames >= JUDGE_SAMPLES && this.judgeFrames > 0) {
-      judgeGpuTime(this.verdict, this.judgeGpuMs / this.judgeGpuFrames, this.judgeFrameMs / this.judgeFrames);
+      judgeGpuTime(this.verdict, this.judgeGpuMs / this.judgeGpuFrames, this.judgeFrameMs / this.judgeFrames, this.slack);
       this.judgeGpuMs = this.judgeGpuFrames = this.judgeFrameMs = this.judgeFrames = 0;
       this.judgedAtMs = nowMs;
     }

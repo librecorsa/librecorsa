@@ -126,6 +126,10 @@ check('two running over drop it for the session', judged([under, under, under, o
 const lateBad = judged([[5.9, 12.2], [7, 9.9], [18.7, 10.6], [15.9, 9.2]]);
 check('a timer that goes over early is never shown', lateBad.unusable && !lateBad.seen);
 
+const loaded = verdict();
+for (let i = 0; i < 4; i++) judgeGpuTime(loaded, 9, 8.3, 1.25);
+check('a full WebGPU card a little past its frames is kept', loaded.seen && !loaded.unusable);
+
 // ---- WebGPU's passes overlap: the time they cover, not their sum
 
 /** Passes as the read-back holds them: nanosecond stamps in two 32-bit halves each, far past 2^32 */
