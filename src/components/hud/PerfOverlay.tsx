@@ -44,7 +44,7 @@ const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off"> }> = (
             {id === "head" ? tx("waiting") : null}
           </div>
           {/* The graph reads left to right, oldest first, in every language */}
-          {id === "stats" ? <canvas dir="ltr" aria-hidden className={`my-0.5 h-9 w-full sm:h-12 ${level === "advanced" ? "phone:h-7" : ""}`} /> : null}
+          {id === "stats" ? <canvas dir="ltr" aria-hidden className={`my-0.5 h-9 w-full sm:h-12 ${level === "advanced" ? "phone:h-6" : ""}`} /> : null}
         </React.Fragment>
       ))}
     </div>

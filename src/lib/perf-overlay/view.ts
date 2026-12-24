@@ -130,13 +130,13 @@ export function startPerfView(
   let hitchMs = Infinity;
   let screenHz: number | null = null;
 
-  const line = (hz: number) => {
+  const line = (hz: number, labelX: number) => {
     if (!context) return;
     const y = Math.round(height - (1000 / hz / GRAPH_MAX_MS) * height) + 0.5;
     context.fillStyle = colours.line;
     context.fillRect(0, y, columns.length * COLUMN_PX, 1);
     context.fillStyle = colours.label;
-    context.fillText(String(Math.round(hz)), 2, y - 1);
+    context.fillText(String(Math.round(hz)), labelX, y - 1);
   };
 
   const draw = () => {
@@ -156,9 +156,9 @@ export function startPerfView(
       }
     }
     context.font = "9px sans-serif";
-    line(60);
-    // The screen's own rate, where it is another one
-    if (screenHz !== null && Math.abs(screenHz - 60) > 3) line(screenHz);
+    line(60, 2);
+    // The screen's own rate, where it is another one (its number beside the 60: the two lines are close)
+    if (screenHz !== null && Math.abs(screenHz - 60) > 3) line(screenHz, 18);
   };
 
   const write = () => {
