@@ -1,6 +1,7 @@
 import { resolveCarToCarObbCollision, type RigidBodyCollisionCar } from "@/lib/sim/track-evolution";
 import type { V4RemoteFeed } from "@/lib/sim/v4-remote-cars";
 import { DRIVES, KIND_MASS, STRUCK, type TrafficCar, type TrafficModel } from "./car";
+import { dentCar } from "./dents";
 import { parkedShare, type TrafficLevel, trafficPerKm } from "./level";
 import type { TrafficNet } from "./net";
 import { STEP_S, TrafficSim } from "./sim";
@@ -210,7 +211,10 @@ export class TrafficPlay {
     const [dvx, dvz] = r.collided ? r.velDeltaB : [(nx * impactMs * me.massKg) / (me.massKg + other.massKg), (nz * impactMs * me.massKg) / (me.massKg + other.massKg)];
     const gains = dvx * nx + dvz * nz;
     const again = car.mode === STRUCK && sim.timeS - car.hitAt < SAME_HIT_S && car.vx * nx + car.vz * nz > gains * 0.8;
-    if (!again) sim.strike(car, other.vx + dvx, other.vz + dvz, car.spin + (r.collided ? r.yawDeltaB : 0));
+    if (!again) {
+      dentCar(car, first.contactX, first.contactZ, nx, nz, impactMs, me.massKg);
+      sim.strike(car, other.vx + dvx, other.vz + dvz, car.spin + (r.collided ? r.yawDeltaB : 0));
+    }
     this.onTouch?.(this.touch);
   }
 

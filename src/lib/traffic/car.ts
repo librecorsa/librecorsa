@@ -3,6 +3,8 @@
  * made once (sim.ts), so a car that leaves makes room for the next. No DOM, no three.js.
  */
 
+import { DENT_FLOATS, DENTS } from "./dents";
+
 export type TrafficKind = "car" | "van" | "truck" | "bus" | "taxi";
 
 /** A kind of car there is: the sizes the simulation needs of the drawn model (m) */
@@ -124,6 +126,9 @@ export class TrafficCar {
   spin = 0;
   stillS = 0;
   hitAt = 0;
+  /** What is bent (dents.ts), and how often that has changed */
+  readonly dents = new Float32Array(DENTS * DENT_FLOATS);
+  knocks = 0;
 
   // ---- Where it is drawn: under its middle, on the ground, and the way it looks (unit), now and a step ago
   x = 0;
@@ -167,7 +172,8 @@ export class TrafficCar {
     this.roundTo = NaN;
     this.asideAt = this.asideUntil = 0;
     this.heldS = this.keepsM = this.hornAt = this.hornUntil = this.changeAt = 0;
-    this.vx = this.vz = this.spin = this.stillS = this.hitAt = 0;
+    this.vx = this.vz = this.spin = this.stillS = this.hitAt = this.knocks = 0;
+    this.dents.fill(0);
     this.steer = this.rolled = this.lastRolled = this.climb = 0;
     this.blink = BLINK_OFF;
     this.braking = false;

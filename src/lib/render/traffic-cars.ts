@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { BLINK_HAZARD, BLINK_LEFT, BLINK_RIGHT, DRIVES, type TrafficCar, type TrafficKind } from "@/lib/traffic/car";
+import { BREAKS, DENT_FLOATS, dentShift, DENTS, hurtAt } from "@/lib/traffic/dents";
 import type { TrafficSim } from "@/lib/traffic/sim";
 import { getFlareTexture, HEADLIGHT_SPOT_HEIGHT_LIFT_M, LOW_BEAM_AIM_M, LOW_BEAM_AIM_Y_M, MERGED_SPOT_INTENSITY_MULT, type HeadlightBeam } from "./car-headlights";
 import { carShadowProxyMaterial } from "./car-shadow-proxy";
 import { CONTACT_SHADOW_RENDER_ORDER, contactShadowMaterial } from "./contact-shadow";
 import { SHADOW_PROXY_LAYER } from "./layers";
-import { LAMP_BRAKE, LAMP_LEFT, LAMP_LIGHTS, LAMP_RIGHT, type TrafficMaterial } from "./traffic-material";
+import { HEAD_L, HEAD_R, LAMP_BRAKE, LAMP_BROKEN, LAMP_LEFT, LAMP_LIGHTS, LAMP_RIGHT, TAIL_L, TAIL_R, type TrafficMaterial } from "./traffic-material";
 import type { DrawnModel } from "./traffic-models";
 
 /**
@@ -34,6 +35,11 @@ const BEAM_RANGE_M = 190;
 /** Room in the buffers, for each model and level and for what all share */
 const ROOM = [36, 140, 420];
 const ROOM_SHARED = 420;
+/** A wheel whose corner is pushed in moves with it by this much, and leans by this much for a metre (rad), at most so far */
+const WHEEL_GOES = 0.8;
+const WHEEL_LEANS = 1.1;
+const WHEEL_LEANS_MOST = 0.35;
+
 /** The body dips and rises with the pedals, this much (rad per m/s2) */
 const DIVE = 0.0065;
 
@@ -90,13 +96,15 @@ function paintOf(kind: TrafficKind, paint: number, out: THREE.Color): THREE.Colo
 
 /** How far the car that is put in came since the last frame (m): what Ultra's motion vectors go by, as its slot changes hands */
 const _move = new THREE.Vector3();
-const CAR_FLOATS = 8;
+/** ... and what is bent on it (traffic/dents.ts), or null: nothing */
+let _dents: Float32Array | null = null;
+const CAR_FLOATS = 8 + DENTS * DENT_FLOATS;
 
 /** One instanced draw: the parked cars' part first, then what moves */
 class Instances {
   readonly mesh: THREE.InstancedMesh;
   private readonly at: Float32Array;
-  /** r, g, b and the lamps' bits (`aCar`), then how far it came since the last frame (`aMove`) */
+  /** r, g, b and the lamps' bits (`aCar`), how far it came since the last frame (`aMove`), then its dents (`aDentA`..) */
   private readonly car: THREE.InstancedInterleavedBuffer | null;
   private readonly color: Float32Array | null;
   private readonly room: number;
@@ -112,6 +120,7 @@ class Instances {
       this.car.setUsage(THREE.DynamicDrawUsage);
       geometry.setAttribute("aCar", new THREE.InterleavedBufferAttribute(this.car, 4, 0));
       geometry.setAttribute("aMove", new THREE.InterleavedBufferAttribute(this.car, 3, 4));
+      ["aDentA", "aDentB", "aDentC"].forEach((name, k) => geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.car!, 4, 8 + k * DENT_FLOATS)));
     }
     if (kind === "colored") {
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3);
@@ -156,6 +165,8 @@ class Instances {
       a[k + 4] = _move.x;
       a[k + 5] = _move.y;
       a[k + 6] = _move.z;
+      if (_dents) a.set(_dents, k + 8);
+      else a.fill(0, k + 8, k + CAR_FLOATS);
     } else if (this.color) {
       this.color[i * 3] = r;
       this.color[i * 3 + 1] = g;
@@ -225,6 +236,7 @@ export interface TrafficLight {
 const _m = new Float32Array(16);
 const _w = new Float32Array(16);
 const _g = new Float32Array(16);
+const _shift = { x: 0, z: 0 };
 
 export class TrafficCars {
   /** Goes into the scene itself, not under the circuit: the sun's cached shadows would keep the cars where they were */
@@ -241,6 +253,9 @@ export class TrafficCars {
   /** The colour of the car in each place of the pool: for its id */
   private readonly paintId = new Int32Array(1024).fill(-1);
   private readonly paint = new Float32Array(1024 * 3);
+  /** Its broken lamps: worked out again when it has been hit again */
+  private readonly broken = new Uint8Array(1024);
+  private readonly brokenAt = new Uint16Array(1024);
   /** Where it was drawn last */
   private readonly shown = new Float32Array(1024 * 3);
   private readonly bays: number[] = [];
@@ -253,7 +268,7 @@ export class TrafficCars {
   private zoom = 1;
   private lit = false;
   /** The nearest with their headlights on: where they are and how far */
-  private readonly beamOf: { x: number; y: number; z: number; dirX: number; dirZ: number; climb: number; model: number; far: number }[] = Array.from({ length: BEAMS }, () => ({ x: 0, y: 0, z: 0, dirX: 0, dirZ: 1, climb: 0, model: 0, far: 0 }));
+  private readonly beamOf: { x: number; y: number; z: number; dirX: number; dirZ: number; climb: number; model: number; far: number; broken: number }[] = Array.from({ length: BEAMS }, () => ({ x: 0, y: 0, z: 0, dirX: 0, dirZ: 1, climb: 0, model: 0, far: 0, broken: 0 }));
   private beams = 0;
 
   constructor(
@@ -336,6 +351,11 @@ export class TrafficCars {
       paintOf(car.kind, car.paint, _color).toArray(this.paint, p);
       this.dive[index] = 0;
       this.level[index] = 255;
+      this.broken[index] = this.brokenAt[index] = 0;
+    }
+    if (this.brokenAt[index] !== car.knocks) {
+      this.brokenAt[index] = car.knocks;
+      this.broken[index] = this.brokenLamps(car);
     }
     const x = car.lastX + (car.x - car.lastX) * alpha;
     const y = car.lastY + (car.y - car.lastY) * alpha;
@@ -361,9 +381,18 @@ export class TrafficCars {
       (blinks && (car.blink === BLINK_RIGHT || car.blink === BLINK_HAZARD) ? LAMP_RIGHT : 0) +
       (lights ? LAMP_LIGHTS : 0);
     const rolled = car.lastRolled + (car.rolled - car.lastRolled) * alpha;
-    const far = this.place(car.model, x, y, z, dirX, dirZ, car.climb, this.dive[index], car.steer, rolled, this.paint[p], this.paint[p + 1], this.paint[p + 2], lamps, index);
-    if (this.glow && far < GLOW_M && (lights || (light.night > 0.3 && lamps > 0))) this.shine(car.model, x, y, z, dirX, dirZ, car.climb, far, lamps);
-    if (lights && far < BEAM_M) this.noteBeam(car.model, x, y, z, dirX, dirZ, car.climb, far);
+    const broken = this.broken[index];
+    _dents = car.knocks > 0 ? car.dents : null;
+    const far = this.place(car.model, x, y, z, dirX, dirZ, car.climb, this.dive[index], car.steer, rolled, this.paint[p], this.paint[p + 1], this.paint[p + 2], lamps + LAMP_BROKEN * broken, index);
+    _dents = null;
+    if (this.glow && far < GLOW_M && (lights || (light.night > 0.3 && lamps > 0))) this.shine(car.model, x, y, z, dirX, dirZ, car.climb, far, lamps, broken);
+    if (lights && far < BEAM_M && (broken & (HEAD_L | HEAD_R)) !== (HEAD_L | HEAD_R)) this.noteBeam(car.model, x, y, z, dirX, dirZ, car.climb, far, broken);
+  }
+
+  private brokenLamps(car: TrafficCar): number {
+    const { headAt, tailAt } = this.drawn[car.model].model;
+    const gone = (at: THREE.Vector3, side: number, bit: number) => (hurtAt(car.dents, side * at.x, at.y, at.z) >= BREAKS.lamp ? bit : 0);
+    return gone(headAt, 1, HEAD_L) | gone(headAt, -1, HEAD_R) | gone(tailAt, 1, TAIL_L) | gone(tailAt, -1, TAIL_R);
   }
 
   /** A car in the buffers of the level its distance asks for, with its wheels and shadows. Returns how far away it is */
@@ -388,10 +417,15 @@ export class TrafficCars {
     if (level === 0) {
       if (drawn.wheels) {
         const at = drawn.model.wheelsAt;
+        const dents = _dents;
+        _dents = null;
         for (let k = 0; k < at.length; k++) {
-          wheelMatrix(_w, _m, at[k], k % 2 === 0 ? steer : 0, rolled / drawn.model.wheelRadius, at[k].x < 0);
+          _shift.x = _shift.z = 0;
+          if (dents) dentShift(dents, at[k].x, at[k].y, at[k].z, _shift);
+          wheelMatrix(_w, _m, at[k], k % 2 === 0 ? steer : 0, rolled / drawn.model.wheelRadius, at[k].x < 0, _shift.x * WHEEL_GOES, _shift.z * WHEEL_GOES);
           drawn.wheels.put(_w, r, g, b, 0);
         }
+        _dents = dents;
       }
       basis(_w, x, y, z, dirX, dirZ, climb + dive);
       drawn.levels[0].put(_w, r, g, b, lamps);
@@ -409,13 +443,15 @@ export class TrafficCars {
   }
 
   /** The glow round a car's lamps that look at the camera */
-  private shine(model: number, x: number, y: number, z: number, dirX: number, dirZ: number, climb: number, far: number, lamps: number): void {
+  private shine(model: number, x: number, y: number, z: number, dirX: number, dirZ: number, climb: number, far: number, lamps: number, broken: number): void {
     const m = this.drawn[model].model;
     const facing = (dirX * (this.eye.x - x) + dirZ * (this.eye.z - z)) / Math.max(far, 1);
     const front = facing > 0;
     const strength = Math.abs(facing);
     if (strength < 0.12) return;
     const at = front ? m.headAt : m.tailAt;
+    const goneL = (broken & (front ? HEAD_L : TAIL_L)) !== 0;
+    const goneR = (broken & (front ? HEAD_R : TAIL_R)) !== 0;
     const lights = lamps >= LAMP_LIGHTS;
     const brakes = (lamps & LAMP_BRAKE) !== 0;
     if (lights || (brakes && !front)) {
@@ -423,12 +459,12 @@ export class TrafficCars {
       const k = front ? 0.12 + 0.88 * strength ** 6 : (0.35 + 0.65 * strength) * (brakes ? 1 : 0.36);
       const size = front ? 0.55 + far * 0.0075 : (brakes ? 0.5 : 0.36) + far * 0.0035;
       const [r, g, b] = front ? [0.95 * k, 0.9 * k, 0.8 * k] : [0.95 * k, 0.05 * k, 0.03 * k];
-      if (far > PAIR_M) this.quad(x, y, z, dirX, dirZ, climb, 0, at.y, at.z, size * 1.35, r, g, b);
-      else for (const side of [1, -1]) this.quad(x, y, z, dirX, dirZ, climb, side * at.x, at.y, at.z, size, r, g, b);
+      if (far > PAIR_M && !goneL && !goneR) this.quad(x, y, z, dirX, dirZ, climb, 0, at.y, at.z, size * 1.35, r, g, b);
+      else for (const side of [1, -1]) if (!(side > 0 ? goneL : goneR)) this.quad(x, y, z, dirX, dirZ, climb, side * at.x, at.y, at.z, size, r, g, b);
     }
     if (far > PAIR_M) return;
     for (const [bit, side] of TURNS) {
-      if (lamps & bit) this.quad(x, y, z, dirX, dirZ, climb, side * (m.width / 2 - 0.08), at.y, at.z, 0.42, 0.8 * strength, 0.3 * strength, 0.02);
+      if (lamps & bit && !(side > 0 ? goneL : goneR)) this.quad(x, y, z, dirX, dirZ, climb, side * (m.width / 2 - 0.08), at.y, at.z, 0.42, 0.8 * strength, 0.3 * strength, 0.02);
     }
   }
 
@@ -456,7 +492,7 @@ export class TrafficCars {
     this.glow!.put(_g, r, g, b);
   }
 
-  private noteBeam(model: number, x: number, y: number, z: number, dirX: number, dirZ: number, climb: number, far: number): void {
+  private noteBeam(model: number, x: number, y: number, z: number, dirX: number, dirZ: number, climb: number, far: number, broken: number): void {
     const { beamOf } = this;
     let i = this.beams;
     if (i === BEAMS) {
@@ -472,6 +508,7 @@ export class TrafficCars {
     b.climb = climb;
     b.model = model;
     b.far = far;
+    b.broken = broken;
     for (; i > 0 && beamOf[i - 1].far > far; i--) {
       beamOf[i] = beamOf[i - 1];
       beamOf[i - 1] = b;
@@ -489,7 +526,7 @@ export class TrafficCars {
       const along = model.headAt.z;
       slot.pos.set(b.x + b.dirX * along, b.y + up + b.climb * along, b.z + b.dirZ * along);
       slot.dir.set(b.dirX, b.climb - (up - LOW_BEAM_AIM_Y_M) / LOW_BEAM_AIM_M, b.dirZ).normalize();
-      slot.intensity = BEAM_INTENSITY * MERGED_SPOT_INTENSITY_MULT;
+      slot.intensity = BEAM_INTENSITY * MERGED_SPOT_INTENSITY_MULT * (b.broken & (HEAD_L | HEAD_R) ? 0.5 : 1);
       slot.range = BEAM_RANGE_M;
     }
     return from + this.beams;
@@ -540,8 +577,13 @@ function scaled(out: Float32Array, m: Float32Array, sx: number, sy: number, sz: 
   out[15] = 1;
 }
 
-/** A wheel's: at its place on the car `m`, turned by `steer` (rad, + to the right) and rolled by `roll` (rad); a right one looks the other way */
-function wheelMatrix(out: Float32Array, m: Float32Array, at: THREE.Vector3, steer: number, roll: number, right: boolean): void {
+/**
+ * A wheel's: at its place on the car `m`, turned by `steer` (rad, + to the right) and rolled by `roll` (rad); a right one
+ * looks the other way. One that was hit is pushed along by (`goesX`, `goesZ`) (m), its top further than its foot
+ */
+function wheelMatrix(out: Float32Array, m: Float32Array, at: THREE.Vector3, steer: number, roll: number, right: boolean, goesX: number, goesZ: number): void {
+  const lean = Math.min(Math.max(-goesX * WHEEL_LEANS, -WHEEL_LEANS_MOST), WHEEL_LEANS_MOST);
+  const [cl, sl] = [Math.cos(lean), Math.sin(lean)];
   const [cs, ss] = [Math.cos(steer), -Math.sin(steer)];
   // (turned about by half a circle, it rolls the other way round)
   const side = right ? -1 : 1;
@@ -550,13 +592,14 @@ function wheelMatrix(out: Float32Array, m: Float32Array, at: THREE.Vector3, stee
   const ax = [side * cs, 0, -side * ss];
   const az = [side * ss, 0, side * cs];
   for (let i = 0; i < 3; i++) {
-    const [mx, my, mz] = [m[i], m[4 + i], m[8 + i]];
+    const [ox, oy, mz] = [m[i], m[4 + i], m[8 + i]];
+    const [mx, my] = [ox * cl + oy * sl, oy * cl - ox * sl];
     const x = mx * ax[0] + mz * ax[2];
     const zed = mx * az[0] + mz * az[2];
     out[i] = x;
     out[4 + i] = my * cr + zed * sr;
     out[8 + i] = zed * cr - my * sr;
-    out[12 + i] = m[12 + i] + mx * at.x + my * at.y + mz * at.z;
+    out[12 + i] = m[12 + i] + ox * (at.x + goesX) + oy * at.y + mz * (at.z + goesZ);
   }
   out[3] = out[7] = out[11] = 0;
   out[15] = 1;

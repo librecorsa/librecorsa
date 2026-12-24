@@ -1,5 +1,6 @@
 import { resolveCarToCarObbCollision, type RigidBodyCollisionCar } from "@/lib/sim/track-evolution";
 import { DRIVES, STRUCK, type TrafficCar } from "./car";
+import { dentCar } from "./dents";
 import type { ParkedCars } from "./parked";
 import { STEP_S, type TrafficState } from "./state";
 
@@ -87,7 +88,10 @@ export class StruckCars {
     car.z += car.vz * DT;
     car.dirX = dirX * cos + dirZ * sin;
     car.dirZ = dirZ * cos - dirX * sin;
-    if (!this.inWall(car)) return;
+    const wall = this.inWall(car);
+    if (wall === 0) return;
+    const speed = Math.hypot(car.vx, car.vz);
+    if (speed > 0) dentCar(car, car.x + car.dirX * wall, car.z + car.dirZ * wall, -car.vx / speed, -car.vz / speed, speed, Infinity);
     car.x = x;
     car.z = z;
     car.dirX = dirX;
@@ -97,12 +101,13 @@ export class StruckCars {
     car.spin *= -0.3;
   }
 
-  private inWall(car: TrafficCar): boolean {
+  /** Which of its ends is in a wall: how far ahead of its middle (m), or 0 */
+  private inWall(car: TrafficCar): number {
     const { hides } = this.state.net;
     for (const at of [car.lengthM / 2, -car.lengthM / 2]) {
-      if (hides.inside(car.x + car.dirX * at, car.z + car.dirZ * at)) return true;
+      if (hides.inside(car.x + car.dirX * at, car.z + car.dirZ * at)) return at;
     }
-    return false;
+    return 0;
   }
 
   private meetOthers(car: TrafficCar, moves: boolean): void {
@@ -152,6 +157,8 @@ export class StruckCars {
       car.z += hit.posDeltaA[1];
       return;
     }
+    dentCar(car, hit.contactX, hit.contactZ, -hit.nx, -hit.nz, hit.impactSpeedMs, o.massKg);
+    dentCar(o, hit.contactX, hit.contactZ, hit.nx, hit.nz, hit.impactSpeedMs, car.massKg);
     car.x += hit.posDeltaA[0];
     car.z += hit.posDeltaA[1];
     car.vx += hit.velDeltaA[0];
