@@ -17,7 +17,7 @@ use crate::tyre_aux::{DirtSurface, advance_tread_dirt, wear_grip_multiplier};
 use crate::tyre_flash_thermal::step_band_flash_temps;
 use crate::tyre_pressure::tyre_gauge_pressure_of_gas;
 use crate::v4::PhysicsModel;
-use crate::v4::thermal_v4::{ThermalV4Input, ThermalV4Params, step_thermal_v4};
+use crate::v4::thermal_v4::{ThermalV4Input, ThermalV4Params, held_patch_heat, step_thermal_v4};
 use crate::wet_tyres::{
     SLICK_TRAITS, rim_wet_environment_cooling_wk, wet_external_gas_cooling_wk, wet_heat_scale, wet_road_cooling_wk, wet_wear_scale,
 };
@@ -329,6 +329,8 @@ impl VehiclePhysics {
                 strip_power_w[s] = self.v4.strip_energy_j[i][s] / span;
             }
         }
+        let rubbing_w = strip_power_w[0] + strip_power_w[1] + strip_power_w[2];
+        let tread_width_m = if w.is_front { td.front.width } else { td.rear.width };
         // The compound's sliding-heat settings, as V3 reads them: heat at the peak force rather than the force the
         // tyre makes (`slipHeatAtPeak`), and less of it the further over its optimum the tyre's pressure is
         // (`pressureHeat.slipGain`, more under it)
@@ -392,6 +394,9 @@ impl VehiclePhysics {
 
         let p = ThermalV4Params::from_runtime(rt, w.cold_pressure_psi, self.brake_compound);
         let c = &mut self.v4_heat.corners[i];
+        let rim_ms = w.omega * w.rolling_radius;
+        let held = held_patch_heat(rubbing_w * heat_scale, js::hypot(w.slip_vel_x, w.vy), rim_ms, w.fz, w.pressure_psi, tread_width_m);
+        c.step_held_patch(held, dt);
         // The wheel state is the store for the nodes V3 shares (a blanket, a setup or a pit stop may have set them)
         c.t_surf = w.band_temps_c;
         c.t_bulk = w.band_carcass_temps_c;

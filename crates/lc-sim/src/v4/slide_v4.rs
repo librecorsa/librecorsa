@@ -11,7 +11,8 @@
 //! m/s): all of the loss up to the peak, as before, and past it no more than it is there (`v_p`, the sliding speed the
 //! tyre has at its peak at this road speed), so `L` is a share of the peak the tyre has at that speed.
 //!
-//! The heat that stays in the tread (its skin and bulk, `tyre_flash_thermal`, `thermal_v4`) comes on top.
+//! The heat that stays in the tread (its skin and bulk, `tyre_flash_thermal`, `thermal_v4`) comes on top, and with it
+//! what a locked wheel loses more than a turning one, rubbing on one spot ([`crate::v4::thermal_v4::held_patch_heat`]).
 //!
 //! `L`, the share left at speed, and `v_fade` are a matter of the rubber and the road ([`Slide`]):
 //!

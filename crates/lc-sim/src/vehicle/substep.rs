@@ -776,9 +776,15 @@ impl VehiclePhysics {
                 let g1 = tyre.thermal.evaluate(w.band_carcass_temps_c[1] + k * (w.band_temps_c[1] - w.band_carcass_temps_c[1]));
                 let g2 = tyre.thermal.evaluate(w.band_carcass_temps_c[2] + k * (w.band_temps_c[2] - w.band_carcass_temps_c[2]));
                 let thermal_raw = sh[0] * g0 + sh[1] * g1 + sh[2] * g2;
+                let mut skin_c = w.band_flash_c;
+                if v4 {
+                    // V4: a locked wheel keeps the same stretch of tread on the road
+                    let held = self.v4_heat.corners[i].held_patch_k;
+                    skin_c = [skin_c[0] + held, skin_c[1] + held, skin_c[2] + held];
+                }
                 let dry_overheat_raw = evaluate_dry_overheat_grip(
                     &w.band_temps_c,
-                    &w.band_flash_c,
+                    &skin_c,
                     &w.band_carcass_temps_c,
                     &sh,
                     tyre.peak_window_c[1],
