@@ -26,6 +26,8 @@ CAR                 root node storing vehicle measurements in glTF extras
     WHEEL_RF_TYRE   tyre mesh as a single primitive (required by the tyre deformation shader)
 ```
 
+A model whose suspension is cut free of the body can carry it as `ARM_RF_1`, `ARM_RF_2`… under `BODY` (the corner, then a number), each with an `arm` extra: `kind` (`link`, `wishbone`, `trackrod` or `pushrod`), `tip` (its outer end in the model's frame) and, on an open upright that turns with the wheel, `steers`. The node's origin is the arm's root on the chassis, its local Z runs along a rod or along a wishbone's hinge. `src/lib/render/suspension-arms.ts` then keeps each one between the body and its wheel on the player's car.
+
 Coordinate system and metadata contract:
 
 - **Units and orientation:** Metres, `+X` to the car's left, `+Y` up, `+Z` forward, lowest tyre point resting at `y = 0`, and `X` centred across the four wheels.

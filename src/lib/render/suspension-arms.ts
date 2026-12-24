@@ -2,8 +2,9 @@ import * as THREE from "three";
 
 /**
  * Suspension arms of a car body whose porter cut them free (`ARM_xx_n` nodes with `arm` extras, see
- * `scripts/cars/port_qvist_f1.mjs`). The body they hang on is sprung and the wheels are not, so every frame each arm
- * turns about its root on the chassis to keep its outer end where the wheel's drum has it:
+ * `scripts/cars/port_qvist_f1.mjs` and `scripts/cars/audi_rs5_dtm/corners.py`). The body they hang on is sprung and the
+ * wheels are not, so every frame each arm turns about its root on the chassis to keep its outer end where the wheel's
+ * drum has it:
  *
  * - `link`: one root. It points at its outer end and stretches by the little the two move apart.
  * - `wishbone`: two roots. It swings about the line through them. The physics' hub rises straight up the car, while
@@ -12,11 +13,13 @@ import * as THREE from "three";
  *   at the outer end.
  * - `trackrod`: a link whose outer end also turns with the steered wheel; it keeps its length and slides across the
  *   car, as the rack moves it.
+ * - `pushrod`: a link that keeps its length and slides along itself, as the rocker at its root gives way.
  *
- * Links and wishbones do not follow the steering: a steered drum turns about their ends, and they pass through its
- * face.
+ * Links, wishbones and pushrods do not follow the steering unless their extras say so (`steers`): a steered drum turns
+ * about their ends, and they pass through its face. On an open wheel carrier the ends would part from their joints,
+ * since the rig turns a wheel about its own centre and not about its kingpin, so there they go with the carrier.
  */
-export type ArmKind = "link" | "wishbone" | "trackrod";
+export type ArmKind = "link" | "wishbone" | "trackrod" | "pushrod";
 
 export interface ArmHub {
   /** The corner's steer pivot (a child of the rig's root): rises and falls with the wheel, turns with the steering */
@@ -28,6 +31,8 @@ export interface ArmHub {
 interface Arm {
   obj: THREE.Object3D;
   kind: ArmKind;
+  /** Whether its outer end turns with the steered wheel */
+  steers: boolean;
   steer: THREE.Object3D;
   /** The outer end from the wheel's centre, in the car's axes */
   tipFromHub: THREE.Vector3;
@@ -74,7 +79,7 @@ export function createSuspensionArms(
 ): SuspensionArms | null {
   const arms: Arm[] = [];
   for (const obj of body.children) {
-    const data = (obj.userData as { arm?: { kind?: ArmKind; tip?: [number, number, number] } }).arm;
+    const data = (obj.userData as { arm?: { kind?: ArmKind; tip?: [number, number, number]; steers?: boolean } }).arm;
     const hub = hubs.get(obj.name.split("_")[1] ?? "");
     if (!data?.tip || !hub) continue;
     const tip = new THREE.Vector3().fromArray(data.tip);
@@ -84,6 +89,7 @@ export function createSuspensionArms(
     const arm: Arm = {
       obj,
       kind: data.kind ?? "link",
+      steers: data.kind === "trackrod" || data.steers === true,
       steer: hub.steer,
       tipFromHub: tip.clone().sub(hub.centre),
       pivot,
@@ -120,7 +126,7 @@ export function createSuspensionArms(
     _toBody.invert();
     for (const a of arms) {
       _target.copy(a.tipFromHub);
-      if (a.kind === "trackrod") _target.applyAxisAngle(UP, a.steer.rotation.y);
+      if (a.steers) _target.applyAxisAngle(UP, a.steer.rotation.y);
       _target.add(a.steer.position).applyMatrix4(_toBody);
       _reach.subVectors(_target, a.pivot);
       if (a.kind === "wishbone") {
@@ -147,6 +153,11 @@ export function createSuspensionArms(
         }
       }
       if (length < 1e-6) continue;
+      if (a.kind === "pushrod") {
+        a.obj.position.copy(a.pivot).addScaledVector(_reach, 1 - a.length / length);
+        a.obj.quaternion.setFromUnitVectors(a.dir, _reach.divideScalar(length)).multiply(a.rest);
+        continue;
+      }
       a.obj.quaternion.setFromUnitVectors(a.dir, _reach.divideScalar(length)).multiply(a.rest);
       a.obj.scale.z = length / a.length;
     }

@@ -24,6 +24,7 @@ import {
   type RigCorner,
   type WheelSeating,
 } from "@/lib/render/corner-rig";
+import { createSuspensionArms, type ArmHub, type SuspensionArms } from "@/lib/render/suspension-arms";
 import { singlePassTransparency } from "@/lib/render/static-scene";
 import { bodyFloorClearance, type StaticFloor } from "@/lib/render/body-floor";
 import { disableCarCastShadow } from "@/lib/render/car-shadow-proxy";
@@ -456,6 +457,8 @@ export function loadTemplate(url: string): Promise<THREE.Group | null> {
               const glbName = (obj.userData?.name as string | undefined) ?? obj.name;
               if (obj.name === "STEER" || variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
               if (extFxNodes.has(obj.name) || extFxNodes.has(glbName) || extNodeNameKeys(obj.name).some((k) => extFxNodes.has(k))) return true;
+              // Suspension arms move on their own (suspension-arms.ts)
+              if (obj.userData?.arm) return true;
               if (obj.name.startsWith("PART_")) return true;
               if (PRESERVED_BODY_NODE_RE.test(obj.name)) return true;
               const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
@@ -708,6 +711,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   let standInHelmet: DriverHelmet | null = null;
   let standInFigure: DriverFigure | null = null;
   let extFxCtrl: CarExtFxController | null = null;
+  let suspensionArms: SuspensionArms | null = null;
   let opponentWheel: THREE.Object3D | null = null;
   let disposed = false;
   // The compound the sidewalls show; the tyres are built when the model loads
@@ -809,6 +813,10 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
 
     const tyreMaterials = new Set<THREE.Material>();
     const hubs: THREE.Object3D[] = [];
+    // The suspension arms' corners, and the model's frame against the body's, read before anything is re-parented
+    const armHubs = new Map<string, ArmHub>();
+    const bodyNode = find("BODY");
+    const modelToBody = bodyNode ? relativeMatrix(bodyNode, car).invert() : null;
     WHEELS.forEach((wheelName, i) => {
       const wheel = find(wheelName);
       if (!wheel) return;
@@ -839,6 +847,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         hubs.push(hub);
       }
       root.add(steer);
+      armHubs.set(SIDE[i], { steer, centre });
 
       const tyreMesh = spin.getObjectByName(`${wheelName}_TYRE`) as THREE.Mesh | undefined;
       const tyre = tyreMesh?.isMesh
@@ -904,6 +913,9 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       placeholder.geometry.dispose();
     }
     chassisGroup.add(bodyGroup);
+    // A model whose suspension arms are nodes of their own: they follow the wheels on the player's car, and stay as they
+    // are drawn on an opponent's
+    suspensionArms = !options.opponent && body && modelToBody ? createSuspensionArms(body, root, armHubs, modelToBody) : null;
     // The player's car only: an AI car's extension effects copy its materials per car, and a rig made at a race's start
     // (a car near the player draws its own meshes) took the session's patches in the race's order, not the warm-up's,
     // so each copy built its program again after Drive (WebGL) or its pipeline (WebGPU). The AI cars keep the lamps,
@@ -1032,7 +1044,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       const twinStartMs = performance.now();
       shadowTwin = installShadowTwin(body, {
         skip: (obj) =>
-          obj.name === "STEER" || variantNodes.has(obj.name) || obj.name.startsWith("PART_") || extMoving.has(obj.name),
+          obj.name === "STEER" || variantNodes.has(obj.name) || obj.name.startsWith("PART_") || !!obj.userData?.arm || extMoving.has(obj.name),
       });
       if (shadowTwin) {
         const twin = shadowTwin;
@@ -1073,7 +1085,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
           ) {
             return;
           }
-          if (ledNodes.has(obj.name) || obj.userData?.mirror || /^MIRROR_\d+$/i.test(obj.name)) {
+          if (ledNodes.has(obj.name) || obj.userData?.arm || obj.userData?.mirror || /^MIRROR_\d+$/i.test(obj.name)) {
             addCloseDetail(obj);
             return;
           }
@@ -1098,6 +1110,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     clearBody = () => {
       extFxCtrl?.dispose();
       extFxCtrl = null;
+      suspensionArms = null;
       opponentLod?.dispose();
       opponentLod = null;
       driver?.dispose();
@@ -1198,6 +1211,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       steerPivot.rotateZ(t.steering * steerLockRad);
     }
     updateCorners(corners, roadWheel, wheelRotationRad, wheels, t.speedMs);
+    suspensionArms?.update();
     brakeGlow?.update(t.brakeTempsC);
     if (options.opponent) {
       const lod: 0 | 1 = wheels?.lod ?? 0;
