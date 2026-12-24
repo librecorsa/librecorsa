@@ -20,10 +20,15 @@
 //!   fig. 5.4.3 b: a racing compound on a circuit's surface, both measured, in a model of the patch. The force is down to
 //!   0.75 of its peak at 8 m/s of sliding and still falling. P. Haney's race tyre text has 30 % gone "within a few
 //!   degrees". A tread block of a racing compound at 27 m/s keeps 0.74 (arXiv 2602.22078, theory).
-//! - a road tyre's, [`ROAD`]: the same thesis's road compound keeps 0.93 at 8 m/s; on the road, TRB Research Record 621
-//!   (1976), fig. 5, at 13 m/s: 0.93 of the peak sideways on, 0.88 with the wheel locked.
-//! - any tyre's on a wet road, [`WET`]: the same TRB tests on wet concrete: 0.80 of the peak at 45°, 0.67 at 90°, 0.63
-//!   with the wheel locked. No rain tyre's figures were found.
+//! - a road tyre's, [`ROAD`]: it falls later than a slick and on to much the same share. The same thesis's road compound
+//!   keeps 0.93 at 8 m/s. Locked, a car tyre of 2010 on two dry asphalts keeps 0.74 to 0.82 at 32 km/h, 0.60 at 64 (so do
+//!   two others) and 0.58 to 0.65 at 100 (TRL PPR 496). That is one trailer on one test track, and whole cars lose less:
+//!   20 late ones stop about 12 % harder with ABS than with their wheels locked (SAE 2023-01-0616), which puts the locked
+//!   share at 0.82 to 0.87 over a stop. The law lies between the two: 0.85, 0.78 and 0.75, and 0.79 over a stop from 100.
+//!   Tyres of the 1960s and 70s fell less (0.88 locked at 13 m/s, TRB Research Record 621, fig. 5).
+//! - any tyre's on a wet road, [`WET`]: the same TRB tests on wet concrete at 13 m/s: 0.80 of the peak at 45°, 0.67 at 90°,
+//!   0.63 with the wheel locked. The tyre of 2010 on two wet asphalts, locked: 0.64 to 0.67 at 32 km/h, 0.49 to 0.52 at
+//!   100; the law's 0.73 and 0.61 keep the same distance from it as on a dry road. No rain tyre's figures were found.
 //!
 //! No measured force of a racing slick past 15° of slip was found either: the slick's level is good to about ± 0.08.
 
@@ -43,7 +48,7 @@ pub struct Slide {
 /// A racing slick (and a rain tyre on a dry road).
 pub const SLICK: Slide = Slide { level: 0.70, fade_ms: 3.0 };
 /// A road tyre, on a dry road.
-pub const ROAD: Slide = Slide { level: 0.87, fade_ms: 3.0 };
+pub const ROAD: Slide = Slide { level: 0.72, fade_ms: 12.0 };
 /// Any tyre, on a wet road.
 pub const WET: Slide = Slide { level: 0.60, fade_ms: 8.0 };
 
@@ -114,8 +119,19 @@ mod tests {
         let at = |s: Slide| s.share(8.0, 3.1);
         assert!((at(SLICK) - 0.75).abs() < 0.06, "{}", at(SLICK));
         assert!((at(ROAD) - 0.93).abs() < 0.04, "{}", at(ROAD));
-        // A road tyre at 13 m/s, sideways on and locked, dry and wet
-        assert!((ROAD.share(13.0, 1000.0) - 0.905).abs() < 0.04);
+        // A road tyre locked at 32, 64 and 100 km/h: above the trailer's highest, and below the tyres of the 1970s
+        for (kmh, trailer) in [(32.0, 0.82), (64.0, 0.61), (100.0, 0.65)] {
+            let locked = ROAD.share(kmh / 3.6, 1000.0);
+            assert!(locked > trailer && locked < 0.88, "{kmh} km/h: {locked}");
+        }
+        // And over a stop from 100 km/h (the road covered goes with the speed) what whole cars lose, or a little more
+        let (dv, n) = (0.1, 278);
+        let (kept, all) = (0..n).fold((0.0, 0.0), |(s, w), i| {
+            let v = (f64::from(i) + 0.5) * dv;
+            (s + v * ROAD.share(v, 1000.0), w + v)
+        });
+        assert!((0.77..0.87).contains(&(kept / all)), "{}", kept / all);
+        // Any tyre at 13 m/s on a wet road, locked and at 45°
         assert!((WET.share(13.0, 1000.0) - 0.65).abs() < 0.04);
         assert!((WET.share(13.0 * 0.707, 5.0) - 0.80).abs() < 0.05, "{}", WET.share(13.0 * 0.707, 5.0));
     }
