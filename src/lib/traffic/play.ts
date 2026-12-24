@@ -37,7 +37,7 @@ const SAME_HIT_S = 0.3;
 /** Traffic comes to rest in its queues for so long before anyone sees it (s) */
 const SETTLE_S = 12;
 
-/** The player's car against one of the traffic: for whatever wants to know (damage on traffic cars, the statistics) */
+/** The player's car against one of the traffic, for a room's guest to tell its host (room-guest.ts) */
 export interface TrafficTouch {
   car: TrafficCar;
   /** How fast they met (m/s) */
@@ -53,8 +53,6 @@ export class TrafficPlay {
   readonly sim: TrafficSim;
   /** How far the drawn moment is between the last step and the newest (0..1) */
   alpha = 1;
-  /** The player's car touched one of the traffic's */
-  onTouch: ((touch: TrafficTouch) => void) | null = null;
   /** The player's car's mass (kg) and yaw inertia (kg m2) */
   massKg = 1200;
   yawInertiaKgM2 = 1800;
@@ -230,7 +228,6 @@ export class TrafficPlay {
       sim.strike(car, other.vx + dvx, other.vz + dvz, car.spin + (r.collided ? r.yawDeltaB : 0));
       sim.state.crashed(car, null, true, first.contactX, first.contactZ, nx, nz, impactMs);
     }
-    this.onTouch?.(this.touch);
     return this.touch;
   }
 

@@ -494,7 +494,12 @@ console.log("Beside the player's drive");
   const { sim } = play;
   const feed = new V4RemoteFeed();
   const touches: TrafficTouch[] = [];
-  play.onTouch = (t) => void touches.push({ ...t });
+  const hits = play.hit.bind(play);
+  play.hit = (key, impactMs) => {
+    const t = hits(key, impactMs);
+    if (t) touches.push({ ...t });
+    return t;
+  };
   Object.assign(sim.eye, there);
   // In the wide street, which has cars parked along it
   const wide = small.lanes.filter((l) => l.junction < 0 && (l.left >= 0 || l.right >= 0));
