@@ -567,6 +567,7 @@
     "tipFreeCamera": "{freeKey} für freie Kamera, {tvKey} für Trackside-TV.",
     "tipLine": "Mit {key} schaltest du die Bremslinie ein oder aus.",
     "tipBoost": "Boost auf den Geraden einsetzen; die Batterie lädt beim Bremsen.",
+    "tipQuickMenu": "Beim Fahren öffnet {button} das Schnellmenü: Auto wechseln, Einstellungen und mehr.",
     "tipAltitude": "Höhe {altitude} m: Dünnere Luft verringert Abtrieb und Luftwiderstand.",
     "ready": "Bereit",
     "startingUp": "Wird gestartet",

@@ -567,6 +567,7 @@
     "tipFreeCamera": "Appuyez sur {freeKey} pour la caméra libre, {tvKey} pour la TV piste.",
     "tipLine": "Appuyez sur {key} pour afficher ou masquer la trajectoire de freinage.",
     "tipBoost": "Déployez le boost dans les lignes droites ; la batterie se recharge au freinage.",
+    "tipQuickMenu": "En roulant, appuyez sur {button} pour ouvrir le menu rapide : changer de voiture, réglages et plus.",
     "tipAltitude": "Altitude {altitude} m : l’air moins dense réduit l’appui et la traînée.",
     "ready": "Prêt",
     "startingUp": "Démarrage",

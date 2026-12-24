@@ -567,6 +567,7 @@
     "tipFreeCamera": "Premi {freeKey} per la camera libera, {tvKey} per la TV a bordo pista.",
     "tipLine": "Premi {key} per attivare o disattivare la linea di frenata.",
     "tipBoost": "Usa il boost sui rettilinei; la batteria si ricarica in frenata.",
+    "tipQuickMenu": "Mentre guidi, premi {button} per aprire il menu rapido: cambia auto, impostazioni e altro.",
     "tipAltitude": "Altitudine {altitude} m: l’aria più rarefatta riduce deportanza e resistenza.",
     "ready": "Pronto",
     "startingUp": "Avvio in corso",

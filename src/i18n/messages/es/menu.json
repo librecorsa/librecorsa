@@ -567,6 +567,7 @@
     "tipFreeCamera": "Pulsa {freeKey} para la cámara libre y {tvKey} para la TV de pista.",
     "tipLine": "Pulsa {key} para mostrar u ocultar la línea de frenada.",
     "tipBoost": "Usa el boost en las rectas; la batería se recarga al frenar.",
+    "tipQuickMenu": "Mientras conduces, pulsa {button} para abrir el menú rápido: cambiar de coche, ajustes y más.",
     "tipAltitude": "Altitud {altitude} m: el aire menos denso reduce la carga aerodinámica y la resistencia.",
     "ready": "Listo",
     "startingUp": "Iniciando",

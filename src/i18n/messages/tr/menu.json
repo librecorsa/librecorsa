@@ -567,6 +567,7 @@
     "tipFreeCamera": "Serbest kamera için {freeKey}, Pist Kenarı TV için {tvKey} tuşuna bas.",
     "tipLine": "Yarış çizgisini açıp kapatmak için {key} tuşuna bas.",
     "tipBoost": "Düzlüklerde takviye kullan; batarya frenlemede yeniden şarj olur.",
+    "tipQuickMenu": "Sürüş sırasında hızlı menüyü açmak için {button} tuşuna bas: araba değiştir, ayarlar ve daha fazlası.",
     "tipAltitude": "Rakım {altitude} m: hava daha ince olduğu için yere basma kuvveti ve hava direnci azalır.",
     "ready": "Hazır",
     "startingUp": "Başlatılıyor",

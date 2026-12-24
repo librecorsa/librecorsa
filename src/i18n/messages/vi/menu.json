@@ -567,6 +567,7 @@
     "tipFreeCamera": "Nhấn {freeKey} cho camera tự do, {tvKey} cho TV ven đường đua.",
     "tipLine": "Nhấn {key} để bật hoặc tắt đường chạy lý tưởng.",
     "tipBoost": "Xả năng lượng trên đoạn thẳng; pin sạc lại khi phanh.",
+    "tipQuickMenu": "Khi đang lái, nhấn {button} để mở menu nhanh: đổi xe, cài đặt và nhiều mục khác.",
     "tipAltitude": "Độ cao {altitude} m: không khí loãng hơn làm giảm cả lực ép lẫn lực cản gió.",
     "ready": "Sẵn sàng",
     "startingUp": "Đang khởi động",

@@ -567,6 +567,7 @@
     "tipFreeCamera": "Pressione {freeKey} para câmera livre e {tvKey} para TV de pista.",
     "tipLine": "Pressione {key} para alternar a linha de frenagem.",
     "tipBoost": "Libere o boost nas retas; a bateria recarrega na frenagem.",
+    "tipQuickMenu": "Ao dirigir, pressione {button} para abrir o menu rápido: trocar de carro, configurações e mais.",
     "tipAltitude": "Altitude {altitude} m: o ar rarefeito reduz downforce e arrasto.",
     "ready": "Pronto",
     "startingUp": "Iniciando",

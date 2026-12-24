@@ -567,6 +567,7 @@
     "tipFreeCamera": "按 {freeKey} 切换自由视角，按 {tvKey} 切换场边转播视角。",
     "tipLine": "按 {key} 开关刹车赛车线。",
     "tipBoost": "在直线释放加速助推；刹车时电池会自动充电。",
+    "tipQuickMenu": "驾驶时按 {button} 打开快捷菜单：更换车辆、设置等。",
     "tipAltitude": "海拔 {altitude} m：空气较稀薄，下压力与风阻皆会降低。",
     "ready": "就绪",
     "startingUp": "正在启动",

@@ -567,6 +567,7 @@
     "tipFreeCamera": "{freeKey} でフリーカメラ、{tvKey} でトラックサイドTVに切り替えます。",
     "tipLine": "{key} でブレーキングラインの表示を切り替えます。",
     "tipBoost": "直線でブーストをデプロイしましょう。バッテリーはブレーキングで回生されます。",
+    "tipQuickMenu": "走行中に {button} でクイックメニューを開くと、車の変更や設定などができます。",
     "tipAltitude": "標高 {altitude} m：空気が薄いためダウンフォースとドラッグが低下します。",
     "ready": "準備完了",
     "startingUp": "起動中",

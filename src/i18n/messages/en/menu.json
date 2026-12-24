@@ -567,6 +567,7 @@
     "tipFreeCamera": "Press {freeKey} for free camera, {tvKey} for trackside TV.",
     "tipLine": "Press {key} to toggle the braking line.",
     "tipBoost": "Deploy boost on straights; battery recharges under braking.",
+    "tipQuickMenu": "While driving, press {button} to open the quick menu: change car, settings and more.",
     "tipAltitude": "Altitude {altitude} m: thinner air reduces downforce and drag.",
     "ready": "Ready",
     "startingUp": "Starting up",

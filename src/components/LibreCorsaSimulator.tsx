@@ -3571,7 +3571,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         : touchVisible && vrState !== "on"
           ? tx("launchTouch")
           : tx("launchKey", { key: keyLabel(settings.keys.throttle[0]) });
-  /** What opens free roam's quick menu on the device in hand, for the launch hint there; null where nothing does */
+  /** What opens free roam's quick menu on the device in hand, for the launch hint and the loading screen; null where nothing does */
   const quickMenuControl = (): string | null => {
     if (!onFreeRoamMap()) return null;
     if (settings.device === "wheel") {
@@ -4780,6 +4780,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         freeCameraKey={settings.keys.freeCamera[0]}
         tvCameraKey={settings.keys.tvCamera[0]}
         lineKey={settings.keys.racingLine[0]}
+        quickMenuControl={quickMenuOpener}
         onStart={handleLoadingStart}
         onDone={handleLoadingDone}
       />

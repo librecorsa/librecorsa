@@ -567,6 +567,7 @@
     "tipFreeCamera": "按 {freeKey} 切換自由視角，按 {tvKey} 切換場邊轉播視角。",
     "tipLine": "按 {key} 開關煞車行車線。",
     "tipBoost": "在直線釋放加速助推；煞車時電池會自動充電。",
+    "tipQuickMenu": "駕駛時按 {button} 開啟快捷選單：更換車輛、設定等。",
     "tipAltitude": "海拔 {altitude} m：空氣較稀薄，下壓力與風阻皆會降低。",
     "ready": "就緒",
     "startingUp": "正在啟動",

@@ -567,6 +567,7 @@
     "tipFreeCamera": "{freeKey} 키는 자유 카메라, {tvKey} 키는 트랙사이드 TV입니다.",
     "tipLine": "{key} 키를 눌러 브레이킹 라인을 켜거나 끕니다.",
     "tipBoost": "직선에서 부스트를 사용하고 제동 시 배터리를 충전하십시오.",
+    "tipQuickMenu": "주행 중 {button} 버튼을 누르면 빠른 메뉴가 열립니다. 차량 변경, 설정 등을 할 수 있습니다.",
     "tipAltitude": "고도 {altitude} m: 공기가 희박해져 다운포스와 항력이 줄어듭니다.",
     "ready": "준비 완료",
     "startingUp": "시작하는 중",

@@ -164,6 +164,8 @@ export interface LoadingScreenProps {
   freeCameraKey?: string;
   tvCameraKey?: string;
   lineKey?: string;
+  /** Free roam: what opens its quick menu on the device in hand, as the player knows it. Its tip is then the one shown */
+  quickMenuControl?: string | null;
   /** Called once, as it goes on by itself (loaded): not inside a user gesture */
   onStart: () => void;
   /** Called once its own fade-out has finished */
@@ -196,6 +198,7 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
   freeCameraKey,
   tvCameraKey,
   lineKey,
+  quickMenuControl,
   onStart,
   onDone,
   exiting,
@@ -205,6 +208,7 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
   const layout = useKeyLayout();
   const tx = useTranslations("menu.loading");
   const tips = useMemo(() => {
+    if (quickMenuControl) return [tx("tipQuickMenu", { button: quickMenuControl })];
     const base = tipsFor(
       tx,
       keyLabel(cameraKey ?? "KeyC"),
@@ -214,7 +218,7 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
     );
     return BASE_ALTITUDE_M >= 1000 ? [altitudeTip(tx, BASE_ALTITUDE_M), ...base] : base;
     // Re-run when the layout is read (its identity changes): the key names follow it; and with the language
-  }, [layout, cameraKey, freeCameraKey, tvCameraKey, lineKey, tx]);
+  }, [layout, cameraKey, freeCameraKey, tvCameraKey, lineKey, quickMenuControl, tx]);
   const [tip, setTip] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);

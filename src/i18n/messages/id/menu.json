@@ -567,6 +567,7 @@
     "tipFreeCamera": "Tekan {freeKey} untuk kamera bebas, {tvKey} untuk TV Sisi Trek.",
     "tipLine": "Tekan {key} untuk menampilkan atau menyembunyikan garis pengereman.",
     "tipBoost": "Gunakan boost di lintasan lurus; baterai terisi ulang saat mengerem.",
+    "tipQuickMenu": "Saat mengemudi, tekan {button} untuk membuka menu cepat: ganti mobil, pengaturan, dan lainnya.",
     "tipAltitude": "Ketinggian {altitude} m: udara lebih tipis mengurangi downforce dan hambatan udara.",
     "ready": "Siap",
     "startingUp": "Memulai",

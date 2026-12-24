@@ -280,6 +280,7 @@
   "loading.tipFreeCamera": "{freeKey}, {tvKey}: key names, e.g. F7 and F8. Trackside TV = TV-style cameras beside the track.",
   "loading.tipLine": "{key}: a key name, e.g. R. The braking line is the drawn ideal line on the road.",
   "loading.tipBoost": "Boost = the hybrid battery's extra power.",
+  "loading.tipQuickMenu": "Loading screen tip on a free-roam map. {button}: a key or a controller's or wheel's button, e.g. 5, Y or Button 4. Quick menu, change car, settings: the words of hud.quickMenu.",
   "loading.tipAltitude": "{altitude}: metres above sea level, already formatted.",
   "loading.ready": "Loading finished.",
   "loading.startingUp": "Loading screen status before anything has started to arrive (the game's code is still starting). Short, like a status line.",
