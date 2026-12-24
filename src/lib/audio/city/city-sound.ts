@@ -31,6 +31,8 @@ export interface CitySoundFrame {
   wet: number;
   /** The traffic, while its cars are drawn */
   traffic: TrafficSim | null;
+  /** How much of a crowd is round the camera (render/city-people.ts); left out without people */
+  crowd?: number;
   dt: number;
 }
 
@@ -81,6 +83,7 @@ export class CitySound {
     const { place, last } = this;
     place.night = frame.night;
     place.rain = frame.rain;
+    place.crowd = frame.crowd;
     const speed = Math.hypot(x - last.x, y - last.y, z - last.z) / Math.max(frame.dt, 1e-3);
     if (speed < CUT_MS) place.speedMs += (speed - place.speedMs) * Math.min(1, frame.dt / 0.3);
     else this.streetIn = 0;

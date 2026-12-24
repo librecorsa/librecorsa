@@ -20,6 +20,8 @@ export interface CityPlace {
   /** From the listener to the nearest street's middle, and up from the street (m) */
   streetM: number;
   heightM: number;
+  /** How much of a crowd is really round the listener (0..1); left out where nobody is drawn */
+  crowd?: number;
 }
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
@@ -34,7 +36,10 @@ export function bedShares(at: CityPlace, out: Record<Bed, number>): void {
   // that hurries past leaves each one behind
   const pavement = clamp01(1 - (at.streetM - 12) / 40) * clamp01(1 - (at.heightM - 5) / 40);
   const hurry = clamp01((at.speedMs - 4) / 14);
-  out.people = (1 - 0.75 * night) * (1 - 0.8 * clamp01(at.rain)) * pavement * (1 - 0.8 * hurry);
+  // With people on the pavements it is theirs: fewer of them by night and in rain already
+  const low = clamp01(1 - (at.heightM - 5) / 40);
+  const near = at.crowd === undefined ? (1 - 0.75 * night) * (1 - 0.8 * clamp01(at.rain)) * pavement : clamp01(at.crowd) * low;
+  out.people = near * (1 - 0.8 * hurry);
 }
 
 export class CityBeds {
