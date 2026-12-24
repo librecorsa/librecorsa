@@ -4438,11 +4438,13 @@ def build_ac_kerb_mesh(phys_kerb_tris, xz, tan2, rgt2, yc, width, ds, off, extra
 # a kerb's length, and the same for every vertex at one spot, so a modelled slot or ridge keeps its depth
 KERB_SHIFT_SMOOTH_M = 1.0
 # Most a modelled kerb may lift a wheel over the ground beside it (m): Oschersleben's stand 12-18 cm over the gravel
-# beside them, Grobnik's 11-14 cm, and Assetto Corsa drives them at that height
+# beside them, Grobnik's 11-14 cm, and Assetto Corsa drives them at that height (`modelledKerbMaxRiseM`: another limit,
+# the Nordschleife's stand up to 24 cm over the road)
 MODELLED_KERB_MAX_RISE_M = 0.20
 # Steepest face of a modelled kerb the wheels ride (deg). Steeper ones (the walls of Willow's slots and its edges,
 # 30-90 deg) stay drawn but out of the physics mesh, where they are steps: their slope, smoothed into the flat tops
 # beside them at load, tilted the ground under a wheel by up to 68 deg and threw the drawn tyres up off the kerb
+# (`modelledKerbMaxFaceDeg`: another limit, for a circuit whose steepest faces are the kerb's own slope and no slots)
 MODELLED_KERB_MAX_FACE_DEG = 25.0
 # A drawn mesh with this share of its area on the physics kerb (within 5 cm of it) is drawn kerb, moved with it:
 # mods that drive on hidden 1KERB meshes draw their kerbs separately (Istanbul Park's rumble strips: all of them on it;
@@ -4535,7 +4537,8 @@ def apply_physics_patch(extra, path, skip=()):
     log(f'  physics patch {label}: ' + ', '.join(moved) + (f' (left out: {", ".join(skip)})' if skip else ''))
 
 
-def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, width, ds, off, extra, visual_items, cfg=None):
+def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, width, ds, off, extra, visual_items, cfg=None,
+                             own_heights=False):
     """`modelledKerbs`: the mod's own kerbs, as modelled, moved with the road under them.
 
     The converted road is rebuilt from the mod's (smoothed, crests limited), so it lies a few centimetres above or
@@ -4543,7 +4546,11 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
     KERB_SHIFT_SMOOTH_M: the kerb sits on the converted road as it sat on the mod's, keeping its height, ridges and slots.
     The kerb physics mesh (`Track_Surface_Kerb`) and the kerb meshes the mod also draws (1KERB nodes that are visible)
     get the same shift, so what is drawn is what the wheels touch, as in Assetto Corsa, and those drawn meshes are
-    tagged `keepShape` for the load-time fit to leave alone. Returns whether it built them.
+    tagged `keepShape` for the load-time fit to leave alone. `own_heights`: the road is laid on the mod's heights after
+    this and the ground beside it already lies there (`modRoadSurface: 'rows'` with `scanRunoff`), so the kerbs keep
+    their own: moved with the built road first, lifted out of that ground, and moved back with the road, they stood
+    above it by the difference. With `ownGround` nothing cuts through them and none is lifted. Returns whether it built
+    them.
     """
     if not phys_kerb_tris or not phys_road_tris:
         return False
@@ -4575,6 +4582,8 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
 
     def road_gap(x, z, y):
         """Converted road minus the mod's road at (x, z), the surfaces nearest height y; None where either is missing"""
+        if own_heights:
+            return 0.0
         ho = [h for h, _, _ in soup_o.hits(x, z) if abs(h - y) < 1.5]
         hm = [h for h, _, _ in soup_m.hits(x, z) if abs(h - y) < 1.5]
         if not ho or not hm:
@@ -4625,13 +4634,15 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
     cover = [np.asarray(m_pos, np.float64)[np.asarray(m_idx, np.int64).reshape(-1, 3)] + off
              for m_name, m_pos, m_idx, _ in extra
              if m_name in ('Track_Surface_Road', 'Track_Surface_Runoff', 'Track_Surface_Gravel', 'Track_Surface_Grass')
-             and len(m_idx)]
+             and len(m_idx) and not (own_heights and m_name == 'Track_Surface_Road')]
     T_c = np.concatenate(cover, 0)
     soup_c = srf.TriSoup(T_c, np.zeros(len(T_c), np.int32), np.zeros((len(T_c), 3), np.uint8))
     n_lifted = [0]
 
     def lift_uncovered(P):
         """P (n x 3, the mod's coordinates, already shifted): each point under a converted surface lifted onto it"""
+        if own_heights and cfg and cfg.get('ownGround'):
+            return P
         for k in range(len(P)):
             x, y, z = P[k]
             hs = [h for h, _, _ in soup_c.hits(x, z) if y - 0.05 < h <= y + MODELLED_KERB_COVER_M]
@@ -4670,7 +4681,8 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
     T_moved = V.reshape(-1, 3, 3)
     n_moved = np.cross(T_moved[:, 1] - T_moved[:, 0], T_moved[:, 2] - T_moved[:, 0])
     ny_moved = np.abs(n_moved[:, 1]) / np.maximum(np.linalg.norm(n_moved, axis=1), 1e-12)
-    T_kept = T_moved[ny_moved > math.cos(math.radians(MODELLED_KERB_MAX_FACE_DEG))]
+    max_face = float((cfg or {}).get('modelledKerbMaxFaceDeg') or MODELLED_KERB_MAX_FACE_DEG)
+    T_kept = T_moved[ny_moved > math.cos(math.radians(max_face))]
 
     # Optional outer grass-side back-ramp skirt: turns the sheer drop off the grass edge of tall 3D kerbs into a gentle
     # ~9 deg chamfer down to `soup_c`, so wheels climbing back from the grass onto the kerb never launch airborne.
@@ -5526,7 +5538,7 @@ def smooth_along_lap(D, ds, facet_m=0.0, wave_m=0.0, tol_m=0.0, round_m=None):
     return out
 
 
-def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_surfaces=False, smooth=None):
+def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_surfaces=False, smooth=None, kerbs_seated=False):
     """`modRoadSurface: 'rows'`: the road keeps its rows (1 m apart with `colliderRowsPerSample`) but takes its
     heights from the mod's road, for a road the 9-point profile cannot follow. An oval's flat apron meeting its 31°
     banking is a crease along the lap that the profile's fixed points (±2.5 m, ±5 m...) cut by up to 26 cm, and
@@ -5548,6 +5560,8 @@ def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_s
     MOD_ROAD_SCAN_FADE_M: that change is the bumps taken out of the road's edge, and carried a metre out in full it
     put them on the apron beside it (a metre past Daytona's edge on its T3-T4 banking, 0.56 g rms at 270 km/h against
     the mod's 0.18; 0.27 with the fade).
+    `kerbs_seated`: the modelled kerbs already stand at the mod's own heights too (build_modelled_kerb_mesh's
+    `own_heights`) and move with that ground.
     `xz`, `rgt`, `width`: the rows the colliders were built from (source world)"""
     i_road = next((i for i, e in enumerate(extra) if e[0] == 'Track_Surface_Road'), None)
     n = len(xz)
@@ -5718,7 +5732,7 @@ def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_s
     # The other surfaces meet it
     cen = G[:, 3, :][:, [0, 2]]
     tree = cKDTree(cen)
-    scan_names = ('Track_Surface_Runoff', 'Track_Surface_Gravel', 'Track_Surface_Grass')
+    scan_names = ('Track_Surface_Runoff', 'Track_Surface_Gravel', 'Track_Surface_Grass') + (('Track_Surface_Kerb',) if kerbs_seated else ())
 
     def shift(pos, Dx, full_m=MOD_ROAD_FIT_FULL_M, fade_m=MOD_ROAD_FIT_FADE_M):
         _, ii = tree.query(pos[:, [0, 2]])
@@ -5802,6 +5816,11 @@ FILL_GROUND_CELL_M = 0.25
 # `fillGround`: a face of the mod's ground standing this far or more over another (m) is the top of a wall or a post
 # the mod's drivable meshes have (Daytona's SAFER barrier 0.9 m up, its posts 4.7 m), not ground
 FILL_GROUND_OVER_M = 0.3
+# `ownGround`: the ground under a kerb lies at least this far under it (m), and the bands swept along the lap are kept
+# this far beside the model's own ground (m), behind the barriers it ends at
+KERB_BASE_CLEAR_M = 0.003
+OWN_GROUND_BESIDE_M = 4.0
+ROAD_EDGE_M = 0.8
 
 
 def indexed_tris(V):
@@ -6122,6 +6141,111 @@ def ground_kinds(extra, soup, off, xz, rgt, width, paved_extra=(), apron=None):
     log(f'  ground kinds: {n_in} run-off/gravel/grass faces, {cut} cut where the mod\'s ground under them changes, '
         f'{sum(len(np.concatenate(v)) if v else 0 for v in pools.values())} pieces; moved: '
         + ', '.join(f'{names[a]} to {names[b]} {v}' for (a, b), v in sorted(moved.items())))
+    return rest
+
+
+def road_edges(rest, own_road, off, xz, width):
+    """`ownGround`, at the road's edge. The lap's road surface is swept to the edge its rows carry, a few centimetres
+    to half a metre inside the model's own (the white line's strip, a widened corner), and between the two only the
+    road collider's margin held the wheels. The model's road faces that surface leaves open are laid beside it: road
+    within ROAD_EDGE_M of it, run-off further out. Then the margin goes where the model's ground lies: it is the road's
+    plane carried on, felt as asphalt, and stood up to 0.6 m over a ditch or a side road's edge."""
+    def tris(names):
+        return [np.asarray(P, np.float64)[np.asarray(F, np.int64).reshape(-1, 3)] for name, P, F, _ in rest
+                if name in names and len(F)]
+
+    def covered(T, by):
+        """the faces of T that `by` covers at their corners, along their sides and inside"""
+        by = np.concatenate(by)
+        soup = srf.TriSoup(by, np.zeros(len(by), np.int32), np.zeros((len(by), 1), np.uint8), cell=1.0)
+        at = np.array([[1, 1, 1], [48, 1, 1], [1, 48, 1], [1, 1, 48], [24, 24, 1], [1, 24, 24], [24, 1, 24],
+                       [4, 1, 1], [1, 4, 1], [1, 1, 4]], float)
+        at = np.einsum('ij,mjk->mik', at / at.sum(1, keepdims=True), T)
+        return soup.covers(at.reshape(-1, 3), 1.0).reshape(-1, len(at[0])).all(1)
+
+    T = np.concatenate([np.asarray(a, np.float64).reshape(-1, 3, 3) for a in own_road]) - off
+    up = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    size = np.linalg.norm(up, axis=1)
+    T, up = T[size > 1e-9], up[size > 1e-9]
+    T[up[:, 1] < 0] = T[up[:, 1] < 0][:, ::-1]
+    T = T[~covered(T, tris(('Track_Surface_Road', 'Track_Surface_Runoff')))]
+    tree = cKDTree(np.asarray(xz) - off[[0, 2]])
+    d, i = tree.query(T[:, :, [0, 2]].reshape(-1, 2))
+    beside = (d - np.asarray(width)[i] / 2).reshape(-1, 3).max(1) < ROAD_EDGE_M
+    for name, add in (('Track_Surface_Road', T[beside]), ('Track_Surface_Runoff', T[~beside])):
+        k = next((k for k, e in enumerate(rest) if e[0] == name), None)
+        if k is None or not len(add):
+            continue
+        _, P, F, ex = rest[k]
+        P2, F2 = indexed_tris(add.reshape(-1, 3))[:2]
+        rest[k] = (name, np.concatenate([np.asarray(P, np.float64), P2]),
+                   np.concatenate([np.asarray(F, np.int64).reshape(-1), np.asarray(F2, np.int64).reshape(-1) + len(P)]), ex)
+    log(f"  the road's own edge: {int(beside.sum())} faces beside the lap's road surface, {int((~beside).sum())} further out")
+    i_col = next((k for k, e in enumerate(rest) if e[0] == 'Track_Collider_Road' and len(e[2])), None)
+    if i_col is not None:
+        name, P, F, ex = rest[i_col]
+        F = np.asarray(F).reshape(-1, 3)
+        clear = covered(np.asarray(P, np.float64)[F], tris([e[0] for e in rest if e[0].startswith('Track_Surface_')]))
+        if clear.any() and not clear.all():
+            rest[i_col] = (name, P, F[~clear].reshape(-1), ex)
+            log(f"  the road collider's margin: {int(clear.sum())} of {len(F)} faces lie on that ground and go")
+    return rest
+
+
+def own_ground(extra, phys_tris, off, xz, width):
+    """`ownGround`: the model's own run-off, gravel and grass faces as the physics ground, instead of the bands swept
+    along the lap and laid on them: for a model whose road, kerbs and ground share their corners. A band's rows are a
+    metre apart and its columns further, so it cuts through the ground between them: on the Nordschleife it lay 3 cm
+    under the grass drawn behind the kerbs, and up to 8 cm over the hollows of the kerbs themselves, which it carried
+    the wheels over. The bands stay where the model has no ground of its own (behind the barriers), cut as `fillGround`
+    cuts the model's. Under a kerb the ground is the kerb's own faces laid flat: level with the road's edge beside
+    them, or KERB_BASE_CLEAR_M under a kerb that lies lower, so a kerb's rise (its `maxRiseM`, the height the AI drives
+    round) is how far it stands over the road. `xz`, `width`: the collider's rows (source space)"""
+    names = {'runoff': ('Track_Surface_Runoff', MAT_RUNOFF), 'gravel': ('Track_Surface_Gravel', MAT_GRAVEL),
+             'grass': ('Track_Surface_Grass', MAT_GRASS)}
+    mat_of = dict(names.values())
+    bands = [(np.asarray(P, np.float64)[np.asarray(F, np.int64).reshape(-1, 3)] + off, mat_of[name])
+             for name, P, F, _ in extra if name in mat_of and len(F)]
+    rest = [e for e in extra if e[0] not in mat_of]
+    road = next(e for e in rest if e[0] == 'Track_Surface_Road')
+    kerb = next((e for e in rest if e[0] == 'Track_Surface_Kerb' and len(e[2])), None)
+    under = []
+    if kerb is not None:
+        K = np.asarray(kerb[1], np.float64)
+        # the road's edge beside each point: along the line between the two corners of it nearest the point
+        F = np.asarray(road[2], np.int64).reshape(-1, 3)
+        sides, uses = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0,
+                                return_counts=True)
+        R = np.asarray(road[1], np.float64)[np.unique(sides[uses == 1])]
+        _, near = cKDTree(R[:, [0, 2]]).query(K[:, [0, 2]], k=2)
+        a, b = R[near[:, 0]], R[near[:, 1]]
+        ab = (b - a)[:, [0, 2]]
+        f = np.clip(((K - a)[:, [0, 2]] * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-9), 0.0, 1.0)
+        edge = a[:, 1] + f * (b[:, 1] - a[:, 1])
+        K = np.column_stack([K[:, 0], np.minimum(edge, K[:, 1] - KERB_BASE_CLEAR_M), K[:, 2]])
+        under = [K[np.asarray(kerb[2], np.int64).reshape(-1, 3)] + off]
+    counts = []
+    for kind, (name, _) in names.items():
+        own = phys_tris[kind] + (phys_tris['pit'] if kind == 'runoff' else [])
+        T = [np.asarray(a, np.float64).reshape(-1, 3, 3) for a in own] + (under if kind == 'runoff' else [])
+        if not T:
+            continue
+        T = np.concatenate(T)
+        up = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+        size = np.linalg.norm(up, axis=1)
+        T, up = T[size > 1e-9], up[size > 1e-9]
+        T[up[:, 1] < 0] = T[up[:, 1] < 0][:, ::-1]
+        rest.append((name, *indexed_tris(T.reshape(-1, 3) - off), {'surface': kind}))
+        counts.append(f'{kind} {len(T)}')
+    log(f"  the model's own ground: {', '.join(counts)} faces")
+    rest = road_edges(rest, phys_tris['road'], off, xz, width)
+    if bands:
+        T = np.concatenate([a for a, _ in bands])
+        mats = np.concatenate([np.full(len(a), m) for a, m in bands])
+        own = np.concatenate([np.asarray(P, np.float64)[:, [0, 2]] + off[[0, 2]] for name, P, F, _ in rest if name in mat_of])
+        near = cKDTree(own).query(T.mean(1)[:, [0, 2]], distance_upper_bound=OWN_GROUND_BESIDE_M)[0] < OWN_GROUND_BESIDE_M
+        soup = srf.TriSoup(T[near], mats[near], np.zeros((int(near.sum()), 1), np.uint8))
+        rest = fill_ground(rest, soup, off, xz, width, math.inf)
     return rest
 
 
@@ -6795,6 +6919,9 @@ def build_from_sources(tid, cfg, args, src):
         # the run-off, gravel and grass are the mod's own heights from the road's edge (collider_meshes'
         # blend_surfaces): the sim leaves them as they are rather than fitting them to the road's plane
         data['metadata']['mesh']['scanRunoff'] = True
+    if cfg.get('ownGround'):
+        # they are the model's own faces and meet its road at the edge: the sim cuts nothing off the road there
+        data['metadata']['mesh']['ownGround'] = True
     if p2p:
         p2p_track_data(data, cfg, n, ds, L, finS, endS, stS, splitS, dead, pos3)
     surf_table = parse_surface_overrides(data_dir) or {}
@@ -6809,7 +6936,8 @@ def build_from_sources(tid, cfg, args, src):
         # stand 2.8-5.5 cm over the run-off and gravel at their outer edge, where the 2.6 cm cap sank the wheel into them
         surf_table['kerb']['bumpHeightM'] = 0.0
         surf_table['kerb']['maxRiseM'] = (
-            round(float(cfg['kerbMaxRiseM']) + 0.015, 3) if cfg.get('kerbMaxRiseM') else MODELLED_KERB_MAX_RISE_M
+            round(float(cfg['kerbMaxRiseM']) + 0.015, 3) if cfg.get('kerbMaxRiseM')
+            else float(cfg.get('modelledKerbMaxRiseM') or MODELLED_KERB_MAX_RISE_M)
         )
     data['metadata']['surfaceTable'] = surf_table
 
@@ -6976,9 +7104,11 @@ def build_from_sources(tid, cfg, args, src):
             resolve_physics_patch_path(rel)
             apply_physics_patch(extra, rel,
                                 skip=('Track_Surface_Kerb',) if modelled_kerbs else ())
+        kerbs_seated = modelled_kerbs and cfg.get('modRoadSurface') == 'rows' and bool(cfg.get('scanRunoff'))
         if modelled_kerbs:
             if not build_modelled_kerb_mesh(phys_tris['kerb'], phys_tris['road'], xz, tan2, rgt2, width, ds, off, extra,
-                                            src.get('visual_items', ()), cfg=cfg):
+                                            src.get('visual_items', ()), cfg=cfg, own_heights=kerbs_seated):
+                kerbs_seated = False
                 # No modelled kerb mesh after all: the kerb entry goes back to the one without the modelled kerbs'
                 # settings, in the written file as it is now (apply_street_hairpin_margin may have rewritten it)
                 data['metadata']['surfaceTable']['kerb'] = kerb_surface
@@ -6993,10 +7123,13 @@ def build_from_sources(tid, cfg, args, src):
         if cfg.get('modRoadSurface') == 'rows':
             # the mod's paved run-off too: a road's edge may lie on it (Daytona's apron, below the banking's crease)
             follow_mod_road_rows(extra, phys_tris['road'] + phys_tris['runoff'], off, c_xz, c_rgt, c_width,
-                                 scan_surfaces=bool(cfg.get('scanRunoff')), smooth=cfg.get('modRoadSmooth'))
+                                 scan_surfaces=bool(cfg.get('scanRunoff')), smooth=cfg.get('modRoadSmooth'),
+                                 kerbs_seated=kerbs_seated)
         elif cfg.get('modRoadSurface'):
             use_mod_road_surface(extra, phys_tris['road'], off, c_xz, c_rgt, c_width)
-        if cfg.get('pavedOffLap') or c_apron is not None:
+        if cfg.get('ownGround'):
+            extra = own_ground(extra, phys_tris, off, c_xz, c_width)
+        elif cfg.get('pavedOffLap') or c_apron is not None:
             # after the heights are final: the faces are only renamed and cut, their surface kept
             extra = ground_kinds(extra, soup, off, c_xz, c_rgt, c_width,
                                  (MAT_ROAD, MAT_KERB) if cfg.get('pavedOffLap') else (), c_apron)
