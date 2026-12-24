@@ -338,6 +338,8 @@ def sides(k, zones_right):
     c = V.mean(0)
     inner, walls = recess(V, T, lambda P: P + [-0.075, -0.080, 0.0])
     k.add("titanium", walls, side=0, solid=False, angle=40)
+    # the bore turns out of sight 60 mm in: closed there, black with soot
+    k.add("void", (V + [-0.030, -0.052, 0.0], [tuple(t) for t in T] + [tuple(t[::-1]) for t in T]), side=0, solid=False)
     k.add("void", inner, side=0, solid=False)
     a = np.linspace(0, 2 * np.pi, 41)
     rim = skin(np.stack([1.513 + 0.090 * np.cos(a[:-1]), np.full(40, 1.0), 0.364 + 0.065 * np.sin(a[:-1])], 1), (0, -1, 0))

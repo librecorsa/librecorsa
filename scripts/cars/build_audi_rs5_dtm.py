@@ -35,6 +35,7 @@ DATA = os.path.join(HERE, "audi_rs5_dtm")
 sys.path[:0] = [p for p in (DATA, os.path.join(HERE, "lc_gt3_v2"), HERE) if p not in sys.path]
 
 import build_lc_gt3_body as v1  # noqa: E402
+import field as F  # noqa: E402
 import kit as KIT  # noqa: E402
 import livery as LV  # noqa: E402
 import parts as PARTS  # noqa: E402
@@ -226,20 +227,74 @@ def trim(objs, planar=1.5, ratio=None):
     return objs
 
 
-def into_tub(objs):
+def _grid(n):
+    return np.array([(i, j, n - i - j) for i in range(n + 1) for j in range(n + 1 - i)]) / n
+
+
+_COARSE, _FINE = _grid(5), _grid(26)
+
+
+def outside(P):
+    """How far points in Blender's frame lie outside the bodywork, metres (negative inside), and the way out"""
+    x = P[:, 1] + v1.WHEELBASE / 2
+    sgn = np.where(P[:, 0] > 0, -1.0, 1.0)                    # Blender's +X is the car's left
+    R = np.stack([x, np.abs(P[:, 0]), P[:, 2] - KIT.RIDE_F - x * ((KIT.RIDE_R - KIT.RIDE_F) / v1.WHEELBASE)], 1)
+    f = F.at(SH.outer_field, R)
+    def way(m):
+        g = F.gradient(SH.outer_field, R[m])
+        g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)
+        return np.stack([-g[:, 1] * sgn[m], g[:, 0], g[:, 2]], 1)
+    return f, way
+
+
+def into_tub(objs, clear=0.004):
     """The LC-GT3's cabin reaches out to its sills. Here the monocoque's sides stand 0.60 m off the centre line under the
-    door line, with the side ducts outside them, and the rear wheels' houses come in to 0.58 m"""
+    door line, with the side ducts outside them, and the rear wheels' houses come in to 0.58 m. Whatever still comes
+    within `clear` of the bodywork's surface is pushed back under it."""
     for o in objs:
-        if o.type != "MESH":
+        if o.type != "MESH" or not len(o.data.polygons):
             continue
-        co = np.empty(len(o.data.vertices) * 3, np.float32)
-        o.data.vertices.foreach_get("co", co)
-        P = co.reshape(-1, 3)
+        me = o.data
+        co = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        P = co.reshape(-1, 3).astype(np.float64)
         lim = np.where(P[:, 2] < 0.345, 0.588, 9.0)
         lim = np.where((P[:, 1] > 0.93) & (P[:, 2] < 0.72), 0.565, lim)
         P[:, 0] = np.clip(P[:, 0], -lim, lim)
-        o.data.vertices.foreach_set("co", co)
-        o.data.update()
+        for _ in range(12):
+            me.vertices.foreach_set("co", P.astype(np.float32).ravel())
+            me.update()                                      # a polygon can split into other triangles once it has moved
+            me.calc_loop_triangles()
+            T = np.empty(len(me.loop_triangles) * 3, np.int32)
+            me.loop_triangles.foreach_get("vertices", T)
+            T = T.reshape(-1, 3)
+            q = np.einsum("sk,tkc->tsc", _COARSE, P[T])
+            f, _ = outside(q.reshape(-1, 3))
+            f = f.reshape(q.shape[:2])
+            most, at = f.max(1), q[np.arange(len(T)), f.argmax(1)]
+            # a long triangle can cross a groove between two of those points
+            long = np.nonzero((most > -0.05) & (np.linalg.norm(P[T] - P[np.roll(T, 1, 1)], axis=2).max(1) > 0.03))[0]
+            for i in np.array_split(long, len(long) // 1000 + 1):
+                if len(i):
+                    q = np.einsum("sk,tkc->tsc", _FINE, P[T[i]])
+                    f = outside(q.reshape(-1, 3))[0].reshape(q.shape[:2])
+                    more = f.max(1) > most[i]
+                    at[i[more]] = q[np.arange(len(i)), f.argmax(1)][more]
+                    most[i] = np.maximum(most[i], f.max(1))
+            bad = most > -clear
+            if not bad.any():
+                break
+            step = -outside(at[bad])[1](slice(None)) * (most[bad] + clear + 0.002)[:, None]
+            move, reach = np.zeros_like(P), np.zeros(len(P))
+            for k in range(3):                               # each vertex takes the largest push any of its triangles asks for
+                v, d = T[bad][:, k], np.linalg.norm(step, axis=1)
+                order = np.argsort(d)
+                better = d[order] > reach[v[order]]
+                move[v[order][better]], reach[v[order][better]] = step[order][better], d[order][better]
+            P += move
+        left = most.max() * 1000
+        if left > 0.3:
+            raise SystemExit(f"[rs5-dtm] {o.name} comes {left:.1f} mm through the bodywork")
     return objs
 
 
