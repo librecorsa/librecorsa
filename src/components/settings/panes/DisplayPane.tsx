@@ -19,6 +19,7 @@ import {
   displayTimePose,
   lowLatencyCanvas,
   maxVisibleCars,
+  perfOverlay,
   roadDetailBlur,
   boardWidget,
   deltaBar,
@@ -28,7 +29,6 @@ import {
   engineeringTelemetry,
   fieldOfView,
   frameRate,
-  perfOverlay,
   fullPodium,
   headMovement,
   helmetCam,
@@ -103,7 +103,7 @@ function HudLayoutCard({ phone }: { phone: boolean }) {
   );
 }
 
-export const GRAPHICS_ROWS = [quality, frameRate, perfOverlay, autoQuality, autoQualityMinScale];
+export const GRAPHICS_ROWS = [quality, frameRate, autoQuality, autoQualityMinScale, perfOverlay];
 export const PERFORMANCE_ROWS = [maxVisibleCars, displayTimePose, lowLatencyCanvas];
 export const imageRows = (env: SettingsEnv) => [
   renderScale,

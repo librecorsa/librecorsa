@@ -1245,14 +1245,6 @@ export const frameRate = choice("select", {
   initial: () => String(defaultPlayerSettings().graphics.fpsCap),
 });
 
-export const perfOverlay = choice("select", {
-  id: "perfOverlay",
-  get label() { return rt("perfOverlay.label"); },
-  hint: () => rt("perfOverlay.hint"),
-  options: () => PERF_OVERLAY_LEVELS.map((id) => ({ id, label: rt(`perfOverlay.options.${id}`) })),
-  ...hud("perfOverlay"),
-});
-
 export const autoQuality = toggle({
   id: "autoQuality",
   get label() { return rt("autoQuality.label"); },
@@ -1283,6 +1275,14 @@ export const autoQualityMinScale = choice("select", {
       graphics: { ...s.graphics, autoQualityMinScale: AUTO_QUALITY_MIN_SCALES.find((v) => v.toFixed(1) === id) ?? RENDER_SCALE_FLOOR },
     })),
   initial: () => defaultPlayerSettings().graphics.autoQualityMinScale.toFixed(1),
+});
+
+export const perfOverlay = choice("select", {
+  id: "perfOverlay",
+  get label() { return rt("perfOverlay.label"); },
+  hint: () => rt("perfOverlay.hint"),
+  options: () => PERF_OVERLAY_LEVELS.map((id) => ({ id, label: rt(`perfOverlay.options.${id}`) })),
+  ...hud("perfOverlay"),
 });
 
 export const driverBody = toggle({
