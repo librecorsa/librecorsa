@@ -180,6 +180,10 @@
       "label": "Guida ai box",
       "hint": "Quando chiami «Box in questo giro» nella pagina «Box», una linea ti porta dalla traiettoria ideale alla tua piazzola ai box"
     },
+    "startCountdown": {
+      "label": "Conto alla rovescia del giro lanciato",
+      "hint": "I giri lanciati iniziano con un conto alla rovescia di 3 secondi in cui l’auto va da sola e il force feedback resta spento, così prima puoi impugnare il volante."
+    },
     "autoGearbox": {
       "label": "Cambio automatico",
       "hint": "Tasti manuali: {up} / {down}"

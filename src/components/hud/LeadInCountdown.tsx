@@ -1,15 +1,20 @@
 "use client";
 
-import React from "react";
+import React, { useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
+import { leadInShown } from "@/lib/sim/lead-in";
+
+const none = () => null;
 
 /**
- * A flying lap's lead-in (sim/lead-in.ts): 3, 2, 1 while the car drives itself and the wheel stays limp, then GO as it
- * becomes the driver's. Under the top-centre gantry, in the rolling start's caution colour, the GO in the gain colour
+ * A flying lap's lead-in (sim/lead-in.ts): 3, 2, 1 while the car comes up to its start and the wheel stays limp, then GO
+ * as it becomes the driver's. Under the top-centre gantry, in the rolling start's caution colour, the GO in the gain
+ * colour. Drawn from the count's own store, so it renders only as the count changes
  */
-export function LeadInCountdown({ count, compact = false }: { count: 3 | 2 | 1 | 0 | undefined; compact?: boolean }) {
+export function LeadInCountdown({ compact = false }: { compact?: boolean }) {
   const tx = useTranslations("hud.leadIn");
-  if (count === undefined) return null;
+  const count = useSyncExternalStore(leadInShown.subscribe, leadInShown.get, none);
+  if (count === null) return null;
   const go = count === 0;
   const pipsLit = go ? 3 : 3 - count;
   return (

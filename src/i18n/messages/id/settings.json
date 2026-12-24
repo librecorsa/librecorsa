@@ -180,6 +180,10 @@
       "label": "Panduan pit",
       "hint": "Setelah kamu memilih “Box di lap ini” di halaman “Pit”, sebuah garis menuntunmu keluar dari racing line menuju pit box-mu"
     },
+    "startCountdown": {
+      "label": "Hitung mundur flying lap",
+      "hint": "Flying lap dimulai dengan hitung mundur 3 detik. Selama itu mobil berjalan sendiri dan force feedback mati, jadi kamu bisa memegang setir dulu."
+    },
     "autoGearbox": {
       "label": "Transmisi otomatis",
       "hint": "Tombol manual: {up} / {down}"

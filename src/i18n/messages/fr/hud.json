@@ -1224,6 +1224,12 @@
       "underReview": "À l’étude"
     }
   },
+  "leadIn": {
+    "go": "Partez",
+    "hint": "Préparez-vous : la voiture est à vous au « Partez »",
+    "countLabel": "Départ du tour lancé dans {count}",
+    "goLabel": "Partez : la voiture est à vous"
+  },
   "startLights": {
     "startsIn": "Départ dans <n>{seconds}</n>",
     "lightsLabel": "Feux de départ : {lit} allumés sur {total}",

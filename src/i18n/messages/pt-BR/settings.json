@@ -180,6 +180,10 @@
       "label": "Guia do box",
       "hint": "Quando você pede “Box nesta volta” na página “Box”, uma linha leva você da linha ideal até o seu box"
     },
+    "startCountdown": {
+      "label": "Contagem regressiva da volta lançada",
+      "hint": "As voltas lançadas começam com uma contagem de 3 segundos em que o carro anda sozinho e o force feedback fica desligado, para você segurar o volante antes."
+    },
     "autoGearbox": {
       "label": "Câmbio automático",
       "hint": "Teclas manuais: {up} / {down}"

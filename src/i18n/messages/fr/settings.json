@@ -180,6 +180,10 @@
       "label": "Guidage aux stands",
       "hint": "Dès que vous demandez « Box ce tour » sur la page « Stand », une ligne vous mène de la trajectoire idéale jusqu’à votre emplacement de stand"
     },
+    "startCountdown": {
+      "label": "Compte à rebours du tour lancé",
+      "hint": "Les tours lancés commencent par un compte à rebours de 3 secondes pendant lequel la voiture roule seule et le Force Feedback reste coupé, pour que vous preniez d’abord le volant en main."
+    },
     "autoGearbox": {
       "label": "Boîte automatique",
       "hint": "Touches manuelles : {up} / {down}"

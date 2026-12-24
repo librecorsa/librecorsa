@@ -1224,6 +1224,12 @@
       "underReview": "Đang xem xét"
     }
   },
+  "leadIn": {
+    "go": "Đi",
+    "hint": "Chuẩn bị: chiếc xe là của bạn khi hiện “Đi”",
+    "countLabel": "Vòng chạy đà bắt đầu sau {count}",
+    "goLabel": "Đi: chiếc xe là của bạn"
+  },
   "startLights": {
     "startsIn": "Cuộc đua bắt đầu sau <n>{seconds}</n>",
     "lightsLabel": "Đèn xuất phát: {lit} trên {total} đèn sáng",

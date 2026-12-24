@@ -1224,6 +1224,12 @@
       "underReview": "Wird geprüft"
     }
   },
+  "leadIn": {
+    "go": "Los",
+    "hint": "Mach dich bereit: Bei „Los“ gehört das Auto dir",
+    "countLabel": "Fliegende Runde startet in {count}",
+    "goLabel": "Los: Das Auto gehört dir"
+  },
   "startLights": {
     "startsIn": "Rennstart in <n>{seconds}</n>",
     "lightsLabel": "Startlichter: {lit} von {total} an",

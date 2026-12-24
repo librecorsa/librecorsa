@@ -1,24 +1,25 @@
 /**
- * A flying lap's lead-in (src/lib/sim/lead-in.ts): the car is put down a few seconds of driving before the flying
- * lap's own start point and drives itself there while the HUD counts 3, 2, 1, GO; a steering wheel's force feedback
- * stays limp through the countdown and fades in after it.
+ * A flying lap's lead-in (src/lib/sim/lead-in.ts, src/lib/render/lead-in-pose.ts): the sim holds the car where the
+ * flying lap puts it down while the HUD counts 3, 2, 1, GO and the car is drawn coming from a few seconds of driving
+ * back; a steering wheel's force feedback stays limp through the countdown and fades in after it.
  *
  *   npx tsx scripts/verify/verify-lead-in.ts
  *
- * - The countdown: 3, 2, 1 then GO, the hand-over reported on exactly one step, a pause (no driving time) holding it,
- *   a reset ending it at once.
+ * - The countdown: 3, 2, 1 then GO, the hand-over reported on exactly one step (with what is left of that frame), a
+ *   pause (no driving time) holding it, a reset ending it at once.
  * - The force: nothing while it counts, rising without a step back to full over the ramp after GO, full with no lead-in;
  *   `scaleFfbShaped` fades the force, the 500 Hz samples and the vibrations, and leaves a full-strength frame as it is.
- * - The run-up: 3 s of the speed profile on made-up roads, capped on a long fast one and on a short lap.
- * - On the Test Pad (CC0, in the repository), for both car models: put down with the run-up, the car is that far back,
- *   the autopilot drives it about to the flying lap's own start point in the countdown's time, still on its out-lap
- *   (the timed lap starts at the line, after the hand-over), on the road.
+ * - The run-up: 3 s of driving behind the start, at the start's speed or slower through a corner, capped on a short lap.
+ * - On the Test Pad (CC0, in the repository), for both car models: drawn from the run-up to the start without a jump,
+ *   on the road, and exactly the sim's own pose at GO.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { LEAD_IN_FFB_RAMP_S, LEAD_IN_GO_S, LEAD_IN_S, LeadIn, leadInRunUpM } from "../../src/lib/sim/lead-in";
+import * as THREE from "three";
+import { LEAD_IN_FFB_RAMP_S, LEAD_IN_GO_S, LEAD_IN_RUN_UP_STEP_S, LEAD_IN_S, LeadIn, leadInBackM, leadInRunUp, leadInShown } from "../../src/lib/sim/lead-in";
+import { LeadInPose } from "../../src/lib/render/lead-in-pose";
 import { scaleFfbShaped, type FfbShaped } from "../../src/lib/input/ffb-shaper";
-import { hotLapStartPoint, type SimulatorCar } from "../../src/lib/sim/simulator-car";
+import type { SimulatorCar } from "../../src/lib/sim/simulator-car";
 import { createLc25Sim } from "../../src/lib/sim/f12025-car/Lc25Sim";
 import { F1Physics2026 } from "../../src/lib/f1-physics-2026";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../../src/lib/track-data";
@@ -72,6 +73,22 @@ console.log("Countdown");
   lead.update(LEAD_IN_GO_S / 2);
   const mid = lead.ffbScale;
   check("GO stays up a moment, the force partly in", lead.count === 0 && mid > 0 && mid < 1, `scale ${mid.toFixed(2)}`);
+
+  // The frame GO falls in: what is left of it after GO is the car's
+  lead.start();
+  let gone = false;
+  for (let i = 0; i < 4; i++) gone = lead.update(0.7) || gone;
+  const atGo = lead.update(0.7);
+  check("GO's frame gives the car what is left of it", !gone && atGo && Math.abs(lead.driverDtS - 0.5) < 1e-9, `${lead.driverDtS.toFixed(3)} s`);
+
+  // What the HUD listens to: told only as the number changes
+  let told = 0;
+  const stop = leadInShown.subscribe(() => told++);
+  for (const c of [3, 3, 2, 2, 1, 0, 0, null, null] as const) leadInShown.set(c);
+  stop();
+  leadInShown.set(3);
+  leadInShown.set(null);
+  check("the HUD's countdown is told only of changes", told === 5, `${told}×`);
 }
 
 // ---- The fade on a shaped frame
@@ -113,16 +130,24 @@ console.log("\nRun-up");
     totalLengthM: L,
     getSampleAtDistance: (s: number) => ({ optimalSpeedKmh: kmh(s) }),
   });
-  const even = leadInRunUpM(road(5000, () => 200), 4000);
-  const expect = (200 / 3.6) * LEAD_IN_S;
-  check("3 s of an even 200 km/h", Math.abs(even - expect) < 1, `${even.toFixed(1)} m (expected ${expect.toFixed(1)})`);
-  // A slow corner 60 m back: the run-up is shorter for it
-  const corner = leadInRunUpM(road(5000, (s) => (s < 3940 && s > 3800 ? 80 : 200)), 4000);
-  check("shorter through a slow corner behind the start", corner < even && corner > 60, `${corner.toFixed(1)} m`);
-  check("capped on a long fast road", leadInRunUpM(road(20_000, () => 400), 10_000, 10) === 600);
-  check("a third of a short lap at most", leadInRunUpM(road(300, () => 250), 200) <= 100 + 1e-9);
-  check("wraps back past the line", Math.abs(leadInRunUpM(road(5000, () => 200), 20) - expect) < 1);
-  check("no time, no run-up", leadInRunUpM(road(5000, () => 200), 4000, 0) === 0);
+  const v = 200 / 3.6;
+  const STEP = LEAD_IN_RUN_UP_STEP_S;
+  const speeds = (table: Float64Array) => Array.from({ length: table.length - 1 }, (_, i) => (table[i + 1] - table[i]) / STEP);
+  const even = leadInRunUp(road(5000, () => 200), 4000, v);
+  check("starts at the lap's start", even[0] === 0 && leadInBackM(even, 0) === 0);
+  check("3 s of an even 200 km/h", Math.abs(leadInBackM(even, LEAD_IN_S) - v * LEAD_IN_S) < 0.01, `${leadInBackM(even, LEAD_IN_S).toFixed(1)} m`);
+  check("read between its entries", Math.abs(leadInBackM(even, 1.005) - v * 1.005) < 0.01);
+  check("arrives at the start's own speed", Math.abs(speeds(even)[0] - v) < 1e-9);
+  // A slow corner 40 m back: slower through it, at a car's rate of change, never faster than at the start
+  const corner = leadInRunUp(road(5000, (s) => (s < 3960 && s > 3820 ? 80 : 300)), 4000, v);
+  const c = speeds(corner);
+  const hardest = Math.max(...c.slice(1).map((s, i) => Math.abs(s - c[i]) / STEP));
+  check("slower through a slow corner behind the start", leadInBackM(corner, LEAD_IN_S) < leadInBackM(even, LEAD_IN_S) - 10, `${leadInBackM(corner, LEAD_IN_S).toFixed(1)} m`);
+  check("never faster than at the start, however fast the road behind", Math.max(...c) <= v + 1e-9);
+  check("gains and loses speed as a car does", hardest <= 10 + 1e-6, `${hardest.toFixed(1)} m/s²`);
+  check("a third of a short lap at most", leadInRunUp(road(300, () => 250), 200, 70).every((d) => d <= 100 + 1e-9));
+  check("wraps back past the line", Math.abs(leadInBackM(leadInRunUp(road(5000, () => 200), 20, v), LEAD_IN_S) - v * LEAD_IN_S) < 0.01);
+  check("no speed or no time, no run-up", leadInRunUp(road(5000, () => 200), 4000, 0).every((d) => d === 0) && leadInBackM(leadInRunUp(road(5000, () => 200), 4000, v, 0), 2) === 0);
 }
 
 // ---- On the Test Pad
@@ -131,41 +156,51 @@ console.log("\nOn the Test Pad");
   const raw = JSON.parse(readFileSync(path.resolve(__dirname, "../../test-content/tracks/test_pad/track_data.json"), "utf8")) as RawTrackJson;
   setActiveTrack("test_pad", raw);
   const track = getActiveTrackData(1200);
-  const L = track.totalLengthM;
-  const hot = hotLapStartPoint(track);
-  const runUp = leadInRunUpM(track, hot.s);
-  const ahead = (from: number, to: number) => ((((to - from) % L) + L) % L);
   const cars: [string, () => SimulatorCar][] = [
     ["LC25 (F12026CarSim)", () => createLc25Sim(track, null)],
     ["F1Physics2026", () => new F1Physics2026(track)],
   ];
   for (const [name, make] of cars) {
-    const plain = make();
-    plain.resetToStartGrid(true);
     const car = make();
-    car.resetToStartGrid(true, 0, undefined, false, false, runUp);
-    const back = ahead(car.sMeters, plain.sMeters);
-    check(`${name}: put down the run-up further back`, Math.abs(back - runUp) < 3, `${back.toFixed(1)} m back (run-up ${runUp.toFixed(1)} m)`);
-    car.aiAutopilot = true;
-    if (car.aiPaceScale !== undefined) car.aiPaceScale = 1;
-    const lead = new LeadIn();
-    lead.start();
-    const DT = 1 / 120;
-    let off = false;
-    let steps = 0;
-    while (lead.active && steps++ < 2000) {
-      car.step(DT, {});
-      if (Math.abs(car.lateralOffsetM) > track.getSampleAtDistance(car.sMeters).width / 2 + 0.5) off = true;
-      if (lead.update(DT)) car.aiAutopilot = false;
+    car.resetToStartGrid(true);
+    const speed = Math.abs(car.telemetry.speedMs);
+    const table = leadInRunUp(track, car.sMeters, speed);
+    const pose = new LeadInPose();
+    pose.begin(track, car.sMeters, car.racingLineId ?? "f1");
+    const position = new THREE.Vector3();
+    const rotation = new THREE.Quaternion();
+    const draw = (leftS: number) => {
+      position.copy(car.worldPosition);
+      rotation.copy(car.worldQuaternion);
+      pose.apply(position, rotation, leadInBackM(table, leftS), car.groundQuery ?? null);
+    };
+    draw(0);
+    check(`${name}: at GO drawn exactly where the sim has it`, position.equals(car.worldPosition) && rotation.equals(car.worldQuaternion));
+    const DT = 1 / 60;
+    const last = new THREE.Vector3();
+    let longest = 0;
+    let off = 0;
+    let turned = 0;
+    const lastQ = new THREE.Quaternion();
+    draw(LEAD_IN_S);
+    const from = position.distanceTo(car.worldPosition);
+    for (let left = LEAD_IN_S; left > -DT; left -= DT) {
+      last.copy(position);
+      lastQ.copy(rotation);
+      draw(Math.max(0, left));
+      if (left < LEAD_IN_S) {
+        longest = Math.max(longest, position.distanceTo(last));
+        turned = Math.max(turned, rotation.angleTo(lastQ));
+      }
+      const s = car.sMeters - leadInBackM(table, Math.max(0, left));
+      const L = track.totalLengthM;
+      const sample = track.getSampleAtDistance(((s % L) + L) % L);
+      off = Math.max(off, Math.abs(position.clone().sub(sample.position).dot(sample.binormal)) - sample.width / 2);
     }
-    const from = ahead(plain.sMeters, car.sMeters);
-    const miss = from > L / 2 ? from - L : from;
-    check(
-      `${name}: handed over about at the flying lap's start, on the road`,
-      Math.abs(miss) < Math.max(25, 0.35 * runUp) && !off && !car.aiAutopilot,
-      `${miss >= 0 ? "+" : ""}${miss.toFixed(1)} m from it at ${(car.vxMs * 3.6).toFixed(0)} km/h (put down at ${(plain.vxMs * 3.6).toFixed(0)})`
-    );
-    check(`${name}: still on its out-lap at the hand-over (the timed lap starts at the line)`, car.telemetry.outLap === true && !car.telemetry.lapInvalid);
+    check(`${name}: comes from a run-up back`, from > 0.5 * speed * LEAD_IN_S, `${from.toFixed(1)} m at ${(speed * 3.6).toFixed(0)} km/h`);
+    check(`${name}: no jump on the way, or at GO`, longest < speed * DT * 1.3 + 0.05, `longest frame ${longest.toFixed(2)} m`);
+    check(`${name}: turns smoothly`, turned < 0.05, `${((turned * 180) / Math.PI).toFixed(2)}° in a frame`);
+    check(`${name}: drawn on the road`, off <= 0);
   }
 }
 

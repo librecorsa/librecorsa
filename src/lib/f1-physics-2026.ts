@@ -1072,7 +1072,7 @@ export class F1Physics2026 {
    * of the main straight for a flying lap (further slots queue up 28 m apart, alternating sides). With `fieldSize`
    * (a race's rolling start) every car of the field takes the one speed `rollingStartSpeedMs` gives.
    */
-  public resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, _fairStart = false, runUpM = 0): void {
+  public resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, _fairStart = false): void {
     // A point-to-point course is driven from a standing start: its road ends behind the start line
     const pointToPoint = !!this.track.pointToPoint;
     if (pointToPoint) flyingStart = false;
@@ -1090,7 +1090,7 @@ export class F1Physics2026 {
       const s =
         fieldSize !== undefined
           ? rollingStartSlots(this.track, start, gridSlot + 1)[gridSlot]
-          : (((hot.s - gridSlot * FLYING_SLOT_SPACING_M - Math.max(0, runUpM)) % lapLen) + lapLen) % lapLen;
+          : (((hot.s - gridSlot * FLYING_SLOT_SPACING_M) % lapLen) + lapLen) % lapLen;
       const stagger = gridSlot === 0 ? 0 : gridSlot % 2 === 1 ? -2.6 : 2.6;
       const lineAt = (at: number) => {
         const smp = this.track.getSampleAtDistance(at);
