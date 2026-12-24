@@ -44,10 +44,11 @@ export const PMREM_COPY_PATCHES: readonly ShaderPatch[] = [
 ];
 
 /**
- * The brightest a texel may be and still bloom (linear luminance, in the bloom's half-size read). Real light stays under
- * it: round a grid the strongest sun glints on the cars read about 750. One multisample that hit the half float's
- * ceiling (65504), averaged down by the resolve and by that read, still comes to about 4000 and bloomed as a white disc:
- * LC-GT3s standing on a grid, seen from 200 m.
+ * The most light one texel gives the bloom (linear luminance, in the bloom's half-size read); a brighter one is scaled
+ * down to it. Real light stays near or under it: round a grid the strongest sun glints on the cars read about 750. One
+ * multisample that hit the half float's ceiling (65504), averaged down by the resolve and by that read, still comes to
+ * about 4000 and bloomed as a white disc: LC-GT3s standing on a grid, seen from 200 m. A cap and not a cut, so that a
+ * glint passing the number keeps its glow instead of switching it off and on.
  */
 export const BLOOM_INPUT_CEILING = 1000;
 
@@ -55,7 +56,7 @@ export const BLOOM_INPUT_CEILING = 1000;
 export const BLOOM_INPUT_PATCHES: readonly ShaderPatch[] = [
   [
     "varying vec2 vUv;void main(){vec4 texel=texture2D(inputBuffer,vUv);",
-    `varying vec2 vUv;\n${FINITE_GUARD_GLSL}\nvoid main(){vec4 texel=lcFinite(texture2D(inputBuffer,vUv));if(dot(texel.rgb,vec3(0.2126,0.7152,0.0722))>${BLOOM_INPUT_CEILING.toFixed(1)})texel=vec4(0.0);`,
+    `varying vec2 vUv;\n${FINITE_GUARD_GLSL}\nvoid main(){vec4 texel=lcFinite(texture2D(inputBuffer,vUv));float lcLum=dot(texel.rgb,vec3(0.2126,0.7152,0.0722));if(lcLum>${BLOOM_INPUT_CEILING.toFixed(1)})texel.rgb*=${BLOOM_INPUT_CEILING.toFixed(1)}/lcLum;`,
   ],
 ];
 
@@ -74,7 +75,7 @@ export function guardPmremSource(pmrem: THREE.PMREMGenerator): void {
   material.needsUpdate = true;
 }
 
-/** Makes `bloom` take no light from a non-finite or impossibly bright pixel of the scene (its luminance pass reads it first) */
+/** Makes `bloom` take no light from a non-finite pixel of the scene, and no more than the ceiling from any (its luminance pass reads it first) */
 export function guardBloomInput(bloom: BloomEffect): void {
   const material = bloom.luminanceMaterial;
   material.fragmentShader = patchShader(material.fragmentShader, BLOOM_INPUT_PATCHES, "bloom luminance");
