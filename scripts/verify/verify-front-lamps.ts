@@ -1,6 +1,6 @@
 /**
- * The headlamps a car's extension lighting gives by its lit materials (car-headlights.ts, no lights.ini): they stand at
- * the car's front, and no beam takes a warning lamp's colour. A mod lists dash lamps, wheel displays and side lights
+ * The lamps a car's extension lighting gives by its lit materials (car-headlights.ts, no lights.ini): the headlamps stand
+ * at the car's front, no beam takes a warning lamp's colour, and no tail lamp an indicator's orange. A mod lists dash lamps, wheel displays and side lights
  * under the same switch, sometimes first (the MX-5 Cup: a red and a yellow dash lamp, a red beam from the dashboard).
  * Needs no car files: the cars here are boxes named as such mods name theirs.
  *
@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import { CarHeadlights } from "../../src/lib/render/car-headlights";
 import type { CarExtFx } from "../../src/lib/render/car-ext-fx-types";
+import { CarExtLights } from "../../src/lib/render/car-ext-lights";
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -16,13 +17,16 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failed++;
 };
 
-type Lamp = { name: string; rgb: [number, number, number]; size: [number, number, number]; at: [number, number, number] };
+type Lamp = { name: string; rgb: [number, number, number]; size: [number, number, number]; at: [number, number, number]; role?: "rear" | "brake" };
 
 /** A headlamp pair as one mesh across the nose, and the small lamps further back */
 const nose = (name: string, rgb: Lamp["rgb"]): Lamp => ({ name, rgb, size: [1.3, 0.06, 0.05], at: [0, 0.58, 1.6] });
 const dash = (name: string, rgb: Lamp["rgb"], x = 0.35): Lamp => ({ name, rgb, size: [0.02, 0.01, 0.01], at: [x, 0.85, 0.15] });
 const side = (name: string, rgb: Lamp["rgb"]): Lamp => ({ name, rgb, size: [1.7, 0.06, 0.06], at: [0, 0.32, -0.22] });
 const mirror = (name: string, rgb: Lamp["rgb"]): Lamp => ({ name, rgb, size: [0.6, 0.08, 0.16], at: [0.05, 0.77, 0.76] });
+
+/** A tail lamp pair as one mesh across the back */
+const tail = (name: string, rgb: Lamp["rgb"], role: Lamp["role"] = "brake"): Lamp => ({ name, rgb, size: [0.96, 0.08, 0.03], at: [0, 0.73, -1.8], role });
 
 function lit(lamps: Lamp[]) {
   const chassis = new THREE.Group();
@@ -36,13 +40,13 @@ function lit(lamps: Lamp[]) {
   const headlights = new CarHeadlights("mx5-cup", { spotCount: 2 });
   headlights.attach(chassis);
   headlights.prepareMaterials();
-  headlights.applyExtFx({ version: 1, emissives: lamps.map((l) => ({ role: "front", materials: [l.name], color: l.rgb })) } as unknown as CarExtFx);
-  const h = headlights as unknown as { profile: { color: number }; frontFlares: THREE.Object3D[] };
+  headlights.applyExtFx({ version: 1, emissives: lamps.map((l) => ({ role: l.role ?? "front", materials: [l.name], color: l.rgb })) } as unknown as CarExtFx);
+  const h = headlights as unknown as { profile: { color: number }; frontFlares: THREE.Object3D[]; rearMat: THREE.SpriteMaterial };
   const color = new THREE.Color(h.profile.color);
   const z = h.frontFlares.map((f) => f.position.z);
   const x = h.frontFlares.map((f) => Math.abs(f.position.x));
   headlights.dispose();
-  return { hex: `#${color.getHexString()}`, r: color.r, g: color.g, b: color.b, z, x };
+  return { hex: `#${color.getHexString()}`, rear: `#${h.rearMat.color.getHexString()}`, r: color.r, g: color.g, b: color.b, z, x };
 }
 
 const CARS: { car: string; lamps: Lamp[]; hex?: string }[] = [
@@ -67,5 +71,33 @@ for (const { car, lamps, hex } of CARS) {
   check(`${car}: ...and no warning colour in the beam`, !warning && (!hex || got.hex === hex), got.hex);
 }
 
-console.log(failed ? `\n${failed} front lamp check(s) FAILED` : "\nall front lamp checks passed");
+const OWN = "#ff1e12";
+const TAILS: { car: string; lamps: Lamp[]; rear: string }[] = [
+  { car: "an orange brake lens listed first (MX-5 Cup)", lamps: [tail("Position", [15, 15, 15], "rear"), tail("REARLIGHT_0", [250, 80, 0]), tail("REARLIGHT_1", [150, 0, 0])], rear: "#ff0000" },
+  { car: "only an orange fog lamp (Legends)", lamps: [tail("FOG_LED", [90, 30, 0.4], "rear")], rear: OWN },
+  { car: "a red brake lamp first, an orange one after", lamps: [tail("Brake", [550, 0, 0]), tail("Indicator", [250, 80, 0])], rear: "#ff0000" },
+];
+for (const { car, lamps, rear } of TAILS) {
+  const got = lit(lamps).rear;
+  check(`${car}: the tail lamps are red`, got === rear, got);
+}
+
+// The lit lenses themselves: the MX-5 Cup's share one material, so an orange running light tints them all
+for (const brake of [0, 1]) {
+  const body = new THREE.Group();
+  const material = new THREE.MeshStandardMaterial({ name: "light_052" });
+  const lenses = ([["REARLIGHT_0", [250, 80, 0], [120, 50, 0]], ["REARLIGHT_1", [150, 0, 0], [10, 0, 0]]] as const).map(([name, color, offColor]) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.03), material);
+    mesh.name = name;
+    body.add(mesh);
+    return { nodes: [name], role: "brake", source: "brake", color, offColor };
+  });
+  const lights = new CarExtLights(body, { version: 1, emissives: lenses } as unknown as CarExtFx);
+  lights.update({ brake, gear: 3, rpm: 4000, speedKmh: 100 } as never, { dtS: 0.1, nowS: 1, sunElevationDeg: -20, headlightsOn: true } as never);
+  const lit = (body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+  const { r, g } = lit.emissive;
+  check(`MX-5 Cup lenses, brake ${brake ? "on" : "off"}: they glow red`, r > 0.5 && g < 0.05 && lit.emissiveIntensity > 1, `emissive ${r.toFixed(2)},${g.toFixed(2)} x ${lit.emissiveIntensity.toFixed(1)}`);
+}
+
+console.log(failed ? `\n${failed} lamp check(s) FAILED` : "\nall lamp checks passed");
 process.exit(failed ? 1 : 0);
