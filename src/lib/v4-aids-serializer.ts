@@ -27,7 +27,7 @@ import { v4PhysicsRevision } from "./sim/v4-realism";
 import { F12026_ELECTRONICS, type CarSimProfile } from "./sim/f12026-car/F12026CarSim";
 import { steeringAssistSettings, type SteeringAssistSettings } from "./sim/steering-assist";
 import { carConfigToJson } from "./sim/transport/vehicle-codes";
-import { padSteerController, type V4PadSteerVariant } from "./input/v4-pad-steer";
+import { padSteerController, type V4PadSteerVariant, V4_PAD_FREE_WHEEL_FIELD } from "./input/v4-pad-steer";
 import type { PlayerSettings } from "./settings/player-settings";
 import type { AssistPreset, LiveTunerState, VehicleModelId } from "@/types/f1";
 
@@ -166,6 +166,20 @@ export function v4BrakeFrontShare(vehicle: VehicleModelId): number {
   return V4_BRAKE_FRONT_SHARE[vehicle] ?? simProfile(vehicle).config.brakes.front_bias;
 }
 
+/**
+ * A slider at 0 % means none of it. `deviceAssistTuning` keeps a floor under its whole range, so at 0 the part is taken
+ * out here: no self-steer (its angle capped at 0, and no free wheel, which is self-steer in a slide), no yaw damping
+ */
+function noneAtZero(device: Record<string, unknown>, tuning: { selfSteerStrength?: number; dampingStrength: number }): Record<string, unknown> {
+  const noSelfSteer = tuning.selfSteerStrength === 0;
+  return {
+    ...device,
+    ...(noSelfSteer ? { max_self_steer_angle_deg: 0 } : {}),
+    ...(noSelfSteer && V4_PAD_FREE_WHEEL_FIELD in device ? { [V4_PAD_FREE_WHEEL_FIELD]: 0 } : {}),
+    ...(tuning.dampingStrength === 0 ? { damping_strength: 0 } : {}),
+  };
+}
+
 /** The driver-aids object (`serializeDriverAidsJson` is its JSON) */
 export function driverAids(
   id: CarId | VehicleModelId,
@@ -198,8 +212,8 @@ export function driverAids(
       rim_speed_deg_s: DRIVER_RIM_SPEED_DEG_S,
       steer_ratio: profile.steerRatio ?? DEFAULT_RIM_STEER_RATIO,
       // (the lock V4 scales the pad's rate by: the config it runs the car on, `serializeCarConfigEnvelopeJson`'s)
-      controller: padSteer ? padSteerController(controller, padSteer, profile.config.chassis.maxRoadWheelDeg) : controller,
-      keyboard: snake(steer.keyboard) as Record<string, unknown>,
+      controller: noneAtZero(padSteer ? padSteerController(controller, padSteer, profile.config.chassis.maxRoadWheelDeg) : controller, settings.padTuning),
+      keyboard: noneAtZero(snake(steer.keyboard) as Record<string, unknown>, settings.keyboardTuning),
       keyboard_steer: profile.keyboardSteer ? (snake(profile.keyboardSteer) as Record<string, unknown>) : null,
     },
     car: {

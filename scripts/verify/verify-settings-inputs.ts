@@ -16,7 +16,9 @@ import {
 import { steeringFeel } from "../../src/components/menu/steps/ControllerStep";
 import type { SettingsEnv } from "../../src/components/settings/env";
 import { DRIVEN_KEEP_S, noteDevicePicked, noteDriving, resetInputsInUse } from "../../src/lib/input/inputs-in-use";
+import { KeyboardPedalAssist } from "../../src/lib/input/keyboard-pedals";
 import { DEFAULT_PLAYER_SETTINGS, type PlayerSettings } from "../../src/lib/settings/player-settings";
+import { serializeDriverAidsJson, type DriverAidsJson } from "../../src/lib/v4-aids-serializer";
 
 let failed = 0;
 const check = (name: string, fn: () => void) => {
@@ -138,6 +140,34 @@ check("the strength waits for a help that is switched on", () => {
   fresh();
   const keyboardTuning = { ...DEFAULT_PLAYER_SETTINGS.keyboardTuning, exitAssist: false, brakeAssist: false };
   assert.equal(pedalHelpStrength.off!(env({ keyboardTuning })), "Needs Throttle help or Brake help");
+});
+
+check("0 % is none: pedal help strength 0 leaves the keys' pedals whole", () => {
+  const help = new KeyboardPedalAssist();
+  for (let i = 0; i < 500; i++) {
+    assert.equal(help.brakeScale(true, 1, 1.4, 0.002, true, 0), 1);
+    assert.equal(help.throttleScale(true, 1, 1.6, 20, 0.002, true, 0), 1);
+  }
+});
+check("0 % is none: self-steer and yaw damping at 0 reach V4 as nothing", () => {
+  const steering = (selfSteerStrength: number, dampingStrength: number) => {
+    const t = { selfSteerStrength, dampingStrength };
+    const s = {
+      ...DEFAULT_PLAYER_SETTINGS,
+      padTuning: { ...DEFAULT_PLAYER_SETTINGS.padTuning, ...t },
+      keyboardTuning: { ...DEFAULT_PLAYER_SETTINGS.keyboardTuning, ...t },
+    };
+    return (JSON.parse(serializeDriverAidsJson("amg-gt3", s, { tcLevel: 0, tc2Level: 1, tcSlipAngleLevel: 0, absLevel: 0 }, true, true, "f")) as DriverAidsJson).steering;
+  };
+  const none = steering(0, 0);
+  for (const device of [none.controller, none.keyboard]) {
+    assert.equal(device.max_self_steer_angle_deg, 0);
+    assert.equal(device.damping_strength, 0);
+  }
+  assert.equal(none.controller.pad_free_wheel, 0);
+  const some = steering(0.05, 0.05);
+  assert.ok(Number(some.controller.max_self_steer_angle_deg) > 0 && Number(some.controller.damping_strength) > 0);
+  assert.equal(some.controller.pad_free_wheel, 1);
 });
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall settings-input checks passed");
