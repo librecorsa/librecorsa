@@ -987,7 +987,10 @@ impl VehiclePhysics {
                 if fade > 0.0 {
                     fx += fade * LOW_SPEED_DAMPING * mu_x * fz * vsx;
                     fy -= fade * LOW_SPEED_DAMPING * mu_y * fz * vy;
-                    let limit = js::max(1.0, slip_use);
+                    // V4: a tread that slides holds no more than sliding leaves it. Damped up to the whole peak, a wheel
+                    // spinning on the spot, or a car at 80 degrees to its travel, had all of its grip back
+                    let most = if s > 1.0 && v4o.sliding_grip > 0.0 { v4o.sliding_grip } else { 1.0 };
+                    let limit = js::max(most, slip_use);
                     use_ = js::hypot(fx * inv_max_x, fy * inv_max_y);
                     if use_ > limit {
                         fx *= limit / use_;
