@@ -126,6 +126,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "lc.endurancePage": "device",
   "lc.hud.racing-line.page": "device",
   "lc.seatHintCars": "device",
+  // The music's shuffle (audio/bgm-controller.ts): each pool's run carries on across visits on this device
+  "librecorsa.musicShuffle": "device",
   "librecorsa.boardFilters": "device",
   // URL flags
   "librecorsa.simMode": "device",

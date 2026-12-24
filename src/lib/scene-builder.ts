@@ -18,7 +18,7 @@ import { assetProgress } from "@/lib/loading/asset-progress";
 import { applySceneryDetail, prepareTreeGeometry, sceneryKind, setSceneryTime } from "@/lib/render/scenery-detail";
 import { applySurfaceDetail, surfaceKindForName } from "@/lib/render/surface-detail";
 import { registerCutout } from "@/lib/render/alpha-coverage";
-import { attachSceneryInstances, loadSceneryInstances, resetSceneryInstances } from "@/lib/render/scenery-instances";
+import { attachCircuitTiles, attachSceneryInstances, loadSceneryInstances, resetSceneryInstances } from "@/lib/render/scenery-instances";
 import { SPARSE_CUTOUT, cleanScanMaterial } from "@/lib/render/scan-materials";
 import { applyWireAa } from "@/lib/render/wire-aa";
 import { applyTracksideWetness } from "@/lib/render/trackside-wet";
@@ -657,6 +657,7 @@ function loadTrackGlb(
           throw new SupersededLoad();
         }
         // Before onLoaded, so the camera occlusion pass and the shader warm-up see them
+        attachCircuitTiles(root);
         for (const scenery of files) if (scenery) attachSceneryInstances(root, scenery);
         return root;
       });

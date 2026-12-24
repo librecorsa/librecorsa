@@ -35,6 +35,7 @@ export const STORAGE_KEYS: readonly { key: string; holds: string }[] = [
   { key: "lc.mfd", holds: "the MFD tab and sheet last open" },
   { key: "lc.mfdPitPlans", holds: "the MFD's pit stop plans" },
   { key: "lc.seatHintCars", holds: "cars whose seat hint has shown" },
+  { key: "librecorsa.musicShuffle", holds: "the music's shuffle: the tracks still to come in each pool" },
   { key: "lc.streamerMode", holds: "streamer mode (room codes hidden)" },
   { key: "lc.boardBest", holds: "best online lap per board" },
   { key: "lc.challengeBest", holds: "best weekly challenge lap" },

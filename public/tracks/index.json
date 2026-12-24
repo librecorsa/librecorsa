@@ -932,6 +932,28 @@
     "quality": "sim"
   },
   {
+    "id": "nordschleife",
+    "name": "Nürburgring Nordschleife",
+    "layout": "Full circuit",
+    "country": "Germany",
+    "city": "Nürburg",
+    "lengthM": 20778.37,
+    "turns": 68,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/nordschleife/track_data.json",
+    "credit": {
+      "title": "Nürburgring Nordschleife for LibreCorsa",
+      "author": "Alp Yalay",
+      "url": null,
+      "short": null,
+      "license": "Own work from open survey data",
+      "licenseUrl": null,
+      "note": "Built from scratch by Alp Yalay for LibreCorsa. Terrain, laser points, aerial photos and buildings: © GeoBasis-DE / LVermGeoRP 2025, dl-de/by-2-0, www.lvermgeo.rlp.de [data edited]. Course and corner names: © OpenStreetMap contributors, ODbL. Ground texture grain, leaves and bark: Poly Haven and ambientCG, CC0."
+    },
+    "type": "permanent",
+    "quality": "sim"
+  },
+  {
     "id": "lusail",
     "name": "Lusail International Circuit",
     "layout": "Grand Prix circuit",

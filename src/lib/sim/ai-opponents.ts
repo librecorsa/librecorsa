@@ -12,7 +12,7 @@ import { asFieldCar, RoomRemoteSim } from './room-remote-car';
 import * as THREE from 'three';
 import { F1Physics2026 } from '@/lib/f1-physics-2026';
 import { LC25_CAR_CONFIG } from '@/lib/sim/f12025-car/Lc25Config';
-import { createTrackSampleBuffer, DEFAULT_TRACK_ID, planCheckFor, type BuiltTrackData } from '@/lib/track-data';
+import { createTrackSampleBuffer, DEFAULT_TRACK_ID, getActiveTrackMetadata, planCheckFor, type BuiltTrackData } from '@/lib/track-data';
 import { resolveCarToCarObbCollision, type RigidBodyCollisionCar } from '@/lib/sim/track-evolution';
 import { TrackEnvironment } from '@/lib/sim/track-environment';
 import { AI_PIT_MOVE_OVER_M, AI_PIT_TAKEOVER_BEFORE_M, AiPitRun, lanePassesLine, ownStopWanted, pitBoxIndex, plannedStopLaps, type AiPitOrder } from '@/lib/sim/pit/ai-pit';
@@ -100,7 +100,7 @@ import { aiQualifyingMs, qualifyingOrder, type QualifyingGridInput, type Qualify
 import { aiTrackFor, gridIndex, sampleGrid, type AiTrack } from '@/lib/sim/ai/ai-track';
 import { buildSideLanes, type SideLanes } from '@/lib/sim/ai/side-lanes';
 import { carLimitsFor, GGV_TABLES, type CarLimits } from '@/lib/sim/ai/ggv';
-import { biasAccelMs2, ownCornerK, stepBias } from '@/lib/sim/ai/plan-bias';
+import { biasAccelMs2, FIELD_CORNER_K, ownCornerK, stepBias } from '@/lib/sim/ai/plan-bias';
 import { tracksOwnPlanChecks } from '@/lib/sim/ai/plan-tracking';
 import { drivePlanJob, driveLineOf, makeDrivePlan, type AiDrivePlan, type DriveLine } from '@/lib/sim/ai/drive-plan';
 import { planCost } from '@/lib/sim/ai/speed-plan';
@@ -1906,9 +1906,10 @@ export class AiOpponentField implements AiRace {
     if (sim.vehicleId === 'lc26') car.hooks?.setTarget(null);
   }
 
-  /** A car that tracks plans its own way races lap 1 on its own driver (`planLap1Own`) */
+  /** A car that tracks plans its own way races lap 1 on its own driver (`planLap1Own`), except where a lap is very long (`aiPlansFromGrid`) */
   private holdsPlan(car: FieldCar): boolean {
-    return this.rc.planLap1Own > 0 && this.started && car.clock.lapsDone === 0 && tracksOwnPlanChecks(car.ai?.vehicleId ?? '');
+    if (!(this.rc.planLap1Own > 0) || !this.started || car.clock.lapsDone > 0 || getActiveTrackMetadata().aiPlansFromGrid) return false;
+    return tracksOwnPlanChecks(car.ai?.vehicleId ?? '');
   }
 
   private dropPlanJob(car: FieldCar): void {
@@ -3500,7 +3501,9 @@ export class AiOpponentField implements AiRace {
       // for defensive positioning so the defender protects the inside BEFORE the braking zone starts.
       // (a car judging corners by its own grip: the curvature that is as much of a corner for it, `planCornerShare`)
       const ownCorners = this.ownCornerPlan(me);
-      const kHere = ownCorners ? this.ownCornerK(ownCorners, me.sMeters, sample.curvature) : sample.curvature;
+      // (a circuit may put the mark lower, `aiCornerK`: its bends count for more here)
+      const fieldK = FIELD_CORNER_K / (getActiveTrackMetadata().aiCornerK ?? FIELD_CORNER_K);
+      const kHere = ownCorners ? this.ownCornerK(ownCorners, me.sMeters, sample.curvature * fieldK) : sample.curvature * fieldK;
       let kAbs = Math.abs(kHere);
       let kNext = kHere;
       let distToCorner = Math.abs(kHere) > 0.006 ? 0 : Infinity;
@@ -3512,7 +3515,7 @@ export class AiOpponentField implements AiRace {
       const sampleK = this.track.sampleCurvatureAtDistance;
       for (let d = 10; d <= defLookM; d += 10) {
         const sAhead = (me.sMeters + d) % L;
-        const kc = sampleK ? sampleK(sAhead) : this.track.getSampleAtDistance(sAhead).curvature;
+        const kc = (sampleK ? sampleK(sAhead) : this.track.getSampleAtDistance(sAhead).curvature) * fieldK;
         const k = ownCorners ? this.ownCornerK(ownCorners, sAhead, kc) : kc;
         if (d <= lookM) {
           if (Math.abs(k) > 0.006 && !Number.isFinite(distToCorner)) distToCorner = d;

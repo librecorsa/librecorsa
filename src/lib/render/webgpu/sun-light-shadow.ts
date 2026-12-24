@@ -6,7 +6,7 @@
  * is for the WebGPU renderer only, whose shadow node loops over the cascades it is given). Of those, the first
  * `activeCount` are fitted and drawn, side by side in one row of the atlas, which `setCascades` resizes; the rest are
  * never sampled (an empty depth range). `splitLambda` weights the split scheme between uniform (0) and logarithmic (1);
- * three's practical scheme is 0.5.
+ * three's practical scheme is 0.5. `endFade`: the share of the last cascade over which the shadows end.
  */
 import { Frustum, LightShadow, Matrix4, OrthographicCamera, Vector3, Vector4, WebGPUCoordinateSystem, type Camera, type Light } from "three";
 
@@ -47,6 +47,8 @@ export class SunLightShadowN extends LightShadow<OrthographicCamera> {
   activeCount: number;
   /** 0 uniform .. 1 logarithmic splits */
   splitLambda = 0.5;
+  /** Share of the last cascade's depth range over which the shadows fade out */
+  endFade = _cascadeFade;
   _cameras: OrthographicCamera[] = [];
   _matrices: Matrix4[] = [];
   _frustums: Frustum[] = [];
@@ -153,8 +155,8 @@ export class SunLightShadowN extends LightShadow<OrthographicCamera> {
       // each cascade covers the fade band of the previous one so both can be sampled while blending
       const cascadeNear = i === 0 ? splits[0] : this._cascadeData[i - 1].z;
       const cascadeFar = splits[i + 1];
-      const fadeStart = cascadeFar - _cascadeFade * (cascadeFar - splits[i]);
       // the last cascade fades out at the reach instead of into a cascade behind it
+      const fadeStart = cascadeFar - (i === count - 1 ? this.endFade : _cascadeFade) * (cascadeFar - splits[i]);
       this._cascadeData[i].set(i === 0 ? -1e10 : cascadeNear, cascadeFar, fadeStart, 0);
 
       // bounding sphere of the cascade slice for a rotation-stable projection

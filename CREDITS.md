@@ -354,7 +354,7 @@ The free-roam city's day, night, pavements, passing cars, horns and crashes are 
 
 ### Music (`public/music/`, on librecorsa.org)
 
-The soundtrack of the menus, races, results and the career's pre-race show (whose cue is Dvořák's "New World" Symphony) is public-domain classical recordings (CC0 or US government works) from the Musopen recordings on the Internet Archive and from Wikimedia Commons. Each piece's composer, performer, licence and source is listed in `src/lib/audio/music-catalog.ts`, and the game names the composer while a piece plays.
+The soundtrack of the menus, races, results and the career's pre-race show (whose cue is Dvořák's "New World" Symphony) is public-domain classical recordings from the Musopen recordings on the Internet Archive (its Kickstarter orchestral and chamber sets and its complete Chopin) and from Wikimedia Commons: CC0 releases, recordings their performers placed in the public domain, and US government works by the US Marine, Navy and Air Force bands. Each piece's composer, performer, licence and source is listed in `src/lib/audio/music-catalog.ts`, and the game names the composer while a piece plays.
 
 ### Fonts (`src/app/fonts/`)
 
@@ -478,6 +478,17 @@ Made for this project. © 2026 Alp Yalay, all rights reserved ([its licence](doc
 ### Free-roam pavement people (`public/tracks/carla_town13_slice/people.glb`, `people.ktx2.glb`)
 
 Eight of the adult walkers of [CARLA](https://carla.org/) 1.0 ([carla-simulator/carla](https://github.com/carla-simulator/carla)), by the **CARLA team**, licensed under [Creative Commons Attribution 4.0 (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/): `AfroF01_A`, `AfroF03_A`, `AfroM02_A`, `AmerM01_A`, `AsiaF01`, `AsiaM02_A`, `EuroF01_A` and `EuroM01_A`. Changes for the game: cut to about 1,500, 400 and 150 triangles, their pictures packed into one and the clothes' colours toned down, the skeleton reduced to the joints a walk needs, and a bag and a phone added. Their walk, run and standing are LibreCorsa's own, worked out in the game's code; no motion files are used.
+
+### Nürburgring Nordschleife (`public/tracks/nordschleife/`)
+
+Made for this project by Alp Yalay from open survey data; no part of it comes from another game or mod. The road, its bumps, the kerbs, guard rails, fences, woods and hills are measured from these sources, then modelled by scripts:
+
+* Terrain and surface models, laser points, aerial photos and LoD2 buildings of the [state survey office of Rhineland-Palatinate](https://lvermgeo.rlp.de/geodaten-geoshop/open-data): **© GeoBasis-DE / LVermGeoRP 2025, [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), www.lvermgeo.rlp.de [data edited]**.
+* Course and corner names: **© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors**, ODbL.
+* Grain of the asphalt, gravel and forest floor (Asphalt 04, Gravel Floor 02, Forest Leaves 02), spruce twigs (Fir Tree 01) and Pine Bark: [Poly Haven](https://polyhaven.com), [CC0](https://polyhaven.com/license).
+* Leaves and bark of the broadleaved trees (LeafSet001, 014, 018 and 024, Bark001, 009 and 010): Lennart Demes, [ambientCG](https://ambientcg.com), [CC0](https://docs.ambientcg.com/license/).
+
+The other textures, boards and signs are drawn by the scripts. Nürburgring and Nordschleife are names of the circuit's owner, which has no part in this.
 
 ---
 
