@@ -674,9 +674,9 @@ console.log("The host is lost");
 // --- The host's page out of sight ------------------------------------------------------------------------------------
 
 /** No frames on the host, only its worker's ticks, this far apart (ms): how the guest's cars then move */
-function outOfSight(room: Room, leastMs: number, mostMs: number): { worst: number; drove: number; cars: number } {
+function outOfSight(room: Room, leastMs: number, mostMs: number): { worst: number; drove: number; cars: number; again: number } {
   const [guest] = room.guests;
-  const moved = jumps();
+  const moved = Object.assign(jumps(), { again: 0 });
   moved.look(guest.play);
   const start = new Map(carsOn(guest.play).map((c) => [c.id, { x: c.x, z: c.z }]));
   const chance = dice(5);
@@ -691,8 +691,13 @@ function outOfSight(room: Room, leastMs: number, mostMs: number): { worst: numbe
     moved.look(guest.play);
   });
   room.host.room.step = step;
+  // Back in sight: the first frame's time is the longest a frame may have, and the ticks have had it already
+  const before = room.host.play.sim.timeS;
+  const sinceS = (room.now - (room.host.room as unknown as { tickedMs: number }).tickedMs) / 1000;
+  step.call(room.host.room, { dtS: 0.24, driveDtS: 0.24, chosen: "heavy", level: "heavy", hour: 12, trackId: "carla_town13_slice", inMenu: false });
+  if (room.host.play.sim.timeS - before > Math.min(sinceS, 0.24) + STEP_S + 1e-9) moved.again++;
   const still = carsOn(guest.play).filter((c) => start.has(c.id));
-  return { worst: moved.worst, drove: still.filter((c) => Math.hypot(c.x - start.get(c.id)!.x, c.z - start.get(c.id)!.z) > 10).length, cars: still.length };
+  return { worst: moved.worst, drove: still.filter((c) => Math.hypot(c.x - start.get(c.id)!.x, c.z - start.get(c.id)!.z) > 10).length, cars: still.length, again: moved.again };
 }
 
 console.log("The host's page is out of sight");
@@ -704,6 +709,7 @@ for (const [least, most] of [
   room.run(60 * 8);
   const seen = outOfSight(room, least, most);
   check(`ticks ${least} to ${most} ms apart: the guest's cars drive on, without a jump`, seen.drove > seen.cars * 0.3 && seen.worst < 0.8, `${seen.drove} of ${seen.cars} drove on, furthest beyond its speed ${seen.worst.toFixed(2)} m`);
+  check("... and back in sight, the streets are not moved by the same time twice", seen.again === 0);
 }
 
 // --- An older game in the room ---------------------------------------------------------------------------------------

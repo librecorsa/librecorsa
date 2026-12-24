@@ -78,6 +78,8 @@ export class RoomTraffic {
   private mirroredMs = -Infinity;
   private ticker: Worker | null = null;
   private tickedMs = 0;
+  /** The hidden page's ticks have moved the streets since the last frame */
+  private ticked = false;
   private last: TrafficFrame | null = null;
 
   constructor(
@@ -113,6 +115,9 @@ export class RoomTraffic {
     const role: TrafficRole = !lobby ? "alone" : link.inScheduledRace ? "none" : link.isHost ? "host" : link.hostGone ? "orphan" : "guest";
     if (role !== this.role) this.change(role);
     this.last = frame;
+    // (a page back in sight: its first frame covers time its ticks have moved the streets by already)
+    const dtS = this.ticked ? Math.min(frame.dtS, (this.now() - this.tickedMs) / 1000) : frame.dtS;
+    this.ticked = false;
     this.tickedMs = this.now();
     if (role === "guest") {
       this.guest.frame(link.hostNowMs() - link.viewDelayMs, frame.dtS);
@@ -120,7 +125,7 @@ export class RoomTraffic {
     }
     const guests = role === "host" ? link.trafficGuests() : [];
     if (role === "host") {
-      this.gather(frame.trackId, frame.dtS);
+      this.gather(frame.trackId, dtS);
       const { player, eye, others } = play.sim;
       if (frame.inMenu) {
         player.on = false;
@@ -135,7 +140,7 @@ export class RoomTraffic {
     const level = guests.length > 0 ? frame.chosen : frame.level;
     play.setLevel(role === "none" ? "off" : role === "orphan" ? this.roomLevel : level, frame.hour);
     // (with others on the streets the host's pause, menu or replay stops nothing)
-    play.advance(guests.length > 0 ? frame.dtS : frame.driveDtS, lightsClockS());
+    play.advance(guests.length > 0 ? dtS : frame.driveDtS, lightsClockS());
     if (guests.length > 0) this.send(guests);
     this.tick(guests.length > 0);
   }
@@ -232,6 +237,7 @@ export class RoomTraffic {
     const guests = link.trafficGuests();
     if (guests.length === 0) return;
     const nowMs = this.now();
+    this.ticked = true;
     // (all the time gone: streets run slow would have the guests' cars run on ahead and be pulled back)
     const dtS = Math.min((nowMs - this.tickedMs) / 1000, LATE_MOST_S);
     this.tickedMs = nowMs;
