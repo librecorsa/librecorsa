@@ -1,5 +1,6 @@
 import type { CityHit, TrafficPacket, WireCar } from "@/lib/net/traffic-codec";
 import { BLINK_HAZARD, DRIVES, STRUCK, type TrafficCar } from "./car";
+import { newestDent } from "./dents";
 import { setLightsAhead } from "./lights";
 import type { Lane } from "./net";
 import type { TrafficPlay } from "./play";
@@ -29,6 +30,10 @@ const PUPPETS_MOST = 400;
 const AGAIN_MS = 300;
 /** A parked car the host does not have leave so long after a hit here (ms) is put back */
 const UNCONFIRMED_MS = 800;
+/** This guest has heard its own hit already: the host's word of it within so long (ms) is no other */
+const HEARD_MS = 2500;
+/** A car that stands bent when it is first shown was hit before: later than this (s) it is news */
+const NEWS_S = 2.5;
 
 type Sample = WireCar & { t: number };
 
@@ -67,9 +72,13 @@ interface Puppet {
   offX: number;
   offZ: number;
   offAngle: number;
+  /** What is bent on it, and when the host said so (its clock, ms) */
   dents: Float32Array | null;
+  dentsMs: number;
   mine: Mine | null;
   hitMs: number;
+  /** Since when it is shown (the simulation's time, s) */
+  sinceS: number;
 }
 
 const clamp = (v: number, least: number, most: number) => (v < least ? least : v > most ? most : v);
@@ -151,7 +160,9 @@ export class GuestTraffic {
     for (const bay of packet.bayGone) if (bay < net.bays.count) this.leave(bay);
     for (const { id, dents } of packet.dents) {
       const puppet = this.puppets.get(id);
-      if (puppet) puppet.dents = dents;
+      if (!puppet || packet.timeMs < puppet.dentsMs) continue;
+      puppet.dents = dents;
+      puppet.dentsMs = packet.timeMs;
     }
   }
 
@@ -176,6 +187,7 @@ export class GuestTraffic {
         if (!puppet.car) continue;
         puppet.car.bay = puppet.bay;
         puppet.fresh = true;
+        puppet.sinceS = sim.timeS;
       }
       const { mine } = puppet;
       if (mine) {
@@ -302,9 +314,15 @@ export class GuestTraffic {
     car.rolled += v * dtS;
     car.lastRolled = car.rolled;
     if (a.horn) car.hornUntil = this.play.sim.timeS + 0.15;
-    if (puppet.dents && !same(car.dents, puppet.dents)) {
+    // (not before the hit itself is shown)
+    if (puppet.dents && t >= puppet.dentsMs && !same(car.dents, puppet.dents)) {
+      const news = t > puppet.hitMs + HEARD_MS && (Math.hypot(vx, vz) > 0.3 || this.play.sim.timeS > puppet.sinceS + NEWS_S) ? newestDent(car.dents, puppet.dents) : null;
       car.dents.set(puppet.dents);
       car.knocks = (car.knocks + 1) & 0xffff;
+      if (news) {
+        const { dirX, dirZ } = car;
+        this.play.sim.state.crashed(car, null, false, car.x + dirZ * news.x + dirX * news.z, car.z - dirX * news.x + dirZ * news.z, dirZ * news.px + dirX * news.pz, dirZ * news.pz - dirX * news.px, news.ms);
+      }
     }
   }
 
@@ -457,8 +475,10 @@ export class GuestTraffic {
       offZ: 0,
       offAngle: 0,
       dents: null,
+      dentsMs: -Infinity,
       mine: null,
       hitMs: -Infinity,
+      sinceS: 0,
     };
     this.puppets.set(key, puppet);
     return puppet;

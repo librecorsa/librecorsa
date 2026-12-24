@@ -310,7 +310,9 @@ export class HostTraffic {
     const halfLong = car.lengthM / 2;
     const along = Math.min(Math.max(hit.along, -halfLong), halfLong);
     const side = Math.min(Math.max(hit.side, -car.halfWidthM), car.halfWidthM);
-    dentCar(car, car.x + car.dirX * along + car.dirZ * side, car.z + car.dirZ * along - car.dirX * side, hit.nx, hit.nz, impact, player.massKg);
+    const [hx, hz] = [car.x + car.dirX * along + car.dirZ * side, car.z + car.dirZ * along - car.dirX * side];
+    dentCar(car, hx, hz, hit.nx, hit.nz, impact, player.massKg);
+    sim.state.crashed(car, null, false, hx, hz, hit.nx, hit.nz, impact);
     sim.strike(car, vx + dx * share, vz + dz * share, Math.min(Math.max(hit.spin, -SPIN_MOST), SPIN_MOST));
     return car;
   }

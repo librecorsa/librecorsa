@@ -600,6 +600,38 @@ for (const line of [
   void car;
 }
 
+console.log("Who hears of a guest's hit");
+{
+  const room = new Room(small, { delayMs: 60, loss: 0.02, jitterMs: 20 }, 2, [STANDS, at(125, 123), at(125, 127)]);
+  const [guest, other] = room.guests;
+  room.run(60 * 8);
+  const { id } = meet(room, guest);
+  room.run(12);
+  const told = [room.host.play, guest.play, other.play].map((play) => {
+    const list: { id: number; own: boolean; ms: number; far: number }[] = [];
+    play.sim.state.onCrash = (c) => void (wireId(c.car) === id || c.own || c.car.dents.some((v) => v !== 0) ? list.push({ id: c.car.id, own: c.own, ms: c.ms, far: Math.hypot(c.x - c.car.x, c.z - c.car.z) - c.car.lengthM / 2 }) : 0);
+    return list;
+  });
+  const target = byWireShown(guest).get(id)!;
+  const { player } = guest.play.sim;
+  const back = target.lengthM / 2 + 2.2;
+  Object.assign(player, { x: target.x - target.dirX * back, z: target.z - target.dirZ * back });
+  guest.car.speed = target.v + 9;
+  player.vx = target.dirX * guest.car.speed;
+  player.vz = target.dirZ * guest.car.speed;
+  guest.room.hit(`t${target.id}`, 9);
+  guest.car.speed = 0;
+  room.run(60 * 4);
+  const [atHost, atGuest, atOther] = told;
+  const say = (list: { own: boolean; ms: number }[]) => list.map((c) => `${c.own ? "own " : ""}${c.ms.toFixed(1)}`).join(", ") || "nothing";
+  check("the one who did it is told once, as their own", atGuest.filter((c) => c.own).length === 1 && atGuest[0].own, say(atGuest));
+  check("... the host as somebody else's", atHost.length >= 1 && !atHost[0].own && Math.abs(atHost[0].ms - 9) < 0.5, say(atHost));
+  check("... and so is another guest, about as hard, at the car", atOther.length >= 1 && atOther.every((c) => !c.own && c.far < 0.5) && Math.abs(atOther[0].ms - 9) < 5, say(atOther));
+  const heard = atOther.length;
+  room.run(60 * 8);
+  check("a car that stays bent is told of no more", told.every((list, i) => i < 2 || list.length === heard), say(atOther));
+}
+
 console.log("A parked car, and hits that are not taken");
 {
   const room = new Room(small, { delayMs: 80, loss: 0, jitterMs: 20 }, 1, [STANDS, at(125, 123)]);

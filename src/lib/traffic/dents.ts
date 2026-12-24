@@ -138,6 +138,22 @@ export function dentShift(dents: Float32Array, x: number, y: number, z: number, 
   }
 }
 
+/** What is worse on a car than it was, or null: the dent that gained the most, where it is and which way it goes on the car, and how fast it met another car for that, about (m/s) */
+export function newestDent(was: Float32Array, now: Float32Array): { x: number; z: number; px: number; pz: number; ms: number } | null {
+  let [at, most] = [-1, LEAST_M];
+  for (let k = 0; k < DENTS * DENT_FLOATS; k += DENT_FLOATS) {
+    // (an old one made deeper keeps its slot; the energies add up)
+    const same = Math.hypot(now[k] - was[k], now[k + 1] - was[k + 1]) < SAME_M;
+    const [before, depth] = [same ? Math.hypot(was[k + 2], was[k + 3]) : 0, Math.hypot(now[k + 2], now[k + 3])];
+    const gained = Math.sqrt(Math.max(depth * depth - before * before, 0));
+    if (gained > most) [at, most] = [k, gained];
+  }
+  if (at < 0) return null;
+  const depth = Math.hypot(now[at + 2], now[at + 3]);
+  // (two alike bend, as in `dentCar`: half of the speed each)
+  return { x: now[at], z: now[at + 1], px: now[at + 2] / depth, pz: now[at + 3] / depth, ms: (B0_MS + B1_S * most) * 2 };
+}
+
 /** The deepest dent (m) */
 export function deepest(dents: Float32Array): number {
   let deep = 0;

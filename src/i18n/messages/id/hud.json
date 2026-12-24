@@ -614,9 +614,8 @@
       "damage": {
         "label": "Kerusakan mobil",
         "off": "Benturan tidak merusak mobilmu",
-        "reduced": "Benturan merusak mobilmu separuhnya. Mulai ulang untuk memperbaikinya",
-        "full": "Benturan merusak mobilmu seperti dalam balapan. Mulai ulang untuk memperbaikinya",
-        "room": "Tidak ada kerusakan di ruang pribadi"
+        "reduced": "Benturan merusak mobilmu separuhnya. “Kembali ke jalan” memperbaikinya",
+        "full": "Benturan merusak mobilmu seperti dalam balapan. “Kembali ke jalan” memperbaikinya"
       }
     },
     "map": {

@@ -614,9 +614,8 @@
       "damage": {
         "label": "Danni all’auto",
         "off": "Gli urti non danneggiano la tua auto",
-        "reduced": "Gli urti danneggiano la tua auto la metà. Ricomincia per ripararla",
-        "full": "Gli urti danneggiano la tua auto come in gara. Ricomincia per ripararla",
-        "room": "In una stanza privata non ci sono danni"
+        "reduced": "Gli urti danneggiano la tua auto la metà. «Torna in strada» la ripara",
+        "full": "Gli urti danneggiano la tua auto come in gara. «Torna in strada» la ripara"
       }
     },
     "map": {

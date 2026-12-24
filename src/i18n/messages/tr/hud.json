@@ -614,9 +614,8 @@
       "damage": {
         "label": "Araç hasarı",
         "off": "Çarpmalar aracına zarar vermez",
-        "reduced": "Çarpmalar aracına yarı güçte hasar verir. Onarmak için yeniden başlat",
-        "full": "Çarpmalar aracına yarıştaki gibi hasar verir. Onarmak için yeniden başlat",
-        "room": "Özel odada hasar olmaz"
+        "reduced": "Çarpmalar aracına yarı güçte hasar verir. “Yola dön” onu onarır",
+        "full": "Çarpmalar aracına yarıştaki gibi hasar verir. “Yola dön” onu onarır"
       }
     },
     "map": {

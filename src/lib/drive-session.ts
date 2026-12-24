@@ -2105,9 +2105,9 @@ export class DriveSession {
      * (the room's rules) or practice's (the Practice damage setting), each change handed to the car once
      */
     const damageFeed = new PlayerDamageFeed();
-    /** Practice and time-trial damage, driven alone; repaired with every new run (resetRun) */
-    /** What hits do to the player's car while it is driven alone: on a free-roam map its own setting */
+    /** What hits do to the player's car in practice: on a free-roam map, alone or in a room, its own setting */
     const soloDamageLevel = (): DamageLevel => (freeRoam ? freeRoamDamage() : settings.practiceDamage);
+    /** Practice and time-trial damage, driven alone; repaired with every new run (resetRun) */
     const practiceDamage = new CarDamage(settings.practiceDamage, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M);
     /** Driving time since a hit put the car out in practice (s): the car starts a flying lap, repaired, after a moment */
     let practiceWreckS = 0;
@@ -2542,17 +2542,20 @@ export class DriveSession {
       if (!to) return false;
       roadMovedAtMs = nowMs;
       const at = { x: to.x, y: to.y, z: to.z, yawRad: Math.atan2(to.dirX, to.dirZ), speedMs: 0 };
-      // A wreck or an empty tank can't drive on: a new car (`followPlacements`). Any other keeps its tyres, its fuel and
-      // its knocks, moved as it is
+      // A wreck or an empty tank can't drive on: a new car (`followPlacements`). Any other keeps its tyres and its fuel,
+      // and is repaired: the way to have that done in a room too, where a guest has no restart
       const asNew = reason === "wrecked" || drivenTel().fuelKg <= 0 || (v4Reads() && v4Play?.damageStatus()?.terminal === true);
-      if (asNew) repairCar();
+      repairCar();
       v4CarMoved = !asNew;
       try {
         physics.restorePose(at);
       } finally {
         v4CarMoved = false;
       }
-      if (!asNew) v4Play?.moveCar(at);
+      if (!asNew) {
+        v4Play?.moveCar(at);
+        v4Play?.servicePit({ newSet: false, repair: true });
+      }
       physics.aiAutopilot = false;
       wheelFfb.stop();
       releaseHeldKeys();
@@ -9369,12 +9372,12 @@ export class DriveSession {
           wheelFfb.beforeStep(settingsNow.wheel, pads, nowMs, settingsNow.device === "wheel", vehicleNow, v4FfbRoute ? v4Ffb.frame(v4CarTel!) : undefined);
         }
         // The session's damage for V4 as of this frame, before its command (and a spawn it brings) takes it: an AI race's
-        // level, an online race's room rule, the player's practice damage where it is judged alone (as `soloDamageOn`
-        // below), else none
+        // level, an online race's room rule, the player's practice damage where it is judged (as `soloDamageOn` below),
+        // else none
         if (v4Play) {
           const lobbyTrack = multiplayerSync.lobby?.settings.trackId;
           const roomQuali = !mpRace && !aiField && !quali && (!lobbyTrack || lobbyTrack === trackId) && multiplayerSync.activeQualifying !== null;
-          const alone = raceNow().kind === "practice" && !quali && !roomQuali && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
+          const alone = raceNow().kind === "practice" && !quali && !roomQuali && (freeRoam || !isInOnlineRoom(multiplayerSync.status, peersOnTrack));
           v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : alone ? soloDamageLevel() : "off";
         }
         // V4's command goes out first, as soon as the frame's inputs are known: the worker steps it while the page does
@@ -10076,12 +10079,13 @@ export class DriveSession {
       );
 
       // Practice damage (the player's setting) is judged in practice and time trials driven alone, not qualifying for an
-      // AI race nor anything in an online room, where restarts are not the player's alone (as for Flashback)
+      // AI race nor anything in an online room, where restarts are not the player's alone (as for Flashback). A
+      // free-roam map's streets are the same in a room: there each player has the damage they chose
       const soloDamageOn = (): boolean =>
         raceNow().kind === "practice" &&
         !quali &&
         !mpQuali &&
-        !isInOnlineRoom(multiplayerSync.status, peersOnTrack) &&
+        (freeRoam || !isInOnlineRoom(multiplayerSync.status, peersOnTrack)) &&
         soloDamageLevel() !== "off";
       // (and every frame, the menus' too: a spawn before the drive takes it; the same as worked out before V4's command)
       v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : soloDamageOn() ? soloDamageLevel() : "off";

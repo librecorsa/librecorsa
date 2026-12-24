@@ -651,9 +651,9 @@ export class V4PlaySession {
    * A pit stop's work on V4's car (`pit_service_json`, car 0): a new set of `compound` (`newSet`), the damage repaired.
    * No fuel goes in at a stop (pit-stop.ts). A sim without the entry point is told once and keeps the car as it was
    */
-  servicePit(work: { newSet: boolean; compound: TireCompound; repair: boolean }): void {
+  servicePit(work: { newSet: boolean; compound?: TireCompound; repair: boolean }): void {
     if (this.disposed || this.drive.failed !== null) return;
-    void this.sendSession([{ type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: work.newSet, compound: work.compound, repair: work.repair }) }]);
+    void this.sendSession([{ type: "servicePit", carIdx: 0, json: JSON.stringify({ newSet: work.newSet, ...(work.newSet ? { compound: work.compound } : {}), repair: work.repair }) }]);
   }
 
   /** A remote feed on its way to the sim, and the newest one waiting behind it (`setRemoteCars`) */

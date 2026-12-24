@@ -614,9 +614,8 @@
       "damage": {
         "label": "Danos no carro",
         "off": "Batidas não danificam seu carro",
-        "reduced": "Batidas causam metade dos danos ao seu carro. Reinicie para consertá-lo",
-        "full": "Batidas danificam seu carro como em uma corrida. Reinicie para consertá-lo",
-        "room": "Em uma sala privada não há danos"
+        "reduced": "Batidas causam metade dos danos ao seu carro. “Voltar para a rua” conserta",
+        "full": "Batidas danificam seu carro como em uma corrida. “Voltar para a rua” conserta"
       }
     },
     "map": {

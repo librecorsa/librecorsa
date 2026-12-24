@@ -614,9 +614,8 @@
       "damage": {
         "label": "Hư hỏng xe",
         "off": "Va chạm không làm hỏng xe của bạn",
-        "reduced": "Va chạm làm hỏng xe ở mức một nửa. Khởi động lại để sửa xe",
-        "full": "Va chạm làm hỏng xe như trong cuộc đua. Khởi động lại để sửa xe",
-        "room": "Phòng riêng không có hư hỏng"
+        "reduced": "Va chạm làm hỏng xe ở mức một nửa. “Trở lại đường” sẽ sửa xe",
+        "full": "Va chạm làm hỏng xe như trong cuộc đua. “Trở lại đường” sẽ sửa xe"
       }
     },
     "map": {

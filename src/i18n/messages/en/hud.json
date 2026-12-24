@@ -614,9 +614,8 @@
       "damage": {
         "label": "Car damage",
         "off": "Hitting things does nothing to your car",
-        "reduced": "Hits damage your car at half strength. Restart to repair it",
-        "full": "Hits damage your car as in a race. Restart to repair it",
-        "room": "No damage in a private room"
+        "reduced": "Hits damage your car at half strength. Back on the road repairs it",
+        "full": "Hits damage your car as in a race. Back on the road repairs it"
       }
     },
     "map": {

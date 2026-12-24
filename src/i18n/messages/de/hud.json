@@ -614,9 +614,8 @@
       "damage": {
         "label": "Schäden am Auto",
         "off": "Zusammenstöße schaden deinem Auto nicht",
-        "reduced": "Zusammenstöße beschädigen dein Auto halb so stark. Ein Neustart repariert es",
-        "full": "Zusammenstöße beschädigen dein Auto wie im Rennen. Ein Neustart repariert es",
-        "room": "In einem privaten Raum gibt es keine Schäden"
+        "reduced": "Zusammenstöße beschädigen dein Auto halb so stark. „Zurück auf die Straße“ repariert es",
+        "full": "Zusammenstöße beschädigen dein Auto wie im Rennen. „Zurück auf die Straße“ repariert es"
       }
     },
     "map": {

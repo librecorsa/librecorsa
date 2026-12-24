@@ -614,9 +614,8 @@
       "damage": {
         "label": "Dégâts de la voiture",
         "off": "Les chocs n’abîment pas ta voiture",
-        "reduced": "Les chocs abîment ta voiture deux fois moins. Recommence pour la réparer",
-        "full": "Les chocs abîment ta voiture comme en course. Recommence pour la réparer",
-        "room": "Pas de dégâts dans un salon privé"
+        "reduced": "Les chocs abîment ta voiture deux fois moins. « Retour sur la route » la répare",
+        "full": "Les chocs abîment ta voiture comme en course. « Retour sur la route » la répare"
       }
     },
     "map": {

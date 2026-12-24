@@ -1370,11 +1370,10 @@
   "pauseMenu.quick.traffic.heavy": "Traffic setting: many cars.",
   "pauseMenu.quick.traffic.time": "Traffic setting: follows the time of day in the game.",
   "pauseMenu.quick.traffic.timeDetail": "Line under it in the list: many cars in the morning and evening rush, few at night.",
-  "pauseMenu.quick.traffic.room": "Under the setting while it can't be changed: with other players in a private room the city has no traffic.",
+  "pauseMenu.quick.traffic.room": "Under the setting while it can't be changed: in a private room the host chooses the traffic for everyone.",
   "pauseMenu.quick.traffic.autopilot": "Under the setting while the computer drives the player's car: the city has no traffic then.",
   "pauseMenu.quick.damage.label": "Setting, on a free-roam map only: what it does to the player's car when it hits something. Its choices are Off, Reduced and Full.",
   "pauseMenu.quick.damage.off": "Under the setting while it is off.",
-  "pauseMenu.quick.damage.reduced": "Under the setting while it is Reduced. Restart is the pause menu's button.",
-  "pauseMenu.quick.damage.full": "Under the setting while it is Full. Restart is the pause menu's button.",
-  "pauseMenu.quick.damage.room": "Under the setting while it can't be changed: with other players in a private room nothing damages the cars."
+  "pauseMenu.quick.damage.reduced": "Under the setting while it is Reduced. Back on the road is the pause menu's button.",
+  "pauseMenu.quick.damage.full": "Under the setting while it is Full. Back on the road is the pause menu's button."
 }
