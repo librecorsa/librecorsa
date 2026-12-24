@@ -57,7 +57,7 @@ check("trackside minimum leans the circuit, the others set their own level", (()
   const high = on({ trackside: "high" }, "low");
   return min.leanTrackside === true && min.shortScenery === true && min.surfaceLevel === "low" && !high.leanTrackside && high.surfaceLevel === "high" && high.sceneryLevel === "high";
 })());
-check("Very Low with a trackside of its own keeps its cars", (() => { const d = on({ trackside: "high" }, "verylow"); return d.leanCars === true && !d.leanTrackside; })());
+check("Very Low with a trackside of its own keeps its slower mirrors", (() => { const d = on({ trackside: "high" }, "verylow"); return d.halfMirrors === true && !d.leanTrackside; })());
 
 // ---- automatic quality still lowers what the rows fill
 const rich: CustomGraphics = { base: "low", shadows: "soft", reflections: "high", glow: "on" };

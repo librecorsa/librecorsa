@@ -372,8 +372,6 @@ export class SimVisualFxManager {
   private graphicsQuality: 'low' | 'medium' | 'high' = 'high';
   /** Auto-quality `farCars` rung: earlier instanced-pool & far-LOD handover and halved CPU puff/debris budgets */
   private simplerOpponents = false;
-  /** Very Low's other cars: all drawn by the pool, the near ones too */
-  private leanOpponents = false;
   /** Active puff particle budget (scaled by quality and halved under `simplerOpponents`) */
   private particleBudget: number = PARTICLE_BUDGET.high;
 
@@ -394,18 +392,11 @@ export class SimVisualFxManager {
     this.applyOpponentBudgets(phone);
   }
 
-  public setLeanOpponents(on: boolean): void {
-    if (on === this.leanOpponents) return;
-    this.leanOpponents = on;
-    const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-    this.applyOpponentBudgets(phone);
-  }
-
   private applyOpponentBudgets(phone: boolean): void {
     const quality = this.graphicsQuality;
     const simple = this.simplerOpponents;
     // The AI cars hand over to their one-draw far level (car-far-lod.ts) sooner on phones, lighter tiers, and under `farCars`
-    this.carPool.setFarPixels(...(this.leanOpponents ? LEAN_FAR_PX : farPixelsFor(quality, phone, simple)));
+    this.carPool.setFarPixels(...farPixelsFor(quality, phone, simple));
     const baseDebris = phone ? DEBRIS_BUDGET.phone : DEBRIS_BUDGET[quality];
     this.debrisPool.setBudget(simple ? Math.max(16, Math.round(baseDebris * 0.5)) : baseDebris);
     const baseRate = phone || quality === 'low' ? 0.4 : quality === 'medium' ? 0.65 : 1;
@@ -1853,8 +1844,8 @@ export class SimVisualFxManager {
     const focused = entry.focusFrame !== undefined && this.frameNo - entry.focusFrame < POOL_FOCUS_FRAMES;
     const distToPlayer = this.playerPosValid ? peer.position.distanceTo(this.playerPos) : Infinity;
     const ownBody = (entry.ownBody ??= Boolean(opponentSkin(peer.vehicle, liveryCodeOf(peer))?.modelUrl));
-    const poolEnter = this.leanOpponents ? -1 : this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_ENTER_M : POOL_ENTER_M;
-    const poolExit = this.leanOpponents ? -1 : this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_EXIT_M : POOL_EXIT_M;
+    const poolEnter = this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_ENTER_M : POOL_ENTER_M;
+    const poolExit = this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_EXIT_M : POOL_EXIT_M;
     const pooled = this.carPoolOn && !entry.ghost && !ownBody && !focused && distToPlayer > (entry.pooled ? poolExit : poolEnter);
     if (entry.pooled && !pooled) this.carPool.release(carRig.root);
     entry.pooled = pooled;
@@ -1915,12 +1906,6 @@ export class SimVisualFxManager {
  * samples cost ~25 µs a car per frame at full detail, so the radii are generous (chase and TV shots frame cars well
  * away from the player's)
  */
-/**
- * Very Low's handover, px: Low's distance, where the far level's colours and shape still read clean (nearer it shows
- * gaps), over a narrow band: with no anti-aliasing the dithered crossfade shows as speckles
- */
-const LEAN_FAR_PX: [number, number] = [95, 85];
-
 /** The far level's handover (start, full) in px of a car's length on its render target; `?carFarPx` overrides */
 function farPixelsFor(quality: 'low' | 'medium' | 'high', phone: boolean, simpler = false): [number, number] {
   const forced = typeof window === 'undefined' ? NaN : Number(new URLSearchParams(window.location.search).get('carFarPx') ?? NaN);

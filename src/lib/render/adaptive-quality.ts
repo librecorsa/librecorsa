@@ -292,8 +292,6 @@ export interface RenderPlan {
   trackLevel?: "low" | "medium" | "high";
   /** Custom graphics: the scene buffer's MSAA samples */
   samples?: 2 | 4;
-  /** Very Low's other cars: all drawn by the instanced pool, the near ones too (visual-fx.ts) */
-  leanCars?: boolean;
   /** The lowest trackside detail: thinner trees, and the circuit with less to draw (lean-circuit.ts) */
   leanTrackside?: boolean;
 }
@@ -301,7 +299,7 @@ export interface RenderPlan {
 export interface PlanOptions {
   /** Touch device (phones / tablets): disables MSAA in presets and puts resolution rungs last */
   touch?: boolean;
-  /** Very Low's levers that leave less on screen (cars, trees, circuit), for a session whose copy of the settings says Low */
+  /** Very Low's levers that leave less on screen (trees, circuit, mirrors), for a session whose copy of the settings says Low */
   lowest?: boolean;
   /** The player's own rows on top of the preset (custom-graphics.ts) */
   custom?: CustomGraphics | null;
@@ -371,7 +369,8 @@ export function presetPlan(quality: GraphicsQuality, renderScale: number, opts?:
     sharpLow: opts?.sharpLow ?? false,
     sharpen: opts?.sharpen ?? false,
     ...(opts?.weakGpu ? { stretch: true } : {}),
-    ...(lowest ? { leanCars: true, leanTrackside: true, halfMirrors: true, farCars: true, shortScenery: true } : {}),
+    // (the cars are Low's: drawn nearer by the instanced pool some liveries paint wrong, and on their far level show gaps)
+    ...(lowest ? { leanTrackside: true, halfMirrors: true, shortScenery: true } : {}),
   };
   return opts?.custom ? withRows(plan, opts.custom, touch) : plan;
 }

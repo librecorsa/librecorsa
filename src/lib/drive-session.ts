@@ -4652,7 +4652,6 @@ export class DriveSession {
       crowds?.setTier(crowdTier());
       visualFx.setGraphicsQuality(plan.smokeLevel);
       visualFx.setSimplerOpponents(Boolean(plan.farCars));
-      visualFx.setLeanOpponents(Boolean(plan.leanCars));
       applyLeanCircuit();
       visualFx.setMaxVisibleCars(resolveMaxVisibleCars(g.maxVisibleCars, plan.carsLevel, touchGraphics));
       const halfMirrors = Boolean(plan.halfMirrors);

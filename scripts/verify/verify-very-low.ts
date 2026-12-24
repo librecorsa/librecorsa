@@ -39,8 +39,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** The same fields and values, in any order */
 const alike = (a: object, b: object) => same(Object.entries(a).sort(), Object.entries(b).sort());
 /** What Very Low draws less of than Low, and the automatic quality's rungs that do the same */
-const LESS = { leanCars: true, leanTrackside: true, halfMirrors: true, farCars: true, shortScenery: true };
-const TAKEN = ["mirrors", "farCars", "scenery"];
+const LESS = { leanTrackside: true, halfMirrors: true, shortScenery: true };
+const TAKEN = ["mirrors", "scenery"];
 
 // ---- the helpers
 check("five presets, Very Low first", same(GRAPHICS_QUALITIES, ["verylow", "low", "medium", "high", "ultra"]));
