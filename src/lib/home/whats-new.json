@@ -64,8 +64,8 @@
       "Added Music replay: a switch on the replay bar that changes the camera in time with the music. Exported clips can carry the music too.",
       "Trees no longer change their detail all at once as you get closer, and their shadows no longer pop in. The grid boxes in Las Vegas are white and yellow again."
     ],
-    "commits": 1299,
-    "lastSha": "084a392e2ed5e3a09dd3916cc9fc3fc003691d81"
+    "commits": 1454,
+    "lastSha": "ba08efc759ead1be55bb79cb262acde185a98d5f"
   },
   {
     "date": "2026-12-14",
