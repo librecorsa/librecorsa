@@ -202,8 +202,9 @@ class Canvas:
         return self.stamp(art, (x, WING_MIDDLE[only[0]] if y is None else y, None), up=up, where=self.on(*only) & (np.abs(self.N[:, 1]) < 0.8), **kw)
 
     # -- pictures ---------------------------------------------------------------------------------------------------
-    def spread(self, values, steps=10):
-        """A picture (rows, columns, channels) with the texels' values, run on past the pieces' edges"""
+    def spread(self, values, steps=40):
+        """A picture (rows, columns, channels) with the texels' values, run on past the pieces' edges: so far that the front inlets are full, whose
+        inner walls read the map straight across the opening"""
         n = self.size
         values = values.reshape(len(self.at), -1)
         out = np.zeros((n * n, values.shape[1]), np.float32)
