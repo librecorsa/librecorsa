@@ -33,9 +33,12 @@ BONNET_PARTS = ("bonnet", "bonnet_openings")
 BONNET_HINGE = (0.0, 0.850, 0.530)
 CABIN_PARTS = ("interior_", "seat_", "STEER_", "ROT_", "BELTS_")
 # The materials that are one plain colour. A field of each goes on one small picture, so that parts in different colours are
-# drawn in one go: on the wheels, brakes and doors alone that saves some fifty draw calls
-PLAIN = ("liner_black", "trim_black_satin", "alloy_anodised", "steel_dark", "alloy_bare")
+# drawn in one go: on the wheels, brakes and doors alone that saves some seventy draw calls
+PLAIN = ("liner_black", "trim_black_satin", "alloy_anodised", "steel_dark", "alloy_bare", "rim_alloy_black", "hub_nut_alloy",
+         "brake_caliper_teal", "interior_cage")
 FIELD = 16
+# What the game takes a textured rim's colour for when it blurs the rim at speed
+TEXTURED_RIM = (0.18, 0.18, 0.19)
 # A part whose name has one of these words the game leaves as it is, to find its lamps, glass and displays
 # (PRESERVED_BODY_NODE_RE in src/lib/ported-car-model.ts). What else such a part is made of can go with the rest of the car
 KEPT = re.compile(r"(?:^|[^a-z])(?:head|light|lamp|tail|brake|stop|rear_?led|mirror|dash|display|screen|glass|lens|beam|bulb|drl|fog)", re.I)
@@ -164,6 +167,12 @@ class File:
         self.doc["textures"].append({"source": len(self.doc["images"]) - 1})
         return {"index": len(self.doc["textures"]) - 1}
 
+    def picture(self, texture, uv):
+        """What a texture shows at one spot (0..1)"""
+        view = self.doc["bufferViews"][self.doc["images"][self.doc["textures"][texture["index"]]["source"]]["bufferView"]]
+        image = Image.open(io.BytesIO(bytes(self.blob[view["byteOffset"]:view["byteOffset"] + view["byteLength"]]))).convert("RGB")
+        return np.array(image.getpixel((int(uv[0] * image.width), int(uv[1] * image.height)))) / 255
+
     def node(self, name):
         found = [i for i, n in enumerate(self.doc["nodes"]) if n["name"] == name]
         assert len(found) == 1, f"{len(found)} nodes are called {name}"
@@ -213,32 +222,122 @@ def keep_cabin_dry(glb):
             part["material"] = inside[old]
 
 
+def linear(v):
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def as_shown(v):
+    return np.where(v <= 0.0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - 0.055)
+
+
+def plain_field(glb, part, names):
+    """Colour (linear), roughness, metal and lacquer of a piece that is all one colour, or None: its material is, or all of it lies on
+    one spot of the picture the outside's details are on. The shade baked into a piece in the engine bay becomes part of its colour"""
+    material = glb.doc["materials"][part["material"]]
+    pbr, where = material["pbrMetallicRoughness"], part["attributes"]
+    name = names[part["material"]]
+    if name.removeprefix("interior_") in PLAIN or name in PLAIN:
+        colour, rough, metal = np.array(pbr["baseColorFactor"][:3]), pbr["roughnessFactor"], pbr.get("metallicFactor", 1.0)
+    elif name == "exterior_details" and np.ptp(uv := glb.read(where["TEXCOORD_0"]), axis=0).max() == 0:
+        colour = linear(glb.picture(pbr["baseColorTexture"], uv[0])[:3])
+        _, rough, metal = glb.picture(pbr["metallicRoughnessTexture"], uv[0])[:3]
+    else:
+        return None
+    if "COLOR_0" in where:
+        colour = colour * glb.read(where["COLOR_0"])[:, :3].mean() / 65535
+    coat = material.get("extensions", {}).get("KHR_materials_clearcoat", {}).get("clearcoatFactor", 0.0)
+    return (*np.round(colour, 5).tolist(), round(float(rough), 3), round(float(metal), 3), round(coat, 3))
+
+
 def share_plain(glb):
-    """Puts the plain colours on one picture, once for the outside and once for the cabin, which the game treats differently"""
+    """Puts the plain colours on one picture, once for the outside and once for the cabin, which the game treats differently.
+    The finish picture has the lacquer in red, the roughness in green and the metal in blue"""
     doc = glb.doc
-    made = {m["name"]: m["pbrMetallicRoughness"] for m in doc["materials"]}
-    colours = np.array([made[n]["baseColorFactor"][:3] for n in PLAIN])
-    finish = np.array([(1.0, made[n]["roughnessFactor"], made[n].get("metallicFactor", 1.0)) for n in PLAIN])
-    colours = np.where(colours <= 0.0031308, colours * 12.92, 1.055 * colours ** (1 / 2.4) - 0.055)
-    fields = [glb.add_picture(name, np.round(255 * v).repeat(FIELD, 0)[None].repeat(FIELD, 0))
-              for name, v in (("plain_colours", colours), ("plain_finish", finish))]
+    names = [m["name"] for m in doc["materials"]]
+    found = [(part, field) for mesh in doc["meshes"] for part in mesh["primitives"] if (field := plain_field(glb, part, names))]
+    fields = sorted({field for _, field in found})
+    table = np.array(fields)
+    pictures = [glb.add_picture(name, np.round(255 * v).repeat(FIELD, 0)[None].repeat(FIELD, 0))
+                for name, v in (("plain_colours", as_shown(table[:, :3])), ("plain_finish", table[:, [5, 3, 4]]))]
     shared = {}
     for inside in ("", "interior_"):
         # The game's far cars take one colour from a picture, unless it is said to be made of fields (car-far-lod.ts)
         doc["materials"].append({"name": f"{inside}plain_colours", "extras": {"colourFields": True},
-                                 "pbrMetallicRoughness": {"baseColorTexture": fields[0], "metallicRoughnessTexture": fields[1]}})
-        shared.update({f"{inside}{n}": (len(doc["materials"]) - 1, (k + 0.5) / len(PLAIN)) for k, n in enumerate(PLAIN)})
+                                 "pbrMetallicRoughness": {"baseColorTexture": pictures[0], "metallicRoughnessTexture": pictures[1]},
+                                 "extensions": {"KHR_materials_clearcoat": {"clearcoatFactor": 1, "clearcoatTexture": pictures[1]}}})
+        shared[inside] = len(doc["materials"]) - 1
     at = {}
-    for mesh in doc["meshes"]:
-        for part in mesh["primitives"]:
-            name = doc["materials"][part["material"]]["name"]
-            if name not in shared:
+    for part, field in found:
+        points = doc["accessors"][part["attributes"]["POSITION"]]["count"]
+        u = (fields.index(field) + 0.5) / len(fields)
+        if (points, u) not in at:
+            at[points, u] = glb.add_points(np.tile([u, 0.5], (points, 1)))
+        part["material"] = shared["interior_" if names[part["material"]].startswith("interior_") else ""]
+        part["attributes"] = {k: v for k, v in part["attributes"].items() if k != "COLOR_0"} | {"TEXCOORD_0": at[points, u]}
+
+
+def note_blur(glb):
+    """At speed the game lays a disc over a rim (src/lib/render/wheel-blur.ts) in the mean colour of its materials, where a textured one
+    counts as TEXTURED_RIM. The rim's black and its other plain colours lie on one picture now, so each wheel says that mean"""
+    doc = glb.doc
+    black = next(m for m in doc["materials"] if m["name"] == "rim_alloy_black")["pbrMetallicRoughness"]["baseColorFactor"][:3]
+    for c in CORNERS:
+        doc["nodes"][glb.node(f"WHEEL_{c}")]["extras"] = {"blurColor": np.mean([black, TEXTURED_RIM], axis=0).round(4).tolist()}
+
+
+def join_lights(glb, notes):
+    """The shift lights in one piece for each row. Each light lies on a field of its own on one small picture, by its place in
+    the car's table, and the game lights the fields (src/lib/render/ported-wheel-dash.ts)"""
+    doc, table, rows = glb.doc, notes["revLeds"]["leds"], {}
+    unlit = []
+    for k, light in enumerate(table):
+        n = glb.node(light["node"])
+        part, = doc["meshes"][doc["nodes"][n]["mesh"]]["primitives"]
+        pbr = doc["materials"][part["material"]]["pbrMetallicRoughness"]
+        unlit.append(pbr["baseColorFactor"][:3])
+        points = doc["accessors"][part["attributes"]["POSITION"]]["count"]
+        part["attributes"] = {**part["attributes"], "TEXCOORD_0": glb.add_points(np.tile([(k + 0.5) / len(table), 0.5], (points, 1)))}
+        row = light["node"].rsplit("_", 1)[0]
+        rows.setdefault(row, []).append((n, part))
+        light.update(node=row, field=k)
+    picture = glb.add_picture("rev_lights", np.round(255 * as_shown(np.array(unlit))).repeat(FIELD, 0)[None].repeat(FIELD, 0))
+    doc["materials"].append({"name": "lc_rev_led", "extras": {"colourFields": True}, "pbrMetallicRoughness": {
+        "baseColorTexture": picture, "metallicFactor": 0, "roughnessFactor": pbr["roughnessFactor"]}})
+    for row, lights in rows.items():
+        for _, part in lights:
+            part["material"] = len(doc["materials"]) - 1
+        first = doc["nodes"][lights[0][0]]
+        first["name"] = row
+        doc["meshes"].append({"name": row, "primitives": join(glb, [part for _, part in lights])})
+        first["mesh"] = len(doc["meshes"]) - 1
+    gone = {n for lights in rows.values() for n, _ in lights[1:]}
+    for n in doc["nodes"]:
+        if "children" in n:
+            n["children"] = [c for c in n["children"] if c not in gone]
+    return gone
+
+
+def move_part(glb, material, source, target):
+    """Hands the piece in one material from one part to another that stands in the same place"""
+    doc = glb.doc
+    a, b = (doc["meshes"][doc["nodes"][glb.node(n)]["mesh"]] for n in (source, target))
+    moved = [p for p in a["primitives"] if doc["materials"][p["material"]]["name"] == material]
+    a["primitives"] = [p for p in a["primitives"] if p not in moved]
+    b["primitives"] = join(glb, b["primitives"] + moved)
+
+
+def shade_carbon(glb, nodes):
+    """The carbon in the engine bay has its shade baked in; the rest of the body's gets a white one, so that the game can
+    draw all of it in one go"""
+    doc, white = glb.doc, {}
+    for n in nodes:
+        for part in doc["meshes"][doc["nodes"][n]["mesh"]]["primitives"] if "mesh" in doc["nodes"][n] else ():
+            if doc["materials"][part["material"]]["name"] != "carbon_fibre" or "COLOR_0" in part["attributes"]:
                 continue
-            part["material"], u = shared[name]
             points = doc["accessors"][part["attributes"]["POSITION"]]["count"]
-            if (points, u) not in at:
-                at[points, u] = glb.add_points(np.tile([u, 0.5], (points, 1)))
-            part["attributes"] = {**part["attributes"], "TEXCOORD_0": at[points, u]}
+            if points not in white:
+                white[points] = glb.add(np.full((points, 4), 65535, np.uint16), 34962, componentType=5123, type="VEC4", normalized=True)
+            part["attributes"] = {**part["attributes"], "COLOR_0": white[points]}
 
 
 def edges_back(glb):
@@ -402,13 +501,15 @@ def arrange(glb):
     car = glb.node("CAR")
     notes = doc["nodes"][car]["extras"]
 
+    note_blur(glb)
     keep_cabin_dry(glb)
     share_plain(glb)
     edges_back(glb)
     for mesh in doc["meshes"]:
         mesh["primitives"] = join(glb, mesh["primitives"])
+    move_part(glb, "lc_headlight_ring", "hardware", "headlights")
 
-    loose = {i for i in top if i != car}
+    loose = {i for i in top if i != car} - join_lights(glb, notes)
     axle = {glb.node(f"{kind}_{c}") for kind in ("WHEEL", "HUB") for c in CORNERS} | {glb.node("STEER")}
 
     doors = {}
@@ -449,6 +550,7 @@ def arrange(glb):
 
     fixed = sorted(loose - axle - gone - set(lid))
     fixed += free_plain_parts(glb, fixed)
+    shade_carbon(glb, fixed)
     body = glb.add_node("BODY", [*fixed, *doors.values(), bonnet])
     doc["nodes"][car]["children"] = [body, *sorted(axle)]
     doc["scenes"][0]["nodes"] = [car]

@@ -31,7 +31,7 @@ import { stretchPortedCar } from "@/lib/render/body-stretch";
 import { disableCarCastShadow } from "@/lib/render/car-shadow-proxy";
 import { installShadowTwin, type ShadowTwin } from "@/lib/render/car-shadow-twin";
 import { moveToDetailLayer, PORTED_OPPONENT_MICRO } from "@/lib/render/layers";
-import { mergeStaticMeshesByMaterial } from "@/lib/render/merge-static-meshes";
+import { freezeShapeKeys, mergeStaticMeshesByMaterial } from "@/lib/render/merge-static-meshes";
 import { createOpponentLodController, type OpponentLodController } from "@/lib/render/car-lod";
 import {
   clearAllProceduralLiveryCaches,
@@ -238,6 +238,20 @@ export const TCAM_CLEAR_OF_AERIALS: Readonly<Record<string, readonly [number, nu
 };
 
 const templates = new Map<string, Promise<THREE.Group | null>>();
+/** The still wipers made for the opponents of each template (stillWiper) */
+const stillGeometries = new WeakMap<THREE.Object3D, Map<string, THREE.BufferGeometry>>();
+
+/**
+ * An opponent's wiper never moves, so a blade that bends by shape keys gets a plain copy in the shape it rests in, and
+ * the wiper becomes one mesh per material: every opponent's is then drawn with the field's instanced pool, not one by one
+ */
+function stillWiper(template: THREE.Object3D, wiper: THREE.Object3D | undefined): void {
+  if (!wiper) return;
+  let made = stillGeometries.get(template);
+  if (!made) stillGeometries.set(template, (made = new Map()));
+  if (freezeShapeKeys(wiper, made) > 0) mergeStaticMeshesByMaterial(wiper, { namePrefix: "WIPER_Still", geometryCache: made });
+}
+
 /** Templates loaded before a WebGPU session started: made again for it (whenNodePatchesStart) */
 const settledTemplates = new Set<string>();
 whenNodePatchesStart(() => {
@@ -932,12 +946,14 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         isLeft: i % 2 === 1,
         tyreRadiusM: extras.tyreRadius?.[SIDE[i]] ?? 0.34,
         ownMaterials: !options.opponent,
+        colour: wheel.userData.blurColor as [number, number, number] | undefined,
       });
       corners.push({ steer, spin, isFront: i < 2, isLeft: i % 2 === 1, restY: steer.position.y, tyre, blur });
     });
 
     const body = find("BODY");
     if (body) bodyGroup.add(body);
+    if (options.opponent) stillWiper(template, body?.getObjectByName("WIPER"));
     const steerNode = find("STEER");
     if (steerNode) {
       bodyGroup.add(steerNode);

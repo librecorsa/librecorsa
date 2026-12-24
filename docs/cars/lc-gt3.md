@@ -131,7 +131,12 @@ The modules are in `scripts/cars/lc_gt3_v3/`; each says at its top what it makes
 - **Cabin** (`cabin_*.py`, `steering.py`, `screens.py`): cage, dash, switch panel, pedal box, nets, extinguisher, seat and
   belts. The steering wheel's display and the dash's are drawn live by the game
   (`src/lib/render/lc-gt3-displays.ts`): the wheel shows what the driver needs in the corner, the dash the car and the
-  stint, and no number stands on both. Shift lights are single nodes, lit by the game's own rule for the car's rev range.
+  stint, and no number stands on both. Shift lights are single nodes in the model; `game_file.py` joins each row and gives
+  every light a field on one small picture, where the game lights it by its own rule for the car's rev range
+  (`src/lib/render/ported-wheel-dash.ts`).
+- **Draw calls** (`game_file.py`): what never moves or opens by itself is joined by material, and the parts in one plain
+  colour (trim, bare metal, rims, wheel nuts, calipers, cage) share one picture with a field for each colour and finish.
+  The built model keeps its single parts and materials.
 - **What nobody can see is left out** (`sight.py`): rays from everywhere around the car and from the driver's head find
   the triangles that never show.
 
