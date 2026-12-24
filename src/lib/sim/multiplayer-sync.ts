@@ -38,6 +38,7 @@ import {
   MAX_ROOM_AI,
   MAX_START_COUNTDOWN_MS,
   MAX_STATE_PACKETS_PER_S,
+  MAX_RELAY_RTT_MS,
   MIN_QUALIFYING_LAP_MS,
   MP_QUALIFYING_MINUTES,
   PEER_ID_RE,
@@ -204,8 +205,13 @@ export interface PeerNetStats {
   peerId: string;
   name: string;
   code: string;
-  /** Round trip (ms); null before the first pong */
+  /**
+   * Round trip (ms): this client's own to the peer where it pings it, else (a peer whose cars come through a relay)
+   * the peer's own to the relay, as its packets say (`relayRttMs`); null before the first pong
+   */
   rttMs: number | null;
+  /** No round trip is coming: a relayed peer whose packets carry none (an older game, or not timed yet) */
+  rttUnknown?: boolean;
   /** Lost state packets over the last ~5 s (%) */
   lossPct: number;
   /** Packet arrival jitter (ms) */
@@ -815,6 +821,13 @@ export class MultiplayerSyncManager {
   private rtts = new Map<string, number>();
   /** Each peer's round trips (ms) and when they were measured: the fastest of the last minute times its packets */
   private rttSamples = new Map<string, { atMs: number; rttMs: number }[]>();
+  /**
+   * The round trip to the relay this car goes through (a race server, a big room's server), timed on its socket's
+   * plain-text keepalive (`relayPing` out, "pong" back): each sample with the socket it was timed on, so a sample from
+   * another socket never counts (`ownRelayRttMs`)
+   */
+  private relayPing: { ws: WebSocket; t0: number } | null = null;
+  private relayRttSamples: { ws: WebSocket; atMs: number; rttMs: number }[] = [];
   private seq = 0;
   /** The slow fields (name, car, race progress) last sent, when, and how many packets more carry them anyway */
   private sentInfoJson = '';
@@ -1095,7 +1108,7 @@ export class MultiplayerSyncManager {
     ws.binaryType = 'arraybuffer';
     this.signalingWs = ws;
     this.brokerHeartbeat = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) ws.send('ping');
+      if (ws.readyState === WebSocket.OPEN) this.sendRelayPing(ws);
     }, ROOM_SERVER_PING_MS);
     return ws;
   }
@@ -1122,7 +1135,8 @@ export class MultiplayerSyncManager {
         this.takeServerStates(ev.data);
         return;
       }
-      if (typeof ev.data !== 'string' || ev.data === 'pong') return;
+      if (ev.data === 'pong') return this.takeRelayPong(ws);
+      if (typeof ev.data !== 'string') return;
       try {
         const msg = JSON.parse(ev.data);
         if (this.takeRoomServerRelay(msg)) return;
@@ -1398,7 +1412,8 @@ export class MultiplayerSyncManager {
         this.takeServerStates(ev.data);
         return;
       }
-      if (typeof ev.data !== 'string' || ev.data === 'pong') return;
+      if (ev.data === 'pong') return this.takeRelayPong(ws);
+      if (typeof ev.data !== 'string') return;
       try {
         const msg = JSON.parse(ev.data);
         if (this.takeRoomServerRelay(msg)) return;
@@ -1952,6 +1967,16 @@ export class MultiplayerSyncManager {
     if (msg.t === 'relay' || msg.t === 'welcome') {
       if (msg.relay === 'server' || msg.relay === 'direct') this.setRoomRelay(msg.relay);
       else if (msg.mode === 'server' || msg.mode === 'direct') this.setRoomRelay(msg.mode);
+      // The cars go through the server: its round trip timed now, not at the keepalive half a minute on, so the
+      // others' packets are aged by both legs from the start (`oneWayMs`)
+      const ws = this.signalingWs;
+      if (this.roomRelay === 'server' && ws && ws.readyState === WebSocket.OPEN && !this.relayRttSamples.some((x) => x.ws === ws)) {
+        try {
+          this.sendRelayPing(ws);
+        } catch {
+          // The keepalive times it later
+        }
+      }
       return msg.t === 'relay';
     }
     if (msg.ctl !== undefined && typeof msg.from === 'string') {
@@ -2916,17 +2941,19 @@ export class MultiplayerSyncManager {
     const direct = new Set<string>();
     for (const e of this.rtcPeers.values()) if (e.gamePeerId) direct.add(e.gamePeerId);
     const out: PeerNetStats[] = [];
+    const viaRelay = this.inScheduledRace || (this.stateViaServer() && !this.isHost);
     for (const buf of this.peers.values()) {
       if (buf.isAiPeer || buf.renderedState.bot) continue;
+      // A peer this client doesn't ping (its cars come through a relay): its own round trip to the relay, never this
+      // client's to the host (that showed everyone this player's own ping)
+      const own = this.rtts.get(buf.peerId);
+      const told = own === undefined && viaRelay ? buf.snapshots[buf.snapshots.length - 1]?.relayRttMs : undefined;
       out.push({
         peerId: buf.peerId,
         name: buf.renderedState.name ?? buf.driverCode,
         code: buf.driverCode,
-        rttMs:
-          this.rtts.get(buf.peerId) ??
-          ((this.inScheduledRace || (this.stateViaServer() && !this.isHost)) && this.hostId
-            ? (this.rtts.get(this.hostId) ?? null)
-            : null),
+        rttMs: own ?? told ?? null,
+        ...(own === undefined && viaRelay && told === undefined && buf.snapshots.length > 0 ? { rttUnknown: true } : {}),
         lossPct: buf.lossPct,
         jitterMs: buf.jitterMs,
         relayed: this.rtcPeers.size > 0 && !direct.has(buf.peerId) && !this.isHost,
@@ -3512,7 +3539,7 @@ export class MultiplayerSyncManager {
       this.raceKeepaliveTimer = setInterval(() => {
         if (this.raceWs === ws && ws.readyState === WebSocket.OPEN) {
           try {
-            ws.send('ping');
+            this.sendRelayPing(ws);
           } catch {
             // Close handler retries
           }
@@ -3543,7 +3570,8 @@ export class MultiplayerSyncManager {
           this.takeServerStates(ev.data);
           return;
         }
-        if (typeof ev.data !== 'string' || ev.data === 'pong' || ev.data.length > 65536) return;
+        if (ev.data === 'pong') return this.takeRelayPong(ws);
+        if (typeof ev.data !== 'string' || ev.data.length > 65536) return;
         let data: Record<string, unknown>;
         try {
           data = JSON.parse(ev.data);
@@ -3768,7 +3796,7 @@ export class MultiplayerSyncManager {
     let minGap = gap;
     for (const m of mins) minGap = Math.min(minGap, m.gapMs);
     const rtt = this.fastestRttMs(buf.peerId, now);
-    const target = minGap - (rtt ?? 0) / 2;
+    const target = minGap - this.oneWayMs(buf.peerId, pkt, rtt, now);
     const prev = buf.mapMs;
     if (prev === null || Math.abs(target - prev) > TIMING_SNAP_MS || (rtt !== null && !buf.mapHadRtt)) {
       // A clock step: the snapshots stamped on the old mapping mean nothing on this one
@@ -3780,6 +3808,68 @@ export class MultiplayerSyncManager {
     }
     buf.mapAtMs = now;
     buf.mapHadRtt = rtt !== null;
+  }
+
+  /** Sends the relay socket's plain-text keepalive, timed: its "pong" is the round trip to the relay itself */
+  private sendRelayPing(ws: WebSocket): void {
+    this.relayPing = { ws, t0: this.clock() };
+    ws.send('ping');
+  }
+
+  /** The relay's "pong" on `ws`: a round-trip sample if it answers this socket's last timed keepalive */
+  private takeRelayPong(ws: WebSocket): void {
+    const ping = this.relayPing;
+    if (!ping || ping.ws !== ws) return;
+    this.relayPing = null;
+    const now = this.clock();
+    const rtt = now - ping.t0;
+    if (!(rtt >= 0 && rtt <= MAX_RELAY_RTT_MS)) return;
+    this.relayRttSamples.push({ ws, atMs: now, rttMs: rtt });
+    if (this.relayRttSamples.length > 16) this.relayRttSamples.shift();
+  }
+
+  /**
+   * The socket this car's state goes through to a relay (a scheduled race's server, a big room's server), or null
+   * when it goes over direct links
+   */
+  private relaySocket(): WebSocket | null {
+    if (this.inScheduledRace) return this.raceWs;
+    return this.stateViaServer() ? this.signalingWs : null;
+  }
+
+  /** This car's fastest round trip to its relay in the last minute (ms), timed on the keepalive; null without one */
+  private ownRelayRttMs(now: number): number | null {
+    const ws = this.relaySocket();
+    if (!ws) return null;
+    let best: number | null = null;
+    for (const s of this.relayRttSamples) {
+      if (s.ws === ws && s.atMs > now - RTT_WINDOW_MS && (best === null || s.rttMs < best)) best = s.rttMs;
+    }
+    return best;
+  }
+
+  /**
+   * A peer's packets reach this client through a relay (a scheduled race's server, a big room's server) and are timed
+   * with the round trip to the host in place of one of their own (`fastestRttMs`): nobody pings that peer here
+   */
+  private timedViaHost(peerId: string): boolean {
+    if (isRoomAiId(peerId) || peerId === this.hostId || this.hostId === null || this.rttSamples.has(peerId)) return false;
+    return this.inScheduledRace || (this.stateViaServer() && !this.isHost);
+  }
+
+  /**
+   * How long a peer's packet took to come (ms, the fastest trip): half the round trip to it. For a peer timed with the
+   * host's round trip (`timedViaHost`) that is only this client's leg: the packet also came the sender's leg to the
+   * relay, and a sender far from it looked that much fresher than it was (and stayed touchable on an old pose). With
+   * the sender's own round trip to the relay in its packet (`relayRttMs`) and this client's timed on its keepalive,
+   * the trip is both legs; never less than the host's half (a sender that says 0, or nothing, is timed as before)
+   */
+  private oneWayMs(peerId: string, pkt: NetworkVehiclePacket, rtt: number | null, now: number): number {
+    const hostHalf = (rtt ?? 0) / 2;
+    if (rtt === null || pkt.relayRttMs === undefined || !this.timedViaHost(peerId)) return hostHalf;
+    const mine = this.ownRelayRttMs(now);
+    if (mine === null) return hostHalf;
+    return Math.max(hostHalf, (mine + pkt.relayRttMs) / 2);
   }
 
   /** The fastest round trip to a peer in the last minute (ms), or null before the first */
@@ -4131,11 +4221,14 @@ export class MultiplayerSyncManager {
       // Stamped with the frame's time, the moment its pose is from; how much later it leaves goes with it, so a
       // receiver's timing counts from the send (a clock other than the frame's reads as on time)
       const lateMs = this.clock() - nowMs;
+      // Through a relay: this car's round trip to it goes along, for the others to age its packets by both legs
+      const relayRttMs = this.ownRelayRttMs(this.clock());
       const fullPacket: NetworkVehiclePacket = {
         ...localPacket,
         peerId: this.localPeerId,
         timestampMs: nowMs,
         sendDelayMs: lateMs > 0 && lateMs < 1000 ? lateMs : 0,
+        ...(relayRttMs !== null ? { relayRttMs: Math.round(relayRttMs) } : {}),
         seq: this.seq++,
       };
       // Binary: the name, car and race progress go along when they change, and every STATE_INFO_EVERY_MS anyway (a

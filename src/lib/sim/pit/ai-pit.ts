@@ -257,3 +257,62 @@ export function pitBoxIndex(lane: PitLaneModel, slot: number, cars: number): num
   if (!rest.length) return n > 1 ? (mine + 1) % n : 0;
   return rest[(slot - 1) % rest.length];
 }
+
+/**
+ * Where a room's qualifying puts a driver (`slot` of `count`): standing in their own pit box, as a race's grid gives the
+ * boxes out (`pitBoxIndex`), or with no pit lane (or no boxes) standing on their own grid slot, a room larger than the
+ * grid sharing them from the front. Never all on the first slot at speed
+ */
+export function qualifyingPlacement(
+  lane: PitLaneModel | null | undefined,
+  slot: number,
+  count: number,
+  gridSlots: number
+): { kind: "box"; index: number } | { kind: "grid"; slot: number } {
+  const own = Math.max(0, Math.floor(slot));
+  if (lane && lane.boxes.length > 0) return { kind: "box", index: Math.min(lane.boxes.length - 1, pitBoxIndex(lane, own, Math.max(1, count))) };
+  return { kind: "grid", slot: own % Math.max(1, gridSlots) };
+}
+
+/** A car held in its box goes once the driver's throttle is past this (0..1) */
+export const BOX_HOLD_RELEASE_THROTTLE = 0.05;
+
+/**
+ * A car put down standing in its box (`qualifyingPlacement`, a tow to the pits, a reload's rejoin, race control's
+ * order back to the pits) stays there until the driver gives throttle: the brake held on for them. Pit lanes are not
+ * level (most boxes stand on 1-5 %), and once the crew's tyre change let the car go (~3 s) one on 2.7 % rolled a metre in
+ * three seconds with nobody at the wheel. It takes a fresh press: a throttle already down as the car is put there (race
+ * control's order arriving flat out) must come off it once first, and the engine gets none meanwhile. The autopilot
+ * taking the car lets it go; a press while the crew still holds the car (`crewHolds`) does not
+ */
+export class BoxHold {
+  private holding = false;
+  /** The throttle has been off (at or under `BOX_HOLD_RELEASE_THROTTLE`) since the car was put down */
+  private lifted = false;
+
+  get held(): boolean {
+    return this.holding;
+  }
+
+  /** Put down in the box (true), or let go (false): either way a press counts only after the throttle comes off */
+  set held(on: boolean) {
+    this.holding = on;
+    this.lifted = false;
+  }
+
+  /** This frame's pedals, the brake held on (and the throttle off) while the car is held */
+  filter(inputs: { throttle: number; brake: number }, autopilot = false, crewHolds = false): void {
+    if (!this.holding) return;
+    if (autopilot) {
+      this.held = false;
+      return;
+    }
+    if (inputs.throttle <= BOX_HOLD_RELEASE_THROTTLE) this.lifted = true;
+    else if (this.lifted && !crewHolds) {
+      this.held = false;
+      return;
+    }
+    inputs.throttle = 0;
+    inputs.brake = Math.max(inputs.brake, 1);
+  }
+}

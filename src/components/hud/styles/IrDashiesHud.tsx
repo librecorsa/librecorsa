@@ -66,7 +66,7 @@ import {
   SURFACE_WORD,
   trackSurfaceState,
 } from "../third-party-data";
-import { anchor, deltaColor, formatOnce, gearLabel, InvalidTag, MiniMap, type HudDesignProps } from "./hud-style-parts";
+import { anchor, deltaColor, formatOnce, gearLabel, InvalidTag, MiniMap, radarBlipsOrSample, type HudDesignProps } from "./hud-style-parts";
 import { revLights, useFuelPerLap, useLapHistory, useSessionClock } from "./third-party-parts";
 import palette from "./irdashies.module.css";
 import { usePitGap } from "../pit-clock";
@@ -561,15 +561,15 @@ const IrDashiesDeltaBar: React.FC<{ t: CarTelemetry; deltaS: number | null; lapI
   );
 };
 
-const IrDashiesRadar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
+const IrDashiesRadar: React.FC<{ t: CarTelemetry; scale?: number }> = ({ t, scale }) => {
   const w = useIrDashiesWords();
-  const { blips, leftCar, rightCar, opacity } = evaluateRadar(t.radar ?? []);
+  const { blips, leftCar, rightCar, opacity } = evaluateRadar(radarBlipsOrSample(t.radar));
   if (opacity <= 0.01) return null;
   const range = RADAR_VIEW_RANGE_M;
   return (
     <div
       className="pointer-events-none absolute top-[53%] left-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150 ease-out"
-      style={{ width: 148, height: 148, opacity }}
+      style={{ width: 148, height: 148, opacity, ...anchor(scale, "center") }}
     >
       <svg
         viewBox={`${-range} ${-range} ${range * 2} ${range * 2}`}
@@ -685,7 +685,7 @@ export const IrDashiesHud: React.FC<HudDesignProps> = ({
       {rightExtra ? <div className="mt-2">{rightExtra}</div> : null}
     </div>
 
-    {showRadar ? <IrDashiesRadar t={t} /> : null}
+    {showRadar ? <IrDashiesRadar t={t} scale={scale} /> : null}
 
     {mfd ? (
       <div className="absolute right-[clamp(14px,2.2cqw,24px)] bottom-[clamp(14px,2.2cqw,24px)] hidden lg:block" style={anchor(scale, "bottom right")}>

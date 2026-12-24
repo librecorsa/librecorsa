@@ -21,6 +21,9 @@
  *      u16  length m, then m bytes of UTF-8 JSON: driverCode, teamColorHex, name, vehicle, trackId and the race
  *           progress without its distance, when flag 4. They change rarely, so the sender adds them every so often
  *           and when they change; a receiver keeps the last it had from each car (`StateInfoMemory`).
+ *      u16  the sender's round trip to the relay its car goes through (ms), when flag 8 (`relayRttMs`). Last, after
+ *           everything else: a game from before it reads no flag but 1, 2 and 4 and nothing past the slow fields, so it
+ *           takes these packets as before, and a packet without it is one from such a game
  *
  * A relay (the race server, a big room's server, a room's host) sends each player one bundle per tick in place of one
  * message per car (`encodeBundle`):
@@ -50,6 +53,7 @@ export const PROTOCOL_VERSION = 7;
 const FLAG_HAZARD = 1;
 const FLAG_RACE = 2;
 const FLAG_INFO = 4;
+const FLAG_RELAY_RTT = 8;
 /** Byte 47's bits */
 const LIGHT_FLASH = 1;
 const IN_PIT_LANE = 2;
@@ -144,6 +148,8 @@ export interface StatePacketFields {
   peerId: string;
   timestampMs: number;
   sendDelayMs?: number;
+  /** The sender's round trip to the relay its car goes through (ms): a race server's, a big room's server's */
+  relayRttMs?: number;
   seq?: number;
   pos: readonly number[];
   quat: readonly number[];
@@ -197,11 +203,12 @@ export function encodeState(p: StatePacketFields, infoJson?: string): ArrayBuffe
   const id = p.peerId.length <= 64 && /^[\x20-\x7e]*$/.test(p.peerId) ? p.peerId : '';
   const info = infoJson !== undefined ? encoder.encode(infoJson) : null;
   const hasRace = p.race !== undefined && Number.isFinite(p.race.dist);
-  const size = FIXED_BYTES + id.length + (hasRace ? 4 : 0) + (info ? 2 + info.length : 0);
+  const hasRelayRtt = typeof p.relayRttMs === 'number' && Number.isFinite(p.relayRttMs) && p.relayRttMs >= 0;
+  const size = FIXED_BYTES + id.length + (hasRace ? 4 : 0) + (info ? 2 + info.length : 0) + (hasRelayRtt ? 2 : 0);
   const buf = new ArrayBuffer(size);
   const v = new DataView(buf);
   v.setUint8(0, PROTOCOL_VERSION);
-  v.setUint8(1, (p.hz ? FLAG_HAZARD : 0) | (hasRace ? FLAG_RACE : 0) | (info ? FLAG_INFO : 0));
+  v.setUint8(1, (p.hz ? FLAG_HAZARD : 0) | (hasRace ? FLAG_RACE : 0) | (info ? FLAG_INFO : 0) | (hasRelayRtt ? FLAG_RELAY_RTT : 0));
   v.setUint32(2, (p.seq ?? 0) >>> 0, true);
   v.setFloat64(6, p.timestampMs, true);
   v.setUint16(14, Math.round(clamp(p.sendDelayMs ?? 0, 0, 6553.5) * 10), true);
@@ -227,8 +234,10 @@ export function encodeState(p: StatePacketFields, infoJson?: string): ArrayBuffe
   }
   if (info) {
     v.setUint16(o, info.length, true);
-    new Uint8Array(buf, o + 2).set(info);
+    new Uint8Array(buf, o + 2, info.length).set(info);
+    o += 2 + info.length;
   }
+  if (hasRelayRtt) v.setUint16(o, Math.round(clamp(p.relayRttMs!, 0, 65535)), true);
   return buf;
 }
 
@@ -289,9 +298,15 @@ export function decodeState(data: ArrayBuffer | ArrayBufferView, memory: StateIn
     } catch {
       return { ok: false, reason: 'malformed' };
     }
+    o += len;
   } else {
     info = memory.get(peerId);
     if (!info) return { ok: false, reason: 'no-info' };
+  }
+  let relayRttMs: number | undefined;
+  if (flags & FLAG_RELAY_RTT) {
+    if (o + 2 > bytes.length) return { ok: false, reason: 'malformed' };
+    relayRttMs = v.getUint16(o, true);
   }
   const half3 = (at: number) => [fromHalf(v.getUint16(at, true)), fromHalf(v.getUint16(at + 2, true)), fromHalf(v.getUint16(at + 4, true))];
   const race = info.race && typeof info.race === 'object' && dist !== undefined ? { ...(info.race as object), dist } : undefined;
@@ -311,6 +326,7 @@ export function decodeState(data: ArrayBuffer | ArrayBufferView, memory: StateIn
       seq: v.getUint32(2, true),
       timestampMs: v.getFloat64(6, true),
       sendDelayMs: v.getUint16(14, true) / 10,
+      ...(relayRttMs !== undefined ? { relayRttMs } : {}),
       pos: [v.getFloat32(16, true), v.getFloat32(20, true), v.getFloat32(24, true)],
       quat: unpackQuat(v.getUint32(28, true)),
       linVel: half3(32),

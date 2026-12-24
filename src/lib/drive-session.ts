@@ -410,7 +410,7 @@ import { CLIP_SOUND_PREROLL_S, clipFrameCount, clipSampleCount, type ClipSink } 
 import { ClipSampleWindow, mixTapAvailable, startMixTap, type MixTap } from "@/lib/replay-clip/clip-tap";
 import { PitStopManager, repairS } from "@/lib/sim/pit/pit-stop";
 import { withPlayerPit } from "@/lib/broadcast/player-pit";
-import { pitBoxIndex } from "@/lib/sim/pit/ai-pit";
+import { BoxHold, pitBoxIndex, qualifyingPlacement } from "@/lib/sim/pit/ai-pit";
 import { createPitBoxVisual } from "@/lib/render/pit-box-visual";
 import { createPitGuideVisual } from "@/lib/render/pit-guide-visual";
 import { pitGuideWanted } from "@/lib/sim/pit/pit-guide";
@@ -625,6 +625,9 @@ const DRIVER_KEYS: ReadonlySet<HeldKeyAction> = new Set(["throttle", "brake", "s
 
 /** One-shot driving actions: the same whether they come from a key, a pad button or a touch pad */
 export type DriveAction = Exclude<KeyAction, HeldKeyAction> | "mfd" | "hud";
+
+/** The ERS mode every session starts in (the MFD's Race mode, the car's own at load) */
+const SESSION_ERS_MODE = "RAC";
 
 /** A car its driver retired is still sent this long, so every screen hears it is out before it goes (s) */
 const RETIRED_SAID_S = 3;
@@ -1299,6 +1302,12 @@ export class DriveSession {
   /** Outside a race: the run starts over on a flying lap, under the time trial's conditions when one is driven */
   readonly restartFlyingLap: () => void;
   /**
+   * A room's qualifying starts: the car stands in its own pit box (`slot` of the room's `count` drivers, as a race's grid
+   * gives the boxes out), or with no pit lane on its own grid slot, not every car on the first slot at speed. Through the
+   * car's own placement (`restorePose`, `resetToStartGrid`); the spawn ghost the session start armed covers it
+   */
+  readonly placeForQualifying: (slot: number, count: number) => void;
+  /**
    * A career drive's flying laps (its test day's) start at the car's own pace. Every flying lap now starts so
    * (`hotLapStartPoint`, simulator-car.ts), so this changes nothing; kept for its callers
    */
@@ -1597,6 +1606,7 @@ export class DriveSession {
       let toS: number;
       if (!toGrid && box && lane && physics.restorePose) {
         toS = lane.trackSAt(box.laneM);
+        boxHold.held = true;
         physics.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: toS, pitLane: true });
       } else {
         const slot = track.spawnGrid[track.spawnGrid.length - 1];
@@ -3959,7 +3969,12 @@ export class DriveSession {
               physics.tireCompound,
               def.physics === "lc25" ? LC25_MODEL_URL : LC26_MODEL_URL,
               // WebGL: the model's rigid bodywork casts through a simplified twin, as a ported car's
-              { ...(def.physics === "lc25" ? { chassis: model.rigConfig.chassis } : {}), shadowTwin: !prepared && drawnNow().shadowTwins }
+              {
+                ...(def.physics === "lc25" ? { chassis: model.rigConfig.chassis } : {}),
+                shadowTwin: !prepared && drawnNow().shadowTwins,
+                // the rim on screen turns with the player's own, as a ported car's
+                steerLockDeg: carWheelLockDeg(def.physics, settings.wheel.steerLockPerCar) / 2,
+              }
             );
       rig.setLivery(livery);
       rig.setTireCompound(physics.tireCompound);
@@ -5067,6 +5082,24 @@ export class DriveSession {
       putTimeTrialOn(false);
       // A solo lap from the boards' start; qualifying's and a career drive's at the car's own pace
       physics.resetToStartGrid(true, 0, undefined, false, careerFairStart || quali !== null);
+    };
+    /** A room's qualifying placed the car in this box (`placeForQualifying`): the crew's box until the session ends */
+    let qualifyingBox: { slot: number; count: number } | null = null;
+    /** The car stands where `placeForQualifying` put it in its box: held on the brake until the driver gives throttle */
+    const boxHold = new BoxHold();
+    this.placeForQualifying = (slot, count) => {
+      if (disposed) return;
+      const lane = pitStop.lane;
+      const place = qualifyingPlacement(lane, slot, count, track.spawnGrid.length);
+      if (place.kind === "box" && lane && physics.restorePose) {
+        const box = lane.boxes[place.index];
+        qualifyingBox = { slot, count };
+        boxHold.held = true;
+        pitStop.boxIndex = place.index;
+        physics.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: lane.trackSAt(box.laneM), pitLane: true });
+        return;
+      }
+      physics.resetToStartGrid(false, place.kind === "grid" ? place.slot : Math.max(0, slot) % Math.max(1, track.spawnGrid.length));
     };
     this.setLiveTuner = (asked) => {
       // Every time trial leaves the electronics to the driver (a fixed-setup week only starts them at the car's own)
@@ -6516,6 +6549,7 @@ export class DriveSession {
       jumpWatch.reset();
       // (a tow under way ends with the run: `pitStop.reset` below lets the car go)
       immobile.reset();
+      boxHold.held = false;
       immobileNow = null;
       tow.cancel();
       retireAsk.reset();
@@ -6533,6 +6567,7 @@ export class DriveSession {
       if (reason === "session") {
         mpPracticeBestMs = null;
         mpPracticeSeenLap = null;
+        qualifyingBox = null;
       }
       // The car is repaired: practice's damage starts over, an online race's is handed to the car again next frame
       damageFeed.restart(physics.telemetry);
@@ -6556,6 +6591,12 @@ export class DriveSession {
       kbPedalAssist.reset();
       // A standing start or a restart goes out on the tyre the road calls for (unless the player picked one)
       if (reason === "session" || reason === "restart" || reason === "race") this.fitRecommendedTyre(false);
+      // A new session starts in the car's own ERS mode: the one picked in practice no longer runs on into qualifying
+      // (through the tuner, so either physics path takes it)
+      if (reason === "session") {
+        const tuner = physics.getLiveTunerState?.() ?? physics.telemetry.liveTuner;
+        if (tuner?.hasErs && tuner.ersMode !== SESSION_ERS_MODE) this.setLiveTuner({ ersMode: SESSION_ERS_MODE });
+      }
       pitStop.reset(physics.tireCompound);
       pitMissCalled = false;
       pitSpeedingS = 0;
@@ -6960,6 +7001,12 @@ export class DriveSession {
     const TAIL_STATE_AHEAD_MAX_MS = 2;
     /** The frames' time (s) since track limits last judged the car: a tail with no state of its frame yet waits */
     let trackLimitsWaitS = 0;
+    /**
+     * Car-to-car contact since track limits last judged the car: an online player's (`touchOtherPlayers`), and the AI
+     * field's count of the player's (`CarTelemetry.carContact`). A place taken off the track just after one is no overtake
+     */
+    let carContactUnjudged = false;
+    let carContactSeqSeen = physics.telemetry.carContact?.seq ?? 0;
     /** The other cars as drawn for a frame, kept for its tail online (their objects change as their packets arrive) */
     const keepPeers = (peers: readonly InterpolatedPeerState[]): InterpolatedPeerState[] =>
       peers.map((p) => ({
@@ -9108,6 +9155,7 @@ export class DriveSession {
         let boxS: number;
         if (box && lane && physics.restorePose) {
           boxS = lane.trackSAt(box.laneM);
+          boxHold.held = true;
           physics.restorePose({ x: box.x, z: box.z, yawRad: box.yawRad, speedMs: 0, s: boxS, pitLane: true });
         } else {
           // No pit lane here: on the road where it had got to, facing the right way, stopped
@@ -9168,7 +9216,8 @@ export class DriveSession {
         // The hand-over either way (V4's first drawn frame, a respawn, V4 failing, the end): the wheel slack for a frame
         v4FfbRouted = v4FfbRoute;
         if (!v4FfbRoute) v4Ffb.reset();
-        wheelFfb.stop();
+        // (V4 taking the wheel, its first frame or a respawn: the force fades in where the page shapes it too)
+        wheelFfb.stop(v4FfbRoute);
       }
       if (driving) {
         // The evolving road and the wake of the cars around: the player's car always, the AI field's too when racing,
@@ -9258,7 +9307,9 @@ export class DriveSession {
           pitStop.boxIndex =
             gridSlot >= 0 && mpRace
               ? pitBoxIndex(pitStop.lane, gridSlot, mpRace.start.grid.length)
-              : pitBoxIndex(pitStop.lane, 0, physics.telemetry.race?.fieldSize ?? 1);
+              : qualifyingBox && !mpRace
+                ? pitBoxIndex(pitStop.lane, qualifyingBox.slot, qualifyingBox.count)
+                : pitBoxIndex(pitStop.lane, 0, physics.telemetry.race?.fieldSize ?? 1);
           const dmg = physics.telemetry.race?.damage;
           const step = pitStop.update({
             dtS: simDtS,
@@ -9296,6 +9347,8 @@ export class DriveSession {
             }
           }
         }
+        // (a car put down in its box, for qualifying, by a tow, a rejoin or race control, stays there until the driver gives throttle: `BoxHold`)
+        boxHold.filter(inputs, physics.aiAutopilot, pitStop.controlsLocked);
         const rollingPaceMs =
           !playerPitLane() && physics.telemetry.race?.phase === "racing"
             ? physics.telemetry.race.rollingFormation?.paceMs
@@ -9923,6 +9976,10 @@ export class DriveSession {
                 });
               }
             }
+            const contactSeq = tl.carContact?.seq ?? 0;
+            const carContact = carContactUnjudged || contactSeq !== carContactSeqSeen;
+            carContactUnjudged = false;
+            carContactSeqSeen = contactSeq;
             const tlEvent = trackLimits.update({
               nowMs,
               dtS: simDtS + waitedS,
@@ -9958,6 +10015,7 @@ export class DriveSession {
                   : "run",
               longFrame: frameGap.long,
               freezeGrace: frameGap.freezeGrace,
+              carContact,
             });
             // In an AI race, the verdict on the race's lap count (the car's own counts from its first crossing of the line,
             // the race's from the lights: the two move together, so the difference now carries the excursion's lap over)
@@ -10002,6 +10060,7 @@ export class DriveSession {
               const lane = pitStop.lane;
               const raceT = mpFrame?.raceTimeS ?? 0;
               if (box && lane && physics.restorePose) {
+                boxHold.held = true;
                 const boxS = lane.trackSAt(box.laneM);
                 const L = track.totalLengthM;
                 const back = (((playerLapS() - boxS) % L) + L) % L;
@@ -10342,6 +10401,7 @@ export class DriveSession {
           v4RemoteFedTo = v4Remote;
         }
         const onPeerHit = (p: InterpolatedPeerState, closingMs: number) => {
+          carContactUnjudged = true;
           // A moment of the race's replay (its recording, never while a replay is open)
           if (mpRace && replayRecordingNow && !replay.active) replay.buffer.pushEvent(replayS, "contact", "player", p.peerId, closingMs);
           if (!mpRace || mpFrame?.phase !== "racing") return;
