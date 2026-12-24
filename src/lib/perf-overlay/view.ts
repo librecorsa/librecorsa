@@ -104,7 +104,8 @@ export function startPerfView(
 ): () => void {
   const rows = PERF_LEVEL_ROWS[level].flatMap((id) => {
     const el = root.querySelector<HTMLElement>(`[data-perf="${id}"]`);
-    return el ? [{ id, el, text: "" }] : [];
+    // (no text yet: the first write sets every row, whatever a level before left in it)
+    return el ? [{ id, el, text: null as string | null }] : [];
   });
   const canvas = root.querySelector("canvas");
   const context = canvas?.getContext("2d") ?? null;
