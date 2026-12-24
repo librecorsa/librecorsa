@@ -414,10 +414,11 @@ def body(x, y, z, cavities=True):
     f = np.maximum(f, -np.maximum(np.maximum(low, -0.345 - x), -keep))
     f = np.maximum(f, -np.maximum(np.maximum(z - DESIGN_Z, x + 0.42), y - 0.650))      # behind the front skirt
     f = np.maximum(f, -np.maximum(np.maximum(z - DESIGN_Z, 3.05 - x), y - 0.780))      # above the diffuser
-    # wheel openings, and the houses behind them with room for the front wheels to steer
+    # wheel openings, and the houses behind them with room for the front wheels to steer; deep, as the real ones are open
+    # to the wishbones' inner ends
     f = np.maximum(f, -np.maximum(cylinder(x, z, 0.0, 0.2725, F_OPEN_R), 0.70 - y))
-    f = np.maximum(f, -np.maximum(cylinder(x, z, 0.0, 0.2725, F_OPEN_R + 0.022), np.maximum(0.52 - y, y - 0.945)))
-    f = np.maximum(f, -np.maximum(cylinder(x, z, WHEELBASE, 0.285, R_OPEN_R), 0.58 - y))
+    f = np.maximum(f, -np.maximum(cylinder(x, z, 0.0, 0.2725, F_OPEN_R + 0.022), np.maximum(0.385 - y, y - 0.945)))
+    f = np.maximum(f, -np.maximum(cylinder(x, z, WHEELBASE, 0.285, R_OPEN_R), 0.370 - y))
     # behind the front wheel the arch panel stands off the body: the wheelhouse vents through the gap
     slot = np.maximum(np.maximum(0.30 - x, x - 0.90), np.maximum(y - (FRONT_BOX_SIDE(x, z) - 0.013), 0.80 - y))
     slot = np.maximum(slot, z - (FRONT_BOX_TOP(x, y) - 0.012))

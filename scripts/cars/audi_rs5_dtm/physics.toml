@@ -153,18 +153,21 @@ lock_coast = 0.22                               # [est]
 # Suspension points, left side; the right side mirrors y. They hold for the ride height points_ride_height_m, about where
 # the car runs at speed. Standing still it is higher (static_ride_height_m), so the wheels then hang that much lower in
 # the body: move them there with the links' lengths kept. Inner points lie inside the regulations' volumes; the outer
-# ones were solved for the kinematics below [derived].
+# ones were solved for the kinematics below, inboard of the discs, callipers and drive shaft joints [derived]. The model's
+# suspension is drawn on these same points.
 [suspension.front]
 type = "double wishbone, pushrod"               # [spec]
-wheel_centre_m      = [0.000, 0.800, 0.2960]
-upper_front_inner_m = [0.110, 0.393, 0.3200]
-upper_rear_inner_m  = [-0.430, 0.371, 0.3060]
-lower_front_inner_m = [0.122, 0.215, 0.0960]
-lower_rear_inner_m  = [-0.430, 0.336, 0.1240]
-rack_end_m          = [0.176, 0.300, 0.3300]
-upper_ball_joint_m  = [-0.022, 0.700, 0.3769]
-lower_ball_joint_m  = [0.012, 0.752, 0.1293]
-steering_arm_m      = [0.135, 0.720, 0.4158]
+wheel_centre_m      = [0.0000, 0.8000, 0.2960]
+upper_front_inner_m = [0.1100, 0.3930, 0.3228]
+upper_rear_inner_m  = [-0.4300, 0.3400, 0.3050]
+lower_front_inner_m = [0.1220, 0.2150, 0.0950]
+lower_rear_inner_m  = [-0.4300, 0.3359, 0.1266]
+rack_end_m          = [0.1760, 0.3153, 0.3300]
+upper_ball_joint_m  = [-0.0219, 0.6340, 0.3700]
+lower_ball_joint_m  = [0.0114, 0.7030, 0.1280]
+steering_arm_m      = [0.1295, 0.6850, 0.4078]
+pushrod_lower_m     = [0.0050, 0.6550, 0.1720]                                           # [est] on the wheel carrier; drawn, not solved
+pushrod_upper_m     = [-0.1150, 0.3300, 0.4700]                                          # [est] at the rocker
 spring_n_per_m = 250000.0                       # [est]
 spring_motion_ratio = 0.90                      # [est] spring travel per wheel travel
 anti_roll_bar_nm_per_deg = 2000.0               # [est] roll stiffness it adds to the axle
@@ -181,14 +184,16 @@ packers_mm = [1, 2, 4]                          # [spec] at most three on a damp
 [suspension.rear]
 type = "double wishbone, pushrod"               # [spec]
 wheel_centre_m      = [-2.7500, 0.7900, 0.2650]
-upper_front_inner_m = [-2.4735, 0.2145, 0.3520]
-upper_rear_inner_m  = [-2.9720, 0.1940, 0.3720]
-lower_front_inner_m = [-2.4710, 0.2155, 0.2060]
-lower_rear_inner_m  = [-2.9900, 0.1710, 0.1960]
+upper_front_inner_m = [-2.4735, 0.2145, 0.3587]
+upper_rear_inner_m  = [-2.9720, 0.1940, 0.3679]
+lower_front_inner_m = [-2.4710, 0.2155, 0.1950]
+lower_rear_inner_m  = [-2.9900, 0.1710, 0.1692]
 toe_link_inner_m    = [-2.9900, 0.1710, 0.2550]
-upper_ball_joint_m  = [-2.7680, 0.7000, 0.4380]
-lower_ball_joint_m  = [-2.7500, 0.7350, 0.2331]
-toe_link_outer_m    = [-2.8900, 0.7250, 0.3022]
+upper_ball_joint_m  = [-2.7745, 0.6685, 0.4045]
+lower_ball_joint_m  = [-2.7552, 0.6900, 0.1860]
+toe_link_outer_m    = [-2.8858, 0.6889, 0.2778]
+pushrod_lower_m     = [-2.7250, 0.6450, 0.2020]                                          # [est]
+pushrod_upper_m     = [-2.6700, 0.2000, 0.4400]                                          # [est]
 spring_n_per_m = 180000.0                       # [est]
 spring_motion_ratio = 0.88                      # [est]
 anti_roll_bar_nm_per_deg = 1500.0               # [est]
@@ -204,25 +209,25 @@ packers_mm = [1, 2, 4]                          # [spec]
 
 # What those points give, for an engine that takes curves instead of points. check_physics.py recomputes these.
 [suspension.front.kinematics]                                                            # [derived]
-roll_centre_height_m = 0.030                    # over the road
-camber_deg_per_m = -30.0                        # per metre of bump
+roll_centre_height_m = 0.028                    # over the road
+camber_deg_per_m = -30.7                        # per metre of bump
 toe_deg_per_m = 0.0                             # positive: toe in as the wheel rises
 caster_deg = 7.8
-kingpin_inclination_deg = 11.9
-scrub_radius_m = 0.030
-mechanical_trail_m = 0.036
-anti_dive = 0.35                                # at brakes.front_share
+kingpin_inclination_deg = 15.9
+scrub_radius_m = 0.067
+mechanical_trail_m = 0.034
+anti_dive = 0.37                                # at brakes.front_share
 
 [suspension.rear.kinematics]                                                             # [derived]
-roll_centre_height_m = 0.060
-camber_deg_per_m = -24.0
+roll_centre_height_m = 0.064
+camber_deg_per_m = -19.3
 toe_deg_per_m = 0.6
 caster_deg = 5.0
-kingpin_inclination_deg = 9.7
-scrub_radius_m = 0.012
-mechanical_trail_m = 0.028
-anti_lift = 0.34                                # at brakes.front_share
-anti_squat = 0.04
+kingpin_inclination_deg = 5.6
+scrub_radius_m = 0.085
+mechanical_trail_m = 0.018
+anti_lift = 0.43                                # at brakes.front_share
+anti_squat = 0.18
 
 # Damper force at the damper, for a damper moving at speed_m_per_s. Damper travel is the spring's (same motion ratio).
 [suspension.front.damper]                       # [est] 0.55 of critical in slow bump, 0.80 in slow rebound

@@ -5,8 +5,8 @@ The body is an implicit solid (audi_rs5_dtm/field.py) built on the 2019 DTM Tech
 (wheelbase, plan contour, design line, arches, roof and glass lines) and corrected against five photographs of the 2019
 car whose cameras were solved together. Lamps, glass, vents and shut lines were traced on those photographs and
 projected onto it (outlines.py). shell.py turns it into triangles with exact normals; parts.py adds the aero, lamps,
-wing, mirrors and suspension; livery.py paints one picture over the whole shell; cockpit.py builds the Class 1 cabin
-and its wheel after photographs of the real ones. The mesh tools, the seat's surface and the wheels' come from the
+wing and mirrors; corners.py the suspension and the wheel carriers, as parts the game moves; livery.py paints one
+picture over the whole shell; cockpit.py builds the Class 1 cabin and its wheel after photographs of the real ones. The mesh tools, the seat's surface and the wheels' come from the
 LC-GT3 (lc_gt3_v2).
 
   python3 scripts/cars/build_audi_rs5_dtm.py [--out public/cars/audi-rs5-dtm/model/audi-rs5-dtm.glb]
@@ -27,7 +27,7 @@ import tempfile
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -36,6 +36,7 @@ sys.path[:0] = [p for p in (DATA, os.path.join(HERE, "lc_gt3_v2"), HERE) if p no
 
 import build_lc_gt3_body as v1  # noqa: E402
 import cockpit as CAB  # noqa: E402
+import corners as CO  # noqa: E402
 import field as F  # noqa: E402
 import kit as KIT  # noqa: E402
 import livery as LV  # noqa: E402
@@ -51,6 +52,8 @@ SOURCE = {
     "note": "Modelled procedurally by scripts/cars/build_audi_rs5_dtm.py. Not made, endorsed or sponsored by Audi AG or the DTM; their names and marks belong to them",
 }
 BADGES = ("BADGE_RINGS_FRONT", "BADGE_RINGS_REAR")
+BRAKE_LED, RAIN_LED = "lc_brake_light_led", "lc_rain_light_led"
+BRAKE_FLASH_HZ = 4.0                                         # the regulations ask for flashing, not how fast: an estimate
 
 
 def configure():
@@ -79,7 +82,14 @@ def configure():
 
 def palette():
     p = v1.palette()
-    m = v1.mat
+
+    def m(name, *args, **kw):
+        # v1.mat hands back the material it already has under a name: here this car's own values win
+        old = v1.MATS.pop(name, None)
+        if old:
+            old.name = name + "_base"
+        return v1.mat(name, *args, **kw)
+
     p.update({
         "livery": m("carbody_livery", (0.3, 0.3, 0.3), rough=0.35, coat=1.0),
         "accent": m("body_paint_accent", (0.42, 0.004, 0.012), rough=0.35, coat=1.0),
@@ -90,18 +100,24 @@ def palette():
         "steel_dark": m("metal_steel_dark", (0.12, 0.12, 0.125), metallic=1.0, rough=0.45),
         "alu": m("metal_alloy_machined", (0.72, 0.72, 0.73), metallic=1.0, rough=0.30),
         "titanium": m("exhaust_titanium", (0.55, 0.5, 0.45), metallic=1.0, rough=0.3),
-        "arm": m("suspension_carbon", (0.014, 0.014, 0.015), rough=0.35),
+        "carrier": m("hub_carrier_alloy", (0.30, 0.30, 0.31), metallic=1.0, rough=0.42),
         "boot": m("rubber_boot_black", (0.010, 0.010, 0.010), rough=0.8),
         "rubber": m("rubber_wiper_black", (0.008, 0.008, 0.008), rough=0.7),
         "wood": m("skid_block_timber", (0.10, 0.062, 0.034), rough=0.85),
         "tow": m("tow_loop_red", (0.62, 0.012, 0.012), rough=0.45),
         "trim": m("glass_frit_black", (0.004, 0.004, 0.0045), rough=0.12),
-        "lamp_chrome": m("lc_headlight_chrome", (0.62, 0.62, 0.64), metallic=1.0, rough=0.15),
+        # "headlight" and "taillight" in a name make the game light it (car-headlights.ts); the rest of a lamp stays dark
+        # (red LEDs at about 2: brighter, and the game's tone mapping turns them orange)
+        "light_rear": m("lc_taillight_ring", (0.6, 0.012, 0.012), emission=(1.0, 0.010, 0.007), emit_strength=1.6),
         "projector": m("lc_headlight_projector", (0.60, 0.66, 0.72), rough=0.03),
-        "lamp_lens": m("lc_headlight_lens", (0.010, 0.011, 0.012), rough=0.03, alpha=0.14),
-        "tail_lens": m("lc_taillight_lens", (0.10, 0.002, 0.003), rough=0.04, alpha=0.38),
-        "tail_tray": m("lc_taillight_tray", (0.016, 0.001, 0.0012), rough=0.35),
-        "rain_lens": m("lc_rain_light_lens", (0.10, 0.004, 0.004), rough=0.15, alpha=0.30),
+        "lamp_chrome": m("lamp_reflector_chrome", (0.62, 0.62, 0.64), metallic=1.0, rough=0.15),
+        "lamp_housing": m("lamp_tray_black", (0.003, 0.003, 0.0035), rough=0.45),
+        "lamp_lens": m("lamp_glass_clear", (0.010, 0.011, 0.012), rough=0.03, alpha=0.14),
+        "tail_lens": m("lamp_glass_red", (0.10, 0.002, 0.003), rough=0.04, alpha=0.38),
+        "tail_tray": m("lamp_tray_red", (0.016, 0.001, 0.0012), rough=0.35),
+        "light_brake": m(BRAKE_LED, (0.20, 0.006, 0.006), rough=0.25),                  # dark until ext_fx() lights them
+        "light_rain": m(RAIN_LED, (0.20, 0.006, 0.006), rough=0.25),
+        "rain_lens": m("lamp_glass_rain", (0.10, 0.004, 0.004), rough=0.15, alpha=0.30),
         "disc": m("brake_disc_cc", (0.045, 0.045, 0.047), metallic=0.3, rough=0.42),    # not "carbon": the game would lacquer it
         "caliper": m("brake_caliper_gold", (0.42, 0.25, 0.045), metallic=0.55, rough=0.36),
         "nut": m("hub_nut_alloy", (0.06, 0.06, 0.065), metallic=1.0, rough=0.35),
@@ -113,7 +129,7 @@ def palette():
 
 SPECS = {
     "body_paint_accent": dict(color=(0.42, 0.004, 0.012), rough=0.38, metal=0.0, coat=1.0, coat_rough=0.03),
-    "suspension_carbon": dict(set="carbon", uv="auto", tile="carbon", color=(0.022, 0.022, 0.024), rough=0.7, metal=1.0, normal=0.8),
+    "hub_carrier_alloy": dict(color=(0.30, 0.30, 0.31), rough=0.42, metal=1.0),
     "interior_wheelhouse_carbon": dict(set="carbon", uv="auto", tile="carbon", color=(0.018, 0.018, 0.019), rough=1.0, metal=1.0, normal=0.6),
     "steer_plate_alloy_black": dict(color=(0.030, 0.030, 0.033), rough=0.42, metal=1.0),
     "interior_seat_belt": dict(set="fabric", uv="auto", tile="belt", color=(0.42, 0.006, 0.012), rough=1.0, metal=1.0, normal=0.7, sheen=(0.4, 0.5)),
@@ -177,6 +193,11 @@ def build_exterior(pal, opts):
         v1.shade_smooth(me, 12)
         objs.append(me)
     parts = k.objects(v1, pal, "part")
+    moving = {}
+    for name, make in (("WING", PARTS.wing_plane), ("WIPER", PARTS.wiper)):
+        kw = KIT.Kit()
+        make(kw)
+        moving[name] = v1.join(kw.objects(v1, pal, name.lower()), name)
     if opts.no_badges:
         for o in [o for o in parts if o.name.startswith("BADGE_")]:
             parts.remove(o)
@@ -206,7 +227,7 @@ def build_exterior(pal, opts):
     fit.data.materials.append(v1.mat("body_paint_fit", (0.5, 0.5, 0.5)))
     fit.data.materials.append(pal["glass"])
     fit.data.polygons.foreach_set("material_index", mi)
-    return objs, parts, fit
+    return objs, parts, fit, moving
 
 
 def trim(objs, planar=1.5, ratio=None):
@@ -307,7 +328,7 @@ def draw_legends():
 
 def build_car(pal, W, opts):
     car = v1.new_obj("CAR", None)
-    objs, parts, fit = build_exterior(pal, opts)
+    objs, parts, fit, moving = build_exterior(pal, opts)
     cabin = []
     if not opts.no_cabin:
         cabin = into_tub(trim(CAB.cockpit(v1, fit, pal), ratio=0.66))
@@ -327,15 +348,43 @@ def build_car(pal, W, opts):
     for p in loose:
         p.parent = body
         p.matrix_parent_inverse = body.matrix_world.inverted()
+    for name, at in (("WING", (PARTS.WING_AXIS[0], 0.0, PARTS.WING_AXIS[1])), ("WIPER", PARTS.AT["wiper"])):
+        o = moving[name]                                    # its origin on the axis it turns about
+        p = Vector(KIT.to_bl(np.array([at]))[0])
+        o.data.transform(Matrix.Translation(-p) @ o.matrix_world)
+        o.matrix_world = Matrix.Translation(p)
+        o.parent = body
+        o.matrix_parent_inverse = body.matrix_world.inverted()
+    arm_extras = CO.arms(v1, pal, body)
     steer, col = CAB.steering_wheel(v1, pal, trim=lambda o: trim(o, planar=1.0, ratio=0.7))
     steer.parent = car
     corners = W.build_wheels(v1, pal, car)
-    rig = {"BODY": body, "STEER": steer}
+    CO.carriers(v1, pal)
+    rig = {"BODY": body, "STEER": steer, **moving}
+    rig.update({n: bpy.data.objects[n] for n in arm_extras})
     for c in corners:
-        for n in (f"WHEEL_{c}_RIM", f"WHEEL_{c}_TYRE", f"HUB_{c}_caliper"):
+        for n in (f"WHEEL_{c}_RIM", f"WHEEL_{c}_TYRE", f"HUB_{c}_caliper", f"HUB_{c}_carrier"):
             rig[n] = bpy.data.objects[n]
     v1.purge_unused_materials(rig.values())
-    return car, rig, {"pivot": v1.to_gltf(v1.STEER_PIVOT), "columnAxis": v1.to_gltf(col)}
+    return car, rig, {"pivot": v1.to_gltf(v1.STEER_PIVOT), "columnAxis": v1.to_gltf(col)}, arm_extras
+
+
+def ext_fx():
+    """The game's extension effects (car-ext-fx-types.ts, version 1): the wing on the DRS signal, the brake lights, which
+    have to flash for as long as the pedal is down [regs: art. 8.3], the rain light, and where the lamps shine from"""
+    at = lambda p: v1.to_gltf(KIT.to_bl(np.array([p]))[0])
+    drs = PARTS.WING
+    led = dict(nodes=[], color=[1.0, 0.010, 0.007], offColor=[0, 0, 0], intensity=2.4)
+    return dict(
+        version=1,
+        animations=[dict(id="drs", kind="wing", source="drs", durationS=drs["drs_open_s"],
+                         procedural=dict(node="WING", axis=[-1, 0, 0], angleDeg=PARTS.DRS_DEG))],
+        emissives=[dict(led, id="brake", source="brake", materials=[BRAKE_LED], blinkHz=BRAKE_FLASH_HZ),
+                   dict(led, id="rain", source="rain_light", materials=[RAIN_LED])],
+        lights=[dict(id="headlights", kind="headlight", source="headlights", position=at(PARTS.AT["lamp_front"]), mirrorX=True, color=[0.95, 0.97, 1.0], intensity=1.0, rangeM=280),
+                dict(id="taillights", kind="brake", source="brake", position=at(PARTS.AT["lamp_rear"]), mirrorX=True, color=[1.0, 0.03, 0.02], intensity=1.0, rangeM=8)],
+        windscreen=dict(glassNodes=[], glassMaterials=[], wiperNodes=["WIPER"], bladeCount=1, has3dWiperClip=False),
+        extraSwitches=[])
 
 
 VIEWS = {
@@ -371,7 +420,7 @@ def main():
     v1.reset()
     pal = palette()
     legends = draw_legends()
-    car, rig, steer_info = build_car(pal, W, opts)
+    car, rig, steer_info, arm_extras = build_car(pal, W, opts)
     specs = dict(SPECS, **legends)
     MAT.upgrade_materials(v1, pal, specs)
     # add_uvs clears a mesh's UVs before it maps the tiled materials: the livery's go back afterwards
@@ -395,9 +444,10 @@ def main():
     extras["cameras"]["cockpit"] = {"pos": eye, "pitchDeg": -4, "fov": 58}
     mirrors = v1.mirror_extras(car)
     extras["mirrors"] = [m["mirror"] for m in mirrors.values()]
+    extras["extFx"] = ext_fx()
     v1.export_glb(opts.out, car)
-    written = v1.patch_extras(opts.out, extras, mirrors)
-    need = ["CAR", "BODY", "STEER"] + [f"WHEEL_{c}{s}" for c in ("LF", "RF", "LR", "RR") for s in ("", "_RIM", "_TYRE")] + [f"HUB_{c}" for c in ("LF", "RF", "LR", "RR")]
+    written = v1.patch_extras(opts.out, extras, {**mirrors, **arm_extras})
+    need = ["CAR", "BODY", "STEER"] + [f"WHEEL_{c}{s}" for c in ("LF", "RF", "LR", "RR") for s in ("", "_RIM", "_TYRE")] + [f"HUB_{c}{s}" for c in ("LF", "RF", "LR", "RR") for s in ("", "_carrier")] + ["WING", "WIPER", *arm_extras]
     if not opts.no_cabin:
         need += ["MIRROR_0", "MIRROR_1", "MIRROR_2"] + [led["node"] for led in extras["revLeds"]["leds"]]
     missing = [n for n in need if n not in written["nodes"]]

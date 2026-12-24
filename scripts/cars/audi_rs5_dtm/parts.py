@@ -8,6 +8,8 @@ says how) or, where nothing shows them, drawn to fit."""
 from __future__ import annotations
 
 import math
+import os
+import tomllib
 
 import numpy as np
 
@@ -161,6 +163,7 @@ def front(k, zones):
     trim(edge, ring, 0.002, 0.010, "black")
     trim(tight, np.array([ring[i] + 0.017 * v for i, v in enumerate(_inward(ring))]), 0.012, 0.026, "lamp_housing")
     # projectors: 58 mm lenses in stepped bezels, and three matrix cells beside them
+    AT["lamp_front"] = sk(np.array([[0.252, 0.509]]), 0.0)[0]
     for a, z, r in ((0.252, 0.509, 0.0265), (0.168, 0.499, 0.0235)):
         p = sk(np.array([[a, z]]), 0.024)[0]
         Mx = CK.frame(p, -LAMP_D + np.array([-0.25, 0, 0]), (0, 0, 1))
@@ -410,6 +413,7 @@ def rear(k, zones):
     amin, amax = P[:, 0].min(), P[:, 0].max()
     top = lambda a: np.interp(a, *zip(*sorted({(-0.50 * x + 0.866 * y, z) for x, y, z in ((3.684, .300, .658), (3.664, .403, .677), (3.600, .600, .683), (3.530, .735, .684), (3.478, .768, .676))})))
     bot = lambda a: np.interp(a, *zip(*sorted({(-0.50 * x + 0.866 * y, z) for x, y, z in ((3.690, .312, .640), (3.690, .415, .603), (3.670, .550, .570), (3.588, .710, .570), (3.500, .757, .576), (3.462, .772, .600))})))
+    AT["lamp_rear"] = sk(np.array([[(amin + amax) / 2, 0.630]]), 0.0)[0]
     a = np.linspace(amin + 0.030, amax - 0.022, 22)
     def blade(a, hi, lo, d0=0.008, d1=0.010, m="light_rear"):
         k.add(m, g_grid(np.stack([sk(np.stack([a, lo], 1), d1), sk(np.stack([a, hi], 1), d0)], 1)), solid=False, angle=60)
@@ -438,13 +442,13 @@ def rear(k, zones):
     k.add("tow", g_tube([(3.768, 0.021 * math.sin(a), 0.196 + 0.026 * math.cos(a)) for a in np.linspace(0, 2 * math.pi, 24, endpoint=False)], 0.0055, 8, closed=True), side=0, angle=60)
     k.add("steel", g_cyl(0.012, 0.05, 16, 0.002), xf((3.735, 0.255, 0.250), CK.rot("y", 90)))
 
-    # corner panels behind the wheels: flat, each with an upright light unit (28 cells)
+    # corner panels behind the wheels: flat, each with an upright brake light of 30 cells [regs: 25 or more on 5000 mm2]
     panel = [(0.588, 0.196), (0.852, 0.206), (0.876, 0.330), (0.862, 0.392), (0.820, 0.425), (0.588, 0.425)]
     k.add("carbon", slab(panel, 3.742, 3.760, 0.003))
     k.add("black", slab(CK.rounded_rect(0.044, 0.128, 0.008) + [0.690, 0.330], 3.756, 3.7665, 0.002))
     for i in range(10):
         for j in (-1, 0, 1):
-            k.add("light_rain", g_box((0.0028, 0.0078, 0.0085)), xf((3.7670, 0.690 + 0.0105 * j, 0.330 + (i - 4.5) * 0.0112)))
+            k.add("light_brake", g_box((0.0028, 0.0078, 0.0085)), xf((3.7670, 0.690 + 0.0105 * j, 0.330 + (i - 4.5) * 0.0112)))
     k.add("rain_lens", slab(CK.rounded_rect(0.036, 0.118, 0.006) + [0.690, 0.330], 3.7680, 3.7700, 0))
     # the turned-under skin from the arch's lower edge to the panel
     xs = np.linspace(3.24, 3.742, 10)
@@ -464,8 +468,14 @@ def rear(k, zones):
 # ---------------------------------------------------------------------------------------------------------------
 # Wing
 # ---------------------------------------------------------------------------------------------------------------
-WING_PIVOT = (3.735, 1.045)
-WING_DEG = 11.0                                             # [regs: set between -5 and +20 degrees; DRS drops it by up to 18]
+WING_AT = (3.735, 1.045)
+WING_AXIS = np.array([3.800, 1.083])                        # a third of the chord back, over the plane [regs: drawing Z29]
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "physics.toml"), "rb") as _f:
+    WING = tomllib.load(_f)["aero"]["wing"]
+WING_DEG = WING["default_angle_deg"]                       # [regs: set between -5 and +20 degrees]
+DRS_DEG = min(WING["drs_turns_deg"], WING_DEG - WING["drs_min_angle_deg"])        # [regs: at most 18, never under -8]
+DRS_LUG = (3.712, 1.064)
+AT = {}                                                     # the lamps' and the wiper's places, set as they are built
 
 
 def wing_section(chord=0.335, camber=0.095, p=0.42, thick=0.115, n=22):
@@ -478,12 +488,13 @@ def wing_section(chord=0.335, camber=0.095, p=0.42, thick=0.115, n=22):
     return chord * np.vstack([low[::-1], up[1:]])
 
 
-def wing(k):
+def wing_plane(k):
+    """The plane and its end plates: they turn as one about WING_AXIS, for the setup and for DRS [regs: art. 3.16]"""
     a = math.radians(WING_DEG)
     S = wing_section()
     S = S - [0.055, -0.020]
     R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
-    S = S @ R.T + WING_PIVOT
+    S = S @ R.T + WING_AT
     ys = np.array([-0.944, -0.6, -0.235, 0.0, 0.235, 0.6, 0.944])
     k.add("carbon", g_loft([[(x, y, z) for x, z in S] for y in ys]), side=0, angle=40)
     te = S[0]
@@ -491,21 +502,43 @@ def wing(k):
     g = np.array([-d[1], d[0]])
     lip = [te + g * 0.0 - d * 0.0025, te + g * 0.0 + d * 0.0005, te + g * 0.013 + d * 0.0005, te + g * 0.013 - d * 0.0025]
     k.add("carbon", g_loft([[(x, y, z) for x, z in lip] for y in (-0.944, 0.944)]), side=0)
-    # end plates: x 3657 to 4033 [Audi: 4,958 mm overall], z 951 to 1147
+    # end plates: x 3657 to 4033 [Audi: 4,958 mm overall], z 951 to 1147, the top edge level with DRS shut [regs]
     ep = np.array([(3.672, 0.951), (4.012, 0.951), (4.033, 0.972), (4.033, 1.138), (4.024, 1.147), (3.682, 1.147), (3.657, 1.120), (3.657, 0.968)])
     k.add("accent", plate(ep, 0.950, 0.006, 0.002), name=None)
     for z in (0.985, 1.115):
         k.add("steel", g_cyl(0.006, 0.0035, 10, 0.001), xf((3.79, 0.950, z), CK.rot("x", -90)))
-    # swan necks at y = 230: off the boot, up ahead of the wing and over its nose to the pivot on its upper side
-    out = CK.catmull([(3.375, 0.775), (3.462, 0.870), (3.545, 0.975), (3.588, 1.055), (3.632, 1.118), (3.700, 1.143), (3.775, 1.130), (3.822, 1.092)], 5)
-    inn = CK.catmull([(3.812, 1.060), (3.765, 1.084), (3.708, 1.098), (3.668, 1.070), (3.646, 1.010), (3.632, 0.930), (3.628, 0.850), (3.640, 0.775)], 5)
-    k.add("carbon", plate(np.vstack([out, inn])[::-1], 0.234, 0.0085, 0.002), angle=30)
+    # its brackets on the pivot, and the lugs the DRS pistons pull on
     for y in (0.214, 0.2505):
         k.add("alu", g_box((0.075, 0.006, 0.030), 0.0025), xf((3.792, y, 1.066), CK.rot("y", -WING_DEG)))
-    k.add("steel", g_cyl(0.0065, 0.048, 12, 0.001), xf((3.800, 0.2065, 1.083), CK.rot("x", -90)))
-    # the DRS pistons ahead of the wing's nose
-    k.add("alu", g_tube([(3.660, 0.2425, 1.088), (3.752, 0.2425, 1.118)], 0.0085, 12), angle=60)
-    k.add("steel", g_tube([(3.750, 0.2425, 1.117), (3.800, 0.2425, 1.092)], 0.0040, 10), angle=60)
+    k.add("alu", g_box((0.030, 0.012, 0.024), 0.0025), xf((DRS_LUG[0], 0.2480, DRS_LUG[1] - 0.008), CK.rot("y", -WING_DEG)))
+    p = np.array([DRS_LUG[0], 0.2480, DRS_LUG[1]])
+    k.add("steel", g_tube([p, p + _drs_line() * 0.046], 0.0042, 10), angle=60)
+
+
+def _drs_line():
+    """The pistons' axis: along the lugs' path at the middle of the wing's travel"""
+    r = np.array(DRS_LUG) - WING_AXIS
+    a = math.radians(DRS_DEG / 2)
+    r = np.array([math.cos(a) * r[0] + math.sin(a) * r[1], -math.sin(a) * r[0] + math.cos(a) * r[1]])
+    d = np.array([r[1], -r[0]]) / np.linalg.norm(r)
+    return np.array([d[0], 0.0, d[1]])
+
+
+def wing(k):
+    """What stays still: the swan necks, their feet and the DRS cylinders"""
+    # swan necks at y = 230: off the boot, up ahead of the wing and over its nose to the pivot on its upper side, clear of
+    # the nose as DRS lifts it
+    out = CK.catmull([(3.375, 0.775), (3.462, 0.870), (3.540, 0.975), (3.578, 1.055), (3.618, 1.121), (3.692, 1.150), (3.775, 1.138), (3.822, 1.092)], 5)
+    inn = CK.catmull([(3.812, 1.066), (3.768, 1.098), (3.706, 1.109), (3.652, 1.084), (3.630, 1.015), (3.622, 0.930), (3.624, 0.850), (3.640, 0.775)], 5)
+    k.add("carbon", plate(np.vstack([out, inn])[::-1], 0.234, 0.0085, 0.002), angle=30)
+    k.add("steel", g_cyl(0.0065, 0.048, 12, 0.001), xf((WING_AXIS[0], 0.2065, WING_AXIS[1]), CK.rot("x", -90)))
+    # the DRS cylinders on the necks' outer faces, over the wing's nose
+    p = np.array([DRS_LUG[0], 0.2480, DRS_LUG[1]])
+    d = _drs_line()
+    mid = p + d * 0.0135
+    k.add("alu", g_tube([mid + d * 0.018, mid + d * 0.022, mid + d * 0.076, mid + d * 0.080], [0.0085, 0.0110, 0.0110, 0.0085], 16), angle=40)
+    k.add("black", g_tube([mid + d * 0.030, mid + d * 0.036], 0.0118, 16), angle=40)
+    k.add("alu", g_box((0.024, 0.006, 0.030), 0.002), xf(mid + d * 0.060 + [0, -0.0125, 0]))
     for p in ((3.40, 0.245), (3.50, 0.245), (3.60, 0.245)):
         fr = seat((p[0], p[1], 1.0), (0, 0, -1))
         k.add("steel", CK.g_bolt(0.0045, 0.004), fr)
@@ -527,10 +560,14 @@ def roof(k):
     p = up(2.377)
     fin = [(2.330, p[2] + 0.012), (2.425, p[2] - 0.016), (2.432, p[2] + 0.030), (2.418, p[2] + 0.038), (2.385, p[2] + 0.030)]
     k.add("black", plate(fin, 0.006, 0.012, 0.004), side=0)
-    # wiper: parked upright on the centre line
+
+
+def wiper(k):
+    """Parked upright on the centre line, where the game's own wiper sweep looks for it (windscreen-water.ts)"""
     xs = np.linspace(0.395, 0.835, 12)
     s = skin(np.stack([xs, 0 * xs, np.full(12, 1.4)], 1), (0, 0, -1), reach=0.9)
     n = normals_at(s)
+    AT["wiper"] = s[0]
     k.add("black", g_cyl(0.017, 0.024, 18, 0.003), CK.frame(s[0] - n[0] * 0.004, n[0]), side=0)
     k.add("black", g_tube(s[:8] + n[:8] * np.linspace(0.022, 0.017, 8)[:, None], np.linspace(0.0075, 0.0045, 8), 10, squash=1.5), side=0, angle=60)
     b = np.linspace(0.50, 0.86, 14)
@@ -540,41 +577,6 @@ def roof(k):
     k.add("black", CK.g_ribbon(s + n * 0.0115, n, 0.009, 0.004), side=0)
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# Suspension: double wishbones and pushrods on the regulations' pivots [regs: tables 47 and 48, the middle of each box]
-# ---------------------------------------------------------------------------------------------------------------
-def suspension(k):
-    arm = lambda a, b, r=0.0115, sq=1.9, m="arm": k.add(m, g_tube([a, b], r, 12, squash=sq, up=(0, 0, 1)), angle=60)
-    ball = lambda p, r=0.017: k.add("steel", g_rev([(-r, 0)] + [(r * math.sin(t), r * math.cos(t)) for t in np.linspace(-1.2, 1.2, 7)] + [(r, 0)], 14), xf(p), angle=60)
-    fz, rz = 0.3000, 0.2700
-    up_f, lo_f = (0.020, 0.655, fz + 0.115), (-0.010, 0.690, fz - 0.135)
-    for a in ((-0.110, 0.393, 0.330), (0.430, 0.371, 0.280)):
-        arm(a, up_f); ball(a)
-    for a in ((-0.122, 0.215, 0.080), (0.430, 0.336, 0.160)):
-        arm(a, lo_f, 0.0125); ball(a)
-    arm((-0.176, 0.360, 0.330), (-0.135, 0.660, fz + 0.035), 0.0095, 1.2)            # track rod, rack axis at x -176, z 330 [regs]
-    arm((0.040, 0.655, fz - 0.095), (0.115, 0.330, 0.470), 0.0105, 1.0, "steel")     # pushrod
-    ball(up_f, 0.020); ball(lo_f, 0.021)
-    up_r, lo_r = (2.765, 0.630, rz + 0.120), (2.740, 0.655, rz - 0.130)
-    for a in ((2.473, 0.215, 0.355), (2.972, 0.194, 0.365)):
-        arm(a, up_r); ball(a)
-    for a in ((2.471, 0.215, 0.220), (2.990, 0.171, 0.180)):
-        arm(a, lo_r, 0.0125); ball(a)
-    arm((2.990, 0.171, 0.255), (2.895, 0.640, rz - 0.010), 0.0100, 1.2)
-    arm((2.725, 0.610, rz - 0.095), (2.670, 0.200, 0.440), 0.0105, 1.0, "steel")
-    ball(up_r, 0.020); ball(lo_r, 0.021)
-    # drive shaft, uprights and cooling scoops
-    k.add("steel", g_tube([(2.750, 0.150, 0.270), (2.750, 0.640, rz)], 0.0165, 16), angle=60)
-    k.add("boot", g_rev([(0, 0.040), (0.02, 0.046), (0.03, 0.036), (0.045, 0.040), (0.055, 0.030), (0.070, 0.033), (0.085, 0.022)], 20), CK.frame((2.750, 0.150, 0.270), (0, 1, 0)), angle=60)
-    k.add("boot", g_rev([(0, 0.040), (0.02, 0.046), (0.03, 0.036), (0.045, 0.040), (0.055, 0.030), (0.070, 0.033), (0.085, 0.022)], 20), CK.frame((2.750, 0.640, rz), (0, -1, 0)), angle=60)
-    for x, z, up, lo in ((0.0, fz, up_f, lo_f), (2.750, rz, up_r, lo_r)):
-        y = 0.672
-        out = [(x - 0.075, z - 0.085), (x - 0.03, z - 0.155), (x + 0.03, z - 0.155), (x + 0.075, z - 0.085), (x + 0.085, z + 0.02), (x + 0.040, z + 0.140), (x - 0.02, z + 0.140), (x - 0.085, z + 0.02)]
-        k.add("alu", plate(out, y + 0.018, 0.036, 0.006))
-        duct = [[(x - 0.14 + 0.03 * i, y - 0.045 + 0.055 * math.cos(q) - 0.010 * i, z + 0.03 + 0.075 * math.sin(q) * (1 - 0.06 * i)) for q in np.linspace(0, 2 * np.pi, 16, endpoint=False)] for i in range(5)]
-        k.add("carbon", g_loft(duct, caps=False), angle=60, solid=False)
-
-
 def build(k, right):
     floor(k)
     front(k, right)
@@ -582,4 +584,3 @@ def build(k, right):
     rear(k, right)
     wing(k)
     roof(k)
-    suspension(k)
