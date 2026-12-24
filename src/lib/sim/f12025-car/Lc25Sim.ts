@@ -20,7 +20,7 @@ import { tcLevelsForPeak } from '../tc-levels';
  */
 export const LC25_SOUND: CarSoundSource = {
   id: 'lc25',
-  assetDir: HOSTED_CONTENT ? '/cars/lc25-v6/audio/' : '/cars/lc25/audio/',
+  assetDir: HOSTED_CONTENT ? '/cars/lc25-v6-r2/audio/' : '/cars/lc25/audio/',
   limiterRpm: LC25_CAR_CONFIG.gearbox.gears.redline_rpm,
 };
 
