@@ -483,6 +483,7 @@
   "gpuLost": {
     "lostTitle": "Dein Grafiktreiber reagiert nicht mehr",
     "lostBodyLower": "Das Spiel ist pausiert. Meist hilft der Wechsel zu niedriger Grafik.",
+    "lostBodyVeryLow": "Das Spiel ist pausiert. Meist hilft der Wechsel zu sehr niedriger Grafik.",
     "lostBody": "Das Spiel ist pausiert. Falls das öfter passiert, prüfe, ob die Hardwarebeschleunigung in deinen Browsereinstellungen aktiviert ist.",
     "backgroundTitle": "Die Grafik wurde zurückgesetzt",
     "backgroundBody": "Das kann passieren, wenn das Spiel im Hintergrund läuft. Das Spiel ist pausiert.",
@@ -492,7 +493,8 @@
     "unavailableBody": "Aktiviere die Hardwarebeschleunigung in deinen Browsereinstellungen und lade die Seite neu.",
     "reloadPage": "Seite neu laden",
     "retry": "Erneut versuchen",
-    "lower": "Auf Niedrig stellen und neu laden"
+    "lower": "Auf Niedrig stellen und neu laden",
+    "lowerVeryLow": "Auf Sehr niedrig stellen und neu laden"
   },
   "physicsLost": {
     "failedTitle": "Die Physik funktioniert nicht mehr",

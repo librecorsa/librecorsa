@@ -9,6 +9,7 @@ import { focusOnHover, isTextEntry, restPointer } from "./focus-hover";
 // The one selector of what can hold the focus, shared with the kit's dialogs and popovers (their Tab trap)
 import { FOCUSABLE } from "@/components/ui/focusable";
 import { queueUiSound } from "@/components/ui/sound/useUiSound";
+import { sliderStepSize } from "@/components/ui/held-step";
 export { focusOnHover };
 
 /**
@@ -390,7 +391,7 @@ function resetRow(): boolean {
   return true;
 }
 
-function adjust(el: Element | null, dir: Dir, big: boolean): boolean {
+function adjust(el: Element | null, dir: Dir, big: boolean, repeats: number): boolean {
   if (dir !== "left" && dir !== "right") return false;
   // A slider or list drawn right to left runs the other way on screen
   const rtl = el !== null && getComputedStyle(el).direction === "rtl";
@@ -399,8 +400,11 @@ function adjust(el: Element | null, dir: Dir, big: boolean): boolean {
     const step = Number(el.step) || 1;
     const min = Number(el.min || 0);
     const max = Number(el.max || 100);
-    const count = big ? Math.max(1, Math.round((max - min) / step / 10)) : 1;
-    const next = Math.min(max, Math.max(min, Number(el.value) + sign * step * count));
+    // The kit's Slider names its big step, and a held pad direction speeds up on it as a held key does; any other
+    // range (a stepper) keeps one pace, a tenth of its way with the big modifier
+    const own = Number(el.dataset.bigStep);
+    const bigStep = own || step * Math.max(1, Math.round((max - min) / step / 10));
+    const next = Math.min(max, Math.max(min, Number(el.value) + sign * sliderStepSize(own ? repeats : 0, big, step, bigStep)));
     const decimals = (String(step).split(".")[1] ?? "").length;
     setNativeValue(el, next.toFixed(decimals));
     return true;
@@ -530,11 +534,12 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
     const groupOf = (el: Element | null) => el?.closest("[data-nav-zone]") ?? null;
 
     /** One step; false when there is nowhere to go (the key or stick can scroll the screen instead) */
-    const step = (r: HTMLElement, active: HTMLElement, dir: Dir, big: boolean, repeat: boolean): boolean => {
+    const step = (r: HTMLElement, active: HTMLElement, dir: Dir, big: boolean, repeats: number): boolean => {
+      const repeat = repeats > 0;
       const across = dir === "left" || dir === "right";
       // A held left / right that arrived at a value leaves it alone: only a new push changes it
       if (repeat && across && takesValue(active) && !sameControl(pushFrom, active)) return true;
-      if (adjust(active, dir, big)) return true;
+      if (adjust(active, dir, big, repeats)) return true;
       /** The opposite of the last move goes back where it came from */
       const back = () => {
         const last = trail[trail.length - 1];
@@ -575,7 +580,7 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
       return true;
     };
 
-    const move = (dir: Dir, big = false, repeat = false): boolean => {
+    const move = (dir: Dir, big = false, repeats = 0): boolean => {
       const r = root();
       if (!r) return false;
       const active = document.activeElement as HTMLElement | null;
@@ -587,7 +592,7 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
           return Boolean(el);
         }
         note(active);
-        return step(r, active, dir, big, repeat);
+        return step(r, active, dir, big, repeats);
       } finally {
         moving = false;
       }
@@ -651,7 +656,7 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
           restPointer();
           // Nothing that way: the key scrolls the screen as it would anywhere else (not on a control whose own arrow
           // keys would change its value instead)
-          if (move(dir, e.shiftKey, e.repeat) || ownsArrows(target)) e.preventDefault();
+          if (move(dir, e.shiftKey, Number(e.repeat)) || ownsArrows(target)) e.preventDefault();
           return;
         }
         case "Enter":
@@ -699,7 +704,7 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
     // directions auto-repeat while held. Non-standard wheels never read analog axes so resting pedals cannot scroll.
     let raf = 0;
     const prevByPad = new Map<string, boolean[]>();
-    const repeatByPad = new Map<string, number[]>();
+    const repeatByPad = new Map<string, { at: number; count: number }[]>();
     const poll = (t: number) => {
       raf = requestAnimationFrame(poll);
       const pads = connectedPads();
@@ -735,11 +740,11 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
           restPointer();
         }
         const big = now[11] || now[12];
-        const handlers: ((repeat?: boolean) => void)[] = [
-          ...DIRS.map((d) => (repeat = false) => {
-            if (!repeat) pushFrom = document.activeElement;
+        const handlers: ((repeats?: number) => void)[] = [
+          ...DIRS.map((d) => (repeats = 0) => {
+            if (!repeats) pushFrom = document.activeElement;
             // Past the last control up or down, the stick/D-pad scrolls on to the text below (or above) it
-            if (!move(d, big, repeat) && (d === "up" || d === "down")) scrollPast(document.activeElement ?? root(), d);
+            if (!move(d, big, repeats) && (d === "up" || d === "down")) scrollPast(document.activeElement ?? root(), d);
           }),
           press,
           () => {
@@ -775,12 +780,13 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
           repeatByPad.set(key, repeatAt);
         }
         now.forEach((isDown, i) => {
+          const held = repeatAt![i];
           if (isDown && !prev[i]) {
             handlers[i]();
-            repeatAt![i] = t + REPEAT_DELAY_MS;
-          } else if (isDown && i < 4 && t >= (repeatAt![i] ?? Infinity)) {
-            handlers[i](true);
-            repeatAt![i] = t + REPEAT_RATE_MS;
+            repeatAt![i] = { at: t + REPEAT_DELAY_MS, count: 0 };
+          } else if (isDown && i < 4 && held && t >= held.at) {
+            handlers[i](++held.count);
+            held.at = t + REPEAT_RATE_MS;
           }
         });
         prevByPad.set(key, now);

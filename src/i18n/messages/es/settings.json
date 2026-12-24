@@ -523,18 +523,22 @@
     "quality": {
       "label": "Calidad",
       "options": {
+        "verylow": "Muy baja",
         "low": "Baja",
         "medium": "Media",
         "high": "Alta",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Personalizado"
       },
       "details": {
+        "verylow": "Menos en pantalla, sin efectos de pantalla",
         "low": "Sin sombras ni bloom, menor resolución",
         "medium": "Sombras, sin bloom",
         "mediumTouch": "Sombras, sin bloom ni MSAA",
         "high": "Efectos completos",
         "highTouch": "Efectos completos salvo MSAA",
-        "ultra": "Los efectos de Alta con WebGPU"
+        "ultra": "Los efectos de Alta con WebGPU",
+        "custom": "Ajusta cada función tú mismo"
       },
       "weakHigh": "Este chip gráfico mueve Alta con lentitud: le va mejor Baja.",
       "weakUltra": "Este chip gráfico mueve Ultra con lentitud: le va mejor Baja.",
@@ -561,15 +565,21 @@
     },
     "sharpen": {
       "label": "Nitidez",
-      "hint": "Realza bordes y asfalto tras el escalado"
+      "hint": "Realza bordes y asfalto tras el escalado",
+      "offVeryLow": "No disponible en Muy baja"
     },
     "fpsCap": {
       "label": "Tasa de fotogramas",
       "hint": "Sin límite sigue la frecuencia de tu pantalla. 30 fps reduce el calor en dispositivos móviles",
       "options": {
         "full": "Sin límite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personalizado"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Límite personalizado",
+      "hint": "Se ve más estable un límite que divida exactamente la frecuencia de tu pantalla, como 72 o 48 en una de 144 Hz."
     },
     "autoQuality": {
       "label": "Calidad automática",
@@ -695,6 +705,11 @@
         "natural": "Natural",
         "static": "Fijo"
       }
+    },
+    "haloPillar": {
+      "label": "Pilar del halo",
+      "hint": "El pilar que tienes delante en las vistas a bordo del LC26 y el LC25",
+      "offCar": "Solo LC26 y LC25"
     },
     "wheelScreen": {
       "label": "Pantalla del volante",
@@ -894,7 +909,8 @@
     },
     "radialBlur": {
       "label": "Desenfoque radial",
-      "hint": "Desenfoca los bordes de la imagen desde el centro hacia fuera a alta velocidad."
+      "hint": "Desenfoca los bordes de la imagen desde el centro hacia fuera a alta velocidad.",
+      "offVeryLow": "No disponible en Muy baja"
     },
     "cameraShake": {
       "label": "Vibración de cámara",
@@ -1211,6 +1227,69 @@
         "label": "Navegación de curvas",
         "hint": "Sector actual, número y nombre de la curva, y pendiente de la pista."
       }
+    },
+    "screenEffects": {
+      "label": "Efectos de pantalla",
+      "hint": "Desactivados dibuja directo a la pantalla: sin suavizado, cielo detallado ni resplandor",
+      "ultra": "Siempre activos en Ultra",
+      "views": "Siempre activos con tres pantallas y VR",
+      "needed": "Requiere efectos de pantalla"
+    },
+    "smoothing": {
+      "label": "Suavizado de bordes",
+      "options": {
+        "basic": "Básico",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Sombras",
+      "hint": "Las formas de sombra de los coches cambian con el próximo circuito",
+      "options": {
+        "off": "No",
+        "hard": "Duras",
+        "soft": "Suaves"
+      }
+    },
+    "sky": {
+      "label": "Cielo y nubes",
+      "options": {
+        "simple": "Simple",
+        "real": "Cielo real",
+        "clouds": "Nubes detalladas"
+      }
+    },
+    "reflections": {
+      "label": "Reflejos de los coches",
+      "options": {
+        "off": "No",
+        "medium": "Medios",
+        "high": "Altos"
+      }
+    },
+    "glow": {
+      "label": "Resplandor y sombreado",
+      "hint": "El sombreado oscurece los rincones; el resplandor ilumina lo brillante",
+      "options": {
+        "off": "No",
+        "shading": "Sombreado",
+        "on": "Ambos"
+      }
+    },
+    "crowds": {
+      "label": "Público y comisarios",
+      "hint": "Gente en las gradas y en los puestos de comisarios"
+    },
+    "trackside": {
+      "label": "Detalle junto a la pista",
+      "hint": "Mínimo reduce al momento los árboles y lo que rodea la pista. Al subirlo, eso vuelve con el próximo circuito que cargues.",
+      "options": {
+        "minimum": "Mínimo",
+        "low": "Bajo",
+        "medium": "Medio",
+        "high": "Alto"
+      }
     }
   },
   "driving": {
@@ -1281,10 +1360,15 @@
       "ultraLeaving": "Todavía en Ultra",
       "ultraLeavingHint": "Cambiar ahora reinicia esta sesión con WebGL.",
       "ultraLeavingLater": "El nuevo nivel empieza con WebGL al salir del coche.",
+      "graphicsWaiting": "Los gráficos esperan para cambiar",
+      "graphicsWaitingHint": "Cambiar ahora reinicia esta sesión con el nuevo ajuste.",
+      "graphicsWaitingLater": "El nuevo ajuste empieza al salir del coche.",
       "switchNow": "Cambiar ahora",
       "ultraOnWebGL": "Ultra funciona como Alta",
       "ultraOnWebGLHint": "WebGPU falló hace poco en este navegador, así que el juego dibuja con WebGL.",
-      "tryAgain": "Reintentar"
+      "tryAgain": "Reintentar",
+      "customTitle": "Gráficos personalizados",
+      "customHint": "Parte de {preset}. La calidad automática aún puede bajarlos."
     },
     "hud": {
       "title": "Qué muestra el HUD",

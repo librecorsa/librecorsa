@@ -286,7 +286,7 @@ function NetBadge({ stats }: { stats?: PeerNetStats }) {
           </span>
         </Tooltip>
       ) : null}
-      {stats.rttMs == null ? (
+      {stats.rttMs == null && stats.rttUnknown ? null : stats.rttMs == null ? (
         <Badge size="sm" variant="outline">
           {tx("measuring")}
         </Badge>

@@ -683,11 +683,14 @@ function drawWordmark(
     serif?: boolean;
     accentBar?: string;
     bgPill?: string;
+    /** Drawn this many times wider, for a view with more pixels across than up (`maxWidth` is before it) */
+    stretch?: number;
   } = {}
 ): void {
   ctx.save();
   ctx.translate(cx, cy);
   if (options.rotRad) ctx.rotate(options.rotRad);
+  if (options.stretch) ctx.scale(options.stretch, 1);
   const weight = options.serif ? "700" : "900";
   const family = options.serif
     ? 'Georgia, "Times New Roman", serif'
@@ -852,7 +855,8 @@ function drawAeroDetails(
 function paintPatternGraphics(
   ctx: CanvasRenderingContext2D,
   spec: LiveryVisualSpec,
-  carbonFill: CanvasPattern | string
+  carbonFill: CanvasPattern | string,
+  { podRoundel, coverRings, coverHorns }: Readonly<Record<BrandSlot, BrandSpot>>
 ): void {
   const { pattern, bodyBase, bodySecondary, stripePrimary } = spec;
   const stripeSecondary = spec.stripeSecondary ?? "#f8fafc";
@@ -1108,7 +1112,7 @@ function paintPatternGraphics(
         // Blue tech roundel on sidepod top deck
         ctx.fillStyle = stripePrimary;
         ctx.beginPath();
-        ctx.arc(topX(-0.15), topY(s * 0.56), 28, 0, Math.PI * 2);
+        ctx.arc(topX(podRoundel.at[0]), topY(s * podRoundel.at[1]), podRoundel.size / 2, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = bodySecondary;
         ctx.lineWidth = 4;
@@ -1310,7 +1314,7 @@ function paintPatternGraphics(
           stripePrimary
         );
         // Dynamic crimson & gold twin-horn charging crest over engine cover
-        drawEmblem(ctx, "twinhorn", sideX(-0.78, isLeft), sideY(0.76, isLeft), 152, bodyBase, stripePrimary, stripeSecondary);
+        drawEmblem(ctx, "twinhorn", sideX(coverHorns.at[0], isLeft), sideY(coverHorns.at[1], isLeft), coverHorns.size, bodyBase, stripePrimary, stripeSecondary);
         // Sweeping red/yellow sidepod highlight pinstripe
         strokeSideLine(
           ctx,
@@ -1949,7 +1953,7 @@ function paintPatternGraphics(
           carbonFill
         );
         // Crisp 4 interlocking rings on shark fin & rear endplate
-        drawEmblem(ctx, "rings4", sideX(-1.56, isLeft), sideY(0.84, isLeft), 92, bodyBase, stripePrimary, "#f8fafc");
+        drawEmblem(ctx, "rings4", sideX(coverRings.at[0], isLeft), sideY(coverRings.at[1], isLeft), coverRings.size, bodyBase, stripePrimary, "#f8fafc");
       }
       // TOP view: razor-sharp diagonal V-split titanium front -> lava red chevron -> matte carbon rear
       drawTopSymmetricPoly(
@@ -2920,11 +2924,161 @@ function paintPatternGraphics(
 // Sponsors, Emblems & Racing Numbers Overlay (100% right-reading on every face)
 // ---------------------------------------------------------------------------
 
+/**
+ * The LC25's nose ends in a low, round tip, so the front view's crest and carbon lower edge, drawn for the LC26's upright
+ * nose, came out as a dark smear on it. There the front view carries on the top view's last few centimetres instead
+ */
+function paintLowNoseTip(ctx: CanvasRenderingContext2D, spec: LiveryVisualSpec, scale: number): void {
+  const half = 0.13;
+  const w = frontX(half) - frontX(-half);
+  const h = frontY(0.12) - BOTTOM_Y;
+  ctx.fillStyle = spec.bodyBase;
+  ctx.fillRect(frontX(-half), BOTTOM_Y, w, h);
+  if (!ctx.canvas || typeof ctx.drawImage !== "function" || typeof ctx.transform !== "function") return;
+  ctx.save();
+  // The top view's strip lies along the car: a unit square turned so its length runs down the tip and its width across it
+  ctx.transform(0, h, -w, 0, frontX(half), BOTTOM_Y);
+  ctx.drawImage(ctx.canvas, topX(2.52) * scale, topY(half) * scale, topW(0.06) * scale, topH(2 * half) * scale, 0, 0, 1, 1);
+  ctx.restore();
+}
+
+/**
+ * Where one sponsor, number or emblem goes: its middle (along the car, or across it in the front and rear views; then
+ * height, or distance from the centre line in the top view), its size in atlas pixels, and its turn as seen on the car's
+ * left (the other side mirrors it)
+ */
+interface BrandSpot {
+  at: readonly [number, number];
+  /** Longest it may be (px): longer names are squeezed */
+  width: number;
+  /** Letter height, or the emblem's or number's size (px) */
+  size: number;
+  turn?: number;
+  /** Drawn this many times wider: the rear view has more pixels across than up */
+  stretch?: number;
+}
+
+type BrandSlot =
+  | "sideTitle"
+  | "sideNose"
+  | "sideHalo"
+  | "sideNumber"
+  | "sideEmblem"
+  | "rearEndplate"
+  | "topEmblem"
+  | "topNose"
+  | "topNumber"
+  | "frontWing"
+  | "podTop"
+  | "rearWingTop"
+  | "rearWingBack"
+  | "rearWingEmblem"
+  | "frontEndplate"
+  /** The red car's round partner badge on its sidepod tops */
+  | "podRoundel"
+  /** The silver car's four rings, and the blue car's twin horns, on the engine cover */
+  | "coverRings"
+  | "coverHorns";
+
+/** Each body's own spots: a name set out for one car's sidepod runs under the other's undercut */
+const BRAND_SPOTS: Readonly<Record<F1AtlasCarId, Readonly<Record<BrandSlot, BrandSpot>>>> = {
+  lc26: {
+    sideTitle: { at: [-0.34, 0.41], width: 330, size: 56, turn: 0.04 },
+    sideNose: { at: [1.48, 0.35], width: 168, size: 28 },
+    sideHalo: { at: [0.12, 0.84], width: 150, size: 22 },
+    sideNumber: { at: [-1.32, 0.77], width: 72, size: 72 },
+    sideEmblem: { at: [-0.56, 0.88], width: 56, size: 56 },
+    rearEndplate: { at: [-2.33, 0.73], width: 175, size: 28 },
+    topEmblem: { at: [2.42, 0], width: 62, size: 62 },
+    topNose: { at: [1.94, 0], width: 115, size: 26 },
+    topNumber: { at: [1.32, 0], width: 78, size: 78 },
+    frontWing: { at: [2.26, 0.54], width: 175, size: 28 },
+    podTop: { at: [-0.18, 0.54], width: 185, size: 28 },
+    rearWingTop: { at: [-2.32, 0], width: 340, size: 48 },
+    rearWingBack: { at: [0, 0.81], width: 690, size: 96 },
+    rearWingEmblem: { at: [0.45, 0.81], width: 56, size: 56 },
+    frontEndplate: { at: [2.3, 0.31], width: 250, size: 34 },
+    podRoundel: { at: [-0.15, 0.56], width: 56, size: 56 },
+    coverRings: { at: [-1.56, 0.84], width: 92, size: 92 },
+    coverHorns: { at: [-0.78, 0.76], width: 152, size: 152 },
+  },
+  // The LC25: a deep undercut under the front of its sidepods, a slimmer nose, a front wing swept back to its tips, a
+  // low engine cover behind the airbox, and a shallow rear wing on short endplates
+  lc25: {
+    sideTitle: { at: [-0.67, 0.42], width: 345, size: 56, turn: 0.06 },
+    sideNose: { at: [0.88, 0.47], width: 165, size: 27, turn: -0.03 },
+    sideHalo: { at: [0.02, 0.839], width: 118, size: 16, turn: 0.195 },
+    sideNumber: { at: [-1.02, 0.815], width: 68, size: 68 },
+    sideEmblem: { at: [-0.76, 0.9], width: 50, size: 50 },
+    rearEndplate: { at: [-2.46, 0.745], width: 155, size: 27 },
+    topEmblem: { at: [2.31, 0], width: 52, size: 52 },
+    topNose: { at: [1.94, 0], width: 82, size: 21 },
+    topNumber: { at: [1.32, 0], width: 78, size: 78 },
+    frontWing: { at: [2.45, 0.55], width: 170, size: 27, turn: 0.307 },
+    podTop: { at: [-0.62, 0.5], width: 170, size: 26 },
+    rearWingTop: { at: [-2.32, 0], width: 340, size: 48 },
+    rearWingBack: { at: [0, 0.917], width: 250, size: 34, stretch: 1.9 },
+    rearWingEmblem: { at: [0.45, 0.917], width: 30, size: 30 },
+    frontEndplate: { at: [2.15, 0.25], width: 140, size: 27 },
+    podRoundel: { at: [-1.0, 0.47], width: 50, size: 50 },
+    coverRings: { at: [-1.3, 0.62], width: 80, size: 80 },
+    coverHorns: { at: [-0.7, 0.67], width: 104, size: 104 },
+  },
+};
+
+/** The first of `inks` that reads well on the paint in a box of the atlas (middle and size), else the one that reads best */
+type PaintReader = (cx: number, cy: number, width: number, height: number, inks: readonly string[]) => string;
+
+const PAINT_READ_PX = 256;
+/** Mean difference in brightness (0..1) between a name and the paint under it that still reads at speed */
+const INK_MIN_CONTRAST = 0.33;
+
+/** Reads the paint laid down so far once, from a small copy; null where a canvas can't be read back (Node harnesses) */
+function readPaint(ctx: CanvasRenderingContext2D): PaintReader | null {
+  if (typeof document === "undefined" || !ctx.canvas) return null;
+  const copy = document.createElement("canvas");
+  copy.width = PAINT_READ_PX;
+  copy.height = PAINT_READ_PX;
+  const small = copy.getContext("2d");
+  if (!small || typeof small.drawImage !== "function" || typeof small.getImageData !== "function") return null;
+  small.drawImage(ctx.canvas, 0, 0, PAINT_READ_PX, PAINT_READ_PX);
+  const px = small.getImageData(0, 0, PAINT_READ_PX, PAINT_READ_PX).data;
+  const k = PAINT_READ_PX / F1_ATLAS_SIZE;
+  const cell = (v: number) => Math.min(PAINT_READ_PX - 1, Math.max(0, Math.floor(v * k)));
+  return (cx, cy, width, height, inks) => {
+    const lumas = inks.map(luma);
+    const sums = inks.map(() => 0);
+    let n = 0;
+    for (let y = cell(cy - height / 2); y <= cell(cy + height / 2); y++) {
+      for (let x = cell(cx - width / 2); x <= cell(cx + width / 2); x++) {
+        const i = (y * PAINT_READ_PX + x) * 4;
+        const under = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+        for (let j = 0; j < sums.length; j++) sums[j] += Math.abs(lumas[j] - under);
+        n++;
+      }
+    }
+    let best = 0;
+    for (let j = 0; j < sums.length; j++) {
+      if (sums[j] / n >= INK_MIN_CONTRAST) return inks[j];
+      if (sums[j] > sums[best]) best = j;
+    }
+    return inks[best];
+  };
+}
+
 function paintBrandingAndNumbers(
   ctx: CanvasRenderingContext2D,
   livery: LiveryConfig,
-  spec: LiveryVisualSpec
+  spec: LiveryVisualSpec,
+  spots: Readonly<Record<BrandSlot, BrandSpot>>,
+  paint: PaintReader | null
 ): void {
+  /** `ink`, or a light or dark one where that would be lost on the paint under the name */
+  const inkOn = (ink: string, cx: number, cy: number, width: number, height: number) =>
+    paint ? paint(cx, cy, width * 0.8, height * 0.7, [ink, "#f8fafc", "#101218"]) : ink;
+  /** A name's edge: dark round a light ink, light round a dark one */
+  const edge = (ink: string, alpha: number, dark = "0,0,0") =>
+    luma(ink) > 0.5 ? `rgba(${dark},${alpha})` : `rgba(255,255,255,${alpha})`;
   const kind = emblemKindFor(spec.pattern);
   const isRetro = livery.category === "retro";
   const isSerif = spec.pattern === "retro78_pinstripe";
@@ -2962,7 +3116,7 @@ function paintBrandingAndNumbers(
         return contrastInk(spec.bodyBase);
     }
   })();
-  const sideOutline = luma(sideInk) > 0.5 ? "rgba(8,10,14,0.85)" : "rgba(255,255,255,0.85)";
+  const sideEdge = (ink: string) => edge(ink, 0.85, "8,10,14");
   const rwBg = spec.wingMain ?? spec.bodySecondary;
   const rwInk =
     spec.pattern === "retro78_pinstripe"
@@ -2975,150 +3129,186 @@ function paintBrandingAndNumbers(
 
   // ---- 1) SIDE PANELS (Left +X and Right -X): crisp unmirrored sidepod, shark fin, nose flank, halo & rear endplate ----
   for (const isLeft of [true, false]) {
-    // Huge bold Title Sponsor along the main sidepod flank (z = -0.35, y = 0.42)
-    drawWordmark(ctx, sp.title, sideX(-0.34, isLeft), sideY(0.41, isLeft), 330, 56, sideInk, {
+    // Huge bold Title Sponsor along the main sidepod flank
+    const onSide = (slot: BrandSlot) => {
+      const { at, width, size, turn = 0 } = spots[slot];
+      return { x: sideX(at[0], isLeft), y: sideY(at[1], isLeft), width, size, turn: isLeft ? turn : -turn };
+    };
+    const title = onSide("sideTitle");
+    const titleInk = inkOn(sideInk, title.x, title.y, title.width, title.size);
+    drawWordmark(ctx, sp.title, title.x, title.y, title.width, title.size, titleInk, {
       italic: !isSerif,
       serif: isSerif,
-      outline: sideOutline,
+      outline: sideEdge(titleInk),
       outlineWidth: 7,
       accentBar: spec.stripePrimary,
-      rotRad: isLeft ? 0.04 : -0.04,
+      rotRad: title.turn,
     });
 
-    // Secondary tech partner on front cockpit / nose flank (z = 1.48, y = 0.34)
-    drawWordmark(ctx, sp.nose, sideX(1.48, isLeft), sideY(0.35, isLeft), 168, 28, sideInk, {
+    // Secondary tech partner on front cockpit / nose flank
+    const nose = onSide("sideNose");
+    const flankInk = inkOn(sideInk, nose.x, nose.y, nose.width, nose.size);
+    drawWordmark(ctx, sp.nose, nose.x, nose.y, nose.width, nose.size, flankInk, {
+      rotRad: nose.turn,
       italic: !isSerif,
       serif: isSerif,
-      outline: sideOutline,
+      outline: sideEdge(flankInk),
       outlineWidth: 4,
     });
 
-    // Halo side sponsor (z = 0.12, y = 0.84)
-    const haloInk = spec.pattern === "retro78_pinstripe" ? "#ebca68" : contrastInk(spec.halo ?? spec.bodySecondary);
-    drawWordmark(ctx, sp.halo, sideX(0.12, isLeft), sideY(0.84, isLeft), 150, 22, haloInk, {
+    // Halo side sponsor
+    const halo = onSide("sideHalo");
+    const haloInk = inkOn(
+      spec.pattern === "retro78_pinstripe" ? "#ebca68" : contrastInk(spec.halo ?? spec.bodySecondary),
+      halo.x,
+      halo.y,
+      halo.width,
+      halo.size
+    );
+    drawWordmark(ctx, sp.halo, halo.x, halo.y, halo.width, halo.size, haloInk, {
+      rotRad: halo.turn,
       italic: !isSerif,
       serif: isSerif,
-      outline: "rgba(0,0,0,0.65)",
+      outline: paint ? edge(haloInk, 0.65) : "rgba(0,0,0,0.65)",
       outlineWidth: 3,
     });
 
-    // Shark Fin Driver Racing Number (z = -1.32, y = 0.77)
+    // Shark Fin Driver Racing Number
     const numBg = spec.numberBg ?? spec.bodySecondary;
     const numFg = spec.numberColor ?? contrastInk(numBg);
-    drawDriverNumber(ctx, livery.number, sideX(-1.32, isLeft), sideY(0.77, isLeft), 72, numFg, numBg, spec.stripePrimary, {
+    const fin = onSide("sideNumber");
+    drawDriverNumber(ctx, livery.number, fin.x, fin.y, fin.size, numFg, numBg, spec.stripePrimary, {
       retroBox: isRetro,
       serif: isSerif,
     });
 
-    // Small team emblem on engine cover forward of shark fin (z = -0.52, y = 0.88)
+    // Small team emblem on engine cover forward of shark fin
     if (spec.pattern !== "cobalt26") {
+      const cover = onSide("sideEmblem");
       drawEmblem(
         ctx,
         kind,
-        sideX(-0.56, isLeft),
-        sideY(0.88, isLeft),
-        56,
+        cover.x,
+        cover.y,
+        cover.size,
         spec.bodyBase,
         spec.stripePrimary,
         spec.stripeSecondary ?? "#f8fafc"
       );
     }
 
-    // Rear wing endplate wordmark (z = -2.33, y = 0.72)
-    drawWordmark(ctx, sp.wing, sideX(-2.33, isLeft), sideY(0.73, isLeft), 175, 28, epInk, {
+    // Rear wing endplate wordmark
+    const plate = onSide("rearEndplate");
+    const plateInk = inkOn(epInk, plate.x, plate.y, plate.width, plate.size);
+    drawWordmark(ctx, sp.wing, plate.x, plate.y, plate.width, plate.size, plateInk, {
       italic: !isSerif,
       serif: isSerif,
-      outline: luma(epInk) > 0.5 ? "rgba(0,0,0,0.75)" : "rgba(255,255,255,0.75)",
+      outline: edge(plateInk, 0.75),
       outlineWidth: 4,
     });
   }
 
   // ---- 2) TOP PANEL: Nose tip emblem, Nose sponsor, Nose deck driver number, Sidepod top sponsors, Rear wing top banner ----
-  // Nose tip team emblem (z = 2.42, x = 0) — oriented right-side up when viewed from front (-PI/2)
+  // Nose tip team emblem — oriented right-side up when viewed from front (-PI/2)
   drawEmblem(
     ctx,
     kind,
-    topX(2.42),
+    topX(spots.topEmblem.at[0]),
     topY(0),
-    62,
+    spots.topEmblem.size,
     spec.bodyBase,
     spec.stripePrimary,
     spec.stripeSecondary ?? "#f8fafc",
     -Math.PI / 2
   );
 
-  // Mid-nose sponsor wordmark (z = 1.94, x = 0)
-  const noseInk =
-    spec.pattern === "retro78_pinstripe"
-      ? "#ebca68"
-      : contrastInk(spec.noseTip ?? spec.bodyBase);
-  drawWordmark(ctx, sp.nose, topX(1.94), topY(0), 115, 26, noseInk, {
+  // Mid-nose sponsor wordmark
+  const deck = spots.topNose;
+  const noseInk = inkOn(
+    spec.pattern === "retro78_pinstripe" ? "#ebca68" : contrastInk(spec.noseTip ?? spec.bodyBase),
+    topX(deck.at[0]),
+    topY(0),
+    deck.size,
+    deck.width
+  );
+  drawWordmark(ctx, sp.nose, topX(deck.at[0]), topY(0), deck.width, deck.size, noseInk, {
     rotRad: -Math.PI / 2,
     italic: !isSerif,
     serif: isSerif,
-    outline: luma(noseInk) > 0.5 ? "rgba(0,0,0,0.75)" : "rgba(255,255,255,0.75)",
+    outline: edge(noseInk, 0.75),
     outlineWidth: 4,
   });
 
-  // Upper nose deck Driver Racing Number (z = 1.32, x = 0) — bold, broadcast-clear!
+  // Upper nose deck Driver Racing Number — bold, broadcast-clear!
   drawDriverNumber(
     ctx,
     livery.number,
-    topX(1.32),
+    topX(spots.topNumber.at[0]),
     topY(0),
-    78,
+    spots.topNumber.size,
     spec.numberColor ?? contrastInk(spec.numberBg ?? spec.bodySecondary),
     spec.numberBg ?? spec.bodySecondary,
     spec.stripePrimary,
     { rotRad: -Math.PI / 2, retroBox: isRetro, serif: isSerif }
   );
 
-  // Front wing upper plane symmetric partner wordmarks (z = 2.26, x = +-0.54)
+  // Front wing upper plane symmetric partner wordmarks (turned with the wing's sweep)
+  const fw = spots.frontWing;
   for (const s of [-1, 1]) {
-    drawWordmark(ctx, sp.wing, topX(2.26), topY(s * 0.54), 175, 28, contrastInk(spec.bodySecondary), {
-      rotRad: -Math.PI / 2,
+    const x = topX(fw.at[0]);
+    const y = topY(s * fw.at[1]);
+    const wingInk = inkOn(contrastInk(spec.bodySecondary), x, y, fw.size, fw.width);
+    drawWordmark(ctx, sp.wing, x, y, fw.width, fw.size, wingInk, {
+      rotRad: -Math.PI / 2 - s * (fw.turn ?? 0),
       italic: !isSerif,
       serif: isSerif,
-      outline: "rgba(0,0,0,0.72)",
+      outline: paint ? edge(wingInk, 0.72) : "rgba(0,0,0,0.72)",
       outlineWidth: 4,
     });
   }
 
-  // Sidepod top shoulder tech wordmarks (z = -0.18, x = +-0.54)
+  // Sidepod top shoulder tech wordmarks
+  const pod = spots.podTop;
   for (const s of [-1, 1]) {
-    drawWordmark(ctx, sp.tech, topX(-0.18), topY(s * 0.54), 185, 28, sideInk, {
+    const podInk = inkOn(sideInk, topX(pod.at[0]), topY(s * pod.at[1]), pod.width, pod.size);
+    drawWordmark(ctx, sp.tech, topX(pod.at[0]), topY(s * pod.at[1]), pod.width, pod.size, podInk, {
       rotRad: s > 0 ? 0 : Math.PI,
       italic: !isSerif,
       serif: isSerif,
-      outline: sideOutline,
+      outline: sideEdge(podInk),
       outlineWidth: 4,
     });
   }
 
-  // Rear wing top mainplane partner banner (z = -2.32, x = 0) — readable from chase cam (+PI/2)
-  drawWordmark(ctx, sp.wing, topX(-2.32), topY(0), 340, 48, rwInk, {
+  // Rear wing top mainplane partner banner — readable from chase cam (+PI/2)
+  const banner = spots.rearWingTop;
+  const bannerInk = inkOn(rwInk, topX(banner.at[0]), topY(0), banner.size, banner.width);
+  drawWordmark(ctx, sp.wing, topX(banner.at[0]), topY(0), banner.width, banner.size, bannerInk, {
     rotRad: Math.PI / 2,
     italic: !isSerif,
     serif: isSerif,
-    outline: luma(rwInk) > 0.5 ? "rgba(0,0,0,0.8)" : "rgba(255,255,255,0.8)",
+    outline: edge(bannerInk, 0.8),
     outlineWidth: 6,
   });
 
   // ---- 3) REAR FACE PANEL (chase-cam hero view!): HUGE ultra-crisp Rear Wing Title Sponsor Banner ----
-  drawWordmark(ctx, sp.title, rearX(0), rearY(0.81), 690, 96, rwInk, {
+  const back = spots.rearWingBack;
+  const backInk = inkOn(rwInk, rearX(0), rearY(back.at[1]), back.width * (back.stretch ?? 1), back.size);
+  drawWordmark(ctx, sp.title, rearX(0), rearY(back.at[1]), back.width, back.size, backInk, {
+    stretch: back.stretch,
     italic: !isSerif,
     serif: isSerif,
-    outline: luma(rwInk) > 0.5 ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.85)",
-    outlineWidth: 8,
+    outline: edge(backInk, 0.85),
+    outlineWidth: back.size / 12,
   });
   // Flanking small team emblems on outer rear wing face
   for (const s of [-1, 1]) {
     drawEmblem(
       ctx,
       kind,
-      rearX(s * 0.45),
-      rearY(0.81),
-      56,
+      rearX(s * spots.rearWingEmblem.at[0]),
+      rearY(spots.rearWingEmblem.at[1]),
+      spots.rearWingEmblem.size,
       spec.bodyBase,
       spec.stripePrimary,
       spec.stripeSecondary ?? "#f8fafc"
@@ -3138,11 +3328,15 @@ function paintBrandingAndNumbers(
   );
 
   // ---- 5) FRONT WING ENDPLATES (dedicated Left & Right panels — zero nose-cone bleed!) ----
+  const ep = spots.frontEndplate;
   for (const isLeft of [true, false]) {
-    drawWordmark(ctx, sp.tech, fwEpX(2.3, isLeft), fwEpY(0.31, isLeft), 250, 34, epInk, {
+    const x = fwEpX(ep.at[0], isLeft);
+    const y = fwEpY(ep.at[1], isLeft);
+    const ink = inkOn(epInk, x, y, ep.width, ep.size);
+    drawWordmark(ctx, sp.tech, x, y, ep.width, ep.size, ink, {
       italic: !isSerif,
       serif: isSerif,
-      outline: luma(epInk) > 0.5 ? "rgba(0,0,0,0.75)" : "rgba(255,255,255,0.75)",
+      outline: edge(ink, 0.75),
       outlineWidth: 4,
     });
   }
@@ -3152,7 +3346,8 @@ function paintBrandingAndNumbers(
 export function renderF1LiveryToContext(
   ctx: CanvasRenderingContext2D,
   livery: LiveryConfig,
-  pixelSize = F1_ATLAS_SIZE
+  pixelSize = F1_ATLAS_SIZE,
+  carId: F1AtlasCarId = "lc26"
 ): void {
   const spec = resolveLiveryVisual(livery);
   if (!isCapableCanvas2DContext(ctx)) {
@@ -3168,15 +3363,17 @@ export function renderF1LiveryToContext(
   if (scale !== 1) ctx.scale(scale, scale);
 
   const carbonFill = createCarbonFill(ctx);
-  paintPatternGraphics(ctx, spec, carbonFill);
+  paintPatternGraphics(ctx, spec, carbonFill, BRAND_SPOTS[carId]);
   drawAeroDetails(ctx, spec, carbonFill);
-  paintBrandingAndNumbers(ctx, livery, spec);
+  // The LC26's inks are chosen by hand for its spots; elsewhere a name can land on another of the livery's colours
+  paintBrandingAndNumbers(ctx, livery, spec, BRAND_SPOTS[carId], carId === "lc26" ? null : readPaint(ctx));
+  if (carId === "lc25") paintLowNoseTip(ctx, spec, scale);
 
   ctx.restore();
 }
 
 // ---------------------------------------------------------------------------
-// Atlas Texture Cache (shared across all cars wearing the same livery)
+// Atlas Texture Cache (shared across all cars of one body wearing the same livery)
 // ---------------------------------------------------------------------------
 
 const MAX_CACHED_ATLASES = 22;
@@ -3189,7 +3386,7 @@ const warnedFailedImageAtlases = new Set<string>();
 export function atlasCacheKey(livery: LiveryConfig, carId: F1AtlasCarId = "lc26"): string {
   const v = livery.visual;
   const atlasUrl = livery.atlas?.[carId] ?? "";
-  return `${livery.id}|${livery.primary}|${livery.secondary}|${livery.accent}|${livery.number}|${v?.pattern ?? "def"}|${atlasUrl}`;
+  return `${carId}|${livery.id}|${livery.primary}|${livery.secondary}|${livery.accent}|${livery.number}|${v?.pattern ?? "def"}|${atlasUrl}`;
 }
 
 export function chooseAtlasResolution(): number {
@@ -3312,10 +3509,10 @@ export function clearF1ImageAtlasCache(): void {
 }
 
 /** Generates (or retrieves from cache) the high-DPI CanvasTexture livery atlas for an F1 livery */
-export function getF1LiveryAtlasTexture(livery: LiveryConfig): THREE.CanvasTexture | null {
+export function getF1LiveryAtlasTexture(livery: LiveryConfig, carId: F1AtlasCarId = "lc26"): THREE.CanvasTexture | null {
   if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
   const size = chooseAtlasResolution();
-  const key = `${atlasCacheKey(livery)}@${size}`;
+  const key = `${atlasCacheKey(livery, carId)}@${size}`;
   const isCustom = livery.id === "custom";
   if (isCustom) {
     if (customAtlasSlot && customAtlasSlot.key === key) return customAtlasSlot.tex;
@@ -3331,7 +3528,7 @@ export function getF1LiveryAtlasTexture(livery: LiveryConfig): THREE.CanvasTextu
   const ctx = canvas.getContext("2d");
   if (!isCapableCanvas2DContext(ctx)) return null;
 
-  renderF1LiveryToContext(ctx, livery, size);
+  renderF1LiveryToContext(ctx, livery, size, carId);
 
   const tex = new THREE.CanvasTexture(canvas);
   configureF1AtlasTexture(tex, `f1_livery_atlas_${livery.id}`);
@@ -3650,7 +3847,7 @@ export function installF1LiveryPaint(
         return false;
       }
 
-      const atlas = getF1LiveryAtlasTexture(livery);
+      const atlas = getF1LiveryAtlasTexture(livery, carId);
       if (!atlas) {
         disableAtlas();
         return false;

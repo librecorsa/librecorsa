@@ -148,7 +148,14 @@ void main() {
   // Thins out towards the road instead of being cut off by it
   a *= smoothstep(0.0, 0.2 + 0.3 * vSize, vHeight);
   if (a < 0.003) discard;
+  // Straight to the screen (Very Low) this is tone mapped and encoded before it blends and comes out thinner than through
+  // the chain, which would see further through rain and smoke: more alpha there
+  #ifdef TONE_MAPPING
+  a = 1.0 - pow(1.0 - a, 1.5);
+  #endif
   gl_FragColor = vec4(vColor, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
   #include <fog_fragment>
 }
 `;

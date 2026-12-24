@@ -46,6 +46,7 @@ import {
 import { singlePassTransparency } from "@/lib/render/static-scene";
 import { createSuspensionArms, type ArmHub } from "@/lib/render/suspension-arms";
 import { disableCarCastShadow } from "@/lib/render/car-shadow-proxy";
+import { HALO_PILLAR_NODE, separateHaloPillar, showHaloPillar } from "@/lib/render/halo-pillar";
 import { mergeStaticMeshesByMaterial, skinMovingParts } from "@/lib/render/merge-static-meshes";
 import { createOpponentLodController } from "@/lib/render/car-lod";
 
@@ -63,7 +64,7 @@ import { createOpponentLodController } from "@/lib/render/car-lod";
  * without one gets a helmet at its extras' `helmet.pos`.
  */
 export const LC26_MODEL_URL = "/cars/f12026/model/f12026.glb";
-export const LC25_MODEL_URL = "/cars/lc25/model/lc25.glb";
+export const LC25_MODEL_URL = "/cars/lc25-r2/model/lc25.glb";
 
 export interface Lc26RigChassis {
   wheelbase: number;
@@ -90,6 +91,8 @@ export interface Lc26ModelInstance {
   setTireCompound: (compound: TireCompound) => void;
   /** Livery colours for the masked paint */
   setLivery: (livery: LiveryConfig) => void;
+  /** Leaves the halo's pillar out of the view, or puts it back (the player's car; its shadow stays either way) */
+  setHaloPillarShown?: (shown: boolean) => void;
   /** Install the simplified WebGL shadow twin lazily if skipped at initial attach */
   ensureShadowTwin?: () => void;
   dispose: () => void;
@@ -158,6 +161,7 @@ export function loadLc26Template(modelUrl: string = LC26_MODEL_URL, task: AssetT
           }
         });
         scene.updateMatrixWorld(true);
+        if (modelUrl === LC26_MODEL_URL) separateHaloPillar(scene);
         assetProgress.done(task);
         return scene;
       } catch (err) {
@@ -203,6 +207,16 @@ function steerFrame(table: number[], deg: number): number {
 }
 
 /**
+ * How far the LC26's rim turns each way at full lock (deg): the player's own wheel's when given (`carWheelLockDeg` / 2,
+ * what full lock takes on the wheel in their hands), else the car's own `lockDeg`. The input maps the LC26's full
+ * lock to 180° each way of a real wheel while the car's data says 270°, so a rim turned by the data showed 1.5× the
+ * wheel's turn (90° in the hands, 135° on screen)
+ */
+export function lc26RimLockDeg(carLockDeg: number, playerLockDeg?: number): number {
+  return typeof playerLockDeg === "number" && Number.isFinite(playerLockDeg) && playerLockDeg > 0 ? playerLockDeg : carLockDeg;
+}
+
+/**
  * Attach a clone of the LC26 template to an existing car rig.
  * - body + cockpit go into `chassisGroup` (sprung: pitch / roll / heave)
  * - wheels, uprights and discs go into per-corner pivots under `root` (unsprung), steered and spun here
@@ -215,7 +229,17 @@ export function attachLc26Model(
    * `shadowTwin` (the player's car on WebGL): the rigid bodywork casts the sun's shadow through one twin per face side
    * (car-shadow-twin.ts) instead of every body mesh; the parts that move cast as before
    */
-  options: { opponent?: boolean; chassis?: Lc26RigChassis; carId?: F1AtlasCarId; shadowTwin?: boolean } = {}
+  options: {
+    opponent?: boolean;
+    chassis?: Lc26RigChassis;
+    carId?: F1AtlasCarId;
+    shadowTwin?: boolean;
+    /**
+     * The player's car: how far the rim on screen turns each way at full lock (deg), the player's own wheel's
+     * (`carWheelLockDeg` / 2), so it turns as far as the wheel in their hands. Without it, the car's own lock
+     */
+    steerLockDeg?: number;
+  } = {}
 ): Lc26ModelInstance {
   const assets = templateAssets.get(template) ?? { tyreMaps: {}, animations: [] };
   const model = cloneSkinned(template) as THREE.Group;
@@ -227,6 +251,8 @@ export function attachLc26Model(
     cameras?: Record<string, { pos: [number, number, number]; pitchDeg: number; fov: number }>;
     driver?: { steerClip: string; fps: number; steerAngleDeg: number[] };
     helmet?: { pos: [number, number, number] };
+    /** Where the driver's heels rest: height and distance ahead, and the pitch of the feet on the pedals */
+    footwell?: { heel: [number, number]; footPitchDeg: number };
     liveryMask?: boolean;
   };
   const find = (name: string) => model.getObjectByName(name);
@@ -364,8 +390,10 @@ export function attachLc26Model(
   // the driver (top of the rim moves to the right, -X), i.e. a right turn.
   const steerBase = bodyGroup.getObjectByName("STEER_BASE");
   const steerSpec = chassis.steering ?? LC26_CHASSIS.steering;
-  const lockRad = steerSpec.lockDeg * THREE.MathUtils.DEG2RAD;
-  const maxRoadWheelRad = lockRad / steerSpec.ratio;
+  // The road wheels turn by the car's own rack; the rim by the player's wheel when it is theirs (lc26RimLockDeg)
+  const maxRoadWheelRad = (steerSpec.lockDeg * THREE.MathUtils.DEG2RAD) / steerSpec.ratio;
+  const rimLockDeg = lc26RimLockDeg(steerSpec.lockDeg, options.opponent ? undefined : options.steerLockDeg);
+  const lockRad = rimLockDeg * THREE.MathUtils.DEG2RAD;
 
   // Shift lights on the wheel rim (player car only: opponents hide the interior wheel assembly)
   const ledMats: THREE.MeshStandardMaterial[] = [];
@@ -514,6 +542,7 @@ export function attachLc26Model(
         wheelPose,
         opponent: options.opponent,
         openCockpit: true,
+        footwell: extras.footwell,
       });
       if (options.opponent) {
         moveToDetailLayer(hands.group);
@@ -533,6 +562,12 @@ export function attachLc26Model(
   // Merge static same-material meshes on BODY (on opponents this also collapses all 18 ARM_* wishbones into 1 EXT_carbon
   // draw and shares the merged BufferGeometry across every opponent) and on the player's STEER_BASE.
   const ownMergedGeometries: THREE.BufferGeometry[] = [];
+  // The player can hide the halo's pillar, so theirs stays a mesh of its own. The cockpit's small parts (switches, belts,
+  // labels) are for the player's own eyes, and lie too deep in the tub to throw a shadow anyone would see
+  const haloPillar = options.opponent ? undefined : bodyNode?.getObjectByName(HALO_PILLAR_NODE);
+  const cockpitDetail = bodyNode?.getObjectByName("COCKPIT_DETAIL");
+  if (options.opponent) cockpitDetail?.removeFromParent();
+  else cockpitDetail?.traverse((obj) => (obj.castShadow = false));
   if (bodyNode) {
     let geometryCache: Map<string, THREE.BufferGeometry> | undefined;
     if (options.opponent) {
@@ -547,7 +582,7 @@ export function attachLc26Model(
       geometryCache,
       createdGeometries: geometryCache ? undefined : ownMergedGeometries,
       skip: (obj) => {
-        if (obj === steerBase || obj === driver || obj === helmet || obj === harnessNode) return true;
+        if (obj === steerBase || obj === driver || obj === helmet || obj === harnessNode || obj === haloPillar) return true;
         if (obj.userData?.aeroClosed) return true;
         if (!options.opponent && obj.userData?.arm) return true;
         const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
@@ -685,7 +720,7 @@ export function attachLc26Model(
       driverFigure?.update(rimRad, dtSeconds);
     }
     if (driverMixer && steerAction) {
-      steerAction.time = steerFrame(steerTable, t.steering * steerSpec.lockDeg) / driverFps;
+      steerAction.time = steerFrame(steerTable, t.steering * rimLockDeg) / driverFps;
       driverMixer.update(0);
     }
 
@@ -756,5 +791,7 @@ export function attachLc26Model(
     }
   };
 
-  return { bodyGroup, cameraAnchors, update, setTireCompound, setLivery, ensureShadowTwin, dispose };
+  const setHaloPillarShown = haloPillar ? (shown: boolean) => showHaloPillar(haloPillar, shown) : undefined;
+
+  return { bodyGroup, cameraAnchors, update, setTireCompound, setLivery, setHaloPillarShown, ensureShadowTwin, dispose };
 }

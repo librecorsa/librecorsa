@@ -62,6 +62,7 @@ import { inDesktopApp } from "@/components/account/format";
 import { isStoreBuild } from "@/lib/store-mode";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { loadPlayerSettings, savePlayerSettings } from "@/lib/settings/player-settings";
+import { renderQuality } from "@/lib/render/graphics-preset";
 import { askForControllerInput, assessBrowser, readBrowserEnv, type BrowserFeature, type BrowserSupport } from "@/lib/browser-support";
 
 /** How long the "couldn't load" notice stays up (ms) */
@@ -92,7 +93,7 @@ function pageStartGpu(store: Store, touch: boolean): GpuClass {
 function applySafeStart(store: Store, gpu: GpuClass, touch: boolean, xbox: boolean): string | null {
   if (!takeSafeStart(store, Date.now()).switchToLow) return applyWeakGpuStart(store, gpu, touch, xbox);
   const saved = loadPlayerSettings();
-  if (saved.graphics.quality === "low") return tr("game.trackGate.safeStart");
+  if (renderQuality(saved.graphics.quality) === "low") return tr("game.trackGate.safeStart");
   savePlayerSettings({ ...saved, graphics: { ...saved.graphics, quality: "low" } });
   return tr("game.trackGate.graphicsLow");
 }
@@ -392,7 +393,7 @@ export const TrackGate: React.FC = () => {
               return select(fallback);
             }
             const saved = loadPlayerSettings();
-            if (saved.graphics.quality !== "low") {
+            if (renderQuality(saved.graphics.quality) !== "low") {
               savePlayerSettings({ ...saved, graphics: { ...saved.graphics, quality: "low" } });
               setStartNotices((prev) => [...new Set([...prev, tr("game.trackGate.loadCrashedLow")])]);
             }

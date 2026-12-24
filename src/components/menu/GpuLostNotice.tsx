@@ -15,9 +15,11 @@ export type GpuNoticeKind = "lost" | "background" | "blocked" | "unavailable";
 export interface GpuLostNoticeProps {
   /** What happened; null while the picture is fine (it stays mounted, so it leaves with its exit motion) */
   kind: GpuNoticeKind | null;
-  /** The graphics are not on Low yet: offer the switch as the main action */
+  /** There is a lighter preset to go to: offer the switch as the main action */
   canLower: boolean;
-  /** Saves Low and loads the circuit again on a new context */
+  /** Which one: Low, or Very Low for a game already on Low */
+  lowerTo?: "low" | "verylow";
+  /** Saves the lighter preset and loads the circuit again on a new context */
   onLower: () => void;
   /** Loads the circuit again on a new context, with the same settings */
   onRetry: () => void;
@@ -31,7 +33,7 @@ export interface GpuLostNoticeProps {
  * the notice tier (scrim, focus trap, motion); nothing dismisses it but its buttons: Esc, B and a press on the scrim
  * are held, so Esc never reaches the game's pause key underneath.
  */
-export function GpuLostNotice({ kind: kindNow, canLower, onLower, onRetry, onReloadPage }: GpuLostNoticeProps) {
+export function GpuLostNotice({ kind: kindNow, canLower, lowerTo = "low", onLower, onRetry, onReloadPage }: GpuLostNoticeProps) {
   const titleId = useId();
   const bodyId = useId();
   const tx = useTranslations("menu.gpuLost");
@@ -41,7 +43,7 @@ export function GpuLostNotice({ kind: kindNow, canLower, onLower, onRetry, onRel
   if (kindNow) last.current = kindNow;
   const kind = last.current;
   const copy = {
-    lost: { title: tx("lostTitle"), body: canLower ? tx("lostBodyLower") : tx("lostBody") },
+    lost: { title: tx("lostTitle"), body: canLower ? (lowerTo === "verylow" ? tx("lostBodyVeryLow") : tx("lostBodyLower")) : tx("lostBody") },
     background: { title: tx("backgroundTitle"), body: tx("backgroundBody") },
     blocked: { title: tx("blockedTitle"), body: tx("blockedBody") },
     unavailable: { title: tx("unavailableTitle"), body: tx("unavailableBody") },
@@ -96,7 +98,7 @@ export function GpuLostNotice({ kind: kindNow, canLower, onLower, onRetry, onRel
             </Button>
             {lower ? (
               <Button variant="primary" size="md" icon={<Icon name="graphics" />} onClick={onLower} data-nav-default="">
-                {tx("lower")}
+                {lowerTo === "verylow" ? tx("lowerVeryLow") : tx("lower")}
               </Button>
             ) : null}
           </>

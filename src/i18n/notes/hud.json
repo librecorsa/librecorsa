@@ -45,6 +45,9 @@
   "seatPanel.rows.fov": "Row label: field of view, how wide the camera sees. FOV is the usual abbreviation; keep it if your language uses it.",
   "seatPanel.rows.fovLess": "Button: make the field of view narrower.",
   "seatPanel.rows.fovMore": "Button: make the field of view wider.",
+  "seatPanel.rows.halo": "Row label: the vertical post of the F1 halo in front of the driver, shown or hidden. A narrow column: keep it short.",
+  "seatPanel.rows.haloShown": "Choice: the post is drawn. A narrow button: one short word.",
+  "seatPanel.rows.haloHidden": "Choice: the post is not drawn. A narrow button: one short word.",
   "seatPanel.viewGroup": "Screen-reader name of the cockpit / dash camera switch.",
   "seatPanel.resetView": "Button: put every seat setting back to the car's default.",
   "seatPanel.done": "Button: close the seat panel.",
@@ -987,6 +990,7 @@
   "replayBar.clip.buttonTitle": "Tooltip of the Export clip button. 'Up to here' means up to the replay's current position.",
   "replayBar.clip.title": "Title of the clip export dialog (no label line above it).",
   "replayBar.clip.intro": "First line of the clip dialog: the video ends at the replay's current position and uses the replay camera being watched.",
+  "replayBar.clip.introCuts": "First line of the clip dialog while Music replay is on and the music goes in the clip: the video ends at the replay's current position and has Music replay's camera cuts. Use the same name for Music replay as replayBar.musicReplay.",
   "replayBar.clip.length": "Label of the choice of clip length (15 s up to 10 min, or the whole replay).",
   "replayBar.clip.sound": "Label of the switch that puts the cars' sound in the clip.",
   "replayBar.clip.soundNote": "Hint under the Sound switch: the clip has the cars' sound as heard in the replay, but not the game's music.",
@@ -1276,6 +1280,9 @@
   "replayBar.lastMinutes": "Small tag on the replay bar when the session was longer than the replay holds: it shows only the last minutes. {minutes}: a number, e.g. 20.",
   "replayBar.showHud": "Replay bar button (icon only, this is its label and tooltip): shows a small panel with the followed car's speed, gear, race place and pedal and steering inputs.",
   "replayBar.hideHud": "Replay bar button (icon only, this is its label and tooltip) that hides the replay HUD panel.",
+  "replayBar.musicReplay": "Replay bar toggle (icon only, this is its screen reader label): while on, the replay's camera angles change by themselves in time with the music.",
+  "replayBar.musicReplayTitle": "Tooltip of the replay bar's Music replay toggle: what it does.",
+  "replayBar.musicReplaySilentTitle": "Tooltip of the Music replay toggle while the replay music is muted or at zero volume.",
   "replayBar.highlights": "Replay bar button: plays the replay's best moments (contacts, overtakes, trips off the track, slides, the fastest lap) one after another.",
   "replayBar.highlightsTitle": "Tooltip of the Highlights button on the replay bar. {count}: how many moments were found.",
   "replayBar.skipHighlight": "Replay bar button while the highlights play: jumps to the next highlight.",
@@ -1374,5 +1381,6 @@
   "careerRound.calibration.start": "HUD chip text during a career test day: no clean lap set yet, so the adaptive AI cannot judge the player's pace. An instruction: drive one clean lap.",
   "careerRound.calibration.almost": "HUD chip text during a career test day: one or two clean laps set, the adaptive AI almost knows the player's pace.",
   "careerRound.calibration.ready": "HUD chip text during a career test day: enough clean laps, the adaptive AI has the player's pace.",
-  "supportCard.renewalNote": "Short auto-renewal disclosure directly under the Monthly/Donate buttons on the post-race / title-menu support card."
+  "supportCard.renewalNote": "Short auto-renewal disclosure directly under the Monthly/Donate buttons on the post-race / title-menu support card.",
+  "pauseMenu.actions.switchGraphics": "Pause menu action: restarts the drive with the graphics quality the player picked while driving."
 }

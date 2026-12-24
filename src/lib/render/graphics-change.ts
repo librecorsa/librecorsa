@@ -3,7 +3,7 @@
  *
  * The automatic quality's ladder starts over, and the whole render plan is applied again (pixel ratio, the sun's
  * shadows, the post chain), only when the player picks other graphics: the preset, the render scale, Ultra's
- * upscaling, automatic quality itself or its floor. Applying the plan again can switch the sun's shadow on or off,
+ * upscaling, automatic quality itself or its floor, or a row of custom graphics. Applying the plan again can switch the sun's shadow on or off,
  * which puts every lit material in for a new program: seconds of frozen page when nothing covers it.
  *
  * The two mirror settings (Graphics > Car mirrors, HUD > Virtual mirror) are not in that list. They used to be, by
@@ -22,6 +22,12 @@ export interface LadderGraphics {
   autoQuality: boolean;
   sharpLow: boolean;
   autoQualityMinScale: number;
+  custom?: unknown;
+}
+
+/** Other custom graphics rows (custom-graphics.ts): the plan and the materials' programs change as with another preset */
+export function customRowsChanged(prev: LadderGraphics, next: LadderGraphics): boolean {
+  return JSON.stringify(next.custom ?? null) !== JSON.stringify(prev.custom ?? null);
 }
 
 /** The player picked other graphics: the automatic steps start over from them and the plan is applied again */
@@ -32,7 +38,8 @@ export function graphicsLadderRestarts(prev: LadderGraphics, next: LadderGraphic
     next.upscale !== prev.upscale ||
     next.autoQuality !== prev.autoQuality ||
     next.sharpLow !== prev.sharpLow ||
-    next.autoQualityMinScale !== prev.autoQualityMinScale
+    next.autoQualityMinScale !== prev.autoQualityMinScale ||
+    customRowsChanged(prev, next)
   );
 }
 

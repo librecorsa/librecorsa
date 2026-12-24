@@ -177,7 +177,7 @@ for (const [carId, exp] of Object.entries(EXPECTED_SOUNDS)) {
 }
 
 // The repository carries only the banks of its own cars; the others are skipped where a clone lacks them. A repository
-// car can still play a hosted bank (the LC25's RB21 bank in /cars/lc25-v6/, its synthesised one in git being the
+// car can still play a hosted bank (the LC25's RB21 bank in /cars/lc25-v6-r2/, its synthesised one in git being the
 // fallback), so a bank in a git-ignored folder is hosted however its car is listed
 const repoBanks = new Set(
   [...REPO_CAR_IDS].flatMap((id) => [carById(id as CarId).sound.id, ...(carById(id as CarId).skins ?? []).flatMap((s) => (s.sound ? [s.sound.id] : []))])
@@ -574,7 +574,7 @@ for (const team of F12007_TEAMS) {
 // full road roar play, as with the LC26); its outside sound is the cockpit loops through the engine_ext mixer's EQ,
 // baked into the outside loops, with no tone stage on top; and its overrun fades out between 10 and 40 % throttle
 console.log("\n5. The LC25's hosted RB21 bank against its own FMOD design");
-const RB21_MANIFEST = join("public", "cars", "lc25-v6", "audio", "manifest.json");
+const RB21_MANIFEST = join("public", "cars", "lc25-v6-r2", "audio", "manifest.json");
 if (existsSync(RB21_MANIFEST)) {
   const m = JSON.parse(readFileSync(RB21_MANIFEST, "utf8")) as Lc26AudioManifest;
   check("no wind or tyre-rolling loop: the bank has none (a drivetrain rumble is no wind)", !m.wind && !m.tyreRolling && !m.bodywork);

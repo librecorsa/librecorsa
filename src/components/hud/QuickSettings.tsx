@@ -17,7 +17,7 @@ import {
   perfOverlay,
   mouseSteer,
   phoneTilt,
-  quality,
+  quickQuality,
   raceMusic,
   raceMusicOn,
   racingLine,
@@ -73,7 +73,7 @@ const ROWS = {
   touchAutoBrake: counted(touchAutoBrake, "auto_brake"),
   // The preset as a list that changes once, on A / Enter / click (a row that changed as the cursor moved would
   // rebuild the scene at every step)
-  quality: counted(asKind(quality, "select"), "quality"),
+  quality: counted(quickQuality, "quality"),
 };
 
 /** The Settings page a card's button opens, as the usage counter names it */

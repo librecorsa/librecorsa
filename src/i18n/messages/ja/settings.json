@@ -523,18 +523,22 @@
     "quality": {
       "label": "品質",
       "options": {
+        "verylow": "最低",
         "low": "低",
         "medium": "中",
         "high": "高",
-        "ultra": "ウルトラ（ベータ）"
+        "ultra": "ウルトラ（ベータ）",
+        "custom": "カスタム"
       },
       "details": {
+        "verylow": "表示を減らし、画面効果なし",
         "low": "影・ブルームなし、低解像度",
         "medium": "影あり、ブルームなし",
         "mediumTouch": "影あり、ブルーム・MSAAなし",
         "high": "全エフェクト",
         "highTouch": "MSAAを除く全エフェクト",
-        "ultra": "WebGPUによる全エフェクト"
+        "ultra": "WebGPUによる全エフェクト",
+        "custom": "各項目を自分で設定"
       },
       "weakHigh": "このGPUでは「高」が重くなる可能性があります。「低」を推奨します。",
       "weakUltra": "このGPUでは「ウルトラ」が重くなる可能性があります。「低」を推奨します。",
@@ -561,15 +565,21 @@
     },
     "sharpen": {
       "label": "シャープネス",
-      "hint": "スケーリング後に輪郭や路面の質感をくっきりさせます"
+      "hint": "スケーリング後に輪郭や路面の質感をくっきりさせます",
+      "offVeryLow": "「最低」では使えません"
     },
     "fpsCap": {
       "label": "フレームレート",
       "hint": "「無制限」はディスプレイのリフレッシュレートに合わせます。上限を下げると発熱を抑え、フレームペースが安定します。",
       "options": {
         "full": "無制限",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "カスタム"
       }
+    },
+    "fpsCapCustom": {
+      "label": "カスタム上限",
+      "hint": "画面のリフレッシュレートを割り切れる上限がいちばん安定して見えます。144 Hz の画面なら 72 や 48 です。"
     },
     "autoQuality": {
       "label": "自動品質",
@@ -695,6 +705,11 @@
         "natural": "自然",
         "static": "固定"
       }
+    },
+    "haloPillar": {
+      "label": "ヘイローの支柱",
+      "hint": "LC26およびLC25の車内視点で正面に見える支柱",
+      "offCar": "LC26およびLC25専用"
     },
     "wheelScreen": {
       "label": "ステアリング画面",
@@ -894,7 +909,8 @@
     },
     "radialBlur": {
       "label": "放射状ブラー",
-      "hint": "高速走行時に画面周辺へ放射状のブラーを加えます。"
+      "hint": "高速走行時に画面周辺へ放射状のブラーを加えます。",
+      "offVeryLow": "「最低」では使えません"
     },
     "cameraShake": {
       "label": "カメラ揺れ",
@@ -1211,6 +1227,69 @@
         "label": "コーナーナビゲーション",
         "hint": "現在のセクター、コーナー番号と名称、路面勾配。"
       }
+    },
+    "screenEffects": {
+      "label": "画面効果",
+      "hint": "オフにすると画面へ直接描画し、アンチエイリアス・詳細な空・グローはなくなります",
+      "ultra": "Ultra では常にオン",
+      "views": "3 画面と VR では常にオン",
+      "needed": "画面効果が必要です"
+    },
+    "smoothing": {
+      "label": "輪郭の滑らかさ",
+      "options": {
+        "basic": "基本",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "影",
+      "hint": "車の影の形は次のコースから変わります",
+      "options": {
+        "off": "オフ",
+        "hard": "くっきり",
+        "soft": "やわらか"
+      }
+    },
+    "sky": {
+      "label": "空と雲",
+      "options": {
+        "simple": "シンプル",
+        "real": "リアルな空",
+        "clouds": "詳細な雲"
+      }
+    },
+    "reflections": {
+      "label": "車の映り込み",
+      "options": {
+        "off": "オフ",
+        "medium": "中",
+        "high": "高"
+      }
+    },
+    "glow": {
+      "label": "グローと陰影",
+      "hint": "陰影は隅を暗くし、グローは明るいものを光らせます",
+      "options": {
+        "off": "オフ",
+        "shading": "陰影",
+        "on": "両方"
+      }
+    },
+    "crowds": {
+      "label": "観客とマーシャル",
+      "hint": "スタンドとマーシャルポストの人々"
+    },
+    "trackside": {
+      "label": "コース脇の描き込み",
+      "hint": "最小にすると木とコース周辺の物がすぐに減ります。戻した場合、それらは次に読み込むコースから戻ります。",
+      "options": {
+        "minimum": "最小",
+        "low": "低",
+        "medium": "中",
+        "high": "高"
+      }
     }
   },
   "driving": {
@@ -1281,10 +1360,15 @@
       "ultraLeaving": "引き続きウルトラを使用中",
       "ultraLeavingHint": "「今すぐ切り替え」を選ぶと標準レンダラーでこの走行を再開します。",
       "ultraLeavingLater": "新しいプリセットは降車後に有効になります。",
+      "graphicsWaiting": "グラフィックの切り替え待機中",
+      "graphicsWaitingHint": "「今すぐ切り替え」を選ぶと新しい設定でこの走行を再開します。",
+      "graphicsWaitingLater": "新しい設定は降車後に有効になります。",
       "switchNow": "今すぐ切り替え",
       "ultraOnWebGL": "ウルトラを「高」として動作中",
       "ultraOnWebGLHint": "このブラウザで最近WebGPUが失敗したため、標準レンダラーが有効です。",
-      "tryAgain": "再試行"
+      "tryAgain": "再試行",
+      "customTitle": "カスタムグラフィック",
+      "customHint": "{preset} を基にします。自動画質はさらに下げることがあります。"
     },
     "hud": {
       "title": "HUDの表示項目",

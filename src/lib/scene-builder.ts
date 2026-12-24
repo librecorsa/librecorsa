@@ -30,7 +30,7 @@ import { noteLoadStep } from "@/lib/render/load-profiler";
 import type { GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { createRacingLineVisual, type RacingLineVisual } from "@/lib/render/racing-line-visual";
 import { createTrackEdgeVisual, type TrackEdgeVisual } from "@/lib/render/track-edge-visual";
-import { cutSceneryBoxes, isCutMaterialMesh, type SceneryCutBox } from "@/lib/scenery-cuts";
+import { cutSceneryBoxes, dropPaintCopies, isCutMaterialMesh, type SceneryCutBox } from "@/lib/scenery-cuts";
 import { freezeStaticTransforms, singlePassTransparency } from "@/lib/render/static-scene";
 import { attachDriftingObjects, type DriftingObjects } from "@/lib/render/drifting-objects";
 import { loadVenueLayout } from "@/lib/render/venue-model";
@@ -40,6 +40,8 @@ import { venueModelFiles, type VenueModelFiles, type VenuePair } from "@/lib/ven
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { isXboxBrowser } from "@/lib/browser-support";
 
+/** The depth offset of a scan's ground paint (glTF extras `depthOffset`), for paint the scan gives none */
+const PAINT_DEPTH_OFFSET = -2;
 /** Nodes of fences, nets and wire whose materials have generic names (a model's "Track_Fences_Safety_Mesh") */
 const THIN_NODE = /fence|wire|chain|cage|catch|(^|[^a-z])net([^a-z]|$)/i;
 
@@ -320,6 +322,8 @@ function loadTrackGlb(
   noShadowMeshes: readonly string[] = [],
   /** Material names excluded from casting shadows (track data `noShadowMaterials`) */
   noShadowMaterials: readonly string[] = [],
+  /** Ground paint the scan stacks on itself, by material (track-data.ts TRACK_DOUBLED_PAINT) */
+  doubledPaint: readonly string[] = [],
   /** Returns true once the owning `BuiltCircuitScene` has been disposed */
   isDisposed: () => boolean = () => false,
   /**
@@ -333,6 +337,7 @@ function loadTrackGlb(
   const roadMaterialNames = new Set(roadMaterials);
   const noShadowMeshNames = new Set(noShadowMeshes);
   const noShadowMaterialNames = new Set(noShadowMaterials);
+  const doubledPaintNames = new Set(doubledPaint);
   if (!url || typeof window === "undefined" || typeof fetch === "undefined") {
     // A circuit with no 3D model uses the procedural stand-in permanently: mark its track task ready at once
     if (!url && typeof window !== "undefined") assetProgress.done("track");
@@ -558,6 +563,13 @@ function loadTrackGlb(
           noShadowMaterials: noShadowMaterialNames,
         });
 
+        // Paint the scan draws several times over on one spot: one copy, facing up, as the paint on the ground it is
+        // (its two-sided cut-out passed for a leaf card, which keeps a normal that points into the ground)
+        const stackedPaint = topName === "Track_Model" && isCutMaterialMesh(obj, doubledPaintNames);
+        if (stackedPaint) {
+          dropPaintCopies(obj);
+          for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) m.userData.depthOffset ??= PAINT_DEPTH_OFFSET;
+        }
         if (topName === "Track_Model") {
           for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) cleanScanMaterial(m);
         }
@@ -588,9 +600,9 @@ function loadTrackGlb(
         }
         for (const mat of mats) {
           singlePassTransparency(mat);
-          // Alpha-tested cut-outs (leaf cards, fences): alpha-to-coverage on the MSAA tiers; fences, nets and wire keep
-          // their coverage at a distance on the others too
-          registerCutout(mat, SPARSE_CUTOUT.test(mat.name ?? "") || THIN_NODE.test(obj.name ?? ""));
+          // Alpha-tested cut-outs (leaf cards, fences): alpha-to-coverage on the MSAA tiers; fences, nets, wire and thin
+          // painted lines keep their coverage at a distance on the others too
+          registerCutout(mat, stackedPaint || SPARSE_CUTOUT.test(mat.name ?? "") || THIN_NODE.test(obj.name ?? ""));
           applySceneryDetail(mat, { baseY, treeShading });
           if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
           if (!isDecal && !mat.transparent && (topName === "Track_Asphalt_Road" || (topName === "Track_Model" && roadMaterialNames.has(mat.name)))) {
@@ -1798,6 +1810,7 @@ export function buildCircuitScene(
       samples.map((p) => ({ x: p.position.x, z: p.position.z, reach: p.width / 2 + 15 })),
       track.noShadowMeshes ?? [],
       track.noShadowMaterials ?? [],
+      track.doubledPaint ?? [],
       () => circuitDisposed,
       parseGate
     );

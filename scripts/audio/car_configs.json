@@ -641,7 +641,7 @@
     "limiterRetriggerS": 0.85
   },
   "lc25-v6": {
-    "outDir": "public/cars/lc25-v6/audio",
+    "outDir": "public/cars/lc25-v6-r2/audio",
     "limiterRpm": 13000,
     "sourceDescription": "hahmad's Red Bull RB21 (Honda RBPT) v1.0 sound for Assetto Corsa (https://www.overtake.gg/members/hahmad.2388716/) — Copyright (c) 2026 hahmad, all rights reserved, used with permission",
     "intBank": "RB21_Honda_AC_Sound_v1.0/sfx/rb21.bank",
@@ -1504,7 +1504,10 @@
       "trackEffects": true,
       "busPitch": true,
       "wholeLoops": true,
-      "loopedPlaylists": true
+      "loopedPlaylists": true,
+      "seamFadeMs": 20,
+      "levelDb": -3,
+      "raise": [{ "view": "ext", "layer": "off", "db": 1.25, "toRpm": 3800, "fadeRpm": 4000 }]
     },
     "eventsFromBank": {
       "gear": { "int": "gear_int", "ext": "gear_ext" },
@@ -1542,7 +1545,10 @@
       "trackEffects": true,
       "busPitch": true,
       "wholeLoops": true,
-      "loopedPlaylists": true
+      "loopedPlaylists": true,
+      "seamFadeMs": 20,
+      "levelDb": -4,
+      "level": { "view": "int", "fromRpm": 5000, "riseDb": 3.6, "gainDb": 4.9, "offUnderDb": 0.8, "offDbPer300": 1.4, "crossfades": [[7800, 8800, 8100, 9100]] }
     },
     "eventsFromBank": {
       "transmission": { "event": "transmission", "speedParam": "drivetrain_speed" },

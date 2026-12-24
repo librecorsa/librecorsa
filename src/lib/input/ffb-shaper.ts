@@ -36,6 +36,19 @@ const DAMPING_FULL_DEG_S = 600;
 /** Share of full force the damper may add at most */
 const DAMPING_MAX_FORCE = 0.35;
 const finiteOr0 = (v: number) => (Number.isFinite(v) ? v : 0);
+/**
+ * After a reset (spawn, a restart or a reset onto the track, a session change, the grid's hold ending, a resume) the
+ * physics' force fades in over this long (s) instead of stepping from nothing to the full rack force in one frame: a
+ * car put down at speed, or the lights going out, yanked the rim. The soft lock and the damper stay immediate
+ */
+export const FFB_RESET_FADE_S = 0.3;
+
+/** The share of the physics' force `sinceResetS` after a reset (0..1, smoothstep over `FFB_RESET_FADE_S`) */
+export function ffbResetFade(sinceResetS: number): number {
+  if (!(sinceResetS > 0)) return 0;
+  const u = Math.min(1, sinceResetS / FFB_RESET_FADE_S);
+  return u * u * (3 - 2 * u);
+}
 
 /**
  * Force curve on |force| 0..1 (`ffbCurve`, the exponent g): 1 is linear. Above 1, a^g keeps light forces lighter and
@@ -234,6 +247,11 @@ export class FfbShaper {
   private lastWallImpactAtMs: number | null | undefined = undefined;
   private lastRimDeg: number | null = null;
   private filtered = 0;
+  /**
+   * Time since the last reset (s): the physics' force fades in over the first `FFB_RESET_FADE_S` (ffbResetFade). A new
+   * shaper starts faded in: what puts a car on the road (a spawn, a restart, the frames out of the car) resets it first
+   */
+  private sinceResetS = FFB_RESET_FADE_S;
 
   shape(input: FfbShapeInput): FfbShaped {
     const { telemetry, wheel, dtS, rimDeg, carLockDeg, hwDamper, vehicle } = input;
@@ -285,6 +303,12 @@ export class FfbShaper {
     };
     // Collision protection runs on the same samples, after the filter: it limits what the wheel actually plays
     const protect = (x: number, h: number): number => (guard ? guard.step(x, h) : x);
+    // The fade-in after a reset, on what the wheel plays of the physics (`ffbResetFade`)
+    const fadeIn = (x: number, h: number): number => {
+      if (this.sinceResetS >= FFB_RESET_FADE_S) return x;
+      if (h > 0) this.sinceResetS += h;
+      return x * ffbResetFade(this.sinceResetS);
+    };
     const rawSub = telemetry.ffbSubframeSamples;
     let shaped: number;
     let subframes: number[] | undefined;
@@ -293,7 +317,7 @@ export class FfbShaper {
       let last = 0;
       subframes = rawSub.map((sample) => {
         const sampleTorque = (Number.isFinite(sample) ? sample : 0) * downforceMult;
-        last = protect(smooth(shapeFfbForce(sampleTorque, wheel, telemetry.speedKmh), h), h);
+        last = fadeIn(protect(smooth(shapeFfbForce(sampleTorque, wheel, telemetry.speedKmh), h), h), h);
         let sf = last + softLock + damping;
         if (wheel.ffbInvert) sf = -sf;
         return Math.round(sf * 1e4) / 1e4;
@@ -301,7 +325,7 @@ export class FfbShaper {
       // The held value once the subframes run out: the (filtered, protected) end of this frame
       shaped = last;
     } else {
-      shaped = protect(smooth(shapeFfbForce(torque, wheel, telemetry.speedKmh), dtS), dtS);
+      shaped = fadeIn(protect(smooth(shapeFfbForce(torque, wheel, telemetry.speedKmh), dtS), dtS), dtS);
     }
     const collisionGuard = guard ? guard.blend : 0;
     let force = shaped + softLock + damping;
@@ -345,8 +369,14 @@ export class FfbShaper {
     return { force, shaped, subframes, kerb, kerbHz, abs, rough, slide, shift, downforceMult, collisionGuard, gyroFactor };
   }
 
-  /** Forgets the driving state: the next frame starts over (no rim speed against an old angle, no filter or guard carried over) */
-  reset(): void {
+  /**
+   * Forgets the driving state: the next frame starts over (no rim speed against an old angle, no filter or guard carried
+   * over), the physics' force fading in again. `fadeIn` false: the wheel kept getting the force from elsewhere (the
+   * simulation worker's own shaper), so a frame worked out here next must not fade from nothing
+   */
+  reset(fadeIn = true): void {
+    if (fadeIn) this.sinceResetS = 0;
+    else this.sinceResetS = Math.max(this.sinceResetS, FFB_RESET_FADE_S);
     this.downforceComp.reset();
     this.collisionGuard.reset();
     this.lastWallImpactAtMs = undefined;

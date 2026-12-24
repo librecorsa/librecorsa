@@ -264,7 +264,7 @@ const QVIST_F1_2026: CarCredit = {
   ...CC_BY,
 };
 
-/** The LC25 Prototype's body (`public/cars/lc25/model/lc25.glb`), with the AM26's steering wheel */
+/** The LC25 Prototype's body (`public/cars/lc25-r2/model/lc25.glb`), with the AM26's steering wheel */
 const SHUNQI_F1_2025: CarCredit = {
   title: "F1 2025 McLaren MCL39",
   author: "shunqi",
@@ -1669,6 +1669,8 @@ export const carTakesLivery = (id: CarId): boolean => !carById(id).modelUrl;
 
 const carThumbDir = (id: CarId): string => {
   if (id === "lc26") return "/lc26";
+  // The LC25 has no `modelUrl`: its pictures sit beside its body (LC25_MODEL_URL)
+  if (id === "lc25") return "/cars/lc25-r2";
   // A mod car's pictures sit beside its model in its package
   const car = carById(id);
   if (car.mod && car.modelUrl) return car.modelUrl.slice(0, car.modelUrl.lastIndexOf("/"));

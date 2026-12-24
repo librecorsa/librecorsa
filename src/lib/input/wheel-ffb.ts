@@ -406,7 +406,8 @@ export class WheelFfbClient {
     // The worker worked this frame's force out and sent it (bridge or worker-side WebHID): the meter shows the latest it reported
     const workerShaped = workerDrove && this.worker !== null && (this.bridgeDrives || useHidInWorker);
     if (workerShaped) {
-      this.resetDriving();
+      // (the worker's force reached the wheel: a frame worked out here next carries on from it, no fade-in)
+      this.resetDriving(false);
       const m = this.workerMeter;
       this.workerMeter = null;
       if (m) {
@@ -866,8 +867,8 @@ export class WheelFfbClient {
    * Forgets the driving state the force is worked out from, out of the car and on {@link stop} alike: the next
    * driving frame starts over (no rim speed against an angle from before, no filter or guard carried over)
    */
-  private resetDriving(): void {
-    this.shaper.reset();
+  private resetDriving(fadeIn = true): void {
+    this.shaper.reset(fadeIn);
     this.hidShift = 0;
   }
 
@@ -878,10 +879,13 @@ export class WheelFfbClient {
   }
 
   /** Zero the wheel now (pause menu opened, hidden tab, blurred window) instead of waiting for the next frame */
-  stop(): void {
+  stop(fadeIn = false): void {
     this.cancelHidTest();
     this.hidStopPlayer();
-    this.resetDriving();
+    // (the page's own shaper starts over at full force: a cancelled direction test hands the wheel the game's force at
+    // once. A spawn or reset fades in where the car is driven, in the worker, whose filters this stop resets below, and
+    // here after frames out of the car)
+    this.resetDriving(fadeIn);
     this.zeroOutput();
     this.hidSink?.(0);
     // Straight to the wheel, past the writer's 2 ms spacing and any older queued value

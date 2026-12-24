@@ -10,6 +10,7 @@
  *
  * Nothing is allocated per frame; `read` (a few times a second) puts the snapshot together.
  */
+import type { GraphicsQuality } from "@/lib/render/graphics-preset";
 import type * as THREE from "three";
 import type { GpuLayer } from "../render/gpu-layer";
 import { hudClock } from "./hud-clock";
@@ -107,7 +108,7 @@ export function createWebGLFrameSampler(renderer: THREE.WebGLRenderer, out: (ms:
 /** What the session knows that the probe can't read itself, asked a few times a second */
 export interface PerfGauges {
   /** The graphics preset chosen */
-  quality: "low" | "medium" | "high" | "ultra";
+  quality: GraphicsQuality;
   /** The picture drawn, in pixels */
   width: number;
   height: number;

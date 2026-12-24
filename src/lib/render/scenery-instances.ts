@@ -54,6 +54,9 @@ let quality: Quality = "high";
 export const ULTRA_REACH = 1.6;
 export const SHORT_SCENERY_REACH = 0.6;
 export const SHORT_SCENERY_DENSITY = 0.65;
+/** The lowest trackside detail (Very Low) */
+export const LEAN_SCENERY_REACH = 0.45;
+export const LEAN_SCENERY_DENSITY = 0.35;
 let reach = 1;
 /** Where `reach` is going: tiles whose levels blend take a new one over a few seconds, or every tree would change at once */
 let reachWanted = 1;

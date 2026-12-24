@@ -41,6 +41,14 @@ export const DRS_ZONE_FIXES: Readonly<Record<string, DrsZoneFix>> = {
       ZONE_0: { startM: 1830, why: "Starts where the last corner opens out (radius over 400 m), not before its apex" },
     },
   },
+  las_vegas: {
+    lengthM: 6173.95,
+    zones: {
+      // Ran on through Turn 17 (a 100 m radius at 6000 m) and over the line to 137 m: the flaps stayed open into it.
+      // The 2026 zone there runs from Turn 16 down to Turn 17
+      ZONE_0: { endM: 5930, why: "Ends where Turn 17 turns in (radius under 400 m), not after it" },
+    },
+  },
 };
 
 /** The circuit's zones with its corrections (`DRS_ZONE_FIXES`) made: new objects, ids and detection points kept */

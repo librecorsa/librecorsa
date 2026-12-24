@@ -523,18 +523,22 @@
     "quality": {
       "label": "画质",
       "options": {
+        "verylow": "极低",
         "low": "低",
         "medium": "中",
         "high": "高",
-        "ultra": "极致（测试版）"
+        "ultra": "极致（测试版）",
+        "custom": "自定义"
       },
       "details": {
+        "verylow": "画面内容更少，无屏幕特效",
         "low": "无阴影与泛光，较低分辨率",
         "medium": "有阴影，无泛光",
         "mediumTouch": "有阴影，无泛光与 MSAA",
         "high": "完整特效",
         "highTouch": "完整特效（不含 MSAA）",
-        "ultra": "以 WebGPU 呈现高画质的特效"
+        "ultra": "以 WebGPU 呈现高画质的特效",
+        "custom": "自行设置各项功能"
       },
       "weakHigh": "这块显卡芯片跑「高」会很慢：「低」更适合它。",
       "weakUltra": "这块显卡芯片跑「极致」会很慢：「低」更适合它。",
@@ -561,15 +565,21 @@
     },
     "sharpen": {
       "label": "锐利化",
-      "hint": "缩放后强化边缘与柏油路面清晰度"
+      "hint": "缩放后强化边缘与柏油路面清晰度",
+      "offVeryLow": "「极低」画质下不可用"
     },
     "fpsCap": {
       "label": "帧率",
       "hint": "无上限时跟随屏幕刷新率。30 fps 可降低移动设备发热",
       "options": {
         "full": "无上限",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "自定义"
       }
+    },
+    "fpsCapCustom": {
+      "label": "自定义上限",
+      "hint": "能整除屏幕刷新率的上限看起来最稳定，例如 144 Hz 屏幕上的 72 或 48。"
     },
     "autoQuality": {
       "label": "自动画质",
@@ -695,6 +705,11 @@
         "natural": "自然",
         "static": "锁定"
       }
+    },
+    "haloPillar": {
+      "label": "Halo 立柱",
+      "hint": "LC26 和 LC25 车内视角中位于正前方的立柱",
+      "offCar": "仅限 LC26 和 LC25"
     },
     "wheelScreen": {
       "label": "方向盘屏幕",
@@ -894,7 +909,8 @@
     },
     "radialBlur": {
       "label": "径向模糊",
-      "hint": "高速时让画面边缘从中心向外模糊。"
+      "hint": "高速时让画面边缘从中心向外模糊。",
+      "offVeryLow": "「极低」画质下不可用"
     },
     "cameraShake": {
       "label": "镜头晃动",
@@ -1211,6 +1227,69 @@
         "label": "弯道信息",
         "hint": "当前赛段、弯道编号与名称，以及路面坡度。"
       }
+    },
+    "screenEffects": {
+      "label": "屏幕特效",
+      "hint": "关闭后直接绘制到屏幕：没有抗锯齿、精细天空和辉光",
+      "ultra": "Ultra 下始终开启",
+      "views": "三屏和 VR 下始终开启",
+      "needed": "需要屏幕特效"
+    },
+    "smoothing": {
+      "label": "抗锯齿",
+      "options": {
+        "basic": "基础",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "阴影",
+      "hint": "赛车自身的阴影形状从下一条赛道起改变",
+      "options": {
+        "off": "关闭",
+        "hard": "硬阴影",
+        "soft": "柔和阴影"
+      }
+    },
+    "sky": {
+      "label": "天空和云",
+      "options": {
+        "simple": "简单",
+        "real": "真实天空",
+        "clouds": "精细云层"
+      }
+    },
+    "reflections": {
+      "label": "车身反射",
+      "options": {
+        "off": "关闭",
+        "medium": "中",
+        "high": "高"
+      }
+    },
+    "glow": {
+      "label": "辉光和明暗",
+      "hint": "明暗让角落变暗，辉光让亮处发光",
+      "options": {
+        "off": "关闭",
+        "shading": "仅明暗",
+        "on": "两者"
+      }
+    },
+    "crowds": {
+      "label": "观众和赛道裁判",
+      "hint": "看台和裁判站上的人"
+    },
+    "trackside": {
+      "label": "赛道旁细节",
+      "hint": "最低会立即减少树木和赛道周围的物体。调回后，这些物体从下一条载入的赛道起恢复。",
+      "options": {
+        "minimum": "最低",
+        "low": "低",
+        "medium": "中",
+        "high": "高"
+      }
     }
   },
   "driving": {
@@ -1281,10 +1360,15 @@
       "ultraLeaving": "仍在使用极致",
       "ultraLeavingHint": "“立即切换”会以 WebGL 重新开始本次驾驶。",
       "ultraLeavingLater": "离开赛车后，新的画质会以 WebGL 启用。",
+      "graphicsWaiting": "画质正等待切换",
+      "graphicsWaitingHint": "“立即切换”会以新设置重新开始本次驾驶。",
+      "graphicsWaitingLater": "离开赛车后，新设置会启用。",
       "switchNow": "立即切换",
       "ultraOnWebGL": "极致正以高画质运行",
       "ultraOnWebGLHint": "WebGPU 最近在此浏览器中出错，因此游戏改用 WebGL 绘制。",
-      "tryAgain": "重试"
+      "tryAgain": "重试",
+      "customTitle": "自定义画质",
+      "customHint": "以{preset}为起点。自动画质仍可能降低它。"
     },
     "hud": {
       "title": "HUD 显示项目",

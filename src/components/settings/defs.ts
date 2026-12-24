@@ -11,8 +11,10 @@ import { HOSTED_CONTENT } from "@/lib/hosted-content";
 import { MOUSE_PEDAL_DEADZONE_MAX, MOUSE_PEDAL_TRAVEL_MAX, MOUSE_PEDAL_TRAVEL_MIN } from "@/lib/input/mouse-pedals";
 import { MOUSE_STEER_TRAVEL_MAX, MOUSE_STEER_TRAVEL_MIN } from "@/lib/input/mouse-steer";
 import { TILT_DEAD_ZONE_MAX_DEG, TILT_LINEARITY_MAX, TILT_LINEARITY_MIN, isTouchDevice, requestTiltPermission } from "@/lib/input/touch-input";
-import { mobileClassGpu } from "@/lib/vr/headset";
-import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES } from "@/lib/render/camera-modes";
+import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
+import { renderQuality, straightToScreen, type GraphicsQuality } from "@/lib/render/graphics-preset";
+import { NEEDS_SCREEN_EFFECTS, customInUse, presetRows, rowChoices, withRow, type CustomRow, type CustomValues } from "@/lib/render/custom-graphics";
+import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES, HALO_CARS } from "@/lib/render/camera-modes";
 import { RENDER_SCALE_FLOOR, UPSCALE_MODES, sharpLowStepAllowed } from "@/lib/render/adaptive-quality";
 import { MAX_VISIBLE_CARS_CHOICES, autoMaxVisibleCars, parseMaxVisibleCars } from "@/lib/render/visible-cars";
 import { CAMERA_FEEL_FOV_MAX_DEG } from "@/lib/render/camera-feel";
@@ -26,6 +28,8 @@ import {
   DEFAULT_PLAYER_SETTINGS,
   defaultPlayerSettings,
   DEFAULT_TOUCH_SETTINGS,
+  FPS_CAP_MAX,
+  FPS_CAP_MIN,
   FPS_CAPS,
   TOUCH_AUTO_BRAKES,
   TOUCH_SIZE_MAX,
@@ -36,7 +40,6 @@ import {
   UI_SCALE_MAX,
   UI_SCALE_MIN,
   UI_SOUND_SET_CHOICES,
-  type FpsCap,
   type PlayerSettings,
   type UiSoundSetChoice,
   withCarMirrors,
@@ -1158,6 +1161,10 @@ export const revLights = toggle({
 
 // ---- Display > Graphics
 
+/** Very Low with one view: no post chain, so the rows that live in it say so (graphics-preset.ts straightToScreen) */
+const drawsStraight = (env: SettingsEnv): boolean =>
+  straightToScreen(env.settings.graphics.quality, { triple: env.settings.screens.mode === "triple", headset: isStandaloneHeadset() }, customInUse(env.settings.graphics)?.screenEffects);
+
 export const quality = choice("tiles", {
   id: "quality",
   get label() { return rt("quality.label"); },
@@ -1166,35 +1173,115 @@ export const quality = choice("tiles", {
   options: (env) => {
     const touch = mobileClassGpu();
     return [
+      { id: "verylow", label: rt("quality.options.verylow"), detail: rt("quality.details.verylow") },
       { id: "low", label: rt("quality.options.low"), detail: rt("quality.details.low") },
       { id: "medium", label: rt("quality.options.medium"), detail: rt(touch ? "quality.details.mediumTouch" : "quality.details.medium") },
       { id: "high", label: rt("quality.options.high"), detail: rt(touch ? "quality.details.highTouch" : "quality.details.high") },
       ...(env.ultraAvailable ? [{ id: "ultra", label: rt("quality.options.ultra"), detail: rt("quality.details.ultra") }] : []),
+      { id: "custom", label: rt("quality.options.custom"), detail: rt("quality.details.custom") },
     ];
   },
-  columns: (env) => (env.ultraAvailable ? 4 : 3),
+  columns: (env) => (env.ultraAvailable ? 3 : 5),
   // A desktop whose GPU can't carry the preset chosen (gpu-health.ts: an older Intel chip on High or Ultra, a CPU
   // rasteriser above Low) is told so, with the preset that suits it. Phones have their own defaults
   hint: (env) => {
     const q = env.settings.graphics.quality;
-    if (q === "low" || mobileClassGpu()) return undefined;
+    if (renderQuality(q) === "low" || mobileClassGpu()) return undefined;
     const gpu = deviceGpuClass();
     if (gpu === "software") return rt("quality.softwareSlow");
     if (gpu === "weak" && (q === "high" || q === "ultra")) return rt(q === "ultra" ? "quality.weakUltra" : "quality.weakHigh");
     return undefined;
   },
   // (the renderer a switch to or from Ultra waits on, and Ultra drawn on WebGL, have a row of their own: GraphicsTab)
-  ...graphics("quality"),
+  // Custom keeps the preset it was made from saved beside its rows; picking a preset leaves them behind
+  write: (env, id) =>
+    env.update((s) => ({
+      ...s,
+      graphics: id === "custom" ? { ...s.graphics, custom: customInUse(s.graphics) ?? { base: s.graphics.quality } } : { ...s.graphics, quality: id as GraphicsQuality, custom: null },
+    })),
+  initial: () => defaultPlayerSettings().graphics.quality,
   // A saved Ultra where it isn't offered (WebGPU gone, or failed lately) draws High: the row says so
-  read: (env) => (env.settings.graphics.quality === "ultra" && !env.ultraAvailable ? "high" : env.settings.graphics.quality),
+  read: (env) => (customInUse(env.settings.graphics) ? "custom" : env.settings.graphics.quality === "ultra" && !env.ultraAvailable ? "high" : env.settings.graphics.quality),
 });
+
+/** The preset as the pause menu lists it: Custom is set up in Settings, where its rows are, so it is listed once chosen */
+export const quickQuality = choice("select", {
+  id: quality.id,
+  get label() { return quality.label; },
+  hint: quality.hint,
+  off: quality.off,
+  options: (env) =>
+    (typeof quality.options === "function" ? quality.options(env) : quality.options).filter((o) => o.id !== "custom" || customInUse(env.settings.graphics) !== null),
+  read: (env) => quality.read(env),
+  write: (env, id) => quality.write(env, id),
+  initial: (env) => quality.initial(env),
+});
+
+/** What a custom graphics row stands at: the player's own, else the preset's */
+const rowValue = <K extends CustomRow>(env: SettingsEnv, row: K): CustomValues[K] => {
+  const g = env.settings.graphics;
+  if (NEEDS_SCREEN_EFFECTS.includes(row) && drawsStraight(env)) return rowChoices(row, mobileClassGpu())[0];
+  return (customInUse(g)?.[row] ?? presetRows(g.quality, mobileClassGpu())[row]) as CustomValues[K];
+};
+const setRow = <K extends CustomRow>(env: SettingsEnv, row: K, value: CustomValues[K]) =>
+  env.update((s) => ({
+    ...s,
+    graphics: { ...s.graphics, custom: withRow(customInUse(s.graphics) ?? { base: s.graphics.quality }, row, value, mobileClassGpu()) },
+  }));
+/** What the custom rows share: there only while Custom is chosen, and why one that needs the effects pass can't be used */
+const customCommon = (row: CustomRow) => ({
+  advanced: true,
+  hidden: (env: SettingsEnv) => !customInUse(env.settings.graphics) || rowChoices(row, mobileClassGpu()).length < 2,
+  off: (env: SettingsEnv) => (NEEDS_SCREEN_EFFECTS.includes(row) && drawsStraight(env) ? rt("screenEffects.needed") : null),
+});
+const customChoice = <K extends Exclude<CustomRow, "screenEffects" | "crowds">>(row: K, label: () => string, option: (id: CustomValues[K]) => string, hint?: () => string) =>
+  choice("segmented", {
+    id: `custom-${row}`,
+    get label() { return label(); },
+    hint,
+    ...customCommon(row),
+    options: () => rowChoices(row, mobileClassGpu()).map((id) => ({ id, label: option(id) })),
+    read: (env) => rowValue(env, row),
+    write: (env, id) => setRow(env, row, id as CustomValues[K]),
+    initial: (env) => presetRows(env.settings.graphics.quality, mobileClassGpu())[row],
+  });
+const customSwitch = <K extends "screenEffects" | "crowds">(row: K, label: () => string, hint: () => string, off?: (env: SettingsEnv) => string | null) =>
+  toggle({
+    id: `custom-${row}`,
+    get label() { return label(); },
+    hint,
+    ...customCommon(row),
+    ...(off ? { off } : {}),
+    read: (env) => rowValue(env, row),
+    write: (env, on) => setRow(env, row, on as CustomValues[K]),
+    initial: (env) => presetRows(env.settings.graphics.quality, mobileClassGpu())[row],
+  });
+
+/** Custom graphics (render/custom-graphics.ts), in the order the pane shows them */
+export const customRows = [
+  customSwitch(
+    "screenEffects",
+    () => rt("screenEffects.label"),
+    () => rt("screenEffects.hint"),
+    // These always draw through the effects pass
+    (env) =>
+      env.settings.graphics.quality === "ultra" ? rt("screenEffects.ultra") : env.settings.screens.mode === "triple" || isStandaloneHeadset() ? rt("screenEffects.views") : null,
+  ),
+  customChoice("smoothing", () => rt("smoothing.label"), (id) => rt(`smoothing.options.${id}`)),
+  customChoice("shadows", () => rt("shadows.label"), (id) => rt(`shadows.options.${id}`), () => rt("shadows.hint")),
+  customChoice("sky", () => rt("sky.label"), (id) => rt(`sky.options.${id}`)),
+  customChoice("reflections", () => rt("reflections.label"), (id) => rt(`reflections.options.${id}`)),
+  customChoice("glow", () => rt("glow.label"), (id) => rt(`glow.options.${id}`), () => rt("glow.hint")),
+  customSwitch("crowds", () => rt("crowds.label"), () => rt("crowds.hint")),
+  customChoice("trackside", () => rt("trackside.label"), (id) => rt(`trackside.options.${id}`), () => rt("trackside.hint")),
+];
 
 export const sharpLow = toggle({
   id: "sharpLow",
   get label() { return rt("sharpLow.label"); },
   // From a Lowest resolution of 70% up, automatic quality keeps it on (adaptive-quality.ts, SHARP_LOW_OFF_SCALE)
   hint: (env) => rt(sharpLowStepAllowed(env.settings.graphics.autoQualityMinScale) ? "sharpLow.hintAuto" : "sharpLow.hint"),
-  off: (env) => (env.settings.graphics.quality === "low" ? null : rt("sharpLow.off")),
+  off: (env) => (renderQuality(env.settings.graphics.quality) === "low" ? null : rt("sharpLow.off")),
   ...graphics("sharpLow"),
 });
 
@@ -1225,24 +1312,62 @@ export const sharpen = toggle({
   id: "sharpen",
   get label() { return rt("sharpen.label"); },
   hint: () => rt("sharpen.hint"),
+  off: (env) => (drawsStraight(env) ? rt(customInUse(env.settings.graphics) ? "screenEffects.needed" : "sharpen.offVeryLow") : null),
   ...graphics("sharpen"),
 });
+
+/**
+ * "Custom" picked here stays chosen while its number happens to be one of the named limits (dragging through 60 must
+ * not take the row away); after a reload such a number shows as the named limit, which it is
+ */
+let customFpsPicked = false;
+const customFps = (env: SettingsEnv) => {
+  const cap = env.settings.graphics.fpsCap;
+  return cap !== 0 && (customFpsPicked || !FPS_CAPS.includes(cap));
+};
+/** The number "Custom" starts at where no limit was set */
+const CUSTOM_FPS_START = 60;
 
 export const frameRate = choice("select", {
   id: "fpsCap",
   get label() { return rt("fpsCap.label"); },
   hint: () => rt("fpsCap.hint"),
-  options: () =>
-    FPS_CAPS.map((cap) => ({
+  options: () => [
+    ...FPS_CAPS.map((cap) => ({
       id: String(cap),
       label: cap === 0 ? rt("fpsCap.options.full") : rt("fpsCap.options.fps", { fps: cap }),
     })),
-  read: (env) => String(env.settings.graphics.fpsCap),
+    { id: "custom", label: rt("fpsCap.options.custom") },
+  ],
+  read: (env) => (customFps(env) ? "custom" : String(env.settings.graphics.fpsCap)),
   write: (env, id) => {
-    const parsed = Number(id) as FpsCap;
-    env.update((s) => ({ ...s, graphics: { ...s.graphics, fpsCap: FPS_CAPS.includes(parsed) ? parsed : 0 } }));
+    customFpsPicked = id === "custom";
+    const named = FPS_CAPS.find((cap) => String(cap) === id) ?? 0;
+    env.update((s) => ({ ...s, graphics: { ...s.graphics, fpsCap: id === "custom" ? s.graphics.fpsCap || CUSTOM_FPS_START : named } }));
   },
   initial: () => String(defaultPlayerSettings().graphics.fpsCap),
+});
+
+/** The player's own limit, under Frame rate while "Custom" is picked there */
+export const frameRateCustom = slider({
+  id: "fpsCapCustom",
+  get label() { return rt("fpsCapCustom.label"); },
+  hint: () => rt("fpsCapCustom.hint"),
+  hidden: (env) => !customFps(env),
+  min: FPS_CAP_MIN,
+  max: FPS_CAP_MAX,
+  step: 1,
+  bigStep: 10,
+  // Its long hint left the track no room beside it on a phone, and the first change moved it under the finger
+  steady: true,
+  format: (v) => rt("fpsCap.options.fps", { fps: v }),
+  read: (env) => env.settings.graphics.fpsCap || CUSTOM_FPS_START,
+  write: (env, fps) => {
+    customFpsPicked = true;
+    // With no limit set there is no custom one to change (the card's Reset puts Frame rate back first)
+    env.update((s) => (s.graphics.fpsCap === 0 ? s : { ...s, graphics: { ...s.graphics, fpsCap: fps } }));
+  },
+  initial: () => CUSTOM_FPS_START,
 });
 
 export const autoQuality = toggle({
@@ -1264,7 +1389,7 @@ export const autoQualityMinScale = choice("select", {
     const g = env.settings.graphics;
     if (g.autoQualityMinScale < 1 || g.renderScale > 1) return rt("autoQualityMinScale.hint");
     // Low has no effects on its ladder: at 100% nothing is left to step down
-    return rt(g.quality === "low" ? "autoQualityMinScale.hintLow" : "autoQualityMinScale.hintEffects");
+    return rt(renderQuality(g.quality) === "low" ? "autoQualityMinScale.hintLow" : "autoQualityMinScale.hintEffects");
   },
   off: (env) => (env.settings.graphics.autoQuality ? null : rt("autoQualityMinScale.off")),
   options: AUTO_QUALITY_MIN_SCALES.map((v) => ({ id: v.toFixed(1), label: pct(v) })),
@@ -1560,6 +1685,14 @@ export const headMovement = choice("segmented", {
   ...hud("headMovement"),
 });
 
+export const haloPillar = toggle({
+  id: "haloPillar",
+  get label() { return rt("haloPillar.label"); },
+  hint: () => rt("haloPillar.hint"),
+  off: (env) => (HALO_CARS.includes(env.carId) ? null : rt("haloPillar.offCar")),
+  ...hud("haloPillar"),
+});
+
 /** The LC26's and LC25's wheel page: the game's own or the blue dash (hosted, so not in a clone of the repository) */
 export const wheelScreen = choice("segmented", {
   id: "wheelScreen",
@@ -1636,7 +1769,7 @@ export const radialBlur = slider({
   max: 1,
   step: 0.05,
   format: pctOrOff,
-  off: feelOff,
+  off: (env) => (drawsStraight(env) ? rt(customInUse(env.settings.graphics) ? "screenEffects.needed" : "radialBlur.offVeryLow") : feelOff(env)),
   ...camFeel("radialBlur"),
 });
 

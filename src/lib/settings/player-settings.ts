@@ -83,6 +83,8 @@ import {
 import { isMousePedalMode, type MousePedalMode } from "@/lib/input/mouse-buttons";
 import { MOUSE_STEER_TRAVEL_DEFAULT, MOUSE_STEER_TRAVEL_MAX, MOUSE_STEER_TRAVEL_MIN } from "@/lib/input/mouse-steer";
 import { mobileClassGpu } from "@/lib/vr/headset";
+import { GRAPHICS_QUALITIES, renderQuality, type GraphicsQuality } from "@/lib/render/graphics-preset";
+import { sanitizeCustom, type CustomGraphics } from "@/lib/render/custom-graphics";
 import { isDrivingCameraMode } from "@/lib/render/camera-modes";
 import { parseCameraNudges, type CameraNudges } from "@/lib/settings/camera-nudges";
 import { AI_SKILL_DEFAULT } from "@/lib/sim/ai-tuning";
@@ -399,6 +401,8 @@ export interface HudSettings {
   inputTrace: boolean;
   /** In a replay: the followed car's speed, gear, place and inputs (the replay bar's HUD switch) */
   replayHud: boolean;
+  /** In a replay: the cameras cut in time with its music (the replay bar's Music replay switch) */
+  musicReplay: boolean;
   /** Live delta bar against the best lap */
   deltaBar: boolean;
   /** Card with sectors, corner speeds and the theoretical best after every lap */
@@ -429,6 +433,8 @@ export interface HudSettings {
   headMovement: "natural" | "static";
   /** The LC26's and LC25's wheel screen: the game's own page, or the blue F1 dash (simhub-dash/lazy-screen.ts) */
   wheelScreen: F1WheelScreenChoice;
+  /** The halo's upright in front of the driver, drawn in the views from inside the LC26 and LC25 (render/halo-pillar.ts) */
+  haloPillar: boolean;
   /**
    * Helmet cam: the driver's head moves with the g-forces (forward under braking, back under power, out in corners,
    * down over bumps) and, in an open cockpit, shakes in the wind with speed. Off by default: some players find it
@@ -484,14 +490,16 @@ export const BOARD_WIDGET_MODES: readonly BoardWidgetMode[] = ["lapEnd", "open",
 export type VirtualMirrorMode = "auto" | "always" | "off";
 
 /**
- * The graphics preset. "ultra" (beta) is High drawn on the WebGPU renderer, offered only on desktops whose browser has
- * WebGPU (render/webgpu-support.ts); a session that can't have WebGPU draws High for it. Saves from before Ultra keep
- * their preset.
+ * The graphics preset (render/graphics-preset.ts). "verylow" is Low drawn straight to the screen. "ultra" (beta) is High
+ * drawn on the WebGPU renderer, offered only on desktops whose browser has WebGPU (render/webgpu-support.ts); a session
+ * that can't have WebGPU draws High for it. Saves from before Ultra keep their preset.
  */
-export type GraphicsQuality = "low" | "medium" | "high" | "ultra";
+export type { GraphicsQuality };
 
 export interface GraphicsSettings {
   quality: GraphicsQuality;
+  /** Custom graphics: the player's rows on top of `quality`, which stays beside them (render/custom-graphics.ts) */
+  custom: CustomGraphics | null;
   /** Render resolution relative to the screen (0.5..1.5) */
   renderScale: number;
   /** The drivers' bodies and arms in the cars that have them (their helmets always show) */
@@ -552,7 +560,7 @@ export interface GraphicsSettings {
 }
 
 /** The car mirrors' default on a graphics preset: off on Low (a phone's frame time), on above */
-export const carMirrorsByPreset = (quality: GraphicsQuality): boolean => quality !== "low";
+export const carMirrorsByPreset = (quality: GraphicsQuality): boolean => renderQuality(quality) !== "low";
 
 /**
  * Whether the car's own mirrors are live: the player's choice, else the preset's. In a headset they are the only rear
@@ -591,8 +599,13 @@ export interface CameraFeelSettings {
 
 export const DEFAULT_CAMERA_FEEL: CameraFeelSettings = { speedFov: 0, vignette: 0, radialBlur: 0, shake: 0, outside: false };
 
-export type FpsCap = 0 | 30 | 60 | 90 | 120;
+/** The frame-rate limit: 0 for none, else whole frames per second from FPS_CAP_MIN to FPS_CAP_MAX */
+export type FpsCap = number;
+/** The limits offered by name; any other in range is the player's own ("Custom" in Settings) */
 export const FPS_CAPS: readonly FpsCap[] = [0, 30, 60, 90, 120];
+export const FPS_CAP_MIN = 20;
+export const FPS_CAP_MAX = 360;
+const isFpsCap = (v: unknown): v is FpsCap => v === 0 || (Number.isInteger(v) && (v as number) >= FPS_CAP_MIN && (v as number) <= FPS_CAP_MAX);
 
 export type AutoQualityMinScale = 0.6 | 0.7 | 0.8 | 0.9 | 1;
 export const AUTO_QUALITY_MIN_SCALES: readonly AutoQualityMinScale[] = [0.6, 0.7, 0.8, 0.9, 1];
@@ -773,6 +786,7 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   parts: {},
   inputTrace: false,
   replayHud: true,
+  musicReplay: false,
   deltaBar: true,
   lapSummary: true,
   virtualMirror: "auto",
@@ -787,6 +801,7 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   shiftBeep: false,
   headMovement: "static",
   wheelScreen: "blue",
+  haloPillar: true,
   helmetCam: false,
   helmetCamStrength: 1,
   boardWidget: "lapEnd",
@@ -831,6 +846,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
   autoQualityMinScale: RENDER_SCALE_FLOOR,
   fpsCap: 0,
   sharpLow: false,
+  custom: null,
   sharpen: false,
   upscale: UPSCALE_DEFAULT,
   roadDetailBlur: false,
@@ -1348,6 +1364,7 @@ function parseHud(v: unknown): HudSettings {
     scale: num(v.scale, 0.75, 1.5, d.scale),
     inputTrace: bool(v.inputTrace, d.inputTrace),
     replayHud: bool(v.replayHud, d.replayHud),
+    musicReplay: bool(v.musicReplay, d.musicReplay),
     deltaBar: bool(v.deltaBar, d.deltaBar),
     lapSummary: bool(v.lapSummary, d.lapSummary),
     virtualMirror: oneOf(v.virtualMirror, ["auto", "always", "off"] as const, d.virtualMirror),
@@ -1363,6 +1380,7 @@ function parseHud(v: unknown): HudSettings {
     // Older saves: Neck FX switched off asked for a still camera
     headMovement: oneOf(v.headMovement, ["natural", "static"] as const, v.neckFx === false ? "static" : d.headMovement),
     wheelScreen: oneOf(v.wheelScreen, F1_WHEEL_SCREENS, d.wheelScreen),
+    haloPillar: bool(v.haloPillar, d.haloPillar),
     helmetCam: bool(v.helmetCam, d.helmetCam),
     helmetCamStrength: num(v.helmetCamStrength, HELMET_CAM_STRENGTH_MIN, HELMET_CAM_STRENGTH_MAX, d.helmetCamStrength),
     boardWidget: oneOf(v.boardWidget, BOARD_WIDGET_MODES, d.boardWidget),
@@ -1385,13 +1403,14 @@ function parseGraphics(v: unknown): GraphicsSettings {
   const d = defaultGraphicsSettings();
   if (!isObj(v)) return d;
   return {
-    quality: oneOf(v.quality, ["low", "medium", "high", "ultra"] as const, d.quality),
+    quality: oneOf(v.quality, GRAPHICS_QUALITIES, d.quality),
+    custom: sanitizeCustom(v.custom, GRAPHICS_QUALITIES),
     renderScale: num(v.renderScale, 0.5, 1.5, d.renderScale),
     driverBody: bool(v.driverBody, d.driverBody),
     // Saves from before these take this device's defaults
     autoQuality: bool(v.autoQuality, d.autoQuality),
     autoQualityMinScale: parseAutoQualityMinScale(v.autoQualityMinScale, d.autoQualityMinScale),
-    fpsCap: FPS_CAPS.includes(v.fpsCap as FpsCap) ? (v.fpsCap as FpsCap) : d.fpsCap,
+    fpsCap: isFpsCap(v.fpsCap) ? v.fpsCap : d.fpsCap,
     sharpLow: bool(v.sharpLow, d.sharpLow),
     sharpen: bool(v.sharpen, d.sharpen),
     upscale: oneOf(v.upscale, UPSCALE_MODES, d.upscale),

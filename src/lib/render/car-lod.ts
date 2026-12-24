@@ -201,6 +201,30 @@ function getOrBuildLod1Geometry(
 }
 
 /**
+ * `indices` over `positions` (m) thinned in the LOD worker without moving a surface more than `errorM`, open edges held
+ * so parts that meet still meet (lean-circuit.ts). Null: no worker, or nothing to gain. Takes both arrays
+ */
+export function thinWithin(positions: Float32Array, indices: Uint32Array, targetIndexCount: number, errorM: number): Promise<Uint16Array | Uint32Array | null> {
+  const worker = getLodWorker();
+  if (!worker) return Promise.resolve(null);
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+  const id = nextJobId++;
+  return new Promise((resolve) => {
+    pendingJobs.set(id, { resolve });
+    const job: CarLodJob = { id, positions, indices, targetIndexCount, targetError: errorM, flags: ["LockBorder", "ErrorAbsolute"] };
+    try {
+      worker.postMessage(job, [positions.buffer, indices.buffer]);
+    } catch {
+      pendingJobs.delete(id);
+      resolve(null);
+    }
+  });
+}
+
+/**
  * Simplifies `indices` over `positions` in the LOD worker (the opponents' one-material far level, car-far-lod.ts):
  * a new index buffer into the same vertices, or null (no worker). Collapses across seams (Permissive) and drops parts
  * smaller than the error (Prune). Takes both arrays (transferred)

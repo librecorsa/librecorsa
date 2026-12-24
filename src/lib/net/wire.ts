@@ -123,6 +123,12 @@ export interface NetworkVehiclePacket {
   seq?: number;
   /** How long after `timestampMs` the packet left (ms): its sender's frame work before the send (absent from older clients) */
   sendDelayMs?: number;
+  /**
+   * The sender's round trip to the relay its car goes through (ms: a race server's, a big room's server's), so a
+   * receiver can age the packet by both legs of its trip (multiplayer-sync.ts `oneWayMs`). Absent from older clients
+   * and over direct links; clamped to `MAX_RELAY_RTT_MS`
+   */
+  relayRttMs?: number;
   /** Driver name (absent from older clients) */
   name?: string;
   /** Progress in a multiplayer race */
@@ -884,6 +890,11 @@ export function dedupeDriverCodes<T extends { id: string; code?: unknown; name?:
 
 const asCode = (v: unknown, name?: unknown, peerId?: unknown) => normalizeDriverCode(v, name, peerId);
 const asColor = (v: unknown) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : '#E10600');
+/** The largest relay round trip a packet may claim (ms): past it the car is long since stale anyway */
+export const MAX_RELAY_RTT_MS = 2000;
+/** A packet's relay round trip: a finite number clamped to 0..MAX_RELAY_RTT_MS (ms, whole), else none */
+const relayRtt = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(0, Math.min(MAX_RELAY_RTT_MS, v))) : undefined;
 const finite = (v: unknown, lo: number, hi: number): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null;
 const COLLISION_MODES: readonly CollisionMode[] = ['on', 'ghost_lap1', 'off', 'protected'];
@@ -1420,6 +1431,7 @@ export function sanitizePacket(v: unknown): NetworkVehiclePacket | null {
     speedKmh: clampNum(p.speedKmh, 0, 600, 0),
     seq,
     sendDelayMs: finite(p.sendDelayMs, 0, 1000) ?? undefined,
+    relayRttMs: relayRtt(p.relayRttMs),
     name: typeof p.name === 'string' ? clampStr(p.name, 16, 'Driver') : undefined,
     race: sanitizeRace(p.race),
     hz: p.hz === true ? true : undefined,

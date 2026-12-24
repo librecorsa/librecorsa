@@ -483,6 +483,7 @@
   "gpuLost": {
     "lostTitle": "Driver grafismu berhenti merespons",
     "lostBodyLower": "Game dijeda. Beralih ke grafis Rendah biasanya mengatasinya.",
+    "lostBodyVeryLow": "Game dijeda. Beralih ke grafis Sangat rendah biasanya mengatasinya.",
     "lostBody": "Game dijeda. Jika terus terjadi, pastikan akselerasi perangkat keras aktif di pengaturan browser.",
     "backgroundTitle": "Grafis direset",
     "backgroundBody": "Itu dapat terjadi saat game berjalan di latar belakang. Game dijeda.",
@@ -492,7 +493,8 @@
     "unavailableBody": "Aktifkan akselerasi perangkat keras di pengaturan browser, lalu muat ulang halaman.",
     "reloadPage": "Muat ulang halaman",
     "retry": "Coba lagi",
-    "lower": "Ubah ke Rendah dan muat ulang"
+    "lower": "Ubah ke Rendah dan muat ulang",
+    "lowerVeryLow": "Ubah ke Sangat rendah dan muat ulang"
   },
   "physicsLost": {
     "failedTitle": "Fisika berhenti bekerja",

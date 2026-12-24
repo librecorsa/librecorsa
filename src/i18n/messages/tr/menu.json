@@ -483,6 +483,7 @@
   "gpuLost": {
     "lostTitle": "Ekran kartı sürücün yanıt vermeyi durdurdu",
     "lostBodyLower": "Oyun duraklatıldı. Düşük grafik ayarına geçmek genellikle sorunu çözer.",
+    "lostBodyVeryLow": "Oyun duraklatıldı. Çok düşük grafik ayarına geçmek genellikle sorunu çözer.",
     "lostBody": "Oyun duraklatıldı. Tekrarlarsa tarayıcı ayarlarında donanım hızlandırmanın açık olduğundan emin ol.",
     "backgroundTitle": "Grafikler sıfırlandı",
     "backgroundBody": "Bu, oyun arka plandayken olabilir. Oyun duraklatıldı.",
@@ -492,7 +493,8 @@
     "unavailableBody": "Tarayıcı ayarlarında donanım hızlandırmayı aç, sonra sayfayı yenile.",
     "reloadPage": "Sayfayı yenile",
     "retry": "Tekrar dene",
-    "lower": "Düşük ayara geç ve yenile"
+    "lower": "Düşük ayara geç ve yenile",
+    "lowerVeryLow": "Çok düşük ayara geç ve yenile"
   },
   "physicsLost": {
     "failedTitle": "Fizik çalışmayı durdurdu",
