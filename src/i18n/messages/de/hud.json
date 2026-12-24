@@ -1522,7 +1522,8 @@
       "center": "Radar",
       "bottom-left": "Unten links",
       "bottom-center": "Unten Mitte",
-      "bottom-right": "Unten rechts"
+      "bottom-right": "Unten rechts",
+      "performance": "Leistungsanzeige"
     },
     "touchParts": {
       "steer": "Lenkung",
@@ -1943,9 +1944,26 @@
       "laps": "{count, plural, one {# Runde} other {# Runden}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Bildrate"
+  "perf": {
+    "label": "Leistung",
+    "waiting": "Wird gemessen …",
+    "head": "{fps} FPS · {ms} ms",
+    "stats": "Schnitt {avg} FPS · 1-%-Tief {low} FPS · langsamstes Bild {worst} ms",
+    "script": "Skripte der Seite {total} ms: Szene {scene} ms, HUD {hud} ms, Sonstiges {other} ms",
+    "gpu": "Grafikkarte {ms} ms",
+    "physics": "Physik {step} ms pro Schritt, {busy} % ausgelastet",
+    "behind": "{ms} ms zurück",
+    "draws": "{calls} Zeichenaufrufe · {triangles} Dreiecke",
+    "resources": "{textures} Texturen · {geometries} Modelle",
+    "heap": "{mb} MB Speicher",
+    "screen": "Bildschirm {hz} Hz",
+    "noLimit": "kein Bildratenlimit",
+    "limit": "Limit {fps} FPS",
+    "autoOff": "Automatische Qualität aus",
+    "autoFull": "Automatische Qualität: nichts verringert",
+    "autoSteps": "Automatische Qualität: {level} von {floor} Stufen verringert",
+    "ping": "Ping {ms} ms",
+    "loss": "{pct} % Paketverlust"
   },
   "seatPrompt": {
     "text": "Sitz zu hoch, zu weit weg oder die Sicht zu weit? Halte <b>{key}</b>, um den Sitz zu verschieben und das Sichtfeld einzustellen.",

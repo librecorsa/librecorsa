@@ -1522,7 +1522,8 @@
       "center": "الرادار",
       "bottom-left": "أسفل اليسار",
       "bottom-center": "أسفل الوسط",
-      "bottom-right": "أسفل اليمين"
+      "bottom-right": "أسفل اليمين",
+      "performance": "لوحة الأداء"
     },
     "touchParts": {
       "steer": "التوجيه",
@@ -1943,9 +1944,26 @@
       "laps": "{count, plural, zero {0 لفات} one {لفة واحدة} two {لفتان} few {# لفات} many {# لفة} other {# لفة}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "معدل الإطارات"
+  "perf": {
+    "label": "الأداء",
+    "waiting": "جارٍ القياس…",
+    "head": "{fps} FPS · {ms} ms",
+    "stats": "المتوسط {avg} FPS · أدنى 1% {low} FPS · أبطأ إطار {worst} ms",
+    "script": "برمجيات الصفحة {total} ms: المشهد {scene} ms، الواجهة {hud} ms، غير ذلك {other} ms",
+    "gpu": "بطاقة الرسوميات {ms} ms",
+    "physics": "الفيزياء {step} ms لكل خطوة، مشغولة بنسبة {busy}%",
+    "behind": "متأخرة {ms} ms",
+    "draws": "{calls} استدعاء رسم · {triangles} مثلث",
+    "resources": "{textures} خامة · {geometries} مجسم",
+    "heap": "الذاكرة {mb} MB",
+    "screen": "الشاشة {hz} Hz",
+    "noLimit": "بلا حد للإطارات",
+    "limit": "الحد {fps} FPS",
+    "autoOff": "الجودة التلقائية متوقفة",
+    "autoFull": "الجودة التلقائية: لم يُخفَّض شيء",
+    "autoSteps": "الجودة التلقائية: خُفِّضت {level} من {floor} درجات",
+    "ping": "زمن الاستجابة {ms} ms",
+    "loss": "فقدان الحزم {pct}%"
   },
   "seatPrompt": {
     "text": "المقعد مرتفع جدًا أو بعيد جدًا، أو مجال الرؤية واسع جدًا؟ اضغط مطولًا على <b>{key}</b> لتحريك المقعد وضبط مجال الرؤية.",

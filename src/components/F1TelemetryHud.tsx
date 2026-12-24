@@ -61,7 +61,7 @@ import { SplitGaps, splitShape } from "./hud/SplitGaps";
 import { WeatherBadge, type WeatherHudState } from "./hud/WeatherBadge";
 import { FfbMeter } from "./hud/FfbMeter";
 import { LapSummary } from "./hud/LapSummary";
-import { FpsCounter } from "./hud/FpsCounter";
+import { PerfOverlay } from "./hud/PerfOverlay";
 import { RaceResults } from "./hud/RaceResults";
 import { RaceNotice } from "./hud/RaceNotice";
 import { RaceControlBanner } from "./hud/RaceControlBanner";
@@ -1367,8 +1367,16 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       {/* Portalled to the page: places itself bottom right over the MFD and dash, top centre on touch */}
       {props.lapSummary ? <LapSummary {...props.lapSummary} /> : null}
 
-      {/* Settings > Display > HUD: the frame rate, top right */}
-      {hud?.showFps ? <FpsCounter /> : null}
+      {/* Settings > Display > Graphics: the performance overlay, with the HUD hidden too. Basic's line in the top corner,
+          the fuller panels under the corner groups; the HUD editor moves and sizes it */}
+      {hud && hud.perfOverlay !== "off" ? (
+        <div
+          className={`absolute end-1.5 z-[60] ${hud.perfOverlay === "basic" ? "top-1.5" : "top-1/4"}`}
+          style={anchor(scale, "top right", "performance")}
+        >
+          <PerfOverlay level={hud.perfOverlay} />
+        </div>
+      ) : null}
 
       {props.touchControls && touchCar ? (
         <div className="pointer-events-auto">

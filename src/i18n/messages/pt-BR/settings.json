@@ -931,9 +931,15 @@
       "label": "Eventos de entrada do controle",
       "hint": "Lê os controles pelos eventos de entrada do Chrome quando ele os tem (atrás de uma flag ou teste). Mesmos valores, às vezes mais recentes."
     },
-    "showFps": {
-      "label": "Contador de quadros",
-      "hint": "Quadros por segundo no canto superior direito enquanto você dirige"
+    "perfOverlay": {
+      "label": "Indicador de desempenho",
+      "hint": "Quadros por segundo e tempo por quadro enquanto você dirige; Médio traz um gráfico e Avançado mostra para onde vai o tempo",
+      "options": {
+        "off": "Desligado",
+        "basic": "Básico",
+        "medium": "Médio",
+        "advanced": "Avançado"
+      }
     },
     "gtLike": {
       "order": {

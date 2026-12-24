@@ -1522,7 +1522,8 @@
       "center": "Radar",
       "bottom-left": "En bas à gauche",
       "bottom-center": "En bas au centre",
-      "bottom-right": "En bas à droite"
+      "bottom-right": "En bas à droite",
+      "performance": "Indicateur de performances"
     },
     "touchParts": {
       "steer": "Direction",
@@ -1943,9 +1944,26 @@
       "laps": "{count, plural, one {# tour} other {# tours}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Fréquence d’images"
+  "perf": {
+    "label": "Performances",
+    "waiting": "Mesure en cours…",
+    "head": "{fps} FPS · {ms} ms",
+    "stats": "Moyenne {avg} FPS · 1 % les plus bas {low} FPS · image la plus lente {worst} ms",
+    "script": "Scripts de la page {total} ms : scène {scene} ms, ATH {hud} ms, autre {other} ms",
+    "gpu": "Carte graphique {ms} ms",
+    "physics": "Physique {step} ms par pas, occupée à {busy} %",
+    "behind": "{ms} ms de retard",
+    "draws": "{calls} appels de dessin · {triangles} triangles",
+    "resources": "{textures} textures · {geometries} maillages",
+    "heap": "{mb} Mo de mémoire",
+    "screen": "Écran {hz} Hz",
+    "noLimit": "sans limite d’images",
+    "limit": "limite {fps} FPS",
+    "autoOff": "Qualité automatique désactivée",
+    "autoFull": "Qualité automatique : rien n’est réduit",
+    "autoSteps": "Qualité automatique : {level} crans sur {floor} en moins",
+    "ping": "Ping {ms} ms",
+    "loss": "{pct} % de paquets perdus"
   },
   "seatPrompt": {
     "text": "Siège trop haut, trop loin, ou vue trop large ? Maintenez <b>{key}</b> pour déplacer le siège et régler le champ de vision.",

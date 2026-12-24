@@ -27,8 +27,8 @@ import {
   carMirrors,
   engineeringTelemetry,
   fieldOfView,
-  fpsCounter,
   frameRate,
+  perfOverlay,
   fullPodium,
   headMovement,
   helmetCam,
@@ -103,7 +103,7 @@ function HudLayoutCard({ phone }: { phone: boolean }) {
   );
 }
 
-export const GRAPHICS_ROWS = [quality, frameRate, autoQuality, autoQualityMinScale];
+export const GRAPHICS_ROWS = [quality, frameRate, perfOverlay, autoQuality, autoQualityMinScale];
 export const PERFORMANCE_ROWS = [maxVisibleCars, displayTimePose, lowLatencyCanvas];
 export const imageRows = (env: SettingsEnv) => [
   renderScale,
@@ -213,7 +213,7 @@ function HudPlacementCard({ phone }: { phone: boolean }) {
 }
 
 export const INSTRUMENT_ROWS = [mirror, radar, playerNames, mapMode, mfdAutoCollapse];
-export const TIMING_ROWS = [deltaBar, lapSummary, towerGaps, splitGaps, boardWidget, inputTrace, engineeringTelemetry, fpsCounter];
+export const TIMING_ROWS = [deltaBar, lapSummary, towerGaps, splitGaps, boardWidget, inputTrace, engineeringTelemetry];
 export const NOTICE_ROWS = [noticeSize, raceMessages, raceEventCards];
 export const PRESENTATION_ROWS = [preRaceShow, fullPodium];
 

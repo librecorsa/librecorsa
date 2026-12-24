@@ -1522,7 +1522,8 @@
       "center": "Radar",
       "bottom-left": "Bottom left",
       "bottom-center": "Bottom centre",
-      "bottom-right": "Bottom right"
+      "bottom-right": "Bottom right",
+      "performance": "Performance overlay"
     },
     "touchParts": {
       "steer": "Steering",
@@ -1943,9 +1944,26 @@
       "laps": "{count, plural, one {# lap} other {# laps}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Frame rate"
+  "perf": {
+    "label": "Performance",
+    "waiting": "Measuring…",
+    "head": "{fps} FPS · {ms} ms",
+    "stats": "Average {avg} FPS · 1% low {low} FPS · slowest {worst} ms",
+    "script": "Page script {total} ms: scene {scene} ms, HUD {hud} ms, other {other} ms",
+    "gpu": "Graphics card {ms} ms",
+    "physics": "Physics {step} ms a step, {busy}% busy",
+    "behind": "{ms} ms behind",
+    "draws": "{calls} draw calls · {triangles} triangles",
+    "resources": "{textures} textures · {geometries} meshes",
+    "heap": "{mb} MB memory",
+    "screen": "Screen {hz} Hz",
+    "noLimit": "no frame limit",
+    "limit": "limit {fps} FPS",
+    "autoOff": "Automatic quality off",
+    "autoFull": "Automatic quality: nothing lowered",
+    "autoSteps": "Automatic quality: {level} of {floor} steps down",
+    "ping": "Ping {ms} ms",
+    "loss": "{pct}% packet loss"
   },
   "seatPrompt": {
     "text": "Seat too high, too far, or view too wide? Hold <b>{key}</b> to adjust seat position and FOV.",

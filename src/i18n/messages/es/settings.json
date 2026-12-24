@@ -931,9 +931,15 @@
       "label": "Eventos de entrada del mando",
       "hint": "Lee los mandos con los eventos de entrada de Chrome cuando los tiene (tras un flag o prueba). Mismos valores, a veces más recientes."
     },
-    "showFps": {
-      "label": "Contador de fotogramas",
-      "hint": "Fotogramas por segundo en la esquina superior derecha mientras conduces"
+    "perfOverlay": {
+      "label": "Indicador de rendimiento",
+      "hint": "Fotogramas por segundo y tiempo por fotograma mientras conduces; Medio añade una gráfica y Avanzado muestra en qué se va el tiempo",
+      "options": {
+        "off": "No",
+        "basic": "Básico",
+        "medium": "Medio",
+        "advanced": "Avanzado"
+      }
     },
     "gtLike": {
       "order": {

@@ -16,6 +16,7 @@ import {
   mousePedals,
   mouseSteer,
   phoneTilt,
+  perfOverlay,
   quality,
   raceMusic,
   raceMusicOn,
@@ -72,6 +73,7 @@ const ROWS = {
   // The preset as a list that changes once, on A / Enter / click (a row that changed as the cursor moved would
   // rebuild the scene at every step)
   quality: counted(asKind(quality, "select"), "quality"),
+  perfOverlay,
 };
 
 /** The Settings page a card's button opens, as the usage counter names it */
@@ -235,6 +237,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
             </Card>
             <Card title={sx("tabs.display.graphics")} action={link("display", "graphics", tx("graphicsSettings"), "graphics")}>
               <SettingField def={ROWS.quality} />
+              <SettingField def={ROWS.perfOverlay} />
               <FullScreenRow vrActive={p.vrActive} />
             </Card>
           </div>

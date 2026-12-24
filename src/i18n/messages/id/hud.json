@@ -1522,7 +1522,8 @@
       "center": "Radar",
       "bottom-left": "Kiri bawah",
       "bottom-center": "Tengah bawah",
-      "bottom-right": "Kanan bawah"
+      "bottom-right": "Kanan bawah",
+      "performance": "Indikator performa"
     },
     "touchParts": {
       "steer": "Kemudi",
@@ -1943,9 +1944,26 @@
       "laps": "{count, plural, other {# lap}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Frame rate"
+  "perf": {
+    "label": "Performa",
+    "waiting": "Mengukur…",
+    "head": "{fps} FPS · {ms} ms",
+    "stats": "Rata-rata {avg} FPS · 1% terendah {low} FPS · frame terlambat {worst} ms",
+    "script": "Skrip halaman {total} ms: adegan {scene} ms, HUD {hud} ms, lainnya {other} ms",
+    "gpu": "Kartu grafis {ms} ms",
+    "physics": "Fisika {step} ms per langkah, {busy}% sibuk",
+    "behind": "tertinggal {ms} ms",
+    "draws": "{calls} draw call · {triangles} segitiga",
+    "resources": "{textures} tekstur · {geometries} mesh",
+    "heap": "Memori {mb} MB",
+    "screen": "Layar {hz} Hz",
+    "noLimit": "tanpa batas frame",
+    "limit": "batas {fps} FPS",
+    "autoOff": "Kualitas otomatis mati",
+    "autoFull": "Kualitas otomatis: tidak ada yang diturunkan",
+    "autoSteps": "Kualitas otomatis: turun {level} dari {floor} tingkat",
+    "ping": "Ping {ms} ms",
+    "loss": "{pct}% paket hilang"
   },
   "seatPrompt": {
     "text": "Kursi terlalu tinggi, terlalu jauh, atau pandangan terlalu lebar? Tahan <b>{key}</b> untuk menggeser kursi dan mengatur bidang pandang.",

@@ -931,9 +931,15 @@
       "label": "Sự kiện nhập của tay cầm",
       "hint": "Đọc tay cầm từ sự kiện nhập của Chrome khi có (sau một cờ hoặc bản thử). Cùng giá trị, đôi khi mới hơn."
     },
-    "showFps": {
-      "label": "Bộ đếm khung hình",
-      "hint": "Số khung hình mỗi giây ở góc trên bên phải khi đang lái"
+    "perfOverlay": {
+      "label": "Bảng hiệu năng",
+      "hint": "Tốc độ và thời gian khung hình khi đang lái; Vừa thêm biểu đồ, Nâng cao cho biết thời gian dùng vào đâu",
+      "options": {
+        "off": "Tắt",
+        "basic": "Cơ bản",
+        "medium": "Vừa",
+        "advanced": "Nâng cao"
+      }
     },
     "gtLike": {
       "order": {

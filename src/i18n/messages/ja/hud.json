@@ -1522,7 +1522,8 @@
       "center": "レーダー",
       "bottom-left": "左下",
       "bottom-center": "下中央",
-      "bottom-right": "右下"
+      "bottom-right": "右下",
+      "performance": "パフォーマンス表示"
     },
     "touchParts": {
       "steer": "ステアリング",
@@ -1943,9 +1944,26 @@
       "laps": "{count, plural, other {#周}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "フレームレート"
+  "perf": {
+    "label": "パフォーマンス",
+    "waiting": "計測中…",
+    "head": "{fps} FPS · {ms} ms",
+    "stats": "平均 {avg} FPS · 下位1% {low} FPS · 最も遅いフレーム {worst} ms",
+    "script": "ページのスクリプト {total} ms：シーン {scene} ms、HUD {hud} ms、その他 {other} ms",
+    "gpu": "グラフィックスカード {ms} ms",
+    "physics": "物理演算 1ステップ {step} ms、稼働率 {busy}%",
+    "behind": "{ms} ms 遅れ",
+    "draws": "描画呼び出し {calls} · 三角形 {triangles}",
+    "resources": "テクスチャ {textures} · メッシュ {geometries}",
+    "heap": "メモリ {mb} MB",
+    "screen": "画面 {hz} Hz",
+    "noLimit": "フレーム制限なし",
+    "limit": "上限 {fps} FPS",
+    "autoOff": "自動品質はオフ",
+    "autoFull": "自動品質：下げた項目なし",
+    "autoSteps": "自動品質：{floor} 段階中 {level} 段階下げ中",
+    "ping": "Ping {ms} ms",
+    "loss": "パケット損失 {pct}%"
   },
   "seatPrompt": {
     "text": "シートの高さ・距離や視野角が合いませんか？ <b>{key}</b>長押しでシート位置とFOVを調整できます。",

@@ -301,6 +301,8 @@ import { markLoad, resetLoadTimeline } from "@/lib/render/load-timeline";
 import { noteLoadStep } from "@/lib/render/load-profiler";
 import { cpuPressure, msSinceHotPressure, startCpuPressure } from "@/lib/render/cpu-pressure";
 import { FramePacer } from "@/lib/render/frame-pacer";
+import { PerfProbe, perfProbe, setPerfProbe, type PerfGauges } from "@/lib/perf-overlay/probe";
+import type { PerfOverlayLevel } from "@/lib/perf-overlay/levels";
 import {
   carriedLevel,
   carriedOrder,
@@ -4744,6 +4746,52 @@ export class DriveSession {
       }
     };
     setDriverBodyShown(settings.graphics.driverBody);
+    /**
+     * The performance overlay's probe (lib/perf-overlay/probe.ts), only while the setting is on. Its readings of the
+     * session are asked for later (by then everything they name is set up)
+     */
+    let overlay: PerfProbe | null = null;
+    const overlayGauges = (): PerfGauges => {
+      const g = settings.graphics;
+      let pingMs: number | null = null;
+      let lossPct: number | null = null;
+      for (const peer of getMultiplayerManager().getPeerStats()) {
+        if (peer.rttMs !== null) pingMs = Math.max(pingMs ?? 0, peer.rttMs);
+        lossPct = Math.max(lossPct ?? 0, peer.lossPct);
+      }
+      const [width, height] = gpuLayer.drawingBufferSize().split("x").map(Number);
+      return {
+        quality: g.quality,
+        width,
+        height,
+        renderer: gpuLayer.backend === "webgl" ? "WebGL" : gpuLayer.backend === "webgpu" ? "WebGPU" : "WebGPU (WebGL2)",
+        screenHz: displayRate.measured ? 1000 / displayRate.intervalMs : null,
+        fpsCap: pacer.cap,
+        auto: g.autoQuality ? { level: governor.level, floor: governor.floor } : null,
+        pingMs,
+        lossPct,
+      };
+    };
+    const setOverlay = (level: PerfOverlayLevel) => {
+      if ((overlay?.level ?? "off") === level) return;
+      overlay?.dispose();
+      overlay =
+        level === "off"
+          ? null
+          : new PerfProbe(level, {
+              renderer,
+              gpuLayer,
+              webgpuSampler: prepared ? (out) => prepared.kit.createFrameSampler(renderer, out) : null,
+              worker: simWorker,
+              workerKeepsPerf: sessionPerf !== null,
+              drawnAtMs: () => lastDrawMs,
+              stateAgeMs: () =>
+                simHost?.droveLastFrame && simHost.stateWallMs !== null ? performance.timeOrigin + performance.now() - simHost.stateWallMs : null,
+              gauges: overlayGauges,
+            });
+      setPerfProbe(overlay);
+    };
+
     const applySettingsNow = (raw: PlayerSettings, opts?: { holdQuality?: boolean }) => {
       const prev = settings;
       const effectiveRaw = opts?.holdQuality && raw.graphics.quality !== prev.graphics.quality
@@ -4752,6 +4800,7 @@ export class DriveSession {
       const next = forSession(effectiveRaw);
       if (disposed || next === prev) return;
       settings = next;
+      if (next.hud.perfOverlay !== prev.hud.perfOverlay) setOverlay(next.hud.perfOverlay);
       if (next.gamepadEvents !== prev.gamepadEvents) setGamepadEvents(next.gamepadEvents);
       // From the next hit (switched off, the frame loop repairs the car)
       practiceDamage.level = next.practiceDamage;
@@ -12273,9 +12322,11 @@ export class DriveSession {
       }
       if (++run.index >= run.total) endClip(true);
     };
+    setOverlay(settings.hud.perfOverlay);
     const clipLoop = (nowMs: number) => {
       const workStartMs = performance.now();
-      drawLoop(nowMs);
+      if (overlay) overlay.run(drawLoop, nowMs);
+      else drawLoop(nowMs);
       // The page's own work on a drawn driving frame, for the automatic quality's CPU reading (desktop)
       if (lastDrawMs === nowMs && appPhaseNow === "driving" && !touchGraphics) frameWork.add(nowMs, performance.now() - workStartMs);
       clipFrame(nowMs);
@@ -12339,6 +12390,10 @@ export class DriveSession {
       onlineTailOf = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
       // Before the GPU layer: each puts back the shadow pass it wrapped, in the reverse order
+      // (the overlay went on last, so it comes off first; a session started meanwhile keeps its own probe)
+      if (perfProbe() === overlay) setPerfProbe(null);
+      overlay?.dispose();
+      overlay = null;
       passMeter?.dispose();
       shadowCache?.dispose();
       // (only this session's: a session started meanwhile keeps its own)

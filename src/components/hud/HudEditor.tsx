@@ -54,6 +54,7 @@ const HANDLE: Record<HudPartId, Dir> = {
   "bottom-center": { x: 1, y: -1 },
   "bottom-right": { x: -1, y: -1 },
   "input-trace": { x: 1, y: -1 },
+  performance: { x: -1, y: 1 },
 };
 /** A touch cluster grows from its bottom corner on its side: the handle is on the top corner away from it */
 const touchHandle = (side: "left" | "right" | undefined): Dir => ({ x: side === "right" ? -1 : 1, y: -1 });

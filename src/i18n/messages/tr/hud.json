@@ -1522,7 +1522,8 @@
       "center": "Radar",
       "bottom-left": "Sol alt",
       "bottom-center": "Orta alt",
-      "bottom-right": "Sağ alt"
+      "bottom-right": "Sağ alt",
+      "performance": "Performans göstergesi"
     },
     "touchParts": {
       "steer": "Direksiyon",
@@ -1943,9 +1944,26 @@
       "laps": "{count, plural, one {# tur} other {# tur}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Kare hızı"
+  "perf": {
+    "label": "Performans",
+    "waiting": "Ölçülüyor…",
+    "head": "{fps} FPS · {ms} ms",
+    "stats": "Ortalama {avg} FPS · en düşük %1 {low} FPS · en yavaş kare {worst} ms",
+    "script": "Sayfa betikleri {total} ms: sahne {scene} ms, HUD {hud} ms, diğer {other} ms",
+    "gpu": "Ekran kartı {ms} ms",
+    "physics": "Fizik adım başına {step} ms, %{busy} meşgul",
+    "behind": "{ms} ms geride",
+    "draws": "{calls} çizim çağrısı · {triangles} üçgen",
+    "resources": "{textures} doku · {geometries} model",
+    "heap": "{mb} MB bellek",
+    "screen": "Ekran {hz} Hz",
+    "noLimit": "kare sınırı yok",
+    "limit": "sınır {fps} FPS",
+    "autoOff": "Otomatik kalite kapalı",
+    "autoFull": "Otomatik kalite: hiçbir şey düşürülmedi",
+    "autoSteps": "Otomatik kalite: {floor} adımdan {level} adım düşük",
+    "ping": "Ping {ms} ms",
+    "loss": "%{pct} paket kaybı"
   },
   "seatPrompt": {
     "text": "Koltuk çok mu yüksek, çok mu uzak, ya da görüş çok mu geniş? Koltuğu kaydırmak ve görüş açısını ayarlamak için <b>{key}</b> tuşunu basılı tut.",

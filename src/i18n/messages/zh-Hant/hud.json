@@ -1522,7 +1522,8 @@
       "center": "雷達",
       "bottom-left": "左下",
       "bottom-center": "下方中央",
-      "bottom-right": "右下"
+      "bottom-right": "右下",
+      "performance": "效能監視"
     },
     "touchParts": {
       "steer": "轉向",
@@ -1943,9 +1944,26 @@
       "laps": "{count, plural, other {# 圈}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "幀率"
+  "perf": {
+    "label": "效能",
+    "waiting": "測量中…",
+    "head": "{fps} FPS · {ms} ms",
+    "stats": "平均 {avg} FPS · 1% 低幀 {low} FPS · 最慢一幀 {worst} ms",
+    "script": "頁面腳本 {total} ms：場景 {scene} ms，HUD {hud} ms，其他 {other} ms",
+    "gpu": "顯示卡 {ms} ms",
+    "physics": "物理 每步 {step} ms，佔用 {busy}%",
+    "behind": "落後 {ms} ms",
+    "draws": "{calls} 次繪製呼叫 · {triangles} 個三角形",
+    "resources": "{textures} 張紋理 · {geometries} 個網格",
+    "heap": "記憶體 {mb} MB",
+    "screen": "螢幕 {hz} Hz",
+    "noLimit": "不限幀率",
+    "limit": "限 {fps} FPS",
+    "autoOff": "自動畫質已關閉",
+    "autoFull": "自動畫質：未降低",
+    "autoSteps": "自動畫質：已降低 {level}/{floor} 級",
+    "ping": "延遲 {ms} ms",
+    "loss": "封包遺失 {pct}%"
   },
   "seatPrompt": {
     "text": "座椅太高、太遠，或視野太廣？按住 <b>{key}</b> 移動座椅並設定視野角度。",

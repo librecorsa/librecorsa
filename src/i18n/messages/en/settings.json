@@ -931,9 +931,15 @@
       "label": "Controller input events",
       "hint": "Uses Chrome's newer controller event API when available for potentially lower input latency."
     },
-    "showFps": {
-      "label": "Frame rate counter",
-      "hint": "Shows frames per second in the top-right corner while driving"
+    "perfOverlay": {
+      "label": "Performance overlay",
+      "hint": "Frame rate and frame time on top of the game while driving; Medium adds a graph, Advanced shows where the time goes",
+      "options": {
+        "off": "Off",
+        "basic": "Basic",
+        "medium": "Medium",
+        "advanced": "Advanced"
+      }
     },
     "gtLike": {
       "order": {

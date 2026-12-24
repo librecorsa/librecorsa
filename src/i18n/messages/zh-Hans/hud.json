@@ -1522,7 +1522,8 @@
       "center": "雷达",
       "bottom-left": "左下",
       "bottom-center": "下方中央",
-      "bottom-right": "右下"
+      "bottom-right": "右下",
+      "performance": "性能监视"
     },
     "touchParts": {
       "steer": "转向",
@@ -1943,9 +1944,26 @@
       "laps": "{count, plural, other {# 圈}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "帧率"
+  "perf": {
+    "label": "性能",
+    "waiting": "测量中…",
+    "head": "{fps} FPS · {ms} ms",
+    "stats": "平均 {avg} FPS · 1% 低帧 {low} FPS · 最慢一帧 {worst} ms",
+    "script": "页面脚本 {total} ms：场景 {scene} ms，HUD {hud} ms，其他 {other} ms",
+    "gpu": "显卡 {ms} ms",
+    "physics": "物理 每步 {step} ms，占用 {busy}%",
+    "behind": "落后 {ms} ms",
+    "draws": "{calls} 次绘制调用 · {triangles} 个三角形",
+    "resources": "{textures} 张纹理 · {geometries} 个网格",
+    "heap": "内存 {mb} MB",
+    "screen": "屏幕 {hz} Hz",
+    "noLimit": "不限帧率",
+    "limit": "限 {fps} FPS",
+    "autoOff": "自动画质已关闭",
+    "autoFull": "自动画质：未降低",
+    "autoSteps": "自动画质：已降低 {level}/{floor} 级",
+    "ping": "延迟 {ms} ms",
+    "loss": "丢包 {pct}%"
   },
   "seatPrompt": {
     "text": "座椅太高、太远，或视野太广？按住 <b>{key}</b> 移动座椅并设置视野角度。",

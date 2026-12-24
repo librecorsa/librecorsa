@@ -931,9 +931,15 @@
       "label": "Événements d’entrée de la manette",
       "hint": "Lit les manettes via les événements d’entrée de Chrome quand il les propose (derrière un flag ou un essai). Mêmes valeurs, parfois plus récentes."
     },
-    "showFps": {
-      "label": "Compteur d’images par seconde",
-      "hint": "Images par seconde en haut à droite pendant la conduite"
+    "perfOverlay": {
+      "label": "Indicateur de performances",
+      "hint": "Images par seconde et temps par image pendant la conduite ; Moyen ajoute un graphique, Avancé montre où passe le temps",
+      "options": {
+        "off": "Non",
+        "basic": "Simple",
+        "medium": "Moyen",
+        "advanced": "Avancé"
+      }
     },
     "gtLike": {
       "order": {
