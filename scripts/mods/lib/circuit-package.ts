@@ -10,12 +10,13 @@
  * so the two never disagree on its licence.
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { isSafeModPath, type ModCircuitType, type ModCredit, type ModDirection, type ModTrack } from "../../../src/lib/mods/mod-manifest";
 import { PACKAGE_FILE } from "../../../src/lib/mods/mod-store";
-import { packageCredit, readOrStartManifest, withTrack, writeManifest, type PackageInfo, type SourceCredit } from "./manifest-file";
+import { fitText, PACKAGE_FILES, packageCredit, readOrStartManifest, withTrack, writeManifest, type PackageInfo, type SourceCredit } from "./manifest-file";
 import { checkPackage, relPath, walk, type Checked } from "./package-check";
 import { assertLocalId, isInside, packageTarget, sourceFile } from "./package-paths";
+import { swapFolder } from "./package-swap";
 import { BUILT_TRACKS_DIR } from "./toolchain";
 
 /** A circuit's listing as the converters write it (port_ac_track.py `index_entry`) */
@@ -156,26 +157,18 @@ export function packageCircuit(opts: CircuitPackageOptions): PackagedCircuit {
   // Validate package id and existing mod.json before deleting or writing any files
   const manifest = readOrStartManifest(opts.packageDir, opts.info);
 
-  // Those files, and only those
-  rmSync(target, { recursive: true, force: true });
-  for (const c of [...copies, ...extras]) {
-    mkdirSync(dirname(c.to), { recursive: true });
-    copyFileSync(c.from, c.to);
-  }
   const skipped = walk(buildDir)
     .files.map((f) => relPath(buildDir, f))
     .filter((rel) => rel !== "circuit.json" && rel !== "track_data.json" && !named.includes(rel));
-  mkdirSync(target, { recursive: true });
-  writeFileSync(join(target, "track_data.json"), text.includes("\n  ") ? `${JSON.stringify(data, null, 2)}\n` : JSON.stringify(data));
 
   // Its listing in mod.json
   const type = opts.listing?.type ?? (CIRCUIT_TYPES.includes(entry.type as ModCircuitType) ? (entry.type as ModCircuitType) : undefined);
   const track: ModTrack = {
     id: localId,
-    name: opts.listing?.name ?? entry.name,
-    layout: opts.listing?.layout ?? entry.layout,
-    country: opts.listing?.country ?? entry.country,
-    city: opts.listing?.city ?? entry.city,
+    name: fitText(opts.listing?.name ?? entry.name, 80),
+    layout: fitText(opts.listing?.layout ?? entry.layout, 80),
+    country: fitText(opts.listing?.country ?? entry.country, 80),
+    city: fitText(opts.listing?.city ?? entry.city, 80),
     lengthM: Math.round(entry.lengthM),
     turns: entry.turns,
     direction: listedDirection(entry.direction, data.samples),
@@ -184,11 +177,29 @@ export function packageCircuit(opts: CircuitPackageOptions): PackagedCircuit {
     ...((opts.listing?.defaultTimeOfDay ?? entry.defaultTimeOfDay) ? { defaultTimeOfDay: opts.listing?.defaultTimeOfDay ?? entry.defaultTimeOfDay } : {}),
     ...(credit ? { credit } : {}),
   } as ModTrack;
-  writeManifest(opts.packageDir, withTrack(manifest, track), opts.info.importedFrom);
+  // Those files, and only those
+  const copy = (from: string, to: string) => {
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(from, to);
+  };
+  const checked = swapFolder({
+    packageDir: opts.packageDir,
+    target,
+    packageFiles: PACKAGE_FILES,
+    fill(into) {
+      for (const c of [...copies, ...extras]) if (isInside(target, c.to)) copy(c.from, join(into, relative(target, c.to)));
+      writeFileSync(join(into, "track_data.json"), text.includes("\n  ") ? `${JSON.stringify(data, null, 2)}\n` : JSON.stringify(data));
+    },
+    finish() {
+      for (const c of extras) if (!isInside(target, c.to)) copy(c.from, c.to);
+      writeManifest(opts.packageDir, withTrack(manifest, track), opts.info.importedFrom);
+      return checkPackage(opts.packageDir);
+    },
+  });
 
   // Only a working copy in public/tracks/ (never the folder itself, never one the game lists)
   if (opts.removeBuild && !gameListsCircuit(opts.builtId) && buildDir.startsWith(BUILT_TRACKS_DIR + sep) && isInside(BUILT_TRACKS_DIR, buildDir)) {
     rmSync(buildDir, { recursive: true, force: true });
   }
-  return { contentId: `mod:${opts.info.id}/${localId}`, checked: checkPackage(opts.packageDir), skipped };
+  return { contentId: `mod:${opts.info.id}/${localId}`, checked, skipped };
 }

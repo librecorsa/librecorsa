@@ -83,7 +83,7 @@ async function testCar(folder: string, m: ModManifest, c: ModCar, hash: string):
     const drive = await driveCheck(profile.profile, { lap: true });
     if (drive.ok) result(`${c.title} drives sanely: ${driveWords(drive)}.`);
     else problems.push(`${c.title} doesn't drive sanely: ${drive.problems.join("; ")}`);
-    if (!drive.lap) say("(RISE Motordrome isn't in this copy, so it didn't lap there: npm run fetch-dev-content fetches it)");
+    if (!drive.lap) say(`(it didn't lap RISE Motordrome: ${drive.lapWhy ?? "its files aren't in this copy, and npm run fetch-dev-content fetches them"})`);
   }
 
   // Its sound: its own bank's level against the game's cars', or the game car it borrows

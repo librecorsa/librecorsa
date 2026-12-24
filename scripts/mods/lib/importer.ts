@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { ModCredit } from "../../../src/lib/mods/mod-manifest";
-import { IMPORTED_FROM, packageIdFrom, type PackageInfo } from "./manifest-file";
+import { fitText, IMPORTED_FROM, packageIdFrom, type PackageInfo } from "./manifest-file";
 import { DEFAULT_MODS_DIR } from "./toolchain";
 
 export interface Importer {
@@ -15,6 +15,8 @@ export interface Importer {
   summary: string;
   /** Its arguments after `npm run mod -- import <name>`, and a line on each option of its own */
   usage: string;
+  /** The folders beside `source` the conversion reads from (a car it shares its model with), by name */
+  needs?(source: string): string[];
   /** Converts and packages, and returns the package's folder; throws with a message a modder can act on */
   run(argv: string[]): Promise<string>;
 }
@@ -82,10 +84,10 @@ export function importTarget(
   const id = values.package ?? (from ? packageIdFor(out, source.author, source.name, from) : packageIdFrom(source.author, source.name));
   const info: PackageInfo = {
     id,
-    name: values.name ?? source.name,
+    name: fitText(values.name ?? source.name, 80) || (from ?? id),
     version: values.version ?? "1.0.0",
     credit: source.credit,
-    ...(source.description ? { description: source.description } : {}),
+    ...(source.description?.trim() ? { description: fitText(source.description, 1000, true) } : {}),
     ...(from ? { importedFrom: from } : {}),
   };
   return { info, packageDir: resolve(out, id) };

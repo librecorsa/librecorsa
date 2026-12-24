@@ -512,6 +512,13 @@ def kunos_circuit(src, ui, kn5_files):
     return None
 
 
+def empty_model(path):
+    """Whether a model is what an interrupted download or a full disk leaves: no bytes, or zeros where it starts"""
+    with open(path, 'rb') as fh:
+        head = fh.read(6)
+    return len(head) < 6 or not any(head)
+
+
 def encrypted_model(src, kn5_files):
     """Why the layout can't be read: an encrypted model among the ones it loads (some paid mods'), or None. One that an
     extension encrypted starts as a plain kn5 does, but is a decoy (`ext_encrypted_kn5`)"""
@@ -537,7 +544,7 @@ def ext_encrypted_kn5(path):
     """Whether the kn5 at `path` is one an extension's KN5 encryption made: after its node tree, where a plain
     kn5 ends, come the named blocks holding the real model (`ver.<mesh>.x`, `tex.<texture>.d`, `met.user.a`,
     `acd.checksum.e`), and the kn5 before them is a decoy. Walked by seeking, reading only the records' heads (as
-    scripts/cars/ac-car-info.ts `kn5ExtEncrypted` does); a file the walk can't follow is not called encrypted"""
+    scripts/cars/ac-car-info.ts `kn5Tail` does); a file the walk can't follow is not called encrypted"""
     size = os.path.getsize(path)
     with open(path, 'rb') as fh:
         pos = [6]
@@ -975,6 +982,9 @@ def auto_entry(tid, src, layout=None, settings=None, classify=lambda name: None)
 
     cfg = {'folder': folder, 'layout_dir': lay}
     kn5, ini, model_notes, placed = models(src, lay)
+    empty = next((f for f in kn5 if empty_model(os.path.join(src, f))), None)
+    if empty:
+        raise EntryError(f'its model "{empty}" is an empty file: the mod\'s download or its unpacking was cut short, so get it again')
     locked = encrypted_model(src, kn5)
     if locked:
         raise EntryError(f'refused: {locked}. An encrypted model can\'t be converted.')

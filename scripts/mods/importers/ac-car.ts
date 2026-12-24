@@ -17,17 +17,17 @@ import { VEHICLE_MODELS } from '../../../src/lib/cars/vehicle-models';
 import { MAX_CAR_LIVERIES, MOD_CAR_CLASSES, type ModSkin } from '../../../src/lib/mods/mod-manifest';
 import { VEHICLE_CLASS_OF } from '../../../src/lib/cars/vehicle-class';
 import type { VehicleModelId } from '../../../src/types/f1';
-import { carModelPath, findKn5, kn5IsPlain, kunosContent, kunosSound, readLicence, readUiCar } from '../../cars/ac-car-info';
-import { acCarFacts, BASE_MODELS, chooseBaseModel, chooseCarClass, drivablePhysics, notCarriedLines, uiCarFacts, type AcPhysicsPatch } from '../../cars/ac-physics-patch';
+import { carModelPath, findKn5, kn5Refusal, kunosContent, kunosSound, readLicence, readUiCar } from '../../cars/ac-car-info';
+import { acCarFacts, BASE_MODELS, chooseBaseModel, chooseCarClass, drivablePhysics, notCarriedLines, uiCarFacts, type AcPhysicsPatch, type DrivablePhysics } from '../../cars/ac-physics-patch';
 import { classBase, classLabel, classOption } from '../lib/car-classes';
 import { ffbWords, fitFfbReference, withFfbReference } from '../lib/ffb-fit';
 import { ModData } from '../../lib/mod-data';
 import { packageCar, type CarSkinSource } from '../lib/car-package';
 import { importTarget, PACKAGE_USAGE, parseImportArgs, type Importer } from '../lib/importer';
 import { carriedName, creditLicence, licenceTextFiles, mergeReadings, PERSONAL_USE_NOTE, statementFiles, type LicenceReading } from '../lib/licences';
-import { localIdFrom, packageCredit } from '../lib/manifest-file';
+import { fitText, localIdFrom, packageCredit } from '../lib/manifest-file';
 import { report } from '../lib/package-check';
-import { runPython } from '../lib/toolchain';
+import { runPython, stepReason } from '../lib/toolchain';
 
 /** What port_ac_car.py --report writes */
 interface PortReport {
@@ -132,9 +132,12 @@ function runStep(script: string, args: string[], packages: string[], work: strin
   } catch (err) {
     console.log(`      ${(err as Error).message.slice(0, 400)}`);
     const why = existsSync(failure) ? readFileSync(failure, 'utf8').trim() : '';
-    throw new Error(why || (err as Error).message.split(':')[0]);
+    throw new Error(why || stepReason(err));
   }
 }
+
+/** Said of a car whose data the converter can't make sense of */
+const unreadPhysics = (err: unknown) => warn(`its physics data couldn't be read (${stepReason(err)}), so it drives as the base model it is matched to, with none of its own physics`);
 
 /** A step's start, as the launcher's Mods panel reads it */
 const step = (what: string) => console.log(`==> ${what}`);
@@ -182,7 +185,7 @@ export function carModel(carDir: string, lod0: string | undefined, parent?: stri
   const named = lod0?.trim();
   const found = findKn5(carDir, named);
   if (!named || (found && (found === `${basename(carDir)}.kn5` || found === carModelPath(carDir, named)))) {
-    if (!found) throw new Error(`${carDir}: no model (.kn5) in the folder, so the car's body can't be made`);
+    if (!found) throw new Error(`${basename(carDir)}: no model (.kn5) in the folder, so the car's body can't be made`);
     return { kn5: found };
   }
   const there = lod0Elsewhere(carDir, named);
@@ -259,20 +262,31 @@ function skinIds(ids: string[]): string[] {
  * A livery's name as the package's manifest takes it (80 UTF-16 units at most), cut between characters and ended with
  * a "…" when it is longer
  */
-function liveryName(s: { number: string; name: string; folder?: string; id: string }): string {
-  const full = (s.number ? `#${s.number} ` : '') + (s.name || s.folder || s.id);
-  if (full.length <= 80) return full;
-  let cut = '';
-  for (const c of full) {
-    if (cut.length + c.length > 79) break;
-    cut += c;
-  }
-  return `${cut.trimEnd()}…`;
-}
+const liveryName = (s: { number: string; name: string; folder?: string; id: string }): string => fitText((s.number ? `#${s.number} ` : '') + (s.name || s.folder || s.id), 80) || s.id;
 
 const swatchOf = (s: string[]): ModSkin['swatch'] => (s.length >= 2 ? [s[0], s[1]] : [s[0] ?? '#808080', s[0] ?? '#808080']);
 
+/**
+ * The cars beside this one its import reads from: the one whose model lods.ini names (`../<car>/<model>.kn5`), and the
+ * one ui_car.json makes it a version of (`parent`) when it brings no model or no sound of its own
+ */
+export function neighbourCars(carDir: string): string[] {
+  const folder = basename(carDir).toLowerCase();
+  const out: string[] = [];
+  const add = (name: string | undefined) => {
+    if (name && /^[^\\/:*?"<>|]+$/.test(name) && !name.startsWith('.') && name.toLowerCase() !== folder && !out.some((x) => x.toLowerCase() === name.toLowerCase())) out.push(name);
+  };
+  const ui = readUiCar(carDir);
+  const named = new ModData(carDir).text('lods.ini', 'LOD_0', 'FILE')?.trim();
+  const away = named ? /^\.\.[\\/]+([^\\/]+)[\\/]+[^\\/].*\.kn5$/i.exec(named) : null;
+  if (away) add(away[1]);
+  const here = named ? carModelPath(carDir, named) !== null : findKn5(carDir, undefined) !== null;
+  if ((!here && !away) || !soundBanks(carDir, basename(carDir)).length) add(ui.parent);
+  return out;
+}
+
 const importer: Importer = {
+  needs: neighbourCars,
   summary: 'an Assetto Corsa car mod (its content/cars/<car> folder): body, liveries, sound and physics',
   usage: `<car folder> [--class <class>] [--base <model>] [--no-physics] [--skins all|<skin,skin,…>] [--id <car id>]
   --class <class>          the game's class it joins in the menus: ${MOD_CAR_CLASSES.join(', ')} (default: its kind,
@@ -300,25 +314,28 @@ ${PACKAGE_USAGE}`,
     const lodFiles = mod.sections('lods.ini').map((s) => mod.text('lods.ini', s, 'FILE') ?? '').filter(Boolean);
     // Kunos's own cars convert from the player's own copy of Assetto Corsa, for that player alone: the package is always
     // for personal use (never shareable, so never in a catalogue), whatever the folder's files say
-    const kunos = kunosContent(carDir, ui, lodFiles);
+    const kunos = kunosContent(carDir, ui, mod.renamedFrom ? [...lodFiles, `${mod.renamedFrom}.kn5`] : lodFiles);
     if (kunos) console.log(`  Kunos Simulazioni's own car (${kunos}): converted from your copy of Assetto Corsa, for your own use only`);
     // A car whose data its author locked (Content Manager's or an extension's protection, or a data.acd with
     // another key) imports all the same: its own body, liveries and sound, driving as the base model it is matched to
     // (by its ui_car.json) with none of its own physics. Any other folder without car data is not a car
-    if (!mod.present && !mod.locked) throw new Error(`${carDir}: ${mod.missing ?? 'no car data (data/ or data.acd with car.ini)'}`);
+    if (!mod.present && !mod.locked) throw new Error(`${basename(carDir)}: ${mod.missing ?? 'no car data (data/ or data.acd with car.ini)'}`);
     const locked = !mod.present;
+    if (mod.renamedFrom) console.log(`  its folder was renamed: its data.acd reads by the name it had, ${mod.renamedFrom}`);
     if (locked) warn(`${mod.missing}. It drives as the base model it is matched to, with none of its own physics`);
     const model = carModel(carDir, mod.text('lods.ini', 'LOD_0', 'FILE'), ui.parent);
     const kn5 = model.kn5;
-    if (!kn5IsPlain(join(carDir, kn5))) throw new Error(`refused: ${kn5} is encrypted, as some paid mods are (by the game's format or by an extension): it can't be read. An unencrypted copy from the mod's author would convert`);
+    const unreadable = kn5Refusal(join(carDir, kn5));
+    if (unreadable) throw new Error(unreadable);
     if (model.note) console.log(`  ${model.note}`);
     if (model.warning) warn(model.warning);
     if (values.base && !BASE_MODELS.includes(values.base as VehicleModelId)) throw new Error(`--base ${values.base}: the bases are ${BASE_MODELS.join(', ')}`);
     const askedClass = classOption(values.class);
 
     // The package: named for the author and the car, its credit with what the author allows
-    const folder = basename(carDir);
-    const name = ui.name ?? folder;
+    // By the folder's own name when it was renamed: the same car downloaded again ("ks_car (1)") is one package, not two
+    const folder = mod.renamedFrom ?? basename(carDir);
+    const name = fitText(ui.name, 80) || fitText(folder, 80);
     const licence = readLicence(carDir, ui);
     const creditFor = (r: LicenceReading) => {
       const terms = kunos ? { license: 'unknown', licenseUrl: undefined, note: PERSONAL_USE_NOTE } : creditLicence(r);
@@ -326,10 +343,19 @@ ${PACKAGE_USAGE}`,
     };
     const credit = creditFor(licence.reading);
     const localId = localIdFrom(values.id ?? name);
-    const { info, packageDir } = importTarget(values, { author: credit.author, name, credit, description: ui.description?.slice(0, 1000), folder: carDir });
+    const { info, packageDir } = importTarget(values, { author: credit.author, name, credit, description: ui.description, folder });
 
     // Physics: the patch, checked as the game checks it, then driven
-    const facts = locked ? uiCarFacts(ui) : acCarFacts(mod, ui);
+    let facts = uiCarFacts(ui);
+    let readable = !locked;
+    if (readable) {
+      try {
+        facts = acCarFacts(mod, ui);
+      } catch (err) {
+        unreadPhysics(err);
+        readable = false;
+      }
+    }
     let physics: AcPhysicsPatch | null = null;
     let ownPhysicsFailed = false;
     // A class asked for (--class) with no base named starts on that class's base, when the car drives the same wheels
@@ -337,11 +363,20 @@ ${PACKAGE_USAGE}`,
     const chosen = chooseBaseModel(facts).base;
     const classStart = askedClass && !values.base && facts.traction === 'RWD' && VEHICLE_CLASS_OF[chosen] !== askedClass ? (classBase(askedClass) ?? undefined) : undefined;
     let base = (values.base as VehicleModelId | undefined) ?? classStart ?? chosen;
-    if (!values['no-physics'] && !locked) {
+    let fitted: DrivablePhysics | null = null;
+    if (!values['no-physics'] && readable) {
       step('Testing the physics');
       // The base chosen for it, and when its physics don't drive there, the next bases that suit it (none past one named
       // with --base)
-      const fitted = await drivablePhysics(carDir, { base: values.base as VehicleModelId | undefined, prefer: classStart, ui, lap: true });
+      try {
+        fitted = await drivablePhysics(carDir, { base: values.base as VehicleModelId | undefined, prefer: classStart, ui, lap: true });
+      } catch (err) {
+        // Data this converter can't make sense of: the car on its base's physics, as a locked one is
+        unreadPhysics(err);
+        ownPhysicsFailed = true;
+      }
+    }
+    if (fitted) {
       physics = fitted.patch;
       const drive = fitted.drive;
       base = physics.base;
@@ -356,6 +391,7 @@ ${PACKAGE_USAGE}`,
           (drive.brakeStopped ? `${drive.brakeFromKmh}→0 km/h in ${drive.brakeM.toFixed(0)} m (${drive.brakeG.toFixed(2)} g)` : `no stop from ${drive.brakeFromKmh} km/h`) +
           (drive.lap ? `; a RISE lap on the autopilot ${drive.lap.done ? `${drive.lap.lapS.toFixed(2)} s` : 'not finished'}` : ''),
       );
+      if (drive.lapWhy) console.log(`  not lapped: ${drive.lapWhy}`);
       if (drive.ok) for (const w of new Set(physics.warnings)) warn(w);
       else {
         const also = fitted.tried.map((t) => t.base).filter((b) => b !== physics?.base);
@@ -377,7 +413,7 @@ ${PACKAGE_USAGE}`,
       }
       // Its full force at the wheel, fitted on its lap of RISE as the game's own ports' are (lib/ffb-fit.ts)
       if (physics) {
-        const ffb = await fitFfbReference(physics.profile);
+        const ffb = await fitFfbReference(physics.profile).catch((err: unknown) => ({ why: stepReason(err) }));
         if (!('why' in ffb)) physics = { ...physics, file: { ...physics.file, profile: withFfbReference(physics.file.profile as Record<string, unknown>, ffb.referenceNm) } };
         console.log(ffbWords(ffb));
       }
@@ -491,7 +527,7 @@ ${PACKAGE_USAGE}`,
       try {
         makeThumbs(thumbs, work);
       } catch (err) {
-        warn(`its pictures couldn't be made (${(err as Error).message.split(':')[0]}), so the car browser shows it without them`);
+        warn(`its pictures couldn't be made (${stepReason(err)}), so the car browser shows it without them`);
       }
       // The first livery's preview, else the badge
       const thumb = [previewThumb, badgeThumb].find((f) => existsSync(f));
@@ -526,9 +562,9 @@ ${PACKAGE_USAGE}`,
         info,
         car: {
           localId,
-          title: name.slice(0, 80),
-          sub: [ui.year, bhp, traction].filter(Boolean).join(' · ').slice(0, 120),
-          badge: (ui.brand ?? name).slice(0, 16),
+          title: name,
+          sub: fitText([ui.year, bhp, traction].filter(Boolean).join(' · '), 120),
+          badge: fitText(ui.brand, 16) || fitText(name, 16),
           classId,
           year: ui.year && ui.year >= 1890 && ui.year <= 2100 ? ui.year : new Date().getFullYear(),
           base,

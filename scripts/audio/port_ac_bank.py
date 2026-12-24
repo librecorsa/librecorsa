@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import errno
 import io
 import json
 import math
@@ -4919,6 +4920,9 @@ def port_auto(banks: list[Path], out_dir: Path, limiter: float, idle: float, boo
         except ValueError:
             problems.append(_unreadable_bank(path))
             continue
+        except OSError as err:
+            problems.append(f"{path.name} couldn't be opened ({err.strerror or err})")
+            continue
         samples = sample_list(bank.items)
         left_out: set[int] = set()
         cfg = None
@@ -4940,8 +4944,12 @@ def port_auto(banks: list[Path], out_dir: Path, limiter: float, idle: float, boo
                     print(f"  {path.name}: its engine events couldn't be followed ({why}): its sample names say which samples are the engine", file=sys.stderr)
                     planned = "names"
                     continue
-                if not isinstance(err, ValueError):
+                if isinstance(err, MemoryError):
                     raise
+                if not isinstance(err, ValueError):
+                    # Its tables are damaged: the car's next bank may be sound
+                    problems.append(f"{path.name}: its engine events can't be read ({type(err).__name__}: {err})")
+                    break
                 if planned == "names":
                     # Names that say nothing ("0000"…, FMOD Studio's builds leave them out): the events' own loops
                     print(f"  {path.name}: {err}: its engine events say which samples are the engine", file=sys.stderr)
@@ -5099,4 +5107,8 @@ if __name__ == "__main__":
         raise
     except Exception as err:
         traceback.print_exc()
+        if isinstance(err, MemoryError):
+            _stopped("the computer ran out of memory reading it")
+        if isinstance(err, OSError) and err.errno == errno.ENOSPC:
+            _stopped("the disk is full: free some space, then convert it again")
         _stopped(f"{type(err).__name__}: {err}")

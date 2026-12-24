@@ -11,6 +11,7 @@
  *   npm run mod -- catalogue <folder of zips>  writes a catalogue of packed packages the game's Mods panel offers
  *   npm run mod -- import                      lists the importers: content from other games and tools to packages
  *   npm run mod -- import <name> …             runs one (scripts/mods/importers/<name>.ts)
+ *   npm run mod -- needs <name> <folder>       the folders beside it an import of it reads from too
  *   npm run mod -- from-circuit <built id> …   packages a circuit the converters built in public/tracks/
  *   npm run mod -- from-car <spec.json>        packages a converted car, as the spec describes it
  *
@@ -32,7 +33,7 @@ import { importTarget, PACKAGE_ONLY_USAGE, parsePackageArgs, type Importer } fro
 import { localIdFrom, packageCredit } from "./lib/manifest-file";
 import { writeModsIndex } from "./lib/mods-index";
 import { checkPackage, hashFolder, report } from "./lib/package-check";
-import { BUILT_TRACKS_DIR, DEFAULT_MODS_DIR } from "./lib/toolchain";
+import { BUILT_TRACKS_DIR, DEFAULT_MODS_DIR, systemReason } from "./lib/toolchain";
 import type { ModManifest } from "../../src/lib/mods/mod-manifest";
 import { zipPackage } from "./lib/zip-writer";
 
@@ -77,6 +78,7 @@ const USAGE: Record<string, string> = {
                                            (--base-url: where the zips are served, default beside the catalogue;
                                             --out: default catalogue.json in the folder)`,
   import: "npm run mod -- import [<name> …]          (no name: list the importers; <name> --help: one's options)",
+  needs: "npm run mod -- needs <importer> <folder>   (the folders beside it an import reads from too, one a line: the launcher asks)",
   "from-circuit": `npm run mod -- from-circuit <built id> [--id <circuit id>]
 ${PACKAGE_ONLY_USAGE}`,
   "from-car": "npm run mod -- from-car <spec.json>      (scripts/mods/lib/car-package.ts CarPackageOptions, paths relative to it)",
@@ -236,6 +238,11 @@ async function main(): Promise<Ended> {
     return succeeded(packageSummary(packageDir));
   }
 
+  if (command === "needs" && args.length === 2) {
+    for (const folder of (await loadImporter(args[0])).needs?.(resolve(args[1])) ?? []) console.log(`needs: ${folder}`);
+    return { code: 0 };
+  }
+
   if (command === "from-circuit" && args[0] && !args[0].startsWith("-")) {
     const [builtId, ...rest] = args;
     const { values } = parsePackageArgs(rest, { id: { type: "string" } });
@@ -307,5 +314,5 @@ void main().then(end, (err: unknown) => {
   // The error as it was always shown (a refusal's text is the importer's own), then its reason
   const message = err instanceof Error ? err.message : String(err);
   console.error(message);
-  end(failed(reasonOf(message)));
+  end(failed(systemReason(err) ?? reasonOf(message)));
 });

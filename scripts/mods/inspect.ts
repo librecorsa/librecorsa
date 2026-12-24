@@ -20,7 +20,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { VehicleModelId } from "../../src/types/f1";
-import { kn5IsPlain, kunosContent, kunosSound, readLicence, readUiCar, type UiCar } from "../cars/ac-car-info";
+import { kn5Refusal, kunosContent, kunosSound, readLicence, readUiCar, type UiCar } from "../cars/ac-car-info";
 import { acCarFacts, chooseBaseModel, chooseCarClass, drivablePhysics, groupNotCarried, uiCarFacts, type AcCarFacts, type AcPhysicsPatch, type Unmapped } from "../cars/ac-physics-patch";
 import { classLabel } from "./lib/car-classes";
 import { ModData, readCarDataWithReason } from "../lib/mod-data";
@@ -189,7 +189,7 @@ async function inspectCar(carDir: string, opts: { lap: boolean }): Promise<Inspe
   try {
     model = carModel(carDir, mod.text("lods.ini", "LOD_0", "FILE"), ui.parent);
   } catch (err) {
-    const why = (err as Error).message.replace(`${carDir}: `, "");
+    const why = (err as Error).message.replace(`${basename(carDir)}: `, "");
     say(`model: none (${why})`);
     return wont(`${folder} won't convert: ${why}`);
   }
@@ -197,7 +197,8 @@ async function inspectCar(carDir: string, opts: { lap: boolean }): Promise<Inspe
   say(`model: ${model.kn5} (${(statSync(kn5Path).size / 1024 / 1024).toFixed(1)} MB)`);
   if (model.note) say(model.note);
   if (model.warning) warn(model.warning);
-  if (!kn5IsPlain(kn5Path)) return wont(`${folder} won't convert: refused: ${model.kn5} is encrypted, as some paid mods are (by the game's format or by an extension): it can't be read. An unencrypted copy from the mod's author would convert`);
+  const unreadable = kn5Refusal(kn5Path);
+  if (unreadable) return wont(`${folder} won't convert: ${unreadable}`);
 
   // The base model and the physics, as the importer chooses and checks them
   const facts = locked ? uiCarFacts(ui) : acCarFacts(mod, ui);

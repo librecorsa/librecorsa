@@ -9,12 +9,14 @@
  *   npx tsx scripts/verify/verify-mod-tools.ts
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packageCircuit } from "../mods/lib/circuit-package";
 import { packageCar } from "../mods/lib/car-package";
-import { IMPORTED_FROM, packageCredit, writeManifest } from "../mods/lib/manifest-file";
+import { fitText, IMPORTED_FROM, packageCredit, writeManifest } from "../mods/lib/manifest-file";
+import { swapFolder } from "../mods/lib/package-swap";
+import { stepReason, systemReason } from "../mods/lib/toolchain";
 import { checkPackage, hashFolder } from "../mods/lib/package-check";
 import { zipPackage } from "../mods/lib/zip-writer";
 import { importTarget } from "../mods/lib/importer";
@@ -23,7 +25,9 @@ import { MOD_CAR_CLASSES, packageHash, sha256Hex } from "../../src/lib/mods/mod-
 import { classBase, classOption, classSoundCar, PHYSICS_BASES } from "../mods/lib/car-classes";
 import { aiCheckWords, withCircuitDefaults } from "../mods/lib/circuit-build";
 import { engineLevelDb, soundLevelWords } from "../mods/lib/sound-level";
-import { ffbWords, fitFfbReference, RISE_TRACK_PATH, riseTrackData, withFfbReference } from "../mods/lib/ffb-fit";
+import { ffbWords, fitFfbReference, RISE_TRACK_PATH, riseForFit, riseTrackData, withFfbReference } from "../mods/lib/ffb-fit";
+import { riseShort } from "../mods/importers/sd-car";
+import { driveCheck } from "../cars/ac-physics-patch";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { VEHICLE_MODELS } from "../../src/lib/cars/vehicle-models";
@@ -195,6 +199,66 @@ write(join(carSrc, "skins", "blue", "paint.png"), "png");
 symlinkSync(join(tmp, "outside.glb"), join(carSrc, "skins", "blue", "linked.png"));
 asCheck("a livery folder holding a symbolic link is refused", refuses(() => packageCar({ ...carOpts, skins: [{ id: "blue", name: "Blue", swatch: ["#0000cc", "#111111"], dir: join(carSrc, "skins", "blue") }] }), /symbolic link/), carIntact());
 
+// --- A package is replaced whole or not at all (lib/package-swap.ts) ---
+{
+  const mods = join(tmp, "swap");
+  const dir = join(mods, "jdoe.swap");
+  const opts = { ...carOpts, packageDir: dir, info: { ...info, id: "jdoe.swap" } };
+  const glb = (text: string) => {
+    const p = join(tmp, "swap-src", `${text}.glb`);
+    write(p, text);
+    return p;
+  };
+  const has = () => readFileSync(join(dir, "cars", "gt-x", "gt-x.glb"), "utf8");
+  const listing = () => readFileSync(join(dir, "mod.json"), "utf8");
+  const leftovers = () => readdirSync(mods).filter((f) => f.startsWith(".")).concat(readdirSync(dir).filter((f) => f.startsWith(".")));
+  packageCar({ ...opts, model: glb("first") });
+  packageCar({ ...opts, model: glb("second") });
+  check("a car imported again replaces the one there, and leaves nothing behind", has() === "second" && leftovers().length === 0, leftovers().join());
+  const before = listing();
+  const worse = packageCar({ ...opts, car: { ...opts.car, title: "Worse", physicsPatch: { config: { chassis: { totalMassKg: -5 } } } }, model: glb("third") });
+  check("one that fails the game's checks leaves the version there, files and listing", !worse.checked.ok && has() === "second" && listing() === before && checkPackage(dir).ok && leftovers().length === 0, worse.checked.problems.join("; "));
+  const swap = { packageDir: dir, target: join(dir, "cars", "gt-x"), packageFiles: ["mod.json"] };
+  const thrown = (at: "fill" | "finish") =>
+    refuses(
+      () =>
+        swapFolder({
+          ...swap,
+          fill(into) {
+            write(join(into, "gt-x.glb"), "half");
+            if (at === "fill") throw new Error("the disk is full");
+          },
+          finish() {
+            write(join(dir, "mod.json"), "{");
+            throw new Error("the disk is full");
+          },
+        }),
+      /disk is full/,
+    );
+  asCheck("one that stops while its files are copied leaves the version there", thrown("fill"), has() === "second" && listing() === before && leftovers().length === 0);
+  asCheck("... and one that stops while its listing is written", thrown("finish"), has() === "second" && listing() === before && leftovers().length === 0);
+  // Ended (the power, a cancelled conversion) between the two renames: the installed folder is aside
+  mkdirSync(join(mods, ".jdoe.swap.gt-x.new"), { recursive: true });
+  renameSync(join(dir, "cars", "gt-x"), join(mods, ".jdoe.swap.gt-x.old"));
+  asCheck("one that was ended half way is put back by the next, which fails too", thrown("fill"), has() === "second" && leftovers().length === 0);
+  write(join(dir, "mod.json"), before.slice(0, 40));
+  const mended = packageCar({ ...opts, model: glb("fourth") });
+  check("a damaged mod.json is written afresh, not a failed import", mended.checked.ok && has() === "fourth" && JSON.parse(listing()).cars.length === 1, mended.checked.problems.join("; "));
+
+  const long = `${"x".repeat(78)}🏎🏎🏎`;
+  check("a mod's own text is cut between characters, without control characters", fitText(long, 80) === `${"x".repeat(78)}…` && fitText(" a\u0000\tb\ud83c ", 80) === "a b\ufffd" && fitText("a\r\nb", 80, true) === "a\nb" && fitText(undefined, 80) === undefined);
+  const wild = packageCar({ ...opts, info: { ...opts.info, credit: packageCredit({ author: `${long}${long}`, license: "x".repeat(300), note: "y".repeat(900) }) }, model: glb("fifth") });
+  check("a credit longer than a package takes is cut, not refused after the conversion", wild.checked.ok, wild.checked.problems.join("; "));
+
+  const full = Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+  check("a full disk is said in plain words", /disk is full/.test(systemReason(full) ?? "") && stepReason(full) === systemReason(full));
+  check(
+    "a step's reason keeps a Windows path whole, and never the command it ran",
+    stepReason(new Error("C:\\mods\\car.kn5: it can't be read\n(x failed (exit 1): uv run python)")) === "C:\\mods\\car.kn5: it can't be read" &&
+      stepReason(new Error("scripts/cars/port.py failed (exit 1): uv run python -P scripts/cars/port.py C:\\a")) === "scripts/cars/port.py stopped without saying why",
+  );
+}
+
 // --- The game's classes: each has a base model and a sound to borrow (lib/car-classes.ts) ---
 {
   const bases = MOD_CAR_CLASSES.map((c) => ({ c, base: classBase(c) }));
@@ -311,7 +375,9 @@ void (async () => {
   const acCar = join(acRoot, "cars", "test_gt");
   for (const [f, text] of Object.entries(AC_CAR_DATA)) write(join(acCar, "data", f), text);
   write(join(acCar, "ui", "ui_car.json"), JSON.stringify({ name: "Test GT", class: "race", tags: ["gt3", "rwd"], year: 2019, author: "J. Doe", specs: { acceleration: "4.1s 0-100", topspeed: "260 km/h" } }));
-  write(join(acCar, "test_gt.kn5"), "sc6969 the model");
+  // A whole model with nothing in it: version 5, no textures, no materials, an empty root node
+  const words = (...n: number[]) => Buffer.from(Int32Array.from(n).buffer);
+  write(join(acCar, "test_gt.kn5"), Buffer.concat([Buffer.from("sc6969"), words(5, 0, 0, 1, 0, 0), Buffer.alloc(1 + 64, 1)]));
   for (const skin of ["red", "blue"]) write(join(acCar, "skins", skin, "preview.jpg"), "jpg");
   const carBefore = listing(acCar);
   const car1 = inspected(acCar);
@@ -390,6 +456,17 @@ void (async () => {
     const patched = withFfbReference({ config: { chassis: { totalMassKg: 900 } } }, 480) as { config: { chassis: Record<string, number> } };
     check("... and goes into the physics patch beside what it holds", patched.config.chassis.ffbReferenceNm === 480 && patched.config.chassis.totalMassKg === 900);
   } else console.log(`SKIP  the wheel's full-force fit (RISE Motordrome isn't here: ${DEFAULT_TRACK_FILE})`);
+
+  // RISE's files are in no clone nor in the launcher: the drive checks lap it on its data all the same. Without that lap
+  // a car that slides is never found out, and a Speed Dreams car wasn't imported at all
+  const rise = await riseForFit();
+  if ("why" in rise) console.log(`SKIP  the drive checks' lap of RISE (${rise.why})`);
+  else {
+    const drive = await driveCheck(VEHICLE_MODELS["ligier-jsp4"].simProfile!, { lap: true });
+    check("the drive check laps RISE wherever its data comes from", drive.lap?.done === true && drive.lapWhy === undefined && drive.lap.lapS > 40, `${drive.lap?.lapS.toFixed(2)} s; ${drive.problems.join("; ")}`);
+    const short = await riseShort();
+    check("... and so does the Speed Dreams importer's", (short?.track.samples.length ?? 0) > 100);
+  }
 
   rmSync(tmp, { recursive: true, force: true });
   if (failed) {

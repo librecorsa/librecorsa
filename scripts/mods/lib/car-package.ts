@@ -5,15 +5,16 @@
  * Every id and path is checked before anything is deleted or written (package-paths.ts): ids as mod.json takes them,
  * every target inside the package, every source a plain file (a link in a livery or sound folder is refused).
  */
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, extname, join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, relative } from "node:path";
 import { isSafeModPath } from "../../../src/lib/mods/mod-manifest";
 import type { ModCar, ModCarClass, ModCredit, ModSkin } from "../../../src/lib/mods/mod-manifest";
 import { PACKAGE_FILE } from "../../../src/lib/mods/mod-store";
 import { MOD_PHYSICS_FORMAT } from "../../../src/lib/mods/mod-physics";
-import { readOrStartManifest, withCar, writeManifest, type PackageInfo } from "./manifest-file";
+import { PACKAGE_FILES, readOrStartManifest, withCar, writeManifest, type PackageInfo } from "./manifest-file";
 import { checkPackage, relPath, walk, type Checked } from "./package-check";
-import { assertLocalId, packageTarget, sourceFile } from "./package-paths";
+import { assertLocalId, isInside, packageTarget, sourceFile } from "./package-paths";
+import { swapFolder } from "./package-swap";
 
 /** Texture files a livery folder may hold (and its thumb.webp) */
 const SKIN_FILE = /\.(png|jpe?g|webp|ktx2)$/i;
@@ -134,18 +135,8 @@ export function packageCar(opts: CarPackageOptions): PackagedCar {
   // Validate package id and existing mod.json before deleting or writing any files
   const manifest = readOrStartManifest(opts.packageDir, opts.info);
 
-  rmSync(target, { recursive: true, force: true });
-  mkdirSync(target, { recursive: true });
-  for (const c of copies) {
-    mkdirSync(dirname(c.to), { recursive: true });
-    copyFileSync(c.from, c.to);
-  }
-
-  let physics: ModCar["physics"] = car.base;
-  if (car.physicsPatch && Object.keys(car.physicsPatch).length) {
-    writeFileSync(join(target, "physics.json"), `${JSON.stringify({ format: MOD_PHYSICS_FORMAT, profile: car.physicsPatch }, null, 2)}\n`);
-    physics = { base: car.base, file: `${folder}/physics.json` };
-  }
+  const patched = car.physicsPatch && Object.keys(car.physicsPatch).length > 0;
+  const physics: ModCar["physics"] = patched ? { base: car.base, file: `${folder}/physics.json` } : car.base;
 
   const entry: ModCar = {
     id: localId,
@@ -161,6 +152,23 @@ export function packageCar(opts: CarPackageOptions): PackagedCar {
     sound,
     ...(car.credit ? { credit: car.credit } : {}),
   };
-  writeManifest(opts.packageDir, withCar(manifest, entry), opts.info.importedFrom);
-  return { contentId: `mod:${opts.info.id}/${localId}`, checked: checkPackage(opts.packageDir), skipped };
+  const copy = (from: string, to: string) => {
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(from, to);
+  };
+  const checked = swapFolder({
+    packageDir: opts.packageDir,
+    target,
+    packageFiles: PACKAGE_FILES,
+    fill(into) {
+      for (const c of copies) if (isInside(target, c.to)) copy(c.from, join(into, relative(target, c.to)));
+      if (patched) writeFileSync(join(into, "physics.json"), `${JSON.stringify({ format: MOD_PHYSICS_FORMAT, profile: car.physicsPatch }, null, 2)}\n`);
+    },
+    finish() {
+      for (const c of copies) if (!isInside(target, c.to)) copy(c.from, c.to);
+      writeManifest(opts.packageDir, withCar(manifest, entry), opts.info.importedFrom);
+      return checkPackage(opts.packageDir);
+    },
+  });
+  return { contentId: `mod:${opts.info.id}/${localId}`, checked, skipped };
 }

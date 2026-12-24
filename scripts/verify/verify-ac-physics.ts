@@ -11,6 +11,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stallSpeedRpm } from '../../src/lib/sim/stall-controller';
 import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import type { VehicleModelId } from '../../src/types/f1';
 import { modSimProfile } from '../../src/lib/mods/mod-physics';
@@ -122,6 +123,13 @@ async function main(): Promise<void> {
 
   const noIdle = acPhysicsPatch(variant('noidle', { 'engine.ini': (t) => t.replace('MINIMUM=1000', 'MINIMUM=0') }), { base: 'bmw-m1-procar' });
   check('an idle of 0: a quarter of the limiter, at most 1000 rpm', noIdle.profile.config.engine.idleRpm === 1000);
+
+  const crawls = acPhysicsPatch(variant('slowidle', { 'engine.ini': (t) => t.replace('MINIMUM=1000', 'MINIMUM=1') }), { base: 'bmw-m1-procar' });
+  const veteran = acPhysicsPatch(variant('veteran', { 'engine.ini': (t) => t.replace('MINIMUM=1000', 'MINIMUM=100').replace('LIMITER=8500', 'LIMITER=1500') }), { base: 'bmw-m1-procar' });
+  const slow = [crawls, veteran].map((x) => x.profile.config.engine.idleRpm);
+  check('an idle under the speed the game calls stalled (an electric car\'s 1 rpm, a 1906 racer\'s 100): above it, so the car pulls away', slow[0] === 1000 && slow[1] === 400 && slow.every((x) => x > stallSpeedRpm(x)), slow.join());
+  const away = await driveCheck(crawls.profile);
+  check('... and it drives', away.ok, away.problems.join('; '));
 
   const dying = acPhysicsPatch(variant('traffic', { 'power.lut': () => '0|100\n1000|150\n2000|120\n2500|0\n8500|0\n' }), { base: 'bmw-m1-procar' });
   const m1 = VEHICLE_MODELS['bmw-m1-procar'].simProfile!.config;

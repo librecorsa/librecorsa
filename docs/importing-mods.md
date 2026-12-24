@@ -28,6 +28,8 @@ The offline launcher converts circuits and cars from other games into mod packag
 
 If a conversion fails, the panel leads with a plain-language reason (such as an encrypted model or missing file) and the step where it stopped. The full output, including any Python traceback, stays under **Details** for bug reports.
 
+In a pack, an item that fails doesn't stop the others: they are converted, and the panel names what wasn't and why. A package you already have is only replaced once the new version is complete, so a conversion that fails, is cancelled, or runs out of disk space leaves the installed one as it was.
+
 Converted packages preserve the source's credit and licence, shown when conversion finishes. Nothing in the import folder is ever executed: the launcher copies or extracts files into a temporary working copy before running the converter and deletes that copy afterwards. See [launcher/README.md](../launcher/README.md) for how the launcher keeps this safe.
 
 **Import .zip** in the **Mods** panel (**Import .zip, .7z or .rar** in the launcher) is for LibreCorsa mod packages only, not files from other games. If you select an Assetto Corsa or Speed Dreams download there by mistake (including a 7z or RAR archive renamed to `.zip`), the panel identifies it and, in the launcher, offers **Put it in the import folder** to move it to **Convert from another game**.
@@ -212,13 +214,16 @@ The package ID is generated from the author and circuit name (override with `--p
 npm run mod -- import ac-car <car folder> [--class <class>] [--base <model>] [--no-physics] [--skins all|<skin,skin,…>]
 ```
 
-Pass the car's folder (`content/cars/<car>`) containing `data/` or `data.acd`. Preserve the original folder name, as packed `data.acd` archives are keyed by it. When both exist, `data.acd` is read first (matching Assetto Corsa), falling back to `data/` only if `data.acd` cannot be read.
+Pass the car's folder (`content/cars/<car>`) containing `data/` or `data.acd`. Preserve the original folder name, as packed `data.acd` archives are keyed by it. When both exist, `data.acd` is read first (matching Assetto Corsa), falling back to `data/` only if `data.acd` cannot be read. A folder renamed after the download (`my_car (1)`, `my_car - Copy`) still converts when its original name can be told from its own files.
+
+Some cars use another car's model or sound (a second version of the same car, say). The importer looks for that car beside this one, as in `content/cars/`; the launcher looks for it in the same pack, then in the rest of the import folder. Without it, the car converts with a warning, or fails naming the car it needs when nothing is left to draw.
 
 One command builds the complete package:
 
 - **Body:** Converts the 3D model to LibreCorsa's car rig. If a preset exists in `scripts/cars/port_ac_car.py`, it is used; otherwise the importer detects tyres (via tyre shader, name, or outermost wheel ring), paint (via material name and skin overrides), and windscreen glass automatically and logs its choices. If any detection is wrong, add a preset in `scripts/cars/port_ac_car.py` (see [Porting cars](PORTING-CARS.md)).
 - **Liveries:** Converts every skin, or only those listed in `--skins` (the first becomes the model's baked default paint). Each skin's `preview.jpg` serves as its thumbnail, and the first skin's preview (or the car badge) serves as the car thumbnail.
-- **Sound:** Converts the FMOD bank in `sfx/` by matching sample names. Without a bank or `ffmpeg`, the car uses its base model's sound.
+- **Damaged files:** Triangles with impossible positions are left out, and a missing colour texture is drawn grey, with a warning. A model cut short by an interrupted download is refused by name: get the mod again.
+- **Sound:** Converts the FMOD bank in `sfx/` by matching sample names. Without a bank, or with a damaged one, the car uses its base model's sound.
 - **Physics:** Converts the car's data into a physics patch on a built-in base model (see [Custom physics patches](modding.md#custom-physics-patches)). The base model is selected from drivetrain, class, tags, year, mass, and power: four-wheel-drive cars always use `nissan-r32-jtcc` and front-wheel-drive cars use `liana` or `vw-scirocco-gtx`; street cars with no race-class tags (such as a McLaren F1 or 911 GT3 RS) map to road cars; remaining cars map by class (open-wheelers to `f12026-car`, prototypes to `lc-lmdh` or `mtr-496r`, modern GTs to `amg-gt3`, 1990s GTs to `nissan-r33-jgtc`, classic racers to `porsche-934-rsr` or `bmw-m1-procar`, and road cars to `liana` or `vw-scirocco-gtx`). Use `--base` to override. The importer logs any unsupported values, then runs a headless test drive (top speed, full braking, and an autopilot lap of RISE) to verify stability. If the car's brake bias causes a spin under heavy braking or mid-lap, the importer shifts bias forward (up to 75% front) to the first stable value and logs the adjustment. If it still fails, the importer tries other base models with the same driven wheels and reports which one succeeded. A car that fails on every base still imports using the first base model's unmodified physics, with a warning. When `--base` is specified explicitly, the importer keeps that base and stops if the test fails; try another `--base` or pass `--no-physics` to use the base model's physics directly.
 - **Class:** The class the car joins in the menus comes from what kind of car it is: its class, tags and name in `ui_car.json`, not its base model.
   - A street car is a road car.
