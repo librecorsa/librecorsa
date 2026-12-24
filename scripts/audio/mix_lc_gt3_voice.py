@@ -16,8 +16,9 @@ sill.
 - **Its own gear changes**: recorded ones slowed, a bang through the pipes on the way up, a thud on the way down.
 
 The gear whine and the final drive's are recorded too, from the Euro NASCAR's own transmission recording, in place of
-the present bank's synthesized loops (`recorded_whine`). The skid, traction control, wind, tyre and bodywork loops are
-the present bank's, untouched.
+the present bank's synthesized loops (`recorded_whine`). The traction control is the present bank's (the Ligier's). The
+base game's own recordings are left out (`own_recordings_only`): skid, wind and tyre rolling, which the game then plays
+its own way, and the Ligier's half of the bodywork loop.
 
   uv run --python 3.14 --no-project --with numpy --with scipy --with fsb5 python3 -P scripts/audio/mix_lc_gt3_voice.py \
     --voice B --own <lc-gt3 bank> --present <the mixed bank> --v8 <euronascar bank> --six <ligier-jsp4 bank> \
@@ -56,12 +57,15 @@ def _script(name: str):
 # The recorded whine: Pessio Garage's Euro NASCAR `transmission` sample, its strongest tone and the two stretches of it
 # (s) the flanks are cut from; levels as the synthesized loops it takes the place of (RMS), trimmed so that the whine
 # alone, played by the game's player, is as loud (A-weighted) as theirs was (`WHINE_TRIM_DB`)
-WHINE_SAMPLE = "transmission"
-WHINE_HZ = 1100.0
-WHINE_FROM_S = {"drive": 4.2, "coast": 11.2}
-WHINE_LOOP_S = 1.2
+# (its `TRANNY_MED_ON`: the bank's sample named `transmission` is the base game's, carried by many authors' banks)
+WHINE_SAMPLE = "TRANNY_MED_ON"
+WHINE_HZ = 1680.0
+WHINE_FROM_S = {"drive": 0.0, "coast": 1.0}
+WHINE_LOOP_S = 1.0
+# The tone and its two harmonics lifted out of the recording's hiss (Hz, dB, Q)
+WHINE_PEAKS = [(WHINE_HZ, 9.0, 6.0), (2 * WHINE_HZ, 7.0, 8.0), (3 * WHINE_HZ, 5.0, 10.0)]
 WHINE_RMS = {"drive": 0.0696, "coast": 0.0692, "final_on": 0.035, "final_off": 0.028}
-WHINE_TRIM_DB = {"ext": 0.4, "int": 0.8, "final": 0.0}
+WHINE_TRIM_DB = {"ext": -0.3, "int": -0.2, "final": 0.0}
 # Both sides of a loop at a lower Vorbis quality than one side alone: the bank stays under the sound suite's 3.4 MB
 STEREO_QUALITY = 3
 
@@ -353,6 +357,21 @@ def one_shots(args: argparse.Namespace, manifest: dict, voice: dict) -> None:
         encode(args.ffmpeg, y, args.out / o["file"])
 
 
+def own_recordings_only(args: argparse.Namespace, manifest: dict) -> None:
+    """Out with the base game's own recordings, which many unrelated authors' banks carry (compared by content): the
+    skid, the wind and the tyres' rolling, for which the game has its own sound where a bank has none; and the bodywork
+    loop as the Euro NASCAR's alone, whose recording no other bank has"""
+    gone = []
+    for key in ("skid", "wind", "tyreRolling"):
+        spec = manifest.pop(key, None) or {}
+        gone += [spec["file"]] if "file" in spec else [v["file"] for v in spec.values()]
+    for name in gone:
+        (args.out / name).unlink(missing_ok=True)
+    theirs = json.loads((args.v8 / "manifest.json").read_text())["bodywork"]
+    shutil.copyfile(args.v8 / theirs["file"], args.out / "bodywork.ogg")
+    manifest["bodywork"] = {**{k: v for k, v in theirs.items() if k != "fsbName"}, "file": "bodywork.ogg"}
+
+
 def recorded_whine(args: argparse.Namespace, manifest: dict) -> None:
     """The gear pairs' mesh (outside and cockpit) and the final drive from one recording, pitched by the gearbox: the
     player plays a pair at the input shaft's speed over its `shaftHz`, so each gear's teeth set how high it sings"""
@@ -365,9 +384,14 @@ def recorded_whine(args: argparse.Namespace, manifest: dict) -> None:
     # the speed
     x = M.filt(P.ensure_2d(x).mean(axis=1), 500, 6500, 4)
 
-    def loop(at_s: float, level: float) -> np.ndarray:
+    def loop(at_s: float, level: float, speed: float = 1.0) -> np.ndarray:
         part = x[int(at_s * RATE) : int((at_s + WHINE_LOOP_S + 0.6) * RATE)]
-        y = P.make_seamless_loop(part[:, None].astype(np.float32), WHINE_LOOP_S, 0.2, RATE)[:, 0]
+        y = P.make_seamless_loop(part[:, None].astype(np.float32), WHINE_LOOP_S, 0.2, RATE)[:, 0].astype(np.float64)
+        y = resonate(y[:, None], WHINE_PEAKS)[:, 0]
+        if speed != 1.0:
+            y = M.resample(np.tile(y, 3), speed)
+            third = len(y) // 3
+            y = y[third : 2 * third]
         return F1.level_loop(y, level, peak_ceiling=0.8)
 
     for f in [*args.out.glob("mesh_*.ogg"), *args.out.glob("trans_*.ogg")]:
@@ -380,12 +404,13 @@ def recorded_whine(args: argparse.Namespace, manifest: dict) -> None:
             {"shaftHz": round(WHINE_HZ / (teeth * reduction), 3), "drive": f"whine_drive_{view}.ogg", "coast": f"whine_coast_{view}.ogg"}
             for teeth in car.GEAR_TEETH
         ]
-    # The final drive's mesh turns at the road's speed: the recording's tone is that mesh's at this many km/h
+    # The final drive's mesh turns at the road's speed, far lower: the recording at half speed, whose tone is that
+    # mesh's at this many km/h
     mesh_hz_at_180 = 180 / car.KMH_PER_RADS / (2 * np.pi) * car.RING_TEETH
-    speed = round(180 * WHINE_HZ / mesh_hz_at_180, 1)
+    speed = round(180 * 0.5 * WHINE_HZ / mesh_hz_at_180, 1)
     manifest["transmission"] = []
     for layer, flank in (("on", "drive"), ("off", "coast")):
-        y = loop(WHINE_FROM_S[flank], WHINE_RMS[f"final_{layer}"] * db(WHINE_TRIM_DB["final"]))
+        y = loop(WHINE_FROM_S[flank], WHINE_RMS[f"final_{layer}"] * db(WHINE_TRIM_DB["final"]), speed=0.5)
         F1.encode_ogg(args.ffmpeg, y, args.out / f"whine_final_{layer}.ogg")
         manifest["transmission"].append(
             {"file": f"whine_final_{layer}.ogg", "layer": layer, "drivetrainSpeed": speed, "channels": 1, "rms": round(M.rms(y), 4)}
@@ -435,6 +460,7 @@ def main() -> None:
             e["channels"] = 2
     one_shots(args, manifest, voice)
     recorded_whine(args, manifest)
+    own_recordings_only(args, manifest)
     # The limiter: the ignition cutting, from the new cockpit's top loop
     x = M.decode(args.ffmpeg, args.out / "engine_int_on_8000.ogg")
     n = int(0.78 * RATE)

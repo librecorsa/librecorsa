@@ -281,9 +281,12 @@ recordings are the same in both mods, so they come from Assetto Corsa and not fr
 `scripts/audio/mix_lc_gt3_voice.py --voice B`, on top of the mixed bank, makes the recordings the only thing heard: the
 simulated engine's loops just time them. It is stereo, a bank of cylinders a side, with formants, balance, resonances,
 drive, overrun and gear changes of its own; it reads slower recordings (deeper), brings up the NASCAR's cross-plane
-rumble and drives harder. The gearbox and final-drive whine are cut from the Euro NASCAR's transmission recording and
-pitched by the gearing, in place of the synthesized loops of the sections below. Voice A (closer to the mixed bank)
-stays in the script. Against the Ligier's and the NASCAR's banks the third-octave shape differs by 5-9 dB RMS on
+rumble and drives harder. The gearbox and final-drive whine are cut from a transmission recording in the Euro NASCAR's
+bank (`TRANNY_MED_ON`) and pitched by the gearing, in place of the synthesized loops of the sections below. No
+recording that unrelated authors' banks share (compared by content across the mod banks on hand: the base game's) is in
+it: the skid, wind and tyre rolling loops are left out, and the game plays its own squeal, wind and road noise. Voice A
+(closer to the mixed bank) stays in the script. The mixed bank it is built from (`mix_lc_gt3_bank.py`) still carries
+those shared recordings and is not for shipping. Against the Ligier's and the NASCAR's banks the third-octave shape differs by 5-9 dB RMS on
 average, and no loop steps at its wrap. Through the gears, played in stereo, it sits within about 1.5 dB of the AMG GT3
 and the BMW M4.
 
