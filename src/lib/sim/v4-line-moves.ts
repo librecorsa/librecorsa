@@ -25,6 +25,12 @@ export const V4_LINE_MOVES: Readonly<Record<string, readonly V4LineMove[]>> = {
       moves: [0, -0.03, -0.19, -0.49, -0.76, -0.96, -1.09, -1.11, -1.04, -0.89, -0.68, -0.46, -0.23, 0.08, 0.49, 0.87, 1.28, 1.6, 1.77, 1.74, 1.53, 1.17, 0.77, 0.38, 0, -0.34, -0.61, -0.87, -1.11, -1.22, -1.14, -0.89, -0.52, -0.13, 0.24, 0.47, 0.56, 0.48, 0.29, -0.04, -0.48, -1, -1.47, -1.87, -2.05, -1.99, -1.72, -1.32, -0.9, -0.49, -0.15, 0, 0],
     },
   ],
+  monaco: [
+    // The exit at 2615-2621 m, before the line. The car runs up to 1.5 m outside its own line here and brushed the left
+    // barrier: the LC26 lost 9 km/h and a GT3 4 km/h. Held further from that side over the exit
+    { line: "f1", from: 2560, moves: [0, 0.1, 0.35, 0.6, 0.8, 0.9, 0.9, 0.8, 0.6, 0.35, 0.1, 0, 0] },
+    { line: "gt3", from: 2560, moves: [0, 0.1, 0.35, 0.6, 0.8, 0.9, 0.9, 0.8, 0.6, 0.35, 0.1, 0, 0] },
+  ],
   riverside: [
     // The esses at 930-1040 m. The GT3s' line all but straightens at 936 m and turns its hardest 20 m on: the Chaparrals,
     // the 934 and the M1 slid off by 7-20 m on the left. Moved to the line of least sideways g, and least change of it,
