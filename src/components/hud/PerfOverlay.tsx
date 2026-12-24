@@ -17,7 +17,7 @@ const LABEL = "text-[10px] leading-none font-bold tracking-[0.1em] whitespace-no
 const VALUE = "text-[12px] leading-none font-semibold whitespace-nowrap phone:text-[10px]";
 const ROW = "flex items-baseline justify-between gap-2";
 /** The big rows in two columns (Advanced on a phone: three, to end above the pads) */
-const PAIR = "grid grid-cols-2 gap-x-6 gap-y-2 border-t border-white/7 px-4 py-2 phone:gap-x-4 phone:gap-y-1 phone:px-3 phone:py-1.5";
+const PAIR = "grid grid-cols-2 gap-x-6 gap-y-2 border-t border-white/7 px-4 py-2 phone:gap-x-4 phone:gap-y-0.5 phone:px-3 phone:py-1";
 
 const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off"> }> = ({ level }) => {
   const tx = useTranslations("hud.perf");
@@ -35,7 +35,8 @@ const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off"> }> = (
     </div>
   );
   const group = (children: React.ReactNode) => (
-    <div data-perf-group className="flex break-inside-avoid flex-col gap-1.5 pb-2.5 phone:gap-0.5 phone:pb-1.5">
+    // (on a phone a group may run on into the next column: the panel has to end above the pads)
+    <div data-perf-group className="flex break-inside-avoid flex-col gap-1.5 pb-2.5 phone:break-inside-auto phone:gap-0.5 phone:pb-1">
       {children}
     </div>
   );
@@ -48,11 +49,11 @@ const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off"> }> = (
       aria-label={tx("label")}
       data-perf-overlay={level}
       className={`lc-mono pointer-events-none bg-lc-void/90 text-lc-chalk tabular-nums ${
-        basic ? "" : advanced ? "w-[392px] phone:w-[480px]" : "w-[392px] phone:w-56"
+        basic ? "" : advanced ? "w-[392px] phone:w-[500px]" : "w-[392px] phone:w-56"
       }`}
     >
       {/* The big number, the frame's time beside it. Fixed room for both: nothing moves from 99 to 100 */}
-      <div className={`flex items-baseline ${basic ? "gap-2 px-2.5 py-1.5" : "gap-3 px-4 pt-2.5 pb-2 phone:px-3 phone:py-1.5"}`} dir="ltr">
+      <div className={`flex items-baseline ${basic ? "gap-2 px-2.5 py-1.5" : "gap-3 px-4 pt-2.5 pb-2 phone:px-3 phone:py-1"}`} dir="ltr">
         <span data-perf="fps" className={`min-w-[7ch] leading-none font-semibold whitespace-nowrap ${basic ? "text-[13px]" : "text-[30px] phone:text-[18px]"}`}>
           {tx("waiting")}
         </span>
@@ -67,7 +68,7 @@ const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off"> }> = (
           </div>
           {/* The graph reads left to right, oldest first, in every language */}
           <div className="border-t border-white/7 px-4 py-2 phone:px-3 phone:py-1">
-            <canvas dir="ltr" aria-hidden className={`lc-mono block h-24 w-full ${advanced ? "phone:h-8" : "phone:h-10"}`} />
+            <canvas dir="ltr" aria-hidden className={`lc-mono block h-24 w-full ${advanced ? "phone:h-6" : "phone:h-10"}`} />
           </div>
           <div data-perf-group className={`${PAIR} ${advanced ? "phone:grid-cols-3" : "phone:grid-cols-1"}`}>
             {row("quality")}
@@ -75,7 +76,7 @@ const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off"> }> = (
             {row("renderer")}
           </div>
           {advanced ? (
-            <div className="columns-2 gap-6 border-t border-white/7 px-4 pt-2.5 phone:columns-3 phone:gap-4 phone:px-3 phone:pt-1.5">
+            <div className="columns-2 gap-6 border-t border-white/7 px-4 pt-2.5 phone:columns-3 phone:gap-4 phone:px-3 phone:pt-1">
               {group(
                 <>
                   {row("script")}
