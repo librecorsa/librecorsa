@@ -83,7 +83,16 @@
     "triggerPedals": "يتطلب دواسات على الزنادات",
     "touchScreen": "يتطلب شاشة لمس",
     "mouseSteer": "يتطلب التوجيه بالفأرة",
-    "mousePedals": "يتطلب الدواسات بالفأرة"
+    "mousePedals": "يتطلب الدواسات بالفأرة",
+    "keysAndTouchButtons": "للمفاتيح وأزرار اللمس فقط",
+    "carsOwnAids": "لا يعمل مع نظامَي TC وABS «{preset}»",
+    "tcOff": "يعمل عند إيقاف TC",
+    "absOff": "يعمل عند إيقاف ABS",
+    "tcOrAbsOff": "يعمل عند إيقاف TC أو ABS",
+    "needsPedalHelp": "يتطلب {throttle} أو {brake}",
+    "padStickOnly": "لعصا وحدة التحكم فقط",
+    "phoneTiltSteers": "التوجيه بإمالة الهاتف",
+    "needsPadAssist": "يتطلب {assist}"
   },
   "rows": {
     "assistLevel": {

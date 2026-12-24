@@ -83,7 +83,16 @@
     "triggerPedals": "Exige pedais nos gatilhos",
     "touchScreen": "Exige tela de toque",
     "mouseSteer": "Exige direção com mouse",
-    "mousePedals": "Exige pedais com mouse"
+    "mousePedals": "Exige pedais com mouse",
+    "keysAndTouchButtons": "Só teclas e botões de toque",
+    "carsOwnAids": "Não com TC e ABS “{preset}”",
+    "tcOff": "Funciona com o TC desligado",
+    "absOff": "Funciona com o ABS desligado",
+    "tcOrAbsOff": "Funciona com o TC ou o ABS desligado",
+    "needsPedalHelp": "Exige {throttle} ou {brake}",
+    "padStickOnly": "Só para o analógico do controle",
+    "phoneTiltSteers": "A inclinação do celular dirige",
+    "needsPadAssist": "Exige {assist}"
   },
   "rows": {
     "assistLevel": {

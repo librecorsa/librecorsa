@@ -43,6 +43,7 @@ import {
   freeLookRows,
   gamepadEvents,
   steerStick,
+  tiltSteersOff,
   triggerRumble,
   triggerSlip,
   vibration,
@@ -120,6 +121,8 @@ export function InputCheckCard() {
 export const steeringFeel = (label: string): RowDef => choice("tiles", {
   id: "padSensitivity",
   label,
+  // The feels set the stick's speed and dead zone, which the phone's tilt goes round
+  off: tiltSteersOff,
   // Read when drawn, so the feels' names are in the current language
   options: () =>
     (Object.keys(PAD_SENSITIVITY) as PadSensitivity[]).map((id) => ({

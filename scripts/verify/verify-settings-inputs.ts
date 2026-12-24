@@ -1,0 +1,144 @@
+/**
+ * The settings rows only some inputs use, per input in use (input/inputs-in-use.ts and the `off` rules in
+ * settings/defs.ts): Pedal help acts on keys and buttons only and steps aside for the car's TC and ABS; the steering
+ * assists act on keys and on a stick; the phone's tilt goes round the stick. A row is off only when nothing in use needs it.
+ */
+import assert from "node:assert/strict";
+import {
+  brakeHelp,
+  controllerFineTuning,
+  controllerSteerAssist,
+  keyAssistRowOff,
+  padAssistRowOff,
+  pedalHelpStrength,
+  throttleHelp,
+} from "../../src/components/settings/defs";
+import { steeringFeel } from "../../src/components/menu/steps/ControllerStep";
+import type { SettingsEnv } from "../../src/components/settings/env";
+import { DRIVEN_KEEP_S, noteDevicePicked, noteDriving, resetInputsInUse } from "../../src/lib/input/inputs-in-use";
+import { DEFAULT_PLAYER_SETTINGS, type PlayerSettings } from "../../src/lib/settings/player-settings";
+
+let failed = 0;
+const check = (name: string, fn: () => void) => {
+  try {
+    fn();
+    console.log(`PASS  ${name}`);
+  } catch (err) {
+    failed++;
+    console.log(`FAIL  ${name}\n      ${err instanceof Error ? err.message : String(err)}`);
+  }
+};
+
+/** A plugged-in standard controller and a touch screen, or neither */
+function hardware(pad: boolean, touch: boolean) {
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { getGamepads: () => (pad ? [{ mapping: "standard" }] : []) } });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => ({ matches: touch }) } });
+}
+
+const noAids = { tc: 0, abs: 0 };
+const env = (over: Partial<PlayerSettings> = {}, carAids = noAids) =>
+  ({ settings: { ...DEFAULT_PLAYER_SETTINGS, assistPreset: "semi_pro", ...over }, carAids, vehicleModel: "amg-gt3" }) as unknown as SettingsEnv;
+
+const steeringSpeed = controllerFineTuning.find((r) => r.id === "steeringRate")!;
+const deadzone = controllerFineTuning.find((r) => r.id === "deadzone")!;
+const feel = steeringFeel("feel");
+
+/** Which rows are greyed: T/B/S the pedal helps and strength, K the keyboard's assist, A the pad's switch, R its sliders */
+function greyed(e: SettingsEnv): string {
+  const rows: [string, string | null | undefined][] = [
+    ["T", throttleHelp.off!(e)],
+    ["B", brakeHelp.off!(e)],
+    ["S", pedalHelpStrength.off!(e)],
+    ["K", keyAssistRowOff(e)],
+    ["A", controllerSteerAssist.off!(e)],
+    ["R", padAssistRowOff(e)],
+  ];
+  return rows.filter(([, off]) => off).map(([id]) => id).join("");
+}
+
+const frame = 1 / 60;
+const drove = (keys: boolean, pad: boolean, touch: boolean, seconds = 1) => {
+  for (let t = 0; t < seconds; t += frame) noteDriving(frame, { keys, pad, touch });
+};
+const fresh = (pad = false, touch = false) => {
+  resetInputsInUse();
+  hardware(pad, touch);
+};
+
+check("a keyboard alone: the keyboard's rows live, the controller's greyed", () => {
+  fresh();
+  assert.equal(greyed(env()), "AR");
+});
+check("a controller chosen: the pedal helps and the keyboard's assist greyed, the controller's live", () => {
+  fresh(true);
+  assert.equal(greyed(env({ device: "controller" })), "TBSK");
+  assert.equal(throttleHelp.off!(env({ device: "controller" })), "Keys and touch buttons only");
+});
+check("a controller driven with the device left on Keyboard: the same", () => {
+  fresh(true);
+  assert.equal(greyed(env()), "", "before driving, either may be used");
+  drove(false, true, false);
+  assert.equal(greyed(env()), "TBSK");
+});
+check("keys next to a controller: both live; the keys forgotten a minute of driving after their last use", () => {
+  fresh(true);
+  drove(true, true, false);
+  assert.equal(greyed(env()), "");
+  drove(false, true, false, DRIVEN_KEEP_S + 1);
+  assert.equal(greyed(env()), "TBSK");
+});
+check("picking a device forgets what drove before", () => {
+  fresh(true);
+  drove(false, true, false);
+  noteDevicePicked("keyboard");
+  assert.equal(greyed(env()), "AR");
+});
+check("a wheel: nothing of the pedal helps or the assists; keys next to it bring the keyboard's back", () => {
+  fresh();
+  assert.equal(greyed(env({ device: "wheel" })), "TBSKAR");
+  drove(true, false, false);
+  assert.equal(greyed(env({ device: "wheel" })), "AR");
+});
+check("mouse steering with the buttons as pedals keeps the pedal helps under a controller", () => {
+  fresh(true);
+  const mouse = { device: "controller" as const, mouseSteer: true, mousePedals: { ...DEFAULT_PLAYER_SETTINGS.mousePedals, mode: "buttons" as const } };
+  assert.equal(greyed(env(mouse)), "K");
+});
+check("touch: buttons have both helps; sliders none, auto accelerate only the throttle's; neither has a stick", () => {
+  const touch = (patch: Partial<PlayerSettings["touch"]>) => env({ touch: { ...DEFAULT_PLAYER_SETTINGS.touch, ...patch } });
+  fresh(false, true);
+  assert.equal(greyed(touch({ layout: "buttons", tiltSteer: false, autoThrottle: false })), "AR");
+  assert.equal(greyed(touch({ layout: "sliders", tiltSteer: false, autoThrottle: false })), "TBSKAR");
+  assert.equal(greyed(touch({ layout: "sliders", tiltSteer: true, autoThrottle: true })), "BKAR");
+  assert.equal(greyed(touch({ layout: "buttons", tiltSteer: true, autoThrottle: false })), "KAR");
+});
+check("phone tilt with a controller: everything the tilt goes round is greyed, and says so", () => {
+  fresh(true, true);
+  const tilt = env({ device: "controller", padTuning: { ...DEFAULT_PLAYER_SETTINGS.padTuning, phoneTilt: true } });
+  assert.equal(greyed(tilt), "TBSKAR");
+  for (const row of [controllerSteerAssist, steeringSpeed, deadzone, feel]) assert.equal(row.off!(tilt), "Phone tilt steers", row.id);
+});
+check("the steering assist off: its preset, sliders and Steering speed wait for it; the switch and dead zone stay", () => {
+  fresh(true);
+  const off = env({ device: "controller", gamepadAssist: false });
+  assert.equal(padAssistRowOff(off), "Needs Controller steering assist");
+  assert.equal(steeringSpeed.off!(off), "Needs Controller steering assist");
+  assert.equal(controllerSteerAssist.off!(off), null);
+  assert.equal(deadzone.off!(off), null);
+});
+check("Pedal help steps aside for the car's TC and ABS, and for the car's own aids", () => {
+  fresh();
+  assert.equal(throttleHelp.off!(env({}, { tc: 3, abs: 0 })), "Works with TC off");
+  assert.equal(brakeHelp.off!(env({}, { tc: 3, abs: 0 })), null);
+  assert.equal(brakeHelp.off!(env({}, { tc: 0, abs: 3 })), "Works with ABS off");
+  assert.equal(pedalHelpStrength.off!(env({}, { tc: 3, abs: 3 })), "Works with TC or ABS off");
+  assert.equal(throttleHelp.off!(env({ assistPreset: "pro" })), "Not with “Car’s own” TC & ABS");
+});
+check("the strength waits for a help that is switched on", () => {
+  fresh();
+  const keyboardTuning = { ...DEFAULT_PLAYER_SETTINGS.keyboardTuning, exitAssist: false, brakeAssist: false };
+  assert.equal(pedalHelpStrength.off!(env({ keyboardTuning })), "Needs Throttle help or Brake help");
+});
+
+console.log(failed ? `\n${failed} check(s) failed` : "\nall settings-input checks passed");
+process.exit(failed ? 1 : 0);

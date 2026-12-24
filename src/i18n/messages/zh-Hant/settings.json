@@ -83,7 +83,16 @@
     "triggerPedals": "需要將踏板設於扳機鍵",
     "touchScreen": "需要觸控螢幕",
     "mouseSteer": "需要啟用滑鼠轉向",
-    "mousePedals": "需要啟用滑鼠踏板"
+    "mousePedals": "需要啟用滑鼠踏板",
+    "keysAndTouchButtons": "僅適用於按鍵與觸控按鈕",
+    "carsOwnAids": "TC 與 ABS 為「{preset}」時無效",
+    "tcOff": "關閉 TC 時生效",
+    "absOff": "關閉 ABS 時生效",
+    "tcOrAbsOff": "關閉 TC 或 ABS 時生效",
+    "needsPedalHelp": "需要啟用「{throttle}」或「{brake}」",
+    "padStickOnly": "僅適用於控制器搖桿",
+    "phoneTiltSteers": "正在以手機傾斜轉向",
+    "needsPadAssist": "需要啟用「{assist}」"
   },
   "rows": {
     "assistLevel": {

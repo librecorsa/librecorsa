@@ -83,7 +83,16 @@
     "triggerPedals": "Benötigt Trigger-Pedale",
     "touchScreen": "Benötigt einen Touchscreen",
     "mouseSteer": "Benötigt Mauslenkung",
-    "mousePedals": "Benötigt Mauspedale"
+    "mousePedals": "Benötigt Mauspedale",
+    "keysAndTouchButtons": "Nur für Tasten und Touch-Tasten",
+    "carsOwnAids": "Nicht mit TC & ABS „{preset}“",
+    "tcOff": "Wirkt bei ausgeschalteter TC",
+    "absOff": "Wirkt bei ausgeschaltetem ABS",
+    "tcOrAbsOff": "Wirkt ohne TC oder ABS",
+    "needsPedalHelp": "Benötigt {throttle} oder {brake}",
+    "padStickOnly": "Nur für den Controller-Stick",
+    "phoneTiltSteers": "Die Handy-Neigung lenkt",
+    "needsPadAssist": "Benötigt {assist}"
   },
   "rows": {
     "assistLevel": {

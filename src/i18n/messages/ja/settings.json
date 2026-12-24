@@ -83,7 +83,16 @@
     "triggerPedals": "トリガーペダルが必要です",
     "touchScreen": "タッチスクリーンが必要です",
     "mouseSteer": "マウスステアリングが必要です",
-    "mousePedals": "マウスペダルが必要です"
+    "mousePedals": "マウスペダルが必要です",
+    "keysAndTouchButtons": "キーとタッチボタンのみ",
+    "carsOwnAids": "TC・ABSが「{preset}」では無効",
+    "tcOff": "TCオフで作動します",
+    "absOff": "ABSオフで作動します",
+    "tcOrAbsOff": "TCかABSがオフで作動します",
+    "needsPedalHelp": "{throttle}か{brake}が必要です",
+    "padStickOnly": "コントローラーのスティックのみ",
+    "phoneTiltSteers": "スマホの傾きで操舵中",
+    "needsPadAssist": "{assist}が必要です"
   },
   "rows": {
     "assistLevel": {

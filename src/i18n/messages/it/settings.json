@@ -83,7 +83,16 @@
     "triggerPedals": "Richiede pedali a trigger",
     "touchScreen": "Richiede un touchscreen",
     "mouseSteer": "Richiede lo sterzo con il mouse",
-    "mousePedals": "Richiede i pedali con il mouse"
+    "mousePedals": "Richiede i pedali con il mouse",
+    "keysAndTouchButtons": "Solo tasti e pulsanti touch",
+    "carsOwnAids": "Non con TC e ABS «{preset}»",
+    "tcOff": "Funziona con il TC spento",
+    "absOff": "Funziona con l’ABS spento",
+    "tcOrAbsOff": "Funziona con TC o ABS spento",
+    "needsPedalHelp": "Richiede {throttle} o {brake}",
+    "padStickOnly": "Solo per la levetta del controller",
+    "phoneTiltSteers": "Sterza l’inclinazione del telefono",
+    "needsPadAssist": "Richiede {assist}"
   },
   "rows": {
     "assistLevel": {

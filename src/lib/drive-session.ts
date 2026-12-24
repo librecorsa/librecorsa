@@ -209,6 +209,7 @@ import { buildNeutralTelemetryPacket, buildTelemetryPacket, chassisAngles, Telem
 import { telemetryCarFigures } from "@/lib/input/telemetry-car";
 import { clearTouchInputs, touchInput } from "@/lib/input/touch-input";
 import { autoBrakeDemand, autoThrottleHeld } from "@/lib/input/touch-drive-assist";
+import { noteDevicePicked, noteDriving } from "@/lib/input/inputs-in-use";
 import { ScreenWakeLock } from "@/lib/screen-wake-lock";
 import { restsInNeutral } from "@/lib/sim/neutral-spawn";
 import { carHasClosedCockpit, cockpitRainVolumeFor, createRainFx, dryWindscreen, RAIN_BEAMS, RAIN_STREAK_LAMPS, type CockpitRainVolume, type RainLight } from "@/lib/render/rain-fx";
@@ -8764,6 +8765,7 @@ export class DriveSession {
       if (settingsNow.device !== prevSettingsDevice) {
         prevSettingsDevice = settingsNow.device;
         lastDrivingInput = null;
+        noteDevicePicked(settingsNow.device);
       }
       if (
         (lastDrivingInput === "touch" && !touchInput.active) ||
@@ -8782,6 +8784,13 @@ export class DriveSession {
         setting: legacyAsWheel ? "wheel" : settingsNow.device,
       });
       if (driving) {
+        // Every input that moved the car, not only the one the lap is filed under: keys next to a wheel or a controller
+        // still need their settings rows (inputs-in-use.ts)
+        noteDriving(dtSeconds, {
+          keys: keys.left || keys.right || keys.up || keys.down || keys.half || keys.halfBrake,
+          pad: device.source !== "wheel" && (gamepadThrottle > 0.02 || gamepadBrake > 0.02 || Math.abs(gamepadStick ?? gamepadSteer ?? 0) > 0.05),
+          touch: inputNow === "touch",
+        });
         if (inputNow) {
           lastDrivingInput = inputNow;
           noteDrivingInput(inputNow);

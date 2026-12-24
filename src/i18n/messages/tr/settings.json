@@ -83,7 +83,16 @@
     "triggerPedals": "Tetik pedalları gerekir",
     "touchScreen": "Dokunmatik ekran gerekir",
     "mouseSteer": "Fare ile direksiyon gerekir",
-    "mousePedals": "Fare ile pedal gerekir"
+    "mousePedals": "Fare ile pedal gerekir",
+    "keysAndTouchButtons": "Yalnızca tuşlar ve dokunmatik düğmeler",
+    "carsOwnAids": "“{preset}” TC ve ABS ile çalışmaz",
+    "tcOff": "TC kapalıyken çalışır",
+    "absOff": "ABS kapalıyken çalışır",
+    "tcOrAbsOff": "TC veya ABS kapalıyken çalışır",
+    "needsPedalHelp": "{throttle} veya {brake} gerekir",
+    "padStickOnly": "Yalnızca kontrolcü çubuğu için",
+    "phoneTiltSteers": "Telefon eğimiyle yönlendiriliyor",
+    "needsPadAssist": "{assist} gerekir"
   },
   "rows": {
     "assistLevel": {
