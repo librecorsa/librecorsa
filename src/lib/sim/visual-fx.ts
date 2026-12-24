@@ -1657,6 +1657,11 @@ export class SimVisualFxManager {
     });
   }
 
+  /** The parked rigs of this car shown again, out of sight as they are, for a compile (`hidePrewarmed` after it) */
+  public showPrewarmed(vehicle: VehicleModelId | undefined): void {
+    for (const ghost of [false, true]) for (const rig of this.pool.get(poolKey(vehicle, ghost)) ?? []) rig.root.visible = true;
+  }
+
   /** Parks the pooled rigs out of the render once the warm-up has compiled them */
   public hidePrewarmed(): void {
     for (const rigs of this.pool.values()) for (const rig of rigs) parkRig(rig);
