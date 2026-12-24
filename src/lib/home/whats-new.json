@@ -43,8 +43,8 @@
       "The lap boards now refuse laps that do not cover the circuit's length or whose average speed is impossible.",
       "On hill climbs, backing up for a longer run-up no longer counts: a run has to start from a standstill at the start spot, and the game tells you when it won't count."
     ],
-    "commits": 1216,
-    "lastSha": "69872be80afdbcd8efa87354c9b5debaa7795c8a"
+    "commits": 1217,
+    "lastSha": "fec307f60504d7c2c4c4261d4ede3cd8d4acb85f"
   },
   {
     "date": "2026-12-14",
