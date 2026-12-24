@@ -47,6 +47,10 @@ function check(name: string, ok: boolean, detail = ""): void {
 
 // 1. The address
 check("no address: f, as every player has it", V4_PAD_STEER_DEFAULT === "f" && [null, "", undefined].every((q) => v4PadSteerVariant(q, null) === "f"));
+check(
+  "a build without NEXT_PUBLIC_V4_PAD_STEER, as the game's: f, and ?padsteer=today too",
+  process.env.NEXT_PUBLIC_V4_PAD_STEER === undefined && v4PadSteerVariant("?sim=v4") === "f" && v4PadSteerVariant("?padsteer=today") === "f"
+);
 check("?padsteer=a", v4PadSteerVariant("?sim=v4&padsteer=a") === "a");
 check("?padsteer=B (any case)", v4PadSteerVariant("?padsteer=B") === "b");
 check("?padsteer=%20b%20 (spaces)", v4PadSteerVariant("?padsteer=%20b%20") === "b");
