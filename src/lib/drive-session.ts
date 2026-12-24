@@ -3604,7 +3604,7 @@ export class DriveSession {
           made.pieces.ground = made.play.ground;
           made.play.sim.state.onCrash = (c) => {
             citySound?.crash(c);
-            made.pieces.crash(c, visualFx.debrisSink(), visualFx.debrisShare, made.play.sim.timeS);
+            made.pieces.crash(c, visualFx.crashSink, visualFx.crashShare, made.play.sim.timeS);
           };
           scene.add(group);
           cityTraffic = made;
@@ -11302,7 +11302,7 @@ export class DriveSession {
           drawnPeers,
           driving
         );
-        if (cityTraffic && driving) cityTraffic.pieces.update(visualFx.debrisSink(), cityTraffic.play.sim.timeS, drawDtS);
+        if (cityTraffic && driving) cityTraffic.pieces.update(visualFx.crashSink, cityTraffic.play.sim.timeS, drawDtS);
         fxPeers = visualFx.drawnOnly(drawnPeers, fxPeerScratch);
         // The same wheels' marks on the road itself, and every other car's (not while replaying: they were laid live)
         trackState.update(drawDtS, driving ? fxCar : null, drawnPeers, !replaying && !frozen && !podium.playing);

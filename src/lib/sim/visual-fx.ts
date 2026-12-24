@@ -340,6 +340,14 @@ export class SimVisualFxManager {
     puff: (p: DebrisPuff) =>
       this.spawnPuffRgb(p.x, p.y, p.z, this.debrisPuffVel.set(p.vx, p.vy, p.vz), p.size0, p.size1, p.life, p.r, p.g, p.b, p.alpha),
   };
+  /**
+   * What breaks off a car: its pieces lie on the road for a while, so they are the CPU's shapes on Ultra too (the GPU's
+   * chunks are chips turned to the camera, made for a spray of gravel); its dust and steam go where the debris goes
+   */
+  public readonly crashSink: DebrisSink = {
+    chunk: (c: DebrisChunk) => this.spawnChunks(c),
+    puff: (p: DebrisPuff) => this.debrisSink().puff(p),
+  };
   /** Pieces per thrown chunk on the CPU (High throws two, spread a little, as the GPU expands its spawns) */
   private debrisThicken = 2;
   private readonly chunkSized: DebrisChunk = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: 0, size: 0, r: 0, g: 0, b: 0, bounce: 0, drag: 0, life: 1, shape: 0 };
@@ -980,13 +988,13 @@ export class SimVisualFxManager {
     return wheelSurfaceCode(w.surfaceType, Infinity, w.surfaceKind);
   }
 
-  /** The preset's share of what someone else throws into `debrisSink` (Ultra's GPU makes several of each) */
-  public get debrisShare(): number {
-    return this.gpuSink ? 0.4 : this.debrisChunkRate;
+  /** The preset's share of what someone else throws into `crashSink` */
+  public get crashShare(): number {
+    return this.debrisChunkRate;
   }
 
   /** Where the debris goes this frame: Ultra's GPU particles when they run, else the CPU's pool */
-  public debrisSink(): DebrisSink {
+  private debrisSink(): DebrisSink {
     const gpu = this.gpuSink;
     if (!gpu) return this.cpuDebris;
     if (this.gpuDebrisFor !== gpu || !this.gpuDebris) {
