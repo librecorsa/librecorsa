@@ -42,6 +42,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   // Synced
   [SETTINGS_KEY]: "synced",
   "bugesera.vehicle": "synced",
+  // The car last driven in free roam (settings/car-choice.ts)
+  "librecorsa.freeRoamCar": "synced",
   "bugesera.track": "synced",
   // The 2026 Prototype's tyre setup has the key without a car (tyre-setup.ts)
   "bugesera.tyreSetup": "synced",
@@ -56,6 +58,9 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   // Careers (career/career-state.ts): combined per career, the newer of the two copies of one winning
   "librecorsa.career": "synced",
   "librecorsa.f1ModPhysics": "synced",
+  // How much traffic free roam has, and what hits do to the car there (settings/traffic-level.ts, free-roam-damage.ts)
+  "librecorsa.freeRoamTraffic": "synced",
+  "librecorsa.freeRoamDamage": "synced",
   // Credentials and network: each device keeps its own key and registers it with the account
   "bugesera.driverKey": "device",
   "bugesera.turn": "device",
@@ -130,6 +135,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "librecorsa.vf26Engine": "device",
   // What the AI learnt per corner: it drives back in on this device only
   "librecorsa.ai-learn.v1.<circuit>.<class>.<driver>": "device",
+  // Free roam: the best speed per speed trap and time per sprint, per car (street-events/bests.ts)
+  "librecorsa.streetBests": "device",
   // Laps waiting to post
   "lc.boardMiss": "device",
   // Not game data

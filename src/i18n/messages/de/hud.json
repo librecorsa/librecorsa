@@ -307,6 +307,7 @@
       "raceRunning": "Rennen läuft.",
       "qualifyingRunning": "Qualifying läuft.",
       "waitingForHost": "Warten, bis der Host startet.",
+      "freeRoamHint": "Hier gibt es keine Rennen: Alle fahren, wann sie wollen.",
       "confirmEndQualifying": "Qualifying beenden?",
       "confirmEndRace": "Rennen für alle beenden?",
       "confirmEndQualifyingButton": "Qualifying beenden",
@@ -524,6 +525,7 @@
       "conditions": "Bedingungen",
       "garage": "Garage",
       "corners": "Kurven",
+      "map": "Karte",
       "multiplayer": "Mehrspieler",
       "lapTimes": "Rundenzeiten",
       "feedback": "Feedback"
@@ -536,6 +538,8 @@
       "applyAndRestartDetail": "{start} · mit deinen Änderungen",
       "pending": "Ausstehend",
       "gridStart": "Startaufstellung",
+      "backToStart": "Zurück zum Start",
+      "backOnRoad": "Zurück auf die Straße",
       "rollingStart": "Fliegender Start",
       "standingStart": "Stehender Start",
       "flyingLap": "Fliegende Runde",
@@ -599,7 +603,33 @@
       "skipTrack": "Titel überspringen",
       "graphicsSettings": "Grafikeinstellungen",
       "fullScreen": "Vollbild",
-      "fullScreenEsc": "Esc pausiert weiterhin; Esc gedrückt halten verlässt das Vollbild"
+      "fullScreenEsc": "Esc pausiert weiterhin; Esc gedrückt halten verlässt das Vollbild",
+      "traffic": {
+        "label": "Verkehr",
+        "off": "Aus",
+        "light": "Wenig",
+        "normal": "Normal",
+        "heavy": "Viel",
+        "time": "Nach Tageszeit",
+        "timeDetail": "Viel zu den Stoßzeiten, wenig in der Nacht",
+        "room": "Der Host wählt den Verkehr für den Raum",
+        "autopilot": "Kein Verkehr, solange der Autopilot fährt"
+      },
+      "damage": {
+        "label": "Schäden am Auto",
+        "off": "Zusammenstöße schaden deinem Auto nicht",
+        "reduced": "Zusammenstöße beschädigen dein Auto halb so stark. „Zurück auf die Straße“ repariert es",
+        "full": "Zusammenstöße beschädigen dein Auto wie im Rennen. „Zurück auf die Straße“ repariert es"
+      }
+    },
+    "map": {
+      "title": "Karte",
+      "mapLabel": "Straßenkarte der Stadt, Norden oben",
+      "you": "Du",
+      "others": "Andere Autos",
+      "sprint": "Sprint-Start",
+      "trap": "Blitzer",
+      "finish": "Ziel"
     },
     "corners": {
       "title": "Kurven",
@@ -1188,6 +1218,22 @@
     "low": "Wenig Kraftstoff",
     "critical": "Kraftstoff kritisch",
     "lapsLeft": "Noch {laps} Runden"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · noch keine Bestzeit",
+    "startedBest": "{length} · Bestzeit {time}",
+    "best": "Bestwert {value}",
+    "newBest": "Neuer Bestwert",
+    "newBestBy": "Neue Bestzeit {delta}",
+    "nameBest": "{name} · Bestwert {value}",
+    "autopilot": "Autopilot: zählt nicht als Bestwert",
+    "ended": {
+      "route": "Sprint vorbei: Strecke verlassen",
+      "moved": "Sprint vorbei: Auto wurde versetzt",
+      "car": "Sprint vorbei: Auto gewechselt",
+      "standing": "Sprint vorbei: zu lange gestanden",
+      "quit": "Sprint abgebrochen"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Freie Kamera",
@@ -2024,7 +2070,8 @@
     "retireAsk": "Rennen aufgeben? Zum Bestätigen wiederholen",
     "towTitle": "Abschleppen",
     "towing": "In der Boxengasse, Crew arbeitet · {seconds} s",
-    "recovering": "Streckenposten bergen das Auto · {seconds} s"
+    "recovering": "Streckenposten bergen das Auto · {seconds} s",
+    "road": "Zurück auf die Straße"
   },
   "stallPrompt": {
     "text": "Motor abgewürgt? <b>Auto-Kupplung</b> kuppelt für dich, so geht der Motor nie aus.",
@@ -2172,5 +2219,37 @@
       "almost": "Fast kalibriert",
       "ready": "Kalibriert"
     }
+  },
+  "quickMenu": {
+    "title": "Schnellmenü",
+    "map": "Stadtplan",
+    "sprintStart": "Sprint starten",
+    "sprintGiveUp": "Sprint abbrechen",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Ansicht",
+    "conditions": "Uhrzeit und Wetter",
+    "timeOfDay": "Tageszeit",
+    "weather": "Wetter",
+    "music": "Musik",
+    "musicNext": "Nächstes Stück",
+    "musicOn": "Beim Fahren",
+    "musicVolume": "Lautstärke",
+    "car": "Auto wechseln",
+    "carClass": "Klasse",
+    "carModel": "Auto",
+    "carDrive": "Dieses Auto fahren",
+    "carFromStart": "Ein neues Auto startet am Startpunkt der Karte.",
+    "settings": "Einstellungen",
+    "on": "An",
+    "off": "Aus",
+    "back": "Zurück",
+    "close": "Schließen",
+    "select": "Wählen",
+    "change": "Ändern",
+    "move": "Bewegen",
+    "zoom": "Zoomen",
+    "zoomIn": "Vergrößern",
+    "zoomOut": "Verkleinern",
+    "mapMove": "Zum Auswählen auf eine Markierung bewegen"
   }
 }

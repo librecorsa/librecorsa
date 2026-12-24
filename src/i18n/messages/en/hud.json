@@ -307,6 +307,7 @@
       "raceRunning": "Race in progress.",
       "qualifyingRunning": "Qualifying in progress.",
       "waitingForHost": "Waiting for host to start.",
+      "freeRoamHint": "No races here: everyone can drive whenever they like.",
       "confirmEndQualifying": "End qualifying?",
       "confirmEndRace": "End race for all?",
       "confirmEndQualifyingButton": "End qualifying",
@@ -524,6 +525,7 @@
       "conditions": "Conditions",
       "garage": "Garage",
       "corners": "Corners",
+      "map": "Map",
       "multiplayer": "Multiplayer",
       "lapTimes": "Lap times",
       "feedback": "Feedback"
@@ -536,6 +538,8 @@
       "applyAndRestartDetail": "{start} · with your changes",
       "pending": "Pending",
       "gridStart": "Grid start",
+      "backToStart": "Back to the start",
+      "backOnRoad": "Back on the road",
       "rollingStart": "Rolling start",
       "standingStart": "Standing start",
       "flyingLap": "Flying lap",
@@ -599,7 +603,33 @@
       "skipTrack": "Skip track",
       "graphicsSettings": "Graphics settings",
       "fullScreen": "Full screen",
-      "fullScreenEsc": "Esc still pauses; hold Esc to exit full screen"
+      "fullScreenEsc": "Esc still pauses; hold Esc to exit full screen",
+      "traffic": {
+        "label": "Traffic",
+        "off": "Off",
+        "light": "Light",
+        "normal": "Normal",
+        "heavy": "Heavy",
+        "time": "By time of day",
+        "timeDetail": "Heavy in the rush hours, light at night",
+        "room": "The host chooses the traffic for the room",
+        "autopilot": "No traffic while Autopilot drives"
+      },
+      "damage": {
+        "label": "Car damage",
+        "off": "Hitting things does nothing to your car",
+        "reduced": "Hits damage your car at half strength. Back on the road repairs it",
+        "full": "Hits damage your car as in a race. Back on the road repairs it"
+      }
+    },
+    "map": {
+      "title": "Map",
+      "mapLabel": "Street map of the city, north at the top",
+      "you": "You",
+      "others": "Other cars",
+      "sprint": "Sprint start",
+      "trap": "Speed trap",
+      "finish": "Finish"
     },
     "corners": {
       "title": "Corners",
@@ -1188,6 +1218,22 @@
     "low": "Low fuel",
     "critical": "Fuel critical",
     "lapsLeft": "{laps} laps left"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · no best yet",
+    "startedBest": "{length} · best {time}",
+    "best": "Best {value}",
+    "newBest": "New best",
+    "newBestBy": "New best {delta}",
+    "nameBest": "{name} · best {value}",
+    "autopilot": "Autopilot: doesn't count as a best",
+    "ended": {
+      "route": "Sprint over: you left the route",
+      "moved": "Sprint over: the car was moved",
+      "car": "Sprint over: you changed cars",
+      "standing": "Sprint over: you stood still too long",
+      "quit": "Sprint given up"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Free camera",
@@ -2024,7 +2070,8 @@
     "retireAsk": "Retire from the race? Do it again to confirm",
     "towTitle": "Tow",
     "towing": "In the pits, crew at work · {seconds} s",
-    "recovering": "Marshals recovering the car · {seconds} s"
+    "recovering": "Marshals recovering the car · {seconds} s",
+    "road": "Back on the road"
   },
   "stallPrompt": {
     "text": "Stalling? <b>Auto clutch</b> handles the clutch for you so the engine won't stall.",
@@ -2172,5 +2219,37 @@
       "almost": "Almost calibrated",
       "ready": "Calibrated"
     }
+  },
+  "quickMenu": {
+    "title": "Quick menu",
+    "map": "Street map",
+    "sprintStart": "Start sprint",
+    "sprintGiveUp": "Give up sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "View",
+    "conditions": "Time and weather",
+    "timeOfDay": "Time of day",
+    "weather": "Weather",
+    "music": "Music",
+    "musicNext": "Next piece",
+    "musicOn": "While driving",
+    "musicVolume": "Volume",
+    "car": "Change car",
+    "carClass": "Class",
+    "carModel": "Car",
+    "carDrive": "Drive this car",
+    "carFromStart": "A new car starts where the map does.",
+    "settings": "Settings",
+    "on": "On",
+    "off": "Off",
+    "back": "Back",
+    "close": "Close",
+    "select": "Select",
+    "change": "Change",
+    "move": "Move",
+    "zoom": "Zoom",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "mapMove": "Move onto a mark to pick it"
   }
 }

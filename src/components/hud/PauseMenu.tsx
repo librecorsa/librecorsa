@@ -22,7 +22,11 @@ import {
   getTrackData,
   inDeadZone,
 } from "@/lib/track-data";
-import { getTrackInfo } from "@/lib/track-registry";
+import { CIRCUIT_TYPE_LABELS, getTrackInfo, isFreeRoam } from "@/lib/track-registry";
+import { noRacesHere } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
+import { putBackOnRoad } from "@/lib/back-on-road";
+import { keyLabel } from "@/lib/input/bindings";
 import { useBackGesture } from "@/lib/back-gesture";
 import type { ChassisSetup } from "@/lib/sim/car-setup";
 import { pendingRaceSetupKeys, raceStartKindOf, type RaceSetup, type RaceStartKind } from "@/lib/sim/race-setup";
@@ -40,7 +44,7 @@ import { MultiplayerPanel, type MultiplayerPanelProps } from "./MultiplayerPanel
 import { PerfReportCard } from "./PerfReportCard";
 import { LeaderboardPanel, type LeaderboardPanelProps } from "./LeaderboardPanel";
 import { focusables, focusInZone, focusOnHover, focusZone, useFocusNav } from "@/components/menu/useFocusNav";
-import { useInputMode } from "@/components/menu/input-mode";
+import { padButtonName, useInputMode } from "@/components/menu/input-mode";
 import { TrackQualityBadge } from "@/components/menu/menu-content-ui";
 import { HeroAction, RailRow, RESET_ROW_PROMPT, ShellPrompts, usePanelReadingOrder, useRowResettable } from "@/components/menu/menu-shell";
 import { Button, Card, ConfirmDialog, exitDelay, ScreenTransition, Tabs, Tooltip, useNotifications, usePresence } from "@/components/ui";
@@ -62,6 +66,7 @@ import type { ReportFacts } from "@/lib/diagnostics/report-details";
 import { SourceChip } from "@/components/SourceChip";
 import { carModelSource, trackModelSource } from "@/lib/model-source";
 import type { SettingsEnv } from "@/components/settings/env";
+import { CityMapPanel } from "./CityMapPanel";
 import { QuickSettings } from "./QuickSettings";
 import { CareerPausePanel } from "./CareerPausePanel";
 import type { CareerLivePanel } from "@/lib/career/live-round";
@@ -231,7 +236,7 @@ export interface PauseMenuProps extends MultiplayerPanelProps {
  * The tabs, and the race's own panel: an AI race's field and rules, opened from the rail (Race the AI in practice, Race
  * settings in the race) rather than a tab, so the first tab is the same quick settings in every session
  */
-type Panel = "settings" | "race" | "conditions" | "setup" | "corners" | "multiplayer" | "leaderboard" | "report";
+type Panel = "settings" | "race" | "conditions" | "setup" | "corners" | "map" | "multiplayer" | "leaderboard" | "report";
 
 /** A tab as the anonymous usage counter names it (the race's panel is counted by its rail row) */
 const TAB_USE: Record<Exclude<Panel, "race">, PauseUse> = {
@@ -239,6 +244,7 @@ const TAB_USE: Record<Exclude<Panel, "race">, PauseUse> = {
   conditions: "tab_conditions",
   setup: "tab_garage",
   corners: "tab_corners",
+  map: "tab_map",
   multiplayer: "tab_multiplayer",
   leaderboard: "tab_lap_times",
   report: "tab_feedback",
@@ -420,6 +426,14 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
     },
     [onResetCar, onTogglePause]
   );
+  // Free roam: the car on the nearest street, and the drive goes on from there. A room's guests too, not one watching
+  const watchingRoom = Boolean(props.watching && props.lobby);
+  const backOnRoadAndResume = useCallback(() => {
+    putBackOnRoad();
+    requestAnimationFrame(() => {
+      if (mounted.current) onTogglePause();
+    });
+  }, [onTogglePause]);
   // Start race from practice switches the session to the race and closes the menu, as Restart race does
   const { onToggleAiOpponents } = props;
   const startRaceAndResume = useCallback(() => {
@@ -449,6 +463,20 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   const panelId = useId();
   const trackInfo = getTrackInfo(ACTIVE_TRACK_ID);
   const tx = useTranslations("hud.pauseMenu");
+  const freeRoam = isFreeRoam(trackInfo);
+  const streets = streetMapNet();
+  // The control for Back on the road while driving; a controller with no button for it holds Restart (drive-session.ts)
+  const txLaunch = useTranslations("hud.launchCue");
+  const keysAndButtons = props.settings;
+  const roadControl = useMemo(() => {
+    const pad = keysAndButtons?.padButtons;
+    if (mode === "pad") {
+      if (pad?.backOnRoad != null) return padButtonName(pad.backOnRoad, family);
+      return pad?.restart != null ? txLaunch("holdNamed", { control: padButtonName(pad.restart, family) }) : undefined;
+    }
+    const key = props.touchInput ? undefined : keysAndButtons?.keys.backOnRoad?.[0];
+    return key ? tx("quick.key", { key: keyLabel(key) }) : undefined;
+  }, [mode, family, props.touchInput, keysAndButtons, tx, txLaunch]);
 
   const tabs = useMemo(
     () =>
@@ -457,19 +485,21 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
         { id: "settings" as const, label: tx("tabs.quick"), icon: "options" as const },
         ...(conditionsPanel ? [{ id: "conditions" as const, label: tx("tabs.conditions"), icon: "conditions" as const }] : []),
         { id: "setup" as const, label: tx("tabs.garage"), icon: "garage" as const },
-        // No jumping round the circuit in an online race
-        ...(mpRace || career ? [] : [{ id: "corners" as const, label: tx("tabs.corners"), icon: "corners" as const }]),
+        // No jumping round the circuit in an online race; a free-roam map has no corners to practise nor laps to list,
+        // but streets to find the way in
+        ...(mpRace || career || freeRoam ? [] : [{ id: "corners" as const, label: tx("tabs.corners"), icon: "corners" as const }]),
+        ...(streets ? [{ id: "map" as const, label: tx("tabs.map"), icon: "freeRoam" as const }] : []),
         ...(props.careerDrive ? [] : [{ id: "multiplayer" as const, label: tx("tabs.multiplayer"), icon: "multiplayer" as const }]),
-        ...(leaderboardPanel ? [{ id: "leaderboard" as const, label: tx("tabs.lapTimes"), icon: "lapTimes" as const }] : []),
+        ...(leaderboardPanel && !freeRoam ? [{ id: "leaderboard" as const, label: tx("tabs.lapTimes"), icon: "lapTimes" as const }] : []),
         // A bug report from where it happened: the car's place on the circuit and a picture of the scene go with it. The
         // title menu's name for the same form
         ...(props.reportFacts ? [{ id: "report" as const, label: tx("tabs.feedback"), icon: "feedback" as const }] : []),
       ] satisfies { id: Panel; label: string; icon: IconName }[],
-    [leaderboardPanel, mpRace, career, props.careerDrive, conditionsPanel, props.reportFacts, tx]
+    [leaderboardPanel, mpRace, career, freeRoam, streets, props.careerDrive, conditionsPanel, props.reportFacts, tx]
   );
   // The race's field and rules, where this session has them to change: not a career round, and in practice not on a
-  // hill climb (one car on the road at a time: there is no race to start)
-  const raceRules = Boolean(props.onChangeRaceSetup) && (aiOpponents || mpRace || !getActivePointToPoint());
+  // hill climb (one car on the road at a time: there is no race to start) nor in free roam
+  const raceRules = Boolean(props.onChangeRaceSetup) && (aiOpponents || mpRace || !noRacesHere());
   // Practice with the switch to a race at hand: the rail offers the race itself
   const raceOffered = raceRules && !aiOpponents && !mpRace && Boolean(props.onToggleAiOpponents);
   const raceLabel = raceOffered ? tx("actions.raceTheAi") : tx("actions.raceSettings");
@@ -497,7 +527,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
             {
               id: "grid",
               use: "restart" as const,
-              label: pendingRestart ? tx("actions.applyAndRestart") : aiOpponents || mpRace ? tx("actions.restartRace") : tx("actions.gridStart"),
+              label: pendingRestart ? tx("actions.applyAndRestart") : aiOpponents || mpRace ? tx("actions.restartRace") : freeRoam ? tx("actions.backToStart") : tx("actions.gridStart"),
               detail:
                 career?.restartNote ??
                 (ownAiRace ? (pendingRestart ? tx("actions.applyAndRestartDetail", { start: startWord }) : startWord) : undefined),
@@ -507,7 +537,19 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
             },
           ]
         : []),
-      ...(canFly
+      ...(freeRoam && !watchingRoom
+        ? [
+            {
+              id: "road",
+              use: "back_on_road" as const,
+              label: tx("actions.backOnRoad"),
+              detail: roadControl,
+              icon: "backOnRoad" as const,
+              run: backOnRoadAndResume,
+            },
+          ]
+        : []),
+      ...(canFly && !freeRoam
         ? [
             {
               id: "flying",
@@ -599,11 +641,15 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       canRestart,
       restartAsks,
       canFly,
+      freeRoam,
       career,
       ownAiRace,
       pendingRestart,
       startWord,
       restartAndResume,
+      watchingRoom,
+      roadControl,
+      backOnRoadAndResume,
       onEndQualifying,
       endingQualifying,
       endQualifyingAndResume,
@@ -755,6 +801,8 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                   ? `${tx("header.lap", { lap: displayLap })} · ${raceClockText(race)}`
                   : race?.totalLaps
                   ? tx("header.lapOf", { lap: displayLap, total: race.totalLaps })
+                  : !race && freeRoam
+                    ? CIRCUIT_TYPE_LABELS.freeroam
                   : !race && getActivePointToPoint()
                     ? tx("header.run", { lap: displayLap })
                     : tx("header.lap", { lap: displayLap })}
@@ -862,6 +910,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                         touchInput={Boolean(props.touchInput)}
                         onCalibrateTilt={props.onCalibrateTilt}
                         vrActive={displayPanel?.vrActive}
+                        roomTraffic={guest ? (props.lobby?.settings.traffic ?? "off") : undefined}
                         onOpenSettings={props.onOpenSettings}
                         onResume={onTogglePause}
                       />
@@ -920,6 +969,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                     }}
                   />
                 ) : null}
+                {panel === "map" && streets ? <CityMapPanel net={streets} /> : null}
                 {panel === "multiplayer" ? <MultiplayerPanel {...props} /> : null}
                 {panel === "leaderboard" && leaderboardPanel ? <LeaderboardPanel {...leaderboardPanel} /> : null}
                 {panel === "report" && props.reportFacts ? (

@@ -575,7 +575,9 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
 
   // Every circuit here: the cars its grid holds before the road turns 20 degrees from the pole, at its own slots (and
   // every sample between), are what grid-slots.ts says
-  const ids = [...new Set(dirs.flatMap((d) => (existsSync(d) ? readdirSync(d) : [])))].filter((id) => !id.startsWith('_') && fileOf(id) !== undefined).sort();
+  // No race starts on a free-roam map, so it has no grid to hold and is on no list
+  const FREE_ROAM = new Set(['carla_town13_slice']);
+  const ids = [...new Set(dirs.flatMap((d) => (existsSync(d) ? readdirSync(d) : [])))].filter((id) => !id.startsWith('_') && !FREE_ROAM.has(id) && fileOf(id) !== undefined).sort();
   const gridBad: string[] = [];
   const measured: string[] = [];
   for (const id of ids) {

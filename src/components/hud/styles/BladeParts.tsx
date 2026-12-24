@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl/react";
 import type { TireCompound } from "@/types/f1";
 import { formatOnce } from "./hud-style-parts";
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
+import { untimedLapWord } from "@/lib/free-roam";
 
 /** What the Blade layout's files share: its plate, its label, its fit to the window and its words */
 
@@ -127,7 +128,7 @@ export function useBladeWords() {
       race: tx("race"),
       lap: formatOnce((lap: number) => tx("lap", { lap })),
       run: formatOnce((lap: number) => tx("run", { lap })),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       raceLaps: formatOnce((laps: number) => tx("raceLaps", { laps })),
       positionOf: formatOnce((position: number, total: number) => tx("positionOf", { position, total })),
       cols: { driver: tx("cols.driver"), gap: tx("cols.gap"), last: tx("cols.last") },

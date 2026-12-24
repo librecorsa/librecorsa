@@ -307,6 +307,7 @@
       "raceRunning": "Gara in corso.",
       "qualifyingRunning": "Qualifica in corso.",
       "waitingForHost": "In attesa che l’host avvii.",
+      "freeRoamHint": "Qui non ci sono gare: ognuno guida quando vuole.",
       "confirmEndQualifying": "Terminare la qualifica?",
       "confirmEndRace": "Terminare la gara per tutti?",
       "confirmEndQualifyingButton": "Termina la qualifica",
@@ -524,6 +525,7 @@
       "conditions": "Condizioni",
       "garage": "Garage",
       "corners": "Curve",
+      "map": "Mappa",
       "multiplayer": "Multiplayer",
       "lapTimes": "Tempi sul giro",
       "feedback": "Feedback"
@@ -536,6 +538,8 @@
       "applyAndRestartDetail": "{start} · con le tue modifiche",
       "pending": "In attesa",
       "gridStart": "Partenza da griglia",
+      "backToStart": "Torna alla partenza",
+      "backOnRoad": "Torna in strada",
       "rollingStart": "Partenza lanciata",
       "standingStart": "Partenza da fermo",
       "flyingLap": "Giro lanciato",
@@ -599,7 +603,33 @@
       "skipTrack": "Salta brano",
       "graphicsSettings": "Impostazioni grafiche",
       "fullScreen": "Schermo intero",
-      "fullScreenEsc": "Esc mette ancora in pausa; tieni premuto Esc per uscire dallo schermo intero"
+      "fullScreenEsc": "Esc mette ancora in pausa; tieni premuto Esc per uscire dallo schermo intero",
+      "traffic": {
+        "label": "Traffico",
+        "off": "Nessuno",
+        "light": "Leggero",
+        "normal": "Normale",
+        "heavy": "Intenso",
+        "time": "In base all’ora",
+        "timeDetail": "Intenso nelle ore di punta, leggero di notte",
+        "room": "È l’host a scegliere il traffico della stanza",
+        "autopilot": "Niente traffico mentre guida il pilota automatico"
+      },
+      "damage": {
+        "label": "Danni all’auto",
+        "off": "Gli urti non danneggiano la tua auto",
+        "reduced": "Gli urti danneggiano la tua auto la metà. «Torna in strada» la ripara",
+        "full": "Gli urti danneggiano la tua auto come in gara. «Torna in strada» la ripara"
+      }
+    },
+    "map": {
+      "title": "Mappa",
+      "mapLabel": "Mappa delle strade della città, con il nord in alto",
+      "you": "Tu",
+      "others": "Altre auto",
+      "sprint": "Partenza sprint",
+      "trap": "Autovelox",
+      "finish": "Traguardo"
     },
     "corners": {
       "title": "Curve",
@@ -1188,6 +1218,22 @@
     "low": "Poco carburante",
     "critical": "Carburante critico",
     "lapsLeft": "{laps} giri rimasti"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · ancora nessun record",
+    "startedBest": "{length} · record {time}",
+    "best": "Record {value}",
+    "newBest": "Nuovo record",
+    "newBestBy": "Nuovo record {delta}",
+    "nameBest": "{name} · record {value}",
+    "autopilot": "Pilota automatico: non conta come record",
+    "ended": {
+      "route": "Sprint finito: hai lasciato il percorso",
+      "moved": "Sprint finito: l'auto è stata spostata",
+      "car": "Sprint finito: hai cambiato auto",
+      "standing": "Sprint finito: sei rimasto fermo troppo a lungo",
+      "quit": "Sprint abbandonato"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Camera libera",
@@ -2024,7 +2070,8 @@
     "retireAsk": "Ritirarti dalla gara? Ripeti per confermare",
     "towTitle": "Rimorchio",
     "towing": "Ai box, meccanici al lavoro · {seconds} s",
-    "recovering": "I commissari recuperano l’auto · {seconds} s"
+    "recovering": "I commissari recuperano l’auto · {seconds} s",
+    "road": "Torna in strada"
   },
   "stallPrompt": {
     "text": "Ti si spegne il motore? <b>Frizione automatica</b> gestisce la frizione per te, così il motore non si spegne mai.",
@@ -2172,5 +2219,37 @@
       "almost": "Quasi calibrata",
       "ready": "Calibrata"
     }
+  },
+  "quickMenu": {
+    "title": "Menu rapido",
+    "map": "Mappa delle strade",
+    "sprintStart": "Avvia sprint",
+    "sprintGiveUp": "Abbandona sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Visuale",
+    "conditions": "Ora e meteo",
+    "timeOfDay": "Ora del giorno",
+    "weather": "Meteo",
+    "music": "Musica",
+    "musicNext": "Brano successivo",
+    "musicOn": "Mentre guidi",
+    "musicVolume": "Volume",
+    "car": "Cambia auto",
+    "carClass": "Categoria",
+    "carModel": "Auto",
+    "carDrive": "Guida questa auto",
+    "carFromStart": "Una nuova auto parte dall'inizio della mappa.",
+    "settings": "Impostazioni",
+    "on": "Sì",
+    "off": "No",
+    "back": "Indietro",
+    "close": "Chiudi",
+    "select": "Scegli",
+    "change": "Cambia",
+    "move": "Muovi",
+    "zoom": "Zoom",
+    "zoomIn": "Ingrandisci",
+    "zoomOut": "Riduci",
+    "mapMove": "Spostati su un simbolo per sceglierlo"
   }
 }

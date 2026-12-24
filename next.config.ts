@@ -79,7 +79,8 @@ const nextConfig = (phase: string): NextConfig => ({
   turbopack: turbopackRoot ? { root: turbopackRoot } : {},
   ...(devOrigins.length ? { allowedDevOrigins: devOrigins } : {}),
   output: "export",
-  env: { LC_CONTENT_SEAL: contentSeal },
+  // (LC_LOCAL_TRACKS=1: a build for this machine that lists the local-only circuits too, to measure them in; never one that is deployed)
+  env: { LC_CONTENT_SEAL: contentSeal, LC_LOCAL_TRACKS: process.env.LC_LOCAL_TRACKS === "1" ? "1" : "" },
   webpack: (config: { resolve: { alias: Record<string, unknown> } }) => {
     config.resolve.alias = { ...config.resolve.alias, ...oneThree };
     return config;

@@ -307,6 +307,7 @@
       "raceRunning": "레이스 진행 중입니다.",
       "qualifyingRunning": "예선 진행 중입니다.",
       "waitingForHost": "호스트의 시작을 기다리는 중입니다.",
+      "freeRoamHint": "여기에는 레이스가 없습니다. 누구나 원할 때 주행할 수 있습니다.",
       "confirmEndQualifying": "예선을 종료하시겠습니까?",
       "confirmEndRace": "전원 레이스를 종료하시겠습니까?",
       "confirmEndQualifyingButton": "예선 종료",
@@ -524,6 +525,7 @@
       "conditions": "주행 조건",
       "garage": "차고",
       "corners": "코너",
+      "map": "지도",
       "multiplayer": "멀티플레이어",
       "lapTimes": "랩 타임",
       "feedback": "피드백"
@@ -536,6 +538,8 @@
       "applyAndRestartDetail": "{start} · 변경 사항 적용",
       "pending": "대기 중",
       "gridStart": "그리드 스타트",
+      "backToStart": "출발 지점으로 돌아가기",
+      "backOnRoad": "도로로 돌아가기",
       "rollingStart": "롤링 스타트",
       "standingStart": "스탠딩 스타트",
       "flyingLap": "플라잉 랩",
@@ -599,7 +603,33 @@
       "skipTrack": "트랙 건너뛰기",
       "graphicsSettings": "그래픽 설정",
       "fullScreen": "전체 화면",
-      "fullScreenEsc": "Esc로 계속 일시 정지합니다. 전체 화면을 종료하려면 Esc를 길게 누르십시오"
+      "fullScreenEsc": "Esc로 계속 일시 정지합니다. 전체 화면을 종료하려면 Esc를 길게 누르십시오",
+      "traffic": {
+        "label": "교통량",
+        "off": "끔",
+        "light": "적음",
+        "normal": "보통",
+        "heavy": "많음",
+        "time": "시간대에 따라",
+        "timeDetail": "출퇴근 시간에는 많고 밤에는 적습니다",
+        "room": "방의 교통량은 호스트가 정합니다",
+        "autopilot": "오토파일럿이 운전하는 동안에는 다른 차량이 없습니다"
+      },
+      "damage": {
+        "label": "차량 손상",
+        "off": "부딪혀도 차가 손상되지 않습니다",
+        "reduced": "부딪히면 절반만 손상됩니다. ‘도로로 돌아가기’를 쓰면 수리됩니다",
+        "full": "부딪히면 레이스처럼 손상됩니다. ‘도로로 돌아가기’를 쓰면 수리됩니다"
+      }
+    },
+    "map": {
+      "title": "지도",
+      "mapLabel": "도시 거리 지도, 위쪽이 북쪽",
+      "you": "나",
+      "others": "다른 차",
+      "sprint": "스프린트 출발점",
+      "trap": "과속 단속 구간",
+      "finish": "피니시"
     },
     "corners": {
       "title": "코너",
@@ -1188,6 +1218,22 @@
     "low": "연료 부족",
     "critical": "연료 위험",
     "lapsLeft": "{laps}랩 남음"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · 최고 기록 없음",
+    "startedBest": "{length} · 최고 기록 {time}",
+    "best": "최고 기록 {value}",
+    "newBest": "최고 기록 경신",
+    "newBestBy": "최고 기록 경신 {delta}",
+    "nameBest": "{name} · 최고 기록 {value}",
+    "autopilot": "오토파일럿: 최고 기록으로 남지 않습니다",
+    "ended": {
+      "route": "스프린트 종료: 경로를 벗어났습니다",
+      "moved": "스프린트 종료: 차량이 옮겨졌습니다",
+      "car": "스프린트 종료: 차량을 바꿨습니다",
+      "standing": "스프린트 종료: 너무 오래 멈춰 있었습니다",
+      "quit": "스프린트를 포기했습니다"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "자유 카메라",
@@ -2024,7 +2070,8 @@
     "retireAsk": "레이스에서 리타이어하시겠습니까? 확인하려면 한 번 더 입력하십시오",
     "towTitle": "견인",
     "towing": "피트에서 정비 중 · {seconds} s",
-    "recovering": "마셜이 차량 회수 중 · {seconds} s"
+    "recovering": "마셜이 차량 회수 중 · {seconds} s",
+    "road": "도로로 돌아가기"
   },
   "stallPrompt": {
     "text": "시동이 자꾸 꺼지나요? <b>자동 클러치</b>가 클러치를 대신 조작해 엔진이 꺼지지 않습니다.",
@@ -2172,5 +2219,37 @@
       "almost": "보정 거의 완료",
       "ready": "보정 완료"
     }
+  },
+  "quickMenu": {
+    "title": "빠른 메뉴",
+    "map": "도로 지도",
+    "sprintStart": "스프린트 시작",
+    "sprintGiveUp": "스프린트 포기",
+    "sprintAway": "{name} · {distance}",
+    "camera": "시점",
+    "conditions": "시간과 날씨",
+    "timeOfDay": "시간대",
+    "weather": "날씨",
+    "music": "음악",
+    "musicNext": "다음 곡",
+    "musicOn": "주행 중 재생",
+    "musicVolume": "음량",
+    "car": "차량 변경",
+    "carClass": "클래스",
+    "carModel": "차량",
+    "carDrive": "이 차로 주행",
+    "carFromStart": "새 차량은 지도의 출발 지점에서 시작합니다.",
+    "settings": "설정",
+    "on": "켜기",
+    "off": "끄기",
+    "back": "뒤로",
+    "close": "닫기",
+    "select": "선택",
+    "change": "변경",
+    "move": "이동",
+    "zoom": "확대/축소",
+    "zoomIn": "확대",
+    "zoomOut": "축소",
+    "mapMove": "표시 위로 옮겨 선택하세요"
   }
 }

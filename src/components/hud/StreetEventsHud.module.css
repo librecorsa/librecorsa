@@ -1,0 +1,131 @@
+/* The running sprint's panel: a plate like the notices under it (RaceNotice.module.css), its widths fixed so nothing
+   moves while the numbers do. */
+.panel {
+  --row: 54px;
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  flex: none;
+  min-height: var(--row);
+  line-height: 1;
+  white-space: nowrap;
+  animation: arrive 140ms ease-out;
+}
+
+.surface {
+  color: var(--color-lc-chalk);
+  background: color-mix(in srgb, var(--color-lc-void) 94%, transparent);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .15), 0 2px 6px rgb(0 0 0 / .28);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.turn {
+  display: inline-flex;
+  align-items: center;
+  width: 124px;
+  padding-inline: 10px;
+  gap: 8px;
+  color: var(--color-lc-volt);
+  background: color-mix(in srgb, var(--color-lc-volt) 13%, transparent);
+}
+
+.arrow {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.turnWay {
+  flex: 1;
+  font-size: 17px;
+  text-align: right;
+}
+
+.clock {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 148px;
+  padding-bottom: 3px;
+  gap: 5px;
+}
+
+.time {
+  font-size: 22px;
+}
+
+.under {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--tp-ink-soft, var(--color-lc-fog));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.under[data-side] {
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.under[data-side="ahead"] { color: var(--color-lc-gain); }
+.under[data-side="behind"] { color: var(--color-lc-loss); }
+
+.left {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 96px;
+  padding-inline: 8px 12px;
+  gap: 7px;
+  font-size: 15px;
+  border-inline-start: 1px solid rgb(255 255 255 / .12);
+}
+
+.progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: rgb(255 255 255 / .16);
+}
+
+.progress > span {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: var(--color-lc-volt);
+}
+
+@media (width < 40rem), (height < 30rem) {
+  .panel { --row: 41px; }
+  .turn { width: 84px; padding-inline: 6px 7px; gap: 4px; }
+  .arrow { width: 23px; height: 23px; }
+  .turnWay { font-size: 13px; }
+  .clock { width: 98px; gap: 3px; }
+  .time { font-size: 17px; }
+  .under { font-size: 10.5px; }
+  .under[data-side] { font-size: 12px; }
+  .left { width: 72px; padding-inline: 5px 8px; gap: 4px; font-size: 12px; }
+}
+
+@keyframes arrive {
+  from { opacity: .65; translate: 0 -3px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+:global([data-motion="reduce"]) .panel,
+:global([data-motion="off"]) .panel {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel { animation: none; }
+}

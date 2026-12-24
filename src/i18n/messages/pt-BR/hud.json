@@ -307,6 +307,7 @@
       "raceRunning": "Corrida em andamento.",
       "qualifyingRunning": "Classificação em andamento.",
       "waitingForHost": "Aguardando o anfitrião iniciar.",
+      "freeRoamHint": "Aqui não há corridas: cada um dirige quando quiser.",
       "confirmEndQualifying": "Encerrar a classificação?",
       "confirmEndRace": "Encerrar a corrida para todos?",
       "confirmEndQualifyingButton": "Encerrar classificação",
@@ -524,6 +525,7 @@
       "conditions": "Condições",
       "garage": "Garagem",
       "corners": "Curvas",
+      "map": "Mapa",
       "multiplayer": "Multiplayer",
       "lapTimes": "Tempos de volta",
       "feedback": "Feedback"
@@ -536,6 +538,8 @@
       "applyAndRestartDetail": "{start} · com suas alterações",
       "pending": "Pendente",
       "gridStart": "Largada no grid",
+      "backToStart": "Voltar à largada",
+      "backOnRoad": "Voltar para a rua",
       "rollingStart": "Largada lançada",
       "standingStart": "Largada parada",
       "flyingLap": "Volta lançada",
@@ -599,7 +603,33 @@
       "skipTrack": "Pular faixa",
       "graphicsSettings": "Configurações gráficas",
       "fullScreen": "Tela cheia",
-      "fullScreenEsc": "Esc continua pausando; segure Esc para sair da tela cheia"
+      "fullScreenEsc": "Esc continua pausando; segure Esc para sair da tela cheia",
+      "traffic": {
+        "label": "Trânsito",
+        "off": "Desligado",
+        "light": "Leve",
+        "normal": "Normal",
+        "heavy": "Intenso",
+        "time": "Conforme a hora",
+        "timeDetail": "Intenso nos horários de pico, leve à noite",
+        "room": "O anfitrião escolhe o trânsito da sala",
+        "autopilot": "Sem trânsito enquanto o piloto automático dirige"
+      },
+      "damage": {
+        "label": "Danos no carro",
+        "off": "Batidas não danificam seu carro",
+        "reduced": "Batidas causam metade dos danos ao seu carro. “Voltar para a rua” conserta",
+        "full": "Batidas danificam seu carro como em uma corrida. “Voltar para a rua” conserta"
+      }
+    },
+    "map": {
+      "title": "Mapa",
+      "mapLabel": "Mapa das ruas da cidade, com o norte no alto",
+      "you": "Você",
+      "others": "Outros carros",
+      "sprint": "Largada do sprint",
+      "trap": "Radar",
+      "finish": "Chegada"
     },
     "corners": {
       "title": "Curvas",
@@ -1188,6 +1218,22 @@
     "low": "Combustível baixo",
     "critical": "Combustível crítico",
     "lapsLeft": "{laps} voltas restantes"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · ainda sem recorde",
+    "startedBest": "{length} · recorde {time}",
+    "best": "Recorde {value}",
+    "newBest": "Novo recorde",
+    "newBestBy": "Novo recorde {delta}",
+    "nameBest": "{name} · recorde {value}",
+    "autopilot": "Piloto automático: não conta como recorde",
+    "ended": {
+      "route": "Sprint encerrado: você saiu do trajeto",
+      "moved": "Sprint encerrado: o carro foi movido",
+      "car": "Sprint encerrado: você trocou de carro",
+      "standing": "Sprint encerrado: você ficou parado tempo demais",
+      "quit": "Sprint abandonado"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Câmera livre",
@@ -2024,7 +2070,8 @@
     "retireAsk": "Abandonar a corrida? Faça de novo para confirmar",
     "towTitle": "Reboque",
     "towing": "No box, equipe trabalhando · {seconds} s",
-    "recovering": "Fiscais resgatando o carro · {seconds} s"
+    "recovering": "Fiscais resgatando o carro · {seconds} s",
+    "road": "Voltar para a rua"
   },
   "stallPrompt": {
     "text": "O motor está apagando? <b>Embreagem automática</b> cuida da embreagem para você, e o motor nunca apaga.",
@@ -2172,5 +2219,37 @@
       "almost": "Quase calibrada",
       "ready": "Calibrada"
     }
+  },
+  "quickMenu": {
+    "title": "Menu rápido",
+    "map": "Mapa das ruas",
+    "sprintStart": "Começar sprint",
+    "sprintGiveUp": "Desistir do sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Visão",
+    "conditions": "Hora e clima",
+    "timeOfDay": "Hora do dia",
+    "weather": "Clima",
+    "music": "Música",
+    "musicNext": "Próxima faixa",
+    "musicOn": "Ao dirigir",
+    "musicVolume": "Volume",
+    "car": "Trocar de carro",
+    "carClass": "Categoria",
+    "carModel": "Carro",
+    "carDrive": "Dirigir este carro",
+    "carFromStart": "Um carro novo sai do início do mapa.",
+    "settings": "Configurações",
+    "on": "Sim",
+    "off": "Não",
+    "back": "Voltar",
+    "close": "Fechar",
+    "select": "Selecionar",
+    "change": "Mudar",
+    "move": "Mover",
+    "zoom": "Zoom",
+    "zoomIn": "Aproximar",
+    "zoomOut": "Afastar",
+    "mapMove": "Mova até uma marca para escolhê-la"
   }
 }

@@ -21,6 +21,8 @@ import React, { useMemo, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, RaceStandingEntry } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
+import { onFreeRoamMap } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import {
   aidsActive,
@@ -67,6 +69,8 @@ import {
   trackSurfaceState,
 } from "../third-party-data";
 import { anchor, deltaColor, formatOnce, gearLabel, InvalidTag, MiniMap, radarBlipsOrSample, type HudDesignProps } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_COLOURS, type StreetMapLook } from "./street-map-painter";
 import { revLights, useFuelPerLap, useLapHistory, useSessionClock } from "./third-party-parts";
 import palette from "./irdashies.module.css";
 import { usePitGap } from "../pit-clock";
@@ -635,6 +639,38 @@ const IrDashiesRadar: React.FC<{ t: CarTelemetry; scale?: number }> = ({ t, scal
  * irDashies: standings (race) or the lap timer (practice) top-left, the frameless track map top-right, and the
  * shift-light pill over the input widget at the bottom centre
  */
+/** A free-roam map's streets, over the whole of the track map's panel */
+const IRDASHIES_STREETS: StreetMapLook = {
+  ...STREET_COLOURS,
+  w: 210,
+  h: 174,
+  corner: 6,
+  acrossM: 320,
+  carAt: 0.66,
+  street: "#7c8aa0",
+  here: "#ffffff",
+  edge: "#0f172a",
+  ink: "#0f172a",
+  light: "#ffffff",
+};
+
+/** The track map on the layout's panel, so the line reads over a bright sky or grandstand; on a free-roam map, its streets */
+const MapPanel: React.FC<Pick<HudDesignProps, "map" | "t" | "mapMode">> = ({ map, t, mapMode }) => {
+  const streets = streetMapNet();
+  if (streets) {
+    return (
+      <div className="overflow-hidden rounded-md bg-(--tp-panel)">
+        <StreetMap net={streets} look={IRDASHIES_STREETS} />
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-md bg-(--tp-panel) p-1.5">
+      <MiniMap map={map} t={t} local={mapMode === "local"} className="block h-[150px] w-full" stroke={20} />
+    </div>
+  );
+};
+
 export const IrDashiesHud: React.FC<HudDesignProps> = ({
   t,
   deltaS,
@@ -659,7 +695,7 @@ export const IrDashiesHud: React.FC<HudDesignProps> = ({
       className="absolute top-[clamp(14px,2.2cqw,24px)] left-[clamp(14px,2.2cqw,24px)] flex flex-col items-start gap-2"
       style={{ ...(touch ? { top: 68 } : null), ...anchor(scale, "top left") }}
     >
-      {t.race ? <Standings t={t} lengthM={map.lengthM} gaps={towerGaps} weather={weather} /> : <LapTimer t={t} deltaS={deltaS} lapInvalid={lapInvalid} />}
+      {t.race ? <Standings t={t} lengthM={map.lengthM} gaps={towerGaps} weather={weather} /> : onFreeRoamMap() ? null : <LapTimer t={t} deltaS={deltaS} lapInvalid={lapInvalid} />}
       {leftExtra ? <div className="w-[244px] lg:w-[300px]">{leftExtra}</div> : null}
     </div>
 
@@ -673,10 +709,7 @@ export const IrDashiesHud: React.FC<HudDesignProps> = ({
     ) : null}
 
     <div className="absolute top-[clamp(14px,2.2cqw,24px)] right-[clamp(14px,2.2cqw,24px)] hidden w-[210px] md:block" style={anchor(scale, "top right")}>
-      {/* On the layout's panel, so the line reads over a bright sky or grandstand */}
-      <div className="rounded-md bg-(--tp-panel) p-1.5">
-        <MiniMap map={map} t={t} local={mapMode === "local"} className="block h-[150px] w-full" stroke={20} />
-      </div>
+      <MapPanel map={map} t={t} mapMode={mapMode} />
       {!t.race && weather ? (
         <div className="mt-2">
           <IrDashiesWeatherPanel weather={weather} />

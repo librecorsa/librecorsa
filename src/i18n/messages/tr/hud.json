@@ -307,6 +307,7 @@
       "raceRunning": "Yarış devam ediyor.",
       "qualifyingRunning": "Sıralama turları devam ediyor.",
       "waitingForHost": "Oda kurucusunun başlatması bekleniyor.",
+      "freeRoamHint": "Burada yarış yok: herkes istediği zaman sürebilir.",
       "confirmEndQualifying": "Sıralama turları bitirilsin mi?",
       "confirmEndRace": "Yarış herkes için bitirilsin mi?",
       "confirmEndQualifyingButton": "Sıralamayı bitir",
@@ -524,6 +525,7 @@
       "conditions": "Koşullar",
       "garage": "Garaj",
       "corners": "Virajlar",
+      "map": "Harita",
       "multiplayer": "Çok Oyunculu",
       "lapTimes": "Tur zamanları",
       "feedback": "Geri Bildirim"
@@ -536,6 +538,8 @@
       "applyAndRestartDetail": "{start} · değişikliklerinle",
       "pending": "Bekliyor",
       "gridStart": "Grid kalkışı",
+      "backToStart": "Başlangıca dön",
+      "backOnRoad": "Yola dön",
       "rollingStart": "Hareketli kalkış",
       "standingStart": "Duran kalkış",
       "flyingLap": "Uçan tur",
@@ -599,7 +603,33 @@
       "skipTrack": "Parçayı atla",
       "graphicsSettings": "Grafik ayarları",
       "fullScreen": "Tam ekran",
-      "fullScreenEsc": "Esc yine duraklatır; tam ekrandan çıkmak için Esc’yi basılı tut"
+      "fullScreenEsc": "Esc yine duraklatır; tam ekrandan çıkmak için Esc’yi basılı tut",
+      "traffic": {
+        "label": "Trafik",
+        "off": "Kapalı",
+        "light": "Az",
+        "normal": "Normal",
+        "heavy": "Yoğun",
+        "time": "Günün saatine göre",
+        "timeDetail": "Sabah ve akşam yoğun, gece az",
+        "room": "Odanın trafiğini kurucu seçer",
+        "autopilot": "Otopilot sürerken trafik olmaz"
+      },
+      "damage": {
+        "label": "Araç hasarı",
+        "off": "Çarpmalar aracına zarar vermez",
+        "reduced": "Çarpmalar aracına yarı güçte hasar verir. “Yola dön” onu onarır",
+        "full": "Çarpmalar aracına yarıştaki gibi hasar verir. “Yola dön” onu onarır"
+      }
+    },
+    "map": {
+      "title": "Harita",
+      "mapLabel": "Şehrin sokak haritası, kuzey yukarıda",
+      "you": "Sen",
+      "others": "Diğer arabalar",
+      "sprint": "Sprint başlangıcı",
+      "trap": "Hız tuzağı",
+      "finish": "Bitiş"
     },
     "corners": {
       "title": "Virajlar",
@@ -1188,6 +1218,22 @@
     "low": "Yakıt az",
     "critical": "Yakıt kritik",
     "lapsLeft": "{laps} tur kaldı"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · henüz en iyi yok",
+    "startedBest": "{length} · en iyi {time}",
+    "best": "En iyi {value}",
+    "newBest": "Yeni en iyi",
+    "newBestBy": "Yeni en iyi {delta}",
+    "nameBest": "{name} · en iyi {value}",
+    "autopilot": "Otopilot: en iyi olarak sayılmaz",
+    "ended": {
+      "route": "Sprint bitti: rotadan çıktın",
+      "moved": "Sprint bitti: araba taşındı",
+      "car": "Sprint bitti: araba değiştirdin",
+      "standing": "Sprint bitti: çok uzun süre durdun",
+      "quit": "Sprint bırakıldı"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Serbest kamera",
@@ -2024,7 +2070,8 @@
     "retireAsk": "Yarıştan çekilmek istiyor musun? Onaylamak için tekrarla",
     "towTitle": "Çekici",
     "towing": "Pitte, ekip çalışıyor · {seconds} s",
-    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s"
+    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s",
+    "road": "Yola dön"
   },
   "stallPrompt": {
     "text": "Motor stop mu ediyor? <b>Otomatik debriyaj</b> debriyajı senin yerine kullanır, böylece motor asla stop etmez.",
@@ -2172,5 +2219,37 @@
       "almost": "Neredeyse kalibre",
       "ready": "Kalibre edildi"
     }
+  },
+  "quickMenu": {
+    "title": "Hızlı menü",
+    "map": "Sokak haritası",
+    "sprintStart": "Sprinti başlat",
+    "sprintGiveUp": "Sprinti bırak",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Görünüm",
+    "conditions": "Saat ve hava",
+    "timeOfDay": "Günün saati",
+    "weather": "Hava",
+    "music": "Müzik",
+    "musicNext": "Sıradaki parça",
+    "musicOn": "Sürerken çalsın",
+    "musicVolume": "Ses düzeyi",
+    "car": "Araba değiştir",
+    "carClass": "Sınıf",
+    "carModel": "Araba",
+    "carDrive": "Bu arabayı sür",
+    "carFromStart": "Yeni araba haritanın başladığı yerden başlar.",
+    "settings": "Ayarlar",
+    "on": "Açık",
+    "off": "Kapalı",
+    "back": "Geri",
+    "close": "Kapat",
+    "select": "Seç",
+    "change": "Değiştir",
+    "move": "Gez",
+    "zoom": "Yakınlaştır",
+    "zoomIn": "Yakınlaştır",
+    "zoomOut": "Uzaklaştır",
+    "mapMove": "Seçmek için bir işaretin üstüne gel"
   }
 }

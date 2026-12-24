@@ -304,7 +304,8 @@
     "permanent": "Permanent",
     "street": "Street",
     "oval": "Oval",
-    "hillclimb": "Hill climb"
+    "hillclimb": "Hill climb",
+    "freeroam": "Free roam"
   },
   "livery": {
     "grid2026": "2026 Grid",
@@ -362,6 +363,8 @@
     "headlightFlash": "Flash headlights (hold)",
     "pitLimiter": "Pit speed limiter",
     "towToPit": "Tow to pit (hold)",
+    "backOnRoad": "Back on the road (free roam)",
+    "quickMenu": "Quick menu (free roam)",
     "tearOff": "Visor tear-off",
     "extraA": "Extra switch A",
     "extraB": "Extra switch B",
@@ -399,6 +402,8 @@
     "headlightFlash": "Flash headlights (hold)",
     "pitLimiter": "Pit speed limiter",
     "towToPit": "Tow to pit (hold)",
+    "backOnRoad": "Back on the road (free roam)",
+    "quickMenu": "Quick menu (free roam)",
     "tearOff": "Visor tear-off",
     "extraA": "Extra switch A",
     "extraB": "Extra switch B",
@@ -1161,6 +1166,7 @@
     "launchTouch": "Hold throttle to launch",
     "launchKey": "Hold {key} to launch · Esc Menu",
     "noRacesOnHillClimb": "Races aren't available on hill climbs",
+    "noRacesInFreeRoam": "Races aren't available in free roam",
     "backToRaces": "Back to races",
     "backToCareer": "Back to career",
     "restartMulligan": "{count, plural, one {Uses a mulligan: # left} other {Uses a mulligan: # left}}",

@@ -83,6 +83,8 @@ export interface VenueNightLighting {
    * The map keeps them: the ground is lit by the map either way. At most POOL_HANDOFF_MAX
    */
   setPoolHandoff(slots: ReadonlyArray<{ light: VenueLampLight; weight: number }>): void;
+  /** Has the lamps light what stands under `root` too, which is not the circuit's (a city's traffic). Once each */
+  light?(root: THREE.Object3D): void;
   /** 0 by day .. 1 at night (the environment's night share) */
   setNight(share: number): void;
   setQuality(quality: "low" | "medium" | "high"): void;
@@ -129,7 +131,7 @@ export const LAMP_MAP_FILL = 0.6;
 export const POOL_HANDOFF_MAX = 6;
 
 /** A spot light from `head` onto `pool` lighting the pool's middle with `irradiance` (as the map's pool does) */
-function lampLight(
+export function lampLight(
   head: THREE.Vector3Like,
   pool: THREE.Vector3Like,
   radiusM: number,
@@ -354,7 +356,7 @@ function strokeFalloff(
 }
 
 const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-const linearToSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+export const linearToSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
 /** The mean colour (linear) of a light source's texture: how much of it is lit, and in what hue. null: cannot be read */
 function meanTextureColor(tex: THREE.Texture, scratch: CanvasRenderingContext2D): [number, number, number] | null {
@@ -732,7 +734,7 @@ function buildVenueMap(
 }
 
 /** sRGB byte to linear, as the texture's sampler decodes it */
-const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 255));
+export const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 255));
 
 /** A soft disc for the lamps' glow points */
 function glowSprite(): THREE.Texture | null {

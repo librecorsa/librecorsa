@@ -304,7 +304,8 @@
     "permanent": "Permanente",
     "street": "Cittadino",
     "oval": "Ovale",
-    "hillclimb": "Cronoscalata"
+    "hillclimb": "Cronoscalata",
+    "freeroam": "Guida libera"
   },
   "livery": {
     "grid2026": "Griglia 2026",
@@ -362,6 +363,8 @@
     "headlightFlash": "Lampeggia fari (tieni premuto)",
     "pitLimiter": "Limitatore box",
     "towToPit": "Rimorchio ai box (tieni premuto)",
+    "backOnRoad": "Torna in strada (guida libera)",
+    "quickMenu": "Menu rapido (guida libera)",
     "tearOff": "Pellicola a strappo della visiera",
     "extraA": "Interruttore extra A",
     "extraB": "Interruttore extra B",
@@ -399,6 +402,8 @@
     "headlightFlash": "Lampeggia fari (tieni premuto)",
     "pitLimiter": "Limitatore box",
     "towToPit": "Rimorchio ai box (tieni premuto)",
+    "backOnRoad": "Torna in strada (guida libera)",
+    "quickMenu": "Menu rapido (guida libera)",
     "tearOff": "Pellicola a strappo della visiera",
     "extraA": "Interruttore extra A",
     "extraB": "Interruttore extra B",
@@ -1161,6 +1166,7 @@
     "launchTouch": "Tieni premuto l’acceleratore per partire",
     "launchKey": "Tieni premuto {key} per partire · Esc Menu",
     "noRacesOnHillClimb": "Niente gare in una cronoscalata",
+    "noRacesInFreeRoam": "Niente gare in guida libera",
     "backToRaces": "Torna alle gare",
     "backToCareer": "Torna alla carriera",
     "restartMulligan": "{count, plural, one {Usa un mulligan: ne resta #} other {Usa un mulligan: ne restano #}}",

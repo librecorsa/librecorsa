@@ -22,6 +22,7 @@ import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, RaceStandingEntry } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { aidsActive, formatSpeed, formatTemp, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, speedUnit } from "../hud-format";
 import { aeroReadout } from "../aero-label";
@@ -684,7 +685,7 @@ export const HeadToHeadHud: React.FC<HudDesignProps> = ({
     <div className={`${palette.palette} pointer-events-none absolute inset-0 select-none`}>
       <div className="absolute flex w-[264px] flex-col gap-2 xl:w-[420px]" style={{ top, left: EDGE, ...anchor(scale, "top left") }}>
         <section aria-label={race ? w.headToHead : w.lapCard} className="flex flex-col text-(--tp-white)">
-          {race ? <RaceStack t={t} w={w} /> : <PracticeBand t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} />}
+          {race ? <RaceStack t={t} w={w} /> : onFreeRoamMap() ? null : <PracticeBand t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} />}
         </section>
         {leftExtra}
       </div>

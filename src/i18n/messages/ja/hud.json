@@ -307,6 +307,7 @@
       "raceRunning": "レース進行中。",
       "qualifyingRunning": "予選進行中。",
       "waitingForHost": "ホストの開始待ちです。",
+      "freeRoamHint": "レースはありません。全員がいつでも走れます。",
       "confirmEndQualifying": "予選を終了しますか？",
       "confirmEndRace": "全員のレースを終了しますか？",
       "confirmEndQualifyingButton": "予選を終了",
@@ -524,6 +525,7 @@
       "conditions": "コンディション",
       "garage": "ガレージ",
       "corners": "コーナー",
+      "map": "マップ",
       "multiplayer": "マルチプレイ",
       "lapTimes": "ラップタイム",
       "feedback": "フィードバック"
@@ -536,6 +538,8 @@
       "applyAndRestartDetail": "{start} · 変更を反映",
       "pending": "未反映",
       "gridStart": "グリッドスタート",
+      "backToStart": "スタート地点に戻る",
+      "backOnRoad": "道路に戻る",
       "rollingStart": "ローリングスタート",
       "standingStart": "スタンディングスタート",
       "flyingLap": "フライングラップ",
@@ -599,7 +603,33 @@
       "skipTrack": "曲をスキップ",
       "graphicsSettings": "グラフィック設定",
       "fullScreen": "フルスクリーン",
-      "fullScreenEsc": "Escでポーズ、長押しでフルスクリーン解除"
+      "fullScreenEsc": "Escでポーズ、長押しでフルスクリーン解除",
+      "traffic": {
+        "label": "交通量",
+        "off": "なし",
+        "light": "少なめ",
+        "normal": "普通",
+        "heavy": "多め",
+        "time": "時間帯に合わせる",
+        "timeDetail": "ラッシュ時は多く、夜は少なくなります",
+        "room": "ルームの交通量はホストが決めます",
+        "autopilot": "オートパイロット中は一般車は走りません"
+      },
+      "damage": {
+        "label": "マシンダメージ",
+        "off": "ぶつかってもマシンは壊れません",
+        "reduced": "ぶつかるとダメージを受けます（通常の半分）。「道路に戻る」で直ります",
+        "full": "ぶつかるとレースと同じダメージを受けます。「道路に戻る」で直ります"
+      }
+    },
+    "map": {
+      "title": "マップ",
+      "mapLabel": "街の道路マップ（上が北）",
+      "you": "自分",
+      "others": "ほかの車",
+      "sprint": "スプリントのスタート",
+      "trap": "スピードトラップ",
+      "finish": "フィニッシュ"
     },
     "corners": {
       "title": "コーナー",
@@ -1188,6 +1218,22 @@
     "low": "燃料低下",
     "critical": "燃料残りわずか",
     "lapsLeft": "残り{laps}周"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · ベスト記録なし",
+    "startedBest": "{length} · ベスト {time}",
+    "best": "ベスト {value}",
+    "newBest": "ベスト更新",
+    "newBestBy": "ベスト更新 {delta}",
+    "nameBest": "{name} · ベスト {value}",
+    "autopilot": "オートパイロット：ベストには記録されません",
+    "ended": {
+      "route": "スプリント終了：ルートを外れました",
+      "moved": "スプリント終了：車が移動しました",
+      "car": "スプリント終了：車を変更しました",
+      "standing": "スプリント終了：長く停車しました",
+      "quit": "スプリントを中止しました"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "フリーカメラ",
@@ -2024,7 +2070,8 @@
     "retireAsk": "リタイアしますか？もう一度操作して確定",
     "towTitle": "牽引中",
     "towing": "ピットで修復作業中 · {seconds}秒",
-    "recovering": "マーシャルが車両を回収中 · {seconds}秒"
+    "recovering": "マーシャルが車両を回収中 · {seconds}秒",
+    "road": "道路に戻る"
   },
   "stallPrompt": {
     "text": "エンストしませんか？<b>オートクラッチ</b>をオンにすると自動でクラッチ操作します。",
@@ -2172,5 +2219,37 @@
       "almost": "調整まもなく完了",
       "ready": "調整完了"
     }
+  },
+  "quickMenu": {
+    "title": "クイックメニュー",
+    "map": "市街マップ",
+    "sprintStart": "スプリントを開始",
+    "sprintGiveUp": "スプリントをやめる",
+    "sprintAway": "{name} · {distance}",
+    "camera": "視点",
+    "conditions": "時刻と天気",
+    "timeOfDay": "時間帯",
+    "weather": "天気",
+    "music": "音楽",
+    "musicNext": "次の曲",
+    "musicOn": "走行中に再生",
+    "musicVolume": "音量",
+    "car": "車を変える",
+    "carClass": "クラス",
+    "carModel": "車",
+    "carDrive": "この車で走る",
+    "carFromStart": "新しい車はマップのスタート地点から始まります。",
+    "settings": "設定",
+    "on": "オン",
+    "off": "オフ",
+    "back": "戻る",
+    "close": "閉じる",
+    "select": "決定",
+    "change": "変更",
+    "move": "移動",
+    "zoom": "ズーム",
+    "zoomIn": "拡大",
+    "zoomOut": "縮小",
+    "mapMove": "マークに合わせて選びます"
   }
 }

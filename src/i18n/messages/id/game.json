@@ -304,7 +304,8 @@
     "permanent": "Permanen",
     "street": "Jalan raya",
     "oval": "Oval",
-    "hillclimb": "Hill climb"
+    "hillclimb": "Hill climb",
+    "freeroam": "Jelajah bebas"
   },
   "livery": {
     "grid2026": "Grid 2026",
@@ -362,6 +363,8 @@
     "headlightFlash": "Kedipkan lampu depan (tahan)",
     "pitLimiter": "Pit limiter",
     "towToPit": "Derek ke pit (tahan)",
+    "backOnRoad": "Kembali ke jalan (jelajah bebas)",
+    "quickMenu": "Menu cepat (jelajah bebas)",
     "tearOff": "Lepas lapisan visor",
     "extraA": "Sakelar ekstra A",
     "extraB": "Sakelar ekstra B",
@@ -399,6 +402,8 @@
     "headlightFlash": "Kedipkan lampu depan (tahan)",
     "pitLimiter": "Pit limiter",
     "towToPit": "Derek ke pit (tahan)",
+    "backOnRoad": "Kembali ke jalan (jelajah bebas)",
+    "quickMenu": "Menu cepat (jelajah bebas)",
     "tearOff": "Lepas lapisan visor",
     "extraA": "Sakelar ekstra A",
     "extraB": "Sakelar ekstra B",
@@ -1161,6 +1166,7 @@
     "launchTouch": "Tahan gas untuk meluncur",
     "launchKey": "Tahan {key} untuk meluncur · Esc Menu",
     "noRacesOnHillClimb": "Tidak ada balapan di lintasan hill climb",
+    "noRacesInFreeRoam": "Tidak ada balapan di jelajah bebas",
     "backToRaces": "Kembali ke daftar balapan",
     "backToCareer": "Kembali ke karier",
     "restartMulligan": "{count, plural, other {Memakai satu mulligan: sisa #}}",

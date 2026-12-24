@@ -13,6 +13,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import type { CarTelemetry } from "@/types/f1";
 import { useTranslations } from "use-intl/react";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { anchor, revRangeOf, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
 import { CORNER_EDGE, EDGE, HARD } from "./BladeParts";
 import { createSimTelemetryModel, updateSimTelemetryModel } from "../sim-telemetry-model";
@@ -27,6 +28,8 @@ export const SIM_TELEMETRY_STYLE: HudStyleOptions = {
   ownTrace: true,
   ownsBottomLeft: true,
   mfdFolded: true,
+  // A sprint's panel stays up for a minute on a free-roam map: under the rev lights, not over them
+  topClearanceFor: () => (onFreeRoamMap() ? 32 : 0),
   ownDeltaBar: true,
   ownRadar: true,
   ownDamage: true,
@@ -113,7 +116,7 @@ function TelemetryCanvas({ sab, read, words }: { sab: SabHudRuntime | null; read
         canvas.height = ph;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      painter = new SimTelemetryPainter(ctx, sab ?? tsSource!, w, h, sab !== null, words);
+      painter = new SimTelemetryPainter(ctx, sab ?? tsSource!, w, h, sab !== null, words, !onFreeRoamMap());
       paint(true);
     };
 

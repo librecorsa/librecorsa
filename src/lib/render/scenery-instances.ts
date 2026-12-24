@@ -113,11 +113,11 @@ const KTX2_FILE = /\.ktx2\.glb$/;
  * The scenery GLB's root, or null when it is missing or fails to load (the circuit's own scenery stays). The deploy
  * meshopt-compresses the props and stands (scripts/tracks/compress-track-glb.mjs), so the loader takes both kinds.
  */
-export async function loadSceneryInstances(url: string): Promise<THREE.Object3D | null> {
+export async function loadSceneryInstances(url: string, onProgress?: (event: ProgressEvent) => void): Promise<THREE.Object3D | null> {
   if (KTX2_FILE.test(url)) {
     if (acquireKtx2Loader()) {
       try {
-        const [gltf] = await Promise.all([createGltfLoader().loadAsync(withBasePath(url)), ktx2Ready()]);
+        const [gltf] = await Promise.all([createGltfLoader().loadAsync(withBasePath(url), onProgress), ktx2Ready()]);
         return gltf.scene;
       } catch (err) {
         console.warn("[scenery] %s did not load; trying its WebP file:", url, err);
@@ -125,10 +125,10 @@ export async function loadSceneryInstances(url: string): Promise<THREE.Object3D 
         releaseKtx2Loader();
       }
     }
-    return loadSceneryInstances(url.replace(KTX2_FILE, ".glb"));
+    return loadSceneryInstances(url.replace(KTX2_FILE, ".glb"), onProgress);
   }
   try {
-    const gltf = await createGltfLoader().loadAsync(withBasePath(url));
+    const gltf = await createGltfLoader().loadAsync(withBasePath(url), onProgress);
     return gltf.scene;
   } catch (err) {
     console.warn("[scenery] %s did not load; keeping the circuit's own scenery it replaces:", url, err);

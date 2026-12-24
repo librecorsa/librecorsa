@@ -304,7 +304,8 @@
     "permanent": "Cố định",
     "street": "Đường phố",
     "oval": "Bầu dục",
-    "hillclimb": "Đua leo đồi"
+    "hillclimb": "Đua leo đồi",
+    "freeroam": "Lái tự do"
   },
   "livery": {
     "grid2026": "Mùa giải 2026",
@@ -362,6 +363,8 @@
     "headlightFlash": "Nháy đèn pha (giữ)",
     "pitLimiter": "Giới hạn tốc độ pit",
     "towToPit": "Kéo về pit (giữ)",
+    "backOnRoad": "Trở lại đường (lái tự do)",
+    "quickMenu": "Menu nhanh (lái tự do)",
     "tearOff": "Bóc lớp phim kính mũ",
     "extraA": "Công tắc phụ A",
     "extraB": "Công tắc phụ B",
@@ -399,6 +402,8 @@
     "headlightFlash": "Nháy đèn pha (giữ)",
     "pitLimiter": "Giới hạn tốc độ pit",
     "towToPit": "Kéo về pit (giữ)",
+    "backOnRoad": "Trở lại đường (lái tự do)",
+    "quickMenu": "Menu nhanh (lái tự do)",
     "tearOff": "Bóc lớp phim kính mũ",
     "extraA": "Công tắc phụ A",
     "extraB": "Công tắc phụ B",
@@ -1161,6 +1166,7 @@
     "launchTouch": "Giữ chân ga để xuất phát",
     "launchKey": "Giữ {key} để xuất phát · Esc Menu",
     "noRacesOnHillClimb": "Không hỗ trợ đua chính trên đường đua leo đồi",
+    "noRacesInFreeRoam": "Không có cuộc đua trong chế độ lái tự do",
     "backToRaces": "Quay lại danh sách cuộc đua",
     "backToCareer": "Quay lại sự nghiệp",
     "restartMulligan": "{count, plural, other {Dùng một lượt đua lại: còn #}}",

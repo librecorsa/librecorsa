@@ -304,7 +304,8 @@
     "permanent": "Permanent",
     "street": "Urbain",
     "oval": "Ovale",
-    "hillclimb": "Course de côte"
+    "hillclimb": "Course de côte",
+    "freeroam": "Conduite libre"
   },
   "livery": {
     "grid2026": "Grille 2026",
@@ -362,6 +363,8 @@
     "headlightFlash": "Appels de phares (maintenir)",
     "pitLimiter": "Limiteur de vitesse",
     "towToPit": "Remorquer aux stands (maintenir)",
+    "backOnRoad": "Retour sur la route (conduite libre)",
+    "quickMenu": "Menu rapide (conduite libre)",
     "tearOff": "Film détachable de la visière",
     "extraA": "Commande auxiliaire A",
     "extraB": "Commande auxiliaire B",
@@ -399,6 +402,8 @@
     "headlightFlash": "Appels de phares (maintenir)",
     "pitLimiter": "Limiteur de vitesse",
     "towToPit": "Remorquer aux stands (maintenir)",
+    "backOnRoad": "Retour sur la route (conduite libre)",
+    "quickMenu": "Menu rapide (conduite libre)",
     "tearOff": "Film détachable de la visière",
     "extraA": "Commande auxiliaire A",
     "extraB": "Commande auxiliaire B",
@@ -1161,6 +1166,7 @@
     "launchTouch": "Maintenez l’accélérateur pour partir",
     "launchKey": "Maintenez {key} pour partir · Esc Menu",
     "noRacesOnHillClimb": "Pas de courses en course de côte",
+    "noRacesInFreeRoam": "Pas de courses en conduite libre",
     "backToRaces": "Retour aux courses",
     "backToCareer": "Retour à la carrière",
     "restartMulligan": "{count, plural, one {Coûte un mulligan : # restant} other {Coûte un mulligan : # restants}}",

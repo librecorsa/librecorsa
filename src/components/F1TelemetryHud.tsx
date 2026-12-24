@@ -28,7 +28,7 @@ import type { ConditionsPanelProps } from "./menu/ConditionsPanel";
 import type { SettingsCategory } from "./settings/SettingsScreen";
 import type { LeaderboardPanelProps } from "./hud/LeaderboardPanel";
 import type { CarId } from "@/lib/cars/car-registry";
-import { type BuiltTrackData } from "@/lib/track-data";
+import { type BuiltTrackData, getActivePointToPoint } from "@/lib/track-data";
 import { HUD_TOGGLE_EVENT, keyLabel } from "@/lib/input/bindings";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
 import { ChallengeTargetPanel, LapPanel, TimingTower } from "./hud/TimingPanels";
@@ -77,6 +77,8 @@ import { RaceIncidentFeed } from "./hud/RaceIncidentFeed";
 import { noticesCompact, OffTrackNoteHold } from "./hud/race-messages";
 import { WrongWayNotice } from "./hud/WrongWayNotice";
 import { RecoveryPrompt } from "./hud/RecoveryPrompt";
+import { FreeRoamQuickMenu } from "./hud/FreeRoamQuickMenu";
+import { StreetEventsHud } from "./hud/StreetEventsHud";
 import { LowFuelNotice } from "./hud/LowFuelNotice";
 import { InputOffNotice } from "./hud/InputOffNotice";
 import { inputOffNotice } from "@/lib/input/input-off-notice";
@@ -90,7 +92,8 @@ import type { ReplayCarOption } from "@/lib/drive-session";
 import { TouchControls, type TouchCarState, type TouchControlsProps } from "./hud/TouchControls";
 import { getTrackInfo } from "@/lib/track-registry";
 import { useInputMode } from "./menu/input-mode";
-import { ACTIVE_TRACK_ID, getActivePointToPoint } from "@/lib/track-data";
+import { ACTIVE_TRACK_ID } from "@/lib/track-data";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { BladeHud, BLADE_STYLE } from "./hud/styles/BladeHud";
 import { TracksideHud, TRACKSIDE_STYLE } from "./hud/styles/TracksideHud";
 import { PitWallHud, PIT_WALL_STYLE } from "./hud/styles/PitWallHud";
@@ -306,6 +309,10 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   onOpenControls?: () => void;
   /** Opens Settings over the pause menu on a category (the pause menu's links from Conditions and the Garage) */
   onOpenSettings?: (category?: SettingsCategory, tab?: string) => void;
+  /** Settings from free roam's quick menu: the drive goes on when it closes */
+  onOpenSettingsFromDrive?: () => void;
+  /** New lights are being compiled: the drive is paused for a moment behind a cover */
+  preparingLights?: boolean;
   /** Weather, time of day and the track's grip, for the pause menu's Conditions tab */
   conditionsPanel?: ConditionsPanelProps;
   onExitToTitle?: () => void;
@@ -576,7 +583,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   // The lap board is for large screens only: not mounted below 1280 × 720
   const largeScreen = useLargeScreen();
   const renderedLapInvalid = useLapInvalid(telemetry);
-  const lapInvalid = hotLayer ? hotLayer.ctx.lapInvalid : renderedLapInvalid;
+  // (a free-roam map has no lap to cut, no track limits and no lap to compare with)
+  const freeRoam = onFreeRoamMap();
+  const lapInvalid = !freeRoam && (hotLayer ? hotLayer.ctx.lapInvalid : renderedLapInvalid);
   // The mouse-steer key as bound, named as printed on this keyboard
   useKeyLayout();
   const mouseSteerKey = keyLabel(props.displayPanel?.settings.keys.mouseSteer[0] ?? "KeyV");
@@ -712,7 +721,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const ownPitStop = ownsNotices(style?.ownPit, hud) || gtPitPanel;
   const thirdPartySkin = thirdPartySkinOf(preset, phone);
   const isThirdParty = thirdPartySkin !== null;
-  const showDelta = Boolean(hud?.deltaBar && !phone && !lightsPhase);
+  const showDelta = Boolean(hud?.deltaBar && !phone && !lightsPhase && !freeRoam);
   const showRadar = hud?.radar !== false && !lightsPhase;
   // Split gaps (AI races, multiplayer) and weather sit under the top corner groups, not in the middle of the screen
   // The gaps to the cars either side move with the race: the strip watches the car itself
@@ -741,10 +750,10 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const weatherNode = props.weather && !phone && !lightsPhase ? <WeatherBadge weather={props.weather} variant="panel" /> : null;
   const trackInfo = getTrackInfo(ACTIVE_TRACK_ID);
   // The lap board: large screens only (never with the touch pads or the phone layout), outside races, where the race's
-  // own tower and split gaps sit. A leaf with plain props, so this frame's render passes it by
+  // own tower and split gaps sit, and where laps are driven. A leaf with plain props, so this frame's render passes it by
   const boardKeyName = props.keyNames?.board;
   const boardNode =
-    props.onChangeBoardWidget && largeScreen && !phone && !race ? (
+    props.onChangeBoardWidget && largeScreen && !phone && !race && !freeRoam ? (
       <div>
         <BoardWidget
           trackId={ACTIVE_TRACK_ID}
@@ -888,7 +897,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   }, [hidden, mirrorTop, topClearance, scale, phoneLayout?.noticeTop, phoneLayout?.noticeScale]);
   // The off-track edge glow is drawn into the frame (the last render pass), not as a page layer over the canvas; it
   // hides with the HUD and during the start lights
-  const offTrackGlow = telemetry.offTrack && !lightsPhase && !hidden;
+  const offTrackGlow = telemetry.offTrack && !lightsPhase && !hidden && !freeRoam;
   const { onOffTrackGlow } = props;
   useEffect(() => {
     onOffTrackGlow?.(offTrackGlow);
@@ -980,7 +989,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         /* Fallback top-left: timing tower (race) and lap timing */
         <div className="absolute top-3 start-3 flex flex-col gap-2 sm:top-4 sm:start-4" style={anchor(scale, "top left")}>
           {race ? <TimingTower race={race} trackCode={trackInfo.country.slice(0, 3).toUpperCase()} gaps={hud?.towerGaps} /> : null}
-          <LapPanel telemetry={telemetry} deltaS={deltaS} lapInvalid={lapInvalid} />
+          {freeRoam ? null : <LapPanel telemetry={telemetry} deltaS={deltaS} lapInvalid={lapInvalid} />}
           {leftNode}
           {weatherNode}
         </div>
@@ -1035,6 +1044,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       <div ref={callsRef} className={`flex flex-col items-center ${phone ? "gap-1" : "gap-2"}`} style={phoneLayout ? { transformOrigin: "top center", transform: `scale(${phoneLayout.noticeScale})` } : anchor(scale, "top center")}>
         {/* The touch controls carry their own pause button */}
         {style && !touch ? menuButton : null}
+        {/* A free-roam map's speed traps and sprints: first, so a notice that comes under them never moves them */}
+        {freeRoam && !props.replay && !props.watch && !hudHidden ? <StreetEventsHud compact={compactNotices} /> : null}
         {/* The gantry counts down and a rolling start shows the pace speed: live while either runs, idle otherwise */}
         {live(
           (t) => (t.race && (t.race.phase === "lights" || t.race.rollingFormation) ? null : [Boolean(t.race), t.race?.phase, t.startReactionMs]),
@@ -1051,7 +1062,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         {lightsPhase && race?.qualifying && race.countdownS ? <QualifyingGrid rows={race.qualifying} /> : null}
         {/* The ±1 s ribbon sits under every preset except the Phone HUD, whose gear and speed own this spot, and the
             layouts that show the delta up here themselves */}
-        {hud?.deltaBar && !phone && !style?.ownDeltaBar && !lightsPhase && !rollingPhase ? <DeltaBar deltaS={deltaS} runId={telemetry.runId ?? 0} /> : null}
+        {showDelta && !style?.ownDeltaBar && !rollingPhase ? <DeltaBar deltaS={deltaS} runId={telemetry.runId ?? 0} /> : null}
         {/* The race's last lap, called as the leader starts it (mounted through the lights, which arm it) */}
         {/* It ends on its own clock: under the hot writer this layer does not render again to end it */}
         {race ? <FinalLapNotice race={race} /> : null}
@@ -1065,7 +1076,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             (t) => (
               <RaceControlBanner
                 status={t.trackLimits}
-                offTrack={offTrackHeld(t)}
+                offTrack={!freeRoam && offTrackHeld(t)}
                 race={Boolean(t.race)}
                 yellow={Boolean(t.race?.yellow || t.race?.vsc)}
                 yellowGiveBack={t.race?.giveBack}
@@ -1075,7 +1086,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             ),
           )
         ) : null}
-        {!lightsPhase ? (
+        {!lightsPhase && !freeRoam ? (
           <WrongWayNotice
             t={telemetry}
             lapLengthM={track.totalLengthM}
@@ -1520,6 +1531,29 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           props.hudEditor?.onClose();
         }}
         onCancel={() => props.hudEditor?.onClose()}
+      />
+    ) : null}
+
+    {/* Free roam's quick menu (FreeRoamQuickMenu.tsx): over the drive, not part of the HUD's layouts */}
+    {freeRoam && !props.replay && !props.watch && !props.watching && props.displayPanel ? (
+      <FreeRoamQuickMenu
+        live={hudMode === "live" || Boolean(props.preparingLights)}
+        scale={scale}
+        phone={phone}
+        settings={props.displayPanel.settings}
+        onChangeSettings={props.displayPanel.onChangeSettings}
+        cameraMode={cameraMode}
+        onSelectCamera={props.onSelectCamera}
+        carId={props.carId}
+        onChangeCar={props.raceRunning || telemetry.race?.multiplayer ? undefined : props.onChangeCar}
+        conditions={
+          props.conditionsPanel && !props.conditionsPanel.hostControlled && !props.conditionsPanel.roundControlled && !props.conditionsPanel.trialControlled
+            ? props.conditionsPanel
+            : undefined
+        }
+        guest={Boolean(props.lobby || telemetry.race?.multiplayer) && props.isHost !== true}
+        onSkipTrack={props.onSkipTrack}
+        onOpenSettings={props.onOpenSettingsFromDrive}
       />
     ) : null}
 

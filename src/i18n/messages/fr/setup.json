@@ -74,6 +74,7 @@
     "leftStick": "Stick gauche",
     "pressFor": "Appuyez sur un bouton : {action}",
     "boundAria": "{action} : {button}. Modifier",
+    "automatic": "{button} (automatique)",
     "unboundAria": "{action} : non assigné. Modifier",
     "unbind": "Retirer {button} de {action}",
     "pressButton": "Appuyez sur un bouton",

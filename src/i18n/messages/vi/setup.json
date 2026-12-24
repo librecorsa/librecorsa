@@ -74,6 +74,7 @@
     "leftStick": "Cần trái",
     "pressFor": "Nhấn một nút cho {action}",
     "boundAria": "{action}: {button}. Thay đổi",
+    "automatic": "{button} (tự động)",
     "unboundAria": "{action}: chưa gán. Thay đổi",
     "unbind": "Gỡ gán {button} khỏi {action}",
     "pressButton": "Nhấn một nút",

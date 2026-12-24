@@ -44,6 +44,7 @@ import { finalLapState } from "@/lib/broadcast/final-lap";
 
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { untimedLapWord } from "@/lib/free-roam";
 /** The tower's columns: position, livery bar, driver, gap, last lap against yours (the header and the rows share them) */
 const TOWER_COLS = "grid grid-cols-[22px_4px_1fr_auto_40px] gap-2 pe-2.5 ps-2";
 
@@ -283,7 +284,7 @@ export const LapPanel: React.FC<LapPanelProps> = ({ telemetry, deltaS, lapInvali
   const L = useMemo(
     () => ({
       region: tx("region"),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       sectors: [1, 2, 3].map((sector) => tx("sector", { sector })),
       last: tx("last"),
       best: tx("best"),

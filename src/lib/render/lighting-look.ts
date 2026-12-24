@@ -5,7 +5,7 @@
  * same values.
  *
  * Every feature has an address switch for A/B shots and cost measurements: `?light-<name>=off` leaves it out
- * (`ao`, `pcss`, `skyfill`, `flood`, `bakedao`, `probes`), and `?light-ao=debug` shows the raw occlusion.
+ * (`ao`, `pcss`, `skyfill`, `flood`, `bakedao`, `probes`, `city`), and `?light-ao=debug` shows the raw occlusion.
  */
 
 /**
@@ -214,7 +214,7 @@ export const PROBES = {
   resunStepsPerS: 12,
 } as const;
 
-export type LightingFeature = "ao" | "pcss" | "skyfill" | "flood" | "bakedao" | "probes";
+export type LightingFeature = "ao" | "pcss" | "skyfill" | "flood" | "bakedao" | "probes" | "city";
 
 /**
  * Features that start off until they're cheap enough (`?light-<name>=on` turns one on). None now: WebGL's floodlights
