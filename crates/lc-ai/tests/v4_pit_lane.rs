@@ -348,6 +348,79 @@ fn a_wet_pit_lane_is_driven_at_the_speed_its_bends_allow() {
     }
 }
 
+/// The stadium's pit lane with its limit over at `z = 250` and, 95 m on, a bend out and back as tight as a real exit
+/// road's (radius about 13 m at its ends), rejoining at `z = 420`.
+fn bent_exit_lane_json() -> String {
+    let smooth = |t: f64| {
+        let u = t.clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    };
+    let pts: Vec<(f64, f64)> = (0..=210)
+        .map(|i| {
+            let z = 20.0 + f64::from(i) * 2.0;
+            let x = if z < 70.0 {
+                -14.0 * smooth((z - 20.0) / 50.0)
+            } else if z <= 345.0 {
+                -14.0
+            } else if z <= 375.0 {
+                -14.0 - 8.0 * smooth((z - 345.0) / 30.0)
+            } else {
+                -22.0 * (1.0 - smooth((z - 375.0) / 45.0))
+            };
+            (x, z)
+        })
+        .collect();
+    let mut cum = vec![0.0_f64; pts.len()];
+    for i in 1..pts.len() {
+        cum[i] = cum[i - 1] + ((pts[i].0 - pts[i - 1].0).powi(2) + (pts[i].1 - pts[i - 1].1).powi(2)).sqrt();
+    }
+    let m_at_z = |z: f64| cum[(((z - 20.0) / 2.0).round() as usize).min(pts.len() - 1)];
+    let path: Vec<Value> = pts.iter().zip(&cum).map(|(&(x, z), &m)| json!({"m": m, "x": x, "y": 0.0, "z": z})).collect();
+    json!({
+        "entryS": 20.0, "exitS": 420.0, "leaveM": 0.0, "rejoinM": m_at_z(420.0), "limitKmh": 60.0,
+        "limitStartM": m_at_z(80.0), "limitEndM": m_at_z(250.0), "path": path,
+        "boxes": [{"x": -18.5, "y": 0.0, "z": 150.0, "yawRad": 0.0, "laneM": m_at_z(150.0), "offsetM": 4.5}],
+    })
+    .to_string()
+}
+
+#[test]
+fn a_dry_pit_lane_that_bends_past_the_limit_is_driven_at_the_speed_its_bends_allow() {
+    for code in [VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26] {
+        let mut w = setup_stadium_world(code, stadium().length_m - 300.0, 30.0);
+        w.load_pit_lane_json(&bent_exit_lane_json()).unwrap();
+        w.ai_pit_request(1, 0, r#"{"compound":"medium","serviceS":1.0,"repair":false,"fuelKg":0.0}"#).unwrap();
+        let lane = w.pit_lane().unwrap().clone();
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let (mut off_lane, mut off_road, mut out, mut after) = (0.0_f64, 0.0_f64, false, 0u32);
+        for _ in 0..60 * 500 {
+            w.step_sab_image(&mut sab, 1).unwrap();
+            let c = car(&w, 1);
+            assert!(!c.retired, "code={code}: retired");
+            match c.pit.state {
+                PitState::Leaving => {
+                    out = true;
+                    if c.pit.lane_m > lane.limit_end_m {
+                        off_lane = off_lane.max(c.pit.offset_m.abs());
+                    }
+                }
+                // Back with its racing driver: still on the road (14 m wide) as it gets going
+                PitState::None if out => {
+                    off_road = off_road.max(c.road.lateral_m.abs());
+                    after += 1;
+                    if after == 2 * 500 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(after, 2 * 500, "code={code}: the stop did not finish");
+        assert!(off_lane <= 2.0, "code={code}: {off_lane:.1} m off the lane past its limit");
+        assert!(off_road <= 6.0, "code={code}: {off_road:.1} m from the middle of the road after the lane");
+    }
+}
+
 #[test]
 fn a_car_stuck_in_the_pit_lane_is_put_back_and_finishes_its_stop() {
     let mut w = setup_stadium_world(VEHICLE_CODE_AMG_GT3, stadium().length_m - 300.0, 30.0);
