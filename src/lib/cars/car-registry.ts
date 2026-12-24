@@ -1151,11 +1151,22 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     // (docs/cars/lc-gt3.md, CREDITS.md)
     credit: {
       title: "LC-GT3",
-      author: "LibreCorsa",
+      author: "Alp Yalay",
       url: "https://github.com/librecorsa/librecorsa",
       license: "AGPL-3.0",
       licenseUrl: "https://github.com/librecorsa/librecorsa/blob/main/LICENSE",
+      note: "LibreCorsa's own car: its body, liveries and physics are the project's.",
     },
+    // The engine's voice is mixed from two modders' recordings, hosted with the car (CREDITS.md)
+    ...(HOSTED_CONTENT
+      ? {
+          soundCredit: {
+            author: "Pessio Garage and iballobar13",
+            url: "https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md",
+            engineSound: "Euro NASCAR and Ligier JS P4 recordings",
+          },
+        }
+      : {}),
     year: 2026,
     modelUrl: "/cars/lc-gt3-r3/model/lc-gt3.glb",
     skins: LC_GT3_SKINS,
