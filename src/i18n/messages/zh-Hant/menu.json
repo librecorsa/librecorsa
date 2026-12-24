@@ -6,6 +6,8 @@
     "raceAi": "AI 賽事",
     "raceAiDetail": "{opponents} 輛 AI · {laps, plural, other {# 圈}} · {skill}{start}",
     "raceAiPickCircuit": "請先選擇賽道",
+    "freeRoamDownload": "{map} · 下載 {mb} MB",
+    "freeRoamDevice": "僅限電腦",
     "multiplayer": "多人連線",
     "multiplayerEntered": "已報名",
     "multiplayerInLobby": "大廳內 {count} 人",

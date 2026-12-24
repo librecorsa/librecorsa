@@ -1214,6 +1214,7 @@
     "weakGpu": "このGPUに合わせてグラフィックを「低」（自動品質）に設定しました。設定から変更できます。",
     "loadFailedStaying": "サーキットの読み込みに失敗しました。{circuit} を維持します。",
     "loadFailedDefault": "サーキットの読み込みに失敗しました。{circuit} を読み込みました。",
+    "freeRoamDevice": "フリーランにはパソコンが必要です。この街は、スマートフォン、タブレット、ヘッドセットで使える量を超えるメモリを使用します。",
     "loadCrashedDefault": "{failed} の読み込みに失敗したため、代わりに {circuit} を開きました。",
     "loadCrashedLow": "前回の読み込みが予期せず終了したため、グラフィック品質を「低」に設定しました。",
     "noCircuitsTitle": "サーキットデータがありません",

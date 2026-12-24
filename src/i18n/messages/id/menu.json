@@ -6,6 +6,8 @@
     "raceAi": "Balapan AI",
     "raceAiDetail": "{opponents} AI · {laps, plural, other {# lap}} · {skill}{start}",
     "raceAiPickCircuit": "Pilih sirkuit dulu",
+    "freeRoamDownload": "{map} · unduhan {mb} MB",
+    "freeRoamDevice": "Hanya di komputer",
     "multiplayer": "Multipemain",
     "multiplayerEntered": "Terdaftar",
     "multiplayerInLobby": "{count} di lobi",

@@ -1214,6 +1214,7 @@
     "weakGpu": "已根据这张显卡将画质设为「低」并开启自动画质，可在设置中更改。",
     "loadFailedStaying": "赛道加载失败，维持在 {circuit}。",
     "loadFailedDefault": "赛道加载失败，已加载默认赛道 {circuit}。",
+    "freeRoamDevice": "自由漫游需要电脑。这座城市占用的内存超出了手机、平板和头显所能提供的范围。",
     "loadCrashedDefault": "{failed} 未能完成加载，已改用 {circuit}。",
     "loadCrashedLow": "上次加载意外中断，画质已设为「低」。",
     "noCircuitsTitle": "此副本中没有赛道",

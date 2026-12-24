@@ -6,6 +6,8 @@
     "raceAi": "Đua với AI",
     "raceAiDetail": "{opponents} AI · {laps, plural, other {# vòng}} · {skill}{start}",
     "raceAiPickCircuit": "Hãy chọn đường đua trước",
+    "freeRoamDownload": "{map} · tải về {mb} MB",
+    "freeRoamDevice": "Chỉ trên máy tính",
     "multiplayer": "Chơi mạng",
     "multiplayerEntered": "Đã đăng ký",
     "multiplayerInLobby": "{count} trong sảnh",

@@ -1214,6 +1214,7 @@
     "weakGpu": "Đồ họa đã chuyển về Thấp và bật Chất lượng tự động cho card đồ họa này. Bạn có thể đổi lại trong Cài đặt.",
     "loadFailedStaying": "Tải đường đua thất bại. Tiếp tục ở {circuit}.",
     "loadFailedDefault": "Tải đường đua thất bại. Đã tải {circuit}.",
+    "freeRoamDevice": "Lái tự do cần máy tính. Thành phố dùng nhiều bộ nhớ hơn mức điện thoại, máy tính bảng và kính thực tế ảo có thể dành cho nó.",
     "loadCrashedDefault": "Không thể tải xong {failed}. Đã mở {circuit} thay thế.",
     "loadCrashedLow": "Đồ họa đã chuyển về Thấp sau khi lần tải trước bị dừng đột ngột.",
     "noCircuitsTitle": "Bản này không có đường đua",
