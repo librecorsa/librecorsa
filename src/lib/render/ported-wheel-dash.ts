@@ -3,6 +3,7 @@ import type { CarTelemetry } from "@/types/f1";
 import { SteeringWheelDisplay, type WheelScreenSpec } from "./steering-display";
 import { AcDigitalItems, type AcDigitalItem } from "./ac-digital-items";
 import {
+  createLcGt3WheelScreen,
   createLmdhWheelScreen,
   LMDH_WHEEL_HIDE_MATERIALS,
   LMDH_WHEEL_SCREEN_MATERIAL,
@@ -14,6 +15,8 @@ import { backlit, cabinBacklight, nightlit } from "./cabin-backlight";
 /** One shift light: its node under `STEER`, the rpm it comes on at and its colour (0..1 RGB) */
 interface RevLed {
   node: string;
+  /** For a row of lights in one mesh: the light's place in the table, and its field on the row's picture (`LitFields`) */
+  field?: number;
   rpm: number;
   color: [number, number, number];
 }
@@ -38,16 +41,77 @@ function nodeByGlbName(root: THREE.Object3D, name: string): THREE.Object3D | und
   return found ?? root.getObjectByName(name);
 }
 
+/**
+ * Shift lights drawn as whole rows: every light's points lie on a field of its own, one of as many side by side as the
+ * car's table has lights. The rows share one glow picture with a texel per field, in the light's colour while it is lit and
+ * black while it isn't, so any number of lights switch one by one in one draw per row
+ */
+class LitFields {
+  readonly mat: THREE.MeshStandardMaterial;
+  private readonly glow: THREE.DataTexture;
+  private readonly texels: Uint8Array;
+  private readonly originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  /** The lights lit now, a bit for each field (a car has twenty or so, well under 32) */
+  private lit = 0;
+
+  constructor(
+    base: THREE.MeshStandardMaterial,
+    private readonly leds: readonly RevLed[]
+  ) {
+    this.texels = new Uint8Array(leds.length * 4);
+    this.glow = new THREE.DataTexture(this.texels, leds.length, 1);
+    this.glow.colorSpace = THREE.SRGBColorSpace;
+    this.glow.needsUpdate = true;
+    this.mat = base.clone();
+    this.mat.emissive.setRGB(1, 1, 1);
+    this.mat.emissiveMap = this.glow;
+    this.mat.emissiveIntensity = 0;
+  }
+
+  /** A row's meshes, lit by these fields from now on */
+  add(meshes: readonly THREE.Mesh[]): void {
+    for (const m of meshes) {
+      if (m.material === this.mat) continue;
+      this.originals.set(m, m.material);
+      m.material = this.mat;
+    }
+  }
+
+  /** Lights what comes on up to `rpm` (below zero: nothing) */
+  update(rpm: number, intensity: number): void {
+    this.mat.emissiveIntensity = intensity;
+    let lit = 0;
+    this.leds.forEach((led, k) => {
+      if (rpm >= led.rpm) lit |= 1 << k;
+    });
+    if (lit === this.lit) return;
+    this.lit = lit;
+    const colour = new THREE.Color();
+    this.leds.forEach((led, k) => {
+      const on = (lit >> k) & 1;
+      const hex = on ? colour.setRGB(...led.color).getHex(THREE.SRGBColorSpace) : 0;
+      this.texels.set([hex >> 16, (hex >> 8) & 255, hex & 255, 255], k * 4);
+    });
+    this.glow.needsUpdate = true;
+  }
+
+  dispose(): void {
+    for (const [m, material] of this.originals) m.material = material;
+    this.mat.dispose();
+    this.glow.dispose();
+  }
+}
+
 /** How bright a lit LED glows over its bulb texture in daylight (dimmed at night with the cabin's screens) */
 const LED_INTENSITY = 2.4;
 
 /**
- * Wheels whose screen is not an `INT_DISPLAY` mesh, by car: where the screen is, whether it uses a custom prototype
+ * Wheels whose screen is not an `INT_DISPLAY` mesh, or shows a page of the car's own, by car: where the screen is, the
  * page, and the materials of the still pictures printed over it that the live page replaces (hidden)
  */
 interface PortedWheelScreenConfig extends WheelScreenSpec {
   hide?: readonly string[];
-  kind?: "lmdh";
+  kind?: "lmdh" | "lc-gt3";
 }
 
 const WHEEL_SCREENS: Readonly<Record<string, PortedWheelScreenConfig>> = {
@@ -58,6 +122,8 @@ const WHEEL_SCREENS: Readonly<Record<string, PortedWheelScreenConfig>> = {
     kind: "lmdh",
     hide: LMDH_WHEEL_HIDE_MATERIALS,
   },
+  // The LC-GT3's 1.72 : 1 screen, with a page of its own
+  "lc-gt3": { material: "INT_DISPLAY", kind: "lc-gt3" },
 };
 
 /**
@@ -96,6 +162,8 @@ export class PortedWheelDash {
   private readonly screen: LiveWheelScreen | null = null;
   private readonly hiddenOverlays: { mesh: THREE.Object3D; visible: boolean }[] = [];
   private readonly leds: { led: RevLed; meshes: THREE.Mesh[]; originals: THREE.Material[]; mat: THREE.MeshStandardMaterial }[] = [];
+  /** The shift lights drawn as whole rows, on a car whose table gives each a field */
+  private rows: LitFields | null = null;
   private readonly blinkRpm: number = Infinity;
   private readonly blinkHz: number = 5;
   /** The texts the mod's digital_instruments.ini writes in the wheel's LCD windows (the CAR node's `digitalItems`) */
@@ -151,6 +219,8 @@ export class PortedWheelDash {
     }
     if (spec?.kind === "lmdh") {
       this.screen = createLmdhWheelScreen(steer, revRange);
+    } else if (spec?.kind === "lc-gt3") {
+      this.screen = createLcGt3WheelScreen(steer, revRange);
     } else {
       const screen = new SteeringWheelDisplay(steer, revRange, spec);
       this.screen = screen.found ? screen : null;
@@ -189,6 +259,11 @@ export class PortedWheelDash {
         });
         const base = meshes[0]?.material as THREE.MeshStandardMaterial | undefined;
         if (!base?.isMeshStandardMaterial) continue;
+        if (led.field !== undefined) {
+          this.rows ??= new LitFields(base, table.leds);
+          this.rows.add(meshes);
+          continue;
+        }
         const mat = base.clone();
         mat.emissive.setRGB(led.color[0], led.color[1], led.color[2]);
         mat.emissiveIntensity = 0;
@@ -203,7 +278,7 @@ export class PortedWheelDash {
       const live = new AcDigitalItems(steer, items);
       this.items = live.found ? live : null;
     }
-    this.found = this.screen !== null || this.leds.length > 0 || this.items !== null || this.bodyDash !== null || this.litScreen !== null;
+    this.found = this.screen !== null || this.leds.length > 0 || this.rows !== null || this.items !== null || this.bodyDash !== null || this.litScreen !== null;
   }
 
   update(t: CarTelemetry, nowMs: number, extra?: { deltaMs?: number | null; presetNotice?: { name: string; seq: number } | null }): void {
@@ -214,6 +289,7 @@ export class PortedWheelDash {
     const blinkOff = rpm >= this.blinkRpm && Math.floor((nowMs / 1000) * this.blinkHz * 2) % 2 === 1;
     const glow = LED_INTENSITY * cabinBacklight();
     for (const { led, mat } of this.leds) mat.emissiveIntensity = rpm >= led.rpm && !blinkOff ? glow : 0;
+    this.rows?.update(blinkOff ? -1 : rpm, glow);
   }
 
   dispose(): void {
@@ -233,5 +309,7 @@ export class PortedWheelDash {
       mat.dispose();
     }
     this.leds.length = 0;
+    this.rows?.dispose();
+    this.rows = null;
   }
 }

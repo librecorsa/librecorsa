@@ -31,6 +31,7 @@ import { createCopaMontanaSim } from '../../../src/lib/sim/stock/CopaMontanaSim'
 import { createEuroNascarSim } from '../../../src/lib/sim/stock/EuroNascarSim';
 import { createLegendsCarSim } from '../../../src/lib/sim/stock/LegendsCarSim';
 import { createBmwM6Gt3Sim } from '../../../src/lib/sim/gt3/BmwM6Gt3Sim';
+import { createLcGt3Sim } from '../../../src/lib/sim/gt3/LcGt3Sim';
 import { createMx5Gt4Sim } from '../../../src/lib/sim/gt3/Mx5Gt4Sim';
 import { createMx5CupSim } from '../../../src/lib/sim/gt3/Mx5CupSim';
 import { createAstonVantageGteSim } from '../../../src/lib/sim/gt3/AstonVantageGteSim';
@@ -156,6 +157,8 @@ export function simFor(vehicle: VehicleModelId, track: BuiltTrackData, root: THR
       return createLegendsCarSim(track, root);
     case 'bmw-m6-gt3':
       return createBmwM6Gt3Sim(track, root);
+    case 'lc-gt3':
+      return createLcGt3Sim(track, root);
     case 'mx5-gt4':
       return createMx5Gt4Sim(track, root);
     case 'mx5-cup':

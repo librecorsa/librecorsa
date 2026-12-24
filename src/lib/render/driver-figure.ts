@@ -32,6 +32,8 @@ export interface DriverFigure {
 
 /** Every player figure alive, and the player's own ported driver's body, so the setting reaches the cars already built */
 const figures = new Set<THREE.Object3D>();
+/** What shows in a player's seat while the figure doesn't: the belts that lie in it */
+const emptySeats = new Set<THREE.Object3D>();
 /** The Display setting "Driver hands" */
 let bodySetting = false;
 /** The camera is outside the car */
@@ -43,6 +45,7 @@ const applyBodyShown = () => {
   if (shown === bodyShown) return;
   bodyShown = shown;
   for (const g of figures) g.visible = shown;
+  for (const g of emptySeats) g.visible = !shown;
 };
 
 /** The Display setting "Driver hands": shows or hides the player's figure in the onboard views (the helmet always shows) */
@@ -69,6 +72,15 @@ export function governDriverBody(body: THREE.Object3D): () => void {
   figures.add(body);
   return () => {
     figures.delete(body);
+  };
+}
+
+/** The other way round: shows `part` only while the driver's body doesn't show; returns the call that takes it out again */
+export function governEmptySeat(part: THREE.Object3D): () => void {
+  part.visible = !bodyShown;
+  emptySeats.add(part);
+  return () => {
+    emptySeats.delete(part);
   };
 }
 

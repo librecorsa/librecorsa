@@ -4,7 +4,16 @@ import { isWebGPURenderer } from "./webgpu-renderer";
 import { ShadowHold } from "./shadow-hold";
 import { precompile } from "./compile-queue";
 import { applyNodePatch } from "./node-patches";
-import { aimMirrorCamera, fitMirrorView, reflectingGeometry, reflectingMirrorMaterial, type MirrorIsland } from "./mirror-reflection";
+import {
+  aimMirrorCamera,
+  fitMirrorView,
+  MIRROR_PIXEL_BUDGET,
+  REAR_CAMERA_PIXEL_BUDGET,
+  rearCameraDegOf,
+  reflectingGeometry,
+  reflectingMirrorMaterial,
+  type MirrorIsland,
+} from "./mirror-reflection";
 import { darkenForOffscreen } from "./offscreen-lights";
 import { hasParallelCompile } from "./compile-slices";
 import { CITY_AROUND_LAYER } from "./layers";
@@ -324,12 +333,15 @@ export class WingMirrors {
     const reflecting: { mesh: THREE.Mesh; geometry: THREE.BufferGeometry; model: Float32Array; islands: MirrorIsland[] }[] = [];
     carModelRoot.updateWorldMatrix(true, true);
     const toModel = carModelRoot.matrixWorld.clone().invert();
+    let budget = MIRROR_PIXEL_BUDGET;
     for (const mesh of options.reflecting ?? []) {
       if (Array.isArray(mesh.material)) continue;
-      const built = reflectingGeometry(mesh, toModel.clone().multiply(mesh.matrixWorld), this.eyeInModel);
+      const cameraDeg = rearCameraDegOf(mesh);
+      if (cameraDeg) budget = REAR_CAMERA_PIXEL_BUDGET;
+      const built = reflectingGeometry(mesh, toModel.clone().multiply(mesh.matrixWorld), this.eyeInModel, cameraDeg);
       if (built) reflecting.push({ mesh, ...built });
     }
-    const view = reflecting.length ? fitMirrorView(reflecting, this.eyeInModel) : null;
+    const view = reflecting.length ? fitMirrorView(reflecting, this.eyeInModel, budget) : null;
     if (!view) for (const r of reflecting) r.geometry.dispose();
     if (view) {
       this.camInModel = view.camera.clone();

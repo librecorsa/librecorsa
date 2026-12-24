@@ -3499,8 +3499,10 @@ def multilayer_tint(mat, tex_pool, img_cache):
     def get_small_rgb(tname):
         if tname not in img_cache:
             try:
-                im = decode_rgba(tex_pool[tname]).resize((64, 64), Image.BILINEAR)
-                img_cache[tname] = np.asarray(im, np.float32)[..., :3] / 255.0
+                # Colour alone: Pillow premultiplies an RGBA image's colour by its alpha when resizing it, and a carrier's
+                # alpha is often 0 (Spielberg's grass_base1.dds read as black, and got no tint)
+                im = decode_rgba(tex_pool[tname]).convert('RGB').resize((64, 64), Image.BILINEAR)
+                img_cache[tname] = np.asarray(im, np.float32) / 255.0
             except Exception:
                 img_cache[tname] = None
         return img_cache[tname]
@@ -3526,8 +3528,9 @@ def multilayer_tint(mat, tex_pool, img_cache):
     tmask = maps.get('txMask')
     if tmask and tmask in tex_pool:
         try:
-            m_im = decode_rgba(tex_pool[tmask]).resize((64, 64), Image.BILINEAR)
-            mw = np.asarray(m_im, np.float32).mean((0, 1))
+            # (a mask's alpha is a fourth weight: resized apart from the colour, as in bake_multilayer)
+            m_full = decode_rgba(tex_pool[tmask])
+            mw = np.array([np.asarray(c.resize((64, 64), Image.BILINEAR), np.float32).mean() for c in (*m_full.convert('RGB').split(), m_full.getchannel('A'))])
             if mw.sum() > 1e-3:
                 weights = mw
         except Exception:

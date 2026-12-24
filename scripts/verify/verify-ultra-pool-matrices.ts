@@ -12,6 +12,10 @@
  * of buffer holds them, on every frame of a car that drives; a frame that changes nothing writes no matrices again; and
  * the gate still spares those draws the full refresh.
  *
+ * And for a fixed object (the circuit's scenery): one that moved, or whose batch was repacked, and then left the view
+ * for a while has its last frame's matrices caught up when it is drawn again, once. It did only when drawn in the very
+ * next frame, and a tile of trees drawn again later kept the old ones for good (the resolve dragged sky into them).
+ *
  *   node scripts/verify/run-verify.mjs ultra-pool-matrices
  */
 import * as THREE from "three/webgpu";
@@ -170,9 +174,92 @@ async function run(withVelocity: boolean): Promise<void> {
   renderer.setMRT(null);
 }
 
+/** A fixed object that changes, is out of view for 30 frames and comes back, with velocity */
+async function outOfView(kind: "moved" | "repacked"): Promise<void> {
+  console.log(`\n== A fixed ${kind === "moved" ? "object that moved" : "batch that was repacked"}, then out of view`);
+  const renderer = new THREE.WebGPURenderer({ canvas: canvas as never, device: device as never, context: blank("context") as never } as never);
+  await renderer.init();
+  mergeUniformUploads(renderer);
+  dedupeDynamicUploads(renderer);
+  const gate = installStaticDraws(renderer)!;
+  const scene = new THREE.Scene();
+  const material = new THREE.MeshBasicMaterial();
+  const batch = kind === "repacked" ? new THREE.InstancedMesh(part(0), material, CAPACITY) : null;
+  const mesh: THREE.Mesh = batch ?? new THREE.Mesh(part(0), material);
+  const at = new THREE.Matrix4().makeTranslation(0, 0, -20);
+  if (batch) for (let i = 0; i < CAPACITY; i++) batch.setMatrixAt(i, at);
+  else mesh.position.z = -20;
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  scene.add(mesh);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+  camera.updateMatrixWorld(true);
+
+  type Binding = { isNodeUniformBuffer?: boolean; groupNode?: { shared?: boolean }; buffer: Float32Array; uniforms?: { offset: number; nodeUniform?: { node?: unknown } }[] };
+  const backend = (renderer as unknown as { backend: { draw(ro: { object: unknown; getBindings(): { bindings: Binding[] }[]; getAttributes(): { data?: object }[] }, info: unknown): void; get(o: object): { buffer: FakeBuffer } } }).backend;
+  /** The last frame's matrix as the GPU held it at the draw (the object's, or its batch's first instance) */
+  let previousZ = NaN;
+  const draw = backend.draw.bind(backend);
+  backend.draw = (ro, info) => {
+    if (ro.object === mesh) {
+      const bindings = ro.getBindings().flatMap((g) => g.bindings).filter((b) => b.groupNode?.shared !== true);
+      let held: number | undefined;
+      if (batch) {
+        // (three keeps them in a vertex buffer, or in a uniform buffer of the draw when the attributes leave no room)
+        const own = batch.instanceMatrix;
+        const prior = bindings.find((b) => b.isNodeUniformBuffer && b.buffer !== own.array && b.buffer.length === own.array.length);
+        const attribute = ro
+          .getAttributes()
+          .map((a) => (a.data ?? a) as { array: ArrayLike<number> })
+          .find((a) => a !== (own as unknown) && a.array.length === own.array.length);
+        const buffer = prior ? backend.get(prior).buffer : attribute ? backend.get(attribute).buffer : undefined;
+        if (buffer) held = new Float32Array(buffer.bytes.buffer)[14];
+      } else {
+        const last = (velocity as unknown as { previousModelWorldMatrix: unknown }).previousModelWorldMatrix;
+        for (const b of bindings) for (const u of b.uniforms ?? []) if (u.nodeUniform?.node === last) held = new Float32Array(backend.get(b).buffer.bytes.buffer)[u.offset + 14];
+      }
+      previousZ = held ?? NaN;
+    }
+    draw(ro, info);
+  };
+
+  const target = new THREE.RenderTarget(64, 64, { count: 2 });
+  target.textures[0].name = "output";
+  target.textures[1].name = "velocity";
+  renderer.setMRT(mrt({ output, velocity }));
+  const frame = (seen = true): void => {
+    mesh.visible = seen;
+    scene.updateMatrixWorld(true);
+    previousZ = NaN;
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    (renderer as unknown as { _nodes: { nodeFrame: { update(): void } } })._nodes.nodeFrame.update();
+  };
+  for (let i = 0; i < 4; i++) frame();
+  check("the GPU holds where it was a frame ago", previousZ === -20, `${previousZ}`);
+  at.makeTranslation(0, 0, -30);
+  if (batch) {
+    for (let i = 0; i < CAPACITY; i++) batch.setMatrixAt(i, at);
+    batch.instanceMatrix.needsUpdate = true;
+  } else {
+    mesh.position.z = -30;
+    mesh.updateMatrix();
+  }
+  frame();
+  for (let i = 0; i < 30; i++) frame(false);
+  frame();
+  check("drawn again 30 frames later, its last frame's place is where it stands", previousZ === -30, `${previousZ}`);
+  gate.reset();
+  for (let i = 0; i < 5; i++) frame();
+  check("and it takes no further full refresh for that", gate.full === 0 && previousZ === -30, `${gate.full} full`);
+  renderer.setMRT(null);
+}
+
 async function main() {
   await run(false);
   await run(true);
+  await outOfView("moved");
+  await outOfView("repacked");
   if (failures.length > 0) {
     console.error(`\n${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);
     process.exit(1);

@@ -558,22 +558,21 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     ]),
     measured: true,
   },
-  // LC-GT3: the slit headlights at the nose's corners (the middle of each one's two LED bars); at the back the tail
-  // ring's ends and top, and the rain light on the centre line under it (measured from the body
-  // scripts/cars/build_lc_gt3_v2.py builds)
+  // LC-GT3: the slit headlights at the nose's corners (the middle of each one's lens and light bar); at the back the
+  // tail ring's ends and top, and the rain light on the centre line under it [measured on the model]
   "lc-gt3": {
-    halfWidthM: 0.77,
-    heightM: 0.52,
-    frontZM: 1.96,
-    rearHalfWidthM: 0.8,
-    rearHeightM: 0.56,
-    rearZM: -1.91,
+    halfWidthM: 0.76,
+    heightM: 0.475,
+    frontZM: 2.06,
+    rearHalfWidthM: 0.72,
+    rearHeightM: 0.676,
+    rearZM: -2.02,
     flareSizeM: 0.16,
     rearFlareSizeM: 0.14,
     rearLamps: rearPairs([
-      [0.8, 0.56, -1.91, 0.14],
-      [0.45, 0.75, -1.93, 0.12],
-      [0, 0.44, -1.94, 0.1],
+      [0.72, 0.676, -2.02, 0.14],
+      [0.4, 0.77, -2.075, 0.12],
+      [0, 0.46, -2.16, 0.1],
     ]),
     measured: true,
   },
@@ -661,6 +660,44 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     rearLamps: rearPairs([
       [0.78, 0.5, -2.14, 0.14],
       [0.956, 0.93, -2.155, 0.1],
+    ]),
+    measured: true,
+  },
+  // From mx5-cup.glb, each on its cover glass: the headlamps (lights.ini LIGHT_0; the daytime strips LIGHT_1 run 15 cm
+  // inboard of them), the round tail lamps, which are also the brake lamps (BRAKE_0), the strips outboard of them
+  // (BRAKE_1) and the high-level brake lamp on the boot lid (BRAKE_2)
+  "mx5-cup": {
+    halfWidthM: 0.61,
+    heightM: 0.56,
+    frontZM: 1.53,
+    rearHalfWidthM: 0.43,
+    rearHeightM: 0.7,
+    rearZM: -1.96,
+    flareSizeM: 0.24,
+    rearFlareSizeM: 0.14,
+    rearLamps: rearPairs([
+      [0.433, 0.7, -1.96, 0.14],
+      [0.59, 0.7, -1.85, 0.1],
+      [0, 0.908, -1.485, 0.08],
+    ]),
+    measured: true,
+  },
+  // From mx5-gt4.glb, each on its cover glass: the headlamps' projectors (lights.ini LIGHT_2; LIGHT_1 and LIGHT_4, 9 cm
+  // outboard of them), the round tail lamps, which are also the brake lamps (BRAKE_1), the strips outboard of them
+  // (BRAKE_0) and the high-level brake lamp behind the roof (BRAKE_3)
+  "mx5-gt4": {
+    halfWidthM: 0.63,
+    heightM: 0.475,
+    frontZM: 1.77,
+    rearHalfWidthM: 0.44,
+    rearHeightM: 0.685,
+    rearZM: -1.96,
+    flareSizeM: 0.24,
+    rearFlareSizeM: 0.14,
+    rearLamps: rearPairs([
+      [0.437, 0.685, -1.96, 0.14],
+      [0.6, 0.67, -1.85, 0.1],
+      [0, 1.077, -0.88, 0.08],
     ]),
     measured: true,
   },

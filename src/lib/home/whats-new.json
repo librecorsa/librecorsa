@@ -6,6 +6,7 @@
       "LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI cars now run on it. The old physics is gone.",
       "All lap times start again: the online leaderboards, your personal bests and this week's challenge. The cars drive differently, so old times can't be compared. The new boards are Physics V4, and the V1, V2 and V3 boards are still there to read in each board's version picker.",
       "Each lap board is now one car's: the board of every car is gone.",
+      "Added the LC-GT3, my own GT3 car, to the GT class: a front-engined 5.4 L V8 with side exhausts, ten liveries, a full cockpit, and doors and a bonnet that open. Its engine sound is mixed from recordings by Pessio Garage and iballobar13, used with permission. It joins the open races from 11 January 2027.",
       "If your device can't run the physics in real time, a lap that falls behind the clock (by a second or more, and by more than 2% of the lap) stays yours but doesn't go on the online boards.",
       "Online rooms have no AI cars for now: they can't drive on the new physics there yet. AI races are not affected. A private room says why, to the host and to the guests.",
       "In your first laps you will notice that tyres heat up and wear in full, and that a hard lock-up leaves a flat spot that stays until you change tyres, which in a race means a pit stop. A setup you saved is still there but may need another look.",
@@ -37,11 +38,13 @@
       "Fixed three faults on Ultra: AI cars could lose their bodies while their drivers drove on, switching to or from Ultra in the menu could stick on the loading screen, and at night or in rain the headlights of other cars turned the road, the walls and light-coloured cars white. On High, your car no longer keeps the reflections of the last circuit after you change circuits.",
       "Fixed three invisible walls that reached onto the road on the Red Bull Ring's inner loop.",
       "A car that leaves the road at a gap in the ground beside some circuits is no longer thrown high into the air.",
+      "Fixed the grass at the Red Bull Ring, which drew white, and the infields and hills at the Sachsenring, which drew grey.",
+      "Fixed the lamp glows of MX-5 GT4s driven by the AI, which floated ahead of and behind the car.",
       "The lap boards now refuse laps that do not cover the circuit's length or whose average speed is impossible.",
       "On hill climbs, backing up for a longer run-up no longer counts: a run has to start from a standstill at the start spot, and the game tells you when it won't count."
     ],
-    "commits": 1080,
-    "lastSha": "4c5a22b4f37b9ad7af43df481e86bd057889f36c"
+    "commits": 1217,
+    "lastSha": "fec307f60504d7c2c4c4261d4ede3cd8d4acb85f"
   },
   {
     "date": "2026-12-14",

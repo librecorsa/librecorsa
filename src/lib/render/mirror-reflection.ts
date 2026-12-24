@@ -23,12 +23,19 @@ import { applyNodePatch } from "./node-patches";
  * - The rear view's frustum is fitted to every island's reflected window, at the planar mirrors' pixel count, so the
  *   one pass covers both mirrors and no more. The left/right flip follows from the reflection itself: nothing is
  *   flipped by hand, and the mesh's own UVs (F1 2007's are broken on some cars) are not used.
+ * - The screen of a rear camera (`userData.mirror.cameraDeg`, its picture's width in degrees) isn't a mirror: as one it
+ *   would show a dozen degrees of road and horizon. It shows its whole width of the rear view (`rearCameraGlass`), the
+ *   way round a mirror does.
  */
 
 /** Distance (m) at which a mirror's reflection is exact: a car close behind */
 export const MIRROR_FOCUS_M = 12;
 /** Pixels of the rear view: the planar mirrors' 256 x 128 */
 export const MIRROR_PIXEL_BUDGET = 256 * 128;
+/** And with a rear camera's screen in it, whose picture is several times as wide as a mirror's */
+export const REAR_CAMERA_PIXEL_BUDGET = 512 * 192;
+/** Where a rear camera looks (deg, below level) */
+const REAR_CAMERA_PITCH_DEG = 3;
 /** An island whose glass is closer than this to edge-on (cos of the angle to the eye ray) shows no reflection */
 const MIN_FACING = 0.1;
 /** Where an upright glass's centre ray is aimed (deg, below level): the road behind in its lower part, the horizon high */
@@ -273,14 +280,50 @@ export function fitMirrorView(
 }
 
 /**
+ * A rear camera's screen as a mirror the live glass can draw: a small upright one square to the car, `REACH` m before
+ * the eye, whose edges reflect the picture's edges. `model` (9 floats per triangle) moves there, each corner by its place
+ * on the screen, and the island takes that mirror's normal; its centre and size stay the screen's own
+ */
+function rearCameraGlass(model: Float32Array, island: MirrorIsland, eye: THREE.Vector3, widthDeg: number): void {
+  if (!island.normal) return;
+  const REACH = 0.1;
+  // The screen's own axes: across toward the car's left, and up
+  const across = new THREE.Vector3(0, 1, 0).cross(island.normal).normalize();
+  if (across.x < 0) across.negate();
+  const up = new THREE.Vector3().crossVectors(across, island.normal).normalize();
+  if (up.y < 0) up.negate();
+  const p = new THREE.Vector3();
+  const half = new THREE.Vector2();
+  const corners = island.tris.flatMap((t) => [0, 1, 2].map((k) => t * 9 + k * 3));
+  for (const o of corners) {
+    p.fromArray(model, o).sub(island.centre);
+    half.x = Math.max(half.x, Math.abs(p.dot(across)));
+    half.y = Math.max(half.y, Math.abs(p.dot(up)));
+  }
+  const perM = Math.tan(THREE.MathUtils.degToRad(widthDeg / 2)) / half.x;
+  const down = Math.tan(THREE.MathUtils.degToRad(REAR_CAMERA_PITCH_DEG));
+  // The eye sits off the car's centre line, the camera on it: at the distance the mirrors are exact, that is this much
+  const aside = eye.x / MIRROR_FOCUS_M;
+  for (const o of corners) {
+    p.fromArray(model, o).sub(island.centre);
+    const x = p.dot(across) * perM - aside;
+    const y = p.dot(up) * perM - down;
+    p.set(x * REACH, y * REACH, REACH).add(eye).toArray(model, o);
+  }
+  island.normal.set(0, 0, -1);
+}
+
+/**
  * A reflecting copy of `mesh`'s geometry: unindexed, its own attributes kept (the glass material still draws it when
  * the mirrors are off), plus each vertex's model-frame position (`mirrorPos`) and its island's normal
- * (`mirrorNormal`, zero where there is no reflection). `toModel` takes the mesh's space to the model frame.
+ * (`mirrorNormal`, zero where there is no reflection). `toModel` takes the mesh's space to the model frame; with
+ * `cameraDeg` the mesh is a rear camera's screen that many degrees wide.
  */
 export function reflectingGeometry(
   mesh: THREE.Mesh,
   toModel: THREE.Matrix4,
-  eye: THREE.Vector3
+  eye: THREE.Vector3,
+  cameraDeg?: number
 ): { geometry: THREE.BufferGeometry; model: Float32Array; islands: MirrorIsland[] } | null {
   const src = mesh.geometry;
   if (!src.getAttribute("position")) return null;
@@ -294,6 +337,7 @@ export function reflectingGeometry(
     geometry.dispose();
     return null;
   }
+  if (cameraDeg) for (const isl of islands) rearCameraGlass(model, isl, eye, cameraDeg);
   const normals = new Float32Array(pos.count * 3);
   for (const isl of islands) {
     if (!isl.normal) continue;
@@ -376,6 +420,12 @@ export function aimMirrorCamera(camera: THREE.PerspectiveCamera, view: MirrorVie
   camera.far = far;
   camera.setViewOffset(2 * halfW, 2 * halfH, view.left + halfW, halfH - view.top, view.right - view.left, view.top - view.bottom);
   camera.updateProjectionMatrix();
+}
+
+/** How wide a rear camera's picture on this mirror mesh is (deg), or undefined for a mirror */
+export function rearCameraDegOf(mesh: THREE.Object3D): number | undefined {
+  const mark = (mesh.userData.mirror ?? mesh.parent?.userData.mirror) as { cameraDeg?: unknown } | undefined;
+  return typeof mark?.cameraDeg === "number" && mark.cameraDeg > 0 && mark.cameraDeg < 150 ? mark.cameraDeg : undefined;
 }
 
 /** A ported body's mirror glass: the meshes of the porter's MIRROR_n nodes (`userData.mirror`, from mirrors.ini) */
