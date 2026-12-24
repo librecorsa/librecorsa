@@ -1372,9 +1372,10 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       {/* Settings > Display > Graphics: the performance overlay, with the HUD hidden too. It lines up with the lap timing
           box, its right edge and its fit to the window: Basic's line above the box, the fuller ones under it. On a phone
           all three sit under the lap time (Advanced under the speed too), clear of the pads. The HUD editor moves and
-          sizes it */}
+          sizes it. It reads in the page's direction (the HUD itself is left to right) */}
       {hud && hud.perfOverlay !== "off" ? (
         <div
+          dir={pageDir}
           className={`absolute z-[60] ${phone ? `end-1.5 ${hud.perfOverlay === "advanced" ? "top-[4.75rem]" : "top-14"}` : ""}`}
           style={
             phone

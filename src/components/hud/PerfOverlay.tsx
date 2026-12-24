@@ -53,11 +53,11 @@ const PerfOverlayImpl: React.FC<{ level: Exclude<PerfOverlayLevel, "off"> }> = (
       }`}
     >
       {/* The big number, the frame's time beside it. Fixed room for both: nothing moves from 99 to 100 */}
-      <div className={`flex items-baseline ${basic ? "gap-2 px-2.5 py-1.5" : "gap-3 px-4 pt-2.5 pb-2 phone:px-3 phone:py-1"}`} dir="ltr">
-        <span data-perf="fps" className={`min-w-[7ch] leading-none font-semibold whitespace-nowrap ${basic ? "text-[13px]" : "text-[30px] phone:text-[18px]"}`}>
+      <div className={`flex items-baseline ${basic ? "gap-2 px-2.5 py-1.5" : "gap-3 px-4 pt-2.5 pb-2 phone:px-3 phone:py-1"}`}>
+        <span data-perf="fps" dir="auto" className={`min-w-[7ch] leading-none font-semibold whitespace-nowrap ${basic ? "text-[13px]" : "text-[30px] phone:text-[18px]"}`}>
           {tx("waiting")}
         </span>
-        <span data-perf="frameMs" className={`min-w-[7ch] leading-none font-semibold whitespace-nowrap text-lc-chalk/70 ${basic ? "text-[11px]" : "text-[13px] phone:text-[11px]"}`} />
+        <span data-perf="frameMs" dir="auto" className={`min-w-[7ch] leading-none font-semibold whitespace-nowrap text-lc-chalk/70 ${basic ? "text-[11px]" : "text-[13px] phone:text-[11px]"}`} />
       </div>
       {basic ? null : (
         <>
