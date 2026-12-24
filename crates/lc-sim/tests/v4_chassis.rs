@@ -347,18 +347,14 @@ fn a_car_on_its_roof_slides_as_bodywork_does() {
     }
 }
 
-/// The deepest the car's nose goes into the road, dropped from half a metre at 40 m/s with its nose 10° down, how much
-/// energy it has at most over what it began with (J/kg), and how fast it ends.
-fn nose_first(k: usize, underside: bool, lite: bool) -> (f64, f64, f64) {
+/// Lets the car fall from `up` metres at 40 m/s with its nose `down` degrees down, and gives how deep the point `at` of
+/// its body goes into the road, how much energy it has at most over what it began with (J/kg), and how fast it ends.
+fn let_fall(c: &mut VehiclePhysics, up: f64, down: f64, at: Vec3) -> (f64, f64, f64) {
     let flat = FlatGroundQuery::new(0.0);
     let env = VehicleEnv::ground(&flat);
-    let mut c = car(CARS[k].1(), 40.0, &flat);
-    c.ai_lite_physics = lite;
-    let u = UNDERSIDES[k];
-    c.set_v4_underside(underside.then_some(u));
-    let (s, w) = det64::sin_cos(5.0f64.to_radians());
+    let (s, w) = det64::sin_cos(0.5 * down.to_radians());
     c.quaternion.set(s, 0.0, 0.0, w);
-    c.position.y += 0.5;
+    c.position.y += up;
     c.update_basis();
     for w in &mut c.wheels {
         let r = w.hardpoint.rotated(c.quaternion);
@@ -366,14 +362,13 @@ fn nose_first(k: usize, underside: bool, lite: bool) -> (f64, f64, f64) {
         w.hardpoint_world.set(c.position.x + r.x, c.position.y + r.y, c.position.z + r.z);
         w.hub_y = w.hardpoint_world.y + from_hub;
     }
-    let nose = Vec3::new(u.nose[0], c.floor_offset_y + u.nose[1], c.cg_to_front_m + u.nose[2]);
-    let start = energy(&c);
+    let start = energy(c);
     let (mut deepest, mut most) = (0.0f64, start);
     for _ in 0..1000 {
         c.step(DT, &VehicleInputs::default(), &env);
         assert!(c.state_is_sane());
-        deepest = deepest.max(-(c.position.y + nose.rotated(c.quaternion).y));
-        most = most.max(energy(&c));
+        deepest = deepest.max(-(c.position.y + at.rotated(c.quaternion).y));
+        most = most.max(energy(c));
     }
     (deepest, most - start, c.velocity.z)
 }
@@ -382,15 +377,36 @@ fn nose_first(k: usize, underside: bool, lite: bool) -> (f64, f64, f64) {
 /// plank alone, at a player's sub-steps and an AI car's alike, and without a push back that wasn't in the fall.
 #[test]
 fn a_nose_that_lands_first_is_held() {
-    for (k, (name, _)) in CARS.into_iter().enumerate() {
-        let (alone, _, end_alone) = nose_first(k, false, false);
-        let (held, gained, end) = nose_first(k, true, false);
-        let (lite, ..) = nose_first(k, true, true);
+    let flat = FlatGroundQuery::new(0.0);
+    for (k, (name, cfg)) in CARS.into_iter().enumerate() {
+        let u = UNDERSIDES[k];
+        let [(alone, _, end_alone), (held, gained, end), (lite, ..)] = [(None, false), (Some(u), false), (Some(u), true)].map(|(underside, lite)| {
+            let mut c = car(cfg(), 40.0, &flat);
+            c.ai_lite_physics = lite;
+            c.set_v4_underside(underside);
+            let nose = Vec3::new(u.nose[0], c.floor_offset_y + u.nose[1], c.cg_to_front_m + u.nose[2]);
+            let_fall(&mut c, 0.5, 10.0, nose)
+        });
         println!("{name}: {:.0} mm deep on the plank alone, {:.0} with its nose ({:.0} as an AI car), {gained:+.1} J/kg, {end:.1} m/s ({end_alone:.1})", alone * 1e3, held * 1e3, lite * 1e3);
         assert!(held < 0.8 * alone, "{name}: {held:.3} m deep, {alone:.3} without");
         assert!((lite - held).abs() < 0.1 * held, "{name}: {lite:.3} m deep as an AI car, {held:.3} as a player's");
         assert!(gained < 1.0, "{name}: {gained:.1} J/kg out of nothing");
         assert!((end - end_alone).abs() < 0.5, "{name}: its nose is no brake, {end:.1} m/s left, {end_alone:.1} without");
+    }
+}
+
+/// A floor driven in deeper than its plank's spring looks for the road is held there, not let go: a car down on its
+/// rear wheels from two metres slams its front end no deeper than the suspension's stops leave it, and isn't thrown up.
+#[test]
+fn a_floor_driven_deep_is_held() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (name, cfg) in CARS {
+        let mut c = car(cfg(), 40.0, &flat);
+        let front = Vec3::new(0.0, c.floor_offset_y, c.cg_to_front_m);
+        let (deep, gained, _) = let_fall(&mut c, 2.0, -10.0, front);
+        println!("{name}: front floor {:.0} mm deep, {gained:+.1} J/kg", deep * 1e3);
+        assert!(deep < 0.08, "{name}: {deep:.3} m deep");
+        assert!(gained < 1.0, "{name}: {gained:.1} J/kg out of nothing");
     }
 }
 

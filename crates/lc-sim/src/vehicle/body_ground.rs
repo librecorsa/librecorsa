@@ -8,8 +8,10 @@
 //!
 //! An upright car meets the road with the ends of its underside ([`V4Underside`]): its splitter or front wing, its sills
 //! and its tail, each a spring that gives way as the part does, over the plank between the axles. A car whose model gives
-//! no sure heights for them has the plank alone.
+//! no sure heights for them has the plank alone. The plank's own spring looks for its road from
+//! [`PLANK_PROBE_UP_M`] over it; driven in deeper, it is held here.
 
+use super::helpers::{PLANK_DAMP, PLANK_FRICTION, PLANK_HALF_WIDTH_M, PLANK_PROBE_UP_M, PLANK_RATE};
 use super::math3d::Vec3;
 use super::state::VehiclePhysics;
 use crate::js;
@@ -64,7 +66,7 @@ const SILL: PartGive = PartGive { rate: 2500.0 / 0.005, springs_m: 0.005 };
 /// GT3 on it].
 const UNDERSIDE_DAMP: f64 = 5_000.0;
 /// Skid material on asphalt, as the plank's.
-const UNDERSIDE_FRICTION: f64 = super::helpers::PLANK_FRICTION;
+const UNDERSIDE_FRICTION: f64 = PLANK_FRICTION;
 /// The road is looked for from this far over a point of the underside (m).
 const UNDERSIDE_PROBE_UP_M: f64 = 0.5;
 /// An AI car looks for the road under a point only where it is within this of the road under the wheel next to it, run
@@ -159,6 +161,7 @@ impl VehiclePhysics {
     pub(super) fn v4_body_on_road(&mut self, h: f64, ground: &dyn GroundQuery) {
         if self.ey.y >= BODY_LEAN_UP {
             self.v4_underside_on_road(h, ground);
+            self.v4_sunk_plank(h, ground);
             return;
         }
         let mut touches = [Touch::default(); POINTS];
@@ -193,13 +196,8 @@ impl VehiclePhysics {
             for (side, sign) in [1.0, -1.0].into_iter().enumerate() {
                 let r = Vec3::new(sign * x, self.floor_offset_y + y, axles[axle] + z).rotated(self.quaternion);
                 let p = Vec3::new(self.position.x + r.x, self.position.y + r.y, self.position.z + r.z);
-                if self.ai_lite_physics {
-                    let w = &self.wheels[2 * axle + side];
-                    let g = &w.ground;
-                    let road = g.height - (g.nx * (p.x - w.hardpoint_world.x) + g.nz * (p.z - w.hardpoint_world.z)) / g.ny;
-                    if w.grounded && p.y - road > UNDERSIDE_LITE_NEAR_M {
-                        continue;
-                    }
+                if self.ai_lite_physics && self.v4_over_wheels_road(p, 2 * axle + side) > UNDERSIDE_LITE_NEAR_M {
+                    continue;
                 }
                 if !ground.query(p.x, p.z, p.y + UNDERSIDE_PROBE_UP_M, &mut hit) {
                     continue;
@@ -216,6 +214,57 @@ impl VehiclePhysics {
                     touches[n] = Touch { most: h * give.rate * (depth - give.springs_m), ..held };
                     n += 1;
                 }
+            }
+        }
+        self.v4_hold_touches(&mut touches[..n]);
+    }
+
+    /// How far `p` is over the road under wheel `i`, run on to it; under it by no end where the wheel has none.
+    fn v4_over_wheels_road(&self, p: Vec3, i: usize) -> f64 {
+        let w = &self.wheels[i];
+        if !w.grounded {
+            return f64::NEG_INFINITY;
+        }
+        let g = &w.ground;
+        p.y - g.height + (g.nx * (p.x - w.hardpoint_world.x) + g.nz * (p.z - w.hardpoint_world.z)) / g.ny
+    }
+
+    /// A plank deeper in the road than its own spring looks for it, under both the road there and a wheel's beside it: held
+    /// with what the spring would have grown to, brought up as the body's corners are, and never thrown out.
+    fn v4_sunk_plank(&mut self, h: f64, ground: &dyn GroundQuery) {
+        let pl = self.config.aero.plank.as_ref();
+        let y = pl.map_or(self.floor_offset_y, |p| p.y);
+        let ends = [pl.map_or(self.cg_to_front_m, |p| p.front_z), pl.map_or(-self.cg_to_rear_m, |p| p.rear_z)];
+        // The wearing block's corners, else the plank's ends
+        let (half_w, sides) = if self.config.aero.plank_physics.is_some() { (PLANK_HALF_WIDTH_M, 2) } else { (0.0, 1) };
+        let mut touches = [Touch::default(); 4];
+        let mut n = 0;
+        let mut hit = GroundHit::default();
+        for (axle, z) in ends.into_iter().enumerate() {
+            for sign in [1.0, -1.0].into_iter().take(sides) {
+                let r = Vec3::new(sign * half_w, y, z).rotated(self.quaternion);
+                let p = Vec3::new(self.position.x + r.x, self.position.y + r.y, self.position.z + r.z);
+                if js::min(self.v4_over_wheels_road(p, 2 * axle), self.v4_over_wheels_road(p, 2 * axle + 1)) > 0.0
+                    || !ground.query(p.x, p.z, p.y + UNDERSIDE_PROBE_UP_M, &mut hit)
+                {
+                    continue;
+                }
+                let depth = hit.height - p.y;
+                if depth <= PLANK_PROBE_UP_M {
+                    continue;
+                }
+                let normal = Vec3::new(hit.nx, hit.ny, hit.nz);
+                let mut v = Vec3::ZERO;
+                v.cross_vectors(self.angular_velocity, r).add(self.velocity);
+                touches[n] = Touch {
+                    r,
+                    n: normal,
+                    out_ms: js::min(PUSH_OUT_MS, PUSH_OUT_PER_S * depth),
+                    most: h * js::max(0.0, PLANK_RATE * depth * hit.ny - PLANK_DAMP * v.dot(normal)),
+                    friction: PLANK_FRICTION,
+                    ..Touch::default()
+                };
+                n += 1;
             }
         }
         self.v4_hold_touches(&mut touches[..n]);
