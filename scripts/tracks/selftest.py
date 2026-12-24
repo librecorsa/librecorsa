@@ -6,6 +6,7 @@ Checks of the converters' helpers on small made-up inputs, so they run without a
 import contextlib
 import io
 import json
+import math
 import os
 import struct
 import sys
@@ -240,7 +241,10 @@ def test_carry_previous_lines():
     import port_ac_track as pat
 
     def build(n, ro):
-        return {'metadata': {}, 'samples': [{'ro': ro, 'v': 100.0} for _ in range(n)]}
+        # A ring of 50 m, each sample at its place with its direction and the road's width
+        at = [2 * math.pi * i / n for i in range(n)]
+        return {'metadata': {}, 'samples': [{'p': [50 * math.cos(k), 0.0, 50 * math.sin(k)], 't': [-math.sin(k), 0.0, math.cos(k)],
+                                             'w': 6.0, 'ro': ro, 'v': 100.0} for k in at]}
     prev = build(4, 1.5)
     prev['metadata']['lapTime'] = 61.2
     for s in prev['samples']:
@@ -697,24 +701,28 @@ def test_ac_mod_entry_ini_and_models():
         with open(os.path.join(src, 'Extra.KN5'), 'wb') as f:
             f.write(b'sc6969')
 
+        # Where the disk tells no case apart (Windows, macOS), a name that opens stays as the mod spells it
+        def disk(name):
+            return name.lower() if os.path.exists(os.path.join(src, 'mytrack.kn5')) else name
+
         # No models INI: <folder>.kn5 resolves case-insensitively via on_disk
         kn5, ini, _, placed = ame.models(src, '')
-        assert kn5 == ['MyTrack.KN5'] and ini is None and placed == [], (kn5, ini, placed)
+        assert kn5 == [disk('MyTrack.KN5')] and ini is None and placed == [], (kn5, ini, placed)
 
         # Case-mismatched MODELS_GP.INI with CP1252 comment and lowercase keys
         ini_bytes = '; Nürburgring\n[model_0]\nfile=mytrack.kn5\nposition=0,0,0\nrotation=0,0,0\n'.encode('cp1252')
         with open(os.path.join(src, 'MODELS_GP.INI'), 'wb') as f:
             f.write(ini_bytes)
         kn5, ini, _, placed = ame.models(src, 'gp')
-        assert kn5 == ['MyTrack.KN5'] and ini == 'MODELS_GP.INI' and placed == [], (kn5, ini, placed)
+        assert kn5 == [disk('MyTrack.KN5')] and ini.lower() == 'models_gp.ini' and placed == [], (kn5, ini, placed)
 
         # Transformed-only placements: out is empty, placed is non-empty and must be returned
         placed_ini = '[MODEL_0]\nfile=extra.kn5\nposition=10,2,5\nrotation=0,90,0\n'.encode('cp1252')
         with open(os.path.join(src, 'MODELS_PLACED.INI'), 'wb') as f:
             f.write(placed_ini)
         kn5, ini, _, placed = ame.models(src, 'placed')
-        assert kn5 == [] and ini == 'MODELS_PLACED.INI', (kn5, ini, placed)
-        assert placed == [{'file': 'Extra.KN5', 'position': [10.0, 2.0, 5.0], 'rotation': [0.0, 90.0, 0.0]}], placed
+        assert kn5 == [] and ini.lower() == 'models_placed.ini', (kn5, ini, placed)
+        assert placed == [{'file': disk('Extra.KN5'), 'position': [10.0, 2.0, 5.0], 'rotation': [0.0, 90.0, 0.0]}], placed
 
         # CP1252 surfaces.ini with lowercase keys for surface_overrides and surface_keys
         surf_bytes = (
