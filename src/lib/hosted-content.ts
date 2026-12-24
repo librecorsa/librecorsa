@@ -43,7 +43,7 @@ export const REPO_TRACK_IDS: ReadonlySet<string> = new Set([]);
  * (`next.config.ts`, which names their folders). Never in a build, nor in a script (no NODE_ENV of "development").
  */
 const DEV_LISTED_IDS: ReadonlySet<string> = new Set(
-  process.env.NODE_ENV === "development" ? ["rwanda_official_short", "rwanda_official", "lc26", "lc25"] : []
+  process.env.NODE_ENV === "development" ? ["nordschleife", "rwanda_official_short", "rwanda_official", "lc26", "lc25"] : []
 );
 
 /** Whether this copy lists a car: never one still on hold (cars/cars-on-hold.ts) */
