@@ -74,6 +74,7 @@
     "leftStick": "Stick izquierdo",
     "pressFor": "Pulsa un botón para {action}",
     "boundAria": "{action}: {button}. Cambiar",
+    "automatic": "{button} (automático)",
     "unboundAria": "{action}: sin asignar. Cambiar",
     "unbind": "Desasignar {button} de {action}",
     "pressButton": "Pulsa un botón",

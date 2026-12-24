@@ -74,6 +74,7 @@
     "leftStick": "左スティック",
     "pressFor": "{action}に割り当てるボタンを押してください",
     "boundAria": "{action}: {button}。変更",
+    "automatic": "{button}（自動）",
     "unboundAria": "{action}: 未設定。変更",
     "unbind": "{action}から{button}の割り当てを解除",
     "pressButton": "ボタンを押してください",
