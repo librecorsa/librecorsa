@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -429,6 +430,73 @@ func TestModsServeIndexWaitBudgetAndBackgroundCompletion(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for background hash; last index = %+v", idx2)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The game waits a second and a half for the list and starts with no mods when it doesn't come: folders slow to look
+// through (hundreds of packages, a disk busy converting another) leave packages without a hash, never without the list
+func TestModsServeIndexListsPackagesWhoseFoldersAreSlow(t *testing.T) {
+	base := t.TempDir()
+	modsDir := filepath.Join(base, "mods")
+	files := map[string]string{}
+	for i := range 40 {
+		files[fmt.Sprintf("acme.p%d/mod.json", i)] = `{"a":1}`
+	}
+	writeFiles(t, modsDir, files)
+	m, err := openModsFolder(modsDir, filepath.Join(base, "config", modHashesCacheFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+
+	release := make(chan struct{})
+	var active, most, walks atomic.Int32
+	m.listFn = func(id string) ([]string, treeStamp, error) {
+		walks.Add(1)
+		cur := active.Add(1)
+		defer active.Add(-1)
+		for prev := most.Load(); cur > prev && !most.CompareAndSwap(prev, cur); prev = most.Load() {
+		}
+		select {
+		case <-release:
+		case <-m.ctx.Done():
+		}
+		return m.listPackageByID(id)
+	}
+	started := time.Now()
+	idx := readModsIndex(t, m)
+	if took := time.Since(started); took >= 1400*time.Millisecond {
+		t.Errorf("the list took %v, longer than the game waits", took)
+	}
+	if len(idx.Packages) != 40 {
+		t.Fatalf("%d packages listed, want all 40", len(idx.Packages))
+	}
+	if n := most.Load(); n > listWorkers {
+		t.Errorf("%d folders looked through at once, want at most %d", n, listWorkers)
+	}
+	// Asked again meanwhile, it waits for the same walks rather than starting them over
+	readModsIndex(t, m)
+	if n := walks.Load(); n > listWorkers {
+		t.Errorf("%d walks started, want the first %d still", n, listWorkers)
+	}
+	// Once the disk is free, the same list has every hash
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		idx = readModsIndex(t, m)
+		hashed := 0
+		for _, p := range idx.Packages {
+			if isHexSHA256(p.Hash) {
+				hashed++
+			}
+		}
+		if hashed == 40 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of the 40 packages have a hash", hashed)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

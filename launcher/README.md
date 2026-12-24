@@ -375,6 +375,13 @@ whole first use takes under a minute. The folder, the downloads and the programs
   with links or with names that would leave the folder are refused, and it may unpack to at most 200 times its size,
   48 GiB at most), and the copy is converted and removed afterwards. Whatever changes in `import/`
   while the converter runs, minutes later, doesn't reach it.
+- A pack's items are converted one after another, each from a staging folder of its own; one that fails doesn't stop
+  the rest, and the job's problems say which it was and why. An item gets 3 hours at most.
+- A car that uses another car's files (`mod-tool.mjs needs <kind> <copy>` names it, a `needs:` line each) gets a copy
+  of that car beside its own, from the same pack or the rest of `import/`, checked and copied the same way.
+- The converter puts a new version of a package in place by renames, beside the installed one
+  (`scripts/mods/lib/package-swap.ts`): one that fails or is stopped leaves the installed package as it was. The
+  launcher clears what a stopped converter left (`.<package>.<item>.new`, `.old`) before and after each conversion.
 - The program and its arguments are fixed (`<toolchain>/node <converter>/scripts/mods/mod-tool.mjs import <kind>
   <copy> --out <mods>`), never run through a shell, in the converter's folder. Nothing from the imported folder is
   run: it is only the importer's input.
