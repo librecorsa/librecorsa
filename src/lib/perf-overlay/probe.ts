@@ -28,11 +28,14 @@ const AVERAGE_MS = 1000;
 const JUDGE_MS = 2000;
 const JUDGE_SAMPLES = 4;
 const GPU_OVER_RATIO = 1.05;
+/** The row appears after this many stretches running under their frames, so a bad timer's row doesn't come and go */
+const GPU_TRUSTED_AFTER = 3;
 
 /** A session's graphics timer, as judged so far (kept by its GPU layer, so it outlasts a change of level) */
 export interface GpuVerdict {
-  /** A stretch read under its frames: the readings can be shown */
+  /** Enough stretches read under their frames: the readings can be shown */
   seen: boolean;
+  under: number;
   over: number;
   unusable: boolean;
 }
@@ -41,10 +44,11 @@ export interface GpuVerdict {
 export function judgeGpuTime(verdict: GpuVerdict, gpuMs: number, frameMs: number): void {
   if (verdict.unusable) return;
   if (gpuMs > frameMs * GPU_OVER_RATIO) {
+    verdict.under = 0;
     if (++verdict.over >= 2) verdict.unusable = true;
   } else {
     verdict.over = 0;
-    verdict.seen = true;
+    if (++verdict.under >= GPU_TRUSTED_AFTER) verdict.seen = true;
   }
 }
 
@@ -209,7 +213,7 @@ export class PerfProbe {
     private readonly deps: PerfProbeDeps
   ) {
     this.advanced = level === "advanced";
-    this.verdict = verdicts.get(deps.gpuLayer) ?? { seen: false, over: 0, unusable: false };
+    this.verdict = verdicts.get(deps.gpuLayer) ?? { seen: false, under: 0, over: 0, unusable: false };
     verdicts.set(deps.gpuLayer, this.verdict);
     if (!this.advanced) return;
     // The graphics card's timer first: the render clock wraps on top of it and comes off before it

@@ -109,17 +109,21 @@ check('large counts are short', compactCount(950) === '950' && compactCount(12_3
 
 // ---- Whether the graphics timer can be used, judged per session
 
-const verdict = (): GpuVerdict => ({ seen: false, over: 0, unusable: false });
-const usable = verdict();
-for (const [gpu, frame] of [[5, 8.3], [9, 8.3], [5, 8.3], [12, 8.3], [6, 8.3]]) judgeGpuTime(usable, gpu, frame);
+const verdict = (): GpuVerdict => ({ seen: false, under: 0, over: 0, unusable: false });
+const judged = (stretches: [number, number][]) => {
+  const v = verdict();
+  for (const [gpu, frame] of stretches) judgeGpuTime(v, gpu, frame);
+  return v;
+};
+const under: [number, number] = [5, 8.3];
+const over: [number, number] = [20, 8.3];
+check('the row waits for three stretches under their frames', !judged([under, under]).seen && judged([under, under, under]).seen);
+const usable = judged([under, under, under, over, under]);
 check('one stretch over its frames does not drop the timer', usable.seen && !usable.unusable);
-judgeGpuTime(usable, 20, 8.3);
-judgeGpuTime(usable, 20, 8.3);
-judgeGpuTime(usable, 4, 8.3);
-check('two running over drop it for the session', usable.unusable);
-const summed = verdict();
-for (let i = 0; i < 2; i++) judgeGpuTime(summed, 30, 8.3);
-check('a timer that always reads over is never shown', summed.unusable && !summed.seen);
+check('two running over drop it for the session', judged([under, under, under, over, over, under]).unusable);
+// (High on an Apple laptop: under its frames at first, then over them)
+const lateBad = judged([[5.9, 12.2], [7, 9.9], [18.7, 10.6], [15.9, 9.2]]);
+check('a timer that goes over early is never shown', lateBad.unusable && !lateBad.seen);
 
 // ---- What it costs while not asked for
 
