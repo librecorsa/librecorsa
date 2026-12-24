@@ -18,6 +18,7 @@ import type { SettingsEnv } from "../../src/components/settings/env";
 import { DRIVEN_KEEP_S, noteDevicePicked, noteDriving, resetInputsInUse } from "../../src/lib/input/inputs-in-use";
 import { KeyboardPedalAssist } from "../../src/lib/input/keyboard-pedals";
 import { DEFAULT_PLAYER_SETTINGS, type PlayerSettings } from "../../src/lib/settings/player-settings";
+import { noAssistStickRange } from "../../src/lib/input/v4-pad-steer";
 import { serializeDriverAidsJson, type DriverAidsJson } from "../../src/lib/v4-aids-serializer";
 
 let failed = 0;
@@ -168,6 +169,14 @@ check("0 % is none: self-steer and yaw damping at 0 reach V4 as nothing", () => 
   const some = steering(0.05, 0.05);
   assert.ok(Number(some.controller.max_self_steer_angle_deg) > 0 && Number(some.controller.damping_strength) > 0);
   assert.equal(some.controller.pad_free_wheel, 1);
+});
+
+check("steering assist off: less lock with speed, from the speed alone", () => {
+  const lock = 21.4;
+  const wheelDeg = [30, 60, 120, 180, 240].map((kmh) => noAssistStickRange(kmh / 3.6, lock) * lock);
+  assert.equal(wheelDeg[0], lock, "full lock at pit speed");
+  assert.deepEqual(wheelDeg.slice(1).map((d) => d.toFixed(1)), ["10.4", "6.0", "5.0", "4.6"]);
+  assert.equal(noAssistStickRange(-3, lock), 1, "reversing");
 });
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall settings-input checks passed");

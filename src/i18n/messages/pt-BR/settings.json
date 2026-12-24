@@ -217,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Assistência de direção do controle",
-      "hint": "Limita o esterçamento à aderência dianteira e corrige escorregadas"
+      "hint": "Limita o esterçamento à aderência dianteira e corrige escorregadas. Desligada: só menos esterçamento quanto maior a velocidade"
     },
     "exitAssist": {
       "label": "Ajuda de acelerador",

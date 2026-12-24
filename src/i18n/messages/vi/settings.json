@@ -217,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Hỗ trợ đánh lái tay cầm",
-      "hint": "Giới hạn góc lái theo độ bám bánh trước và tự sửa khi xe trượt"
+      "hint": "Giới hạn góc lái theo độ bám bánh trước và tự sửa khi xe trượt. Khi tắt: chỉ giảm góc lái khi chạy càng nhanh"
     },
     "exitAssist": {
       "label": "Hỗ trợ chân ga",

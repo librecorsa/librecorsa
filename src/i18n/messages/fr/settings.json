@@ -217,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Aide à la direction (manette)",
-      "hint": "Limite le braquage à l’adhérence des pneus avant et rattrape les glissades"
+      "hint": "Limite le braquage à l’adhérence des pneus avant et rattrape les glissades. Coupée : seulement moins de braquage quand la vitesse monte"
     },
     "exitAssist": {
       "label": "Aide à l’accélérateur",

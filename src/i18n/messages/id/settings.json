@@ -217,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Bantuan kemudi kontroler",
-      "hint": "Membatasi sudut belok sesuai cengkeraman ban depan dan menangkap selip"
+      "hint": "Membatasi sudut belok sesuai cengkeraman ban depan dan menangkap selip. Mati: hanya sudut belok yang berkurang saat makin cepat"
     },
     "exitAssist": {
       "label": "Bantuan gas",

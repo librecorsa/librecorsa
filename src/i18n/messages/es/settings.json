@@ -217,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Ayuda de dirección del gamepad",
-      "hint": "Limita el giro al agarre del neumático delantero y corrige los derrapes"
+      "hint": "Limita el giro al agarre del neumático delantero y corrige los derrapes. Apagada: solo menos giro cuanto más rápido vas"
     },
     "exitAssist": {
       "label": "Ayuda de acelerador",

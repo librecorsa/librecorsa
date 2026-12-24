@@ -217,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Assistenza sterzo del controller",
-      "hint": "Limita lo sterzo all’aderenza delle gomme anteriori e recupera le sbandate"
+      "hint": "Limita lo sterzo all’aderenza delle gomme anteriori e recupera le sbandate. Spenta: solo meno sterzo all’aumentare della velocità"
     },
     "exitAssist": {
       "label": "Aiuto acceleratore",

@@ -217,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Controller steering assist",
-      "hint": "Limits lock to front tyre grip and catches slides"
+      "hint": "Limits lock to front tyre grip and catches slides. Off: only less lock the faster you go"
     },
     "exitAssist": {
       "label": "Throttle help",

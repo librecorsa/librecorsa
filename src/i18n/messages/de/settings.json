@@ -217,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Controller-Lenkhilfe",
-      "hint": "Begrenzt den Einschlag auf den Grip der Vorderreifen und fängt Rutscher ab"
+      "hint": "Begrenzt den Einschlag auf den Grip der Vorderreifen und fängt Rutscher ab. Aus: nur weniger Einschlag, je schneller du fährst"
     },
     "exitAssist": {
       "label": "Gashilfe",

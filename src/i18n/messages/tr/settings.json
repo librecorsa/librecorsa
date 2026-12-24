@@ -217,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Kontrolcü direksiyon desteği",
-      "hint": "Direksiyon açısını ön lastik tutuşuna göre sınırlar, kaymaları yakalar"
+      "hint": "Direksiyon açısını ön lastik tutuşuna göre sınırlar, kaymaları yakalar. Kapalıyken yalnızca hız arttıkça direksiyon açısı azalır"
     },
     "exitAssist": {
       "label": "Gaz yardımı",
