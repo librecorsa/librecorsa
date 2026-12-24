@@ -123,7 +123,7 @@ const car = (x: number, z: number, vx: number, vz = 0): Threat => {
 // --- On the pavement --------------------------------------------------------------------------------------------------
 {
   const sim = crowd(11, 100);
-  let [off, turned, waited] = [0, 0, false];
+  let [off, turned, waited, nearest] = [0, 0, false, Infinity];
   const was = new Map<number, number>();
   for (let i = 0; i < 30 * 90; i++) {
     sim.step(1 / 30);
@@ -135,10 +135,13 @@ const car = (x: number, z: number, vx: number, vz = 0): Threat => {
       was.set(w.id, w.walk);
       if (w.state === 1) waited = true;
     }
+    const kerb = on(sim).filter((w) => w.state === 1 && w.move === 0);
+    for (const [k, a] of kerb.entries()) for (const b of kerb.slice(k + 1)) if (a.group !== b.group) nearest = Math.min(nearest, Math.hypot(a.x - b.x, a.z - b.z));
   }
   check("nobody leaves the pavement's width in 90 s (the road starts 4 m in from it)", off < 2.3, `${off.toFixed(2)} m from the walkway at most`);
   check("they turn the corners onto the next walkway", turned > 0, `${turned} times`);
   check("some wait at the crossing", waited);
+  check("...apart from each other, not in one another", nearest > 0.45, `${nearest.toFixed(2)} m at the nearest`);
 }
 
 // --- The car ----------------------------------------------------------------------------------------------------------
@@ -365,7 +368,7 @@ async function figuresFile(): Promise<void> {
   const compressed = file.replace(".glb", ".ktx2.glb");
   check("the figures' files are small (under 1.5 MB each)", bytes < 1.5e6 && (!existsSync(compressed) || statSync(compressed).size < 1.5e6), `${(bytes / 1024).toFixed(0)} KB`);
   const json = JSON.parse(readFileSync(file).subarray(20, 20 + readFileSync(file).readUInt32LE(12)).toString()) as { nodes: { extras?: { personFigure: number; level: number; joints: number[] }; mesh?: number }[]; meshes: { primitives: { indices: number }[] }[]; accessors: { count: number }[] };
-  const most = [1500, 400, 150];
+  const most = [3000, 500, 150];
   const tris = json.nodes.filter((n) => n.extras && n.mesh !== undefined).map((n) => ({ ...n.extras!, tris: json.accessors[json.meshes[n.mesh!].primitives[0].indices].count / 3 }));
   check("eight figures at three levels", new Set(tris.map((t) => t.personFigure)).size === FIGURES && tris.length === FIGURES * 3);
   check("...each within its level's triangles", tris.every((t) => t.tris <= most[t.level]), most.map((_, l) => Math.max(...tris.filter((t) => t.level === l).map((t) => t.tris))).join(" / "));

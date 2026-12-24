@@ -12049,7 +12049,7 @@ export class DriveSession {
           visualFx.forEachOpponentRoot(keepPeopleClear);
           if (cityTraffic && !replaying) cityPeople.keepClearOfTraffic(cityTraffic.play.sim);
           cityPeople.share = peopleShare(settingsNow.graphics.quality, touchGraphics);
-          cityPeople.frame(camera, peopleDtS, trafficLevel(), wx.clockH, wx.rainIntensity);
+          cityPeople.frame(camera, peopleDtS, roomTraffic?.shownLevel ?? trafficLevel(), wx.clockH, wx.rainIntensity);
         }
         const opponentBeamCount = beamCount;
         // Ultra's real lights take over from the map's pools and the merged beams

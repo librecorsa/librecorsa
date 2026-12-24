@@ -203,7 +203,8 @@ async function main(): Promise<void> {
   console.log("The drive");
   const session = readFileSync("src/lib/drive-session.ts", "utf8");
   check("nothing but a free-roam map has streets to go back to", /const streets = freeRoam \? activeStreets\(\) : null;/.test(session));
-  check("V4's own car is moved, its tyres and fuel kept, and only a wreck or an empty tank gets a new one", /v4CarMoved = !asNew;/.test(session) && /if \(!asNew\) v4Play\?\.moveCar\(at\);/.test(session));
+  check("V4's own car is moved and repaired, its tyres and fuel kept, and only a wreck or an empty tank gets a new one",
+    /v4CarMoved = !asNew;/.test(session) && /if \(!asNew\) \{\s*v4Play\?\.moveCar\(at\);\s*v4Play\?\.servicePit\(\{ newSet: false, repair: true \}\);\s*\}/.test(session));
 
   console.log(failed ? `\n${failed} check(s) failed` : "\nall free roam drive checks passed");
   if (failed) process.exit(1);

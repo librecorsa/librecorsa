@@ -108,6 +108,12 @@ export class RoomTraffic {
     return link.lobby !== null && !link.inScheduledRace && (!link.isHost || link.trafficGuests().length > 0);
   }
 
+  /** How busy these streets are, null while that is the player's own to say: a guest's are as the host has them */
+  get shownLevel(): TrafficLevel | null {
+    if (this.role === "guest") return this.link.lobby?.settings.traffic ?? this.roomLevel;
+    return this.role === "orphan" ? this.roomLevel : null;
+  }
+
   /** Once a frame, with the player and the eye up to date */
   step(frame: TrafficFrame): void {
     const { play, link } = this;

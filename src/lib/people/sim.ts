@@ -29,6 +29,9 @@ const SPOT_M = 4;
 /** Of those who come, this share is waiting at a crossing, and this share standing about */
 const WAIT_SHARE = 0.2;
 const STAND_SHARE = 0.1;
+/** Those who wait at a crossing stand along this much of the kerb (m), and this far from each other */
+const WAIT_SPREAD_M = 2.8;
+const WAIT_APART_M = 0.7;
 const CELL_M = 40;
 const POOL = 200;
 
@@ -342,14 +345,16 @@ export class PeopleSim {
     const wait = waiting ? this.walks.waits[this.nearWaits[Math.floor(this.random() * this.nearWaits.length)]] : null;
     if (wait) {
       walk = this.walks.walks[wait.walk];
-      s = wait.s + (this.random() - 0.5) * 2.4;
+      s = wait.s + (this.random() - 0.5) * WAIT_SPREAD_M;
     }
     s = Math.min(Math.max(s, 0), walk.lengthM);
     const p = this.place;
     const hint = walkAt(walk, s, 1, p);
     if (!anywhere && !this.mayCome(p.x, p.z)) return 0;
     for (let i = 0; i < this.threatCount; i++) if (Math.hypot(p.x - this.threats[i].x, p.z - this.threats[i].z) < 12) return 0;
-    if (this.crowded(p.x, p.z, waiting ? 0.7 : 1.6)) return 0;
+    // (at a crossing they stand at the kerb, the walkway's road side)
+    const kerb = !waiting ? 0 : walk.road > 0 ? p.hi : walk.road < 0 ? p.lo : (p.lo + p.hi) / 2;
+    if (this.crowded(p.x - p.dirZ * kerb, p.z + p.dirX * kerb, waiting ? WAIT_APART_M : 1.6)) return 0;
     const w = this.slot();
     if (!w) return 0;
     this.dress(w);
@@ -580,13 +585,14 @@ export class PeopleSim {
     w.off = (w.x - p.x) * -p.dirZ * w.dir + (w.z - p.z) * p.dirX * w.dir;
   }
 
-  /** Passing a marked crossing, some stop at the kerb for a while */
+  /** Passing a marked crossing, some stop at the kerb for a while, spread along it and never where another stands */
   private passWait(w: Walker, walk: Walk, before: number): void {
     for (const i of this.walks.waitsOn[walk.id]) {
       const wait = this.walks.waits[i];
-      if ((before - wait.s) * (w.s - wait.s) > 0 || hash(w.group, i, 7) > 0.45) continue;
+      const at = Math.min(Math.max(wait.s + (hash(w.group, i, 13) - 0.5) * WAIT_SPREAD_M, 0), walk.lengthM);
+      if ((before - at) * (w.s - at) > 0 || hash(w.group, i, 7) > 0.45 || this.taken(w)) continue;
       w.state = WAITS;
-      w.s = wait.s;
+      w.s = at;
       w.t = 5 + hash(w.group, i, 9) * 22;
       w.lookX = wait.lookX;
       w.lookZ = wait.lookZ;
@@ -610,6 +616,12 @@ export class PeopleSim {
 
   private crowded(x: number, z: number, r: number): boolean {
     for (const w of this.walkers) if (w.on && Math.abs(w.x - x) < r && Math.abs(w.z - z) < r) return true;
+    return false;
+  }
+
+  /** Whether somebody already stands where this one is, their own company apart */
+  private taken(w: Walker): boolean {
+    for (const o of this.walkers) if (o.on && o.group !== w.group && o.state !== WALKS && Math.hypot(o.x - w.x, o.z - w.z) < WAIT_APART_M) return true;
     return false;
   }
 
