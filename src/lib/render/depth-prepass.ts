@@ -16,8 +16,14 @@ import * as THREE from "three";
  * order with the same depth test, writing their own depth: what was nearest still wins, what was hidden is still
  * hidden. Only surfaces whose shaded draw puts their vertices where three's own vertex stages do take part (opaque,
  * written depth, no cut-out, no polygon offset, no displacement, no patch that moves vertices: the crowds, the
- * drifting objects and the deformed tyres mark theirs with `markMovesVertices`; the wires' grown tubes are see-through),
- * and only what the camera's layers show: the circuit's meshes and the player's car's.
+ * drifting objects, the deformed tyres and the trees whose levels blend mark theirs with `markMovesVertices`; the
+ * wires' grown tubes are see-through), and only what the camera's layers show: the circuit's meshes and the player's
+ * car's.
+ *
+ * Leaves (24 Dec 2026): a wood's leaf cards stand many deep, and every one was shaded at every sample: on the
+ * Nordschleife 50 of a frame's 75 ms on High. A cut-out or a moving surface takes part once its shader's own code for
+ * the pixels it covers is given for the stand-in too (`patchStandIn`: leaf-shading.ts, lod-fade.ts). Leaves cover a
+ * little less there (CUT_MARGIN), so no pixel has their depth without their colour.
  */
 
 /** The layer the pre-pass draws (only it: the camera's own mask is put back after) */
@@ -25,21 +31,37 @@ const PREPASS_LAYER = 30;
 /** How often the circuit is walked for its meshes (ms): a lamp, a level of detail or a cut-out switched since */
 const RESCAN_MS = 2000;
 
-/** Marks a material whose shader moves its vertices (the pre-pass, with three's own vertex stages, leaves it out) */
+/** How much higher a cut-out's stand-in cuts than the cut-out itself */
+const CUT_MARGIN = 0.08;
+
+/** What makes a stand-in cover the pixels its material covers, for materials whose shader changes that */
+const standInPatches = new WeakMap<THREE.Material, Array<(standIn: THREE.MeshBasicMaterial) => void>>();
+
+/** Lets a cut-out, or a material marked with `markMovesVertices`, take part: `patch` gives its stand-in the same code */
+export function patchStandIn(mat: THREE.Material, patch: (standIn: THREE.MeshBasicMaterial) => void): void {
+  const patches = standInPatches.get(mat);
+  if (patches) patches.push(patch);
+  else standInPatches.set(mat, [patch]);
+}
+
+/** Marks a material whose shader moves its vertices (the pre-pass leaves it out, unless `patchStandIn` says how) */
 export function markMovesVertices(mat: THREE.Material): void {
   mat.userData.lcMovesVertices = true;
 }
+
+const isCutout = (m: THREE.Material) => m.alphaTest > 0 || m.alphaToCoverage;
 
 function eligible(m: THREE.Material | null | undefined): m is THREE.Material {
   if (!m || !m.visible) return false;
   const s = m as THREE.MeshStandardMaterial & { isShaderMaterial?: boolean; isRawShaderMaterial?: boolean; alphaHash?: boolean };
   if (s.isShaderMaterial || s.isRawShaderMaterial) return false;
   if (!(s.isMeshStandardMaterial || (m as THREE.MeshLambertMaterial).isMeshLambertMaterial || (m as THREE.MeshPhongMaterial).isMeshPhongMaterial || (m as THREE.MeshBasicMaterial).isMeshBasicMaterial)) return false;
-  if (m.transparent || m.alphaTest > 0 || m.alphaToCoverage || s.alphaHash) return false;
+  if (m.transparent || s.alphaHash) return false;
+  if (isCutout(m) && !(standInPatches.has(m) && m.alphaTest > 0 && s.map && !s.alphaMap && m.opacity === 1)) return false;
   if (!m.depthTest || !m.depthWrite || !m.colorWrite || m.polygonOffset || m.blending !== THREE.NormalBlending) return false;
   if (s.wireframe || (s.displacementMap && s.displacementScale !== 0)) return false;
   if (m.clippingPlanes && m.clippingPlanes.length > 0) return false;
-  return m.userData.lcMovesVertices !== true;
+  return m.userData.lcMovesVertices !== true || standInPatches.has(m);
 }
 
 export interface DepthPrepass {
@@ -66,11 +88,19 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
   let root: THREE.Object3D | null = null;
   let car: THREE.Object3D | null = null;
   let meshes: THREE.Mesh[] = [];
+  /** Their levels of detail, parents before children */
+  let lods: THREE.LOD[] = [];
   /** Where the car's meshes start in `meshes` */
   let carFrom = 0;
   let scannedAt = -Infinity;
-  /** The depth-only stand-ins, one per face side */
+  /** The depth-only stand-ins, one per face side; and one per material that needs its own (`patchStandIn`) */
   const depthBySide = new Map<THREE.Side, THREE.MeshBasicMaterial>();
+  const ownStandIns = new Map<THREE.Material, THREE.MeshBasicMaterial>();
+  const forget = (event: { target: THREE.Material }) => {
+    event.target.removeEventListener("dispose", forget);
+    ownStandIns.get(event.target)?.dispose();
+    ownStandIns.delete(event.target);
+  };
   const standIn = (side: THREE.Side): THREE.MeshBasicMaterial => {
     let m = depthBySide.get(side);
     if (!m) {
@@ -80,9 +110,36 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
     }
     return m;
   };
+  const standInFor = (mat: THREE.Material): THREE.MeshBasicMaterial => {
+    const patches = standInPatches.get(mat);
+    if (!patches) return standIn(mat.side);
+    let own = ownStandIns.get(mat);
+    if (!own) {
+      own = standIn(mat.side).clone();
+      if (isCutout(mat)) {
+        own.map = (mat as THREE.MeshStandardMaterial).map;
+        own.vertexColors = mat.vertexColors;
+      }
+      for (const patch of patches) patch(own);
+      ownStandIns.set(mat, own);
+      mat.addEventListener("dispose", forget);
+    }
+    // (the cut-off and the coverage follow the graphics settings: alpha-coverage.ts)
+    if (own.map) {
+      own.map = (mat as THREE.MeshStandardMaterial).map;
+      own.alphaTest = Math.min(0.98, mat.alphaTest + CUT_MARGIN);
+    }
+    if (own.alphaToCoverage !== mat.alphaToCoverage) {
+      own.alphaToCoverage = mat.alphaToCoverage;
+      own.needsUpdate = true;
+    }
+    return own;
+  };
   const scan = () => {
     const found: THREE.Mesh[] = [];
+    lods = [];
     const take = (o: THREE.Object3D) => {
+      if ((o as THREE.LOD).isLOD) lods.push(o as THREE.LOD);
       const mesh = o as THREE.Mesh;
       const g = mesh.geometry as (THREE.BufferGeometry & { isInstancedBufferGeometry?: boolean }) | undefined;
       // (instanced through its own attributes, which the vertex stage reads: the crowds')
@@ -123,6 +180,7 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
       if (next === root) return;
       for (const m of meshes) m.layers.disable(PREPASS_LAYER);
       meshes = [];
+      lods = [];
       root = next;
       scannedAt = -Infinity;
     },
@@ -146,10 +204,10 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
         let swap: THREE.Material | THREE.Material[];
         if (Array.isArray(mat)) {
           if (!mat.every(eligible)) continue;
-          swap = mat.map((m) => standIn(m.side));
+          swap = mat.map(standInFor);
         } else {
           if (!eligible(mat)) continue;
-          swap = standIn(mat.side);
+          swap = standInFor(mat);
         }
         mesh.layers.enable(PREPASS_LAYER);
         taking.push(mesh);
@@ -161,6 +219,10 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
       // the pre-pass draws through the circuit's and the car's roots, whose renders don't walk the rest
       if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
       if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+      // Levels of detail picked for this camera, as the scene's draw is about to: the last pick may be the reflection
+      // probe's or a mirror's (their eye is the car, a TV camera's is far from it), and a level drawn here that the
+      // scene's draw then hides leaves its depth behind, a black hole in what stands there
+      for (const lod of lods) if (lod.autoUpdate && lod.layers.test(savedLayers) && shown(lod)) lod.update(camera);
       const shadows = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
       camera.layers.set(PREPASS_LAYER);
@@ -188,8 +250,14 @@ export function createDepthPrepass(compiling: () => boolean): DepthPrepass {
     dispose() {
       for (const m of meshes) m.layers.disable(PREPASS_LAYER);
       meshes = [];
+      lods = [];
       for (const m of depthBySide.values()) m.dispose();
       depthBySide.clear();
+      for (const [mat, own] of ownStandIns) {
+        mat.removeEventListener("dispose", forget);
+        own.dispose();
+      }
+      ownStandIns.clear();
     },
   };
 }

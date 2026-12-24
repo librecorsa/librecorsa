@@ -5,6 +5,7 @@ import { createGltfLoader } from "@/lib/render/gltf-loader";
 import { DETAIL_LAYER, SHADOW_PROXY_LAYER } from "@/lib/render/layers";
 import { applySceneryDetail, sceneryKind } from "@/lib/render/scenery-detail";
 import { leafShading } from "./leaf-shading";
+import { LOD_FADE, lodFade, setLodFadeView } from "./lod-fade";
 import { registerCutout } from "./alpha-coverage";
 
 /**
@@ -50,6 +51,10 @@ export const ULTRA_REACH = 1.6;
 export const SHORT_SCENERY_REACH = 0.6;
 export const SHORT_SCENERY_DENSITY = 0.65;
 let reach = 1;
+/** Where `reach` is going: tiles whose levels blend take a new one over a few seconds, or every tree would change at once */
+let reachWanted = 1;
+const REACH_PER_S = 0.2;
+let blending = false;
 let densityScale = 1;
 const meshes = new Set<THREE.InstancedMesh>();
 const tileLods = new Set<TileLod>();
@@ -77,6 +82,11 @@ export function setSceneryDensityScale(scale: number): void {
 
 /** How far out the trees keep their detail: 1, or ULTRA_REACH on Ultra (remembered for scenery that loads later) */
 export function setSceneryReach(scale: number): void {
+  reachWanted = scale;
+  if (!blending) applyReach(scale);
+}
+
+function applyReach(scale: number): void {
   if (scale === reach) return;
   reach = scale;
   for (const lod of tileLods) lod.applyReach();
@@ -107,6 +117,7 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
   scenery.updateMatrixWorld(true);
   const box = new THREE.Box3();
   const tiles = new Map<string, TileLevel[]>();
+  const faded = new Map<string, THREE.Material>();
   scenery.traverse((obj) => {
     const lod = obj.userData as Partial<TileLevel["extras"]>;
     if (typeof lod.tile === "string" && typeof lod.level === "number") {
@@ -133,6 +144,8 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
     mesh.frustumCulled = true;
     mesh.userData.sceneryFullCount = mesh.count;
     mesh.computeBoundingSphere();
+    const extras = (obj.userData.tile ? obj : obj.parent)?.userData as Partial<TileLevel["extras"]> | undefined;
+    if (extras?.fade) mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => fadedMaterial(m, extras, faded)) : fadedMaterial(mesh.material, extras, faded);
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
       // Leaf cards are alpha-tested and seen from both sides
       mat.side = THREE.DoubleSide;
@@ -147,7 +160,12 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
     const lod = groupTileLevels(levels);
     if (lod) tileLods.push({ lod, levels });
   }
+  groupTileRegions(tileLods.map((x) => x.lod));
   poolFarTileLevels(scenery, tileLods);
+  if (faded.size > 0) {
+    blending = true;
+    scenery.add(new FadeViewLod());
+  }
   for (const name of replaces) {
     const node = trackRoot.getObjectByName(name);
     if (node) node.visible = false;
@@ -156,10 +174,72 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
   trackRoot.add(scenery);
 }
 
+/** A material's copy for one level's range of distances (lod-fade.ts), shared by the tiles whose level has the same */
+function fadedMaterial(mat: THREE.Material, { from = 0, until }: Partial<TileLevel["extras"]>, made: Map<string, THREE.Material>): THREE.Material {
+  const key = `${mat.uuid}|${from}|${until ?? ""}`;
+  let own = made.get(key);
+  if (!own) {
+    own = mat.clone();
+    leafShading(own);
+    lodFade(own, from, until ?? Infinity);
+    made.set(key, own);
+  }
+  return own;
+}
+
+/**
+ * A circuit's own meshes with the same `tile` / `level` / `from` / `until` node extras as the foliage's: rails, posts and
+ * fences of a long lap, drawn in full near the camera, lighter further out and not at all past `until`. Several meshes
+ * may share a tile's level. Shadows stay as the circuit's own rules set them.
+ */
+export function attachCircuitTiles(trackRoot: THREE.Object3D): void {
+  const found = new Map<string, Map<number, TileLevel>>();
+  const nodes: THREE.Object3D[] = [];
+  trackRoot.traverse((o) => {
+    const x = o.userData as Partial<TileLevel["extras"]>;
+    if (typeof x.tile === "string" && typeof x.level === "number" && typeof x.from === "number") nodes.push(o);
+  });
+  if (nodes.length === 0) return;
+  trackRoot.updateMatrixWorld(true);
+  for (const node of nodes) {
+    const x = node.userData as TileLevel["extras"];
+    let levels = found.get(x.tile);
+    if (!levels) found.set(x.tile, (levels = new Map()));
+    let level = levels.get(x.level);
+    if (!level) {
+      const obj = new THREE.Group();
+      obj.name = `${x.tile}_L${x.level}`;
+      node.parent!.add(obj);
+      obj.updateMatrixWorld(true);
+      levels.set(x.level, (level = { obj, extras: { ...x, shadow: true } }));
+    }
+    level.obj.add(node);
+  }
+  const lods: TileLod[] = [];
+  for (const levels of found.values()) {
+    const casts = new Map<THREE.Object3D, boolean>();
+    for (const { obj } of levels.values()) obj.traverse((o) => casts.set(o, o.castShadow));
+    const lod = groupTileLevels([...levels.values()]);
+    if (lod) lods.push(lod);
+    for (const [o, cast] of casts) o.castShadow = cast;
+  }
+  groupTileRegions(lods);
+}
+
 /** One level of a foliage tile, with its node extras from scripts/tracks/rwanda-official/foliage.mjs */
 interface TileLevel {
   obj: THREE.Object3D;
-  extras: { tile: string; level: number; from: number; until?: number; shadow: boolean; shadowFrom?: number };
+  extras: {
+    tile: string;
+    level: number;
+    from: number;
+    until?: number;
+    shadow: boolean;
+    shadowFrom?: number;
+    pool?: boolean;
+    /** The levels blend into each other tree by tree (lod-fade.ts); each level then gives its `until` as well as its `from` */
+    fade?: boolean;
+  };
 }
 
 /** One tile's slice inside a pooled far-level InstancedMesh (instances stay in hash order for even density thinning) */
@@ -255,6 +335,8 @@ class TileLod extends THREE.LOD {
   readonly pooled = new Map<number, FarBatchSlot[]>();
   /** The pooled level the main view last picked (-1: none) */
   private pooledActive = -1;
+  /** Levels blend tree by tree (lod-fade.ts): every level some tree of the tile may need is on, more than one at a time */
+  fade = false;
   /** Each level's switch distance as the file sets it (`reach` scales them) */
   baseDistances: number[] = [];
 
@@ -281,12 +363,44 @@ class TileLod extends THREE.LOD {
     return casts;
   }
 
+  /** The main view's levels, from the nearest and the furthest corner of the tile's trees */
+  private updateFading(camera: THREE.Camera): void {
+    // The other cameras draw the main view's levels: the trees' own shader measures from it for them too
+    if (!camera.layers.test(MAIN_CAMERA_LAYERS)) return;
+    _camPos.setFromMatrixPosition(camera.matrixWorld);
+    const zoom = (camera as THREE.PerspectiveCamera).zoom ?? 1;
+    const { min, max } = this.box;
+    const near = this.box.distanceToPoint(_camPos) / zoom;
+    const far =
+      Math.hypot(
+        Math.max(_camPos.x - min.x, max.x - _camPos.x),
+        Math.max(_camPos.y - min.y, max.y - _camPos.y),
+        Math.max(_camPos.z - min.z, max.z - _camPos.z)
+      ) / zoom;
+    const levels = this.levels;
+    let picked = 0;
+    for (let i = 0; i < levels.length; i++) {
+      const { object, distance } = levels[i];
+      if (near >= distance) picked = i;
+      const on = far > distance * (1 - LOD_FADE) && near < (levels[i + 1]?.distance ?? Infinity) * (1 + LOD_FADE);
+      object.visible = on;
+      for (const slot of this.pooled.get(i) ?? []) {
+        if (slot.active === on) continue;
+        slot.active = on;
+        slot.batch.dirty = true;
+      }
+    }
+    // The level most of the tile is at, for the sun's cached shadows
+    (this as unknown as { _currentLevel: number })._currentLevel = picked;
+  }
+
   override update(camera: THREE.Camera): void {
     const levels = this.levels;
-    if (levels.length <= 1) return;
+    if (levels.length <= 1 && this.pooled.size === 0) return;
     // The sun's shadow cascades keep the view's pick (three's WebGPU renderer runs this for each cascade's camera, high
     // above the circuit; WebGL's shadow pass never does)
     if ((camera as THREE.OrthographicCamera).isOrthographicCamera) return;
+    if (this.fade) return this.updateFading(camera);
     // A tile with pooled levels keeps the view's pick for the mirrors and reflection faces too: its batches hold the
     // view's picks, so another pick there would draw the tile twice or not at all
     if (this.pooled.size > 0 && !camera.layers.test(MAIN_CAMERA_LAYERS)) return;
@@ -322,6 +436,64 @@ class TileLod extends THREE.LOD {
   }
 }
 
+/** Side of the squares whose tiles share a region (m) */
+const REGION_M = 400;
+
+/**
+ * A square of tiles that stop drawing at about the same distance, switched off as one past it. A long lap has thousands
+ * of tiles, and three walks every visible node for each camera (the Nordschleife: 16,000 of them, now about 3,000).
+ */
+class TileRegion extends THREE.LOD {
+  readonly box = new THREE.Box3();
+  private readonly inner = new THREE.Group();
+
+  constructor(private readonly tiles: TileLod[]) {
+    super();
+    this.name = "Scenery_Region";
+    this.add(this.inner);
+    for (const t of tiles) {
+      this.box.union(t.box);
+      this.inner.add(t);
+    }
+  }
+
+  override update(camera: THREE.Camera): void {
+    // The same cameras as the tiles' own switch: never the sun's, and only the view's where tiles are pooled
+    if ((camera as THREE.OrthographicCamera).isOrthographicCamera) return;
+    if (!camera.layers.test(MAIN_CAMERA_LAYERS) && this.tiles.some((t) => t.fade || t.pooled.size > 0)) return;
+    let until = 0;
+    for (const t of this.tiles) until = Math.max(until, t.levels[t.levels.length - 1].distance * (t.fade ? 1 + LOD_FADE : 1));
+    _camPos.setFromMatrixPosition(camera.matrixWorld);
+    const near = this.box.distanceToPoint(_camPos) / ((camera as THREE.PerspectiveCamera).zoom ?? 1) <= until;
+    // On the way out each tile goes to its last, empty level, which also takes it out of its pools
+    if (!near && this.inner.visible) for (const t of this.tiles) t.update(camera);
+    this.inner.visible = near;
+  }
+}
+
+/** Tiles with a last distance (`until`), gathered in regions of `REGION_M`. Before pooling: the pools draw after them */
+function groupTileRegions(lods: TileLod[]): void {
+  const cells = new Map<string, TileLod[]>();
+  const centre = new THREE.Vector3();
+  for (const lod of lods) {
+    const last = lod.levels[lod.levels.length - 1];
+    if (!lod.parent || lod.levels.length < 2 || last.object.children.length > 0 || (last.object as THREE.Mesh).isMesh) continue;
+    lod.box.getCenter(centre);
+    const reachClass = Math.round(2 * Math.log2(Math.max(1, last.distance)));
+    const key = `${lod.parent.uuid}|${reachClass}|${Math.floor(centre.x / REGION_M)}|${Math.floor(centre.z / REGION_M)}`;
+    const cell = cells.get(key);
+    if (cell) cell.push(lod);
+    else cells.set(key, [lod]);
+  }
+  for (const tiles of cells.values()) {
+    if (tiles.length < 2) continue;
+    const parent = tiles[0].parent!;
+    const region = new TileRegion(tiles);
+    parent.add(region);
+    region.updateMatrixWorld(true);
+  }
+}
+
 /**
  * Puts a tile's levels under a TileLod at the tile's centre (each level offset back, so nothing moves): level 0
  * near, the lighter ones from their `from` distance to the tile's trees, nothing past `until`. Only the levels
@@ -338,13 +510,15 @@ function groupTileLevels(levels: TileLevel[]): TileLod | null {
   const part = new THREE.Box3();
   first.traverse((o) => {
     const m = o as THREE.InstancedMesh;
-    if (!m.isInstancedMesh) return;
-    m.computeBoundingBox();
-    box.union(part.copy(m.boundingBox!).applyMatrix4(m.matrixWorld));
+    if (!m.isMesh) return;
+    if (m.isInstancedMesh) m.computeBoundingBox();
+    else if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    box.union(part.copy(m.isInstancedMesh ? m.boundingBox! : m.geometry.boundingBox!).applyMatrix4(m.matrixWorld));
   });
   if (box.isEmpty()) return null;
   const centre = box.getCenter(new THREE.Vector3());
   const lod = new TileLod();
+  lod.fade = levels.every((l) => l.extras.fade === true);
   lod.box.copy(box);
   lod.name = `Scenery_Tile_${levels[0].extras.tile}`;
   lod.position.copy(centre);
@@ -377,6 +551,28 @@ const _instMat = new THREE.Matrix4();
 const _worldMat = new THREE.Matrix4();
 const _instBox = new THREE.Box3();
 const _tileCentre = new THREE.Vector3();
+
+/**
+ * Tells the blending levels' shader where the main view is, on each of its passes (a THREE.LOD for its per-camera call),
+ * and moves `reach` to the one wanted
+ */
+class FadeViewLod extends THREE.LOD {
+  private last = 0;
+
+  constructor() {
+    super();
+    this.name = "Scenery_FadeView";
+  }
+
+  override update(camera: THREE.Camera): void {
+    if ((camera as THREE.OrthographicCamera).isOrthographicCamera || !camera.layers.test(MAIN_CAMERA_LAYERS)) return;
+    const now = performance.now();
+    const step = (REACH_PER_S * Math.min(100, now - this.last)) / 1000;
+    this.last = now;
+    applyReach(reach + THREE.MathUtils.clamp(reachWanted - reach, -step, step));
+    setLodFadeView(_camPos.setFromMatrixPosition(camera.matrixWorld), 1 / (((camera as THREE.PerspectiveCamera).zoom ?? 1) * reach));
+  }
+}
 
 /**
  * Zero-geometry LOD node inserted right after all TileLods and right before the pooled FarTileBatch meshes under
@@ -421,8 +617,10 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
   // middle ones too (POOL_MID_LEVELS), which is most of a circuit's tree draws. A level that casts keeps casting from
   // its batch, and the sun's cached shadows still hear of its tiles' switches (casts() is read before it is stubbed)
   for (const { lod, levels } of tileLods) {
-    if (levels.length < 2) continue;
-    for (let index = POOL_MID_LEVELS ? 1 : levels.length - 1; index < levels.length; index++) {
+    // `pool`: a tile that is never close (its first level is already a light one), so that level is pooled as well
+    const all = levels[0].extras.pool === true;
+    if (levels.length < 2 && !all) continue;
+    for (let index = all ? 0 : POOL_MID_LEVELS ? 1 : levels.length - 1; index < levels.length; index++) {
       const level = levels[index];
       if (level.extras.shadowFrom !== undefined) continue;
       if (index === levels.length - 1 && level.extras.shadow !== false && !POOL_MID_LEVELS) continue;
@@ -554,6 +752,17 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
       createdBatches.push(batch);
     }
   }
+  // A level whose meshes all went to the pools keeps no empty nodes for the renderer to walk
+  for (const { lod } of tileLods) {
+    for (const index of lod.pooled.keys()) {
+      const { object } = lod.levels[index];
+      let drawn = false;
+      object.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) drawn = true;
+      });
+      if (!drawn) object.clear();
+    }
+  }
   if (createdBatches.length > 0) {
     // Insert sync node before the batch meshes so projectObject flushes dirty batches before Three uploads their buffers
     scenery.add(new FarBatchSyncLod(createdBatches));
@@ -611,4 +820,6 @@ export function resetSceneryInstances(): void {
   meshes.clear();
   tileLods.clear();
   farBatches.clear();
+  blending = false;
+  applyReach(reachWanted);
 }
