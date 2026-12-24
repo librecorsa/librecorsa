@@ -280,6 +280,8 @@ export interface HeadlightProfile {
   rearLamps?: readonly LampPlacement[];
   /** True when lamp coordinates are measured from the car's GLB (skip coarse bounding-box Z clamping) */
   measured?: boolean;
+  /** The lamps stand where this entry has them on the player's car too, not where the middle of its lit meshes is guessed (their colours stay the mod's) */
+  tablePlaces?: boolean;
   /**
    * The parts of the headlight that glow when it is lit, for a model whose lamp texture does not say: its UV islands
    * by a point inside each, and how strongly each glows (lamp-island-mask.ts). Light guides (the DRL) at full, the
@@ -681,6 +683,7 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 0.908, -1.485, 0.08],
     ]),
     measured: true,
+    tablePlaces: true,
   },
   // From mx5-gt4.glb, each on its cover glass: the headlamps' projectors (lights.ini LIGHT_2; LIGHT_1 and LIGHT_4, 9 cm
   // outboard of them), the round tail lamps, which are also the brake lamps (BRAKE_1), the strips outboard of them
@@ -700,6 +703,7 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 1.077, -0.88, 0.08],
     ]),
     measured: true,
+    tablePlaces: true,
   },
   // From aston-vantage-gte.glb: the outer headlamps (lights.ini LIGHT_0, the inner pair LIGHT_1 runs 12 cm inboard of
   // them, the endurance lamps LIGHT_2 low in the grille), the tail lamps, which are also the brake lamps (BRAKE_0 and
@@ -1865,10 +1869,12 @@ export class CarHeadlights {
 
     if (derivedFrontLamps.length > 0) {
       const frontColor = extFrontEmissives ? rgb3ToHex(beamColorOf(extFrontEmissives, frontAtFront)) : null;
-      this.applyFrontPlacements(derivedFrontLamps, { colorHex: frontColor });
+      const p = this.profile;
+      const own = p.tablePlaces ? [{ x: p.halfWidthM, y: p.heightM, z: p.frontZM }, { x: -p.halfWidthM, y: p.heightM, z: p.frontZM }] : derivedFrontLamps;
+      this.applyFrontPlacements(own, { colorHex: frontColor });
     }
     if (derivedRearLamps.length > 0) {
-      this.applyRearPlacements(derivedRearLamps, extRearEmissives ? rgb3ToHex(tailColorOf(extRearEmissives)) : null);
+      this.applyRearPlacements((this.profile.tablePlaces && this.profile.rearLamps) || derivedRearLamps, extRearEmissives ? rgb3ToHex(tailColorOf(extRearEmissives)) : null);
     }
 
     // For unmeasured fallback profiles only, keep flares outside lamp-height body geometry (ignoring wings/splitters).
