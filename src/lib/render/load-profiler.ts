@@ -1,3 +1,4 @@
+import { gpuCallsBetween, gpuCallTotals } from "./gpu-call-log";
 import { setLoadMarkListener, type LoadMark } from "./load-timeline";
 
 /**
@@ -19,7 +20,7 @@ import { setLoadMarkListener, type LoadMark } from "./load-timeline";
  * copied at any point by the perf card's "Copy load report" or `window.__lcCopyLoadReport()` (`complete: false` before
  * the 30 s are in). Without `?perf=1` nothing here runs: every entry point returns after one flag check.
  *
- * Kept free of other imports (but load-timeline.ts) so TrackGate can load it on its own, early, only under `?perf=1`.
+ * Kept free of other imports (but load-timeline.ts and gpu-call-log.ts) so TrackGate can load it on its own, early, only under `?perf=1`.
  */
 
 /** The window on track the report covers (ms), as startup-monitor.ts's */
@@ -545,6 +546,8 @@ function buildReport(r: Run): Record<string, unknown> {
       phase: task.bucket,
       stage: stageOf(points, task.t, task.t + task.ms),
       scripts: task.scripts,
+      /** WebGL: the programs linked in it and by whom, and the time it stood in calls that wait for the GPU process */
+      gpuCalls: gpuCallsBetween(task.t, task.t + task.ms),
     }));
   const stages = r.stages.map((s) => ({
     stage: s.stage,
@@ -580,6 +583,7 @@ function buildReport(r: Run): Record<string, unknown> {
     tasksOver50ms: sums,
     ...(r.dropped ? { tasksNotKept: r.dropped } : {}),
     longestTasks: longest,
+    gpuCalls: gpuCallTotals(r.startMs),
     driving: rows
       ? {
           framesOver50ms: sumOf(rows, "over50ms"),

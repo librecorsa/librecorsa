@@ -79,8 +79,8 @@ import { createVenueNightLighting, type VenueNightLighting } from "@/lib/render/
 import { createFloodLights, type FloodLights } from "@/lib/render/flood-lights";
 import { BAKED_AO, FLOOD, PROBES, lightingOn } from "@/lib/render/lighting-look";
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
-import { installProbeGrid, type CorridorLine, type ProbeBakeJob } from "@/lib/render/probe-grid";
-import { ProbeGrid } from "@/lib/render/probe-grid-host";
+import { installProbeGrid, type CorridorLine, type ProbeBakeJob, type ProbeGridUniforms } from "@/lib/render/probe-grid";
+import { openProbeUniforms, ProbeGrid } from "@/lib/render/probe-grid-host";
 import { cityCoversSky, updateCityScenery } from "@/lib/render/city-scenery";
 import { attachCircuitScreens, type CircuitScreens } from "@/lib/render/circuit-screens";
 import { applyCircuitNightLights, circuitNightSpec } from "@/lib/render/circuit-night-lights";
@@ -275,7 +275,8 @@ import { opponentPoolsUnder } from "@/lib/render/opponent-instanced-pool";
 import { resolveMaxVisibleCars } from "@/lib/render/visible-cars";
 import { perCarCopiesMade } from "@/lib/render/car-pool-source";
 import { carFxPoolsUnder } from "@/lib/render/car-fx-pool";
-import { afterPaint, compileDrawn, compileShadowCasters, compileView, compilingDrawn, firstUsesAhead, hasParallelCompile, pipelinesBesideLinks, standInTarget, type LinkingProgram } from "@/lib/render/compile-slices";
+import { afterPaint, compileDrawn, compileShadowCasters, compileShown, compileView, compilingDrawn, firstUsesAhead, hasParallelCompile, pipelinesBesideLinks, standInTarget, type LinkingProgram } from "@/lib/render/compile-slices";
+import { LinkGate, linkedAndUsed, shownMaterialsKey, stillLinking, texturesNotUp, untilOver, uploadAhead, type GateCompile } from "@/lib/render/link-gate";
 import { createBarePostFx } from "@/lib/render/bare-post";
 import { makeWetLamp, pickWetRoadBeams, pickWetRoadLamps, WET_BEAMS_BY_QUALITY, WET_LAMPS_BY_QUALITY, type WetLamp } from "@/lib/render/wet-road-lamps";
 import { StartupMonitor } from "@/lib/render/startup-monitor";
@@ -301,6 +302,7 @@ import { retainWebGLPrograms } from "@/lib/render/program-retention";
 import { SessionPerfMonitor, type PerfPhase } from "@/lib/render/session-perf";
 import { markLoad, resetLoadTimeline } from "@/lib/render/load-timeline";
 import { noteLoadStep } from "@/lib/render/load-profiler";
+import { logGpuCalls, notePictureWait } from "@/lib/render/gpu-call-log";
 import { cpuPressure, msSinceHotPressure, startCpuPressure } from "@/lib/render/cpu-pressure";
 import { FramePacer } from "@/lib/render/frame-pacer";
 import { PerfProbe, perfProbe, setPerfProbe, type PerfGauges } from "@/lib/perf-overlay/probe";
@@ -658,6 +660,15 @@ const WARMUP_UPLOAD_BYTES_WEBGPU_GENTLE = 24 * 1024 * 1024;
 const BACKGROUND_LOSS_GRACE_MS = 5000;
 /** WebGL: how long the lights' compile for new conditions may hold the drive before the frames are left to do it (ms) */
 const RELIGHT_GIVE_UP_MS = 45_000;
+/** WebGL, a car picked in the garage: how long the one on screen stays up for its programs and textures at most (ms) */
+const CAR_ARRIVAL_MAX_MS = 20_000;
+/** ... and how long after the pick its opponents and its looks out on the circuit start compiling (another pick drops them) */
+const CIRCUIT_LOOKS_AFTER_MS = 3000;
+/**
+ * WebGL with parallel compile: the links a background compile has under way at once. The browser works through them a
+ * few at a time in the order they came, so a car picked meanwhile waits behind these at most, not behind a circuit's
+ */
+const BACKGROUND_LINKS = 3;
 /** The longest the loading or a graphics cover waits for programs it made to link off the main thread (ms) */
 const LINK_WAIT_MAX_MS = 30_000;
 /**
@@ -3001,6 +3012,8 @@ export class DriveSession {
     });
     // `?profile`: the programs it links from here on (a prepared renderer is counted where it was made)
     if (!prepared) countContext(renderer.getContext());
+    // `?perf=1`: which of its calls the page stood in, for the load report's long frames
+    if (!prepared) logGpuCalls(renderer.getContext() as WebGL2RenderingContext);
     // Each program's first use reads its info logs and link status back from the GPU process, a wait per program
     // (gpu-counters.ts): development and `?debug-shaders` only
     renderer.debug.checkShaderErrors = checkShaderErrorsWanted();
@@ -3499,7 +3512,9 @@ export class DriveSession {
       if (mode === "floodlit") env.setFloodlitNight(venueNight.look);
       // the cars take the lamps' light too (car-lamp-light.ts): their materials compile for it now, not under a lamp
       if (mode === "lamps" || floodLights) {
-        if (!probeGrid) carLampsBeforeGrid = true;
+        // (a car whose materials are new takes the grid's patch first here too)
+        if (probeUniforms) patchCarsForProbes("before the lamps");
+        else carLampsBeforeGrid = true;
         prepareCarForLamps(carRig.root);
         visualFx.forEachRigRoot(prepareCarForLamps);
       }
@@ -3534,6 +3549,13 @@ export class DriveSession {
     // Covered places (probe-grid.ts): Medium, High and Ultra off touch screens; `?light-probes=off` leaves it out. Its two
     // texture reads per lit pixel measured below the noise at 4K on WebGL High (29 Nov 2026), so Medium has it too
     let probeGrid: ProbeGrid | null = null;
+    /** The session has a grid (made with the circuit): not on touch screens, bare, or on Low */
+    const probesWanted = () => !touchGraphics && !bareRequested() && lightingOn("probes") && settings.graphics.quality !== "low";
+    /**
+     * WebGL: the grid's uniforms from the session's start, so the car in the garage compiles with its patch once, not
+     * again when the circuit arrives (probe-grid-host.ts openProbeUniforms). Null where no car is patched yet
+     */
+    let probeUniforms: ProbeGridUniforms | null = !prepared && probesWanted() ? openProbeUniforms() : null;
     /** Bakes the grid again keeping what follows the sun (once: the grid asks, takeFollowRequest), or null */
     let followProbeSun: (() => void) | null = null;
     /** Cancels any in-flight probe prepare/bake when the player switches to Low mid-bake */
@@ -3569,10 +3591,10 @@ export class DriveSession {
       carTreesChanged = true;
     };
     const patchCarsForProbes = (why: string) => {
-      const grid = probeGrid;
-      if (!grid) return;
+      const uniforms = probeUniforms;
+      if (!uniforms) return;
       carTreesChanged = false;
-      grid.timing.carSweeps++;
+      if (probeGrid) probeGrid.timing.carSweeps++;
       let patched = 0;
       for (const carRoot of [carRig.root, visualFx.group]) {
         carRoot.traverse((obj) => {
@@ -3582,7 +3604,7 @@ export class DriveSession {
           }
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
-          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, grid.uniforms, true)) patched++;
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (installProbeGrid(m, uniforms, true)) patched++;
         });
       }
       if (patched > 0 && profiling) console.info(`[probes] ${patched} car materials patched (${why})`);
@@ -3623,8 +3645,7 @@ export class DriveSession {
       patchCarsInOrder(why, [carRig.root, ...roots]);
     };
     const buildProbeGrid = (root: THREE.Object3D) => {
-      const q = settings.graphics.quality;
-      if (disposed || touchGraphics || bareRequested() || !lightingOn("probes") || q === "low") return;
+      if (disposed || !probesWanted()) return;
       if (probeGrid) {
         if (probeBakeState === "idle") restartProbeBake?.();
         return;
@@ -3644,8 +3665,9 @@ export class DriveSession {
         for (let i = 0; i < pit.px.length; i++) pxyz.push(pit.px[i], pit.py[i], pit.pz[i]);
         lines.push({ xyz: pxyz, halfWidth: 6, marginM: PROBES.pitMarginM });
       }
-      const grid = new ProbeGrid(lines, canyon);
+      const grid = new ProbeGrid(lines, canyon, probeUniforms);
       probeGrid = grid;
+      probeUniforms = grid.uniforms;
       const seen = new Set<THREE.Material>();
       root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -4106,6 +4128,8 @@ export class DriveSession {
       const out = outgoingRig;
       if (!out) return;
       if (!force && !outgoingCarReleased({ modelIn: carRig.getCameraAnchors() !== null, phase: appPhaseNow, nowMs, untilMs: out.untilMs })) return;
+      // Its model is in: its programs and textures too, with the car on screen still drawn meanwhile (carArrived)
+      if (!force && inGarage() && !gpuLost && nowMs < out.untilMs && !carArrived()) return;
       outgoingRig = null;
       out.rig.dispose();
       disposeTree(out.rig.root);
@@ -4114,6 +4138,118 @@ export class DriveSession {
       carRig.root.visible = true;
       const now = performance.now();
       carModelWatch = { rig: carRig, meshes: -1, untilMs: now + CAR_MODEL_WATCH_MS, endMs: now + 3 * CAR_MODEL_WATCH_MS, modelByMs: now + CAR_MODEL_WAIT_MS, compiles: 0 };
+    };
+    /**
+     * WebGL, a car picked in the garage: its programs under the garage's lights made and linked, its textures put on
+     * the GPU and its first draws done into a stand-in, all beside the frames, which go on drawing the car it replaces
+     * (or the page's cover where that one could not stay). It takes its place once this is done, or after
+     * CAR_ARRIVAL_MAX_MS: what is missing then is made by the frame that shows it, as all of it was (6 s in one frame
+     * on an RTX 4080). Compiled for the garage: under the circuit's lights, as a car switch had it, each material made
+     * a program the garage never draws with, and the garage's own in that one frame
+     */
+    let carArrival: { rig: SimCarRig; done: boolean } | null = null;
+    /** Whether the car now picked is ready to show; its first call starts the work */
+    const carArrived = (): boolean => {
+      if (carArrival?.rig === carRig) return carArrival.done;
+      const job: { rig: SimCarRig; done: boolean } = { rig: carRig, done: false };
+      carArrival = job;
+      void prepareCarArrival(carRig)
+        .catch((err) => console.warn("[gpu] the car could not be made ready ahead (its first frames do it)", err))
+        .finally(() => {
+          job.done = true;
+        });
+      return false;
+    };
+    const prepareCarArrival = async (rig: SimCarRig): Promise<void> => {
+      const t0 = performance.now();
+      const root = rig.root;
+      const late = () => performance.now() - t0 > CAR_ARRIVAL_MAX_MS;
+      const over = () => disposed || gpuLost || carRig !== rig || !inGarage() || late();
+      /** `fn` with the scene as it will be once this car has taken its place */
+      const inPlace = (fn: () => void) => {
+        const out = outgoingRig?.rig.root ?? null;
+        const shown = root.visible;
+        const outShown = out?.visible ?? false;
+        root.visible = true;
+        if (out) out.visible = false;
+        try {
+          fn();
+        } finally {
+          root.visible = shown;
+          if (out) out.visible = outShown;
+        }
+      };
+      const before = new Set(programList());
+      let frame: GateCompile | null = null;
+      dressForGarage(root);
+      inPlace(() => {
+        frame = compileGarageFrame();
+      });
+      const { programs, materials, also } = frame as unknown as GateCompile;
+      const made = programList().filter((p) => !before.has(p));
+      const wanted = [...new Set([...made, ...stillLinking(programs)])];
+      const compiledMs = performance.now() - t0;
+      // On a first visit (slow links) its materials are drawn ahead too, a few a round, as the loading's are
+      if (parallelLinks && leverOn("ahead") && wanted.length > 0) {
+        const target = standInTarget(postFx.composer.inputBuffer);
+        try {
+          await pipelinesBesideLinks(renderer, {
+            programs: wanted,
+            root,
+            views: [
+              () =>
+                inPlace(() => {
+                  showroomGarage.place(root.position, root.quaternion);
+                  showroomGarage.begin(root);
+                  try {
+                    renderer.setRenderTarget(target);
+                    renderer.render(scene, camera);
+                  } finally {
+                    showroomGarage.end();
+                  }
+                }),
+            ],
+            gpuDone: () => gpuLayer.finished(),
+            stop: over,
+            maxMs: CAR_ARRIVAL_MAX_MS,
+            drainSlowerThanMs: AHEAD_DRAIN_SLOWER_THAN_MS,
+            uploadBytes: GARAGE_UPLOAD_BYTES,
+            textureBytes,
+          });
+        } finally {
+          target.dispose();
+        }
+      }
+      await linkedAndUsed(wanted, programList, over, late);
+      if (also) await untilOver(also, over);
+      const textures = texturesNotUp(renderer, materials);
+      await uploadAhead(renderer, textures, over, GARAGE_UPLOAD_BYTES);
+      const ms = performance.now() - t0;
+      notePictureWait({ what: `car ${carRigCar}`, held: outgoingRig === null, ms, made: made.length, waitedFor: wanted.length, textures: textures.length, gaveUp: late() });
+      if (disposed || carRig !== rig) return;
+      console.info(
+        `[gpu] car ready in the garage: ${(performance.now() - t0).toFixed(0)} ms beside the frames (${compiledMs.toFixed(0)} ms making ${made.length} programs, ${wanted.length} waited for), ${textures.length} textures`
+      );
+    };
+    /**
+     * WebGL: what a car picked in the garage needs out on the circuit (its own programs under the circuit's lights, the
+     * opponents' model of it), once the garage shows it and the circuit's own background warm-up is done, a few links
+     * at a time. `pending` until then: Drive pressed first does it behind its cover (precompileCarModel)
+     */
+    let looksTurn = 0;
+    let circuitLooksPending = false;
+    const circuitLooks = async (): Promise<void> => {
+      const turn = ++looksTurn;
+      const mine = () => turn === looksTurn && !disposed && !gpuLost;
+      circuitLooksPending = true;
+      const fromMs = performance.now();
+      while (mine() && inGarage() && (carArrival?.rig !== carRig || !carArrival.done || bgWarmupRunning || performance.now() - fromMs < CIRCUIT_LOOKS_AFTER_MS)) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      // (left for the track: Drive's loading compiles them, or its cover does)
+      if (!mine() || !inGarage()) return;
+      await compileForComposer(visualFx.group, parallelLinks ? () => !mine() || !inGarage() : undefined);
+      if (mine() && inGarage()) circuitLooksPending = false;
     };
     const swapCarRig = (car: CarId, rebuild = false) => {
       if (car === carRigCar && !rebuild) return;
@@ -4157,7 +4293,8 @@ export class DriveSession {
       void visualFx.prewarm(carPhysics(car)).then(() => {
         if (disposed) return;
         const prewarmedMs = performance.now() - switchT0;
-        void compileForComposer(visualFx.group).finally(() => {
+        // WebGL in the garage: after the car itself, in the background (circuitLooks)
+        void (!prepared && inGarage() ? circuitLooks() : compileForComposer(visualFx.group)).finally(() => {
           visualFx.hidePrewarmed();
           endPoolWarmUp();
           console.info(
@@ -4220,7 +4357,7 @@ export class DriveSession {
      * pause, as the lights' compile has them, rather than a held picture with the car moving under it
      */
     let glCarCover: () => void = () => {};
-    const compileCarModelGl = (root: THREE.Object3D) => {
+    const compileCarModelGl = (root: THREE.Object3D, opponents = false) => {
       const t0 = performance.now();
       let covered: { pausedHere: boolean } | null = null;
       glCarCover = () => {
@@ -4267,6 +4404,12 @@ export class DriveSession {
             lastProgressMs = performance.now();
             if (++n % 4 === 0) await afterPaint();
           }
+        })
+        // (a car picked in the garage and driven before its opponents were compiled there: circuitLooks)
+        .then(async () => {
+          if (!opponents || stop()) return;
+          await compileForComposer(visualFx.group);
+          lastProgressMs = performance.now();
         });
       glCarCompile = Promise.race([work, watchdog.promise])
         .catch((err) => {
@@ -4291,8 +4434,27 @@ export class DriveSession {
         glCarCover();
         return true;
       }
+      // Driven before its looks out here were compiled (circuitLooks): now, behind the drive's cover
+      if (circuitLooksPending && !prepared && warmupSettled && appPhaseNow === "driving" && !gpuLost && !disposed) {
+        circuitLooksPending = false;
+        looksTurn++;
+        carModelWatch = null;
+        compileCarModelGl(carRig.root, true);
+        return true;
+      }
       const w = carModelWatch;
       if (!w) return false;
+      // WebGL in the garage: the car waits for its own programs there (carArrived), and what it gains later is the
+      // gate's before the frame that draws it (garageGate)
+      if (!prepared && inGarage() && !disposed && !gpuLost && w.rig === carRig) {
+        if (carRig.getCameraAnchors() === null) {
+          if (nowMs > w.modelByMs) carModelWatch = null;
+          return false;
+        }
+        if (!carArrived()) return true;
+        carModelWatch = null;
+        return false;
+      }
       if (w.rig !== carRig || disposed || gpuLost || w.compiles >= CAR_MODEL_MAX_COMPILES) {
         carModelWatch = null;
         return false;
@@ -6993,6 +7155,56 @@ export class DriveSession {
     const garageWaits = () => !prepared && (!preferMenuNow || warmupSettled) && !inGarage();
     /** The garage is up before its warm-up is done: the picture holds behind the "Preparing car" cover (`animate`) */
     const garageHolds = () => !prepared && warmupSettled && menuWarmupStarted && !menuWarmupSettled && inGarage();
+    /** A car's materials as the garage draws them: its lamps' copies, the dirt, the grid's and the lamps' patches */
+    const dressForGarage = (root: THREE.Object3D) => {
+      scene.updateMatrixWorld();
+      reflectionProbe.applyNow(showroomGarage.carEnvIntensity);
+      prepareHeadlightMaterialsUnder(root);
+      prepareCarSurfaceNow(root);
+      patchCarsInOrder("showroom", [root]);
+    };
+    /**
+     * WebGL: the programs of the garage's next frame made, every pass of it (its shadow maps' and the post chain's
+     * too), with nothing drawn: what is shown, under the lights that will draw it (compile-slices.ts compileShown)
+     */
+    const compileGarageFrame = (): GateCompile => {
+      showroomGarage.place(carRig.root.position, carRig.root.quaternion);
+      scene.updateMatrixWorld();
+      showroomGarage.begin(carRig.root);
+      try {
+        const shown = compileShown(renderer, () => postFx.render(0));
+        const casters = [showroomGarage.root, carRig.root].map((only) =>
+          compileShadowCasters(renderer, scene, camera, { target: postFx.composer.inputBuffer, only, stop: () => disposed || gpuLost, wait: false }, shadowDepthKeep)
+        );
+        return { ...shown, also: Promise.all(casters) };
+      } finally {
+        showroomGarage.end();
+      }
+    };
+    /** WebGL: the garage's frames wait for their programs and textures here, the page going on (link-gate.ts) */
+    const garageGate = new LinkGate({
+      programs: () => programList(),
+      stop: () => disposed || gpuLost || !(inGarage() || !warmupSettled),
+      textures: (materials) => texturesNotUp(renderer, materials),
+      upload: (textures, over) => uploadAhead(renderer, textures, over, GARAGE_UPLOAD_BYTES),
+      done: (w) => {
+        notePictureWait({ what: "garage frame", held: appPhaseNow !== "loading", ...w });
+        console.info(
+          `[gpu] garage picture held ${w.ms.toFixed(0)} ms: ${w.made} programs made, ${w.waitedFor} waited for, ${w.textures} textures${w.gaveUp ? "; given up, the frame does the rest" : ""}`
+        );
+      },
+    });
+    /** Moves when the garage's frame may want other programs or textures than its last: the car, the sky, the post chain */
+    const garageKey = (): number => {
+      let h = shownMaterialsKey([carRig.root], camera);
+      const mix = (n: number) => {
+        h = (Math.imul(h, 31) + n) | 0;
+      };
+      const passes = (postFx.composer as unknown as { passes?: readonly { enabled: boolean; fullscreenMaterial?: THREE.Material | null }[] }).passes ?? [];
+      for (const p of passes) mix(p.enabled ? 1 + (p.fullscreenMaterial ? p.fullscreenMaterial.id * 64 + p.fullscreenMaterial.version : 0) : 0);
+      for (const c of `${skyKey()}|${settings.graphics.quality}|${renderer.shadowMap.enabled}`) mix(c.charCodeAt(0));
+      return h;
+    };
     const startMenuWarmup = (beside = false) => {
       menuWarmupStarted = true;
       // After the loading: under a paused drive until it goes on, or with the garage's first picture held for it
@@ -7006,6 +7218,12 @@ export class DriveSession {
           prepareHeadlightMaterialsUnder(carRig.root);
           prepareCarSurfaceNow(carRig.root);
           patchCarsInOrder("showroom", [carRig.root]);
+        };
+        /** WebGL: the garage's whole first frame, the post chain's passes and the shadows too, linked before it shows */
+        const wholeFrame = (): Promise<unknown> => {
+          if (prepared || beside || disposed || gpuLost) return Promise.resolve();
+          garageGate.holds(garageKey(), compileGarageFrame);
+          return garageGate.settled();
         };
         let compiled: Promise<unknown>;
         if (prepared) {
@@ -7073,10 +7291,14 @@ export class DriveSession {
             const target = postFx.composer.inputBuffer;
             const probeView = reflectionProbe.filmingView();
             const pace = beside ? { sliced: true, budgetMs: 4 } : {};
-            const jobs: Promise<unknown>[] = [
-              compileView(renderer, scene, camera, { target, only: showroomGarage.root, stop, ...pace }),
-              compileView(renderer, scene, camera, { target, only: carRig.root, stop, ...pace }),
-            ];
+            // (beside a paused drive's frames: the hall and the car a few materials at a time; else what the garage's
+            // frame shows and no more, `wholeFrame`)
+            const jobs: Promise<unknown>[] = beside
+              ? [
+                  compileView(renderer, scene, camera, { target, only: showroomGarage.root, stop, ...pace }),
+                  compileView(renderer, scene, camera, { target, only: carRig.root, stop, ...pace }),
+                ]
+              : [];
             if (probeView) {
               jobs.push(compileView(renderer, scene, probeView.camera, { target: probeView.target, only: showroomGarage.root, leaveOut: carRig.root, stop, ...pace }));
             }
@@ -7086,6 +7308,7 @@ export class DriveSession {
           } finally {
             showroomGarage.end();
           }
+          compiled = Promise.all([compiled, wholeFrame()]);
         }
         compiled
           .catch((err) => console.warn("Garage warm-up failed (its first frames will compile instead)", err))
@@ -7120,13 +7343,19 @@ export class DriveSession {
      * the garage.
      */
     const BG_UPLOAD_BYTES = 4 * 1024 * 1024;
+    /** ... and of the car's for the garage's picture, which waits for them */
+    const GARAGE_UPLOAD_BYTES = 8 * 1024 * 1024;
     let bgWarmupStarted = false;
+    let bgWarmupRunning = false;
+    /** The links a background compile may have under way: none while the garage's own frame waits for its */
+    const backgroundLinks = () => (!inGarage() ? Infinity : garageGate.holding || (carArrival !== null && !carArrival.done) ? 0 : BACKGROUND_LINKS);
     const bgUploadedTextures = new WeakSet<THREE.Texture>();
     /** The garage is up behind the menus (the title screen, the first-run setup): the background warm-up may run */
     const inGarage = () => appPhaseNow === "title" || appPhaseNow === "wizard";
     const startBackgroundCircuitWarmup = () => {
       if (bgWarmupStarted || warmupStarted || warmupSettled || disposed || gpuLost) return;
       bgWarmupStarted = true;
+      bgWarmupRunning = true;
       noteLoadStep(`${appPhaseNow}: circuit warm-up in the background`);
       const bgStop = () => disposed || gpuLost || warmupStarted || warmupSettled || !inGarage();
       void (async () => {
@@ -7134,6 +7363,7 @@ export class DriveSession {
         await afterPaint();
         if (bgStop()) {
           bgWarmupStarted = false;
+          bgWarmupRunning = false;
           return;
         }
         try {
@@ -7169,6 +7399,7 @@ export class DriveSession {
               only: builtCircuit.sceneGroup,
               budgetMs: 4,
               sliced: true,
+                inFlight: backgroundLinks,
               stop: bgStop,
             });
             if (bgStop()) return;
@@ -7179,6 +7410,7 @@ export class DriveSession {
                 leaveOut: carRig.root,
                 budgetMs: 4,
                 sliced: true,
+                inFlight: backgroundLinks,
                 stop: bgStop,
               });
             }
@@ -7192,6 +7424,7 @@ export class DriveSession {
                 only: builtCircuit.sceneGroup,
                 budgetMs: 4,
                 sliced: true,
+                inFlight: backgroundLinks,
                 stop: bgStop,
               },
               shadowDepthKeep
@@ -7225,6 +7458,7 @@ export class DriveSession {
         } catch (err) {
           console.warn("[gpu] background circuit warm-up stopped early (Drive will finish it)", err);
         } finally {
+          bgWarmupRunning = false;
           if (!warmupStarted && !warmupSettled && !inGarage()) bgWarmupStarted = false;
         }
       })();
@@ -7588,7 +7822,11 @@ export class DriveSession {
       return Promise.all([...scope.children].map((part) => precompileSceneViews("new car", part, around)));
     }
     /** `scope`: a car switch compiles the opponents' new rigs and pools only (the circuit's are built already) */
-    function compileForComposer(scope?: THREE.Object3D): Promise<unknown> {
+    /**
+     * `beside`: WebGL with parallel compile, in the garage: in the background, a few materials a frame and a few links
+     * at a time, until it says stop
+     */
+    function compileForComposer(scope?: THREE.Object3D, beside?: () => boolean): Promise<unknown> {
       // WebGPU: three r187's compileAsync keeps one precompile state per renderer and breaks when the frame loop draws
       // while it yields, so it goes through the one queue, which holds the frame loop's drawing meanwhile. The scene's
       // pipelines for the post chain's scene pass, then for the off-screen views' half-float targets (the mirrors', the
@@ -7654,6 +7892,20 @@ export class DriveSession {
           .then(() => compileProbeView(stop, shaderSpan(SHADER_LINK_SHARE * 0.65, SHADER_LINK_SHARE * 0.82)))
           .then(() => compileShadowViews(camera, stop, shaderSpan(SHADER_LINK_SHARE * 0.82, SHADER_LINK_SHARE)))
           .then(() => compileTrackMaps());
+      }
+      if (beside) {
+        // Each view of the circuit's (the main one, the probe's, the shadow maps of both), without the garage's hall
+        const pace = { stop: () => disposed || gpuLost || beside(), sliced: true, budgetMs: 4, inFlight: backgroundLinks };
+        const target = postFx.composer.inputBuffer;
+        const hall = showroomGarage.root;
+        return compileView(renderer, scene, camera, { target, leaveOut: hall, ...pace })
+          .then(() => {
+            const view = pace.stop() ? null : reflectionProbe.filmingView();
+            return view ? compileView(renderer, scene, view.camera, { target: view.target, leaveOut: [carRig.root, hall], ...pace }) : undefined;
+          })
+          .then(() => (pace.stop() ? undefined : compileShadowCasters(renderer, scene, camera, { target, leaveOut: hall, ...pace }, shadowDepthKeep)))
+          .then(() => (pace.stop() ? undefined : compileShadowCasters(renderer, scene, camera, { target, leaveOut: [carRig.root, hall], ...pace }, shadowDepthKeep)))
+          .then(() => (pace.stop() ? undefined : compileTrackMaps()));
       }
       const prevTarget = renderer.getRenderTarget();
       // The circuit loading's compile (not `startMenuWarmup` while the circuit still downloads, where `showroomGarage`
@@ -11706,9 +11958,9 @@ export class DriveSession {
             followProbeSun = null;
             follow();
           }
-          // A material swapped in place (settleCars takes new cars and copies)
-          if (++probeCarSweep % 30 === 0) patchCarsForProbes("sweep");
         }
+        // A material swapped in place (settleCars takes new cars and copies)
+        if (probeUniforms && ++probeCarSweep % 30 === 0) patchCarsForProbes("sweep");
         const headlights = resolveHeadlightStates(headlightMode, skyConditions.elevationDeg, wx.rainIntensity);
         // Onboard views (cockpit, dash, nose, shoulder, T-cam) sit on/behind the nose; hide the player's own front flares
         const playerBrakingNow = (replaying ? replayPlayerTelemetry : drivenTel()).brake > 0.05;
@@ -11952,7 +12204,7 @@ export class DriveSession {
         const garageUp = (appPhase === "title" || appPhase === "wizard") && !renderer.xr.isPresenting;
         if (garageUp) {
           showroomGarage.place(carRig.root.position, carRig.root.quaternion);
-          showroomGarage.begin(carRig.root);
+          showroomGarage.begin(carRig.root, outgoingRig?.rig.root);
         }
         // WebGPU: not while a queued precompile yields either (three leaves its target and MRT outputs bound then);
         // once the showroom's own precompile is done, the garage draws behind the title/wizard while the circuit loads
@@ -12078,6 +12330,9 @@ export class DriveSession {
           // patched. The warm-up draws its own frames, each after a precompile. (WebGL keeps them: they give the
           // reflection probe its first turns, so the cars' programs compile with its map; without them the warm-up
           // compiled each car material twice, ~76 more programs on a Firefox start)
+        } else if (garageUp && !prepared && !gpuLost && garageGate.holds(garageKey(), compileGarageFrame)) {
+          // WebGL: this frame wants programs that aren't linked yet (or textures not on the GPU): the picture on screen
+          // stays, the page and its menus go on, and the frame is drawn once they are
         } else {
           const t0 = loggedFirstFrame && !firstFrameLog ? 0 : performance.now();
           startupMonitor?.begin();
@@ -12109,7 +12364,7 @@ export class DriveSession {
           const liveMirrors = liveMirrorsFrame === wingMirrors ? liveMirrorsFrame : null;
           liveMirrorsFrame = null;
           const unlive = liveMirrors?.showLiveForWarmUp();
-          if (garageUp) showroomGarage.begin(carRig.root);
+          if (garageUp) showroomGarage.begin(carRig.root, outgoingRig?.rig.root);
           try {
             updateCityScenery(camera, screensNow !== null);
             postFx.render(drawDtS);
@@ -12488,6 +12743,7 @@ export class DriveSession {
       floodLights?.dispose();
       venueNight?.dispose();
       probeGrid?.dispose();
+      if (!probeGrid && probeUniforms) for (const t of [probeUniforms.uLcProbeA.value, probeUniforms.uLcProbeB.value]) t.dispose();
       crowds?.dispose();
       flagPanels?.dispose();
       nightLights?.dispose();
