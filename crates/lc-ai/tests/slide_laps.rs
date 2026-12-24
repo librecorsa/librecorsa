@@ -204,7 +204,10 @@ fn slide_laps() {
                             let p: Vec<f64> = g["position"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
                             tyres(&mut w, i);
                             w.spawn_car(i, CODE, p[0], p[1], p[2], g["yawRad"].as_f64().unwrap(), 0.0).unwrap();
-                            w.set_car_fuel(i, 40.0, true).unwrap();
+                            // (the first place is the player's, which keeps its own tank)
+                            if i > 0 {
+                                w.set_car_fuel(i, 40.0, true).unwrap();
+                            }
                             #[allow(clippy::cast_precision_loss)]
                             let (skill, aggr) = (0.95 + 0.01 * ((i * 7 + seed * 5) % 6) as f64, 0.2 + 0.6 * ((i * 3 + seed * 2) % 7) as f64 / 6.0);
                             w.enable_ai_driver_on_line(i, line, &format!(r#"{{"skill":{skill},"aggression":{aggr}}}"#)).unwrap();
