@@ -35,6 +35,8 @@ export const STRAIGHT_GRID_CARS: Readonly<Record<string, number>> = {
   chang: 12,
   dunsfold: 5,
   le_mans_82: 13,
+  // The line stands 20 m after T13
+  nordschleife: 2,
   speedvegas: 15,
   // The kart circuit: a sixth kart would start in the first corner
   speedvegas_kart: 5,
