@@ -116,8 +116,8 @@ export interface QuickSettingsProps {
   /** Tilt steering is on: Recentre tilt saves how the screen is held now as straight ahead */
   onCalibrateTilt?: (zeroDeg: number) => void;
   vrActive?: boolean;
-  /** In a private room: a free-roam map has no traffic there */
-  inRoom?: boolean;
+  /** A guest of a private room: the traffic its host has chosen, on a free-roam map */
+  roomTraffic?: TrafficLevel;
   onOpenSettings?: (category?: SettingsCategory, tab?: string) => void;
   /** Closes the menu: the free and TV cameras start as the drive resumes */
   onResume: () => void;
@@ -200,7 +200,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
         {/* Two columns once there is room; up / down read down the left column, then the right (menu-shell) */}
         <div data-nav-columns="" className="grid grid-cols-1 items-start gap-3 @min-[760px]:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
-            {onFreeRoamMap() ? <FreeRoamCard inRoom={Boolean(p.inRoom)} autopilot={p.autopilot} /> : null}
+            {onFreeRoamMap() ? <FreeRoamCard roomTraffic={p.roomTraffic} autopilot={p.autopilot} /> : null}
             <CameraCard {...p} link={link("display", "camera", tx("cameraSettings"), "camera")} />
             <Card title={tx("view")} action={link("hud", "layout", tx("hudSettings"), "hud")}>
               <SettingField def={ROWS.mirror} first />
@@ -253,8 +253,8 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
   );
 };
 
-/** What only a free-roam map has, to a player on their own: how much traffic its streets carry, and what hits do to the car */
-const FreeRoamCard: React.FC<{ inRoom: boolean; autopilot: boolean }> = ({ inRoom, autopilot }) => {
+/** What only a free-roam map has: how much traffic its streets carry (in a private room the host's to choose), and what hits do to the player's car */
+const FreeRoamCard: React.FC<{ roomTraffic?: TrafficLevel; autopilot: boolean }> = ({ roomTraffic, autopilot }) => {
   const tx = useTranslations("hud.pauseMenu.quick.traffic");
   const tg = useTranslations("game.circuitType");
   const level = useSyncExternalStore(subscribeTrafficLevel, trafficLevel, () => DEFAULT_TRAFFIC_LEVEL);
@@ -263,25 +263,26 @@ const FreeRoamCard: React.FC<{ inRoom: boolean; autopilot: boolean }> = ({ inRoo
     notePauseUse("traffic");
     saveTrafficLevel(next);
   };
+  const guest = roomTraffic !== undefined;
   return (
     <Card title={tg("freeroam")}>
       <SettingRow
         label={tx("label")}
         hint={autopilot ? tx("autopilot") : undefined}
-        disabled={inRoom}
+        disabled={guest}
         disabledReason={tx("room")}
-        changed={!inRoom && level !== DEFAULT_TRAFFIC_LEVEL}
+        changed={!guest && level !== DEFAULT_TRAFFIC_LEVEL}
         onReset={() => choose(DEFAULT_TRAFFIC_LEVEL)}
         resetLabel={tx(DEFAULT_TRAFFIC_LEVEL)}
       >
-        <Select options={options} value={inRoom ? "off" : level} onChange={choose} />
+        <Select options={options} value={roomTraffic ?? level} onChange={choose} />
       </SettingRow>
-      <FreeRoamDamageRow inRoom={inRoom} />
+      <FreeRoamDamageRow />
     </Card>
   );
 };
 
-const FreeRoamDamageRow: React.FC<{ inRoom: boolean }> = ({ inRoom }) => {
+const FreeRoamDamageRow: React.FC = () => {
   const tx = useTranslations("hud.pauseMenu.quick.damage");
   const level = useSyncExternalStore(subscribeFreeRoamDamage, freeRoamDamage, () => DEFAULT_FREE_ROAM_DAMAGE);
   const choose = (next: DamageLevel) => {
@@ -292,13 +293,11 @@ const FreeRoamDamageRow: React.FC<{ inRoom: boolean }> = ({ inRoom }) => {
     <SettingRow
       label={tx("label")}
       hint={tx(level)}
-      disabled={inRoom}
-      disabledReason={tx("room")}
-      changed={!inRoom && level !== DEFAULT_FREE_ROAM_DAMAGE}
+      changed={level !== DEFAULT_FREE_ROAM_DAMAGE}
       onReset={() => choose(DEFAULT_FREE_ROAM_DAMAGE)}
       resetLabel={DAMAGE_LEVEL_LABELS[DEFAULT_FREE_ROAM_DAMAGE]}
     >
-      <Segmented options={DAMAGE_LEVELS.map((id) => ({ id, label: DAMAGE_LEVEL_LABELS[id] }))} value={inRoom ? "off" : level} onChange={choose} />
+      <Segmented options={DAMAGE_LEVELS.map((id) => ({ id, label: DAMAGE_LEVEL_LABELS[id] }))} value={level} onChange={choose} />
     </SettingRow>
   );
 };

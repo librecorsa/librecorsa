@@ -25,11 +25,25 @@ export interface TrafficPlayer {
   flashes: boolean;
 }
 
+/** Another player's car in a room this game hosts (room-host.ts): the traffic reckons with it as with the player's */
+export interface OtherPlayer extends TrafficPlayer {
+  massKg: number;
+  yawInertiaKgM2: number;
+  /** How hard it is slowing (m/s2, 0 or less) */
+  gains: number;
+  /** It flashed its headlights a step ago */
+  flashed: boolean;
+  /** It has just appeared, or is somewhere else: the streets round it have to be filled */
+  jumped: boolean;
+}
+
+const NOBODY: readonly OtherPlayer[] = [];
+
 export const newPlayer = (): TrafficPlayer => ({ on: false, x: 0, z: 0, dirX: 1, dirZ: 0, vx: 0, vz: 0, turnRate: 0, halfLengthM: 2.3, halfWidthM: 0.95, flashes: false });
 
 /** One of them, with where it will be every half second from now on: x, z and the way it looks there */
 interface Loose {
-  /** Its place in the pool, or -1 for the player's */
+  /** Its place in the pool, -1 for the player's, or -2 - i for that of the i-th other player of a room */
   car: number;
   halfLengthM: number;
   halfWidthM: number;
@@ -44,6 +58,8 @@ interface Loose {
 const SOON_S = 0.5;
 const SOON = 7;
 const MOST = 48;
+/** ... and as many more as a room has other players */
+const MOST_OTHERS = 24;
 /** A driver looks at its way in steps of this (m), and keeps this much to the side of what is on it (m) */
 const LOOK_STEP_M = 1.5;
 const LOOK_MOST = 44;
@@ -56,8 +72,9 @@ const HEED_LESS_S = 1.3;
 export const STANDS_MS = 0.4;
 
 export class LooseCars {
-  private readonly list: Loose[] = Array.from({ length: MOST }, () => ({ car: -1, halfLengthM: 0, halfWidthM: 0, vx: 0, vz: 0, speed: 0, reachM: 0, soon: new Float32Array(SOON * 4) }));
+  private readonly list: Loose[] = Array.from({ length: MOST + MOST_OTHERS }, () => ({ car: -1, halfLengthM: 0, halfWidthM: 0, vx: 0, vz: 0, speed: 0, reachM: 0, soon: new Float32Array(SOON * 4) }));
   private count = 0;
+  private most = MOST;
   private playerMs = 0;
   private playerGains = 0;
 
@@ -76,14 +93,19 @@ export class LooseCars {
   constructor(private readonly state: TrafficState) {}
 
   /** Who they are in this step */
-  gather(player: TrafficPlayer): void {
+  gather(player: TrafficPlayer, others: readonly OtherPlayer[] = NOBODY): void {
     this.count = 0;
+    this.most = MOST + Math.min(others.length, MOST_OTHERS);
     if (player.on) {
       const speed = Math.hypot(player.vx, player.vz);
       // (braking for a light counts: what it does is not what it would do at this speed)
       this.playerGains += (Math.min(Math.max((speed - this.playerMs) / STEP_S, -10), 0) - this.playerGains) * 0.2;
       this.playerMs = speed;
       this.add(-1, player.x, player.z, player.dirX, player.dirZ, player.halfLengthM, player.halfWidthM, player.vx, player.vz, player.turnRate, this.playerGains);
+    }
+    for (let k = 0; k < others.length; k++) {
+      const o = others[k];
+      if (o.on) this.add(-2 - k, o.x, o.z, o.dirX, o.dirZ, o.halfLengthM, o.halfWidthM, o.vx, o.vz, o.turnRate, o.gains);
     }
     const { cars, used } = this.state;
     for (let i = 0; i < used; i++) {
@@ -95,7 +117,7 @@ export class LooseCars {
   }
 
   private add(car: number, x: number, z: number, dirX: number, dirZ: number, halfLengthM: number, halfWidthM: number, vx: number, vz: number, turnRate: number, gains: number): void {
-    if (this.count >= MOST) return;
+    if (this.count >= this.most) return;
     const o = this.list[this.count++];
     const speed = Math.hypot(vx, vz);
     o.car = car;

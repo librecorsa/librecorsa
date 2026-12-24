@@ -42,6 +42,8 @@ export class Manoeuvres {
     private readonly parked: ParkedCars,
     /** Picks where a car that has changed lanes goes on to */
     private readonly plan: (car: TrafficCar) => void,
+    /** The other players of a room this game hosts */
+    private readonly others: readonly TrafficPlayer[] = [],
   ) {}
 
   /** Lanes: whether to change, then the indicator, then the change. Asked every step; it makes up its mind about once a second */
@@ -104,8 +106,14 @@ export class Manoeuvres {
     return then - now + POLITE * others;
   }
 
-  /** Whether the player is where the car wants to go, or about to be */
+  /** Whether a player is where the car wants to go, or about to be */
   private playerBeside(car: TrafficCar, to: Lane, s: number, player: TrafficPlayer): boolean {
+    if (this.beside(car, to, s, player)) return true;
+    for (const other of this.others) if (this.beside(car, to, s, other)) return true;
+    return false;
+  }
+
+  private beside(car: TrafficCar, to: Lane, s: number, player: TrafficPlayer): boolean {
     if (!player.on) return false;
     const { place } = this;
     laneAt(to, s - car.lengthM / 2, car.hint, place);
@@ -186,6 +194,7 @@ export class Manoeuvres {
       if (o.on && o !== car && !free(o.x, o.z, o.mode === DRIVES ? o.dirX * o.v : o.vx, o.mode === DRIVES ? o.dirZ * o.v : o.vz, o.lengthM / 2, o.halfWidthM)) return false;
     }
     if (player.on && !free(player.x, player.z, player.vx, player.vz, player.halfLengthM, player.halfWidthM)) return false;
+    for (const o of this.others) if (o.on && !free(o.x, o.z, o.vx, o.vz, o.halfLengthM, o.halfWidthM)) return false;
     return this.noneParked(car, from, lat, until);
   }
 

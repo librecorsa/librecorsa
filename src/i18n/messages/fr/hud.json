@@ -608,7 +608,7 @@
         "heavy": "Dense",
         "time": "Selon l’heure",
         "timeDetail": "Dense aux heures de pointe, légère la nuit",
-        "room": "Pas de circulation dans un salon privé, seulement en solo",
+        "room": "C’est l’hôte qui choisit le trafic du salon",
         "autopilot": "Pas de circulation quand le pilote automatique conduit"
       },
       "damage": {

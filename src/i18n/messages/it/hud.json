@@ -608,7 +608,7 @@
         "heavy": "Intenso",
         "time": "In base all’ora",
         "timeDetail": "Intenso nelle ore di punta, leggero di notte",
-        "room": "In una stanza privata non c’è traffico, solo quando guidi per conto tuo",
+        "room": "È l’host a scegliere il traffico della stanza",
         "autopilot": "Niente traffico mentre guida il pilota automatico"
       },
       "damage": {

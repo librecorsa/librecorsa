@@ -608,7 +608,7 @@
         "heavy": "Viel",
         "time": "Nach Tageszeit",
         "timeDetail": "Viel zu den Stoßzeiten, wenig in der Nacht",
-        "room": "In einem privaten Raum gibt es keinen Verkehr, nur wenn du allein fährst",
+        "room": "Der Host wählt den Verkehr für den Raum",
         "autopilot": "Kein Verkehr, solange der Autopilot fährt"
       },
       "damage": {

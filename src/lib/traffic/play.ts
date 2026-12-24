@@ -5,6 +5,7 @@ import { dentCar } from "./dents";
 import { parkedShare, type TrafficLevel, trafficPerKm } from "./level";
 import type { TrafficNet } from "./net";
 import { STEP_S, TrafficSim } from "./sim";
+import type { TrafficPlayer } from "./loose";
 import { bodyOf, inertiaOf } from "./struck";
 
 /**
@@ -92,6 +93,18 @@ export class TrafficPlay {
     this.settled = false;
   }
 
+  /**
+   * The cars are not this game's to make: a room's guest shows its host's (room-guest.ts), and one that has lost its
+   * host carries on with them. Nothing is cleared, and nothing settles first
+   */
+  follow(level: TrafficLevel): void {
+    this.level = level;
+    this.sim.parked.fill(parkedShare(level));
+    this.settled = true;
+    this.left = 0;
+    this.alpha = 1;
+  }
+
   /** Whether there is any at all */
   get on(): boolean {
     return this.level !== null && this.level !== "off";
@@ -110,7 +123,8 @@ export class TrafficPlay {
     while (this.left >= STEP_S) {
       this.left -= STEP_S;
       sim.step(lightS - this.left);
-      if (sim.player.on) this.lean();
+      if (sim.player.on) this.lean(sim.player, this.massKg, this.yawInertiaKgM2);
+      for (const other of sim.others) if (other.on) this.lean(other, other.massKg, other.yawInertiaKgM2);
       this.seat();
     }
     this.alpha = this.left / STEP_S;
@@ -180,14 +194,14 @@ export class TrafficPlay {
     }
   }
 
-  /** The physics says that the player's car hit the body `key` this fast (m/s) */
-  hit(key: string, impactMs: number): void {
+  /** The physics says that the player's car hit the body `key` this fast (m/s): what came of it, or null */
+  hit(key: string, impactMs: number): TrafficTouch | null {
     const { sim, me, other } = this;
     const id = Number(key.slice(1));
     let car: TrafficCar | null = null;
     if (key[0] === "p") car = sim.parked.taken[id] ? sim.unpark(id) : null;
     else for (let i = 0; i < sim.used; i++) if (sim.cars[i].on && sim.cars[i].id === id) car = sim.cars[i];
-    if (!car) return;
+    if (!car) return null;
     this.meAs(REACH_M, car.y);
     bodyOf(car, other);
     // Which way the push goes, and where: from the two outlines
@@ -217,12 +231,12 @@ export class TrafficPlay {
       sim.state.crashed(car, null, true, first.contactX, first.contactZ, nx, nz, impactMs);
     }
     this.onTouch?.(this.touch);
+    return this.touch;
   }
 
-  /** The player's car as a body, `more` metres larger all round */
-  private meAs(more: number, y: number): void {
+  /** A player's car as a body, `more` metres larger all round */
+  private meAs(more: number, y: number, player: TrafficPlayer = this.sim.player, massKg = this.massKg, inertia = this.yawInertiaKgM2): void {
     const { me } = this;
-    const { player } = this.sim;
     me.x = player.x;
     me.y = y;
     me.z = player.z;
@@ -233,18 +247,18 @@ export class TrafficPlay {
     me.yawRateRadS = -player.turnRate;
     me.halfLengthM = player.halfLengthM + more;
     me.halfWidthM = player.halfWidthM + more;
-    me.massKg = this.massKg;
-    me.yawInertiaKgM2 = this.yawInertiaKgM2;
+    me.massKg = massKg;
+    me.yawInertiaKgM2 = inertia;
   }
 
-  /** What the player's car leans against gives way slowly */
-  private lean(): void {
+  /** What a player's car leans against gives way slowly */
+  private lean(player: TrafficPlayer, massKg: number, inertia: number): void {
     const { sim, me, other } = this;
-    const { player, parked } = sim;
+    const { parked } = sim;
     const n = sim.near(player.x, player.z, 10, this.near);
     for (let i = 0; i < n; i++) {
       const car = this.near[i];
-      this.meAs(PUSH_REACH_M, car.y);
+      this.meAs(PUSH_REACH_M, car.y, player, massKg, inertia);
       const r = resolveCarToCarObbCollision(me, bodyOf(car, other), 0);
       if (!r.collided || r.impactSpeedMs < PUSH_LEAST_MS || r.impactSpeedMs > PUSH_MS) continue;
       sim.strike(car, other.vx + r.velDeltaB[0], other.vz + r.velDeltaB[1], car.spin + r.yawDeltaB);
@@ -254,7 +268,7 @@ export class TrafficPlay {
     for (let i = 0; i < m; i++) {
       const bay = this.bays[i];
       const { length, width } = sim.models[parked.model[bay]];
-      this.meAs(PUSH_REACH_M, 0);
+      this.meAs(PUSH_REACH_M, 0, player, massKg, inertia);
       other.x = parked.x[bay];
       other.y = 0;
       other.z = parked.z[bay];

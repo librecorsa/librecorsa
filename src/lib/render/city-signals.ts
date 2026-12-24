@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TrackSignal } from "@/lib/track-json";
-import { signalAspect } from "@/lib/traffic/lights";
+import { signalAspect, lightsClockS } from "@/lib/traffic/lights";
 
 // (when they change is the traffic's too: traffic/lights.ts)
 export { signalAspect };
@@ -85,7 +85,7 @@ export function createCitySignals(signals: readonly TrackSignal[]): CitySignals 
   let night = 0;
   const c = new THREE.Color();
   const fill = (eye: THREE.Vector3) => {
-    const s = Date.now() / 1000;
+    const s = lightsClockS();
     let i = 0, l = 0, h = 0;
     for (let k = 0; k < n; k++) {
       const [x, , z, , junction, turn] = signals[k];

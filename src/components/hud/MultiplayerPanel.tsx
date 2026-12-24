@@ -42,6 +42,8 @@ import { safetyGrade } from "@/lib/net/safety-rating";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
 import { carClass, carClassesInUse } from "@/lib/cars/car-registry";
 import { getTrackInfo, isFreeRoamMap, TRACKS } from "@/lib/track-registry";
+import { saveTrafficLevel, subscribeTrafficLevel, trafficLevel } from "@/lib/settings/traffic-level";
+import { DEFAULT_TRAFFIC_LEVEL, TRAFFIC_LEVELS, type TrafficLevel } from "@/lib/traffic/level";
 import { roomTrackStatus } from "@/lib/mods/room-content";
 import { Button, Card, ConfirmDialog, Disclosure, Modal, Segmented, Select, SettingRow, Slider, Stepper, TextField, Toggle, Tooltip, Well } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
@@ -390,6 +392,9 @@ function LobbySettingsCards({
   vehicleLabel,
 }: LobbySettingsCardsProps) {
   const tx = useTranslations("hud.multiplayerPanel.settings");
+  const traffic = useTranslations("hud.pauseMenu.quick.traffic");
+  // (the host's own choice is what its game runs; a guest reads what the host's room says)
+  const ownTraffic = useSyncExternalStore(subscribeTrafficLevel, trafficLevel, () => DEFAULT_TRAFFIC_LEVEL);
   const set = (patch: Partial<LobbySettings>) => onSetLobbySettings?.(patch);
   const rules = settings.rules;
   const updateRules = (patch: Partial<MpRaceRules>) => set({ rules: { ...rules, ...patch } });
@@ -497,6 +502,24 @@ function LobbySettingsCards({
     ),
     hint: settings.collisions === "off" ? tx("ghostModeOnHint") : offHint,
   });
+
+  const trafficRow: LobbyRow | null = isPrivate
+    ? {
+        id: "traffic",
+        label: traffic("label"),
+        read: traffic(isHost ? ownTraffic : (settings.traffic ?? "off")),
+        edit: (
+          <Select<TrafficLevel>
+            value={ownTraffic}
+            options={TRAFFIC_LEVELS.map((id) => ({ id, label: traffic(id), detail: id === "time" ? traffic("timeDetail") : undefined }))}
+            onChange={(level) => {
+              saveTrafficLevel(level);
+              set({ traffic: level });
+            }}
+          />
+        ),
+      }
+    : null;
 
   // A private room's race runs laps or a time (race-length.ts); an open race's length is its server's
   const raceMinutes = isPrivate ? settings.raceMinutes : undefined;
@@ -778,7 +801,7 @@ function LobbySettingsCards({
   if (freeRoam) {
     return (
       <div className="flex min-w-0 flex-col gap-3">
-        <SettingsCard title={tr("game.circuitType.freeroam")} rows={[...event, ghostMode(collisionHint("on"))]} editable={editable} />
+        <SettingsCard title={tr("game.circuitType.freeroam")} rows={[...event, trafficRow, ghostMode(collisionHint("on"))]} editable={editable} />
       </div>
     );
   }

@@ -54,13 +54,18 @@ export class StruckCars {
 
   /** One step of a car that was hit */
   move(car: TrafficCar): void {
+    this.meetOthers(car, this.coast(car));
+  }
+
+  /** Its own motion only, and whether it moved */
+  coast(car: TrafficCar): boolean {
     const moves = car.vx !== 0 || car.vz !== 0 || car.spin !== 0;
     if (moves) {
       for (let i = 0; i < SUBSTEPS; i++) this.slide(car);
       if (Math.hypot(car.vx, car.vz) < REST_MS && Math.abs(car.spin) < REST_RADS) car.vx = car.vz = car.spin = 0;
       car.stillS = 0;
     } else car.stillS += STEP_S;
-    this.meetOthers(car, moves);
+    return moves;
   }
 
   private slide(car: TrafficCar): void {

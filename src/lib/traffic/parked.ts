@@ -24,10 +24,11 @@ export class ParkedCars {
   private share = 0;
   private readonly gone = new Set<number>();
   private readonly cells = new Map<number, number[]>();
+  private seed = 0;
 
   constructor(
     readonly bays: ParkingBays,
-    models: readonly TrafficModel[],
+    private readonly models: readonly TrafficModel[],
     seed: number,
   ) {
     const n = bays.count;
@@ -39,10 +40,28 @@ export class ParkedCars {
     this.z = new Float32Array(n);
     this.dirX = new Float32Array(n);
     this.dirZ = new Float32Array(n);
+    this.deal(seed);
+    this.version = 0;
     for (let i = 0; i < n; i++) {
+      const key = keyOf(Math.floor(bays.x[i] / CELL_M), Math.floor(bays.z[i] / CELL_M));
+      const cell = this.cells.get(key);
+      if (cell) cell.push(i);
+      else this.cells.set(key, [i]);
+    }
+  }
+
+  /** Which cars stand where, by a seed: a room's guest takes its host's (room-guest.ts). None has left, and the spaces are empty until fill() */
+  deal(seed: number): void {
+    const { bays } = this;
+    this.seed = seed;
+    this.share = 0;
+    this.gone.clear();
+    this.taken.fill(0);
+    this.version++;
+    for (let i = 0; i < bays.count; i++) {
       this.luck[i] = chance(seed, i, 1);
       this.paint[i] = chance(seed, i, 2);
-      this.model[i] = pickModel(models, PARKED_SHARE, chance(seed, i, 3));
+      this.model[i] = pickModel(this.models, PARKED_SHARE, chance(seed, i, 3));
       // Nobody parks quite straight
       const look = bays.look[i] + (chance(seed, i, 4) - 0.5) * 0.05;
       this.dirX[i] = Math.cos(look);
@@ -51,11 +70,23 @@ export class ParkedCars {
       const aside = (chance(seed, i, 6) - 0.5) * 0.24;
       this.x[i] = bays.x[i] + this.dirX[i] * along - this.dirZ[i] * aside;
       this.z[i] = bays.z[i] + this.dirZ[i] * along + this.dirX[i] * aside;
-      const key = keyOf(Math.floor(bays.x[i] / CELL_M), Math.floor(bays.z[i] / CELL_M));
-      const cell = this.cells.get(key);
-      if (cell) cell.push(i);
-      else this.cells.set(key, [i]);
     }
+  }
+
+  get seededBy(): number {
+    return this.seed;
+  }
+
+  /** The spaces whose car has left */
+  get left(): ReadonlySet<number> {
+    return this.gone;
+  }
+
+  /** A car that was taken to have left is back in space `i` */
+  back(i: number): void {
+    if (!this.gone.delete(i)) return;
+    this.taken[i] = this.luck[i] < this.share ? 1 : 0;
+    this.version++;
   }
 
   /** How many of the spaces are taken from now on (0..1) */

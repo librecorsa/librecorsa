@@ -905,7 +905,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                         touchInput={Boolean(props.touchInput)}
                         onCalibrateTilt={props.onCalibrateTilt}
                         vrActive={displayPanel?.vrActive}
-                        inRoom={mpRace || Boolean(props.lobby)}
+                        roomTraffic={guest ? (props.lobby?.settings.traffic ?? "off") : undefined}
                         onOpenSettings={props.onOpenSettings}
                         onResume={onTogglePause}
                       />

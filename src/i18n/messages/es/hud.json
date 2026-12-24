@@ -608,7 +608,7 @@
         "heavy": "Mucho",
         "time": "Según la hora",
         "timeDetail": "Mucho en las horas pico, poco de noche",
-        "room": "En una sala privada no hay tráfico, solo cuando conduces a solas",
+        "room": "El anfitrión elige el tráfico de la sala",
         "autopilot": "Sin tráfico mientras conduce el piloto automático"
       },
       "damage": {

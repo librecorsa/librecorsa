@@ -608,7 +608,7 @@
         "heavy": "Yoğun",
         "time": "Günün saatine göre",
         "timeDetail": "Sabah ve akşam yoğun, gece az",
-        "room": "Özel odada trafik olmaz, yalnızca tek başına sürerken olur",
+        "room": "Odanın trafiğini kurucu seçer",
         "autopilot": "Otopilot sürerken trafik olmaz"
       },
       "damage": {

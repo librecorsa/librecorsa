@@ -44,8 +44,9 @@ export class TrafficCar {
   kind: TrafficKind = "car";
   /** 0..1: picks its colour */
   paint = 0;
-  /** It stood at the kerb with nobody in it before something hit it */
+  /** It stood at the kerb with nobody in it before something hit it, and in which space (-1: none) */
   parked = false;
+  bay = -1;
   lengthM = 4.5;
   halfWidthM = 0.9;
   heightM = 1.5;
@@ -162,6 +163,7 @@ export class TrafficCar {
     this.on = true;
     this.mode = DRIVES;
     this.parked = false;
+    this.bay = -1;
     this.hint = 1;
     this.a = this.odo = 0;
     this.next0 = this.next1 = this.next2 = this.ahead = this.behind = this.going = this.peer = this.wants = -1;
