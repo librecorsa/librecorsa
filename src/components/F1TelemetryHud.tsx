@@ -126,6 +126,7 @@ import {
   thirdPartySkinOf,
 } from "./hud/styles/third-party-skin";
 import { useUiZoom } from "@/lib/ui-zoom";
+import { EDGE, useBladeFit } from "./hud/styles/BladeParts";
 import { anchor, buildHudMap, revRangeOf, setActiveHudParts, useLapInvalid, type HudDesignProps, type HudStyleOptions } from "./hud/styles/hud-style-parts";
 import { hudPartsKey, withLayoutParts, type HudLayoutParts } from "@/lib/settings/hud-parts";
 import type { TouchParts } from "@/lib/settings/touch-parts";
@@ -784,6 +785,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   // Telemetry (and the styles with a trace of their own) have their own; a phone's thumbs sit where the trace would
   const showTrace = !phone && !style?.ownTrace && hud?.inputTrace === true;
   const scale = (hud?.scale ?? 1) * uiZoom;
+  const { s: perfFit } = useBladeFit(scale);
   const phoneLayout = usePhoneHudLayout(hudRootRef, phone, scale, touch);
   // A style's own top-centre group (under the virtual mirror when that is up): the notices start below it
   const topClearance = phone
@@ -1367,13 +1369,22 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       {/* Portalled to the page: places itself bottom right over the MFD and dash, top centre on touch */}
       {props.lapSummary ? <LapSummary {...props.lapSummary} /> : null}
 
-      {/* Settings > Display > Graphics: the performance overlay, with the HUD hidden too. Basic's line in the top corner,
-          the fuller panels under the corner groups (on a phone all three under the lap time, clear of the pads); the HUD
-          editor moves and sizes it */}
+      {/* Settings > Display > Graphics: the performance overlay, with the HUD hidden too. It lines up with the lap timing
+          box, its right edge and its fit to the window: Basic's line above the box, the fuller ones under it. On a phone
+          all three sit under the lap time (Advanced under the speed too), clear of the pads. The HUD editor moves and
+          sizes it */}
       {hud && hud.perfOverlay !== "off" ? (
         <div
-          className={`absolute end-1.5 z-[60] ${phone ? "top-14" : hud.perfOverlay === "basic" ? "top-0.5" : "top-1/4"}`}
-          style={anchor(scale, "top right", "performance")}
+          className={`absolute z-[60] ${phone ? `end-1.5 ${hud.perfOverlay === "advanced" ? "top-[4.75rem]" : "top-14"}` : ""}`}
+          style={
+            phone
+              ? anchor(scale, "top right", "performance")
+              : {
+                  right: EDGE,
+                  top: hud.perfOverlay === "basic" ? 2 : `calc(${EDGE} + ${Math.round(168 * perfFit)}px)`,
+                  ...anchor(perfFit, "top right", "performance"),
+                }
+          }
         >
           <PerfOverlay level={hud.perfOverlay} />
         </div>

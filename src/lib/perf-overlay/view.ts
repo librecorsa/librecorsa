@@ -1,51 +1,44 @@
 /**
- * What the performance overlay writes: each row's text from a snapshot (`perfRows`, no DOM), and the loop that puts it
- * on screen beside the frame time graph. No React after the first render: text about three times a second, the graph
- * on its own small canvas.
+ * What the performance overlay writes: each row's value from a snapshot (`perfRows`, no DOM), and the loop that puts
+ * the values on screen and draws the frame time graph. No React after the first render: values about three times a
+ * second, the graph on its own small canvas. The labels are React's (components/hud/PerfOverlay.tsx).
  */
 import type { PerfOverlayLevel } from "./levels";
 import { perfProbe, type PerfSnapshot } from "./probe";
 
-export const PERF_ROW_IDS = ["head", "stats", "picture", "script", "gpu", "physics", "draws", "memory", "screen", "auto", "net"] as const;
+/** Every value the overlay can show, a `[data-perf="<id>"]` element each */
+export const PERF_ROW_IDS = [
+  "fps", "frameMs",
+  "avg", "low", "worst",
+  "quality", "picture", "renderer",
+  "script", "scene", "hud", "other",
+  "card",
+  "step", "load", "delay",
+  "draws", "triangles", "textures", "meshes", "memory",
+  "screen", "limit", "auto",
+  "ping", "loss",
+] as const;
 export type PerfRowId = (typeof PERF_ROW_IDS)[number];
 
-/** The rows each level writes (Basic's one line, Medium's two more and the graph, Advanced's all) */
+/** The values each level shows (Basic's one line, Medium's six more and the graph, Advanced's all) */
 export const PERF_LEVEL_ROWS: Record<Exclude<PerfOverlayLevel, "off">, readonly PerfRowId[]> = {
-  basic: ["head"],
-  medium: ["head", "stats", "picture"],
+  basic: ["fps", "frameMs"],
+  medium: ["fps", "frameMs", "avg", "low", "worst", "quality", "picture", "renderer"],
   advanced: PERF_ROW_IDS,
 };
 
-/** `hud.perf` messages */
+/** `hud.perf.values` messages: a number with its unit, or a word */
 export type PerfText = (
-  key:
-    | "head"
-    | "stats"
-    | "script"
-    | "gpu"
-    | "physics"
-    | "behind"
-    | "draws"
-    | "resources"
-    | "heap"
-    | "screen"
-    | "noLimit"
-    | "limit"
-    | "autoOff"
-    | "autoFull"
-    | "autoSteps"
-    | "ping"
-    | "loss",
+  key: "fps" | "ms" | "percent" | "mb" | "hz" | "none" | "off" | "full" | "steps",
   values?: Record<string, string>
 ) => string;
 
 const whole = (v: number) => String(Math.round(v));
-const ms = (v: number) => v.toFixed(1);
+const tenth = (v: number) => v.toFixed(1);
 /** 950, 12 k, 1.2 M */
 export const compactCount = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e4 ? `${Math.round(n / 1e3)} k` : String(n));
-const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ") || null;
 
-/** Each row's text, or null for a row the browser or the session can't fill (it is left out, never shown as 0) */
+/** Each value's text, or null for one the browser or the session can't fill (its row is left out, never shown as 0) */
 export function perfRows(
   level: Exclude<PerfOverlayLevel, "off">,
   snapshot: PerfSnapshot,
@@ -53,49 +46,53 @@ export function perfRows(
   qualityName: (id: PerfSnapshot["gauges"]["quality"]) => string
 ): Partial<Record<PerfRowId, string | null>> {
   const { frames: f, gauges: g, advanced: a } = snapshot;
-  const rows: Partial<Record<PerfRowId, string | null>> = { head: tx("head", { fps: whole(f.fps), ms: ms(f.frameMs) }) };
+  const fps = (v: number) => tx("fps", { n: whole(v) });
+  const ms = (v: number) => tx("ms", { n: tenth(v) });
+  const rows: Partial<Record<PerfRowId, string | null>> = { fps: fps(f.fps), frameMs: ms(f.frameMs) };
   if (level === "basic") return rows;
-  rows.stats = tx("stats", { avg: whole(f.avgFps), low: whole(f.lowFps), worst: ms(f.worstMs) });
+  rows.avg = fps(f.avgFps);
+  rows.low = fps(f.lowFps);
+  rows.worst = ms(f.worstMs);
+  rows.quality = qualityName(g.quality);
   // (isolated left to right: in Arabic the two numbers would change places)
-  rows.picture = join(qualityName(g.quality), g.width > 0 ? `\u2066${g.width}×${g.height}\u2069` : null, g.renderer);
+  rows.picture = g.width > 0 ? `\u2066${g.width}×${g.height}\u2069` : null;
+  rows.renderer = g.renderer;
   if (level === "medium") return rows;
-  rows.script = a ? tx("script", { total: ms(a.scriptMs), scene: ms(a.sceneMs), hud: ms(a.hudMs), other: ms(a.otherMs) }) : null;
-  rows.gpu = a && a.gpuMs !== null ? tx("gpu", { ms: ms(a.gpuMs) }) : null;
+  rows.script = a ? ms(a.scriptMs) : null;
+  rows.scene = a ? ms(a.sceneMs) : null;
+  rows.hud = a ? ms(a.hudMs) : null;
+  rows.other = a ? ms(a.otherMs) : null;
+  rows.card = a && a.gpuMs !== null ? ms(a.gpuMs) : null;
   const p = a?.physics ?? null;
-  rows.physics = p
-    ? join(tx("physics", { step: p.stepMs.toFixed(2), busy: whole(p.busyPct) }), p.behindMs === null ? null : tx("behind", { ms: ms(p.behindMs) }))
-    : null;
-  rows.draws = a && a.drawCalls > 0 ? tx("draws", { calls: compactCount(a.drawCalls), triangles: compactCount(a.triangles) }) : null;
-  rows.memory = a
-    ? join(
-        a.textures > 0 ? tx("resources", { textures: String(a.textures), geometries: String(a.geometries) }) : null,
-        a.heapMb === null ? null : tx("heap", { mb: whole(a.heapMb) })
-      )
-    : null;
-  rows.screen = join(
-    g.screenHz === null ? null : tx("screen", { hz: whole(g.screenHz) }),
-    g.fpsCap === 0 ? tx("noLimit") : tx("limit", { fps: String(g.fpsCap) })
-  );
-  rows.auto =
-    g.auto === null ? tx("autoOff") : g.auto.level === 0 ? tx("autoFull") : tx("autoSteps", { level: String(g.auto.level), floor: String(g.auto.floor) });
-  rows.net = join(
-    g.pingMs === null ? null : tx("ping", { ms: whole(g.pingMs) }),
-    g.lossPct === null ? null : tx("loss", { pct: g.lossPct.toFixed(1) })
-  );
+  rows.step = p ? tx("ms", { n: p.stepMs.toFixed(2) }) : null;
+  rows.load = p ? tx("percent", { n: whole(p.busyPct) }) : null;
+  rows.delay = p && p.behindMs !== null ? ms(p.behindMs) : null;
+  const drawn = a !== null && a.drawCalls > 0;
+  rows.draws = drawn ? compactCount(a.drawCalls) : null;
+  rows.triangles = drawn ? compactCount(a.triangles) : null;
+  rows.textures = a && a.textures > 0 ? compactCount(a.textures) : null;
+  rows.meshes = a && a.geometries > 0 ? compactCount(a.geometries) : null;
+  rows.memory = a && a.heapMb !== null ? tx("mb", { n: whole(a.heapMb) }) : null;
+  rows.screen = g.screenHz === null ? null : tx("hz", { n: whole(g.screenHz) });
+  rows.limit = g.fpsCap === 0 ? tx("none") : fps(g.fpsCap);
+  rows.auto = g.auto === null ? tx("off") : g.auto.level === 0 ? tx("full") : tx("steps", { level: String(g.auto.level), floor: String(g.auto.floor) });
+  rows.ping = g.pingMs === null ? null : tx("ms", { n: whole(g.pingMs) });
+  rows.loss = g.lossPct === null ? null : tx("percent", { n: tenth(g.lossPct) });
   return rows;
 }
 
-/** The graph's height (ms of frame time): a longer frame fills it */
+/** The graph's height (ms of frame time): a longer frame is cut at the top and marked */
 const GRAPH_MAX_MS = 40;
-/** The loop's turns: the graph every one, the text every third */
+/** The room right of the plot for the two rates' numbers (CSS px) */
+const GUTTER_PX = 22;
+/** The loop's turns: the graph every one, the values every third */
 const TICK_MS = 100;
 const TEXT_EVERY = 3;
-/** One column of the graph (CSS px) */
-const COLUMN_PX = 1;
 
 /**
- * Writes into `root` until the returned stop is called: a `[data-perf="<row id>"]` element per row, and a canvas for
- * the graph (Medium and up)
+ * Writes into `root` until the returned stop is called: each `[data-perf="<id>"]` element's value (its row, the
+ * closest `[data-perf-row]`, hidden without one, and a `[data-perf-group]` with no row left), and the graph on the
+ * canvas (Medium and up)
  */
 export function startPerfView(
   root: HTMLElement,
@@ -106,14 +103,18 @@ export function startPerfView(
   const rows = PERF_LEVEL_ROWS[level].flatMap((id) => {
     const el = root.querySelector<HTMLElement>(`[data-perf="${id}"]`);
     // (no text yet: the first write sets every row, whatever a level before left in it)
-    return el ? [{ id, el, text: null as string | null }] : [];
+    return el ? [{ id, el, row: el.closest<HTMLElement>("[data-perf-row]"), text: null as string | null }] : [];
   });
+  const groups = [...root.querySelectorAll<HTMLElement>("[data-perf-group]")].map((el) => ({
+    el,
+    rows: [...el.querySelectorAll<HTMLElement>("[data-perf-row]")],
+  }));
   const canvas = root.querySelector("canvas");
   const context = canvas?.getContext("2d") ?? null;
   let columns = new Float32Array(0);
   let dpr = 1;
   let height = 0;
-  let colours = { bar: "", hitch: "", line: "", label: "" };
+  let colours = { line: "", hitch: "", guide: "", label: "", font: "" };
   const size = () => {
     if (!canvas || !context) return;
     dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -121,22 +122,32 @@ export function startPerfView(
     height = canvas.clientHeight;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
-    columns = new Float32Array(Math.max(1, Math.floor(width / COLUMN_PX)));
+    columns = new Float32Array(Math.max(1, Math.floor(width - GUTTER_PX)));
     const css = getComputedStyle(canvas);
     const colour = (name: string) => css.getPropertyValue(name).trim();
-    colours = { bar: colour("--color-lc-volt"), hitch: colour("--color-lc-crimson"), line: "rgba(255,255,255,0.45)", label: colour("--color-lc-chalk") };
+    colours = {
+      line: colour("--color-lc-volt"),
+      hitch: colour("--color-lc-crimson"),
+      guide: "rgba(255,255,255,0.22)",
+      label: colour("--color-lc-slate"),
+      font: `600 9px ${css.fontFamily}`,
+    };
   };
 
   let hitchMs = Infinity;
   let screenHz: number | null = null;
 
-  const line = (hz: number, labelX: number) => {
+  const yOf = (ms: number) => height - (Math.min(ms, GRAPH_MAX_MS) / GRAPH_MAX_MS) * height;
+
+  /** A rate's guide line across the plot, and its number beyond the plot's end */
+  const guide = (hz: number, baseline: CanvasTextBaseline) => {
     if (!context) return;
-    const y = Math.round(height - (1000 / hz / GRAPH_MAX_MS) * height) + 0.5;
-    context.fillStyle = colours.line;
-    context.fillRect(0, y, columns.length * COLUMN_PX, 1);
+    const y = Math.round(yOf(1000 / hz)) + 0.5;
+    context.fillStyle = colours.guide;
+    context.fillRect(0, y - 0.5, columns.length, 1);
     context.fillStyle = colours.label;
-    context.fillText(String(Math.round(hz)), labelX, y - 1);
+    context.textBaseline = baseline;
+    context.fillText(String(Math.round(hz)), columns.length + 4, y);
   };
 
   const draw = () => {
@@ -144,21 +155,29 @@ export function startPerfView(
     if (!context || !probe || height === 0) return;
     probe.columns(performance.now(), columns);
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    context.clearRect(0, 0, columns.length * COLUMN_PX, height);
-    // Every bar of one colour in one go, then the hitches
-    for (const hitch of [false, true]) {
-      context.fillStyle = hitch ? colours.hitch : colours.bar;
-      for (let x = 0; x < columns.length; x++) {
-        const v = columns[x];
-        if (v <= 0 || v > hitchMs !== hitch) continue;
-        const h = Math.max(1, (Math.min(v, GRAPH_MAX_MS) / GRAPH_MAX_MS) * height);
-        context.fillRect(x * COLUMN_PX, height - h, COLUMN_PX, h);
-      }
+    context.clearRect(0, 0, columns.length + GUTTER_PX, height);
+    context.font = colours.font;
+    // The screen's own rate, where it is another one: each number on its own side of its line, so they never meet
+    const other = screenHz !== null && Math.abs(screenHz - 60) > 3 ? screenHz : null;
+    guide(60, other === null ? "middle" : other > 60 ? "bottom" : "top");
+    if (other !== null) guide(other, other > 60 ? "top" : "bottom");
+    // A hitch: its whole height in red, so one jumps out
+    context.fillStyle = colours.hitch;
+    for (let x = 0; x < columns.length; x++) if (columns[x] > Math.min(hitchMs, GRAPH_MAX_MS)) context.fillRect(x - 0.5, 0, 2, height);
+    context.beginPath();
+    let started = false;
+    for (let x = 0; x < columns.length; x++) {
+      const v = columns[x];
+      if (v <= 0) continue;
+      const y = Math.max(0.75, yOf(v));
+      if (started) context.lineTo(x + 0.5, y);
+      else context.moveTo(x + 0.5, y);
+      started = true;
     }
-    context.font = "9px sans-serif";
-    line(60, 2);
-    // The screen's own rate, where it is another one (its number beside the 60: the two lines are close)
-    if (screenHz !== null && Math.abs(screenHz - 60) > 3) line(screenHz, 18);
+    context.strokeStyle = colours.line;
+    context.lineWidth = 1.25;
+    context.lineJoin = "round";
+    context.stroke();
   };
 
   const write = () => {
@@ -167,13 +186,17 @@ export function startPerfView(
     hitchMs = snapshot.frames.hitchMs;
     screenHz = snapshot.gauges.screenHz;
     const next = perfRows(level, snapshot, tx, qualityName);
+    let shown = false;
     for (const row of rows) {
       const text = next[row.id] ?? "";
       if (text === row.text) continue;
+      // (a row that came or went: the groups look again)
+      if (row.text === null || (row.text === "") !== (text === "")) shown = true;
       row.text = text;
       row.el.textContent = text;
-      row.el.hidden = text === "";
+      if (row.row) row.row.hidden = text === "";
     }
+    if (shown) for (const group of groups) group.el.hidden = group.rows.every((r) => r.hidden);
   };
 
   size();

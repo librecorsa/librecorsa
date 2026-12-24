@@ -12,7 +12,7 @@ import { PERF_OVERLAY_LEVELS } from '../../src/lib/perf-overlay/levels';
 import { unionMs } from '../../src/lib/perf-overlay/stamps';
 import { PerfProbe, judgeGpuTime, type GpuVerdict, type PerfProbeDeps, type PerfSnapshot } from '../../src/lib/perf-overlay/probe';
 import { FrameRing, PERF_WINDOW_MS, ScreenRate, type FrameStats } from '../../src/lib/perf-overlay/stats';
-import { compactCount, perfRows, type PerfText } from '../../src/lib/perf-overlay/view';
+import { PERF_ROW_IDS, compactCount, perfRows, type PerfText } from '../../src/lib/perf-overlay/view';
 import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
 
 const failures: string[] = [];
@@ -20,6 +20,8 @@ const check = (name: string, ok: boolean, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(64)} ${detail}`);
   if (!ok) failures.push(name);
 };
+
+const source = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 // ---- Levels and old saves
 
@@ -98,17 +100,21 @@ const bare: PerfSnapshot = {
 };
 const written = (id: 'basic' | 'medium' | 'advanced', s = bare) =>
   Object.entries(perfRows(id, s, echo, (q) => q)).filter(([, text]) => text).map(([row]) => row).join();
-check('Basic writes one line', written('basic') === 'head', written('basic'));
-check('Medium adds the averages and the picture', written('medium') === 'head,stats,picture', written('medium'));
-check('what the browser can\'t fill is left out', written('advanced') === 'head,stats,picture,script,screen,auto', written('advanced'));
+const medium = 'fps,frameMs,avg,low,worst,quality,picture,renderer';
+check('Basic writes the rate and the frame time', written('basic') === 'fps,frameMs', written('basic'));
+check('Medium adds the averages and the picture', written('medium') === medium, written('medium'));
+check('what the browser can\'t fill is left out', written('advanced') === `${medium},script,scene,hud,other,limit,auto`, written('advanced'));
 const full: PerfSnapshot = {
   frames: stats,
   gauges: { ...gauges, screenHz: 120, fpsCap: 60, auto: { level: 2, floor: 5 }, pingMs: 42, lossPct: 0 },
   advanced: { ...bare.advanced!, drawCalls: 412, triangles: 1_234_000, textures: 85, geometries: 230, gpuMs: 5.2, physics: { stepMs: 0.05, busyPct: 12, behindMs: 4 }, heapMb: 412 },
 };
-check('with everything there, every row', written('advanced', full) === 'head,stats,picture,script,gpu,physics,draws,memory,screen,auto,net', written('advanced', full));
-check('a measured 0 % loss is written', perfRows('advanced', full, echo, (q) => q).net === 'ping:42 · loss:0.0');
+const everyRow = Object.entries(perfRows('advanced', full, echo, (q) => q)).filter(([, text]) => text).map(([row]) => row);
+check('with everything there, every row', everyRow.join() === PERF_ROW_IDS.join(), everyRow.join());
+check('a measured 0 % loss is written', perfRows('advanced', full, echo, (q) => q).loss === 'percent:0.0');
 check('large counts are short', compactCount(950) === '950' && compactCount(12_300) === '12 k' && compactCount(1_234_000) === '1.2 M');
+const component = source('src/components/hud/PerfOverlay.tsx');
+check('the panel has a row for every value', PERF_ROW_IDS.every((id) => id === 'fps' || id === 'frameMs' ? component.includes(`data-perf="${id}"`) : component.includes(`row("${id}"`)));
 
 // ---- Whether the graphics timer can be used, judged per session
 
@@ -145,7 +151,6 @@ check('a stamp never written is left out', near(covered([[0, 2], [-1, -1], [3, 4
 
 // ---- What it costs while not asked for
 
-const source = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 check('Off mounts nothing', source('src/components/F1TelemetryHud.tsx').includes('hud && hud.perfOverlay !== "off" ? ('));
 check('Off makes no probe', /level === "off"\s*\?\s*null\s*:\s*new PerfProbe\(/.test(source('src/lib/drive-session.ts')));
 check('the frame loop goes straight through without one', source('src/lib/drive-session.ts').includes('else drawLoop(nowMs);'));
