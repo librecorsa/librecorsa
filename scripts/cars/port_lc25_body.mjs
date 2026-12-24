@@ -1,11 +1,11 @@
 /**
  * Ports shunqi's "F1 2025 McLaren MCL39" (CC BY 4.0, https://sketchfab.com/3d-models/f1-2025-mclaren-mcl39-c6194270002b401bb25be7e35ab56e34)
- * to the LC25 Prototype's body (`public/cars/lc25/model/lc25.glb`), in the exact `LC26` schema read by
+ * to the LC25 Prototype's body (`public/cars/lc25-r2/model/lc25.glb`), in the exact `LC26` schema read by
  * `src/lib/lc26-car-model.ts`:
  *
  *   node --max-old-space-size=8192 scripts/cars/port_lc25_body.mjs <f1_2025_mclaren_mcl39.glb> [out.glb]
  *
- * Output (default `public/cars/lc25/model/lc25.glb`), metres, +X left, +Y up, +Z forward, tyres on y = 0,
+ * Output (default `public/cars/lc25-r2/model/lc25.glb`), metres, +X left, +Y up, +Z forward, tyres on y = 0,
  * front axle at z = 1.5045 (matching `f12026.glb` so AM26 steering wheel and onboard cameras align):
  *   LC26 (extras: wheelCentres, tyreRadius, tyreHalfWidth, steerBase, cameras, helmet, liveryMask: false, source)
  *     BODY           painted bodywork in LibreCorsa livery zones (no team/sponsor textures), carbon aero/floor/suspension,
@@ -510,7 +510,7 @@ async function main() {
     console.error("usage: node --max-old-space-size=8192 scripts/cars/port_lc25_body.mjs <f1_2025_mclaren_mcl39.glb> [out.glb]");
     process.exit(1);
   }
-  const outFile = outArg ?? path.join(ROOT, "public/cars/lc25/model/lc25.glb");
+  const outFile = outArg ?? path.join(ROOT, "public/cars/lc25-r2/model/lc25.glb");
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   await MeshoptSimplifier.ready;
   await MeshoptDecoder.ready;

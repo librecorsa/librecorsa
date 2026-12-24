@@ -64,7 +64,7 @@ import { createOpponentLodController } from "@/lib/render/car-lod";
  * without one gets a helmet at its extras' `helmet.pos`.
  */
 export const LC26_MODEL_URL = "/cars/f12026/model/f12026.glb";
-export const LC25_MODEL_URL = "/cars/lc25/model/lc25.glb";
+export const LC25_MODEL_URL = "/cars/lc25-r2/model/lc25.glb";
 
 export interface Lc26RigChassis {
   wheelbase: number;

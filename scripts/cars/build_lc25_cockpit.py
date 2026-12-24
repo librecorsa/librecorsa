@@ -4,8 +4,8 @@ shunqi's "F1 2025 McLaren MCL39", CC BY 4.0), unpacked, and writes the finished 
 
   node scripts/cars/unpack-car-glb.mjs <lc25.glb of 2 Dec 2026> /tmp/raw.glb
   uv run --with numpy,scipy,trimesh,embreex,scikit-image,fast-simplification,mapbox-earcut,shapely,pillow,matplotlib,networkx \
-      scripts/cars/build_lc25_cockpit.py /tmp/raw.glb public/cars/lc25/model/lc25.glb
-  node scripts/cars/compress-car-glb.mjs public/cars/lc25/model/lc25.glb
+      scripts/cars/build_lc25_cockpit.py /tmp/raw.glb public/cars/lc25-r2/model/lc25.glb
+  node scripts/cars/compress-car-glb.mjs public/cars/lc25-r2/model/lc25.glb
 
 What it adds (scripts/cars/lc25_cockpit/): tub.py the cockpit, halo.py the hoop and the pillar (`HALO_PILLAR`, a node of its own
 so the game can hide it), rim.py the cut in the body, atlas.py the small parts' picture, bake.py the shading.
