@@ -36,7 +36,7 @@ use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
 use super::body_ground::WHEEL_LEAN_UP;
 use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
-use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, smooth_sign, stored_slip};
+use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, hold_slips, smooth_sign, stored_slip};
 use crate::v4::suspension_v4::{
     AxleV4, BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, corner_damper, damper_knee_scale,
     heave_inertance_kg, step_hub_axle,
@@ -702,8 +702,9 @@ impl VehiclePhysics {
                     let sigma = js::max(lc_track::enveloping::patch_half_length_m(r0, w.deflection), V4_MIN_RELAXATION_M);
                     let f = lc_math::relaxation_factor(v_reg, h, sigma);
                     v4_slip_gain = (1.0 - f) / v_reg;
-                    lag.slip_long[i] = relax(lag.slip_long[i], clamp(vsx_p / v_reg, -5.0, 5.0), f);
-                    lag.slip_lat[i] = relax(lag.slip_lat[i], clamp(vy_p / v_reg, -5.0, 5.0), f);
+                    let (long, lat) = hold_slips(vsx_p / v_reg, vy_p / v_reg);
+                    lag.slip_long[i] = relax(lag.slip_long[i], long, f);
+                    lag.slip_lat[i] = relax(lag.slip_lat[i], lat, f);
                 } else if fz > 0.0 {
                     // Slower than that, the lag is the same law solved exactly, σ ds/dt = v_slip − |vx| s, with the
                     // real rolling speed: at rest it adds up the patch's slide, a deflection, so the tread holds the car
@@ -714,8 +715,8 @@ impl VehiclePhysics {
                     // (1 − f) / |vx|, → h / σ at rest (series below x = 1e-4, where the difference loses its digits)
                     let x = abs_vx * h / sigma;
                     v4_slip_gain = if x < 1e-4 { (h / sigma) * (1.0 - 0.5 * x + x * x / 6.0) } else { (1.0 - f) / abs_vx };
-                    lag.slip_long[i] = clamp(lag.slip_long[i] * f + v4_slip_gain * vsx_p, -5.0, 5.0);
-                    lag.slip_lat[i] = clamp(lag.slip_lat[i] * f + v4_slip_gain * vy_p, -5.0, 5.0);
+                    (lag.slip_long[i], lag.slip_lat[i]) =
+                        hold_slips(lag.slip_long[i] * f + v4_slip_gain * vsx_p, lag.slip_lat[i] * f + v4_slip_gain * vy_p);
                 } else {
                     let air_decay = det64::exp(-h / AIR_SLIP_DECAY_TAU_S);
                     lag.slip_long[i] *= air_decay;
@@ -775,9 +776,15 @@ impl VehiclePhysics {
                 let g1 = tyre.thermal.evaluate(w.band_carcass_temps_c[1] + k * (w.band_temps_c[1] - w.band_carcass_temps_c[1]));
                 let g2 = tyre.thermal.evaluate(w.band_carcass_temps_c[2] + k * (w.band_temps_c[2] - w.band_carcass_temps_c[2]));
                 let thermal_raw = sh[0] * g0 + sh[1] * g1 + sh[2] * g2;
+                let mut skin_c = w.band_flash_c;
+                if v4 {
+                    // V4: a locked wheel keeps the same stretch of tread on the road
+                    let held = self.v4_heat.corners[i].held_patch_k;
+                    skin_c = [skin_c[0] + held, skin_c[1] + held, skin_c[2] + held];
+                }
                 let dry_overheat_raw = evaluate_dry_overheat_grip(
                     &w.band_temps_c,
-                    &w.band_flash_c,
+                    &skin_c,
                     &w.band_carcass_temps_c,
                     &sh,
                     tyre.peak_window_c[1],
@@ -881,7 +888,7 @@ impl VehiclePhysics {
                         long_stiffness_mult: bt.long_stiffness_mult,
                         half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection) * length_scale,
                         width_m: geo_width,
-                        slide_level: if model.use_slip_falloff { model.falloff_level } else { 1.0 },
+                        slide: tyre.v4_slide.built(self.v4_tyre_construction).at(w_wetness),
                         strip_rate_n_m: w.vertical_rate / 3.0,
                     };
                     if abs_vx < V4_MIN_RELAX_SPEED_MS {
@@ -987,7 +994,10 @@ impl VehiclePhysics {
                 if fade > 0.0 {
                     fx += fade * LOW_SPEED_DAMPING * mu_x * fz * vsx;
                     fy -= fade * LOW_SPEED_DAMPING * mu_y * fz * vy;
-                    let limit = js::max(1.0, slip_use);
+                    // V4: a tread that slides holds no more than sliding leaves it. Damped up to the whole peak, a wheel
+                    // spinning on the spot, or a car at 80 degrees to its travel, had all of its grip back
+                    let most = if s > 1.0 && v4o.sliding_grip > 0.0 { v4o.sliding_grip } else { 1.0 };
+                    let limit = js::max(most, slip_use);
                     use_ = js::hypot(fx * inv_max_x, fy * inv_max_y);
                     if use_ > limit {
                         fx *= limit / use_;
@@ -1325,7 +1335,7 @@ impl VehiclePhysics {
 
         if !self.pinned_for_settle {
             if v4_hubs {
-                self.v4_body_on_road(ground);
+                self.v4_body_on_road(h, ground);
             }
             self.apply_wall_contacts(walls);
         }

@@ -4,8 +4,9 @@
 use lc_math::det64;
 use lc_sim::PhysicsModel;
 use lc_sim::config::{CarPhysicsConfig, FuelTank};
+use lc_sim::vehicle::body_ground::{FRONT_WING, SPLITTER, V4Underside};
 use lc_sim::vehicle::step::VehicleEnv;
-use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
+use lc_sim::vehicle::{Vec3, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::{FlatGroundQuery, GroundHit, GroundQuery};
 
 const DT: f64 = 0.002;
@@ -260,6 +261,12 @@ fn a_bump_rubber_never_pulls_the_wheel_up() {
 
 // ---- a car off its wheels
 
+/// The ends of each of [`CARS`]' undersides, about as its drawn body has them (`lc-ai`'s `v4_underside`).
+const UNDERSIDES: [V4Underside; 2] = [
+    V4Underside { nose: [0.0, 0.06, 1.1], sill_front: [0.84, 0.05, -0.8], sill_rear: [0.31, 0.0, 1.1], tail: [0.28, 0.04, -0.16], nose_give: FRONT_WING },
+    V4Underside { nose: [0.98, 0.006, 0.51], sill_front: [1.0, 0.0, -0.39], sill_rear: [1.0, 0.0, 0.4], tail: [0.62, 0.0, -0.83], nose_give: SPLITTER },
+];
+
 /// Turns the standing car about its length by `degrees`, `up` metres over the road. Its hubs stay where the engine keeps
 /// a turned car's: under their hardpoints by their travel times how upright it is, at least 0.3 of it.
 fn tip(c: &mut VehiclePhysics, degrees: f64, up: f64) {
@@ -292,9 +299,10 @@ fn energy(c: &VehiclePhysics) -> f64 {
 fn a_car_dropped_at_any_angle_comes_to_rest_on_the_road() {
     let flat = FlatGroundQuery::new(0.0);
     let env = VehicleEnv::ground(&flat);
-    for (name, cfg) in CARS {
-        for degrees in [0.0, 45.0, 85.0, 95.0, 135.0, 180.0] {
+    for (k, (name, cfg)) in CARS.into_iter().enumerate() {
+        for (degrees, underside) in [0.0, 45.0, 85.0, 95.0, 135.0, 180.0].into_iter().flat_map(|d| [(d, None), (d, Some(UNDERSIDES[k]))]) {
             let mut c = car(cfg(), 0.0, &flat);
+            c.set_v4_underside(underside);
             tip(&mut c, degrees, 1.0);
             let start = energy(&c);
             let mut most = start;
@@ -336,5 +344,87 @@ fn a_car_on_its_roof_slides_as_bodywork_does() {
         let slowed_g = (15.0 - c.velocity.z) / 9.80665;
         println!("{name}: {slowed_g:.3} g on its roof");
         assert!((slowed_g - BODY_FRICTION).abs() < 0.05, "{name}: slows at {slowed_g:.2} g, {BODY_FRICTION} due");
+    }
+}
+
+/// Lets the car fall from `up` metres at 40 m/s with its nose `down` degrees down, and gives how deep the point `at` of
+/// its body goes into the road, how much energy it has at most over what it began with (J/kg), and how fast it ends.
+fn let_fall(c: &mut VehiclePhysics, up: f64, down: f64, at: Vec3) -> (f64, f64, f64) {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    let (s, w) = det64::sin_cos(0.5 * down.to_radians());
+    c.quaternion.set(s, 0.0, 0.0, w);
+    c.position.y += up;
+    c.update_basis();
+    for w in &mut c.wheels {
+        let r = w.hardpoint.rotated(c.quaternion);
+        let from_hub = w.hub_y - w.hardpoint_world.y;
+        w.hardpoint_world.set(c.position.x + r.x, c.position.y + r.y, c.position.z + r.z);
+        w.hub_y = w.hardpoint_world.y + from_hub;
+    }
+    let start = energy(c);
+    let (mut deepest, mut most) = (0.0f64, start);
+    for _ in 0..1000 {
+        c.step(DT, &VehicleInputs::default(), &env);
+        assert!(c.state_is_sane());
+        deepest = deepest.max(-(c.position.y + at.rotated(c.quaternion).y));
+        most = most.max(energy(c));
+    }
+    (deepest, most - start, c.velocity.z)
+}
+
+/// A nose that comes down first is held by the road, not let through it: at least a fifth less deep than on the
+/// plank alone, at a player's sub-steps and an AI car's alike, and without a push back that wasn't in the fall.
+#[test]
+fn a_nose_that_lands_first_is_held() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (k, (name, cfg)) in CARS.into_iter().enumerate() {
+        let u = UNDERSIDES[k];
+        let [(alone, _, end_alone), (held, gained, end), (lite, ..)] = [(None, false), (Some(u), false), (Some(u), true)].map(|(underside, lite)| {
+            let mut c = car(cfg(), 40.0, &flat);
+            c.ai_lite_physics = lite;
+            c.set_v4_underside(underside);
+            let nose = Vec3::new(u.nose[0], c.floor_offset_y + u.nose[1], c.cg_to_front_m + u.nose[2]);
+            let_fall(&mut c, 0.5, 10.0, nose)
+        });
+        println!("{name}: {:.0} mm deep on the plank alone, {:.0} with its nose ({:.0} as an AI car), {gained:+.1} J/kg, {end:.1} m/s ({end_alone:.1})", alone * 1e3, held * 1e3, lite * 1e3);
+        assert!(held < 0.8 * alone, "{name}: {held:.3} m deep, {alone:.3} without");
+        assert!((lite - held).abs() < 0.1 * held, "{name}: {lite:.3} m deep as an AI car, {held:.3} as a player's");
+        assert!(gained < 1.0, "{name}: {gained:.1} J/kg out of nothing");
+        assert!((end - end_alone).abs() < 0.5, "{name}: its nose is no brake, {end:.1} m/s left, {end_alone:.1} without");
+    }
+}
+
+/// A floor driven in deeper than its plank's spring looks for the road is held there, not let go: a car down on its
+/// rear wheels from two metres slams its front end no deeper than the suspension's stops leave it, and isn't thrown up.
+#[test]
+fn a_floor_driven_deep_is_held() {
+    let flat = FlatGroundQuery::new(0.0);
+    for (name, cfg) in CARS {
+        let mut c = car(cfg(), 40.0, &flat);
+        let front = Vec3::new(0.0, c.floor_offset_y, c.cg_to_front_m);
+        let (deep, gained, _) = let_fall(&mut c, 2.0, -10.0, front);
+        println!("{name}: front floor {:.0} mm deep, {gained:+.1} J/kg", deep * 1e3);
+        assert!(deep < 0.08, "{name}: {deep:.3} m deep");
+        assert!(gained < 1.0, "{name}: {gained:.1} J/kg out of nothing");
+    }
+}
+
+/// Standing and driving on a level road a car is on its wheels: its underside changes nothing, to the bit.
+#[test]
+fn on_a_level_road_the_underside_stays_clear() {
+    let flat = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&flat);
+    for (k, (name, cfg)) in CARS.into_iter().enumerate() {
+        let [a, b] = [None, Some(UNDERSIDES[k])].map(|u| {
+            let mut c = car(cfg(), 40.0, &flat);
+            c.set_v4_underside(u);
+            for i in 0..1500 {
+                let inp = VehicleInputs { throttle: if i < 700 { 0.6 } else { 0.0 }, brake: if i < 700 { 0.0 } else { 0.8 }, steer: 0.02, ..Default::default() };
+                c.step(DT, &inp, &env);
+            }
+            [c.position.x, c.position.y, c.position.z, c.velocity.z].map(f64::to_bits)
+        });
+        assert_eq!(a, b, "{name}");
     }
 }

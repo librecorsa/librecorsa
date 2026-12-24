@@ -18,6 +18,7 @@ use lc_track::{GroundHit, SurfaceKind, TrackEvolutionSample};
 
 use super::config_ext::{DrsZone, blanket_temp_c, lut_peak_power_w, races_on_blankets, suspension_supports_heave};
 use super::helpers::*;
+use super::body_ground::V4Underside;
 use super::math3d::{Quat, Vec3};
 use crate::aero_road_frame::{AeroSideForceParams, WingAeroLagState, create_wing_aero_lag_state, resolve_aero_side_force_params};
 use crate::aero_wake::{AeroWakeState, DEFAULT_AERO_WAKE};
@@ -718,6 +719,8 @@ pub struct VehiclePhysics {
     pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
     /// V4: how far above their drawn position each axle's wheels stand at static ride (m; [`Self::set_v4_ride_offset_m`]).
     pub v4_ride_offset_m: [f64; 2],
+    /// V4: where the ends of the car's underside meet the road ([`Self::set_v4_underside`]).
+    pub v4_underside: Option<V4Underside>,
     /// V4: the dirty air a car of this class leaves the one behind ([`Self::set_v4_dirty_air`]).
     pub v4_dirty_air: Option<crate::v4::wake_v4::DirtyAirV4>,
     /// V4: the car's rules ban inerters ([`Self::ban_v4_inerters`]).
@@ -1357,6 +1360,7 @@ impl VehiclePhysics {
             v4_tyre_mass_kg: None,
             v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
             v4_ride_offset_m: [0.0; 2],
+            v4_underside: None,
             v4_dirty_air: None,
             v4_inerters_banned: false,
             v4_diff_share: [1.0; 2],
@@ -1970,6 +1974,11 @@ impl VehiclePhysics {
     pub fn set_v4_ride_offset_m(&mut self, offset_m: [f64; 2]) {
         self.v4_ride_offset_m = offset_m;
         self.v4_susp.params = None;
+    }
+
+    /// V4: where the ends of the underside meet the road while the car is upright (`None`: the plank alone). V3 ignores it.
+    pub fn set_v4_underside(&mut self, underside: Option<V4Underside>) {
+        self.v4_underside = underside;
     }
 
     /// V4: the differential's ramp angles turned from the car's (°, power and coast; each −20..20); V3 ignores them.

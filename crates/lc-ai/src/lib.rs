@@ -35,6 +35,7 @@ pub mod planner;
 pub mod session;
 pub mod spline;
 pub mod v4_calibration;
+pub mod v4_underside;
 pub mod wet_plan;
 pub mod world;
 

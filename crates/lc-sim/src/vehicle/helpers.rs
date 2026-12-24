@@ -777,6 +777,8 @@ pub struct TyreRuntime {
     pub wear_out_km: f64,
     pub wear_cliff: f64,
     pub heat_history_loss: f64,
+    /// V4: what the compound grips with once it slides, on a dry road.
+    pub v4_slide: crate::v4::slide_v4::Slide,
     /// V4: the compound's curing (the default law unless the car gives its own).
     pub v4_cure: crate::v4::thermal_v4::CureParams,
     pub layers: TyreLayers,
@@ -885,6 +887,7 @@ pub fn create_tyre_runtime(compound: &TyresCompoundData, rear: bool) -> TyreRunt
         wear_out_km: data.wear.as_ref().map_or(0.0, |w| w.curve[w.curve.len() - 1][0]),
         wear_cliff: wear_cliff_share(data.wear.as_ref().map(|w| w.curve.as_slice())),
         heat_history_loss: data.thermal_data.heat_history_loss.unwrap_or(HEAT_HISTORY_LOSS_PER_SQRT_KKS),
+        v4_slide: crate::v4::slide_v4::Slide::dry(&data),
         v4_cure: crate::v4::thermal_v4::CureParams::default(),
         layers: tyre_layers(&data.thermal_data),
         rim_gas: RIM_GAS_DEFAULTS.merged(data.thermal_data.rim_gas.as_ref()),

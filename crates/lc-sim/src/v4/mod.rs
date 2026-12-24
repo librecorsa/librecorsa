@@ -7,6 +7,7 @@
 //!   pressure, with the spinning ring's gyroscopic roll–yaw coupling.
 //! - [`brush_v4`]: a three-strip parabolic brush with its pneumatic trail emerging from the adhesion zone, camber
 //!   thrust as a smooth slip bias, and the contact's slip lag relaxed exactly.
+//! - [`slide_v4`]: what the rubber still grips with once its whole patch slides, by kind of tyre and road.
 //! - [`flat_spot_v4`]: the tread's radius loss in 64 bins round the circumference, scrubbed by a lock and read
 //!   through the patch.
 //! - [`thermal_v4`]: the corner's heat (three surface and three bulk tread nodes, carcass, gas, rim, disc, pad),
@@ -33,6 +34,7 @@ pub mod coverage;
 pub mod driveline_v4;
 pub mod flat_spot_v4;
 pub mod mass_v4;
+pub mod slide_v4;
 pub mod suspension_v4;
 pub mod thermal_v4;
 pub mod wake_v4;

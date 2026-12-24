@@ -5,7 +5,7 @@
  * stretch between full braking and a locked wheel is a few of the trigger's 255 steps. Here the same trigger positions
  * mean the same thing in every car:
  *
- *    45 %  a locked wheel turns again (at the speed that needs the most lifting)
+ *    45 %  on the way from there down to the pedal a locked wheel turns again at (as a rule a little under 45 %)
  *    55 %  just under where full braking starts
  *    92 %  just past where a wheel locks at top speed
  *   100 %  the whole pedal
@@ -60,9 +60,16 @@ export const UNDER_FROM = 0.93;
 export const OVER_LOCK = 1.03;
 /** The last of the pedal is kept for the end of the trigger */
 export const LOCK_MAX = 0.98;
-/** The steepest the curve gets on the way to a freed wheel, and from there to full braking (pedal per trigger) */
-const FIRST_SLOPE = 1.2;
+/** The steepest the curve gets up to 45 %, and from there to full braking (pedal per trigger) */
+const FIRST_SLOPE = 1.05;
 const MID_SLOPE = 2;
+/**
+ * And from 45 % to full braking no more than this share of the pedal there. A car that brakes fully on a third of its
+ * pedal would have half of that in a tenth of the trigger otherwise, and a wheel locks just past it
+ */
+const MID_SHARE = 0.33;
+/** The least the pedal at 45 % stays under the one at 55 % */
+const MID_LEAST = 0.03;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -83,11 +90,11 @@ export function setupPedalScale(w: V4BrakeWindow, setup: BrakeSetup): number {
 export function brakeMapKnots(w: V4BrakeWindow, setup: BrakeSetup = DEFAULT_BRAKE_SETUP): readonly [number, number, number] | null {
   if (w.lock === null) return null;
   const scale = setupPedalScale(w, setup);
-  const rise = MID_SLOPE * (TRIGGER_FROM - TRIGGER_FREE);
   const lock = Math.min(LOCK_MAX, OVER_LOCK * w.lock * scale);
   // (a setup that puts the lock past the end of the pedal leaves the two lower points under it)
   const under = Math.min(UNDER_FROM * w.from * scale, lock - 0.05);
-  const free = Math.min(Math.max(w.free * scale, under - rise), FIRST_SLOPE * TRIGGER_FREE, under - 0.02);
+  const rise = Math.min(MID_SLOPE * (TRIGGER_FROM - TRIGGER_FREE), MID_SHARE * under);
+  const free = Math.min(Math.max(w.free * scale, under - rise), FIRST_SLOPE * TRIGGER_FREE, under - MID_LEAST);
   return [free, Math.min(under, free + rise), lock];
 }
 
