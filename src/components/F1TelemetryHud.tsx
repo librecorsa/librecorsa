@@ -1383,7 +1383,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
               ? anchor(scale, "top right", "performance")
               : {
                   right: EDGE,
-                  top: hud.perfOverlay === "basic" ? 2 : `calc(${EDGE} + ${Math.round(168 * perfFit)}px)`,
+                  top: hud.perfOverlay === "basic" ? 0 : `calc(${EDGE} + ${Math.round(168 * perfFit)}px)`,
                   ...anchor(perfFit, "top right", "performance"),
                 }
           }

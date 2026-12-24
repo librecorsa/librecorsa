@@ -35,8 +35,8 @@ export function usePerfPlace(root: RefObject<HTMLElement | null>, level: Exclude
         const r = other.getBoundingClientRect();
         if (r.height > 0 && Math.min(r.right, box.right) - Math.max(r.left, box.left) > 2) taken.push(r);
       }
-      // (Basic's one line may sit on a box's top padding, as it does on the lap time box)
-      const slot = placeInColumn(taken, box.top, box.height, window.innerHeight, level === "basic" ? -8 : 6);
+      // (Basic's one line may reach a couple of px into a box's top padding: it sits above the lap time box)
+      const slot = placeInColumn(taken, box.top, box.height, window.innerHeight, level === "basic" ? -2 : 6);
       const list = cuts();
       for (let i = list.length - 1; i >= 0 && el.offsetHeight * scale > slot.bottom - slot.top + 0.5; i--) list[i].style.display = "none";
       // (on big screens the HUD is zoomed: the boxes are read in screen px, the move is given in the HUD's)

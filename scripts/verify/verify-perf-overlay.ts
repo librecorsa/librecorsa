@@ -164,7 +164,7 @@ check('under a taller timing box, down to the cluster', clear(place(...lower), l
 const high = [box(21, 59), box(507, 699)];
 check('up where its own place is too short', place(...high).top === 65 && clear(place(...high), high));
 check('a full column still gives a place inside the screen', place(box(0, 720)).top === 172);
-check('Basic may sit on the padding of the box under it', placeInColumn([box(21, 164)], 2, 25, 720, -8).top === 2);
+check('Basic stays at the top over a box that starts 17 down', placeInColumn([box(17, 220)], 0, 19, 720, -2).top === 0);
 
 // ---- What it costs while not asked for
 
