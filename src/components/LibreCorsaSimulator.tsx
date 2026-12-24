@@ -4129,6 +4129,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     steerLockDeg,
     carId,
     vehicleModel,
+    carAids: telemetry.liveTuner ? { tc: telemetry.liveTuner.tcLevel, abs: telemetry.liveTuner.absLevel } : undefined,
     vehicleLabel,
     carFovDeg: carCockpitFov,
     vrSupported,

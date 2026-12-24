@@ -83,7 +83,16 @@
     "triggerPedals": "Requires trigger pedals",
     "touchScreen": "Requires a touch screen",
     "mouseSteer": "Requires Mouse steering",
-    "mousePedals": "Requires Mouse pedals"
+    "mousePedals": "Requires Mouse pedals",
+    "keysAndTouchButtons": "Keys and touch buttons only",
+    "carsOwnAids": "Not with “{preset}” TC & ABS",
+    "tcOff": "Works with TC off",
+    "absOff": "Works with ABS off",
+    "tcOrAbsOff": "Works with TC or ABS off",
+    "needsPedalHelp": "Needs {throttle} or {brake}",
+    "padStickOnly": "Controller stick only",
+    "phoneTiltSteers": "Phone tilt steers",
+    "needsPadAssist": "Needs {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -208,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Controller steering assist",
-      "hint": "Limits lock to front tyre grip and catches slides"
+      "hint": "Limits lock to front tyre grip and catches slides. Off: only less lock the faster you go"
     },
     "exitAssist": {
       "label": "Throttle help",

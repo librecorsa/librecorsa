@@ -83,7 +83,16 @@
     "triggerPedals": "需要将踏板设于扳机键",
     "touchScreen": "需要触控屏幕",
     "mouseSteer": "需要开启「鼠标转向」",
-    "mousePedals": "需要开启「鼠标踏板」"
+    "mousePedals": "需要开启「鼠标踏板」",
+    "keysAndTouchButtons": "仅适用于按键和触控按钮",
+    "carsOwnAids": "TC 与 ABS 为「{preset}」时无效",
+    "tcOff": "关闭 TC 时生效",
+    "absOff": "关闭 ABS 时生效",
+    "tcOrAbsOff": "关闭 TC 或 ABS 时生效",
+    "needsPedalHelp": "需要开启「{throttle}」或「{brake}」",
+    "padStickOnly": "仅适用于控制器摇杆",
+    "phoneTiltSteers": "正在用手机倾斜转向",
+    "needsPadAssist": "需要开启「{assist}」"
   },
   "rows": {
     "assistLevel": {
@@ -208,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "控制器转向辅助",
-      "hint": "将转向角限制于前轮抓地力极限内，并协助救回打滑"
+      "hint": "将转向角限制于前轮抓地力极限内，并协助救回打滑。关闭后仅保留：车速越高，转向角越小"
     },
     "exitAssist": {
       "label": "油门辅助",

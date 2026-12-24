@@ -83,7 +83,16 @@
     "triggerPedals": "Requiere pedales en los gatillos",
     "touchScreen": "Requiere una pantalla táctil",
     "mouseSteer": "Requiere la dirección con mouse",
-    "mousePedals": "Requiere los pedales con mouse"
+    "mousePedals": "Requiere los pedales con mouse",
+    "keysAndTouchButtons": "Solo con teclas y botones táctiles",
+    "carsOwnAids": "No con TC y ABS «{preset}»",
+    "tcOff": "Funciona con el TC apagado",
+    "absOff": "Funciona con el ABS apagado",
+    "tcOrAbsOff": "Funciona con el TC o el ABS apagado",
+    "needsPedalHelp": "Requiere {throttle} o {brake}",
+    "padStickOnly": "Solo para el stick del gamepad",
+    "phoneTiltSteers": "Dirige la inclinación del teléfono",
+    "needsPadAssist": "Requiere {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -208,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Ayuda de dirección del gamepad",
-      "hint": "Limita el giro al agarre del neumático delantero y corrige los derrapes"
+      "hint": "Limita el giro al agarre del neumático delantero y corrige los derrapes. Apagada: solo menos giro cuanto más rápido vas"
     },
     "exitAssist": {
       "label": "Ayuda de acelerador",

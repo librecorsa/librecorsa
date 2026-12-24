@@ -199,7 +199,7 @@ import { padBrakePedal } from "@/lib/input/pad-brake";
 import { CarBrakeCurve } from "@/lib/input/v4-brake-map";
 import { V4_BRAKE_DEFAULTS, v4BrakeTrial } from "@/lib/input/v4-brake-trial";
 import { V4DrawWait, v4DrawWaitWanted } from "@/lib/v4-draw-wait";
-import { V4_PAD_STEER_DEFAULT, v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
+import { noAssistStickRange, V4_PAD_STEER_DEFAULT, v4PadSteerVariant } from "@/lib/input/v4-pad-steer";
 import { V4HudWait } from "@/lib/v4-hud-wait";
 import { V4PitLane } from "@/lib/v4-pit-lane";
 import { V4FallWatch } from "@/lib/sim/v4-fall-watch";
@@ -209,6 +209,7 @@ import { buildNeutralTelemetryPacket, buildTelemetryPacket, chassisAngles, Telem
 import { telemetryCarFigures } from "@/lib/input/telemetry-car";
 import { clearTouchInputs, touchInput } from "@/lib/input/touch-input";
 import { autoBrakeDemand, autoThrottleHeld } from "@/lib/input/touch-drive-assist";
+import { noteDevicePicked, noteDriving } from "@/lib/input/inputs-in-use";
 import { ScreenWakeLock } from "@/lib/screen-wake-lock";
 import { restsInNeutral } from "@/lib/sim/neutral-spawn";
 import { carHasClosedCockpit, cockpitRainVolumeFor, createRainFx, dryWindscreen, RAIN_BEAMS, RAIN_STREAK_LAMPS, type CockpitRainVolume, type RainLight } from "@/lib/render/rain-fx";
@@ -8764,6 +8765,7 @@ export class DriveSession {
       if (settingsNow.device !== prevSettingsDevice) {
         prevSettingsDevice = settingsNow.device;
         lastDrivingInput = null;
+        noteDevicePicked(settingsNow.device);
       }
       if (
         (lastDrivingInput === "touch" && !touchInput.active) ||
@@ -8782,6 +8784,13 @@ export class DriveSession {
         setting: legacyAsWheel ? "wheel" : settingsNow.device,
       });
       if (driving) {
+        // Every input that moved the car, not only the one the lap is filed under: keys next to a wheel or a controller
+        // still need their settings rows (inputs-in-use.ts)
+        noteDriving(dtSeconds, {
+          keys: keys.left || keys.right || keys.up || keys.down || keys.half || keys.halfBrake,
+          pad: device.source !== "wheel" && (gamepadThrottle > 0.02 || gamepadBrake > 0.02 || Math.abs(gamepadStick ?? gamepadSteer ?? 0) > 0.05),
+          touch: inputNow === "touch",
+        });
         if (inputNow) {
           lastDrivingInput = inputNow;
           noteDrivingInput(inputNow);
@@ -8912,6 +8921,10 @@ export class DriveSession {
             ? touch.steer
             : gamepadSteer;
 
+      // With its steering assist off, a stick on V4 still gets less lock the faster the car goes (v4-pad-steer.ts)
+      const stickRange =
+        v4Play && !physics.gamepadAssistEnabled ? noAssistStickRange(drivenSpeedMs(), physics.maxSteerAngleRad * (180 / Math.PI)) : 1;
+
       const inputs: ControlInputs = {
         // Every device at once: the one pressing furthest wins
         throttle: Math.max(kb.throttle * kbThrottleScale, gamepadThrottle, touch?.throttle ?? 0, mousePedal.throttle),
@@ -8923,7 +8936,7 @@ export class DriveSession {
         // an unbound device keep the car's limit on how fast the rack turns
         steerRim: device.source === "wheel" && !settings.mouseSteer && !touchSteering,
         kbSteer: kbSteerDir,
-        padSteer: directSteer === undefined ? gamepadStick : undefined,
+        padSteer: directSteer === undefined && gamepadStick !== undefined ? gamepadStick * stickRange : undefined,
         manualOverride:
           heldKeys.boostHold || this.snapshot.boostLatch || gamepadBoost,
         overtake: heldKeys.overtake,
