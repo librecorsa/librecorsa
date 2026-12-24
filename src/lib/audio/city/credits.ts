@@ -20,4 +20,7 @@ export const CITY_SOUND_CREDITS: readonly CitySoundCredit[] = [
   { id: "people", title: "Crowd - City Sidewalk- SAMPLE.wav", author: "OGsoundFX", url: "https://freesound.org/people/OGsoundFX/sounds/423007/", ...BY4 },
   { id: "roll", title: "car passing by.wav", author: "brunobegot", url: "https://freesound.org/people/brunobegot/sounds/441881/", ...CC0 },
   { id: "horn", title: "My Car Horn - Beep.wav", author: "fogma", url: "https://freesound.org/people/fogma/sounds/26186/", ...BY3 },
+  { id: "thud", title: "Car_Door_Hit", author: "mickyman5000", url: "https://freesound.org/people/mickyman5000/sounds/340539/", ...CC0 },
+  { id: "crunch", title: "Clank Car Crash Collision", author: "qubodup", url: "https://freesound.org/people/qubodup/sounds/151624/", ...CC0 },
+  { id: "glass", title: "Car Crash (with Glass)", author: "magnuswaker", url: "https://freesound.org/people/magnuswaker/sounds/592388/", ...CC0 },
 ];

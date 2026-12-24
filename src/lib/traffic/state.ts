@@ -1,4 +1,5 @@
 import { DRIVES, TrafficCar } from "./car";
+import { CRASH_LEAST_MS, type TrafficCrash } from "./crash";
 import type { TrafficNet } from "./net";
 
 /** The simulation's step (s) */
@@ -21,6 +22,8 @@ export class TrafficState {
   tick = 0;
   /** No place in the pool from here on is taken */
   used = 0;
+  onCrash: ((crash: TrafficCrash) => void) | null = null;
+  private readonly crash: TrafficCrash;
   private lastId = 0;
   private dice: number;
 
@@ -34,6 +37,13 @@ export class TrafficState {
     this.last = new Int32Array(net.lanes.length).fill(-1);
     this.through = new Int32Array(net.junctions).fill(-1);
     this.dice = seed >>> 0;
+    this.crash = { car: this.cars[0], other: null, own: false, x: 0, y: 0, z: 0, nx: 1, nz: 0, ms: 0 };
+  }
+
+  /** Tells of a crash (TrafficCrash) */
+  crashed(car: TrafficCar, other: TrafficCar | null, own: boolean, x: number, z: number, nx: number, nz: number, ms: number): void {
+    if (!this.onCrash || ms < CRASH_LEAST_MS) return;
+    this.onCrash(Object.assign(this.crash, { car, other, own, x, y: car.y, z, nx, nz, ms }));
   }
 
   /** The next number from 0 to 1 of the seed's (mulberry32) */

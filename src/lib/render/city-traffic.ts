@@ -2,6 +2,7 @@ import type * as THREE from "three";
 import { withBasePath } from "@/lib/base-path";
 import { parseTraffic, type TrafficJson } from "@/lib/traffic/net";
 import { TrafficPlay } from "@/lib/traffic/play";
+import { CrashPieces } from "./crash-pieces";
 import { loadSceneryInstances } from "./scenery-instances";
 import { plainTrafficBodies } from "./traffic-bodies";
 import { TrafficCars } from "./traffic-cars";
@@ -15,6 +16,8 @@ import { type DrawnModel, readTrafficModels } from "./traffic-models";
 export class CityTraffic {
   readonly play: TrafficPlay;
   readonly cars: TrafficCars;
+  /** What flies off its cars when they are hit */
+  readonly pieces = new CrashPieces();
 
   constructor(json: TrafficJson, models: DrawnModel[], map: THREE.Texture | null, seed: number) {
     this.play = new TrafficPlay(parseTraffic(json), models, seed);

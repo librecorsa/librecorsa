@@ -214,6 +214,7 @@ export class TrafficPlay {
     if (!again) {
       dentCar(car, first.contactX, first.contactZ, nx, nz, impactMs, me.massKg);
       sim.strike(car, other.vx + dvx, other.vz + dvz, car.spin + (r.collided ? r.yawDeltaB : 0));
+      sim.state.crashed(car, null, true, first.contactX, first.contactZ, nx, nz, impactMs);
     }
     this.onTouch?.(this.touch);
   }

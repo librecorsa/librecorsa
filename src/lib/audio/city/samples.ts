@@ -4,7 +4,10 @@ import { withBasePath } from "@/lib/base-path";
  * The recordings a free-roam city is heard with (public/audio/city/, made by scripts/audio/build_city_sounds.py): each
  * is fetched the first time something wants it, so a day in the city never downloads its night.
  */
-export type CitySample = "day" | "night" | "people" | "roll" | "horn";
+export type CitySample = "day" | "night" | "people" | "roll" | "horn" | CrashLayer;
+/** Heard once from its start, not round and round */
+export type CrashLayer = "thud" | "crunch" | "glass";
+const ONCE: ReadonlySet<CitySample> = new Set<CrashLayer>(["thud", "crunch", "glass"]);
 
 /**
  * The loops are files with more at both ends than is played: a compressed file's first and last moments differ from one
@@ -25,7 +28,7 @@ type Held = { buffer: AudioBuffer | null; retryAt: number };
 export class CitySamples {
   private readonly held = new Map<CitySample, Held>();
 
-  /** The recording, ready to loop, or null until it is in */
+  /** The recording, ready to play, or null until it is in */
   want(ctx: BaseAudioContext, name: CitySample): AudioBuffer | null {
     const held = this.held.get(name);
     if (held && (held.buffer || ctx.currentTime < held.retryAt)) return held.buffer;
@@ -47,7 +50,8 @@ async function load(ctx: BaseAudioContext, name: CitySample): Promise<AudioBuffe
   };
   if (name === "horn") return bytes("wav");
   // Opus in Ogg where the browser reads it, else MP3 (Safari before 18.4)
-  return seamless(ctx, await bytes("ogg").catch(() => bytes("mp3")));
+  const buffer = await bytes("ogg").catch(() => bytes("mp3"));
+  return ONCE.has(name) ? buffer : seamless(ctx, buffer);
 }
 
 /** The recording with its end faded into its start (equal power): played round and round it has no seam */

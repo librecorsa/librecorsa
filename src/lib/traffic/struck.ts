@@ -91,7 +91,11 @@ export class StruckCars {
     const wall = this.inWall(car);
     if (wall === 0) return;
     const speed = Math.hypot(car.vx, car.vz);
-    if (speed > 0) dentCar(car, car.x + car.dirX * wall, car.z + car.dirZ * wall, -car.vx / speed, -car.vz / speed, speed, Infinity);
+    if (speed > 0) {
+      const [wx, wz, nx, nz] = [car.x + car.dirX * wall, car.z + car.dirZ * wall, -car.vx / speed, -car.vz / speed];
+      dentCar(car, wx, wz, nx, nz, speed, Infinity);
+      this.state.crashed(car, null, false, wx, wz, nx, nz, speed);
+    }
     car.x = x;
     car.z = z;
     car.dirX = dirX;
@@ -159,6 +163,7 @@ export class StruckCars {
     }
     dentCar(car, hit.contactX, hit.contactZ, -hit.nx, -hit.nz, hit.impactSpeedMs, o.massKg);
     dentCar(o, hit.contactX, hit.contactZ, hit.nx, hit.nz, hit.impactSpeedMs, car.massKg);
+    this.state.crashed(o, car, false, hit.contactX, hit.contactZ, hit.nx, hit.nz, hit.impactSpeedMs);
     car.x += hit.posDeltaA[0];
     car.z += hit.posDeltaA[1];
     car.vx += hit.velDeltaA[0];

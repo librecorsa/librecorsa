@@ -84,7 +84,7 @@ const PALETTES: Readonly<Record<TrafficKind, Palette>> = {
 
 const _color = new THREE.Color();
 /** The colour of a car from its `paint` (0..1), into `out` */
-function paintOf(kind: TrafficKind, paint: number, out: THREE.Color): THREE.Color {
+export function paintOf(kind: TrafficKind, paint: number, out: THREE.Color): THREE.Color {
   const palette = PALETTES[kind];
   let left = paint * palette.reduce((sum, [, share]) => sum + share, 0);
   for (const [color, share] of palette) {

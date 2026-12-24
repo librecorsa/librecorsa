@@ -341,13 +341,16 @@ Most are ported from Assetto Corsa FMOD Studio `.bank` (`FSB5`) sound mods into 
 
 #### City sounds (`public/audio/city/`)
 
-The free-roam city's day, night, pavements, passing cars and horns are cut from recordings on [Freesound](https://freesound.org) (`scripts/audio/build_city_sounds.py`: a stretch of each, levelled, its lowest rumble filtered out, and compressed):
+The free-roam city's day, night, pavements, passing cars, horns and crashes are cut from recordings on [Freesound](https://freesound.org) (`scripts/audio/build_city_sounds.py`: a stretch of each, levelled, its lowest rumble filtered out, and compressed):
 
 * **Day** (`day`): "CITY AMBIENCE for CLEAN LOOP.wav" by **ListenTonyBoy**, [https://freesound.org/people/ListenTonyBoy/sounds/325506/](https://freesound.org/people/ListenTonyBoy/sounds/325506/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 * **Night** (`night`): "city night hum 01 160927_0989.wav" by **klankbeeld**, [https://freesound.org/people/klankbeeld/sounds/361088/](https://freesound.org/people/klankbeeld/sounds/361088/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 * **People** (`people`): "Crowd - City Sidewalk- SAMPLE.wav" by **OGsoundFX**, [https://freesound.org/people/OGsoundFX/sounds/423007/](https://freesound.org/people/OGsoundFX/sounds/423007/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 * **Passing cars** (`roll`): "car passing by.wav" by **brunobegot**, [https://freesound.org/people/brunobegot/sounds/441881/](https://freesound.org/people/brunobegot/sounds/441881/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); its cars' loudest moments laid end to end as one steady car
 * **Horn** (`horn`): "My Car Horn - Beep.wav" by **fogma**, [https://freesound.org/people/fogma/sounds/26186/](https://freesound.org/people/fogma/sounds/26186/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); its middle repeats without a seam for as long as it is held, and each car plays it at a pitch of its own
+* **Crashes, the thud** (`thud`): "Car_Door_Hit" by **mickyman5000**, [https://freesound.org/people/mickyman5000/sounds/340539/](https://freesound.org/people/mickyman5000/sounds/340539/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+* **Crashes, bent metal** (`crunch`): "Clank Car Crash Collision" by **qubodup**, [https://freesound.org/people/qubodup/sounds/151624/](https://freesound.org/people/qubodup/sounds/151624/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+* **Crashes, glass and parts** (`glass`): "Car Crash (with Glass)" by **magnuswaker**, [https://freesound.org/people/magnuswaker/sounds/592388/](https://freesound.org/people/magnuswaker/sounds/592388/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 
 ### Music (`public/music/`, on librecorsa.org)
 

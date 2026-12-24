@@ -3577,6 +3577,11 @@ export class DriveSession {
           scene.add(group);
           cityTraffic = made;
           if (profiling) (window as unknown as { __lcTraffic?: unknown }).__lcTraffic = made;
+          made.pieces.ground = made.play.ground;
+          made.play.sim.state.onCrash = (c) => {
+            citySound?.crash(c);
+            made.pieces.crash(c, visualFx.debrisSink(), visualFx.debrisShare, made.play.sim.timeS);
+          };
         }, (err) => console.warn("[traffic] the streets stay empty:", err));
     }
     /** What the free-roam city sounds like (city-sound.ts), and how far its lamps are on: its night begins with them */
@@ -11222,6 +11227,7 @@ export class DriveSession {
         fxPeers = visualFx.drawnOnly(drawnPeers, fxPeerScratch);
         // The same wheels' marks on the road itself, and every other car's (not while replaying: they were laid live)
         trackState.update(drawDtS, driving ? fxCar : null, drawnPeers, !replaying && !frozen && !podium.playing);
+        if (cityTraffic && driving) cityTraffic.pieces.update(visualFx.debrisSink(), cityTraffic.play.sim.timeS, drawDtS);
 
         {
           // From the drawn body's plank (the model the rig was fitted to), where the physics says it slides
@@ -11612,6 +11618,7 @@ export class DriveSession {
         citySound.update({
           context: audio?.context ?? null,
           output: audio?.output ?? null,
+        if (driving) citySound.own(liveVel.x, liveVel.z, drivenTel().f12026?.wallContact === true, dtSeconds);
           active: driving || replayAud.active,
           camera,
           inside: CAMERA_MODES[mode].interiorAudio,

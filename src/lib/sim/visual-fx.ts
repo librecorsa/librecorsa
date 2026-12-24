@@ -980,8 +980,13 @@ export class SimVisualFxManager {
     return wheelSurfaceCode(w.surfaceType, Infinity, w.surfaceKind);
   }
 
+  /** The preset's share of what someone else throws into `debrisSink` (Ultra's GPU makes several of each) */
+  public get debrisShare(): number {
+    return this.gpuSink ? 0.4 : this.debrisChunkRate;
+  }
+
   /** Where the debris goes this frame: Ultra's GPU particles when they run, else the CPU's pool */
-  private debrisSink(): DebrisSink {
+  public debrisSink(): DebrisSink {
     const gpu = this.gpuSink;
     if (!gpu) return this.cpuDebris;
     if (this.gpuDebrisFor !== gpu || !this.gpuDebris) {

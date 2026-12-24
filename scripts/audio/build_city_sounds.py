@@ -1,6 +1,8 @@
-"""The recordings a free-roam city is heard with (public/audio/city/), from the five Freesound files they are cut from.
+"""The recordings a free-roam city is heard with (public/audio/city/), from the Freesound files they are cut from.
 
-    uv run --no-project --with numpy python scripts/audio/build_city_sounds.py <folder with the downloads>
+    uv run --no-project --with numpy python scripts/audio/build_city_sounds.py <folder with the downloads> [name ...]
+
+With names (day, roll, thud ...) it makes only those, and needs only their downloads.
 
 The files' names start with their Freesound numbers, as Freesound names a download (its previews do as well as the
 originals: nothing here is heard above 16 kHz). Their authors and licences are in CREDITS.md under "City sounds". Needs ffmpeg with libopus and libmp3lame on PATH.
@@ -9,7 +11,8 @@ day, night and people are a stretch of their recording at one loudness, with eno
 fade the end into the start (src/lib/audio/city/samples.ts, EDGE_S and FOLD_S). roll is one steady car rolling by, put
 together from the loudest moments of every car in the recording, each brought to the same level, and the same backwards
 (it is noise, so nobody hears which way it runs, and it lasts twice as long). horn is the horn, with a stretch in its
-middle that repeats without a seam (HORN_LOOP) and the street's echo after it.
+middle that repeats without a seam (HORN_LOOP) and the street's echo after it. thud, crunch and glass are a crash's three
+layers, each from its first moment on and all equally loud at their loudest: the game sets how much of each is heard.
 """
 
 import re
@@ -27,6 +30,8 @@ OUT = Path(__file__).resolve().parents[2] / "public/audio/city"
 BEDS = {"day": (325506, 0, None, 80), "night": (361088, 110, 32, 70), "people": (423007, 5, 27, 90)}
 ROLL = 441881
 HORN = 26186
+CRASH = {"thud": (340539, 60), "crunch": (151624, 90), "glass": (592388, 120)}
+CRASH_PEAK = 0.85
 BED_LUFS = -26
 ROLL_LUFS = -20
 ROLL_S = 12
@@ -57,10 +62,14 @@ def write(name, x, target):
     if peak > 0.89:
         # (a clang on a quiet street: rounded off, not let to set everything else's level)
         x = np.where(np.abs(x) > 0.6, np.sign(x) * (0.6 + 0.29 * np.tanh((np.abs(x) - 0.6) / 0.29)), x)
+    save(name, x)
+
+
+def save(name, x):
     stereo = x.shape[1] == 2
     ffmpeg(x, "-c:a", "libopus", "-b:a", "96k" if stereo else "64k", "-map_metadata", "-1", str(OUT / f"{name}.ogg"))
     ffmpeg(x, "-c:a", "libmp3lame", "-b:a", "128k" if stereo else "80k", "-map_metadata", "-1", str(OUT / f"{name}.mp3"))
-    print(f"{name}: {len(x) / RATE:.1f} s, {lufs(x):.1f} LUFS, peak {peak:.2f}")
+    print(f"{name}: {len(x) / RATE:.1f} s, {lufs(x):.1f} LUFS, peak {np.abs(x).max():.2f}")
 
 
 def level(x, seconds):
@@ -125,18 +134,42 @@ def horn(x):
     print(f"horn: {len(x) / RATE:.3f} s, HORN_LOOP = {{ start: {start / RATE:.5f}, end: {end / RATE:.5f} }}, likeness {likeness:.3f}")
 
 
+def crash(name, x, floor):
+    """One layer of a crash, from the moment it starts to where it has died away"""
+    x = highpass(x, floor)
+    env = level(x, 0.004)
+    x = x[max(int(np.argmax(env > env.max() * 0.06)) - int(0.002 * RATE), 0) :]
+    env = level(x, 0.03)
+    x = x[: np.flatnonzero(env > env.max() * 0.004)[-1]]
+    fade_in, fade_out = int(0.001 * RATE), int(0.06 * RATE)
+    x[:fade_in] *= np.linspace(0, 1, fade_in)[:, None]
+    x[-fade_out:] *= np.linspace(1, 0, fade_out)[:, None]
+    x *= CRASH_PEAK / np.abs(x).max()
+    save(name, x)
+
+
 def main():
-    folder = Path(sys.argv[1])
-    found = {n: next(iter(sorted(folder.glob(f"{n}*"))), None) for n in [v[0] for v in BEDS.values()] + [ROLL, HORN]}
-    missing = [n for n, p in found.items() if p is None]
+    folder, names = Path(sys.argv[1]), sys.argv[2:]
+    sources = {**{n: v[0] for n, v in BEDS.items()}, "roll": ROLL, "horn": HORN, **{n: v[0] for n, v in CRASH.items()}}
+    unknown = [n for n in names if n not in sources]
+    if unknown:
+        sys.exit(f"no such sound: {unknown}")
+    found = {n: next(iter(sorted(folder.glob(f"{sources[n]}*"))), None) for n in names or sources}
+    missing = [f"{n} ({sources[n]})" for n, p in found.items() if p is None]
     if missing:
         sys.exit(f"not in {folder}: {missing}")
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, (number, start, seconds, floor) in BEDS.items():
-        x = highpass(read(found[number], 2), floor)
-        write(name, x[int(start * RATE) :][: int(seconds * RATE) if seconds else None], BED_LUFS)
-    write("roll", rolling(read(found[ROLL], 1)), ROLL_LUFS)
-    horn(read(found[HORN], 1))
+    for name, path in found.items():
+        if name in BEDS:
+            _, start, seconds, floor = BEDS[name]
+            x = highpass(read(path, 2), floor)
+            write(name, x[int(start * RATE) :][: int(seconds * RATE) if seconds else None], BED_LUFS)
+        elif name in CRASH:
+            crash(name, read(path, 1), CRASH[name][1])
+        elif name == "roll":
+            write(name, rolling(read(path, 1)), ROLL_LUFS)
+        else:
+            horn(read(path, 1))
 
 
 main()

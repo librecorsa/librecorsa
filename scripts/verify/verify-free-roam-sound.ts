@@ -1,7 +1,7 @@
 /**
  * What the free-roam city sounds like (src/lib/audio/city): its day turns to night with the lamps, people are heard on
  * their street only, passing cars grow louder with speed and nearness, the nearest few have a voice and no two share
- * one, a horn rings for as long as it is pressed, nothing plays or is fetched when it could not be heard, and nothing
+ * one, a horn rings for as long as it is pressed, a crash is as loud as it was hard and near, nothing plays or is fetched when it could not be heard, and nothing
  * stays behind. Then the files themselves: there, small, with no click where they repeat, and credited.
  *
  *   npx tsx scripts/verify/verify-free-roam-sound.ts
@@ -9,11 +9,13 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import * as THREE from "three";
 import { bedShares, type CityPlace } from "../../src/lib/audio/city/beds";
+import { CRASH_REACH_M, crashLevel } from "../../src/lib/audio/city/crashes";
 import { CitySound, type CitySoundFrame } from "../../src/lib/audio/city/city-sound";
 import { PASSING_REACH_M, PASSING_VOICES, passingLevel } from "../../src/lib/audio/city/passing-cars";
 import { CITY_SOUND_CREDITS } from "../../src/lib/audio/city/credits";
 import { EDGE_S, FOLD_S, HORN_LOOP, seamless } from "../../src/lib/audio/city/samples";
 import { TrafficCar } from "../../src/lib/traffic/car";
+import type { TrafficCrash } from "../../src/lib/traffic/crash";
 import type { TrafficSim } from "../../src/lib/traffic/sim";
 
 let failed = 0;
@@ -90,7 +92,7 @@ const ctx = {
     return buffer;
   },
 };
-const SAMPLES = ["day", "night", "people", "roll", "horn"] as const;
+const SAMPLES = ["day", "night", "people", "roll", "horn", "thud", "crunch", "glass"] as const;
 const fetched: string[] = [];
 let network = true;
 Object.assign(globalThis, {
@@ -213,11 +215,45 @@ async function drive(): Promise<void> {
   for (let i = 0; i < 8; i++) car(300 + i, 10 + i, 5, 0).hornUntil = sim.timeS + 1;
   await run(0.2);
   check("eight at once: the pool holds", heard("horn").length === 3);
+  for (const c of cars) c.on = false;
+  await run(2);
+
+  // Crashes: [the layers heard, how loud, how much of them reaches the output unmuffled, how far to the right]
+  const crash = async (ms: number, x: number, own = false, o: Partial<CitySoundFrame> = {}) => {
+    const from = all.length;
+    sound.crash({ car: cars[0], other: null, own, x, y: 0, z: 0, nx: 1, nz: 0, ms } satisfies TrafficCrash);
+    step(o);
+    await settle();
+    const sources = all.slice(from).filter((n) => n.started);
+    const names = sources.map((n) => SAMPLES[(n.buffer?.data[0][0] ?? 0) - 1]);
+    const loud = sources.reduce((sum, n) => sum + levelOf(n), 0);
+    const pan = sources[0]?.to[0].to[0].to[0]?.pan.value ?? 0;
+    ctx.currentTime += 12;
+    return { names, loud, pan, once: sources.every((n) => !n.loop) };
+  };
+  const [bump, bang, wreck] = [await crash(1.5, 5), await crash(6, 5), await crash(15, 5)];
+  check("a bump is a thud, a harder hit crunches too, and a wreck throws glass", bump.names.join() === "thud" && bang.names.join() === "thud,crunch" && wreck.names.join() === "thud,crunch,glass", [bump, bang, wreck].map((c) => c.names.join("+")).join(", "));
+  check("... each louder than the last, and heard once", bump.loud < bang.loud && bang.loud < wreck.loud && wreck.once);
+  const [near, far, beyond] = [await crash(15, 12), await crash(15, 90), await crash(15, CRASH_REACH_M + 5)];
+  check("further away is quieter, and past the reach there is nothing", near.loud > far.loud * 3 && far.loud > 0 && beyond.names.length === 0, `${near.loud.toFixed(2)}, ${far.loud.toFixed(2)}`);
+  check("it is heard from its side", near.pan > 0.5 && (await crash(15, -12)).pan < -0.5);
+  const [mine, others] = [await crash(8, 12, true, { inside: true }), await crash(8, 12, false, { inside: true })];
+  check("the player's own comes through the car, whatever the windows keep out", mine.loud > others.loud * 1.4 && mine.pan === 0, `${mine.loud.toFixed(2)} against ${others.loud.toFixed(2)}`);
+  check("no crash is louder than the drive can take", [0, 1, 2].reduce((sum, i) => sum + crashLevel(i, 60), 0) < 2.6 && [0, 1, 2].every((i) => crashLevel(i, 0) === 0));
+  const pile = all.length;
+  for (let i = 0; i < 20; i++) {
+    sound.crash({ car: cars[0], other: null, own: false, x: 5 + i, y: 0, z: 0, nx: 1, nz: 0, ms: 5 + i });
+    step();
+  }
+  const ringing = all.slice(pile).filter((n) => n.started && !n.stopped).length;
+  check("a pile-up holds the pool", ringing > 0 && ringing <= 5 * 3, `${ringing} sources`);
+  ctx.currentTime += 12;
+
   await run(0.3, { active: false });
   check("paused or left: horns, cars and the city fall silent", SAMPLES.every((f) => heard(f).every((v) => v.level === 0)));
 
   sound.dispose();
-  check("the end of the drive leaves nothing playing", all.every((n) => !n.started || n.stopped || !n.loop), `${all.filter((n) => n.started).length} sources stopped`);
+  check("the end of the drive leaves nothing playing", all.every((n) => !n.started || n.stopped || !n.loop) && all.slice(pile).every((n) => !n.started || n.stopped || n.to.length === 0), `${all.filter((n) => n.started).length} sources stopped`);
 
   // The network away, then back
   network = false;
@@ -253,11 +289,12 @@ async function drive(): Promise<void> {
 }
 const DIR = "public/audio/city";
 const LOOPS = ["day", "night", "people", "roll"];
-const files = [...LOOPS.flatMap((n) => [`${n}.ogg`, `${n}.mp3`]), "horn.wav"];
+const ONCE = ["thud", "crunch", "glass"];
+const files = [...[...LOOPS, ...ONCE].flatMap((n) => [`${n}.ogg`, `${n}.mp3`]), "horn.wav"];
 const gone = files.filter((f) => !existsSync(`${DIR}/${f}`));
 check("every recording is there, in both formats", gone.length === 0, gone.join(" "));
 if (!gone.length) {
-  const bytes = ["ogg", "mp3"].map((ext) => LOOPS.reduce((sum, n) => sum + statSync(`${DIR}/${n}.${ext}`).size, 0) / 1e6);
+  const bytes = ["ogg", "mp3"].map((ext) => [...LOOPS, ...ONCE].reduce((sum, n) => sum + statSync(`${DIR}/${n}.${ext}`).size, 0) / 1e6);
   check("... and all of them are less than 2 MB to download", bytes.every((b) => b < 2), bytes.map((b) => `${b.toFixed(2)} MB`).join(", "));
   const wav = readFileSync(`${DIR}/horn.wav`);
   const [rate, data] = [wav.readUInt32LE(24), wav.subarray(44)];

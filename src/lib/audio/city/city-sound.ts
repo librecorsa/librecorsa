@@ -1,8 +1,10 @@
 import type * as THREE from "three";
 import { nearestStreet, type StreetNetwork } from "@/lib/streets";
 import type { TrafficCar } from "@/lib/traffic/car";
+import type { TrafficCrash } from "@/lib/traffic/crash";
 import type { TrafficSim } from "@/lib/traffic/sim";
 import { CityBeds, type CityPlace } from "./beds";
+import { CrashSounds, WallKnocks } from "./crashes";
 import { HORN_REACH_M, TrafficHorns } from "./horns";
 import { PassingCars } from "./passing-cars";
 import { CitySamples } from "./samples";
@@ -35,7 +37,8 @@ export interface CitySoundFrame {
 }
 
 /**
- * The sound of a free-roam city: its day and night, the people on its pavements, its traffic going by and its horns.
+ * The sound of a free-roam city: its day and night, the people on its pavements, its traffic going by, its horns and its
+ * crashes.
  * No circuit downloads any of it.
  */
 export class CitySound {
@@ -43,10 +46,22 @@ export class CitySound {
   private readonly near: TrafficCar[] = [];
   private readonly place: CityPlace = { night: 0, rain: 0, speedMs: 0, streetM: 0, heightM: 0 };
   private readonly last = { x: NaN, y: 0, z: 0 };
+  private readonly knocks = new WallKnocks();
   private streetIn = 0;
-  private built: { ctx: AudioContext; output: AudioNode; muffle: BiquadFilterNode; bus: GainNode; beds: CityBeds; cars: PassingCars; horns: TrafficHorns } | null = null;
+  private built: { ctx: AudioContext; output: AudioNode; muffle: BiquadFilterNode; bus: GainNode; beds: CityBeds; cars: PassingCars; horns: TrafficHorns; crashes: CrashSounds } | null = null;
 
   constructor(private readonly streets: StreetNetwork | null) {}
+
+  /** One of the traffic's cars was hit */
+  crash(crash: TrafficCrash): void {
+    this.built?.crashes.crash(crash);
+  }
+
+  /** The player's car, once a frame of driving: its velocity (m/s), and whether it touches a wall */
+  own(vx: number, vz: number, touches: boolean, dtS: number): void {
+    const ms = this.knocks.step(vx, vz, touches, dtS);
+    if (ms > 0) this.built?.crashes.knock(ms);
+  }
 
   /** Once a frame */
   update(frame: CitySoundFrame): void {
@@ -56,13 +71,14 @@ export class CitySound {
       if (!frame.active) return;
       this.build(ctx, output);
     }
-    const { muffle, bus, beds, cars, horns } = this.built!;
+    const { muffle, bus, beds, cars, horns, crashes } = this.built!;
     const e = camera.matrixWorld.elements;
     const [x, y, z] = [e[12], e[13], e[14]];
     if (!frame.active) {
       beds.update(null);
       cars.update(this.near, 0, x, y, z, 1, 0, 0, frame.dt);
       horns.update(this.near, 0, 0, x, y, z, 1, 0);
+      crashes.skip();
       return;
     }
     const now = ctx.currentTime;
@@ -75,6 +91,7 @@ export class CitySound {
     const count = traffic ? traffic.near(x, z, HORN_REACH_M, this.near) : 0;
     cars.update(this.near, count, x, y, z, e[0] / long, e[2] / long, frame.wet, frame.dt);
     horns.update(this.near, count, traffic?.timeS ?? 0, x, y, z, e[0] / long, e[2] / long);
+    if (traffic) crashes.update(x, y, z, e[0] / long, e[2] / long);
   }
 
   private locate(frame: CitySoundFrame, x: number, y: number, z: number): void {
@@ -100,15 +117,16 @@ export class CitySound {
     const muffle = new BiquadFilterNode(ctx, { type: "lowpass", frequency: OUTSIDE.hz, Q: 0.4 });
     const bus = new GainNode(ctx);
     bus.connect(muffle).connect(output);
-    this.built = { ctx, output, muffle, bus, beds: new CityBeds(ctx, bus, this.samples), cars: new PassingCars(ctx, bus, this.samples), horns: new TrafficHorns(ctx, bus, this.samples) };
+    this.built = { ctx, output, muffle, bus, beds: new CityBeds(ctx, bus, this.samples), cars: new PassingCars(ctx, bus, this.samples), horns: new TrafficHorns(ctx, bus, this.samples), crashes: new CrashSounds(ctx, bus, output, this.samples) };
   }
 
   private silence(): void {
     if (!this.built) return;
-    const { muffle, beds, cars, horns } = this.built;
+    const { muffle, beds, cars, horns, crashes } = this.built;
     beds.dispose();
     cars.dispose();
     horns.dispose();
+    crashes.dispose();
     muffle.disconnect();
     this.built = null;
   }
