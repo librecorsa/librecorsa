@@ -16,6 +16,8 @@ import type { DrawnModel } from "./traffic-models";
  * night. In every buffer the parked cars come first; they are only written again once the camera has moved on.
  */
 
+/** A car that drives is drawn this far (m): a room's host simulates some that are far further off (traffic/room-host.ts) */
+const DRIVEN_M = 850;
 /** Parked cars are drawn this far (m), and picked again after the camera has moved this far (m) */
 const PARKED_M = 430;
 const PARKED_MOVE_M = 6;
@@ -336,7 +338,12 @@ export class TrafficCars {
       }
       for (const i of this.all) i.fix();
     }
-    if (!parkedOnly) for (let i = 0; i < sim.used; i++) if (sim.cars[i].on) this.drive(sim.cars[i], alpha, nowS, dtS, light);
+    if (!parkedOnly) {
+      for (let i = 0; i < sim.used; i++) {
+        const car = sim.cars[i];
+        if (car.on && (car.x - eye.x) ** 2 + (car.z - eye.z) ** 2 < DRIVEN_M * DRIVEN_M) this.drive(car, alpha, nowS, dtS, light);
+      }
+    }
     for (const i of this.all) i.end();
     if (this.glowMaterial) this.glowMaterial.opacity = 0.25 + 0.75 * light.night;
   }

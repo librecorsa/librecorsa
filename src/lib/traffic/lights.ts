@@ -14,6 +14,14 @@ export const AMBER = 1;
 export const GREEN = 2;
 export type SignalAspect = typeof RED | typeof AMBER | typeof GREEN;
 
+/** A room's guest goes by its host's clock (room-guest.ts): that is this much ahead of its own (s) */
+let aheadS = 0;
+export const setLightsAhead = (s: number) => {
+  aheadS = Number.isFinite(s) ? s : 0;
+};
+/** The clock the lights go by (s) */
+export const lightsClockS = () => Date.now() / 1000 + aheadS;
+
 /** 0 red, 1 amber, 2 green: what a junction's `turn` (0 or 1) shows at `s` seconds of the clock */
 export function signalAspect(s: number, junction: number, turn: number): SignalAspect {
   // the junctions are out of step with each other, by a share of the round that looks like chance
