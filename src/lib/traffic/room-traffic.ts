@@ -66,6 +66,9 @@ export type TrafficRole = "alone" | "host" | "guest" | "orphan" | "none";
 
 /** A host's page that is out of sight gets no frames: this ticks its traffic on (ms) */
 const TICK_MS = 100;
+/** A tick that comes late still moves the streets by the time gone, this much at most, a piece at a time (s) */
+const LATE_MOST_S = 1.5;
+const PIECE_S = 0.24;
 
 export class RoomTraffic {
   role: TrafficRole = "alone";
@@ -229,14 +232,15 @@ export class RoomTraffic {
     const guests = link.trafficGuests();
     if (guests.length === 0) return;
     const nowMs = this.now();
-    const dtS = Math.min((nowMs - this.tickedMs) / 1000, 0.24);
+    // (all the time gone: streets run slow would have the guests' cars run on ahead and be pulled back)
+    const dtS = Math.min((nowMs - this.tickedMs) / 1000, LATE_MOST_S);
     this.tickedMs = nowMs;
     // (the host's own car stands where it was left)
     const { player } = play.sim;
     player.vx = player.vz = player.turnRate = 0;
     player.flashes = false;
     this.gather(last.trackId, dtS);
-    play.advance(dtS, lightsClockS());
+    for (let left = dtS; left > 1e-3; left -= PIECE_S) play.advance(Math.min(left, PIECE_S), lightsClockS());
     this.send(guests);
   }
 }

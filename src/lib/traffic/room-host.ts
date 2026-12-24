@@ -9,6 +9,10 @@ import type { TrafficPlay } from "./play";
  * The traffic of a private room, on its host: the host's one simulation reckons with every player's car (sim.others),
  * and each guest is told about the cars near it, the nearest the most often. It costs the room server nothing: the
  * packets go over the WebRTC state channel. No DOM, no three.js.
+ *
+ * The cost: no relay message in any size of room, and no server bytes unless a guest's link runs through TURN. A guest
+ * gets 36,000 packets an hour of 200 to 400 bytes on the heavy setting (1,200 at most): 7 to 14 MB an hour, so the
+ * host uploads about that in a room of 2, 50 to 100 MB in a room of 8 and 140 to 270 MB in a room of 20.
  */
 
 /** Packets a second to a guest, and to one behind a TURN relay, whose bytes are paid for */
@@ -36,6 +40,8 @@ const DENTS_MOST = 6;
 /** A car that is gone is said so many times */
 const GONE_TIMES = 3;
 const GONE_MOST = 40;
+/** Packets at once to a guest, at most, when its turn comes after a long wait */
+const CATCH_UP_MOST = 4;
 /** Parking spaces whose car has left, in a packet: all of them are gone through in turn */
 const BAYS_MOST = 16;
 /** A guest's hit: the car has to be this near to it (m, and more the faster it goes), and so many a second are heard */
@@ -82,6 +88,8 @@ interface Known {
 
 interface Guest {
   nextMs: number;
+  /** When it was last sent one */
+  lastMs: number;
   seq: number;
   known: Map<number, Known>;
   /** Cars to be said to be gone, and how often still */
@@ -94,6 +102,8 @@ interface Guest {
 type Player = OtherPlayer & { peerId: string; speed: number; here: boolean };
 
 export class HostTraffic {
+  /** The last packet had no room for every car due */
+  private behind = false;
   private readonly players = new Map<string, Player>();
   private readonly guests = new Map<string, Guest>();
   private readonly due: Known[] = [];
@@ -143,12 +153,18 @@ export class HostTraffic {
     if (this.guests.size > guests.length) for (const peerId of this.guests.keys()) if (!guests.some((g) => g.peerId === peerId)) this.guests.delete(peerId);
     for (const { peerId, viaTurn } of guests) {
       let guest = this.guests.get(peerId);
-      if (!guest) this.guests.set(peerId, (guest = { nextMs: nowMs, seq: 0, known: new Map(), gone: new Map(), bayFrom: 0, hits: 0, hitsSinceMs: nowMs }));
+      if (!guest) this.guests.set(peerId, (guest = { nextMs: nowMs, lastMs: nowMs, seq: 0, known: new Map(), gone: new Map(), bayFrom: 0, hits: 0, hitsSinceMs: nowMs }));
       if (nowMs < guest.nextMs) continue;
       const every = 1000 / (viaTurn ? TURN_SEND_HZ : SEND_HZ);
       // (a frame late is made up, a stall is not)
       guest.nextMs = Math.max(guest.nextMs + every, nowMs - every);
-      send(peerId, this.packet(guest, this.centre(peerId), nowMs, stampMs, lightS, level));
+      // (a car's turn comes with time, not with packets: where they go seldom, to a TURN relay or from a host that gets
+      // few frames, a far car is not left so long that its guest stops it and then has to jump it on)
+      const turns = Math.min(Math.max(Math.round(((nowMs - guest.lastMs) * SEND_HZ) / 1000), 1), 1 / WEIGHTS[WEIGHTS.length - 1][1]);
+      guest.lastMs = nowMs;
+      send(peerId, this.packet(guest, this.centre(peerId), nowMs, stampMs, lightS, level, turns));
+      // (and after a long wait, what did not fit in one goes in a few more)
+      for (let more = Math.min(turns, CATCH_UP_MOST) - 1; more > 0 && this.behind; more--) send(peerId, this.packet(guest, this.centre(peerId), nowMs, stampMs, lightS, level, 0));
     }
   }
 
@@ -158,7 +174,7 @@ export class HostTraffic {
     return this.players.get(peerId) ?? (player.on ? player : (others[0] ?? eye));
   }
 
-  private packet(guest: Guest, at: { x: number; z: number }, nowMs: number, stampMs: number, lightS: number, level: TrafficLevel): Uint8Array<ArrayBuffer> {
+  private packet(guest: Guest, at: { x: number; z: number }, nowMs: number, stampMs: number, lightS: number, level: TrafficLevel, turns: number): Uint8Array<ArrayBuffer> {
     const { sim } = this.play;
     const { known, gone } = guest;
     const reach = Math.min(SEND_M, PLACE_REACH_M - LEAVE_M);
@@ -182,7 +198,9 @@ export class HostTraffic {
       }
       if (car.mode === STRUCK && (car.vx !== 0 || car.vz !== 0 || car.spin !== 0)) weight = 1;
       else if (car.v === 0 && far > 60) weight *= STANDS;
-      entry.due += weight;
+      entry.due += weight * turns;
+      // (and where packets go seldom, one that would be late by the next goes in this)
+      if (turns > 1 && entry.due + weight * turns > 1) entry.due = Math.max(entry.due, 1);
     }
     const { due } = this;
     due.length = 0;
@@ -214,10 +232,14 @@ export class HostTraffic {
       content.dented.push(car);
       bytes += DENT_BYTES;
     }
+    this.behind = false;
     for (const entry of due) {
       const appear = entry.told < APPEAR_TIMES || nowMs - entry.toldMs > APPEAR_EVERY_MS;
       const size = CAR_BYTES + (appear ? APPEAR_BYTES : 0);
-      if (bytes + size > MAX_TRAFFIC_BYTES || content.cars.length >= 255) break;
+      if (bytes + size > MAX_TRAFFIC_BYTES || content.cars.length >= 255) {
+        this.behind = true;
+        break;
+      }
       bytes += size;
       const { car } = entry;
       content.cars.push(car);

@@ -671,6 +671,41 @@ console.log("The host is lost");
   check("... each in its lane again, none through another", carsOn(guest.play).every((c) => c.mode !== DRIVES || c.lane >= 0) && overlap < 0.4, `deepest ${overlap.toFixed(2)} m`);
 }
 
+// --- The host's page out of sight ------------------------------------------------------------------------------------
+
+/** No frames on the host, only its worker's ticks, this far apart (ms): how the guest's cars then move */
+function outOfSight(room: Room, leastMs: number, mostMs: number): { worst: number; drove: number; cars: number } {
+  const [guest] = room.guests;
+  const moved = jumps();
+  moved.look(guest.play);
+  const start = new Map(carsOn(guest.play).map((c) => [c.id, { x: c.x, z: c.z }]));
+  const chance = dice(5);
+  let next = 0;
+  const step = room.host.room.step;
+  room.host.room.step = () => {};
+  room.run(60 * 12, () => {
+    if (room.now >= next) {
+      room.host.room.background();
+      next = room.now + leastMs + chance() * (mostMs - leastMs);
+    }
+    moved.look(guest.play);
+  });
+  room.host.room.step = step;
+  const still = carsOn(guest.play).filter((c) => start.has(c.id));
+  return { worst: moved.worst, drove: still.filter((c) => Math.hypot(c.x - start.get(c.id)!.x, c.z - start.get(c.id)!.z) > 10).length, cars: still.length };
+}
+
+console.log("The host's page is out of sight");
+for (const [least, most] of [
+  [100, 130],
+  [600, 1100],
+]) {
+  const room = new Room(small, { delayMs: 40, loss: 0, jitterMs: 10 }, 1, [STANDS, at(125, 123)]);
+  room.run(60 * 8);
+  const seen = outOfSight(room, least, most);
+  check(`ticks ${least} to ${most} ms apart: the guest's cars drive on, without a jump`, seen.drove > seen.cars * 0.3 && seen.worst < 0.8, `${seen.drove} of ${seen.cars} drove on, furthest beyond its speed ${seen.worst.toFixed(2)} m`);
+}
+
 // --- An older game in the room ---------------------------------------------------------------------------------------
 
 console.log("An older game in the room");
@@ -774,6 +809,10 @@ if (existsSync(FILE)) {
   const guests = room.guests.map((g, i) => ({ all: carsOn(g.play).length, near: carsOn(g.play).filter((c) => Math.hypot(c.x - spots[i + 1].x, c.z - spots[i + 1].z) < 250).length, host: round[i + 1] }));
   check("... and a guest is shown the ones near it", guests.every((g) => g.near >= g.host * 0.9 && g.all < 250), guests.map((g) => `${g.near} of ${g.host} near, ${g.all} in all`).join("; "));
   const perGuest = room.traffic.bytes / room.traffic.packets;
+  const busy = new Room(city, { delayMs: 40, loss: 0, jitterMs: 10 }, 1, [spots[0], { ...spots[0], x: spots[0].x + 3, z: spots[0].z + 3 }]);
+  busy.run(60 * 10);
+  const late = outOfSight(busy, 600, 1100);
+  check("with more cars than a packet holds, a host ticking seldom still leaves none behind to jump", late.worst < 0.8, `${late.cars} cars, furthest beyond its speed ${late.worst.toFixed(2)} m`);
   console.log(`      a guest, on the heavy setting: ${(room.traffic.packets / 2 / 90).toFixed(1)} packets a second of ${perGuest.toFixed(0)} bytes (${room.traffic.largest} at most), ${((perGuest * 10 * 3600) / 1e6).toFixed(0)} MB an hour from the host; the room server carries none of it`);
 }
 
