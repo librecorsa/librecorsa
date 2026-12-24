@@ -3,7 +3,7 @@ import * as THREE from "three";
 /**
  * Ground whose colour was lost in conversion, put back when the circuit is loaded.
  *
- * Both circuits' grass is a pale or grey base picture that Assetto Corsa multiplies by green grass detail pictures, a
+ * Both circuits' grass is a pale or grey base picture that the original shader multiplies by green grass detail pictures, a
  * step the converter left out. Spielberg's base has alpha 0, which the converter's resize read as black, so it took it
  * for no pale carrier at all: its verges and hills drew near-white. The Sachsenring's infields and hills are grey
  * aerial photographs, too dark for the converter to take for a carrier: they drew grey. A material is coloured only
