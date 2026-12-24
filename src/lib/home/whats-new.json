@@ -35,6 +35,7 @@
       "Loading: a return visit should rarely download the car and circuit again, large models no longer crawl in, a first run shows the controls setup as soon as the car is in, and Ultra no longer sits idle for four seconds at the end of its loading.",
       "Picture: haze on the horizon and a glow round the sun, warmer golden hour, brighter rain by day, a grey sky behind overcast cloud, smoother volumetric clouds, a shadow under every car even on Low, better lit tree crowns, and headlights that no longer burn barriers and the wet road white. The white grains on car paint are gone.",
       "Redesigned the home page, the title menu, the circuit and car browsers, the race notices on the HUD and Settings. The Simple and Advanced views are gone: every setting now shows, in eight groups, with a search box.",
+      "Moving through the menus with a controller now goes to what is next in the direction you push, one push is one step, and pushing back returns you to where you were. A mouse lying still no longer takes the focus.",
       "Added Japanese.",
       "New on librecorsa.org: a page for each car and circuit, short guides on controls, force feedback wheels, frame rate and the 2026 F1 rules, and a page on which site is official.",
       "There is now an official Discord.",
