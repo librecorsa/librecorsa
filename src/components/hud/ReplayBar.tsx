@@ -81,6 +81,11 @@ export interface ReplayBarProps {
   /** The replay HUD (the followed car's speed, gear, place and inputs) is shown; with `onToggleHud`, its switch shows */
   hudShown?: boolean;
   onToggleHud?: () => void;
+  /** Music replay: the cameras cut in time with the replay's music; with `onToggleMusicReplay`, its switch shows */
+  musicReplay?: boolean;
+  onToggleMusicReplay?: () => void;
+  /** The replay's music is muted or at zero: Music replay has nothing to cut to, and its tooltip says so */
+  musicSilent?: boolean;
   /** The replay's highlights, marked on the timeline; with `onPlayHighlights`, the reel's button shows */
   highlights?: readonly ReplayHighlight[];
   /** The highlights reel playing: which one is on */
@@ -123,6 +128,9 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   flashbackReachMinutes,
   hudShown = false,
   onToggleHud,
+  musicReplay = false,
+  onToggleMusicReplay,
+  musicSilent = false,
   highlights = [],
   reel = null,
   onPlayHighlights,
@@ -177,6 +185,9 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
       lastRace: tx("lastRace"),
       showHud: tx("showHud"),
       hideHud: tx("hideHud"),
+      musicReplay: tx("musicReplay"),
+      musicReplayTitle: tx("musicReplayTitle"),
+      musicReplaySilentTitle: tx("musicReplaySilentTitle"),
       highlights: tx("highlights"),
       skipHighlight: tx("skipHighlight"),
       skipHighlightTitle: tx("skipHighlightTitle", { key: "N" }),
@@ -433,6 +444,20 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
             </div>
           </div>
 
+          {onToggleMusicReplay ? (
+            <button
+              type="button"
+              onClick={onToggleMusicReplay}
+              aria-pressed={musicReplay}
+              aria-label={L.musicReplay}
+              title={musicSilent ? L.musicReplaySilentTitle : L.musicReplayTitle}
+              className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lc-row border border-lc-line bg-lc-void ${HUD_CONTROL} ${
+                musicReplay ? HUD_CHOSEN : HUD_IDLE
+              } ${phone ? "size-7" : "size-9"}`}
+            >
+              <Icon name="music" size={phone ? "xs" : "sm"} />
+            </button>
+          ) : null}
           {onToggleHud ? (
             <button
               type="button"
@@ -568,7 +593,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
               </Button>
             ) : null}
 
-            {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} compact={phone} onOpenChange={setClipOpen} /> : null}
+            {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} cuts={musicReplay && !musicSilent && !inFreeCam} compact={phone} onOpenChange={setClipOpen} /> : null}
 
             <Button variant="secondary" size={btnSize} prompt={<KeyCap>{exitKeyLabel}</KeyCap>} onClick={onExit} className="shrink-0">
               {L.exit}

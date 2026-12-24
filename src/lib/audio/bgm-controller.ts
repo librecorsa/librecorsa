@@ -20,10 +20,16 @@
  *   and lifts do not pump it.
  * - The pause duck (-6 dB through a 600 Hz low-pass over 150 ms) and the race carve (-3 dB at 1 kHz) move the shared
  *   filters, which stay in the chain.
+ * - A pause from outside (headphones pulled out, a call, the OS) holds the music until the player's next press, or until
+ *   the call that interrupted it ends. A file that fails to load is fetched again from where it was; a missing one, or
+ *   one that keeps failing, is left out until a reload.
+ * - The OS's media controls (lock screen, media keys, headphone buttons) show the track and its composer; their Pause and
+ *   Play switch the music off and on as the title screen's button does, and Next skips.
  * Volume, mute and each pool's level come from the saved settings; a pool at zero plays nothing at all.
  */
-import { MUSIC_TRACKS, musicTrack, musicUrl, type MusicPool, type MusicTrack } from "./music-catalog";
-import { TrackBag, type MusicCue } from "./music-director";
+import { withBasePath } from "@/lib/base-path";
+import { MUSIC_TRACKS, musicLiteUrl, musicTrack, musicUrl, type MusicPool, type MusicTrack } from "./music-catalog";
+import { TrackBag, type BagState, type MusicCue } from "./music-director";
 
 export interface NowPlaying {
   id: string;
@@ -87,6 +93,14 @@ export const LOAD_RELEASE_S = 4;
  */
 export const RACE_COMP = { threshold: -28, knee: 12, ratio: 2, attack: 0.05, release: 0.5 } as const;
 export const RACE_COMP_TRIM_DB = -0.9;
+/** A file that fails this often (a network error each time) is left out until a reload */
+export const MAX_LOAD_TRIES = 3;
+/** A failed file is fetched again after this, times the tries so far */
+export const RETRY_S = 1.5;
+/** The presses that let a paused or refused deck play again (each one a user activation in every browser) */
+const PRESS_EVENTS = ["keydown", "pointerdown", "pointerup", "touchend"] as const;
+/** HTMLMediaElement's MEDIA_ERR_SRC_NOT_SUPPORTED: a 404, or a format the browser can't play */
+const ERR_NOT_THERE = 4;
 
 interface Deck {
   el: HTMLAudioElement;
@@ -102,6 +116,7 @@ interface Deck {
   onEnded: () => void;
   onError: () => void;
   onTime: () => void;
+  onPause: () => void;
   track: MusicTrack | null;
   pool: MusicPool | null;
   /** Bumped whenever the deck takes new work: a timer or event left from earlier work does nothing */
@@ -120,6 +135,8 @@ interface Deck {
   started: boolean;
   /** Its fade-in once it sounds */
   entryS: number;
+  /** Where its track was asked to play from (s): a failed load starts again there */
+  fromS: number;
 }
 
 /** A short silent WAV: each deck plays it once inside a press, which unlocks it for later plays (iOS) */
@@ -147,6 +164,74 @@ function silentWav(): string {
 }
 
 const OPENERS = MUSIC_TRACKS.filter((t) => t.opener).map((t) => t.id);
+
+/**
+ * The light copies (music-catalog.ts musicLiteUrl) suit this device: a phone or tablet, data saving on, or a slow
+ * connection, where the browser plays HE-AAC
+ */
+export function preferLiteMusic(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  try {
+    const probe = typeof document !== "undefined" ? document.createElement("audio") : null;
+    if (!probe || !probe.canPlayType('audio/mp4; codecs="mp4a.40.5"')) return false;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (conn?.saveData || /(^|-)2g$|^3g$/.test(conn?.effectiveType ?? "")) return true;
+    return typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return false;
+  }
+}
+
+/** The music's shuffle on this device (storage.ts, save-model.ts): each pool's run carries on from one visit to the next */
+export const MUSIC_SHUFFLE_KEY = "librecorsa.musicShuffle";
+/** The pools whose shuffle is saved (the show has one cue) */
+const SHUFFLED: readonly MusicPool[] = ["menu", "race", "results"];
+
+export interface ShuffleSave {
+  /** An opener has played on this device: the menus start from the shuffle from then on */
+  opener: boolean;
+  bags: Partial<Record<MusicPool, BagState>>;
+}
+
+/** Where the shuffle is kept between visits */
+export interface ShuffleStore {
+  load(): unknown;
+  save(value: ShuffleSave): void;
+}
+
+/** This browser's localStorage (nothing kept where it is blocked) */
+export const browserShuffleStore: ShuffleStore = {
+  load() {
+    try {
+      const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(MUSIC_SHUFFLE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+  save(value) {
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(MUSIC_SHUFFLE_KEY, JSON.stringify(value));
+    } catch {
+      // Storage full or blocked: the shuffle starts afresh next visit
+    }
+  },
+};
+
+/** A saved shuffle, its unknown ids dropped; null for anything else */
+export function parseShuffle(raw: unknown): ShuffleSave | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as { opener?: unknown; bags?: unknown };
+  const bags: Partial<Record<MusicPool, BagState>> = {};
+  const src = r.bags && typeof r.bags === "object" ? (r.bags as Record<string, unknown>) : {};
+  for (const pool of SHUFFLED) {
+    const b = src[pool] as { queue?: unknown; last?: unknown } | undefined;
+    if (!b || !Array.isArray(b.queue)) continue;
+    const known = (id: unknown): id is string => typeof id === "string" && musicTrack(id)?.pool === pool;
+    bags[pool] = { queue: [...new Set(b.queue.filter(known))], last: known(b.last) ? b.last : null };
+  }
+  return { opener: r.opener === true, bags };
+}
 const dbToGain = (db: number) => 10 ** (db / 20);
 
 export class AudioBGMController {
@@ -170,10 +255,10 @@ export class AudioBGMController {
   private disabled: ReadonlySet<string> = new Set();
   /** Tracks whose file would not load (absent in this checkout, or a network error): left out until a reload */
   private readonly unavailable = new Set<string>();
-  private readonly bags: Record<MusicPool, TrackBag> = { menu: new TrackBag(), race: new TrackBag(), results: new TrackBag(), show: new TrackBag() };
+  private readonly bags: Record<MusicPool, TrackBag>;
   /** Where a held pool's track stopped, to pick up from there */
   private readonly held: Partial<Record<MusicPool, { id: string; timeS: number }>> = {};
-  private openerPlayed = false;
+  private openerPlayed: boolean;
   private seq = 0;
   /** The page is hidden: every deck pauses, and the one the music is on plays on when the page is back */
   private pausedForHidden = false;
@@ -184,6 +269,16 @@ export class AudioBGMController {
   private loadAt = 0;
   private loadSetAt = -1;
   private warned = false;
+  /** Each track's failed loads this page (a network error is retried; MAX_LOAD_TRIES leave it out) */
+  private readonly failures = new Map<string, number>();
+  /** Listening for the player's next press, to play a deck that was paused from outside or refused */
+  private pressListening = false;
+  /** The context was interrupted (a call, Siri, another app's audio on iOS): its end plays the music on */
+  private interrupted = false;
+  /** What the OS's Play and Pause do: switch the music on and off (set by the session; null pauses it here) */
+  private remote: ((on: boolean) => void) | null = null;
+  /** Paused from the OS's controls with no session to tell: the music holds until their Play */
+  private remoteOff = false;
   /**
    * Each parameter's last scheduled move, to know its value mid-fade without reading AudioParam.value back (browsers
    * differ on what it returns during automation)
@@ -195,6 +290,20 @@ export class AudioBGMController {
   current: NowPlaying | null = null;
   /** Each track as last announced: picked up again, it is the same announcement (the toast does not show it twice) */
   private readonly announced = new Map<string, NowPlaying>();
+
+  /**
+   * `store` keeps the shuffle between visits (the page's player: this browser's localStorage); none starts afresh.
+   * `lite` plays the light copies (preferLiteMusic), back to the MP3s at the first one missing.
+   */
+  constructor(
+    private readonly store: ShuffleStore | null = null,
+    private lite = false
+  ) {
+    const saved = parseShuffle(store?.load());
+    const bag = (pool: MusicPool) => new TrackBag(Math.random, saved?.bags[pool]);
+    this.bags = { menu: bag("menu"), race: bag("race"), results: bag("results"), show: new TrackBag() };
+    this.openerPlayed = saved?.opener ?? false;
+  }
 
   /** Calls `listener` with each track started; returns the unsubscribe */
   subscribe(listener: (now: NowPlaying | null) => void): () => void {
@@ -209,6 +318,17 @@ export class AudioBGMController {
   /** The music can sound for `pool` now: unlocked, its level above zero, a track of it playable */
   canPlay(pool: MusicPool): boolean {
     return this.ctx !== null && this.levelOf(pool) > 0 && MUSIC_TRACKS.some((t) => t.pool === pool && this.playable(t.id));
+  }
+
+  /**
+   * The track the music is on and where it is in its file (s, `<audio>.currentTime`), while it sounds; null while it is
+   * held, paused, still loading or muted. Music replay cuts the cameras on it (replay/music-cut-director.ts)
+   */
+  positionS(): { id: string; pool: MusicPool; timeS: number } | null {
+    const deck = this.decks[this.active];
+    if (!deck?.track || !deck.pool || deck.pool !== this.playing || deck.leaving || !deck.started || !deck.ready) return null;
+    if (deck.el.paused || this.masterLevel() === 0) return null;
+    return { id: deck.track.id, pool: deck.pool, timeS: deck.el.currentTime };
   }
 
   /** Where the pre-race show's cue is (s into the cue, from its start point), while it sounds; null otherwise */
@@ -250,7 +370,8 @@ export class AudioBGMController {
       }
     }
     const ctx = this.ctx;
-    if (ctx && ctx.state === "suspended") {
+    // Suspended (no press yet), or interrupted (iOS: a call or another app's audio took it)
+    if (ctx && ctx.state !== "running" && ctx.state !== "closed") {
       try {
         void Promise.resolve(ctx.resume()).catch(() => {});
       } catch {
@@ -260,9 +381,77 @@ export class AudioBGMController {
     this.prime();
   }
 
+  /**
+   * What the OS's Play and Pause do (lock screen, media keys, headphone buttons): the session switches the music on and
+   * off with them, as the title screen's button does. Returns the unset, which leaves a newer session's alone.
+   */
+  setRemote(remote: (on: boolean) => void): () => void {
+    this.remote = remote;
+    return () => {
+      if (this.remote === remote) this.remote = null;
+    };
+  }
+
   private onTrack(now: NowPlaying | null): void {
     this.current = now;
+    this.showInOs(now);
     for (const listener of this.listeners) listener(now);
+  }
+
+  private mediaSession(): MediaSession | null {
+    try {
+      return typeof navigator !== "undefined" && navigator.mediaSession ? navigator.mediaSession : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The OS's media controls: Play and Pause switch the music on and off, Next skips */
+  private takeOsControls(): void {
+    const ms = this.mediaSession();
+    if (!ms) return;
+    const set = (action: MediaSessionAction, handler: MediaSessionActionHandler) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // An action this browser doesn't know
+      }
+    };
+    set("play", () => this.fromOs(true));
+    set("pause", () => this.fromOs(false));
+    set("stop", () => this.fromOs(false));
+    set("nexttrack", () => this.playNextInPool());
+  }
+
+  private fromOs(on: boolean): void {
+    if (on) this.unlock();
+    if (this.remote) {
+      this.remote(on);
+      return;
+    }
+    // No session to switch the saved setting: the music holds here until the OS's Play
+    if (this.remoteOff === !on) return;
+    this.remoteOff = !on;
+    this.reconcile();
+  }
+
+  /** The track the OS's media controls show (they keep the last one while the music holds, so Play can bring it back) */
+  private showInOs(now: NowPlaying | null): void {
+    const ms = this.mediaSession();
+    if (!ms) return;
+    try {
+      if (now && typeof MediaMetadata === "function") {
+        ms.metadata = new MediaMetadata({
+          title: now.title,
+          artist: now.composer,
+          album: now.performer,
+          artwork: [{ src: withBasePath("/branding/icon-512.png"), sizes: "512x512", type: "image/png" }],
+        });
+      }
+      ms.playbackState = now ? "playing" : "paused";
+    } catch {
+      // Ignore: the music plays on without the OS's controls
+    }
   }
 
   /** The graph, once */
@@ -321,6 +510,7 @@ export class AudioBGMController {
         onEnded: () => this.onEnded(deck),
         onError: () => this.onError(deck),
         onTime: () => this.onTime(deck),
+        onPause: () => this.onPause(deck),
         track: null,
         pool: null,
         gen: 0,
@@ -332,10 +522,12 @@ export class AudioBGMController {
         ready: true,
         started: false,
         entryS: CROSSFADE_S,
+        fromS: 0,
       };
       el.addEventListener("ended", deck.onEnded);
       el.addEventListener("error", deck.onError);
       el.addEventListener("timeupdate", deck.onTime);
+      el.addEventListener("pause", deck.onPause);
       this.decks.push(deck);
     }
     this.ctx = ctx;
@@ -345,6 +537,8 @@ export class AudioBGMController {
     this.loadGain = loadGain;
     this.master = master;
     document.addEventListener("visibilitychange", this.onVisibility);
+    if (typeof ctx.addEventListener === "function") ctx.addEventListener("statechange", this.onContextState);
+    this.takeOsControls();
   }
 
   /** Each deck plays once inside the press (a silent clip, or a play the browser refused earlier) */
@@ -435,6 +629,50 @@ export class AudioBGMController {
     else if (pool && !this.current && MUSIC_TRACKS.some((t) => t.pool === pool && this.playable(t.id))) this.playNext(pool);
   }
 
+  /**
+   * The music as a replay clip takes it (drive-session.ts recordClip): carried from its own context into `target` (the
+   * car sounds' context, whose clock the clip is cut on), before the pause duck, the player's volume and mute, as the
+   * cars' mix is. Null before the music has started, or where the browser can't carry it over.
+   */
+  clipFeed(target: AudioContext): { node: AudioNode; stop: () => void } | null {
+    const ctx = this.ctx;
+    const eq = this.eq;
+    if (!ctx || !eq || typeof ctx.createMediaStreamDestination !== "function" || typeof target.createMediaStreamSource !== "function") {
+      return null;
+    }
+    try {
+      const level = ctx.createGain();
+      level.gain.value = MUSIC_BASE;
+      const out = ctx.createMediaStreamDestination();
+      eq.connect(level);
+      level.connect(out);
+      const node = target.createMediaStreamSource(out.stream);
+      let live = true;
+      return {
+        node,
+        stop: () => {
+          if (!live) return;
+          live = false;
+          for (const n of [node, level]) {
+            try {
+              n.disconnect();
+            } catch {
+              // Gone with its context
+            }
+          }
+          try {
+            eq.disconnect(level);
+          } catch {
+            // Gone with its context
+          }
+          for (const t of out.stream.getTracks()) t.stop();
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
   /** Skip: the next track of the pool playing, crossfaded (nothing while the music is held) */
   playNextInPool(): void {
     if (!this.playing) return;
@@ -482,6 +720,12 @@ export class AudioBGMController {
       }
     };
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibility);
+    this.stopPressListening();
+    try {
+      this.ctx?.removeEventListener?.("statechange", this.onContextState);
+    } catch {
+      // Ignore
+    }
     this.dropHandover();
     for (const deck of this.decks) {
       this.claim(deck);
@@ -489,6 +733,7 @@ export class AudioBGMController {
         deck.el.removeEventListener?.("ended", deck.onEnded);
         deck.el.removeEventListener?.("error", deck.onError);
         deck.el.removeEventListener?.("timeupdate", deck.onTime);
+        deck.el.removeEventListener?.("pause", deck.onPause);
         deck.el.pause();
         deck.el.removeAttribute("src");
         deck.el.load();
@@ -536,7 +781,7 @@ export class AudioBGMController {
   private levelOf(pool: MusicPool): number {
     // The pre-race show has no slider of its own: the cars are silent under it, so it sits at the menus' level
     const level = pool === "show" ? this.levels.menu : this.levels[pool];
-    return this.levels.musicMuted ? 0 : Math.min(1, Math.max(0, level));
+    return this.levels.musicMuted || this.remoteOff ? 0 : Math.min(1, Math.max(0, level));
   }
 
   private playable(id: string): boolean {
@@ -609,12 +854,20 @@ export class AudioBGMController {
     this.play(track, pool, track.startS ?? 0, true, outS, entryS);
   }
 
-  /** The shuffle's next track of `pool` (the first menu track of all is an opener) */
+  private saveShuffle(): void {
+    if (!this.store) return;
+    const bags: Partial<Record<MusicPool, BagState>> = {};
+    for (const pool of SHUFFLED) bags[pool] = this.bags[pool].state;
+    this.store.save({ opener: this.openerPlayed, bags });
+  }
+
+  /** The shuffle's next track of `pool` (the first menu track of all on this device is an opener) */
   private pick(pool: MusicPool): MusicTrack | undefined {
     const ids = MUSIC_TRACKS.filter((t) => t.pool === pool && this.playable(t.id)).map((t) => t.id);
     const opener = pool === "menu" && !this.openerPlayed ? OPENERS : undefined;
     const id = this.bags[pool].next(ids, opener);
     if (id && pool === "menu") this.openerPlayed = true;
+    if (id) this.saveShuffle();
     return id ? musicTrack(id) : undefined;
   }
 
@@ -623,7 +876,7 @@ export class AudioBGMController {
    * loaded beforehand when it is this track), with the music before it fading once it sounds
    */
   private play(track: MusicTrack, pool: MusicPool, atS: number, announce: boolean, outS: number, entryS: number, seek = false): void {
-    const url = musicUrl(track);
+    const url = this.urlOf(track);
     // A seek (the show's cue jumping) takes the other deck even though this one holds the track, and is no new track
     if (!announce && !seek) {
       const holder = this.decks.find(
@@ -652,6 +905,8 @@ export class AudioBGMController {
       this.decks.find((d) => !this.sounding(d)) ??
       this.decks.reduce((a, b) => (this.gainOf(b) < this.gainOf(a) ? b : a));
     this.active = this.decks.indexOf(deck);
+    // The track loaded beforehand plays: it is no longer waiting (nor goes back to the shuffle)
+    if (deck.armed && deck.track?.id === track.id) deck.armed = null;
     this.announce(track, pool, announce);
     if (!this.sounding(deck)) {
       this.begin(deck, track, pool, atS, outS, entryS);
@@ -674,6 +929,7 @@ export class AudioBGMController {
   private begin(deck: Deck, track: MusicTrack, pool: MusicPool, atS: number, outS: number, entryS: number): void {
     const gen = this.load(deck, track, pool);
     deck.entryS = entryS;
+    deck.fromS = atS;
     this.beginHandover(deck, gen, outS);
     this.seekThen(deck, gen, atS, () => this.sound(deck, gen));
     this.startDeck(deck, gen);
@@ -689,9 +945,14 @@ export class AudioBGMController {
     this.ramp(deck.trim.gain, dbToGain(track.gainDb), 0);
     this.ramp(deck.dry.gain, race ? 0 : 1, 0);
     this.ramp(deck.wet.gain, race ? dbToGain(RACE_COMP_TRIM_DB) : 0, 0);
-    const url = musicUrl(track);
+    const url = this.urlOf(track);
     if (deck.el.getAttribute("src") !== url) deck.el.src = url;
     return gen;
+  }
+
+  /** The file a track plays from: its light copy on a phone or with data saving, else the MP3 */
+  private urlOf(track: MusicTrack): string {
+    return this.lite ? musicLiteUrl(track) : musicUrl(track);
   }
 
   /** The pool's next track, loaded and seeked on the idle deck (the race's first while the grid waits) */
@@ -773,7 +1034,10 @@ export class AudioBGMController {
       .catch((err: unknown) => {
         if (gen !== deck.gen) return;
         // Refused for want of a press: the next press plays it (prime). An abort is a newer src taking over.
-        if (err instanceof DOMException && err.name === "NotAllowedError") deck.blocked = true;
+        if (err instanceof DOMException && err.name === "NotAllowedError") {
+          deck.blocked = true;
+          this.listenForPress();
+        }
         // The music before it goes either way
         this.finishHandover(deck, gen);
       });
@@ -785,6 +1049,8 @@ export class AudioBGMController {
     if (gen !== deck.gen || !deck.started || !deck.ready || !deck.pool || deck.leaving || deck !== this.decks[this.active]) return;
     this.fade(deck.gain.gain, this.levelOf(deck.pool), deck.entryS);
     this.finishHandover(deck, gen);
+    // Played on after a pause from outside: the OS's controls show it playing again
+    if (this.current) this.showInOs(this.current);
   }
 
   /** The music sounding now waits for `deck` (its new track) to sound, or for HANDOVER_WAIT_S */
@@ -818,6 +1084,11 @@ export class AudioBGMController {
 
   /** The deck takes new work: its pending stop, its loaded-beforehand state and old events are dropped */
   private claim(deck: Deck): number {
+    // A track loaded beforehand and left unplayed goes back to its shuffle, to come next
+    if (deck.armed && deck.track && deck.pool && deck.pool !== "show") {
+      this.bags[deck.pool].putBack(deck.track.id);
+      this.saveShuffle();
+    }
     deck.gen++;
     deck.leaving = false;
     deck.blocked = false;
@@ -868,18 +1139,138 @@ export class AudioBGMController {
     this.playNext(deck.pool, TAIL_FADE_S, ENTRY_S);
   }
 
+  /**
+   * A file that would not load: fetched again from where it was (after RETRY_S times the tries), unless the server says
+   * it isn't there, or it failed MAX_LOAD_TRIES times; then it is left out until a reload and the next track plays. A
+   * light copy that isn't there switches the page to the MP3s.
+   */
   private onError(deck: Deck): void {
-    if (!deck.track || deck.el.getAttribute("src") === this.silent) return;
-    this.unavailable.add(deck.track.id);
+    const track = deck.track;
+    const url = deck.el.getAttribute("src");
+    if (!track || !url || url === this.silent) return;
+    const gen = deck.gen;
+    // A load that fails before its first bytes reads as "not supported" whether the file is missing or the request was
+    // dropped (Chromium): the server says which
+    if (deck.el.error?.code === ERR_NOT_THERE) {
+      void this.missing(url).then((missing) => {
+        if (gen === deck.gen && deck.el.getAttribute("src") === url) this.afterError(deck, track, url, missing);
+      });
+      return;
+    }
+    this.afterError(deck, track, url, false);
+  }
+
+  /** The server has no such file (a HEAD answered 404, 410 or 403); a network error or a server error is no answer */
+  private async missing(url: string): Promise<boolean> {
+    try {
+      if (typeof fetch !== "function") return false;
+      const res = await fetch(url, { method: "HEAD", cache: "no-store" });
+      return res.status === 404 || res.status === 410 || res.status === 403;
+    } catch {
+      return false;
+    }
+  }
+
+  private afterError(deck: Deck, track: MusicTrack, url: string, missing: boolean): void {
+    // A light copy that isn't there (not uploaded, or a copy of the site without them): the MP3s from now on. A copy
+    // asked for before the switch (the other deck's) comes back the same way, and plays from its MP3 too.
+    if (missing && url === musicLiteUrl(track)) {
+      if (this.lite) console.warn("[music] no light copies here: playing the MP3s");
+      this.lite = false;
+      const fromS = deck.el.currentTime > 0 ? deck.el.currentTime : deck.fromS;
+      deck.el.removeAttribute("src");
+      const pool = deck.pool;
+      if (deck.armed && pool) {
+        const atS = deck.armed.atS;
+        const gen = this.load(deck, track, pool);
+        deck.armed = { atS };
+        this.seekThen(deck, gen, atS, () => {});
+      } else if (pool && deck === this.decks[this.active] && !deck.leaving && pool === this.playing) {
+        this.begin(deck, track, pool, fromS, CROSSFADE_S, deck.entryS);
+      }
+      return;
+    }
+    const tries = (this.failures.get(track.id) ?? 0) + 1;
+    this.failures.set(track.id, tries);
+    const gone = missing || tries >= MAX_LOAD_TRIES;
+    if (gone) this.unavailable.add(track.id);
     if (deck.armed) {
+      // Loaded beforehand: the handover picks again when it comes
       deck.armed = null;
       return;
     }
-    if (deck === this.decks[this.active] && !deck.leaving && deck.pool && deck.pool === this.playing) {
-      console.warn(`[music] ${deck.track.id} would not load: skipped`);
-      this.playNext(deck.pool);
+    const pool = deck.pool;
+    if (deck !== this.decks[this.active] || deck.leaving || !pool || pool !== this.playing) return;
+    if (gone) {
+      console.warn(`[music] ${track.id} would not load: skipped`);
+      this.playNext(pool);
+      return;
     }
+    const atS = deck.el.currentTime > 0 ? deck.el.currentTime : deck.fromS;
+    const gen = deck.gen;
+    if (deck.stopTimer !== null) clearTimeout(deck.stopTimer);
+    deck.stopTimer = setTimeout(() => {
+      deck.stopTimer = null;
+      if (gen !== deck.gen || deck.leaving || deck !== this.decks[this.active] || this.playing !== pool) return;
+      // The same file again: a fresh request
+      deck.el.removeAttribute("src");
+      this.begin(deck, track, pool, atS, CROSSFADE_S, CROSSFADE_S);
+    }, RETRY_S * tries * 1000);
   }
+
+  /**
+   * The deck playing was paused from outside (headphones pulled out, a call, the OS): it waits for the player's next
+   * press, or for the interruption to end. The player's own pauses (a fade's end, a hidden page, a deck the music left)
+   * and a file's natural end are not this.
+   */
+  private onPause(deck: Deck): void {
+    if (deck !== this.decks[this.active] || deck.leaving || !deck.started || deck.el.ended || this.pausedForHidden) return;
+    if (!deck.pool || deck.pool !== this.playing || !deck.el.paused) return;
+    deck.blocked = true;
+    const ms = this.mediaSession();
+    if (ms) {
+      try {
+        ms.playbackState = "paused";
+      } catch {
+        // Ignore
+      }
+    }
+    this.listenForPress();
+  }
+
+  /** iOS's interruptions: the context goes "interrupted" during a call and back to "running" after it */
+  private readonly onContextState = () => {
+    const state = this.ctx?.state as string | undefined;
+    if (state === "interrupted") {
+      this.interrupted = true;
+      return;
+    }
+    if (state !== "running" || !this.interrupted) return;
+    this.interrupted = false;
+    const deck = this.decks[this.active];
+    if (!deck?.blocked || deck.leaving || deck.pool !== this.playing) return;
+    deck.blocked = false;
+    this.startDeck(deck, deck.gen);
+  };
+
+  /** The next press plays a deck waiting for one (paused from outside, or refused before a press) */
+  private listenForPress(): void {
+    if (this.pressListening || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    this.pressListening = true;
+    for (const type of PRESS_EVENTS) window.addEventListener(type, this.onPress, { capture: true, passive: true });
+  }
+
+  private stopPressListening(): void {
+    if (!this.pressListening) return;
+    this.pressListening = false;
+    for (const type of PRESS_EVENTS) window.removeEventListener(type, this.onPress, { capture: true });
+  }
+
+  private readonly onPress = () => {
+    this.stopPressListening();
+    // Inside the press: the context resumes and each waiting deck plays (refused again, it listens again)
+    this.unlock();
+  };
 
   private readonly onVisibility = () => {
     if (!this.decks.length) return;
@@ -934,12 +1325,23 @@ export class AudioBGMController {
     return m.from + (m.to - m.from) * x;
   }
 
-  /** Holds a parameter where it is now (an interrupted fade carries on from its current value, not its target) */
+  /**
+   * Holds a parameter where it is now (an interrupted fade carries on from its current value, not its target). A curve
+   * is cleared from its start and its value set again: Chromium refuses to hold inside a curve that itself began at an
+   * earlier hold ("overlaps"), which a skip during a crossfade, or a hidden page during one, would hit.
+   */
   private hold(p: AudioParam, t: number): number {
     const v = this.valueAt(p, t);
-    if (typeof p.cancelAndHoldAtTime === "function") p.cancelAndHoldAtTime(t);
-    else {
-      p.cancelScheduledValues(t);
+    const m = this.moves.get(p);
+    try {
+      if (m?.shape !== "eq" && typeof p.cancelAndHoldAtTime === "function") p.cancelAndHoldAtTime(t);
+      else {
+        p.cancelScheduledValues(m?.shape === "eq" ? Math.min(t, m.t0) : t);
+        p.setValueAtTime(v, t);
+      }
+    } catch {
+      // Anything else the timeline refuses: clear all of it and hold the value
+      p.cancelScheduledValues(0);
       p.setValueAtTime(v, t);
     }
     return v;
@@ -990,5 +1392,5 @@ export class AudioBGMController {
 /** The page's music player (kept on globalThis, so a hot reload in development hands over instead of doubling it) */
 export function sharedMusic(): AudioBGMController {
   const g = globalThis as unknown as { __lcMusic?: AudioBGMController };
-  return (g.__lcMusic ??= new AudioBGMController());
+  return (g.__lcMusic ??= new AudioBGMController(browserShuffleStore, preferLiteMusic()));
 }
