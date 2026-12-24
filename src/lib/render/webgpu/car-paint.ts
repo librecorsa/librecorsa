@@ -217,7 +217,7 @@ function own<T>(name: string, init: T, type: string): THREE.Node {
  */
 function atlas(name: string, at: V2, tile?: V4): V3 {
   const blankAtlas = placeholderTexture([255, 255, 255, 255], THREE.SRGBColorSpace);
-  const uv = tile ? (tile.xy.add(at.mul(abs(tile.zw))) as unknown as V2) : at;
+  const uv = tile ? (tile.xy.add(at.mul(vec2(abs(tile.z), tile.w))) as unknown as V2) : at;
   const node = texture(blankAtlas, uv).onObjectUpdate(({ material }) => {
     const s = surfaces.get(material as THREE.Material);
     return (s?.shared[name].value as THREE.Texture | undefined) ?? blankAtlas;

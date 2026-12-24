@@ -1079,6 +1079,37 @@ function expandExtLightPlacements(
   return out;
 }
 
+/** A headlamp sits at the car's front (m ahead of the chassis origin, its middle): further back, what the same switch
+ *  lights is a dash lamp, a wheel display or a side light */
+const HEADLAMP_MIN_Z_M = 1.2;
+
+/** Red, orange or green: a warning or position lamp's colour, never a beam's */
+function isWarningColour([r, g, b]: RGB3): boolean {
+  return (r > 2 * g && r > 2 * b) || (g > 1.5 * r && g > 1.5 * b);
+}
+
+/** The beam's colour: the list's first lamp's, or where that is a warning lamp, a lamp's at the front (white first) */
+function beamColorOf(entries: readonly ExtEmissiveEntry[], atFront: ReadonlySet<ExtEmissiveEntry>): RGB3 | undefined {
+  const first = entries[0]?.color;
+  if (!first || !isWarningColour(first)) return first;
+  const lamps = entries.flatMap((e) => (atFront.has(e) && e.color && !isWarningColour(e.color) ? [e.color] : []));
+  return lamps.find((c) => Math.min(...c) >= 0.8 * Math.max(...c)) ?? lamps[0];
+}
+
+/** A tail or brake lamp's red; an indicator's or a fog lamp's orange is not one */
+function isRed([r, g, b]: RGB3): boolean {
+  return r >= 4 * Math.max(g, b) && r > 0;
+}
+
+/** The tail lamps' colour: the first brake entry's (else the list's first), or where that is not red, the first red one's;
+ *  none: the car's own */
+function tailColorOf(entries: readonly ExtEmissiveEntry[]): RGB3 | undefined {
+  const ordered = [...entries.filter((e) => e.role === "brake"), ...entries.filter((e) => e.role !== "brake")];
+  const first = ordered[0]?.color;
+  if (!first || isRed(first)) return first;
+  return ordered.find((e) => e.color && isRed(e.color))?.color;
+}
+
 function meshMatchesExtEmissive(
   mesh: THREE.Mesh,
   root: THREE.Object3D,
@@ -1583,6 +1614,8 @@ export class CarHeadlights {
         ? extEmissives.filter((e) => e?.role === "brake" || e?.role === "rear")
         : null;
     const derivedFrontLamps: LampPlacement[] = [];
+    /** The front emissive entries that lit something at the car's front */
+    const frontAtFront = new Set<ExtEmissiveEntry>();
     const derivedRearLamps: LampPlacement[] = [];
     // The lamp meshes' boxes, and the tinted glass that may cover them (cleared below)
     const lampBoxes: THREE.Box3[] = [];
@@ -1671,7 +1704,9 @@ export class CarHeadlights {
         // When extFx provides role-tagged front/rear/brake emissives without explicit extFx.lights coordinates,
         // derive lamp flare & beam placements directly from the matching meshes' chassis-space bounding boxes.
         if (hasBox) {
-          if (extFrontEmissives && extFrontEmissives.length > 0 && meshMatchesExtEmissive(obj, root, mats, extFrontEmissives)) {
+          const atFront = (_box.min.z + _box.max.z) * 0.5 > HEADLAMP_MIN_Z_M;
+          if (atFront && extFrontEmissives && extFrontEmissives.length > 0 && meshMatchesExtEmissive(obj, root, mats, extFrontEmissives)) {
+            for (const e of extFrontEmissives) if (meshMatchesExtEmissive(obj, root, mats, [e])) frontAtFront.add(e);
             const cy = (_box.min.y + _box.max.y) * 0.5;
             const cz = _box.max.z;
             if (_box.min.x < -0.15 && _box.max.x > 0.15 && _box.max.x - _box.min.x > 0.45) {
@@ -1792,12 +1827,11 @@ export class CarHeadlights {
     }
 
     if (derivedFrontLamps.length > 0) {
-      const frontColor = extFrontEmissives && extFrontEmissives.length > 0 ? rgb3ToHex(extFrontEmissives[0].color) : null;
+      const frontColor = extFrontEmissives ? rgb3ToHex(beamColorOf(extFrontEmissives, frontAtFront)) : null;
       this.applyFrontPlacements(derivedFrontLamps, { colorHex: frontColor });
     }
     if (derivedRearLamps.length > 0) {
-      const brakeEntry = extRearEmissives?.find((e) => e.role === "brake") ?? extRearEmissives?.[0];
-      this.applyRearPlacements(derivedRearLamps, rgb3ToHex(brakeEntry?.color));
+      this.applyRearPlacements(derivedRearLamps, extRearEmissives ? rgb3ToHex(tailColorOf(extRearEmissives)) : null);
     }
 
     // For unmeasured fallback profiles only, keep flares outside lamp-height body geometry (ignoring wings/splitters).

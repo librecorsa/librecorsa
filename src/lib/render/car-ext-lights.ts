@@ -92,6 +92,13 @@ function smoothstep(x: number, edge0: number, edge1: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** A tail or brake lamp's colour, never an indicator's orange. A model's lamps often share one material here, so one
+ *  orange entry in a mod's list (a running light) turned the MX-5 Cup's whole tail orange */
+function tailColor(rgb: readonly number[], role: string | undefined): readonly number[] {
+  const [r, g, b] = rgb;
+  return (role === "brake" || role === "rear") && r > g && r < 4 * g && b < g ? [r, 0, 0] : rgb;
+}
+
 function defaultFlareSizeForKind(kind: ExtLightEntry["kind"]): number {
   switch (kind) {
     case "headlight":
@@ -609,7 +616,8 @@ export class CarExtLights {
         const targets = collectManaged(emissiveMatches[i]);
         if (targets.length === 0) continue;
         const mult = entry.intensity ?? 1;
-        const off = entry.offColor;
+        const on = tailColor(entry.color, entry.role);
+        const off = entry.offColor && tailColor(entry.offColor, entry.role);
         // The cockpit's lamps dim with the cabin's backlight instead, once
         const useAdaptive =
           !targets.every((t) => t.cabin) &&
@@ -626,9 +634,9 @@ export class CarExtLights {
             invert: entry.invert,
             requireHeadlights: entry.requireHeadlights,
           },
-          onR: Math.max(0, entry.color[0]) * mult,
-          onG: Math.max(0, entry.color[1]) * mult,
-          onB: Math.max(0, entry.color[2]) * mult,
+          onR: Math.max(0, on[0]) * mult,
+          onG: Math.max(0, on[1]) * mult,
+          onB: Math.max(0, on[2]) * mult,
           offR: off ? Math.max(0, off[0]) : 0,
           offG: off ? Math.max(0, off[1]) : 0,
           offB: off ? Math.max(0, off[2]) : 0,
