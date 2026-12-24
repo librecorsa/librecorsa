@@ -57,8 +57,8 @@
       "Tilt steering: a tap no longer stops it on Chrome for Android, tablets made to be held sideways steer correctly, and Android tablets set to \"Desktop site\" read their controllers properly.",
       "Force feedback now works on the Thrustmaster TS-PC Racer on Windows, thanks to a fix by Moamen Mostafa."
     ],
-    "commits": 1217,
-    "lastSha": "fec307f60504d7c2c4c4261d4ede3cd8d4acb85f"
+    "commits": 1291,
+    "lastSha": "6f31c14f0cb151e1bc0846f3b3b7db9bd6d1bbc7"
   },
   {
     "date": "2026-12-14",
