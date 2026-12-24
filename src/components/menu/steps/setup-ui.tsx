@@ -113,7 +113,8 @@ export const AssistCurve: React.FC<{ tuning: DeviceAssistTuning; device: Steerin
   const resolved = deviceAssistTuning(tuning, device);
   const points: string[] = [];
   for (let rearDeg = 0; rearDeg <= maxRearDeg; rearDeg++) {
-    const steerDeg = selfSteerDeg(rearDeg, resolved, lockDeg);
+    // (0 % is no self-steer at all, as V4 has it: v4-aids-serializer.ts)
+    const steerDeg = tuning.selfSteerStrength === 0 ? 0 : selfSteerDeg(rearDeg, resolved, lockDeg);
     points.push(`${rearDeg === 0 ? "M" : "L"}${toX(rearDeg).toFixed(1)} ${toY(steerDeg).toFixed(1)}`);
   }
 

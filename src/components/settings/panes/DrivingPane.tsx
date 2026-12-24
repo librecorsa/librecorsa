@@ -20,7 +20,9 @@ import {
   brakeHelp,
   controllerSteerAssist,
   ghost,
+  keyAssistRowOff,
   keyboardSelfSteerUnset,
+  padAssistRowOff,
   pedalHelpStrength,
   pitGuide,
   practiceDamage,
@@ -71,6 +73,7 @@ function presetRow(device: "keyboard" | "controller"): RowDef {
       return p ? assistPresetDetail(p.tuning, env.steerLockDeg) : t("settings.rows.steeringPreset.custom");
     },
     advanced: true,
+    off: device === "keyboard" ? keyAssistRowOff : padAssistRowOff,
     options: (env) => [
       ...presetsOf(env).map((p) => ({ id: p.id, label: p.label, detail: assistPresetDetail(p.tuning, env.steerLockDeg) })),
       { id: "custom", label: t("settings.rows.steeringPreset.options.custom"), disabled: true },

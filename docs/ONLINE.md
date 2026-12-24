@@ -104,7 +104,7 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 ### Browsing boards
 
 - Open **Lap times** from the main menu or pause menu (the same boards appear on the home page).
-- Each circuit and car pair has its own board. Every driver appears once with their fastest lap and metadata tags: realism (every lap since 24 December 2026 is **Full**; the V1 to V3 boards also hold **Standard** and **Casual**), assists (**Pro**, **Semi**, or **Assisted**), **Wet** (if any part of the lap was wet), and an input-device icon.
+- Each circuit and car pair has its own board. Every driver appears once with their fastest lap and metadata tags: realism (every lap since 25 December 2026 is **Full**; the V1 to V3 boards also hold **Standard** and **Casual**), assists (**Pro**, **Semi**, or **Assisted**), **Wet** (if any part of the lap was wet), and an input-device icon.
 - In the game the board shows the car you are driving, and a record set in another car opens that car's board, with a switch back to yours. On the home page, pick the car. There is no board of every car.
 - Use **Filters** for **No assists** or **Wet laps** (and **Full realism** on the older boards). Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
 - Click **Race ghost** on any row for your loaded circuit to drive against that ghost, or **Apply setup** (on rows for your current car) to load the exact setup used.
@@ -152,7 +152,7 @@ Invalid laps display **Invalid: track limits**, **Invalid: touched a barrier** o
 ### Physics and circuit version updates
 
 - When a physics update meaningfully alters lap times, the physics version increments and fresh boards open. New uploads require the current version.
-- Every board started again on 24 December 2026 with Physics V4, because the cars drive differently and old times can't be compared.
+- Every board started again on 25 December 2026 with Physics V4, because the cars drive differently and old times can't be compared.
 - Older boards remain browsable via the version picker on each board (for example, **Physics V4 (New)** alongside **Physics V3**, **Physics V2** and **Physics V1**).
 - Submitting a lap from a stale tab left open across an update returns `"This lap is from an older version of the physics or the circuit. Reload the game to drive on the new one"`.
 - Circuit changes (kerbs, walls, track limits, or surface grip) can reset that circuit's boards independently without bumping the global physics version; its previous board stays in the picker.

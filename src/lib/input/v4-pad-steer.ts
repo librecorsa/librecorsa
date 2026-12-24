@@ -89,6 +89,15 @@ function speedLockDeg(speedMs: number): number {
   return 65 / (Math.max(speedMs, 8) - 7.3) + 3.5;
 }
 
+/**
+ * With the controller's steering assist off, V4 takes the stick straight to the rack: full lock at any speed, which no
+ * thumb can drive. This is the one thing left in: the faster the car, the less lock a full stick gives, from the speed
+ * alone (no tyre, no grip). What the stick is scaled by (0..1); full lock below about 40 km/h.
+ */
+export function noAssistStickRange(speedMs: number, lockDeg: number): number {
+  return lockDeg > 0 ? Math.min(1, speedLockDeg(speedMs) / lockDeg) : 1;
+}
+
 /** The pad's rate settings as the driver-aids JSON has them (snake case) */
 export interface PadRateJson {
   steering_rate: number;

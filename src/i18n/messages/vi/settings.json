@@ -83,7 +83,16 @@
     "triggerPedals": "Cần dùng cò bấm làm bàn đạp",
     "touchScreen": "Cần có màn hình cảm ứng",
     "mouseSteer": "Cần bật lái bằng chuột",
-    "mousePedals": "Cần bật bàn đạp bằng chuột"
+    "mousePedals": "Cần bật bàn đạp bằng chuột",
+    "keysAndTouchButtons": "Chỉ cho phím và nút cảm ứng",
+    "carsOwnAids": "Không dùng với TC & ABS “{preset}”",
+    "tcOff": "Hoạt động khi tắt TC",
+    "absOff": "Hoạt động khi tắt ABS",
+    "tcOrAbsOff": "Hoạt động khi tắt TC hoặc ABS",
+    "needsPedalHelp": "Cần {throttle} hoặc {brake}",
+    "padStickOnly": "Chỉ cho cần analog tay cầm",
+    "phoneTiltSteers": "Đang lái bằng nghiêng điện thoại",
+    "needsPadAssist": "Cần bật {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -208,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Hỗ trợ đánh lái tay cầm",
-      "hint": "Giới hạn góc lái theo độ bám bánh trước và tự sửa khi xe trượt"
+      "hint": "Giới hạn góc lái theo độ bám bánh trước và tự sửa khi xe trượt. Khi tắt: chỉ giảm góc lái khi chạy càng nhanh"
     },
     "exitAssist": {
       "label": "Hỗ trợ chân ga",

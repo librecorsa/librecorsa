@@ -41,6 +41,25 @@ function halfTexture(data: Float32Array, nx: number, nz: number): THREE.DataText
 
 const _sunNow = new THREE.Vector3();
 
+/**
+ * A grid's uniforms before there is a grid: open sky everywhere, strength 0. Made where probes are wanted before the
+ * circuit has arrived, so the player's car in the garage is patched from its first compile and its programs are the ones
+ * the circuit's grid needs too (patched when the grid came, every material of the car was built a second time, in the
+ * one frame that showed it). The materials read whichever grid is in use (probe-grid.ts), none until one is set
+ */
+export function openProbeUniforms(): ProbeGridUniforms {
+  const open = () => halfTexture(new Float32Array([1, 0, 0, 0]), 1, 1);
+  return {
+    uLcProbeA: { value: open() },
+    uLcProbeB: { value: open() },
+    uLcProbeBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uLcProbeCell: { value: 1 },
+    uLcProbeStrength: { value: 0 },
+    uLcProbeLamp: { value: new THREE.Color(PROBES.lampColor).multiplyScalar(PROBES.lampIrradiance) },
+    uLcProbeSun: { value: new THREE.Color(0, 0, 0) },
+  };
+}
+
 /** The layers a default Raycaster tests: shadow-only stand-ins (other layers) aren't cover */
 const DEFAULT_LAYERS = new THREE.Layers();
 /** How long one step of the bake's main-thread gathering (prepareSteps) runs at most before it yields (ms) */
@@ -62,8 +81,8 @@ export class ProbeGrid {
   private fade = 0;
   private enabled = true;
 
-  /** `canyon`: the streets of a city (probe-grid.ts) */
-  constructor(lines: readonly CorridorLine[], canyon = false) {
+  /** `canyon`: the streets of a city (probe-grid.ts). `opened`: uniforms already on the cars, taken over by this grid */
+  constructor(lines: readonly CorridorLine[], canyon = false, opened: ProbeGridUniforms | null = null) {
     this.layout = planProbeGrid(lines);
     if (canyon) this.layout.canyon = true;
     this.data = openGridData(this.layout);
@@ -77,6 +96,13 @@ export class ProbeGrid {
       uLcProbeLamp: { value: new THREE.Color(PROBES.lampColor).multiplyScalar(PROBES.lampIrradiance) },
       uLcProbeSun: { value: new THREE.Color(0, 0, 0) },
     };
+    if (opened) {
+      // The session holds the opened object already: the grid's values go into it
+      opened.uLcProbeA.value.dispose();
+      opened.uLcProbeB.value.dispose();
+      for (const k of Object.keys(this.uniforms) as (keyof ProbeGridUniforms)[]) (opened[k] as { value: unknown }).value = this.uniforms[k].value;
+      this.uniforms = opened;
+    }
   }
 
   /**

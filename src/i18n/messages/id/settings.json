@@ -83,7 +83,16 @@
     "triggerPedals": "Memerlukan pedal di pemicu",
     "touchScreen": "Memerlukan layar sentuh",
     "mouseSteer": "Memerlukan kemudi mouse",
-    "mousePedals": "Memerlukan pedal mouse"
+    "mousePedals": "Memerlukan pedal mouse",
+    "keysAndTouchButtons": "Hanya tombol keyboard dan tombol sentuh",
+    "carsOwnAids": "Tidak dengan TC & ABS “{preset}”",
+    "tcOff": "Bekerja saat TC mati",
+    "absOff": "Bekerja saat ABS mati",
+    "tcOrAbsOff": "Bekerja saat TC atau ABS mati",
+    "needsPedalHelp": "Memerlukan {throttle} atau {brake}",
+    "padStickOnly": "Hanya untuk stik kontroler",
+    "phoneTiltSteers": "Kemudi lewat kemiringan ponsel",
+    "needsPadAssist": "Memerlukan {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -208,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Bantuan kemudi kontroler",
-      "hint": "Membatasi sudut belok sesuai cengkeraman ban depan dan menangkap selip"
+      "hint": "Membatasi sudut belok sesuai cengkeraman ban depan dan menangkap selip. Mati: hanya sudut belok yang berkurang saat makin cepat"
     },
     "exitAssist": {
       "label": "Bantuan gas",

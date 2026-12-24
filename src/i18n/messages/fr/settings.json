@@ -83,7 +83,16 @@
     "triggerPedals": "Nécessite des pédales sur gâchettes",
     "touchScreen": "Nécessite un écran tactile",
     "mouseSteer": "Nécessite la direction à la souris",
-    "mousePedals": "Nécessite les pédales à la souris"
+    "mousePedals": "Nécessite les pédales à la souris",
+    "keysAndTouchButtons": "Touches et boutons tactiles seulement",
+    "carsOwnAids": "Pas avec TC et ABS « {preset} »",
+    "tcOff": "Agit avec le TC coupé",
+    "absOff": "Agit avec l’ABS coupé",
+    "tcOrAbsOff": "Agit avec le TC ou l’ABS coupé",
+    "needsPedalHelp": "Nécessite {throttle} ou {brake}",
+    "padStickOnly": "Stick de la manette seulement",
+    "phoneTiltSteers": "L’inclinaison du téléphone dirige",
+    "needsPadAssist": "Nécessite {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -208,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Aide à la direction (manette)",
-      "hint": "Limite le braquage à l’adhérence des pneus avant et rattrape les glissades"
+      "hint": "Limite le braquage à l’adhérence des pneus avant et rattrape les glissades. Coupée : seulement moins de braquage quand la vitesse monte"
     },
     "exitAssist": {
       "label": "Aide à l’accélérateur",

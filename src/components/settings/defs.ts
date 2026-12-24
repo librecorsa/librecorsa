@@ -2,6 +2,8 @@ import { keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOnTriggers, syncPedalsFor
 import { PAD_SENSITIVITY } from "@/lib/input/device-input";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/input/free-look";
 import { PAD_BRAKE_CURVES } from "@/lib/input/pad-brake";
+import { inputsInUse } from "@/lib/input/inputs-in-use";
+import { presetAidLevels } from "@/lib/sim/race-aids";
 import { ffbCurveFromSlider, ffbCurveSliderValue } from "@/lib/input/ffb-shaper";
 import { presetChosen } from "@/lib/sim/player-aids";
 import { PERF_OVERLAY_LEVELS } from "@/lib/perf-overlay/levels";
@@ -348,17 +350,74 @@ export const autoClutch = toggle({
   ...top("autoClutch"),
 });
 
+// ---- Rows only some inputs use (inputs-in-use.ts): greyed, saying why, when none in use needs them
+
+/** A stick's steering assist: nothing to do for a wheel, the mouse, touch or the phone's tilt */
+export const stickOff = (env: SettingsEnv) => {
+  const use = inputsInUse(env.settings);
+  return use.stickSteering ? null : t(use.phoneTiltSteering ? "settings.off.phoneTiltSteers" : "settings.off.padStickOnly");
+};
+
+/** The stick's own shaping, which the phone's tilt goes round */
+export const tiltSteersOff = (env: SettingsEnv) => (inputsInUse(env.settings).phoneTiltSteering ? t("settings.off.phoneTiltSteers") : null);
+
+const padAssistOn = (env: SettingsEnv) =>
+  env.settings.gamepadAssist ? null : t("settings.off.needsPadAssist", { assist: rt("gamepadAssist.label") });
+
+/** The controller's assist preset and sliders: a stick to steer with, and the assist on */
+export const padAssistRowOff = (env: SettingsEnv) => stickOff(env) ?? padAssistOn(env);
+
+/** The keyboard's assist preset and sliders: the keys, or the touch steering buttons */
+export const keyAssistRowOff = (env: SettingsEnv) => (inputsInUse(env.settings).keySteering ? null : t("settings.off.keysAndTouchButtons"));
+
 export const controllerSteerAssist = toggle({
   id: "gamepadAssist",
   get label() { return rt("gamepadAssist.label"); },
   hint: () => rt("gamepadAssist.hint"),
+  off: stickOff,
   ...top("gamepadAssist"),
 });
+
+/**
+ * Why a pedal help can't act now, or null: nothing in use presses its pedal on or off (a trigger or a pedal is the
+ * driver's own), the car's own aids are chosen, or the car's TC or ABS is at work (drive-session.ts, keyboard-pedals.ts)
+ */
+function pedalHelpStop(env: SettingsEnv, pedal: "throttle" | "brake"): "input" | "carsOwn" | "aid" | null {
+  const use = inputsInUse(env.settings);
+  if (!(pedal === "throttle" ? use.throttleButton : use.brakeButton)) return "input";
+  if (env.settings.assistPreset === "pro") return "carsOwn";
+  const aids = env.carAids ?? presetAidLevels(env.vehicleModel, env.settings.assistPreset);
+  return aids && (pedal === "throttle" ? aids.tc : aids.abs) > 0 ? "aid" : null;
+}
+
+const pedalStopText = (stop: "input" | "carsOwn" | "aid", pedal: "throttle" | "brake") =>
+  stop === "input"
+    ? t("settings.off.keysAndTouchButtons")
+    : stop === "carsOwn"
+      ? t("settings.off.carsOwnAids", { preset: rt("assistPreset.options.pro") })
+      : t(pedal === "throttle" ? "settings.off.tcOff" : "settings.off.absOff");
+
+const pedalHelpOff = (pedal: "throttle" | "brake") => (env: SettingsEnv) => {
+  const stop = pedalHelpStop(env, pedal);
+  return stop && pedalStopText(stop, pedal);
+};
+
+/** The strength is how hard the two helps act: off when neither can, or neither that can is switched on */
+function pedalStrengthOff(env: SettingsEnv): string | null {
+  const throttle = pedalHelpStop(env, "throttle");
+  const brake = pedalHelpStop(env, "brake");
+  const { exitAssist, brakeAssist } = env.settings.keyboardTuning;
+  if ((!throttle && exitAssist) || (!brake && brakeAssist)) return null;
+  if (!throttle || !brake) return t("settings.off.needsPedalHelp", { throttle: rt("exitAssist.label"), brake: rt("brakeAssist.label") });
+  if (throttle === "aid" && brake === "aid") return t("settings.off.tcOrAbsOff");
+  return throttle === "input" ? pedalStopText(brake, "brake") : pedalStopText(throttle, "throttle");
+}
 
 export const throttleHelp = toggle({
   id: "exitAssist",
   get label() { return rt("exitAssist.label"); },
   hint: () => rt("exitAssist.hint"),
+  off: pedalHelpOff("throttle"),
   ...kb("exitAssist"),
 });
 
@@ -366,6 +425,7 @@ export const brakeHelp = toggle({
   id: "brakeAssist",
   get label() { return rt("brakeAssist.label"); },
   hint: () => rt("brakeAssist.hint"),
+  off: pedalHelpOff("brake"),
   ...kb("brakeAssist"),
 });
 
@@ -440,6 +500,7 @@ export function assistSliders(device: "keyboard" | "controller"): RowDef[] {
       get label() { return spec.label; },
       hint: () => spec.hint,
       advanced: true,
+      off: device === "controller" ? padAssistRowOff : keyAssistRowOff,
       min: spec.min,
       max: lockMax,
       step: spec.step,
@@ -461,6 +522,7 @@ export const pedalHelpStrength = slider({
   max: 1,
   step: 0.05,
   format: pct,
+  off: pedalStrengthOff,
   ...kb("pedalAssistStrength"),
 });
 
@@ -633,6 +695,7 @@ export const controllerFineTuning: RowDef[] = [
     max: 1.5,
     step: 0.05,
     format: (v) => `${v.toFixed(2)}x`,
+    off: (env) => tiltSteersOff(env) ?? padAssistOn(env),
     ...pad("steeringRate"),
     initial: (env) => feel(env).steeringRate,
   }),
@@ -644,10 +707,11 @@ export const controllerFineTuning: RowDef[] = [
     max: 0.3,
     step: 0.01,
     format: pct,
+    off: tiltSteersOff,
     ...pad("deadzone"),
     initial: (env) => feel(env).deadzone,
   }),
-  slider({ id: "outerDeadzone", get label() { return rt("outerDeadzone.label"); }, advanced: true, min: 0, max: 0.3, step: 0.01, format: pct, ...pad("outerDeadzone") }),
+  slider({ id: "outerDeadzone", get label() { return rt("outerDeadzone.label"); }, advanced: true, min: 0, max: 0.3, step: 0.01, format: pct, off: tiltSteersOff, ...pad("outerDeadzone") }),
   slider({
     id: "linearity",
     get label() { return rt("linearity.label"); },
@@ -657,6 +721,7 @@ export const controllerFineTuning: RowDef[] = [
     max: 3,
     step: 0.05,
     format: (v) => (Math.abs(v - 1) < 0.025 ? t("settings.values.linear") : v.toFixed(2)),
+    off: tiltSteersOff,
     ...pad("linearity"),
   }),
   slider({

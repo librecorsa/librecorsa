@@ -83,7 +83,16 @@
     "triggerPedals": "트리거 페달 필요",
     "touchScreen": "터치스크린 필요",
     "mouseSteer": "마우스 조향 필요",
-    "mousePedals": "마우스 페달 필요"
+    "mousePedals": "마우스 페달 필요",
+    "keysAndTouchButtons": "키와 터치 버튼 전용",
+    "carsOwnAids": "TC·ABS ‘{preset}’에서는 작동 안 함",
+    "tcOff": "TC를 끄면 작동",
+    "absOff": "ABS를 끄면 작동",
+    "tcOrAbsOff": "TC 또는 ABS를 끄면 작동",
+    "needsPedalHelp": "{throttle} 또는 {brake} 필요",
+    "padStickOnly": "컨트롤러 스틱 전용",
+    "phoneTiltSteers": "휴대폰 기울기로 조향 중",
+    "needsPadAssist": "{assist} 필요"
   },
   "rows": {
     "assistLevel": {
@@ -208,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "컨트롤러 조향 보조",
-      "hint": "조향각을 프런트 타이어 그립 한계 내로 제한하고 슬라이드를 제어합니다"
+      "hint": "조향각을 프런트 타이어 그립 한계 내로 제한하고 슬라이드를 제어합니다. 끄면 속도가 빠를수록 조향각만 줄어듭니다"
     },
     "exitAssist": {
       "label": "스로틀 보조",

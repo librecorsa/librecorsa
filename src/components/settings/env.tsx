@@ -34,6 +34,8 @@ export interface SettingsEnv {
   steerLockDeg?: number;
   carId: CarId;
   vehicleModel: VehicleModelId;
+  /** The car's traction control and ABS levels now, which Pedal help steps aside for; absent: the preset's own */
+  carAids?: { tc: number; abs: number };
   /** The driven car's brake pressure and bias, which the controller's brake curve on V4 follows; absent: the car's own */
   brakeSetup?: BrakeSetup;
   /** A car's name from its vehicle model id (the per-car force feedback list) */
