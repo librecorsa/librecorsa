@@ -3,10 +3,11 @@ import * as THREE from "three";
 /**
  * Ground whose colour was lost in conversion, put back when the circuit is loaded.
  *
- * Spielberg's grass is a pale, mottled base picture that Assetto Corsa multiplies by green grass detail pictures. The
- * converter left that step out (the base has alpha 0, which its resize read as black, so it took the base for no pale
- * carrier at all): the verges and hills drew near-white. A material is coloured only while it still has the colour of
- * that file, so a circuit file rebuilt with its own colour is left as it is.
+ * Both circuits' grass is a pale or grey base picture that Assetto Corsa multiplies by green grass detail pictures, a
+ * step the converter left out. Spielberg's base has alpha 0, which the converter's resize read as black, so it took it
+ * for no pale carrier at all: its verges and hills drew near-white. The Sachsenring's infields and hills are grey
+ * aerial photographs, too dark for the converter to take for a carrier: they drew grey. A material is coloured only
+ * while it still has the colour of that file, so a circuit file rebuilt with its own colour is left as it is.
  */
 interface GroundTint {
   /** The base colour (linear) the faulty file carries */
@@ -34,11 +35,25 @@ const SPIELBERG: Readonly<Record<string, GroundTint>> = {
   tar_edge_02: DRY,
 };
 
+// Each brought to the same mown grass, from what its own picture averages (grey photographs need more than white ones).
+// "Grass" is the straw-pale verge; grassmap05 was tinted already, to a paler olive than the rest.
+const SACHSENRING: Readonly<Record<string, GroundTint>> = {
+  grassmap01: { was: [1, 1, 1], now: [0.343, 0.487, 0.144] },
+  grassmap02: { was: [1, 1, 1], now: [0.312, 0.442, 0.13] },
+  grassmap03: { was: [1, 1, 1], now: [0.323, 0.458, 0.135] },
+  grassmap04: { was: [1, 1, 1], now: [0.316, 0.439, 0.131] },
+  grassmap05: { was: [0.355, 0.384, 0.228], now: [0.226, 0.32, 0.094] },
+  grassmap06: { was: [1, 1, 1], now: [0.42, 0.623, 0.216] },
+  Grass: { was: [0.471, 0.479, 0.307], now: [0.14, 0.207, 0.066] },
+};
+
 /** By circuit id: a venue's layouts share its materials */
 const BY_CIRCUIT: Readonly<Record<string, Readonly<Record<string, GroundTint>>>> = {
   spielberg: SPIELBERG,
   spielberg_south: SPIELBERG,
   spielberg_inner: SPIELBERG,
+  sachsenring: SACHSENRING,
+  sachsenring_short: SACHSENRING,
 };
 
 /** Colours a loaded circuit's ground materials; returns how many it changed */
