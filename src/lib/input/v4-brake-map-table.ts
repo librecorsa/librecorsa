@@ -18,7 +18,7 @@ export const V4_BRAKE_WINDOWS: Readonly<Record<string, V4BrakeWindow>> = {
   "cat04": { free: 0.623, from: 0.948, lock: 0.989, bias: 0.62, front: 0.649, rear: null },
   "chaparral-2d": { free: 0.394, from: 0.812, lock: 0.901, bias: 0.63, front: 0.558, rear: 0.438 },
   "chaparral-2d-67": { free: 0.37, from: 0.81, lock: 0.888, bias: 0.63, front: 0.548, rear: null },
-  "copa-montana": { free: 0.229, from: 0.686, lock: 0.898, bias: 0.635, front: 0.498, rear: 0.335 },
+  "copa-montana": { free: 0.214, from: 0.686, lock: 0.89, bias: 0.635, front: 0.497, rear: 0.335 },
   "euronascar": { free: 0.274, from: 0.779, lock: 0.883, bias: 0.68, front: 0.573, rear: 0.341 },
   "f1-2007": { free: 0.207, from: 0.415, lock: 0.803, bias: 0.59, front: 0.343, rear: 0.293 },
   "f12026-car": { free: 0.274, from: 0.582, lock: 0.924, bias: 0.57, front: 0.45, rear: 0.381 },
