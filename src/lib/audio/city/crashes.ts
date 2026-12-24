@@ -28,8 +28,8 @@ export const crashLevel = (layer: number, ms: number): number => {
 
 /** What tyres and brakes do to a car's speed themselves (m/s2) */
 const PEDALS_MS2 = 25;
-/** The physics tells of a wall a frame or two after the speed is gone (s) */
-const LATE_S = 0.07;
+/** The physics tells of a wall a little after the speed is gone (s) */
+const LATE_S = 0.2;
 const KNOCK_GAP_S = 0.3;
 
 /** How hard the player's car hits what stands there: how much of its speed went at once as it touched a wall */
@@ -39,9 +39,15 @@ export class WallKnocks {
   private jump = 0;
   private ageS = 0;
   private sinceS = 1;
+  private lastAgainstS = 0;
 
-  /** Once a frame: how fast it hit something just now (m/s), or 0 */
-  step(vx: number, vz: number, touches: boolean, dtS: number): number {
+  /**
+   * Once a frame: how fast it hit something just now (m/s), or 0. `touches`: it touches a wall in the physics' newest
+   * step; `againstS`: how long it has in all (s), which a touch between two frames adds to
+   */
+  step(vx: number, vz: number, touches: boolean, againstS: number, dtS: number): number {
+    touches ||= againstS > this.lastAgainstS;
+    this.lastAgainstS = againstS;
     const lost = Math.hypot(vx - this.lastX, vz - this.lastZ) - PEDALS_MS2 * dtS;
     this.lastX = vx;
     this.lastZ = vz;

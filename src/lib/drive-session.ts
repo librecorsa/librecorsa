@@ -11618,7 +11618,8 @@ export class DriveSession {
       });
       if (citySound) {
         const { weather } = getTrackEnv();
-        if (driving) citySound.own(liveVel.x, liveVel.z, drivenTel().f12026?.wallContact === true, dtSeconds);
+        const walls = driving ? drivenTel().f12026 : undefined;
+        if (walls) citySound.own(liveVel.x, liveVel.z, walls.wallContact, walls.wallContactS, dtSeconds);
         citySound.update({
           context: audio?.context ?? null,
           output: audio?.output ?? null,

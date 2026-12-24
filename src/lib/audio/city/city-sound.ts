@@ -57,9 +57,9 @@ export class CitySound {
     this.built?.crashes.crash(crash);
   }
 
-  /** The player's car, once a frame of driving: its velocity (m/s), and whether it touches a wall */
-  own(vx: number, vz: number, touches: boolean, dtS: number): void {
-    const ms = this.knocks.step(vx, vz, touches, dtS);
+  /** The player's car, once a frame of driving: its velocity (m/s), whether it touches a wall and for how long it has (WallKnocks) */
+  own(vx: number, vz: number, touches: boolean, againstS: number, dtS: number): void {
+    const ms = this.knocks.step(vx, vz, touches, againstS, dtS);
     if (ms > 0) this.built?.crashes.knock(ms);
   }
 

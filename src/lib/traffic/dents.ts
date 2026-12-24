@@ -31,8 +31,8 @@ const SAME_COS = 0.75;
 export const DENT_SHAPE = { inPerM: 2.2, inM: 0.3, asideM: [0.45, 1.3], upM: [0.8, 1.4], upLess: 0.7 } as const;
 /** How bad it looks there: from, and per metre of depth */
 export const DENT_HURTS = { from: 0.35, perM: 3 } as const;
-/** From here on a lamp is broken, or a window, which has fallen out where it is worse by `band` */
-export const BREAKS = { lamp: 0.42, glass: 0.24, band: 0.07 } as const;
+/** From here on a lamp is broken, or a window: crazed all over (`eases` wide at its edge), and fallen out where it is worse by `band` */
+export const BREAKS = { lamp: 0.42, glass: 0.07, eases: 0.07, band: 0.27 } as const;
 
 const smooth = (from: number, to: number, v: number) => {
   const t = Math.min(Math.max((v - from) / (to - from), 0), 1);

@@ -61,10 +61,10 @@ export class CrashPieces {
       const glass = c.ms > GLASS_MS && roll < 0.3;
       if (glass) this.piece(GLASS, between(0.012, 0.026), 0);
       else if (roll < 0.5) this.piece(Math.random() < 0.2 ? AMBER : lens, between(0.02, 0.045), 2);
-      else if (roll < 0.76) this.piece(PLASTIC, between(0.04, 0.11), 2);
+      else if (roll < 0.76) this.piece(PLASTIC, between(0.03, 0.075), 2);
       else if (roll < 0.94) {
         const from = c.other && Math.random() < 0.5 ? c.other : car;
-        this.piece(paintOf(from.kind, from.paint, _paint).toArray() as unknown as Rgb, between(0.035, 0.1), 2);
+        this.piece(paintOf(from.kind, from.paint, _paint).toArray() as unknown as Rgb, between(0.025, 0.07), 2);
       } else this.piece(METAL, between(0.02, 0.04), 1);
       // Along with the car they come off, spread by the hit: most to its sides and up
       const side = between(-0.42, 0.42) * c.ms;

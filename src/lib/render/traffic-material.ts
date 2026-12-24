@@ -173,9 +173,9 @@ float lcNoise( vec3 p ) {
 		vec3 lcAt = vLcTrafficHurt.xyz;
 		float lcIs = floor( vLcTrafficGlow.w + 0.5 );
 		if ( lcIs == ${f(IS_GLASS)} ) {
-			// (a band of crazed glass round the hole it has fallen out of)
+			// (crazed all over, with a hole it has fallen out of where it was hit)
 			float lcWorn = lcHurt + 0.09 * ( lcNoise( lcAt * 9.0 ) - 0.5 );
-			float lcCrazed = step( ${f(BREAKS.glass)}, lcWorn );
+			float lcCrazed = smoothstep( ${f(BREAKS.glass)}, ${f(BREAKS.glass + BREAKS.eases)}, lcWorn );
 			float lcOut = step( ${f(BREAKS.glass + BREAKS.band)}, lcWorn );
 			vec3 lcPane = ${glsl(HURT_COLOR.crazed)} * ( 0.25 + 1.1 * lcNoise( lcAt * 85.0 ) );
 			diffuseColor.rgb = mix( diffuseColor.rgb, mix( lcPane, ${glsl(HURT_COLOR.hole)}, lcOut ), lcCrazed );

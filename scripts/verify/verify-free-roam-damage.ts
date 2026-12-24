@@ -161,15 +161,17 @@ console.log("What flies off");
 console.log("The player's own car against a wall");
 {
   const DT = 1 / 60;
-  const drive = (frames: [vx: number, vz: number, touches: boolean][]) => {
+  const drive = (frames: [vx: number, vz: number, touches: boolean, againstS?: number][]) => {
     const knocks = new WallKnocks();
-    return frames.map(([vx, vz, t]) => knocks.step(vx, vz, t, DT)).filter((ms) => ms > 0);
+    return frames.map(([vx, vz, t, againstS]) => knocks.step(vx, vz, t, againstS ?? 0, DT)).filter((ms) => ms > 0);
   };
   const cruise = Array.from({ length: 20 }, () => [15, 0, false] as [number, number, boolean]);
   const stop = drive([...cruise, [1, 0, false], [1, 0, true], [1, 0, true], [0.9, 0, true]]);
   check("into a wall: heard once, about as hard as the speed that went", stop.length === 1 && Math.abs(stop[0] - 14) < 1, stop.map((v) => v.toFixed(1)).join());
+  const glance = drive([...cruise, [12, 4, false, 0.002], ...cruise.map(() => [12, 4, false, 0.002] as [number, number, boolean, number])]);
+  check("a glance off one between two frames is heard too", glance.length === 1 && glance[0] > 4 && glance[0] < 5, glance.map((v) => v.toFixed(1)).join());
   check("braking hard is no hit, nor is rubbing along a wall", drive([...cruise, ...Array.from({ length: 60 }, (_, i) => [15 - i * 0.2, 0, i > 20] as [number, number, boolean])]).length === 0);
-  check("a car put somewhere else has hit nothing", drive([...cruise, [0, 0, false], ...Array.from({ length: 10 }, () => [0, 0, false] as [number, number, boolean]), [0, 0, true]]).length === 0);
+  check("a car put somewhere else has hit nothing", drive([...cruise, [0, 0, false], ...Array.from({ length: 15 }, () => [0, 0, false] as [number, number, boolean]), [0, 0, true]]).length === 0);
 }
 
 console.log("The setting");

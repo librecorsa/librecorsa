@@ -149,9 +149,9 @@ registerNodePatch("traffic-cars", (material, ...args) => {
         If(hurt.w.greaterThan(0.01), () => {
           const what = floor(glow.w.add(0.5)).toVar();
           If(what.equal(IS_GLASS), () => {
-            // (a band of crazed glass round the hole it has fallen out of)
+            // (crazed all over, with a hole it has fallen out of where it was hit)
             const worn = hurt.w.add(noise(hurt.xyz.mul(9.0)).sub(0.5).mul(0.09)).toVar();
-            const crazed = step(BREAKS.glass, worn).toVar();
+            const crazed = smoothstep(BREAKS.glass, BREAKS.glass + BREAKS.eases, worn).toVar();
             const out = step(BREAKS.glass + BREAKS.band, worn).toVar();
             const pane = colour(HURT_COLOR.crazed).mul(noise(hurt.xyz.mul(85.0)).mul(1.1).add(0.25));
             diffuseColor.rgb.assign(mix(diffuseColor.rgb, mix(pane, colour(HURT_COLOR.hole), out), crazed));
