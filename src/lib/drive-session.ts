@@ -4113,9 +4113,10 @@ export class DriveSession {
     });
     /**
      * The car that was on screen when another was picked on the title screen: kept in the scene as it stood, the new
-     * one hidden, until the new model is in (car-swap-hold.ts). Never more than this one beside the session's own
+     * one hidden, until the new model is in (car-swap-hold.ts). Never more than this one beside the session's own.
+     * `extras`: its screens and mirrors, which go when it does
      */
-    let outgoingRig: { rig: SimCarRig; untilMs: number } | null = null;
+    let outgoingRig: { rig: SimCarRig; untilMs: number; extras: { dispose(): void }[] } | null = null;
     /**
      * The page's "Preparing car" cover over the showroom, where the old car could not be kept (light car memory,
      * WebGPU): wanted from the switch, `shown` once it has taken long enough to be worth a cover
@@ -4133,6 +4134,7 @@ export class DriveSession {
       // Its model is in: its programs and textures too, with the car on screen still drawn meanwhile (carArrived)
       if (!force && inGarage() && !gpuLost && nowMs < out.untilMs && !carArrived()) return;
       outgoingRig = null;
+      for (const x of out.extras) x.dispose();
       out.rig.dispose();
       disposeTree(out.rig.root);
       out.rig.root.removeFromParent();
@@ -4257,18 +4259,16 @@ export class DriveSession {
       if (car === carRigCar && !rebuild) return;
       const switchT0 = performance.now();
       const fromCar = carRigCar;
-      // The cockpit extras belong to the old body
-      wheelDisplay?.dispose();
+      // The cockpit extras belong to the old body, and stay on it for as long as it is up: taken off, they put the
+      // model's own screens and glass back, whose programs and textures (a 2048 px one on the GT3) the garage's next
+      // frame then had to bring up, all for a car on its way out
+      const extras = [wheelDisplay, wingMirrors, plainMirrors, gt3Dash, portedDash].filter((x) => x !== null);
       wheelDisplay = null;
-      wingMirrors?.dispose();
       wingMirrors = null;
-      plainMirrors?.dispose();
       plainMirrors = null;
       lc26ExtrasFor = null;
       portedMirrorsFor = null;
-      gt3Dash?.dispose();
       gt3Dash = null;
-      portedDash?.dispose();
       portedDash = null;
       dropHeadlights(carHeadlights);
       reflectionProbe.untrack(carRig.root);
@@ -4276,11 +4276,12 @@ export class DriveSession {
       // picked while another is still loading replaces that one, which was never shown
       const keepNow = keepsOutgoingCar({ phase: appPhaseNow, lightMemory: lightCarMemory(), webgpu: prepared !== null, modelShown: carRig.getCameraAnchors() !== null });
       if (switchDisposes(outgoingRig !== null, keepNow) === "current") {
+        for (const x of extras) x.dispose();
         carRig.dispose();
         // Free the old car's GPU memory: switching cars otherwise stacks every model's textures on the GPU
         disposeTree(carRig.root);
       } else {
-        outgoingRig = { rig: carRig, untilMs: switchT0 + CAR_MODEL_WAIT_MS };
+        outgoingRig = { rig: carRig, untilMs: switchT0 + CAR_MODEL_WAIT_MS, extras };
       }
       livery = resolveLivery(settings.liveryId, settings.customLivery, car);
       carRig = createCarRig(car);
