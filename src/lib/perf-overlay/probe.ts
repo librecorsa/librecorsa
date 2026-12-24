@@ -14,7 +14,7 @@ import type * as THREE from "three";
 import type { GpuLayer } from "../render/gpu-layer";
 import { hudClock } from "./hud-clock";
 import type { PerfOverlayLevel } from "./levels";
-import { FrameRing, type FrameStats } from "./stats";
+import { FrameRing, ScreenRate, type FrameStats } from "./stats";
 
 /** One drawn frame in this many is timed on the graphics card */
 const GPU_SAMPLE_EVERY = 10;
@@ -157,7 +157,8 @@ export interface PerfProbeDeps {
   drawnAtMs: () => number;
   /** How old the worker's state the car was drawn from is (ms), or null while the page runs the car */
   stateAgeMs: () => number | null;
-  gauges: () => PerfGauges;
+  /** (the probe measures the screen's rate itself) */
+  gauges: () => Omit<PerfGauges, "screenHz">;
 }
 
 interface RenderInfo {
@@ -168,6 +169,8 @@ interface RenderInfo {
 
 export class PerfProbe {
   private readonly ring = new FrameRing();
+  private readonly screen = new ScreenRate();
+  private prevTurnMs = -1;
   private readonly stats: FrameStats = { fps: 0, frameMs: 0, avgFps: 0, lowFps: 0, worstMs: 0, hitchMs: 0 };
   private readonly advanced: boolean;
   private readonly restore: (() => void)[] = [];
@@ -284,6 +287,11 @@ export class PerfProbe {
 
   /** One turn of the frame loop, with the probe round it */
   run(loop: (nowMs: number) => void, nowMs: number): void {
+    // (every animation frame, drawn or not: a frame limit doesn't slow the screen)
+    if (this.prevTurnMs >= 0) this.screen.add(nowMs - this.prevTurnMs);
+    this.prevTurnMs = nowMs;
+    // How old the state is as the frame starts on it, before the frame's own work
+    const age = this.advanced ? this.deps.stateAgeMs() : null;
     const sample = this.gpu !== null && this.gpuSampleIn === 0;
     if (this.advanced) {
       if (sample) this.gpu!.begin();
@@ -302,7 +310,6 @@ export class PerfProbe {
           this.judgeFrameMs += intervalMs;
           this.judgeFrames++;
         }
-        const age = this.deps.stateAgeMs();
         if (age !== null) {
           this.ageMs += Math.max(0, age);
           this.ages++;
@@ -368,7 +375,7 @@ export class PerfProbe {
     }
     let advanced = this.reading;
     if (advanced && (this.verdict.unusable || !this.verdict.seen)) advanced = { ...advanced, gpuMs: null };
-    return { frames: this.stats, gauges: this.deps.gauges(), advanced };
+    return { frames: this.stats, gauges: { ...this.deps.gauges(), screenHz: this.screen.hz }, advanced };
   }
 
   columns(nowMs: number, out: Float32Array): void {

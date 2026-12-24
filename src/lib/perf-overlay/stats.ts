@@ -89,3 +89,37 @@ export class FrameRing {
     }
   }
 }
+
+/** A window this many animation frames long is looked at for the screen's rate */
+const RATE_FRAMES = 60;
+
+/**
+ * The screen's own rate, from the animation frames' intervals: the shortest average of a stretch that dropped no
+ * frame. An average, not a percentile: a browser's frame times wobble by a millisecond or two either way (a 120 Hz
+ * screen gave 6.7 and 10 ms in turn), and the shortest tenth of them reads a screen faster than it is
+ */
+export class ScreenRate {
+  private sum = 0;
+  private max = 0;
+  private count = 0;
+  private bestMs = Infinity;
+
+  add(intervalMs: number): void {
+    if (!(intervalMs > 0) || intervalMs > 250) {
+      this.sum = this.max = this.count = 0;
+      return;
+    }
+    this.sum += intervalMs;
+    this.max = Math.max(this.max, intervalMs);
+    if (++this.count < RATE_FRAMES) return;
+    const mean = this.sum / this.count;
+    // (a dropped frame is two screen frames long: even with half of them dropped it is 1.33 times the average)
+    if (this.max < mean * 1.3) this.bestMs = Math.min(this.bestMs, mean);
+    this.sum = this.max = this.count = 0;
+  }
+
+  /** Null until a stretch without a dropped frame was seen */
+  get hz(): number | null {
+    return Number.isFinite(this.bestMs) ? 1000 / this.bestMs : null;
+  }
+}

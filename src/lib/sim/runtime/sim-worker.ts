@@ -172,7 +172,8 @@ scope.onmessage = (event) => {
     }
     // Flush lockstep perf after excluding any preceding stop time from `perf.sinceMs`
     if (framed && perf) {
-      recordPerf(lastInputsMs, 0, lastInputsMs - startMs);
+      // (the frame's time in ticks: the overlay's time per step)
+      recordPerf(lastInputsMs, (command.frame?.dtS ?? 0) / SIM_TICK_S, lastInputsMs - startMs);
     }
   }
 };

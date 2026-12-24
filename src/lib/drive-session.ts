@@ -4751,7 +4751,7 @@ export class DriveSession {
      * session are asked for later (by then everything they name is set up)
      */
     let overlay: PerfProbe | null = null;
-    const overlayGauges = (): PerfGauges => {
+    const overlayGauges = (): Omit<PerfGauges, "screenHz"> => {
       const g = settings.graphics;
       let pingMs: number | null = null;
       let lossPct: number | null = null;
@@ -4765,7 +4765,6 @@ export class DriveSession {
         width,
         height,
         renderer: gpuLayer.backend === "webgl" ? "WebGL" : gpuLayer.backend === "webgpu" ? "WebGPU" : "WebGPU (WebGL2)",
-        screenHz: displayRate.measured ? 1000 / displayRate.intervalMs : null,
         fpsCap: pacer.cap,
         auto: g.autoQuality ? { level: governor.level, floor: governor.floor } : null,
         pingMs,

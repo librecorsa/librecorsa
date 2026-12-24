@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { hudClock } from '../../src/lib/perf-overlay/hud-clock';
 import { PERF_OVERLAY_LEVELS } from '../../src/lib/perf-overlay/levels';
 import { PerfProbe, judgeGpuTime, type GpuVerdict, type PerfProbeDeps, type PerfSnapshot } from '../../src/lib/perf-overlay/probe';
-import { FrameRing, PERF_WINDOW_MS, type FrameStats } from '../../src/lib/perf-overlay/stats';
+import { FrameRing, PERF_WINDOW_MS, ScreenRate, type FrameStats } from '../../src/lib/perf-overlay/stats';
 import { compactCount, perfRows, type PerfText } from '../../src/lib/perf-overlay/view';
 import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
 
@@ -65,6 +65,19 @@ check('the graph: the slowest frame stays visible, the newest at the right', Mat
 ring.add(now + 5000, 5000);
 ring.summary(now + 5000, stats);
 check('a hidden tab\'s gap is not a frame', stats.worstMs < 2000);
+
+// ---- The screen's rate
+
+const rateOf = (intervals: number[]) => {
+  const rate = new ScreenRate();
+  for (const ms of intervals) rate.add(ms);
+  return rate.hz;
+};
+const wobbly = Array.from({ length: 600 }, (_, i) => (i % 20 === 0 ? 6.7 : i % 20 === 1 ? 9.96 : 8.33));
+check('a 120 Hz screen whose frame times wobble reads 120', Math.round(rateOf(wobbly) ?? 0) === 120, String(rateOf(wobbly)?.toFixed(1)));
+const dropping = Array.from({ length: 600 }, (_, i) => (i % 3 === 0 ? 16.67 : 8.33));
+check('stretches with dropped frames are not read', rateOf(dropping) === null);
+check('the fastest steady stretch wins', Math.round(rateOf([...Array(60).fill(16.67), ...wobbly, ...Array(120).fill(33.33)]) ?? 0) === 120);
 
 // ---- The rows
 
