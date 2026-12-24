@@ -1,6 +1,8 @@
 import * as THREE from "three";
+import { patchStandIn } from "./depth-prepass";
 import { applyNodePatch } from "./node-patches";
-import { patchShader } from "./shader-patch";
+import { patchShader, type ShaderPatch } from "./shader-patch";
+import { chainShaderPatch } from "./venue-night-lighting";
 
 /** Leaves' specular against the stock material's, and how much each mip level the map is sampled at scales the alpha */
 const SPECULAR = 0.2;
@@ -19,6 +21,20 @@ const THROUGH_TINT: readonly [number, number, number] = [1.08, 1.12, 0.55];
  */
 const CROWN_UP = 0.6;
 const CROWN_AMBIENT = 1.45;
+
+/** The leaves' share of each pixel, in the shaded draw and in its stand-in in the depth pre-pass */
+const LEAF_ALPHA: ShaderPatch = [
+  "#include <alphatest_fragment>",
+  /* glsl */ `
+#ifdef USE_MAP
+	vec2 leafTexel = vMapUv * vec2( textureSize( map, 0 ) );
+	vec2 leafDx = dFdx( leafTexel );
+	vec2 leafDy = dFdy( leafTexel );
+	float leafMip = max( 0.0, 0.5 * log2( max( max( dot( leafDx, leafDx ), dot( leafDy, leafDy ) ), 1e-8 ) ) );
+	diffuseColor.a *= 1.0 + leafMip * ${ALPHA_PER_MIP};
+#endif
+#include <alphatest_fragment>`,
+];
 
 /**
  * Leaf cards (Rwanda's instanced foliage, scenery-instances.ts, and the converted circuits' alpha-tested
@@ -79,21 +95,15 @@ export function leafShading(mat: THREE.Material): void {
 	iblIrradiance *= ${CROWN_AMBIENT.toFixed(2)};
 #endif`,
       ],
-      [
-        "#include <alphatest_fragment>",
-        /* glsl */ `
-#ifdef USE_MAP
-	vec2 leafTexel = vMapUv * vec2( textureSize( map, 0 ) );
-	vec2 leafDx = dFdx( leafTexel );
-	vec2 leafDy = dFdy( leafTexel );
-	float leafMip = max( 0.0, 0.5 * log2( max( max( dot( leafDx, leafDx ), dot( leafDy, leafDy ) ), 1e-8 ) ) );
-	diffuseColor.a *= 1.0 + leafMip * ${ALPHA_PER_MIP};
-#endif
-#include <alphatest_fragment>`,
-      ],
+      LEAF_ALPHA,
     ], "scenery leaves");
   };
   std.customProgramCacheKey = () => "scenery-leaf-v4";
   std.needsUpdate = true;
+  patchStandIn(std, (standIn) =>
+    chainShaderPatch(standIn, "leaf-alpha", (shader) => {
+      shader.fragmentShader = patchShader(shader.fragmentShader, [LEAF_ALPHA], "leaf stand-in");
+    })
+  );
   applyNodePatch("leaf-shading", std, { specular: SPECULAR, alphaPerMip: ALPHA_PER_MIP });
 }
