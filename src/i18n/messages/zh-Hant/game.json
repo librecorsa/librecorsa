@@ -1211,6 +1211,8 @@
   "trackGate": {
     "safeStart": "偵測到 GPU 重設，已啟用安全啟動模式。",
     "graphicsLow": "偵測到 GPU 重設，畫質已自動調整為「低」。",
+    "recoveredCrash": "LibreCorsa 當掉了，因此桌面應用程式已重新開啟。這次啟動使用較安全的圖形設定：WebGL 與「低」畫質。你可以在設定中變更。",
+    "recoveredHang": "LibreCorsa 沒有回應，因此桌面應用程式已重新開啟。這次啟動使用較安全的圖形設定：WebGL 與「低」畫質。你可以在設定中變更。",
     "weakGpu": "已依這張顯示卡將畫質設為「低」並開啟自動畫質，可在設定中更改。",
     "loadFailedStaying": "賽道載入失敗，維持在 {circuit}。",
     "loadFailedDefault": "賽道載入失敗，已載入預設賽道 {circuit}。",
@@ -1357,5 +1359,35 @@
     "leftForAi": "已取消線上賽事報名：你正在與 AI 比賽",
     "leftForCareer": "已取消線上賽事報名，進入生涯模式",
     "gridSoon": "30 秒後就位：賽事會將你送上起跑格"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "在選單中",
+      "garage": "在車庫中",
+      "practice": "{circuit} 練習賽",
+      "qualifying": "{circuit} 排位賽",
+      "race": "{circuit} 正賽",
+      "onlineRace": "{circuit} 線上比賽",
+      "replay": "正在觀看 {circuit} 的重播",
+      "lap": "第 {lap} 圈",
+      "lapOf": "第 {lap}/{total} 圈",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "已儲存 {name}",
+      "showInFolder": "在資料夾中顯示",
+      "failed": "無法將檔案儲存到你的 LibreCorsa 資料夾，因此已改為下載。"
+    },
+    "wheel": {
+      "connected": "方向盤已連接：{name}。原生力回饋已開啟。",
+      "disconnected": "方向盤已中斷連線。",
+      "busy": "另一個應用程式正在使用方向盤的力回饋。"
+    },
+    "drop": {
+      "title": "放開即可加入模組",
+      "hint": "包含賽道、車輛或模組包的 .zip、.7z 或 .rar 壓縮檔",
+      "notAccepted": "這裡只能拖放 .zip、.7z 和 .rar 壓縮檔。請先將資料夾壓縮成 ZIP。",
+      "oneAtATime": "一次只能拖放一個壓縮檔。"
+    }
   }
 }

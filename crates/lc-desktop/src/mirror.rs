@@ -13,6 +13,10 @@
 //! - everything else (models, textures, sounds, track data, which keep their names when they change) is asked about
 //!   once per path per launcher run, like `public/sw.js` does for hosted files.
 //!
+//! The site's hosted content ([`HOSTED_FOLDERS`]) is kept here and nowhere else in the desktop app: it is sent with
+//! `Cache-Control: no-store` (no copy in the browser's HTTP cache, and `public/sw.js` doesn't keep a copy of its own),
+//! and [`Mirror::probe_file`] and [`Mirror::keep_file`] let "Download all" fetch it ahead ([`crate::offline`]).
+//!
 //! A download is streamed to the browser while it is written to a temporary file, renamed into place once whole, so a
 //! cut download never leaves a broken copy. A 404 from the site drops the kept copy. A 5xx, a network error or no
 //! answer within the header timeout serves the kept copy (else the seed); after a network error the site is taken as
@@ -37,6 +41,12 @@ use tokio::io::AsyncWriteExt;
 use crate::cli::DEFAULT_SITE;
 use crate::net::{self, HttpClient};
 use crate::server::{self, RangeAsk};
+
+/// The site's folders of hosted content (`cloudflare/proxy-guard.js`): cars, circuits and music. The desktop app keeps
+/// these on disk for offline play, and "Remove downloaded content" removes these and nothing else.
+pub const HOSTED_FOLDERS: [&str; 5] = ["cars", "tracks", "lc26", "gt3", "music"];
+/// A download that brings nothing for this long is given up.
+const STALLED_AFTER: Duration = Duration::from_secs(60);
 
 /// How long the site has to start answering (a body then takes what it takes).
 pub const UPSTREAM_HEADER_TIMEOUT: Duration = Duration::from_secs(6);
@@ -134,10 +144,25 @@ pub enum SiteKind {
 /// The files at the site's root that say which build is current.
 const BUILD_FILES: [&str; 4] = ["offline-manifest.json", "build.json", "sw.js", "manifest.webmanifest"];
 
+/// Whether `url_path` (decoded, as `/cars/…`) is one of the site's hosted files.
+#[must_use]
+pub fn is_hosted_path(url_path: &str) -> bool {
+    let mut parts = url_path.trim_start_matches('/').split('/');
+    let folder = parts.next().unwrap_or_default();
+    parts.next().is_some() && HOSTED_FOLDERS.contains(&folder)
+}
+
+/// Whether `name` is a circuit's model whose name carries the hash of its contents (`public/sw.js`
+/// `IMMUTABLE_ASSET`), so a kept copy is current for as long as it is kept.
+fn content_hashed_model(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("tracks/").and_then(|n| n.strip_suffix(".glb")) else { return false };
+    rest.rsplit_once('.').is_some_and(|(_, hash)| hash.len() >= 8 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// How often the site is asked about a request for `url_path`, kept as `name` ([`cache_name`]).
 #[must_use]
 pub fn classify(url_path: &str, name: &str, headers: &HeaderMap) -> SiteKind {
-    if url_path.starts_with("/_next/static/") {
+    if url_path.starts_with("/_next/static/") || content_hashed_model(name) {
         return SiteKind::Immutable;
     }
     if headers.get("sec-fetch-mode").is_some_and(|v| v.as_bytes() == b"navigate") || BUILD_FILES.contains(&name) {
@@ -373,6 +398,16 @@ impl Mirror {
     /// Answers a GET or HEAD for one of the site's paths (`url_path`, decoded; `uri` as the browser sent it) from the
     /// site, the cache, the seed in `game_dir` or the export's 404 page, as the module's rules say.
     pub async fn serve(self: &Arc<Self>, game_dir: &Path, url_path: &str, method: &Method, uri: &Uri, headers: &HeaderMap) -> Response {
+        let mut res = self.answer(game_dir, url_path, method, uri, headers).await;
+        // A hosted file this folder keeps has no second copy in the browser
+        let status = res.status();
+        if self.cache.is_some() && is_hosted_path(url_path) && (status.is_success() || status == StatusCode::NOT_MODIFIED) {
+            res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        }
+        res
+    }
+
+    async fn answer(self: &Arc<Self>, game_dir: &Path, url_path: &str, method: &Method, uri: &Uri, headers: &HeaderMap) -> Response {
         let head = method == Method::HEAD;
         let Some((segs, trailing)) = server::split_path(url_path) else {
             return server::not_found(game_dir, headers, head).await;
@@ -535,6 +570,136 @@ impl Mirror {
         out
     }
 
+    /// Forgets that this run has checked the hosted files with the site, after they were removed.
+    pub fn forget_hosted(&self) {
+        self.run().checked.retain(|name| !is_hosted_path(&format!("/{name}")));
+    }
+
+    /// Asks the site about the file at `url_path` (a URL path as a page writes it, percent-encoded) without reading
+    /// it: what [`Self::keep_file`] would do for it.
+    ///
+    /// # Errors
+    /// As [`Self::keep_file`].
+    pub async fn probe_file(&self, url_path: &str) -> Result<Probe, KeepError> {
+        let (name, uri, kept) = self.locate(url_path)?;
+        let res = self.ask(&Method::HEAD, &uri, kept.as_ref()).await?;
+        let status = res.status();
+        if let Some(size) = self.still_current(&name, status, res.headers(), kept) {
+            return Ok(Probe::Current(size));
+        }
+        match status {
+            StatusCode::OK => Ok(Probe::Fetch(declared_size(res.headers()))),
+            StatusCode::NOT_FOUND | StatusCode::GONE => Ok(Probe::Missing),
+            other => Err(KeepError::Status(other.as_u16())),
+        }
+    }
+
+    /// Brings the kept copy of the file at `url_path` up to date: downloaded to `tmp/` and renamed into place once
+    /// whole, or left as it is when the site says it is current. `progress` hears each piece's size. Dropping the
+    /// future cancels the download and removes the temporary file.
+    ///
+    /// # Errors
+    /// When there is nowhere to keep it, the site is never asked (`--offline`) or can't be reached (the back-off then
+    /// starts), it answers something else than the file, the download comes short or the disk won't take it.
+    pub async fn keep_file(&self, url_path: &str, progress: &(dyn Fn(u64) + Send + Sync)) -> Result<Kept, KeepError> {
+        let (name, uri, kept) = self.locate(url_path)?;
+        let cache = self.cache.as_ref().ok_or(KeepError::NoCache)?;
+        let res = self.ask(&Method::GET, &uri, kept.as_ref()).await?;
+        let status = res.status();
+        if let Some(size) = self.still_current(&name, status, res.headers(), kept) {
+            return Ok(Kept::Current(size));
+        }
+        if status == StatusCode::NOT_FOUND || status == StatusCode::GONE {
+            cache.drop_kept(&name);
+            return Ok(Kept::Missing);
+        }
+        let (parts, mut body) = res.into_parts();
+        if status != StatusCode::OK {
+            return Err(KeepError::Status(status.as_u16()));
+        }
+        let h = &parts.headers;
+        let encoded = h.get(header::CONTENT_ENCODING).is_some_and(|v| !v.as_bytes().eq_ignore_ascii_case(b"identity"));
+        if !keepable(status, h) || encoded {
+            return Err(KeepError::NotKeepable);
+        }
+        let (length, stated) = (content_length(h), header_str(h, &X_FILE_SIZE).and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0));
+        let meta = KeptMeta {
+            etag: header_str(h, &header::ETAG).unwrap_or_default().to_owned(),
+            last_modified: header_str(h, &header::LAST_MODIFIED).unwrap_or_default().to_owned(),
+            content_type: header_str(h, &header::CONTENT_TYPE).unwrap_or_default().to_owned(),
+            ..KeptMeta::default()
+        };
+        let (file, path) = cache.create().map_err(|e| KeepError::Io(e.to_string()))?;
+        // Declared before the file, so it is closed by the time the guard removes it
+        let mut unfinished = RemoveOnDrop(Some(path));
+        let mut file = tokio::fs::File::from_std(file);
+        let mut n = 0u64;
+        loop {
+            let frame = match tokio::time::timeout(STALLED_AFTER, body.frame()).await {
+                Err(_) => return Err(self.unreachable("the download stalled".to_owned())),
+                Ok(None) => break,
+                Ok(Some(Err(e))) => return Err(self.unreachable(e.to_string())),
+                Ok(Some(Ok(frame))) => frame,
+            };
+            let Ok(data) = frame.into_data() else { continue };
+            file.write_all(&data).await.map_err(|e| KeepError::Io(e.to_string()))?;
+            n += data.len() as u64;
+            progress(data.len() as u64);
+        }
+        file.flush().await.map_err(|e| KeepError::Io(e.to_string()))?;
+        drop(file);
+        if length.is_some_and(|l| l != n) || stated.is_some_and(|s| s != n) {
+            return Err(KeepError::Short);
+        }
+        let Some(tmp) = unfinished.0.take() else { return Err(KeepError::Io("no temporary file".to_owned())) };
+        cache.commit(&tmp, &name, meta).map_err(|e| KeepError::Io(e.to_string()))?;
+        self.set_checked(&name);
+        Ok(Kept::Downloaded(n))
+    }
+
+    /// The cache name, the request's URI and the kept record of the file at `url_path`.
+    fn locate(&self, url_path: &str) -> Result<(String, Uri, Option<KeptMeta>), KeepError> {
+        let cache = self.cache.as_ref().ok_or(KeepError::NoCache)?;
+        if self.offline {
+            return Err(KeepError::Offline);
+        }
+        let uri: Uri = url_path.parse().map_err(|_| KeepError::BadPath)?;
+        let decoded = server::percent_decode(uri.path()).ok_or(KeepError::BadPath)?;
+        let (segs, trailing) = server::split_path(&decoded).ok_or(KeepError::BadPath)?;
+        let name = cache_name(&segs, trailing);
+        let kept = cache.open(&name).map(|k| k.meta);
+        Ok((name, uri, kept))
+    }
+
+    /// One request to the site for [`Self::probe_file`] and [`Self::keep_file`], minding the back-off.
+    async fn ask(&self, method: &Method, uri: &Uri, kept: Option<&KeptMeta>) -> Result<hyper::Response<Incoming>, KeepError> {
+        if self.is_down() {
+            return Err(KeepError::Unreachable("the site was out of reach a moment ago".to_owned()));
+        }
+        match self.fetch(method, uri, &HeaderMap::new(), kept, false).await {
+            Ok(res) => {
+                self.mark_up();
+                Ok(res)
+            }
+            Err(e) => Err(self.unreachable(e)),
+        }
+    }
+
+    fn unreachable(&self, why: String) -> KeepError {
+        self.mark_down(&why);
+        KeepError::Unreachable(why)
+    }
+
+    /// The kept copy's size when the site's answer says it is the current one.
+    fn still_current(&self, name: &str, status: StatusCode, headers: &HeaderMap, kept: Option<KeptMeta>) -> Option<u64> {
+        let meta = kept?;
+        let current = status == StatusCode::NOT_MODIFIED || (status == StatusCode::OK && same_version(headers, &meta));
+        current.then(|| {
+            self.set_checked(name);
+            u64::try_from(meta.size).unwrap_or(0)
+        })
+    }
+
     /// Answers with the site's answer as it is (status, the headers a file needs, the body), keeping nothing.
     fn pass_on(&self, url_path: &str, head: bool, res: hyper::Response<Incoming>) -> Response {
         let (parts, body) = res.into_parts();
@@ -558,6 +723,60 @@ impl Mirror {
         let cc = if parts.status.is_success() { server::cache_control(url_path) } else { "no-store" };
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cc));
         out
+    }
+}
+
+/// What [`Mirror::keep_file`] would do with a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Probe {
+    /// The kept copy is current (its size)
+    Current(u64),
+    /// It has to be downloaded (its size, when the site states it)
+    Fetch(Option<u64>),
+    /// The site has no such file
+    Missing,
+}
+
+/// What [`Mirror::keep_file`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// The kept copy was current (its size)
+    Current(u64),
+    /// Downloaded and kept (its size)
+    Downloaded(u64),
+    /// The site has no such file (a kept one is dropped)
+    Missing,
+}
+
+/// Why a file couldn't be kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeepError {
+    /// There is no folder to keep it in
+    NoCache,
+    /// The launcher never contacts the site (`--offline`)
+    Offline,
+    /// Not a path on the site
+    BadPath,
+    /// The site can't be reached, or the download stalled or broke off
+    Unreachable(String),
+    /// The site answered something else than the file
+    Status(u16),
+    /// The site asks that it isn't stored, or sent it encoded
+    NotKeepable,
+    /// Shorter or longer than the site said
+    Short,
+    /// The disk won't take it
+    Io(String),
+}
+
+/// Removes a temporary file unless it was taken out: a download cancelled or failed half way.
+struct RemoveOnDrop(Option<PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        if let Some(p) = self.0.take() {
+            let _ = std::fs::remove_file(p);
+        }
     }
 }
 
@@ -732,6 +951,11 @@ fn header_str<'a>(h: &'a HeaderMap, k: &HeaderName) -> Option<&'a str> {
 
 fn content_length(h: &HeaderMap) -> Option<u64> {
     header_str(h, &header::CONTENT_LENGTH).and_then(|v| v.trim().parse().ok())
+}
+
+/// The whole file's size as the site states it: X-File-Size, else Content-Length.
+fn declared_size(h: &HeaderMap) -> Option<u64> {
+    header_str(h, &X_FILE_SIZE).and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0).or_else(|| content_length(h))
 }
 
 fn copy_headers(dst: &mut HeaderMap, src: &HeaderMap, names: &[HeaderName]) {
@@ -920,6 +1144,48 @@ impl SiteCache {
         done
     }
 
+    /// How many of the site's hosted files are kept, and their size.
+    #[must_use]
+    pub fn hosted_usage(&self) -> (u64, u64) {
+        fn walk(dir: &Path, total: &mut (u64, u64)) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for entry in entries.flatten() {
+                // Not followed: a link in the folder is none of the site's files
+                let Ok(kind) = entry.file_type() else { continue };
+                if kind.is_dir() {
+                    walk(&entry.path(), total);
+                } else if kind.is_file() {
+                    total.0 += 1;
+                    total.1 += entry.metadata().map_or(0, |m| m.len());
+                }
+            }
+        }
+        let mut total = (0, 0);
+        for folder in HOSTED_FOLDERS {
+            walk(&self.root.join("files").join(folder), &mut total);
+        }
+        total
+    }
+
+    /// Removes the kept copies of the site's hosted files, and nothing else: the pages and scripts stay, and so does
+    /// whatever else is in the data folder.
+    ///
+    /// # Errors
+    /// When a folder can't be removed.
+    pub fn remove_hosted(&self) -> io::Result<()> {
+        let _held = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        for folder in HOSTED_FOLDERS {
+            // The records first: a file without its record is never served
+            for part in ["meta", "files"] {
+                match std::fs::remove_dir_all(self.root.join(part).join(folder)) {
+                    Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Removes the kept copy of `name`, record first.
     pub fn drop_kept(&self, name: &str) {
         let _held = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
@@ -969,6 +1235,26 @@ mod tests {
         ] {
             let (segs, trailing) = server::split_path(p).unwrap();
             assert_eq!(cache_name(&segs, trailing), want, "{p}");
+        }
+    }
+
+    #[test]
+    fn hosted_paths() {
+        for p in ["/cars/a/model/a.glb", "/tracks/x/track_data.json", "/lc26/audio/a.ogg", "/gt3/model/m.glb", "/music/air.mp3"] {
+            assert!(is_hosted_path(p), "{p}");
+        }
+        for p in ["/cars", "/music", "/audio/ui/a.ogg", "/play", "/_next/static/a.js", "/wasm/a.wasm", "/carsx/a"] {
+            assert!(!is_hosted_path(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn hashed_models_are_immutable() {
+        for n in ["tracks/las_vegas/las_vegas.25c79e3f.glb", "tracks/vir/vir.shared.1de325a9.glb", "tracks/monaco/monaco.ktx2.60cb8a7b.glb"] {
+            assert!(content_hashed_model(n), "{n}");
+        }
+        for n in ["tracks/monaco/monaco.glb", "tracks/monaco/monaco.ktx2.glb", "cars/a/model/a.25c79e3f.glb", "tracks/x/x.abcdefg.glb", "tracks/x/x.zzzzzzzz.glb"] {
+            assert!(!content_hashed_model(n), "{n}");
         }
     }
 

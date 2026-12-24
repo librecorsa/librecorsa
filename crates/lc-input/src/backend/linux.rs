@@ -19,7 +19,7 @@ use evdev::{Device, FFEffect, FFEffectCode, FFEffectData, FFEffectKind, FFEnvelo
 use super::evdev_ff::{self, DIRECTION_X, EBUSY_MESSAGE, REPLAY_INFINITE_MS};
 use super::hid_wheels::HidLink;
 use super::logitech_kf::{LossTracker, PacketOutcome};
-use super::{BackendError, DeviceFilter, DeviceInfo, FfbBackend, FfbDevice, OpenOptions};
+use super::{BackendError, DeviceFilter, DeviceInfo, FfbBackend, FfbDevice, OpenOptions, RangeRequest};
 use crate::devices::{FfbProtocolKind, ffb_protocol};
 use crate::dualsense::Transport;
 
@@ -124,6 +124,48 @@ fn busy_or(e: &io::Error, what: &str, name: &str) -> BackendError {
     }
 }
 
+/// The rotation file hid-lg4ff gives a classic Logitech wheel (`Documentation/ABI/testing/sysfs-driver-hid-logitech-lg4ff`:
+/// reads the current rotation, takes a new one within the wheel's range); `None` for any other wheel, whose driver's
+/// files this backend doesn't speak for.
+fn lg4ff_range_file(node: &Path, info: &DeviceInfo) -> Option<PathBuf> {
+    matches!(ffb_protocol(info.vendor_id, info.product_id), FfbProtocolKind::LogitechClassic { .. })
+        .then(|| sysfs_of(node).join("device/device/range"))
+}
+
+/// Sets `want` through `file`; the rotation set, as the driver reads it back, and the one to put back (the file's own
+/// before, else the player's). `None` when the driver didn't take it: the driver ignores a rotation it can't apply.
+fn set_range_file(file: &Path, want: RangeRequest, name: &str, notes: &mut Vec<String>) -> Option<(u16, u16)> {
+    let read = || fs::read_to_string(file).ok().and_then(|s| s.trim().parse::<u16>().ok());
+    let before = read();
+    let deg = super::lg4ff::range_deg(want.deg);
+    match fs::write(file, format!("{deg}\n")) {
+        Ok(()) => {
+            let restore = before.unwrap_or_else(|| super::lg4ff::range_deg(want.restore_deg));
+            match read() {
+                Some(now) if now == deg || before.is_some_and(|b| b != now) => {
+                    notes.push(format!("Set the {name} to {now}° of rotation for this car"));
+                    Some((now, restore))
+                }
+                now => {
+                    notes.push(format!("The {name}'s driver didn't take {deg}° of rotation (it reads {now:?}); it keeps its own"));
+                    // Whatever it did, put the rotation back as it was
+                    if now.is_some_and(|n| n != restore) {
+                        let _ = fs::write(file, format!("{restore}\n"));
+                    }
+                    None
+                }
+            }
+        }
+        Err(e) => {
+            notes.push(format!(
+                "Couldn't set the {name}'s rotation ({}: {e}); it keeps its own. A udev rule that lets your user write that file allows it",
+                file.display()
+            ));
+            None
+        }
+    }
+}
+
 /// A wheel driven through evdev.
 pub struct EvdevWheel {
     effect: FFEffect,
@@ -136,6 +178,8 @@ pub struct EvdevWheel {
     info: DeviceInfo,
     notes: Vec<String>,
     released: bool,
+    /// hid-lg4ff's rotation file, the rotation set and the one to put back
+    range: Option<(PathBuf, u16, u16)>,
 }
 
 impl EvdevWheel {
@@ -155,6 +199,11 @@ impl EvdevWheel {
         let mut effect = dev.upload_ff_effect(constant(0)).map_err(|e| busy_or(&e, "the constant force", &info.name))?;
         effect.play(1).map_err(|e| busy_or(&e, "playing the constant force", &info.name))?;
         notes.push(format!("Driving {} ({}) through evdev FF_CONSTANT", info.name, info.path));
+        let range = opts.range.and_then(|want| {
+            let file = lg4ff_range_file(node, &info)?;
+            let (deg, restore) = set_range_file(&file, want, &info.name, &mut notes)?;
+            Some((file, deg, restore))
+        });
         Ok(Self {
             effect,
             _dev: dev,
@@ -166,6 +215,7 @@ impl EvdevWheel {
             info,
             notes,
             released: false,
+            range,
         })
     }
 }
@@ -214,11 +264,18 @@ impl FfbDevice for EvdevWheel {
         for f in &self.leds {
             let _ = fs::write(f, "0");
         }
+        if let Some((file, _, restore)) = &self.range {
+            let _ = fs::write(file, format!("{restore}\n"));
+        }
         Ok(())
     }
 
     fn info(&self) -> &DeviceInfo {
         &self.info
+    }
+
+    fn range_deg(&self) -> Option<u16> {
+        self.range.as_ref().map(|(_, deg, _)| *deg)
     }
 
     fn take_notes(&mut self) -> Vec<String> {
@@ -349,6 +406,23 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_range_file_is_set_read_back_and_kept_to_put_back() {
+        let dir = std::env::temp_dir().join(format!("lc-input-range-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("range");
+        let mut notes = Vec::new();
+        fs::write(&file, "900\n").unwrap();
+        assert_eq!(set_range_file(&file, RangeRequest { deg: 540, restore_deg: 720 }, "G29", &mut notes), Some((540, 900)));
+        assert_eq!(fs::read_to_string(&file).unwrap().trim(), "540");
+        // Clamped as the driver does; no rotation read before: the player's to put back
+        fs::write(&file, "x\n").unwrap();
+        assert_eq!(set_range_file(&file, RangeRequest { deg: 1080, restore_deg: 720 }, "G29", &mut notes), Some((900, 720)));
+        // A file that can't be written: nothing set
+        assert_eq!(set_range_file(&dir.join("none/range"), RangeRequest { deg: 540, restore_deg: 900 }, "G29", &mut notes), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     /// Drives a connected wheel for two seconds: `cargo test -p lc-input -- --ignored real_wheel`.
     #[test]

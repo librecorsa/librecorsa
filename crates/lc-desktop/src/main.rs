@@ -1,7 +1,9 @@
 //! `librecorsa`: serves the game (the live site mirrored and kept on disk, else the bundled export), runs the native
 //! sidecar, the force feedback relay and the launcher's API, and opens the game's window, as the Go launcher's
-//! `main.go` does step by step. It quits when the game's window closes (or its pages do), or on Ctrl+C with
-//! `--no-browser`; the wheel is left at zero force either way.
+//! `main.go` does step by step. It quits when the game's window closes (or its pages do), when the player chooses Quit
+//! to desktop, or on Ctrl+C with `--no-browser`; the wheel is left at zero force either way. A window that crashes or
+//! hangs is opened once more ([`lc_desktop::window`]). Started while it runs, it hands what it was opened with (a
+//! `librecorsa://join/<code>` link) to the one running, which brings its window forward ([`lc_desktop::instance`]).
 
 #![deny(unsafe_code)]
 
@@ -12,24 +14,33 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use lc_desktop::api::{AppApi, LauncherApi};
+use lc_desktop::api::{AppApi, HandoverTarget, LauncherApi};
 use lc_desktop::browser::{self, BrowserProcess};
 use lc_desktop::cli::{self, Parsed};
 use lc_desktop::datafolder::{self, ChangeError, DataFolders, DataPlace};
 use lc_desktop::ffb_relay::{self, RelayConfig};
+use lc_desktop::ffbprefs::{self, FfbControl};
+use lc_desktop::instance::{self, Handover, HandoverAnswer, HandoverBody, InstanceFile};
 use lc_desktop::jobs::{Jobs, JobsConfig};
 use lc_desktop::lifetime::{self, Lifetime};
+use lc_desktop::links::{self, LinkInbox};
 use lc_desktop::mirror::{self, MirrorConfig, SiteCache};
 use lc_desktop::mods::{self, ModsFolder};
+use lc_desktop::offline::OfflineContent;
 use lc_desktop::paths::{self, DataError, DataSource};
+use lc_desktop::presence::{self, Presence, PresenceConfig};
 use lc_desktop::server::{self, ServerConfig, Services, Site};
 use lc_desktop::session::Session;
 use lc_desktop::sidecar::{self, SidecarConfig};
 use lc_desktop::steam::{Os, Steam};
 use lc_desktop::toolchain::Toolchain;
 use lc_desktop::update::{self, Handoff, Updater, UpdaterConfig};
+use lc_desktop::telemetry::{StintRules, TelemetryLog};
+use lc_desktop::userfolders::UserFolders;
 use lc_desktop::wheel::{Wheel, WheelSource};
-use lc_desktop::{RELEASE_VERSION, folderpicker, imports};
+use lc_desktop::wheelwatch::{self, WheelWatch};
+use lc_desktop::window::{self, Ending, OpenRequest, Opened, Recovery, Supervisor, WindowControl};
+use lc_desktop::{RELEASE_VERSION, folderpicker, imports, register};
 
 /// How long the browser has to end before its data moves.
 const BROWSER_END_WAIT: Duration = Duration::from_secs(20);
@@ -148,36 +159,29 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
 
     let origin = format!("http://127.0.0.1:{}", opts.port);
     let play_url = format!("{origin}/play");
-    let switches = [browser::webgpu_args(std::env::consts::OS, opts.webgpu), browser::uncapped_fps_args(opts.uncapped_fps)].concat();
+    // The window's mode, screen, placement and switches: the saved preferences, the command line's over them
+    let overrides = window::Overrides::from_cli(&opts);
 
+    let second = SecondStart { opts: &opts, cfg: &cfg, data_root: &data_root, data_from, play_url: &play_url, overrides: &overrides };
     let mut listener = match server::bind(opts.port).await {
         Ok(l) => l,
-        Err(e) => {
-            if server::is_launcher(opts.port).await {
-                println!("LibreCorsa is already running at {play_url}");
-                if !opts.no_browser {
-                    let _ = browser::open_game(&play_url, &data_root, opts.fullscreen, &switches);
-                }
-                return ExitCode::SUCCESS;
-            }
-            if let Ok(now) = paths::read_data_choice(&cfg) {
-                if let Some(p) = now.pending.filter(|p| p.take_along && data_from != DataSource::Flag) {
-                    // A launcher holds the port while it moves the data, before it answers
-                    eprintln!("LibreCorsa is moving its data to {}. It opens the game when that's done.", p.dir);
-                    return ExitCode::FAILURE;
-                }
-            }
-            eprintln!(
-                "Port {} on 127.0.0.1 is in use by another program, so LibreCorsa can't start.\nClose that program, or start with --port <n> (your saves stay with the port they were made on).\n({e})",
-                opts.port
-            );
-            return ExitCode::FAILURE;
-        }
+        // LibreCorsa runs already (or another program has the port): this start hands over to it, or waits for it
+        Err(e) => match second.run(e).await {
+            Ok(l) => l,
+            Err(code) => return code,
+        },
     };
+    // This run's hand-over secret, written as soon as the port is held: a second start finds this run by it, while
+    // it updates or moves the data folder too
+    let instance_file = InstanceFile::write(&cfg, opts.port)
+        .map_err(|e| eprintln!("Couldn't write {} ({e}): starting LibreCorsa again while it runs can't reach it", instance::instance_path(&cfg, opts.port).display()))
+        .ok();
+    // What a launcher started again (an update, a move of the data folder) is given: the options, never a link
+    let restart_args = cli::options_only(&args, &opts);
 
     // An update downloaded earlier goes in place now, before anything is opened, and the new launcher takes over
     let exe = executable_path();
-    let mut uc = UpdaterConfig::new(RELEASE_VERSION, std::env::current_exe().unwrap_or_default(), cfg.join("update"), args.clone());
+    let mut uc = UpdaterConfig::new(RELEASE_VERSION, std::env::current_exe().unwrap_or_default(), cfg.join("update"), restart_args.clone());
     uc.clone = clone;
     uc.off = opts.no_update;
     let updates = match Updater::new(uc) {
@@ -262,6 +266,8 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             }
         }
     };
+    // "Download all": the site's hosted files kept in its mirror
+    let offline_content = site.as_ref().and_then(|s| OfflineContent::new(Arc::clone(&s.mirror)));
     let session = Arc::new(Session::new(opts.port));
     if !handed_over.secret.is_empty() {
         session.adopt(&handed_over.secret);
@@ -311,12 +317,74 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             Err(folderpicker::PickError::NoDialog) => Err(datafolder::PickError::NoDialog(folderpicker::PickError::NoDialog.to_string())),
             Err(e) => Err(datafolder::PickError::Failed(e.to_string())),
         });
-        let b = Arc::clone(&busy);
-        d.busy = Some(Box::new(move || b()));
+        let (b, o) = (Arc::clone(&busy), offline_content.clone());
+        d.busy = Some(Box::new(move || b() || o.as_ref().is_some_and(|o| o.running())));
         let p = Arc::clone(&opened_profile);
         d.profile = Box::new(move || p.lock().map(|s| s.clone()).unwrap_or_default());
         Arc::new(d)
     };
+    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|line: &str| println!("{line}"));
+    let source = if opts.dry_run_ffb { WheelSource::DryRun(Arc::default()) } else { WheelSource::Native };
+    let wheel = {
+        let log = Arc::clone(&log);
+        Wheel::new(source.clone(), move |l| log(l))
+    };
+    wheel.spawn_poller();
+    // The force-feedback choices: the 500 Hz playout (off until the player turns it on) and the car's rotation
+    let (ffb_control, ffb_note) = FfbControl::new(
+        &cfg,
+        Arc::clone(&wheel),
+        opts.given("ffb-playout").then_some(opts.ffb_playout),
+        ffbprefs::RANGE_SUPPORTED || opts.dry_run_ffb,
+    );
+    if let Some(n) = ffb_note {
+        eprintln!("{n}");
+    }
+    let ffb_control = Arc::new(ffb_control);
+    // The wheel for the page's notices (plugged in or out, another app has it), menus included
+    let wheel_watch = WheelWatch::start(&wheel, Some(wheelwatch::enumerator(&source)), wheelwatch::ENUMERATE_EVERY);
+    // Discord presence, in a build with a Discord application id
+    let presence = presence::client_id().map(|id| {
+        let log = Arc::clone(&log);
+        Presence::start(PresenceConfig::new(id), move |l| log(l))
+    });
+    let user_folders = Arc::new(UserFolders::for_player(&data_root));
+    // Every stint driven, saved as a MoTeC log in the player's Telemetry folder (on until the player turns it off)
+    let telemetry = {
+        let log = Arc::clone(&log);
+        match TelemetryLog::start(&cfg, Arc::clone(&user_folders), StintRules::default(), move |l| log(l)) {
+            Ok((t, note)) => {
+                if let Some(n) = note {
+                    eprintln!("{n}");
+                }
+                Some(t)
+            }
+            Err(e) => {
+                eprintln!("The telemetry export can't start its thread ({e}): no telemetry is saved this run");
+                None
+            }
+        }
+    };
+    // Every car at 2 kHz on the native sidecar
+    let full_2khz = true;
+    // The window's preferences, and what the game's Desktop app settings show
+    let status: window::StatusFn = {
+        let w = Arc::clone(&wheel);
+        Box::new(move || {
+            let s = w.state();
+            serde_json::json!({
+                "version": RELEASE_VERSION,
+                "sidecar": true,
+                "full2khz": full_2khz,
+                "wheel": {"device": s.status.device, "ok": s.status.ok, "nativeFfb": s.active, "busy": s.error_busy, "error": s.status.error},
+            })
+        })
+    };
+    let (window_control, window_actions, window_note) = WindowControl::new(&cfg, std::env::consts::OS, overrides, status);
+    if let Some(n) = window_note {
+        eprintln!("{n}");
+    }
+    let window_control = Arc::new(window_control);
     let mut app = AppApi::new(BTreeMap::from([
         ("mods".to_owned(), mods_dir.clone()),
         ("import".to_owned(), import_dir.clone()),
@@ -325,20 +393,25 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     app.life = Some(Arc::clone(&life));
     app.updates = Some(Arc::clone(&updates));
     app.busy = Some({
-        let j = Arc::clone(&jobs);
-        Arc::new(move || j.running())
+        let (j, o) = (Arc::clone(&jobs), offline_content.clone());
+        Arc::new(move || j.running() || o.as_ref().is_some_and(|o| o.running()))
     });
+    app.offline = offline_content;
     app.steam = Some(Arc::new(Steam::new(Os::host(), &exe.to_string_lossy(), Some(art_dir.clone()), clone)));
     app.data = Some(Arc::clone(&data));
+    app.user = Some(Arc::clone(&user_folders));
+    app.wheel = Some(Arc::clone(&wheel_watch));
+    app.presence = presence.clone();
+    app.window = Some(Arc::clone(&window_control));
+    app.ffb = Some(Arc::clone(&ffb_control));
+    app.telemetry = telemetry.clone();
+    // Links a second start hands over, for the page to take
+    let link_inbox = Arc::new(LinkInbox::default());
+    app.handover = instance_file.as_ref().map(|f| {
+        Arc::new(HandoverTarget { secret: f.secret().to_owned(), links: Arc::clone(&link_inbox), focus: Arc::new(instance::focus_process) })
+    });
     let api = Arc::new(LauncherApi::new(Arc::clone(&session), import_dir.clone(), Arc::clone(&jobs), Some(app)));
 
-    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|line: &str| println!("{line}"));
-    let source = if opts.dry_run_ffb { WheelSource::DryRun(Arc::default()) } else { WheelSource::Native };
-    let wheel = {
-        let log = Arc::clone(&log);
-        Wheel::new(source, move |l| log(l))
-    };
-    wheel.spawn_poller();
     let relay_up = Arc::new(AtomicBool::new(false));
     let relay = start_relay(&opts, &wheel, &log, &relay_up);
 
@@ -353,7 +426,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         port: opts.port,
         game_dir: game_dir.clone(),
         mods_dir: Some(mods_dir.clone()),
-        sidecar: SidecarConfig { full_2khz: true, game_dir: Some(game_dir.clone()), pool, wheel: Arc::clone(&wheel) },
+        sidecar: SidecarConfig { full_2khz, game_dir: Some(game_dir.clone()), pool, wheel: Arc::clone(&wheel), telemetry: telemetry.clone() },
         ffb_relay: relay_up,
     });
     let services = Services { site, session: Some(Arc::clone(&session)), api: Some(api), mods: Some(Arc::clone(&mods_folder)) };
@@ -376,53 +449,118 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         });
     }
 
-    // The address that opens the game with this run's session, good once: the window it opens may convert
-    let open_url = session.open_url(&origin);
+    // The address that opens the game with this run's session, good once: the window it opens may convert. Opened with
+    // a link, it carries the room to join, as an invite does
+    let start_room = links::room_to_join(&links::links_in(&opts.words, &|l| eprintln!("{l}"))).map(str::to_owned);
+    let open_url = session.open_url_with_room(&origin, start_room.as_deref());
     let shown = if opts.no_browser { format!("{open_url}\n        (once; then {play_url})") } else { play_url.clone() };
     println!(
-        "LibreCorsa {RELEASE_VERSION}\n  site: {site_note}\n  game: {}\n  data: {} ({})\n  mods: {}\n  import: {}\n  converter: {conv_note}\n  art: {art_note}\n  sim: ws://127.0.0.1:{}/sim (native, all cars at 2 kHz)\n  open: {shown}",
+        "LibreCorsa {RELEASE_VERSION}\n  site: {site_note}\n  game: {}\n  data: {} ({})\n  mods: {}\n  import: {}\n  files: {}\n  converter: {conv_note}\n  art: {art_note}\n  sim: ws://127.0.0.1:{}/sim (native, all cars at 2 kHz)\n  discord: {}\n  open: {shown}",
         game_dir.display(),
         data_root.display(),
         datafolder::source_name(data_from),
         mods_dir.display(),
         import_dir.display(),
-        opts.port
+        user_folders.root().display(),
+        opts.port,
+        match &presence {
+            Some(p) if p.join_origin().is_some() => "on (with the Join button the player can turn on)",
+            Some(_) => "on (no Join button: no site origin in this build)",
+            None => "off (no Discord application id in this build)",
+        }
     );
 
+    // librecorsa:// links open this launcher (Windows' registry, Linux's app menu), a release's only: a dev build, or
+    // one run from a clone, would point them at itself
+    {
+        let (exe, log, release) = (exe.clone(), Arc::clone(&log), !clone && RELEASE_VERSION != "dev");
+        let _ = tokio::task::spawn_blocking(move || register::register_scheme(&exe, release, &|l| log(l))).await;
+    }
+
     let browser_proc: Arc<Mutex<Option<BrowserProcess>>> = Arc::new(Mutex::new(None));
+    // Opens the game's window: a Chromium's profile forgets its own placement first when the launcher places it
+    let opener: window::Opener = {
+        let root = data_root.clone();
+        Arc::new(move |req: OpenRequest| {
+            let clear = req.plan.clear_saved_placement;
+            let prepare = |profile: &Path| {
+                if clear {
+                    if let Err(e) = window::clear_saved_placement(profile) {
+                        eprintln!("Couldn't clear the browser's own window placement in {}: {e}", profile.display());
+                    }
+                }
+            };
+            let (process, profile) = browser::open_game_with(&req.url, &root, req.plan.fullscreen, &req.plan.args, &prepare);
+            Opened { process, profile }
+        })
+    };
     if handed_over.keep_window {
         // The game's window stayed open through the update: this launcher lives with its browser
-        life.watch(u32::try_from(handed_over.browser_pid).ok().and_then(lifetime::watch_pid));
+        let watched = u32::try_from(handed_over.browser_pid).ok().and_then(lifetime::watch_pid);
+        // How it ends isn't known (not this process's child), so only a hang opens it again
+        life.set_recovery(watched.is_some());
+        window_control.set_managed(watched.is_some());
+        life.watch(watched);
         if let Some(b) = browser::find_chromiums().first() {
             let profile = browser::browser_profile_dir(b, dirs::home_dir().as_deref(), &data_root);
             set(&opened_profile, profile.to_string_lossy().into_owned());
         }
     } else if !opts.no_browser {
-        let (url, root, fullscreen, sw) = (open_url.clone(), data_root.clone(), opts.fullscreen, switches.clone());
-        let opened = tokio::task::spawn_blocking(move || browser::open_game(&url, &root, fullscreen, &sw)).await.unwrap_or((None, None));
-        if let Some(profile) = opened.1 {
+        let req = OpenRequest { url: open_url.clone(), plan: window_control.plan() };
+        let open = Arc::clone(&opener);
+        let opened = tokio::task::spawn_blocking(move || open(req)).await.unwrap_or_default();
+        if let Some(profile) = opened.profile {
             set(&opened_profile, profile.to_string_lossy().into_owned());
         }
-        if let Some(p) = opened.0 {
+        if let Some(p) = opened.process {
             let pid = p.pid();
             set(&browser_proc, Some(p));
-            let watched = Arc::clone(&browser_proc);
-            life.watch(Some(lifetime::Browser::new(pid, move || watched.lock().map_or(true, |mut b| b.as_mut().is_none_or(BrowserProcess::exited)))));
+            life.watch(Some(window::watch_process(pid, &browser_proc)));
+            life.set_recovery(true);
+            window_control.set_managed(true);
         }
     }
     println!("{}", if opts.no_browser { "Press Ctrl+C to stop." } else { "Close the game's window to quit." });
 
+    let supervisor = Supervisor {
+        life: Arc::clone(&life),
+        control: Arc::clone(&window_control),
+        browser: Arc::clone(&browser_proc),
+        open_url: {
+            let (s, o) = (Arc::clone(&session), origin.clone());
+            Box::new(move |recovered| s.open_url_after(&o, recovered))
+        },
+        opener,
+        on_profile: {
+            let p = Arc::clone(&opened_profile);
+            Box::new(move |profile: PathBuf| set(&p, profile.to_string_lossy().into_owned()))
+        },
+        end_pid: Box::new(datafolder::ask_browser_to_end),
+        show_log: Box::new(|log: &Path| {
+            if let Some(dir) = log.parent() {
+                if let Err(e) = folderpicker::open_folder(&dir.to_string_lossy()) {
+                    eprintln!("Couldn't open {} ({e})", dir.display());
+                }
+            }
+        }),
+        log_path: window::log_path(&cfg),
+        end_wait: window::END_WAIT,
+        recovery: Recovery::default(),
+    };
     let mut data_restart = data.restart_requested();
-    let (mut restart, mut moving) = (false, false);
-    let life_run = Arc::clone(&life);
+    let (mut restart, mut moving, mut gave_up) = (false, false, false);
     tokio::select! {
         r = &mut served => {
             eprintln!("{}", r.map_or_else(|e| e.to_string(), |r| r.err().map(|e| e.to_string()).unwrap_or_default()));
             wheel.shutdown();
+            save_telemetry(telemetry.clone()).await;
             return ExitCode::FAILURE;
         }
         _ = tokio::signal::ctrl_c() => println!("Quitting."),
-        reason = async move { life_run.run().await } => println!("Quitting: {reason}"),
+        ending = supervisor.run(window_actions) => match ending {
+            Ending::Quit(reason) => println!("Quitting: {reason}"),
+            Ending::GaveUp(_) => gave_up = true,
+        },
         () = updates.restart_requested() => restart = true,
         _ = data_restart.wait_for(|v| *v) => moving = true,
     }
@@ -430,7 +568,16 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     // update starts
     wheel.shutdown();
     relay.store(true, Ordering::SeqCst);
+    // The pages' waits on the wheel and on links end now, so the server can stop
+    wheel_watch.close();
+    link_inbox.close();
+    // The stint being driven is saved before anything else stops
+    save_telemetry(telemetry).await;
     let _ = quit_tx.send(true);
+    if let Some(p) = &presence {
+        // Discord stops showing LibreCorsa
+        p.shutdown(Duration::from_secs(1)).await;
+    }
     let _ = tokio::time::timeout(Duration::from_secs(3), &mut served).await;
     jobs.close();
     mods_folder.close();
@@ -453,7 +600,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             end_browser_for_move(p).await;
         }
         let h = Handoff { secret: session.current(), ..Handoff::default() };
-        return match update::start_launcher(&std::env::current_exe().unwrap_or_default(), &args, &h) {
+        return match update::start_launcher(&std::env::current_exe().unwrap_or_default(), &restart_args, &h) {
             Ok(_) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("LibreCorsa couldn't start again to change its data folder ({e}).\nStart it again: the change is made then.");
@@ -464,7 +611,116 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     if let Some(p) = proc {
         let _ = tokio::task::spawn_blocking(move || p.shutdown()).await;
     }
-    ExitCode::SUCCESS
+    if gave_up { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+/// A start that found the port held.
+struct SecondStart<'a> {
+    opts: &'a cli::Options,
+    cfg: &'a Path,
+    data_root: &'a Path,
+    data_from: DataSource,
+    play_url: &'a str,
+    overrides: &'a window::Overrides,
+}
+
+impl SecondStart<'_> {
+    /// LibreCorsa running on the port takes this start's links and brings its window forward, and this start ends
+    /// (`Err` with its exit code). One still starting, or moving the data folder, holds the port before it answers:
+    /// it is waited for ([`instance::HANDOVER_WAIT`]), and if the port comes free meanwhile this start takes it and
+    /// runs (`Ok`).
+    async fn run(&self, bind_err: std::io::Error) -> Result<tokio::net::TcpListener, ExitCode> {
+        let port = self.opts.port;
+        let body = HandoverBody { words: self.opts.words.clone(), open: !self.opts.no_browser };
+        let deadline = Instant::now() + instance::HANDOVER_WAIT;
+        let mut said_waiting = false;
+        loop {
+            // A file whose launcher is gone (it crashed) counts as none
+            match instance::read_instance(self.cfg, port).filter(|r| datafolder::process_alive(i64::from(r.pid))) {
+                Some(r) => match instance::hand_over(port, &r.secret, &body).await {
+                    Handover::Done(a) => return Err(self.handed_over(&a, &body)),
+                    Handover::Refused(status, why) => {
+                        eprintln!("LibreCorsa is already running, but it didn't take this start ({status}: {why}).");
+                        return Err(ExitCode::FAILURE);
+                    }
+                    Handover::NoAnswer => {}
+                },
+                None if server::is_launcher(port).await => {
+                    // An older launcher, without the hand-over: the game opened in the browser, as before
+                    println!("LibreCorsa is already running at {}", self.play_url);
+                    return Err(self.open_as_before(&body));
+                }
+                None if self.moving().is_none() => {
+                    eprintln!(
+                        "Port {port} on 127.0.0.1 is in use by another program, so LibreCorsa can't start.\nClose that program, or start with --port <n> (your saves stay with the port they were made on).\n({bind_err})"
+                    );
+                    return Err(ExitCode::FAILURE);
+                }
+                None => {}
+            }
+            if !said_waiting {
+                println!("LibreCorsa is starting, or moving its data folder: this waits for it, then hands over.");
+                said_waiting = true;
+            }
+            if Instant::now() >= deadline {
+                match self.moving() {
+                    Some(dir) => eprintln!("{}", datafolder::moving_message(&dir)),
+                    None => eprintln!("LibreCorsa holds port {port} but didn't answer in {} s.", instance::HANDOVER_WAIT.as_secs()),
+                }
+                return Err(ExitCode::FAILURE);
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if let Ok(l) = server::bind(port).await {
+                println!("The LibreCorsa that held port {port} has quit: this one starts.");
+                return Ok(l);
+            }
+        }
+    }
+
+    /// Where a move of the data folder is under way (a launcher holds the port while it moves the data).
+    fn moving(&self) -> Option<String> {
+        paths::read_data_choice(self.cfg).ok()?.pending.filter(|p| p.take_along && self.data_from != DataSource::Flag).map(|p| p.dir)
+    }
+
+    /// The launcher running took this start: its window comes forward, or, where it has none of its own, the game
+    /// opens as it did before.
+    fn handed_over(&self, a: &HandoverAnswer, body: &HandoverBody) -> ExitCode {
+        if let Some(pid) = a.browser_pid.filter(|_| body.open) {
+            // Windows lets only the program the player just started bring another's window forward
+            let _ = instance::focus_process(pid);
+        }
+        if a.window || a.managed || !body.open {
+            if a.links > 0 {
+                println!("LibreCorsa is already running: it has the link.");
+            } else if a.window && body.open {
+                println!("LibreCorsa is already running: its window is brought to the front.");
+            } else {
+                println!("LibreCorsa is already running at {}", self.play_url);
+            }
+            return ExitCode::SUCCESS;
+        }
+        println!("LibreCorsa is already running at {}", self.play_url);
+        self.open_as_before(body)
+    }
+
+    /// Opens the game in the browser without a session, as a second start always did (the launcher running has no
+    /// window of its own, or is an older one), with the room of a link as an invite.
+    fn open_as_before(&self, body: &HandoverBody) -> ExitCode {
+        if body.open {
+            let room = links::room_to_join(&links::links_in(&body.words, &|l| eprintln!("{l}"))).map(str::to_owned);
+            let url = room.map_or_else(|| self.play_url.to_owned(), |r| format!("{}?room={r}", self.play_url));
+            let plan = window::launch_plan(&window::read_prefs(self.cfg).0, self.overrides, std::env::consts::OS);
+            let _ = browser::open_game(&url, self.data_root, plan.fullscreen, &plan.args);
+        }
+        ExitCode::SUCCESS
+    }
+}
+
+/// Every stint still being logged saved, and the export's thread stopped (the launcher is quitting or restarting).
+async fn save_telemetry(telemetry: Option<Arc<TelemetryLog>>) {
+    if let Some(t) = telemetry {
+        let _ = tokio::task::spawn_blocking(move || t.shutdown(Duration::from_secs(20))).await;
+    }
 }
 
 fn set<T>(m: &Mutex<T>, v: T) {

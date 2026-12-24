@@ -243,6 +243,17 @@ impl BrowserProcess {
         !matches!(self.child.try_wait(), Ok(None))
     }
 
+    /// How it ended (`None` while it runs): cleanly with exit code 0, else abnormally, in the system's words (an
+    /// error code, or the signal that ended it).
+    pub fn exit(&mut self) -> Option<crate::lifetime::Exit> {
+        match self.child.try_wait() {
+            Ok(None) => None,
+            Ok(Some(status)) if status.success() => Some(crate::lifetime::Exit::Clean),
+            Ok(Some(status)) => Some(crate::lifetime::Exit::Abnormal(status.to_string())),
+            Err(e) => Some(crate::lifetime::Exit::Abnormal(e.to_string())),
+        }
+    }
+
     /// Asks it to close (`SIGTERM`; on Windows `taskkill` without `/F`, a close message), waits up to 5 s for it to
     /// write its profile and go, then ends it.
     pub fn shutdown(mut self) {
@@ -286,6 +297,18 @@ pub fn start(program: &Path, args: &[String]) -> std::io::Result<Option<BrowserP
 /// Opens `url` in the first Chromium browser that starts, else in the default browser. Returns the browser to watch
 /// (none for the default browser, or one that handed the window to a copy already running) and the profile used.
 pub fn open_game(url: &str, data_root: &Path, fullscreen: bool, extra: &[String]) -> (Option<BrowserProcess>, Option<PathBuf>) {
+    open_game_with(url, data_root, fullscreen, extra, &|_| {})
+}
+
+/// [`open_game`], calling `prepare` with each Chromium's profile before that browser starts on it (the window's saved
+/// placement is cleared there, [`crate::window`]).
+pub fn open_game_with(
+    url: &str,
+    data_root: &Path,
+    fullscreen: bool,
+    extra: &[String],
+    prepare: &dyn Fn(&Path),
+) -> (Option<BrowserProcess>, Option<PathBuf>) {
     let os = std::env::consts::OS;
     let home = paths::home_dir();
     let browsers = find_chromiums();
@@ -295,6 +318,7 @@ pub fn open_game(url: &str, data_root: &Path, fullscreen: bool, extra: &[String]
             eprintln!("Couldn't create the browser profile {} for {}: {e}", profile.display(), browser.display());
             continue;
         }
+        prepare(&profile);
         match start(browser, &chromium_args(os, url, &profile, fullscreen, extra)) {
             Ok(proc) => {
                 println!("Opened in {}, on the profile {}", browser.display(), profile.display());

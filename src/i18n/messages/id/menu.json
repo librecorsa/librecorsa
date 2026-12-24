@@ -47,7 +47,16 @@
     "career": "Karier",
     "careerDetail": "Naik dari balap klub hingga Grand Prix",
     "careerDetailRound": "{series} · ronde {round} dari {rounds}",
-    "careerDetailPreseason": "{series} · pramusim"
+    "careerDetailPreseason": "{series} · pramusim",
+    "desktopApp": "Aplikasi desktop",
+    "desktopVersion": "Aplikasi desktop {version}",
+    "desktopPhysics": {
+      "native2k": "Fisika V4, native, 2 kHz untuk semua mobil",
+      "native": "Fisika V4, native",
+      "wasm": "Fisika V4 di browser",
+      "page": "Fisika di browser"
+    },
+    "desktopWheel": "{device}: force feedback native"
   },
   "prompts": {
     "move": "Pindah",
@@ -555,6 +564,16 @@
     "confirmTitle": "Mulai ulang LibreCorsa untuk memperbarui?",
     "confirmRestart": "Mulai ulang",
     "notNow": "Nanti saja"
+  },
+  "quitDesktop": {
+    "label": "Keluar ke desktop",
+    "title": "Keluar dari LibreCorsa?",
+    "stay": "Tetap di sini",
+    "leavesRoom": "Keluar akan meninggalkan ruang saat ini.",
+    "leavesRace": "Keluar akan meninggalkan balapan yang kamu ikuti.",
+    "closing": "Menutup LibreCorsa…",
+    "busy": "LibreCorsa sedang mengonversi, mengunduh, atau memasang pembaruan. Keluar setelah selesai.",
+    "failed": "Tidak bisa keluar: {error}"
   },
   "retiredApp": {
     "title": "Aplikasi desktop ini sudah dihentikan",

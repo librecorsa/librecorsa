@@ -308,6 +308,7 @@ import {
   rendererName,
   safeStartPlan,
 } from "@/lib/render/gpu-health";
+import { noteSimBackend } from "@/lib/desktop/sim-backend";
 import { adviceOpen, integratedGpu, laptopFromBattery, LOW_FPS, LowFpsWatch, markAdviceSaid, onWindows, readBattery, SLOW_SHADERS_MS, type BrowserAdvice } from "@/lib/render/browser-advice";
 import { biggestFirst, nextRunBytes, partsByNewKeys, runEnd as uploadRunEnd, textureBytes, texturesOf } from "@/lib/render/gpu-pace";
 import { setLiveryAtlasCap } from "@/lib/render/livery-atlas-size";
@@ -2817,6 +2818,8 @@ export class DriveSession {
         console.warn("[sim] V4: the driver aids could not be written:", err);
       }
     };
+    // For the desktop app's status: this drive's physics is the game's own unless V4 starts (it notes its backend)
+    if (!v4Requested) noteSimBackend("page");
     /** V4 runs and the circuit is in: once V4 has taken it, the drive may go (v4-start-wait.ts) */
     const v4TakesCircuit = () => {
       if (!v4Play || !v4Track) return;
@@ -2918,6 +2921,7 @@ export class DriveSession {
           (s) => {
             if (disposed) void s?.dispose();
             else {
+              if (s === null) noteSimBackend("page");
               v4Play = s;
               // The circuit may be in already: its colliders to the sim now, not in the first driving frame
               s?.preload();

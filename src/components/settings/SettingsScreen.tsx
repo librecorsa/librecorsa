@@ -27,6 +27,7 @@ import { t } from "@/i18n/runtime";
 import { SettingsEnvProvider, type SettingsEnv } from "./env";
 import { isTouchDevice } from "@/lib/input/touch-input";
 import { accountActions, useAccountState } from "@/lib/account/account-store";
+import { useDesktopFeature } from "@/components/launcher/useDesktopFeature";
 import { CURSOR_ROW } from "@/components/ui/styles";
 import { SettingsSearch, type SettingsDestination } from "./SettingsSearch";
 import { settingsSections, type SettingsCategory } from "./sections";
@@ -61,7 +62,9 @@ export function SettingsScreen({ env, initialCategory, initialTab, onClose }: Se
   const tx = useTranslations("settings.screen");
   const locale = useLocale();
   const accounts = useAccountState().phase !== "off";
-  const categories = useMemo(() => settingsSections(touch, accounts), [locale, accounts, touch]);
+  // The desktop app's own page of Display, there only once lc-desktop has said it has a window of its own
+  const desktop = useDesktopFeature("window");
+  const categories = useMemo(() => settingsSections(touch, accounts, desktop), [locale, accounts, touch, desktop]);
   const list = useMemo(() => new Intl.ListFormat(locale, { type: "unit", style: "short" }), [locale]);
   const items = categories.map((c) => ({
     id: c.id,

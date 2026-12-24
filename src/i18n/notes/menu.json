@@ -877,5 +877,20 @@
   "gpuLost.lostBodyVeryLow": "Very Low = the lowest graphics quality setting; use its translated name.",
   "gpuLost.lowerVeryLow": "Button: set graphics quality to Very Low and load again.",
   "title.raceAiPickCircuit": "Small line under 'Race AI' while a free-roam map is loaded: pressing it opens the circuit list.",
-  "circuitBrowser.freeRoamHint": "What a free-roam map is, in the circuit list of a private room."
+  "circuitBrowser.freeRoamHint": "What a free-roam map is, in the circuit list of a private room.",
+  "title.desktopApp": "Start of the quiet status line on the title screen in the desktop app, when its version isn't known.",
+  "title.desktopVersion": "Start of the quiet status line on the title screen in the desktop app. {version}: e.g. '0.6.0'.",
+  "title.desktopPhysics.native2k": "Part of the title screen's status line: the last drive's V4 physics ran natively in the app, every car at 2 kHz. Parts are joined with ' · '. Keep 'V4'.",
+  "title.desktopPhysics.native": "Part of the title screen's status line: the last drive's V4 physics ran natively in the app. Keep 'V4'.",
+  "title.desktopWheel": "Part of the title screen's status line: the app drives this wheel's force feedback. {device}: the wheel's name.",
+  "quitDesktop.label": "Menu entry and button (title menu, pause menu) that closes the desktop app.",
+  "quitDesktop.title": "Question in the dialog before quitting, when quitting would leave a room or race.",
+  "quitDesktop.stay": "Cancel button of the quit dialog on the title screen.",
+  "quitDesktop.leavesRoom": "Body of the quit dialog in a multiplayer room.",
+  "quitDesktop.leavesRace": "Body of the quit dialog after joining an online race.",
+  "quitDesktop.closing": "Notice while the desktop app closes.",
+  "quitDesktop.busy": "Notice when the app can't quit yet because a mod conversion, a download or an update install is running.",
+  "quitDesktop.failed": "Notice when quitting failed. {error}: the desktop app's own words (English).",
+  "title.desktopPhysics.wasm": "Part of the title screen's status line: the last drive's V4 physics ran in the browser page (WebAssembly).",
+  "title.desktopPhysics.page": "Part of the title screen's status line: the last drive used the game's own physics in the browser page."
 }

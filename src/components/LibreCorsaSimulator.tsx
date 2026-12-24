@@ -120,6 +120,7 @@ import type { RaceKind } from "@/lib/sim/race-history";
 import { requestShellSync } from "@/lib/service-worker";
 import { loadStreamerMode, roomFromUrl, stripInviteRoomFromUrl } from "@/lib/net/invite-room";
 import { inviteJoinsAtOnce } from "@/lib/net/invite-join";
+import { joinLinkAct } from "@/lib/desktop/join-link";
 import { shouldAskMpName } from "@/lib/settings/mp-name-prompt";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
 import { BroadcastCard, type BroadcastResult } from "./hud/BroadcastCard";
@@ -145,6 +146,7 @@ import { useKeyLayout } from "@/lib/input/use-key-layout";
 import {
   autoConfigureWheel,
   browserAxesByUsage,
+  carWheelLockDeg,
   connectedPads,
   DocumentedPedalBinder,
   inputWithWheel,
@@ -172,6 +174,8 @@ import { customInUse, type CustomGraphics } from "@/lib/render/custom-graphics";
 import { notify } from "@/components/ui/notifications";
 import type { NotificationOver } from "@/components/ui/NotificationCentre";
 import { ShellNotificationCentre, SoundOnInputPrompt, wrapping } from "@/components/ShellNotifications";
+import { DesktopIntegrations } from "@/components/desktop/DesktopIntegrations";
+import { telemetryDriveFor } from "@/lib/desktop/telemetry-drive";
 import { UiSound } from "@/components/ui/sound/UiSound";
 import { GpuLostNotice } from "@/components/menu/GpuLostNotice";
 import { PhysicsLostNotice } from "@/components/menu/PhysicsLostNotice";
@@ -2515,6 +2519,28 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     });
   }, [soundArmedFor, session]);
 
+  /**
+   * A room a desktop app's librecorsa://join/ link asked for while the game ran (DesktopIntegrations), until it is taken:
+   * at once on the title out of any room, else once the player is back there (desktop/join-link.ts). `held`: it waited
+   */
+  const [joinLink, setJoinLink] = useState<{ room: string; held: boolean } | null>(null);
+  const handleJoinLink = useCallback((room: string) => setJoinLink({ room, held: false }), []);
+  const linkOnTitle = phase === "title" && !career.open;
+  const linkInRoom = lobby !== null;
+  useEffect(() => {
+    if (!joinLink) return;
+    const joinsAtOnce = inviteJoinsAtOnce({ askName: shouldAskMpName(settingsRef.current.profile), streamer: loadStreamerMode(), broadcast });
+    const act = joinLinkAct({ onTitle: linkOnTitle, inRoom: linkInRoom, held: joinLink.held, joinsAtOnce });
+    if (act === "wait") {
+      if (!joinLink.held) setJoinLink({ room: joinLink.room, held: true });
+      return;
+    }
+    setJoinLink(null);
+    setInviteRoom(joinLink.room);
+    if (act === "join") getMultiplayerManager().joinRoom(joinLink.room);
+    setTitleOpenRequest((prev) => ({ panel: "multiplayer", seq: (prev?.seq ?? 0) + 1 }));
+  }, [joinLink, linkOnTitle, linkInRoom, broadcast]);
+
   // The title opens on the lobby by itself once (back to the lobby, or a ?room= invite): used up when the title is left
   const prevPhaseRef = useRef(phase);
   useEffect(() => {
@@ -4770,6 +4796,53 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           padJump={menusUp && !loadingVisible}
         />
       )}
+
+      {/* The desktop app's own: Discord presence, wheel and saved-file notices, and an archive dropped on the window going
+          to the Mods panel (only on the title menu). Draws and sends nothing on the web */}
+      <DesktopIntegrations
+        activity={{
+          phase,
+          raceKind,
+          qualifying: Boolean(qualifying),
+          replay: replayUi.active,
+          career: career.driving,
+          circuit: getTrackInfo(trackId).name,
+          car: carById(carId).title,
+          lap: telemetry.race?.lap,
+          totalLaps: telemetry.race?.totalLaps,
+          position: telemetry.race?.position,
+          field: telemetry.race?.standings.length,
+        }}
+        room={{
+          broadcast: broadcast || isBroadcastFeed(),
+          watching: watchingRoom || getMultiplayerManager().watching,
+          scheduled: inScheduledRace || getMultiplayerManager().inScheduledRace,
+          connection: p2pStatus,
+          hostRoomOpen: getMultiplayerManager().hostRoomOpen,
+          password: getMultiplayerManager().hasRoomPassword,
+        }}
+        covered={loadingVisible}
+        dropHere={phase === "title" && !settingsOpen && !career.open && !loadingVisible}
+        onDropArchive={(file) => setTitleOpenRequest({ panel: "mods", file, seq: Date.now() })}
+        onJoinLink={handleJoinLink}
+        wheelRange={
+          (phase === "loading" || phase === "driving") && settings.device === "wheel" && settings.wheel.steer !== null
+            ? { carLockDeg: carWheelLockDeg(vehicleModel, settings.wheel.steerLockPerCar), playerDeg: settings.wheel.rotationDeg }
+            : null
+        }
+        telemetryDrive={telemetryDriveFor({
+          phase,
+          replay: replayUi.active,
+          raceKind,
+          qualifying: Boolean(qualifying),
+          career: career.driving,
+          circuit: getTrackInfo(trackId).name,
+          car: carById(carId).title,
+          driverName: settings.profile.name,
+          driverNameGenerated: settings.profile.generated,
+          timezoneOffsetMin: new Date().getTimezoneOffset(),
+        })}
+      />
 
       {/* Wheel force feedback over WebHID waits for one pairing click: offered on the title and the pause menu (not over
           Settings, which offers it itself), never mid-lap; driving off unpaired gets a short notice pointing there */}

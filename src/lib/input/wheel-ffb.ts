@@ -51,6 +51,7 @@ import {
 import { WebHidFfb, type HidDeviceLike, type WebHidFfbStatus } from "./webhid-ffb";
 import { isThrustmasterPidWheel } from "./wheel-support";
 import type { V4FfbFrame } from "./v4-ffb";
+import { steeringAxis } from "@/lib/desktop/wheel-range";
 
 export { FFB_BRIDGE_PORT };
 const RECONNECT_MS = 5000;
@@ -430,7 +431,10 @@ export class WheelFfbClient {
           telemetry,
           wheel,
           dtS,
-          rimDeg: wheel.steer && steerPad ? wheelRimAngleDeg(steerPad.axes[wheel.steer.axis] ?? wheel.steer.center, wheel.steer, wheel.rotationDeg) : null,
+          rimDeg:
+            wheel.steer && steerPad
+              ? wheelRimAngleDeg(steerPad.axes[wheel.steer.axis] ?? wheel.steer.center, wheel.steer, steeringAxis(wheel.rotationDeg).rotationDeg)
+              : null,
           carLockDeg: carWheelLockDeg(vehicle, wheel.steerLockPerCar),
           hwDamper,
           vehicle,
@@ -526,7 +530,7 @@ export class WheelFfbClient {
     const steerPad = wheelSettings.steer ? findPad(pads, wheelSettings.steer.padId) : undefined;
     const rimDeg =
       wheelSettings.steer && steerPad
-        ? wheelRimAngleDeg(steerPad.axes[wheelSettings.steer.axis] ?? wheelSettings.steer.center, wheelSettings.steer, wheelSettings.rotationDeg)
+        ? wheelRimAngleDeg(steerPad.axes[wheelSettings.steer.axis] ?? wheelSettings.steer.center, wheelSettings.steer, steeringAxis(wheelSettings.rotationDeg).rotationDeg)
         : null;
     const dtS = this.lastUpdateMs > 0 ? Math.min(0.1, Math.max(0, (nowMs - this.lastUpdateMs) / 1000)) : 0;
     const frame: InlineFfbFrame = v4 ? { active: driving, rimDeg, dtS, v4 } : { active: driving, rimDeg, dtS };

@@ -13,6 +13,7 @@ import { averageFinish, loadDriverStats, mostDriven, type DriverStats } from "@/
 import { TRACKS } from "@/lib/track-registry";
 import { SteamShortcut } from "@/components/launcher/SteamShortcut";
 import { DataFolder } from "@/components/launcher/DataFolder";
+import { DesktopIntegrationsSettings } from "@/components/settings/DesktopIntegrationsSettings";
 import { useDesktopApp } from "@/components/launcher/FromWebsite";
 import { isProfileFile } from "@/lib/net/profile-file";
 import { anonymousUsage, autoUpload, telemetryOut } from "../defs";
@@ -405,6 +406,7 @@ export function DataTab() {
       </SettingsCard>
       <SteamShortcut />
       <DataFolder />
+      <DesktopIntegrationsSettings />
       <SettingsCard title={tx("reset")}>
         <SettingRow label={tx("resetAll")} hint={tx("resetAllHint")}>
           <Button size="sm" variant="danger" onClick={() => setAsking("reset")}>

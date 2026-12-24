@@ -300,7 +300,7 @@ async fn the_apps_paths() {
     assert_eq!((a.status, code(&a)), (400, "body".to_owned()));
 
     // Parts this launcher has none of
-    for p in ["/__launcher/update", "/__launcher/steam", "/__launcher/data-folder"] {
+    for p in ["/__launcher/update", "/__launcher/steam", "/__launcher/data-folder", "/__launcher/ffb"] {
         let a = l.call("GET", p, "").await;
         assert_eq!((a.status, code(&a)), (404, "not-found".to_owned()), "{p}");
     }

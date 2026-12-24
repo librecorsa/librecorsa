@@ -11,6 +11,7 @@ import * as controls from "./panes/ControlsPane";
 import * as display from "./panes/DisplayPane";
 import * as audio from "./panes/AudioPane";
 import { DataTab, DriverTab } from "./panes/ProfilePane";
+import { DesktopSettings } from "./DesktopSettings";
 
 export type SettingsCategory = "driving" | "controls" | "wheel" | "display" | "hud" | "interface" | "audio" | "profile";
 
@@ -31,7 +32,7 @@ export interface Category {
 }
 
 /** Read names when the locale changes. Keep the same destinations for direct links, browsing and search. */
-export function settingsSections(touch: boolean, accounts: boolean): Category[] {
+export function settingsSections(touch: boolean, accounts: boolean, desktop: boolean): Category[] {
   const touchTab: SettingsTab = {
     id: "touch",
     label: t("settings.screen.tabs.controls.touch"),
@@ -129,6 +130,14 @@ export function settingsSections(touch: boolean, accounts: boolean): Category[] 
           id: "screens", label: t("settings.screen.tabs.display.screens"), page: <display.ScreensTab />,
           entries: () => [...display.SCREEN_ROWS, rows.trueFov, rows.sideScale],
         },
+        // Only in the desktop app (lc-desktop's "window" feature): nothing about it appears anywhere else
+        ...(desktop ? [{
+          id: "desktop", label: t("settings.screen.tabs.display.desktop"), page: <DesktopSettings />,
+          entries: () => [
+            t("settings.desktop.window"), t("settings.desktop.ffb"), t("settings.desktop.telemetry"),
+            t("settings.desktop.offline"), t("settings.desktop.status"),
+          ],
+        }] : []),
       ],
     },
     {

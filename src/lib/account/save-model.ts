@@ -86,6 +86,10 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   // Head movement moved to Locked once (player-settings.ts): this device's settings were migrated
   "bugesera.head_locked_v1": "device",
   "librecorsa.browserAdvice": "device",
+  // Discord presence turned off in the desktop app (desktop/presence.ts): this computer's Discord, not the account's
+  "librecorsa.discordPresence": "device",
+  // The Join button on the Discord profile turned on (desktop/presence.ts): this computer's choice, never the account's
+  "librecorsa.discordJoinButton": "device",
   "bugesera.rumble": "device",
   // First run and one-time prompts
   "bugesera.onboarded": "device",

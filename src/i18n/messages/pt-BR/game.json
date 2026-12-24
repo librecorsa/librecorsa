@@ -1211,6 +1211,8 @@
   "trackGate": {
     "safeStart": "Início seguro ativo após reinício da GPU.",
     "graphicsLow": "Qualidade gráfica definida como Baixa após reinício da GPU.",
+    "recoveredCrash": "O LibreCorsa fechou inesperadamente, então o app de desktop o abriu de novo. Esta execução usa gráficos mais seguros: WebGL e qualidade Baixa. Você pode mudar isso nos Ajustes.",
+    "recoveredHang": "O LibreCorsa parou de responder, então o app de desktop o abriu de novo. Esta execução usa gráficos mais seguros: WebGL e qualidade Baixa. Você pode mudar isso nos Ajustes.",
     "weakGpu": "Qualidade gráfica definida como Baixa com Qualidade automática para esta placa de vídeo. Você pode mudar isso em Configurações.",
     "loadFailedStaying": "Falha ao carregar a pista. Continuando em {circuit}.",
     "loadFailedDefault": "Falha ao carregar a pista. {circuit} carregado.",
@@ -1357,5 +1359,35 @@
     "leftForAi": "Você saiu da fila da corrida online: está correndo contra a IA",
     "leftForCareer": "Você saiu da fila da corrida online para sua sessão da carreira",
     "gridSoon": "Grid em 30 s: a corrida coloca você na sua posição de largada"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "Nos menus",
+      "garage": "Na garagem",
+      "practice": "Treino livre em {circuit}",
+      "qualifying": "Classificação em {circuit}",
+      "race": "Corrida em {circuit}",
+      "onlineRace": "Corrida online em {circuit}",
+      "replay": "Assistindo a um replay em {circuit}",
+      "lap": "Volta {lap}",
+      "lapOf": "Volta {lap}/{total}",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "{name} salvo",
+      "showInFolder": "Mostrar na pasta",
+      "failed": "Não foi possível salvar o arquivo na sua pasta do LibreCorsa, então ele foi baixado."
+    },
+    "wheel": {
+      "connected": "Volante conectado: {name}. O force feedback nativo está ativado.",
+      "disconnected": "Volante desconectado.",
+      "busy": "Outro app está usando o force feedback do volante."
+    },
+    "drop": {
+      "title": "Solte para adicionar aos mods",
+      "hint": "Um arquivo .zip, .7z ou .rar de um circuito, um carro ou um pacote de mods",
+      "notAccepted": "Só é possível soltar arquivos .zip, .7z e .rar aqui. Compacte a pasta em ZIP antes.",
+      "oneAtATime": "Solte um arquivo por vez."
+    }
   }
 }

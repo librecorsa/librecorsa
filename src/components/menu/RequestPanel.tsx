@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { deliverFile } from "@/lib/desktop/player-files";
 import { useTranslations } from "use-intl/react";
 import { Button, Card, Disclosure, Segmented, Select, SettingRow, TextField, Toggle } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
@@ -396,14 +397,20 @@ async function copyPicture(blob: Blob): Promise<boolean> {
   }
 }
 
-/** Saves a picture as a file (a phone, or a browser that won't copy pictures) */
-function savePicture(url: string): void {
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `librecorsa-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+/** Saves a picture as a file (a phone, or a browser that won't copy pictures); the desktop app puts it in Screenshots */
+function savePicture(url: string, blob: Blob): void {
+  const name = `librecorsa-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`;
+  deliverFile("screenshots", name, blob, (late) => {
+    // Late (the desktop app refused it), the panel's address may be gone with it: a new one
+    const href = late ? URL.createObjectURL(blob) : url;
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (late) setTimeout(() => URL.revokeObjectURL(href), 10_000);
+  });
 }
 
 /**
@@ -662,7 +669,7 @@ export const RequestPanel: React.FC<{
     if (!shot) return;
     if (how === "copy" && (await copyPicture(shot.blob))) return setPictureNote("copied");
     if (how === "copy") return setPictureNote("failed");
-    savePicture(shot.url);
+    savePicture(shot.url, shot.blob);
     setPictureNote("saved");
   };
   const pictureNoteText =

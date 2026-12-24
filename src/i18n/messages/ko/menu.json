@@ -47,7 +47,16 @@
     "career": "커리어",
     "careerDetail": "클럽 레이스에서 그랑프리까지",
     "careerDetailRound": "{series} · 라운드 {round}/{rounds}",
-    "careerDetailPreseason": "{series} · 프리시즌"
+    "careerDetailPreseason": "{series} · 프리시즌",
+    "desktopApp": "데스크톱 앱",
+    "desktopVersion": "데스크톱 앱 {version}",
+    "desktopPhysics": {
+      "native2k": "V4 물리, 네이티브, 모든 차량 2 kHz",
+      "native": "V4 물리, 네이티브",
+      "wasm": "브라우저의 V4 물리",
+      "page": "브라우저 물리"
+    },
+    "desktopWheel": "{device}: 네이티브 포스 피드백"
   },
   "prompts": {
     "move": "이동",
@@ -555,6 +564,16 @@
     "confirmTitle": "업데이트를 위해 LibreCorsa를 재시작하시겠습니까?",
     "confirmRestart": "재시작",
     "notNow": "나중에"
+  },
+  "quitDesktop": {
+    "label": "데스크톱으로 나가기",
+    "title": "LibreCorsa를 종료할까요?",
+    "stay": "머무르기",
+    "leavesRoom": "종료하면 현재 방에서 나가게 됩니다.",
+    "leavesRace": "종료하면 참가한 레이스에서 나가게 됩니다.",
+    "closing": "LibreCorsa를 닫는 중…",
+    "busy": "LibreCorsa가 변환, 다운로드 또는 업데이트 설치 중입니다. 끝난 뒤에 종료하세요.",
+    "failed": "종료할 수 없습니다: {error}"
   },
   "retiredApp": {
     "title": "이 데스크톱 앱은 지원이 종료되었습니다",

@@ -47,7 +47,16 @@
     "career": "المسيرة المهنية",
     "careerDetail": "اصعد من سباقات الأندية إلى الجائزة الكبرى",
     "careerDetailRound": "{series} · الجولة {round} من {rounds}",
-    "careerDetailPreseason": "{series} · ما قبل الموسم"
+    "careerDetailPreseason": "{series} · ما قبل الموسم",
+    "desktopApp": "تطبيق سطح المكتب",
+    "desktopVersion": "تطبيق سطح المكتب {version}",
+    "desktopPhysics": {
+      "native2k": "فيزياء V4، أصلية، 2 kHz لكل السيارات",
+      "native": "فيزياء V4، أصلية",
+      "wasm": "فيزياء V4 في المتصفح",
+      "page": "الفيزياء في المتصفح"
+    },
+    "desktopWheel": "{device}: رد فعل قسري أصلي"
   },
   "prompts": {
     "move": "تنقّل",
@@ -555,6 +564,16 @@
     "confirmTitle": "إعادة تشغيل LibreCorsa من أجل التحديث؟",
     "confirmRestart": "إعادة التشغيل",
     "notNow": "ليس الآن"
+  },
+  "quitDesktop": {
+    "label": "الخروج إلى سطح المكتب",
+    "title": "الخروج من LibreCorsa؟",
+    "stay": "البقاء",
+    "leavesRoom": "الخروج يغادر الغرفة الحالية.",
+    "leavesRace": "الخروج يغادر السباق الذي انضممت إليه.",
+    "closing": "جارٍ إغلاق LibreCorsa…",
+    "busy": "يحوّل LibreCorsa ملفات أو ينزّل أو يثبّت تحديثًا. اخرج بعد أن ينتهي.",
+    "failed": "تعذّر الخروج: {error}"
   },
   "retiredApp": {
     "title": "انتهى دعم تطبيق سطح المكتب هذا",
