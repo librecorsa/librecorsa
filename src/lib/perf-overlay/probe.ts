@@ -151,6 +151,8 @@ export interface PerfProbeDeps {
   gpuLayer: GpuLayer;
   /** WebGPU's frame sampler (webgpu/gpu-timing.ts); null on the WebGL renderer */
   webgpuSampler: ((out: (ms: number) => void) => FrameGpuSampler | null) | null;
+  /** WebGPU: the time a frame's passes cover, where the session's own timer (which sums them) is the one running */
+  webgpuBusy: (() => { attach(): void; read(): number | null; dispose(): void } | null) | null;
   worker: {
     post(command: { type: "perf"; on: boolean }): void;
     listen(listener: (event: { type: string }) => void): () => void;
@@ -224,7 +226,15 @@ export class PerfProbe {
       this.judgeGpuFrames++;
     };
     if (deps.gpuLayer.timer) {
-      this.restore.push(deps.gpuLayer.onGpuFrame((frame) => onGpu(frame.totalMs)));
+      const busy = deps.webgpuBusy?.() ?? null;
+      if (busy) this.restore.push(() => busy.dispose());
+      this.restore.push(
+        deps.gpuLayer.onGpuFrame((frame) => {
+          busy?.attach();
+          const ms = busy ? busy.read() : frame.totalMs;
+          if (ms !== null) onGpu(ms);
+        })
+      );
     } else {
       this.gpu = deps.webgpuSampler ? deps.webgpuSampler(onGpu) : createWebGLFrameSampler(deps.renderer, onGpu);
       const gpu = this.gpu;

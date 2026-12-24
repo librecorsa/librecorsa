@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { hudClock } from '../../src/lib/perf-overlay/hud-clock';
 import { PERF_OVERLAY_LEVELS } from '../../src/lib/perf-overlay/levels';
+import { unionMs } from '../../src/lib/perf-overlay/stamps';
 import { PerfProbe, judgeGpuTime, type GpuVerdict, type PerfProbeDeps, type PerfSnapshot } from '../../src/lib/perf-overlay/probe';
 import { FrameRing, PERF_WINDOW_MS, ScreenRate, type FrameStats } from '../../src/lib/perf-overlay/stats';
 import { compactCount, perfRows, type PerfText } from '../../src/lib/perf-overlay/view';
@@ -125,6 +126,17 @@ check('two running over drop it for the session', judged([under, under, under, o
 const lateBad = judged([[5.9, 12.2], [7, 9.9], [18.7, 10.6], [15.9, 9.2]]);
 check('a timer that goes over early is never shown', lateBad.unusable && !lateBad.seen);
 
+// ---- WebGPU's passes overlap: the time they cover, not their sum
+
+/** Passes as the read-back holds them: nanosecond stamps in two 32-bit halves each, far past 2^32 */
+const stamps = (passes: [number, number][]) =>
+  new Uint32Array(new BigUint64Array(passes.flatMap((p) => p.map((ms) => (ms < 0 ? 0n : 9_000_000_000_000n + BigInt(Math.round(ms * 1e6)))))).buffer);
+const covered = (passes: [number, number][]) => unionMs(stamps(passes), new Float64Array(16), new Float64Array(16));
+check('passes over each other count once', near(covered([[0, 6], [2, 5], [4, 9]])!, 9), String(covered([[0, 6], [2, 5], [4, 9]])));
+check('the gaps between passes do not count', near(covered([[0, 2], [5, 6], [1, 3]])!, 4));
+check('a later pass may have started first', near(covered([[4, 6], [0, 5]])!, 6));
+check('a stamp never written is left out', near(covered([[0, 2], [-1, -1], [3, 4]])!, 3) && covered([[-1, -1]]) === null);
+
 // ---- What it costs while not asked for
 
 const source = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
@@ -136,7 +148,7 @@ const render = () => {};
 const info = { autoReset: true, render: { calls: 0, triangles: 0 }, memory: {} };
 const renderer = { render, info, getContext: () => ({}) };
 const deps = {
-  renderer, gpuLayer: { timer: null }, webgpuSampler: null, worker: null, workerKeepsPerf: false,
+  renderer, gpuLayer: { timer: null }, webgpuSampler: null, webgpuBusy: null, worker: null, workerKeepsPerf: false,
   drawnAtMs: () => -1, stateAgeMs: () => null, gauges: () => gauges,
 } as unknown as PerfProbeDeps;
 for (const id of ['basic', 'medium'] as const) {

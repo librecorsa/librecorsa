@@ -4781,6 +4781,7 @@ export class DriveSession {
               renderer,
               gpuLayer,
               webgpuSampler: prepared ? (out) => prepared.kit.createFrameSampler(renderer, out) : null,
+              webgpuBusy: prepared ? () => prepared.kit.createBusyTime(renderer) : null,
               worker: simWorker,
               workerKeepsPerf: sessionPerf !== null,
               drawnAtMs: () => lastDrawMs,
