@@ -337,7 +337,7 @@ import {
   WEBGPU_UNBUILT_RUNGS,
 } from "@/lib/render/adaptive-quality";
 import { pageBuild } from "@/lib/build-id";
-import { addContactShadow, seatContactShadow, setContactShadowLook } from "@/lib/render/contact-shadow";
+import { addContactShadow, seatContactShadow, setContactShadowLamps, setContactShadowLook } from "@/lib/render/contact-shadow";
 import {
   buildKeyLookup,
   HUD_TOGGLE_EVENT,
@@ -11748,6 +11748,7 @@ export class DriveSession {
         stormLightning?.lightsReset();
         const nightShare = nightShareOf(skyConditions.elevationDeg);
         venueNight?.setNight(lampShareOf(skyConditions.elevationDeg));
+        setContactShadowLamps(cityNight ? lampShareOf(skyConditions.elevationDeg) : 0);
         postFx.setNightShare(nightShare);
         // The weather's, the time's and the circuit's colour grade (a clear day at most circuits: today's look)
         if (gradeLut.update({ night: nightShare, elevationDeg: skyConditions.elevationDeg, cloud: wx.cloudCover, rain: wx.rainIntensity, trackId })) {
