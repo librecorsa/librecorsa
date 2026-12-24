@@ -28,7 +28,10 @@
  *   turn to where their axle travels, as caster turns a wheel nobody holds: today's self-steer turns them only part of
  *   the way, where the front tyres grip best and push the nose further round, and a slide a free wheel straightens
  *   grows into a spin. Held full into the turn, they reach full lock, where today's grip limit closes to straight ahead
- *   (a donut). Below the rear tyres' peak slip it is today's steering.
+ *   (a donut). In a turn the car still holds, the stick asks for no more of the front tyres than the rears can follow:
+ *   from 0.8 of the rears' peak slip to 1.5 the fronts go from their best slip to none, so a car whose rears go first
+ *   comes to rest at its limit instead of swinging or spinning. With the rears well below their peak it is today's
+ *   steering.
  *
  * A test build can have another of them on for everybody: `NEXT_PUBLIC_V4_PAD_STEER` names it (`f` too), and only there
  * `?padsteer=today` turns it off, to drive the two against each other. The game's own builds leave it unset.
