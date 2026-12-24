@@ -133,8 +133,8 @@ Ask the owners first. The repository has the script and the cut list, which rebu
 | Name | Recording | Used for |
 |---|---|---|
 | `zolder` | [Zolder 2019, race 2, René Rast's onboard](https://www.youtube.com/watch?v=PZy4mnuSnE4), a 750-second cut of it | everything in the cockpit |
-| `dyno` | [Turbo 610 HP Engine Sound, track, onboard and dyno test](https://www.youtube.com/watch?v=W8408csZ4WA) | outside, 5500 rpm and up |
-| `shakedown` | [2019 Audi RS5 DTM Shakedown](https://www.youtube.com/watch?v=cU69DAigwfo) | outside at low revs, idle, backfires |
+| `dyno` | [Turbo 610 HP Engine Sound, track, onboard and dyno test](https://www.youtube.com/watch?v=W8408csZ4WA) | outside at high revs |
+| `shakedown` | [2019 Audi RS5 DTM Shakedown](https://www.youtube.com/watch?v=cU69DAigwfo) | outside: drive-bys, low revs, idle, backfires |
 
 The cut list's times fit those exact files, so another cut of the Zolder video needs its times moved.
 
@@ -145,7 +145,7 @@ uv run --python 3.14 --no-project --with numpy --with scipy python3 -P scripts/a
 
 | Part | Files | |
 |---|---|---|
-| Engine sweeps | 4 | cockpit and outside, on and off the throttle: 134 s, which the game plays engine cycle by engine cycle |
+| Engine sweeps | 4 | cockpit and outside, on and off the throttle: 146 s, which the game plays engine cycle by engine cycle |
 | Engine loops | 40 | ten engine speeds from 2400 to 8900 rpm for each of the four, for the other cars and older browsers |
 | Gear whine | 5 | three under power, two coasting |
 | Gear shifts | 17 | nine up, eight down |
@@ -157,12 +157,15 @@ uv run --python 3.14 --no-project --with numpy --with scipy python3 -P scripts/a
 - Off the throttle the anti-lag turns the engine's note into a roar almost as loud as full power.
 - The faint whistle at 6 to 9 kHz in the cockpit isn't the turbo. It follows the road speed, and its pitch fits a gear with 20 teeth on the
   gearbox's output shaft in every gear it can be heard in. The regulations allow one drop gear like that, 20:28.
+- From outside at full revs the engine's note is about 290 Hz, as for any four-cylinder at 8800 rpm. Close to the car the second
+  note, near 580 Hz, is about as loud, which makes it sound higher.
 
 **What it lacks**
 
 - No turbo or blow-off sound of its own: neither can be told apart in the recordings. Averaged over 81 lifts of the throttle there is no
   blow-off, only the anti-lag.
 - The limiter from outside wasn't recorded. There the bank plays the dyno's highest revs 3 to 4.5 % faster.
+- The dyno's recording is duller than the car on a track, so it is filtered to the balance of the close drive-bys in the shakedown.
 - Outside, the engine speeds given to the anti-lag cuts are estimates, because the roar has no clear note. The levels between the dyno and the
   trackside recordings, and the whine's level (raised above the recording's), are set by design.
 
