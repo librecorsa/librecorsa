@@ -1,6 +1,6 @@
 [
   {
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "title": "New physics for every car, lap times start again, new cars and circuits, a better picture, faster loading, a redesigned interface and Japanese",
     "items": [
       "LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI cars now run on it. The old physics is gone.",
