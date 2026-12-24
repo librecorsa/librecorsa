@@ -1,5 +1,5 @@
 //! What a tyre change does to V4's own driver: every fleet car's laps alone on a circuit, and a race from the grid, each
-//! with its lap times, its seconds off the road and its spins. A measuring rig, not a check: run it on two builds and
+//! with its lap times, its seconds off the road, its spins and its locked wheels. A measuring rig, not a check: run it on two builds and
 //! compare.
 //!
 //!   LAPS_OUT=laps.jsonl cargo test --release -p lc-ai --test slide_laps -- --ignored --nocapture
@@ -27,6 +27,8 @@ const F1_LINE: [&str; 6] = ["lc25", "lc26", "f12026-car", "f1-2007", "mclaren-mp
 /// A car this far round from the way it goes has spun (degrees); one past the second has slid.
 const SPUN_DEG: f64 = 60.0;
 const SLID_DEG: f64 = 12.0;
+/// A wheel turning this much slower than the road passes is locked (slip ratio), above walking pace (m/s).
+const LOCKED: (f64, f64) = (-0.5, 5.0);
 
 fn env(k: &str, or: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| or.into())
@@ -71,6 +73,10 @@ struct Seen {
     /// The slide it is in: its largest angle so far.
     sliding: Option<(f64, f64, f64)>,
     put_back: u32,
+    /// Seconds with a wheel locked (front, rear), and how often one locked for longer than 0.1 s.
+    lock_s: [f64; 2],
+    locks: u32,
+    locked_for: f64,
 }
 
 /// Steps `w` until every car has done `laps` timed laps or `limit_s` has passed.
@@ -103,6 +109,12 @@ fn drive(w: &mut SimWorld, laps: u32, limit_s: f64) -> Vec<Seen> {
             let (vf, vl) = (c.velocity.dot(c.ez), c.velocity.dot(c.ex));
             let beta = if vf * vf + vl * vl > 25.0 { det64::atan2(vl, vf).abs().to_degrees() } else { 0.0 };
             s.most_deg = s.most_deg.max(beta);
+            let locked = |k: usize| c.speed_ms() > LOCKED.1 && c.wheels[2 * k..2 * k + 2].iter().any(|w| w.slip_ratio < LOCKED.0);
+            for k in 0..2 {
+                s.lock_s[k] += dt * f64::from(u8::from(locked(k)));
+            }
+            s.locked_for = if locked(0) || locked(1) { s.locked_for + dt } else { 0.0 };
+            s.locks += u32::from(s.locked_for > 0.1 && s.locked_for - dt <= 0.1);
             if beta > SLID_DEG {
                 let (most, at, kmh) = s.sliding.get_or_insert((0.0, car.road.s_m, c.speed_ms() * 3.6));
                 let _ = (at, kmh);
@@ -128,7 +140,7 @@ fn drive(w: &mut SimWorld, laps: u32, limit_s: f64) -> Vec<Seen> {
 }
 
 fn row(s: &Seen) -> Value {
-    json!({ "laps": s.times, "off_s": s.off_s, "off_m": s.off_m, "off_at": s.off_at, "most_deg": s.most_deg, "spins": s.spins, "slides": s.slides, "put_back": s.put_back })
+    json!({ "laps": s.times, "off_s": s.off_s, "off_m": s.off_m, "off_at": s.off_at, "most_deg": s.most_deg, "spins": s.spins, "slides": s.slides, "put_back": s.put_back, "lock_s": s.lock_s, "locks": s.locks })
 }
 
 #[test]
