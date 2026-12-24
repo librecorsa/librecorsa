@@ -198,6 +198,41 @@ def denoise(c: np.ndarray, keep: float) -> np.ndarray:
     return avg + keep * (c - avg)
 
 
+def layer_under(cut: Cut, others: list[Cut], used: dict[int, np.ndarray], db: float, rng: np.random.Generator) -> None:
+    """Mixes a second recording of the engine at the same revs into a cut, `db` over it, the level left as it was. The
+    other recording is played on, cycle after cycle, while it stays near the cut's revs; then the least used stretch
+    near them takes over, over two cycles"""
+    out = np.zeros_like(cut.cycles)
+    head: tuple[int, int] | None = None
+    old: tuple[int, int] | None = None
+    fade = 0
+    # Each recording at one level throughout: a car driving by gets louder and quieter over tens of cycles
+    level = [ndimage.gaussian_filter1d(cycle_level(c.cycles), 8, mode="nearest") for c in others]
+
+    def at(h: tuple[int, int]) -> np.ndarray:
+        return others[h[0]].cycles[h[1]] / level[h[0]][h[1]]
+
+    def on(h: tuple[int, int] | None) -> tuple[int, int] | None:
+        return (h[0], h[1] + 1) if h is not None and h[1] + 1 < len(others[h[0]].rpm) else None
+
+    for i, r in enumerate(cut.rpm):
+        head, old = on(head), on(old)
+        if head is None or abs(others[head[0]].rpm[head[1]] / r - 1) > 0.05:
+            near = [(k, int(j)) for k, c in enumerate(others) for j in np.flatnonzero(np.abs(c.rpm / r - 1) < 0.025)]
+            if not near:
+                near = [min(((k, int(np.abs(c.rpm / r - 1).argmin())) for k, c in enumerate(others)), key=lambda h: abs(others[h[0]].rpm[h[1]] / r - 1))]
+            least = min(used[k][j : j + 8].mean() for k, j in near)
+            near = [h for h in near if used[h[0]][h[1] : h[1] + 8].mean() <= least + 0.25]
+            old, head, fade = head, near[int(rng.integers(len(near)))], 2
+        used[head[0]][head[1]] += 1
+        g = math.sin(0.5 * math.pi * (3 - fade) / 3) if old is not None and fade else 1.0
+        out[i] = at(head) * g + (at(old) * math.sqrt(1 - g * g) if old is not None and fade else 0.0)
+        fade = max(0, fade - 1)
+    was = np.median(cycle_level(cut.cycles))
+    mixed = cut.cycles / was + out * 10 ** (db / 20)
+    cut.cycles = mixed * was / np.median(cycle_level(mixed))
+
+
 def cycle_level(c: np.ndarray) -> np.ndarray:
     return np.sqrt((c**2).mean(1)) + 1e-9
 
@@ -422,16 +457,22 @@ def main() -> None:
         ref: dict[int, np.ndarray] | None = None
         for layer in ("on", "off"):
             conf = spec["engine"][view][layer]
-            cuts = []
-            for s in conf["cuts"]:
+            cuts, under = [], []
+            for s in [*conf["cuts"], *conf.get("under", {}).get("cuts", [])]:
                 c = Cut(recs[s["from"]], s, conf["highpassHz"])
                 if "tone" in s:
                     c.x = tone_filter(c.x, *s["tone"])
                     c.turn(0.0)
                 c.x = c.x * 10 ** (s.get("db", 0.0) / 20)
                 c.turn(0.0)
-                cuts.append(c)
+                (cuts if len(cuts) < len(conf["cuts"]) else under).append(c)
             ref = line_up(cuts, ref)
+            if under:
+                line_up(under, ref)
+                rng, used = np.random.default_rng(7), {k: np.zeros(len(c.rpm)) for k, c in enumerate(under)}
+                for c in cuts:
+                    if c.spec.get("layered"):
+                        layer_under(c, under, used, conf["under"]["db"], rng)
             for c in cuts:
                 c.cycles = denoise(c.cycles, c.spec.get("keep", conf["keep"]))
             even_levels([c for c in cuts if "db" not in c.spec], conf["evenDb"])
@@ -460,7 +501,7 @@ def main() -> None:
                 ogg(args.ffmpeg, z, args.out / fn, spec["loopQuality"])
                 written.add(fn)
                 manifest["engine"][view].append({"file": fn, "layer": layer, "rpm": rpm, "channels": 1, "rms": round(rms(z), 4)})
-    manifest["granular"] = {"tracks": tracks, "mix": {"ext": {"ext": 1.0, "int": 0.0}, "int": {"ext": 0.0, "int": 1.0}}, "lockstep": True}
+    manifest["granular"] = {"tracks": tracks, "mix": {"ext": {"ext": 1.0, "int": 0.0}, "int": {"ext": 0.0, "int": 1.0}}, "lockstep": True, **spec.get("granular", {})}
 
     whine = spec["whine"]
     for flank, conf in whine["loops"].items():

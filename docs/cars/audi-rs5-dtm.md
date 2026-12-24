@@ -124,7 +124,7 @@ This writes pictures of every page and `ddu10-demo.html`, a stand-alone page to 
 ## Sound
 
 The sound bank is cut from three recordings of the real 2019 car. Nothing in it is synthesised: the recordings are cut, filtered,
-levelled, crossfaded and played faster or slower, and neighbouring engine cycles are averaged to quieten wind and road noise.
+levelled, crossfaded, layered and played faster or slower, and in the cockpit neighbouring engine cycles are averaged to quieten wind and road noise.
 
 **The bank isn't in the repository.** The recordings belong to their makers, and nobody has given permission to share them, so
 neither the recordings nor the bank may be committed or put on a public server ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
@@ -145,7 +145,7 @@ uv run --python 3.14 --no-project --with numpy --with scipy python3 -P scripts/a
 
 | Part | Files | |
 |---|---|---|
-| Engine sweeps | 4 | cockpit and outside, on and off the throttle: 146 s, which the game plays engine cycle by engine cycle |
+| Engine sweeps | 4 | cockpit and outside, on and off the throttle: 204 s, which the game plays engine cycle by engine cycle |
 | Engine loops | 40 | ten engine speeds from 2400 to 8900 rpm for each of the four, for the other cars and older browsers |
 | Gear whine | 5 | three under power, two coasting |
 | Gear shifts | 17 | nine up, eight down |
@@ -165,7 +165,12 @@ uv run --python 3.14 --no-project --with numpy --with scipy python3 -P scripts/a
 - No turbo or blow-off sound of its own: neither can be told apart in the recordings. Averaged over 81 lifts of the throttle there is no
   blow-off, only the anti-lag.
 - The limiter from outside wasn't recorded. There the bank plays the dyno's highest revs 3 to 4.5 % faster.
-- The dyno's recording is duller than the car on a track, so it is filtered to the balance of the close drive-bys in the shakedown.
+- The dyno's recording is duller and steadier than the car on a track. It is filtered to the balance of the close drive-bys, and real
+  drive-bys at the same revs are layered over it.
+- Nobody recorded the car from outside under power between about 3900 and 4800 rpm. The revs on either side fill that gap, played up to 14 %
+  slower or 20 % faster. The cockpit's cuts below about 6400 rpm
+  and the outside's overrun below about 5600 get extra copies in the same way, by up to 20 %. In the cockpit the idle and slow rolling stand
+  in for light throttle.
 - Outside, the engine speeds given to the anti-lag cuts are estimates, because the roar has no clear note. The levels between the dyno and the
   trackside recordings, and the whine's level (raised above the recording's), are set by design.
 
