@@ -2,7 +2,7 @@
 Draws the LC-GT3's liveries onto the paint's map of a built model: one colour picture and one for the shine of each.
 
   uv run --with skia-python --with fonttools --with brotli --with numpy --with scipy --with pillow python \\
-      scripts/cars/build_lc_gt3_liveries.py --glb car.glb --out DIR [--size 4096] [--only factory_1_crest,checker]
+      scripts/cars/build_lc_gt3_liveries.py --glb car.glb --out DIR [--size 4096] [--only handover,checker]
       [--template docs/livery-templates/lc-gt3] [--dust]
 
 The canvas is in scripts/cars/lc_gt3_v3/paint_canvas.py, the body's lines in paint_lines.py, letters and marks in paint_type.py, and each
@@ -19,11 +19,20 @@ sys.path.insert(0, os.path.join(HERE, "lc_gt3_v3"))
 import paint_dust  # noqa: E402
 import paint_lines  # noqa: E402
 import paint_template  # noqa: E402
+from livery_alp import VERSIONS as ALP  # noqa: E402
+from livery_crest import crest  # noqa: E402
 from livery_dornvek import dornvek  # noqa: E402
-from livery_factory import DIRECTIONS  # noqa: E402
+from livery_echo import echo  # noqa: E402
+from livery_halvorn import halvorn  # noqa: E402
+from livery_handover import handover  # noqa: E402
+from livery_keldberg import keldberg  # noqa: E402
+from livery_roscorvo import roscorvo_gt  # noqa: E402
+from livery_svalbrik import svalbrik_racing  # noqa: E402
 from paint_canvas import Canvas  # noqa: E402
 
-LIVERIES = {"dornvek": dornvek, **DIRECTIONS}
+# by the names of their pictures in public/cars/lc-gt3/liveries (src/lib/cars/lc-gt3-skins.ts)
+LIVERIES = {"handover": handover, "crest": crest, "echo": echo, "svalbrik": svalbrik_racing, **ALP, "roscorvo": roscorvo_gt, "halvorn": halvorn, "keldberg": keldberg,
+            "dornvek_violet": dornvek}
 DRAWN = {**LIVERIES, "checker": lambda c, _lines: paint_template.checker(c)}
 
 

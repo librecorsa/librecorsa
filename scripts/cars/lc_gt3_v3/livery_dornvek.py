@@ -1,6 +1,6 @@
 """
 #88 Dornvek Carbon: a car that shows what it's made of. The cloth is spread-tow carbon, wide flat ribbons woven over and under, laid along the car and
-lacquered; over it satin black, one bright green, and a grey for the small print. The green follows the body: a blade that starts at the oval, runs back
+lacquered; over it satin black, one bright violet, and a grey for the small print. The violet follows the body: a blade that starts at the oval, runs back
 under the flank's crease and climbs with it into the haunch.
 
 With every mark an entry wears: start numbers on the doors, the bonnet, the windscreen and the roof, class and series plates, the drivers, the partners, the
@@ -10,11 +10,13 @@ import math
 
 import numpy as np
 import skia
+from scipy.spatial import cKDTree
 
+import paint_lines
 import paint_type as T
 from paint_canvas import band, drawing, soft
 
-BLACK, GREEN, GREY, WHITE = "#141820", "#b8e61e", "#8d98a8", "#eef1f4"
+BLACK, VIOLET, GREY, WHITE = "#141820", "#b34dff", "#8d98a8", "#eef1f4"
 DARK = "#0d1015"
 TOW = 0.016                        # the width of one ribbon of the cloth
 DRIVERS = ("KESTRELL", "MIROWEN", "ORDWICK")
@@ -65,12 +67,12 @@ def number(tall, colour=WHITE, text_="88"):
     return drawing([(T.words(text_, tall, "wide", stretch=0.86, spread=-0.03, lean=0.10), colour)]).fine(0.001)
 
 
-def plate(tall=250):
+def plate(tall=250, accent=VIOLET):
     """The door's panel: the number, the class over it, the series under it, and the drivers' names as the rules want them"""
     w, h = 1.56 * tall, 1.02 * tall
     items = [(T.rounded(0, 0, w, h, 0.05 * tall), DARK), (T.moved(T.words("88", 0.60 * tall, "wide", stretch=0.92, spread=-0.03, lean=0.10), 0, 0.035 * tall), WHITE)]
-    items += [(T.polygon([(-w / 2 + 0.05 * tall, h / 2), (-0.02 * tall, h / 2), (-0.07 * tall, h / 2 - 0.125 * tall), (-w / 2, h / 2 - 0.125 * tall), (-w / 2, h / 2 - 0.05 * tall)]), GREEN)]
-    items += [(T.moved(T.words("GT3", 0.075 * tall, "wide"), -w / 2 + 0.16 * tall, h / 2 - 0.0635 * tall), DARK), (T.moved(T.words("PRO", 0.060 * tall, "wide"), -w / 2 + 0.49 * tall, h / 2 - 0.0635 * tall), DARK),
+    items += [(T.polygon([(-w / 2 + 0.05 * tall, h / 2), (-0.02 * tall, h / 2), (-0.07 * tall, h / 2 - 0.125 * tall), (-w / 2, h / 2 - 0.125 * tall), (-w / 2, h / 2 - 0.05 * tall)]), accent)]
+    items += [(T.moved(T.words("GT3", 0.075 * tall, "wide"), -w / 2 + 0.16 * tall, h / 2 - 0.0635 * tall), WHITE), (T.moved(T.words("PRO", 0.060 * tall, "wide"), -w / 2 + 0.49 * tall, h / 2 - 0.0635 * tall), WHITE),
               (T.moved(T.words("LIBRECORSA GT", 0.050 * tall, "wide"), w / 2 - 0.34 * tall, h / 2 - 0.0635 * tall), WHITE)]
     foot = -h / 2 + 0.072 * tall
     items += [(T.rounded(0, -h / 2 + 0.143 * tall, w - 0.10 * tall, 0.006 * tall, 0), GREY)]
@@ -90,7 +92,7 @@ def turned(path, deg):
     return p
 
 
-def note(lines, tall, colour=WHITE, sign=None):
+def note(lines, tall, colour=WHITE, sign=None, accent=VIOLET):
     """Small print of a few lines, one under the other, with an arrow (degrees) to its right"""
     items, w = [], 0
     for i, s in enumerate(lines):
@@ -99,19 +101,29 @@ def note(lines, tall, colour=WHITE, sign=None):
         items.append((T.moved(p, 0, (len(lines) / 2 - 0.5 - i) * 1.65 * tall), colour))
     if sign is not None:
         k = max(1.65 * tall * len(lines), 1.8 * tall)
-        items.append((T.moved(turned(arrow(k), sign), w + 0.75 * k, 0), GREEN))
+        items.append((T.moved(turned(arrow(k), sign), w + 0.75 * k, 0), accent))
         w += 1.3 * k
     return drawing([(T.moved(p, -w / 2), q) for p, q in items], 0.00025).fine(0.001)
 
 
-def jack(tall=34):
-    return drawing([(T.polygon([(-0.55 * tall, -0.45 * tall), (0.55 * tall, -0.45 * tall), (0, 0.5 * tall)]), GREEN)], 0.00025).fine(0.001)
+def jack(tall=34, accent=VIOLET):
+    return drawing([(T.polygon([(-0.55 * tall, -0.45 * tall), (0.55 * tall, -0.45 * tall), (0, 0.5 * tall)]), accent)], 0.00025).fine(0.001)
+
+
+def round_lamp(c):
+    """How far each texel lies from the edge of the rear lamp's opening, as seen from behind"""
+    edge = paint_lines.panels.bezel_flat(*paint_lines.rear_lamp.BEZEL, n=4000)
+    edge = np.concatenate([edge, edge[:1]])
+    at = np.concatenate([[0], np.linalg.norm(np.diff(edge, axis=0), axis=1).cumsum()])
+    even = np.linspace(0, at[-1], 4000)                                    # (its own points lie too far apart in the middle)
+    edge = np.stack([np.interp(even, at, k) for k in edge.T], 1)
+    return cKDTree(edge).query(np.stack([c.x, c.z], 1), workers=2)[0]
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The car
 # ---------------------------------------------------------------------------------------------------------------------
-def shapes(c, lines):
+def shapes(c, lines, accent=VIOLET):
     q = np.stack([np.abs(c.x), c.y, c.z], 1)
     over, _s = lines["crest"](q)
     under, _s = lines["crease"](q, 0.6)
@@ -128,58 +140,68 @@ def shapes(c, lines):
     middle = 0.415 + 0.145 * (c.y + 1.95)
     c.lay(soft(middle - 0.012 - np.abs(c.x)) * c.on("bonnet") * soft(over - 0.030), BLACK, coat=0.0, rough=0.40, metal=0.0)
     gloss = dict(coat=1.0, rough=0.26, metal=0.0)
-    c.lay(band(np.abs(c.x) - middle, -0.012, -0.004) * c.on("bonnet") * soft(over - 0.030), GREEN, **gloss)
+    c.lay(band(np.abs(c.x) - middle, -0.012, -0.004) * c.on("bonnet") * soft(over - 0.030), accent, **gloss)
     # the blade: from the oval's edge round the nose, over the wheel opening, along the crease and up into the haunch
-    c.lay(band(oval, 0.014, 0.050) * c.on("nose") * (c.N[:, 1] < -0.45), GREEN, **gloss)
+    c.lay(band(oval, 0.014, 0.050) * c.on("nose") * (c.N[:, 1] < -0.45), accent, **gloss)
     blade = 0.012 + 0.052 * np.clip((c.y + 1.0) / 1.65, 0, 1) ** 1.3
-    c.lay(band(-under, 0.004, 0.004 + blade) * c.on("door", "cheek"), GREEN, **gloss)
-    c.lay(band(over, 0.012, 0.022), GREEN, **gloss)
+    c.lay(band(-under, 0.004, 0.004 + blade) * c.on("door", "cheek"), accent, **gloss)
+    c.lay(band(over, 0.012, 0.022), accent, **gloss)
     slash = band(t, 0.700, 0.745) * c.on("quarter") * soft(-over + 0.012)
-    c.lay(slash, GREEN, **gloss)
-    # the bumper's face round the lamp in the same satin black
-    c.lay(1.0, BLACK, c.on("tail"), coat=0.0, rough=0.40, metal=0.0)
+    c.lay(slash, accent, **gloss)
     # the deck's lip over the lamp, and the mirrors
-    c.lay(soft(0.052 - ring) * c.on("deck", "quarter"), GREEN, **gloss)
-    c.lay(1.0, GREEN, c.on("mirror"), **gloss)
-    c.lay(soft(c.z - 1.006 - 0.06 * (c.y - 2.18)) * c.on("plate"), GREEN, **gloss)               # the wing's end plates, but for their foot
-    c.lay(1.0, GREEN, c.on("banner"), **gloss)
+    c.lay(soft(0.052 - ring) * c.on("deck", "quarter"), accent, **gloss)
+    c.lay(1.0, accent, c.on("mirror"), **gloss)
+    c.lay(soft(c.z - 1.006 - 0.06 * (c.y - 2.18)) * c.on("plate"), accent, **gloss)               # the wing's end plates, but for their foot
+    c.lay(1.0, accent, c.on("banner"), **gloss)
+    # behind: the wing in the car's cloth with an accent edge, the tail's face satin black with a line round the lamp, as round the oval in the nose, and a gap in it for the name
+    weave(c, c.on("wing_top", "wing_under"))
+    c.lay(1.0, accent, c.lip(), **gloss)
+    c.lay(1.0, BLACK, c.on("tail"), coat=0.0, rough=0.40, metal=0.0)
+    gap = (c.z > 0.672) & (np.abs(c.x) < 0.125)
+    c.lay(band(round_lamp(c), 0.007, 0.015) * (c.on("tail") & ~gap), accent, **gloss)
 
 
-def marks(c):
+def marks(c, accent=VIOLET):
     vinyl = dict(coat=1.0, rough=0.30, metal=0.0)
     flank = lambda a, y, z, **kw: c.flank(a, y, z, **{**vinyl, **kw})
     above = lambda a, x, y, **kw: c.above(a, x, y, **{**vinyl, **kw})
     title = lambda tall, colour: drawing([(T.words("DORNVEK", tall, "wide", lean=0.16, spread=0.02), colour)]).fine(0.001)
     # numbers and plates
-    flank(plate(226), 0.050, 0.663)
+    flank(plate(226, accent), 0.050, 0.663)
     above(number(280), 0, -0.99)
     c.on_roof(number(400), **vinyl)
     # the title partner
     flank(title(104, WHITE), 0.060, 0.340)
-    above(title(60, DARK), 0, -0.040, only=("banner",))
-    flank(title(27, DARK), 2.176, 1.054, only=("plate",))
-    above(number(52, DARK), 0.420, -0.040, only=("banner",))
-    above(text("LIBRECORSA GT", 16, DARK, "wide"), -0.420, -0.045, only=("banner",))
-    flank(text("   ".join(DRIVERS), 20, WHITE, "petch", spread=0.06), 0.300, 1.137, flat=False, only=("roof",), least=0.25)
+    above(title(60, WHITE), 0, -0.040, only=("banner",))
+    flank(title(27, WHITE), 2.176, 1.054, only=("plate",))
+    above(number(52, WHITE), 0.420, -0.040, only=("banner",))
+    above(text("LIBRECORSA GT", 16, WHITE, "wide"), -0.420, -0.045, only=("banner",))
+    flank(text("  ".join(DRIVERS), 19, WHITE, "petch", spread=0.05), 0.355, 1.138, flat=False, only=("roof",), least=0.25)
     for s in (1, -1):
-        c.ahead(art(T.tarvane(24), (WHITE, GREEN)), 0.690 * s, 0.350, **vinyl)
+        c.ahead(art(T.tarvane(24), (WHITE, accent)), 0.690 * s, 0.350, **vinyl)
+    behind = lambda a, x, z=None, **kw: c.behind(a, x, z, **{**vinyl, **kw})
+    behind(title(84, WHITE), 0, only=("wing_top",))
+    behind(title(128, WHITE), 0, only=("wing_under",))
+    behind(title(22, WHITE), 0, 0.8175)
+    for s in (1, -1):
+        behind(number(16, WHITE), 0.800 * s, only=("lip",))
     # the partners: ahead of the door, behind it, round the bonnet
-    flank(art(T.tarvane(40), (WHITE, GREEN)), -1.35, 0.752, only=("wing",))
-    flank(art(T.mordane(34), (WHITE, GREEN)), -0.70, 0.640, only=("wing",))
-    flank(art(T.solvrik(34), (WHITE, GREEN)), -0.68, 0.572, only=("wing",))
-    flank(art(T.keldrix(30), (WHITE, GREEN)), -0.66, 0.705, only=("wing",))
-    flank(art(T.brevorn(44), (WHITE, GREEN)), 1.90, 0.812, only=("quarter",))
-    flank(art(T.koldbrik(30), (WHITE, GREEN)), 1.90, 0.740, only=("quarter",))
-    flank(art(T.skorvek(26), (WHITE, GREEN)), 1.90, 0.682, only=("quarter",))
-    flank(art(T.tarvane(32), (WHITE, GREEN)), 1.905, 0.545, only=("quarter",))
+    flank(art(T.tarvane(40), (WHITE, accent)), -1.35, 0.752, only=("wing",))
+    flank(art(T.mordane(34), (WHITE, accent)), -0.70, 0.640, only=("wing",))
+    flank(art(T.solvrik(34), (WHITE, accent)), -0.68, 0.572, only=("wing",))
+    flank(art(T.keldrix(30), (WHITE, accent)), -0.66, 0.705, only=("wing",))
+    flank(art(T.brevorn(44), (WHITE, accent)), 1.90, 0.812, only=("quarter",))
+    flank(art(T.koldbrik(30), (WHITE, accent)), 1.90, 0.740, only=("quarter",))
+    flank(art(T.skorvek(26), (WHITE, accent)), 1.90, 0.682, only=("quarter",))
+    flank(art(T.tarvane(32), (WHITE, accent)), 1.905, 0.545, only=("quarter",))
     for s in (1, -1):
-        above(art(T.nykvek(22), (WHITE, GREEN)), 0.27 * s, -1.90, only=("bonnet",))
-    above(art(T.sorvane(30), (WHITE, GREEN)), 0, 1.76, behind=True, only=("deck",))
+        above(art(T.nykvek(22), (WHITE, accent)), 0.27 * s, -1.90, only=("bonnet",))
+    above(art(T.sorvane(30), (WHITE, accent)), 0, 1.76, behind=True, only=("deck",))
     # the small print (the signs for the marshals and the crew at the eyes, the switches and the handles belong to the car: hardware.py)
     flank(note(("MIN 1.35 BAR COLD", "95 BAR AIR JACKS"), 8, GREY), 0.90, 0.300, only=("quarter",))
     flank(note(("LIFT HERE",), 8, GREY), 0.500, 0.240, only=("door",))
-    flank(jack(26), 0.500, 0.262, only=("door",))
-    above(note(("ROOF HATCH", "PUSH BOTH CATCHES"), 11, WHITE, 0), 0.0, 0.265, only=("roof", "hatch"))
+    flank(jack(26, accent), 0.500, 0.262, only=("door",))
+    above(note(("ROOF HATCH", "PUSH BOTH CATCHES"), 11, WHITE, 0, accent), 0.0, 0.265, only=("roof", "hatch"))
     above(note(("RACE FUEL ONLY",), 10, WHITE), 0.79, 1.165, only=("quarter",))
     for s in (1, -1):
         above(note(("PRESS TO RELEASE",), 7, GREY), 0.44 * s, -1.975, only=("bonnet",))
@@ -187,7 +209,6 @@ def marks(c):
     above(note(("LC-GT3  CHASSIS 007", "BUILT FOR LIBRECORSA GT"), 9, GREY), 0.0, -0.80, only=("bonnet",))
 
 
-def dornvek(c, lines):
-    shapes(c, lines)
-    marks(c)
-
+def dornvek(c, lines, accent=VIOLET):
+    shapes(c, lines, accent)
+    marks(c, accent)

@@ -2,7 +2,7 @@
 A quick look at a livery without Blender: the built model drawn from a few sides with a plain light, the livery painted straight onto what each
 side shows. Good enough to place marks and to judge shapes; the studio (studio.py --livery) is for colour and shine.
 
-  uv run --with skia-python ... python scripts/cars/build_lc_gt3_liveries.py --glb car.glb --out DIR --preview front34,side,top --only dornvek
+  uv run --with skia-python ... python scripts/cars/build_lc_gt3_liveries.py --glb car.glb --out DIR --preview front34,side,top --only handover
 """
 import hashlib
 import json

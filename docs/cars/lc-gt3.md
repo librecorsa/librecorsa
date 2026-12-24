@@ -158,8 +158,8 @@ To paint one by hand, take [the template](../livery-templates/lc-gt3/lc-gt3-map-
 [the overlay](../livery-templates/lc-gt3/lc-gt3-map-overlay.png). The start number on the roof reads from behind the car, the
 one on the bonnet from ahead.
 
-The game's own ten are drawn by code, with the tools in `paint_canvas.py`, `paint_lines.py` and `paint_type.py`. Their own
-scripts aren't in the repository; `scripts/cars/build_lc_gt3_liveries.py` draws two earlier ones and shows how it's done.
+The game's own ten are drawn by code: `scripts/cars/build_lc_gt3_liveries.py`, each livery in a `livery_*.py` of its own
+under `scripts/cars/lc_gt3_v3/`, with the tools in `paint_canvas.py`, `paint_lines.py` and `paint_type.py`.
 Apart from LibreCorsa and Alp Yalay, the drivers, teams and partners named on them are invented.
 
 | No. | Livery | Id | Picture |
