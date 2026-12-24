@@ -207,6 +207,8 @@ export const SETTINGS_SPLIT = {
   // How the line is drawn suits the screen, like the HUD: a phone, a monitor and a headset want different lengths
   racingLineStyle: "device",
   pitGuide: "account",
+  // A wheel's safety more than a taste: the rig it is set on
+  startCountdown: "device",
   autoGearbox: "account",
   autoClutch: "account",
   autoOvertake: "account",

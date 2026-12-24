@@ -1224,6 +1224,12 @@
       "underReview": "Under review"
     }
   },
+  "leadIn": {
+    "go": "Go",
+    "hint": "Get ready: the car is yours at GO",
+    "countLabel": "Flying lap starts in {count}",
+    "goLabel": "Go: the car is yours"
+  },
   "startLights": {
     "startsIn": "Race starts in <n>{seconds}</n>",
     "lightsLabel": "Start lights: {lit} of {total} lit",

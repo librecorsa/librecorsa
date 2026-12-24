@@ -356,6 +356,26 @@ export class FfbShaper {
   }
 }
 
+/**
+ * A frame's force and vibrations faded by `k` (0..1): a flying lap's lead-in brings the force in gently once the car is
+ * the driver's (sim/lead-in.ts). The meter's `shaped` is left as it was, so the strength suggestion is not skewed by the
+ * fade. `k` of 1 (or more) gives `out` back as it is
+ */
+export function scaleFfbShaped(out: FfbShaped, k: number): FfbShaped {
+  if (!(k < 1)) return out;
+  const s = Math.max(0, k);
+  return {
+    ...out,
+    force: out.force * s,
+    subframes: out.subframes?.map((v) => Math.round(v * s * 1e4) / 1e4),
+    kerb: out.kerb * s,
+    abs: out.abs * s,
+    rough: out.rough * s,
+    slide: out.slide * s,
+    shift: out.shift * s,
+  };
+}
+
 /** The bridge's force packet for a frame's shaped force (`scripts/ffb-bridge`: `{ t: "f", f, k, a, s? }`) */
 export function bridgeForcePacket(force: number, kerb: number, abs: number, subframes: number[] | undefined): object {
   return subframes && subframes.length > 0

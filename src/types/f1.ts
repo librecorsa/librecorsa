@@ -862,6 +862,11 @@ export interface CarTelemetry {
   /** The weekly challenge's time trial is being driven (its car, rules and board), set by the session */
   timeTrial?: boolean;
   /**
+   * A flying lap's lead-in (sim/lead-in.ts), set by the session: 3, 2, 1 while the car drives itself, 0 for GO a moment
+   * after it is the driver's; absent otherwise
+   */
+  leadInCount?: 3 | 2 | 1 | 0;
+  /**
    * The player's car damage in practice or a time trial with Practice damage on, set by the session; absent while
    * nothing is broken, and in a race (its damage is `race.damage`)
    */

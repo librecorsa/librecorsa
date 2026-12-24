@@ -42,6 +42,7 @@ import {
   type FfbShapeSettings,
   ffbStrengthFor,
   KERB_BUZZ_HZ,
+  scaleFfbShaped,
   shapeFfbForce,
   softLockAt,
   unapplyFfbCurve,
@@ -311,6 +312,11 @@ export class WheelFfbClient {
   status: FfbStatus = { connection: "off", device: null, error: null };
   /** Force sent this frame (+ = right; |v| > 1 is clipped by the bridge) */
   force = 0;
+  /**
+   * The share of the driving force the wheel gets (0..1), set by the session each frame before `prepareStep` and
+   * `update`: a flying lap's lead-in fades it in once the car is the driver's (sim/lead-in.ts). 1 otherwise
+   */
+  forceScale = 1;
 
   /** True ONLY when WebHID FFB is actively playing on the page rather than handed off to the worker */
   get hidOnPage(): boolean {
@@ -416,15 +422,18 @@ export class WheelFfbClient {
       }
     } else if (driving && wheel.ffbEnabled) {
       const steerPad = wheel.steer ? findPad(pads, wheel.steer.padId) : undefined;
-      const out = this.shaper.shape({
-        telemetry,
-        wheel,
-        dtS,
-        rimDeg: wheel.steer && steerPad ? wheelRimAngleDeg(steerPad.axes[wheel.steer.axis] ?? wheel.steer.center, wheel.steer, wheel.rotationDeg) : null,
-        carLockDeg: carWheelLockDeg(vehicle, wheel.steerLockPerCar),
-        hwDamper,
-        vehicle,
-      });
+      const out = scaleFfbShaped(
+        this.shaper.shape({
+          telemetry,
+          wheel,
+          dtS,
+          rimDeg: wheel.steer && steerPad ? wheelRimAngleDeg(steerPad.axes[wheel.steer.axis] ?? wheel.steer.center, wheel.steer, wheel.rotationDeg) : null,
+          carLockDeg: carWheelLockDeg(vehicle, wheel.steerLockPerCar),
+          hwDamper,
+          vehicle,
+        }),
+        this.forceScale
+      );
       if (hwDamper) activeHid.setDamper(wheel.ffbDamping * (0.4 + 0.6 * out.gyroFactor));
       if (useHidOnPage && activeHid !== null) {
         if (activeHid.hasHardwareCondition("friction")) activeHid.setCondition("friction", wheel.ffbFriction);
@@ -517,7 +526,9 @@ export class WheelFfbClient {
         ? wheelRimAngleDeg(steerPad.axes[wheelSettings.steer.axis] ?? wheelSettings.steer.center, wheelSettings.steer, wheelSettings.rotationDeg)
         : null;
     const dtS = this.lastUpdateMs > 0 ? Math.min(0.1, Math.max(0, (nowMs - this.lastUpdateMs) / 1000)) : 0;
-    return v4 ? { active: driving, rimDeg, dtS, v4 } : { active: driving, rimDeg, dtS };
+    const frame: InlineFfbFrame = v4 ? { active: driving, rimDeg, dtS, v4 } : { active: driving, rimDeg, dtS };
+    if (this.forceScale < 1) frame.scale = Math.max(0, this.forceScale);
+    return frame;
   }
 
   /**

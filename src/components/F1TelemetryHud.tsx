@@ -79,6 +79,7 @@ import { WrongWayNotice } from "./hud/WrongWayNotice";
 import { RecoveryPrompt } from "./hud/RecoveryPrompt";
 import { LowFuelNotice } from "./hud/LowFuelNotice";
 import { InputOffNotice } from "./hud/InputOffNotice";
+import { LeadInCountdown } from "./hud/LeadInCountdown";
 import { inputOffNotice } from "@/lib/input/input-off-notice";
 import { DamageWidget } from "./hud/DamageWidget";
 import { carClassCode } from "./hud/styles/game-style-parts";
@@ -1032,6 +1033,11 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           (t) => (t.race && (t.race.phase === "lights" || t.race.rollingFormation) ? null : [Boolean(t.race), t.race?.phase, t.startReactionMs]),
           (t) => <StartLights race={t.race} speedKmh={t.speedKmh} reactionMs={t.startReactionMs} ownLightsS={gtRing ? WAIT_TICKS : undefined} />,
         )}
+        {/* A flying lap's lead-in: 3, 2, 1 while the car drives itself, then GO as it is the driver's (sim/lead-in.ts) */}
+        {live(
+          (t) => [t.leadInCount],
+          (t) => <LeadInCountdown count={t.leadInCount} compact={compactNotices || phone} />,
+        )}
         {/* GT-Like's countdown ring in the gantry's place, the grid and launch notices under it */}
         {gtRing ? <GtCountdown t={telemetry} beeps={gtLike.countdownBeeps} /> : null}
         {props.gridRulesBanner ?? null}
@@ -1077,12 +1083,13 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         ) : null}
         {/* The car is not taking the steering and pedals (the free camera, the autopilot): what gives it back (#432) */}
         {live(
-          (t) => [t.aiAutopilot, t.drivingInput, t.race ? playerDriving(t.race) : true],
+          (t) => [t.aiAutopilot, t.drivingInput, t.race ? playerDriving(t.race) : true, t.leadInCount],
           (t) => (
             <InputOffNotice
               notice={inputOffNotice({
                 cameraMode,
-                autopilot: t.aiAutopilot,
+                // (a flying lap's lead-in has the car on the autopilot: its countdown says when the car is the player's)
+                autopilot: t.aiAutopilot && t.leadInCount === undefined,
                 own: !props.replay && !props.watch && !paused && !props.seatPanel,
                 flagged: t.race ? !playerDriving(t.race) : false,
                 device: t.drivingInput,

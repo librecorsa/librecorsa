@@ -255,9 +255,10 @@ export interface SimulatorCar {
    * `fieldSize`: a race's rolling start, every car of the field at one speed (`rollingStartSpeedMs`). `raceStart`: a
    * race's grid, after its formation lap (warm tyres and brakes), not a car out of the garage, and the race's own lap
    * times from nothing (`clearLapTimes`). A flying lap (no `fieldSize`) starts before the last corners at the car's own
-   * pace (`hotLapStartPoint`, `hotLapStartSpeedMs`); `fairStart` is kept for callers and changes nothing since that start
+   * pace (`hotLapStartPoint`, `hotLapStartSpeedMs`); `fairStart` is kept for callers and changes nothing since that start.
+   * `runUpM`: a flying lap's lead-in (lead-in.ts), the car put down this much further back, to drive itself to that start
    */
-  resetToStartGrid(flyingStart?: boolean, gridSlot?: number, fieldSize?: number, raceStart?: boolean, fairStart?: boolean): void;
+  resetToStartGrid(flyingStart?: boolean, gridSlot?: number, fieldSize?: number, raceStart?: boolean, fairStart?: boolean, runUpM?: number): void;
   /** Moved mid-lap; `keepTyres`: a rescue (marshals, race control, a stuck or lost car's own), on the set it has */
   teleportToDistance(sMeters: number, speedMs?: number, lateral?: number, keepTyres?: boolean): void;
   teleportToTurn(turnNumber: number): void;
