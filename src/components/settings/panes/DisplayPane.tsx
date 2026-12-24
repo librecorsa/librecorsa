@@ -29,6 +29,7 @@ import {
   fieldOfView,
   fpsCounter,
   frameRate,
+  frameRateCustom,
   fullPodium,
   headMovement,
   helmetCam,
@@ -52,6 +53,7 @@ import {
   gtLikeRows,
   pressureUnit,
   quality,
+  customRows,
   radar,
   renderScale,
   sharpLow,
@@ -81,6 +83,8 @@ import {
 } from "@/lib/display/screen-layout";
 import { clampFov } from "@/lib/settings/player-settings";
 import { PHONE_HUD_PARTS, layoutMoved, withLayoutParts } from "@/lib/settings/hud-parts";
+import { customInUse } from "@/lib/render/custom-graphics";
+import type { GraphicsQuality } from "@/lib/render/graphics-preset";
 import { useSettingsEnv, type SettingsEnv } from "../env";
 import { SettingsCard } from "../fields";
 import { HUD_TOUCH_NOTE, HudLayoutPicker } from "../HudLayoutPicker";
@@ -103,7 +107,7 @@ function HudLayoutCard({ phone }: { phone: boolean }) {
   );
 }
 
-export const GRAPHICS_ROWS = [quality, frameRate, autoQuality, autoQualityMinScale];
+export const GRAPHICS_ROWS = [quality, frameRate, frameRateCustom, autoQuality, autoQualityMinScale];
 export const PERFORMANCE_ROWS = [maxVisibleCars, displayTimePose, lowLatencyCanvas];
 export const imageRows = (env: SettingsEnv) => [
   renderScale,
@@ -120,6 +124,8 @@ export function GraphicsTab() {
   const env = useSettingsEnv();
   const tx = useTranslations("settings.display.graphics");
   const screen = useTranslations("settings.screen");
+  const presets = useTranslations("settings.rows.quality.options");
+  const preset = (q: GraphicsQuality) => presets(q);
   // VR runs on WebGL only: on Ultra (the WebGPU renderer) it is not offered, rather than rebuilding the session on
   // WebGL first (the headset's request needs the click itself, which a rebuild of a few seconds would outlast)
   const vrOff = !env.vrSupported ? tx("vrOff") : env.vrNeedsWebGL ? tx("vrUltra") : null;
@@ -127,6 +133,9 @@ export function GraphicsTab() {
     <>
       <SoftwareRenderNotice spot="settings" />
       <SettingsCard title={tx("title")} before={<RendererStatusRow />} rows={GRAPHICS_ROWS} first />
+      {customInUse(env.settings.graphics) && (
+        <SettingsCard title={tx("customTitle")} description={tx("customHint", { preset: preset(env.settings.graphics.quality) })} rows={customRows} />
+      )}
       <SettingsCard title={screen("imageQuality")} rows={imageRows(env)} />
       <SettingsCard title={screen("performance")} rows={PERFORMANCE_ROWS}>
         <SettingRow
@@ -146,10 +155,17 @@ export function GraphicsTab() {
   );
 }
 
+/** The lines of a switch still waiting: the label, with Switch now on offer, and without */
+const WAITING = {
+  toUltra: ["ultraWaiting", "ultraWaitingHint", "ultraWaitingLater"],
+  fromUltra: ["ultraLeaving", "ultraLeavingHint", "ultraLeavingLater"],
+  graphics: ["graphicsWaiting", "graphicsWaitingHint", "graphicsWaitingLater"],
+} as const;
+
 /**
- * The renderer, said plainly when it isn't the one the preset asks for: a switch to or from Ultra still waiting (picked
- * in the car: Switch now restarts the drive on the other one, where it can), or Ultra drawn as High on WebGL because
- * WebGPU failed in this browser lately (Try again)
+ * The renderer, said plainly when it isn't the one the preset asks for: a switch to or from Ultra or Very Low still
+ * waiting (picked in the car: Switch now restarts the drive with it, where it can), or Ultra drawn as High on WebGL
+ * because WebGPU failed in this browser lately (Try again)
  */
 function RendererStatusRow() {
   const env = useSettingsEnv();
@@ -165,12 +181,10 @@ function RendererStatusRow() {
       </SettingRow>
     );
   }
-  const toUltra = status.kind === "toUltra";
-  const hint = status.onSwitchNow
-    ? tx(toUltra ? "ultraWaitingHint" : "ultraLeavingHint")
-    : tx(toUltra ? "ultraWaitingLater" : "ultraLeavingLater");
+  const [label, now, later] = WAITING[status.kind];
+  const hint = status.onSwitchNow ? tx(now) : tx(later);
   return (
-    <SettingRow label={tx(toUltra ? "ultraWaiting" : "ultraLeaving")} hint={hint} disabled={!status.onSwitchNow} disabledReason={hint}>
+    <SettingRow label={tx(label)} hint={hint} disabled={!status.onSwitchNow} disabledReason={hint}>
       <Button size="sm" variant="secondary" disabledReason={status.onSwitchNow ? undefined : hint} onClick={() => status.onSwitchNow?.()}>
         {tx("switchNow")}
       </Button>

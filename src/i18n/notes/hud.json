@@ -1344,5 +1344,6 @@
   "careerRound.calibration.start": "HUD chip text during a career test day: no clean lap set yet, so the adaptive AI cannot judge the player's pace. An instruction: drive one clean lap.",
   "careerRound.calibration.almost": "HUD chip text during a career test day: one or two clean laps set, the adaptive AI almost knows the player's pace.",
   "careerRound.calibration.ready": "HUD chip text during a career test day: enough clean laps, the adaptive AI has the player's pace.",
-  "supportCard.renewalNote": "Short auto-renewal disclosure directly under the Monthly/Donate buttons on the post-race / title-menu support card."
+  "supportCard.renewalNote": "Short auto-renewal disclosure directly under the Monthly/Donate buttons on the post-race / title-menu support card.",
+  "pauseMenu.actions.switchGraphics": "Pause menu action: restarts the drive with the graphics quality the player picked while driving."
 }

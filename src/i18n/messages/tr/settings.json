@@ -523,18 +523,22 @@
     "quality": {
       "label": "Kalite",
       "options": {
+        "verylow": "Çok düşük",
         "low": "Düşük",
         "medium": "Orta",
         "high": "Yüksek",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Özel"
       },
       "details": {
+        "verylow": "Ekranda daha az şey, ekran efektleri yok",
         "low": "Gölge ve parlama yok, düşük çözünürlük",
         "medium": "Gölgeler açık, parlama yok",
         "mediumTouch": "Gölgeler açık, parlama ve MSAA yok",
         "high": "Tam efektler",
         "highTouch": "MSAA hariç tam efektler",
-        "ultra": "Yüksek ayarın efektleri, WebGPU ile"
+        "ultra": "Yüksek ayarın efektleri, WebGPU ile",
+        "custom": "Her özelliği kendin ayarla"
       },
       "weakHigh": "Bu grafik çipi Yüksek ayarı yavaş çalıştırır: ona Düşük uygun.",
       "weakUltra": "Bu grafik çipi Ultra ayarı yavaş çalıştırır: ona Düşük uygun.",
@@ -561,15 +565,21 @@
     },
     "sharpen": {
       "label": "Keskinleştir",
-      "hint": "Ölçekleme sonrası kenarları ve asfaltı netleştirir"
+      "hint": "Ölçekleme sonrası kenarları ve asfaltı netleştirir",
+      "offVeryLow": "Çok düşük ayarında yok"
     },
     "fpsCap": {
       "label": "Kare hızı",
       "hint": "Sınırsız, ekranının yenileme hızını izler. 30 fps mobilde ısınmayı azaltır",
       "options": {
         "full": "Sınırsız",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Özel"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Özel sınır",
+      "hint": "Ekranının yenileme hızını tam bölen bir sınır en akıcı görünür; 144 Hz ekranda 72 veya 48 gibi."
     },
     "autoQuality": {
       "label": "Otomatik kalite",
@@ -894,7 +904,8 @@
     },
     "radialBlur": {
       "label": "Radyal bulanıklık",
-      "hint": "Yüksek hızda görüntünün kenarlarını ortadan dışa doğru bulanıklaştırır."
+      "hint": "Yüksek hızda görüntünün kenarlarını ortadan dışa doğru bulanıklaştırır.",
+      "offVeryLow": "Çok düşük ayarında yok"
     },
     "cameraShake": {
       "label": "Kamera sarsıntısı",
@@ -1205,6 +1216,69 @@
         "label": "Viraj bilgisi",
         "hint": "Mevcut sektör, viraj numarası ve adı ile yol eğimi."
       }
+    },
+    "screenEffects": {
+      "label": "Ekran efektleri",
+      "hint": "Kapalıyken doğrudan ekrana çizilir: kenar yumuşatma, ayrıntılı gökyüzü ve parlama olmaz",
+      "ultra": "Ultra'da her zaman açık",
+      "views": "Üç ekranda ve VR'da her zaman açık",
+      "needed": "Ekran efektleri gerekir"
+    },
+    "smoothing": {
+      "label": "Kenar yumuşatma",
+      "options": {
+        "basic": "Temel",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Gölgeler",
+      "hint": "Araçların kendi gölge şekilleri sonraki pistte değişir",
+      "options": {
+        "off": "Kapalı",
+        "hard": "Keskin",
+        "soft": "Yumuşak"
+      }
+    },
+    "sky": {
+      "label": "Gökyüzü ve bulutlar",
+      "options": {
+        "simple": "Basit",
+        "real": "Gerçekçi gökyüzü",
+        "clouds": "Ayrıntılı bulutlar"
+      }
+    },
+    "reflections": {
+      "label": "Araç yansımaları",
+      "options": {
+        "off": "Kapalı",
+        "medium": "Orta",
+        "high": "Yüksek"
+      }
+    },
+    "glow": {
+      "label": "Parlama ve gölgeleme",
+      "hint": "Gölgeleme köşeleri koyulaştırır, parlama parlak şeyleri ışıldatır",
+      "options": {
+        "off": "Kapalı",
+        "shading": "Gölgeleme",
+        "on": "İkisi"
+      }
+    },
+    "crowds": {
+      "label": "Seyirciler ve pist görevlileri",
+      "hint": "Tribünlerdeki ve görevli noktalarındaki insanlar"
+    },
+    "trackside": {
+      "label": "Pist kenarı ayrıntısı",
+      "hint": "En düşük, ağaçları ve pist çevresindeki nesneleri hemen azaltır. Geri yükseltince o nesneler sonraki yüklenen pistte döner.",
+      "options": {
+        "minimum": "En düşük",
+        "low": "Düşük",
+        "medium": "Orta",
+        "high": "Yüksek"
+      }
     }
   },
   "driving": {
@@ -1275,10 +1349,15 @@
       "ultraLeaving": "Hâlâ Ultra'da",
       "ultraLeavingHint": "Şimdi geç, bu sürüşü WebGL ile yeniden başlatır.",
       "ultraLeavingLater": "Yeni seviye, arabadan inince WebGL ile başlar.",
+      "graphicsWaiting": "Grafik ayarı değişmek için bekliyor",
+      "graphicsWaitingHint": "Şimdi geç, bu sürüşü yeni ayarla yeniden başlatır.",
+      "graphicsWaitingLater": "Yeni ayar, arabadan inince başlar.",
       "switchNow": "Şimdi geç",
       "ultraOnWebGL": "Ultra, Yüksek olarak çalışıyor",
       "ultraOnWebGLHint": "WebGPU bu tarayıcıda yakın zamanda başarısız oldu, bu yüzden oyun WebGL ile çiziyor.",
-      "tryAgain": "Tekrar dene"
+      "tryAgain": "Tekrar dene",
+      "customTitle": "Özel grafikler",
+      "customHint": "{preset} ayarından başlar. Otomatik kalite yine de düşürebilir."
     },
     "hud": {
       "title": "HUD’da neler görünsün",

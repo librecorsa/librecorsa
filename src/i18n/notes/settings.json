@@ -200,6 +200,9 @@
   "rows.fpsCap.hint": "Explains the Frame rate setting: 'No limit' matches the screen's refresh rate; picking a lower cap lowers heat and steadies frame pacing.",
   "rows.fpsCap.options.full": "No frame rate limit.",
   "rows.fpsCap.options.fps": "{fps}: a number of frames per second (e.g. '60 fps'). fps = frames per second.",
+  "rows.fpsCap.options.custom": "A choice in the Frame rate list: the player types their own limit in the row below.",
+  "rows.fpsCapCustom.label": "The row under Frame rate with the player's own limit, a number of frames per second.",
+  "rows.fpsCapCustom.hint": "Which custom limits look smooth. Hz is the screen's refresh rate.",
   "rows.autoQuality.hintLowered": "{what}: what has been lowered right now, already worded (e.g. 'resolution 70%, car reflections off').",
   "rows.autoQualityMinScale.hint": "'Render resolution' is the name of another setting.",
   "rows.autoQualityMinScale.hintLow": "'Low' is a quality level; it has no effects to turn off.",
@@ -651,5 +654,12 @@
   "display.tinyPedal.extraTitle": "Heading of the optional TinyPedal engineering & chassis widgets settings card.",
   "display.tinyPedal.extraDescription": "Short description under the optional TinyPedal telemetry & chassis card heading.",
   "rows.tinyPedal.list.label": "Segmented control choosing which race timing list TinyPedal shows top-left.",
-  "rows.tinyPedal.radarSize.label": "Segmented control choosing the diameter of TinyPedal's proximity radar."
+  "rows.tinyPedal.radarSize.label": "Segmented control choosing the diameter of TinyPedal's proximity radar.",
+  "rows.quality.options.verylow": "The lightest graphics quality level, below Low. Use the same word family as Low.",
+  "rows.quality.details.verylow": "Very Low = the Low level drawn without full-screen effects. 'Low' is that level's translated name.",
+  "rows.sharpen.offVeryLow": "Why the row is greyed out. 'Very Low' is the quality level's translated name.",
+  "rows.radialBlur.offVeryLow": "Why the row is greyed out. 'Very Low' is the quality level's translated name.",
+  "display.graphics.graphicsWaiting": "Row in Graphics settings while a newly picked graphics setting waits until the player leaves the car.",
+  "display.graphics.graphicsWaitingHint": "Under graphicsWaiting when the switch can happen now: 'Switch now' is the button beside it.",
+  "display.graphics.graphicsWaitingLater": "Under graphicsWaiting in a race or online."
 }

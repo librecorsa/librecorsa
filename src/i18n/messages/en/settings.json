@@ -523,18 +523,22 @@
     "quality": {
       "label": "Quality",
       "options": {
+        "verylow": "Very Low",
         "low": "Low",
         "medium": "Medium",
         "high": "High",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Custom"
       },
       "details": {
+        "verylow": "Less on screen, no screen effects",
         "low": "No shadows or bloom, lower resolution",
         "medium": "Shadows, no bloom",
         "mediumTouch": "Shadows, no bloom or MSAA",
         "high": "Full effects",
         "highTouch": "Full effects except MSAA",
-        "ultra": "Full effects on WebGPU"
+        "ultra": "Full effects on WebGPU",
+        "custom": "Set each feature yourself"
       },
       "weakHigh": "High may run slowly on this GPU; Low is recommended.",
       "weakUltra": "Ultra may run slowly on this GPU; Low is recommended.",
@@ -561,15 +565,21 @@
     },
     "sharpen": {
       "label": "Sharpen",
-      "hint": "Sharpens edges and track surface detail after scaling"
+      "hint": "Sharpens edges and track surface detail after scaling",
+      "offVeryLow": "Not in Very Low"
     },
     "fpsCap": {
       "label": "Frame rate",
       "hint": "No limit matches your display's refresh rate. A lower cap reduces heat and steadies frame pacing.",
       "options": {
         "full": "No limit",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Custom"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Custom limit",
+      "hint": "A limit your screen's rate can be divided by looks steadiest, such as 72 or 48 on a 144 Hz screen."
     },
     "autoQuality": {
       "label": "Automatic quality",
@@ -894,7 +904,8 @@
     },
     "radialBlur": {
       "label": "Radial blur",
-      "hint": "Adds outward radial blur around the screen edges at high speed."
+      "hint": "Adds outward radial blur around the screen edges at high speed.",
+      "offVeryLow": "Not in Very Low"
     },
     "cameraShake": {
       "label": "Camera shake",
@@ -1205,6 +1216,69 @@
         "label": "Corner navigation",
         "hint": "Current sector, corner number and name, and road gradient."
       }
+    },
+    "screenEffects": {
+      "label": "Screen effects",
+      "hint": "Off draws straight to the screen: no smoothing, detailed sky or glow",
+      "ultra": "Always on with Ultra",
+      "views": "Always on with three screens and VR",
+      "needed": "Needs Screen effects"
+    },
+    "smoothing": {
+      "label": "Edge smoothing",
+      "options": {
+        "basic": "Basic",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Shadows",
+      "hint": "The cars' own shadow shapes change with the next circuit",
+      "options": {
+        "off": "Off",
+        "hard": "Hard",
+        "soft": "Soft"
+      }
+    },
+    "sky": {
+      "label": "Sky and clouds",
+      "options": {
+        "simple": "Simple",
+        "real": "Real sky",
+        "clouds": "Detailed clouds"
+      }
+    },
+    "reflections": {
+      "label": "Car reflections",
+      "options": {
+        "off": "Off",
+        "medium": "Medium",
+        "high": "High"
+      }
+    },
+    "glow": {
+      "label": "Glow and shading",
+      "hint": "Shading darkens corners, glow lights up bright things",
+      "options": {
+        "off": "Off",
+        "shading": "Shading",
+        "on": "Both"
+      }
+    },
+    "crowds": {
+      "label": "Crowds and marshals",
+      "hint": "People in the stands and at the marshal posts"
+    },
+    "trackside": {
+      "label": "Trackside detail",
+      "hint": "Minimum thins the trees and what stands around the track at once. Going back up, those parts return with the next circuit you load.",
+      "options": {
+        "minimum": "Minimum",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      }
     }
   },
   "driving": {
@@ -1275,10 +1349,15 @@
       "ultraLeaving": "Still using Ultra",
       "ultraLeavingHint": "Select Switch now to restart this drive on the standard renderer.",
       "ultraLeavingLater": "The new preset activates when you leave the car.",
+      "graphicsWaiting": "Waiting to change graphics",
+      "graphicsWaitingHint": "Select Switch now to restart this drive with the new setting.",
+      "graphicsWaitingLater": "The new setting activates when you leave the car.",
       "switchNow": "Switch now",
       "ultraOnWebGL": "Ultra is running as High",
       "ultraOnWebGLHint": "WebGPU recently failed in this browser, so the standard renderer is active.",
-      "tryAgain": "Try again"
+      "tryAgain": "Try again",
+      "customTitle": "Custom graphics",
+      "customHint": "Starts from {preset}. Automatic quality can still lower it."
     },
     "hud": {
       "title": "What the HUD shows",

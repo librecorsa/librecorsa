@@ -523,18 +523,22 @@
     "quality": {
       "label": "畫質",
       "options": {
+        "verylow": "極低",
         "low": "低",
         "medium": "中",
         "high": "高",
-        "ultra": "極致（測試版）"
+        "ultra": "極致（測試版）",
+        "custom": "自訂"
       },
       "details": {
+        "verylow": "畫面內容更少，無螢幕特效",
         "low": "無陰影與泛光，較低解析度",
         "medium": "有陰影，無泛光",
         "mediumTouch": "有陰影，無泛光與 MSAA",
         "high": "完整特效",
         "highTouch": "完整特效（不含 MSAA）",
-        "ultra": "以 WebGPU 呈現高畫質的特效"
+        "ultra": "以 WebGPU 呈現高畫質的特效",
+        "custom": "自行設定各項功能"
       },
       "weakHigh": "這顆顯示晶片跑「高」會很慢：「低」比較適合。",
       "weakUltra": "這顆顯示晶片跑「極致」會很慢：「低」比較適合。",
@@ -561,15 +565,21 @@
     },
     "sharpen": {
       "label": "銳利化",
-      "hint": "縮放後強化邊緣與柏油路面清晰度"
+      "hint": "縮放後強化邊緣與柏油路面清晰度",
+      "offVeryLow": "「極低」畫質下無法使用"
     },
     "fpsCap": {
       "label": "幀率",
       "hint": "無上限時跟隨螢幕更新率。30 fps 可降低行動裝置發熱",
       "options": {
         "full": "無上限",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "自訂"
       }
+    },
+    "fpsCapCustom": {
+      "label": "自訂上限",
+      "hint": "能整除螢幕更新率的上限看起來最穩定，例如 144 Hz 螢幕上的 72 或 48。"
     },
     "autoQuality": {
       "label": "自動畫質",
@@ -894,7 +904,8 @@
     },
     "radialBlur": {
       "label": "放射模糊",
-      "hint": "高速時讓畫面邊緣由中心向外模糊。"
+      "hint": "高速時讓畫面邊緣由中心向外模糊。",
+      "offVeryLow": "「極低」畫質下無法使用"
     },
     "cameraShake": {
       "label": "鏡頭晃動",
@@ -1205,6 +1216,69 @@
         "label": "彎道資訊",
         "hint": "目前賽段、彎道編號與名稱，以及路面坡度。"
       }
+    },
+    "screenEffects": {
+      "label": "螢幕特效",
+      "hint": "關閉後直接繪製到螢幕：沒有反鋸齒、精細天空和光暈",
+      "ultra": "Ultra 下一律開啟",
+      "views": "三螢幕和 VR 下一律開啟",
+      "needed": "需要螢幕特效"
+    },
+    "smoothing": {
+      "label": "反鋸齒",
+      "options": {
+        "basic": "基本",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "陰影",
+      "hint": "賽車本身的陰影形狀從下一條賽道起改變",
+      "options": {
+        "off": "關閉",
+        "hard": "硬陰影",
+        "soft": "柔和陰影"
+      }
+    },
+    "sky": {
+      "label": "天空和雲",
+      "options": {
+        "simple": "簡單",
+        "real": "真實天空",
+        "clouds": "精細雲層"
+      }
+    },
+    "reflections": {
+      "label": "車身反射",
+      "options": {
+        "off": "關閉",
+        "medium": "中",
+        "high": "高"
+      }
+    },
+    "glow": {
+      "label": "光暈和明暗",
+      "hint": "明暗讓角落變暗，光暈讓亮處發光",
+      "options": {
+        "off": "關閉",
+        "shading": "僅明暗",
+        "on": "兩者"
+      }
+    },
+    "crowds": {
+      "label": "觀眾和賽道裁判",
+      "hint": "看台和裁判站上的人"
+    },
+    "trackside": {
+      "label": "賽道旁細節",
+      "hint": "最低會立即減少樹木和賽道周圍的物件。調回後，這些物件從下一條載入的賽道起恢復。",
+      "options": {
+        "minimum": "最低",
+        "low": "低",
+        "medium": "中",
+        "high": "高"
+      }
     }
   },
   "driving": {
@@ -1275,10 +1349,15 @@
       "ultraLeaving": "仍在使用極致",
       "ultraLeavingHint": "立即切換會以 WebGL 重新開始這次駕駛。",
       "ultraLeavingLater": "離開賽車後，新的畫質會以 WebGL 啟用。",
+      "graphicsWaiting": "畫質等待切換中",
+      "graphicsWaitingHint": "立即切換會以新設定重新開始這次駕駛。",
+      "graphicsWaitingLater": "離開賽車後，新設定會啟用。",
       "switchNow": "立即切換",
       "ultraOnWebGL": "極致正以高畫質執行",
       "ultraOnWebGLHint": "WebGPU 最近在此瀏覽器失敗，所以遊戲改以 WebGL 繪製。",
-      "tryAgain": "再試一次"
+      "tryAgain": "再試一次",
+      "customTitle": "自訂畫質",
+      "customHint": "以{preset}為起點。自動畫質仍可能降低它。"
     },
     "hud": {
       "title": "HUD 顯示項目",

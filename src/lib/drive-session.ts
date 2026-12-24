@@ -159,7 +159,7 @@ import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
 import { lightCarMemory } from "@/lib/render/car-memory";
-import { graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
+import { customRowsChanged, graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
 import { CURSOR_KEEP_SELECTOR, cursorHidesNow, cursorRestartsOnResume } from "@/lib/input/cursor-hide";
 import { PreRaceShowDirector, type ShowGridRow } from "@/lib/render/pre-race-show";
 import { placeStartOrbit } from "@/lib/render/start-orbit";
@@ -238,12 +238,15 @@ import { TiltTouchGuard } from "@/lib/input/tilt-touch";
 import type { TiltTrackerTuning } from "@/lib/input/tilt-steer";
 import { advanceAsphaltRain, createRacingLineMask, setAsphaltStandingWater, setAsphaltWetness, setWetRoadProbe, standingWaterLevel, stateMapUniforms } from "@/lib/render/asphalt-sheen";
 import { PuddleWakes, WAKE_LIFE_S, wakeUniforms } from "@/lib/render/wet-wakes";
-import { MEDIUM_TRACK_STATE_QUALITY, TrackStateMap } from "@/lib/render/track-state-map";
+import { TrackStateMap } from "@/lib/render/track-state-map";
 import { OffroadMap } from "@/lib/render/offroad-map";
 import { offroadUniforms } from "@/lib/render/offroad-uniforms";
 import { GrassEdge, type GpuReadback } from "@/lib/render/grass-edge";
 import { applyRetroreflection, retroUniforms, updateRetroBeams } from "@/lib/render/retroreflection";
-import { setSceneryDensityScale, setSceneryReach, SHORT_SCENERY_DENSITY, SHORT_SCENERY_REACH, ULTRA_REACH } from "@/lib/render/scenery-instances";
+import { LEAN_SCENERY_DENSITY, LEAN_SCENERY_REACH, setSceneryDensityScale, setSceneryReach, SHORT_SCENERY_DENSITY, SHORT_SCENERY_REACH, ULTRA_REACH } from "@/lib/render/scenery-instances";
+import { thinWithin } from "@/lib/render/car-lod";
+import { leanCircuit } from "@/lib/render/lean-circuit";
+import { customInUse } from "@/lib/render/custom-graphics";
 import { setSurfaceDetailQuality, surfaceMotion, surfaceQuality } from "@/lib/render/surface-detail";
 import { setAnisotropyQuality } from "@/lib/render/texture-anisotropy";
 import { setTracksideWetness } from "@/lib/render/trackside-wet";
@@ -258,7 +261,7 @@ import {
 } from "@/lib/sim/wet-tyres";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
 import { playerTyreFit } from "@/lib/sim/player-tyre-call";
-import { cabinExposureFor, CAMERA_MODES, chaseOutsideMirrors, DEFAULT_DRIVING_CAMERA, FALLBACK_COCKPIT_FOV_DEG, isChaseCameraMode } from "@/lib/render/camera-modes";
+import { cabinExposureFor, CAMERA_MODES, DEFAULT_DRIVING_CAMERA, FALLBACK_COCKPIT_FOV_DEG, isChaseCameraMode } from "@/lib/render/camera-modes";
 import type { FreeCameraInput } from "@/lib/render/free-camera";
 import { createGroundHit } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { OnboardViews } from "@/lib/render/onboard-views";
@@ -277,6 +280,9 @@ import { perCarCopiesMade } from "@/lib/render/car-pool-source";
 import { carFxPoolsUnder } from "@/lib/render/car-fx-pool";
 import { afterPaint, compileDrawn, compileShadowCasters, compileView, compilingDrawn, firstUsesAhead, hasParallelCompile, pipelinesBesideLinks, standInTarget, type LinkingProgram } from "@/lib/render/compile-slices";
 import { createBarePostFx } from "@/lib/render/bare-post";
+import { createStraightPostFx } from "@/lib/render/straight-post";
+import { drawnGraphics, type DrawnGraphics } from "@/lib/render/drawn-graphics";
+import { presetName, type GraphicsQuality } from "@/lib/render/graphics-preset";
 import { makeWetLamp, pickWetRoadBeams, pickWetRoadLamps, WET_BEAMS_BY_QUALITY, WET_LAMPS_BY_QUALITY, type WetLamp } from "@/lib/render/wet-road-lamps";
 import { StartupMonitor } from "@/lib/render/startup-monitor";
 import { PassMeter, setPassScope } from "@/lib/render/pass-meter";
@@ -311,6 +317,7 @@ import {
   DisplayRate,
   FrameWorkWindow,
   frameBudgetMs,
+  pacedBudgetMs,
   hasHeadroom,
   isResolutionRung,
   stepBound,
@@ -1101,6 +1108,11 @@ export interface DriveSessionHost {
    * then runs the bare scene on it; without one it makes its WebGLRenderer itself, synchronously, as always
    */
   prepared?: PreparedRenderer | null;
+  /**
+   * The session is built to draw straight to the screen (Very Low with one view, graphics-preset.ts straightToScreen):
+   * the canvas anti-aliased, no post chain. Chosen as the session is made, as the renderer is
+   */
+  straight?: boolean;
   cycleCamera: () => void;
   getTrackEnv: () => TrackEnvironment;
   handleToggleRacingLine: () => void;
@@ -1243,8 +1255,8 @@ export class DriveSession {
   readonly finishQualifyingNow: () => Promise<boolean>;
   /**
    * The player's preferences: kept for the frame loop, and the ones that act on the car or the scene applied.
-   * `holdQuality`: a renderer swap to or from Ultra is pending or starting, so this outgoing session keeps its
-   * current graphics preset rather than recompiling shaders for a preset it is about to leave.
+   * `holdQuality`: the session is about to be rebuilt for the preset picked (to or from Ultra or Very Low), so this
+   * outgoing session keeps its current graphics preset rather than recompiling shaders for one it is about to leave.
    */
   readonly applySettings: (settings: PlayerSettings, opts?: { holdQuality?: boolean }) => void;
   /** Puts the tyre compound on the car and its model */
@@ -1340,6 +1352,8 @@ export class DriveSession {
    * headset's request needs.
    */
   readonly onWebGPU: boolean;
+  /** The session was built to draw straight to the screen (DriveSessionHost `straight`) */
+  readonly straight: boolean;
   /**
    * The player's car's arch limits measured from its drawn model as it stands (arch-room.ts), null before its wheels
    * are drawn: for scripts/render/arch-room-table.mjs, through `?profile`
@@ -1782,23 +1796,34 @@ export class DriveSession {
       setSettings((prev) => ({ ...prev, audio: { ...prev.audio, muted: !prev.audio.muted } }));
     };
     /**
-     * Ultra is High drawn on the WebGPU renderer: a session on WebGL (WebGPU failed or was lost, `?renderer=webgl`, VR
-     * on WebGL) draws High for it. Only the session's own copy changes; the save keeps Ultra.
+     * Very Low is Low drawn straight to the screen, and Ultra is High drawn on the WebGPU renderer: the session's own
+     * copy says Low for the first, and High for the second on a session on WebGL (WebGPU failed or was lost,
+     * `?renderer=webgl`, VR on WebGL), so everything that asks the preset sees what is drawn. The save keeps the choice.
      */
     const onWebGPU = Boolean(host.prepared);
     this.onWebGPU = onWebGPU;
+    this.straight = Boolean(host.straight);
     let rawSettings: PlayerSettings | null = null;
     let sessionCopy: PlayerSettings | null = null;
     const forSession = (s: PlayerSettings): PlayerSettings => {
-      if (onWebGPU || s.graphics.quality !== "ultra") return s;
+      const drawn: GraphicsQuality = s.graphics.quality === "verylow" ? "low" : s.graphics.quality === "ultra" && !onWebGPU ? "high" : s.graphics.quality;
+      if (drawn === s.graphics.quality) return s;
       if (s !== rawSettings) {
         rawSettings = s;
-        sessionCopy = { ...s, graphics: { ...s.graphics, quality: "high" } };
+        sessionCopy = { ...s, graphics: { ...s.graphics, quality: drawn } };
       }
       return sessionCopy!;
     };
     /** The player's preferences (applySettings), and what the frame loop derives from them: the saved ones at first */
     let settings: PlayerSettings = forSession(initialSettings);
+    /** The preset the player picked, as this session holds it (the copy above may say another: Very Low, Ultra on WebGL) */
+    let presetChoice: GraphicsQuality = initialSettings.graphics.quality;
+    /** Custom graphics' rows in force, by the player's own preset rather than the session's copy of it */
+    const customRows = () => customInUse({ quality: presetChoice, custom: settings.graphics.custom });
+    /** That preset by name in reports and counts: Very Low as itself, else what is drawn */
+    const presetShown = (): GraphicsQuality => (presetChoice === "verylow" ? presetChoice : settings.graphics.quality);
+    /** Straight to the screen, no post chain (the host built this session for it: graphics-preset.ts straightToScreen) */
+    const direct = Boolean(host.straight) && !onWebGPU && !bareRequested();
     // Controller input events where the browser has them (gamepad-events.ts), else polling as always
     setGamepadEvents(settings.gamepadEvents);
     let raceOverride: RaceOverride | null = null;
@@ -2996,8 +3021,9 @@ export class DriveSession {
       }
       renderer = new THREE.WebGLRenderer({
         ...(canvas && context ? { canvas, context } : {}),
-        // MSAA happens in the post-processing composer's half-float target instead. A standalone headset asks for it
-        // here: three gives the headset's eye buffers 4x MSAA only with it, and its tiled GPU resolves it on chip
+        // MSAA happens in the post-processing composer's half-float target instead (straight to the screen, Very Low,
+        // there is none, as in Low). A standalone headset asks for it here: three gives the headset's eye buffers 4x
+        // MSAA only with it, and its tiled GPU resolves it on chip
         antialias: headset,
         stencil: false,
         powerPreference: "high-performance",
@@ -3018,7 +3044,7 @@ export class DriveSession {
     // The usage counter's coarse picture: the renderer, the preset, the GPU's maker only (net/usage-render.ts)
     noteUsageRender({
       webgpu: prepared?.backend === "webgpu",
-      quality: settings.graphics.quality,
+      quality: presetShown(),
       wantsWebGPU: settings.graphics.quality === "ultra" && !webgpuHeldBackInFirefox(),
       gpuName,
     });
@@ -3170,7 +3196,7 @@ export class DriveSession {
     markLoad("session: environment and its bake", programCount());
     const env = createGoldenHourEnvironment(renderer, scene, {
       // On WebGPU too (its twin from the kit), but not with `?bare`
-      physicalSky: (!bare || webgpuKit !== null) && !gentle && new URLSearchParams(window.location.search).get("sky") !== "classic",
+      physicalSky: (!bare || webgpuKit !== null) && !direct && !gentle && new URLSearchParams(window.location.search).get("sky") !== "classic",
       deferPhysicalSky: true,
       bare: bare && !webgpuKit,
       nodeSky: webgpuKit?.nodeSky,
@@ -3206,7 +3232,15 @@ export class DriveSession {
       (window as unknown as { __lcNightLights?: NightLightsGpu }).__lcNightLights = nightLights;
     }
     /** The plan drawn now (applyGraphics) */
-    let planNow: RenderPlan | null = null;
+    let planNow: DrawnGraphics | null = null;
+    // The lowest trackside detail: the circuit with less to draw, once per circuit (lean-circuit.ts)
+    let leanRoot: THREE.Object3D | null = null;
+    const applyLeanCircuit = () => {
+      if (!planNow?.leanTrackside || !trackRoot || leanRoot === trackRoot) return;
+      leanRoot = trackRoot;
+      const lean = leanCircuit(trackRoot, thinWithin);
+      void lean.thinned.then((tris) => console.info(`[graphics] lean circuit: ${lean.hidden} parts hidden, ${lean.merged} draws merged, ${Math.round(tris / 1000)}k triangles thinned away`));
+    };
     // The sun's static shadow casters (the circuit) drawn into the cascades only when their fit moves, the cars over
     // them every frame: static-shadow-cache.ts on WebGL, the kit's sun shadow node on WebGPU (`?shadowcache=off` draws
     // everything every frame, for comparing)
@@ -3236,17 +3270,26 @@ export class DriveSession {
     // Read the phone profile once per session so MSAA, the reflection probe, the step-down order and the
     // HUD rate always agree (and phones never allocate a 4x MSAA renderbuffer at startup).
     const touchGraphics = mobileClassGpu();
+    /**
+     * What is drawn, feature by feature (drawn-graphics.ts): the plan applied last, or the preset's own before the first.
+     * The drawing code asks this, never the preset's name
+     */
+    const drawnNow = (): DrawnGraphics =>
+      planNow ??
+      drawnGraphics(settings.graphics.quality, presetPlan(settings.graphics.quality, 1, { touch: touchGraphics, lowest: presetChoice === "verylow", custom: customRows() }), { touch: touchGraphics, straight: direct, custom: customRows() });
     const tightMemory = touchGraphics || xboxBrowser || gpuClass === "software";
     markLoad("session: post chain", programCount());
     // The circuit and the player's car drawn depth-only first into High's multisampled scene buffer on an Apple GPU,
     // where ANGLE's multisampled draws shade every hidden layer (depth-prepass.ts; `?lever-prepass=off|on`,
     // shader-levers.ts). WebGL only
     const depthPrepass =
-      !webgpuKit && !bare && !tightMemory && (leverOptIn("prepass") || (leverOn("prepass") && /apple/i.test(gpuName ?? ""))) ? createDepthPrepass(compilingDrawn) : null;
+      !webgpuKit && !bare && !direct && !tightMemory && (leverOptIn("prepass") || (leverOn("prepass") && /apple/i.test(gpuName ?? ""))) ? createDepthPrepass(compilingDrawn) : null;
     const postFx = webgpuKit
       ? webgpuKit.createPostFx(renderer, scene, camera, { look: POST_LOOK, touch: touchGraphics, multisampling: tightMemory ? 0 : undefined })
       : bare
       ? createBarePostFx(renderer, scene, camera)
+      : direct
+      ? createStraightPostFx(renderer, scene, camera)
       : createPostFx(renderer, scene, camera, {
           multisampling: tightMemory ? 0 : undefined,
           depthPrepass,
@@ -3256,7 +3299,7 @@ export class DriveSession {
     // The perf harness switches Ultra's extras on and off in one session through this
     if (profiling) Object.assign(window, { __lcPostFx: postFx, __lcGradeLut: gradeLut, __lcEnv: env });
     // Rain on the windscreen (closed cars) or the visor (open cars) in the onboard views, drawn on the frame's own glass
-    const windscreenWater = new WindscreenWaterPass(scene, effectsGpu?.windscreen);
+    const windscreenWater = new WindscreenWaterPass(scene, effectsGpu?.windscreen, direct);
     postFx.addScenePass(windscreenWater);
     // The wiper capture harness reads the glass's water and sets the blade's phase through this
     if (profiling) Object.assign(window, { __lcWindscreen: { pass: windscreenWater, wipers: rainFx.windscreenState } });
@@ -3273,9 +3316,10 @@ export class DriveSession {
     // (session-perf.ts) with the simulation worker's own timing in it
     // (both renderers; the GPU's own ms come from the GPU layer's timer where there is one)
     /** The preset picked and the renderer drawing it ("Ultra on WebGPU"; "Ultra on WebGL, drawn as High" after a failure) */
-    const presetLine = (q: PlayerSettings["graphics"]["quality"] = settings.graphics.quality) => {
+    const presetLine = (q: GraphicsQuality = presetShown()) => {
       const on = gpuLayer.backend === "webgl" ? "WebGL" : gpuLayer.backend === "webgpu" ? "WebGPU" : "WebGPU on WebGL2";
-      return `${q[0].toUpperCase()}${q.slice(1)} on ${on}${q === "ultra" && !prepared ? ", drawn as High" : ""}`;
+      const as = q === "ultra" && !prepared ? ", drawn as High" : q === "verylow" && !direct ? ", drawn as Low" : "";
+      return `${presetName(q)} on ${on}${as}`;
     };
     // (with the pass meter: each pass's CPU ms and draws, pass-meter.ts)
     const passMeter = StartupMonitor.requested() ? new PassMeter(renderer) : null;
@@ -3357,7 +3401,8 @@ export class DriveSession {
     const layoutScreens = (force = false) => {
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
-      if (settings.screens.mode !== "triple" || renderer.xr.isPresenting || !tripleFits(w, h)) {
+      // (straight to the screen there is one view: three screens switched on take the session being built again)
+      if (direct || settings.screens.mode !== "triple" || renderer.xr.isPresenting || !tripleFits(w, h)) {
         if (!screensNow) return;
         screensNow = null;
         postFx.setViews(null);
@@ -3499,7 +3544,7 @@ export class DriveSession {
       const modelLamps = lampSpec ? applyCircuitNightLights(root, track, lampSpec) : [];
       const mode = lampSpec?.mode ?? "floodlit";
       // WebGL Medium / High: the nearest lamps as real lights on the cars (the count is fixed for the session)
-      const startQuality = renderQuality(settings.graphics.quality);
+      const startQuality = renderQuality(drawnNow().lightLevel);
       // (the owner's option `?lever-flood2=on`: High's two nearest lamps, shader-levers.ts)
       const floodCount = startQuality === "high" ? (leverOptIn("flood2") ? 2 : FLOOD.webglLightsHigh) : startQuality === "medium" ? FLOOD.webglLightsMedium : 0;
       const flood = !webgpuKit && nightLights === null && floodCount > 0 && !touchGraphics && lightingOn("flood");
@@ -3516,7 +3561,7 @@ export class DriveSession {
       // `?profile`: the lamps on the cars, to switch on and off in one session (A/B frame times under the same load)
       if (profiling && floodLights) (window as unknown as { __lcFlood?: FloodLights }).__lcFlood = floodLights;
       nightLights?.setLamps(venueNight.lampLights);
-      venueNight.setQuality(renderQuality(settings.graphics.quality));
+      venueNight.setQuality(startQuality);
       venueNight.setNight(nightShareOf(getTrackEnv().weather.sun.elevationDeg));
       scene.add(venueNight.group);
       if (mode === "floodlit") env.setFloodlitNight(venueNight.look);
@@ -3534,7 +3579,7 @@ export class DriveSession {
     const wetLampScratch: WetLamp[] = [];
     const ensureOpponentBeams = (root: THREE.Object3D) => {
       if (opponentBeams || disposed || !nightPossible()) return;
-      opponentBeams = createOpponentBeams(root, MAX_BEAMS[settings.graphics.quality]);
+      opponentBeams = createOpponentBeams(root, MAX_BEAMS[drawnNow().lightLevel]);
     };
     // The grandstand crowd, the marshals and the camera flashes at night (crowds.ts): one draw in the main view
     let crowds: Crowds | null = null;
@@ -3548,12 +3593,7 @@ export class DriveSession {
     const flagCarPosePool: FlagCarPose[] = [];
     const blankFlagCarPose = (): FlagCarPose => ({ id: "", x: 0, z: 0, s: 0, speedMs: 0, vx: 0, vz: 0, racing: false, hazard: false });
     const crowdCars: THREE.Vector3[] = [];
-    const crowdTier = (): CrowdTier => {
-      const g = settings.graphics;
-      if (g.quality === "low" || planNow?.shortScenery) return "off";
-      if (g.quality === "ultra") return planNow?.crowds === false ? "high" : "ultra";
-      return g.quality;
-    };
+    const crowdTier = (): CrowdTier => drawnNow().crowdTier;
     // Covered places (probe-grid.ts): Medium, High and Ultra off touch screens; `?light-probes=off` leaves it out. Its two
     // texture reads per lit pixel measured below the noise at 4K on WebGL High (29 Nov 2026), so Medium has it too
     let probeGrid: ProbeGrid | null = null;
@@ -3571,10 +3611,7 @@ export class DriveSession {
      */
     let skyConditionsSet = false;
     let probeCarSweep = 0;
-    const probesOn = () => {
-      const q = settings.graphics.quality;
-      return q === "medium" || q === "high" || (q === "ultra" && planNow?.probes !== false);
-    };
+    const probesOn = () => drawnNow().coveredPlaces === "on";
     /**
      * The cars take the grid's fill, lamps and bounce (their reflections are the live probe's). The patch changes a
      * material's shader, so it has to land before the material's first compile, or the material compiles twice (on
@@ -3646,8 +3683,7 @@ export class DriveSession {
       patchCarsInOrder(why, [carRig.root, ...roots]);
     };
     const buildProbeGrid = (root: THREE.Object3D) => {
-      const q = settings.graphics.quality;
-      if (disposed || touchGraphics || bareRequested() || !lightingOn("probes") || q === "low") return;
+      if (disposed || touchGraphics || bareRequested() || !lightingOn("probes") || drawnNow().coveredPlaces === "off") return;
       if (probeGrid) {
         if (probeBakeState === "idle") restartProbeBake?.();
         return;
@@ -3705,7 +3741,7 @@ export class DriveSession {
         };
         let fallback: Generator<"build" | "bake", unknown, void> | null = null;
         const slice = (deadline?: IdleDeadline) => {
-          if (disposed || myGen !== probeBakeGen || settings.graphics.quality === "low") return;
+          if (disposed || myGen !== probeBakeGen || drawnNow().coveredPlaces === "off") return;
           const driving = appPhaseNow === "driving";
           const idleMs = deadline?.timeRemaining() ?? 8;
           if (!driving || idleMs >= 3) {
@@ -3729,13 +3765,13 @@ export class DriveSession {
                   const job = r.value;
                   // Spawn the worker on its own idle tick (never at the tail of an already-spent prepare slice)
                   const start = () => {
-                    if (disposed || myGen !== probeBakeGen || settings.graphics.quality === "low") return;
+                    if (disposed || myGen !== probeBakeGen || drawnNow().coveredPlaces === "off") return;
                     if (!skyConditionsSet) {
                       scheduleSessionIdle(start);
                       return;
                     }
                     grid.bakeInWorker(job, env.sunLight.position.clone().normalize(), follow).then(report, (e) => {
-                      if (disposed || myGen !== probeBakeGen || settings.graphics.quality === "low") return;
+                      if (disposed || myGen !== probeBakeGen || drawnNow().coveredPlaces === "off") return;
                       // No module worker here: the whole bake on this thread, in idle slices
                       console.warn("[probes] worker bake failed, baking on the main thread", e);
                       fallback = grid.bakeSteps([root], env.sunLight.position.clone().normalize(), groundAt, follow);
@@ -3778,10 +3814,12 @@ export class DriveSession {
       ensureVenueNight(root);
       ensureOpponentBeams(root);
       // before the shader warm-up: the screens' materials compile for their video texture
-      circuitScreens = attachCircuitScreens(root, trackId, { quality: settings.graphics.quality, stillsOnly: touchGraphics });
+      circuitScreens = attachCircuitScreens(root, trackId, { quality: drawnNow().sceneryLevel, stillsOnly: touchGraphics });
       physics.attachTrackRoot?.(root);
       // After the attach: the probes stand on the colliders' ground
       buildProbeGrid(root);
+      // Once everything has found its own meshes, and before the warm-up draws them
+      applyLeanCircuit();
       // Ultra on WebGPU: the trackside grass, planted on the colliders' grass near the camera as it goes
       const groundForGrass = physics.groundQuery;
       if (webgpuKit && GrassEdge.available() && settings.graphics.quality === "ultra" && !touchGraphics && !bareRequested() && groundForGrass?.stateless === true) {
@@ -3908,7 +3946,7 @@ export class DriveSession {
                   defaultGtTyreBrand(def.id, def.classId)),
             skin: skinFor(car),
             // WebGL: the rigid bodywork casts through one twin per face side (skipped on Low where sun shadows are off)
-            shadowTwin: !prepared && settings.graphics.quality !== "low",
+            shadowTwin: !prepared && drawnNow().shadowTwins,
             // Its own wiper is swept by the windscreen pass, not turned by a guess of the extension's
             ownWiper: carHasOwnWiper(car),
           })
@@ -3919,7 +3957,7 @@ export class DriveSession {
               physics.tireCompound,
               def.physics === "lc25" ? LC25_MODEL_URL : LC26_MODEL_URL,
               // WebGL: the model's rigid bodywork casts through a simplified twin, as a ported car's
-              { ...(def.physics === "lc25" ? { chassis: model.rigConfig.chassis } : {}), shadowTwin: !prepared && settings.graphics.quality !== "low" }
+              { ...(def.physics === "lc25" ? { chassis: model.rigConfig.chassis } : {}), shadowTwin: !prepared && drawnNow().shadowTwins }
             );
       rig.setLivery(livery);
       rig.setTireCompound(physics.tireCompound);
@@ -3932,6 +3970,7 @@ export class DriveSession {
       return rig;
     };
     let carRig = createCarRig(carIdNow);
+    postFx.setCarRoot?.(carRig.chassisGroup);
     let carRigCar: CarId = carIdNow;
     // The showroom opened the car's doors and bonnet: they shut again once the title screen is left
     let showroomPanels = false;
@@ -4008,7 +4047,7 @@ export class DriveSession {
     };
     const desiredHeadlightSpots = (): HeadlightSpotCount => {
       const n = carHasHeadlights(carRigCar)
-        ? headlightSpotCountFor(getTrackEnv().weather.conditions, settings.graphics.quality, headlightMode === "on", touchGraphics)
+        ? headlightSpotCountFor(getTrackEnv().weather.conditions, drawnNow().lightLevel, headlightMode === "on", touchGraphics)
         : 0;
       return n > 0 && shapedBeams() ? 1 : n;
     };
@@ -4047,7 +4086,7 @@ export class DriveSession {
       h.dispose();
     };
     let carHeadlights = new CarHeadlights(carIdNow, {
-      spotCount: headlightSpotCountFor(initialHeadlightConditions, settings.graphics.quality, false, touchGraphics),
+      spotCount: headlightSpotCountFor(initialHeadlightConditions, drawnNow().lightLevel, false, touchGraphics),
       spotHost: headlightHost,
       hostAllSpots: hostSpots,
       shapeSpot: webgpuKit?.shapeHeadlightSpot,
@@ -4065,7 +4104,7 @@ export class DriveSession {
     const fillDarkSpots = (conditions: SessionConditions) => {
       // (not on phones and tablets: a dark spot still costs every lit pixel its light, and they rarely switch cars)
       if (!hostSpots || touchGraphics) return;
-      const want = headlightSpotCountFor(conditions, settings.graphics.quality, headlightMode === "on");
+      const want = headlightSpotCountFor(conditions, drawnNow().lightLevel, headlightMode === "on");
       const missing = Math.max(0, want - carHeadlights.spotCount);
       while (darkSpots.length > missing) {
         const spot = darkSpots.pop()!;
@@ -4170,6 +4209,7 @@ export class DriveSession {
       }
       livery = resolveLivery(settings.liveryId, settings.customLivery, car);
       carRig = createCarRig(car);
+      postFx.setCarRoot?.(carRig.chassisGroup);
       carRigCar = car;
       showroomPanels = false;
       carHeadlights = makeHeadlights(car, desiredHeadlightSpots());
@@ -4483,6 +4523,9 @@ export class DriveSession {
         weakGpu,
         sharpLow: g.sharpLow,
         sharpen: g.sharpen,
+        // Very Low, which this session's copy of the settings calls Low: less on screen
+        lowest: presetChoice === "verylow",
+        custom: customRows(),
         // The player's Lowest resolution: the resolution rungs stop there (the effects rungs still run)
         minScale: g.autoQualityMinScale,
         order: rungOrder,
@@ -4594,7 +4637,7 @@ export class DriveSession {
     let lastQualityNoticeMs = -Infinity;
     const graphicsLine = (g: PlayerSettings["graphics"], lowered: string | null) =>
       [
-        presetLine(g.quality),
+        presetLine(presetShown()),
         `render ${Math.round(g.renderScale * 100)}%`,
         touchGraphics ? "phone profile" : "desktop profile",
         ...(g.quality === "low" && g.sharpLow ? ["Sharp Low"] : []),
@@ -4617,41 +4660,36 @@ export class DriveSession {
       const g = settings.graphics;
       const opts = planOpts(g);
       const level = forcedQualityLevel ?? (g.autoQuality ? governor.level : 0);
-      const plan = { ...(level > 0 ? planAt(g.quality, g.renderScale, level, opts) : presetPlan(g.quality, g.renderScale, opts)), ...planPatch };
+      const lowest = { ...(level > 0 ? planAt(g.quality, g.renderScale, level, opts) : presetPlan(g.quality, g.renderScale, opts)), ...planPatch };
+      const plan = drawnGraphics(g.quality, lowest, { touch: touchGraphics, straight: direct, custom: customRows() });
       applyGraphicsQuality(renderer, postFx, env, plan);
       planNow = plan;
+      // The page checks read what each graphics row came to
+      if (profiling) Object.assign(window, { __lcDrawn: plan });
       // Ultra's shaped headlight: decided by the session's first plan
       if (beamsSession === null) {
         beamsSession = webgpuKit !== null && plan.beams === true;
         ensureHeadlightSlot();
         syncHeadlightSpots();
       }
-      // Ultra draws High's look in the effects that have no Ultra of their own (the tables below have an Ultra entry)
-      const drawn = renderQuality(g.quality);
-      venueNight?.setQuality(drawn);
-      circuitScreens?.setQuality(g.quality);
+      // (the effects with no Ultra of their own draw High's look: renderQuality)
+      venueNight?.setQuality(renderQuality(plan.lightLevel));
+      circuitScreens?.setQuality(plan.sceneryLevel);
       // the lamps on the cars cost the cars' pixels only (no recompile either way): every rung but Low keeps them
-      floodLights?.setEnabled(drawn !== "low");
+      floodLights?.setEnabled(plan.lightLevel !== "low");
       crowds?.setTier(crowdTier());
-      visualFx.setGraphicsQuality(drawn);
+      visualFx.setGraphicsQuality(plan.smokeLevel);
       visualFx.setSimplerOpponents(Boolean(plan.farCars));
-      visualFx.setMaxVisibleCars(resolveMaxVisibleCars(g.maxVisibleCars, g.quality, touchGraphics));
+      applyLeanCircuit();
+      visualFx.setMaxVisibleCars(resolveMaxVisibleCars(g.maxVisibleCars, plan.carsLevel, touchGraphics));
       const halfMirrors = Boolean(plan.halfMirrors);
       mirrorClock.setHalfRate(halfMirrors);
       virtualMirror.setBudget(halfMirrors ? VIRTUAL_MIRROR_HALF_FAR_M : VIRTUAL_MIRROR_FAR_M, halfMirrors ? 0.75 : 1);
       wingMirrors?.setFar(halfMirrors ? WING_MIRROR_HALF_FAR_M : WING_MIRROR_FAR_M);
-      trackState.setQuality(
-        touchGraphics || bareRequested() || g.quality === "low"
-          ? "off"
-          : g.quality === "ultra"
-            ? "ultra"
-            : drawn === "medium"
-              ? MEDIUM_TRACK_STATE_QUALITY
-              : "high"
-      );
+      trackState.setQuality(bareRequested() ? "off" : plan.trackState);
       visualFx.pavedMarksOnMap = trackState.enabled;
       // Ultra's ruts and trackside grass: the off-road map they read, while either rung is on
-      const offroadWanted = webgpuKit !== null && trackState.enabled && g.quality === "ultra" && (plan.ruts === true || plan.grass === true);
+      const offroadWanted = webgpuKit !== null && trackState.enabled && plan.ultra === true && (plan.ruts === true || plan.grass === true);
       if (offroadWanted && !offroadMap) {
         offroadMap = new OffroadMap(track);
         trackState.offroad = offroadMap;
@@ -4663,30 +4701,30 @@ export class DriveSession {
       grassWanted = offroadWanted && plan.grass === true;
       grassEdge?.setEnabled(grassWanted);
       // Ultra's trees keep their detail further out; the auto-quality `scenery` rung pulls reach and density in
-      setSceneryReach(plan.shortScenery ? SHORT_SCENERY_REACH : webgpuKit !== null && g.quality === "ultra" && plan.reach === true ? ULTRA_REACH : 1);
-      setSceneryDensityScale(plan.shortScenery ? SHORT_SCENERY_DENSITY : 1);
+      setSceneryReach(plan.leanTrackside ? LEAN_SCENERY_REACH : plan.shortScenery ? SHORT_SCENERY_REACH : webgpuKit !== null && plan.ultra === true && plan.reach === true ? ULTRA_REACH : 1);
+      setSceneryDensityScale(plan.leanTrackside ? LEAN_SCENERY_DENSITY : plan.shortScenery ? SHORT_SCENERY_DENSITY : 1);
       // Ultra's moving water in the harbour, ponds and pools (WebGPU)
       setCircuitWater(webgpuKit !== null && plan.water === true);
       // The cars' contact shadows: darkest where the sun casts none, Ultra's own (its sky fills the cars' shadows more)
-      setContactShadowLook(webgpuKit !== null && g.quality === "ultra" ? "ultra" : plan.shadows === "off" ? "low" : "standard");
+      setContactShadowLook(webgpuKit !== null && plan.ultra === true ? "ultra" : plan.shadows === "off" ? "low" : "standard");
       puddleWakes.enabled = webgpuKit !== null && plan.wakes === true;
       if (puddleWakes.enabled) puddleWakes.prime();
       visualFx.spray.puddles = puddleWakes.enabled ? puddleWakes : null;
       particlesWanted = webgpuKit !== null && plan.particles === true && !touchGraphics;
       syncUltraParticles();
       // Scanned surface detail: none on Low, parallax on Ultra while the governor keeps it at High
-      setSurfaceDetailQuality(plan.quality === "high" && g.quality === "ultra" ? "ultra" : plan.quality, onWebGPU);
+      setSurfaceDetailQuality(plan.surfaceLevel, onWebGPU);
       // The circuit's textures' anisotropic filtering by the quality drawn (WebGL; Ultra keeps their own)
       setAnisotropyQuality(plan.quality, onWebGPU ? null : renderer);
-      rainFx.setQuality(g.quality, plan.renderScale);
+      rainFx.setQuality(plan.rainLevel, plan.renderScale);
       rainTaaWanted = webgpuKit !== null && plan.traa === true;
-      headlightCones.setQuality(drawn);
+      headlightCones.setQuality(renderQuality(plan.lightLevel));
       // Phones keep Low's drop count and water map whatever the preset
-      windscreenWater.setQuality(touchGraphics ? "low" : g.quality);
+      windscreenWater.setQuality(touchGraphics ? "low" : plan.rainLevel);
       // Ultra's rain on the glass (WebGPU): the GPU's drops and the glass's extras
       const glassKit = webgpuKit;
       windscreenWater.setUltraGlass(glassKit && plan.glass === true && !touchGraphics ? (opts) => glassKit.createRainGlass(renderer, opts) : null);
-      const probeQuality = !offscreenBare && plan.reflections && drawn !== "low" ? drawn : "off";
+      const probeQuality = offscreenBare ? "off" : plan.reflectionLevel;
       reflectionProbeActive = probeQuality !== "off";
       reflectionProbe.setQuality(probeQuality);
       if (!renderer.xr.isPresenting) postFx.setSize(container.clientWidth, container.clientHeight);
@@ -4775,11 +4813,15 @@ export class DriveSession {
     const applySettingsNow = (raw: PlayerSettings, opts?: { holdQuality?: boolean }) => {
       const prev = settings;
       const effectiveRaw = opts?.holdQuality && raw.graphics.quality !== prev.graphics.quality
-        ? { ...raw, graphics: { ...raw.graphics, quality: prev.graphics.quality } }
+        ? { ...raw, graphics: { ...raw.graphics, quality: presetChoice } }
         : raw;
       const next = forSession(effectiveRaw);
       if (disposed || next === prev) return;
       settings = next;
+      const shownWas = presetChoice === "verylow" ? presetChoice : prev.graphics.quality;
+      // (held: `prev` may say Low for a Very Low session, so the choice stays whatever was picked)
+      if (!opts?.holdQuality) presetChoice = effectiveRaw.graphics.quality;
+      if (presetShown() !== shownWas) noteUsageQuality(presetShown());
       if (next.gamepadEvents !== prev.gamepadEvents) setGamepadEvents(next.gamepadEvents);
       // From the next hit (switched off, the frame loop repairs the car)
       practiceDamage.level = next.practiceDamage;
@@ -4833,9 +4875,8 @@ export class DriveSession {
         resolutionGraceFromMs = -1;
         rememberLevel(g.quality, g.renderScale, ownLevel, performance.now(), planOpts(g));
         this.applyGraphics();
-        if (g.quality !== pg.quality) {
+        if (g.quality !== pg.quality || customRowsChanged(pg, g)) {
           syncHeadlightSpots();
-          noteUsageQuality(g.quality);
           // WebGL, High / Medium / Low (and Ultra when WebGL is drawing it as High without a swap): the sun's shadows,
           // the car surfaces' detail and the post chain the preset changes put every lit material in for a new program.
           // Linked by the next frame, that was one frame of seconds (the owner's 4080: 2.2 s High to Medium, 5.7 s
@@ -4847,7 +4888,7 @@ export class DriveSession {
             // program), not by the frame loop's sweep up to 60 frames on, after the cover (43 circuit and car programs
             // in one frame). The cars' finishes and dirt (car-surface.ts, off on Low) patch the materials made since
             // now too, not in the frames' next scan
-            if (g.quality === "low") {
+            if (drawnNow().coveredPlaces === "off") {
               // Cancel any in-flight probe bake so switching to Low stops burning background CPU (#381)
               probeBakeGen++;
               probeGrid?.cancelWorker();
@@ -7693,9 +7734,11 @@ export class DriveSession {
         } finally {
           renderer.setRenderTarget(prevTarget);
         }
-        return Promise.all([compileProbeView(stop, undefined, false), compileTrackMaps(false), compileShadowViews(camera, stop, undefined, false)]).then(() =>
-          drawAheadOfLinks(programList().filter((p) => !before.has(p)))
-        );
+        return Promise.all([compileProbeView(stop, undefined, false), compileTrackMaps(false), compileShadowViews(camera, stop, undefined, false)]).then(() => {
+          const made = programList().filter((p) => !before.has(p));
+          // Drawn ahead into stand-ins of the post chain's target; straight to the screen there is none, so only waited for
+          return postFx.composer.inputBuffer ? drawAheadOfLinks(made) : linksDone(made, stop);
+        });
       }
       renderer.setRenderTarget(postFx.composer.inputBuffer);
       try {
@@ -11861,9 +11904,9 @@ export class DriveSession {
             }
           }
         }
-        pickWetRoadLamps(wetLampScratch, wetLampCount, rainCamPos, WET_LAMPS_BY_QUALITY[settings.graphics.quality], wetRoadNow);
+        pickWetRoadLamps(wetLampScratch, wetLampCount, rainCamPos, WET_LAMPS_BY_QUALITY[drawnNow().lightLevel], wetRoadNow);
         // The beams' pools on the wet road: the player's beam and every other car's, the nearest few
-        const wetBeamMax = wetBeamDebug.on ? WET_BEAMS_BY_QUALITY[settings.graphics.quality] : 0;
+        const wetBeamMax = wetBeamDebug.on ? WET_BEAMS_BY_QUALITY[drawnNow().lightLevel] : 0;
         wetBeams.length = 0;
         if (wetRoadNow && wetBeamMax > 0) {
           if (carHeadlights.beam(wetPlayerBeam)) wetBeams.push(wetPlayerBeam);
@@ -12018,7 +12061,7 @@ export class DriveSession {
         // frame, that held a second so a glance to the frame's edge doesn't flash it
         const outsideMirrorsLive =
           view.outsideMirrorsInShot &&
-          (chaseOutsideMirrors(settingsNow.graphics.quality) || !isChaseCameraMode(mode)) &&
+          (drawnNow().chaseMirrors || !isChaseCameraMode(mode)) &&
           !inMenu &&
           !preRaceShow.playing &&
           !startShot.active;
@@ -12215,7 +12258,7 @@ export class DriveSession {
             const gpuMs = gpuLayer.recentGpuMs(nowMs);
             headroomNow = hasHeadroom(gpuMs, gpuMs === null ? frameWork.median(nowMs) : null, budgetMs);
           }
-          const event = governor.frame(nowMs, drawIntervalMs, budgetMs, cpuPressure(), headroomNow);
+          const event = governor.frame(nowMs, drawIntervalMs, pacedBudgetMs(pacer.cap, displayRate.intervalMs), cpuPressure(), headroomNow);
           if (event) onQualityEvent(event, nowMs);
           // Ultra's transparency rung built beside the frames (never holding the picture), a few seconds into the drive
           // (the keys settled) with nothing else compiling, in idle time (the start's grace is 20 s)

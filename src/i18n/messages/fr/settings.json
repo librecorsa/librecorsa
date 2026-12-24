@@ -523,18 +523,22 @@
     "quality": {
       "label": "Qualité",
       "options": {
+        "verylow": "Très basse",
         "low": "Basse",
         "medium": "Moyenne",
         "high": "Élevée",
-        "ultra": "Ultra (bêta)"
+        "ultra": "Ultra (bêta)",
+        "custom": "Personnalisé"
       },
       "details": {
+        "verylow": "Moins à l'écran, sans effets d'écran",
         "low": "Sans ombres ni bloom, résolution réduite",
         "medium": "Ombres, sans bloom",
         "mediumTouch": "Ombres, sans bloom ni MSAA",
         "high": "Effets complets",
         "highTouch": "Effets complets sauf MSAA",
-        "ultra": "Les effets d'Élevée avec WebGPU"
+        "ultra": "Les effets d'Élevée avec WebGPU",
+        "custom": "Réglez chaque option vous-même"
       },
       "weakHigh": "Cette puce graphique fait tourner Élevée lentement : Basse lui convient.",
       "weakUltra": "Cette puce graphique fait tourner Ultra lentement : Basse lui convient.",
@@ -561,15 +565,21 @@
     },
     "sharpen": {
       "label": "Netteté",
-      "hint": "Accentue les bords et l’asphalte après la mise à l’échelle"
+      "hint": "Accentue les bords et l’asphalte après la mise à l’échelle",
+      "offVeryLow": "Indisponible en Très basse"
     },
     "fpsCap": {
       "label": "Fréquence d’images",
       "hint": "Sans limite suit la fréquence de votre écran. 30 fps réduit la chauffe sur mobile",
       "options": {
         "full": "Sans limite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personnalisée"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Limite personnalisée",
+      "hint": "Une limite qui divise exactement la fréquence de votre écran paraît la plus régulière, comme 72 ou 48 sur un écran 144 Hz."
     },
     "autoQuality": {
       "label": "Qualité automatique",
@@ -894,7 +904,8 @@
     },
     "radialBlur": {
       "label": "Flou radial",
-      "hint": "Floute les bords de l’image du centre vers l’extérieur à haute vitesse."
+      "hint": "Floute les bords de l’image du centre vers l’extérieur à haute vitesse.",
+      "offVeryLow": "Indisponible en Très basse"
     },
     "cameraShake": {
       "label": "Tremblement de la caméra",
@@ -1205,6 +1216,69 @@
         "label": "Navigation virages",
         "hint": "Secteur actuel, numéro et nom du virage, et pente de la piste."
       }
+    },
+    "screenEffects": {
+      "label": "Effets d'écran",
+      "hint": "Désactivés, l'image est dessinée directement : ni lissage, ni ciel détaillé, ni halo",
+      "ultra": "Toujours actifs en Ultra",
+      "views": "Toujours actifs avec trois écrans et en VR",
+      "needed": "Nécessite les effets d'écran"
+    },
+    "smoothing": {
+      "label": "Lissage des contours",
+      "options": {
+        "basic": "Simple",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Ombres",
+      "hint": "La forme des ombres des voitures change au prochain circuit",
+      "options": {
+        "off": "Non",
+        "hard": "Nettes",
+        "soft": "Douces"
+      }
+    },
+    "sky": {
+      "label": "Ciel et nuages",
+      "options": {
+        "simple": "Simple",
+        "real": "Ciel réaliste",
+        "clouds": "Nuages détaillés"
+      }
+    },
+    "reflections": {
+      "label": "Reflets des voitures",
+      "options": {
+        "off": "Non",
+        "medium": "Moyens",
+        "high": "Élevés"
+      }
+    },
+    "glow": {
+      "label": "Halo et ombrage",
+      "hint": "L'ombrage assombrit les recoins, le halo fait briller les points lumineux",
+      "options": {
+        "off": "Non",
+        "shading": "Ombrage",
+        "on": "Les deux"
+      }
+    },
+    "crowds": {
+      "label": "Public et commissaires",
+      "hint": "Les gens dans les tribunes et aux postes de commissaires"
+    },
+    "trackside": {
+      "label": "Détails du bord de piste",
+      "hint": "Minimum éclaircit aussitôt les arbres et les abords. En remontant, ces éléments reviennent au prochain circuit chargé.",
+      "options": {
+        "minimum": "Minimum",
+        "low": "Faibles",
+        "medium": "Moyens",
+        "high": "Élevés"
+      }
     }
   },
   "driving": {
@@ -1275,10 +1349,15 @@
       "ultraLeaving": "Toujours en Ultra",
       "ultraLeavingHint": "Changer maintenant relance cette session avec WebGL.",
       "ultraLeavingLater": "Le nouveau niveau démarrera avec WebGL quand vous quitterez la voiture.",
+      "graphicsWaiting": "Les graphismes attendent de changer",
+      "graphicsWaitingHint": "Changer maintenant relance cette session avec le nouveau réglage.",
+      "graphicsWaitingLater": "Le nouveau réglage s'applique quand vous quittez la voiture.",
       "switchNow": "Changer maintenant",
       "ultraOnWebGL": "Ultra tourne en Élevée",
       "ultraOnWebGLHint": "WebGPU a échoué récemment dans ce navigateur : le jeu dessine avec WebGL.",
-      "tryAgain": "Réessayer"
+      "tryAgain": "Réessayer",
+      "customTitle": "Graphismes personnalisés",
+      "customHint": "Part de {preset}. La qualité automatique peut encore les réduire."
     },
     "hud": {
       "title": "Ce que le HUD affiche",

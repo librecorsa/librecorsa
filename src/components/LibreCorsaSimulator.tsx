@@ -164,7 +164,9 @@ import { aiFieldOf, autoCompoundFor, DEFAULT_AERO_PRESET, DriveSession, idleDriv
 import { prepareWebGPURenderer, rendererFor, rendererOverride, wantsHdrOutput, webgpuHeldBackInFirefox, type PreparedRenderer, type RendererRequest } from "@/lib/render/webgpu-renderer";
 import { probeWebGPU } from "@/lib/render/webgpu-support";
 import { noteUsageRecovery } from "@/lib/net/usage-render";
-import { mobileClassGpu } from "@/lib/vr/headset";
+import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
+import { renderQuality, straightToScreen, type GraphicsQuality } from "@/lib/render/graphics-preset";
+import { customInUse, type CustomGraphics } from "@/lib/render/custom-graphics";
 import { notify } from "@/components/ui/notifications";
 import type { NotificationOver } from "@/components/ui/NotificationCentre";
 import { ShellNotificationCentre, SoundOnInputPrompt, wrapping } from "@/components/ShellNotifications";
@@ -2546,7 +2548,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       settleLoss(browserStore(), Date.now());
       // The circuit loads again on the title menu: the player's own settings, never a drive's rules over them
       const s = ownSettingsRef.current;
-      savePlayerSettings(lower ? { ...s, graphics: { ...s.graphics, quality: "low" } } : s);
+      const lowered = renderQuality(s.graphics.quality) === "low" ? "verylow" : "low";
+      savePlayerSettings(lower ? { ...s, graphics: { ...s.graphics, quality: lowered } } : s);
       if (onRestart) onRestart();
       else window.location.reload();
     },
@@ -2578,10 +2581,18 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       webgpuFailedRecently: readWebGPUFailure(browserStore(), Date.now()) !== null,
       firefox: webgpuHeldBackInFirefox(),
     });
+  /**
+   * Very Low on WebGL draws straight to the screen, on a session built for it (graphics-preset.ts straightToScreen): the
+   * canvas is made anti-aliased and there is no post chain. Changes of it rebuild the session as Ultra's renderer does
+   */
+  const straightWanted = (s: { graphics: { quality: GraphicsQuality; custom?: CustomGraphics | null }; screens: { mode: string } }): boolean =>
+    rendererWanted(s.graphics.quality) === "webgl" &&
+    straightToScreen(s.graphics.quality, { triple: s.screens.mode === "triple", headset: isStandaloneHeadset() }, customInUse(s.graphics)?.screenEffects);
   const [rendererChoice, setRendererChoice] = useState<RendererRequest>(() =>
     typeof window === "undefined" ? "webgl" : rendererWanted(loadPlayerSettings().graphics.quality)
   );
-  /** A switch to or from Ultra waiting for the player to leave the car or the online room */
+  const [straightChoice, setStraightChoice] = useState(() => typeof window !== "undefined" && straightWanted(loadPlayerSettings()));
+  /** A switch to or from Ultra or Very Low waiting for the player to leave the car or the online room */
   const [rendererSwapPending, setRendererSwapPending] = useState(false);
   /** Ultra can be offered: a desktop browser with a WebGPU adapter (asked once) whose WebGPU hasn't failed lately */
   const [webgpuAdapter, setWebgpuAdapter] = useState(false);
@@ -2595,9 +2606,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     };
   }, []);
   const quality = settings.graphics.quality;
-  /** The preset the session is built for: the save's until it has been read, then the live one */
-  const qualityRef = useRef<string | null>(null);
-  if (settingsHydrated) qualityRef.current = quality;
+  const screensMode = settings.screens.mode;
+  /** Custom graphics' "Screen effects" row, which the session is also built for (straightWanted) */
+  const screenEffects = customInUse(settings.graphics)?.screenEffects;
+  /** The preset (and screens) the session is built for: the save's until it has been read, then the live ones */
+  const builtForRef = useRef<{ graphics: { quality: GraphicsQuality }; screens: { mode: string } } | null>(null);
+  if (settingsHydrated) builtForRef.current = settings;
   /** Try again (the Graphics tab, Ultra on WebGL after a failure): the failure memory is cleared, and the swap looks again */
   const [webgpuRetry, setWebgpuRetry] = useState(0);
   const retryWebGPU = useCallback(() => {
@@ -2613,7 +2627,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     if (before !== null && before !== "ultra" && quality === "ultra") clearWebGPUFailure(browserStore());
   }, [settingsHydrated, quality]);
   holdQualityForSwapRef.current = (s, next) =>
-    rendererWanted(next.graphics.quality) !== (s.onWebGPU ? "webgpu" : "webgl");
+    rendererWanted(next.graphics.quality) !== (s.onWebGPU ? "webgpu" : "webgl") || straightWanted(next) !== s.straight;
   // The session takes the settings on whenever they change, and once it exists (whichever comes first). Runs after the
   // failure-memory clear above so picking Ultra holds the outgoing WebGL session's quality instead of recompiling High
   // right before the renderer swap.
@@ -2640,7 +2654,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   useEffect(() => {
     if (!settingsHydrated) return;
     const want = rendererWanted(quality);
-    if (want === rendererChoice) {
+    const straight = straightWanted(settings);
+    if (want === rendererChoice && straight === straightChoice) {
       setRendererSwapPending(false);
       return;
     }
@@ -2651,14 +2666,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       return;
     }
     setRendererSwapPending(false);
-    console.info(`[gpu] renderer swap: ${rendererChoice} -> ${want} (graphics ${quality})`);
+    console.info(`[gpu] renderer swap: ${rendererChoice} -> ${want} (graphics ${quality}${straight ? ", straight to the screen" : ""})`);
     // The session is built again behind the loading screen, as a first load is: its canvas goes at once and the new
     // one shows nothing until its warm-up is done (seconds of empty page on Windows, then the warm-up's own frames)
     coverRendererSwap();
     setRendererChoice(want);
+    setStraightChoice(straight);
     // rendererWanted reads the address and the failure memory: the effect follows the choices that move them
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsHydrated, quality, phase, lobby, rendererChoice, gpuLost, webgpuLossInMenus, webgpuRetry, rendererSwapPending]);
+  }, [settingsHydrated, quality, screensMode, screenEffects, phase, lobby, rendererChoice, straightChoice, gpuLost, webgpuLossInMenus, webgpuRetry, rendererSwapPending]);
 
   // Ultra fell back to WebGL (WebGPU wouldn't start, or its device was lost): told once per failure, once the circuit
   // is on screen so the loading screen doesn't hide it
@@ -2729,10 +2745,13 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     if (!container) return;
     // The session is built again anyway (a new circuit model, a GPU loss): a switch to or from Ultra still waiting
     // comes with it, rather than another rebuild once the player leaves the car
-    const wanted = rendererWanted(qualityRef.current ?? loadPlayerSettings().graphics.quality);
-    if (wanted !== rendererChoice) {
-      console.info(`[gpu] renderer swap: ${rendererChoice} -> ${wanted} (with the session's rebuild)`);
+    const builtFor = builtForRef.current ?? loadPlayerSettings();
+    const wanted = rendererWanted(builtFor.graphics.quality);
+    const straight = straightWanted(builtFor);
+    if (wanted !== rendererChoice || straight !== straightChoice) {
+      console.info(`[gpu] renderer swap: ${rendererChoice} -> ${wanted}${straight ? ", straight to the screen" : ""} (with the session's rebuild)`);
       setRendererChoice(wanted);
+      setStraightChoice(straight);
       return;
     }
     let session: DriveSession | null = null;
@@ -2742,6 +2761,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       try {
         session = new DriveSession(container, {
           prepared,
+          straight: straightChoice,
           car: carIdRef.current,
           cycleCamera,
           getTrackEnv,
@@ -2798,7 +2818,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       session = null;
       setSession(null);
     };
-  }, [track, getTrackEnv, handleToggleRacingLine, onRunReset, rendererChoice]);
+  }, [track, getTrackEnv, handleToggleRacingLine, onRunReset, rendererChoice, straightChoice]);
 
   // Saved settings and the first-run flag are read after mount (the page is prerendered without storage); the
   // session takes the settings on through applySettings, whether it exists yet or not
@@ -3901,7 +3921,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     p2pStatus.roomCode.length === 0;
   const switchRendererNow = useCallback(() => {
     const want = rendererWanted(settingsRef.current.graphics.quality);
-    if (want === rendererChoice) return;
+    const straight = straightWanted(settingsRef.current);
+    if (want === rendererChoice && straight === straightChoice) return;
     console.info(`[gpu] renderer swap: ${rendererChoice} -> ${want} (Switch now, graphics ${settingsRef.current.graphics.quality})`);
     // The week's time trial starts again through its own path once the circuit is in (as from another circuit's menu)
     if (activeTrial) pendingChallenge = { id: activeTrial.id, race: null };
@@ -3914,9 +3935,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     setPhase("loading");
     setRendererSwapPending(false);
     setRendererChoice(want);
+    setStraightChoice(straight);
     // rendererWanted reads the address and the failure memory, not state
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rendererChoice, activeTrial, session, clearSessionState, setPhase, coverRendererSwap]);
+  }, [rendererChoice, straightChoice, activeTrial, session, clearSessionState, setPhase, coverRendererSwap]);
   // The drive Switch now restarts: on the new session (a WebGPU one that wouldn't start falls back to WebGL and is
   // still a new session), once its circuit is in
   useEffect(() => {
@@ -3929,10 +3951,14 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     setSwapCover(null);
     startDriving(false);
   }, [session, assetsReady, startDriving]);
-  const rendererSwitch = canSwitchRendererNow ? { toUltra: rendererWanted(quality) !== "webgl", run: switchRendererNow } : undefined;
+  /** The switch waiting is between presets on the same WebGL renderer (to or from Very Low), not to or from Ultra */
+  const sameRendererSwitch = rendererWanted(quality) === "webgl" && rendererChoice === "webgl";
+  const rendererSwitch = canSwitchRendererNow
+    ? { toUltra: rendererWanted(quality) !== "webgl", graphicsOnly: sameRendererSwitch, run: switchRendererNow }
+    : undefined;
   /** What the Graphics tab says about the renderer: a switch waiting, or Ultra drawn on WebGL after a failure */
   const rendererStatus: RendererStatus | null = rendererSwapPending
-    ? { kind: rendererWanted(quality) !== "webgl" ? "toUltra" : "fromUltra", onSwitchNow: rendererSwitch?.run }
+    ? { kind: sameRendererSwitch ? "graphics" : rendererWanted(quality) !== "webgl" ? "toUltra" : "fromUltra", onSwitchNow: rendererSwitch?.run }
     : quality === "ultra" && webgpuAdapter && rendererChoice === "webgl" && !rendererOverride() && readWebGPUFailure(browserStore(), Date.now()) !== null
       ? { kind: "ultraOnWebGL", onTryAgain: retryWebGPU }
       : null;
@@ -4755,7 +4781,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       {/* Mounted for good, so it leaves with its motion once the picture is back */}
       <GpuLostNotice
         kind={gpuNoticeKind}
-        canLower={settings.graphics.quality !== "low"}
+        // Down a step: to Low, and from Low to Very Low where Very Low draws differently (one view, no headset browser)
+        lowerTo={renderQuality(settings.graphics.quality) === "low" ? "verylow" : "low"}
+        canLower={
+          renderQuality(settings.graphics.quality) !== "low" ||
+          (settings.graphics.quality === "low" && straightWanted({ graphics: { quality: "verylow" }, screens: settings.screens }))
+        }
         onLower={() => restartAfterGpuLoss(true)}
         onRetry={() => restartAfterGpuLoss(false)}
         onReloadPage={() => window.location.reload()}

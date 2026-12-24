@@ -82,6 +82,8 @@ import {
 import { isMousePedalMode, type MousePedalMode } from "@/lib/input/mouse-buttons";
 import { MOUSE_STEER_TRAVEL_DEFAULT, MOUSE_STEER_TRAVEL_MAX, MOUSE_STEER_TRAVEL_MIN } from "@/lib/input/mouse-steer";
 import { mobileClassGpu } from "@/lib/vr/headset";
+import { GRAPHICS_QUALITIES, renderQuality, type GraphicsQuality } from "@/lib/render/graphics-preset";
+import { sanitizeCustom, type CustomGraphics } from "@/lib/render/custom-graphics";
 import { isDrivingCameraMode } from "@/lib/render/camera-modes";
 import { parseCameraNudges, type CameraNudges } from "@/lib/settings/camera-nudges";
 import { AI_SKILL_DEFAULT } from "@/lib/sim/ai-tuning";
@@ -485,14 +487,16 @@ export const BOARD_WIDGET_MODES: readonly BoardWidgetMode[] = ["lapEnd", "open",
 export type VirtualMirrorMode = "auto" | "always" | "off";
 
 /**
- * The graphics preset. "ultra" (beta) is High drawn on the WebGPU renderer, offered only on desktops whose browser has
- * WebGPU (render/webgpu-support.ts); a session that can't have WebGPU draws High for it. Saves from before Ultra keep
- * their preset.
+ * The graphics preset (render/graphics-preset.ts). "verylow" is Low drawn straight to the screen. "ultra" (beta) is High
+ * drawn on the WebGPU renderer, offered only on desktops whose browser has WebGPU (render/webgpu-support.ts); a session
+ * that can't have WebGPU draws High for it. Saves from before Ultra keep their preset.
  */
-export type GraphicsQuality = "low" | "medium" | "high" | "ultra";
+export type { GraphicsQuality };
 
 export interface GraphicsSettings {
   quality: GraphicsQuality;
+  /** Custom graphics: the player's rows on top of `quality`, which stays beside them (render/custom-graphics.ts) */
+  custom: CustomGraphics | null;
   /** Render resolution relative to the screen (0.5..1.5) */
   renderScale: number;
   /** The drivers' bodies and arms in the cars that have them (their helmets always show) */
@@ -553,7 +557,7 @@ export interface GraphicsSettings {
 }
 
 /** The car mirrors' default on a graphics preset: off on Low (a phone's frame time), on above */
-export const carMirrorsByPreset = (quality: GraphicsQuality): boolean => quality !== "low";
+export const carMirrorsByPreset = (quality: GraphicsQuality): boolean => renderQuality(quality) !== "low";
 
 /**
  * Whether the car's own mirrors are live: the player's choice, else the preset's. In a headset they are the only rear
@@ -592,8 +596,13 @@ export interface CameraFeelSettings {
 
 export const DEFAULT_CAMERA_FEEL: CameraFeelSettings = { speedFov: 0, vignette: 0, radialBlur: 0, shake: 0, outside: false };
 
-export type FpsCap = 0 | 30 | 60 | 90 | 120;
+/** The frame-rate limit: 0 for none, else whole frames per second from FPS_CAP_MIN to FPS_CAP_MAX */
+export type FpsCap = number;
+/** The limits offered by name; any other in range is the player's own ("Custom" in Settings) */
 export const FPS_CAPS: readonly FpsCap[] = [0, 30, 60, 90, 120];
+export const FPS_CAP_MIN = 20;
+export const FPS_CAP_MAX = 360;
+const isFpsCap = (v: unknown): v is FpsCap => v === 0 || (Number.isInteger(v) && (v as number) >= FPS_CAP_MIN && (v as number) <= FPS_CAP_MAX);
 
 export type AutoQualityMinScale = 0.6 | 0.7 | 0.8 | 0.9 | 1;
 export const AUTO_QUALITY_MIN_SCALES: readonly AutoQualityMinScale[] = [0.6, 0.7, 0.8, 0.9, 1];
@@ -833,6 +842,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
   autoQualityMinScale: RENDER_SCALE_FLOOR,
   fpsCap: 0,
   sharpLow: false,
+  custom: null,
   sharpen: false,
   upscale: UPSCALE_DEFAULT,
   roadDetailBlur: false,
@@ -1388,13 +1398,14 @@ function parseGraphics(v: unknown): GraphicsSettings {
   const d = defaultGraphicsSettings();
   if (!isObj(v)) return d;
   return {
-    quality: oneOf(v.quality, ["low", "medium", "high", "ultra"] as const, d.quality),
+    quality: oneOf(v.quality, GRAPHICS_QUALITIES, d.quality),
+    custom: sanitizeCustom(v.custom, GRAPHICS_QUALITIES),
     renderScale: num(v.renderScale, 0.5, 1.5, d.renderScale),
     driverBody: bool(v.driverBody, d.driverBody),
     // Saves from before these take this device's defaults
     autoQuality: bool(v.autoQuality, d.autoQuality),
     autoQualityMinScale: parseAutoQualityMinScale(v.autoQualityMinScale, d.autoQualityMinScale),
-    fpsCap: FPS_CAPS.includes(v.fpsCap as FpsCap) ? (v.fpsCap as FpsCap) : d.fpsCap,
+    fpsCap: isFpsCap(v.fpsCap) ? v.fpsCap : d.fpsCap,
     sharpLow: bool(v.sharpLow, d.sharpLow),
     sharpen: bool(v.sharpen, d.sharpen),
     upscale: oneOf(v.upscale, UPSCALE_MODES, d.upscale),

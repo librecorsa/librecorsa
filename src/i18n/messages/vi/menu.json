@@ -483,6 +483,7 @@
   "gpuLost": {
     "lostTitle": "Trình điều khiển đồ họa ngừng phản hồi",
     "lostBodyLower": "Trò chơi đã tạm dừng. Chuyển sang đồ họa Thấp thường sẽ khắc phục được.",
+    "lostBodyVeryLow": "Trò chơi đã tạm dừng. Chuyển sang đồ họa Rất thấp thường sẽ khắc phục được.",
     "lostBody": "Trò chơi đã tạm dừng. Nếu sự cố lặp lại, hãy kiểm tra xem tăng tốc phần cứng đã bật trong cài đặt trình duyệt chưa.",
     "backgroundTitle": "Hệ thống đồ họa đã được đặt lại",
     "backgroundBody": "Điều này có thể xảy ra khi trò chơi chạy ở nền. Trò chơi đã tạm dừng.",
@@ -492,7 +493,8 @@
     "unavailableBody": "Hãy bật tăng tốc phần cứng trong cài đặt trình duyệt rồi tải lại trang.",
     "reloadPage": "Tải lại trang",
     "retry": "Thử lại",
-    "lower": "Chuyển sang Thấp và tải lại"
+    "lower": "Chuyển sang Thấp và tải lại",
+    "lowerVeryLow": "Chuyển sang Rất thấp và tải lại"
   },
   "physicsLost": {
     "failedTitle": "Phần vật lý đã ngừng hoạt động",

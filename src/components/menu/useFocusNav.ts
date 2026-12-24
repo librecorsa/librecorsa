@@ -8,6 +8,7 @@ import { focusOnHover, isTextEntry } from "./focus-hover";
 // The one selector of what can hold the focus, shared with the kit's dialogs and popovers (their Tab trap)
 import { FOCUSABLE } from "@/components/ui/focusable";
 import { queueUiSound } from "@/components/ui/sound/useUiSound";
+import { sliderStepSize } from "@/components/ui/held-step";
 export { focusOnHover };
 
 /**
@@ -318,15 +319,18 @@ function resetRow(): boolean {
   return true;
 }
 
-function adjust(el: Element | null, dir: Dir, big: boolean): boolean {
+function adjust(el: Element | null, dir: Dir, big: boolean, repeats: number): boolean {
   if (dir !== "left" && dir !== "right") return false;
   const sign = dir === "right" ? 1 : -1;
   if (el instanceof HTMLInputElement && el.type === "range") {
     const step = Number(el.step) || 1;
     const min = Number(el.min || 0);
     const max = Number(el.max || 100);
-    const count = big ? Math.max(1, Math.round((max - min) / step / 10)) : 1;
-    const next = Math.min(max, Math.max(min, Number(el.value) + sign * step * count));
+    // The kit's Slider names its big step, and a held pad direction speeds up on it as a held key does; any other
+    // range (a stepper) keeps one pace, a tenth of its way with the big modifier
+    const own = Number(el.dataset.bigStep);
+    const bigStep = own || step * Math.max(1, Math.round((max - min) / step / 10));
+    const next = Math.min(max, Math.max(min, Number(el.value) + sign * sliderStepSize(own ? repeats : 0, big, step, bigStep)));
     const decimals = (String(step).split(".")[1] ?? "").length;
     setNativeValue(el, next.toFixed(decimals));
     return true;
@@ -428,7 +432,7 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
     document.addEventListener("focusin", remember);
 
     /** Returns false when there was nothing in that direction (the key can scroll the page instead) */
-    const move = (dir: Dir, big = false): boolean => {
+    const move = (dir: Dir, big = false, repeats = 0): boolean => {
       const r = root();
       if (!r) return false;
       const active = document.activeElement as HTMLElement | null;
@@ -437,7 +441,7 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
         if (el) focusEl(el);
         return Boolean(el);
       }
-      if (adjust(active, dir, big)) return true;
+      if (adjust(active, dir, big, repeats)) return true;
       for (let i = moveHandlers.length - 1; i >= 0; i--) if (moveHandlers[i](dir)) return true;
       const items = focusables(r).filter((el) => !scrolledAway(el, active));
       const target = nearest(active, items, dir);
@@ -551,7 +555,7 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
     // directions auto-repeat while held. Non-standard wheels never read analog axes so resting pedals cannot scroll.
     let raf = 0;
     const prevByPad = new Map<string, boolean[]>();
-    const repeatByPad = new Map<string, number[]>();
+    const repeatByPad = new Map<string, { at: number; count: number }[]>();
     const poll = (t: number) => {
       raf = requestAnimationFrame(poll);
       const pads = connectedPads();
@@ -571,10 +575,10 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
         }
         if (now.some((d, i) => d && !prev[i])) notePadInput(pad.id);
         const big = now[11] || now[12];
-        const handlers: (() => void)[] = [
-          ...dirs.map((d) => () => {
+        const handlers: ((repeats: number) => void)[] = [
+          ...dirs.map((d) => (repeats: number) => {
             // Past the last control up or down, the stick/D-pad scrolls on to the text below (or above) it
-            if (!move(d, big) && (d === "up" || d === "down")) scrollPast(document.activeElement ?? root(), d);
+            if (!move(d, big, repeats) && (d === "up" || d === "down")) scrollPast(document.activeElement ?? root(), d);
           }),
           press,
           () => {
@@ -610,12 +614,13 @@ export function useFocusNav(rootRef: React.RefObject<HTMLElement | null>, option
           repeatByPad.set(key, repeatAt);
         }
         now.forEach((isDown, i) => {
+          const held = repeatAt![i];
           if (isDown && !prev[i]) {
-            handlers[i]();
-            repeatAt![i] = t + REPEAT_DELAY_MS;
-          } else if (isDown && i < 4 && t >= (repeatAt![i] ?? Infinity)) {
-            handlers[i]();
-            repeatAt![i] = t + REPEAT_RATE_MS;
+            handlers[i](0);
+            repeatAt![i] = { at: t + REPEAT_DELAY_MS, count: 0 };
+          } else if (isDown && i < 4 && held && t >= held.at) {
+            handlers[i](++held.count);
+            held.at = t + REPEAT_RATE_MS;
           }
         });
         prevByPad.set(key, now);

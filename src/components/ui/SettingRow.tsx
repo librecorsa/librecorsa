@@ -97,6 +97,8 @@ export interface SettingRowProps {
   navDefault?: boolean;
   /** Always put the control under the label (wide controls: a long segmented row, option tiles) */
   stacked?: boolean;
+  /** Keeps the reset button's place while there is nothing to reset, so a control under the finger does not move */
+  holdReset?: boolean;
   /** Row definition used to focus a search result. */
   settingId?: string;
   /** The control's id (generated when left out) */
@@ -124,6 +126,7 @@ export function SettingRow({
   resetLabel,
   navDefault = false,
   stacked,
+  holdReset,
   id,
   settingId,
   forceCursor,
@@ -186,7 +189,7 @@ export function SettingRow({
           ) : null}
         </div>
         <div className={cx("flex min-w-0 shrink-0 items-center justify-end gap-2", stacked ? "basis-full" : "ms-auto max-w-full phone:grow")}>
-          {changed && onReset && !disabled ? (
+          {(changed || holdReset) && onReset && !disabled ? (
             <IconButton
               size="sm"
               variant="ghost"
@@ -198,6 +201,7 @@ export function SettingRow({
               // it (the only key route in a text or number field, and outside Settings, where Delete / X do nothing);
               // in Settings, Delete / X reset the focused row too
               data-row-reset=""
+              className={changed ? undefined : "invisible"}
               data-nav-skip=""
             />
           ) : null}

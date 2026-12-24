@@ -51,6 +51,8 @@ export interface ToggleDef extends RowBase<boolean> {
 }
 
 export interface SliderDef extends RowBase<number> {
+  /** The slider on its own line with the reset button's place held: its track stays put from the first change on */
+  steady?: boolean;
   kind: "slider";
   min: number;
   max: number | ((env: SettingsEnv) => number);
@@ -77,7 +79,7 @@ export interface ChoiceDef extends RowBase<string> {
   kind: "segmented" | "select" | "tiles";
   options: readonly ChoiceOption[] | ((env: SettingsEnv) => readonly ChoiceOption[]);
   /** Tiles: columns from `sm` up (from the env when the options it shows vary) */
-  columns?: 2 | 3 | 4 | ((env: SettingsEnv) => 2 | 3 | 4);
+  columns?: 2 | 3 | 4 | 5 | ((env: SettingsEnv) => 2 | 3 | 4 | 5);
   /** Tiles: a picture above each title */
   media?: (id: string, chosen: boolean) => React.ReactNode;
 }
@@ -182,7 +184,7 @@ export function SettingField({ def, first }: { def: RowDef; first?: boolean }) {
       const max = typeof def.max === "function" ? def.max(env) : def.max;
       const format = def.format ? (v: number) => def.format!(v, env) : undefined;
       return (
-        <SettingRow {...row}>
+        <SettingRow {...row} stacked={def.steady} holdReset={def.steady}>
           <Slider
             value={Math.min(max, value as number)}
             min={def.min}

@@ -18,6 +18,7 @@ import {
   type ReportFacts,
   type ReportRow,
 } from "@/lib/diagnostics/report-details";
+import { presetName, type GraphicsQuality } from "@/lib/render/graphics-preset";
 import { gpuReportLine, liveSessionRenderer, probeRenderer } from "@/lib/render/gpu-health";
 import {
   blockedCreatorMatch,
@@ -63,14 +64,14 @@ export interface FeedbackContext {
 export function feedbackContextOf(
   track: { name: string; layout?: string | null },
   carTitle: string,
-  settings: { device: "keyboard" | "controller" | "wheel"; graphics: { quality: string; renderScale: number } } | undefined
+  settings: { device: "keyboard" | "controller" | "wheel"; graphics: { quality: GraphicsQuality; renderScale: number } } | undefined
 ): FeedbackContext {
   return {
     circuit: `${track.name}${track.layout ? `, ${track.layout}` : ""}`,
     car: carTitle,
     device: settings ? { keyboard: "Keyboard", controller: "Controller", wheel: "Wheel" }[settings.device] : "Unknown",
     graphics: settings
-      ? `${settings.graphics.quality[0].toUpperCase()}${settings.graphics.quality.slice(1)} · render ${Math.round(settings.graphics.renderScale * 100)}%`
+      ? `${presetName(settings.graphics.quality)} · render ${Math.round(settings.graphics.renderScale * 100)}%`
       : "Unknown",
   };
 }

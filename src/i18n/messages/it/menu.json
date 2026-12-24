@@ -483,6 +483,7 @@
   "gpuLost": {
     "lostTitle": "Il driver grafico ha smesso di rispondere",
     "lostBodyLower": "Il gioco è in pausa. Passare alla grafica Bassa di solito risolve il problema.",
+    "lostBodyVeryLow": "Il gioco è in pausa. Passare alla grafica Molto bassa di solito risolve il problema.",
     "lostBody": "Il gioco è in pausa. Se succede ancora, controlla che l’accelerazione hardware sia attiva nelle impostazioni del browser.",
     "backgroundTitle": "La grafica è stata reimpostata",
     "backgroundBody": "Può succedere mentre il gioco è in background. Il gioco è in pausa.",
@@ -492,7 +493,8 @@
     "unavailableBody": "Attiva l’accelerazione hardware nelle impostazioni del browser, poi ricarica la pagina.",
     "reloadPage": "Ricarica pagina",
     "retry": "Riprova",
-    "lower": "Passa a Bassa e ricarica"
+    "lower": "Passa a Bassa e ricarica",
+    "lowerVeryLow": "Passa a Molto bassa e ricarica"
   },
   "physicsLost": {
     "failedTitle": "La fisica ha smesso di funzionare",

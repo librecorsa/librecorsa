@@ -483,6 +483,7 @@
   "gpuLost": {
     "lostTitle": "Votre pilote graphique ne répond plus",
     "lostBodyLower": "Le jeu est en pause. Passer en qualité Basse résout généralement le problème.",
+    "lostBodyVeryLow": "Le jeu est en pause. Passer en qualité Très basse résout généralement le problème.",
     "lostBody": "Le jeu est en pause. Si cela se reproduit, vérifiez que l’accélération matérielle est activée dans les paramètres de votre navigateur.",
     "backgroundTitle": "Les graphismes ont été réinitialisés",
     "backgroundBody": "Cela peut arriver quand le jeu est en arrière-plan. Le jeu est en pause.",
@@ -492,7 +493,8 @@
     "unavailableBody": "Activez l’accélération matérielle dans les paramètres de votre navigateur, puis rechargez la page.",
     "reloadPage": "Recharger la page",
     "retry": "Réessayer",
-    "lower": "Passer en qualité Basse et recharger"
+    "lower": "Passer en qualité Basse et recharger",
+    "lowerVeryLow": "Passer en qualité Très basse et recharger"
   },
   "physicsLost": {
     "failedTitle": "La physique ne fonctionne plus",

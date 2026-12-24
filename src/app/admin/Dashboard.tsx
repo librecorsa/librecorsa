@@ -313,7 +313,7 @@ const HARDWARE: {
   order?: readonly string[];
 }[] = [
   { name: "renderer", title: "Renderer" },
-  { name: "quality", title: "Graphics preset", order: ["low", "medium", "high", "ultra"] },
+  { name: "quality", title: "Graphics preset", order: ["verylow", "low", "medium", "high", "ultra"] },
   { name: "fps", title: "Frame rate", order: FPS_BANDS.map((b) => b.id) },
   { name: "hold", title: "Frame-rate hold", order: ["none", "own", "system30"] },
   { name: "auto_step", title: "Automatic quality", order: ["none", "mild", "floor"] },
@@ -337,6 +337,7 @@ const DEVICES = [
 ] as const;
 
 const PRESETS = [
+  { id: "verylow", name: "Very Low" },
   { id: "low", name: "Low" },
   { id: "medium", name: "Medium" },
   { id: "high", name: "High" },

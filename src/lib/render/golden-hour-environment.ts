@@ -360,7 +360,7 @@ export interface PostFx {
    */
   setViews(views: [PostFxView, PostFxView, PostFxView] | null): void;
   /** Graphics preset: MSAA samples and bloom on / off (`bloom` decouples touch High bloom from disabled touch MSAA) */
-  setQuality(quality: "low" | "medium" | "high", msaa?: boolean, bloom?: boolean): void;
+  setQuality(quality: "low" | "medium" | "high", msaa?: boolean, bloom?: boolean, samples?: 2 | 4): void;
   /**
    * Screen-space ambient occlusion (lighting-look.ts AO): on or off, with High's sample count or Medium's. Absent on a
    * chain with no post-processing
@@ -415,6 +415,8 @@ export interface PostFx {
    * the frame the water on the glass refracts)
    */
   addScenePass(pass: Pass): void;
+  /** Very Low (straight-post.ts): the player's car, whose tinted glass it draws lighter. The chain takes no notice */
+  setCarRoot?(root: THREE.Object3D): void;
   /**
    * Puts the physical sky's clouds (and High desktop aerial perspective) into the chain, once; later calls are no-ops.
    * `createView` gives each side screen its own clouds.
@@ -487,7 +489,7 @@ export function applyGraphicsQuality(renderer: THREE.WebGLRenderer, postFx: Post
   // (each post chain sets POINT_SCALE to the share it really draws at: point-scale.ts)
   postFx.setRenderScale?.(sizes.internalScale);
   // Toggling the light's shadow recompiles the lit materials on their own (shadow count is part of the program key)
-  env.sunLight.castShadow = quality !== "low" && plan.shadows !== "off";
+  env.sunLight.castShadow = plan.shadows !== "off";
   // Half the texels per side and half the cascade reach: three resizes/refits the shadow maps in place, with no shader change
   const shadowSize = plan.shadows === "half" ? SHADOW_MAP_SIZE / 2 : SHADOW_MAP_SIZE;
   env.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
@@ -501,7 +503,7 @@ export function applyGraphicsQuality(renderer: THREE.WebGLRenderer, postFx: Post
     moonlight: Boolean(plan.moonlight),
     lightning: Boolean(plan.lightning),
   });
-  postFx.setQuality(quality, plan.msaa, plan.bloom);
+  postFx.setQuality(quality, plan.msaa, plan.bloom, plan.samples);
   postFx.setAo?.(Boolean(plan.ao), quality === "high");
   postFx.setUltra?.({
     traa: Boolean(plan.traa),
@@ -528,7 +530,7 @@ export function applyGraphicsQuality(renderer: THREE.WebGLRenderer, postFx: Post
   // Cut-out edges resolve through the MSAA samples where there are some (TRAA has none)
   // (and the sparse ones, fences and nets, are hashed where Ultra's temporal resolve averages them: alpha-coverage.ts)
   setAlphaToCoverage(
-    postFx.multisampled ?? POST_LOOK.postSamples(quality, plan.msaa, mobileClassGpu()) > 0,
+    postFx.multisampled ?? (plan.samples ? plan.msaa && !mobileClassGpu() : POST_LOOK.postSamples(quality, plan.msaa, mobileClassGpu()) > 0),
     Boolean(plan.traa) && postFx.upscaler === "temporal"
   );
   let autoSharp = rcasSharpnessForRatio(sizes.effectiveRatio / nativeDpr);
@@ -541,13 +543,14 @@ export function applyGraphicsQuality(renderer: THREE.WebGLRenderer, postFx: Post
   // its own softening: at 0 Ultra's image was softer than High's MSAA frame
   const sharpness = plan.sharpen === true ? Math.max(0.4, autoSharp) : plan.sharpen === false ? (temporal ? autoSharp : 0) : autoSharp;
   postFx.setSharpness(sharpness);
-  env.setQuality(quality, plan.bloom);
+  env.setQuality(plan.sky ?? quality, plan.bloom);
   if (env.physicalSky) postFx.setClouds(env.physicalSky);
   // Scenery & asphalt aggregate noise/bump off on Low (baked shading & rubber line stay); fewer instanced trees below High
-  setAsphaltQuality(quality);
+  const track = plan.trackLevel ?? quality;
+  setAsphaltQuality(track);
   setCarSurfaceQuality(quality);
-  setSceneryQuality(quality);
-  setSceneryDensity(quality);
+  setSceneryQuality(track);
+  setSceneryDensity(track);
 }
 
 /**
@@ -1920,7 +1923,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 
 /** The page's breathing: 55 % to full and back over 1.8 s, eased at each end like CSS's ease-in-out */
 const EDGE_GLOW_PERIOD_MS = 1800;
-const edgeGlowLevel = (sinceMs: number): number => {
+export const edgeGlowLevel = (sinceMs: number): number => {
   const p = (sinceMs % EDGE_GLOW_PERIOD_MS) / EDGE_GLOW_PERIOD_MS;
   const u = p < 0.5 ? p * 2 : 2 - p * 2;
   return 0.55 + 0.45 * u * u * (3 - 2 * u);
@@ -2507,9 +2510,11 @@ export function createPostFx(
       if (!views) setChainCamera(main, next);
     },
 
-    setQuality(q: "low" | "medium" | "high", msaa = true, bloom = q === "high" && msaa): void {
+    setQuality(q: "low" | "medium" | "high", msaa = true, bloom = q === "high" && msaa, samples?: 2 | 4): void {
       const touch = mobileClassGpu() || noMsaa;
-      quality = { samples: POST_LOOK.postSamples(q, msaa, touch), bloom: bloom && q === "high", aa: POST_LOOK.postAntiAlias(q, msaa, touch) };
+      // `samples`: the player's own choice (custom graphics), MSAA in the FXAA's place on any preset
+      const own = samples && msaa && !touch ? samples : 0;
+      quality = { samples: own || POST_LOOK.postSamples(q, msaa, touch), bloom, aa: own ? false : POST_LOOK.postAntiAlias(q, msaa, touch) };
       for (const chain of chains()) {
         applyQuality(chain);
         // A new sample count re-made the buffers at the composer's own idea of the size

@@ -22,6 +22,8 @@ export interface MergeStaticOptions {
    * vertex/index buffer instead of re-baking and duplicating megabytes of static bodywork across every opponent.
    */
   geometryCache?: Map<string, THREE.BufferGeometry>;
+  /** Meshes with different keys are not merged, whatever else they share (a circuit's patches of ground) */
+  bucketKey?: (mesh: THREE.Mesh) => string;
   /** Optional sink collecting every uncached BufferGeometry newly allocated by this call, so the caller can dispose them */
   createdGeometries?: THREE.BufferGeometry[];
 }
@@ -219,7 +221,7 @@ export function mergeStaticMeshesByMaterial(root: THREE.Object3D, options: Merge
     ) {
       const sig = attributeSignature(mesh.geometry);
       if (sig) {
-        const key = `${mesh.material.uuid}|${mesh.layers.mask}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}|${mesh.renderOrder}|${sig}`;
+        const key = `${mesh.material.uuid}|${mesh.layers.mask}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}|${mesh.renderOrder}|${sig}|${options.bucketKey?.(mesh) ?? ""}`;
         let bucket = buckets.get(key);
         if (!bucket) {
           bucket = { material: mesh.material, sig, meshes: [] };

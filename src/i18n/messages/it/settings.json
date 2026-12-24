@@ -523,18 +523,22 @@
     "quality": {
       "label": "Qualità",
       "options": {
+        "verylow": "Molto bassa",
         "low": "Bassa",
         "medium": "Media",
         "high": "Alta",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Personalizzato"
       },
       "details": {
+        "verylow": "Meno cose a schermo, senza effetti schermo",
         "low": "Niente ombre né bloom, risoluzione inferiore",
         "medium": "Ombre, niente bloom",
         "mediumTouch": "Ombre, niente bloom né MSAA",
         "high": "Effetti completi",
         "highTouch": "Effetti completi tranne MSAA",
-        "ultra": "Gli effetti di Alta con WebGPU"
+        "ultra": "Gli effetti di Alta con WebGPU",
+        "custom": "Regola ogni funzione a mano"
       },
       "weakHigh": "Questo chip grafico fa girare Alta lentamente: Bassa è più adatta.",
       "weakUltra": "Questo chip grafico fa girare Ultra lentamente: Bassa è più adatta.",
@@ -561,15 +565,21 @@
     },
     "sharpen": {
       "label": "Nitidezza",
-      "hint": "Rende più netti bordi e asfalto dopo il ridimensionamento"
+      "hint": "Rende più netti bordi e asfalto dopo il ridimensionamento",
+      "offVeryLow": "Non disponibile in Molto bassa"
     },
     "fpsCap": {
       "label": "Frame rate",
       "hint": "Senza limite segue la frequenza del tuo schermo. 30 fps riduce il calore sui dispositivi mobili",
       "options": {
         "full": "Senza limite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personalizzato"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Limite personalizzato",
+      "hint": "Un limite che divide esattamente la frequenza del tuo schermo risulta il più regolare, come 72 o 48 su uno a 144 Hz."
     },
     "autoQuality": {
       "label": "Qualità automatica",
@@ -894,7 +904,8 @@
     },
     "radialBlur": {
       "label": "Sfocatura radiale",
-      "hint": "Sfoca i bordi dell’immagine dal centro verso l’esterno ad alta velocità."
+      "hint": "Sfoca i bordi dell’immagine dal centro verso l’esterno ad alta velocità.",
+      "offVeryLow": "Non disponibile in Molto bassa"
     },
     "cameraShake": {
       "label": "Vibrazione della camera",
@@ -1205,6 +1216,69 @@
         "label": "Navigazione curve",
         "hint": "Settore attuale, numero e nome della curva e pendenza della pista."
       }
+    },
+    "screenEffects": {
+      "label": "Effetti schermo",
+      "hint": "Disattivati disegnano direttamente a schermo: niente antialias, cielo dettagliato o bagliore",
+      "ultra": "Sempre attivi con Ultra",
+      "views": "Sempre attivi con tre schermi e VR",
+      "needed": "Richiede gli effetti schermo"
+    },
+    "smoothing": {
+      "label": "Antialias",
+      "options": {
+        "basic": "Base",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Ombre",
+      "hint": "Le forme delle ombre delle auto cambiano dal prossimo circuito",
+      "options": {
+        "off": "No",
+        "hard": "Nette",
+        "soft": "Morbide"
+      }
+    },
+    "sky": {
+      "label": "Cielo e nuvole",
+      "options": {
+        "simple": "Semplice",
+        "real": "Cielo realistico",
+        "clouds": "Nuvole dettagliate"
+      }
+    },
+    "reflections": {
+      "label": "Riflessi delle auto",
+      "options": {
+        "off": "No",
+        "medium": "Medi",
+        "high": "Alti"
+      }
+    },
+    "glow": {
+      "label": "Bagliore e ombreggiatura",
+      "hint": "L'ombreggiatura scurisce gli angoli, il bagliore fa brillare le luci",
+      "options": {
+        "off": "No",
+        "shading": "Ombreggiatura",
+        "on": "Entrambi"
+      }
+    },
+    "crowds": {
+      "label": "Pubblico e commissari",
+      "hint": "Persone sulle tribune e alle postazioni dei commissari"
+    },
+    "trackside": {
+      "label": "Dettagli a bordo pista",
+      "hint": "Minimo sfoltisce subito gli alberi e ciò che circonda la pista. Rialzandolo, tutto torna dal prossimo circuito caricato.",
+      "options": {
+        "minimum": "Minimo",
+        "low": "Bassi",
+        "medium": "Medi",
+        "high": "Alti"
+      }
     }
   },
   "driving": {
@@ -1275,10 +1349,15 @@
       "ultraLeaving": "Ancora in Ultra",
       "ultraLeavingHint": "Cambia ora riavvia questa sessione con WebGL.",
       "ultraLeavingLater": "Il nuovo livello parte con WebGL quando lasci l'auto.",
+      "graphicsWaiting": "Grafica in attesa di cambiare",
+      "graphicsWaitingHint": "Cambia ora riavvia questa sessione con la nuova impostazione.",
+      "graphicsWaitingLater": "La nuova impostazione parte quando lasci l'auto.",
       "switchNow": "Cambia ora",
       "ultraOnWebGL": "Ultra funziona come Alta",
       "ultraOnWebGLHint": "WebGPU non ha funzionato di recente in questo browser, quindi il gioco disegna con WebGL.",
-      "tryAgain": "Riprova"
+      "tryAgain": "Riprova",
+      "customTitle": "Grafica personalizzata",
+      "customHint": "Parte da {preset}. La qualità automatica può comunque ridurla."
     },
     "hud": {
       "title": "Cosa mostra l’HUD",

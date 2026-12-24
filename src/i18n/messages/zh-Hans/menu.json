@@ -483,6 +483,7 @@
   "gpuLost": {
     "lostTitle": "你的显示卡驱动程序已停止回应",
     "lostBodyLower": "游戏已暂停。切换至「低」画质通常可解决此问题。",
+    "lostBodyVeryLow": "游戏已暂停。切换至「极低」画质通常可解决此问题。",
     "lostBody": "游戏已暂停。若问题反复发生，请确认浏览器设置已开启硬件加速。",
     "backgroundTitle": "画面已重设",
     "backgroundBody": "游戏退至背景时可能发生此情形。游戏目前已暂停。",
@@ -492,7 +493,8 @@
     "unavailableBody": "请在浏览器设置中开启硬件加速，再重新整理页面。",
     "reloadPage": "重新整理页面",
     "retry": "重试",
-    "lower": "切换至低画质并重新加载"
+    "lower": "切换至低画质并重新加载",
+    "lowerVeryLow": "切换至极低画质并重新加载"
   },
   "physicsLost": {
     "failedTitle": "物理引擎已停止运行",
