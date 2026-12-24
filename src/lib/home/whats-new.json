@@ -38,11 +38,13 @@
       "Fixed three faults on Ultra: AI cars could lose their bodies while their drivers drove on, switching to or from Ultra in the menu could stick on the loading screen, and at night or in rain the headlights of other cars turned the road, the walls and light-coloured cars white. On High, your car no longer keeps the reflections of the last circuit after you change circuits.",
       "Fixed three invisible walls that reached onto the road on the Red Bull Ring's inner loop.",
       "A car that leaves the road at a gap in the ground beside some circuits is no longer thrown high into the air.",
+      "Fixed the grass at the Red Bull Ring, which drew white, and the infields and hills at the Sachsenring, which drew grey.",
+      "Fixed the lamp glows of MX-5 GT4s driven by the AI, which floated ahead of and behind the car.",
       "The lap boards now refuse laps that do not cover the circuit's length or whose average speed is impossible.",
       "On hill climbs, backing up for a longer run-up no longer counts: a run has to start from a standstill at the start spot, and the game tells you when it won't count."
     ],
-    "commits": 1212,
-    "lastSha": "c545b40b692ee980fd3054fdc530ceac7ffed608"
+    "commits": 1216,
+    "lastSha": "69872be80afdbcd8efa87354c9b5debaa7795c8a"
   },
   {
     "date": "2026-12-14",
