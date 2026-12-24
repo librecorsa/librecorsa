@@ -741,10 +741,10 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const weatherNode = props.weather && !phone && !lightsPhase ? <WeatherBadge weather={props.weather} variant="panel" /> : null;
   const trackInfo = getTrackInfo(ACTIVE_TRACK_ID);
   // The lap board: large screens only (never with the touch pads or the phone layout), outside races, where the race's
-  // own tower and split gaps sit. A leaf with plain props, so this frame's render passes it by
+  // own tower and split gaps sit, and where laps are driven. A leaf with plain props, so this frame's render passes it by
   const boardKeyName = props.keyNames?.board;
   const boardNode =
-    props.onChangeBoardWidget && largeScreen && !phone && !race ? (
+    props.onChangeBoardWidget && largeScreen && !phone && !race && !freeRoam ? (
       <div>
         <BoardWidget
           trackId={ACTIVE_TRACK_ID}

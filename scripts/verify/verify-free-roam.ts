@@ -74,6 +74,7 @@ async function main(): Promise<void> {
   const LAYOUTS = ["BladeHud", "TracksideHud", "PitWallHud", "EnduranceHud", "RacingLineHud", "MinimalHud", "GtLikeHud", "F1LikeHud", "GtSimHud", "SimTelemetryHud", "TinyPedalHud", "IrDashiesHud", "RaceVisionHud", "HeadToHeadHud", "RetroHud", "BlocksHud", "GrandPrixHud", "PhoneHud"];
   const unaware = LAYOUTS.filter((name) => !/onFreeRoamMap\(\)/.test(readFileSync(`src/components/hud/styles/${name}.tsx`, "utf8")));
   check("every layout hides its lap box on a free-roam map", unaware.length === 0, unaware.join(", "));
+  check("no online lap board over the HUD there", /props\.onChangeBoardWidget && [^?]*!freeRoam \?/.test(readFileSync("src/components/F1TelemetryHud.tsx", "utf8")));
 
   console.log("The streets");
   const { lanePose, nearestStreet, parseStreets, streetPlaceAt } = await import("../../src/lib/streets");
