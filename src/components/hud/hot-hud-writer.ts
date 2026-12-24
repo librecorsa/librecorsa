@@ -18,6 +18,7 @@
 import type { CarTelemetry } from "@/types/f1";
 import type { LapDeltaTracker } from "@/lib/sim/lap-delta";
 import { ersStateOf, type ErsState } from "./styles/game-style-parts";
+import { hudEnd, hudStart } from "../../lib/perf-overlay/hud-clock";
 
 /** What a hot field reads: the live telemetry and the few live readings the layouts derive from it */
 export interface HotCtx {
@@ -340,6 +341,7 @@ export class HotHudWriter {
   tick(): void {
     const source = this.source;
     if (!source) return;
+    const startMs = hudStart();
     const t = source.getSnapshot();
     this.derived.update(t, now());
     this.ctx.t = t;
@@ -351,6 +353,7 @@ export class HotHudWriter {
     this.flush();
     for (let i = 0; i < this.onTicks.length; i++) this.onTicks[i](this.ctx);
     this.notifyWatchers();
+    hudEnd(startMs);
   }
 
   private notifyWatchers(): void {

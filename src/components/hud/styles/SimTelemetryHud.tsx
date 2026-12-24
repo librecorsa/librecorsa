@@ -19,6 +19,7 @@ import { createSimTelemetryModel, updateSimTelemetryModel } from "../sim-telemet
 import { SimTelemetryPainter, SIM_TELEMETRY_WORDS_EN, type SimTelemetryWords } from "../sim-telemetry-painter";
 import { TelemetryCanvasSource } from "../sim-telemetry-source";
 import type { SabHudRuntime } from "../sab-hud-source";
+import { hudEnd, hudStart } from "@/lib/perf-overlay/hud-clock";
 
 /** The shared layer's own trace, radar, delta bar, damage, splits and key hints all stay off: the canvas has them */
 export const SIM_TELEMETRY_STYLE: HudStyleOptions = {
@@ -118,7 +119,9 @@ function TelemetryCanvas({ sab, read, words }: { sab: SabHudRuntime | null; read
 
     const frame = () => {
       raf = requestAnimationFrame(frame);
+      const startMs = hudStart();
       paint(false);
+      hudEnd(startMs);
     };
 
     resize();

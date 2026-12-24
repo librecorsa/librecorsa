@@ -46,7 +46,7 @@ import "./ghost-rim";
 import "./occlusion-dither";
 // The AI field's instanced pool's shared emissive copies
 import "./car-pool";
-import { createGpuTimer, inspectorRequested, openInspector } from "./gpu-timing";
+import { createFrameSampler, createGpuTimer, inspectorRequested, openInspector } from "./gpu-timing";
 import type { GpuTimer } from "../gpu-layer";
 // The sun's cascaded shadow with as many cascades as Ultra asks for (three's, vendored)
 import { SunLightNodeN, sunShadowStats } from "./sun-shadow-node";
@@ -113,6 +113,8 @@ export interface WebGPUKit {
   readonly effects: EffectsGpu;
   /** The GPU layer's timer on timestamp queries (gpu-layer.ts), or null; `wanted` false switches timestamps off */
   createGpuTimer(renderer: THREE.WebGLRenderer, wanted: boolean): GpuTimer | null;
+  /** The performance overlay's own one-frame timing (gpu-timing.ts) */
+  createFrameSampler: typeof createFrameSampler;
   /** `?perf=inspector`: whether the page asked for three's Inspector */
   inspectorRequested(): boolean;
   /** Opens three's Inspector (its own lazily loaded chunk) */
@@ -196,6 +198,7 @@ export function loadWebGPUKit(): WebGPUKit {
     virtualMirror,
     effects,
     createGpuTimer,
+    createFrameSampler,
     inspectorRequested: () => inspectorRequested(),
     openInspector,
     createPhysicalSky: createWebGPUPhysicalSky,

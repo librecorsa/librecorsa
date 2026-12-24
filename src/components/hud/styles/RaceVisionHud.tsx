@@ -54,6 +54,7 @@ import palette from "./racevision.module.css";
 import { usePitGap } from "../pit-clock";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { hudEnd, hudStart } from "@/lib/perf-overlay/hud-clock";
 /** A lap time as the source prints it: minutes padded to two digits ("01:23.312"), dashes without one */
 const lapTime = (ms: number | null | undefined) => {
   const s = formatLapTime(ms);
@@ -458,6 +459,7 @@ const InputGraph: React.FC<{ throttle: number; brake: number }> = ({ throttle, b
       raf = requestAnimationFrame(draw);
       // Paused or in a replay the HUD is hidden: nothing to draw
       if (mode.current === "hidden") return;
+      const startMs = hudStart();
       const dpr = window.devicePixelRatio || 1;
       const pxW = Math.round(GRAPH_W * dpr);
       const pxH = Math.round(GRAPH_H * dpr);
@@ -514,6 +516,7 @@ const InputGraph: React.FC<{ throttle: number; brake: number }> = ({ throttle, b
       // Brake under throttle, as the source stacks its datasets
       area(r.br, tokenColor("brake"));
       area(r.th, tokenColor("throttle"));
+      hudEnd(startMs);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);

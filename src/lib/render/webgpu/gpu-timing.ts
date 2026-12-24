@@ -140,6 +140,43 @@ export function createGpuTimer(renderer: THREE.WebGLRenderer, wanted: boolean): 
   return new WebGPUGpuTimer(renderer as unknown as WebGPURenderer);
 }
 
+/**
+ * The performance overlay's own timing where no timer above runs: one frame at a time (lib/perf-overlay/probe.ts).
+ * Timestamps are on only between `begin` and `end`, and that frame's passes are read back together. Null where the
+ * device writes none, or the Inspector resolves them itself.
+ */
+export function createFrameSampler(
+  renderer: THREE.WebGLRenderer,
+  out: (ms: number) => void
+): { begin(): void; end(drawn: boolean): void; dispose(): void } | null {
+  const backend = backendOf(renderer);
+  if (inspectorRequested()) return null;
+  if (backend.isWebGPUBackend ? !backend.device?.features.has("timestamp-query") : !backend.disjoint) return null;
+  const gpu = renderer as unknown as WebGPURenderer;
+  let live = true;
+  return {
+    begin() {
+      backend.trackTimestamp = true;
+    },
+    end(drawn) {
+      // Asked while timestamps are still on (three refuses with them off); the times come later
+      if (drawn) {
+        gpu
+          .resolveTimestampsAsync(TimestampQuery.RENDER)
+          .then((ms) => {
+            if (live && typeof ms === "number" && ms > 0) out(ms);
+          })
+          .catch(() => {});
+      }
+      backend.trackTimestamp = false;
+    },
+    dispose() {
+      live = false;
+      backend.trackTimestamp = false;
+    },
+  };
+}
+
 /** Opens three's Inspector on the renderer (loaded on demand: its own chunk) */
 export async function openInspector(renderer: THREE.WebGLRenderer): Promise<void> {
   const { Inspector } = await import("three/examples/jsm/inspector/Inspector.js");

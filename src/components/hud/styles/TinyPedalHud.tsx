@@ -111,6 +111,7 @@ import { DEFAULT_TINYPEDAL_HUD, TINYPEDAL_RADAR_PX } from "@/lib/settings/tinype
 import palette from "./tinypedal.module.css";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { hudEnd, hudStart } from "@/lib/perf-overlay/hud-clock";
 /** Clearances exported for F1TelemetryHud and HudHarness */
 export const TINYPEDAL_STYLE: HudStyleOptions = {
   bottomClearance: 164,
@@ -794,6 +795,7 @@ const TrailingGraph: React.FC<{ t: CarTelemetry }> = ({ t }) => {
       rafId = window.requestAnimationFrame(draw);
       if (hudModeRef.current === "hidden") return;
 
+      const startMs = hudStart();
       const now = performance.now();
       const cutoff = now - TRAIL_WINDOW_MS;
       const ring = ringRef.current;
@@ -899,6 +901,7 @@ const TrailingGraph: React.FC<{ t: CarTelemetry }> = ({ t }) => {
       plot((pt) => pt.brake, "#ff2200", 1.8);
       plotActive((pt) => pt.slip > 0.05, (pt) => pt.throttle, "#ff00ff", 3.0);
       plotActive((pt) => pt.lock > 0.05, (pt) => pt.brake, "#ffff00", 3.0);
+      hudEnd(startMs);
     };
 
     rafId = window.requestAnimationFrame(draw);
