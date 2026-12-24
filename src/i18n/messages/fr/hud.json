@@ -1221,7 +1221,8 @@
       "route": "Sprint terminé : vous avez quitté le parcours",
       "moved": "Sprint terminé : la voiture a été déplacée",
       "car": "Sprint terminé : vous avez changé de voiture",
-      "standing": "Sprint terminé : arrêt trop long"
+      "standing": "Sprint terminé : arrêt trop long",
+      "quit": "Sprint abandonné"
     }
   },
   "inputOffNotice": {
@@ -2170,5 +2171,37 @@
       "almost": "Presque calibrée",
       "ready": "Calibrée"
     }
+  },
+  "quickMenu": {
+    "title": "Menu rapide",
+    "map": "Plan des rues",
+    "sprintStart": "Lancer le sprint",
+    "sprintGiveUp": "Abandonner le sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Vue",
+    "conditions": "Heure et météo",
+    "timeOfDay": "Heure",
+    "weather": "Météo",
+    "music": "Musique",
+    "musicNext": "Morceau suivant",
+    "musicOn": "En roulant",
+    "musicVolume": "Volume",
+    "car": "Changer de voiture",
+    "carClass": "Catégorie",
+    "carModel": "Voiture",
+    "carDrive": "Conduire cette voiture",
+    "carFromStart": "Une nouvelle voiture repart du début de la carte.",
+    "settings": "Réglages",
+    "on": "Oui",
+    "off": "Non",
+    "back": "Retour",
+    "close": "Fermer",
+    "select": "Choisir",
+    "change": "Modifier",
+    "move": "Déplacer",
+    "zoom": "Zoom",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "mapMove": "Placez le curseur sur un repère pour le choisir"
   }
 }

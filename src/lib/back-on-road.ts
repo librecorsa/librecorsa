@@ -6,6 +6,7 @@
  * Here is where it goes and when it is needed; drive-session.ts moves the car. The rest of the game asks with
  * `putBackOnRoad()` and hears of every one with `onBackOnRoad()`, whoever asked. No DOM, no three.js.
  */
+import type { StreetGate } from "@/lib/street-events/data";
 import { lanePose, nearestStreet, streetPlaceAt, type LanePose, type StreetNetwork } from "@/lib/streets";
 
 /**
@@ -82,6 +83,31 @@ export function placeOnRoad(net: StreetNetwork, x: number, z: number, lookX: num
         if (y !== null) return { ...pose, y };
       }
     }
+  }
+  return null;
+}
+
+/** A car going to a sprint's start stands this far before its line (m), or the nearest of the others that is free */
+const RUN_UP_M = [14, 18, 11, 22, 8, 26];
+
+/**
+ * Where a car goes to start a sprint: on the gate's street, in its lane, before the line and facing across it, so that
+ * pulling away starts the sprint. Null when there is no free place with ground there
+ */
+export function placeBeforeGate(net: StreetNetwork, gate: StreetGate, probe: RoadProbe): LanePose | null {
+  const near = nearestStreet(net, gate.x, gate.z);
+  if (!near) return null;
+  const street = net.streets[near.street];
+  const way = near.dirX * gate.dirX + near.dirZ * gate.dirZ >= 0 ? 1 : -1;
+  for (const back of RUN_UP_M) {
+    const s = near.s - way * back;
+    if (s < HALF_CAR_M || s > street.lengthM - HALF_CAR_M) continue;
+    const pose = lanePose(net, streetPlaceAt(street, s), gate.dirX, gate.dirZ);
+    // (a one-way street against the gate, or a bend that leaves the car past the line, would start nothing)
+    if (pose.dirX * gate.dirX + pose.dirZ * gate.dirZ < 0.7) continue;
+    if ((pose.x - gate.x) * gate.dirX + (pose.z - gate.z) * gate.dirZ > -HALF_CAR_M) continue;
+    const y = freeGroundY(pose, probe);
+    if (y !== null) return { ...pose, y };
   }
   return null;
 }

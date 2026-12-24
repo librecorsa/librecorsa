@@ -15,6 +15,8 @@ export interface StreetEventsSession {
   readonly group: THREE.Object3D;
   /** `v4`: the player's car as V4 has it this frame, null while they are not driving it; `sunDeg`: the sun's height */
   update(v4: StreetCar | null, carId: string, autopilot: boolean, sunDeg: number, nowMs: number): void;
+  /** The player gives the sprint under way up */
+  giveUp(): void;
   dispose(): void;
 }
 
@@ -43,6 +45,7 @@ export function createStreetEvents(ground: GroundQuery | null): StreetEventsSess
       const { car } = runtime;
       props.update(car.x, car.z, pose.vel[0], pose.vel[2], speedIn(car.speedMs * 3.6, currentUnits().speed), nowMs);
     },
+    giveUp: () => runtime.giveUp(),
     dispose() {
       runtime.dispose();
       props.dispose();

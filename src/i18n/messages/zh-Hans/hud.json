@@ -1221,7 +1221,8 @@
       "route": "冲刺结束：你离开了路线",
       "moved": "冲刺结束：车辆被移动",
       "car": "冲刺结束：你更换了车辆",
-      "standing": "冲刺结束：停车时间过长"
+      "standing": "冲刺结束：停车时间过长",
+      "quit": "已放弃冲刺赛"
     }
   },
   "inputOffNotice": {
@@ -2170,5 +2171,37 @@
       "almost": "即将校准完成",
       "ready": "已校准"
     }
+  },
+  "quickMenu": {
+    "title": "快捷菜单",
+    "map": "街道地图",
+    "sprintStart": "开始冲刺赛",
+    "sprintGiveUp": "放弃冲刺赛",
+    "sprintAway": "{name} · {distance}",
+    "camera": "视角",
+    "conditions": "时间与天气",
+    "timeOfDay": "时段",
+    "weather": "天气",
+    "music": "音乐",
+    "musicNext": "下一首",
+    "musicOn": "驾驶时播放",
+    "musicVolume": "音量",
+    "car": "更换车辆",
+    "carClass": "组别",
+    "carModel": "车辆",
+    "carDrive": "驾驶这辆车",
+    "carFromStart": "新车会从地图的起点出发。",
+    "settings": "设置",
+    "on": "开",
+    "off": "关",
+    "back": "返回",
+    "close": "关闭",
+    "select": "选择",
+    "change": "更改",
+    "move": "移动",
+    "zoom": "缩放",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "mapMove": "移到标记上即可选中"
   }
 }

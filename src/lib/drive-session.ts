@@ -160,7 +160,10 @@ import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
 import { isFreeRoamMap } from "@/lib/track-registry";
 import { activeStreets } from "@/lib/streets";
-import { announceBackOnRoad, LyingCarWatch, placeOnRoad, setRoadMover, type BackOnRoad, type BackOnRoadReason } from "@/lib/back-on-road";
+import { announceBackOnRoad, LyingCarWatch, placeBeforeGate, placeOnRoad, setRoadMover, type BackOnRoad, type BackOnRoadReason, type RoadProbe } from "@/lib/back-on-road";
+import { QuickMenuInput } from "@/lib/quick-menu/input";
+import { quickMenu } from "@/lib/quick-menu/store";
+import { activeStreetEvents, type StreetGate } from "@/lib/street-events/data";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
 import { lightCarMemory } from "@/lib/render/car-memory";
 import { graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
@@ -2526,19 +2529,21 @@ export class DriveSession {
     let roadMovedAtMs = -Infinity;
     /** Where the car was put, until V4 has published it there: the camera cuts with it (`landOnRoad`) */
     let roadLanding: BackOnRoad | null = null;
-    const moveToRoad = (reason: BackOnRoadReason): boolean => {
+    // (`gate`: not the nearest street but a sprint's start)
+    const moveToRoad = (reason: BackOnRoadReason, gate?: StreetGate): boolean => {
       const streets = freeRoam ? activeStreets() : null;
       const watching = multiplayerSync.watching && multiplayerSync.lobby !== null;
       if (!streets || disposed || watching || replay.active || !physics.restorePose || raceNow().kind !== "practice") return false;
       const nowMs = performance.now();
       // (a key pressed over and over: the car it moves is already there)
-      if (reason === "asked" && nowMs - roadMovedAtMs < ROAD_MOVE_AGAIN_MS) return false;
+      if (reason === "asked" && !gate && nowMs - roadMovedAtMs < ROAD_MOVE_AGAIN_MS) return false;
       const { x, z } = drivenPos();
       const look = carAxis.set(0, 0, 1).applyQuaternion(drivenQuat());
-      const to = placeOnRoad(streets, x, z, look.x, look.z, {
+      const probe: RoadProbe = {
         groundY: (gx, gz) => (physics.groundQuery?.query(gx, gz, 1e4, roadGroundHit) ? roadGroundHit.height : null),
-        others: [...latestRemotePeers.map((p) => p.position), ...(cityTraffic?.play.sim.takenRound(x, z, 250) ?? [])],
-      });
+        others: [...latestRemotePeers.map((p) => p.position), ...(cityTraffic?.play.sim.takenRound(gate?.x ?? x, gate?.z ?? z, 250) ?? [])],
+      };
+      const to = gate ? placeBeforeGate(streets, gate, probe) : placeOnRoad(streets, x, z, look.x, look.z, probe);
       if (!to) return false;
       roadMovedAtMs = nowMs;
       const at = { x: to.x, y: to.y, z: to.z, yawRad: Math.atan2(to.dirX, to.dirZ), speedMs: 0 };
@@ -2594,6 +2599,18 @@ export class DriveSession {
       return {};
     };
     const takeBackMover = setRoadMover(() => moveToRoad("asked"));
+    // Free roam's quick menu (quick-menu/): what it asks of the drive, and the pad while it is up
+    const quickMenuInput = freeRoam ? new QuickMenuInput() : null;
+    const takeBackQuickMenu = quickMenuInput
+      ? quickMenu.setDrive({
+          backOnRoad: () => moveToRoad("asked"),
+          startSprint: (id) => {
+            const sprint = activeStreetEvents()?.sprints.find((s) => s.id === id);
+            return sprint ? moveToRoad("asked", sprint.start) : false;
+          },
+          giveUpSprint: () => streetEvents?.giveUp(),
+        })
+      : null;
     /** The last projection's `s`, the next one's hint; NaN: none (a global search) */
     let v4OnLapHint = NaN;
     /**
@@ -5704,6 +5721,9 @@ export class DriveSession {
         case "backOnRoad":
           moveToRoad("asked");
           break;
+        case "quickMenu":
+          if (quickMenuInput && appPhaseNow === "driving" && !this.snapshot.paused && !this.snapshot.seatPanel && !replay.active) quickMenu.send("toggle");
+          break;
         case "replay":
           this.toggleReplay();
           break;
@@ -8598,14 +8618,28 @@ export class DriveSession {
       }
       // The headset's hand controllers drive as a pad of their own, after any pad plugged in (vr/xr-pad.ts)
       const vrPad = vr.readPad();
+      // Free roam's quick menu is for a car being driven with nothing over it; its pad buttons never reach the car
+      const quickMenuAllowed =
+        quickMenuInput !== null &&
+        appPhaseNow === "driving" &&
+        !this.snapshot.paused &&
+        !this.snapshot.seatPanel &&
+        !gpuLost &&
+        !replay.active &&
+        !renderer.xr.isPresenting &&
+        !(multiplayerSync.watching && multiplayerSync.lobby !== null);
+      // Night or rain picked in the menu pauses the drive while the lights compile (compileForRelight): it waits that out
+      const quickMenuWaits = this.snapshot.preparingLights && quickMenu.isOpen();
+      const carPads = quickMenuInput && !quickMenuWaits ? quickMenuInput.before(pads, settings, nowMs, quickMenuAllowed) : pads;
       const device = deviceInput.read(
-        vrPad ? [...pads, vrPad] : pads,
+        vrPad ? [...carPads, vrPad] : carPads,
         settings,
         dtSeconds,
         vehicleNow,
         gyroSteer,
         phoneTiltOn ? readPhoneTilt : undefined,
       );
+      if (!quickMenuWaits) quickMenuInput?.after(device, nowMs, quickMenuAllowed);
       const appPhase = appPhaseNow;
       const inMenu = appPhase !== "driving";
       // The last frames behind the loading screen (settleWarmup): drawn as the drive's first ones, with nothing stepped
@@ -12649,6 +12683,7 @@ export class DriveSession {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener(RECOVERY_EVENT, onRecoveryAsk);
       takeBackMover();
+      takeBackQuickMenu?.();
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       containerRo?.disconnect();
       window.removeEventListener("resize", onResize);

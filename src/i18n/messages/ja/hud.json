@@ -1221,7 +1221,8 @@
       "route": "スプリント終了：ルートを外れました",
       "moved": "スプリント終了：車が移動しました",
       "car": "スプリント終了：車を変更しました",
-      "standing": "スプリント終了：長く停車しました"
+      "standing": "スプリント終了：長く停車しました",
+      "quit": "スプリントを中止しました"
     }
   },
   "inputOffNotice": {
@@ -2170,5 +2171,37 @@
       "almost": "調整まもなく完了",
       "ready": "調整完了"
     }
+  },
+  "quickMenu": {
+    "title": "クイックメニュー",
+    "map": "市街マップ",
+    "sprintStart": "スプリントを開始",
+    "sprintGiveUp": "スプリントをやめる",
+    "sprintAway": "{name} · {distance}",
+    "camera": "視点",
+    "conditions": "時刻と天気",
+    "timeOfDay": "時間帯",
+    "weather": "天気",
+    "music": "音楽",
+    "musicNext": "次の曲",
+    "musicOn": "走行中に再生",
+    "musicVolume": "音量",
+    "car": "車を変える",
+    "carClass": "クラス",
+    "carModel": "車",
+    "carDrive": "この車で走る",
+    "carFromStart": "新しい車はマップのスタート地点から始まります。",
+    "settings": "設定",
+    "on": "オン",
+    "off": "オフ",
+    "back": "戻る",
+    "close": "閉じる",
+    "select": "決定",
+    "change": "変更",
+    "move": "移動",
+    "zoom": "ズーム",
+    "zoomIn": "拡大",
+    "zoomOut": "縮小",
+    "mapMove": "マークに合わせて選びます"
   }
 }

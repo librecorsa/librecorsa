@@ -77,6 +77,7 @@ import { RaceIncidentFeed } from "./hud/RaceIncidentFeed";
 import { noticesCompact } from "./hud/race-messages";
 import { WrongWayNotice } from "./hud/WrongWayNotice";
 import { RecoveryPrompt } from "./hud/RecoveryPrompt";
+import { FreeRoamQuickMenu } from "./hud/FreeRoamQuickMenu";
 import { StreetEventsHud } from "./hud/StreetEventsHud";
 import { LowFuelNotice } from "./hud/LowFuelNotice";
 import { InputOffNotice } from "./hud/InputOffNotice";
@@ -307,6 +308,10 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   onOpenControls?: () => void;
   /** Opens Settings over the pause menu on a category (the pause menu's links from Conditions and the Garage) */
   onOpenSettings?: (category?: SettingsCategory, tab?: string) => void;
+  /** Settings from free roam's quick menu: the drive goes on when it closes */
+  onOpenSettingsFromDrive?: () => void;
+  /** New lights are being compiled: the drive is paused for a moment behind a cover */
+  preparingLights?: boolean;
   /** Weather, time of day and the track's grip, for the pause menu's Conditions tab */
   conditionsPanel?: ConditionsPanelProps;
   onExitToTitle?: () => void;
@@ -1495,6 +1500,29 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           props.hudEditor?.onClose();
         }}
         onCancel={() => props.hudEditor?.onClose()}
+      />
+    ) : null}
+
+    {/* Free roam's quick menu (FreeRoamQuickMenu.tsx): over the drive, not part of the HUD's layouts */}
+    {freeRoam && !props.replay && !props.watch && !props.watching && props.displayPanel ? (
+      <FreeRoamQuickMenu
+        live={hudMode === "live" || Boolean(props.preparingLights)}
+        scale={scale}
+        phone={phone}
+        settings={props.displayPanel.settings}
+        onChangeSettings={props.displayPanel.onChangeSettings}
+        cameraMode={cameraMode}
+        onSelectCamera={props.onSelectCamera}
+        carId={props.carId}
+        onChangeCar={props.raceRunning || telemetry.race?.multiplayer ? undefined : props.onChangeCar}
+        conditions={
+          props.conditionsPanel && !props.conditionsPanel.hostControlled && !props.conditionsPanel.roundControlled && !props.conditionsPanel.trialControlled
+            ? props.conditionsPanel
+            : undefined
+        }
+        inRoom={Boolean(props.lobby || props.raceRunning || telemetry.race?.multiplayer)}
+        onSkipTrack={props.onSkipTrack}
+        onOpenSettings={props.onOpenSettingsFromDrive}
       />
     ) : null}
 

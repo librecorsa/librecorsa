@@ -1221,7 +1221,8 @@
       "route": "Sprint selesai: kamu keluar dari rute",
       "moved": "Sprint selesai: mobil dipindahkan",
       "car": "Sprint selesai: kamu ganti mobil",
-      "standing": "Sprint selesai: kamu berhenti terlalu lama"
+      "standing": "Sprint selesai: kamu berhenti terlalu lama",
+      "quit": "Sprint dibatalkan"
     }
   },
   "inputOffNotice": {
@@ -2170,5 +2171,37 @@
       "almost": "Hampir terkalibrasi",
       "ready": "Terkalibrasi"
     }
+  },
+  "quickMenu": {
+    "title": "Menu cepat",
+    "map": "Peta jalan",
+    "sprintStart": "Mulai sprint",
+    "sprintGiveUp": "Batalkan sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Tampilan",
+    "conditions": "Waktu dan cuaca",
+    "timeOfDay": "Waktu",
+    "weather": "Cuaca",
+    "music": "Musik",
+    "musicNext": "Lagu berikutnya",
+    "musicOn": "Saat mengemudi",
+    "musicVolume": "Volume",
+    "car": "Ganti mobil",
+    "carClass": "Kelas",
+    "carModel": "Mobil",
+    "carDrive": "Kendarai mobil ini",
+    "carFromStart": "Mobil baru mulai dari titik awal peta.",
+    "settings": "Pengaturan",
+    "on": "Nyala",
+    "off": "Mati",
+    "back": "Kembali",
+    "close": "Tutup",
+    "select": "Pilih",
+    "change": "Ubah",
+    "move": "Geser",
+    "zoom": "Zoom",
+    "zoomIn": "Perbesar",
+    "zoomOut": "Perkecil",
+    "mapMove": "Geser ke tanda untuk memilihnya"
   }
 }

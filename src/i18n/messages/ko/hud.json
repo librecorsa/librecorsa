@@ -1221,7 +1221,8 @@
       "route": "스프린트 종료: 경로를 벗어났습니다",
       "moved": "스프린트 종료: 차량이 옮겨졌습니다",
       "car": "스프린트 종료: 차량을 바꿨습니다",
-      "standing": "스프린트 종료: 너무 오래 멈춰 있었습니다"
+      "standing": "스프린트 종료: 너무 오래 멈춰 있었습니다",
+      "quit": "스프린트를 포기했습니다"
     }
   },
   "inputOffNotice": {
@@ -2170,5 +2171,37 @@
       "almost": "보정 거의 완료",
       "ready": "보정 완료"
     }
+  },
+  "quickMenu": {
+    "title": "빠른 메뉴",
+    "map": "도로 지도",
+    "sprintStart": "스프린트 시작",
+    "sprintGiveUp": "스프린트 포기",
+    "sprintAway": "{name} · {distance}",
+    "camera": "시점",
+    "conditions": "시간과 날씨",
+    "timeOfDay": "시간대",
+    "weather": "날씨",
+    "music": "음악",
+    "musicNext": "다음 곡",
+    "musicOn": "주행 중 재생",
+    "musicVolume": "음량",
+    "car": "차량 변경",
+    "carClass": "클래스",
+    "carModel": "차량",
+    "carDrive": "이 차로 주행",
+    "carFromStart": "새 차량은 지도의 출발 지점에서 시작합니다.",
+    "settings": "설정",
+    "on": "켜기",
+    "off": "끄기",
+    "back": "뒤로",
+    "close": "닫기",
+    "select": "선택",
+    "change": "변경",
+    "move": "이동",
+    "zoom": "확대/축소",
+    "zoomIn": "확대",
+    "zoomOut": "축소",
+    "mapMove": "표시 위로 옮겨 선택하세요"
   }
 }

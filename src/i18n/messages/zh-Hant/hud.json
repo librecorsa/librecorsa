@@ -1221,7 +1221,8 @@
       "route": "衝刺結束：你離開了路線",
       "moved": "衝刺結束：車輛被移動",
       "car": "衝刺結束：你更換了車輛",
-      "standing": "衝刺結束：停車時間過長"
+      "standing": "衝刺結束：停車時間過長",
+      "quit": "已放棄衝刺賽"
     }
   },
   "inputOffNotice": {
@@ -2170,5 +2171,37 @@
       "almost": "即將校準完成",
       "ready": "已校準"
     }
+  },
+  "quickMenu": {
+    "title": "快捷選單",
+    "map": "街道地圖",
+    "sprintStart": "開始衝刺賽",
+    "sprintGiveUp": "放棄衝刺賽",
+    "sprintAway": "{name} · {distance}",
+    "camera": "視角",
+    "conditions": "時間與天氣",
+    "timeOfDay": "時段",
+    "weather": "天氣",
+    "music": "音樂",
+    "musicNext": "下一首",
+    "musicOn": "駕駛時播放",
+    "musicVolume": "音量",
+    "car": "更換車輛",
+    "carClass": "組別",
+    "carModel": "車輛",
+    "carDrive": "駕駛這輛車",
+    "carFromStart": "新車會從地圖的起點出發。",
+    "settings": "設定",
+    "on": "開",
+    "off": "關",
+    "back": "返回",
+    "close": "關閉",
+    "select": "選擇",
+    "change": "變更",
+    "move": "移動",
+    "zoom": "縮放",
+    "zoomIn": "放大",
+    "zoomOut": "縮小",
+    "mapMove": "移到標記上即可選取"
   }
 }

@@ -71,6 +71,11 @@ export class StreetEventsRuntime {
     sprintLive.turnDeg = turn ? turn.deg : null;
   }
 
+  /** The player gives the sprint under way up (the quick menu) */
+  giveUp(): void {
+    this.rules.giveUp();
+  }
+
   dispose(): void {
     this.unhear();
     setStreetMarkers(MARKS, []);

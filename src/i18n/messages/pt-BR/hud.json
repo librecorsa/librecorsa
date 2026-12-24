@@ -1221,7 +1221,8 @@
       "route": "Sprint encerrado: você saiu do trajeto",
       "moved": "Sprint encerrado: o carro foi movido",
       "car": "Sprint encerrado: você trocou de carro",
-      "standing": "Sprint encerrado: você ficou parado tempo demais"
+      "standing": "Sprint encerrado: você ficou parado tempo demais",
+      "quit": "Sprint abandonado"
     }
   },
   "inputOffNotice": {
@@ -2170,5 +2171,37 @@
       "almost": "Quase calibrada",
       "ready": "Calibrada"
     }
+  },
+  "quickMenu": {
+    "title": "Menu rápido",
+    "map": "Mapa das ruas",
+    "sprintStart": "Começar sprint",
+    "sprintGiveUp": "Desistir do sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Visão",
+    "conditions": "Hora e clima",
+    "timeOfDay": "Hora do dia",
+    "weather": "Clima",
+    "music": "Música",
+    "musicNext": "Próxima faixa",
+    "musicOn": "Ao dirigir",
+    "musicVolume": "Volume",
+    "car": "Trocar de carro",
+    "carClass": "Categoria",
+    "carModel": "Carro",
+    "carDrive": "Dirigir este carro",
+    "carFromStart": "Um carro novo sai do início do mapa.",
+    "settings": "Configurações",
+    "on": "Sim",
+    "off": "Não",
+    "back": "Voltar",
+    "close": "Fechar",
+    "select": "Selecionar",
+    "change": "Mudar",
+    "move": "Mover",
+    "zoom": "Zoom",
+    "zoomIn": "Aproximar",
+    "zoomOut": "Afastar",
+    "mapMove": "Mova até uma marca para escolhê-la"
   }
 }

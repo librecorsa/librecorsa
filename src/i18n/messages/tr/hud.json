@@ -1221,7 +1221,8 @@
       "route": "Sprint bitti: rotadan çıktın",
       "moved": "Sprint bitti: araba taşındı",
       "car": "Sprint bitti: araba değiştirdin",
-      "standing": "Sprint bitti: çok uzun süre durdun"
+      "standing": "Sprint bitti: çok uzun süre durdun",
+      "quit": "Sprint bırakıldı"
     }
   },
   "inputOffNotice": {
@@ -2170,5 +2171,37 @@
       "almost": "Neredeyse kalibre",
       "ready": "Kalibre edildi"
     }
+  },
+  "quickMenu": {
+    "title": "Hızlı menü",
+    "map": "Sokak haritası",
+    "sprintStart": "Sprinti başlat",
+    "sprintGiveUp": "Sprinti bırak",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Görünüm",
+    "conditions": "Saat ve hava",
+    "timeOfDay": "Günün saati",
+    "weather": "Hava",
+    "music": "Müzik",
+    "musicNext": "Sıradaki parça",
+    "musicOn": "Sürerken çalsın",
+    "musicVolume": "Ses düzeyi",
+    "car": "Araba değiştir",
+    "carClass": "Sınıf",
+    "carModel": "Araba",
+    "carDrive": "Bu arabayı sür",
+    "carFromStart": "Yeni araba haritanın başladığı yerden başlar.",
+    "settings": "Ayarlar",
+    "on": "Açık",
+    "off": "Kapalı",
+    "back": "Geri",
+    "close": "Kapat",
+    "select": "Seç",
+    "change": "Değiştir",
+    "move": "Gez",
+    "zoom": "Yakınlaştır",
+    "zoomIn": "Yakınlaştır",
+    "zoomOut": "Uzaklaştır",
+    "mapMove": "Seçmek için bir işaretin üstüne gel"
   }
 }
