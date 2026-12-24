@@ -1,5 +1,4 @@
 import { withBasePath } from "@/lib/base-path";
-import { DISCORD_ACTIVITY_HOST } from "@/lib/discord/activity";
 import { APPLE_APP } from "@/lib/store-mode";
 
 /**
@@ -10,9 +9,6 @@ import { APPLE_APP } from "@/lib/store-mode";
  */
 export function registerAssetCache(): void {
   if (APPLE_APP || typeof window === "undefined" || !("serviceWorker" in navigator)) return;
-  // None in the Discord Activity (src/lib/discord/activity.ts): its host stays the same while the build behind it
-  // changes, and a kept copy of the game would answer for the new one
-  if (location.hostname === DISCORD_ACTIVITY_HOST) return;
   if (process.env.NODE_ENV !== "production") {
     void navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => void r.unregister()));
     return;

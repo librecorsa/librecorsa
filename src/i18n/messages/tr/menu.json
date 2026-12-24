@@ -515,39 +515,6 @@
     "body": "Başka bir web sitesi oyunu bir çerçeve içinde gösteriyor. Tek resmi site {site}: turlarının ve ayarlarının kaydedilmesi ve direksiyonunun çalışması için orada oyna.",
     "open": "{site} sitesini aç"
   },
-  "discordActivity": {
-    "toggle": "Discord testi",
-    "title": "Discord testi",
-    "close": "Kapat",
-    "frame": "Discord çerçevesi",
-    "frameRefused": "Reddedildi: {origins}",
-    "origin": "Köken",
-    "sdk": "Discord SDK",
-    "sdkOff": "Kapalı",
-    "sdkStarting": "Bağlanıyor…",
-    "sdkReady": "Hazır",
-    "sdkTimeout": "Discord yanıt vermiyor",
-    "sdkFailed": "Başarısız: {error}",
-    "room": "Oda",
-    "yes": "Evet",
-    "no": "Hayır",
-    "noAdapter": "Adaptör yok",
-    "checking": "Denetleniyor…",
-    "fps": "Saniyedeki kare",
-    "physics": "Fizik",
-    "physicsNotYet": "Henüz başlamadı",
-    "physicsShared": "Oyun fiziği, paylaşılan bellek",
-    "physicsMessages": "Oyun fiziği, mesajlar",
-    "v4": "V4’ün kullanacağı",
-    "blocked": "Engellenen istekler ({count})",
-    "blockedNone": "Şimdilik yok",
-    "blockedKind": {
-      "policy": "Politika",
-      "http": "Hata",
-      "failed": "Yanıt yok",
-      "socket": "Soket"
-    }
-  },
   "liveLine": {
     "online": "<n>{count}</n> çevrimiçi",
     "drivers": "{total, plural, one {<n>{count}</n> pilot} other {<n>{count}</n> pilot}}"

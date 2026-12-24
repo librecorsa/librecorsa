@@ -119,7 +119,6 @@ import { requestShellSync } from "@/lib/service-worker";
 import { loadStreamerMode, roomFromUrl, stripInviteRoomFromUrl } from "@/lib/net/invite-room";
 import { inviteJoinsAtOnce } from "@/lib/net/invite-join";
 import { joinLinkAct } from "@/lib/desktop/join-link";
-import { discordActivityRoom } from "@/lib/discord/activity";
 import { shouldAskMpName } from "@/lib/settings/mp-name-prompt";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
 import { BroadcastCard, type BroadcastResult } from "./hud/BroadcastCard";
@@ -2420,10 +2419,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     // the invite's code in its field (initialPanel, initialRoomCode), the panel asks, and the player presses Join
     // (net/invite-join.ts; before, the room was joined before the panel could ask)
     const streamer = loadStreamerMode();
-    // The Discord Activity's room is joined at once, or hosted when nobody hosts it yet: everyone in the call lands in it
-    if (inviteRoom && inviteRoom === discordActivityRoom()) {
-      getMultiplayerManager().joinOrHostRoom(inviteRoom);
-    } else if (inviteRoom && inviteJoinsAtOnce({ askName: shouldAskMpName(settingsRef.current.profile), streamer, broadcast })) {
+    if (inviteRoom && inviteJoinsAtOnce({ askName: shouldAskMpName(settingsRef.current.profile), streamer, broadcast })) {
       getMultiplayerManager().joinRoom(inviteRoom);
       // In streamer mode the invite's code leaves the address bar once it is joined
       if (streamer) stripInviteRoomFromUrl();
@@ -2812,8 +2808,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     }
     setSettings(loaded);
     setOnboarded(loadOnboarded());
-    // In the Discord Activity, without an invite: the voice channel's own room (discord/activity.ts)
-    setInviteRoom(roomFromUrl() ?? discordActivityRoom());
+    setInviteRoom(roomFromUrl());
     // A broadcast feed joins its room as a spectator, and the page shows no cursor
     if (isBroadcastFeed()) {
       setBroadcastRoom(roomFromUrl());

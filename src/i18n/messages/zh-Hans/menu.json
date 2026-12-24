@@ -515,39 +515,6 @@
     "body": "其他网站正把本游戏嵌在框架中显示。{site} 是唯一的官方网站：请到那里游玩，你的圈速与设置才会保存，方向盘也才能正常运作。",
     "open": "开启 {site}"
   },
-  "discordActivity": {
-    "toggle": "Discord 测试",
-    "title": "Discord 测试",
-    "close": "关闭",
-    "frame": "Discord 框架",
-    "frameRefused": "已拒绝：{origins}",
-    "origin": "来源",
-    "sdk": "Discord SDK",
-    "sdkOff": "关闭",
-    "sdkStarting": "正在连接…",
-    "sdkReady": "就绪",
-    "sdkTimeout": "Discord 无响应",
-    "sdkFailed": "失败：{error}",
-    "room": "房间",
-    "yes": "是",
-    "no": "否",
-    "noAdapter": "没有适配器",
-    "checking": "正在检查…",
-    "fps": "每秒帧数",
-    "physics": "物理",
-    "physicsNotYet": "尚未开始",
-    "physicsShared": "游戏物理，共享内存",
-    "physicsMessages": "游戏物理，消息",
-    "v4": "V4 会用",
-    "blocked": "被拦截的请求（{count}）",
-    "blockedNone": "暂无",
-    "blockedKind": {
-      "policy": "策略",
-      "http": "错误",
-      "failed": "无响应",
-      "socket": "套接字"
-    }
-  },
   "liveLine": {
     "online": "<n>{count}</n> 人在线上",
     "drivers": "{total, plural, other {<n>{count}</n> 位车手}}"

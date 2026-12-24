@@ -5,8 +5,6 @@
  * other pages refuse frames outright (public/_headers).
  */
 
-import { discordActivity } from "@/lib/discord/activity";
-
 /** The game is in a frame, ours or anyone's (also read by the Install app button, which a frame can't use) */
 export function isFramed(): boolean {
   try {
@@ -48,10 +46,9 @@ export function isForeignEmbed(ctx: EmbedContext): boolean {
   return ctx.ancestorOrigins.some((o) => o !== ctx.origin);
 }
 
-/** isForeignEmbed for the page this runs in. This application's Discord Activity is Discord's frame, not a copy's */
+/** isForeignEmbed for the page this runs in */
 export function inForeignEmbed(): boolean {
   if (typeof window === "undefined") return false;
-  if (discordActivity().kind === "activity") return false;
   const ancestors = (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins;
   return isForeignEmbed({
     framed: isFramed(),

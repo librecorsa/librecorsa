@@ -515,39 +515,6 @@
     "body": "Un autre site affiche le jeu dans un cadre. {site} est le seul site officiel : jouez-y pour que vos tours et vos réglages soient enregistrés et que votre volant fonctionne.",
     "open": "Ouvrir {site}"
   },
-  "discordActivity": {
-    "toggle": "Test Discord",
-    "title": "Test Discord",
-    "close": "Fermer",
-    "frame": "Cadre Discord",
-    "frameRefused": "Refusé : {origins}",
-    "origin": "Origine",
-    "sdk": "SDK Discord",
-    "sdkOff": "Désactivé",
-    "sdkStarting": "Connexion…",
-    "sdkReady": "Prêt",
-    "sdkTimeout": "Pas de réponse de Discord",
-    "sdkFailed": "Échec : {error}",
-    "room": "Salon",
-    "yes": "Oui",
-    "no": "Non",
-    "noAdapter": "Aucun adaptateur",
-    "checking": "Vérification…",
-    "fps": "Images par seconde",
-    "physics": "Physique",
-    "physicsNotYet": "Pas encore démarrée",
-    "physicsShared": "Physique du jeu, mémoire partagée",
-    "physicsMessages": "Physique du jeu, messages",
-    "v4": "V4 utiliserait",
-    "blocked": "Requêtes bloquées ({count})",
-    "blockedNone": "Aucune pour l’instant",
-    "blockedKind": {
-      "policy": "Politique",
-      "http": "Erreur",
-      "failed": "Pas de réponse",
-      "socket": "Socket"
-    }
-  },
   "liveLine": {
     "online": "<n>{count}</n> en ligne",
     "drivers": "{total, plural, one {<n>{count}</n> pilote} other {<n>{count}</n> pilotes}}"

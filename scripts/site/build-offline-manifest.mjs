@@ -26,14 +26,6 @@ const PAGES = ["index.html", "play.html", "download.html", "privacy.html"];
  */
 const NOT_SHELL = /\.map$|\.ts$|\/(opengraph|twitter)-image[^/]*$|\/\.[^/]*$/;
 
-/**
- * Discord's Embedded App SDK and the Activity's test panel (src/lib/discord/activity-runtime.ts), which only the game
- * inside a Discord Activity loads: no use offline, where there is no Discord, so the shell leaves their chunk out. Found
- * by a line of the SDK's own
- */
-const ACTIVITY_ONLY = "frame_id query param is not defined";
-const activityOnly = (file) => file.endsWith(".js") && readFileSync(file, "utf8").includes(ACTIVITY_ONLY);
-
 /** Bumped when the shell must be refilled whatever the files: `coi-v4`, every page cross-origin isolated */
 const SHELL_SALT = "coi-v4";
 
@@ -46,7 +38,7 @@ const pageUrl = (name) => (name === "index.html" ? "/" : `/${name.replace(/\.htm
 
 // In name order, so the build id is the same whatever order the file system lists them in
 const staticFiles = walk(join(outDir, "_next", "static"))
-  .filter((f) => !NOT_SHELL.test(toUrl(f)) && !activityOnly(f))
+  .filter((f) => !NOT_SHELL.test(toUrl(f)))
   .sort((a, b) => (toUrl(a) < toUrl(b) ? -1 : toUrl(a) > toUrl(b) ? 1 : 0));
 // The sim's WASM builds and their glue (public/wasm/, src/lib/sim/transport/wasm-loader.ts), when the build has them
 const wasmFiles = existsSync(join(outDir, "wasm"))
