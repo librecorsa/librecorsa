@@ -12389,11 +12389,11 @@ export class DriveSession {
       onlineTail = [];
       onlineTailOf = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      // Before the GPU layer: each puts back the shadow pass it wrapped, in the reverse order
-      // (the overlay went on last, so it comes off first; a session started meanwhile keeps its own probe)
+      // The overlay went on last, so it comes off first (a session started meanwhile keeps its own probe)
       if (perfProbe() === overlay) setPerfProbe(null);
       overlay?.dispose();
       overlay = null;
+      // Before the GPU layer: each puts back the shadow pass it wrapped, in the reverse order
       passMeter?.dispose();
       shadowCache?.dispose();
       // (only this session's: a session started meanwhile keeps its own)
