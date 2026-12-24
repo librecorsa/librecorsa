@@ -173,8 +173,10 @@ function act(state: QuickMenuState, ctx: QuickMenuContext, entry: QuickMenuEntry
     case "camera":
       return ctx.camera === null ? still(state) : still(state, { kind: "camera", mode: turn(CAMERA_CYCLE, ctx.camera, step) });
     case "conditions":
-    case "music":
       return confirmed ? still({ ...state, view: entry }) : still(state);
+    case "music":
+      // (off, there is no next piece to press: the cursor starts on turning the music on)
+      return confirmed ? still({ ...state, view: entry, cursor: ctx.music.on ? state.cursor : { ...state.cursor, music: "musicOn" } }) : still(state);
     case "car": {
       if (!confirmed || !ctx.car) return still(state);
       const { current, classes } = ctx.car;
