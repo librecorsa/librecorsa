@@ -202,6 +202,11 @@ interface Record {
    * for the matrices the version it holds (null: uploaded at every refresh, what it holds has no version to read)
    */
   buffers: { binding: BindingLike; version: number | null }[];
+  /**
+   * The frame of the object's last move while its previous matrix (or instances) still has to catch up, -1 once it has:
+   * that takes one more full refresh on a later frame it is drawn in, the next one or, for a tile out of the view or at
+   * another level meanwhile, one long after
+   */
   movedFrame: number;
   /** The world matrix the last check saw (tells a move from other changes when three's check fails) */
   matrix: Float64Array;
@@ -401,7 +406,7 @@ function recordFor(records: WeakMap<RenderObjectLike, Record | null>, ro: Render
       textures,
       storages,
       buffers,
-      movedFrame: -10,
+      movedFrame: -1,
       matrix,
       fullFrame: -1,
       instanceVersion: inst.instanceMatrix?.version ?? 0,
@@ -737,7 +742,10 @@ export function installStaticDraws(renderer: unknown): StaticDrawStats | null {
     }
     if (shortcut) stats.kept++;
     // Velocity's previous matrix catches up the frame after a move
-    if (frame.frameId - rec.movedFrame <= 1 && rec.fullFrame !== frame.frameId) return refresh(rec, ro, frame, "moved");
+    if (rec.movedFrame >= 0 && rec.movedFrame !== frame.frameId) {
+      rec.movedFrame = -1;
+      return refresh(rec, ro, frame, "moved");
+    }
     if (rec.fullFrame === -1) return refresh(rec, ro, frame, "first");
     // (the snapshots are taken as it compares: a refresh below needs no second pass)
     const watched = watchesHold(rec, frame);
