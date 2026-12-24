@@ -42,7 +42,7 @@ import { CarPhysicsSwitch } from "./CarPicker";
 import { CarBrowser, CarThumb } from "./CarBrowser";
 import { carBoardTag, CarClassTag, CarQualityBadge, CarSkinPicker, LiveryPicker } from "./menu-content-ui";
 import { currentInputMode, useInputMode } from "./input-mode";
-import { focusables, useMoveHandler } from "./useFocusNav";
+import { focusables, nextAmong, useMoveHandler } from "./useFocusNav";
 import { carTakesPhysicsSwitch } from "@/lib/cars/f1-mod-physics";
 import { TyreBrakeGrid } from "@/components/hud/TyreBrakeWidget";
 import { liveriesForCar } from "@/lib/track-data";
@@ -502,14 +502,15 @@ export const EngineersGarage: React.FC<
 
   const units = useUnits();
   const tabsRef = useRef<HTMLDivElement | null>(null);
-  const pageRef = useRef<HTMLDivElement | null>(null);
   const phone = useSyncExternalStore(subscribePhone, isPhone, () => false);
-  // The page strip may wrap onto a second row: up / down leave the strip (down into the page, up to the car) instead
+  // The page strip may wrap onto a second row: up / down leave the strip (to what is next below or above it) instead
   // of walking into the other row, which would switch the page under the cursor
   useMoveHandler((dir) => {
     const active = document.activeElement;
     if (!active || !tabsRef.current?.contains(active) || (dir !== "up" && dir !== "down")) return false;
-    const target = dir === "down" ? (pageRef.current ? focusables(pageRef.current)[0] : undefined) : browseRef.current;
+    const strip = tabsRef.current;
+    const panel = strip.closest('[data-nav-zone="panel"]') ?? document.body;
+    const target = nextAmong(active as HTMLElement, focusables(panel).filter((el) => !strip.contains(el)), dir, panel);
     if (!target) return false;
     // A segmented row is entered on the option it is set to
     const chosen = target.closest('[role="radiogroup"]')?.querySelector<HTMLElement>('[aria-checked="true"]');
@@ -974,7 +975,7 @@ export const EngineersGarage: React.FC<
       />
       </div>
 
-      <div ref={pageRef} className={`grid items-start gap-3 ${live ? "xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : ""}`}>
+      <div className={`grid items-start gap-3 ${live ? "xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : ""}`}>
         <Card
           aria-label={group.label}
           action={

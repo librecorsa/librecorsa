@@ -96,7 +96,7 @@ function MobileSections({ tab, go, unread }: { tab: Tab; go: (tab: Tab) => void;
   const extra = TABS.slice(4);
   const secondary = extra.find((item) => item.id === tab);
   return (
-    <nav aria-label={tx("sections")} className={styles.dock} data-nav-zone="sections">
+    <nav aria-label={tx("sections")} className={styles.dock} data-nav-zone="sections" data-nav-enter="choice">
       {TABS.slice(0, 4).map(({ id, key }) => (
         <button
           key={id}
