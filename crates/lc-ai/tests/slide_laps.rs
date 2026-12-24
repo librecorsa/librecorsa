@@ -110,8 +110,8 @@ fn drive(w: &mut SimWorld, laps: u32, limit_s: f64) -> Vec<Seen> {
             let beta = if vf * vf + vl * vl > 25.0 { det64::atan2(vl, vf).abs().to_degrees() } else { 0.0 };
             s.most_deg = s.most_deg.max(beta);
             let locked = |k: usize| c.speed_ms() > LOCKED.1 && c.wheels[2 * k..2 * k + 2].iter().any(|w| w.slip_ratio < LOCKED.0);
-            for k in 0..2 {
-                s.lock_s[k] += dt * f64::from(u8::from(locked(k)));
+            for (k, lock_s) in s.lock_s.iter_mut().enumerate() {
+                *lock_s += dt * f64::from(u8::from(locked(k)));
             }
             s.locked_for = if locked(0) || locked(1) { s.locked_for + dt } else { 0.0 };
             s.locks += u32::from(s.locked_for > 0.1 && s.locked_for - dt <= 0.1);
