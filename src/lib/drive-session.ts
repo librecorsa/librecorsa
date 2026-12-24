@@ -398,6 +398,7 @@ import { axleSlipFromTelemetry, createAxleSlipSample } from "@/lib/sim/tyre-slip
 import { carMirrorsOn, clampFov, DEFAULT_KEYBOARD_TUNING, type PlayerSettings } from "@/lib/settings/player-settings";
 import { freeRoamDamage } from "@/lib/settings/free-roam-damage";
 import { trafficLevel } from "@/lib/settings/traffic-level";
+import { peopleShare } from "@/lib/people/level";
 import { sharedMusic, type NowPlaying } from "@/lib/audio/bgm-controller";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
 import { feedStreetMap } from "@/lib/street-map";
@@ -3611,6 +3612,30 @@ export class DriveSession {
           if (profiling) (window as unknown as { __lcTraffic?: unknown }).__lcTraffic = made;
         }, (err) => console.warn("[traffic] the streets stay empty:", err));
     }
+    /** The people on a free-roam city's pavements (city-people.ts), in the same way; on Low none are even loaded */
+    let cityPeople: import("@/lib/render/city-people").CityPeople | null = null;
+    const peopleFiles = freeRoam && !bareRequested() ? getActiveTrackSource().raw.people : undefined;
+    const peopleMuch = peopleFiles ? peopleShare(settings.graphics.quality, touchGraphics) : 0;
+    if (peopleFiles && peopleMuch > 0) {
+      void import("@/lib/render/city-people")
+        .then((m) => m.loadCityPeople(peopleFiles, (Math.random() * 2 ** 32) >>> 0, peopleMuch))
+        .then(async (made) => {
+          if (!made) return;
+          const { group } = made.draw;
+          venueNight?.light?.(group);
+          if (warmupSettled && !webgpuKit && !disposed) await renderer.compileAsync(group, camera, scene).catch(() => undefined);
+          if (disposed) {
+            made.dispose();
+            return;
+          }
+          scene.add(group);
+          cityPeople = made;
+          if (profiling) (window as unknown as { __lcPeople?: unknown }).__lcPeople = made;
+        }, (err) => console.warn("[people] the pavements stay empty:", err));
+    }
+    /** The world's time the cars the people keep clear of have come by this frame (s) */
+    let peopleDtS = 0;
+    const keepPeopleClear = (root: THREE.Object3D) => cityPeople?.keepClearOfRig(root, remoteContactBox(undefined), peopleDtS);
     /** What the free-roam city sounds like (city-sound.ts), and how far its lamps are on: its night begins with them */
     let citySound: import("@/lib/audio/city/city-sound").CitySound | null = null;
     let cityLampShare = 0;
@@ -3665,6 +3690,7 @@ export class DriveSession {
           });
       if (!venueNight) return;
       if (cityTraffic) venueNight.light?.(cityTraffic.cars.group);
+      if (cityPeople) venueNight.light?.(cityPeople.draw.group);
       // The lamps' glow and glare points as sized sprites (WebGPU draws a point one pixel wide)
       webgpuKit?.pointsAsSprites(venueNight.group);
       if (flood) floodLights = createFloodLights(venueNight, floodCount);
@@ -11679,6 +11705,7 @@ export class DriveSession {
           rain: weather.rainIntensity,
           wet: wetnessFromWater(weather.waterMm),
           traffic: driving ? (cityTraffic?.play.sim ?? null) : null,
+          crowd: cityPeople?.crowd(camera.position.x, camera.position.z),
           dt: dtSeconds,
         });
       }
@@ -12013,6 +12040,16 @@ export class DriveSession {
           trafficLight.night = nightShareOf(skyConditions.elevationDeg);
           cityTraffic.cars.update(cityTraffic.play.sim, cityTraffic.play.alpha, camera, trafficLight, nowMs / 1000, drawDtS, replaying);
           beamCount = cityTraffic.cars.collectBeams(beamScratch, beamCount);
+        }
+        // ...and its people, clear of every car the frame shows
+        if (cityPeople) {
+          peopleDtS = replaying ? (rp.playing ? drawDtS * Math.max(rp.speed, 0) : 0) : inMenu || frozen ? 0 : drawDtS;
+          cityPeople.begin();
+          if (!watching) cityPeople.keepClearOfRig(carRig.root, remoteContactBox(physics.vehicleId), peopleDtS);
+          visualFx.forEachOpponentRoot(keepPeopleClear);
+          if (cityTraffic && !replaying) cityPeople.keepClearOfTraffic(cityTraffic.play.sim);
+          cityPeople.share = peopleShare(settingsNow.graphics.quality, touchGraphics);
+          cityPeople.frame(camera, peopleDtS, trafficLevel(), wx.clockH, wx.rainIntensity);
         }
         const opponentBeamCount = beamCount;
         // Ultra's real lights take over from the map's pools and the merged beams
@@ -12632,6 +12669,7 @@ export class DriveSession {
       opponentAudio.dispose();
       roomTraffic?.dispose();
       cityTraffic?.dispose();
+      cityPeople?.dispose();
       citySound?.dispose();
       spotter.dispose();
       menuIdle.dispose();
