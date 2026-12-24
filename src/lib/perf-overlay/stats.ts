@@ -91,7 +91,9 @@ export class FrameRing {
 }
 
 /** A window this many animation frames long is looked at for the screen's rate */
-const RATE_FRAMES = 60;
+const RATE_FRAMES = 120;
+/** Screens' usual rates: a reading within 3 % of one is that one (frame times wobble) */
+const SCREEN_RATES = [30, 50, 60, 72, 75, 90, 100, 120, 144, 165, 180, 240, 360];
 
 /**
  * The screen's own rate, from the animation frames' intervals: the shortest average of a stretch that dropped no
@@ -120,6 +122,8 @@ export class ScreenRate {
 
   /** Null until a stretch without a dropped frame was seen */
   get hz(): number | null {
-    return Number.isFinite(this.bestMs) ? 1000 / this.bestMs : null;
+    if (!Number.isFinite(this.bestMs)) return null;
+    const hz = 1000 / this.bestMs;
+    return SCREEN_RATES.find((r) => Math.abs(hz - r) < r * 0.03) ?? hz;
   }
 }

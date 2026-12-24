@@ -56,7 +56,8 @@ export function perfRows(
   const rows: Partial<Record<PerfRowId, string | null>> = { head: tx("head", { fps: whole(f.fps), ms: ms(f.frameMs) }) };
   if (level === "basic") return rows;
   rows.stats = tx("stats", { avg: whole(f.avgFps), low: whole(f.lowFps), worst: ms(f.worstMs) });
-  rows.picture = join(qualityName(g.quality), g.width > 0 ? `${g.width}×${g.height}` : null, g.renderer);
+  // (isolated left to right: in Arabic the two numbers would change places)
+  rows.picture = join(qualityName(g.quality), g.width > 0 ? `\u2066${g.width}×${g.height}\u2069` : null, g.renderer);
   if (level === "medium") return rows;
   rows.script = a ? tx("script", { total: ms(a.scriptMs), scene: ms(a.sceneMs), hud: ms(a.hudMs), other: ms(a.otherMs) }) : null;
   rows.gpu = a && a.gpuMs !== null ? tx("gpu", { ms: ms(a.gpuMs) }) : null;

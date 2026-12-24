@@ -75,10 +75,12 @@ const rateOf = (intervals: number[]) => {
   return rate.hz;
 };
 const wobbly = Array.from({ length: 600 }, (_, i) => (i % 20 === 0 ? 6.7 : i % 20 === 1 ? 9.96 : 8.33));
-check('a 120 Hz screen whose frame times wobble reads 120', Math.round(rateOf(wobbly) ?? 0) === 120, String(rateOf(wobbly)?.toFixed(1)));
+check('a 120 Hz screen whose frame times wobble reads 120', rateOf(wobbly) === 120, String(rateOf(wobbly)));
+check('a reading a little off a usual rate is that rate', rateOf(Array(120).fill(8.13)) === 120 && rateOf(Array(120).fill(6.94)) === 144);
+check('an unusual rate is kept as read', Math.round(rateOf(Array(120).fill(1000 / 85)) ?? 0) === 85);
 const dropping = Array.from({ length: 600 }, (_, i) => (i % 3 === 0 ? 16.67 : 8.33));
 check('stretches with dropped frames are not read', rateOf(dropping) === null);
-check('the fastest steady stretch wins', Math.round(rateOf([...Array(60).fill(16.67), ...wobbly, ...Array(120).fill(33.33)]) ?? 0) === 120);
+check('the fastest steady stretch wins', rateOf([...Array(120).fill(16.67), ...wobbly, ...Array(240).fill(33.33)]) === 120);
 
 // ---- The rows
 

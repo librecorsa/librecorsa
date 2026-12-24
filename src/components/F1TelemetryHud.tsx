@@ -1368,10 +1368,11 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       {props.lapSummary ? <LapSummary {...props.lapSummary} /> : null}
 
       {/* Settings > Display > Graphics: the performance overlay, with the HUD hidden too. Basic's line in the top corner,
-          the fuller panels under the corner groups; the HUD editor moves and sizes it */}
+          the fuller panels under the corner groups (on a phone all three under the lap time, clear of the pads); the HUD
+          editor moves and sizes it */}
       {hud && hud.perfOverlay !== "off" ? (
         <div
-          className={`absolute end-1.5 z-[60] ${hud.perfOverlay === "basic" ? "top-1.5" : "top-1/4"}`}
+          className={`absolute end-1.5 z-[60] ${phone ? "top-14" : hud.perfOverlay === "basic" ? "top-0.5" : "top-1/4"}`}
           style={anchor(scale, "top right", "performance")}
         >
           <PerfOverlay level={hud.perfOverlay} />
