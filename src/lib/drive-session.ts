@@ -158,7 +158,7 @@ import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
 import { racingLineShown } from "@/lib/render/racing-line-shown";
 import { keepsOutgoingCar, outgoingCarReleased, showroomCarCoverEnds, showroomCarCoverOn, showroomCarCoverShows, switchDisposes } from "@/lib/render/car-swap-hold";
 import { lightCarMemory } from "@/lib/render/car-memory";
-import { graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
+import { customRowsChanged, graphicsLadderRestarts, serialized } from "@/lib/render/graphics-change";
 import { CURSOR_KEEP_SELECTOR, cursorHidesNow, cursorRestartsOnResume } from "@/lib/input/cursor-hide";
 import { PreRaceShowDirector, type ShowGridRow } from "@/lib/render/pre-race-show";
 import { placeStartOrbit } from "@/lib/render/start-orbit";
@@ -4848,7 +4848,7 @@ export class DriveSession {
         resolutionGraceFromMs = -1;
         rememberLevel(g.quality, g.renderScale, ownLevel, performance.now(), planOpts(g));
         this.applyGraphics();
-        if (g.quality !== pg.quality) {
+        if (g.quality !== pg.quality || customRowsChanged(pg, g)) {
           syncHeadlightSpots();
           // WebGL, High / Medium / Low (and Ultra when WebGL is drawing it as High without a swap): the sun's shadows,
           // the car surfaces' detail and the post chain the preset changes put every lit material in for a new program.

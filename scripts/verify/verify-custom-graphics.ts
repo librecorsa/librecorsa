@@ -7,6 +7,7 @@
 import { CUSTOM_CHOICES, CUSTOM_ROWS, customInUse, presetRows, rowChoices, sanitizeCustom, withRow, type CustomGraphics } from "../../src/lib/render/custom-graphics";
 import { ladderFor, planAt, presetPlan, type PlanOptions } from "../../src/lib/render/adaptive-quality";
 import { drawnGraphics } from "../../src/lib/render/drawn-graphics";
+import { graphicsLadderRestarts } from "../../src/lib/render/graphics-change";
 import { GRAPHICS_QUALITIES, straightToScreen, type GraphicsQuality } from "../../src/lib/render/graphics-preset";
 import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from "../../src/lib/settings/player-settings";
 
@@ -64,6 +65,11 @@ const rungs = ladderFor("low", 1, { touch: false, custom: rich });
 check("the ladder has the rungs the rows call for", ["reflections", "msaa", "shadows"].every((id) => rungs.some((r) => r.id === id)), rungs.map((r) => r.id).join());
 const lowest = drawn("low", rich, false, rungs.length);
 check("at its lowest the rows' extras are gone", lowest.reflectionLevel === "off" && !lowest.bloom && !lowest.ao && lowest.shadows !== "full", JSON.stringify(lowest));
+
+// ---- a running session takes a moved row on at once
+const played = { quality: "medium", renderScale: 1, upscale: "balanced", autoQuality: true, sharpLow: false, autoQualityMinScale: 0.6 };
+check("a moved row applies the plan again", graphicsLadderRestarts({ ...played, custom: null }, { ...played, custom: { base: "medium", shadows: "off" } }));
+check("the same rows saved again do not", !graphicsLadderRestarts({ ...played, custom: { base: "medium" } }, { ...played, custom: { base: "medium" } }));
 
 // ---- saving
 const saved = { base: "medium", shadows: "off", crowds: false, sky: "purple", nonsense: 1 };
