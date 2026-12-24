@@ -233,6 +233,7 @@ import { shapeStick } from "@/lib/input/stick-shape";
 import { combineStickAndGyro, gyroSteerValue } from "@/lib/input/gyro-steer";
 import { gyroSource } from "@/lib/input/gyro-source";
 import { phoneTilt } from "@/lib/input/phone-tilt";
+import { TiltTouchGuard } from "@/lib/input/tilt-touch";
 import type { TiltTrackerTuning } from "@/lib/input/tilt-steer";
 import { advanceAsphaltRain, createRacingLineMask, setAsphaltStandingWater, setAsphaltWetness, setWetRoadProbe, standingWaterLevel, stateMapUniforms } from "@/lib/render/asphalt-sheen";
 import { PuddleWakes, WAKE_LIFE_S, wakeUniforms } from "@/lib/render/wet-wakes";
@@ -5638,6 +5639,7 @@ export class DriveSession {
     window.addEventListener("mouseout", onMouseOut);
     const stopMouseButtons = mouseButtons.listen(window, document, (t) => t !== null && (t === renderer.domElement || t === container));
     window.addEventListener("pointerdown", onCursorPointerDown);
+    const tiltTouch = new TiltTouchGuard(window, [renderer.domElement, container]);
     document.addEventListener("mouseleave", onCursorLeave);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -8667,6 +8669,9 @@ export class DriveSession {
       const keys = heldKeys;
       const kb = kbInput;
       const touch = touchInput.active && driving && !freeCamControl ? touchInput : null;
+      // While tilt steers (the touch tilt, or the phone's own for a controller) a tap must not stop the sensor
+      // (tilt-touch.ts). Not on the podium, whose taps skip it
+      tiltTouch.set(driving && !freeCamControl && !podium.playing && (padTiltSteers || touch?.tiltSteers === true));
       // The mouse's buttons as the pedals are keys, with their ramp and their pedal help (mouse-buttons.ts)
       const mouseButtonsLive = driving && !freeCamControl && !renderer.xr.isPresenting;
       const mouseBtn = mouseButtons.frame(mouseButtonUse(settingsNow.mouseSteer, settingsNow.mousePedals), mouseButtonsLive);
@@ -12364,6 +12369,7 @@ export class DriveSession {
       stopMouseButtons();
       window.removeEventListener("mouseout", onMouseOut);
       window.removeEventListener("pointerdown", onCursorPointerDown);
+      tiltTouch.set(false);
       document.removeEventListener("mouseleave", onCursorLeave);
       setCursorHidden(false);
       window.removeEventListener("keydown", onKeyDown);

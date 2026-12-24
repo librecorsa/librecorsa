@@ -88,9 +88,23 @@ function copyPad(p: PadLike, change: Partial<Pick<PadLike, "id" | "mapping">>): 
  * Start, the stick clicks, the D-pad as 12 to 15, the sticks on axes 0 to 3), but leaves its mapping empty. Read as it
  * came, such a pad was taken for a wheel: no button page, no rebinding, and first-run setup picked the wheel
  */
-export function browserLaysOutPads(userAgent?: string): boolean {
+export function browserLaysOutPads(userAgent?: string, page: object | undefined = pageWindow()): boolean {
   const ua = userAgent ?? (typeof navigator === "undefined" ? undefined : navigator.userAgent);
-  return typeof ua === "string" && /Android/.test(ua);
+  return typeof ua === "string" && isAndroidBrowser(ua, page);
+}
+
+const pageWindow = (): object | undefined => (typeof window === "undefined" ? undefined : window);
+
+/**
+ * Android, by name or behind a desktop's. With "Desktop site" on (Chrome's default on large tablets) the user agent says
+ * "X11; Linux x86_64", and userAgentData and navigator.platform say Linux too. What still tells it apart is
+ * `window.orientation`: Chrome and Firefox build it for Android only, never for desktop Linux, a touch screen or not. A
+ * touch screen is asked for as well, so a desktop browser that grew it would still read as desktop without one
+ */
+export function isAndroidBrowser(userAgent: string, page: object | undefined = pageWindow()): boolean {
+  if (/Android/.test(userAgent)) return true;
+  if (!/X11; Linux/.test(userAgent) || !page || !("orientation" in page)) return false;
+  return ((page as { navigator?: { maxTouchPoints?: number } }).navigator?.maxTouchPoints ?? 0) > 0;
 }
 
 /** Buttons the browser gives a pad it lays out: the standard pad's 16, a 17th when it has a Home button */
@@ -311,8 +325,11 @@ export function hatAxesOf(pad: Pick<PadLike, "id" | "mapping" | "axes">): number
  * axes from the kernel (ABS_HAT0X and ABS_HAT0Y, each −1, 0 or +1, resting at 0). They sort after the other axes, so
  * they are the last two
  */
-export function browserSplitsHats(userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent): boolean {
-  return /Linux|CrOS/.test(userAgent) && !/Android/.test(userAgent);
+export function browserSplitsHats(
+  userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent,
+  page: object | undefined = pageWindow(),
+): boolean {
+  return /Linux|CrOS/.test(userAgent) && !isAndroidBrowser(userAgent, page);
 }
 
 /** Makes splitHatAxisOf act as on Linux (true), Windows / macOS (false) or as the user agent says (null), for tests */
