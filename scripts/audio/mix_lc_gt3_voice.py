@@ -15,11 +15,13 @@ sill.
 - **Its own overrun**: a deep thump and a run of small bangs, side to side, in place of the two cars' bursts.
 - **Its own gear changes**: recorded ones slowed, a bang through the pipes on the way up, a thud on the way down.
 
-The gear whine, the final-drive hum, the skid, traction control, wind, tyre and bodywork loops are the present bank's,
-untouched.
+The gear whine and the final drive's are recorded too, from the Euro NASCAR's own transmission recording, in place of
+the present bank's synthesized loops (`recorded_whine`). The skid, traction control, wind, tyre and bodywork loops are
+the present bank's, untouched.
 
-  uv run --python 3.14 --no-project --with numpy --with scipy python3 -P scripts/audio/mix_lc_gt3_voice.py \
-    --voice A --own <lc-gt3 bank> --present <the mixed bank> --v8 <euronascar bank> --six <ligier-jsp4 bank> --out <dir>
+  uv run --python 3.14 --no-project --with numpy --with scipy --with fsb5 python3 -P scripts/audio/mix_lc_gt3_voice.py \
+    --voice B --own <lc-gt3 bank> --present <the mixed bank> --v8 <euronascar bank> --six <ligier-jsp4 bank> \
+    --v8-fmod <pg_euronascar.bank> --out <dir>
 """
 
 from __future__ import annotations
@@ -41,8 +43,27 @@ M = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(M)
 F1 = M.F1
 RATE = M.RATE
-# Both sides of a loop at a lower Vorbis quality than one: the bank stays under the sound suite's 3.4 MB
-STEREO_QUALITY = 2
+
+
+def _script(name: str):
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# The recorded whine: Pessio Garage's Euro NASCAR `transmission` sample, its strongest tone and the two stretches of it
+# (s) the flanks are cut from; levels as the synthesized loops it takes the place of (RMS), trimmed so that the whine
+# alone, played by the game's player, is as loud (A-weighted) as theirs was (`WHINE_TRIM_DB`)
+WHINE_SAMPLE = "transmission"
+WHINE_HZ = 1100.0
+WHINE_FROM_S = {"drive": 4.2, "coast": 11.2}
+WHINE_LOOP_S = 1.2
+WHINE_RMS = {"drive": 0.0696, "coast": 0.0692, "final_on": 0.035, "final_off": 0.028}
+WHINE_TRIM_DB = {"ext": 0.4, "int": 0.8, "final": 0.0}
+# Both sides of a loop at a lower Vorbis quality than one side alone: the bank stays under the sound suite's 3.4 MB
+STEREO_QUALITY = 3
 
 # A layer: (recordings, names along the revs, engine orders dB, everything else dB, formant low revs, formant at the top,
 # left dB, right dB)
@@ -332,6 +353,45 @@ def one_shots(args: argparse.Namespace, manifest: dict, voice: dict) -> None:
         encode(args.ffmpeg, y, args.out / o["file"])
 
 
+def recorded_whine(args: argparse.Namespace, manifest: dict) -> None:
+    """The gear pairs' mesh (outside and cockpit) and the final drive from one recording, pitched by the gearbox: the
+    player plays a pair at the input shaft's speed over its `shaftHz`, so each gear's teeth set how high it sings"""
+    P = _script("port_ac_bank")
+    car = _script("synth_lc_gt3_bank")
+    items, _ = P.load_fsbs_from_bank(args.v8_fmod)
+    fsb, sample = next((f, s) for f, s in items if s.name == WHINE_SAMPLE)
+    x, _rate = P.decode_sample(fsb, sample, target_sr=RATE)
+    # The whine alone: no rumble under it to be pitched up with it, and nothing high enough to fold over at three times
+    # the speed
+    x = M.filt(P.ensure_2d(x).mean(axis=1), 500, 6500, 4)
+
+    def loop(at_s: float, level: float) -> np.ndarray:
+        part = x[int(at_s * RATE) : int((at_s + WHINE_LOOP_S + 0.6) * RATE)]
+        y = P.make_seamless_loop(part[:, None].astype(np.float32), WHINE_LOOP_S, 0.2, RATE)[:, 0]
+        return F1.level_loop(y, level, peak_ceiling=0.8)
+
+    for f in [*args.out.glob("mesh_*.ogg"), *args.out.glob("trans_*.ogg")]:
+        f.unlink()
+    for view, key, reduction in (("ext", "gearMesh", 1.0), ("int", "gearMeshInt", car.COCKPIT_INPUT_REDUCTION)):
+        for flank in ("drive", "coast"):
+            y = loop(WHINE_FROM_S[flank], WHINE_RMS[flank] * db(WHINE_TRIM_DB[view]))
+            F1.encode_ogg(args.ffmpeg, y, args.out / f"whine_{flank}_{view}.ogg")
+        manifest[key]["gears"] = [
+            {"shaftHz": round(WHINE_HZ / (teeth * reduction), 3), "drive": f"whine_drive_{view}.ogg", "coast": f"whine_coast_{view}.ogg"}
+            for teeth in car.GEAR_TEETH
+        ]
+    # The final drive's mesh turns at the road's speed: the recording's tone is that mesh's at this many km/h
+    mesh_hz_at_180 = 180 / car.KMH_PER_RADS / (2 * np.pi) * car.RING_TEETH
+    speed = round(180 * WHINE_HZ / mesh_hz_at_180, 1)
+    manifest["transmission"] = []
+    for layer, flank in (("on", "drive"), ("off", "coast")):
+        y = loop(WHINE_FROM_S[flank], WHINE_RMS[f"final_{layer}"] * db(WHINE_TRIM_DB["final"]))
+        F1.encode_ogg(args.ffmpeg, y, args.out / f"whine_final_{layer}.ogg")
+        manifest["transmission"].append(
+            {"file": f"whine_final_{layer}.ogg", "layer": layer, "drivetrainSpeed": speed, "channels": 1, "rms": round(M.rms(y), 4)}
+        )
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--voice", choices=sorted(VOICES), required=True)
@@ -339,6 +399,7 @@ def main() -> None:
     ap.add_argument("--present", type=Path, required=True)
     ap.add_argument("--v8", type=Path, required=True)
     ap.add_argument("--six", type=Path, required=True)
+    ap.add_argument("--v8-fmod", type=Path, required=True, help="the Euro NASCAR's own FMOD bank, for its transmission recording")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--ffmpeg", default="ffmpeg")
     args = ap.parse_args()
@@ -373,6 +434,7 @@ def main() -> None:
             encode(args.ffmpeg, level_loop(done.get(e["file"], y), e["rms"]), args.out / e["file"])
             e["channels"] = 2
     one_shots(args, manifest, voice)
+    recorded_whine(args, manifest)
     # The limiter: the ignition cutting, from the new cockpit's top loop
     x = M.decode(args.ffmpeg, args.out / "engine_int_on_8000.ogg")
     n = int(0.78 * RATE)
