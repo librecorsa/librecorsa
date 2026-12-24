@@ -610,6 +610,13 @@
         "timeDetail": "Dense aux heures de pointe, légère la nuit",
         "room": "Pas de circulation dans un salon privé, seulement en solo",
         "autopilot": "Pas de circulation quand le pilote automatique conduit"
+      },
+      "damage": {
+        "label": "Dégâts de la voiture",
+        "off": "Les chocs n’abîment pas ta voiture",
+        "reduced": "Les chocs abîment ta voiture deux fois moins. Recommence pour la réparer",
+        "full": "Les chocs abîment ta voiture comme en course. Recommence pour la réparer",
+        "room": "Pas de dégâts dans un salon privé"
       }
     },
     "map": {

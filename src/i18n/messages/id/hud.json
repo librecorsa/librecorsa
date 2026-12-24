@@ -610,6 +610,13 @@
         "timeDetail": "Padat di jam sibuk, sepi di malam hari",
         "room": "Tidak ada lalu lintas di ruang pribadi, hanya saat kamu mengemudi sendiri",
         "autopilot": "Tidak ada lalu lintas selama Autopilot mengemudi"
+      },
+      "damage": {
+        "label": "Kerusakan mobil",
+        "off": "Benturan tidak merusak mobilmu",
+        "reduced": "Benturan merusak mobilmu separuhnya. Mulai ulang untuk memperbaikinya",
+        "full": "Benturan merusak mobilmu seperti dalam balapan. Mulai ulang untuk memperbaikinya",
+        "room": "Tidak ada kerusakan di ruang pribadi"
       }
     },
     "map": {

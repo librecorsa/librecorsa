@@ -610,6 +610,13 @@
         "timeDetail": "Mucho en las horas pico, poco de noche",
         "room": "En una sala privada no hay tráfico, solo cuando conduces a solas",
         "autopilot": "Sin tráfico mientras conduce el piloto automático"
+      },
+      "damage": {
+        "label": "Daños del coche",
+        "off": "Los golpes no dañan tu coche",
+        "reduced": "Los golpes dañan tu coche a la mitad. Reinicia para repararlo",
+        "full": "Los golpes dañan tu coche como en una carrera. Reinicia para repararlo",
+        "room": "En una sala privada no hay daños"
       }
     },
     "map": {

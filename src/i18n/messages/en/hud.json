@@ -610,6 +610,13 @@
         "timeDetail": "Heavy in the rush hours, light at night",
         "room": "A private room has no traffic. It is only there when you drive alone",
         "autopilot": "No traffic while Autopilot drives"
+      },
+      "damage": {
+        "label": "Car damage",
+        "off": "Hitting things does nothing to your car",
+        "reduced": "Hits damage your car at half strength. Restart to repair it",
+        "full": "Hits damage your car as in a race. Restart to repair it",
+        "room": "No damage in a private room"
       }
     },
     "map": {

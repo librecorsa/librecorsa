@@ -3,7 +3,7 @@
 import React, { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CameraMode } from "@/types/f1";
-import { Button, Card, Select, SettingRow, Toggle } from "@/components/ui";
+import { Button, Card, Segmented, Select, SettingRow, Toggle } from "@/components/ui";
 import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
 import { SettingsEnvProvider, useSettingsEnv, type SettingsEnv } from "@/components/settings/env";
@@ -33,8 +33,10 @@ import { isNudgeView } from "@/lib/settings/camera-nudges";
 import { HUD_LAYOUTS, type HudPreset } from "@/lib/settings/hud-layouts";
 import { captureTiltZero, isTouchDevice } from "@/lib/input/touch-input";
 import { parseTiltZero } from "@/lib/input/tilt-steer";
+import { DEFAULT_FREE_ROAM_DAMAGE, freeRoamDamage, saveFreeRoamDamage, subscribeFreeRoamDamage } from "@/lib/settings/free-roam-damage";
 import { saveTrafficLevel, subscribeTrafficLevel, trafficLevel } from "@/lib/settings/traffic-level";
 import { DEFAULT_TRAFFIC_LEVEL, TRAFFIC_LEVELS, type TrafficLevel } from "@/lib/traffic/level";
+import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
 import { onFreeRoamMap } from "@/lib/free-roam";
 import { fullscreenAvailable, keyboardLockSupported, toggleFullscreen, useFullscreen } from "@/lib/fullscreen";
 import type { NowPlaying } from "@/lib/audio/bgm-controller";
@@ -251,7 +253,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = (p) => {
   );
 };
 
-/** What only a free-roam map has: how much traffic its streets carry, to a player on their own */
+/** What only a free-roam map has, to a player on their own: how much traffic its streets carry, and what hits do to the car */
 const FreeRoamCard: React.FC<{ inRoom: boolean; autopilot: boolean }> = ({ inRoom, autopilot }) => {
   const tx = useTranslations("hud.pauseMenu.quick.traffic");
   const tg = useTranslations("game.circuitType");
@@ -274,7 +276,30 @@ const FreeRoamCard: React.FC<{ inRoom: boolean; autopilot: boolean }> = ({ inRoo
       >
         <Select options={options} value={inRoom ? "off" : level} onChange={choose} />
       </SettingRow>
+      <FreeRoamDamageRow inRoom={inRoom} />
     </Card>
+  );
+};
+
+const FreeRoamDamageRow: React.FC<{ inRoom: boolean }> = ({ inRoom }) => {
+  const tx = useTranslations("hud.pauseMenu.quick.damage");
+  const level = useSyncExternalStore(subscribeFreeRoamDamage, freeRoamDamage, () => DEFAULT_FREE_ROAM_DAMAGE);
+  const choose = (next: DamageLevel) => {
+    notePauseUse("damage");
+    saveFreeRoamDamage(next);
+  };
+  return (
+    <SettingRow
+      label={tx("label")}
+      hint={tx(level)}
+      disabled={inRoom}
+      disabledReason={tx("room")}
+      changed={!inRoom && level !== DEFAULT_FREE_ROAM_DAMAGE}
+      onReset={() => choose(DEFAULT_FREE_ROAM_DAMAGE)}
+      resetLabel={DAMAGE_LEVEL_LABELS[DEFAULT_FREE_ROAM_DAMAGE]}
+    >
+      <Segmented options={DAMAGE_LEVELS.map((id) => ({ id, label: DAMAGE_LEVEL_LABELS[id] }))} value={inRoom ? "off" : level} onChange={choose} />
+    </SettingRow>
   );
 };
 

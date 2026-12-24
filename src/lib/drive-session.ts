@@ -393,6 +393,7 @@ import { timeTrialConditions } from "@/lib/sim/time-trial-lock";
 import { putOwnSetupBack, putRaceFixedSetup, raceHoldsFixedSetup } from "@/lib/sim/race-fixed-setup";
 import { axleSlipFromTelemetry, createAxleSlipSample } from "@/lib/sim/tyre-slip";
 import { carMirrorsOn, clampFov, DEFAULT_KEYBOARD_TUNING, type PlayerSettings } from "@/lib/settings/player-settings";
+import { freeRoamDamage } from "@/lib/settings/free-roam-damage";
 import { trafficLevel } from "@/lib/settings/traffic-level";
 import { sharedMusic, type NowPlaying } from "@/lib/audio/bgm-controller";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
@@ -2105,6 +2106,8 @@ export class DriveSession {
      */
     const damageFeed = new PlayerDamageFeed();
     /** Practice and time-trial damage, driven alone; repaired with every new run (resetRun) */
+    /** What hits do to the player's car while it is driven alone: on a free-roam map its own setting */
+    const soloDamageLevel = (): DamageLevel => (freeRoam ? freeRoamDamage() : settings.practiceDamage);
     const practiceDamage = new CarDamage(settings.practiceDamage, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M);
     /** Driving time since a hit put the car out in practice (s): the car starts a flying lap, repaired, after a moment */
     let practiceWreckS = 0;
@@ -3574,14 +3577,14 @@ export class DriveSession {
           }
           const hit = createGroundHit();
           made.play.ground = (x, z, y) => (physics.groundQuery?.query(x, z, y + 2, hit) ? hit.height : null);
-          scene.add(group);
-          cityTraffic = made;
-          if (profiling) (window as unknown as { __lcTraffic?: unknown }).__lcTraffic = made;
           made.pieces.ground = made.play.ground;
           made.play.sim.state.onCrash = (c) => {
             citySound?.crash(c);
             made.pieces.crash(c, visualFx.debrisSink(), visualFx.debrisShare, made.play.sim.timeS);
           };
+          scene.add(group);
+          cityTraffic = made;
+          if (profiling) (window as unknown as { __lcTraffic?: unknown }).__lcTraffic = made;
         }, (err) => console.warn("[traffic] the streets stay empty:", err));
     }
     /** What the free-roam city sounds like (city-sound.ts), and how far its lamps are on: its night begins with them */
@@ -9368,7 +9371,7 @@ export class DriveSession {
           const lobbyTrack = multiplayerSync.lobby?.settings.trackId;
           const roomQuali = !mpRace && !aiField && !quali && (!lobbyTrack || lobbyTrack === trackId) && multiplayerSync.activeQualifying !== null;
           const alone = raceNow().kind === "practice" && !quali && !roomQuali && !isInOnlineRoom(multiplayerSync.status, peersOnTrack);
-          v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : alone && settingsNow.practiceDamage !== "off" ? settingsNow.practiceDamage : "off";
+          v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : alone ? soloDamageLevel() : "off";
         }
         // V4's command goes out first, as soon as the frame's inputs are known: the worker steps it while the page does
         // the rest of the frame, and the draw takes its pose late (v4-draw-wait.ts)
@@ -10075,9 +10078,9 @@ export class DriveSession {
         !quali &&
         !mpQuali &&
         !isInOnlineRoom(multiplayerSync.status, peersOnTrack) &&
-        settingsNow.practiceDamage !== "off";
+        soloDamageLevel() !== "off";
       // (and every frame, the menus' too: a spawn before the drive takes it; the same as worked out before V4's command)
-      v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : soloDamageOn() ? settingsNow.practiceDamage : "off";
+      v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : soloDamageOn() ? soloDamageLevel() : "off";
       // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. While V4 drives the drawn car
       // they are V4's (its lap clock, its pose, last frame's as drawn): the TS car under V4 is a shadow on the same
       // inputs, off V4's line, and its laps are not the ones driven. No lap is recorded unless V4 drove it, and it is
@@ -11224,10 +11227,10 @@ export class DriveSession {
           drawnPeers,
           driving
         );
+        if (cityTraffic && driving) cityTraffic.pieces.update(visualFx.debrisSink(), cityTraffic.play.sim.timeS, drawDtS);
         fxPeers = visualFx.drawnOnly(drawnPeers, fxPeerScratch);
         // The same wheels' marks on the road itself, and every other car's (not while replaying: they were laid live)
         trackState.update(drawDtS, driving ? fxCar : null, drawnPeers, !replaying && !frozen && !podium.playing);
-        if (cityTraffic && driving) cityTraffic.pieces.update(visualFx.debrisSink(), cityTraffic.play.sim.timeS, drawDtS);
 
         {
           // From the drawn body's plank (the model the rig was fitted to), where the physics says it slides
@@ -11615,10 +11618,10 @@ export class DriveSession {
       });
       if (citySound) {
         const { weather } = getTrackEnv();
+        if (driving) citySound.own(liveVel.x, liveVel.z, drivenTel().f12026?.wallContact === true, dtSeconds);
         citySound.update({
           context: audio?.context ?? null,
           output: audio?.output ?? null,
-        if (driving) citySound.own(liveVel.x, liveVel.z, drivenTel().f12026?.wallContact === true, dtSeconds);
           active: driving || replayAud.active,
           camera,
           inside: CAMERA_MODES[mode].interiorAudio,

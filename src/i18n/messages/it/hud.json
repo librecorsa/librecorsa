@@ -610,6 +610,13 @@
         "timeDetail": "Intenso nelle ore di punta, leggero di notte",
         "room": "In una stanza privata non c’è traffico, solo quando guidi per conto tuo",
         "autopilot": "Niente traffico mentre guida il pilota automatico"
+      },
+      "damage": {
+        "label": "Danni all’auto",
+        "off": "Gli urti non danneggiano la tua auto",
+        "reduced": "Gli urti danneggiano la tua auto la metà. Ricomincia per ripararla",
+        "full": "Gli urti danneggiano la tua auto come in gara. Ricomincia per ripararla",
+        "room": "In una stanza privata non ci sono danni"
       }
     },
     "map": {

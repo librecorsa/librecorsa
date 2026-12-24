@@ -610,6 +610,13 @@
         "timeDetail": "Đông vào giờ cao điểm, thưa vào ban đêm",
         "room": "Phòng riêng không có xe cộ. Chỉ có khi bạn lái một mình",
         "autopilot": "Không có xe cộ khi chế độ Tự lái đang bật"
+      },
+      "damage": {
+        "label": "Hư hỏng xe",
+        "off": "Va chạm không làm hỏng xe của bạn",
+        "reduced": "Va chạm làm hỏng xe ở mức một nửa. Khởi động lại để sửa xe",
+        "full": "Va chạm làm hỏng xe như trong cuộc đua. Khởi động lại để sửa xe",
+        "room": "Phòng riêng không có hư hỏng"
       }
     },
     "map": {

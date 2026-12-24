@@ -610,6 +610,13 @@
         "timeDetail": "Viel zu den Stoßzeiten, wenig in der Nacht",
         "room": "In einem privaten Raum gibt es keinen Verkehr, nur wenn du allein fährst",
         "autopilot": "Kein Verkehr, solange der Autopilot fährt"
+      },
+      "damage": {
+        "label": "Schäden am Auto",
+        "off": "Zusammenstöße schaden deinem Auto nicht",
+        "reduced": "Zusammenstöße beschädigen dein Auto halb so stark. Ein Neustart repariert es",
+        "full": "Zusammenstöße beschädigen dein Auto wie im Rennen. Ein Neustart repariert es",
+        "room": "In einem privaten Raum gibt es keine Schäden"
       }
     },
     "map": {

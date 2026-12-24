@@ -41,6 +41,7 @@ export const STORAGE_KEYS: readonly { key: string; holds: string }[] = [
   { key: "librecorsa.carSkins", holds: "livery per car" },
   { key: "librecorsa.boardFilters", holds: "online leaderboard filter toggles" },
   { key: "librecorsa.freeRoamTraffic", holds: "how much traffic free roam has" },
+  { key: "librecorsa.freeRoamDamage", holds: "what hits do to the car in free roam" },
   { key: "librecorsa.f1ModPhysics", holds: "physics model of the ported cars" },
   { key: "librecorsa.raceHistory", holds: "race history" },
   { key: "librecorsa.driverStats", holds: "driver totals: time driven, distance and races" },

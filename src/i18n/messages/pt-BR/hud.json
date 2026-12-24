@@ -610,6 +610,13 @@
         "timeDetail": "Intenso nos horários de pico, leve à noite",
         "room": "Em uma sala privada não há trânsito. Ele só aparece quando você dirige sem outros jogadores",
         "autopilot": "Sem trânsito enquanto o piloto automático dirige"
+      },
+      "damage": {
+        "label": "Danos no carro",
+        "off": "Batidas não danificam seu carro",
+        "reduced": "Batidas causam metade dos danos ao seu carro. Reinicie para consertá-lo",
+        "full": "Batidas danificam seu carro como em uma corrida. Reinicie para consertá-lo",
+        "room": "Em uma sala privada não há danos"
       }
     },
     "map": {
