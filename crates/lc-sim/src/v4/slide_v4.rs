@@ -25,7 +25,9 @@
 //!   two others) and 0.58 to 0.65 at 100 (TRL PPR 496). That is one trailer on one test track, and whole cars lose less:
 //!   20 late ones stop about 12 % harder with ABS than with their wheels locked (SAE 2023-01-0616), which puts the locked
 //!   share at 0.82 to 0.87 over a stop. The law lies between the two: 0.85, 0.78 and 0.75, and 0.79 over a stop from 100.
-//!   Tyres of the 1960s and 70s fell less (0.88 locked at 13 m/s, TRB Research Record 621, fig. 5).
+//! - a period one's, [`PERIOD`]: car tyres of the 1960s and 70s fell less. TRB Research Record 621 (1976), fig. 5, at
+//!   13 m/s: 0.93 of the peak sideways on, 0.88 with the wheel locked; a car of 1964 kept 0.82 locked, much the same at
+//!   any speed (Texas Transportation Institute, Research Report 163-2F, 1974).
 //! - any tyre's on a wet road, [`WET`]: the same TRB tests on wet concrete at 13 m/s: 0.80 of the peak at 45°, 0.67 at 90°,
 //!   0.63 with the wheel locked. The tyre of 2010 on two wet asphalts, locked: 0.64 to 0.67 at 32 km/h, 0.49 to 0.52 at
 //!   100; the law's 0.73 and 0.61 keep the same distance from it as on a dry road. No rain tyre's figures were found.
@@ -35,6 +37,7 @@
 use lc_math::det64;
 
 use crate::config::TyresCompoundData;
+use crate::v4::belt::TyreConstruction;
 
 /// A tyre's grip once it slides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +52,8 @@ pub struct Slide {
 pub const SLICK: Slide = Slide { level: 0.70, fade_ms: 3.0 };
 /// A road tyre, on a dry road.
 pub const ROAD: Slide = Slide { level: 0.72, fade_ms: 12.0 };
+/// A tyre of the 1960s and 70s with a road tyre's rubber, on a dry road.
+pub const PERIOD: Slide = Slide { level: 0.87, fade_ms: 3.0 };
 /// Any tyre, on a wet road.
 pub const WET: Slide = Slide { level: 0.60, fade_ms: 8.0 };
 
@@ -65,6 +70,12 @@ impl Slide {
         // The heat law's own road and period tyres (`dry_overheat_sensitivity_for_compound`)
         let road_rubber = td.thermal_data.surface_heat_capacity <= 1200.0 && td.model_data.dy0 <= 1.30;
         if road_tread || road_rubber { ROAD } else { SLICK }
+    }
+
+    /// This tyre's, built as `construction`: a racing car's cross-ply with road rubber is of the 1960s or 70s.
+    #[must_use]
+    pub fn built(self, construction: TyreConstruction) -> Self {
+        if self == ROAD && construction == TyreConstruction::BiasSlick { PERIOD } else { self }
     }
 
     /// This tyre's at `wetness` (0..1).
@@ -91,7 +102,7 @@ mod tests {
 
     #[test]
     fn the_grip_leaves_its_peak_without_a_step_or_a_kink() {
-        for kind in [SLICK, ROAD, WET] {
+        for kind in [SLICK, ROAD, PERIOD, WET] {
             for v in [2.0, 20.0, 60.0] {
                 assert_eq!((kind.share(v, 0.5), kind.share(v, 1.0)), (1.0, 1.0));
                 assert!(1.0 - kind.share(v, 1.0 + 1e-6) < 1e-9 * v);
@@ -102,7 +113,7 @@ mod tests {
 
     #[test]
     fn faster_sliding_and_more_slip_never_grip_more() {
-        for kind in [SLICK, ROAD, WET, SLICK.at(0.5)] {
+        for kind in [SLICK, ROAD, PERIOD, WET, SLICK.at(0.5)] {
             for v in 0..60 {
                 for th in 10..60 {
                     let (v, th) = (f64::from(v), f64::from(th) * 0.1);
@@ -131,6 +142,8 @@ mod tests {
             (s + v * ROAD.share(v, 1000.0), w + v)
         });
         assert!((0.77..0.87).contains(&(kept / all)), "{}", kept / all);
+        // The old ones at 13 m/s, sideways on and locked
+        assert!((PERIOD.share(13.0, 1000.0) - 0.905).abs() < 0.04);
         // Any tyre at 13 m/s on a wet road, locked and at 45°
         assert!((WET.share(13.0, 1000.0) - 0.65).abs() < 0.04);
         assert!((WET.share(13.0 * 0.707, 5.0) - 0.80).abs() < 0.05, "{}", WET.share(13.0 * 0.707, 5.0));
@@ -151,8 +164,13 @@ mod tests {
         let mut t = named("Medium");
         (t.thermal_data.surface_heat_capacity, t.model_data.dy0) = (1200.0, 1.2);
         assert_eq!(Slide::dry(&t), ROAD);
+        // Which on a racing car's cross-ply is a period tyre's; its slicks stay slicks
+        for c in TyreConstruction::ALL {
+            let old = c == TyreConstruction::BiasSlick;
+            assert_eq!((ROAD.built(c), SLICK.built(c)), (if old { PERIOD } else { ROAD }, SLICK));
+        }
         // And any of them on standing water
-        for s in [SLICK, ROAD] {
+        for s in [SLICK, ROAD, PERIOD] {
             assert_eq!((s.at(0.0), s.at(1.0)), (s, WET));
         }
     }
