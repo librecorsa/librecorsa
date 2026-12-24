@@ -1,5 +1,3 @@
-import { DISCORD_ACTIVITY_ORIGIN, DISCORD_ACTIVITY_PROXY_HOST, DISCORD_PROXY_ZONE } from "./activity-origin.js";
-
 /**
  * The hosted cars and circuits are for librecorsa.org's own pages. A copy of the site elsewhere that loads them from
  * here, through a rewrite on its host (a vercel.json rewrite of /cars/* and /tracks/* to librecorsa.org, a Next.js or
@@ -20,10 +18,6 @@ import { DISCORD_ACTIVITY_ORIGIN, DISCORD_ACTIVITY_PROXY_HOST, DISCORD_PROXY_ZON
  *
  * What still loads:
  *   - librecorsa.org's own pages, its service worker and the game's workers;
- *   - the Discord Activity (cloudflare/activity-origin.js): its page's Referer or Origin, exactly
- *     https://1574463884960600114.discordsays.com; Discord's proxy for it in x-forwarded-host; and Discord's proxy
- *     Worker (CF-Worker: discordsays.com) only together with that Referer or Origin, because every Discord
- *     application's Activity proxy is that same Worker;
  *   - anything with no Referer and no Origin: the desktop app and the App Store app, which fetch these from their own
  *     code with neither (launcher/mirror.go, apple/LibreCorsa/GameServer.swift); browsers set to strip the Referer;
  *     the scripts; link previews;
@@ -70,7 +64,7 @@ const localHost = (name) =>
 function hostAllowed(value) {
   const host = value.trim().toLowerCase();
   const name = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0];
-  return OWN_HOSTS.includes(name) || name === DISCORD_ACTIVITY_PROXY_HOST || localHost(name);
+  return OWN_HOSTS.includes(name) || localHost(name);
 }
 
 /** A Referer or Origin */
@@ -83,21 +77,7 @@ function pageAllowed(value) {
     return false;
   }
   if (OWN_HOSTS.includes(url.hostname)) return url.protocol === "https:";
-  // The Discord Activity's page: its origin exactly (https, this application's host, no other port)
-  if (url.origin === DISCORD_ACTIVITY_ORIGIN) return true;
   return (url.protocol === "https:" || url.protocol === "http:") && localHost(url.hostname);
-}
-
-/** The request names the Discord Activity's page as where it came from (its Referer or its Origin) */
-function fromActivity(headers) {
-  if (headers.get("origin") === DISCORD_ACTIVITY_ORIGIN) return true;
-  const referer = headers.get("referer");
-  if (!referer) return false;
-  try {
-    return new URL(referer).origin === DISCORD_ACTIVITY_ORIGIN;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -109,10 +89,7 @@ export function proxyRefusal(headers) {
   const forwardedHost = headers.get("x-forwarded-host");
   if (forwardedHost && forwardedHost.split(",").some((host) => !hostAllowed(host))) return "proxied for another host";
   const worker = headers.get("cf-worker");
-  if (worker) {
-    const zone = worker.trim().toLowerCase();
-    if (!OWN_HOSTS.includes(zone) && !(zone === DISCORD_PROXY_ZONE && fromActivity(headers))) return "fetched by another zone's Worker";
-  }
+  if (worker && !OWN_HOSTS.includes(worker.trim().toLowerCase())) return "fetched by another zone's Worker";
   // Someone opening the file from a link elsewhere: the page that linked it is in the Referer, and that's fine
   if (headers.get("sec-fetch-mode") === "navigate") return null;
   const referer = headers.get("referer");
@@ -165,28 +142,24 @@ export function wafExpression() {
 
   const forwardedHost = `http.request.headers["x-forwarded-host"][0]`;
   const forwardedHostAllowed = either([
-    `${forwardedHost} in {${[...OWN_HOSTS, DISCORD_ACTIVITY_PROXY_HOST].map(q).join(" ")}}`,
+    `${forwardedHost} in {${OWN_HOSTS.map(q).join(" ")}}`,
     ...localTerms(forwardedHost, [""], ["", ":"]),
   ]);
-  const referer = "http.referer";
-  const origin = `http.request.headers["origin"][0]`;
-  // The Discord Activity's page (activity-origin.js): its Referer (with a path, so a longer host can't pass) or Origin
-  const activityReferer = `starts_with(${referer}, ${q(`${DISCORD_ACTIVITY_ORIGIN}/`)})`;
-  const fromActivity = `(${activityReferer} or ${origin} eq ${q(DISCORD_ACTIVITY_ORIGIN)})`;
   const proxied = either([
     `len(http.request.headers["x-vercel-id"]) > 0`,
     `(len(http.request.headers["x-forwarded-host"]) > 0 and not ${forwardedHostAllowed})`,
-    `(cf.worker.upstream_zone ne "" and not cf.worker.upstream_zone in {${OWN_HOSTS.map(q).join(" ")}} and not (cf.worker.upstream_zone eq ${q(DISCORD_PROXY_ZONE)} and ${fromActivity}))`,
+    `(cf.worker.upstream_zone ne "" and not cf.worker.upstream_zone in {${OWN_HOSTS.map(q).join(" ")}})`,
   ]);
 
+  const referer = "http.referer";
   const refererAllowed = either([
     ...OWN_HOSTS.map((host) => `starts_with(${referer}, ${q(`https://${host}/`)})`),
-    activityReferer,
     ...localTerms(referer, schemes, [":", "/"]),
     `starts_with(${referer}, "android-app://")`,
   ]);
+  const origin = `http.request.headers["origin"][0]`;
   const originAllowed = either([
-    `${origin} in {${["null", ...OWN_HOSTS.map((host) => `https://${host}`), DISCORD_ACTIVITY_ORIGIN].map(q).join(" ")}}`,
+    `${origin} in {${["null", ...OWN_HOSTS.map((host) => `https://${host}`)].map(q).join(" ")}}`,
     ...localTerms(origin, schemes, ["", ":"]),
     `starts_with(${origin}, "android-app://")`,
   ]);

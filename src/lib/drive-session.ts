@@ -321,7 +321,6 @@ import {
   type RungId,
   WEBGPU_UNBUILT_RUNGS,
 } from "@/lib/render/adaptive-quality";
-import { noteDrawnFrame } from "@/lib/render/frame-meter";
 import { pageBuild } from "@/lib/build-id";
 import { addContactShadow, seatContactShadow, setContactShadowUltra } from "@/lib/render/contact-shadow";
 import {
@@ -8198,7 +8197,6 @@ export class DriveSession {
       if (draw) {
         pendingDrawS = 0;
         lastDrawMs = nowMs;
-        noteDrawnFrame(nowMs);
       }
       if (appPhaseNow === "driving" && draw) startupMonitor?.frame(nowMs);
 

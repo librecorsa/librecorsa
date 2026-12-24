@@ -25,9 +25,6 @@
  *
  * /api is the game's online side (cloudflare/api): room codes, connection servers and the lap boards.
  *
- * discord.librecorsa.org, the Discord Activity's host, is this same Worker and build: what this answers there outside
- * /api gets that host's frame headers (cloudflare/activity-host.js), as its static files do (public/_headers).
- *
  * COEP_REPORT_ONLY (wrangler.jsonc vars, "off" by default) stages cross-origin isolation for every page before it is
  * enforced (docs/architecture/coi-audit.md): "on" adds `Cross-Origin-Embedder-Policy-Report-Only: require-corp` with a
  * reporting endpoint to what this Worker answers outside /api (the R2 files, /__migrate, the 404 page), and takes the
@@ -35,7 +32,6 @@
  */
 import { handleApi, handleScheduled } from "./api/index.ts";
 import { isHostedKey, PROXY_VARY, proxyRefusal, refusedResponse } from "./proxy-guard.js";
-import { isActivityHost, withActivityFrameHeaders } from "./activity-host.js";
 
 // Durable Object classes (wrangler.jsonc binds them)
 export { PresenceCounter, RaceServer, RoomServer } from "./api/index.ts";
@@ -51,9 +47,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === COEP_REPORT_PATH) return coepReport(request, env);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return handleApi(request, env, url);
-    const site = withCoepReportOnly(await serveSite(request, env, url), env, url);
-    // discord.librecorsa.org, the Discord Activity's host: its frame headers (cloudflare/activity-host.js); any other host as before
-    return isActivityHost(url) ? withActivityFrameHeaders(site) : site;
+    return withCoepReportOnly(await serveSite(request, env, url), env, url);
   },
   // The cron (wrangler.jsonc `triggers`): the anonymous usage reports added into the day's totals
   async scheduled(_controller, env, ctx) {

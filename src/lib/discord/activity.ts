@@ -27,12 +27,6 @@ export const DISCORD_APP_ID = "1574463884960600114";
 export const DISCORD_ACTIVITY_HOST = `${DISCORD_APP_ID}.discordsays.com`;
 
 /**
- * The host the Activity's URL mapping points at: the same build and /api as librecorsa.org, with frame headers that let
- * Discord's client show it (public/_headers, cloudflare/activity-host.js). Its own pages are never the Activity
- */
-export const DISCORD_ACTIVITY_SITE_HOST = "discord.librecorsa.org";
-
-/**
  * The pages Discord's client runs an Activity's frame in. Discord's documentation lists none; this is the list the
  * Embedded App SDK (@discord/embedded-app-sdk 2.5.0, its ALLOWED_ORIGINS) accepts messages from, without its own
  * staging and localhost entries
