@@ -44,7 +44,7 @@ export const IS_PAINT = 1;
 export const IS_GLASS = 2;
 export const IS_LAMP = 3;
 /** Bare metal and primer, crazed glass, and the hole where a lamp was (linear) */
-export const HURT_COLOR = { bare: [0.1, 0.1, 0.105], crazed: [0.22, 0.24, 0.24], hole: [0.012, 0.012, 0.013] } as const;
+export const HURT_COLOR = { bare: [0.13, 0.13, 0.135], crazed: [0.22, 0.24, 0.24], hole: [0.012, 0.012, 0.013] } as const;
 
 export interface TrafficUniforms {
   /** The picture the models share (white without one) */
@@ -187,10 +187,11 @@ float lcNoise( vec3 p ) {
 			lcRough = mix( lcRough, 0.8, lcGone );
 			lcMetal *= 1.0 - lcGone;
 		} else {
-			// (long scratches, and only the worst of it down to the metal)
-			float lcScratch = 0.65 * lcNoise( lcAt * vec3( 2.6, 95.0, 2.6 ) ) + 0.35 * lcNoise( lcAt * vec3( 11.0, 30.0, 11.0 ) );
-			float lcBare = lcIs == ${f(IS_PAINT)} ? smoothstep( 0.66, 0.8, lcHurt * lcHurt * ( 0.3 + 1.05 * lcScratch ) ) : 0.0;
-			diffuseColor.rgb = mix( diffuseColor.rgb, ${glsl(HURT_COLOR.bare)}, lcBare * 0.8 ) * ( 1.0 - 0.4 * lcHurt * lcNoise( lcAt * 5.0 ) );
+			// (thin scratches along the car, here and there where it was hit hardest)
+			float lcLines = 0.7 * lcNoise( lcAt * vec3( 1.7, 210.0, 1.7 ) ) + 0.3 * lcNoise( lcAt * vec3( 5.0, 70.0, 5.0 ) );
+			float lcThere = smoothstep( 0.5, 0.95, lcHurt ) * smoothstep( 0.35, 0.7, lcNoise( lcAt * 4.3 ) );
+			float lcBare = lcIs == ${f(IS_PAINT)} ? lcThere * smoothstep( 0.5, 0.68, lcLines ) : 0.0;
+			diffuseColor.rgb = mix( diffuseColor.rgb, ${glsl(HURT_COLOR.bare)}, lcBare * 0.6 ) * ( 1.0 - 0.4 * lcHurt * lcNoise( lcAt * 5.0 ) );
 			lcRough = mix( lcRough, 0.6, max( lcBare, 0.5 * lcHurt ) );
 		}
 	}`,

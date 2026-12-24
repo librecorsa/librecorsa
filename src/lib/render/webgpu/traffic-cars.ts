@@ -130,7 +130,7 @@ registerNodePatch("traffic-cars", (material, ...args) => {
           positionLocal.assign(at.add(shift.xyz));
         });
         hurt.assign(vec4(at, shift.w));
-      })().toStack();
+      }, "void")();
     },
     // The motion vectors: three takes last frame's place from the same slot, which may have been another car's
     after: (_self, _result, builder) => {
@@ -165,14 +165,15 @@ registerNodePatch("traffic-cars", (material, ...args) => {
               metal.mulAssign(float(1.0).sub(gone));
             })
             .Else(() => {
-              // (long scratches, and only the worst of it down to the metal)
-              const scratch = noise(hurt.xyz.mul(vec3(2.6, 95.0, 2.6))).mul(0.65).add(noise(hurt.xyz.mul(vec3(11.0, 30.0, 11.0))).mul(0.35));
-              const bare = select(what.equal(IS_PAINT), smoothstep(0.66, 0.8, hurt.w.mul(hurt.w).mul(scratch.mul(1.05).add(0.3))), 0.0).toVar();
-              diffuseColor.rgb.assign(mix(diffuseColor.rgb, colour(HURT_COLOR.bare), bare.mul(0.8)).mul(float(1.0).sub(hurt.w.mul(noise(hurt.xyz.mul(5.0))).mul(0.4))));
+              // (thin scratches along the car, here and there where it was hit hardest)
+              const lines = noise(hurt.xyz.mul(vec3(1.7, 210.0, 1.7))).mul(0.7).add(noise(hurt.xyz.mul(vec3(5.0, 70.0, 5.0))).mul(0.3));
+              const there = smoothstep(0.5, 0.95, hurt.w).mul(smoothstep(0.35, 0.7, noise(hurt.xyz.mul(4.3))));
+              const bare = select(what.equal(IS_PAINT), there.mul(smoothstep(0.5, 0.68, lines)), 0.0).toVar();
+              diffuseColor.rgb.assign(mix(diffuseColor.rgb, colour(HURT_COLOR.bare), bare.mul(0.6)).mul(float(1.0).sub(hurt.w.mul(noise(hurt.xyz.mul(5.0))).mul(0.4))));
               rough.assign(mix(rough, 0.6, max(bare, hurt.w.mul(0.5))));
             });
         });
-      })().toStack();
+      }, "void")();
       surfaces.set(self, { rough, metal });
     },
   });
