@@ -16,7 +16,8 @@ import { copiedWhenDrawn } from "./viewport-copy";
  *
  * 1. inject  expands each spawn into its `count` particles (hashed jitter) in its group's ring of slots
  * 2. update  moves every live particle: the air takes its velocity (wind across, `rise` up) at its drag rate, gravity
- *            pulls, and one that bounces comes off the road at its spawn's height, losing speed until it lies still
+ *            pulls, and one that bounces comes off its spawn's road (a height and a slope), losing speed until it lies
+ *            still on it
  *
  * and the draws read the same buffers: soft puffs (lit by the sun round a sphere's normal, the lamps and the beams,
  * fading against the scene's depth), glowing streaks stretched along their motion, and solid chunks. A group draws only the slots its ring has reached, and nothing once all are long dead.
@@ -101,8 +102,9 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
   const arr = () => storage(new THREE.StorageInstancedBufferAttribute(total, 4), "vec4", total) as N;
   const P = arr(); // position, age
   const V = arr(); // velocity, life (0: dead)
-  const S = arr(); // size at birth, at death, opacity, the road's height under it
-  const R = arr(); // spin, spin rate, glow, glow fade
+  // (a soft puff's road is level; the others' a plane, by its height at the world's origin and its slope along X and Z)
+  const S = arr(); // size at birth, at death, opacity, the road's height
+  const R = arr(); // spin, spin rate, then a soft puff's glow and glow fade or the others' road's slope
   const C = arr(); // colour, then a soft puff's lighting share (0: the spray's) or a glow streak's trail flag
   const F = arr(); // drag, gravity, rise, bounce
   const recAttr = new THREE.StorageInstancedBufferAttribute(MAX_RECORDS * REC, 4);
@@ -160,20 +162,25 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
     const vel = v.xyz.add(vec3(uWind.x, f.z, uWind.y).sub(v.xyz).mul(take)).toVar();
     vel.y.subAssign(f.y.mul(uDt));
     const pos = p.xyz.add(vel.mul(uDt)).toVar();
-    const ground = S.element(instanceIndex).w;
+    // (only what isn't soft bounces, so its R holds the road's slope)
+    const slope = R.element(instanceIndex).zw.toVar();
+    const ground = S.element(instanceIndex).w.add(dot(slope, pos.xz)).toVar();
     If(f.w.greaterThan(0.0).and(pos.y.lessThan(ground)), () => {
       pos.y.assign(ground);
-      If(vel.y.lessThan(0.0), () => {
-        vel.y.assign(vel.y.negate().mul(f.w));
+      // How fast it leaves the road under it: on a slope, not its speed up
+      const away = vel.y.sub(dot(slope, vel.xz)).toVar();
+      If(away.lessThan(0.0), () => {
+        away.assign(away.negate().mul(f.w));
         vel.x.mulAssign(0.62);
         vel.z.mulAssign(0.62);
       });
       // Too slow to leave the road again: it slides to a stop
-      If(vel.y.lessThan(0.45), () => {
-        vel.y.assign(0);
+      If(away.lessThan(0.45), () => {
+        away.assign(0);
         vel.x.mulAssign(exp(uDt.mul(-7.0)));
         vel.z.mulAssign(exp(uDt.mul(-7.0)));
       });
+      vel.y.assign(away.add(dot(slope, vel.xz)));
     });
     P.element(instanceIndex).assign(vec4(pos, age));
     V.element(instanceIndex).assign(vec4(vel, v.w));
@@ -476,11 +483,13 @@ export function createGpuParticles(opts: GpuParticlesOptions, reversedDepth: boo
       recs[o + 8] = s.size0;
       recs[o + 9] = s.size1;
       recs[o + 10] = s.alpha;
-      recs[o + 11] = s.ground;
+      // (a soft puff's road is level and its last two slots carry its glow; the others' slope takes them)
+      const soft = g === "soft";
+      recs[o + 11] = soft ? s.ground : s.ground - s.groundSlopeX * s.x - s.groundSlopeZ * s.z;
       recs[o + 12] = s.spin;
       recs[o + 13] = s.spinRate;
-      recs[o + 14] = s.glow;
-      recs[o + 15] = s.glowFade;
+      recs[o + 14] = soft ? s.glow : s.groundSlopeX;
+      recs[o + 15] = soft ? s.glowFade : s.groundSlopeZ;
       recs[o + 16] = s.r;
       recs[o + 17] = s.g;
       recs[o + 18] = s.b;

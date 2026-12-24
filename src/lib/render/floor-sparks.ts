@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CarTelemetry, PlankContactTelemetry } from "@/types/f1";
+import { createGroundHit, type GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { drainPlankContact, newPlankContact, PLANK_FAR_M, PLANK_OUTLINE_MAX } from "@/lib/sim/plank-contact";
 import { newSpawn, type GpuParticleSink } from "./gpu-particles-gpu";
 import { fxTest } from "./fx-test";
@@ -42,6 +43,21 @@ const _heat = new THREE.Color();
 /** The sparks' speed along the car's heading, as a share of the car's: they trail it */
 const TRAIL_SHARE_MIN = 0.3;
 const TRAIL_SHARE_MAX = 0.7;
+/** How long a spark lives (s): between the first and the second */
+const LIFE_MIN_S = 0.3;
+const LIFE_MAX_S = 0.65;
+/** What a spark keeps of its speed along the road, and of its fall, when it skips off it (webgpu/gpu-particles.ts, too) */
+const SKIP_ALONG = 0.62;
+const SKIP_UP = 0.45;
+/**
+ * The road ahead, which the sparks fly over: read at the car and at this many places on, as far as a spark can get. A
+ * place that is this far (m a metre) off the slope before it is no road of the car's (a hole, a bridge's deck): the
+ * slope carries on
+ */
+const ROAD_AHEAD = 6;
+const ROAD_STEP_MAX = 0.3;
+/** The ground is looked for this far above where the slope puts it (m) */
+const ROAD_PROBE_UP_M = 1;
 
 /** The car the sparks come from: its pose, forward speed and its plank's contact */
 export interface SparkingCar {
@@ -168,7 +184,8 @@ export class FloorSparks {
   private readonly cameraVel = new THREE.Vector3();
   private readonly velocities = Array.from({ length: SPARK_COUNT }, () => new THREE.Vector3());
   private readonly lives = new Float32Array(SPARK_COUNT);
-  private readonly grounds = new Float32Array(SPARK_COUNT);
+  /** The road each spark flies over, a plane: its height at the world's origin (m), and its slope along X and along Z */
+  private readonly roads = new Float64Array(SPARK_COUNT * 3);
   private next = 0;
   private readonly fwd = new THREE.Vector3();
   private readonly left = new THREE.Vector3();
@@ -178,10 +195,18 @@ export class FloorSparks {
    */
   gpuSink: GpuParticleSink | null = null;
   private readonly gpuSpawn = newSpawn();
-  /** Whether the car scraped lately, and where (the heaviest contact, on the road): Ultra lights the road there */
+  /** Whether the car scraped lately, and where on the road under it (the heaviest contact): Ultra lights the road there */
   scraping = false;
   readonly contact = new THREE.Vector3();
+  /** The same place in the car's frame: the light on the road is under the car as long as it shows, and moves with it */
+  private readonly contactOnCar = new THREE.Vector3();
   private scrapeHeldS = 0;
+  /** The road's height (m) at the car and every `roadStepM` ahead of it, for the sparks this frame throws */
+  private readonly roadY = new Float64Array(ROAD_AHEAD + 1);
+  private roadStepM = 1;
+  private readonly roadHit = createGroundHit();
+  /** What `roadAhead` gives: the road's slope along X and along Z (m a metre) */
+  private readonly slope = { x: 0, z: 0 };
   /** Whether the last frame had a car: the first frame it has one again only drains its window */
   private attached = false;
 
@@ -199,9 +224,10 @@ export class FloorSparks {
 
   /**
    * Emits from `car` where its plank touched since the last call (null: nothing emits) and moves the sparks already in
-   * the air. `body`: the drawn body's plank ends, when its plank is not at the vehicle model's probe points
+   * the air. `body`: the drawn body's plank ends, when its plank is not at the vehicle model's probe points. `ground`: the
+   * road they fly over (null: it goes on as steep as the car stands)
    */
-  update(dt: number, car: SparkingCar | null, body: DrawnPlank | null = null): void {
+  update(dt: number, car: SparkingCar | null, body: DrawnPlank | null = null, ground: GroundQuery | null = null): void {
     let emitted = 0;
     const c = car?.telemetry.plankContact;
     // Back from a menu, a replay or a car with no sparks, the window holds whatever the plank did meanwhile: the first
@@ -215,16 +241,17 @@ export class FloorSparks {
       if (window?.outline && window.outline.count > 0) {
         // The plank's outline: the skids, where they are on the road
         const total = outlineSparkCounts(window, car.vxMs, SPARK_CLEARANCE_M, _outlineCounts);
-        if (total > 0) emitted = this.emitOutline(car, window, body);
+        if (total > 0) emitted = this.emitOutline(car, window, body, ground, Math.min(1, MAX_SPARKS_PER_FRAME / total));
       } else if (window && window.count > 0) {
         const total = plankSparkCounts(window, car.vxMs, SPARK_CLEARANCE_M, _counts);
-        if (total > 0) emitted = this.emit(car, window, body);
+        if (total > 0) emitted = this.emit(car, window, body, ground);
       }
     }
     // The window is read: drained, so the next frame sees only what is new
     if (c) drainPlankContact(c);
     this.scrapeHeldS = emitted > 0 ? SCRAPE_HOLD_S : Math.max(0, this.scrapeHeldS - dt);
     this.scraping = !!car && this.scrapeHeldS > 0;
+    if (car) this.contact.copy(this.contactOnCar).applyQuaternion(car.worldQuaternion).add(car.worldPosition);
 
     for (let i = 0; i < SPARK_COUNT; i++) {
       if (this.lives[i] > 0) {
@@ -235,12 +262,17 @@ export class FloorSparks {
         this.positions[i * 3 + 2] += v.z * dt;
         v.y -= 9.81 * dt;
         // Skipping off the road, as the GPU's do
-        if (this.positions[i * 3 + 1] < this.grounds[i]) {
-          this.positions[i * 3 + 1] = this.grounds[i];
-          if (v.y < 0) {
-            v.y *= -0.45;
-            v.x *= 0.62;
-            v.z *= 0.62;
+        const slopeX = this.roads[i * 3 + 1];
+        const slopeZ = this.roads[i * 3 + 2];
+        const roadY = this.roads[i * 3] + slopeX * this.positions[i * 3] + slopeZ * this.positions[i * 3 + 2];
+        if (this.positions[i * 3 + 1] < roadY) {
+          this.positions[i * 3 + 1] = roadY;
+          // (how fast it leaves the road under it: on a slope, not its speed up)
+          const away = v.y - slopeX * v.x - slopeZ * v.z;
+          if (away < 0) {
+            v.x *= SKIP_ALONG;
+            v.z *= SKIP_ALONG;
+            v.y = -away * SKIP_UP + slopeX * v.x + slopeZ * v.z;
           }
         }
       }
@@ -309,12 +341,74 @@ export class FloorSparks {
     return w;
   }
 
+  /** Reads the road ahead of `car`, as far as its sparks can get: into `roadY`, every `roadStepM` */
+  private readRoad(car: SparkingCar, ground: GroundQuery | null): void {
+    const { x: fx, y: fy, z: fz } = this.fwd;
+    const level = Math.max(0.1, Math.hypot(fx, fz));
+    const step = Math.max(1, (Math.abs(car.vxMs) * TRAIL_SHARE_MAX * LIFE_MAX_S) / ROAD_AHEAD);
+    const at = car.worldPosition;
+    // (as steep as the car stands, until the road says otherwise)
+    let slope = fy / level;
+    let y = at.y;
+    this.roadStepM = step;
+    for (let j = 0; j <= ROAD_AHEAD; j++) {
+      const on = j * step;
+      const guess = j > 0 ? y + slope * step : y;
+      const found = ground?.query(at.x + (fx / level) * on, at.z + (fz / level) * on, guess + ROAD_PROBE_UP_M, this.roadHit) ?? false;
+      const read = found && Math.abs(this.roadHit.height - guess) <= ROAD_STEP_MAX * step ? this.roadHit.height : guess;
+      if (j > 0) slope = (read - y) / step;
+      this.roadY[j] = y = read;
+    }
+  }
+
+  /** The road's height (m) `on` metres ahead of the car, of what `readRoad` read (behind it: as the first stretch goes) */
+  private roadHeight(on: number): number {
+    const t = on / this.roadStepM;
+    const j = THREE.MathUtils.clamp(Math.floor(t), 0, ROAD_AHEAD - 1);
+    return this.roadY[j] + (t - j) * (this.roadY[j + 1] - this.roadY[j]);
+  }
+
+  /**
+   * The slope of the road a spark flies over, thrown `z` metres ahead of the car and getting `farM` on in its life: along
+   * the car, straight from where it leaves to where it dies, which stays within centimetres of a road that bends between
+   * the two; across it, as the car stands. Into `slope`
+   */
+  private roadAhead(z: number, farM: number): { readonly x: number; readonly z: number } {
+    const far = Math.max(1, farM);
+    const along = (this.roadHeight(z + far) - this.roadHeight(z)) / far;
+    const { fwd: f, left: l, slope } = this;
+    const fLevel = Math.max(0.1, Math.hypot(f.x, f.z));
+    const lLevel = Math.max(0.1, Math.hypot(l.x, l.z));
+    const across = l.y / lLevel;
+    // The plane with that slope along the car and that one across it
+    slope.x = (along * f.x) / fLevel + (across * l.x) / lLevel;
+    slope.z = (along * f.z) / fLevel + (across * l.z) / lLevel;
+    return slope;
+  }
+
+  /** Throws one spark from `at`, on the road `z` metres ahead of the car's middle */
+  private throwSpark(car: SparkingCar, at: THREE.Vector3, z: number): void {
+    const { fwd: forward, left } = this;
+    const share = TRAIL_SHARE_MIN + (TRAIL_SHARE_MAX - TRAIL_SHARE_MIN) * Math.random();
+    const along = car.vxMs * share;
+    const rise = 0.5 + Math.random() * 2;
+    const sideways = (Math.random() - 0.5) * 2.4;
+    const life = LIFE_MIN_S + Math.random() * (LIFE_MAX_S - LIFE_MIN_S);
+    const vx = forward.x * along + _up.x * rise + left.x * sideways;
+    const vy = forward.y * along + _up.y * rise + left.y * sideways;
+    const vz = forward.z * along + _up.z * rise + left.z * sideways;
+    const slope = this.roadAhead(z, along * life);
+    if (this.gpuSink) this.spawnGpu(this.gpuSink, at, vx, vy, vz, slope, life);
+    else this.spawnCpu(at, vx, vy, vz, slope, life);
+  }
+
   /** Throws the sparks owed (`_counts`) from each point of `w`, on the road under it; returns how many */
-  private emit(car: SparkingCar, w: PlankContactTelemetry, body: DrawnPlank | null): number {
+  private emit(car: SparkingCar, w: PlankContactTelemetry, body: DrawnPlank | null, ground: GroundQuery | null): number {
     const q = car.worldQuaternion;
-    const forward = this.fwd.set(0, 0, 1).applyQuaternion(q);
-    const left = this.left.set(1, 0, 0).applyQuaternion(q);
-    const up = _up.set(0, 1, 0).applyQuaternion(q);
+    this.fwd.set(0, 0, 1).applyQuaternion(q);
+    this.left.set(1, 0, 0).applyQuaternion(q);
+    _up.set(0, 1, 0).applyQuaternion(q);
+    this.readRoad(car, ground);
     let heaviest = -1;
     let thrown = 0;
     for (let k = 0; k < w.count; k++) {
@@ -336,16 +430,7 @@ export class FloorSparks {
         // Across the plank: its whole width from a centre point, the touching side's half from a corner
         const x = w.count === 4 ? px * Math.random() : (Math.random() * 2 - 1) * w.halfWidthM;
         _local.set(x, roadY, z).applyQuaternion(q).add(car.worldPosition);
-        const ground = _local.y;
-        const share = TRAIL_SHARE_MIN + (TRAIL_SHARE_MAX - TRAIL_SHARE_MIN) * Math.random();
-        const along = car.vxMs * share;
-        const rise = 0.5 + Math.random() * 2;
-        const sideways = (Math.random() - 0.5) * 2.4;
-        const vx = forward.x * along + up.x * rise + left.x * sideways;
-        const vy = forward.y * along + up.y * rise + left.y * sideways;
-        const vz = forward.z * along + up.z * rise + left.z * sideways;
-        if (this.gpuSink) this.spawnGpu(this.gpuSink, _local, vx, vy, vz, ground);
-        else this.spawnCpu(_local, vx, vy, vz, ground);
+        this.throwSpark(car, _local, z);
       }
       thrown += n;
     }
@@ -353,24 +438,23 @@ export class FloorSparks {
       const k = heaviest;
       const pz = w.points[3 * k + 2];
       const clear = w.minClearanceM[k] < PLANK_FAR_M ? THREE.MathUtils.clamp(w.minClearanceM[k], -0.03, 0.05) : 0;
-      this.contact
-        .set(w.count === 4 ? w.points[3 * k] : 0, w.points[3 * k + 1] - clear, body ? (pz > 0 ? body.frontZ : body.rearZ) : pz)
-        .applyQuaternion(q)
-        .add(car.worldPosition);
+      this.contactOnCar.set(w.count === 4 ? w.points[3 * k] : 0, w.points[3 * k + 1] - clear, body ? (pz > 0 ? body.frontZ : body.rearZ) : pz);
     }
     return thrown;
   }
 
   /**
    * Throws the sparks owed (`_outlineCounts`) from each skid of `w`'s outline, on the road under it; returns how many.
-   * `body`: the drawn plank's ends, onto which the outline's span is laid end to end
+   * `body`: the drawn plank's ends, onto which the outline's span is laid end to end. `scale`: the share of them the
+   * frame can throw, each skid giving up as much, so a burst at both ends isn't all at the front
    */
-  private emitOutline(car: SparkingCar, w: PlankContactTelemetry, body: DrawnPlank | null): number {
+  private emitOutline(car: SparkingCar, w: PlankContactTelemetry, body: DrawnPlank | null, ground: GroundQuery | null, scale: number): number {
     const o = w.outline!;
     const q = car.worldQuaternion;
-    const forward = this.fwd.set(0, 0, 1).applyQuaternion(q);
-    const left = this.left.set(1, 0, 0).applyQuaternion(q);
-    const up = _up.set(0, 1, 0).applyQuaternion(q);
+    this.fwd.set(0, 0, 1).applyQuaternion(q);
+    this.left.set(1, 0, 0).applyQuaternion(q);
+    _up.set(0, 1, 0).applyQuaternion(q);
+    this.readRoad(car, ground);
     let zMin = Infinity;
     let zMax = -Infinity;
     for (let k = 0; k < o.count; k++) {
@@ -381,7 +465,7 @@ export class FloorSparks {
     let heaviest = -1;
     let thrown = 0;
     for (let k = 0; k < o.count; k++) {
-      const owed = _outlineCounts[k];
+      const owed = _outlineCounts[k] * scale;
       let n = Math.floor(owed) + (Math.random() < owed - Math.floor(owed) ? 1 : 0);
       n = Math.min(n, MAX_SPARKS_PER_FRAME - thrown);
       if (n <= 0) continue;
@@ -390,47 +474,36 @@ export class FloorSparks {
       const z = toBody(o.points[3 * k + 2]);
       const clear = o.minClearanceM[k] < PLANK_FAR_M ? THREE.MathUtils.clamp(o.minClearanceM[k], -0.03, 0.05) : 0;
       const roadY = py - clear;
-      if (owed > (heaviest >= 0 ? _outlineCounts[heaviest] : 0)) heaviest = k;
+      if (_outlineCounts[k] > (heaviest >= 0 ? _outlineCounts[heaviest] : 0)) heaviest = k;
       for (let i = 0; i < n; i++) {
         _local.set(px + (Math.random() * 2 - 1) * SKID_HALF_WIDTH_M, roadY, z).applyQuaternion(q).add(car.worldPosition);
-        const ground = _local.y;
-        const share = TRAIL_SHARE_MIN + (TRAIL_SHARE_MAX - TRAIL_SHARE_MIN) * Math.random();
-        const along = car.vxMs * share;
-        const rise = 0.5 + Math.random() * 2;
-        const sideways = (Math.random() - 0.5) * 2.4;
-        const vx = forward.x * along + up.x * rise + left.x * sideways;
-        const vy = forward.y * along + up.y * rise + left.y * sideways;
-        const vz = forward.z * along + up.z * rise + left.z * sideways;
-        if (this.gpuSink) this.spawnGpu(this.gpuSink, _local, vx, vy, vz, ground);
-        else this.spawnCpu(_local, vx, vy, vz, ground);
+        this.throwSpark(car, _local, z);
       }
       thrown += n;
     }
     if (heaviest >= 0) {
       const k = heaviest;
       const clear = o.minClearanceM[k] < PLANK_FAR_M ? THREE.MathUtils.clamp(o.minClearanceM[k], -0.03, 0.05) : 0;
-      this.contact
-        .set(o.points[3 * k], o.points[3 * k + 1] - clear, toBody(o.points[3 * k + 2]))
-        .applyQuaternion(q)
-        .add(car.worldPosition);
+      this.contactOnCar.set(o.points[3 * k], o.points[3 * k + 1] - clear, toBody(o.points[3 * k + 2]));
     }
     return thrown;
   }
 
-  private spawnCpu(at: THREE.Vector3, vx: number, vy: number, vz: number, ground: number): void {
+  private spawnCpu(at: THREE.Vector3, vx: number, vy: number, vz: number, slope: { readonly x: number; readonly z: number }, life: number): void {
     const idx = this.next % SPARK_COUNT;
     this.next++;
     this.positions[idx * 3] = at.x;
     this.positions[idx * 3 + 1] = at.y + 0.02;
     this.positions[idx * 3 + 2] = at.z;
     this.velocities[idx].set(vx, vy, vz);
-    this.grounds[idx] = ground;
-    // As long as Ultra's (spawnGpu), so both show a strike for as long
-    this.lives[idx] = 0.3 + Math.random() * 0.35;
+    this.roads[idx * 3] = at.y - slope.x * at.x - slope.z * at.z;
+    this.roads[idx * 3 + 1] = slope.x;
+    this.roads[idx * 3 + 2] = slope.z;
+    this.lives[idx] = life;
   }
 
   /** Ultra: a titanium spark on the GPU, white-hot and cooling to orange, drawn as its trail, skipping off the road */
-  private spawnGpu(sink: GpuParticleSink, at: THREE.Vector3, vx: number, vy: number, vz: number, ground: number): void {
+  private spawnGpu(sink: GpuParticleSink, at: THREE.Vector3, vx: number, vy: number, vz: number, slope: { readonly x: number; readonly z: number }, life: number): void {
     const g = this.gpuSpawn;
     g.x = at.x;
     g.y = at.y + 0.02;
@@ -438,8 +511,10 @@ export class FloorSparks {
     g.vx = vx;
     g.vy = vy;
     g.vz = vz;
-    g.ground = ground + 0.01;
-    g.life = 0.3 + Math.random() * 0.35;
+    g.ground = at.y + 0.01;
+    g.groundSlopeX = slope.x;
+    g.groundSlopeZ = slope.z;
+    g.life = life;
     g.size0 = 0.022;
     g.size1 = 0.016;
     g.alpha = 1;
@@ -455,7 +530,7 @@ export class FloorSparks {
     g.drag = 0.6;
     g.gravity = 9.81;
     g.rise = 0;
-    g.bounce = 0.45;
+    g.bounce = SKIP_UP;
     g.trail = 1;
     g.count = sink.thicken.sparks;
     g.posJitter = 0.03;
