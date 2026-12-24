@@ -1,15 +1,17 @@
 [
   {
     "date": "2026-12-25",
-    "title": "New physics for every car, lap times start again, new cars and circuits, a better picture, faster loading, a redesigned interface and Japanese",
+    "title": "New physics for every car, lap times start again, a city to roam freely, new cars and circuits, a better picture, faster loading, a redesigned interface and Japanese",
     "items": [
       "LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI cars now run on it. The old physics is gone.",
       "All lap times start again: the online leaderboards, your personal bests and this week's challenge. The cars drive differently, so old times can't be compared. The new boards are Physics V4, and the V1, V2 and V3 boards are still there to read in each board's version picker.",
       "Each lap board is now one car's: the board of every car is gone.",
       "Added the LC-GT3, my own GT3 car, to the GT class: a front-engined 5.4 L V8 with side exhausts, ten liveries, a full cockpit, and doors and a bonnet that open. Its engine sound is mixed from recordings by Pessio Garage and iballobar13, used with permission. It joins the open races from 11 January 2027.",
+      "Added free roam: a new button on the title screen puts you in a city to drive around, alone or with friends in a private room. Nothing is timed as a lap and there are no races or lap boards there. The streets have traffic and people on the pavements, a street map takes the place of the circuit map, there are speed traps and street sprints, crashes damage your car and theirs, and the windows light up at night. The city is the downtown of Town13 by the CARLA team (CC BY 4.0). It downloads about 150 MB the first time and needs a computer: phones, tablets and headsets don't have enough memory for it.",
       "If your device can't run the physics in real time, a lap that falls behind the clock (by a second or more, and by more than 2% of the lap) stays yours but doesn't go on the online boards.",
       "Online rooms have no AI cars for now: they can't drive on the new physics there yet. AI races are not affected. A private room says why, to the host and to the guests.",
       "In your first laps you will notice that tyres heat up and wear in full, and that a hard lock-up leaves a flat spot that stays until you change tyres, which in a race means a pit stop. A setup you saved is still there but may need another look.",
+      "New on the setup sheets: Front third inerter and Rear third inerter (LC26, LC25, F1 2007, the Hypercars, Oreca 07 and MTracing 496R), Front damper knee and Rear damper knee (every car but the two road cars), and Diff power ramp and Diff coast ramp (every car but the LC26, LC25, F1 2007, the GT3s and the two road cars).",
       "Tyres slide and can be caught: past its limit a tyre loses grip the faster it slides, whether it slides sideways, locks or spins, on slicks, road tyres and wet roads.",
       "Locked wheels brake much worse than wheels that still turn, and a locked wheel gets as hot as it would in life.",
       "After a jump or over a crest, a car's floor, nose, sills and tail now meet the road instead of going into it.",
@@ -32,7 +34,7 @@
       "Added a Telemetry HUD layout with tyre, car, hybrid, driver aid and lap readings along the edges of the screen.",
       "Added a performance overlay in place of the frame rate counter, with Off, Basic, Medium and Advanced levels, under Settings > Display > Graphics and in the pause menu.",
       "A few HUD readings the new physics doesn't provide yet, such as engine power, brake core temperature, pad friction and the energy left for the lap, show a dash or stay empty for now.",
-      "Motion rigs and dashboards now get the car's real pitch and roll. Both always read zero before.",
+      "Motion rigs and dashboards now get the car's real pitch and roll. Both always read zero before. Dashboards over UDP also get the rev limiter, the shift point and the number of gears.",
       "Loading: a return visit should rarely download the car and circuit again, large models no longer crawl in, a first run shows the controls setup as soon as the car is in, and Ultra no longer sits idle for four seconds at the end of its loading.",
       "Picture: haze on the horizon and a glow round the sun, warmer golden hour, brighter rain by day, a grey sky behind overcast cloud, smoother volumetric clouds, a shadow under every car even on Low, better lit tree crowns, and headlights that no longer burn barriers and the wet road white. The white grains on car paint are gone.",
       "Redesigned the home page, the title menu, the circuit and car browsers, the race notices on the HUD and Settings. The Simple and Advanced views are gone: every setting now shows, in eight groups, with a search box.",
@@ -58,14 +60,13 @@
       "Force feedback now works on the Thrustmaster TS-PC Racer on Windows, thanks to a fix by Moamen Mostafa.",
       "I greyed out the settings that can't do anything with the controls or driving aids you're using, and each one says why. A steering or pedal help set to 0 % is now really off.",
       "With a controller's steering assist off, I made the stick give less lock the faster you go, instead of full lock at any speed.",
-      "I fixed long freezes on Windows on the title screen and when you change cars.",
-      "Added free roam: a new button on the title screen puts you in a city to drive around, alone or with friends in a private room. Nothing is timed as a lap and there are no races or lap boards there. The streets have traffic and people on the pavements, a street map takes the place of the circuit map, there are speed traps and street sprints, crashes damage your car and theirs, and the windows light up at night. The city is the downtown of Town13 by the CARLA team (CC BY 4.0). It downloads about 150 MB the first time and needs a computer: phones, tablets and headsets don't have enough memory for it.",
+      "I fixed long freezes in Chrome and Edge on Windows on the title screen and when you change cars.",
       "Added fifteen classical pieces to the music (Chopin, Bach, Liszt, Offenbach, Vivaldi and marches). Music now starts again after a call or another app stopped it, shows in your system's media controls, and its shuffle carries on from your last visit. Phones and slow connections download lighter copies.",
       "Added Music replay: a switch on the replay bar that changes the camera in time with the music. Exported clips can carry the music too.",
       "Trees no longer change their detail all at once as you get closer, and their shadows no longer pop in. The grid boxes in Las Vegas are white and yellow again."
     ],
-    "commits": 1455,
-    "lastSha": "809ec169aec489fb9480951f50c9a0f9aa1bb4d7"
+    "commits": 1456,
+    "lastSha": "bc9e69ab79057af7a9842a7f67309b42abf6eb60"
   },
   {
     "date": "2026-12-14",
