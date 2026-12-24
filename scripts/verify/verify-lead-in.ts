@@ -9,6 +9,8 @@
  *   pause (no driving time) holding it, a reset ending it at once.
  * - The force: nothing while it counts, rising without a step back to full over the ramp after GO, full with no lead-in;
  *   `scaleFfbShaped` fades the force, the 500 Hz samples and the vibrations, and leaves a full-strength frame as it is.
+ * - A wheel, on the bridge and on WebHID: nothing is sent through the countdown with a car in a hard corner, then the
+ *   force comes in without a step to what it is with no lead-in; the worker is told the same (`prepareStep`).
  * - The run-up: 3 s of driving behind the start, at the start's speed or slower through a corner, capped on a short lap.
  * - On the Test Pad (CC0, in the repository), for both car models: drawn from the run-up to the start without a jump,
  *   on the road, and exactly the sim's own pose at GO.
@@ -19,6 +21,9 @@ import * as THREE from "three";
 import { LEAD_IN_FFB_RAMP_S, LEAD_IN_GO_S, LEAD_IN_RUN_UP_STEP_S, LEAD_IN_S, LeadIn, leadInBackM, leadInRunUp, leadInShown } from "../../src/lib/sim/lead-in";
 import { LeadInPose } from "../../src/lib/render/lead-in-pose";
 import { scaleFfbShaped, type FfbShaped } from "../../src/lib/input/ffb-shaper";
+import { WheelFfbClient } from "../../src/lib/input/wheel-ffb";
+import { DEFAULT_WHEEL_SETTINGS } from "../../src/lib/input/device-input";
+import type { CarTelemetry } from "../../src/types/f1";
 import type { SimulatorCar } from "../../src/lib/sim/simulator-car";
 import { createLc25Sim } from "../../src/lib/sim/f12025-car/Lc25Sim";
 import { F1Physics2026 } from "../../src/lib/f1-physics-2026";
@@ -121,6 +126,73 @@ console.log("\nForce fade");
     `${half.force} [${half.subframes!.join(", ")}]`
   );
   check("the frame it was given is untouched", frame.force === 0.8 && frame.subframes!.join(",") === "0.5,-0.25,1");
+}
+
+// ---- A wheel through a lead-in, as the session drives it (forceScale set, not driving while it counts)
+console.log("\nWheel");
+{
+  const tel = {
+    speedKmh: 197, steering: 0.3, rpm: 6000, gear: 4, throttle: 0, brake: 0, lateralG: 2, longitudinalG: 0,
+    ffbTorqueNorm: 0.8, tireSlipRatio: [0.8, 0.8, 0.7, 0.7], wheelSlipRatios: [0, 0, 0, 0], wheelSlipAnglesDeg: [3, 3, 3, 3],
+    wheelLoadsN: [5000, 5000, 6000, 6000], wheelSurfaces: ["kerb", "asphalt", "kerb", "asphalt"], suspensionTravelMm: [20, 20, 25, 25],
+    onKerbLeft: true, onKerbRight: false, surface: "kerb", f12026: { absActive: true, tcActive: false, carId: "lc26" },
+  } as unknown as CarTelemetry;
+  const DT = 1 / 60;
+  const run = (hid: boolean, withLeadIn: boolean) => {
+    const client = new WheelFfbClient();
+    const sent: { f?: number; k?: number; a?: number; s?: number[] }[] = [];
+    const hidOut: number[] = [];
+    const inner = client as unknown as { send(m: object): boolean; keepConnection(): void };
+    inner.send = (m) => (sent.push(m), true);
+    inner.keepConnection = () => {};
+    if (hid) client.hidSink = (f) => hidOut.push(f);
+    const wheel = { ...DEFAULT_WHEEL_SETTINGS, ffbEnabled: true, hidFfb: hid, ffbFilterS: 0.05 };
+    const lead = new LeadIn();
+    if (withLeadIn) lead.start();
+    const force: number[] = [];
+    let limp = true;
+    for (let i = 0; i < 360; i++) {
+      lead.update(DT);
+      client.forceScale = lead.ffbScale;
+      const before = sent.length;
+      client.update(tel, wheel, [], 1000 + i * 16, !lead.active);
+      if (lead.active) limp &&= client.force === 0 && sent.slice(before).every((m) => !m.f && !m.k && !m.a && !m.s?.length) && hidOut.every((f) => f === 0);
+      force.push(client.force);
+    }
+    client.stop();
+    const zeroed = hid ? hidOut.at(-1) === 0 : sent.at(-1)!.f === 0;
+    client.dispose();
+    return { force, limp, zeroed };
+  };
+  for (const hid of [false, true]) {
+    const name = hid ? "WebHID" : "bridge";
+    const plain = run(hid, false);
+    const lead = run(hid, true);
+    const full = plain.force.at(-1)!;
+    const counted = Math.round(LEAD_IN_S / DT);
+    const after = lead.force.slice(counted - 1);
+    const step = Math.max(...after.slice(1).map((f, i) => Math.abs(f - after[i])));
+    check(`${name}: no force or buzz through the countdown, in a hard corner`, lead.limp && Math.abs(full) > 0.3, `(full force ${full.toFixed(2)})`);
+    check(`${name}: comes in after GO without a step, to the force with no lead-in`, step < 0.05 * Math.abs(full) && Math.abs(lead.force.at(-1)! - full) < 1e-6, `largest step ${(step / Math.abs(full) * 100).toFixed(1)}% of full`);
+    check(`${name}: a stop still zeroes it`, lead.zeroed);
+  }
+  // The worker's car: the page tells it each frame
+  const client = new WheelFfbClient();
+  client.attachWorker({ post: () => {}, listen: () => () => {} } as unknown as Parameters<WheelFfbClient["attachWorker"]>[0]);
+  const lead = new LeadIn();
+  lead.start();
+  const frame = () => {
+    client.forceScale = lead.ffbScale;
+    return client.prepareStep(DEFAULT_WHEEL_SETTINGS, [], 2000, !lead.active)!;
+  };
+  const counting = frame();
+  lead.update(LEAD_IN_S);
+  lead.update(LEAD_IN_FFB_RAMP_S / 2);
+  const rising = frame();
+  lead.update(LEAD_IN_FFB_RAMP_S);
+  const after = frame();
+  check("the worker is told: not driving while it counts, then a share, then all of it", counting.active === false && counting.scale === 0 && rising.active && rising.scale! > 0.4 && rising.scale! < 0.6 && after.active && after.scale === undefined, `${counting.scale} ${rising.scale?.toFixed(2)} ${after.scale}`);
+  client.dispose();
 }
 
 // ---- The run-up
