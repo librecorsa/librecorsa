@@ -49,6 +49,9 @@ const farUniform = { value: 0 };
 let enabled = false;
 let temporal = false;
 
+/** Whether the scene is resolved by a temporal AA now (Ultra's) */
+export const hasTemporalAa = (): boolean => temporal;
+
 const forget = (event: { target: THREE.Material }) => {
   cutouts.delete(event.target);
   sparse.delete(event.target);

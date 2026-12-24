@@ -2,11 +2,12 @@ import * as THREE from "three";
 import type { DepthPrepass } from "./depth-prepass";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { SunLight } from "three/examples/jsm/lights/SunLight.js";
+import { SHADOW_END_FADE, SoftEndSunShadow } from "@/lib/render/sun-shadow-end";
 import { DRIVER_HEAD_LAYER, SHADOW_PROXY_LAYER } from "@/lib/render/layers";
 import { setAsphaltQuality } from "@/lib/render/asphalt-sheen";
 import { setCarSurfaceQuality } from "@/lib/render/car-surface";
 import { setSceneryQuality } from "@/lib/render/scenery-detail";
-import { setSceneryDensity } from "@/lib/render/scenery-instances";
+import { sceneryBlends, setSceneryDensity, setSceneryShadowReach } from "@/lib/render/scenery-instances";
 import { setAlphaToCoverage } from "@/lib/render/alpha-coverage";
 import {
   BloomEffect,
@@ -121,6 +122,12 @@ const ULTRA_CASCADES = { count: 4, reachM: 700, splitLambda: 0.75, maxElevationD
 const ULTRA_NEAR_SHADOWS = { splitLambda: 0.8, mapSize: 3072 } as const;
 /** Ultra's cascades: the sun's shadow (WebGPU, webgpu/sun-light-shadow.ts) has room for this many */
 export const SUN_CASCADE_CAPACITY = ULTRA_CASCADES.count;
+
+/**
+ * A long lap through woods (scenery whose levels blend: the Nordschleife): the shadows end over this share of the last
+ * cascade (three: 0.1, 19 m of High's 250), and Ultra's long ones reach this far, as far as such a wood's trees cast
+ */
+const WOODS_SHADOWS = { endFade: 0.45, reachM: 400 } as const;
 
 const SKY_SCALE = 4500;
 /** The WebGL bloom's luminance threshold (raised facing a low sun: sun-glare.ts) */
@@ -1118,6 +1125,7 @@ export function createGoldenHourEnvironment(
   // A SunLight has no target: it shines from its position towards the origin.
   const sunLight = new SunLight(SUN_COLOR, SUN_INTENSITY);
   sunLight.castShadow = true;
+  sunLight.shadow = new SoftEndSunShadow();
   sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
   // near: margin in front of the casters nearest the sun; far: the cascades' reach from the camera
   sunLight.shadow.camera.near = 1;
@@ -1255,17 +1263,23 @@ export function createGoldenHourEnvironment(
   let baseShadowSize = SHADOW_MAP_SIZE;
   let baseShadowReachM = SHADOW_DISTANCE_M;
   let cascadesDrawn = "";
+  /** Scenery whose levels blend is loaded (WOODS_SHADOWS) */
+  let woods = false;
   const applyCascades = () => {
     const e = current.elevationDeg;
     const long = longShadows && e > -1 && e < ULTRA_CASCADES.maxElevationDeg;
     const count = long ? ULTRA_CASCADES.count : 2;
-    const cascaded = sunLight.shadow as unknown as { setCascades?(count: number, reachM: number, splitLambda: number): void };
+    const cascaded = sunLight.shadow as unknown as { setCascades?(count: number, reachM: number, splitLambda: number): void; endFade: number };
     // (WebGPU's cascaded shadow only: three's on WebGL keeps its own)
     const near = nearShadows && !long && Boolean(cascaded.setCascades);
-    const key = `${count}${near ? "n" : ""}:${baseShadowReachM}`;
+    woods = sceneryBlends();
+    cascaded.endFade = woods ? WOODS_SHADOWS.endFade : SHADOW_END_FADE;
+    const key = `${count}${near ? "n" : ""}${woods ? "w" : ""}:${baseShadowReachM}`;
     if (key === cascadesDrawn) return;
     cascadesDrawn = key;
-    if (long) cascaded.setCascades?.(ULTRA_CASCADES.count, ULTRA_CASCADES.reachM, ULTRA_CASCADES.splitLambda);
+    const longReachM = woods ? WOODS_SHADOWS.reachM : ULTRA_CASCADES.reachM;
+    setSceneryShadowReach(long ? longReachM : baseShadowReachM);
+    if (long) cascaded.setCascades?.(ULTRA_CASCADES.count, longReachM, ULTRA_CASCADES.splitLambda);
     else cascaded.setCascades?.(2, baseShadowReachM, near ? ULTRA_NEAR_SHADOWS.splitLambda : 0.5);
     // (resized in place: no shader change)
     const size = near ? ULTRA_NEAR_SHADOWS.mapSize : baseShadowSize;
@@ -1385,6 +1399,7 @@ export function createGoldenHourEnvironment(
 
     update(_carWorldPos: THREE.Vector3, camera: THREE.Camera): void {
       if (disposed) return;
+      if (sceneryBlends() !== woods) applyCascades();
 
       camera.getWorldPosition(scratch);
       sky.position.copy(scratch);
