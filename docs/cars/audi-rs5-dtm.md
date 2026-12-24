@@ -167,10 +167,9 @@ uv run --python 3.14 --no-project --with numpy --with scipy python3 -P scripts/a
 - The limiter from outside wasn't recorded. There the bank plays the dyno's highest revs 3 to 4.5 % faster.
 - The dyno's recording is duller and steadier than the car on a track. It is filtered to the balance of the close drive-bys, and real
   drive-bys at the same revs are layered over it.
-- Nobody recorded the car from outside under power between about 3900 and 4800 rpm. The revs on either side fill that gap, played up to 14 %
-  slower or 20 % faster. The cockpit's cuts below about 6400 rpm
-  and the outside's overrun below about 5600 get extra copies in the same way, by up to 20 %. In the cockpit the idle and slow rolling stand
-  in for light throttle.
+- The recordings hold only about a third of a second from outside under power between 3900 and 4700 rpm. The revs on either side fill that
+  range, played up to 14 % slower or 20 % faster. The cockpit's cuts below about 6400 rpm and the outside's overrun below about 5600 get
+  extra copies in the same way, by up to 20 %. In the cockpit the idle and slow rolling stand in for light throttle.
 - Outside, the engine speeds given to the anti-lag cuts are estimates, because the roar has no clear note. The levels between the dyno and the
   trackside recordings, and the whine's level (raised above the recording's), are set by design.
 
