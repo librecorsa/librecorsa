@@ -16,7 +16,7 @@ export const ARCH_ROOM: Readonly<Partial<Record<VehicleModelId, ArchRoom>>> = {
   "chaparral-2d-67": { front: { left: 0.4808, right: 0.4808, radiusM: 0.3277, restY: 0.3336 }, rear: { left: 0.4001, right: 0.4001, radiusM: 0.3451, restY: 0.3289 } },
   "copa-montana": { front: { left: 0.3916, right: 0.3916, radiusM: 0.325, restY: 0.3119 }, rear: { left: 0.3475, right: 0.3475, radiusM: 0.325, restY: 0.3112 } },
   "ferrari-488-gte": { front: { left: 0.3655, right: 0.3655, radiusM: 0.3463, restY: 0.3363 }, rear: { left: 0.37, right: 0.37, radiusM: 0.3558, restY: 0.347 } },
-  "lc-gt3": { front: { left: 0.3615, right: 0.3615, radiusM: 0.34, restY: 0.34 }, rear: { left: 0.3838, right: 0.3838, radiusM: 0.3525, restY: 0.3366 } },
+  "lc-gt3": { front: { left: 0.3991, right: 0.3991, radiusM: 0.34, restY: 0.3391 }, rear: { left: 0.4311, right: 0.4311, radiusM: 0.3525, restY: 0.336 } },
   "lc-lmdh": { front: { left: 0.4091, right: 0.4067, radiusM: 0.3506, restY: 0.3489 }, rear: { left: 0.3955, right: 0.3976, radiusM: 0.3594, restY: 0.3434 } },
   "liana": { front: { left: 0.477, right: 0.477, radiusM: 0.2867, restY: 0.2728 }, rear: { left: 0.3869, right: 0.3869, radiusM: 0.2867, restY: 0.2821 } },
   "ligier-jsp4": { front: { left: 0.3968, right: 0.3968, radiusM: 0.325, restY: 0.3203 }, rear: { left: 0.3983, right: 0.3983, radiusM: 0.325, restY: 0.3114 } },

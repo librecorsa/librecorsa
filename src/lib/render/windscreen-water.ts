@@ -216,6 +216,10 @@ const WIPER_OVERRIDES: Partial<Record<CarId, WiperSpec>> = {
   // The model's own blade stands up the middle of the screen from the foot of it, sweeping over to the driver's side as
   // far as its reach stays on the glass; measured on the model, written for a driver on the right
   "mtr-496r": { pivots: [[0.5, -0.015]], inner: 0.17, outer: 0.895, parkDeg: 90, sweepDeg: 62, modelWiper: true },
+  // The model's own blade stands up the middle of the screen from a post at its foot and swings 41° to each side (its
+  // wiper clip, which drives it: scripts/cars/lc_gt3_v3/game_file.py); measured on the model, written for a driver on
+  // the right
+  "lc-gt3": { pivots: [[0.472, -0.015]], inner: 0.12, outer: 0.815, parkDeg: 100, sweepDeg: 41, modelWiper: true, centred: true },
 };
 
 /** Closed cars raced with no wiper on their screen: the Legends coupe, as its model has none */

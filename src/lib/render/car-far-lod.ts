@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { simplifyIndices } from "./car-lod";
 import { applyNodePatch } from "./node-patches";
+import { PAINT_MAP_MATERIALS } from "./paint-map-livery";
 import { poolLiveryOf, type LiveryTap } from "./pool-livery";
 import { patchShader, type ShaderPatch } from "./shader-patch";
 
@@ -12,8 +13,10 @@ import { patchShader, type ShaderPatch } from "./shader-patch";
  * Colour: each far vertex keeps where it came from (part and material). Each car gets a row of a small texture with
  * its own colour at every far vertex, filled from its own materials: base colour x the map's mean colour x vertex
  * colour and baked occlusion, and on a painted zone the livery's atlas where the painter's projection puts the
- * vertex (pool-livery.ts `project`), so a livery the player paints keeps its main colours at distance. The vertex
- * reads its colour from its car's row (instance value) by its own index.
+ * vertex (pool-livery.ts `project`), so a livery the player paints keeps its main colours at distance. A body with a
+ * paint map of its own (paint-map-livery.ts) and a picture made of plain colour fields (`colourFields` in the model's
+ * material extras) are read where the vertex lies on them. The vertex reads its colour from its car's row (instance
+ * value) by its own index.
  * Roughness and metalness per vertex from the model's materials. The car's dirt and the circuit lamps' light come
  * per instance as for every pooled part (car-surface.ts, car-lamp-light.ts).
  *
@@ -79,6 +82,8 @@ interface Source {
   part: number;
   slot: number;
   painted: boolean;
+  /** Its map is read at the vertex (`readAtVertex`) */
+  mapped: boolean;
   /** Its lamp slot (1..MAX_GLOW, uLcFarGlow's index + 1), 0 for none */
   lamp: number;
 }
@@ -186,6 +191,22 @@ function meanOf(tex: THREE.Texture): [number, number, number] {
   }
   means.set(tex, m);
   return m;
+}
+
+/**
+ * A map to read at each vertex, not by its mean: the paint map, which every car wears its own livery on, and a picture of
+ * plain colour fields, where a part lies on one field
+ */
+function readAtVertex(mat: THREE.MeshStandardMaterial): boolean {
+  return Boolean(mat.map) && (mat.name in PAINT_MAP_MATERIALS || mat.userData.colourFields === true);
+}
+/** What a livery with a finish picture counts as over the whole body: the model's cars share these per vertex */
+const PAINT_ROUGHNESS = 0.35;
+/** The thumbnail's texel under a texture coordinate that lies on the picture (its first byte) */
+function texelAt(u: number, v: number): number {
+  const x = Math.min(THUMB - 1, Math.max(0, Math.floor(u * THUMB)));
+  const y = Math.min(THUMB - 1, Math.max(0, Math.floor(v * THUMB)));
+  return (y * THUMB + x) * 4;
 }
 
 // --- Material -----------------------------------------------------------------------------------------------------
@@ -403,12 +424,21 @@ export class FarModel {
         const lv = poolLiveryOf(mat);
         const painted = Boolean(lv?.project);
         const s = this.sources.length;
-        this.sources.push({ part, slot, painted, lamp: lampSlot });
+        const uv = g.getAttribute("uv");
+        const mapped = !painted && Boolean(uv) && readAtVertex(mat);
+        this.sources.push({ part, slot, painted, mapped, lamp: lampSlot });
         const mean = mat.map ? meanOf(mat.map) : null;
         const frame = painted ? lv!.frame.value : null;
         if (frame) _fn.getNormalMatrix(frame);
-        const rough = typeof mat.roughness === "number" ? mat.roughness : 0.5;
-        const metal = typeof mat.metalness === "number" ? mat.metalness : 0;
+        let rough = typeof mat.roughness === "number" ? mat.roughness : 0.5;
+        let metal = typeof mat.metalness === "number" ? mat.metalness : 0;
+        // Its finish picture (roughness in green, metal in blue): by the vertex for colour fields; the paint's is each car's own
+        const finish = mapped && mat.metalnessMap ? thumbOf(mat.metalnessMap) : null;
+        const paint = mat.name in PAINT_MAP_MATERIALS;
+        if (mapped && paint && mat.metalnessMap) {
+          rough = PAINT_ROUGHNESS;
+          metal = 0;
+        }
         if (remap.length < P.count) remap = new Int32Array(P.count);
         remap.fill(-1, 0, P.count);
         const end = Math.min(grp.start + grp.count, index ? index.count : P.count);
@@ -435,6 +465,10 @@ export class FarModel {
                 const tap = t[k];
                 if (tap) taps.set(tap, out * 9 + k * 3);
               }
+            } else if (mapped) {
+              taps[out * 9] = uv.getX(vi);
+              taps[out * 9 + 1] = uv.getY(vi);
+              taps[out * 9 + 2] = 1;
             } else taps[out * 9] = -1;
             _v.applyMatrix4(_m);
             _n.applyMatrix3(_nm).normalize();
@@ -464,8 +498,9 @@ export class FarModel {
               bright = Math.max(SRGB_TO_LINEAR[emThumb[t]], SRGB_TO_LINEAR[emThumb[t + 1]], SRGB_TO_LINEAR[emThumb[t + 2]]);
             }
             glowB[out] = bright;
-            pbr[out * 2] = rough;
-            pbr[out * 2 + 1] = metal;
+            const field = finish && !paint ? texelAt(uv.getX(vi), uv.getY(vi)) : -1;
+            pbr[out * 2] = field < 0 ? rough : (rough * finish![field + 1]) / 255;
+            pbr[out * 2 + 1] = field < 0 ? metal : (metal * finish![field + 2]) / 255;
           }
           idx[corners++] = out;
         }
@@ -618,6 +653,7 @@ export class FarModel {
           continue;
         }
       }
+      if (s.mapped && mat.map) sig += `M${mat.map.id}.${mat.map.version};`;
       sig += mat.color ? `${mat.color.getHex()};` : "-;";
     }
     return sig;
@@ -643,7 +679,7 @@ export class FarModel {
       if (s.painted && mat) {
         const lv = poolLiveryOf(mat);
         if (lv && lv.enabled.value > 0.5) thumb = thumbOf(lv.atlas.value);
-      }
+      } else if (s.mapped && mat?.map) thumb = thumbOf(mat.map);
       atlases.push(thumb);
     });
     for (let v = 0; v < n; v++) {
@@ -658,9 +694,7 @@ export class FarModel {
         for (let k = 0; k < 3; k++) {
           const w = this.taps[v * 9 + k * 3 + 2];
           if (!(w > 0)) continue;
-          const x = Math.min(THUMB - 1, Math.max(0, Math.floor(this.taps[v * 9 + k * 3] * THUMB)));
-          const y = Math.min(THUMB - 1, Math.max(0, Math.floor(this.taps[v * 9 + k * 3 + 1] * THUMB)));
-          const t = (y * THUMB + x) * 4;
+          const t = texelAt(this.taps[v * 9 + k * 3], this.taps[v * 9 + k * 3 + 1]);
           r += SRGB_TO_LINEAR[thumb[t]] * w;
           g += SRGB_TO_LINEAR[thumb[t + 1]] * w;
           b += SRGB_TO_LINEAR[thumb[t + 2]] * w;

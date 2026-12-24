@@ -2058,7 +2058,6 @@ const PORTED_ONLY = {
   'oreca-07': { url: '/cars/oreca-07/model/oreca-07.glb', config: ORECA_07_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['oreca-07'] },
   'vanwall-680': { url: '/cars/vanwall-680/model/vanwall-680.glb', config: VANWALL_680_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['vanwall-680'] },
   'lc-lmdh': { url: '/cars/lc-lmdh/model/lc-lmdh.glb', config: LC_LMDH_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['lc-lmdh'] },
-  // No lock of its own in CAR_WHEEL_LOCKS_DEG yet: the default, as the player's own LC-GT3 turns its wheel
   'lc-gt3': { url: '/cars/lc-gt3/model/lc-gt3.glb', config: LC_GT3_CONFIG, lockDeg: carWheelLockDeg('lc-gt3') },
   'nissan-r33-jgtc': {
     url: '/cars/nissan-r33-jgtc/model/nissan-r33-jgtc.glb',

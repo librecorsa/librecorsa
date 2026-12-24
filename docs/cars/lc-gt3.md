@@ -14,9 +14,9 @@ LibreCorsa's own GT3 car: an original design that is not modelled on, and carrie
 | Wheels and tyres | 18 in centre-lock; GT3 slicks 315 front, 325 rear |
 | Electronics | 12-position ABS, traction control on engine output (three dials); no stability control |
 
-Physics: `src/lib/sim/gt3/LcGt3Config.ts`, `src/lib/sim/gt3/LcGt3Sim.ts`. Body: `scripts/cars/build_lc_gt3_v2.py` (on
-`scripts/cars/build_lc_gt3_body.py`'s parts, cockpit and rig).
-The car is in the registry as a preview (`preview: true`, reached by `?car=lc-gt3`) until its liveries are in.
+Physics: `src/lib/sim/gt3/LcGt3Config.ts`, `src/lib/sim/gt3/LcGt3Sim.ts`. Body: `scripts/cars/build_lc_gt3_v3.py`.
+Liveries: `src/lib/cars/lc-gt3-skins.ts`. The car is in the registry as a preview (`preview: true`, reached by
+`?car=lc-gt3`).
 
 ## What the GT3 rules fix, and how the car meets them
 
@@ -33,15 +33,14 @@ Art. 257A governs how a homologated GT3 car is raced and checked; its numeric li
 - **Ground clearance at least 50 mm** at any time (Art. 1200.1): static ride heights 55 mm front, 70 mm rear.
 - **The wheel above the hub centreline must not be visible in plan or front view** (Art. 1102.1): the 1.70 m front
   and 1.69 m rear tracks put the tyres' outer faces at 1.0075 m a side on both axles, inside the body's 1.024 m
-  half-width. The model is built on the same tracks (`TRACK_F`, `TRACK_R` in `scripts/cars/build_lc_gt3_body.py`).
+  half-width. The model is built on the same tracks (`TRACK` in `scripts/cars/lc_gt3_v3/game_file.py`).
 - **Rain light within 10 cm of the centreline, at least 35 cm above the reference plane and 45 cm behind the rear wheel
-  centreline** (Art. 503.3.c): on the centre line under the tail lozenge, 0.44 m up and 0.59 m behind the rear axle.
-  The headlamps are the slit lamps at the nose's corners, with no extra lamps (Art. 503.1).
+  centreline** (Art. 503.3.c): on the centre line in the end of the crash structure, 0.46 m up and 0.80 m behind the
+  rear axle. The headlamps are at the nose's corners, with no extra lamps (Art. 503.1).
 - **Side exhausts** may have bodywork protection up to 370 mm rearward (Art. 314); the noise limit is 110 dB(A).
-- **Refuelling filler at least 300 mm behind the rearmost exhaust exit** (Art. 401): the quick-fill coupling sits in
-  the right rear quarter, 0.35 m behind the side exits.
-- **Overall width at most 2.05 m** without the mirrors: the body is 2.03 m wide, over the front wings' trailing
-  edges, which stand proud of the doors (the shell's own lines stop at 1.024 m a side).
+- **Refuelling filler at least 300 mm behind the rearmost exhaust exit** (Art. 401): the quick-fill couplings sit on
+  the rear haunches, 0.54 m behind the side exits.
+- **Overall width at most 2.05 m** without the mirrors: the body is 2.048 m wide.
 
 Source: FIA Appendix J, Art. 257A, 2026 edition (WMSC 23.06.2026),
 <https://api.fia.com/system/files/documents/257a_2026_wmsc_2026.06.23_lg-mr.pdf>.
@@ -85,129 +84,104 @@ axle's roll stiffness (front 71 → 88 kN/m, rear 37.5 → 46.6 kN/m) measured t
 
 ## Body
 
-The body is concept 03 (`docs/cars/lc-gt3/concepts/03-front.png` with the slit headlights, and `03-rear.png`) built
-to match the two images: `scripts/cars/build_lc_gt3_v2.py` makes the shell, its graphics, glazing, panels and parts
-from what was measured off the concept (modules in `scripts/cars/lc_gt3_v2/`), on the helpers, rig and export of
-`scripts/cars/build_lc_gt3_body.py`.
+This is the car's third body. It keeps the design's marks (long bonnet, cabin well back, wide oval grille, slim lamps, a
+ring of light round the mesh at the back) and is drawn as a current GT3 is made: from panels with shut lines, flanges
+and fasteners, with air that comes in somewhere, goes through something and leaves somewhere. Everything is written as
+code; nothing was taken from another model.
+
+![Front three-quarter, in the game](lc-gt3/renders/front34.jpg)
+![Rear three-quarter, in the game](lc-gt3/renders/rear34.jpg)
+![Side, in the studio](lc-gt3/renders/side.jpg)
+![The cabin through the open door, with the driver belted in](lc-gt3/renders/cockpit.jpg)
+![Details: the engine bay, the empty seat, wheel and brake (in the studio), the driver's view](lc-gt3/renders/details.jpg)
+
+### Building it
 
 ```
-pip install bpy        # or inside Blender (exec the file with sys.argv set), as it was built on a desktop
-python3 scripts/cars/build_lc_gt3_v2.py --compare artifacts/lc-gt3/compare.png --renders artifacts/lc-gt3/renders
+Blender -b --factory-startup --threads 2 --python scripts/cars/build_lc_gt3_v3.py -- --out car.glb
+python3 scripts/cars/lc_gt3_v3/game_file.py car.glb lc-gt3.glb        # needs numpy and Pillow
+node scripts/cars/compress-car-glb.mjs lc-gt3.glb
 ```
 
-writes `public/cars/lc-gt3/model/lc-gt3.glb` (hosted like every car's files: `npm run upload-hosted`); `--compare`
-puts the concept beside renders through its matched cameras, `--renders` adds studio stills (`--gpu` renders with
-OptiX). About 258 000 triangles, a quarter of them in the cockpit.
+The first step takes 5 to 40 minutes, depending on what else the machine does. The last file goes to
+`public/cars/lc-gt3/model/lc-gt3.glb` (hosted like every car's files). `studio.py` renders a build through fixed cameras,
+`check.py` measures it against the rules above, and `cabin_check.py` casts rays from the game's cockpit camera: no line of
+sight may leave the cabin except through glass, and displays and shift lights have to show past the wheel. The model has
+469 383 triangles and takes 8.9 MB; its limit is 470 000.
 
-![The concept (left) beside the model through the same cameras (right)](lc-gt3/renders/v2-compare.jpg)
-![Front three-quarter](lc-gt3/renders/front34.jpg)
-![Rear three-quarter](lc-gt3/renders/rear34.jpg)
-![Side](lc-gt3/renders/side.jpg)
-![Details: front wing cutaway and gill, tail, bonnet, glasshouse](lc-gt3/renders/details.jpg)
-![Cockpit: the driver's view, the cabin from the passenger's side, the wheel and the switch panel](lc-gt3/renders/cockpit.jpg)
+### How it's put together
 
-- **Matched cameras** (`cameras.json`): each concept image's camera solved from its wheels (wheel centres and tyre
-  tops and bottoms on the 2.70 m wheelbase), so the model can be laid over the images.
-- **Shell** (`lc_gt3_shell.py`, `lines.json`): sections lofted along the car from fitted side, top and plan lines,
-  faired across the stations, with capped ends so the nose and the tail close smoothly. The nose is the concept's:
-  long, with a flat face 0.9 m wide across the grille and chamfered corners; the cabin sits well back, its screen
-  upright between wide pillars. The doors sit 5 cm inboard of the wings and the rear wings flare out ahead of the
-  arches, as the concept's sides do. The wheel arches stand 2 cm off the tyres.
-- **Face** (`lc_gt3_face.py`, `face_loops.json`): the slit headlights (traced on the concept's front view: a straight
-  top edge, a sharp outer tip, the white body rolled straight into a near-black housing behind a clear lens) with
-  their two pill-ended LED bars high in the slit, the grille
-  slot with a body-colour lip over a teal throat, bonnet vents in the concept's own leaf outline (louvres sunk inside)
-  and bonnet pins. The tail's light
-  ring and mesh (`lc_gt3_tail.py`, `rings.json`) are traced on the rear image and cast onto the shell.
-- **Graphics** (`lc_gt3_regions.py`): the teal (bonnet edges, the shoulder swoosh under the side glass, up the sail
-  and down the haunch, the L low on the doors, the tail band) and the carbon are regions drawn on the body: closed
-  loops of anchors cut into the shell and filled. An anchor is placed from the side, above, the front or behind, or as
-  a pixel of a concept image cast through its camera, so a stripe can be traced straight off the concept. The band
-  that cuts a loop into the shell carries the loop as a row of its own edges, which keeps the paint's edges clean
-  where a loop turns a corner of the body.
-- **Sides** (`lc_gt3_sides.py`): behind each front wheel the wing's skin ends in a trailing edge that stands proud of
-  the door, over a dark channel; below it a carbon gill panel with two raked slots and vanes, then the flat skirt
-  blade and a slim exhaust outlet set into the sill ahead of the rear wheel.
-- **Glazing** (`lc_gt3_glazing.py`, `windows.json`): the windscreen, the teardrop side glass and the wide rear window,
-  their outlines measured off both concept images, set under the surface in a seal with a thin black frit band and
-  frame. The side glass's rear quarter is a carbon panel behind the B-pillar bar, as the concept has it.
-- **Panels** (`lc_gt3_panels.py`): the bonnet, both doors (with their mirrors) and the wiper are separate hinged nodes
-  with shut lines cut round them; `CAR.extras.extFx` binds them to the game's extension animations
-  (`src/lib/render/car-ext-animations.ts`). The wiper parks upright up the screen's centre line, as the concept's
-  does, and sweeps the driver's side with the rain wiper; the doors and bonnet sit on extra switches A and B. The
-  controls Extra switch A and B (keys 1 and 2 by default, bindable for pads and wheels; `src/lib/input/extra-switches.ts`)
-  open and shut them with the car at rest, and they shut by themselves once it pulls away; the showroom's car viewer
-  has a button that opens them.
-- **Parts** (`lc_gt3_v2.py`, `lc_gt3_front_aero.py`, `lc_gt3_rear_aero.py`): splitter with strakes and fences, dive
-  planes, carbon sills, the diffuser (a tunnel a side with even fins between upright end walls, under a clean carbon
-  edge below the teal band), the single-element wing on two swan necks, teal mirrors on black stalks, the quick-fill
-  coupling and the rain light, a dark lens that lights only when it is on. The nose badge is LibreCorsa's own mark
-  (`build_badge`): the badge's outline from `public/branding/librecorsa-mark.svg`, 5.2 cm square, bent to the nose
-  (which curves 5 mm across it) under a 1 mm alloy bezel, its field carrying the mark's picture, which the texture
-  script makes from the brand's own icon. It sits where the concept wears its emblem, on the centre line 0.526 m up,
-  between the grille and the bonnet's shut line.
-- **Wheels, materials and cockpit** (`lc_gt3_wheels.py`, `lc_gt3_materials.py` with `textures/`, `lc_gt3_cockpit.py`):
-  centre-lock rims (ten-spoke at the front, closed dished discs at the rear, as the concept draws them: the disc is
-  the wheel's own face, not a cover), slicks with sidewall detail, ventilated discs and teal calipers; PBR sets for carbon twill,
-  grille mesh, seat fabric, alcantara, discs and rubber; a left-hand-drive race cockpit (a dark grey cage with a rear cross under the rear window, seat and harness, dash,
-  switch panel, pedal box, door cards, extinguisher, data logger, drink bottle). The driver sits well back, as in
-  any front-engined GT3: the seat against the main hoop, the eye 0.3 m behind the cage's header and 12 cm under it
-  (the view ahead is clear from the dash top to the windscreen's top edge), the wheel on a long column, the console
-  running back from the dash to the driver's hand. The switch panel and the wheel carry legends (`lc_gt3_legends.py`:
-  plain function names, drawn by the texture script, no brands), the wheel's screen is the material `INT_DISPLAY`, which the
-  game redraws live with gear, speed and shift lights, and the dash's 4:3 screen in its binnacle (`dash_lcd_page`)
-  runs the game's GT3 dash page live (`gt3-dash-display.ts`; the texture script draws the same page as its still).
-  The nine shift lights on the wheel and the eleven on the cowl over the column are nodes of their own
-  (`REVLED_WHEEL_n` under `STEER`, `REVLED_COWL_nn` under `BODY`), listed in the `CAR` node's `revLeds` extras: each
-  comes on at the rpm and in the colour of the game's own rule for its HUD over the car's 6 400 to 7 800 rpm rev
-  range (`rev-range.ts`), and all blink at the shift point. The glass of the
-  rear-view mirror (bonded to the windscreen, turned to the driver) and of the two door mirrors are nodes of their own,
-  `MIRROR_0` to `MIRROR_2`, with the same `mirror` extras the Assetto Corsa porter writes, so the game draws its live
-  rear view on them. The layout
-  was checked against other GT3 cabins as reference; every part is the script's own geometry and artwork. The game's ported-car layout (`CAR`, `BODY`, `STEER`, `WHEEL_xx`
-  with `_RIM` and `_TYRE`, `HUB_xx`); the materials' names give the game's shaders.
+The modules are in `scripts/cars/lc_gt3_v3/`; each says at its top what it makes.
 
-- **Studio** (`lc_gt3_studio.py`): the light, floor and cameras the renders here are made with, including the concept
-  images' own cameras. The overhead softbox lights the car but is kept out of its reflections, or the clearcoat
-  lays a pale veil over the teal on every upward-facing surface. The windows get their reflection another way: in
-  the studio scene only (the export is made first), the glass material is mixed with a pale veil that grows towards
-  grazing angles, so the glass reads as glass the way the concept's does.
+- **Form** (`form.py`): the body is one solid written as a function, negative inside the car and positive outside, drawn
+  in three views as height fields on a few stations, with blends whose radius is chosen place by place. A line is as crisp
+  or as soft as it's asked to be, and the highlights run over it unbroken.
+- **Panels** (`panels.py`, `skin.py`): a shut line is drawn once and both panels that meet there use it, so the gap is
+  even all the way. Every panel has thickness, a rolled edge and a flange. Bonnet, doors, wiper and the parts that go
+  with them are nodes of their own on their hinges; the controls Extra switch A and B (keys 1 and 2 by default) open and
+  shut them with the car at rest.
+- **Aero and openings** (`front.py`, `splitter.py`, `sides.py`, `tail.py`, `wing.py`, `diffuser.py`, `underbody.py`):
+  splitter, dive planes, ducts, louvres, floor, diffuser and a wing on two swan necks.
+- **Lamps** (`lamps.py`, `rear_lamp.py`): a light bar and three projectors behind a clear cover in front; at the back the
+  ring, with brake blocks that glow a little with the lights on and seven times as brightly under braking.
+- **Engine bay** (`bay_*.py`): the car's own V8, low and behind the front axle, its airbox, exhausts, coolers and ducts.
+  The light that reaches each point is worked out once and stored in the model.
+- **Wheels** (`wheels.py`, `tyres.py`, `brakes.py`): 18 inch forged centre-lock rims, slicks with sidewall lettering,
+  ventilated discs and calipers.
+- **Cabin** (`cabin_*.py`, `steering.py`, `screens.py`): cage, dash, switch panel, pedal box, nets, extinguisher, seat and
+  belts. The steering wheel's display and the dash's are drawn live by the game
+  (`src/lib/render/lc-gt3-displays.ts`): the wheel shows what the driver needs in the corner, the dash the car and the
+  stint, and no number stands on both. Shift lights are single nodes in the model; `game_file.py` joins each row and gives
+  every light a field on one small picture, where the game lights it by its own rule for the car's rev range
+  (`src/lib/render/ported-wheel-dash.ts`).
+- **Draw calls** (`game_file.py`): what never moves or opens by itself is joined by material, and the parts in one plain
+  colour (trim, bare metal, rims, wheel nuts, calipers, cage) share one picture with a field for each colour and finish.
+  The built model keeps its single parts and materials.
+- **What nobody can see is left out** (`sight.py`): rays from everywhere around the car and from the driver's head find
+  the triangles that never show.
 
-Still short of the concept: its wing stands higher in the front image than the rear image (which the model follows)
-allows, and higher than the roof, which Art. 257A does not allow (the model's end plates stop at the roof's height);
-and where its nose wears a winged emblem (≈ 14 by 2 cm), the model wears LibreCorsa's square mark on the same spot,
-sized to sit between the grille and the bonnet's shut line. The model also keeps a driver's window net, which the concept does not draw.
-The concept's two images do not agree everywhere. They place the A-pillars and mirrors about 20 cm apart along the
-car (measured by triangulating each image's own left and right sides, which a symmetric car makes possible): the
-model's pillars stand 60 % of the way towards the front image's, and its windscreen is the front image's. They also
-put the belt line 5 cm apart at the front of the cabin: the model takes the front image's there (the screen's foot
-and the door top come down to the teal shoulder, at 0.81 m) and rises to the rear image's by the rear of the side
-window, where the rear view's mirror no longer hides it. The rear window's near rear corner sits about 45 pixels
-from the rear image's; its other three corners match, so the outline stays symmetric. Elsewhere
-(the teal ahead of the rear wheel) the model follows what both views show of the near side.
+**The seat's insert** (`cabin_seat.py`, `INSERT`) is a block of foam covered in cloth, moulded to the driver whom the game
+seats in the player's car (`src/lib/render/shared-driver-hands.ts`), so that back and thighs rest on it within a few
+millimetres. Its numbers were measured on that figure as it sits in this car: if the figure or its pose changes, they have
+to be measured again. The same goes for the belts, which the model has twice: `BELTS_WORN`, pulled tight over the figure,
+and `BELTS_LOOSE`, dropped in the empty seat. The game shows one of them (`src/lib/ported-car-model.ts`).
 
-### Wheels against the concept
+The scripts of the first two bodies (`build_lc_gt3_body.py`, `build_lc_gt3_v2.py`) and the drawings they followed
+(`docs/cars/lc-gt3/concepts/`) are still there; nothing in the game uses them.
 
-Seen through the matched cameras, the model's tyres stand 10 to 30 px from the concept's, and the arches with them,
-while the body at the door line and sills matches. The table gives each near wheel's tyre outline along rows of the
-compare sheet (positive: the concept's edge to the image's right of the model's):
+## Paint and liveries
 
-| Image | Wheel | Leading edge | Trailing edge |
+The body has a paint map: every painted panel unfolded flat onto one square picture, to one scale (1 mm a pixel at 4096),
+never mirrored (`paint_map.py`). A livery is a picture of its colours and one of its finish (lacquer in red, roughness in
+green, metal in blue), and a line can run on over the shut lines. The game puts them on in
+`src/lib/render/paint-map-livery.ts`: at 4096 for the player's car, 2048 for the others and 1024 where cars are kept light,
+the finish at half of that.
+
+![The paint map's checker on the car](../livery-templates/lc-gt3/lc-gt3-map-preview.webp)
+
+To paint one by hand, take [the template](../livery-templates/lc-gt3/lc-gt3-map-template.png) and
+[the overlay](../livery-templates/lc-gt3/lc-gt3-map-overlay.png). The start number on the roof reads from behind the car, the
+one on the bonnet from ahead.
+
+The game's own ten are drawn by code: `scripts/cars/build_lc_gt3_liveries.py`, each livery in a `livery_*.py` of its own
+under `scripts/cars/lc_gt3_v3/`, with the tools in `paint_canvas.py`, `paint_lines.py` and `paint_type.py`.
+Apart from LibreCorsa and Alp Yalay, the drivers, teams and partners named on them are invented.
+
+| No. | Livery | Id | Picture |
 |---|---|---|---|
-| front | left front | +17 px | +14 px |
-| front | left rear | +10 px | +12 px |
-| rear | right rear | +25 px | +30 px |
-| rear | right front | +10 px | +17 px |
+| 3 | LibreCorsa Factory, the car's first livery | `lc_gt3_factory` | `handover` |
+| 4 | LibreCorsa Crest | `lc_gt3_works_alt` | `crest` |
+| 5 | LibreCorsa Echo | `lc_gt3_echo` | `echo` |
+| 24 | Alp Yalay | `lc_gt3_alp` | `alp_green` |
+| 24 | Alp Yalay Dark | `lc_gt3_alp_dark` | `alp_dark` |
+| 17 | Svalbrik Racing | `lc_gt3_nord_cobalt` | `svalbrik` |
+| 28 | Roscorvo GT | `lc_gt3_vermilion` | `roscorvo` |
+| 44 | Halvorn Endurance | `lc_gt3_halvorn_dusk` | `halvorn` |
+| 62 | Keldberg GT | `lc_gt3_pine_heritage` | `keldberg` |
+| 88 | Dornvek Carbon | `lc_gt3_obsidian_volt` | `dornvek_violet` |
 
-Solved per axle, the concept's front wheels stand about 5 cm further out than the model's and its rear wheels about
-6 cm (and 4 cm further forward, a figure that rests on the right rear alone, where the two images disagree by 5 to
-20 cm on the body). The model's tracks, 1.70 m and 1.69 m, keep the wheel covered in plan (Art. 1102.1), and the
-physics takes the same tracks (PR 391); at the earlier 1.76 m and 1.735 m, 5 to 9 px of each offset would go (left front 9,
-right front 8, left rear 5, right rear 7). What remains is the concept drawing a car wider at the wheels than a GT3
-may be: its tyres' outer faces at about 1.06 m a side, against the arches' 1.00 m and the 2.05 m overall width
-(Art. 257A). So the wheels, the wheelbase, the cameras and the physics are left as they are. Closing the gap would
-mean wider arches and tracks: to the 2.05 m limit, tracks of about 1.72 to 1.74 m close 5 to 9 px of it; matching
-the concept takes the car past a GT3's width.
+The pictures are hosted beside the model (`public/cars/lc-gt3/liveries/`, 6.8 MB for all ten) and aren't in the
+repository. If a panel's outline or its place on the map changes, every livery has to be drawn again.
 
 ## Sound
 

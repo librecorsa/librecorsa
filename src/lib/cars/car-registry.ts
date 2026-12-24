@@ -47,6 +47,7 @@ import { LC_LMDH_SKINS } from "./lmdh-skins";
 import { LIANA_SKINS } from "./liana-skins";
 import { LC_GT3_SKINS } from "./lc-gt3-skins";
 import type { PortedSkin } from "@/lib/car-builder-2026";
+import type { PaintMapLivery } from "@/lib/render/paint-map-livery";
 import { overtakingRulesForSeason, type OvertakingRules } from "@/lib/sim/overtaking-rules";
 import { carListed, HOSTED_CONTENT } from "@/lib/hosted-content";
 import type { ModOrigin } from "@/lib/track-registry";
@@ -241,6 +242,8 @@ export interface CarSkin {
    * so the wing and the boot lid below it, which share the top panel's texels, can each wear their own design
    */
   wingPanel?: boolean;
+  /** A livery on the car's own paint map (`paint-map-livery.ts`, the LC-GT3's) */
+  paint?: PaintMapLivery;
   /** Explicitly keeps the GLB's built-in factory paint (even when this skin is not `skins[0]`) */
   useModelPaint?: boolean;
   /** Where its files are, when not beside the car's model (a mod package's livery: `/mods/<package>/…`) */
@@ -1697,6 +1700,7 @@ export const carSkinBaseUrl = (id: CarId, skinId: string): string => `/cars/${id
 
 /**
  * Resolves a car's selected `CarSkin` into the `PortedSkin` consumed by `createPortedCarRig`:
+ * - Skins on the car's paint map return `{ baseUrl: "", paint }`
  * - Procedural skins (including procedural defaults such as BMW's `#33 Verstappen Racing`) return `{ baseUrl: "", procedural }`
  * - Skins marked `useModelPaint` (or traditional mod `skins[0]` without `procedural`) return `null` to keep the GLB's own paint
  * - File-based mod skins return their hosted folder URL, file list and optional part variant
@@ -1706,6 +1710,7 @@ export function portedSkinFor(id: CarId, skin: CarSkin | null | undefined): Port
   if (skin.atlas) {
     return { baseUrl: "", atlas: skin.atlas, finish: skin.finish, variant: skin.variant, ...(skin.wingPanel ? { wingPanel: true } : {}) };
   }
+  if (skin.paint) return { baseUrl: "", paint: skin.paint, variant: skin.variant };
   if (skin.procedural) return { baseUrl: "", procedural: skin.procedural, variant: skin.variant };
   // Another body's own paint: that body, no livery files over it
   if (skin.modelUrl && skin.useModelPaint) return { baseUrl: "", files: [], variant: skin.variant, modelUrl: skin.modelUrl };
