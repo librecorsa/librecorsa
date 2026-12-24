@@ -780,6 +780,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
           <nav
             className="flex flex-col gap-0.5 pointer-coarse:short:min-h-0 pointer-coarse:short:overflow-y-auto pointer-coarse:short:overscroll-contain pointer-coarse:short:pb-2"
             data-nav-zone="rail"
+            data-nav-enter="choice"
             aria-label={tx("actions.label")}
           >
             <HeroAction
