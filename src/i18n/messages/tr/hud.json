@@ -1949,7 +1949,7 @@
     "waiting": "Ölçülüyor…",
     "head": "{fps} FPS · {ms} ms",
     "stats": "Ortalama {avg} FPS · en düşük %1 {low} FPS · en yavaş kare {worst} ms",
-    "script": "Sayfa betikleri {total} ms: sahne {scene} ms, HUD {hud} ms, diğer {other} ms",
+    "script": "Sayfa betikleri {total} ms: sahne {scene} ms, React hariç HUD {hud} ms, diğer {other} ms",
     "gpu": "Ekran kartı {ms} ms",
     "physics": "Fizik adım başına {step} ms, %{busy} meşgul",
     "behind": "{ms} ms geride",

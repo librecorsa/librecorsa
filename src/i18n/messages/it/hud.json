@@ -1949,7 +1949,7 @@
     "waiting": "Misurazione…",
     "head": "{fps} FPS · {ms} ms",
     "stats": "Media {avg} FPS · 1% più basso {low} FPS · frame più lento {worst} ms",
-    "script": "Script della pagina {total} ms: scena {scene} ms, HUD {hud} ms, altro {other} ms",
+    "script": "Script della pagina {total} ms: scena {scene} ms, HUD senza React {hud} ms, altro {other} ms",
     "gpu": "Scheda grafica {ms} ms",
     "physics": "Fisica {step} ms per passo, occupata al {busy}%",
     "behind": "in ritardo di {ms} ms",

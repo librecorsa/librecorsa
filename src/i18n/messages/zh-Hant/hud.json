@@ -1949,7 +1949,7 @@
     "waiting": "測量中…",
     "head": "{fps} FPS · {ms} ms",
     "stats": "平均 {avg} FPS · 1% 低幀 {low} FPS · 最慢一幀 {worst} ms",
-    "script": "頁面腳本 {total} ms：場景 {scene} ms，HUD {hud} ms，其他 {other} ms",
+    "script": "頁面腳本 {total} ms：場景 {scene} ms，HUD（不含 React）{hud} ms，其他 {other} ms",
     "gpu": "顯示卡 {ms} ms",
     "physics": "物理 每步 {step} ms，佔用 {busy}%",
     "behind": "落後 {ms} ms",

@@ -1949,7 +1949,7 @@
     "waiting": "측정 중…",
     "head": "{fps} FPS · {ms} ms",
     "stats": "평균 {avg} FPS · 하위 1% {low} FPS · 가장 느린 프레임 {worst} ms",
-    "script": "페이지 스크립트 {total} ms: 장면 {scene} ms, HUD {hud} ms, 기타 {other} ms",
+    "script": "페이지 스크립트 {total} ms: 장면 {scene} ms, HUD(React 제외) {hud} ms, 기타 {other} ms",
     "gpu": "그래픽 카드 {ms} ms",
     "physics": "물리 단계당 {step} ms, 사용률 {busy}%",
     "behind": "{ms} ms 뒤처짐",

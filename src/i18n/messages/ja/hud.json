@@ -1949,7 +1949,7 @@
     "waiting": "計測中…",
     "head": "{fps} FPS · {ms} ms",
     "stats": "平均 {avg} FPS · 下位1% {low} FPS · 最も遅いフレーム {worst} ms",
-    "script": "ページのスクリプト {total} ms：シーン {scene} ms、HUD {hud} ms、その他 {other} ms",
+    "script": "ページのスクリプト {total} ms：シーン {scene} ms、HUD（React除く）{hud} ms、その他 {other} ms",
     "gpu": "グラフィックスカード {ms} ms",
     "physics": "物理演算 1ステップ {step} ms、稼働率 {busy}%",
     "behind": "{ms} ms 遅れ",

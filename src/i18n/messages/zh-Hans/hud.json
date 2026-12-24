@@ -1949,7 +1949,7 @@
     "waiting": "测量中…",
     "head": "{fps} FPS · {ms} ms",
     "stats": "平均 {avg} FPS · 1% 低帧 {low} FPS · 最慢一帧 {worst} ms",
-    "script": "页面脚本 {total} ms：场景 {scene} ms，HUD {hud} ms，其他 {other} ms",
+    "script": "页面脚本 {total} ms：场景 {scene} ms，HUD（不含 React）{hud} ms，其他 {other} ms",
     "gpu": "显卡 {ms} ms",
     "physics": "物理 每步 {step} ms，占用 {busy}%",
     "behind": "落后 {ms} ms",

@@ -1949,7 +1949,7 @@
     "waiting": "Mesure en cours…",
     "head": "{fps} FPS · {ms} ms",
     "stats": "Moyenne {avg} FPS · 1 % les plus bas {low} FPS · image la plus lente {worst} ms",
-    "script": "Scripts de la page {total} ms : scène {scene} ms, ATH {hud} ms, autre {other} ms",
+    "script": "Scripts de la page {total} ms : scène {scene} ms, ATH hors React {hud} ms, autre {other} ms",
     "gpu": "Carte graphique {ms} ms",
     "physics": "Physique {step} ms par pas, occupée à {busy} %",
     "behind": "{ms} ms de retard",

@@ -2,15 +2,15 @@
  * The performance overlay's measuring (Settings > Display > Graphics > Performance overlay). One probe per session
  * while the overlay is on; with it off there is none, and nothing is wrapped, timed or counted.
  *
- * Basic and Medium only note when each drawn frame was drawn. Advanced also times the page's own script per frame (the
- * three.js render calls and the HUD's drawing apart), counts draw calls and triangles, takes the physics worker's
+ * Basic and Medium only note when each drawn frame was drawn. Advanced also times the page's own script per frame: the
+ * frame loop and the microtasks it queues (React redraws the HUD in one), with the three.js render calls and the HUD's
+ * own per-frame drawing told apart. It counts draw calls and triangles, takes the physics worker's
  * timing reports, and times the graphics card: the frames' own timer where the session runs one already (automatic
  * quality on WebGPU, `?perf=1`), else one frame in ten, as timer queries can cost frames (gpu-layer.ts, on a Mac).
  *
  * Nothing is allocated per frame; `read` (a few times a second) puts the snapshot together.
  */
 import type * as THREE from "three";
-import { GPU_TIME_TRUSTED_RATIO } from "../render/adaptive-quality";
 import type { GpuLayer } from "../render/gpu-layer";
 import { hudClock } from "./hud-clock";
 import type { PerfOverlayLevel } from "./levels";
@@ -20,6 +20,35 @@ import { FrameRing, type FrameStats } from "./stats";
 const GPU_SAMPLE_EVERY = 10;
 /** How often Advanced's averages are taken (ms) */
 const AVERAGE_MS = 1000;
+/**
+ * Whether the browser's graphics timer can be used here is judged on stretches this long (ms): readings that average
+ * over the frames they belong to (with this much slack) in two stretches running are not the card's time (a tile-based
+ * GPU's passes overlap and are summed), and the row stays out for the rest of the session
+ */
+const JUDGE_MS = 2000;
+const JUDGE_SAMPLES = 4;
+const GPU_OVER_RATIO = 1.05;
+
+/** A session's graphics timer, as judged so far (kept by its GPU layer, so it outlasts a change of level) */
+export interface GpuVerdict {
+  /** A stretch read under its frames: the readings can be shown */
+  seen: boolean;
+  over: number;
+  unusable: boolean;
+}
+
+/** One stretch's averages into `verdict` */
+export function judgeGpuTime(verdict: GpuVerdict, gpuMs: number, frameMs: number): void {
+  if (verdict.unusable) return;
+  if (gpuMs > frameMs * GPU_OVER_RATIO) {
+    if (++verdict.over >= 2) verdict.unusable = true;
+  } else {
+    verdict.over = 0;
+    verdict.seen = true;
+  }
+}
+
+const verdicts = new WeakMap<GpuLayer, GpuVerdict>();
 
 /** The graphics card's time of one frame at a time: `begin` and `end` round the frame, the time comes later */
 export interface FrameGpuSampler {
@@ -99,7 +128,7 @@ export interface AdvancedReading {
   triangles: number;
   textures: number;
   geometries: number;
-  /** The graphics card's time of a frame, or null without a timer or with a reading that can't be right */
+  /** The graphics card's time of a frame, or null without a timer or with one this machine's browser can't use */
   gpuMs: number | null;
   /** The physics worker: its time per step, its share of the time busy, and how old the state drawn is; null without it */
   physics: { stepMs: number; busyPct: number; behindMs: number | null } | null;
@@ -155,6 +184,15 @@ export class PerfProbe {
   private triangles = 0;
   private gpuMs = 0;
   private gpuFrames = 0;
+  private readonly verdict: GpuVerdict;
+  private judgedAtMs = -1;
+  private judgeGpuMs = 0;
+  private judgeGpuFrames = 0;
+  private judgeFrameMs = 0;
+  private judgeFrames = 0;
+  private sampledFrame = false;
+  private loopStartMs = 0;
+  private loopHudFromMs = 0;
   private busyMs = 0;
   private spanMs = 0;
   private steps = 0;
@@ -168,11 +206,15 @@ export class PerfProbe {
     private readonly deps: PerfProbeDeps
   ) {
     this.advanced = level === "advanced";
+    this.verdict = verdicts.get(deps.gpuLayer) ?? { seen: false, over: 0, unusable: false };
+    verdicts.set(deps.gpuLayer, this.verdict);
     if (!this.advanced) return;
     // The graphics card's timer first: the render clock wraps on top of it and comes off before it
     const onGpu = (ms: number) => {
       this.gpuMs += ms;
       this.gpuFrames++;
+      this.judgeGpuMs += ms;
+      this.judgeGpuFrames++;
     };
     if (deps.gpuLayer.timer) {
       this.restore.push(deps.gpuLayer.onGpuFrame((frame) => onGpu(frame.totalMs)));
@@ -242,34 +284,42 @@ export class PerfProbe {
 
   /** One turn of the frame loop, with the probe round it */
   run(loop: (nowMs: number) => void, nowMs: number): void {
-    let startMs = 0;
-    let hudAt = 0;
     const sample = this.gpu !== null && this.gpuSampleIn === 0;
     if (this.advanced) {
       if (sample) this.gpu!.begin();
-      hudAt = hudClock.ms;
-      startMs = performance.now();
+      this.loopHudFromMs = hudClock.ms;
+      this.loopStartMs = performance.now();
     }
     loop(nowMs);
     const drawn = this.deps.drawnAtMs() === nowMs;
+    const intervalMs = drawn && this.prevDrawnMs >= 0 ? nowMs - this.prevDrawnMs : 0;
     if (this.advanced) {
-      this.loopMs += performance.now() - startMs;
-      this.hudInLoopMs += hudClock.ms - hudAt;
       if (sample) this.gpu!.end(drawn);
       if (drawn) {
         this.drawn++;
         this.gpuSampleIn = (this.gpuSampleIn + 1) % GPU_SAMPLE_EVERY;
+        if (intervalMs > 0 && intervalMs < 2000) {
+          this.judgeFrameMs += intervalMs;
+          this.judgeFrames++;
+        }
         const age = this.deps.stateAgeMs();
         if (age !== null) {
           this.ageMs += Math.max(0, age);
           this.ages++;
         }
       }
+      // After the microtasks the loop queued (React redraws the HUD in one): they are the frame's script too
+      queueMicrotask(this.endScript);
     }
     if (!drawn) return;
-    if (this.prevDrawnMs >= 0) this.ring.add(nowMs, nowMs - this.prevDrawnMs);
+    if (intervalMs > 0) this.ring.add(nowMs, intervalMs);
     this.prevDrawnMs = nowMs;
   }
+
+  private readonly endScript = (): void => {
+    this.loopMs += performance.now() - this.loopStartMs;
+    this.hudInLoopMs += hudClock.ms - this.loopHudFromMs;
+  };
 
   private average(): AdvancedReading | null {
     const n = this.drawn;
@@ -305,14 +355,19 @@ export class PerfProbe {
   /** Everything the overlay writes, or null before the first frames */
   read(nowMs: number): PerfSnapshot | null {
     if (!this.ring.summary(nowMs, this.stats)) return null;
+    if (this.advanced && this.judgedAtMs < 0) this.judgedAtMs = nowMs;
+    if (this.advanced && nowMs - this.judgedAtMs >= JUDGE_MS && this.judgeGpuFrames >= JUDGE_SAMPLES && this.judgeFrames > 0) {
+      judgeGpuTime(this.verdict, this.judgeGpuMs / this.judgeGpuFrames, this.judgeFrameMs / this.judgeFrames);
+      this.judgeGpuMs = this.judgeGpuFrames = this.judgeFrameMs = this.judgeFrames = 0;
+      this.judgedAtMs = nowMs;
+    }
     if (this.advanced && (this.averagedAtMs < 0 || nowMs - this.averagedAtMs >= AVERAGE_MS)) {
       // The first average after a whole stretch, not the first few frames
       if (this.averagedAtMs >= 0) this.reading = this.average() ?? this.reading;
       this.averagedAtMs = nowMs;
     }
     let advanced = this.reading;
-    // A card time well over the frame it belongs to is not the card's work (overlapping passes summed): left out
-    if (advanced && advanced.gpuMs !== null && advanced.gpuMs > this.stats.frameMs * GPU_TIME_TRUSTED_RATIO) advanced = { ...advanced, gpuMs: null };
+    if (advanced && (this.verdict.unusable || !this.verdict.seen)) advanced = { ...advanced, gpuMs: null };
     return { frames: this.stats, gauges: this.deps.gauges(), advanced };
   }
 

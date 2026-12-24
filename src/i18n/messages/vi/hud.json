@@ -1949,7 +1949,7 @@
     "waiting": "Đang đo…",
     "head": "{fps} FPS · {ms} ms",
     "stats": "Trung bình {avg} FPS · 1% thấp nhất {low} FPS · khung chậm nhất {worst} ms",
-    "script": "Mã trang {total} ms: cảnh {scene} ms, HUD {hud} ms, khác {other} ms",
+    "script": "Mã trang {total} ms: cảnh {scene} ms, HUD không tính React {hud} ms, khác {other} ms",
     "gpu": "Card đồ họa {ms} ms",
     "physics": "Vật lý {step} ms mỗi bước, bận {busy}%",
     "behind": "trễ {ms} ms",

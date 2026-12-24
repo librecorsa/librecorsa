@@ -1949,7 +1949,7 @@
     "waiting": "Wird gemessen …",
     "head": "{fps} FPS · {ms} ms",
     "stats": "Schnitt {avg} FPS · 1-%-Tief {low} FPS · langsamstes Bild {worst} ms",
-    "script": "Skripte der Seite {total} ms: Szene {scene} ms, HUD {hud} ms, Sonstiges {other} ms",
+    "script": "Skripte der Seite {total} ms: Szene {scene} ms, HUD ohne React {hud} ms, Sonstiges {other} ms",
     "gpu": "Grafikkarte {ms} ms",
     "physics": "Physik {step} ms pro Schritt, {busy} % ausgelastet",
     "behind": "{ms} ms zurück",

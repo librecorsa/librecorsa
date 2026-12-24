@@ -1949,7 +1949,7 @@
     "waiting": "Measuring…",
     "head": "{fps} FPS · {ms} ms",
     "stats": "Average {avg} FPS · 1% low {low} FPS · slowest {worst} ms",
-    "script": "Page script {total} ms: scene {scene} ms, HUD {hud} ms, other {other} ms",
+    "script": "Page script {total} ms: scene {scene} ms, HUD without React {hud} ms, other {other} ms",
     "gpu": "Graphics card {ms} ms",
     "physics": "Physics {step} ms a step, {busy}% busy",
     "behind": "{ms} ms behind",

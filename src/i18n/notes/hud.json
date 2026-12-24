@@ -1183,7 +1183,7 @@
   "perf.waiting": "Performance overlay: shown for a moment before the first numbers.",
   "perf.head": "Performance overlay, first line: frames per second and the time of one frame in milliseconds. FPS and ms are units.",
   "perf.stats": "Performance overlay: average frame rate, the frame rate of the slowest 1% of frames ('1% low', as gamers say it), and the longest single frame.",
-  "perf.script": "Performance overlay: the time the page's own code takes per frame, split into drawing the 3D scene, the on-screen display (HUD) and the rest. Keep it short.",
+  "perf.script": "Performance overlay: the time the page's own code takes per frame, split into drawing the 3D scene, the on-screen display (HUD) apart from React's redraws of it, and the rest (those redraws included). React is a library's name. Keep it short.",
   "perf.gpu": "Performance overlay: the time the graphics card takes for one frame.",
   "perf.physics": "Performance overlay: the driving physics, which runs beside the page: time per step and how much of the time it is busy.",
   "perf.behind": "Performance overlay, after the physics line: how old the physics state drawn on screen is.",

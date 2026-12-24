@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { hudClock } from '../../src/lib/perf-overlay/hud-clock';
 import { PERF_OVERLAY_LEVELS } from '../../src/lib/perf-overlay/levels';
-import { PerfProbe, type PerfProbeDeps, type PerfSnapshot } from '../../src/lib/perf-overlay/probe';
+import { PerfProbe, judgeGpuTime, type GpuVerdict, type PerfProbeDeps, type PerfSnapshot } from '../../src/lib/perf-overlay/probe';
 import { FrameRing, PERF_WINDOW_MS, type FrameStats } from '../../src/lib/perf-overlay/stats';
 import { compactCount, perfRows, type PerfText } from '../../src/lib/perf-overlay/view';
 import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
@@ -93,6 +93,20 @@ const full: PerfSnapshot = {
 check('with everything there, every row', written('advanced', full) === 'head,stats,picture,script,gpu,physics,draws,memory,screen,auto,net', written('advanced', full));
 check('a measured 0 % loss is written', perfRows('advanced', full, echo, (q) => q).net === 'ping:42 · loss:0.0');
 check('large counts are short', compactCount(950) === '950' && compactCount(12_300) === '12 k' && compactCount(1_234_000) === '1.2 M');
+
+// ---- Whether the graphics timer can be used, judged per session
+
+const verdict = (): GpuVerdict => ({ seen: false, over: 0, unusable: false });
+const usable = verdict();
+for (const [gpu, frame] of [[5, 8.3], [9, 8.3], [5, 8.3], [12, 8.3], [6, 8.3]]) judgeGpuTime(usable, gpu, frame);
+check('one stretch over its frames does not drop the timer', usable.seen && !usable.unusable);
+judgeGpuTime(usable, 20, 8.3);
+judgeGpuTime(usable, 20, 8.3);
+judgeGpuTime(usable, 4, 8.3);
+check('two running over drop it for the session', usable.unusable);
+const summed = verdict();
+for (let i = 0; i < 2; i++) judgeGpuTime(summed, 30, 8.3);
+check('a timer that always reads over is never shown', summed.unusable && !summed.seen);
 
 // ---- What it costs while not asked for
 
