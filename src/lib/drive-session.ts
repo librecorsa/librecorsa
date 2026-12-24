@@ -300,6 +300,7 @@ import { retainWebGLPrograms } from "@/lib/render/program-retention";
 import { SessionPerfMonitor, type PerfPhase } from "@/lib/render/session-perf";
 import { markLoad, resetLoadTimeline } from "@/lib/render/load-timeline";
 import { noteLoadStep } from "@/lib/render/load-profiler";
+import { logGpuCalls, notePictureWait } from "@/lib/render/gpu-call-log";
 import { cpuPressure, msSinceHotPressure, startCpuPressure } from "@/lib/render/cpu-pressure";
 import { FramePacer } from "@/lib/render/frame-pacer";
 import { PerfProbe, perfProbe, setPerfProbe, type PerfGauges } from "@/lib/perf-overlay/probe";
@@ -3000,6 +3001,8 @@ export class DriveSession {
     });
     // `?profile`: the programs it links from here on (a prepared renderer is counted where it was made)
     if (!prepared) countContext(renderer.getContext());
+    // `?perf=1`: which of its calls the page stood in, for the load report's long frames
+    if (!prepared) logGpuCalls(renderer.getContext() as WebGL2RenderingContext);
     // Each program's first use reads its info logs and link status back from the GPU process, a wait per program
     // (gpu-counters.ts): development and `?debug-shaders` only
     renderer.debug.checkShaderErrors = checkShaderErrorsWanted();
