@@ -19,7 +19,7 @@ import { usePerfPlace } from "./use-perf-place";
 const LABEL = "text-[10px] leading-none font-bold tracking-[0.1em] whitespace-nowrap text-lc-slate uppercase rtl:tracking-normal phone:text-[9px] phone:tracking-[0.04em]";
 const VALUE = "text-[12px] leading-none font-semibold whitespace-nowrap phone:text-[10px]";
 /** One height for every row, so neighbouring columns' rows sit on the same lines */
-const ROW = "flex h-4 items-baseline justify-between gap-2 phone:h-3";
+const ROW = "flex h-4 items-baseline justify-between gap-2 phone:h-3 phone:break-inside-avoid";
 /** The big rows in two columns (Advanced on a phone: three, to end above the pads) */
 const PAIR = "grid grid-cols-2 gap-x-6 gap-y-1 border-t border-white/7 px-4 py-2 phone:gap-x-4 phone:gap-y-0 phone:px-3 phone:py-1";
 

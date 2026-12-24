@@ -147,7 +147,8 @@ export function startPerfView(
     context.fillRect(0, y - 0.5, columns.length, 1);
     context.fillStyle = colours.label;
     context.textBaseline = baseline;
-    context.fillText(String(Math.round(hz)), columns.length + 4, y);
+    // (a short graph has no room under its lowest line: the number moves up into the gutter, which no line crosses)
+    context.fillText(String(Math.round(hz)), columns.length + 4, baseline === "top" ? Math.min(y, height - 9) : y);
   };
 
   const draw = () => {

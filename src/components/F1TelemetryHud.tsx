@@ -1373,11 +1373,12 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           box, its right edge and its fit to the window: Basic's line above the box, the fuller ones under it, and on any
           layout clear of the boxes in that column (use-perf-place.ts). On a phone
           all three sit under the lap time (Advanced under the speed too), clear of the pads. The HUD editor moves and
-          sizes it. It reads in the page's direction (the HUD itself is left to right) */}
+          sizes it. It reads in the page's direction (the HUD itself is left to right). Under everything else the HUD
+          draws (outside the editor): a flag, a penalty or a start cue is never behind it */}
       {hud && hud.perfOverlay !== "off" ? (
         <div
           dir={pageDir}
-          className={`absolute z-[60] ${phone ? `end-1.5 ${hud.perfOverlay === "advanced" ? "top-[4.75rem]" : "top-14"}` : ""}`}
+          className={`absolute ${editMode ? "z-[60]" : "-z-10"} ${phone ? `end-1.5 ${hud.perfOverlay === "advanced" ? "top-[4.75rem]" : "top-14"}` : ""}`}
           style={
             phone
               ? anchor(scale, "top right", "performance")
