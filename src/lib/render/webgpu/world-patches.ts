@@ -197,7 +197,7 @@ function instanceFoot(builder: THREE.NodeBuilder): V3 {
 }
 
 registerNodePatch("lod-fade", (material, ...args) => {
-  const [range, view] = args as [THREE.Vector4, Value<THREE.Vector4>];
+  const [range, view, shift] = args as [THREE.Vector4, Value<THREE.Vector4>, Value<number>];
   (material as Mat).lcLodRange = range;
   // Hooks on the material's own steps, which the shadow pass's materials don't run: shadows keep every tree
   hookStep(material, "setupPosition", {
@@ -207,21 +207,28 @@ registerNodePatch("lod-fade", (material, ...args) => {
       const from = reference("value", "vec4", view) as unknown as THREE.Node<"vec4">;
       const foot = instanceFoot(builder).toVar();
       const metres = distance((modelWorldMatrix.mul(vec4(foot, 1.0)) as unknown as THREE.Node<"vec4">).xyz, from.xyz).mul(from.w);
-      const fade = vec2(smoothstep(r.x, r.y, metres), smoothstep(r.z, r.w, metres)).toVar();
-      varyingProperty("vec2", "vLcLod").assign(fade);
+      const fade = min(smoothstep(r.x, r.y, metres), smoothstep(r.z, r.w, metres).oneMinus()).toVar();
+      varyingProperty("float", "vLcLod").assign(fade);
       // Out of range: every corner at the tree's foot, so nothing is left to draw
-      positionLocal.assign(select(fade.x.lessThanEqual(0.0).or(fade.y.greaterThanEqual(1.0)), foot, positionLocal));
+      positionLocal.assign(select(fade.lessThanEqual(0.0), foot, positionLocal));
     },
   });
   // Trees stand still. The pooled batches (scenery-instances.ts) change places when a tile's levels switch, and last
   // frame's matrices are then other trees': every one of them would smear for a frame
   previousFromPlaced(material);
   hookStep(material, "setupDiffuseColor", {
-    before: (_self, builder) => {
+    after: (self, _result, builder) => {
       if (!(builder as unknown as { object?: THREE.InstancedMesh }).object?.isInstancedMesh) return;
-      const fade = varyingProperty("vec2", "vLcLod") as unknown as V2;
-      const dither = (interleavedGradientNoise(screenCoordinate.xy) as unknown as F).toVar();
-      Discard(dither.greaterThanEqual(fade.x).or(dither.lessThan(fade.y)));
+      const fade = varyingProperty("float", "vLcLod") as unknown as F;
+      const samples = (self as unknown as Mat).alphaToCoverage === true && (builder.renderer as unknown as { currentSamples: number }).currentSamples > 1;
+      if (samples) {
+        const dither = interleavedGradientNoise(screenCoordinate.xy) as unknown as F;
+        diffuseColor.a.mulAssign(select(fade.greaterThanEqual(1.0), 1.0, fade.add(dither.sub(0.5).mul(0.25)).clamp(0.0, 1.0)));
+      } else {
+        const at = reference("value", "float", shift) as unknown as F;
+        const dither = interleavedGradientNoise(screenCoordinate.xy.add(at)) as unknown as F;
+        Discard(dither.greaterThanEqual(fade));
+      }
     },
   });
 });
