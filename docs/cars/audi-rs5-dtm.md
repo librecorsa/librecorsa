@@ -20,6 +20,7 @@ Files:
 - Model: `scripts/cars/build_audi_rs5_dtm.py` and `scripts/cars/audi_rs5_dtm/`
 - Parameters: `scripts/cars/audi_rs5_dtm/physics.toml`, checked by `check_physics.py` beside it
 - Display: `src/lib/render/ddu10/`, checked by `scripts/verify/verify-ddu10.ts`
+- Suspension arms: `src/lib/render/suspension-arms.ts`, checked by `scripts/verify/verify-suspension-arms.ts`
 
 ![Front three-quarter](audi-rs5-dtm/renders/front34.jpg)
 ![Rear three-quarter](audi-rs5-dtm/renders/rear34.jpg)
@@ -37,7 +38,7 @@ python3 scripts/cars/build_audi_rs5_dtm.py --renders artifacts/audi-rs5-dtm/rend
 ```
 
 This writes `public/cars/audi-rs5-dtm/model/audi-rs5-dtm.glb`, which stays out of git like every car model. About
-267 000 triangles, 10 MB; 4.6 MB after `scripts/cars/compress-car-glb.mjs`. The first run takes two or three minutes,
+288 000 triangles, 11 MB; 4.9 MB after `scripts/cars/compress-car-glb.mjs`. The first run takes two or three minutes,
 because it meshes the body; later runs reuse that shell from the system's temporary folder.
 
 - **Body**: 4.958 m long, 1.950 m wide, on a 2.750 m wheelbase, inside the regulations' volumes: splitter, dive
@@ -47,6 +48,31 @@ because it meshes the body; later runs reuse that shell from the system's tempor
   are two nodes, `BADGE_RINGS_FRONT` and `BADGE_RINGS_REAR`, and `--no-badges` builds the car without them.
 - **Cockpit**: laid out after photographs of the BMW M4 DTM and Audi RS 5 DTM: monocoque sides, cage, the wheel with
   only the controls article 10.12 allows on it, the brake balance dial, keypad and switch console, and the rear-view monitor.
+
+## What moves
+
+The parts are nodes of their own in the model, and the game's code for ported cars (`src/lib/ported-car-model.ts`) moves
+them once the car is registered:
+
+| Part | Nodes | Moved by |
+|---|---|---|
+| Wheels, tyres, discs | `WHEEL_*` | spin, steering, travel and tyre squash |
+| Uprights, callipers, brake ducts | `HUB_*` | steering and travel, without the spin |
+| Wishbones, track rods, toe links, pushrods, drive shafts | `ARM_*` | the wheel's travel and steering (player's car; opponents' stay still) |
+| Rear wing | `WING` | DRS: 17° in 0.15 s, about the axis in the regulations' drawing. The rules allow 18° at most and no less than -8°; the time is an estimate |
+| Brake lights | `lc_brake_light_led` | the brake pedal. They flash, as article 8.3 requires; the rate, 4 Hz, is an estimate |
+| Rain light, headlights, tail lights | `lc_rain_light_led`, `lc_headlight_*`, `lc_taillight_ring` | rain and the lights switch |
+| Wiper | `WIPER` | the windscreen's rain effect, with the entry given under "Connect it to the game" |
+| Steering wheel, shift lights, display, mirrors | `STEER`, `REVLED_*`, `MIRROR_*` | steering, engine speed, the display's code, the mirror cameras |
+
+![Suspension without the wheels, and the wing with DRS shut and open](audi-rs5-dtm/renders/moving.jpg)
+
+The suspension is drawn on the points in `physics.toml`, so a physics engine that uses them moves the wheels the way the
+arms allow. The wheels go straight up and down in the game's rig: camber and toe change with travel in `physics.toml`'s tables,
+but not on screen.
+
+**What doesn't move**: doors, bonnet, pedals, shift paddles, and the rockers and dampers inside the body, which aren't
+modelled.
 
 ## Parameters
 
@@ -112,10 +138,22 @@ This writes pictures of every page and `ddu10-demo.html`, a stand-alone page to 
    (`src/lib/render/onboard-views.ts`); `{ fromEye: [0, 0, 0.74], pitchDeg: -4, fovDeg: 58 }` clears the wheel by the
    model's measures but hasn't been tried in the game.
 4. **Mirrors**: `MIRROR_0` is the rear-view monitor, `MIRROR_1` and `MIRROR_2` the door mirrors. The game draws on all three.
-5. **Shift points**: `upshift_rpm` in `physics.toml` and `RS5_DTM_SHIFT_RPM` in `rs5-dtm-pages.ts` must agree;
+5. **DRS**: the wing opens while the telemetry's `activeAeroMode` is `"X_MODE"`.
+6. **Wiper**: add this under the car's id in `WIPER_OVERRIDES` (`src/lib/render/windscreen-water.ts`). It is measured on the
+   model, and the rubber stays on the glass over the whole sweep. The angle is an estimate:
+
+   ```ts
+   { pivots: [[0.5, -0.051]], inner: 0.147, outer: 0.735, parkDeg: 89, sweepDeg: 62, modelWiper: true, centred: true }
+   ```
+
+7. **Wheels and body**: hand the rig each wheel's `hubInCar` and `spinRad` (`TyreVisualState`) and the arms, uprights and
+   tyres follow. The tyres clear the arches from 60 mm of droop to 45 mm of bump at the front and 55 mm at the rear, at full lock too;
+   at full bump and full lock together the front ones only just do.
+8. **Shift points**: `upshift_rpm` in `physics.toml` and `RS5_DTM_SHIFT_RPM` in `rs5-dtm-pages.ts` must agree;
    `verify-ddu10.ts` checks it.
 
-There is no engine sound yet.
+There is no engine sound yet, and the car hasn't been driven in the game: its movements were tried in the game's own rig code
+outside a session.
 
 ## Sources
 
