@@ -40,18 +40,19 @@ const DIVE = 0.0065;
 /** What people drive (sRGB, and how common) */
 type Palette = readonly (readonly [color: number, share: number])[];
 const CARS: Palette = [
-  [0xe9e9e6, 22],
-  [0x101113, 19],
+  // (fewer white and silver ones than on a real street: under lamps and in headlights both look white, a whole queue of them)
+  [0xe9e9e6, 14],
+  [0x101113, 17],
   [0x55595d, 14],
-  [0xa9adb0, 15],
+  [0xa9adb0, 11],
   [0x2c3034, 7],
-  [0x1f3557, 7],
-  [0x35618f, 3],
-  [0x7c1518, 5],
-  [0xa8231f, 3],
-  [0x5b4a3b, 2],
-  [0xb8a98b, 2],
-  [0x24402f, 2],
+  [0x1f3557, 9],
+  [0x35618f, 6],
+  [0x7c1518, 7],
+  [0xa8231f, 5],
+  [0x5b4a3b, 3],
+  [0xb8a98b, 3],
+  [0x24402f, 3],
   [0xc7772a, 1],
 ];
 const PALETTES: Readonly<Record<TrafficKind, Palette>> = {
