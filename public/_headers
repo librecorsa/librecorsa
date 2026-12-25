@@ -6,6 +6,15 @@
   Cache-Control: public, max-age=31536000, immutable
   Cross-Origin-Resource-Policy: same-origin
 
+# Icons, logos and the web app manifest keep their names and rarely change, and a browser asks for them on most page
+# loads: a day before it asks again. A changed one reaches a returning browser within that day
+/branding/*
+  Cache-Control: public, max-age=86400
+/favicon.ico
+  Cache-Control: public, max-age=86400
+/manifest.webmanifest
+  Cache-Control: public, max-age=86400
+
 # Android Trusted Web Activity domain verification (Digital Asset Links)
 /.well-known/assetlinks.json
   Content-Type: application/json; charset=utf-8

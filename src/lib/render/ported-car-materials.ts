@@ -84,7 +84,7 @@ function isCabinMaterial(mat: THREE.Material, name: string): boolean {
   const kn5 = mat.userData?.kn5 as unknown;
   return Array.isArray(kn5) && kn5.some((s) => typeof s === "string" && CABIN.test(s));
 }
-/** Paints with metal flake, and which pixels of their colour texture carry it */
+/** Metallic paints, and which pixels of their colour texture are the metallic one */
 const METALLIC_PAINTS: readonly { name: RegExp; isMetal: (r: number, g: number, b: number) => number }[] = [
   { name: /^redbull_paint\b/i, isMetal: blueWeight },
 ];
@@ -313,7 +313,7 @@ export function cleanPortedCarMaterial(mat: THREE.Material): THREE.Material {
   // An AC port's cabin trim (an older port names it `part_009`), which liftCabinTrim raises to real black
   if (!out.userData.lcPaint && isAcCabinTrim(mat, name)) out.userData[CABIN_TRIM_KEY] = true;
   // An AC port's car paint (KN5 shader EXT_CARPAINT) that the name rules above did not take for paint still gets
-  // the flake (its own values stay)
+  // the coat's orange peel (its own values stay)
   if (!out.userData.lcPaint && isKn5CarPaint(mat)) tagPaintDetail(out, SATIN_PAINT);
   out.needsUpdate = true;
   upgraded.set(mat, out);

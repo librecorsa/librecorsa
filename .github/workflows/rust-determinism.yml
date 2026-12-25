@@ -15,6 +15,7 @@ on:
       - "clippy.toml"
       - "crates/**"
       - "scripts/build-wasm.sh"
+      - "scripts/ci/install-wasm-bindgen.sh"
       - "scripts/verify-wasm-determinism.mjs"
       - ".github/workflows/rust-determinism.yml"
   pull_request:
@@ -25,6 +26,7 @@ on:
       - "clippy.toml"
       - "crates/**"
       - "scripts/build-wasm.sh"
+      - "scripts/ci/install-wasm-bindgen.sh"
       - "scripts/verify-wasm-determinism.mjs"
       - ".github/workflows/rust-determinism.yml"
   workflow_dispatch:
@@ -40,7 +42,6 @@ env:
   CARGO_TERM_COLOR: always
   # The nightly the threaded bundle was verified with (rustc a27f10be2); bump deliberately.
   LC_WASM_NIGHTLY: nightly-2026-12-14
-  WASM_BINDGEN_VERSION: "0.2.130"
 
 jobs:
   native:
@@ -104,7 +105,7 @@ jobs:
             --component rust-src --target wasm32-unknown-unknown
 
       - name: wasm-bindgen CLI
-        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+        run: bash scripts/ci/install-wasm-bindgen.sh
 
       - name: Build lc-sim-st and lc-sim-mt
         run: bash scripts/build-wasm.sh

@@ -350,6 +350,19 @@ function loadTrackGlb(
   const current = () => gen === trackLoadGen && !isDisposed();
   resetSceneryInstances();
   type ProgressNote = { loaded: number; total: number; lengthComputable?: boolean };
+  // Early bytes: the track's task begins once the gate opens (so the watchdog's stall clock starts with it), and shows
+  // at once what came in before. Before any file is asked for: one the page's start already has (early-files.ts) reports
+  // its bytes inside the call, and with these still to come that threw and the scenery was given up on
+  let taskBegun = !parseGate;
+  let earlyNote: ProgressNote | null = null;
+  if (parseGate) {
+    void parseGate.then(() => {
+      if (!current()) return;
+      taskBegun = true;
+      assetProgress.begin("track");
+      if (earlyNote) assetProgress.progress("track", earlyNote);
+    });
+  } else assetProgress.begin("track");
   /**
    * What has come of each file: the circuit's own model, then its scenery. One count for the track's task, or a city,
    * whose scenery is most of its bytes, stood still on the loading screen and was given up on as stalled
@@ -377,18 +390,6 @@ function loadTrackGlb(
   const showColliders = new URLSearchParams(window.location.search).get("colliders") === "1";
   /** Each source material's decal clones, by polygon offset and decal flag: meshes that share a material share them */
   const decalClones = new WeakMap<THREE.Material, Map<string, THREE.Material>>();
-  // Early bytes: the track's task begins once the gate opens (so the watchdog's stall clock starts with it), and shows
-  // at once what came in before
-  let taskBegun = !parseGate;
-  let earlyNote: ProgressNote | null = null;
-  if (parseGate) {
-    void parseGate.then(() => {
-      if (!current()) return;
-      taskBegun = true;
-      assetProgress.begin("track");
-      if (earlyNote) assetProgress.progress("track", earlyNote);
-    });
-  } else assetProgress.begin("track");
   const onProgress = bytesOf(0);
   // Circuit scans are meshopt-compressed (scripts/tracks/compress-track-glb.mjs)
   const ownUrl = url;

@@ -557,7 +557,7 @@ export const PitWallHud: React.FC<HudDesignProps> = ({
 
       {/* Top right: the weather */}
       {rightExtra ? (
-        <div className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
+        <div data-hud-top-right="" className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
           {rightExtra}
         </div>
       ) : null}

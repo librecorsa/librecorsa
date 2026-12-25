@@ -451,6 +451,15 @@ impl RigidRingBelt {
     }
 }
 
+/// A belt's tie to its tyre's relaxation length (cornering stiffness N/rad, the belt's share of the length m, the
+/// loaded radius m; `None` for none) and the exact inputs it was worked out from: compound, static load, radius and
+/// vertical rate, as bits. Worked out again only when one of them changes (pressure, temperature, fuel, compound).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BeltTieMemo {
+    pub key: [u64; 4],
+    pub tie: Option<[f64; 3]>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -541,13 +550,4 @@ mod tests {
         assert!((r.my_rim + 0.32 * 2000.0).abs() < 1e-6, "{r:?}");
         assert!((r.mx_rim - loads.moment[0]).abs() < 1e-3 && (r.mz_rim - 30.0).abs() < 1e-3, "{r:?}");
     }
-}
-
-/// A belt's tie to its tyre's relaxation length (cornering stiffness N/rad, the belt's share of the length m, the
-/// loaded radius m; `None` for none) and the exact inputs it was worked out from: compound, static load, radius and
-/// vertical rate, as bits. Worked out again only when one of them changes (pressure, temperature, fuel, compound).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct BeltTieMemo {
-    pub key: [u64; 4],
-    pub tie: Option<[f64; 3]>,
 }

@@ -573,6 +573,8 @@
     "tipAltitude": "Rakım {altitude} m: hava daha ince olduğu için yere basma kuvveti ve hava direnci azalır.",
     "ready": "Hazır",
     "startingUp": "Başlatılıyor",
+    "startingPhysics": "Fizik başlatılıyor",
+    "startingPhysicsNote": "Fiziğin başlaması her zamankinden uzun sürüyor. Denemeye devam ediyorum. Sayfayı da yenileyebilirsin.",
     "preparingGarage": "Garaj hazırlanıyor",
     "menusReady": "Garaj hazır. Pisti yüklemeye devam ediyorum.",
     "preparingGraphics": "Grafikler bu ekran kartı için hazırlanıyor",

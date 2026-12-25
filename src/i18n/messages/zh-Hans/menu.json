@@ -573,6 +573,8 @@
     "tipAltitude": "海拔 {altitude} m：空气较稀薄，下压力与风阻皆会降低。",
     "ready": "就绪",
     "startingUp": "正在启动",
+    "startingPhysics": "正在启动物理引擎",
+    "startingPhysicsNote": "物理引擎的启动时间比平时长。我还在继续尝试。你也可以刷新页面。",
     "preparingGarage": "正在准备车库",
     "menusReady": "车库已就绪。我还在加载赛道。",
     "preparingGraphics": "正在为这块显卡准备画面",

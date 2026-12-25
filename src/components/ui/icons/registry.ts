@@ -133,6 +133,7 @@ import {
   Tyre,
 } from "./custom/car";
 import { Pedals, SteeringWheel, Tilt } from "./custom/inputs";
+import { Discord } from "./custom/site";
 import {
   Chequered,
   Kerb,
@@ -195,6 +196,7 @@ export const ICONS = {
   press: Newspaper,
   privacy: ShieldCheck,
   support: Coffee,
+  discord: Discord,
   source: CodeXml,
   help: CircleHelp,
 
@@ -380,4 +382,5 @@ export const CUSTOM_ICONS: readonly IconName[] = [
   "grid",
   "podium",
   "chequered",
+  "discord",
 ];

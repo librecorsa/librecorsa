@@ -37,6 +37,7 @@ import * as THREE from "three";
 import "three/webgpu";
 import type { CarTelemetry } from "@/types/f1";
 import { PHYSICS_TO_TELEMETRY } from "./render/brake-glow";
+import { readDashProp, type DashFrame } from "./render/simhub-dash/props";
 import type { TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery } from "./sim/f12026-car/TrackColliderQuery";
 import { AERO_QUEUE_FLAG, AERO_MODE, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
@@ -144,6 +145,7 @@ function measureFull(gc: () => void): number {
     ffbTorqueNorm: -0.3,
     fuelKg: 40,
     tireTempsC: [90, 91, 92, 93],
+    tireBandTempsC: [[88, 90, 92], [93, 91, 89], [90, 92, 94], [95, 93, 91]],
     tireWearPct: [1, 2, 3, 4],
     tirePressuresPsi: [26, 26, 25, 25],
     lapCount: 3,
@@ -469,6 +471,7 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
     ffbTorqueNorm: -0.3,
     fuelKg: 40,
     tireTempsC: [90, 91, 92, 93],
+    tireBandTempsC: [[88, 90, 92], [93, 91, 89], [90, 92, 94], [95, 93, 91]],
     tireWearPct: [1, 2, 3, 4],
     tirePressuresPsi: [26, 26, 25, 25],
     lapCount: 3,
@@ -498,6 +501,8 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   check("9. lateral g as the HUD runtime gives it (+ right: the sim's +0.6 toward the left is −0.6), longitudinal g, slips, loads from the HUD", t.lateralG === -0.6 && t.longitudinalG === 0.3 && t.wheelSlipRatios[3] === 0.04 && t.wheelSlipAnglesDeg[2] === 3 && t.wheelLoadsN[2] === 5000);
   check("9. the stall, the lap's distance, progress, validity and lateral offset from the HUD", t.engineStalled === false && t.trackDistanceM === 2800 && t.trackProgress === 0.52 && t.lapInvalid === false && t.lateralOffsetM === -1.5);
   check("9. the lap count and times, fuel, tyre temperatures, wear and pressures, the force feedback's torque from the HUD", t.lapCount === 3 && t.currentLapTimeMs === 12345 && t.lastLapTimeMs === 100000 && t.bestLapTimeMs === 99000 && t.fuelKg === 40 && t.tireTempsC[3] === 93 && t.tireWearPct[1] === 2 && t.tirePressuresPsi![2] === 25 && t.ffbTorqueNorm === -0.3);
+  const inner = (corner: string) => readDashProp({ t, packet: { tyreTempC: [0, 0, 0, 0] } } as unknown as DashFrame, `DataCorePlugin.GameData.NewData.TyreTemperature${corner}Inner`);
+  check("9. the screen on the wheel reads V4's inner tyre strips (the right one on the left tyres), not the TS car's", ["FrontLeft", "FrontRight", "RearLeft", "RearRight"].map(inner).join() === "92,93,94,95");
   check("9. the sectors, best sectors, the last lap's validity and the out lap from the HUD (V4's lap clock)", t.sectorTimesMs[2] === 36000 && t.bestSectorTimesMs[0] === 30500 && t.bestSectorTimesMs[1] === null && t.lastLapValid === false && t.outLap === false);
   check("9. the shaft: the rear wheels' 600 rpm (62.83 rad/s), not the stopped shadow's 0", near(t.driveshaftRadS!, (600 * Math.PI) / 30, 1e-9));
   const fwd = { ...shadow(), drivenWheels: [0, 1] as const };

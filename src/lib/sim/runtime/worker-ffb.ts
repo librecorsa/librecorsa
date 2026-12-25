@@ -142,6 +142,8 @@ function matchedWorkerHidApi(
 
 /** (a step after the frame's first: no new V4 samples, its torque held) */
 const NO_SAMPLES: number[] = [];
+/** A car the page steps has none here: the force's readings are all in its V4 frame (`overV4`) */
+const PAGE_CAR = {} as CarTelemetry;
 
 /**
  * The stepped car's channels with V4's ABS / TC lamps and barrier contact over them and no barrier impact of its own
@@ -324,6 +326,10 @@ export class WorkerFfb {
         this.recentDtS[this.recentNext] = command.dtS;
         this.recentNext = (this.recentNext + 1) % RECENT_FRAMES;
         this.recentCount = Math.min(RECENT_FRAMES, this.recentCount + 1);
+        return;
+      case "pageStep":
+        // (a bridge wheel's force is the page's to send; without V4's frame the 150 ms watchdog lets the wheel go)
+        if (this.hidActive && this.v4) this.afterStep(PAGE_CAR, this.frameDtS, true, true);
         return;
       case "stop":
         if (this.hidActive && !this.stopped) this.logHid(`stop${this.hidTest ? " (ends the direction test)" : ""}`);

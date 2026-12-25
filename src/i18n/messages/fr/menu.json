@@ -573,6 +573,8 @@
     "tipAltitude": "Altitude {altitude} m : l’air moins dense réduit l’appui et la traînée.",
     "ready": "Prêt",
     "startingUp": "Démarrage",
+    "startingPhysics": "Démarrage de la physique",
+    "startingPhysicsNote": "La physique met plus de temps que d’habitude à démarrer. Je continue d’essayer. Vous pouvez aussi recharger la page.",
     "preparingGarage": "Préparation du garage",
     "menusReady": "Le garage est prêt. Je charge encore le circuit.",
     "preparingGraphics": "Préparation des graphismes pour cette carte graphique",

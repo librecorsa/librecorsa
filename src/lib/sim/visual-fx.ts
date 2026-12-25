@@ -69,6 +69,7 @@ import { CarHeadlights, type HeadlightBeam } from '@/lib/render/car-headlights';
 import { makeWetLamp, type WetLamp } from '@/lib/render/wet-road-lamps';
 import { TyreSpray } from '@/lib/render/tyre-spray';
 import type { EffectsGpu } from '@/lib/render/effects-gpu';
+import { PUFF_SHAPE_GLSL } from '@/lib/render/soft-puff';
 import { disposeTree } from '@/lib/render/dispose-tree';
 import { LIVERIES, liveryForDriverCode, resolveLivery } from '@/lib/track-data';
 import { CarTelemetry, LiveryConfig, type VehicleModelId } from '@/types/f1';
@@ -151,24 +152,9 @@ uniform float uLight;
 varying vec2 vUv;
 varying float vAlpha;
 varying vec3 vColor;
-float hash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+${PUFF_SHAPE_GLSL}
 void main() {
-  vec2 q = vUv - 0.5;
-  float r = length(q) * 2.0;
-  if (r >= 1.0 || vAlpha < 0.003) discard;
-  float body = 1.0 - smoothstep(0.15, 1.0, r);
-  float wisp = 0.55 * noise(q * 5.0 + 3.1) + 0.45 * noise(q * 11.0 - 1.7);
-  float a = body * body * (0.45 + 0.75 * wisp) * vAlpha;
+  float a = puffShape(vUv - 0.5) * vAlpha;
   if (a < 0.003) discard;
   gl_FragColor = vec4(vColor * uLight, a);
 }
