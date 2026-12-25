@@ -687,9 +687,11 @@ function configureSkyUniforms(sky: Sky, showSunDisc: boolean): void {
 		float lcSkyE = 1.05 * lcSkyG / ( 1.05 + lcSkyG ) + max( lcSkyL - 8.0, 0.0 );
 		vec3 lcSkyT = mix( vec3( 1.0 ), vec3( 1.2, 0.97, 0.68 ), lcSkyL / ( lcSkyL + 0.45 ) );
 		lcSkyOut = mix( lcSkyOut, lcSkyOut * lcSkyT * ( lcSkyE / lcSkyL ), lowSun );
-		// ...and a soft glow round the disc, which stood on the held sky like a white coin (on screen only: showSunDisc)
+		// ...and a soft glow round the disc, which stood on the held sky like a white coin (on screen only: showSunDisc).
+		// It is a share of the sky's own light there, so it reddens and goes out with it as the sun sets (at a brightness
+		// of its own it stood on the darkening sky as a pale patch)
 		float lcMu = max( cosTheta, 0.0 );
-		lcSkyOut += vec3( 1.0, 0.8, 0.5 ) * ( ( 0.45 * pow( lcMu, 70.0 ) + 2.2 * pow( lcMu, 900.0 ) ) * lowSun * showSunDisc );
+		lcSkyOut *= 1.0 + vec3( 1.0, 0.83, 0.9 ) * ( ( 0.45 * pow( lcMu, 70.0 ) + 2.2 * pow( lcMu, 900.0 ) ) * lowSun * showSunDisc );
 	}
 	// Rain clouds close the sky: its blue goes to a cool grey of the same brightness
 	lcSkyOut = mix( lcSkyOut, vec3( dot( lcSkyOut, vec3( 0.2126, 0.7152, 0.0722 ) ) ) * vec3( 0.93, 0.96, 1.0 ), rainVeil );
