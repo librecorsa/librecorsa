@@ -18,6 +18,7 @@ import { SabHudRuntime } from "../../src/components/hud/sab-hud-source";
 import { createVehicleSim } from "../../src/lib/cars/vehicle-models";
 import { aiDriversFor } from "../../src/lib/sim/ai-opponents";
 import type { F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
+import { judgeAeroNotices } from "../../src/lib/sim/overtaking-rules";
 import { TrackEnvironment } from "../../src/lib/sim/track-environment";
 import { HudFrame, HudFrameView } from "../../src/lib/sim/transport/abi";
 import { V4AiField, type V4FieldLinkLike } from "../../src/lib/sim/v4-ai-field";
@@ -153,7 +154,7 @@ function underV4(vehicle: "lc26" | "lc25", track: ReturnType<typeof getActiveTra
     const found: number[] = [];
     for (let i = 1; i <= 2000; i++) {
       out[key] = null;
-      own.noticesFor((i - 1) / 2000, (i % 2000) / 2000, i, out);
+      judgeAeroNotices(own.aeroNoticePoints(), (i - 1) / 2000, (i % 2000) / 2000, i, own.raceControl, out);
       if (out[key]) found.push(i / 2000);
     }
     return found;

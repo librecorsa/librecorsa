@@ -35,6 +35,7 @@ import { DRIVE_IN, DRIVE_OUT, type V4Driveline } from "./v4-driveline";
 import { TURBO_IN, type V4Turbo } from "./v4-turbo";
 import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_OVERTAKE_STATE, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
+import { judgeAeroNotices } from "./sim/overtaking-rules";
 import { lockShareOf } from "./sim/tyre-slide-fx";
 
 /** The rigs' tyre order (FR, FL, RR, RL) as the sim's wheels (FL, FR, RL, RR): F12026CarSim's `VF_ORDER` */
@@ -369,12 +370,13 @@ export class V4VisualBridge {
   private noticeFrom = NaN;
 
   /**
-   * The drawn car is at lap fraction `progress`: its flap and Overtake notices are judged there, by the driven car's
-   * own points and race control (`noticesFor`), at V4's sim time
+   * The drawn car is at lap fraction `progress`: its flap and Overtake notices are judged there, with the driven car's
+   * points (`aeroNoticePoints`) and race control, at V4's sim time
    */
-  noticeAt(progress: number, car: Pick<SimulatorCar, "noticesFor">): void {
+  noticeAt(progress: number, car: Pick<SimulatorCar, "aeroNoticePoints" | "raceControl">): void {
     this.channels.notices ??= { drsDetection: null, straightModeAhead: null, overtakeDetection: null };
-    car.noticesFor?.(this.noticeFrom, progress, this.simTimeMs, this.channels.notices);
+    const points = car.aeroNoticePoints?.();
+    if (points) judgeAeroNotices(points, this.noticeFrom, progress, this.simTimeMs, car.raceControl, this.channels.notices);
     this.noticeFrom = progress;
   }
 

@@ -16,6 +16,7 @@
  * (`OvertakingRaceControl.aidsLocked`).
  */
 import type { DrsZoneDef } from '@/lib/track-data';
+import type { AeroNotices } from '@/types/f1';
 
 export type OvertakingRules = 'straight-mode-2026' | 'drs-rear' | 'none';
 
@@ -56,7 +57,10 @@ export const overtakingRulesForSeason = (season: number): OvertakingRules =>
 export interface OvertakingRaceControl {
   /** A race is on (the start lights included); after the flag the aids are free again */
   readonly racing: boolean;
-  /** At a detection point: did this car earn the aid (the gap and lap rules)? Asked only while racing */
+  /**
+   * At a detection point: did this car earn the aid (the gap and lap rules)? Asked only while racing. Only reads: it is
+   * asked more than once for the same zone, by copies of the car at different places on the lap
+   */
   earnedAtDetection(zoneId: string): boolean;
   /** Inside a yellow zone under rules that close the aids there: flaps shut, no Overtake Mode */
   readonly aidsLocked?: boolean;
@@ -124,6 +128,38 @@ export function overtakeDetectionZone(zones: readonly DrsZoneDef[]): DrsZoneDef 
   let best: DrsZoneDef | undefined;
   for (const z of zones) if (!best || z.detection > best.detection) best = z;
   return best;
+}
+
+/** Where one car is told of its flaps and judged, as lap fractions */
+export interface AeroNoticePoints {
+  /** The zones whose detection points judge it (DRS) */
+  readonly zones: readonly { readonly id: string; readonly detection: number }[];
+  /** Where it is told of a stretch ahead (2026 Straight Mode) */
+  readonly ahead: readonly number[];
+  /** The Overtake Detection Line (2026); null: the car has no Overtake */
+  readonly overtakeLine: number | null;
+}
+
+/**
+ * The flap and Overtake notices of one car over a step along the lap from `prev` to `progress`, written to `out` with the
+ * time `atMs`: for a car another sim drives (V4), judged where that car is
+ */
+export function judgeAeroNotices(
+  points: AeroNoticePoints,
+  prev: number,
+  progress: number,
+  atMs: number,
+  control: OvertakingRaceControl | null | undefined,
+  out: AeroNotices
+): void {
+  for (const zone of points.zones) {
+    if (!crossedForward(prev, progress, zone.detection)) continue;
+    out.drsDetection = { zone: zone.id, eligible: control?.racing ? control.earnedAtDetection(zone.id) : true, atMs };
+  }
+  // (called every drawn frame: no closure made)
+  for (const at of points.ahead) if (crossedForward(prev, progress, at)) out.straightModeAhead = { atMs };
+  if (points.overtakeLine === null || !control?.racing) return;
+  if (crossedForward(prev, progress, points.overtakeLine)) out.overtakeDetection = { earned: control.earnedAtDetection('OVERTAKE'), atMs };
 }
 
 /** An Overtake Detection Line and the Activation Line after it, as lap fractions (B7.2.1 b viii, ix) */
