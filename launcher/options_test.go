@@ -161,6 +161,21 @@ func TestInspect(t *testing.T) {
 	if left, _ := os.ReadDir(filepath.Join(base, "mods")); slices.ContainsFunc(left, func(e os.DirEntry) bool { return strings.HasPrefix(e.Name(), "tests.") }) {
 		t.Error("the check wrote a package")
 	}
+	// What is found out of a car with many liveries is a line longer than the log keeps
+	writeFiles(t, filepath.Join(base, "import"), map[string]string{
+		"painted/content/cars/many_liveries/data.acd":          "acd",
+		"painted/content/cars/many_liveries/many_liveries.kn5": "kn5",
+	})
+	if w := call(s, http.MethodPost, inspectPath, `{"folder":"painted","item":"content/cars/many_liveries"}`); w.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	st = waitJob(t, s)
+	if st.State != jobDone || st.Car == nil || len(st.Car.Liveries) != maxSkins {
+		t.Errorf("many liveries: %s, car %+v", st.State, st.Car)
+	}
+	if long := slices.IndexFunc(st.Log, func(l string) bool { return len(l) > maxLogLine+len("…") }); long >= 0 {
+		t.Errorf("a line of %d bytes in the log", len(st.Log[long]))
+	}
 }
 
 func TestUpdateOlderMods(t *testing.T) {

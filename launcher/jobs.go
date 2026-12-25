@@ -854,6 +854,10 @@ func (js *jobs) converterLines(j *job, t target, label string, words func(string
 		most = maxPackWarnings
 	}
 	return func(line string) {
+		// The two that carry data are read whole; the others are words for the player, as the log keeps them
+		if !strings.HasPrefix(line, "car:") && !strings.HasPrefix(line, "fix:") {
+			line = cutLine(line)
+		}
 		line = strings.TrimRight(line, " \t")
 		if words != nil {
 			line = words(line)
@@ -1318,7 +1322,8 @@ func capLines(lines []string, n int) []string {
 
 // ringLog keeps the last lines a job's programs wrote. Carriage returns (a progress bar redrawn in place) end a line
 // as a newline does, colour codes are taken out, and a very long line is cut. A hook, while one is set, hears each line
-// the programs write as it ends (not the launcher's own), outside the log's lock.
+// the programs write as it ends (not the launcher's own), outside the log's lock, and whole up to maxHeardLine: what a
+// check found out of a car is one line that names its liveries, which the log's cut would leave no JSON.
 type ringLog struct {
 	mu      sync.Mutex
 	lines   []string
@@ -1330,7 +1335,10 @@ type ringLog struct {
 
 func newRingLog(max int) *ringLog { return &ringLog{max: max} }
 
-const maxLogLine = 2000
+const (
+	maxLogLine   = 2000
+	maxHeardLine = 128 << 10
+)
 
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
@@ -1344,7 +1352,7 @@ func (l *ringLog) Write(p []byte) (int, error) {
 			}
 			continue
 		}
-		if len(l.partial) < maxLogLine*4 {
+		if len(l.partial) < maxHeardLine {
 			l.partial = append(l.partial, b)
 		}
 	}
@@ -1365,6 +1373,7 @@ func (l *ringLog) setHook(hook func(string)) {
 	l.mu.Unlock()
 }
 
+// endLine ends the half line, if there is one: into the log cut, and returned whole
 func (l *ringLog) endLine() (string, bool) {
 	if len(l.partial) == 0 {
 		return "", false
@@ -1372,14 +1381,19 @@ func (l *ringLog) endLine() (string, bool) {
 	line := ansiEscape.ReplaceAllString(string(l.partial), "")
 	l.partial = l.partial[:0]
 	line = strings.ToValidUTF8(line, "�")
-	if len(line) > maxLogLine {
-		line = line[:maxLogLine] + "…"
-	}
 	if strings.TrimSpace(line) == "" {
 		return "", false
 	}
-	l.push(line)
+	l.push(cutLine(line))
 	return line, true
+}
+
+// cutLine is a line as the log keeps it
+func cutLine(line string) string {
+	if len(line) <= maxLogLine {
+		return line
+	}
+	return strings.ToValidUTF8(line[:maxLogLine], "") + "…"
 }
 
 func (l *ringLog) push(line string) {

@@ -82,7 +82,16 @@ func fakeModTool(args []string) int {
 	}
 	if len(args) >= 2 && args[0] == "inspect" {
 		fmt.Printf("inspecting %s with %s\n", filepath.Base(args[1]), strings.Join(args[2:], " "))
-		fmt.Println(`car: {"name":"Car","base":{"id":"amg-gt3","title":"AMG GT3"},"class":{"id":"gt3","title":"GT"},"physics":"base","keepable":true,"ownSound":true,"sound":"lc26","liveries":["red","blue"],"argv":["x"]}`)
+		liveries := []string{"red", "blue"}
+		if strings.Contains(args[1], "many_liveries") {
+			// As many as a car may have: a line longer than the log keeps
+			liveries = nil
+			for i := range maxSkins {
+				liveries = append(liveries, fmt.Sprintf("a livery with a name as long as they come, number %d", i))
+			}
+		}
+		names, _ := json.Marshal(liveries)
+		fmt.Printf(`car: {"name":"Car","base":{"id":"amg-gt3","title":"AMG GT3"},"class":{"id":"gt3","title":"GT"},"physics":"base","keepable":true,"ownSound":true,"sound":"lc26","liveries":%s,"argv":["x"]}`+"\n", names)
 		fmt.Println("done: it converts")
 		return 0
 	}
@@ -585,6 +594,11 @@ func TestConvertSaysItsSteps(t *testing.T) {
 	if j.status.Progress != nil {
 		t.Error("the progress outlived its step")
 	}
+	// The player gets no warning longer than the log's lines
+	hook("warning: " + strings.Repeat("x", 3*maxLogLine))
+	if w := j.status.Warnings; len(w) != 1 || len(w[0]) > maxLogLine {
+		t.Errorf("%d warnings", len(w))
+	}
 }
 
 // What the panel shows about the licence: the importer's words to the player, not its hints for the command line
@@ -1010,6 +1024,23 @@ func TestRingLog(t *testing.T) {
 	l.Write([]byte(strings.Repeat("x", 3*maxLogLine) + "\n"))
 	if lines, _ := l.tail(1); len(lines[0]) > maxLogLine+4 {
 		t.Errorf("a long line kept at %d", len(lines[0]))
+	}
+	// A long line is heard whole, and kept cut between two characters
+	var heard []string
+	l.setHook(func(line string) { heard = append(heard, line) })
+	long := "x" + strings.Repeat("é", 20*maxLogLine)
+	io.WriteString(l, long+"\n")
+	if !slices.Equal(heard, []string{long}) {
+		t.Errorf("a line of %d bytes heard as %d lines of %d", len(long), len(heard), len(strings.Join(heard, "")))
+	}
+	if lines, _ := l.tail(1); lines[0] != long[:maxLogLine-1]+"…" {
+		t.Errorf("a long line kept as %q", lines[0])
+	}
+	// But not without end
+	heard = nil
+	io.WriteString(l, strings.Repeat("x", 2*maxHeardLine)+"\n")
+	if len(heard) != 1 || len(heard[0]) != maxHeardLine {
+		t.Errorf("heard %d lines of an endless one", len(heard))
 	}
 }
 
