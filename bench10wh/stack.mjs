@@ -20,9 +20,9 @@ for (const [name, threads] of [['st', false], ['mt', true]]) {
     const spawn = (o) => call(t + 'spawn_car', () => w.spawn_car(o.car, o.vehicle, o.x, o.y, o.z, o.yaw, o.speed));
     for (const o of s.ops) { if (o.op === 'setup') call(t + 'setup', () => w.load_setup_lcs4(o.car, unhex(o.lcs4))); else if (o.op === 'spawn') spawn(o); else if (o.op === 'water') call(t + 'water', () => w.set_water_mm(o.mm)); else if (o.op === 'evolution') call(t + 'evolution', () => w.init_track_evolution(o.length_m, o.base_c)); }
     if (!v3) for (let k = 0; k < 20; k++) spawn({ car: k, vehicle: k % 2, x: (k % 2) * 6, y: 0, z: -k * 9, yaw: 0, speed: 0 });
-    const image = new Uint8Array(4096), view = new DataView(image.buffer); s.commands.slice(0, 12).forEach((c, k) => { image.fill(0, 64, 192); view.setUint32(64, k + 1, true); view.setUint32(68, c.flags, true); view.setFloat64(80, s.steps_per_call * 0.002, true); view.setFloat32(88, c.throttle, true); view.setFloat32(92, c.brake, true); view.setFloat32(96, c.steer, true); view.setUint32(132, 1, true); call(t + 'step', () => w.step_500hz(image, s.steps_per_call)); });
+    const image = new Uint8Array(27648), view = new DataView(image.buffer); s.commands.slice(0, 12).forEach((c, k) => { image.fill(0, 64, 192); view.setUint32(64, k + 1, true); view.setUint32(68, c.flags, true); view.setFloat64(80, s.steps_per_call * 0.002, true); view.setFloat32(88, c.throttle, true); view.setFloat32(92, c.brake, true); view.setFloat32(96, c.steer, true); view.setUint32(132, 1, true); call(t + 'step', () => w.step_500hz(image, s.steps_per_call)); });
     if (!v3) for (let k = 0; k < 20; k++) spawn({ car: k, vehicle: k % 2, x: (k % 2) * 6, y: 0, z: -k * 9, yaw: 0, speed: 0 });
-    if (w.withdraw_car) call(t + 'withdraw_car', () => w.withdraw_car(5)); if (w.settle_ahead) call(t + 'settle_ahead', () => w.settle_ahead(new Float64Array([1, 1, 3, 4, 0, 0])));
+    if (w.withdraw_car) call(t + 'withdraw_car', () => w.withdraw_car(5)); if (w.settle_ahead) for (const n of [0, 1]) call(t + 'settle_ahead', () => w.settle_ahead(new Float64Array([1, 1, 3, 4, 0, 0])));
     call(t + 'state hash', () => w.state_sha256_hex()); w.free(); }
   console.log(Object.entries(most).map(([k, v]) => `   ${k.padEnd(18)} ${(v / 1024).toFixed(0).padStart(5)} KB of ${(top / 1024).toFixed(0)}`).join('\n'));
 }

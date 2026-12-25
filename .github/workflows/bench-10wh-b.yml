@@ -22,23 +22,3 @@ jobs:
         run: |
           gh api repos/${{ github.repository }}/actions/artifacts/17832159373/zip > w.zip; unzip -q w.zip -d w
           for x in old new; do node bench10wh/stack.mjs w/$x crates/lc-wasm/tests/fixtures || true; done
-  native:
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        ref: [main, bench/10wh-all3]
-        profile: [debug, release]
-    steps:
-      - uses: actions/checkout@v7
-        with: { ref: "${{ matrix.ref }}" }
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: Stack
-        run: |
-          cargo test -p lc-wasm --test world_determinism ${{ matrix.profile == 'release' && '--release' || '' }} --no-run 2>&1 | tee b.txt | tail -2
-          bin=$(grep -oE "target/[^)]*world_determinism-[0-9a-f]+" b.txt | tail -1); echo "$bin"; cd crates/lc-wasm
-          for t in refusals_leave_the_world_alone world_scenario_v4_hashes the_hud_digest_off_changes_only_its_own_bytes; do
-            ../../$bin --list 2>/dev/null | grep -q "^$t:" || { echo "STACK ${{ matrix.ref }} ${{ matrix.profile }} $t: not there"; continue; }
-            for kb in 256 384 512 640 768 896 1024 1280 1536 1792 2048 2304 2560 3072 4096 6144; do RUST_MIN_STACK=$((kb*1024)) ../../$bin --exact $t > o.txt 2>&1 && { echo "STACK ${{ matrix.ref }} ${{ matrix.profile }} $t: passes from $kb KB"; break; }; done
-          done
