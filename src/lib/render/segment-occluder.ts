@@ -101,6 +101,20 @@ export interface NearestHit {
   culled?: boolean;
 }
 
+/** How far over a camera the ground is looked for (m): one under it is inside an embankment */
+const BURIED_REACH_M = 60;
+const UP_DIR: Readonly<THREE.Vector3> = new THREE.Vector3(0, 1, 0);
+const above: NearestHit = { normal: new THREE.Vector3(), back: false, culled: false };
+
+/**
+ * Whether a place is under the ground: straight up, the first thing met is the underside of a one-sided face that looks
+ * up (a bank's or a hill's surface, which the renderer culls from below, so sight lines pass it too). Not a bridge's deck
+ * or a roof, which face down at a camera under them, nor a two-sided sheet (leaf cards, an awning)
+ */
+export function underGround(occluder: SegmentOccluder, p: THREE.Vector3): boolean {
+  return occluder.nearestHit(p, UP_DIR, BURIED_REACH_M, above) < BURIED_REACH_M && above.back && above.culled === true && above.normal.y > 0.7;
+}
+
 export class SegmentOccluder {
   /** World-space triangles of the plain meshes (9 floats each) and their faces' side */
   private tris = new Float32Array(0);

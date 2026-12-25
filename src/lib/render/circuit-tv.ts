@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { CamToolPlayback } from "../replay/camtool/playback";
 import type { CamToolDocument, CamToolVec3 } from "../replay/camtool/types";
-import { AIM_HEIGHT_M, authoredSources, CircuitCameraPlan, type TvSource } from "../replay/circuit-cameras";
-import type { BuiltTrackData, TracksideTvCameraDef } from "../track-data";
+import { AIM_HEIGHT_M, ASPECT, authoredSources, CircuitCameraPlan, MIN_GLIMPSE_S, type Sight, type TvSource } from "../replay/circuit-cameras";
+import { inDeadZone, type BuiltTrackData, type TracksideTvCameraDef } from "../track-data";
 import { carJumped } from "./chase-camera";
-import type { SegmentOccluder } from "./segment-occluder";
+import { underGround, type SegmentOccluder } from "./segment-occluder";
 
 /** A hit closer than this to the car's end of a sight line counts as clear (the car's own surroundings) */
 const CAR_MARGIN_M = 6;
@@ -14,8 +14,38 @@ const STAND_MARGIN_M = 1;
 const SIGHT_HEIGHTS_M = [0.15, 0.7] as const;
 /** The car is looked for this often along a stretch (m) */
 const SIGHT_STEP_M = 20;
+/**
+ * A board or a wall beside the camera can take half the picture and still leave the car in view. It does where these
+ * places are all behind it, from the car outwards on one side (of half the picture's width, at both heights of half its
+ * height), nearer than this share of the way to the car
+ */
+const HEM_ACROSS = [0.36, 0.6, 0.9] as const;
+const HEM_UP = [0.1, 0.6] as const;
+const HEM_REACH = 0.5;
+/** The picture begins this far in front of the camera (m) */
+const NEAR_PLANE_M = 0.12;
+const SIGHTS: readonly Sight[] = ["blind", "hemmed", "clear"];
 /** The game's own stations are numbered from here, past the circuit's cameras */
 export const STATION_ID = 1000;
+export const STATION_MIN_FOV_DEG = 3.5;
+export const STATION_MAX_FOV_DEG = 42;
+/**
+ * Where nobody sees the car (a forest, a cutting), a camera at the roadside does: along the road itself nothing stands in
+ * the way. Tried from the middle of the stretch, this far beside the road's edge and over it (m), and again in what is
+ * left on either side of it, this many times
+ */
+export const ROADSIDE_ID = 2000;
+const ROADSIDE_M: readonly (readonly [number, number])[] = [
+  [2.5, 2.4],
+  [1.2, 4.5],
+  [6, 5],
+];
+const ROADSIDE_ROUNDS = 4;
+/** In a wood whose leaves hang over the road no sight line is clear, but the car shows between them from close by: a
+ *  camera for every so many seconds of it */
+const LEAFY_S = 2.6;
+
+const UP: Readonly<THREE.Vector3> = new THREE.Vector3(0, 1, 0);
 
 /** One frame of the trackside TV cameras */
 export interface TvShot {
@@ -98,7 +128,10 @@ export class CircuitTv {
     cut: false,
   };
 
-  constructor(track: BuiltTrackData, cameras: readonly TracksideTvCameraDef[]) {
+  constructor(
+    private readonly track: BuiltTrackData,
+    cameras: readonly TracksideTvCameraDef[]
+  ) {
     this.lengthM = track.totalLengthM;
     this.plan = new CircuitCameraPlan(track.samples, track.totalLengthM);
     this.authored = authoredSources(cameras, track.totalLengthM);
@@ -133,11 +166,19 @@ export class CircuitTv {
   }
 
   private replan(): void {
-    this.doc = this.plan.document([...this.authored, ...this.stations], (source, cell) => {
-      const seen = this.seen.get(source)?.[cell] ?? 0;
-      return seen === 0 ? null : seen > 0;
-    });
+    this.doc = this.plan.document(this.sources(), this.sees);
   }
+
+  private sources(): TvSource[] {
+    return [...this.authored, ...this.stations];
+  }
+
+  private readonly sees = (source: TvSource, cell: number): Sight | null => {
+    const seen = this.seen.get(source);
+    if (this.noRoad(cell)) return "clear";
+    // (past the reach it was looked along, nobody knows: it isn't sent there)
+    return seen ? SIGHTS[Math.max(1, seen[cell]) - 1] : null;
+  };
 
   /**
    * Finds out what each camera can see of its stretch, then plans the lap again on it: yields after each sight line, for
@@ -161,45 +202,165 @@ export class CircuitTv {
       chosen.push(better);
     }
     this.setStations(chosen);
+    yield* this.roadside(occluder);
   }
 
+  /** No car gets there: the line that closes a hill climb's loop */
+  private noRoad(cell: number): boolean {
+    const { pointToPoint } = this.track;
+    return pointToPoint !== undefined && inDeadZone(pointToPoint, (cell % this.plan.cells) * this.plan.cellM);
+  }
+
+  /** Cameras by the road where the plan has none that sees the car */
+  private *roadside(occluder: SegmentOccluder): Generator<void, void, void> {
+    const { plan } = this;
+    let id = ROADSIDE_ID;
+    for (let round = 0; round < ROADSIDE_ROUNDS; round++) {
+      const added: TvSource[] = [];
+      for (const gap of plan.unseen(this.sources(), this.sees)) {
+        const middle = gap.first + (gap.count >> 1);
+        let best: TvSource | null = null;
+        let most = 0;
+        for (const [beside, up] of ROADSIDE_M) {
+          for (const side of [1, -1]) {
+            const at = this.besideRoad(middle, side, beside, up);
+            const buried = underGround(occluder, at);
+            yield;
+            if (buried) continue;
+            const source = this.roadsideSource(id, at, gap.first, gap.count);
+            yield* this.look(source, occluder);
+            const seen = this.seen.get(source)!;
+            // What it sees without a break either side of itself
+            let from = middle;
+            let to = middle;
+            while (from > gap.first && seen[(from - 1) % plan.cells] === 3) from--;
+            while (to < gap.first + gap.count && seen[to % plan.cells] === 3) to++;
+            this.seen.delete(source);
+            if (to - from <= most) continue;
+            if (best) this.seen.delete(best);
+            most = to - from;
+            best = this.roadsideSource(id, at, from, to - from);
+            this.seen.set(best, seen);
+          }
+          if (most >= gap.count) break;
+        }
+        if (!best) continue;
+        if (plan.lasts(Math.round(best.fromM / plan.cellM), most) < MIN_GLIMPSE_S) {
+          this.seen.delete(best);
+          continue;
+        }
+        added.push(best);
+        id++;
+      }
+      if (added.length === 0) break;
+      this.setStations([...this.stations, ...added]);
+    }
+    const last: TvSource[] = [];
+    for (const { first, count } of plan.unseen(this.sources(), this.sees)) {
+      const n = Math.max(1, Math.floor(plan.lasts(first, count) / LEAFY_S));
+      const each = count / n;
+      for (let i = 0; i < n; i++) {
+        const [beside, up] = ROADSIDE_M[1];
+        const source = this.roadsideSource(id++, this.besideRoad(first + Math.floor((i + 0.5) * each), i % 2 ? -1 : 1, beside, up), first + Math.round(i * each), Math.round(each));
+        this.seen.set(source, new Int8Array(plan.cells).fill(1));
+        last.push(source);
+      }
+    }
+    if (last.length > 0) this.setStations([...this.stations, ...last]);
+  }
+
+  private besideRoad(cell: number, side: number, beside: number, up: number): THREE.Vector3 {
+    const { samples } = this.track;
+    const { position, binormal, width } = samples[Math.round(((cell % this.plan.cells) / this.plan.cells) * samples.length) % samples.length];
+    const out = (side * (width / 2 + beside)) / Math.max(1e-6, Math.hypot(binormal.x, binormal.z));
+    return new THREE.Vector3(position.x + binormal.x * out, position.y + up, position.z + binormal.z * out);
+  }
+
+  private roadsideSource(id: number, at: THREE.Vector3, first: number, count: number): TvSource {
+    const { cellM } = this.plan;
+    return {
+      id,
+      name: "",
+      authored: false,
+      fromM: (first * cellM) % this.lengthM,
+      toM: ((first + count) * cellM) % this.lengthM,
+      stand: [{ x: at.x, y: at.y, z: at.z }],
+      minFovDeg: STATION_MIN_FOV_DEG,
+      maxFovDeg: STATION_MAX_FOV_DEG,
+    };
+  }
+
+  /** Looks along a source's reach; `seen` keeps 0 for a cell not looked at, else 1 + its place in SIGHTS */
   private *look(source: TvSource, occluder: SegmentOccluder): Generator<void, void, void> {
     const { plan } = this;
     const seen = new Int8Array(plan.cells);
     const from = new THREE.Vector3();
+    const start = new THREE.Vector3();
     const to = new THREE.Vector3();
     const dir = new THREE.Vector3();
     const car: CamToolVec3 = { x: 0, y: 0, z: 0 };
     const stand: CamToolVec3 = { x: 0, y: 0, z: 0 };
     const { first, count } = plan.reach(source);
+    const { fovDeg } = plan.lenses(source, first, count);
     const step = Math.max(1, Math.round(SIGHT_STEP_M / plan.cellM));
-    for (let i = 0; i < count; i += step) {
+    let before = 0;
+    for (let i = 0; ; i = Math.min(count - 1, i + step)) {
       const cell = (first + i) % plan.cells;
       plan.standAt(source, cell, stand);
       plan.carAt(cell, car);
-      let clear = false;
+      from.set(stand.x, stand.y, stand.z);
+      let level = this.noRoad(cell) ? 3 : 1;
       for (const up of SIGHT_HEIGHTS_M) {
-        from.set(stand.x, stand.y, stand.z);
+        if (level === 3) break;
         dir.subVectors(to.set(car.x, car.y + up, car.z), from);
         const distance = dir.length();
         dir.divideScalar(Math.max(1e-6, distance));
-        from.addScaledVector(dir, STAND_MARGIN_M);
-        clear = !occluder.blocked(from, dir, distance - STAND_MARGIN_M - CAR_MARGIN_M);
+        start.copy(from).addScaledVector(dir, STAND_MARGIN_M);
+        if (!occluder.blocked(start, dir, distance - STAND_MARGIN_M - CAR_MARGIN_M)) level = 3;
         yield;
-        if (clear) break;
       }
-      for (let j = 0; j < step && i + j < count; j++) seen[(cell + j) % plan.cells] = clear ? 1 : -1;
+      if (level === 3 && !this.noRoad(cell) && (yield* this.hemmed(from, to.set(car.x, car.y, car.z), fovDeg[i], occluder))) level = 2;
+      seen[cell] = level;
+      // Between two looks, the worse of them
+      for (let j = i - 1; j > i - step && j > 0 && seen[(first + j) % plan.cells] === 0; j--) seen[(first + j) % plan.cells] = Math.min(before, level);
+      before = level;
+      if (i >= count - 1) break;
     }
     this.seen.set(source, seen);
   }
 
-  /** How much of what was looked at a source sees (0..1) */
+  /** Whether something near the camera covers one side of the picture of a car at `to`; yields after each ray */
+  private *hemmed(from: THREE.Vector3, to: THREE.Vector3, fovDeg: number, occluder: SegmentOccluder): Generator<void, boolean, void> {
+    const look = to.clone().sub(from);
+    const reach = look.length() * HEM_REACH - NEAR_PLANE_M;
+    if (reach <= 0) return false;
+    look.normalize();
+    const right = new THREE.Vector3().crossVectors(look, UP).normalize();
+    const up = new THREE.Vector3().crossVectors(right, look);
+    const half = Math.tan((fovDeg * Math.PI) / 360);
+    const start = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    sides: for (const side of [-1, 1]) {
+      for (const across of HEM_ACROSS) {
+        for (const high of HEM_UP) {
+          dir.copy(look).addScaledVector(right, side * across * half * ASPECT).addScaledVector(up, high * half).normalize();
+          const open = !occluder.blocked(start.copy(from).addScaledVector(dir, NEAR_PLANE_M), dir, reach);
+          yield;
+          if (open) continue sides;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** How much of what was looked at a source sees well (0..1) */
   private share(source: TvSource): number {
     let clear = 0;
     let looked = 0;
     for (const s of this.seen.get(source) ?? []) {
       if (s !== 0) looked++;
-      if (s > 0) clear++;
+      if (s === 3) clear++;
     }
     return looked > 0 ? clear / looked : 0;
   }

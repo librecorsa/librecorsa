@@ -8,9 +8,10 @@
  * Run: npx tsx scripts/verify/verify-circuit-tv.ts
  */
 import * as THREE from "three";
-import { CircuitTv, STATION_ID, type TvCar } from "../../src/lib/render/circuit-tv";
+import { CircuitTv, ROADSIDE_ID, STATION_ID, type TvCar } from "../../src/lib/render/circuit-tv";
 import { SegmentOccluder } from "../../src/lib/render/segment-occluder";
 import { authoredSources, CircuitCameraPlan, type LapPoint, type TvSource } from "../../src/lib/replay/circuit-cameras";
+import type { CamToolDocument } from "../../src/lib/replay/camtool/types";
 import type { BuiltTrackData, TracksideTvCameraDef } from "../../src/lib/track-data";
 
 let passed = 0;
@@ -33,6 +34,8 @@ const LENGTH = 2 * (STRAIGHT + ARC);
 interface Point extends LapPoint {
   position: THREE.Vector3;
   tangent: THREE.Vector3;
+  binormal: THREE.Vector3;
+  width: number;
 }
 function pointAt(sM: number): Point {
   const s = ((sM % LENGTH) + LENGTH) % LENGTH;
@@ -45,7 +48,8 @@ function pointAt(sM: number): Point {
   const z = straight ? 0 : RADIUS * (1 - Math.cos(a));
   const tangent = straight ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
   const position = second ? new THREE.Vector3(STRAIGHT - x, 0, 2 * RADIUS - z) : new THREE.Vector3(x, 0, z);
-  return { position, tangent: tangent.multiplyScalar(flip), optimalSpeedKmh: straight ? 250 : 130 };
+  tangent.multiplyScalar(flip);
+  return { position, tangent, binormal: new THREE.Vector3(-tangent.z, 0, tangent.x), width: 12, optimalSpeedKmh: straight ? 250 : 130 };
 }
 const samples = Array.from({ length: Math.round(LENGTH) }, (_, i) => pointAt((i / Math.round(LENGTH)) * LENGTH));
 const track = { samples, totalLengthM: LENGTH } as unknown as BuiltTrackData;
@@ -74,28 +78,30 @@ const station = (k: number, atM: number, offM: number): TvSource => {
 };
 const STATIONS = Array.from({ length: 10 }, (_, k) => station(k, (k * LENGTH) / 10, -18));
 
+function secondsOf(fromM: number, toM: number): number {
+  let s = 0;
+  for (let m = fromM; m < toM; m += 5) s += 5 / (pointAt(m).optimalSpeedKmh / 3.6);
+  return s;
+}
+/** The plan as shots: which camera from where, for how far and how long */
+function shotsOf(doc: CamToolDocument) {
+  return doc.pos.map((c, i) => {
+    const next = doc.pos[(i + 1) % doc.pos.length].camera_in;
+    const fromM = c.camera_in * LENGTH;
+    const lengthM = ((next - c.camera_in + 1) % 1 || 1) * LENGTH;
+    return { id: c.id!, fromM, lengthM, seconds: secondsOf(fromM, fromM + lengthM) };
+  });
+}
+/** The camera on air at a place on the lap */
+function filmed(doc: CamToolDocument, atM: number): number {
+  return shotsOf(doc).find((x) => (atM - x.fromM + LENGTH) % LENGTH < x.lengthM)!.id;
+}
+
 // ── Who films what ──
 console.log("The plan");
 {
   const plan = new CircuitCameraPlan(samples, LENGTH);
   const own = authoredSources(OWN, LENGTH);
-  const secondsOf = (fromM: number, toM: number) => {
-    let s = 0;
-    for (let m = fromM; m < toM; m += 5) s += 5 / (pointAt(m).optimalSpeedKmh / 3.6);
-    return s;
-  };
-  const shotsOf = (doc: NonNullable<ReturnType<typeof plan.document>>) =>
-    doc.pos.map((c, i) => {
-      const next = doc.pos[(i + 1) % doc.pos.length].camera_in;
-      const fromM = c.camera_in * LENGTH;
-      const lengthM = ((next - c.camera_in + 1) % 1 || 1) * LENGTH;
-      return { id: c.id!, fromM, lengthM, seconds: secondsOf(fromM, fromM + lengthM) };
-    });
-  const filmed = (doc: NonNullable<ReturnType<typeof plan.document>>, atM: number) => {
-    const shots = shotsOf(doc);
-    return shots.find((x) => ((atM - x.fromM + LENGTH) % LENGTH) < x.lengthM)!.id;
-  };
-
   const doc = plan.document([...own, ...STATIONS])!;
   check("the circuit's cameras film their own stretches", filmed(doc, 600) === 1 && filmed(doc, 1200) === 2 && filmed(doc, 2250) === 3 && filmed(doc, 100) === 4);
   check("the gaps between them go to the game's stations", filmed(doc, 1750) >= STATION_ID && filmed(doc, 2700) >= STATION_ID, `${filmed(doc, 1750)}, ${filmed(doc, 2700)}`);
@@ -103,9 +109,18 @@ console.log("The plan");
   const shortest = Math.min(...shotsOf(doc).map((x) => x.seconds));
   check("no shot is over before it can be watched", shortest >= 1.9, `shortest ${shortest.toFixed(1)} s`);
 
-  const blind = plan.document([...own, ...STATIONS], (source) => source.id !== 2)!;
+  const blind = plan.document([...own, ...STATIONS], (source) => (source.id !== 2 ? "clear" : "blind"))!;
+  // 100 m of the main straight, 1.4 s, that neither its own camera nor a station sees
+  const patch = (from: number, to: number) => (source: TvSource, cell: number) => (source.id === 1 && cell * plan.cellM > from && cell * plan.cellM < to ? "blind" : "clear");
+  check("a camera keeps its shot when the car is hidden for a moment", filmed(plan.document([...own, ...STATIONS], patch(500, 540))!, 520) === 1);
+  const hidden = plan.document([...own, ...STATIONS], patch(500, 680))!;
+  check("hidden for longer, another one that sees it has the stretch", filmed(hidden, 590) !== 1 && filmed(hidden, 400) === 1 && filmed(hidden, 800) === 1, `${filmed(hidden, 590)}`);
+  const hemmed = plan.document([...own, ...STATIONS], (source) => (source.id === 1 ? "hemmed" : "clear"))!;
+  check("one with a board across its picture gives way to one without", !hemmed.pos.some((c) => c.id === 1));
+  const alone = plan.document([...own, ...STATIONS], (source) => (source.id === 1 ? "hemmed" : "blind"))!;
+  check("and still films what nobody else sees", filmed(alone, 600) === 1);
   check("a camera that sees nothing of its stretch is left out", !blind.pos.some((c) => c.id === 2) && blind.pos.length > 0);
-  const half = plan.document([...own, ...STATIONS], (source, cell) => source.id !== 1 || cell * plan.cellM > 420)!;
+  const half = plan.document([...own, ...STATIONS], (source, cell) => (source.id !== 1 || cell * plan.cellM > 420 ? "clear" : "blind"))!;
   check("one that sees the end of it comes on when it sees the car", filmed(half, 340) !== 1 && filmed(half, 600) === 1, `${filmed(half, 340)}, ${filmed(half, 600)}`);
   const far = plan.document([...authoredSources([camera("Far", 0, 3000, [600, 90, -900])], LENGTH), ...STATIONS])!;
   check("one too far from the road never goes on air", !far.pos.some((c) => c.id === 1));
@@ -128,6 +143,39 @@ console.log("Sight lines");
   for (const step = tv.sightLines(occluder, STATIONS); !step.next().done; );
   check("a grandstand in front of a camera takes it off air", had && !tv.document!.pos.some((c) => c.id === 1));
   check("and leaves the others on", [2, 3, 4].every((id) => tv.document!.pos.some((c) => c.id === id)));
+}
+{
+  /** The lap's plan with these things standing by the road */
+  const among = (things: THREE.Mesh[], lap = track) => {
+    const occluder = new SegmentOccluder();
+    for (const thing of things) thing.updateMatrixWorld(true);
+    for (const step = occluder.build(things); !step.next().done; );
+    const tv = new CircuitTv(lap, OWN);
+    tv.setStations(STATIONS);
+    for (const step = tv.sightLines(occluder, STATIONS); !step.next().done; );
+    return tv.document!;
+  };
+  const box = (size: [number, number, number], at: [number, number, number]) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size));
+    mesh.position.set(...at);
+    return mesh;
+  };
+  check("on an open circuit they stay as planned", filmed(among([box([1, 1, 1], [600, 1, 5000])]), 480) === 1);
+  // Beside the main straight's camera, 2.5 m off: across the left of its picture, never over the car
+  const board = among([box([0.1, 3, 2.6], [598.2, 4, -23.4])]);
+  check("a board beside a camera takes it off the stretch it stands across", filmed(board, 480) !== 1, `${filmed(board, 480)}`);
+
+  // Fences along the main straight, close to the road, with every camera of the plan behind them
+  const fences = [box([1000, 30, 0.5], [600, 15, -14]), box([1000, 30, 0.5], [600, 15, 14])];
+  const fenced = among(fences);
+  const id = filmed(fenced, 600);
+  const off = fenced.pos.find((c) => c.id === id)!.keyframes[0].interpolation.loc_y!;
+  check("where no camera sees the car, one stands by the road", id >= ROADSIDE_ID, `${id}`);
+  check("on this side of the fence", Math.abs(off) < 13.75, `${off.toFixed(1)} m from the middle of the road`);
+  check("and nowhere else", !shotsOf(fenced).some((x) => x.id >= ROADSIDE_ID && x.fromM > 1300 && x.fromM < 2800));
+  // The same fences where a hill climb has no road: nobody drives between them
+  const climb = among(fences, { ...track, pointToPoint: { finishS: 60, endS: 90, startS: 1300 } } as unknown as BuiltTrackData);
+  check("a stretch without a road, on a hill climb, needs none", !climb.pos.some((c) => c.id! >= ROADSIDE_ID));
 }
 
 // ── A lap on air ──

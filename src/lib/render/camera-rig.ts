@@ -1,9 +1,9 @@
 import * as THREE from "three";
-import { SegmentOccluder, type NearestHit } from "./segment-occluder";
+import { SegmentOccluder, underGround } from "./segment-occluder";
 import { carJumped, CHASE_CAMERA_PRESETS, type ChaseCameraInput, DynamicChaseCamera } from "./chase-camera";
 import { CAMERA_MODES, FALLBACK_COCKPIT_FOV_DEG, isChaseCameraMode } from "./camera-modes";
 import { FreeCameraController, type FreeCameraInput } from "./free-camera";
-import { CircuitTv, STATION_ID, type TvCar, type TvShot } from "./circuit-tv";
+import { CircuitTv, STATION_ID, STATION_MAX_FOV_DEG, STATION_MIN_FOV_DEG, type TvCar, type TvShot } from "./circuit-tv";
 import type { TvSource } from "../replay/circuit-cameras";
 import { clampFov } from "@/lib/settings/player-settings";
 import type { CameraMode, CarTelemetry, TrackSamplePoint } from "@/types/f1";
@@ -232,10 +232,6 @@ const SIDE_CURVE_THRESHOLD_RAD = 0.05;
 /** Switch to a new station only when it is this much closer (m) than the current one */
 const SWITCH_HYSTERESIS_M = 40;
 
-/** The lens of a station that stands in for a camera of the circuit's own (vertical, degrees) */
-const STATION_MIN_FOV_DEG = 3.5;
-const STATION_MAX_FOV_DEG = 42;
-
 const FRAME_HALF_HEIGHT_M = 7.5;
 const FOV_MIN_DEG = 18;
 const FOV_MAX_DEG = 24;
@@ -255,8 +251,6 @@ const ROOF_HEIGHT_M = 1.2;
 const COVERAGE_SAMPLES = 9;
 /** A station seeing less of its sector than this, wherever it is put, is dropped: its neighbours film its stretch */
 const MIN_CLEAR_SHARE = 0.6;
-/** How far over a camera the ground is looked for (m): a camera under it is inside an embankment */
-const BURIED_REACH_M = 60;
 /** Other placements kept per station for Music replay's shots: enough for variety, and the search stops there */
 const SHOT_VARIANTS = 3;
 /**
@@ -281,7 +275,6 @@ const OCCLUSION_ALTERNATIVES: readonly (readonly [number, number, number])[] = [
   [1, 7, 20],
   [-1, 7, 20],
 ];
-const UP_DIR = new THREE.Vector3(0, 1, 0);
 
 /** A material a sight line passes: not drawn at all (a collider's), or all but clear */
 function seenThrough(m: THREE.Material): boolean {
@@ -477,7 +470,6 @@ export class TracksideBroadcastDirector {
     const from = new THREE.Vector3();
     const target = new THREE.Vector3();
     const dir = new THREE.Vector3();
-    const above: NearestHit = { normal: new THREE.Vector3(), back: false, culled: false };
     let changed = 0;
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- the nested generator needs the director
     const self = this;
@@ -486,13 +478,10 @@ export class TracksideBroadcastDirector {
      * after each raycast. Stops early once it cannot reach `need`.
      */
     function* clearShare(curve: THREE.CatmullRomCurve3, centre: number, need: number): Generator<number, number, void> {
-      // Under the ground: straight up, the first thing met is the underside of a one-sided face that looks up (a
-      // bank's or a hill's surface, which the renderer culls from below, so the sight lines pass it too). Not a
-      // bridge's deck or a roof, which face down at a camera under them, nor a two-sided sheet (leaf cards, an awning)
       for (const p of curve.points) {
-        const d = occluder.nearestHit(p, UP_DIR, BURIED_REACH_M, above);
+        const buried = underGround(occluder, p);
         yield changed;
-        if (d < BURIED_REACH_M && above.back && above.culled && above.normal.y > 0.7) return 0;
+        if (buried) return 0;
       }
       const total = COVERAGE_SAMPLES * 2;
       let clear = 0;

@@ -34,8 +34,10 @@ export interface TvSource {
   maxFovDeg: number;
 }
 
-/** Whether a source sees the car at a cell of the lap; null when that was not tested */
-export type SightLines = (source: TvSource, cell: number) => boolean | null;
+/** What a source sees at a cell of the lap: the car, the car with much of the picture behind something nearer, or no car */
+export type Sight = "clear" | "hemmed" | "blind";
+/** Null when that was not tested */
+export type SightLines = (source: TvSource, cell: number) => Sight | null;
 
 /** The lap is planned in steps about this long */
 const CELL_M = 10;
@@ -43,6 +45,12 @@ const CELL_M = 10;
 const MAX_SHOT_M = 450;
 /** No shot is shorter than this, at the speed of the lap's own fast car */
 const MIN_SHOT_S = 2;
+/** But for one that no other camera can stand in for: then it may be as short as this */
+export const MIN_GLIMPSE_S = 1;
+/** A camera may lose the car for this long and still take a stretch over */
+const LOST_S = 0.25;
+/** In the middle of its own shot it may for longer: a post or a tree in passing is part of the picture */
+const PASSING_S = 0.8;
 /** A camera that sees less of its stretch than this is left out */
 const MIN_CLEAR_SHARE = 0.6;
 /** How much further than its stretch a camera is tested, for the shots it may take over from a neighbour (m) */
@@ -56,7 +64,7 @@ const CAR_WIDTH_M = 2;
 /** How much of the picture's width it takes up, coming at the camera and going past it */
 const FRAME_SHARE_ENDS = 0.27;
 const FRAME_SHARE_SIDE = 0.36;
-const ASPECT = 16 / 9;
+export const ASPECT = 16 / 9;
 /** Close to the road the lens opens at least this wide, whatever the circuit's file says: the car goes by in one piece */
 const CLOSE_M = 25;
 const CLOSE_MAX_FOV_DEG = 42;
@@ -142,15 +150,37 @@ export class CircuitCameraPlan {
     return doc;
   }
 
+  /** The stretches of the lap on which the camera on air can't see the car, longer than a thing in passing */
+  unseen(sources: readonly TvSource[], sees: SightLines): { first: number; count: number }[] {
+    return this.runs(sources, sees)
+      .flatMap((run) => this.stretches(run.first, run.count, (cell) => sees(run.source, cell) === "blind"))
+      .filter(({ first, count }) => this.lasts(first, count) > PASSING_S);
+  }
+
+  private stretches(first: number, count: number, counts: (cell: number) => boolean): { first: number; count: number }[] {
+    const out: { first: number; count: number }[] = [];
+    let n = 0;
+    for (let i = 0; i <= count; i++) {
+      if (i < count && counts(this.wrap(first + i))) n++;
+      else if (n > 0) {
+        out.push({ first: this.wrap(first + i - n), count: n });
+        n = 0;
+      }
+    }
+    return out;
+  }
+
   private runs(sources: readonly TvSource[], sees: SightLines): Run[] {
     const near = (source: TvSource, cell: number) => this.distanceAt(source, cell) <= MAX_SHOT_M;
-    const good = (source: TvSource, cell: number) => near(source, cell) && sees(source, cell) !== false;
+    const clear = (source: TvSource, cell: number) => (sees(source, cell) ?? "clear") === "clear";
+    const good = (source: TvSource, cell: number) => near(source, cell) && clear(source, cell);
+    const visible = (source: TvSource, cell: number) => near(source, cell) && sees(source, cell) !== "blind";
     const usable = sources.filter((source) => {
-      let clear = 0;
+      let seen = 0;
       const span = Math.max(1, this.span(source));
       const first = Math.round(source.fromM / this.cellM);
-      for (let i = 0; i < span; i++) if (sees(source, this.wrap(first + i)) !== false) clear++;
-      return clear / span >= MIN_CLEAR_SHARE;
+      for (let i = 0; i < span; i++) if (clear(source, this.wrap(first + i))) seen++;
+      return seen / span >= MIN_CLEAR_SHARE;
     });
 
     // The circuit's own first. Where two overlap, the one that came on last
@@ -168,13 +198,15 @@ export class CircuitCameraPlan {
       return best;
     });
     // A camera doesn't go on air before it can see the car, nor stay on past it: the ends of its stretch it is blind to,
-    // or too far from, are open again. A post or a tree in passing, in the middle of a shot, is part of the picture
+    // or too far from, are open again, and so is a stretch in the middle of it hidden for longer than a thing in passing
     for (const run of runsOf(owner)) {
       let from = 0;
       let to = run.count;
       while (from < to && !good(run.source, this.wrap(run.first + from))) from++;
       while (to > from && !good(run.source, this.wrap(run.first + to - 1))) to--;
       for (let i = 0; i < run.count; i++) if (i < from || i >= to) owner[this.wrap(run.first + i)] = null;
+      for (const lost of this.stretches(run.first + from, to - from, (cell) => !good(run.source, cell)))
+        if (this.lasts(lost.first, lost.count) > PASSING_S) for (let i = 0; i < lost.count; i++) owner[this.wrap(lost.first + i)] = null;
     }
     // Then whoever stands nearest: a neighbour that still sees the car, or one of the game's own
     const own = usable.filter((source) => !source.authored);
@@ -194,7 +226,7 @@ export class CircuitCameraPlan {
     }
     // What is left nobody films well (a forest over the road, a cutting): whichever camera sees the car there from
     // nearest, however little it sees of the rest, and failing one the nearest there is
-    for (const passes of [good, () => true]) {
+    for (const passes of [good, visible, () => true]) {
       for (let cell = 0; cell < this.cells; cell++) {
         if (owner[cell]) continue;
         let nearest = Infinity;
@@ -211,33 +243,86 @@ export class CircuitCameraPlan {
     return runsOf(owner);
   }
 
+  /**
+   * No shot is over before it can be watched: a short one goes to the cameras either side when they see the car there,
+   * else it runs on into theirs; one that can do neither stays short rather than hide the car
+   */
   private dropShort(owner: (TvSource | null)[], good: (source: TvSource, cell: number) => boolean): void {
+    const kept = new Set<string>();
+    const keyOf = (run: Run) => `${run.source.id}:${run.first}:${run.count}`;
     for (let guard = 0; guard < this.cells; guard++) {
       const runs = runsOf(owner);
       if (runs.length <= 2) return;
-      const secondsOf = (run: Run) => {
-        let s = 0;
-        for (let i = 0; i < run.count; i++) s += this.seconds[this.wrap(run.first + i)];
-        return s;
-      };
-      const short = runs.map((run) => ({ run, s: secondsOf(run) })).filter(({ s }) => s < MIN_SHOT_S);
+      const short = runs.map((run) => ({ run, s: this.lasts(run.first, run.count) })).filter(({ run, s }) => s < MIN_SHOT_S && !kept.has(keyOf(run)));
       if (short.length === 0) return;
-      const { run } = short.reduce((a, b) => (b.s < a.s ? b : a));
-      this.give(owner, run.first, run.count, good);
+      const { run, s } = short.reduce((a, b) => (b.s < a.s ? b : a));
+      const i = runs.indexOf(run);
+      const before = runs[(i - 1 + runs.length) % runs.length];
+      const after = runs[(i + 1) % runs.length];
+      if (this.share(owner, run, before.source, after.source, good, 0)) continue;
+      if (this.stretch(owner, run, before, after, good)) continue;
+      if (this.share(owner, run, before.source, after.source, good, LOST_S)) continue;
+      const seenS = this.lasts(run.first, run.count, (cell) => good(run.source, cell));
+      if (s >= MIN_GLIMPSE_S && s - seenS <= LOST_S) kept.add(keyOf(run));
+      else this.share(owner, run, before.source, after.source, good, Infinity);
     }
   }
 
-  /** Hands a stretch to the camera before it or the one after it, whichever sees more of it */
-  private give(owner: (TvSource | null)[], first: number, count: number, good: (source: TvSource, cell: number) => boolean): void {
-    const before = owner[this.wrap(first - 1)]!;
-    const after = owner[this.wrap(first + count)]!;
-    const seen = (source: TvSource) => {
-      let n = 0;
-      for (let i = 0; i < count; i++) if (good(source, this.wrap(first + i))) n++;
-      return n;
-    };
-    const to = after && seen(after) > seen(before) ? after : before;
-    for (let i = 0; i < count; i++) owner[this.wrap(first + i)] = to;
+  /** How long the car takes over a stretch, or over the cells of it that count (s) */
+  lasts(first: number, count: number, counts: (cell: number) => boolean = () => true): number {
+    let s = 0;
+    for (let i = 0; i < count; i++) {
+      const cell = this.wrap(first + i);
+      if (counts(cell)) s += this.seconds[cell];
+    }
+    return s;
+  }
+
+  /**
+   * Hands a stretch to the camera before it and the one after it, cut where the two see most of it, and between equals
+   * where they are nearest; false when they lose the car for longer than `lostS`
+   */
+  private share(owner: (TvSource | null)[], { first, count }: Run, before: TvSource, after: TvSource, good: (source: TvSource, cell: number) => boolean, lostS: number): boolean {
+    let cut = count;
+    let lost = Infinity;
+    let far = Infinity;
+    for (let c = count; c >= 0; c--) {
+      let l = 0;
+      let d = 0;
+      for (let i = 0; i < count; i++) {
+        const cell = this.wrap(first + i);
+        const source = i < c ? before : after;
+        if (!good(source, cell)) l += this.seconds[cell];
+        d += this.distanceAt(source, cell);
+      }
+      if (l < lost - 1e-9 || (l < lost + 1e-9 && d < far)) {
+        lost = l;
+        far = d;
+        cut = c;
+      }
+    }
+    if (lost > lostS) return false;
+    for (let i = 0; i < count; i++) owner[this.wrap(first + i)] = i < cut ? before : after;
+    return true;
+  }
+
+  /** Runs a shot on into its neighbours' until it is long enough, as far as it sees the car and leaves them long enough; false when it can't */
+  private stretch(owner: (TvSource | null)[], run: Run, before: Run, after: Run, good: (source: TvSource, cell: number) => boolean): boolean {
+    let from = run.first;
+    let to = run.first + run.count;
+    let s = this.lasts(from, run.count);
+    const spare = [before, after].map((r) => this.lasts(r.first, r.count) - MIN_SHOT_S);
+    while (s < MIN_SHOT_S) {
+      const sides = [this.wrap(from - 1), this.wrap(to)].map((cell, side) => ({ cell, side, s: this.seconds[cell] })).filter((x) => x.s <= spare[x.side] && good(run.source, x.cell));
+      if (sides.length === 0) return false;
+      const next = sides.reduce((a, b) => (this.distanceAt(run.source, b.cell) < this.distanceAt(run.source, a.cell) ? b : a));
+      spare[next.side] -= next.s;
+      s += next.s;
+      if (next.side === 0) from--;
+      else to++;
+    }
+    for (let i = from; i < to; i++) owner[this.wrap(i)] = run.source;
+    return true;
   }
 
   private camera(run: Run, runCount: number): CamToolCamera {
@@ -278,28 +363,38 @@ export class CircuitCameraPlan {
     };
   }
 
-  /** The lens over a shot: the field of view it wants at each cell, and the few it is keyframed at */
-  private zoom({ source, first, count }: Run): { fovDeg: number[]; keys: number[] } {
-    // No two cameras frame alike: some keep the car small in its corner, some fill the picture with it
-    const variety = 0.74 + 0.48 * ((source.id * 0.618034) % 1);
+  /** The lens at each cell of a stretch filmed by one source (degrees, upright), and when the car is there (s) */
+  lenses(source: TvSource, first: number, count: number): { fovDeg: number[]; clock: number[] } {
     const fovDeg: number[] = [];
     const clock: number[] = [];
     let t = 0;
     for (let i = 0; i < count; i++) {
       const cell = this.wrap(first + i);
-      const { distanceM, across } = this.lookAt(source, cell);
-      const seenM = CAR_WIDTH_M + (CAR_LENGTH_M - CAR_WIDTH_M) * across;
-      const widthM = (seenM / (FRAME_SHARE_ENDS + (FRAME_SHARE_SIDE - FRAME_SHARE_ENDS) * across)) * variety;
-      const want = (2 * Math.atan(widthM / ASPECT / 2 / Math.max(1, distanceM)) * 180) / Math.PI;
-      const widest = distanceM < CLOSE_M ? Math.max(source.maxFovDeg, CLOSE_MAX_FOV_DEG) : source.maxFovDeg;
-      fovDeg.push(Math.min(widest, Math.max(source.minFovDeg, want)));
+      fovDeg.push(this.framing(source, cell));
       clock.push(t);
       t += this.seconds[cell];
     }
-
     // An operator sees the car coming: the lens is wide in time for it, and closes in again behind it
     for (let i = 1; i < count; i++) fovDeg[i] = Math.max(fovDeg[i], tighter(fovDeg[i - 1], clock[i] - clock[i - 1]));
     for (let i = count - 2; i >= 0; i--) fovDeg[i] = Math.max(fovDeg[i], tighter(fovDeg[i + 1], clock[i + 1] - clock[i]));
+    return { fovDeg, clock };
+  }
+
+  /** The lens that frames the car at a cell */
+  private framing(source: TvSource, cell: number): number {
+    // No two cameras frame alike: some keep the car small in its corner, some fill the picture with it
+    const variety = 0.74 + 0.48 * ((source.id * 0.618034) % 1);
+    const { distanceM, across } = this.lookAt(source, cell);
+    const seenM = CAR_WIDTH_M + (CAR_LENGTH_M - CAR_WIDTH_M) * across;
+    const widthM = (seenM / (FRAME_SHARE_ENDS + (FRAME_SHARE_SIDE - FRAME_SHARE_ENDS) * across)) * variety;
+    const want = (2 * Math.atan(widthM / ASPECT / 2 / Math.max(1, distanceM)) * 180) / Math.PI;
+    const widest = distanceM < CLOSE_M ? Math.max(source.maxFovDeg, CLOSE_MAX_FOV_DEG) : source.maxFovDeg;
+    return Math.min(widest, Math.max(source.minFovDeg, want));
+  }
+
+  /** The lens over a shot: the field of view it wants at each cell, and the few it is keyframed at */
+  private zoom({ source, first, count }: Run): { fovDeg: number[]; keys: number[] } {
+    const { fovDeg, clock } = this.lenses(source, first, count);
 
     // Keyframes where the lens is furthest off, as CamTool will play it between the ones there are
     const keys = count > 1 ? [0, count - 1] : [0];
