@@ -29,8 +29,11 @@ import {
   type PadPedalSource,
   type RebindPadPedalResult,
 } from "@/lib/input/bindings";
+import { quickMenuButton } from "@/lib/quick-menu/pad";
 import { padButtonIsGearForNeutral } from "@/lib/input/wheel-setup";
 import { connectedPads, PAD_SENSITIVITY, padDisplayName, padPedals, type PadSensitivity } from "@/lib/input/device-input";
+import { padBrakePedal } from "@/lib/input/pad-brake";
+import { v4BrakeTrial } from "@/lib/input/v4-brake-trial";
 import { Button, IconButton, SettingRow } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/Badge";
@@ -41,6 +44,7 @@ import {
   freeLookRows,
   gamepadEvents,
   steerStick,
+  tiltSteersOff,
   triggerRumble,
   triggerSlip,
   vibration,
@@ -118,6 +122,8 @@ export function InputCheckCard() {
 export const steeringFeel = (label: string): RowDef => choice("tiles", {
   id: "padSensitivity",
   label,
+  // The feels set the stick's speed and dead zone, which the phone's tilt goes round
+  off: tiltSteersOff,
   // Read when drawn, so the feels' names are in the current language
   options: () =>
     (Object.keys(PAD_SENSITIVITY) as PadSensitivity[]).map((id) => ({
@@ -394,7 +400,9 @@ export function ControllerButtonsCard() {
         const listening = capturing?.kind === "action" && capturing.action === id;
         const button = settings.padButtons[id];
         const bound = button !== null && button !== undefined;
-        const buttonText = bound ? (button < GLYPH.length ? name(button) : padButtonLabel(button)) : null;
+        // Free roam's menu opens with a button left over where none is set for it
+        const chosen = !bound && id === "quickMenu" ? quickMenuButton(settings.padButtons, sources) : null;
+        const buttonText = bound ? (button < GLYPH.length ? name(button) : padButtonLabel(button)) : chosen !== null ? tx("automatic", { button: name(chosen) }) : null;
         return (
           <SettingRow key={id} label={label} className={listening ? LISTENING_ROW : undefined}>
             <Button
@@ -406,7 +414,9 @@ export function ControllerButtonsCard() {
                   ? tx("pressFor", { action: label })
                   : bound
                     ? tx("boundAria", { action: label, button: name(button) })
-                    : tx("unboundAria", { action: label })
+                    : buttonText !== null
+                      ? tx("boundAria", { action: label, button: buttonText })
+                      : tx("unboundAria", { action: label })
               }
               onClick={() => capture(listening ? null : { kind: "action", action: id })}
             >
@@ -453,14 +463,19 @@ export function ControllerButtonsCard() {
 
 /** Dead zones, curves and trigger rumble, with the live stick and trigger curves beside them (advanced) */
 export function ControllerFineTuningCard() {
-  const { settings } = useSettingsEnv();
+  const { settings, v4Physics, vehicleModel, brakeSetup } = useSettingsEnv();
   const tx = useTranslations("setup.fineTuning");
   const t = settings.padTuning;
+  // The brake as the game reads it: on V4 the car's own curve with its setup as it is now (or one asked for by the address)
+  const carBrake = useMemo(
+    () => (v4Physics ? v4BrakeTrial(window.location.search).curve(vehicleModel, brakeSetup) : null),
+    [v4Physics, vehicleModel, brakeSetup]
+  );
   return (
     <SettingsCard title={tx("title")} rows={[...controllerFineTuning, triggerRumble, triggerSlip, gamepadEvents]}>
       <div className="grid gap-3 pt-2 sm:grid-cols-2">
         <StickCurve deadzone={t.deadzone} outerDeadzone={t.outerDeadzone} linearity={t.linearity} axis={padSteerAxis(t.steerStick)} />
-        <PedalCurveBars tuning={t} throttleGamma={t.throttleGamma} brakeGamma={t.brakeGamma} />
+        <PedalCurveBars tuning={t} throttle={(x) => Math.pow(x, t.throttleGamma)} brake={(x) => padBrakePedal(x, t, carBrake)} />
       </div>
     </SettingsCard>
   );

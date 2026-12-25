@@ -37,7 +37,7 @@ import { isSealed, loadContentKeys, seal, sealedSize, staysPlain } from "../lib/
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PUBLIC = path.join(ROOT, "public");
 const BUCKET = "librecorsa-assets";
-const TYPES = { ".glb": "model/gltf-binary", ".json": "application/json", ".ogg": "audio/ogg", ".wav": "audio/wav", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".ktx2": "image/ktx2", ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".md": "text/markdown; charset=utf-8", ".bin": "application/octet-stream", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+const TYPES = { ".glb": "model/gltf-binary", ".json": "application/json", ".ogg": "audio/ogg", ".wav": "audio/wav", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".ktx2": "image/ktx2", ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".md": "text/markdown; charset=utf-8", ".bin": "application/octet-stream", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");

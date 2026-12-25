@@ -172,6 +172,7 @@ export function evalBlinkGate(nowS: number, blinkHz = 0, duty = 0.5, offsetS = 0
 
 /** Matches Three.js `PropertyBinding.sanitizeNodeName` so GLTFLoader-rewritten names stay lookup-compatible */
 export function sanitizeExtNodeName(name: string): string {
+  if (typeof name !== "string") return "";
   return name.replace(/\s+/g, "_").replace(/[.:[\]/\\]/g, "");
 }
 
@@ -180,8 +181,10 @@ export function sanitizeExtNodeName(name: string): string {
  * so runtime modules match nodes regardless of GLTFLoader sanitization or deduplication.
  */
 export function extNodeNameKeys(name: string): string[] {
+  if (typeof name !== "string" || !name) return [];
   const keys: string[] = [];
   const push = (k: string) => {
+    if (typeof k !== "string" || !k) return;
     const low = k.toLowerCase();
     if (low && !keys.includes(low)) keys.push(low);
   };

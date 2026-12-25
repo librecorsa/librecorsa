@@ -2444,6 +2444,30 @@ def build_ext_fx(
                         'loop': False,
                     })
 
+    # 7. Pop-up headlamps the extension config declares ([LIGHT_HEADLIGHTS] POPUP_ENABLED=1), raised by the headlights'
+    # own animation (data/lights.ini LIGHT_ANIMATION_n, over its TIME). Only such a car: elsewhere a lights.ini
+    # animation can be a cockpit switch
+    popup_declared = any(sec.upper == 'LIGHT_HEADLIGHTS' and _bool(sec.get('POPUP_ENABLED'), False)
+                         for sec in cfg.sections)
+    if popup_declared and not any(a['kind'] == 'headlight_popup' for a in animations):
+        for sec_name, kv in _read_ini_sections(data_lower.get('lights.ini', '')):
+            if not sec_name.upper().startswith('LIGHT_ANIMATION_'):
+                continue
+            fname = kv.get('FILE', '').strip()
+            kpath = _find_ksanim(car_dir, fname) if fname else None
+            if not kpath:
+                continue
+            cname = f'ext_lights_{len(clip_paths)}'
+            clip_paths[cname] = kpath
+            animations.append({
+                'id': cname,
+                'kind': 'headlight_popup',
+                'clipName': cname,
+                'source': 'headlights',
+                'durationS': round(max(0.1, _float(kv.get('TIME'), 0.8)), 3),
+                'loop': False,
+            })
+
     # Finalize windscreen auto-detection when touched
     if windscreen_touched:
         if not windscreen['glassNodes'] and not windscreen['glassMaterials']:
@@ -2905,6 +2929,10 @@ def _collect_animation_section(sec: ExtSection, sec_i: int, car_dir: str | None,
     animations.append(entry)
 
 
+# No part shakes by more than this (car-ext-animations.ts has the same limit)
+_MAX_MESH_FX_AMPLITUDE_M = 0.02
+
+
 def _collect_physics_mesh_fx(sec: ExtSection, sec_i: int, nodes: list[dict[str, Any]],
                              materials: list[dict[str, Any]], out: list[dict[str, Any]]) -> None:
     up = sec.upper
@@ -2923,11 +2951,15 @@ def _collect_physics_mesh_fx(sec: ExtSection, sec_i: int, nodes: list[dict[str, 
     nnodes = _resolve_node_names(sec, ('MESHES', 'NAME', 'NODES'), nodes, materials)
     if not nnodes:
         return
+    # POINT_0_RADIUS is how far round a point the vertices move, not how far they move
+    amp = _float(sec.get('AMPLITUDE'), def_amp)
+    if not 0.0 < amp <= _MAX_MESH_FX_AMPLITUDE_M:
+        amp = def_amp
     entry: dict[str, Any] = {
         'id': f'{kind}_{sec_i}',
         'kind': kind,
         'nodes': nnodes,
-        'amplitudeM': round(_float(sec.get('AMPLITUDE') or sec.get('POINT_0_RADIUS'), def_amp), 5),
+        'amplitudeM': round(amp, 5),
         'frequencyHz': round(_float(sec.get('FREQUENCY') or sec.get('FREQ'), def_hz), 2),
         'axis': _norm_dir(_vec3(sec.get('AXIS', ''), def_axis), def_axis),
     }

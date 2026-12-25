@@ -83,6 +83,7 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   // The car's data, the same on the twin and the worker's car
   tyreCompounds: "local",
   qualifyingCompound: "local",
+  v4StartCompound: "local",
   trackLimitsMode: "config",
   trackLimitsHold: "config",
   gridHold: "config",
@@ -117,11 +118,15 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   rechargeInPits: "call",
   applyChassisSetup: "call",
   setLiveTuner: "call",
+  useV4Brakes: "call",
   setOvertakingRules: "call",
   setDamageEffects: "call",
   setSimRealism: "call",
   setRaceFuel: "call",
   setEnergySession: "call",
+  v4SessionState: "local",
+  v4CircuitRules: "local",
+  v4AirDensity27: "local",
   invalidateLap: "liveCall",
   setAeroWakeState: "liveCall",
   setTrackEvolutionSample: "liveCall",
@@ -151,6 +156,9 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   raceFuelLap: "localCall",
 
   renderLeadS: "own",
+  // (a V4 field car's: no worker car has one)
+  renderYawLeadRad: "local",
+  drawnArchClamp: "local",
   drawLapTimeS: "own",
   steeringAssist: "own",
   step: "own",
@@ -235,6 +243,11 @@ export interface RemoteCar {
    * worker not ready yet takes the car once it is, the twin held still meanwhile
    */
   placeTwin(place: (twin: SimulatorCar) => void): number;
+  /**
+   * Runs `use` on the twin alone, nothing sent: a change the worker made to its own car that the page's copy must
+   * share (an AI race's fuel load, which the twin reports to V4)
+   */
+  withTwin(use: (twin: SimulatorCar) => void): void;
 }
 
 const _forward = new THREE.Vector3();
@@ -389,17 +402,18 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
   };
 
   const step = (dtSeconds: number, inputs: Partial<ControlInputs>): unknown => {
+    const dt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
     if (!remote) {
       if (awaitingWorker && !failed) return twin.telemetry;
       twinFresh = false;
-      return twin.step(dtSeconds, inputs);
+      return twin.step(dt, inputs);
     }
     stepped = true;
     const ffbFrame = link.ffbFrame?.() ?? null;
     if (link.lockstep?.()) {
-      if ((link.unanswered?.() ?? 0) > MAX_UNANSWERED_FRAMES && heldS + dtSeconds <= MAX_HELD_S) {
+      if ((link.unanswered?.() ?? 0) > MAX_UNANSWERED_FRAMES && heldS + dt <= MAX_HELD_S) {
         // The worker is behind: this frame waits for the next one sent, which steps its time too
-        heldS += dtSeconds;
+        heldS += dt;
         heldFrames++;
         framesHeld++;
         heldInputs = inputs;
@@ -421,12 +435,12 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
                 dtS: Math.min(0.1, heldFfbDtS + (ffbFrame ? ffbFrame.dtS : 0)),
               }
             : null;
-        postFrame(withOwedPresses(inputs), heldS + dtSeconds, wallNowMs(), heldFrames, mergedFfb);
+        postFrame(withOwedPresses(inputs), heldS + dt, wallNowMs(), heldFrames, mergedFfb);
         heldS = 0;
         heldFrames = 0;
         heldFfbDtS = 0;
         hasHeldFfb = false;
-      } else postFrame(inputs, dtSeconds, wallNowMs(), 0, ffbFrame);
+      } else postFrame(inputs, dt, wallNowMs(), 0, ffbFrame);
     } else {
       sendHeld();
       link.post(ffbFrame ? { type: "inputs", inputs, ffbFrame } : { type: "inputs", inputs });
@@ -568,6 +582,12 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     }
     return wrapper;
   };
+  /**
+   * A method the game set on the car itself over one the worker is told of (v4-field-car.ts `followPlacements` wraps
+   * `restorePose`): the car answers with it, as a plain car would. The twin keeps its own, for this car's own
+   * placements of it (the page taking the car back, `syncTwinToWorker`), which are not the game's
+   */
+  const overrides = new Map<string, unknown>();
 
   const car = new Proxy(twin, {
     get(_target, key) {
@@ -579,7 +599,7 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
         case "call":
         case "liveCall":
         case "place":
-          return wrapped(key as string, kind);
+          return overrides.get(key as string) ?? wrapped(key as string, kind);
         case "own":
           if (key === "step") return step;
           if (key === "steeringAssist") return steeringAssist;
@@ -596,6 +616,10 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     },
     set(_target, key, value) {
       const kind = kindOf(key);
+      if ((kind === "call" || kind === "liveCall" || kind === "place") && typeof value === "function") {
+        overrides.set(key as string, value);
+        return true;
+      }
       // A setting written again with the value it has (the game sets several every frame) is not sent again; what
       // moves is always sent, the twin's own value of it being stale while the worker drives
       const unchanged = kind === "config" && twinMembers[key] === value;
@@ -636,6 +660,9 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
       pendingFfb = [];
       link.sharedMemory?.discardFfbSamples();
       return ++epoch;
+    },
+    withTwin(use) {
+      use(twin);
     },
     setRemote(on) {
       // The page keeping the car is the end of any wait for the worker

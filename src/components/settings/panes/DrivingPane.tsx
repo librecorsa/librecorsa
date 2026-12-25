@@ -3,7 +3,13 @@
 import React from "react";
 import { useTranslations } from "use-intl/react";
 import { t } from "@/i18n/runtime";
-import { DEFAULT_DEVICE_ASSIST_TUNING, ASSIST_PRESETS, assistPresetDetail, matchingAssistPreset } from "@/lib/sim/steering-assist";
+import {
+  DEFAULT_DEVICE_ASSIST_TUNING,
+  assistPresetDetail,
+  assistPresets,
+  matchingAssistPreset,
+  resolveKeyboardSelfSteer,
+} from "@/lib/sim/steering-assist";
 import { AssistCurve } from "@/components/menu/steps/setup-ui";
 import {
   assistLevel,
@@ -14,102 +20,107 @@ import {
   brakeHelp,
   controllerSteerAssist,
   ghost,
+  keyAssistRowOff,
+  keyboardSelfSteerUnset,
+  padAssistRowOff,
   pedalHelpStrength,
   pitGuide,
   practiceDamage,
   RACING_LINE_OPTION_ROWS,
   racingLine,
   launch,
-  realism,
   tcAbs,
   throttleHelp,
 } from "../defs";
 import { useSettingsEnv } from "../env";
-import { choice, Fields, rowState, SettingsCard, type RowDef } from "../fields";
-import { Disclosure } from "@/components/ui";
+import { choice, SettingsCard, type RowDef } from "../fields";
 
-/** Settings > Driving > Assists: the first-run assist levels and every driving aid, in one place */
+export const DRIVING_AIDS = [assistLevel, tcAbs, autoGearbox, autoClutch, autoOvertake, launch];
+export const PEDAL_HELP = [throttleHelp, brakeHelp, pedalHelpStrength];
+export const ON_TRACK = [practiceDamage, ghost];
+export const LINE_ROWS = [racingLine, ...RACING_LINE_OPTION_ROWS, pitGuide];
+
 export function AssistsTab() {
-  const env = useSettingsEnv();
   const tx = useTranslations("settings.driving");
-  const onPad = env.settings.device === "controller";
-  // The racing line's options open under it; the rest of the card's rows follow, all under the card's one Reset
-  const afterLine: readonly RowDef[] = [pitGuide, autoGearbox, autoClutch, autoOvertake, launch, { ...controllerSteerAssist, advanced: !onPad }];
-  const below = [...RACING_LINE_OPTION_ROWS, ...afterLine].map((r) => rowState(r, env));
   return (
     <>
-      <SettingsCard
-        title={tx("drivingAids")}
-        first
-        rows={[assistLevel, tcAbs, racingLine]}
-        extraReset={{
-          changed: below.some((s) => s.changed),
-          reset: () => {
-            for (const s of below) if (s.changed) s.reset();
-          },
-        }}
-      >
-        <Disclosure moreLabel={tx("lineOptions")} lessLabel={tx("lineOptionsHide")}>
-          <Fields rows={RACING_LINE_OPTION_ROWS} />
-        </Disclosure>
-        <Fields rows={afterLine} />
-      </SettingsCard>
-      <SettingsCard title={tx("pedalHelp")} rows={[throttleHelp, brakeHelp]} />
-      <SettingsCard title={tx("onTrack")} rows={[realism, practiceDamage, ghost]} />
+      <SettingsCard title={tx("drivingAids")} first rows={DRIVING_AIDS} />
+      <SettingsCard title={tx("pedalHelp")} rows={PEDAL_HELP} />
+      <SettingsCard title={tx("onTrack")} rows={ON_TRACK} />
     </>
   );
 }
 
-/** A device's steering assist preset, as a list chosen once (a preset replaces the tuning below it) */
+export function RacingLineTab() {
+  const tx = useTranslations("settings.driving");
+  return <SettingsCard title={tx("lineOptions")} first rows={LINE_ROWS} />;
+}
+
+/**
+ * A device's steering assist preset, as a list chosen once (a preset replaces the tuning below it). The keyboard's
+ * Balanced has the physics' own self-steer (V4's on V4: `keyboardSelfSteerUnset`) and leaves it unset
+ */
 function presetRow(device: "keyboard" | "controller"): RowDef {
-  const tuningOf = (env: ReturnType<typeof useSettingsEnv>) =>
-    device === "keyboard" ? env.settings.keyboardTuning : env.settings.padTuning;
+  type Env = ReturnType<typeof useSettingsEnv>;
+  const tuningOf = (env: Env) =>
+    device === "keyboard" ? resolveKeyboardSelfSteer(env.settings.keyboardTuning, env.v4Physics === true) : env.settings.padTuning;
+  const presetsOf = (env: Env) => (device === "keyboard" ? assistPresets(keyboardSelfSteerUnset(env)) : assistPresets());
   return choice("select", {
     id: `${device}-assistPreset`,
     get label() { return t("settings.rows.steeringPreset.label"); },
     hint: (env) => {
-      const p = matchingAssistPreset(tuningOf(env));
+      const p = matchingAssistPreset(tuningOf(env), presetsOf(env));
       return p ? assistPresetDetail(p.tuning, env.steerLockDeg) : t("settings.rows.steeringPreset.custom");
     },
     advanced: true,
+    off: device === "keyboard" ? keyAssistRowOff : padAssistRowOff,
     options: (env) => [
-      ...ASSIST_PRESETS.map((p) => ({ id: p.id, label: p.label, detail: assistPresetDetail(p.tuning, env.steerLockDeg) })),
+      ...presetsOf(env).map((p) => ({ id: p.id, label: p.label, detail: assistPresetDetail(p.tuning, env.steerLockDeg) })),
       { id: "custom", label: t("settings.rows.steeringPreset.options.custom"), disabled: true },
     ],
-    read: (env) => matchingAssistPreset(tuningOf(env))?.id ?? "custom",
+    read: (env) => matchingAssistPreset(tuningOf(env), presetsOf(env))?.id ?? "custom",
     write: (env, id) => {
-      const preset = ASSIST_PRESETS.find((p) => p.id === id);
+      const preset = presetsOf(env).find((p) => p.id === id);
       if (!preset) return;
       env.update((s) =>
         device === "keyboard"
-          ? { ...s, keyboardTuning: { ...s.keyboardTuning, ...preset.tuning } }
+          ? {
+              ...s,
+              keyboardTuning: { ...s.keyboardTuning, ...preset.tuning, ...(preset.id === "balanced" ? { selfSteerStrength: undefined } : {}) },
+            }
           : { ...s, padTuning: { ...s.padTuning, ...preset.tuning } },
       );
     },
-    initial: () => matchingAssistPreset(DEFAULT_DEVICE_ASSIST_TUNING)?.id ?? "balanced",
+    initial: (env) => {
+      const unset = { ...DEFAULT_DEVICE_ASSIST_TUNING, selfSteerStrength: undefined };
+      const tuning = device === "keyboard" ? resolveKeyboardSelfSteer(unset, env.v4Physics === true) : DEFAULT_DEVICE_ASSIST_TUNING;
+      return matchingAssistPreset(tuning, presetsOf(env))?.id ?? "balanced";
+    },
   });
 }
 
-const KEYBOARD_ROWS = [presetRow("keyboard"), ...assistSliders("keyboard"), pedalHelpStrength];
-const CONTROLLER_ROWS = [presetRow("controller"), ...assistSliders("controller")];
+export const KEYBOARD_ROWS = [presetRow("keyboard"), ...assistSliders("keyboard")];
+export const CONTROLLER_ROWS = [controllerSteerAssist, presetRow("controller"), ...assistSliders("controller")];
 
-/** Settings > Driving > Steering help: how the keyboard and controller steering assists catch the car (all advanced) */
+/** Settings > Driving > Steering help: how the keyboard and controller steering assists catch the car */
 export function SteeringHelpTab() {
   const env = useSettingsEnv();
   const tx = useTranslations("settings.driving");
   const lock = env.steerLockDeg ?? 30;
-  return (
-    <>
-      <SettingsCard title={tx("keyboardSteering")} rows={KEYBOARD_ROWS} first>
-        <div className="max-w-[280px] pt-2">
-          <AssistCurve tuning={env.settings.keyboardTuning} device="keyboard" lockDeg={lock} />
-        </div>
-      </SettingsCard>
-      <SettingsCard title={tx("controllerSteering")} rows={CONTROLLER_ROWS}>
-        <div className="max-w-[280px] pt-2">
-          <AssistCurve tuning={env.settings.padTuning} device="controller" lockDeg={lock} />
-        </div>
-      </SettingsCard>
-    </>
+  const padFirst = env.settings.device === "controller";
+  const keyboard = (
+    <SettingsCard title={tx("keyboardSteering")} rows={KEYBOARD_ROWS} first={!padFirst}>
+      <div className="max-w-[280px] pt-2">
+        <AssistCurve tuning={resolveKeyboardSelfSteer(env.settings.keyboardTuning, env.v4Physics === true)} device="keyboard" lockDeg={lock} />
+      </div>
+    </SettingsCard>
   );
+  const controller = (
+    <SettingsCard title={tx("controllerSteering")} rows={CONTROLLER_ROWS} first={padFirst}>
+      <div className="max-w-[280px] pt-2">
+        <AssistCurve tuning={env.settings.padTuning} device="controller" lockDeg={lock} />
+      </div>
+    </SettingsCard>
+  );
+  return padFirst ? <>{controller}{keyboard}</> : <>{keyboard}{controller}</>;
 }

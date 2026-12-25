@@ -236,6 +236,7 @@ import {
   STRAIGHT_NOTICE_M,
 } from '../straight-mode-zones';
 import { beginSettle } from './settle-memo';
+import { GRIP_TEMP_SURFACE_SHARE, TYRE_SUBSURFACE_CAPACITY_SHARE } from '../tyre-grip-temp';
 
 const G = 9.81;
 const DEG2RAD = Math.PI / 180;
@@ -780,6 +781,32 @@ export interface WheelState {
   driveTorqueNm: number;
 }
 
+/**
+ * Another sim's pose of a car (`VehiclePhysics.followPose`): the shape of the V4 pose bridge's slot (`CarPoseSlot`),
+ * declared here so the sim imports nothing of the renderer. Wheels in the sim's order (FL, FR, RL, RR)
+ */
+export interface FollowedPose {
+  /** The model's origin (as `modelPosition`), world m */
+  readonly pos: ArrayLike<number>;
+  /** [x, y, z, w] */
+  readonly quat: ArrayLike<number>;
+  /** World m/s */
+  readonly vel: ArrayLike<number>;
+  /** About world up (rad/s, + turning left) */
+  readonly yawRate: number;
+  /** The front wheels' steer (rad, + left) */
+  readonly steerAngle: number;
+  readonly speedKmh: number;
+  readonly rpm: number;
+  readonly throttle: number;
+  readonly brake: number;
+  readonly gear: number;
+  /** Each wheel's roll angle (rad) */
+  readonly wheelSpinRad: ArrayLike<number>;
+  /** Each hub's world height (m) */
+  readonly wheelHubY: ArrayLike<number>;
+}
+
 export interface VehicleTelemetry {
   speedKmh: number;
   rpm: number;
@@ -964,7 +991,7 @@ export const RIM_GAS_DEFAULTS: Readonly<Required<RimGasCavityThermalData>> = {
 function tyreLayers(th: TyresThermalPatchData): TyreLayers {
   return {
     cSurf: th.surfaceHeatCapacity,
-    cSub: th.subsurfaceHeatCapacity ?? 0.62 * th.coreHeatCapacity,
+    cSub: th.subsurfaceHeatCapacity ?? TYRE_SUBSURFACE_CAPACITY_SHARE * th.coreHeatCapacity,
     cCore: th.coreHeatCapacity,
     g12: th.surfaceToSubsurfaceTransfer ?? 2.2 * th.surfaceToCore,
     g23: th.subsurfaceToCoreTransfer ?? 1.4 * th.surfaceToCore,
@@ -1407,8 +1434,6 @@ export function combinedSlipForces(
 
 const _comb = { fx: 0, fy: 0, sx: 0, sy: 0 };
 const _brush: BrushForces = { fx: 0, fy: 0, slipNorm: 0 };
-/** Share of the tread surface's temperature in the temperature a brush tyre's grip curve is read at (the rest: its carcass) */
-const GRIP_TEMP_SURFACE_SHARE = 0.3;
 /**
  * The pressure a compound's tyre is set to by default at its `coldRefC` (psi gauge): the one its data states, else the
  * one that reaches the optimum with the carcass at the centre of the working window
@@ -1718,7 +1743,8 @@ export class VehiclePhysics {
 
   // ---- power unit & drivetrain
   public gear = 1;
-  public engineOmega: number;
+  /** (a number from the start: a field declared without one starts undefined, and every write then allocates a box) */
+  public engineOmega = 0;
   public autoShift = true;
   /** An AI driver's kickdown on top of the auto box (`kickdownWanted`); never on a car a player drives */
   public aiKickdown = false;
@@ -2100,6 +2126,8 @@ export class VehiclePhysics {
   private readonly force = new THREE.Vector3();
   private readonly torque = new THREE.Vector3();
   private lastInputs: VehicleInputs = { throttle: 0, brake: 0, steer: 0 };
+  /** The inputs `followPose` reads off the other sim's pose */
+  private readonly followInputs: VehicleInputs = { throttle: 0, brake: 0, steer: 0 };
 
   constructor(options: VehiclePhysicsOptions) {
     const cfg: CarPhysicsConfig = options.config ?? F12026_CAR_CONFIG;
@@ -2479,6 +2507,16 @@ export class VehiclePhysics {
     return most;
   }
 
+  /**
+   * `tyreWearToCliff` for tread worn elsewhere (another sim's): `treadGone(i)` is wheel i's (FL, FR, RL, RR) worn share
+   * 0..1, over the cliff of this car's compound on that axle
+   */
+  public tyreWearToCliffOf(treadGone: (wheel: number) => number): number {
+    let most = 0;
+    for (let i = 0; i < 4; i++) most = Math.max(most, treadGone(i) / this.tyres[this.wheels[i].isFront ? 0 : 1].wearCliff);
+    return most;
+  }
+
   public setCompound(compound: PhysicsTyreCompound): void {
     this.compound = compound;
     this.tyres = this.tyreRuntimes(compound);
@@ -2791,6 +2829,12 @@ export class VehiclePhysics {
     return clamp(br.front_bias + br.ebbStep * steps, Math.min(0.3, br.front_bias), Math.max(0.88, br.front_bias));
   }
 
+  /** The bias with none of the driver's own offset: the car's, in the performance mode it is in */
+  public get ownBrakeBias(): number {
+    const br = this.config.brakes;
+    return br.front_bias + br.ebbStep * this.config.performanceModes[this.performanceMode].ebbOffset;
+  }
+
   /**
    * The driver dials the bias they want now: it is kept as their EBB offset (`ebbUser`, fractional steps) on top of
    * the running performance mode's, so a later mode change still moves the bias by that mode's offset
@@ -2855,6 +2899,66 @@ export class VehiclePhysics {
   /** The kinematic drive is over (the car goes back to the road through a placement) */
   public endKinematic(): void {
     this.kinLift = null;
+  }
+
+  /**
+   * The car is where another sim has it (the V4 field, `F12026CarSim.followExternalPose`): its body, speeds, wheels and
+   * pedals are set from that sim's pose; nothing is integrated, no collider is queried, nothing is allocated. The
+   * wheels' load and slip are left as they were (the other sim has its own), so they read as at rest
+   */
+  public followPose(p: FollowedPose, dt: number): void {
+    this.quaternion.set(p.quat[0], p.quat[1], p.quat[2], p.quat[3]);
+    this.updateBasis();
+    this.modelPosition.set(p.pos[0], p.pos[1], p.pos[2]);
+    this.position.copy(this.modelPosition).addScaledVector(_ey, this.config.chassis.cgHeight);
+    this.prevVelocity.copy(this.velocity);
+    this.velocity.set(p.vel[0], p.vel[1], p.vel[2]);
+    this.angularVelocity.set(0, p.yawRate, 0);
+    this.wallPrevCg.copy(this.position);
+    this.wallPrevQuat.copy(this.quaternion);
+    this.wallContactStep = false;
+    this.wallImpactStep = 0;
+    this.wallContactNow = false;
+    this.timeAccumulator = 0;
+    this.lastStepTimeS = Math.max(0, dt);
+    const speedMs = Math.max(0, p.speedKmh / 3.6);
+    const steer = clamp(-p.steerAngle / Math.max(1e-3, this.maxSteerRad), -1, 1);
+    // (its own inputs object: `lastInputs` may be a caller's, from the last `step`)
+    const inp = this.followInputs;
+    this.lastInputs = inp;
+    inp.throttle = clamp(p.throttle, 0, 1);
+    inp.brake = clamp(p.brake, 0, 1);
+    inp.steer = steer;
+    for (let i = 0; i < 4; i++) {
+      const w = this.wheels[i];
+      w.hardpointWorld.copy(w.hardpoint).applyQuaternion(this.quaternion).add(this.position);
+      w.hardpointVel.copy(this.velocity);
+      const hubY = p.wheelHubY[i];
+      if (Number.isFinite(hubY)) {
+        w.hubY = hubY;
+        // The tyre's own unloaded radius less the deflection it was left with (the other sim sends neither its loaded
+        // radius nor its deflection): the contact under the hub by this car's tyre alone, whatever `loadedRadius` the
+        // car last had from its own step
+        w.loadedRadius = this.tyreRadiusOf(w) - Math.max(0, w.deflection);
+        w.ground.height = w.contactY = hubY - w.loadedRadius;
+      }
+      w.hubVy = 0;
+      w.grounded = true;
+      w.omega = speedMs / Math.max(MIN_ROLLING_RADIUS_M, w.rollingRadius);
+      const spin = p.wheelSpinRad[i];
+      if (Number.isFinite(spin)) w.rotationRad = spin % (Math.PI * 2);
+      w.steerRad = w.isFront ? p.steerAngle : 0;
+      w.vx = speedMs;
+      w.vy = 0;
+    }
+    if (Number.isFinite(p.gear)) this.gear = p.gear;
+    if (Number.isFinite(p.rpm)) this.engineOmega = p.rpm * RPM2RADS;
+    const t = this.telemetry;
+    t.speedKmh = speedMs * 3.6;
+    t.rpm = p.rpm;
+    t.gear = p.gear;
+    t.throttle = inp.throttle;
+    t.brake = inp.brake;
   }
 
   /**
@@ -3617,6 +3721,11 @@ export class VehiclePhysics {
     if (this.tyreBlankets ?? own) return blanketTempC(t);
     if (p.blanketC !== undefined || own) return this.coldGarageStart ? this.ambientC : (p.blanketC ?? p.coldRefC);
     return p.coldRefC;
+  }
+
+  /** The cold pressure the tyre on an axle (0 front, 1 rear) comes with, whatever it is set to now */
+  public ownColdPressurePsi(axle: 0 | 1): number {
+    return defaultColdPressurePsi(this.tyres[axle].data);
   }
 
   /** Blanket (or garage) temperature, cold pressure that reaches the optimum with the core at the window centre */

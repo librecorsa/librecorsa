@@ -18,6 +18,7 @@
 import type { CarTelemetry } from "@/types/f1";
 import type { LapDeltaTracker } from "@/lib/sim/lap-delta";
 import { ersStateOf, type ErsState } from "./styles/game-style-parts";
+import { hudEnd, hudStart } from "../../lib/perf-overlay/hud-clock";
 
 /** What a hot field reads: the live telemetry and the few live readings the layouts derive from it */
 export interface HotCtx {
@@ -156,6 +157,16 @@ export interface HotHudStats {
 export interface HotTelemetrySource {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => CarTelemetry;
+  /**
+   * For a store whose snapshot is one object updated in place (the V4 HUD's mirror, sab-hud-source.ts): a number that
+   * moves when the panels React still renders should read it again. Without it a new snapshot object is the sign.
+   */
+  version?: () => number;
+  /**
+   * ... and that store's newest reading as an object of its own, a new one each time `version` moves: what React renders
+   * from. A component handed the in-place snapshot is handed the same object again, which React takes for no change
+   */
+  commit?: () => CarTelemetry;
 }
 
 /**
@@ -235,6 +246,16 @@ const now = (): number => (typeof performance === "undefined" ? Date.now() : per
  * The writer itself: leaf nodes register their fields, it subscribes to the telemetry store, and every commit it reads
  * each field and writes only the ones that moved.
  */
+/**
+ * Every writer's ticks, counted together. A part that works a reading out once per commit keys on this as well as on
+ * the telemetry object: under V4 the store hands back one object updated in place (sab-hud-source.ts), so the object
+ * alone would keep the first commit's answer for good.
+ */
+let hotTicks = 0;
+export function hotTickSeq(): number {
+  return hotTicks;
+}
+
 export class HotHudWriter {
   readonly ctx: HotCtx;
   readonly derived: HudLiveDerived;
@@ -320,6 +341,7 @@ export class HotHudWriter {
   tick(): void {
     const source = this.source;
     if (!source) return;
+    const startMs = hudStart();
     const t = source.getSnapshot();
     this.derived.update(t, now());
     this.ctx.t = t;
@@ -327,9 +349,11 @@ export class HotHudWriter {
     this.ctx.lapInvalid = this.derived.lapInvalid;
     this.ctx.ersState = this.derived.ersState;
     this.stats.ticks++;
+    hotTicks++;
     this.flush();
     for (let i = 0; i < this.onTicks.length; i++) this.onTicks[i](this.ctx);
     this.notifyWatchers();
+    hudEnd(startMs);
   }
 
   private notifyWatchers(): void {

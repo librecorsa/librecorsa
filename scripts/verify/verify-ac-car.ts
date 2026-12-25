@@ -1481,6 +1481,11 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     const own: [string, VehicleModelId, string[]][] = [
       ['pddw_bmw_procar_m1', 'bmw-m1-procar', []],
       ['pfa_vw_scirocco_53b', 'vw-scirocco-gtx', []],
+      // Its multi-link corners solved on their links, which the patch reads only roughly: the tracks at the tyres (the
+      // data's are at the hubs, RIM_OFFSET outboard; the model's wheels stand at the tyres'), the coilovers' rates at their
+      // own leverage, the ride height (and so the CG) they set and the dampers' top-out; the idle the engine's throttle
+      // script holds (1100 rpm)
+      ['a3dr_lambo_diablo_se30_jota', 'lamborghini-diablo-se30-jota', ['config.chassis.trackWidthFront', 'config.chassis.trackWidthRear', 'config.chassis.cgHeight', 'config.engine.idleRpm', 'config.suspensions.front.springs.wheel_rate', 'config.suspensions.rear.springs.wheel_rate', 'config.suspensions.front.droopTravel']],
       ['pfa_porsche_934t_rsr_rr', 'porsche-934-rsr', []],
       ['bm_bmw_m6_gt3', 'bmw-m6-gt3', []],
       ['mt_mtr_496r', 'mtr-496r', []],
@@ -1492,16 +1497,23 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
       ['yzd_vanwall_vandervell_680', 'vanwall-680', []],
       ['Yzd_Aston_Martin_V8_Vantage_GTE', 'aston-vantage-gte', []],
       ['yzd_porsche_911_rsr_gte_2018', 'porsche-911-rsr', []],
-      ['yzd_ferrari_488_gte_evo', 'ferrari-488-gte', []],
+      // Its final drive is lengthened from the data's 14:48 to 11:35, for a top speed of 290 km/h instead of 269
+      // (c8f0ce96d); verify-ferrari-488-gte compares the data's ratio with ours through 11:35
+      ['yzd_ferrari_488_gte_evo', 'ferrari-488-gte', ['config.gearbox.finalDrive']],
       ['Yzd_Nissan_GTR_R35_GT1', 'nissan-gtr-gt1', []],
       // Its yaw inertia from the outer box (the data's box gave a dynamic index of 0.48), and the static ride from its
       // progressive springs, which the patch reads as a rocker's rising leverage: the CG 6 mm higher, the front droop
       // 9 mm shorter
       ['ib13_copa_montana', 'copa-montana', ['config.chassis.inertia.yaw', 'config.chassis.cgHeight', 'config.suspensions.front.droopTravel']],
+      // Its live axle's HUB_MASS shared by the two rear wheels, where the patch puts it on each: the sprung loads, and so the
+      // static ride, its CG height and front droop, follow
+      ['pg_euronascar', 'euronascar', ['config.chassis.cgHeight', 'config.suspensions.front.droopTravel']],
       ['cim_2007_ferrari', 'f1-2007', []],
       // The data's progressive springs, which the patch reads as linear on a plain double wishbone (it reads them on a
       // COSMIC suspension alone): the config's wheel rates, the static ride they set, and so its CG height and front
       // droop, follow them
+      ['vsf1_mclaren-mp413', 'mclaren-mp4-13', []],
+      ['vsfr-formularenault35_2014_mdf', 'fr35-2014', []],
       ['etseibmotorsport_cat04', 'cat04', ['config.chassis.cgHeight', 'config.suspensions.front.springs.wheel_rate', 'config.suspensions.rear.springs.wheel_rate', 'config.suspensions.front.droopTravel']],
     ];
     const PATHS = [

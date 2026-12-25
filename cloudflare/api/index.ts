@@ -285,9 +285,61 @@ function canonicalKey(prefix: string, q: URLSearchParams, allowed: readonly stri
   return qs ? `https://stats-cache.internal${prefix}?${qs}` : `https://stats-cache.internal${prefix}`;
 }
 
+const ERROR_CODES: Readonly<Record<number, string>> = {
+  400: "BAD_REQUEST",
+  401: "UNAUTHORIZED",
+  403: "FORBIDDEN",
+  404: "NOT_FOUND",
+  405: "METHOD_NOT_ALLOWED",
+  409: "CONFLICT",
+  413: "PAYLOAD_TOO_LARGE",
+  426: "UPGRADE_REQUIRED",
+  429: "RATE_LIMITED",
+  503: "SERVICE_UNAVAILABLE",
+};
+
+function errorHint(status: number): string {
+  switch (status) {
+    case 400:
+      return "Check required query parameters and request body schema at https://librecorsa.org/openapi.json.";
+    case 401:
+      return "Provide valid authentication credentials and retry.";
+    case 403:
+      return "Check the request Origin header and permissions before retrying.";
+    case 404:
+      return "Verify the endpoint path and resource identifiers at https://librecorsa.org/openapi.json.";
+    case 405:
+      return "Use a supported HTTP method for this endpoint; see https://librecorsa.org/openapi.json.";
+    case 409:
+      return "Refresh the current state and adjust the request before retrying.";
+    case 413:
+      return "Reduce the request payload size and retry.";
+    case 426:
+      return "Connect using the WebSocket upgrade protocol for this endpoint.";
+    case 429:
+      return "Rate limit exceeded; wait briefly before retrying.";
+    case 503:
+      return "Service temporarily unavailable; retry after a short delay.";
+    default:
+      return "An unexpected server error occurred; retry in a moment.";
+  }
+}
+
+function enrichErrorBody(body: unknown, status: number): unknown {
+  if (status < 400 || typeof body !== "object" || body === null || Array.isArray(body)) return body;
+  const record = body as Record<string, unknown>;
+  if (record.ok !== false || typeof record.error !== "string") return body;
+  return {
+    ...record,
+    code: typeof record.code === "string" && record.code ? record.code : (ERROR_CODES[status] ?? "INTERNAL_ERROR"),
+    message: typeof record.message === "string" && record.message ? record.message : record.error,
+    hint: typeof record.hint === "string" && record.hint ? record.hint : errorHint(status),
+  };
+}
+
 /** A JSON answer; `sharedForS` lets a successful one be kept for that long (an error never is) */
 export function json(body: unknown, status: number, origin: string | null, sharedForS = 0): Response {
-  return new Response(JSON.stringify(body), {
+  return new Response(JSON.stringify(enrichErrorBody(body, status)), {
     status,
     headers: { ...headersFor(origin, status === 200 ? sharedForS : 0), "Content-Type": "application/json; charset=utf-8" },
   });
@@ -655,12 +707,12 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
     if (url.search) return json({ ok: false, error: "No query string here" }, 400, origin);
     if (await overLimit(env.STATS_LIMIT, request)) return tooMany(origin);
     const db = env.BOARD_DB;
-    // The ranks and the totals: behind the edge copy, one worked out for every place at once (shared-answers.ts).
+    // All three: behind the edge copy, one worked out for every place at once (shared-answers.ts).
     // Cloudflare keeps an edge copy per data centre, so each of the 70-200 that missed a day scanned every usage row
     // again (~1M, Dec 2026)
-    const keptForAll = async <T,>(key: string, forS: number, compute: () => Promise<T>): Promise<T> => {
+    const keptForAll = async <T,>(key: string, forS: number, compute: () => Promise<T>, whole: (answer: T) => boolean = () => true): Promise<T> => {
       const nowMs = Date.now();
-      const [answer] = await sharedRows(db, key, nowMs, forS * 1000, async () => [await compute()]);
+      const [answer] = await sharedRows(db, key, nowMs, forS * 1000, async () => [await compute()], ([a]) => whole(a));
       return answer;
     };
     try {
@@ -678,7 +730,16 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
           `https://stats-cache.internal/api/stats/public?b=${config.board ? 1 : 0}&r=${config.races ? 1 : 0}`,
           SHARED_ANSWER_S.publicStats,
           origin,
-          async () => ({ ok: true, ...(await publicStats(db, Date.now(), { withBoards: config.board, withRaces: config.races })) }),
+          async () => ({
+            ok: true,
+            ...(await keptForAll(
+              `stats-public:1:${config.board ? 1 : 0}:${config.races ? 1 : 0}`,
+              SHARED_ANSWER_S.publicStats,
+              () => publicStats(db, Date.now(), { withBoards: config.board, withRaces: config.races }),
+              // A section whose read failed is left out of this answer, which is then kept for no other place
+              (s) => s.extras !== null && s.totals.lapsCounted && (!config.board || s.boards !== null) && (!config.races || s.races !== null),
+            )),
+          }),
           inject.statsCache,
         );
       }

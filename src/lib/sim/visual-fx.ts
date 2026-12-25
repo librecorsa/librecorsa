@@ -16,6 +16,7 @@ import { createF1Car2026, type PortedSkin, type SimCarRig } from '@/lib/car-buil
 import { anyCarForVehicle, carForVehicle, portedSkinFor, type CarSkin } from '@/lib/cars/car-registry';
 import { lightCarMemory } from '@/lib/render/car-memory';
 import type { WheelSeating } from '@/lib/render/corner-rig';
+import { archRoomOf } from '@/lib/render/arch-room-table';
 import { createPortedCarRig, loadTemplate as loadPortedTemplate } from '@/lib/ported-car-model';
 import { defaultGtTyreBrand, type GtTyreBrand } from '@/lib/render/gt-tyre-sidewall';
 import { staticFloorOf } from '@/lib/render/body-floor';
@@ -37,14 +38,19 @@ import { BMW_M1_PROCAR_CONFIG } from './classic/BmwM1ProcarConfig';
 import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG } from './classic/Chaparral2dConfig';
 import { PORSCHE_934_RSR_CONFIG } from './classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from './stock/CopaMontanaConfig';
+import { EURO_NASCAR_CONFIG } from './stock/EuroNascarConfig';
 import { F12007_CONFIG } from './f1-2007/F12007Config';
+import { MCLAREN_MP4_13_CONFIG } from './formula/McLarenMp413Config';
+import { FR35_CONFIG } from './formula/Fr35Config';
 import { KA100_KART_CONFIG } from './kart/Ka100Config';
 import { CAT04_CONFIG } from './fs/Cat04Config';
 import { f12007BodyUrl } from '@/lib/cars/f1-2007-skins';
 import { VW_SCIROCCO_CONFIG } from './road/VwSciroccoConfig';
+import { DIABLO_SE30_JOTA_CONFIG } from './road/DiabloSe30JotaConfig';
 import { AMG_GT3_CONFIG } from './gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from './gt3/BmwM6Gt3Config';
 import { MX5_GT4_CONFIG } from './gt3/Mx5Gt4Config';
+import { MX5_CUP_CONFIG } from './gt3/Mx5CupConfig';
 import { ASTON_VANTAGE_GTE_CONFIG } from './gt3/AstonVantageGteConfig';
 import { PORSCHE_911_RSR_CONFIG } from './gt3/Porsche911RsrConfig';
 import { FERRARI_488_GTE_CONFIG } from './gt3/Ferrari488GteConfig';
@@ -63,9 +69,12 @@ import { CarHeadlights, type HeadlightBeam } from '@/lib/render/car-headlights';
 import { makeWetLamp, type WetLamp } from '@/lib/render/wet-road-lamps';
 import { TyreSpray } from '@/lib/render/tyre-spray';
 import type { EffectsGpu } from '@/lib/render/effects-gpu';
+import { PUFF_SHAPE_GLSL } from '@/lib/render/soft-puff';
 import { disposeTree } from '@/lib/render/dispose-tree';
 import { LIVERIES, liveryForDriverCode, resolveLivery } from '@/lib/track-data';
 import { CarTelemetry, LiveryConfig, type VehicleModelId } from '@/types/f1';
+import { v4PhysicsRequested } from './v4-realism';
+import { v4BodyLength, v4RigConfig } from './v4-wheelbase';
 import type { SimulatorWheel as SimWheelState } from './simulator-car';
 import { applyNodePatch } from '@/lib/render/node-patches';
 import { GHOST_OPACITY, ghostFade } from './ghost-align';
@@ -143,24 +152,9 @@ uniform float uLight;
 varying vec2 vUv;
 varying float vAlpha;
 varying vec3 vColor;
-float hash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+${PUFF_SHAPE_GLSL}
 void main() {
-  vec2 q = vUv - 0.5;
-  float r = length(q) * 2.0;
-  if (r >= 1.0 || vAlpha < 0.003) discard;
-  float body = 1.0 - smoothstep(0.15, 1.0, r);
-  float wisp = 0.55 * noise(q * 5.0 + 3.1) + 0.45 * noise(q * 11.0 - 1.7);
-  float a = body * body * (0.45 + 0.75 * wisp) * vAlpha;
+  float a = puffShape(vUv - 0.5) * vAlpha;
   if (a < 0.003) discard;
   gl_FragColor = vec4(vColor * uLight, a);
 }
@@ -331,6 +325,14 @@ export class SimVisualFxManager {
     chunk: (c: DebrisChunk) => this.spawnChunks(c),
     puff: (p: DebrisPuff) =>
       this.spawnPuffRgb(p.x, p.y, p.z, this.debrisPuffVel.set(p.vx, p.vy, p.vz), p.size0, p.size1, p.life, p.r, p.g, p.b, p.alpha),
+  };
+  /**
+   * What breaks off a car: its pieces lie on the road for a while, so they are the CPU's shapes on Ultra too (the GPU's
+   * chunks are chips turned to the camera, made for a spray of gravel); its dust and steam go where the debris goes
+   */
+  public readonly crashSink: DebrisSink = {
+    chunk: (c: DebrisChunk) => this.spawnChunks(c),
+    puff: (p: DebrisPuff) => this.debrisSink().puff(p),
   };
   /** Pieces per thrown chunk on the CPU (High throws two, spread a little, as the GPU expands its spawns) */
   private debrisThicken = 2;
@@ -972,6 +974,11 @@ export class SimVisualFxManager {
     return wheelSurfaceCode(w.surfaceType, Infinity, w.surfaceKind);
   }
 
+  /** The preset's share of what someone else throws into `crashSink` */
+  public get crashShare(): number {
+    return this.debrisChunkRate;
+  }
+
   /** Where the debris goes this frame: Ultra's GPU particles when they run, else the CPU's pool */
   private debrisSink(): DebrisSink {
     const gpu = this.gpuSink;
@@ -1404,7 +1411,7 @@ export class SimVisualFxManager {
     const rig = pooled ?? buildOpponentRig(peer.vehicle, livery, skin, ghost);
     if (!ghost && !this.rigHeadlights.has(rig)) {
       const carId = peer.vehicle ? carForVehicle(peer.vehicle).id : 'lc26';
-      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true });
+      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true, bodyLength: opponentBodyLength(peer.vehicle) });
       hl.attach(rig.chassisGroup);
       this.rigHeadlights.set(rig, hl);
     }
@@ -1609,7 +1616,7 @@ export class SimVisualFxManager {
     const rig = buildOpponentRig(vehicle, livery, skin, ghost);
     if (!ghost) {
       const carId = vehicle ? carForVehicle(vehicle).id : 'lc26';
-      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true });
+      const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true, bodyLength: opponentBodyLength(vehicle) });
       hl.attach(rig.chassisGroup);
       this.rigHeadlights.set(rig, hl);
     }
@@ -1647,6 +1654,11 @@ export class SimVisualFxManager {
       if (this.disposed) return;
       for (const rigs of this.pool.values()) for (const rig of rigs) if (this.prewarmBuilds.get(rig)?.ghost) ghostify(rig.root);
     });
+  }
+
+  /** The parked rigs of this car shown again, out of sight as they are, for a compile (`hidePrewarmed` after it) */
+  public showPrewarmed(vehicle: VehicleModelId | undefined): void {
+    for (const ghost of [false, true]) for (const rig of this.pool.get(poolKey(vehicle, ghost)) ?? []) rig.root.visible = true;
   }
 
   /** Parks the pooled rigs out of the render once the warm-up has compiled them */
@@ -1797,6 +1809,8 @@ export class SimVisualFxManager {
       wheels = entry.wheels ??= { ground: null, position: peer.position, quaternion: peer.quaternion };
       wheels.tyres = peer.wheels.tyres;
       wheels.ground = simpleOpp ? null : peer.wheels.ground;
+      // A V4 car's drawn hubs under its model's arches, as the player's
+      wheels.archRoom = peer.wheels.archClamp && peer.vehicle ? archRoomOf(peer.vehicle) : null;
       wheels.position = peer.position;
       wheels.quaternion = peer.quaternion;
       // Road samples under the treads, tyre shadows and opponent mesh LOD follow distance from the player's car
@@ -2035,6 +2049,7 @@ const PORTED_ONLY = {
   'amg-gt3': { url: '/cars/amg-gt3-evo/model/amg-gt3-evo.glb', config: AMG_GT3_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['amg-gt3'] },
   'bmw-m6-gt3': { url: '/cars/bmw-m6-gt3/model/bmw-m6-gt3.glb', config: BMW_M6_GT3_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['bmw-m6-gt3'] },
   'mx5-gt4': { url: '/cars/mx5-gt4/model/mx5-gt4.glb', config: MX5_GT4_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['mx5-gt4'] },
+  'mx5-cup': { url: '/cars/mx5-cup/model/mx5-cup.glb', config: MX5_CUP_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['mx5-cup'] },
   'aston-vantage-gte': { url: '/cars/aston-vantage-gte/model/aston-vantage-gte.glb', config: ASTON_VANTAGE_GTE_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['aston-vantage-gte'] },
   'porsche-911-rsr': { url: '/cars/porsche-911-rsr/model/porsche-911-rsr.glb', config: PORSCHE_911_RSR_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['porsche-911-rsr'] },
   'ferrari-488-gte': { url: '/cars/ferrari-488-gte/model/ferrari-488-gte.glb', config: FERRARI_488_GTE_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['ferrari-488-gte'] },
@@ -2047,8 +2062,7 @@ const PORTED_ONLY = {
   'oreca-07': { url: '/cars/oreca-07/model/oreca-07.glb', config: ORECA_07_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['oreca-07'] },
   'vanwall-680': { url: '/cars/vanwall-680/model/vanwall-680.glb', config: VANWALL_680_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['vanwall-680'] },
   'lc-lmdh': { url: '/cars/lc-lmdh/model/lc-lmdh.glb', config: LC_LMDH_CONFIG, lockDeg: CAR_WHEEL_LOCKS_DEG['lc-lmdh'] },
-  // No lock of its own in CAR_WHEEL_LOCKS_DEG yet: the default, as the player's own LC-GT3 turns its wheel
-  'lc-gt3': { url: '/cars/lc-gt3/model/lc-gt3.glb', config: LC_GT3_CONFIG, lockDeg: carWheelLockDeg('lc-gt3') },
+  'lc-gt3': { url: '/cars/lc-gt3-r3/model/lc-gt3.glb', config: LC_GT3_CONFIG, lockDeg: carWheelLockDeg('lc-gt3') },
   'nissan-r33-jgtc': {
     url: '/cars/nissan-r33-jgtc/model/nissan-r33-jgtc.glb',
     config: NISSAN_R33_CONFIG,
@@ -2068,6 +2082,11 @@ const PORTED_ONLY = {
     url: '/cars/vw-scirocco-gtx/model/vw-scirocco-gtx.glb',
     config: VW_SCIROCCO_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['vw-scirocco-gtx'],
+  },
+  'lamborghini-diablo-se30-jota': {
+    url: '/cars/lamborghini-diablo-se30-jota/model/lamborghini-diablo-se30-jota.glb',
+    config: DIABLO_SE30_JOTA_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['lamborghini-diablo-se30-jota'],
   },
   'chaparral-2d': {
     url: '/cars/chaparral-2d/model/chaparral-2d.glb',
@@ -2089,11 +2108,27 @@ const PORTED_ONLY = {
     config: COPA_MONTANA_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['copa-montana'],
   },
+  // The Chevrolet Camaro; the other bodies come with their liveries
+  euronascar: {
+    url: '/cars/euronascar/model/euronascar.glb',
+    config: EURO_NASCAR_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG.euronascar,
+  },
   // The Ferrari; each driver's livery brings their team's car (`opponentSkin`)
   'f1-2007': {
     url: f12007BodyUrl('ferrari'),
     config: F12007_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['f1-2007'],
+  },
+  'mclaren-mp4-13': {
+    url: '/cars/mclaren-mp4-13/model/mclaren-mp4-13.glb',
+    config: MCLAREN_MP4_13_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['mclaren-mp4-13'],
+  },
+  'fr35-2014': {
+    url: '/cars/fr35-2014/model/fr35-2014.glb',
+    config: FR35_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['fr35-2014'],
   },
   ka100: {
     url: '/cars/ka100/model/ka100.glb',
@@ -2119,6 +2154,14 @@ export function opponentGtTyreBrand(vehicle: VehicleModelId | undefined): GtTyre
   return def ? defaultGtTyreBrand(def.id, def.classId) : defaultGtTyreBrand(vehicle);
 }
 
+/** The page runs on V4 (`?sim=v4`), its other cars with it */
+const v4Page = () => typeof window !== 'undefined' && v4PhysicsRequested(window.location.search);
+
+/** How long an opponent is drawn, over its model: some cars run a longer wheelbase on V4 (v4-wheelbase.ts) */
+function opponentBodyLength(vehicle: VehicleModelId | undefined): number {
+  return isPortedKind(vehicle) && v4Page() ? v4BodyLength(vehicle, PORTED_ONLY[vehicle].config.chassis) : 1;
+}
+
 function buildOpponentRig(
   vehicle: VehicleModelId | undefined,
   livery: LiveryConfig,
@@ -2133,11 +2176,13 @@ function buildOpponentRig(
     rig = createF1Car2026(livery, 'medium', LC25_MODEL_URL, { opponent: true, chassis: LC25_CAR_CONFIG.chassis });
   } else {
     const own = PORTED_ONLY[kind];
+    const config = v4Page() ? v4RigConfig(kind, own.config) : own.config;
     rig = createPortedCarRig({
       url: own.url,
-      chassis: own.config.chassis,
+      chassis: config.chassis,
+      bodyLength: opponentBodyLength(vehicle),
       steerLockDeg: own.lockDeg / 2,
-      floor: staticFloorOf(own.config),
+      floor: staticFloorOf(config),
       gtSidewall: opponentGtTyreBrand(vehicle),
       opponent: true,
       // Its livery from the start: one that brings its own body loads that body, not the car's first

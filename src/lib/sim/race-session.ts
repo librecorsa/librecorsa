@@ -321,11 +321,21 @@ export class LapClock {
   lastCrossingLapMs: number | null = null;
   private prevS = 0;
   private lapStartS = 0;
+  /** Race time of the last update (s): where a crossing between two updates is put (`interpolate`); NaN after a jump */
+  private prevTimeS = NaN;
   private currentLapInvalid = false;
   /** Completed laps recorded so Flashback can truncate laps completed inside the rewound window and restore true `lapStartS` */
   private readonly completedLaps: Array<{ lap: number; startS: number; endS: number; lapMs: number; valid: boolean }> = [];
 
-  constructor(private readonly lapLengthM: number) {}
+  /**
+   * `interpolate`: a lap ends where the line was crossed between two updates (race time interpolated on the distance),
+   * not at the update that saw it, so the laps don't depend on how often the clock is updated (a V4 field's cars, whose
+   * frames stand for V4's time: v4-sim-clock.ts). The game's own field times its laps at the update
+   */
+  constructor(
+    private readonly lapLengthM: number,
+    private readonly opts: { interpolate?: boolean } = {}
+  ) {}
 
   /** Starts from the grid: a car behind the line has a negative distance */
   reset(sMeters: number): void {
@@ -340,6 +350,7 @@ export class LapClock {
     this.lastCrossingLapMs = null;
     this.lapsDone = 0;
     this.lapStartS = 0;
+    this.prevTimeS = NaN;
     this.currentLapInvalid = false;
     this.completedLaps.length = 0;
   }
@@ -381,6 +392,7 @@ export class LapClock {
     }
     this.bestLapMs = bestLapMs;
     this.lapStartS = raceTimeS;
+    this.prevTimeS = NaN;
     this.currentLapInvalid = true;
   }
 
@@ -398,6 +410,7 @@ export class LapClock {
       this.distM += wrapHalf(sMeters - this.prevS, L);
     }
     this.prevS = sMeters;
+    this.prevTimeS = NaN;
     this.lapsDone = Math.max(0, Math.floor(this.distM / L));
     if (this.finishTimeS !== null && raceTimeS < this.finishTimeS) {
       this.finishTimeS = null;
@@ -453,27 +466,41 @@ export class LapClock {
    */
   update(sMeters: number, raceTimeS: number, totalLaps: number, flagOut = false): boolean {
     const L = this.lapLengthM;
+    const distBefore = this.distM;
+    const timeBefore = this.prevTimeS;
     this.distM += wrapHalf(sMeters - this.prevS, L);
     this.prevS = sMeters;
+    this.prevTimeS = raceTimeS;
     const laps = Math.floor(this.distM / L);
     if (laps > this.lapsDone && this.finishTimeS === null) {
-      const lapMs = (raceTimeS - this.lapStartS) * 1000;
+      const atS = this.opts.interpolate ? this.crossedAtS(laps * L, distBefore, timeBefore, raceTimeS) : raceTimeS;
+      const lapMs = (atS - this.lapStartS) * 1000;
       this.lastCrossingLapMs = lapMs;
       const valid = !this.currentLapInvalid;
       this.currentLapInvalid = false;
-      this.completedLaps.push({ lap: laps, startS: this.lapStartS, endS: raceTimeS, lapMs, valid });
+      this.completedLaps.push({ lap: laps, startS: this.lapStartS, endS: atS, lapMs, valid });
       // The first lap starts from the grid: still a lap, as on a timing screen
       if (valid && lapMs > 1000 && (this.bestLapMs === null || lapMs < this.bestLapMs)) this.bestLapMs = Math.round(lapMs);
       if (lapMs > 1000) this.lastLapMs = Math.round(lapMs);
       this.lapsDone = laps;
-      this.lapStartS = raceTimeS;
+      this.lapStartS = atS;
       if (laps >= totalLaps || flagOut) {
-        this.finishTimeS = raceTimeS;
+        this.finishTimeS = atS;
         this.finishLaps = Math.min(laps, totalLaps);
         return true;
       }
     }
     return false;
+  }
+
+  /**
+   * When the race distance `lineM` was reached between the last update (`d0` at `t0`) and this one (`distM` at `t1`),
+   * by the distance covered; `t1` without a last update to go from (the first, or after a jump)
+   */
+  private crossedAtS(lineM: number, d0: number, t0: number, t1: number): number {
+    const d1 = this.distM;
+    if (!(t0 <= t1) || !(d1 > d0) || !(lineM > d0)) return t1;
+    return t0 + Math.min(1, (lineM - d0) / (d1 - d0)) * (t1 - t0);
   }
 }
 
@@ -1912,7 +1939,7 @@ export class MultiplayerRace {
 
   /**
    * The driver retires the car (the recovery prompt's Retire and watch): out of the race, not finished, for `reason`
-   * (what broke, or `damage`). It says so with its next state packets (`progress().ret`), a room's host books it as it
+   * (what broke, `fuel` on an empty tank, or `damage`). It says so with its next state packets (`progress().ret`), a room's host books it as it
    * books a wrecked AI car, and this player watches the rest. Nothing once the car has finished or is out already
    */
   retire(reason: DnfReason = "damage"): boolean {

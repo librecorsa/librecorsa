@@ -125,6 +125,8 @@ export interface SimRaceLink {
   listen(listener: (event: SimEvent) => void): () => void;
   /** `RemoteCar.placeTwin` of the adopted car, which the simulation then drives (`setRemote`) */
   placeTwin(place: (twin: SimulatorCar) => void): number;
+  /** `RemoteCar.withTwin` of the adopted car: a change the simulation made to its car, on the page's copy alone */
+  withTwin(use: (twin: SimulatorCar) => void): void;
   /** The simulation failed, or the car has been replaced: the race cannot go on there */
   readonly failed: boolean;
   /** The time the frame is drawn for, on the clock the simulation stamps its states with */
@@ -334,6 +336,7 @@ export function createSimHost(transport: SimTransport, wallNowMs: () => number =
           car.setRemote(true);
           return epoch;
         },
+        withTwin: (use) => car.withTwin(use),
         get failed() {
           return car.failed || mine !== carNumber;
         },

@@ -35,6 +35,8 @@
   "hub.donateTile.title": "Home page tile that opens Buy Me a Coffee's tip form over the page (one-off donations to LibreCorsa). One short verb, like the title menu's Donate.",
   "hub.donateTile.hint": "Line under Donate on that tile: what a donation does. Short, it sits in a small tile.",
   "hub.donateTile.label": "Screen-reader name of that tile. The form is Buy Me a Coffee's (a brand name, not translated) and opens over the home page, not in a new tab.",
+  "hub.discordTile.hint": "Line under Discord (the brand name) on a home page tile: what the server is for. 'me' is the developer, who talks to players there. Short, it sits in a small tile.",
+  "hub.discordTile.label": "Screen-reader name of that tile, which opens the Discord server in a new tab. 'me' is the developer. Discord is a brand name, not translated.",
   "hub.whatsNew.commits": "Code changes on that day, linking to them on GitHub. A commit is one saved change to the code.",
   "hub.filterOption": "One option of a filter list with how many items it leaves. {option}: the option, not translated.",
   "hub.venueFilters.type.label": "Circuit filter: the kind of course (permanent circuit, street, hill climb).",

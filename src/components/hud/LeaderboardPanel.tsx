@@ -230,14 +230,14 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   const here = trackId ?? local[0]?.trackId ?? "";
   const [circuit, setCircuit] = useState(jumpTarget?.trackId ?? here);
   const [car, setCar] = useState<string>(ALL_CARS);
-  const [scopeOverride, setScopeOverride] = useState<{ scope: "mine" | "all"; seq: number } | null>(() =>
-    jumpTarget ? { scope: jumpTarget.vehicle === vehicle ? "mine" : "all", seq: jumpTarget.seq } : null,
+  const [scopeOverride, setScopeOverride] = useState<{ vehicle: VehicleModelId; seq: number } | null>(() =>
+    jumpTarget ? { vehicle: jumpTarget.vehicle, seq: jumpTarget.seq } : null,
   );
   useEffect(() => {
     if (!jumpTarget) return;
     setCircuit(jumpTarget.trackId);
-    setScopeOverride({ scope: jumpTarget.vehicle === vehicle ? "mine" : "all", seq: jumpTarget.seq });
-  }, [jumpTarget, vehicle]);
+    setScopeOverride({ vehicle: jumpTarget.vehicle, seq: jumpTarget.seq });
+  }, [jumpTarget]);
   /**
    * The board the online board and the best laps show (lap-types.ts `BoardChoice`): a physics version, or a circuit's
    * board from before it started again. Picked by id, and found again on each circuit

@@ -132,6 +132,25 @@ export interface AxleSlipTelemetry {
 
 const _telemetryWheels = [createWheelSlip(), createWheelSlip(), createWheelSlip(), createWheelSlip()] as const;
 
+/**
+ * The braking slip of the tyre nearest its limit, as a share of that tyre's own peak (`peaks`: the front and rear tyres'
+ * peaks in normalised slip): 1 is the most braking it has, over 1 it is on its way to locking. One wheel's, not a mean
+ * of the four, as a single wheel locks. A wheel off the ground has none
+ */
+export function worstBrakingSlip(t: AxleSlipTelemetry, peaks: readonly [number, number]): number {
+  let worst = 0;
+  const w = _telemetryWheels[0];
+  for (let i = 0; i < 4; i++) {
+    w.loadN = t.wheelLoadsN?.[i] ?? 0;
+    if (t.wheelLoadsN && w.loadN <= 1) continue;
+    w.slipAngleRad = (t.wheelSlipAnglesDeg?.[i] ?? 0) / RAD2DEG;
+    w.ndSlip = t.tireSlipRatio?.[i] ?? 0;
+    w.slipRatio = t.wheelSlipRatios?.[i] ?? 0;
+    worst = Math.max(worst, brakingNdSlip(w) / peaks[i < 2 ? 0 : 1]);
+  }
+  return worst;
+}
+
 /** Per-axle slip from a car's telemetry (the surface is not known there: the fronts count as on the road) */
 export function axleSlipFromTelemetry(t: AxleSlipTelemetry, out: AxleSlipSample = createAxleSlipSample()): AxleSlipSample {
   for (let i = 0; i < 4; i++) {

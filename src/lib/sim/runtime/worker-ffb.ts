@@ -12,7 +12,7 @@
  * The bridges see one connection and the same messages as from the page (scripts/ffb-bridge, launcher/ffbrelay.go):
  * nothing changes for them.
  */
-import type { CarTelemetry } from "@/types/f1";
+import type { CarTelemetry, F12026Channels } from "@/types/f1";
 import {
   bridgeForcePacket,
   FFB_BRIDGE_URL,
@@ -23,6 +23,7 @@ import {
 } from "@/lib/input/ffb-shaper";
 import { WebHidFfb, type FfbDeps, type HidApiLike, type HidDeviceLike } from "@/lib/input/webhid-ffb";
 import { revRangeFor } from "../rev-range";
+import type { V4FfbEffects, V4FfbFrame } from "@/lib/input/v4-ffb";
 import type { FfbCommand, FfbHidOptions, SimEvent, WorkerFfbMeter, WorkerFfbStatus } from "./sim-protocol";
 import { createPacer, type PacedTimer } from "./worker-pacer";
 
@@ -139,6 +140,34 @@ function matchedWorkerHidApi(
   };
 }
 
+/** (a step after the frame's first: no new V4 samples, its torque held) */
+const NO_SAMPLES: number[] = [];
+/** A car the page steps has none here: the force's readings are all in its V4 frame (`overV4`) */
+const PAGE_CAR = {} as CarTelemetry;
+
+/**
+ * The stepped car's channels with V4's ABS / TC lamps and barrier contact over them and no barrier impact of its own
+ * (V4 has no impact event: its contact arms the protection): a view, read through, one made for all frames
+ */
+class V4Channels implements ProxyHandler<object> {
+  src: F12026Channels | undefined = undefined;
+  fx: V4FfbEffects | null = null;
+  readonly view = new Proxy({}, this) as F12026Channels;
+  get(_target: object, key: string | symbol): unknown {
+    const fx = this.fx;
+    if (fx !== null) {
+      if (key === "absActive") return fx.absActive;
+      if (key === "tcActive") return fx.tcActive;
+      if (key === "wallContact") return fx.wallContact;
+      if (key === "wallImpact") return undefined;
+    }
+    return this.src ? (this.src as unknown as Record<string | symbol, unknown>)[key] : undefined;
+  }
+  has(_target: object, key: string | symbol): boolean {
+    return this.src !== undefined && key in this.src;
+  }
+}
+
 export class WorkerFfb {
   private settings: FfbShapeSettings | null = null;
   private vehicle: string | undefined = undefined;
@@ -153,6 +182,16 @@ export class WorkerFfb {
   private frameDtS = 0;
   /** The frame's time is used by its first step: steps after it (the worker running on while the page is late) are their own */
   private frameDtUsed = false;
+  /**
+   * The page's frame says V4 draws the car: the force is shaped from V4's torque and speed (v4-ffb.ts) over this car's
+   * telemetry, its samples by the frame's first step (steps after it hold their mean)
+   */
+  private v4: V4FfbFrame | null = null;
+  private v4Used = false;
+  /** The stepped car's telemetry with V4's over it (its prototype: read through, never copied) */
+  private v4Tel: CarTelemetry | null = null;
+  private v4TelOf: CarTelemetry | null = null;
+  private readonly v4Channels = new V4Channels();
   /** The page's frame times as its `frame` messages gave them: a ring, `recentCount` of them, the newest at `recentNext - 1` */
   private readonly recentDtS = new Float64Array(RECENT_FRAMES);
   private recentNext = 0;
@@ -281,10 +320,16 @@ export class WorkerFfb {
         this.rimDeg = command.rimDeg;
         this.frameDtS = command.dtS;
         this.frameDtUsed = false;
+        this.v4 = command.v4 ?? null;
+        this.v4Used = false;
         if (command.active) this.stopped = false;
         this.recentDtS[this.recentNext] = command.dtS;
         this.recentNext = (this.recentNext + 1) % RECENT_FRAMES;
         this.recentCount = Math.min(RECENT_FRAMES, this.recentCount + 1);
+        return;
+      case "pageStep":
+        // (a bridge wheel's force is the page's to send; without V4's frame the 150 ms watchdog lets the wheel go)
+        if (this.hidActive && this.v4) this.afterStep(PAGE_CAR, this.frameDtS, true, true);
         return;
       case "stop":
         if (this.hidActive && !this.stopped) this.logHid(`stop${this.hidTest ? " (ends the direction test)" : ""}`);
@@ -357,6 +402,8 @@ export class WorkerFfb {
     // The rim is read once a frame: the worker running on while the page is late sees it still
     const rimDeg = this.rimDeg;
     const hwDamper = useHid && this.hidDriver!.hasHardwareDamper();
+    const v4 = this.v4;
+    if (v4) telemetry = this.overV4(telemetry, v4);
     const out = this.shaper.shape({
       telemetry,
       wheel: this.settings,
@@ -367,6 +414,7 @@ export class WorkerFfb {
       vehicle: this.vehicle,
     });
     this.frameDtUsed = true;
+    if (v4) this.v4Used = true;
     this.shaping = true;
     this.meter = { force: out.force, shaped: out.shaped, downforceMult: out.downforceMult, collisionGuard: out.collisionGuard };
     if (useHid) {
@@ -384,6 +432,39 @@ export class WorkerFfb {
       return;
     }
     this.output(bridgeForcePacket(out.force, out.kerb, out.abs, out.subframes));
+  }
+
+  /** `telemetry` with V4's torque, samples and speed over it */
+  private overV4(telemetry: CarTelemetry, v4: V4FfbFrame): CarTelemetry {
+    if (this.v4TelOf !== telemetry || this.v4Tel === null) {
+      this.v4TelOf = telemetry;
+      this.v4Tel = Object.create(telemetry) as CarTelemetry;
+    }
+    const t = this.v4Tel;
+    t.ffbSubframeSamples = this.v4Used ? NO_SAMPLES : v4.samples;
+    t.ffbTorqueNorm = v4.torque;
+    t.speedKmh = v4.speedKmh;
+    // The effects from V4's readings, not this car's: under V4 it is a shadow that soon leaves V4's line (v4-ffb.ts)
+    const fx = v4.effects;
+    t.wheelSurfaces = fx.wheelSurfaces;
+    t.wheelLoadsN = fx.wheelLoadsN;
+    t.lateralG = fx.lateralG;
+    t.longitudinalG = fx.longitudinalG;
+    t.rpm = fx.rpm;
+    t.gear = fx.gear;
+    t.throttle = fx.throttle;
+    t.tireSlipRatio = fx.tireSlipRatio;
+    t.wheelSlipRatios = fx.wheelSlipRatios;
+    t.wheelSlipAnglesDeg = fx.wheelSlipAnglesDeg;
+    // (what V4 does not publish: neutral, not the shadow's)
+    t.frontDownforceN = NaN;
+    t.wheelKerbHit = undefined;
+    t.kerbHitHz = undefined;
+    const ch = this.v4Channels;
+    ch.src = telemetry.f12026;
+    ch.fx = fx;
+    t.f12026 = ch.view;
+    return t;
   }
 
   /**

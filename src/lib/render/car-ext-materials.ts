@@ -62,6 +62,7 @@ function hasTyreDeformationHook(mat: THREE.Material): boolean {
  * onto LibreCorsa's `TireCompound` union.
  */
 function normalizeCompoundKey(raw: string): TireCompound | null {
+  if (typeof raw !== "string") return null;
   const k = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (!k) return null;
   if (
@@ -161,28 +162,14 @@ export function blackbodyBrakeColor(
 }
 
 // ---------------------------------------------------------------------------
-// Shader patches (custom paint micro-flakes + shift colour, exhaust heating)
+// Shader patches (paint shift colour, exhaust heating)
 // ---------------------------------------------------------------------------
 
-const PAINT_VERTEX_PATCHES: readonly ShaderPatch[] = [
-  ["#include <common>", "#include <common>\nvarying vec3 vExtPaintObjPos;"],
-  ["#include <begin_vertex>", "#include <begin_vertex>\n\tvExtPaintObjPos = position;"],
-];
-
+// The entry's `flakes` and `flakeScale` are not drawn: no single glints of metal flake on any paint (paint-finish.ts)
 const PAINT_FRAGMENT_HELPERS = /* glsl */ `
-varying vec3 vExtPaintObjPos;
-uniform float uExtFlakeIntensity;
-uniform float uExtFlakeScale;
 uniform vec3 uExtShiftColor;
 uniform float uExtShiftStrength;
 uniform float uExtRainbow;
-
-// Sin-free 3D cell hash for stable micro-metallic flake sparkle across GPUs
-vec3 extFlakeHash3( vec3 p ) {
-	p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
-	p += dot( p, p.yxz + 33.33 );
-	return fract( ( p.xxy + p.yxx ) * p.zyx );
-}
 `;
 
 const PAINT_FRAGMENT_PATCHES: readonly ShaderPatch[] = [
@@ -203,21 +190,6 @@ const PAINT_FRAGMENT_PATCHES: readonly ShaderPatch[] = [
 			float extBlend = extGrazing * uExtShiftStrength;
 			reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, reflectedLight.indirectSpecular * uExtShiftColor * 1.35, extBlend );
 			reflectedLight.directDiffuse = mix( reflectedLight.directDiffuse, reflectedLight.directDiffuse * uExtShiftColor * 1.25, extBlend * 0.65 );
-		}
-
-		if ( uExtFlakeIntensity > 0.001 ) {
-			float extCamDist = length( vViewPosition );
-			float extFlakeFade = 1.0 - smoothstep( 4.5, 18.0, extCamDist );
-			if ( extFlakeFade > 0.001 ) {
-				vec3 extCell = floor( vExtPaintObjPos * ( 220.0 * max( uExtFlakeScale, 0.05 ) ) );
-				vec3 extHash = extFlakeHash3( extCell );
-				vec3 extFlakeN = normalize( geometryNormal + ( extHash - 0.5 ) * 0.55 );
-				float extGlint = pow( clamp( dot( extFlakeN, geometryViewDir ), 0.0, 1.0 ), 18.0 );
-				float extSpark = smoothstep( 0.58, 0.96, extHash.x ) * extGlint * uExtFlakeIntensity * extFlakeFade;
-				vec3 extFlakeTint = mix( vec3( 1.0 ), uExtShiftColor, clamp( uExtShiftStrength, 0.0, 0.65 ) );
-				reflectedLight.directSpecular += extFlakeTint * extSpark * 0.65;
-				reflectedLight.indirectSpecular += extFlakeTint * extSpark * 0.35;
-			}
 		}
 	}`,
   ],
@@ -344,7 +316,6 @@ const _scratchInvMat4 = new THREE.Matrix4();
 export class CarExtMaterials {
   readonly found: boolean;
 
-  private readonly opponent: boolean;
   private disposed = false;
 
   /** Original `mesh.material` (single or array reference) saved before any replacement */
@@ -372,8 +343,7 @@ export class CarExtMaterials {
   private readonly spikeObjects: THREE.Object3D[] = [];
   private readonly spikesForWinterWet: boolean;
 
-  constructor(root: THREE.Object3D, extFx: CarExtFx, opts?: { opponent?: boolean; bodyRoot?: THREE.Object3D }) {
-    this.opponent = !!opts?.opponent;
+  constructor(root: THREE.Object3D, extFx: CarExtFx, opts?: { bodyRoot?: THREE.Object3D }) {
     this.tyreDirtGain = clamp01(extFx.tyresFx?.dirtGain ?? 0.65);
     this.tyreWearGain = clamp01(extFx.tyresFx?.wearGain ?? 0.5);
     this.tyreWetSheen = clamp01(extFx.tyresFx?.wetSheen ?? 0.7);
@@ -421,14 +391,14 @@ export class CarExtMaterials {
         for (let i = 0; i < mesh.material.length; i++) {
           const mat = mesh.material[i];
           if (!mat) continue;
-          if (mat.name) {
+          if (typeof mat.name === "string" && mat.name) {
             pushMap(meshesByMatName, mat.name, { mesh, slot: i, mat });
             pushMap(meshesByMatLower, mat.name.toLowerCase(), { mesh, slot: i, mat });
           }
         }
       } else if (mesh.material) {
         const mat = mesh.material;
-        if (mat.name) {
+        if (typeof mat.name === "string" && mat.name) {
           pushMap(meshesByMatName, mat.name, { mesh, slot: -1, mat });
           pushMap(meshesByMatLower, mat.name.toLowerCase(), { mesh, slot: -1, mat });
         }
@@ -436,6 +406,7 @@ export class CarExtMaterials {
     });
 
     const findNodes = (name: string): THREE.Object3D[] => {
+      if (typeof name !== "string" || !name) return [];
       const exact = nodesByName.get(name);
       if (exact && exact.length > 0) return exact;
       for (const k of extNodeNameKeys(name)) {
@@ -446,6 +417,7 @@ export class CarExtMaterials {
     };
 
     const findMaterialSlots = (name: string): { mesh: THREE.Mesh; slot: number; mat: THREE.Material }[] => {
+      if (typeof name !== "string" || !name) return [];
       const exact = meshesByMatName.get(name);
       if (exact && exact.length > 0) return exact;
       return meshesByMatLower.get(name.toLowerCase()) ?? [];
@@ -454,17 +426,17 @@ export class CarExtMaterials {
     let anyFound = false;
 
     // 1. Custom paint, glass, exhaust heating, reflection boost & dynamic adjustments
-    if (extFx.materialFx && extFx.materialFx.length > 0) {
+    if (Array.isArray(extFx.materialFx) && extFx.materialFx.length > 0) {
       // Pre-scan which materials need MeshPhysicalMaterial so multiple entries sharing one material
       // never create a superseded intermediate MeshStandardMaterial clone.
       const physicalMatNames = new Set<string>();
       for (const entry of extFx.materialFx) {
-        if (entry.material && this.entryNeedsPhysical(entry)) {
+        if (typeof entry?.material === "string" && entry.material && this.entryNeedsPhysical(entry)) {
           physicalMatNames.add(entry.material.toLowerCase());
         }
       }
       for (const entry of extFx.materialFx) {
-        if (!entry.material) continue;
+        if (typeof entry?.material !== "string" || !entry.material) continue;
         const slots = findMaterialSlots(entry.material);
         if (slots.length === 0) continue;
         const upgradePhysical = physicalMatNames.has(entry.material.toLowerCase());
@@ -615,7 +587,7 @@ export class CarExtMaterials {
     for (const mat of processedClones) {
       this.applyMaterialFxProperties(mat, entry);
 
-      // Paint micro-flake & view-angle colour shift hook
+      // View-angle colour shift hook
       if (
         kind === "carpaint_metallic" ||
         kind === "carpaint_pearl" ||
@@ -632,7 +604,7 @@ export class CarExtMaterials {
       }
 
       // Dynamic material adjustments
-      if (entry.adjustments && entry.adjustments.length > 0) {
+      if (Array.isArray(entry.adjustments) && entry.adjustments.length > 0) {
         for (const adj of entry.adjustments) {
           this.registerDynamicAdjustment(mat, adj);
         }
@@ -778,14 +750,11 @@ export class CarExtMaterials {
 
   /**
    * WebGL only: a GLSL patch (onBeforeCompile), which WebGPU's node materials never run, so Ultra draws the paint
-   * without the flakes / colour shift (no node twin in node-patches.ts yet). The patch is in place before the loading's
+   * without the colour shift (no node twin in node-patches.ts yet). The patch is in place before the loading's
    * precompile, so WebGL builds it with the rest.
    */
   private installPaintShaderHook(mat: THREE.MeshStandardMaterial, entry: ExtMaterialFxEntry): void {
     const kind = entry.kind;
-    const defaultFlakes = kind === "carpaint_metallic" ? 0.55 : kind === "carpaint_pearl" ? 0.35 : 0.45;
-    const flakeIntensity = this.opponent ? 0 : clamp01(entry.flakes ?? defaultFlakes);
-    const flakeScale = entry.flakeScale && entry.flakeScale > 0 ? entry.flakeScale : 1.0;
     const isRainbow = kind === "carpaint_rainbow";
     const hasShift = !!entry.shiftColor || isRainbow;
     const shiftColor = entry.shiftColor
@@ -795,15 +764,13 @@ export class CarExtMaterials {
       ? clamp01(entry.iridescence ?? (isRainbow ? 0.8 : kind === "carpaint_chameleon" ? 0.7 : 0.45))
       : 0;
 
-    if (flakeIntensity <= 0.001 && shiftStrength <= 0.001) return;
+    if (shiftStrength <= 0.001) return;
 
     const ud = (mat.userData ??= {});
     if (ud._extPaintHooked) return;
     ud._extPaintHooked = true;
 
     const uniforms: Record<string, THREE.IUniform> = {
-      uExtFlakeIntensity: { value: flakeIntensity },
-      uExtFlakeScale: { value: flakeScale },
       uExtShiftColor: { value: shiftColor },
       uExtShiftStrength: { value: shiftStrength },
       uExtRainbow: { value: isRainbow ? 1.0 : 0.0 },
@@ -816,10 +783,9 @@ export class CarExtMaterials {
     mat.onBeforeCompile = (shader, renderer) => {
       prevCompile?.call(mat, shader, renderer);
       Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = patchShader(shader.vertexShader, PAINT_VERTEX_PATCHES, label);
       shader.fragmentShader = patchShader(shader.fragmentShader, PAINT_FRAGMENT_PATCHES, label);
     };
-    mat.customProgramCacheKey = () => `${prevKey()}|ext-paint-v1`;
+    mat.customProgramCacheKey = () => `${prevKey()}|ext-paint-v2`;
   }
 
   /** WebGL only, as the paint's patch above: Ultra draws the pipes without the heat glow */
@@ -985,7 +951,7 @@ export class CarExtMaterials {
     // 1. Check node and ancestor names for explicit corner tags (LF/FL, RF/FR, LR/RL, RR)
     let cur: THREE.Object3D | null = mesh;
     while (cur && cur !== root) {
-      const n = cur.name.toUpperCase();
+      const n = typeof cur.name === "string" ? cur.name.toUpperCase() : "";
       if (/(?:^|[_-])(?:LF|FL)(?:$|[_-])|WHEEL_LF|HUB_LF|DISC_LF/.test(n)) return 0;
       if (/(?:^|[_-])(?:RF|FR)(?:$|[_-])|WHEEL_RF|HUB_RF|DISC_RF/.test(n)) return 1;
       if (/(?:^|[_-])(?:LR|RL)(?:$|[_-])|WHEEL_LR|HUB_LR|DISC_LR/.test(n)) return 2;
@@ -1017,7 +983,7 @@ export class CarExtMaterials {
   ): boolean | null {
     let cur: THREE.Object3D | null = mesh;
     while (cur && cur !== root) {
-      const n = cur.name.toUpperCase();
+      const n = typeof cur.name === "string" ? cur.name.toUpperCase() : "";
       if (/(?:^|[_-])(?:LF|RF|FL|FR|FRONT)(?:$|[_-])|WHEEL_[LR]F|HUB_[LR]F/.test(n)) return true;
       if (/(?:^|[_-])(?:LR|RR|RL|REAR)(?:$|[_-])|WHEEL_[LR]R|HUB_[LR]R/.test(n)) return false;
       cur = cur.parent;
@@ -1051,35 +1017,39 @@ export class CarExtMaterials {
       [];
 
     // Match explicit node names (traversing subtrees if a node is a Group)
-    for (const nodeName of cfg.nodes) {
-      for (const obj of findNodes(nodeName)) {
-        obj.traverse((child) => {
-          const mesh = child as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          if (Array.isArray(mesh.material)) {
-            for (let i = 0; i < mesh.material.length; i++) {
-              const m = mesh.material[i];
-              if (isStandardMaterial(m)) {
-                candidateSlots.push({ mesh, slot: i, mat: m, explicitNode: true });
+    if (Array.isArray(cfg.nodes)) {
+      for (const nodeName of cfg.nodes) {
+        for (const obj of findNodes(nodeName)) {
+          obj.traverse((child) => {
+            const mesh = child as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            if (Array.isArray(mesh.material)) {
+              for (let i = 0; i < mesh.material.length; i++) {
+                const m = mesh.material[i];
+                if (isStandardMaterial(m)) {
+                  candidateSlots.push({ mesh, slot: i, mat: m, explicitNode: true });
+                }
               }
+            } else if (isStandardMaterial(mesh.material)) {
+              candidateSlots.push({ mesh, slot: -1, mat: mesh.material, explicitNode: true });
             }
-          } else if (isStandardMaterial(mesh.material)) {
-            candidateSlots.push({ mesh, slot: -1, mat: mesh.material, explicitNode: true });
-          }
-        });
+          });
+        }
       }
     }
 
     // Match material names
-    for (const matName of cfg.materials) {
-      for (const s of findMaterialSlots(matName)) {
-        if (!isStandardMaterial(s.mat)) continue;
-        // When both axles share a material name, filter material-only matches to this axle
-        if (hasBothAxles) {
-          const inferredFront = this.inferMeshIsFront(s.mesh, axleMidZ, root, rootInvWorld);
-          if (inferredFront !== null && inferredFront !== isFront) continue;
+    if (Array.isArray(cfg.materials)) {
+      for (const matName of cfg.materials) {
+        for (const s of findMaterialSlots(matName)) {
+          if (!isStandardMaterial(s.mat)) continue;
+          // When both axles share a material name, filter material-only matches to this axle
+          if (hasBothAxles) {
+            const inferredFront = this.inferMeshIsFront(s.mesh, axleMidZ, root, rootInvWorld);
+            if (inferredFront !== null && inferredFront !== isFront) continue;
+          }
+          candidateSlots.push({ mesh: s.mesh, slot: s.slot, mat: s.mat, explicitNode: false });
         }
-        candidateSlots.push({ mesh: s.mesh, slot: s.slot, mat: s.mat, explicitNode: false });
       }
     }
 
@@ -1146,7 +1116,7 @@ export class CarExtMaterials {
 
     // 3a. Per-compound mesh visibility
     const seenCompoundObjs = new Set<THREE.Object3D>();
-    if (cfg.allCompoundMeshes) {
+    if (Array.isArray(cfg.allCompoundMeshes)) {
       for (const name of cfg.allCompoundMeshes) {
         for (const obj of findNodes(name)) {
           if (!seenCompoundObjs.has(obj)) {
@@ -1182,7 +1152,7 @@ export class CarExtMaterials {
     if (this.allCompoundObjects.length > 0) anyFound = true;
 
     // 3b. Ice/snow spike meshes
-    if (cfg.spikeNodes && cfg.spikeNodes.length > 0) {
+    if (Array.isArray(cfg.spikeNodes) && cfg.spikeNodes.length > 0) {
       const seenSpikes = new Set<THREE.Object3D>();
       for (const name of cfg.spikeNodes) {
         for (const obj of findNodes(name)) {

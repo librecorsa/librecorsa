@@ -202,8 +202,9 @@ export class RaceIncidents {
           for (const o of this.open) if (o.victim === inc.code) o.victimSpun = true;
           break;
         case 'retired':
-          for (const o of this.open) if (o.victim === inc.code) o.victimRetired = true;
-          this.post(raceTimeS, 'retired', inc.isPlayer ? 'You are out of the race' : `${this.labelOf(inc.code)} is out of the race`, inc.isPlayer ? 'Damage' : undefined, inc.isPlayer);
+          // (an empty tank is nobody's contact)
+          if (inc.reason !== 'fuel') for (const o of this.open) if (o.victim === inc.code) o.victimRetired = true;
+          this.post(raceTimeS, 'retired', inc.isPlayer ? 'You are out of the race' : `${this.labelOf(inc.code)} is out of the race`, inc.reason === 'fuel' ? 'Out of fuel' : inc.isPlayer ? 'Damage' : undefined, inc.isPlayer);
           break;
       }
     }

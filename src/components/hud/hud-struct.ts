@@ -111,6 +111,19 @@ export class HudShellStructWatch {
     k[n++] = modes?.length;
     k[n++] = modes?.[tuner?.driveMode ?? 0];
     k[n++] = tuner?.absAllowed !== false;
+    // The MFD's settings (each change is the driver's, from the MFD or a button): its pages show them, and a HUD source
+    // that updates one telemetry object in place (the V4 HUD's) renders them only when the shell does
+    k[n++] = tuner?.tcLevel;
+    k[n++] = tuner?.tc2Level;
+    k[n++] = tuner?.tcSlipAngleLevel;
+    k[n++] = tuner?.absLevel;
+    k[n++] = tuner?.brakeBiasPct;
+    k[n++] = tuner?.brakeMigrationPct;
+    k[n++] = tuner?.engineMap;
+    k[n++] = tuner?.ersMode;
+    k[n++] = tuner?.diffEntry;
+    k[n++] = tuner?.diffMid;
+    k[n++] = tuner?.diffExit;
     /* Race control, the start and the pits */
     k[n++] = t.trackLimits !== undefined;
     k[n++] = t.trackLimits?.totalStrikes;
@@ -219,18 +232,20 @@ export class HudShellStructWatch {
 /**
  * The telemetry the shared HUD layer renders from: the newest commit when one of its structural fields moved, the one
  * it is already holding otherwise. The same commit always gives the same answer, so React may read it as often as it
- * likes during a render.
+ * likes during a render. A store that updates one snapshot in place (`version`) is read again when its version moves,
+ * and hands over a copy of it (`commit`): React renders the layer only for an object it was not holding already.
  */
-export function createHudStructGate(getSnapshot: () => CarTelemetry): () => CarTelemetry {
+export function createHudStructGate(getSnapshot: () => CarTelemetry, version?: () => number, commit?: () => CarTelemetry): () => CarTelemetry {
   const watch = new HudShellStructWatch();
-  let seen: CarTelemetry | null = null;
+  let seen: unknown = null;
   let held: CarTelemetry | null = null;
   return () => {
     const t = getSnapshot();
-    if (t === seen && held !== null) return held;
-    seen = t;
+    const stamp = version ? version() : t;
+    if (stamp === seen && held !== null) return held;
+    seen = stamp;
     // Always read the commit: the first one primes the watch, so the second never renders the layer by itself
-    if (watch.changed(t) || held === null) held = t;
+    if (watch.changed(t) || held === null) held = commit ? commit() : t;
     return held;
   };
 }

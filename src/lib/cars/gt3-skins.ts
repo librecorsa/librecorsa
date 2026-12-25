@@ -23,6 +23,8 @@ export const AMG_GT3_SKINS: readonly CarSkin[] = [
     name: "#3 Verstappen Racing 24HN",
     swatch: ["#0d1c45", "#dc143c", "#f6c915"],
     atlas: amgAtlas("verstappen_3"),
+    // Its wing's AMG logo is drawn in the wing's own panel, so the boot lid below the wing stays navy
+    wingPanel: true,
   },
   {
     id: "amg_mamba_48",
@@ -491,6 +493,13 @@ export const PORSCHE_911_RSR_SKINS: readonly CarSkin[] = [
     swatch: ["#484858", "#181818"],
     files: ["ext_banner.png", "ext_carbon.jpg", "ext_carbon_heatshield.jpg", "ext_rim.jpg", "glass_and_lights_front.png", "sidelightnumber.png", "tyre_d.jpg", "vehicle_exterior_mm_ext.jpg"],
     variant: "lm24",
+  },
+  // ozim06's Manthey EMA "Grello" (2023 24h Nürburgring #911), redrawn onto this car's paint map
+  {
+    id: "manthey_grello",
+    name: "2023 #911 Manthey EMA Grello",
+    swatch: ["#d4dc1c", "#181818"],
+    files: ["sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"],
   },
 ];
 

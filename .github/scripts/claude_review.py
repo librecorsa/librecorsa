@@ -150,6 +150,18 @@ def resolve_base(before: str, head: str, branch: str, default_branch: str) -> tu
     return EMPTY_TREE, "an empty tree (first commit)"
 
 
+def without_merged(before: str, head: str, default_ref: str) -> str:
+    """For a push that brought the default branch into a work branch: the tree of the previous tip with what came in
+    merged into it, so that a diff from it holds the branch's own changes and not the default branch's over again.
+    Empty when nothing came in, or when git can't merge the two."""
+    brought = merge_base(default_ref, head)
+    if not brought or is_ancestor(brought, before):
+        return ""
+    result = run_git("merge-tree", "--write-tree", before, brought)
+    # 1: the two conflict, and the tree holds the conflict markers, so the diff shows how the push settled them
+    return result.stdout.split("\n", 1)[0] if result.returncode in (0, 1) else ""
+
+
 def collect_diff(base: str, head: str) -> tuple[list[tuple[str, str]], list[tuple[str, int]]]:
     """Per-file diffs that fit the budget, in git's order, and the (path, size) of each file left out."""
     # REVIEW_EXCLUDE: more glob patterns to leave out of one run, separated by commas (the workflow's `exclude` input)
@@ -190,9 +202,9 @@ def split_batches(kept: list[tuple[str, str]]) -> list[list[tuple[str, str]]]:
     return batches
 
 
-def commit_list(base: str, head: str) -> str:
-    rev_range = head if base == EMPTY_TREE else f"{base}..{head}"
-    lines = git("log", "--reverse", "--format=- %h %s", "-n", "60", rev_range).strip()
+def commit_list(base: str, head: str, leave_out: str = "") -> str:
+    revs = [head if base == EMPTY_TREE else f"{base}..{head}", *([f"^{leave_out}"] if leave_out else [])]
+    lines = git("log", "--reverse", "--format=- %h %s", "-n", "60", *revs).strip()
     return lines or "- (none listed)"
 
 
@@ -346,7 +358,15 @@ def main() -> int:
     else:
         base, base_reason = resolve_base(args.before, head, args.branch, args.default_branch)
 
-    kept, dropped = collect_diff(base, head)
+    diff_from, merged_in = base, ""
+    if base_reason == "the branch's previous tip" and args.branch != args.default_branch:
+        default_ref = f"origin/{args.default_branch}"
+        tree = without_merged(base, head, default_ref) if is_commit(default_ref) else ""
+        if tree:
+            diff_from, merged_in = tree, default_ref
+            base_reason = f"the branch's previous tip, leaving out what came in from {args.default_branch}"
+
+    kept, dropped = collect_diff(diff_from, head)
     print(f"Reviewing {base[:7]}..{head[:7]} on {args.branch or '?'}: compared against {base_reason}.")
     print(f"{len(kept)} files, {sum(len(c) for _, c in kept):,} characters of diff; {len(dropped)} left out for size.")
     if not kept:
@@ -354,7 +374,7 @@ def main() -> int:
         return 0
 
     batches = split_batches(kept)
-    commits = commit_list(base, head)
+    commits = commit_list(base, head, merged_in)
     prompts = [
         build_prompt(repo, args.branch, commits, batch, dropped, (index + 1, len(batches)) if len(batches) > 1 else None)
         for index, batch in enumerate(batches)
@@ -387,11 +407,11 @@ def main() -> int:
             annotate("error", f"Claude rejected the key or the model ({reply.status_code}): {reply.message}")
             return 1
         if isinstance(reply, anthropic.BadRequestError):
-            # An empty credit balance comes back as a bad request; that is not a fault in the push. Either way the
-            # parts that were read still make the review
-            if re.search(r"credit|billing|spend", reply.message, re.IGNORECASE):
-                annotate("warning", f"{label} not reviewed, the API account is out of credit: {reply.message}")
-                unread.append(("the API account is out of credit", paths))
+            # An empty credit balance and a reached usage limit come back as a bad request; that is not a fault in the
+            # push. Either way the parts that were read still make the review
+            if re.search(r"credit|billing|spend|usage limit", reply.message, re.IGNORECASE):
+                annotate("warning", f"{label} not reviewed, the API account has no budget left: {reply.message}")
+                unread.append(("the API account is out of credit or at its usage limit", paths))
             else:
                 annotate("error", f"{label}: Claude rejected the request (400): {reply.message}")
                 unread.append(("Claude rejected the request", paths))
@@ -425,6 +445,7 @@ def main() -> int:
     if not summaries:
         reasons = "; ".join(sorted({reason for reason, _ in unread}))
         annotate("warning", f"Not reviewed: {reasons}.")
+        write_summary(f"### Claude review of `{head[:7]}`: not reviewed\n\nNot reviewed: {reasons}.")
         return 1 if rejected else 0
     if unread:
         annotate("warning", f"{len(unread)} of {len(batches)} parts of the push were not reviewed; the review names "

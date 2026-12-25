@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import { nodePatchesActive } from "./node-patches";
+import { nodeSessionActive } from "./node-patches";
 import { patchShader } from "./shader-patch";
 import { chainShaderPatch } from "./venue-night-lighting";
 
@@ -48,6 +48,11 @@ const sparse = new Map<THREE.Material, { transparent: boolean; depthWrite: boole
 const farUniform = { value: 0 };
 let enabled = false;
 let temporal = false;
+/** What the cut-outs were last set for: WebGPU or WebGL. Some may be registered before their session has said which */
+let onNodes = false;
+
+/** Whether the scene is resolved by a temporal AA now (Ultra's) */
+export const hasTemporalAa = (): boolean => temporal;
 
 const forget = (event: { target: THREE.Material }) => {
   cutouts.delete(event.target);
@@ -81,7 +86,7 @@ const fenceFarOff = typeof window !== "undefined" && new URLSearchParams(window.
 function sparseMode(): SparseMode {
   if (fenceFarOff) return enabled ? "a2c" : "test";
   // (the far blend is a GLSL patch: a WebGPU session without the temporal resolve keeps the plain test)
-  return enabled ? "a2c" : temporal ? "hash" : nodePatchesActive() ? "test" : "blend";
+  return enabled ? "a2c" : temporal ? "hash" : nodeSessionActive() ? "test" : "blend";
 }
 
 /** A cut-out as alpha-to-coverage on or off wants it (the cut-off is a uniform: no recompile for it) */
@@ -143,8 +148,9 @@ const forcedOff = typeof window !== "undefined" && new URLSearchParams(window.lo
  */
 export function setAlphaToCoverage(wanted: boolean, temporalAa = false): void {
   const on = wanted && !forcedOff;
-  if (on === enabled && temporalAa === temporal) return;
+  if (on === enabled && temporalAa === temporal && onNodes === nodeSessionActive()) return;
   enabled = on;
   temporal = temporalAa;
+  onNodes = nodeSessionActive();
   for (const [mat, cutoff] of cutouts) apply(mat, cutoff, on);
 }

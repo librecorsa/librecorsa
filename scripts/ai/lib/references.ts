@@ -63,6 +63,13 @@ const FAST_LANE: Record<string, string> = {
   sebring: 'librecorsa-src/circuit_sebring2021',
   speedvegas: 'assettocorsa/content/tracks/speedvegas',
   willow_springs: 'librecorsa-src/willow_springs/assettocorsa/content/tracks/willow_springs/big_willow_real',
+  lusail: 'AC-Losail2023_v1.4/content/tracks/losail23',
+  hokkaido: 'AC-Hokkaido_v1.0.0/content/tracks/74_hokkaido/gp',
+  hokkaido_east: 'AC-Hokkaido_v1.0.0/content/tracks/74_hokkaido/east',
+  hokkaido_west: 'AC-Hokkaido_v1.0.0/content/tracks/74_hokkaido/west',
+  korea: 'AC-Korea2024_V1.2/content/tracks/korea23/gp',
+  korea_national: 'AC-Korea2024_V1.2/content/tracks/korea23/nat',
+  korea_short: 'AC-Korea2024_V1.2/content/tracks/korea23/short',
 };
 
 export function fastLanePath(trackId: string): string | null {

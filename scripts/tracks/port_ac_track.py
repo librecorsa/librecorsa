@@ -31,6 +31,7 @@ import re
 import struct
 import subprocess
 import sys
+import types
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -75,6 +76,84 @@ PHYS_COLOURS = {
 # Assetto Corsa logo, the marshals, the pit crew and pit props, and three prop atlases from Kunos's Monza, Magione and
 # Silverstone. scripts/tracks/strip-track-props.mjs takes the same props out of built GLBs.
 SPIELBERG_AC_TEXTURES = r'^(ac_crew|misc|misc1|misc_silver_2|commissario_NEW|DRIVER_Suit2|driver_face|props_pitlane)\.dds$'
+
+# Korea's track edge past the ends of two kerbs (Turn 1 and the Turn 4 hairpin) is a line painted on wider asphalt
+KOREA_PAINTED_EDGES = (
+    ((966.5, 599.9), (974.9, 602.8), (982.9, 605.7), (986.5, 607.1),
+     (989.0, 608.5), (992.5, 609.4), (996.6, 610.2), (1000.7, 610.7), (1004.7, 610.7), (1007.9, 610.5),
+     (1010.8, 609.7), (1013.5, 608.4), (1016.3, 606.5), (1018.5, 604.3), (1020.5, 601.3)),
+    ((827.6, -340.9), (834.8, -341.2), (842.0, -341.5), (847.2, -341.7),
+     (851.6, -341.7), (855.6, -342.2), (860.3, -343.2), (866.2, -344.6), (871.1, -347.1), (874.4, -349.8),
+     (877.5, -353.3), (879.6, -356.7), (881.2, -360.8), (883.0, -366.6), (883.6, -370.7)),
+)
+
+# Where the Short Circuit's road triangles give no edge, its painted lines' outer edges are: the link drawn across a
+# wide apron, and the bulge past it where the mod's AI lane runs on the green strip beside the road
+KOREA_SHORT_PAINTED_EDGES = (
+    ('left', ((-115.1, 7.3), (-121.2, 7.5), (-128.3, 7.7), (-133.5, 8.2), (-138.9, 8.8), (-144.6, 9.7),
+              (-150.4, 10.9), (-153.2, 12.0), (-155.8, 13.4), (-158.2, 15.2), (-160.3, 17.2), (-162.1, 19.6),
+              (-163.7, 22.0), (-165.1, 24.5), (-167.5, 29.6), (-169.2, 34.6), (-170.5, 39.5), (-171.4, 44.6),
+              (-171.7, 47.3))),
+    ('right', ((-107.3, -6.4), (-112.3, -6.2), (-117.4, -5.8), (-122.6, -5.4), (-130.1, -4.8), (-136.7, -4.1),
+               (-143.4, -3.0), (-150.1, -1.4), (-156.4, 1.0), (-162.3, 4.2), (-167.3, 8.8), (-171.7, 14.1),
+               (-173.5, 17.2), (-181.1, 28.9), (-185.1, 42.2))),
+    ('right', ((5.9, 349.1), (5.2, 352.3), (4.4, 355.4), (3.6, 358.6), (2.6, 361.7), (1.8, 364.8), (1.0, 367.7),
+               (0.3, 370.4), (-0.3, 373.1), (-0.8, 375.6), (-1.3, 378.3), (-1.7, 381.2), (-2.0, 384.2),
+               (-2.3, 387.5), (-2.7, 390.7), (-2.9, 394.1), (-3.1, 396.1))),
+    # a junction's mouth, where the edge bowed inside the continuous line
+    ('right', ((291.7, -166.5), (290.1, -167.9), (288.3, -169.3), (286.5, -170.8), (284.5, -172.5), (282.4, -174.0),
+               (280.0, -175.2), (277.3, -175.9), (274.6, -176.5), (271.8, -176.6), (269.1, -176.4), (266.3, -175.9),
+               (263.7, -175.0), (261.1, -173.9), (258.8, -172.5), (256.5, -171.0), (254.5, -169.4), (252.9, -167.5),
+               (251.5, -165.6), (250.1, -163.9))),
+)
+
+# ... and where a junction's mouth lies beside the continuous line that is the lap's edge (the Short's link joining, a lane
+# splitting off), the line
+KOREA_GP_PAINTED_EDGES = (
+    ('left', ((166.2, -262.5), (163.3, -265.3), (160.5, -268.1), (157.7, -270.8), (155.0, -273.4), (152.2, -276.2),
+              (149.2, -279.1), (146.0, -282.2), (142.9, -285.7), (140.0, -289.9), (138.0, -294.8), (137.2, -300.3),
+              (138.2, -306.1), (141.3, -311.2), (144.5, -314.1))),
+    ('right', ((205.7, -307.8), (209.5, -308.1), (213.4, -308.2), (217.4, -308.4), (221.5, -308.6), (225.8, -308.6),
+              (230.1, -308.9), (234.2, -309.1), (238.2, -309.2), (242.1, -309.4), (245.9, -309.7), (249.7, -309.7))),
+    ('right', ((882.0, -383.8), (880.1, -388.4), (877.5, -392.6), (874.4, -396.5), (870.8, -399.8), (866.6, -402.4),
+              (862.1, -404.2), (857.5, -405.4), (852.9, -406.3), (848.7, -406.9), (844.8, -407.5), (842.0, -408.0))),
+    ('left', ((-241.6, -23.6), (-237.8, -23.3), (-233.9, -23.0), (-229.8, -22.7), (-225.5, -22.1), (-221.1, -21.2),
+              (-216.8, -20.1), (-212.5, -18.8), (-208.4, -17.3), (-204.5, -15.5), (-200.7, -13.5))),
+)
+# The National Circuit passes two of them
+KOREA_NATIONAL_PAINTED_EDGES = KOREA_GP_PAINTED_EDGES[1:3]
+
+# Hokkaido East's two links and West's one: the lines, where the road's triangles run on into the other circuits' asphalt
+HOKKAIDO_EAST_PAINTED_EDGES = (
+    ('left', ((-160.0, 311.9), (-163.1, 311.2), (-166.4, 310.7), (-169.6, 310.9), (-172.9, 311.4), (-176.0, 312.4),
+              (-178.9, 314.0), (-181.4, 315.8), (-183.7, 317.9), (-185.8, 320.1), (-187.9, 322.8), (-190.0, 325.8),
+              (-192.2, 328.8), (-194.4, 332.0), (-196.7, 335.2), (-198.9, 338.6), (-201.2, 342.0), (-203.5, 345.4),
+              (-205.5, 349.0), (-207.4, 352.4))),
+    ('right', ((-154.3, 300.5), (-158.8, 299.0), (-163.6, 298.1), (-168.4, 297.8), (-173.3, 298.3), (-177.9, 299.5),
+              (-182.3, 301.5), (-186.2, 304.3), (-189.6, 307.6), (-192.6, 311.2), (-195.5, 314.5), (-198.3, 317.8),
+              (-200.8, 321.2), (-202.9, 324.7), (-205.0, 328.2), (-207.4, 331.4), (-209.6, 334.7), (-211.8, 337.9),
+              (-214.0, 341.2), (-216.3, 344.5), (-217.4, 346.2))),
+    ('left', ((-112.5, 428.9), (-108.6, 430.3), (-104.6, 431.8), (-100.6, 433.3), (-96.7, 434.8), (-93.0, 436.1), (-89.4, 437.4),
+              (-85.8, 438.7), (-82.1, 440.1), (-78.4, 441.4), (-74.6, 442.7), (-70.8, 444.0), (-67.2, 445.3), (-63.9, 446.5),
+              (-61.1, 447.6), (-58.0, 448.5), (-54.4, 449.8), (-50.3, 451.1), (-46.0, 452.6), (-41.8, 454.0), (-37.8, 455.4),
+              (-34.0, 456.8))),
+    ('right', ((-116.3, 439.2), (-112.6, 440.5), (-109.2, 441.9), (-105.6, 443.2), (-101.9, 444.6), (-98.1, 446.1),
+              (-94.3, 447.5), (-90.5, 449.0), (-86.7, 450.4), (-82.9, 451.9), (-79.2, 453.3), (-75.5, 454.8), (-71.7, 456.2),
+              (-67.9, 457.8), (-63.9, 459.4), (-59.8, 460.8), (-55.8, 462.2), (-52.1, 463.5), (-48.6, 464.5), (-45.2, 465.6),
+              (-41.7, 466.8), (-38.0, 468.1))),
+)
+HOKKAIDO_WEST_PAINTED_EDGES = (
+    ('left', ((-301.3, 317.6), (-300.5, 313.7), (-299.8, 310.0), (-299.3, 306.5), (-299.2, 303.0), (-299.5, 299.8),
+              (-300.3, 296.6), (-301.6, 293.6), (-303.2, 290.6), (-305.2, 287.7), (-307.4, 285.0), (-309.8, 282.5),
+              (-312.4, 280.4), (-315.5, 278.9), (-318.5, 277.3), (-321.8, 275.8), (-325.3, 274.5), (-328.7, 273.1),
+              (-332.2, 272.4), (-335.5, 272.0), (-338.1, 271.6), (-340.3, 271.7), (-342.9, 271.9), (-346.1, 272.2),
+              (-349.9, 272.8), (-353.8, 273.8), (-357.5, 275.1), (-361.2, 276.6))),
+    ('right', ((-288.5, 311.6), (-287.9, 307.2), (-287.7, 302.6), (-288.2, 297.9), (-289.3, 293.3), (-291.1, 288.9),
+              (-293.2, 284.8), (-295.7, 281.1), (-298.4, 277.6), (-301.6, 274.4), (-305.2, 271.6), (-308.9, 269.1),
+              (-312.7, 266.9), (-316.5, 265.1), (-320.4, 263.6), (-324.4, 262.3), (-328.5, 261.4), (-332.8, 260.8),
+              (-337.1, 260.4), (-341.5, 260.4), (-346.0, 260.7), (-350.4, 261.1), (-354.6, 261.9), (-358.6, 262.7),
+              (-362.8, 263.0), (-364.9, 263.2))),
+)
 
 AC_TRACKS = {
     'chang': {
@@ -1722,6 +1801,440 @@ AC_TRACKS = {
             'licenseUrl': 'https://www.overtake.gg/downloads/sebring-2021.51408/',
         },
     },
+    'lusail': {
+        'folder': 'losail23',
+        'layout_dir': '',
+        'models_ini': 'models.ini',
+        'name': 'Lusail International Circuit',
+        'layout': 'Grand Prix circuit',
+        'country': 'Qatar',
+        'city': 'Lusail',
+        'baseAltitudeM': 13,
+        'pitboxes': 46,
+        'modelledKerbs': True,
+        # Its AI lane's side distances run 6-9 m through most of the lap, where the road is 12-14 m, and put the road's
+        # middle up to 3.5 m to one side at Turn 1: the road's own width and middle are the start the edges are found from
+        'laneSidesFromRoad': True,
+        # A flat kerb runs out past Turn 12's exit: the racing line keeps the car's centre on the road, or the drivers
+        # following it run off past the kerb
+        'lineMarginM': 0.2,
+        # Its materials are numbered (ROADA0001...), so the road's are told by their textures
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: CARPET is the green painted strip past the kerbs and ROFF the paved run-off, neither one track
+        # About 1.5 km round the lap the run-off's fill lies 6-9 mm over the road's outer two metres, which read as
+        # run-off there: lowered 2 cm, under the road
+        'physicsSinkNodes': [(r'^1roff_new_35$', 0.02)],
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?CARPET', 'runoff'),
+            (r'^\d+_?ROFF', 'runoff'),
+            # Road pieces laid with the run-off's fill, its red paint and the sponsor logo by the main straight: run-off
+            (r'^1road_(07_SUB[01]|12|13|15_SUB[01]|32|34|new_01_2_SUB[01])$', 'runoff'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the giant screens and the clock tower by the pit straight, and the
+        # footbridge's banner
+        'hideTextures': r'^(ac_crew|props_pitlane|commiss01|commissario\w*|marshal+\w*|abu_brid)\.dds$',
+        'hideMaterials': r'^ROADA(3124|3159|3161|3287|3288)$',
+        'hideMaterialsIn': ['losail23_objects.kn5', 'losail23_buildings.kn5'],
+        # The mod's two-triangle white end of one kerb has no texture coordinates (all NaN): left undrawn, still a kerb
+        'hideNodes': r'^1kerb_end_242_s1$',
+        'description': 'Lusail International Circuit north of Doha, Qatar: a 5.4 km floodlit desert circuit of fast, flowing medium- and high-speed corners off a kilometre-long main straight, home of the Qatar Grand Prix and the opening MotoGP round.',
+        'backCopyFiles': [
+            'losail23_wallsinv.kn5', 'losail23_treesinv.kn5', 'losail23_buildingsinv.kn5', 'losail23_buildingsinv2.kn5',
+        ],
+        # A night race: the lap is floodlit (src/lib/render/circuit-night-lights.ts)
+        'defaultTimeOfDay': 'night',
+        'credit': {
+            'title': 'Losail 2023',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/downloads/losail-2023.54547/',
+            'short': None,
+            'coAuthors': ['Lucho (LFT)'],
+            'note': 'The mod also credits Lucho from LFT rFactor Tracks.',
+            'license': "Used with the authors' permission",
+            'licenseUrl': 'https://www.overtake.gg/downloads/losail-2023.54547/',
+        },
+    },
+    'korea': {
+        'folder': 'korea23',
+        'layout_dir': 'gp',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (korea_<layout>.kn5: the layout's kerbs, lines
+        # and barriers) and sector gates (actime_<layout>.kn5)
+        'kn5_files': [
+            'korea23.kn5', 'korea_walls.kn5', 'korea_wallsinv.kn5', 'korea_buildings.kn5', 'korea_buildingsinv.kn5',
+            'korea_col.kn5', 'korea_trees.kn5', 'korea_objects.kn5', 'korea_groove.kn5', 'korea_digiflags.kn5',
+            'startlights.kn5', 'actime_gp.kn5', 'korea_gp.kn5', 'korea_people.kn5', 'korea_peopleinv.kn5',
+        ],
+        'name': 'Korea International Circuit',
+        'layout': 'Grand Prix circuit',
+        'country': 'South Korea',
+        'city': 'Yeongam',
+        'baseAltitudeM': 2,
+        'pitboxes': 32,
+        'modelledKerbs': True,
+        # Its tallest kerbs stand just over 20 cm over the ground behind them, past what a modelled kerb may: their tops
+        # are eased down (the tallest to about 16 cm)
+        'kerbMaxRiseM': 0.25,
+        # Its AI lanes' side distances put the road at 8.5-9.5 m through Turn 1, where it is 17 m: the road's own width
+        # and middle are the start the edges are found from
+        'laneSidesFromRoad': True,
+        # ... as far as a kerb: past some of its kerbs the same asphalt carries on (the pit exit road past Turn 1)
+        'laneSidesStopAtKerbs': True,
+        'roadCutLines': KOREA_PAINTED_EDGES,
+        'paintedEdges': KOREA_GP_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROLD (the first asphalt) and RNEW (the resurfaced stretches) are road, CARPET is the green
+        # painted strip past the kerbs and ROFF the paved run-off. ROLD and RNEW share one section of the file, so the
+        # shared names don't find ROLD. The file counts its ROLDOFF pieces as track too, but they are the turf past the
+        # kerbs, and some ROLD pieces lie beyond the road's edge (the run-off's asphalt out to 39 m, green paint and a
+        # sponsor logo): run-off. One of them (1rold_25) is the Short circuit's link, run-off to the other layouts
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROLDOFF', 'runoff'),
+            ('^1rold_(01_2|03_2|25|262|ff_34|46|54|55|57_2|58_2|60_2)$', 'runoff'),
+            (r'^\d+_?ROLD', 'road'),
+            (r'^\d+_?RNEW', 'road'),
+            (r'^\d+_?CARPET', 'runoff'),
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, the pit entry
+        # and exit lights (their housings, and the lamps by name), and the curved roof over the tent by the paddock
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|kor_building_curvedroof_a_d'
+            r'|lg_pit_exit_light_a_01_d|core_start_lights_a_01_d)\.dds$'),
+        'hideNodes': r'^pitlight(in|out)_SUB\d+$',
+        'description': 'Korea International Circuit at Yeongam, South Korea: the 5.6 km Grand Prix circuit, a 1.2 km back straight into a tight hairpin, then a long run of slow and medium-speed corners round the lake, raced anti-clockwise. Home of the Korean Grand Prix from 2010 to 2013.',
+        'backCopyFiles': ['korea_wallsinv.kn5', 'korea_buildingsinv.kn5', 'korea_peopleinv.kn5'],
+        'credit': {
+            'title': 'Korea 2024',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+            'short': None,
+            'coAuthors': ['macci dESIGN'],
+            'note': 'The mod also credits macci dESIGN.',
+            'license': "Used with the authors' permission",
+            'licenseUrl': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+        },
+    },
+    'korea_national': {
+        'folder': 'korea23',
+        'layout_dir': 'nat',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (korea_<layout>.kn5: the layout's kerbs, lines
+        # and barriers) and sector gates (actime_<layout>.kn5)
+        'kn5_files': [
+            'korea23.kn5', 'korea_walls.kn5', 'korea_wallsinv.kn5', 'korea_buildings.kn5', 'korea_buildingsinv.kn5',
+            'korea_col.kn5', 'korea_trees.kn5', 'korea_objects.kn5', 'korea_groove.kn5', 'korea_digiflags.kn5',
+            'startlights.kn5', 'actime_nat.kn5', 'korea_nat.kn5',
+        ],
+        'name': 'Korea International Circuit',
+        'layout': 'National circuit',
+        'country': 'South Korea',
+        'city': 'Yeongam',
+        'baseAltitudeM': 2,
+        'pitboxes': 32,
+        'modelledKerbs': True,
+        # Its tallest kerbs stand just over 20 cm over the ground behind them, past what a modelled kerb may: their tops
+        # are eased down (the tallest to about 16 cm)
+        'kerbMaxRiseM': 0.25,
+        # Its AI lanes' side distances put the road at 8.5-9.5 m through Turn 1, where it is 17 m: the road's own width
+        # and middle are the start the edges are found from
+        'laneSidesFromRoad': True,
+        # ... as far as a kerb: past some of its kerbs the same asphalt carries on (the pit exit road past Turn 1)
+        'laneSidesStopAtKerbs': True,
+        'roadCutLines': KOREA_PAINTED_EDGES,
+        'paintedEdges': KOREA_NATIONAL_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROLD (the first asphalt) and RNEW (the resurfaced stretches) are road, CARPET is the green
+        # painted strip past the kerbs and ROFF the paved run-off. ROLD and RNEW share one section of the file, so the
+        # shared names don't find ROLD. The file counts its ROLDOFF pieces as track too, but they are the turf past the
+        # kerbs, and some ROLD pieces lie beyond the road's edge (the run-off's asphalt out to 39 m, green paint and a
+        # sponsor logo): run-off. One of them (1rold_25) is the Short circuit's link, run-off to the other layouts
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROLDOFF', 'runoff'),
+            ('^1rold_(01_2|03_2|25|262|ff_34|46|54|55|57_2|58_2|60_2)$', 'runoff'),
+            (r'^\d+_?ROLD', 'road'),
+            (r'^\d+_?RNEW', 'road'),
+            (r'^\d+_?CARPET', 'runoff'),
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, the pit entry
+        # and exit lights (their housings, and the lamps by name), and the curved roof over the tent by the paddock
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|kor_building_curvedroof_a_d'
+            r'|lg_pit_exit_light_a_01_d|core_start_lights_a_01_d)\.dds$'),
+        'hideNodes': r'^pitlight(in|out)_SUB\d+$',
+        'description': "Korea International Circuit at Yeongam, South Korea: the 3.0 km National circuit, the Grand Prix circuit's twisty second half closed into a lap of its own by a link across the infield.",
+        'backCopyFiles': ['korea_wallsinv.kn5', 'korea_buildingsinv.kn5'],
+        'credit': {
+            'title': 'Korea 2024',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+            'short': None,
+            'coAuthors': ['macci dESIGN'],
+            'note': 'The mod also credits macci dESIGN.',
+            'license': "Used with the authors' permission",
+            'licenseUrl': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+        },
+    },
+    'korea_short': {
+        'folder': 'korea23',
+        'layout_dir': 'short',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (korea_<layout>.kn5: the layout's kerbs, lines
+        # and barriers) and sector gates (actime_<layout>.kn5)
+        'kn5_files': [
+            'korea23.kn5', 'korea_walls.kn5', 'korea_wallsinv.kn5', 'korea_buildings.kn5', 'korea_buildingsinv.kn5',
+            'korea_col.kn5', 'korea_trees.kn5', 'korea_objects.kn5', 'korea_groove.kn5', 'korea_digiflags.kn5',
+            'startlights.kn5', 'actime_short.kn5', 'korea_short.kn5', 'korea_people.kn5', 'korea_peopleinv.kn5',
+        ],
+        'name': 'Korea International Circuit',
+        'layout': 'Short Grand Prix circuit',
+        'country': 'South Korea',
+        'city': 'Yeongam',
+        'baseAltitudeM': 2,
+        'pitboxes': 32,
+        'modelledKerbs': True,
+        # Its tallest kerbs stand just over 20 cm over the ground behind them, past what a modelled kerb may: their tops
+        # are eased down (the tallest to about 16 cm)
+        'kerbMaxRiseM': 0.25,
+        # Its AI lanes' side distances put the road at 8.5-9.5 m through Turn 1, where it is 17 m: the road's own width
+        # and middle are the start the edges are found from
+        'laneSidesFromRoad': True,
+        # ... as far as a kerb: past some of its kerbs the same asphalt carries on (the pit exit road past Turn 1)
+        'laneSidesStopAtKerbs': True,
+        'roadCutLines': KOREA_PAINTED_EDGES,
+        'paintedEdges': KOREA_SHORT_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROLD (the first asphalt) and RNEW (the resurfaced stretches) are road, CARPET is the green
+        # painted strip past the kerbs and ROFF the paved run-off. ROLD and RNEW share one section of the file, so the
+        # shared names don't find ROLD. The file counts its ROLDOFF pieces as track too, but they are the turf past the
+        # kerbs, and some ROLD pieces lie beyond the road's edge (the run-off's asphalt out to 39 m, green paint and a
+        # sponsor logo): run-off. One of them (1rold_25) is the Short circuit's link, run-off to the other layouts
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROLDOFF', 'runoff'),
+            ('^1rold_(01_2|03_2|262|ff_34|46|54|55|57_2|58_2|60_2)$', 'runoff'),
+            (r'^\d+_?ROLD', 'road'),
+            (r'^\d+_?RNEW', 'road'),
+            (r'^\d+_?CARPET', 'runoff'),
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, the pit entry
+        # and exit lights (their housings, and the lamps by name), and the curved roof over the tent by the paddock
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|kor_building_curvedroof_a_d'
+            r'|lg_pit_exit_light_a_01_d|core_start_lights_a_01_d)\.dds$'),
+        'hideNodes': r'^pitlight(in|out)_SUB\d+$',
+        'description': "Korea International Circuit at Yeongam, South Korea: the 3.3 km Short Grand Prix circuit, the opening hairpin and back straight cut short by a link to the lap's second half.",
+        'backCopyFiles': ['korea_wallsinv.kn5', 'korea_buildingsinv.kn5', 'korea_peopleinv.kn5'],
+        'credit': {
+            'title': 'Korea 2024',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+            'short': None,
+            'coAuthors': ['macci dESIGN'],
+            'note': 'The mod also credits macci dESIGN.',
+            'license': "Used with the authors' permission",
+            'licenseUrl': 'https://www.overtake.gg/downloads/korea-2024.61197/',
+        },
+    },
+    'hokkaido': {
+        'folder': '74_hokkaido',
+        'layout_dir': 'gp',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (hokkaido_layout_<layout>.kn5) and sector gates
+        # (actime_<layout>.kn5)
+        'kn5_files': [
+            '74_hokkaido.kn5', 'actime_gp.kn5', 'hokkaido_walls.kn5', 'hokkaido_walls_inv.kn5', 'hokkaido_col.kn5',
+            'hokkaido_signs.kn5', 'hokkaido_layout_gp.kn5', 'hokkaido_buildings.kn5', 'hokkaido_buildings_inv.kn5',
+            'hokkaido_objects.kn5', 'startlights.kn5', 'hokkaido_digiflags.kn5', 'hokkaido_sponsors.kn5',
+            'hokkaido_trees.kn5', 'hokkaido_trees2.kn5', 'hokkaido_groove.kn5', 'hokkaido_buildings_exterior.kn5',
+            'hokkaido_buildings_ferris.kn5',
+        ],
+        'name': 'Hokkaido SpeedWorld',
+        'layout': 'Grand Prix circuit',
+        'country': 'Japan',
+        'city': 'Hokkaido',
+        # A fictional circuit: no real site, so sea level
+        'baseAltitudeM': 0,
+        'pitboxes': 40,
+        'modelledKerbs': True,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
+        # Paved ground carries on past the paint on one outfield bend: the lines keep their centre inside the edge
+        'lineMarginM': 0.6,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
+        # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, the East and
+        # West circuits' links (1road_s0_road_fill_0102, 1road_s2_road_fill_0102) too
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?ASTRO', 'runoff'),
+            (r'^1road_(kart_\w+|01|alt_01|fill_0101|(\d+|ta27|s0|s2)_road_fill_\d+)$', 'runoff'),
+            (r'^\d+_?WATER', 'grass'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, one banner, and
+        # the photo on the pit building's screens
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|browners_mobile|spo_assetto'
+            r'|spo_startlights|cyclon|cyclon_live)\.dds$'),
+        'description': 'Hokkaido SpeedWorld, a fictional circuit in northern Japan: the 5.4 km Grand Prix circuit, anti-clockwise, joining the East and West loops past the lake and the ferris wheel.',
+        'backCopyFiles': ['hokkaido_walls_inv.kn5', 'hokkaido_buildings_inv.kn5'],
+        'credit': {
+            'title': 'Hokkaido SpeedWorld',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'note': "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+            'noteInCredits': True,
+        },
+    },
+    'hokkaido_east': {
+        'folder': '74_hokkaido',
+        'layout_dir': 'east',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (hokkaido_layout_<layout>.kn5) and sector gates
+        # (actime_<layout>.kn5)
+        'kn5_files': [
+            '74_hokkaido.kn5', 'actime_east.kn5', 'hokkaido_walls.kn5', 'hokkaido_walls_inv.kn5', 'hokkaido_col.kn5',
+            'hokkaido_signs.kn5', 'hokkaido_layout_east.kn5', 'hokkaido_buildings.kn5', 'hokkaido_buildings_inv.kn5',
+            'hokkaido_objects.kn5', 'startlights.kn5', 'hokkaido_digiflags.kn5', 'hokkaido_sponsors.kn5',
+            'hokkaido_trees.kn5', 'hokkaido_trees2.kn5', 'hokkaido_groove.kn5', 'hokkaido_buildings_exterior.kn5',
+            'hokkaido_buildings_ferris.kn5',
+        ],
+        'name': 'Hokkaido SpeedWorld',
+        'layout': 'East circuit',
+        'country': 'Japan',
+        'city': 'Hokkaido',
+        # A fictional circuit: no real site, so sea level
+        'baseAltitudeM': 0,
+        'pitboxes': 40,
+        'modelledKerbs': True,
+        'paintedEdges': HOKKAIDO_EAST_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
+        # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, but for the
+        # link this circuit runs on (1road_s0_road_fill_0102)
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?ASTRO', 'runoff'),
+            (r'^1road_(kart_\w+|01|alt_01|fill_0101|(\d+|ta27|s2)_road_fill_\d+)$', 'runoff'),
+            (r'^\d+_?WATER', 'grass'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, one banner, and
+        # the photo on the pit building's screens
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|browners_mobile|spo_assetto'
+            r'|spo_startlights|cyclon|cyclon_live)\.dds$'),
+        'description': 'Hokkaido SpeedWorld, a fictional circuit in northern Japan: the 2.9 km East circuit, anti-clockwise.',
+        'backCopyFiles': ['hokkaido_walls_inv.kn5', 'hokkaido_buildings_inv.kn5'],
+        'credit': {
+            'title': 'Hokkaido SpeedWorld',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'note': "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+            'noteInCredits': True,
+        },
+    },
+    'hokkaido_west': {
+        'folder': '74_hokkaido',
+        'layout_dir': 'west',
+        'models_ini': None,
+        # Its layouts share one model and each adds its own layout file (hokkaido_layout_<layout>.kn5) and sector gates
+        # (actime_<layout>.kn5)
+        'kn5_files': [
+            '74_hokkaido.kn5', 'actime_west.kn5', 'hokkaido_walls.kn5', 'hokkaido_walls_inv.kn5', 'hokkaido_col.kn5',
+            'hokkaido_signs.kn5', 'hokkaido_layout_west.kn5', 'hokkaido_buildings.kn5', 'hokkaido_buildings_inv.kn5',
+            'hokkaido_objects.kn5', 'startlights.kn5', 'hokkaido_digiflags.kn5', 'hokkaido_sponsors.kn5',
+            'hokkaido_trees.kn5', 'hokkaido_trees2.kn5', 'hokkaido_groove.kn5', 'hokkaido_buildings_exterior.kn5',
+            'hokkaido_buildings_ferris.kn5',
+        ],
+        'name': 'Hokkaido SpeedWorld',
+        'layout': 'West circuit',
+        'country': 'Japan',
+        'city': 'Hokkaido',
+        # A fictional circuit: no real site, so sea level
+        'baseAltitudeM': 0,
+        'pitboxes': 40,
+        'modelledKerbs': True,
+        'paintedEdges': HOKKAIDO_WEST_PAINTED_EDGES,
+        'refinePasses': 3,
+        'refineMedianSamples': 3,
+        'refineSmoothSamples': 0.8,
+        'refineShiftSmoothSamples': 0.8,
+        # Paved ground carries on past the paint on one outfield bend: the lines keep their centre inside the edge
+        'lineMarginM': 0.6,
+        'roadMaterialsByTexture': True,
+        # surfaces.ini: ROFF is the paved run-off, ASTRO the green painted strip past the kerbs, WATER the lake's edge.
+        # Its road pieces laid with the run-off's fill, and the kart track beside the pits, are run-off, but for the
+        # link this circuit runs on (1road_s2_road_fill_0102)
+        'physicsOverridesFirst': True,
+        'physicsNodeOverrides': [
+            (r'^\d+_?ROFF', 'runoff'),
+            (r'^\d+_?ASTRO', 'runoff'),
+            (r'^1road_(kart_\w+|01|alt_01|fill_0101|(\d+|ta27|s0)_road_fill_\d+)$', 'runoff'),
+            (r'^\d+_?WATER', 'grass'),
+            (r'^\d+_?(COLLISION|COL_?WALL|T?WALL_?COL)', 'wall'),
+        ],
+        # Left out: the marshals and pit crew, the parked ambulance and service vans, the start gantry, one banner, and
+        # the photo on the pit building's screens
+        'hideTextures': (
+            r'^(ac_crew|props_pitlane|commissario\w*|marshal+\w*|k_ambul|k_vehicl|browners_mobile|spo_assetto'
+            r'|spo_startlights|cyclon|cyclon_live)\.dds$'),
+        'description': 'Hokkaido SpeedWorld, a fictional circuit in northern Japan: the 2.5 km West circuit, anti-clockwise.',
+        'backCopyFiles': ['hokkaido_walls_inv.kn5', 'hokkaido_buildings_inv.kn5'],
+        'credit': {
+            'title': 'Hokkaido SpeedWorld',
+            'author': 'chilenaoexiste',
+            'authorUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'url': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'short': None,
+            'license': 'Used with permission',
+            'licenseUrl': 'https://www.overtake.gg/members/chilenaoexiste.913634/',
+            'note': "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+            'noteInCredits': True,
+        },
+    },
 }
 
 
@@ -2986,8 +3499,10 @@ def multilayer_tint(mat, tex_pool, img_cache):
     def get_small_rgb(tname):
         if tname not in img_cache:
             try:
-                im = decode_rgba(tex_pool[tname]).resize((64, 64), Image.BILINEAR)
-                img_cache[tname] = np.asarray(im, np.float32)[..., :3] / 255.0
+                # Colour alone: Pillow premultiplies an RGBA image's colour by its alpha when resizing it, and a carrier's
+                # alpha is often 0 (Spielberg's grass_base1.dds read as black, and got no tint)
+                im = decode_rgba(tex_pool[tname]).convert('RGB').resize((64, 64), Image.BILINEAR)
+                img_cache[tname] = np.asarray(im, np.float32) / 255.0
             except Exception:
                 img_cache[tname] = None
         return img_cache[tname]
@@ -3013,8 +3528,9 @@ def multilayer_tint(mat, tex_pool, img_cache):
     tmask = maps.get('txMask')
     if tmask and tmask in tex_pool:
         try:
-            m_im = decode_rgba(tex_pool[tmask]).resize((64, 64), Image.BILINEAR)
-            mw = np.asarray(m_im, np.float32).mean((0, 1))
+            # (a mask's alpha is a fourth weight: resized apart from the colour, as in bake_multilayer)
+            m_full = decode_rgba(tex_pool[tmask])
+            mw = np.array([np.asarray(c.resize((64, 64), Image.BILINEAR), np.float32).mean() for c in (*m_full.convert('RGB').split(), m_full.getchannel('A'))])
             if mw.sum() > 1e-3:
                 weights = mw
         except Exception:
@@ -4438,11 +4954,13 @@ def build_ac_kerb_mesh(phys_kerb_tris, xz, tan2, rgt2, yc, width, ds, off, extra
 # a kerb's length, and the same for every vertex at one spot, so a modelled slot or ridge keeps its depth
 KERB_SHIFT_SMOOTH_M = 1.0
 # Most a modelled kerb may lift a wheel over the ground beside it (m): Oschersleben's stand 12-18 cm over the gravel
-# beside them, Grobnik's 11-14 cm, and Assetto Corsa drives them at that height
+# beside them, Grobnik's 11-14 cm, and Assetto Corsa drives them at that height (`modelledKerbMaxRiseM`: another limit,
+# the Nordschleife's stand up to 24 cm over the road)
 MODELLED_KERB_MAX_RISE_M = 0.20
 # Steepest face of a modelled kerb the wheels ride (deg). Steeper ones (the walls of Willow's slots and its edges,
 # 30-90 deg) stay drawn but out of the physics mesh, where they are steps: their slope, smoothed into the flat tops
 # beside them at load, tilted the ground under a wheel by up to 68 deg and threw the drawn tyres up off the kerb
+# (`modelledKerbMaxFaceDeg`: another limit, for a circuit whose steepest faces are the kerb's own slope and no slots)
 MODELLED_KERB_MAX_FACE_DEG = 25.0
 # A drawn mesh with this share of its area on the physics kerb (within 5 cm of it) is drawn kerb, moved with it:
 # mods that drive on hidden 1KERB meshes draw their kerbs separately (Istanbul Park's rumble strips: all of them on it;
@@ -4455,7 +4973,7 @@ DRAWN_KERB_SHARE = 0.75
 MODELLED_KERB_COVER_M = 0.3
 MODELLED_KERB_CLEAR_M = 0.003
 DRAWN_KERB_SHARE_NAMED = 0.55
-DRAWN_KERB_NAME_RE = re.compile(r'kerb|curb|rumble|ripple', re.I)
+DRAWN_KERB_NAME_RE = re.compile(r'kerb|curb|rumble|ripple|cordol|vibreur', re.I)
 
 
 # Physics nodes whose patch-table vertices may sit up to PATCH_NEAR_M off the table's height in a rebuild (the grass
@@ -4535,7 +5053,8 @@ def apply_physics_patch(extra, path, skip=()):
     log(f'  physics patch {label}: ' + ', '.join(moved) + (f' (left out: {", ".join(skip)})' if skip else ''))
 
 
-def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, width, ds, off, extra, visual_items, cfg=None):
+def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, width, ds, off, extra, visual_items, cfg=None,
+                             own_heights=False):
     """`modelledKerbs`: the mod's own kerbs, as modelled, moved with the road under them.
 
     The converted road is rebuilt from the mod's (smoothed, crests limited), so it lies a few centimetres above or
@@ -4543,7 +5062,11 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
     KERB_SHIFT_SMOOTH_M: the kerb sits on the converted road as it sat on the mod's, keeping its height, ridges and slots.
     The kerb physics mesh (`Track_Surface_Kerb`) and the kerb meshes the mod also draws (1KERB nodes that are visible)
     get the same shift, so what is drawn is what the wheels touch, as in Assetto Corsa, and those drawn meshes are
-    tagged `keepShape` for the load-time fit to leave alone. Returns whether it built them.
+    tagged `keepShape` for the load-time fit to leave alone. `own_heights`: the road is laid on the mod's heights after
+    this and the ground beside it already lies there (`modRoadSurface: 'rows'` with `scanRunoff`), so the kerbs keep
+    their own: moved with the built road first, lifted out of that ground, and moved back with the road, they stood
+    above it by the difference. With `ownGround` nothing cuts through them and none is lifted. Returns whether it built
+    them.
     """
     if not phys_kerb_tris or not phys_road_tris:
         return False
@@ -4575,6 +5098,8 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
 
     def road_gap(x, z, y):
         """Converted road minus the mod's road at (x, z), the surfaces nearest height y; None where either is missing"""
+        if own_heights:
+            return 0.0
         ho = [h for h, _, _ in soup_o.hits(x, z) if abs(h - y) < 1.5]
         hm = [h for h, _, _ in soup_m.hits(x, z) if abs(h - y) < 1.5]
         if not ho or not hm:
@@ -4625,13 +5150,15 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
     cover = [np.asarray(m_pos, np.float64)[np.asarray(m_idx, np.int64).reshape(-1, 3)] + off
              for m_name, m_pos, m_idx, _ in extra
              if m_name in ('Track_Surface_Road', 'Track_Surface_Runoff', 'Track_Surface_Gravel', 'Track_Surface_Grass')
-             and len(m_idx)]
+             and len(m_idx) and not (own_heights and m_name == 'Track_Surface_Road')]
     T_c = np.concatenate(cover, 0)
     soup_c = srf.TriSoup(T_c, np.zeros(len(T_c), np.int32), np.zeros((len(T_c), 3), np.uint8))
     n_lifted = [0]
 
     def lift_uncovered(P):
         """P (n x 3, the mod's coordinates, already shifted): each point under a converted surface lifted onto it"""
+        if own_heights and cfg and cfg.get('ownGround'):
+            return P
         for k in range(len(P)):
             x, y, z = P[k]
             hs = [h for h, _, _ in soup_c.hits(x, z) if y - 0.05 < h <= y + MODELLED_KERB_COVER_M]
@@ -4670,7 +5197,8 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
     T_moved = V.reshape(-1, 3, 3)
     n_moved = np.cross(T_moved[:, 1] - T_moved[:, 0], T_moved[:, 2] - T_moved[:, 0])
     ny_moved = np.abs(n_moved[:, 1]) / np.maximum(np.linalg.norm(n_moved, axis=1), 1e-12)
-    T_kept = T_moved[ny_moved > math.cos(math.radians(MODELLED_KERB_MAX_FACE_DEG))]
+    max_face = float((cfg or {}).get('modelledKerbMaxFaceDeg') or MODELLED_KERB_MAX_FACE_DEG)
+    T_kept = T_moved[ny_moved > math.cos(math.radians(max_face))]
 
     # Optional outer grass-side back-ramp skirt: turns the sheer drop off the grass edge of tall 3D kerbs into a gentle
     # ~9 deg chamfer down to `soup_c`, so wheels climbing back from the grass onto the kerb never launch airborne.
@@ -4746,8 +5274,8 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
     k_lo = T_k.reshape(-1, 3).min(0) - 1.0
     k_hi = T_k.reshape(-1, 3).max(0) + 1.0
 
-    def on_kerb_share(P, idx):
-        """The share of the mesh's area lying on the physics kerb (its faces' centres within 5 cm of it)"""
+    def on_kerb_share(P, idx, tol=0.05):
+        """The share of the mesh's area lying on the physics kerb (its faces' centres within `tol` m of it)"""
         inside = (P[:, 0] > k_lo[0]) & (P[:, 0] < k_hi[0]) & (P[:, 2] > k_lo[2]) & (P[:, 2] < k_hi[2])
         if inside.sum() < max(3, 0.2 * len(P)):
             return 0.0
@@ -4755,7 +5283,7 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
         area = 0.5 * np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
         pick = np.arange(0, len(T), max(1, len(T) // 600))
         C = T[pick].mean(1)
-        on = np.array([any(abs(h - y) < 0.05 for h, _, _ in soup_k.hits(x, z)) for x, y, z in C])
+        on = np.array([any(abs(h - y) < tol for h, _, _ in soup_k.hits(x, z)) for x, y, z in C])
         a = area[pick]
         return float(a[on].sum() / a.sum()) if a.sum() > 0 else 0.0
 
@@ -4768,7 +5296,8 @@ def build_modelled_kerb_mesh(phys_kerb_tris, phys_road_tris, xz, tan2, rgt2, wid
             pass
         elif it.get('physics') is None:
             named = bool(DRAWN_KERB_NAME_RE.search(f"{it.get('name', '')} {it.get('matName', '')}"))
-            share = on_kerb_share(it['pos'].astype(np.float64), it['idx'])
+            # A kerb-named 3D visual mesh may sit up to 15 cm proud of a flat hidden 1KERB physics strip
+            share = on_kerb_share(it['pos'].astype(np.float64), it['idx'], tol=0.15 if named else 0.05)
             if share < (DRAWN_KERB_SHARE_NAMED if named else DRAWN_KERB_SHARE):
                 continue
             n_drawn += 1
@@ -4848,8 +5377,25 @@ def sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai_mapped, ds, fa
     return yc, yprof, bank
 
 
+def road_to_kerbs(T_road, T_kerb, cuts=(), res=0.25):
+    """The road's raster with its kerbs cut out of it, finer than ac_mod_lane.RoadMap's so no kerb leaves a gap, as
+    lane_widths reads it. `cuts` are lines of raw model (x, z) that end the road as a kerb does, where only paint
+    marks its edge; each runs the way the cars do, with what lies past it on its right"""
+    xz = T_road[cl.horizontal(T_road)][:, :, [0, 2]]
+    R = srf.Raster(xz.reshape(-1, 2).min(0) - 30.0, xz.reshape(-1, 2).max(0) + 30.0, res)
+    road = cv2.morphologyEx(R.fill(R.zeros(), xz), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    road[R.fill(R.zeros(), T_kerb[:, :, [0, 2]]) > 0] = 0
+    for line in cuts:
+        # 2 m of verge to the line's right: cl.edge_distances walks over anything under 1 m wide
+        a = np.asarray(line, float)
+        d = np.gradient(a, axis=0)
+        out = a + 2.0 * np.stack([-d[:, 1], d[:, 0]], 1) / np.linalg.norm(d, axis=1)[:, None]
+        cv2.fillPoly(road, [np.round(R.to_px(np.concatenate([a, out[::-1]]))).astype(np.int32)], 0)
+    return types.SimpleNamespace(R=R, road=road, res=res)
+
+
 def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, max_w, w3d=None,
-                    med_samples=7, smooth_sigma=1.8, modelled_kerbs=False):
+                    med_samples=7, smooth_sigma=1.8, modelled_kerbs=False, cuts=()):
     """Find the true asphalt-to-kerb/verge boundary on each side of `xz` and return `(new_width, edge_shift)`."""
     n = len(xz)
     half = width / 2
@@ -4857,6 +5403,9 @@ def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, 
     span = 4.0
     offs = np.arange(-span, span + 1e-9, step)
     eshift = np.zeros((n, 2))
+    # `cuts` (lines of raw model x, z: a painted edge on wider asphalt) end the road as a kerb does
+    cut_pts = cKDTree(np.concatenate([np.linspace(a, b, int(math.dist(a, b) / 0.1) + 2)
+                                      for line in cuts for a, b in zip(line, line[1:])])) if cuts else None
     for i in range(n):
         for si, side in enumerate((-1.0, 1.0)):
             h0 = half[i]
@@ -4876,6 +5425,8 @@ def refine_ac_width(soup, road_set, kerb_mats, xz, rgt, yc, bank, width, min_w, 
                     hk = soup.height_near(p[0], p[1], pred, 0.45, prefer=kerb_mats)
                     if hk is not None and hk[1] in kerb_mats:
                         kb[k] = True
+                if cut_pts is not None and cut_pts.query(p)[0] < step:
+                    kb[k] = True
             if kb.any():
                 fk = int(np.argmax(kb))
                 eshift[i, si] = offs[fk] - 0.5 * step
@@ -5205,7 +5756,10 @@ def build_ac_track(tid, cfg, args):
                 and not non_road_mat_re.search(mat_name)
             )
             if pcat is not None:
-                phys_tris[pcat].append(tris)
+                # `physicsSinkNodes`: [(node regex, m)]: a surface the mod lays a few millimetres over the road, lowered
+                # to lie under it where the two overlap
+                sink = next((float(d) for rx, d in cfg.get('physicsSinkNodes', ()) if re.match(rx, name, re.I)), 0.0)
+                phys_tris[pcat].append(tris - np.array([0.0, sink, 0.0]) if sink else tris)
                 phys_names[pcat].append((name, mat_name if as_road else None))
                 if pcat == 'road' and as_road:
                     road_mat_names.add(mat_name)
@@ -5231,6 +5785,9 @@ def build_ac_track(tid, cfg, args):
                 )
                 # `hideNodes`: meshes with these names are left out
                 and not (cfg.get('hideNodes') and re.search(cfg['hideNodes'], name, re.I))
+                # `backCopyFiles`: files holding the mod's back faces, copies with their normals turned over. Cut-outs
+                # are drawn two-sided here, so their copies are left out: lit from the other side, they showed black
+                and not (kf in cfg.get('backCopyFiles', ()) and ac_alpha_masked(mat_info, sh_name, cfg))
                 # `hideTextures`: meshes drawn with these diffuse textures are left out
                 and not (
                     cfg.get('hideTextures')
@@ -5314,9 +5871,24 @@ def build_ac_track(tid, cfg, args):
     if cfg.get('fixedWidthM'):
         sh_ai = np.zeros(n_ai)
         w_ai = np.full(n_ai, float(cfg['fixedWidthM']))
-    elif ex_ai is None and '_auto' in cfg:
-        # A mod's lane with no side distances of its own (Content Manager's ideal line, a traced course): the road's
-        sh_ai, w_ai = ac_mod_lane.lane_widths(xz_ai, road_map, 'nearest' if cfg.get('pointToPoint') else 'wrap')
+    elif (ex_ai is None and '_auto' in cfg) or cfg.get('laneSidesFromRoad'):
+        # A mod's lane with no side distances of its own (Content Manager's ideal line, a traced course): the road's.
+        # `laneSidesFromRoad`: the road's too for a lane whose side distances don't follow the road (Lusail's run 6-9 m
+        # where the road is 12-14 m, and put the road's middle up to 3.5 m to one side)
+        if '_auto' not in cfg:
+            road_map = ac_mod_lane.RoadMap(np.concatenate(phys_tris['road'], 0))
+        fmode = 'nearest' if cfg.get('pointToPoint') else 'wrap'
+        sh_ai, w_ai = ac_mod_lane.lane_widths(xz_ai, road_map, fmode)
+        # `laneSidesStopAtKerbs`: a kerb ends the road where the asphalt carries on past it (Korea's pit exit road)
+        if cfg.get('laneSidesStopAtKerbs'):
+            cut = road_to_kerbs(np.concatenate(phys_tris['road'], 0), np.concatenate(phys_tris['kerb'], 0),
+                                cfg.get('roadCutLines', ()))
+            sh_cut, w_cut = ac_mod_lane.lane_widths(xz_ai, cut, fmode)
+            # where the lane itself runs off that road (the Short lane over the green strip) it has no width to read:
+            # the whole road's stands there, and for as far as the smoothing reaches
+            off = cl.edge_distances(cut.R, cut.road, xz_ai, cl.rights(cl.tangents(xz_ai)), max_m=15.0).sum(1) < 1.0
+            off = ndimage.maximum_filter1d(off, 41, mode=fmode)
+            sh_ai, w_ai = np.where(off, sh_ai, sh_cut), np.where(off, w_ai, w_cut)
     else:
         sl = ex_ai[:, 5].astype(float)
         sr = ex_ai[:, 6].astype(float)
@@ -5525,7 +6097,7 @@ def smooth_along_lap(D, ds, facet_m=0.0, wave_m=0.0, tol_m=0.0, round_m=None):
     return out
 
 
-def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_surfaces=False, smooth=None):
+def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_surfaces=False, smooth=None, kerbs_seated=False):
     """`modRoadSurface: 'rows'`: the road keeps its rows (1 m apart with `colliderRowsPerSample`) but takes its
     heights from the mod's road, for a road the 9-point profile cannot follow. An oval's flat apron meeting its 31°
     banking is a crease along the lap that the profile's fixed points (±2.5 m, ±5 m...) cut by up to 26 cm, and
@@ -5547,6 +6119,8 @@ def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_s
     MOD_ROAD_SCAN_FADE_M: that change is the bumps taken out of the road's edge, and carried a metre out in full it
     put them on the apron beside it (a metre past Daytona's edge on its T3-T4 banking, 0.56 g rms at 270 km/h against
     the mod's 0.18; 0.27 with the fade).
+    `kerbs_seated`: the modelled kerbs already stand at the mod's own heights too (build_modelled_kerb_mesh's
+    `own_heights`) and move with that ground.
     `xz`, `rgt`, `width`: the rows the colliders were built from (source world)"""
     i_road = next((i for i, e in enumerate(extra) if e[0] == 'Track_Surface_Road'), None)
     n = len(xz)
@@ -5717,7 +6291,7 @@ def follow_mod_road_rows(extra, road_tris, off, xz, rgt, width, step=0.1, scan_s
     # The other surfaces meet it
     cen = G[:, 3, :][:, [0, 2]]
     tree = cKDTree(cen)
-    scan_names = ('Track_Surface_Runoff', 'Track_Surface_Gravel', 'Track_Surface_Grass')
+    scan_names = ('Track_Surface_Runoff', 'Track_Surface_Gravel', 'Track_Surface_Grass') + (('Track_Surface_Kerb',) if kerbs_seated else ())
 
     def shift(pos, Dx, full_m=MOD_ROAD_FIT_FULL_M, fade_m=MOD_ROAD_FIT_FADE_M):
         _, ii = tree.query(pos[:, [0, 2]])
@@ -5801,6 +6375,11 @@ FILL_GROUND_CELL_M = 0.25
 # `fillGround`: a face of the mod's ground standing this far or more over another (m) is the top of a wall or a post
 # the mod's drivable meshes have (Daytona's SAFER barrier 0.9 m up, its posts 4.7 m), not ground
 FILL_GROUND_OVER_M = 0.3
+# `ownGround`: the ground under a kerb lies at least this far under it (m), and the bands swept along the lap are kept
+# this far beside the model's own ground (m), behind the barriers it ends at
+KERB_BASE_CLEAR_M = 0.003
+OWN_GROUND_BESIDE_M = 4.0
+ROAD_EDGE_M = 0.8
 
 
 def indexed_tris(V):
@@ -5882,6 +6461,38 @@ def edge_lines(lines, xz, rgt, width, ds):
             else:
                 m[run] = 0.0
         move[:, si] = ndimage.gaussian_filter1d(m, 1.0, mode='wrap')
+    return move, found
+
+
+# `paintedEdges`: how far from the built edge the painted line may lie (m)
+PAINTED_EDGE_REACH_M = 12.0
+
+
+def painted_edges(edges, xz, rgt, width):
+    """`paintedEdges`: (("left" | "right", ((x, z), ...)), ...): the lap's edge on that side between the line's two
+    ends, raw model coordinates, where the road's own triangles give none (a link drawn across a wide apron, a lane
+    beside the paint). Per sample and side (n, 2): how far the edge moves out (in, negative) to where the sample's
+    normal crosses the line; and where it does (n, 2)"""
+    n = len(xz)
+    move = np.zeros((n, 2))
+    found = np.zeros((n, 2), bool)
+    for side, line in edges:
+        si = ('left', 'right').index(side)
+        a = np.asarray(line, float)
+        e = a[1:] - a[:-1]
+        for i in range(n):
+            d = (2.0 * si - 1.0) * rgt[i]
+            den = d[0] * e[:, 1] - d[1] * e[:, 0]
+            w = a[:-1] - xz[i]
+            ok = np.abs(den) > 1e-9
+            den = np.where(ok, den, 1.0)
+            t = (w[:, 0] * e[:, 1] - w[:, 1] * e[:, 0]) / den
+            u = (w[:, 0] * d[1] - w[:, 1] * d[0]) / den
+            off = np.abs(t - width[i] / 2)
+            ok &= (u >= 0) & (u <= 1) & (t > 0) & (off < PAINTED_EDGE_REACH_M)
+            if ok.any():
+                move[i, si] = t[ok][np.argmin(off[ok])] - width[i] / 2
+                found[i, si] = True
     return move, found
 
 
@@ -6121,6 +6732,111 @@ def ground_kinds(extra, soup, off, xz, rgt, width, paved_extra=(), apron=None):
     log(f'  ground kinds: {n_in} run-off/gravel/grass faces, {cut} cut where the mod\'s ground under them changes, '
         f'{sum(len(np.concatenate(v)) if v else 0 for v in pools.values())} pieces; moved: '
         + ', '.join(f'{names[a]} to {names[b]} {v}' for (a, b), v in sorted(moved.items())))
+    return rest
+
+
+def road_edges(rest, own_road, off, xz, width):
+    """`ownGround`, at the road's edge. The lap's road surface is swept to the edge its rows carry, a few centimetres
+    to half a metre inside the model's own (the white line's strip, a widened corner), and between the two only the
+    road collider's margin held the wheels. The model's road faces that surface leaves open are laid beside it: road
+    within ROAD_EDGE_M of it, run-off further out. Then the margin goes where the model's ground lies: it is the road's
+    plane carried on, felt as asphalt, and stood up to 0.6 m over a ditch or a side road's edge."""
+    def tris(names):
+        return [np.asarray(P, np.float64)[np.asarray(F, np.int64).reshape(-1, 3)] for name, P, F, _ in rest
+                if name in names and len(F)]
+
+    def covered(T, by):
+        """the faces of T that `by` covers at their corners, along their sides and inside"""
+        by = np.concatenate(by)
+        soup = srf.TriSoup(by, np.zeros(len(by), np.int32), np.zeros((len(by), 1), np.uint8), cell=1.0)
+        at = np.array([[1, 1, 1], [48, 1, 1], [1, 48, 1], [1, 1, 48], [24, 24, 1], [1, 24, 24], [24, 1, 24],
+                       [4, 1, 1], [1, 4, 1], [1, 1, 4]], float)
+        at = np.einsum('ij,mjk->mik', at / at.sum(1, keepdims=True), T)
+        return soup.covers(at.reshape(-1, 3), 1.0).reshape(-1, len(at[0])).all(1)
+
+    T = np.concatenate([np.asarray(a, np.float64).reshape(-1, 3, 3) for a in own_road]) - off
+    up = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    size = np.linalg.norm(up, axis=1)
+    T, up = T[size > 1e-9], up[size > 1e-9]
+    T[up[:, 1] < 0] = T[up[:, 1] < 0][:, ::-1]
+    T = T[~covered(T, tris(('Track_Surface_Road', 'Track_Surface_Runoff')))]
+    tree = cKDTree(np.asarray(xz) - off[[0, 2]])
+    d, i = tree.query(T[:, :, [0, 2]].reshape(-1, 2))
+    beside = (d - np.asarray(width)[i] / 2).reshape(-1, 3).max(1) < ROAD_EDGE_M
+    for name, add in (('Track_Surface_Road', T[beside]), ('Track_Surface_Runoff', T[~beside])):
+        k = next((k for k, e in enumerate(rest) if e[0] == name), None)
+        if k is None or not len(add):
+            continue
+        _, P, F, ex = rest[k]
+        P2, F2 = indexed_tris(add.reshape(-1, 3))[:2]
+        rest[k] = (name, np.concatenate([np.asarray(P, np.float64), P2]),
+                   np.concatenate([np.asarray(F, np.int64).reshape(-1), np.asarray(F2, np.int64).reshape(-1) + len(P)]), ex)
+    log(f"  the road's own edge: {int(beside.sum())} faces beside the lap's road surface, {int((~beside).sum())} further out")
+    i_col = next((k for k, e in enumerate(rest) if e[0] == 'Track_Collider_Road' and len(e[2])), None)
+    if i_col is not None:
+        name, P, F, ex = rest[i_col]
+        F = np.asarray(F).reshape(-1, 3)
+        clear = covered(np.asarray(P, np.float64)[F], tris([e[0] for e in rest if e[0].startswith('Track_Surface_')]))
+        if clear.any() and not clear.all():
+            rest[i_col] = (name, P, F[~clear].reshape(-1), ex)
+            log(f"  the road collider's margin: {int(clear.sum())} of {len(F)} faces lie on that ground and go")
+    return rest
+
+
+def own_ground(extra, phys_tris, off, xz, width):
+    """`ownGround`: the model's own run-off, gravel and grass faces as the physics ground, instead of the bands swept
+    along the lap and laid on them: for a model whose road, kerbs and ground share their corners. A band's rows are a
+    metre apart and its columns further, so it cuts through the ground between them: on the Nordschleife it lay 3 cm
+    under the grass drawn behind the kerbs, and up to 8 cm over the hollows of the kerbs themselves, which it carried
+    the wheels over. The bands stay where the model has no ground of its own (behind the barriers), cut as `fillGround`
+    cuts the model's. Under a kerb the ground is the kerb's own faces laid flat: level with the road's edge beside
+    them, or KERB_BASE_CLEAR_M under a kerb that lies lower, so a kerb's rise (its `maxRiseM`, the height the AI drives
+    round) is how far it stands over the road. `xz`, `width`: the collider's rows (source space)"""
+    names = {'runoff': ('Track_Surface_Runoff', MAT_RUNOFF), 'gravel': ('Track_Surface_Gravel', MAT_GRAVEL),
+             'grass': ('Track_Surface_Grass', MAT_GRASS)}
+    mat_of = dict(names.values())
+    bands = [(np.asarray(P, np.float64)[np.asarray(F, np.int64).reshape(-1, 3)] + off, mat_of[name])
+             for name, P, F, _ in extra if name in mat_of and len(F)]
+    rest = [e for e in extra if e[0] not in mat_of]
+    road = next(e for e in rest if e[0] == 'Track_Surface_Road')
+    kerb = next((e for e in rest if e[0] == 'Track_Surface_Kerb' and len(e[2])), None)
+    under = []
+    if kerb is not None:
+        K = np.asarray(kerb[1], np.float64)
+        # the road's edge beside each point: along the line between the two corners of it nearest the point
+        F = np.asarray(road[2], np.int64).reshape(-1, 3)
+        sides, uses = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0,
+                                return_counts=True)
+        R = np.asarray(road[1], np.float64)[np.unique(sides[uses == 1])]
+        _, near = cKDTree(R[:, [0, 2]]).query(K[:, [0, 2]], k=2)
+        a, b = R[near[:, 0]], R[near[:, 1]]
+        ab = (b - a)[:, [0, 2]]
+        f = np.clip(((K - a)[:, [0, 2]] * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-9), 0.0, 1.0)
+        edge = a[:, 1] + f * (b[:, 1] - a[:, 1])
+        K = np.column_stack([K[:, 0], np.minimum(edge, K[:, 1] - KERB_BASE_CLEAR_M), K[:, 2]])
+        under = [K[np.asarray(kerb[2], np.int64).reshape(-1, 3)] + off]
+    counts = []
+    for kind, (name, _) in names.items():
+        own = phys_tris[kind] + (phys_tris['pit'] if kind == 'runoff' else [])
+        T = [np.asarray(a, np.float64).reshape(-1, 3, 3) for a in own] + (under if kind == 'runoff' else [])
+        if not T:
+            continue
+        T = np.concatenate(T)
+        up = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+        size = np.linalg.norm(up, axis=1)
+        T, up = T[size > 1e-9], up[size > 1e-9]
+        T[up[:, 1] < 0] = T[up[:, 1] < 0][:, ::-1]
+        rest.append((name, *indexed_tris(T.reshape(-1, 3) - off), {'surface': kind}))
+        counts.append(f'{kind} {len(T)}')
+    log(f"  the model's own ground: {', '.join(counts)} faces")
+    rest = road_edges(rest, phys_tris['road'], off, xz, width)
+    if bands:
+        T = np.concatenate([a for a, _ in bands])
+        mats = np.concatenate([np.full(len(a), m) for a, m in bands])
+        own = np.concatenate([np.asarray(P, np.float64)[:, [0, 2]] + off[[0, 2]] for name, P, F, _ in rest if name in mat_of])
+        near = cKDTree(own).query(T.mean(1)[:, [0, 2]], distance_upper_bound=OWN_GROUND_BESIDE_M)[0] < OWN_GROUND_BESIDE_M
+        soup = srf.TriSoup(T[near], mats[near], np.zeros((int(near.sum()), 1), np.uint8))
+        rest = fill_ground(rest, soup, off, xz, width, math.inf)
     return rest
 
 
@@ -6491,6 +7207,7 @@ def build_from_sources(tid, cfg, args, src):
             width, eshift = refine_ac_width(
                 soup, road_set, kerb_mats, xz, rgt2, yc, bank, width, min_w, max_w, w3d_pass,
                 med_samples=r_med, smooth_sigma=r_sig, modelled_kerbs=bool(cfg.get('modelledKerbs')),
+                cuts=cfg.get('roadCutLines', ()),
             )
             if cfg.get('recentre', True):
                 sh = ndimage.gaussian_filter1d(0.5 * (eshift[:, 1] - eshift[:, 0]), r_sh_sig, mode='wrap')
@@ -6543,6 +7260,22 @@ def build_from_sources(tid, cfg, args, src):
                 log(f'  edge lines, {side}: the line at {int(found[:, si].sum())} of {n} samples, the edge moved '
                     f'{move[:, si].min():+.2f}..{move[:, si].max():+.2f} m (median {np.median(move[:, si]):+.2f}); '
                     f'width now {width.min():.1f}..{width.max():.1f} m')
+
+    if cfg.get('paintedEdges') and not p2p:
+        move, found = painted_edges(cfg['paintedEdges'], xz, rgt2, width)
+        xz, width, L, _ = widen_lap_edges(xz, width, move, np.zeros(n))
+        ds = L / n
+        tan2 = cl.tangents(xz)
+        rgt2 = cl.rights(tan2)
+        _, ia = tree_ai.query(xz)
+        yc, yprof, bank = sample_profile_and_bank(soup, road_set, xz, rgt2, width, y_ai[ia], ds,
+                                                    crest_r=float(cfg.get('crestMinRadiusM', 400.0)),
+                                                    sigma=float(cfg.get('profileSmoothSamples', 1.5)), **profile_kw)
+        for si, side in enumerate(('left', 'right')):
+            if found[:, si].any():
+                k = np.where(found[:, si])[0]
+                log(f'  painted edges, {side}: {len(k)} samples moved {move[k, si].min():+.2f}..'
+                    f'{move[k, si].max():+.2f} m; width now {width.min():.1f}..{width.max():.1f} m')
 
     paving_apron = None
     if cfg.get('pavingEdges') and not p2p:
@@ -6794,6 +7527,9 @@ def build_from_sources(tid, cfg, args, src):
         # the run-off, gravel and grass are the mod's own heights from the road's edge (collider_meshes'
         # blend_surfaces): the sim leaves them as they are rather than fitting them to the road's plane
         data['metadata']['mesh']['scanRunoff'] = True
+    if cfg.get('ownGround'):
+        # they are the model's own faces and meet its road at the edge: the sim cuts nothing off the road there
+        data['metadata']['mesh']['ownGround'] = True
     if p2p:
         p2p_track_data(data, cfg, n, ds, L, finS, endS, stS, splitS, dead, pos3)
     surf_table = parse_surface_overrides(data_dir) or {}
@@ -6808,7 +7544,8 @@ def build_from_sources(tid, cfg, args, src):
         # stand 2.8-5.5 cm over the run-off and gravel at their outer edge, where the 2.6 cm cap sank the wheel into them
         surf_table['kerb']['bumpHeightM'] = 0.0
         surf_table['kerb']['maxRiseM'] = (
-            round(float(cfg['kerbMaxRiseM']) + 0.015, 3) if cfg.get('kerbMaxRiseM') else MODELLED_KERB_MAX_RISE_M
+            round(float(cfg['kerbMaxRiseM']) + 0.015, 3) if cfg.get('kerbMaxRiseM')
+            else float(cfg.get('modelledKerbMaxRiseM') or MODELLED_KERB_MAX_RISE_M)
         )
     data['metadata']['surfaceTable'] = surf_table
 
@@ -6975,9 +7712,11 @@ def build_from_sources(tid, cfg, args, src):
             resolve_physics_patch_path(rel)
             apply_physics_patch(extra, rel,
                                 skip=('Track_Surface_Kerb',) if modelled_kerbs else ())
+        kerbs_seated = modelled_kerbs and cfg.get('modRoadSurface') == 'rows' and bool(cfg.get('scanRunoff'))
         if modelled_kerbs:
             if not build_modelled_kerb_mesh(phys_tris['kerb'], phys_tris['road'], xz, tan2, rgt2, width, ds, off, extra,
-                                            src.get('visual_items', ()), cfg=cfg):
+                                            src.get('visual_items', ()), cfg=cfg, own_heights=kerbs_seated):
+                kerbs_seated = False
                 # No modelled kerb mesh after all: the kerb entry goes back to the one without the modelled kerbs'
                 # settings, in the written file as it is now (apply_street_hairpin_margin may have rewritten it)
                 data['metadata']['surfaceTable']['kerb'] = kerb_surface
@@ -6992,10 +7731,13 @@ def build_from_sources(tid, cfg, args, src):
         if cfg.get('modRoadSurface') == 'rows':
             # the mod's paved run-off too: a road's edge may lie on it (Daytona's apron, below the banking's crease)
             follow_mod_road_rows(extra, phys_tris['road'] + phys_tris['runoff'], off, c_xz, c_rgt, c_width,
-                                 scan_surfaces=bool(cfg.get('scanRunoff')), smooth=cfg.get('modRoadSmooth'))
+                                 scan_surfaces=bool(cfg.get('scanRunoff')), smooth=cfg.get('modRoadSmooth'),
+                                 kerbs_seated=kerbs_seated)
         elif cfg.get('modRoadSurface'):
             use_mod_road_surface(extra, phys_tris['road'], off, c_xz, c_rgt, c_width)
-        if cfg.get('pavedOffLap') or c_apron is not None:
+        if cfg.get('ownGround'):
+            extra = own_ground(extra, phys_tris, off, c_xz, c_width)
+        elif cfg.get('pavedOffLap') or c_apron is not None:
             # after the heights are final: the faces are only renamed and cut, their surface kept
             extra = ground_kinds(extra, soup, off, c_xz, c_rgt, c_width,
                                  (MAT_ROAD, MAT_KERB) if cfg.get('pavedOffLap') else (), c_apron)

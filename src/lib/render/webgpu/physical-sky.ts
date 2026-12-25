@@ -256,6 +256,8 @@ class WebGPUPhysicalSky implements NodePhysicalSky {
   private touch: boolean;
   private cloud = 0;
   private rain = 0;
+  /** The share of the stars a town's light leaves (PhysicalSkyConditions.starlight) */
+  private starlight = 1;
   private sunElevationSin = 0.25;
   private windX = 0;
   private windZ = 0;
@@ -373,6 +375,7 @@ class WebGPUPhysicalSky implements NodePhysicalSky {
     this.pass.cloudsContext.sunDirection.copy(sunECEF);
     this.cloud = THREE.MathUtils.clamp(c.cloud, 0, 1);
     this.rain = THREE.MathUtils.clamp(c.rain, 0, 1);
+    this.starlight = c.starlight ?? 1;
     this.windX = Number.isFinite(c.windVxMs) ? c.windVxMs! : 0;
     this.windZ = Number.isFinite(c.windVzMs) ? c.windVzMs! : 0;
     this.applyLook();
@@ -676,7 +679,7 @@ class WebGPUPhysicalSky implements NodePhysicalSky {
       s.rainDeckScale.value = look.rainDeckScale;
       s.nightSky.value = look.nightSky;
     }
-    sky.nightStars.value = look.nightStars;
+    sky.nightStars.value = look.nightStars * this.starlight;
     bake.nightStars.value = 0;
     sky.showSunDisc.value = look.showSunDisc;
     sky.moon.value = this.ultraSky.moonlight ? look.nightSky : 0;

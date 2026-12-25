@@ -101,14 +101,18 @@ Every UDP datagram is a single flat JSON object defined in `src/lib/input/teleme
 | `track` | `string` | Circuit ID |
 | `t` | `number` | Milliseconds since page load |
 | `speedKmh` | `number` | Ground speed (`km/h`) |
-| `rpm`, `maxRpm` | `number` | Current engine speed and rev limit (`rpm`) |
-| `gear` | `number` | `-1` = Reverse, `0` = Neutral, `1..8` = forward gears |
+| `rpm` | `number` | Current engine speed (`rpm`) |
+| `maxRpm` | `number` | Top of the rev dial (`rpm`): the full scale for a dashboard's rpm bar, above the rev limiter on most cars. Use `limiterRpm` for the limiter |
+| `limiterRpm` | `number` | Rev limiter (`rpm`): from a mod car's own physics file where it has one, else its vehicle model's. The in-game shift beep sounds `150 rpm` below it |
+| `shiftRpm` | `number` | Shift point (`rpm`): where the car's in-game rev lights are all lit and the wheel's shift cue fires, never above `limiterRpm`. Use it for shift lights and upshift cues |
+| `gearCount` | `number` | Number of forward gears (`1` on a kart) |
+| `gear` | `number` | `-1` = Reverse, `0` = Neutral, `1..gearCount` = forward gears |
 | `throttle`, `brake`, `clutch` | `number` | Pedal positions (`0..1`; `clutch = 1` means engaged) |
 | `steer` | `number` | Steering input (`-1..1`, `+` = right) |
 | `gLat`, `gLon` | `number` | Lateral (`+` = right) and longitudinal (`+` = forward) acceleration (`g`) |
 | `gVert` | `number` | Measured chassis vertical acceleration (`g`, `+` = up): `1` at rest on flat ground, `> 1` over bumps/compressions, `< 1` over crests, `0` airborne. Unaffected by aero downforce; low-passed at `20 Hz` (~`8 ms` lag) for motion rigs and shakers |
 | `yawRate` | `number` | Yaw angular velocity (`rad/s`, `+` = turning right) |
-| `pitch`, `roll` | `number` | Chassis pitch and roll angles (`rad`) |
+| `pitch`, `roll` | `number` | The car's pitch (`+` = nose up) and roll (`+` = right side down) from level (`rad`), the road's slope and bank included |
 | `ersPct` | `number` | Hybrid battery state of charge (`0..100 %`) |
 | `boost` | `boolean` | `true` when 2026 Overtake Mode / manual override (`350 kW`) is active |
 | `drs` | `boolean` | `true` when rear flap / DRS is open |

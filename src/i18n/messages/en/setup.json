@@ -74,6 +74,7 @@
     "leftStick": "Left stick",
     "pressFor": "Press a button for {action}",
     "boundAria": "{action}: {button}. Change",
+    "automatic": "{button} (automatic)",
     "unboundAria": "{action}: not set. Change",
     "unbind": "Unbind {button} from {action}",
     "pressButton": "Press a button",

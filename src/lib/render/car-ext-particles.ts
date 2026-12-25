@@ -8,6 +8,8 @@
  */
 import * as THREE from "three";
 import { MAX_EXT_POINT_LIGHTS } from "./car-ext-lights";
+import { applyNodePatch } from "./node-patches";
+import { PUFF_SHAPE_GLSL } from "./soft-puff";
 import type { CarTelemetry } from "@/types/f1";
 import type {
   CarExtFx,
@@ -20,6 +22,12 @@ import type {
 
 const SMOKE_POOL_CAP = 40;
 const SPARK_POOL_CAP = 24;
+/** A soft puff's quad against its emitter's size: it fades out well inside its own edge */
+const PUFF_SPREAD = 2;
+/** Peak opacity at a puff's middle. A car's outlet may be listed more than once, its puffs then lying on each other */
+const EXHAUST_PUFF_ALPHA = 0.2;
+/** Brake dust and a damaged engine's smoke, thicker than an exhaust's condensation */
+const DENSE_PUFF_ALPHA = 0.3;
 
 // Module-level scratch math objects (zero per-frame allocations)
 const _upAxis = new THREE.Vector3(0, 1, 0);
@@ -89,6 +97,44 @@ interface ParticlePool {
   colR: Float32Array;
   colG: Float32Array;
   colB: Float32Array;
+  alpha: Float32Array;
+  spin: Float32Array;
+  /** The smoke's per-instance opacity and spin (the sparks have none) */
+  puffAttr: THREE.InstancedBufferAttribute | null;
+}
+
+/**
+ * Exhaust smoke, brake dust and engine smoke: soft round puffs turned to the camera (the tyre smoke's, sim/visual-fx.ts),
+ * coloured per instance, their opacity and spin from `aPuff`
+ */
+function createPuffMaterial(): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false });
+  material.name = "EXT_PARTICLE_PUFF";
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>
+attribute vec2 aPuff;
+varying vec2 vPuffUv;
+varying float vPuffAlpha;`)
+      .replace("#include <project_vertex>", `// a quad round the puff's middle, facing the camera, never across the lens (these are small: they may come closer
+// to it than the tyre smoke does)
+vec4 mvPosition = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
+mvPosition.xy += mat2(cos(aPuff.y), sin(aPuff.y), -sin(aPuff.y), cos(aPuff.y)) * position.xy * length(instanceMatrix[0].xyz);
+gl_Position = projectionMatrix * mvPosition;
+vPuffUv = uv;
+vPuffAlpha = aPuff.x * smoothstep(0.4, 1.8, -mvPosition.z);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>
+varying vec2 vPuffUv;
+varying float vPuffAlpha;
+${PUFF_SHAPE_GLSL}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+diffuseColor.a *= puffShape(vPuffUv - 0.5) * vPuffAlpha;
+if (diffuseColor.a < 0.003) discard;`);
+  };
+  material.customProgramCacheKey = () => "ext-particle-puff";
+  applyNodePatch("car-smoke-puff", material);
+  return material;
 }
 
 function clamp01(v: number): number {
@@ -182,6 +228,9 @@ function createPool(
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 
   return {
+    alpha: new Float32Array(capacity),
+    spin: new Float32Array(capacity),
+    puffAttr: (geometry.getAttribute("aPuff") as THREE.InstancedBufferAttribute | undefined) ?? null,
     capacity,
     cursor: 0,
     mesh,
@@ -424,14 +473,11 @@ export class CarExtParticles {
       this.hasExplicitBrakeSparks = explicitSparks;
 
       if (needSmoke) {
-        const geom = new THREE.IcosahedronGeometry(0.5, 1);
-        const mat = new THREE.MeshBasicMaterial({
-          color: 0xffffff,
-          transparent: true,
-          opacity: 0.3,
-          depthWrite: false,
-        });
-        this.smokePool = createPool(SMOKE_POOL_CAP, geom, mat, "EXT_PARTICLE_SMOKE_POOL");
+        const geom = new THREE.PlaneGeometry(1, 1);
+        const puff = new THREE.InstancedBufferAttribute(new Float32Array(SMOKE_POOL_CAP * 2), 2);
+        puff.setUsage(THREE.DynamicDrawUsage);
+        geom.setAttribute("aPuff", puff);
+        this.smokePool = createPool(SMOKE_POOL_CAP, geom, createPuffMaterial(), "EXT_PARTICLE_SMOKE_POOL");
         this.root.add(this.smokePool.mesh);
       }
 
@@ -683,6 +729,7 @@ export class CarExtParticles {
     r: number,
     g: number,
     b: number,
+    alpha = 1,
   ): void {
     const idx = pool.cursor % pool.capacity;
     pool.cursor = (pool.cursor + 1) % pool.capacity;
@@ -701,6 +748,8 @@ export class CarExtParticles {
     pool.colR[idx] = r;
     pool.colG[idx] = g;
     pool.colB[idx] = b;
+    pool.alpha[idx] = alpha;
+    pool.spin[idx] = pool.puffAttr ? this.nextRand() * Math.PI * 2 : 0;
   }
 
   private updateParticles(telemetry: CarTelemetry, dtS: number): void {
@@ -754,6 +803,7 @@ export class CarExtParticles {
               em.color.r * darkFactor,
               em.color.g * darkFactor,
               em.color.b * darkFactor,
+              EXHAUST_PUFF_ALPHA,
             );
           }
         }
@@ -786,6 +836,7 @@ export class CarExtParticles {
               em.color.r,
               em.color.g,
               em.color.b,
+              DENSE_PUFF_ALPHA,
             );
           }
         }
@@ -831,6 +882,7 @@ export class CarExtParticles {
               em.color.r,
               em.color.g,
               em.color.b,
+              DENSE_PUFF_ALPHA,
             );
           }
         }
@@ -903,14 +955,15 @@ export class CarExtParticles {
       pool.posZ[i] += pool.velZ[i] * dtS;
 
       const u = age / life;
-      // Grow softly then shrink to 0 over the final 30% so puffs vanish smoothly
-      const fadeScale = u < 0.12 ? u / 0.12 : u > 0.7 ? (1 - u) / 0.3 : 1;
-      const radius = Math.max(0.001, pool.size[i] * (1 + pool.grow[i] * u) * fadeScale);
+      // Grow softly, coming in quickly and thinning out to nothing by the end of the puff's life
+      const fade = u < 0.12 ? u / 0.12 : 1 - (u - 0.12) / 0.88;
+      const width = PUFF_SPREAD * pool.size[i] * (1 + pool.grow[i] * u);
 
       _vecA.set(pool.posX[i], pool.posY[i], pool.posZ[i]);
       _quatA.identity();
-      _vecB.set(radius, radius, radius);
+      _vecB.set(width, width, width);
       _matA.compose(_vecA, _quatA, _vecB);
+      pool.puffAttr?.setXY(activeCount, pool.alpha[i] * fade, pool.spin[i]);
 
       pool.mesh.setMatrixAt(activeCount, _matA);
       _colorA.setRGB(pool.colR[i], pool.colG[i], pool.colB[i]);
@@ -923,6 +976,7 @@ export class CarExtParticles {
     if (activeCount > 0) {
       pool.mesh.instanceMatrix.needsUpdate = true;
       if (pool.mesh.instanceColor) pool.mesh.instanceColor.needsUpdate = true;
+      if (pool.puffAttr) pool.puffAttr.needsUpdate = true;
     }
   }
 

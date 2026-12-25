@@ -49,6 +49,7 @@ import {
 } from "./ffb-shaper";
 import { WebHidFfb, type HidDeviceLike, type WebHidFfbStatus } from "./webhid-ffb";
 import { isThrustmasterPidWheel } from "./wheel-support";
+import type { V4FfbFrame } from "./v4-ffb";
 
 export { FFB_BRIDGE_PORT };
 const RECONNECT_MS = 5000;
@@ -459,6 +460,9 @@ export class WheelFfbClient {
     };
     if (useHidInWorker) {
       this.hidStopPlayer();
+      // The worker writes to the wheel only for a car it steps: one stepped on the page (an AI race) it is told to
+      // play from the frame `beforeStep` gave it (#669)
+      if (!workerShaped && driving && wheel.ffbEnabled) this.worker?.post({ type: "ffb", op: "pageStep" });
       return;
     }
     if (useHidOnPage) {
@@ -482,7 +486,9 @@ export class WheelFfbClient {
     pads: readonly PadLike[],
     nowMs: number,
     driving: boolean,
-    vehicle?: string
+    vehicle?: string,
+    /** V4 draws the car: the worker shapes the force from its torque (v4-ffb.ts) */
+    v4?: V4FfbFrame
   ): InlineFfbFrame | null {
     const link = this.worker;
     if (!link) return null;
@@ -514,7 +520,7 @@ export class WheelFfbClient {
         ? wheelRimAngleDeg(steerPad.axes[wheelSettings.steer.axis] ?? wheelSettings.steer.center, wheelSettings.steer, wheelSettings.rotationDeg)
         : null;
     const dtS = this.lastUpdateMs > 0 ? Math.min(0.1, Math.max(0, (nowMs - this.lastUpdateMs) / 1000)) : 0;
-    return { active: driving, rimDeg, dtS };
+    return v4 ? { active: driving, rimDeg, dtS, v4 } : { active: driving, rimDeg, dtS };
   }
 
   /**
@@ -522,8 +528,8 @@ export class WheelFfbClient {
    * with (the settings when they changed, the rim as read now, the time since the last frame as `update` counts it).
    * `driving` as for `update`. The worker uses it only when it steps the car in lockstep; sent every frame regardless
    */
-  beforeStep(wheelSettings: WheelSettings, pads: readonly PadLike[], nowMs: number, driving: boolean, vehicle?: string): void {
-    const f = this.prepareStep(wheelSettings, pads, nowMs, driving, vehicle);
+  beforeStep(wheelSettings: WheelSettings, pads: readonly PadLike[], nowMs: number, driving: boolean, vehicle?: string, v4?: V4FfbFrame): void {
+    const f = this.prepareStep(wheelSettings, pads, nowMs, driving, vehicle, v4);
     if (f && this.worker) this.worker.post({ type: "ffb", op: "frame", ...f });
   }
 

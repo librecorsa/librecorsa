@@ -7,7 +7,8 @@ import { getTrackInfo } from "@/lib/track-registry";
 import { formatMegabytes, useAssetProgress, type AssetTask, type ShaderWork } from "@/lib/loading/asset-progress";
 import { keyLabel } from "@/lib/input/bindings";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
-import { LiveRegion } from "@/components/ui";
+import type { PhysicsWait } from "@/lib/sim/v4-start-wait";
+import { Button, LiveRegion } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { exitDelay } from "@/components/ui/motion";
 import { usePresence } from "@/components/ui/Presence";
@@ -74,15 +75,23 @@ const shaderDetail = (tx: LoadingTranslator, work: ShaderWork | null) =>
 
 /** How long the graphics step runs before the screen says what it is and that the next visit is quicker (ms) */
 const GRAPHICS_NOTE_AFTER_MS = 1500;
+/**
+ * With everything in, the screen stays for the drive's first frames and the physics' start, under a second as a rule.
+ * Past this long it says which it waits for; past the second figure, or once the physics' start is tried again, that this
+ * takes longer than usual, with a button to load the page again (ms)
+ */
+const LAST_WORDS_AFTER_MS = 2500;
+const LAST_HELP_AFTER_MS = 12_000;
 
 /**
  * Who made what is about to load: the circuit's modder, the car's (in its credit's words: the Liana's is its
- * physics), and the game. A maker who takes donations gets a direct link plus a reminder that their Source button
- * always carries it. Left out in the Android app (store-mode.ts).
+ * physics), and the game, with a line on the modders' permission. A maker who takes donations gets a direct link plus
+ * a reminder that their Source button always carries it; those are left out in the Android app (store-mode.ts).
  */
 const MakersLines: React.FC<{ trackId: string; trackName: string; carId: CarId }> = ({ trackId, trackName, carId }) => {
   const store = useStoreBuild();
   const tx = useTranslations("menu.loading");
+  const tCredits = useTranslations("menu.credits");
   const circuit = circuitMaker(trackId);
   const car = carMaker(carId);
   const carTitle = carById(carId).title;
@@ -125,6 +134,7 @@ const MakersLines: React.FC<{ trackId: string; trackName: string; carId: CarId }
           </li>
         ))}
       </ul>
+      <p className="m-0 text-lc-ui-sm leading-snug text-lc-fog short:text-lc-caption">{tCredits("modsPermission")}</p>
       {anySupport ? (
         <p className="m-0 flex items-start gap-1.5 text-lc-ui-sm leading-snug text-lc-fog short:hidden">
           <Icon name="support" className="mt-px shrink-0 text-lc-volt" />
@@ -157,11 +167,15 @@ export interface LoadingScreenProps {
    * so it waits at nothing for the new one's rather than show the old figure and then fall back
    */
   newSession?: boolean;
+  /** Everything is in and only the physics has yet to start (v4-start-wait.ts); null when not */
+  physicsWait?: PhysicsWait | null;
   /** The camera and racing-line keys (KeyboardEvent.code) the tips name, as printed on this keyboard */
   cameraKey?: string;
   freeCameraKey?: string;
   tvCameraKey?: string;
   lineKey?: string;
+  /** Free roam: what opens its quick menu on the device in hand, as the player knows it. Its tip is then the one shown */
+  quickMenuControl?: string | null;
   /** Called once, as it goes on by itself (loaded): not inside a user gesture */
   onStart: () => void;
   /** Called once its own fade-out has finished */
@@ -189,11 +203,13 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
   ready,
   waitingFor = "track",
   newSession = false,
+  physicsWait = null,
   firstShowing,
   cameraKey,
   freeCameraKey,
   tvCameraKey,
   lineKey,
+  quickMenuControl,
   onStart,
   onDone,
   exiting,
@@ -202,7 +218,9 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
   const units = useUnits();
   const layout = useKeyLayout();
   const tx = useTranslations("menu.loading");
+  const tg = useTranslations("menu.gpuLost");
   const tips = useMemo(() => {
+    if (quickMenuControl) return [tx("tipQuickMenu", { button: quickMenuControl })];
     const base = tipsFor(
       tx,
       keyLabel(cameraKey ?? "KeyC"),
@@ -212,7 +230,7 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
     );
     return BASE_ALTITUDE_M >= 1000 ? [altitudeTip(tx, BASE_ALTITUDE_M), ...base] : base;
     // Re-run when the layout is read (its identity changes): the key names follow it; and with the language
-  }, [layout, cameraKey, freeCameraKey, tvCameraKey, lineKey, tx]);
+  }, [layout, cameraKey, freeCameraKey, tvCameraKey, lineKey, quickMenuControl, tx]);
   const [tip, setTip] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
@@ -250,6 +268,21 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
     const id = window.setTimeout(() => setGraphicsNote(true), GRAPHICS_NOTE_AFTER_MS);
     return () => window.clearTimeout(id);
   }, [preparing]);
+  // Everything in, and still not ready: what it waits for, said once that has taken a while
+  const last = fresh && progress.settled && !ready && waitingFor === "track" ? (physicsWait ? "physics" : "graphics") : null;
+  const [lastFor, setLastFor] = useState<"moment" | "while" | "long">("moment");
+  useEffect(() => {
+    setLastFor("moment");
+    if (!last) return;
+    const words = window.setTimeout(() => setLastFor("while"), LAST_WORDS_AFTER_MS);
+    const help = window.setTimeout(() => setLastFor("long"), LAST_HELP_AFTER_MS);
+    return () => {
+      window.clearTimeout(words);
+      window.clearTimeout(help);
+    };
+  }, [last]);
+  const lastSaid = lastFor === "moment" ? null : last;
+  const physicsLate = lastSaid === "physics" && (lastFor === "long" || physicsWait === "again");
   const trackInfo = getTrackInfo(track.id ?? DEFAULT_TRACK_ID);
 
   const circuit = useMemo(() => {
@@ -320,7 +353,7 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
   const lit = done ? 0 : Math.min(LIGHTS, Math.floor(shown * LIGHTS + 0.001));
   const lengthKm = (track.pointToPoint?.finishS ?? track.totalLengthM) / 1000;
   const gone = leaving || exiting;
-  const stage = stageLine(tx, tasks, waitingFor, ready, done);
+  const stage = lastSaid ? tx(lastSaid === "physics" ? "startingPhysics" : "preparingGraphics") : stageLine(tx, tasks, waitingFor, ready, done);
 
   return (
     <div
@@ -372,6 +405,17 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
             <LiveRegion politeness="polite" className={slowShaders && !ready ? undefined : "-mt-2.5"}>
               {slowShaders && !ready ? <p className="m-0 text-lc-ui-sm leading-snug text-lc-fog">{tx("slowShaders")}</p> : null}
             </LiveRegion>
+            {/* The physics long in starting: it is tried again by itself, and the page can be loaded again */}
+            <LiveRegion politeness="polite" className={physicsLate ? undefined : "-mt-2.5"}>
+              {physicsLate ? <p className="m-0 text-lc-ui-sm leading-snug text-lc-fog">{tx("startingPhysicsNote")}</p> : null}
+            </LiveRegion>
+            {physicsLate ? (
+              <div>
+                <Button variant="secondary" size="md" icon={<Icon name="refresh" />} onClick={() => window.location.reload()}>
+                  {tg("reloadPage")}
+                </Button>
+              </div>
+            ) : null}
           </>
         }
         tip={

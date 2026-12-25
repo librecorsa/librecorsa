@@ -73,6 +73,10 @@
       "hint": "Damit LibreCorsa kostenlos bleibt und die Server laufen",
       "label": "Spenden: LibreCorsa über das Spendenformular von Buy Me a Coffee unterstützen, das sich über dieser Seite öffnet"
     },
+    "discordTile": {
+      "hint": "Rennen finden, Hilfe bekommen, mit mir reden",
+      "label": "Discord: Rennen finden, Hilfe bekommen und mit mir reden"
+    },
     "whatsNew": {
       "intro": "Patch Notes und aktuelle Updates.",
       "commitLog": "Commit-Log auf GitHub",

@@ -193,21 +193,21 @@
 
   /* Text, dimmest first */
   --color-lc-dim: #5b6275; /* placeholders, disabled text */
-  --color-lc-slate: #8e96aa; /* labels, secondary text */
+  --color-lc-slate: #a1a9ba; /* labels, secondary text */
   --color-lc-fog: #c5cbd8; /* body copy on dark sheets */
   --color-lc-chalk: #f5f7fa; /* primary text */
 
   /* Shape */
-  --radius-lc-sheet: 26px; /* a sheet over the scene */
-  --radius-lc-card: 20px; /* a card inside a sheet */
-  --radius-lc-tile: 16px; /* choice tiles, content cards, rail entries, cards nested in a card */
-  --radius-lc-row: 12px; /* setting rows, wells, inputs */
-  --radius-lc-nub: 8px; /* badges, small tiles inside a row or a HUD panel */
+  --radius-lc-sheet: 16px; /* a sheet over the scene */
+  --radius-lc-card: 12px; /* a card inside a sheet */
+  --radius-lc-tile: 10px; /* choice tiles, content cards, rail entries */
+  --radius-lc-row: 8px; /* setting rows, wells, inputs */
+  --radius-lc-nub: 5px; /* badges and thumbnails */
 
   /* Depth: one shadow per level, hairline or shadow but not both for the same edge */
   --shadow-lc-pop: 0 10px 28px rgba(0, 0, 0, 0.52); /* popovers, toasts, HUD panels */
-  --shadow-lc-sheet: 0 24px 64px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --shadow-lc-focus: 0 0 0 3px rgba(204, 255, 0, 0.18); /* the cursor's halo */
+  --shadow-lc-sheet: 0 16px 40px rgba(0, 0, 0, 0.32);
+  --shadow-lc-focus: 0 0 0 2px rgba(204, 255, 0, 0.26);
 
   /*
    * Size roles (docs/DESIGN.md §3): `text-lc-ui`. A size and its line height only, so the weight, colour and face stay
@@ -357,7 +357,7 @@
     --lc-ui-zoom: 2;
   }
 }
-/* --lc-ui-scale is the player's own multiplier (Settings > Display > Interface), set on <html> by ui-prefs.ts */
+/* --lc-ui-scale is the player's own multiplier (Settings > Interface), set on <html> by ui-prefs.ts */
 .lc-ui-zoom {
   zoom: calc(var(--lc-ui-zoom) * var(--lc-ui-scale, 1));
 }
@@ -394,6 +394,13 @@ body {
 /* ---- LibreCorsa In-Race Telemetry HUD ---- */
 .hud-text-shadow {
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+/* A touch screen's menu button holds the very top-right corner (hud/TouchMenuButton.tsx, whose TOUCH_MENU_ROOM this is):
+   the layout's own group there starts under it. One the player has moved (HUD editor: `anchor` translates it) stays
+   exactly where it was put */
+[data-hud-menu-room] [data-hud-top-right]:not([style*="translate("]) {
+  margin-top: 52px;
 }
 
 @keyframes hud-fade-out {
@@ -752,13 +759,12 @@ body {
     }
   }
 
-  /* Frosted sheet floating over the live scene. Its glass (#0c0e14 at 76 %) sits between void and carbon and is no
-     token of its own; the hairline and the shadow are the kit's */
+  /* Keep text legible over the sky and bright garage lights without blurring the whole scene. */
   .lc-glass {
-    background: rgba(12, 14, 20, 0.76);
-    border: 1px solid color-mix(in srgb, var(--color-white) 9%, transparent);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    background: color-mix(in srgb, var(--color-lc-void) 86%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-white) 12%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     box-shadow: var(--shadow-lc-sheet);
   }
 
@@ -1737,14 +1743,13 @@ html[data-bmc-code] #bmc-iframe {
  * ===================================================================================================================== */
 
 /*
- * Radius roles for the parts that are pills (each a role, so a part says what it is rather than `rounded-full`), and
- * the finish: light on the top edge of a raised part, shade along the top of a recessed one. Inset, so nothing moves.
+ * Match the corners of grouped controls to their inset. Only rotary or physical controls stay circular.
  */
 @theme {
-  --radius-lc-action: 9999px; /* buttons, icon buttons, the select's trigger, toasts */
-  --radius-lc-pill: 9999px; /* segments, tabs, the rail's small links, the chosen marker that slides between them */
-  --radius-lc-track: 9999px; /* the groove a row of pills sits in */
-  --radius-lc-cap: 9999px; /* key caps */
+  --radius-lc-action: 8px; /* buttons, selects and toasts */
+  --radius-lc-pill: 6px; /* segments, tabs and their selection markers */
+  --radius-lc-track: 10px; /* the groove holding a group */
+  --radius-lc-cap: 4px; /* key caps */
   --radius-lc-knob: 9999px; /* switches and their thumbs, round step buttons, the play disc, medals */
 
   --inset-shadow-lc-edge: inset 0 1px 0 color-mix(in srgb, var(--color-lc-chalk) 6%, transparent);
@@ -2179,7 +2184,45 @@ html[data-bmc-code] #bmc-iframe {
    * be stretched) and its surface takes a little light, so the fold reads against a dark screen. As the stack opens the
    * words come back a moment after it has mostly moved.
    */
+  /* The stripe takes its colour from the icon. Keep the body neutral and the action buttons unobstructed. */
+  .lc-n-surface {
+    background: color-mix(in srgb, var(--color-lc-carbon) 97%, transparent);
+    border: 1px solid var(--color-lc-line);
+  }
+
+  .lc-n-quiet {
+    background: color-mix(in srgb, var(--color-lc-void) 92%, transparent);
+  }
+
+  .lc-n-signal {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 5px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+
+  .lc-n-quiet .lc-n-signal {
+    width: 22px;
+    height: 22px;
+    background: transparent;
+  }
+
+  .lc-n-signal::before {
+    content: "";
+    position: absolute;
+    inset-block: 6px;
+    inset-inline-start: 0;
+    width: 3px;
+    border-radius: 1px;
+    background: currentColor;
+    pointer-events: none;
+  }
+
   .lc-n-body {
+    overflow-wrap: anywhere;
     transition: opacity calc(var(--transition-duration-lc-fast) * var(--lc-motion-time)) var(--ease-lc);
   }
 

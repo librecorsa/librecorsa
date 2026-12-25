@@ -66,7 +66,9 @@ export function drivingInputOf(f: {
  * Revision of the vehicle physics. Bump it whenever a physics change makes earlier lap times incomparable: laps
  * recorded under another revision then go on another leaderboard.
  */
-export const PHYSICS_VERSION = 9;
+export const PHYSICS_VERSION = 10;
+/** The first physics version driven by V4: from here on a board takes only laps V4 drove (`LapConditions.sim`) */
+export const V4_FIRST_PHYSICS = 10;
 
 /**
  * The revision a lap in this car on this circuit is ranked under: the one its current board, ghosts, personal bests,
@@ -80,7 +82,7 @@ export function lapPhysicsVersion(vehicle: VehicleModelId | undefined, trackId: 
 /**
  * The physics revision of a car, whatever the circuit (multiplayer compares it: players on other physics can't race
  * together). The LC26 on the rigid-body engine it ships on (`lc26-engine.ts`) is another car to drive than on its older
- * engine, so its laps have a revision of their own; the older engine's laps (still driven with `?lc26engine=classic`)
+ * engine, so its laps have a revision of their own; the older engine's laps (no page drives it any more)
  * stay under `PHYSICS_VERSION`, an older board of that car. Raise the offset by ten when that car alone changes: the
  * other cars keep their boards. A version and its offset stay under CIRCUIT_REVISION_STEP.
  */
@@ -114,11 +116,13 @@ export function circuitRevision(trackId: string, physics: number = PHYSICS_VERSI
 }
 
 /**
- * A car's revision under a physics version: the version itself, and for the LC26 on its rigid-body engine and the
- * LC-LMDH, plus their offsets
+ * A car's revision under a physics version: the version itself, and for the LC26 and the LC-LMDH, plus their offsets.
+ * The LC26's older engine (`?lc26engine=classic`) only tells laps apart before V4: V4 drives the one LC26 whichever a
+ * browser has chosen
  */
 function revisionIn(physics: number, lc26Offset: number, lmdhOffset: number, vehicle?: VehicleModelId): number {
-  if (vehicle === "lc26" && lc26OnRigidBody()) return physics + lc26Offset;
+  // (the engine choice is read first: reading it is also what keeps an address's choice)
+  if (vehicle === "lc26" && (lc26OnRigidBody() || physics >= V4_FIRST_PHYSICS)) return physics + lc26Offset;
   return vehicle === "lc-lmdh" ? physics + lmdhOffset : physics;
 }
 
@@ -132,6 +136,7 @@ export const PHYSICS_VERSIONS = [
   { name: "V1", physics: 7, lc26Offset: 520, lmdhOffset: 0 },
   { name: "V2", physics: 8, lc26Offset: 530, priorLc26Offsets: [520], lmdhOffset: 10, priorLmdhOffsets: [0] },
   { name: "V3", physics: 9, lc26Offset: 530, lmdhOffset: 10 },
+  { name: "V4", physics: 10, lc26Offset: 530, lmdhOffset: 10 },
 ] as const satisfies readonly {
   name: string;
   physics: number;
@@ -246,8 +251,8 @@ export function boardChoiceOfLap(trackId: string, vehicle: VehicleModelId, revis
 }
 
 /**
- * The primary shipping physics revision for a car on a circuit: always uses the LC26's shipping rigid-body engine
- * regardless of browser URL flags (`?lc26engine=classic`). Used by Fastest Lap awards and record holders so the
+ * The primary shipping physics revision for a car on a circuit: always uses the LC26's shipping rigid-body engine,
+ * whichever a script is on (`setLc26OnRigidBody`). Used by Fastest Lap awards and record holders so the
  * hidden legacy LC26 engine never double-counts records on the same circuit.
  */
 export function shippingLapPhysicsVersion(vehicle: VehicleModelId, trackId: string): number {
@@ -264,6 +269,10 @@ export function isCurrentLapPhysics(vehicle: VehicleModelId, revision: number, t
   if (vehicle === "lc-lmdh") return revision === base + LC_LMDH_OFFSET;
   return revision === base || (vehicle === "lc26" && revision === base + LC26_RIGID_BODY_OFFSET);
 }
+
+/** A lap of the physics its car and circuit are on now: not one of an earlier version, nor one that names none */
+export const isLapOfCurrentPhysics = (rec: Pick<LapRecording, "trackId" | "vehicle" | "conditions">): boolean =>
+  rec.conditions !== undefined && isCurrentLapPhysics(rec.vehicle, rec.conditions.physicsVersion, rec.trackId);
 
 /** What a lap was driven with. Laps are only ranked against laps driven under the same class (`lapBoardClass`) */
 export interface LapConditions {
@@ -295,6 +304,16 @@ export interface LapConditions {
    * laps with damage on. Not part of the board class. Absent on laps recorded before it was kept: unknown, never "on"
    */
   damage?: boolean;
+  /**
+   * Driven on the V4 physics from its first moment to its last. From `V4_FIRST_PHYSICS` on, a board takes no other lap
+   * (`lapGoesOnBoards`, cloudflare/api/lap-check.ts). Absent on laps from before V4
+   */
+  sim?: "v4";
+  /**
+   * The V4 build's own physics revision the lap was driven on (`v4_physics_revision()`), kept so a later change to one
+   * car or circuit can tell its laps apart. Absent on laps from before V4
+   */
+  simRev?: number;
 }
 
 /** Mean water on the racing line (mm) from which a lap counts as wet */
@@ -313,6 +332,9 @@ export function lapConditionsNow(c: {
   fixedSetup?: boolean;
   /** Car damage is judged right now (`LapConditions.damage`); absent: not known */
   damage?: boolean;
+  /** The V4 physics drives the car (`LapConditions.sim`), and on which revision (`LapConditions.simRev`) */
+  sim?: "v4";
+  simRev?: number;
 }): LapConditions {
   return {
     assists: c.assists,
@@ -322,6 +344,7 @@ export function lapConditionsNow(c: {
     physicsVersion: lapPhysicsVersion(c.vehicle, c.trackId),
     ...(c.fixedSetup ? { fixedSetup: true as const } : {}),
     ...(c.damage !== undefined ? { damage: c.damage } : {}),
+    ...(c.sim === "v4" ? { sim: "v4" as const, ...(c.simRev !== undefined ? { simRev: c.simRev } : {}) } : {}),
   };
 }
 
@@ -337,6 +360,9 @@ export const TYRE_COMPOUNDS: readonly TireCompound[] = TIRE_COMPOUNDS;
 export function lapBoardClass(c: LapConditions): string {
   return `p${c.physicsVersion}-${c.assists}-${c.realism}-${c.surface}`;
 }
+
+/** The largest V4 revision a lap may name */
+const MAX_SIM_REVISION = 999_999;
 
 /** Validates untrusted conditions; null when absent or malformed */
 export function parseLapConditions(raw: unknown): LapConditions | null {
@@ -354,6 +380,11 @@ export function parseLapConditions(raw: unknown): LapConditions | null {
   if (r.fixedSetup === true) out.fixedSetup = true;
   // Optional too: anything but a plain true or false reads as not known
   if (typeof r.damage === "boolean") out.damage = r.damage;
+  // Kept wherever the lap goes (a saved best, an exported file): a board takes a lap only with it
+  if (r.sim === "v4") {
+    out.sim = "v4";
+    if (typeof r.simRev === "number" && Number.isInteger(r.simRev) && r.simRev >= 1 && r.simRev <= MAX_SIM_REVISION) out.simRev = r.simRev;
+  }
   return out;
 }
 
@@ -436,6 +467,13 @@ export interface LapRecording {
    * that says it (cloudflare/api/lap-check.ts)
    */
   wallHit?: true;
+  /**
+   * The sim ran behind the real clock during the lap (a device that can't keep up drives in slow motion, which makes the
+   * lap easier): kept as a local best and ghost like any lap, never sent to a board or the weekly challenge
+   * (`lapGoesOnBoards`); the boards refuse a lap that says it (cloudflare/api/lap-check.ts). Absent: it kept up, or the
+   * build didn't measure it
+   */
+  slowSim?: true;
 }
 
 /**
@@ -469,10 +507,20 @@ export const lapModCar = (rec: Pick<LapRecording, "trackId" | "mod" | "modCar">)
 
 /**
  * Whether a lap may go on the online boards and the weekly challenge: never one with mod content in it, nor one in a car
- * with no board (`OFF_BOARD_VEHICLES`), nor one with a hard barrier hit (`LapRecording.wallHit`)
+ * with no board (`OFF_BOARD_VEHICLES`), nor one with a hard barrier hit (`LapRecording.wallHit`), nor one driven in slow
+ * motion (`LapRecording.slowSim`), nor one under today's
+ * revision that V4 did not drive (`lapOffPhysics`). `submitLap` and `postLap` (leaderboard.ts, board-queue.ts), the only
+ * ways a lap goes up, refuse a lap this says no to
  */
-export const lapGoesOnBoards = (rec: Pick<LapRecording, "trackId" | "mod" | "vehicle" | "wallHit">): boolean =>
-  !lapHasModContent(rec) && !OFF_BOARD_VEHICLES.has(rec.vehicle) && rec.wallHit !== true;
+export const lapGoesOnBoards = (rec: Pick<LapRecording, "trackId" | "mod" | "vehicle" | "wallHit" | "slowSim" | "conditions">): boolean =>
+  !lapHasModContent(rec) && !OFF_BOARD_VEHICLES.has(rec.vehicle) && rec.wallHit !== true && rec.slowSim !== true && !lapOffPhysics(rec);
+
+/**
+ * A lap under the revision its board takes now that does not say V4 drove it: the old physics under today's number. A
+ * lap of an older revision is not one (`isCurrentLapPhysics` turns it down with its own words)
+ */
+export const lapOffPhysics = (rec: Pick<LapRecording, "trackId" | "vehicle" | "conditions">): boolean =>
+  rec.conditions?.sim !== "v4" && isLapOfCurrentPhysics(rec);
 
 /** A corner of the lap: the lowest speed through it, and the best seen on earlier laps */
 export interface CornerStat {
@@ -491,6 +539,8 @@ export interface LapSummaryData {
   valid: boolean;
   /** The lap was deleted for barrier contact (riding the wall; on a hill climb, any touch): the card says so */
   wallContact?: boolean;
+  /** A hill climb's run that crossed the start line without a standing start (run-start.ts): the card says so */
+  rollingStart?: boolean;
   /**
    * The car hit a barrier hard during the lap (`LapRecording.wallHit`): still valid here (a best, a ghost), never sent
    * to a board; the card says so
@@ -532,6 +582,8 @@ export interface LeaderboardEntry {
   setup?: SharedCarSetup;
   /** A local best with a hard barrier hit (`LapRecording.wallHit`): it never goes on a board */
   wallHit?: true;
+  /** A local best driven in slow motion (`LapRecording.slowSim`): it never goes on a board */
+  slowSim?: true;
   /** A local best with mod content (`LapRecording.mod`): it never goes on a board */
   mod?: true;
   /** The mod car of a local best driven in one (`LapRecording.modCar`): listed as that car, not its vehicle model */

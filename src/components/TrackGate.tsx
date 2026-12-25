@@ -20,6 +20,7 @@ let bootModules: Promise<{
   tracks: typeof import("@/lib/track-registry");
   cars: typeof import("@/lib/cars/car-registry");
   mods: typeof import("@/lib/mods/mod-loader");
+  start: typeof import("@/lib/loading/start-files");
 }> | null = null;
 /** Loads the heavy track/car/mod registries in parallel with the simulator so TrackGate's initial JS stays tiny */
 const loadBootModules = () =>
@@ -27,7 +28,8 @@ const loadBootModules = () =>
     import("@/lib/track-registry"),
     import("@/lib/cars/car-registry"),
     import("@/lib/mods/mod-loader"),
-  ]).then(([tracks, cars, mods]) => ({ tracks, cars, mods })));
+    import("@/lib/loading/start-files"),
+  ]).then(([tracks, cars, mods, start]) => ({ tracks, cars, mods, start })));
 /**
  * `?perf=1`: the load report (render/load-profiler.ts). It ships inert in the simulator's chunks (drive-session,
  * scene-builder, the simulator shell and PerfReportCard import it); imported here on demand so TrackGate's own script
@@ -282,11 +284,17 @@ export const TrackGate: React.FC = () => {
     setError(null);
     // `?perf=1`: the load report's module in hand before the pick lands, so its new run starts before the remount
     const profiler = perfRequested() ? await loadProfiler() : null;
-    const { tracks } = await loadBootModules();
+    const { tracks, start } = await loadBootModules();
     if (req !== requestRef.current) return;
+    // A free-roam map on a phone, tablet or headset is not started (free-roam.ts freeRoamFits): the page would run out of memory
+    const tooBig = tracks.isFreeRoamMap(id) && mobileClassGpu();
     try {
+      if (tooBig) throw new Error(`${id} needs more memory than this device's browser has`);
       const info = await tracks.activateTrack(id, opts);
       if (req !== requestRef.current) return;
+      // The page's first circuit: its models start downloading while the simulator is still built. Once its script is
+      // in (the models would take its bandwidth), which it usually is by now
+      if (trackIdRef.current === null) void loadSimulator().then(start.fetchStartFiles).catch(() => {});
       // `?perf=1`: the mounted circuit is about to change, so a new load report starts, timed from the pick
       if (profiler && trackIdRef.current !== null && info.id !== trackIdRef.current) profiler.noteCircuitPick(pickedAtMs);
       if (info.id !== trackIdRef.current) beginTrackLoad(browserStore(), info.id, Date.now());
@@ -298,7 +306,7 @@ export const TrackGate: React.FC = () => {
       if (current !== null) {
         // A failed load never replaces the active circuit: the one in use stays, as it is
         console.warn(`Track switch failed, staying on ${current}:`, err);
-        setError(tr("game.trackGate.loadFailedStaying", { circuit: tracks.getTrackInfo(current).name }));
+        setError(tooBig ? tr("game.trackGate.freeRoamDevice") : tr("game.trackGate.loadFailedStaying", { circuit: tracks.getTrackInfo(current).name }));
         return;
       }
       // The first load has nothing to stay on: the default circuit, fetched as every circuit is
@@ -317,7 +325,7 @@ export const TrackGate: React.FC = () => {
       if (req !== requestRef.current) return;
       trackIdRef.current = fallback;
       setTrackId(fallback);
-      setError(tr("game.trackGate.loadFailedDefault", { circuit: tracks.getTrackInfo(fallback).name }));
+      setError(tooBig ? tr("game.trackGate.freeRoamDevice") : tr("game.trackGate.loadFailedDefault", { circuit: tracks.getTrackInfo(fallback).name }));
     }
   }, []);
 

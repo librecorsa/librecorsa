@@ -15,6 +15,7 @@ import { vehicleModelSpec } from "@/lib/cars/vehicle-models";
 import { getActiveTrackData, getActiveTrackMetadata } from "@/lib/track-data";
 import { AUTOPILOT_REF_BASE, LINE_CHECK_REF_BASE } from "./qualifying";
 import type { SimulatorCar } from "./simulator-car";
+import { v4LapS } from "./v4-lap-times";
 
 /** The step the copy is driven at (s) */
 const DT_S = 1 / 120;
@@ -38,6 +39,13 @@ export class ReferenceLap {
     const track = getActiveTrackData();
     this.key = `${track.id ?? ""}|${vehicle}`;
     const check = getActiveTrackMetadata().aiPlans?.[vehicle];
+    const own = v4LapS(track.id, vehicle);
+    // V4's own lap where there is no line check's, or it is more than 1 % off it
+    if (own !== null && !(check?.ok && check.physicsLapS > 0 && Math.abs(own / check.physicsLapS - 1) <= 0.01)) {
+      this.lapMs = Math.round(own * 1000);
+      this.base = AUTOPILOT_REF_BASE;
+      return;
+    }
     if (check?.ok && check.physicsLapS > 0) {
       this.lapMs = Math.round(check.physicsLapS * 1000);
       this.base = LINE_CHECK_REF_BASE;

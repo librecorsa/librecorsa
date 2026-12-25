@@ -44,14 +44,6 @@
     "assistedHint": "Bis „Lichter aus“ in der Startaufstellung gehalten",
     "manualHint": "Kupplung und Drehzahl halten, bei „Lichter aus“ loslassen (+5 s / +10 s Frühstartstrafe)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "Kein Reifenverschleiß, nachsichtige Reifentemperaturen, mildere Nässe",
-    "standard": "Standard",
-    "standardDetail": "Reifenverschleiß an, abgeschwächte Reifentemperaturen, Großteil der Nässe",
-    "full": "Voll",
-    "fullDetail": "Komplettes Reifen- und Nässemodell, kalte Reifen und Bremsen beim Verlassen der Box"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Formel",
@@ -181,6 +173,7 @@
       "trialLimits": "Diese Runde hat die Streckenlimits verletzt",
       "trialWall": "Diese Runde wurde wegen Bandenberührung gestrichen",
       "wallHit": "Diese Runde hatte einen harten Mauerkontakt und bleibt außerhalb der Online-Bestenlisten",
+      "slowSim": "Diese Runde lief auf diesem Gerät langsamer als in Echtzeit, deshalb kommt sie nicht in die Online-Bestenlisten",
       "trialAutopilot": "Der Autopilot ist einen Teil dieser Runde gefahren"
     }
   },
@@ -285,7 +278,7 @@
     "proto": "Prototypen",
     "protoDetail": "Geschlossene Räder · hoher Abtrieb · TC",
     "stock": "Stock Car",
-    "stockDetail": "Gitterrohrrahmen · V8 · Slicks",
+    "stockDetail": "Gitterrohrrahmen · Hinterradantrieb",
     "classic": "Klassische GT & Tourenwagen",
     "classicDetail": "Sportprototypen, Group 4, Group A und JGTC · 1966–1998",
     "road": "Straßenautos",
@@ -311,7 +304,8 @@
     "permanent": "Permanent",
     "street": "Stadtkurs",
     "oval": "Oval",
-    "hillclimb": "Bergrennen"
+    "hillclimb": "Bergrennen",
+    "freeroam": "Freie Fahrt"
   },
   "livery": {
     "grid2026": "Grid 2026",
@@ -369,6 +363,8 @@
     "headlightFlash": "Lichthupe (halten)",
     "pitLimiter": "Boxenlimiter",
     "towToPit": "In die Boxengasse abschleppen (halten)",
+    "backOnRoad": "Zurück auf die Straße (Freie Fahrt)",
+    "quickMenu": "Schnellmenü (Freie Fahrt)",
     "tearOff": "Visier-Abreißfolie",
     "extraA": "Zusatzschalter A",
     "extraB": "Zusatzschalter B",
@@ -406,6 +402,8 @@
     "headlightFlash": "Lichthupe (halten)",
     "pitLimiter": "Boxenlimiter",
     "towToPit": "In die Boxengasse abschleppen (halten)",
+    "backOnRoad": "Zurück auf die Straße (Freie Fahrt)",
+    "quickMenu": "Schnellmenü (Freie Fahrt)",
     "tearOff": "Visier-Abreißfolie",
     "extraA": "Zusatzschalter A",
     "extraB": "Zusatzschalter B",
@@ -472,6 +470,8 @@
     "formulaDetail": "Rennturm, Zeitenfelder, Energieanzeige, Autostatus",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Zeitentafel, Relativ, Radar, Instrumente, Reifen",
+    "simTelemetry": "Telemetrie",
+    "simTelemetryDetail": "Physikwerte an den Rändern: Reifen, Auto, Hybrid, Hilfen, Runde",
     "tinypedalDetail": "Telemetrie-Balken, Spurkurve, Relativ und Kraftstoff",
     "irdashiesDetail": "Wertung, Rundentimer, Eingaben und Schaltlichter",
     "racevisionDetail": "Wertung, Relativ, Eingabeanzeige und Graph",
@@ -551,6 +551,8 @@
     "gearSet": "Getriebesatz",
     "frontThirdPacker": "Hub-Packer vorne",
     "rearThirdPacker": "Hub-Packer hinten",
+    "frontThirdInerter": "Hub-Inerter vorne",
+    "rearThirdInerter": "Hub-Inerter hinten",
     "frontBrakeDucts": "Bremsbelüftung vorne",
     "rearBrakeDucts": "Bremsbelüftung hinten",
     "radiatorOpening": "Kühleröffnung",
@@ -562,6 +564,8 @@
     "rearRebound": "Zugstufe hinten",
     "frontFastRebound": "Schnelle Zugstufe vorne",
     "rearFastRebound": "Schnelle Zugstufe hinten",
+    "frontDamperKnee": "Dämpferknick vorne",
+    "rearDamperKnee": "Dämpferknick hinten",
     "frontThirdSpring": "Hubfeder vorne",
     "rearThirdSpring": "Hubfeder hinten",
     "frontThirdBump": "Hub-Druckstufe vorne",
@@ -601,6 +605,8 @@
     "diffMidCorner": "Diff Kurvenmitte",
     "diffPower": "Diff Zugstufe",
     "diffCoast": "Diff Schub",
+    "diffPowerRamp": "Diff-Rampe Zug",
+    "diffCoastRamp": "Diff-Rampe Schub",
     "finalDrive": "Achsübersetzung",
     "rearSprocket": "Kettenrad hinten",
     "turboBoost": "Ladedruck",
@@ -778,6 +784,10 @@
       "more": "Rad setzt nach Kerbs langsamer wieder auf",
       "less": "Rad fällt schnell zurück"
     },
+    "damperKnee": {
+      "more": "Straffer über Wellen und Kerbs, mehr Abstützung",
+      "less": "Gibt über Kerbs früher nach, weniger Abstützung"
+    },
     "ductFront": {
       "more": "Kühlere Vorderbremsen, mehr Luftwiderstand",
       "less": "Heißere Vorderbremsen, weniger Luftwiderstand"
@@ -801,6 +811,10 @@
     "heavePacker": {
       "more": "Mehr Federweg bis zum Packer",
       "less": "Der Packer stützt den Unterboden früher"
+    },
+    "heaveInerter": {
+      "more": "Ruhigere Plattform über Wellen und Kerbs, reagiert träger",
+      "less": "Plattform reagiert schneller, Unterboden bewegt sich mehr"
     },
     "cornerPacker": {
       "more": "Die Anschläge greifen früher, flacher in Kurven",
@@ -837,6 +851,14 @@
     "diffCoast": {
       "more": "Stabil beim Bremsen und Lupfen, lenkt träger ein",
       "less": "Lenkt spitzer ein, nervöseres Heck"
+    },
+    "diffRampPower": {
+      "more": "Weniger Sperre unter Last, freiere Ausfahrt, Innenrad kann durchdrehen",
+      "less": "Mehr Sperre unter Last, stärkerer Vortrieb, kann schieben"
+    },
+    "diffRampCoast": {
+      "more": "Weniger Sperre im Schub, schärferes Einlenken, lockeres Heck",
+      "less": "Mehr Sperre im Schub, stabile Anfahrt, lenkt zäher ein"
     },
     "finalDrive": {
       "more": "Kürzer übersetzt: schnellerer Antritt, weniger Spitze",
@@ -906,6 +928,8 @@
     "lapDeleted": "Runde gestrichen",
     "wallDeleted": "Wandkontakt · Runde gestrichen",
     "touchedBarrierBeforeLine": "Vor der Linie die Bande berührt",
+    "startBackedUp": "Zurückgesetzt · Lauf zählt nicht",
+    "startFromSpot": "Wieder am Startpunkt anhalten oder neu starten",
     "limitsDeleted": "Streckenlimits · Runde gestrichen",
     "offBeforeLine": "Vor der Linie neben der Strecke",
     "nextLapToo": "Nächste Runde auch",
@@ -1142,6 +1166,7 @@
     "launchTouch": "Gas halten zum Losfahren",
     "launchKey": "{key} halten zum Losfahren · Esc Menü",
     "noRacesOnHillClimb": "Keine Rennen bei einem Bergrennen",
+    "noRacesInFreeRoam": "Keine Rennen in der freien Fahrt",
     "backToRaces": "Zurück zu den Rennen",
     "backToCareer": "Zurück zur Karriere",
     "restartMulligan": "{count, plural, one {Kostet einen Mulligan: # übrig} other {Kostet einen Mulligan: # übrig}}",
@@ -1151,6 +1176,8 @@
     "racingLineHeld": "Der Host hat die Ideallinie für diesen Raum festgelegt",
     "webgpuFallback": "Ultra konnte WebGPU hier nicht starten, daher ist vorerst Hoch aktiv",
     "webgpuFirefox": "Ultras WebGPU läuft in Firefox noch nicht, daher ist Hoch aktiv",
+    "slowDevice": "Dieses Gerät kommt mit so vielen Autos nicht mit. Niedrigere Grafik kann helfen.",
+    "slowDeviceCustom": "Dieses Gerät kommt mit so vielen Autos nicht mit. Fahre mit weniger Autos.",
     "preparingLights": "Die Beleuchtung wird für die neuen Bedingungen vorbereitet …",
     "preparingCar": "Das Auto wird vorbereitet…",
     "preparingGraphics": "Die neue Grafik wird vorbereitet…",
@@ -1187,6 +1214,7 @@
     "weakGpu": "Grafik für diese Grafikkarte auf Niedrig mit Automatischer Qualität gesetzt. Du kannst das in den Einstellungen ändern.",
     "loadFailedStaying": "Laden der Strecke fehlgeschlagen. {circuit} bleibt geladen.",
     "loadFailedDefault": "Laden der Strecke fehlgeschlagen. {circuit} geladen.",
+    "freeRoamDevice": "Freie Fahrt braucht einen Computer. Die Stadt belegt mehr Speicher, als Handys, Tablets und Headsets dafür haben.",
     "loadCrashedDefault": "{failed} konnte nicht fertig geladen werden. Stattdessen wurde {circuit} geöffnet.",
     "loadCrashedLow": "Grafik auf Niedrig gesetzt, nachdem das letzte Laden unerwartet abgebrochen wurde.",
     "noCircuitsTitle": "Keine Strecken in dieser Kopie",

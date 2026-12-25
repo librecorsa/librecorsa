@@ -78,6 +78,59 @@ export function fontMetrics(font: string): FontMetrics {
   const narrow = /^(f2004|audi_vln)/.test(name) ? 0.78 : 1;
   return { segments: false, digitH: 0.68, lift: 0.22, advance: SANS_DIGIT_EM * narrow * 1.05, narrow, inset: 0.12 };
 }
+
+/**
+ * Fonts whose sheet leaves most of its cell empty: how tall the digits are and how far above POSITION they stand
+ * (measured on the mod's own sheet), and how far inside POSITION a right-aligned text ends, all in text heights. Their
+ * items carry a SIZE several times their digits' height.
+ */
+const SMALL_IN_CELL: Readonly<Record<string, { digitH: number; lift: number; inset: number }>> = {
+  // The Formula Renault 3.5's: 47 px digits at the top of a 256 px cell. Its boxes end 1-2 mm inside their POSITIONs
+  formularenault35font: { digitH: 0.184, lift: 0.773, inset: 0.16 },
+};
+
+/**
+ * `item` as this module's own fonts set it: one in a `SMALL_IN_CELL` font with the SIZE and line that put the same
+ * digits in the same place, and a left-aligned gear in the window on the other side of its POSITION (the Formula
+ * Renault 3.5's and the MP4-13's, the only two: drawn from POSITION on, both stood beside their window)
+ */
+export function atDrawnSize(item: AcDigitalItem): AcDigitalItem {
+  const font = fontMetrics(item.font);
+  const cell = SMALL_IN_CELL[item.font.toLowerCase()];
+  let { size, align } = item;
+  let [x, y] = item.position;
+  if (cell) {
+    size = (item.size * cell.digitH) / font.digitH;
+    y += cell.lift * item.size - font.lift * size;
+    if (align === "RIGHT") x += cell.inset * item.size;
+  }
+  if (item.type === "GEAR" && align === "LEFT") {
+    align = "CENTER";
+    x += (font.advance / 2) * size;
+  }
+  return size === item.size && align === item.align ? item : { ...item, size, align, position: [x, y, item.position[2]] };
+}
+
+/** How near the steering wheel's pivot an item's node must be to be the wheel's own (m) */
+const SAME_NODE_M = 0.001;
+
+/**
+ * A car's items with the ones drawn on the steering wheel's own node put on the wheel, so they turn with it: the porter
+ * hands over a text on a part of the wheel as STEER, and one on the wheel's node itself (the Formula Renault 3.5's) as
+ * BODY. `steer` is the rig's STEER node at rest, beside the BODY.
+ */
+export function onWheelNode(items: readonly AcDigitalItem[], steer: THREE.Object3D): AcDigitalItem[] {
+  steer.updateMatrix();
+  const toSteer = steer.matrix.clone().invert();
+  const at = new THREE.Vector3();
+  return items.map((item) => {
+    if (item.attach !== "BODY" || item.frame.length !== 16) return item;
+    const frame = new THREE.Matrix4().fromArray(item.frame);
+    if (at.setFromMatrixPosition(frame).distanceTo(steer.position) > SAME_NODE_M) return item;
+    return { ...item, attach: "STEER", frame: frame.premultiply(toSteer).toArray() };
+  });
+}
+
 /** A text's quad's width, in text heights: its widest text and the margins */
 function quadWidth(item: AcDigitalItem): number {
   return Math.ceil((maxChars(item) * fontMetrics(item.font).advance + 2 * MARGIN_X) * PX) / PX;
@@ -240,7 +293,8 @@ export class AcDigitalItems {
     if (typeof document !== "undefined") {
       /** The wheel's own meshes, for the bound on a text's height (found once, before any text is added) */
       let surfaces: THREE.Mesh[] | null = null;
-      for (const listed of items) {
+      for (const given of items) {
+        const listed = atDrawnSize(given);
         const host = listed.attach === "BODY" ? body : steer;
         if (!host || listed.frame.length !== 16 || !(listed.size > 0)) continue;
         let item = listed;

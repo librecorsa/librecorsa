@@ -33,6 +33,12 @@ export const DETAIL_LAYER = 11;
  */
 export const PORTED_OPPONENT_MICRO = false;
 
+/**
+ * Render layer of a city's buildings and trees as the mirrors and the cars' reflection probe see them (all round the
+ * car, a level lighter): the view camera draws its own set of them, on DETAIL_LAYER (city-scenery.ts)
+ */
+export const CITY_AROUND_LAYER = 13;
+
 /** Render layer of the headset's HUD panel (vr/vr-hud.ts): the headset's camera alone draws it, no probe or mirror */
 export const VR_HUD_LAYER = 12;
 

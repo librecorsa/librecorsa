@@ -48,10 +48,15 @@ let shaderWork: ShaderWork | null = null;
 export type AssetHint = "slowShaders";
 let hint: AssetHint | null = null;
 
-/** Fallback sizes when the response carries no Content-Length (e.g. gzip on GitHub Pages) */
 /** Tasks that never call progress(): only begin() and done() */
 const NO_BYTE_PROGRESS: ReadonlySet<AssetTaskId> = new Set(["shaders"]);
+/**
+ * Nor does a model being unpacked, its bytes all in: a city's takes a slow machine longer than a download may sit idle,
+ * and there is no driving without the circuit's
+ */
+const unpacking = (t: AssetTask) => t.id === "track" && t.loadedBytes > 0 && t.loadedBytes >= t.totalBytes;
 
+/** Fallback sizes when the response carries no Content-Length (e.g. gzip on GitHub Pages) */
 const KNOWN_BYTES: Record<AssetTaskId, number> = {
   track: 20_225_944,
   car: 15_297_076,
@@ -195,13 +200,21 @@ export const assetProgress = {
       // The shader warm-up reports no byte progress, so silence there is not a stall: a slow GPU can compile for
       // longer than a download may sit idle. It still gets a (much longer) limit, so a hung compile cannot hold the
       // loading screen forever
-      const limitMs = NO_BYTE_PROGRESS.has(id) ? stallMs * 4 : stallMs;
+      const limitMs = NO_BYTE_PROGRESS.has(id) || unpacking(task) ? stallMs * 4 : stallMs;
       if (task.status === "loading" && t - task.lastProgressMs > limitMs) {
         this.fail(id);
         any = true;
       }
     }
     return any;
+  },
+  /** The models' bytes are coming in: some have within the last `withinMs` */
+  arriving(withinMs = 5000): boolean {
+    const t = now();
+    return ORDER.some((id) => {
+      const task = tasks[id];
+      return !NO_BYTE_PROGRESS.has(id) && task.status === "loading" && task.loadedBytes < task.totalBytes && t - task.lastProgressMs < withinMs;
+    });
   },
   get(): AssetProgressSnapshot {
     return snapshot;

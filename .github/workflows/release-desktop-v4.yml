@@ -1,0 +1,119 @@
+# The Rust desktop launcher and native sidecar (crates/lc-desktop, the `librecorsa` binary), built per platform with
+# its version stamped in (LIBRECORSA_VERSION, lc-desktop's RELEASE_VERSION) and tested on each, its binaries kept as
+# workflow artifacts. Nothing is signed or published here yet: the Windows build moves to SignPath once its artifact
+# configuration takes the single librecorsa.exe (docs/apps.md), and until then release-launcher.yml (launcher-v* tags)
+# keeps shipping the Go launcher.
+
+name: Release Desktop V4
+
+on:
+  push:
+    tags:
+      - "desktop-v4-*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stamp into the build (MAJOR.MINOR.PATCH); empty takes package.json's
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-desktop-v4-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: lc-desktop (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            exe: librecorsa
+            test: true
+          # Cross-built on the arm64 runner; its tests run on the native legs
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            exe: librecorsa
+            test: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: librecorsa.exe
+            test: true
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            exe: librecorsa
+            test: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v4-* ]]; then
+            version="${GITHUB_REF_NAME#desktop-v4-}"
+          elif [[ -n "$INPUT_VERSION" ]]; then
+            version="$INPUT_VERSION"
+          else
+            version="$(node -p "require('./package.json').version")"
+          fi
+          if ! [[ "$version" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$version is not a version (MAJOR.MINOR.PATCH)"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "LIBRECORSA_VERSION=$version" >> "$GITHUB_ENV"
+          echo "lc-desktop $version"
+
+      - name: Rust toolchain
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+          rustc --version --verbose
+
+      - name: Test
+        if: matrix.test
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo test -p lc-desktop --target "$TARGET"
+
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          LIBRECORSA_VERSION="$VERSION" cargo build -p lc-desktop --release --target "$TARGET"
+          ls -l "target/$TARGET/release/${{ matrix.exe }}"
+
+      - name: Check the stamped version
+        if: matrix.test
+        env:
+          TARGET: ${{ matrix.target }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          said="$("target/$TARGET/release/$EXE" --version)"
+          echo "$said"
+          [[ "$said" == *"$VERSION"* ]] || { echo "::error::the build says '$said', not $VERSION"; exit 1; }
+
+      - name: Upload the binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: lc-desktop-${{ env.VERSION }}-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/${{ matrix.exe }}
+          if-no-files-found: error
+          retention-days: 30

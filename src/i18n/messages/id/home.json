@@ -73,6 +73,10 @@
       "hint": "Agar LibreCorsa tetap gratis dan servernya tetap jalan",
       "label": "Donasi: dukung LibreCorsa lewat formulir tip Buy Me a Coffee, yang terbuka di atas halaman ini"
     },
+    "discordTile": {
+      "hint": "Cari balapan, minta bantuan, ngobrol dengan saya",
+      "label": "Discord: cari balapan, minta bantuan, dan ngobrol dengan saya"
+    },
     "whatsNew": {
       "intro": "Catatan patch dan pembaruan terbaru.",
       "commitLog": "Log commit di GitHub",

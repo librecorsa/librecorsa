@@ -11,6 +11,8 @@ export interface PoolLiverySurface {
   atlas: { value: THREE.Texture };
   enabled: { value: number };
   carbon: { value: number };
+  /** On (1): the livery draws its rear wing in its own panel (`CarSkin.wingPanel`); the pool marks its tile's width negative */
+  wingPanel?: { value: number };
   frame: { value: THREE.Matrix4 };
   /** The painter and model whose surfaces can share a material (with the frame and the coat) */
   family: string;
@@ -56,7 +58,8 @@ export function poolLiveryFrameKey(material: THREE.Material): string | null {
 
 /**
  * The pool's vertex additions: the instance's tile and its packed specular and carbon (opponent-instanced-pool.ts has
- * the layout). A zero tile is no livery on (the base colours)
+ * the layout). A zero tile is no livery on (the base colours); a negative width, a livery that draws its wing in its own
+ * panel (`PoolLiverySurface.wingPanel`)
  */
 export const POOL_LIVERY_VERTEX: readonly [string, string][] = [
   ["#include <common>", "#include <common>\nattribute vec4 aLcLivTile;\nattribute float aLcPoolSc;\nvarying vec4 vLcLivTile;\nvarying vec2 vLcLiv;"],
@@ -76,7 +79,7 @@ export function poolLiveryFragment(source: string, names: { atlas: string; enabl
     .replace(`uniform float ${names.carbon};\n`, "")
     .replace(
       `uniform sampler2D ${names.atlas};`,
-      `uniform sampler2D ${names.atlas};\nvarying vec4 vLcLivTile;\nvarying vec2 vLcLiv;\nvec4 lcLivSheet( vec2 uv ) {\n\treturn texture2D( ${names.atlas}, vLcLivTile.xy + uv * vLcLivTile.zw );\n}`
+      `uniform sampler2D ${names.atlas};\nvarying vec4 vLcLivTile;\nvarying vec2 vLcLiv;\nvec4 lcLivSheet( vec2 uv ) {\n\treturn texture2D( ${names.atlas}, vLcLivTile.xy + uv * vec2( abs( vLcLivTile.z ), vLcLivTile.w ) );\n}`
     );
   out = out.split(`texture2D( ${names.atlas}, ${names.clamp}`).join(`lcLivSheet( ${names.clamp}`);
   out = out.split(names.enabled).join("vLcLiv.x").split(names.carbon).join("vLcLiv.y");
