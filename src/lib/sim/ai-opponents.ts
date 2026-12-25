@@ -5226,15 +5226,20 @@ export class AiOpponentField implements AiRace {
    */
   public lockAidsInYellow = true;
 
-  /** A car's overtaking aids are closed: the rules say so and it is inside someone else's yellow zone, or before a rolling start's green flag */
+  /**
+   * A car's overtaking aids are closed: the rules say so and it is inside someone else's yellow zone, or before a rolling
+   * start's green flag. The zone is judged where the field has the car (`fieldSimOf`): in a V4 field the session's car is
+   * not where the player is
+   */
   public aidsLockedFor(sim: SimulatorCar): boolean {
     if (this.rollingFormation) return true;
     if (sim.overtakingRules === 'drs-rear' && this.phase === 'racing' && this.wetDrsLockout.locked) return true;
     if (!this.lockAidsInYellow || this.phase !== 'racing') return false;
     if (this.vscActive) return true;
     if (this.yellowS.length === 0) return false;
-    const car = this.cars.find((c) => c.sim === sim);
-    return this.yellowLevelAt(sim.sMeters, car) > 0;
+    const run = this.fieldSimOf(sim);
+    const car = this.cars.find((c) => c.sim === run);
+    return this.yellowLevelAt(run.sMeters, car) > 0;
   }
 
   /** Tracks wet-to-dry DRS re-enable countdown for 2011–2025 rear-flap DRS races */
