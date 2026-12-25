@@ -268,6 +268,27 @@ fn race_control_judges_the_follower_at_the_detection_line() {
     assert!(!lead_extra_lap1);
 }
 
+#[test]
+fn v4_takes_the_pages_verdict_at_the_detection_line() {
+    // A follower 0.25 s behind the car ahead: the crate's own judge gives it Overtake, the page's word outranks it
+    for (page, earned) in [(r#"{}"#, true), (r#"{"detectionOk": false}"#, false), (r#"{"detectionOk": true}"#, true)] {
+        let mut w = world(PhysicsModel::V4, r#"{"session": "race"}"#, &[DETECTION_M - 20.0, DETECTION_M - 5.0], 60.0, false);
+        w.set_race_control_json(0, page).unwrap();
+        for _ in 0..400 {
+            step(&mut w, pedals(FLAT_OUT, 0.0));
+        }
+        assert!(w.cars()[0].energy.detection_at.is_some(), "crossed the Detection Line");
+        assert_eq!(w.cars()[0].energy.earned, earned, "{page}");
+    }
+    // Alone on the road, as an online room's car is to this sim: only the page knows of the car ahead
+    let mut w = world(PhysicsModel::V4, r#"{"session": "race"}"#, &[DETECTION_M - 20.0], 60.0, false);
+    w.set_race_control_json(0, r#"{"detectionOk": true}"#).unwrap();
+    for _ in 0..400 {
+        step(&mut w, pedals(FLAT_OUT, 0.0));
+    }
+    assert!(w.cars()[0].energy.earned);
+}
+
 /// The AI track from a circuit's track data (as hosted) is the one built from the same centre line.
 #[test]
 fn the_ai_track_loads_from_track_data() {

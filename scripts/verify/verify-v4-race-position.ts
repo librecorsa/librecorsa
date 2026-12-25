@@ -30,7 +30,7 @@ import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort } from "../../src/lib/si
 import { DEFAULT_TRACK_FILE, DEFAULT_TRACK_ID, getActiveTrackData, setActiveTrack, type RawTrackJson } from "../../src/lib/track-data";
 import type { RaceStartInfo } from "../../src/lib/net/wire";
 import type { AeroNotices } from "@/types/f1";
-import { newV4SessionState } from "../../src/lib/v4-session-inputs";
+import { newV4SessionState, raceControlJson } from "../../src/lib/v4-session-inputs";
 import { V4VisualBridge, type V4PoseLike, type V4VisualBase } from "../../src/lib/v4-visual-bridge";
 
 let failures = 0;
@@ -117,6 +117,11 @@ function lockoutChecks(): void {
   };
   check("1. V4's car in the yellow, the session's car clear: V4 is told the aids are locked", told(yellowAt - 30, clearOf));
   check("1. V4's car clear, the session's car in the yellow: V4 is told they are free", !told(clearOf, yellowAt - 30));
+  told(clearOf, clearOf);
+  check("1. in a race V4 is told the field's verdict for a detection point", session.detectionOk === field.detectionEarnedFor(own), String(session.detectionOk));
+  own.raceControl = null;
+  own.v4SessionState(session);
+  check("1. outside one, none, and the message as it was", session.detectionOk === null && raceControlJson(session) === JSON.stringify({ aidsLocked: false, autoOvertake: true }), raceControlJson(session));
 }
 
 // ---- 2. the notices

@@ -63,6 +63,11 @@ export interface V4SessionState {
   timeTrial: boolean;
   /** Race control has closed the overtaking aids to it (a yellow, the virtual safety car, a formation lap) */
   aidsLocked: boolean;
+  /**
+   * In a race, race control's verdict for a detection point crossed now (the gap, the laps done, a wet track's wait),
+   * which V4 takes as its own at its detection points; null outside one, and V4 judges as it did
+   */
+  detectionOk: boolean | null;
   /** The player's Automatic Overtake is on */
   autoOvertake: boolean;
   /** Times the car has been put back at a pose (`restorePose`): a flashback takes V4's race control back with its world */
@@ -111,6 +116,7 @@ export function newV4SessionState(): V4SessionState {
     inRace: false,
     timeTrial: false,
     aidsLocked: false,
+    detectionOk: null,
     autoOvertake: true,
     putBack: 0,
     hasWeather: false,
@@ -225,7 +231,8 @@ export const V4_REALISM_JSON = JSON.stringify("full");
 
 export const aeroJson = (s: V4SessionState): string => JSON.stringify({ packageDeg: [finiteOrNull(s.aeroPackageDeg[0]) ?? 0, finiteOrNull(s.aeroPackageDeg[1]) ?? 0] });
 export const raceSessionJson = (s: V4SessionState): string => JSON.stringify({ inRace: s.inRace, timeTrial: s.timeTrial });
-export const raceControlJson = (s: V4SessionState): string => JSON.stringify({ aidsLocked: s.aidsLocked, autoOvertake: s.autoOvertake });
+export const raceControlJson = (s: V4SessionState): string =>
+  JSON.stringify({ aidsLocked: s.aidsLocked, autoOvertake: s.autoOvertake, detectionOk: s.detectionOk ?? undefined });
 
 /** What was last sent for one car, compared number by number */
 class Sent {
@@ -245,6 +252,7 @@ class Sent {
   timeTrial: boolean | null = null;
   /** (never taken as V4's own: V4 keeps race control for the place, so one from the race before may be on it) */
   aidsLocked: boolean | null = null;
+  detectionOk: boolean | null = null;
   autoOvertake: boolean | null = null;
   putBack = NaN;
   weatherAtMs = -Infinity;
@@ -358,8 +366,9 @@ export class V4SessionSync {
       z.timeTrial = s.timeTrial;
       out.push({ type: "setRaceSession", carIdx: car, json: raceSessionJson(s) });
     }
-    if (z.aidsLocked !== s.aidsLocked || z.autoOvertake !== s.autoOvertake || z.putBack !== s.putBack) {
+    if (z.aidsLocked !== s.aidsLocked || z.detectionOk !== s.detectionOk || z.autoOvertake !== s.autoOvertake || z.putBack !== s.putBack) {
       z.aidsLocked = s.aidsLocked;
+      z.detectionOk = s.detectionOk;
       z.autoOvertake = s.autoOvertake;
       z.putBack = s.putBack;
       out.push({ type: "setRaceControl", carIdx: car, json: raceControlJson(s) });

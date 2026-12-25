@@ -3171,6 +3171,8 @@ export class F12026CarSim implements SimulatorCar {
     out.inRace = this.inRace || !!this.raceControl?.racing;
     out.timeTrial = this.energyTimeTrial;
     out.aidsLocked = !!this.raceControl?.racing && !!this.raceControl.aidsLocked;
+    // (the gap and lap rules as of now, at every zone alike; only a car with flaps or Overtake is judged)
+    out.detectionOk = this.raceControl?.racing && this.overtakingRules ? this.raceControl.earnedAtDetection('') : null;
     out.autoOvertake = this.autoOvertake;
     out.putBack = this.timesPutBack;
     const w = this.lastWeather;

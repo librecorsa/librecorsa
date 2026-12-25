@@ -58,17 +58,21 @@ pub struct RaceControl {
     pub pit_lane: bool,
     /// The player's Automatic Overtake setting.
     pub auto_overtake: bool,
+    /// The page's verdict for a detection point crossed now (the gap, the laps done, a wet track's wait): Overtake is
+    /// earned, and a DRS zone armed, by it. None, not sent (practice, time trial): the crate judges among its own cars,
+    /// and a zone needs no earning.
+    pub detection_ok: Option<bool>,
 }
 
 impl Default for RaceControl {
     fn default() -> Self {
-        Self { aids_locked: false, safety_car: false, pit_lane: false, auto_overtake: true }
+        Self { aids_locked: false, safety_car: false, pit_lane: false, auto_overtake: true, detection_ok: None }
     }
 }
 
 impl RaceControl {
-    /// `self` with the fields `json` carries (`{"aidsLocked"?, "safetyCar"?, "pitLane"?, "autoOvertake"?}`, each a
-    /// boolean).
+    /// `self` with the fields `json` carries (`{"aidsLocked"?, "safetyCar"?, "pitLane"?, "autoOvertake"?,
+    /// "detectionOk"?}`, each a boolean).
     ///
     /// # Errors
     /// Not a JSON object, a field that is not a boolean, or a field this does not know.
@@ -83,6 +87,7 @@ impl RaceControl {
                 "safetyCar" => r.safety_car = b,
                 "pitLane" => r.pit_lane = b,
                 "autoOvertake" => r.auto_overtake = b,
+                "detectionOk" => r.detection_ok = Some(b),
                 other => return Err(format!("race control: unknown field {other:?}")),
             }
         }
@@ -303,7 +308,7 @@ impl EnergyRules {
             && let Some(l) = lines
         {
             if crossed_forward(prev, p, l.detection) {
-                self.earned = racing && earned(self.race_dist_m);
+                self.earned = racing && self.control.detection_ok.unwrap_or_else(|| earned(self.race_dist_m));
                 self.detection_at = Some((step, self.race_dist_m));
                 if l.activation.is_none() {
                     self.active = self.earned;
@@ -577,6 +582,8 @@ mod tests {
         let r = RaceControl::default().patched(r#"{"safetyCar": true}"#).unwrap();
         assert_eq!(r, RaceControl { safety_car: true, ..RaceControl::default() });
         assert!(r.patched(r#"{"autoOvertake": false}"#).unwrap().safety_car);
+        assert_eq!(r.detection_ok, None);
+        assert_eq!(r.patched(r#"{"detectionOk": false}"#).unwrap().detection_ok, Some(false));
         assert!(RaceControl::default().patched(r#"{"flag": true}"#).is_err());
         assert!(RaceControl::default().patched(r#"{"pitLane": 1}"#).is_err());
     }
