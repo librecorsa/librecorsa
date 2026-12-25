@@ -12037,7 +12037,7 @@ export class DriveSession {
           postFx.setCameraFx({
             onboard: view.driverEye || ONBOARD_MODES.has(mode),
             replay: replaying,
-            focusM: camFxTo.subVectors(camCarPos, camFxPos).dot(camFxDir),
+            focusM: cameraRig.tvShot?.focusM ?? camFxTo.subVectors(camCarPos, camFxPos).dot(camFxDir),
             reducedMotion: reducedMotion?.matches ?? false,
             tv: TV_MODES.has(mode),
             eye: camFxPos,

@@ -43,6 +43,9 @@ export interface TvCar {
   s: number;
 }
 
+/** A camera set to no depth of field is focused this far off (m): all of it is sharp */
+const ALL_SHARP_M = 1e4;
+
 /**
  * The circuit's trackside TV cameras on air: the plan of replay/circuit-cameras.ts played by CamTool's own engine
  * (replay/camtool). It aims, zooms and trembles as an operator does, the same at any frame rate and replay speed.
@@ -204,7 +207,7 @@ export class CircuitTv {
     out.look.set(frame.look.x, frame.look.y, frame.look.z);
     out.up.set(frame.up.x, frame.up.y, frame.up.z);
     out.fovDeg = frame.fovDeg ?? out.fovDeg;
-    out.focusM = frame.focusM ?? out.focusM;
+    if (frame.focusM !== null) out.focusM = frame.focusFactor > 0 ? frame.focusM : ALL_SHARP_M;
     const camera = doc.pos[frame.camera];
     out.cameraId = camera.id ?? frame.camera;
     out.cameraName = camera.name ?? "";
