@@ -12449,7 +12449,11 @@ export class DriveSession {
         carHeadlights.setLensesLit(garageLensesLit);
         // Daylight drowns a dipped beam
         const beamShare = beamDaylightShare(skyConditions.elevationDeg);
-        carHeadlights.setDaylight(beamShare);
+        // Filmed from the trackside, the air or a free camera, the player's car is one of the field: its beam lights the
+        // road as theirs do. Its own spot lights, made for the road ahead of its driver, rest (they shone off the road,
+        // the wet one most of all, into the lens)
+        const amongField = replaying && (TV_MODES.has(mode) || mode === "free");
+        carHeadlights.setDaylight(amongField ? 0 : beamShare);
         carHeadlights.setEnabled(headlights.player, playerBrakingNow, camera, view.anchor !== null && (!replaying || rp.focusedCarId === "player"));
         // Ultra's shaped headlight draws its shadow only while it shines, and not once the rung took it
         if (carHeadlights.shaped) for (const spot of carHeadlights.spotLights) drawSpotShadow(spot, planNow?.beams === true);
@@ -12480,10 +12484,12 @@ export class DriveSession {
           cityPeople.frame(camera, peopleDtS, roomTraffic?.shownLevel ?? trafficLevel(), wx.clockH, wx.rainIntensity);
         }
         const opponentBeamCount = beamCount;
+        let roadBeamCount = beamCount;
+        if (amongField && carHeadlights.beam((beamScratch[beamCount] ??= { pos: new THREE.Vector3(), dir: new THREE.Vector3(), intensity: 0, range: 1 }))) roadBeamCount++;
         // Ultra's real lights take over from the map's pools and the merged beams
         const realLamps = nightLights !== null && planNow?.lamps === true;
         venueNight?.setLampPools(!realLamps);
-        nightLights?.update(nightShareOf(skyConditions.elevationDeg), beamScratch, beamCount, rainCamPos, realLamps, beamShare);
+        nightLights?.update(nightShareOf(skyConditions.elevationDeg), beamScratch, roadBeamCount, rainCamPos, realLamps, beamShare);
         // Ultra's beams in the air: the player's headlights, every other car's, the circuit's lamps
         if (postFx.setVolumeLights && planNow?.volumetric === true) {
           // each lamp's own beam from its lens (the merged beams start half a metre above the lamps, between them:
@@ -12512,11 +12518,11 @@ export class DriveSession {
           setSkyFlash: postFx.setLightningFlash ? (level, toward) => postFx.setLightningFlash!(level, toward) : undefined,
         });
         floodLights?.update(lampShareOf(skyConditions.elevationDeg), rainCamPos, drawDtS, view.anchor !== null ? FLOOD.onboardLamps : undefined);
-        if (opponentBeams) opponentBeams.update(beamScratch, realLamps ? 0 : beamCount, rainCamPos, beamShare);
+        if (opponentBeams) opponentBeams.update(beamScratch, realLamps ? 0 : roadBeamCount, rainCamPos, beamShare);
         let wetLampCount = 0;
         if (wetRoadNow) {
           wetLampCount = carHeadlights.wetRoadLamps(wetLampScratch, 0);
-          wetLampCount = visualFx.collectWetRoadLamps(wetLampScratch, wetLampCount, beamScratch, beamCount);
+          wetLampCount = visualFx.collectWetRoadLamps(wetLampScratch, wetLampCount, beamScratch, roadBeamCount);
           const lampNight = venueNight ? lampShareOf(skyConditions.elevationDeg) : 0;
           if (venueNight && lampNight > 0.02) {
             for (const v of venueNight.wetLamps) {
