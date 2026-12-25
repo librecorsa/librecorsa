@@ -93,7 +93,8 @@
       "In AI races, the LC26's Overtake lamp lights when you have Overtake.",
       "Mouse steering: at speed, the first half of the mouse's travel now stays within the grip of the front tyres, so moving it further doesn't just make them slide.",
       "On a controller, holding the stick in a turn no longer makes some cars straighten up and turn in again about once a second.",
-      "Fixed the tread of the Nissan GT-R GT1's tyres, which showed the sidewall's lettering."
+      "Fixed the tread of the Nissan GT-R GT1's tyres, which showed the sidewall's lettering.",
+      "AI races on computers with four processor threads or fewer now have at most 10 cars, so they run smoothly."
     ],
     "commits": 1702,
     "lastSha": "86f377c84a5350921e2e280f246c97ba5c393f3b"
