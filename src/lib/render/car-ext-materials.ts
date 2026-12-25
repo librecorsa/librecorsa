@@ -162,28 +162,14 @@ export function blackbodyBrakeColor(
 }
 
 // ---------------------------------------------------------------------------
-// Shader patches (custom paint micro-flakes + shift colour, exhaust heating)
+// Shader patches (paint shift colour, exhaust heating)
 // ---------------------------------------------------------------------------
 
-const PAINT_VERTEX_PATCHES: readonly ShaderPatch[] = [
-  ["#include <common>", "#include <common>\nvarying vec3 vExtPaintObjPos;"],
-  ["#include <begin_vertex>", "#include <begin_vertex>\n\tvExtPaintObjPos = position;"],
-];
-
+// The entry's `flakes` and `flakeScale` are not drawn: no single glints of metal flake on any paint (paint-finish.ts)
 const PAINT_FRAGMENT_HELPERS = /* glsl */ `
-varying vec3 vExtPaintObjPos;
-uniform float uExtFlakeIntensity;
-uniform float uExtFlakeScale;
 uniform vec3 uExtShiftColor;
 uniform float uExtShiftStrength;
 uniform float uExtRainbow;
-
-// Sin-free 3D cell hash for stable micro-metallic flake sparkle across GPUs
-vec3 extFlakeHash3( vec3 p ) {
-	p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
-	p += dot( p, p.yxz + 33.33 );
-	return fract( ( p.xxy + p.yxx ) * p.zyx );
-}
 `;
 
 const PAINT_FRAGMENT_PATCHES: readonly ShaderPatch[] = [
@@ -204,21 +190,6 @@ const PAINT_FRAGMENT_PATCHES: readonly ShaderPatch[] = [
 			float extBlend = extGrazing * uExtShiftStrength;
 			reflectedLight.indirectSpecular = mix( reflectedLight.indirectSpecular, reflectedLight.indirectSpecular * uExtShiftColor * 1.35, extBlend );
 			reflectedLight.directDiffuse = mix( reflectedLight.directDiffuse, reflectedLight.directDiffuse * uExtShiftColor * 1.25, extBlend * 0.65 );
-		}
-
-		if ( uExtFlakeIntensity > 0.001 ) {
-			float extCamDist = length( vViewPosition );
-			float extFlakeFade = 1.0 - smoothstep( 4.5, 18.0, extCamDist );
-			if ( extFlakeFade > 0.001 ) {
-				vec3 extCell = floor( vExtPaintObjPos * ( 220.0 * max( uExtFlakeScale, 0.05 ) ) );
-				vec3 extHash = extFlakeHash3( extCell );
-				vec3 extFlakeN = normalize( geometryNormal + ( extHash - 0.5 ) * 0.55 );
-				float extGlint = pow( clamp( dot( extFlakeN, geometryViewDir ), 0.0, 1.0 ), 18.0 );
-				float extSpark = smoothstep( 0.58, 0.96, extHash.x ) * extGlint * uExtFlakeIntensity * extFlakeFade;
-				vec3 extFlakeTint = mix( vec3( 1.0 ), uExtShiftColor, clamp( uExtShiftStrength, 0.0, 0.65 ) );
-				reflectedLight.directSpecular += extFlakeTint * extSpark * 0.65;
-				reflectedLight.indirectSpecular += extFlakeTint * extSpark * 0.35;
-			}
 		}
 	}`,
   ],
@@ -345,7 +316,6 @@ const _scratchInvMat4 = new THREE.Matrix4();
 export class CarExtMaterials {
   readonly found: boolean;
 
-  private readonly opponent: boolean;
   private disposed = false;
 
   /** Original `mesh.material` (single or array reference) saved before any replacement */
@@ -373,8 +343,7 @@ export class CarExtMaterials {
   private readonly spikeObjects: THREE.Object3D[] = [];
   private readonly spikesForWinterWet: boolean;
 
-  constructor(root: THREE.Object3D, extFx: CarExtFx, opts?: { opponent?: boolean; bodyRoot?: THREE.Object3D }) {
-    this.opponent = !!opts?.opponent;
+  constructor(root: THREE.Object3D, extFx: CarExtFx, opts?: { bodyRoot?: THREE.Object3D }) {
     this.tyreDirtGain = clamp01(extFx.tyresFx?.dirtGain ?? 0.65);
     this.tyreWearGain = clamp01(extFx.tyresFx?.wearGain ?? 0.5);
     this.tyreWetSheen = clamp01(extFx.tyresFx?.wetSheen ?? 0.7);
@@ -618,7 +587,7 @@ export class CarExtMaterials {
     for (const mat of processedClones) {
       this.applyMaterialFxProperties(mat, entry);
 
-      // Paint micro-flake & view-angle colour shift hook
+      // View-angle colour shift hook
       if (
         kind === "carpaint_metallic" ||
         kind === "carpaint_pearl" ||
@@ -781,14 +750,11 @@ export class CarExtMaterials {
 
   /**
    * WebGL only: a GLSL patch (onBeforeCompile), which WebGPU's node materials never run, so Ultra draws the paint
-   * without the flakes / colour shift (no node twin in node-patches.ts yet). The patch is in place before the loading's
+   * without the colour shift (no node twin in node-patches.ts yet). The patch is in place before the loading's
    * precompile, so WebGL builds it with the rest.
    */
   private installPaintShaderHook(mat: THREE.MeshStandardMaterial, entry: ExtMaterialFxEntry): void {
     const kind = entry.kind;
-    const defaultFlakes = kind === "carpaint_metallic" ? 0.55 : kind === "carpaint_pearl" ? 0.35 : 0.45;
-    const flakeIntensity = this.opponent ? 0 : clamp01(entry.flakes ?? defaultFlakes);
-    const flakeScale = entry.flakeScale && entry.flakeScale > 0 ? entry.flakeScale : 1.0;
     const isRainbow = kind === "carpaint_rainbow";
     const hasShift = !!entry.shiftColor || isRainbow;
     const shiftColor = entry.shiftColor
@@ -798,15 +764,13 @@ export class CarExtMaterials {
       ? clamp01(entry.iridescence ?? (isRainbow ? 0.8 : kind === "carpaint_chameleon" ? 0.7 : 0.45))
       : 0;
 
-    if (flakeIntensity <= 0.001 && shiftStrength <= 0.001) return;
+    if (shiftStrength <= 0.001) return;
 
     const ud = (mat.userData ??= {});
     if (ud._extPaintHooked) return;
     ud._extPaintHooked = true;
 
     const uniforms: Record<string, THREE.IUniform> = {
-      uExtFlakeIntensity: { value: flakeIntensity },
-      uExtFlakeScale: { value: flakeScale },
       uExtShiftColor: { value: shiftColor },
       uExtShiftStrength: { value: shiftStrength },
       uExtRainbow: { value: isRainbow ? 1.0 : 0.0 },
@@ -819,10 +783,9 @@ export class CarExtMaterials {
     mat.onBeforeCompile = (shader, renderer) => {
       prevCompile?.call(mat, shader, renderer);
       Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = patchShader(shader.vertexShader, PAINT_VERTEX_PATCHES, label);
       shader.fragmentShader = patchShader(shader.fragmentShader, PAINT_FRAGMENT_PATCHES, label);
     };
-    mat.customProgramCacheKey = () => `${prevKey()}|ext-paint-v1`;
+    mat.customProgramCacheKey = () => `${prevKey()}|ext-paint-v2`;
   }
 
   /** WebGL only, as the paint's patch above: Ultra draws the pipes without the heat glow */

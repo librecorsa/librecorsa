@@ -185,9 +185,8 @@ export interface ExtMaterialFxEntry {
     | "license_plate"
     | "digital_screen"
     | "custom";
-  /** Flake intensity 0..1 */
+  /** The paint's flake intensity (0..1) and scale, as converted: not drawn (paint-finish.ts) */
   flakes?: number;
-  /** Flake scale (default 1) */
   flakeScale?: number;
   /** Secondary shift colour for pearl/chameleon/iridescence */
   shiftColor?: RGB3;

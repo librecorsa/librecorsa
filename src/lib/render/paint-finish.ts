@@ -3,30 +3,28 @@ import * as THREE from "three";
 /**
  * Car paint finishes. Race liveries are mostly satin: a matte base under a thin, low-gloss coat that only shows a
  * soft sheen at grazing angles, not the mirror clearcoat of a road car. A metallic paint (the RB22's blue) is the
- * exception: metal flake under a fuller coat.
+ * exception: a metal base under a fuller coat.
+ *
+ * Neither renderer draws single glints of metal flake. Real flake is 0.1-0.3 mm across, under a pixel from the
+ * cockpit, the showroom and all but the closest photo: a grain drawn that size sparkles as the view jitters, and one
+ * drawn large enough to hold still is a grain of salt on the bodywork. A paint's metallic sheen is its metalness,
+ * roughness and clear coat.
  */
 export interface PaintFinish {
   metalness: number;
   roughness: number;
   clearcoat: number;
   clearcoatRoughness: number;
-  /** Metal flake glint strength (car-surface.ts; scaled up where the paint is metallic) */
-  flake?: number;
   /** Orange peel in the coat, 0-1+ */
   peel?: number;
 }
 
-/** A pixel's size on the paint (m) from which the flake fades out, and by which it is gone (both renderers) */
-export const FLAKE_FOOT_M: readonly [number, number] = [0.0004, 0.0013];
-/** One flake's glint against the light that strikes it (both renderers) */
-export const FLAKE_GLINT = 2.2;
-
-export const SATIN_PAINT: PaintFinish = { metalness: 0, roughness: 0.55, clearcoat: 0.15, clearcoatRoughness: 0.3, flake: 0.8, peel: 0.6 };
+export const SATIN_PAINT: PaintFinish = { metalness: 0, roughness: 0.55, clearcoat: 0.15, clearcoatRoughness: 0.3, peel: 0.6 };
 
 /** Satin carbon: the weave reads through a light coat */
-export const SATIN_CARBON: PaintFinish = { metalness: 0, roughness: 0.45, clearcoat: 0.2, clearcoatRoughness: 0.3, flake: 0, peel: 0.4 };
+export const SATIN_CARBON: PaintFinish = { metalness: 0, roughness: 0.45, clearcoat: 0.2, clearcoatRoughness: 0.3, peel: 0.4 };
 
-export const METALLIC_PAINT: PaintFinish = { metalness: 0.5, roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.2, flake: 1.2, peel: 1 };
+export const METALLIC_PAINT: PaintFinish = { metalness: 0.5, roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.2, peel: 1 };
 
 /** Sets a finish on a physical material, keeping any channel the material has its own map for */
 export function applyPaintFinish(p: THREE.MeshPhysicalMaterial, finish: PaintFinish): void {
@@ -39,21 +37,21 @@ export function applyPaintFinish(p: THREE.MeshPhysicalMaterial, finish: PaintFin
   tagPaintDetail(p, finish);
 }
 
-/** A new physical material in `color` with `finish` (and its flake and peel tag) */
+/** A new physical material in `color` with `finish` (and its peel tag) */
 export function paintMaterial(color: THREE.ColorRepresentation, finish: PaintFinish): THREE.MeshPhysicalMaterial {
   const p = new THREE.MeshPhysicalMaterial({ color });
   applyPaintFinish(p, finish);
   return p;
 }
 
-/** Marks a paint for car-surface.ts' flake and orange peel (userData: a livery's copy keeps it) */
+/** Marks a paint for car-surface.ts' orange peel (userData: a livery's copy keeps it) */
 export function tagPaintDetail(p: THREE.Material, finish: PaintFinish): void {
-  // A finish with neither takes off the tag an earlier one left
-  if (!finish.flake && !finish.peel) {
+  // A finish without it takes off the tag an earlier one left
+  if (!finish.peel) {
     delete p.userData.lcPaint;
     return;
   }
-  p.userData.lcPaint = { flake: finish.flake ?? 0, peel: finish.peel ?? 0 };
+  p.userData.lcPaint = { peel: finish.peel };
 }
 
 /**
@@ -113,7 +111,6 @@ export function applyMaskedMetallicFinish(
   // One coat roughness for both: the map has no spare channel three reads it from
   p.clearcoatRoughness = metal.clearcoatRoughness;
   p.clearcoatRoughnessMap = null;
-  // The flake follows the metalness map: full on the metallic paint, faint on the satin
   tagPaintDetail(p, { ...metal, peel: Math.max(metal.peel ?? 0, satin.peel ?? 0) });
   p.needsUpdate = true;
   return true;
