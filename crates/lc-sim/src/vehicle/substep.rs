@@ -1363,7 +1363,7 @@ impl VehiclePhysics {
             if v4_hubs {
                 self.v4_body_on_road(h, ground);
             }
-            self.apply_wall_contacts(walls);
+            self.apply_wall_contacts(walls, ground);
         }
     }
 }

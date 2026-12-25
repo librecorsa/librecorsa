@@ -4,7 +4,7 @@
 
 use lc_math::det64;
 use lc_track::walls::TrackWallQuery;
-use lc_track::{GroundQuery, query_contact_patch};
+use lc_track::{GroundHit, GroundQuery, query_contact_patch};
 
 use super::helpers::*;
 use super::math3d::Vec3;
@@ -29,6 +29,8 @@ const SUNK_PAST_RIM_M: f64 = 0.025;
 pub const WALL_SEGMENT_STRIDE: usize = 6;
 /// The most corners a car's barrier outline has.
 pub const WALL_OUTLINE_MAX: usize = 64;
+/// The steepest road (the up of its normal, 60°) a barrier's response follows.
+const WALL_ROAD_MIN_UP: f64 = 0.5;
 /// A face passing this close (m) to a wall's end meets it there.
 const JOINT_TOLERANCE_M: f64 = 0.06;
 
@@ -490,9 +492,10 @@ impl VehiclePhysics {
 
     /// `applyWallContacts`: the car's outline (its probes, and the edges between them) against the barriers, from
     /// where it was at the start of the sub-step to where it is now: an impulse with a capped rebound and wall friction
-    /// per contact, and the body pushed back out along the contact's normal by its depth.
+    /// per contact, and the body pushed back out along the contact's normal by its depth. `ground`: the road under the
+    /// car, whose tilt V4's response follows ([`VehiclePhysics::wall_road_up`]).
     #[allow(clippy::too_many_lines)]
-    pub fn apply_wall_contacts(&mut self, walls: Option<&dyn WallQuery>) {
+    pub fn apply_wall_contacts(&mut self, walls: Option<&dyn WallQuery>, ground: &dyn GroundQuery) {
         let was_touching = self.wall_contact_now;
         self.wall_contact_now = false;
         let Some(walls) = walls else { return };
@@ -505,6 +508,7 @@ impl VehiclePhysics {
         if n == 0 {
             return;
         }
+        let road = self.wall_road_up(ground);
         let mut impact = 0.0f64;
         let mut hit_x = 0.0;
         let mut hit_z = 0.0;
@@ -513,9 +517,8 @@ impl VehiclePhysics {
         let (px, pz, py) = (self.position.x, self.position.z, self.position.y);
         if wall_sweep(walls, &self.wall_ids, n, prev.x, prev.z, px, pz, py, WALL_Y_SLACK_M, &mut hit) >= 0.0 {
             self.wall_contact_now = true;
-            self.position.x += hit.nx * (hit.depth + WALL_SKIN_M);
-            self.position.z += hit.nz * (hit.depth + WALL_SKIN_M);
-            impact = js::max(impact, self.wall_impulse(Vec3::new(0.0, 0.0, 0.0), hit.nx, hit.nz));
+            self.wall_push(hit.nx, hit.nz, hit.depth + WALL_SKIN_M, road);
+            impact = js::max(impact, self.wall_impulse(Vec3::new(0.0, 0.0, 0.0), hit.nx, hit.nz, road));
         }
         for k in 0..self.wall_probe_points.len() {
             let probe = self.wall_probe_points[k];
@@ -543,7 +546,7 @@ impl VehiclePhysics {
             }
             self.wall_contact_now = true;
             r.y = 0.0;
-            let hit_ms = self.wall_impulse(r, hit.nx, hit.nz);
+            let hit_ms = self.wall_impulse(r, hit.nx, hit.nz, road);
             if hit_ms > impact {
                 impact = hit_ms;
                 hit_x = probe.x;
@@ -551,8 +554,7 @@ impl VehiclePhysics {
             }
             let push = js::min(depth, budget);
             budget -= push;
-            self.position.x += hit.nx * (push + WALL_SKIN_M);
-            self.position.z += hit.nz * (push + WALL_SKIN_M);
+            self.wall_push(hit.nx, hit.nz, push + WALL_SKIN_M, road);
         }
         // Wall ends and corners between the probes
         let mut edges = [0.0f64; WALL_OUTLINE_MAX * OUTLINE_EDGE_STRIDE];
@@ -582,7 +584,7 @@ impl VehiclePhysics {
             }
             self.wall_contact_now = true;
             let r = Vec3::new(end_hit.x - p.x, 0.0, end_hit.z - p.z);
-            let hit_ms = self.wall_impulse(r, end_hit.nx, end_hit.nz);
+            let hit_ms = self.wall_impulse(r, end_hit.nx, end_hit.nz, road);
             if hit_ms > impact {
                 impact = hit_ms;
                 // The contact point in the body frame
@@ -593,8 +595,7 @@ impl VehiclePhysics {
             }
             let push = js::min(depth, budget);
             budget -= push;
-            self.position.x += end_hit.nx * (push + WALL_SKIN_M);
-            self.position.z += end_hit.nz * (push + WALL_SKIN_M);
+            self.wall_push(end_hit.nx, end_hit.nz, push + WALL_SKIN_M, road);
         }
         if self.wall_contact_now {
             self.wall_contact_step = true;
@@ -624,24 +625,85 @@ impl VehiclePhysics {
         write_outline_edges(&corners, k, out);
     }
 
-    /// `wallImpulse`: the barrier impulse at the horizontal lever arm `r` against a wall with normal (nx, nz): the
+    /// V4: the up of the road the car stands on, where it is not level, for its barrier contacts (a wall stands square
+    /// to the road): square to the plane through the ground under its four wheels, or with a wheel off the ground, the
+    /// ground's own under the centre of gravity. None on level ground, with no ground there, and on V3.
+    fn wall_road_up(&self, ground: &dyn GroundQuery) -> Option<Vec3> {
+        if self.model != PhysicsModel::V4 {
+            return None;
+        }
+        let up = if self.wheels.iter().all(|w| w.grounded) {
+            let at = |i: usize| {
+                let w = &self.wheels[i];
+                Vec3::new(w.hardpoint_world.x, w.ground.height, w.hardpoint_world.z)
+            };
+            // The diagonals: a kerb under one wheel tilts the plane by a degree or two, not by its own slope
+            let (mut a, mut b, mut up) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
+            a.sub_vectors(at(3), at(0));
+            b.sub_vectors(at(2), at(1));
+            up.cross_vectors(a, b);
+            if up.y < 0.0 {
+                up.multiply_scalar(-1.0);
+            }
+            up.normalize();
+            up
+        } else {
+            let p = self.position;
+            let mut hit = GroundHit::default();
+            if !ground.query(p.x, p.z, p.y, &mut hit) {
+                return None;
+            }
+            Vec3::new(hit.nx, hit.ny, hit.nz)
+        };
+        ((up.x != 0.0 || up.z != 0.0) && up.y > WALL_ROAD_MIN_UP).then_some(up)
+    }
+
+    /// The body moved `dist` out of a wall along its horizontal normal. On a road that is not level (`road`, its up) it
+    /// keeps its height over the road, and its wheels go with it.
+    fn wall_push(&mut self, nx: f64, nz: f64, dist: f64, road: Option<Vec3>) {
+        self.position.x += nx * dist;
+        self.position.z += nz * dist;
+        if let Some(up) = road {
+            let rise = -(up.x * (nx * dist) + up.z * (nz * dist)) / up.y;
+            self.position.y += rise;
+            for w in &mut self.wheels {
+                w.hub_y += rise;
+            }
+        }
+    }
+
+    /// `wallImpulse`: the barrier impulse at the lever arm `r` (its x and z) against a wall with normal (nx, nz): the
     /// into-wall speed becomes a capped rebound and wall friction scrubs the sliding speed. The into-wall speed (m/s, 0
     /// when the point is already leaving).
-    pub fn wall_impulse(&mut self, r: Vec3, nx: f64, nz: f64) -> f64 {
-        let n = Vec3::new(nx, 0.0, nz);
+    ///
+    /// With `road` none the normal and the lever are level. With the up of a tilted road they lie in its plane: a car
+    /// climbing a banking into the wall loses the climb with the rest of its speed into it, the hit turns it only about
+    /// the road's normal, and the wheels' own vertical speeds take their share.
+    pub fn wall_impulse(&mut self, mut r: Vec3, nx: f64, nz: f64, road: Option<Vec3>) -> f64 {
+        let mut n = Vec3::new(nx, 0.0, nz);
+        if let Some(up) = road {
+            n.add_scaled_vector(up, -n.dot(up)).normalize();
+            r.y = -(up.x * r.x + up.z * r.z) / up.y;
+        }
         let mut v = Vec3::default();
         v.cross_vectors(self.angular_velocity, r).add(self.velocity);
         let vn = v.dot(n);
         if vn >= 0.0 {
             return 0.0;
         }
+        let (velocity_was, spin_was) = (self.velocity, self.angular_velocity);
         let jn = (js::min(WALL_RESTITUTION * -vn, WALL_MAX_REBOUND_MS) - vn) / self.inverse_mass_along(r, n);
         let mut j = n;
         j.multiply_scalar(jn);
         self.apply_impulse_at(j, r);
         v.cross_vectors(self.angular_velocity, r).add(self.velocity);
         v.add_scaled_vector(n, -v.dot(n));
-        v.y = 0.0;
+        match road {
+            Some(up) => {
+                v.add_scaled_vector(up, -v.dot(up));
+            }
+            None => v.y = 0.0,
+        }
         let vt = v.length();
         if vt > 1e-4 {
             v.divide_scalar(vt);
@@ -649,6 +711,17 @@ impl VehiclePhysics {
             let mut j = v;
             j.multiply_scalar(-jt);
             self.apply_impulse_at(j, r);
+        }
+        if road.is_some() {
+            let (mut dv, mut dw) = (Vec3::ZERO, Vec3::ZERO);
+            dv.sub_vectors(self.velocity, velocity_was);
+            dw.sub_vectors(self.angular_velocity, spin_was);
+            for w in &mut self.wheels {
+                let (mut at, mut d) = (Vec3::ZERO, Vec3::ZERO);
+                at.sub_vectors(w.hardpoint_world, self.position);
+                d.cross_vectors(dw, at).add(dv);
+                w.hub_vy += d.y;
+            }
         }
         -vn
     }
