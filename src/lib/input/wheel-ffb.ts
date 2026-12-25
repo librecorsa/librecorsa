@@ -385,11 +385,17 @@ export class WheelFfbClient {
     const useHidInWorker = this.hidFfbOn && this.hidOwner === "worker";
     const useHid = useHidOnPage || useHidInWorker;
     this.bridgeDrives = !useHid && wheelSettings.ffbEnabled;
-    // Send the one-shot zero cutoff (and zero-force fallback for older launchers) before keepConnection can close the socket
+    // Send the one-shot zero cutoff before keepConnection can close the socket; include a zero-force fallback for older
+    // launchers when leaving active driving (non-zero torque), without emitting a redundant force packet when already at zero
     if (!this.bridgeDrives && this.bridgeActive) {
+      const wasDriving = this.bridgeDriving;
       this.bridgeActive = false;
       this.bridgeDriving = false;
-      this.sendBridgeStop();
+      if (wasDriving) {
+        this.sendBridgeStop();
+      } else {
+        this.send(ZERO_CUTOFF_PACKET);
+      }
     }
     // The bridge also carries telemetry out; with WebHID force feedback it is only needed for that
     this.keepConnection(this.bridgeDrives || wheelSettings.telemetryOut, nowMs);

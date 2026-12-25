@@ -370,13 +370,17 @@ await check("a stop (session change, reset, teleport, pause) sends { t: 'z' } + 
   const whilePaused = sent.slice(afterStop);
   assert.equal(whilePaused.length, 10, "zero stream kept alive while paused with FFB enabled");
   assert.ok(whilePaused.every((p) => p.t === "f" && p.f === 0 && p.k === 0 && p.a === 0), "all pause packets are zero force");
-  // Disabling FFB emits { t: "z" } followed by one zero-force packet (older launcher compatibility) and stops streaming
+  // Disabling FFB while already paused (already at zero force) emits { t: "z" } once without an extra force packet and stops streaming
   const beforeDisable = sent.length;
   for (let i = 0; i < 5; i++, ms += 16) c.update(carAt({ torque: -0.7, speedKmh: 0 }), { ...ffbWheel, ffbEnabled: false }, [], ms, false);
-  assert.deepEqual(sent.slice(beforeDisable), [{ t: "z" }, { t: "f", f: 0, k: 0, a: 0 }]);
+  assert.deepEqual(sent.slice(beforeDisable), [{ t: "z" }]);
   // The car is placed elsewhere, straight and still: its first frame's force is its own, with no filter tail
   c.update(carAt({ torque: 0, speedKmh: 0 }), ffbWheel, [], ms + 16, true);
   assert.equal(sent.at(-1)!.f, 0);
+  // Disabling FFB while actively driving emits { t: "z" } followed by one zero-force packet (older launcher compatibility) and stops streaming
+  const beforeDrivingDisable = sent.length;
+  for (let i = 0; i < 3; i++, ms += 16) c.update(carAt({ torque: -0.7 }), { ...ffbWheel, ffbEnabled: false }, [], ms + 32, true);
+  assert.deepEqual(sent.slice(beforeDrivingDisable), [{ t: "z" }, { t: "f", f: 0, k: 0, a: 0 }]);
   c.dispose();
 });
 
