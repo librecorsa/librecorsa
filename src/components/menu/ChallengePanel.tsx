@@ -119,7 +119,7 @@ const TrialColumn: React.FC<{
   const trackInfo = getTrackInfo(event.trackId);
   const venue = venueOf(event.trackId);
   const car = resolveTrialCar(event);
-  const outline = useCircuitOutline(trackInfo, true, true);
+  const outline = useCircuitOutline(trackInfo, true, true, true);
   const [heroFailed, setHeroFailed] = useState(false);
 
   const [reload, setReload] = useState(0);
