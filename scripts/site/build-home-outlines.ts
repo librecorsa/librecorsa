@@ -1,5 +1,6 @@
 /**
- * Remakes the home page's circuit outlines (src/lib/home/circuit-outlines.json) from each circuit's track data:
+ * Remakes the circuit outlines of the home page and the menu's circuit list (src/lib/home/circuit-outlines.json) from
+ * each circuit's track data:
  * `npm run home-outlines`. Run it after adding a circuit or changing a circuit's line.
  *
  * Most circuits' track data lives in the asset bucket, not in the repository, so the outlines are kept in a file of
