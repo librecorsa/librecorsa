@@ -361,6 +361,8 @@ class ChannelsNow implements ProxyHandler<object> {
   bits = 0;
   /** The flaps' openings counted from the frames */
   opened = 0;
+  /** The driven car's channels, for the notices judged where it is (`setSessionSource`'s driven car) */
+  driven: F12026Channels | null = null;
   readonly view = new Proxy({}, this) as F12026Channels;
   constructor(
     private readonly mirror: () => CarTelemetry,
@@ -400,6 +402,11 @@ class ChannelsNow implements ProxyHandler<object> {
         return NO_WHEELS;
       case "wallImpact":
         return null;
+      // Race control's verdicts and their times are for the car being driven, never the page's own car under V4
+      case "drsDetection":
+      case "straightModeAhead":
+      case "overtakeDetection":
+        return this.driven?.[key];
       default:
         return undefined;
     }
@@ -609,7 +616,8 @@ export class SabHudRuntime implements HotTelemetrySource {
    * every frame read: race control and the race (`race`, `start`, `startNotice`, `startReactionMs`, `qualifying`,
    * `timeTrial`, `pit`, `trackLimits`, `lowGrip`, `overtakingRules`), the driver (`drivingInput`, `aiAutopilot`,
    * `recovery`, `runId`), the tyres' working window (`tireOptimalTempC`), the tuner the MFD sets (`liveTuner`) and the
-   * car's channels (`f12026`, with the driven car's measurements over them: `ChannelsNow`). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
+   * car's channels (`f12026`, with the driven car's measurements and its flap and Overtake notices over them:
+   * `ChannelsNow`). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
    * starting telemetry had them.
    *
    * `driven`: the driven car's telemetry as the page has it, for what the frame has no place for and the HUD shows: where
@@ -810,6 +818,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.channelsNow.bits = flags;
     m.f12026 = ch ? this.channelsNow.view : undefined;
     const d = this.drivenCar?.() ?? s;
+    this.channelsNow.driven = d.f12026 ?? null;
     // (a lap clock's own sector, which moves together with its times: `lapFromClock`)
     if (this.lapClock === null || !this.lapClock.hasSectors) m.currentSector = d.currentSector;
     m.currentTurnNumber = d.currentTurnNumber;

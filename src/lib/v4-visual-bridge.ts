@@ -26,8 +26,8 @@
  *
  * Nothing allocated per frame: one bridge per drawn car, its objects refreshed in place. No three.js import.
  */
-import type { CarTelemetry } from "@/types/f1";
-import type { SimulatorWheel, TyreVisualState } from "./sim/simulator-car";
+import type { AeroNotices, CarTelemetry } from "@/types/f1";
+import type { SimulatorCar, SimulatorWheel, TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery, TrackSurfaceKind } from "./sim/f12026-car/TrackColliderQuery";
 import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
 import { wetnessFromWater } from "./sim/wet-tyres";
@@ -303,6 +303,8 @@ class ChannelsView implements ProxyHandler<object> {
   aeroBits = -1;
   /** V4's barrier time (`wallContactS`), summed by the bridge */
   wallS = 0;
+  /** The flap and Overtake notices judged where V4's car is (`V4VisualBridge.noticeAt`) */
+  notices: AeroNotices | null = null;
   readonly view = new Proxy({}, this) as F12026Channels;
   get(_target: object, key: string | symbol): unknown {
     if (key === "tcActive") return (this.bits & HUD_FLAG.TC_ACTIVE) !== 0;
@@ -313,6 +315,8 @@ class ChannelsView implements ProxyHandler<object> {
     if (key === "wallContactS") return this.wallS;
     // (V4 has no barrier impact event: the TS car's would be the shadow's, arming the FFB's protection on its knocks)
     if (key === "wallImpact") return undefined;
+    // (never the TS car's notices: it is told of them and judged somewhere else on the lap)
+    if (key === "drsDetection" || key === "straightModeAhead" || key === "overtakeDetection") return this.notices?.[key] ?? null;
     if (this.aeroBits >= 0) {
       // (V4's flaps and zone: the sound cues and the cockpits' lamps)
       if (key === "CHANGED_DRS_OPEN") return (this.aeroBits & AERO_QUEUE_FLAG.OPEN) !== 0;
@@ -353,11 +357,29 @@ export class V4VisualBridge {
   /** The sim time V4's barrier time was last counted to (s; NaN: none yet) */
   private wallAtS = NaN;
 
-  /** The car was put down again (a respawn): its barrier time starts over, as the TS car's on a placement */
+  /** The car was put down again (a respawn): its barrier time and notices start over, as the TS car's on a placement */
   resetWallContact(): void {
     this.channels.wallS = 0;
     this.wallAtS = NaN;
+    this.channels.notices = null;
+    this.noticeFrom = NaN;
   }
+
+  /** The lap fraction the notices were last judged to (NaN: none yet) */
+  private noticeFrom = NaN;
+
+  /**
+   * The drawn car is at lap fraction `progress`: its flap and Overtake notices are judged there, by the driven car's
+   * own points and race control (`noticesFor`), at V4's sim time
+   */
+  noticeAt(progress: number, car: Pick<SimulatorCar, "noticesFor">): void {
+    this.channels.notices ??= { drsDetection: null, straightModeAhead: null, overtakeDetection: null };
+    car.noticesFor?.(this.noticeFrom, progress, this.simTimeMs, this.channels.notices);
+    this.noticeFrom = progress;
+  }
+
+  /** V4's sim time at the last frame read (ms) */
+  private simTimeMs = 0;
 
   /**
    * V4's body against a barrier while moving (from 2 m/s, as the TS car's channel): the sim time since the last frame
@@ -587,6 +609,7 @@ export class V4VisualBridge {
     this.fxWheels(pose, quat, hud ?? null);
     if (hud) this.hudLapAndTyres(t, hud, raw ?? null);
     this.wallTime(t, raw ?? null);
+    if (raw) this.simTimeMs = raw.simTimeS * 1000;
     this.overtakeLamp(t, base.telemetry, raw ?? null);
     this.neutral(t, base, pose, raw ?? null);
     return tyres;

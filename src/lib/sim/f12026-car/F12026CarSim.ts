@@ -41,6 +41,7 @@ import type {
   TrackSamplePoint,
   TyreSetup,
   WheelPressures,
+  AeroNotices,
 } from '@/types/f1';
 import { axlePressures, pressureAt, type VehicleModelId } from '@/types/f1';
 import {
@@ -57,7 +58,7 @@ import {
 } from '@/lib/track-data';
 import { SteeringAssist, type SteeringAssistCarState } from '../steering-assist';
 import { OPEN_WHEEL_KEYBOARD_STEER, type KeyboardSteerProfile } from '@/lib/input/keyboard-steer';
-import { type OvertakeLines, type OvertakingRaceControl, type OvertakingRules, OvertakeGrant } from '../overtaking-rules';
+import { type OvertakeLines, type OvertakingRaceControl, type OvertakingRules, OvertakeGrant, crossedForward, overtakeDetectionZone } from '../overtaking-rules';
 import { f1EnergyCircuit, inStretch } from '../f1-energy-circuits';
 import { circuitRoadProfile } from '../road-texture';
 import { inLapWindow, straightModeWindows } from '../straight-mode-zones';
@@ -2455,6 +2456,23 @@ export class F12026CarSim implements SimulatorCar {
     this.vehicle.drsGatedByDetection = rules === 'drs-rear';
     this.channels.hasDrs = this.profile.hasDrs && rules !== 'none';
     this.overtake.reset();
+  }
+
+  /**
+   * The flap and Overtake notices for this car as another sim drives it (V4), over its step along the lap from `prev` to
+   * `progress`: this car's own points and race control, judged where that car is
+   */
+  noticesFor(prev: number, progress: number, atMs: number, out: AeroNotices): void {
+    const control = this.raceControl;
+    for (const zone of this.vehicle.flapDetections) {
+      if (!crossedForward(prev, progress, zone.detection)) continue;
+      out.drsDetection = { zone: zone.id, eligible: control?.racing ? control.earnedAtDetection(zone.id) : true, atMs };
+    }
+    // (called every drawn frame: no closure made)
+    for (const at of this.vehicle.flapNoticesAt) if (crossedForward(prev, progress, at)) out.straightModeAhead = { atMs };
+    if (this.rules !== 'straight-mode-2026' || !this.profile.hasDrs || !control?.racing) return;
+    const line = this.overtakeLines?.detection ?? overtakeDetectionZone(RWANDA_DRS_ZONES)?.detection;
+    if (line !== undefined && crossedForward(prev, progress, line)) out.overtakeDetection = { earned: control.earnedAtDetection('OVERTAKE'), atMs };
   }
 
   /** 2026 Overtake Mode (the override): usable now — always in practice, in a race once earned at the detection point */

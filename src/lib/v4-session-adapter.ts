@@ -796,6 +796,11 @@ export class V4PlaySession {
     hud.placeOnLap();
   }
 
+  /** The drawn car is at lap fraction `progress` (the page's projection, as `placeOnLap`'s): `car`'s notices are judged there */
+  noticeAt(progress: number, car: Parameters<V4VisualBridge["noticeAt"]>[1]): void {
+    this.visual.noticeAt(progress, car);
+  }
+
   /** Tells `onSabHud` the HUD runtime the page should read now, when that changed */
   private syncHud(): void {
     const hud = !this.disposed && this.phase !== "failed" && !this.flatGround && this.drive.failed === null && this.hudDriving ? this.drive.sabHud : null;

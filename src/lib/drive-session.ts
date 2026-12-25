@@ -11765,6 +11765,8 @@ export class DriveSession {
         // (the rigs' order is FR, FL, RR, RL; the packet's FL, FR, RL, RR)
         if (v4Vis) for (let i = 0; i < 4; i++) v4SpinRadS[i] = v4Vis.tyres[i ^ 1]?.spinVelRadS ?? 0;
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
+        // Its flap and Overtake notices, judged where it is (the TS car's are its own drive's)
+        if (v4CarTel && v4Play) v4Play.noticeAt(v4OnLap.s / track.totalLengthM, physics);
         v4DrewCar = v4Drawn;
         if (v4Drawn) landOnRoad();
         streetEvents?.update(v4Drawn ? v4Play : null, carIdNow, physics.aiAutopilot === true, skyConditions.elevationDeg, nowMs);

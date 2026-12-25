@@ -4,6 +4,8 @@
  *
  *  1. The yellow lockout in a V4 AI race: what the page tells V4 (`aidsLocked`) is the yellow zone V4's car is in, never
  *     the one the session's car is in
+ *  2. The flap and Overtake notices the HUD shows (`f12026.drsDetection`, `straightModeAhead`, `overtakeDetection`): told
+ *     as V4's car passes each point, never as the session's car does
  *
  * (skipped without RISE Motordrome's data)
  *
@@ -11,14 +13,19 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import "three/webgpu";
+import { latestAeroEvent } from "../../src/components/hud/aero-label";
+import { SabHudRuntime } from "../../src/components/hud/sab-hud-source";
 import { createVehicleSim } from "../../src/lib/cars/vehicle-models";
 import { aiDriversFor } from "../../src/lib/sim/ai-opponents";
 import type { F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import { TrackEnvironment } from "../../src/lib/sim/track-environment";
+import { HudFrame, HudFrameView } from "../../src/lib/sim/transport/abi";
 import { V4AiField, type V4FieldLinkLike } from "../../src/lib/sim/v4-ai-field";
 import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort } from "../../src/lib/sim/v4-field-car";
 import { DEFAULT_TRACK_FILE, DEFAULT_TRACK_ID, getActiveTrackData, setActiveTrack, type RawTrackJson } from "../../src/lib/track-data";
+import type { AeroNotices } from "@/types/f1";
 import { newV4SessionState } from "../../src/lib/v4-session-inputs";
+import { V4VisualBridge, type V4PoseLike, type V4VisualBase } from "../../src/lib/v4-visual-bridge";
 
 let failures = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -106,6 +113,86 @@ function lockoutChecks(): void {
   check("1. V4's car clear, the session's car in the yellow: V4 is told they are free", !told(clearOf, yellowAt - 30));
 }
 
+// ---- 2. the notices
+
+/** The session's car under V4's, the drawn car over it and the HUD reading both, as the page wires them */
+function underV4(vehicle: "lc26" | "lc25", track: ReturnType<typeof getActiveTrackData>) {
+  const own = createVehicleSim(vehicle, track, null) as unknown as F12026CarSim;
+  // (the car's era, as drive-session.ts sets it)
+  own.setOvertakingRules(vehicle === "lc25" ? "drs-rear" : "straight-mode-2026");
+  const verdict = { earned: true };
+  own.raceControl = { racing: true, aidsLocked: false, earnedAtDetection: () => verdict.earned };
+  own.teleportToDistance(0, 50);
+  own.step(1 / 60, {});
+  const image = new ArrayBuffer(HudFrame.size);
+  const frame = new HudFrameView(image, 0);
+  const hud = new SabHudRuntime(image, { ...own.telemetry }, { scheduler: null, clock: () => 0 });
+  const bridge = new V4VisualBridge();
+  const pose = {
+    speedKmh: 216, rpm: 9000, gear: 6, throttle: 1, brake: 0, steerAngle: 0, activeAeroMode: 0,
+    brakeDiscTempC: new Float32Array(4), wheelSpinRad: new Float32Array(4), wheelHubY: new Float32Array(4), surfaceCodes: new Uint8Array(4),
+    wheelSlipNorm: new Float32Array(4), vel: new Float32Array(3),
+  } as unknown as V4PoseLike;
+  hud.setSessionSource(() => own.telemetry, () => bridge.telemetry ?? own.telemetry);
+  let tick = 0;
+  /** One drawn frame with V4's car at lap fraction `at`; what the HUD would announce */
+  const frameAt = (at: number) => {
+    tick++;
+    frame.set(HudFrame.f.tick_seq, tick);
+    frame.set(HudFrame.f.sim_time_s, tick / 60);
+    hud.poll();
+    bridge.update(pose, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }, { telemetry: own.telemetry, tyreVisuals: undefined, maxSteerAngleRad: 0.4 } as unknown as V4VisualBase, null, 1 / 60, null, hud.raw);
+    bridge.noticeAt(at, own);
+    frame.set(HudFrame.f.tick_seq, ++tick);
+    hud.poll();
+    return latestAeroEvent(hud.getSnapshot());
+  };
+  /** Where this car's notices of one channel are, as lap fractions (found by driving round its own judge) */
+  const pointsOf = (key: "drsDetection" | "straightModeAhead" | "overtakeDetection"): number[] => {
+    const out: AeroNotices = { drsDetection: null, straightModeAhead: null, overtakeDetection: null };
+    const found: number[] = [];
+    for (let i = 1; i <= 2000; i++) {
+      out[key] = null;
+      own.noticesFor((i - 1) / 2000, (i % 2000) / 2000, i, out);
+      if (out[key]) found.push(i / 2000);
+    }
+    return found;
+  };
+  return { own, verdict, bridge, frameAt, pointsOf };
+}
+
+function noticeChecks(): void {
+  const track = getActiveTrackData(1200);
+  const before = (at: number) => (at - 0.01 + 1) % 1;
+  const after = (at: number) => (at + 0.005) % 1;
+
+  const c26 = underV4("lc26", track);
+  const line = c26.pointsOf("overtakeDetection")[0];
+  const ahead = c26.pointsOf("straightModeAhead");
+  check("2. LC26: an Overtake detection line and straights to be told of", line !== undefined && ahead.length > 0, `${line} / ${ahead.length}`);
+  if (line === undefined || !ahead.length) return;
+  // What the session's car writes as its own drive passes a point: not the drawn car's
+  c26.own.telemetry.f12026!.overtakeDetection = { earned: false, atMs: 1e9 };
+  c26.own.telemetry.f12026!.straightModeAhead = { atMs: 1e9 };
+  check("2. the session's car told and judged, V4's car nowhere near: the HUD says nothing", c26.frameAt(before(line)) === null);
+  const judged = c26.frameAt(after(line));
+  check("2. V4's car over the line: its verdict, at V4's time", judged?.kind === "overtake" && judged.earned === true && judged.atMs < 1e6, JSON.stringify(judged));
+  c26.bridge.resetWallContact();
+  check("2. V4's car put down again: the notices start over", c26.frameAt(before(ahead[0])) === null);
+  const told = c26.frameAt(after(ahead[0]));
+  check("2. V4's car at a notice point: told of the straight", told?.kind === "straight", JSON.stringify(told));
+
+  const c25 = underV4("lc25", track);
+  const detection = c25.pointsOf("drsDetection")[0];
+  check("2. LC25: a DRS detection point", detection !== undefined);
+  if (detection === undefined) return;
+  c25.verdict.earned = false;
+  c25.own.telemetry.f12026!.drsDetection = { zone: "shadow", eligible: true, atMs: 1e9 };
+  c25.frameAt(before(detection));
+  const drs = c25.frameAt(after(detection));
+  check("2. V4's car over a DRS detection point: race control's verdict for it", drs?.kind === "detection" && drs.eligible === false && drs.zone !== "shadow", JSON.stringify(drs));
+}
+
 function main(): void {
   console.log("Race control and V4's car");
   if (!existsSync(DEFAULT_TRACK_FILE)) {
@@ -114,6 +201,7 @@ function main(): void {
   }
   setActiveTrack(DEFAULT_TRACK_ID, JSON.parse(readFileSync(DEFAULT_TRACK_FILE, "utf8")) as RawTrackJson);
   lockoutChecks();
+  noticeChecks();
   console.log(failures === 0 ? "All checks passed" : `${failures} check(s) failed`);
   process.exit(failures === 0 ? 0 : 1);
 }
