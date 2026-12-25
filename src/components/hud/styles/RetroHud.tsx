@@ -855,7 +855,7 @@ export const RetroHud: React.FC<HudDesignProps> = ({
       </div>
     ) : null}
 
-    <div className="absolute hidden w-[204px] md:block" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
+    <div data-hud-top-right="" className="absolute hidden w-[204px] md:block" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
       <MapPanel t={t} map={map} mapMode={mapMode} />
       {weather ? (
         <div className="mt-2">

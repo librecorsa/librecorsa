@@ -894,7 +894,7 @@ export const RacingLineHud: React.FC<HudDesignProps> = ({
       ) : null}
 
       {/* Top right: lap timing over the bare circuit map */}
-      <div className="absolute flex flex-col items-end" style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
+      <div data-hud-top-right="" className="absolute flex flex-col items-end" style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
         {onFreeRoamMap() ? null : <TimingPlate t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} />}
         <div className="mt-[17px] mr-1">
           {streets ? <StreetMap net={streets} look={RACING_LINE_STREETS} label={w.circuit} /> : <CircuitMap map={map} t={t} local={mapMode === "local"} w={w} />}

@@ -91,6 +91,7 @@
       "Fixed DRS on the LC25 and Straight Mode on the LC26, which only ever opened in AI races. They work in practice, qualifying, time trial and online again, and their energy limit per lap resets there too.",
       "Fixed force feedback doing nothing in AI races on a wheel connected straight to the browser (Chrome and Edge).",
       "Fixed loading that could stop at 99%: if a file for the physics doesn't arrive, the game asks for it again by itself, and the loading screen says so and has a reload button.",
+      "On a phone or tablet driven with a controller, the Menu button is a small icon in the corner instead of a button in the middle of the screen.",
       "Added a Discord tile to the home page, and a Discord link to the footer on wide screens.",
       "Fixed RISE Motordrome's trees, the Nordschleife's scenery or the free roam city sometimes missing when you drive straight from the home page, mostly on a second visit.",
       "Exhaust smoke is soft puffs now instead of flat discs, and the exhaust of the MX-5 Cup and parts of the Aston Martin Vantage GTE no longer jump about by a metre or two.",
@@ -99,8 +100,8 @@
       "A connection drop of a second or two no longer puts you out of a scheduled race.",
       "Donate opens the Buy Me a Coffee popup over the page again."
     ],
-    "commits": 1456,
-    "lastSha": "bc9e69ab79057af7a9842a7f67309b42abf6eb60"
+    "commits": 1493,
+    "lastSha": "deb51279dd951354c57cbeab3e3e0a238012cfb7"
   },
   {
     "date": "2026-12-14",
