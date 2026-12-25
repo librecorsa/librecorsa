@@ -78,7 +78,7 @@ function race(touchS: number, laps: number): { monitor: TrackLimitsMonitor; kind
   const src = readFileSync(new URL("../drive-session.ts", import.meta.url), "utf8");
   const at = src.indexOf("const fromV4 = v4Reads();\n            const tl = fromV4 ? v4CarTel! : t;");
   check("2. the judged car is V4's while it drives (its telemetry)", at > 0);
-  const block = at > 0 ? src.slice(at, src.indexOf("t.trackLimits = trackLimits.snapshot(nowMs);", at)) : "";
+  const block = at > 0 ? src.slice(at, src.indexOf("t.trackLimits = freeRoam ? undefined : trackLimits.snapshot(nowMs);", at)) : "";
   check("2. its place, pose, speed and pit lane are V4's too", ["fromV4 ? v4OnLap.s : physics.sMeters", "fromV4 ? v4OnLap.lateralOffset", "fromV4 ? tl.speedMs", "fromV4 ? v4Pos.x", "fromV4 ? v4Play!.inPitLane"].every((f) => src.slice(at, at + 4000).includes(f)));
   check("2. a strike deletes V4's lap and the race's lap", block.includes("if (fromV4) v4Lap?.invalidate();") && block.includes("mpRace?.lapClock.invalidateCurrentLap();"));
   check("2. the race reports the monitor's disqualification and strikes", block.includes("mpRace.selfDisqualified = penaltiesOn && trackLimits.disqualified;") && block.includes("mpRace.trackLimitStrikes = trackLimits.strikes;"));
