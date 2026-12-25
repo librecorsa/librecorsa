@@ -262,6 +262,9 @@ export interface HeadlightProfile {
   rearHeightM: number;
   /** Beam and lens colour (hex) */
   color: number;
+  /** `color` is this car's lamps' colour whatever its data's lamp list gives: a GTE car's yellow, which its film gives
+   *  the light and no listed lamp does */
+  ownColor?: boolean;
   /** SpotLight peak intensity per lamp (cd-scaled with decay = 1.4; set under the earlier tone mapper, kept under GT7) */
   intensity: number;
   /** Maximum illumination distance (m) */
@@ -739,6 +742,9 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 0.556, -1.98, 0.08],
     ]),
     measured: true,
+    // Yellow, as GTE cars ran and as the model names its lamp covers (EXT_Glass_Yellow): the Vantage GTE data's yellow
+    color: 0xffd931,
+    ownColor: true,
   },
   // From nissan-gtr-gt1.glb: the outer headlamps (lights.ini LIGHT_0; the inner pair, LIGHT_1, sit 8 cm inboard of them)
   // and the tail-light clusters, which are also the brake lamps (LIGHT_2, BRAKE_0)
@@ -908,6 +914,9 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 0.747, -2.182, 0.08],
     ]),
     measured: true,
+    // White bulbs behind a yellow film: the colour of the mod's own headlamp glow (its extFx light)
+    color: 0xfeff9b,
+    ownColor: true,
   },
   "porsche-934-rsr": {
     halfWidthM: 0.63,
@@ -1481,7 +1490,7 @@ export class CarHeadlights {
     p.heightM = sumY / lamps.length;
     p.frontZM = sumZ / lamps.length;
     if (countAbsX > 0) p.halfWidthM = sumAbsX / countAbsX;
-    if (opts?.colorHex != null) p.color = opts.colorHex;
+    if (opts?.colorHex != null && !p.ownColor) p.color = opts.colorHex;
     if (opts?.rangeM && opts.rangeM > 0) {
       p.distanceM = THREE.MathUtils.clamp(opts.rangeM, 40, 500);
     }

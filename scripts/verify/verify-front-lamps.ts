@@ -2,6 +2,7 @@
  * The lamps a car's extension lighting gives by its lit materials (car-headlights.ts, no lights.ini): the headlamps stand
  * at the car's front, no beam takes a warning lamp's colour, and no tail lamp an indicator's orange. A mod lists dash lamps, wheel displays and side lights
  * under the same switch, sometimes first (the MX-5 Cup: a red and a yellow dash lamp, a red beam from the dashboard).
+ * The 911 RSR's and the 488 GTE's lamps are yellow whatever their lists give (`ownColor`); other cars take their list's.
  * Needs no car files: the cars here are boxes named as such mods name theirs.
  *
  *   node scripts/verify/run-verify.mjs front-lamps
@@ -9,6 +10,7 @@
 import * as THREE from "three";
 import type { WetLamp } from "../../src/lib/render/wet-road-lamps";
 import { CarHeadlights } from "../../src/lib/render/car-headlights";
+import type { CarId } from "../../src/lib/cars/car-registry";
 import type { CarExtFx } from "../../src/lib/render/car-ext-fx-types";
 import { CarExtLights } from "../../src/lib/render/car-ext-lights";
 
@@ -29,7 +31,7 @@ const mirror = (name: string, rgb: Lamp["rgb"]): Lamp => ({ name, rgb, size: [0.
 /** A tail lamp pair as one mesh across the back */
 const tail = (name: string, rgb: Lamp["rgb"], role: Lamp["role"] = "brake"): Lamp => ({ name, rgb, size: [0.96, 0.08, 0.03], at: [0, 0.73, -1.8], role });
 
-function lit(lamps: Lamp[]) {
+function lit(lamps: Lamp[], car: CarId = "mx5-cup", lights: unknown[] = []) {
   const chassis = new THREE.Group();
   for (const l of lamps) {
     const material = new THREE.MeshStandardMaterial({ name: l.name });
@@ -38,16 +40,23 @@ function lit(lamps: Lamp[]) {
     mesh.position.set(...l.at);
     chassis.add(mesh);
   }
-  const headlights = new CarHeadlights("mx5-cup", { spotCount: 2 });
+  const headlights = new CarHeadlights(car, { spotCount: 2 });
   headlights.attach(chassis);
   headlights.prepareMaterials();
-  headlights.applyExtFx({ version: 1, emissives: lamps.map((l) => ({ role: l.role ?? "front", materials: [l.name], color: l.rgb })) } as unknown as CarExtFx);
-  const h = headlights as unknown as { profile: { color: number }; frontFlares: THREE.Object3D[]; rearMat: THREE.SpriteMaterial };
+  headlights.applyExtFx({ version: 1, lights, emissives: lamps.map((l) => ({ role: l.role ?? "front", materials: [l.name], color: l.rgb })) } as unknown as CarExtFx);
+  const h = headlights as unknown as { profile: { color: number }; frontFlares: THREE.Object3D[]; frontMat: THREE.SpriteMaterial; rearMat: THREE.SpriteMaterial };
   const color = new THREE.Color(h.profile.color);
+  const rear = `#${h.rearMat.color.getHexString()}`;
   const z = h.frontFlares.map((f) => f.position.z);
   const x = h.frontFlares.map((f) => Math.abs(f.position.x));
+  // What is seen lit: the headlamp's lens (the last lamp listed here, which the name rules light), the flares and the
+  // beams; and what the far level lights that lens with
+  headlights.setEnabled(true);
+  const lens = (chassis.getObjectByName(`GEO_${lamps[lamps.length - 1].name}`) as THREE.Mesh).material as THREE.MeshStandardMaterial;
+  const shown = [lens.emissive, h.frontMat.color, ...headlights.spotLights.map((spot) => spot.color)].map((c) => `#${c.getHexString()}`);
+  const far = typeof lens.userData.__lampLit === "number" ? `#${new THREE.Color(lens.userData.__lampLit).getHexString()}` : "none";
   headlights.dispose();
-  return { hex: `#${color.getHexString()}`, rear: `#${h.rearMat.color.getHexString()}`, r: color.r, g: color.g, b: color.b, z, x };
+  return { hex: `#${color.getHexString()}`, rear, r: color.r, g: color.g, b: color.b, z, x, shown, far };
 }
 
 const CARS: { car: string; lamps: Lamp[]; hex?: string }[] = [
@@ -70,6 +79,35 @@ for (const { car, lamps, hex } of CARS) {
   check(`${car}: ...a pair as wide as the headlamps`, got.x.every((x) => x > 0.45), `x ±${got.x[0]?.toFixed(2)}`);
   const warning = (got.r > 2 * got.g && got.r > 2 * got.b) || (got.g > 1.5 * got.r && got.g > 1.5 * got.b);
   check(`${car}: ...and no warning colour in the beam`, !warning && (!hex || got.hex === hex), got.hex);
+}
+
+// A GTE car's yellow is its own (`ownColor`): the 911 RSR's list gave a green position LED, the 488's gives an amber
+// position light and white main beams; neither is what the lamps show
+const isYellow = (hex: string) => {
+  const { r, g, b } = new THREE.Color(hex);
+  return r > 0.9 && g > 0.6 && b < 0.4;
+};
+const OTHER_COLOURS: { what: string; lamps: Lamp[]; lights?: unknown[] }[] = [
+  { what: "a green position LED listed first", lamps: [nose("Pos_Led", [34, 139, 34]), nose("FrontLight", [420, 420, 400])] },
+  { what: "an amber position light listed first", lamps: [nose("LIGHT_F_light", [0.78, 0.31, 0]), nose("LIGHT_FRONT", [350, 350, 350])] },
+  { what: "white main beams only", lamps: [nose("LIGHT_FRONT", [350, 350, 350])] },
+  { what: "a white headlight entry", lamps: [nose("LIGHT_FRONT", [350, 350, 350])], lights: [{ kind: "headlight", position: [0.6, 0.6, 1.9], color: [1, 1, 1] }] },
+];
+for (const car of ["porsche-911-rsr", "ferrari-488-gte"] as const) {
+  for (const { what, lamps, lights } of OTHER_COLOURS) {
+    const got = lit(lamps, car, lights);
+    const all = [...got.shown, got.far];
+    check(`${car}, ${what}: lenses, flares, beams and the far level are yellow`, got.shown.length === 4 && all.every((c) => c !== "none" && isYellow(c)), all.join(" "));
+  }
+}
+// ...and a car without `ownColor` still takes its list's colour, from the lit materials or from a headlight entry
+for (const { what, lamps, lights, hex } of [
+  { what: "white main beams", lamps: [nose("LIGHT_FRONT", [350, 350, 350])], hex: "#ffffff" },
+  { what: "a blue lens", lamps: [nose("LIGHT_FRONT", [50, 50, 150])], hex: "#9c9cff" },
+  { what: "a blue headlight entry", lamps: [nose("LIGHT_FRONT", [350, 350, 350])], lights: [{ kind: "headlight", position: [0.6, 0.6, 1.9], color: [50, 50, 150] }], hex: "#9c9cff" },
+]) {
+  const got = lit(lamps, "aston-vantage-gte", lights);
+  check(`aston-vantage-gte, ${what}: the list's colour`, got.hex === hex && got.shown.every((c) => c === hex), `${got.hex} shown ${got.shown.join(" ")}`);
 }
 
 const OWN = "#ff1e12";
