@@ -1,4 +1,4 @@
-# Temporary: what drawing a circuit's night map costs. This branch is never merged.
+# Temporary: main and all of the 10WH pull requests, built, to look at them side by side. This branch is never merged.
 name: Bench 10WH b
 on:
   push:
@@ -7,14 +7,27 @@ permissions:
   contents: read
 concurrency:
   group: bench-10wh-b
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
-  night:
+  site:
+    strategy:
+      matrix:
+        include:
+          - { name: b, ref: bench/10wh-all2 }
+    name: site-${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with: { ref: "${{ matrix.ref }}" }
       - uses: actions/setup-node@v7
         with: { node-version: "24" }
-      - run: mkdir w && cd w && npm init -y >/dev/null && npm i playwright-core >/dev/null && cp ../bench-10wh/spill.mjs .
-      - run: cd w && for h in as-is kept as-is kept; do timeout 400 node spill.mjs las_vegas $h || echo "$h FAILED"; done
+      - run: npm ci
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_BASE_PATH: ""
+          NEXT_PUBLIC_ONLINE_API: "/api"
+          NEXT_PUBLIC_HOSTED_CONTENT: "1"
+      - run: rm -rf out/music out/press; du -sh out; tar czf site.tgz out
+      - uses: actions/upload-artifact@v7
+        with: { name: "site-${{ matrix.name }}", path: site.tgz, retention-days: 1 }
