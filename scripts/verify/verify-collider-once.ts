@@ -131,7 +131,7 @@ for (let seed = 1; seed <= CASES; seed++) {
     asked++;
     if (hitB) onGround++;
     if (hitA && !Number.isNaN(a.nx + a.ny + a.nz)) normals++;
-    if (hitA === hitB && (!hitB || (Object.is(a.height, b.height) && a.surface === b.surface && Object.is(a.grip, b.grip) && a.props === b.props && a.source === b.source))) sameAnswers++;
+    if (hitA === hitB && (!hitB || (Object.is(a.height, b.height) && a.surface === b.surface && Object.is(a.grip, b.grip) && JSON.stringify(a.props) === JSON.stringify(b.props) && a.source === b.source))) sameAnswers++;
   }
   if (added.length) root.add(...added);
   const again = TrackColliderQuery.fromTrackRoot(root, DEFAULT_SURFACE_TABLE, options).toBuffers();
