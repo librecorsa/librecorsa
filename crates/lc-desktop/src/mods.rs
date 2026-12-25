@@ -680,7 +680,7 @@ impl ModsFolder {
         }
         match std::thread::Builder::new().name("mods-warm".to_owned()).spawn(move || inner.warm()) {
             Ok(h) => st.threads.push(h),
-            Err(e) => eprintln!("mods: {e}"),
+            Err(e) => say_err!("mods: {e}"),
         }
     }
 
@@ -692,7 +692,7 @@ impl ModsFolder {
     pub fn index_json(&self) -> Vec<u8> {
         let inner = &self.inner;
         let ids = inner.package_ids().unwrap_or_else(|e| {
-            eprintln!("mods: {e}");
+            say_err!("mods: {e}");
             Vec::new()
         });
         // A package taken out of the folder takes its remembered hash with it
@@ -839,7 +839,7 @@ impl Inner {
             Ok(b) => b,
             Err(e) => {
                 if e.kind() != io::ErrorKind::NotFound {
-                    eprintln!("mods: ignoring unreadable hash cache {}: {e}", path.display());
+                    say_err!("mods: ignoring unreadable hash cache {}: {e}", path.display());
                 }
                 return;
             }
@@ -847,12 +847,12 @@ impl Inner {
         let dc: DiskCache = match serde_json::from_slice(&b) {
             Ok(dc) => dc,
             Err(e) => {
-                eprintln!("mods: ignoring corrupt hash cache {}: {e}", path.display());
+                say_err!("mods: ignoring corrupt hash cache {}: {e}", path.display());
                 return;
             }
         };
         if dc.format != HASH_CACHE_FORMAT {
-            eprintln!("mods: ignoring hash cache {} with unsupported format {}", path.display(), dc.format);
+            say_err!("mods: ignoring hash cache {} with unsupported format {}", path.display(), dc.format);
             return;
         }
         let mut st = self.lock();
@@ -884,14 +884,14 @@ impl Inner {
         let mut body = match serde_json::to_vec_pretty(&dc) {
             Ok(b) => b,
             Err(e) => {
-                eprintln!("mods: marshaling hash cache: {e}");
+                say_err!("mods: marshaling hash cache: {e}");
                 return;
             }
         };
         body.push(b'\n');
         let dir = path.parent().unwrap_or(Path::new("."));
         if let Err(e) = fs::create_dir_all(dir) {
-            eprintln!("mods: creating hash cache folder {}: {e}", dir.display());
+            say_err!("mods: creating hash cache folder {}: {e}", dir.display());
             return;
         }
         let mut name = path.file_name().unwrap_or(OsStr::new(MOD_HASHES_CACHE_FILE)).to_owned();
@@ -909,7 +909,7 @@ impl Inner {
         })();
         if let Err(e) = written {
             let _ = fs::remove_file(&tmp);
-            eprintln!("mods: saving hash cache {}: {e}", path.display());
+            say_err!("mods: saving hash cache {}: {e}", path.display());
         }
     }
 
@@ -918,7 +918,7 @@ impl Inner {
             Ok(ids) => ids,
             Err(e) => {
                 if !self.stopped() {
-                    eprintln!("mods: {e}");
+                    say_err!("mods: {e}");
                 }
                 return;
             }
@@ -983,12 +983,12 @@ impl Inner {
                 }
                 Err(e) if st.active == 0 => {
                     // No thread to take the job: drop it, so the next answer tries again
-                    eprintln!("mods: {e}");
+                    say_err!("mods: {e}");
                     st.queue.retain(|j| j.ticket != ticket);
                     st.in_flight.remove(id);
                     return None;
                 }
-                Err(e) => eprintln!("mods: {e}"),
+                Err(e) => say_err!("mods: {e}"),
             }
         }
         Some(ticket)
@@ -1019,7 +1019,7 @@ impl Inner {
                         st.hashes.insert(job.id.clone(), Cached { stamp: job.stamp, hash });
                         st.dirty = true;
                     }
-                    Err(e) if !self.stopped() => eprintln!("mods: {}: {e}", job.id),
+                    Err(e) if !self.stopped() => say_err!("mods: {}: {e}", job.id),
                     Err(_) => {}
                 }
                 if st.in_flight.get(&job.id).is_some_and(|f| f.ticket == job.ticket) {
@@ -1060,7 +1060,7 @@ impl Inner {
                     st.threads.push(h);
                 }
                 Err(e) => {
-                    eprintln!("mods: {e}");
+                    say_err!("mods: {e}");
                     if st.walkers == 0 {
                         // No thread to take it: drop it, so the next answer tries again
                         st.walks.remove(id);
@@ -1091,7 +1091,7 @@ impl Inner {
                 Ok((files, stamp)) => Some((stamp, Self::enqueue(&self, &id, stamp, files))),
                 Err(e) => {
                     if !self.stopped() {
-                        eprintln!("mods: {id}: {e}");
+                        say_err!("mods: {id}: {e}");
                     }
                     None
                 }

@@ -146,7 +146,7 @@ impl Session {
             } else if inner.spent.contains(&code) {
                 // Its first use may not have been the game's window: nobody's cookie works from now on
                 inner.secret = crate::random_hex(32);
-                eprintln!("The address that opens the game was used twice, so converting is switched off until LibreCorsa starts again.");
+                say_err!("The address that opens the game was used twice, so converting is switched off until LibreCorsa starts again.");
             }
         }
         let mut res = (StatusCode::SEE_OTHER, format!("<a href=\"{to}\">See Other</a>.\n\n")).into_response();

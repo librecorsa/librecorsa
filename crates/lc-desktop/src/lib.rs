@@ -7,6 +7,12 @@
 //! their saves and folders.
 
 #![deny(unsafe_code)]
+// What is printed is also in the run's log: `say!` and `say_err!` (applog.rs)
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
+// First, for its macros
+#[macro_use]
+pub mod applog;
 
 pub mod api;
 pub mod apiproxy;
@@ -42,6 +48,8 @@ pub mod update;
 pub mod userfolders;
 pub mod wheel;
 pub mod wheelwatch;
+#[cfg(windows)]
+mod win32;
 pub mod window;
 
 /// The crate's name.

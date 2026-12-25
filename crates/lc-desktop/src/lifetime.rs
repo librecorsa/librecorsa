@@ -446,12 +446,12 @@ impl Lifetime {
             if st.pages.remove(page).is_some() && st.pages.is_empty() {
                 st.closed_at = Some(now);
                 st.said_closing = true;
-                println!("The game's last page closed");
+                say!("The game's last page closed");
             }
             return true;
         }
         if st.pages.is_empty() {
-            println!("The game's page is open");
+            say!("The game's page is open");
         }
         if !st.pages.contains_key(page) && st.pages.len() >= MAX_PAGES {
             // The one not heard from for longest makes room (the first such id, so the choice is always the same)
@@ -553,9 +553,9 @@ impl Lifetime {
             tokio::time::sleep(self.timings.tick).await;
             let step = self.step();
             if let (Some(pid), Some(ends)) = (step.end_pid, self.ends_browser.as_ref()) {
-                println!("The game's window was closed: asking the browser to end");
+                say!("The game's window was closed: asking the browser to end");
                 if let Err(e) = ends(pid) {
-                    println!("Couldn't ask the browser to end ({e})");
+                    say!("Couldn't ask the browser to end ({e})");
                 }
             }
             if let Some(r) = step.recover {
@@ -565,7 +565,7 @@ impl Lifetime {
             if self.busy.as_ref().is_some_and(|busy| busy()) {
                 let first = !std::mem::replace(&mut self.lock().waiting, true);
                 if first {
-                    println!("{quit}: quitting once the conversion, download or update running ends");
+                    say!("{quit}: quitting once the conversion, download or update running ends");
                 }
                 continue;
             }

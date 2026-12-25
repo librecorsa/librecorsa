@@ -1283,7 +1283,7 @@ impl DataFolders {
         match (self.pick)(&start) {
             Err(PickError::NoDialog(m)) => PickAnswer::NoDialog(m),
             Err(PickError::Failed(m)) => {
-                eprintln!("The folder dialog failed: {m}");
+                say_err!("The folder dialog failed: {m}");
                 PickAnswer::Failed(m)
             }
             Ok(picked) if picked.is_empty() => PickAnswer::Cancelled,
@@ -1333,7 +1333,7 @@ impl DataFolders {
             return Err(ChangeRefused::new(500, "save-failed", os_error("write", &paths::data_choice_path(&self.cfg), &e)));
         }
         *state = (Some(pending), true);
-        println!("The data folder changes to {} (move: {take_along}): starting again", c.dir);
+        say!("The data folder changes to {} (move: {take_along}): starting again", c.dir);
         self.restart.send_replace(true);
         Ok(ChangeAccepted { dir: c.dir })
     }

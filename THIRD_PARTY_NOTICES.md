@@ -2759,7 +2759,7 @@ are in its source at the address given. The Apache License 2.0 text is reproduce
 | tokio | 1.54.2 | MIT | lc-desktop | https://github.com/tokio-rs/tokio |
 | wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 | lc-wasm | https://github.com/wasm-bindgen/wasm-bindgen |
 | wasm-bindgen-rayon | 1.3.0 | Apache-2.0 (Copyright 2022 Google Inc.) | lc-wasm (threaded bundle) | https://github.com/RReverser/wasm-bindgen-rayon |
-| windows | 0.101.0 | MIT OR Apache-2.0 | lc-input (Windows) | https://github.com/microsoft/windows-rs |
+| windows | 0.101.0 | MIT OR Apache-2.0 | lc-input, lc-desktop (Windows) | https://github.com/microsoft/windows-rs |
 | winsafe | 0.0.29 | MIT | lc-desktop (Windows) | https://github.com/rodrigocfd/winsafe |
 | zip | 9.9.0 | MIT | lc-desktop | https://github.com/zip-rs/zip2 |
 

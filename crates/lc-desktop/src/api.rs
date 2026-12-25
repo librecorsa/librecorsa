@@ -1004,12 +1004,12 @@ impl LauncherApi {
         }
         let browser = app.life.as_ref().and_then(|l| l.watched()).filter(|b| !b.has_exited());
         let managed = app.window.as_ref().is_some_and(|w| w.managed());
-        let found = links::links_in(&b.words, &|l| eprintln!("{l}"));
+        let found = links::links_in(&b.words, &|l| say_err!("{l}"));
         let mut taken = 0;
         if let Some(room) = links::room_to_join(&found).filter(|_| browser.is_some() || managed) {
             h.links.push_join(room);
             taken = 1;
-            println!("LibreCorsa was opened again with a link: the game is given its room to join");
+            say!("LibreCorsa was opened again with a link: the game is given its room to join");
         }
         let browser_pid = browser.as_ref().map(crate::lifetime::Browser::pid);
         if let (Some(pid), true) = (browser_pid, b.open) {
@@ -1162,7 +1162,7 @@ impl LauncherApi {
             Ok(res) => write_api(StatusCode::OK, &res),
             Err(e) => {
                 if e.code() == "steam-failed" {
-                    eprintln!("Couldn't add LibreCorsa to Steam: {e}");
+                    say_err!("Couldn't add LibreCorsa to Steam: {e}");
                 }
                 write_api_error(status(e.http_status()), e.code(), &e.to_string())
             }
@@ -1182,7 +1182,7 @@ impl LauncherApi {
                     PickAnswer::Busy(m) => write_api_error(StatusCode::CONFLICT, "busy", m),
                     PickAnswer::NoDialog(m) => write_api_error(StatusCode::NOT_FOUND, "no-dialog", &m),
                     PickAnswer::Failed(m) => {
-                        eprintln!("The folder dialog failed: {m}");
+                        say_err!("The folder dialog failed: {m}");
                         write_api_error(StatusCode::INTERNAL_SERVER_ERROR, "dialog-failed", &m)
                     }
                     PickAnswer::Cancelled => write_api(StatusCode::OK, &json!({"cancelled": true})),

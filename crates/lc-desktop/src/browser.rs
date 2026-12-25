@@ -260,9 +260,7 @@ impl BrowserProcess {
         if self.exited() {
             return;
         }
-        let pid = self.child.id().to_string();
-        let (program, args): (&str, [&str; 2]) = if cfg!(windows) { ("taskkill", ["/PID", &pid]) } else { ("kill", ["-TERM", &pid]) };
-        let _ = Command::new(program).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = crate::datafolder::ask_browser_to_end(self.child.id());
         let until = Instant::now() + Duration::from_secs(5);
         while Instant::now() < until && !self.exited() {
             std::thread::sleep(Duration::from_millis(50));
@@ -315,27 +313,27 @@ pub fn open_game_with(
     for browser in &browsers {
         let profile = browser_profile_dir(browser, home.as_deref(), data_root);
         if let Err(e) = create_private_dir(&profile) {
-            eprintln!("Couldn't create the browser profile {} for {}: {e}", profile.display(), browser.display());
+            say_err!("Couldn't create the browser profile {} for {}: {e}", profile.display(), browser.display());
             continue;
         }
         prepare(&profile);
         match start(browser, &chromium_args(os, url, &profile, fullscreen, extra)) {
             Ok(proc) => {
-                println!("Opened in {}, on the profile {}", browser.display(), profile.display());
+                say!("Opened in {}, on the profile {}", browser.display(), profile.display());
                 return (proc, Some(profile));
             }
-            Err(e) => eprintln!("Couldn't start {}: {e}", browser.display()),
+            Err(e) => say_err!("Couldn't start {}: {e}", browser.display()),
         }
     }
     if browsers.is_empty() {
-        println!("No Chrome, Edge, Brave or Chromium found: opening your default browser.");
+        say!("No Chrome, Edge, Brave or Chromium found: opening your default browser.");
     } else {
-        println!("No Chrome, Edge, Brave or Chromium would open the game: opening your default browser.");
+        say!("No Chrome, Edge, Brave or Chromium would open the game: opening your default browser.");
     }
-    println!("Wheels, pedals and pads need one of those (WebHID); install one for force feedback.");
+    say!("Wheels, pedals and pads need one of those (WebHID); install one for force feedback.");
     let (name, args) = default_browser_command(os, url);
     if let Err(e) = start(Path::new(name), &args) {
-        eprintln!("Couldn't open a browser ({e}). Open {url} yourself.");
+        say_err!("Couldn't open a browser ({e}). Open {url} yourself.");
     }
     (None, None)
 }

@@ -215,6 +215,7 @@ mod supervisor {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use lc_desktop::applog;
     use lc_desktop::browser::{self, BrowserProcess};
     use lc_desktop::lifetime::{Lifetime, Timings};
     use lc_desktop::window::{self, Ending, OpenRequest, Opened, Overrides, Recovery, Supervisor, WindowAction, WindowControl};
@@ -264,7 +265,7 @@ mod supervisor {
             on_profile: Box::new(|_| {}),
             end_pid: Box::new(|_| Ok(())),
             show_log: Box::new(move |p: &Path| s.lock().unwrap().push(p.to_path_buf())),
-            log_path: window::log_path(&cfg.0),
+            log_path: applog::log_path(&cfg.0),
             end_wait: Duration::from_secs(2),
             recovery: Recovery::default(),
         };
@@ -289,9 +290,9 @@ mod supervisor {
         assert!(msg.contains("crashed") && msg.contains("launcher.log"), "{msg}");
         // Opened once more, with the flag for the page
         assert_eq!(*r.opened.lock().unwrap(), ["http://127.0.0.1:1/__launcher/open?code=x&recovered=crash"]);
-        let log = std::fs::read_to_string(window::log_path(&r.cfg.0)).unwrap();
+        let log = std::fs::read_to_string(applog::log_path(&r.cfg.0)).unwrap();
         assert!(log.contains("opening it again") && log.contains("so LibreCorsa stopped"), "{log}");
-        assert_eq!(*r.shown.lock().unwrap(), [window::log_path(&r.cfg.0)]);
+        assert_eq!(*r.shown.lock().unwrap(), [applog::log_path(&r.cfg.0)]);
     }
 
     #[tokio::test(flavor = "multi_thread")]

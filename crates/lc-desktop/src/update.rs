@@ -361,7 +361,7 @@ impl Updater {
         u.enabled = true;
         match release::parse_public_keys(&c.keys) {
             Ok(keys) => u.keys = keys,
-            Err(e) => eprintln!("The update key built in is not one ({e}): this launcher can't update itself"),
+            Err(e) => say_err!("The update key built in is not one ({e}): this launcher can't update itself"),
         }
         if u.keys.is_empty() {
             apply::REASON_NO_KEY.clone_into(&mut u.reason);
@@ -464,7 +464,7 @@ impl Updater {
 
     /// Records that `v` couldn't be installed, so it isn't tried again.
     pub fn mark_failed(&self, v: &str, why: &str) {
-        eprintln!("The update to {v} couldn't be installed, so {} stays: {why}", self.current);
+        say_err!("The update to {v} couldn't be installed, so {} stays: {why}", self.current);
         let mut record = std::collections::BTreeMap::new();
         record.insert("error", why);
         record.insert("version", v);
@@ -523,7 +523,7 @@ impl Updater {
                 () = &mut shutdown => return,
                 r = self.check() => {
                     if let Err(e) = r {
-                        eprintln!("Update check: {e}");
+                        say_err!("Update check: {e}");
                     }
                 }
             }
@@ -546,7 +546,7 @@ impl Updater {
                     STATE_AVAILABLE.clone_into(&mut s.state);
                     s.latest.clone_from(&m.version);
                 });
-                println!("LibreCorsa {} is out: {RELEASES_PAGE}", m.version);
+                say!("LibreCorsa {} is out: {RELEASES_PAGE}", m.version);
             }
             return Ok(());
         }
@@ -565,7 +565,7 @@ impl Updater {
                 STATE_AVAILABLE.clone_into(&mut s.state);
                 s.latest.clone_from(&m.version);
             });
-            println!("LibreCorsa {} is out ({}): {RELEASES_PAGE}", m.version, self.reason);
+            say!("LibreCorsa {} is out ({}): {RELEASES_PAGE}", m.version, self.reason);
             return Ok(());
         };
         if self.pending().is_some_and(|st| st.version == m.version) {
@@ -582,7 +582,7 @@ impl Updater {
         if !asset.url.starts_with(&self.download_prefix) {
             return Err(UpdateError::new(UpdateErrorKind::NotAllowed, format!("the archive's address {} isn't among the repository's releases", asset.url)));
         }
-        println!("Downloading LibreCorsa {} ({} MB)", m.version, asset.size / MB);
+        say!("Downloading LibreCorsa {} ({} MB)", m.version, asset.size / MB);
         self.set(|s| {
             STATE_DOWNLOADING.clone_into(&mut s.state);
             s.latest.clone_from(&m.version);
@@ -604,7 +604,7 @@ impl Updater {
             s.done = 0;
             s.total = 0;
         });
-        println!("LibreCorsa {} is ready: it is installed at the next start, or with Restart to update in the game", m.version);
+        say!("LibreCorsa {} is ready: it is installed at the next start, or with Restart to update in the game", m.version);
         Ok(())
     }
 
@@ -826,7 +826,7 @@ impl Updater {
         let Some(inst) = self.inst.clone() else { return Err("this launcher can't update itself".to_owned()) };
         self.installing.store(true, Ordering::SeqCst);
         let _guard = Installing(&self.installing);
-        println!("Installing LibreCorsa {}", st.version);
+        say!("Installing LibreCorsa {}", st.version);
         let staged = st.root.clone();
         let swap_inst = inst.clone();
         let applied = match tokio::task::spawn_blocking(move || swap_inst.swap(&staged)).await.unwrap_or_else(|e| Err(e.to_string())) {
@@ -848,7 +848,7 @@ impl Updater {
         applied.finish();
         self.clear_staged();
         let _ = std::fs::remove_file(self.failed_record());
-        println!("LibreCorsa {} is installed and running", st.version);
+        say!("LibreCorsa {} is installed and running", st.version);
         Ok(())
     }
 

@@ -110,15 +110,15 @@ impl ImportRecords {
             Ok(b) => b,
             Err(e) => {
                 if e.kind() != io::ErrorKind::NotFound {
-                    eprintln!("imports: ignoring unreadable {}: {e}", path.display());
+                    say_err!("imports: ignoring unreadable {}: {e}", path.display());
                 }
                 return m;
             }
         };
         match serde_json::from_slice::<RecordsFile>(&b) {
             Ok(f) if f.format == FORMAT => m.by_id = f.packages.into_iter().filter(|(id, _)| is_package_id(id)).collect(),
-            Ok(f) => eprintln!("imports: ignoring {} (format {})", path.display(), f.format),
-            Err(e) => eprintln!("imports: ignoring {}: {e}", path.display()),
+            Ok(f) => say_err!("imports: ignoring {} (format {})", path.display(), f.format),
+            Err(e) => say_err!("imports: ignoring {}: {e}", path.display()),
         }
         m
     }
@@ -133,7 +133,7 @@ impl ImportRecords {
         m.by_id.retain(|id, _| installed(id));
         let Some(path) = &self.path else { return };
         if let Err(e) = write_json_whole(path, &RecordsFile { format: FORMAT, packages: m.by_id.clone() }) {
-            eprintln!("imports: can't remember what was converted in {}: {e}", path.display());
+            say_err!("imports: can't remember what was converted in {}: {e}", path.display());
         }
     }
 

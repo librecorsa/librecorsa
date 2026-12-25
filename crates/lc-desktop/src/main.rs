@@ -6,6 +6,9 @@
 //! `librecorsa://join/<code>` link) to the one running, which brings its window forward ([`lc_desktop::instance`]).
 
 #![deny(unsafe_code)]
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+// Windows: a window app, so a double click opens no console with it (lc_desktop::applog says where its words go)
+#![windows_subsystem = "windows"]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,34 +43,71 @@ use lc_desktop::userfolders::UserFolders;
 use lc_desktop::wheel::{Wheel, WheelSource};
 use lc_desktop::wheelwatch::{self, WheelWatch};
 use lc_desktop::window::{self, Ending, OpenRequest, Opened, Recovery, Supervisor, WindowControl};
-use lc_desktop::{RELEASE_VERSION, folderpicker, imports, register};
+use lc_desktop::{RELEASE_VERSION, applog, folderpicker, imports, register, say, say_err};
 
 /// How long the browser has to end before its data moves.
 const BROWSER_END_WAIT: Duration = Duration::from_secs(20);
 
+/// Why LibreCorsa stops where it should have started, or started again.
+struct CantStart {
+    why: String,
+    /// The exit code: 1, or 2 when what it was started with is wrong
+    code: u8,
+}
+
+impl CantStart {
+    /// What it was started with is wrong.
+    fn usage(why: impl std::fmt::Display) -> Self {
+        Self { why: why.to_string(), code: 2 }
+    }
+}
+
+impl From<String> for CantStart {
+    fn from(why: String) -> Self {
+        Self { why, code: 1 }
+    }
+}
+
 fn main() -> ExitCode {
+    applog::attach_console();
     let args = paths::drop_finder_args(std::env::args().collect());
     let opts = match cli::parse(args.get(1..).unwrap_or_default()) {
         Ok(Parsed::Run(o)) => *o,
         Ok(Parsed::Help(text)) => {
-            eprint!("{text}");
+            applog::print_err(text.trim_end());
             return ExitCode::SUCCESS;
         }
         Err(e) => {
-            eprintln!("{e}");
-            eprint!("{}", cli::usage());
+            applog::print_err(&format!("{e}\n{}", cli::usage().trim_end()));
+            applog::show_error(&format!("LibreCorsa can't start with these options: {e}"));
             return ExitCode::from(2);
         }
     };
     if opts.version {
-        println!("LibreCorsa launcher {RELEASE_VERSION}");
+        applog::print(&format!("LibreCorsa launcher {RELEASE_VERSION}"));
         return ExitCode::SUCCESS;
     }
-    match tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("lc-desktop").build() {
-        Ok(rt) => rt.block_on(run(opts, args.get(1..).unwrap_or_default().to_vec())),
-        Err(e) => {
-            eprintln!("LibreCorsa can't start: {e}");
-            ExitCode::FAILURE
+    // From here what is said is in the log too
+    let log_path = applog::log_path(&paths::config_dir());
+    applog::start(log_path.clone());
+    applog::log_panics();
+    // From the launcher that installed an update, if it started this one
+    let handed_over = update::take_handoff();
+    // Started with --no-browser, or by an update that waits for its answer, nobody is there to read a window
+    let attended = !opts.no_browser && handed_over.from.is_empty();
+    let ended = match tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("lc-desktop").build() {
+        Ok(rt) => rt.block_on(run(opts, args.get(1..).unwrap_or_default().to_vec(), handed_over)),
+        Err(e) => Err(format!("LibreCorsa can't start: {e}").into()),
+    };
+    // The runtime is gone, and the port with it: a window left open holds nothing up
+    match ended {
+        Ok(code) => code,
+        Err(CantStart { why, code }) => {
+            say_err!("{why}");
+            if attended {
+                applog::show_error(&format!("{why}\n\nDetails are in {}", log_path.display()));
+            }
+            ExitCode::from(code)
         }
     }
 }
@@ -83,9 +123,7 @@ fn executable_path() -> PathBuf {
 }
 
 #[allow(clippy::too_many_lines)]
-async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
-    // From the launcher that installed an update, if it started this one
-    let handed_over = update::take_handoff();
+async fn run(opts: cli::Options, args: Vec<String>, handed_over: Handoff) -> Result<ExitCode, CantStart> {
     let exe_dir = paths::program_dir();
     let given = |f: &str| opts.given(f);
 
@@ -93,31 +131,16 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     let cfg = paths::config_dir();
     let mut choice = match paths::read_data_choice(&cfg) {
         Ok(c) => c,
-        Err(e) if !given("data") => {
-            eprintln!("{e}\nDelete it to use the default folder, or start LibreCorsa with --data <folder>.");
-            return ExitCode::FAILURE;
-        }
+        Err(e) if !given("data") => return Err(format!("{e}\nDelete it to use the default folder, or start LibreCorsa with --data <folder>.").into()),
         Err(_) => paths::DataChoice::default(),
     };
     let (mut data_root, mut data_from) = match paths::resolve_data_root(&opts.data, given("data"), &choice, &cfg) {
         Ok(r) => r,
-        Err(DataError::Missing(dir)) => {
-            eprintln!("{}", paths::missing_data_message(&dir, &cfg));
-            return ExitCode::FAILURE;
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::from(2);
-        }
+        Err(DataError::Missing(dir)) => return Err(paths::missing_data_message(&dir, &cfg).into()),
+        Err(e) => return Err(CantStart::usage(e)),
     };
     let owned = datafolder::owned_parts(given("cache"), given("toolchain"));
-    let (game_dir, in_clone) = match paths::resolve_game_dir(&opts.game, exe_dir.as_deref()) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let (game_dir, in_clone) = paths::resolve_game_dir(&opts.game, exe_dir.as_deref())?;
     // In a clone (serving ../out) the mods in public/mods, the import folder and the converter in launcher/
     let clone = in_clone || exe_dir.as_deref().is_none_or(paths::is_go_run_dir);
     let beside = |flag: &str, release: &str, in_clone: &str| -> PathBuf {
@@ -129,32 +152,14 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             exe_dir.clone().unwrap_or_default().join(release)
         }
     };
-    let mods_dir = match paths::player_folder(&opts.mods, "mods", &Path::new("..").join("public").join("mods"), clone) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let import_dir = match paths::player_folder(&opts.import, "import", Path::new("import"), clone) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let mods_dir = paths::player_folder(&opts.mods, "mods", &Path::new("..").join("public").join("mods"), clone).map_err(|e| e.to_string())?;
+    let import_dir = paths::player_folder(&opts.import, "import", Path::new("import"), clone).map_err(|e| e.to_string())?;
     let converter_dir = beside(&opts.converter, "converter", &Path::new("dist").join("converter").to_string_lossy());
     let art_dir = beside(&opts.art, "art", &Path::new("..").join("public").join("press").join("launcher").to_string_lossy());
     let art_note = if art_dir.is_dir() { art_dir.display().to_string() } else { format!("none ({} isn't there)", art_dir.display()) };
     let mut toolchain_dir = (!opts.toolchain.is_empty()).then(|| absolute(&opts.toolchain));
     // The live site in a release; in a clone the developer's own build, unless --site says otherwise
-    let site = match mirror::resolve_site(&opts.site, given("site"), clone) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::from(2);
-        }
-    };
+    let site = mirror::resolve_site(&opts.site, given("site"), clone).map_err(CantStart::usage)?;
     let mut cache_dir = (!opts.cache.is_empty()).then(|| absolute(&opts.cache));
 
     let origin = format!("http://127.0.0.1:{}", opts.port);
@@ -168,13 +173,13 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         // LibreCorsa runs already (or another program has the port): this start hands over to it, or waits for it
         Err(e) => match second.run(e).await {
             Ok(l) => l,
-            Err(code) => return code,
+            Err(ended) => return ended,
         },
     };
     // This run's hand-over secret, written as soon as the port is held: a second start finds this run by it, while
     // it updates or moves the data folder too
     let instance_file = InstanceFile::write(&cfg, opts.port)
-        .map_err(|e| eprintln!("Couldn't write {} ({e}): starting LibreCorsa again while it runs can't reach it", instance::instance_path(&cfg, opts.port).display()))
+        .map_err(|e| say_err!("Couldn't write {} ({e}): starting LibreCorsa again while it runs can't reach it", instance::instance_path(&cfg, opts.port).display()))
         .ok();
     // What a launcher started again (an update, a move of the data folder) is given: the options, never a link
     let restart_args = cli::options_only(&args, &opts);
@@ -184,48 +189,33 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     let mut uc = UpdaterConfig::new(RELEASE_VERSION, std::env::current_exe().unwrap_or_default(), cfg.join("update"), restart_args.clone());
     uc.clone = clone;
     uc.off = opts.no_update;
-    let updates = match Updater::new(uc) {
-        Ok(u) => Arc::new(u),
-        Err(e) => {
-            eprintln!("LibreCorsa can't set up its updates: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let updates = Arc::new(Updater::new(uc).map_err(|e| format!("LibreCorsa can't set up its updates: {e}"))?);
     if let Some(st) = updates.pending().filter(|_| handed_over.from.is_empty()) {
         drop(listener);
         if updates.install(&st, Handoff::default(), &origin).await.is_ok() {
-            return ExitCode::SUCCESS;
+            return Ok(ExitCode::SUCCESS);
         }
-        listener = match server::bind(opts.port).await {
-            Ok(l) => l,
-            Err(e) => {
-                eprintln!("LibreCorsa couldn't take port {} back after a failed update: {e}", opts.port);
-                return ExitCode::FAILURE;
-            }
-        };
+        listener = server::bind(opts.port).await.map_err(|e| format!("LibreCorsa couldn't take port {} back after a failed update: {e}", opts.port))?;
     }
     // A change of data folder the player asked for goes in place now, before anything opens the folder; the port held
     // keeps a second launcher out meanwhile
     if data_from == DataSource::Flag {
-        if let Err(e) = std::fs::create_dir_all(&data_root) {
-            eprintln!("Can't create the data folder {}: {e}", data_root.display());
-            return ExitCode::FAILURE;
-        }
+        std::fs::create_dir_all(&data_root).map_err(|e| format!("Can't create the data folder {}: {e}", data_root.display()))?;
     } else if let Some(p) = choice.pending.clone() {
-        println!("Changing the data folder from {} to {} (move: {})", data_root.display(), p.dir, p.take_along);
+        say!("Changing the data folder from {} to {} (move: {})", data_root.display(), p.dir, p.take_along);
         let started = Instant::now();
         let (cfg2, from, ch, own) = (cfg.clone(), data_root.clone(), choice.clone(), owned.clone());
         let applied = tokio::task::spawn_blocking(move || datafolder::apply_data_change(&cfg2, &cfg2, &from, &ch, &own)).await;
         match applied {
             Ok(Ok(a)) => {
-                println!("The data folder is now {} ({} ms)", a.root.display(), started.elapsed().as_millis());
+                say!("The data folder is now {} ({} ms)", a.root.display(), started.elapsed().as_millis());
                 for n in &a.notes {
-                    eprintln!("Couldn't remove the old data: {n}");
+                    say_err!("Couldn't remove the old data: {n}");
                 }
                 data_root = a.root;
             }
-            Ok(Err(e)) => eprintln!("{}", change_message(&e, &p.dir, &data_root)),
-            Err(e) => eprintln!("LibreCorsa couldn't change its data folder: {e}"),
+            Ok(Err(e)) => say_err!("{}", change_message(&e, &p.dir, &data_root)),
+            Err(e) => say_err!("LibreCorsa couldn't change its data folder: {e}"),
         }
         choice = paths::read_data_choice(&cfg).unwrap_or_default();
         data_from = if choice.dir.is_empty() { DataSource::Default } else { DataSource::Saved };
@@ -233,19 +223,10 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     let toolchain_dir = toolchain_dir.take().unwrap_or_else(|| data_root.join(paths::PART_TOOLCHAIN));
     let cache_dir = cache_dir.take().unwrap_or_else(|| data_root.join(paths::PART_SITE));
     // After the port: a second start hands over to the first without needing to write anywhere
-    if let Err(e) = mods::make_mods_dir(&mods_dir) {
-        eprintln!("Can't create the mods folder {}: {e}", mods_dir.display());
-        return ExitCode::FAILURE;
-    }
+    mods::make_mods_dir(&mods_dir).map_err(|e| format!("Can't create the mods folder {}: {e}", mods_dir.display()))?;
     // What an import that was ended had put aside, back before the game asks for its mods
     restore_swaps(&mods_dir);
-    let mods_folder = match ModsFolder::new(&mods_dir, Some(mods::mod_hashes_cache_path(&cfg))) {
-        Ok(m) => Arc::new(m),
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let mods_folder = Arc::new(ModsFolder::new(&mods_dir, Some(mods::mod_hashes_cache_path(&cfg))).map_err(|e| e.to_string())?);
     mods_folder.start_warm();
 
     // The live site, mirrored and kept
@@ -254,19 +235,13 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         None
     } else {
         let cache = SiteCache::open_dir(&cache_dir)
-            .map_err(|e| eprintln!("can't use the cache folder {}: {e} (the site's files won't be kept)", cache_dir.display()))
+            .map_err(|e| say_err!("can't use the cache folder {}: {e} (the site's files won't be kept)", cache_dir.display()))
             .ok();
         site_note = if cache.is_some() { format!("{site}, kept in {}", cache_dir.display()) } else { format!("{site}, not kept") };
         if opts.offline {
             site_note.push_str(" (offline: what is kept, else the export)");
         }
-        match Site::new(MirrorConfig::new(site, cache, opts.offline)) {
-            Ok(s) => Some(s),
-            Err(e) => {
-                eprintln!("{e}");
-                return ExitCode::FAILURE;
-            }
-        }
+        Some(Site::new(MirrorConfig::new(site, cache, opts.offline))?)
     };
     // "Download all": the site's hosted files kept in its mirror
     let offline_content = site.as_ref().and_then(|s| OfflineContent::new(Arc::clone(&s.mirror)));
@@ -283,15 +258,9 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         Err(e) => format!("{} can't be used: {e}", converter_dir.display()),
     };
     if let Err(e) = imports::make_import_dir(&import_dir) {
-        eprintln!("can't create the import folder {}: {e}", import_dir.display());
+        say_err!("can't create the import folder {}: {e}", import_dir.display());
     }
-    let toolchain = match Toolchain::for_this_computer(toolchain_dir) {
-        Ok(t) => Arc::new(t),
-        Err(e) => {
-            eprintln!("LibreCorsa can't set up the converter's downloads: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let toolchain = Arc::new(Toolchain::for_this_computer(toolchain_dir).map_err(|e| format!("LibreCorsa can't set up the converter's downloads: {e}"))?);
     let mut jc = JobsConfig::new(import_dir.clone(), mods_dir.clone(), converter.ok(), toolchain);
     // The converter reads hosted files through the launcher's own server, so through the site's mirror
     jc.site = Some(origin.clone());
@@ -326,7 +295,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         d.profile = Box::new(move || p.lock().map(|s| s.clone()).unwrap_or_default());
         Arc::new(d)
     };
-    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|line: &str| println!("{line}"));
+    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|line: &str| say!("{line}"));
     let source = if opts.dry_run_ffb { WheelSource::DryRun(Arc::default()) } else { WheelSource::Native };
     let wheel = {
         let log = Arc::clone(&log);
@@ -341,7 +310,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         ffbprefs::RANGE_SUPPORTED || opts.dry_run_ffb,
     );
     if let Some(n) = ffb_note {
-        eprintln!("{n}");
+        say_err!("{n}");
     }
     let ffb_control = Arc::new(ffb_control);
     // The wheel for the page's notices (plugged in or out, another app has it), menus included
@@ -358,12 +327,12 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         match TelemetryLog::start(&cfg, Arc::clone(&user_folders), StintRules::default(), move |l| log(l)) {
             Ok((t, note)) => {
                 if let Some(n) = note {
-                    eprintln!("{n}");
+                    say_err!("{n}");
                 }
                 Some(t)
             }
             Err(e) => {
-                eprintln!("The telemetry export can't start its thread ({e}): no telemetry is saved this run");
+                say_err!("The telemetry export can't start its thread ({e}): no telemetry is saved this run");
                 None
             }
         }
@@ -385,7 +354,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     };
     let (window_control, window_actions, window_note) = WindowControl::new(&cfg, std::env::consts::OS, overrides, status);
     if let Some(n) = window_note {
-        eprintln!("{n}");
+        say_err!("{n}");
     }
     let window_control = Arc::new(window_control);
     let mut app = AppApi::new(BTreeMap::from([
@@ -418,13 +387,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     let relay_up = Arc::new(AtomicBool::new(false));
     let relay = start_relay(&opts, &wheel, &log, &relay_up);
 
-    let pool = match sidecar::sim_pool() {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("LibreCorsa can't start the simulation's threads: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let pool = sidecar::sim_pool().map_err(|e| format!("LibreCorsa can't start the simulation's threads: {e}"))?;
     let config = Arc::new(ServerConfig {
         port: opts.port,
         game_dir: game_dir.clone(),
@@ -454,11 +417,11 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
 
     // The address that opens the game with this run's session, good once: the window it opens may convert. Opened with
     // a link, it carries the room to join, as an invite does
-    let start_room = links::room_to_join(&links::links_in(&opts.words, &|l| eprintln!("{l}"))).map(str::to_owned);
+    let start_room = links::room_to_join(&links::links_in(&opts.words, &|l| say_err!("{l}"))).map(str::to_owned);
     let open_url = session.open_url_with_room(&origin, start_room.as_deref());
     let shown = if opts.no_browser { format!("{open_url}\n        (once; then {play_url})") } else { play_url.clone() };
-    println!(
-        "LibreCorsa {RELEASE_VERSION}\n  site: {site_note}\n  game: {}\n  data: {} ({})\n  mods: {}\n  import: {}\n  files: {}\n  converter: {conv_note}\n  art: {art_note}\n  sim: ws://127.0.0.1:{}/sim (native, all cars at 2 kHz)\n  discord: {}\n  open: {shown}",
+    let about = format!(
+        "LibreCorsa {RELEASE_VERSION}\n  site: {site_note}\n  game: {}\n  data: {} ({})\n  mods: {}\n  import: {}\n  files: {}\n  converter: {conv_note}\n  art: {art_note}\n  sim: ws://127.0.0.1:{}/sim (native, all cars at 2 kHz)\n  discord: {}",
         game_dir.display(),
         data_root.display(),
         datafolder::source_name(data_from),
@@ -472,6 +435,9 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             None => "off (no Discord application id in this build)",
         }
     );
+    // The address that is good once isn't kept in the log
+    applog::print(&format!("{about}\n  open: {shown}"));
+    applog::log(&format!("{about}\n  open: {play_url}"));
 
     // librecorsa:// links open this launcher (Windows' registry, Linux's app menu), a release's only: a dev build, or
     // one run from a clone, would point them at itself
@@ -489,7 +455,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             let prepare = |profile: &Path| {
                 if clear {
                     if let Err(e) = window::clear_saved_placement(profile) {
-                        eprintln!("Couldn't clear the browser's own window placement in {}: {e}", profile.display());
+                        say_err!("Couldn't clear the browser's own window placement in {}: {e}", profile.display());
                     }
                 }
             };
@@ -523,7 +489,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             window_control.set_managed(true);
         }
     }
-    println!("{}", if opts.no_browser { "Press Ctrl+C to stop." } else { "Close the game's window to quit." });
+    say!("{}", if opts.no_browser { "Press Ctrl+C to stop." } else { "Close the game's window to quit." });
 
     let supervisor = Supervisor {
         life: Arc::clone(&life),
@@ -542,11 +508,11 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         show_log: Box::new(|log: &Path| {
             if let Some(dir) = log.parent() {
                 if let Err(e) = folderpicker::open_folder(&dir.to_string_lossy()) {
-                    eprintln!("Couldn't open {} ({e})", dir.display());
+                    say_err!("Couldn't open {} ({e})", dir.display());
                 }
             }
         }),
-        log_path: window::log_path(&cfg),
+        log_path: applog::log_path(&cfg),
         end_wait: window::END_WAIT,
         recovery: Recovery::default(),
     };
@@ -554,14 +520,14 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     let (mut restart, mut moving, mut gave_up) = (false, false, false);
     tokio::select! {
         r = &mut served => {
-            eprintln!("{}", r.map_or_else(|e| e.to_string(), |r| r.err().map(|e| e.to_string()).unwrap_or_default()));
             wheel.shutdown();
             save_telemetry(telemetry.clone()).await;
-            return ExitCode::FAILURE;
+            let why = r.map_or_else(|e| e.to_string(), |r| r.err().map(|e| e.to_string()).unwrap_or_default());
+            return Err(format!("LibreCorsa stopped serving the game: {why}").into());
         }
-        _ = tokio::signal::ctrl_c() => println!("Quitting."),
+        _ = tokio::signal::ctrl_c() => say!("Quitting."),
         ending = supervisor.run(window_actions) => match ending {
-            Ending::Quit(reason) => println!("Quitting: {reason}"),
+            Ending::Quit(reason) => say!("Quitting: {reason}"),
             Ending::GaveUp(_) => gave_up = true,
         },
         () = updates.restart_requested() => restart = true,
@@ -588,13 +554,8 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     if restart {
         // "Restart to update": the new launcher takes the port, the session and the game's window
         let h = Handoff { secret: session.current(), browser_pid: proc.as_ref().map_or(0, |p| i64::from(p.pid())), keep_window: true, ..Handoff::default() };
-        return match updates.restart_for_update(h, &origin).await {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(msg) => {
-                eprintln!("{msg}");
-                ExitCode::FAILURE
-            }
-        };
+        updates.restart_for_update(h, &origin).await?;
+        return Ok(ExitCode::SUCCESS);
     }
     if moving {
         // A new data folder: the browser ends (its profile can't move while it runs), and a new launcher moves the data
@@ -603,18 +564,14 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
             end_browser_for_move(p).await;
         }
         let h = Handoff { secret: session.current(), ..Handoff::default() };
-        return match update::start_launcher(&std::env::current_exe().unwrap_or_default(), &restart_args, &h) {
-            Ok(_) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("LibreCorsa couldn't start again to change its data folder ({e}).\nStart it again: the change is made then.");
-                ExitCode::FAILURE
-            }
-        };
+        update::start_launcher(&std::env::current_exe().unwrap_or_default(), &restart_args, &h)
+            .map_err(|e| format!("LibreCorsa couldn't start again to change its data folder ({e}).\nStart it again: the change is made then."))?;
+        return Ok(ExitCode::SUCCESS);
     }
     if let Some(p) = proc {
         let _ = tokio::task::spawn_blocking(move || p.shutdown()).await;
     }
-    if gave_up { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    Ok(if gave_up { ExitCode::FAILURE } else { ExitCode::SUCCESS })
 }
 
 /// A start that found the port held.
@@ -629,10 +586,10 @@ struct SecondStart<'a> {
 
 impl SecondStart<'_> {
     /// LibreCorsa running on the port takes this start's links and brings its window forward, and this start ends
-    /// (`Err` with its exit code). One still starting, or moving the data folder, holds the port before it answers:
+    /// (`Err` with how this start ended). One still starting, or moving the data folder, holds the port before it answers:
     /// it is waited for ([`instance::HANDOVER_WAIT`]), and if the port comes free meanwhile this start takes it and
     /// runs (`Ok`).
-    async fn run(&self, bind_err: std::io::Error) -> Result<tokio::net::TcpListener, ExitCode> {
+    async fn run(&self, bind_err: std::io::Error) -> Result<tokio::net::TcpListener, Result<ExitCode, CantStart>> {
         let port = self.opts.port;
         let body = HandoverBody { words: self.opts.words.clone(), open: !self.opts.no_browser };
         let deadline = Instant::now() + instance::HANDOVER_WAIT;
@@ -641,40 +598,39 @@ impl SecondStart<'_> {
             // A file whose launcher is gone (it crashed) counts as none
             match instance::read_instance(self.cfg, port).filter(|r| datafolder::process_alive(i64::from(r.pid))) {
                 Some(r) => match instance::hand_over(port, &r.secret, &body).await {
-                    Handover::Done(a) => return Err(self.handed_over(&a, &body)),
+                    Handover::Done(a) => return Err(Ok(self.handed_over(&a, &body))),
                     Handover::Refused(status, why) => {
-                        eprintln!("LibreCorsa is already running, but it didn't take this start ({status}: {why}).");
-                        return Err(ExitCode::FAILURE);
+                        return Err(Err(format!("LibreCorsa is already running, but it didn't take this start ({status}: {why}).").into()));
                     }
                     Handover::NoAnswer => {}
                 },
                 None if server::is_launcher(port).await => {
                     // An older launcher, without the hand-over: the game opened in the browser, as before
-                    println!("LibreCorsa is already running at {}", self.play_url);
-                    return Err(self.open_as_before(&body));
+                    say!("LibreCorsa is already running at {}", self.play_url);
+                    return Err(Ok(self.open_as_before(&body)));
                 }
                 None if self.moving().is_none() => {
-                    eprintln!(
+                    return Err(Err(format!(
                         "Port {port} on 127.0.0.1 is in use by another program, so LibreCorsa can't start.\nClose that program, or start with --port <n> (your saves stay with the port they were made on).\n({bind_err})"
-                    );
-                    return Err(ExitCode::FAILURE);
+                    )
+                    .into()));
                 }
                 None => {}
             }
             if !said_waiting {
-                println!("LibreCorsa is starting, or moving its data folder: this waits for it, then hands over.");
+                say!("LibreCorsa is starting, or moving its data folder: this waits for it, then hands over.");
                 said_waiting = true;
             }
             if Instant::now() >= deadline {
-                match self.moving() {
-                    Some(dir) => eprintln!("{}", datafolder::moving_message(&dir)),
-                    None => eprintln!("LibreCorsa holds port {port} but didn't answer in {} s.", instance::HANDOVER_WAIT.as_secs()),
-                }
-                return Err(ExitCode::FAILURE);
+                let why = match self.moving() {
+                    Some(dir) => datafolder::moving_message(&dir),
+                    None => format!("LibreCorsa holds port {port} but didn't answer in {} s.", instance::HANDOVER_WAIT.as_secs()),
+                };
+                return Err(Err(why.into()));
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
             if let Ok(l) = server::bind(port).await {
-                println!("The LibreCorsa that held port {port} has quit: this one starts.");
+                say!("The LibreCorsa that held port {port} has quit: this one starts.");
                 return Ok(l);
             }
         }
@@ -694,15 +650,15 @@ impl SecondStart<'_> {
         }
         if a.window || a.managed || !body.open {
             if a.links > 0 {
-                println!("LibreCorsa is already running: it has the link.");
+                say!("LibreCorsa is already running: it has the link.");
             } else if a.window && body.open {
-                println!("LibreCorsa is already running: its window is brought to the front.");
+                say!("LibreCorsa is already running: its window is brought to the front.");
             } else {
-                println!("LibreCorsa is already running at {}", self.play_url);
+                say!("LibreCorsa is already running at {}", self.play_url);
             }
             return ExitCode::SUCCESS;
         }
-        println!("LibreCorsa is already running at {}", self.play_url);
+        say!("LibreCorsa is already running at {}", self.play_url);
         self.open_as_before(body)
     }
 
@@ -710,7 +666,7 @@ impl SecondStart<'_> {
     /// window of its own, or is an older one), with the room of a link as an invite.
     fn open_as_before(&self, body: &HandoverBody) -> ExitCode {
         if body.open {
-            let room = links::room_to_join(&links::links_in(&body.words, &|l| eprintln!("{l}"))).map(str::to_owned);
+            let room = links::room_to_join(&links::links_in(&body.words, &|l| say_err!("{l}"))).map(str::to_owned);
             let url = room.map_or_else(|| self.play_url.to_owned(), |r| format!("{}?room={r}", self.play_url));
             let plan = window::launch_plan(&window::read_prefs(self.cfg).0, self.overrides, std::env::consts::OS);
             let _ = browser::open_game(&url, self.data_root, plan.fullscreen, &plan.args);
@@ -740,14 +696,14 @@ fn change_message(e: &ChangeError, to: &str, from: &Path) -> String {
 /// Asks the game's browser to end and waits until it has, or [`BROWSER_END_WAIT`] (the new launcher then finds the
 /// profile still in use, and leaves the move for the next start).
 async fn end_browser_for_move(mut p: BrowserProcess) {
-    println!("Closing the game's window to change the data folder");
+    say!("Closing the game's window to change the data folder");
     if let Err(e) = datafolder::ask_browser_to_end(p.pid()) {
-        println!("Couldn't ask the browser to end ({e})");
+        say!("Couldn't ask the browser to end ({e})");
     }
     let deadline = Instant::now() + BROWSER_END_WAIT;
     while !p.exited() {
         if Instant::now() >= deadline {
-            println!("The browser didn't end in time");
+            say!("The browser didn't end in time");
             return;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
