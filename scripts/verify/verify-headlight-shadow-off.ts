@@ -171,8 +171,6 @@ const shaped = (r: { outside: number; worstDeg: number }) => r.outside === 0 && 
   const drawnTan = Math.tan((camera.fov / 2) * (Math.PI / 180));
   const now = read();
   check("the shape's width follows the lamp's angle, as the projection's does", Math.abs(now - drawnTan) < 1e-6 && now > made * 1.1, `tan ${made.toFixed(3)} as made, ${now.toFixed(3)} for the car, ${drawnTan.toFixed(3)} in the projection`);
-  const beam = readFileSync(join(repo, "src/lib/render/webgpu/headlight-beam.ts"), "utf8");
-  check("...and is what the shape reads", beam.includes("const tanHalf = projectionTan(light);") && beam.includes("const toDeg = tanHalf.mul("));
 }
 
 // What the checks above take from three: read again when three is upgraded

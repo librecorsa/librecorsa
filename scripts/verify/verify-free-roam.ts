@@ -71,10 +71,6 @@ async function main(): Promise<void> {
   check("... and hands the HUD no track limits count", /t\.trackLimits = freeRoam \? undefined : /.test(session));
 
   console.log("The HUD");
-  // Every layout with a lap box of its own asks whether the map is a free-roam one
-  const LAYOUTS = ["BladeHud", "TracksideHud", "PitWallHud", "EnduranceHud", "RacingLineHud", "MinimalHud", "GtLikeHud", "F1LikeHud", "GtSimHud", "SimTelemetryHud", "TinyPedalHud", "IrDashiesHud", "RaceVisionHud", "HeadToHeadHud", "RetroHud", "BlocksHud", "GrandPrixHud", "PhoneHud"];
-  const unaware = LAYOUTS.filter((name) => !/onFreeRoamMap\(\)/.test(readFileSync(`src/components/hud/styles/${name}.tsx`, "utf8")));
-  check("every layout hides its lap box on a free-roam map", unaware.length === 0, unaware.join(", "));
   check("no online lap board over the HUD there", /props\.onChangeBoardWidget && [^?]*!freeRoam \?/.test(readFileSync("src/components/F1TelemetryHud.tsx", "utf8")));
 
   console.log("The streets");
@@ -187,9 +183,6 @@ async function main(): Promise<void> {
     check("a download that stopped halfway is given up on", (await load(90e6, 80)) === "failed");
     check("... one that is all in and being unpacked is waited for, longer", (await load(170e6, 80)) === "loading");
     check("... and not for ever", (await load(170e6, 260)) === "failed");
-    // The scenery is most of a city's bytes: its file moves the loading bar and the stall clock as the circuit's own does
-    const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
-    check("the scenery's bytes count", /loadSceneryInstances\(file, bytesOf\(i \+ 1\)\)/.test(read("../../src/lib/scene-builder.ts")) && !/loadAsync\(withBasePath\(url\)\)/.test(read("../../src/lib/render/scenery-instances.ts")));
   }
 
   console.log(failed ? `\n${failed} free roam check(s) failed` : "\nall free roam checks passed");

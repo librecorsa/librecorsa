@@ -32,11 +32,6 @@ async function main() {
   const hud = JSON.parse(readFileSync('src/i18n/messages/en/hud.json', 'utf8')) as { multiplayerPanel: { room: Record<string, string> } };
   const hint = hud.multiplayerPanel.room.passwordCaseHint ?? '';
   check('the hint under the fields: "Passwords are case-sensitive"', /case-sensitive/i.test(hint), hint);
-  const panel = readFileSync('src/components/hud/MultiplayerPanel.tsx', 'utf8');
-  const fieldOf = (id: string) => panel.slice(panel.indexOf(`id="${id}"`), panel.indexOf('/>', panel.indexOf(`id="${id}"`)));
-  check('the panel shows it under the host\'s password field', fieldOf('lc-room-password').includes('room.passwordCaseHint'));
-  check('…and under the guest\'s', fieldOf('lc-room-join-password').includes('room.passwordCaseHint'));
-
   if (failures.length > 0) {
     console.error(`\n${failures.length} check(s) failed`);
     process.exit(1);

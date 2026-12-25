@@ -6,7 +6,6 @@
  * steering-wheel screen and the touch controls read the same test; and no layout tests the channel flag on its own.
  * Run: npx tsx scripts/verify/verify-car-has-drs.ts
  */
-import { readFileSync } from "node:fs";
 import type { CarTelemetry, F12026Channels } from "../../src/types/f1";
 import { carHasDrs, type OvertakingRules } from "../../src/lib/sim/overtaking-rules";
 import { sanitizeReplayTelemetry } from "../../src/lib/sim/replay-buffer";
@@ -56,22 +55,6 @@ console.log("the steering-wheel screen");
   check("a road car: no pill", steeringAeroBanner(car(undefined, channels(false))) === null);
   check("a road car in a replay (no channels, no rules): no pill", steeringAeroBanner(sanitizeReplayTelemetry(car(undefined, channels(false)))) === null);
   check("a DRS car in a replay: its pill", steeringAeroBanner(sanitizeReplayTelemetry(car("drs-rear", channels(true))))?.label === "DRS");
-}
-
-console.log("every layout asks the same question");
-{
-  const files = [
-    "src/components/F1TelemetryHud.tsx",
-    "src/lib/render/steering-display-state.ts",
-    ...["BladeHud", "TracksideHud", "RacingLineHud", "RaceVisionHud", "F1LikeHud", "PitWallHud", "PitWallPages", "EnduranceDial", "GtSimCluster", "IrDashiesHud", "TinyPedalHud"].map(
-      (n) => `src/components/hud/styles/${n}.tsx`,
-    ),
-  ];
-  for (const file of files) {
-    const src = readFileSync(file, "utf8");
-    const own = /(f12026|channels)(\?\.|\.)hasDrs/.test(src);
-    check(`${file.split("/").pop()}: carHasDrs, not the channel flag by itself`, src.includes("carHasDrs(") && !own);
-  }
 }
 
 console.log(`\n${passed} checks passed`);

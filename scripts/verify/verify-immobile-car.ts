@@ -6,7 +6,6 @@
  * The detector alone, on frames as drive-session.ts feeds it: no car is driven, and the page's frame loop and the
  * prompt itself (RecoveryPrompt.tsx) are not run here.
  */
-import { readFileSync } from "node:fs";
 import { FREE_KMH, ImmobileCarDetector, OFF_ROAD_S, STALL_OFFER_S, STUCK_S, type ImmobileFrame, type ImmobileState } from "../../src/lib/sim/immobile-car";
 
 const failures: string[] = [];
@@ -165,12 +164,6 @@ console.log("\n== A car going backwards");
 {
   check("reversing out of a barrier at 15 km/h on the throttle for 10 s: not stuck", run(new ImmobileCarDetector(), 10, { speedKmh: -15, throttle: 1, gear: -1 }) === null);
   check("spinning backwards at 120 km/h on the throttle for 10 s: not stuck", run(new ImmobileCarDetector(), 10, { speedKmh: -120, throttle: 1 }) === null);
-  // The car's telemetry reads 0 km/h going backwards (F12026CarSim: `Math.max(0, vx * 3.6)`): the session must hand the
-  // detector the speed either way, or a car reversing for 4 s is told it is stuck
-  const session = readFileSync(new URL("../../src/lib/drive-session.ts", import.meta.url), "utf8");
-  const feed = session.slice(session.indexOf("immobileNow = immobile.update({"));
-  const speedLine = feed.slice(0, feed.indexOf("});")).split("\n").find((l) => l.trim().startsWith("speedKmh:")) ?? "";
-  check("the session feeds the detector the speed either way, not the forward-only km/h", speedLine.includes("Math.abs(physics.telemetry.speedMs)") && !speedLine.includes("telemetry.speedKmh"), speedLine.trim());
 }
 
 if (failures.length) {

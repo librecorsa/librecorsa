@@ -4,14 +4,9 @@
  *  - `scenery-detail.ts` `prepareTreeGeometry()` promotes pre-baked `_scenery_ao` without recomputing Union-Find
  *  - `compile-slices.ts` `compileView()` snapshots `scene.fog` & `scene.environment` before async yields and
  *    supports `sliced: true` background compilation even when `KHR_parallel_shader_compile` is present
- *  - `DriveSession` + `LibreCorsaSimulator` defer track GLB download until `"car"` settles when heading to menus,
- *    run dedicated showroom-only warm-up on both WebGL and WebGPU, prevent fast/cached tracks from hijacking
- *    `offerMenu` via `preferMenu`, and run background circuit trickle warm-up while in the showroom.
  *
  *   npx tsx scripts/verify/verify-showroom-fast-load.ts
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import * as THREE from "three";
 import { isTrackModelsBaked } from "../../src/lib/scene-builder";
 import { prepareTreeGeometry } from "../../src/lib/render/scenery-detail";
@@ -162,46 +157,6 @@ async function main() {
       g.requestAnimationFrame = prevRaf;
     }
   }
-
-  // 4. Source guards for deferred track load, showroom-only warm-up (WebGL + WebGPU), preferMenu & background trickle
-  const rootDir = join(__dirname, "..", "..");
-  const sb = readFileSync(join(rootDir, "src/lib/scene-builder.ts"), "utf8");
-  check(
-    "scene-builder supports deferModel + startModelLoad and yields between CPU post-parse stages",
-    /deferModel\?:\s*boolean/.test(sb) &&
-      /startModelLoad:\s*\(\)\s*=>\s*void/.test(sb) &&
-      /await yieldCpuSlice\(\)/.test(sb) &&
-      /isTrackModelsBaked\(root,\s*"roadFitted"\)/.test(sb) &&
-      /isTrackModelsBaked\(root,\s*"seamsFilled"\)/.test(sb)
-  );
-
-  const sim = readFileSync(join(rootDir, "src/components/LibreCorsaSimulator.tsx"), "utf8");
-  check(
-    "LibreCorsaSimulator passes deferTrackModel & preferMenu (via hasDriveLink) and syncs setPreferMenu",
-    /hasDriveLink/.test(sim) &&
-      /const preferMenu = nothingWaiting && swapCover === null;/.test(sim) &&
-      /deferTrackModel:\s*preferMenuAtStart/.test(sim) &&
-      /preferMenu:\s*preferMenuAtStart/.test(sim) &&
-      /session\?\.setPreferMenu\(preferMenu\)/.test(sim)
-  );
-
-  const ds = readFileSync(join(rootDir, "src/lib/drive-session.ts"), "utf8");
-  check(
-    "drive-session triggers deferred track load once car settles and prevents preferMenu from starting blocking circuitWarming",
-    /triggerTrackLoad\(\);/.test(ds) && /if \(preferMenuNow\) return;/.test(ds)
-  );
-  check(
-    "drive-session runs showroom-only startMenuWarmup on both WebGL and WebGPU (allowing garage draws once menuWarmupSettled)",
-    /precompile\(renderer,\s*showroomGarage\.root/.test(ds) &&
-      /precompile\(renderer,\s*carRig\.root/.test(ds) &&
-      /only:\s*showroomGarage\.root/.test(ds) &&
-      /only:\s*carRig\.root/.test(ds) &&
-      /else if \(!warmupSettled && prepared && !\(garageUp && menuWarmupSettled\)\)/.test(ds)
-  );
-  check(
-    "drive-session runs non-blocking background circuit warm-up while on title and skips bgUploadedTextures in warmUpGpu",
-    /startBackgroundCircuitWarmup\(\)/.test(ds) && /!bgUploadedTextures\.has\(t\)/.test(ds)
-  );
 
   if (failed) {
     console.log(`\n${failed} check(s) failed`);

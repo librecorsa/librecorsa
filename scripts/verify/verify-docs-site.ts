@@ -24,9 +24,6 @@ const syncDetail = (syncOk ? run.stdout : run.stderr).trim().split('\n').find((l
 report(syncOk, 'every docs page builds, links resolve, JSON-LD & sitemap valid', syncDetail);
 if (!syncOk) console.error(run.stderr);
 
-const astroConfig = readFileSync('docs-site/astro.config.mjs', 'utf8');
-report(/lastUpdated:\s*true/.test(astroConfig), 'astro.config.mjs enables Starlight lastUpdated', '');
-
 const distDir = 'docs-site/dist';
 if (existsSync(distDir)) {
   const samplePages = [

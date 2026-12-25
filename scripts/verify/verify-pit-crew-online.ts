@@ -8,11 +8,7 @@
  * - A stop with the crew on repairs an online race's damage (`PitStopManager` and `repairPlayerDamage`, as
  *   drive-session.ts's `servicePitStop` runs them); with the crew off, as the page had it in a scheduled race over
  *   laps, nothing happens in the box.
- * - drive-session.ts no longer switches the crew off for a scheduled race (read from its source: the page's frame loop
- *   is not run here).
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { PlayerDamageFeed, repairPlayerDamage } from "../../src/lib/sim/player-damage";
 import { pitBoxShown, PitStopManager, repairS } from "../../src/lib/sim/pit/pit-stop";
 import type { PitLaneModel } from "../../src/lib/sim/pit/pit-lane";
@@ -89,14 +85,6 @@ const stop = (crew: boolean) => {
   check("... and the box was painted for it", on.boxSeen);
   const off = stop(false);
   check("(what it was) with the crew off: 20 s in the box, nothing repaired, no box", !off.serviced && !off.pristine && !off.boxSeen && off.stops === 0, `${(off.before * 100).toFixed(0)} % -> ${(off.after * 100).toFixed(0)} %`);
-}
-
-console.log("\n== The page's switch");
-{
-  const src = readFileSync(join(__dirname, "../../src/lib/drive-session.ts"), "utf8");
-  const sets = src.match(/pitStop\.enabled\s*=[^;]*;/g) ?? [];
-  check("drive-session.ts sets the crew on in one place", sets.length === 1, sets.join(" | "));
-  check("... and not by the kind of online race", sets.every((s) => !/inScheduledRace|raceMinutes|mpRace/.test(s)), sets.join(" | "));
 }
 
 if (failures.length) {

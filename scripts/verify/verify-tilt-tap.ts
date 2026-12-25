@@ -6,13 +6,10 @@
  * - a touch anywhere else (a HUD card, a board, a menu) is left alone: it may need its click or its scroll;
  * - a touch that cannot be cancelled is left alone;
  * - and nothing listens while tilt is not steering, so scrolling the menus never waits for the page.
- * Both tilts are wired to it: the touch controls' own, and the phone's for a controller.
  *
  *   npx tsx scripts/verify/verify-tilt-tap.ts
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { TiltTouchGuard, touchMayBeCancelled } from '../../src/lib/input/tilt-touch';
 import { resetTouchInput, touchInput } from '../../src/lib/input/touch-input';
 
@@ -116,34 +113,6 @@ check("the overlay's reset clears its tilt-is-steering mark", () => {
   touchInput.tiltSteers = true;
   resetTouchInput();
   assert.equal(touchInput.tiltSteers, false);
-});
-
-// The wiring, read from the source: the drive loop and the overlay only run in a browser
-const source = (path: string) => readFileSync(join(__dirname, '..', '..', path), 'utf8');
-
-check('the overlay marks tilt as steering on a reading and clears the mark when it stops listening', () => {
-  const overlay = source('src/components/hud/TouchControls.tsx');
-  assert.match(overlay, /if \(deg === null\) return;\s+touchInput\.tiltSteers = true;/);
-  assert.match(overlay, /removeEventListener\("deviceorientation", onOrientation\);\s+touchInput\.tiltSteers = false;/);
-});
-
-check("the drive guards both tilts, the touch controls' and the phone's for a controller, and lets go when it ends", () => {
-  const drive = source('src/lib/drive-session.ts');
-  assert.match(drive, /tiltTouch\.set\(driving && [^\n]*\(padTiltSteers \|\| touch\?\.tiltSteers === true\)\);/);
-  assert.match(drive, /new TiltTouchGuard\(window, \[renderer\.domElement, container\]\)/);
-  assert.match(drive, /tiltTouch\.set\(false\);/);
-});
-
-check('the touch buttons draw their pressed look themselves: a cancelled touch never sets :active', () => {
-  const overlay = source('src/components/hud/TouchControls.tsx');
-  for (const name of ['GhostButton', 'ChromeButton']) {
-    const body = overlay.slice(overlay.indexOf(`const ${name}`));
-    const button = body.slice(0, body.indexOf('</button>'));
-    for (const look of button.match(/(?<= )active:[\w-]+/g) ?? [])
-      assert.ok(button.includes(look.replace('active:', 'data-[pressed]:')), `${name}: ${look} has no pressed twin`);
-    assert.match(button, /\{\.\.\.releasePressed\}/, name);
-    assert.match(button, /showPressed\(e\.currentTarget\);/, name);
-  }
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

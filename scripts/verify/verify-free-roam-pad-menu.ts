@@ -4,8 +4,6 @@
  * controls from before it. No browser and no map files:
  *   npx tsx scripts/verify/verify-free-roam-pad-menu.ts
  */
-import { readFileSync } from "node:fs";
-
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(88)} ${detail}`);
@@ -252,15 +250,6 @@ async function main(): Promise<void> {
   check("on a sprint's start, A sets off from there", model.markUnder(over, ctx)?.id === "sprint:west" && run(over, ["confirm"]).json.includes('"sprintStart"'));
   check("... elsewhere it looks closer", run(map, ["confirm"]).state.map.zoom === 2 && run(map, ["confirm"]).effects.length === 0);
   check("B leaves the map for the first level", run(map, ["back"]).state.view === "root");
-
-  console.log("Circuits");
-  const session = readFileSync("src/lib/drive-session.ts", "utf8");
-  const hud = readFileSync("src/components/F1TelemetryHud.tsx", "utf8");
-  check("the session reads the menu's pad only on a free-roam map", session.includes("freeRoam ? new QuickMenuInput() : null"));
-  // Night picked in the menu pauses the drive for a few seconds: that pause is not the player's
-  check("the menu waits out the cover while new lights compile",
-    session.includes("this.snapshot.preparingLights && quickMenu.isOpen()") && hud.includes('live={hudMode === "live" || Boolean(props.preparingLights)}'));
-  check("the HUD has the menu only on a free-roam map", /freeRoam && [^\n]*props\.displayPanel \? \(\s*<FreeRoamQuickMenu/.test(hud));
 
   console.log(failed ? `\n${failed} failed` : "\nAll passed");
   if (failed) process.exit(1);

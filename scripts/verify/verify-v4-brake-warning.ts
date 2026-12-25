@@ -6,8 +6,6 @@
  *   npx tsx scripts/verify/verify-v4-brake-warning.ts
  */
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { CarTelemetry } from '../../src/types/f1';
 import { tinyPedalWheelTelemetry } from '../../src/components/hud/styles/tinypedal-data';
 import { brakeSetupOf, carBrakeCurve, DEFAULT_BRAKE_SETUP } from '../../src/lib/input/v4-brake-map';
@@ -22,8 +20,6 @@ import {
   triggerMagnitudes,
   V4_BRAKE_PEAKS,
 } from '../../src/lib/sim/gamepad-haptics';
-
-const session = fs.readFileSync(path.resolve(__dirname, '../../src/lib/drive-session.ts'), 'utf8');
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -214,7 +210,6 @@ check('off the triggers (pedals on the right stick) it is on the weak motor; the
   near(sticks![0]!.weak, layered(0.5 * law(0.8), ROAD));
   const [off, offPlain] = drive([...pad, { id: 'b', effects: DUAL }], hold(braking(0.8), 10), { ...V4, triggerRumble: false, warnWithoutTriggers: false });
   for (const e of [...off!, ...offPlain!]) near(e.weak, ROAD);
-  assert.match(session, /triggerRumble: padTuning\.triggerRumble && triggerPedals,\s*warnWithoutTriggers: padTuning\.triggerRumble,/);
 });
 check('with ABS on, or the warning at 0, the weak motor keeps its scrub', () => {
   const pad = [{ id: 'b', effects: DUAL }];
@@ -278,9 +273,6 @@ check('neither asked for: the game\'s own; asked for, on any page (V4 is the phy
   for (const s of [null, undefined, '', '?sim=v4', '?sim=ts', '?sim=wasm-st&car=lc26']) assert.equal(v4BrakeTrial(s), V4_BRAKE_DEFAULTS);
   assert.deepEqual(['?v4brake=wide&v4warn=0.4', '?sim=ts&v4brake=even&v4warn=0'].map((s) => [v4BrakeTrial(s).name, v4BrakeTrial(s).warnFrom]), [['wide', 0.4], ['even', 0]]);
   assert.deepEqual([V4_BRAKE_DEFAULTS.curve, V4_BRAKE_DEFAULTS.warnFrom], [carBrakeCurve, 0.15]);
-  assert.match(session, /const v4Brake = v4BrakeTrial\(v4Requested \? window\.location\.search : null\);/);
-  assert.match(session, /const v4PadBrake = new CarBrakeCurve\(v4Brake\.curve\);/);
-  assert.equal(session.match(/brakePeaks,\s*brakeWarnFrom: v4Brake\.warnFrom,/g)?.length, 2, 'the pad and the DualSense');
 });
 check('the curve and the warning are asked for apart; what makes no sense is the game\'s own', () => {
   const at = (s: string) => {

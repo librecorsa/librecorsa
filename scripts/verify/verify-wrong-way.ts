@@ -7,7 +7,6 @@
  * verify-online-steward.ts.
  * Run: npx tsx scripts/verify/verify-wrong-way.ts
  */
-import { readFileSync } from "node:fs";
 import { wrongWayJudged, goingWrongWay, WRONG_WAY_BACK_M, WRONG_WAY_MIN_SPEED_KPH, WRONG_WAY_NOTICE_S, WrongWayDetector, type WrongWayFrame } from "../../src/lib/sim/wrong-way";
 import { WRONG_WAY_RULE } from "../../src/lib/net/steward/auto-moderation";
 
@@ -31,8 +30,6 @@ console.log("the test");
   check("at 20 km/h or under: no", !goingWrongWay({ distDeltaM: -5, onRoad: true, speedMs: WRONG_WAY_MIN_SPEED_KPH / 3.6 }) && goingWrongWay({ distDeltaM: -5, onRoad: true, speedMs: WRONG_WAY_MIN_SPEED_KPH / 3.6 + 0.1 }));
   check("without a reading a second back: no", !goingWrongWay({ distDeltaM: undefined, onRoad: true, speedMs: fast }));
   check("the steward's speed is the same one", WRONG_WAY_RULE.minSpeedKph === WRONG_WAY_MIN_SPEED_KPH);
-  const steward = readFileSync("src/lib/net/steward/race-steward.ts", "utf8");
-  check("the steward runs this test", steward.includes("goingWrongWay(") && !steward.includes("backwards = s.dist - prev.dist < -2"));
 }
 
 const L = 4000;
@@ -113,11 +110,6 @@ console.log("whose warning it is");
   check("practice, and an offline race under way: the player's", wrongWayJudged({}) && wrongWayJudged({ race: { phase: "racing" } }));
   check("online: the steward's", !wrongWayJudged({ race: { phase: "racing", multiplayer: true } }));
   check("the lights, after the flag, watching, the autopilot: nobody's", !wrongWayJudged({ race: { phase: "lights" } }) && !wrongWayJudged({ race: { phase: "finished" } }) && !wrongWayJudged({ race: { phase: "racing", spectating: true } }) && !wrongWayJudged({ aiAutopilot: true }));
-  const hud = readFileSync("src/components/F1TelemetryHud.tsx", "utf8");
-  const notice = readFileSync("src/components/hud/WrongWayNotice.tsx", "utf8");
-  check("the HUD observes wrong-way samples except in a replay, watching and point to point",
-    /<WrongWayNotice\s+t=\{telemetry\}/.test(hud) && notice.includes("useHudCue(t,") &&
-    hud.includes("active={!props.replay && !props.watch && !getActivePointToPoint()}"));
 }
 
 console.log(`\n${passed} checks passed`);

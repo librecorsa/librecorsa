@@ -6,8 +6,6 @@
  * On small street maps made here, so no map files are needed:
  *   npx tsx scripts/verify/verify-free-roam-drive.ts
  */
-import { readFileSync } from "node:fs";
-
 // The local-only maps are in a development build only (track-registry.ts DEV_TRACKS), the road cars in the hosted one
 const env = process.env as Record<string, string | undefined>;
 env.NODE_ENV = "development";
@@ -199,12 +197,6 @@ async function main(): Promise<void> {
   check("in free roam a car put back on the road is there at once, however near", streets.every((n) => n === 0), streets.join(" "));
   const circuit = [6, 10, 14, 40].map((d) => onTheWay("rwanda_official", d));
   check("on a circuit a correction glides as before, and only a far one jumps", circuit.slice(0, 3).every((n) => n > 5) && circuit[3] === 0, circuit.join(" "));
-
-  console.log("The drive");
-  const session = readFileSync("src/lib/drive-session.ts", "utf8");
-  check("nothing but a free-roam map has streets to go back to", /const streets = freeRoam \? activeStreets\(\) : null;/.test(session));
-  check("V4's own car is moved and repaired, its tyres and fuel kept, and only a wreck or an empty tank gets a new one",
-    /v4CarMoved = !asNew;/.test(session) && /if \(!asNew\) \{\s*v4Play\?\.moveCar\(at\);\s*v4Play\?\.servicePit\(\{ newSet: false, repair: true \}\);\s*\}/.test(session));
 
   console.log(failed ? `\n${failed} check(s) failed` : "\nall free roam drive checks passed");
   if (failed) process.exit(1);

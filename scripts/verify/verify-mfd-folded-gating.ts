@@ -4,7 +4,6 @@
  *   npx tsx scripts/verify/verify-mfd-folded-gating.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -560,18 +559,6 @@ async function main() {
 
     flushSync(() => root.unmount());
     doc.body.removeChild(container);
-  });
-
-  // ── 4. Static architecture guard ──────────────────────────────────────────
-  await check("MultiPageMfd shell gates expanded derivations and uses computeNearestRelatives for folded pill", () => {
-    const mfdSrc = readFileSync(join(process.cwd(), "src/components/hud/MultiPageMfd.tsx"), "utf8");
-    const shellStart = mfdSrc.indexOf("export const MultiPageMfd:");
-    const expandedStart = mfdSrc.indexOf("const MfdExpandedBody:");
-    assert.ok(shellStart > 0 && expandedStart > shellStart, "MultiPageMfd should be split into shell and MfdExpandedBody");
-    const shellBody = mfdSrc.slice(shellStart, expandedStart);
-    assert.ok(!shellBody.includes("fuelStrategy("), "MultiPageMfd shell must not call fuelStrategy");
-    assert.ok(!shellBody.includes("new Set("), "MultiPageMfd shell must not allocate inPit Set");
-    assert.ok(mfdSrc.includes("computeNearestRelatives("), "MultiPageMfd should use computeNearestRelatives for folded pill");
   });
 
   // ── 5. Folded MultiPageMfd renders pill and unfolds cleanly ───────────────

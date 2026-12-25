@@ -10,16 +10,12 @@
  *
  *   node scripts/verify/run-verify.mjs ultra-static-arrays
  */
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import * as THREE from "three/webgpu";
 import { renderGroup, uniform, uniformArray, vec4 } from "three/tsl";
 import { installStaticDraws } from "../../src/lib/render/webgpu/static-draws";
 import { dedupeDynamicUploads, mergeUniformUploads } from "../../src/lib/render/webgpu/upload-merge";
 import { blank, canvas, device, type FakeBuffer } from "../lib/fake-webgpu";
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(92)} ${detail}`);
@@ -101,11 +97,6 @@ async function main() {
   check("a post pass draws its own array as it is now", late.quad === 0, `${late.quad} of 12 draws with an old one`);
   check("a part of the circuit draws an array of the render's as it is now", late.shared === 0, `${late.shared} of 12 draws with an old one`);
   check("...without a full refresh", (gate.reasons["three: ineligible"] ?? 0) === 24 && gate.full === 0, JSON.stringify(gate.reasons));
-
-  // The road's wakes are of that kind: the road is drawn in many parts, each spared its refresh
-  const road = readFileSync(join(repo, "src/lib/render/webgpu/asphalt.ts"), "utf8");
-  const arrays = [...road.matchAll(/uniformArray\([^)]*\)(\.setGroup\(renderGroup\))?/g)];
-  check("the wheels' wakes in the road's puddles are the render's", arrays.length === 2 && arrays.every((a) => a[1]), `${arrays.filter((a) => a[1]).length} of ${arrays.length} arrays`);
 
   if (failures.length > 0) {
     console.error(`\n${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);

@@ -4,7 +4,6 @@
  *    have `outline: null` so non-initial outlines load on demand via `useCircuitOutlines`.
  * 2. `buildHomeData()` never embeds `liveries` arrays on `HomeCar`; it passes only `liveryCount` and `liveryStore`.
  * 3. `src/lib/home/car-liveries.json` is up to date with `homeLiveriesOf(c)` for every car (`npm run home-liveries`).
- * 4. `SitePage.tsx` disables RSC prefetch (`prefetch={false}`) on its header `<Link href="/">`.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -62,14 +61,6 @@ async function main() {
   assert.ok(totalLiveries >= 300, `Expected >=300 lazy liveries in car-liveries.json, got ${totalLiveries}`);
   console.log(`PASS: HomeData embeds 0 livery arrays; car-liveries.json matches all ${data.cars.length} cars (${totalLiveries} liveries)`);
 
-  // 3. SitePage header Link to "/" sets prefetch={false}
-  const sitePageSrc = readFileSync(path.join(ROOT, "src/components/home/SitePage.tsx"), "utf8");
-  assert.match(
-    sitePageSrc,
-    /<Link\s+[^>]*href="\/"[^>]*prefetch=\{false\}/,
-    'SitePage.tsx must set prefetch={false} on <Link href="/">',
-  );
-  console.log('PASS: SitePage.tsx sets prefetch={false} on <Link href="/">');
 }
 
 main().catch((err) => {

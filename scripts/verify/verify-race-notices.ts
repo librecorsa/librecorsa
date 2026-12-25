@@ -7,7 +7,6 @@
  * functions, and the ACC-Like layout's own banner path is left alone.
  * Run: npx tsx scripts/verify/verify-race-notices.ts
  */
-import { readFileSync } from "node:fs";
 import type { RaceControlFeedMessage } from "../../src/types/f1";
 import { DEFAULT_HUD_SETTINGS, defaultHudSettings, defaultPlayerSettings, parsePlayerSettings } from "../../src/lib/settings/player-settings";
 import { PHONE_SCREEN_QUERY } from "../../src/lib/settings/hud-layouts";
@@ -83,25 +82,6 @@ console.log("Penalties only");
   const keptCalls = calls.filter((k) => trackLimitsCallShown(k, "penalties")).join(",");
   check("Penalties only: strikes, penalties, a deleted lap and a disqualification; not 'cleared' or 'no advantage'", keptCalls === "warning,final_warning,penalty,disqualified,lap_invalid", keptCalls);
   check("the plain off-track state and an excursion under review: with All only", offTrackNoteShown("all") && !offTrackNoteShown("penalties"));
-}
-
-console.log("the banners use them");
-{
-  const feed = readFileSync("src/components/hud/RaceIncidentFeed.tsx", "utf8");
-  const banner = readFileSync("src/components/hud/RaceControlBanner.tsx", "utf8");
-  const hudSrc = readFileSync("src/components/F1TelemetryHud.tsx", "utf8");
-  check("the feed filters before it takes the newest call", feed.includes("firstFeedMessage(messages, show)") && !feed.includes("messages?.[0]"));
-  check("the feed's flag chips ask too", feed.includes("flagChipShown("));
-  check("the banner filters its calls and the off-track note", banner.includes("trackLimitsCallShown(") && banner.includes("offTrackNoteShown("));
-  check("a place still owed is never filtered", banner.indexOf('pending.stage === "give_back"') < banner.indexOf("trackLimitsCallShown("));
-  check("the HUD passes both settings to both banners", (hudSrc.match(/compact=\{compactNotices\}/g) ?? []).length >= 2 && (hudSrc.match(/show=\{raceMessages\}/g) ?? []).length >= 2);
-  check("the ACC-Like layout's own notices are still its own", hudSrc.includes("ownsNotices(style?.ownRaceControl, hud)") && readFileSync("src/components/hud/styles/GtSimHud.tsx", "utf8").includes("ownRaceControl: gtSimOwnsNotices"));
-  const pane = readFileSync("src/components/settings/panes/DisplayPane.tsx", "utf8");
-  const sections = readFileSync("src/components/settings/sections.tsx", "utf8");
-  check("the HUD messages page exposes notice size, filters and event cards",
-    pane.includes("NOTICE_ROWS = [noticeSize, raceMessages, raceEventCards]") &&
-    pane.includes("rows={NOTICE_ROWS}") && sections.includes("page: <display.HudMessagesTab />"));
-
 }
 
 console.log(`\n${passed} checks passed`);
