@@ -15,8 +15,9 @@ import { classLabel } from "./car-classes";
  * importer that isn't listed is at 1, which is also what a package with no record of its import counts as.
  *
  * - ac-car 2: engines whose idle is near 0 rpm pull away; missing textures and sounds stood in for
+ * - ac-car 3: single-seaters keep their DRS
  */
-export const IMPORTER_REVISIONS: Readonly<Record<string, number>> = { "ac-car": 2 };
+export const IMPORTER_REVISIONS: Readonly<Record<string, number>> = { "ac-car": 3 };
 
 interface Choice {
   id: string;

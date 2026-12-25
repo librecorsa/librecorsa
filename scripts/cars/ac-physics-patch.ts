@@ -685,6 +685,8 @@ interface AeroElement {
   cd: Lut;
   ghCl: Lut;
   ghCd: Lut;
+  /** What the ground-height tables multiply its lift and drag by at the static ride */
+  ghStatic: { cl: number; cd: number };
   yawClGain: number;
   /** At the static setup */
   clA: number;
@@ -1389,6 +1391,7 @@ function aeroElements(mod: ModData): AeroElement[] {
         cd,
         ghCl,
         ghCd,
+        ghStatic: { cl: gh(ghCl), cd: gh(ghCd) },
         yawClGain: n('YAW_CL_GAIN') || 0,
         clA: cl.length ? area * lutAt(cl, angle) * gh(ghCl) : 0,
         cdA: cd.length ? area * lutAt(cd, angle) * gh(ghCd) : 0,
@@ -1417,6 +1420,7 @@ function aeroElements(mod: ModData): AeroElement[] {
       cd: [[0, cdA]],
       ghCl: [],
       ghCd: [],
+      ghStatic: { cl: 1, cd: 1 },
       yawClGain: 0,
       clA,
       cdA,
@@ -3122,12 +3126,7 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile, skipFixes?: R
   }
   if (ed) mapElectricDrive(mod, m, ed);
   else if (base.hasErs && mod.has('ers.ini')) mapErs(mod, m, base);
-  // The base's DRS opens its own flaps, not the car's wings: off. A car's own (drs.ini names its wing) isn't carried
-  if (base.hasDrs) {
-    const drsWings = mod.sections('drs.ini').filter((sec) => /^WING_\d+$/.test(sec) && mod.sections('aero.ini').includes(sec));
-    m.set('hasDrs', false, drsWings.length ? 'drs.ini (its DRS isn\'t carried)' : 'drs.ini (no DRS)');
-    if (drsWings.length) m.skip(`drs.ini [${drsWings.join(', ')}]`, 'its DRS: not modelled, the flap stays shut (the base\'s DRS would open its own flaps)');
-  }
+  if (base.hasDrs) mapDrs(mod, m, base, ride);
   // Extended Lua physics scripts (`data/script.lua`, `extension/*.lua`): detected statically without executing Lua
   const scripts = detectAcPhysicsScripts(mod.dir, mod);
   if (scripts.physicsFiles.length) {
@@ -3587,6 +3586,72 @@ function ride0Load(mod: ModData, axle: 'FRONT' | 'REAR'): number {
   const cg = Number.isFinite(rawCg) && rawCg > 0 && rawCg < 1 ? rawCg : isCosmicAxle(mod, axle) ? 0.48 : rawCg;
   const share = axle === 'FRONT' ? cg : 1 - cg;
   return (mod.num('car.ini', 'BASIC', 'TOTALMASS') * G * share) / 2;
+}
+
+/** What a car's open DRS changes: its downforce's and drag's coefficients × area (m²), and the drs.ini sections read */
+interface AcDrs {
+  sections: string[];
+  dClAFront: number;
+  dClARear: number;
+  dCdA: number;
+  /** What of drs.ini isn't modelled: by key, and why */
+  left: [key: string, why: string][];
+}
+
+/**
+ * A car's DRS (`drs.ini [WING_n]`, a flap for each wing of aero.ini it names): an open flap changes the angle its
+ * wing's lift and drag tables are read at and nothing else. The wing's angle is multiplied by EFFECT (0 when left out),
+ * or with a VERSION of 2 or more in [HEADER] and MODE=ANGLE replaced by ANGLE (degrees). Here the difference that makes
+ * on level air, split to the axles by the wing's place as the closed wing's is. A dummy wing that does nothing shut and
+ * takes lift and drag away open is read the same. Null for a car whose drs.ini names none of its wings.
+ *
+ * `folded` tells the elements whose ground-height tables are in the closed figures already (`mapAero`): theirs count
+ * here too
+ */
+function acDrs(mod: ModData, elements: readonly AeroElement[], ride: { b: number; wheelbase: number }, folded: (e: AeroElement) => boolean): AcDrs | null {
+  const wings = mod.sections('drs.ini').filter((s) => /^WING_\d+$/.test(s));
+  const n = (s: string, k: string) => mod.num('drs.ini', s, k) || 0;
+  const modes = mod.sections('drs.ini').includes('HEADER') && n('HEADER', 'VERSION') >= 2;
+  const out: AcDrs = { sections: [], dClAFront: 0, dClARear: 0, dCdA: 0, left: [] };
+  for (const e of elements) {
+    if (e.map || !wings.includes(e.section)) continue;
+    out.sections.push(e.section);
+    const angle = modes && mod.text('drs.ini', e.section, 'MODE') === 'ANGLE' ? n(e.section, 'ANGLE') : e.angle * n(e.section, 'EFFECT');
+    const change = (lut: Lut, gh: number) => (lut.length ? e.area * (lutAt(lut, angle) - lutAt(lut, e.angle)) * (folded(e) ? gh : 1) : 0);
+    const lift = change(e.cl, e.ghStatic.cl);
+    const share = Math.min(1, Math.max(0, ((e.position[2] ?? 0) + ride.b) / ride.wheelbase));
+    out.dClAFront += lift * share;
+    out.dClARear += lift * (1 - share);
+    out.dCdA += change(e.cd, e.ghStatic.cd);
+  }
+  if (!out.sections.length) return null;
+  if (n('DEACTIVATION', 'LIMIT_G') > 0) out.left.push(['[DEACTIVATION] LIMIT_G', "not modelled: the flap shuts by the game's own rules (the brake, a lift, the end of the zone)"]);
+  if (n('DRS_ZONES', 'IGNORE_ZONES') !== 0) out.left.push(['[DRS_ZONES] IGNORE_ZONES', "not modelled: the flap opens where the game's rules let it"]);
+  return out;
+}
+
+/** The least an open flap takes off a car's drag (CD·A, m²) to be one: below it the data's DRS does nothing, or slows the car */
+const DRS_MIN_CDA = 0.005;
+
+/** On a base with flaps to open, the car's own DRS moves them (`acDrs`); a car without one has none. After its aero (`mapAero`) */
+function mapDrs(mod: ModData, m: Mapper, base: CarSimProfile, ride: ReturnType<typeof staticRide>): void {
+  const closed = m.values.find((v) => v.path === 'config.aero.rhMap.cdA')?.value;
+  // A wing in one of the base's slots is there with its tables alone, the rest at their static ground height
+  const slotted = new Set(m.values.filter((v) => /^config\.aero\.wings\[\d+\]\.angleDeg$/.test(v.path)).map((v) => /\[(WING_\d+)\]/.exec(v.from)?.[1]));
+  const drs = base.config.aero.rhMap ? acDrs(mod, aeroElements(mod), ride, (e) => !slotted.has(e.section)) : null;
+  if (!drs || typeof closed !== 'number') {
+    m.set('hasDrs', false, 'drs.ini (no DRS)');
+    return;
+  }
+  const from = `drs.ini [${drs.sections.join(', ')}]`;
+  if (drs.dCdA > -DRS_MIN_CDA) {
+    m.set('hasDrs', false, `${from} (its open flap takes off no drag)`);
+    m.skip(from, `its DRS: in its data the open flap ${drs.dCdA > DRS_MIN_CDA ? 'adds drag' : 'changes no drag'}, so it stays shut`);
+    return;
+  }
+  m.set('hasDrs', true, from);
+  m.set('config.aero.rhMap.activeAero', { dClAFront: drs.dClAFront, dClARear: drs.dClARear, dCdA: drs.dCdA }, `${from}: the wing's tables at its open angle, less those at its own`);
+  for (const [key, why] of drs.left) m.skip(`drs.ini ${key}`, why);
 }
 
 /**
@@ -4132,9 +4197,10 @@ export function driveWarnings(drive: DriveCheck, ui: UiCar, facts: Pick<AcCarFac
   const statedKw = specNumber(ui.specs.bhp) ? uiCarFacts(ui).peakKw : 0;
   const weaker = own && !own.hybrid && statedKw > 1.25 * own.peakKw ? ` The engine in its data makes ${Math.round(own.peakKw)} kW, where its specs say ${Math.round(statedKw)} kW.` : '';
   const top = specNumber(ui.specs.topspeed);
-  if (top && top > 80 && drive.topKmh < 0.85 * top) {
-    const cause = limits && drive.topKmh > 0.96 * limits.gearedKmh ? ` The gearing in its data ends there: ${Math.round(limits.gearedKmh)} km/h at its limiter in top gear.` : weaker;
-    out.push(`Its top speed in the import's test is ${Math.round(drive.topKmh)} km/h, where its specs say ${Math.round(top)} km/h.${cause}`);
+  const fastest = Math.max(drive.topKmh, drive.topOpenKmh ?? 0);
+  if (top && top > 80 && fastest < 0.85 * top) {
+    const cause = limits && fastest > 0.96 * limits.gearedKmh ? ` The gearing in its data ends there: ${Math.round(limits.gearedKmh)} km/h at its limiter in top gear.` : weaker;
+    out.push(`Its top speed in the import's test is ${Math.round(fastest)} km/h${drive.topOpenKmh ? ' with its DRS open' : ''}, where its specs say ${Math.round(top)} km/h.${cause}`);
   }
   const accel = specNumber(ui.specs.acceleration);
   if (accel && accel > 1 && accel < 30 && drive.t100 > 1.5 * accel) out.push(`It takes ${drive.t100.toFixed(1)} s from 0 to 100 km/h in the import's test, where its specs say ${accel} s.${weaker}`);
@@ -4311,6 +4377,8 @@ export interface DriveCheck {
   /** 0–100 km/h (s) on tyres at the air's temperature, from a cold garage */
   t100Cold?: number;
   topKmh: number;
+  /** Its top speed (km/h) with its flaps open, for a car with DRS */
+  topOpenKmh?: number;
   straightSlipDeg: number;
   straightYawRadS: number;
   straightDriftM: number;
@@ -4416,6 +4484,8 @@ export async function driveCheck(profile: CarSimProfile, opts: { lap?: boolean }
   const pad = createFlatTestTrack(30_000, 3000);
   const slipDeg = (sim: { vyMs: number; vxMs: number }) => (Math.abs(Math.atan2(sim.vyMs, Math.max(1, Math.abs(sim.vxMs)))) * 180) / Math.PI;
   const problems: string[] = [];
+  // Flaps to open: under the rules that open them on every straight, with no detection point to pass first
+  const flaps = profile.hasDrs && (profile.config.aero.rhMap?.activeAero.dCdA ?? 0) < 0;
 
   // The driver's pedal: holding the driven wheels' spin to DRIVE_SLIP (no aid of the car's: its physics alone), down to
   // LAUNCH_PEDAL while a launch clutch slips in first gear, else to 2 %. One driver to a run: its integral is its own
@@ -4487,6 +4557,9 @@ export async function driveCheck(profile: CarSimProfile, opts: { lap?: boolean }
   let plateauV = 0;
   let plateauT = 0;
   let broke = false;
+  // A car with DRS opens it once it goes no faster without, and runs on to its top speed with it
+  if (flaps) run.setOvertakingRules('straight-mode-2026');
+  let topOpen: number | undefined;
   for (let t = 0; t < 240; t += DT) {
     run.step(DT, { throttle: pedalFor(run) });
     if (!finiteRun(run)) {
@@ -4495,7 +4568,8 @@ export async function driveCheck(profile: CarSimProfile, opts: { lap?: boolean }
       break;
     }
     const v = run.telemetry.speedKmh;
-    top = Math.max(top, v);
+    if (topOpen === undefined) top = Math.max(top, v);
+    else topOpen = Math.max(topOpen, v);
     if (Number.isNaN(t100) && v >= 100) t100 = t;
     if (v > 20) {
       straightSlip = Math.max(straightSlip, slipDeg(run));
@@ -4507,7 +4581,13 @@ export async function driveCheck(profile: CarSimProfile, opts: { lap?: boolean }
     if (v > plateauV + 0.5) {
       plateauV = v;
       plateauT = t;
-    } else if (t - plateauT > 8) break;
+    } else if (t - plateauT > 8) {
+      if (!flaps || topOpen !== undefined) break;
+      topOpen = v;
+      plateauV = v;
+      plateauT = t;
+      run.activeAeroMode = 'X_MODE';
+    }
   }
   const own = ownLimits(profile);
   const from = Math.max(20, Math.min(200, Math.round(0.9 * top)));
@@ -4534,20 +4614,21 @@ export async function driveCheck(profile: CarSimProfile, opts: { lap?: boolean }
   if (straightSlip > SPIN_DEG) problems.push(`it spun under power on a straight (${straightSlip.toFixed(1)} deg of body slip)`);
   // Past 450 km/h only as far as its gearing takes it (a drag car's), never past 600
   const maxTop = Number.isFinite(own.gearedKmh) ? Math.max(450, Math.min(600, 1.05 * own.gearedKmh)) : 450;
-  if (!broke && !(top >= minTop && top <= maxTop)) problems.push(`a top speed of ${top.toFixed(0)} km/h`);
+  if (!broke && !(top >= minTop && Math.max(top, topOpen ?? 0) <= maxTop)) problems.push(`a top speed of ${Math.max(top, topOpen ?? 0).toFixed(0)} km/h`);
   const quickest = Math.min(...[t100, t100Warm, t100Cold].filter(Number.isFinite));
   if (quickest < 1.5) problems.push(`0–100 km/h in ${quickest.toFixed(2)} s`);
   if (!broke && !brakeStopped) problems.push(`it didn't stop from ${from} km/h within a minute of full braking`);
   else if (!broke && !(brakeG >= minBrakeG)) problems.push(`it brakes from ${from} km/h at ${brakeG.toFixed(2)} g`);
   if (brakeSlip > SPIN_DEG) problems.push(`it spun under braking (${brakeSlip.toFixed(1)} deg of body slip)`);
 
-  const out: DriveCheck = { ok: false, problems, t100, t100Warm, t100Cold, topKmh: top, straightSlipDeg: straightSlip, straightYawRadS: straightYaw, straightDriftM: drift, brakeFromKmh: from, brakeStopped, brakeM, brakeG, brakeSlipDeg: brakeSlip };
+  const out: DriveCheck = { ok: false, problems, t100, t100Warm, t100Cold, topKmh: top, ...(topOpen !== undefined ? { topOpenKmh: topOpen } : {}), straightSlipDeg: straightSlip, straightYawRadS: straightYaw, straightDriftM: drift, brakeFromKmh: from, brakeStopped, brakeM, brakeG, brakeSlipDeg: brakeSlip };
   const rise = join(__dirname, '..', '..', 'public', 'tracks', 'rwanda_official', 'rwanda_official.glb');
   const circuit = opts.lap ? await riseCircuit(rise) : null;
   if (circuit && 'why' in circuit) out.lapWhy = circuit.why;
   else if (circuit) {
     const track = circuit.track;
     const sim = new F12026CarSim(track, circuit.collider, profile);
+    if (flaps) sim.setOvertakingRules('straight-mode-2026');
     sim.resetToStartGrid(true);
     sim.aiAutopilot = true;
     sim.aiPaceScale = 1;
