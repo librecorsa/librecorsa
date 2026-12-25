@@ -23,7 +23,7 @@ import { findKn5, kn5IsPlain, kunosContent, kunosSound, parseLooseJson, parseUiC
 import { creditLicence, isShareable, licenceTextFiles, PERSONAL_USE_NOTE } from '../mods/lib/licences';
 import { acPhysicsPatch, chooseBaseModel, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
 import { formerNames, lutAt, ModData, modDir, readCarDataWithReason } from '../lib/mod-data';
-import importer from '../mods/importers/ac-car';
+import importer, { fixesToSkip } from '../mods/importers/ac-car';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -617,6 +617,19 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     const truncFallback = new ModData(truncDir);
     check('truncated data.acd with unpacked data/ falls back to unpacked data/', truncFallback.missing === null && truncFallback.num('car.ini', 'BASIC', 'TOTALMASS') === 1234);
 
+    // Text a file's author left odd: line ends doubled up, and a section turned off by a slash before its head
+    const oddDir = join(tmp, 'odd_text');
+    write(join(oddDir, 'data', 'car.ini'), '[BASIC]\nTOTALMASS=900\n');
+    write(join(oddDir, 'data', 'aero.ini'), '[WING_0]\r\r\r\nNAME=BODY ; the body\r\r\r\nCHORD=1 // m\r\r\r\n');
+    write(join(oddDir, 'data', 'engine.ini'), '[TURBO_0]\nMAX_BOOST=1.2\nWASTEGATE=1.2\n/[TURBO_1]\nMAX_BOOST=0\nWASTEGATE=0\n[ENGINE_DATA]\nLIMITER=9000\n');
+    const odd = new ModData(oddDir);
+    check('a comment goes with every carriage return after it', odd.text('aero.ini', 'WING_0', 'NAME') === 'BODY' && odd.num('aero.ini', 'WING_0', 'CHORD') === 1, JSON.stringify(odd.text('aero.ini', 'WING_0', 'NAME')));
+    check(
+      "a section turned off by a slash before its head: read as none, the one above it keeping its own values",
+      odd.num('engine.ini', 'TURBO_0', 'MAX_BOOST') === 1.2 && !odd.sections('engine.ini').some((s) => /TURBO_1/.test(s)) && odd.num('engine.ini', 'ENGINE_DATA', 'LIMITER') === 9000,
+      odd.sections('engine.ini').join(),
+    );
+
     // A copy's ending comes off a folder's name, however many there are, and only an ending
     const nameOf = (folder: string) => {
       mkdirSync(join(tmp, 'names', folder), { recursive: true });
@@ -646,6 +659,21 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     ]));
     const cmRead = readCarDataWithReason(cmDir);
     check('Content Manager cm_decrypt_key data.acd without [BASIC] is still rejected as locked', cmRead.locked === true && cmRead.missing !== null);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------------
+  console.log("\n== The import's choices");
+  {
+    const refused = (value: string) => {
+      try {
+        fixesToSkip(value);
+        return '';
+      } catch (err) {
+        return (err as Error).message;
+      }
+    };
+    check('--skip-fixes: none, all of them, or those named', fixesToSkip(undefined).size === 0 && fixesToSkip('all').size === 3 && [...fixesToSkip('idle, engine')].join() === 'idle,engine');
+    check("... one there isn't: refused, naming those there are", /--skip-fixes tyres: the fixes are brake-balance, idle, engine \(or all\)/.test(refused('tyres')), refused('tyres'));
   }
 
   // ---------------------------------------------------------------------------------------------------------------------

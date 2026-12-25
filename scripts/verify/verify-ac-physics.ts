@@ -16,11 +16,12 @@ import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import type { VehicleModelId } from '../../src/types/f1';
 import { modSimProfile } from '../../src/lib/mods/mod-physics';
 import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
-import { acPhysicsPatch, aidValuesFor, chooseBaseModel, chooseCarClass, drivablePhysics, tyrePeakSlips, driveCheck, fallbackBases, launchRpmFor, notCarriedLines, valueAt, type AcCarFacts, type DriveCheck } from '../cars/ac-physics-patch';
+import { acPhysicsPatch, aidValuesFor, chooseBaseModel, chooseCarClass, drivablePhysics, driveWarnings, FIX_KINDS, onlyHandling, tyrePeakSlips, driveCheck, fallbackBases, launchRpmFor, notCarriedLines, valueAt, type AcCarFacts, type DriveCheck } from '../cars/ac-physics-patch';
 import { isVehicleClassId } from '../../src/lib/cars/vehicle-class';
 import { ABS_LEVEL_PEAK_SHARE } from '../../src/lib/sim/abs-levels';
 import { tcLevelsForPeak } from '../../src/lib/sim/tc-levels';
 import { lutAt, parseInlineLut, parseLut, readNumber } from '../lib/mod-data';
+import { parseUiCar } from '../cars/ac-car-info';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -422,6 +423,51 @@ async function main(): Promise<void> {
     !unsteadied.drive.ok && near(unsteadied.patch.profile.config.brakes.front_bias, 0.62, 1e-6) && lapsDriven === 2,
     `${unsteadied.patch.profile.config.brakes.front_bias}, ${lapsDriven} laps`,
   );
+
+  console.log('\n== The fixes, told and left out');
+  const one = (fixes: readonly { kind: string; from: string; to: string }[]) => fixes.map((f) => `${f.kind} ${f.from} -> ${f.to}`).join(' | ');
+  check('a car that needs none: no fix told', acPhysicsPatch(car, { base: 'bmw-m1-procar' }).fixes.length === 0);
+  check('the brake balance moved: a fix with its share before and after, its why the warning', one(steadied.patch.fixes) === 'brake-balance 62 % front -> 66 % front' && steadied.patch.warnings.includes(steadied.patch.fixes[0].why), one(steadied.patch.fixes));
+  check('... moved for its lap too', one(balanced.patch.fixes) === 'brake-balance 62 % front -> 70 % front', one(balanced.patch.fixes));
+  const asMade = await drivablePhysics(car, { base: 'bmw-m1-procar', check: spins as never, skipFixes: new Set(['brake-balance'] as const) });
+  check('... and left out: its own balance, still spinning, nothing told', !asMade.drive.ok && near(asMade.patch.profile.config.brakes.front_bias, 0.62) && asMade.patch.fixes.length === 0);
+  const slowDir = variant('slowidle2', { 'engine.ini': (t) => t.replace('MINIMUM=1000', 'MINIMUM=1') });
+  const raised = acPhysicsPatch(slowDir, { base: 'bmw-m1-procar' });
+  const left = acPhysicsPatch(slowDir, { base: 'bmw-m1-procar', skipFixes: new Set(['idle'] as const) });
+  check('an idle raised: a fix, 1 rpm to 1000', raised.fixes.length === 1 && raised.fixes[0].kind === 'idle' && /^1 /.test(raised.fixes[0].from) && /^1000 /.test(raised.fixes[0].to), one(raised.fixes));
+  check('... and left out: the 1 rpm of its data', left.profile.config.engine.idleRpm === 1 && left.fixes.length === 0, String(left.profile.config.engine.idleRpm));
+  const every = acPhysicsPatch(car, { base: 'bmw-m1-procar', skipFixes: new Set(FIX_KINDS) });
+  check('every fix left out of a car that needs none: the same physics', JSON.stringify(every.profile) === JSON.stringify(acPhysicsPatch(car, { base: 'bmw-m1-procar' }).profile));
+  check(
+    'a drive that only spun or slid can be kept; one that broke or never got going cannot',
+    onlyHandling(['it spun under braking', 'it slid 72 deg sideways on its autopilot lap of RISE']) && !onlyHandling([]) && !onlyHandling(['it spun under braking', 'it only reached 40 km/h']),
+  );
+  const preferred = await drivablePhysics(car, { prefer: 'porsche-934-rsr', check: standIn(0) });
+  const past = await drivablePhysics(car, { prefer: 'porsche-934-rsr', check: standIn(1) });
+  check('the base of a class asked for: first, and not the last word when the car fails on it', preferred.patch.base === 'porsche-934-rsr' && past.drive.ok && past.patch.base !== 'porsche-934-rsr', `${preferred.patch.base}, then ${past.patch.base}`);
+
+  console.log("\n== What falls short of the car's specs, and why");
+  const profile = acPhysicsPatch(car, { base: 'bmw-m1-procar' }).profile;
+  const told = (specs: Record<string, string>, drive: Partial<DriveCheck>, itsData?: Parameters<typeof driveWarnings>[4]) =>
+    driveWarnings(
+      { ok: true, problems: [], t100: 5, topKmh: 250, brakeStopped: true, brakeFromKmh: 200, brakeG: 1.3, ...drive } as DriveCheck,
+      parseUiCar(JSON.stringify({ name: 'Test', specs })),
+      { clA: 1 },
+      'bmw-m1-procar',
+      itsData,
+    );
+  const itsData = { profile, peakKw: 258, hybrid: false };
+  check('a car that does what its specs say: nothing', told({ topspeed: '260 km/h', acceleration: '4.5s 0-100', bhp: '350 bhp' }, {}, itsData).length === 0);
+  const geared = Math.max(...[180, 200, 220, 240, 260, 280].filter((v) => told({ topspeed: '400 km/h' }, { topKmh: v }, itsData).some((w) => /gearing in its data ends/.test(w))), 0);
+  check('a top speed short of its specs at the limiter in top gear: its gearing, with the speed', geared > 0, `${geared} km/h`);
+  const weak = told({ acceleration: '2.5s 0-100', bhp: '900 bhp' }, {}, itsData);
+  check('slow to 100 km/h with less power in its data than its specs say: both powers', weak.length === 1 && /makes 258 kW, where its specs say 671 kW/.test(weak[0]), weak.join(' '));
+  check("... not said of a hybrid, whose motor isn't in its engine's power", !/makes/.test(told({ acceleration: '2.5s 0-100', bhp: '900 bhp' }, {}, { ...itsData, hybrid: true }).join()));
+  const tyresHold = told({}, { brakeG: 0.5 }, itsData);
+  check('weak braking under brakes that could do more: its tyres or balance', tyresHold.length === 1 && /could do [\d.]+ g, so its tyres' grip or its brake balance/.test(tyresHold[0]), tyresHold.join(' '));
+  const softBrakes = acPhysicsPatch(variant('softbrakes', { 'brakes.ini': (t) => t.replace('MAX_TORQUE=2600', 'MAX_TORQUE=800') }), { base: 'bmw-m1-procar' }).profile;
+  const torqueHolds = told({}, { brakeG: 0.5 }, { ...itsData, profile: softBrakes });
+  check('... under brakes with no more torque: that', torqueHolds.length === 1 && /have the torque for [\d.]+ g and no more/.test(torqueHolds[0]), torqueHolds.join(' '));
 
   rmSync(tmp, { recursive: true, force: true });
   console.log(failed ? `\n${failed} check(s) failed` : '\nAll AC physics checks passed');

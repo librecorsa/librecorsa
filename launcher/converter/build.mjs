@@ -21,6 +21,7 @@
 //
 // Usage: node launcher/converter/build.mjs [--out <dir>]   (default launcher/dist/converter)
 import { build } from "esbuild";
+import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -228,6 +229,9 @@ const python = copyPython();
 mkdirSync(join(outDir, WORK_DIR), { recursive: true });
 writeFileSync(join(outDir, WORK_DIR, "index.json"), "[]\n");
 
+// What a player may choose for an import, and each importer's version, as the bundled tool itself says them
+const options = JSON.parse(execFileSync(process.execPath, [join(outDir, bundledName(MOD_TOOL)), "options"], { encoding: "utf8", maxBuffer: 1 << 20 }));
+
 const { version } = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8"));
 const manifest = {
   format: 1,
@@ -238,6 +242,8 @@ const manifest = {
   // Where the converters build before packaging: its folders are working copies the launcher removes after each
   // conversion (one that was stopped leaves its own)
   work: [WORK_DIR],
+  // The choices an import takes and the importers' versions (scripts/mods/lib/import-options.ts)
+  options,
 };
 for (const rel of PYTHON_REQUIREMENTS) {
   if (!python.includes(rel)) throw new Error(`${rel} is a requirements file the converter needs but didn't copy`);

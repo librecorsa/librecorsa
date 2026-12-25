@@ -15,7 +15,8 @@ export type IniSection = Record<string, string>;
 /** Where a mod's unpacked data folder is kept on a machine that has it */
 export const modDir = (id: string): string => join(REALISM_REF, 'mods', id);
 
-const stripComment = (line: string): string => line.replace(/(;|\/\/).*$/, '').trim();
+/** A line without its comment, up to its very end: a file saved twice over ends its lines in several carriage returns */
+const stripComment = (line: string): string => line.replace(/(;|\/\/)[\s\S]*$/, '').trim();
 
 /**
  * A value's number as Assetto Corsa reads one: the number it starts with, whatever trails it. Text that is a number as
@@ -317,6 +318,13 @@ export class ModData {
       const head = /^\[(.+)\]$/.exec(line);
       if (head) {
         section = parsed[head[1].trim().toUpperCase()] ??= {};
+        open = '';
+        continue;
+      }
+      // A head with something typed before it (`/[TURBO_1]`, a section its author meant to turn off) opens no section of
+      // that name, and what is under it isn't the section's above: a car's only turbo read as the one turned off
+      if (/^[^[\]=]+\[[A-Z0-9_]+\]$/i.test(line)) {
+        section = {};
         open = '';
         continue;
       }

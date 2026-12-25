@@ -53,6 +53,22 @@ const RHO = 1.225;
 /** How far above the speed it counts as stalled at an engine idles, at the least (rpm) */
 const IDLE_OVER_STALL_RPM = 50;
 
+/**
+ * What the import changes in a car's own data, or in place of it, so that it drives: its brake balance moved forward, an
+ * idle this simulation takes for a stalled engine raised, an engine that dies far short of its limiter swapped for the
+ * base's. Each can be left out (`--skip-fixes`), the car then as its author made it
+ */
+export const FIX_KINDS = ['brake-balance', 'idle', 'engine'] as const;
+export type FixKind = (typeof FIX_KINDS)[number];
+
+/** A change the import made, for the player: what it was, what it is now, and why in a sentence */
+export interface PhysicsFix {
+  kind: FixKind;
+  from: string;
+  to: string;
+  why: string;
+}
+
 /** One value of the patch: where it goes in the base's profile, what it is, and the data it came from */
 export interface MappedValue {
   path: string;
@@ -181,7 +197,13 @@ class Mapper {
   readonly unmapped: Unmapped[] = [];
   /** Plain sentences for the player: what of the car's data the import had to leave out, and what it does instead */
   readonly warnings: string[] = [];
-  constructor(readonly base: CarSimProfile) {}
+  /** What the import changed in the car's data so that it drives */
+  readonly fixes: PhysicsFix[] = [];
+  constructor(
+    readonly base: CarSimProfile,
+    /** The fixes to leave out */
+    readonly skipFixes: ReadonlySet<FixKind> = new Set(),
+  ) {}
 
   /** Whether the base has `path`, or can take it (an optional value of the simulation's) */
   has(path: string): boolean {
@@ -238,6 +260,12 @@ class Mapper {
 
   warn(sentence: string): void {
     if (!this.warnings.includes(sentence)) this.warnings.push(sentence);
+  }
+
+  /** A fix made: recorded, and said among the warnings too */
+  fixed(fix: PhysicsFix): void {
+    this.fixes.push(fix);
+    this.warn(fix.why);
   }
 }
 
@@ -2463,8 +2491,8 @@ export function detectAcPhysicsScripts(dir: string, mod: ModData): AcPhysicsScri
 }
 
 /** Every value of the base's profile the car's data states, converted, against the base (`Mapper`) */
-export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
-  const m = new Mapper(base);
+export function acPhysicsValues(mod: ModData, base: CarSimProfile, skipFixes?: ReadonlySet<FixKind>): Mapper {
+  const m = new Mapper(base, skipFixes);
   const car = (s: string, k: string) => mod.num('car.ini', s, k);
   const sus = (s: string, k: string) => mod.num('suspensions.ini', s, k);
   const eng = (s: string, k: string) => mod.num('engine.ini', s, k);
@@ -2542,7 +2570,9 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
   const baseTurbo = bc.engine.turbo;
   // An engine whose table dies far short of its limiter can't move the car (a traffic car for a server's AI script):
   // the base's engine stands in, idle to limiter and turbo, and the rest of the car is its own
-  const ownEngine = engineDrives(torque, lim.rpm);
+  const engineDies = torque.length >= 2 && !engineDrives(torque, lim.rpm);
+  // Left as its author made it when the player asks (`--skip-fixes engine`); a missing table has nothing to leave
+  const ownEngine = torque.length >= 2 && (!engineDies || m.skipFixes.has('engine'));
   const limiter = ownEngine ? lim.rpm : bc.gearbox.gears.redline_rpm;
   if (torque.length < 2) {
     m.skip(table.name, "missing or empty: the base's engine stands in");
@@ -2550,7 +2580,12 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
   } else if (!ownEngine) {
     const dies = Math.round(pullsToRpm(torque, lim.rpm) / 100) * 100;
     m.skip(`engine.ini, ${table.name}`, `its engine makes no torque past ${dies} rpm of its ${lim.rpm} rpm limiter: the base's engine stands in`);
-    m.warn(`Its engine data makes no power above ${dies} rpm though it revs to ${lim.rpm}, so it couldn't drive itself (it is probably a traffic car for a server's AI). It uses its base model's engine instead; the rest of its physics is its own.`);
+    m.fixed({
+      kind: 'engine',
+      from: `no power above ${dies} rpm`,
+      to: "the base model's engine",
+      why: `Its engine data makes no power above ${dies} rpm though it revs to ${lim.rpm}, so it couldn't drive itself (it is probably a traffic car for a server's AI). It uses its base model's engine instead; the rest of its physics is its own.`,
+    });
   } else {
     const curve = torque.map(([rpm]) => [rpm, ((lutAt(torque, rpm) * (1 + (electric ? 0 : acBoost(turbos, rpm)))) / eff) * ((rpm * Math.PI) / 30) / 1000]);
     m.set('config.engine.powerCurve', curve, `${table.name} (torque ÷ the base's driveline efficiency ${eff}${turbos.length ? ', × the full boost' : ''})${electric ? ` + ${electric}` : ''}`);
@@ -2569,7 +2604,8 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
   // (`stallSpeedRpm`: 350 rpm at least), never gets going: 0 or 1 (an electric car, some conversions), or a 1906 racer's
   // true 100. It idles at a quarter of its limiter, from just above the stall to 1000 rpm
   const minimum = eng('ENGINE_DATA', 'MINIMUM');
-  const runs = minimum >= stallSpeedRpm(minimum) + IDLE_OVER_STALL_RPM;
+  // Its own when the player asks (`--skip-fixes idle`) and it states one: 0 is an engine that doesn't run
+  const runs = minimum >= stallSpeedRpm(minimum) + IDLE_OVER_STALL_RPM || (m.skipFixes.has('idle') && minimum > 0);
   const idle = ownEngine ? (runs ? minimum : Math.max(stallSpeedRpm(0) + IDLE_OVER_STALL_RPM, Math.min(1000, Math.round(limiter / 4)))) : bc.engine.idleRpm;
   const coastRpm = eng('COAST_REF', 'RPM');
   const coastNm = eng('COAST_REF', 'TORQUE');
@@ -2580,7 +2616,19 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
       m.set('config.engine.coastCurve', [[0, 0], [idle, 0], [coastRpm, coastNm], ...(end > coastRpm ? [[end, (coastNm * (end - idle)) / (coastRpm - idle)]] : [])], 'engine.ini [COAST_REF] RPM, TORQUE (a line from nothing at idle)');
     } else m.skip('engine.ini [COAST_REF]', 'no overrun torque reference above idle');
     if (runs) m.set('config.engine.idleRpm', idle, 'engine.ini [ENGINE_DATA] MINIMUM');
-    else m.set('config.engine.idleRpm', idle, `engine.ini [ENGINE_DATA] MINIMUM is ${minimum}, a stalled engine here: a quarter of its limiter, at most 1000 rpm`);
+    else {
+      m.set('config.engine.idleRpm', idle, `engine.ini [ENGINE_DATA] MINIMUM is ${minimum}, a stalled engine here: a quarter of its limiter, at most 1000 rpm`);
+      // An engine that never idles has no idle to raise: an electric car's, whose motor stands in the engine's table
+      if (!electric) {
+        const own = Number.isFinite(minimum) ? `${minimum} rpm` : 'none in its data';
+        m.fixed({
+          kind: 'idle',
+          from: own,
+          to: `${idle} rpm`,
+          why: `Its engine's idle (${own}) is so low that the engine would stall and the car never pull away, so the import raises it to ${idle} rpm.`,
+        });
+      }
+    }
   }
   const throttleLutName = mod.text('engine.ini', 'THROTTLE_RESPONSE', 'LUT') ?? (mod.has('throttle.lut') ? 'throttle.lut' : undefined);
   const throttle = rising(mod.lut(throttleLutName));
@@ -3781,6 +3829,8 @@ export interface AcPhysicsPatch {
   notCarried: NotCarriedGroup[];
   /** Plain sentences for the player: what the import had to do instead of the car's own data, beyond `unmapped` */
   warnings: string[];
+  /** What the import changed in the car's data so that it drives (each said in `warnings` too) */
+  fixes: PhysicsFix[];
   /** The profile the game builds from it */
   profile: CarSimProfile;
 }
@@ -3948,14 +3998,17 @@ export function aidValuesFor(profile: CarSimProfile, base: CarSimProfile, aids: 
  * The car's physics patch on `base` (chosen by `chooseBaseModel` when absent), checked as the game checks a physics
  * file: a value it refuses is moved to the unmapped list with its reason, and the rest is checked again
  */
-export function acPhysicsPatch(dir: string, opts: { base?: VehicleModelId; ui?: UiCar; frontBias?: { share: number; why: string } } = {}): AcPhysicsPatch {
+export function acPhysicsPatch(
+  dir: string,
+  opts: { base?: VehicleModelId; ui?: UiCar; frontBias?: { share: number; why: string }; skipFixes?: ReadonlySet<FixKind> } = {},
+): AcPhysicsPatch {
   const mod = new ModData(dir);
   if (!mod.present) throw new Error(`${basename(resolve(dir))} has no physics to read: ${mod.missing}`);
   const ui = opts.ui ?? readUiCar(dir);
   const choice = opts.base ? { base: opts.base, why: 'named' } : chooseBaseModel(acCarFacts(mod, ui));
   const baseProfile = VEHICLE_MODELS[choice.base]?.simProfile;
   if (!baseProfile) throw new Error(`${choice.base} takes no physics file; the bases are ${BASE_MODELS.join(', ')}`);
-  const mapper = acPhysicsValues(mod, baseProfile);
+  const mapper = acPhysicsValues(mod, baseProfile, opts.skipFixes);
   // A brake balance moved forward by the import (`drivablePhysics`), in place of the data's
   if (opts.frontBias) mapper.set('config.brakes.front_bias', opts.frontBias.share, opts.frontBias.why);
   let values = mapper.values;
@@ -3984,7 +4037,7 @@ export function acPhysicsPatch(dir: string, opts: { base?: VehicleModelId; ui?: 
         continue;
       }
     }
-    if (result.ok) return { ...choice, file, mapped: values, unmapped, notCarried: groupNotCarried(unmapped), warnings: [...mapper.warnings], profile: result.profile };
+    if (result.ok) return { ...choice, file, mapped: values, unmapped, notCarried: groupNotCarried(unmapped), warnings: [...mapper.warnings], fixes: [...mapper.fixes], profile: result.profile };
     const refused = new Set<MappedValue>();
     for (const err of result.errors) {
       const at = /^profile\.(\S+?):/.exec(err)?.[1] ?? '';
@@ -4040,52 +4093,91 @@ export interface DrivablePhysics {
   tried: { base: VehicleModelId; problems: string[] }[];
 }
 
-/**
- * The car's physics patch (`acPhysicsPatch`) driven (`driveCheck`), and when it doesn't drive on the base chosen for it,
- * on each of `fallbackBases` in turn: the first that drives is the car's, its `why` and `warnings` saying what went wrong
- * on the first. A base named in `opts` is the player's choice, kept whatever its drive; a car that drives on none keeps
- * its first base and its problems, for the importer to refuse. `check` is `driveCheck` but where a test stands in for it
- */
+/** How `drivablePhysics` drives a car */
+export interface DriveOptions {
+  /** The base to drive on, kept whatever its drive */
+  base?: VehicleModelId;
+  /** The base tried first (the base of the class the player asked for) */
+  prefer?: VehicleModelId;
+  ui?: UiCar;
+  /** Two laps of RISE on the autopilot too */
+  lap?: boolean;
+  /** The fixes to leave out: the car's own values, whatever they do to its drive */
+  skipFixes?: ReadonlySet<FixKind>;
+  check?: (profile: CarSimProfile, o: { lap?: boolean }) => Promise<DriveCheck>;
+}
+
 /**
  * What the drive shows that the car's own specs (ui_car.json) or its kind say it shouldn't: braking under 0.8 g, a top
  * speed under 85 % of its stated one, a 0–100 km/h over 1.5 times its stated time, an open-wheeler with little
- * downforce. Each a sentence for the player, so a car that drives far from its data is never passed off as its own
+ * downforce. Each a sentence for the player, so a car that drives far from its data is never passed off as its own.
+ *
+ * With what the car's data itself allows (`own`), each says which of its numbers holds it back: brakes with no more
+ * torque, tyres with no more grip, a top gear that ends there, an engine weaker than its specs say. Specs are often an
+ * author's guess or another version's of the car, so a shortfall against them is told and never mended
  */
-export function driveWarnings(drive: DriveCheck, ui: UiCar, facts: Pick<AcCarFacts, 'clA'>, base: VehicleModelId): string[] {
+export function driveWarnings(drive: DriveCheck, ui: UiCar, facts: Pick<AcCarFacts, 'clA'>, base: VehicleModelId, own?: OwnData): string[] {
   const out: string[] = [];
-  if (drive.brakeStopped && drive.brakeG < 0.8) out.push(`It brakes at only ${drive.brakeG.toFixed(2)} g from ${drive.brakeFromKmh} km/h in the import's test, which is weak for any car: its brake data may not have carried over as its author meant.`);
+  const limits = own ? ownLimits(own.profile) : null;
+  if (drive.brakeStopped && drive.brakeG < 0.8) {
+    // The air's drag and the engine help the brakes: a car they stop at barely over their own torque has no more
+    const cause = !limits
+      ? 'its brake data may not have carried over as its author meant'
+      : limits.brakeTorqueG < 1.25 * drive.brakeG
+        ? `the brakes in its data have the torque for ${limits.brakeTorqueG.toFixed(2)} g and no more`
+        : `the brakes in its data could do ${limits.brakeTorqueG.toFixed(2)} g, so its tyres' grip or its brake balance holds it back`;
+    out.push(`It brakes at only ${drive.brakeG.toFixed(2)} g from ${drive.brakeFromKmh} km/h in the import's test, which is weak for any car: ${cause}.`);
+  }
+  // A hybrid's stated power counts its motor, which its engine's doesn't
+  const statedKw = specNumber(ui.specs.bhp) ? uiCarFacts(ui).peakKw : 0;
+  const weaker = own && !own.hybrid && statedKw > 1.25 * own.peakKw ? ` The engine in its data makes ${Math.round(own.peakKw)} kW, where its specs say ${Math.round(statedKw)} kW.` : '';
   const top = specNumber(ui.specs.topspeed);
-  if (top && top > 80 && drive.topKmh < 0.85 * top) out.push(`Its top speed in the import's test is ${Math.round(drive.topKmh)} km/h, where its specs say ${Math.round(top)} km/h.`);
+  if (top && top > 80 && drive.topKmh < 0.85 * top) {
+    const cause = limits && drive.topKmh > 0.96 * limits.gearedKmh ? ` The gearing in its data ends there: ${Math.round(limits.gearedKmh)} km/h at its limiter in top gear.` : weaker;
+    out.push(`Its top speed in the import's test is ${Math.round(drive.topKmh)} km/h, where its specs say ${Math.round(top)} km/h.${cause}`);
+  }
   const accel = specNumber(ui.specs.acceleration);
-  if (accel && accel > 1 && accel < 30 && drive.t100 > 1.5 * accel) out.push(`It takes ${drive.t100.toFixed(1)} s from 0 to 100 km/h in the import's test, where its specs say ${accel} s.`);
+  if (accel && accel > 1 && accel < 30 && drive.t100 > 1.5 * accel) out.push(`It takes ${drive.t100.toFixed(1)} s from 0 to 100 km/h in the import's test, where its specs say ${accel} s.${weaker}`);
   if (base === 'f12026-car' && facts.clA < 1) out.push(`Its data gives it little downforce for a single-seater (CL·A ${facts.clA.toFixed(2)} m²), so it will have little grip in fast corners.`);
   return out;
 }
 
-export async function drivablePhysics(
-  dir: string,
-  opts: { base?: VehicleModelId; prefer?: VehicleModelId; ui?: UiCar; lap?: boolean; check?: (profile: CarSimProfile, o: { lap?: boolean }) => Promise<DriveCheck> } = {},
-): Promise<DrivablePhysics> {
+/** What a car's own data gives it: the profile built from it, its engine's peak power (kW), and whether a motor helps */
+interface OwnData {
+  profile: CarSimProfile;
+  peakKw: number;
+  hybrid: boolean;
+}
+
+/**
+ * The car's physics patch (`acPhysicsPatch`) driven (`driveCheck`), and when it doesn't drive on the base chosen for it,
+ * on each of `fallbackBases` in turn: the first that drives is the car's, its `why` and `warnings` saying what went wrong
+ * on the first. A base named in `opts` is the player's choice, kept whatever its drive; a car that drives on none keeps
+ * its first base and its problems, for the importer to refuse. `check` is `driveCheck` but where a test stands in for it.
+ * The patch of one that drives also warns of what falls short of the car's specs (`driveWarnings`)
+ */
+export async function drivablePhysics(dir: string, opts: DriveOptions = {}): Promise<DrivablePhysics> {
   const found = await drivableOn(dir, opts);
   if (!found.drive.ok) return found;
   const ui = opts.ui ?? readUiCar(dir);
-  const extra = driveWarnings(found.drive, ui, acCarFacts(new ModData(dir), ui), found.patch.base);
+  const mod = new ModData(dir);
+  const facts = acCarFacts(mod, ui);
+  const hybrid = mod.has('ers.ini') || mod.has('kers.ini');
+  const extra = driveWarnings(found.drive, ui, facts, found.patch.base, { profile: found.patch.profile, peakKw: facts.peakKw, hybrid });
   return extra.length ? { ...found, patch: { ...found.patch, warnings: [...found.patch.warnings, ...extra] } } : found;
 }
 
-async function drivableOn(
-  dir: string,
-  opts: { base?: VehicleModelId; prefer?: VehicleModelId; ui?: UiCar; lap?: boolean; check?: (profile: CarSimProfile, o: { lap?: boolean }) => Promise<DriveCheck> } = {},
-): Promise<DrivablePhysics> {
+/** The car's physics on the first base they drive on (`drivablePhysics`) */
+async function drivableOn(dir: string, opts: DriveOptions): Promise<DrivablePhysics> {
   const check = opts.check ?? driveCheck;
   const ui = opts.ui ?? readUiCar(dir);
   // On each base: the car's own brake balance, moved forward where it spins the car under braking (`steadiedBrakes`)
   const attempt = async (base?: VehicleModelId): Promise<{ patch: AcPhysicsPatch; drive: DriveCheck }> => {
-    const patch = acPhysicsPatch(dir, { base, ui });
+    const patch = acPhysicsPatch(dir, { base, ui, skipFixes: opts.skipFixes });
     const drive = await check(patch.profile, { lap: opts.lap });
-    if (drive.ok) return { patch, drive };
-    if (drive.problems.some((p) => BRAKE_SPIN.test(p))) return (await steadiedBrakes(dir, patch, ui, check, opts.lap)) ?? { patch, drive };
-    if (opts.lap && drive.problems.length === 1 && LAP_SLIDE.test(drive.problems[0])) return (await balancedForLap(dir, patch, drive, ui, check)) ?? { patch, drive };
+    if (drive.ok || opts.skipFixes?.has('brake-balance')) return { patch, drive };
+    if (drive.problems.some((p) => BRAKE_SPIN.test(p))) return (await steadiedBrakes(dir, patch, ui, check, opts)) ?? { patch, drive };
+    if (opts.lap && drive.problems.length === 1 && LAP_SLIDE.test(drive.problems[0])) return (await balancedForLap(dir, patch, drive, ui, check, opts)) ?? { patch, drive };
     return { patch, drive };
   };
   // A base named is kept whatever its drive; one preferred (the base of the class the player asked for) is tried first,
@@ -4114,6 +4206,20 @@ async function drivableOn(
   return { patch: first, drive, tried };
 }
 
+/** A patch whose brake balance the import moved, with what it did said among its fixes and its warnings */
+const balanceMoved = (patch: AcPhysicsPatch, from: number, to: number, why: string): AcPhysicsPatch => ({
+  ...patch,
+  warnings: [...patch.warnings, why],
+  fixes: [...patch.fixes, { kind: 'brake-balance', from: `${Math.round(from * 100)} % front`, to: `${Math.round(to * 100)} % front`, why }],
+});
+
+/**
+ * Whether what a car's drive failed on is only how it handles (it spun, or slid on its lap), which a player may want all
+ * the same (a drift car's own setup), rather than a car that can't be driven: one whose simulation broke, that never got
+ * going, or that doesn't stop
+ */
+export const onlyHandling = (problems: readonly string[]): boolean => problems.length > 0 && problems.every((p) => /^it (spun|slid) /.test(p));
+
 /** `driveCheck`'s problem of a car whose rear wheels lock first under braking */
 const BRAKE_SPIN = /spun under braking/;
 /** How far forward the import moves a brake balance that spins the car, a step at a time (share of the torque, front) */
@@ -4130,18 +4236,18 @@ async function steadiedBrakes(
   spun: AcPhysicsPatch,
   ui: UiCar | undefined,
   check: (profile: CarSimProfile, o: { lap?: boolean }) => Promise<DriveCheck>,
-  lap: boolean | undefined,
+  { lap, skipFixes }: Pick<DriveOptions, 'lap' | 'skipFixes'>,
 ): Promise<{ patch: AcPhysicsPatch; drive: DriveCheck } | undefined> {
   const own = spun.profile.config.brakes.front_bias;
   const pct = (x: number) => `${Math.round(x * 100)} %`;
   for (let share = own + BIAS_STEP; share <= BIAS_MOST + 1e-9; share += BIAS_STEP) {
     const why = `brakes.ini [DATA] FRONT_SHARE ${pct(own)}, moved to ${pct(share)} front by the import: at ${pct(own)} the rear wheels locked first and spun the car under hard braking`;
-    const patch = acPhysicsPatch(dir, { base: spun.base, ui, frontBias: { share: Number(share.toFixed(3)), why } });
+    const patch = acPhysicsPatch(dir, { base: spun.base, ui, frontBias: { share: Number(share.toFixed(3)), why }, skipFixes });
     const quick = await check(patch.profile, { lap: false });
     if (quick.problems.some((p) => BRAKE_SPIN.test(p))) continue;
     const drive = lap ? await check(patch.profile, { lap }) : quick;
     const warning = `Its brake balance (${pct(own)} front) locked its rear wheels first and spun it under hard braking, so the import moves it to ${pct(share)} front.`;
-    return { patch: { ...patch, warnings: [...patch.warnings, warning] }, drive };
+    return { patch: balanceMoved(patch, own, share, warning), drive };
   }
   return undefined;
 }
@@ -4163,13 +4269,14 @@ async function balancedForLap(
   drive: DriveCheck,
   ui: UiCar | undefined,
   check: (profile: CarSimProfile, o: { lap?: boolean }) => Promise<DriveCheck>,
+  { skipFixes }: Pick<DriveOptions, 'skipFixes'>,
 ): Promise<{ patch: AcPhysicsPatch; drive: DriveCheck } | undefined> {
   const own = slid.profile.config.brakes.front_bias;
   if (!(own < BIAS_MOST - 1e-9)) return undefined;
   const pct = (x: number) => `${Math.round(x * 100)} %`;
   const at = async (share: number) => {
     const why = `brakes.ini [DATA] FRONT_SHARE ${pct(own)}, moved to ${pct(share)} front by the import: at ${pct(own)} it slid round on its autopilot lap`;
-    const patch = acPhysicsPatch(dir, { base: slid.base, ui, frontBias: { share: Number(share.toFixed(3)), why } });
+    const patch = acPhysicsPatch(dir, { base: slid.base, ui, frontBias: { share: Number(share.toFixed(3)), why }, skipFixes });
     return { share, patch, drive: await check(patch.profile, { lap: true }) };
   };
   let kept = await at(BIAS_MOST);
@@ -4183,7 +4290,7 @@ async function balancedForLap(
   }
   const slip = drive.lap ? `${drive.lap.maxSlipDeg.toFixed(0)}° ` : '';
   const warning = `With its own brake balance (${pct(own)} front) it slid ${slip}sideways on its test lap; at ${pct(kept.share)} front it laps cleanly, so the import moves it there.`;
-  return { patch: { ...kept.patch, warnings: [...kept.patch.warnings, warning] }, drive: kept.drive };
+  return { patch: balanceMoved(kept.patch, own, kept.share, warning), drive: kept.drive };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

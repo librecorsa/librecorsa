@@ -12,6 +12,7 @@
  *   npm run mod -- import                      lists the importers: content from other games and tools to packages
  *   npm run mod -- import <name> …             runs one (scripts/mods/importers/<name>.ts)
  *   npm run mod -- needs <name> <folder>       the folders beside it an import of it reads from too
+ *   npm run mod -- options                     what a player may choose for an import, as JSON (the launcher's converter)
  *   npm run mod -- from-circuit <built id> …   packages a circuit the converters built in public/tracks/
  *   npm run mod -- from-car <spec.json>        packages a converted car, as the spec describes it
  *
@@ -72,13 +73,16 @@ const USAGE: Record<string, string> = {
                                            game's cars, laps each circuit with the AI; changes nothing)`,
   pack: "npm run mod -- pack <folder> [out.zip]",
   inspect: `npm run mod -- inspect <folder> [--lap]   (an Assetto Corsa car or circuit folder: will it convert? Reads only;
-                                           --lap: a car's two laps of RISE too, as the import drives them)`,
+                                           --lap: a car's two laps of RISE too, as the import drives them. A car
+                                           takes the import's own choices: --class, --base, --skip-fixes,
+                                           --keep-physics, --no-physics)`,
   index: "npm run mod -- index [mods folder, default public/mods]",
   catalogue: `npm run mod -- catalogue <folder of zips> [--base-url <url>] [--out <file>]
                                            (--base-url: where the zips are served, default beside the catalogue;
                                             --out: default catalogue.json in the folder)`,
   import: "npm run mod -- import [<name> …]          (no name: list the importers; <name> --help: one's options)",
   needs: "npm run mod -- needs <importer> <folder>   (the folders beside it an import reads from too, one a line: the launcher asks)",
+  options: "npm run mod -- options                     (what a player may choose for an import, as JSON)",
   "from-circuit": `npm run mod -- from-circuit <built id> [--id <circuit id>]
 ${PACKAGE_ONLY_USAGE}`,
   "from-car": "npm run mod -- from-car <spec.json>      (scripts/mods/lib/car-package.ts CarPackageOptions, paths relative to it)",
@@ -190,6 +194,13 @@ async function main(): Promise<Ended> {
     const mb = (statSync(out).size / 1024 / 1024).toFixed(1);
     console.log(`      wrote ${out} (${mb} MB), content hash ${await hashFolder(folder, c.files)}`);
     return succeeded(`packed ${c.id} into ${out} (${mb} MB)`);
+  }
+
+  if (command === "options") {
+    // Loaded here: it brings the car simulation, which the other commands don't need. JSON alone, for a program to read
+    const { importOptions } = await import("./lib/import-options");
+    console.log(JSON.stringify(importOptions()));
+    return { code: 0 };
   }
 
   if (command === "index") {

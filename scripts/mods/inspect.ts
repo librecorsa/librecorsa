@@ -1,5 +1,5 @@
 /**
- * `npm run mod -- inspect <folder> [--lap]`: whether an Assetto Corsa car or circuit folder will convert, in seconds and
+ * `npm run mod -- inspect <folder> [--lap] [--class …] [--base …] [--skip-fixes …] [--keep-physics] [--no-physics]`: whether an Assetto Corsa car or circuit folder will convert, in seconds and
  * without converting anything, and what the import would read from it, guess, or leave out. It only reads: nothing is
  * written into the folder, public/tracks/ or a package, and the porter's own temporary file is gone when it returns.
  *
@@ -19,12 +19,13 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { VEHICLE_CLASS_OF } from "../../src/lib/cars/vehicle-class";
 import type { VehicleModelId } from "../../src/types/f1";
 import { kn5Refusal, kunosContent, kunosSound, readLicence, readUiCar, type UiCar } from "../cars/ac-car-info";
-import { acCarFacts, chooseBaseModel, chooseCarClass, drivablePhysics, groupNotCarried, uiCarFacts, type AcCarFacts, type AcPhysicsPatch, type Unmapped } from "../cars/ac-physics-patch";
-import { classLabel } from "./lib/car-classes";
+import { acCarFacts, BASE_MODELS, chooseBaseModel, chooseCarClass, drivablePhysics, groupNotCarried, onlyHandling, uiCarFacts, type AcCarFacts, type AcPhysicsPatch, type Unmapped } from "../cars/ac-physics-patch";
+import { classBase, classLabel, classOption } from "./lib/car-classes";
 import { ModData, readCarDataWithReason } from "../lib/mod-data";
-import { carModel, carTitle, MAX_LIVERIES, previewOf, soundBanks, soundCarFor, uiFile } from "./importers/ac-car";
+import { carModel, carTitle, fixesToSkip, fixLine, MAX_LIVERIES, previewOf, soundBanks, soundCarFor, uiFile } from "./importers/ac-car";
 import { kunosLicence, licenceNotice, readAutoEntries, trackLicence, type AutoEntry } from "./importers/ac-track";
 import { creditLicence, mergeReadings, PERSONAL_USE_NOTE, statementFiles } from "./lib/licences";
 
@@ -159,10 +160,39 @@ function printNotCarried(p: AcPhysicsPatch): void {
   }
 }
 
+/** What a player may choose for a car's import (importers/ac-car.ts), as the check takes it too */
+interface CarChoices {
+  class?: string;
+  base?: string;
+  "skip-fixes"?: string;
+  "keep-physics"?: boolean;
+  "no-physics"?: boolean;
+}
+
+/**
+ * What the check found out of a car, on a line the launcher reads for the Mods panel (docs/importing-mods.md, "What the
+ * converter prints"): what an import with the same choices would make of it, and its liveries, to choose from
+ */
+export interface CarFinding {
+  name: string;
+  base: { id: string; title: string };
+  class: { id: string; title: string };
+  /** Whether it drives on its own physics, or on its base model's (locked, unreadable, or its own don't drive) */
+  physics: "own" | "base";
+  /** Its own physics only spin or slide on the test drive, so they can be kept all the same (`--keep-physics`) */
+  keepable?: boolean;
+  /** Whether it brings a sound bank of its own */
+  ownSound: boolean;
+  /** The game car whose sound it has otherwise */
+  sound: string;
+  /** Its livery folders, as the import takes them (`--skins`) */
+  liveries: string[];
+}
+
 /** A base model's name for the player: its own car's (the Liana, the Scirocco GTX), and its id */
 const baseName = (base: VehicleModelId): string => (carTitle(base) !== base ? `${carTitle(base)} (${base})` : base);
 
-async function inspectCar(carDir: string, opts: { lap: boolean }): Promise<Inspection> {
+async function inspectCar(carDir: string, opts: { lap: boolean; choices: CarChoices }): Promise<Inspection> {
   const folder = basename(carDir);
 
   step("Reading the car");
@@ -202,11 +232,24 @@ async function inspectCar(carDir: string, opts: { lap: boolean }): Promise<Inspe
 
   // The base model and the physics, as the importer chooses and checks them
   const facts = locked ? uiCarFacts(ui) : acCarFacts(mod, ui);
-  const chosen = chooseBaseModel(facts);
+  const { choices } = opts;
+  const askedClass = classOption(choices.class);
+  if (choices.base && !BASE_MODELS.includes(choices.base as VehicleModelId)) throw new Error(`--base ${choices.base}: the bases are ${BASE_MODELS.join(", ")}`);
+  const picked = chooseBaseModel(facts);
+  // The class asked for starts the car on that class's base, as the import does (importers/ac-car.ts)
+  const classStart = askedClass && !choices.base && facts.traction === "RWD" && VEHICLE_CLASS_OF[picked.base] !== askedClass ? (classBase(askedClass) ?? undefined) : undefined;
+  const chosen = choices.base ? { base: choices.base as VehicleModelId, why: "the base asked for" } : classStart ? { base: classStart, why: "the base of the class asked for" } : picked;
   let base = chosen.base;
   let physics: AcPhysicsPatch | null = null;
+  let keepable = false;
   let driveWords = "";
-  if (locked) {
+  if (choices["no-physics"] && !locked) {
+    step("Choosing its base model");
+    say(`the car, from its data: ${factsLine(facts, false)}`);
+    say(`base: ${base} (${chosen.why})`);
+    say(`physics: none of its own, as asked for: it drives as ${base}`);
+    driveWords = "the base's own physics";
+  } else if (locked) {
     step("Choosing its base model");
     say(`the car, from its ui_car.json: ${factsLine(facts, true)}`);
     say(`base: ${base} (${chosen.why})`);
@@ -216,7 +259,13 @@ async function inspectCar(carDir: string, opts: { lap: boolean }): Promise<Inspe
     say(`the car, from its data: ${factsLine(facts, false)}`);
     let fitted: Awaited<ReturnType<typeof drivablePhysics>>;
     try {
-      fitted = await drivablePhysics(carDir, { ui, lap: opts.lap });
+      fitted = await drivablePhysics(carDir, {
+        base: choices.base as VehicleModelId | undefined,
+        prefer: classStart,
+        ui,
+        lap: opts.lap,
+        skipFixes: fixesToSkip(choices["skip-fixes"]),
+      });
     } catch (err) {
       return wont(`${folder} won't convert: its physics can't be made: ${(err as Error).message}`);
     }
@@ -226,7 +275,12 @@ async function inspectCar(carDir: string, opts: { lap: boolean }): Promise<Inspe
     say(`base: ${physics.base} (${physics.why})`);
     say(`physics: ${physics.mapped.length} of the car's values carried onto ${physics.base}, ${physics.unmapped.length} not`);
     printNotCarried(physics);
-    for (const w of new Set(physics.warnings)) warn(w);
+    // What the import would say of its own physics, when it keeps them
+    const kept = !drive.ok && !!choices["keep-physics"] && onlyHandling(drive.problems);
+    if (drive.ok || kept) {
+      for (const w of new Set(physics.warnings)) warn(w);
+      for (const x of physics.fixes) fixLine(x);
+    }
     const acc = claim(ui.specs.acceleration);
     const top = claim(ui.specs.topspeed);
     say(
@@ -235,20 +289,24 @@ async function inspectCar(carDir: string, opts: { lap: boolean }): Promise<Inspe
         (drive.brakeStopped ? `${drive.brakeFromKmh}→0 km/h in ${drive.brakeM.toFixed(0)} m (${drive.brakeG.toFixed(2)} g)` : `no stop from ${drive.brakeFromKmh} km/h`) +
         (drive.lap ? `; two laps of RISE on the autopilot: ${drive.lap.done ? `${drive.lap.lapS.toFixed(2)} s a lap` : "not finished"}` : ""),
     );
-    if (!drive.ok) {
+    if (kept) warn(`on the test drive ${drive.problems.join("; ")}: it keeps its own physics all the same, as you chose`);
+    else if (!drive.ok) {
       const also = fitted.tried.map((t) => t.base).filter((b) => b !== physics?.base);
-      return wont(
-        `${folder} won't convert: its physics don't drive sanely on ${physics.base}: ${drive.problems.join("; ")}` +
-          (also.length ? `. It was tried on ${listed(also)} as well, and drove on none of them` : "") +
-          ". The import takes --base <model> to try another, or --no-physics to drive as the base does",
-      );
+      const why = `its physics don't drive sanely on ${physics.base}: ${drive.problems.join("; ")}${also.length ? `. It was tried on ${listed(also)} as well, and drove on none of them` : ""}`;
+      // A base named is the player's: the import refuses the car on it. Otherwise it drives as its base does
+      if (choices.base) return wont(`${folder} won't convert on that base: ${why}. Try another --base, or --no-physics to drive as the base does`);
+      warn(`${why}, so the import has it drive as ${physics.base} with none of its own physics`);
+      keepable = onlyHandling(drive.problems);
+      if (keepable) say("its own physics can be kept all the same with --keep-physics (a drift car's setup slides by design)");
+      physics = null;
     }
     if (!opts.lap) say("the import also drives two laps of RISE on the autopilot, which can move it to another base (--lap drives them here, 15 s or more)");
-    driveWords = `its own physics (${physics.mapped.length} values)`;
+    driveWords = physics ? `its own physics (${physics.mapped.length} values)` : "the base's own physics (its own don't drive)";
   }
 
   const kind = chooseCarClass(facts, base);
-  say(`class: ${classLabel(kind.classId)} (${kind.why})`);
+  const classId = askedClass ?? kind.classId;
+  say(`class: ${classLabel(classId)} (${askedClass ? "asked for" : kind.why})`);
 
   step("Its liveries, sound and pictures");
   const skins = skinFolders(carDir);
@@ -262,6 +320,18 @@ async function inspectCar(carDir: string, opts: { lap: boolean }): Promise<Inspe
   if (banks.length) {
     say(`sound: its own bank, sfx/${basename(banks[0])}${banks.length > 1 ? ` (of ${banks.length})` : ""}, converted by the import (were it not to convert, the ${carTitle(borrowed)}'s from the game)`);
   } else say(`sound: no bank in sfx/: it uses the ${carTitle(borrowed)}'s sound from the game`);
+  const finding: CarFinding = {
+    name,
+    base: { id: base, title: carTitle(base) },
+    class: { id: classId, title: classLabel(classId) },
+    physics: physics ? "own" : "base",
+    ...(keepable ? { keepable } : {}),
+    ownSound: banks.length > 0,
+    sound: borrowed,
+    // As many as the import takes, each a folder a comma-separated --skins can name
+    liveries: skins.filter((d) => !d.includes(",")).slice(0, MAX_LIVERIES),
+  };
+  console.log(`car: ${JSON.stringify(finding)}`);
   const kunosBank = kunosSound(carDir);
   if (kunosBank) say(`${kunosBank}: its own bank is converted all the same`);
   const preview = skins.map((s) => previewOf(carDir, s)).find(Boolean);
@@ -478,12 +548,27 @@ async function inspectTrack(folder: string): Promise<Inspection> {
 
 /** `inspect <folder> [--lap]`: reads the folder and says whether it will convert (`Inspection`) */
 export async function inspect(argv: string[]): Promise<Inspection> {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { lap: { type: "boolean" } } });
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    strict: true,
+    options: {
+      lap: { type: "boolean" },
+      class: { type: "string" },
+      base: { type: "string" },
+      "skip-fixes": { type: "string" },
+      "keep-physics": { type: "boolean" },
+      "no-physics": { type: "boolean" },
+      // An import's other choices, which change nothing the check looks at
+      skins: { type: "string" },
+      sound: { type: "string" },
+    },
+  });
   const target = positionals[0];
   if (!target) return wont("name the folder to inspect: an Assetto Corsa car (content/cars/<car>) or circuit (content/tracks/<circuit>)");
   const dir = resolve(target);
   if (!isDir(dir)) return wont(existsSync(dir) ? `${dir} is a file: inspect reads a car's or circuit's folder` : `${dir}: no such folder`);
-  const opts = { lap: !!values.lap };
+  const opts = { lap: !!values.lap, choices: values };
   const t0 = performance.now();
   warnings = 0;
   const timed = (r: Inspection): Inspection => {
