@@ -14,7 +14,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { fitVisualRoad } from '../../src/lib/render/fit-visual-road';
+import { fitVisualRoad, RoadMoves } from '../../src/lib/render/fit-visual-road';
 import { trackColliders } from '../../src/lib/sim/track-colliders';
 import { setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import type { GroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
@@ -121,6 +121,54 @@ function positions(root: THREE.Object3D): THREE.BufferAttribute[] {
   // A deck 5 m up in the road material (a bridge over the ground): it has room under it
   check('ground: an asphalt deck 5 m up keeps its shadow', !onGround(mesh('Asphalt', flat(-1, 1, 5), [0, 2, 1, 0, 3, 2])));
   check('ground: a laid line with a post merged in stands up', !onGround(mesh('Line', many, wallTris.map((i) => (i >= 4 ? i + 16 : i))), false, []));
+}
+
+// How a layer's vertex moves with the asphalt around it: the same numbers, to the last bit, as adding up every move in
+// the nine 4 m cells around it, each cell's in the order they were made. 60,000 moves (two levels, seams with many
+// vertices at one place, both sides of the origin), 60,000 points
+{
+  let seed = 7;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const moves = new RoadMoves();
+  const byCell = new Map<string, number[]>();
+  for (let i = 0; i < 60_000; i++) {
+    const at = rand() * 900 - 450;
+    const x = i % 5 === 0 ? Math.round(at) : at;
+    const z = i % 5 === 0 ? Math.round(rand() * 8) * 4 : rand() * 60 - 30;
+    const y = (i % 3 === 0 ? 5 : 0) + rand() * 0.6;
+    const dy = rand() * 0.3 - 0.15;
+    moves.add(x, y, z, dy);
+    const key = `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
+    byCell.set(key, [...(byCell.get(key) ?? []), x, y, z, dy]);
+  }
+  const out = { dy: 0, near: Infinity };
+  let differ = 0;
+  let none = 0;
+  for (let i = 0; i < 60_000; i++) {
+    const x = i % 7 === 0 ? Math.round(rand() * 220) * 4 - 440 : rand() * 1000 - 500;
+    const z = rand() * 80 - 40;
+    const y = rand() * 6;
+    let sw = 0;
+    let sdy = 0;
+    let near = Infinity;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const cell = byCell.get(`${Math.floor(x / 4) + dx},${Math.floor(z / 4) + dz}`) ?? [];
+        for (let k = 0; k < cell.length; k += 4) {
+          const d2 = (cell[k] - x) * (cell[k] - x) + (cell[k + 2] - z) * (cell[k + 2] - z);
+          if (d2 >= 16 || Math.abs(cell[k + 1] - y) > 0.32 + 0.5 * Math.sqrt(d2)) continue;
+          const w = 1 / (d2 + 0.01);
+          sw += w;
+          sdy += w * cell[k + 3];
+          near = Math.min(near, d2);
+        }
+      }
+    }
+    moves.around(x, y, z, out);
+    if (near === Infinity) none++;
+    if (!Object.is(out.dy, sw ? sdy / sw : 0) || !Object.is(out.near, Math.sqrt(near))) differ++;
+  }
+  check('layers: move with the asphalt around them, to the last bit', differ === 0 && none > 1000 && none < 50_000, `${differ} of 60000 differ, ${none} with none around`);
 }
 
 const tracksDir = path.join('public', 'tracks');

@@ -216,59 +216,26 @@ export function fitVisualRoad(
   };
 
   // The asphalt first, on the ground; each move is kept by where it was made (x, its height before, z)
-  const moves = new Map<string, number[]>();
-  const cellKey = (cx: number, cz: number) => `${cx},${cz}`;
+  const moves = new RoadMoves();
   const surface = layers.some((l) => l.paint) ? new SurfaceMoves() : null;
   for (const layer of layers) {
     if (!layer.road) continue;
     const before = surface ? worldPositions(layer.mesh) : null;
     fit(layer, (x, y, z, groundY) => {
-      const key = cellKey(Math.floor(x / CARRY_FADE_M), Math.floor(z / CARRY_FADE_M));
-      let cell = moves.get(key);
-      if (!cell) moves.set(key, (cell = []));
-      cell.push(x, y, z, groundY - y);
+      moves.add(x, y, z, groundY - y);
       return groundY;
     });
     if (surface && before) surface.add(layer.mesh, before, worldPositions(layer.mesh));
   }
-  /**
-   * The move of the asphalt around (x, y, z) on the same level, weighted by distance, and how far its nearest fitted
-   * vertex is (Infinity: none)
-   */
-  const carried = { dy: 0, near: Infinity };
-  const carry = (x: number, y: number, z: number) => {
-    const cx = Math.floor(x / CARRY_FADE_M);
-    const cz = Math.floor(z / CARRY_FADE_M);
-    let sw = 0;
-    let sdy = 0;
-    let near = Infinity;
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const cell = moves.get(cellKey(cx + dx, cz + dz));
-        if (!cell) continue;
-        for (let k = 0; k < cell.length; k += 4) {
-          const d2 = (cell[k] - x) ** 2 + (cell[k + 2] - z) ** 2;
-          if (d2 >= CARRY_FADE_M * CARRY_FADE_M) continue;
-          if (Math.abs(cell[k + 1] - y) > FIT_WINDOW_M + CARRY_SLOPE * Math.sqrt(d2)) continue;
-          const w = 1 / (d2 + 0.01);
-          sw += w;
-          sdy += w * cell[k + 3];
-          near = Math.min(near, d2);
-        }
-      }
-    }
-    carried.dy = sw ? sdy / sw : 0;
-    carried.near = Math.sqrt(near);
-    return carried;
-  };
   // Then every other layer: as the asphalt next to it moved, blending into the ground away from it
+  const carried = { dy: 0, near: Infinity };
   for (const layer of layers) {
     if (layer.road) continue;
     const lift = layer.overlay ? OVERLAY_LIFT_M : 0;
     fit(layer, (x, y, z, groundY) => {
       const under = layer.paint && surface ? surface.moveAt(x, y, z) : null;
       if (under !== null) return y + under;
-      const { dy, near } = carry(x, y, z);
+      const { dy, near } = moves.around(x, y, z, carried);
       const laid = groundY + lift;
       if (near >= CARRY_FADE_M) return laid;
       if (near <= CARRY_RADIUS_M) return y + dy;
@@ -293,6 +260,141 @@ function worldPositions(mesh: THREE.Mesh): Float32Array {
   return out;
 }
 
+/**
+ * Numbers for the cells of a grid over the ground, 0, 1, 2 … in the order they are first asked for: an open-addressed
+ * table. The fit looks up to ten cells up for each vertex near the road, millions on a scanned circuit, and with a
+ * string for each cell in a `Map` that was most of its time
+ */
+class CellNumbers {
+  size = 0;
+  private mask = 1023;
+  /** Per slot: 0 (empty) or the cell's number + 1, and the cell */
+  private slots = new Int32Array(1024);
+  private xs = new Int32Array(1024);
+  private zs = new Int32Array(1024);
+
+  /** The cell's number, or -1 */
+  find(cx: number, cz: number): number {
+    return this.slots[this.slot(cx, cz)] - 1;
+  }
+
+  /** The cell's number, a new one for a new cell */
+  add(cx: number, cz: number): number {
+    let i = this.slot(cx, cz);
+    if (this.slots[i] > 0) return this.slots[i] - 1;
+    if (this.size * 2 > this.mask) {
+      this.grow();
+      i = this.slot(cx, cz);
+    }
+    this.xs[i] = cx;
+    this.zs[i] = cz;
+    this.slots[i] = ++this.size;
+    return this.size - 1;
+  }
+
+  private slot(cx: number, cz: number): number {
+    let h = Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663);
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+    let i = (h ^ (h >>> 13)) & this.mask;
+    while (this.slots[i] > 0 && (this.xs[i] !== cx || this.zs[i] !== cz)) i = (i + 1) & this.mask;
+    return i;
+  }
+
+  private grow(): void {
+    const { slots, xs, zs } = this;
+    const n = slots.length * 2;
+    this.mask = n - 1;
+    this.slots = new Int32Array(n);
+    this.xs = new Int32Array(n);
+    this.zs = new Int32Array(n);
+    for (let k = 0; k < slots.length; k++) {
+      if (slots[k] === 0) continue;
+      const i = this.slot(xs[k], zs[k]);
+      this.slots[i] = slots[k];
+      this.xs[i] = xs[k];
+      this.zs[i] = zs[k];
+    }
+  }
+}
+
+/** How the asphalt's vertices moved, by the `CARRY_FADE_M` cell each lies in (exported for its check) */
+export class RoadMoves {
+  private readonly cells = new CellNumbers();
+  /** Per move: x, its height before, z, how far it went; and its cell */
+  private readonly added: number[] = [];
+  private readonly cellOf: number[] = [];
+  /** The moves cell by cell, each cell's in the order they were added: cell c's from `start[c]` up to `start[c + 1]` */
+  private moves: Float64Array | null = null;
+  private start = new Int32Array(0);
+  /** The nine cells around the last point asked for, from and to in `moves` (most vertices lie by the one before) */
+  private readonly around9 = new Int32Array(18);
+  private lastX = NaN;
+  private lastZ = NaN;
+
+  /** All of them before the first `around` */
+  add(x: number, y: number, z: number, dy: number): void {
+    this.cellOf.push(this.cells.add(Math.floor(x / CARRY_FADE_M), Math.floor(z / CARRY_FADE_M)));
+    this.added.push(x, y, z, dy);
+  }
+
+  private sort(): Float64Array {
+    const { cellOf, added } = this;
+    const start = new Int32Array(this.cells.size + 1);
+    for (let i = 0; i < cellOf.length; i++) start[cellOf[i] + 1] += 4;
+    for (let c = 0; c < this.cells.size; c++) start[c + 1] += start[c];
+    const at = start.slice();
+    const moves = new Float64Array(added.length);
+    for (let i = 0; i < cellOf.length; i++) {
+      const o = at[cellOf[i]];
+      for (let k = 0; k < 4; k++) moves[o + k] = added[i * 4 + k];
+      at[cellOf[i]] = o + 4;
+    }
+    this.start = start;
+    return (this.moves = moves);
+  }
+
+  /**
+   * The move of the asphalt around (x, y, z) on the same level, weighted by distance, and how far its nearest fitted
+   * vertex is (Infinity: none), into `out`
+   */
+  around(x: number, y: number, z: number, out: { dy: number; near: number }): { dy: number; near: number } {
+    const moves = this.moves ?? this.sort();
+    const { start, around9 } = this;
+    const cx = Math.floor(x / CARRY_FADE_M);
+    const cz = Math.floor(z / CARRY_FADE_M);
+    if (cx !== this.lastX || cz !== this.lastZ) {
+      this.lastX = cx;
+      this.lastZ = cz;
+      for (let q = 0, dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++, q += 2) {
+          const c = this.cells.find(cx + dx, cz + dz);
+          around9[q] = c < 0 ? 0 : start[c];
+          around9[q + 1] = c < 0 ? 0 : start[c + 1];
+        }
+      }
+    }
+    let sw = 0;
+    let sdy = 0;
+    let near = Infinity;
+    for (let q = 0; q < 18; q += 2) {
+      for (let k = around9[q], end = around9[q + 1]; k < end; k += 4) {
+        const ex = moves[k] - x;
+        const ez = moves[k + 2] - z;
+        const d2 = ex * ex + ez * ez;
+        if (d2 >= CARRY_FADE_M * CARRY_FADE_M) continue;
+        if (Math.abs(moves[k + 1] - y) > FIT_WINDOW_M + CARRY_SLOPE * Math.sqrt(d2)) continue;
+        const w = 1 / (d2 + 0.01);
+        sw += w;
+        sdy += w * moves[k + 3];
+        if (d2 < near) near = d2;
+      }
+    }
+    out.dy = sw ? sdy / sw : 0;
+    out.near = Math.sqrt(near);
+    return out;
+  }
+}
+
 /** Cell size of `SurfaceMoves`' grid (m) */
 const SURFACE_CELL_M = 4;
 
@@ -303,7 +405,9 @@ const SURFACE_CELL_M = 4;
 class SurfaceMoves {
   /** Per triangle: x, y, z of its 3 corners before the fit, then the 3 corners' moves (12 numbers) */
   private readonly tris: number[] = [];
-  private readonly cells = new Map<string, number[]>();
+  private readonly cells = new CellNumbers();
+  /** Per cell: the triangles over it */
+  private readonly over: number[][] = [];
 
   add(mesh: THREE.Mesh, before: Float32Array, after: Float32Array): void {
     const index = mesh.geometry.index;
@@ -331,10 +435,7 @@ class SurfaceMoves {
       const z1 = Math.floor(Math.max(...zs) / SURFACE_CELL_M);
       for (let cz = z0; cz <= z1; cz++) {
         for (let cx = x0; cx <= x1; cx++) {
-          const key = `${cx},${cz}`;
-          let cell = this.cells.get(key);
-          if (!cell) this.cells.set(key, (cell = []));
-          cell.push(id);
+          (this.over[this.cells.add(cx, cz)] ??= []).push(id);
         }
       }
     }
@@ -342,8 +443,9 @@ class SurfaceMoves {
 
   /** The move of the large asphalt triangle lying within `SURFACE_CARRY_GAP_M` of (x, y, z), nearest first; null: none */
   moveAt(x: number, y: number, z: number): number | null {
-    const cell = this.cells.get(`${Math.floor(x / SURFACE_CELL_M)},${Math.floor(z / SURFACE_CELL_M)}`);
-    if (!cell) return null;
+    const c = this.cells.find(Math.floor(x / SURFACE_CELL_M), Math.floor(z / SURFACE_CELL_M));
+    if (c < 0) return null;
+    const cell = this.over[c];
     const T = this.tris;
     let best: number | null = null;
     let bestGap = SURFACE_CARRY_GAP_M;
