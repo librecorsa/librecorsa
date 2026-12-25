@@ -1,4 +1,4 @@
-# Temporary: before and after timings for one pull request. This branch is never merged.
+# Temporary: checks and timings for one pull request. This branch is never merged.
 name: Bench 10WH
 on:
   push:
@@ -9,20 +9,66 @@ concurrency:
   group: bench-10wh
   cancel-in-progress: true
 jobs:
-  settle:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: perf/grid-settles }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy -p lc-ai -p lc-wasm -p lc-desktop --all-targets -- -D warnings
+      - run: cargo test -p lc-ai --test v4_field -- --nocapture
+      - if: ${{ !cancelled() }}
+        run: cargo test -p lc-ai --no-default-features --test v4_field a_ -- --nocapture
+      - if: ${{ !cancelled() }}
+        run: cargo test -p lc-ai --no-fail-fast --test v4_snapshot --test determinism_threads --test session_inputs --test v4_pit_lane --test v4_remote_cars
+      - if: ${{ !cancelled() }}
+        run: cargo test -p lc-desktop --test sidecar_e2e
+  ts:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: perf/grid-settles }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24" }
+      - run: npm ci --ignore-scripts && node node_modules/esbuild/install.js
+      - run: mkdir -p public/tracks/rwanda_official && curl -sSf -o public/tracks/rwanda_official/track_data.json "$(node -p 'JSON.parse(require("fs").readFileSync("scripts/site/dev-content.json")).origin.replace(/\/+$/,"")')/tracks/rwanda_official/track_data.json"
+      - run: npx tsc --noEmit -p .
+      - if: ${{ !cancelled() }}
+        run: node --import tsx src/lib/v4-field-link-test.ts
+      - if: ${{ !cancelled() }}
+        run: node --import tsx src/lib/sim/v4-ai-field-test.ts
+      - if: ${{ !cancelled() }}
+        run: node --import tsx src/lib/sim/transport/v4-transport-test.ts
+  grid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LC_WASM_NIGHTLY: nightly-2026-12-14
     steps:
       - uses: actions/checkout@v7
         with: { path: bench }
       - uses: actions/checkout@v7
         with: { path: old, ref: main }
+      - uses: actions/checkout@v7
+        with: { path: new, ref: perf/grid-settles }
       - uses: actions/setup-node@v7
         with: { node-version: "24" }
       - run: cd old && npm ci --ignore-scripts && node node_modules/esbuild/install.js
-      - name: What differs
+      - run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install "$LC_WASM_NIGHTLY" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          cargo +stable install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: Build
+        run: (cd old && bash scripts/build-wasm.sh) && (cd new && bash scripts/build-wasm.sh)
+      - name: Digests
+        run: cd new && node scripts/verify-wasm-determinism.mjs
+      - name: Times
+        if: ${{ !cancelled() }}
         run: |
-          mkdir -p site && curl -sSf -o site/track_data.json "$(node -p 'JSON.parse(require("fs").readFileSync("old/scripts/site/dev-content.json")).origin.replace(/\/+$/,"")')/tracks/rwanda_official/track_data.json"
-          sed -i 's#^  const none = { applied: false, store: () => {} };#  (globalThis as any).__settle?.(car, inputs);\n&#' old/src/lib/sim/f12026-car/settle-memo.ts
-          grep -c __settle old/src/lib/sim/f12026-car/settle-memo.ts
-          sed "s#SRC/#$PWD/old/src/#" bench/bench-10wh/settle.ts > old/bench-settle.ts; (cd old && npx esbuild bench-settle.ts --bundle --platform=node --format=cjs --alias:@=./src --outfile=bench-settle.cjs --log-level=error); node old/bench-settle.cjs old
+          mkdir -p site && cp bench/bench-10wh/worker.js site/ && cp -r old/public/wasm site/old && cp -r new/public/wasm site/new; find site -name '*.wasm' -size +0 -exec ls -l {} +
+          sed "s#SRC/#$PWD/old/src/#" bench/bench-10wh/grid-data.ts > old/grid-data.ts; (cd old && npx esbuild grid-data.ts --bundle --platform=node --format=cjs --alias:@=./src --outfile=grid-data.cjs --log-level=error); node old/grid-data.cjs
+          nproc; node bench/bench-10wh/run.mjs '[{"dir":"old","mode":"st","cars":5},{"dir":"new","mode":"st","cars":5,"batch":true},{"dir":"old","mode":"mt","threads":2,"cars":5},{"dir":"new","mode":"mt","threads":2,"cars":5,"batch":true},{"dir":"new","mode":"mt","threads":4,"cars":5,"batch":true},{"dir":"old","mode":"st","cars":19},{"dir":"new","mode":"st","cars":19,"batch":true},{"dir":"old","mode":"mt","threads":2,"cars":19},{"dir":"new","mode":"mt","threads":2,"cars":19,"batch":true},{"dir":"new","mode":"mt","threads":4,"cars":19,"batch":true}]' | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"

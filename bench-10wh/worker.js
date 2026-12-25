@@ -13,7 +13,7 @@ onmessage = async ({ data: { dir, mode, threads, cars, batch } }) => {
     const image = new Uint8Array(mod.abi_total_bytes());
     for (const race of ['race 1', 'again', 'third']) {
       w.start_race(7, 1);
-      if (batch && w.settle_grid) time(`${race}: settle ahead`, () => w.settle_grid(Float64Array.from(lap.grid.slice(1, cars + 1).flatMap((g, i) => [i + 1, code(i + 1), ...g, 0]))));
+      if (batch && w.settle_ahead) { const at = Float64Array.from(lap.grid.slice(1, cars + 1).flatMap(([x, , z, yaw], i) => [i + 1, code(i + 1), x, z, yaw, 0])); let longest = 0, asks = 0; for (;;) { const t = performance.now(); const left = time(`${race}: settle ahead`, () => w.settle_ahead(at)); longest = Math.max(longest, performance.now() - t); asks++; if (!left) break; } ms[`${race}: (longest of ${asks})`] = longest; }
       for (let i = 1; i <= cars; i++) { time(`${race}: spawn`, () => w.spawn_car(i, code(i), ...lap.grid[i], 0)); time(`${race}: driver`, () => w.enable_ai_driver(i, 1, '{"skill":0.95,"aggression":0.5}')); w.set_car_hold(i, 1, 0); }
       hashes.push(w.state_sha256_hex().slice(0, 10));
       time(`${race}: 500 steps`, () => { for (let k = 0; k < 100; k++) w.step_500hz(image, 5); });
