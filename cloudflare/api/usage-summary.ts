@@ -41,6 +41,10 @@ export async function summaryThrough(db: D1Database): Promise<string | null> {
  * The rows of one grouping per day over [from, to) (to '' for no end): `day`, its columns, `sessions`, `minutes` and
  * `laps`, one row per day and group. From the summaries up to `through`, the raw rows after it. `laps` is the raw
  * rows' laps expression ("SUM(laps)", or "0" before migration 0006). Its binds follow the SQL.
+ *
+ * The raw part takes one lower bound, the later of `from` and the day after `through`. With `day >= from AND
+ * day > through` SQLite seeks on the first of the two and reads every raw row since `from`: 744,969 rows for one day's
+ * worth, where one bound reads 3,176.
  */
 export function usageDays(grouping: UsageSummary, through: string | null, laps: string, from: string, to = ""): { sql: string; binds: unknown[] } {
   const { table, columns } = USAGE_SUMMARIES[grouping];
@@ -49,9 +53,10 @@ export function usageDays(grouping: UsageSummary, through: string | null, laps: 
   const rangeBinds = to ? [from, to] : [from];
   const raw = `SELECT day, ${cols}, SUM(sessions) AS sessions, SUM(minutes) AS minutes, ${laps} AS laps FROM usage_daily WHERE ${range}`;
   if (!through) return { sql: `${raw} GROUP BY day, ${cols}`, binds: rangeBinds };
+  const rawFrom = through < from ? from : nextDay(through);
   return {
-    sql: `SELECT day, ${cols}, sessions, minutes, laps FROM ${table} WHERE ${range} AND day <= ? UNION ALL ${raw} AND day > ? GROUP BY day, ${cols}`,
-    binds: [...rangeBinds, through, ...rangeBinds, through],
+    sql: `SELECT day, ${cols}, sessions, minutes, laps FROM ${table} WHERE ${range} AND day <= ? UNION ALL ${raw} GROUP BY day, ${cols}`,
+    binds: [...rangeBinds, through, ...(to ? [rawFrom, to] : [rawFrom])],
   };
 }
 
