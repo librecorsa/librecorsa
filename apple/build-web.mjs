@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { requireSimWasm } from "../scripts/site/require-sim-wasm.mjs";
 
 const appleDir = dirname(fileURLToPath(import.meta.url));
 const root = dirname(appleDir);
@@ -120,6 +121,8 @@ function copyTree(dir) {
   }
 }
 copyTree(outDir);
+// What the app carries, after everything left out above
+requireSimWasm(webDir, "apple/build/web");
 
 const manifest = {
   site,
