@@ -231,7 +231,7 @@ uv run ... port_ac_car.py <...>/yzd_ferrari_488_gte_evo public/cars/ferrari-488-
 # the Nissan GT-R NISMO GT1: the automatic preset with its AUTO_EXTRAS (the Sumo Power liveries' Car_Body_Map.dds
 # alpha read as no chrome); --kn5 names the car's kn5 beside its collider.kn5. The pack's 2009, 2011 and endurance cars
 # are left alone
-uv run ... port_ac_car.py <...>/Yzd_Nissan_GTR_R35_GT1 public/cars/nissan-gtr-gt1/model/nissan-gtr-gt1.glb \
+uv run ... port_ac_car.py <...>/Yzd_Nissan_GTR_R35_GT1 public/cars/nissan-gtr-gt1/model/nissan-gtr-gt1-r2.glb \
   --kn5 nissan_gtr_gt1.kn5 --skins-out public/cars/nissan-gtr-gt1/skins
 # the McLaren MP4-13: the automatic preset with its AUTO_EXTRAS (the display plaque and its shadow on the ground left
 # out), with the liveries that carry no tobacco sponsor (two small logos still on them are painted out of the glb's and
