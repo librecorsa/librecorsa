@@ -573,6 +573,8 @@
     "tipAltitude": "標高 {altitude} m：空気が薄いためダウンフォースとドラッグが低下します。",
     "ready": "準備完了",
     "startingUp": "起動中",
+    "startingPhysics": "物理演算を起動中",
+    "startingPhysicsNote": "物理演算の起動にいつもより時間がかかっています。引き続き試しています。ページを再読み込みすることもできます。",
     "preparingGarage": "ガレージを準備中",
     "menusReady": "ガレージの準備ができました。サーキットを読み込んでいます。",
     "preparingGraphics": "GPU向けにグラフィックを準備中",

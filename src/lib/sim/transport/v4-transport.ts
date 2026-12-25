@@ -7,7 +7,8 @@
  * when asked for), then connects. The sidecar's hello is checked once, by the transport's own connect (no separate
  * probe socket). When the sidecar can't be reached, doesn't answer in time, or runs another ABI, the WASM sim starts
  * instead and `fallbackReason` says why (the threaded build that fails to start is followed by the single-threaded one
- * the same way); except that a sidecar asked for by name (`override: "native-sidecar"`) with
+ * the same way; a worker that stands still, `stalled`, is ended and the same build tried once more in a new one first);
+ * except that a sidecar asked for by name (`override: "native-sidecar"`) with
  * another ABI rejects with the `SidecarAbiMismatchError`, and `noFallback` rejects on any sidecar failure.
  *
  * Sidecar control: the track as its LCTG ground and LCTW walls in base64 (`loadTrack({ground, walls})`, as the WASM sim
@@ -28,9 +29,9 @@ import { selectSimBackend, type SimBackend, type SimBackendEnv } from "./select-
 import { encodeChassisSetupWire } from "./setup-wire";
 import { SidecarAbiMismatchError, SidecarTransport, type FfbStatus, type SidecarOptions, type SidecarState, type SidecarTimers } from "./sidecar-transport";
 import type { V4SessionInput } from "./session-inputs";
-import { missingForMt } from "./wasm-loader";
+import { missingForMt, type SimStartNote } from "./wasm-loader";
 import { noteV4GridCap } from "../v4-realism";
-import { WasmWorkerTransport, type FieldCallResult, type SpawnPose, type WasmWorkerTransportOptions } from "./wasm-worker-transport";
+import { WasmWorkerError, WasmWorkerTransport, type FieldCallResult, type SpawnPose, type WasmWorkerTransportOptions } from "./wasm-worker-transport";
 
 export type { FfbStatus, SimBackend, SpawnPose };
 
@@ -52,8 +53,14 @@ export interface V4TransportOptions {
   /** How long the sidecar has to answer its hello at startup (ms, default 3000) */
   sidecarConnectTimeoutMs?: number;
   /** For the WASM worker transport (its worker factory, autoStep); `shared` and the build follow the backend */
-  wasm?: Omit<WasmWorkerTransportOptions, "shared">;
+  wasm?: Omit<WasmWorkerTransportOptions, "shared" | "onNote">;
+  /** Told each step of the WASM sim's start, and `retry` when a new worker takes over from one that stood still */
+  onStart?: (note: V4StartNote) => void;
+  /** Whoever asked has gone: no further worker is started */
+  abandoned?: () => boolean;
 }
+
+export type V4StartNote = SimStartNote | "retry";
 
 export interface V4SimTransport {
   readonly backend: SimBackend;
@@ -425,23 +432,36 @@ export async function createV4SimTransport(opts: V4TransportOptions = {}): Promi
   const backend: SimBackend = mt ? "wasm-mt" : "wasm-st";
   // An st build still shares the buffer when the page can (isolated, SharedArrayBuffer): only SIMD or threads lacking
   const shared = mt || (caps.crossOriginIsolated && caps.sharedArrayBuffer && caps.atomics);
-  const start = async (build: SimBackend): Promise<WasmV4> => {
-    const t = new WasmWorkerTransport({ ...opts.wasm, shared, load: { ...opts.wasm?.load, ...(build === "wasm-mt" ? {} : { forceMode: "st" as const }) } });
+  const start = async (build: SimBackend, fresh: boolean): Promise<WasmV4> => {
+    const load = { ...opts.wasm?.load, ...(build === "wasm-mt" ? {} : { forceMode: "st" as const }), ...(fresh ? { fresh } : {}) };
+    const t = new WasmWorkerTransport({ ...opts.wasm, shared, load, onNote: opts.onStart });
     try {
       await t.init();
     } catch (err) {
+      // (its worker is ended before another one starts)
       await t.dispose();
       throw err;
     }
     return new WasmV4(t, build, reasons.length ? reasons.join("; ") : undefined);
   };
-  try {
-    return await start(backend);
-  } catch (err) {
-    // The threaded build can fail where it should run (no memory for its threads' stacks, a worker the browser refuses):
-    // the single-threaded one drives then
-    if (!mt || opts.noFallback) throw err;
-    reasons.push(`threaded WASM failed: ${errText(err)}`);
-    return await start("wasm-st");
+  let build = backend;
+  let fresh = false;
+  for (;;) {
+    try {
+      return await start(build, fresh);
+    } catch (err) {
+      if (opts.noFallback || opts.abandoned?.()) throw err;
+      if (!fresh && err instanceof WasmWorkerError && err.kind === "stalled") {
+        // A script that never came, a worker that stands still: what a reload would cure. Once more, past the caches
+        fresh = true;
+        console.warn(`[sim] the ${build} start stood still; again in a new worker:`, err.message);
+      } else if (build === "wasm-mt") {
+        // The threaded build can fail where it should run (no memory for its threads' stacks, a worker the browser
+        // refuses): the single-threaded one drives then
+        build = "wasm-st";
+        reasons.push(`threaded WASM failed: ${errText(err)}`);
+      } else throw err;
+      opts.onStart?.("retry");
+    }
   }
 }

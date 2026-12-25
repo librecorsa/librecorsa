@@ -32,8 +32,9 @@
  *   stateHash   {}                  ack {hex}
  *   dispose     {}                  a zero-force FFB sample, `world.free()`, ack {zeroForce: true}, then the worker closes
  *   input       {cmd: ArrayBuffer}  copy mode only, no id: answered by the `frame` its steps make, then `{type:"taken"}`
- * Worker to page, unasked: {type:"frame", tickSeq, bytes: ArrayBuffer} (copy mode, `FRAME_*` layout) and
- *   {type:"fatal", kind, message} (the world threw while stepping: it is not stepped again).
+ * Worker to page, unasked: {type:"frame", tickSeq, bytes: ArrayBuffer} (copy mode, `FRAME_*` layout),
+ *   {type:"fatal", kind, message} (the world threw while stepping: it is not stepped again) and {type:"note", note}
+ *   (a start's steps, `SimStartNote`: `up` as this script runs, the rest while `init` goes on).
  *
  * `autoStep`: each new command advances the sim by its `frame_dt_s` (whole fixed steps, the rest carried, at most
  * 0.1 s a command). Off, only `step` moves it (replays, headless checks). In shared mode a new command is noticed
@@ -69,7 +70,7 @@ import {
 import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { encodeTrackCollider, encodeTrackWalls } from "./track-codec";
 import { applySessionInput, isV4SessionInputType, sessionInputOf } from "./session-inputs";
-import { AbiMismatchError, loadSimWasm, type LoadSimWasmOptions, type LoadedSimWasm, type SimWasmMode, type WasmSimWorldLike } from "./wasm-loader";
+import { AbiMismatchError, loadSimWasm, type LoadSimWasmOptions, type LoadedSimWasm, type SimStartNote, type SimWasmMode, type WasmSimWorldLike } from "./wasm-loader";
 
 // ---- the copy-mode frame: poses (all 20 cars), HUD, flux, then the new FFB samples as f32
 
@@ -88,13 +89,16 @@ export const MAX_STEPS_PER_CALL = 1000;
 /** Most sim time one command advances (s): a stalled page does not make the sim run away */
 export const MAX_COMMAND_DT_S = 0.1;
 
-export type WorkerErrorKind = "abi-mismatch" | "no-world" | "not-ready" | "bad-request" | "world" | "crash" | "disposed";
+/** (`stalled` is the page's own: a start that said nothing for too long) */
+export type WorkerErrorKind = "abi-mismatch" | "no-world" | "not-ready" | "bad-request" | "world" | "crash" | "disposed" | "stalled";
 
 export interface WorkerInitOptions {
   forceMode?: SimWasmMode;
   base?: string;
   origin?: string;
   threads?: number;
+  /** A start after one that stood still: its files are asked for past the caches */
+  fresh?: boolean;
 }
 
 export interface WorkerReady {
@@ -391,7 +395,7 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     const opts = (m.load ?? {}) as WorkerInitOptions;
     let loaded: LoadedSimWasm;
     try {
-      loaded = await load({ ...opts, ...deps.loadOptions });
+      loaded = await load({ ...opts, ...deps.loadOptions, note: (note: SimStartNote) => post({ type: "note", note }) });
     } catch (err) {
       throw new RequestError(err instanceof AbiMismatchError ? "abi-mismatch" : "world", message(err));
     }
@@ -654,5 +658,6 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
   } & WorkerPortLike;
   if (typeof g.WorkerGlobalScope === "function" && globalThis instanceof g.WorkerGlobalScope) {
     createWasmWorkerCore(g, { close: () => g.close?.() });
+    g.postMessage({ type: "note", note: "up" satisfies SimStartNote });
   }
 }
