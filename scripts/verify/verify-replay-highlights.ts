@@ -8,7 +8,7 @@
  *      moments noticed between recorded frames (`ReplayMomentWatch`: a touch paired with the nearest car, the player's
  *      contact counter, wall hits, new best laps, none taken from before the recording).
  *   3. The replay HUD (#384): the followed car's place from the recorded race distances, its gear hidden where it is a
- *      guess, its inputs, and the HUD switch kept with the player's settings.
+ *      guess, its inputs, and the HUD switch kept with the player's settings. A stopped replay draws nothing again.
  *   4. The highlights (#351): passes (and the swaps that aren't: side by side, a pit stop, cars far apart), contacts
  *      with the player's side first, wall hits, trips off the track, slides, the fastest lap; moments close together
  *      as one, the player's kept when there are too many, where each plays in the reel, and the scan's time over an
@@ -17,6 +17,7 @@
  * Run: npx tsx scripts/verify/verify-replay-highlights.ts
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   REPLAY_FIELD,
   REPLAY_FLAG_GEAR_ESTIMATED,
@@ -25,7 +26,7 @@ import {
   ReplayBuffer,
 } from '../../src/lib/sim/replay-buffer';
 import { nearestCarId, ReplayFramePool, ReplayMomentWatch } from '../../src/lib/sim/replay-record';
-import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView } from '../../src/lib/sim/replay-view';
+import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView, sameReplayUi } from '../../src/lib/sim/replay-view';
 import { findHighlights, HIGHLIGHT_POST_S, HIGHLIGHT_PRE_S, highlightWindows, nextReelIndex, type ReplayHighlight } from '../../src/lib/sim/replay-highlights';
 import { MAX_CARS } from '../../src/lib/net/grid-slots';
 import { DEFAULT_PLAYER_SETTINGS, parsePlayerSettings } from '../../src/lib/settings/player-settings';
@@ -271,6 +272,58 @@ console.log('\n3. The replay HUD');
     assert.deepEqual([remote.throttle, remote.brake, remote.steer], [1, 0, -1]);
     const own = replayCarView({ t: 1, cars: [carAt('player', 1, 0, { gear: -1 })] }, 'player', trace, 0)!;
     assert.deepEqual([own.gear, own.rpm], [-1, 9000]);
+  });
+
+  check('a stopped replay is the same from one HUD tick to the next, and anything it shows moving is not', () => {
+    const b = new ReplayBuffer({ maxSeconds: 60, hz: HZ });
+    for (let f = 0; f <= 20 * HZ; f++) b.push(f / HZ, [carAt('player', f / HZ, 0, { distM: f }), carAt('p1', f / HZ, 3, { distM: f + 5 })]);
+    const trace = new Float32Array(4 * REPLAY_TRACE_MAX);
+    const lists = { cars: [{ id: 'player' }], lapMarkers: b.lapMarkers(), highlights: findHighlights(b) };
+    // What drive-session.ts publishes (publishReplayUi), built again on every tick
+    const ui = (timeS: number, focusedCarId = 'player', over: object = {}) => ({
+      active: true,
+      timeS,
+      startS: b.startS,
+      endS: b.endS,
+      playing: false,
+      focusedCarId,
+      musicCamera: null,
+      ...lists,
+      view: replayCarView(b.frameAt(timeS)!, focusedCarId, trace, b.inputTrace(focusedCarId, timeS, REPLAY_TRACE_S, trace)),
+      reel: { index: 0, count: 2 },
+      ...over,
+    });
+    let shown: object = ui(12.34);
+    let renders = 0;
+    const tick = (next: object) => {
+      if (sameReplayUi(shown, next)) return;
+      shown = next;
+      renders++;
+    };
+    for (let i = 0; i < 300; i++) tick(ui(12.34));
+    assert.equal(renders, 0, 'ten seconds stopped');
+    for (let i = 1; i <= 30; i++) tick(ui(12.34 + i / 30));
+    assert.equal(renders, 30, 'a second playing');
+    const at = ui(8);
+    for (const [name, moved] of [
+      ['another car', ui(8, 'p1')],
+      ['playing', ui(8, 'player', { playing: true })],
+      ['the camera', ui(8, 'player', { musicCamera: 'tv' })],
+      ['the next highlight', ui(8, 'player', { reel: { index: 1, count: 2 } })],
+      ['the reel over', ui(8, 'player', { reel: null })],
+      ['the car gone from the frame', ui(8, 'player', { view: null })],
+      ['its speed alone', { ...at, view: { ...at.view!, speedKmh: 181 } }],
+      ['new lists', ui(8, 'player', { highlights: [...lists.highlights] })],
+      ['a field more', ui(8, 'player', { windowMinutes: 10 })],
+    ] as const) {
+      assert.equal(sameReplayUi(at, moved), false, name);
+      assert.equal(sameReplayUi(moved, at), false, name);
+    }
+    assert.equal(sameReplayUi({ windowMinutes: undefined }, { flashbackReachMinutes: 5 }), false, 'another field');
+    // The session's HUD tick is the one that asks; what the player does always goes through
+    const session = readFileSync(new URL('../../src/lib/drive-session.ts', import.meta.url), 'utf8');
+    assert.equal(session.split('publishReplayUi(true);').length - 1, 1);
+    assert.ok(session.includes('if (ifMoved && sameReplayUi(this.snapshot.replay, next)) return;'));
   });
 
   check('the HUD’s trace holds the recording’s rate over its seconds, and its switch is kept with the settings', () => {
