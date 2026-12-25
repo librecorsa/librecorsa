@@ -121,7 +121,7 @@ function lockoutChecks(): void {
   check("1. in a race V4 is told the field's verdict for a detection point", session.detectionOk === field.detectionEarnedFor(own), String(session.detectionOk));
   own.raceControl = null;
   own.v4SessionState(session);
-  check("1. outside one, none, and the message as it was", session.detectionOk === null && raceControlJson(session) === JSON.stringify({ aidsLocked: false, autoOvertake: true }), raceControlJson(session));
+  check("1. outside one, none, sent as null so V4 drops the last", session.detectionOk === null && raceControlJson(session) === JSON.stringify({ aidsLocked: false, autoOvertake: true, detectionOk: null }), raceControlJson(session));
 }
 
 // ---- 2. the notices

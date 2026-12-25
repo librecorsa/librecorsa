@@ -42,7 +42,7 @@ export type V4SessionInput =
   | { type: "setRaceSession"; carIdx: number; json: string }
   /**
    * `{aidsLocked?, safetyCar?, pitLane?, autoOvertake?, detectionOk?}`: race control's calls on a car, its verdict for a
-   * detection point crossed now, and the car's Automatic Overtake (a patch)
+   * detection point crossed now (null: none, which takes the last back), and the car's Automatic Overtake (a patch)
    */
   | { type: "setRaceControl"; carIdx: number; json: string }
   | { type: "setDamageLevel"; carIdx: number; level: "off" | "reduced" | "full" }

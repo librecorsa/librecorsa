@@ -65,7 +65,8 @@ export interface V4SessionState {
   aidsLocked: boolean;
   /**
    * In a race, race control's verdict for a detection point crossed now (the gap, the laps done, a wet track's wait),
-   * which V4 takes as its own at its detection points; null outside one, and V4 judges as it did
+   * which V4 takes as its own at its detection points; null outside one, which takes the last verdict back, and V4
+   * judges as it did
    */
   detectionOk: boolean | null;
   /** The player's Automatic Overtake is on */
@@ -232,7 +233,7 @@ export const V4_REALISM_JSON = JSON.stringify("full");
 export const aeroJson = (s: V4SessionState): string => JSON.stringify({ packageDeg: [finiteOrNull(s.aeroPackageDeg[0]) ?? 0, finiteOrNull(s.aeroPackageDeg[1]) ?? 0] });
 export const raceSessionJson = (s: V4SessionState): string => JSON.stringify({ inRace: s.inRace, timeTrial: s.timeTrial });
 export const raceControlJson = (s: V4SessionState): string =>
-  JSON.stringify({ aidsLocked: s.aidsLocked, autoOvertake: s.autoOvertake, detectionOk: s.detectionOk ?? undefined });
+  JSON.stringify({ aidsLocked: s.aidsLocked, autoOvertake: s.autoOvertake, detectionOk: s.detectionOk });
 
 /** What was last sent for one car, compared number by number */
 class Sent {

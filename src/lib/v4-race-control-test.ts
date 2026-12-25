@@ -55,7 +55,7 @@ const controls = (out: readonly V4SessionInput[]): string =>
     .filter((m) => m.type === "setRaceControl")
     .map((m) => (m as { json: string }).json)
     .join(" ");
-const said = (aidsLocked: boolean, autoOvertake = true): string => JSON.stringify({ aidsLocked, autoOvertake });
+const said = (aidsLocked: boolean, autoOvertake = true, detectionOk: boolean | null = null): string => JSON.stringify({ aidsLocked, autoOvertake, detectionOk });
 
 // ---- 1. the sync
 
@@ -87,6 +87,12 @@ function syncChecks(): void {
   sync.reset();
   out = collect();
   check("1. a new world: said again though both are V4's own", controls(out) === said(false), JSON.stringify(out));
+  s.detectionOk = false;
+  out = collect();
+  check("1. a verdict for the detection points: said", out.length === 1 && controls(out) === said(false, true, false), JSON.stringify(out));
+  s.detectionOk = null;
+  out = collect();
+  check("1. no verdict again (the flag): said as null, so V4 drops the last one", out.length === 1 && controls(out) === said(false), JSON.stringify(out));
 }
 
 // ---- 2. the game's car
@@ -105,6 +111,7 @@ function carChecks(): void {
   check("2. a yellow in the race: the lock", read().aidsLocked);
   rc.racing = false;
   check("2. the race over: no lock, whatever race control last said", !read().aidsLocked);
+  check("2. ... and no verdict for a detection point", read().detectionOk === null);
   car.autoOvertake = false;
   check("2. Automatic Overtake switched off", !read().autoOvertake);
   const n = read().putBack;

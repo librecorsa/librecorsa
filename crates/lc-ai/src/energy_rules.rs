@@ -72,7 +72,7 @@ impl Default for RaceControl {
 
 impl RaceControl {
     /// `self` with the fields `json` carries (`{"aidsLocked"?, "safetyCar"?, "pitLane"?, "autoOvertake"?,
-    /// "detectionOk"?}`, each a boolean).
+    /// "detectionOk"?}`, each a boolean). `detectionOk` may also be null: no verdict, so none sent before stands.
     ///
     /// # Errors
     /// Not a JSON object, a field that is not a boolean, or a field this does not know.
@@ -81,6 +81,10 @@ impl RaceControl {
         let o = v.as_object().ok_or("race control: not an object")?;
         let mut r = self;
         for (k, x) in o {
+            if k == "detectionOk" && x.is_null() {
+                r.detection_ok = None;
+                continue;
+            }
             let b = x.as_bool().ok_or_else(|| format!("race control: {k} is not a boolean"))?;
             match k.as_str() {
                 "aidsLocked" => r.aids_locked = b,
@@ -583,7 +587,10 @@ mod tests {
         assert_eq!(r, RaceControl { safety_car: true, ..RaceControl::default() });
         assert!(r.patched(r#"{"autoOvertake": false}"#).unwrap().safety_car);
         assert_eq!(r.detection_ok, None);
-        assert_eq!(r.patched(r#"{"detectionOk": false}"#).unwrap().detection_ok, Some(false));
+        let judged = r.patched(r#"{"detectionOk": false}"#).unwrap();
+        assert_eq!(judged.detection_ok, Some(false));
+        assert_eq!(judged.patched(r#"{"pitLane": true}"#).unwrap().detection_ok, Some(false));
+        assert_eq!(judged.patched(r#"{"detectionOk": null}"#).unwrap().detection_ok, None);
         assert!(RaceControl::default().patched(r#"{"flag": true}"#).is_err());
         assert!(RaceControl::default().patched(r#"{"pitLane": 1}"#).is_err());
     }

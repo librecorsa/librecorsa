@@ -271,14 +271,22 @@ fn race_control_judges_the_follower_at_the_detection_line() {
 #[test]
 fn v4_takes_the_pages_verdict_at_the_detection_line() {
     // A follower 0.25 s behind the car ahead: the crate's own judge gives it Overtake, the page's word outranks it
-    for (page, earned) in [(r#"{}"#, true), (r#"{"detectionOk": false}"#, false), (r#"{"detectionOk": true}"#, true)] {
+    for (page, earned) in [
+        (&[r#"{}"#][..], true),
+        (&[r#"{"detectionOk": false}"#], false),
+        (&[r#"{"detectionOk": true}"#], true),
+        // Taken back, as after the flag: the crate judges again
+        (&[r#"{"detectionOk": false}"#, r#"{"detectionOk": null}"#], true),
+    ] {
         let mut w = world(PhysicsModel::V4, r#"{"session": "race"}"#, &[DETECTION_M - 20.0, DETECTION_M - 5.0], 60.0, false);
-        w.set_race_control_json(0, page).unwrap();
+        for said in page {
+            w.set_race_control_json(0, said).unwrap();
+        }
         for _ in 0..400 {
             step(&mut w, pedals(FLAT_OUT, 0.0));
         }
         assert!(w.cars()[0].energy.detection_at.is_some(), "crossed the Detection Line");
-        assert_eq!(w.cars()[0].energy.earned, earned, "{page}");
+        assert_eq!(w.cars()[0].energy.earned, earned, "{page:?}");
     }
     // Alone on the road, as an online room's car is to this sim: only the page knows of the car ahead
     let mut w = world(PhysicsModel::V4, r#"{"session": "race"}"#, &[DETECTION_M - 20.0], 60.0, false);
@@ -303,15 +311,22 @@ fn v4_flaps_obey_race_control_in_a_race() {
     }
     // 2011 to 2025: DRS in the zone only on the page's verdict at its detection point
     let zones = drs_circuit_json();
-    for (page, open) in [(r#"{}"#, true), (r#"{"detectionOk": false}"#, false), (r#"{"detectionOk": true}"#, true)] {
+    for (page, open) in [
+        (&[r#"{}"#][..], true),
+        (&[r#"{"detectionOk": false}"#], false),
+        (&[r#"{"detectionOk": true}"#], true),
+        (&[r#"{"detectionOk": false}"#, r#"{"detectionOk": null}"#], true),
+    ] {
         let mut w = world(PhysicsModel::V4, r#"{"session": "race"}"#, &[0.03 * lap_m()], 60.0, false);
         w.load_circuit_json(&zones).unwrap();
         w.set_overtaking_rules(0, "drs-rear").unwrap();
-        w.set_race_control_json(0, page).unwrap();
+        for said in page {
+            w.set_race_control_json(0, said).unwrap();
+        }
         for _ in 0..750 {
             step(&mut w, pedals(FLAT_OUT, 0.0));
         }
-        assert_eq!(available(&w), open, "{page}");
+        assert_eq!(available(&w), open, "{page:?}");
     }
 }
 
