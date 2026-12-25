@@ -617,6 +617,19 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     const truncFallback = new ModData(truncDir);
     check('truncated data.acd with unpacked data/ falls back to unpacked data/', truncFallback.missing === null && truncFallback.num('car.ini', 'BASIC', 'TOTALMASS') === 1234);
 
+    // Text a file's author left odd: line ends doubled up, and a section turned off by a slash before its head
+    const oddDir = join(tmp, 'odd_text');
+    write(join(oddDir, 'data', 'car.ini'), '[BASIC]\nTOTALMASS=900\n');
+    write(join(oddDir, 'data', 'aero.ini'), '[WING_0]\r\r\r\nNAME=BODY ; the body\r\r\r\nCHORD=1 // m\r\r\r\n');
+    write(join(oddDir, 'data', 'engine.ini'), '[TURBO_0]\nMAX_BOOST=1.2\nWASTEGATE=1.2\n/[TURBO_1]\nMAX_BOOST=0\nWASTEGATE=0\n[ENGINE_DATA]\nLIMITER=9000\n');
+    const odd = new ModData(oddDir);
+    check('a comment goes with every carriage return after it', odd.text('aero.ini', 'WING_0', 'NAME') === 'BODY' && odd.num('aero.ini', 'WING_0', 'CHORD') === 1, JSON.stringify(odd.text('aero.ini', 'WING_0', 'NAME')));
+    check(
+      "a section turned off by a slash before its head: read as none, the one above it keeping its own values",
+      odd.num('engine.ini', 'TURBO_0', 'MAX_BOOST') === 1.2 && !odd.sections('engine.ini').some((s) => /TURBO_1/.test(s)) && odd.num('engine.ini', 'ENGINE_DATA', 'LIMITER') === 9000,
+      odd.sections('engine.ini').join(),
+    );
+
     // A copy's ending comes off a folder's name, however many there are, and only an ending
     const nameOf = (folder: string) => {
       mkdirSync(join(tmp, 'names', folder), { recursive: true });
