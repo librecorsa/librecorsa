@@ -387,6 +387,18 @@ def read_car_data(car_dir):
     return packed
 
 
+# One ending a copy or a second download adds to a folder's name, as mod-data.ts `COPY_ENDING`
+COPY_ENDING = re.compile(r'(?:\(\d+\)|[\s_-](?:copy|kopie|copie|copia|kopya)(?:[\s_-]*\d+)?)$', re.I)
+
+
+def without_copy_endings(name):
+    """A folder's name without its copy endings, however many it has"""
+    out = name.rstrip()
+    while COPY_ENDING.search(out):
+        out = COPY_ENDING.sub('', out).rstrip(' \t\r\n\f\v_-')
+    return out
+
+
 def former_names(car_dir):
     """The names a car's folder may have had, as mod-data.ts `formerNames` finds them: its own without a copy's ending,
     its sound bank's, the cars its sfx/GUIDs.txt lists, its models'"""
@@ -400,7 +412,7 @@ def former_names(car_dir):
 
     def files(d):
         return sorted(os.listdir(d)) if os.path.isdir(d) else []
-    add(re.sub(r'(?:[\s_-]*\(\d+\)|[\s_-]+(?:copy|kopie|copie|copia|kopya)(?:[\s_-]*\(?\d+\)?)?)+$', '', now, flags=re.I))
+    add(without_copy_endings(now))
     sfx = os.path.join(car_dir, 'sfx')
     for f in files(sfx):
         if re.search(r'\.bank$', f, re.I) and not re.search(r'^(?:guids|common|showroom)\b|\.strings\.bank$', f, re.I):

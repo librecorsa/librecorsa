@@ -22,7 +22,7 @@ import type { VehicleModelId } from '../../src/types/f1';
 import { findKn5, kn5IsPlain, kunosContent, kunosSound, parseLooseJson, parseUiCar, readLicence, readUiCar } from '../cars/ac-car-info';
 import { creditLicence, isShareable, licenceTextFiles, PERSONAL_USE_NOTE } from '../mods/lib/licences';
 import { acPhysicsPatch, chooseBaseModel, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
-import { lutAt, ModData, modDir, readCarDataWithReason } from '../lib/mod-data';
+import { formerNames, lutAt, ModData, modDir, readCarDataWithReason } from '../lib/mod-data';
 import importer from '../mods/importers/ac-car';
 
 let failed = 0;
@@ -322,7 +322,7 @@ def renamed(name, *files):
     for f, text in files:
         open(os.path.join(d, f), 'w').write(text)
     return p.read_car_data(d).get('driver3d.ini')
-out['renamed'] = [renamed('some_car (1)'), renamed('some_car - Copy'), renamed('Download v1.2', ('sfx/some_car.bank', '')),
+out['renamed'] = [renamed('some_car (1)'), renamed('some_car - Copy'), renamed('some_car_copy 2 (3)'), renamed('Download v1.2', ('sfx/some_car.bank', '')),
                   renamed('guided', ('sfx/GUIDs.txt', '{0} event:/cars/some_car/engine_ext\\n')), renamed('modelled', ('some_car_LOD_B.kn5', '')), renamed('stranger') != '[MODEL]\\nNAME=driver\\n']
 di = '[RPM_SERIE_0]\nPREFIX=LED_\nSTART_INDEX=0\nEND_INDEX=2\nRPM_START=5250; 5750\nRPM_END=6250 // top\nBLINK_SWITCH=6400\n[LED_9]\nOBJECT_NAME=SHIFT\nRPM_SWITCH=6000;\nEMISSIVE=0,90,0 //133,255,128\n'
 leds = p.read_rev_leds({'digital_instruments.ini': di}, {'LED_0', 'LED_1', 'LED_2', 'SHIFT'})
@@ -362,7 +362,7 @@ print(json.dumps(out))
       JSON.stringify(got?.png),
     );
     const cars = join(dirname(drivers), 'cars');
-    const names = ['some_car (1)', 'some_car - Copy', 'Download v1.2', 'guided', 'modelled'];
+    const names = ['some_car (1)', 'some_car - Copy', 'some_car_copy 2 (3)', 'Download v1.2', 'guided', 'modelled'];
     const theirs = names.map((n) => (existsSync(join(cars, n)) ? new ModData(join(cars, n)) : null));
     check(
       "a renamed car folder (a second download's \"(1)\", an archive's name): its data.acd reads by the name its own files carry, for the body and the physics; one with no such file stays locked",
@@ -616,6 +616,18 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     write(join(truncDir, 'data', 'car.ini'), '[BASIC]\nTOTALMASS=1234\n');
     const truncFallback = new ModData(truncDir);
     check('truncated data.acd with unpacked data/ falls back to unpacked data/', truncFallback.missing === null && truncFallback.num('car.ini', 'BASIC', 'TOTALMASS') === 1234);
+
+    // A copy's ending comes off a folder's name, however many there are, and only an ending
+    const nameOf = (folder: string) => {
+      mkdirSync(join(tmp, 'names', folder), { recursive: true });
+      return formerNames(join(tmp, 'names', folder)).join();
+    };
+    check(
+      'a copied folder\'s first name: "(1)", "- Copy", "copy 2 (3)" taken off, "photocopy" and "(evo)" left',
+      ['ks_car (1)', 'ks_car - Copy', 'ks_car_copy 2 (3)', 'ks_car - Kopya - Kopya'].every((n) => nameOf(n) === 'ks_car') && ['photocopy', 'ks_copycat', 'ks_car (evo)'].every((n) => nameOf(n) === ''),
+    );
+    const started = Date.now();
+    check('... a name of nothing but endings: at once', nameOf(`x${' copy(9)'.repeat(20)}!`) === '' && Date.now() - started < 1000, `${Date.now() - started} ms`);
 
     // Locked data.acd checks remain intact
     const sealedDir = join(tmp, 'sealed_packed');

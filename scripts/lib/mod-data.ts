@@ -152,6 +152,19 @@ function readUnpacked(dir: string): Map<string, string> {
 }
 
 /**
+ * What a copy or a second download adds to a folder's name: " (1)", " - Copy", "_copy 2". One ending, matched once from
+ * the end: a pattern repeated over the whole name took time doubling with each "copy (9)" in it
+ */
+const COPY_ENDING = /(?:\(\d+\)|[\s_-](?:copy|kopie|copie|copia|kopya)(?:[\s_-]*\d+)?)$/i;
+
+/** A folder's name without its copy endings, however many it has */
+function withoutCopyEndings(name: string): string {
+  let out = name.trimEnd();
+  while (COPY_ENDING.test(out)) out = out.replace(COPY_ENDING, '').replace(/[\s_-]+$/, '');
+  return out;
+}
+
+/**
  * The names a car's folder may have had: a data.acd is written for its folder's name, and downloads get renamed
  * ("ks_car (1)", "ks_car - Copy", an archive with the car at its top, unpacked into a folder of the archive's name). The
  * folder's name without a copy's ending, then the names its own files carry: its sound bank's, the car its sfx/GUIDs.txt
@@ -164,7 +177,7 @@ export function formerNames(dir: string): string[] {
     const n = name.trim().toLowerCase();
     if (n && n !== now && n.length <= 120 && out.size < 24) out.add(n);
   };
-  add(now.replace(/(?:[\s_-]*\(\d+\)|[\s_-]+(?:copy|kopie|copie|copia|kopya)(?:[\s_-]*\(?\d+\)?)?)+$/i, ''));
+  add(withoutCopyEndings(now));
   const sfx = filesOf(join(dir, 'sfx'));
   for (const f of sfx) if (/\.bank$/i.test(f) && !/^(?:guids|common|showroom)\b|\.strings\.bank$/i.test(f)) add(f.replace(/\.bank$/i, ''));
   const guids = sfx.find((f) => /^guids\.txt$/i.test(f));
