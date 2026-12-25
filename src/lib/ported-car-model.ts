@@ -49,6 +49,7 @@ import {
   type PaintMapController,
 } from "@/lib/render/paint-map-livery";
 import { installPortedDriver, type PortedDriver } from "@/lib/render/ported-driver";
+import { WornTextures, type TextureSource } from "@/lib/render/worn-textures";
 import { createDriverHelmet, type DriverHelmet } from "@/lib/render/driver-helmet";
 import { createDriverFigure, governDriverBody, governEmptySeat, type DriverFigure } from "@/lib/render/driver-figure";
 import {
@@ -166,13 +167,16 @@ interface PortedRotary {
 /** How fast a knob turns to its new position (rad/s): a step of the dial takes a few hundredths of a second */
 const ROTARY_RAD_PER_S = 10;
 
-/** Livery textures, loaded once each and shared by every car wearing them */
-const skinTextures = new Map<string, Promise<THREE.Texture | null>>();
+/**
+ * Livery textures: those on the cars, and the last ten taken off (a livery is up to ten files, 10 to 80 MB decoded and a
+ * third more on the GPU)
+ */
+const skinTextures = new WornTextures(10);
 
-function loadSkinTexture(url: string, like: THREE.Texture | null): Promise<THREE.Texture | null> {
-  let tex = skinTextures.get(url);
-  if (!tex) {
-    tex = new THREE.TextureLoader()
+const skinTexture = (url: string, like: THREE.Texture | null): TextureSource => ({
+  key: url,
+  load: () =>
+    new THREE.TextureLoader()
       .loadAsync(withBasePath(url))
       .then(async (t) => {
         const img = t.image as HTMLImageElement | undefined;
@@ -197,22 +201,14 @@ function loadSkinTexture(url: string, like: THREE.Texture | null): Promise<THREE
       .catch((err) => {
         console.warn(`Livery texture ${url} not loaded, keeping the model's paint`, err);
         return null;
-      });
-    skinTextures.set(url, tex);
-  }
-  return tex;
-}
+      }),
+});
 
 /** Disposes and clears cached skin textures (used by offline batch thumbnail rendering to cap VRAM across dozens of skins) */
 export async function clearSkinTextureCache(): Promise<void> {
   clearAllProceduralLiveryCaches();
   clearPaintMapPictures();
-  const entries = [...skinTextures.values()];
-  skinTextures.clear();
-  for (const p of entries) {
-    const tex = await p;
-    tex?.dispose();
-  }
+  await skinTextures.clear();
 }
 
 const WHEELS = WHEEL_NODES;
@@ -800,6 +796,13 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   let compound: TireCompound = "medium";
   // The livery: this rig's copies of the materials it repaints (with their own textures), and the skin it wears
   const skinSlots: SkinSlot[] = [];
+  /** The livery texture on each slot now */
+  const wornSkins = new Map<SkinSlot, string>();
+  const takeOffSkin = (slot: SkinSlot) => {
+    const url = wornSkins.get(slot);
+    wornSkins.delete(slot);
+    if (url !== undefined) skinTextures.takeOff(url);
+  };
   let proceduralLivery: ProceduralLiveryController | null = null;
   let paintMap: PaintMapController | null = null;
   let brakeGlow: BrakeGlow | null = null;
@@ -825,13 +828,20 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       if (!wearing || wearing.procedural || wearing.atlas || wearing.paint || (wearing.files && !wearing.files.includes(slot.file))) {
         slot.mat.map = slot.own;
         slot.mat.needsUpdate = true;
+        takeOffSkin(slot);
         continue;
       }
+      const url = `${wearing.baseUrl}/${slot.file}`;
       pending.push(
-        loadSkinTexture(`${wearing.baseUrl}/${slot.file}`, slot.own).then((tex) => {
-          if (disposed || skin !== wearing || !tex) return;
+        skinTextures.putOn(skinTexture(url, slot.own)).then((tex) => {
+          if (disposed || skin !== wearing || !tex || !skinSlots.includes(slot)) {
+            skinTextures.takeOff(url);
+            return;
+          }
           slot.mat.map = tex;
           slot.mat.needsUpdate = true;
+          takeOffSkin(slot);
+          wornSkins.set(slot, url);
         })
       );
     }
@@ -1232,7 +1242,10 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         c.steer.removeFromParent();
       }
       corners.length = 0;
-      for (const slot of skinSlots) if (slot.ownedBySkin) slot.mat.dispose();
+      for (const slot of skinSlots) {
+        takeOffSkin(slot);
+        if (slot.ownedBySkin) slot.mat.dispose();
+      }
       skinSlots.length = 0;
       parts.length = 0;
       steerPivot = null;
@@ -1444,7 +1457,10 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         if (c.blur) disposeWheelBlur(c.blur);
       }
       corners.length = 0;
-      for (const slot of skinSlots) if (slot.ownedBySkin) slot.mat.dispose();
+      for (const slot of skinSlots) {
+        takeOffSkin(slot);
+        if (slot.ownedBySkin) slot.mat.dispose();
+      }
       skinSlots.length = 0;
       root.removeFromParent();
     },
