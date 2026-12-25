@@ -289,6 +289,60 @@ fn v4_takes_the_pages_verdict_at_the_detection_line() {
     assert!(w.cars()[0].energy.earned);
 }
 
+#[test]
+fn v4_flaps_obey_race_control_in_a_race() {
+    let available = |w: &SimWorld| w.cars()[0].vehicle.telemetry.drs_available;
+    // 2026: Straight Mode on a straight, until race control closes the aids
+    for (model, shut) in [(PhysicsModel::V4, true), (PhysicsModel::V3, false)] {
+        let mut w = world(model, r#"{"session": "race"}"#, &[100.0], 60.0, false);
+        step(&mut w, pedals(FLAT_OUT, 0.0));
+        assert!(available(&w), "{model:?}: open to it on the straight");
+        w.set_race_control_json(0, r#"{"aidsLocked": true}"#).unwrap();
+        step(&mut w, pedals(FLAT_OUT, 0.0));
+        assert_eq!(!available(&w), shut, "{model:?}: under race control's call");
+    }
+    // 2011 to 2025: DRS in the zone only on the page's verdict at its detection point
+    let zones = drs_circuit_json();
+    for (page, open) in [(r#"{}"#, true), (r#"{"detectionOk": false}"#, false), (r#"{"detectionOk": true}"#, true)] {
+        let mut w = world(PhysicsModel::V4, r#"{"session": "race"}"#, &[0.03 * lap_m()], 60.0, false);
+        w.load_circuit_json(&zones).unwrap();
+        w.set_overtaking_rules(0, "drs-rear").unwrap();
+        w.set_race_control_json(0, page).unwrap();
+        for _ in 0..750 {
+            step(&mut w, pedals(FLAT_OUT, 0.0));
+        }
+        assert_eq!(available(&w), open, "{page}");
+    }
+}
+
+/// The oval with one DRS zone on its first straight.
+fn drs_circuit_json() -> String {
+    circuit_json().replace(r#""drsZones": []"#, r#""drsZones": [{"id": "1", "detection": 0.05, "start": 0.08, "end": 0.28}]"#)
+}
+
+/// The AI's flap goes by the same call: it opens in the zone once the page gives it the detection point, never without,
+/// and shuts at once under race control's yellow.
+#[test]
+fn an_ai_car_uses_drs_only_when_race_control_gives_it() {
+    for (page, opens) in [(r#"{"detectionOk": false}"#, false), (r#"{"detectionOk": true}"#, true)] {
+        let mut w = world(PhysicsModel::V4, r#"{"session": "race"}"#, &[0.03 * lap_m()], 60.0, true);
+        w.load_circuit_json(&drs_circuit_json()).unwrap();
+        w.set_overtaking_rules(0, "drs-rear").unwrap();
+        w.set_race_control_json(0, page).unwrap();
+        // 4 s: through the zone and into the braking for the bend
+        let opened = (0..2000).any(|_| {
+            step(&mut w, VehicleInputs::default());
+            w.cars()[0].vehicle.drs_open
+        });
+        assert_eq!(opened, opens, "{page}");
+        if opens {
+            w.set_race_control_json(0, r#"{"aidsLocked": true}"#).unwrap();
+            step(&mut w, VehicleInputs::default());
+            assert!(!w.cars()[0].vehicle.drs_open, "yellow: shut at once");
+        }
+    }
+}
+
 /// The AI track from a circuit's track data (as hosted) is the one built from the same centre line.
 #[test]
 fn the_ai_track_loads_from_track_data() {
