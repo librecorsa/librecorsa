@@ -38,6 +38,7 @@ import { LC26_AUDIO_DIR, Lc26SoundBank, type SoundBankPopTuning } from './lc26-a
 import { LC26_ENGINE } from './lc26-data';
 import { AMG_GT3_CONFIG } from './gt3/AmgGt3Config';
 import { getActiveSurfaceTable } from '@/lib/track-data';
+import { TracksideMics, type TracksideHearing } from './trackside-mics';
 
 /** Where a car's converted sound bank lives, and its rev limiter (for the limiter bounce) */
 export interface CarSoundSource {
@@ -239,6 +240,11 @@ export class CarAudioEngine {
   private ctx: AudioContext | null = null;
   /** Every sound of the drive meets here, gated by pause (`gateLevel`): the mix a replay clip takes its sound from */
   private masterGain: GainNode | null = null;
+  /** The followed car's whole sound, on its way to the master gain */
+  private carMix: AudioNode | null = null;
+  /** The trackside cameras' microphones, between the two once a trackside view has been heard */
+  private mics: TracksideMics | null = null;
+  private micsJumped = false;
   /** After the mix: the player's volume and mute (`userLevel`), so a clip's sound is the same whatever they are */
   private userGain: GainNode | null = null;
   private engineExhaustFilter: BiquadFilterNode | null = null;
@@ -391,6 +397,7 @@ export class CarAudioEngine {
     userGain.connect(ctx.destination);
     this.masterGain = masterGain;
     this.userGain = userGain;
+    this.carMix = compressor;
     nodes.push(compressor, masterGain, userGain);
 
     // 1. Engine Exhaust Low-Pass Resonance Filter (`engine.lp` from `CarSoundData.cpp`)
@@ -743,6 +750,29 @@ export class CarAudioEngine {
     return this.masterGain;
   }
 
+  /** Where the other cars' sound goes: under the microphone of the trackside camera on air, or straight to `output` */
+  public get othersOutput(): AudioNode | null {
+    return this.mics?.others ?? this.masterGain;
+  }
+
+  /**
+   * The car as the trackside cameras' microphones hear it (trackside-mics.ts), each frame a trackside view is on air in
+   * a replay; null in any other view. The microphones are made the first time they are needed
+   */
+  public trackside(hearing: Omit<TracksideHearing, 'jumped'> | null): void {
+    const { ctx, masterGain, carMix } = this;
+    if (!ctx || !masterGain || !carMix) return;
+    if (!this.mics) {
+      if (!hearing) return;
+      this.mics = new TracksideMics(ctx, masterGain);
+      carMix.disconnect(masterGain);
+      carMix.connect(this.mics.input);
+    }
+    if (hearing) this.mics.update({ ...hearing, jumped: this.micsJumped });
+    else this.mics.update(null);
+    this.micsJumped = false;
+  }
+
   /**
    * The drive's whole mix at the level a player at full volume hears, before their own volume and mute: what a
    * replay clip records (replay-clip/clip-tap.ts). Silent while paused, like the speakers.
@@ -896,6 +926,7 @@ export class CarAudioEngine {
   /** Resets edge-sensitive state (shift cut, bank edges, kerb roar, contact acoustics) across a seek, focus switch, or replay toggle */
   public resync(): void {
     this.edgesStale = true;
+    this.micsJumped = true;
     this.shiftCutTimer = 0;
     this.lc26?.resync();
     this.contactAcoustics?.reset();
@@ -1337,6 +1368,9 @@ export class CarAudioEngine {
     for (const node of this.graphNodes.splice(0)) {
       node.disconnect();
     }
+    this.mics?.dispose();
+    this.mics = null;
+    this.carMix = null;
     this.masterGain = null;
     this.userGain = null;
     this.engineExhaustFilter = null;

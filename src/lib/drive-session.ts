@@ -12108,9 +12108,17 @@ export class DriveSession {
           replayAudioSoundId = focusSound.id;
         }
       }
+      // A replay's trackside camera hears the car it films from where it stands. (Not while driving from one: the road
+      // would answer late)
+      const tvShot = replaying ? cameraRig.tvShot : null;
+      audio?.trackside(
+        tvShot
+          ? { camera: tvShot.cameraId, at: tvShot.position, facing: tvShot.facing, car: tvShot.car, velocity: tvShot.velocity, playRate: Math.abs(rp.speed), dt: dtSeconds }
+          : null
+      );
       opponentAudio.update({
         context: audio?.context ?? null,
-        output: audio?.output ?? null,
+        output: audio?.othersOutput ?? null,
         active: driving || replayAud.active || watching,
         camera,
         cameraMode: mode,

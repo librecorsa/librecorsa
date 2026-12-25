@@ -26,6 +26,9 @@ export interface TvShot {
   fovDeg: number;
   /** Unit vector to the middle of the stretch it films: which way whoever stands beside it faces */
   facing: THREE.Vector3;
+  /** The car it films, as drawn, and its velocity (m/s) */
+  car: THREE.Vector3;
+  velocity: THREE.Vector3;
   /** How far the picture is focused (m) */
   focusM: number;
   /** The camera on air: its id in the document, and its name */
@@ -69,6 +72,8 @@ export class CircuitTv {
     look: new THREE.Vector3(0, 0, 1),
     up: new THREE.Vector3(0, 1, 0),
     facing: new THREE.Vector3(0, 0, 1),
+    car: new THREE.Vector3(),
+    velocity: new THREE.Vector3(),
     fovDeg: 20,
     focusM: 50,
     cameraId: -1,
@@ -191,6 +196,8 @@ export class CircuitTv {
       this.primed = true;
     }
     this.lastCar.copy(car.position);
+    out.car.copy(car.position);
+    out.velocity.copy(car.velocity);
 
     this.car.x = car.position.x;
     this.car.y = car.position.z;
