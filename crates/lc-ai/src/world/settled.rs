@@ -44,13 +44,13 @@ impl SpawnPlace {
     /// # Errors
     /// Not six numbers each, or a grid place or a code that is not a whole number from 0.
     pub fn list(numbers: &[f64]) -> Result<Vec<Self>, String> {
-        let (cars, rest) = numbers.as_chunks::<6>();
-        if !rest.is_empty() {
+        if numbers.len() % 6 != 0 {
             return Err(format!("places: {} numbers, not six a car", numbers.len()));
         }
-        cars.iter()
-            .map(|&[place, code, x, z, yaw_rad, speed_ms]| {
-                Ok(Self { car_idx: whole(place, "grid place")? as usize, vehicle_code: whole(code, "vehicle code")?, x, z, yaw_rad, speed_ms })
+        numbers
+            .chunks_exact(6)
+            .map(|c| {
+                Ok(Self { car_idx: whole(c[0], "grid place")? as usize, vehicle_code: whole(c[1], "vehicle code")?, x: c[2], z: c[3], yaw_rad: c[4], speed_ms: c[5] })
             })
             .collect()
     }
@@ -305,7 +305,7 @@ impl SimWorld {
 
     /// Settled cars kept for later spawns.
     #[must_use]
-    pub const fn settled_cars(&self) -> usize {
+    pub fn settled_cars(&self) -> usize {
         self.settled.len()
     }
 }

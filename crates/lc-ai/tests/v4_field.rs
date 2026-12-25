@@ -894,14 +894,12 @@ fn places_from_the_page_are_read_whole_or_refused() {
 }
 
 /// The race over, its cars taken out without seating them: the player's next drive is the same to the last bit, and so
-/// is the next race's car at a place one left.
+/// is the next race's car at a place one left. With the road's rubber counted the drive agrees to a nanometre: a car
+/// seated on its springs still creeps, and lays a trace of rubber where it stands.
 #[test]
 fn a_withdrawn_car_leaves_the_next_drive_as_a_retired_one_does() {
-    let mut raced = field(6, 45.0);
-    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
-    run(&mut raced, &mut sab, 2.0);
-    let after = |out: fn(&mut SimWorld, usize)| {
-        let (mut w, mut sab) = (raced.clone(), sab.clone());
+    let after = |raced: &(SimWorld, Vec<u8>), out: fn(&mut SimWorld, usize)| {
+        let (mut w, mut sab) = raced.clone();
         for i in 1..6 {
             out(&mut w, i);
         }
@@ -914,18 +912,34 @@ fn a_withdrawn_car_leaves_the_next_drive_as_a_retired_one_does() {
         w.enable_ai_driver_on_line(0, 1, r#"{"skill":0.95}"#).unwrap();
         run(&mut w, &mut sab, 12.0);
         assert!(speed(&w, 0) > 20.0, "the player drives on");
-        let player = format!("{:?}", car(&w, 0));
+        let player = (format!("{:?}", car(&w, 0)), pos(&w, 0), speed(&w, 0));
         let (x, z) = grid_spot(2);
         w.spawn_car(3, VEHICLE_CODE_LC26, x, 0.0, z, 0.0, 0.0).unwrap();
-        (player, format!("{:?}", car(&w, 3)), f.cars.map(|c| c.flags), f.cars_live, f.ai_driven)
+        (player, format!("{:?}", car(&w, 3)), (f.cars.map(|c| c.flags), f.cars_live, f.ai_driven))
     };
-    let retired = after(|w, i| w.retire_car(i).unwrap());
-    let withdrawn = after(|w, i| w.withdraw_car(i).unwrap());
-    assert_eq!(withdrawn.0, retired.0, "the player's car");
-    assert_eq!(withdrawn.1, retired.1, "the next race's car at the place");
-    assert_eq!((withdrawn.2, withdrawn.3, withdrawn.4), (retired.2, retired.3, retired.4), "the field's readout");
+    for rubber in [false, true] {
+        let mut raced = (field(6, 45.0), vec![0u8; SAB_TOTAL_BYTES]);
+        assert!(raced.0.track_evolution.is_some());
+        if !rubber {
+            raced.0.track_evolution = None;
+        }
+        run(&mut raced.0, &mut raced.1, 2.0);
+        let retired = after(&raced, |w, i| w.retire_car(i).unwrap());
+        let withdrawn = after(&raced, |w, i| w.withdraw_car(i).unwrap());
+        if rubber {
+            let off = withdrawn.0.1.iter().zip(retired.0.1).map(|(a, b)| (a - b).abs()).fold((withdrawn.0.2 - retired.0.2).abs(), f64::max);
+            println!("with the rubber counted the drives part by {off:e}");
+            assert!(off < 1e-9, "the player's car is {off:e} m or m/s off");
+        } else {
+            assert!(withdrawn.0.0 == retired.0.0, "the player's car");
+            assert!(withdrawn.1 == retired.1, "the next race's car at the place");
+        }
+        assert_eq!(withdrawn.2, retired.2, "the field's readout");
+    }
 
-    let mut w = raced.clone();
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    let mut w = field(6, 45.0);
+    run(&mut w, &mut sab, 2.0);
     w.withdraw_car(2).unwrap();
     let there = pos(&w, 2);
     assert!(speed(&w, 2) == 0.0);
