@@ -265,6 +265,7 @@ func run() int {
 	}
 	// The API answers even without the folder (the panel lists it empty): the app's calls (appapi.go) go through it
 	js := newJobs(importDir, modsDir, conv, newToolchain(toolchainDir, runtime.GOOS, runtime.GOARCH))
+	js.records.path = importRecordsPath(cfg)
 	// The converter reads hosted files through the launcher's own server, so through the site's mirror
 	js.site = "http://" + ln.Addr().String()
 	s.enableImports(importDir, js)

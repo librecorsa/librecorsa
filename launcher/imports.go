@@ -965,6 +965,8 @@ type converterInfo struct {
 	} `json:"python"`
 	// Work are the folders the converters build in before packaging; their folders are removed after a conversion
 	Work []string `json:"work"`
+	// Options are what a player may choose for an import, and the importers' versions (options.go)
+	Options *converterOptions `json:"options"`
 	// requirementsHash sums the requirements files, so the toolchain fetches the packages again when they change
 	requirementsHash string
 }

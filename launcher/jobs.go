@@ -80,6 +80,18 @@ type jobStatus struct {
 	// (its `result:` lines), its Problems its `problem:` lines
 	Package string   `json:"package,omitempty"`
 	Results []string `json:"results,omitempty"`
+
+	// Options are the player's choices for the import (or the check), when there were any
+	Options *importOptions `json:"options,omitempty"`
+	// Fixes are what the importer changed in the cars' data so that they drive (its `fix:` lines; each is among the
+	// warnings too, for a page that doesn't know them)
+	Fixes []jobFix `json:"fixes,omitempty"`
+	// Offers are the cars whose own physics may be kept all the same (its `offer: keep-physics` lines)
+	Offers []jobOffer `json:"offers,omitempty"`
+	// Car is what a check found out of a car (its `car:` line)
+	Car *carFinding `json:"car,omitempty"`
+	// Update: a conversion of mods an older importer made (startUpdate)
+	Update bool `json:"update,omitempty"`
 }
 
 type jobStep struct {
@@ -158,6 +170,9 @@ type jobs struct {
 	// run runs one of the toolchain's programs (runTool; a test's own)
 	run func(ctx context.Context, log *ringLog, env []string, argv ...string) error
 
+	// records is what the installed packages were converted from, and how (options.go)
+	records importRecords
+
 	mu       sync.Mutex
 	last     *job
 	next     int
@@ -207,6 +222,8 @@ func (js *jobs) statusLocked() *jobStatus {
 	s.Steps = slices.Clone(s.Steps)
 	s.Warnings = slices.Clone(s.Warnings)
 	s.Problems = slices.Clone(s.Problems)
+	s.Fixes = slices.Clone(s.Fixes)
+	s.Offers = slices.Clone(s.Offers)
 	if s.Progress != nil {
 		p := *s.Progress
 		s.Progress = &p
@@ -431,7 +448,7 @@ func (js *jobs) startTest(id string) (*jobStatus, error) {
 			s.Step = "test"
 		})
 		modTool := filepath.Join(js.conv.Dir, filepath.FromSlash(js.conv.ModTool))
-		j.log.setHook(js.converterLines(j, "", nil))
+		j.log.setHook(js.converterLines(j, target{}, "", nil))
 		runErr := js.run(ctx, j.log, js.programEnv(), js.tc.nodePath(), modTool, "test", filepath.Join(js.modsDir, id))
 		j.log.setHook(nil)
 		switch {
@@ -479,7 +496,7 @@ const convertWait = 15 * time.Second
 // then copied (its plain files and folders only, through os.Root) or unpacked into a folder of the launcher's own
 // that no one else can write to, and the copy is converted: what is in the import folder can change while the
 // converter runs, minutes later, without reaching it.
-func (js *jobs) startConvert(name, itemPath string, hasItem bool, lines string) (*jobStatus, error) {
+func (js *jobs) startConvert(name, itemPath string, hasItem bool, lines string, opts importOptions) (*jobStatus, error) {
 	if js.conv == nil {
 		return nil, errNoConverter
 	}
@@ -488,6 +505,56 @@ func (js *jobs) startConvert(name, itemPath string, hasItem bool, lines string) 
 	}
 	if lines != linesQuick && lines != linesGood && lines != linesBest {
 		return nil, errBadLines
+	}
+	if err := opts.check(js.conv.Options); err != nil {
+		return nil, err
+	}
+	items, err := js.itemsOf(name, itemPath, hasItem)
+	if err != nil {
+		return nil, err
+	}
+	// A class, a base or a list of liveries is one car's
+	if opts.ofOneCar() && (len(items) != 1 || items[0].Kind != kindACCar) {
+		return nil, errBadOptions
+	}
+	if !js.tc.ready(js.conv) {
+		return nil, errNotReady
+	}
+	targets := make([]target, len(items))
+	for i, it := range items {
+		targets[i] = target{entry: name, item: it, lines: lines, opts: opts}
+	}
+	return js.start("convert", name, items[0].Kind, func(ctx context.Context, j *job) error {
+		circuits := slices.ContainsFunc(items, func(it importItem) bool { return lineFlags(it.Kind, linesQuick) != nil })
+		js.update(j, func(s *jobStatus) {
+			if hasItem {
+				s.Item = itemPath
+			}
+			if circuits {
+				s.Lines = lines
+			}
+			if !opts.empty() {
+				s.Options = &opts
+			}
+		})
+		return js.convertAll(ctx, j, targets)
+	})
+}
+
+// target is one circuit or car to convert: where it is in the import folder, and what was chosen for it
+type target struct {
+	// entry is the import folder's entry it is in
+	entry string
+	item  importItem
+	lines string
+	opts  importOptions
+}
+
+// itemsOf are the circuits and cars of the import folder's entry name that a job is asked for: the item at itemPath when
+// hasItem, else every item in it. Each is checked here to be one the converter takes.
+func (js *jobs) itemsOf(name, itemPath string, hasItem bool) ([]importItem, error) {
+	if js.conv == nil {
+		return nil, errNoConverter
 	}
 	// A second press while one runs is told so, before anything else about it (the toolchain may be downloading)
 	if js.running() {
@@ -530,46 +597,43 @@ func (js *jobs) startConvert(name, itemPath string, hasItem bool, lines string) 
 		if !it.Available {
 			return nil, errNoImporter
 		}
-		// A folder on disk is converted from a copy, which a link inside it could fill from anywhere
-		if !it.InArchive && info.IsDir() {
-			if err := checkImportTree(root, joinItemPath(name, it.Path)); err != nil {
-				return nil, fmt.Errorf("%s %w", joinItemPath(name, it.Path), err)
-			}
+		if err := js.checkItem(root, target{entry: name, item: it}); err != nil {
+			return nil, err
 		}
 	}
-	if !js.tc.ready(js.conv) {
-		return nil, errNotReady
+	return items, nil
+}
+
+// checkItem refuses an item in a folder on disk that a link could fill from anywhere: it is converted from a copy
+func (js *jobs) checkItem(root *os.Root, t target) error {
+	info, err := root.Lstat(t.entry)
+	if err != nil {
+		return errBadImportArg
 	}
-	kind := items[0].Kind
-	return js.start("convert", name, kind, func(ctx context.Context, j *job) error {
-		circuits := slices.ContainsFunc(items, func(it importItem) bool { return lineFlags(it.Kind, linesQuick) != nil })
-		js.update(j, func(s *jobStatus) {
-			if hasItem {
-				s.Item = itemPath
-			}
-			if circuits {
-				s.Lines = lines
-			}
-		})
-		return js.convertAll(ctx, j, name, items, lines)
-	})
+	if !t.item.InArchive && info.IsDir() {
+		if err := checkImportTree(root, joinItemPath(t.entry, t.item.Path)); err != nil {
+			return fmt.Errorf("%s %w", joinItemPath(t.entry, t.item.Path), err)
+		}
+	}
+	return nil
 }
 
 // convertAll converts items one after another. One that fails doesn't stop the rest of a pack: what became of each is
 // told at the end, among the job's problems. The job fails when none was converted.
-func (js *jobs) convertAll(ctx context.Context, j *job, name string, items []importItem, lines string) error {
+func (js *jobs) convertAll(ctx context.Context, j *job, items []target) error {
 	settleSwaps(js.modsDir)
 	defer settleSwaps(js.modsDir)
 	var failed []string
 	var last error
-	for _, it := range items {
+	for _, t := range items {
+		it := t.item
 		// Its own words, not the last item's
 		js.update(j, func(s *jobStatus) { s.Reason, s.Summary = "", "" })
 		label := ""
 		if len(items) > 1 {
 			label = it.Name
 		}
-		err := guarded(j.log, func() error { return js.convertItem(ctx, j, name, it, label, lines) })
+		err := guarded(j.log, func() error { return js.convertItem(ctx, j, t, label) })
 		j.log.setHook(nil)
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -608,17 +672,20 @@ func (js *jobs) convertAll(ctx context.Context, j *job, name string, items []imp
 
 // convertItem stages one item, converts it with the mod tool and checks what it wrote, within maxJobTime. label names
 // it in what the job tells of it, when the job converts others too ("" when it is the only one)
-func (js *jobs) convertItem(whole context.Context, j *job, name string, it importItem, label, lineMode string) error {
+func (js *jobs) convertItem(whole context.Context, j *job, t target, label string) error {
 	ctx, cancel := context.WithTimeout(whole, maxJobTime)
 	defer cancel()
-	err := js.convertStaged(ctx, j, name, it, label, lineMode)
+	err := js.convertStaged(ctx, j, t, label)
 	if err != nil && whole.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return errTookTooLong
 	}
 	return err
 }
 
-func (js *jobs) convertStaged(ctx context.Context, j *job, name string, it importItem, label, lineMode string) error {
+// withStaged copies or unpacks an item into a private folder and has it worked on there: source is what the mod tool is
+// given, env the environment its programs run in. The copy goes at the end.
+func (js *jobs) withStaged(ctx context.Context, j *job, t target, work func(source string, staged *stagedItem, env []string) error) error {
+	it := t.item
 	stepID := "copy"
 	if it.InArchive {
 		stepID = "unpack"
@@ -627,7 +694,7 @@ func (js *jobs) convertStaged(ctx context.Context, j *job, name string, it impor
 		s.Step, s.Done, s.Total = stepID, 0, 0
 		s.startStep(jobStep{ID: stepID, Name: it.Name})
 	})
-	staged, err := js.stageItem(ctx, j, name, it)
+	staged, err := js.stageItem(ctx, j, t.entry, it)
 	if err != nil {
 		if isDiskFull(err) {
 			return errDiskFull
@@ -639,7 +706,18 @@ func (js *jobs) convertStaged(ctx context.Context, j *job, name string, it impor
 	if it.file != "" {
 		source = filepath.Join(staged.path, filepath.FromSlash(it.file))
 	}
+	return work(source, staged, staged.env(js.programEnv()))
+}
 
+func (js *jobs) convertStaged(ctx context.Context, j *job, t target, label string) error {
+	return js.withStaged(ctx, j, t, func(source string, staged *stagedItem, env []string) error {
+		return js.convertCopy(ctx, j, t, label, source, staged, env)
+	})
+}
+
+// convertCopy converts an item's private copy and checks what came of it
+func (js *jobs) convertCopy(ctx context.Context, j *job, t target, label, source string, staged *stagedItem, env []string) error {
+	it := t.item
 	js.update(j, func(s *jobStatus) {
 		s.Step, s.Done, s.Total = "convert", 0, 0
 		s.startStep(jobStep{ID: "convert", Name: it.Name})
@@ -649,10 +727,10 @@ func (js *jobs) convertStaged(ctx context.Context, j *job, name string, it impor
 	defer js.conv.clearWork()
 	before := snapshotPackages(js.modsDir)
 	modTool := filepath.Join(js.conv.Dir, filepath.FromSlash(js.conv.ModTool))
-	env := staged.env(js.programEnv())
-	j.log.setHook(js.converterLines(j, label, staged.words))
+	j.log.setHook(js.converterLines(j, t, label, staged.words))
 	from := j.log.count()
-	argv := append([]string{js.tc.nodePath(), modTool, "import", it.Kind, source, "--out", js.modsDir}, lineFlags(it.Kind, lineMode)...)
+	argv := append([]string{js.tc.nodePath(), modTool, "import", it.Kind, source, "--out", js.modsDir}, lineFlags(it.Kind, t.lines)...)
+	argv = append(argv, t.opts.flags(it.Kind)...)
 	runErr := js.run(ctx, j.log, env, argv...)
 	j.log.setHook(nil)
 	pkgs := changedPackages(js.modsDir, before)
@@ -714,6 +792,22 @@ func (js *jobs) convertStaged(ctx context.Context, j *job, name string, it impor
 	case len(problems) > 0:
 		return errors.New("the package has problems: the game won't load what they touch")
 	}
+	// How it was made, so that a later importer can make it again
+	rec := importRecord{Kind: it.Kind, Folder: t.entry, Item: it.Path, Revision: js.conv.revision(it.Kind)}
+	if lineFlags(it.Kind, linesQuick) != nil {
+		rec.Lines = t.lines
+	}
+	if it.Kind == kindACCar {
+		rec.Options = t.opts
+	}
+	ids := make([]string, len(pkgs))
+	for i, p := range pkgs {
+		ids[i] = p.ID
+	}
+	js.records.put(ids, rec, func(id string) bool {
+		_, err := os.Stat(filepath.Join(js.modsDir, id, "mod.json"))
+		return err == nil
+	})
 	return nil
 }
 
@@ -744,13 +838,17 @@ var (
 	// A test's findings (`mod-tool test`): what it found, and what fails it
 	resultLine  = regexp.MustCompile(`^\s*result:\s*(.+)$`)
 	problemLine = regexp.MustCompile(`^\s*problem:\s*(.+)$`)
+	// What a car's import changed or could be asked for, and what a check found out of a car, each JSON or a word
+	fixLine   = regexp.MustCompile(`^fix:\s*(\{.+\})$`)
+	offerLine = regexp.MustCompile(`^offer:\s*keep-physics$`)
+	carLine   = regexp.MustCompile(`^car:\s*(\{.+\})$`)
 	// An exception's last line (`ValueError: …`, `Error: …`) or a refusal, when there is no `failed:` line
 	errorMessageLine = regexp.MustCompile(`^(?:[A-Za-z_][\w.]*(?:Error|Exception|Exit)|Error|refused):\s*(.+)$`)
 )
 
 // converterLines reads the converter's output as it comes, into the job's steps, progress, warnings and last word.
-// label names the item its warnings are about, in a pack; words puts the launcher's own paths in the player's words.
-func (js *jobs) converterLines(j *job, label string, words func(string) string) func(string) {
+// t is what it converts; label names the item its warnings are about, in a pack; words puts the launcher's own paths in the player's words.
+func (js *jobs) converterLines(j *job, t target, label string, words func(string) string) func(string) {
 	most := maxWarnings
 	if label != "" {
 		most = maxPackWarnings
@@ -793,6 +891,25 @@ func (js *jobs) converterLines(j *job, label string, words func(string) string) 
 					s.Results = append(s.Results, r)
 				}
 			})
+		case fixLine.MatchString(line):
+			if fix, ok := parseFix(fixLine.FindStringSubmatch(line)[1]); ok {
+				fix.Name = label
+				js.update(j, func(s *jobStatus) {
+					if len(s.Fixes) < maxJobFixes {
+						s.Fixes = append(s.Fixes, fix)
+					}
+				})
+			}
+		case offerLine.MatchString(line):
+			js.update(j, func(s *jobStatus) {
+				if len(s.Offers) < maxWarnings {
+					s.Offers = append(s.Offers, jobOffer{Folder: t.entry, Item: t.item.Path, Name: t.item.Name})
+				}
+			})
+		case carLine.MatchString(line):
+			if c, ok := parseCarFinding(carLine.FindStringSubmatch(line)[1]); ok {
+				js.update(j, func(s *jobStatus) { s.Car = c })
+			}
 		case problemLine.MatchString(line):
 			p := strings.TrimSpace(problemLine.FindStringSubmatch(line)[1])
 			js.update(j, func(s *jobStatus) {

@@ -80,6 +80,12 @@ func fakeModTool(args []string) int {
 		fmt.Println("done: " + name + " passes: 1 car tested, as the game's own ports are")
 		return 0
 	}
+	if len(args) >= 2 && args[0] == "inspect" {
+		fmt.Printf("inspecting %s with %s\n", filepath.Base(args[1]), strings.Join(args[2:], " "))
+		fmt.Println(`car: {"name":"Car","base":{"id":"amg-gt3","title":"AMG GT3"},"class":{"id":"gt3","title":"GT"},"physics":"base","keepable":true,"ownSound":true,"sound":"lc26","liveries":["red","blue"],"argv":["x"]}`)
+		fmt.Println("done: it converts")
+		return 0
+	}
 	if len(args) == 3 && args[0] == "needs" {
 		// What a car needs beside it: the names in its needs.txt
 		b, _ := os.ReadFile(filepath.Join(args[2], "needs.txt"))
@@ -124,6 +130,8 @@ func fakeModTool(args []string) int {
 		})
 		os.WriteFile(filepath.Join(os.TempDir(), "left-behind.txt"), []byte("scratch"), 0o644)
 		fmt.Println("temporary files in " + filepath.Base(os.TempDir()))
+		fmt.Println(`fix: {"kind":"idle","from":"0 rpm","to":"1000 rpm","why":"Its engine would stall."}`)
+		fmt.Println("offer: keep-physics")
 	}
 	fmt.Println("==> Reading the source")
 	traceback := func() {
@@ -568,7 +576,7 @@ func TestConvertSaysItsSteps(t *testing.T) {
 	}
 	// A progress past 100% is 100%, and a new step has none yet
 	j := &job{log: newRingLog(10)}
-	hook := s.imports.jobs.converterLines(j, "", nil)
+	hook := s.imports.jobs.converterLines(j, target{}, "", nil)
 	hook("progress: 140% beyond")
 	if p := j.status.Progress; p == nil || p.Percent != 100 || p.What != "beyond" {
 		t.Errorf("progress %+v", p)
@@ -625,7 +633,7 @@ func TestConvertFromAnArchive(t *testing.T) {
 		Folders  []importEntry `json:"folders"`
 	}
 	json.Unmarshal(call(s, http.MethodGet, importsPath, "").Body.Bytes(), &list)
-	if !slices.Equal(list.Features, []string{"items", "upload", "lines", "test"}) {
+	if !slices.Equal(list.Features, []string{"items", "upload", "lines", "test", "options", "inspect", "update"}) {
 		t.Errorf("features %v", list.Features)
 	}
 	var entry *importEntry
