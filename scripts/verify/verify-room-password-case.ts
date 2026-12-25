@@ -1,6 +1,6 @@
 /**
- * A room's password is case-sensitive (room-key.ts hashes it as typed), and the game says so: under both password
- * fields of the Multiplayer panel, and in what a guest is told when the room refuses the password typed.
+ * A room's password is case-sensitive (room-key.ts hashes it as typed), and the game's words say so: the hint for the
+ * password fields, and what a guest is told when the room refuses the password typed.
  *
  *   npx tsx scripts/verify/verify-room-password-case.ts
  */

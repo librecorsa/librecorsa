@@ -4,8 +4,6 @@
  *   - the rule (menu/software-render-notice.ts): shown for a software renderer only, closed for the page load by one
  *     dismissal (every copy at once), back with the next load; nothing is written to storage
  *   - the renderers that count as software (gpu-health.ts classifyRenderer), on the strings browsers report
- *   - the wiring, read from the sources (the screens need a browser to draw): the notice is first in Settings >
- *     Display > Graphics and on the title screen, and it reuses the existing explanation and browser addresses
  * The rule is run; where the notice lands on the page was not looked at in a browser here.
  *
  *   npx tsx scripts/verify/verify-software-notice.ts

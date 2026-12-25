@@ -3,8 +3,7 @@
  * their defaults (compact on a phone-sized screen, full elsewhere; every message), how a save is read (an older save
  * takes this device's default, a junk value too, a saved choice is kept), and what "Penalties only" hides
  * (`src/components/hud/race-messages.ts`): the flags' and race control's notes, "Track clear", the plain off-track
- * state; never a penalty, a warning, a blue flag, a disqualification or a place still owed. The banners read the same
- * functions, and the ACC-Like layout's own banner path is left alone.
+ * state; never a penalty, a warning, a blue flag, a disqualification or a place still owed.
  * Run: npx tsx scripts/verify/verify-race-notices.ts
  */
 import type { RaceControlFeedMessage } from "../../src/types/f1";

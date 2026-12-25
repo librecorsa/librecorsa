@@ -3,7 +3,7 @@
  * src/lib/sim/overtaking-rules.ts): true only for a car whose flaps open under the rules it runs to. A car with the
  * 6-DOF channels says so itself (`f12026.hasDrs`); one without them (the classic engine, replay telemetry) is read by
  * its rules, which a car without flaps does not publish. Replay telemetry drops the channels and keeps the answer; the
- * steering-wheel screen and the touch controls read the same test; and no layout tests the channel flag on its own.
+ * steering-wheel screen reads the same test.
  * Run: npx tsx scripts/verify/verify-car-has-drs.ts
  */
 import type { CarTelemetry, F12026Channels } from "../../src/types/f1";

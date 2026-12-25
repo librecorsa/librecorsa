@@ -6,8 +6,7 @@
  *
  *  - it goes on a coarse pointer (`pointer-coarse`: a phone or a tablet, the same test the touch controls use for a
  *    touch screen) and while the touch driving controls are up (`data-touch-drive` on <html>, set by TouchControls);
- *  - it stays for desktop driving with a mouse, a pad or a wheel, and in the menus, the pause menu, the race results
- *    and the modals, which never use the HUD's glass;
+ *  - it stays for desktop driving with a mouse, a pad or a wheel;
  *  - the Phone HUD keeps its own thinner 74 % plate (#333) rather than the 88 % the blur-less plate takes.
  *
  * The compiled rules are checked against Tailwind itself, not just read as strings, because the 88 % plate and the
