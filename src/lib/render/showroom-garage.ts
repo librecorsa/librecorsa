@@ -409,7 +409,7 @@ export class ShowroomGarage {
     }
 
     // Lights for the car besides the studio lights' film: a soft key from the roof ahead of it, and a fill. The key was
-    // 1.5 straight down: it blew the turntable out white and lit every paint flake as a star, while the flanks stayed dark
+    // 1.5 straight down: it blew the turntable out white, while the flanks stayed dark
     const key = new THREE.DirectionalLight(0xffffff, 0.7);
     key.position.set(3, HALL_H, 6);
     key.target.position.set(0, 0, 0);

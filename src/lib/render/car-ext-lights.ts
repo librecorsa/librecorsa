@@ -531,7 +531,7 @@ export class CarExtLights {
         let clone: THREE.MeshStandardMaterial;
         let owned = true;
         if (alreadyOwnedRigClone && !slot.needsPhysicalLens) {
-          // Mutate CarExtMaterials' per-rig clone in place so shader hooks (flakes/iridescence/exhaust heat) stay intact
+          // Mutate CarExtMaterials' per-rig clone in place so shader hooks (colour shift/iridescence/exhaust heat) stay intact
           clone = slot.original;
           owned = false;
         } else if (slot.needsPhysicalLens) {
