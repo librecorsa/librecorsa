@@ -120,25 +120,41 @@ export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTr
     dispose: () => {
       if (startTimer !== null) clearTimeout(startTimer);
       startTimer = null;
+      const pending = [...listeners];
       listeners.clear();
       for (const w of waiting.values()) w.fail("The simulation worker was closed");
       waiting.clear();
+      let notified = false;
+      const notifyDisconnected = () => {
+        if (notified) return;
+        notified = true;
+        const ev: SimEvent = { type: "ffb", hidReady: false, device: null, hidDisconnected: true };
+        for (const listener of pending) listener(ev);
+      };
       // A second call while the first waits for the wheel stop leaves the ending to it
-      if (closed) return;
+      if (closed) {
+        notifyDisconnected();
+        return;
+      }
       closed = true;
       if (failed !== null) {
         worker.terminate();
+        notifyDisconnected();
         return;
       }
       // A wheel driven from the worker keeps its last force unless the worker stops it: terminating at once would
-      // drop the stop unrun (a terminated worker runs none of its queued messages). The worker answers the ping
-      // after both commands, so it ends on that answer, or after DISPOSE_STOP_WAIT_MS if none comes
+      // drop the stop unrun (a terminated worker runs none of its queued messages). Wait for both the ping reply and
+      // the async hidDisconnected reply (so any wheelFfb.attachWorker(null) handoff completes immediately instead of
+      // timing out after 1.5 s), bounded by DISPOSE_STOP_WAIT_MS
       let ended = false;
+      let gotPong = false;
+      let gotHidDisconnected = false;
       const end = () => {
         if (ended) return;
         ended = true;
         clearTimeout(timer);
         worker.terminate();
+        notifyDisconnected();
       };
       const timer = setTimeout(end, DISPOSE_STOP_WAIT_MS);
       try {
@@ -146,7 +162,13 @@ export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTr
         worker.postMessage({ type: "ffb", op: "hidDisconnect" } satisfies SimCommand);
         const id = nextId++;
         worker.onmessage = (e: MessageEvent<SimEvent>) => {
-          if (e.data.type === "pong" && e.data.id === id) end();
+          if (e.data.type === "pong" && e.data.id === id) {
+            gotPong = true;
+          } else if (e.data.type === "ffb" && (("hidDisconnected" in e.data && e.data.hidDisconnected) || "hidFallback" in e.data)) {
+            gotHidDisconnected = true;
+            notifyDisconnected();
+          }
+          if (gotPong && gotHidDisconnected) end();
         };
         worker.onerror = end;
         worker.postMessage({ type: "ping", id } satisfies SimCommand);

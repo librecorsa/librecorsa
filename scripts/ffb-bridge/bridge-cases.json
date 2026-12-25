@@ -58,6 +58,7 @@
     { "msg": { "t": "test" }, "line": "T 1" },
     { "msg": { "t": "test", "inv": "yes" }, "line": "T 1" },
     { "msg": { "t": "tel", "port": 20777, "d": {} }, "line": null },
+    { "msg": { "t": "release" }, "line": null },
     { "msg": "F 1", "line": null },
     { "msg": null, "line": null }
   ],

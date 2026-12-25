@@ -144,6 +144,11 @@ export function helperLineOf(msg: unknown): string | null {
   return null;
 }
 
+/** Whether a page message asks the bridge to let go of the wheel at once (e.g. switching to WebHID) */
+export function isReleaseMessage(msg: unknown): boolean {
+  return typeof msg === "object" && msg !== null && (msg as { t?: unknown }).t === "release";
+}
+
 /** After the helper failed, the next force from the page opens the wheel again once this long has passed (ms) */
 export const HELPER_RETRY_MS = 10_000;
 /**
@@ -166,6 +171,177 @@ export const mayStartHelper = (nowMs: number, failedAtMs: number, test: boolean)
 /** Whether a running helper should let go of the wheel: no force for HELPER_IDLE_MS and no direction test in hand */
 export const shouldRelease = (nowMs: number, lastForceMs: number, testHoldUntilMs: number): boolean =>
   nowMs - lastForceMs >= HELPER_IDLE_MS && nowMs >= testHoldUntilMs;
+
+/** Minimal handle to a spawned wheel helper process */
+export interface BridgeHelperHandle {
+  writeLine(line: string): void;
+  kill(): void;
+}
+
+export interface BridgeControllerDeps {
+  telemetryOnly: boolean;
+  now?: () => number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  spawnHelper: (callbacks: { onStatus: (next: HelperStatus) => void; onExit: (why: string) => void }) => BridgeHelperHandle;
+  onStatus: (status: BridgeStatus) => void;
+  onTelemetry?: (port: unknown, d: unknown) => void;
+  onLog?: (message: string) => void;
+  onShutdownExit?: () => void;
+}
+
+export interface BridgeController {
+  getStatus(): BridgeStatus;
+  getHelperStatus(): HelperStatus;
+  onMessage(text: string): void;
+  releaseHelper(): void;
+  onIdleTick(): void;
+  onClientGone(): void;
+  shutdown(): void;
+}
+
+/** Before the page sends force (or after the wheel was let go): the browser shows "waiting for the wheel" */
+const WAITING_STATUS: HelperStatus = { ok: false, device: null, axes: 0, error: null };
+
+/**
+ * Helper lifecycle controller shared by `scripts/ffb-bridge/ffb-bridge.ts` and `scripts/verify/verify-ffb-bridge.ts`.
+ * Owns helper start, `{ t: "release" }` immediate release, idle release, 1 s kill fallback, and queued direction tests.
+ */
+export function createBridgeController(deps: BridgeControllerDeps): BridgeController {
+  const now = deps.now ?? (() => Date.now());
+  const setTimer =
+    deps.setTimer ??
+    ((fn: () => void, ms: number) => {
+      const t = setTimeout(fn, ms);
+      t.unref?.();
+      return t;
+    });
+
+  let helperStatus: HelperStatus = deps.telemetryOnly
+    ? { ok: false, device: null, axes: 0, error: TELEMETRY_ONLY_MESSAGE }
+    : WAITING_STATUS;
+  let status: BridgeStatus = bridgeStatus(helperStatus);
+  let shuttingDown = false;
+  let helperFailedAtMs = -Infinity;
+  let helper: BridgeHelperHandle | null = null;
+  let releasing: BridgeHelperHandle | null = null;
+  let lastForceMs = 0;
+  let testHoldUntilMs = 0;
+  let testAfterRelease: string | null = null;
+
+  const setStatus = (next: HelperStatus) => {
+    helperStatus = next;
+    status = bridgeStatus(next);
+    deps.onStatus(status);
+  };
+
+  const toHelper = (line: string) => {
+    helper?.writeLine(line);
+  };
+
+  const helperExited = (h: BridgeHelperHandle, why: string) => {
+    if (helper !== h) return;
+    helper = null;
+    if (shuttingDown) {
+      deps.onShutdownExit?.();
+      return;
+    }
+    if (releasing === h) {
+      releasing = null;
+      setStatus(WAITING_STATUS);
+      deps.onLog?.("Let go of the wheel: no force from the page. It opens again with the next one.");
+      if (testAfterRelease !== null) {
+        const line = testAfterRelease;
+        testAfterRelease = null;
+        startHelper(true);
+        toHelper(line);
+      }
+      return;
+    }
+    helperFailedAtMs = now();
+    // The helper's own reason when it gave one (busy, no wheel, refused): the game words it from its code
+    if (status.ok || !status.error || status.code === "opening") {
+      setStatus({ ok: false, device: null, axes: 0, error: "The bridge's wheel helper stopped" });
+    }
+    deps.onLog?.(
+      `Force-feedback helper ${why}: no force feedback for now. Telemetry still goes out; the wheel is tried again ` +
+        `${HELPER_RETRY_MS / 1000} s from now if the game still sends force. Ctrl+C to stop.`
+    );
+  };
+
+  const startHelper = (test: boolean) => {
+    if (helper || deps.telemetryOnly || shuttingDown || !mayStartHelper(now(), helperFailedAtMs, test)) return;
+    let handle: BridgeHelperHandle | null = null;
+    const h = deps.spawnHelper({
+      onStatus: (next) => {
+        if (helper !== handle) return;
+        setStatus(next);
+      },
+      onExit: (why) => {
+        if (handle) helperExited(handle, why);
+      },
+    });
+    handle = h;
+    helper = h;
+    setStatus({ ok: false, device: null, axes: 0, error: "Opening the wheel" });
+  };
+
+  const releaseHelper = () => {
+    if (!helper || releasing === helper) return;
+    const h = helper;
+    releasing = h;
+    testHoldUntilMs = 0;
+    lastForceMs = 0;
+    toHelper("Q");
+    setTimer(() => {
+      if (helper === h) h.kill();
+    }, 1000);
+  };
+
+  return {
+    getStatus: () => status,
+    getHelperStatus: () => helperStatus,
+    releaseHelper,
+    onIdleTick: () => {
+      if (!helper || releasing === helper || !shouldRelease(now(), lastForceMs, testHoldUntilMs)) return;
+      releaseHelper();
+    },
+    onClientGone: () => {
+      toHelper("Z");
+    },
+    shutdown: () => {
+      shuttingDown = true;
+      if (!helper) {
+        deps.onShutdownExit?.();
+        return;
+      }
+      toHelper("Q");
+      setTimer(() => deps.onShutdownExit?.(), 600);
+    },
+    onMessage: (text: string) => {
+      let msg: { t?: string; port?: number; d?: unknown };
+      try {
+        msg = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (isReleaseMessage(msg)) {
+        releaseHelper();
+        return;
+      }
+      if (msg.t === "f") {
+        lastForceMs = now();
+        startHelper(false);
+      } else if (msg.t === "test") {
+        testHoldUntilMs = now() + TEST_HOLD_MS;
+        startHelper(true);
+      }
+      const line = helperLineOf(msg);
+      if (line !== null && msg.t === "test" && helper !== null && releasing === helper) testAfterRelease = line;
+      else if (line !== null) toHelper(line);
+      else if (msg.t === "tel") deps.onTelemetry?.(msg.port, msg.d);
+    },
+  };
+}
 
 // ---- Shared relay contracts (port, telemetry host/payload, HTTP status)
 
