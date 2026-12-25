@@ -2671,7 +2671,7 @@ export class AiOpponentField implements AiRace {
     this.callWeatherStops();
     this.updateYellows(dt);
     if (!this.room) this.updateVsc(dt);
-    if (!this.room) this.updateWetDrs();
+    this.updateWetDrs();
     this.updateSlowCars(dt);
     this.sessionCalm.update(dt);
     // Every car asks about every other whether it is a hazard: in the planning pass, where no car moves, the answer is
@@ -5030,6 +5030,8 @@ export class AiOpponentField implements AiRace {
   private readonly vsc = new VscController();
   /** External VSC state synced from a private room race (`RoomAiDrivers`) */
   private roomVscActive = false;
+  /** A private room's race is neutralised (a full-course yellow or a red flag): the overtaking aids are closed */
+  public roomNeutralised = false;
 
   public get vscActive(): boolean {
     return this.vsc.active || this.roomVscActive;
@@ -5235,7 +5237,7 @@ export class AiOpponentField implements AiRace {
     if (this.rollingFormation) return true;
     if (sim.overtakingRules === 'drs-rear' && this.phase === 'racing' && this.wetDrsLockout.locked) return true;
     if (!this.lockAidsInYellow || this.phase !== 'racing') return false;
-    if (this.vscActive) return true;
+    if (this.vscActive || this.roomNeutralised) return true;
     if (this.yellowS.length === 0) return false;
     const run = this.fieldSimOf(sim);
     const car = this.cars.find((c) => c.sim === run);
@@ -5245,8 +5247,9 @@ export class AiOpponentField implements AiRace {
   /** Tracks wet-to-dry DRS re-enable countdown for 2011–2025 rear-flap DRS races */
   private updateWetDrs(): void {
     if (this.phase !== 'racing' || this.rollingFormation) return;
-    const player = this.cars.find((c) => c.isPlayer);
-    if (player?.sim.overtakingRules !== 'drs-rear') return;
+    // (in a room's race the AI cars' own: the field may have no player of its own)
+    const flapped = this.room ? this.cars.find((c) => c.sim.overtakingRules === 'drs-rear') : this.cars.find((c) => c.isPlayer);
+    if (flapped?.sim.overtakingRules !== 'drs-rear') return;
     const dryEnough = isRearFlapAllowedInWet(this.environment.weather.wetness);
     const ev = this.wetDrsLockout.update(dryEnough, this.leaderLapsCompleted());
     if (!ev) return;

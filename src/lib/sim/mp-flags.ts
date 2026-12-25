@@ -240,6 +240,9 @@ export function flagCarsOf(track: FlagTrack, peers: readonly InterpolatedPeerSta
 
 const byRace = new WeakMap<object, MultiplayerFlags>();
 
+/** The player's yellow flag is up in this race (`flagMultiplayerRace`'s, as of its last frame) */
+export const mpYellowUp = (race: object): boolean => byRace.get(race)?.yellow ?? false;
+
 /**
  * One frame of a race between people: judges the cars ahead and puts the flag and its messages on the race's status
  * (`yellow`, `raceControl`), where the HUD shows an AI race's. The state is kept per race object.

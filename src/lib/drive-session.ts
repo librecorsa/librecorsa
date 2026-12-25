@@ -133,7 +133,7 @@ import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
 import { followPlacements, V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
 import { aiTrackJson, V4FieldLink } from "@/lib/v4-field-link";
-import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
+import { requiresTwoDryCompounds, resolveRaceRules, roomLocksAidsInYellow } from "@/lib/sim/race-rules";
 import { raceOpponentCap, rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
 import { raceSetupFor } from "@/lib/sim/session-race-setup";
 import { applySpeedLimiter, JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
@@ -266,6 +266,7 @@ import { prepareCarSurfaceNow, resetCarSurface, setCarSurfaceRain, updateCarSurf
 import { circuitWaterCount, resetCircuitWater, setCircuitWater } from "@/lib/render/circuit-water";
 import {
   isRainCompound,
+  isRearFlapAllowedInWet,
   recommendedCompound,
   wetnessFromWater,
 } from "@/lib/sim/wet-tyres";
@@ -2371,6 +2372,7 @@ export class DriveSession {
           },
           get aidsLocked() {
             const race = raceNow();
+            if (race.kind === "mp") return race.race.aidsLockedFor(self.overtakingRules, roomLocksAidsInYellow(vehicleModelSpec(vehicle).classId, race.race.start.rules?.preset));
             return race.kind === "ai" ? (race.field.aidsLockedFor?.(self) ?? false) : false;
           },
         };
@@ -11202,6 +11204,7 @@ export class DriveSession {
           if (physics.telemetry.race && mpFrame.phase === "racing" && !mpRace.spectating && !mpRace.selfRetired) {
             flagMultiplayerRace(mpRace, physics.telemetry.race, track, tailPeers, dtSeconds, mpFrame.raceTimeS, otc.trackS, (v, s) => vehicleOwnSpeedMs(track, v, s));
           }
+          if (!mpRace.spectating) mpRace.aidsTick(physics.overtakingRules, isRearFlapAllowedInWet(trackEnv.weather.wetness));
         }
       });
       // A tail that waits has this frame's room AI cars: they are drawn as the last one left them
