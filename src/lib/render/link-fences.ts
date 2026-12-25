@@ -14,7 +14,8 @@
  * compile-slices.ts, three's compileAsync) then waits for these the same way, with the page alive meanwhile.
  *
  * One at a time, the last one asked for first: the graphics process links in the order it is told to and draws nothing
- * meanwhile, so a circuit's hundred links sent at once would hold up both the picture and a car picked after them.
+ * meanwhile, so a circuit's hundred links sent at once would hold up both the picture and a car picked after them. One
+ * that has waited for 3 s gets every second turn, or the hundred asked after it would leave it for the end.
  * Whoever can't wait (three's draw with a program made in it) asks for the result as before: that program goes at once
  * and the page waits for it, as it did for all of them.
  *
@@ -24,6 +25,8 @@
 export interface LinkFences {
   /** Programs waiting for their turn, the one being linked included */
   readonly waiting: number;
+  /** When the last links were done (the page's clock, ms): a wait for many goes on for as long as this moves */
+  readonly lastDoneMs: number;
   /** The fences stayed silent: links are waited for where they are asked about, as without this file */
   readonly gaveUp: boolean;
 }
@@ -47,10 +50,14 @@ const QUICK_ROUND_MS = 30;
 const MAX_ROUND = 8;
 /** ... and in a background tab, whose timers come once a second: nothing is on screen to keep smooth */
 const HIDDEN_ROUND = 16;
+/** A link asked for this long ago is not left behind those asked after it (ms) */
+const WAITED_LONG_MS = 3000;
 
 interface Link {
   program: WebGLProgram;
   state: "queued" | "sent" | "done";
+  /** When it was asked for (ms) */
+  at: number;
 }
 
 const installed = new WeakMap<object, LinkFences>();
@@ -86,6 +93,9 @@ export function installLinkFences(
   /** Shaders whose compile waits for their program's turn */
   const uncompiled = new WeakSet<WebGLShader>();
   let silent = 0;
+  let lastDoneMs = 0;
+  /** The last turn went to one that had waited long: the next is the newest's again */
+  let oldTurn = false;
   let gaveUp = false;
   const own = {
     getExtension: gl.getExtension.bind(gl),
@@ -135,7 +145,9 @@ export function installLinkFences(
       return;
     }
     const n = Math.min(env.hidden() ? HIDDEN_ROUND : round, queue.length);
-    sent = queue.splice(queue.length - n, n).reverse();
+    const old = env.now() - queue[0].at > WAITED_LONG_MS && !oldTurn ? 1 : 0;
+    sent = [...queue.splice(0, old), ...queue.splice(Math.max(0, queue.length - (n - old)), n - old).reverse()];
+    oldTurn = old > 0 && n === 1;
     for (const l of sent) send(l);
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
@@ -162,6 +174,7 @@ export function installLinkFences(
         l.state = "done";
         links.delete(l.program);
       }
+      lastDoneMs = env.now();
       round = took < QUICK_ROUND_MS ? Math.min(MAX_ROUND, round * 2) : 1;
       sent = [];
       next();
@@ -196,7 +209,7 @@ export function installLinkFences(
       for (const s of shadersOf.get(program) ?? []) compileNow(s);
       return own.linkProgram(program);
     }
-    const link: Link = { program, state: "queued" };
+    const link: Link = { program, state: "queued", at: env.now() };
     links.set(program, link);
     queue.push(link);
     start();
@@ -253,6 +266,9 @@ export function installLinkFences(
   const fences: LinkFences = {
     get waiting() {
       return queue.length + sent.length;
+    },
+    get lastDoneMs() {
+      return lastDoneMs;
     },
     get gaveUp() {
       return gaveUp;

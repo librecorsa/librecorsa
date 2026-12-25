@@ -716,7 +716,10 @@ const CIRCUIT_LOOKS_AFTER_MS = 3000;
 const BACKGROUND_LINKS = 3;
 /** ... and in Firefox, only once the menu has been left alone for this long (ms) */
 const BACKGROUND_LINKS_IDLE_MS = 700;
-/** The longest the loading or a graphics cover waits for programs it made to link off the main thread (ms) */
+/**
+ * The longest the loading or a graphics cover waits for programs it made to link off the main thread (ms). In Firefox,
+ * where they link one after another, from the last one done
+ */
 const LINK_WAIT_MAX_MS = 30_000;
 /**
  * The longest a graphics switch's cover waits for the physical sky it made to take over (ms): past it (a precompute
@@ -3260,7 +3263,10 @@ export class DriveSession {
     // Firefox: its links waited for through fences, before the first program (link-fences.ts)
     if (!prepared && leverOn("fences")) installLinkFences(renderer.getContext() as WebGL2RenderingContext);
     /** ... and so one after another, the picture standing meanwhile: slow, but never on the page's own time */
-    const linksInTurn = !prepared && linkFencesOf(renderer.getContext()) !== null;
+    const linkFences = prepared ? null : linkFencesOf(renderer.getContext());
+    const linksInTurn = linkFences !== null;
+    /** When a link was last done there: the limits below end a wait that gets nowhere, not one for a hundred links in turn */
+    const lastLinkMs = () => linkFences?.lastDoneMs ?? 0;
     // `?profile`: the programs it links from here on (a prepared renderer is counted where it was made)
     if (!prepared) countContext(renderer.getContext());
     // `?perf=1`: which of its calls the page stood in, for the load report's long frames
@@ -4772,7 +4778,7 @@ export class DriveSession {
       let programs = renderer.info.programs?.length ?? 0;
       // One that stops getting anywhere is given up on (the frames compile what is left)
       stopGlCarCompileWatchdog?.();
-      const watchdog = createCompileWatchdog(() => disposed, () => lastProgressMs, RELIGHT_GIVE_UP_MS);
+      const watchdog = createCompileWatchdog(() => disposed, () => Math.max(lastProgressMs, lastLinkMs()), RELIGHT_GIVE_UP_MS);
       stopGlCarCompileWatchdog = watchdog.stop;
       const work = viewCompile()
         .then(() => (stop() ? undefined : compileShadowCasters(renderer, scene, all, { target, stop, only: root, progress: () => void (lastProgressMs = performance.now()) }, shadowDepthKeep)))
@@ -7988,8 +7994,8 @@ export class DriveSession {
      * reports itself done (a lost context) is left to its draw rather than holding the loading or a cover for ever
      */
     const linksDone = async (made: readonly LinkingProgram[], stop: () => boolean, eachFrame?: () => void): Promise<void> => {
-      const until = performance.now() + LINK_WAIT_MAX_MS;
-      while (made.some((p) => p.isReady && !p.isReady()) && !stop() && performance.now() < until) {
+      const from = performance.now();
+      while (made.some((p) => p.isReady && !p.isReady()) && !stop() && performance.now() < Math.max(from, lastLinkMs()) + LINK_WAIT_MAX_MS) {
         eachFrame?.();
         await afterPaint();
       }
@@ -8758,7 +8764,7 @@ export class DriveSession {
       // A compile that stops getting anywhere (a context lost meanwhile polls for ever) is given up on: the frames do
       // the rest. The pieces' compile counts from its last piece, the whole one from its start
       stopRelightingWatchdog?.();
-      const watchdog = createCompileWatchdog(() => disposed, () => lastProgressMs, RELIGHT_GIVE_UP_MS);
+      const watchdog = createCompileWatchdog(() => disposed, () => Math.max(lastProgressMs, lastLinkMs()), RELIGHT_GIVE_UP_MS);
       stopRelightingWatchdog = watchdog.stop;
       relighting = Promise.race([compiled, watchdog.promise])
         .then(

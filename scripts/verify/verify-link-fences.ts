@@ -165,15 +165,15 @@ async function main() {
   });
 
   console.log("== The links");
-  await check("twenty programs asked for in one task link one at a time, the last first, and the page stands for none", () => {
+  await check("ten programs asked for in one task link one at a time, the last first, and the page stands for none", () => {
     const w = browser();
     const f = installLinkFences(w.gl, w.env)!;
-    const programs = Array.from({ length: 20 }, (_, i) => w.make(`p${i}`));
+    const programs = Array.from({ length: 10 }, (_, i) => w.make(`p${i}`));
     assert.equal(w.b.order.length, 0, "nothing goes before the task is over");
     assert.ok(programs.every((p) => !w.done(p)));
-    assert.equal(f.waiting, 20);
+    assert.equal(f.waiting, 10);
     let most = 0;
-    for (let t = 0; t < 20 * 300; t += 4) {
+    for (let t = 0; t < 10 * 300; t += 4) {
       w.run(t);
       most = Math.max(most, programs.filter((p) => p.linkedAt !== undefined && p.linkedAt > w.b.now).length);
       for (const p of programs) {
@@ -188,6 +188,26 @@ async function main() {
     assert.equal(w.b.stood, 0);
     assert.equal(f.waiting, 0);
     assert.equal(w.b.timers.length, 0, "no timer left over");
+  });
+  await check("the first asked for are not left for the end by a hundred asked after them, nor a car picked by those that wait", () => {
+    const w = browser();
+    installLinkFences(w.gl, w.env);
+    const sky = Array.from({ length: 4 }, (_, i) => w.make(`sky${i}`));
+    const circuit = Array.from({ length: 100 }, (_, i) => w.make(`c${i}`));
+    let skyDone = 0;
+    while (!sky.every(w.done)) {
+      w.run(w.b.now + 16);
+      skyDone = w.b.now;
+    }
+    assert.ok(skyDone < 6000, `the first four done after ${skyDone} ms`);
+    // A car picked now, everything else having waited long: every second turn is its
+    const from = w.b.now;
+    const car = Array.from({ length: 6 }, (_, i) => w.make(`car${i}`));
+    while (!car.every(w.done)) w.run(w.b.now + 16);
+    assert.ok(w.b.now - from < 13.5 * 260, `the car's six done after ${w.b.now - from} ms`);
+    w.run();
+    assert.ok(circuit.every((p) => w.done(p) && p.links === 1));
+    assert.equal(w.b.stood, 0);
   });
   await check("quick ones go up to eight together, and one at a time again after a slow round", () => {
     const w = browser({ linkMs: 1 });
@@ -243,6 +263,24 @@ async function main() {
     const p = w.make("a");
     assert.equal(w.gl.getProgramParameter(p as unknown as WebGLProgram, LINK_STATUS), true);
     assert.deepEqual(w.b.order, ["a"]);
+  });
+
+  await check("it tells when a link was last done, so that a wait for a hundred of them is not taken for a stuck one", () => {
+    const w = browser();
+    const f = installLinkFences(w.gl, w.env)!;
+    const programs = Array.from({ length: 140 }, (_, i) => w.make(`p${i}`));
+    let longest = 0;
+    let last = 0;
+    while (f.waiting > 0) {
+      w.run(w.b.now + 16);
+      if (f.lastDoneMs !== last) {
+        longest = Math.max(longest, f.lastDoneMs - last);
+        last = f.lastDoneMs;
+      }
+    }
+    assert.ok(programs.every(w.done));
+    assert.ok(w.b.now > 30_000, "longer in all than any one wait has");
+    assert.ok(longest < 300, `${longest} ms between two`);
   });
 
   console.log("== Let go meanwhile");
