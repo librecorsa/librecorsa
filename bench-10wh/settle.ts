@@ -27,20 +27,35 @@ const ribbon = (name: string, surface: string, r0: number, r1: number, cols: num
 ribbon('Track_Collider_Road', '', -8, 8, 10); ribbon('Track_Surface_runoff', 'runoff', 8, 18, 5); ribbon('Track_Surface_runoff2', 'runoff', -18, -8, 5);
 ribbon('Track_Collider_Wall_L', 'wall', 19, 19.01, 1, 1.2); ribbon('Track_Collider_Wall_R', 'wall', -19, -19.01, 1, 1.2);
 const link: any = { pose: () => null, leadS: 0, place: () => {}, capMs: new Float64Array(20).fill(NaN), biasM: new Float64Array(20).fill(NaN), frame() {}, dispose() {}, setHold() {}, startRaceClock() {}, recoverable: () => false, carFlags: new Uint32Array(20), carFuelKg: new Float32Array(20).fill(20), onIncident: null, retire() {}, setDriver() {}, snapshotSlots: 0, pits: 'lacking', carPitState: new Uint8Array(20), pitRequest: () => true, pitCancel() {}, setCarFuel() {}, snapshotSave() {}, snapshotHeld: () => false, snapshotRestore: () => true, prepareSnapshots() {} };
-const out: Record<string, number[]> = {}; const time = <T,>(k: string, f: () => T): T => { const t = performance.now(); const r = f(); (out[k] ??= []).push(performance.now() - t); return r; };
-for (const [car, make] of [['gt3', createAmgGt3Sim], ['lc26', createLc26Sim]] as const) for (let rep = 0; rep < 4; rep++) {
-  clearSettleMemo();
-  const base = time(`${car} one car made`, () => make(track, root));
-  time(`${car} put on a hot lap`, () => base.resetToStartGrid(true, 0, undefined, false, true));
-  time(`${car} again`, () => base.resetToStartGrid(true, 0, undefined, false, true));
-  for (const n of [5, 19]) for (const standing of [true, false]) {
-    clearSettleMemo(); const before = settleMemoStats().misses;
-    const field = time(`${car} ${n} AI cars, field built (${standing ? 'standing' : 'rolling'})`, () => { const player = V4FieldPlayerCar.ofPlayer(base, link, base, () => undefined), defs = aiDriversFor(n); const cars = defs.map((_, i) => V4FieldCar.of(base, i + 1, link)); return new V4AiField(link, track, player, defs, new TrackEnvironment(track), cars, 80, { info() {} }); });
-    time(`${car} ${n} AI cars, lined up (${standing ? 'standing' : 'rolling'})`, () => field.startRace(standing));
-    if (rep === 3) console.log(`${mode} ${car} ${n} ${standing}: ${settleMemoStats().misses - before} settles run, on colliders ${base.onTrackColliders}, refused ${settleMemoStats().refused}`);
-    time(`${car} ${n} AI cars, race again (${standing ? 'standing' : 'rolling'})`, () => field.startRace(standing));
-    time(`${car} ${n} AI cars, a new field on the same grid (${standing ? 'standing' : 'rolling'})`, () => { const player = V4FieldPlayerCar.ofPlayer(base, link, base, () => undefined), defs = aiDriversFor(n); const cars = defs.map((_, i) => V4FieldCar.of(base, i + 1, link)); new V4AiField(link, track, player, defs, new TrackEnvironment(track), cars, 80, { info() {} }).startRace(standing); });
+
+// What a car lined up again starts its settle with that it did not the first time, and where it ends up
+type Flat = Map<string, unknown>;
+const flat = (o: any): Flat => { const m: Flat = new Map(), seen = new Set<object>(); const go = (v: any, p: string) => {
+  if (typeof v === 'function' || typeof v === 'symbol') return; if (v === null || typeof v !== 'object') { m.set(p, v); return; }
+  if (seen.has(v)) return; seen.add(v); if (p === '.ground' || p === '.walls') return;
+  if (ArrayBuffer.isView(v)) { const a = v as any; for (let i = 0; i < a.length; i++) m.set(`${p}[${i}]`, a[i]); return; }
+  if (v instanceof Map || v instanceof Set) { let i = 0; for (const x of v as any) go(x, `${p}{${i++}}`); return; }
+  for (const k of Object.keys(v)) go(v[k], Array.isArray(v) ? `${p}[${k}]` : `${p}.${k}`); };
+  go(o, ''); return m; };
+let seenAt: Map<string, Flat>[] = []; let round = -1;
+(globalThis as any).__settle = (car: object, inputs: number[]) => { if (round >= 0) { const k = inputs.slice(0, 3).join(); if (!seenAt[round].has(k)) seenAt[round].set(k, flat(car)); } };
+const poseOf = (c: any) => { const q = c.worldQuaternion, p = c.worldPosition; return [p.x, p.y, p.z, Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)), c.vxMs]; };
+for (const [car, make] of [['gt3', createAmgGt3Sim], ['lc26', createLc26Sim]] as const) for (const standing of [true, false]) for (const driven of [false, true]) {
+  clearSettleMemo(); seenAt = []; round = -1;
+  const base = make(track, root);
+  const player = V4FieldPlayerCar.ofPlayer(base, link, base, () => undefined), defs = aiDriversFor(5);
+  const cars = defs.map((_, i) => V4FieldCar.of(base, i + 1, link));
+  const field: any = new V4AiField(link, track, player, defs, new TrackEnvironment(track), cars, 80, { info() {} }, 11);
+  const slots = () => new Map<number, number[]>(field.cars.map((c: any) => [c.gridSlot, poseOf(c.sim)]));
+  const poses: Map<number, number[]>[] = [];
+  for (round = 0; round < 3; round++) {
+    seenAt.push(new Map()); clearSettleMemo(); field.startRace(standing); poses.push(slots());
+    if (driven) for (const c of field.cars) for (let f = 0; f < 30; f++) { const s = track.getSampleAtDistance((300 + f) % L); (c.sim as any).followExternalPose({ pos: [s.position.x, s.position.y, s.position.z], quat: [0, 0.3, 0, 0.954], vel: [10, 0, 40], yawRate: 0.1, steerAngle: 0.02, speedKmh: 150, rpm: 9000, throttle: 0.8, brake: 0, gear: 4, wheelSpinRad: [1, 2, 3, 4], wheelHubY: [s.position.y + 0.33, s.position.y + 0.33, s.position.y + 0.33, s.position.y + 0.33], valid: true, flags: 0 }, 1 / 60); }
   }
+  const tag = `${car} ${standing ? 'standing' : 'rolling'}${driven ? ', driven between' : ''}`;
+  console.log(`== ${tag}: grid slots ${[...poses[0].keys()].join()}`);
+  for (const r of [1, 2]) { let same = 0, max = 0, n = 0; for (const [k, p] of poses[r]) { const q = poses[0].get(k); if (!q) continue; n++; if (p.every((x, i) => Object.is(x, q[i]))) same++; max = Math.max(max, ...p.map((x, i) => Math.abs(x - q[i]))); } console.log(`   round ${r}: ${same} of ${n} cars end in the first round's place bit for bit (furthest ${max.toExponential(2)})`); }
+  for (const r of [1, 2]) { const by = new Map<string, [number, unknown, unknown]>(); let at = 0; for (const [k, b] of seenAt[r]) { const a = seenAt[0].get(k); if (!a) continue; at++; for (const p of new Set([...a.keys(), ...b.keys()])) if (!Object.is(a.get(p), b.get(p))) { const e = by.get(p); if (e) e[0]++; else by.set(p, [1, a.get(p), b.get(p)]); } }
+    console.log(`   round ${r}: ${seenAt[r].size} settles, ${at} at a place of round 0, ${by.size} values differ before them`);
+    if (r === 1) for (const [p, [n, a, b]] of [...by].slice(0, 90)) console.log(`      ${n}x ${p}: ${String(a)} -> ${String(b)}`); }
 }
-// (the first round warms the JIT)
-for (const [k, v] of Object.entries(out)) { const w = v.slice(1).sort((a, b) => a - b); console.log(`${mode.padEnd(4)} ${k.padEnd(62)} ${w[w.length >> 1].toFixed(0).padStart(6)} ms (${w[0].toFixed(0)}-${w.at(-1)!.toFixed(0)}), first ${v[0].toFixed(0)}`); }

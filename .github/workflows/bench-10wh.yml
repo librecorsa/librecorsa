@@ -20,7 +20,9 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: "24" }
       - run: cd old && npm ci --ignore-scripts && node node_modules/esbuild/install.js
-      - name: Times
+      - name: What differs
         run: |
           mkdir -p site && curl -sSf -o site/track_data.json "$(node -p 'JSON.parse(require("fs").readFileSync("old/scripts/site/dev-content.json")).origin.replace(/\/+$/,"")')/tracks/rwanda_official/track_data.json"
-          sed "s#SRC/#$PWD/old/src/#" bench/bench-10wh/settle.ts > old/bench-settle.ts; (cd old && npx esbuild bench-settle.ts --bundle --platform=node --format=cjs --alias:@=./src --outfile=bench-settle.cjs --log-level=error); node --cpu-prof --cpu-prof-name=old.cpuprofile old/bench-settle.cjs old | tee -a "$GITHUB_STEP_SUMMARY"; node -e 'const p=JSON.parse(require("fs").readFileSync("old.cpuprofile"));const by=new Map(p.nodes.map(n=>[n.id,n]));const self={};p.samples.forEach((s,i)=>{const n=by.get(s).callFrame;const k=n.functionName+":"+n.lineNumber;self[k]=(self[k]||0)+p.timeDeltas[i]});Object.entries(self).sort((a,b)=>b[1]-a[1]).slice(0,30).forEach(([k,v])=>console.log("prof",(v/1000).toFixed(0).padStart(7),"ms",k))'
+          sed -i 's#^  const none = { applied: false, store: () => {} };#  (globalThis as any).__settle?.(car, inputs);\n&#' old/src/lib/sim/f12026-car/settle-memo.ts
+          grep -c __settle old/src/lib/sim/f12026-car/settle-memo.ts
+          sed "s#SRC/#$PWD/old/src/#" bench/bench-10wh/settle.ts > old/bench-settle.ts; (cd old && npx esbuild bench-settle.ts --bundle --platform=node --format=cjs --alias:@=./src --outfile=bench-settle.cjs --log-level=error); node old/bench-settle.cjs old
