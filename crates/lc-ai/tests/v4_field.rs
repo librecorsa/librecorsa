@@ -11,6 +11,7 @@
 //! - A driven car that runs dry coasts to a stop and retires, out of the others' way; fuelled before it stops, it drives
 //!   on (V4).
 //! - A car taken from a kept settle, or settled ahead on any number of threads, is the one its spawn settles.
+//! - Two converted cars under the one code they share, one after the other at the same spot: each its own physics.
 //! - Cars withdrawn from a race that is over leave the next drive as retired ones do.
 //! - On the page's racecraft, a car let back to its line from wide keeps out of a car overlapping it there (V4).
 
@@ -875,6 +876,67 @@ fn a_car_told_something_else_is_settled_anew() {
     // The same car at another grid place is the same car
     spawn_all(&mut w, &[SpawnPlace { car_idx: 4, ..p }]);
     assert_eq!(w.settled_cars(), others.len() + 1);
+}
+
+/// The page registers every converted car under one code (1000, `MOD_VEHICLE_CODE`), each over the one before it.
+#[test]
+fn a_code_registered_again_spawns_the_car_it_is_now() {
+    const MOD: u32 = 1000;
+    let amg: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(lc_sim::config::builtin::builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
+    let car = |mass_kg: f64, fuel_kg: f64, flow: f64, tyres: &str| {
+        let mut config = amg.clone();
+        config["chassis"]["totalMassKg"] = mass_kg.into();
+        format!(r#"{{"config":{config},"garage":{{"fuel_default_kg":{fuel_kg}}},"fuel":{{"fuelFlowKgS":{flow}}},"tyreConstruction":"{tyres}"}}"#)
+    };
+    let first = car(1365.0, 40.0, 0.03, "radialSlick");
+    let ground = || {
+        let mut w = SimWorld::on_flat_ground();
+        w.load_track_lctg(&sloped_lctg(0.06)).unwrap();
+        w
+    };
+    let p = SpawnPlace { car_idx: 0, vehicle_code: MOD, x: 1.0, z: 5.0, yaw_rad: 0.02, speed_ms: 0.0 };
+    let alone = |json: &str| {
+        let mut w = ground();
+        w.register_car_config_json(MOD, json).unwrap();
+        spawn_all(&mut w, &[p]);
+        w
+    };
+    let a = whole(&alone(&first));
+    // The next car: another altogether, or another in one thing only
+    for (what, json) in [
+        ("weight", car(1100.0, 40.0, 0.03, "radialSlick")),
+        ("fuel load", car(1365.0, 55.0, 0.03, "radialSlick")),
+        ("fuel flow", car(1365.0, 40.0, 0.05, "radialSlick")),
+        ("tyres' build", car(1365.0, 40.0, 0.03, "treaded")),
+    ] {
+        let mut fresh = alone(&json);
+        let b = whole(&fresh);
+        assert_ne!(a, b, "another {what} is another car");
+        // Spawned where the first car's settle is kept
+        let mut w = alone(&first);
+        assert_eq!(whole(&w), a);
+        w.register_car_config_json(MOD, &json).unwrap();
+        spawn_all(&mut w, &[p]);
+        assert_eq!(whole(&w), b, "another {what}: the first car's settle was taken");
+        let (mut sab, mut sab_fresh) = (vec![0u8; SAB_TOTAL_BYTES], vec![0u8; SAB_TOTAL_BYTES]);
+        run(&mut w, &mut sab, 1.0);
+        run(&mut fresh, &mut sab_fresh, 1.0);
+        assert_eq!(whole(&w), whole(&fresh), "another {what}, a second on");
+        // Settled ahead as the first car, then registered as the next
+        rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap().install(|| {
+            let mut ahead = ground();
+            ahead.register_car_config_json(MOD, &first).unwrap();
+            assert_eq!(ahead.settle_ahead(&[p]), 0);
+            ahead.register_car_config_json(MOD, &json).unwrap();
+            spawn_all(&mut ahead, &[p]);
+            assert_eq!(whole(&ahead), b, "another {what}, the first settled ahead");
+        });
+        // ... and the first one again is the first one
+        w.register_car_config_json(MOD, &first).unwrap();
+        let kept = w.settled_cars();
+        spawn_all(&mut w, &[p]);
+        assert_eq!((whole(&w), w.settled_cars()), (a.clone(), kept), "the first car after another {what}, from its kept settle");
+    }
 }
 
 #[test]
