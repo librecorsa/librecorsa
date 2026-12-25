@@ -320,6 +320,7 @@ export const PUBLIC_STATS_DAYS = 30;
 /** Minimum sessions in the window for a circuit, car or country to appear on the public stats page */
 export const PUBLIC_MIN_SESSIONS = 10;
 const PUBLIC_TOP = 15;
+const LAP_SPLITS = ["assists", "realism", "surface", "compound"] as const;
 const PUBLIC_MODES = new Set(["practice", "time_trial", "ai_race", "open_race", "room_race"]);
 const PUBLIC_EXTRAS: Record<"input" | "device" | "weather" | "assists", ReadonlySet<string>> = {
   input: new Set(["keyboard", "controller", "wheel", "touch"]),
@@ -471,22 +472,15 @@ export async function publicStats(
   const boardReads = opts.withBoards
     ? orNull(() =>
         Promise.all([
-          Promise.all([
-            countWithFallback(
-              db,
-              { sql: "SELECT SUM(laps) AS n FROM board_counts", binds: [] },
-              { sql: "SELECT COUNT(*) AS n FROM laps", binds: [] },
-              missingBoardLaps,
-            ),
-            countOr0(db, "SELECT COUNT(*) AS n FROM laps WHERE created_at >= ?", [sinceMs]),
-          ]).then(([total, inRange]) => ({ total, inRange })),
-          all<{ dim: string; id: string; n: number }>(
-            ["assists", "realism", "surface", "compound"]
-              .map((c) => `SELECT '${c}' AS dim, ${c} AS id, COUNT(*) AS n FROM laps WHERE created_at >= ? GROUP BY ${c}`)
-              .join(" UNION ALL "),
-            sinceMs,
-            sinceMs,
-            sinceMs,
+          countWithFallback(
+            db,
+            { sql: "SELECT SUM(laps) AS n FROM board_counts", binds: [] },
+            { sql: "SELECT COUNT(*) AS n FROM laps", binds: [] },
+            missingBoardLaps,
+          ),
+          // One pass for the range's count and all four splits: a query each read the same ~350k laps five times
+          all<Record<(typeof LAP_SPLITS)[number], string> & { n: number }>(
+            `SELECT ${LAP_SPLITS.join(", ")}, COUNT(*) AS n FROM laps WHERE created_at >= ? GROUP BY ${LAP_SPLITS.join(", ")}`,
             sinceMs,
           ),
           all<{ event: string; laps: number; drivers: number }>(
@@ -538,15 +532,15 @@ export async function publicStats(
 
   let boards: PublicStats["boards"] = null;
   if (boardRows) {
-    const [laps, lapsByRows, challenges] = boardRows;
-    const lapsBy = (dim: string): PublicCount[] =>
-      lapsByRows
-        .filter((r) => r.dim === dim)
-        .map((r) => ({ id: String(r.id), n: num(r.n) }))
-        .sort((a, b) => b.n - a.n);
+    const [lapsTotal, inRange, challenges] = boardRows;
+    const lapsBy = (split: (typeof LAP_SPLITS)[number]): PublicCount[] => {
+      const n = new Map<string, number>();
+      for (const r of inRange) n.set(String(r[split]), (n.get(String(r[split])) ?? 0) + num(r.n));
+      return Array.from(n, ([id, count]) => ({ id, n: count })).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
+    };
     boards = {
-      lapsTotal: num(laps.total),
-      lapsInRange: num(laps.inRange),
+      lapsTotal,
+      lapsInRange: inRange.reduce((sum, r) => sum + num(r.n), 0),
       driversTotal: allTime.drivers ?? 0,
       lapsBy: {
         assists: lapsBy("assists"),
