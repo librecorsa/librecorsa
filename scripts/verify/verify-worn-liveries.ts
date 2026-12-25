@@ -77,6 +77,7 @@ async function checkPaintMap(): Promise<void> {
   const mats = [material(), material()];
   const other = [material()];
   const car = installPaintMap(mats, false);
+  // Another car in the first of the liveries: it shares the pictures
   const twin = installPaintMap(other, false);
   const seen = new Set<THREE.Texture>();
   const gone = new Set<THREE.Texture>();
@@ -96,7 +97,7 @@ async function checkPaintMap(): Promise<void> {
     right &&= mats.every((m) => from(m.map) === `/l${i}.webp` && from(m.roughnessMap) === `/l${i}_finish.webp`);
   }
   await tick();
-  check("LC-GT3: each of 10 liveries is on the car when it is picked", right && seen.size === 22);
+  check("LC-GT3: each of 10 liveries is on the car when it is picked", right && seen.size === 20, `${seen.size} pictures`);
   check("LC-GT3: after them the car's own, the one before it and another car's are left", seen.size - gone.size === 6 && !gone.has(other[0].map!), `${seen.size - gone.size} of ${seen.size} pictures`);
   // Two picks in a row, the first one slower to load
   delay = (url) => (url.includes("l3") ? 20 : 0);
