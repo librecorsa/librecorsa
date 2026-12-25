@@ -316,7 +316,7 @@ export interface DualSenseSettings {
   revLeds: boolean;
   /** Gyro steering: tilt the pad like a steering wheel, alongside the stick (WebHID only; the DualShock 4's too) */
   gyroSteer: boolean;
-  /** Tilt for full lock, degrees each way (10..90) */
+  /** Tilt for full lock, degrees each way (10..180) */
   gyroLockDeg: number;
   /** Response around the centre (0.5..1.5): 1 linear, below 1 calmer, above 1 sharper */
   gyroSensitivity: number;

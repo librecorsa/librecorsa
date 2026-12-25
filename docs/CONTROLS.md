@@ -118,7 +118,7 @@ In Chrome and Edge, LibreCorsa communicates directly with PlayStation controller
 - **Adaptive triggers:** `L2` builds progressive resistance like a hydraulic brake pedal, while ABS pulses, lock-ups, and wheelspin vibrate through `L2` and `R2`. Choose **Soft**, **Medium**, or **Hard** trigger stiffness. Requires pedals on the triggers.
 - **HD haptics:** Plays kerbs, tyre slip, and engine harmonics through the controller's audio haptic actuators over USB only. The browser may request permission once to enumerate audio devices. When disabled, standard **Rumble strength** takes over.
 - **Lightbar and rev lights:** Set the lightbar to **Revs**, your **Driver colour**, or off. The five indicator LEDs fill across the bar as you approach the shift point.
-- **Gyro steering:** Tilt the controller like a steering wheel while keeping the analogue stick active alongside it. Supported on DualSense and DualShock 4 (via **Connect DualShock 4** in the **Gyro steering** card). Configure **Tilt for full lock** (`10°`–`90°`) and **Sensitivity**. While driving, click the touchpad to re-centre gyro steering, or hold it to pause steering input.
+- **Gyro steering:** Tilt the controller like a steering wheel while keeping the analogue stick active alongside it. Supported on DualSense and DualShock 4 (via **Connect DualShock 4** in the **Gyro steering** card). Configure **Tilt for full lock** (`10°`–`180°`) and **Sensitivity**. While driving, click the touchpad to re-centre gyro steering, or hold it to pause steering input.
 
 ## Touch screens
 

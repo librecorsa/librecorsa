@@ -2,9 +2,9 @@
  * Gyro steering: the DualSense turned like a steering wheel. The pad's tilt is tracked as the direction of gravity
  * in the pad's own frame: the gyro turns it at every report (smooth and quick), and the accelerometer pulls it back
  * toward the measured gravity a little at a time (no drift: a gyro bias only leaves a steady offset of bias ×
- * {@link GYRO_CORRECTION_S}). The steering angle is how far the pad's left-right axis leans from level, so it reads
+ * {@link GYRO_CORRECTION_S}). The steering angle is how far the pad is turned like a wheel from level, so it reads
  * the same with the pad held flat, tipped toward the player or upright, and turning it flat on the table (yaw) or
- * tipping it (pitch) steers nothing.
+ * tipping it (pitch) steers nothing. Turned past its side the angle goes on (100°, 180°, …) rather than coming back.
  *
  * Pure maths, no browser APIs: the WebHID drivers feed it every input report (each pad's own clock read by a
  * {@link SensorClock}), the verify suite feeds it bytes.
@@ -37,9 +37,25 @@ const ACCEL_SEED_MAX_G = 0.3;
 export const GYRO_DEADZONE_DEG = 0.5;
 /** Tilt for full lock (deg each way) and the centre response, the settings' ranges */
 export const GYRO_LOCK_MIN_DEG = 10;
-export const GYRO_LOCK_MAX_DEG = 90;
+export const GYRO_LOCK_MAX_DEG = 180;
 export const GYRO_SENSITIVITY_MIN = 0.5;
 export const GYRO_SENSITIVITY_MAX = 1.5;
+
+/**
+ * Gravity says which way is up across the pad (its y and z) only while this much of it lies across: the pad turned
+ * less than about 70° from level
+ */
+const LEAN_UP_MIN = 0.35;
+/** The pad has gone past its side once that part of gravity points this far the other way (cos of about 107°) */
+const LEAN_PAST = 0.3;
+/** A pad turned less than this (deg) before a gap in its reports is taken to be the right way round still after it */
+const LEAN_HELD_DEG = 80;
+
+/**
+ * The turn from level (deg) for `level`, the lean of the pad's left-right axis (−90..90), after `half` half turns: past
+ * its side the axis comes back toward level while the pad goes on round
+ */
+const turnAt = (half: number, level: number) => half * 180 + (half % 2 === 0 ? level : -level);
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -129,6 +145,12 @@ export class PadTilt {
    * which the usual pull takes seconds to take out
    */
   private settleReadings = 0;
+  /** The pad's turn from level (deg, + = clockwise), counted on past its side; see {@link follow} */
+  private turnDeg = 0;
+  /** How many times the pad has gone past its side, clockwise positive */
+  private half = 0;
+  /** Which way across the pad (its y and z) is up with it level, so with its tip toward the player as held; null until seen */
+  private upAcross: [number, number] | null = null;
   private centreDeg = 0;
   private centrePending = true;
 
@@ -137,16 +159,51 @@ export class PadTilt {
     this.up = null;
     this.deviationG = 0;
     this.settleReadings = 0;
+    this.turnDeg = 0;
+    this.half = 0;
+    this.upAcross = null;
     this.centreDeg = 0;
     this.centrePending = true;
   }
 
   /** The pad's lean as it is now becomes the centre (straight away, or with the first reading) */
   recentre(): void {
-    if (this.up) {
-      this.centreDeg = this.rollDeg() ?? 0;
-      this.centrePending = false;
-    } else this.centrePending = true;
+    if (this.up) this.centreHere();
+    else this.centrePending = true;
+  }
+
+  /** The pose as it is becomes straight ahead, taken as the pad held the right way round (under 90° from level) */
+  private centreHere(): void {
+    this.half = 0;
+    this.upAcross = null;
+    this.follow();
+    this.centreDeg = this.turnDeg;
+    this.centrePending = false;
+  }
+
+  /**
+   * The turn from level after a reading. Gravity alone reads −90..90: a pad turned to 100° looks like one at 80°, and
+   * the steering would come back as the player turns on (#685). What tells the two apart is the part of gravity across
+   * the pad, which points the other way past its side; it is followed while it is clear, and held near the side
+   */
+  private follow(): void {
+    const u = this.up;
+    if (!u) return;
+    const across = Math.hypot(u[1], u[2]);
+    const level = Math.atan2(-u[0], across) / DEG;
+    const was = this.upAcross;
+    if (was && (u[1] * was[0] + u[2] * was[1]) * (this.half % 2 === 0 ? 1 : -1) < -LEAN_PAST * across) {
+      // One more half turn or one fewer, whichever leaves the angle nearer where it was (level: the fewer turns)
+      const on = this.half + 1;
+      const back = this.half - 1;
+      const further = Math.abs(turnAt(on, level) - this.turnDeg) - Math.abs(turnAt(back, level) - this.turnDeg);
+      this.half = further < 0 || (further === 0 && Math.abs(on) < Math.abs(back)) ? on : back;
+    }
+    if (across > LEAN_UP_MIN) {
+      const side = this.half % 2 === 0 ? 1 : -1;
+      this.upAcross = [(side * u[1]) / across, (side * u[2]) / across];
+    }
+    this.turnDeg = turnAt(this.half, level);
   }
 
   /** One motion reading. A held re-centre control keeps re-centring, so the centre is where it is let go */
@@ -159,6 +216,8 @@ export class PadTilt {
       this.up = Math.abs(aMag - 1) < ACCEL_SEED_MAX_G ? normalized(a) : null;
       this.deviationG = 0;
       this.settleReadings = 1;
+      // Gravity alone cannot tell a pad tipped right over, unseen, from one turned past its side
+      if (Math.abs(this.turnDeg) < LEAN_HELD_DEG) this.upAcross = null;
     } else {
       // A direction fixed in the room, seen from the turning pad, turns the other way: up' = up × ω
       const w: Vec3 = [m.gyroDps[0] * DEG, m.gyroDps[1] * DEG, m.gyroDps[2] * DEG];
@@ -181,16 +240,17 @@ export class PadTilt {
       up = [up[0] + k * pull[0], up[1] + k * pull[1], up[2] + k * pull[2]];
       this.up = normalized(up) ?? this.up;
     }
-    if (this.up && (this.centrePending || m.recentreHeld)) {
-      this.centreDeg = this.rollDeg() ?? 0;
-      this.centrePending = false;
-    }
+    if (!this.up) return;
+    if (this.centrePending || m.recentreHeld) this.centreHere();
+    else this.follow();
   }
 
-  /** How far the pad's right side leans down from level (deg, + = turned clockwise, to the right); null untracked */
+  /**
+   * How far the pad is turned from level like a wheel (deg, + = clockwise, to the right): −90..90 the lean of its
+   * left-right axis, and on past that; null untracked
+   */
   rollDeg(): number | null {
-    const u = this.up;
-    return u ? Math.atan2(-u[0], Math.hypot(u[1], u[2])) / DEG : null;
+    return this.up ? this.turnDeg : null;
   }
 
   /** The lean from the centre (deg, + = right); null untracked */
