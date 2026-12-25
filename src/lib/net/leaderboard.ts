@@ -9,6 +9,7 @@
 import { text as t } from "@/lib/text";
 import { isVehicleModelId, type VehicleModelId } from "@/types/f1";
 import { listBestLaps } from "@/lib/sim/ghost-store";
+import { selectCarBestLap } from "@/lib/sim/lap-analysis";
 import { lapPlausibilityProblem } from "@/lib/sim/lap-plausibility";
 import { isPointToPointTrack } from "@/lib/track-kinds";
 import { validateLapRecording } from "@/lib/sim/lap-recorder";
@@ -370,11 +371,32 @@ export function lapToEntry(rec: LapRecording, source: "local" | "remote", id?: s
  * never listed beside these
  */
 export async function localLeaderboard(trackId: string, vehicle?: VehicleModelId, modCar: string | null = null): Promise<LeaderboardEntry[]> {
-  const laps = await listBestLaps();
+  return localEntries(await listBestLaps(), trackId, vehicle, modCar);
+}
+
+/** `localLeaderboard`'s list, from laps already read */
+function localEntries(laps: readonly LapRecording[], trackId: string, vehicle: VehicleModelId | undefined, modCar: string | null): LeaderboardEntry[] {
   return laps
     .filter((lap) => lap.trackId === trackId && isLapOfCurrentPhysics(lap) && (vehicle === undefined || (lap.vehicle === vehicle && lapModCar(lap) === modCar)))
     .map((lap) => lapToEntry(lap, "local"))
     .sort((a, b) => a.lapTimeMs - b.lapTimeMs);
+}
+
+/**
+ * What the drive shows of the saved bests for one car on a circuit: its local board (`localLeaderboard`) and the lap
+ * this session's laps are compared with (today's physics only). One read of this circuit's recordings and no others:
+ * it runs while driving, when a new best is saved
+ */
+export async function loadCircuitBests(
+  trackId: string,
+  vehicle: VehicleModelId,
+  modCar: string | null = null,
+): Promise<{ local: LeaderboardEntry[]; best: LapRecording | null }> {
+  const laps = await listBestLaps(trackId);
+  return {
+    local: localEntries(laps, trackId, vehicle, modCar),
+    best: selectCarBestLap(laps.filter(isLapOfCurrentPhysics), trackId, vehicle, modCar),
+  };
 }
 
 /** An answer of GET /api/laps for one car's board, validated (board-client.ts); null when it is not one */
