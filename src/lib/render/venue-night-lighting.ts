@@ -646,7 +646,9 @@ function buildVenueMap(
     const small = document.createElement("canvas");
     small.width = gw;
     small.height = gh;
-    const smallCtx = small.getContext("2d");
+    // Kept in memory, as the map it is drawn into is: from a canvas on the graphics card the copy waits for all the work
+    // the loading circuit has queued there
+    const smallCtx = small.getContext("2d", { willReadFrequently: true });
     if (smallCtx) {
       smallCtx.putImageData(spill, 0, 0);
       accent.ctx.imageSmoothingEnabled = true;
