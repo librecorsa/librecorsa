@@ -11,10 +11,10 @@ use lc_sim::abi::{self, CarStatusEntry, FIELD_INCIDENTS, FieldFrame, IncidentEnt
 use lc_sim::serde_json::{Map, Value};
 use sha2::Sha256;
 
-use lc_sim::vehicle::VehicleInputs;
+use lc_sim::vehicle::{Vec3, VehicleInputs};
 
 use super::pit::PitCarState;
-use super::{FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, PitState, SimWorld, WorldError, grid_place};
+use super::{CarSlot, FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, PitState, SimWorld, WorldError, grid_place};
 use crate::driver::{AiDriverConfig, AiDriverState};
 use crate::energy_rules::ErsIntent;
 use crate::ggv_tables::ggv_table;
@@ -276,6 +276,23 @@ fn driver_config(o: &Map<String, Value>, what: &str, mut cfg: AiDriverConfig) ->
         Some(_) => return Err(format!("{what}: ersIntent is not \"conserve\", \"balanced\" or \"attack\"")),
     }
     Ok(cfg.clamped())
+}
+
+impl CarSlot {
+    /// Out of the race where it stands: retired, out of every contact and no longer stepped.
+    fn leave_race(&mut self) {
+        self.field.withdrawn = true;
+        self.retired = true;
+        self.contact = false;
+        self.track_limits = super::TrackLimitLatch::default();
+        if self.pit.in_pit_lane() {
+            self.pit_limiter = false;
+        }
+        self.pit.clear();
+        if let Some(c) = self.control.as_mut() {
+            c.retire();
+        }
+    }
 }
 
 impl SimWorld {
@@ -760,17 +777,32 @@ impl SimWorld {
         let v = &slot.vehicle;
         let (x, z, yaw) = (v.position.x, v.position.z, lc_math::det64::atan2(v.ez.x, v.ez.z));
         slot.vehicle.reset(x, z, yaw, 0.0, true, ground, walls);
-        slot.field.withdrawn = true;
-        slot.retired = true;
-        slot.contact = false;
-        slot.track_limits = super::TrackLimitLatch::default();
-        if slot.pit.in_pit_lane() {
-            slot.pit_limiter = false;
+        slot.leave_race();
+        Ok(())
+    }
+
+    /// Grid place `car_idx`'s car leaves a race that is over: as [`Self::retire_car`], but not seated on the ground, which
+    /// is nearly all of what that costs. Nothing shows the car any more or steps it, so it only has to stand (at no
+    /// speed it sheds no wake to feel) and to stay out of the others' way, until the next race puts a car there.
+    ///
+    /// # Errors
+    /// No car at that place.
+    pub fn withdraw_car(&mut self, car_idx: usize) -> Result<(), WorldError> {
+        let k = self.slot_index(car_idx)?;
+        let slot = &mut self.slots[k];
+        if slot.field.withdrawn {
+            return Ok(());
         }
-        slot.pit.clear();
-        if let Some(c) = slot.control.as_mut() {
-            c.retire();
+        let v = &mut slot.vehicle;
+        v.velocity = Vec3::ZERO;
+        v.angular_velocity = Vec3::ZERO;
+        v.aero_front_n = 0.0;
+        v.aero_down_n = 0.0;
+        v.aero_drag_n = 0.0;
+        for w in &mut v.wheels {
+            w.omega = 0.0;
         }
+        slot.leave_race();
         Ok(())
     }
 
