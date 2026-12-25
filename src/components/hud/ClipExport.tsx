@@ -187,8 +187,10 @@ function ClipExportDialog({
   const goneRef = useRef(false);
 
   // Closed or gone mid-clip: the drive and the encoders stop and the file goes; a finished file goes a little later
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // (React's development mode mounts every component twice)
+    goneRef.current = false;
+    return () => {
       goneRef.current = true;
       stopRef.current?.();
       dropRef.current?.();
@@ -199,9 +201,8 @@ function ClipExportDialog({
           keep.discard();
         }, KEEP_FILE_MS);
       }
-    },
-    []
-  );
+    };
+  }, []);
 
   const start = useCallback(async () => {
     const clipStartS = Math.max(startS, endS - lengthS);
