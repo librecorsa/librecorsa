@@ -42,6 +42,7 @@ import {
   isThrustmasterBridgeOnly,
   isThrustmasterPidWheel,
   THRUSTMASTER_NAMES,
+  THRUSTMASTER_PID_PRODUCT_IDS,
   THRUSTMASTER_STARTUP_PRODUCT_IDS,
   THRUSTMASTER_VENDOR_ID,
   THRUSTMASTER_WHEELS,
@@ -934,10 +935,11 @@ export const GENERIC_PID_PROFILE: PidProfile = {
 /**
  * The HID PID reports Thrustmaster's Windows driver adds for the T150 (B677) and TMX (B67F); the wheel itself only
  * declares reports 2, 7, 10 and 20. Set Effect goes out with X alone in the Axes Enable mask and Direction Enable
- * cleared (byte 2 = 0x40), the only setting a T150 has turned with (#144): every build before 6 Nov sent 0x40 and the
- * reporter's rim moved, while 0x20 (25 Nov) and 0x60 (30 Nov) left it still with every write accepted. The wheel's own
- * effect commit, as the Windows driver sends it, carries 0x40 there for every effect type (scarburato/t150_driver).
- * Create New Effect gets a short settle pause before PID Block Load is read.
+ * cleared (byte 2 = 0x40), as the TS-PC turned with under the same driver. No T150 report settles the byte yet: 0x20
+ * (25 Nov) and 0x60 (30 Nov) left the rim still (#144), but both went out with the PID spec's selector order (see
+ * {@link PID_QUIRKS}), under which Start reaches the wheel as Stop. The wheel's own effect commit, as the Windows
+ * driver sends it, carries 0x40 there for every effect type (scarburato/t150_driver). Create New Effect gets a short
+ * settle pause before PID Block Load is read.
  */
 export const THRUSTMASTER_PID_PROFILE: PidProfile = {
   noTriggerButton: 0,
@@ -1002,6 +1004,16 @@ export const PID_QUIRKS: readonly {
     profile: THRUSTMASTER_PID_PROFILE,
     selectorOrder: THRUSTMASTER_TS_PC_SELECTOR_ORDER,
   },
+  // The T150 and TMX (#144): the TS-PC's selector order, inferred and not measured on either wheel. Chrome lists the
+  // T150's selector arrays item for item as it lists the TS-PC's, that order reversed; the TMX shares the T150's PID
+  // reports, though no listing from one has been seen
+  ...THRUSTMASTER_PID_PRODUCT_IDS.map((productId) => ({
+    vendorId: THRUSTMASTER_VENDOR_ID,
+    productId,
+    name: "Thrustmaster T150 / TMX",
+    profile: THRUSTMASTER_PID_PROFILE,
+    selectorOrder: THRUSTMASTER_TS_PC_SELECTOR_ORDER,
+  })),
   {
     vendorId: THRUSTMASTER_VENDOR_ID,
     name: "Thrustmaster",

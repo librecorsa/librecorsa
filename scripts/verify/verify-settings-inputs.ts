@@ -4,6 +4,7 @@
  * assists act on keys and on a stick; the phone's tilt goes round the stick. A row is off only when nothing in use needs it.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   brakeHelp,
   controllerFineTuning,
@@ -19,6 +20,7 @@ import { DRIVEN_KEEP_S, noteDevicePicked, noteDriving, resetInputsInUse } from "
 import { KeyboardPedalAssist } from "../../src/lib/input/keyboard-pedals";
 import { DEFAULT_PLAYER_SETTINGS, type PlayerSettings } from "../../src/lib/settings/player-settings";
 import { noAssistStickRange } from "../../src/lib/input/v4-pad-steer";
+import { combineStickAndGyro } from "../../src/lib/input/gyro-steer";
 import { serializeDriverAidsJson, type DriverAidsJson } from "../../src/lib/v4-aids-serializer";
 
 let failed = 0;
@@ -177,6 +179,24 @@ check("steering assist off: less lock with speed, from the speed alone", () => {
   assert.equal(wheelDeg[0], lock, "full lock at pit speed");
   assert.deepEqual(wheelDeg.slice(1).map((d) => d.toFixed(1)), ["10.4", "6.0", "5.0", "4.6"]);
   assert.equal(noAssistStickRange(-3, lock), 1, "reversing");
+});
+
+check("steering assist off: the stick's part gets less lock with speed, a gyro's tilt goes to the rack in full (#685)", () => {
+  const range = noAssistStickRange(120 / 3.6, 21.4);
+  for (const side of [1, -1]) {
+    assert.equal(combineStickAndGyro(0, side, range), side, "a full tilt is full lock at 120 km/h");
+    assert.equal(combineStickAndGyro(0, 0.5 * side, range), 0.5 * side, "half a tilt is half lock");
+    assert.equal(combineStickAndGyro(side, 0, range), side * range, "a full stick keeps its speed range");
+    assert.equal(combineStickAndGyro(side, undefined, range), side * range, "without a gyro too");
+    assert.equal(combineStickAndGyro(side, 0.25 * side, range), side * (range + 0.25), "the two add");
+    assert.equal(combineStickAndGyro(side, 0.9 * side, range), side, "held to full lock");
+    assert.equal(combineStickAndGyro(side, -0.25 * side, range), side * (range - 0.25), "one against the other");
+  }
+  // With the assist on the range is 1: the sum as it was
+  assert.equal(combineStickAndGyro(0.3, 0.4, 1), combineStickAndGyro(0.3, 0.4));
+  const session = readFileSync(new URL("../../src/lib/drive-session.ts", import.meta.url), "utf8");
+  assert.match(session, /padSteer: [^\n]*combineStickAndGyro\(padStick, gyroStick, stickRange\)/, "the session scales the stick before the gyro is added");
+  assert.doesNotMatch(session, /gamepadStick \* stickRange/, "and not the sum");
 });
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall settings-input checks passed");
