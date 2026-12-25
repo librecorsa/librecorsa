@@ -926,6 +926,17 @@ export function clearOffroadOverRoad(root: THREE.Object3D): Record<string, numbe
   return dropped;
 }
 
+/** What a draft keeps for the build that adds to it (`TrackColliderQuery.withAdded`) */
+interface ColliderDraft {
+  /** The corners in double precision (`tris` has them in single) */
+  tri: Float64Array;
+  /** 1 for a triangle that is ground, 0 for a wall, a skirt or a sliver */
+  keep: Uint8Array;
+  /** Bounds of the ground (min x, min z, max x, max z), as found: infinite with no ground */
+  bounds: [number, number, number, number];
+  table: SurfaceTable;
+}
+
 export class TrackColliderQuery implements GroundQuery {
   /** Each query starts from cleared scratch buffers: nothing carries over from the last */
   readonly stateless = true;
@@ -937,7 +948,7 @@ export class TrackColliderQuery implements GroundQuery {
   private readonly triUV: Float32Array;
   /** Precomputed unit normals (3 floats each) */
   private readonly triNormal: Float32Array;
-  /** Precomputed smooth vertex normals per triangle (9 floats each: n0, n1, n2) */
+  /** Precomputed smooth vertex normals per triangle (9 floats each: n0, n1, n2); empty in a draft, whose hits have NaN normals */
   private readonly triVertNormal: Float32Array;
   private readonly layers: Layer[];
   private readonly minX: number;
@@ -951,10 +962,14 @@ export class TrackColliderQuery implements GroundQuery {
   private readonly cellSplit: Int32Array;
   private readonly cellSplitK: Uint8Array;
   public readonly triangleCount: number;
+  /** Set in a draft only, until it is finished */
+  private draft: ColliderDraft | null = null;
 
   /**
    * Build from the loaded track root: `Track_Collider_Road` plus every node tagged `userData.surface`.
    * `prepare` runs on the root once its surfaces are fitted, before the layers are read (drawn-surfaces.ts).
+   * `draft` leaves out what only a finished collider needs: it answers with the same heights, surfaces and grip, but
+   * without normals. It is for finding out what ground is missing; `withAdded` makes the collider to drive on from it.
    * Throws when the road collider is missing.
    */
   static fromTrackRoot(
@@ -965,9 +980,11 @@ export class TrackColliderQuery implements GroundQuery {
       scanRunoff?: boolean;
       /** The off-road ground is the model's own (`metadata.mesh.ownGround`): nothing is cut off the road */
       ownGround?: boolean;
+      /** The surfaces are fitted already (scripts/verify/verify-collider-once.ts builds a root's collider again) */
       skipConformPass?: boolean;
       prepare?: (root: THREE.Object3D) => void;
       splitDenseCells?: boolean;
+      draft?: boolean;
     } = {}
   ): TrackColliderQuery {
     if (options.conformSurfaces && !options.skipConformPass) {
@@ -987,6 +1004,18 @@ export class TrackColliderQuery implements GroundQuery {
     if (!found.road) throw new Error('TrackColliderQuery: Track_Collider_Road not found under the track root');
     sources.unshift({ object: found.road, isRoadCollider: true });
     return new TrackColliderQuery(sources, table, options);
+  }
+
+  /**
+   * The finished collider of a draft, with `added` as its last layers: the same, bit for bit, as building it again from
+   * the root it was made from with those meshes at the root's end, without reading the root's own meshes a second time.
+   * Once per draft: it hands over what it kept
+   */
+  withAdded(added: readonly THREE.Object3D[]): TrackColliderQuery {
+    const draft = this.draft;
+    if (!draft) throw new Error('TrackColliderQuery: only a draft can be added to, and only once');
+    this.draft = null;
+    return new TrackColliderQuery(added.map((object) => ({ object })), draft.table, { conformSurfaces: this.fitted, onto: { ground: this, draft } });
   }
 
   /**
@@ -1026,8 +1055,11 @@ export class TrackColliderQuery implements GroundQuery {
   constructor(
     sources: ColliderLayerSource[] | TrackColliderBuffers,
     table: SurfaceTable = DEFAULT_SURFACE_TABLE,
-    /** `splitDenseCells: false` keeps every grid cell whole (scripts/verify/verify-collider-split.ts compares the two) */
-    options: { conformSurfaces?: boolean; splitDenseCells?: boolean } = {}
+    /**
+     * `splitDenseCells: false` keeps every grid cell whole (scripts/verify/verify-collider-split.ts compares the two).
+     * `draft`: see `fromTrackRoot`; `onto`: the draft whose layers and triangles come before those of `sources`
+     */
+    options: { conformSurfaces?: boolean; splitDenseCells?: boolean; draft?: boolean; onto?: { ground: TrackColliderQuery; draft: ColliderDraft } } = {}
   ) {
     if (!Array.isArray(sources)) {
       this.fitted = sources.fitted;
@@ -1051,7 +1083,10 @@ export class TrackColliderQuery implements GroundQuery {
     }
     const fitted = options.conformSurfaces === true;
     this.fitted = fitted;
-    this.layers = [];
+    const { ground: onto, draft: before } = options.onto ?? {};
+    this.layers = onto ? [...onto.layers] : [];
+    const firstLayer = this.layers.length;
+    const firstTri = onto ? onto.triangleCount : 0;
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
     const c = new THREE.Vector3();
@@ -1060,8 +1095,8 @@ export class TrackColliderQuery implements GroundQuery {
     // arrays grown a triangle at a time held several times the collider's own size while a circuit loaded (a mod's
     // own road surface is half a million triangles)
     const layerUVScale: number[] = [];
-    let triCount = 0;
-    let uvTriCount = 0;
+    let triCount = firstTri;
+    let uvTriCount = onto ? onto.triUV.length / 6 : 0;
     for (const src of sources) {
       const ud = src.object.userData ?? {};
       const isRoadCollider = src.isRoadCollider ?? ud.collider === 'road';
@@ -1101,11 +1136,19 @@ export class TrackColliderQuery implements GroundQuery {
     this.triLayer = new Uint8Array(triCount);
     this.triUVAt = new Int32Array(triCount);
     this.triUV = new Float32Array(uvTriCount * 6);
-    let tFill = 0;
-    let uvFill = 0;
-    for (let li = 0; li < sources.length; li++) {
-      const src = sources[li];
-      const uvScaleM = layerUVScale[li];
+    if (onto && before) {
+      tri.set(before.tri);
+      this.triLayer.set(onto.triLayer);
+      this.triUVAt.set(onto.triUVAt);
+      this.triUV.set(onto.triUV);
+      before.tri = new Float64Array(0); // (over 130 MB on the Nordschleife, and no longer needed)
+    }
+    let tFill = firstTri;
+    let uvFill = onto ? onto.triUV.length : 0;
+    for (let si = 0; si < sources.length; si++) {
+      const src = sources[si];
+      const li = firstLayer + si;
+      const uvScaleM = layerUVScale[si];
       src.object.updateWorldMatrix(true, true);
       src.object.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -1156,13 +1199,14 @@ export class TrackColliderQuery implements GroundQuery {
 
     // Normals (facing up); drop vertical / degenerate triangles from the grid (walls, skirts)
     this.triNormal = new Float32Array(this.triangleCount * 3);
-    this.triVertNormal = new Float32Array(this.triangleCount * 9);
+    this.triVertNormal = new Float32Array(options.draft ? 0 : this.triangleCount * 9);
     const keep = new Uint8Array(this.triangleCount);
-    let minX = Infinity;
-    let minZ = Infinity;
-    let maxX = -Infinity;
-    let maxZ = -Infinity;
-    for (let t = 0; t < this.triangleCount; t++) {
+    if (onto && before) {
+      this.triNormal.set(onto.triNormal);
+      keep.set(before.keep);
+    }
+    let [minX, minZ, maxX, maxZ] = before?.bounds ?? [Infinity, Infinity, -Infinity, -Infinity];
+    for (let t = firstTri; t < this.triangleCount; t++) {
       const o = t * 9;
       const e1x = tri[o + 3] - tri[o];
       const e1y = tri[o + 4] - tri[o + 1];
@@ -1198,13 +1242,14 @@ export class TrackColliderQuery implements GroundQuery {
         maxZ = Math.max(maxZ, tri[o + k * 3 + 2]);
       }
     }
+    if (options.draft) this.draft = { tri, keep, bounds: [minX, minZ, maxX, maxZ], table };
     if (!Number.isFinite(minX)) {
       minX = minZ = 0;
       maxX = maxZ = 1;
     }
 
     // Build smooth vertex normals per layer so triangle edges and quad diagonals have C0 normal continuity
-    {
+    if (!options.draft) {
       const vertMap = new Map<number, number>();
       // Vertices are welded on a 1 cm grid per layer; the key spans the collider's extent so no two cells share one
       const keyNX = Math.round((maxX - minX) * 100) + 1;
@@ -1289,7 +1334,7 @@ export class TrackColliderQuery implements GroundQuery {
     this.nx = grid.nx;
     this.nz = grid.nz;
     const split =
-      options.splitDenseCells === false
+      options.splitDenseCells === false || options.draft
         ? { cellStart: grid.cellStart, items: grid.items, cellSplit: new Int32Array(grid.nx * grid.nz).fill(-1), cellSplitK: new Uint8Array(grid.nx * grid.nz) }
         : splitDenseCells(grid, minX, minZ, this.tris);
     this.cellStart = split.cellStart;
