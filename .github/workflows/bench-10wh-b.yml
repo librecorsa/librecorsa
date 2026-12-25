@@ -1,24 +1,35 @@
-# Temporary: how much stack the sim needs, in the game's WASM and in the Rust tests. This branch is never merged.
+# Temporary: the HUD digest's test on a debug build's stack, before and after the fix. This branch is never merged.
 name: Bench 10WH b
 on:
   push:
     branches: ["bench/10wh-r5b"]
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: bench-10wh-b
   cancel-in-progress: true
 jobs:
-  wasm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  native:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        fix: ["no", "yes"]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: "24" }
-      - env:
-          GH_TOKEN: ${{ github.token }}
+        with: { path: bench }
+      - uses: actions/checkout@v7
+        with: { ref: bench/10wh-all3, path: code }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Stack
+        working-directory: code
         run: |
-          gh api repos/${{ github.repository }}/actions/artifacts/17832159373/zip > w.zip; unzip -q w.zip -d w
-          for x in old new; do node bench10wh/stack.mjs w/$x crates/lc-wasm/tests/fixtures || true; done
+          [ ${{ matrix.fix }} = yes ] && cp ../bench/bench10wh/world_determinism.rs crates/lc-wasm/tests/world_determinism.rs
+          cargo test -p lc-wasm --test world_determinism 2>&1 | tail -25 | sed 's/^/WHOLE ${{ matrix.os }} fix=${{ matrix.fix }}: /'
+          t=the_hud_digest_off_changes_only_its_own_bytes
+          for kb in 1024 1152 1280 1408 1536 1664 1792 1920 2048 2304 2560 3072; do RUST_MIN_STACK=$((kb*1024)) cargo test -q -p lc-wasm --test world_determinism -- --exact $t > o.txt 2>&1 && { echo "STACK ${{ matrix.os }} fix=${{ matrix.fix }} $t: passes from $kb KB"; break; }; done
