@@ -6,6 +6,8 @@
  *    bundle and left for normal draw submission.
  *  - Handle invalidation (`backend.destroyTexture` for a bound texture and `ro.onDispose` for a bundled render object)
  *    invalidates the bundle epoch and cleanly re-records a fresh bundle on the next render, then resumes replaying.
+ *  - A culled draw stays in the bundle, drawn off-screen. It is refreshed only when no drawn draw uploads a bind group
+ *    it shares (the camera's): left alone it would keep an earlier view, and show in the picture.
  *
  *   npx tsx scripts/verify/verify-static-bundles.ts
  */
@@ -35,7 +37,7 @@ interface MockRenderObject {
   clippingContext: { cacheKey: string };
   needsGeometryUpdate: boolean;
   onDispose: (() => void) | null;
-  getBindings(): { bindings: { isSampledTexture?: boolean; texture?: object }[] }[];
+  getBindings(): { bindings: { isSampledTexture?: boolean; texture?: object; groupNode?: { shared: boolean } }[] }[];
   getVertexBuffers(): object[];
   getIndex(): object | null;
   getDrawParameters(): { vertexCount: number; instanceCount: number };
@@ -73,6 +75,11 @@ function makeStaticMesh(name: string, material: MeshStandardMaterial): Mesh {
   const boundBindGroup = {
     bindings: [{ isSampledTexture: true, texture: boundTexture }],
   };
+  // The camera's uniforms: a bind group shared by the draws whose shaders read them alike (none bound until the last
+  // checks below), and the refresh the renderer's gate asks for (0: none; 1: the shared uniforms)
+  const cameraGroups = new Map<Mesh, { bindings: { groupNode: { shared: boolean } }[] }>();
+  let gate = 0;
+  const sharedUploads: Mesh[] = [];
   const vertexBuffer = { name: "pos-vb" };
   const indexBuffer = { name: "idx-ib" };
   const pipelineObj = { id: "opaque-std" };
@@ -132,7 +139,10 @@ function makeStaticMesh(name: string, material: MeshStandardMaterial): Mesh {
         clippingContext,
         needsGeometryUpdate: false,
         onDispose: null,
-        getBindings: () => [boundBindGroup],
+        getBindings: () => {
+          const cameraGroup = cameraGroups.get(object);
+          return cameraGroup ? [boundBindGroup, cameraGroup] : [boundBindGroup];
+        },
         getVertexBuffers: () => [vertexBuffer],
         getIndex: () => indexBuffer,
         getDrawParameters: () => ({ vertexCount: 36, instanceCount: 1 }),
@@ -201,14 +211,19 @@ function makeStaticMesh(name: string, material: MeshStandardMaterial): Mesh {
       },
     },
     _nodes: {
-      needsRefresh: () => 0,
+      needsRefresh: () => gate,
       updateBefore: () => {},
       updateForRender: () => {},
       updateAfter: () => {},
       getCacheKey: () => 42,
     },
     _geometries: { updateForRender: () => {} },
-    _bindings: { updateForRender: () => {}, updateSharedForRender: () => {} },
+    _bindings: {
+      updateForRender: () => {},
+      updateSharedForRender: (ro: MockRenderObject) => {
+        sharedUploads.push(ro.object);
+      },
+    },
     _pipelines: { updateForRender: () => {}, isReady: () => true },
     lighting: { enabled: true },
     contextNode: { id: 1, version: 0 },
@@ -379,6 +394,50 @@ function makeStaticMesh(name: string, material: MeshStandardMaterial): Mesh {
   check(
     "frame after ro.onDispose re-record replays cleanly without re-recording",
     beginBundleCalls === 3 && finishBundleCalls === 3 && executedBundles[7] === executedBundles[6]
+  );
+
+  // Culled draws and the camera: road and wall read one camera group, sign and post another
+  const staticSign = makeStaticMesh("static-sign", opaqueMat);
+  const staticPost = makeStaticMesh("static-post", opaqueMat);
+  scene.add(staticSign, staticPost);
+  const groupA = { bindings: [{ groupNode: { shared: true } }] };
+  const groupB = { bindings: [{ groupNode: { shared: true } }] };
+  cameraGroups.set(staticRoad, groupA).set(staticWall, groupA).set(staticSign, groupB).set(staticPost, groupB);
+  renderObjects.clear();
+  gate = 1;
+  const inOrder = [staticRoad, staticWall, staticSign, staticPost];
+  /**
+   * One render that draws `drawn` and culls the rest, with the moving car in its list (as the sky always is in a
+   * game's); the names of the bundle's draws whose shared uniforms it uploaded
+   */
+  const cullFrame = (drawn: Mesh[]): string => {
+    const bundles: unknown[] = [];
+    const moving = { object: dynamicCar, geometry: dynamicCar.geometry, material: opaqueMat, group: null, clippingContext, groupOrder: 0, renderOrder: 0 };
+    const renderList = { opaque: [moving], bundles, pushBundle: (x: unknown) => bundles.push(x) };
+    sharedUploads.length = 0;
+    bundler.beginList(renderList, scene, camera, context);
+    inOrder.forEach((mesh, z) => {
+      if (drawn.includes(mesh)) bundler.take(mesh, mesh.geometry, opaqueMat, 0, z, null, clippingContext);
+      else bundler.culled(mesh);
+    });
+    bundler.finishList(renderList);
+    renderer._renderBundles(renderList.bundles, scene, lightsNode);
+    renderer._renderObjects(renderList.opaque);
+    return sharedUploads.map((m) => m.name).join(" ");
+  };
+  cullFrame(inOrder);
+  const recorded = bundler.stats.records;
+  const oneDrawn = cullFrame([staticRoad]);
+  check(
+    "a culled draw is refreshed when no drawn draw uploads its camera group, once a group",
+    oneDrawn === "static-road static-sign" && bundler.stats.records === recorded,
+    oneDrawn
+  );
+  const bothDrawn = cullFrame([staticRoad, staticPost]);
+  check(
+    "a culled draw whose camera group a drawn draw uploads is left as it was",
+    bothDrawn === "static-road static-post" && bundler.stats.records === recorded,
+    bothDrawn
   );
 }
 
