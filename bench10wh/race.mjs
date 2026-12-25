@@ -7,7 +7,7 @@ const mac = process.platform === 'darwin';
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`, args: [...(mac ? ['--use-angle=metal', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
 const say = (...a) => console.log(name, opponents, start + ':', ...a);
 try {
-  const ctx = await browser.newContext({ viewport: mac ? { width: 1280, height: 720 } : { width: 640, height: 400 }, locale: 'en-US' });
+  const ctx = await browser.newContext({ viewport: mac ? { width: 1280, height: 720 } : { width: 960, height: 540 }, locale: 'en-US' });
   await ctx.addInitScript(([opp, st]) => {
     localStorage.setItem('bugesera.onboarded', '1');
     if (!localStorage.getItem('bugesera.settings.v1')) localStorage.setItem('bugesera.settings.v1', JSON.stringify({ race: { opponents: +opp, startMode: st } }));
@@ -40,6 +40,7 @@ try {
     const long = r.long.filter(([t, ms]) => t + ms > r.t0 && t < until).map(([, ms]) => ms).sort((a, b) => b - a);
     say(what, JSON.stringify({ firstLight: first ? Math.round(first[0] - r.t0) : null, long: long.slice(0, 6), held: long.reduce((a, b) => a + b, 0), settle: d }), shots ? JSON.stringify(r.lights.slice(0, 8)) : '', lit ? '' : 'NO LIGHT');
   };
+  for (let i = 0; i < 4; i++) { const ok = page.getByRole('button', { name: /^Got it$/i }).first(); if (!(await ok.isVisible().catch(() => false))) break; await ok.click({ timeout: 8000 }).catch(() => {}); await page.waitForTimeout(1500); }
   await page.getByRole('button', { name: /Race AI/ }).first().click(); await page.waitForTimeout(mac ? 3000 : 8000);
   await go('first start', () => page.getByRole('button', { name: /^Start race/i }).first().click());
   if (shots) await page.screenshot({ path: `${shots}-race.png` });
