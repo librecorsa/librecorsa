@@ -36,6 +36,7 @@ const check = (name: string, ok: boolean, detail = '') => {
 const migrations = join(__dirname, '..', '..', 'cloudflare', 'migrations');
 const sql = (...files: string[]) => files.map((f) => readFileSync(join(migrations, f), 'utf8')).join('\n');
 const FULL = sql('0001_lap_boards.sql', '0002_race_results.sql', '0003_usage.sql', '0004_admin_numbers.sql', '0005_lc26.sql', '0006_lap_counts.sql', '0007_lap_input.sql');
+const SHARED = '\n' + sql('0015_shared_answers.sql');
 
 const TRACK = 'sachsenring';
 const NOW = Date.UTC(2026, 10, 14, 12);
@@ -760,7 +761,7 @@ async function main(): Promise<void> {
 
   // 11. Public stats page API (GET /api/stats/public) -----------------------------------------------------------------
   {
-    const pub = fakeD1(FULL);
+    const pub = fakeD1(FULL + SHARED);
     const today = utcDay(NOW);
     const row = (day: string, track: string, vehicle: string, mode: string, country: string, sessions: number, minutes: number, laps = 0) =>
       pub
@@ -846,16 +847,20 @@ async function main(): Promise<void> {
       },
       batch: (stmts) => pub.batch(stmts),
     };
-    const cacheStore = new Map<string, string>();
-    const fakeCache = {
-      match: async (req: Request) => {
-        const hit = cacheStore.get(req.url);
-        return hit ? new Response(hit, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }) : undefined;
-      },
-      put: async (req: Request, response: Response) => {
-        cacheStore.set(req.url, await response.text());
-      },
+    // One data centre's edge cache
+    const edge = () => {
+      const cacheStore = new Map<string, string>();
+      return {
+        match: async (req: Request) => {
+          const hit = cacheStore.get(req.url);
+          return hit ? new Response(hit, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }) : undefined;
+        },
+        put: async (req: Request, response: Response) => {
+          cacheStore.set(req.url, await response.text());
+        },
+      };
     };
+    const fakeCache = edge();
     const seenIps = new Map<string, number>();
     const statsLimit: RateLimit = {
       limit: async ({ key }) => {
@@ -865,20 +870,21 @@ async function main(): Promise<void> {
       },
     };
     const guardedEnv = { ...pubEnv, BOARD_DB: countingDb, STATS_LIMIT: statsLimit } as Env;
-    const callGuarded = (ip: string, headers: Record<string, string> = {}) => {
+    const callGuarded = (ip: string, headers: Record<string, string> = {}, statsCache = fakeCache) => {
       const url = new URL('https://librecorsa.org/api/stats/public');
-      return handleApi(new Request(url, { headers: { 'CF-Connecting-IP': ip, ...headers } }), guardedEnv, url, { statsCache: fakeCache });
+      return handleApi(new Request(url, { headers: { 'CF-Connecting-IP': ip, ...headers } }), guardedEnv, url, { statsCache });
     };
     // Measure how many prepares one cold call makes, then verify a 5-request concurrent storm runs only 1x
     await publicStats(countingDb, NOW, { withBoards: true, withRaces: true });
     const oneCallPrepares = prepareCalls;
+    await pub.prepare("DELETE FROM shared_answers WHERE key LIKE 'stats-public:%'").run(); // (kept by the reads above)
     prepareCalls = 0;
     // 5 concurrent cold-cache hits from different IPs coalesce into a single D1 read batch
     const storm = await Promise.all(['10.0.1.1', '10.0.1.2', '10.0.1.3', '10.0.1.4', '10.0.1.5'].map((ip) => callGuarded(ip)));
     const firstBatchCalls = prepareCalls;
     check(
       'spam: concurrent cold-cache storm coalesces into one D1 batch',
-      storm.every((r) => r.status === 200) && firstBatchCalls === oneCallPrepares,
+      storm.every((r) => r.status === 200) && firstBatchCalls === oneCallPrepares + 2, // (+ the look for a kept answer, and keeping this one)
       `${firstBatchCalls} prepares for 5 concurrent requests (1x = ${oneCallPrepares})`,
     );
     // Subsequent requests carrying no-cache / Pragma headers hit the Worker Cache API with 0 D1 queries
@@ -897,6 +903,27 @@ async function main(): Promise<void> {
       r1.status === 200 && r2.status === 200 && r3.status === 429 && r3.headers.get('Cache-Control') === 'no-store' && prepareCalls === firstBatchCalls,
       `${r1.status},${r2.status},${r3.status}`,
     );
+
+    // Kept in D1 for every data centre (shared-answers.ts): another one's first read doesn't work the answer out again
+    const firstPlace = await (await callGuarded('10.0.2.1')).text();
+    prepareCalls = 0;
+    const others: string[] = [];
+    for (const ip of ['10.0.3.1', '10.0.3.2', '10.0.3.3']) others.push(await (await callGuarded(ip, {}, edge())).text());
+    check(
+      'other data centres each answer with one read of the kept answer, the same bytes',
+      others.every((o) => o === firstPlace) && prepareCalls === 3,
+      `${prepareCalls} prepares for three (working it out: ${oneCallPrepares} each)`,
+    );
+    await pub.prepare('UPDATE shared_answers SET at = at - ?').bind(SHARED_ANSWER_S.publicStats * 1000).run();
+    await lap(pub, { name: 'Public Two', vehicle: 'lc26', ms: 87_000, track: 'spielberg', created: Date.now() });
+    const lapsIn = (text: string) => parsePublicStats(JSON.parse(text))?.boards?.lapsTotal;
+    const hourOn = await (await callGuarded('10.0.2.3', {}, edge())).text();
+    check('an hour on, it is worked out again', lapsIn(firstPlace) === 2 && lapsIn(hourOn) === 3, `${lapsIn(firstPlace)} then ${lapsIn(hourOn)} laps`);
+    const boardsOff = await handleApi(new Request('https://librecorsa.org/api/stats/public'), { ...pubEnv, ONLINE_BOARD: 'off' } as Env, new URL('https://librecorsa.org/api/stats/public'), { statsCache: edge() });
+    check('with the boards off, the kept answer that has them is not given', parsePublicStats(await boardsOff.json())?.boards === null);
+    // Before migration 0015 it is worked out each time
+    const unmigrated = await api('/api/stats/public', { ...pubEnv, BOARD_DB: fakeD1(FULL) } as Env);
+    check('without the shared_answers table it still answers', unmigrated.status === 200 && parsePublicStats(await unmigrated.json()) !== null);
   }
 
   if (failures.length > 0) {
