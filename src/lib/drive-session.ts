@@ -4924,6 +4924,12 @@ export class DriveSession {
         visualFx.group.updateMatrixWorld();
       }
       visualFx.syncFxPool(cam, (target as unknown as THREE.RenderTarget | null)?.height ?? (renderer as { domElement?: HTMLCanvasElement }).domElement?.height ?? 0);
+      // A pool's material made by that fill (a tyre's look first seen as a race starts) takes the grid's patch before it
+      // draws: drawn without, it was one more program, linked in the race's first second. The next frame settles the rest
+      if (!prepared && carTreesChanged && probeUniforms) {
+        patchCarsForProbes("pool filled");
+        carTreesChanged = true;
+      }
     };
     // The opponents and the ghost reflect the world too
     reflectionProbe.track(visualFx.group);
