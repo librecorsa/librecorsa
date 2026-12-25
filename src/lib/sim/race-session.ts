@@ -11,6 +11,7 @@ import { ROLLING_SLOT_SPACING_M, type SimulatorCar } from "@/lib/sim/simulator-c
 import { rollingFormationStep, rollingStartLimitMs } from "@/lib/sim/race-start";
 import { carAheadOnRoad, earnedAtDetection, WetDrsLockout, type OvertakingRules } from "@/lib/sim/overtaking-rules";
 import { mpYellowUp } from "@/lib/sim/mp-flags";
+import { roomLocksAidsInYellow } from "@/lib/sim/race-rules";
 import { CarDamage } from "@/lib/sim/car-damage";
 import { damageStatusOf, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M } from "@/lib/sim/player-damage";
 import { ClearHold, ContactGuard } from "@/lib/sim/contact-guard";
@@ -701,6 +702,7 @@ export class MultiplayerRace {
     options: { spectating?: boolean; pitLane?: boolean } = {}
   ) {
     this.spectating = options.spectating === true;
+    this.locksAidsInYellow = roomLocksAidsInYellow("f1", start.rules?.preset);
     this.stops = new MandatoryStops(stopsRequiredFor(start.rules?.pitStops, start.laps, options.pitLane === true));
     this.lapClock = new LapClock(lapLengthM);
     this.timeLimitS = raceTimeLimitS(start);
@@ -1053,16 +1055,19 @@ export class MultiplayerRace {
     else if (ev?.kind === "enabled") this.announceLocal("green", "DRS enabled", "Track clear");
   }
 
+  /** The room's rules close the aids under a yellow; asked for open-wheel cars, the only ones with any, once */
+  private readonly locksAidsInYellow: boolean;
+
   /**
    * The player's overtaking aids are closed, as in an AI race: before a rolling start's green flag, DRS still held back
-   * by the wet, and under rules that close them in a yellow (`lockInYellow`) a yellow flag or a neutralised race
+   * by the wet, and under rules that close them in a yellow a yellow flag or a neutralised race
    */
-  aidsLockedFor(rules: OvertakingRules | undefined, lockInYellow: boolean): boolean {
+  aidsLockedFor(rules: OvertakingRules | undefined): boolean {
     if (this.rollingFormation) return true;
     const frame = this.latestFrame;
     if (frame?.phase !== "racing") return false;
     if (rules === "drs-rear" && this.wetDrs.locked) return true;
-    return lockInYellow && (neutralised(flagNow(this.flagJudge.current, frame.raceTimeS)) || mpYellowUp(this));
+    return this.locksAidsInYellow && (neutralised(flagNow(this.flagJudge.current, frame.raceTimeS)) || mpYellowUp(this));
   }
 
   /** Race control's call at a detection point for the player's car: within 1 s of the car ahead, and for DRS once the leader has done two laps */

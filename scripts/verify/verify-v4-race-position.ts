@@ -212,20 +212,23 @@ function onlineChecks(): void {
     { peerId: "p1", name: "Other", code: "OTH", color: "#ff0000" },
   ];
   const mp = new MultiplayerRace(start, L, "me", roster[0], roster);
+  const endurance = new MultiplayerRace({ ...start, rules: { preset: "endurance_sprint", trackLimits: "auto" } }, L, "me", roster[0], roster);
   mp.frame(20_000);
-  const locked = (rules: "drs-rear" | "straight-mode-2026", lockInYellow = true) => mp.aidsLockedFor(rules, lockInYellow);
+  endurance.frame(20_000);
+  const locked = (rules: "drs-rear" | "straight-mode-2026") => mp.aidsLockedFor(rules);
   check("3. green: the aids are free", mp.raceRulesActive && !locked("straight-mode-2026") && !locked("drs-rear"));
   mp.setRaceFlag({ id: "rules", kind: "vsc", n: 1, atS: 0 });
-  check("3. a virtual safety car closes them under open-wheel rules, not under others", locked("straight-mode-2026") && !locked("straight-mode-2026", false));
+  endurance.setRaceFlag({ id: "rules", kind: "vsc", n: 1, atS: 0 });
+  check("3. a virtual safety car closes them under open-wheel rules, not under others", locked("straight-mode-2026") && !endurance.aidsLockedFor("straight-mode-2026"));
   mp.setRaceFlag(null);
   check("3. the flag gone: free", !locked("straight-mode-2026"));
   mp.aidsTick("drs-rear", false);
-  check("3. a wet track: DRS locked and not earned; Straight Mode not this rule's", locked("drs-rear", false) && !mp.detectionEarnedFor({ overtakingRules: "drs-rear" }) && !locked("straight-mode-2026", false));
+  check("3. a wet track: DRS locked and not earned; Straight Mode not this rule's", locked("drs-rear") && !mp.detectionEarnedFor({ overtakingRules: "drs-rear" }) && !locked("straight-mode-2026"));
   mp.aidsTick("drs-rear", true);
-  check("3. drying: still locked until the leader has done two more laps", locked("drs-rear", false));
+  check("3. drying: still locked until the leader has done two more laps", locked("drs-rear"));
   mp.lapClock.distM = 2 * L + 10;
   mp.aidsTick("drs-rear", true);
-  check("3. ... then free again", !locked("drs-rear", false));
+  check("3. ... then free again", !locked("drs-rear"));
   check("3. a room's rules lock in a yellow as an AI race's would", roomLocksAidsInYellow("f1", undefined) && roomLocksAidsInYellow("f1", "classic") && !roomLocksAidsInYellow("f1", "endurance_sprint"));
 }
 

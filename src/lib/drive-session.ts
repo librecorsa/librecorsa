@@ -133,7 +133,7 @@ import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
 import { followPlacements, V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
 import { aiTrackJson, V4FieldLink } from "@/lib/v4-field-link";
-import { requiresTwoDryCompounds, resolveRaceRules, roomLocksAidsInYellow } from "@/lib/sim/race-rules";
+import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
 import { raceOpponentCap, rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
 import { raceSetupFor } from "@/lib/sim/session-race-setup";
 import { applySpeedLimiter, JumpStartWatch, launchAssisted, ReactionWatch, rollingAutoLimiterMs, RollingStartSpeedWatch } from "@/lib/sim/race-start";
@@ -2372,7 +2372,7 @@ export class DriveSession {
           },
           get aidsLocked() {
             const race = raceNow();
-            if (race.kind === "mp") return race.race.aidsLockedFor(self.overtakingRules, roomLocksAidsInYellow(vehicleModelSpec(vehicle).classId, race.race.start.rules?.preset));
+            if (race.kind === "mp") return race.race.aidsLockedFor(self.overtakingRules);
             return race.kind === "ai" ? (race.field.aidsLockedFor?.(self) ?? false) : false;
           },
         };
