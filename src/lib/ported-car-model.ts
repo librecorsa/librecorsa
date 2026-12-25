@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { disposeTree } from "@/lib/render/dispose-tree";
 import { placeholderMaterial } from "@/lib/render/placeholder-material";
 import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -573,6 +574,38 @@ export function loadTemplate(url: string, length = 1): Promise<THREE.Group | nul
   return template;
 }
 
+/** How many rigs wear each body a livery brought (`CarSkin.modelUrl`: a season's team cars under one entry), or load it */
+const liveryBodies = new Map<string, number>();
+/** The last such body taken off: kept, so going back to it is instant */
+let spareBody: string | null = null;
+
+/**
+ * A rig is done with a livery's own body. On a phone the one taken off before it is let go of, unless a car wears it:
+ * F1 2007's eleven are about 80 MB each there, and an iPhone closes a tab somewhere past 1 GB (car-memory.ts)
+ */
+function takeOffLiveryBody(url: string): void {
+  const others = (liveryBodies.get(url) ?? 1) - 1;
+  if (others > 0) {
+    liveryBodies.set(url, others);
+    return;
+  }
+  liveryBodies.delete(url);
+  if (!lightCarMemory()) return;
+  const before = spareBody;
+  spareBody = url;
+  if (before !== null && before !== url && !liveryBodies.has(before)) dropTemplate(before);
+}
+
+/** Forgets a body's template, in every length, and frees what it holds: worn again, it loads again */
+function dropTemplate(url: string): void {
+  for (const [key, template] of templates) {
+    if (key !== url && !key.startsWith(`${url}|x`)) continue;
+    templates.delete(key);
+    settledTemplates.delete(key);
+    void template.then((scene) => scene && disposeTree(scene));
+  }
+}
+
 /**
  * A tyre's axle in the wheel's frame (`local`: the tyre mesh's transform there), or null for one with no faces. A tyre
  * is a body of revolution, so the faces round its tread face away from the axle: the axle is the direction their
@@ -845,13 +878,22 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   // car off again when another replaces it
   let bodyLoad = 0;
   let clearBody: (() => void) | null = null;
+  /** The body on the rig, when a livery brought it (`takeOffLiveryBody`) */
+  let liveryBody: string | null = null;
   // Settles once that body is on the car in its livery (or a later pick superseded it)
   const loadBody = (url: string): Promise<void> => {
     const load = ++bodyLoad;
+    const brought = url !== options.url;
+    if (brought) liveryBodies.set(url, (liveryBodies.get(url) ?? 0) + 1);
     return loadTemplate(url, bodyLength).then((template) => {
-      if (!template || disposed || load !== bodyLoad) return;
+      if (!template || disposed || load !== bodyLoad) {
+        if (brought) takeOffLiveryBody(url);
+        return;
+      }
       clearBody?.();
       clearBody = null;
+      if (liveryBody !== null) takeOffLiveryBody(liveryBody);
+      liveryBody = brought ? url : null;
       return buildBody(template, url);
     });
   };
@@ -1416,6 +1458,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      if (liveryBody !== null) takeOffLiveryBody(liveryBody);
+      liveryBody = null;
       extFxCtrl?.dispose();
       extFxCtrl = null;
       opponentLod?.dispose();
