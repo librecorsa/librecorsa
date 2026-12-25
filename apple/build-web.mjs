@@ -89,6 +89,8 @@ function bundled(rel) {
   if (url.endsWith(".map") || url === "/_headers" || url.startsWith("/.well-known/") || url === "/sw.js") return false;
   // A worker's TypeScript source Next copies beside its bundle (the offline manifest leaves it out too)
   if (url.startsWith("/_next/") && url.endsWith(".ts")) return false;
+  // The sim's WASM builds (scripts/build-wasm.sh): in public/ and not tracked, yet the game's own and no hosted content
+  if (url.startsWith("/wasm/")) return true;
   if (existsSync(join(publicDir, rel))) return tracked.has(rel.split(sep).join("/"));
   return true;
 }
