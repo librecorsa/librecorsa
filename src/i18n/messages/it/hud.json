@@ -979,6 +979,8 @@
     "nextCar": "Auto successiva",
     "nextCarTitle": "Auto successiva ({key})",
     "cameraAngle": "Angolazione camera replay",
+    "director": "Regia TV",
+    "directorDetail": "Segue la gara: i duelli, i sorpassi e l’arrivo",
     "cycleCamera": "Cambia camera del replay",
     "flashbackTitle": "Flashback: riprendi a guidare da questo momento ({key}, invalida il giro in corso)",
     "flashback": "Flashback",
@@ -1013,6 +1015,7 @@
       "title": "Esporta clip",
       "intro": "Un video del replay fino al punto in pausa, dalla telecamera che stai guardando.",
       "introCuts": "Un video del replay fino al punto in pausa, con i cambi di camera del Replay musicale.",
+      "introDirector": "Esporta il video fino al punto in pausa, ripreso come lo mostra la regia TV.",
       "length": "Durata della clip",
       "sound": "Suono",
       "soundNote": "Le auto come le senti nel replay.",
@@ -1049,6 +1052,25 @@
       "slide": "{car} sbanda",
       "fastestLap": "Giro più veloce: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "Grafica TV",
+    "choice": {
+      "auto": "Grafica TV",
+      "grandPrix": "Gran Premio",
+      "endurance": "Endurance",
+      "sprint": "Sprint",
+      "off": "Senza grafica TV"
+    },
+    "detail": {
+      "auto": "Lo stile adatto alle auto in pista",
+      "grandPrix": "Lo stile delle monoposto",
+      "endurance": "Lo stile dei prototipi e delle classi miste",
+      "sprint": "Lo stile delle GT e delle turismo",
+      "off": "Solo l’immagine"
+    },
+    "pitLane": "Corsia dei box",
+    "lap": "Giro"
   },
   "replayHud": {
     "region": "Auto seguita",

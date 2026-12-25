@@ -979,6 +979,8 @@
     "nextCar": "次のマシン",
     "nextCarTitle": "次のマシン（{key}）",
     "cameraAngle": "リプレイカメラ視点",
+    "director": "TVディレクター",
+    "directorDetail": "バトル、オーバーテイク、フィニッシュとレースを追います",
     "cycleCamera": "リプレイカメラを切替",
     "flashbackTitle": "フラッシュバック: この時点から走行再開（{key}、現在のラップは無効）",
     "flashback": "フラッシュバック",
@@ -1013,6 +1015,7 @@
       "title": "クリップ書き出し",
       "intro": "現在のカメラアングルで一時停止位置までの動画を書き出します。",
       "introCuts": "ミュージックリプレイのカメラ切り替え付きで、一時停止位置までの動画を書き出します。",
+      "introDirector": "一時停止した位置までの動画を、TVディレクターの映像どおりに書き出します。",
       "length": "クリップの長さ",
       "sound": "音声",
       "soundNote": "リプレイの走行音を含みます（BGMなし）。",
@@ -1049,6 +1052,25 @@
       "slide": "{car}がスライド",
       "fastestLap": "ファステストラップ: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "TVグラフィック",
+    "choice": {
+      "auto": "TVグラフィック",
+      "grandPrix": "グランプリ",
+      "endurance": "耐久",
+      "sprint": "スプリント",
+      "off": "TVグラフィックなし"
+    },
+    "detail": {
+      "auto": "コース上の車に合うスタイル",
+      "grandPrix": "フォーミュラカーのスタイル",
+      "endurance": "プロトタイプと混走クラスのスタイル",
+      "sprint": "GTカーとツーリングカーのスタイル",
+      "off": "映像のみ"
+    },
+    "pitLane": "ピットレーン",
+    "lap": "ラップ"
   },
   "replayHud": {
     "region": "注目マシン",

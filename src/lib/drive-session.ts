@@ -429,6 +429,9 @@ import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
 import { driveModel as driveVrHud, headsetPanel, menuModel as menuVrHud, pausedModel as pausedVrHud } from "@/lib/vr/vr-hud";
 import { headsetTookPress } from "@/lib/vr/xr-pad";
 import { buildReportClip, type ReportClip } from "@/lib/net/report-clip";
+import { planCoverage, shotOnAir, type DirectorShot } from "@/lib/broadcast/director";
+import type { ReplayBroadcastSource } from "@/lib/broadcast/replay-source";
+import { ReplayTiming } from "@/lib/broadcast/replay-timing";
 import type {
   AeroSetupPreset,
   CameraMode,
@@ -529,10 +532,12 @@ interface ClipRun {
   sink: ClipSink;
   startS: number;
   endS: number;
-  /** The camera both passes film from (the car followed can't change while a clip runs either) */
+  /** The camera both passes film from (nor can the car followed change while a clip runs, but as directed) */
   cameraMode: CameraMode;
   /** A clip with the music under Music replay: its camera cuts, taken in the sound pass and played back for the picture */
   shots: MusicShot[] | null;
+  /** A clip of a replay the television director has: its cars and cameras, the same in both passes */
+  directed: readonly DirectorShot[] | null;
   sound: ClipSoundPass | null;
   index: number;
   total: number;
@@ -1127,6 +1132,8 @@ export interface ReplayUi {
   highlights?: readonly ReplayHighlight[];
   /** The highlights reel playing: which of them is on */
   reel?: { index: number; count: number } | null;
+  /** The television director picks the car and the camera */
+  directing?: boolean;
 }
 
 /**
@@ -1358,6 +1365,8 @@ export class DriveSession {
   readonly openReplay: (opts?: { fromStart?: boolean; play?: boolean }) => boolean;
   /** Opens the last online race's kept replay (from its start, playing, unless told otherwise) */
   readonly openKeptReplay: (opts?: { fromStart?: boolean; play?: boolean }) => boolean;
+  /** The television director takes the replay's car and camera, or leaves them (a view or a car picked by hand does too) */
+  readonly replayDirect: (on: boolean) => void;
   /** Swaps the player's car in the running scene (the run starts over with it) */
   readonly setCar: (car: CarId) => void;
   /** Applies the player's graphics to the running renderer, with what the automatic quality has lowered on top */
@@ -1410,6 +1419,8 @@ export class DriveSession {
   readonly drawHeight: () => number;
   /** The sample rate a clip's sound would be taken at, or null when it can't be (no sound running, no AudioWorklet) */
   readonly clipSoundRate: () => number | null;
+  /** The open replay for the broadcast's graphics (components/hud/broadcast), at its moment now; null with none open */
+  readonly replayBroadcast: () => ReplayBroadcastSource | null;
   /** Sets or clears a transient camera override (e.g. Free camera) without persisting to settings */
   readonly setCameraOverride: (mode: CameraMode | null) => void;
   /** Toggles Free camera on/off without altering the player's saved driving view */
@@ -1899,9 +1910,11 @@ export class DriveSession {
      * The last online race's replay, kept until the next online race starts (dropsKeptReplay), the page reloads or the
      * circuit changes (a new session): its recording, its cars' looks and the car it was raced in
      */
-    let keptReplay: { buffer: ReplayBuffer; names: Map<string, ReplayCarLook>; carId: CarId } | null = null;
+    let keptReplay: { buffer: ReplayBuffer; names: Map<string, ReplayCarLook>; carId: CarId; laps: number | null } | null = null;
     /** Watching the kept replay: the run's own recording and looks, put back when it closes */
-    let keptAside: { buffer: ReplayBuffer; names: Map<string, ReplayCarLook> } | null = null;
+    let keptAside: { buffer: ReplayBuffer; names: Map<string, ReplayCarLook>; laps: number | null } | null = null;
+    /** The length of the race being recorded (laps), as last known; null outside a race and until a timed one is up */
+    let replayRaceLaps: number | null = null;
     /** A new empty recording with the window the race on track wants (an online race's whole length on a desktop) */
     const fitReplayWindow = () => {
       if (keptAside || replay.buffer.frameCount > 0) return;
@@ -1924,7 +1937,7 @@ export class DriveSession {
     };
     /** The run's online race recording becomes the kept replay; the run records on into a new one */
     const keepOnlineReplay = () => {
-      keptReplay = { buffer: replay.buffer, names: replayNames, carId: carIdNow };
+      keptReplay = { buffer: replay.buffer, names: replayNames, carId: carIdNow, laps: replayRaceLaps };
       replay.buffer = new ReplayBuffer({ maxSeconds: replayWindowS({ online: false, phoneClass: replayPhoneClass }), hz: REPLAY_HZ });
       replayNames = new Map();
     };
@@ -5607,7 +5620,13 @@ export class DriveSession {
     this.setCameraOverride = (next: CameraMode | null) => {
       if (disposed) return;
       // A view picked by hand while Music replay holds the camera shows until the next cut
-      if (next !== "free" && cameraOverride !== "free" && replay.active && !clipRun) musicCut.pick(next ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
+      if (next !== "free" && cameraOverride !== "free" && replay.active && !clipRun) {
+        musicCut.pick(next ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
+        if (directing) {
+          directing = false;
+          publishReplayUi();
+        }
+      }
       if (cameraOverride === next) return;
       if (next === null) {
         clearCameraOverride();
@@ -5633,7 +5652,7 @@ export class DriveSession {
       if (disposed) return;
       this.setCameraOverride((this.musicReplayCamera() ?? cameraOverride) === "tv_side" ? null : "tv_side");
     };
-    this.musicReplayCamera = () => (replay.active && !clipRun && cameraOverride !== "free" ? musicCut.camera : null);
+    this.musicReplayCamera = () => (replay.active && !clipRun && cameraOverride !== "free" ? (directedNow?.camera ?? musicCut.camera) : null);
     this.resetFreeCamera = () => {
       if (!disposed) cameraRig.freeCamera.reset();
     };
@@ -6313,6 +6332,11 @@ export class DriveSession {
     let replayRecordingNow = false;
     /** The highlights reel: where each highlight plays, and the one on (null: not playing them) */
     let replayReel: { windows: { fromS: number; toS: number }[]; index: number } | null = null;
+    /** The television director has the car and the camera; its shot this frame, and the coverage it was planned in */
+    let directing = false;
+    let directedNow: DirectorShot | null = null;
+    let coverage: { timing: ReplayTiming; cameras: object | null; shots: DirectorShot[] } | null = null;
+    const directorBeside = new THREE.Vector3();
     const replayCamCar: { -readonly [K in keyof CameraRigCar]: CameraRigCar[K] } = {
       telemetry: replayFocusTelemetry,
       worldPosition: new THREE.Vector3(),
@@ -6396,6 +6420,84 @@ export class DriveSession {
       // The player first, then by driver code (an online player's id is random)
       return cars.sort((a, b) => (a.isPlayer ? -1 : b.isPlayer ? 1 : a.label.localeCompare(b.label)));
     };
+    let timingFound: { buffer: ReplayBuffer; endS: number; laps: number | null; timing: ReplayTiming } | null = null;
+    /** The open recording's timing, worked out once: the graphics and the director read the same one */
+    const replayTimingNow = (): ReplayTiming => {
+      const { buffer } = replay;
+      if (timingFound?.buffer !== buffer || timingFound.endS !== buffer.endS || timingFound.laps !== replayRaceLaps) {
+        timingFound = { buffer, endS: buffer.endS, laps: replayRaceLaps, timing: new ReplayTiming(buffer, { lengthM: track.totalLengthM, totalLaps: replayRaceLaps }) };
+      }
+      return timingFound.timing;
+    };
+    /** The director's whole coverage, planned again when the trackside cameras are (they stand elsewhere once seen from) */
+    const coverageNow = (): DirectorShot[] => {
+      const timing = replayTimingNow();
+      const doc = cameraRig.circuitTv?.document ?? null;
+      if (coverage?.timing !== timing || coverage.cameras !== doc) {
+        const shots = planCoverage({
+          buffer: replay.buffer,
+          timing,
+          highlights: findHighlights(replay.buffer, 400),
+          lengthM: track.totalLengthM,
+          cutsM: doc?.pos.map((c) => c.camera_in * track.totalLengthM) ?? [],
+          playerId: replay.cars.find((c) => c.isPlayer)?.id ?? null,
+        });
+        coverage = { timing, cameras: doc, shots };
+      }
+      return coverage.shots;
+    };
+    /** The director's shot at the replay's moment; null while it hasn't the replay */
+    const directedShot = (): DirectorShot | null => {
+      const rp = replay;
+      if (!rp.active || renderer.xr.isPresenting) return null;
+      if (clipRun) return clipRun.directed ? shotOnAir(clipRun.directed, rp.timeS) : null;
+      if (!directing || cameraOverride === "free") return null;
+      // The highlights reel names its own car: from the trackside
+      if (replayReel) return { fromS: rp.timeS, toS: rp.timeS, carId: rp.focusedCarId, withId: null, camera: "tv_side", shot: 0 };
+      return shotOnAir(coverageNow(), rp.timeS);
+    };
+    /** Where a car of the replay is drawn now; null when it isn't there */
+    const besideNow = (id: string): THREE.Vector3 | null => {
+      const car = replayFrameNow?.cars.find((c) => c.id === id);
+      return car ? directorBeside.set(car.x, car.y, car.z) : null;
+    };
+    /** One for each replay opened, its moment brought up to date on each read */
+    let replaySource: ReplayBroadcastSource | null = null;
+    this.replayBroadcast = () => {
+      const rp = replay;
+      if (disposed || !rp.active || !(rp.buffer.frameCount > 0)) {
+        replaySource = null;
+        return null;
+      }
+      const { buffer } = rp;
+      const timing = replayTimingNow();
+      if (replaySource?.timing !== timing) {
+        const step = Math.max(1, track.samples.length / 260);
+        replaySource = {
+          buffer,
+          timing,
+          cars: rp.cars.map((car) => {
+            const look = replayNames.get(car.id);
+            const def = car.isPlayer || !look?.vehicle ? carById(carIdNow) : carForVehicle(look.vehicle);
+            const name = car.isPlayer ? settings.profile.name : look?.name;
+            return { id: car.id, code: car.label, ...(name ? { name } : {}), color: car.color, isPlayer: car.isPlayer, carId: def.id, limiterRpm: limiterRpmOf(def.physics) };
+          }),
+          lengthM: track.totalLengthM,
+          totalLaps: replayRaceLaps,
+          outline: Array.from({ length: Math.floor(track.samples.length / step) }, (_, i) => {
+            const { x, z } = track.samples[Math.floor(i * step)].position;
+            return { x, z };
+          }),
+          timeS: rp.timeS,
+          focusId: rp.focusedCarId,
+          frame: null,
+        };
+      }
+      replaySource.timeS = rp.timeS;
+      replaySource.focusId = rp.focusedCarId;
+      replaySource.frame = replayFrameNow && replayFrameNow.t === rp.timeS ? replayFrameNow : buffer.frameAt(rp.timeS);
+      return replaySource;
+    };
     /** The followed car for the replay HUD: from the frame drawn, or (just opened, or moved while paused) the time's own */
     const replayViewNow = (): ReplayCarView | null => {
       const rp = replay;
@@ -6425,6 +6527,7 @@ export class DriveSession {
         view: replayViewNow(),
         highlights: rp.highlights,
         reel: replayReel ? { index: replayReel.index, count: replayReel.windows.length } : null,
+        directing: rp.active && directing,
       });
     };
     /**
@@ -6493,6 +6596,10 @@ export class DriveSession {
       replayLastFocusId = null;
       replayFrameNow = null;
       replayReel = null;
+      directing = false;
+      directedNow = null;
+      coverage = null;
+      timingFound = null;
       restorePlayerAudioSound();
       audio?.resync();
       clearCameraOverride();
@@ -6503,6 +6610,7 @@ export class DriveSession {
       if (keptAside) {
         replay.buffer = keptAside.buffer;
         replayNames = keptAside.names;
+        replayRaceLaps = keptAside.laps;
         keptAside = null;
       }
       cameraRig.reset();
@@ -6553,6 +6661,9 @@ export class DriveSession {
       rp.lapMarkers = rp.buffer.lapMarkers();
       rp.highlights = findHighlights(rp.buffer, replayPhoneClass ? MAX_HIGHLIGHTS_PHONE : MAX_HIGHLIGHTS);
       replayReel = null;
+      // A race watched from its start is on television; a look back at the last moments keeps the player's own view
+      directing = Boolean(opts.fromStart) && settings.hud.replayDirector && !settings.hud.musicReplay && rp.cars.length > 1 && replayTimingNow().isRace;
+      directedNow = null;
       // Neutralise live G-forces, surface/kerb/slip and stall flags so replay cameras and audio start clean
       const liveTel = flatTelemetry(drivenTel());
       v4LapBeforeReplay = v4Reads() ? { lapCount: liveTel.lapCount, outLap: liveTel.outLap } : null;
@@ -6584,9 +6695,10 @@ export class DriveSession {
         if (keptAside) return true;
         exitReplay();
       }
-      keptAside = { buffer: replay.buffer, names: replayNames };
+      keptAside = { buffer: replay.buffer, names: replayNames, laps: replayRaceLaps };
       replay.buffer = keptReplay.buffer;
       replayNames = keptReplay.names;
+      replayRaceLaps = keptReplay.laps;
       return beginReplay({ fromStart: opts.fromStart ?? true, play: opts.play ?? true });
     };
     const flashbackReplay = (): boolean => {
@@ -6667,6 +6779,8 @@ export class DriveSession {
       replayLastFocusId = null;
       replayFrameNow = null;
       replayReel = null;
+      directing = false;
+      directedNow = null;
       restorePlayerAudioSound();
       audio?.resync();
       clearCameraOverride();
@@ -6835,7 +6949,8 @@ export class DriveSession {
         endS,
         // Both passes see the replay from the same camera and car: the sound's voices and panning follow them
         cameraMode: cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA,
-        shots: settings.hud.musicReplay && sink.sound?.music && cameraOverride !== "free" ? [] : null,
+        shots: settings.hud.musicReplay && !directing && sink.sound?.music && cameraOverride !== "free" ? [] : null,
+        directed: directing && cameraOverride !== "free" ? coverageNow() : null,
         sound: null,
         index: 0,
         total: clipFrameCount(startS, endS, sink.fps),
@@ -6881,6 +6996,7 @@ export class DriveSession {
         replayNames.clear();
       }
       replayHoldsOnlineRace = false;
+      replayRaceLaps = null;
       fitReplayWindow();
       publishKeptReplay();
       replayEstGear.clear();
@@ -6992,9 +7108,18 @@ export class DriveSession {
     this.replayFocusCar = (carId) => {
       if (clipRun || !replay.active || replay.focusedCarId === carId) return;
       if (!replay.cars.some((c) => c.id === carId)) return;
+      // Picked by hand: the director leaves the picture where it was filming from, the trackside
+      if (directing && cameraOverride !== "free") this.setCameraOverride("tv_side");
+      directing = false;
       replay.focusedCarId = carId;
       audio?.resync();
       cameraRig.reset();
+      publishReplayUi();
+    };
+    this.replayDirect = (on) => {
+      if (clipRun || !replay.active || directing === on) return;
+      if (on && cameraOverride === "free") this.setCameraOverride(null);
+      directing = on;
       publishReplayUi();
     };
     this.replayPlayHighlights = () => {
@@ -11246,6 +11371,7 @@ export class DriveSession {
         if (replayClockS - lastReplayPushS >= 1 / REPLAY_HZ) {
           lastReplayPushS = replayClockS;
           const rows = aiField ? physics.telemetry.race?.standings : undefined;
+          replayRaceLaps = physics.telemetry.race?.totalLaps ?? replayRaceLaps;
           // The AI race's rows by driver code, the player's apart (looked up once per car below)
           replayRowByCode.clear();
           let playerRow: RaceStandingEntry | undefined;
@@ -11383,6 +11509,13 @@ export class DriveSession {
             rp.playing = false;
           }
         }
+        directedNow = directedShot();
+        if (directedNow && directedNow.carId !== rp.focusedCarId && rp.cars.some((c) => c.id === directedNow?.carId)) {
+          rp.focusedCarId = directedNow.carId;
+          audio?.resync();
+          cameraRig.reset();
+          publishReplayUi();
+        }
         const replayDeltaT = rp.timeS - rp.prevTimeS;
         rp.prevTimeS = rp.timeS;
         // (a seek is no time passing, and nothing un-burns backwards)
@@ -11470,7 +11603,8 @@ export class DriveSession {
       // holds its view; the free camera and a clip without the music use the player's; switched off or closed, the
       // player's view is back. A clip with the music takes the cuts in its sound pass and films the same ones after
       const clipShots = clipRun?.shots ?? null;
-      if (!replaying || !(clipShots || settingsNow.hud.musicReplay)) musicCut.release();
+      const directed = replaying ? directedNow : null;
+      if (!replaying || directed || !(clipShots || settingsNow.hud.musicReplay)) musicCut.release();
       else {
         const cutting = rp.playing && rp.speed === 1 && !frozen && !inVr && nowMs >= musicCutHoldMs && (clipRun ? !!(clipShots && clipRun.sound) : cameraOverride !== "free");
         const at = cutting ? music.positionS() : null;
@@ -11481,8 +11615,8 @@ export class DriveSession {
         }
       }
       const clipShot = clipShots ? shotAt(clipShots, rp.timeS) : null;
-      const cutMode = clipRun ? (clipShot?.mode ?? null) : cameraOverride === "free" ? null : musicCut.camera;
-      const cutShot = cutMode === null ? null : clipRun ? (clipShot?.shot ?? null) : musicCut.shot;
+      const cutMode = directed ? directed.camera : clipRun ? (clipShot?.mode ?? null) : cameraOverride === "free" ? null : musicCut.camera;
+      const cutShot = directed ? (directed.camera === "helicopter" ? directed.shot : null) : cutMode === null ? null : clipRun ? (clipShot?.shot ?? null) : musicCut.shot;
       if (cutMode !== musicCutShown || cutShot !== musicShotShown) {
         musicCutShown = cutMode;
         musicShotShown = cutShot;
@@ -12045,6 +12179,7 @@ export class DriveSession {
           helmetCam,
           shot: cutShot,
           replayS: replaying ? rp.timeS : null,
+          beside: directed?.withId ? besideNow(directed.withId) : null,
           feel: camFeel,
           menu: inMenu && !settling
             ? {
@@ -12914,7 +13049,7 @@ export class DriveSession {
         }
         const nameplates = host.nameplatesRef?.current;
         if (nameplates) {
-          if (!inMenu && !inVr && !podium.playing && !preRaceShow.playing && settingsNow.hud.showPlayerNames && fxPeers.length > 0) {
+          if (!inMenu && !inVr && !podium.playing && !preRaceShow.playing && settingsNow.hud.showPlayerNames && !(replaying && settingsNow.hud.broadcastGraphics !== "off") && fxPeers.length > 0) {
             const localBestLapMs = physics.telemetry.qualifying ? physics.telemetry.qualifying.bestMs : drivenTel().bestLapTimeMs;
             nameplates.update(
               nameplateProjector.project(fxPeers, camera, container.clientWidth, container.clientHeight, {

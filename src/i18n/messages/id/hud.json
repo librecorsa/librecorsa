@@ -979,6 +979,8 @@
     "nextCar": "Mobil berikutnya",
     "nextCarTitle": "Mobil berikutnya ({key})",
     "cameraAngle": "Sudut kamera tayangan ulang",
+    "director": "Sutradara TV",
+    "directorDetail": "Mengikuti balapan: duel, salipan, dan finis",
     "cycleCamera": "Ganti kamera tayangan ulang",
     "flashbackTitle": "Flashback: lanjutkan mengemudi dari momen ini ({key}, membatalkan lap saat ini)",
     "flashback": "Flashback",
@@ -1013,6 +1015,7 @@
       "title": "Ekspor klip",
       "intro": "Video tayangan ulang sampai titik jeda, dari kamera yang sedang kamu tonton.",
       "introCuts": "Video tayangan ulang sampai titik jeda, dengan pergantian kamera dari Tayangan ulang musik.",
+      "introDirector": "Mengekspor video hingga titik jeda, difilmkan seperti yang ditampilkan sutradara TV.",
       "length": "Durasi klip",
       "sound": "Suara",
       "soundNote": "Suara mobil seperti yang kamu dengar di tayangan ulang.",
@@ -1049,6 +1052,25 @@
       "slide": "{car} melintir",
       "fastestLap": "Lap tercepat: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "Grafis TV",
+    "choice": {
+      "auto": "Grafis TV",
+      "grandPrix": "Grand Prix",
+      "endurance": "Endurance",
+      "sprint": "Sprint",
+      "off": "Tanpa grafis TV"
+    },
+    "detail": {
+      "auto": "Tampilan yang cocok dengan mobil di lintasan",
+      "grandPrix": "Tampilan mobil formula",
+      "endurance": "Tampilan prototipe dan kelas campuran",
+      "sprint": "Tampilan mobil GT dan touring",
+      "off": "Hanya gambarnya"
+    },
+    "pitLane": "Pit lane",
+    "lap": "Lap"
   },
   "replayHud": {
     "region": "Mobil fokus",

@@ -979,6 +979,8 @@
     "nextCar": "Próximo carro",
     "nextCarTitle": "Próximo carro ({key})",
     "cameraAngle": "Ângulo de câmera do replay",
+    "director": "Direção de TV",
+    "directorDetail": "Acompanha a corrida: as disputas, as ultrapassagens e a chegada",
     "cycleCamera": "Alternar câmera do replay",
     "flashbackTitle": "Flashback: voltar a dirigir deste momento ({key}, anula a volta atual)",
     "flashback": "Flashback",
@@ -1013,6 +1015,7 @@
       "title": "Exportar clipe",
       "intro": "Um vídeo do replay até onde ele está pausado, pela câmera que você está vendo.",
       "introCuts": "Um vídeo do replay até onde ele está pausado, com as mudanças de câmera do Replay musical.",
+      "introDirector": "Exporta o vídeo até o ponto pausado, filmado como a direção de TV mostra.",
       "length": "Duração do clipe",
       "sound": "Som",
       "soundNote": "Os carros como você os ouve no replay.",
@@ -1049,6 +1052,25 @@
       "slide": "{car} derrapa",
       "fastestLap": "Volta mais rápida: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "Gráficos de TV",
+    "choice": {
+      "auto": "Gráficos de TV",
+      "grandPrix": "Grande Prêmio",
+      "endurance": "Endurance",
+      "sprint": "Sprint",
+      "off": "Sem gráficos de TV"
+    },
+    "detail": {
+      "auto": "O estilo que combina com os carros na pista",
+      "grandPrix": "O estilo dos monopostos",
+      "endurance": "O estilo dos protótipos e das classes mistas",
+      "sprint": "O estilo dos GT e carros de turismo",
+      "off": "Só a imagem"
+    },
+    "pitLane": "Pit lane",
+    "lap": "Volta"
   },
   "replayHud": {
     "region": "Carro em foco",

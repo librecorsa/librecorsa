@@ -979,6 +979,8 @@
     "nextCar": "Next car",
     "nextCarTitle": "Next car ({key})",
     "cameraAngle": "Replay camera angle",
+    "director": "TV director",
+    "directorDetail": "Follows the race: the fights, the passes and the finish",
     "cycleCamera": "Cycle replay camera",
     "flashbackTitle": "Flashback: resume driving from this moment ({key}, invalidates current lap)",
     "flashback": "Flashback",
@@ -1013,6 +1015,7 @@
       "title": "Export clip",
       "intro": "Exports video from the current camera angle up to the paused point.",
       "introCuts": "Exports video up to the paused point, with Music replay cutting between cameras.",
+      "introDirector": "Exports video up to the paused point, filmed as the TV director shows it.",
       "length": "Clip length",
       "sound": "Sound",
       "soundNote": "Includes replay car audio.",
@@ -1049,6 +1052,25 @@
       "slide": "{car} slides",
       "fastestLap": "Fastest lap: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "TV graphics",
+    "choice": {
+      "auto": "TV graphics",
+      "grandPrix": "Grand Prix",
+      "endurance": "Endurance",
+      "sprint": "Sprint",
+      "off": "No TV graphics"
+    },
+    "detail": {
+      "auto": "The look that suits the cars on track",
+      "grandPrix": "The open-wheel look",
+      "endurance": "The look for prototypes and mixed classes",
+      "sprint": "The look for GT and touring cars",
+      "off": "Only the picture"
+    },
+    "pitLane": "Pit lane",
+    "lap": "Lap"
   },
   "replayHud": {
     "region": "Followed car",

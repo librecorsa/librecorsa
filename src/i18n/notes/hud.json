@@ -1009,6 +1009,7 @@
   "replayBar.clip.title": "Title of the clip export dialog (no label line above it).",
   "replayBar.clip.intro": "First line of the clip dialog: the video ends at the replay's current position and uses the replay camera being watched.",
   "replayBar.clip.introCuts": "First line of the clip dialog while Music replay is on and the music goes in the clip: the video ends at the replay's current position and has Music replay's camera cuts. Use the same name for Music replay as replayBar.musicReplay.",
+  "replayBar.clip.introDirector": "First line of the clip dialog while the TV director has the replay: the video ends at the replay's current position. Use the same name as replayBar.director.",
   "replayBar.clip.length": "Label of the choice of clip length (15 s up to 10 min, or the whole replay).",
   "replayBar.clip.sound": "Label of the switch that puts the cars' sound in the clip.",
   "replayBar.clip.soundNote": "Hint under the Sound switch: the clip has the cars' sound as heard in the replay, but not the game's music.",
@@ -1444,5 +1445,15 @@
   "quickMenu.zoom": "Button prompt on the map: zoom.",
   "quickMenu.zoomIn": "Button prompt on the map: look closer.",
   "quickMenu.zoomOut": "Button: look from further out.",
-  "quickMenu.mapMove": "Line under the map while nothing is under the cursor. A mark is a sprint start, a speed trap or a finish."
+  "quickMenu.mapMove": "Line under the map while nothing is under the cursor. A mark is a sprint start, a speed trap or a finish.",
+  "replayGraphics.label": "Screen reader label of the replay bar's drop-down that picks the television-style graphics drawn over a replay (timing tower, driver name cards, speed dial).",
+  "replayGraphics.choice.auto": "The drop-down's default: the graphics are on, in the look that suits the cars. Shown on the replay bar by itself, so it says what it is.",
+  "replayGraphics.choice.grandPrix": "One look of the TV graphics, for open-wheel cars. A style of race, not a series' name.",
+  "replayGraphics.choice.endurance": "One look of the TV graphics, for prototypes and mixed grids. The kind of long-distance race.",
+  "replayGraphics.choice.sprint": "One look of the TV graphics, for GT and touring cars. The kind of short race.",
+  "replayGraphics.choice.off": "No TV graphics over the replay.",
+  "replayGraphics.pitLane": "On the TV graphics, beside a clock: the followed car is in the pit lane.",
+  "replayGraphics.lap": "On the TV graphics, the bare word before the lap number, set apart from it: LAP 3 / 10. Short.",
+  "replayBar.director": "First entry of the replay bar's camera list, before the views (Cockpit, Chase…): the game picks the car and the camera as a television director would. Short.",
+  "replayBar.directorDetail": "The line under it in the list."
 }

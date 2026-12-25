@@ -979,6 +979,8 @@
     "nextCar": "Sonraki araç",
     "nextCarTitle": "Sonraki araç ({key})",
     "cameraAngle": "Tekrar kamera açısı",
+    "director": "TV yönetmeni",
+    "directorDetail": "Yarışı izler: mücadeleler, geçişler ve bitiş",
     "cycleCamera": "Tekrar kamerasını değiştir",
     "flashbackTitle": "Flashback: bu andan sürmeye devam et ({key}, mevcut turu geçersiz kılar)",
     "flashback": "Flashback",
@@ -1013,6 +1015,7 @@
       "title": "Klip dışa aktar",
       "intro": "İzlediğin kameradan, tekrarın durdurduğun yere kadarki kısmının videosu.",
       "introCuts": "Tekrarın durdurduğun yere kadarki kısmının videosu, Müzikli tekrarın kamera geçişleriyle.",
+      "introDirector": "Videoyu duraklatılan noktaya kadar, TV yönetmeninin gösterdiği gibi dışa aktarır.",
       "length": "Klip uzunluğu",
       "sound": "Ses",
       "soundNote": "Arabalar tekrarda duyduğun gibi.",
@@ -1049,6 +1052,25 @@
       "slide": "{car} kaydı",
       "fastestLap": "En hızlı tur: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "TV grafikleri",
+    "choice": {
+      "auto": "TV grafikleri",
+      "grandPrix": "Grand Prix",
+      "endurance": "Dayanıklılık",
+      "sprint": "Sprint",
+      "off": "TV grafikleri kapalı"
+    },
+    "detail": {
+      "auto": "Pistteki araçlara uyan görünüm",
+      "grandPrix": "Formula araçlarının görünümü",
+      "endurance": "Prototiplerin ve karışık sınıfların görünümü",
+      "sprint": "GT ve turing araçlarının görünümü",
+      "off": "Yalnızca görüntü"
+    },
+    "pitLane": "Pit yolu",
+    "lap": "Tur"
   },
   "replayHud": {
     "region": "Takip edilen araç",

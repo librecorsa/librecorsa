@@ -979,6 +979,8 @@
     "nextCar": "다음 차량",
     "nextCarTitle": "다음 차량({key})",
     "cameraAngle": "리플레이 카메라 각도",
+    "director": "TV 디렉터",
+    "directorDetail": "배틀, 추월, 피니시까지 레이스를 따라갑니다",
     "cycleCamera": "리플레이 카메라 전환",
     "flashbackTitle": "플래시백: 이 시점부터 주행 재개({key}, 현재 랩 무효화)",
     "flashback": "플래시백",
@@ -1013,6 +1015,7 @@
       "title": "클립 내보내기",
       "intro": "지금 보고 있는 카메라로, 일시정지한 지점까지의 리플레이를 영상으로 만듭니다.",
       "introCuts": "일시정지한 지점까지의 리플레이를 뮤직 리플레이의 카메라 전환 그대로 영상으로 만듭니다.",
+      "introDirector": "일시 정지한 지점까지의 영상을 TV 디렉터가 보여 주는 대로 내보냅니다.",
       "length": "클립 길이",
       "sound": "소리",
       "soundNote": "리플레이에서 들리는 그대로의 차 소리.",
@@ -1049,6 +1052,25 @@
       "slide": "{car} 슬라이드",
       "fastestLap": "패스티스트 랩: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "TV 그래픽",
+    "choice": {
+      "auto": "TV 그래픽",
+      "grandPrix": "그랑프리",
+      "endurance": "내구 레이스",
+      "sprint": "스프린트",
+      "off": "TV 그래픽 없음"
+    },
+    "detail": {
+      "auto": "트랙 위 차량에 맞는 스타일",
+      "grandPrix": "포뮬러 차량 스타일",
+      "endurance": "프로토타입과 혼합 클래스 스타일",
+      "sprint": "GT와 투어링카 스타일",
+      "off": "화면만"
+    },
+    "pitLane": "피트 레인",
+    "lap": "랩"
   },
   "replayHud": {
     "region": "추적 차량",

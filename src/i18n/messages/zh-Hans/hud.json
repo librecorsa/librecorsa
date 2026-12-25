@@ -979,6 +979,8 @@
     "nextCar": "下一辆车",
     "nextCarTitle": "下一辆车（{key}）",
     "cameraAngle": "重播视角",
+    "director": "电视导播",
+    "directorDetail": "跟随比赛：缠斗、超车与冲线",
     "cycleCamera": "循环切换重播视角",
     "flashbackTitle": "回溯：从此刻继续驾驶（{key}，本圈成绩将无效）",
     "flashback": "回溯",
@@ -1013,6 +1015,7 @@
       "title": "导出片段",
       "intro": "以你正在观看的镜头，录制重播截至暂停处的视频。",
       "introCuts": "录制重播截至暂停处的视频，镜头按音乐重播切换。",
+      "introDirector": "导出到暂停处为止的视频，画面与电视导播所示一致。",
       "length": "片段长度",
       "sound": "声音",
       "soundNote": "重播中听到的赛车声音。",
@@ -1049,6 +1052,25 @@
       "slide": "{car} 打滑",
       "fastestLap": "最快单圈：{car}"
     }
+  },
+  "replayGraphics": {
+    "label": "电视字幕",
+    "choice": {
+      "auto": "电视字幕",
+      "grandPrix": "大奖赛",
+      "endurance": "耐力赛",
+      "sprint": "冲刺赛",
+      "off": "无电视字幕"
+    },
+    "detail": {
+      "auto": "适合场上赛车的风格",
+      "grandPrix": "方程式赛车的风格",
+      "endurance": "原型车与混合组别的风格",
+      "sprint": "GT 与房车的风格",
+      "off": "只看画面"
+    },
+    "pitLane": "维修区通道",
+    "lap": "圈"
   },
   "replayHud": {
     "region": "跟随车辆",

@@ -979,6 +979,8 @@
     "nextCar": "Nächstes Auto",
     "nextCarTitle": "Nächstes Auto ({key})",
     "cameraAngle": "Replay-Kamerawinkel",
+    "director": "TV-Regie",
+    "directorDetail": "Folgt dem Rennen: Zweikämpfe, Überholmanöver und der Zieleinlauf",
     "cycleCamera": "Replay-Kamera wechseln",
     "flashbackTitle": "Flashback: ab diesem Moment weiterfahren ({key}, aktuelle Runde wird ungültig)",
     "flashback": "Flashback",
@@ -1013,6 +1015,7 @@
       "title": "Clip exportieren",
       "intro": "Ein Video des Replays bis zur angehaltenen Stelle, aus der Kamera, die du gerade siehst.",
       "introCuts": "Ein Video des Replays bis zur angehaltenen Stelle, mit den Kamerawechseln des Musik-Replays.",
+      "introDirector": "Exportiert das Video bis zum pausierten Punkt, gefilmt wie von der TV-Regie.",
       "length": "Clip-Länge",
       "sound": "Ton",
       "soundNote": "Die Autos so, wie du sie im Replay hörst.",
@@ -1049,6 +1052,25 @@
       "slide": "{car} rutscht",
       "fastestLap": "Schnellste Runde: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "TV-Grafiken",
+    "choice": {
+      "auto": "TV-Grafiken",
+      "grandPrix": "Grand Prix",
+      "endurance": "Langstrecke",
+      "sprint": "Sprint",
+      "off": "Keine TV-Grafiken"
+    },
+    "detail": {
+      "auto": "Der Stil, der zu den Autos auf der Strecke passt",
+      "grandPrix": "Der Stil für Formelwagen",
+      "endurance": "Der Stil für Prototypen und gemischte Klassen",
+      "sprint": "Der Stil für GT- und Tourenwagen",
+      "off": "Nur das Bild"
+    },
+    "pitLane": "Boxengasse",
+    "lap": "Runde"
   },
   "replayHud": {
     "region": "Verfolgtes Auto",

@@ -979,6 +979,8 @@
     "nextCar": "Xe sau",
     "nextCarTitle": "Xe sau ({key})",
     "cameraAngle": "Góc camera phát lại",
+    "director": "Đạo diễn TV",
+    "directorDetail": "Theo sát cuộc đua: các cuộc đấu, pha vượt và lúc về đích",
     "cycleCamera": "Đổi góc camera phát lại",
     "flashbackTitle": "Flashback: tiếp tục lái từ thời điểm này ({key}, hủy thành tích vòng hiện tại)",
     "flashback": "Flashback",
@@ -1013,6 +1015,7 @@
       "title": "Xuất clip",
       "intro": "Video phát lại đến chỗ đang tạm dừng, từ camera bạn đang xem.",
       "introCuts": "Video phát lại đến chỗ đang tạm dừng, camera chuyển theo nhịp nhạc.",
+      "introDirector": "Xuất video đến điểm tạm dừng, quay đúng như đạo diễn TV thể hiện.",
       "length": "Độ dài clip",
       "sound": "Âm thanh",
       "soundNote": "Tiếng xe như bạn nghe trong bản phát lại.",
@@ -1049,6 +1052,25 @@
       "slide": "{car} trượt xe",
       "fastestLap": "Vòng nhanh nhất: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "Đồ họa TV",
+    "choice": {
+      "auto": "Đồ họa TV",
+      "grandPrix": "Grand Prix",
+      "endurance": "Sức bền",
+      "sprint": "Sprint",
+      "off": "Không có đồ họa TV"
+    },
+    "detail": {
+      "auto": "Kiểu hợp với xe trên đường đua",
+      "grandPrix": "Kiểu của xe công thức",
+      "endurance": "Kiểu của xe prototype và nhiều hạng xe",
+      "sprint": "Kiểu của xe GT và xe touring",
+      "off": "Chỉ hình ảnh"
+    },
+    "pitLane": "Làn pit",
+    "lap": "Vòng"
   },
   "replayHud": {
     "region": "Xe đang theo dõi",

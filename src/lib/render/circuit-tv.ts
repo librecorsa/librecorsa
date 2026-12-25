@@ -44,10 +44,21 @@ export interface TvCar {
   velocity: THREE.Vector3;
   /** Along the lap (m) */
   s: number;
+  /** A car it is racing: kept in the picture with it while the two are close */
+  beside?: THREE.Vector3 | null;
+  /** The picture's width over its height */
+  aspect?: number;
 }
 
 /** A camera set to no depth of field is focused this far off (m): all of it is sharp */
 const ALL_SHARP_M = 1e4;
+/** Two cars this close (m) share the middle of the picture; from this far apart the followed one has it alone */
+const BOTH_WITHIN_M = 28;
+const BOTH_UNTIL_M = 80;
+/** Room beyond the outer ends of the two cars (m) */
+const BOTH_ROOM_M = 4.5;
+/** Never opened wider than this for the second car (degrees) */
+const BOTH_MAX_FOV_DEG = 42;
 
 /**
  * The circuit's trackside TV cameras on air: the plan of replay/circuit-cameras.ts played by CamTool's own engine
@@ -88,7 +99,7 @@ export class CircuitTv {
     this.playback.setMode("fixed");
   }
 
-  /** The cameras as they stand, for the editor and the checks; null on a lap nobody can film */
+  /** The cameras as they stand; null on a lap nobody can film */
   get document(): CamToolDocument | null {
     return this.doc;
   }
@@ -202,6 +213,13 @@ export class CircuitTv {
     this.car.x = car.position.x;
     this.car.y = car.position.z;
     this.car.z = car.position.y + AIM_HEIGHT_M;
+    const apart = car.beside ? car.beside.distanceTo(car.position) : Infinity;
+    const both = car.beside ? 1 - THREE.MathUtils.smoothstep(apart, BOTH_WITHIN_M, BOTH_UNTIL_M) : 0;
+    if (car.beside && both > 0) {
+      this.car.x += (car.beside.x - car.position.x) * 0.5 * both;
+      this.car.y += (car.beside.z - car.position.z) * 0.5 * both;
+      this.car.z += (car.beside.y - car.position.y) * 0.5 * both;
+    }
     const frame = playback.frame(doc, {
       trackPos: (((car.s / this.lengthM) % 1) + 1) % 1,
       car: this.car,
@@ -214,6 +232,7 @@ export class CircuitTv {
     out.look.set(frame.look.x, frame.look.y, frame.look.z);
     out.up.set(frame.up.x, frame.up.y, frame.up.z);
     out.fovDeg = frame.fovDeg ?? out.fovDeg;
+    if (car.beside && both > 0) out.fovDeg = Math.max(out.fovDeg, THREE.MathUtils.lerp(out.fovDeg, this.fovForBoth(car.position, car.beside, car.aspect ?? 16 / 9), both));
     if (frame.focusM !== null) out.focusM = frame.focusFactor > 0 ? frame.focusM : ALL_SHARP_M;
     const camera = doc.pos[frame.camera];
     out.cameraId = camera.id ?? frame.camera;
@@ -222,6 +241,20 @@ export class CircuitTv {
     this.onAir = out.cameraId;
     if (out.cut) this.face(doc, frame.camera);
     return out;
+  }
+
+  /** The lens (degrees, upright) that has both cars in the picture from where the camera stands */
+  private fovForBoth(a: THREE.Vector3, b: THREE.Vector3, aspect: number): number {
+    const at = this.out.position;
+    const ax = a.x - at.x;
+    const az = a.z - at.z;
+    const bx = b.x - at.x;
+    const bz = b.z - at.z;
+    const da = Math.max(1, Math.hypot(ax, az));
+    const db = Math.max(1, Math.hypot(bx, bz));
+    const between = Math.acos(THREE.MathUtils.clamp((ax * bx + az * bz) / (da * db), -1, 1));
+    const across = Math.min(Math.PI * 0.8, between + 2 * Math.atan(BOTH_ROOM_M / Math.min(da, db)));
+    return Math.min(BOTH_MAX_FOV_DEG, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(across / 2) / Math.max(0.4, aspect))));
   }
 
   private face(doc: CamToolDocument, camera: number): void {

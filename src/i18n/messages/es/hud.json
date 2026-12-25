@@ -979,6 +979,8 @@
     "nextCar": "Auto siguiente",
     "nextCarTitle": "Auto siguiente ({key})",
     "cameraAngle": "Ángulo de cámara de la repetición",
+    "director": "Realización de TV",
+    "directorDetail": "Sigue la carrera: los duelos, los adelantamientos y la llegada",
     "cycleCamera": "Cambiar cámara de la repetición",
     "flashbackTitle": "Flashback: seguir conduciendo desde este momento ({key}, invalida la vuelta actual)",
     "flashback": "Flashback",
@@ -1013,6 +1015,7 @@
       "title": "Exportar clip",
       "intro": "Un vídeo de la repetición hasta donde está en pausa, desde la cámara que estás viendo.",
       "introCuts": "Un vídeo de la repetición hasta donde está en pausa, con los cambios de cámara de la Repetición musical.",
+      "introDirector": "Exporta el vídeo hasta el punto en pausa, filmado como lo muestra la realización de TV.",
       "length": "Duración del clip",
       "sound": "Sonido",
       "soundNote": "Los coches tal como los oyes en la repetición.",
@@ -1049,6 +1052,25 @@
       "slide": "{car} derrapa",
       "fastestLap": "Vuelta más rápida: {car}"
     }
+  },
+  "replayGraphics": {
+    "label": "Gráficos de TV",
+    "choice": {
+      "auto": "Gráficos de TV",
+      "grandPrix": "Gran Premio",
+      "endurance": "Resistencia",
+      "sprint": "Sprint",
+      "off": "Sin gráficos de TV"
+    },
+    "detail": {
+      "auto": "El estilo que va con los coches en pista",
+      "grandPrix": "El estilo de los monoplazas",
+      "endurance": "El estilo de los prototipos y las clases mixtas",
+      "sprint": "El estilo de los GT y turismos",
+      "off": "Solo la imagen"
+    },
+    "pitLane": "Pit lane",
+    "lap": "Vuelta"
   },
   "replayHud": {
     "region": "Auto seguido",
