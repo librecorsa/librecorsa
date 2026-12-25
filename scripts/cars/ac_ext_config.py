@@ -2929,6 +2929,10 @@ def _collect_animation_section(sec: ExtSection, sec_i: int, car_dir: str | None,
     animations.append(entry)
 
 
+# No part shakes by more than this (car-ext-animations.ts has the same limit)
+_MAX_MESH_FX_AMPLITUDE_M = 0.02
+
+
 def _collect_physics_mesh_fx(sec: ExtSection, sec_i: int, nodes: list[dict[str, Any]],
                              materials: list[dict[str, Any]], out: list[dict[str, Any]]) -> None:
     up = sec.upper
@@ -2947,11 +2951,15 @@ def _collect_physics_mesh_fx(sec: ExtSection, sec_i: int, nodes: list[dict[str, 
     nnodes = _resolve_node_names(sec, ('MESHES', 'NAME', 'NODES'), nodes, materials)
     if not nnodes:
         return
+    # POINT_0_RADIUS is how far round a point the vertices move, not how far they move
+    amp = _float(sec.get('AMPLITUDE'), def_amp)
+    if not 0.0 < amp <= _MAX_MESH_FX_AMPLITUDE_M:
+        amp = def_amp
     entry: dict[str, Any] = {
         'id': f'{kind}_{sec_i}',
         'kind': kind,
         'nodes': nnodes,
-        'amplitudeM': round(_float(sec.get('AMPLITUDE') or sec.get('POINT_0_RADIUS'), def_amp), 5),
+        'amplitudeM': round(amp, 5),
         'frequencyHz': round(_float(sec.get('FREQUENCY') or sec.get('FREQ'), def_hz), 2),
         'axis': _norm_dir(_vec3(sec.get('AXIS', ''), def_axis), def_axis),
     }
