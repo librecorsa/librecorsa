@@ -36,6 +36,7 @@ const ALONE = new Set([
   "verify-worker-pacer.ts",
   "verify-sim-worker-thread.ts",
   "verify-live-braking-guide.ts",
+  "verify-rain-night.ts", // 1,000 frames in under 40 ms: 97 and 78 ms on busy runners
 ]);
 const TIMINGS = join(scriptsDir, "verify-timings.json");
 
