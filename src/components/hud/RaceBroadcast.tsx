@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { useTranslations } from "use-intl/react";
 import type { RaceStatus } from "@/types/f1";
 import type { HudPreset } from "@/lib/settings/hud-layouts";
@@ -11,6 +11,7 @@ import { COMPOUNDS } from "@/components/ui/badges/compounds";
 import { CompoundGlyph } from "@/components/ui/badges/CompoundBadge";
 import { PlayerTag } from "@/components/ui/badges";
 import { DriverSilhouette, InfoBar } from "./pre-race/show-parts";
+import { HudReading, useHudWriter } from "./hot-hud";
 import { formatGap, formatLapTime } from "./hud-format";
 
 /**
@@ -43,6 +44,8 @@ const LAYOUT_SLOT: Readonly<Record<HudPreset, BroadcastSlot>> = {
   formula: LEFT,
   // The timing plate and the relative list run down the left
   "gt-sim": RIGHT,
+  // Telemetry: both edges carry plates; the broadcast box sits over the tyres on the right
+  "sim-telemetry": RIGHT,
   tinypedal: RIGHT,
   irdashies: RIGHT,
   racevision: RIGHT,
@@ -69,7 +72,12 @@ export const RaceBroadcast: React.FC<{
   scale: number;
   /** The HUD layout drawn */
   layout: HudPreset;
-}> = ({ race, context, shown, scale, layout }) => {
+  /**
+   * The player is driving their car in this race: the battle strip keeps to the battles they are in. False (the
+   * default) for whoever watches (retired, past the flag, on the autopilot, a replay), who gets the closest battle
+   */
+  playerDriving?: boolean;
+}> = ({ race, context, shown, scale, layout, playerDriving = false }) => {
   const slot = LAYOUT_SLOT[layout] ?? LEFT;
   const detectorRef = useRef<RaceEventDetector | null>(null);
   const queueRef = useRef<BroadcastCardQueue | null>(null);
@@ -82,17 +90,37 @@ export const RaceBroadcast: React.FC<{
   const battles = battlesRef.current;
   const battleRef = useRef<BattleView | null>(null);
 
-  useEffect(() => {
-    const now = performance.now();
-    queue.push(detector.update(race, now), now);
-    battleRef.current = battles.update(race, now);
-  }, [race, detector, queue, battles]);
+  const writer = useHudWriter();
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  const cardRef = useRef<ReturnType<BroadcastCardQueue["current"]>>(null);
+  const leavingRef = useRef(false);
+  useLayoutEffect(() => {
+    const update = (sample: RaceStatus) => {
+      const now = performance.now();
+      queue.push(detector.update(sample, now), now);
+      const previous = battleRef.current;
+      const battle = battles.update(sample, now, { playerOnly: playerDriving });
+      battleRef.current = battle;
+      // Keep observing the race while hidden without consuming queued cards.
+      if (!shown) return;
+      const card = queue.current(now, Boolean(sample.raceControl?.length));
+      const leaving = !!card && now - card.startMs > CARD_MS - CARD_OUT_MS;
+      const changed = card !== cardRef.current || leaving !== leavingRef.current ||
+        battle?.id !== previous?.id || battle?.position !== previous?.position ||
+        battle?.ahead.driverCode !== previous?.ahead.driverCode ||
+        battle?.forecast?.kind !== previous?.forecast?.kind ||
+        (battle?.forecast?.kind === "closing" && previous?.forecast?.kind === "closing" &&
+          (battle.forecast.catchLaps !== previous.forecast.catchLaps || battle.forecast.rateS !== previous.forecast.rateS));
+      cardRef.current = card;
+      leavingRef.current = leaving;
+      if (changed) refresh();
+    };
+    update(writer?.ctx.t.race ?? race);
+    return writer?.onTick(({ t }) => { if (t.race) update(t.race); });
+  }, [writer, race, detector, queue, battles, playerDriving, shown]);
 
-  // Hidden (paused, the HUD cleared): nothing is used up meanwhile
   if (!shown) return null;
-  const now = performance.now();
-  // Race control speaking: no new card until it is done (the one up plays out)
-  const card = queue.current(now, Boolean(race.raceControl?.length));
+  const card = cardRef.current;
   const battle = battleRef.current;
   if (!card && !battle) return null;
   return (
@@ -106,13 +134,13 @@ export const RaceBroadcast: React.FC<{
         transform: scale !== 1 ? `scale(${scale})` : undefined,
       }}
     >
-      {battle ? <BattleStrip key={`battle-${battle.id}`} battle={battle} context={context} /> : null}
+      {battle ? <BattleStrip key={`battle-${battle.id}`} battle={battle} latest={battleRef} context={context} /> : null}
       {card ? (
         <EventCard
           key={`card-${card.id}`}
           event={card.event}
           context={context}
-          leaving={now - card.startMs > CARD_MS - CARD_OUT_MS}
+          leaving={leavingRef.current}
         />
       ) : null}
     </div>
@@ -246,7 +274,7 @@ const EventCard: React.FC<{ event: RaceEvent; context: ShowContext | null; leavi
 };
 
 /** The battle strip: the place fought for, the two cars and the gap, and the forecast once there is one */
-const BattleStrip: React.FC<{ battle: BattleView; context: ShowContext | null }> = ({ battle, context }) => {
+const BattleStrip: React.FC<{ battle: BattleView; latest: React.RefObject<BattleView | null>; context: ShowContext | null }> = ({ battle, latest, context }) => {
   const text = useBroadcastText();
   const name = (e: BattleView["ahead"]) => {
     const n = namesOf(context, e.driverCode, e.teamColorHex, e.isPlayer);
@@ -259,7 +287,7 @@ const BattleStrip: React.FC<{ battle: BattleView; context: ShowContext | null }>
       items={[
         text.battleFor(battle.position),
         { ...name(battle.ahead), tone: battle.ahead.isPlayer ? "volt" : "chalk" },
-        { text: `+${formatGap(battle.gapS, true)}`, tone: "fog" },
+        { text: <HudReading fields={[{ to: "text", read: () => `+${formatGap(latest.current?.gapS ?? battle.gapS, true)}` }]} />, tone: "fog" },
         { ...name(battle.behind), tone: battle.behind.isPlayer ? "volt" : "chalk" },
         battle.forecast ? { text: text.forecast(battle.forecast), tone: "info" } : null,
       ]}

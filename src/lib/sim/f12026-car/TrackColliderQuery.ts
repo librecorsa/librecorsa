@@ -33,7 +33,7 @@ import * as THREE from 'three';
 import {
   DEFAULT_SURFACE_TABLE,
   isTrackSurfaceKind,
-  surfaceRippleM,
+  MAX_BUMP_RISE,
   type SurfaceProps,
   type SurfaceTable,
   type TrackSurfaceKind,
@@ -120,6 +120,11 @@ export interface GroundQuery {
    * a tyre's contact patch to envelope: the tyres probe it at their centre alone
    */
   readonly smooth?: boolean;
+  /**
+   * Optional: `query` with the point in `at` (x, z, probeY): for a caller each frame, whose computed numbers passed one
+   * by one to a call that is not inlined are boxed (three a query)
+   */
+  queryAt?(at: Float64Array, out: GroundHit): boolean;
   /**
    * `query` answers from the point alone, never from the ground's own earlier queries: a car's settle on it is the same
    * whenever the car is, so it can be reused (`settle-memo.ts`)
@@ -304,6 +309,60 @@ function splitDenseCells(
   }
   return { cellStart, items, cellSplit, cellSplitK };
 }
+
+/**
+ * Numbers whole-number keys 0, 1, 2… in the order they are first seen, as a `Map` of them would, but from one flat
+ * table: a circuit has up to 5.5 million corners to look up as it loads
+ */
+export class KeyNumbers {
+  count = 0;
+  private keys: Float64Array;
+  /** Each slot's key's number, -1 while it is free */
+  private numbers: Int32Array;
+
+  /** `expected`: about how many keys (it grows past them) */
+  constructor(expected: number) {
+    const slots = 2 ** Math.ceil(Math.log2(Math.max(16, expected)));
+    this.keys = new Float64Array(slots);
+    this.numbers = new Int32Array(slots).fill(-1);
+  }
+
+  of(key: number): number {
+    const slot = this.slotOf(key);
+    const known = this.numbers[slot];
+    if (known !== -1) return known;
+    this.keys[slot] = key;
+    this.numbers[slot] = this.count;
+    if (++this.count * 2 > this.numbers.length) this.grow();
+    return this.count - 1;
+  }
+
+  /** The slot a key is in, or the free one it goes into: the first of either from its own place on */
+  private slotOf(key: number): number {
+    const { keys, numbers } = this;
+    const mask = numbers.length - 1;
+    // (`^` keeps a number's low 32 bits: the ones above come in by the division)
+    let h = Math.imul(key ^ Math.imul(key / 4294967296, 0x9e3779b1), 0x2545f491);
+    h = (h ^ (h >>> 15)) & mask;
+    while (numbers[h] !== -1 && keys[h] !== key) h = (h + 1) & mask;
+    return h;
+  }
+
+  private grow(): void {
+    const { keys, numbers } = this;
+    this.keys = new Float64Array(keys.length * 2);
+    this.numbers = new Int32Array(numbers.length * 2).fill(-1);
+    for (let i = 0; i < numbers.length; i++) {
+      if (numbers[i] === -1) continue;
+      const slot = this.slotOf(keys[i]);
+      this.keys[slot] = keys[i];
+      this.numbers[slot] = numbers[i];
+    }
+  }
+}
+
+/** `Math.hypot`'s bits on every engine, without the array V8 makes of its arguments (`hypot3`) */
+const length3 = (x: number, y: number, z: number): number => (HYPOT3_EXACT ? hypot3(x, y, z) : Math.hypot(x, y, z));
 
 /** Closest point in XZ on triangle (a, b, c) to (px, pz), writing the interpolated 3D point and squared XZ distance */
 function closestPointOnTriXZ(
@@ -921,6 +980,17 @@ export function clearOffroadOverRoad(root: THREE.Object3D): Record<string, numbe
   return dropped;
 }
 
+/** What a draft keeps for the build that adds to it (`TrackColliderQuery.withAdded`) */
+interface ColliderDraft {
+  /** The corners in double precision (`tris` has them in single) */
+  tri: Float64Array;
+  /** 1 for a triangle that is ground, 0 for a wall, a skirt or a sliver */
+  keep: Uint8Array;
+  /** Bounds of the ground (min x, min z, max x, max z), as found: infinite with no ground */
+  bounds: [number, number, number, number];
+  table: SurfaceTable;
+}
+
 export class TrackColliderQuery implements GroundQuery {
   /** Each query starts from cleared scratch buffers: nothing carries over from the last */
   readonly stateless = true;
@@ -932,7 +1002,7 @@ export class TrackColliderQuery implements GroundQuery {
   private readonly triUV: Float32Array;
   /** Precomputed unit normals (3 floats each) */
   private readonly triNormal: Float32Array;
-  /** Precomputed smooth vertex normals per triangle (9 floats each: n0, n1, n2) */
+  /** Precomputed smooth vertex normals per triangle (9 floats each: n0, n1, n2); empty in a draft, whose hits have NaN normals */
   private readonly triVertNormal: Float32Array;
   private readonly layers: Layer[];
   private readonly minX: number;
@@ -946,10 +1016,14 @@ export class TrackColliderQuery implements GroundQuery {
   private readonly cellSplit: Int32Array;
   private readonly cellSplitK: Uint8Array;
   public readonly triangleCount: number;
+  /** Set in a draft only, until it is finished */
+  private draft: ColliderDraft | null = null;
 
   /**
    * Build from the loaded track root: `Track_Collider_Road` plus every node tagged `userData.surface`.
    * `prepare` runs on the root once its surfaces are fitted, before the layers are read (drawn-surfaces.ts).
+   * `draft` leaves out what only a finished collider needs: it answers with the same heights, surfaces and grip, but
+   * without normals. It is for finding out what ground is missing; `withAdded` makes the collider to drive on from it.
    * Throws when the road collider is missing.
    */
   static fromTrackRoot(
@@ -958,15 +1032,20 @@ export class TrackColliderQuery implements GroundQuery {
     options: {
       conformSurfaces?: boolean;
       scanRunoff?: boolean;
+      /** The off-road ground is the model's own (`metadata.mesh.ownGround`): nothing is cut off the road */
+      ownGround?: boolean;
+      /** The surfaces are fitted already (scripts/verify/verify-collider-once.ts builds a root's collider again) */
       skipConformPass?: boolean;
       prepare?: (root: THREE.Object3D) => void;
       splitDenseCells?: boolean;
+      draft?: boolean;
     } = {}
   ): TrackColliderQuery {
     if (options.conformSurfaces && !options.skipConformPass) {
       conformTrackSurfaceColliders(root, options.scanRunoff);
       // After the fitting: the pieces kept of a face split here lie in its fitted plane, where the fitting left it
-      clearOffroadOverRoad(root);
+      // (a model's own ground shares its corners with the road and only laps it: cut, its pieces left slits beside it)
+      if (!options.ownGround) clearOffroadOverRoad(root);
     }
     options.prepare?.(root);
     root.updateMatrixWorld(true);
@@ -979,6 +1058,18 @@ export class TrackColliderQuery implements GroundQuery {
     if (!found.road) throw new Error('TrackColliderQuery: Track_Collider_Road not found under the track root');
     sources.unshift({ object: found.road, isRoadCollider: true });
     return new TrackColliderQuery(sources, table, options);
+  }
+
+  /**
+   * The finished collider of a draft, with `added` as its last layers: the same, bit for bit, as building it again from
+   * the root it was made from with those meshes at the root's end, without reading the root's own meshes a second time.
+   * Once per draft: it hands over what it kept
+   */
+  withAdded(added: readonly THREE.Object3D[]): TrackColliderQuery {
+    const draft = this.draft;
+    if (!draft) throw new Error('TrackColliderQuery: only a draft can be added to, and only once');
+    this.draft = null;
+    return new TrackColliderQuery(added.map((object) => ({ object })), draft.table, { conformSurfaces: this.fitted, onto: { ground: this, draft } });
   }
 
   /**
@@ -1018,8 +1109,11 @@ export class TrackColliderQuery implements GroundQuery {
   constructor(
     sources: ColliderLayerSource[] | TrackColliderBuffers,
     table: SurfaceTable = DEFAULT_SURFACE_TABLE,
-    /** `splitDenseCells: false` keeps every grid cell whole (scripts/verify/verify-collider-split.ts compares the two) */
-    options: { conformSurfaces?: boolean; splitDenseCells?: boolean } = {}
+    /**
+     * `splitDenseCells: false` keeps every grid cell whole (scripts/verify/verify-collider-split.ts compares the two).
+     * `draft`: see `fromTrackRoot`; `onto`: the draft whose layers and triangles come before those of `sources`
+     */
+    options: { conformSurfaces?: boolean; splitDenseCells?: boolean; draft?: boolean; onto?: { ground: TrackColliderQuery; draft: ColliderDraft } } = {}
   ) {
     if (!Array.isArray(sources)) {
       this.fitted = sources.fitted;
@@ -1043,7 +1137,10 @@ export class TrackColliderQuery implements GroundQuery {
     }
     const fitted = options.conformSurfaces === true;
     this.fitted = fitted;
-    this.layers = [];
+    const { ground: onto, draft: before } = options.onto ?? {};
+    this.layers = onto ? [...onto.layers] : [];
+    const firstLayer = this.layers.length;
+    const firstTri = onto ? onto.triangleCount : 0;
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
     const c = new THREE.Vector3();
@@ -1052,8 +1149,8 @@ export class TrackColliderQuery implements GroundQuery {
     // arrays grown a triangle at a time held several times the collider's own size while a circuit loaded (a mod's
     // own road surface is half a million triangles)
     const layerUVScale: number[] = [];
-    let triCount = 0;
-    let uvTriCount = 0;
+    let triCount = firstTri;
+    let uvTriCount = onto ? onto.triUV.length / 6 : 0;
     for (const src of sources) {
       const ud = src.object.userData ?? {};
       const isRoadCollider = src.isRoadCollider ?? ud.collider === 'road';
@@ -1093,11 +1190,19 @@ export class TrackColliderQuery implements GroundQuery {
     this.triLayer = new Uint8Array(triCount);
     this.triUVAt = new Int32Array(triCount);
     this.triUV = new Float32Array(uvTriCount * 6);
-    let tFill = 0;
-    let uvFill = 0;
-    for (let li = 0; li < sources.length; li++) {
-      const src = sources[li];
-      const uvScaleM = layerUVScale[li];
+    if (onto && before) {
+      tri.set(before.tri);
+      this.triLayer.set(onto.triLayer);
+      this.triUVAt.set(onto.triUVAt);
+      this.triUV.set(onto.triUV);
+      before.tri = new Float64Array(0); // (over 130 MB on the Nordschleife, and no longer needed)
+    }
+    let tFill = firstTri;
+    let uvFill = onto ? onto.triUV.length : 0;
+    for (let si = 0; si < sources.length; si++) {
+      const src = sources[si];
+      const li = firstLayer + si;
+      const uvScaleM = layerUVScale[si];
       src.object.updateWorldMatrix(true, true);
       src.object.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -1148,13 +1253,14 @@ export class TrackColliderQuery implements GroundQuery {
 
     // Normals (facing up); drop vertical / degenerate triangles from the grid (walls, skirts)
     this.triNormal = new Float32Array(this.triangleCount * 3);
-    this.triVertNormal = new Float32Array(this.triangleCount * 9);
+    this.triVertNormal = new Float32Array(options.draft ? 0 : this.triangleCount * 9);
     const keep = new Uint8Array(this.triangleCount);
-    let minX = Infinity;
-    let minZ = Infinity;
-    let maxX = -Infinity;
-    let maxZ = -Infinity;
-    for (let t = 0; t < this.triangleCount; t++) {
+    if (onto && before) {
+      this.triNormal.set(onto.triNormal);
+      keep.set(before.keep);
+    }
+    let [minX, minZ, maxX, maxZ] = before?.bounds ?? [Infinity, Infinity, -Infinity, -Infinity];
+    for (let t = firstTri; t < this.triangleCount; t++) {
       const o = t * 9;
       const e1x = tri[o + 3] - tri[o];
       const e1y = tri[o + 4] - tri[o + 1];
@@ -1165,7 +1271,7 @@ export class TrackColliderQuery implements GroundQuery {
       let nx = e1y * e2z - e1z * e2y;
       let ny = e1z * e2x - e1x * e2z;
       let nz = e1x * e2y - e1y * e2x;
-      const len = Math.hypot(nx, ny, nz);
+      const len = length3(nx, ny, nz);
       if (len < 1e-9) {
         keep[t] = 0;
         continue;
@@ -1190,19 +1296,19 @@ export class TrackColliderQuery implements GroundQuery {
         maxZ = Math.max(maxZ, tri[o + k * 3 + 2]);
       }
     }
+    if (options.draft) this.draft = { tri, keep, bounds: [minX, minZ, maxX, maxZ], table };
     if (!Number.isFinite(minX)) {
       minX = minZ = 0;
       maxX = maxZ = 1;
     }
 
     // Build smooth vertex normals per layer so triangle edges and quad diagonals have C0 normal continuity
-    {
-      const vertMap = new Map<number, number>();
+    if (!options.draft) {
+      const welded = new KeyNumbers(this.triangleCount);
       // Vertices are welded on a 1 cm grid per layer; the key spans the collider's extent so no two cells share one
       const keyNX = Math.round((maxX - minX) * 100) + 1;
       const keyNZ = Math.round((maxZ - minZ) * 100) + 1;
       const triVertIdx = new Int32Array(this.triangleCount * 3);
-      let poolCount = 0;
       for (let t = 0; t < this.triangleCount; t++) {
         if (!keep[t]) continue;
         const o = t * 9;
@@ -1210,16 +1316,10 @@ export class TrackColliderQuery implements GroundQuery {
         for (let k = 0; k < 3; k++) {
           const vx = Math.round((tri[o + k * 3] - minX) * 100);
           const vz = Math.round((tri[o + k * 3 + 2] - minZ) * 100);
-          const key = (li * keyNX + vx) * keyNZ + vz;
-          let vi = vertMap.get(key);
-          if (vi === undefined) {
-            vi = poolCount++;
-            vertMap.set(key, vi);
-          }
-          triVertIdx[t * 3 + k] = vi;
+          triVertIdx[t * 3 + k] = welded.of((li * keyNX + vx) * keyNZ + vz);
         }
       }
-      vertMap.clear();
+      const poolCount = welded.count;
       // Sized by the welded vertices (about half the triangles), and summed in the same order as before
       const vNormPool = new Float64Array(poolCount * 3);
       for (let t = 0; t < this.triangleCount; t++) {
@@ -1236,7 +1336,7 @@ export class TrackColliderQuery implements GroundQuery {
       }
       for (let vi = 0; vi < poolCount; vi++) {
         const po = vi * 3;
-        const l = Math.hypot(vNormPool[po], vNormPool[po + 1], vNormPool[po + 2]) || 1;
+        const l = length3(vNormPool[po], vNormPool[po + 1], vNormPool[po + 2]) || 1;
         vNormPool[po] /= l;
         vNormPool[po + 1] /= l;
         vNormPool[po + 2] /= l;
@@ -1281,7 +1381,7 @@ export class TrackColliderQuery implements GroundQuery {
     this.nx = grid.nx;
     this.nz = grid.nz;
     const split =
-      options.splitDenseCells === false
+      options.splitDenseCells === false || options.draft
         ? { cellStart: grid.cellStart, items: grid.items, cellSplit: new Int32Array(grid.nx * grid.nz).fill(-1), cellSplitK: new Uint8Array(grid.nx * grid.nz) }
         : splitDenseCells(grid, minX, minZ, this.tris);
     this.cellStart = split.cellStart;
@@ -1291,11 +1391,34 @@ export class TrackColliderQuery implements GroundQuery {
   }
 
   /**
+   * `query` at `at` (x, z, probeY) (`GroundQuery.queryAt`): a hot caller's point stays unboxed (doubles passed to a
+   * call that is not inlined are boxed, about 16 B each)
+   */
+  queryAt(at: Float64Array, out: GroundHit): boolean {
+    return this.queryPoint(at, out);
+  }
+
+  /**
    * Ground under (x, z), considering only surfaces at or below `probeY`.
    * Returns false when nothing is underneath (the wheel is off the mesh: airborne).
    */
   query(x: number, z: number, probeY: number, out: GroundHit): boolean {
-    const cell = this.cellAt(x, z);
+    const at = this.queryXZY;
+    at[0] = x;
+    at[1] = z;
+    at[2] = probeY;
+    return this.queryPoint(at, out);
+  }
+
+  /** `query` of the point in `at` (x, z, probeY) */
+  private queryPoint(at: Float64Array, out: GroundHit): boolean {
+    const x = at[0];
+    const z = at[1];
+    const probeY = at[2];
+    const uvh = this.uvh;
+    uvh[0] = x;
+    uvh[1] = z;
+    const cell = this.cellAt();
     if (cell < 0) return false;
     this.clearCandidates(0);
     const tris = this.tris;
@@ -1318,7 +1441,10 @@ export class TrackColliderQuery implements GroundQuery {
       const ay = tris[o + 1];
       const h = ay + u * (tris[o + 4] - ay) + v * (tris[o + 7] - ay);
       if (h > probeY) continue;
-      this.addCandidate(0, t, u, v, h);
+      uvh[0] = u;
+      uvh[1] = v;
+      uvh[2] = h;
+      this.addCandidate(0, t);
     }
     return this.resolve(0, out);
   }
@@ -1350,7 +1476,9 @@ export class TrackColliderQuery implements GroundQuery {
     const cells = this.manyCells;
     let pending = 0;
     for (let i = 0; i < n; i++) {
-      cells[i] = this.cellAt(xs[i], zs[i]);
+      this.uvh[0] = xs[i];
+      this.uvh[1] = zs[i];
+      cells[i] = this.cellAt();
       if (cells[i] >= 0) pending |= 1 << i;
     }
     const gx = this.groupX;
@@ -1417,7 +1545,11 @@ export class TrackColliderQuery implements GroundQuery {
           const ay = tris[o + 1];
           const h = ay + u * (tris[o + 4] - ay) + v * (tris[o + 7] - ay);
           if (h > probeY) continue;
-          this.addCandidate(slots[j], t, u, v, h);
+          const uvh = this.uvh;
+          uvh[0] = u;
+          uvh[1] = v;
+          uvh[2] = h;
+          this.addCandidate(slots[j], t);
         }
       }
       for (let j = 0; j < m; j++) {
@@ -1429,7 +1561,10 @@ export class TrackColliderQuery implements GroundQuery {
   }
 
   /** Grid cell of (x, z), or its finer cell in a split one; -1 off the grid */
-  private cellAt(x: number, z: number): number {
+  private cellAt(): number {
+    // (the point comes in `uvh`, x then z: passed one by one to this call, which is not inlined, they were boxed)
+    const x = this.uvh[0];
+    const z = this.uvh[1];
     const fx = (x - this.minX) / CELL_SIZE_M;
     const fz = (z - this.minZ) / CELL_SIZE_M;
     if (fx < 0 || fz < 0 || fx >= this.nx || fz >= this.nz) return -1;
@@ -1457,22 +1592,25 @@ export class TrackColliderQuery implements GroundQuery {
    * Point `p` lies over triangle `t` (barycentric u, v) at height `h`: it keeps its highest road-collider, raised, any
    * and drivable surface, and its tagged surfaces (in the cell's order, so ties keep the first)
    */
-  private addCandidate(p: number, t: number, u: number, v: number, h: number): void {
+  private addCandidate(p: number, t: number): void {
+    // (u, v and h come in `uvh`, and go on in it to `setCandidate`: doubles passed to a call that is not inlined were
+    // boxed, three a candidate)
+    const h = this.uvh[2];
     const cH = this.candH;
     const c = p * CAND_SLOTS;
     const layer = this.layers[this.triLayer[t]];
     if (layer.fallback) {
-      if (h > cH[c + CAND_FALLBACK]) this.setCandidate(c + CAND_FALLBACK, t, u, v, h);
+      if (h > cH[c + CAND_FALLBACK]) this.setCandidate(c + CAND_FALLBACK, t);
       return;
     }
-    if (layer.override && h > cH[c + CAND_OVERRIDE]) this.setCandidate(c + CAND_OVERRIDE, t, u, v, h);
+    if (layer.override && h > cH[c + CAND_OVERRIDE]) this.setCandidate(c + CAND_OVERRIDE, t);
     if (layer.isRoadCollider) {
-      if (h > cH[c + CAND_ROAD]) this.setCandidate(c + CAND_ROAD, t, u, v, h);
+      if (h > cH[c + CAND_ROAD]) this.setCandidate(c + CAND_ROAD, t);
       return;
     }
-    if (RAISED_SURFACES.has(layer.surface) && h > cH[c + CAND_RAISED]) this.setCandidate(c + CAND_RAISED, t, u, v, h);
-    if (h > cH[c + CAND_ANY]) this.setCandidate(c + CAND_ANY, t, u, v, h);
-    if (layer.drivable && h > cH[c + CAND_DRIVE]) this.setCandidate(c + CAND_DRIVE, t, u, v, h);
+    if (RAISED_SURFACES.has(layer.surface) && h > cH[c + CAND_RAISED]) this.setCandidate(c + CAND_RAISED, t);
+    if (h > cH[c + CAND_ANY]) this.setCandidate(c + CAND_ANY, t);
+    if (layer.drivable && h > cH[c + CAND_DRIVE]) this.setCandidate(c + CAND_DRIVE, t);
     if (layer.tagged && this.tagCount[p] < MAX_TAGS) {
       const ti = p * MAX_TAGS + this.tagCount[p]++;
       this.scratchH[ti] = h;
@@ -1480,24 +1618,51 @@ export class TrackColliderQuery implements GroundQuery {
     }
   }
 
-  private setCandidate(c: number, t: number, u: number, v: number, h: number): void {
-    this.candH[c] = h;
+  /** Candidate slot `c` is triangle `t` at the point `uvh` holds (u, v, h: `addCandidate`'s) */
+  private setCandidate(c: number, t: number): void {
+    const uvh = this.uvh;
+    this.candH[c] = uvh[2];
     this.candT[c] = t;
-    this.candU[c] = u;
-    this.candV[c] = v;
+    this.candU[c] = uvh[0];
+    this.candV[c] = uvh[1];
   }
 
-  /** Ripple of the surface triangle `t` belongs to at barycentric (u, v) (kerb serrations, grass and gravel bumps), m */
-  private rippleAt(t: number, bu: number, bv: number): number {
+  /**
+   * Ripple of the surface triangle `t` belongs to at barycentric (u, v) = `ripple[0]`, `ripple[1]` (kerb serrations,
+   * grass and gravel bumps), m, into `ripple[2]`. Through the array, not arguments and a return: `resolve` is too big
+   * for V8 to inline more into, and a double passed to or returned from a call that is not inlined is boxed (on a kerb
+   * or grass, a frame's garbage). `surfaceRippleM`'s arithmetic, step for step, so the heights keep their bits
+   */
+  private rippleInto(t: number): void {
+    const r = this.ripple;
+    r[2] = 0;
     const layer = this.layers[this.triLayer[t]];
     const uo = this.triUVAt[t];
-    if (!(layer.uvScaleM > 0) || uo < 0) return 0;
+    if (!(layer.uvScaleM > 0) || uo < 0) return;
+    const bu = r[0];
+    const bv = r[1];
     const uv = this.triUV;
     const bw = 1 - bu - bv;
     const u = bw * uv[uo] + bu * uv[uo + 2] + bv * uv[uo + 4];
     const v = bw * uv[uo + 1] + bu * uv[uo + 3] + bv * uv[uo + 5];
-    return surfaceRippleM(layer.props, u * layer.uvScaleM, Math.sin(Math.PI * Math.min(1, Math.max(0, v))));
+    const props = layer.props;
+    const alongM = u * layer.uvScaleM;
+    const lateralFade = Math.sin(Math.PI * Math.min(1, Math.max(0, v)));
+    // (surfaceRippleM, track-surfaces.ts)
+    if (props.bumpHeightM <= 0 || props.bumpLengthM <= 0) return;
+    if (props.bumpRise > 0) {
+      const rise = Math.min(props.bumpRise, MAX_BUMP_RISE);
+      const x = alongM / props.bumpLengthM;
+      const f = x - Math.floor(x);
+      r[2] = props.bumpHeightM * lateralFade * (f < rise ? f / rise : (1 - f) / (1 - rise));
+      return;
+    }
+    r[2] = props.bumpHeightM * lateralFade * Math.sin((2 * Math.PI * alongM) / props.bumpLengthM);
   }
+  /** `rippleInto`'s point (u, v) and its answer */
+  private readonly ripple = new Float64Array(3);
+  /** `resolve`'s normal before it is made unit length, and its length (`hypot3Into`) */
+  private readonly hyp = new Float64Array(4);
 
   /**
    * Point `p`'s ground from its scanned candidates (see the class notes), into `out`; false when it has none. Unless
@@ -1613,7 +1778,10 @@ export class TrackColliderQuery implements GroundQuery {
       return false;
     }
     if (!full) {
-      out.height = contactH + this.rippleAt(contactT, contactU, contactV);
+      this.ripple[0] = contactU;
+      this.ripple[1] = contactV;
+      this.rippleInto(contactT);
+      out.height = contactH + this.ripple[2];
       return true;
     }
 
@@ -1639,7 +1807,10 @@ export class TrackColliderQuery implements GroundQuery {
     }
     const tagLayer = this.layers[this.triLayer[bestTagT >= 0 ? bestTagT : contactT]];
 
-    contactH += this.rippleAt(contactT, contactU, contactV);
+    this.ripple[0] = contactU;
+    this.ripple[1] = contactV;
+    this.rippleInto(contactT);
+    contactH += this.ripple[2];
 
     const vo = normalT * 9;
     const vn = this.triVertNormal;
@@ -1647,7 +1818,15 @@ export class TrackColliderQuery implements GroundQuery {
     const nx = w * vn[vo] + normalU * vn[vo + 3] + normalV * vn[vo + 6];
     const ny = w * vn[vo + 1] + normalU * vn[vo + 4] + normalV * vn[vo + 7];
     const nz = w * vn[vo + 2] + normalU * vn[vo + 5] + normalV * vn[vo + 8];
-    const invLen = 1 / (Math.hypot(nx, ny, nz) || 1);
+    // (through `hyp`: `resolve` is too big for V8 to inline `hypot3` into, and its answer was boxed a call)
+    const hv = this.hyp;
+    if (HYPOT3_EXACT) {
+      hv[0] = nx;
+      hv[1] = ny;
+      hv[2] = nz;
+      hypot3Into(hv);
+    } else hv[3] = Math.hypot(nx, ny, nz);
+    const invLen = 1 / (hv[3] || 1);
 
     out.height = contactH;
     out.nx = nx * invLen;
@@ -1660,6 +1839,10 @@ export class TrackColliderQuery implements GroundQuery {
     return true;
   }
 
+  /** The candidate `addCandidate` takes: barycentric u, v and height */
+  private readonly uvh = new Float64Array(3);
+  /** `query`'s point (x, z, probeY), handed to `queryPoint` */
+  private readonly queryXZY = new Float64Array(3);
   /** `queryMany`: each point's grid cell, and the points of the cell being scanned (coordinates, index) */
   private readonly manyCells = new Int32Array(GROUND_QUERY_MANY_MAX);
   private readonly groupX = new Float64Array(GROUND_QUERY_MANY_MAX);
@@ -1674,6 +1857,99 @@ export class TrackColliderQuery implements GroundQuery {
   private readonly tagCount = new Int32Array(GROUND_QUERY_MANY_MAX);
   private readonly scratchH = new Float64Array(GROUND_QUERY_MANY_MAX * MAX_TAGS);
   private readonly scratchT = new Int32Array(GROUND_QUERY_MANY_MAX * MAX_TAGS);
+}
+
+/**
+ * `Math.hypot(x, y, z)` as V8 works it out (its Kahan sum over the values scaled by the largest), without the array V8
+ * makes of the arguments (48 B a call: every ground query allocated it). The same bits as V8's (5,000,000 random
+ * triples, NaN, infinities, zeros and subnormals among them, and 3,000,000 in Chromium 145, checked against it). Firefox's
+ * and Safari's own `Math.hypot` differ from it in the last bits (1 in 20 and 2 in 5 of normals, up to 2 and 3 ulp), so
+ * it is used only where it gives `Math.hypot`'s bits (`HYPOT3_EXACT`): no car's normals change on any engine
+ */
+export function hypot3(x: number, y: number, z: number): number {
+  const v = HYPOT3_SCRATCH;
+  v[0] = x;
+  v[1] = y;
+  v[2] = z;
+  hypot3Into(v);
+  return v[3];
+}
+const HYPOT3_SCRATCH = new Float64Array(4);
+
+/**
+ * `hypot3` of `v[0]`, `v[1]`, `v[2]` into `v[3]`, the same bits: for a caller V8 does not inline it into (a double
+ * passed to or returned from a call that is not inlined is boxed)
+ */
+export function hypot3Into(v: Float64Array): void {
+  const x = v[0];
+  const y = v[1];
+  const z = v[2];
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  const az = Math.abs(z);
+  if (ax === Infinity || ay === Infinity || az === Infinity) {
+    v[3] = Infinity;
+    return;
+  }
+  if (x !== x || y !== y || z !== z) {
+    v[3] = NaN;
+    return;
+  }
+  let max = ax > ay ? ax : ay;
+  if (az > max) max = az;
+  if (max === 0) {
+    v[3] = 0;
+    return;
+  }
+  let sum = 0;
+  let comp = 0;
+  let n = ax / max;
+  let summand = n * n - comp;
+  let next = sum + summand;
+  comp = next - sum - summand;
+  sum = next;
+  n = ay / max;
+  summand = n * n - comp;
+  next = sum + summand;
+  comp = next - sum - summand;
+  sum = next;
+  n = az / max;
+  summand = n * n - comp;
+  next = sum + summand;
+  sum = next;
+  v[3] = Math.sqrt(sum) * max;
+}
+
+/**
+ * `hypot3` gives this engine's `Math.hypot` bits (V8's: checked on 4,096 normals and other triples as the module loads;
+ * Firefox and Safari fail it within the first few dozen), else ground normals use `Math.hypot`
+ */
+export const HYPOT3_EXACT = ((): boolean => {
+  let seed = 0x9e3779b9;
+  const rnd = (): number => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 4096; i++) {
+    const big = (i & 3) === 3;
+    const x = big ? (rnd() - 0.5) * 10 ** (rnd() * 20 - 10) : (rnd() * 2 - 1) * 0.3;
+    const y = big ? (rnd() - 0.5) * 10 ** (rnd() * 20 - 10) : 0.8 + (rnd() * 2 - 1) * 0.2;
+    const z = big ? (rnd() - 0.5) * 10 ** (rnd() * 20 - 10) : (rnd() * 2 - 1) * 0.3;
+    if (!Object.is(hypot3(x, y, z), Math.hypot(x, y, z))) return false;
+  }
+  return true;
+})();
+
+/**
+ * A ground hit to fill: its own class, not an object literal, so its numbers stay unboxed doubles whatever other code
+ * stores in literals of the same shape (a query stored four boxed numbers in a literal's fields, 48 B a call)
+ */
+class GroundHitSlot implements GroundHit {
+  height = 0;
+  nx = 0;
+  ny = 1;
+  nz = 0;
+  surface: TrackSurfaceKind = 'road';
+  grip = 1;
+  props: SurfaceProps = DEFAULT_SURFACE_TABLE.road;
+  source = '';
 }
 
 /** Infinite flat ground (tests, garage) */
@@ -1702,7 +1978,7 @@ export class FlatGroundQuery implements GroundQuery {
 }
 
 export function createGroundHit(): GroundHit {
-  return { height: 0, nx: 0, ny: 1, nz: 0, surface: 'road', grip: 1, props: DEFAULT_SURFACE_TABLE.road, source: '' };
+  return new GroundHitSlot();
 }
 
 // ---------------------------------------------------------------------------

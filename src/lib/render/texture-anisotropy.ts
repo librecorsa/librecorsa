@@ -11,7 +11,7 @@ import { leverOptIn } from "./shader-levers";
  */
 
 /** The cap per graphics quality (High and Ultra: each texture's own) */
-const CAP: Readonly<Record<GraphicsQuality, number>> = { low: 2, medium: 4, high: Infinity, ultra: Infinity };
+const CAP: Readonly<Record<GraphicsQuality, number>> = { verylow: 2, low: 2, medium: 4, high: Infinity, ultra: Infinity };
 
 const own = new WeakMap<THREE.Texture, number>();
 const tracked = new Set<WeakRef<THREE.Texture>>();

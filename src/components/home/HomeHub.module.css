@@ -1,0 +1,439 @@
+.hub {
+  --gutter: clamp(20px, 2.5vw, 64px);
+  --gap: clamp(12px, 1.15vw, 24px);
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 2560px;
+  margin-inline: auto;
+}
+
+.gutter {
+  padding-left: max(var(--gutter), env(safe-area-inset-left));
+  padding-right: max(var(--gutter), env(safe-area-inset-right));
+}
+
+.header, .footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(12px, 2.3vw, 40px);
+}
+
+.header {
+  position: relative;
+  padding-top: max(18px, env(safe-area-inset-top));
+  padding-bottom: 14px;
+}
+
+/* The holiday lights hang in the gap between the header and the tiles */
+.lights {
+  top: calc(100% - 9px);
+}
+
+.header > :first-child {
+  flex-shrink: 0;
+}
+
+.sections {
+  justify-content: center;
+}
+
+.headerAction {
+  max-width: 28%;
+}
+
+.footer {
+  padding-top: 14px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-lc-line);
+}
+
+.content {
+  padding-block: 8px max(18px, env(safe-area-inset-bottom));
+  scroll-padding: 6px;
+}
+
+.start {
+  position: relative;
+  display: grid;
+  min-height: 100%;
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(min-content, 1fr)) auto;
+  gap: var(--gap);
+  container-type: inline-size;
+}
+
+.drive {
+  display: flex;
+  grid-row: 1 / 3;
+  align-items: end;
+  isolation: isolate;
+  min-height: 360px;
+  background: var(--color-lc-carbon);
+}
+
+.greeting {
+  position: absolute;
+  z-index: 1;
+  top: clamp(16px, 1.6vw, 30px);
+  inset-inline-start: clamp(18px, 3vw, 60px);
+}
+
+.driveCopy {
+  position: relative;
+  display: grid;
+  align-content: end;
+  width: 100%;
+  min-height: 47%;
+  gap: clamp(12px, 1.5vw, 24px);
+  padding: clamp(22px, 3vw, 60px);
+  padding-top: 12%;
+  background: linear-gradient(0deg, var(--color-lc-void) -10%, rgb(0 0 0 / 66%) 42%, transparent);
+  text-shadow: 0 2px 10px rgb(0 0 0 / 55%);
+}
+
+.driveLabel {
+  display: flex;
+  align-items: center;
+  gap: 0.2em;
+  font-size: clamp(58px, 7.5cqw, 154px);
+  line-height: 0.94;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.035em;
+}
+
+.driveLabel svg {
+  width: 0.67em;
+  height: 0.67em;
+  color: var(--color-lc-volt);
+}
+
+.entry, .entry > span, .change, .pace {
+  display: flex;
+  align-items: center;
+}
+
+.entry {
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: clamp(14px, 1.12cqw, 22px);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.entry > span {
+  gap: 8px;
+}
+
+.selection {
+  --inset: clamp(18px, 1.85cqw, 40px);
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: center;
+  gap: 16px;
+  padding: var(--inset);
+  background: var(--color-lc-carbon);
+  min-height: clamp(220px, 22dvh, 352px);
+  container-type: inline-size;
+}
+
+.selection:is(:hover, :focus), .links a:is(:hover, :focus) {
+  background-color: var(--color-lc-titanium);
+}
+
+.spec {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 6px;
+  width: 51%;
+  overflow-wrap: anywhere;
+}
+
+.spec > :first-child {
+  font-size: clamp(22px, 5.1cqw, 48px);
+  line-height: 1.07;
+  padding-inline-end: 0.1em;
+}
+
+.spec > .grade {
+  margin-top: 4px;
+}
+
+.change {
+  gap: 6px;
+  font-size: var(--text-lc-ui);
+  line-height: 1.25;
+  font-weight: 600;
+}
+
+.map, .car {
+  position: absolute;
+  inset-inline-end: 2%;
+  top: 9%;
+  width: 44%;
+  height: 82%;
+  pointer-events: none;
+}
+
+.map {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+
+.car {
+  object-fit: contain;
+  width: 47%;
+  inset-inline-end: 3%;
+  filter: drop-shadow(0 10px 6px rgb(0 0 0 / 35%));
+}
+
+.pace {
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  color: var(--color-lc-slate);
+  font-size: var(--text-lc-caption);
+}
+
+.links {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: var(--gap);
+  padding-top: 4px;
+  border-top: 1px solid var(--color-lc-line);
+}
+
+.links a {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  gap: 16px;
+  min-width: 0;
+  padding: clamp(10px, 1.2cqw, 24px);
+}
+
+.links a > svg {
+  color: var(--color-lc-fog);
+}
+
+.links a > span {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.links a > span > :last-child {
+  font-size: var(--text-lc-ui-sm);
+}
+
+.dock {
+  display: none;
+}
+
+@container (width < 460px) {
+  .pace > :last-child {
+    display: none;
+  }
+}
+
+/* Touch navigation is part of the frame. Lists scroll between the header and the dock. */
+@media (width < 64rem) {
+  .hub {
+    --gutter: clamp(12px, 3.5vw, 24px);
+    --gap: 10px;
+  }
+  .header {
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-bottom: 4px;
+  }
+  .lights {
+    top: 100%;
+  }
+  .headerAction {
+    max-width: 45%;
+    padding-inline: 12px;
+  }
+  .header > :first-child {
+    flex-shrink: 1;
+  }
+  .sections, .footer {
+    display: none;
+  }
+  .dock {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    flex: none;
+    border-top: 1px solid var(--color-lc-line);
+    padding: 4px max(4px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+    background: var(--color-lc-carbon);
+  }
+  .dock button {
+    display: flex;
+    position: relative;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 52px;
+    cursor: pointer;
+    color: var(--color-lc-slate);
+    font-size: var(--text-lc-micro);
+    line-height: 1.1;
+    font-weight: 600;
+    text-align: center;
+    border-radius: var(--radius-lc-row);
+    padding: 4px 2px;
+    overflow-wrap: anywhere;
+  }
+  .dock button[aria-current] {
+    background: var(--color-lc-line);
+    color: var(--color-lc-chalk);
+  }
+  .dock button:is(:focus-visible, :active), :global([data-input="pad"]) .dock button:focus {
+    background: var(--color-lc-volt);
+    color: var(--color-lc-void);
+    outline: none;
+  }
+  .unread {
+    position: absolute;
+    inset-inline-start: calc(50% + 10px);
+    top: 3px;
+  }
+  .content {
+    padding-block: 8px;
+  }
+  .start {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(min-content, 1fr) auto auto auto;
+  }
+  .drive {
+    grid-row: auto;
+    min-height: clamp(188px, 30dvh, 360px);
+  }
+  .driveCopy {
+    gap: 10px;
+    padding: 36px 18px 18px;
+  }
+  .driveLabel {
+    font-size: clamp(42px, 13cqw, 74px);
+  }
+  .entry {
+    gap: 5px 14px;
+    font-size: var(--text-lc-caption);
+  }
+  .entry > span {
+    gap: 5px;
+  }
+  .selection {
+    --inset: clamp(12px, 2.3cqw, 18px);
+    min-height: clamp(122px, 17.5dvh, 194px);
+    gap: 10px;
+  }
+  .spec {
+    gap: 3px;
+    width: 55%;
+  }
+  .spec > :first-child {
+    font-size: clamp(18px, 5.5cqw, 28px);
+  }
+  .spec > span:not(:first-child), .change {
+    font-size: var(--text-lc-caption);
+  }
+  .spec > .grade {
+    display: none;
+  }
+  .car {
+    width: 44%;
+    inset-inline-end: 3%;
+  }
+  .map {
+    width: 40%;
+    gap: 1px;
+  }
+  .links {
+    gap: 4px;
+  }
+  .links a {
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    text-align: center;
+    padding: 8px 2px;
+    min-height: 52px;
+  }
+  .links a > svg {
+    width: 20px;
+    height: 20px;
+  }
+  .links a > span {
+    display: block;
+    flex: none;
+    line-height: 1;
+  }
+  .links a > span > :first-child {
+    font-size: var(--text-lc-ui-sm);
+  }
+  .links a > span > :last-child, .links a > svg:last-child {
+    display: none;
+  }
+}
+
+/* A phone turned sideways has room for the dock in the header, and for the picks beside the track. */
+@media (width < 64rem) and (min-width: 36rem) and (orientation: landscape), (48rem <= width < 64rem) and (min-height: 40rem) {
+  .hub {
+    --gutter: 14px;
+    --gap: 8px;
+    display: grid;
+    grid-template: "head" auto "body" minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .header, .dock {
+    grid-area: head;
+    padding-block: max(6px, env(safe-area-inset-top)) 4px;
+  }
+  .header > :first-child {
+    width: 24%;
+    max-width: 182px;
+  }
+  .headerAction {
+    max-width: 22%;
+  }
+  .dock {
+    align-self: stretch;
+    justify-self: center;
+    width: 45%;
+    padding-inline: 0;
+    border: 0;
+    background: transparent;
+  }
+  .dock button {
+    min-height: 44px;
+  }
+  .start {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(min-content, 1fr)) auto;
+  }
+  .drive {
+    grid-row: 1 / 3;
+    min-height: 0;
+  }
+  .content {
+    padding-block: 4px max(4px, env(safe-area-inset-bottom));
+  }
+  .selection {
+    --inset: 10px;
+    gap: 6px;
+    min-height: 108px;
+  }
+  .links a {
+    flex-direction: row;
+    min-height: 44px;
+  }
+}

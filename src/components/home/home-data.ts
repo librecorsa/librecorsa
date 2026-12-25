@@ -112,6 +112,8 @@ export interface HomeCoverage {
 export interface WhatsNewDay {
   /** Calendar date in Europe/Istanbul: YYYY-MM-DD */
   date: string;
+  /** A second update on the same day: 2, and so on, listed above the parts before it. A day's first has none */
+  part?: number;
   /** Short plain-English headline for the day (no trailing period, no emoji) */
   title: string;
   /** Player-facing patch-note bullets summarizing that day's work */

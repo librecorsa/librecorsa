@@ -40,7 +40,7 @@ import {
   tyreHeatColor,
   playerOutWord,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { pedalLayers } from "../PedalBars";
 import {
@@ -55,12 +55,16 @@ import {
   trackSurfaceState,
 } from "../third-party-data";
 import { useDisplayLap, useFuelPerLap, useSessionClock } from "./third-party-parts";
-import { arcPath, onFinalLap, useErsState, type ErsState } from "./game-style-parts";
+import { FINAL_LAP_TONE, arcPath, onFinalLap, useErsState, type ErsState } from "./game-style-parts";
 import { TracksideRadar } from "./TracksideRadar";
 import { LapMarkGlyph, MiniMap, anchor, formatOnce, gearLabel, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_CIRCLE, type StreetMapLook } from "./street-map-painter";
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 /**
  * Trackside: almost no panels. The readouts sit on the scene in the four corners, with a 12-degree slanted tag only
  * where a surface is needed. Top left the position, the lap clock and the live delta, best / last / predicted and a
@@ -82,6 +86,9 @@ export const TRACKSIDE_STYLE: HudStyleOptions = {
 };
 
 const EDGE = "clamp(14px,2.2cqw,24px)";
+
+/** A free-roam map's streets, in the circuit's place */
+const TRACKSIDE_STREETS: StreetMapLook = { ...STREET_CIRCLE, w: 216, h: 216, acrossM: 320, carAt: 0.62 };
 
 /** Bare type over the scene: a tight dark edge and a soft halo, no blur of the scene itself */
 const SH = "[text-shadow:0_0_2px_rgb(0_0_0/0.9),0_1px_2px_rgb(0_0_0/0.95),0_0_10px_rgb(0_0_0/0.75)]";
@@ -127,7 +134,7 @@ function useTracksideWords() {
       lap: formatOnce((lap: number) => tx("lap", { lap })),
       lapOf: formatOnce((lap: number, total: number) => tx("lapOf", { lap, total })),
       run: formatOnce((lap: number) => tx("run", { lap })),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       green: tx("green"),
       yellow: tx("yellow"),
       doubleYellow: tx("doubleYellow"),
@@ -421,7 +428,7 @@ const SessionStrip: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
         </span>
       ) : null}
       <i aria-hidden className={`block h-[18px] w-[5px] -skew-x-12 ${rule}`} />
-      <span className="uppercase">{lap}</span>
+      <span className={`uppercase ${onFinalLap(t) ? FINAL_LAP_TONE : ""}`}>{lap}</span>
     </section>
   );
 };
@@ -690,7 +697,7 @@ const Dial: React.FC<{ t: CarTelemetry; revRange: [number, number]; w: Words }> 
   const socColor = soc < 10 ? HUD_LOSS : soc < 20 ? HUD_CAUTION : HUD_INFO;
   const line = hasErs ? ersLine(t, state, w) : null;
   const aero = aeroReadout(t);
-  const showAero = (t.f12026?.hasDrs ?? true) && t.overtakingRules !== "none";
+  const showAero = carHasDrs(t);
   const pedals = pedalLayers(t);
   return (
     <section aria-label={w.dial} data-hud-avoid className="relative size-[320px]">
@@ -801,15 +808,20 @@ export const TracksideHud: React.FC<HudDesignProps> = ({
   const s = (scale ?? 1) * fit;
   const lights = t.race?.phase === "lights";
   const local = mapMode === "local";
+  const streets = streetMapNet();
   const showRelative = Boolean(t.race && t.race.standings.length > 1);
 
   return (
     <div className="pointer-events-none absolute inset-0 select-none">
       {/* Top left: timing, the bare circuit line, then the shared extras (split gaps, damage, the lap board) */}
       <div className={`absolute flex flex-col items-start ${SH} ${SCRIM_TL}`} style={{ top: EDGE, left: EDGE, ...anchor(s, "top left") }}>
-        <Timing t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} narrow={narrow} w={w} />
+        {onFreeRoamMap() ? null : <Timing t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} narrow={narrow} w={w} />}
         <div role="img" aria-label={w.circuit} className="mt-5 -ml-1.5 hidden md:block">
-          <MiniMap map={map} t={t} local={local} stroke={20} className={`block h-[184px] ${local ? "w-[184px]" : "w-[270px]"}`} />
+          {streets ? (
+            <StreetMap net={streets} look={TRACKSIDE_STREETS} />
+          ) : (
+            <MiniMap map={map} t={t} local={local} stroke={20} className={`block h-[184px] ${local ? "w-[184px]" : "w-[270px]"}`} />
+          )}
         </div>
         {leftExtra ? <div className={`mt-3 flex w-[240px] flex-col gap-2 ${NO_SH}`}>{leftExtra}</div> : null}
       </div>
@@ -822,7 +834,7 @@ export const TracksideHud: React.FC<HudDesignProps> = ({
       ) : null}
 
       {/* Top right: track limits and the weather, the MFD and the engineering channels under them */}
-      <div className={`absolute flex flex-col items-end gap-3 ${SH} ${SCRIM_TR}`} style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
+      <div data-hud-top-right="" className={`absolute flex flex-col items-end gap-3 ${SH} ${SCRIM_TR}`} style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
         <Conditions t={t} weather={weather} w={w} />
         {mfd ? <div className={NO_SH}>{mfd}</div> : null}
         {channels ? <div className={NO_SH}>{channels}</div> : null}

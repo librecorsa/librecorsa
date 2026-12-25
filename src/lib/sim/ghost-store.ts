@@ -6,8 +6,9 @@
  */
 import type { VehicleModelId } from "@/types/f1";
 import { validateLapRecording } from "@/lib/sim/lap-recorder";
-import { lapBoardClass, lapModCar, type LapRecording } from "@/lib/sim/lap-types";
+import { isLapOfCurrentPhysics, lapBoardClass, lapModCar, type LapRecording } from "@/lib/sim/lap-types";
 import { extractBestLapSummary, LATEST_STORE_NAME, notifyBestLapsChanged, openDb, patchSummaryIndex, STORE_NAME } from "./ghost-summaries";
+import { deliverFile } from "@/lib/desktop/player-files";
 
 export {
   bestLapForCircuit,
@@ -133,8 +134,8 @@ function runRequest<T>(
 }
 
 /**
- * Personal-best lap for a circuit and car on a board class, or null. Without a class (or with no lap on it yet) a
- * best saved before boards were split is used, being of unknown class. The car is `vehicle`'s own, or the mod car
+ * Personal-best lap for a circuit and car on a board class, or null. Without a class a best saved before boards were
+ * split is used; with one it isn't, its physics being unknown. The car is `vehicle`'s own, or the mod car
  * `modCar` on it (lap-types.ts `lapModCar`): never another car's lap, so a mod car's lap still under its vehicle
  * model's key (`moveStray`) is no best of the model's own car.
  */
@@ -157,7 +158,7 @@ export async function loadBestLap(
     if (lap) return lap;
   }
   const legacy = (await read(lapKey(trackId, vehicle, null, modCar))) ?? (old ? await read(lapKey(trackId, old)) : null);
-  return legacy && (!board || boardOf(legacy) === null || boardOf(legacy) === board) ? legacy : null;
+  return legacy && (!board || boardOf(legacy) === board) ? legacy : null;
 }
 
 /**
@@ -224,19 +225,23 @@ export async function loadBestLapByKey(key: string): Promise<LapRecording | null
 }
 
 /**
- * Every stored personal best (for the local leaderboard and Lap times), fastest first; each names its car by its
- * vehicle model and mod car (lap-types.ts `lapModCar`). A mod car's lap found under its vehicle model's key is moved to
- * its own (`moveStray`), in a transaction after this read, so a read that follows already finds it there
+ * Every stored personal best (for Lap times), or with `trackId` that circuit's alone (the local leaderboard, read while
+ * driving: a recording is big), fastest first; each names its car by its vehicle model and mod car (lap-types.ts
+ * `lapModCar`). A mod car's lap found under its vehicle model's key is moved to its own (`moveStray`), in a transaction
+ * after this read, so a read that follows already finds it there
  */
-export async function listBestLaps(): Promise<LapRecording[]> {
+export async function listBestLaps(trackId?: string): Promise<LapRecording[]> {
   const db = await openDb();
   if (!db) return [];
   return new Promise<LapRecording[]>((resolve) => {
     try {
+      // Every key starts with its lap's circuit and a "|" (`lapKey`), so a circuit's laps are one range of keys. The
+      // "|" keeps out a circuit whose id only begins the same way
+      const range = trackId === undefined ? undefined : IDBKeyRange.bound(`${trackId}|`, `${trackId}|\uffff`);
       const tx = db.transaction(STORE_NAME, "readonly");
       const store = tx.objectStore(STORE_NAME);
-      const keysReq = store.getAllKeys();
-      const valsReq = store.getAll();
+      const keysReq = store.getAllKeys(range);
+      const valsReq = store.getAll(range);
       tx.oncomplete = () => {
         const keys = keysReq.result ?? [];
         const vals = valsReq.result ?? [];
@@ -285,14 +290,14 @@ export async function saveLatestLap(rec: LapRecording): Promise<void> {
 
 /**
  * Loads the player's most recent completed lap for a track/car (`vehicle`'s own, or the mod car `modCar` on it) from the
- * lap database. Never another car's: a mod car's lap saved under its vehicle model's key before mod cars kept their own
+ * lap database, on the physics the car drives now only (this session's laps are compared with it). Never another car's: a mod car's lap saved under its vehicle model's key before mod cars kept their own
  * is skipped, and the model's own car's next lap takes its place
  */
 export async function loadLatestLap(trackId: string, vehicle: VehicleModelId, modCar: string | null = null): Promise<LapRecording | null> {
   const raw = await runRequest("readonly", (store) => store.get(lapKey(trackId, vehicle, null, modCar)), LATEST_STORE_NAME);
   if (raw === null || raw === undefined) return null;
   const lap = validateLapRecording(raw);
-  return lap && lap.trackId === trackId && lap.vehicle === vehicle && lapModCar(lap) === modCar ? lap : null;
+  return lap && isLapOfCurrentPhysics(lap) && lap.trackId === trackId && lap.vehicle === vehicle && lapModCar(lap) === modCar ? lap : null;
 }
 
 /** m.ss.mmm, e.g. 1.23.456 for 83456 ms */
@@ -304,19 +309,29 @@ function formatLapFileTime(ms: number): string {
   return `${minutes}.${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
 }
 
-/** Downloads the lap as a .json ghost file (anchor + Blob URL, revoked afterwards). File name: `ghost-<trackId>-<vehicle>-<m.ss.mmm>.json` */
+/**
+ * Downloads the lap as a .json ghost file (anchor + Blob URL, revoked afterwards); the desktop app saves it in
+ * Documents/LibreCorsa/Replays. File name: `ghost-<trackId>-<vehicle>-<m.ss.mmm>.json`
+ */
 export function exportLapFile(rec: LapRecording): void {
   try {
     const safe = (s: string) => s.replace(/[^A-Za-z0-9_-]+/g, "-");
     const blob = new Blob([JSON.stringify(rec)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `ghost-${safe(rec.trackId)}-${safe(rec.vehicle)}-${formatLapFileTime(rec.lapTimeMs)}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const name = `ghost-${safe(rec.trackId)}-${safe(rec.vehicle)}-${formatLapFileTime(rec.lapTimeMs)}.json`;
+    deliverFile("replays", name, blob, () => {
+      try {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {
+        // Downloads blocked or unavailable: nothing to do
+      }
+    });
   } catch {
     // Downloads blocked or unavailable: nothing to do
   }

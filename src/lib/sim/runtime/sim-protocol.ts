@@ -9,6 +9,7 @@ import type { RawTrackJson } from "@/lib/track-data";
 import type { FieldCarRestorePose, RaceDriverLabel } from "../ai-race";
 import type { DamageLevel } from "../car-damage";
 import type { PenaltyReason } from "../penalty-ledger";
+import type { RaceFuelLoad } from "../race-fuel";
 import type { AiGridOrder, PlayerGridSlot } from "../race-setup";
 import type { SimRealismFlags } from "../sim-realism";
 import type { SessionConditions, WeatherSyncState } from "../weather";
@@ -17,6 +18,7 @@ import type { TrackColliderData } from "../track-colliders";
 import type { CarSimProfile } from "../f12026-car/F12026CarSim";
 import type { CarState } from "./car-state";
 import type { FfbShapeSettings } from "@/lib/input/ffb-shaper";
+import type { V4FfbFrame } from "@/lib/input/v4-ffb";
 
 /** The simulation's tick (s): the cars' own control tick, 250 Hz. The worker advances whole ticks of this */
 export const SIM_TICK_S = 0.004;
@@ -63,6 +65,7 @@ export const CAR_CALLABLE = [
   "rechargeInPits",
   "applyChassisSetup",
   "setLiveTuner",
+  "useV4Brakes",
   "setOvertakingRules",
   "invalidateLap",
   "setDamageEffects",
@@ -158,6 +161,10 @@ export interface InlineFfbFrame {
   active: boolean;
   rimDeg: number | null;
   dtS: number;
+  /** V4 draws the car: the force is shaped from its torque (v4-ffb.ts), not the stepped car's */
+  v4?: V4FfbFrame;
+  /** The force faded to this share (0..1) after a flying lap's lead-in (sim/lead-in.ts); absent: full */
+  scale?: number;
 }
 
 /**
@@ -173,7 +180,12 @@ export type FfbCommand =
    * Before a driving frame's controls: the rim as the page read it, and the time since the force feedback's last frame
    * (s, as the page's own client counts it). `active`: the frame drives with the wheel (its force is played)
    */
-  | { type: "ffb"; op: "frame"; active: boolean; rimDeg: number | null; dtS: number }
+  | { type: "ffb"; op: "frame"; active: boolean; rimDeg: number | null; dtS: number; v4?: V4FfbFrame; scale?: number }
+  /**
+   * The page stepped the last `frame`'s car itself (an AI race: V4's field is the page's) and the worker holds the
+   * WebHID wheel: play that frame's force, as for a car stepped here
+   */
+  | { type: "ffb"; op: "pageStep" }
   /** Zero the wheel now and forget the driving state (a pause, a hidden tab, a reset) */
   | { type: "ffb"; op: "stop" }
   /** Page unload / emergency kill: send immediate zero force + Stop All / disable motors on the worker's WebHID wheel */
@@ -195,7 +207,9 @@ export type FfbCommand =
   /** Release the worker-side WebHID wheel cleanly (settings off, session end, or handback) */
   | { type: "ffb"; op: "hidDisconnect" }
   /** Play the direction test on the worker-owned WebHID wheel */
-  | { type: "ffb"; op: "hidTest"; invert: boolean };
+  | { type: "ffb"; op: "hidTest"; invert: boolean }
+  /** The worker's half of Copy diagnostics (its WebHID event log and driver report), answered by `hidDiagnostics` */
+  | { type: "ffb"; op: "hidDiagnose"; id: number };
 
 /** The worker's bridge socket, as the page's client keeps its own (`wheel-ffb.ts` FfbStatus) */
 export interface WorkerFfbStatus {
@@ -348,6 +362,8 @@ export type SimEvent =
       frozen: boolean;
       rulesActive: boolean;
       roster?: RaceRosterEntry[];
+      /** With the first after the start: the fuel the race put in the player's car (null: the garage's, burning none) */
+      raceFuel?: RaceFuelLoad | null;
       road: { wetness: number | null; spray: number; rubber: number };
       weather?: WeatherSyncState;
     }
@@ -355,7 +371,7 @@ export type SimEvent =
    * The simulation's own timing since the last one (with `perf` on): `ticks` simulated in `spanMs` of wall time,
    * `busyMs` spent simulating and sending them, `maxWakeMs` the longest single wake. Not about any one car
    */
-  | { type: "perf"; spanMs: number; ticks: number; busyMs: number; maxWakeMs: number }
+  | { type: "perf"; spanMs: number; ticks: number; frameTicks: number; busyMs: number; maxWakeMs: number }
   /**
    * The worker's bridge socket: its state whenever it changes (`opened`: the socket has opened since `connect`), or a
    * message for the bridge the worker cannot send itself (its socket is not open: the page's is)
@@ -366,6 +382,8 @@ export type SimEvent =
   | { type: "ffb"; hidReady: boolean; device?: string | null; hasDamper?: boolean; hasRevLeds?: boolean }
   /** Worker cannot open WebHID (missing `navigator.hid`, no matching device, or `open()` failed): page reopens it */
   | { type: "ffb"; hidFallback: true; reason?: string }
+  /** The answer to `hidDiagnose` */
+  | { type: "ffb"; hidDiagnostics: string; id: number }
   | { type: "error"; message: string };
 
 /** What an event moves to the page rather than copies (`postMessage`'s transfer list): an AI race's pose array */

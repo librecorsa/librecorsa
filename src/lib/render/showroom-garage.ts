@@ -100,13 +100,21 @@ export class ShowroomGarage {
     this.group.quaternion.copy(quaternion);
   }
 
-  /** Hides all of the scene but the hall and `keep` (the car), lights the hall; `end` puts everything back */
-  begin(keep: THREE.Object3D): void {
+  /** Between `begin` and `end`: a draw now is the garage's */
+  get up(): boolean {
+    return this.saved !== null;
+  }
+
+  /**
+   * Hides all of the scene but the hall and `keep` (the car), lights the hall; `end` puts everything back. `outgoing`:
+   * the car that stays on screen while the one picked loads (car-swap-hold.ts), shown as it stands
+   */
+  begin(keep: THREE.Object3D, outgoing: THREE.Object3D | null = null): void {
     if (this.saved) return;
     if (!this.built) this.build();
     const scene = this.scene;
     for (const child of scene.children) {
-      if (child === this.group || child === keep) continue;
+      if (child === this.group || child === keep || child === outgoing) continue;
       if ((child as THREE.Light).isLight) {
         const light = child as THREE.Light;
         this.dimmed.push({ light, intensity: light.intensity });
@@ -401,7 +409,7 @@ export class ShowroomGarage {
     }
 
     // Lights for the car besides the studio lights' film: a soft key from the roof ahead of it, and a fill. The key was
-    // 1.5 straight down: it blew the turntable out white and lit every paint flake as a star, while the flanks stayed dark
+    // 1.5 straight down: it blew the turntable out white, while the flanks stayed dark
     const key = new THREE.DirectionalLight(0xffffff, 0.7);
     key.position.set(3, HALL_H, 6);
     key.target.position.set(0, 0, 0);

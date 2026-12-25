@@ -741,6 +741,12 @@ export const CAT04_CONFIG = {
       [500, 0.972],
       [600, 0.867],
     ],
+    // Solid 200 × 4 mm discs, unducted [est: a Formula Student car's size, 83 mm mean braking radius on another
+    // team's car; the CAT04's own is not published]
+    discGeometry: {
+      front: { diameterMm: 200, thicknessMm: 4, vented: false, duct: 0 },
+      rear: { diameterMm: 200, thicknessMm: 4, vented: false, duct: 0 },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

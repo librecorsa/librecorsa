@@ -2,23 +2,18 @@
   "screen": {
     "title": "設定",
     "dialogLabel": "設定",
-    "detailLabel": "顯示設定的詳細程度",
-    "simple": "精簡",
-    "advanced": "進階",
     "close": "關閉",
     "categoriesLabel": "設定分類",
     "sectionsLabel": "{category}分區",
     "paneLabel": "{category}：{tab}",
-    "noAdvancedHere": "此頁面沒有進階設定",
-    "moreInAdvanced": "「進階」模式提供更多設定",
-    "steeringInAdvanced": "轉向輔助位於「進階」模式中",
     "categories": {
       "driving": "駕駛",
       "controls": "控制",
       "ffb": "力回饋",
       "display": "顯示",
       "audio": "音訊",
-      "profile": "檔案與資料"
+      "profile": "檔案與資料",
+      "wheel": "方向盤與力回饋"
     },
     "tabs": {
       "driving": {
@@ -40,6 +35,7 @@
         "hud": "HUD",
         "camera": "視角",
         "interface": "介面",
+        "desktop": "桌面應用程式",
         "screens": "螢幕"
       },
       "audio": {
@@ -56,10 +52,17 @@
       "change": "調整",
       "tabs": "切換分頁",
       "resetRow": "重設此項",
-      "showAdvanced": "顯示進階",
-      "showSimple": "顯示精簡",
       "back": "返回"
-    }
+    },
+    "search": "搜尋設定",
+    "instruments": "儀表",
+    "timing": "計時與資料",
+    "presentation": "賽事演出",
+    "performance": "效能",
+    "imageQuality": "畫質",
+    "steeringPedals": "轉向與踏板",
+    "desktopLayouts": "桌面配置",
+    "touchHud": "觸控 HUD"
   },
   "field": {
     "resetRow": "將「{setting}」重設為預設值",
@@ -67,8 +70,7 @@
     "resetTitle": "要重設「{card}」嗎？",
     "resetConfirm": "重設",
     "resetBody": "這會將「{what}」恢復為預設值。",
-    "resetBodyDefault": "這會將這些設定恢復為預設值。",
-    "showAdvanced": "顯示進階"
+    "resetBodyDefault": "這會將這些設定恢復為預設值。"
   },
   "values": {
     "off": "關閉",
@@ -82,7 +84,16 @@
     "triggerPedals": "需要將踏板設於扳機鍵",
     "touchScreen": "需要觸控螢幕",
     "mouseSteer": "需要啟用滑鼠轉向",
-    "mousePedals": "需要啟用滑鼠踏板"
+    "mousePedals": "需要啟用滑鼠踏板",
+    "keysAndTouchButtons": "僅適用於按鍵與觸控按鈕",
+    "carsOwnAids": "TC 與 ABS 為「{preset}」時無效",
+    "tcOff": "關閉 TC 時生效",
+    "absOff": "關閉 ABS 時生效",
+    "tcOrAbsOff": "關閉 TC 或 ABS 時生效",
+    "needsPedalHelp": "需要啟用「{throttle}」或「{brake}」",
+    "padStickOnly": "僅適用於控制器搖桿",
+    "phoneTiltSteers": "正在以手機傾斜轉向",
+    "needsPadAssist": "需要啟用「{assist}」"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +203,14 @@
       "hint": "替你操作離合器，引擎永不熄火 · 關閉：手動離合器。配備離合器踏板的老式賽車，掛著檔停車而不踩離合器就會熄火",
       "off": {
         "gearbox": "需要手動變速箱",
-        "wheel": "請至「控制 > 方向盤」綁定離合器",
+        "wheel": "請至「方向盤與力回饋 > 方向盤」綁定離合器",
         "controller": "請至「控制 > 控制器」綁定離合器",
         "touch": "觸控操作不支援此項",
         "keyboard": "請至「控制 > 鍵盤」綁定離合器"
       },
       "overridden": {
         "gearbox": "暫時被覆寫（需要手動變速箱）；開啟即可恢復預設",
-        "wheel": "暫時被覆寫（請至「控制 > 方向盤」綁定離合器）；開啟即可恢復預設",
+        "wheel": "暫時被覆寫（請至「方向盤與力回饋 > 方向盤」綁定離合器）；開啟即可恢復預設",
         "controller": "暫時被覆寫（請至「控制 > 控制器」綁定離合器）；開啟即可恢復預設",
         "touch": "暫時被覆寫（觸控操作不支援此項）；開啟即可恢復預設",
         "keyboard": "暫時被覆寫（請至「控制 > 鍵盤」綁定離合器）；開啟即可恢復預設"
@@ -207,7 +218,7 @@
     },
     "gamepadAssist": {
       "label": "控制器轉向輔助",
-      "hint": "將轉向角限制於前輪抓地力極限內，並協助救回打滑"
+      "hint": "將轉向角限制於前輪抓地力極限內，並協助救回打滑。關閉後僅保留：車速越高，轉向角越小"
     },
     "exitAssist": {
       "label": "油門輔助",
@@ -216,9 +227,6 @@
     "brakeAssist": {
       "label": "煞車輔助",
       "hint": "車輪鎖死時自動調節煞車（鍵盤、關閉 ABS 時生效）"
-    },
-    "realism": {
-      "label": "模擬擬真度"
     },
     "launch": {
       "label": "起步控制"
@@ -283,6 +291,10 @@
     "steerReturnS": {
       "label": "轉向回正速度"
     },
+    "steerSensitivity": {
+      "label": "轉向靈敏度",
+      "hint": "數值越低，輕按按鍵時的轉向越緩和"
+    },
     "halfThrottle": {
       "label": "半油門比例"
     },
@@ -309,8 +321,17 @@
       "label": "油門曲線",
       "hint": "大於 1 會使輕踩區段更柔和"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "煞車曲線",
+      "hintCar": "依此車款的煞車調校",
+      "hintStandard": "所有車款通用的標準曲線",
+      "options": {
+        "car": "車款",
+        "custom": "自訂"
+      }
+    },
+    "brakeGamma": {
+      "label": "自訂煞車曲線",
       "hint": "大於 1 會使輕煞區段更柔和"
     },
     "stickPedalDeadzone": {
@@ -512,18 +533,22 @@
     "quality": {
       "label": "畫質",
       "options": {
+        "verylow": "極低",
         "low": "低",
         "medium": "中",
         "high": "高",
-        "ultra": "極致（測試版）"
+        "ultra": "極致（測試版）",
+        "custom": "自訂"
       },
       "details": {
+        "verylow": "畫面內容更少，無螢幕特效",
         "low": "無陰影與泛光，較低解析度",
         "medium": "有陰影，無泛光",
         "mediumTouch": "有陰影，無泛光與 MSAA",
         "high": "完整特效",
         "highTouch": "完整特效（不含 MSAA）",
-        "ultra": "以 WebGPU 呈現高畫質的特效"
+        "ultra": "以 WebGPU 呈現高畫質的特效",
+        "custom": "自行設定各項功能"
       },
       "weakHigh": "這顆顯示晶片跑「高」會很慢：「低」比較適合。",
       "weakUltra": "這顆顯示晶片跑「極致」會很慢：「低」比較適合。",
@@ -550,15 +575,21 @@
     },
     "sharpen": {
       "label": "銳利化",
-      "hint": "縮放後強化邊緣與柏油路面清晰度"
+      "hint": "縮放後強化邊緣與柏油路面清晰度",
+      "offVeryLow": "「極低」畫質下無法使用"
     },
     "fpsCap": {
       "label": "幀率",
       "hint": "無上限時跟隨螢幕更新率。30 fps 可降低行動裝置發熱",
       "options": {
         "full": "無上限",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "自訂"
       }
+    },
+    "fpsCapCustom": {
+      "label": "自訂上限",
+      "hint": "能整除螢幕更新率的上限看起來最穩定，例如 144 Hz 螢幕上的 72 或 48。"
     },
     "autoQuality": {
       "label": "自動畫質",
@@ -573,8 +604,8 @@
       "off": "需要開啟「自動畫質」"
     },
     "driverBody": {
-      "label": "車手身體模型",
-      "hint": "適用於車內視角。從車外、重播與場邊轉播視角中，一律會顯示車手。"
+      "label": "車手雙手",
+      "hint": "在車內視角下顯示方向盤上的車手雙手和手臂。從車外、重播與場邊轉播視角中，一律會顯示車手。"
     },
     "carMirrors": {
       "label": "後視鏡",
@@ -615,6 +646,22 @@
     "raceEventCards": {
       "label": "賽事事件卡",
       "hint": "在 AI 賽事中：有車奪冠、取得領先、跑出最快單圈、進站或退賽時顯示車手卡，出現激烈纏鬥時則顯示附帶追近預測的對戰資訊條。"
+    },
+    "noticeSize": {
+      "label": "賽事通知",
+      "hint": "「精簡」模式會將賽道邊界、旗號與處罰通知以單行顯示，省略詳細說明。",
+      "options": {
+        "full": "完整",
+        "compact": "精簡"
+      }
+    },
+    "raceMessages": {
+      "label": "賽事訊息",
+      "hint": "選擇「僅處罰」會隱藏黃旗與綠旗通知、「賽道清空」與偏離賽道通知。處罰、警告、藍旗與取消資格一律顯示。",
+      "options": {
+        "all": "全部",
+        "penalties": "僅處罰"
+      }
     },
     "boardWidget": {
       "label": "圈速榜",
@@ -668,6 +715,11 @@
         "natural": "自然",
         "static": "鎖定"
       }
+    },
+    "haloPillar": {
+      "label": "Halo 立柱",
+      "hint": "LC26 與 LC25 車內視角中位於正前方的立柱",
+      "offCar": "僅限 LC26 與 LC25"
     },
     "wheelScreen": {
       "label": "方向盤螢幕",
@@ -774,6 +826,29 @@
     "replayMusic": {
       "label": "結算與重播音樂"
     },
+    "uiSound": {
+      "label": "介面音效",
+      "hint": "在選單中移動時發出輕柔的聲音。駕駛時絕不播放。",
+      "off": "介面音效已關閉"
+    },
+    "uiSoundSet": {
+      "label": "音效組",
+      "options": {
+        "felt": "柔和鋼琴",
+        "desk": "桌面",
+        "marimba": "馬林巴",
+        "synth": "合成器"
+      },
+      "details": {
+        "felt": "真實直立式鋼琴，輕柔彈奏",
+        "desk": "輕敲、點擊和開關聲，沒有音符",
+        "marimba": "真實馬林巴，以軟槌敲擊",
+        "synth": "由遊戲本身產生的柔和玻璃鈴聲"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "介面音量"
+    },
     "autoUpload": {
       "label": "自動上傳最佳單圈"
     },
@@ -844,7 +919,8 @@
     },
     "radialBlur": {
       "label": "放射模糊",
-      "hint": "高速時讓畫面邊緣由中心向外模糊。"
+      "hint": "高速時讓畫面邊緣由中心向外模糊。",
+      "offVeryLow": "「極低」畫質下無法使用"
     },
     "cameraShake": {
       "label": "鏡頭晃動",
@@ -881,9 +957,15 @@
       "label": "控制器輸入事件",
       "hint": "在 Chrome 提供時（需旗標或試用），從其輸入事件讀取控制器。數值相同，有時更新。"
     },
-    "showFps": {
-      "label": "幀率計數器",
-      "hint": "駕駛時在右上角顯示每秒幀數"
+    "perfOverlay": {
+      "label": "效能監視",
+      "hint": "駕駛時顯示幀率和幀時間；「中等」增加曲線圖，「進階」顯示時間花在哪裡",
+      "options": {
+        "off": "關",
+        "basic": "簡潔",
+        "medium": "中等",
+        "advanced": "進階"
+      }
     },
     "gtLike": {
       "order": {
@@ -1155,6 +1237,69 @@
         "label": "彎道資訊",
         "hint": "目前賽段、彎道編號與名稱，以及路面坡度。"
       }
+    },
+    "screenEffects": {
+      "label": "螢幕特效",
+      "hint": "關閉後直接繪製到螢幕：沒有反鋸齒、精細天空和光暈",
+      "ultra": "Ultra 下一律開啟",
+      "views": "三螢幕和 VR 下一律開啟",
+      "needed": "需要螢幕特效"
+    },
+    "smoothing": {
+      "label": "反鋸齒",
+      "options": {
+        "basic": "基本",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "陰影",
+      "hint": "賽車本身的陰影形狀從下一條賽道起改變",
+      "options": {
+        "off": "關閉",
+        "hard": "硬陰影",
+        "soft": "柔和陰影"
+      }
+    },
+    "sky": {
+      "label": "天空和雲",
+      "options": {
+        "simple": "簡單",
+        "real": "真實天空",
+        "clouds": "精細雲層"
+      }
+    },
+    "reflections": {
+      "label": "車身反射",
+      "options": {
+        "off": "關閉",
+        "medium": "中",
+        "high": "高"
+      }
+    },
+    "glow": {
+      "label": "光暈和明暗",
+      "hint": "明暗讓角落變暗，光暈讓亮處發光",
+      "options": {
+        "off": "關閉",
+        "shading": "僅明暗",
+        "on": "兩者"
+      }
+    },
+    "crowds": {
+      "label": "觀眾和賽道裁判",
+      "hint": "看台和裁判站上的人"
+    },
+    "trackside": {
+      "label": "賽道旁細節",
+      "hint": "最低會立即減少樹木和賽道周圍的物件。調回後，這些物件從下一條載入的賽道起恢復。",
+      "options": {
+        "minimum": "最低",
+        "low": "低",
+        "medium": "中",
+        "high": "高"
+      }
     }
   },
   "driving": {
@@ -1225,10 +1370,15 @@
       "ultraLeaving": "仍在使用極致",
       "ultraLeavingHint": "立即切換會以 WebGL 重新開始這次駕駛。",
       "ultraLeavingLater": "離開賽車後，新的畫質會以 WebGL 啟用。",
+      "graphicsWaiting": "畫質等待切換中",
+      "graphicsWaitingHint": "立即切換會以新設定重新開始這次駕駛。",
+      "graphicsWaitingLater": "離開賽車後，新設定會啟用。",
       "switchNow": "立即切換",
       "ultraOnWebGL": "極致正以高畫質執行",
       "ultraOnWebGLHint": "WebGPU 最近在此瀏覽器失敗，所以遊戲改以 WebGL 繪製。",
-      "tryAgain": "再試一次"
+      "tryAgain": "再試一次",
+      "customTitle": "自訂畫質",
+      "customHint": "以{preset}為起點。自動畫質仍可能降低它。"
     },
     "hud": {
       "title": "HUD 顯示項目",
@@ -1285,8 +1435,105 @@
       "extraDescription": "可選工程小工具，用於顯示 G 值、胎壓、車輪載荷、懸吊、混合動力與進站資訊。"
     }
   },
+  "desktop": {
+    "window": "視窗",
+    "windowNote": "桌面應用程式開啟視窗的方式。變更會在下次開啟時生效。",
+    "mode": "視窗模式",
+    "modeHint": "全螢幕是覆蓋整個螢幕的無邊框視窗：Chromium 沒有獨佔全螢幕。",
+    "modes": {
+      "windowed": "視窗化",
+      "maximized": "最大化",
+      "fullscreen": "全螢幕"
+    },
+    "screen": "螢幕",
+    "screenHint": "視窗開啟所在的螢幕。",
+    "screenAsk": "要列出你的螢幕，瀏覽器會詢問一次是否允許 LibreCorsa 查看。",
+    "screenDenied": "已拒絕存取你的螢幕，因此無法在這裡選擇螢幕。",
+    "screenFind": "尋找螢幕",
+    "screenAuto": "自動",
+    "screenMain": "主螢幕",
+    "screenSaved": "已儲存的螢幕",
+    "screenNumber": "螢幕 {number}",
+    "uncapped": "不限制影格率",
+    "uncappedHint": "在不開啟垂直同步的情況下，盡 GPU 所能繪製影格。耗電較多，畫面可能撕裂。",
+    "webgpu": "WebGPU",
+    "webgpuHint": "以開啟 WebGPU 的方式啟動 Chrome，Ultra 畫質會使用它。Linux 上的 Chrome 預設關閉。",
+    "fixedByOption": "本次執行由命令列選項設定。",
+    "restartLabel": "重新啟動視窗以套用",
+    "restartHint": "關閉視窗，並以這些設定重新開啟。",
+    "restartPending": "已儲存。重新啟動視窗以套用。",
+    "restartNoWindow": "遊戲是在你的預設瀏覽器中開啟，因此應用程式無法重新開啟。變更會在下次啟動時生效。",
+    "restart": "重新啟動視窗",
+    "restartTitle": "要重新啟動視窗嗎？",
+    "restartBody": "視窗會關閉，並以這些設定重新開啟。進行中的駕駛或房間會結束。",
+    "notNow": "稍後再說",
+    "restartFailed": "無法重新啟動視窗：{error}",
+    "saveFailed": "無法儲存：{error}",
+    "ffb": "力回饋",
+    "ffbNote": "適用於由桌面應用程式直接驅動力回饋的方向盤（「狀態」中會顯示）。",
+    "playout": "500 Hz 力回饋",
+    "playoutHint": "把每個物理步的力以每秒 500 次傳送給方向盤，而不只是每影格最新的那個：細節更豐富，約晚一影格。我還在測試，所以預設關閉。",
+    "matchRotation": "配合賽車的轉向角度",
+    "matchRotationHint": "當賽車的轉向角度小於你的方向盤時，方向盤會停在賽車方向盤停止的位置，駕駛結束後恢復你自己的角度。轉向速度不變。經典羅技方向盤：G25、G27、G29、PlayStation 版 G923、Driving Force GT。",
+    "matchRotationNow": "你的方向盤現在設為賽車的 {deg}°。",
+    "telemetry": "遙測記錄",
+    "telemetryNote": "你駕駛的每一段 stint 都會以 MoTeC i2 記錄（.ld 和 .ldx 檔案）儲存在「文件/LibreCorsa/Telemetry」中。",
+    "telemetrySave": "儲存遙測記錄",
+    "telemetrySaveHint": "一段 stint 從起步開始，到進入維修區通道、離開駕駛或關閉應用程式為止。速度、輸入、輪胎和懸吊每秒記錄 100 次，轉向力每秒 500 次。只有你自己選擇的個人檔案名稱才會寫入。",
+    "telemetryFolder": "遙測資料夾",
+    "telemetryFolderHint": "用 MoTeC i2 或其他能讀取 .ld 檔案的工具開啟記錄。",
+    "telemetryLast": "最近儲存：{file}",
+    "telemetryOpen": "開啟資料夾",
+    "telemetryOpenFailed": "無法開啟資料夾：{error}",
+    "offline": "離線遊玩",
+    "offlineNote": "把所有賽車、賽道和音樂保存在這台電腦上，沒有網路也能玩。你已經載入過的內容本來就會保留。",
+    "offlineAll": "全部下載",
+    "offlineAllHint": "下載時請保持 LibreCorsa 開啟。如果關閉，下次按「全部下載」會接著下載。",
+    "offlineListing": "正在列出檔案…",
+    "offlineChecking": "已檢查 {done} / {total} 個檔案",
+    "offlineDownloading": "已下載 {done} / {total}",
+    "offlineDone": "全部內容已下載。",
+    "offlineSomeFailed": "{count, plural, other {有 # 個檔案無法下載。}}",
+    "offlineCancelled": "已取消。已下載的內容會保留。",
+    "offlineUnreachable": "已停止：無法連到網站。連上網路後請再試一次。",
+    "offlineNoSpace": "空間不足。下載需要 {size}，而且至少要保留 {keep}。磁碟可用空間為 {free}。",
+    "offlineDiskFailed": "已停止：無法把檔案存到磁碟。",
+    "offlineStartedOffline": "LibreCorsa 以離線方式啟動，因此不會下載任何內容。",
+    "offlineUnread": "部分檔案清單無法讀取。請再執行一次「全部下載」以取得其餘內容。",
+    "offlineCancel": "取消",
+    "offlineResume": "繼續",
+    "offlineKept": "已下載內容",
+    "offlineKeptSize": "這台電腦上有 {size}",
+    "offlineKeptNone": "尚未下載任何內容",
+    "offlineRemove": "移除已下載內容",
+    "offlineBusy": "請等下載完成，或取消下載。",
+    "offlineConfirmTitle": "要下載 {size} 嗎？",
+    "offlineConfirmLabel": "下載",
+    "offlineConfirm": "{files, plural, other {# 個檔案}}。磁碟可用空間為 {free}，至少保留 {keep}。",
+    "offlineRemoveTitle": "要移除已下載內容嗎？",
+    "offlineRemoveBody": "這會釋出 {size}。你的存檔、設定和模組會保留。賽車和賽道在使用時會重新下載。",
+    "offlineFailed": "操作未成功：{error}",
+    "status": "狀態",
+    "physics": "物理",
+    "physicsState": {
+      "native2k": "V4，原生，所有車輛 2 kHz",
+      "native": "V4，原生",
+      "wasm": "瀏覽器中的 V4（WebAssembly）",
+      "page": "遊戲本身的物理，在瀏覽器中",
+      "notYet": "第一次駕駛後顯示"
+    },
+    "wheel": "方向盤",
+    "wheelState": {
+      "none": "找不到方向盤",
+      "native": "{device}，原生力回饋",
+      "notNative": "{device}，原生力回饋已關閉",
+      "busy": "{device} 正由其他程式使用"
+    },
+    "version": "版本"
+  },
   "audio": {
     "sound": "音效",
+    "interfaceSound": "介面音效",
     "music": "音樂",
     "musicSource": "所有音樂都是公有領域的古典錄音（CC0 或美國政府作品），直播和影片中都可以放心開著。不過自動版權檢查仍可能把某首曲子誤認為同一作品的其他錄音。",
     "menuTracks": "選單曲目",
@@ -1403,7 +1650,20 @@
       "dataProblemNotWritable": "我無法寫入該資料夾。請選擇其他資料夾，或檢查其權限。",
       "dataProblemHasData": "該資料夾中已有 LibreCorsa 資料。你可以直接使用它，或選擇一個空資料夾來移入你的資料。",
       "dataProblemNotEmpty": "該資料夾中已有檔案。資料只能移至空資料夾或新資料夾，但你可以選擇在此重新開始。",
-      "dataProblemNoSpace": "該磁碟剩餘空間為 {free}，而你的資料需要 {need}。"
+      "dataProblemNoSpace": "該磁碟剩餘空間為 {free}，而你的資料需要 {need}。",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Discord 動態",
+        "discordHint": "駕駛時，你的 Discord 個人檔案會顯示賽道、車輛和賽段。你的名字和帳號絕不會被傳送。",
+        "joinLabel": "在我的 Discord 個人檔案顯示「加入」按鈕",
+        "joinHint": "任何能看到你 Discord 個人檔案的人，都能從那裡加入你的線上房間。僅限沒有密碼的房間，實況模式下或你觀戰時絕不顯示。",
+        "joinNeedsPresence": "請先開啟「Discord 動態」。",
+        "files": "你的檔案",
+        "filesLabel": "LibreCorsa 資料夾",
+        "filesHint": "螢幕截圖、重播片段、幽靈車單圈、調校和比賽成績都會儲存在「文件/LibreCorsa」中。",
+        "openFolder": "開啟資料夾",
+        "openFailed": "無法開啟資料夾：{error}"
+      }
     }
   },
   "hudPicker": {
@@ -1440,7 +1700,8 @@
       "createHint": "不需要其他登入方式",
       "create": "建立",
       "needsBrowserCode": "{providers} 登入需要使用瀏覽器。請前往 librecorsa.org/account 登入，選擇「顯示代碼」，再於此輸入。",
-      "needsBrowser": "{providers} 登入需要使用瀏覽器。"
+      "needsBrowser": "{providers} 登入需要使用瀏覽器。",
+      "ageNote": "帳號僅供年滿 13 歲（或達到所在國家／地區最低數位同意年齡）的玩家使用。"
     },
     "signedIn": {
       "yourAccount": "你的帳號",

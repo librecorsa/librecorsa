@@ -2,11 +2,12 @@ import * as THREE from "three";
 import type { DepthPrepass } from "./depth-prepass";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { SunLight } from "three/examples/jsm/lights/SunLight.js";
+import { SHADOW_END_FADE, SoftEndSunShadow } from "@/lib/render/sun-shadow-end";
 import { DRIVER_HEAD_LAYER, SHADOW_PROXY_LAYER } from "@/lib/render/layers";
 import { setAsphaltQuality } from "@/lib/render/asphalt-sheen";
 import { setCarSurfaceQuality } from "@/lib/render/car-surface";
 import { setSceneryQuality } from "@/lib/render/scenery-detail";
-import { setSceneryDensity } from "@/lib/render/scenery-instances";
+import { sceneryBlends, setSceneryDensity, setSceneryShadowReach } from "@/lib/render/scenery-instances";
 import { setAlphaToCoverage } from "@/lib/render/alpha-coverage";
 import {
   BloomEffect,
@@ -27,7 +28,7 @@ import type { PhysicalSkyConditions, SkyQuality } from "./physical-sky-look";
 import type { HdrStage } from "./webgpu/post";
 import type { HeadlightBeam } from "./car-headlights";
 import type { VenueLampLight } from "./venue-night-lighting";
-import { NIGHT_SKY_HORIZON, NIGHT_SKY_ZENITH, nightShareOfElevation, nightSkyGlsl, starShare } from "./night-sky";
+import { NIGHT_SKY_HORIZON, NIGHT_SKY_TOWN, NIGHT_SKY_ZENITH, nightShareOfElevation, nightSkyGlsl, starShare } from "./night-sky";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { renderSizes, type RenderPlan, type Upscaler } from "./adaptive-quality";
 import { POINT_SCALE } from "./point-scale";
@@ -122,6 +123,12 @@ const ULTRA_NEAR_SHADOWS = { splitLambda: 0.8, mapSize: 3072 } as const;
 /** Ultra's cascades: the sun's shadow (WebGPU, webgpu/sun-light-shadow.ts) has room for this many */
 export const SUN_CASCADE_CAPACITY = ULTRA_CASCADES.count;
 
+/**
+ * A long lap through woods (scenery whose levels blend: the Nordschleife): the shadows end over this share of the last
+ * cascade (three: 0.1, 19 m of High's 250), and Ultra's long ones reach this far, as far as such a wood's trees cast
+ */
+const WOODS_SHADOWS = { endFade: 0.45, reachM: 400 } as const;
+
 const SKY_SCALE = 4500;
 /** The WebGL bloom's luminance threshold (raised facing a low sun: sun-glare.ts) */
 const BLOOM_THRESHOLD = 1.1;
@@ -144,6 +151,22 @@ const FILL_INTENSITY = 0.13;
 /** Albedo of the stand-in ground in the sky's environment bake, and the sky light it gets at least */
 const GROUND_ALBEDO = 0x3a3833;
 const GROUND_SKY_LIGHT = 0.6;
+/**
+ * A city's skyline in the environment (setTown): the light its walls throw back (a colour the bake's sun and sky
+ * multiply: brighter than a wall is, for all the walls behind the front ones), how high it stands (degrees), and its own
+ * light at night (linear)
+ */
+const TOWN_WALLS = [1.33, 1.22, 1.07] as const;
+const TOWN_HEIGHT_DEG = [11, 30] as const;
+const TOWN_NIGHT_GLOW = [0.034, 0.023, 0.013] as const;
+/** The share of the clear sky's blue the fill keeps between buildings (of SKY_FILL.dayShare) */
+const TOWN_SKY_SHARE = 0.2;
+/**
+ * The streets' probe grid takes the light of the sky the buildings hide, and the skyline here has taken it once already:
+ * given back, or the shade has under a fifteenth of the sunlit road's light, where a street has about a tenth. The first
+ * figure is for the streets without the grid (Low, and the minute or two its bake takes): the shade is near the same then
+ */
+const TOWN_ENV_GAIN = [1.2, 2.2] as const;
 const EXPOSURE = 1.15;
 /**
  * Post-tonemap contrast & saturation grade (DisplayGradeEffect): zeroed under GT7 tone mapping
@@ -202,6 +225,11 @@ export interface FloodlitNightLook {
   exposure: number;
   /** Haze lit by the venue, for the fog */
   fogColor: number;
+  /** The colour of the light from above and from the ground at night, where it isn't the moonlit country's (a city) */
+  fillSky?: number;
+  fillGround?: number;
+  /** A city's glow in the sky over it: linear radiance at the horizon (night-sky.ts NIGHT_SKY_TOWN) */
+  skyGlow?: readonly [number, number, number];
 }
 
 /** The original look: clear sky, sun at 14 deg / 127 deg */
@@ -267,6 +295,13 @@ export interface GoldenHourEnvironment {
    * instead of the moon, and fill, environment, fog and exposure follow. null: moonlit nights again. Day is unchanged.
    */
   setFloodlitNight(look: Readonly<FloodlitNightLook> | null): void;
+  /**
+   * In a city's streets the lower sky is buildings: the environment gets a skyline round it, and the fill less of the
+   * sky's blue. Off over a circuit
+   */
+  setTown(on: boolean): void;
+  /** How far the streets' probe grid is in (0..1, each frame): the skyline's light follows it */
+  setTownProbes(share: number): void;
   /**
    * A new session's clouds: the seed picks the cloud types, their heights and where the pattern sits (cloud-recipes.ts),
    * with the conditions of the next setConditions. Call it before that setConditions. Cheap: no shader change
@@ -360,7 +395,7 @@ export interface PostFx {
    */
   setViews(views: [PostFxView, PostFxView, PostFxView] | null): void;
   /** Graphics preset: MSAA samples and bloom on / off (`bloom` decouples touch High bloom from disabled touch MSAA) */
-  setQuality(quality: "low" | "medium" | "high", msaa?: boolean, bloom?: boolean): void;
+  setQuality(quality: "low" | "medium" | "high", msaa?: boolean, bloom?: boolean, samples?: 2 | 4): void;
   /**
    * Screen-space ambient occlusion (lighting-look.ts AO): on or off, with High's sample count or Medium's. Absent on a
    * chain with no post-processing
@@ -415,6 +450,8 @@ export interface PostFx {
    * the frame the water on the glass refracts)
    */
   addScenePass(pass: Pass): void;
+  /** Very Low (straight-post.ts): the player's car, whose tinted glass it draws lighter. The chain takes no notice */
+  setCarRoot?(root: THREE.Object3D): void;
   /**
    * Puts the physical sky's clouds (and High desktop aerial perspective) into the chain, once; later calls are no-ops.
    * `createView` gives each side screen its own clouds.
@@ -487,7 +524,7 @@ export function applyGraphicsQuality(renderer: THREE.WebGLRenderer, postFx: Post
   // (each post chain sets POINT_SCALE to the share it really draws at: point-scale.ts)
   postFx.setRenderScale?.(sizes.internalScale);
   // Toggling the light's shadow recompiles the lit materials on their own (shadow count is part of the program key)
-  env.sunLight.castShadow = quality !== "low" && plan.shadows !== "off";
+  env.sunLight.castShadow = plan.shadows !== "off";
   // Half the texels per side and half the cascade reach: three resizes/refits the shadow maps in place, with no shader change
   const shadowSize = plan.shadows === "half" ? SHADOW_MAP_SIZE / 2 : SHADOW_MAP_SIZE;
   env.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
@@ -501,7 +538,7 @@ export function applyGraphicsQuality(renderer: THREE.WebGLRenderer, postFx: Post
     moonlight: Boolean(plan.moonlight),
     lightning: Boolean(plan.lightning),
   });
-  postFx.setQuality(quality, plan.msaa, plan.bloom);
+  postFx.setQuality(quality, plan.msaa, plan.bloom, plan.samples);
   postFx.setAo?.(Boolean(plan.ao), quality === "high");
   postFx.setUltra?.({
     traa: Boolean(plan.traa),
@@ -528,7 +565,7 @@ export function applyGraphicsQuality(renderer: THREE.WebGLRenderer, postFx: Post
   // Cut-out edges resolve through the MSAA samples where there are some (TRAA has none)
   // (and the sparse ones, fences and nets, are hashed where Ultra's temporal resolve averages them: alpha-coverage.ts)
   setAlphaToCoverage(
-    postFx.multisampled ?? POST_LOOK.postSamples(quality, plan.msaa, mobileClassGpu()) > 0,
+    postFx.multisampled ?? (plan.samples ? plan.msaa && !mobileClassGpu() : POST_LOOK.postSamples(quality, plan.msaa, mobileClassGpu()) > 0),
     Boolean(plan.traa) && postFx.upscaler === "temporal"
   );
   let autoSharp = rcasSharpnessForRatio(sizes.effectiveRatio / nativeDpr);
@@ -541,13 +578,14 @@ export function applyGraphicsQuality(renderer: THREE.WebGLRenderer, postFx: Post
   // its own softening: at 0 Ultra's image was softer than High's MSAA frame
   const sharpness = plan.sharpen === true ? Math.max(0.4, autoSharp) : plan.sharpen === false ? (temporal ? autoSharp : 0) : autoSharp;
   postFx.setSharpness(sharpness);
-  env.setQuality(quality, plan.bloom);
+  env.setQuality(plan.sky ?? quality, plan.bloom);
   if (env.physicalSky) postFx.setClouds(env.physicalSky);
   // Scenery & asphalt aggregate noise/bump off on Low (baked shading & rubber line stay); fewer instanced trees below High
-  setAsphaltQuality(quality);
+  const track = plan.trackLevel ?? quality;
+  setAsphaltQuality(track);
   setCarSurfaceQuality(quality);
-  setSceneryQuality(quality);
-  setSceneryDensity(quality);
+  setSceneryQuality(track);
+  setSceneryDensity(track);
 }
 
 /**
@@ -627,9 +665,11 @@ function configureSkyUniforms(sky: Sky, showSunDisc: boolean): void {
   // quarter of the frame crossed the bloom threshold. Scaled, only the glow around the sun blooms.
   u.nightSky = { value: 0 };
   u.nightStars = { value: 0 };
+  u.nightTown = NIGHT_SKY_TOWN;
   u.rainVeil = { value: 0 };
+  u.lowSun = { value: 0 };
   sky.material.fragmentShader = patchShader(
-    "uniform float skyRadianceScale;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainVeil;\n" + sky.material.fragmentShader,
+    "uniform float skyRadianceScale;\nuniform float nightSky;\nuniform float nightStars;\nuniform vec3 nightTown;\nuniform float rainVeil;\nuniform float lowSun;\n" + sky.material.fragmentShader,
     [
       [
         "vec3 sundiscColor = ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 );",
@@ -638,6 +678,19 @@ function configureSkyUniforms(sky: Sky, showSunDisc: boolean): void {
       [
         "gl_FragColor = vec4( texColor, 1.0 );",
         `vec3 lcSkyOut = texColor * skyRadianceScale;
+	// With the sun low this sky runs from near black overhead to thirty times white round the sun: a quarter of the
+	// picture burned out and the rest was dusk. Its brightness is eased into a range a camera holds (the darker sky
+	// lifted, the glow held under the sun's own disc), and the glow takes the low sun's warmth
+	if ( lowSun > 0.0 ) {
+		float lcSkyL = max( dot( lcSkyOut, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-4 );
+		float lcSkyG = lcSkyL * 2.2;
+		float lcSkyE = 1.05 * lcSkyG / ( 1.05 + lcSkyG ) + max( lcSkyL - 8.0, 0.0 );
+		vec3 lcSkyT = mix( vec3( 1.0 ), vec3( 1.2, 0.97, 0.68 ), lcSkyL / ( lcSkyL + 0.45 ) );
+		lcSkyOut = mix( lcSkyOut, lcSkyOut * lcSkyT * ( lcSkyE / lcSkyL ), lowSun );
+		// ...and a soft glow round the disc, which stood on the held sky like a white coin (on screen only: showSunDisc)
+		float lcMu = max( cosTheta, 0.0 );
+		lcSkyOut += vec3( 1.0, 0.8, 0.5 ) * ( ( 0.45 * pow( lcMu, 70.0 ) + 2.2 * pow( lcMu, 900.0 ) ) * lowSun * showSunDisc );
+	}
 	// Rain clouds close the sky: its blue goes to a cool grey of the same brightness
 	lcSkyOut = mix( lcSkyOut, vec3( dot( lcSkyOut, vec3( 0.2126, 0.7152, 0.0722 ) ) ) * vec3( 0.93, 0.96, 1.0 ), rainVeil );
 ${nightSkyGlsl("lcSkyOut", "direction", "vec3( 0.0, 1.0, 0.0 )", "nightSky", "nightStars", "length( fwidth( direction ) )")}
@@ -706,13 +759,30 @@ function colorCurve(keys: readonly Key[], x: number, out: THREE.Color): THREE.Co
 // Keys by sun elevation (deg). Each passes through the golden-hour constant at 14 deg, and extends smoothly into
 // moonlit night below -3 deg while keeping dawn..noon curves identical.
 const SUN_COLOR_KEYS: readonly Key[] = [[-18, 0x7692c8], [-6, 0x8088b2], [-2, 0xff6a2a], [4, 0xffa262], [14, SUN_COLOR], [35, 0xfff4e8], [70, 0xfff8f2]];
+/** WebGL's sun colour: at 14 degrees up its light has crossed four times the air it does at noon and is plainly warm */
+const LOW_SUN_COLOR_KEYS: readonly Key[] = [[-18, 0x7692c8], [-6, 0x8088b2], [-2, 0xff6a2a], [4, 0xff9450], [14, 0xffcb96], [26, 0xffe9cf], [35, 0xfff4e8], [70, 0xfff8f2]];
 const SUN_INTENSITY_KEYS: readonly Key[] = [[-18, 0.72], [-6, 0.35], [-3, 0.18], [1, 0.8], [6, 3.0], [14, SUN_INTENSITY], [35, 5.8], [70, 6.2]];
 // The sky's prefiltered environment already lights everything from the sky dome; by day this fill stays a trace,
 // while at night a cool moonlit ambient floor keeps unlit track edges, kerbs and barriers readable (never pitch black).
 const FILL_INTENSITY_KEYS: readonly Key[] = [[-18, 0.22], [-8, 0.20], [-3, 0.15], [4, 0.1], [14, FILL_INTENSITY], [40, 0.17], [70, 0.19]];
 const FOG_COLOR_KEYS: readonly Key[] = [[-18, 0x0b1224], [-8, 0x1a2138], [-3, 0x5e5468], [4, 0xd49c7c], [14, FOG_COLOR], [35, 0xd8dade], [70, 0xc8d4e2]];
 const ENV_INTENSITY_KEYS: readonly Key[] = [[-18, 0.36], [-8, 0.36], [-3, 0.42], [4, 0.7], [14, 1], [70, 1.1]];
+/** WebGL: rain by day opens the camera up by this much more. The road came out darker than the same road at night under its lamps */
+const RAIN_DAY_EXPOSURE = 0.3;
 const EXPOSURE_KEYS: readonly Key[] = [[-18, 1.85], [-8, 1.72], [-3, 1.55], [4, 1.32], [14, EXPOSURE], [35, 1.08], [70, 1.05]];
+/** A city's streets are in the shade most of the day, the more the lower the sun: the camera opens up for them (setTown) */
+const TOWN_EXPOSURE_KEYS: readonly Key[] = [[0, 1], [6, 1.2], [14, 1.3], [35, 1.12], [70, 1.05]];
+/**
+ * The light the ground, the stands and the air send back by day, on top of the sky's own (WebGL; Ultra has its own light
+ * and keeps the curves above). The hemisphere light is there already, so a paler fill costs nothing, and without it a
+ * shadow took under a tenth of the sunlit road's light, where a camera sees about a fifth: the sides of the cars, the
+ * trees and the stands went to black
+ */
+const BOUNCE_KEYS: readonly Key[] = [[-4, 0], [2, 0.35], [8, 0.8], [14, 0.9], [35, 0.65], [70, 0.6]];
+const BOUNCE_SKY = 0xc3cde0;
+const BOUNCE_GROUND = 0x9a8468;
+/** Between buildings it comes off their sunlit walls, not out of the open air (every renderer: setTown) */
+const TOWN_BOUNCE_SKY = 0xe2d3bc;
 const SKY_FILL_KEYS: readonly Key[] = SKY_FILL.colorKeys.map(([e, c]) => [e, c] as Key);
 /** `c` scaled to `ref`'s luminance (linear), keeping its hue */
 function matchLuminance(c: THREE.Color, ref: THREE.Color): THREE.Color {
@@ -720,6 +790,10 @@ function matchLuminance(c: THREE.Color, ref: THREE.Color): THREE.Color {
   const target = 0.2126 * ref.r + 0.7152 * ref.g + 0.0722 * ref.b;
   return l > 1e-6 ? c.multiplyScalar(target / l) : c.copy(ref);
 }
+/** The stars' share over a floodlit circuit (WebGL): the camera is set for the lamps, and the lit air hides them */
+const FLOODLIT_STARLIGHT = 0.12;
+/** Over a city only the brightest are left, on every renderer */
+const TOWN_STARLIGHT = 0.04;
 const NIGHT_FILL_SKY = 0x263a62;
 /** Fill added on a fully overcast night */
 const NIGHT_OVERCAST_FILL = 0.18;
@@ -784,6 +858,8 @@ interface SkyLook {
    * mirrored them as a pale blue sheet on Low (and on Medium / High until the physical sky is ready)
    */
   rainVeil: number;
+  /** How far a low sun's glare is eased and warmed (WebGL's classic sky), 0..1 */
+  lowSun: number;
 }
 
 function skyLookFor(c: SkyConditions, out: SkyLook): SkyLook {
@@ -799,6 +875,7 @@ function skyLookFor(c: SkyConditions, out: SkyLook): SkyLook {
   out.nightSky = nightShare * (1 - 0.4 * rain);
   out.nightStars = starShare(nightShare, cloud, rain);
   out.rainVeil = Math.min(0.95, 1.1 * rain);
+  out.lowSun = (1 - THREE.MathUtils.smoothstep(c.elevationDeg, 16, 40)) * (1 - nightShare) * (1 - rain);
   return out;
 }
 
@@ -812,6 +889,7 @@ function applySkyLook(sky: Sky, sunDir: THREE.Vector3, look: SkyLook): void {
   u.nightSky.value = look.nightSky;
   u.nightStars.value = look.nightStars;
   u.rainVeil.value = look.rainVeil;
+  if (u.lowSun) u.lowSun.value = look.lowSun;
   (u.sunPosition.value as THREE.Vector3).copy(sunDir);
 }
 
@@ -839,6 +917,7 @@ export interface NodeSkyLook {
   sunDiscMax: number;
   nightHorizon: readonly number[];
   nightZenith: readonly number[];
+  nightTown: { readonly value: THREE.Vector3 };
 }
 /** Ultra's sky extras (adaptive-quality.ts RenderPlan): all off below Ultra and on WebGL */
 export interface UltraSky {
@@ -887,7 +966,7 @@ export interface NodePhysicalSky extends PhysicalSkyBase {
   tick(dtSeconds: number): void;
 }
 
-const NODE_SKY_LOOK: NodeSkyLook = { sunDiscMax: SUN_DISC_MAX_RADIANCE, nightHorizon: NIGHT_SKY_HORIZON, nightZenith: NIGHT_SKY_ZENITH };
+const NODE_SKY_LOOK: NodeSkyLook = { sunDiscMax: SUN_DISC_MAX_RADIANCE, nightHorizon: NIGHT_SKY_HORIZON, nightZenith: NIGHT_SKY_ZENITH, nightTown: NIGHT_SKY_TOWN };
 
 class SkyBaker {
   private readonly scene = new THREE.Scene();
@@ -902,6 +981,7 @@ class SkyBaker {
   /** The environment map: one target, filtered again in place by every bake */
   private target: THREE.WebGLCubeRenderTarget | null = null;
   private readonly clearColor = new THREE.Color();
+  private town: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial> | null = null;
 
   /** The physical sky's sun-less quad, baked in place of the classic sky while it shows */
   private physicalSky: THREE.Object3D | null = null;
@@ -934,12 +1014,24 @@ class SkyBaker {
     this.scene.add(quad);
   }
 
+  /** A ring of buildings round the bake: glass mirrors a skyline, and what the sky lights is lit less blue (setTown) */
+  setTown(on: boolean): void {
+    if (on && !this.town) {
+      this.town = new THREE.Mesh(townRing(), new THREE.MeshLambertMaterial());
+      this.town.material.color.setRGB(TOWN_WALLS[0], TOWN_WALLS[1], TOWN_WALLS[2]);
+    }
+    if (!this.town) return;
+    if (on) this.scene.add(this.town);
+    else this.town.removeFromParent();
+  }
+
   /** Bakes the sky into the environment map and returns its texture: the same texture on every call */
   bake(sunDir: THREE.Vector3, keyDir: THREE.Vector3, look: SkyLook, sun: GroundLight, fill: THREE.HemisphereLight): THREE.Texture {
     applySkyLook(this.sky, sunDir, look);
     // the night sky's glow lights the bake; its stars would only speckle the reflections
     this.sky.material.uniforms.nightStars.value = 0;
     this.sky.visible = !this.physicalSky?.visible;
+    this.town?.material.emissive.setRGB(TOWN_NIGHT_GLOW[0], TOWN_NIGHT_GLOW[1], TOWN_NIGHT_GLOW[2]).multiplyScalar(look.nightSky);
     // The ground takes the scene's own key (sun, moon or floodlight) and sky fill, so it sits at the real circuit's brightness
     this.groundSun.color.copy(sun.color);
     this.groundSun.intensity = sun.intensity;
@@ -984,9 +1076,32 @@ class SkyBaker {
     this.sky.material.dispose();
     this.ground.geometry.dispose();
     this.ground.material.dispose();
+    this.town?.geometry.dispose();
+    this.town?.material.dispose();
     // The physical sky's quad is the PhysicalSky's to dispose
     this.scene.clear();
   }
+}
+
+/** The skyline as seen from a street: flat fronts at one distance, each its own height, all facing in */
+function townRing(): THREE.BufferGeometry {
+  const FRONTS = 72;
+  const R = 100;
+  const position: number[] = [];
+  const normal: number[] = [];
+  for (let i = 0; i < FRONTS; i++) {
+    const a0 = (i / FRONTS) * Math.PI * 2;
+    const a1 = ((i + 1) / FRONTS) * Math.PI * 2;
+    const chance = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+    const top = R * Math.tan(THREE.MathUtils.degToRad(TOWN_HEIGHT_DEG[0] + (TOWN_HEIGHT_DEG[1] - TOWN_HEIGHT_DEG[0]) * Math.abs(chance)));
+    const [x0, z0, x1, z1] = [R * Math.cos(a0), R * Math.sin(a0), R * Math.cos(a1), R * Math.sin(a1)];
+    position.push(x0, -2, z0, x1, -2, z1, x1, top, z1, x0, -2, z0, x1, top, z1, x0, top, z0);
+    for (let k = 0; k < 6; k++) normal.push(-Math.cos((a0 + a1) / 2), 0, -Math.sin((a0 + a1) / 2));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
+  return g;
 }
 
 // ---------------------------------------------------------------------------
@@ -1015,6 +1130,8 @@ export function createGoldenHourEnvironment(
   const bare = options.bare === true;
   /** `nodeSky`: the classic sky and its environment bake on WebGPU; `nodePhysicalSky` its physical sky */
   const nodeSky = bare ? undefined : options.nodeSky;
+  /** WebGL's own daylight and sky (Ultra keeps its look) */
+  const webglLight = !bare && !isWebGPURenderer(renderer);
   const sunDirection = sunDirectionUnit();
 
   // Scratch vector, reused every frame so update() does not allocate.
@@ -1083,6 +1200,7 @@ export function createGoldenHourEnvironment(
   // A SunLight has no target: it shines from its position towards the origin.
   const sunLight = new SunLight(SUN_COLOR, SUN_INTENSITY);
   sunLight.castShadow = true;
+  sunLight.shadow = new SoftEndSunShadow();
   sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
   // near: margin in front of the casters nearest the sun; far: the cascades' reach from the camera
   sunLight.shadow.camera.near = 1;
@@ -1106,6 +1224,10 @@ export function createGoldenHourEnvironment(
   let disposed = false;
   let current: SkyConditions = { ...GOLDEN_HOUR_SKY };
   let floodlit: Readonly<FloodlitNightLook> | null = null;
+  NIGHT_SKY_TOWN.value.set(0, 0, 0);
+  let town = false;
+  let townProbes = 0;
+  const townEnvGain = () => THREE.MathUtils.lerp(TOWN_ENV_GAIN[0], TOWN_ENV_GAIN[1], townProbes);
   const tint = new THREE.Color();
   const skyTint = new THREE.Color();
   const skyFill = lightingOn("skyfill");
@@ -1220,17 +1342,23 @@ export function createGoldenHourEnvironment(
   let baseShadowSize = SHADOW_MAP_SIZE;
   let baseShadowReachM = SHADOW_DISTANCE_M;
   let cascadesDrawn = "";
+  /** Scenery whose levels blend is loaded (WOODS_SHADOWS) */
+  let woods = false;
   const applyCascades = () => {
     const e = current.elevationDeg;
     const long = longShadows && e > -1 && e < ULTRA_CASCADES.maxElevationDeg;
     const count = long ? ULTRA_CASCADES.count : 2;
-    const cascaded = sunLight.shadow as unknown as { setCascades?(count: number, reachM: number, splitLambda: number): void };
+    const cascaded = sunLight.shadow as unknown as { setCascades?(count: number, reachM: number, splitLambda: number): void; endFade: number };
     // (WebGPU's cascaded shadow only: three's on WebGL keeps its own)
     const near = nearShadows && !long && Boolean(cascaded.setCascades);
-    const key = `${count}${near ? "n" : ""}:${baseShadowReachM}`;
+    woods = sceneryBlends();
+    cascaded.endFade = woods ? WOODS_SHADOWS.endFade : SHADOW_END_FADE;
+    const key = `${count}${near ? "n" : ""}${woods ? "w" : ""}:${baseShadowReachM}`;
     if (key === cascadesDrawn) return;
     cascadesDrawn = key;
-    if (long) cascaded.setCascades?.(ULTRA_CASCADES.count, ULTRA_CASCADES.reachM, ULTRA_CASCADES.splitLambda);
+    const longReachM = woods ? WOODS_SHADOWS.reachM : ULTRA_CASCADES.reachM;
+    setSceneryShadowReach(long ? longReachM : baseShadowReachM);
+    if (long) cascaded.setCascades?.(ULTRA_CASCADES.count, longReachM, ULTRA_CASCADES.splitLambda);
     else cascaded.setCascades?.(2, baseShadowReachM, near ? ULTRA_NEAR_SHADOWS.splitLambda : 0.5);
     // (resized in place: no shader change)
     const size = near ? ULTRA_NEAR_SHADOWS.mapSize : baseShadowSize;
@@ -1265,7 +1393,7 @@ export function createGoldenHourEnvironment(
     if (flood) sunDirection.lerp(sunDirectionUnit(flood.keyElevationDeg, (c.azimuthDeg + 180) % 360), nightShare).normalize();
     skySunDir.copy(sunDirectionUnit(e, c.azimuthDeg));
     sunLight.position.copy(sunDirection).multiplyScalar(SUN_DISTANCE_M);
-    colorCurve(SUN_COLOR_KEYS, e, sunLight.color).lerp(tint.setHex(OVERCAST_SUN), 0.6 * cloud * (1 - nightShare));
+    colorCurve(webglLight ? LOW_SUN_COLOR_KEYS : SUN_COLOR_KEYS, e, sunLight.color).lerp(tint.setHex(OVERCAST_SUN), 0.6 * cloud * (1 - nightShare));
     // Cloud blocks most direct sun by day, rain the most of what is left; at night clouds still scatter moonlight/skyglow
     // rather than extinguishing it
     sunLight.intensity = keyIntensityFor(e, cloud, rain, nightShare);
@@ -1277,12 +1405,22 @@ export function createGoldenHourEnvironment(
     fillLight.intensity = curve(FILL_INTENSITY_KEYS, e) * (1 + 1.1 * cloud) + NIGHT_OVERCAST_FILL * nightShare * cloud;
     if (skyFill) {
       // The clear sky's colour by day (lighting-look.ts SKY_FILL), at the fill's own luminance
-      const share = SKY_FILL.dayShare * THREE.MathUtils.smoothstep(e, SKY_FILL.fadeInDeg[0], SKY_FILL.fadeInDeg[1]) * (1 - cloud) * (1 - nightShare);
+      const share = SKY_FILL.dayShare * (town ? TOWN_SKY_SHARE : 1) * THREE.MathUtils.smoothstep(e, SKY_FILL.fadeInDeg[0], SKY_FILL.fadeInDeg[1]) * (1 - cloud) * (1 - nightShare);
       if (share > 0) {
         matchLuminance(colorCurve(SKY_FILL_KEYS, e, skyTint), fillLight.color);
         fillLight.color.lerp(skyTint, share);
         matchLuminance(skyTint.setHex(SKY_FILL.groundColor), fillLight.groundColor);
         fillLight.groundColor.lerp(skyTint, SKY_FILL.groundShare * share * (1 - rain));
+      }
+    }
+
+    if (webglLight || town) {
+      const bounce = curve(BOUNCE_KEYS, e) * (1 - nightShare) * (1 - 0.3 * rain);
+      if (bounce > 0) {
+        const total = fillLight.intensity + bounce;
+        fillLight.color.lerp(tint.setHex(town ? TOWN_BOUNCE_SKY : BOUNCE_SKY), bounce / total);
+        fillLight.groundColor.lerp(tint.setHex(BOUNCE_GROUND), bounce / total);
+        fillLight.intensity = total;
       }
     }
 
@@ -1295,12 +1433,17 @@ export function createGoldenHourEnvironment(
     syncFogDensity();
 
     scene.environmentIntensity = curve(ENV_INTENSITY_KEYS, e) * (1 - 0.25 * rain);
+    if (town) scene.environmentIntensity *= townEnvGain();
     baseExposure = curve(EXPOSURE_KEYS, e) * (1 + 0.3 * cloud);
+    if (town) baseExposure *= curve(TOWN_EXPOSURE_KEYS, e);
+    if (webglLight) baseExposure *= 1 + RAIN_DAY_EXPOSURE * rain * (1 - nightShare);
     if (flood) {
       // Cloud does not dim a floodlight; rain and cloud keep their share of the haze
       sunLight.color.lerp(tint.setHex(flood.keyColor), nightShare);
       sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, flood.keyIntensity, nightShare);
       fillLight.intensity = THREE.MathUtils.lerp(fillLight.intensity, flood.fillIntensity, nightShare);
+      if (flood.fillSky !== undefined) fillLight.color.lerp(tint.setHex(flood.fillSky), nightShare);
+      if (flood.fillGround !== undefined) fillLight.groundColor.lerp(tint.setHex(flood.fillGround), nightShare);
       fog.color.lerp(tint.setHex(flood.fogColor), nightShare);
       scene.environmentIntensity = THREE.MathUtils.lerp(scene.environmentIntensity, flood.environmentIntensity, nightShare);
       baseExposure = THREE.MathUtils.lerp(baseExposure, flood.exposure, nightShare);
@@ -1308,8 +1451,12 @@ export function createGoldenHourEnvironment(
     applyExposure();
 
     skyLookFor(current, skyLook);
+    // The classic sky's overcast was mauve cloud with navy holes: a closed deck is grey, and pale where it is thin
+    if (webglLight) skyLook.rainVeil = Math.max(skyLook.rainVeil, 0.9 * THREE.MathUtils.smoothstep(cloud, 0.62, 0.95) * (1 - nightShare));
     applySkyLook(sky, skySunDir, skyLook);
-    physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs });
+    const starlight = floodlit?.skyGlow ? TOWN_STARLIGHT : webglLight && floodlit ? FLOODLIT_STARLIGHT : 1;
+    if (starlight < 1) sky.material.uniforms.nightStars.value *= starlight;
+    physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs, starlight });
     const dElev = Math.abs(e - baked.elevationDeg);
     const dCloud = Math.abs(cloud - baked.cloud);
     const dRain = Math.abs(rain - baked.rain);
@@ -1335,6 +1482,7 @@ export function createGoldenHourEnvironment(
 
     update(_carWorldPos: THREE.Vector3, camera: THREE.Camera): void {
       if (disposed) return;
+      if (sceneryBlends() !== woods) applyCascades();
 
       camera.getWorldPosition(scratch);
       sky.position.copy(scratch);
@@ -1397,9 +1545,24 @@ export function createGoldenHourEnvironment(
     setFloodlitNight(look): void {
       if (disposed || look === floodlit) return;
       floodlit = look;
+      NIGHT_SKY_TOWN.value.set(...(look?.skyGlow ?? ([0, 0, 0] as const)));
       setConditions(current);
       // the environment's ground is lit by the key light: bake it again if it is night now
       if (nightShareOf(current.elevationDeg) > 0) pendingBake = true;
+    },
+    setTown(on): void {
+      if (disposed || on === town) return;
+      town = on;
+      baker?.setTown(on);
+      setConditions(current);
+      pendingBake = true;
+    },
+    setTownProbes(share): void {
+      if (disposed || !town || share === townProbes) return;
+      const before = townEnvGain();
+      townProbes = share;
+      // (scaled where it stands, a lightning flash's share with it; the city's lamps set the night's own)
+      scene.environmentIntensity *= Math.pow(townEnvGain() / before, 1 - nightShareOf(current.elevationDeg));
     },
     setHeadsetSky(on: boolean): void {
       headsetSky = on;
@@ -1870,7 +2033,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 
 /** The page's breathing: 55 % to full and back over 1.8 s, eased at each end like CSS's ease-in-out */
 const EDGE_GLOW_PERIOD_MS = 1800;
-const edgeGlowLevel = (sinceMs: number): number => {
+export const edgeGlowLevel = (sinceMs: number): number => {
   const p = (sinceMs % EDGE_GLOW_PERIOD_MS) / EDGE_GLOW_PERIOD_MS;
   const u = p < 0.5 ? p * 2 : 2 - p * 2;
   return 0.55 + 0.45 * u * u * (3 - 2 * u);
@@ -2457,9 +2620,11 @@ export function createPostFx(
       if (!views) setChainCamera(main, next);
     },
 
-    setQuality(q: "low" | "medium" | "high", msaa = true, bloom = q === "high" && msaa): void {
+    setQuality(q: "low" | "medium" | "high", msaa = true, bloom = q === "high" && msaa, samples?: 2 | 4): void {
       const touch = mobileClassGpu() || noMsaa;
-      quality = { samples: POST_LOOK.postSamples(q, msaa, touch), bloom: bloom && q === "high", aa: POST_LOOK.postAntiAlias(q, msaa, touch) };
+      // `samples`: the player's own choice (custom graphics), MSAA in the FXAA's place on any preset
+      const own = samples && msaa && !touch ? samples : 0;
+      quality = { samples: own || POST_LOOK.postSamples(q, msaa, touch), bloom, aa: own ? false : POST_LOOK.postAntiAlias(q, msaa, touch) };
       for (const chain of chains()) {
         applyQuality(chain);
         // A new sample count re-made the buffers at the composer's own idea of the size

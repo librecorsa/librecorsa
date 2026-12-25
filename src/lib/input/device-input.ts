@@ -36,6 +36,7 @@ import { isGyroPadId } from "./gyro-source";
 import { dualShock4Hid } from "./webhid-dualshock4";
 import { dualSenseHid } from "./webhid-dualsense";
 import { gamepadEvents } from "./gamepad-events";
+import { steeringAxis } from "@/lib/desktop/wheel-range";
 import {
   browserLaysOutPads,
   browserSplitsHats,
@@ -51,6 +52,7 @@ import {
   padUsbIds,
   registerPadSourceEnricher,
   registerWheelIdPredicate,
+  registerWheelMenuProfile,
   resetObservedHatAxesForTests,
   setSplitHatsForTests,
   splitHatAxisOf,
@@ -249,10 +251,14 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "f12026-car": 360,
   // 12.6 : 1 to its 21.4° at the road wheels, as the simulation's rack (AmgGt3Config.ts)
   "amg-gt3": 540,
+  // 270° each way, the turn its model's wheel and rack are drawn for
+  "lc-gt3": 540,
   // 283° each way [spec car.ini STEER_LOCK]
   "bmw-m6-gt3": 566,
   // 450° each way [spec car.ini STEER_LOCK]
   "mx5-gt4": 900,
+  // 486° each way [spec car.ini STEER_LOCK]
+  "mx5-cup": 972,
   // 240° of rim lock each way [spec car.ini STEER_LOCK]
   "aston-vantage-gte": 480,
   // 240° each way [spec car.ini STEER_LOCK]
@@ -280,13 +286,21 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "nissan-r32-jtcc": 720,
   "bmw-m1-procar": 720,
   "vw-scirocco-gtx": 900,
+  "lamborghini-diablo-se30-jota": 1152,
   "chaparral-2d": 720,
   "chaparral-2d-67": 720,
   "porsche-934-rsr": 1080,
   // 230° each way [spec car.ini STEER_LOCK]
   "copa-montana": 460,
+  // 270° each way [spec car.ini STEER_LOCK]
+  euronascar: 540,
+  // 315° of lock each way [spec car.ini STEER_LOCK]
+  "legends-car": 630,
   // 225° of rim lock each way [spec car.ini STEER_LOCK]
   "f1-2007": 450,
+  // 200° of rim lock each way [spec car.ini STEER_LOCK]
+  "mclaren-mp4-13": 400,
+  "fr35-2014": 540,
   // 100° of rim lock each way [spec car.ini STEER_LOCK]
   cat04: 200,
   // 70° of rim lock each way on a kart's direct steering [spec car.ini STEER_LOCK]
@@ -381,9 +395,10 @@ export const DEFAULT_WHEEL_SETTINGS: WheelSettings = {
   brake: null,
   clutch: null,
   handbrake: null,
-  // Pedal^2.4, the brake curve of Assetto Corsa's stock wheel profile: 45 % of the braking at 72 % of the travel, so the
-  // lock-up point sits deep in the pedal (load-cell pedals, which measure force, may want 1.0)
-  brakeGamma: 2.4,
+  // Pedal^1.5, matching the settings hint (1.0 for load cell · 1.3 to 1.6 for potentiometers) and giving a wide,
+  // progressive threshold-braking travel window instead of compressing threshold modulation into the top ~4% of pedal
+  // travel (load-cell pedals, which measure force, may still prefer 1.0)
+  brakeGamma: 1.5,
   ffbEnabled: false,
   ffbGain: 1,
   ffbMinForce: 0,
@@ -545,6 +560,7 @@ export const isWheelId = (id: string) => {
 };
 
 registerWheelIdPredicate(isWheelId);
+registerWheelMenuProfile(knownPad);
 
 /** Sim wheels rarely report the standard mapping; names (or a listed Logitech's USB ids) give the rest away */
 export function isLikelyWheel(pad: Pick<PadLike, "id" | "mapping">): boolean {
@@ -678,6 +694,17 @@ function axisPedal(pads: readonly PadLike[], b: PedalBinding | null): number {
   return p ? pedalValue(p.axes[b.axis] ?? b.idle, b, 1) : 0;
 }
 
+/** True when a bound wheel steering axis and all bound pedal devices (throttle, brake, clutch) are currently connected */
+export function areBoundWheelDevicesPresent(pads: readonly PadLike[], wheel: WheelSettings): boolean {
+  return (
+    wheel.steer !== null &&
+    findPad(pads, wheel.steer.padId) !== undefined &&
+    (!wheel.throttle || findPad(pads, wheel.throttle.padId) !== undefined) &&
+    (!wheel.brake || findPad(pads, wheel.brake.padId) !== undefined) &&
+    (!wheel.clutch || findPad(pads, wheel.clutch.padId) !== undefined)
+  );
+}
+
 /** The devices a wheel binding names (the steering's, then any separate pedals'); null without a steering binding */
 function boundWheelDevices(wheel: WheelSettings): string | null {
   return wheel.steer
@@ -696,6 +723,8 @@ export class DeviceInputReader {
   private wheelPresent = false;
   /** RT / LT read as buttons that were down last frame (by button index), for their press / release hysteresis */
   private triggersDown = new Set<number>();
+  /** The device without the standard layout that drove last frame with no steering bound ("legacy"); null with none */
+  private legacyPadId: string | null = null;
   /**
    * `read` runs every frame and used to build three sets and two closures each time. Two sets of each are filled in
    * turn instead: a frame clears and fills one while the frame before it keeps the other, which is what the edges are
@@ -746,12 +775,8 @@ export class DeviceInputReader {
     const frame: DeviceFrame = { throttle: 0, brake: 0, clutch: 0, handbrake: 0, boostHeld: false, pressed, source: null };
     const wheel = settings.wheel;
     const wheelPad = wheel.steer ? findPad(pads, wheel.steer.padId) : undefined;
-    // Pedals on their own USB device count too: losing the brake pedal silently is worse than losing the wheel
-    const present =
-      wheelPad !== undefined &&
-      (!wheel.throttle || findPad(pads, wheel.throttle.padId) !== undefined) &&
-      (!wheel.brake || findPad(pads, wheel.brake.padId) !== undefined) &&
-      (!wheel.clutch || findPad(pads, wheel.clutch.padId) !== undefined);
+    // Pedals on their own USB device count too: losing the brake or clutch pedal silently is worse than losing the wheel
+    const present = areBoundWheelDevicesPresent(pads, wheel);
     // Lost means the same bound devices were all connected last frame and one is gone now: clearing or rebinding the
     // steering (or the pedals) with everything plugged in is a settings change, not an unplug
     const devices = boundWheelDevices(wheel);
@@ -763,11 +788,13 @@ export class DeviceInputReader {
     if (wheel.steer && wheelPad) {
       frame.source = "wheel";
       source = "wheel";
+      // The axis over the rotation the desktop app set for this car, while it has (desktop/wheel-range.ts)
+      const axis = steeringAxis(wheel.rotationDeg, wheel.steerDeadzone);
       const target = wheelSteerValue(
         wheelPad.axes[wheel.steer.axis] ?? wheel.steer.center,
         wheel.steer,
-        wheel.rotationDeg,
-        wheel.steerDeadzone,
+        axis.rotationDeg,
+        axis.deadzone,
         carWheelLockDeg(vehicle, wheel.steerLockPerCar)
       );
       if (wheel.steerSmoothingS > 0 && dtSeconds > 0) {
@@ -794,7 +821,10 @@ export class DeviceInputReader {
           break;
         }
       }
-      const pad = controller ?? pads[0];
+      // With no steering bound, the device that drove last frame keeps the car while it is plugged in: a button box
+      // or a second interface showing up in a lower slot does not take it (#432). A standard controller still does
+      const pad = controller ?? (this.legacyPadId !== null ? findPad(pads, this.legacyPadId) : undefined) ?? pads[0];
+      this.legacyPadId = pad && pad.mapping !== "standard" ? pad.id : null;
       if (pad) {
         const rawStickX = pad.axes[0] || 0;
         if (pad.mapping === "standard") {

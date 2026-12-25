@@ -44,14 +44,6 @@
     "assistedHint": "Işıklar sönene kadar gridde tutulur",
     "manualHint": "Debriyaj ve devri tut, ışıklar sönünce bırak (+5 s / +10 s erken çıkış cezası)"
   },
-  "realism": {
-    "casual": "Rahat",
-    "casualDetail": "Lastik aşınması yok, toleranslı lastik sıcaklıkları, daha hafif yağmur",
-    "standard": "Standart",
-    "standardDetail": "Lastik aşınması var, yumuşatılmış lastik sıcaklıkları, yağmurun çoğu devrede",
-    "full": "Tam",
-    "fullDetail": "Tam lastik ve yağmur modeli, garaj çıkışında soğuk lastikler ve frenler"
-  },
   "raceRules": {
     "auto": "Otomatik",
     "openWheel": "Açık tekerlekli",
@@ -170,6 +162,8 @@
       "gainsTooFast": "Araç, yapabileceğinden daha hızlı hızlanıyor",
       "banned": "Bu sürücü çevrimiçi sıralamalara gönderemez",
       "impliedSpeed": "Konumlar 420 km/h üzerinde bir hız gösteriyor",
+      "lapTooFast": "Bu tur, hiçbir aracın sürebileceğinden daha hızlı",
+      "lapTooShort": "Bu tur pistin tamamını kapsamıyor",
       "nameTakenApp": "Bu ad alınmış. librecorsa.org’daki adın buysa pilot anahtarını orada kaydet ve burada Süreler altında yükle ya da anahtarın bağlı olduğu hesapla giriş yap. Ya da başka bir adla yarış",
       "serverProblem": "Tabloda bir sorun oluştu. Birazdan tekrar dene",
       "tooManyRequests": "Çok fazla istek, daha sonra tekrar dene",
@@ -179,6 +173,7 @@
       "trialLimits": "Bu tur pist sınırlarını aştı",
       "trialWall": "Bu tur bariyere temas ettiği için silindi",
       "wallHit": "Bu turda duvara sert çarpıldı, bu yüzden çevrimiçi tablolara girmez",
+      "slowSim": "Bu tur bu cihazda gerçek zamandan yavaş aktı, bu yüzden çevrim içi tablolara girmiyor",
       "trialAutopilot": "Bu turun bir kısmını otopilot sürdü"
     }
   },
@@ -255,6 +250,7 @@
   },
   "physicsCheck": {
     "amgGt3": "Fiziği, gerçek bir GT3 Evo’nun telemetrisiyle karşılaştırılarak doğrulanır.",
+    "lcGt3": "Fiziği, gerçek bir GT3 Evo’nun telemetrisiyle karşılaştırılarak doğrulanmış bir platform üzerinde FIA GT3 kurallarına ve Performans Dengesi’ne uyar.",
     "lc26": "Fiziği, oluşturulduğu referans verileriyle karşılaştırılarak doğrulanır.",
     "lc25": "Fiziği 2025 FIA Formula 1 kurallarına uyar ve 2025 sıralama turu telemetrisiyle karşılaştırılarak doğrulanır.",
     "f12026": "Fiziği, 2026 model bir açık tekerlekli aracın girmesi gereken aralıkla karşılaştırılarak doğrulanır.",
@@ -282,7 +278,7 @@
     "proto": "Prototipler",
     "protoDetail": "Kapalı tekerlekli · yüksek yere basma · TC",
     "stock": "Stock Car",
-    "stockDetail": "Boru şasi · V8 · slick",
+    "stockDetail": "Boru şasi · arkadan itiş",
     "classic": "Klasik GT ve Touring",
     "classicDetail": "Spor prototipler, Group 4, Group A ve JGTC · 1966–1998",
     "road": "Yol araçları",
@@ -308,7 +304,8 @@
     "permanent": "Kalıcı",
     "street": "Sokak",
     "oval": "Oval",
-    "hillclimb": "Tırmanma"
+    "hillclimb": "Tırmanma",
+    "freeroam": "Serbest sürüş"
   },
   "livery": {
     "grid2026": "2026 Gridi",
@@ -355,12 +352,19 @@
     "replay": "Anlık tekrar",
     "mfdPage": "Sonraki MFD sayfası",
     "mfd": "MFD aç / kapat",
+    "mfdUp": "MFD yukarı (önceki satır)",
+    "mfdDown": "MFD aşağı (sonraki satır)",
+    "mfdPrev": "MFD sol (değer −)",
+    "mfdNext": "MFD sağ (değer +)",
     "hud": "HUD göster / gizle",
     "board": "Tur tablosunu aç / kapat",
     "gtSimList": "ACC-Like listesi: yakın araçlar / sıralama",
     "headlights": "Farlar açık / kapalı",
     "headlightFlash": "Selektör (basılı tut)",
     "pitLimiter": "Pit hız sınırlayıcı",
+    "towToPit": "Pite çek (basılı tut)",
+    "backOnRoad": "Yola dön (serbest sürüş)",
+    "quickMenu": "Hızlı menü (serbest sürüş)",
     "tearOff": "Vizör koruma filmini çıkar",
     "extraA": "Ek anahtar A",
     "extraB": "Ek anahtar B",
@@ -397,6 +401,9 @@
     "headlights": "Farlar (bas: selektör, basılı tut: aç / kapa)",
     "headlightFlash": "Selektör (basılı tut)",
     "pitLimiter": "Pit hız sınırlayıcı",
+    "towToPit": "Pite çek (basılı tut)",
+    "backOnRoad": "Yola dön (serbest sürüş)",
+    "quickMenu": "Hızlı menü (serbest sürüş)",
     "tearOff": "Vizör koruma filmini çıkar",
     "extraA": "Ek anahtar A",
     "extraB": "Ek anahtar B",
@@ -463,6 +470,8 @@
     "formulaDetail": "Yarış kulesi, zamanlama hapları, enerji kadranı, araç durumu",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Zaman paneli, yakın araçlar, radar, gösterge, lastik",
+    "simTelemetry": "Telemetri",
+    "simTelemetryDetail": "Kenarlarda fizik verileri: lastikler, araç, hibrit, yardımlar, tur",
     "tinypedalDetail": "Telemetri çubukları, iz grafiği, yakın araçlar ve yakıt",
     "irdashiesDetail": "Sıralama, tur sayacı, girdiler ve vites ışıkları",
     "racevisionDetail": "Sıralama, yakın araçlar, girdi çubuğu ve grafiği",
@@ -542,6 +551,8 @@
     "gearSet": "Vites seti",
     "frontThirdPacker": "Ön üçüncü takoz",
     "rearThirdPacker": "Arka üçüncü takoz",
+    "frontThirdInerter": "Ön üçüncü inerter",
+    "rearThirdInerter": "Arka üçüncü inerter",
     "frontBrakeDucts": "Ön fren kanalları",
     "rearBrakeDucts": "Arka fren kanalları",
     "radiatorOpening": "Radyatör açıklığı",
@@ -553,6 +564,8 @@
     "rearRebound": "Arka geri sekme",
     "frontFastRebound": "Ön hızlı geri sekme",
     "rearFastRebound": "Arka hızlı geri sekme",
+    "frontDamperKnee": "Ön amortisör dirseği",
+    "rearDamperKnee": "Arka amortisör dirseği",
     "frontThirdSpring": "Ön üçüncü yay",
     "rearThirdSpring": "Arka üçüncü yay",
     "frontThirdBump": "Ön üçüncü sıkıştırma",
@@ -592,6 +605,8 @@
     "diffMidCorner": "Dif. viraj ortası",
     "diffPower": "Dif. güç",
     "diffCoast": "Dif. gaz kesme",
+    "diffPowerRamp": "Dif. güç rampası",
+    "diffCoastRamp": "Dif. gaz kesme rampası",
     "finalDrive": "Son dişli",
     "rearSprocket": "Arka dişli",
     "turboBoost": "Turbo basıncı",
@@ -769,6 +784,10 @@
       "more": "Kerb sonrası tekerlek daha yavaş iner",
       "less": "Tekerlek yola hızla geri oturur"
     },
+    "damperKnee": {
+      "more": "Tümsek ve kerblerde daha sert, gövdeye daha fazla destek",
+      "less": "Kerblerde daha erken yumuşar, gövdeye daha az destek"
+    },
     "ductFront": {
       "more": "Daha serin ön frenler, daha fazla hava direnci",
       "less": "Daha sıcak ön frenler, daha az hava direnci"
@@ -792,6 +811,10 @@
     "heavePacker": {
       "more": "Takoza kadar daha fazla hareket",
       "less": "Takoz tabanı daha erken tutar"
+    },
+    "heaveInerter": {
+      "more": "Tümsek ve kerblerde daha sakin platform, daha geç tepki",
+      "less": "Platform daha hızlı tepki verir, taban daha çok hareket eder"
     },
     "cornerPacker": {
       "more": "Stoperler erken devreye girer, virajlarda daha düz",
@@ -828,6 +851,14 @@
     "diffCoast": {
       "more": "Fren ve gaz kesmede dengeli, girişte direnir",
       "less": "Girişte keskin döner, arka daha serbest"
+    },
+    "diffRampPower": {
+      "more": "Gazda daha az kilit, daha serbest çıkış, iç teker patinaj yapabilir",
+      "less": "Gazda daha fazla kilit, daha güçlü çekiş, itebilir"
+    },
+    "diffRampCoast": {
+      "more": "Gaz kesmede daha az kilit, daha keskin dönüş, arka daha serbest",
+      "less": "Gaz kesmede daha fazla kilit, dengeli giriş, dönüşe direnir"
     },
     "finalDrive": {
       "more": "Kısa vitesler: hızlı ivmelenme, düşük son hız",
@@ -897,11 +928,14 @@
     "lapDeleted": "Tur silindi",
     "wallDeleted": "Duvar teması · tur silindi",
     "touchedBarrierBeforeLine": "Bitiş çizgisinden önce bariyere temas edildi",
+    "startBackedUp": "Geri gidildi · tırmanış sayılmayacak",
+    "startFromSpot": "Başlangıç noktasında yeniden dur veya yeniden başlat",
     "limitsDeleted": "Pist sınırları · tur silindi",
     "offBeforeLine": "Bitiş çizgisinden önce pist dışına çıkıldı",
     "nextLapToo": "Sonraki tur da geçersiz",
     "offTrack": "Pist dışına çıkıldı",
     "touchedBarrier": "Bariyere temas edildi",
+    "freezeNoStrike": "Ceza yok: oyun dondu",
     "positionHandedBack": "Sıra geri verildi",
     "advantageGivenBack": "Avantaj geri verildi",
     "noFurtherAction": "Ek işlem yok",
@@ -953,6 +987,10 @@
     "openingLapGhost": "1. tur: temas yok",
     "openingLapGhostDetail": "Araçlar 2. tura kadar birbirinin içinden geçer",
     "openingLapGhostDetailKm": "Araçlar ilk {km} km boyunca birbirinin içinden geçer",
+    "openingLapGhostEnding": "Temas açılıyor: {seconds}",
+    "openingLapGhostEndingDetail": "Araçlar artık birbirinin içinden geçmeyecek",
+    "openingLapGhostEnded": "Temas açık",
+    "openingLapGhostEndedDetail": "Araçlar buradan itibaren birbirine temas edebilir",
     "disqualified": "Diskalifiye",
     "carDisqualified": "{car} diskalifiye",
     "reasonIncidentLimit": "Çok fazla çarpışma",
@@ -1055,7 +1093,8 @@
     "passwordUnsupported": "Oda parolaları için oyunun güvenli (https) adresi gerekir. Oyunu oradan aç ya da parolasız oyna.",
     "passwordNeedsServer": "Oda parolaları için şu an ulaşılamayan oda sunucusu gerekir. Daha sonra tekrar dene ya da parolasız oyna.",
     "roomPasswordNeeded": "{code} odası parolalı. Parolayı girip Katıl’a bas.",
-    "roomPasswordWrong": "{code} odası için bu parola yanlış."
+    "roomPasswordWrong": "{code} odası için bu parola yanlış.",
+    "passwordCaseSensitive": "Parolalar büyük/küçük harfe duyarlıdır: büyük harfleri kontrol et."
   },
   "downloads": {
     "windowsZipNote": "Yazma iznin olan herhangi bir yere (Program Files olmasın) çıkar ve LibreCorsa klasöründeki LibreCorsa.exe dosyasını çalıştır. SignPath Foundation üzerinden kod imzalaması onaylanana kadar SmartScreen onu durdurabilir: Ek bilgi’ye, ardından Yine de çalıştır’a tıkla.",
@@ -1127,14 +1166,18 @@
     "launchTouch": "Kalkış için gaza basılı tut",
     "launchKey": "Kalkış için {key} tuşuna basılı tut · Esc Menü",
     "noRacesOnHillClimb": "Tırmanma etabında yarış yapılamaz",
+    "noRacesInFreeRoam": "Serbest sürüşte yarış yapılamaz",
     "backToRaces": "Yarışlara dön",
     "backToCareer": "Kariyere dön",
     "restartMulligan": "{count, plural, one {Bir tekrar hakkı kullanılır: # kaldı} other {Bir tekrar hakkı kullanılır: # kaldı}}",
     "carAutoSwitched": "Araç değişti: {car}. Lobi kilidi: {rule}",
     "carBlockedByLobby": "Bu lobide araç kilitli: {rule}",
+    "carChangedTo": "Araç değiştirildi: {name}",
     "racingLineHeld": "Oda kurucusu bu oda için yarış çizgisini belirledi",
     "webgpuFallback": "Ultra burada WebGPU'yu başlatamadı, şimdilik Yüksek kullanılıyor",
     "webgpuFirefox": "Ultra'nın WebGPU'su henüz Firefox'ta çalışmıyor, bu yüzden Yüksek kullanılıyor",
+    "slowDevice": "Bu cihaz bu kadar araca yetişemiyor. Grafikleri düşürmek yardımcı olabilir.",
+    "slowDeviceCustom": "Bu cihaz bu kadar araca yetişemiyor. Daha az araçla yarışın.",
     "preparingLights": "Işıklar yeni koşullar için hazırlanıyor…",
     "preparingCar": "Araç hazırlanıyor…",
     "preparingGraphics": "Yeni grafikler hazırlanıyor…",
@@ -1145,10 +1188,10 @@
     "soundOnFirstInput": "Ses ilk tuşa basışında, tıklamanda, dokunuşunda ya da kontrolcü tuşunda başlar.",
     "fixedRace": "Bu yarış için sabit",
     "setupFixedRace": "Bu yarış aracın kendi ayarıyla sürülür. Bunu yarıştan sonra uygula",
-    "trialEndedForFixedRace": "Zamana karşı yarış bitti: bu yarış çok oyunculu için aracın kendi ayarını ve yarış yakıtını takar",
     "saveAllSaved": "Kaydedildi. Dosyada pilot anahtarın var: dosyaya sahip olan herkes senin adına süre gönderebilir.",
     "saveAllBlocked": "Bu tarayıcı dosyanın kaydedilmesini engelliyor",
-    "trialEndedForRace": "Zamana karşı bitti: çok oyunculu için kendi araç ayarın ve yakıtın araca geri döndü"
+    "trialEndedForRace": "Zamana karşı bitti: çok oyunculu için kendi araç ayarın ve yakıtın araca geri döndü",
+    "trialEndedForFixedRace": "Zamana karşı yarış bitti: bu yarış çok oyunculu için aracın kendi ayarını ve yarış yakıtını takar"
   },
   "telemetryHud": {
     "menu": "Menü",
@@ -1168,9 +1211,12 @@
   "trackGate": {
     "safeStart": "GPU sıfırlaması sonrası güvenli başlangıç etkin.",
     "graphicsLow": "GPU sıfırlaması sonrası grafikler Düşük olarak ayarlandı.",
+    "recoveredCrash": "LibreCorsa çöktü, bu yüzden masaüstü uygulaması onu yeniden açtı. Bu başlatma daha güvenli grafikler kullanıyor: WebGL ve Düşük kalite. Bunları Ayarlar’dan değiştirebilirsin.",
+    "recoveredHang": "LibreCorsa yanıt vermeyi bıraktı, bu yüzden masaüstü uygulaması onu yeniden açtı. Bu başlatma daha güvenli grafikler kullanıyor: WebGL ve Düşük kalite. Bunları Ayarlar’dan değiştirebilirsin.",
     "weakGpu": "Bu ekran kartı için grafikler Düşük olarak ayarlandı ve Otomatik kalite açıldı. Ayarlar'dan değiştirebilirsin.",
     "loadFailedStaying": "Pist yüklenemedi. {circuit} pistinde kalınıyor.",
     "loadFailedDefault": "Pist yüklenemedi. {circuit} yüklendi.",
+    "freeRoamDevice": "Serbest sürüş için bilgisayar gerekir. Şehir; telefon, tablet ve başlıkların ayırabildiğinden daha fazla bellek kullanır.",
     "loadCrashedDefault": "{failed} yüklenmesi tamamlanamadı. Bunun yerine {circuit} açıldı.",
     "loadCrashedLow": "Son yükleme beklenmedik biçimde durduğu için grafikler Düşük olarak ayarlandı.",
     "noCircuitsTitle": "Bu kopyada pist yok",
@@ -1210,7 +1256,8 @@
   },
   "playError": {
     "title": "Simülatör durdu",
-    "body": "WebGL veya fizik motoru başlatılamadı. Tarayıcını veya ekran kartı sürücünü güncellemek ya da donanım hızlandırmayı açmak genellikle sorunu çözer.",
+    "body": "Oyun beklenmeyen bir hata yüzünden durdu. Geri dönmek için Simülatörü yeniden başlat’a bas; tekrar olursa gri kutudaki metinle bir rapor gönder.",
+    "translated": "Tarayıcının çevirisi sayfayı değiştirdi ve oyun devam edemedi. librecorsa.org için çeviriyi kapat ve sayfayı yenile.",
     "detail": "Hata ayrıntısı",
     "restart": "Simülatörü yeniden başlat"
   },
@@ -1313,5 +1360,35 @@
     "leftForAi": "Çevrimiçi yarış sırasından çıktın: yapay zekaya karşı yarışıyorsun",
     "leftForCareer": "Kariyer sürüşün için çevrimiçi yarış sırasından çıktın",
     "gridSoon": "30 sn sonra grid: yarış seni grid yerine alır"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "Menülerde",
+      "garage": "Garajda",
+      "practice": "{circuit} pistinde antrenman",
+      "qualifying": "{circuit} pistinde sıralama turları",
+      "race": "{circuit} pistinde yarış",
+      "onlineRace": "{circuit} pistinde çevrim içi yarış",
+      "replay": "{circuit} pistinde tekrar izliyor",
+      "lap": "Tur {lap}",
+      "lapOf": "Tur {lap}/{total}",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "{name} kaydedildi",
+      "showInFolder": "Klasörde göster",
+      "failed": "Dosya LibreCorsa klasörüne kaydedilemedi, bu yüzden indirildi."
+    },
+    "wheel": {
+      "connected": "Direksiyon bağlandı: {name}. Yerel force feedback açık.",
+      "disconnected": "Direksiyonun bağlantısı kesildi.",
+      "busy": "Başka bir uygulama direksiyonun force feedback özelliğini kullanıyor."
+    },
+    "drop": {
+      "title": "Modlara eklemek için bırak",
+      "hint": "Bir pist, araç veya mod paketi içeren .zip, .7z ya da .rar arşivi",
+      "notAccepted": "Buraya yalnızca .zip, .7z ve .rar arşivleri bırakılabilir. Önce klasörü ZIP olarak sıkıştır.",
+      "oneAtATime": "Tek seferde bir arşiv bırak."
+    }
   }
 }

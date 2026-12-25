@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Midday, 14:00} night {Night, 21:30} other {Time of day fixed}}",
     "grip": "{grip, select, natural {Natural grip} other {Track grip fixed}}"
   },
+  "raceFuel": {
+    "on": "Fuel use is on",
+    "offTank": "No fuel use in this race: it needs {need, number} kg of fuel, and the {car} holds {tank, number} kg, enough for {laps, plural, one {# lap} other {# laps}}.",
+    "offUnmeasured": "No fuel use in this race: how much fuel this car burns is not known yet."
+  },
   "seatPanel": {
     "dialog": "Seat and camera, {car}",
     "title": "Seat and camera",
@@ -74,7 +79,10 @@
       "tiltMore": "Tilt up",
       "fov": "FOV",
       "fovLess": "Narrower",
-      "fovMore": "Wider"
+      "fovMore": "Wider",
+      "halo": "Halo pillar",
+      "haloShown": "Shown",
+      "haloHidden": "Hidden"
     },
     "viewGroup": "View",
     "resetView": "Reset view",
@@ -215,6 +223,8 @@
       "setByQualifying": "Set by qualifying",
       "aiDrivers": "AI drivers",
       "aiDriversNone": "None",
+      "aiDriversOff": "Off for now",
+      "aiDriversOffHint": "Online rooms have no AI cars for now: they don't work there with the new physics yet.",
       "aiDriversHintMax": "Race only (not practice or qualifying). Runs on your device: up to {max}.",
       "aiDriversHintPhoneMax": "Race only (not practice or qualifying). Runs on your device: up to {max} on phones and tablets.",
       "start": "Start",
@@ -276,12 +286,20 @@
       "switchCircuit": "Switch circuit",
       "wrongCar": "Your car isn't in this room's class ({class}).",
       "wrongCarSwitch": "Your car isn't in this room's class ({class}). Switch car:",
+      "changeCar": "Change car",
+      "changeCarHint": "Cars allowed in this room ({class}):",
+      "changeCarPick": "Pick a car",
       "wrongCarReadyBlocked": "Switch to an allowed car ({class}) before readying up",
       "wrongCarStartBlocked": "Switch to an allowed car ({class}) before starting",
       "raceInProgress": "Race in progress",
       "startRaceNow": "Start race now",
       "startQualifying": "Start {minutes} min qualifying",
       "startRace": "Start race",
+      "raceStarting": "Race starting in {seconds}",
+      "qualifyingStarting": "Qualifying starting in {seconds}",
+      "startingHostHint": "Everyone in the room sees this countdown.",
+      "startingGuestHint": "Get ready: the host is taking everyone to the track.",
+      "cancelStart": "Cancel",
       "endQualifying": "End qualifying",
       "endRaceForEveryone": "End race for everyone",
       "readyButton": "Ready",
@@ -289,6 +307,7 @@
       "raceRunning": "Race in progress.",
       "qualifyingRunning": "Qualifying in progress.",
       "waitingForHost": "Waiting for host to start.",
+      "freeRoamHint": "No races here: everyone can drive whenever they like.",
       "confirmEndQualifying": "End qualifying?",
       "confirmEndRace": "End race for all?",
       "confirmEndQualifyingButton": "End qualifying",
@@ -322,6 +341,8 @@
     "room": {
       "connected": "{count} connected",
       "connecting": "Connecting",
+      "reconnecting": "Reconnecting",
+      "waiting": "Waiting for players",
       "notConnected": "Not connected",
       "title": "Private room",
       "codeAria": "Room code {code}",
@@ -354,6 +375,7 @@
       "customCodeInvalid": "Use 3 to 6 letters or numbers.",
       "password": "Password (optional)",
       "passwordHint": "Drivers type it to join. It isn't in the invite link.",
+      "passwordCaseHint": "Passwords are case-sensitive.",
       "joinPassword": "Room password",
       "passwordSet": "This room has a password. Drivers need it to join; it isn't in the invite link.",
       "watchOnly": "Join as a spectator",
@@ -390,6 +412,35 @@
       "clear": "Clear",
       "turnPrefix": "Address must start with turn: or turns:",
       "ownRelay": "Using your own relay server"
+    },
+    "namePrompt": {
+      "title": "Choose your driver name",
+      "body": "The other drivers see this name in the room, on track and in the results.",
+      "label": "Driver name",
+      "hint": "Up to 16 characters. You can change it anytime in Settings.",
+      "continue": "Continue",
+      "keep": "Keep this name",
+      "saving": "Saving…"
+    },
+    "left": {
+      "ok": "OK",
+      "kickedTitle": "The host removed you from the room",
+      "kickedBody": "The room's host took you out of it. You can't rejoin that room while it stays open.",
+      "kickedDo": "If you think it was a mistake, ask the host to open a new room. You can host your own room or join another one at any time.",
+      "raceControlTitle": "Race control removed you from the race",
+      "raceControlWrongWay": "Your car drove the wrong way for more than {seconds} seconds, after race control had already sent it to the pits {pits, plural, one {once} other {# times}} for the same thing.",
+      "raceControlBlocking": "Your car stood on the track for more than {seconds} seconds, after race control had already sent it to the pits {pits, plural, one {once} other {# times}} for the same thing.",
+      "raceControlOther": "Race control took your car out of this race.",
+      "raceControlDo": "You are still in the room and can drive its next race. If your car is stuck or turned around, reset it to the track or pull off the road.",
+      "versionTitle": "Different version of the game",
+      "versionBody": "The room runs another version of LibreCorsa than this page, so the two can't race together.",
+      "versionDo": "Reload this page to get the latest version, then join again. If it happens again, the host needs to reload too.",
+      "lostHostTitle": "Connection lost",
+      "lostHostBody": "The connection to the room's host or to the race server dropped, and the game could not get it back.",
+      "lostHostDo": "Check your internet connection, then join again with the room code. If the host closed the game, the room is gone: ask them for a new one.",
+      "graphicsTitle": "Graphics stopped on this device",
+      "graphicsBody": "The browser lost its graphics context, so the game took you out of the race: a car that can't be drawn can't be driven.",
+      "graphicsDo": "Load the circuit again (or reload the page), then join again. If it keeps happening, lower the graphics quality in Settings."
     },
     "lastRace": {
       "title": "Last race",
@@ -474,6 +525,7 @@
       "conditions": "Conditions",
       "garage": "Garage",
       "corners": "Corners",
+      "map": "Map",
       "multiplayer": "Multiplayer",
       "lapTimes": "Lap times",
       "feedback": "Feedback"
@@ -486,6 +538,8 @@
       "applyAndRestartDetail": "{start} · with your changes",
       "pending": "Pending",
       "gridStart": "Grid start",
+      "backToStart": "Back to the start",
+      "backOnRoad": "Back on the road",
       "rollingStart": "Rolling start",
       "standingStart": "Standing start",
       "flyingLap": "Flying lap",
@@ -498,6 +552,7 @@
       "mainMenu": "Main menu",
       "switchToUltra": "Switch to Ultra now",
       "leaveUltra": "Leave Ultra now",
+      "switchGraphics": "Apply new graphics now",
       "switchRestarts": "Restarts the session",
       "raceTheAi": "Race the AI",
       "raceSettings": "Race settings"
@@ -548,7 +603,33 @@
       "skipTrack": "Skip track",
       "graphicsSettings": "Graphics settings",
       "fullScreen": "Full screen",
-      "fullScreenEsc": "Esc still pauses; hold Esc to exit full screen"
+      "fullScreenEsc": "Esc still pauses; hold Esc to exit full screen",
+      "traffic": {
+        "label": "Traffic",
+        "off": "Off",
+        "light": "Light",
+        "normal": "Normal",
+        "heavy": "Heavy",
+        "time": "By time of day",
+        "timeDetail": "Heavy in the rush hours, light at night",
+        "room": "The host chooses the traffic for the room",
+        "autopilot": "No traffic while Autopilot drives"
+      },
+      "damage": {
+        "label": "Car damage",
+        "off": "Hitting things does nothing to your car",
+        "reduced": "Hits damage your car at half strength. Back on the road repairs it",
+        "full": "Hits damage your car as in a race. Back on the road repairs it"
+      }
+    },
+    "map": {
+      "title": "Map",
+      "mapLabel": "Street map of the city, north at the top",
+      "you": "You",
+      "others": "Other cars",
+      "sprint": "Sprint start",
+      "trap": "Speed trap",
+      "finish": "Finish"
     },
     "corners": {
       "title": "Corners",
@@ -562,6 +643,15 @@
     "pending": {
       "title": "Restart to apply your changes",
       "body": "Your updated race settings take effect on restart. Resuming keeps the current race as is."
+    },
+    "confirm": {
+      "restartTitle": "Restart the race?",
+      "restartBody": "The race starts again from the grid, and the laps so far are lost.",
+      "restartBodyApply": "The race starts again from the grid with your changes, and the laps so far are lost.",
+      "restartBodyOnline": "The race starts again from the grid for everyone in the room.",
+      "quitTitle": "Quit to the main menu?",
+      "quit": "Quit to menu",
+      "keepDriving": "Keep driving"
     },
     "madeBy": {
       "circuit": "Circuit by <name>{author}</name>",
@@ -579,6 +669,7 @@
     "pb": "PB",
     "invalidWall": "Invalid: touched a barrier",
     "invalidLimits": "Invalid: track limits",
+    "invalidStart": "Invalid: no standing start",
     "autopilot": "Autopilot: not ranked",
     "personalBest": "Personal best",
     "online": "Online",
@@ -668,6 +759,7 @@
       "wall_impact": "Barrier impact",
       "suspension": "Suspension failure",
       "damage": "Terminal damage",
+      "fuel": "Out of fuel",
       "disconnected": "Disconnected",
       "time_limit": "Time expired",
       "race_control": "Race control"
@@ -751,6 +843,7 @@
     "body": "Donations keep online races and leaderboards running; the cars and circuits are built by modders.",
     "monthly": "Support monthly",
     "donate": "Donate",
+    "renewalNote": "Monthly support renews automatically each month on Buy Me a Coffee until cancelled.",
     "notNow": "Not now"
   },
   "podiumOverlay": {
@@ -792,11 +885,13 @@
     "copy": "Copy",
     "copied": "Copied",
     "saveFile": "Save file",
-    "saved": "Saved"
+    "saved": "Saved",
+    "copyLoad": "Copy load report"
   },
   "qualityNotice": {
     "lowered": "Graphics scaled down",
-    "floor": "Low FPS · 30 fps cap available in Settings"
+    "floor": "Low FPS · 30 fps cap available in Settings",
+    "capTo30": "Cap to 30 fps"
   },
   "f12026ChannelsPanel": {
     "region": "Suspension and aero telemetry",
@@ -894,8 +989,12 @@
     "exit": "Exit",
     "lastRace": "Last race",
     "lastMinutes": "Last {minutes} min",
+    "flashbackReach": "Flashback: last {minutes} min",
     "showHud": "Show replay HUD",
     "hideHud": "Hide replay HUD",
+    "musicReplay": "Music replay",
+    "musicReplayTitle": "Music replay: the cameras cut in time with the music",
+    "musicReplaySilentTitle": "Music replay: turn the replay music on to use it",
     "highlights": "Highlights",
     "highlightsTitle": "{count, plural, one {Play # highlight} other {Play # highlights back to back}}",
     "skipHighlight": "Skip",
@@ -917,10 +1016,13 @@
       "buttonTitle": "Save replay up to this point as a video",
       "title": "Export clip",
       "intro": "Exports video from the current camera angle up to the paused point.",
+      "introCuts": "Exports video up to the paused point, with Music replay cutting between cameras.",
       "length": "Clip length",
       "sound": "Sound",
-      "soundNote": "Includes replay car audio, without music.",
+      "soundNote": "Includes replay car audio.",
       "soundUnavailable": "Audio recording isn't supported in this browser.",
+      "music": "Music",
+      "musicNote": "Adds the replay's music, mixed as you hear it.",
       "seconds": "{seconds} s",
       "minutes": "{minutes} min",
       "whole": "Whole replay ({duration})",
@@ -1079,6 +1181,7 @@
       "causingCollisionWith": "Causing a collision with {driver}",
       "trackLimits": "Track limits",
       "damage": "Damage",
+      "outOfFuel": "Out of fuel",
       "givePlaceBackTo": "Give the place back to {driver}",
       "overtakingUnderVsc": "Overtaking under VSC · {driver}",
       "overtakingUnderDoubleYellow": "Overtaking under double yellow · {driver}",
@@ -1110,6 +1213,37 @@
   },
   "finalLapNotice": {
     "title": "Final lap"
+  },
+  "lowFuelNotice": {
+    "low": "Low fuel",
+    "critical": "Fuel critical",
+    "lapsLeft": "{laps} laps left"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · no best yet",
+    "startedBest": "{length} · best {time}",
+    "best": "Best {value}",
+    "newBest": "New best",
+    "newBestBy": "New best {delta}",
+    "nameBest": "{name} · best {value}",
+    "autopilot": "Autopilot: doesn't count as a best",
+    "ended": {
+      "route": "Sprint over: you left the route",
+      "moved": "Sprint over: the car was moved",
+      "car": "Sprint over: you changed cars",
+      "standing": "Sprint over: you stood still too long",
+      "quit": "Sprint given up"
+    }
+  },
+  "inputOffNotice": {
+    "freeCamera": "Free camera",
+    "freeCameraDetail": "Steering and pedals are off · {how}",
+    "freeCameraPress": "{control} to return",
+    "freeCameraMenu": "Leave it from the pause menu",
+    "autopilot": "Autopilot",
+    "autopilotDetail": "The car drives itself · {how}",
+    "autopilotPress": "{control} to take over",
+    "autopilotPedal": "Press a pedal to take over"
   },
   "startCountdown": {
     "clock": "Race start countdown",
@@ -1146,6 +1280,12 @@
       "underReview": "Under review"
     }
   },
+  "leadIn": {
+    "go": "Go",
+    "hint": "Get ready: the car is yours at GO",
+    "countLabel": "Flying lap starts in {count}",
+    "goLabel": "Go: the car is yours"
+  },
   "startLights": {
     "startsIn": "Race starts in <n>{seconds}</n>",
     "lightsLabel": "Start lights: {lit} of {total} lit",
@@ -1158,6 +1298,9 @@
     "holdYourSpeed": "Hold your speed",
     "speedUp": "Speed up",
     "slowDown": "Slow down",
+    "holdLimit": "Hold {pace} {unit}",
+    "speedUpLimit": "Speed up to {pace} {unit}",
+    "slowDownLimit": "Slow down: limit {pace} {unit}",
     "rollingSpeedLabel": "Rolling start: {speed} of {pace} {unit}",
     "rollingCountdownLabel": "Rolling start countdown: {count}",
     "holdPaceSkin": "Hold pace · <n>{pace}</n> {unit} to start/finish",
@@ -1441,7 +1584,8 @@
       "center": "Radar",
       "bottom-left": "Bottom left",
       "bottom-center": "Bottom centre",
-      "bottom-right": "Bottom right"
+      "bottom-right": "Bottom right",
+      "performance": "Performance overlay"
     },
     "touchParts": {
       "steer": "Steering",
@@ -1862,14 +2006,78 @@
       "laps": "{count, plural, one {# lap} other {# laps}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Frame rate"
+  "perf": {
+    "label": "Performance",
+    "waiting": "Measuring…",
+    "rows": {
+      "avg": "Average",
+      "low": "1% low",
+      "worst": "Slowest",
+      "quality": "Graphics",
+      "picture": "Picture",
+      "renderer": "Renderer",
+      "script": "Page script",
+      "scene": "Scene",
+      "hud": "HUD",
+      "other": "Other",
+      "card": "Graphics card",
+      "step": "Physics step",
+      "load": "Physics load",
+      "delay": "Physics delay",
+      "draws": "Draw calls",
+      "triangles": "Triangles",
+      "textures": "Textures",
+      "meshes": "Meshes",
+      "memory": "Memory",
+      "screen": "Screen rate",
+      "limit": "Frame limit",
+      "auto": "Auto quality",
+      "ping": "Ping",
+      "loss": "Packet loss"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n}%",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "None",
+      "off": "Off",
+      "full": "Full",
+      "steps": "{level} of {floor}"
+    }
   },
   "seatPrompt": {
     "text": "Seat too high, too far, or view too wide? Hold <b>{key}</b> to adjust seat position and FOV.",
     "adjust": "Adjust seat",
     "dismiss": "Not now"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Car out",
+      "fuel": "Out of fuel",
+      "stalled": "Engine stalled",
+      "stuck": "Car stuck",
+      "offRoad": "Off the road"
+    },
+    "detail": {
+      "collision": "Too damaged to drive after the collision",
+      "wallImpact": "Too damaged to drive after hitting the barrier",
+      "suspension": "Suspension broken: the car cannot drive",
+      "damage": "Too damaged to drive",
+      "fuel": "The tank is empty",
+      "stuck": "The car is not moving",
+      "offRoad": "Stopped off the road"
+    },
+    "hold": "Hold",
+    "tow": "Tow to pit · {seconds} s",
+    "retire": "Retire and watch",
+    "retireConfirm": "Confirm: retire",
+    "retireAsk": "Retire from the race? Do it again to confirm",
+    "towTitle": "Tow",
+    "towing": "In the pits, crew at work · {seconds} s",
+    "recovering": "Marshals recovering the car · {seconds} s",
+    "road": "Back on the road"
   },
   "stallPrompt": {
     "text": "Stalling? <b>Auto clutch</b> handles the clutch for you so the engine won't stall.",
@@ -2017,5 +2225,37 @@
       "almost": "Almost calibrated",
       "ready": "Calibrated"
     }
+  },
+  "quickMenu": {
+    "title": "Quick menu",
+    "map": "Street map",
+    "sprintStart": "Start sprint",
+    "sprintGiveUp": "Give up sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "View",
+    "conditions": "Time and weather",
+    "timeOfDay": "Time of day",
+    "weather": "Weather",
+    "music": "Music",
+    "musicNext": "Next piece",
+    "musicOn": "While driving",
+    "musicVolume": "Volume",
+    "car": "Change car",
+    "carClass": "Class",
+    "carModel": "Car",
+    "carDrive": "Drive this car",
+    "carFromStart": "A new car starts where the map does.",
+    "settings": "Settings",
+    "on": "On",
+    "off": "Off",
+    "back": "Back",
+    "close": "Close",
+    "select": "Select",
+    "change": "Change",
+    "move": "Move",
+    "zoom": "Zoom",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "mapMove": "Move onto a mark to pick it"
   }
 }

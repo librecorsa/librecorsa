@@ -355,7 +355,7 @@ export function BarChart({ bars, label, unit, height = 140, partialLast }: { bar
   const shown = cursor.i ?? (max > 0 ? peak : null);
   return (
     <div className="flex flex-col gap-2">
-      <p className="lc-body m-0 min-h-5 text-[14px]" aria-live="polite">
+      <p className="lc-body m-0 min-h-5" aria-live="polite">
         {shown === null ? (
           "Nothing in this range."
         ) : (
@@ -401,7 +401,7 @@ export function TrendChart({ days, rows, partialLast, label }: { days: string[];
   const dayName = (i: number) => `${dayLabel(days[i])}${partialLast && i === last ? ", so far" : ""}`;
   return (
     <div className="flex flex-col gap-3">
-      <p className="lc-body m-0 min-h-5 text-[14px]" aria-live="polite">
+      <p className="lc-body m-0 min-h-5" aria-live="polite">
         {cursor.i === null ? (
           <>
             {dayLabel(days[0])} – {dayLabel(days[last])}: totals for the range
@@ -422,12 +422,12 @@ export function TrendChart({ days, rows, partialLast, label }: { days: string[];
           return (
             <div key={r.id} className="grid grid-cols-1 gap-x-5 gap-y-1.5 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-end">
               <div className="flex items-baseline justify-between gap-3 sm:flex-col sm:items-start sm:gap-0.5 sm:pb-0.5">
-                <span className="text-[14px] leading-tight font-medium text-lc-fog">{r.name}</span>
+                <span className="text-lc-ui leading-tight font-medium text-lc-fog">{r.name}</span>
                 <span className="lc-data text-[18px] leading-tight text-lc-chalk">{cursor.i === null ? r.total : r.format(r.values[cursor.i])}</span>
               </div>
               <div className="relative pt-4">
                 {/* The row's scale: its highest day, on a hairline at the top of the plot */}
-                <span aria-hidden className="lc-mono absolute top-0 end-0 text-[11px] leading-none text-lc-dim">
+                <span aria-hidden className="lc-mono absolute top-0 end-0 text-lc-micro leading-none text-lc-dim">
                   {r.format(max)}
                 </span>
                 <Columns values={r.values} max={max} at={cursor.i} partialLast={partialLast} height={44} onAt={(i) => cursor.set(i)} />

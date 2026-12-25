@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button, ConfirmDialog, EmptyState, StatusBanner, Toggle, Well, cx } from "@/components/ui";
+import { Button, ConfirmDialog, EmptyState, StatusBanner, Toggle, Well, cx, notify } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { LauncherImports } from "@/components/menu/LauncherImports";
@@ -24,7 +24,8 @@ import {
   type PackageSource,
 } from "@/lib/mods/mod-store";
 import { ZipError } from "@/lib/mods/zip-reader";
-import { ModCatalogue } from "./ModCatalogue";
+import { ModCatalogue, ProgressLine } from "./ModCatalogue";
+import { Clipped } from "@/components/board/Clipped";
 
 /** What the last import said */
 type ImportNote = { tone: "good" | "bad"; text: string; errors?: string[] };
@@ -71,11 +72,29 @@ const formatSize = (bytes: number | undefined): string | null => {
  * imported from a zip or a folder, and removed. What a package adds joins the game's lists when it starts
  * (mod-loader.ts), so a change asks for a restart rather than reshuffling the menus under the player.
  */
-export const ModsPanel: React.FC = () => {
+/** The last archive dropped on the window that a panel took: one taken is never taken again by a panel opened later */
+let takenDrop = 0;
+
+/**
+ * `dropped`: an archive dropped on the desktop app's window (DesktopIntegrations.tsx). A zip is imported as the Import
+ * button does it, and another game's content or a .7z / .rar goes straight into the import folder, where its conversion
+ * is listed below
+ */
+export const ModsPanel: React.FC<{ dropped?: { file: File; seq: number } | null }> = ({ dropped }) => {
   const tx = useTranslations("menu.mods");
   const [packages, setPackages] = useState<LoadedPackage[]>(() => modsState().packages);
   const [busy, setBusy] = useState<Busy | null>(null);
-  const [note, setNote] = useState<ImportNote | null>(null);
+  const [note, setNoteShown] = useState<ImportNote | null>(null);
+  // What went well is a notification (over the screen, gone by itself); what went wrong stays here, with its list of
+  // problems to read and fix
+  const setNote = useCallback((next: ImportNote | null) => {
+    if (next?.tone === "good") {
+      notify({ tone: "success", title: next.text });
+      setNoteShown(null);
+      return;
+    }
+    setNoteShown(next);
+  }, []);
   const [changed, setChanged] = useState(false);
   const [removing, setRemoving] = useState<LoadedPackage | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
@@ -160,7 +179,9 @@ export const ModsPanel: React.FC = () => {
       .catch(() => mounted.current && setUploads(false));
   };
 
-  const install = async (next: Busy, source: () => PackageSource | Promise<PackageSource>, file?: File) => {
+  const install = async (next: Busy, source: () => PackageSource | Promise<PackageSource>, file?: File, toImportFolder = false) => {
+    /** Another game's content: offered for the import folder, or (dropped on the window) put there at once */
+    const foreignFound = (found: Foreign) => (toImportFolder ? void putInImport(found) : showForeign(found));
     const release = holdModsStore();
     if (!release) return;
     setBusy(next);
@@ -174,12 +195,12 @@ export const ModsPanel: React.FC = () => {
         setNote({ tone: "good", text: tx(result.replaced ? "replaced" : "imported", values) });
         setChanged(true);
       } else if (result.foreign && file) {
-        showForeign({ file, kind: result.foreign });
+        foreignFound({ file, kind: result.foreign });
       } else {
         setNote({ tone: "bad", text: tx("importFailed", { name }), errors: result.errors });
       }
     } catch (err) {
-      if (err instanceof ZipError && err.format && file) showForeign({ file, kind: err.format });
+      if (err instanceof ZipError && err.format && file) foreignFound({ file, kind: err.format });
       else setNote({ tone: "bad", text: tx("importFailed", { name }), errors: [err instanceof ZipError || err instanceof Error ? err.message : String(err)] });
     } finally {
       release();
@@ -213,6 +234,18 @@ export const ModsPanel: React.FC = () => {
       if (mounted.current) setPutting(false);
     }
   };
+
+  // An archive dropped on the window, taken once
+  useEffect(() => {
+    if (!dropped || dropped.seq <= takenDrop) return;
+    takenDrop = dropped.seq;
+    const file = dropped.file;
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".zip")) void install({ kind: "zip", name: file.name }, () => zipSource(file), file, true);
+    else void putInImport({ file, kind: lower.endsWith(".7z") ? "7z" : "rar" });
+    // The drop alone starts it (its seq); the handlers are this render's
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dropped?.seq]);
 
   const foreignTitle = (f: Foreign): string => {
     const name = f.file.name;
@@ -322,7 +355,13 @@ export const ModsPanel: React.FC = () => {
         </Well>
       )}
 
-      {busy ? <p className="lc-hint m-0" role="status">{tx("importing", { name: busy.name })}</p> : null}
+      {/* An import has no measure until it ends: the bar runs without one */}
+      {busy ? (
+        <div role="status">
+          <span className="sr-only">{tx("importing", { name: busy.name })}</span>
+          <ProgressLine label={tx("importing", { name: busy.name })} value="indeterminate" />
+        </div>
+      ) : null}
       {note ? (
         <Well className="flex flex-col gap-1.5 px-3.5 py-2.5" role={note.tone === "bad" ? "alert" : "status"}>
           <p className={cx("lc-body m-0 font-medium", note.tone === "bad" ? "text-lc-caution" : "text-lc-chalk")}>{note.text}</p>
@@ -386,7 +425,7 @@ export const ModsPanel: React.FC = () => {
                 <span className="flex min-w-0 flex-1 flex-col">
                   {/* A long name is cut short, never its version */}
                   <span className="flex min-w-0 items-baseline gap-1.5 font-semibold text-lc-chalk">
-                    <span className="truncate">{p.name}</span>
+                    <Clipped text={p.name} className="truncate" />
                     {p.version ? <span className="max-w-[45%] shrink-0 truncate font-normal text-lc-slate">{p.version}</span> : null}
                   </span>
                   <span className="lc-hint truncate">
@@ -447,7 +486,7 @@ export const ModsPanel: React.FC = () => {
           <p className="lc-hint m-0">{tx("folderNote")}</p>
           {/* A clone's dev server has no launcher to run the tools: the command that tests a package there */}
           <p className="lc-hint m-0">
-            {tx.rich("testCommand", { command: "npm run mod -- test public/mods/<id>", code: (chunks) => <code className="lc-mono text-[12px] text-lc-chalk">{chunks}</code> })}
+            {tx.rich("testCommand", { command: "npm run mod -- test public/mods/<id>", code: (chunks) => <code className="lc-mono text-lc-caption text-lc-chalk">{chunks}</code> })}
           </p>
         </>
       ) : null}

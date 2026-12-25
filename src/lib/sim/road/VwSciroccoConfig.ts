@@ -705,6 +705,12 @@ export const VW_SCIROCCO_CONFIG = {
       [1000, 0.7],
       [15000, 0.2],
     ],
+    // A vented 256 × 20 mm disc at the front and a solid 226 × 10 mm one at the rear, on the 1.8 16V of 1985-89
+    // [spec Brembo's parts catalogue]; a road car's, with no brake ducts
+    discGeometry: {
+      front: { diameterMm: 256, thicknessMm: 20, vented: true, duct: 0 },
+      rear: { diameterMm: 226, thicknessMm: 10, vented: false, duct: 0 },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

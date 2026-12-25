@@ -14,6 +14,7 @@ import { evaluatePeerContact } from "./mp-contact";
 import type { InterpolatedPeerState } from "./multiplayer-sync";
 import type { MultiplayerRace, MultiplayerRaceFrame } from "./race-session";
 import type { SimulatorCar } from "./simulator-car";
+import type { V4RemoteFeed } from "./v4-remote-cars";
 
 /** What a frame's contacts are judged with, besides the cars */
 export interface OnlineContactFrame {
@@ -34,6 +35,12 @@ export interface OnlineContactFrame {
   guardSelf: GuardBody;
   /** Is a world point in the pit lane (the page's test for every car) */
   inPitlane: (x: number, z: number, y: number) => boolean;
+  /**
+   * V4 drives the car and takes the others as bodies (`set_remote_cars`): each car the rules make solid goes into the
+   * feed (a frame's, begun by the caller), with how old its drawn pose is (s), instead of a push on the TS car. V4
+   * resolves the contact and tells it as an incident. Absent: the TS car's own contact, as before
+   */
+  v4Feed?: { feed: V4RemoteFeed; ageS: number } | null;
 }
 
 const guardOther: GuardBody = { x: 0, z: 0, vx: 0, vz: 0 };
@@ -92,6 +99,10 @@ export function touchOtherPlayers(
     });
     p.passThrough = verdict.passThrough;
     if (!f.driving || !verdict.solid) continue;
+    if (f.v4Feed) {
+      f.v4Feed.feed.add(p, f.v4Feed.ageS);
+      continue;
+    }
     if (!resolvePlayerVsRemoteCar(car, p, f.dtS)) continue;
     hits++;
     onHit?.(p, Math.hypot(carVelocity.x - p.linearVelocity.x, carVelocity.z - p.linearVelocity.z));

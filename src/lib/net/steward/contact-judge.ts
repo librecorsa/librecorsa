@@ -182,25 +182,41 @@ const SPIN_SLIP_RAD = (50 * Math.PI) / 180;
 const SLOWED_MS = 8;
 const SLOWED_SHARE = 0.4;
 
-/** What happened to a car in the `windowMs` after `t`: spun, knocked slow, or put off the track */
+/** Before the touch, a spin in this stretch (ms) was the car's own: the contact did not spin it */
+const SPINNING_BEFORE_MS = 1000;
+
+/** A state that is a spin: the yaw rate, or at speed the heading this far from where the car is going */
+function spinning(s: CarSample): boolean {
+  if (Math.abs(s.yawRate) > SPIN_YAW_RATE) return true;
+  if (s.speedMs <= 4) return false;
+  let slip = Math.atan2(s.vx, s.vz) - s.yaw;
+  while (slip > Math.PI) slip -= 2 * Math.PI;
+  while (slip < -Math.PI) slip += 2 * Math.PI;
+  return Math.abs(slip) > SPIN_SLIP_RAD;
+}
+
+/**
+ * What happened to a car in the `windowMs` after `t`: spun, knocked slow, or put off the track. Each against the car
+ * before the touch, as `off` is: a car already spinning in the second before (a car rejoining sideways, one that lost
+ * it on its own) was neither spun nor slowed by the contact
+ */
 export function consequenceOf(h: CarHistory, t: number, windowMs = 3000): Consequence {
   const before = h.at(t - PRE_IMPACT_MS, 300) ?? h.at(t, 300);
   const after = h.between(t + 100, t + windowMs);
+  const alreadySpinning = (before !== null && spinning(before)) || h.between(t - SPINNING_BEFORE_MS, t - PRE_IMPACT_MS).some(spinning);
   let spun = false;
   let off = false;
   let minSpeed = Infinity;
   for (const s of after) {
-    if (Math.abs(s.yawRate) > SPIN_YAW_RATE) spun = true;
-    if (s.speedMs > 4) {
-      let slip = Math.atan2(s.vx, s.vz) - s.yaw;
-      while (slip > Math.PI) slip -= 2 * Math.PI;
-      while (slip < -Math.PI) slip += 2 * Math.PI;
-      if (Math.abs(slip) > SPIN_SLIP_RAD) spun = true;
-    }
+    if (spinning(s)) spun = true;
     if (s.off && !(before?.off ?? false)) off = true;
     minSpeed = Math.min(minSpeed, s.speedMs);
   }
   const v0 = before?.speedMs ?? 0;
   const lost = Number.isFinite(minSpeed) ? v0 - minSpeed : 0;
-  return { spun, off, slowed: lost > Math.max(SLOWED_MS, SLOWED_SHARE * v0) };
+  return {
+    spun: spun && !alreadySpinning,
+    off,
+    slowed: !alreadySpinning && lost > Math.max(SLOWED_MS, SLOWED_SHARE * v0),
+  };
 }

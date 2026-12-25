@@ -289,7 +289,7 @@ export class DualSenseAudioHaptics {
       }
       const dest = ctx.destination;
       if (dest.maxChannelCount < 4) {
-        void ctx.close();
+        void ctx.close().catch(() => {});
         this.setStatus("error", `The browser opened the DualSense with ${dest.maxChannelCount} channels; HD haptics need its 4`);
         return false;
       }

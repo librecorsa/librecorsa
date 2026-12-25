@@ -23,7 +23,8 @@ export const PodiumOverlay: React.FC<{ rows: readonly PodiumRow[]; trackName: st
       onClick={onSkip}
     >
       <h2 className="lc-panel-in lc-h2 text-center">{trackName}</h2>
-      <div className="flex flex-col items-center gap-4">
+      {/* The names are what the shot is for: the music's track card finds another spot than over them */}
+      <div className="flex flex-col items-center gap-4" data-toast-avoid="">
         <div className="grid w-full max-w-[760px] grid-cols-3 items-end gap-2 sm:gap-4">
           {order.map((r, i) =>
             r ? (
@@ -33,6 +34,7 @@ export const PodiumOverlay: React.FC<{ rows: readonly PodiumRow[]; trackName: st
                 style={{ animationDelay: `${r.position === 1 ? 150 : r.position === 2 ? 400 : 650}ms` }}
               >
                 <span
+                  // ui-allow: text-arbitrary the podium's places are display type sized to the shot, past the heading roles
                   className={`lc-disp ${r.position === 1 ? "text-[44px] sm:text-[64px]" : "text-[32px] sm:text-[46px]"} ${
                     r.isPlayer ? "text-lc-volt" : "text-lc-chalk"
                   }`}
@@ -42,6 +44,7 @@ export const PodiumOverlay: React.FC<{ rows: readonly PodiumRow[]; trackName: st
                 <span className="inline-flex max-w-full items-center gap-2">
                   {/* The team's colour: data */}
                   <span aria-hidden className="h-4 w-1 shrink-0 rounded-full" style={{ backgroundColor: r.teamColorHex }} />
+                  {/* ui-allow: text-arbitrary a name under its place, scaled with it (broadcast caption over the shot) */}
                   <span className={`line-clamp-2 font-bold break-words ${r.position === 1 ? "text-[17px] sm:text-[22px]" : "text-[15px] sm:text-[18px]"}`}>
                     {r.name}
                   </span>
@@ -50,7 +53,7 @@ export const PodiumOverlay: React.FC<{ rows: readonly PodiumRow[]; trackName: st
                   <PlayerTag size="sm" />
                 ) : r.name !== r.driverCode ? (
                   // The code under the name, unless the name is the code (the AI drivers)
-                  <span className="lc-mono text-[12px] font-bold tracking-[0.12em] text-lc-slate">{r.driverCode}</span>
+                  <span className="lc-data text-lc-caption tracking-[0.12em] text-lc-slate">{r.driverCode}</span>
                 ) : null}
               </div>
             ) : (

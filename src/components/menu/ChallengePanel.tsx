@@ -10,6 +10,7 @@ import { withBasePath } from "@/lib/base-path";
 import { driverNameKey, type RemoteBoard } from "@/lib/net/leaderboard";
 import { boardChoiceOf, boardChoices } from "@/lib/sim/lap-types";
 import {
+  boardRestartNoted,
   challengeById,
   challengeConditionsLabel,
   isPermanentChallenge,
@@ -118,7 +119,7 @@ const TrialColumn: React.FC<{
   const trackInfo = getTrackInfo(event.trackId);
   const venue = venueOf(event.trackId);
   const car = resolveTrialCar(event);
-  const outline = useCircuitOutline(trackInfo, true, true);
+  const outline = useCircuitOutline(trackInfo, true, true, true);
   const [heroFailed, setHeroFailed] = useState(false);
 
   const [reload, setReload] = useState(0);
@@ -196,7 +197,7 @@ const TrialColumn: React.FC<{
               </Badge>
             )}
             {event.fixedSetup ? (
-              <span className="lc-hint text-[12px] text-lc-fog">{tx("fixedSetupBadge")}</span>
+              <span className="lc-hint text-lc-fog">{tx("fixedSetupBadge")}</span>
             ) : null}
           </div>
           {permanent ? (
@@ -239,11 +240,12 @@ const TrialColumn: React.FC<{
 
         {/* Rules */}
         <div className="relative z-10 flex flex-wrap items-center gap-1.5" aria-label={tx("rules")}>
-          <LapConditionBadges assists={event.assists} realism={event.realism} />
+          <LapConditionBadges assists={event.assists} />
           <span className="lc-mono text-[12px] text-lc-fog">{challengeConditionsLabel(event.vehicle)}</span>
         </div>
         {/* What is the same for everyone: from 2026-W50 a week's setup too */}
         <p className="lc-hint relative z-10 m-0">{permanent ? tx("aboutMiddleGear") : event.fixedSetup ? tx("about") : tx("aboutOwnSetup")}</p>
+        {boardRestartNoted(event, now) ? <p className="lc-hint relative z-10 m-0">{tx("restarted")}</p> : null}
 
         {/* Primary CTA */}
         <div className="relative z-10">
@@ -252,7 +254,7 @@ const TrialColumn: React.FC<{
               {tx("driveShort")}
             </Button>
           ) : (
-            <p className="m-0 flex items-start gap-2 text-[14px] leading-snug font-medium text-lc-caution">
+            <p className="m-0 flex items-start gap-2 text-lc-ui leading-snug font-medium text-lc-caution">
               <Icon name="warning" className="mt-0.5" />
               {tx("unavailable")}
             </p>

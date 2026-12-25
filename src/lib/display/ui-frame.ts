@@ -56,7 +56,10 @@ export const uiViewportWidth = (): number => (frame ? frame.w : typeof window !=
 
 /**
  * Where a layer pinned to the window's edges should be portalled: into the centre screen's frame while there are
- * three (document.body is the whole 48:9 window, whose right edge is the far side of the right screen), else the body
+ * three (document.body is the whole 48:9 window, whose right edge is the far side of the right screen), else the body.
+ * The body is outside the game's `<main translate="no">` (src/app/play/page.tsx), so the layer's own root carries
+ * `translate="no"`: a browser's page translation swaps React's text nodes for its own, and React then throws when it
+ * removes or inserts beside one, which ends the race on the error screen (#336)
  */
 export function useUiPortalRoot(): HTMLElement | null {
   const framed = useSyncExternalStore(onUiViewportChange, () => frame !== null, () => false);

@@ -752,6 +752,28 @@ export class TrackStateMap {
   }
 
   /**
+   * WebGL's warm-up: a fade and a stamp drawn into the atlas once, taking nothing off and laying nothing (black, a
+   * triangle with its corners in one place), so the GPU has both pipelines before the first marks. Their programs alone
+   * (forCompile) left that to the drive's first seconds
+   */
+  drawForWarmUp(renderer: THREE.WebGLRenderer): void {
+    if (!this.target || this.verts > 0) return;
+    const undo = this.forCompile()!.showAll();
+    this.fadeMat.color.setRGB(0, 0, 0);
+    this.fadeMat.opacity = 0;
+    this.positions.fill(0, 0, 9);
+    this.colors.fill(0, 0, 12);
+    for (const name of ["position", "color"]) (this.stampGeom.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
+    this.stampGeom.setDrawRange(0, 3);
+    try {
+      this.drawInto(renderer);
+    } finally {
+      this.stampGeom.setDrawRange(0, 0);
+      undo();
+    }
+  }
+
+  /**
    * Draws this frame's stamps and the fades due into the atlas. Call once a frame before the scene is drawn; nothing is
    * drawn on a frame with no stamps and no fade due. In a headset too: XR is switched off around the atlas's draw
    */
@@ -814,6 +836,14 @@ export class TrackStateMap {
       ca.needsUpdate = true;
       this.stampGeom.setDrawRange(0, verts);
     }
+    this.drawInto(renderer);
+    this.stats.frames++;
+    this.stats.lastVerts = verts;
+    this.stats.lastCpuMs = this.cpuMs + (performance.now() - t0);
+  }
+
+  /** The map's scene as it stands into the atlas (cleared first when it is new), XR switched off around it */
+  private drawInto(renderer: THREE.WebGLRenderer): void {
     const prevTarget = renderer.getRenderTarget();
     const prevAutoClear = renderer.autoClear;
     const prevXr = renderer.xr.enabled;
@@ -835,9 +865,6 @@ export class TrackStateMap {
       renderer.autoClear = prevAutoClear;
       renderer.xr.enabled = prevXr;
     }
-    this.stats.frames++;
-    this.stats.lastVerts = verts;
-    this.stats.lastCpuMs = this.cpuMs + (performance.now() - t0);
   }
 
   /** What the map has laid so far (`?profile`) */

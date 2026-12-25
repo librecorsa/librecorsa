@@ -13,21 +13,31 @@ import { Icon } from "@/components/ui/icons";
 import { resultsCsv, resultsDiscord, resultsFileName, type DiscordLabels, type ResultsFile } from "@/lib/net/results-export";
 import { webhookHint } from "@/lib/net/discord-webhook";
 import { useDiscordPost, type DiscordPostState } from "@/lib/net/use-discord-post";
+import { deliverFile } from "@/lib/desktop/player-files";
 
 /** Makes the results file as it stands now; null when there is nothing to export */
 export type ResultsExporter = () => ResultsFile | null;
 
+/** The browser downloads the file; the desktop app saves it in Documents/LibreCorsa/Results */
 function download(text: string, type: string, fileName: string): boolean {
   try {
-    const url = URL.createObjectURL(new Blob([text], { type }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = fileName;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return true;
+    const blob = new Blob([text], { type });
+    let ok = true;
+    deliverFile("results", fileName, blob, () => {
+      try {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = fileName;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {
+        ok = false;
+      }
+    });
+    return ok;
   } catch {
     return false;
   }

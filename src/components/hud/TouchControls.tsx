@@ -7,6 +7,7 @@ import {
   clearTouchInputs,
   fingerStillOn,
   currentSensorFrameAngle,
+  currentWheelHold,
   queueTouchShift,
   readScreenTilt,
   requestTiltPermission,
@@ -102,15 +103,10 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** Steering knob diameter (px) */
 const KNOB = 52;
-/**
- * The touch pads are drawn as bare outlines over the driving view, as bare as the Phone HUD's type: no wash, no card,
- * no blur, a bright ring with a dark edge that keeps it visible over a bright sky or a white kerb, lighting up only
- * under a finger
- */
-const GHOST_BG = "transparent";
-const GHOST_RING = "inset 0 0 0 2px rgb(255 255 255 / 0.72), 0 0 0 1px rgb(0 0 0 / 0.4)";
-/** How much of its colour an idle pedal's ring carries (%): near full, with no wash behind it */
-const PEDAL_RING = 90;
+/** Keep the track visible and the controls legible over bright paint. User opacity applies to the entire control. */
+const GHOST_BG = "color-mix(in srgb, var(--color-lc-void) 63%, transparent)";
+const GHOST_RING = "inset 0 0 0 1.5px rgb(255 255 255 / 0.45), 0 2px 5px rgb(0 0 0 / 0.2)";
+const PEDAL_RING = 80;
 /** Mixes a CSS colour with transparency (the pedal colours are theme variables) */
 const tint = (color: string, pct: number) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
@@ -335,8 +331,10 @@ const SteerPad: React.FC<SteerPadProps> = ({ label, width, height, value, onChan
       onLostPointerCapture={lostCapture}
     >
       <div className="pointer-events-none relative h-full">
+        <Icon name="previous" className="absolute top-1/2 left-0 -translate-y-1/2 text-lc-chalk" />
+        <Icon name="next" className="absolute top-1/2 right-0 -translate-y-1/2 text-lc-chalk" />
         {/* Track */}
-        <span className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/24" />
+        <span className="absolute inset-x-5 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/30" />
         {/* Fill from the centre to the knob: a half each way, slid in from the centre */}
         <span className="absolute inset-y-0" style={travel}>
           <span className="absolute top-1/2 left-1/2 h-1 w-1/2 -translate-y-1/2 overflow-hidden">
@@ -358,14 +356,17 @@ const SteerPad: React.FC<SteerPadProps> = ({ label, width, height, value, onChan
         <span className="absolute inset-y-0" style={travel}>
           <span className="absolute inset-0" style={{ transform: `translateX(${frac * 100}%)` }}>
             <span
-              className="absolute top-1/2 start-0 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] phone:scale-[0.82]"
+              className="absolute top-1/2 start-0 -translate-x-1/2 -translate-y-1/2 grid place-items-center rounded-full border-2 phone:scale-[0.85]"
               style={{
                 width: KNOB,
                 height: KNOB,
                 borderColor: held ? HUD_VOLT : "rgb(255 255 255 / 0.7)",
-                backgroundColor: tint(HUD_VOID, held ? 70 : 45),
+                backgroundColor: held ? HUD_VOLT : HUD_VOID,
+                color: held ? HUD_VOID : HUD_WHITE,
               }}
-            />
+            >
+              <Icon name="wheel" size="lg" />
+            </span>
           </span>
         </span>
       </div>
@@ -728,7 +729,7 @@ const Pedal: React.FC<PedalProps> = ({ label, width, height, phone, color, icon,
         width,
         height,
         touchAction: "none",
-        backgroundColor: pressed ? tint(color, 14) : auto ? tint(color, 10) : GHOST_BG,
+        backgroundColor: GHOST_BG,
         boxShadow: `inset 0 0 0 1.5px ${tint(color, pressed ? 95 : auto ? 75 : PEDAL_RING)}, 0 0 0 1px rgb(0 0 0 / 0.16)`,
       }}
       onPointerDown={down}
@@ -740,7 +741,7 @@ const Pedal: React.FC<PedalProps> = ({ label, width, height, phone, color, icon,
       {/* The pedal's travel, scaled from the bottom (transform only) */}
       <div
         className="pointer-events-none absolute inset-0 origin-bottom"
-        style={{ transform: `scaleY(${value})`, backgroundColor: tint(color, 62) }}
+        style={{ transform: `scaleY(${value})`, backgroundColor: tint(color, 77) }}
       />
       {auto && autoLabel ? (
         <span
@@ -754,8 +755,19 @@ const Pedal: React.FC<PedalProps> = ({ label, width, height, phone, color, icon,
           {autoLabel}
         </span>
       ) : null}
-      <span className="pointer-events-none relative" style={{ color: pressed ? HUD_WHITE : color }}>
-        <Icon name={icon} size="md" />
+      <span aria-hidden className="pointer-events-none absolute inset-x-1.5 inset-y-0">
+        {[25, 50, 75].map((mark) => (
+          <span key={mark} className="absolute inset-x-0 flex justify-between" style={{ bottom: mark + "%" }}>
+            <span className="h-0.5 w-1.5 bg-white/55" />
+            <span className="h-0.5 w-1.5 bg-white/55" />
+          </span>
+        ))}
+      </span>
+      <span aria-hidden className="pointer-events-none relative flex w-full flex-col items-center gap-1 px-1">
+        <span className="grid size-8 place-items-center rounded-lc-nub" style={{ color: HUD_VOID, backgroundColor: color }}>
+          <Icon name={icon} size="lg" />
+        </span>
+        <span className="max-w-full truncate text-[11px] font-bold text-lc-chalk uppercase [text-shadow:0_1px_3px_black]">{label}</span>
       </span>
     </div>
   );
@@ -877,11 +889,11 @@ const HoldButton: React.FC<HoldButtonProps> = ({
       <span
         className={`pointer-events-none relative flex size-full items-center justify-center transition-transform duration-75 ${phone ? "rounded-lc-card" : "rounded-lc-sheet"} ${pressed ? "scale-95" : ""}`}
         style={{
-          backgroundColor: pressed ? tint(color, 55) : auto ? tint(color, 10) : GHOST_BG,
+          backgroundColor: pressed ? color : GHOST_BG,
           boxShadow: pressed
             ? `inset 0 0 0 2px ${color}, 0 0 0 1px rgb(0 0 0 / 0.16)`
             : `inset 0 0 0 1.5px ${tint(color, auto ? 75 : PEDAL_RING)}, 0 0 0 1px rgb(0 0 0 / 0.16)`,
-          color: pressed ? HUD_WHITE : color,
+          color: pressed ? HUD_VOID : color,
         }}
       >
         {auto && autoLabel ? (
@@ -1051,11 +1063,11 @@ const HoldButtonPair: React.FC<{
       <span
         className={`pointer-events-none relative flex size-full items-center justify-center transition-transform duration-75 ${phone ? "rounded-lc-card" : "rounded-lc-sheet"} ${spec.pressed ? "scale-95" : ""}`}
         style={{
-          backgroundColor: spec.pressed ? tint(spec.color, 55) : spec.auto ? tint(spec.color, 10) : GHOST_BG,
+          backgroundColor: spec.pressed ? spec.color : GHOST_BG,
           boxShadow: spec.pressed
             ? `inset 0 0 0 2px ${spec.color}, 0 0 0 1px rgb(0 0 0 / 0.16)`
             : `inset 0 0 0 1.5px ${tint(spec.color, spec.auto ? 75 : PEDAL_RING)}, 0 0 0 1px rgb(0 0 0 / 0.16)`,
-          color: spec.pressed ? HUD_WHITE : spec.color,
+          color: spec.pressed ? HUD_VOID : spec.color,
         }}
       >
         {spec.auto && spec.autoLabel ? (
@@ -1107,22 +1119,35 @@ interface GhostButtonProps {
   tone?: string;
 }
 
+/**
+ * The pressed look, by hand, as `data-pressed`: a touch the drive cancels (tilt-touch.ts) never sets `:active`, which
+ * Chrome takes from a gesture that a cancelled touch does not make
+ */
+const showPressed = (el: HTMLElement) => el.setAttribute("data-pressed", "");
+const releasePressed = {
+  onPointerUp: (e: React.PointerEvent<HTMLElement>) => e.currentTarget.removeAttribute("data-pressed"),
+  onPointerCancel: (e: React.PointerEvent<HTMLElement>) => e.currentTarget.removeAttribute("data-pressed"),
+  onLostPointerCapture: (e: React.PointerEvent<HTMLElement>) => e.currentTarget.removeAttribute("data-pressed"),
+};
+
 /** Round one-shot driving button (shift, boost, aero, reverse): fires on pointer down */
 const GhostButton: React.FC<GhostButtonProps> = ({ label, children, onTap, on, armed, dim, tone = HUD_INFO }) => (
   <button
     type="button"
     aria-label={label}
     aria-pressed={on === undefined ? undefined : on}
-    className={`pointer-events-auto touch-none flex size-(--lc-touch-button) items-center justify-center rounded-full [filter:drop-shadow(0_1px_2px_rgb(0_0_0/0.7))] active:scale-95 ${dim ? "opacity-45" : ""}`}
+    className={`pointer-events-auto touch-none flex size-(--lc-touch-button) items-center justify-center rounded-full active:scale-95 active:bg-lc-chalk active:text-lc-void data-[pressed]:scale-95 data-[pressed]:bg-lc-chalk data-[pressed]:text-lc-void ${dim ? "opacity-45" : ""}`}
     style={{
       touchAction: "none",
       color: on ? HUD_VOID : HUD_WHITE,
       backgroundColor: on ? tone : GHOST_BG,
       boxShadow: on ? undefined : armed ? `inset 0 0 0 2px ${tone}, 0 0 0 1px rgb(0 0 0 / 0.16)` : GHOST_RING,
     }}
+    {...releasePressed}
     onPointerDown={(e) => {
       e.preventDefault();
       e.stopPropagation();
+      showPressed(e.currentTarget);
       onTap();
     }}
   >
@@ -1144,7 +1169,7 @@ const GhostSlot: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
   </span>
 );
 
-/** Small round icon button for the top corner (pause, camera, recentre): 44 px to the touch */
+/** Small icon button for the top corner (pause, camera, recentre): 44 px to the touch */
 const ChromeButton: React.FC<{
   label: string;
   icon: "pause" | "camera" | "tilt";
@@ -1153,11 +1178,13 @@ const ChromeButton: React.FC<{
   <button
     type="button"
     aria-label={label}
-    className="pointer-events-auto touch-none flex size-11 items-center justify-center rounded-full text-lc-chalk shadow-[inset_0_0_0_2px_rgb(255_255_255/0.72),0_0_0_1px_rgb(0_0_0/0.4)] active:scale-95"
+    className="pointer-events-auto touch-none flex size-11 items-center justify-center rounded-lc-row bg-lc-void/80 text-lc-chalk inset-ring inset-ring-white/25 active:scale-95 active:bg-lc-chalk active:text-lc-void data-[pressed]:scale-95 data-[pressed]:bg-lc-chalk data-[pressed]:text-lc-void"
     style={{ touchAction: "none" }}
+    {...releasePressed}
     onPointerDown={(e) => {
       e.preventDefault();
       e.stopPropagation();
+      showPressed(e.currentTarget);
       onTap();
     }}
   >
@@ -1562,8 +1589,9 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
       if (ev.beta === null && ev.gamma === null) return;
       heard = true;
       const frameAngle = currentSensorFrameAngle();
-      const deg = screenTiltDeg(ev.beta, ev.gamma, frameAngle);
+      const deg = screenTiltDeg(ev.beta, ev.gamma, frameAngle, currentWheelHold(frameAngle, tiltTuning.current.savedZero));
       if (deg === null) return;
+      touchInput.tiltSteers = true;
       // Portrait uses a different angle scale than landscape: re-zero cleanly on portrait<->landscape switch
       const isPortrait = ((Math.round(frameAngle / 90) % 2) + 2) % 2 === 0;
       if (lastPortrait !== null && lastPortrait !== isPortrait) {
@@ -1594,6 +1622,7 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
     return () => {
       window.clearTimeout(silent);
       window.removeEventListener("deviceorientation", onOrientation);
+      touchInput.tiltSteers = false;
       setSteer(0);
     };
   }, [tiltSteer, tiltStatus, suspended, setSteer, setTiltStatus]);
@@ -1650,12 +1679,12 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
 
   const shiftDown = autoGearbox ? null : (
     <GhostButton key="down" label={lbl.shiftDown} onTap={() => queueTouchShift("down")}>
-      <Icon name="shiftDown" size="md" />
+      <Icon name="shiftDown" size="lg" />
     </GhostButton>
   );
   const shiftUp = autoGearbox ? null : (
     <GhostButton key="up" label={lbl.shiftUp} onTap={() => queueTouchShift("up")}>
-      <Icon name="shiftUp" size="md" />
+      <Icon name="shiftUp" size="lg" />
     </GhostButton>
   );
   const boost = car.hasErs ? (

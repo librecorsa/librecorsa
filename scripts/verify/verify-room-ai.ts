@@ -714,6 +714,9 @@ if (!circuit) {
   {
     const h = new RoomRaceHarness(track, root, { trackId: TRACK, vehicle: 'lc26', aiDrivers: 2, laps: 1, qualifyingMinutes: 3, guest: true });
     for (let i = 0; i < 90; i++) h.step();
+    // (with a guest in the room Start counts down first, on a real timer the stepped frames never reach: at once here;
+    // the countdown has its own suite, verify-mp-launch-countdown.ts)
+    h.host.mp.launchCountdownMs = 0;
     const q = h.host.mp.startSession();
     let bots = 0;
     for (let i = 0; i < 300; i++) {

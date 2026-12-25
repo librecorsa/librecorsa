@@ -20,6 +20,8 @@
  *   - the pit limiter comes on at the pit entry line and off at the pit exit line (a manual one too), and arriving
  *     over the limit is a speeding call once it lasts;
  *   - a car in the lane brushing its garages' walls (past its furthest box) is still in it;
+ *   - a car that keeps to the road and turns in anywhere before the pit entry line is in the lane (#567), and one
+ *     running 1 m wide beside the entry road past its first 90 m is not;
  *   - with the circuit's model on disk, the pit roads drive as smooth as the circuit's own road: a car driven down the
  *     lane at 60 km/h, from the road before the entry to the road after the exit, shakes no more on the entry road, the
  *     lane or the exit road than on its own lap at that speed (`SHAKE_*`), and the ground down them (across a car's
@@ -271,6 +273,76 @@ for (const id of ids) {
       if (!t.update(x, z, ob.off, ob.s)) lost++;
     }
     if (lost) fail(id, `a car against the garages' walls is out of the lane at ${lost} of ${lane.boxes.length} boxes`);
+  }
+  // A car that keeps to the road and turns in anywhere before the pit entry line is in the lane at its first box: on the
+  // road 0.5 m inside its edge, on the side the lane leaves it, then across onto the lane over 30 m of lap and down it,
+  // the tracker fed as the car's physics feeds it (F12026CarSim.followPitLane). The Norisring's lane runs open beside
+  // turn 6 for 145 m to its entry line, and a car that turned in past the lane's first 90 m was never in it: no limiter,
+  // no box, no crew (#567). Where the lane runs within 1.5 m of the road's edge (behind a barrier: Monaco's) no car turns
+  // in. A car running 1 m wide beside the entry road past those first 90 m, where the lane lies over 2 m past the edge,
+  // is not in it
+  let lateMissed = 0;
+  let wideJoined = 0;
+  {
+    const firstBox = Math.min(...lane.boxes.map((b) => b.laneM));
+    const lastM = Math.min(lane.joinEndM, firstBox - 10);
+    const side = lane.entrySide;
+    const besideEdge = (s: number, pastM: number) => {
+      const smp = track.getSampleAtDistance(wrap(s, L));
+      const bl = Math.hypot(smp.binormal.x, smp.binormal.z) || 1;
+      const lat = side * (smp.width / 2 + pastM);
+      return { x: smp.position.x + (smp.binormal.x / bl) * lat, z: smp.position.z + (smp.binormal.z / bl) * lat };
+    };
+    // As F12026CarSim.followPitLane: a car not in the lane is looked for in it only off the road near the entry
+    const follow = (t: PitLaneTracker, x: number, z: number, hintS?: number) => {
+      const o = offRoadAt(x, z, hintS);
+      if (t.spot || (o.off > 0.5 && lane.nearEntry(o.s))) t.update(x, z, o.off, o.s);
+      return o.s;
+    };
+    let tried = 0;
+    let firstMiss = "";
+    for (let dx = -40; dx <= 1000; dx += 5) {
+      const turnS = lane.leaveTrackS + dx;
+      const pts: { x: number; z: number }[] = [];
+      for (let d = -60; d <= 0; d += 0.5) pts.push(besideEdge(turnS + d, -0.5));
+      let endM = 0;
+      for (let d = 0.5; d <= 30; d += 0.5) {
+        const on = besideEdge(turnS + d, -0.5);
+        endM = lane.nearestLaneM(on.x, on.z, firstBox).laneM;
+        const lp = lane.pointAt(endM);
+        const u = d / 30;
+        const w = u * u * (3 - 2 * u);
+        pts.push({ x: on.x + (lp.x - on.x) * w, z: on.z + (lp.z - on.z) * w });
+      }
+      if (endM > lastM) break;
+      const at = lane.pointAt(endM);
+      if (endM < lane.leaveM || offRoadAt(at.x, at.z).off < 1.5) continue;
+      for (let m = endM + 1; m <= firstBox; m += 1) pts.push(lane.pointAt(m));
+      const t = new PitLaneTracker(lane);
+      let hintT: number | undefined;
+      for (const p of pts) hintT = follow(t, p.x, p.z, hintT);
+      tried++;
+      if (!t.spot) {
+        lateMissed++;
+        if (!firstMiss) firstMiss = `turning in at lap ${Math.round(wrap(turnS, L))} m, onto the lane at ${endM.toFixed(0)} m`;
+      }
+    }
+    if (lateMissed)
+      fail(id, `${lateMissed} of ${tried} cars turning in from the road before the pit entry line (lane ${lane.joinEndM.toFixed(0)} m) are not in the lane at its first box (first: ${firstMiss})`);
+    else if (verbose) console.log(`ok    ${id}: all ${tried} cars turning in from the road up to the pit entry line (lane ${lane.joinEndM.toFixed(0)} m) are in the lane`);
+    let wideAt = "";
+    const lineS = lane.trackSAt(lane.joinEndM);
+    for (let d = 0; d <= wrap(lineS - lane.leaveTrackS, L); d += 1) {
+      const p = besideEdge(lane.leaveTrackS + d, 1);
+      const t = new PitLaneTracker(lane);
+      follow(t, p.x, p.z, wrap(lane.leaveTrackS + d, L));
+      if (!t.spot || t.spot.laneM <= lane.leaveM + 90) continue;
+      const lp = lane.pointAt(t.spot.laneM);
+      if (offRoadAt(lp.x, lp.z).off <= 2) continue;
+      wideJoined++;
+      if (!wideAt) wideAt = `lap ${Math.round(wrap(lane.leaveTrackS + d, L))} m, lane ${t.spot.laneM.toFixed(0)} m`;
+    }
+    if (wideJoined) fail(id, `a car running 1 m wide beside the entry road is in the lane at ${wideJoined} m of it (first at ${wideAt})`);
   }
 
   // 2. Running wide, either side
@@ -642,6 +714,8 @@ for (const id of ids) {
     !back &&
     crossings <= 1 &&
     !unreachable &&
+    !lateMissed &&
+    !wideJoined &&
     !strays &&
     !zoneOff &&
     blockedWalls === 0 &&

@@ -28,7 +28,7 @@ export const CareerPausePanel: React.FC<{ panel: CareerLivePanel; className?: st
         <div className="flex items-center justify-between gap-3">
           <dt className="lc-hint">{tx("championship")}</dt>
           <dd className="m-0 flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
-            <span className="lc-data text-[13px] whitespace-nowrap">{tx("standing", { standing: panel.promotion.standing })}</span>
+            <span className="lc-data text-lc-ui-sm whitespace-nowrap">{tx("standing", { standing: panel.promotion.standing })}</span>
             <Badge tone={inPlaces ? "good" : "warn"} size="sm">
               {inPlaces ? tx("inPlaces", { places: panel.promotion.places }) : tx("outOfPlaces", { places: panel.promotion.places })}
             </Badge>
@@ -37,7 +37,7 @@ export const CareerPausePanel: React.FC<{ panel: CareerLivePanel; className?: st
         {panel.stops ? (
           <div className="flex items-center justify-between gap-3">
             <dt className="lc-hint">{tx("stops")}</dt>
-            <dd className={cx("lc-data m-0 text-[13px]", panel.stops.made < panel.stops.required ? "text-lc-caution" : "text-lc-chalk")}>
+            <dd className={cx("lc-data m-0 text-lc-ui-sm", panel.stops.made < panel.stops.required ? "text-lc-caution" : "text-lc-chalk")}>
               {tx("stopsMade", { made: panel.stops.made, required: panel.stops.required })}
             </dd>
           </div>
@@ -46,11 +46,11 @@ export const CareerPausePanel: React.FC<{ panel: CareerLivePanel; className?: st
           <>
             <div className="flex items-center justify-between gap-3">
               <dt className="lc-hint">{tx("cleanLaps")}</dt>
-              <dd className="lc-data m-0 text-[13px] text-lc-chalk">{tx("cleanLapsValue", { clean: panel.driving.cleanLaps, done: panel.driving.lapsDone })}</dd>
+              <dd className="lc-data m-0 text-lc-ui-sm text-lc-chalk">{tx("cleanLapsValue", { clean: panel.driving.cleanLaps, done: panel.driving.lapsDone })}</dd>
             </div>
             <div className="flex items-center justify-between gap-3">
               <dt className="lc-hint">{tx("incidents")}</dt>
-              <dd className={cx("lc-data m-0 text-[13px]", panel.driving.incidents > 0 ? "text-lc-caution" : "text-lc-chalk")}>{panel.driving.incidents}</dd>
+              <dd className={cx("lc-data m-0 text-lc-ui-sm", panel.driving.incidents > 0 ? "text-lc-caution" : "text-lc-chalk")}>{panel.driving.incidents}</dd>
             </div>
           </>
         ) : null}
@@ -80,7 +80,7 @@ const ObjectiveRow: React.FC<{ o: LiveObjective }> = ({ o }) => {
   return (
     <li className="flex min-w-0 flex-col gap-0.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 text-[13px] leading-tight font-semibold text-lc-chalk">{names(o.kind, { target: o.target })}</span>
+        <span className="min-w-0 text-lc-ui-sm leading-tight font-semibold text-lc-chalk">{names(o.kind, { target: o.target })}</span>
         <Badge tone={status.tone} size="sm">
           {status.text}
         </Badge>

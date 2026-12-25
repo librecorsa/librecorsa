@@ -34,17 +34,21 @@ import {
   speedUnit,
   playerOutWord,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { pedalLayers } from "../PedalBars";
 import { driverLabel, fuelLapsLeft, sessionBestLapMs } from "../third-party-data";
 import { revLights, useDisplayLap, useFuelPerLap, useStartFuel } from "./third-party-parts";
 import { AeroBadge, anchor, formatOnce, gearLabel, HUD_GLASS, HUD_LBL, InvalidTag, MiniMap, raceNeighbours, type HudDesignProps } from "./hud-style-parts";
-import { TopDownCar, arcPath, carClassCode, fastestLap, onFinalLap, polar, useErsState, useGearHint, type ErsState } from "./game-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_COLOURS, type StreetMapLook } from "./street-map-painter";
+import { FINAL_LAP_TONE, TopDownCar, arcPath, carClassCode, fastestLap, onFinalLap, polar, useErsState, useGearHint, type ErsState } from "./game-style-parts";
 import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { usePitGap } from "../pit-clock";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 /**
  * F1-Like: the race screen laid out the way a Formula game lays it out, in LibreCorsa's visual language.
  * Top-left five-row relative running order with top accent rule and race-state strip; top-right three-sector timing
@@ -55,6 +59,9 @@ import { raceClockText } from "@/components/hud/race-clock";
  */
 
 const EDGE = "clamp(14px,2.2cqw,24px)";
+
+/** A free-roam map's streets, over the whole of the circuit's card */
+const F1_STREETS: StreetMapLook = { ...STREET_COLOURS, w: 226, h: 186, corner: 10, acrossM: 340, carAt: 0.66 };
 /** Rows in the running order: the player and two either side */
 const TOWER_ROWS = 5;
 
@@ -72,7 +79,7 @@ function useF1Words() {
       lapOf: formatOnce((lap: number, total: number) => tx("lapOf", { lap, total })),
       lap: formatOnce((lap: number) => tx("lap", { lap })),
       sessionLap: formatOnce((session: string, kind: string, lap: number) => tx("sessionLap", { session, kind, lap })),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       finalLap: tx("finalLap"),
       chequered: tx("chequered"),
       vsc: tx("vsc"),
@@ -231,7 +238,7 @@ const Tower: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> = ({ t
 
       {/* Centred lap header + race progress hairline */}
       <div className="relative flex h-9.5 items-center justify-center px-3">
-        <span className="lc-disp text-[17px] leading-none tracking-[0.04em] text-lc-chalk">
+        <span className={`lc-disp text-[17px] leading-none tracking-[0.04em] ${onFinalLap(t) ? FINAL_LAP_TONE : "text-lc-chalk"}`}>
           {clock ?? (race.totalLaps ? w.lapOf(lap, race.totalLaps) : w.lap(lap))}
         </span>
         {progress !== null ? (
@@ -369,7 +376,7 @@ const TimingCard: React.FC<{ t: CarTelemetry; deltaS: number | null; lapInvalid:
             style={t.bestLapTimeMs && myBestIsSession ? { color: HUD_BEST } : undefined}
           >
             {t.bestLapTimeMs && myBestIsSession ? <Icon name="time" size="xs" className="size-3.5" /> : null}
-            {formatLapTime(t.bestLapTimeMs)}
+            <span>{formatLapTime(t.bestLapTimeMs)}</span>
           </span>
         </div>
 
@@ -481,7 +488,7 @@ const UnifiedDial: React.FC<{ t: CarTelemetry; revRange: [number, number]; w: Wo
   const ers = useErsState(t);
   const hasErs = t.f12026?.hasErs ?? false;
   const aero = aeroReadout(t);
-  const showAero = (t.f12026?.hasDrs ?? false) && t.overtakingRules !== "none";
+  const showAero = carHasDrs(t);
   const aids = aidsActive(t);
   const startFuel = useStartFuel();
   const perLap = useFuelPerLap();
@@ -899,6 +906,7 @@ export const F1LikeHud: React.FC<HudDesignProps> = ({
   showDeltaBar,
 }) => {
   const w = useF1Words();
+  const streets = streetMapNet();
   return (
     <div className="pointer-events-none absolute inset-0 select-none">
       {/* Top left: five-row relative running order */}
@@ -908,24 +916,30 @@ export const F1LikeHud: React.FC<HudDesignProps> = ({
       </div>
 
       {/* Top right: three-sector timing card */}
-      <div className="absolute flex w-[258px] flex-col gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
-        <TimingCard t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} w={w} />
+      <div data-hud-top-right="" className="absolute flex w-[258px] flex-col gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
+        {onFreeRoamMap() ? null : <TimingCard t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} w={w} />}
         {rightExtra}
       </div>
 
       {/* Bottom left: sector-coloured circuit map */}
       <div className="absolute flex flex-col items-start gap-2" style={{ bottom: EDGE, left: EDGE, ...anchor(scale, "bottom left") }}>
         {ffb}
-        <section aria-label={w.circuit} className={`hidden w-[228px] rounded-lc-tile px-3 py-2 md:block ${HUD_GLASS}`}>
-          <MiniMap
-            map={map}
-            t={t}
-            sectors
-            local={mapMode === "local"}
-            className={`block w-full ${mapMode === "local" ? "h-[168px]" : "h-[132px]"}`}
-            stroke={22}
-          />
-        </section>
+        {streets ? (
+          <section aria-label={w.circuit} className={`hidden overflow-hidden rounded-lc-tile md:block ${HUD_GLASS}`}>
+            <StreetMap net={streets} look={F1_STREETS} />
+          </section>
+        ) : (
+          <section aria-label={w.circuit} className={`hidden w-[228px] rounded-lc-tile px-3 py-2 md:block ${HUD_GLASS}`}>
+            <MiniMap
+              map={map}
+              t={t}
+              sectors
+              local={mapMode === "local"}
+              className={`block w-full ${mapMode === "local" ? "h-[168px]" : "h-[132px]"}`}
+              stroke={22}
+            />
+          </section>
+        )}
       </div>
 
       {/* Bottom centre: unified sculpted twin-ring + gear-bridge dial */}

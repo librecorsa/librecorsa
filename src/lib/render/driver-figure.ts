@@ -30,9 +30,11 @@ export interface DriverFigure {
   dispose: () => void;
 }
 
-/** Every figure alive, and the player's own ported driver's body, so the setting reaches the cars already built */
+/** Every player figure alive, and the player's own ported driver's body, so the setting reaches the cars already built */
 const figures = new Set<THREE.Object3D>();
-/** The Display setting "Driver body" */
+/** What shows in a player's seat while the figure doesn't: the belts that lie in it */
+const emptySeats = new Set<THREE.Object3D>();
+/** The Display setting "Driver hands" */
 let bodySetting = false;
 /** The camera is outside the car */
 let outsideView = false;
@@ -43,9 +45,10 @@ const applyBodyShown = () => {
   if (shown === bodyShown) return;
   bodyShown = shown;
   for (const g of figures) g.visible = shown;
+  for (const g of emptySeats) g.visible = !shown;
 };
 
-/** The Display setting "Driver body": shows or hides every car's figure in the onboard views (the helmet always shows) */
+/** The Display setting "Driver hands": shows or hides the player's figure in the onboard views (the helmet always shows) */
 export function setDriverBodyShown(shown: boolean): void {
   bodySetting = shown;
   applyBodyShown();
@@ -69,6 +72,15 @@ export function governDriverBody(body: THREE.Object3D): () => void {
   figures.add(body);
   return () => {
     figures.delete(body);
+  };
+}
+
+/** The other way round: shows `part` only while the driver's body doesn't show; returns the call that takes it out again */
+export function governEmptySeat(part: THREE.Object3D): () => void {
+  part.visible = !bodyShown;
+  emptySeats.add(part);
+  return () => {
+    emptySeats.delete(part);
   };
 }
 
@@ -512,8 +524,13 @@ export function createDriverFigure(options: DriverFigureOptions): DriverFigure {
     for (const a of arms) poseArm(a, handRad, liftM);
   };
   update(0, 0);
-  group.visible = bodyShown;
-  figures.add(group);
+  if (coarse) {
+    // Opponents are never governed by the player's "Driver hands" onboard toggle (matching ported-driver.ts)
+    group.visible = true;
+  } else {
+    group.visible = bodyShown;
+    figures.add(group);
+  }
 
   return {
     group,

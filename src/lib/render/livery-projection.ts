@@ -87,6 +87,12 @@ export const F1_PROJECTION = {
     yMax: 0.46,
     ySpan: 0.38,
   },
+  /** The front wing's flaps: faces beside the nose that look up, by the normal's height from (none) and to (all) */
+  fwFlap: {
+    absXMin: 0.2,
+    nyFrom: 0.25,
+    nyTo: 0.45,
+  },
   haloInner: {
     yMin: 0.8,
     zMin: -0.06,
@@ -210,6 +216,9 @@ export interface F1PointProjection {
   readonly side: F1SlotProjection;
   readonly end: F1SlotProjection;
   readonly haloInnerOverride: boolean;
+  readonly haloFrontOverride: boolean;
+  /** How far the side and front views give way to the top view on the front wing's flaps (0..1) */
+  readonly flapTop: number;
   readonly midCarRearFade: number;
   readonly weights: {
     readonly wx: number;
@@ -253,10 +262,11 @@ export function projectF1Point(
   const sideSample = f1ProjectToPanel(sidePanel, lx, ly, lz);
 
   const halo = F1_PROJECTION.haloInner;
-  const haloInnerOverride =
-    ly > halo.yMin && lz > halo.zMin && lz < halo.zMax && Math.abs(lx) < halo.absXMax && nx * lx < 0;
+  const onHalo = ly > halo.yMin && lz > halo.zMin && lz < halo.zMax && Math.abs(lx) < halo.absXMax;
+  const haloInnerOverride = onHalo && nx * lx < 0;
 
   const isRear = nz < 0;
+  const haloFrontOverride = onHalo && !isRear;
   const endPanel: F1PanelId = isRear ? "rear" : "front";
   const endSample = f1ProjectToPanel(endPanel, lx, ly, lz);
 
@@ -264,6 +274,8 @@ export function projectF1Point(
   const midCarRearFade = isRear
     ? smoothstep(rf.midCarZFrom, rf.midCarZTo, lz) * smoothstep(rf.midCarYFrom, rf.midCarYTo, ly)
     : 0;
+  const flap = F1_PROJECTION.fwFlap;
+  const flapTop = lz > fw.zMinTrigger && Math.abs(lx) > flap.absXMin ? smoothstep(flap.nyFrom, flap.nyTo, ny) : 0;
 
   const wp = F1_PROJECTION.weights;
   const wx = Math.pow(Math.abs(nx), wp.xPower);
@@ -278,9 +290,9 @@ export function projectF1Point(
     wz = Math.max(wz, wp.rearWingWzMin);
   }
   const wSum = Math.max(wx + wy + wz, 1e-4);
-  const wTop = wy / wSum;
-  const wSide = wx / wSum;
-  const wEnd = wz / wSum;
+  const wTop = (wy + (wx + wz) * flapTop) / wSum;
+  const wSide = (wx * (1 - flapTop)) / wSum;
+  const wEnd = (wz * (1 - flapTop)) / wSum;
 
   const panelWeights: Partial<Record<F1PanelId, number>> = {};
   const addWeight = (panel: F1PanelId, w: number) => {
@@ -293,7 +305,7 @@ export function projectF1Point(
     addWeight("rear", wEnd * (1 - midCarRearFade));
     addWeight("top", wEnd * midCarRearFade);
   } else {
-    addWeight("front", wEnd);
+    addWeight(haloFrontOverride ? "top" : "front", wEnd);
   }
 
   let dominantPanel: F1PanelId = "top";
@@ -310,6 +322,8 @@ export function projectF1Point(
     side: { panel: sidePanel, sample: sideSample },
     end: { panel: endPanel, sample: endSample },
     haloInnerOverride,
+    haloFrontOverride,
+    flapTop,
     midCarRearFade,
     weights: { wx, wy, wz, wTop, wSide, wEnd },
     panelWeights,
@@ -347,6 +361,7 @@ export function buildF1LiveryShaders(): F1LiveryShaderChunks {
   const b = p.bounds;
   const s = p.atlasSize;
   const fw = p.fwEndplate;
+  const flap = p.fwFlap;
   const halo = p.haloInner;
   const rf = p.rearFace;
   const ff = p.frontFace;
@@ -417,7 +432,8 @@ if ( uLiveryEnabled > 0.5 ) {
 
 \t// The halo's inner faces (above the cockpit rim, facing the car's centre line) would take the far side's panel and
 \t// its halo sponsor, squeezed onto the curved tube: they take the top view's colour, like the rest of the hoop
-\tif ( lp.y > ${glslFixed2(halo.yMin)} && lp.z > ${glslFixed2(halo.zMin)} && lp.z < ${glslFixed2(halo.zMax)} && abs( lp.x ) < ${glslFixed2(halo.absXMax)} && ln.x * lp.x < 0.0 ) {
+\tbool onHalo = lp.y > ${glslFixed2(halo.yMin)} && lp.z > ${glslFixed2(halo.zMin)} && lp.z < ${glslFixed2(halo.zMax)} && abs( lp.x ) < ${glslFixed2(halo.absXMax)};
+\tif ( onHalo && ln.x * lp.x < 0.0 ) {
 \t\tcolSide = colTop;
 \t}
 
@@ -435,6 +451,8 @@ if ( uLiveryEnabled > 0.5 ) {
 \t} else {
 \t\tvec2 uvFront = vec2( ( lp.x - (${glslFixed2(b.xMin)}) ) / ${glslFixed2(b.xSpan)}, ( ${glslFixed2(ff.yMax)} - lp.y ) / ${glslFixed2(ff.ySpan)} );
 \t\tcolEnd = texture2D( uLiveryAtlas, f1AtlasClamp( uvFront, vec2( ${glslNum(frontRect.x / s)}, ${glslNum(frontRect.y / s)} ), vec2( ${glslNum(frontRect.w / s)}, ${glslNum(frontRect.h / s)} ) ) ).rgb;
+\t\t// The front view ends at the cowl: the hoop above it, facing forward, takes the top view's colour
+\t\tif ( onHalo ) colEnd = colTop;
 \t}
 
 \t// Sharp tri-orthographic weights so top/side/rear text stays crisp without ghosting
@@ -446,6 +464,11 @@ if ( uLiveryEnabled > 0.5 ) {
 \t\twz = max( wz, ${glslNum(w.rearWingWzMin)} );
 \t}
 \tvec3 livCol = ( colTop * wy + colSide * wx + colEnd * wz ) / max( wx + wy + wz, 1e-4 );
+\t// The front wing's flaps lean inwards and forwards, so the nose's flank and the endplate's sponsor came out smeared
+\t// over them: what looks up out there takes the top view's colour
+\tif ( lp.z > ${glslFixed2(fw.zMinTrigger)} && abs( lp.x ) > ${glslFixed2(flap.absXMin)} ) {
+\t\tlivCol = mix( livCol, colTop, smoothstep( ${glslFixed2(flap.nyFrom)}, ${glslFixed2(flap.nyTo)}, ln.y ) );
+\t}
 \tdiffuseColor.rgb = livCol;
 
 \t// Detect exposed dark carbon regions (linear max channel < 0.028) for subtle 2x2 twill sheen modulation
@@ -490,6 +513,12 @@ export interface PortedProjectionProfile {
   readonly splitterMinZ: number;
   /** Flip interpolated normals on back-facing fragments (`!gl_FrontFacing`) for double-sided GLBs with inverted faces */
   readonly flipBackfacing?: boolean;
+  /**
+   * Atlas pixels no surface of the model reads, where a livery that asks for it (`CarSkin.wingPanel`) draws its rear wing's
+   * top: the wing zone (z below `wingRearZ`, y above `wingMinY`) reads it in place of the top panel, whose texels it shares
+   * with the boot lid below. Across: the top panel's v (the car's width); down: min z (0) to `wingRearZ` (1)
+   */
+  readonly wingPanel?: AtlasPanelRect;
 }
 
 /** Shared 2048x2048 5-panel atlas layout and blend parameters for ported GT3 and LMDh bodywork */
@@ -582,15 +611,27 @@ export interface PortedPointProjection {
   readonly dominantPanel: PortedPanelId;
 }
 
+/** The wing zone's raw (unclamped) uv in the profile's `wingPanel`: across the car's width, then from min z to `wingRearZ` */
+export function portedWingPanelRawUv(
+  x: number,
+  z: number,
+  profile: Pick<PortedProjectionProfile, "min" | "max" | "wingRearZ">
+): [number, number] {
+  const spanX = Math.max(profile.max[0] - profile.min[0], 0.001);
+  return [(profile.max[0] - x) / spanX, (z - profile.min[2]) / Math.max(profile.wingRearZ - profile.min[2], 0.001)];
+}
+
 /**
  * Evaluates the exact ported tri-orthographic projection math for a car-space point and normal,
- * matching `PORTED_FRAGMENT_MAP` in `ported-procedural-livery.ts`.
+ * matching `PORTED_FRAGMENT_MAP` in `ported-procedural-livery.ts`. `wingPanel`: the livery draws its wing in the
+ * profile's `wingPanel` (`CarSkin.wingPanel`)
  */
 export function projectPortedPoint(
   pos: readonly [number, number, number],
   nrm: readonly [number, number, number],
   profile: PortedProjectionProfile,
-  frontFacing = true
+  frontFacing = true,
+  wingPanel = false
 ): PortedPointProjection {
   const [lx, ly, lz] = pos;
   const nLen = Math.hypot(nrm[0], nrm[1], nrm[2]);
@@ -599,7 +640,10 @@ export function projectPortedPoint(
   const ny = (nLen > 1e-12 ? nrm[1] / nLen : 1) * nSign;
   const nz = (nLen > 1e-12 ? nrm[2] / nLen : 0) * nSign;
 
-  const topSample = portedProjectToPanel("top", lx, ly, lz, profile);
+  const inWingPanel = wingPanel && profile.wingPanel !== undefined && lz < profile.wingRearZ && ly > profile.wingMinY;
+  const topSample = inWingPanel
+    ? clampToAtlasPanel(...portedWingPanelRawUv(lx, lz, profile), profile.wingPanel!, PORTED_PROJECTION.atlasSize, PORTED_PROJECTION.padPx)
+    : portedProjectToPanel("top", lx, ly, lz, profile);
   const sidePanel: PortedPanelId = nx >= 0 ? "left" : "right";
   const sideSample = portedProjectToPanel(sidePanel, lx, ly, lz, profile);
   const endPanel: PortedPanelId = nz < 0 ? "rear" : "front";
@@ -689,6 +733,8 @@ uniform float uProcHoodMinY;
 uniform float uProcSplitterMaxY;
 uniform float uProcSplitterMinZ;
 uniform float uProcFlipBackfacing;
+uniform vec4 uProcWingPanel;
+uniform float uProcWingPanelOn;
 varying vec3 vProcPos;
 varying vec3 vProcNrm;
 
@@ -717,6 +763,11 @@ if ( uProcEnabled > 0.5 ) {
 \t// 1) TOP panel: rect (0, 0, 1.0, ${topRect.h}/${s} = ${glslNum(topRect.h / s)})
 \tvec2 uvTop = vec2( ( lp.z - uProcMin.z ) / span.z, ( uProcMax.x - lp.x ) / span.x );
 \tvec3 colTop = texture2D( uProcAtlas, procAtlasClamp( uvTop, vec2( ${glslNum(topRect.x / s)}, ${glslNum(topRect.y / s)} ), vec2( ${glslNum(topRect.w / s)}, ${glslNum(topRect.h / s)} ) ) ).rgb;
+\t// A livery that draws its rear wing in the profile's wing panel: the wing reads it, not the boot lid's texels below
+\tif ( uProcWingPanelOn > 0.5 && lp.z < uProcWingRearZ && lp.y > uProcWingMinY ) {
+\t\tvec2 uvWing = vec2( uvTop.y, ( lp.z - uProcMin.z ) / max( uProcWingRearZ - uProcMin.z, 0.001 ) );
+\t\tcolTop = texture2D( uProcAtlas, procAtlasClamp( uvWing, uProcWingPanel.xy, uProcWingPanel.zw ) ).rgb;
+\t}
 
 \t// 2) LEFT (+X) and RIGHT (-X) SIDE panels
 \tvec3 colSide;
@@ -1344,8 +1395,8 @@ export function projectF1UnfoldPoint(
   const isFwEndplate = lz > fw.zMinTrigger && Math.abs(lx) > fw.absXMinTrigger;
   const appendage = isFwEndplate ? 0 : smoothstep(F1_UNFOLD.appendageFrom, F1_UNFOLD.appendageTo, s.aboveBody);
   const halo = F1_PROJECTION.haloInner;
-  const haloInnerOverride =
-    ly > halo.yMin && lz > halo.zMin && lz < halo.zMax && Math.abs(lx) < halo.absXMax && nx * lx < 0;
+  const onHalo = ly > halo.yMin && lz > halo.zMin && lz < halo.zMax && Math.abs(lx) < halo.absXMax;
+  const haloInnerOverride = onHalo && nx * lx < 0;
 
   const isRear = nz < 0;
   const rf = F1_PROJECTION.rearFace;
@@ -1377,6 +1428,8 @@ export function projectF1UnfoldPoint(
   if (isRear) {
     add("rear", wEnd * (1 - midCarRearFade), f1UnfoldProjectToPanel("rear", lx, ly, lz));
     add("body", wEnd * midCarRearFade, topSample);
+  } else if (onHalo) {
+    add("body", wEnd, topSample);
   } else {
     add("front", wEnd, f1UnfoldProjectToPanel("front", lx, ly, lz));
   }
@@ -1467,7 +1520,8 @@ if ( uLiveryEnabled > 0.5 ) {
 \t}
 
 \t// The halo's inner faces take the body area's colour, like the rest of the hoop
-\tif ( lp.y > ${glslFixed2(halo.yMin)} && lp.z > ${glslFixed2(halo.zMin)} && lp.z < ${glslFixed2(halo.zMax)} && abs( lp.x ) < ${glslFixed2(halo.absXMax)} && ln.x * lp.x < 0.0 ) {
+\tbool onHalo = lp.y > ${glslFixed2(halo.yMin)} && lp.z > ${glslFixed2(halo.zMin)} && lp.z < ${glslFixed2(halo.zMax)} && abs( lp.x ) < ${glslFixed2(halo.absXMax)};
+\tif ( onHalo && ln.x * lp.x < 0.0 ) {
 \t\tcolSide = colTop;
 \t}
 
@@ -1481,6 +1535,7 @@ if ( uLiveryEnabled > 0.5 ) {
 \t} else {
 \t\tvec2 uvFront = vec2( ( lp.x - (${glslFixed2(b.xMin)}) ) / ${glslFixed2(b.xSpan)}, ( ${glslFixed2(ff.yMax)} - lp.y ) / ${glslFixed2(ff.ySpan)} );
 \t\tcolEnd = texture2D( uLiveryAtlas, f1AtlasClamp( uvFront, ${rect(frontRect)} ) ).rgb;
+\t\tif ( onHalo ) colEnd = colTop;
 \t}
 
 \tfloat wx = pow( abs( ln.x ), ${glslNum(w.xPower)} );
@@ -1512,9 +1567,9 @@ export function f1LiveryTaps(pos: readonly [number, number, number], nrm: readon
   const p = projectF1Point(pos, nrm);
   const w = p.weights;
   const isRear = p.end.panel === "rear";
-  const topW = w.wTop + (p.haloInnerOverride ? w.wSide : 0) + (isRear ? w.wEnd * p.midCarRearFade : 0);
+  const topW = w.wTop + (p.haloInnerOverride ? w.wSide : 0) + (isRear ? w.wEnd * p.midCarRearFade : p.haloFrontOverride ? w.wEnd : 0);
   const sideW = p.haloInnerOverride ? 0 : w.wSide;
-  const endW = isRear ? w.wEnd * (1 - p.midCarRearFade) : w.wEnd;
+  const endW = isRear ? w.wEnd * (1 - p.midCarRearFade) : p.haloFrontOverride ? 0 : w.wEnd;
   return [
     [p.top.sample.u, p.top.sample.v, topW],
     [p.side.sample.u, p.side.sample.v, sideW],

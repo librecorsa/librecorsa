@@ -4,6 +4,7 @@ import React from "react";
 import type { CarTelemetry } from "@/types/f1";
 import { FlagIcon } from "@/components/ui/badges/FlagIcon";
 import { Icon } from "@/components/ui/icons/Icon";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { getActivePointToPoint } from "@/lib/track-data";
 import { atShiftPoint, formatDeltaFit, formatLapClock, formatLapTime, formatSpeed, speedUnit } from "../hud-format";
@@ -66,6 +67,7 @@ const Cluster: React.FC<{
   // ±1 s fills a side of the bar, as on Blade
   const side = known ? Math.min(1, Math.abs(deltaS)) : 0;
   const race = t.race;
+  const roam = onFreeRoamMap();
   const racing = race && race.phase !== "lights";
   // A timed race: its time left instead, on the grid too
   const counter = race
@@ -99,7 +101,13 @@ const Cluster: React.FC<{
         <div role="img" aria-label={w.gear(gear)} className={`grid place-items-center text-lc-void ${shift ? "bg-lc-cyan" : "bg-lc-volt"}`}>
           <b className="lc-disp text-[60px] leading-none">{gear}</b>
         </div>
-        <div className="flex flex-col items-start justify-center gap-1.5 pl-4">
+        {/* No lap to compare with on a free-roam map: the revs have the delta's place */}
+        {roam ? (
+          <div className="flex flex-col items-start justify-center gap-1.5 pl-4">
+            <span className={LBL}>{w.rpm}</span>
+            <span className={`${VAL} text-[24px] tracking-[-0.02em]`}>{Math.round(t.rpm)}</span>
+          </div>
+        ) : <div className="flex flex-col items-start justify-center gap-1.5 pl-4">
           <span className={LBL}>{w.deltaBest}</span>
           <span className={`${VAL} text-[24px] tracking-[-0.02em] whitespace-nowrap ${!known ? "text-lc-slate" : deltaS <= 0 ? "text-lc-gain" : "text-lc-loss"}`}>
             {known ? formatDeltaFit(deltaS) : "--.---"}
@@ -115,14 +123,18 @@ const Cluster: React.FC<{
               <i className="absolute -top-[3px] left-1/2 h-2.5 w-px bg-lc-fog" />
             </div>
           ) : null}
-        </div>
+        </div>}
       </div>
 
       {/* The lap: its clock (crimson once cut), the position in a race or the best lap outside one, the lap count */}
-      <div className={`grid h-7 grid-cols-3 border-t border-white/7 ${DEEP}`}>
+      {roam ? (
+        <div className={`flex h-7 items-center justify-center border-t border-white/7 ${DEEP}`}>
+          <span className={`${STRIP} uppercase`}>{counter}</span>
+        </div>
+      ) : <div className={`grid h-7 grid-cols-3 border-t border-white/7 ${DEEP}`}>
         <span className={`${STRIP} ${lapInvalid ? "text-lc-loss" : ""}`} aria-label={lapInvalid ? `${w.lapTime} · ${w.invalid}` : w.lapTime}>
           {lapInvalid ? <Icon name="trackLimits" size="xs" className="size-3" /> : null}
-          {formatLapClock(t)}
+          <span>{formatLapClock(t)}</span>
         </span>
         {race ? (
           <span className={`${STRIP} justify-center`} aria-label={w.positionOf(race.position, race.fieldSize)}>
@@ -140,7 +152,7 @@ const Cluster: React.FC<{
           {race && !racing ? <span dir="auto">{counter}</span> : counter}
           {racing && race.totalLaps ? <span className={SLATE_SUFFIX}>/ {race.totalLaps}</span> : null}
         </span>
-      </div>
+      </div>}
     </div>
   );
 };

@@ -2,23 +2,18 @@
   "screen": {
     "title": "Einstellungen",
     "dialogLabel": "Einstellungen",
-    "detailLabel": "Wie viele Einstellungen angezeigt werden",
-    "simple": "Einfach",
-    "advanced": "Erweitert",
     "close": "Schließen",
     "categoriesLabel": "Einstellungskategorien",
     "sectionsLabel": "Bereiche von {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Hier keine erweiterten Einstellungen",
-    "moreInAdvanced": "Mehr Einstellungen unter Erweitert",
-    "steeringInAdvanced": "Lenkhilfe ist unter Erweitert",
     "categories": {
       "driving": "Fahren",
       "controls": "Steuerung",
       "ffb": "Force Feedback",
       "display": "Anzeige",
       "audio": "Audio",
-      "profile": "Profil"
+      "profile": "Profil",
+      "wheel": "Lenkrad & FFB"
     },
     "tabs": {
       "driving": {
@@ -40,6 +35,7 @@
         "hud": "HUD",
         "camera": "Kamera",
         "interface": "Oberfläche",
+        "desktop": "Desktop-App",
         "screens": "Bildschirme"
       },
       "audio": {
@@ -56,10 +52,17 @@
       "change": "Ändern",
       "tabs": "Tabs",
       "resetRow": "Zeile zurücksetzen",
-      "showAdvanced": "Erweitert zeigen",
-      "showSimple": "Einfach zeigen",
       "back": "Zurück"
-    }
+    },
+    "search": "Einstellungen suchen",
+    "instruments": "Instrumente",
+    "timing": "Zeiten und Daten",
+    "presentation": "Rennpräsentation",
+    "performance": "Leistung",
+    "imageQuality": "Bildqualität",
+    "steeringPedals": "Lenkung und Pedale",
+    "desktopLayouts": "Desktop-Layouts",
+    "touchHud": "Touch-HUD"
   },
   "field": {
     "resetRow": "{setting} auf Standard zurücksetzen",
@@ -67,8 +70,7 @@
     "resetTitle": "{card} zurücksetzen?",
     "resetConfirm": "Zurücksetzen",
     "resetBody": "Setzt {what} auf Standard zurück.",
-    "resetBodyDefault": "Setzt diese Einstellungen auf Standard zurück.",
-    "showAdvanced": "Erweitert zeigen"
+    "resetBodyDefault": "Setzt diese Einstellungen auf Standard zurück."
   },
   "values": {
     "off": "Aus",
@@ -82,7 +84,16 @@
     "triggerPedals": "Benötigt Trigger-Pedale",
     "touchScreen": "Benötigt einen Touchscreen",
     "mouseSteer": "Benötigt Mauslenkung",
-    "mousePedals": "Benötigt Mauspedale"
+    "mousePedals": "Benötigt Mauspedale",
+    "keysAndTouchButtons": "Nur für Tasten und Touch-Tasten",
+    "carsOwnAids": "Nicht mit TC & ABS „{preset}“",
+    "tcOff": "Wirkt bei ausgeschalteter TC",
+    "absOff": "Wirkt bei ausgeschaltetem ABS",
+    "tcOrAbsOff": "Wirkt ohne TC oder ABS",
+    "needsPedalHelp": "Benötigt {throttle} oder {brake}",
+    "padStickOnly": "Nur für den Controller-Stick",
+    "phoneTiltSteers": "Die Handy-Neigung lenkt",
+    "needsPadAssist": "Benötigt {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +203,14 @@
       "hint": "Kuppelt für dich, so geht der Motor nie aus · Aus: manuelle Kupplung. Ältere Rennautos mit Kupplungspedal würgen ab, sobald du mit eingelegtem Gang ohne Kupplung anhältst",
       "off": {
         "gearbox": "Benötigt Schaltgetriebe",
-        "wheel": "Kupplung belegen unter Steuerung > Lenkrad",
+        "wheel": "Kupplung belegen unter Lenkrad & FFB > Lenkrad",
         "controller": "Kupplung belegen unter Steuerung > Controller",
         "touch": "Mit Touch-Steuerung nicht verfügbar",
         "keyboard": "Kupplung belegen unter Steuerung > Tastatur"
       },
       "overridden": {
         "gearbox": "Vorübergehend überschrieben (benötigt Schaltgetriebe); zum Wiederherstellen des Standards einschalten",
-        "wheel": "Vorübergehend überschrieben (Kupplung belegen unter Steuerung > Lenkrad); zum Wiederherstellen des Standards einschalten",
+        "wheel": "Vorübergehend überschrieben (Kupplung belegen unter Lenkrad & FFB > Lenkrad); zum Wiederherstellen des Standards einschalten",
         "controller": "Vorübergehend überschrieben (Kupplung belegen unter Steuerung > Controller); zum Wiederherstellen des Standards einschalten",
         "touch": "Vorübergehend überschrieben (mit Touch-Steuerung nicht verfügbar); zum Wiederherstellen des Standards einschalten",
         "keyboard": "Vorübergehend überschrieben (Kupplung belegen unter Steuerung > Tastatur); zum Wiederherstellen des Standards einschalten"
@@ -207,7 +218,7 @@
     },
     "gamepadAssist": {
       "label": "Controller-Lenkhilfe",
-      "hint": "Begrenzt den Einschlag auf den Grip der Vorderreifen und fängt Rutscher ab"
+      "hint": "Begrenzt den Einschlag auf den Grip der Vorderreifen und fängt Rutscher ab. Aus: nur weniger Einschlag, je schneller du fährst"
     },
     "exitAssist": {
       "label": "Gashilfe",
@@ -216,9 +227,6 @@
     "brakeAssist": {
       "label": "Bremshilfe",
       "hint": "Dosiert die Bremse beim Blockieren (Tastatur, ABS aus)"
-    },
-    "realism": {
-      "label": "Simulationsrealismus"
     },
     "launch": {
       "label": "Startmethode"
@@ -283,6 +291,10 @@
     "steerReturnS": {
       "label": "Lenkrückstellung"
     },
+    "steerSensitivity": {
+      "label": "Lenkempfindlichkeit",
+      "hint": "Niedriger lenkt beim Antippen einer Taste sanfter ein"
+    },
     "halfThrottle": {
       "label": "Halbgas"
     },
@@ -309,8 +321,17 @@
       "label": "Gaskurve",
       "hint": "Über 1 werden kleine Eingaben weicher"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Bremskurve",
+      "hintCar": "Auf die Bremsen dieses Autos abgestimmt",
+      "hintStandard": "Die Standardkurve für alle Autos",
+      "options": {
+        "car": "Fahrzeug",
+        "custom": "Eigene"
+      }
+    },
+    "brakeGamma": {
+      "label": "Eigene Bremskurve",
       "hint": "Über 1 wird leichtes Bremsen weicher"
     },
     "stickPedalDeadzone": {
@@ -512,18 +533,22 @@
     "quality": {
       "label": "Qualität",
       "options": {
+        "verylow": "Sehr niedrig",
         "low": "Niedrig",
         "medium": "Mittel",
         "high": "Hoch",
-        "ultra": "Ultra (Beta)"
+        "ultra": "Ultra (Beta)",
+        "custom": "Eigene"
       },
       "details": {
+        "verylow": "Weniger auf dem Bildschirm, keine Bildschirmeffekte",
         "low": "Keine Schatten oder Bloom, niedrigere Auflösung",
         "medium": "Schatten, kein Bloom",
         "mediumTouch": "Schatten, kein Bloom oder MSAA",
         "high": "Alle Effekte",
         "highTouch": "Alle Effekte außer MSAA",
-        "ultra": "Die Effekte von Hoch über WebGPU"
+        "ultra": "Die Effekte von Hoch über WebGPU",
+        "custom": "Jede Funktion selbst einstellen"
       },
       "weakHigh": "Dieser Grafikchip schafft Hoch nur langsam: Niedrig passt zu ihm.",
       "weakUltra": "Dieser Grafikchip schafft Ultra nur langsam: Niedrig passt zu ihm.",
@@ -550,15 +575,21 @@
     },
     "sharpen": {
       "label": "Schärfen",
-      "hint": "Schärft Kanten und Asphalt nach dem Skalieren"
+      "hint": "Schärft Kanten und Asphalt nach dem Skalieren",
+      "offVeryLow": "Nicht bei Sehr niedrig"
     },
     "fpsCap": {
       "label": "Bildrate",
       "hint": "Unbegrenzt folgt der Bildwiederholrate deines Bildschirms. 30 fps verringert die Wärmeentwicklung am Handy",
       "options": {
         "full": "Unbegrenzt",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Eigene"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Eigenes Limit",
+      "hint": "Am ruhigsten wirkt ein Limit, durch das sich die Bildwiederholrate deines Bildschirms teilen lässt, etwa 72 oder 48 bei 144 Hz."
     },
     "autoQuality": {
       "label": "Automatische Qualität",
@@ -573,8 +604,8 @@
       "off": "Benötigt automatische Qualität"
     },
     "driverBody": {
-      "label": "Fahrerkörper",
-      "hint": "In den Ansichten aus dem Auto. Von außen, im Replay und im Trackside-TV ist der Fahrer immer zu sehen."
+      "label": "Fahrerhände",
+      "hint": "Zeigt Hände und Arme des Fahrers am Lenkrad in den Ansichten aus dem Auto. Von außen, im Replay und im Trackside-TV ist der Fahrer immer zu sehen."
     },
     "carMirrors": {
       "label": "Spiegel",
@@ -615,6 +646,22 @@
     "raceEventCards": {
       "label": "Renn-Ereigniskarten",
       "hint": "In KI-Rennen: eine Fahrerkarte, wenn ein Auto gewinnt, die Führung übernimmt, die schnellste Runde fährt, an die Box kommt oder ausscheidet, und ein Balken zu einem engen Duell mit Prognose."
+    },
+    "noticeSize": {
+      "label": "Rennhinweise",
+      "hint": "Kompakt zeigt Hinweise zu Streckenlimits, Flaggen und Strafen als eine schmale Zeile ohne Detailzeile an.",
+      "options": {
+        "full": "Vollständig",
+        "compact": "Kompakt"
+      }
+    },
+    "raceMessages": {
+      "label": "Rennmeldungen",
+      "hint": "Nur Strafen blendet Hinweise zu gelben und grünen Flaggen, „Strecke frei“ sowie den Hinweis beim Verlassen der Strecke aus. Strafen, Verwarnungen, blaue Flaggen und Disqualifikationen werden immer angezeigt.",
+      "options": {
+        "all": "Alle",
+        "penalties": "Nur Strafen"
+      }
     },
     "boardWidget": {
       "label": "Bestenliste",
@@ -668,6 +715,11 @@
         "natural": "Natürlich",
         "static": "Fixiert"
       }
+    },
+    "haloPillar": {
+      "label": "Halo-Strebe",
+      "hint": "Die Strebe vor dir in den Onboard-Ansichten des LC26 und LC25",
+      "offCar": "Nur LC26 und LC25"
     },
     "wheelScreen": {
       "label": "Lenkradbildschirm",
@@ -774,6 +826,29 @@
     "replayMusic": {
       "label": "Musik bei Ergebnis & Replay"
     },
+    "uiSound": {
+      "label": "Menü-Sounds",
+      "hint": "Leise Klänge beim Navigieren durch die Menüs. Nie während der Fahrt.",
+      "off": "Menü-Sounds sind aus"
+    },
+    "uiSoundSet": {
+      "label": "Sound-Set",
+      "options": {
+        "felt": "Sanftes Klavier",
+        "desk": "Schreibtisch",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Ein echtes Klavier, sanft gespielt",
+        "desk": "Tippen, Klicken und Schalter, keine Töne",
+        "marimba": "Eine echte Marimba mit weichen Schlägeln",
+        "synth": "Sanfte Glasglocken, vom Spiel selbst erzeugt"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Menü-Lautstärke"
+    },
     "autoUpload": {
       "label": "Bestzeiten automatisch hochladen"
     },
@@ -844,7 +919,8 @@
     },
     "radialBlur": {
       "label": "Radiale Unschärfe",
-      "hint": "Verwischt die Bildränder bei hohem Tempo von der Mitte nach außen."
+      "hint": "Verwischt die Bildränder bei hohem Tempo von der Mitte nach außen.",
+      "offVeryLow": "Nicht bei Sehr niedrig"
     },
     "cameraShake": {
       "label": "Kamerawackeln",
@@ -881,9 +957,15 @@
       "label": "Controller-Eingabeereignisse",
       "hint": "Liest Controller über Chromes Eingabeereignisse, wo vorhanden (hinter einem Flag oder Test). Gleiche Werte, manchmal aktueller."
     },
-    "showFps": {
-      "label": "Bildratenanzeige",
-      "hint": "Bilder pro Sekunde oben rechts während der Fahrt"
+    "perfOverlay": {
+      "label": "Leistungsanzeige",
+      "hint": "Bildrate und Bildzeit während der Fahrt; Mittel zeigt zusätzlich einen Verlauf, Erweitert, wofür die Zeit gebraucht wird",
+      "options": {
+        "off": "Aus",
+        "basic": "Einfach",
+        "medium": "Mittel",
+        "advanced": "Erweitert"
+      }
     },
     "gtLike": {
       "order": {
@@ -1155,6 +1237,69 @@
         "label": "Kurvennavigation",
         "hint": "Aktueller Sektor, Kurvennummer und -name sowie Streckenneigung."
       }
+    },
+    "screenEffects": {
+      "label": "Bildschirmeffekte",
+      "hint": "Aus zeichnet direkt auf den Bildschirm: keine Kantenglättung, kein detaillierter Himmel, kein Leuchten",
+      "ultra": "Bei Ultra immer an",
+      "views": "Bei drei Bildschirmen und VR immer an",
+      "needed": "Benötigt Bildschirmeffekte"
+    },
+    "smoothing": {
+      "label": "Kantenglättung",
+      "options": {
+        "basic": "Einfach",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Schatten",
+      "hint": "Die eigenen Schattenformen der Autos ändern sich mit der nächsten Strecke",
+      "options": {
+        "off": "Aus",
+        "hard": "Hart",
+        "soft": "Weich"
+      }
+    },
+    "sky": {
+      "label": "Himmel und Wolken",
+      "options": {
+        "simple": "Einfach",
+        "real": "Echter Himmel",
+        "clouds": "Detaillierte Wolken"
+      }
+    },
+    "reflections": {
+      "label": "Autospiegelungen",
+      "options": {
+        "off": "Aus",
+        "medium": "Mittel",
+        "high": "Hoch"
+      }
+    },
+    "glow": {
+      "label": "Leuchten und Abschattung",
+      "hint": "Abschattung dunkelt Ecken ab, Leuchten lässt Helles strahlen",
+      "options": {
+        "off": "Aus",
+        "shading": "Abschattung",
+        "on": "Beides"
+      }
+    },
+    "crowds": {
+      "label": "Zuschauer und Streckenposten",
+      "hint": "Menschen auf den Tribünen und an den Posten"
+    },
+    "trackside": {
+      "label": "Details am Streckenrand",
+      "hint": "Minimum lichtet Bäume und Drumherum sofort. Zurückgestellt ist mit der nächsten geladenen Strecke wieder alles da.",
+      "options": {
+        "minimum": "Minimum",
+        "low": "Niedrig",
+        "medium": "Mittel",
+        "high": "Hoch"
+      }
     }
   },
   "driving": {
@@ -1225,10 +1370,15 @@
       "ultraLeaving": "Noch mit Ultra",
       "ultraLeavingHint": "„Jetzt wechseln“ startet diese Fahrt mit WebGL neu.",
       "ultraLeavingLater": "Die neue Stufe startet mit WebGL, sobald du das Auto verlässt.",
+      "graphicsWaiting": "Grafik wartet auf den Wechsel",
+      "graphicsWaitingHint": "„Jetzt wechseln“ startet diese Fahrt mit der neuen Einstellung neu.",
+      "graphicsWaitingLater": "Die neue Einstellung gilt, sobald du das Auto verlässt.",
       "switchNow": "Jetzt wechseln",
       "ultraOnWebGL": "Ultra läuft als Hoch",
       "ultraOnWebGLHint": "WebGPU ist in diesem Browser kürzlich fehlgeschlagen, daher zeichnet das Spiel mit WebGL.",
-      "tryAgain": "Erneut versuchen"
+      "tryAgain": "Erneut versuchen",
+      "customTitle": "Eigene Grafik",
+      "customHint": "Geht von {preset} aus. Die automatische Qualität kann sie trotzdem senken."
     },
     "hud": {
       "title": "Was das HUD zeigt",
@@ -1285,8 +1435,105 @@
       "extraDescription": "Optionale Technik-Widgets für G-Kraft, Reifendrücke, Radlast, Fahrwerk, Hybridleistung und Boxenstopps."
     }
   },
+  "desktop": {
+    "window": "Fenster",
+    "windowNote": "Wie die Desktop-App ihr Fenster öffnet. Änderungen gelten beim nächsten Öffnen.",
+    "mode": "Fenstermodus",
+    "modeHint": "Vollbild ist ein randloses Fenster über den ganzen Bildschirm: Chromium hat kein exklusives Vollbild.",
+    "modes": {
+      "windowed": "Im Fenster",
+      "maximized": "Maximiert",
+      "fullscreen": "Vollbild"
+    },
+    "screen": "Bildschirm",
+    "screenHint": "Der Bildschirm, auf dem sich das Fenster öffnet.",
+    "screenAsk": "Um deine Bildschirme aufzulisten, fragt der Browser einmal, ob LibreCorsa sie sehen darf.",
+    "screenDenied": "Der Zugriff auf deine Bildschirme wurde abgelehnt, daher kann hier kein Bildschirm gewählt werden.",
+    "screenFind": "Bildschirme suchen",
+    "screenAuto": "Automatisch",
+    "screenMain": "Hauptbildschirm",
+    "screenSaved": "Gespeicherter Bildschirm",
+    "screenNumber": "Bildschirm {number}",
+    "uncapped": "Unbegrenzte Bildrate",
+    "uncappedHint": "Zeichnet so viele Bilder, wie die GPU schafft, ohne VSync. Braucht mehr Strom, und das Bild kann reißen.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Startet Chrome mit WebGPU, das die Qualität Ultra nutzt. Chrome unter Linux hat es standardmäßig aus.",
+    "fixedByOption": "Für diesen Start durch eine Befehlszeilenoption festgelegt.",
+    "restartLabel": "Fenster neu starten, um anzuwenden",
+    "restartHint": "Schließt das Fenster und öffnet es mit diesen Einstellungen neu.",
+    "restartPending": "Gespeichert. Starte das Fenster neu, um es anzuwenden.",
+    "restartNoWindow": "Das Spiel läuft in deinem Standardbrowser, daher kann die App es nicht neu öffnen. Änderungen gelten beim nächsten Start.",
+    "restart": "Fenster neu starten",
+    "restartTitle": "Fenster neu starten?",
+    "restartBody": "Das Fenster schließt sich und öffnet sich mit diesen Einstellungen neu. Eine laufende Fahrt oder ein offener Raum endet.",
+    "notNow": "Nicht jetzt",
+    "restartFailed": "Fenster konnte nicht neu gestartet werden: {error}",
+    "saveFailed": "Speichern fehlgeschlagen: {error}",
+    "ffb": "Force Feedback",
+    "ffbNote": "Für ein Lenkrad, dessen Force Feedback die Desktop-App selbst steuert (der Status zeigt es an).",
+    "playout": "500-Hz-Force-Feedback",
+    "playoutHint": "Schickt dem Lenkrad die Kraft jedes Physikschritts, 500-mal pro Sekunde, statt nur die neueste jedes Bildes: feinere Details, etwa ein Bild später. Ich teste es noch, deshalb ist es zunächst aus.",
+    "matchRotation": "Lenkwinkel des Autos übernehmen",
+    "matchRotationHint": "Wenn die Lenkung des Autos weniger weit dreht als dein Lenkrad, stoppt dein Lenkrad dort, wo das des Autos stoppt; nach der Fahrt gilt wieder deine eigene Rotation. Die Lenkung bleibt genauso direkt. Klassische Logitech-Lenkräder: G25, G27, G29, G923 für PlayStation, Driving Force GT.",
+    "matchRotationNow": "Dein Lenkrad steht jetzt auf den {deg}° des Autos.",
+    "telemetry": "Telemetrie-Logs",
+    "telemetryNote": "Jeder gefahrene Stint wird als MoTeC-i2-Log (.ld- und .ldx-Dateien) in Dokumente/LibreCorsa/Telemetry gespeichert.",
+    "telemetrySave": "Telemetrie-Logs speichern",
+    "telemetrySaveHint": "Ein Stint reicht vom Losfahren bis zur Boxengasse, bis du die Fahrt verlässt oder die App schließt. Tempo, Eingaben, Reifen und Fahrwerk 100-mal pro Sekunde, die Lenkkraft 500-mal pro Sekunde. Dein Profilname kommt nur hinein, wenn du ihn selbst gewählt hast.",
+    "telemetryFolder": "Telemetrie-Ordner",
+    "telemetryFolderHint": "Öffne ein Log in MoTeC i2 oder einem anderen Programm, das .ld-Dateien liest.",
+    "telemetryLast": "Zuletzt gespeichert: {file}",
+    "telemetryOpen": "Ordner öffnen",
+    "telemetryOpenFailed": "Der Ordner konnte nicht geöffnet werden: {error}",
+    "offline": "Offline spielen",
+    "offlineNote": "Speichert alle Autos, Strecken und die Musik auf diesem Computer, damit du ohne Verbindung spielen kannst. Was du schon geladen hast, bleibt ohnehin gespeichert.",
+    "offlineAll": "Alles herunterladen",
+    "offlineAllHint": "Lass LibreCorsa während des Downloads geöffnet. Wenn du es schließt, macht „Alles herunterladen“ beim nächsten Mal weiter.",
+    "offlineListing": "Dateien werden aufgelistet …",
+    "offlineChecking": "{done} von {total} Dateien geprüft",
+    "offlineDownloading": "{done} von {total} heruntergeladen",
+    "offlineDone": "Alles ist heruntergeladen.",
+    "offlineSomeFailed": "{count, plural, one {# Datei konnte nicht heruntergeladen werden.} other {# Dateien konnten nicht heruntergeladen werden.}}",
+    "offlineCancelled": "Abgebrochen. Was heruntergeladen wurde, bleibt gespeichert.",
+    "offlineUnreachable": "Angehalten: Die Website ist nicht erreichbar. Versuch es wieder, wenn du online bist.",
+    "offlineNoSpace": "Nicht genug Platz. Der Download braucht {size} und lässt mindestens {keep} frei. Auf dem Laufwerk sind {free} frei.",
+    "offlineDiskFailed": "Angehalten: Die Dateien konnten nicht gespeichert werden.",
+    "offlineStartedOffline": "LibreCorsa wurde offline gestartet, deshalb wird nichts heruntergeladen.",
+    "offlineUnread": "Einige Dateilisten konnten nicht gelesen werden. Starte „Alles herunterladen“ noch einmal, um den Rest zu holen.",
+    "offlineCancel": "Abbrechen",
+    "offlineResume": "Fortsetzen",
+    "offlineKept": "Heruntergeladene Inhalte",
+    "offlineKeptSize": "{size} auf diesem Computer",
+    "offlineKeptNone": "Noch nichts heruntergeladen",
+    "offlineRemove": "Heruntergeladene Inhalte entfernen",
+    "offlineBusy": "Warte, bis der Download fertig ist, oder brich ihn ab.",
+    "offlineConfirmTitle": "{size} herunterladen?",
+    "offlineConfirmLabel": "Herunterladen",
+    "offlineConfirm": "{files, plural, one {# Datei} other {# Dateien}}. Auf dem Laufwerk sind {free} frei, mindestens {keep} bleiben frei.",
+    "offlineRemoveTitle": "Heruntergeladene Inhalte entfernen?",
+    "offlineRemoveBody": "Das gibt {size} frei. Spielstände, Einstellungen und Mods bleiben. Autos und Strecken werden beim nächsten Benutzen neu geladen.",
+    "offlineFailed": "Das hat nicht geklappt: {error}",
+    "status": "Status",
+    "physics": "Physik",
+    "physicsState": {
+      "native2k": "V4, nativ, alle Autos mit 2 kHz",
+      "native": "V4, nativ",
+      "wasm": "V4 im Browser (WebAssembly)",
+      "page": "Die eigene des Spiels, im Browser",
+      "notYet": "Wird nach der ersten Fahrt angezeigt"
+    },
+    "wheel": "Lenkrad",
+    "wheelState": {
+      "none": "Kein Lenkrad gefunden",
+      "native": "{device}, natives Force Feedback",
+      "notNative": "{device}, natives Force Feedback aus",
+      "busy": "{device} wird von einem anderen Programm verwendet"
+    },
+    "version": "Version"
+  },
   "audio": {
     "sound": "Sound",
+    "interfaceSound": "Menü-Sounds",
     "music": "Musik",
     "musicSource": "Die ganze Musik besteht aus gemeinfreien Klassikaufnahmen (CC0 oder Werke der US-Regierung), du kannst sie also in Streams und Videos anlassen. Automatische Urheberrechtsprüfungen können ein Stück trotzdem mit einer anderen Aufnahme desselben Werks verwechseln.",
     "menuTracks": "Menütitel",
@@ -1403,7 +1650,20 @@
       "dataProblemNotWritable": "Ich kann nicht in diesen Ordner schreiben. Wähle einen anderen oder prüfe die Berechtigungen.",
       "dataProblemHasData": "In diesem Ordner liegen bereits LibreCorsa-Daten. Verwende sie wie sie sind oder wähle einen leeren Ordner, um deine dorthin zu verschieben.",
       "dataProblemNotEmpty": "In diesem Ordner liegen bereits Dateien. Deine Daten können nur in einen leeren oder neuen Ordner verschoben werden, aber du kannst dort neu beginnen.",
-      "dataProblemNoSpace": "Auf diesem Laufwerk sind {free} frei, deine Daten brauchen aber {need}."
+      "dataProblemNoSpace": "Auf diesem Laufwerk sind {free} frei, deine Daten brauchen aber {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Aktivität auf Discord",
+        "discordHint": "Dein Discord-Profil zeigt beim Fahren die Strecke, das Auto und die Session. Dein Name und dein Konto werden nie gesendet.",
+        "joinLabel": "Beitreten-Button in meinem Discord-Profil zeigen",
+        "joinHint": "Alle, die dein Discord-Profil sehen, können darüber deinem Online-Raum beitreten. Nur für einen Raum ohne Passwort, nie im Streamer-Modus oder wenn du als Zuschauer dabei bist.",
+        "joinNeedsPresence": "Schalte zuerst „Aktivität auf Discord“ ein.",
+        "files": "Deine Dateien",
+        "filesLabel": "LibreCorsa-Ordner",
+        "filesHint": "Screenshots, Wiederholungsclips, Ghost-Runden, Setups und Rennergebnisse werden in Dokumente/LibreCorsa gespeichert.",
+        "openFolder": "Ordner öffnen",
+        "openFailed": "Der Ordner konnte nicht geöffnet werden: {error}"
+      }
     }
   },
   "hudPicker": {
@@ -1440,7 +1700,8 @@
       "createHint": "Keine andere Anmeldung nötig",
       "create": "Erstellen",
       "needsBrowserCode": "Die Anmeldung mit {providers} braucht einen Browser. Melde dich auf librecorsa.org/account an, wähle „Code anzeigen“ und gib ihn hier ein.",
-      "needsBrowser": "Die Anmeldung mit {providers} braucht einen Browser."
+      "needsBrowser": "Die Anmeldung mit {providers} braucht einen Browser.",
+      "ageNote": "Konten sind für Spieler ab 13 Jahren gedacht (oder dem Mindestalter für digitale Einwilligung in deinem Land)."
     },
     "signedIn": {
       "yourAccount": "Dein Konto",

@@ -22,6 +22,7 @@ import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, RaceStandingEntry } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { aidsActive, formatSpeed, formatTemp, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, speedUnit } from "../hud-format";
 import { aeroReadout } from "../aero-label";
@@ -36,7 +37,7 @@ import {
   SURFACE_WORD,
   trackSurfaceState,
 } from "../third-party-data";
-import { anchor, formatOnce, gearLabel, type HudDesignProps } from "./hud-style-parts";
+import { anchor, formatOnce, gearLabel, radarBlipsOrSample, type HudDesignProps } from "./hud-style-parts";
 import { revLights, useDisplayLap, useFuelPerLap } from "./third-party-parts";
 import { raceClockText } from "../race-clock";
 import palette from "./h2h.module.css";
@@ -515,7 +516,7 @@ const CAR_L = 5.2;
 function spotterSides(t: CarTelemetry): { left: [number, number] | null; right: [number, number] | null } {
   let left: [number, number] | null = null;
   let right: [number, number] | null = null;
-  for (const b of t.radar ?? []) {
+  for (const b of radarBlipsOrSample(t.radar)) {
     const ax = Math.abs(b.x);
     if (ax < 0.9 || ax > 4.5 || Math.abs(b.z) >= CAR_L) continue;
     const from = Math.max(-CAR_L / 2, b.z - CAR_L / 2);
@@ -546,7 +547,7 @@ const SpotterSide: React.FC<{ label: string; seg: [number, number] | null }> = (
 );
 
 /** Left and right overlap bars, only while a car is alongside */
-const Spotter: React.FC<{ t: CarTelemetry; top?: number }> = ({ t, top }) => {
+const Spotter: React.FC<{ t: CarTelemetry; top?: number; scale?: number }> = ({ t, top, scale }) => {
   const w = useH2hWords();
   const { left, right } = spotterSides(t);
   if (!left && !right) return null;
@@ -555,7 +556,7 @@ const Spotter: React.FC<{ t: CarTelemetry; top?: number }> = ({ t, top }) => {
       role="status"
       aria-label={w.alongside(left && right ? "both" : left ? "left" : "right")}
       className={`absolute left-1/2 flex -translate-x-1/2 gap-[min(46cqw,560px)] ${top === undefined ? "top-[18%]" : ""}`}
-      style={top === undefined ? undefined : { top }}
+      style={{ ...(top === undefined ? null : { top }), ...anchor(scale, "center") }}
     >
       <SpotterSide label={w.left} seg={left} />
       <SpotterSide label={w.right} seg={right} />
@@ -684,7 +685,7 @@ export const HeadToHeadHud: React.FC<HudDesignProps> = ({
     <div className={`${palette.palette} pointer-events-none absolute inset-0 select-none`}>
       <div className="absolute flex w-[264px] flex-col gap-2 xl:w-[420px]" style={{ top, left: EDGE, ...anchor(scale, "top left") }}>
         <section aria-label={race ? w.headToHead : w.lapCard} className="flex flex-col text-(--tp-white)">
-          {race ? <RaceStack t={t} w={w} /> : <PracticeBand t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} />}
+          {race ? <RaceStack t={t} w={w} /> : onFreeRoamMap() ? null : <PracticeBand t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} />}
         </section>
         {leftExtra}
       </div>
@@ -699,14 +700,14 @@ export const HeadToHeadHud: React.FC<HudDesignProps> = ({
       ) : null}
 
       {weather || rightExtra ? (
-        <div className="absolute hidden w-[236px] flex-col items-end gap-2 md:flex" style={{ top, right: EDGE, ...anchor(scale, "top right") }}>
+        <div data-hud-top-right="" className="absolute hidden w-[236px] flex-col items-end gap-2 md:flex" style={{ top, right: EDGE, ...anchor(scale, "top right") }}>
           {weather ? <WeatherCard weather={weather} /> : null}
           {rightExtra}
         </div>
       ) : null}
 
       {showRadar !== false ? (
-        <Spotter t={t} top={topInset !== undefined ? topInset + (showRaceDelta ? 52 : 0) : undefined} />
+        <Spotter t={t} top={topInset !== undefined ? topInset + (showRaceDelta ? 52 : 0) : undefined} scale={scale} />
       ) : null}
 
       {/* Fuel bottom-left on cars that burn it, from a laptop up; the steering pad has the corner on a tablet */}

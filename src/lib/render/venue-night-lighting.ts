@@ -83,6 +83,8 @@ export interface VenueNightLighting {
    * The map keeps them: the ground is lit by the map either way. At most POOL_HANDOFF_MAX
    */
   setPoolHandoff(slots: ReadonlyArray<{ light: VenueLampLight; weight: number }>): void;
+  /** Has the lamps light what stands under `root` too, which is not the circuit's (a city's traffic). Once each */
+  light?(root: THREE.Object3D): void;
   /** 0 by day .. 1 at night (the environment's night share) */
   setNight(share: number): void;
   setQuality(quality: "low" | "medium" | "high"): void;
@@ -129,7 +131,7 @@ export const LAMP_MAP_FILL = 0.6;
 export const POOL_HANDOFF_MAX = 6;
 
 /** A spot light from `head` onto `pool` lighting the pool's middle with `irradiance` (as the map's pool does) */
-function lampLight(
+export function lampLight(
   head: THREE.Vector3Like,
   pool: THREE.Vector3Like,
   radiusM: number,
@@ -354,7 +356,7 @@ function strokeFalloff(
 }
 
 const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-const linearToSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+export const linearToSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
 /** The mean colour (linear) of a light source's texture: how much of it is lit, and in what hue. null: cannot be read */
 function meanTextureColor(tex: THREE.Texture, scratch: CanvasRenderingContext2D): [number, number, number] | null {
@@ -732,7 +734,7 @@ function buildVenueMap(
 }
 
 /** sRGB byte to linear, as the texture's sampler decodes it */
-const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 255));
+export const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 255));
 
 /** A soft disc for the lamps' glow points */
 function glowSprite(): THREE.Texture | null {
@@ -801,6 +803,8 @@ export function createVenueNightLighting(
     mapSize?: number;
     /** "floodlit" (the default, as track data `nightLighting`): the night's key light is the venue's; "lamps": moonlit */
     mode?: CircuitNightMode;
+    /** A floodlit circuit's masts against the standard (circuit-night-lights.ts `keyScale`) */
+    keyScale?: number;
     /** Lamps of the circuit's own model (circuit-night-lights.ts): pools and glow points, no masts */
     modelLamps?: readonly ModelLamp[];
     /** Keep the map without the pools too, so real lights can take over from them (setLampPools; Ultra) */
@@ -814,6 +818,7 @@ export function createVenueNightLighting(
   const disposables: { dispose(): void }[] = [];
   const mode = opts.mode ?? "floodlit";
   const modelLamps = opts.modelLamps ?? [];
+  const look = { ...VENUE_NIGHT_LOOK, keyIntensity: VENUE_NIGHT_LOOK.keyIntensity * (opts.keyScale ?? 1) };
 
   // --- The venue map on the circuit's own materials ---------------------------
   const map = buildVenueMap(root, track, def, opts.mapSize ?? 2048, mode, modelLamps, opts.poolsSwitchable === true);
@@ -1045,7 +1050,7 @@ export function createVenueNightLighting(
     // A floodlit pool adds 0.34 of the key light at its middle (buildVenueMap), the key lighting flat ground at its
     // elevation; masts and lamps light in the key's colour
     const keyColor = new THREE.Color(VENUE_NIGHT_LOOK.keyColor);
-    const keyOnGround = VENUE_NIGHT_LOOK.keyIntensity * Math.sin(THREE.MathUtils.degToRad(VENUE_NIGHT_LOOK.keyElevationDeg));
+    const keyOnGround = look.keyIntensity * Math.sin(THREE.MathUtils.degToRad(look.keyElevationDeg));
     for (const [x, y, z, h, tx, tz] of def.lamps ?? []) {
       head.set(x, y + h, z);
       foot.set(x + tx * 9, y, z + tz * 9);
@@ -1095,7 +1100,7 @@ export function createVenueNightLighting(
 
   const api: VenueNightLighting = {
     group,
-    look: VENUE_NIGHT_LOOK,
+    look,
     mode,
     wetLamps,
     lampLights,

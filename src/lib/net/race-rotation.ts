@@ -15,6 +15,8 @@
  *
  * No three.js, no DOM: the Worker imports this file.
  */
+import { CARS_ON_HOLD } from "../cars/cars-on-hold";
+import { CIRCUITS_ON_HOLD } from "../circuits-on-hold";
 import { DEFAULT_RACE_SLOT_S, raceSlot } from "./race-schedule";
 import { timedRaceLapEstimate } from "../sim/race-length";
 import { challengeAt, challengeRaceLapS, WEEKLY_FIXED_SETUP_FROM_MS } from "./weekly-challenge";
@@ -109,7 +111,7 @@ export const RACE_MIN_SEATS = 12;
  * Las Vegas and the Copa Montana's on Daytona's oval, 10 Dec; the modern-racecar rebalance pairs, 11 Dec, all 0 barrier
  * hits and 0 off-track frames, for the list from RACE_PAIRS_FROM_MS).
  */
-export const RACE_PAIRS: readonly RacePair[] = [
+export const RACE_PAIRS_2026_W51: readonly RacePair[] = [
   // GT3: AMG, BMW M4 and BMW M6
   { trackId: "spielberg", vehicle: "amg-gt3", lapS: 89.4 },
   { trackId: "daytona", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 105.4, ownDriver: true },
@@ -126,7 +128,7 @@ export const RACE_PAIRS: readonly RacePair[] = [
   { trackId: "sachsenring", vehicle: "bmw-m6-gt3", lapS: 86.3, ownDriver: true },
   { trackId: "vir_grand_west", vehicle: "bmw-m6-gt3", lapS: 161.3, ownDriver: true },
   { trackId: "spielberg", vehicle: "bmw-m6-gt3", lapS: 92.9, ownDriver: true },
-  { trackId: "bridgehampton", vehicle: "bmw-m6-gt3", lapS: 87.5, ownDriver: true },
+  { trackId: "bridgehampton", vehicle: "bmw-m6-gt3", lapS: 88.8 },
   // GT4: Mazda MX-5 GT4
   { trackId: "chang", vehicle: "mx5-gt4", lapS: 111.9, ownDriver: true },
   { trackId: "okayama_piper", vehicle: "mx5-gt4", lapS: 57.5, ownDriver: true },
@@ -197,9 +199,53 @@ export const RACE_PAIRS: readonly RacePair[] = [
   { trackId: "okayama_piper", vehicle: "nissan-r32-jtcc", lapS: 59.6 },
   { trackId: "norisring", vehicle: "bmw-m1-procar", lapS: 58.6, ownDriver: true },
   { trackId: "watkins_glen", vehicle: "porsche-934-rsr", lapS: 139.1, ownDriver: true },
-  { trackId: "riverside_nascar", vehicle: "chaparral-2d", lapS: 91.7 },
+  { trackId: "riverside_nascar", vehicle: "chaparral-2d", lapS: 91.7, ownDriver: true },
   { trackId: "spielberg_south", vehicle: "chaparral-2d-67", lapS: 60.6, ownDriver: true },
 ];
+
+/**
+ * The Monday the pairs added for new cars and circuits join the list (RACE_PAIRS): 11 January 2027 00:00 UTC
+ * (2027-W02). This is the one place to move that week. The weeks from RACE_PAIRS_FROM_MS to it deal from
+ * RACE_PAIRS_2026_W51 as they did. A deploy after this Monday starts its week's new deal at the deploy instead: move it
+ * to the Monday after the deploy then
+ */
+export const RACE_PAIRS_FROM_2027_W02_MS = Date.UTC(2027, 0, 11);
+
+/** RACE_PAIRS before the cars and circuits on hold are left out: what the track files are checked against */
+export const RACE_PAIRS_ALL: readonly RacePair[] = [
+  ...RACE_PAIRS_2026_W51,
+  // NASCAR Whelen Euro Series car
+  { trackId: "watkins_glen_short", vehicle: "euronascar", lapS: 83.9, ownDriver: true },
+  // Lusail: Formula 1's Qatar Grand Prix, and the WEC's 1812 km with its Hypercars
+  { trackId: "lusail", vehicle: "lc26", lapS: 91.7, ownDriver: true },
+  { trackId: "lusail", vehicle: "lc-lmdh", lapS: 107.8, ownDriver: true },
+  // Korea: the Korean Grand Prix (2010-2013), GT World Challenge Asia, and Superrace's stock cars and sports prototypes
+  { trackId: "korea", vehicle: "f1-2007", lapS: 112.0, ownDriver: true },
+  { trackId: "korea", vehicle: "amg-gt3", lapS: 128.3, ownDriver: true },
+  { trackId: "korea_national", vehicle: "copa-montana", lapS: 89.5, ownDriver: true },
+  { trackId: "korea_short", vehicle: "ligier-jsp4", lapS: 79.3, ownDriver: true },
+  // Hokkaido SpeedWorld (fictional, in Japan): Japan's GT and touring cars and a one-make Mazda
+  { trackId: "hokkaido", vehicle: "nissan-r33-jgtc", lapS: 128.7, ownDriver: true },
+  { trackId: "hokkaido_east", vehicle: "nissan-r32-jtcc", lapS: 78.8, ownDriver: true },
+  { trackId: "hokkaido_west", vehicle: "mx5-cup", lapS: 75.3, ownDriver: true },
+  // The Global MX-5 Cup at VIR; the 1998 McLaren and Formula Renault 3.5 at Spielberg (the full course has its three)
+  { trackId: "vir_north", vehicle: "mx5-cup", lapS: 104.4, ownDriver: true },
+  { trackId: "spielberg_south", vehicle: "mclaren-mp4-13", lapS: 42.1, ownDriver: true },
+  { trackId: "spielberg_south", vehicle: "fr35-2014", lapS: 44.2, ownDriver: true },
+  // LibreCorsa's own GT3: at the Norisring, where the DTM races its GT3s, and at home (24 Dec 2026)
+  { trackId: "norisring", vehicle: "lc-gt3", lapS: 51.1, ownDriver: true },
+  { trackId: "rwanda_official", vehicle: "lc-gt3", lapS: 131.9, ownDriver: true },
+  { trackId: "rwanda_official_short", vehicle: "lc-gt3", lapS: 111.0, ownDriver: true },
+];
+
+/**
+ * The pairs the races are dealt from as the list stands (from RACE_PAIRS_FROM_2027_W02_MS): RACE_PAIRS_2026_W51 and the
+ * cars and circuits added since, each on its own driver (scripts/ai/check-lines.ts --own on the track files, 21 to 24
+ * Dec 2026: 0 barrier hits, 0 off-track frames). Each pair is where the car's series raced, or the closest there is.
+ * Not on it yet: the Diablo SE30 Jota and the Legends Car. A car on hold (cars/cars-on-hold.ts) or a circuit on hold
+ * (circuits-on-hold.ts) is dealt no race: one let back in after that Monday deals the week it returns in again
+ */
+export const RACE_PAIRS: readonly RacePair[] = RACE_PAIRS_ALL.filter((p) => !CARS_ON_HOLD.has(p.vehicle) && !CIRCUITS_ON_HOLD.has(p.trackId));
 
 /**
  * The venue a circuit is at: layouts of one venue (Okayama and its Piper course, the Glen's two) count as one circuit
@@ -226,28 +272,23 @@ const DAY_MS = 86_400_000;
 export const WEEKLY_PAIRS_WITHOUT_PLAN: ReadonlySet<string> = new Set([
   "barbagallo|nissan-r32-jtcc",
   "chang|mtr-496r",
-  "chang|nissan-r33-jgtc",
   "grobnik|mtr-496r",
   "le_mans_82|mtr-496r",
   "monaco|liana",
   "norisring|nissan-r33-jgtc",
   "oschersleben|mtr-496r",
   "oschersleben|nissan-r33-jgtc",
-  "rwanda_official|lc-lmdh",
-  "rwanda_official|mtr-496r",
-  "sachsenring|mtr-496r",
-  "sachsenring|nissan-r32-jtcc",
   "spielberg_south|liana",
   "spielberg_south|nissan-r32-jtcc",
   "vir|lc-lmdh",
-  "vir|mtr-496r",
 ]);
 
 /** The key of a pair in WEEKLY_PAIRS_WITHOUT_PLAN */
 export const planKeyOf = (p: Pick<RacePair, "trackId" | "vehicle">): string => `${p.trackId}|${p.vehicle}`;
 
 /**
- * The Monday the races go to RACE_PAIRS as it stands, dealt in week-long decks: 14 December 2026 00:00 UTC (2026-W51).
+ * The Monday the races go to RACE_PAIRS_2026_W51 (RACE_PAIRS from RACE_PAIRS_FROM_2027_W02_MS), dealt in week-long
+ * decks: 14 December 2026 00:00 UTC (2026-W51).
  * The races before it are dealt as they were, from RACE_PAIRS_BEFORE_2026_W51 in day-long decks, because a change to
  * the list (a pair in or out, even its order) reshuffles every race the list deals: the races players already see on
  * the Races card, and any they planned for, would change under them mid-day. verify-race-schedule.ts holds the races
@@ -334,10 +375,12 @@ export interface RaceList {
   readonly deal: "day" | "week";
 }
 const LIST_BEFORE_2026_W51: RaceList = { pairs: RACE_PAIRS_BEFORE_2026_W51, deal: "day" };
-const LIST_FROM_2026_W51: RaceList = { pairs: RACE_PAIRS, deal: "week" };
+const LIST_FROM_2026_W51: RaceList = { pairs: RACE_PAIRS_2026_W51, deal: "week" };
+const LIST_FROM_2027_W02: RaceList = { pairs: RACE_PAIRS, deal: "week" };
 
-/** The list the race starting at `startsMs` is dealt from, and its deal (RACE_PAIRS_FROM_MS) */
+/** The list the race starting at `startsMs` is dealt from, and its deal (RACE_PAIRS_FROM_MS, RACE_PAIRS_FROM_2027_W02_MS) */
 export function raceListAt(startsMs: number): RaceList {
+  if (startsMs >= RACE_PAIRS_FROM_2027_W02_MS) return LIST_FROM_2027_W02;
   return startsMs >= RACE_PAIRS_FROM_MS ? LIST_FROM_2026_W51 : LIST_BEFORE_2026_W51;
 }
 

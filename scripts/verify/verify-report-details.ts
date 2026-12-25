@@ -1,12 +1,15 @@
 /**
  * What a bug report adds by itself (`src/lib/diagnostics/`, `src/components/menu/RequestPanel.tsx`): the lines it
  * shows and their wording, where on the lap the car was, the frame rate of the last minute of driving, the game's
- * error log, and the GitHub address kept short enough to survive GitHub's sign-in (the log is cut first, then the
- * details from the end, never the player's own words).
+ * error log (with what the play page's error screen caught), and the GitHub address kept short enough to survive
+ * GitHub's sign-in (the log is cut first, then the details from the end, never the player's own words).
  *
  *   npx tsx scripts/verify/verify-report-details.ts
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { feedbackIssueUrl, type FeedbackForm } from "../../src/components/menu/RequestPanel";
+import { noteCaughtError, pageTranslated, translationCrash } from "../../src/lib/diagnostics/caught-error";
 import { describeArg, errorLog, errorLogCopy, errorLogText, logLine } from "../../src/lib/diagnostics/error-log";
 import {
   bugReportRows,
@@ -144,6 +147,31 @@ for (let i = 0; i < 60; i++) logLine("error", `distinct failure ${String.fromCha
 check("At most 40 lines kept", errorLog().length === 40, `${errorLog().length}`);
 const cutLog = errorLogText(300);
 check("Cut to length, the newest kept and the cut said", cutLog.length <= 360 && cutLog.startsWith("(") && cutLog.includes("distinct failure HC"), cutLog.split("\n")[0]);
+
+// --- An error the play page's error screen caught (src/app/play/error.tsx; #336, #349)
+// React's NotFoundError when a browser's page translation took away a text node it then removed
+const removed = new DOMException("Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.", "NotFoundError");
+const classes = (...names: string[]) => ({ contains: (c: string) => names.includes(c) });
+check("No page (the server, a static build): not translated", typeof document === "undefined" && pageTranslated() === false);
+check("Chrome's translated-ltr or translated-rtl on <html>: translated", pageTranslated(classes("translated-ltr")) && pageTranslated(classes("x", "translated-rtl")));
+check("Other classes, or a class list that throws: not translated", !pageTranslated(classes("dark", "translated")) && !pageTranslated({ contains: () => { throw new Error("gone"); } }));
+check("A NotFoundError, or any error on a translated page, is the translation's", translationCrash(removed, false) && translationCrash(new Error("boom"), true));
+check("Another error on an untranslated page is not", !translationCrash(new TypeError("x is undefined"), false) && !translationCrash(undefined, false) && !translationCrash("thrown text", false));
+noteCaughtError(removed, true);
+check("The caught error goes into the log by name and message", errorLog().some((e) => e.level === "error" && e.text === `Error screen: NotFoundError: ${removed.message}`));
+check("With the page translated, a note says so", errorLog().some((e) => e.level === "note" && /^\[translate\] .*translating the page/.test(e.text)));
+let threw = false;
+try {
+  noteCaughtError(undefined, false);
+  noteCaughtError({ get name(): string { throw new Error("getter"); } }, false);
+} catch {
+  threw = true;
+}
+check("Anything thrown is kept without throwing again", !threw && errorLog().some((e) => e.text === "Error screen: Error"));
+// The screen itself (a page, so read rather than rendered): it logs what it caught, and picks the message with the helper
+const errorScreen = readFileSync(join(import.meta.dirname, "../../src/app/play/error.tsx"), "utf8");
+check("The error screen logs what it caught in an effect", /useEffect\(\(\) => noteCaughtError\(error, pageTranslated\(\)\), \[error\]\)/.test(errorScreen));
+check("The error screen gives the translation's message when it applies", /translationCrash\(error, translated\) \? t\("translated"\) : t\("body"\)/.test(errorScreen));
 
 console.log(failed ? `\n${failed} report detail check(s) failed.` : "\nAll report detail checks passed.");
 process.exit(failed ? 1 : 0);

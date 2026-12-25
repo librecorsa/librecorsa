@@ -2,12 +2,14 @@
 
 import React, { useState } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button, ConfirmDialog, SettingRow } from "@/components/ui";
+import { Button, ConfirmDialog, Disclosure, SettingRow, StatusBanner } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { KeyCap } from "@/components/ui/prompts";
+import { usePhoneLayout } from "@/components/hud/styles/PhoneHud";
 import { isTouchDevice } from "@/lib/input/touch-input";
 import { keyLabel, padButtonLabel } from "@/lib/input/bindings";
 import { DEFAULT_HUD_PRESET, type HudPreset } from "@/lib/settings/hud-layouts";
+import { SoftwareRenderNotice } from "@/components/menu/SoftwareRenderNotice";
 import { GtSimCard } from "../gt-sim-rows";
 import { TinyPedalCard } from "../tinypedal-rows";
 import {
@@ -17,6 +19,7 @@ import {
   displayTimePose,
   lowLatencyCanvas,
   maxVisibleCars,
+  perfOverlay,
   roadDetailBlur,
   boardWidget,
   deltaBar,
@@ -25,14 +28,19 @@ import {
   carMirrors,
   engineeringTelemetry,
   fieldOfView,
-  fpsCounter,
   frameRate,
+  frameRateCustom,
   fullPodium,
   headMovement,
   helmetCam,
+  haloPillar,
   wheelScreen,
   helmetCamStrength,
-  hudAdvanced,
+  inputTrace,
+  towerGaps,
+  mapMode,
+  splitGaps,
+  mfdAutoCollapse,
   hudSize,
   lapSummary,
   mirror,
@@ -41,9 +49,12 @@ import {
   playerNames,
   preRaceShow,
   raceEventCards,
+  noticeSize,
+  raceMessages,
   gtLikeRows,
   pressureUnit,
   quality,
+  customRows,
   radar,
   renderScale,
   sharpLow,
@@ -73,12 +84,14 @@ import {
 } from "@/lib/display/screen-layout";
 import { clampFov } from "@/lib/settings/player-settings";
 import { PHONE_HUD_PARTS, layoutMoved, withLayoutParts } from "@/lib/settings/hud-parts";
-import { useSettingsEnv } from "../env";
+import { customInUse } from "@/lib/render/custom-graphics";
+import type { GraphicsQuality } from "@/lib/render/graphics-preset";
+import { useSettingsEnv, type SettingsEnv } from "../env";
 import { SettingsCard } from "../fields";
 import { HUD_TOUCH_NOTE, HudLayoutPicker } from "../HudLayoutPicker";
 
 /** The HUD layout card: every layout as a picture, one tap to choose (the same picker as the pause menu and setup) */
-function HudLayoutCard() {
+function HudLayoutCard({ phone }: { phone: boolean }) {
   const env = useSettingsEnv();
   const tx = useTranslations("settings.display.layout");
   const preset = env.settings.hud.preset;
@@ -86,65 +99,74 @@ function HudLayoutCard() {
   return (
     <SettingsCard
       title={tx("title")}
-      description={isTouchDevice() ? HUD_TOUCH_NOTE : undefined}
+      description={!phone && isTouchDevice() ? HUD_TOUCH_NOTE : undefined}
       extraReset={{ changed: preset !== DEFAULT_HUD_PRESET, reset: () => setPreset(DEFAULT_HUD_PRESET) }}
       resetWhat={tx("resetWhat")}
     >
-      <HudLayoutPicker value={preset} onChange={setPreset} navDefault />
+      <HudLayoutPicker value={preset} onChange={setPreset} navDefault={!phone} />
     </SettingsCard>
   );
 }
+
+export const GRAPHICS_ROWS = [quality, frameRate, frameRateCustom, autoQuality, autoQualityMinScale, perfOverlay];
+export const PERFORMANCE_ROWS = [maxVisibleCars, displayTimePose, lowLatencyCanvas];
+export const imageRows = (env: SettingsEnv) => [
+  renderScale,
+  // Ultra's upscaling is Ultra's own (WebGPU's temporal resolve): the row shows only while Ultra is chosen
+  ...(env.settings.graphics.quality === "ultra" && env.ultraAvailable ? [upscale] : []),
+  sharpLow,
+  sharpen,
+  roadDetailBlur,
+  carMirrors,
+  driverBody,
+];
 
 export function GraphicsTab() {
   const env = useSettingsEnv();
   const tx = useTranslations("settings.display.graphics");
+  const screen = useTranslations("settings.screen");
+  const presets = useTranslations("settings.rows.quality.options");
+  const preset = (q: GraphicsQuality) => presets(q);
   // VR runs on WebGL only: on Ultra (the WebGPU renderer) it is not offered, rather than rebuilding the session on
   // WebGL first (the headset's request needs the click itself, which a rebuild of a few seconds would outlast)
   const vrOff = !env.vrSupported ? tx("vrOff") : env.vrNeedsWebGL ? tx("vrUltra") : null;
-  // Ultra's upscaling is Ultra's own (WebGPU's temporal resolve): the row shows only while Ultra is chosen
-  const ultraChosen = env.settings.graphics.quality === "ultra" && env.ultraAvailable;
   return (
-    <SettingsCard
-      title={tx("title")}
-      before={<RendererStatusRow />}
-      rows={[
-        quality,
-        ...(ultraChosen ? [upscale] : []),
-        sharpLow,
-        renderScale,
-        sharpen,
-        frameRate,
-        autoQuality,
-        autoQualityMinScale,
-        driverBody,
-        maxVisibleCars,
-        carMirrors,
-        roadDetailBlur,
-        displayTimePose,
-        lowLatencyCanvas,
-      ]}
-      first
-    >
-      <SettingRow
-        label={tx("vr")}
-        disabled={vrOff !== null}
-        disabledReason={vrOff ?? undefined}
-      >
-        <Badge tone="warn" size="sm">
-          {tx("experimental")}
-        </Badge>
-        <Button size="sm" variant="secondary" disabled={vrOff !== null || env.vrActive} onClick={() => env.onEnterVr?.()}>
-          {env.vrActive ? tx("inVr") : tx("enterVr")}
-        </Button>
-      </SettingRow>
-    </SettingsCard>
+    <>
+      <SoftwareRenderNotice spot="settings" />
+      <SettingsCard title={tx("title")} before={<RendererStatusRow />} rows={GRAPHICS_ROWS} first />
+      {customInUse(env.settings.graphics) && (
+        <SettingsCard title={tx("customTitle")} description={tx("customHint", { preset: preset(env.settings.graphics.quality) })} rows={customRows} />
+      )}
+      <SettingsCard title={screen("imageQuality")} rows={imageRows(env)} />
+      <SettingsCard title={screen("performance")} rows={PERFORMANCE_ROWS}>
+        <SettingRow
+          label={tx("vr")}
+          disabled={vrOff !== null}
+          disabledReason={vrOff ?? undefined}
+        >
+          <Badge tone="warn" size="sm">
+            {tx("experimental")}
+          </Badge>
+          <Button size="sm" variant="secondary" disabledReason={vrOff ?? undefined} disabled={env.vrActive} onClick={() => env.onEnterVr?.()}>
+            {env.vrActive ? tx("inVr") : tx("enterVr")}
+          </Button>
+        </SettingRow>
+      </SettingsCard>
+    </>
   );
 }
 
+/** The lines of a switch still waiting: the label, with Switch now on offer, and without */
+const WAITING = {
+  toUltra: ["ultraWaiting", "ultraWaitingHint", "ultraWaitingLater"],
+  fromUltra: ["ultraLeaving", "ultraLeavingHint", "ultraLeavingLater"],
+  graphics: ["graphicsWaiting", "graphicsWaitingHint", "graphicsWaitingLater"],
+} as const;
+
 /**
- * The renderer, said plainly when it isn't the one the preset asks for: a switch to or from Ultra still waiting (picked
- * in the car: Switch now restarts the drive on the other one, where it can), or Ultra drawn as High on WebGL because
- * WebGPU failed in this browser lately (Try again)
+ * The renderer, said plainly when it isn't the one the preset asks for: a switch to or from Ultra or Very Low still
+ * waiting (picked in the car: Switch now restarts the drive with it, where it can), or Ultra drawn as High on WebGL
+ * because WebGPU failed in this browser lately (Try again)
  */
 function RendererStatusRow() {
   const env = useSettingsEnv();
@@ -160,13 +182,11 @@ function RendererStatusRow() {
       </SettingRow>
     );
   }
-  const toUltra = status.kind === "toUltra";
-  const hint = status.onSwitchNow
-    ? tx(toUltra ? "ultraWaitingHint" : "ultraLeavingHint")
-    : tx(toUltra ? "ultraWaitingLater" : "ultraLeavingLater");
+  const [label, now, later] = WAITING[status.kind];
+  const hint = status.onSwitchNow ? tx(now) : tx(later);
   return (
-    <SettingRow label={tx(toUltra ? "ultraWaiting" : "ultraLeaving")} hint={hint} disabled={!status.onSwitchNow} disabledReason={hint}>
-      <Button size="sm" variant="secondary" disabled={!status.onSwitchNow} onClick={() => status.onSwitchNow?.()}>
+    <SettingRow label={tx(label)} hint={hint} disabled={!status.onSwitchNow} disabledReason={hint}>
+      <Button size="sm" variant="secondary" disabledReason={status.onSwitchNow ? undefined : hint} onClick={() => status.onSwitchNow?.()}>
         {tx("switchNow")}
       </Button>
     </SettingRow>
@@ -174,15 +194,18 @@ function RendererStatusRow() {
 }
 
 /** The HUD's size, and where the layout in use puts its panels: the live layout editor moves and resizes them */
-function HudPlacementCard() {
+function HudPlacementCard({ phone }: { phone: boolean }) {
   const env = useSettingsEnv();
   const tx = useTranslations("settings.display.placement");
+  const screen = useTranslations("settings.screen");
   // The layout chosen, and the Phone HUD a phone or the touch pads draw in its place
   const moved = layoutMoved(env.settings.hud.parts, env.settings.hud.preset) || layoutMoved(env.settings.hud.parts, PHONE_HUD_PARTS);
   return (
     <SettingsCard
-      title={tx("title")}
+      title={phone ? screen("touchHud") : tx("title")}
+      description={phone ? HUD_TOUCH_NOTE : undefined}
       rows={[hudSize]}
+      first={phone}
       extraReset={{
         changed: moved,
         reset: () =>
@@ -204,13 +227,37 @@ function HudPlacementCard() {
   );
 }
 
-export function HudTab() {
+export const INSTRUMENT_ROWS = [mirror, radar, playerNames, mapMode, mfdAutoCollapse];
+export const TIMING_ROWS = [deltaBar, lapSummary, towerGaps, splitGaps, boardWidget, inputTrace, engineeringTelemetry];
+export const NOTICE_ROWS = [noticeSize, raceMessages, raceEventCards];
+export const PRESENTATION_ROWS = [preRaceShow, fullPodium];
+
+export function HudLayoutTab() {
+  const phone = usePhoneLayout();
+  const tx = useTranslations("settings.screen");
+  return phone ? (
+    <>
+      <HudPlacementCard phone />
+      <Disclosure moreLabel={tx("desktopLayouts")} lessLabel={tx("desktopLayouts")}>
+        <HudLayoutCard phone />
+      </Disclosure>
+    </>
+  ) : (
+    <>
+      <HudPlacementCard phone={false} />
+      <HudLayoutCard phone={false} />
+    </>
+  );
+}
+
+export function HudInstrumentsTab() {
   const tx = useTranslations("settings.display.hud");
+  const screen = useTranslations("settings.screen");
   const env = useSettingsEnv();
   return (
     <>
-      <HudLayoutCard />
-      <HudPlacementCard />
+      <SettingsCard title={tx("title")} rows={INSTRUMENT_ROWS} first />
+      <SettingsCard title={screen("timing")} rows={TIMING_ROWS} />
       {/* The GT-Like layout's own parts, while it is the layout */}
       {env.settings.hud.preset === "touring" ? (
         <SettingsCard title={tx("gtLikeTitle")} description={tx("gtLikeDescription")} rows={gtLikeRows} />
@@ -219,10 +266,23 @@ export function HudTab() {
       <GtSimCard />
       {/* TinyPedal's modular widget switches, while it is the one chosen */}
       <TinyPedalCard />
-      <SettingsCard title={tx("title")} rows={[deltaBar, lapSummary, mirror, radar, playerNames, preRaceShow, fullPodium, raceEventCards, boardWidget, engineeringTelemetry, fpsCounter, ...hudAdvanced]} />
     </>
   );
 }
+
+export function HudMessagesTab() {
+  const tx = useTranslations("settings.screen");
+  return (
+    <>
+      <SettingsCard title={raceMessages.label} rows={NOTICE_ROWS} first />
+      <SettingsCard title={tx("presentation")} rows={PRESENTATION_ROWS} />
+    </>
+  );
+}
+
+export const CAMERA_ROWS = [defaultView, fieldOfView, headMovement, helmetCam, helmetCamStrength, haloPillar, wheelScreen];
+export const SCREEN_ROWS = [screensMode, screenSize, screenDistance, screenBezel, sideAngle, eyeHeight];
+export const UNIT_ROWS = [speedUnit, temperatureUnit, pressureUnit];
 
 export function CameraTab() {
   const env = useSettingsEnv();
@@ -235,7 +295,7 @@ export function CameraTab() {
   const cameraButton = padButtonLabel(env.settings.padButtons.camera);
   return (
     <>
-      <SettingsCard title={tx("title")} rows={[defaultView, fieldOfView, headMovement, helmetCam, helmetCamStrength, wheelScreen]} first>
+      <SettingsCard title={tx("title")} rows={CAMERA_ROWS} first>
         <SettingRow label={tx("freeCamera")} hint={tx("freeCameraHint")}>
           {freeCameraKey ? <KeyCap>{freeCameraKey}</KeyCap> : <span className="lc-hint">{tx("freeCameraUnbound")}</span>}
         </SettingRow>
@@ -248,7 +308,12 @@ export function CameraTab() {
           disabled={!env.onOpenSeatPanel}
           disabledReason={tx("adjustSeatOff", { key: cameraKey, button: cameraButton })}
         >
-          <Button size="sm" variant="secondary" disabled={!env.onOpenSeatPanel} onClick={() => env.onOpenSeatPanel?.()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabledReason={env.onOpenSeatPanel ? undefined : tx("adjustSeatOff", { key: cameraKey, button: cameraButton })}
+            onClick={() => env.onOpenSeatPanel?.()}
+          >
             {tx("adjust")}
           </Button>
         </SettingRow>
@@ -257,7 +322,7 @@ export function CameraTab() {
           disabled={!nudged}
           disabledReason={tx("resetSeatsOff")}
         >
-          <Button size="sm" variant="danger" disabled={!nudged} onClick={() => setAsking(true)}>
+          <Button size="sm" variant="danger" disabledReason={nudged ? undefined : tx("resetSeatsOff")} onClick={() => setAsking(true)}>
             {tx("resetSeatsButton")}
           </Button>
         </SettingRow>
@@ -318,19 +383,18 @@ export function ScreensTab() {
     <>
       <SettingsCard
         title={tx("title")}
-        rows={[screensMode, screenSize, screenDistance, screenBezel, sideAngle, eyeHeight]}
+        rows={SCREEN_ROWS}
         first
         before={
-          notice ? (
-            <p role="status" className="rounded-lc-row border border-lc-caution/40 bg-lc-caution/10 px-3.5 py-2.5 text-[13px] leading-snug text-lc-chalk">
-              {notice}
-            </p>
-          ) : undefined
+          // Always in the page (empty, it takes no room), so a notice that appears with a resize is read out
+          <StatusBanner tone={triple ? "warn" : "info"} emptyClassName="sr-only">
+            {notice}
+          </StatusBanner>
         }
       >
         <div className="flex flex-col gap-3 px-1 pt-1">
           <ScreensDiagram screens={screens} aspect={aspect} label={tx("diagramLabel")} />
-          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-lc-slate tabular-nums">
+          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-lc-ui-sm text-lc-slate tabular-nums">
             <li>{tx("picture", { width: cm(rig.w), height: cm(rig.h) })}</li>
             <li>{tx("trueFov", { degrees: trueFovDeg.toFixed(1) })}</li>
             {total !== null ? <li>{tx("total", { degrees: Math.round(total) })}</li> : null}
@@ -359,7 +423,7 @@ export function InterfaceTab() {
   return (
     <>
       <SettingsCard title={tx("language")} rows={[language]} first />
-      <SettingsCard title={tx("units")} rows={[speedUnit, temperatureUnit, pressureUnit]} />
+      <SettingsCard title={tx("units")} rows={UNIT_ROWS} />
       <SettingsCard title={tx("sizeColour")} rows={[uiScale, palette]} />
     </>
   );

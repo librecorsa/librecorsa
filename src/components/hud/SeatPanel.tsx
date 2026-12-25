@@ -18,7 +18,7 @@ import { connectedPads } from "@/lib/input/device-input";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { SMALL_LENGTH_LABEL, smallLengthIn } from "@/lib/settings/units";
 import type { UnitSettings } from "@/lib/settings/player-settings";
-import { Button, IconButton } from "@/components/ui";
+import { Button, IconButton, RollingText, Tooltip } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { PromptBar } from "@/components/ui/prompts";
 import { HUD_GLASS } from "./hud-format";
@@ -33,13 +33,16 @@ export interface SeatPanelProps {
   /** Moves the view a step; null puts the whole view back where the car puts it */
   onStep: (step: Partial<CameraNudge> | null) => void;
   onSetView: (view: NudgeView) => void;
+  /** Whether the halo's pillar is drawn (`hud.haloPillar`); null for a car without a halo, which has no such row */
+  haloPillar: boolean | null;
+  onSetHaloPillar: (shown: boolean) => void;
   onClose: () => void;
   /** The camera key(s) and pad button, which close the panel as they opened it */
   cameraKeys: readonly string[];
   cameraButton: number | null;
 }
 
-type RowKey = "view" | keyof CameraNudge;
+type RowKey = "view" | "halo" | keyof CameraNudge;
 
 interface Row {
   key: RowKey;
@@ -72,6 +75,21 @@ const ROWS: readonly Row[] = [
   seatRow("fovDeg", "fov", NUDGE_FOV_STEP_DEG),
   seatRow("right", "right", NUDGE_STEP_M),
 ];
+const HALO_ROW: Row = {
+  key: "halo",
+  step: 1,
+  get label() {
+    return tr("hud.seatPanel.rows.halo");
+  },
+  get less() {
+    return tr("hud.seatPanel.rows.haloShown");
+  },
+  get more() {
+    return tr("hud.seatPanel.rows.haloHidden");
+  },
+};
+const ROWS_WITH_HALO: readonly Row[] = [...ROWS, HALO_ROW];
+const rowsFor = (p: Pick<SeatPanelProps, "haloPillar">): readonly Row[] => (p.haloPillar === null ? ROWS : ROWS_WITH_HALO);
 
 const REPEAT_DELAY_MS = 300;
 const REPEAT_RATE_MS = 60;
@@ -117,8 +135,33 @@ const HoldButton: React.FC<{ onStep: () => void; label: string; icon: "add" | "r
   );
 };
 
+/** A row of two or more named choices: the view, the halo's pillar */
+function ChoicePills<T extends string>({ label, options, value, onPick }: { label: string; options: readonly { id: T; label: string }[]; value: T; onPick: (id: T) => void }) {
+  return (
+    <div className="flex flex-1 gap-1 rounded-lc-row bg-lc-void/80 p-1 inset-ring inset-ring-lc-line" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          tabIndex={-1}
+          role="radio"
+          aria-checked={value === o.id}
+          onClick={() => onPick(o.id)}
+          className={cx(
+            "h-8 flex-1 cursor-pointer rounded-lc-nub text-lc-ui-sm font-semibold [text-shadow:none] pointer-coarse:h-11",
+            MOTION,
+            value === o.id ? CHOSEN_PILL : cx("text-lc-slate", HOVER_PILL),
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function formatValue(row: Row, nudge: CameraNudge, fovDeg: number, units: UnitSettings): string {
-  if (row.key === "view") return "";
+  if (row.key === "view" || row.key === "halo") return "";
   const v = nudge[row.key];
   if (row.key === "fovDeg") return `${Math.round(fovDeg)}°`;
   if (row.key === "tiltDeg") return v === 0 ? "0°" : `${v > 0 ? "+" : "\u2212"}${Math.abs(v).toFixed(1)}°`;
@@ -147,10 +190,18 @@ export const SeatPanel: React.FC<SeatPanelProps> = (p) => {
   const rowRef = useRef(row);
   rowRef.current = row;
 
-  /** Changes the row by `dir` (−1 / +1): the view row switches view, the others step */
+  const rows = rowsFor(p);
+  const rowCount = useRef(rows.length);
+  rowCount.current = rows.length;
+
+  /** Changes the row by `dir` (−1 / +1): the view row switches view, the halo's shows or hides it, the others step */
   const change = (index: number, dir: -1 | 1) => {
-    const { view, onStep, onSetView } = latest.current;
-    const r = ROWS[index];
+    const { view, onStep, onSetView, onSetHaloPillar } = latest.current;
+    const r = rowsFor(latest.current)[index];
+    if (r.key === "halo") {
+      onSetHaloPillar(dir < 0);
+      return;
+    }
     if (r.key === "view") {
       const next = NUDGE_VIEWS[(NUDGE_VIEWS.indexOf(view) + (dir > 0 ? 1 : NUDGE_VIEWS.length - 1)) % NUDGE_VIEWS.length];
       onSetView(next);
@@ -160,9 +211,13 @@ export const SeatPanel: React.FC<SeatPanelProps> = (p) => {
   };
   /** Puts one row back where the car puts it (the view row: nothing to reset) */
   const resetRow = (index: number) => {
-    const { nudge, onStep } = latest.current;
-    const r = ROWS[index];
+    const { nudge, onStep, onSetHaloPillar } = latest.current;
+    const r = rowsFor(latest.current)[index];
     if (r.key === "view") return;
+    if (r.key === "halo") {
+      onSetHaloPillar(true);
+      return;
+    }
     if (nudge[r.key] !== 0) onStep({ [r.key]: -nudge[r.key] });
   };
   const changeRef = useRef(change);
@@ -178,8 +233,8 @@ export const SeatPanel: React.FC<SeatPanelProps> = (p) => {
       const { onClose, onStep, cameraKeys } = latest.current;
       const code = e.code;
       let handled = true;
-      if (code === "ArrowUp") setRow((r) => (r + ROWS.length - 1) % ROWS.length);
-      else if (code === "ArrowDown") setRow((r) => (r + 1) % ROWS.length);
+      if (code === "ArrowUp") setRow((r) => (r + rowCount.current - 1) % rowCount.current);
+      else if (code === "ArrowDown") setRow((r) => (r + 1) % rowCount.current);
       else if (code === "ArrowLeft") changeRef.current(rowRef.current, -1);
       else if (code === "ArrowRight") changeRef.current(rowRef.current, 1);
       else if (code === "Enter" || code === "NumpadEnter") resetRef.current(rowRef.current);
@@ -220,8 +275,8 @@ export const SeatPanel: React.FC<SeatPanelProps> = (p) => {
         return false;
       };
       const { onClose, onStep, cameraButton } = latest.current;
-      if (pressed(PAD.up)) setRow((r) => (r + ROWS.length - 1) % ROWS.length);
-      if (pressed(PAD.down)) setRow((r) => (r + 1) % ROWS.length);
+      if (pressed(PAD.up)) setRow((r) => (r + rowCount.current - 1) % rowCount.current);
+      if (pressed(PAD.down)) setRow((r) => (r + 1) % rowCount.current);
       if (repeating(PAD.left)) changeRef.current(rowRef.current, -1);
       if (repeating(PAD.right)) changeRef.current(rowRef.current, 1);
       if (pressed(PAD.a)) resetRef.current(rowRef.current);
@@ -242,9 +297,10 @@ export const SeatPanel: React.FC<SeatPanelProps> = (p) => {
       aria-modal="false"
       aria-label={tx("dialog", { car: p.carTitle })}
     >
-      {/* The HUD's own glass (74 % void, blurred), as on every panel over the scene */}
+      {/* The HUD's own glass (74 % void, blurred), as on every panel over the scene. It comes in as a panel does
+          (lc-panel-in: the car waits while it is open, and the fade is on the glass itself, so it keeps its blur) */}
       <div
-        className={`pointer-events-auto flex max-h-full w-[340px] max-w-[calc(100cqw-24px)] flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-lc-card p-3.5 text-lc-chalk [text-shadow:0_1px_2px_rgba(0,0,0,0.6)] ${HUD_GLASS}`}
+        className={`lc-panel-in pointer-events-auto flex max-h-full w-[340px] max-w-[calc(100cqw-24px)] flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-lc-card p-3.5 text-lc-chalk [text-shadow:0_1px_2px_rgba(0,0,0,0.6)] ${HUD_GLASS}`}
       >
         <div className="flex flex-col gap-0.5 px-1">
           <h2 className="lc-h3">{tx("title")}</h2>
@@ -254,9 +310,9 @@ export const SeatPanel: React.FC<SeatPanelProps> = (p) => {
         </div>
 
         <div className="flex flex-col gap-1">
-          {ROWS.map((r, i) => {
+          {rows.map((r, i) => {
             const active = i === row;
-            const zero = r.key !== "view" && p.nudge[r.key] === 0;
+            const zero = r.key !== "view" && r.key !== "halo" && p.nudge[r.key] === 0;
             return (
               <div
                 key={r.key}
@@ -268,45 +324,49 @@ export const SeatPanel: React.FC<SeatPanelProps> = (p) => {
                   active ? CURSOR_ROW : "bg-lc-void/30",
                 )}
               >
-                <span className={`w-16 shrink-0 text-[13px] font-semibold ${active ? "text-lc-chalk" : "text-lc-fog"}`}>{r.label}</span>
+                <span className={`w-16 shrink-0 text-lc-ui-sm font-semibold ${active ? "text-lc-chalk" : "text-lc-fog"}`}>{r.label}</span>
                 {r.key === "view" ? (
-                  <div className="flex flex-1 gap-1 rounded-lc-row bg-lc-void/80 p-1 inset-ring inset-ring-lc-line" role="radiogroup" aria-label={tx("viewGroup")}>
-                    {NUDGE_VIEWS.map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        tabIndex={-1}
-                        role="radio"
-                        aria-checked={p.view === v}
-                        onClick={() => p.onSetView(v)}
-                        className={cx(
-                          "h-8 flex-1 cursor-pointer rounded-lc-nub text-[13px] font-semibold [text-shadow:none] pointer-coarse:h-11",
-                          MOTION,
-                          p.view === v ? CHOSEN_PILL : cx("text-lc-slate", HOVER_PILL),
-                        )}
-                      >
-                        {CAMERA_MODES[v].label}
-                      </button>
-                    ))}
-                  </div>
+                  <ChoicePills
+                    label={tx("viewGroup")}
+                    options={NUDGE_VIEWS.map((v) => ({ id: v, label: CAMERA_MODES[v].label }))}
+                    value={p.view}
+                    onPick={p.onSetView}
+                  />
+                ) : r.key === "halo" ? (
+                  <ChoicePills
+                    label={r.label}
+                    options={[
+                      { id: "shown", label: r.less },
+                      { id: "hidden", label: r.more },
+                    ]}
+                    value={p.haloPillar ? "shown" : "hidden"}
+                    onPick={(id) => p.onSetHaloPillar(id === "shown")}
+                  />
                 ) : (
                   <>
                     <HoldButton label={r.less} icon="remove" onStep={() => change(i, -1)} />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      disabled={zero}
-                      onClick={() => resetRow(i)}
-                      title={zero ? undefined : tx("prompts.resetRow")}
-                      aria-label={zero ? undefined : `${r.label}: ${tx("prompts.resetRow")}`}
-                      className={cx(
-                        "lc-mono flex-1 rounded-lc-nub py-1 text-center text-[15px] font-bold",
-                        MOTION,
-                        zero ? "cursor-default text-lc-slate" : "cursor-pointer text-lc-chalk hover:bg-lc-chalk/10"
-                      )}
-                    >
-                      {formatValue(r, p.nudge, p.fovDeg, units)}
-                    </button>
+                    {/* The value rolls to each step; moved off the car's own seat it wears the reset mark, and a press
+                        puts the row back */}
+                    <Tooltip content={zero ? "" : tx("prompts.resetRow")} describe={false}>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        disabled={zero}
+                        onClick={() => resetRow(i)}
+                        aria-label={zero ? undefined : `${r.label}: ${tx("prompts.resetRow")}`}
+                        className={cx(
+                          "lc-data inline-flex flex-1 items-center justify-center gap-1.5 rounded-lc-nub py-1 text-lc-ui",
+                          MOTION,
+                          zero ? "cursor-default text-lc-slate" : "cursor-pointer text-lc-chalk hover:bg-lc-chalk/10"
+                        )}
+                      >
+                        <RollingText
+                          text={formatValue(r, p.nudge, p.fovDeg, units)}
+                          value={r.key === "fovDeg" ? p.fovDeg : p.nudge[r.key as keyof CameraNudge]}
+                        />
+                        {zero ? null : <Icon name="reset" size="xs" className="text-lc-fog" />}
+                      </button>
+                    </Tooltip>
                     <HoldButton label={r.more} icon="add" onStep={() => change(i, 1)} />
                   </>
                 )}

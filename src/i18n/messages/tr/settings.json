@@ -2,23 +2,18 @@
   "screen": {
     "title": "Ayarlar",
     "dialogLabel": "Ayarlar",
-    "detailLabel": "Kaç ayar gösterileceği",
-    "simple": "Basit",
-    "advanced": "Gelişmiş",
     "close": "Kapat",
     "categoriesLabel": "Ayar kategorileri",
     "sectionsLabel": "{category} bölümleri",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Bu sayfada gelişmiş ayar yok",
-    "moreInAdvanced": "Daha fazla ayar Gelişmiş görünümde",
-    "steeringInAdvanced": "Direksiyon yardımı Gelişmiş görünümde",
     "categories": {
       "driving": "Sürüş",
       "controls": "Kontroller",
       "ffb": "Force feedback",
       "display": "Görüntü",
       "audio": "Ses",
-      "profile": "Profil ve veriler"
+      "profile": "Profil ve veriler",
+      "wheel": "Direksiyon ve FFB"
     },
     "tabs": {
       "driving": {
@@ -40,6 +35,7 @@
         "hud": "HUD",
         "camera": "Kamera",
         "interface": "Arayüz",
+        "desktop": "Masaüstü uygulaması",
         "screens": "Ekranlar"
       },
       "audio": {
@@ -56,10 +52,17 @@
       "change": "Değiştir",
       "tabs": "Sekmeler",
       "resetRow": "Satırı sıfırla",
-      "showAdvanced": "Gelişmişi göster",
-      "showSimple": "Basiti göster",
       "back": "Geri"
-    }
+    },
+    "search": "Ayarlarda ara",
+    "instruments": "Göstergeler",
+    "timing": "Süreler ve veriler",
+    "presentation": "Yarış sunumu",
+    "performance": "Performans",
+    "imageQuality": "Görüntü kalitesi",
+    "steeringPedals": "Direksiyon ve pedallar",
+    "desktopLayouts": "Masaüstü düzenleri",
+    "touchHud": "Dokunmatik HUD"
   },
   "field": {
     "resetRow": "{setting} ayarını varsayılana sıfırla",
@@ -67,8 +70,7 @@
     "resetTitle": "Sıfırlansın mı: {card}?",
     "resetConfirm": "Sıfırla",
     "resetBody": "Varsayılana sıfırlanacak: {what}.",
-    "resetBodyDefault": "Bu ayarları varsayılana sıfırlar.",
-    "showAdvanced": "Gelişmişi göster"
+    "resetBodyDefault": "Bu ayarları varsayılana sıfırlar."
   },
   "values": {
     "off": "Kapalı",
@@ -82,7 +84,16 @@
     "triggerPedals": "Tetik pedalları gerekir",
     "touchScreen": "Dokunmatik ekran gerekir",
     "mouseSteer": "Fare ile direksiyon gerekir",
-    "mousePedals": "Fare ile pedal gerekir"
+    "mousePedals": "Fare ile pedal gerekir",
+    "keysAndTouchButtons": "Yalnızca tuşlar ve dokunmatik düğmeler",
+    "carsOwnAids": "“{preset}” TC ve ABS ile çalışmaz",
+    "tcOff": "TC kapalıyken çalışır",
+    "absOff": "ABS kapalıyken çalışır",
+    "tcOrAbsOff": "TC veya ABS kapalıyken çalışır",
+    "needsPedalHelp": "{throttle} veya {brake} gerekir",
+    "padStickOnly": "Yalnızca kontrolcü çubuğu için",
+    "phoneTiltSteers": "Telefon eğimiyle yönlendiriliyor",
+    "needsPadAssist": "{assist} gerekir"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +203,14 @@
       "hint": "Debriyajı senin yerine kullanır, böylece motor asla stop etmez · Kapalı: manuel debriyaj. Debriyaj pedallı eski yarış araçları, viteste debriyaja basmadan durduğunda stop eder",
       "off": {
         "gearbox": "Manuel vites gerekir",
-        "wheel": "Kontroller > Direksiyon altından debriyaj ata",
+        "wheel": "Direksiyon ve FFB > Direksiyon altından debriyaj ata",
         "controller": "Kontroller > Kontrolcü altından debriyaj ata",
         "touch": "Dokunmatik kontrollerle kullanılamaz",
         "keyboard": "Kontroller > Klavye altından Debriyaj ata"
       },
       "overridden": {
         "gearbox": "Geçici olarak devre dışı (manuel vites gerekir); varsayılana dönmek için aç",
-        "wheel": "Geçici olarak devre dışı (kontroller > direksiyon altından debriyaj ata); varsayılana dönmek için aç",
+        "wheel": "Geçici olarak devre dışı (Direksiyon ve FFB > Direksiyon altından debriyaj ata); varsayılana dönmek için aç",
         "controller": "Geçici olarak devre dışı (kontroller > kontrolcü altından debriyaj ata); varsayılana dönmek için aç",
         "touch": "Geçici olarak devre dışı (dokunmatik kontrollerle kullanılamaz); varsayılana dönmek için aç",
         "keyboard": "Geçici olarak devre dışı (kontroller > klavye altından debriyaj ata); varsayılana dönmek için aç"
@@ -207,7 +218,7 @@
     },
     "gamepadAssist": {
       "label": "Kontrolcü direksiyon desteği",
-      "hint": "Direksiyon açısını ön lastik tutuşuna göre sınırlar, kaymaları yakalar"
+      "hint": "Direksiyon açısını ön lastik tutuşuna göre sınırlar, kaymaları yakalar. Kapalıyken yalnızca hız arttıkça direksiyon açısı azalır"
     },
     "exitAssist": {
       "label": "Gaz yardımı",
@@ -216,9 +227,6 @@
     "brakeAssist": {
       "label": "Fren yardımı",
       "hint": "Kilitlenmede freni otomatik ayarlar (klavye, ABS kapalı)"
-    },
-    "realism": {
-      "label": "Simülasyon gerçekçiliği"
     },
     "launch": {
       "label": "Kalkış yöntemi"
@@ -283,6 +291,10 @@
     "steerReturnS": {
       "label": "Direksiyon geri dönüşü"
     },
+    "steerSensitivity": {
+      "label": "Direksiyon hassasiyeti",
+      "hint": "Düşük değerde tuşa dokununca daha yumuşak döner"
+    },
     "halfThrottle": {
       "label": "Yarım gaz"
     },
@@ -309,8 +321,17 @@
       "label": "Gaz eğrisi",
       "hint": "1’in üstü düşük gazı yumuşatır"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Fren eğrisi",
+      "hintCar": "Bu aracın frenlerine göre ayarlı",
+      "hintStandard": "Tüm araçlar için standart eğri",
+      "options": {
+        "car": "Araç",
+        "custom": "Özel"
+      }
+    },
+    "brakeGamma": {
+      "label": "Özel fren eğrisi",
       "hint": "1’in üstü hafif freni yumuşatır"
     },
     "stickPedalDeadzone": {
@@ -512,18 +533,22 @@
     "quality": {
       "label": "Kalite",
       "options": {
+        "verylow": "Çok düşük",
         "low": "Düşük",
         "medium": "Orta",
         "high": "Yüksek",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Özel"
       },
       "details": {
+        "verylow": "Ekranda daha az şey, ekran efektleri yok",
         "low": "Gölge ve parlama yok, düşük çözünürlük",
         "medium": "Gölgeler açık, parlama yok",
         "mediumTouch": "Gölgeler açık, parlama ve MSAA yok",
         "high": "Tam efektler",
         "highTouch": "MSAA hariç tam efektler",
-        "ultra": "Yüksek ayarın efektleri, WebGPU ile"
+        "ultra": "Yüksek ayarın efektleri, WebGPU ile",
+        "custom": "Her özelliği kendin ayarla"
       },
       "weakHigh": "Bu grafik çipi Yüksek ayarı yavaş çalıştırır: ona Düşük uygun.",
       "weakUltra": "Bu grafik çipi Ultra ayarı yavaş çalıştırır: ona Düşük uygun.",
@@ -550,15 +575,21 @@
     },
     "sharpen": {
       "label": "Keskinleştir",
-      "hint": "Ölçekleme sonrası kenarları ve asfaltı netleştirir"
+      "hint": "Ölçekleme sonrası kenarları ve asfaltı netleştirir",
+      "offVeryLow": "Çok düşük ayarında yok"
     },
     "fpsCap": {
       "label": "Kare hızı",
       "hint": "Sınırsız, ekranının yenileme hızını izler. 30 fps mobilde ısınmayı azaltır",
       "options": {
         "full": "Sınırsız",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Özel"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Özel sınır",
+      "hint": "Ekranının yenileme hızını tam bölen bir sınır en akıcı görünür; 144 Hz ekranda 72 veya 48 gibi."
     },
     "autoQuality": {
       "label": "Otomatik kalite",
@@ -573,8 +604,8 @@
       "off": "Otomatik kalite açık olmalı"
     },
     "driverBody": {
-      "label": "Pilot gövdesi",
-      "hint": "Araç içi görünümlerde. Dışarıdan, tekrarlarda ve Pist Kenarı TV’de pilot her zaman görünür."
+      "label": "Pilot elleri",
+      "hint": "Araç içi görünümlerde pilotun direksiyondaki ellerini ve kollarını gösterir. Dışarıdan, tekrarlarda ve Pist Kenarı TV’de pilot her zaman görünür."
     },
     "carMirrors": {
       "label": "Aynalar",
@@ -615,6 +646,22 @@
     "raceEventCards": {
       "label": "Yarış olayı kartları",
       "hint": "Yapay zeka yarışlarında: bir araç kazandığında, liderliği aldığında, en hızlı turu attığında, pite girdiğinde ya da yarış dışı kaldığında pilot kartı ve yakın bir mücadele için tahminli bir şerit."
+    },
+    "noticeSize": {
+      "label": "Yarış bildirimleri",
+      "hint": "Kompakt, pist sınırı, bayrak ve ceza bildirimlerini ayrıntı satırı olmadan tek ince satırda gösterir.",
+      "options": {
+        "full": "Tam",
+        "compact": "Kompakt"
+      }
+    },
+    "raceMessages": {
+      "label": "Yarış mesajları",
+      "hint": "Sadece cezalar seçeneği sarı ve yeşil bayrak bildirimlerini, \"Pist temiz\" ve pist dışı bildirimini gizler. Cezalar, uyarılar, mavi bayraklar ve diskalifiyeler her zaman görünür.",
+      "options": {
+        "all": "Tümü",
+        "penalties": "Sadece cezalar"
+      }
     },
     "boardWidget": {
       "label": "Tur tablosu",
@@ -668,6 +715,11 @@
         "natural": "Doğal",
         "static": "Sabit"
       }
+    },
+    "haloPillar": {
+      "label": "Halo direği",
+      "hint": "LC26 ve LC25'in araç içi görünümlerinde önünüzdeki direk",
+      "offCar": "Yalnızca LC26 ve LC25"
     },
     "wheelScreen": {
       "label": "Direksiyon ekranı",
@@ -774,6 +826,29 @@
     "replayMusic": {
       "label": "Sonuç ve tekrar müziği"
     },
+    "uiSound": {
+      "label": "Arayüz sesleri",
+      "hint": "Menülerde gezinirken yumuşak sesler. Sürüş sırasında asla çalmaz.",
+      "off": "Arayüz sesleri kapalı"
+    },
+    "uiSoundSet": {
+      "label": "Ses seti",
+      "options": {
+        "felt": "Yumuşak piyano",
+        "desk": "Masa",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Yumuşak çalınan gerçek bir duvar piyanosu",
+        "desk": "Dokunma, tık ve anahtar sesleri, nota yok",
+        "marimba": "Yumuşak tokmaklarla çalınan gerçek bir marimba",
+        "synth": "Oyunun kendisinin ürettiği yumuşak cam çanlar"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Arayüz ses düzeyi"
+    },
     "autoUpload": {
       "label": "En iyi turları otomatik yükle"
     },
@@ -844,7 +919,8 @@
     },
     "radialBlur": {
       "label": "Radyal bulanıklık",
-      "hint": "Yüksek hızda görüntünün kenarlarını ortadan dışa doğru bulanıklaştırır."
+      "hint": "Yüksek hızda görüntünün kenarlarını ortadan dışa doğru bulanıklaştırır.",
+      "offVeryLow": "Çok düşük ayarında yok"
     },
     "cameraShake": {
       "label": "Kamera sarsıntısı",
@@ -881,9 +957,15 @@
       "label": "Kumanda giriş olayları",
       "hint": "Kumandaları, varsa Chrome'un giriş olaylarından okur (bir bayrak veya deneme arkasında). Aynı değerler, bazen daha güncel."
     },
-    "showFps": {
-      "label": "Kare hızı sayacı",
-      "hint": "Sürerken sağ üst köşede saniyedeki kare sayısı"
+    "perfOverlay": {
+      "label": "Performans göstergesi",
+      "hint": "Sürerken kare hızı ve kare süresi; Orta bir grafik ekler, Gelişmiş zamanın nereye gittiğini gösterir",
+      "options": {
+        "off": "Kapalı",
+        "basic": "Basit",
+        "medium": "Orta",
+        "advanced": "Gelişmiş"
+      }
     },
     "gtLike": {
       "order": {
@@ -1155,6 +1237,69 @@
         "label": "Viraj bilgisi",
         "hint": "Mevcut sektör, viraj numarası ve adı ile yol eğimi."
       }
+    },
+    "screenEffects": {
+      "label": "Ekran efektleri",
+      "hint": "Kapalıyken doğrudan ekrana çizilir: kenar yumuşatma, ayrıntılı gökyüzü ve parlama olmaz",
+      "ultra": "Ultra'da her zaman açık",
+      "views": "Üç ekranda ve VR'da her zaman açık",
+      "needed": "Ekran efektleri gerekir"
+    },
+    "smoothing": {
+      "label": "Kenar yumuşatma",
+      "options": {
+        "basic": "Temel",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Gölgeler",
+      "hint": "Araçların kendi gölge şekilleri sonraki pistte değişir",
+      "options": {
+        "off": "Kapalı",
+        "hard": "Keskin",
+        "soft": "Yumuşak"
+      }
+    },
+    "sky": {
+      "label": "Gökyüzü ve bulutlar",
+      "options": {
+        "simple": "Basit",
+        "real": "Gerçekçi gökyüzü",
+        "clouds": "Ayrıntılı bulutlar"
+      }
+    },
+    "reflections": {
+      "label": "Araç yansımaları",
+      "options": {
+        "off": "Kapalı",
+        "medium": "Orta",
+        "high": "Yüksek"
+      }
+    },
+    "glow": {
+      "label": "Parlama ve gölgeleme",
+      "hint": "Gölgeleme köşeleri koyulaştırır, parlama parlak şeyleri ışıldatır",
+      "options": {
+        "off": "Kapalı",
+        "shading": "Gölgeleme",
+        "on": "İkisi"
+      }
+    },
+    "crowds": {
+      "label": "Seyirciler ve pist görevlileri",
+      "hint": "Tribünlerdeki ve görevli noktalarındaki insanlar"
+    },
+    "trackside": {
+      "label": "Pist kenarı ayrıntısı",
+      "hint": "En düşük, ağaçları ve pist çevresindeki nesneleri hemen azaltır. Geri yükseltince o nesneler sonraki yüklenen pistte döner.",
+      "options": {
+        "minimum": "En düşük",
+        "low": "Düşük",
+        "medium": "Orta",
+        "high": "Yüksek"
+      }
     }
   },
   "driving": {
@@ -1225,10 +1370,15 @@
       "ultraLeaving": "Hâlâ Ultra'da",
       "ultraLeavingHint": "Şimdi geç, bu sürüşü WebGL ile yeniden başlatır.",
       "ultraLeavingLater": "Yeni seviye, arabadan inince WebGL ile başlar.",
+      "graphicsWaiting": "Grafik ayarı değişmek için bekliyor",
+      "graphicsWaitingHint": "Şimdi geç, bu sürüşü yeni ayarla yeniden başlatır.",
+      "graphicsWaitingLater": "Yeni ayar, arabadan inince başlar.",
       "switchNow": "Şimdi geç",
       "ultraOnWebGL": "Ultra, Yüksek olarak çalışıyor",
       "ultraOnWebGLHint": "WebGPU bu tarayıcıda yakın zamanda başarısız oldu, bu yüzden oyun WebGL ile çiziyor.",
-      "tryAgain": "Tekrar dene"
+      "tryAgain": "Tekrar dene",
+      "customTitle": "Özel grafikler",
+      "customHint": "{preset} ayarından başlar. Otomatik kalite yine de düşürebilir."
     },
     "hud": {
       "title": "HUD’da neler görünsün",
@@ -1285,8 +1435,105 @@
       "extraDescription": "G kuvveti, lastik basınçları, tekerlek yükü, süspansiyon, hibrit güç ve pit stoplar için isteğe bağlı mühendislik bileşenleri."
     }
   },
+  "desktop": {
+    "window": "Pencere",
+    "windowNote": "Masaüstü uygulamasının penceresini nasıl açtığı. Değişiklikler pencere bir sonraki açıldığında geçerli olur.",
+    "mode": "Pencere modu",
+    "modeHint": "Tam ekran, tüm ekranı kaplayan çerçevesiz bir penceredir: Chromium’da özel tam ekran yoktur.",
+    "modes": {
+      "windowed": "Pencereli",
+      "maximized": "Büyütülmüş",
+      "fullscreen": "Tam ekran"
+    },
+    "screen": "Ekran",
+    "screenHint": "Pencerenin açıldığı ekran.",
+    "screenAsk": "Ekranlarını listelemek için tarayıcı, LibreCorsa’nın onları görüp göremeyeceğini bir kez sorar.",
+    "screenDenied": "Ekranlarına erişim reddedildi, bu yüzden burada ekran seçilemez.",
+    "screenFind": "Ekranları bul",
+    "screenAuto": "Otomatik",
+    "screenMain": "ana",
+    "screenSaved": "Kayıtlı ekran",
+    "screenNumber": "Ekran {number}",
+    "uncapped": "Sınırsız kare hızı",
+    "uncappedHint": "GPU’nun çizebildiği kadar kare çizer, VSync olmadan. Daha fazla güç kullanır ve görüntüde yırtılma olabilir.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Chrome’u, Ultra kalitenin kullandığı WebGPU açık olarak başlatır. Linux’ta Chrome bunu varsayılan olarak kapalı tutar.",
+    "fixedByOption": "Bu çalıştırma için bir komut satırı seçeneğiyle ayarlandı.",
+    "restartLabel": "Uygulamak için pencereyi yeniden başlat",
+    "restartHint": "Pencereyi kapatır ve bu ayarlarla yeniden açar.",
+    "restartPending": "Kaydedildi. Uygulamak için pencereyi yeniden başlat.",
+    "restartNoWindow": "Oyun varsayılan tarayıcında açık, bu yüzden uygulama onu yeniden açamaz. Değişiklikler bir sonraki başlatmada geçerli olur.",
+    "restart": "Pencereyi yeniden başlat",
+    "restartTitle": "Pencere yeniden başlatılsın mı?",
+    "restartBody": "Pencere kapanır ve bu ayarlarla yeniden açılır. Devam eden bir sürüş veya oda sona erer.",
+    "notNow": "Şimdi değil",
+    "restartFailed": "Pencere yeniden başlatılamadı: {error}",
+    "saveFailed": "Kaydedilemedi: {error}",
+    "ffb": "Force feedback",
+    "ffbNote": "Force feedback’ini masaüstü uygulamasının kendisinin sürdüğü bir direksiyon için (Durum bunu gösterir).",
+    "playout": "500 Hz force feedback",
+    "playoutHint": "Direksiyona her kare için yalnızca en yeni kuvveti değil, her fizik adımının kuvvetini saniyede 500 kez gönderir: daha ince ayrıntı, yaklaşık bir kare sonra. Hâlâ deniyorum, bu yüzden kapalı başlar.",
+    "matchRotation": "Aracın direksiyon dönüşüne uy",
+    "matchRotationHint": "Aracın direksiyonu senin direksiyonundan daha az döndüğünde, direksiyonun aracınkinin durduğu yerde durur; sürüşten sonra kendi dönüş açın geri gelir. Direksiyon aynı hızda kalır. Klasik Logitech direksiyonları: G25, G27, G29, PlayStation için G923, Driving Force GT.",
+    "matchRotationNow": "Direksiyonun şu an aracın {deg}° değerine ayarlı.",
+    "telemetry": "Telemetri kayıtları",
+    "telemetryNote": "Sürdüğün her stint, Belgeler/LibreCorsa/Telemetry klasörüne MoTeC i2 kaydı (.ld ve .ldx dosyaları) olarak kaydedilir.",
+    "telemetrySave": "Telemetri kayıtlarını kaydet",
+    "telemetrySaveHint": "Bir stint, yola çıkmandan pit yoluna girene, sürüşten çıkana ya da uygulamayı kapatana kadar sürer. Hız, girdiler, lastikler ve süspansiyon saniyede 100 kez, direksiyon kuvveti saniyede 500 kez. Profil adın yalnızca kendin seçtiysen eklenir.",
+    "telemetryFolder": "Telemetri klasörü",
+    "telemetryFolderHint": "Bir kaydı MoTeC i2'de ya da .ld dosyalarını okuyan başka bir araçta aç.",
+    "telemetryLast": "Son kaydedilen: {file}",
+    "telemetryOpen": "Klasörü aç",
+    "telemetryOpenFailed": "Klasör açılamadı: {error}",
+    "offline": "Çevrimdışı oynama",
+    "offlineNote": "Tüm arabaları, pistleri ve müziği bu bilgisayarda tutar; böylece bağlantı olmadan oynayabilirsin. Daha önce yüklediklerin zaten saklanır.",
+    "offlineAll": "Tümünü indir",
+    "offlineAllHint": "İndirirken LibreCorsa'yı açık tut. Kapatırsan, Tümünü indir bir dahaki sefer kaldığı yerden devam eder.",
+    "offlineListing": "Dosyalar listeleniyor…",
+    "offlineChecking": "{total} dosyanın {done} tanesi kontrol edildi",
+    "offlineDownloading": "{total} içinden {done} indirildi",
+    "offlineDone": "Her şey indirildi.",
+    "offlineSomeFailed": "{count, plural, one {# dosya indirilemedi.} other {# dosya indirilemedi.}}",
+    "offlineCancelled": "İptal edildi. İndirilenler saklanıyor.",
+    "offlineUnreachable": "Durdu: siteye ulaşılamıyor. Çevrimiçi olunca yeniden dene.",
+    "offlineNoSpace": "Yeterli yer yok. İndirme {size} gerektiriyor ve en az {keep} boş bırakıyor. Diskte {free} boş yer var.",
+    "offlineDiskFailed": "Durdu: dosyalar diske kaydedilemedi.",
+    "offlineStartedOffline": "LibreCorsa çevrimdışı başlatıldı, bu yüzden hiçbir şey indirilmiyor.",
+    "offlineUnread": "Bazı dosya listeleri okunamadı. Kalanları almak için Tümünü indir'i yeniden çalıştır.",
+    "offlineCancel": "İptal",
+    "offlineResume": "Devam et",
+    "offlineKept": "İndirilen içerik",
+    "offlineKeptSize": "Bu bilgisayarda {size}",
+    "offlineKeptNone": "Henüz bir şey indirilmedi",
+    "offlineRemove": "İndirilen içeriği kaldır",
+    "offlineBusy": "İndirmenin bitmesini bekle ya da iptal et.",
+    "offlineConfirmTitle": "{size} indirilsin mi?",
+    "offlineConfirmLabel": "İndir",
+    "offlineConfirm": "{files, plural, one {# dosya} other {# dosya}}. Diskte {free} boş yer var ve en az {keep} boş kalır.",
+    "offlineRemoveTitle": "İndirilen içerik kaldırılsın mı?",
+    "offlineRemoveBody": "Bu {size} yer açar. Kayıtların, ayarların ve modların kalır. Arabalar ve pistler kullandığında yeniden indirilir.",
+    "offlineFailed": "Bu işe yaramadı: {error}",
+    "status": "Durum",
+    "physics": "Fizik",
+    "physicsState": {
+      "native2k": "V4, yerel, tüm araçlar 2 kHz’de",
+      "native": "V4, yerel",
+      "wasm": "Tarayıcıda V4 (WebAssembly)",
+      "page": "Oyunun kendi fiziği, tarayıcıda",
+      "notYet": "İlk sürüşten sonra gösterilir"
+    },
+    "wheel": "Direksiyon",
+    "wheelState": {
+      "none": "Direksiyon bulunamadı",
+      "native": "{device}, yerel force feedback",
+      "notNative": "{device}, yerel force feedback kapalı",
+      "busy": "{device} başka bir program tarafından kullanılıyor"
+    },
+    "version": "Sürüm"
+  },
   "audio": {
     "sound": "Ses",
+    "interfaceSound": "Arayüz sesleri",
     "music": "Müzik",
     "musicSource": "Tüm müzikler kamu malı klasik kayıtlardır (CC0 veya ABD hükümeti eserleri), yani yayınlarda ve videolarda açık bırakabilirsin. Otomatik telif hakkı kontrolleri yine de bir parçayı aynı eserin başka bir kaydıyla karıştırabilir.",
     "menuTracks": "Menü parçaları",
@@ -1403,7 +1650,20 @@
       "dataProblemNotWritable": "Bu klasöre yazamıyorum. Başka bir klasör seç ya da izinlerini kontrol et.",
       "dataProblemHasData": "Bu klasörde zaten LibreCorsa verileri var. Olduğu gibi kullan ya da kendi verilerini taşımak için boş bir klasör seç.",
       "dataProblemNotEmpty": "Bu klasörde dosyalar var. Verilerin yalnızca boş veya yeni bir klasöre taşınabilir, ancak orada sıfırdan başlayabilirsin.",
-      "dataProblemNoSpace": "Bu sürücüde {free} boş alan var, verilerin ise {need} yer kaplıyor."
+      "dataProblemNoSpace": "Bu sürücüde {free} boş alan var, verilerin ise {need} yer kaplıyor.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Discord etkinliği",
+        "discordHint": "Sen sürerken Discord profilin pisti, aracı ve oturumu gösterir. Adın ve hesabın asla gönderilmez.",
+        "joinLabel": "Discord profilimde Katıl düğmesi göster",
+        "joinHint": "Discord profilini görebilen herkes oradan çevrimiçi odana katılabilir. Yalnızca parolası olmayan bir odada gösterilir; yayıncı modunda ya da izleyiciyken asla gösterilmez.",
+        "joinNeedsPresence": "Önce Discord etkinliğini aç.",
+        "files": "Dosyaların",
+        "filesLabel": "LibreCorsa klasörü",
+        "filesHint": "Ekran görüntüleri, tekrar klipleri, hayalet turlar, araç ayarları ve yarış sonuçları Belgeler/LibreCorsa klasörüne kaydedilir.",
+        "openFolder": "Klasörü aç",
+        "openFailed": "Klasör açılamadı: {error}"
+      }
     }
   },
   "hudPicker": {
@@ -1440,7 +1700,8 @@
       "createHint": "Başka bir giriş yöntemi gerekmez",
       "create": "Oluştur",
       "needsBrowserCode": "{providers} girişi için tarayıcı gerekir. librecorsa.org/account adresinde giriş yap, Kod göster’i seç ve kodu buraya yaz.",
-      "needsBrowser": "{providers} girişi için tarayıcı gerekir."
+      "needsBrowser": "{providers} girişi için tarayıcı gerekir.",
+      "ageNote": "Hesaplar 13 yaş ve üzeri (veya ülkendeki asgari dijital rıza yaşındaki) oyuncular içindir."
     },
     "signedIn": {
       "yourAccount": "Hesabın",

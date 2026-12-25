@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { carTextureBudget } from "@/lib/render/car-texture-budget";
+import { lightCarMemory } from "@/lib/render/car-memory";
 import { sharpenCarMaps } from "@/lib/render/ported-car-materials";
 import { assetProgress, type AssetTaskId } from "@/lib/loading/asset-progress";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -18,8 +20,15 @@ import { brakeGlowIntensity, BRAKE_GLOW_COLOR, PHYSICS_TO_TELEMETRY } from "@/li
 import { markPerCarCopy } from "@/lib/render/car-pool-source";
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
 import { whenNodePatchesStart } from "@/lib/render/node-patches";
-import { createDriverFigure } from "@/lib/render/driver-figure";
+import { createDriverFigure, type DriverFigure } from "@/lib/render/driver-figure";
 import { createDriverHelmet } from "@/lib/render/driver-helmet";
+import {
+  captureWheelPoseInFrame,
+  createSharedDriverHands,
+  loadSharedDriverTemplate,
+  type SharedDriverHands,
+} from "@/lib/render/shared-driver-hands";
+import { measureSteerRim } from "@/lib/render/steer-rim-measure";
 import { installShadowTwin, type ShadowTwin } from "@/lib/render/car-shadow-twin";
 import {
   installF1LiveryPaint,
@@ -37,6 +46,7 @@ import {
 import { singlePassTransparency } from "@/lib/render/static-scene";
 import { createSuspensionArms, type ArmHub } from "@/lib/render/suspension-arms";
 import { disableCarCastShadow } from "@/lib/render/car-shadow-proxy";
+import { HALO_PILLAR_NODE, separateHaloPillar, showHaloPillar } from "@/lib/render/halo-pillar";
 import { mergeStaticMeshesByMaterial, skinMovingParts } from "@/lib/render/merge-static-meshes";
 import { createOpponentLodController } from "@/lib/render/car-lod";
 
@@ -54,7 +64,7 @@ import { createOpponentLodController } from "@/lib/render/car-lod";
  * without one gets a helmet at its extras' `helmet.pos`.
  */
 export const LC26_MODEL_URL = "/cars/f12026/model/f12026.glb";
-export const LC25_MODEL_URL = "/cars/lc25/model/lc25.glb";
+export const LC25_MODEL_URL = "/cars/lc25-r2/model/lc25.glb";
 
 export interface Lc26RigChassis {
   wheelbase: number;
@@ -81,6 +91,8 @@ export interface Lc26ModelInstance {
   setTireCompound: (compound: TireCompound) => void;
   /** Livery colours for the masked paint */
   setLivery: (livery: LiveryConfig) => void;
+  /** Leaves the halo's pillar out of the view, or puts it back (the player's car; its shadow stays either way) */
+  setHaloPillarShown?: (shown: boolean) => void;
   /** Install the simplified WebGL shadow twin lazily if skipped at initial attach */
   ensureShadowTwin?: () => void;
   dispose: () => void;
@@ -112,7 +124,9 @@ export function loadLc26Template(modelUrl: string = LC26_MODEL_URL, task: AssetT
       const url = withBasePath(modelUrl);
       assetProgress.begin(task);
       try {
-        const gltf = await createGltfLoader().loadAsync(url, (event) => assetProgress.progress(task, event));
+        const loader = createGltfLoader();
+        if (lightCarMemory()) loader.register(carTextureBudget());
+        const gltf = await loader.loadAsync(url, (event) => assetProgress.progress(task, event));
         const scene = gltf.scene;
         // Per-compound tyre maps are stored as extra textures (index list in the root node extras)
         const tyreIdx = ((scene.getObjectByName("LC26") ?? scene.getObjectByName("VF26"))?.userData /* keep-old-id */?.tyreMaps ?? {}) as Record<string, number>;
@@ -147,6 +161,7 @@ export function loadLc26Template(modelUrl: string = LC26_MODEL_URL, task: AssetT
           }
         });
         scene.updateMatrixWorld(true);
+        if (modelUrl === LC26_MODEL_URL) separateHaloPillar(scene);
         assetProgress.done(task);
         return scene;
       } catch (err) {
@@ -192,6 +207,16 @@ function steerFrame(table: number[], deg: number): number {
 }
 
 /**
+ * How far the LC26's rim turns each way at full lock (deg): the player's own wheel's when given (`carWheelLockDeg` / 2,
+ * what full lock takes on the wheel in their hands), else the car's own `lockDeg`. The input maps the LC26's full
+ * lock to 180° each way of a real wheel while the car's data says 270°, so a rim turned by the data showed 1.5× the
+ * wheel's turn (90° in the hands, 135° on screen)
+ */
+export function lc26RimLockDeg(carLockDeg: number, playerLockDeg?: number): number {
+  return typeof playerLockDeg === "number" && Number.isFinite(playerLockDeg) && playerLockDeg > 0 ? playerLockDeg : carLockDeg;
+}
+
+/**
  * Attach a clone of the LC26 template to an existing car rig.
  * - body + cockpit go into `chassisGroup` (sprung: pitch / roll / heave)
  * - wheels, uprights and discs go into per-corner pivots under `root` (unsprung), steered and spun here
@@ -204,7 +229,17 @@ export function attachLc26Model(
    * `shadowTwin` (the player's car on WebGL): the rigid bodywork casts the sun's shadow through one twin per face side
    * (car-shadow-twin.ts) instead of every body mesh; the parts that move cast as before
    */
-  options: { opponent?: boolean; chassis?: Lc26RigChassis; carId?: F1AtlasCarId; shadowTwin?: boolean } = {}
+  options: {
+    opponent?: boolean;
+    chassis?: Lc26RigChassis;
+    carId?: F1AtlasCarId;
+    shadowTwin?: boolean;
+    /**
+     * The player's car: how far the rim on screen turns each way at full lock (deg), the player's own wheel's
+     * (`carWheelLockDeg` / 2), so it turns as far as the wheel in their hands. Without it, the car's own lock
+     */
+    steerLockDeg?: number;
+  } = {}
 ): Lc26ModelInstance {
   const assets = templateAssets.get(template) ?? { tyreMaps: {}, animations: [] };
   const model = cloneSkinned(template) as THREE.Group;
@@ -216,6 +251,8 @@ export function attachLc26Model(
     cameras?: Record<string, { pos: [number, number, number]; pitchDeg: number; fov: number }>;
     driver?: { steerClip: string; fps: number; steerAngleDeg: number[] };
     helmet?: { pos: [number, number, number] };
+    /** Where the driver's heels rest: height and distance ahead, and the pitch of the feet on the pedals */
+    footwell?: { heel: [number, number]; footPitchDeg: number };
     liveryMask?: boolean;
   };
   const find = (name: string) => model.getObjectByName(name);
@@ -353,8 +390,10 @@ export function attachLc26Model(
   // the driver (top of the rim moves to the right, -X), i.e. a right turn.
   const steerBase = bodyGroup.getObjectByName("STEER_BASE");
   const steerSpec = chassis.steering ?? LC26_CHASSIS.steering;
-  const lockRad = steerSpec.lockDeg * THREE.MathUtils.DEG2RAD;
-  const maxRoadWheelRad = lockRad / steerSpec.ratio;
+  // The road wheels turn by the car's own rack; the rim by the player's wheel when it is theirs (lc26RimLockDeg)
+  const maxRoadWheelRad = (steerSpec.lockDeg * THREE.MathUtils.DEG2RAD) / steerSpec.ratio;
+  const rimLockDeg = lc26RimLockDeg(steerSpec.lockDeg, options.opponent ? undefined : options.steerLockDeg);
+  const lockRad = rimLockDeg * THREE.MathUtils.DEG2RAD;
 
   // Shift lights on the wheel rim (player car only: opponents hide the interior wheel assembly)
   const ledMats: THREE.MeshStandardMaterial[] = [];
@@ -473,17 +512,49 @@ export function attachLc26Model(
   const proceduralPaint = !liveryMask && liverySurfaces.length ? installF1LiveryPaint(liverySurfaces, { carId: options.carId }) : null;
 
   // A body without a driver of its own gets one: a helmet in the cockpit and, with a steering wheel to hold, the
-  // figure under it
+  // shared skinned F1 2007 hands/arms (with the procedural figure as an immediate/offline fallback)
+  let disposed = false;
+  let lastRimRad = 0;
+  let lastTelemetry: CarTelemetry | null = null;
+  let closeDetailsVisible = true;
   const driverHelmet = !driver && extras.helmet ? createDriverHelmet() : null;
   if (driverHelmet && extras.helmet) {
     driverHelmet.group.position.fromArray(extras.helmet.pos);
     bodyGroup.add(driverHelmet.group);
   }
-  const driverFigure =
+  let driverFigure: DriverFigure | null =
     driverHelmet && steerBase
       ? createDriverFigure({ helmet: driverHelmet.group.position, wheel: steerBase, frame: bodyGroup, coarse: options.opponent })
       : null;
   if (driverFigure) bodyGroup.add(driverFigure.group);
+  let sharedHands: SharedDriverHands | null = null;
+  if (driverHelmet && steerBase) {
+    const rim = measureSteerRim(steerBase);
+    const wheelPose = captureWheelPoseInFrame(steerBase, bodyGroup);
+    const helmetPos = driverHelmet.group.position.clone();
+    void loadSharedDriverTemplate().then((sharedTemplate) => {
+      if (!sharedTemplate || disposed) return;
+      const hands = createSharedDriverHands(sharedTemplate, {
+        helmet: helmetPos,
+        wheel: steerBase,
+        frame: bodyGroup,
+        rim,
+        wheelPose,
+        opponent: options.opponent,
+        openCockpit: true,
+        footwell: extras.footwell,
+      });
+      if (options.opponent) {
+        moveToDetailLayer(hands.group);
+        hands.group.visible = closeDetailsVisible;
+      }
+      bodyGroup.add(hands.group);
+      driverFigure?.dispose();
+      driverFigure = null;
+      sharedHands = hands;
+      if (closeDetailsVisible) hands.update(lastRimRad, lastTelemetry, 0);
+    });
+  }
 
   // The body's baked shading, where its porter made it
   installVertexOcclusion([bodyGroup, ...corners.map((c) => c.steer)]);
@@ -491,6 +562,12 @@ export function attachLc26Model(
   // Merge static same-material meshes on BODY (on opponents this also collapses all 18 ARM_* wishbones into 1 EXT_carbon
   // draw and shares the merged BufferGeometry across every opponent) and on the player's STEER_BASE.
   const ownMergedGeometries: THREE.BufferGeometry[] = [];
+  // The player can hide the halo's pillar, so theirs stays a mesh of its own. The cockpit's small parts (switches, belts,
+  // labels) are for the player's own eyes, and lie too deep in the tub to throw a shadow anyone would see
+  const haloPillar = options.opponent ? undefined : bodyNode?.getObjectByName(HALO_PILLAR_NODE);
+  const cockpitDetail = bodyNode?.getObjectByName("COCKPIT_DETAIL");
+  if (options.opponent) cockpitDetail?.removeFromParent();
+  else cockpitDetail?.traverse((obj) => (obj.castShadow = false));
   if (bodyNode) {
     let geometryCache: Map<string, THREE.BufferGeometry> | undefined;
     if (options.opponent) {
@@ -505,7 +582,7 @@ export function attachLc26Model(
       geometryCache,
       createdGeometries: geometryCache ? undefined : ownMergedGeometries,
       skip: (obj) => {
-        if (obj === steerBase || obj === driver || obj === helmet || obj === harnessNode) return true;
+        if (obj === steerBase || obj === driver || obj === helmet || obj === harnessNode || obj === haloPillar) return true;
         if (obj.userData?.aeroClosed) return true;
         if (!options.opponent && obj.userData?.arm) return true;
         const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
@@ -558,7 +635,6 @@ export function attachLc26Model(
   const opponentLod = options.opponent
     ? createOpponentLodController([bodyGroup, ...corners.map((c) => c.spin)], { microMeshes: opponentCloseDetails })
     : null;
-  let closeDetailsVisible = true;
 
   // Opponent cars cast through a 1-draw shadow proxy on SHADOW_PROXY_LAYER instead of ~60 high-poly meshes
   if (options.opponent) {
@@ -573,7 +649,15 @@ export function attachLc26Model(
   const ensureShadowTwin = () => {
     if (shadowTwin || options.opponent) return;
     const twinStartMs = performance.now();
-    const ownParts = new Set<THREE.Object3D | null | undefined>([steerBase, driver, helmet, harnessNode, driverFigure?.group, driverHelmet?.group]);
+    const ownParts = new Set<THREE.Object3D | null | undefined>([
+      steerBase,
+      driver,
+      helmet,
+      harnessNode,
+      driverFigure?.group,
+      sharedHands?.group,
+      driverHelmet?.group,
+    ]);
     shadowTwin = installShadowTwin(bodyGroup, {
       skip: (obj) => {
         if (ownParts.has(obj) || obj.userData?.aeroClosed || obj.userData?.arm) return true;
@@ -625,10 +709,18 @@ export function attachLc26Model(
       opponentLod.setLod(lod);
       closeDetailsVisible = lod === 0;
     }
-    if (!options.opponent && steerBase) steerBase.rotation.z = t.steering * lockRad;
-    if (closeDetailsVisible) driverFigure?.update(t.steering * lockRad, dtSeconds);
+    const rimRad = t.steering * lockRad;
+    lastRimRad = rimRad;
+    lastTelemetry = t;
+    if (!options.opponent && steerBase) steerBase.rotation.z = rimRad;
+    if (sharedHands) {
+      if (options.opponent) sharedHands.group.visible = closeDetailsVisible;
+      if (closeDetailsVisible) sharedHands.update(rimRad, t, dtSeconds);
+    } else if (closeDetailsVisible) {
+      driverFigure?.update(rimRad, dtSeconds);
+    }
     if (driverMixer && steerAction) {
-      steerAction.time = steerFrame(steerTable, t.steering * steerSpec.lockDeg) / driverFps;
+      steerAction.time = steerFrame(steerTable, t.steering * rimLockDeg) / driverFps;
       driverMixer.update(0);
     }
 
@@ -672,23 +764,34 @@ export function attachLc26Model(
   };
 
   const dispose = () => {
+    if (disposed) return;
+    disposed = true;
     shadowTwin?.dispose();
     shadowTwin = null;
     proceduralPaint?.dispose?.();
     opponentLod?.dispose();
     driverMixer?.stopAllAction();
     driverHelmet?.dispose();
+    sharedHands?.dispose();
+    sharedHands = null;
     driverFigure?.dispose();
+    driverFigure = null;
     for (const g of ownMergedGeometries) g.dispose();
     for (const m of ownZone.values()) m.dispose();
     ownRimMat?.dispose();
+    for (const m of ledMats) m.dispose();
+    ledMats.length = 0;
     for (const h of liveTyreHandles) h.dispose();
     bodyGroup.removeFromParent();
     for (const c of corners) {
+      c.discMat?.dispose();
+      c.discMat = null;
       c.steer.removeFromParent();
       if (c.blur) disposeWheelBlur(c.blur);
     }
   };
 
-  return { bodyGroup, cameraAnchors, update, setTireCompound, setLivery, ensureShadowTwin, dispose };
+  const setHaloPillarShown = haloPillar ? (shown: boolean) => showHaloPillar(haloPillar, shown) : undefined;
+
+  return { bodyGroup, cameraAnchors, update, setTireCompound, setLivery, setHaloPillarShown, ensureShadowTwin, dispose };
 }

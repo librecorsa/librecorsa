@@ -65,8 +65,22 @@ interface ProceduralAnimationTrack {
   wiperBend: number;
 }
 
+/** Each shaking part's amplitude in metres when its data names none (`ac_ext_config.py` has the same) */
+const MESH_FX_DEFAULT_AMPLITUDE_M: Record<ExtPhysicsMeshFxEntry["kind"], number> = {
+  shaking_exhaust: 0.004,
+  shaking_bonnet: 0.003,
+  shaking_bumper: 0.003,
+  deforming_hood: 0.005,
+  deforming_rear: 0.004,
+  seatbelt: 0.006,
+};
+
+/** No part shakes by more than this. Some car data holds a point's radius (1 m, 2 m) as the amplitude. */
+const MAX_MESH_FX_AMPLITUDE_M = 0.02;
+
 interface PhysicsMeshTrack {
   entry: ExtPhysicsMeshFxEntry;
+  amplitudeM: number;
   nodes: THREE.Object3D[];
   axis: THREE.Vector3;
   perpAxis: THREE.Vector3;
@@ -193,9 +207,9 @@ export class CarExtAnimations {
     this.opponent = Boolean(opts?.opponent);
 
     // 1. Initialize extra switch defaults
-    if (extFx.extraSwitches) {
+    if (Array.isArray(extFx.extraSwitches)) {
       for (const def of extFx.extraSwitches) {
-        if (def.slot in this.switches) {
+        if (def && typeof def.slot === "string" && def.slot in this.switches) {
           this.switches[def.slot] = Boolean(def.defaultOn);
         }
       }
@@ -221,7 +235,7 @@ export class CarExtAnimations {
     });
 
     const findNode = (name: string | undefined): THREE.Object3D | null => {
-      if (!name) return null;
+      if (typeof name !== "string" || !name) return null;
       const exact = nodesByName.get(name);
       if (exact) return exact;
       for (const k of extNodeNameKeys(name)) {
@@ -232,7 +246,7 @@ export class CarExtAnimations {
     };
 
     const resolveNodes = (names: readonly string[] | undefined): THREE.Object3D[] => {
-      if (!names || names.length === 0) return [];
+      if (!Array.isArray(names) || names.length === 0) return [];
       const out: THREE.Object3D[] = [];
       const seen = new Set<THREE.Object3D>();
       for (const n of names) {
@@ -246,13 +260,13 @@ export class CarExtAnimations {
     };
 
     const findClip = (clipName: string | undefined): THREE.AnimationClip | null => {
-      if (!clipName || clips.length === 0) return null;
+      if (typeof clipName !== "string" || !clipName || clips.length === 0) return null;
       for (const c of clips) {
         if (c.name === clipName) return c;
       }
       const lower = clipName.toLowerCase();
       for (const c of clips) {
-        if (c.name.toLowerCase() === lower) return c;
+        if (typeof c.name === "string" && c.name.toLowerCase() === lower) return c;
       }
       return null;
     };
@@ -269,8 +283,9 @@ export class CarExtAnimations {
     };
 
     let bound3dWipers = false;
-    const animations = extFx.animations ?? [];
+    const animations = Array.isArray(extFx.animations) ? extFx.animations : [];
     for (const entry of animations) {
+      if (!entry || typeof entry !== "object") continue;
       const clip = findClip(entry.clipName);
       if (clip) {
         const m = ensureMixer();
@@ -409,8 +424,13 @@ export class CarExtAnimations {
       for (const n of nodes) this.captureRest(n);
 
       const axis = safeAxis(entry.axis, 0, 1, 0);
+      const amplitudeM =
+        entry.amplitudeM > 0 && entry.amplitudeM <= MAX_MESH_FX_AMPLITUDE_M
+          ? entry.amplitudeM
+          : MESH_FX_DEFAULT_AMPLITUDE_M[entry.kind];
       this.physicsTracks.push({
         entry,
+        amplitudeM,
         nodes,
         axis,
         perpAxis: makePerpAxis(axis),
@@ -752,7 +772,7 @@ export class CarExtAnimations {
         const wave =
           Math.sin(track.phase) * 0.68 +
           Math.sin(track.phase * 1.93 + 1.1) * 0.32;
-        const disp = (entry.amplitudeM || 0.004) * ampFactor * wave;
+        const disp = track.amplitudeM * ampFactor * wave;
         const rotRad = disp * 0.45;
 
         _vecA.copy(track.axis).multiplyScalar(disp);
@@ -787,7 +807,7 @@ export class CarExtAnimations {
         const wave =
           Math.sin(track.phase) * 0.72 +
           Math.sin(track.phase * 2.17 + 0.7) * 0.28;
-        const disp = (entry.amplitudeM || 0.004) * totalAmp * wave;
+        const disp = track.amplitudeM * totalAmp * wave;
         const tiltRad = disp * 0.35;
 
         _vecA.copy(track.axis).multiplyScalar(disp);
@@ -813,7 +833,7 @@ export class CarExtAnimations {
 
         if (track.state < 0.004) continue;
 
-        const amp = Math.max(entry.amplitudeM || 0.005, 0.005);
+        const amp = Math.max(track.amplitudeM, 0.005);
         // Progressive bend/buckle displacement plus subtle aero rattle at speed when damaged
         const speedNorm = clamp01(speedKmh / 200);
         const freq = entry.frequencyHz > 0 ? entry.frequencyHz : 12;
@@ -849,7 +869,7 @@ export class CarExtAnimations {
 
         if (track.state < 1e-4 && Math.abs(track.secondaryState) < 1e-4) continue;
 
-        const amp = entry.amplitudeM || 0.008;
+        const amp = track.amplitudeM;
         _vecA.copy(track.axis).multiplyScalar(amp * track.state);
         _vecB.copy(track.perpAxis).multiplyScalar(amp * 0.45 * track.secondaryState);
         _vecA.add(_vecB);

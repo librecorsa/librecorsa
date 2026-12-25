@@ -117,7 +117,7 @@ export function useRaceQueue(d: RaceQueueDeps) {
   /** The "Grid in 30 s" line, while it shows (for the HUD's top-centre column) */
   const gridSoonBanner = gridSoon ? (
     <div role="status" aria-live="polite" className="lc-toast-in rounded-lc-tile border border-lc-line bg-lc-carbon/95 px-3 py-2 shadow-lc-pop">
-      <p className="m-0 flex items-center gap-2 text-[13px] leading-snug font-semibold text-lc-chalk">
+      <p className="m-0 flex items-center gap-2 text-lc-ui-sm leading-snug font-semibold text-lc-chalk">
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-lc-caution" />
         {tx("gridSoon")}
       </p>

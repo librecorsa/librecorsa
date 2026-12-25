@@ -22,6 +22,8 @@ export interface MergeStaticOptions {
    * vertex/index buffer instead of re-baking and duplicating megabytes of static bodywork across every opponent.
    */
   geometryCache?: Map<string, THREE.BufferGeometry>;
+  /** Meshes with different keys are not merged, whatever else they share (a circuit's patches of ground) */
+  bucketKey?: (mesh: THREE.Mesh) => string;
   /** Optional sink collecting every uncached BufferGeometry newly allocated by this call, so the caller can dispose them */
   createdGeometries?: THREE.BufferGeometry[];
 }
@@ -124,6 +126,53 @@ function bakeGeometry(src: THREE.BufferGeometry, matrix: THREE.Matrix4, forceNon
   return geom;
 }
 
+/**
+ * `src` with its shape keys (morph targets) baked in at `weights`: plain geometry in the same shape, for a car on which
+ * the part never bends. A mesh with shape keys is drawn on its own; without them it can be merged and pooled
+ */
+function bakeShape(src: THREE.BufferGeometry, weights: readonly number[]): THREE.BufferGeometry {
+  const geom = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(src.attributes)) {
+    const own = toFloatAttribute(attr as THREE.BufferAttribute | THREE.InterleavedBufferAttribute);
+    src.morphAttributes[name as "position"]?.forEach((key, k) => {
+      const w = weights[k] ?? 0;
+      if (w === 0) return;
+      for (let i = 0; i < own.count; i++) {
+        for (let c = 0; c < own.itemSize; c++) {
+          const rest = attr.getComponent(i, c);
+          const to = key.getComponent(i, c);
+          own.setComponent(i, c, own.getComponent(i, c) + w * (src.morphTargetsRelative ? to : to - rest));
+        }
+      }
+    });
+    geom.setAttribute(name, own);
+  }
+  geom.setIndex(src.index);
+  geom.computeBoundingBox();
+  geom.computeBoundingSphere();
+  return geom;
+}
+
+/**
+ * Gives the meshes with shape keys under `root` a still copy in the shape they have now. `made`: the copies by the
+ * geometry they come from, so that clones of one template, all at rest, share them. Returns how many meshes there were
+ */
+export function freezeShapeKeys(root: THREE.Object3D, made: Map<string, THREE.BufferGeometry>): number {
+  let frozen = 0;
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh || Object.keys(mesh.geometry.morphAttributes).length === 0) return;
+    const source = mesh.geometry;
+    let still = made.get(source.uuid);
+    if (!still) made.set(source.uuid, (still = bakeShape(source, mesh.morphTargetInfluences ?? [])));
+    mesh.geometry = still;
+    mesh.morphTargetInfluences = undefined;
+    mesh.morphTargetDictionary = undefined;
+    frozen++;
+  });
+  return frozen;
+}
+
 function attributeSignature(geom: THREE.BufferGeometry): string | null {
   const keys = Object.keys(geom.attributes).sort();
   if (!keys.includes("position")) return null;
@@ -172,7 +221,7 @@ export function mergeStaticMeshesByMaterial(root: THREE.Object3D, options: Merge
     ) {
       const sig = attributeSignature(mesh.geometry);
       if (sig) {
-        const key = `${mesh.material.uuid}|${mesh.layers.mask}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}|${mesh.renderOrder}|${sig}`;
+        const key = `${mesh.material.uuid}|${mesh.layers.mask}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}|${mesh.renderOrder}|${sig}|${options.bucketKey?.(mesh) ?? ""}`;
         let bucket = buckets.get(key);
         if (!bucket) {
           bucket = { material: mesh.material, sig, meshes: [] };

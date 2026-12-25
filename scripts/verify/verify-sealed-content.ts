@@ -39,7 +39,7 @@ const ROOT = path.join(__dirname, "..", "..");
  * The model the checks seal and load: the LC25's, a meshopt-compressed car as the site serves it, where this copy has it
  * (it is hosted on librecorsa.org, with the car), else the AM26 steering wheel's source model, in the repository
  */
-const LC25 = path.join(ROOT, "public/cars/lc25/model/lc25.glb");
+const LC25 = path.join(ROOT, "public/cars/lc25-r2/model/lc25.glb");
 const MODEL = existsSync(LC25) ? { file: LC25, what: "the LC25's GLB" } : { file: path.join(ROOT, "scripts/cars/sources/am26-steering-wheel.glb"), what: "the AM26 wheel's GLB" };
 
 /** A fresh ArrayBuffer holding just these bytes, as a download arrives (a Buffer's own slice() shares its pool) */
@@ -221,7 +221,7 @@ async function main(): Promise<void> {
   // 7. Models made from Creative Commons models stay plain: a CC 4.0 licence doesn't allow sealing them
   // A car without its own model wears the LC26's body, or the LC25's (as drive-session.ts picks it)
   const modelOf = (car: CarDefinition): string =>
-    (car.modelUrl ?? (car.physics === "lc25" ? "/cars/lc25/model/lc25.glb" : "/cars/f12026/model/f12026.glb")).replace(/^\//, "");
+    (car.modelUrl ?? (car.physics === "lc25" ? "/cars/lc25-r2/model/lc25.glb" : "/cars/f12026/model/f12026.glb")).replace(/^\//, "");
   const ccFolders = new Set<string>();
   // Every car of the game's own, listed in this copy or not: each is hosted
   for (const car of [...BUILT_IN_CAR_IDS].map((id) => anyCarById(id as CarId)!)) {

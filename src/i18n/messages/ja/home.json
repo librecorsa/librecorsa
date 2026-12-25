@@ -1,0 +1,231 @@
+{
+  "hostedOnly": {
+    "lead": "LibreCorsaのサーキットおよびマシン（RISE Motordrome、LC26、LC25プロトタイプを含む）はlibrecorsa.orgのみで配信されており、リポジトリには同梱されていません。",
+    "read": "<site>librecorsa.org</site>でプレイできます。ローカル開発では、<code>npm run dev</code>を実行するとRISE Motordrome、LC26、LC25が自動取得されます。詳細はREADMEをご確認ください。"
+  },
+  "notice": {
+    "back": "ホームに戻る",
+    "notFound": {
+      "title": "ページが見つかりません",
+      "body": "このアドレスには何もありません。URLをご確認いただくか、ホームにお戻りください。"
+    },
+    "error": {
+      "title": "エラーが発生しました",
+      "body": "このページでエラーが発生しました。"
+    }
+  },
+  "hub": {
+    "tabs": {
+      "home": "ホーム",
+      "circuits": "サーキット",
+      "cars": "マシン",
+      "laps": "ラップタイム",
+      "whatsNew": "更新情報",
+      "download": "ダウンロード",
+      "about": "概要"
+    },
+    "unread": "（未読の更新があります）",
+    "sections": "セクション",
+    "skip": "本文へスキップ",
+    "heading": "LibreCorsa: 無料・オープンソースのブラウザレーシングシミュレーター",
+    "drive": "走行",
+    "prompts": {
+      "move": "移動",
+      "select": "選択",
+      "back": "戻る",
+      "switchSection": "セクション切替",
+      "page": "ラップタイムページ切替",
+      "drive": "走行"
+    },
+    "length": "{distance} {unit}、{turns, plural, other {#コーナー}}",
+    "classYear": "{class}、{year}",
+    "footer": "{venue}、{car}",
+    "driveTile": {
+      "label": "走行: {venue}、{layout}（{car}）",
+      "title": "走行",
+      "detail": "{venue}、{layout}。{car}。"
+    },
+    "circuitTile": {
+      "label": "サーキットを変更: {venue}、{layout}",
+      "more": "サーキットを変更",
+      "map": "{venue}、{layout}のマップ",
+      "onLine": "レーシングライン上"
+    },
+    "carTile": {
+      "label": "マシンを変更: {car}",
+      "more": "マシンを変更"
+    },
+    "includedWithPermission": "{author}の許諾を得て収録",
+    "press": {
+      "title": "プレス・メディア",
+      "label": "プレス・メディア: {count, plural, other {記事・動画 {n}件}}、プレスキット",
+      "count": "{count, plural, other {記事・動画 {n}件}}",
+      "onPlatform": "{outlet}（{platform}）",
+      "more": "掲載情報とプレスキット"
+    },
+    "careerTile": {
+      "title": "キャリア",
+      "hint": "クラブレースからグランプリへ",
+      "label": "キャリア: キャリアモードを開始し、クラブレースからグランプリを目指します"
+    },
+    "donateTile": {
+      "title": "支援する",
+      "hint": "無料提供とサーバー運営を支援",
+      "label": "支援する: Buy Me a CoffeeでLibreCorsaを支援"
+    },
+    "discordTile": {
+      "hint": "レースを探す、質問する、私と話す",
+      "label": "Discord: レースを探す、質問する、私と話す"
+    },
+    "whatsNew": {
+      "intro": "パッチノートと最近の更新情報です。",
+      "commitLog": "GitHubのコミットログ",
+      "empty": "パッチノートはまだありません。",
+      "commits": "{count, plural, other {#件のコミット}}"
+    },
+    "filterOption": "{option} ({count})",
+    "clearFilters": "絞り込みを解除",
+    "venueFilters": {
+      "type": {
+        "label": "種別",
+        "all": "すべての種別"
+      },
+      "country": {
+        "label": "地域",
+        "all": "すべての地域"
+      },
+      "modder": {
+        "label": "作者",
+        "all": "すべての作者"
+      }
+    },
+    "carFilters": {
+      "class": {
+        "label": "クラス",
+        "all": "すべてのクラス"
+      },
+      "physics": {
+        "label": "物理",
+        "all": "すべての物理"
+      },
+      "modder": {
+        "label": "作者",
+        "all": "すべての作者"
+      }
+    },
+    "circuits": {
+      "filter": "サーキットを絞り込む",
+      "shown": "{total}件中{shown}件のサーキット",
+      "empty": "条件に一致するサーキットがありません。",
+      "personalBest": "自己ベスト",
+      "oldPhysics": "旧物理",
+      "carOldPhysics": "{car} · 旧"
+    },
+    "cars": {
+      "filter": "マシンを絞り込む",
+      "shown": "{total}件中{shown}件のマシン",
+      "empty": "条件に一致するマシンがありません。"
+    },
+    "about": {
+      "lead": "無料・オープンソースのブラウザレーシングシミュレーター。",
+      "addMod": "MODを投稿する",
+      "addModText": "LibreCorsaに収録したいマシンやサーキットのMODを作成されましたか？リンクを添えて<mail>{email}</mail>までメールでお送りください。作者名はすべてゲーム内にクレジット表記されます。",
+      "modders": "MOD制作者の皆さま",
+      "moddersText": "大半のサーキットとマシンはコミュニティのMOD制作者によって作られています。クレジットには各アセットの収録形態（作者許諾、公開ライセンス、ライセンス記載なし）を明記しています。気に入ったコースやマシンがあれば、ぜひ制作者ご本人にお礼を伝えてください。",
+      "contributors": "コード貢献者の皆さま",
+      "contributorsText": "コードをご提供くださったすべての皆さまに感謝いたします。",
+      "links": {
+        "download": "アプリをダウンロード",
+        "press": "掲載情報・プレスキット",
+        "stats": "公開統計",
+        "docs": "ドキュメント",
+        "controls": "操作方法",
+        "faq": "FAQ",
+        "privacy": "プライバシー",
+        "terms": "利用規約",
+        "support": "支援する"
+      }
+    },
+    "facts": {
+      "physics": {
+        "label": "物理",
+        "text": "タイヤ温度、アクティブエアロ、ハイブリッドパワー対応の500 Hz車両運動シミュレーション"
+      },
+      "racing": {
+        "label": "レース",
+        "text": "ホットラップ、AIレース、マルチプレイロビー、オンラインリーダーボード"
+      },
+      "controls": {
+        "label": "操作",
+        "text": "キーボード、コントローラー、タッチ操作、FFBステアリング"
+      },
+      "platforms": {
+        "label": "対応環境",
+        "text": "PC・スマートフォン・タブレットのモダンブラウザ"
+      },
+      "conditions": {
+        "label": "コンディション",
+        "text": "自由な天候・時間帯設定"
+      },
+      "price": {
+        "label": "価格",
+        "text": "無料・広告なし・アカウント不要（任意の支援による特典アンロックなし）"
+      }
+    }
+  },
+  "lapTimes": {
+    "loading": "ラップタイムを読み込み中…",
+    "offline": "現在ラップタイムはオフラインです。",
+    "unreachable": "リーダーボードに接続できません。再試行中…"
+  },
+  "boards": {
+    "board": "ボード",
+    "allLaps": "全ラップ",
+    "challenge": "ウィークリーチャレンジ",
+    "timeTrials": "タイムトライアル",
+    "hallOfFame": "殿堂",
+    "lapTimesTitle": "ラップタイム",
+    "challengeTitle": "ウィークリーチャレンジ",
+    "timeTrialsTitle": "タイムトライアル",
+    "week": "週",
+    "trialPicker": "タイムトライアル",
+    "thisWeek": "今週 · {circuit}",
+    "middleGearOption": "Middle Gear Lap Board · {circuit}",
+    "pastWeek": "{dates} · {circuit}",
+    "timeLeft": "残り{timeLeft}",
+    "permanent": "固定セッティング",
+    "ran": "開催期間: {dates}",
+    "rules": "ルール",
+    "emptyThisWeek": "今週はまだ記録がありません。",
+    "emptyPermanent": "まだ記録がありません。",
+    "emptyPastWeek": "この週の記録はありません。"
+  },
+  "layoutPicker": {
+    "chosen": "{venue}のレイアウト: {layout}（{count}中{index}）",
+    "closed": "{venue}: {count, plural, other {#レイアウト}}",
+    "count": "{count, plural, other {#レイアウト}}",
+    "list": "{venue}のレイアウト"
+  },
+  "liveryPicker": {
+    "custom": "カスタムペイント",
+    "chosen": "{car}のリバリー: {livery}（{count}中{index}）",
+    "chosenCustom": "{car}のリバリー: カスタムペイント（{count, plural, other {プリセット#種}}）",
+    "closed": "{car}: {count, plural, other {#リバリー}}",
+    "count": "{count, plural, other {#リバリー}}",
+    "list": "{car}のリバリー"
+  },
+  "downloads": {
+    "introApps": "オフラインプレイやMOD対応にはデスクトップアプリ（Windows、macOS、Linux）、全画面での走行にはAndroidアプリをダウンロードしてください。オンライン時はどちらも最新バージョンが自動で反映されます。",
+    "directLink": "直リンク",
+    "platforms": "対応OS",
+    "installed": "インストール済み",
+    "comingSoon": "近日公開",
+    "artifact": "{label}: {platform}（{detail}）",
+    "artifactSized": "{label}: {platform}（{detail}、{size}）",
+    "detailSized": "{detail}、{size}",
+    "installCommand": "{platform}インストールコマンド",
+    "allReleases": "GitHubの全リリース",
+    "signingPolicy": "コード署名ポリシー",
+    "appGuide": "アプリガイド"
+  }
+}

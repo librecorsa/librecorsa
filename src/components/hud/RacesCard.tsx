@@ -12,14 +12,17 @@ import {
   type ScheduledRaceInfo,
   type WeekStanding,
 } from "@/lib/net/race-results";
+import { hasSupporterBadge } from "@/lib/net/awards";
+import { badgesFor, useDriverBadges } from "@/components/board/board-table";
 import { challengeAt } from "@/lib/net/weekly-challenge";
 import { startTypeForClass, vehicleClassOf } from "@/lib/net/wire";
 import { raceStartSuffix } from "@/lib/sim/race-setup";
 import type { ScheduledRaceStatus } from "@/lib/sim/multiplayer-sync";
-import { Button, Card } from "@/components/ui";
+import { Button, Card, Skeleton } from "@/components/ui";
 import { Badge, StatusDot } from "@/components/ui/Badge";
 import { PositionBadge } from "@/components/ui/badges";
 import { Icon } from "@/components/ui/icons";
+import { Clipped } from "@/components/board/Clipped";
 import type { RaceRulesSummary } from "@/lib/sim/race-entry";
 import { RaceRulesBadges } from "./RaceRulesBadges";
 import { withBasePath } from "@/lib/base-path";
@@ -116,7 +119,8 @@ export const RacesCard: React.FC<RacesCardProps> = ({
     if (!joining) setClicked(null);
   }, [joining]);
   // In the race, its lobby lists everyone; outside it, the race server is asked (and says the next races)
-  const [waiting, refresh] = useRaceWaiting(!entered);
+  const [waiting, refresh, answered] = useRaceWaiting(!entered);
+  const loadingList = !entered && !answered;
   // The races still open to join, on the server's word: a race whose entries have closed drops off, and the list is
   // asked for again
   const upcoming = (waiting?.races ?? []).filter((r) => r.startsMs !== null && r.startsMs - RACE_JOIN_CUTOFF_MS > now);
@@ -142,6 +146,7 @@ export const RacesCard: React.FC<RacesCardProps> = ({
   const listed = (entered ? upcoming.filter((r) => r.startsMs !== null && r.startsMs > startsMs) : upcoming).slice(0, LISTED_RACES);
 
   const countdown = {
+    // ui-allow: text-arbitrary a figure sized as a stat value; the text roles stop at 14 px
     big: (chunks: React.ReactNode) => <span className="lc-mono text-[44px] leading-none font-bold">{chunks}</span>,
     small: (chunks: React.ReactNode) => <span className="lc-body">{chunks}</span>,
   };
@@ -207,7 +212,15 @@ export const RacesCard: React.FC<RacesCardProps> = ({
         </>
       ) : (
         <>
-          {waiting ? <WaitingLine waiting={waiting} /> : null}
+          {/* Before the race server's first answer, its lines stand in their own shape */}
+          {waiting ? (
+            <WaitingLine waiting={waiting} />
+          ) : !loadingList ? null : (
+            <span aria-hidden className="flex min-h-[1.375rem] items-center gap-2.5">
+              <Skeleton shape="circle" className="size-2" />
+              <Skeleton shape="line" className="w-48 max-w-full" />
+            </span>
+          )}
           {waiting?.seats !== undefined ? <OpenSplitLine waiting={waiting} seats={waiting.seats} /> : null}
           <Button variant="primary" block loading={joining} disabled={!canJoin} onClick={join}>
             {tx("join")}
@@ -227,7 +240,7 @@ export const RacesCard: React.FC<RacesCardProps> = ({
             <p className="lc-hint m-0">{tx(canJoin ? "gridRule" : "unavailable")}</p>
           )}
           {entry.state === "error" && entry.text ? (
-            <p role="alert" className="m-0 flex items-start gap-2 text-[13px] leading-snug font-medium text-lc-loss">
+            <p role="alert" className="m-0 flex items-start gap-2 text-lc-ui-sm leading-snug font-medium text-lc-loss">
               <Icon name="error" size="xs" className="mt-0.5" />
               {entry.text}
             </p>
@@ -235,20 +248,33 @@ export const RacesCard: React.FC<RacesCardProps> = ({
         </>
       )}
 
-      {listed.length > 0 ? (
+      {loadingList ? (
+        <div aria-hidden className="flex flex-col gap-2 border-t border-lc-line pt-4">
+          <Skeleton shape="line" className="h-3.5 w-28" />
+          <span className="flex flex-col">
+            {Array.from({ length: LISTED_RACES }, (_, i) => (
+              <span key={i} className="flex min-h-9 items-center gap-3 border-b border-white/5 py-1 last:border-b-0">
+                <Skeleton shape="line" className="h-3.5 w-12 shrink-0" />
+                <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <Skeleton shape="line" className={["w-2/5", "w-1/3", "w-1/2"][i % 3]} />
+                  <Skeleton shape="line" className="h-2 w-1/4" />
+                </span>
+              </span>
+            ))}
+          </span>
+        </div>
+      ) : listed.length > 0 ? (
         <div className="flex flex-col gap-2 border-t border-lc-line pt-4">
           <h4 className="lc-row-label m-0">{tx("nextRaces")}</h4>
           <ol className="m-0 flex list-none flex-col p-0">
             {listed.map((r) => (
               <li key={r.index ?? r.startsMs} className="flex min-h-9 items-center gap-3 border-b border-white/5 py-1 last:border-b-0">
-                <span className="lc-mono min-w-12 shrink-0 text-[13px] font-bold whitespace-nowrap text-lc-chalk">
+                <span className="lc-mono min-w-12 shrink-0 text-lc-ui-sm font-bold whitespace-nowrap text-lc-chalk">
                   {format.dateTime(new Date(r.startsMs ?? 0), { hour: "2-digit", minute: "2-digit", timeZone: localTimeZone })}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[14px] font-semibold" title={trackName(r.trackId)}>
-                    {trackName(r.trackId)}
-                  </span>
-                  <span className="truncate text-[12px] text-lc-fog">
+                  <Clipped text={trackName(r.trackId)} className="truncate text-lc-ui font-semibold" />
+                  <span className="truncate text-lc-caption text-lc-fog">
                     {r.raceMinutes !== undefined ? tx("raceCarTimed", { car: carTitle(r), minutes: r.raceMinutes }) : tx("raceCar", { car: carTitle(r), laps: r.laps })}
                   </span>
                 </span>
@@ -286,7 +312,7 @@ const bold = (chunks: React.ReactNode) => <span className="font-semibold text-lc
 const SeatsLine: React.FC<{ split: number; count: number; seats: number }> = ({ split, count, seats }) => {
   const tx = useTranslations("hud.racesCard");
   return (
-    <p className="lc-mono m-0 text-[13px] leading-snug text-lc-fog" aria-live="polite">
+    <p className="lc-mono m-0 text-lc-ui-sm leading-snug text-lc-fog" aria-live="polite">
       {split > 1 ? tx.rich("inSplit", { split, count, seats, b: bold }) : tx.rich("seatsTaken", { count, seats, b: bold })}
     </p>
   );
@@ -298,7 +324,7 @@ const OpenSplitLine: React.FC<{ waiting: RaceWaiting; seats: number }> = ({ wait
   const splits = w.splits && w.splits.length > 0 ? w.splits : [w.waiting];
   const open = splits.length;
   return (
-    <p className="lc-mono m-0 text-[13px] leading-snug text-lc-fog">
+    <p className="lc-mono m-0 text-lc-ui-sm leading-snug text-lc-fog">
       {open > 1
         ? tx.rich("splitOpen", { full: open - 1, split: open, count: splits[open - 1], seats, b: bold })
         : tx.rich("seatsTaken", { count: splits[0], seats, b: bold })}
@@ -318,7 +344,7 @@ const WaitingLine: React.FC<{ waiting: RaceWaiting }> = ({ waiting: w }) => {
     b: (chunks: React.ReactNode) => <span className="font-semibold text-lc-chalk">{chunks}</span>,
   };
   return (
-    <p className="m-0 flex items-center gap-2.5 text-[14px] leading-snug" aria-live="polite">
+    <p className="m-0 flex items-center gap-2.5 text-lc-ui leading-snug" aria-live="polite">
       <StatusDot tone={w.waiting > 0 ? "good" : "neutral"} />
       {w.waiting === 0 ? (
         <span className="text-lc-slate">{tx("nobodyWaiting")}</span>
@@ -335,8 +361,10 @@ const WaitingLine: React.FC<{ waiting: RaceWaiting }> = ({ waiting: w }) => {
  * Who is waiting for the next race and the next races, asked again every few seconds while `active`, and at once on
  * `refresh()` (a listed race has closed). The last answer stays while not active (the races after the one entered)
  */
-function useRaceWaiting(active: boolean): [RaceWaiting | null, () => void] {
+function useRaceWaiting(active: boolean): [RaceWaiting | null, () => void, boolean] {
   const [waiting, setWaiting] = useState<RaceWaiting | null>(null);
+  // Whether the server has answered once, a refusal or nothing included (then no stand-in lines are drawn)
+  const [answered, setAnswered] = useState(false);
   const [asked, setAsked] = useState(0);
   const refresh = React.useCallback(() => setAsked((n) => n + 1), []);
   useEffect(() => {
@@ -344,9 +372,13 @@ function useRaceWaiting(active: boolean): [RaceWaiting | null, () => void] {
     let live = true;
     const ask = () => {
       if (document.visibilityState !== "visible") return;
-      void fetchRaceWaiting().then((w) => {
-        if (live) setWaiting(w);
-      });
+      void fetchRaceWaiting()
+        .catch(() => null)
+        .then((w) => {
+          if (!live) return;
+          setWaiting(w);
+          setAnswered(true);
+        });
     };
     ask();
     const id = window.setInterval(ask, WAITING_POLL_MS);
@@ -357,7 +389,7 @@ function useRaceWaiting(active: boolean): [RaceWaiting | null, () => void] {
       document.removeEventListener("visibilitychange", ask);
     };
   }, [active, asked]);
-  return [waiting, refresh];
+  return [waiting, refresh, answered];
 }
 
 /** The week's top drivers and the player's own record, read again when the player's entry changes (after a race) */
@@ -380,6 +412,7 @@ function useRaceResults(driverName: string | undefined, entryState: ScheduledRac
 /** This week's top five by wins then podiums, and the player's record in one line */
 const RaceResultsLines: React.FC<{ standings: WeekStanding[]; record: DriverRecord | null }> = ({ standings, record }) => {
   const tx = useTranslations("hud.racesCard");
+  const badges = useDriverBadges(standings.slice(0, 5).map((s) => s.name));
   return (
     <div className="flex flex-col gap-2 border-t border-lc-line pt-4">
       {standings.length === 0 ? null : (
@@ -390,9 +423,9 @@ const RaceResultsLines: React.FC<{ standings: WeekStanding[]; record: DriverReco
             <li key={`${s.name}-${i}`} className="flex h-9 items-center justify-between gap-3 border-b border-white/5 last:border-b-0">
               <span className="flex min-w-0 items-center gap-2.5">
                 <PositionBadge position={i + 1} size="sm" className="min-w-10" />
-                <span className="truncate text-[14px] font-semibold" title={s.name}>{s.name}</span>
+                <Clipped text={s.name} className={`truncate text-lc-ui font-semibold ${hasSupporterBadge(badgesFor(badges, s.name)) ? "text-lc-green" : ""}`} />
               </span>
-              <span className="lc-mono shrink-0 text-[12px] font-bold text-lc-fog">
+              <span className="lc-mono shrink-0 text-lc-caption font-bold text-lc-fog">
                 {tx("winsPodiums", { wins: s.wins, podiums: s.podiums })}
               </span>
             </li>

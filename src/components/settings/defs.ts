@@ -1,16 +1,22 @@
 import { keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOnTriggers, syncPedalsForSteerStick, type PadSteerStick } from "@/lib/input/bindings";
 import { PAD_SENSITIVITY } from "@/lib/input/device-input";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/input/free-look";
+import { PAD_BRAKE_CURVES } from "@/lib/input/pad-brake";
+import { inputsInUse } from "@/lib/input/inputs-in-use";
+import { presetAidLevels } from "@/lib/sim/race-aids";
 import { ffbCurveFromSlider, ffbCurveSliderValue } from "@/lib/input/ffb-shaper";
 import { presetChosen } from "@/lib/sim/player-aids";
+import { PERF_OVERLAY_LEVELS } from "@/lib/perf-overlay/levels";
 import { HELMET_CAM_STRENGTH_MAX, HELMET_CAM_STRENGTH_MIN } from "@/lib/render/head-motion";
 import { F1_WHEEL_CARS } from "@/lib/render/simhub-dash/choices";
 import { HOSTED_CONTENT } from "@/lib/hosted-content";
 import { MOUSE_PEDAL_DEADZONE_MAX, MOUSE_PEDAL_TRAVEL_MAX, MOUSE_PEDAL_TRAVEL_MIN } from "@/lib/input/mouse-pedals";
 import { MOUSE_STEER_TRAVEL_MAX, MOUSE_STEER_TRAVEL_MIN } from "@/lib/input/mouse-steer";
 import { TILT_DEAD_ZONE_MAX_DEG, TILT_LINEARITY_MAX, TILT_LINEARITY_MIN, isTouchDevice, requestTiltPermission } from "@/lib/input/touch-input";
-import { mobileClassGpu } from "@/lib/vr/headset";
-import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES } from "@/lib/render/camera-modes";
+import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
+import { renderQuality, straightToScreen, type GraphicsQuality } from "@/lib/render/graphics-preset";
+import { NEEDS_SCREEN_EFFECTS, customInUse, presetRows, rowChoices, withRow, type CustomRow, type CustomValues } from "@/lib/render/custom-graphics";
+import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, DRIVING_CAMERA_MODES, HALO_CARS } from "@/lib/render/camera-modes";
 import { RENDER_SCALE_FLOOR, UPSCALE_MODES, sharpLowStepAllowed } from "@/lib/render/adaptive-quality";
 import { MAX_VISIBLE_CARS_CHOICES, autoMaxVisibleCars, parseMaxVisibleCars } from "@/lib/render/visible-cars";
 import { CAMERA_FEEL_FOV_MAX_DEG } from "@/lib/render/camera-feel";
@@ -24,6 +30,8 @@ import {
   DEFAULT_PLAYER_SETTINGS,
   defaultPlayerSettings,
   DEFAULT_TOUCH_SETTINGS,
+  FPS_CAP_MAX,
+  FPS_CAP_MIN,
   FPS_CAPS,
   TOUCH_AUTO_BRAKES,
   TOUCH_SIZE_MAX,
@@ -33,10 +41,12 @@ import {
   TOUCH_STEER_SENSITIVITY_MIN,
   UI_SCALE_MAX,
   UI_SCALE_MIN,
-  type FpsCap,
+  UI_SOUND_SET_CHOICES,
   type PlayerSettings,
+  type UiSoundSetChoice,
   withCarMirrors,
 } from "@/lib/settings/player-settings";
+import { applyUiSoundSettings, playUiSound, unlockUiSound, type UiSoundSetId } from "@/lib/audio/ui-sound-control";
 import { TOUCH_PRESET_IDS, TOUCH_PRESETS, touchPresetOf, withTouchPreset } from "@/lib/settings/touch-presets";
 import {
   facingAngleRad,
@@ -48,9 +58,8 @@ import {
   type ScreenSettings,
 } from "@/lib/display/screen-layout";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
-import { SIM_REALISM_LABELS, SIM_REALISM_LEVELS } from "@/lib/sim/sim-realism";
 import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
-import { ASSIST_SLIDERS, type AssistSliderSpec } from "@/lib/sim/steering-assist";
+import { ASSIST_SLIDERS, keyboardSelfSteerDefault, type AssistSliderSpec } from "@/lib/sim/steering-assist";
 import { racingLineHeld } from "@/lib/sim/room-racing-line";
 import {
   EDGE_LINE_COLOURS,
@@ -341,17 +350,74 @@ export const autoClutch = toggle({
   ...top("autoClutch"),
 });
 
+// ---- Rows only some inputs use (inputs-in-use.ts): greyed, saying why, when none in use needs them
+
+/** A stick's steering assist: nothing to do for a wheel, the mouse, touch or the phone's tilt */
+export const stickOff = (env: SettingsEnv) => {
+  const use = inputsInUse(env.settings);
+  return use.stickSteering ? null : t(use.phoneTiltSteering ? "settings.off.phoneTiltSteers" : "settings.off.padStickOnly");
+};
+
+/** The stick's own shaping, which the phone's tilt goes round */
+export const tiltSteersOff = (env: SettingsEnv) => (inputsInUse(env.settings).phoneTiltSteering ? t("settings.off.phoneTiltSteers") : null);
+
+const padAssistOn = (env: SettingsEnv) =>
+  env.settings.gamepadAssist ? null : t("settings.off.needsPadAssist", { assist: rt("gamepadAssist.label") });
+
+/** The controller's assist preset and sliders: a stick to steer with, and the assist on */
+export const padAssistRowOff = (env: SettingsEnv) => stickOff(env) ?? padAssistOn(env);
+
+/** The keyboard's assist preset and sliders: the keys, or the touch steering buttons */
+export const keyAssistRowOff = (env: SettingsEnv) => (inputsInUse(env.settings).keySteering ? null : t("settings.off.keysAndTouchButtons"));
+
 export const controllerSteerAssist = toggle({
   id: "gamepadAssist",
   get label() { return rt("gamepadAssist.label"); },
   hint: () => rt("gamepadAssist.hint"),
+  off: stickOff,
   ...top("gamepadAssist"),
 });
+
+/**
+ * Why a pedal help can't act now, or null: nothing in use presses its pedal on or off (a trigger or a pedal is the
+ * driver's own), the car's own aids are chosen, or the car's TC or ABS is at work (drive-session.ts, keyboard-pedals.ts)
+ */
+function pedalHelpStop(env: SettingsEnv, pedal: "throttle" | "brake"): "input" | "carsOwn" | "aid" | null {
+  const use = inputsInUse(env.settings);
+  if (!(pedal === "throttle" ? use.throttleButton : use.brakeButton)) return "input";
+  if (env.settings.assistPreset === "pro") return "carsOwn";
+  const aids = env.carAids ?? presetAidLevels(env.vehicleModel, env.settings.assistPreset);
+  return aids && (pedal === "throttle" ? aids.tc : aids.abs) > 0 ? "aid" : null;
+}
+
+const pedalStopText = (stop: "input" | "carsOwn" | "aid", pedal: "throttle" | "brake") =>
+  stop === "input"
+    ? t("settings.off.keysAndTouchButtons")
+    : stop === "carsOwn"
+      ? t("settings.off.carsOwnAids", { preset: rt("assistPreset.options.pro") })
+      : t(pedal === "throttle" ? "settings.off.tcOff" : "settings.off.absOff");
+
+const pedalHelpOff = (pedal: "throttle" | "brake") => (env: SettingsEnv) => {
+  const stop = pedalHelpStop(env, pedal);
+  return stop && pedalStopText(stop, pedal);
+};
+
+/** The strength is how hard the two helps act: off when neither can, or neither that can is switched on */
+function pedalStrengthOff(env: SettingsEnv): string | null {
+  const throttle = pedalHelpStop(env, "throttle");
+  const brake = pedalHelpStop(env, "brake");
+  const { exitAssist, brakeAssist } = env.settings.keyboardTuning;
+  if ((!throttle && exitAssist) || (!brake && brakeAssist)) return null;
+  if (!throttle || !brake) return t("settings.off.needsPedalHelp", { throttle: rt("exitAssist.label"), brake: rt("brakeAssist.label") });
+  if (throttle === "aid" && brake === "aid") return t("settings.off.tcOrAbsOff");
+  return throttle === "input" ? pedalStopText(brake, "brake") : pedalStopText(throttle, "throttle");
+}
 
 export const throttleHelp = toggle({
   id: "exitAssist",
   get label() { return rt("exitAssist.label"); },
   hint: () => rt("exitAssist.hint"),
+  off: pedalHelpOff("throttle"),
   ...kb("exitAssist"),
 });
 
@@ -359,16 +425,8 @@ export const brakeHelp = toggle({
   id: "brakeAssist",
   get label() { return rt("brakeAssist.label"); },
   hint: () => rt("brakeAssist.hint"),
+  off: pedalHelpOff("brake"),
   ...kb("brakeAssist"),
-});
-
-export const realism = choice("segmented", {
-  id: "realism",
-  get label() { return rt("realism.label"); },
-  hint: (env) => SIM_REALISM_LABELS[env.settings.realism].detail,
-  options: () => SIM_REALISM_LEVELS.map((id) => ({ id, label: SIM_REALISM_LABELS[id].label })),
-  off: (env) => env.rulesFixed,
-  ...top("realism"),
 });
 
 /** What each practice damage level does (an AI race sets its own in the race rules, an online race the room's) */
@@ -411,9 +469,27 @@ export const ghost = toggle({
 
 // ---- Driving > Steering help
 
+/** The keyboard's self-steer while the player hasn't set one, for the physics the settings are shown on (V4's own on V4) */
+export const keyboardSelfSteerUnset = (env: SettingsEnv): number => keyboardSelfSteerDefault(env.v4Physics === true);
+
+/**
+ * The keyboard's self-steer slider: an unset one reads as the physics' default (`keyboardSelfSteerUnset`), and a value at
+ * that default (its Reset, or moved back onto it) is kept unset, so it follows the physics the race runs on
+ */
+const keyboardSelfSteer = {
+  read: (env: SettingsEnv) => env.settings.keyboardTuning.selfSteerStrength ?? keyboardSelfSteerUnset(env),
+  write: (env: SettingsEnv, value: number) => {
+    const step = ASSIST_SLIDERS.find((s) => s.key === "selfSteerStrength")!.step;
+    const unset = Math.abs(value - keyboardSelfSteerUnset(env)) < step / 2;
+    env.update((s) => ({ ...s, keyboardTuning: { ...s.keyboardTuning, selfSteerStrength: unset ? undefined : value } }));
+  },
+  initial: keyboardSelfSteerUnset,
+};
+
 /** A device's steering assist sliders; the countersteer cap stops at the current car's lock */
 export function assistSliders(device: "keyboard" | "controller"): RowDef[] {
-  const field = device === "keyboard" ? kb : pad;
+  const field = (key: AssistSliderSpec["key"]) =>
+    device === "controller" ? pad(key) : key === "selfSteerStrength" ? keyboardSelfSteer : kb(key);
   return ASSIST_SLIDERS.map((spec: AssistSliderSpec) => {
     const lockMax = (env: SettingsEnv) =>
       spec.key === "maxSelfSteerAngleDeg" && env.steerLockDeg !== undefined
@@ -424,6 +500,7 @@ export function assistSliders(device: "keyboard" | "controller"): RowDef[] {
       get label() { return spec.label; },
       hint: () => spec.hint,
       advanced: true,
+      off: device === "controller" ? padAssistRowOff : keyAssistRowOff,
       min: spec.min,
       max: lockMax,
       step: spec.step,
@@ -445,6 +522,7 @@ export const pedalHelpStrength = slider({
   max: 1,
   step: 0.05,
   format: pct,
+  off: pedalStrengthOff,
   ...kb("pedalAssistStrength"),
 });
 
@@ -556,6 +634,7 @@ export const keyboardFeel: RowDef[] = [
     ...kb("steerRiseS"),
   }),
   slider({ id: "steerReturnS", get label() { return rt("steerReturnS.label"); }, advanced: true, min: 0.05, max: 1, step: 0.01, format: ms, ...kb("steerReturnS") }),
+  slider({ id: "steerSensitivity", get label() { return rt("steerSensitivity.label"); }, hint: () => rt("steerSensitivity.hint"), min: 0.5, max: 1.5, step: 0.05, format: (v) => `${v.toFixed(2)}x`, ...kb("steerSensitivity") }),
   slider({ id: "halfThrottle", get label() { return rt("halfThrottle.label"); }, advanced: true, min: 0.2, max: 0.9, step: 0.01, format: pct, ...kb("halfThrottle") }),
   slider({ id: "halfBrake", get label() { return rt("halfBrake.label"); }, advanced: true, min: 0.2, max: 0.9, step: 0.01, format: pct, ...kb("halfBrake") }),
 ];
@@ -605,6 +684,8 @@ export const steerStick = choice("segmented", {
   initial: () => DEFAULT_PLAYER_SETTINGS.padTuning.steerStick,
 });
 
+const customBrakeCurve = (env: SettingsEnv) => env.settings.padTuning.brakeCurve === "custom";
+
 export const controllerFineTuning: RowDef[] = [
   slider({
     id: "steeringRate",
@@ -614,6 +695,7 @@ export const controllerFineTuning: RowDef[] = [
     max: 1.5,
     step: 0.05,
     format: (v) => `${v.toFixed(2)}x`,
+    off: (env) => tiltSteersOff(env) ?? padAssistOn(env),
     ...pad("steeringRate"),
     initial: (env) => feel(env).steeringRate,
   }),
@@ -625,10 +707,11 @@ export const controllerFineTuning: RowDef[] = [
     max: 0.3,
     step: 0.01,
     format: pct,
+    off: tiltSteersOff,
     ...pad("deadzone"),
     initial: (env) => feel(env).deadzone,
   }),
-  slider({ id: "outerDeadzone", get label() { return rt("outerDeadzone.label"); }, advanced: true, min: 0, max: 0.3, step: 0.01, format: pct, ...pad("outerDeadzone") }),
+  slider({ id: "outerDeadzone", get label() { return rt("outerDeadzone.label"); }, advanced: true, min: 0, max: 0.3, step: 0.01, format: pct, off: tiltSteersOff, ...pad("outerDeadzone") }),
   slider({
     id: "linearity",
     get label() { return rt("linearity.label"); },
@@ -638,6 +721,7 @@ export const controllerFineTuning: RowDef[] = [
     max: 3,
     step: 0.05,
     format: (v) => (Math.abs(v - 1) < 0.025 ? t("settings.values.linear") : v.toFixed(2)),
+    off: tiltSteersOff,
     ...pad("linearity"),
   }),
   slider({
@@ -651,10 +735,20 @@ export const controllerFineTuning: RowDef[] = [
     format: (v) => curve(v),
     ...pad("throttleGamma"),
   }),
+  // (the car's curve is fitted to its brakes on V4 only, input/v4-brake-map.ts: elsewhere it is the standard one)
+  choice("segmented", {
+    id: "brakeCurve",
+    get label() { return rt("brakeCurve.label"); },
+    hint: (env) => (customBrakeCurve(env) ? undefined : rt(env.v4Physics ? "brakeCurve.hintCar" : "brakeCurve.hintStandard")),
+    advanced: true,
+    options: () => PAD_BRAKE_CURVES.map((id) => ({ id, label: rt(`brakeCurve.options.${id}`) })),
+    ...pad("brakeCurve"),
+  }),
   slider({
     id: "brakeGamma",
     get label() { return rt("brakeGamma.label"); },
     hint: () => rt("brakeGamma.hint"),
+    hidden: (env) => !customBrakeCurve(env),
     advanced: true,
     min: 0.5,
     max: 3,
@@ -1132,6 +1226,10 @@ export const revLights = toggle({
 
 // ---- Display > Graphics
 
+/** Very Low with one view: no post chain, so the rows that live in it say so (graphics-preset.ts straightToScreen) */
+const drawsStraight = (env: SettingsEnv): boolean =>
+  straightToScreen(env.settings.graphics.quality, { triple: env.settings.screens.mode === "triple", headset: isStandaloneHeadset() }, customInUse(env.settings.graphics)?.screenEffects);
+
 export const quality = choice("tiles", {
   id: "quality",
   get label() { return rt("quality.label"); },
@@ -1140,35 +1238,115 @@ export const quality = choice("tiles", {
   options: (env) => {
     const touch = mobileClassGpu();
     return [
+      { id: "verylow", label: rt("quality.options.verylow"), detail: rt("quality.details.verylow") },
       { id: "low", label: rt("quality.options.low"), detail: rt("quality.details.low") },
       { id: "medium", label: rt("quality.options.medium"), detail: rt(touch ? "quality.details.mediumTouch" : "quality.details.medium") },
       { id: "high", label: rt("quality.options.high"), detail: rt(touch ? "quality.details.highTouch" : "quality.details.high") },
       ...(env.ultraAvailable ? [{ id: "ultra", label: rt("quality.options.ultra"), detail: rt("quality.details.ultra") }] : []),
+      { id: "custom", label: rt("quality.options.custom"), detail: rt("quality.details.custom") },
     ];
   },
-  columns: (env) => (env.ultraAvailable ? 4 : 3),
+  columns: (env) => (env.ultraAvailable ? 3 : 5),
   // A desktop whose GPU can't carry the preset chosen (gpu-health.ts: an older Intel chip on High or Ultra, a CPU
   // rasteriser above Low) is told so, with the preset that suits it. Phones have their own defaults
   hint: (env) => {
     const q = env.settings.graphics.quality;
-    if (q === "low" || mobileClassGpu()) return undefined;
+    if (renderQuality(q) === "low" || mobileClassGpu()) return undefined;
     const gpu = deviceGpuClass();
     if (gpu === "software") return rt("quality.softwareSlow");
     if (gpu === "weak" && (q === "high" || q === "ultra")) return rt(q === "ultra" ? "quality.weakUltra" : "quality.weakHigh");
     return undefined;
   },
   // (the renderer a switch to or from Ultra waits on, and Ultra drawn on WebGL, have a row of their own: GraphicsTab)
-  ...graphics("quality"),
+  // Custom keeps the preset it was made from saved beside its rows; picking a preset leaves them behind
+  write: (env, id) =>
+    env.update((s) => ({
+      ...s,
+      graphics: id === "custom" ? { ...s.graphics, custom: customInUse(s.graphics) ?? { base: s.graphics.quality } } : { ...s.graphics, quality: id as GraphicsQuality, custom: null },
+    })),
+  initial: () => defaultPlayerSettings().graphics.quality,
   // A saved Ultra where it isn't offered (WebGPU gone, or failed lately) draws High: the row says so
-  read: (env) => (env.settings.graphics.quality === "ultra" && !env.ultraAvailable ? "high" : env.settings.graphics.quality),
+  read: (env) => (customInUse(env.settings.graphics) ? "custom" : env.settings.graphics.quality === "ultra" && !env.ultraAvailable ? "high" : env.settings.graphics.quality),
 });
+
+/** The preset as the pause menu lists it: Custom is set up in Settings, where its rows are, so it is listed once chosen */
+export const quickQuality = choice("select", {
+  id: quality.id,
+  get label() { return quality.label; },
+  hint: quality.hint,
+  off: quality.off,
+  options: (env) =>
+    (typeof quality.options === "function" ? quality.options(env) : quality.options).filter((o) => o.id !== "custom" || customInUse(env.settings.graphics) !== null),
+  read: (env) => quality.read(env),
+  write: (env, id) => quality.write(env, id),
+  initial: (env) => quality.initial(env),
+});
+
+/** What a custom graphics row stands at: the player's own, else the preset's */
+const rowValue = <K extends CustomRow>(env: SettingsEnv, row: K): CustomValues[K] => {
+  const g = env.settings.graphics;
+  if (NEEDS_SCREEN_EFFECTS.includes(row) && drawsStraight(env)) return rowChoices(row, mobileClassGpu())[0];
+  return (customInUse(g)?.[row] ?? presetRows(g.quality, mobileClassGpu())[row]) as CustomValues[K];
+};
+const setRow = <K extends CustomRow>(env: SettingsEnv, row: K, value: CustomValues[K]) =>
+  env.update((s) => ({
+    ...s,
+    graphics: { ...s.graphics, custom: withRow(customInUse(s.graphics) ?? { base: s.graphics.quality }, row, value, mobileClassGpu()) },
+  }));
+/** What the custom rows share: there only while Custom is chosen, and why one that needs the effects pass can't be used */
+const customCommon = (row: CustomRow) => ({
+  advanced: true,
+  hidden: (env: SettingsEnv) => !customInUse(env.settings.graphics) || rowChoices(row, mobileClassGpu()).length < 2,
+  off: (env: SettingsEnv) => (NEEDS_SCREEN_EFFECTS.includes(row) && drawsStraight(env) ? rt("screenEffects.needed") : null),
+});
+const customChoice = <K extends Exclude<CustomRow, "screenEffects" | "crowds">>(row: K, label: () => string, option: (id: CustomValues[K]) => string, hint?: () => string) =>
+  choice("segmented", {
+    id: `custom-${row}`,
+    get label() { return label(); },
+    hint,
+    ...customCommon(row),
+    options: () => rowChoices(row, mobileClassGpu()).map((id) => ({ id, label: option(id) })),
+    read: (env) => rowValue(env, row),
+    write: (env, id) => setRow(env, row, id as CustomValues[K]),
+    initial: (env) => presetRows(env.settings.graphics.quality, mobileClassGpu())[row],
+  });
+const customSwitch = <K extends "screenEffects" | "crowds">(row: K, label: () => string, hint: () => string, off?: (env: SettingsEnv) => string | null) =>
+  toggle({
+    id: `custom-${row}`,
+    get label() { return label(); },
+    hint,
+    ...customCommon(row),
+    ...(off ? { off } : {}),
+    read: (env) => rowValue(env, row),
+    write: (env, on) => setRow(env, row, on as CustomValues[K]),
+    initial: (env) => presetRows(env.settings.graphics.quality, mobileClassGpu())[row],
+  });
+
+/** Custom graphics (render/custom-graphics.ts), in the order the pane shows them */
+export const customRows = [
+  customSwitch(
+    "screenEffects",
+    () => rt("screenEffects.label"),
+    () => rt("screenEffects.hint"),
+    // These always draw through the effects pass
+    (env) =>
+      env.settings.graphics.quality === "ultra" ? rt("screenEffects.ultra") : env.settings.screens.mode === "triple" || isStandaloneHeadset() ? rt("screenEffects.views") : null,
+  ),
+  customChoice("smoothing", () => rt("smoothing.label"), (id) => rt(`smoothing.options.${id}`)),
+  customChoice("shadows", () => rt("shadows.label"), (id) => rt(`shadows.options.${id}`), () => rt("shadows.hint")),
+  customChoice("sky", () => rt("sky.label"), (id) => rt(`sky.options.${id}`)),
+  customChoice("reflections", () => rt("reflections.label"), (id) => rt(`reflections.options.${id}`)),
+  customChoice("glow", () => rt("glow.label"), (id) => rt(`glow.options.${id}`), () => rt("glow.hint")),
+  customSwitch("crowds", () => rt("crowds.label"), () => rt("crowds.hint")),
+  customChoice("trackside", () => rt("trackside.label"), (id) => rt(`trackside.options.${id}`), () => rt("trackside.hint")),
+];
 
 export const sharpLow = toggle({
   id: "sharpLow",
   get label() { return rt("sharpLow.label"); },
   // From a Lowest resolution of 70% up, automatic quality keeps it on (adaptive-quality.ts, SHARP_LOW_OFF_SCALE)
   hint: (env) => rt(sharpLowStepAllowed(env.settings.graphics.autoQualityMinScale) ? "sharpLow.hintAuto" : "sharpLow.hint"),
-  off: (env) => (env.settings.graphics.quality === "low" ? null : rt("sharpLow.off")),
+  off: (env) => (renderQuality(env.settings.graphics.quality) === "low" ? null : rt("sharpLow.off")),
   ...graphics("sharpLow"),
 });
 
@@ -1199,24 +1377,62 @@ export const sharpen = toggle({
   id: "sharpen",
   get label() { return rt("sharpen.label"); },
   hint: () => rt("sharpen.hint"),
+  off: (env) => (drawsStraight(env) ? rt(customInUse(env.settings.graphics) ? "screenEffects.needed" : "sharpen.offVeryLow") : null),
   ...graphics("sharpen"),
 });
+
+/**
+ * "Custom" picked here stays chosen while its number happens to be one of the named limits (dragging through 60 must
+ * not take the row away); after a reload such a number shows as the named limit, which it is
+ */
+let customFpsPicked = false;
+const customFps = (env: SettingsEnv) => {
+  const cap = env.settings.graphics.fpsCap;
+  return cap !== 0 && (customFpsPicked || !FPS_CAPS.includes(cap));
+};
+/** The number "Custom" starts at where no limit was set */
+const CUSTOM_FPS_START = 60;
 
 export const frameRate = choice("select", {
   id: "fpsCap",
   get label() { return rt("fpsCap.label"); },
   hint: () => rt("fpsCap.hint"),
-  options: () =>
-    FPS_CAPS.map((cap) => ({
+  options: () => [
+    ...FPS_CAPS.map((cap) => ({
       id: String(cap),
       label: cap === 0 ? rt("fpsCap.options.full") : rt("fpsCap.options.fps", { fps: cap }),
     })),
-  read: (env) => String(env.settings.graphics.fpsCap),
+    { id: "custom", label: rt("fpsCap.options.custom") },
+  ],
+  read: (env) => (customFps(env) ? "custom" : String(env.settings.graphics.fpsCap)),
   write: (env, id) => {
-    const parsed = Number(id) as FpsCap;
-    env.update((s) => ({ ...s, graphics: { ...s.graphics, fpsCap: FPS_CAPS.includes(parsed) ? parsed : 0 } }));
+    customFpsPicked = id === "custom";
+    const named = FPS_CAPS.find((cap) => String(cap) === id) ?? 0;
+    env.update((s) => ({ ...s, graphics: { ...s.graphics, fpsCap: id === "custom" ? s.graphics.fpsCap || CUSTOM_FPS_START : named } }));
   },
   initial: () => String(defaultPlayerSettings().graphics.fpsCap),
+});
+
+/** The player's own limit, under Frame rate while "Custom" is picked there */
+export const frameRateCustom = slider({
+  id: "fpsCapCustom",
+  get label() { return rt("fpsCapCustom.label"); },
+  hint: () => rt("fpsCapCustom.hint"),
+  hidden: (env) => !customFps(env),
+  min: FPS_CAP_MIN,
+  max: FPS_CAP_MAX,
+  step: 1,
+  bigStep: 10,
+  // Its long hint left the track no room beside it on a phone, and the first change moved it under the finger
+  steady: true,
+  format: (v) => rt("fpsCap.options.fps", { fps: v }),
+  read: (env) => env.settings.graphics.fpsCap || CUSTOM_FPS_START,
+  write: (env, fps) => {
+    customFpsPicked = true;
+    // With no limit set there is no custom one to change (the card's Reset puts Frame rate back first)
+    env.update((s) => (s.graphics.fpsCap === 0 ? s : { ...s, graphics: { ...s.graphics, fpsCap: fps } }));
+  },
+  initial: () => CUSTOM_FPS_START,
 });
 
 export const autoQuality = toggle({
@@ -1238,7 +1454,7 @@ export const autoQualityMinScale = choice("select", {
     const g = env.settings.graphics;
     if (g.autoQualityMinScale < 1 || g.renderScale > 1) return rt("autoQualityMinScale.hint");
     // Low has no effects on its ladder: at 100% nothing is left to step down
-    return rt(g.quality === "low" ? "autoQualityMinScale.hintLow" : "autoQualityMinScale.hintEffects");
+    return rt(renderQuality(g.quality) === "low" ? "autoQualityMinScale.hintLow" : "autoQualityMinScale.hintEffects");
   },
   off: (env) => (env.settings.graphics.autoQuality ? null : rt("autoQualityMinScale.off")),
   options: AUTO_QUALITY_MIN_SCALES.map((v) => ({ id: v.toFixed(1), label: pct(v) })),
@@ -1249,6 +1465,14 @@ export const autoQualityMinScale = choice("select", {
       graphics: { ...s.graphics, autoQualityMinScale: AUTO_QUALITY_MIN_SCALES.find((v) => v.toFixed(1) === id) ?? RENDER_SCALE_FLOOR },
     })),
   initial: () => defaultPlayerSettings().graphics.autoQualityMinScale.toFixed(1),
+});
+
+export const perfOverlay = choice("select", {
+  id: "perfOverlay",
+  get label() { return rt("perfOverlay.label"); },
+  hint: () => rt("perfOverlay.hint"),
+  options: () => PERF_OVERLAY_LEVELS.map((id) => ({ id, label: rt(`perfOverlay.options.${id}`) })),
+  ...hud("perfOverlay"),
 });
 
 export const driverBody = toggle({
@@ -1364,6 +1588,27 @@ export const raceEventCards = toggle({
   hint: () => rt("raceEventCards.hint"),
   ...hud("raceEventCards"),
 });
+/** Race control's notices at the top centre: their size, and which of them show (components/hud/race-messages.ts) */
+export const noticeSize = choice("segmented", {
+  id: "noticeSize",
+  get label() { return rt("noticeSize.label"); },
+  hint: () => rt("noticeSize.hint"),
+  options: () => [
+    { id: "full", label: rt("noticeSize.options.full") },
+    { id: "compact", label: rt("noticeSize.options.compact") },
+  ],
+  ...hud("noticeSize"),
+});
+export const raceMessages = choice("segmented", {
+  id: "raceMessages",
+  get label() { return rt("raceMessages.label"); },
+  hint: () => rt("raceMessages.hint"),
+  options: () => [
+    { id: "all", label: rt("raceMessages.options.all") },
+    { id: "penalties", label: rt("raceMessages.options.penalties") },
+  ],
+  ...hud("raceMessages"),
+});
 export const boardWidget = choice("segmented", {
   id: "boardWidget",
   get label() { return rt("boardWidget.label"); },
@@ -1381,48 +1626,35 @@ export const engineeringTelemetry = toggle({
   ...hud("engineeringTelemetry"),
 });
 
-export const fpsCounter = toggle({
-  id: "showFps",
-  get label() { return rt("showFps.label"); },
-  hint: () => rt("showFps.hint"),
-  ...hud("showFps"),
+export const inputTrace = toggle({
+  id: "inputTrace",
+  get label() { return rt("inputTrace.label"); },
+  ...hud("inputTrace"),
 });
-
-export const hudAdvanced: RowDef[] = [
-  toggle({
-    id: "inputTrace",
-    get label() { return rt("inputTrace.label"); },
-    advanced: true,
-    ...hud("inputTrace"),
-  }),
-  choice("segmented", {
-    id: "towerGaps",
-    get label() { return rt("towerGaps.label"); },
-    advanced: true,
-    options: () => [
-      { id: "interval", label: rt("towerGaps.options.interval") },
-      { id: "leader", label: rt("towerGaps.options.leader") },
-    ],
-    ...hud("towerGaps"),
-  }),
-  choice("segmented", {
-    id: "mapMode",
-    get label() { return rt("mapMode.label"); },
-    advanced: true,
-    options: () => [
-      { id: "full", label: rt("mapMode.options.full") },
-      { id: "local", label: rt("mapMode.options.local") },
-    ],
-    ...hud("mapMode"),
-  }),
-  toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, advanced: true, ...hud("splitGaps") }),
-  toggle({
-    id: "mfdAutoCollapse",
-    get label() { return rt("mfdAutoCollapse.label"); },
-    advanced: true,
-    ...hud("mfdAutoCollapse"),
-  }),
-];
+export const towerGaps = choice("segmented", {
+  id: "towerGaps",
+  get label() { return rt("towerGaps.label"); },
+  options: () => [
+    { id: "interval", label: rt("towerGaps.options.interval") },
+    { id: "leader", label: rt("towerGaps.options.leader") },
+  ],
+  ...hud("towerGaps"),
+});
+export const mapMode = choice("segmented", {
+  id: "mapMode",
+  get label() { return rt("mapMode.label"); },
+  options: () => [
+    { id: "full", label: rt("mapMode.options.full") },
+    { id: "local", label: rt("mapMode.options.local") },
+  ],
+  ...hud("mapMode"),
+});
+export const splitGaps = toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, ...hud("splitGaps") });
+export const mfdAutoCollapse = toggle({
+  id: "mfdAutoCollapse",
+  get label() { return rt("mfdAutoCollapse.label"); },
+  ...hud("mfdAutoCollapse"),
+});
 
 // ---- Display > HUD > GT-Like layout (shown while it is the layout)
 
@@ -1518,6 +1750,14 @@ export const headMovement = choice("segmented", {
   ...hud("headMovement"),
 });
 
+export const haloPillar = toggle({
+  id: "haloPillar",
+  get label() { return rt("haloPillar.label"); },
+  hint: () => rt("haloPillar.hint"),
+  off: (env) => (HALO_CARS.includes(env.carId) ? null : rt("haloPillar.offCar")),
+  ...hud("haloPillar"),
+});
+
 /** The LC26's and LC25's wheel page: the game's own or the blue dash (hosted, so not in a clone of the repository) */
 export const wheelScreen = choice("segmented", {
   id: "wheelScreen",
@@ -1594,7 +1834,7 @@ export const radialBlur = slider({
   max: 1,
   step: 0.05,
   format: pctOrOff,
-  off: feelOff,
+  off: (env) => (drawsStraight(env) ? rt(customInUse(env.settings.graphics) ? "screenEffects.needed" : "radialBlur.offVeryLow") : feelOff(env)),
   ...camFeel("radialBlur"),
 });
 
@@ -1864,7 +2104,54 @@ export const raceMusic = slider({
 });
 export const replayMusic = slider({ id: "replayMusic", get label() { return rt("replayMusic.label"); }, min: 0, max: 1, step: 0.05, format: pctOrOff, ...audio("replayMusic") });
 
-/** One switch per soundtrack track, by pool (Advanced): a track switched off never plays */
+// The menus' interface sound (lib/audio/ui-sound.ts), off by default. The game hands these to it as they change
+// (<UiSound audio>); each row also tells it at once, so the press that changed it is heard in the new state
+const uiSoundOff = (env: SettingsEnv) => (env.settings.audio.uiSound ? null : rt("uiSound.off"));
+const uiSoundSets: readonly UiSoundSetId[] = UI_SOUND_SET_CHOICES;
+export const uiSoundOn = toggle({
+  id: "uiSound",
+  get label() { return rt("uiSound.label"); },
+  get hint() { return rt("uiSound.hint"); },
+  ...audio("uiSound"),
+  write: (env, on) => {
+    audio("uiSound").write(env, on);
+    applyUiSoundSettings({ enabled: on });
+    // Nothing listened while it was off: the switch's own sound says it is on
+    if (on) {
+      unlockUiSound();
+      playUiSound("toggleOn", { force: true });
+    }
+  },
+});
+export const uiSoundSet = choice("tiles", {
+  id: "uiSoundSet",
+  get label() { return rt("uiSoundSet.label"); },
+  off: uiSoundOff,
+  columns: 2,
+  options: () => uiSoundSets.map((id) => ({ id, label: rt(`uiSoundSet.options.${id}`), detail: rt(`uiSoundSet.details.${id}`) })),
+  ...audio("uiSoundSet"),
+  // The tile's press then sounds in the set just chosen: the preview
+  write: (env, id) => {
+    audio("uiSoundSet").write(env, id as UiSoundSetChoice);
+    applyUiSoundSettings({ set: id as UiSoundSetChoice });
+  },
+});
+export const uiSoundVolume = slider({
+  id: "uiSoundVolume",
+  get label() { return rt("uiSoundVolume.label"); },
+  off: uiSoundOff,
+  min: 0,
+  max: 1,
+  step: 0.05,
+  format: pctOrOff,
+  ...audio("uiSoundVolume"),
+  write: (env, v) => {
+    audio("uiSoundVolume").write(env, v);
+    applyUiSoundSettings({ volume: v });
+  },
+});
+
+/** One switch per soundtrack track, by pool: a track switched off never plays */
 export const musicTrackRows = (pool: MusicPool) =>
   MUSIC_TRACKS.filter((track) => track.pool === pool).map((track) =>
     toggle({
@@ -1904,5 +2191,3 @@ export const telemetryOut = toggle({
   advanced: true,
   ...wheel("telemetryOut"),
 });
-
-export const detail = ui("detail");

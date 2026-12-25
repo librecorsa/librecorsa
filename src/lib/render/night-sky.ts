@@ -1,3 +1,5 @@
+import { Vector3 } from "three";
+
 /*
  * The night sky shared by the physical sky (Medium / High) and the classic sky (Low): with the sun well under the
  * horizon the atmosphere models give black, but a real night sky never is. Airglow and starlight give it a faint
@@ -13,18 +15,27 @@ export const NIGHT_SKY_ZENITH = [0.007, 0.01, 0.024] as const;
 /** A night cloud's underside, lit by the glow of the ground: greyer than the clear sky, as bright as its horizon */
 export const NIGHT_CLOUD_GLOW = [0.026, 0.03, 0.042] as const;
 
+/**
+ * The light of the city under this sky, thrown back by its haze: linear radiance at the horizon, a third of it
+ * overhead (golden-hour-environment.ts `FloodlitNightLook.skyGlow`; black, and nothing added, over a circuit). One value
+ * for every sky of the page, as only one session draws at a time
+ */
+export const NIGHT_SKY_TOWN = { value: new Vector3() };
+
 const vec3 = (c: readonly number[]) => `vec3(${c.map((v) => v.toFixed(4)).join(", ")})`;
 
 /**
  * GLSL adding the night sky to `out` (a vec3 of scene radiance). `dir` is the unit view ray, `up` the local up in the
  * same frame; `night` (0..1) fades the whole sky in, `stars` (0..1) the stars; `pixelAngle` is the angle a pixel
- * spans (rad), so a star is drawn a pixel or two wide at any resolution.
+ * spans (rad), so a star is drawn a pixel or two wide at any resolution. The shader declares `uniform vec3 nightTown`
+ * and takes NIGHT_SKY_TOWN for it.
  */
 export function nightSkyGlsl(out: string, dir: string, up: string, night: string, stars: string, pixelAngle: string): string {
   return /* glsl */ `
   {
     float lcSkyH = dot(${dir}, ${up});
     ${out} += mix(${vec3(NIGHT_SKY_HORIZON)}, ${vec3(NIGHT_SKY_ZENITH)}, smoothstep(-0.04, 0.55, lcSkyH)) * ${night};
+    ${out} += nightTown * ((0.34 + 0.66 * exp(-4.5 * max(lcSkyH, 0.0))) * ${night});
     if (${stars} > 0.002 && lcSkyH > 0.03) {
       // one star in about one cell in seventy, on a lattice of cells over the sphere of directions
       vec3 lcCell = floor(${dir} * 360.0);

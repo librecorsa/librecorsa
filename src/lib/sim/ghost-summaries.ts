@@ -61,6 +61,10 @@ export function patchSummaryIndex(key: string, summary: BestLapSummary | null): 
 
 let idbReconcileScheduled = false;
 
+/**
+ * One recording at a time: a lap is a few hundred kilobytes, and all of them in one read hold up the page while they are
+ * unpacked (at 300 laps, a long pause) and sit in memory together. One transaction, so it is still one state of the store
+ */
 async function buildSummaryMapFromIdb(): Promise<Record<string, BestLapSummary> | null> {
   const db = await openDb();
   if (!db) return null;
@@ -68,19 +72,23 @@ async function buildSummaryMapFromIdb(): Promise<Record<string, BestLapSummary> 
     try {
       const tx = db.transaction(STORE_NAME, "readonly");
       const store = tx.objectStore(STORE_NAME);
+      const map: Record<string, BestLapSummary> = {};
       const keysReq = store.getAllKeys();
-      const valsReq = store.getAll();
-      tx.oncomplete = () => {
-        const keys = keysReq.result ?? [];
-        const vals = valsReq.result ?? [];
-        const map: Record<string, BestLapSummary> = {};
-        for (let i = 0; i < vals.length; i++) {
-          const k = String(keys[i] ?? i);
-          const s = extractBestLapSummary(vals[i]);
-          if (s && k.startsWith(`${s.trackId}|`)) map[k] = s;
-        }
-        resolve(map);
+      keysReq.onsuccess = () => {
+        const keys = keysReq.result;
+        const read = (i: number) => {
+          if (i >= keys.length) return;
+          const req = store.get(keys[i]);
+          req.onsuccess = () => {
+            const k = String(keys[i]);
+            const s = extractBestLapSummary(req.result);
+            if (s && k.startsWith(`${s.trackId}|`)) map[k] = s;
+            read(i + 1);
+          };
+        };
+        read(0);
       };
+      tx.oncomplete = () => resolve(map);
       tx.onabort = () => resolve(null);
       tx.onerror = () => resolve(null);
     } catch {

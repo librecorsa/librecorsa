@@ -22,9 +22,17 @@ interface Kept {
 
 /**
  * The rows `compute` gives, as kept under `key` when worked out less than `maxAgeMs` ago, else worked out now (by this
- * request, or by the one that took the refresh). `maxAgeMs` is longer than `REFRESH_TAKEN_MS`.
+ * request, or by the one that took the refresh). `maxAgeMs` is longer than `REFRESH_TAKEN_MS`. Rows `keep` turns down
+ * (worked out with a read missing) answer this request only: the next one works them out again, as after a failure.
  */
-export async function sharedRows<T>(db: D1Database, key: string, nowMs: number, maxAgeMs: number, compute: () => Promise<T[]>): Promise<T[]> {
+export async function sharedRows<T>(
+  db: D1Database,
+  key: string,
+  nowMs: number,
+  maxAgeMs: number,
+  compute: () => Promise<T[]>,
+  keep: (rows: T[]) => boolean = () => true,
+): Promise<T[]> {
   let kept: Kept | null;
   try {
     kept = await db.prepare("SELECT body, at FROM shared_answers WHERE key = ?").bind(key).first<Kept>();
@@ -42,6 +50,7 @@ export async function sharedRows<T>(db: D1Database, key: string, nowMs: number, 
     if (taken.meta.changes !== 1) return JSON.parse(kept.body) as T[];
   }
   const rows = await compute();
+  if (!keep(rows)) return rows;
   try {
     await db
       .prepare("INSERT INTO shared_answers (key, body, at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET body = excluded.body, at = excluded.at")

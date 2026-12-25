@@ -11,6 +11,8 @@
 //   --spacing=all                                              rule 6 for every even px value (default: only 6 10 14 18 22 26 30)
 //   --near-miss                                                the second pass: only the owner-approved near misses below,
 //                                                              which are not value-identical (run it after the first pass)
+//   --type                                                     the type pass: arbitrary text sizes in menu-side files onto the
+//                                                              size roles (`text-lc-*`), only where nothing renders differently
 //
 // Plain Node, no dependencies. It works on text patterns, never on line numbers, so it can run again after other
 // branches are merged; a second run changes nothing. Token values are read from globals.css at run time.
@@ -25,6 +27,14 @@
 //   4  `rounded(-side)-[Npx]`              -> `rounded(-side)-lc-<name>` when N is a `--radius-lc-*` value
 //   5  `font-f1-mono`                      -> `lc-mono`
 //   6  `<spacing>-[Npx]`, N even           -> `<spacing>-<N/4>`
+// The type pass (--type), menu-side files only (not the driving HUD, its skins or src/lib):
+//   T1 `text-[Npx]`, N a size role        -> `text-lc-<role>` when the same always-applied class string also sets a
+//                                             `leading-*` for every state the size applies in (the role's own line
+//                                             height never shows), and no other font size of the same variants sits on
+//                                             the element
+//   T2 `text-[Npx]` beside a role class    -> dropped, when the role class (lc-body, lc-hint...) already sets N px and the
+//      of the same size                       class list is a fully static className on an HTML element
+// Everything else is listed, never changed: most arbitrary sizes inherit their line height, and a role would set one.
 // A class replacement is held back when it would change which of two same-property classes wins on one element
 // (Tailwind breaks that tie by class name), unless the two are different results of one conditional.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -46,6 +56,8 @@ const REPORT = flagValue("--report");
 const JSON_OUT = flagValue("--json");
 const SPACING_MODE = argv.find((a) => a.startsWith("--spacing="))?.slice("--spacing=".length) ?? "named";
 const NEAR_MISS = argv.includes("--near-miss");
+const TYPE = argv.includes("--type");
+if (NEAR_MISS && TYPE) throw new Error("--near-miss and --type are separate passes");
 if (!["all", "named"].includes(SPACING_MODE)) throw new Error("--spacing= takes all or named");
 const positional = argv.filter((a, i) => !a.startsWith("--") && !["--root", "--report", "--json"].includes(argv[i - 1]));
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -53,6 +65,27 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const SCOPE = ["src/components", "src/app"];
 /** Never touched: other owners' folders, generated fonts */
 const SKIP = [/^src\/app\/kit\//, /^src\/components\/ui\//, /^src\/app\/fonts\//];
+/**
+ * The type pass covers the menu side, the kit's own components included. Never: the kit page (it draws specimens), the
+ * driving HUD (its 9 px floor and its own type), the third-party HUD skins and their data, the HUD layout previews, a
+ * card another branch is editing, and src/lib
+ */
+const IS_HUD = (f) =>
+  /^src\/components\/(hud\/(?!PauseMenu|MultiplayerPanel|LeaderboardPanel|SeatPanel|RaceResults|LapSummary|PodiumOverlay|RacesCard)|F1TelemetryHud)/.test(
+    f,
+  );
+const TYPE_SKIP = [
+  /^src\/app\/kit\//,
+  /^src\/app\/fonts\//,
+  /^src\/components\/hud\/styles\//,
+  /TinyPedal/,
+  /GrandPrixHud/,
+  /tinypedal-data/,
+  /^src\/components\/settings\/hud-previews\//,
+  /^src\/components\/hud\/PerfReportCard\.tsx$/,
+  /^src\/lib\//,
+];
+const typeOutOfScope = (f) => IS_HUD(f) || TYPE_SKIP.some((re) => re.test(f));
 
 /** Rule 3 never edits these: their colours belong to a drawing of a real object, not to the UI chrome */
 const ARTWORK = {
@@ -202,6 +235,38 @@ function cssRuleBody(selector) {
 }
 const F1_MONO = cssRuleBody(".font-f1-mono");
 const LC_MONO = cssRuleBody(".lc-mono");
+
+// The type pass: the size roles (`--text-lc-*` in @theme, px -> role) and the role classes with one fixed size
+/** px -> { role, lineHeight } */
+const TYPE_ROLES = new Map();
+for (const [name, value] of themeDecls) {
+  const m = /^--text-(lc-[a-z0-9-]+)$/.exec(name);
+  if (!m || m[1].includes("--")) continue;
+  const px = /^(\d+(?:\.\d+)?)px$/.exec(value);
+  if (!px) throw new Error(`${name} is ${value}, not a px size`);
+  TYPE_ROLES.set(Number(px[1]), { role: m[1], lineHeight: themeDecls.get(`${name}--line-height`) ?? null });
+}
+if (TYPE && !TYPE_ROLES.size) throw new Error("--type: no --text-lc-* size roles in the @theme block");
+/**
+ * Role classes that set one font size, never changed by a media query: a `text-[Npx]` of the same size beside one of
+ * them repeats it. The headings are left out (lc-h1 / lc-h2 step down on phones; lc-h3 shares its rule with them)
+ */
+const ROLE_CLASS_PX = new Map();
+for (const cls of ["lc-body", "lc-hint", "lc-field-label", "lc-lbl", "lc-chip-text", "lc-row-label", "lc-hud-lbl"]) {
+  const body = cssRuleBody(`.${cls}`);
+  const size = /^(\d+(?:\.\d+)?)px$/.exec(body?.decls.get("font-size") ?? "");
+  const once = (css.match(new RegExp(`\\.${cls}(?![\\w-])`, "g")) ?? []).length === 1;
+  if (size && once) ROLE_CLASS_PX.set(cls, Number(size[1]));
+}
+/** Every class globals.css gives a font size (in any rule, media queries included): one beside a role makes it unclear */
+const SIZED_CLASSES = new Set();
+for (const m of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g))
+  if (/(^|;|\s)font-size\s*:/.test(m[2])) for (const c of m[1].matchAll(/\.([\w-]+)/g)) SIZED_CLASSES.add(c[1]);
+/** Every size role the theme names (lc-ui ... lc-hero), longest first: each is "another font size on the same element" */
+const SIZE_ROLES = [...TYPE_ROLES.values()].map((r) => r.role.slice("lc-".length)).sort((a, b) => b.length - a.length);
+const RE_FONT_SIZE_UTIL = new RegExp(
+  `^text-(\\[\\d+(?:\\.\\d+)?(?:px|rem|em)\\]|lc-(?:${(SIZE_ROLES.length ? SIZE_ROLES : ["ui-sm", "ui", "caption", "micro"]).join("|")})|xs|sm|base|lg|xl|\\dxl)(\\/.+)?$`,
+);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Lexer: finds string literals, template chunks and JSX attribute strings in TS / TSX, with enough context
@@ -754,6 +819,7 @@ function sigOf(token) {
   if ((m = /^rounded(-(?:tl|tr|br|bl|ss|se|es|ee|ts|te|bs|be|t|r|b|l|s|e))?(?:-(.+))?$/.exec(base))) return `${head}radius${m[1] ?? ""}`;
   if ((m = /^(shadow|inset-shadow)(?:-(.+))?$/.exec(base))) return `${head}${m[1]}${m[2] && isColourValue(m[2]) ? "-colour" : ""}`;
   for (const u of FAMILY_COLOUR) if (base.startsWith(`${u}-`) && isColourValue(base.slice(u.length + 1))) return `${head}colour:${u}`;
+  if (RE_FONT_SIZE_UTIL.test(base)) return `${head}font-size`;
   for (const u of FAMILY_SPACE) if (base.startsWith(`${u}-`) || base.startsWith(`-${u}-`)) return `${head}space:${u}`;
   return null;
 }
@@ -809,6 +875,11 @@ function verify(rep, where) {
       return assertSame(NEAR_MISS && NEAR_RADII[c.px] === c.name && themeDecls.has(`--radius-${c.name}`), tag);
     case "near-shadow":
       return assertSame(NEAR_MISS && (c.inset ? COLORS.has(c.name) : themeDecls.has(`--shadow-${c.name}`)), tag);
+    // The type pass: the role's size is the literal's, and the line height the element sets itself stays on it
+    case "type-role":
+      return assertSame(TYPE && themeDecls.get(`--text-${c.role}`) === `${c.px}px` && c.keptLeading.length > 0, tag);
+    case "type-drop":
+      return assertSame(TYPE && ROLE_CLASS_PX.get(c.roleClass) === c.px && cssRuleBody(`.${c.roleClass}`)?.decls.get("font-size") === `${c.px}px`, tag);
     default:
       return assertSame(false, `${tag} (unknown check)`);
   }
@@ -994,6 +1065,54 @@ function transform(file, src, sink) {
   const siteOf = (g) => g.ctx?.site ?? (g.stack?.find((b) => b.ch === "(") ? `call${g.stack.find((b) => b.ch === "(").pos}` : `lit${g.s}`);
   const allTokens = [];
   const classEdits = [];
+  const typeCandidates = [];
+  /** The type pass for one `text-[Npx]` token: a candidate edit (checked against its whole class list later) or a note */
+  function typeToken(tok, a, b, p, touchesHole, site, place) {
+    const { variants, lead, base, trail } = splitVariants(tok);
+    const m = /^text-\[(\d+(?:\.\d+)?)px\]$/.exec(base);
+    if (!m) return;
+    const px = Number(m[1]);
+    const refuse = (why) => note("type", tok, a, why, { px });
+    if (touchesHole) return refuse("touches a ${} hole, so the full class is not known");
+    if (lead || trail) return refuse("important (!)");
+    // Every other class always applied with it: the rest of its literal (or of its template's fixed text)
+    const others = [...tokensOf(p.group)];
+    others.splice(others.indexOf(tok), 1);
+    // T2: a size its one role class already sets, on an element whose whole class list is this string
+    const staticAttr = p.group.kind === "attr" && p.group.ctx.attr === "className" && /^[a-z]/.test(p.group.ctx.tag ?? "");
+    const sized = others.filter((t) => SIZED_CLASSES.has(t));
+    const otherSizes = others.filter((t) => {
+      const s = splitVariants(t);
+      return !s.variants && RE_FONT_SIZE_UTIL.test(s.base);
+    });
+    if (!variants && staticAttr && sized.length === 1 && ROLE_CLASS_PX.get(sized[0]) === px && !otherSizes.length) {
+      let [da, db] = [a, b];
+      if (/\s/.test(src[db] ?? "") && db < p.e) db++;
+      else if (/\s/.test(src[da - 1] ?? "") && da > p.s) da--;
+      typeCandidates.push({ key: a, a: da, b: db, from: tok, to: "", rule: "T2", check: { kind: "type-drop", px, roleClass: sized[0] }, site, place, variants });
+      return;
+    }
+    const role = TYPE_ROLES.get(px);
+    if (!role) return refuse(`${px} px is not one of the size roles`);
+    // T1: the element sets its own line height for every state this size applies in, so the role's never shows
+    const leadings = others.filter((t) => {
+      const s = splitVariants(t);
+      return /^leading-/.test(s.base) && (!s.variants || s.variants === variants);
+    });
+    if (!leadings.length) return refuse("no line height of its own: it inherits one, which the role would replace");
+    typeCandidates.push({
+      key: a,
+      a,
+      b,
+      from: tok,
+      to: `${variants}text-${role.role}`,
+      rule: "T1",
+      check: { kind: "type-role", px, role: role.role, keptLeading: leadings },
+      site,
+      place,
+      variants,
+    });
+  }
   for (const p of pieces) {
     const text = src.slice(p.s, p.e);
     // Import paths and non-class strings never hold class-shaped tokens; skip import specifiers outright
@@ -1009,6 +1128,10 @@ function transform(file, src, sink) {
       allTokens.push({ tok, a, site, literal, place });
       if (!/-\[|font-f1-/.test(tok)) continue;
       const touchesHole = (p.holeBefore && m.index === 0) || (p.holeAfter && b === p.e);
+      if (TYPE) {
+        typeToken(tok, a, b, p, touchesHole, site, place);
+        continue;
+      }
       const r = classToken(tok, tokensOf(p.group));
       if (!r) continue;
       if (touchesHole) {
@@ -1069,6 +1192,23 @@ function transform(file, src, sink) {
     const b = placeOf(q.at);
     return a.arg === b.arg && a.result && b.result && a.seg !== b.seg;
   };
+  // The type pass: a size role beside another font size of the same variants on one element could change which wins
+  // (the role also sets a line height, so Tailwind may order it apart from a plain size). Refused unless the two are
+  // different results of one conditional
+  for (const c of typeCandidates) {
+    const clash = allTokens.find((t) => {
+      if (t.site !== c.site || t.a === c.key) return false;
+      const s = splitVariants(t.tok);
+      return s.variants === c.variants && RE_FONT_SIZE_UTIL.test(s.base) && !exclusive(t.place, c.place);
+    });
+    if (clash) {
+      note("type", c.from, c.key, `another font size on the same element (${clash.tok})`, { px: c.check.px });
+      continue;
+    }
+    const edit = { key: c.key, a: c.a, b: c.b, from: c.from, to: c.to, rule: c.rule, check: c.check, where: where(c.key), inset: false };
+    classEdits.push(edit);
+    editAt.set(c.key, edit);
+  }
   let exclusiveFlips = 0;
   for (let changed = true; changed; ) {
     changed = false;
@@ -1103,8 +1243,8 @@ function transform(file, src, sink) {
     if (other) refusedAt.set(e.a, { why: `would draw beside ${other.tok} instead of being replaced by it`, same: other.literal === me.literal });
   }
   for (const e of classEdits) {
-    const r = refusedAt.get(e.a);
-    if (r) note("order", e.from, e.a, r.why, { same: r.same, to: e.to });
+    const r = refusedAt.get(e.key ?? e.a);
+    if (r) note("order", e.from, e.key ?? e.a, r.why, { same: r.same, to: e.to });
     else edits.push(e);
   }
   if (sink && exclusiveFlips) sink.exclusiveFlips?.(exclusiveFlips);
@@ -1137,7 +1277,7 @@ function transform(file, src, sink) {
   const palette = DATA_PALETTE[file];
   const canvasFile = RE_CANVAS.test(src);
   const threeFile = /from\s+["'](three|@react-three\/[\w-]+)["']/.test(src);
-  for (const s of lx.strings) {
+  for (const s of TYPE ? [] : lx.strings) {
     const text = src.slice(s.s, s.e);
     const atom = { a: s.s - 1, b: s.e + 1, ctx: s.ctx, stack: s.stack };
     if (!RE_HEX_LITERAL.test(text)) {
@@ -1258,12 +1398,21 @@ const sink = {
 };
 const results = [];
 const skipped = [];
+/** The type pass: arbitrary px sizes in files it never touches (the HUD side), counted for the report */
+const typeOutside = new Map();
 const roots = positional.length ? positional : SCOPE;
 for (const r of roots) {
   for (const abs of walk(resolve(ROOT, r))) {
     const file = relative(ROOT, abs).split(sep).join("/");
     if (!/\.(tsx|ts)$/.test(file) || /\.d\.ts$/.test(file)) continue;
-    if (!SCOPE.some((s) => file.startsWith(`${s}/`)) || SKIP.some((re) => re.test(file))) continue;
+    if (!SCOPE.some((s) => file.startsWith(`${s}/`))) continue;
+    if (TYPE ? typeOutOfScope(file) : SKIP.some((re) => re.test(file))) {
+      if (TYPE) {
+        const n = (readFileSync(abs, "utf8").match(/(?<![\w-])(?:[\w-]+:)*text-\[\d+(?:\.\d+)?px\]/g) ?? []).length;
+        if (n) typeOutside.set(file, n);
+      }
+      continue;
+    }
     const src = readFileSync(abs, "utf8");
     if (/from\s+["']next\/og["']|ImageResponse/.test(src)) {
       skipped.push({ file, why: "renders through next/og (no CSS variables or classes there)" });
@@ -1308,9 +1457,12 @@ const RULE_NAMES = {
   N3: "near miss: colour literal in DOM / SVG styling (approved list)",
   N4: "near miss: radius (approved list)",
   "N-shadow": "near miss: shadow to lc-focus / lc-pop / lc-sheet / inset-ring",
+  T1: "T1 text-[Npx] -> size role (the element's own line height kept)",
+  T2: "T2 text-[Npx] repeating its role class's size, dropped",
 };
-if (!NEAR_MISS) for (const k of ["N1", "N3", "N4", "N-shadow"]) delete RULE_NAMES[k];
-else for (const k of Object.keys(RULE_NAMES)) if (!k.startsWith("N")) delete RULE_NAMES[k];
+const PASS = NEAR_MISS ? "near" : TYPE ? "type" : "first";
+const passOf = (k) => (k.startsWith("N") ? "near" : k.startsWith("T") ? "type" : "first");
+for (const k of Object.keys(RULE_NAMES)) if (passOf(k) !== PASS) delete RULE_NAMES[k];
 const allEdits = results.flatMap((r) => r.edits);
 const byRule = new Map(Object.keys(RULE_NAMES).map((k) => [k, 0]));
 for (const e of allEdits) byRule.set(e.rule, (byRule.get(e.rule) ?? 0) + 1);
@@ -1329,12 +1481,18 @@ const group = (list, key) => {
   return m;
 };
 
-out(`# UI token codemod, ${NEAR_MISS ? "second pass (--near-miss: approved near misses, not value-identical)" : "first pass (value-identical)"}: ${WRITE ? "applied" : "dry run"}`);
+out(
+  `# UI token codemod, ${NEAR_MISS ? "second pass (--near-miss: approved near misses, not value-identical)" : TYPE ? "type pass (--type: arbitrary text sizes onto the size roles, rendering unchanged)" : "first pass (value-identical)"}: ${WRITE ? "applied" : "dry run"}`,
+);
 out();
 out(`Spacing mode: ${SPACING_MODE === "named" ? "the seven named values only" : "every even px value"}.`);
 out();
 out(`Root: ${ROOT}`);
-out(`Scope: ${roots.join(", ")} (.ts / .tsx), skipping src/app/kit/**, src/components/ui/**, src/app/fonts/**`);
+out(
+  TYPE
+    ? `Scope: ${roots.join(", ")} (.ts / .tsx), menu side only: skipping the driving HUD, src/components/hud/styles/**, TinyPedal*, GrandPrixHud*, tinypedal-data, src/components/settings/hud-previews/**, PerfReportCard, src/app/kit/**, src/app/fonts/**, src/lib/**`
+    : `Scope: ${roots.join(", ")} (.ts / .tsx), skipping src/app/kit/**, src/components/ui/**, src/app/fonts/**`,
+);
 out(`Tokens read from ${relative(ROOT, GLOBALS)} @theme: ${COLORS.size} colours, ${RADII.size} radii, ${SHADOWS.size} shadows.`);
 out(`White ${WHITE.value} and black ${BLACK.value} from ${WHITE.from}; --spacing ${SPACING.value} from ${SPACING.from}.`);
 out(
@@ -1360,12 +1518,12 @@ out("Rule 3 sites: " + [...group(allEdits.filter((e) => e.rule === "3" || e.rule
 out();
 out("## Replacements per file");
 out();
-out("| File | 1 | 2 | 3 | 4 | 5 | 6 | near miss | Total |");
-out("|---|---:|---:|---:|---:|---:|---:|---:|---:|");
+out("| File | 1 | 2 | 3 | 4 | 5 | 6 | near miss | type | Total |");
+out("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 for (const r of results.filter((x) => x.edits.length).sort((a, b) => b.edits.length - a.edits.length)) {
   const c = (pred) => r.edits.filter(pred).length;
   out(
-    `| ${r.file} | ${c((e) => e.rule === "1")} | ${c((e) => e.rule.startsWith("2"))} | ${c((e) => e.rule === "3")} | ${c((e) => e.rule === "4")} | ${c((e) => e.rule === "5")} | ${c((e) => e.rule.startsWith("6"))} | ${c((e) => e.rule.startsWith("N"))} | ${r.edits.length} |`,
+    `| ${r.file} | ${c((e) => e.rule === "1")} | ${c((e) => e.rule.startsWith("2"))} | ${c((e) => e.rule === "3")} | ${c((e) => e.rule === "4")} | ${c((e) => e.rule === "5")} | ${c((e) => e.rule.startsWith("6"))} | ${c((e) => e.rule.startsWith("N"))} | ${c((e) => e.rule.startsWith("T"))} | ${r.edits.length} |`,
   );
 }
 out();
@@ -1399,6 +1557,46 @@ for (const [k, v] of [...group(allEdits, (e) => `${e.rule}\u0000${e.from}\u0000$
   out(`| ${rule} | ${code(from)} | ${code(to)} | ${v.length} |`);
 }
 
+if (TYPE) typeReport();
+else colourReport();
+
+function typeReport() {
+  const typeRefused = refusals.filter((r) => r.table === "type" || (r.table === "order" && /^(?:[\w-]+:)*text-\[/.test(r.value)));
+  const sizeOf = (s) => Number(/text-\[(\d+(?:\.\d+)?)px\]/.exec(s)?.[1]);
+  const migrated = allEdits.filter((e) => e.rule.startsWith("T"));
+  const sizes = [...new Set([...migrated.map((e) => e.check.px), ...typeRefused.map((r) => sizeOf(r.value))])].sort((a, b) => a - b);
+  out();
+  out("## Type pass");
+  out();
+  out(`Size roles read from the @theme block: ${[...TYPE_ROLES].map(([px, r]) => `${r.role} ${px} px / ${r.lineHeight}`).join(", ")}.`);
+  out(`Role classes with one fixed size (T2): ${[...ROLE_CLASS_PX].map(([c, px]) => `${c} ${px} px`).join(", ")}.`);
+  out();
+  out("| Size | T1 to a role | T2 dropped | Left alone | Considered |");
+  out("|---:|---:|---:|---:|---:|");
+  for (const px of sizes) {
+    const t1 = migrated.filter((e) => e.rule === "T1" && e.check.px === px).length;
+    const t2 = migrated.filter((e) => e.rule === "T2" && e.check.px === px).length;
+    const left = typeRefused.filter((r) => sizeOf(r.value) === px).length;
+    out(`| ${px} px | ${t1} | ${t2} | ${left} | ${t1 + t2 + left} |`);
+  }
+  const lefts = typeRefused.length;
+  out(`| total | ${migrated.filter((e) => e.rule === "T1").length} | ${migrated.filter((e) => e.rule === "T2").length} | ${lefts} | ${migrated.length + lefts} |`);
+  out();
+  out("### Left alone, by reason");
+  out();
+  for (const [why, list] of [...group(typeRefused, (r) => r.why.replace(/\(.*\)$/, "(...)"))].sort((a, b) => b[1].length - a[1].length))
+    out(`- ${why}: ${list.length}`);
+  out();
+  out(`### Not menu-side (never read): ${[...typeOutside.values()].reduce((s, n) => s + n, 0)} arbitrary px sizes in ${typeOutside.size} files`);
+  out();
+  out("The driving HUD and its skins, the HUD layout previews, the kit page and src/lib.");
+  out();
+  out("### Every site left alone");
+  out();
+  for (const r of typeRefused) out(`- ${r.where} ${code(r.value)}: ${r.why}`);
+}
+
+function colourReport() {
 // Near-miss colours
 const colourRefusals = refusals.filter((r) => r.table === "colour");
 out();
@@ -1560,6 +1758,7 @@ out(
     ? `${varOnly.join(", ")}: Tailwind would drop these variables. Use one as a class somewhere or reference it in globals.css before applying.`
     : `None. Each of ${[...emitted].join(", ") || "(none)"} is also used as a class in src or through var() in a stylesheet, so Tailwind keeps the variable.`,
 );
+}
 
 const report = L.join("\n") + "\n";
 process.stdout.write(report);

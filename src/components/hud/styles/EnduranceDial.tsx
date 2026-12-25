@@ -4,7 +4,7 @@ import React from "react";
 import type { CarTelemetry, PlayerDamageStatus } from "@/types/f1";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { HUD_SHIFT, aidsActive, atShiftPoint, formatSpeed, speedUnit } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { fuelLapsLeft } from "../third-party-data";
 import { useFuelPerLap, useStartFuel } from "./third-party-parts";
@@ -41,7 +41,7 @@ const Dial: React.FC<{ t: CarTelemetry; revRange: [number, number]; w: Endurance
   const shift = atShiftPoint(t.rpm, revFull);
   const frac = Math.min(1, Math.max(0, (t.rpm / revFull) * SHIFT_AT));
   const aero = aeroReadout(t);
-  const showAero = (t.f12026?.hasDrs ?? false) && t.overtakingRules !== "none";
+  const showAero = carHasDrs(t);
   return (
     <div role="group" aria-label={w.dial} className="absolute top-0 right-1 size-[212px] rounded-full bg-lc-void">
       <svg viewBox={`0 0 ${DISC} ${DISC}`} className="absolute inset-0 size-full" fill="none" aria-hidden>

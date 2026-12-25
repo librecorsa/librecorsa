@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   title: "Account",
   description: DESCRIPTION,
   alternates: { canonical: "/account" },
+  robots: { index: false, follow: true },
   openGraph: { type: "website", url: "/account", siteName: SITE_NAME, title: `Account | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US" },
   twitter: { card: "summary", title: `Account | ${SITE_NAME}`, description: DESCRIPTION },
 };

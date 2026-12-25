@@ -2,23 +2,18 @@
   "screen": {
     "title": "Pengaturan",
     "dialogLabel": "Pengaturan",
-    "detailLabel": "Jumlah pengaturan yang ditampilkan",
-    "simple": "Sederhana",
-    "advanced": "Lanjutan",
     "close": "Tutup",
     "categoriesLabel": "Kategori pengaturan",
     "sectionsLabel": "Bagian {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Tidak ada pengaturan lanjutan di halaman ini",
-    "moreInAdvanced": "Pengaturan lainnya di Lanjutan",
-    "steeringInAdvanced": "Bantuan kemudi ada di Lanjutan",
     "categories": {
       "driving": "Mengemudi",
       "controls": "Kontrol",
       "ffb": "Force feedback",
       "display": "Tampilan",
       "audio": "Audio",
-      "profile": "Profil dan data"
+      "profile": "Profil dan data",
+      "wheel": "Setir & FFB"
     },
     "tabs": {
       "driving": {
@@ -40,6 +35,7 @@
         "hud": "HUD",
         "camera": "Kamera",
         "interface": "Antarmuka",
+        "desktop": "Aplikasi desktop",
         "screens": "Layar"
       },
       "audio": {
@@ -56,10 +52,17 @@
       "change": "Ubah",
       "tabs": "Tab",
       "resetRow": "Reset baris",
-      "showAdvanced": "Tampilkan lanjutan",
-      "showSimple": "Tampilkan sederhana",
       "back": "Kembali"
-    }
+    },
+    "search": "Cari pengaturan",
+    "instruments": "Instrumen",
+    "timing": "Waktu dan data",
+    "presentation": "Tampilan balapan",
+    "performance": "Performa",
+    "imageQuality": "Kualitas gambar",
+    "steeringPedals": "Kemudi dan pedal",
+    "desktopLayouts": "Tata letak desktop",
+    "touchHud": "HUD sentuh"
   },
   "field": {
     "resetRow": "Reset {setting} ke bawaan",
@@ -67,8 +70,7 @@
     "resetTitle": "Reset {card}?",
     "resetConfirm": "Reset",
     "resetBody": "Mengembalikan {what} ke bawaan.",
-    "resetBodyDefault": "Mengembalikan pengaturan ini ke bawaan.",
-    "showAdvanced": "Tampilkan lanjutan"
+    "resetBodyDefault": "Mengembalikan pengaturan ini ke bawaan."
   },
   "values": {
     "off": "Mati",
@@ -82,7 +84,16 @@
     "triggerPedals": "Memerlukan pedal di pemicu",
     "touchScreen": "Memerlukan layar sentuh",
     "mouseSteer": "Memerlukan kemudi mouse",
-    "mousePedals": "Memerlukan pedal mouse"
+    "mousePedals": "Memerlukan pedal mouse",
+    "keysAndTouchButtons": "Hanya tombol keyboard dan tombol sentuh",
+    "carsOwnAids": "Tidak dengan TC & ABS “{preset}”",
+    "tcOff": "Bekerja saat TC mati",
+    "absOff": "Bekerja saat ABS mati",
+    "tcOrAbsOff": "Bekerja saat TC atau ABS mati",
+    "needsPedalHelp": "Memerlukan {throttle} atau {brake}",
+    "padStickOnly": "Hanya untuk stik kontroler",
+    "phoneTiltSteers": "Kemudi lewat kemiringan ponsel",
+    "needsPadAssist": "Memerlukan {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +203,14 @@
       "hint": "Mengatur kopling untukmu, jadi mesin tidak pernah mati · Nonaktif: kopling manual. Mobil balap lama dengan pedal kopling akan mati setiap kali kamu berhenti dalam keadaan masuk gigi tanpa menginjaknya",
       "off": {
         "gearbox": "Memerlukan transmisi manual",
-        "wheel": "Tetapkan kopling di Kontrol > Setir",
+        "wheel": "Tetapkan kopling di Setir & FFB > Setir",
         "controller": "Tetapkan kopling di Kontrol > Kontroler",
         "touch": "Tidak tersedia dengan kontrol sentuh",
         "keyboard": "Tetapkan Kopling di Kontrol > Keyboard"
       },
       "overridden": {
         "gearbox": "Diabaikan sementara (memerlukan transmisi manual); aktifkan untuk mengembalikan bawaan",
-        "wheel": "Diabaikan sementara (tetapkan kopling di kontrol > setir); aktifkan untuk mengembalikan bawaan",
+        "wheel": "Diabaikan sementara (tetapkan kopling di Setir & FFB > Setir); aktifkan untuk mengembalikan bawaan",
         "controller": "Diabaikan sementara (tetapkan kopling di kontrol > kontroler); aktifkan untuk mengembalikan bawaan",
         "touch": "Diabaikan sementara (tidak tersedia dengan kontrol sentuh); aktifkan untuk mengembalikan bawaan",
         "keyboard": "Diabaikan sementara (tetapkan kopling di kontrol > keyboard); aktifkan untuk mengembalikan bawaan"
@@ -207,7 +218,7 @@
     },
     "gamepadAssist": {
       "label": "Bantuan kemudi kontroler",
-      "hint": "Membatasi sudut belok sesuai cengkeraman ban depan dan menangkap selip"
+      "hint": "Membatasi sudut belok sesuai cengkeraman ban depan dan menangkap selip. Mati: hanya sudut belok yang berkurang saat makin cepat"
     },
     "exitAssist": {
       "label": "Bantuan gas",
@@ -216,9 +227,6 @@
     "brakeAssist": {
       "label": "Bantuan rem",
       "hint": "Mengatur rem saat roda mengunci (keyboard, ABS mati)"
-    },
-    "realism": {
-      "label": "Realisme simulasi"
     },
     "launch": {
       "label": "Peluncuran"
@@ -283,6 +291,10 @@
     "steerReturnS": {
       "label": "Kembalinya kemudi"
     },
+    "steerSensitivity": {
+      "label": "Sensitivitas kemudi",
+      "hint": "Semakin rendah, belokan semakin halus saat tombol ditekan singkat"
+    },
     "halfThrottle": {
       "label": "Setengah gas"
     },
@@ -309,8 +321,17 @@
       "label": "Kurva gas",
       "hint": "Di atas 1 melembutkan input rendah"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Kurva rem",
+      "hintCar": "Disesuaikan dengan rem mobil ini",
+      "hintStandard": "Kurva standar untuk semua mobil",
+      "options": {
+        "car": "Mobil",
+        "custom": "Kustom"
+      }
+    },
+    "brakeGamma": {
+      "label": "Kurva rem kustom",
       "hint": "Di atas 1 melembutkan pengereman ringan"
     },
     "stickPedalDeadzone": {
@@ -512,18 +533,22 @@
     "quality": {
       "label": "Kualitas",
       "options": {
+        "verylow": "Sangat rendah",
         "low": "Rendah",
         "medium": "Sedang",
         "high": "Tinggi",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Kustom"
       },
       "details": {
+        "verylow": "Lebih sedikit di layar, tanpa efek layar",
         "low": "Tanpa bayangan atau bloom, resolusi lebih rendah",
         "medium": "Bayangan, tanpa bloom",
         "mediumTouch": "Bayangan, tanpa bloom atau MSAA",
         "high": "Efek penuh",
         "highTouch": "Efek penuh kecuali MSAA",
-        "ultra": "Efek Tinggi dengan WebGPU"
+        "ultra": "Efek Tinggi dengan WebGPU",
+        "custom": "Atur tiap fitur sendiri"
       },
       "weakHigh": "Chip grafis ini menjalankan Tinggi dengan lambat: Rendah lebih cocok.",
       "weakUltra": "Chip grafis ini menjalankan Ultra dengan lambat: Rendah lebih cocok.",
@@ -550,15 +575,21 @@
     },
     "sharpen": {
       "label": "Pertajam",
-      "hint": "Memperjelas tepi dan aspal setelah penskalaan"
+      "hint": "Memperjelas tepi dan aspal setelah penskalaan",
+      "offVeryLow": "Tidak ada di Sangat rendah"
     },
     "fpsCap": {
       "label": "Frame rate",
       "hint": "Tanpa batas mengikuti refresh rate layar. 30 fps mengurangi panas di ponsel",
       "options": {
         "full": "Tanpa batas",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Kustom"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Batas kustom",
+      "hint": "Batas yang membagi habis refresh rate layar terlihat paling stabil, misalnya 72 atau 48 di layar 144 Hz."
     },
     "autoQuality": {
       "label": "Kualitas otomatis",
@@ -573,8 +604,8 @@
       "off": "Memerlukan Kualitas otomatis aktif"
     },
     "driverBody": {
-      "label": "Tubuh pembalap",
-      "hint": "Di tampilan dari dalam mobil. Dari luar, di tayangan ulang, dan di TV Sisi Trek, pembalap selalu terlihat."
+      "label": "Tangan pembalap",
+      "hint": "Tampilkan tangan dan lengan pembalap di setir pada tampilan dari dalam mobil. Dari luar, di tayangan ulang, dan di TV Sisi Trek, pembalap selalu terlihat."
     },
     "carMirrors": {
       "label": "Spion",
@@ -615,6 +646,22 @@
     "raceEventCards": {
       "label": "Kartu momen balapan",
       "hint": "Di Balapan AI: kartu pembalap saat mobil menang, memimpin, mencetak lap tercepat, pit stop, atau gagal finis, dan strip duel ketat beserta prakiraannya."
+    },
+    "noticeSize": {
+      "label": "Notifikasi balapan",
+      "hint": "Ringkas menampilkan notifikasi batas trek, bendera, dan penalti dalam satu baris tipis, tanpa baris detail.",
+      "options": {
+        "full": "Penuh",
+        "compact": "Ringkas"
+      }
+    },
+    "raceMessages": {
+      "label": "Pesan balapan",
+      "hint": "Penalti saja menyembunyikan notifikasi bendera kuning dan hijau, \"Trek aman\", serta notifikasi keluar trek. Penalti, peringatan, bendera biru, dan diskualifikasi selalu ditampilkan.",
+      "options": {
+        "all": "Semua",
+        "penalties": "Penalti saja"
+      }
     },
     "boardWidget": {
       "label": "Papan waktu lap",
@@ -668,6 +715,11 @@
         "natural": "Alami",
         "static": "Terkunci"
       }
+    },
+    "haloPillar": {
+      "label": "Tiang halo",
+      "hint": "Tiang di depan Anda pada tampilan onboard LC26 dan LC25",
+      "offCar": "Hanya LC26 dan LC25"
     },
     "wheelScreen": {
       "label": "Layar setir",
@@ -774,6 +826,29 @@
     "replayMusic": {
       "label": "Musik hasil & tayangan ulang"
     },
+    "uiSound": {
+      "label": "Suara antarmuka",
+      "hint": "Suara lembut saat kamu menjelajahi menu. Tidak pernah saat mengemudi.",
+      "off": "Suara antarmuka mati"
+    },
+    "uiSoundSet": {
+      "label": "Set suara",
+      "options": {
+        "felt": "Piano lembut",
+        "desk": "Meja",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Piano tegak asli, dimainkan dengan lembut",
+        "desk": "Ketukan, klik, dan sakelar, tanpa nada",
+        "marimba": "Marimba asli dengan pemukul lembut",
+        "synth": "Lonceng kaca lembut, dibuat oleh game sendiri"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Volume antarmuka"
+    },
     "autoUpload": {
       "label": "Unggah otomatis lap terbaik"
     },
@@ -844,7 +919,8 @@
     },
     "radialBlur": {
       "label": "Blur radial",
-      "hint": "Mengaburkan tepi gambar dari tengah ke luar pada kecepatan tinggi."
+      "hint": "Mengaburkan tepi gambar dari tengah ke luar pada kecepatan tinggi.",
+      "offVeryLow": "Tidak ada di Sangat rendah"
     },
     "cameraShake": {
       "label": "Guncangan kamera",
@@ -881,9 +957,15 @@
       "label": "Event input kontroler",
       "hint": "Membaca kontroler dari event input Chrome jika tersedia (di balik flag atau uji coba). Nilai sama, terkadang lebih baru."
     },
-    "showFps": {
-      "label": "Penghitung frame rate",
-      "hint": "Frame per detik di pojok kanan atas saat mengemudi"
+    "perfOverlay": {
+      "label": "Indikator performa",
+      "hint": "Frame rate dan waktu per frame saat mengemudi; Sedang menambah grafik, Lanjutan menunjukkan ke mana waktunya",
+      "options": {
+        "off": "Mati",
+        "basic": "Dasar",
+        "medium": "Sedang",
+        "advanced": "Lanjutan"
+      }
     },
     "gtLike": {
       "order": {
@@ -1155,6 +1237,69 @@
         "label": "Navigasi tikungan",
         "hint": "Sektor saat ini, nomor dan nama tikungan, serta kemiringan jalan."
       }
+    },
+    "screenEffects": {
+      "label": "Efek layar",
+      "hint": "Mati berarti digambar langsung ke layar: tanpa penghalusan, langit detail, atau pendar",
+      "ultra": "Selalu aktif di Ultra",
+      "views": "Selalu aktif dengan tiga layar dan VR",
+      "needed": "Perlu efek layar"
+    },
+    "smoothing": {
+      "label": "Penghalusan tepi",
+      "options": {
+        "basic": "Dasar",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Bayangan",
+      "hint": "Bentuk bayangan mobil berubah mulai sirkuit berikutnya",
+      "options": {
+        "off": "Mati",
+        "hard": "Tegas",
+        "soft": "Lembut"
+      }
+    },
+    "sky": {
+      "label": "Langit dan awan",
+      "options": {
+        "simple": "Sederhana",
+        "real": "Langit nyata",
+        "clouds": "Awan detail"
+      }
+    },
+    "reflections": {
+      "label": "Pantulan mobil",
+      "options": {
+        "off": "Mati",
+        "medium": "Sedang",
+        "high": "Tinggi"
+      }
+    },
+    "glow": {
+      "label": "Pendar dan bayang sudut",
+      "hint": "Bayang sudut menggelapkan sudut, pendar membuat benda terang bersinar",
+      "options": {
+        "off": "Mati",
+        "shading": "Bayang sudut",
+        "on": "Keduanya"
+      }
+    },
+    "crowds": {
+      "label": "Penonton dan marshal",
+      "hint": "Orang di tribun dan di pos marshal"
+    },
+    "trackside": {
+      "label": "Detail pinggir trek",
+      "hint": "Minimum langsung mengurangi pohon dan benda di sekitar trek. Jika dinaikkan lagi, bagian itu kembali pada sirkuit yang dimuat berikutnya.",
+      "options": {
+        "minimum": "Minimum",
+        "low": "Rendah",
+        "medium": "Sedang",
+        "high": "Tinggi"
+      }
     }
   },
   "driving": {
@@ -1225,10 +1370,15 @@
       "ultraLeaving": "Masih memakai Ultra",
       "ultraLeavingHint": "Ganti sekarang memulai ulang sesi ini dengan WebGL.",
       "ultraLeavingLater": "Tingkat baru aktif dengan WebGL setelah kamu keluar dari mobil.",
+      "graphicsWaiting": "Menunggu untuk mengganti grafis",
+      "graphicsWaitingHint": "Ganti sekarang memulai ulang sesi ini dengan setelan baru.",
+      "graphicsWaitingLater": "Setelan baru aktif setelah kamu keluar dari mobil.",
       "switchNow": "Ganti sekarang",
       "ultraOnWebGL": "Ultra berjalan sebagai Tinggi",
       "ultraOnWebGLHint": "WebGPU baru saja gagal di browser ini, jadi game digambar dengan WebGL.",
-      "tryAgain": "Coba lagi"
+      "tryAgain": "Coba lagi",
+      "customTitle": "Grafis kustom",
+      "customHint": "Berawal dari {preset}. Kualitas otomatis masih bisa menurunkannya."
     },
     "hud": {
       "title": "Yang ditampilkan HUD",
@@ -1285,8 +1435,105 @@
       "extraDescription": "Widget teknis opsional untuk G-force, tekanan ban, beban roda, suspensi, tenaga hibrida, dan pit stop."
     }
   },
+  "desktop": {
+    "window": "Jendela",
+    "windowNote": "Cara aplikasi desktop membuka jendelanya. Perubahan berlaku saat jendela dibuka berikutnya.",
+    "mode": "Mode jendela",
+    "modeHint": "Layar penuh adalah jendela tanpa bingkai yang menutupi seluruh layar: Chromium tidak punya layar penuh eksklusif.",
+    "modes": {
+      "windowed": "Berjendela",
+      "maximized": "Dimaksimalkan",
+      "fullscreen": "Layar penuh"
+    },
+    "screen": "Layar",
+    "screenHint": "Layar tempat jendela dibuka.",
+    "screenAsk": "Untuk menampilkan daftar layarmu, browser akan bertanya sekali apakah LibreCorsa boleh melihatnya.",
+    "screenDenied": "Akses ke layarmu ditolak, jadi layar tidak bisa dipilih di sini.",
+    "screenFind": "Cari layar",
+    "screenAuto": "Otomatis",
+    "screenMain": "utama",
+    "screenSaved": "Layar tersimpan",
+    "screenNumber": "Layar {number}",
+    "uncapped": "Frame rate tanpa batas",
+    "uncappedHint": "Menggambar frame sebanyak yang bisa dilakukan GPU, tanpa VSync. Memakai lebih banyak daya, dan gambar bisa sobek (tearing).",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Menjalankan Chrome dengan WebGPU aktif, yang dipakai kualitas Ultra. Chrome di Linux mematikannya secara default.",
+    "fixedByOption": "Diatur oleh opsi baris perintah untuk sesi ini.",
+    "restartLabel": "Mulai ulang jendela untuk menerapkan",
+    "restartHint": "Menutup jendela lalu membukanya lagi dengan pengaturan ini.",
+    "restartPending": "Tersimpan. Mulai ulang jendela untuk menerapkan.",
+    "restartNoWindow": "Game terbuka di browser default-mu, jadi aplikasi tidak bisa membukanya lagi. Perubahan berlaku saat dijalankan berikutnya.",
+    "restart": "Mulai ulang jendela",
+    "restartTitle": "Mulai ulang jendela?",
+    "restartBody": "Jendela akan ditutup lalu dibuka lagi dengan pengaturan ini. Sesi mengemudi atau ruang yang sedang berjalan akan berakhir.",
+    "notNow": "Nanti saja",
+    "restartFailed": "Tidak bisa memulai ulang jendela: {error}",
+    "saveFailed": "Tidak bisa menyimpan: {error}",
+    "ffb": "Force feedback",
+    "ffbNote": "Untuk setir yang force feedback-nya dijalankan langsung oleh aplikasi desktop (Status menunjukkannya).",
+    "playout": "Force feedback 500 Hz",
+    "playoutHint": "Mengirim gaya dari setiap langkah fisika ke setir, 500 kali per detik, bukan hanya yang terbaru dari tiap frame: detail lebih halus, sekitar satu frame lebih lambat. Saya masih mengujinya, jadi awalnya mati.",
+    "matchRotation": "Samakan rotasi kemudi mobil",
+    "matchRotationHint": "Saat kemudi mobil berputar lebih sedikit dari setirmu, setirmu berhenti di tempat setir mobil berhenti, dan rotasimu sendiri kembali setelah berkendara. Kemudi tetap secepat sebelumnya. Setir Logitech klasik: G25, G27, G29, G923 untuk PlayStation, Driving Force GT.",
+    "matchRotationNow": "Setirmu sekarang diatur ke {deg}° milik mobil.",
+    "telemetry": "Log telemetri",
+    "telemetryNote": "Setiap stint yang kamu kendarai disimpan sebagai log MoTeC i2 (file .ld dan .ldx) di Documents/LibreCorsa/Telemetry.",
+    "telemetrySave": "Simpan log telemetri",
+    "telemetrySaveHint": "Satu stint berlangsung dari mulai melaju sampai pit lane, sampai kamu keluar dari sesi, atau sampai aplikasi ditutup. Kecepatan, input, ban, dan suspensi 100 kali per detik; gaya setir 500 kali per detik. Nama profilmu hanya dimasukkan jika kamu memilihnya sendiri.",
+    "telemetryFolder": "Folder telemetri",
+    "telemetryFolderHint": "Buka log di MoTeC i2 atau alat lain yang bisa membaca file .ld.",
+    "telemetryLast": "Terakhir disimpan: {file}",
+    "telemetryOpen": "Buka folder",
+    "telemetryOpenFailed": "Folder tidak bisa dibuka: {error}",
+    "offline": "Main offline",
+    "offlineNote": "Menyimpan semua mobil, sirkuit, dan musik di komputer ini, supaya kamu bisa main tanpa koneksi. Yang sudah pernah dimuat tetap disimpan.",
+    "offlineAll": "Unduh semua",
+    "offlineAllHint": "Biarkan LibreCorsa terbuka saat mengunduh. Kalau kamu menutupnya, Unduh semua akan melanjutkan lain kali.",
+    "offlineListing": "Menyusun daftar file…",
+    "offlineChecking": "Memeriksa {done} dari {total} file",
+    "offlineDownloading": "Terunduh {done} dari {total}",
+    "offlineDone": "Semuanya sudah diunduh.",
+    "offlineSomeFailed": "{count, plural, other {# file tidak bisa diunduh.}}",
+    "offlineCancelled": "Dibatalkan. Yang sudah diunduh tetap disimpan.",
+    "offlineUnreachable": "Berhenti: situs tidak bisa dijangkau. Coba lagi saat kamu online.",
+    "offlineNoSpace": "Ruang tidak cukup. Unduhan perlu {size} dan menyisakan minimal {keep}. Ruang kosong di disk {free}.",
+    "offlineDiskFailed": "Berhenti: file tidak bisa disimpan ke disk.",
+    "offlineStartedOffline": "LibreCorsa dibuka dalam mode offline, jadi tidak ada yang diunduh.",
+    "offlineUnread": "Sebagian daftar file tidak bisa dibaca. Jalankan Unduh semua lagi untuk mengambil sisanya.",
+    "offlineCancel": "Batal",
+    "offlineResume": "Lanjutkan",
+    "offlineKept": "Konten terunduh",
+    "offlineKeptSize": "{size} di komputer ini",
+    "offlineKeptNone": "Belum ada yang diunduh",
+    "offlineRemove": "Hapus konten terunduh",
+    "offlineBusy": "Tunggu unduhan selesai, atau batalkan.",
+    "offlineConfirmTitle": "Unduh {size}?",
+    "offlineConfirmLabel": "Unduh",
+    "offlineConfirm": "{files, plural, other {# file}}. Ruang kosong di disk {free}, dan minimal {keep} tetap kosong.",
+    "offlineRemoveTitle": "Hapus konten terunduh?",
+    "offlineRemoveBody": "Ini membebaskan {size}. Data simpanan, pengaturan, dan mod tetap ada. Mobil dan sirkuit diunduh lagi saat kamu memakainya.",
+    "offlineFailed": "Gagal: {error}",
+    "status": "Status",
+    "physics": "Fisika",
+    "physicsState": {
+      "native2k": "V4, native, semua mobil di 2 kHz",
+      "native": "V4, native",
+      "wasm": "V4 di browser (WebAssembly)",
+      "page": "Fisika bawaan game, di browser",
+      "notYet": "Ditampilkan setelah mengemudi pertama kali"
+    },
+    "wheel": "Setir",
+    "wheelState": {
+      "none": "Setir tidak ditemukan",
+      "native": "{device}, force feedback native",
+      "notNative": "{device}, force feedback native mati",
+      "busy": "{device} sedang dipakai program lain"
+    },
+    "version": "Versi"
+  },
   "audio": {
     "sound": "Suara",
+    "interfaceSound": "Suara antarmuka",
     "music": "Musik",
     "musicSource": "Semua musiknya adalah rekaman musik klasik domain publik (CC0 atau karya pemerintah AS), jadi kamu bisa tetap memutarnya saat streaming dan membuat video. Pemeriksaan hak cipta otomatis tetap bisa salah mengira sebuah lagu sebagai rekaman lain dari karya yang sama.",
     "menuTracks": "Lagu menu",
@@ -1403,7 +1650,20 @@
       "dataProblemNotWritable": "Aku tidak bisa menulis ke folder itu. Pilih yang lain, atau periksa izinnya.",
       "dataProblemHasData": "Folder itu sudah berisi data LibreCorsa. Pakai apa adanya, atau pilih folder kosong untuk memindahkan datamu.",
       "dataProblemNotEmpty": "Folder itu berisi file. Datamu hanya bisa dipindahkan ke folder kosong atau baru, tapi kamu bisa mulai baru di sana.",
-      "dataProblemNoSpace": "Drive itu memiliki ruang kosong {free}, sedangkan datamu memerlukan {need}."
+      "dataProblemNoSpace": "Drive itu memiliki ruang kosong {free}, sedangkan datamu memerlukan {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Aktivitas di Discord",
+        "discordHint": "Profil Discord kamu menampilkan sirkuit, mobil, dan sesi saat kamu mengemudi. Nama dan akun kamu tidak pernah dikirim.",
+        "joinLabel": "Tampilkan tombol Gabung di profil Discord saya",
+        "joinHint": "Siapa pun yang bisa melihat profil Discord kamu bisa bergabung ke ruang daring kamu dari sana. Hanya untuk ruang tanpa kata sandi, tidak pernah dalam mode streamer atau saat kamu menjadi penonton.",
+        "joinNeedsPresence": "Aktifkan Aktivitas di Discord terlebih dahulu.",
+        "files": "File kamu",
+        "filesLabel": "Folder LibreCorsa",
+        "filesHint": "Tangkapan layar, klip tayangan ulang, lap ghost, setup, dan hasil balapan disimpan di Documents/LibreCorsa.",
+        "openFolder": "Buka folder",
+        "openFailed": "Folder tidak bisa dibuka: {error}"
+      }
     }
   },
   "hudPicker": {
@@ -1440,7 +1700,8 @@
       "createHint": "Tanpa cara masuk lain",
       "create": "Buat",
       "needsBrowserCode": "Masuk dengan {providers} membutuhkan browser. Masuk di librecorsa.org/account, pilih Tampilkan kode, lalu ketik di sini.",
-      "needsBrowser": "Masuk dengan {providers} membutuhkan browser."
+      "needsBrowser": "Masuk dengan {providers} membutuhkan browser.",
+      "ageNote": "Akun diperuntukkan bagi pemain berusia 13+ tahun (atau usia minimum persetujuan digital di negaramu)."
     },
     "signedIn": {
       "yourAccount": "Akunmu",

@@ -1,5 +1,6 @@
 /** The project's own symbols, drawn on lucide's grid for what lucide lacks. Screens use them through `<Icon name>`. */
 export { Pedals, SteeringWheel, Tilt } from "./inputs";
+export { Discord } from "./site";
 export {
   Abs,
   BrakeDisc,

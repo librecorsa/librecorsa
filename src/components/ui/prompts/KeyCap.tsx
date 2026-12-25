@@ -10,7 +10,7 @@ export type ArrowKey = "up" | "down" | "left" | "right";
 const ARROW_ICON: Record<ArrowKey, IconName> = { up: "keyUp", down: "keyDown", left: "keyLeft", right: "keyRight" };
 
 const CAP =
-  "lc-chip-text inline-flex h-5.5 min-w-5.5 shrink-0 items-center justify-center rounded-full border px-1.5 text-[11px] leading-none";
+  "lc-chip-text inline-flex h-5.5 min-w-5.5 shrink-0 items-center justify-center rounded-lc-cap border px-1.5 text-lc-micro leading-none inset-shadow-lc-key";
 const TONE = {
   default: "border-lc-keyline bg-lc-void text-lc-chalk",
   /** Inside a volt button */
@@ -18,8 +18,8 @@ const TONE = {
 } as const;
 
 /**
- * A keyboard key (UI standard §7): a 22 px pill, the key's name in 11 px chip text. Arrow keys are drawn, never typed
- * as characters. One cap per key.
+ * A keyboard key (UI standard §7): a 22 px pill with a darker lower lip, the
+ * key's name in 11 px chip text. Arrow keys are drawn, never typed as characters. One cap per key.
  */
 export const KeyCap: React.FC<{
   /** The key's name ("Esc", "Enter", "Q") */

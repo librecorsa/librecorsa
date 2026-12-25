@@ -38,6 +38,7 @@ import { isVehicleModelId } from "../../src/types/f1";
 import { ALL_CARS, askedBoardBase, currentPhysicsWhere, missingKeptOrder } from "./board";
 import { TRACK_ID_RE } from "./lap-check";
 import { sharedRows } from "./shared-answers";
+import { summaryThrough, usageDays } from "./usage-summary";
 import { utcDay } from "./usage";
 import type { D1Database } from "./types";
 
@@ -255,12 +256,15 @@ export interface PopularRanks {
 /** The circuits and cars driven most over the last POPULAR_DAYS UTC days (today included), most hours first */
 export async function popularRanks(db: D1Database, nowMs: number): Promise<PopularRanks> {
   const from = new Date(nowMs - (POPULAR_DAYS - 1) * DAY_MS).toISOString().slice(0, 10);
+  // Finished days from their summaries (usage-summary.ts), the days after from the raw rows
+  const through = await summaryThrough(db);
   const ranked = async (column: "track_id" | "vehicle", keep: (id: string) => boolean): Promise<string[]> => {
+    const d = usageDays(column === "track_id" ? "track_mode" : "vehicle", through, "SUM(laps)", from);
     const rows = await db
       .prepare(
-        `SELECT ${column} AS id FROM usage_daily WHERE day >= ? GROUP BY ${column} HAVING SUM(sessions) >= ? ORDER BY SUM(minutes) DESC, ${column} LIMIT 500`,
+        `SELECT ${column} AS id FROM (${d.sql}) GROUP BY ${column} HAVING SUM(sessions) >= ? ORDER BY SUM(minutes) DESC, ${column} LIMIT 500`,
       )
-      .bind(from, POPULAR_MIN_SESSIONS)
+      .bind(...d.binds, POPULAR_MIN_SESSIONS)
       .all<{ id: unknown }>();
     return rows.results.map((r) => String(r.id)).filter(keep);
   };
@@ -278,10 +282,18 @@ export interface SiteTotals {
 
 /** Everything the usage totals have counted, and drivers to date when the boards are on */
 export async function siteTotals(db: D1Database, withDrivers: boolean): Promise<SiteTotals> {
-  const usage = async (laps: string) =>
-    db
-      .prepare(`SELECT MIN(day) AS since, SUM(minutes) AS minutes, ${laps} AS laps, COUNT(DISTINCT CASE WHEN country != 'XX' THEN country END) AS countries FROM usage_daily`)
+  // Every day: the finished ones from their summaries (usage-summary.ts), the rest from the raw rows
+  const through = await summaryThrough(db);
+  const usage = async (laps: string) => {
+    const all = usageDays("track_mode", through, laps, "");
+    const byCountry = usageDays("country", through, laps, "");
+    return db
+      .prepare(
+        `SELECT MIN(day) AS since, SUM(minutes) AS minutes, SUM(laps) AS laps, (SELECT COUNT(DISTINCT country) FROM (${byCountry.sql}) WHERE country != 'XX') AS countries FROM (${all.sql})`,
+      )
+      .bind(...byCountry.binds, ...all.binds)
       .first<{ since: unknown; minutes: unknown; laps: unknown; countries: unknown }>();
+  };
   // Before migration 0006 the usage rows count no laps: the boards' own then
   const row = await usage("SUM(laps)").catch(() => usage("0"));
   const whole = (v: unknown) => Math.max(0, Math.floor(Number(v ?? 0)) || 0);
@@ -308,6 +320,7 @@ export const PUBLIC_STATS_DAYS = 30;
 /** Minimum sessions in the window for a circuit, car or country to appear on the public stats page */
 export const PUBLIC_MIN_SESSIONS = 10;
 const PUBLIC_TOP = 15;
+const LAP_SPLITS = ["assists", "realism", "surface", "compound"] as const;
 const PUBLIC_MODES = new Set(["practice", "time_trial", "ai_race", "open_race", "room_race"]);
 const PUBLIC_EXTRAS: Record<"input" | "device" | "weather" | "assists", ReadonlySet<string>> = {
   input: new Set(["keyboard", "controller", "wheel", "touch"]),
@@ -413,34 +426,39 @@ export async function publicStats(
     laps: num(r.laps),
   });
 
+  // Finished days from their summaries (usage-summary.ts), the days after from the raw rows
+  const through = await summaryThrough(db);
+  const trackModes = usageDays("track_mode", through, LAPS, from);
+  const byCountry = usageDays("country", through, LAPS, from);
+  const byCar = usageDays("vehicle", through, LAPS, from);
+  const SUMS = "SUM(sessions) AS sessions, SUM(minutes) AS minutes, SUM(laps) AS laps";
   const usageReads = Promise.all([
     siteTotals(db, opts.withBoards),
-    first<{ sessions: number; minutes: number; laps: number }>(
-      `SELECT SUM(sessions) AS sessions, SUM(minutes) AS minutes, ${LAPS} AS laps FROM usage_daily WHERE day >= ?`,
-      from,
-    ),
-    first<{ n: number }>("SELECT COUNT(DISTINCT country) AS n FROM usage_daily WHERE day >= ? AND country != 'XX'", from),
+    first<{ sessions: number; minutes: number; laps: number }>(`SELECT ${SUMS} FROM (${trackModes.sql})`, ...trackModes.binds),
+    first<{ n: number }>(`SELECT COUNT(DISTINCT country) AS n FROM (${byCountry.sql}) WHERE country != 'XX'`, ...byCountry.binds),
     all<{ day: string; sessions: number; minutes: number; laps: number; countries: number }>(
-      `SELECT day, SUM(sessions) AS sessions, SUM(minutes) AS minutes, ${LAPS} AS laps, COUNT(DISTINCT CASE WHEN country != 'XX' THEN country END) AS countries FROM usage_daily WHERE day >= ? GROUP BY day ORDER BY day`,
-      from,
+      `WITH c AS (SELECT day, COUNT(*) AS n FROM (${byCountry.sql}) WHERE country != 'XX' GROUP BY day) ` +
+        `SELECT t.day AS day, SUM(t.sessions) AS sessions, SUM(t.minutes) AS minutes, SUM(t.laps) AS laps, COALESCE(MAX(c.n), 0) AS countries FROM (${trackModes.sql}) t LEFT JOIN c ON c.day = t.day GROUP BY t.day ORDER BY t.day`,
+      ...byCountry.binds,
+      ...trackModes.binds,
     ),
     all<{ id: string; sessions: number; minutes: number; laps: number }>(
-      `SELECT track_id AS id, SUM(sessions) AS sessions, SUM(minutes) AS minutes, ${LAPS} AS laps FROM usage_daily WHERE day >= ? GROUP BY track_id HAVING SUM(sessions) >= ? ORDER BY SUM(minutes) DESC, track_id LIMIT 500`,
-      from,
+      `SELECT track_id AS id, ${SUMS} FROM (${trackModes.sql}) GROUP BY track_id HAVING SUM(sessions) >= ? ORDER BY SUM(minutes) DESC, track_id LIMIT 500`,
+      ...trackModes.binds,
       PUBLIC_MIN_SESSIONS,
     ),
     all<{ id: string; sessions: number; minutes: number; laps: number }>(
-      `SELECT vehicle AS id, SUM(sessions) AS sessions, SUM(minutes) AS minutes, ${LAPS} AS laps FROM usage_daily WHERE day >= ? GROUP BY vehicle HAVING SUM(sessions) >= ? ORDER BY SUM(minutes) DESC, vehicle LIMIT 50`,
-      from,
+      `SELECT vehicle AS id, ${SUMS} FROM (${byCar.sql}) GROUP BY vehicle HAVING SUM(sessions) >= ? ORDER BY SUM(minutes) DESC, vehicle LIMIT 50`,
+      ...byCar.binds,
       PUBLIC_MIN_SESSIONS,
     ),
     all<{ id: string; sessions: number; minutes: number; laps: number }>(
-      `SELECT mode AS id, SUM(sessions) AS sessions, SUM(minutes) AS minutes, ${LAPS} AS laps FROM usage_daily WHERE day >= ? GROUP BY mode ORDER BY SUM(minutes) DESC, mode LIMIT 20`,
-      from,
+      `SELECT mode AS id, ${SUMS} FROM (${trackModes.sql}) GROUP BY mode ORDER BY SUM(minutes) DESC, mode LIMIT 20`,
+      ...trackModes.binds,
     ),
     all<{ id: string; sessions: number; minutes: number; laps: number }>(
-      `SELECT country AS id, SUM(sessions) AS sessions, SUM(minutes) AS minutes, ${LAPS} AS laps FROM usage_daily WHERE day >= ? AND country != 'XX' GROUP BY country HAVING SUM(sessions) >= ? ORDER BY SUM(minutes) DESC, country LIMIT ${PUBLIC_TOP}`,
-      from,
+      `SELECT country AS id, ${SUMS} FROM (${byCountry.sql}) WHERE country != 'XX' GROUP BY country HAVING SUM(sessions) >= ? ORDER BY SUM(minutes) DESC, country LIMIT ${PUBLIC_TOP}`,
+      ...byCountry.binds,
       PUBLIC_MIN_SESSIONS,
     ),
     orNull(() =>
@@ -454,22 +472,15 @@ export async function publicStats(
   const boardReads = opts.withBoards
     ? orNull(() =>
         Promise.all([
-          Promise.all([
-            countWithFallback(
-              db,
-              { sql: "SELECT SUM(laps) AS n FROM board_counts", binds: [] },
-              { sql: "SELECT COUNT(*) AS n FROM laps", binds: [] },
-              missingBoardLaps,
-            ),
-            countOr0(db, "SELECT COUNT(*) AS n FROM laps WHERE created_at >= ?", [sinceMs]),
-          ]).then(([total, inRange]) => ({ total, inRange })),
-          all<{ dim: string; id: string; n: number }>(
-            ["assists", "realism", "surface", "compound"]
-              .map((c) => `SELECT '${c}' AS dim, ${c} AS id, COUNT(*) AS n FROM laps WHERE created_at >= ? GROUP BY ${c}`)
-              .join(" UNION ALL "),
-            sinceMs,
-            sinceMs,
-            sinceMs,
+          countWithFallback(
+            db,
+            { sql: "SELECT SUM(laps) AS n FROM board_counts", binds: [] },
+            { sql: "SELECT COUNT(*) AS n FROM laps", binds: [] },
+            missingBoardLaps,
+          ),
+          // One pass for the range's count and all four splits: a query each read the same ~350k laps five times
+          all<Record<(typeof LAP_SPLITS)[number], string> & { n: number }>(
+            `SELECT ${LAP_SPLITS.join(", ")}, COUNT(*) AS n FROM laps WHERE created_at >= ? GROUP BY ${LAP_SPLITS.join(", ")}`,
             sinceMs,
           ),
           all<{ event: string; laps: number; drivers: number }>(
@@ -521,15 +532,15 @@ export async function publicStats(
 
   let boards: PublicStats["boards"] = null;
   if (boardRows) {
-    const [laps, lapsByRows, challenges] = boardRows;
-    const lapsBy = (dim: string): PublicCount[] =>
-      lapsByRows
-        .filter((r) => r.dim === dim)
-        .map((r) => ({ id: String(r.id), n: num(r.n) }))
-        .sort((a, b) => b.n - a.n);
+    const [lapsTotal, inRange, challenges] = boardRows;
+    const lapsBy = (split: (typeof LAP_SPLITS)[number]): PublicCount[] => {
+      const n = new Map<string, number>();
+      for (const r of inRange) n.set(String(r[split]), (n.get(String(r[split])) ?? 0) + num(r.n));
+      return Array.from(n, ([id, count]) => ({ id, n: count })).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
+    };
     boards = {
-      lapsTotal: num(laps.total),
-      lapsInRange: num(laps.inRange),
+      lapsTotal,
+      lapsInRange: inRange.reduce((sum, r) => sum + num(r.n), 0),
       driversTotal: allTime.drivers ?? 0,
       lapsBy: {
         assists: lapsBy("assists"),

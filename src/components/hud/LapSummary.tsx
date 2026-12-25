@@ -3,6 +3,7 @@
 import { getActivePointToPoint } from "@/lib/track-data";
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { watchLayout } from "./watch-layout";
 import { useTranslations } from "use-intl/react";
 import { useUiZoom } from "@/lib/ui-zoom";
 import { useUnits } from "@/lib/settings/ui-prefs";
@@ -78,71 +79,6 @@ interface LapSummaryProps {
 
 /** Gap between the toast and the HUD block it clears (px) */
 const LIFT_GAP = 10;
-
-/**
- * Runs `measure` now, and again whenever the page could have moved what it reads: the window resized, one of the
- * elements it measures (the ones `selectors` name, and `own`: the caller's own box) changed size, or one of the
- * named ones appeared or left. Measuring asks the browser for a layout, which it has
- * to work out there and then, so it never runs more than once a frame and never on a frame where nothing moved (the
- * toast used to measure two and a half times a second whether or not anything had, for as long as it was up).
- * Returns the teardown.
- */
-function watchLayout(selectors: readonly string[], measure: () => void, own?: () => Element | null): () => void {
-  let stopped = false;
-  let frame = 0;
-  const watched = new Set<Element>();
-  const schedule = () => {
-    if (stopped || frame) return;
-    frame = window.requestAnimationFrame(() => {
-      frame = 0;
-      if (!stopped) run();
-    });
-  };
-  const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-  const run = () => {
-    measure();
-    if (!resize) return;
-    // Watch what is on the page now: a panel opening or closing is what moves the answer most of the time
-    const here = new Set<Element>();
-    const mine = own?.();
-    if (mine) here.add(mine);
-    for (const selector of selectors) for (const el of document.querySelectorAll(selector)) here.add(el);
-    for (const el of watched) {
-      if (here.has(el)) continue;
-      resize.unobserve(el);
-      watched.delete(el);
-    }
-    for (const el of here) {
-      if (watched.has(el)) continue;
-      resize.observe(el);
-      watched.add(el);
-    }
-  };
-  /** An element added or taken away is one of the ones measured, or holds one */
-  const matters = (nodes: NodeList) => {
-    for (const node of nodes) {
-      if (!(node instanceof Element)) continue;
-      for (const selector of selectors) if (node.matches(selector) || node.querySelector(selector)) return true;
-    }
-    return false;
-  };
-  const added =
-    typeof MutationObserver === "undefined"
-      ? null
-      : new MutationObserver((records) => {
-          for (const r of records) if (matters(r.addedNodes) || matters(r.removedNodes)) return schedule();
-        });
-  added?.observe(document.body, { childList: true, subtree: true });
-  window.addEventListener("resize", schedule);
-  run();
-  return () => {
-    stopped = true;
-    if (frame) window.cancelAnimationFrame(frame);
-    resize?.disconnect();
-    added?.disconnect();
-    window.removeEventListener("resize", schedule);
-  };
-}
 
 /**
  * Bottom offset (px) that puts the toast above every HUD block under it, the elements marked
@@ -318,6 +254,8 @@ export const LapSummary: React.FC<LapSummaryProps> = (props) => {
     <div
       key={s.lapNumber}
       ref={boxRef}
+      // Out of the browser's page translation, as the game is (src/app/play/page.tsx): the body it lands in isn't (#336)
+      translate="no"
       data-lap-chip={chip ? "" : undefined}
       inert={hidden}
       className={`lc-ui-zoom lc-panel-in fixed z-(--z-lc-toast) ${
@@ -496,11 +434,12 @@ const LapToast: React.FC<{ summary: LapSummaryData; onOpen: () => void; onClose:
         type="button"
         onClick={onOpen}
         aria-label={words.open}
-        className="flex min-h-9 min-w-0 pointer-coarse:min-h-11 cursor-pointer items-center gap-3 rounded-lc-nub text-start transition-opacity duration-150 hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lc-volt sm:gap-3.5"
+        className="flex min-h-9 min-w-0 pointer-coarse:min-h-11 cursor-pointer items-center gap-3 rounded-lc-nub text-start transition-opacity duration-lc-fast hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lc-volt sm:gap-3.5"
       >
-        <span className="lc-mono shrink-0 text-[12px] font-bold text-lc-slate">
+        <span className="lc-data shrink-0 text-lc-caption text-lc-slate">
           {words.title}
         </span>
+        {/* ui-allow: text-arbitrary the lap time is the toast's display figure, past the text roles */}
         <span className="lc-mono text-[22px] leading-none font-bold sm:text-[24px]">{formatLapTime(s.lapTimeMs)}</span>
         {statusBadge(s, words)}
         {/* Shape as well as colour: a best sector is a solid bar, a slower one an outline */}
@@ -567,6 +506,7 @@ const LapChip: React.FC<{ summary: LapSummaryData; width: number; tappable: bool
       style={{ width }}
     >
       <span className="flex items-center justify-between gap-1.5">
+        {/* ui-allow: text-arbitrary the chip's lap time, sized to the Phone HUD's timing pod it sits under */}
         <span className={`lc-data text-[15px] leading-none ${s.valid ? "" : "text-lc-loss"}`}>{formatLapTime(s.lapTimeMs)}</span>
         {status}
       </span>
@@ -602,7 +542,7 @@ const ToastNote: React.FC<{ text: string; end?: boolean }> = ({ text, end = fals
         role="status"
         tone="caution"
         cut="sm"
-        className={`mt-1.5 ms-auto flex w-fit max-w-full items-center gap-1.5 px-3 py-1 text-[12px] leading-snug font-medium ${centre}`}
+        className={`mt-1.5 ms-auto flex w-fit max-w-full items-center gap-1.5 px-3 py-1 text-lc-caption leading-snug font-medium ${centre}`}
       >
         <Icon name="offline" size="xs" className="shrink-0" />
         {text}
@@ -612,7 +552,7 @@ const ToastNote: React.FC<{ text: string; end?: boolean }> = ({ text, end = fals
   return (
     <p
       role="status"
-      className={`mt-1.5 ms-auto flex w-fit max-w-full items-center gap-1.5 rounded-lc-row border border-white/10 bg-lc-void/84 px-3 py-1 text-[12px] leading-snug font-medium text-lc-amber shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:backdrop-blur-none ${HUD_GLASS_FLAT} ${centre}`}
+      className={`mt-1.5 ms-auto flex w-fit max-w-full items-center gap-1.5 rounded-lc-row border border-white/10 bg-lc-void/84 px-3 py-1 text-lc-caption leading-snug font-medium text-lc-amber shadow-lc-pop backdrop-blur-[8px] in-data-[phone-hud]:backdrop-blur-none ${HUD_GLASS_FLAT} ${centre}`}
     >
       <Icon name="offline" size="xs" className="shrink-0" />
       {text}
@@ -638,7 +578,7 @@ const SignInNote: React.FC<{ place: "toast" | "card"; end?: boolean; tappable?: 
   // Drawn under the HUD, which re-renders every frame: the words are read once per language
   const words = useMemo(() => ({ hint: tx("signInHint"), signIn: tx("signIn") }), [tx]);
   // One row: the words wrap beside the button, which stays in view at the row's end
-  const row = "flex items-center gap-2 text-[12px] leading-snug";
+  const row = "flex items-center gap-2 text-lc-caption leading-snug";
   const text = <span className="min-w-0 text-balance">{words.hint}</span>;
   if (skin !== null) {
     const button = (
@@ -688,12 +628,13 @@ const Stat: React.FC<{ value: React.ReactNode; label: string; className?: string
     return (
       <div className={`flex min-w-0 flex-col gap-0.5 px-3 py-2.5 short:py-2 ${skinCss.deepBox} ${className}`}>
         <span className={`lc-mono truncate text-[18px] leading-tight font-bold ${skinCss.readout} ${skinCss.ink}`}>{value}</span>
-        <span className={`text-[12px] leading-tight text-balance ${skinCss.inkDim}`}>{label}</span>
+        <span className={`text-lc-caption leading-tight text-balance ${skinCss.inkDim}`}>{label}</span>
       </div>
     );
   }
   return (
     <Well className={`flex min-w-0 flex-col gap-0.5 px-3 py-2.5 short:py-2 ${className}`}>
+      {/* ui-allow: text-arbitrary a read-out's figure in the card, past the text roles */}
       <span className="lc-mono truncate text-[18px] leading-tight font-bold text-lc-chalk">{value}</span>
       {/* Wraps rather than cuts: "Average km/h" is wider than a quarter of the card */}
       <span className="lc-hint leading-tight text-balance">{label}</span>
@@ -740,6 +681,7 @@ const LapCard: React.FC<
       collapse: tx("collapse"),
       invalidWall: tx("invalidWall"),
       invalidLimits: tx("invalidLimits"),
+      invalidStart: tx("invalidStart"),
       autopilot: tx("autopilot"),
       personalBest: tx("personalBest"),
       sent:
@@ -775,15 +717,16 @@ const LapCard: React.FC<
   let badge: React.ReactNode = null;
   let skinnedBadge: React.ReactNode = null;
   if (!s.valid) {
+    const why = s.rollingStart ? words.invalidStart : s.wallContact ? words.invalidWall : words.invalidLimits;
     badge = (
       <Badge tone="bad" icon="trackLimits">
-        {s.wallContact ? words.invalidWall : words.invalidLimits}
+        {why}
       </Badge>
     );
     skinnedBadge = (
       <SkinTag tone="loss" filled className="px-2 py-0.5 text-[11px] font-bold uppercase">
         <Icon name="trackLimits" size="xs" />
-        {s.wallContact ? words.invalidWall : words.invalidLimits}
+        {why}
       </SkinTag>
     );
   } else if (s.autopilot) {
@@ -864,7 +807,7 @@ const LapCard: React.FC<
                 <span className={`lc-mono text-[18px] leading-tight font-bold ${skinCss.readout}`} style={{ color: mark.color }}>
                   {formatSectorTime(t)}
                 </span>
-                <span className={`text-[11px] leading-tight break-words ${skinCss.inkDim}`}>{words.sectors[idx]}</span>
+                <span className={`text-lc-micro leading-tight break-words ${skinCss.inkDim}`}>{words.sectors[idx]}</span>
               </div>
             );
           })}
@@ -930,12 +873,12 @@ const LapCard: React.FC<
         </div>
 
         {submitState === "error" && submitError ? (
-          <p role="alert" className={`-mt-1.5 flex items-start justify-end gap-1.5 text-end text-[12px] leading-snug font-medium ${skinCss.inkLoss}`}>
+          <p role="alert" className={`-mt-1.5 flex items-start justify-end gap-1.5 text-end text-lc-caption leading-snug font-medium ${skinCss.inkLoss}`}>
             <Icon name="error" size="xs" className="mt-px" />
             {submitError}
           </p>
         ) : submitState === "waiting" && submitError ? (
-          <p className={`-mt-1.5 flex items-start justify-end gap-1.5 text-end text-[12px] leading-snug font-medium ${skinCss.inkCaution}`}>
+          <p className={`-mt-1.5 flex items-start justify-end gap-1.5 text-end text-lc-caption leading-snug font-medium ${skinCss.inkCaution}`}>
             <Icon name="offline" size="xs" className="mt-px" />
             {submitError}
           </p>
@@ -963,6 +906,7 @@ const LapCard: React.FC<
             <IconButton size="sm" variant="ghost" aria-label={words.collapse} icon={<Icon name="expand" />} onClick={onCollapse} />
           </div>
         </div>
+        {/* ui-allow: text-arbitrary the card's lap time is its display figure, past the text roles */}
         <span className="lc-mono text-[40px] leading-none font-bold tracking-[-0.02em] sm:text-[46px] short:text-[34px]">
           {formatLapTime(s.lapTimeMs)}
         </span>
@@ -974,6 +918,7 @@ const LapCard: React.FC<
           const mark = sectorMark(t, s.bestSectorTimesMs[idx]);
           return (
             <Well key={idx} className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5 short:py-2">
+              {/* ui-allow: text-arbitrary a sector's figure, as the read-outs beside it */}
               <span className="lc-mono text-[18px] leading-tight font-bold" style={{ color: mark.color }}>
                 {formatSectorTime(t)}
               </span>
@@ -991,7 +936,8 @@ const LapCard: React.FC<
       </div>
 
       <Well className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-        <span className="text-[13px] font-semibold text-lc-fog">{words.theoreticalBest}</span>
+        <span className="text-lc-ui-sm font-semibold text-lc-fog">{words.theoreticalBest}</span>
+        {/* ui-allow: text-arbitrary a read-out's figure, as the sectors above */}
         <span className="lc-mono text-[18px] font-bold">{s.theoreticalBestMs === null ? EMPTY : formatLapTime(s.theoreticalBestMs)}</span>
       </Well>
 
@@ -1045,13 +991,13 @@ const LapCard: React.FC<
         </Button>
       </div>
       {submitState === "error" && submitError ? (
-        <p role="alert" className="-mt-1.5 flex items-start justify-end gap-1.5 text-end text-[12px] leading-snug font-medium text-lc-loss">
+        <p role="alert" className="-mt-1.5 flex items-start justify-end gap-1.5 text-end text-lc-caption leading-snug font-medium text-lc-loss">
           <Icon name="error" size="xs" className="mt-px" />
           {submitError}
         </p>
       ) : submitState === "waiting" && submitError ? (
         // Not a refusal: the board didn't answer, and the lap goes up by itself once it does
-        <p className="-mt-1.5 flex items-start justify-end gap-1.5 text-end text-[12px] leading-snug font-medium text-lc-amber">
+        <p className="-mt-1.5 flex items-start justify-end gap-1.5 text-end text-lc-caption leading-snug font-medium text-lc-amber">
           <Icon name="offline" size="xs" className="mt-px" />
           {submitError}
         </p>
@@ -1099,7 +1045,7 @@ const DriverNameLine: React.FC<{ name: string; onBoard: boolean; onRename: (name
   if (!editing) {
     if (skin !== null) {
       return (
-        <p className={`-mt-1 flex flex-wrap items-center justify-end gap-x-1.5 text-end text-[12px] leading-snug ${skinCss.inkDim}`}>
+        <p className={`-mt-1 flex flex-wrap items-center justify-end gap-x-1.5 text-end text-lc-caption leading-snug ${skinCss.inkDim}`}>
           {words.driver}
           <SkinButton
             onClick={() => {
@@ -1115,7 +1061,7 @@ const DriverNameLine: React.FC<{ name: string; onBoard: boolean; onRename: (name
       );
     }
     return (
-      <p className="-mt-1 flex flex-wrap items-center justify-end gap-x-1.5 text-end text-[12px] leading-snug text-lc-slate">
+      <p className="-mt-1 flex flex-wrap items-center justify-end gap-x-1.5 text-end text-lc-caption leading-snug text-lc-slate">
         {words.driver}
         <Button
           size="sm"
@@ -1243,7 +1189,7 @@ const CornerChart: React.FC<{ corners: CornerStat[]; units: UnitSettings }> = ({
     <>
       <div className="flex items-baseline justify-between gap-3">
         {/* The heading may wrap to a second line so the picked corner's name keeps its room */}
-        <span id={titleId} className={`min-w-0 text-[13px] leading-tight font-semibold ${skin !== null ? skinCss.inkSoft : "text-lc-fog"}`}>
+        <span id={titleId} className={`min-w-0 text-lc-ui-sm leading-tight font-semibold ${skin !== null ? skinCss.inkSoft : "text-lc-fog"}`}>
           {words.title}
         </span>
         {cur && curDelta ? (

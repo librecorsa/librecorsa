@@ -3,10 +3,10 @@ import { AerialPerspectiveEffect, PrecomputedTexturesGenerator, SkyMaterial } fr
 import { CloudShape, CloudShapeDetail, CloudsEffect, LocalWeather, Turbulence } from "@takram/three-clouds";
 import { withBasePath } from "@/lib/base-path";
 import { mobileClassGpu } from "@/lib/vr/headset";
-import { hasParallelCompile, linkedAhead } from "./compile-slices";
+import { hasParallelCompile, inDryRun, linkedAhead } from "./compile-slices";
 import { patchShader, type ShaderPatch } from "./shader-patch";
 import { cloudSkyFor, describeClouds, pickCloudRecipe, type CloudRecipe, type CloudSkySetup } from "./cloud-recipes";
-import { nightShareOfElevation, nightSkyGlsl } from "./night-sky";
+import { NIGHT_SKY_TOWN, nightShareOfElevation, nightSkyGlsl } from "./night-sky";
 import {
   cloudBaseAltitude,
   cloudsQualityFor,
@@ -67,6 +67,8 @@ interface SkyExtraUniforms {
   nightSky: THREE.IUniform<number>;
   /** 0..1: its stars (none in the environment bake) */
   nightStars: THREE.IUniform<number>;
+  /** The glow of a city under it (NIGHT_SKY_TOWN) */
+  nightTown: THREE.IUniform<THREE.Vector3>;
   /**
    * 0..1: how far rain flattens the sky above the horizon to one grey deck. The veil keeps the clear sky's bright
    * horizon band, while the rain clouds on screen are about as bright at the horizon as overhead
@@ -74,6 +76,30 @@ interface SkyExtraUniforms {
   rainDeck: THREE.IUniform<number>;
   /** The deck's radiance scale: the clouds' own (dimmed by rain as they are) */
   rainDeckScale: THREE.IUniform<number>;
+  /** 0..1: the haze over the horizon (lowAirFor) */
+  airHaze: THREE.IUniform<number>;
+  /** The glow round the sun, against the sky's own light there, and its colour */
+  airGlow: THREE.IUniform<THREE.Color>;
+}
+
+/**
+ * The dust and damp of the lowest air, which the library's clean mountain atmosphere leaves out: a band of paler,
+ * brighter sky over the horizon, and a glow round the sun (forward scattering), warm when it is low. Without them the
+ * noon sky ran one flat steel blue down to the hills, and a low sun was a white coin on a mauve sky. On the visible sky
+ * and the environment bake alike, a few operations per sky pixel. Gone by night; cloud and rain have their own skies.
+ */
+export function lowAirFor(sunElevationSin: number, cloud: number, rain: number): { haze: number; glow: [number, number, number] } {
+  const { smoothstep, clamp, lerp } = THREE.MathUtils;
+  const day = smoothstep(sunElevationSin, -0.06, 0.08);
+  const clear = (1 - 0.75 * clamp(cloud, 0, 1)) * (1 - clamp(rain, 0, 1));
+  // 0 with the sun up, 1 with it at 15 degrees and under
+  const low = 1 - smoothstep(sunElevationSin, 0.26, 0.6);
+  const strength = day * clear;
+  return {
+    // (a low sun colours the horizon itself: a full haze over it washed the warm band out)
+    haze: 0.62 * strength * lerp(1, 0.3, low),
+    glow: [strength * lerp(0.5, 0.8, low), strength * lerp(0.48, 0.62, low), strength * lerp(0.45, 0.4, low)],
+  };
 }
 
 type PatchedSkyMaterial = SkyMaterial & { uniforms: SkyMaterial["uniforms"] & SkyExtraUniforms };
@@ -82,13 +108,26 @@ type PatchedSkyMaterial = SkyMaterial & { uniforms: SkyMaterial["uniforms"] & Sk
 export const SKY_FRAGMENT_PATCHES: readonly ShaderPatch[] = [
   [
     "uniform vec3 groundAlbedo;",
-    "uniform vec3 groundAlbedo;\nuniform float skyRadianceScale;\nuniform float showSunDisc;\nuniform float overcast;\nuniform vec3 overcastTint;\nuniform float nightSky;\nuniform float nightStars;\nuniform float rainDeck;\nuniform float rainDeckScale;",
+    "uniform vec3 groundAlbedo;\nuniform float skyRadianceScale;\nuniform float showSunDisc;\nuniform float overcast;\nuniform vec3 overcastTint;\nuniform float nightSky;\nuniform float nightStars;\nuniform vec3 nightTown;\nuniform float rainDeck;\nuniform float rainDeckScale;\nuniform float airHaze;\nuniform vec3 airGlow;",
   ],
   ["radiance += transmittance * GetSolarRadiance() * antialias;", "radiance += transmittance * GetSolarRadiance() * antialias * showSunDisc;"],
   [
     "outputColor.a = 1.0;",
     /* glsl */ `outputColor.rgb *= skyRadianceScale;
   float skyLuma = dot(outputColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  if (airHaze > 0.0) {
+    // The lowest air (lowAirFor): pale over the horizon, glowing round the sun
+    float airBand = airHaze * exp(-7.0 * abs(dot(rayDirection, normalize(cameraPosition))));
+    // (both ease off where the sky is bright already: lifted past white under a low sun, it met the tone mapping's hue
+    // shift there and drew a bluish arc)
+    float airEase = 1.0 / (1.0 + skyLuma * skyLuma);
+    outputColor.rgb = mix(outputColor.rgb, vec3(0.93, 1.0, 1.1) * (skyLuma * (1.0 + 0.3 * airEase)), airBand);
+    float airMu = max(dot(rayDirection, sunDirection), 0.0);
+    float airMu4 = airMu * airMu * airMu * airMu;
+    float airMu16 = airMu4 * airMu4 * airMu4 * airMu4;
+    outputColor.rgb += airGlow * (skyLuma * airEase * (0.3 * airMu4 * airMu4 + 0.3 * airMu16 * airMu16 * airMu16));
+    skyLuma = dot(outputColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  }
   outputColor.rgb = mix(outputColor.rgb, vec3(skyLuma) * overcastTint, overcast);
   if (rainDeck > 0.0) {
     // Under a rain deck the sky above the horizon goes flat grey at the mean of the sky's light from every direction
@@ -203,6 +242,12 @@ export const CLOUDS_COMPOSITE_REVERSED_DEPTH_PATCHES: readonly ShaderPatch[] = [
 ];
 
 /**
+ * How much of a cloud pixel's newest sample shows; the rest is what the pixel held (CLOUDS_RESOLVE_PATCHES). Less is
+ * smoother, but after a camera cut the coarse first frame then shows for longer
+ */
+const CLOUD_FRESH_SHARE = 0.5;
+
+/**
  * The clouds' temporal upscale, for the sky beside a nearer surface (issue #245). Each pixel is reprojected with the
  * motion of the nearest texel around it, which suits a surface's own edge, but a sky pixel beside the cockpit then took
  * the cockpit's motion, worked out as if it stood still in the world, and its history came from the wrong place: a
@@ -210,6 +255,24 @@ export const CLOUDS_COMPOSITE_REVERSED_DEPTH_PATCHES: readonly ShaderPatch[] = [
  * the farthest texel's motion instead, the sky's or a cloud's; every other pixel keeps the nearest.
  */
 export const CLOUDS_RESOLVE_PATCHES: readonly ShaderPatch[] = [
+  [
+    // Each frame marches one pixel in sixteen afresh, with a random offset along its ray; the library showed that one
+    // sample as it came, so a cloud's thin parts and edges stayed a grain of light and dark pixels for good. Blended
+    // into the pixel's own history (clipped as its neighbours' is) the grain averages out over a few of them. The work is
+    // the other fifteen pixels', on one more
+    "outputColor = currentColor;\n    #ifdef SHADOW_LENGTH\n    outputShadowLength = currentShadowLength.r;\n    #endif // SHADOW_LENGTH\n    return;\n  }",
+    /* glsl */ `outputColor = currentColor;
+    vec2 ownUv = vUv - getClosestFragment(lowResCoord).gb;
+    if (all(greaterThanEqual(ownUv, vec2(0.0))) && all(lessThanEqual(ownUv, vec2(1.0)))) {
+      vec4 ownHistory = varianceClipping(colorBuffer, vUv, currentColor, texture(colorHistoryBuffer, ownUv), varianceGamma);
+      outputColor = mix(ownHistory, currentColor, ${CLOUD_FRESH_SHARE.toFixed(2)});
+    }
+    #ifdef SHADOW_LENGTH
+    outputShadowLength = currentShadowLength.r;
+    #endif // SHADOW_LENGTH
+    return;
+  }`,
+  ],
   ["uniform sampler2D depthVelocityBuffer;", "uniform sampler2D depthVelocityBuffer;\nuniform highp sampler2D sceneDepthBuffer;"],
   [
     "vec4 getClosestFragment(const ivec2 coord) {",
@@ -326,8 +389,11 @@ export function createSkyMaterial(sun: boolean, reversedDepth: boolean): Patched
     overcastTint: { value: OVERCAST_TINT.clone() },
     nightSky: { value: 0 },
     nightStars: { value: 0 },
+    nightTown: NIGHT_SKY_TOWN,
     rainDeck: { value: 0 },
     rainDeckScale: { value: SKY_RADIANCE_SCALE },
+    airHaze: { value: 0 },
+    airGlow: { value: new THREE.Color(0, 0, 0) },
   } satisfies SkyExtraUniforms);
   material.fragmentShader = patchShader(material.fragmentShader, SKY_FRAGMENT_PATCHES, "physical sky");
   if (reversedDepth) {
@@ -478,6 +544,21 @@ function allowReversedDepth(owner: unknown): void {
 }
 
 /**
+ * The clouds' noise volumes draw themselves once, on the first frame with clouds. A dry run of a frame (every draw
+ * turned into a compile: the loading's, compileDrawn, and the garage's, compileShown) can be that frame, when the sky
+ * is ready early: they counted as drawn and stayed empty, and the session had no clouds at all. A dry run leaves them
+ * still to draw.
+ */
+export function drawAfterDryRun(texture: { needsRender: boolean; render(renderer: THREE.WebGLRenderer, deltaTime?: number): void }): void {
+  const render = texture.render.bind(texture);
+  texture.render = (renderer, deltaTime) => {
+    const due = texture.needsRender;
+    render(renderer, deltaTime);
+    if (inDryRun()) texture.needsRender = due;
+  };
+}
+
+/**
  * Shadow-map updates the clouds always draw first: the loading's warm-up frames compile their programs, so a night
  * that turns to day later (the time of day running) builds nothing mid-drive
  */
@@ -488,18 +569,22 @@ const CLOUD_SHADOW_FIRST_UPDATES = 8;
  * too) the clouds' sun irradiance is zero and their radiance (sun irradiance times the optical depth's scattering) is
  * zero whatever the shadow maps hold; the aerial perspective's cloud shadows are off then too (physical-sky-look.ts
  * cloudShadowStrength) and the light shafts always. The shadow pass (High: three cascades raymarched every frame,
- * Medium two) rests until the sun comes back. Nothing on screen changes.
+ * Medium two) rests until the sun comes back. Nothing on screen changes. Exported for scripts/verify/verify-dry-runs.ts
  */
-function restAtNight(clouds: CloudsEffect, sunless: () => boolean): void {
+export function restAtNight(clouds: CloudsEffect, sunless: () => boolean): void {
   const shadowPass = (clouds as unknown as { shadowPass: { update(...args: unknown[]): void } }).shadowPass;
   const update = shadowPass.update.bind(shadowPass);
   let updates = 0;
   shadowPass.update = (...args: unknown[]) => {
     if (updates >= CLOUD_SHADOW_FIRST_UPDATES && sunless()) return;
-    updates++;
+    // (a dry run draws nothing: it isn't one of the first)
+    if (!inDryRun()) updates++;
     update(...args);
   };
 }
+
+/** How much brighter the sky behind a closed cloud deck is than a clear one (applyLook) */
+const DECK_SKY_GAIN = 0.8;
 
 /** One camera's clouds and haze: the main view's, or another screen's (createView) */
 interface SkyView {
@@ -538,6 +623,7 @@ export class PhysicalSky {
   private sunElevationSin = 0.25;
   /** Full night: the sun so far below the horizon that it lights no cloud (makeView's shadow pass rests) */
   private sunlessNight = false;
+  private starlight = 1;
   private windX = 0;
   private windZ = 0;
   /** The session's cloud seed and the recipe picked from it (null: pick on the next look, with the weather then) */
@@ -564,7 +650,10 @@ export class PhysicalSky {
     const shapeDetail = new CloudShapeDetail();
     const turbulence = new Turbulence();
     this.procedural.push(localWeather, shape, shapeDetail, turbulence);
-    for (const p of this.procedural) allowReversedDepth(p);
+    for (const p of [localWeather, shape, shapeDetail, turbulence]) {
+      allowReversedDepth(p);
+      drawAfterDryRun(p);
+    }
     this.noise = { localWeather, shape, shapeDetail, turbulence };
 
     this.generator = new PrecomputedTexturesGenerator(renderer);
@@ -758,6 +847,7 @@ export class PhysicalSky {
     }
     this.cloud = THREE.MathUtils.clamp(c.cloud, 0, 1);
     this.rain = THREE.MathUtils.clamp(c.rain, 0, 1);
+    this.starlight = c.starlight ?? 1;
     this.windX = Number.isFinite(c.windVxMs) ? c.windVxMs! : 0;
     this.windZ = Number.isFinite(c.windVzMs) ? c.windVzMs! : 0;
     this.applyLook();
@@ -858,16 +948,23 @@ export class PhysicalSky {
     }
     const sky = this.mesh.material.uniforms;
     const bake = this.bakeMesh.material.uniforms;
-    sky.skyRadianceScale.value = look.skyRadianceScale;
+    // Under a closed deck the sky behind it is pale grey and nearly as bright as the clouds. It shows through their thin
+    // parts and round every tree and pole (the clouds are laid on after the edges are smoothed): deep blue, it drew a
+    // blue outline round everything that stood against an overcast
+    const deck = volumetric ? THREE.MathUtils.smoothstep(cloud, 0.62, 0.95) * (1 - rain) : 0; // (rain's deck has its own grey)
+    sky.skyRadianceScale.value = look.skyRadianceScale * (1 + DECK_SKY_GAIN * deck);
     bake.overcast.value = look.bakeOvercast;
-    sky.overcast.value = look.skyOvercast;
+    sky.overcast.value = Math.max(look.skyOvercast, 0.92 * deck);
     for (const u of [sky, bake]) {
+      const air = lowAirFor(this.sunElevationSin, cloud, rain);
+      u.airHaze.value = air.haze;
+      u.airGlow.value.setRGB(...air.glow);
       u.rainDeck.value = look.rainDeck;
       u.rainDeckScale.value = look.rainDeckScale;
       u.nightSky.value = look.nightSky;
     }
     // The stars only on the visible sky, and only on a clear night
-    sky.nightStars.value = look.nightStars;
+    sky.nightStars.value = look.nightStars * this.starlight;
     bake.nightStars.value = 0;
     // (the probe zeroes this while it films and puts the value back)
     sky.showSunDisc.value = look.showSunDisc;

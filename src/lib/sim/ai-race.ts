@@ -77,6 +77,12 @@ export interface AiRace {
   playerDisqualified: boolean;
   /** Race control's time penalty on the player for a call the page makes (a jump start): in the ledger and on the feed */
   penalisePlayer(seconds: number, reason: PenaltyReason, detail: string): void;
+  /**
+   * The player retires the car (the recovery prompt's Retire and watch, car-recovery.ts): out of the race, not
+   * finished, and the race is over for the player as on terminal damage. Absent on a field that cannot do it yet: the
+   * prompt then offers no retiring in an AI race
+   */
+  retirePlayer?(): void;
   /** The pit crew repaired the player's car (pit/pit-stop.ts) */
   repairPlayerDamage?(): void;
   /** Pit stops every car has to make this race (RaceSetup.pitStops); 0: none */
@@ -106,6 +112,20 @@ export interface AiRace {
   readonly worker?: WorkerRaceView;
   /** Rewinds AI cars and race clocks to a recorded Flashback frame, and invalidates the player's current race lap */
   restoreField?(poses: readonly FieldCarRestorePose[], rewindS: number): void;
+  /**
+   * A field that rewinds by snapshots (V4): the rewind it makes for one of `rewindS` (s), back to its newest snapshot
+   * at or before then; null when it keeps none that far back. Absent: any rewind
+   */
+  flashbackRewindS?(rewindS: number): number | null;
+  /** How far back a flashback reaches now (s) where that is not back to the race's start (null: it is) */
+  readonly flashbackReachS?: number | null;
+  /** A flashback brings back the V4 world, the player's car 0 included */
+  readonly restoresV4World?: boolean;
+  /**
+   * Live eligibility flags for each non-player car keyed by standing `driverCode` (`car.label`), used by track-limits
+   * illegal-overtake checks so pitting, retired, off-track, or spun/crawling cars are never counted as racing passes.
+   */
+  competitorStates?(): ReadonlyMap<string, { inPit: boolean; retired: boolean; offTrack: boolean; hazard: boolean; speedMs: number }>;
   /** The session has left the race (another race, practice) */
   dispose?(): void;
 }

@@ -220,6 +220,7 @@ console.log("Fuel load");
     "lc-gt3": 30,
     "bmw-m6-gt3": 22,
     "mx5-gt4": 15,
+    "mx5-cup": 22,
     "aston-vantage-gte": 22,
     "porsche-911-rsr": 22,
     "ferrari-488-gte": 22,
@@ -236,14 +237,19 @@ console.log("Fuel load");
     "nissan-r32-jtcc": 22,
     "bmw-m1-procar": 22,
     "vw-scirocco-gtx": 22,
+    "lamborghini-diablo-se30-jota": 22,
     "chaparral-2d": 22,
     "chaparral-2d-67": 22,
     "porsche-934-rsr": 22,
     "copa-montana": 15,
+    euronascar: 22,
+    "legends-car": 7,
     "f1-2007": 35,
     // Their own garages began with the fuel setting
     ka100: 2.2,
     cat04: 3.7,
+    "mclaren-mp4-13": 37,
+    "fr35-2014": 22,
   };
   // A setup saved before the fuel setting: no fuel field at all
   const { fuelDeltaKg: _drop, ...modern } = DEFAULT_CHASSIS_SETUP;

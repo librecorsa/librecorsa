@@ -2,8 +2,10 @@
  * The player's saved controls and driving preferences (localStorage, `bugesera.*` keys).
  * Everything is validated on load: a corrupt or partial save falls back field by field to the defaults.
  */
+import { parsePerfOverlay, type PerfOverlayLevel } from "@/lib/perf-overlay/levels";
 import { DEFAULT_SCREEN_SETTINGS, parseScreenSettings, type ScreenSettings } from "@/lib/display/screen-layout";
-import { DEFAULT_RACE_SETUP, parseRaceSetup, type RaceSetup } from "@/lib/sim/race-setup";
+import { DEFAULT_RACE_SETUP, parseRaceSetup, raceOpponentCap, type RaceSetup } from "@/lib/sim/race-setup";
+import { activeGridCap, v4FieldRequested } from "@/lib/sim/v4-realism";
 import { TC_SCALE } from "@/lib/sim/tc-levels";
 import { ABS_SCALE } from "@/lib/sim/abs-levels";
 import {
@@ -26,6 +28,8 @@ import {
   RETIRED_GT_STYLE_BUTTONS,
   DEFAULT_PAD_BUTTONS,
   KEY_ACTIONS,
+  isMfdDialKey,
+  ORIGINAL_MFD_DIALS,
   DEFAULT_PAD_PEDAL_SOURCES,
   PAD_ACTIONS,
   PAD_PEDALS,
@@ -64,8 +68,9 @@ import {
   TILT_LINEARITY_MAX,
   TILT_LINEARITY_MIN,
 } from "@/lib/input/touch-input";
-import { KB_STEER_RETURN_S, KB_STEER_RISE_S } from "@/lib/input/keyboard-steer";
+import { KB_STEER_RETURN_S, KB_STEER_RISE_S, KB_STEER_SENSITIVITY_DEFAULT, KB_STEER_SENSITIVITY_MAX, KB_STEER_SENSITIVITY_MIN } from "@/lib/input/keyboard-steer";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN } from "@/lib/input/free-look";
+import { PAD_BRAKE_CURVES, PAD_BRAKE_GAMMA, type PadBrakeCurve } from "@/lib/input/pad-brake";
 import { HELMET_CAM_STRENGTH_MAX, HELMET_CAM_STRENGTH_MIN } from "@/lib/render/head-motion";
 import { GYRO_LOCK_MAX_DEG, GYRO_LOCK_MIN_DEG, GYRO_SENSITIVITY_MAX, GYRO_SENSITIVITY_MIN } from "@/lib/input/gyro-steer";
 import { parseTiltZero } from "@/lib/input/tilt-steer";
@@ -78,11 +83,13 @@ import {
 import { isMousePedalMode, type MousePedalMode } from "@/lib/input/mouse-buttons";
 import { MOUSE_STEER_TRAVEL_DEFAULT, MOUSE_STEER_TRAVEL_MAX, MOUSE_STEER_TRAVEL_MIN } from "@/lib/input/mouse-steer";
 import { mobileClassGpu } from "@/lib/vr/headset";
+import { GRAPHICS_QUALITIES, renderQuality, type GraphicsQuality } from "@/lib/render/graphics-preset";
+import { sanitizeCustom, type CustomGraphics } from "@/lib/render/custom-graphics";
 import { isDrivingCameraMode } from "@/lib/render/camera-modes";
 import { parseCameraNudges, type CameraNudges } from "@/lib/settings/camera-nudges";
 import { AI_SKILL_DEFAULT } from "@/lib/sim/ai-tuning";
 import { DEFAULT_DEVICE_ASSIST_TUNING, sanitizeAssistTuning, type DeviceAssistTuning } from "@/lib/sim/steering-assist";
-import { DEFAULT_HUD_PRESET, parseHudPreset, type HudPreset } from "@/lib/settings/hud-layouts";
+import { DEFAULT_HUD_PRESET, parseHudPreset, phoneScreen, type HudPreset } from "@/lib/settings/hud-layouts";
 import { keepHiddenPhoneTyres, parseHudParts, type HudParts } from "@/lib/settings/hud-parts";
 import { parseTouchParts, type TouchParts } from "@/lib/settings/touch-parts";
 import { DEFAULT_GT_SIM_HUD, parseGtSimHud, type GtSimHudSettings } from "@/lib/settings/gt-sim-hud";
@@ -207,7 +214,17 @@ export interface AudioSettings {
   spotterVoice: "jim" | "clare" | "geoffrey";
   /** Pit-wall radio bandpass filter & squelch */
   spotterRadio: boolean;
+  /** The menus' interface sound (lib/audio/ui-sound.ts): off by default */
+  uiSound: boolean;
+  /** Its set: ids from ui-sound.ts UI_SOUND_SET_IDS */
+  uiSoundSet: UiSoundSetChoice;
+  /** Its level, 0 to 1, under the master volume */
+  uiSoundVolume: number;
 }
+
+/** The interface sound's sets (ui-sound.ts UI_SOUND_SET_IDS, kept here so the settings do not load the engine) */
+export const UI_SOUND_SET_CHOICES = ["felt", "desk", "marimba", "synth"] as const;
+export type UiSoundSetChoice = (typeof UI_SOUND_SET_CHOICES)[number];
 
 // The interface settings (units, scale, palette, detail, language) live in interface-settings.ts, which every page's
 // language provider reads without the rest of these settings
@@ -244,7 +261,13 @@ export interface PadTuning extends DeviceAssistTuning, PadPedalTuning {
   linearity: number;
   /** Throttle / brake response curves, whatever they are read from: 1 linear, > 1 finer at light pressure (0.5..3) */
   throttleGamma: number;
+  /** The brake's own curve, on `brakeCurve` "custom" */
   brakeGamma: number;
+  /**
+   * The brake is on the car's curve (fitted to each car's brakes on V4, input/v4-brake-map.ts; the standard 1.8 on the
+   * game's own physics), or on the player's own (`brakeGamma`)
+   */
+  brakeCurve: PadBrakeCurve;
   /** Impulse-trigger rumble (Xbox): ABS in LT, wheelspin in RT */
   triggerRumble: boolean;
   /** Buzz LT / RT as the tyres near their peak slip with ABS / traction control on too (off: only with them off) */
@@ -328,13 +351,26 @@ export interface MousePedalSettings extends MousePedalTuning {
   buttonShift: boolean;
 }
 
-export interface KeyboardTuning extends DeviceAssistTuning {
+export interface KeyboardTuning extends Omit<DeviceAssistTuning, "selfSteerStrength"> {
+  /**
+   * The self-steer slider, undefined until the player moves it: then the physics' default (V4's own 0.7 on V4, the
+   * slider's 0.5 on V3: `resolveKeyboardSelfSteer`). A save from before V4's default with 0.5, the old default, in it
+   * loads unset
+   */
+  selfSteerStrength?: number;
+  /**
+   * The save leaves an unset self-steer out rather than writing 0.5 (every save since V4's default): a 0.5 in it is the
+   * player's own. Without it (an older save) a 0.5 is the old default and loads unset
+   */
+  selfSteerUnsetKept: boolean;
   /** Pedal ramp times 0 → 1 (s) */
   throttleRiseS: number;
   brakeRiseS: number;
   /** Steering ramp to the speed limit and back to centre (s) */
   steerRiseS: number;
   steerReturnS: number;
+  /** Steering sensitivity: how quickly a held key steers in, × each car's own curve (0.5..1.5, keyboard-steer.ts) */
+  steerSensitivity: number;
   /** Throttle while the half-throttle key is held with throttle (0.2..0.9) */
   halfThrottle: number;
   /** Brake while the half-brake key is held (0.2..0.9) */
@@ -365,6 +401,8 @@ export interface HudSettings {
   inputTrace: boolean;
   /** In a replay: the followed car's speed, gear, place and inputs (the replay bar's HUD switch) */
   replayHud: boolean;
+  /** In a replay: the cameras cut in time with its music (the replay bar's Music replay switch) */
+  musicReplay: boolean;
   /** Live delta bar against the best lap */
   deltaBar: boolean;
   /** Card with sectors, corner speeds and the theoretical best after every lap */
@@ -395,6 +433,8 @@ export interface HudSettings {
   headMovement: "natural" | "static";
   /** The LC26's and LC25's wheel screen: the game's own page, or the blue F1 dash (simhub-dash/lazy-screen.ts) */
   wheelScreen: F1WheelScreenChoice;
+  /** The halo's upright in front of the driver, drawn in the views from inside the LC26 and LC25 (render/halo-pillar.ts) */
+  haloPillar: boolean;
   /**
    * Helmet cam: the driver's head moves with the g-forces (forward under braking, back under power, out in corners,
    * down over bumps) and, in an open cockpit, shakes in the wind with speed. Off by default: some players find it
@@ -412,14 +452,25 @@ export interface HudSettings {
   showPlayerNames: boolean;
   /** Advanced bottom-right suspension, grip and aero engineering telemetry widget */
   engineeringTelemetry: boolean;
-  /** A frames-per-second counter in the top-right corner while driving (#21); off unless the player turns it on */
-  showFps: boolean;
+  /** The performance overlay while driving (#21): off unless the player turns it on */
+  perfOverlay: PerfOverlayLevel;
   /** The career's pre-race show before each round (the circuit, the weather, the tyres, the grid) */
   preRaceShow: boolean;
   /** After an offline AI race, the full-screen podium (the top three, the top ten, the fastest lap) before the table */
   fullPodium: boolean;
   /** In an offline AI race: the broadcast's driver cards (winner, new leader, fastest lap, pit stop, retired) and battle strip */
   raceEventCards: boolean;
+  /**
+   * Race control's notices at the top centre (track limits, flags, penalties): as designed, or each as one slim line
+   * with no detail line under it. Compact by default on a phone-sized screen (`defaultHudSettings`)
+   */
+  noticeSize: NoticeSize;
+  /**
+   * Which of those notices show: all of them, or only what costs or asks something (penalties, warnings, the blue
+   * flag, a disqualification); "penalties" hides the yellow and green flags' notes, "Track clear" and the plain
+   * off-track state (components/hud/race-messages.ts)
+   */
+  raceMessages: RaceMessagesChoice;
   /** The GT-Like layout's own parts and choices (gt-like-hud.ts) */
   gtLike: GtLikeSettings;
   /** The ACC-Like layout's own switches: each of its elements, and its list (relative or standings) */
@@ -428,20 +479,27 @@ export interface HudSettings {
   tinyPedal: TinyPedalHudSettings;
 }
 
+export type NoticeSize = "full" | "compact";
+export const NOTICE_SIZES: readonly NoticeSize[] = ["full", "compact"];
+export type RaceMessagesChoice = "all" | "penalties";
+export const RACE_MESSAGES_CHOICES: readonly RaceMessagesChoice[] = ["all", "penalties"];
+
 export type BoardWidgetMode = "lapEnd" | "open" | "closed";
 export const BOARD_WIDGET_MODES: readonly BoardWidgetMode[] = ["lapEnd", "open", "closed"];
 
 export type VirtualMirrorMode = "auto" | "always" | "off";
 
 /**
- * The graphics preset. "ultra" (beta) is High drawn on the WebGPU renderer, offered only on desktops whose browser has
- * WebGPU (render/webgpu-support.ts); a session that can't have WebGPU draws High for it. Saves from before Ultra keep
- * their preset.
+ * The graphics preset (render/graphics-preset.ts). "verylow" is Low drawn straight to the screen. "ultra" (beta) is High
+ * drawn on the WebGPU renderer, offered only on desktops whose browser has WebGPU (render/webgpu-support.ts); a session
+ * that can't have WebGPU draws High for it. Saves from before Ultra keep their preset.
  */
-export type GraphicsQuality = "low" | "medium" | "high" | "ultra";
+export type { GraphicsQuality };
 
 export interface GraphicsSettings {
   quality: GraphicsQuality;
+  /** Custom graphics: the player's rows on top of `quality`, which stays beside them (render/custom-graphics.ts) */
+  custom: CustomGraphics | null;
   /** Render resolution relative to the screen (0.5..1.5) */
   renderScale: number;
   /** The drivers' bodies and arms in the cars that have them (their helmets always show) */
@@ -502,7 +560,7 @@ export interface GraphicsSettings {
 }
 
 /** The car mirrors' default on a graphics preset: off on Low (a phone's frame time), on above */
-export const carMirrorsByPreset = (quality: GraphicsQuality): boolean => quality !== "low";
+export const carMirrorsByPreset = (quality: GraphicsQuality): boolean => renderQuality(quality) !== "low";
 
 /**
  * Whether the car's own mirrors are live: the player's choice, else the preset's. In a headset they are the only rear
@@ -541,8 +599,13 @@ export interface CameraFeelSettings {
 
 export const DEFAULT_CAMERA_FEEL: CameraFeelSettings = { speedFov: 0, vignette: 0, radialBlur: 0, shake: 0, outside: false };
 
-export type FpsCap = 0 | 30 | 60 | 90 | 120;
+/** The frame-rate limit: 0 for none, else whole frames per second from FPS_CAP_MIN to FPS_CAP_MAX */
+export type FpsCap = number;
+/** The limits offered by name; any other in range is the player's own ("Custom" in Settings) */
 export const FPS_CAPS: readonly FpsCap[] = [0, 30, 60, 90, 120];
+export const FPS_CAP_MIN = 20;
+export const FPS_CAP_MAX = 360;
+const isFpsCap = (v: unknown): v is FpsCap => v === 0 || (Number.isInteger(v) && (v as number) >= FPS_CAP_MIN && (v as number) <= FPS_CAP_MAX);
 
 export type AutoQualityMinScale = 0.6 | 0.7 | 0.8 | 0.9 | 1;
 export const AUTO_QUALITY_MIN_SCALES: readonly AutoQualityMinScale[] = [0.6, 0.7, 0.8, 0.9, 1];
@@ -634,9 +697,9 @@ export const DEFAULT_PAD_TUNING: PadTuning = {
   outerDeadzone: 0.02,
   linearity: 1,
   throttleGamma: 1,
-  // A softer first half of the trigger, so a light squeeze is light braking: the cars' brakes lock the fronts at under
-  // half pedal below 150 km/h, as a real car's do, with no pedal force to feel it by
-  brakeGamma: 1.8,
+  // A softer first half of the trigger, so a light squeeze is light braking, with no pedal force to feel it by
+  brakeGamma: PAD_BRAKE_GAMMA,
+  brakeCurve: "car",
   // The triggers until the player picks the right stick (Buttons card, or the GT classic layout)
   pedalSources: DEFAULT_PAD_PEDAL_SOURCES,
   stickPedalDeadzone: 0.1,
@@ -663,12 +726,15 @@ export const DEFAULT_KEYBOARD_TUNING: KeyboardTuning = {
   brakeRiseS: 0.17,
   steerRiseS: KB_STEER_RISE_S,
   steerReturnS: KB_STEER_RETURN_S,
+  steerSensitivity: KB_STEER_SENSITIVITY_DEFAULT,
   halfThrottle: 0.5,
   halfBrake: 0.5,
   exitAssist: true,
   brakeAssist: true,
   pedalAssistStrength: 0.5,
   ...DEFAULT_DEVICE_ASSIST_TUNING,
+  selfSteerStrength: undefined,
+  selfSteerUnsetKept: true,
 };
 
 /** The fields each settings card shows: its Reset restores exactly these (the steering assist card's: ASSIST_SLIDERS) */
@@ -678,6 +744,7 @@ export const PAD_FINE_TUNING_FIELDS = [
   "outerDeadzone",
   "linearity",
   "throttleGamma",
+  "brakeCurve",
   "brakeGamma",
   "stickPedalDeadzone",
   "triggerRumble",
@@ -688,6 +755,7 @@ export const KEYBOARD_FEEL_FIELDS = [
   "brakeRiseS",
   "steerRiseS",
   "steerReturnS",
+  "steerSensitivity",
   "halfThrottle",
   "halfBrake",
 ] as const satisfies readonly (keyof KeyboardTuning)[];
@@ -718,6 +786,7 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   parts: {},
   inputTrace: false,
   replayHud: true,
+  musicReplay: false,
   deltaBar: true,
   lapSummary: true,
   virtualMirror: "auto",
@@ -732,19 +801,32 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   shiftBeep: false,
   headMovement: "static",
   wheelScreen: "blue",
+  haloPillar: true,
   helmetCam: false,
   helmetCamStrength: 1,
   boardWidget: "lapEnd",
   showPlayerNames: true,
   engineeringTelemetry: false,
-  showFps: false,
+  perfOverlay: "off",
   preRaceShow: true,
   fullPodium: true,
   raceEventCards: true,
+  // What the page is prerendered with; a phone-sized screen's default is compact (defaultHudSettings)
+  noticeSize: "full",
+  raceMessages: "all",
   gtLike: DEFAULT_GT_LIKE_SETTINGS,
   gtSim: DEFAULT_GT_SIM_HUD,
   tinyPedal: DEFAULT_TINYPEDAL_HUD,
 };
+
+/**
+ * This screen's HUD defaults: DEFAULT_HUD_SETTINGS, with race control's notices compact on a phone-sized screen, where
+ * they sit over the road ahead (playtest: the banners blocked the view). What a first visit, a save from before the
+ * setting, a reset and the row's default mean in the browser
+ */
+export function defaultHudSettings(): HudSettings {
+  return phoneScreen() ? { ...DEFAULT_HUD_SETTINGS, noticeSize: "compact" } : DEFAULT_HUD_SETTINGS;
+}
 
 export const DEFAULT_CONTENT_LIBRARY: ContentLibrary = {
   favorites: { cars: [], circuits: [] },
@@ -764,6 +846,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
   autoQualityMinScale: RENDER_SCALE_FLOOR,
   fpsCap: 0,
   sharpLow: false,
+  custom: null,
   sharpen: false,
   upscale: UPSCALE_DEFAULT,
   roadDetailBlur: false,
@@ -829,6 +912,9 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   spotterVolume: 1,
   spotterVoice: "jim",
   spotterRadio: true,
+  uiSound: false,
+  uiSoundSet: "felt",
+  uiSoundVolume: 0.6,
 };
 
 export const DEFAULT_DRIVER_PROFILE: DriverProfile = {
@@ -923,6 +1009,11 @@ export const HEAD_LOCKED_V1_KEY = "bugesera.head_locked_v1";
  * (hud-parts.ts `keepHiddenPhoneTyres`). One never touched shows.
  */
 export const PHONE_TYRES_SHOWN_V1_KEY = "bugesera.phone_tyres_shown_v1";
+/**
+ * Set once the wheel brake curve default moved from 2.4 to 1.5 (`DEFAULT_WHEEL_SETTINGS.brakeGamma`): an older save
+ * still at the old 2.4 stock default is moved to 1.5 once. Any custom value is left alone.
+ */
+export const WHEEL_BRAKE_GAMMA_V1_KEY = "bugesera.wheel_brake_gamma_v1";
 
 /** Driver's-eye vertical FOV range (a calculated single-screen FOV is often near 30°) */
 export const COCKPIT_FOV_MIN_DEG = 25;
@@ -977,11 +1068,20 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
 };
 
 /**
- * DEFAULT_PLAYER_SETTINGS with this device's graphics (defaultGraphicsSettings): what a first visit, a reset or a
- * row's default means in the browser. The other groups are the shared defaults themselves, so copy before editing.
+ * DEFAULT_PLAYER_SETTINGS with this device's graphics (defaultGraphicsSettings) and this screen's HUD
+ * (defaultHudSettings): what a first visit, a reset or a row's default means in the browser. The other groups are the
+ * shared defaults themselves, so copy before editing.
  */
 export function defaultPlayerSettings(): PlayerSettings {
-  return { ...DEFAULT_PLAYER_SETTINGS, graphics: defaultGraphicsSettings() };
+  return { ...DEFAULT_PLAYER_SETTINGS, graphics: defaultGraphicsSettings(), hud: defaultHudSettings(), race: defaultRaceSetup() };
+}
+
+/**
+ * A phone's first race has 4 AI cars, 5 in all, not 6: what a slow one carries in real time on V4 (a saved choice
+ * always wins, and the picker offers up to the device's cap)
+ */
+export function defaultRaceSetup(): RaceSetup {
+  return mobileClassGpu() ? { ...DEFAULT_RACE_SETUP, opponents: 4 } : DEFAULT_RACE_SETUP;
 }
 
 type Obj = Record<string, unknown>;
@@ -1007,9 +1107,12 @@ function parseKeys(v: unknown): KeyBindings {
     out[id].forEach((c) => claimed.add(c));
     saved.add(id);
   }
-  // An action the save predates gets its default keys, minus any the player already uses for something else
+  // An action the save predates gets its default keys, minus any the player already uses for something else. The MFD's
+  // dials are the exception (#561): before they were bindings the MFD read − = , . itself, whatever else those keys
+  // did, so a save from then keeps them all, shared or not, and still read by the character typed (dialForCharacter)
   for (const { id } of KEY_ACTIONS) {
-    if (!saved.has(id)) out[id] = DEFAULT_KEY_BINDINGS[id].filter((c) => !claimed.has(c));
+    if (saved.has(id)) continue;
+    out[id] = isMfdDialKey(id) ? [ORIGINAL_MFD_DIALS[id].code] : DEFAULT_KEY_BINDINGS[id].filter((c) => !claimed.has(c));
   }
   return out;
 }
@@ -1166,13 +1269,16 @@ function parsePadTuning(v: unknown): PadTuning {
   if (!isObj(v)) return structuredClone(d);
   const steerStick = oneOf(v.steerStick, PAD_STEER_STICKS, d.steerStick);
   const phoneTilt = bool(v.phoneTilt, d.phoneTilt);
+  const brakeGamma = num(v.brakeGamma, 0.5, 3, d.brakeGamma);
   return {
     steeringRate: num(v.steeringRate, 0.1, 1.5, d.steeringRate),
     deadzone: num(v.deadzone, 0, 0.3, d.deadzone),
     outerDeadzone: num(v.outerDeadzone, 0, 0.3, d.outerDeadzone),
     linearity: num(v.linearity, 0.5, 3, d.linearity),
     throttleGamma: num(v.throttleGamma, 0.5, 3, d.throttleGamma),
-    brakeGamma: num(v.brakeGamma, 0.5, 3, d.brakeGamma),
+    brakeGamma,
+    // Saves from before the choice: one still on the standard curve takes the car's, a curve the player set is kept
+    brakeCurve: oneOf(v.brakeCurve, PAD_BRAKE_CURVES, brakeGamma === PAD_BRAKE_GAMMA ? "car" : "custom"),
     // Saves from before pedal sources have none: the triggers, as they drove
     pedalSources: parsePedalSources(v.pedalSources, steerStick, { phoneTilt }),
     stickPedalDeadzone: num(v.stickPedalDeadzone, 0, 0.3, d.stickPedalDeadzone),
@@ -1220,6 +1326,9 @@ function parseMousePedals(v: unknown): MousePedalSettings {
   };
 }
 
+/** The keyboard's self-steer default saves before V4's carry (the slider's then: `KeyboardTuning.selfSteerStrength`) */
+const OLD_KEYBOARD_SELF_STEER_DEFAULT = 0.5;
+
 function parseKeyboardTuning(v: unknown): KeyboardTuning {
   const d = DEFAULT_KEYBOARD_TUNING;
   if (!isObj(v)) return structuredClone(d);
@@ -1228,17 +1337,25 @@ function parseKeyboardTuning(v: unknown): KeyboardTuning {
     brakeRiseS: num(v.brakeRiseS, 0, 1, d.brakeRiseS),
     steerRiseS: num(v.steerRiseS, 0.05, 1, d.steerRiseS),
     steerReturnS: num(v.steerReturnS, 0.05, 1, d.steerReturnS),
+    steerSensitivity: num(v.steerSensitivity, KB_STEER_SENSITIVITY_MIN, KB_STEER_SENSITIVITY_MAX, d.steerSensitivity),
     halfThrottle: num(v.halfThrottle, 0.2, 0.9, d.halfThrottle),
     halfBrake: num(v.halfBrake, 0.2, 0.9, d.halfBrake),
     exitAssist: bool(v.exitAssist, d.exitAssist),
     brakeAssist: bool(v.brakeAssist, d.brakeAssist),
     pedalAssistStrength: num(v.pedalAssistStrength, 0, 1, d.pedalAssistStrength),
     ...sanitizeAssistTuning(v),
+    // Unset while the save has none, or in an older save the old default (0.5: written before an unset one was kept out)
+    selfSteerStrength:
+      v.selfSteerStrength === undefined || (v.selfSteerUnsetKept !== true && v.selfSteerStrength === OLD_KEYBOARD_SELF_STEER_DEFAULT)
+        ? undefined
+        : sanitizeAssistTuning(v).selfSteerStrength,
+    selfSteerUnsetKept: true,
   };
 }
 
 function parseHud(v: unknown): HudSettings {
-  const d = DEFAULT_HUD_SETTINGS;
+  // A save from before a screen-dependent setting takes this screen's default (compact notices on a phone)
+  const d = defaultHudSettings();
   if (!isObj(v)) return structuredClone(d);
   return {
     // Older saves: "full" (the old default) moves to the new default, "engineer" to Telemetry; a layout this build
@@ -1247,6 +1364,7 @@ function parseHud(v: unknown): HudSettings {
     scale: num(v.scale, 0.75, 1.5, d.scale),
     inputTrace: bool(v.inputTrace, d.inputTrace),
     replayHud: bool(v.replayHud, d.replayHud),
+    musicReplay: bool(v.musicReplay, d.musicReplay),
     deltaBar: bool(v.deltaBar, d.deltaBar),
     lapSummary: bool(v.lapSummary, d.lapSummary),
     virtualMirror: oneOf(v.virtualMirror, ["auto", "always", "off"] as const, d.virtualMirror),
@@ -1262,15 +1380,18 @@ function parseHud(v: unknown): HudSettings {
     // Older saves: Neck FX switched off asked for a still camera
     headMovement: oneOf(v.headMovement, ["natural", "static"] as const, v.neckFx === false ? "static" : d.headMovement),
     wheelScreen: oneOf(v.wheelScreen, F1_WHEEL_SCREENS, d.wheelScreen),
+    haloPillar: bool(v.haloPillar, d.haloPillar),
     helmetCam: bool(v.helmetCam, d.helmetCam),
     helmetCamStrength: num(v.helmetCamStrength, HELMET_CAM_STRENGTH_MIN, HELMET_CAM_STRENGTH_MAX, d.helmetCamStrength),
     boardWidget: oneOf(v.boardWidget, BOARD_WIDGET_MODES, d.boardWidget),
     showPlayerNames: bool(v.showPlayerNames, d.showPlayerNames),
     engineeringTelemetry: bool(v.engineeringTelemetry, d.engineeringTelemetry),
-    showFps: bool(v.showFps, d.showFps),
+    perfOverlay: parsePerfOverlay(v.perfOverlay, v.showFps, d.perfOverlay),
     preRaceShow: bool(v.preRaceShow, d.preRaceShow),
     fullPodium: bool(v.fullPodium, d.fullPodium),
     raceEventCards: bool(v.raceEventCards, d.raceEventCards),
+    noticeSize: oneOf(v.noticeSize, NOTICE_SIZES, d.noticeSize),
+    raceMessages: oneOf(v.raceMessages, RACE_MESSAGES_CHOICES, d.raceMessages),
     gtLike: parseGtLikeSettings(v.gtLike),
     gtSim: parseGtSimHud(v.gtSim),
     tinyPedal: parseTinyPedalHud(v.tinyPedal),
@@ -1282,13 +1403,14 @@ function parseGraphics(v: unknown): GraphicsSettings {
   const d = defaultGraphicsSettings();
   if (!isObj(v)) return d;
   return {
-    quality: oneOf(v.quality, ["low", "medium", "high", "ultra"] as const, d.quality),
+    quality: oneOf(v.quality, GRAPHICS_QUALITIES, d.quality),
+    custom: sanitizeCustom(v.custom, GRAPHICS_QUALITIES),
     renderScale: num(v.renderScale, 0.5, 1.5, d.renderScale),
     driverBody: bool(v.driverBody, d.driverBody),
     // Saves from before these take this device's defaults
     autoQuality: bool(v.autoQuality, d.autoQuality),
     autoQualityMinScale: parseAutoQualityMinScale(v.autoQualityMinScale, d.autoQualityMinScale),
-    fpsCap: FPS_CAPS.includes(v.fpsCap as FpsCap) ? (v.fpsCap as FpsCap) : d.fpsCap,
+    fpsCap: isFpsCap(v.fpsCap) ? v.fpsCap : d.fpsCap,
     sharpLow: bool(v.sharpLow, d.sharpLow),
     sharpen: bool(v.sharpen, d.sharpen),
     upscale: oneOf(v.upscale, UPSCALE_MODES, d.upscale),
@@ -1353,6 +1475,9 @@ function parseAudio(v: unknown): AudioSettings {
     spotterVolume: num(v.spotterVolume, 0, 1, d.spotterVolume),
     spotterVoice: oneOf(v.spotterVoice, ["jim", "clare", "geoffrey"] as const, d.spotterVoice),
     spotterRadio: bool(v.spotterRadio, d.spotterRadio),
+    uiSound: bool(v.uiSound, d.uiSound),
+    uiSoundSet: oneOf(v.uiSoundSet, UI_SOUND_SET_CHOICES, d.uiSoundSet),
+    uiSoundVolume: num(v.uiSoundVolume, 0, 1, d.uiSoundVolume),
   };
 }
 
@@ -1472,7 +1597,11 @@ export function parsePlayerSettings(raw: unknown): PlayerSettings {
     profile: parseProfile(raw.profile),
     ghost: bool(raw.ghost, d.ghost),
     aiSkill: Math.round(num(raw.aiSkill, 0, 100, d.aiSkill)),
-    race: parseRaceSetup(raw.race),
+    // A V4 race's grid takes up to 19 AI cars (`?sim=v4&v4field=1`); both respect the device/worker grid cap
+    race: parseRaceSetup(
+      raw.race ?? defaultRaceSetup(),
+      raceOpponentCap(v4FieldRequested(typeof location === "undefined" ? null : location.search), activeGridCap(mobileClassGpu())),
+    ),
     realism: oneOf(raw.realism, SIM_REALISM_LEVELS, d.realism),
     // A save from before this setting has none: off, as practice always was
     practiceDamage: oneOf(raw.practiceDamage, DAMAGE_LEVELS, d.practiceDamage),
@@ -1485,22 +1614,47 @@ export function parsePlayerSettings(raw: unknown): PlayerSettings {
   };
 }
 
+/** Where the kit kept the interface sound before Settings > Audio had its rows (development builds only) */
+const OLD_UI_SOUND_KEY = "bugesera.uiSound.v1";
+
+/**
+ * Carries the kit's old interface sound into a save that has none of its own (in place, before it is parsed): true when
+ * it did. A save that has one keeps it, so the sound never comes on for a player who turned it off
+ */
+function carryOldUiSound(json: unknown, old: string | null): boolean {
+  if (old === null || !isObj(json) || !isObj(json.audio) || json.audio.uiSound !== undefined) return false;
+  let o: unknown;
+  try {
+    o = JSON.parse(old);
+  } catch {
+    return false;
+  }
+  if (!isObj(o)) return false;
+  json.audio.uiSound = bool(o.enabled, false);
+  json.audio.uiSoundSet = oneOf(o.set, UI_SOUND_SET_CHOICES, DEFAULT_AUDIO_SETTINGS.uiSoundSet);
+  json.audio.uiSoundVolume = num(o.volume, 0, 1, DEFAULT_AUDIO_SETTINGS.uiSoundVolume);
+  return true;
+}
+
 export function loadPlayerSettings(): PlayerSettings {
   let settings = defaultPlayerSettings();
   let rawProfile: unknown = undefined;
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const oldUiSound = localStorage.getItem(OLD_UI_SOUND_KEY);
     const polarityV2 = localStorage.getItem(FFB_POLARITY_V2_KEY) === "1";
     const spotterOffV2 = localStorage.getItem(SPOTTER_DEFAULT_OFF_V2_KEY) === "1";
     const autoQualityV2 = localStorage.getItem(AUTO_QUALITY_ON_V2_KEY) === "1";
     const beltMinV1 = localStorage.getItem(FFB_BELT_MIN_FORCE_V1_KEY) === "1";
     const headLockedV1 = localStorage.getItem(HEAD_LOCKED_V1_KEY) === "1";
     const tyresShownV1 = localStorage.getItem(PHONE_TYRES_SHOWN_V1_KEY) === "1";
+    const brakeGammaV1 = localStorage.getItem(WHEEL_BRAKE_GAMMA_V1_KEY) === "1";
     if (raw) {
       const json: unknown = JSON.parse(raw);
       rawProfile = isObj(json) ? json.profile : undefined;
+      const carried = carryOldUiSound(json, oldUiSound);
       settings = parsePlayerSettings(json);
-      let migrated = false;
+      let migrated = carried;
       if (!polarityV2 && settings.wheel.ffbInvert) {
         settings = { ...settings, wheel: { ...settings.wheel, ffbInvert: false } };
         if (isObj(json) && isObj(json.wheel)) {
@@ -1541,11 +1695,20 @@ export function loadPlayerSettings(): PlayerSettings {
         settings = { ...settings, hud: { ...settings.hud, parts: parseHudParts(json.hud.parts) } };
         migrated = true;
       }
+      if (!brakeGammaV1 && Math.abs(settings.wheel.brakeGamma - 2.4) < 1e-6) {
+        settings = { ...settings, wheel: { ...settings.wheel, brakeGamma: DEFAULT_WHEEL_SETTINGS.brakeGamma } };
+        if (isObj(json) && isObj(json.wheel)) {
+          json.wheel.brakeGamma = DEFAULT_WHEEL_SETTINGS.brakeGamma;
+          migrated = true;
+        }
+      }
       // The reset is stored before the flag that says it was done (just the migrated field(s), the rest of the save as
       // it was): a load that no save follows must not stamp the flag over a save that still says true
       if (migrated) {
         localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(json));
       }
+      // The kit's old key goes only once its value is stored above (a failed write skips this); otherwise it stays, unread
+      if (carried) localStorage.removeItem(OLD_UI_SOUND_KEY);
     }
     // Only after the migrated settings are stored (a failed write above skips it); nothing to migrate otherwise
     if (!polarityV2) localStorage.setItem(FFB_POLARITY_V2_KEY, "1");
@@ -1554,6 +1717,7 @@ export function loadPlayerSettings(): PlayerSettings {
     if (!beltMinV1) localStorage.setItem(FFB_BELT_MIN_FORCE_V1_KEY, "1");
     if (!headLockedV1) localStorage.setItem(HEAD_LOCKED_V1_KEY, "1");
     if (!tyresShownV1) localStorage.setItem(PHONE_TYRES_SHOWN_V1_KEY, "1");
+    if (!brakeGammaV1) localStorage.setItem(WHEEL_BRAKE_GAMMA_V1_KEY, "1");
   } catch {
     // Storage unavailable or corrupt JSON: defaults
   }
@@ -1596,6 +1760,7 @@ export function savePlayerSettings(settings: PlayerSettings) {
     localStorage.setItem(FFB_BELT_MIN_FORCE_V1_KEY, "1");
     localStorage.setItem(HEAD_LOCKED_V1_KEY, "1");
     localStorage.setItem(PHONE_TYRES_SHOWN_V1_KEY, "1");
+    localStorage.setItem(WHEEL_BRAKE_GAMMA_V1_KEY, "1");
   } catch {
     // Storage unavailable: the settings last for this session only
   }

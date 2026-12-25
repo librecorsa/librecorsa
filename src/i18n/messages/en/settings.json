@@ -2,23 +2,18 @@
   "screen": {
     "title": "Settings",
     "dialogLabel": "Settings",
-    "detailLabel": "Settings detail level",
-    "simple": "Simple",
-    "advanced": "Advanced",
     "close": "Close",
     "categoriesLabel": "Settings categories",
     "sectionsLabel": "{category} sections",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "No advanced settings on this page",
-    "moreInAdvanced": "More settings in Advanced",
-    "steeringInAdvanced": "Steering help is in Advanced",
     "categories": {
       "driving": "Driving",
       "controls": "Controls",
       "ffb": "Force feedback",
       "display": "Display",
       "audio": "Audio",
-      "profile": "Profile and data"
+      "profile": "Profile and data",
+      "wheel": "Wheel & FFB"
     },
     "tabs": {
       "driving": {
@@ -40,6 +35,7 @@
         "hud": "HUD",
         "camera": "Camera",
         "interface": "Interface",
+        "desktop": "Desktop app",
         "screens": "Screens"
       },
       "audio": {
@@ -56,10 +52,17 @@
       "change": "Change",
       "tabs": "Tabs",
       "resetRow": "Reset row",
-      "showAdvanced": "Show advanced",
-      "showSimple": "Show simple",
       "back": "Back"
-    }
+    },
+    "search": "Search settings",
+    "instruments": "Instruments",
+    "timing": "Timing and data",
+    "presentation": "Race presentation",
+    "performance": "Performance",
+    "imageQuality": "Image quality",
+    "steeringPedals": "Steering and pedals",
+    "desktopLayouts": "Desktop layouts",
+    "touchHud": "Touch HUD"
   },
   "field": {
     "resetRow": "Reset {setting} to default",
@@ -67,8 +70,7 @@
     "resetTitle": "Reset {card}?",
     "resetConfirm": "Reset",
     "resetBody": "Resets {what} to defaults.",
-    "resetBodyDefault": "Resets these settings to defaults.",
-    "showAdvanced": "Show advanced"
+    "resetBodyDefault": "Resets these settings to defaults."
   },
   "values": {
     "off": "Off",
@@ -82,7 +84,16 @@
     "triggerPedals": "Requires trigger pedals",
     "touchScreen": "Requires a touch screen",
     "mouseSteer": "Requires Mouse steering",
-    "mousePedals": "Requires Mouse pedals"
+    "mousePedals": "Requires Mouse pedals",
+    "keysAndTouchButtons": "Keys and touch buttons only",
+    "carsOwnAids": "Not with “{preset}” TC & ABS",
+    "tcOff": "Works with TC off",
+    "absOff": "Works with ABS off",
+    "tcOrAbsOff": "Works with TC or ABS off",
+    "needsPedalHelp": "Needs {throttle} or {brake}",
+    "padStickOnly": "Controller stick only",
+    "phoneTiltSteers": "Phone tilt steers",
+    "needsPadAssist": "Needs {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +203,14 @@
       "hint": "Operates the clutch automatically to prevent stalling. Off uses a manual clutch; older cars with a foot clutch will stall if you stop in gear.",
       "off": {
         "gearbox": "Requires manual gearbox",
-        "wheel": "Bind clutch under Controls > Wheel",
+        "wheel": "Bind clutch under Wheel & FFB > Wheel",
         "controller": "Bind clutch under Controls > Controller",
         "touch": "Unavailable with touch controls",
         "keyboard": "Bind clutch under Controls > Keyboard"
       },
       "overridden": {
         "gearbox": "Temporarily overridden (requires manual gearbox). Turn on to restore default.",
-        "wheel": "Temporarily overridden (bind clutch under Controls > Wheel). Turn on to restore default.",
+        "wheel": "Temporarily overridden (bind clutch under Wheel & FFB > Wheel). Turn on to restore default.",
         "controller": "Temporarily overridden (bind clutch under Controls > Controller). Turn on to restore default.",
         "touch": "Temporarily overridden (unavailable with touch controls). Turn on to restore default.",
         "keyboard": "Temporarily overridden (bind clutch under Controls > Keyboard). Turn on to restore default."
@@ -207,7 +218,7 @@
     },
     "gamepadAssist": {
       "label": "Controller steering assist",
-      "hint": "Limits lock to front tyre grip and catches slides"
+      "hint": "Limits lock to front tyre grip and catches slides. Off: only less lock the faster you go"
     },
     "exitAssist": {
       "label": "Throttle help",
@@ -216,9 +227,6 @@
     "brakeAssist": {
       "label": "Brake help",
       "hint": "Modulates brake on lock-up (keyboard, ABS off)"
-    },
-    "realism": {
-      "label": "Simulation realism"
     },
     "launch": {
       "label": "Launch"
@@ -283,6 +291,10 @@
     "steerReturnS": {
       "label": "Steering return"
     },
+    "steerSensitivity": {
+      "label": "Steering sensitivity",
+      "hint": "Lower turns in more gently on a key tap"
+    },
     "halfThrottle": {
       "label": "Half throttle"
     },
@@ -309,8 +321,17 @@
       "label": "Throttle curve",
       "hint": "Above 1 softens low input"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Brake curve",
+      "hintCar": "Fitted to this car’s brakes",
+      "hintStandard": "The standard curve for every car",
+      "options": {
+        "car": "Car",
+        "custom": "Custom"
+      }
+    },
+    "brakeGamma": {
+      "label": "Custom brake curve",
       "hint": "Above 1 softens light braking"
     },
     "stickPedalDeadzone": {
@@ -512,18 +533,22 @@
     "quality": {
       "label": "Quality",
       "options": {
+        "verylow": "Very Low",
         "low": "Low",
         "medium": "Medium",
         "high": "High",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Custom"
       },
       "details": {
+        "verylow": "Less on screen, no screen effects",
         "low": "No shadows or bloom, lower resolution",
         "medium": "Shadows, no bloom",
         "mediumTouch": "Shadows, no bloom or MSAA",
         "high": "Full effects",
         "highTouch": "Full effects except MSAA",
-        "ultra": "Full effects on WebGPU"
+        "ultra": "Full effects on WebGPU",
+        "custom": "Set each feature yourself"
       },
       "weakHigh": "High may run slowly on this GPU; Low is recommended.",
       "weakUltra": "Ultra may run slowly on this GPU; Low is recommended.",
@@ -550,15 +575,21 @@
     },
     "sharpen": {
       "label": "Sharpen",
-      "hint": "Sharpens edges and track surface detail after scaling"
+      "hint": "Sharpens edges and track surface detail after scaling",
+      "offVeryLow": "Not in Very Low"
     },
     "fpsCap": {
       "label": "Frame rate",
       "hint": "No limit matches your display's refresh rate. A lower cap reduces heat and steadies frame pacing.",
       "options": {
         "full": "No limit",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Custom"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Custom limit",
+      "hint": "A limit your screen's rate can be divided by looks steadiest, such as 72 or 48 on a 144 Hz screen."
     },
     "autoQuality": {
       "label": "Automatic quality",
@@ -573,12 +604,12 @@
       "off": "Requires Automatic quality"
     },
     "driverBody": {
-      "label": "Driver body",
-      "hint": "Applies to in-car views only. The driver is always shown in exterior, replay and Trackside TV views."
+      "label": "Driver hands",
+      "hint": "Show the driver's hands and arms on the steering wheel in in-car views. The driver is always shown in exterior, replay and Trackside TV views."
     },
     "carMirrors": {
-      "label": "Mirrors",
-      "hint": "Renders the car's physical mirrors. Turning this off draws plain glass and saves a render pass, improving performance on phones. The HUD mirror is configured separately."
+      "label": "Car mirrors (3D)",
+      "hint": "The mirrors on the car itself: wing mirrors, the interior mirror, a rear-view screen. Off, their glass is dark and the game saves a render pass, which helps most on phones. The rear-view strip at the top of the screen is a separate setting: Virtual mirror (HUD), under HUD > Instruments."
     },
     "hudScale": {
       "label": "Size"
@@ -590,8 +621,8 @@
       "label": "Lap summary"
     },
     "virtualMirror": {
-      "label": "Mirror",
-      "hint": "Auto shows the mirror when other cars are on track (races and online rooms), in views where the car's mirrors aren't visible, and in chase views during a race.",
+      "label": "Virtual mirror (HUD)",
+      "hint": "The rear-view strip at the top of the screen. Auto shows it when other cars are on track (races and online rooms), in views where the car's mirrors aren't visible, and in chase views during a race. The mirrors on the car itself are a separate setting: Car mirrors (3D), under Display > Graphics.",
       "options": {
         "auto": "Auto",
         "always": "Always",
@@ -615,6 +646,22 @@
     "raceEventCards": {
       "label": "Race event cards",
       "hint": "Shows driver cards in AI races for wins, lead changes, fastest laps, pit stops and retirements, plus battle forecast banners."
+    },
+    "noticeSize": {
+      "label": "Race notices",
+      "hint": "Compact shows track-limit, flag and penalty notices as one slim line, without the detail line.",
+      "options": {
+        "full": "Full",
+        "compact": "Compact"
+      }
+    },
+    "raceMessages": {
+      "label": "Race messages",
+      "hint": "Penalties only hides yellow and green flag notices, \"Track clear\" and the off-track notice. Penalties, warnings, blue flags and disqualifications always show.",
+      "options": {
+        "all": "All",
+        "penalties": "Penalties only"
+      }
     },
     "boardWidget": {
       "label": "Lap board",
@@ -668,6 +715,11 @@
         "natural": "Natural",
         "static": "Locked"
       }
+    },
+    "haloPillar": {
+      "label": "Halo pillar",
+      "hint": "The upright in front of you in the LC26 and LC25 onboard views",
+      "offCar": "LC26 and LC25 only"
     },
     "wheelScreen": {
       "label": "Wheel screen",
@@ -774,6 +826,29 @@
     "replayMusic": {
       "label": "Results & replay music"
     },
+    "uiSound": {
+      "label": "Interface sound",
+      "hint": "Soft sounds as you move through the menus. Never while driving.",
+      "off": "Interface sound is off"
+    },
+    "uiSoundSet": {
+      "label": "Sound set",
+      "options": {
+        "felt": "Felt piano",
+        "desk": "Desk",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "A real upright piano, played softly",
+        "desk": "Taps, clicks and switches, no notes",
+        "marimba": "A real marimba with soft mallets",
+        "synth": "Soft glass bells, made by the game itself"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Interface volume"
+    },
     "autoUpload": {
       "label": "Auto-upload best laps"
     },
@@ -844,7 +919,8 @@
     },
     "radialBlur": {
       "label": "Radial blur",
-      "hint": "Adds outward radial blur around the screen edges at high speed."
+      "hint": "Adds outward radial blur around the screen edges at high speed.",
+      "offVeryLow": "Not in Very Low"
     },
     "cameraShake": {
       "label": "Camera shake",
@@ -881,9 +957,15 @@
       "label": "Controller input events",
       "hint": "Uses Chrome's newer controller event API when available for potentially lower input latency."
     },
-    "showFps": {
-      "label": "Frame rate counter",
-      "hint": "Shows frames per second in the top-right corner while driving"
+    "perfOverlay": {
+      "label": "Performance overlay",
+      "hint": "Frame rate and frame time on top of the game while driving; Medium adds a graph, Advanced shows where the time goes",
+      "options": {
+        "off": "Off",
+        "basic": "Basic",
+        "medium": "Medium",
+        "advanced": "Advanced"
+      }
     },
     "gtLike": {
       "order": {
@@ -1155,6 +1237,69 @@
         "label": "Corner navigation",
         "hint": "Current sector, corner number and name, and road gradient."
       }
+    },
+    "screenEffects": {
+      "label": "Screen effects",
+      "hint": "Off draws straight to the screen: no smoothing, detailed sky or glow",
+      "ultra": "Always on with Ultra",
+      "views": "Always on with three screens and VR",
+      "needed": "Needs Screen effects"
+    },
+    "smoothing": {
+      "label": "Edge smoothing",
+      "options": {
+        "basic": "Basic",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Shadows",
+      "hint": "The cars' own shadow shapes change with the next circuit",
+      "options": {
+        "off": "Off",
+        "hard": "Hard",
+        "soft": "Soft"
+      }
+    },
+    "sky": {
+      "label": "Sky and clouds",
+      "options": {
+        "simple": "Simple",
+        "real": "Real sky",
+        "clouds": "Detailed clouds"
+      }
+    },
+    "reflections": {
+      "label": "Car reflections",
+      "options": {
+        "off": "Off",
+        "medium": "Medium",
+        "high": "High"
+      }
+    },
+    "glow": {
+      "label": "Glow and shading",
+      "hint": "Shading darkens corners, glow lights up bright things",
+      "options": {
+        "off": "Off",
+        "shading": "Shading",
+        "on": "Both"
+      }
+    },
+    "crowds": {
+      "label": "Crowds and marshals",
+      "hint": "People in the stands and at the marshal posts"
+    },
+    "trackside": {
+      "label": "Trackside detail",
+      "hint": "Minimum thins the trees and what stands around the track at once. Going back up, those parts return with the next circuit you load.",
+      "options": {
+        "minimum": "Minimum",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      }
     }
   },
   "driving": {
@@ -1225,10 +1370,15 @@
       "ultraLeaving": "Still using Ultra",
       "ultraLeavingHint": "Select Switch now to restart this drive on the standard renderer.",
       "ultraLeavingLater": "The new preset activates when you leave the car.",
+      "graphicsWaiting": "Waiting to change graphics",
+      "graphicsWaitingHint": "Select Switch now to restart this drive with the new setting.",
+      "graphicsWaitingLater": "The new setting activates when you leave the car.",
       "switchNow": "Switch now",
       "ultraOnWebGL": "Ultra is running as High",
       "ultraOnWebGLHint": "WebGPU recently failed in this browser, so the standard renderer is active.",
-      "tryAgain": "Try again"
+      "tryAgain": "Try again",
+      "customTitle": "Custom graphics",
+      "customHint": "Starts from {preset}. Automatic quality can still lower it."
     },
     "hud": {
       "title": "What the HUD shows",
@@ -1285,8 +1435,105 @@
       "extraDescription": "Optional engineering widgets for G-force, tyre pressures, wheel load, suspension, hybrid power and pit stops."
     }
   },
+  "desktop": {
+    "window": "Window",
+    "windowNote": "How the desktop app opens its window. Changes apply the next time it opens.",
+    "mode": "Window mode",
+    "modeHint": "Full screen is a borderless window over the whole screen: Chromium has no exclusive full screen.",
+    "modes": {
+      "windowed": "Windowed",
+      "maximized": "Maximised",
+      "fullscreen": "Full screen"
+    },
+    "screen": "Screen",
+    "screenHint": "The screen the window opens on.",
+    "screenAsk": "To list your screens, the browser asks once whether LibreCorsa may see them.",
+    "screenDenied": "Access to your screens was refused, so a screen can't be picked here.",
+    "screenFind": "Find screens",
+    "screenAuto": "Automatic",
+    "screenMain": "main",
+    "screenSaved": "Saved screen",
+    "screenNumber": "Screen {number}",
+    "uncapped": "Uncapped frame rate",
+    "uncappedHint": "Draws as many frames as the GPU can, without vsync. Uses more power, and the picture can tear.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Starts Chrome with WebGPU on, which Ultra quality uses. Chrome on Linux keeps it off by default.",
+    "fixedByOption": "Set by a command-line option for this run.",
+    "restartLabel": "Restart window to apply",
+    "restartHint": "Closes the window and opens it again with these settings.",
+    "restartPending": "Saved. Restart the window to apply.",
+    "restartNoWindow": "The game is open in your default browser, so the app can't reopen it. Changes apply at the next start.",
+    "restart": "Restart window",
+    "restartTitle": "Restart the window?",
+    "restartBody": "The window closes and opens again with these settings. A drive or a room in progress ends.",
+    "notNow": "Not now",
+    "restartFailed": "Couldn't restart the window: {error}",
+    "saveFailed": "Couldn't save: {error}",
+    "ffb": "Force feedback",
+    "ffbNote": "For a wheel whose force feedback the desktop app drives itself (Status says so).",
+    "playout": "500 Hz force feedback",
+    "playoutHint": "Sends the wheel the force of every physics step, 500 times a second, rather than the newest of each frame: finer detail, about one frame later. I'm still testing it, so it starts off.",
+    "matchRotation": "Match the car's steering rotation",
+    "matchRotationHint": "When the car's steering turns less than your wheel, your wheel stops where the car's does, and your own rotation comes back after the drive. Steering stays as quick. Classic Logitech wheels: G25, G27, G29, G923 for PlayStation, Driving Force GT.",
+    "matchRotationNow": "Your wheel is set to the car's {deg}° now.",
+    "telemetry": "Telemetry logs",
+    "telemetryNote": "Every stint you drive saved as a MoTeC i2 log (.ld and .ldx files) in Documents/LibreCorsa/Telemetry.",
+    "telemetrySave": "Save telemetry logs",
+    "telemetrySaveHint": "A stint runs from driving off to the pit lane, leaving the drive or closing the app. Speed, inputs, tyres and suspension 100 times a second, steering force 500 times a second. Your profile name goes in only if you chose it.",
+    "telemetryFolder": "Telemetry folder",
+    "telemetryFolderHint": "Open a log in MoTeC i2 or another tool that reads .ld files.",
+    "telemetryLast": "Last saved: {file}",
+    "telemetryOpen": "Open folder",
+    "telemetryOpenFailed": "Couldn't open the folder: {error}",
+    "offline": "Offline play",
+    "offlineNote": "Keeps every car, circuit and the music on this computer, so you can play without a connection. What you have already loaded is kept anyway.",
+    "offlineAll": "Download all",
+    "offlineAllHint": "Keep LibreCorsa open while it downloads. If you close it, Download all carries on next time.",
+    "offlineListing": "Listing the files…",
+    "offlineChecking": "Checking {done} of {total} files",
+    "offlineDownloading": "Downloaded {done} of {total}",
+    "offlineDone": "Everything is downloaded.",
+    "offlineSomeFailed": "{count, plural, one {# file couldn't be downloaded.} other {# files couldn't be downloaded.}}",
+    "offlineCancelled": "Cancelled. What was downloaded is kept.",
+    "offlineUnreachable": "Stopped: the site can't be reached. Try again when you're online.",
+    "offlineNoSpace": "Not enough room. The download needs {size} and leaves at least {keep} free. The disk has {free} free.",
+    "offlineDiskFailed": "Stopped: the files couldn't be saved to the disk.",
+    "offlineStartedOffline": "LibreCorsa was started offline, so nothing is downloaded.",
+    "offlineUnread": "Some file lists couldn't be read. Run Download all again to get the rest.",
+    "offlineCancel": "Cancel",
+    "offlineResume": "Resume",
+    "offlineKept": "Downloaded content",
+    "offlineKeptSize": "{size} on this computer",
+    "offlineKeptNone": "Nothing downloaded yet",
+    "offlineRemove": "Remove downloaded content",
+    "offlineBusy": "Wait for the download to finish, or cancel it.",
+    "offlineConfirmTitle": "Download {size}?",
+    "offlineConfirmLabel": "Download",
+    "offlineConfirm": "{files, plural, one {# file} other {# files}}. The disk has {free} free, and at least {keep} stays free.",
+    "offlineRemoveTitle": "Remove downloaded content?",
+    "offlineRemoveBody": "This frees {size}. Your saves, settings and mods stay. Cars and circuits download again when you use them.",
+    "offlineFailed": "That didn't work: {error}",
+    "status": "Status",
+    "physics": "Physics",
+    "physicsState": {
+      "native2k": "V4, native, all cars at 2 kHz",
+      "native": "V4, native",
+      "wasm": "V4 in the browser (WebAssembly)",
+      "page": "The game's own, in the browser",
+      "notYet": "Shown after the first drive"
+    },
+    "wheel": "Wheel",
+    "wheelState": {
+      "none": "No wheel found",
+      "native": "{device}, native force feedback",
+      "notNative": "{device}, native force feedback off",
+      "busy": "{device} is in use by another program"
+    },
+    "version": "Version"
+  },
   "audio": {
     "sound": "Sound",
+    "interfaceSound": "Interface sound",
     "music": "Music",
     "musicSource": "All music consists of public-domain classical recordings (CC0 or US government works) and is safe for streams and videos, though automated copyright filters may still misidentify a piece as another recording.",
     "menuTracks": "Menu tracks",
@@ -1403,7 +1650,20 @@
       "dataProblemNotWritable": "Cannot write to that folder. Choose another or check its permissions.",
       "dataProblemHasData": "That folder already contains LibreCorsa data. Use the existing data, or choose an empty folder to move yours.",
       "dataProblemNotEmpty": "That folder isn't empty. Moving data requires a new or empty folder, though you can start fresh there.",
-      "dataProblemNoSpace": "Not enough space: {free} free on that drive, {need} required."
+      "dataProblemNoSpace": "Not enough space: {free} free on that drive, {need} required.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Activity on Discord",
+        "discordHint": "Your Discord profile shows the circuit, the car and the session while you drive. Your name and account are never sent.",
+        "joinLabel": "Show a Join button on my Discord profile",
+        "joinHint": "Anyone who can see your Discord profile can join your online room from it. Only for a room without a password, never in streamer mode or while you spectate.",
+        "joinNeedsPresence": "Turn on Activity on Discord first.",
+        "files": "Your files",
+        "filesLabel": "LibreCorsa folder",
+        "filesHint": "Screenshots, replay clips, ghost laps, setups and race results are saved in Documents/LibreCorsa.",
+        "openFolder": "Open folder",
+        "openFailed": "The folder couldn't be opened: {error}"
+      }
     }
   },
   "hudPicker": {
@@ -1440,7 +1700,8 @@
       "createHint": "No other sign-in needed",
       "create": "Create",
       "needsBrowserCode": "{providers} sign-in requires a browser. Sign in at librecorsa.org/account, select Show a code, and enter it here.",
-      "needsBrowser": "{providers} sign-in requires a browser."
+      "needsBrowser": "{providers} sign-in requires a browser.",
+      "ageNote": "Accounts are for players aged 13+ (or the minimum digital consent age in your country)."
     },
     "signedIn": {
       "yourAccount": "Your account",

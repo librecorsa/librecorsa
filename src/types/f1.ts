@@ -38,6 +38,8 @@ export interface ControlInputs {
   /** Handbrake [0..1] on the rear wheels of a car that has one (`BrakesData.handbrakeTorqueNm`); a car without one ignores it */
   handbrake?: number;
   manualOverride: boolean;
+  /** The pit limiter holds the car this frame (the session's `PitStopController.limiterOn`): V4's `PIT_LIMITER` bit */
+  pitLimiter?: boolean;
   /** One-frame press: use the Overtake earned in a race, or stop using it (a 2026 F1 car) */
   overtake?: boolean;
   toggleXMode: boolean;
@@ -344,6 +346,8 @@ export type DnfReason =
   | "wall_impact"
   | "suspension"
   | "damage"
+  /** Stopped with an empty tank */
+  | "fuel"
   | "disconnected"
   | "time_limit"
   /** Online race control's call: disqualified or taken out of the race */
@@ -488,6 +492,8 @@ export interface RaceStatus {
   giveBack?: { code: string; double: boolean; remainingS: number; progress: number };
   /** The player's car damage (absent: none, or damage off) */
   damage?: PlayerDamageStatus;
+  /** Fuel use as this race runs it (race-fuel.ts): on, or why it is not though the setup asks for it. Absent: not asked for */
+  raceFuel?: import("@/lib/sim/race-fuel").RaceFuelState;
 }
 
 /** One race-control message for the HUD */
@@ -552,6 +558,34 @@ export interface TyreSetup {
 
 /** The control a manual start's cue names as the clutch */
 export type StartClutchControl = { pad: number } | { key: string } | { name: string };
+
+/**
+ * The player's car cannot move, or is being towed (`CarTelemetry.recovery`, set by the session from immobile-car.ts and
+ * car-recovery.ts): why, and the ways out the HUD's prompt offers (RecoveryPrompt.tsx)
+ */
+export interface RecoveryTelemetry {
+  /** Why the car stands: its damage is terminal, an empty tank, a stalled engine, stuck, or stopped off the road */
+  cause: "damage" | "fuel" | "stalled" | "stuck" | "off_road";
+  /** `damage`: what broke */
+  reason?: "collision" | "wall_impact" | "suspension";
+  /**
+   * A tow to the pits is offered: the control to hold on the device the player drives with (absent: none bound, the
+   * prompt's own button is the way), how far the hold has got (0..1) and what the tow takes (s)
+   */
+  tow?: { control?: StartClutchControl; hold: number; timeS: number };
+  /**
+   * Retiring from the race is offered: held like the tow, with `plus` (the brake) held too; `confirm`: asked once
+   * already, the next hold retires the car
+   */
+  retire?: { control?: StartClutchControl; plus?: StartClutchControl; hold: number; confirm: boolean };
+  /**
+   * Free roam's way out, back on the road (back-on-road.ts): the control that does it, and how far the hold of it has
+   * got (0..1; absent: a press does it)
+   */
+  road?: { control?: StartClutchControl; hold?: number };
+  /** The tow is under way: the seconds left of it, of how many; `pit`: the car stands in its pit box meanwhile */
+  towing?: { leftS: number; totalS: number; pit: boolean };
+}
 
 /**
  * The plank's probe points against the road over a window of physics time (`CarTelemetry.plankContact`). Points are
@@ -697,6 +731,11 @@ export interface CarTelemetry {
   // 4-Corner Tires, Suspension & Brakes (Ordered FL, FR, RL, RR for HUD display)
   tireSlipRatio: [number, number, number, number]; // FL, FR, RL, RR combined normalized slip (0..1.5)
   wheelSlipRatios: [number, number, number, number]; // FL, FR, RL, RR signed longitudinal slip ratio
+  /**
+   * The braking slip of the wheel nearest to locking over the slip its own tyre brakes hardest at (1: the most braking it
+   * has). Only in the HUD's telemetry while V4 drives the car, whose sim knows each tyre's peak (NaN: not known yet)
+   */
+  brakeSlipOfPeak?: number;
   wheelSlipAnglesDeg: [number, number, number, number]; // FL, FR, RL, RR lateral slip angle (deg)
   wheelLoadsN: [number, number, number, number]; // FL, FR, RL, RR vertical contact load Fz (N)
   /**
@@ -832,6 +871,8 @@ export interface CarTelemetry {
    * nothing is broken, and in a race (its damage is `race.damage`)
    */
   practiceDamage?: PlayerDamageStatus;
+  /** The car cannot move, or is under tow, set by the session: the cause and the ways out (RecoveryPrompt.tsx) */
+  recovery?: RecoveryTelemetry;
   /** What the car was last driven with (keyboard, controller, wheel, touch), set by the session; absent until it moves */
   drivingInput?: "keyboard" | "controller" | "wheel" | "touch";
   /**
@@ -960,6 +1001,16 @@ export interface TrackLimitsStatus {
 
 export type DiffPhase = "ENTRY" | "MID" | "EXIT";
 
+/** The car's own brake bias on V4, and whether the driver has dialled another */
+export interface V4BiasState {
+  /** V4's own bias in the mode the car is in (%, not rounded) */
+  ownPct: number;
+  /** The driver has dialled another bias than the car's own */
+  dialled: boolean;
+  /** The car's own bias on each physics, by which a setup saved on the other is read (`savedBias`) */
+  own: import("@/lib/sim/v4-brake-bias").OwnBias;
+}
+
 export interface LiveTunerState {
   /** Traction Control Stage 1: Slip threshold dial (0 = OFF, 1 = min intervention / max slip, 12 = max intervention / min slip) */
   tcLevel: number;
@@ -977,6 +1028,8 @@ export interface LiveTunerState {
   absLevel: number;
   /** Front static brake balance (% front, e.g. 56.0 for F1, 61.0 for GT3) */
   brakeBiasPct: number;
+  /** Only while V4 drives the car: its own bias there (sim/v4-brake-bias.ts) */
+  v4Bias?: V4BiasState;
   /** Dynamic forward brake migration at full pedal (% ramp, 0.0..5.0) */
   brakeMigrationPct: number;
   /** 3-Phase Electronic Differential Entry coast lock (1..12) */
@@ -1049,14 +1102,20 @@ export type VehicleModelId =
   | "nissan-r32-jtcc"
   | "bmw-m1-procar"
   | "vw-scirocco-gtx"
+  | "lamborghini-diablo-se30-jota"
   | "chaparral-2d"
   | "chaparral-2d-67"
   | "porsche-934-rsr"
   | "copa-montana"
+  | "euronascar"
+  | "legends-car"
   | "f1-2007"
+  | "mclaren-mp4-13"
+  | "fr35-2014"
   | "cat04"
   | "bmw-m6-gt3"
   | "mx5-gt4"
+  | "mx5-cup"
   | "aston-vantage-gte"
   | "porsche-911-rsr"
   | "ferrari-488-gte"
@@ -1082,14 +1141,20 @@ const VEHICLE_MODEL_ID_SET: Record<VehicleModelId, true> = {
   "nissan-r32-jtcc": true,
   "bmw-m1-procar": true,
   "vw-scirocco-gtx": true,
+  "lamborghini-diablo-se30-jota": true,
   "chaparral-2d": true,
   "chaparral-2d-67": true,
   "porsche-934-rsr": true,
   "copa-montana": true,
+  euronascar: true,
+  "legends-car": true,
   "f1-2007": true,
+  "mclaren-mp4-13": true,
+  "fr35-2014": true,
   cat04: true,
   "bmw-m6-gt3": true,
   "mx5-gt4": true,
+  "mx5-cup": true,
   "aston-vantage-gte": true,
   "porsche-911-rsr": true,
   "ferrari-488-gte": true,
@@ -1169,6 +1234,8 @@ export interface F12026Channels {
    * car's own (`ElectricDriveData`). Absent: as `hasErs`
    */
   hasBattery?: boolean;
+  /** The car models its engine coolant (`aero.cooling`): its temperature moves and can cut the power. Absent: no */
+  hasCoolantModel?: boolean;
   /** Traction control cutting the throttle / ABS releasing the brakes this step */
   tcActive: boolean;
   absActive: boolean;

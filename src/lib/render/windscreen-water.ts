@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Pass } from "postprocessing";
 import { anyCarById, OPEN_CAR_IDS, OPEN_WHEEL_CLASSES, type CarId } from "@/lib/cars/car-registry";
 import type { GraphicsQuality } from "@/lib/settings/player-settings";
+import { renderQuality } from "@/lib/render/graphics-preset";
 import { DETAIL_LAYER } from "@/lib/render/layers";
 import type { FxUniforms, WindscreenGpu } from "@/lib/render/effects-gpu";
 import type { RainGlassGpu, RainGlassOptions } from "@/lib/render/rain-glass-gpu";
@@ -47,6 +48,7 @@ const WATER_RENDER_ORDER = 9990;
 
 /** Drops simulated at once, per graphics tier (phones use Low's) */
 export const WINDSCREEN_DROP_BUDGET: Readonly<Record<GraphicsQuality, number>> = {
+  verylow: 400,
   low: 400,
   medium: 1600,
   high: 2800,
@@ -55,6 +57,7 @@ export const WINDSCREEN_DROP_BUDGET: Readonly<Record<GraphicsQuality, number>> =
 };
 /** Water map size (texels) per tier: about a texel per millimetre of glass on High */
 const WATER_MAP_SIZE: Readonly<Record<GraphicsQuality, readonly [number, number]>> = {
+  verylow: [512, 256],
   low: [512, 256],
   medium: [1024, 512],
   high: [1536, 768],
@@ -98,7 +101,7 @@ const FORCED_BUGS = forcedGrime("glassBugs");
 /** A visor this dirty tears off its own layer (a driver would) */
 const VISOR_AUTO_TEAR = 0.65;
 const TEAR_S = 0.45;
-const SCENE_COPY_SCALE: Readonly<Record<GraphicsQuality, number>> = { low: 0.25, medium: 0.5, high: 0.5, ultra: 0.5 };
+const SCENE_COPY_SCALE: Readonly<Record<GraphicsQuality, number>> = { verylow: 0.25, low: 0.25, medium: 0.5, high: 0.5, ultra: 0.5 };
 const WET_CELL_LOW_M = 0.02;
 const VISOR_DROP_BUDGET = 140;
 /** Looks at a car model for its windscreen this many times, a second apart, while it may still be loading */
@@ -199,6 +202,10 @@ const WIPER_OVERRIDES: Partial<Record<CarId, WiperSpec>> = {
   // down across the driver's view to lie along the foot of the screen, as the model's own (its wiper animation, which
   // drives it): its park and far end measured on the model, written for a driver on the right
   "copa-montana": { pivots: [[0.02, 0.1]], inner: 0.15, outer: 0.58, parkDeg: 82.5, sweepDeg: -85, modelWiper: true },
+  // The model's own blade stands up the middle of the screen from a pivot on the cowl and swings 74° to each side (its
+  // wiper clip, which drives it); its reach measured on the model against a screen about 0.78 m tall along the glass
+  // [est]
+  euronascar: { pivots: [[0.5, -0.02]], inner: 0.2, outer: 0.8, parkDeg: 90, sweepDeg: 74, modelWiper: true, centred: true },
   // The model's own blade stands up the middle of the screen from its foot, its rubber over most of it, and swings
   // 75.8° to each side (the model's wiper data) to the edges of the screen; measured on the model, written for a driver
   // on the right
@@ -212,12 +219,19 @@ const WIPER_OVERRIDES: Partial<Record<CarId, WiperSpec>> = {
   // The model's own blade stands up the middle of the screen from the foot of it, sweeping over to the driver's side as
   // far as its reach stays on the glass; measured on the model, written for a driver on the right
   "mtr-496r": { pivots: [[0.5, -0.015]], inner: 0.17, outer: 0.895, parkDeg: 90, sweepDeg: 62, modelWiper: true },
+  // The model's own blade stands up the middle of the screen from a post at its foot and swings 41° to each side (its
+  // wiper clip, which drives it: scripts/cars/lc_gt3_v3/game_file.py); measured on the model, written for a driver on
+  // the right
+  "lc-gt3": { pivots: [[0.472, -0.015]], inner: 0.12, outer: 0.815, parkDeg: 100, sweepDeg: 41, modelWiper: true, centred: true },
 };
 
-/** The car's wipers (null: none, as an open car has none) */
+/** Closed cars raced with no wiper on their screen: the Legends coupe, as its model has none */
+const NO_WIPER_CARS: ReadonlySet<CarId> = new Set<CarId>(["legends-car"]);
+
+/** The car's wipers (null: none) */
 export function wiperSpecFor(carId: CarId): WiperSpec | null {
   const def = anyCarById(carId);
-  if (!def || OPEN_WHEEL_CLASSES.has(def.classId) || OPEN_CAR_IDS.has(carId)) return null;
+  if (!def || OPEN_WHEEL_CLASSES.has(def.classId) || OPEN_CAR_IDS.has(carId) || NO_WIPER_CARS.has(carId)) return null;
   return WIPER_OVERRIDES[carId] ?? (def.classId === "road" ? TWIN_WIPERS : SINGLE_WIPER);
 }
 
@@ -1738,6 +1752,19 @@ uniform vec3 uSky;
 uniform vec4 uMapToScreen;
 uniform vec4 uScreenToMap;
 uniform float uKeepOnGlass;
+// The frame behind the glass: the composer's linear copy, or (straight to the screen) the canvas's own pixels, which
+// are tone mapped and sRGB already: back to what the shaders here work in
+vec3 sceneAt(vec2 uv) {
+#ifdef SCENE_FROM_SCREEN
+  vec3 c = sRGBTransferEOTF(texture2D(uScene, uv)).rgb;
+  #ifdef TONE_MAPPING
+  c /= toneMappingExposure;
+  #endif
+  return c;
+#else
+  return texture2D(uScene, uv).rgb;
+#endif
+}
 // Height (x), slope across (y) and up (z) the glass at uv
 vec3 waterAt(vec2 uv) {
   vec4 t = texture2D(uWater, uv);
@@ -1757,8 +1784,8 @@ vec4 shadeDrop(vec3 w, vec2 dirU, vec2 dirV, float edge0, float edge1, float loo
   vec2 screenUv = gl_FragCoord.xy / uViewport;
   vec2 off = (dirU * -nT.x + dirV * -nT.y) * uRefract * clamp(w.x * 2.8, 0.45, 1.0);
   off.y = off.y < 0.0 ? off.y * lookDown : off.y;
-  vec3 seen = texture2D(uScene, clamp(screenUv + keepOnGlass(off, mapAt), vec2(0.001), vec2(0.999))).rgb;
-  vec3 above = texture2D(uScene, clamp(screenUv + keepOnGlass(dirV * uRefract * 1.6, mapAt), vec2(0.001), vec2(0.999))).rgb;
+  vec3 seen = sceneAt(clamp(screenUv + keepOnGlass(off, mapAt), vec2(0.001), vec2(0.999)));
+  vec3 above = sceneAt(clamp(screenUv + keepOnGlass(dirV * uRefract * 1.6, mapAt), vec2(0.001), vec2(0.999)));
   float slope = clamp(length(nT.xy), 0.0, 1.0);
   float rimDark = 0.98 - 0.34 * smoothstep(0.62, 0.92, slope);
   vec3 col = seen * rimDark;
@@ -1857,8 +1884,10 @@ void main() {
     // dimmed, a faint sheen of the sky on it
     if (trail < 0.05 || w.x >= 0.004 || blade >= 0.01) discard;
     vec2 screenUv = gl_FragCoord.xy / uViewport;
-    vec3 film = texture2D(uScene, clamp(screenUv + uDirV * 0.004 * trail, vec2(0.001), vec2(0.999))).rgb * 0.96 + uSky * 0.04;
+    vec3 film = sceneAt(clamp(screenUv + uDirV * 0.004 * trail, vec2(0.001), vec2(0.999))) * 0.96 + uSky * 0.04;
     gl_FragColor = vec4(film, trail * 0.28);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
     return;
   }
   if (w.x < 0.004 && blade < 0.01) discard;
@@ -1866,6 +1895,8 @@ void main() {
   float a = max(drop.a, blade);
   if (a < 0.12) discard;
   gl_FragColor = vec4(mix(drop.rgb, uBladeColor, blade), a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 
@@ -1890,6 +1921,8 @@ void main() {
   float a = drop.a * 0.85;
   if (a < 0.02) discard;
   gl_FragColor = vec4(col, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 
@@ -1971,6 +2004,8 @@ void main() {
   vec4 drop = shadeDrop(vec3(w.x * 2.4, w.yz), uDirU, uDirV, 0.01, 0.1, 1.0, vec2(0.5));
   if (drop.a < 0.1) discard;
   gl_FragColor = drop;
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 
@@ -2027,6 +2062,9 @@ export class WindscreenWaterPass extends Pass {
   private waterTarget: THREE.RenderTarget;
   private visorTarget: THREE.RenderTarget;
   private sceneTarget: THREE.RenderTarget;
+  /** renderOnScreen's copy of the canvas */
+  private screenCopy: THREE.FramebufferTexture | null = null;
+  private readonly screenSize = new THREE.Vector2();
   private readonly visorMesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
   private readonly visorDropMaterial: THREE.Material;
   private field: DropletField;
@@ -2108,7 +2146,9 @@ export class WindscreenWaterPass extends Pass {
   constructor(
     private readonly host: THREE.Scene,
     /** On a WebGPU session: the kit's node materials (effects-gpu.ts) */
-    private readonly gpu?: WindscreenGpu
+    private readonly gpu?: WindscreenGpu,
+    /** Very Low: drawn over the canvas (renderOnScreen), not by the composer (render) */
+    private readonly onScreen = false
   ) {
     super("WindscreenWaterPass");
     this.needsSwap = false;
@@ -2240,7 +2280,8 @@ export class WindscreenWaterPass extends Pass {
     uniforms: FxUniforms,
     params: THREE.MaterialParameters
   ): THREE.Material {
-    const material = this.gpu ? this.gpu[kind](uniforms, params) : new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, ...params });
+    const defines = this.onScreen ? { SCENE_FROM_SCREEN: "" } : {};
+    const material = this.gpu ? this.gpu[kind](uniforms, params) : new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, defines, ...params });
     this.uniformsOf.set(material, uniforms);
     return material;
   }
@@ -2269,7 +2310,8 @@ export class WindscreenWaterPass extends Pass {
     };
   }
 
-  setQuality(quality: GraphicsQuality): void {
+  setQuality(preset: GraphicsQuality): void {
+    const quality = renderQuality(preset);
     if (quality === this.quality) return;
     this.quality = quality;
     const [mw, mh] = WATER_MAP_SIZE[quality];
@@ -3002,8 +3044,34 @@ export class WindscreenWaterPass extends Pass {
     renderer.autoClear = autoClear;
   }
 
+  /**
+   * Straight to the screen (straight-post.ts): the same water over the finished frame, which is copied from the canvas
+   * for the drops to refract, against the canvas's own depth
+   */
+  renderOnScreen(renderer: THREE.WebGLRenderer): void {
+    if (this.gpu || !this.enabled || this.modeNow === "off" || !this.viewCamera) return;
+    const size = renderer.getDrawingBufferSize(this.screenSize);
+    const w = Math.max(1, size.x);
+    const h = Math.max(1, size.y);
+    let copy = this.screenCopy;
+    if (!copy || copy.image.width !== w || copy.image.height !== h) {
+      copy?.dispose();
+      copy = this.screenCopy = new THREE.FramebufferTexture(w, h);
+      copy.minFilter = copy.magFilter = THREE.LinearFilter;
+    }
+    this.viewport.set(w, h);
+    renderer.copyFramebufferToTexture(copy);
+    this.u(this.visorMesh.material).uScene.value = copy;
+    for (const p of [...this.proxies, ...this.sideProxies]) this.u(p.mesh.material).uScene.value = copy;
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.render(this.waterScene, this.viewCamera);
+    renderer.autoClear = autoClear;
+  }
+
   override dispose(): void {
     this.dropProxies();
+    this.screenCopy?.dispose();
     this.copyMaterial.dispose();
     this.waterTarget.dispose();
     this.visorTarget.dispose();

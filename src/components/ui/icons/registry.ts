@@ -48,6 +48,7 @@ import {
   HandHelping,
   HardDrive,
   Haze,
+  House,
   Info,
   Joystick,
   Keyboard,
@@ -58,6 +59,7 @@ import {
   LoaderCircle,
   Lock,
   LogOut,
+  Map as MapIcon,
   Maximize,
   Minimize,
   Menu,
@@ -82,6 +84,7 @@ import {
   Plus,
   RadioTower,
   RectangleGoggles,
+  Road,
   RotateCcw,
   RotateCw,
   ScrollText,
@@ -93,7 +96,7 @@ import {
   SkipForward,
   SlidersHorizontal,
   Smartphone,
-  Sparkles,
+  ScanLine,
   Star,
   Sun,
   SunMedium,
@@ -130,6 +133,7 @@ import {
   Tyre,
 } from "./custom/car";
 import { Pedals, SteeringWheel, Tilt } from "./custom/inputs";
+import { Discord } from "./custom/site";
 import {
   Chequered,
   Kerb,
@@ -156,10 +160,12 @@ import {
  */
 export const ICONS = {
   // Main menu
+  home: House,
   drive: Play,
   race: Chequered,
   multiplayer: Users,
   challenge: Trophy,
+  freeRoam: MapIcon,
   circuit: TrackCircuit,
   car: CarFront,
   conditions: CloudSun,
@@ -172,7 +178,7 @@ export const ICONS = {
   // Settings categories
   controls: Joystick,
   display: MonitorCog,
-  graphics: Sparkles,
+  graphics: ScanLine,
   hud: LayoutDashboard,
   camera: Camera,
   audio: AudioLines,
@@ -190,6 +196,7 @@ export const ICONS = {
   press: Newspaper,
   privacy: ShieldCheck,
   support: Coffee,
+  discord: Discord,
   source: CodeXml,
   help: CircleHelp,
 
@@ -278,6 +285,7 @@ export const ICONS = {
   ghost: Ghost,
   time: Clock,
   corners: CornerDownRight,
+  backOnRoad: Road,
 
   // Car
   fuel: Fuel,
@@ -374,4 +382,5 @@ export const CUSTOM_ICONS: readonly IconName[] = [
   "grid",
   "podium",
   "chequered",
+  "discord",
 ];

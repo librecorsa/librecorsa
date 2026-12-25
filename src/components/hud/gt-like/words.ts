@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useTranslations } from "use-intl/react";
 import type { TireCompound } from "@/types/f1";
+import { untimedLapWord } from "@/lib/free-roam";
 import { formatOnce } from "../styles/hud-style-parts";
 
 /** The GT-Like layout's words, read once per language (hudStyles.gtLike) */
@@ -20,7 +21,7 @@ export function useGtWords() {
       positionOf: formatOnce((position: number, total: number) => tx("positionOf", { position, total })),
       lap: tx("lap"),
       finalLap: tx("finalLap"),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       sessionLap: formatOnce((session: string, kind: string, lap: number) => tx("sessionLap", { session, kind, lap })),
       lapTimer: tx("lapTimer"),
       best: tx("best"),

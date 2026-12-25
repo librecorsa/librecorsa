@@ -42,7 +42,7 @@ import { SIM_REALISM_LEVELS, type SimRealism } from "../../src/lib/sim/sim-reali
 import { isVehicleModelId, VEHICLE_MODEL_IDS, type VehicleModelId } from "../../src/types/f1";
 import { nameProblem } from "../../src/lib/net/name-filter";
 import { isPermanentChallengeId } from "../../src/lib/net/weekly-challenge";
-import { checkLap, TRACK_ID_RE, type CheckedLap } from "./lap-check";
+import { checkLap, OLDER_PHYSICS, TRACK_ID_RE, type CheckedLap } from "./lap-check";
 import { invalidateAutoWeeklyAwards, invalidateAutoWeeklyAwardsForDriver, moveDriverAwards } from "./awards";
 import { accountOfKey, KEY_USE_REFRESH_MS, keyProvesName, type KeyAccount, type NameOwner } from "./name-proof";
 import { forgetSharedRows } from "./shared-answers";
@@ -128,6 +128,9 @@ export const damageColumn = (c: { damage?: boolean }): 0 | 1 | null => (c.damage
 
 /** A database without migration 0022 (a rolling deploy): no `damage` column yet */
 const missingDamageColumn = (err: unknown): boolean => /no such column: damage|has no column named damage/i.test(String(err));
+
+/** A database without migration 0028: no `sim_rev` column yet */
+const missingSimRevColumn = (err: unknown): boolean => /no such column: sim_rev|has no column named sim_rev/i.test(String(err));
 
 /**
  * The claim key of a driver name: outer spaces off, runs of whitespace as one space, lower case. The same rule as the
@@ -324,13 +327,13 @@ async function storeLap(deps: BoardDeps, rec: CheckedLap, event: string, nameKey
    * (one sent at the same moment may have gone in since the look above). The ids of the lap it replaced, and whether it
    * went in
    */
-  const runInsert = async (withSetup: boolean, withDamage: boolean): Promise<{ replaced: string[]; stored: boolean }> => {
-    const values = [...baseValues, ...(withSetup ? [rec.setup ? 1 : 0] : []), ...(withDamage ? [damageColumn(c)] : [])];
+  const runInsert = async (withSetup: boolean, withDamage: boolean, withSimRev: boolean): Promise<{ replaced: string[]; stored: boolean }> => {
+    const values = [...baseValues, ...(withSetup ? [rec.setup ? 1 : 0] : []), ...(withDamage ? [damageColumn(c)] : []), ...(withSimRev ? [c.simRev ?? null] : [])];
     const [gone, added] = await deps.db.batch([
       deps.db.prepare(`DELETE FROM laps WHERE ${LAP_CLASS_WHERE} AND lap_time_ms > ? RETURNING id`).bind(...cls, rec.lapTimeMs),
       deps.db
         .prepare(
-          `INSERT INTO laps (${columns}${withSetup ? ", has_setup" : ""}${withDamage ? ", damage" : ""}) SELECT ${values.map(() => "?").join(", ")} ` +
+          `INSERT INTO laps (${columns}${withSetup ? ", has_setup" : ""}${withDamage ? ", damage" : ""}${withSimRev ? ", sim_rev" : ""}) SELECT ${values.map(() => "?").join(", ")} ` +
             `WHERE NOT EXISTS (SELECT 1 FROM laps WHERE ${LAP_CLASS_WHERE}) RETURNING id`,
         )
         .bind(...values, ...cls),
@@ -338,15 +341,18 @@ async function storeLap(deps: BoardDeps, rec: CheckedLap, event: string, nameKey
     return { replaced: (gone.results as { id: string }[]).map((r) => r.id), stored: added.results.length > 0 };
   };
   let written: { replaced: string[]; stored: boolean };
-  // Rolling-deploy compatibility: a schema without `has_setup` (pre-0009) or `damage` (pre-0022) takes the lap without them
+  // Rolling-deploy compatibility: a schema without `has_setup` (pre-0009), `damage` (pre-0022) or `sim_rev` (pre-0028)
+  // takes the lap without them
   let withSetup = true;
   let withDamage = true;
+  let withSimRev = true;
   for (;;) {
     try {
-      written = await runInsert(withSetup, withDamage);
+      written = await runInsert(withSetup, withDamage, withSimRev);
       break;
     } catch (err) {
-      if (withDamage && missingDamageColumn(err)) withDamage = false;
+      if (withSimRev && missingSimRevColumn(err)) withSimRev = false;
+      else if (withDamage && missingDamageColumn(err)) withDamage = false;
       else if (withSetup && String(err).includes("has_setup")) withSetup = false;
       else throw err;
     }
@@ -433,7 +439,7 @@ const NAME_TAKEN = "This name is taken. Sign in to the account that holds it, im
  * A lap driven on an older physics version, or before its circuit's boards started again (a tab left open from before
  * the update): its board is read only now
  */
-export const OLDER_PHYSICS = "This lap is from an older version of the physics or the circuit. Reload the game to drive on the new one";
+export { OLDER_PHYSICS };
 
 /**
  * What a refused upload said about itself, as sent (unchecked, capped): enough to match a player's report to it by
@@ -536,15 +542,30 @@ export function currentPhysicsByCar(base: number): Record<VehicleModelId, number
   return Object.fromEntries(VEHICLE_MODEL_IDS.map((v) => [v, revisionOnBoard(base, v)])) as Record<VehicleModelId, number>;
 }
 
+/** A car id or revision as it may stand in SQL text: the build's own ids and whole numbers, never a request's */
+const SQL_CAR_ID_RE = /^[a-z0-9_-]+$/;
+
 /**
  * The rows of every car at its revision on the board of base revision `base` on a circuit: a WHERE clause and its
- * binds (after the circuit and event)
+ * binds (after the circuit and event).
+ *
+ * The cars and revisions are written into the SQL, not bound: they come from this build's car list, and D1 refuses a
+ * statement with more than 100 bound values. Bound, 30 cars took 90, so a driver's place on the all-cars board (the
+ * clause twice) failed every time ("too many SQL variables", Dec 2026). `physics IN (...)` lets the board order's index
+ * seek each car's revision instead of reading every revision, event and realism of each car on the circuit; the
+ * CASE keeps each car to its own revision.
  */
 export function currentPhysicsWhere(base: number): { sql: string; binds: unknown[] } {
   const current = Object.entries(currentPhysicsByCar(base));
+  for (const [v, p] of current) {
+    if (!SQL_CAR_ID_RE.test(v) || !Number.isInteger(p)) throw new Error(`car id not fit for SQL: ${v}`);
+  }
+  const revisions = [...new Set(current.map(([, p]) => p))].sort((a, b) => a - b);
   return {
-    sql: `vehicle IN (${current.map(() => "?").join(", ")}) AND physics = CASE vehicle ${current.map(() => "WHEN ? THEN ?").join(" ")} END`,
-    binds: [...current.map(([v]) => v), ...current.flat()],
+    sql:
+      `vehicle IN (${current.map(([v]) => `'${v}'`).join(", ")}) AND physics IN (${revisions.join(", ")}) ` +
+      `AND physics = CASE vehicle ${current.map(([v, p]) => `WHEN '${v}' THEN ${p}`).join(" ")} END`,
+    binds: [],
   };
 }
 
@@ -595,7 +616,9 @@ async function keptBoard(
     db.prepare(`${rowsIn(`${bestTable} b`)} WHERE ${boardCond} ORDER BY b.lap_time_ms, b.created_at, b.lap_id LIMIT ? OFFSET ?`).bind(...key, opts.limit, opts.offset),
     db.prepare(`SELECT drivers FROM ${countTable} WHERE ${plainCond}`).bind(...key),
     // The revisions this car has laps under, newest first (across all classes, matching the fallback query)
-    db.prepare("SELECT physics FROM board_counts WHERE track_id = ? AND vehicle = ? AND event = ? AND drivers > 0 ORDER BY physics DESC").bind(track, vehicle, event),
+    // `+drivers` keeps the planner on the primary key: on `drivers > ?` it took board_counts_event (migration 0023) and
+    // read every board of the event, ~860 rows, for the two or three of this car (Dec 2026)
+    db.prepare("SELECT physics FROM board_counts WHERE track_id = ? AND vehicle = ? AND event = ? AND +drivers > 0 ORDER BY physics DESC").bind(track, vehicle, event),
   ];
   const { nameKey, near } = opts;
   if (nameKey) {
@@ -646,9 +669,27 @@ async function keptBoard(
 }
 
 /**
+ * The first rows of every car's board on the board of base revision `version`, each car read in order from its index
+ * as far as the bound count. That is all an all-cars page needs: every row above a driver's best in that lap's own car
+ * is another driver at least as fast, so a driver in the first N places over all cars is in the first N of that car.
+ * Binds: track, event, realism when kept by it, the count. The cars are written in, checked by `currentPhysicsWhere`.
+ */
+function firstOfEachCar(table: string, version: number, byRealism: boolean): string {
+  const cars = Object.entries(currentPhysicsByCar(version))
+    .map(([v, p]) => `('${v}', ${p})`)
+    .join(", ");
+  return (
+    `WITH cars(vehicle, physics) AS (VALUES ${cars}) SELECT b.lap_id, b.name_key, b.lap_time_ms, b.created_at ` +
+    `FROM cars CROSS JOIN ${table} b ON b.rowid IN (SELECT x.rowid FROM ${table} x WHERE x.track_id = ? AND x.vehicle = cars.vehicle ` +
+    `AND x.physics = cars.physics AND x.event = ?${byRealism ? " AND x.realism = ?" : ""} ORDER BY x.lap_time_ms, x.created_at, x.lap_id LIMIT ?)`
+  );
+}
+
+/**
  * All-cars board (no assists/surface/damage narrowing) from the kept per-driver board order (`board_best_realism` when
- * `realism` is set, else `board_best`): reads one best row per (car, driver) instead of every assists/surface row in
- * `laps`, and joins full `laps` rows only for the final page, `me`, and `near` rows.
+ * `realism` is set, else `board_best`). A page and the places around a driver read each car's first rows down to the
+ * last place shown; the size and the places ahead of a driver still read the board's rows. Full `laps` rows are joined
+ * only for the final page, `me`, and `near`.
  */
 async function keptAllCarsBoard(
   db: D1Database,
@@ -661,38 +702,38 @@ async function keptAllCarsBoard(
   const bestTable = realism ? "board_best_realism" : "board_best";
   const current = currentPhysicsWhere(version);
   const where = `track_id = ? AND event = ?${realism ? " AND realism = ?" : ""} AND ${current.sql}`;
-  const binds: unknown[] = [track, event, ...(realism ? [realism] : []), ...current.binds];
+  const boardBinds: unknown[] = [track, event, ...(realism ? [realism] : [])];
+  const binds = [...boardBinds, ...current.binds];
   const order = "lap_time_ms, created_at, lap_id";
-  const best = `SELECT lap_id, name_key, lap_time_ms, created_at, ROW_NUMBER() OVER (PARTITION BY name_key ORDER BY ${order}) AS rn FROM ${bestTable} WHERE ${where}`;
-  const statements = [
+  const top = firstOfEachCar(bestTable, version, Boolean(realism));
+  const best = `SELECT lap_id, name_key, lap_time_ms, created_at, ROW_NUMBER() OVER (PARTITION BY name_key ORDER BY ${order}) AS rn FROM (${top})`;
+  const page = (offset: number, limit: number) =>
     db
-      .prepare(`SELECT l.* FROM (${best}) b JOIN laps l ON l.id = b.lap_id WHERE b.rn = 1 ORDER BY b.lap_time_ms, b.created_at, b.lap_id LIMIT ? OFFSET ?`)
-      .bind(...binds, opts.limit, opts.offset),
+      // The page is cut before its laps are joined: joined first, every driver's lap row was read for one page
+      .prepare(`SELECT l.* FROM (SELECT lap_id, lap_time_ms, created_at FROM (${best}) WHERE rn = 1 ORDER BY ${order} LIMIT ? OFFSET ?) b JOIN laps l ON l.id = b.lap_id ORDER BY b.lap_time_ms, b.created_at, b.lap_id`)
+      .bind(...boardBinds, offset + limit, limit, offset);
+  const statements = [
+    page(opts.offset, opts.limit),
     db.prepare(`SELECT COUNT(DISTINCT name_key) AS total FROM ${bestTable} WHERE ${where}`).bind(...binds),
   ];
   if (nameKey) {
     const meSub = `(SELECT lap_time_ms AS t, created_at AS c, lap_id AS i FROM ${bestTable} WHERE ${where} AND name_key = ? ORDER BY ${order} LIMIT 1)`;
     statements.push(
       db.prepare(`SELECT l.* FROM (SELECT lap_id FROM ${bestTable} WHERE ${where} AND name_key = ? ORDER BY ${order} LIMIT 1) b JOIN laps l ON l.id = b.lap_id`).bind(...binds, nameKey),
+      // The drivers with a row before the driver's best (the place), those of them strictly faster (the rank) and the
+      // slowest of those: the place just above. One read of the rows ahead, from the board order's index
       db
         .prepare(
-          `WITH me AS ${meSub}, b AS (${best}) SELECT COALESCE(SUM(b.lap_time_ms < me.t), 0) AS ahead, MAX(CASE WHEN b.lap_time_ms < me.t THEN b.lap_time_ms END) AS above, COALESCE(SUM((b.lap_time_ms, b.created_at, b.lap_id) < (me.t, me.c, me.i)), 0) AS before FROM me JOIN b ON b.rn = 1`,
+          `WITH me AS ${meSub} SELECT COUNT(*) AS before, COALESCE(SUM(d.t < d.mine), 0) AS ahead, MAX(CASE WHEN d.t < d.mine THEN d.t END) AS above FROM ` +
+            `(SELECT MIN(b.lap_time_ms) AS t, me.t AS mine FROM me JOIN ${bestTable} b ON ${where} AND b.lap_time_ms <= me.t ` +
+            "AND (b.lap_time_ms, b.created_at, b.lap_id) < (me.t, me.c, me.i) GROUP BY b.name_key) d",
         )
         .bind(...binds, nameKey, ...binds),
     );
-    if (near > 0) {
-      const ordered = `SELECT lap_id, name_key, ROW_NUMBER() OVER (ORDER BY ${order}) AS pos FROM (${best}) WHERE rn = 1`;
-      statements.push(
-        db
-          .prepare(`WITH o AS (${ordered}), me AS (SELECT pos FROM o WHERE name_key = ?) SELECT l.*, o.pos FROM o JOIN laps l ON l.id = o.lap_id JOIN me ON o.pos BETWEEN me.pos - ? AND me.pos + ? ORDER BY o.pos`)
-          .bind(...binds, nameKey, near, near),
-      );
-    }
   }
   const results = await db.batch(statements);
   const mine = nameKey ? (results[2].results[0] as unknown as LapRow | undefined) : undefined;
   const place = nameKey ? (results[3].results[0] as { ahead: number; above: number | null; before: number } | undefined) : undefined;
-  const around = nameKey && near > 0 ? (results[4].results as unknown as (LapRow & { pos: number })[]) : [];
   const body: Record<string, unknown> = {
     laps: (results[0].results as unknown as LapRow[]).map(entryOf),
     offset: opts.offset,
@@ -701,7 +742,12 @@ async function keptAllCarsBoard(
     me: mine ? { rank: 1 + (place?.ahead ?? 0), pos: 1 + (place?.before ?? 0), lap: entryOf(mine), aboveMs: place?.above ?? null } : null,
     current: currentPhysicsByCar(version),
   };
-  if (near > 0 && mine && around.length > 0) body.near = { pos: around[0].pos, laps: around.map(entryOf) };
+  if (near > 0 && mine) {
+    // The places either side of the driver's, a page of their own once their place is known
+    const from = Math.max(0, (place?.before ?? 0) - near);
+    const around = await page(from, (place?.before ?? 0) + near + 1 - from).all<LapRow>();
+    if (around.results.length > 0) body.near = { pos: from + 1, laps: around.results.map(entryOf) };
+  }
   return body;
 }
 

@@ -25,8 +25,9 @@ Thumbs.db
 .claude/
 .impeccable/
 .local/
-AGENTS.md
-CLAUDE.md
+# The maintainer's own agent rules; AGENTS.md and CLAUDE.md are public
+CLAUDE.local.md
+/.agents
 
 # Python bytecode & local asset build pipelines
 __pycache__/
@@ -92,3 +93,7 @@ UI-RESEARCH-*.md
 
 # Renders of cars wearing their livery templates (scripts/cars/build-livery-templates.ts checks), for review only
 /docs/livery-templates/_checks/
+
+# Rust workspace
+/target/
+/public/wasm/

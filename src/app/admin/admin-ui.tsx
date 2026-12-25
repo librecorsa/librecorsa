@@ -88,7 +88,7 @@ export function change(current: number, before: number): { text: string; up: boo
 /** A line saying something needs a look: the caution icon and the words, never the colour alone */
 export function Caution({ children }: { children: ReactNode }) {
   return (
-    <p className="lc-body m-0 flex items-start gap-2 text-[14px] text-lc-fog">
+    <p className="lc-body m-0 flex items-start gap-2 text-lc-fog">
       <Icon name="warning" className="mt-0.5 shrink-0 text-lc-caution" />
       <span>{children}</span>
     </p>
@@ -125,7 +125,7 @@ export function SplitChart({ days, partialLast, label, defaultDay }: { days: Spl
           On a current build
         </li>
       </ul>
-      <p className="lc-body m-0 min-h-10 text-[14px] sm:min-h-5" aria-live="polite">
+      <p className="lc-body m-0 min-h-10 sm:min-h-5" aria-live="polite">
         {shown === null ? "No builds were sent in this range." : <span className="lc-data text-lc-chalk">{days[shown].readout}</span>}
       </p>
       <div
@@ -195,7 +195,7 @@ export function AverageList({ rows, scale, overall, empty = "Nothing sent in thi
           return (
             <li key={r.id} className="flex min-w-0 flex-col gap-1.5" aria-label={`${r.name}: ${avg.toFixed(1)} minutes a session, ${count(r.sessions)} sessions (${percent(r.sessions, sessions)})`}>
               <span aria-hidden className="flex min-w-0 items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate text-[14px] leading-tight font-medium text-lc-chalk">{r.name}</span>
+                <span className="min-w-0 truncate text-lc-ui leading-tight font-medium text-lc-chalk">{r.name}</span>
                 <span className="lc-data shrink-0 text-[12px] text-lc-fog">
                   <span className="text-[14px] text-lc-chalk">{avg.toFixed(1)} min</span> · {count(r.sessions)} ({percent(r.sessions, sessions)})
                 </span>
@@ -238,7 +238,7 @@ export function ModeSplitList({ rows }: { rows: { id: string; name: ReactNode; m
         {top.map((r) => (
           <li key={r.id} className="flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="flex min-w-0 items-center gap-2 truncate text-[14px] leading-tight font-medium text-lc-chalk" title={r.id}>
+              <span className="flex min-w-0 items-center gap-2 truncate text-lc-ui leading-tight font-medium text-lc-chalk" title={r.id}>
                 {r.name}
               </span>
               <span className="lc-data shrink-0 text-[12px] text-lc-fog">
@@ -301,7 +301,7 @@ export function BandSplitList({ rows, bands, empty = "Nothing sent in this range
           return (
             <li key={r.id} className="flex flex-col gap-1.5" aria-label={`${r.name}, ${count(total)} sessions: ${parts.join(", ")}`}>
               <span aria-hidden className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate text-[14px] leading-tight font-medium text-lc-chalk">{r.name}</span>
+                <span className="min-w-0 truncate text-lc-ui leading-tight font-medium text-lc-chalk">{r.name}</span>
                 <span className="lc-data shrink-0 text-[12px] text-lc-fog">{count(total)} sessions</span>
               </span>
               <span aria-hidden className="flex h-2.5 gap-0.5">

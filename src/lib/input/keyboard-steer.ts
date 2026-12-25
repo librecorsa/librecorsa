@@ -7,18 +7,34 @@
  * large share of the limit.
  *
  * Each car steers in along its own curve (`KeyboardSteerProfile`): how quickly a held key turns it in at low speed and
- * at high speed, and how quickly the steering lets go. The player's ramp times (Keyboard feel) scale that curve, for
- * every car alike.
+ * at high speed, and how quickly the steering lets go. The player's ramp times and steering sensitivity (Keyboard feel)
+ * scale that curve, for every car alike.
  */
 
 /** Default time settings for keyboard steering out of centre, and back to centre (s) */
 export const KB_STEER_RISE_S = 0.22;
 export const KB_STEER_RETURN_S = 0.14;
 
-/** The assist's keyboard ramp speeds for the player's ramp times (1 = the defaults; a shorter time = quicker) */
-export function keyboardRampScales(riseS: number, returnS: number): { riseScale: number; returnScale: number } {
+/**
+ * The player's keyboard steering sensitivity: a multiplier on how quickly a held key steers in, through both of the
+ * assist's stages (the key's ramp and the smoother after it), so under 1 a key builds the steering up more gradually
+ * and a tap asks for less. The return to centre is left alone (it has its own time). 1 = each car's own curve
+ */
+export const KB_STEER_SENSITIVITY_DEFAULT = 1;
+export const KB_STEER_SENSITIVITY_MIN = 0.5;
+export const KB_STEER_SENSITIVITY_MAX = 1.5;
+
+/**
+ * The assist's keyboard ramp speeds for the player's ramp times (1 = the defaults; a shorter time = quicker) and
+ * steering sensitivity (held to its range; anything else is 1)
+ */
+export function keyboardRampScales(riseS: number, returnS: number, sensitivity: number = KB_STEER_SENSITIVITY_DEFAULT): { riseScale: number; returnScale: number; sensitivity: number } {
   const scale = (def: number, s: number) => (Number.isFinite(s) && s > 0 ? def / s : 1);
-  return { riseScale: scale(KB_STEER_RISE_S, riseS), returnScale: scale(KB_STEER_RETURN_S, returnS) };
+  return {
+    riseScale: scale(KB_STEER_RISE_S, riseS),
+    returnScale: scale(KB_STEER_RETURN_S, returnS),
+    sensitivity: Number.isFinite(sensitivity) ? Math.min(KB_STEER_SENSITIVITY_MAX, Math.max(KB_STEER_SENSITIVITY_MIN, sensitivity)) : KB_STEER_SENSITIVITY_DEFAULT,
+  };
 }
 
 /**
@@ -34,8 +50,15 @@ export interface KeyboardSteerProfile {
   returnRate: number;
 }
 
-/** The base ramp at every speed: a car without a curve of its own */
+/** The base ramp at every speed */
 export const NEUTRAL_KEYBOARD_STEER: KeyboardSteerProfile = { lowSpeedRate: 1, highSpeedRate: 1, returnRate: 1 };
+
+/**
+ * A car without a curve of its own (the classics, the karts): the GT and touring cars' steer-in (1.18 in slow corners,
+ * 0.78 at speed) with the road cars' quicker return (1.1). Such a car had the base ramp at every speed, so at 200 km/h
+ * a key steered it in as quickly as at 60: all or nothing at speed, where every car with a curve builds up slower
+ */
+export const DEFAULT_KEYBOARD_STEER: KeyboardSteerProfile = { lowSpeedRate: 1.18, highSpeedRate: 0.78, returnRate: 1.1 };
 
 /**
  * The 2026 open-wheelers (the Prototype on both engines, the f12026-car): quicker into slow corners (half the grip

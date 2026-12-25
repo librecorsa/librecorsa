@@ -24,7 +24,12 @@ export interface UltraPlayerCar {
   readonly worldPosition: THREE.Vector3;
   readonly worldQuaternion: THREE.Quaternion;
   readonly vxMs: number;
-  readonly telemetry: { readonly throttle: number; readonly rpm: number; readonly brakeTempsC: readonly number[] };
+  readonly telemetry: {
+    readonly throttle: number;
+    readonly rpm: number;
+    readonly brakeTempsC: readonly number[];
+    readonly f12026?: { readonly carId: string };
+  };
   /** FR, FL, RR, RL */
   readonly wheels: readonly { readonly worldPos: { readonly x: number; readonly z: number }; readonly zRoad: number }[];
 }
@@ -42,6 +47,11 @@ export interface UltraParticleTargets {
  */
 const EXHAUST_BEHIND_AXLE_M = 0.6;
 const EXHAUST_UP_M = 0.55;
+/** Cars whose exhausts leave in the sills instead: each side's pipes ahead of the rear axle, and how far out and up (m) */
+const SIDE_EXHAUSTS: Readonly<Record<string, { aheadM: readonly number[]; outM: number; upM: number; rearAxleM: number }>> = {
+  // Two each side, out of the oval in the sill (scripts/cars/lc_gt3_v3/sides.py)
+  "lc-gt3": { aheadM: [0.592, 0.722], outM: 0.95, upM: 0.152, rearAxleM: 1.35 },
+};
 /** An opponent's wheels round its origin (m), as visual-fx.ts places its spray */
 const AXLE_FRONT_M = 1.75;
 const AXLE_REAR_M = 1.65;
@@ -57,6 +67,8 @@ const STEAM_FULL_C = 520;
 const BRAKE_OF_WHEEL = [1, 0, 3, 2] as const;
 
 const _fwd = new THREE.Vector3();
+/** The way an exhaust's gas leaves it */
+const _blow = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _pos = new THREE.Vector3();
 const _cam = new THREE.Vector3();
@@ -196,33 +208,50 @@ export class UltraParticles {
 
   // -------------------------------------------------------------------------------------------------------------------
 
-  /** An opponent's exhaust (and its forward axis left in _fwd) */
-  private exhaustOf(pos: THREE.Vector3, quat: THREE.Quaternion, out: THREE.Vector3): THREE.Vector3 {
+  /** An opponent's exhaust (its forward axis left in _fwd, and the way the gas blows in _blow) */
+  private exhaustOf(pos: THREE.Vector3, quat: THREE.Quaternion, carId: string | undefined, out: THREE.Vector3): THREE.Vector3 {
     _fwd.set(0, 0, 1).applyQuaternion(quat);
+    const side = carId === undefined ? undefined : SIDE_EXHAUSTS[carId];
+    if (side) return this.sidePipe(side, quat, out.copy(pos).addScaledVector(_fwd, -side.rearAxleM));
+    _blow.copy(_fwd).negate();
     out.copy(pos).addScaledVector(_fwd, -(AXLE_REAR_M + EXHAUST_BEHIND_AXLE_M));
     out.y += EXHAUST_UP_M;
     return out;
   }
 
-  /** The player's exhaust, from its rear wheels on the road (and its forward axis left in _fwd) */
+  /** One of the pipes in a car's sills, picked at random, from the middle of its rear axle on the road */
+  private sidePipe(side: (typeof SIDE_EXHAUSTS)[string], quat: THREE.Quaternion, axle: THREE.Vector3): THREE.Vector3 {
+    _blow.set(Math.random() < 0.5 ? 1 : -1, 0, 0).applyQuaternion(quat);
+    axle.addScaledVector(_fwd, side.aheadM[Math.floor(Math.random() * side.aheadM.length)]).addScaledVector(_blow, side.outM);
+    axle.y += side.upM;
+    return axle;
+  }
+
+  /** The player's exhaust, from its rear wheels on the road (_fwd and _blow as `exhaustOf`) */
   private playerExhaust(car: UltraPlayerCar, out: THREE.Vector3): THREE.Vector3 {
     _fwd.set(0, 0, 1).applyQuaternion(car.worldQuaternion);
     const rr = car.wheels[2];
     const rl = car.wheels[3];
+    const side = SIDE_EXHAUSTS[car.telemetry.f12026?.carId ?? ""];
+    if (side) {
+      out.set(0.5 * (rr.worldPos.x + rl.worldPos.x), 0.5 * (rr.zRoad + rl.zRoad), 0.5 * (rr.worldPos.z + rl.worldPos.z));
+      return this.sidePipe(side, car.worldQuaternion, out);
+    }
+    _blow.copy(_fwd).negate();
     out.set(0.5 * (rr.worldPos.x + rl.worldPos.x), 0.5 * (rr.zRoad + rl.zRoad) + EXHAUST_UP_M, 0.5 * (rr.worldPos.z + rl.worldPos.z));
     return out.addScaledVector(_fwd, -EXHAUST_BEHIND_AXLE_M);
   }
 
-  /** A burst of flame out of the exhaust: a short, hot tongue blown back, carried along with the car */
-  private flame(at: THREE.Vector3, fwd: THREE.Vector3, speedMs: number, gain: number): void {
+  /** A burst of flame out of the exhaust: a short, hot tongue blown out along `blow`, carried along with the car */
+  private flame(at: THREE.Vector3, fwd: THREE.Vector3, blow: THREE.Vector3, speedMs: number, gain: number): void {
     const s = this.s;
     const big = THREE.MathUtils.clamp(gain * 1.6, 0.5, 1.4);
     s.x = at.x;
     s.y = at.y;
     s.z = at.z;
-    s.vx = fwd.x * (speedMs * 0.95 - 2.5);
+    s.vx = fwd.x * speedMs * 0.95 + blow.x * 2.5;
     s.vy = 0.3;
-    s.vz = fwd.z * (speedMs * 0.95 - 2.5);
+    s.vz = fwd.z * speedMs * 0.95 + blow.z * 2.5;
     s.ground = at.y - 1;
     s.life = 0.06 + 0.06 * Math.random();
     s.size0 = 0.1 * big;
@@ -258,12 +287,11 @@ export class UltraParticles {
       }
     }
     if (this.pops.length === 0) return;
-    const at = this.playerExhaust(car, _pos);
     for (let i = this.pops.length - 1; i >= 0; i--) {
       const p = this.pops[i];
       p.at -= d;
       if (p.at > 0) continue;
-      this.flame(at, _fwd, car.vxMs, p.gain);
+      this.flame(this.playerExhaust(car, _pos), _fwd, _blow, car.vxMs, p.gain);
       this.pops.splice(i, 1);
     }
   }
@@ -272,8 +300,7 @@ export class UltraParticles {
     for (const pop of this.opponentPops) {
       const peer = this.peersById.get(pop.id);
       if (!peer || peer.ghost) continue;
-      const at = this.exhaustOf(peer.position, peer.quaternion, _pos);
-      this.flame(at, _fwd, peer.speedKmh / 3.6, pop.gain);
+      this.flame(this.exhaustOf(peer.position, peer.quaternion, peer.vehicle, _pos), _fwd, _blow, peer.speedKmh / 3.6, pop.gain);
     }
     this.opponentPops.length = 0;
   }

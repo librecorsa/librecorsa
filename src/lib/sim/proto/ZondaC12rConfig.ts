@@ -693,7 +693,9 @@ export const ZONDA_C12R_CONFIG = {
   },
   // 5000 Nm at full pedal, all of it on the rear wheels [spec brakes.ini MAX_TORQUE, FRONT_SHARE 0]: the setup has no
   // bias adjuster to move it (setup.ini is empty), so there is no bias to dial, as on the kart. A 5000 Nm handbrake
-  // [spec HANDBRAKE_TORQUE]. No [TEMPS_*] in the data: the pads grip the same at every temperature. Iron discs [est]
+  // [spec HANDBRAKE_TORQUE]. No [TEMPS_*] in the data: the pads grip the same at every temperature. Iron discs [est].
+  // The real car brakes on all four wheels; V4 runs that split (crates/lc-ai/src/v4_calibration.rs,
+  // `brake_front_share`), the TS model the data's
   brakes: {
     maxTorqueNm: 5000,
     front_bias: 0,
@@ -706,6 +708,12 @@ export const ZONDA_C12R_CONFIG = {
       [0, 1],
       [1200, 1],
     ],
+    // Brembo ventilated discs, 355 front and 335 rear, a four-piston caliper on each [spec Pagani's Zonda C12-S data];
+    // thickness 32 mm [est]
+    discGeometry: {
+      front: { diameterMm: 355, thicknessMm: 32, vented: true },
+      rear: { diameterMm: 335, thicknessMm: 32, vented: true },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

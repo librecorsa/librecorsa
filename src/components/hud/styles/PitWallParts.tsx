@@ -6,6 +6,7 @@ import type { CarTelemetry } from "@/types/f1";
 import { Trend } from "@/components/ui/icons/Trend";
 import { formatOnce } from "./hud-style-parts";
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
+import { untimedLapWord } from "@/lib/free-roam";
 
 /**
  * What the Pit wall layout's boxes share: the hard plate, its hairlines and type, the words, and how much of the
@@ -62,7 +63,7 @@ export function usePitWallWords() {
       lapOf: formatOnce((lap: number, total: number) => tx("lapOf", { lap: String(lap), total: String(total) })),
       lap: formatOnce((lap: number) => tx("lap", { lap: String(lap) })),
       run: formatOnce((lap: number) => tx("run", { lap: String(lap) })),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       flag: {
         green: tx("flag.green"),
         yellow: tx("flag.yellow"),

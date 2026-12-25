@@ -6,7 +6,9 @@
  *   ahead, a stop, a rewind start it over). Two laps of it make a forecast: "attacking" within ATTACK_GAP_S, else the
  *   gap closing (by how much a lap, and the laps to catch the car ahead when that is within the race), opening
  *   ("pulling away"), or stable. Before that only the gap shows.
- * - Which battle: the player's own (with the car ahead or behind) first, else the closest in the top ten. A pair shows
+ * - Which battle: the player's own (with the car ahead or behind) first, else the closest in the top ten. While the
+ *   player drives (`playerOnly`), only their own: a fight for P5 half a lap up the road is not news to a driver in P12;
+ *   the closest one is for whoever watches (the player retired or finished, a spectator, a replay). A pair shows
  *   once it has run within BATTLE_GAP_S for a few seconds, from the second lap on; on for BATTLE_ON_MS, then off for
  *   BATTLE_OFF_MS, and another battle after that (it ends early when the two part, pit or stop).
  *
@@ -92,6 +94,16 @@ const gapOf = (st: readonly RaceStandingEntry[], i: number) =>
   st[i].intervalS ?? st[i].gapToLeaderS - st[i - 1].gapToLeaderS;
 const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
+/**
+ * The player is in the race and at the wheel: in the field, still running (not retired, not past the flag), and not
+ * watching it from outside. The battle strip then keeps to their own battles (`playerOnly`)
+ */
+export function playerDriving(race: Pick<RaceStatus, "standings" | "spectating">): boolean {
+  if (race.spectating) return false;
+  const me = race.standings.find((e) => e.isPlayer);
+  return me !== undefined && !me.retired && !me.finished;
+}
+
 export class BattleTracker {
   /** Gap history by the car behind */
   private readonly history = new Map<string, PairHistory>();
@@ -110,8 +122,12 @@ export class BattleTracker {
     this.offUntilMs = 0;
   }
 
-  /** The battle to show now, or null */
-  update(race: RaceStatus, nowMs: number): BattleView | null {
+  /**
+   * The battle to show now, or null. `playerOnly`: only a battle the player's car is in (while they drive); without it
+   * the closest battle in the top ten stands in when the player has none
+   */
+  update(race: RaceStatus, nowMs: number, opts: { playerOnly?: boolean } = {}): BattleView | null {
+    const playerOnly = opts.playerOnly === true;
     const st = race.standings;
     if (race.phase === "lights" || st.length < 2) {
       this.reset();
@@ -150,6 +166,10 @@ export class BattleTracker {
     for (const key of [...this.closeSince.keys()]) if (!close.has(key)) this.closeSince.delete(key);
 
     // The battle on screen: still on while the two run together, in either order
+    if (this.shown && playerOnly && !st.some((e) => e.isPlayer && (e.driverCode === this.shown?.a || e.driverCode === this.shown?.b))) {
+      // Others' battle, on screen from before the player drove (or after a restart): off, with no pause owed
+      this.shown = null;
+    }
     if (this.shown) {
       const s = this.shown;
       const i = st.findIndex((e) => e.driverCode === s.a || e.driverCode === s.b);
@@ -179,7 +199,7 @@ export class BattleTracker {
       const since = this.closeSince.get(key);
       if (since === undefined || nowMs - since < BATTLE_SETTLE_MS) continue;
       const player = st[i].isPlayer || st[i - 1].isPlayer;
-      if (!player && i + 1 > TOP_PLACES) continue;
+      if (!player && (playerOnly || i + 1 > TOP_PLACES)) continue;
       const isLast = key === this.lastKey;
       const gap = gapOf(st, i);
       const better =

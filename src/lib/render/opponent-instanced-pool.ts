@@ -503,6 +503,8 @@ export class OpponentCarPool {
     const tile = on && this.sheet ? this.sheet.tileOf(lv!.atlas.value) : null;
     if (tile) tile.toArray(out, at);
     else out.fill(0, at, at + 4);
+    // A livery that draws its wing in its own panel: the tile's width, negative (pool-livery.ts)
+    if (tile && lv!.wingPanel && lv!.wingPanel.value > 0.5) out[at + 2] = -out[at + 2];
     const p = own as THREE.MeshPhysicalMaterial;
     out[at + 4] = packPair(p.specularIntensity ?? 1, tile ? lv!.carbon.value : 0);
     out[at + 5] = packPair(p.roughness, p.metalness);

@@ -25,7 +25,7 @@ export function TitleMusic({ nowPlaying, musicMuted, onSkip, onToggleMute }: Tit
       <span aria-hidden className="me-1 inline-flex shrink-0 text-lc-slate">
         <Icon name="music" size="sm" />
       </span>
-      <span className="me-1.5 flex min-w-0 max-w-[340px] items-baseline gap-2 text-[13px] leading-snug" aria-live="polite">
+      <span className="me-1.5 flex min-w-0 max-w-[340px] items-baseline gap-2 text-lc-ui-sm leading-snug" aria-live="polite">
         {musicMuted || !nowPlaying ? (
           <span className="text-lc-slate">{tx("off")}</span>
         ) : (

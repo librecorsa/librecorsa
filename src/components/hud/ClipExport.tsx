@@ -2,8 +2,9 @@
 
 /**
  * Replay clip export: a button on the replay bar, and the dialog it opens. The player picks a length ending at the
- * playhead (up to the whole replay, as long as there is room for the file) and whether the cars' sound goes in. With
- * sound, the drive first plays the stretch at its own pace and records the mix (drive-session.ts recordClip); then it
+ * playhead (up to the whole replay, as long as there is room for the file), whether the cars' sound goes in, and the
+ * music with it. With sound, the drive first plays the stretch at its own pace and records the mix (drive-session.ts
+ * recordClip); then it
  * plays it frame by frame off the clock and each frame is encoded (replay-clip/clip-export.ts, loaded only now), the
  * sound laid in beside it. Then the file is shared where the browser can share files (phones), or saved. The button
  * shows only where the browser encodes a video (clip-codec.ts).
@@ -26,6 +27,7 @@ import {
   type ClipFormat,
 } from "@/lib/replay-clip/clip-codec";
 import { clipFrameCount, clipSampleCount, type ClipSink } from "@/lib/replay-clip/clip-sink";
+import { deliverFile } from "@/lib/desktop/player-files";
 
 type ClipModule = typeof import("@/lib/replay-clip/clip-export");
 
@@ -45,6 +47,8 @@ export interface ClipExportProps {
   /** The rate the drive's sound would be recorded at, or null when it can't be */
   soundRate: () => number | null;
   trackId: string;
+  /** Music replay is on: a clip with the music gets its camera cuts */
+  cuts?: boolean;
   /** Compact sizing for dense mobile replay toolbars */
   compact?: boolean;
   /** The dialog is open: the replay bar's keys stand aside */
@@ -130,6 +134,7 @@ function ClipExportDialog({
   timeS,
   record,
   trackId,
+  cuts,
   withSound,
   silent,
   onClose,
@@ -140,6 +145,8 @@ function ClipExportDialog({
   const [endS] = useState(timeS);
   const availableS = Math.max(0, endS - startS);
   const [soundOn, setSoundOn] = useState(withSound !== null);
+  // The replay's music with the cars (when it plays): on by default, the recordings being public domain
+  const [musicOn, setMusicOn] = useState(true);
   const format = soundOn && withSound ? withSound : silent;
   // The free room of the page's private storage (null: the clip is built in memory), once the last clips are cleared
   const [diskRoom, setDiskRoom] = useState<number | null | undefined>(undefined);
@@ -299,6 +306,7 @@ function ClipExportDialog({
       ...(audio
         ? {
             sound: {
+              music: musicOn,
               begin: (rate: number) => {
                 sound?.cancel();
                 sound = null;
@@ -350,14 +358,20 @@ function ClipExportDialog({
     onClose();
   }, [onClose]);
 
+  // The desktop app saves it in Documents/LibreCorsa/Replays; the browser downloads it
   const save = useCallback((file: File, url: string) => {
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = file.name;
-    a.rel = "noopener";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    deliverFile("replays", file.name, file, (late) => {
+      // Late (the desktop app refused it), the dialog's address may be gone with it: a new one
+      const href = late ? URL.createObjectURL(file) : url;
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = file.name;
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      if (late) setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    });
   }, []);
 
   const share = useCallback(
@@ -387,7 +401,7 @@ function ClipExportDialog({
     <Modal open onClose={cancel} title={tx("title")} size="md">
       {stage.kind === "setup" ? (
         <>
-          <p className="m-0 text-[14px] text-lc-fog">{tx("intro")}</p>
+          <p className="m-0 text-[14px] text-lc-fog">{tx(cuts && musicOn && soundOn && withSound ? "introCuts" : "intro")}</p>
           <SettingRow label={tx("length")}>
             <Select
               options={lengths.map((l) => ({ id: String(l.s), label: lengthLabel(l) }))}
@@ -398,6 +412,9 @@ function ClipExportDialog({
           </SettingRow>
           <SettingRow label={tx("sound")} hint={withSound ? tx("soundNote") : tx("soundUnavailable")} disabled={!withSound}>
             <Toggle checked={soundOn && withSound !== null} onChange={setSoundOn} disabled={!withSound} />
+          </SettingRow>
+          <SettingRow label={tx("music")} hint={tx("musicNote")} disabled={!withSound || !soundOn}>
+            <Toggle checked={musicOn && soundOn && withSound !== null} onChange={setMusicOn} disabled={!withSound || !soundOn} />
           </SettingRow>
           <p className="lc-mono m-0 text-[12px] text-lc-fog">{quality}</p>
           <div className="flex flex-wrap justify-end gap-2">

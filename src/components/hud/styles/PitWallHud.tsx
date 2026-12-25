@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 import { getActivePointToPoint } from "@/lib/track-data";
 import type { CarTelemetry, RaceStandingEntry, TireCompound } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
@@ -22,12 +23,12 @@ import {
   type LapMark,
   playerOutWord,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { pedalLayers } from "../PedalBars";
 import { driverLabel, evaluateRadar, formatClock, idealLapMs, relativeCars, sessionBestLapMs } from "../third-party-data";
 import { revLights, useDisplayLap, useSessionClock } from "./third-party-parts";
 import { anchor, gearLabel, raceNeighbours, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
-import { onFinalLap } from "./game-style-parts";
+import { FINAL_LAP_TONE, onFinalLap } from "./game-style-parts";
 import { PitWallDetail } from "./PitWallPages";
 import { BOX, COLS, EDGE, GapTrend, HAIR, HEAD, LBL, NONE, NUM, NUMB, TAG, lbl, formatRpm, useLapStartBests, usePitWallFit, usePitWallWords, type PitWallFit, type PitWallWords } from "./PitWallParts";
 
@@ -139,6 +140,7 @@ const LapTiming: React.FC<{ t: CarTelemetry; lapInvalid: boolean; fit: PitWallFi
   const limits = t.trackLimits;
   const struck = limits ? (limits.ladder ? limits.ladder.points > 0 : limits.warnings > 0) : false;
   const lapNo = useDisplayLap(t);
+  const roam = onFreeRoamMap();
 
   return (
     <section aria-label={w.region.lapTiming} className={`w-[344px] ${BOX}`}>
@@ -157,11 +159,11 @@ const LapTiming: React.FC<{ t: CarTelemetry; lapInvalid: boolean; fit: PitWallFi
           {/* "of 8" in its own language's direction ("من 8" reads right to left), kept to the left edge; the lap line
               stays left to right, so 4 / 5 never turns into 5 / 4 */}
           {race ? <span dir="auto" className="self-start">{w.ofField(race.fieldSize)}</span> : null}
-          <span className="uppercase">
-            {raceClockText(race) ?? (race?.totalLaps ? w.lapOf(lapNo, race.totalLaps) : !race && getActivePointToPoint() ? w.run(lapNo) : w.lap(lapNo))}
+          <span className={`uppercase ${onFinalLap(t) ? FINAL_LAP_TONE : ""}`}>
+            {roam ? untimedLapWord("") : raceClockText(race) ?? (race?.totalLaps ? w.lapOf(lapNo, race.totalLaps) : !race && getActivePointToPoint() ? w.run(lapNo) : w.lap(lapNo))}
           </span>
         </div>
-        {flag ? (
+        {flag && !roam ? (
           <div
             className={`lc-mono flex max-w-[112px] shrink-0 items-center justify-center gap-1.5 px-3 text-center text-[11px] leading-[1.2] font-extrabold tracking-[0.14em] uppercase ${flag.plate}`}
           >
@@ -171,63 +173,67 @@ const LapTiming: React.FC<{ t: CarTelemetry; lapInvalid: boolean; fit: PitWallFi
         ) : null}
       </div>
 
-      {/* The lap being driven, and the laps to beat */}
-      <Line label={w.current} big>
-        {lapInvalid ? (
-          <span className={`${TAG} bg-lc-loss text-lc-void`}>
-            <Icon name="trackLimits" size="xs" className="size-3" />
-            {w.invalid}
-          </span>
-        ) : null}
-        <span className={lapInvalid ? "text-lc-loss" : ""}>{formatLapClock(t)}</span>
-      </Line>
-      <Line label={w.last}>
-        {t.lastLapValid === false && t.lastLapTimeMs ? <Icon name="trackLimits" size="xs" label={w.invalid} className="size-3.5 text-lc-loss" /> : null}
-        <span className={t.lastLapValid === false && t.lastLapTimeMs ? "text-lc-loss" : ""}>{formatLapTime(t.lastLapTimeMs)}</span>
-      </Line>
-      <Line label={w.best}>
-        {holdsBest ? <Icon name="time" size="xs" label={w.sessionBest} className="size-3.5 text-lc-best" /> : null}
-        <span className={best ? (holdsBest ? "text-lc-best" : "text-lc-gain") : ""}>{formatLapTime(best)}</span>
-      </Line>
-      <Line label={w.optimal}>{formatLapTime(idealLapMs(t))}</Line>
-
-      {/* Sectors: the time, and how it compares with the best the sector had when the lap started */}
-      {fit.short ? (
-        <div className={`grid h-[27px] grid-cols-3 items-center px-3 ${HAIR}`}>
-          {sectors.map((s, i) => (
-            <span key={i} className="flex items-baseline gap-2">
-              <span className={s.state === "todo" ? LBL : lbl("text-lc-chalk")}>{w.sectorShort[i]}</span>
-              <span className={`${NUM} text-[14px] ${s.mark ? MARK_TEXT[s.mark] : s.state === "todo" ? "text-lc-dim" : ""}`}>
-                {s.state === "todo" ? "--.---" : formatSectorTime(s.ms)}
-              </span>
-            </span>
-          ))}
-        </div>
-      ) : (
+      {/* The lap being driven, and the laps to beat (none on a free-roam map) */}
+      {roam ? null : (
         <>
-          <div className={`grid h-[22px] grid-cols-[44px_1fr_78px_84px] items-center gap-x-2 px-3 ${COLS} ${HAIR}`}>
-            <span className={LBL}>{w.sector}</span>
-            <span />
-            <span className={`${LBL} text-right`}>{w.time}</span>
-            <span className={`${LBL} text-right`}>{w.deltaBest}</span>
-          </div>
-          {sectors.map((s, i) => {
-            const tone = s.mark ? MARK_TEXT[s.mark] : "";
-            return (
-              <div key={i} className={`grid h-[25px] grid-cols-[44px_1fr_78px_84px] items-center gap-x-2 px-3 ${HAIR}`}>
-                <span className={s.state === "todo" ? LBL : lbl("text-lc-chalk")}>{w.sectorShort[i]}</span>
-                <span className={`lc-mono text-right text-[10px] leading-none font-extrabold tracking-[0.12em] uppercase ${tone}`}>
-                  {s.mark === "best" ? w.markBest : s.mark === "pb" ? w.markPb : ""}
+          <Line label={w.current} big>
+            {lapInvalid ? (
+              <span className={`${TAG} bg-lc-loss text-lc-void`}>
+                <Icon name="trackLimits" size="xs" className="size-3" />
+                {w.invalid}
+              </span>
+            ) : null}
+            <span className={lapInvalid ? "text-lc-loss" : ""}>{formatLapClock(t)}</span>
+          </Line>
+          <Line label={w.last}>
+            {t.lastLapValid === false && t.lastLapTimeMs ? <Icon name="trackLimits" size="xs" label={w.invalid} className="size-3.5 text-lc-loss" /> : null}
+            <span className={t.lastLapValid === false && t.lastLapTimeMs ? "text-lc-loss" : ""}>{formatLapTime(t.lastLapTimeMs)}</span>
+          </Line>
+          <Line label={w.best}>
+            {holdsBest ? <Icon name="time" size="xs" label={w.sessionBest} className="size-3.5 text-lc-best" /> : null}
+            <span className={best ? (holdsBest ? "text-lc-best" : "text-lc-gain") : ""}>{formatLapTime(best)}</span>
+          </Line>
+          <Line label={w.optimal}>{formatLapTime(idealLapMs(t))}</Line>
+
+          {/* Sectors: the time, and how it compares with the best the sector had when the lap started */}
+          {fit.short ? (
+            <div className={`grid h-[27px] grid-cols-3 items-center px-3 ${HAIR}`}>
+              {sectors.map((s, i) => (
+                <span key={i} className="flex items-baseline gap-2">
+                  <span className={s.state === "todo" ? LBL : lbl("text-lc-chalk")}>{w.sectorShort[i]}</span>
+                  <span className={`${NUM} text-[14px] ${s.mark ? MARK_TEXT[s.mark] : s.state === "todo" ? "text-lc-dim" : ""}`}>
+                    {s.state === "todo" ? "--.---" : formatSectorTime(s.ms)}
+                  </span>
                 </span>
-                <span className={`${NUM} text-right text-[14px] ${s.state === "todo" ? "text-lc-dim" : tone}`}>
-                  {s.state === "todo" ? "--.---" : formatSectorTime(s.ms)}
-                </span>
-                <span className={`${NUM} text-right text-[14px] ${s.state === "done" ? tone : "text-lc-slate"}`}>
-                  {s.state === "live" ? w.live : s.deltaS !== null ? formatDeltaFit(s.deltaS) : ""}
-                </span>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className={`grid h-[22px] grid-cols-[44px_1fr_78px_84px] items-center gap-x-2 px-3 ${COLS} ${HAIR}`}>
+                <span className={LBL}>{w.sector}</span>
+                <span />
+                <span className={`${LBL} text-right`}>{w.time}</span>
+                <span className={`${LBL} text-right`}>{w.deltaBest}</span>
               </div>
-            );
-          })}
+              {sectors.map((s, i) => {
+                const tone = s.mark ? MARK_TEXT[s.mark] : "";
+                return (
+                  <div key={i} className={`grid h-[25px] grid-cols-[44px_1fr_78px_84px] items-center gap-x-2 px-3 ${HAIR}`}>
+                    <span className={s.state === "todo" ? LBL : lbl("text-lc-chalk")}>{w.sectorShort[i]}</span>
+                    <span className={`lc-mono text-right text-[10px] leading-none font-extrabold tracking-[0.12em] uppercase ${tone}`}>
+                      {s.mark === "best" ? w.markBest : s.mark === "pb" ? w.markPb : ""}
+                    </span>
+                    <span className={`${NUM} text-right text-[14px] ${s.state === "todo" ? "text-lc-dim" : tone}`}>
+                      {s.state === "todo" ? "--.---" : formatSectorTime(s.ms)}
+                    </span>
+                    <span className={`${NUM} text-right text-[14px] ${s.state === "done" ? tone : "text-lc-slate"}`}>
+                      {s.state === "live" ? w.live : s.deltaS !== null ? formatDeltaFit(s.deltaS) : ""}
+                    </span>
+                  </div>
+                );
+              })}
+            </>
+          )}
         </>
       )}
 
@@ -250,10 +256,10 @@ const LapTiming: React.FC<{ t: CarTelemetry; lapInvalid: boolean; fit: PitWallFi
 
       {/* Track limits and the clock */}
       <div className="grid h-[27px] grid-cols-[62px_1fr_auto_66px] items-center gap-x-2 px-3">
-        <span className={LBL}>{w.limits}</span>
+        <span className={LBL}>{roam ? null : w.limits}</span>
         <span className="flex items-center gap-2">
           <span className={`lc-mono text-[14px] leading-none font-bold tracking-[0.04em] ${limits ? (struck ? "text-lc-caution" : "") : "text-lc-dim"}`}>
-            {limits ? (limits.ladder ? `${limits.ladder.points} / ${limits.ladder.pointsAllowed}` : `${limits.warnings} / ${limits.strikesPerPenalty}`) : NONE}
+            {roam ? null : limits ? (limits.ladder ? `${limits.ladder.points} / ${limits.ladder.pointsAllowed}` : `${limits.warnings} / ${limits.strikesPerPenalty}`) : NONE}
           </span>
           {limits && limits.penaltyS > 0 ? (
             <span className={`${TAG} bg-lc-loss text-lc-void`}>
@@ -457,7 +463,7 @@ const DriverBlock: React.FC<{ t: CarTelemetry; revRange: [number, number]; w: Pi
   const lights = revLights(t.rpm, revRange, REV_COUNT);
   const p = pedalLayers(t);
   const aero = aeroReadout(t);
-  const showAero = (t.f12026?.hasDrs ?? false) && t.overtakingRules !== "none";
+  const showAero = carHasDrs(t);
   return (
     <div role="group" aria-label={w.region.driver}>
       <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-0.5 px-2.5 pt-2" aria-hidden>
@@ -551,7 +557,7 @@ export const PitWallHud: React.FC<HudDesignProps> = ({
 
       {/* Top right: the weather */}
       {rightExtra ? (
-        <div className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
+        <div data-hud-top-right="" className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
           {rightExtra}
         </div>
       ) : null}

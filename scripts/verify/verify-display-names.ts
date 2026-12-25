@@ -184,8 +184,9 @@ const isForbiddenStatsOrAdminTarget = (target: string): boolean =>
   if (CARS.some((c) => c.id === "amg-gt3")) {
     assert.equal(carDisplayName("amg-gt3"), "Mercedes-AMG GT3 Evo");
   }
-  // Preview cars are excluded from CARS and fall back to raw physics ID
-  assert.equal(carDisplayName("lc-gt3"), "lc-gt3");
+  // The LC-GT3 is a listed car where its hosted files are; preview cars are excluded from CARS and fall back to raw
+  // physics ID
+  assert.equal(carDisplayName("lc-gt3"), CARS.some((c) => c.id === "lc-gt3") ? "LC-GT3" : "lc-gt3");
   assert.equal(carDisplayName("ka100"), "ka100");
   console.log(`PASS: carDisplayName matches car-registry across ${physicsIds.length} car/physics IDs`);
 }

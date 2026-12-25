@@ -1,0 +1,79 @@
+[package]
+name = "lc-desktop"
+description = "LibreCorsa desktop launcher and native sidecar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "librecorsa"
+path = "src/main.rs"
+
+[features]
+default = []
+# DualSense HD haptics (lc-input's cpal endpoint), which nothing here uses yet. Off by default: Linux builds of it need
+# the target's ALSA development files, so a cross-build from another OS can't take it
+audio = ["lc-input/audio"]
+
+[dependencies]
+lc-math = { path = "../lc-math" }
+lc-sim = { path = "../lc-sim" }
+lc-ai = { path = "../lc-ai" }
+lc-input = { path = "../lc-input", default-features = false }
+rayon = "1.12"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { version = "1.47", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs", "io-util"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+base64 = "0.22"
+dirs = "6"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# HTTP(S) to the site: the mirror, /api, the converter's tools and the updates. TLS is rustls on pure-Rust crypto
+# (graviola, else RustCrypto on CPUs graviola can't use), so every target cross-checks without a C compiler
+hyper = { version = "1", features = ["client", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
+http-body-util = "0.1"
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "webpki-roots", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-graviola = "0.4"
+graviola = "0.4"
+rustls-rustcrypto = "=0.1.0-pre.0"
+getrandom = "0.3"
+# Archives, read in pure Rust: mods and imports (.zip, .7z, .rar), the converter's tools and updates (.zip, .tar.gz)
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
+rar-reader = "0.1"
+tar = { version = "0.4", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+# Updates are signed with Ed25519 (launcher/update-key.pub)
+ed25519-dalek = "2"
+# Steam's shortcut ids
+crc32fast = "1"
+# Free space before moving the data folder
+fs4 = { version = "0.13", default-features = false, features = ["sync"] }
+
+[target.'cfg(unix)'.dependencies]
+# Whether a process runs (signal 0), safely
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The game's window brought to the front when LibreCorsa is started again: the browser's app activated by its process
+# (NSRunningApplication, a safe call in these bindings)
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSRunningApplication"] }
+
+[target.'cfg(windows)'.dependencies]
+# Safe Win32 calls: the game's window brought to the front when LibreCorsa is started again, and librecorsa:// links
+# registered for this user (HKEY_CURRENT_USER). Pure Rust bindings, so the Windows build cross-checks from any OS
+winsafe = { version = "0.0.29", default-features = false, features = ["user", "advapi"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"
+# The tests write .7z archives
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress"] }
+
+[lints]
+workspace = true

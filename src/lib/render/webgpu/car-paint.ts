@@ -211,10 +211,13 @@ function own<T>(name: string, init: T, type: string): THREE.Node {
   }) as unknown as THREE.Node;
 }
 
-/** The drawn material's car's atlas, sampled at `at` (`tile`: the instanced pool's livery sheet tile, offset and scale) */
+/**
+ * The drawn material's car's atlas, sampled at `at` (`tile`: the instanced pool's livery sheet tile, offset and scale;
+ * a negative width marks a livery that draws its wing in its own panel, pool-livery.ts)
+ */
 function atlas(name: string, at: V2, tile?: V4): V3 {
   const blankAtlas = placeholderTexture([255, 255, 255, 255], THREE.SRGBColorSpace);
-  const uv = tile ? (tile.xy.add(at.mul(tile.zw)) as unknown as V2) : at;
+  const uv = tile ? (tile.xy.add(at.mul(vec2(abs(tile.z), tile.w))) as unknown as V2) : at;
   const node = texture(blankAtlas, uv).onObjectUpdate(({ material }) => {
     const s = surfaces.get(material as THREE.Material);
     return (s?.shared[name].value as THREE.Texture | undefined) ?? blankAtlas;
@@ -329,14 +332,13 @@ registerNodePatch("f1-livery", (material, ...args) => {
       const sideO = select(onEndplate, fwOrigin, select(isLeft, lO, rO)) as unknown as V2;
       const sideS = select(onEndplate, fwS, select(isLeft, lS, rS)) as unknown as V2;
       const colSide0 = atlas("uLiveryAtlas", atlasClamp(sideUv, sideO, sideS, pad), tile);
-      // The halo's inner faces take the top view's colour
-      const haloInner = lp.y
+      // The halo's inner and front faces take the top view's colour
+      const onHalo = lp.y
         .greaterThan(halo.yMin)
         .and(lp.z.greaterThan(halo.zMin))
         .and(lp.z.lessThan(halo.zMax))
-        .and(abs(lp.x).lessThan(halo.absXMax))
-        .and(ln.x.mul(lp.x).lessThan(0.0));
-      const colSide = select(haloInner, colTop, colSide0) as unknown as V3;
+        .and(abs(lp.x).lessThan(halo.absXMax));
+      const colSide = select(onHalo.and(ln.x.mul(lp.x).lessThan(0.0)), colTop, colSide0) as unknown as V3;
       // 3) Rear or front face
       const rear = ln.z.lessThan(0.0);
       const uvRear = vec2(float(rf.xMax).sub(lp.x).div(rf.xSpan), float(rf.yMax).sub(lp.y).div(rf.ySpan));
@@ -349,7 +351,7 @@ registerNodePatch("f1-livery", (material, ...args) => {
         tile
       );
       const midCar = smoothstep(rf.midCarZFrom, rf.midCarZTo, lp.z).mul(smoothstep(rf.midCarYFrom, rf.midCarYTo, lp.y));
-      const colEnd = select(rear, mix(colEnd0, colTop, midCar), colEnd0) as unknown as V3;
+      const colEnd = select(rear, mix(colEnd0, colTop, midCar), select(onHalo, colTop, colEnd0)) as unknown as V3;
       // Sharp tri-orthographic weights
       const wx = pow(abs(ln.x), w.xPower);
       const wy = pow(max(ln.y, 0.0).add(max(ln.y.negate(), 0.0).mul(w.yNegScale)), w.yPower);
@@ -360,7 +362,11 @@ registerNodePatch("f1-livery", (material, ...args) => {
         .and(abs(lp.x).lessThan(w.rearWingAbsXMax))
         .and(ln.z.lessThan(w.rearWingNzMax));
       const wz = select(rearWing, max(wz0, w.rearWingWzMin), wz0);
-      const livCol = colTop.mul(wy).add(colSide.mul(wx)).add(colEnd.mul(wz)).div(max(wx.add(wy).add(wz), 1e-4)) as unknown as V3;
+      const blend = colTop.mul(wy).add(colSide.mul(wx)).add(colEnd.mul(wz)).div(max(wx.add(wy).add(wz), 1e-4));
+      // The front wing's flaps, where they look up, take the top view's colour
+      const besideNose = lp.z.greaterThan(fw.zMinTrigger).and(abs(lp.x).greaterThan(p.fwFlap.absXMin));
+      const flapTop = select(besideNose, smoothstep(p.fwFlap.nyFrom, p.fwFlap.nyTo, ln.y), 0.0);
+      const livCol = mix(blend, colTop, flapTop) as unknown as V3;
       const enabled = (liv ? liv.x : own("uLiveryEnabled", 0, "float")) as unknown as F;
       const strength = (liv ? liv.y : own("uLiveryCarbonStrength", 0, "float")) as unknown as F;
       finishLivery(self, enabled, livCol, lp, nrmRaw, { from: p.carbon.smoothFrom, to: p.carbon.smoothTo }, strength);
@@ -378,6 +384,8 @@ interface PortedVariant {
   wingMinY: number | null;
   hoodWyMul: number;
   flipBackfacing: boolean;
+  /** Reads the profile's wing panel for a livery that asks for it (`CarSkin.wingPanel`; the ported shader's only) */
+  wingPanel?: boolean;
 }
 
 registerNodePatch("ported-livery", (material, ...args) => {
@@ -404,7 +412,17 @@ registerNodePatch("ported-livery", (material, ...args) => {
       // 1) Top
       const uvTop = vec2(lp.z.sub(min.z).div(span.z), maxB.x.sub(lp.x).div(span.x)) as unknown as V2;
       const [tO, tS] = rect(p.panels.top, s);
-      const colTop = atlas(`${v.prefix}Atlas`, atlasClamp(uvTop, tO, tS, pad), tile);
+      const wingMinY = v.wingMinY === null ? (u("WingMinY", 0, "float") as unknown as F) : float(v.wingMinY);
+      const wing = lp.z.lessThan(u("WingRearZ", 0, "float") as unknown as F).and(lp.y.greaterThan(wingMinY));
+      let atTop = atlasClamp(uvTop, tO, tS, pad);
+      if (v.wingPanel) {
+        // A livery that draws its rear wing in the profile's wing panel: the wing reads it, not the boot lid's texels below
+        const panel = u("WingPanel", new THREE.Vector4(), "vec4") as unknown as V4;
+        const on = (tile ? tile.z.lessThan(0.0) : (u("WingPanelOn", 0, "float") as unknown as F).greaterThan(0.5)).and(wing);
+        const uvWing = vec2(uvTop.y, lp.z.sub(min.z).div(max((u("WingRearZ", 0, "float") as unknown as F).sub(min.z), 0.001))) as unknown as V2;
+        atTop = select(on, atlasClamp(uvWing, panel.xy as unknown as V2, panel.zw as unknown as V2, pad), atTop) as unknown as V2;
+      }
+      const colTop = atlas(`${v.prefix}Atlas`, atTop, tile);
       // 2) Left (+X) or right (-X)
       const sideV = maxB.y.sub(lp.y).div(span.y).toVar();
       const isLeft = ln.x.greaterThanEqual(0.0);
@@ -437,8 +455,6 @@ registerNodePatch("ported-livery", (material, ...args) => {
         .and(ln.y.greaterThan(w.hoodNyMin));
       const wy1 = select(hood, wy0.mul(v.hoodWyMul), wy0);
       // The rear wing: mainplane top / rear and endplate sides crisp
-      const wingMinY = v.wingMinY === null ? (u("WingMinY", 0, "float") as unknown as F) : float(v.wingMinY);
-      const wing = lp.z.lessThan(u("WingRearZ", 0, "float") as unknown as F).and(lp.y.greaterThan(wingMinY));
       const mainplane = wing.and(abs(lp.x).lessThan(w.wingAbsXMax));
       const facesRear = ln.z.lessThan(w.wingRearNzMax);
       const wz = select(mainplane.and(facesRear), max(wz0, w.wingMainMinWeight), wz0);

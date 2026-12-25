@@ -2,23 +2,18 @@
   "screen": {
     "title": "Ajustes",
     "dialogLabel": "Ajustes",
-    "detailLabel": "Cuántos ajustes mostrar",
-    "simple": "Simple",
-    "advanced": "Avanzado",
     "close": "Cerrar",
     "categoriesLabel": "Categorías de ajustes",
     "sectionsLabel": "Secciones de {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "No hay ajustes avanzados en esta página",
-    "moreInAdvanced": "Más ajustes en Avanzado",
-    "steeringInAdvanced": "La ayuda de dirección está en Avanzado",
     "categories": {
       "driving": "Conducción",
       "controls": "Controles",
       "ffb": "Force feedback",
       "display": "Pantalla",
       "audio": "Audio",
-      "profile": "Perfil y datos"
+      "profile": "Perfil y datos",
+      "wheel": "Volante y FFB"
     },
     "tabs": {
       "driving": {
@@ -40,6 +35,7 @@
         "hud": "HUD",
         "camera": "Cámara",
         "interface": "Interfaz",
+        "desktop": "Aplicación de escritorio",
         "screens": "Pantallas"
       },
       "audio": {
@@ -56,10 +52,17 @@
       "change": "Cambiar",
       "tabs": "Pestañas",
       "resetRow": "Restablecer fila",
-      "showAdvanced": "Mostrar avanzados",
-      "showSimple": "Mostrar simples",
       "back": "Atrás"
-    }
+    },
+    "search": "Buscar ajustes",
+    "instruments": "Instrumentos",
+    "timing": "Tiempos y datos",
+    "presentation": "Presentación de la carrera",
+    "performance": "Rendimiento",
+    "imageQuality": "Calidad de imagen",
+    "steeringPedals": "Dirección y pedales",
+    "desktopLayouts": "Diseños de escritorio",
+    "touchHud": "HUD táctil"
   },
   "field": {
     "resetRow": "Restablecer {setting} al valor predeterminado",
@@ -67,8 +70,7 @@
     "resetTitle": "¿Restablecer {card}?",
     "resetConfirm": "Restablecer",
     "resetBody": "Restablece {what} a los valores predeterminados.",
-    "resetBodyDefault": "Restablece estos ajustes a los valores predeterminados.",
-    "showAdvanced": "Mostrar avanzados"
+    "resetBodyDefault": "Restablece estos ajustes a los valores predeterminados."
   },
   "values": {
     "off": "Desactivado",
@@ -82,7 +84,16 @@
     "triggerPedals": "Requiere pedales en los gatillos",
     "touchScreen": "Requiere una pantalla táctil",
     "mouseSteer": "Requiere la dirección con mouse",
-    "mousePedals": "Requiere los pedales con mouse"
+    "mousePedals": "Requiere los pedales con mouse",
+    "keysAndTouchButtons": "Solo con teclas y botones táctiles",
+    "carsOwnAids": "No con TC y ABS «{preset}»",
+    "tcOff": "Funciona con el TC apagado",
+    "absOff": "Funciona con el ABS apagado",
+    "tcOrAbsOff": "Funciona con el TC o el ABS apagado",
+    "needsPedalHelp": "Requiere {throttle} o {brake}",
+    "padStickOnly": "Solo para el stick del gamepad",
+    "phoneTiltSteers": "Dirige la inclinación del teléfono",
+    "needsPadAssist": "Requiere {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +203,14 @@
       "hint": "Maneja el embrague por ti, así el motor nunca se apaga · Desactivado: embrague manual. Los autos de carreras antiguos con pedal de embrague se apagan cada vez que te detienes con una marcha puesta sin pisarlo",
       "off": {
         "gearbox": "Requiere cambio manual",
-        "wheel": "Asigna el embrague en Controles > Volante",
+        "wheel": "Asigna el embrague en Volante y FFB > Volante",
         "controller": "Asigna el embrague en Controles > Gamepad",
         "touch": "No disponible con controles táctiles",
         "keyboard": "Asigna el embrague en Controles > Teclado"
       },
       "overridden": {
         "gearbox": "Anulado temporalmente (requiere cambio manual); actívalo para restaurar el valor predeterminado",
-        "wheel": "Anulado temporalmente (asigna el embrague en controles > volante); actívalo para restaurar el valor predeterminado",
+        "wheel": "Anulado temporalmente (asigna el embrague en Volante y FFB > Volante); actívalo para restaurar el valor predeterminado",
         "controller": "Anulado temporalmente (asigna el embrague en controles > gamepad); actívalo para restaurar el valor predeterminado",
         "touch": "Anulado temporalmente (no disponible con controles táctiles); actívalo para restaurar el valor predeterminado",
         "keyboard": "Anulado temporalmente (asigna el embrague en controles > teclado); actívalo para restaurar el valor predeterminado"
@@ -207,7 +218,7 @@
     },
     "gamepadAssist": {
       "label": "Ayuda de dirección del gamepad",
-      "hint": "Limita el giro al agarre del neumático delantero y corrige los derrapes"
+      "hint": "Limita el giro al agarre del neumático delantero y corrige los derrapes. Apagada: solo menos giro cuanto más rápido vas"
     },
     "exitAssist": {
       "label": "Ayuda de acelerador",
@@ -216,9 +227,6 @@
     "brakeAssist": {
       "label": "Ayuda de freno",
       "hint": "Modula el freno al bloquear (teclado, ABS desactivado)"
-    },
-    "realism": {
-      "label": "Realismo de la simulación"
     },
     "launch": {
       "label": "Arranque"
@@ -283,6 +291,10 @@
     "steerReturnS": {
       "label": "Retorno de dirección"
     },
+    "steerSensitivity": {
+      "label": "Sensibilidad de dirección",
+      "hint": "Un valor más bajo gira con más suavidad al tocar una tecla"
+    },
     "halfThrottle": {
       "label": "Medio acelerador"
     },
@@ -309,8 +321,17 @@
       "label": "Curva del acelerador",
       "hint": "Más de 1 suaviza entradas bajas"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Curva del freno",
+      "hintCar": "Ajustada a los frenos de este auto",
+      "hintStandard": "La curva estándar para todos los autos",
+      "options": {
+        "car": "Del auto",
+        "custom": "Personalizada"
+      }
+    },
+    "brakeGamma": {
+      "label": "Curva del freno personalizada",
       "hint": "Más de 1 suaviza frenadas suaves"
     },
     "stickPedalDeadzone": {
@@ -512,18 +533,22 @@
     "quality": {
       "label": "Calidad",
       "options": {
+        "verylow": "Muy baja",
         "low": "Baja",
         "medium": "Media",
         "high": "Alta",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Personalizado"
       },
       "details": {
+        "verylow": "Menos en pantalla, sin efectos de pantalla",
         "low": "Sin sombras ni bloom, menor resolución",
         "medium": "Sombras, sin bloom",
         "mediumTouch": "Sombras, sin bloom ni MSAA",
         "high": "Efectos completos",
         "highTouch": "Efectos completos salvo MSAA",
-        "ultra": "Los efectos de Alta con WebGPU"
+        "ultra": "Los efectos de Alta con WebGPU",
+        "custom": "Ajusta cada función tú mismo"
       },
       "weakHigh": "Este chip gráfico mueve Alta con lentitud: le va mejor Baja.",
       "weakUltra": "Este chip gráfico mueve Ultra con lentitud: le va mejor Baja.",
@@ -550,15 +575,21 @@
     },
     "sharpen": {
       "label": "Nitidez",
-      "hint": "Realza bordes y asfalto tras el escalado"
+      "hint": "Realza bordes y asfalto tras el escalado",
+      "offVeryLow": "No disponible en Muy baja"
     },
     "fpsCap": {
       "label": "Tasa de fotogramas",
       "hint": "Sin límite sigue la frecuencia de tu pantalla. 30 fps reduce el calor en dispositivos móviles",
       "options": {
         "full": "Sin límite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personalizado"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Límite personalizado",
+      "hint": "Se ve más estable un límite que divida exactamente la frecuencia de tu pantalla, como 72 o 48 en una de 144 Hz."
     },
     "autoQuality": {
       "label": "Calidad automática",
@@ -573,8 +604,8 @@
       "off": "Requiere calidad automática activada"
     },
     "driverBody": {
-      "label": "Cuerpo del piloto",
-      "hint": "En las vistas desde dentro del auto. Desde fuera, en las repeticiones y en la TV de pista, el piloto siempre se ve."
+      "label": "Manos del piloto",
+      "hint": "Muestra las manos y los brazos del piloto en el volante en las vistas desde dentro del auto. Desde fuera, en las repeticiones y en la TV de pista, el piloto siempre se ve."
     },
     "carMirrors": {
       "label": "Retrovisores",
@@ -615,6 +646,22 @@
     "raceEventCards": {
       "label": "Tarjetas de eventos de carrera",
       "hint": "En carreras con IA: una tarjeta del piloto cuando un auto gana, toma el liderato, marca la vuelta más rápida, para en boxes o abandona, y una franja sobre una lucha cerrada con su pronóstico."
+    },
+    "noticeSize": {
+      "label": "Avisos de carrera",
+      "hint": "Compacto muestra los avisos de límites de pista, banderas y sanciones en una sola línea fina, sin la línea de detalle.",
+      "options": {
+        "full": "Completo",
+        "compact": "Compacto"
+      }
+    },
+    "raceMessages": {
+      "label": "Mensajes de carrera",
+      "hint": "Solo sanciones oculta los avisos de bandera amarilla y verde, «Pista libre» y el aviso de salida de pista. Las sanciones, advertencias, banderas azules y descalificaciones siempre se muestran.",
+      "options": {
+        "all": "Todos",
+        "penalties": "Solo sanciones"
+      }
     },
     "boardWidget": {
       "label": "Clasificación de vueltas",
@@ -668,6 +715,11 @@
         "natural": "Natural",
         "static": "Fijo"
       }
+    },
+    "haloPillar": {
+      "label": "Pilar del halo",
+      "hint": "El pilar que tienes delante en las vistas a bordo del LC26 y el LC25",
+      "offCar": "Solo LC26 y LC25"
     },
     "wheelScreen": {
       "label": "Pantalla del volante",
@@ -774,6 +826,29 @@
     "replayMusic": {
       "label": "Música de resultados y repetición"
     },
+    "uiSound": {
+      "label": "Sonidos de interfaz",
+      "hint": "Sonidos suaves al moverte por los menús. Nunca mientras conduces.",
+      "off": "Los sonidos de interfaz están desactivados"
+    },
+    "uiSoundSet": {
+      "label": "Conjunto de sonidos",
+      "options": {
+        "felt": "Piano suave",
+        "desk": "Escritorio",
+        "marimba": "Marimba",
+        "synth": "Sintetizador"
+      },
+      "details": {
+        "felt": "Un piano vertical real, tocado con suavidad",
+        "desk": "Toques, clics e interruptores, sin notas",
+        "marimba": "Una marimba real con baquetas suaves",
+        "synth": "Campanas de cristal suaves, creadas por el propio juego"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Volumen de la interfaz"
+    },
     "autoUpload": {
       "label": "Subir mejores vueltas automáticamente"
     },
@@ -844,7 +919,8 @@
     },
     "radialBlur": {
       "label": "Desenfoque radial",
-      "hint": "Desenfoca los bordes de la imagen desde el centro hacia fuera a alta velocidad."
+      "hint": "Desenfoca los bordes de la imagen desde el centro hacia fuera a alta velocidad.",
+      "offVeryLow": "No disponible en Muy baja"
     },
     "cameraShake": {
       "label": "Vibración de cámara",
@@ -881,9 +957,15 @@
       "label": "Eventos de entrada del mando",
       "hint": "Lee los mandos con los eventos de entrada de Chrome cuando los tiene (tras un flag o prueba). Mismos valores, a veces más recientes."
     },
-    "showFps": {
-      "label": "Contador de fotogramas",
-      "hint": "Fotogramas por segundo en la esquina superior derecha mientras conduces"
+    "perfOverlay": {
+      "label": "Indicador de rendimiento",
+      "hint": "Fotogramas por segundo y tiempo por fotograma mientras conduces; Medio añade una gráfica y Avanzado muestra en qué se va el tiempo",
+      "options": {
+        "off": "No",
+        "basic": "Básico",
+        "medium": "Medio",
+        "advanced": "Avanzado"
+      }
     },
     "gtLike": {
       "order": {
@@ -1155,6 +1237,69 @@
         "label": "Navegación de curvas",
         "hint": "Sector actual, número y nombre de la curva, y pendiente de la pista."
       }
+    },
+    "screenEffects": {
+      "label": "Efectos de pantalla",
+      "hint": "Desactivados dibuja directo a la pantalla: sin suavizado, cielo detallado ni resplandor",
+      "ultra": "Siempre activos en Ultra",
+      "views": "Siempre activos con tres pantallas y VR",
+      "needed": "Requiere efectos de pantalla"
+    },
+    "smoothing": {
+      "label": "Suavizado de bordes",
+      "options": {
+        "basic": "Básico",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Sombras",
+      "hint": "Las formas de sombra de los coches cambian con el próximo circuito",
+      "options": {
+        "off": "No",
+        "hard": "Duras",
+        "soft": "Suaves"
+      }
+    },
+    "sky": {
+      "label": "Cielo y nubes",
+      "options": {
+        "simple": "Simple",
+        "real": "Cielo real",
+        "clouds": "Nubes detalladas"
+      }
+    },
+    "reflections": {
+      "label": "Reflejos de los coches",
+      "options": {
+        "off": "No",
+        "medium": "Medios",
+        "high": "Altos"
+      }
+    },
+    "glow": {
+      "label": "Resplandor y sombreado",
+      "hint": "El sombreado oscurece los rincones; el resplandor ilumina lo brillante",
+      "options": {
+        "off": "No",
+        "shading": "Sombreado",
+        "on": "Ambos"
+      }
+    },
+    "crowds": {
+      "label": "Público y comisarios",
+      "hint": "Gente en las gradas y en los puestos de comisarios"
+    },
+    "trackside": {
+      "label": "Detalle junto a la pista",
+      "hint": "Mínimo reduce al momento los árboles y lo que rodea la pista. Al subirlo, eso vuelve con el próximo circuito que cargues.",
+      "options": {
+        "minimum": "Mínimo",
+        "low": "Bajo",
+        "medium": "Medio",
+        "high": "Alto"
+      }
     }
   },
   "driving": {
@@ -1225,10 +1370,15 @@
       "ultraLeaving": "Todavía en Ultra",
       "ultraLeavingHint": "Cambiar ahora reinicia esta sesión con WebGL.",
       "ultraLeavingLater": "El nuevo nivel empieza con WebGL al salir del coche.",
+      "graphicsWaiting": "Los gráficos esperan para cambiar",
+      "graphicsWaitingHint": "Cambiar ahora reinicia esta sesión con el nuevo ajuste.",
+      "graphicsWaitingLater": "El nuevo ajuste empieza al salir del coche.",
       "switchNow": "Cambiar ahora",
       "ultraOnWebGL": "Ultra funciona como Alta",
       "ultraOnWebGLHint": "WebGPU falló hace poco en este navegador, así que el juego dibuja con WebGL.",
-      "tryAgain": "Reintentar"
+      "tryAgain": "Reintentar",
+      "customTitle": "Gráficos personalizados",
+      "customHint": "Parte de {preset}. La calidad automática aún puede bajarlos."
     },
     "hud": {
       "title": "Qué muestra el HUD",
@@ -1285,8 +1435,105 @@
       "extraDescription": "Widgets opcionales de ingeniería para fuerza G, presión de neumáticos, carga de ruedas, suspensión, potencia híbrida y pit stops."
     }
   },
+  "desktop": {
+    "window": "Ventana",
+    "windowNote": "Cómo abre su ventana la aplicación de escritorio. Los cambios se aplican la próxima vez que se abra.",
+    "mode": "Modo de ventana",
+    "modeHint": "La pantalla completa es una ventana sin bordes que cubre toda la pantalla: Chromium no tiene pantalla completa exclusiva.",
+    "modes": {
+      "windowed": "En ventana",
+      "maximized": "Maximizada",
+      "fullscreen": "Pantalla completa"
+    },
+    "screen": "Pantalla",
+    "screenHint": "La pantalla en la que se abre la ventana.",
+    "screenAsk": "Para mostrar tus pantallas, el navegador pregunta una vez si LibreCorsa puede verlas.",
+    "screenDenied": "Se rechazó el acceso a tus pantallas, así que aquí no se puede elegir una pantalla.",
+    "screenFind": "Buscar pantallas",
+    "screenAuto": "Automática",
+    "screenMain": "principal",
+    "screenSaved": "Pantalla guardada",
+    "screenNumber": "Pantalla {number}",
+    "uncapped": "Tasa de fotogramas sin límite",
+    "uncappedHint": "Dibuja tantos fotogramas como pueda la GPU, sin VSync. Consume más energía y la imagen puede presentar cortes (tearing).",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Inicia Chrome con WebGPU, que usa la calidad Ultra. Chrome en Linux lo tiene desactivado por defecto.",
+    "fixedByOption": "Definido por una opción de línea de comandos en este inicio.",
+    "restartLabel": "Reiniciar la ventana para aplicar",
+    "restartHint": "Cierra la ventana y la vuelve a abrir con estos ajustes.",
+    "restartPending": "Guardado. Reinicia la ventana para aplicarlo.",
+    "restartNoWindow": "El juego está abierto en tu navegador predeterminado, así que la aplicación no puede volver a abrirlo. Los cambios se aplican en el próximo inicio.",
+    "restart": "Reiniciar ventana",
+    "restartTitle": "¿Reiniciar la ventana?",
+    "restartBody": "La ventana se cierra y se vuelve a abrir con estos ajustes. Termina la sesión o la sala en curso.",
+    "notNow": "Ahora no",
+    "restartFailed": "No se pudo reiniciar la ventana: {error}",
+    "saveFailed": "No se pudo guardar: {error}",
+    "ffb": "Force feedback",
+    "ffbNote": "Para un volante cuyo force feedback controla la propia aplicación de escritorio (el Estado lo indica).",
+    "playout": "Force feedback a 500 Hz",
+    "playoutHint": "Envía al volante la fuerza de cada paso de la física, 500 veces por segundo, en lugar de la más reciente de cada fotograma: más detalle, alrededor de un fotograma más tarde. Todavía lo estoy probando, así que empieza desactivado.",
+    "matchRotation": "Igualar la rotación de la dirección del coche",
+    "matchRotationHint": "Cuando la dirección del coche gira menos que tu volante, tu volante se detiene donde se detiene el del coche, y tu propia rotación vuelve después de conducir. La dirección sigue igual de rápida. Volantes Logitech clásicos: G25, G27, G29, G923 para PlayStation, Driving Force GT.",
+    "matchRotationNow": "Tu volante está ahora en los {deg}° del coche.",
+    "telemetry": "Registros de telemetría",
+    "telemetryNote": "Cada stint que conduces se guarda como un registro de MoTeC i2 (archivos .ld y .ldx) en Documentos/LibreCorsa/Telemetry.",
+    "telemetrySave": "Guardar registros de telemetría",
+    "telemetrySaveHint": "Un stint va desde que arrancas hasta el pit lane, hasta que dejas la sesión o cierras la aplicación. Velocidad, controles, neumáticos y suspensión 100 veces por segundo; la fuerza del volante, 500 veces por segundo. Tu nombre de perfil solo se incluye si lo elegiste tú.",
+    "telemetryFolder": "Carpeta de telemetría",
+    "telemetryFolderHint": "Abre un registro en MoTeC i2 u otra herramienta que lea archivos .ld.",
+    "telemetryLast": "Último guardado: {file}",
+    "telemetryOpen": "Abrir carpeta",
+    "telemetryOpenFailed": "No se pudo abrir la carpeta: {error}",
+    "offline": "Jugar sin conexión",
+    "offlineNote": "Guarda todos los coches, circuitos y la música en este equipo para que puedas jugar sin conexión. Lo que ya has cargado se guarda de todos modos.",
+    "offlineAll": "Descargar todo",
+    "offlineAllHint": "Deja LibreCorsa abierto mientras descarga. Si lo cierras, Descargar todo continúa la próxima vez.",
+    "offlineListing": "Preparando la lista de archivos…",
+    "offlineChecking": "Comprobando {done} de {total} archivos",
+    "offlineDownloading": "Descargado {done} de {total}",
+    "offlineDone": "Está todo descargado.",
+    "offlineSomeFailed": "{count, plural, one {No se pudo descargar # archivo.} other {No se pudieron descargar # archivos.}}",
+    "offlineCancelled": "Cancelado. Lo descargado se conserva.",
+    "offlineUnreachable": "Detenido: no se puede acceder al sitio. Vuelve a intentarlo cuando tengas conexión.",
+    "offlineNoSpace": "No hay espacio suficiente. La descarga necesita {size} y deja al menos {keep} libres. El disco tiene {free} libres.",
+    "offlineDiskFailed": "Detenido: no se pudieron guardar los archivos en el disco.",
+    "offlineStartedOffline": "LibreCorsa se inició sin conexión, así que no se descarga nada.",
+    "offlineUnread": "No se pudieron leer algunas listas de archivos. Vuelve a usar Descargar todo para obtener el resto.",
+    "offlineCancel": "Cancelar",
+    "offlineResume": "Reanudar",
+    "offlineKept": "Contenido descargado",
+    "offlineKeptSize": "{size} en este equipo",
+    "offlineKeptNone": "Aún no hay nada descargado",
+    "offlineRemove": "Eliminar el contenido descargado",
+    "offlineBusy": "Espera a que termine la descarga o cancélala.",
+    "offlineConfirmTitle": "¿Descargar {size}?",
+    "offlineConfirmLabel": "Descargar",
+    "offlineConfirm": "{files, plural, one {# archivo} other {# archivos}}. El disco tiene {free} libres y al menos {keep} quedan libres.",
+    "offlineRemoveTitle": "¿Eliminar el contenido descargado?",
+    "offlineRemoveBody": "Esto libera {size}. Tus partidas guardadas, ajustes y mods se conservan. Los coches y circuitos se vuelven a descargar cuando los uses.",
+    "offlineFailed": "No funcionó: {error}",
+    "status": "Estado",
+    "physics": "Física",
+    "physicsState": {
+      "native2k": "V4, nativa, todos los autos a 2 kHz",
+      "native": "V4, nativa",
+      "wasm": "V4 en el navegador (WebAssembly)",
+      "page": "La propia del juego, en el navegador",
+      "notYet": "Se muestra después de la primera salida a pista"
+    },
+    "wheel": "Volante",
+    "wheelState": {
+      "none": "No se encontró ningún volante",
+      "native": "{device}, force feedback nativo",
+      "notNative": "{device}, force feedback nativo desactivado",
+      "busy": "{device} está en uso por otro programa"
+    },
+    "version": "Versión"
+  },
   "audio": {
     "sound": "Sonido",
+    "interfaceSound": "Sonidos de interfaz",
     "music": "Música",
     "musicSource": "Toda la música son grabaciones clásicas de dominio público (CC0 u obras del gobierno de EE. UU.), así que puedes dejarla puesta en streams y videos. Los controles automáticos de derechos de autor aún pueden confundir una pieza con otra grabación de la misma obra.",
     "menuTracks": "Temas del menú",
@@ -1403,7 +1650,20 @@
       "dataProblemNotWritable": "No puedo escribir en esa carpeta. Elige otra o comprueba sus permisos.",
       "dataProblemHasData": "Esa carpeta ya contiene datos de LibreCorsa. Úsala tal como está o elige una carpeta vacía para mover los tuyos.",
       "dataProblemNotEmpty": "Esa carpeta ya tiene archivos. Tus datos solo pueden moverse a una carpeta vacía o nueva, pero puedes empezar de cero ahí.",
-      "dataProblemNoSpace": "Esa unidad tiene {free} libres y tus datos ocupan {need}."
+      "dataProblemNoSpace": "Esa unidad tiene {free} libres y tus datos ocupan {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Actividad en Discord",
+        "discordHint": "Tu perfil de Discord muestra el circuito, el auto y la sesión mientras conduces. Tu nombre y tu cuenta nunca se envían.",
+        "joinLabel": "Mostrar un botón para unirse en mi perfil de Discord",
+        "joinHint": "Cualquiera que vea tu perfil de Discord podrá unirse desde ahí a tu sala en línea. Solo para una sala sin contraseña, nunca en modo streamer ni mientras eres espectador.",
+        "joinNeedsPresence": "Activa primero Actividad en Discord.",
+        "files": "Tus archivos",
+        "filesLabel": "Carpeta de LibreCorsa",
+        "filesHint": "Las capturas de pantalla, los clips de repetición, las vueltas fantasma, los setups y los resultados de carrera se guardan en Documentos/LibreCorsa.",
+        "openFolder": "Abrir carpeta",
+        "openFailed": "No se pudo abrir la carpeta: {error}"
+      }
     }
   },
   "hudPicker": {
@@ -1440,7 +1700,8 @@
       "createHint": "No hace falta otro método de inicio de sesión",
       "create": "Crear",
       "needsBrowserCode": "Iniciar sesión con {providers} requiere un navegador. Inicia sesión en librecorsa.org/account, elige Mostrar un código y escríbelo aquí.",
-      "needsBrowser": "Iniciar sesión con {providers} requiere un navegador."
+      "needsBrowser": "Iniciar sesión con {providers} requiere un navegador.",
+      "ageNote": "Las cuentas son para jugadores de 13 años o más (o la edad mínima de consentimiento digital en tu país)."
     },
     "signedIn": {
       "yourAccount": "Tu cuenta",

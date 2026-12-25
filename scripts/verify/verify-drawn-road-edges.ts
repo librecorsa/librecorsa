@@ -8,7 +8,7 @@
  *    it), the taxiway into Bentley and Bacharach's exit (its width onto the grass past the edge), and Barbagallo's Novus
  *    Corner exit (the side lane past the raised divider): the AI's usable road
  *    (`lateralRangeAt`) of the F1 car and the GT3 keeps the car's outer tyres on the drawn road, and so do the F1 and
- *    GT3 racing lines written there.
+ *    GT3 racing lines written there. V4's AI track and line (v4-field-link.ts) end inside the drawn road there too.
  *
  *   npx tsx scripts/verify/verify-drawn-road-edges.ts
  */
@@ -17,6 +17,7 @@ import { DRAWN_EDGE_STEP_M, DRAWN_ROAD_EDGES, drawnRoadRangeAt } from '../../src
 import { aiLineOffsetM } from '../../src/lib/sim/speed-profile';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
+import { aiTrackJson, fieldLine } from '../../src/lib/v4-field-link';
 import type { RacingLineId, VehicleModelId } from '../../src/types/f1';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 import { hasFile, noteSkip } from '../lib/hosted-files';
@@ -82,6 +83,27 @@ for (const [id, stretches] of Object.entries(DRAWN_ROAD_EDGES)) {
   setActiveTrack(id, JSON.parse(readFileSync(data, 'utf8')) as RawTrackJson);
   const track = getActiveTrackData(1200);
   const root = loadGlbGeometry(model);
+  // V4's road has one width a sample, and its driver keeps a car's middle 1.1 m inside it
+  const ai = JSON.parse(aiTrackJson(track)) as { samples: { p: [number, number, number]; w: number }[] };
+  for (const { line } of CARS) {
+    const out = fieldLine(track, line);
+    for (const st of stretches) {
+      let road = Infinity;
+      let middle = Infinity;
+      ai.samples.forEach(({ p, w }, i) => {
+        const s = out[i * 2];
+        if (s < st.from || s > st.to) return;
+        const smp = track.getSampleAtDistance(s);
+        const centre = (p[0] - smp.position.x) * smp.binormal.x + (p[2] - smp.position.z) * smp.binormal.z;
+        const drawn = drawnRoadRangeAt(id, s, track.totalLengthM, smp.width / 2)!;
+        const edge = st.side > 0 ? drawn[1] : drawn[0];
+        road = Math.min(road, st.side * (edge - centre) - w / 2);
+        middle = Math.min(middle, st.side * (edge - centre - out[i * 2 + 1]));
+      });
+      check(`${id} ${st.from}-${st.to}: V4's road ends inside the drawn edge (${line})`, road >= 0, `${road.toFixed(2)} m inside at the closest`);
+      check(`${id} ${st.from}-${st.to}: V4's ${line} line keeps a car's middle 1.1 m inside it`, middle >= 1.1, `${middle.toFixed(2)} m inside at the closest`);
+    }
+  }
   for (const { car, line } of CARS) {
     const sim = vehicleModelSpec(car).createSim(track, root) as unknown as {
       lateralRangeAt(s: number): [number, number];

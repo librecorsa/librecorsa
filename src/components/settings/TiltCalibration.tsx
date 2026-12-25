@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { Button, SettingRow } from "@/components/ui";
 import { TrackMeter } from "@/components/menu/steps/setup-ui";
 import {
   currentSensorFrameAngle,
+  currentWheelHold,
   readScreenTilt,
   requestTiltPermission,
   screenTiltDeg,
@@ -25,10 +26,13 @@ type Reading = "listening" | "live" | "allow" | "blocked" | "none";
  * first reading (straight ahead when none is saved, as when a drive starts), and what to say while there is none.
  * `listen` re-attaches the listener once motion access has been given.
  */
-function useScreenTilt(listen: number): { deg: number | null; first: number | null; reading: Reading } {
+function useScreenTilt(listen: number, savedZeroDeg: number | null): { deg: number | null; first: number | null; reading: Reading } {
   const [deg, setDeg] = useState<number | null>(null);
   const [first, setFirst] = useState<number | null>(null);
   const [reading, setReading] = useState<Reading>("listening");
+  // Read through a ref: saving a new straight ahead keeps the listener (and what it has heard)
+  const savedZero = useRef(savedZeroDeg);
+  savedZero.current = savedZeroDeg;
   useEffect(() => {
     // Browsers only send tilt to a secure page (https, or localhost)
     if (!("DeviceOrientationEvent" in window) || !window.isSecureContext) {
@@ -47,7 +51,8 @@ function useScreenTilt(listen: number): { deg: number | null; first: number | nu
       }
     };
     const onReading = (ev: DeviceOrientationEvent) => {
-      const d = screenTiltDeg(ev.beta, ev.gamma, currentSensorFrameAngle());
+      const frameAngle = currentSensorFrameAngle();
+      const d = screenTiltDeg(ev.beta, ev.gamma, frameAngle, currentWheelHold(frameAngle, savedZero.current));
       if (d === null) return;
       if (latest === null) {
         setReading("live");
@@ -81,7 +86,7 @@ export function TiltCalibration() {
   const [listen, setListen] = useState(0);
   const [blocked, setBlocked] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { deg, first, reading } = useScreenTilt(listen);
+  const { deg, first, reading } = useScreenTilt(listen, touch.tiltZeroDeg);
   // With none saved, straight ahead is the first reading, as it is when a drive starts
   const zero = touch.tiltZeroDeg ?? first ?? 0;
   const steer = tiltSteerValue(deg, touch.tiltRangeDeg, {

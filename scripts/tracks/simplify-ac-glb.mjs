@@ -12,6 +12,7 @@ import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { prune } from "@gltf-transform/functions";
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
+import { collectPhysicsMeshes, loadBarrierNames } from "./physics-nodes.mjs";
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 
@@ -32,19 +33,8 @@ const io = new NodeIO()
   .registerDependencies({ "meshopt.decoder": MeshoptDecoder, "meshopt.encoder": MeshoptEncoder });
 
 const doc = await io.read(glbPath);
-
-const isProtectedNode = (node) => {
-  const extras = node.getExtras() ?? {};
-  return /^Track_(Collider|Surface)_/.test(node.getName()) || Boolean(extras.collider || extras.hidden || extras.keepShape);
-};
-
-const protectedMeshes = new Set();
-const walk = (node, prot) => {
-  const p = prot || isProtectedNode(node);
-  if (p && node.getMesh()) protectedMeshes.add(node.getMesh());
-  for (const child of node.listChildren()) walk(child, p);
-};
-for (const scene of doc.getRoot().listScenes()) for (const node of scene.listChildren()) walk(node, false);
+const barrierNames = loadBarrierNames(glbPath);
+const protectedMeshes = collectPhysicsMeshes(doc, barrierNames);
 
 /** Per-primitive (pos, normal, uv) weld so hard edges & opposite-facing thin walls never merge normals */
 function weldPrimitiveIndices(u32Idx, posArr, nrmAcc, uvAcc) {
@@ -202,10 +192,21 @@ for (const mesh of doc.getRoot().listMeshes()) {
             for (let k = 0; k < es; k++) dst[r * es + k] = src[i * es + k];
           }
         }
-        acc.setArray(dst);
+        const newAcc = doc
+          .createAccessor()
+          .setType(acc.getType())
+          .setNormalized(acc.getNormalized())
+          .setArray(dst)
+          .setBuffer(acc.getBuffer());
+        prim.setAttribute(sem, newAcc);
       }
       const outIdx = uniqueCount <= 65535 ? Uint16Array.from(newIdx) : newIdx;
-      idxAcc.setArray(outIdx);
+      const newIdxAcc = doc
+        .createAccessor()
+        .setType(idxAcc.getType())
+        .setArray(outIdx)
+        .setBuffer(idxAcc.getBuffer());
+      prim.setIndices(newIdxAcc);
       afterTris += newIdx.length / 3;
     } else {
       afterTris += tris;
@@ -213,7 +214,31 @@ for (const mesh of doc.getRoot().listMeshes()) {
   }
 }
 
+// prune() drops every TEXCOORD_n a primitive's material doesn't sample, and renumbers the rest. A drawn kerb's
+// TEXCOORD_0 is the kerb ripple's u (TrackColliderQuery) whatever its material samples, so the protected meshes' set
+// waits under a name prune leaves alone and goes back after. Their normals and tangents may go: physics never reads them.
+const PARKED_UV = "_PHYSICS_TEXCOORD_0";
+const parkedUv = [];
+for (const mesh of protectedMeshes) {
+  for (const prim of mesh.listPrimitives()) {
+    const uv = prim.getAttribute("TEXCOORD_0");
+    if (!uv) continue;
+    prim.setAttribute(PARKED_UV, uv);
+    parkedUv.push([mesh, prim, uv]);
+  }
+}
 await doc.transform(prune({ keepLeaves: true }));
+for (const [mesh, prim, uv] of parkedUv) {
+  if (prim.isDisposed()) continue;
+  const now = prim.getAttribute("TEXCOORD_0");
+  if (now && now !== uv) {
+    // Its material samples only a later set, which prune moved onto TEXCOORD_0: physics would read that set instead
+    console.error(`simplify-ac-glb: prune renumbered the UV sets of protected mesh "${mesh.getName()}"; ${glbPath} left untouched`);
+    process.exit(1);
+  }
+  prim.setAttribute("TEXCOORD_0", uv);
+  prim.setAttribute(PARKED_UV, null);
+}
 await io.write(glbPath, doc);
 console.log(
   `meshopt simplify (${matchedPrims} prims, ${guardedPrims} normal-guarded): ${Math.round(beforeTris).toLocaleString()} -> ${Math.round(afterTris).toLocaleString()} tris`

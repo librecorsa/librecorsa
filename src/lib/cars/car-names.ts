@@ -13,6 +13,7 @@ export type BuiltInCarId =
   | "bmw-m4-gt3"
   | "bmw-m6-gt3"
   | "mx5-gt4"
+  | "mx5-cup"
   | "aston-vantage-gte"
   | "porsche-911-rsr"
   | "ferrari-488-gte"
@@ -30,11 +31,16 @@ export type BuiltInCarId =
   | "nissan-r32-jtcc"
   | "bmw-m1-procar"
   | "vw-scirocco-gtx"
+  | "lamborghini-diablo-se30-jota"
   | "chaparral-2d"
   | "chaparral-2d-67"
   | "porsche-934-rsr"
   | "copa-montana"
+  | "euronascar"
+  | "legends-car"
   | "f1-2007"
+  | "mclaren-mp4-13"
+  | "fr35-2014"
   | "cat04"
   | "ka100";
 
@@ -53,16 +59,19 @@ export const BUILT_IN_CAR_META: readonly CarDisplayMeta[] = [
   { id: "lc26", physics: "lc26", title: "LC26 Prototype" },
   { id: "lc25", physics: "lc25", title: "LC25 Prototype" },
   { id: "f1-2007", physics: "f1-2007", title: "F1 2007" },
+  { id: "mclaren-mp4-13", physics: "mclaren-mp4-13", title: "McLaren MP4-13" },
+  { id: "fr35-2014", physics: "fr35-2014", title: "Formula Renault 3.5 2014" },
   { id: "cat04", physics: "cat04", title: "ETSEIB Motorsport CAT04" },
   { id: "amg-gt3", physics: "amg-gt3", title: "Mercedes-AMG GT3 Evo" },
   { id: "bmw-m4-gt3", physics: "amg-gt3", title: "BMW M4 GT3 Evo" },
   { id: "bmw-m6-gt3", physics: "bmw-m6-gt3", title: "BMW M6 GT3" },
   { id: "mx5-gt4", physics: "mx5-gt4", title: "Mazda MX-5 NE GT4" },
+  { id: "mx5-cup", physics: "mx5-cup", title: "Global Mazda MX-5 Cup" },
   { id: "aston-vantage-gte", physics: "aston-vantage-gte", title: "Aston Martin V8 Vantage GTE" },
   { id: "porsche-911-rsr", physics: "porsche-911-rsr", title: "Porsche 911 RSR" },
   { id: "ferrari-488-gte", physics: "ferrari-488-gte", title: "Ferrari 488 GTE Evo" },
   { id: "nissan-gtr-gt1", physics: "nissan-gtr-gt1", title: "Nissan GT-R NISMO GT1" },
-  { id: "lc-gt3", physics: "lc-gt3", title: "LC-GT3", preview: true },
+  { id: "lc-gt3", physics: "lc-gt3", title: "LC-GT3" },
   { id: "mtr-496r", physics: "mtr-496r", title: "MTRacing 496R" },
   { id: "zonda-c12r", physics: "zonda-c12r", title: "Pagani Zonda C12R" },
   { id: "ligier-jsp4", physics: "ligier-jsp4", title: "Ligier JS P4" },
@@ -75,10 +84,13 @@ export const BUILT_IN_CAR_META: readonly CarDisplayMeta[] = [
   { id: "nissan-r32-jtcc", physics: "nissan-r32-jtcc", title: "Nissan Skyline GT-R R32 JTCC" },
   { id: "bmw-m1-procar", physics: "bmw-m1-procar", title: "BMW M1 Procar" },
   { id: "vw-scirocco-gtx", physics: "vw-scirocco-gtx", title: "Volkswagen Scirocco GTX 16V" },
+  { id: "lamborghini-diablo-se30-jota", physics: "lamborghini-diablo-se30-jota", title: "Lamborghini Diablo SE30 Jota" },
   { id: "chaparral-2d", physics: "chaparral-2d", title: "Chaparral 2D" },
   { id: "chaparral-2d-67", physics: "chaparral-2d-67", title: "Chaparral 2D 427" },
   { id: "porsche-934-rsr", physics: "porsche-934-rsr", title: "Porsche 934 Turbo RSR" },
   { id: "copa-montana", physics: "copa-montana", title: "Chevrolet Copa Montana" },
+  { id: "euronascar", physics: "euronascar", title: "Euro NASCAR" },
+  { id: "legends-car", physics: "legends-car", title: "Legends Car '34 Coupe" },
   { id: "ka100", physics: "ka100", title: "KA100 Kart", preview: true },
 ];
 

@@ -1,15 +1,19 @@
 import * as THREE from "three/webgpu";
 import {
+  Discard,
   If,
+  abs,
   attribute,
   cameraPosition,
   clamp,
   dFdx,
   dFdy,
   diffuseColor,
+  distance,
   dot,
   float,
   int,
+  interleavedGradientNoise,
   length,
   log2,
   luminance,
@@ -21,11 +25,15 @@ import {
   max,
   min,
   mix,
+  modelWorldMatrix,
   normalViewGeometry,
   normalWorld,
   positionLocal,
   positionWorld,
   reference,
+  referenceAttribute,
+  screenCoordinate,
+  select,
   smoothstep,
   specularColor,
   specularColorBlended,
@@ -34,6 +42,8 @@ import {
   texture,
   uniform,
   uv,
+  varyingProperty,
+  vec2,
   vec3,
   vec4,
   vertexColor,
@@ -44,7 +54,7 @@ import { sdColour, sdStreak } from "./surface-detail";
 import type { F, V2, V3 } from "./world-noise";
 
 /*
- * The WebGPU twins of the world materials' GLSL patches (ground-detail.ts, leaf-shading.ts, trackside-wet.ts,
+ * The WebGPU twins of the world materials' GLSL patches (ground-detail.ts, leaf-shading.ts, lod-fade.ts, trackside-wet.ts,
  * drifting-objects.ts, vertex-occlusion.ts, venue-night-lighting.ts). Each registers under the name its GLSL site
  * passes to applyNodePatch, takes the same shared `{ value }` objects and constants, and keeps one material's own values
  * in properties of that material (read per draw), so materials with the same patches share one build.
@@ -134,6 +144,8 @@ registerNodePatch("ground-detail", (material, ...args) => {
 interface LeafArgs {
   specular: number;
   alphaPerMip: number;
+  /** How much of a card's width is left when it is gone and when it is whole; null: cards never fade */
+  edgeFade: [number, number] | null;
 }
 
 const mapSize = (m: THREE.Material): THREE.Vector2 => {
@@ -157,12 +169,68 @@ registerNodePatch("leaf-shading", (material, ...args) => {
       const dy = dFdy(texel);
       const mip = max(0.0, log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)).mul(0.5));
       const opacity = (self.opacityNode as F | null) ?? (materialOpacity as unknown as F);
-      self.opacityNode = opacity.mul(mip.mul(a.alphaPerMip).add(1.0));
+      const kept = opacity.mul(mip.mul(a.alphaPerMip).add(1.0));
+      if (!a.edgeFade) {
+        self.opacityNode = kept;
+        return;
+      }
+      // A card seen almost edge-on thins out (its picture is squeezed to a fraction of its width)
+      const facing = abs(dx.x.mul(dy.y).sub(dx.y.mul(dy.x))).div(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+      self.opacityNode = kept.mul(smoothstep(a.edgeFade[0], a.edgeFade[1], facing));
     },
   });
   // A card seen from behind keeps its own normal (not flipped to face the camera)
   hookStep(material, "setupNormal", { after: (self, normal) => ((self as unknown as THREE.MeshStandardMaterial).normalMap ? normal : normalViewGeometry) });
   scaleSpecular(material, a.specular);
+});
+
+// --- lod-fade.ts -----------------------------------------------------------------------------------------------
+
+/**
+ * Where an instance stands: its matrix's last column. Only that column is asked for: with the instance's matrix, last
+ * frame's matrix and its colour a tree already takes 13 of the 16 vertex attributes a pipeline may have
+ */
+function instanceFoot(builder: THREE.NodeBuilder): V3 {
+  const matrix = referenceAttribute("instanceMatrix", "mat4");
+  const column = (matrix.setup(builder) as unknown as { nodes?: THREE.Node<"vec4">[] }).nodes?.[3];
+  return (column ?? ((matrix as unknown as THREE.Node<"mat4">).mul(vec4(0.0, 0.0, 0.0, 1.0)) as unknown as THREE.Node<"vec4">)).xyz as V3;
+}
+
+registerNodePatch("lod-fade", (material, ...args) => {
+  const [range, view, shift] = args as [THREE.Vector4, Value<THREE.Vector4>, Value<number>];
+  (material as Mat).lcLodRange = range;
+  // Hooks on the material's own steps, which the shadow pass's materials don't run: shadows keep every tree
+  hookStep(material, "setupPosition", {
+    after: (_self, _result, builder) => {
+      if (!(builder as unknown as { object?: THREE.InstancedMesh }).object?.isInstancedMesh) return;
+      const r = materialReference("lcLodRange", "vec4") as unknown as THREE.Node<"vec4">;
+      const from = reference("value", "vec4", view) as unknown as THREE.Node<"vec4">;
+      const foot = instanceFoot(builder).toVar();
+      const metres = distance((modelWorldMatrix.mul(vec4(foot, 1.0)) as unknown as THREE.Node<"vec4">).xyz, from.xyz).mul(from.w);
+      const fade = min(smoothstep(r.x, r.y, metres), smoothstep(r.z, r.w, metres).oneMinus()).toVar();
+      varyingProperty("float", "vLcLod").assign(fade);
+      // Out of range: every corner at the tree's foot, so nothing is left to draw
+      positionLocal.assign(select(fade.lessThanEqual(0.0), foot, positionLocal));
+    },
+  });
+  // Trees stand still. The pooled batches (scenery-instances.ts) change places when a tile's levels switch, and last
+  // frame's matrices are then other trees': every one of them would smear for a frame
+  previousFromPlaced(material);
+  hookStep(material, "setupDiffuseColor", {
+    after: (self, _result, builder) => {
+      if (!(builder as unknown as { object?: THREE.InstancedMesh }).object?.isInstancedMesh) return;
+      const fade = varyingProperty("float", "vLcLod") as unknown as F;
+      const samples = (self as unknown as Mat).alphaToCoverage === true && (builder.renderer as unknown as { currentSamples: number }).currentSamples > 1;
+      if (samples) {
+        const dither = interleavedGradientNoise(screenCoordinate.xy) as unknown as F;
+        diffuseColor.a.mulAssign(select(fade.greaterThanEqual(1.0), 1.0, fade.add(dither.sub(0.5).mul(0.25)).clamp(0.0, 1.0)));
+      } else {
+        const at = reference("value", "float", shift) as unknown as F;
+        const dither = interleavedGradientNoise(screenCoordinate.xy.add(at)) as unknown as F;
+        Discard(dither.greaterThanEqual(fade));
+      }
+    },
+  });
 });
 
 // --- trackside-wet.ts ------------------------------------------------------------------------------------------

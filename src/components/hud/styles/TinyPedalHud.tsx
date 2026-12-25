@@ -27,6 +27,8 @@
 import React, { useEffect, useId, useMemo, useRef, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, TireCompound } from "@/types/f1";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { temperatureIn } from "@/lib/settings/units";
 import {
@@ -47,7 +49,7 @@ import {
   sessionWord,
   speedUnit,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { useHudModeRef } from "../hud-mode";
 import { pedalLayers } from "../PedalBars";
 import { usePitGap } from "../pit-clock";
@@ -82,6 +84,8 @@ import {
   type HudMap,
   type HudStyleOptions,
 } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_COLOURS, type StreetMapLook } from "./street-map-painter";
 import { useDisplayLap, useFuelPerLap, useLapHistory, useSessionClock, useStartFuel } from "./third-party-parts";
 import {
   tinyPedalBrakeColor,
@@ -111,6 +115,7 @@ import { DEFAULT_TINYPEDAL_HUD, TINYPEDAL_RADAR_PX } from "@/lib/settings/tinype
 import palette from "./tinypedal.module.css";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { hudEnd, hudStart } from "@/lib/perf-overlay/hud-clock";
 /** Clearances exported for F1TelemetryHud and HudHarness */
 export const TINYPEDAL_STYLE: HudStyleOptions = {
   bottomClearance: 164,
@@ -131,6 +136,22 @@ export const TINYPEDAL_STYLE: HudStyleOptions = {
 };
 
 const EDGE = "clamp(12px,2cqw,22px)";
+
+/** A free-roam map's streets, over the whole of the track map's panel: its white line, and the red player */
+const TINYPEDAL_STREETS: StreetMapLook = {
+  ...STREET_COLOURS,
+  w: 196,
+  h: 160,
+  acrossM: 310,
+  carAt: 0.66,
+  street: "#8a8a8a",
+  here: "#ffffff",
+  edge: "#000000",
+  car: "var(--tpd-car-player)",
+  carEdge: "#ffffff",
+  ink: "#000000",
+  light: "#ffffff",
+};
 const TOUCH_TOP = 68;
 
 /** A short window (landscape tablet or compact laptop): relative & lap history trim a couple of rows */
@@ -207,7 +228,7 @@ const SessionBar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
         {raceClockText(race) ?? formatClock(clock)}
       </span>
       <span className="flex h-6 items-center bg-(--tpd-session-laps) px-2 text-(--tpd-ink)">
-        {race?.totalLaps ? w.lapShortOfTotal(race.lap, race.totalLaps) : w.lapShort(lap)}
+        {race?.totalLaps ? w.lapShortOfTotal(race.lap, race.totalLaps) : onFreeRoamMap() ? untimedLapWord("") : w.lapShort(lap)}
       </span>
       {race ? (
         <span className="flex h-6 items-center bg-(--tpd-bg-dark) px-2 text-(--tpd-ink)">
@@ -794,6 +815,7 @@ const TrailingGraph: React.FC<{ t: CarTelemetry }> = ({ t }) => {
       rafId = window.requestAnimationFrame(draw);
       if (hudModeRef.current === "hidden") return;
 
+      const startMs = hudStart();
       const now = performance.now();
       const cutoff = now - TRAIL_WINDOW_MS;
       const ring = ringRef.current;
@@ -899,6 +921,7 @@ const TrailingGraph: React.FC<{ t: CarTelemetry }> = ({ t }) => {
       plot((pt) => pt.brake, "#ff2200", 1.8);
       plotActive((pt) => pt.slip > 0.05, (pt) => pt.throttle, "#ff00ff", 3.0);
       plotActive((pt) => pt.lock > 0.05, (pt) => pt.brake, "#ffff00", 3.0);
+      hudEnd(startMs);
     };
 
     rafId = window.requestAnimationFrame(draw);
@@ -1083,7 +1106,7 @@ const OnboardStrip: React.FC<{ t: CarTelemetry }> = ({ t }) => {
   const aids = aidsActive(t);
   const hasErs = t.f12026?.hasErs ?? tuner?.hasErs ?? false;
   const aero = aeroReadout(t);
-  const hasAero = aero.open || t.f12026?.hasDrs === true;
+  const hasAero = carHasDrs(t);
 
   if (!tuner && !hasErs && !hasAero) return null;
 
@@ -1378,6 +1401,7 @@ export const TinyPedalHud: React.FC<HudDesignProps> = ({
   const startFuel = useStartFuel();
   const fuelSummary = tinyPedalFuelSummary(t, perLap, startFuel);
   const damage = t.race?.damage ?? t.practiceDamage;
+  const streets = streetMapNet();
 
   const hasBottomLeftMain =
     (s.fuel && t.fuelKg > 0) ||
@@ -1419,7 +1443,7 @@ export const TinyPedalHud: React.FC<HudDesignProps> = ({
               <RelativeTable t={t} lengthM={map.lengthM} />
             ) : null}
           </>
-        ) : s.timing ? (
+        ) : s.timing && !onFreeRoamMap() ? (
           <PracticeTiming t={t} deltaS={deltaS} lapInvalid={lapInvalid} />
         ) : null}
         {leftExtra ? <div className="mt-1 w-[244px]">{leftExtra}</div> : null}
@@ -1437,13 +1461,19 @@ export const TinyPedalHud: React.FC<HudDesignProps> = ({
       ) : null}
 
       {/* Top-right: Track map + Corner navigation + Weather strip + Car damage */}
-      <div
+      <div data-hud-top-right=""
         className="absolute hidden w-[196px] flex-col items-end gap-1 md:flex"
         style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}
       >
         {s.trackMap ? (
           <div className="w-full">
-            <TinyPedalMap map={map} t={t} local={mapMode === "local"} />
+            {streets ? (
+              <div className="bg-[rgb(34_34_34/0.62)]">
+                <StreetMap net={streets} look={TINYPEDAL_STREETS} label={w.trackMap} />
+              </div>
+            ) : (
+              <TinyPedalMap map={map} t={t} local={mapMode === "local"} />
+            )}
           </div>
         ) : null}
         {s.navigation ? (

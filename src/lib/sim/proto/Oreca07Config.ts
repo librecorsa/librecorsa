@@ -1031,6 +1031,8 @@ export const ORECA_07_CONFIG = {
   },
   // 3900 Nm at full pedal, 58 % of it on the front [spec brakes.ini MAX_TORQUE, FRONT_SHARE], bias adjustable in 0.2 %
   // steps [spec ADJUST_STEP]. No [TEMPS_*] in the data: the pads grip the same at every temperature. Iron discs [est]
+  // for the TS model; V4 runs the real car's carbon discs and pads (crates/lc-ai/src/v4_calibration.rs,
+  // `brake_disc_material`)
   brakes: {
     maxTorqueNm: 3900,
     front_bias: 0.58,

@@ -1,0 +1,139 @@
+/*
+ * The holiday decorations (lib/holiday.ts). Everything that moves is a transform or an opacity on a handful of layers,
+ * so the browser's compositor runs it and the page's own work stays the same.
+ */
+
+/* ---- The lights: one swag of wire with five lamps, repeated across the width ---- */
+
+.lights {
+  --swag: 190px;
+  --warm: color-mix(in oklab, var(--color-lc-amber) 42%, var(--color-lc-chalk));
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  /* Room for the glow over the wire: the pegs are 8 px down, at the edge it is hung from */
+  height: 38px;
+  margin-top: -8px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wire, .lamp {
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat-x;
+  background-size: var(--swag) 100%;
+}
+
+.wire {
+  background: var(--color-lc-keyline);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='190' height='38'%3E%3Cpath d='M0 9Q95 31 190 9' fill='none' stroke='%23000' stroke-width='1.25'/%3E%3C/svg%3E") 0 0 / var(--swag) 38px repeat-x;
+}
+
+/* The nth lamp of every swag is one layer. They come on one after another, as a race's start lights do, then breathe */
+.lamp {
+  --lit: var(--warm);
+  background-image:
+    radial-gradient(circle at var(--x) var(--y), var(--color-lc-chalk) 0, var(--lit) 1.6px, transparent 2.6px),
+    radial-gradient(circle at var(--x) var(--y), color-mix(in srgb, var(--lit) 70%, transparent) 0, color-mix(in srgb, var(--lit) 20%, transparent) 6px, transparent 13px);
+  animation:
+    light-up 260ms var(--ease-lc) both,
+    breathe var(--pace) ease-in-out infinite alternate;
+  animation-delay: var(--at), calc(var(--at) + 260ms);
+}
+
+.lamp:nth-child(2) { --x: 19px; --y: 14px; --at: 300ms; --pace: 3.1s; }
+.lamp:nth-child(3) { --x: 57px; --y: 20.5px; --at: 620ms; --pace: 4.3s; }
+.lamp:nth-child(4) { --x: 95px; --y: 22.5px; --at: 940ms; --pace: 3.7s; }
+.lamp:nth-child(5) { --x: 133px; --y: 20.5px; --at: 1260ms; --pace: 4.9s; }
+.lamp:nth-child(6) { --x: 171px; --y: 14px; --at: 1580ms; --pace: 3.4s; }
+
+@keyframes light-up {
+  from { opacity: 0; }
+}
+
+@keyframes breathe {
+  to { opacity: 0.68; }
+}
+
+/* ---- The snow: three depths, each a tile of flakes falling by its own height ---- */
+
+.snow {
+  position: absolute;
+  inset: 0 -24px;
+  pointer-events: none;
+  animation: sway 11s ease-in-out infinite alternate;
+}
+
+.flakes {
+  --flake: var(--color-lc-chalk);
+  position: absolute;
+  inset: calc(-1 * var(--tile)) 0 0;
+  background-size: var(--tile) var(--tile);
+  animation: fall var(--pace) linear infinite;
+}
+
+.far {
+  --tile: 230px;
+  --pace: 27s;
+  opacity: 0.5;
+  background-image:
+    radial-gradient(circle at 12% 18%, var(--flake) 0.7px, transparent 1.5px),
+    radial-gradient(circle at 34% 62%, var(--flake) 0.6px, transparent 1.4px),
+    radial-gradient(circle at 51% 27%, var(--flake) 0.8px, transparent 1.6px),
+    radial-gradient(circle at 68% 81%, var(--flake) 0.6px, transparent 1.4px),
+    radial-gradient(circle at 79% 9%, var(--flake) 0.7px, transparent 1.5px),
+    radial-gradient(circle at 91% 48%, var(--flake) 0.8px, transparent 1.6px),
+    radial-gradient(circle at 23% 91%, var(--flake) 0.6px, transparent 1.4px);
+}
+
+.mid {
+  --tile: 330px;
+  --pace: 22s;
+  opacity: 0.7;
+  background-image:
+    radial-gradient(circle at 8% 71%, var(--flake) 1px, transparent 2.2px),
+    radial-gradient(circle at 29% 14%, var(--flake) 1.2px, transparent 2.5px),
+    radial-gradient(circle at 47% 53%, var(--flake) 1px, transparent 2.2px),
+    radial-gradient(circle at 63% 88%, var(--flake) 1.1px, transparent 2.4px),
+    radial-gradient(circle at 76% 33%, var(--flake) 1.2px, transparent 2.5px),
+    radial-gradient(circle at 94% 6%, var(--flake) 1px, transparent 2.2px);
+}
+
+.near {
+  --tile: 450px;
+  --pace: 17s;
+  opacity: 0.75;
+  background-image:
+    radial-gradient(circle at 17% 39%, var(--flake) 1.2px, transparent 4px),
+    radial-gradient(circle at 42% 8%, var(--flake) 1.5px, transparent 4.5px),
+    radial-gradient(circle at 66% 57%, var(--flake) 1.3px, transparent 4px),
+    radial-gradient(circle at 88% 83%, var(--flake) 1.5px, transparent 4.5px);
+}
+
+@keyframes fall {
+  to { transform: translate3d(0, var(--tile), 0); }
+}
+
+@keyframes sway {
+  from { transform: translate3d(-14px, 0, 0); }
+  to { transform: translate3d(14px, 0, 0); }
+}
+
+/* ---- The greeting, with the button that turns all of it off ---- */
+
+.greeting {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 14px;
+  border-radius: var(--radius-lc-action);
+  background: color-mix(in srgb, var(--color-lc-void) 68%, transparent);
+  color: color-mix(in oklab, var(--color-lc-amber) 30%, var(--color-lc-chalk));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lamp, .snow, .flakes {
+    animation: none;
+  }
+}

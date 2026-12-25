@@ -16,6 +16,7 @@ const GT_MODELS: ReadonlySet<string> = new Set<VehicleModelId>([
   'lc-gt3',
   'bmw-m6-gt3',
   'mx5-gt4',
+  'mx5-cup',
   'aston-vantage-gte',
   'porsche-911-rsr',
   'ferrari-488-gte',
@@ -32,10 +33,13 @@ const GT_MODELS: ReadonlySet<string> = new Set<VehicleModelId>([
   'nissan-r32-jtcc',
   'bmw-m1-procar',
   'vw-scirocco-gtx',
+  'lamborghini-diablo-se30-jota',
   'chaparral-2d',
   'chaparral-2d-67',
   'porsche-934-rsr',
   'copa-montana',
+  'euronascar',
+  'legends-car',
 ]);
 
 /** Squeal pitch factor per wheel (FL, FR, RL, RR): the larger front discs ring a little lower */
@@ -71,6 +75,9 @@ export class ContactAcousticsRig {
   private readonly brakeHarmonicOsc: OscillatorNode;
   private readonly brakeFilter: BiquadFilterNode;
   private readonly brakeGain: GainNode;
+  private readonly sources: AudioScheduledSourceNode[] = [];
+  private readonly nodes: AudioNode[] = [];
+  private disposed = false;
 
   private fresh = true;
   private lastTime = -Infinity;
@@ -90,6 +97,7 @@ export class ContactAcousticsRig {
     this.out.frequency.value = 14000;
     this.out.Q.value = 0.7;
     this.out.connect(destination);
+    this.nodes.push(this.out);
 
     // CarAudio's scrub, gravel and wind loop this buffer from its start; these loops start elsewhere in it, since
     // sample-aligned copies of one noise add up coherently wherever their bands overlap (the roar's and the wind's)
@@ -105,6 +113,8 @@ export class ContactAcousticsRig {
       gain.gain.value = 0;
       source.connect(filter).connect(gain).connect(this.out);
       source.start(0, startAt * noise.duration);
+      this.sources.push(source);
+      this.nodes.push(source, filter, gain);
       return [filter, gain];
     };
     [this.roarFilter, this.roarGain] = noiseVoice(230, 1.1, 0.25);
@@ -121,6 +131,8 @@ export class ContactAcousticsRig {
     this.thumpGain.gain.value = 0;
     this.thumpOsc.connect(thumpFilter).connect(this.thumpGain).connect(this.out);
     this.thumpOsc.start();
+    this.sources.push(this.thumpOsc);
+    this.nodes.push(this.thumpOsc, thumpFilter, this.thumpGain);
 
     // A sine with an inharmonic partial a tritone above it, through a narrow band: the ring of a disc
     this.brakeOsc = ctx.createOscillator();
@@ -142,6 +154,8 @@ export class ContactAcousticsRig {
     this.brakeFilter.connect(this.brakeGain).connect(this.out);
     this.brakeOsc.start();
     this.brakeHarmonicOsc.start();
+    this.sources.push(this.brakeOsc, this.brakeHarmonicOsc);
+    this.nodes.push(this.brakeOsc, this.brakeHarmonicOsc, harmonicGain, this.brakeFilter, this.brakeGain);
   }
 
   /** Share of the rolling roar to play (CarAudio eases it under a sound bank's own tyre rolling loop) */
@@ -152,8 +166,25 @@ export class ContactAcousticsRig {
     this.fresh = true;
   }
 
+  /** Stops all continuous sources and disconnects every node; safe to call multiple times */
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const src of this.sources) {
+      try {
+        src.stop();
+      } catch {
+        // already stopped
+      }
+    }
+    for (const node of this.nodes) {
+      node.disconnect();
+    }
+  }
+
   /** One frame: `dt` is the frame time (s), `interior` whether the camera sits in or on the car */
   public update(t: TelemetryData, dt: number, interior: boolean): void {
+    if (this.disposed) return;
     const now = this.ctx.currentTime;
     dt = num(dt);
     const gt = GT_MODELS.has(t.f12026?.carId ?? '');

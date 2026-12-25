@@ -2,6 +2,8 @@
 # (deploy-pages.yml), plus the static build. A pull request from a fork gets no secrets, and none are needed: a
 # checkout has no car and no circuit, the suites drive on RISE Motordrome, the LC26 and the LC25 fetched from
 # librecorsa.org, and they skip what needs the other hosted cars and circuits.
+# The suites run on several runners at once (scripts/ci/verify-shards.mjs); `checks` passes only when all of them and
+# the build did, and every suite passed in exactly one of them.
 name: Checks
 
 on:
@@ -16,9 +18,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  # One runner's share of `npm run verify`
+  verify:
+    name: verify (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
+    strategy:
+      # Every shard finishes, so one run lists every suite that fails
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Hosted on librecorsa.org, not in the checkout: most suites drive on RISE Motordrome. If the site can't be
+      # reached, those suites skip and the step's warning says why
+      - name: Fetch RISE Motordrome, the LC26 and the LC25
+        run: npm run fetch-dev-content
+        continue-on-error: true
+        env:
+          # Opens the sealed models (docs/HOSTED-CONTENT.md); without it (a fork's pull request) they're left out
+          LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
+
+      - name: Verify suites
+        run: node scripts/ci/verify-shards.mjs run ${{ matrix.shard }} ${{ strategy.job-total }} verify-passed-${{ matrix.shard }}.txt
+
+      - name: List the suites that passed
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: verify-passed-${{ matrix.shard }}
+          path: verify-passed-${{ matrix.shard }}.txt
+          retention-days: 7
+          overwrite: true
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -44,10 +90,58 @@ jobs:
           # Opens the sealed models (docs/HOSTED-CONTENT.md); without it (a fork's pull request) they're left out
           LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
 
-      - name: Verify suites
-        run: npm run verify
+      # The sim's WASM bundles into public/wasm/{st,mt} (scripts/build-wasm.sh), so the static export serves them from
+      # /wasm/; the same toolchain pins as rust-determinism.yml
+      - name: Rust toolchains for the sim's WASM
+        env:
+          LC_WASM_NIGHTLY: nightly-2026-12-14
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install "$LC_WASM_NIGHTLY" --profile minimal \
+            --component rust-src --target wasm32-unknown-unknown
+
+      - name: wasm-bindgen CLI
+        run: bash scripts/ci/install-wasm-bindgen.sh
+
+      - name: Build the sim's WASM bundles
+        env:
+          LC_WASM_NIGHTLY: nightly-2026-12-14
+        run: bash scripts/build-wasm.sh
 
       - name: Build static export
         env:
           NEXT_PUBLIC_BASE_PATH: ""
         run: npm run build
+
+  checks:
+    needs: [verify, build]
+    # Runs after a failure too, and fails: a skipped check would look like a pass
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every job passed
+        env:
+          VERIFY: ${{ needs.verify.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "verify: $VERIFY, build: $BUILD"
+          [ "$VERIFY" = success ] && [ "$BUILD" = success ]
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Download the lists
+        uses: actions/download-artifact@v8
+        with:
+          pattern: verify-passed-*
+          path: verify-passed
+          merge-multiple: true
+
+      - name: Every suite passed in exactly one shard
+        run: node scripts/ci/verify-shards.mjs check verify-passed

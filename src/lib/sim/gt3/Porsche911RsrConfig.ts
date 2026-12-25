@@ -948,6 +948,12 @@ export const PORSCHE_911_RSR_DATA_CONFIG = {
     ],
     garageDiscTempC: 35,
     discStartTempC: 195,
+    // Internally vented steel discs, 380 mm front and 355 mm rear [spec Porsche's 911 RSR (991) brochure]; their
+    // thickness a GT3's, 36 and 32 mm [est]
+    discGeometry: {
+      front: { diameterMm: 380, thicknessMm: 36, vented: true },
+      rear: { diameterMm: 355, thicknessMm: 32, vented: true },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

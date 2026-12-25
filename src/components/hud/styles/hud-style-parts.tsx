@@ -8,7 +8,7 @@ import type { GtLikeSettings } from "@/lib/settings/gt-like-hud";
 import type { PeerNetStats } from "@/lib/sim/multiplayer-sync";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
 import { inDeadZone, type BuiltTrackData, type PointToPointDef } from "@/lib/track-data";
-import { hudPartHidden, hudPartOfOrigin, type HudLayoutParts } from "@/lib/settings/hud-parts";
+import { hudPartHidden, hudPartOfOrigin, type HudLayoutParts, type HudPartId } from "@/lib/settings/hud-parts";
 import type { OwnNotices } from "@/lib/settings/hud-layouts";
 import { localMapTransform, localMapViewBox } from "./local-map";
 import type { HudSettings } from "@/lib/settings/player-settings";
@@ -124,6 +124,8 @@ export interface HudDesignProps {
   revRange: [number, number];
   /** HUD size (each corner group scales about its own corner) */
   scale?: number;
+  /** The same safe-area geometry used by the shared notices on a phone. */
+  phoneLayout?: import("@/lib/settings/phone-hud").PhoneHudLayout;
   /** Short circuit code for the tower header */
   trackCode?: string;
   /** Wheel force meter, when the in-race HUD has one */
@@ -138,6 +140,11 @@ export interface HudDesignProps {
    * out of those three places.
    */
   touch?: boolean;
+  /**
+   * A touch screen's menu button holds the top-right corner: its width and gap (px; 0 without it). A layout's group
+   * there carries `data-hud-top-right` and starts under it (globals.css); one drawn on a canvas reads this
+   */
+  menuRoom?: number;
   /** Where a layout's top-centre group starts (px from the top) while the virtual mirror takes the top centre */
   topInset?: number;
   /** The running lap was cut (`useLapInvalid`, the one reading every style shows): its clock stays red until the next lap */
@@ -166,6 +173,13 @@ export interface HudDesignProps {
   hudSettings?: HudSettings;
   /** The force-feedback strength the car drives with (1 = 100 %) while a wheel's force feedback is in use, else null */
   ffbGain?: number | null;
+  /**
+   * The live telemetry store's reading now: a layout that draws a display frame without rendering (Telemetry) reads it
+   * in its own frame loop
+   */
+  liveTelemetry?: () => CarTelemetry;
+  /** The V4 sim's HUD runtime while V4 drives (sab-hud-source.ts): the HUD frame's own readings, for Telemetry */
+  sabHud?: import("../sab-hud-source").SabHudRuntime | null;
   /** The pit limiter's key name, for a layout that calls the pit entry itself (`ownPit`) */
   limiterKey?: string;
 }
@@ -230,8 +244,8 @@ export function setActiveHudParts(parts: HudLayoutParts | undefined, editMode = 
  * A corner group of the HUD, scaled about its corner by the HUD size, and moved (% of the window) and resized where
  * the player has put it (hud-parts.ts). `--lc-hud-part` marks it for the layout editor.
  */
-export const anchor = (scale: number | undefined, origin: string): React.CSSProperties => {
-  const id = hudPartOfOrigin(origin);
+export const anchor = (scale: number | undefined, origin: string, partId?: HudPartId): React.CSSProperties => {
+  const id = partId ?? hudPartOfOrigin(origin);
   const part = id ? activeHudParts[id] : undefined;
   const hidden = hudPartHidden(part, id);
   const s = (scale ?? 1) * (part?.scale ?? 1);
@@ -243,6 +257,21 @@ export const anchor = (scale: number | undefined, origin: string): React.CSSProp
     ...(hidden ? (activeHudEditMode ? { opacity: 0.28 } : { display: "none" }) : null),
   };
 };
+
+/** Whether the player has moved a corner group (HUD editor): one placed by hand keeps its place */
+export const hudPartMoved = (origin: string): boolean => {
+  const id = hudPartOfOrigin(origin);
+  const part = id ? activeHudParts[id] : undefined;
+  return Boolean(part && (part.x !== 0 || part.y !== 0));
+};
+
+/**
+ * A layout's own proximity radar: its blips, or in the layout editor with no car near a sample one, so the radar is
+ * there to move and size (it draws nothing with no car within its range)
+ */
+export const radarBlipsOrSample = (radar: CarTelemetry["radar"]): NonNullable<CarTelemetry["radar"]> =>
+  radar && radar.length > 0 ? radar : activeHudEditMode ? EDITOR_RADAR_BLIPS : (radar ?? []);
+const EDITOR_RADAR_BLIPS: NonNullable<CarTelemetry["radar"]> = [{ x: 2.2, z: -1.2, yaw: 0, color: "#ef4444" }];
 
 /**
  * Whether a corner group is drawn at all: shown, or in the layout editor (where a hidden one is drawn faint so it can
@@ -296,6 +325,9 @@ export const SECTOR_COLORS = [HUD_CYAN, HUD_VOLT, HUD_PINK] as const;
 /** Point on the map outline at a lap fraction */
 export function mapPoint(map: HudMap, progress: number): [number, number] {
   const pts = map.points;
+  if (pts.length === 0) return [0, 0];
+  // (a reading not there yet, NaN or undefined, sits at the line rather than throwing the HUD down)
+  if (!Number.isFinite(progress)) progress = 0;
   const f = (((progress % 1) + 1) % 1) * pts.length;
   const i = Math.floor(f);
   const a = pts[i % pts.length];

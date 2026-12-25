@@ -214,7 +214,7 @@ check('the dash view leaves out an arm it would cut open, and only then', () => 
   assert.ok(draws(view, limbs[3]), 'the other forearm at full lock');
 });
 
-check('outside the car every figure shows; onboard the "Driver body" setting decides (#22)', () => {
+check('outside the car the player figure shows; onboard the "Driver hands" setting decides (#22)', () => {
   setDriverBodyShown(false);
   const { figure } = build();
   assert.equal(figure.group.visible, false, 'setting off, onboard: hidden');
@@ -227,6 +227,20 @@ check('outside the car every figure shows; onboard the "Driver body" setting dec
   assert.equal(late.group.visible, false);
   setDriverBodyShown(true);
   assert.equal(figure.group.visible, true, 'setting on, onboard: shown');
+});
+
+check('opponent figures stay visible regardless of the player "Driver hands" setting', () => {
+  setDriverBodyShown(false);
+  setDriverBodyOutsideView(false);
+  const opponent = build(true).figure;
+  assert.equal(opponent.group.visible, true, 'onboard, setting off: opponent stays visible');
+  setDriverBodyOutsideView(true);
+  assert.equal(opponent.group.visible, true, 'outside view, setting off: opponent stays visible');
+  setDriverBodyOutsideView(false);
+  assert.equal(opponent.group.visible, true, 'back onboard, setting off: opponent stays visible');
+  setDriverBodyShown(true);
+  assert.equal(opponent.group.visible, true, 'onboard, setting on: opponent stays visible');
+  opponent.dispose();
 });
 
 check("the player's ported driver's suit and gloves follow the same rule (#16), until released", () => {

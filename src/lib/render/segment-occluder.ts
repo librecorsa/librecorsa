@@ -90,10 +90,15 @@ function sourcesOf(meshes: readonly THREE.Object3D[], accept?: (m: THREE.Materia
 
 const triCount = (s: Source) => Math.floor((s.end - s.start) / 3);
 
-/** What nearestHit met: the triangle's world normal (by its winding) and whether the ray met its back face */
+/**
+ * What nearestHit met: the triangle's world normal (by its winding), whether the ray met its back face, and whether
+ * that face is one the renderer culls (the back of a front-sided material, the front of a back-sided one): `blocked`
+ * lets a sight line through such a face, as three's raycast does
+ */
 export interface NearestHit {
   normal: THREE.Vector3;
   back: boolean;
+  culled?: boolean;
 }
 
 export class SegmentOccluder {
@@ -441,7 +446,7 @@ export class SegmentOccluder {
       this.c.set(tris[o + 6], tris[o + 7], tris[o + 8]);
       if (this.ray.intersectTriangle(this.a, this.b, this.c, false, this.hit) === null) continue;
       const d = this.hit.distanceTo(this.ray.origin);
-      if (d < this.best && d <= far) this.takeHit(d, this.ray.direction, null);
+      if (d < this.best && d <= far) this.takeHit(d, this.ray.direction, null, this.sides[i]);
     }
   }
 
@@ -464,17 +469,18 @@ export class SegmentOccluder {
       this.c.set(shapeTris[p + 6], shapeTris[p + 7], shapeTris[p + 8]);
       if (this.localRay.intersectTriangle(this.a, this.b, this.c, false, this.hit) === null) continue;
       const d = this.hit.applyMatrix4(this.matrix).distanceTo(this.ray.origin);
-      if (d < this.best && d <= far) this.takeHit(d, this.localRay.direction, this.matrix);
+      if (d < this.best && d <= far) this.takeHit(d, this.localRay.direction, this.matrix, this.shapeSide[s]);
     }
   }
 
   /** Keeps a hit on triangle a-b-c (in the space `dir` is in; `toWorld` takes an instance's normal to world) */
-  private takeHit(d: number, dir: THREE.Vector3, toWorld: THREE.Matrix4 | null): void {
+  private takeHit(d: number, dir: THREE.Vector3, toWorld: THREE.Matrix4 | null, side: number): void {
     this.best = d;
     const out = this.bestOut;
     if (!out) return;
     const n = this.faceNormal.crossVectors(this.edge1.subVectors(this.b, this.a), this.edge2.subVectors(this.c, this.a));
     out.back = n.dot(dir) > 0;
+    out.culled = side === SIDE_DOUBLE ? false : out.back === (side === SIDE_FRONT);
     if (toWorld) n.transformDirection(toWorld);
     else n.normalize();
     out.normal.copy(n);

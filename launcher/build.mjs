@@ -34,6 +34,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { requireSimWasm } from "../scripts/site/require-sim-wasm.mjs";
 
 const launcherDir = dirname(fileURLToPath(import.meta.url));
 const repoDir = join(launcherDir, "..");
@@ -94,6 +95,7 @@ if (bundle && !archiveOnly && !existsSync(join(outDir, "index.html"))) {
   console.error("out/index.html not found: run npm run build first (--bundle copies the game's export)");
   process.exit(1);
 }
+if (bundle && !archiveOnly) requireSimWasm(outDir, "out/");
 
 /** The art files a release carries: the regular files directly in public/press/launcher (not thumbs/) */
 const artFiles = () => {

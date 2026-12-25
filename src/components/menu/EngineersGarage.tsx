@@ -16,7 +16,7 @@ import {
   WING_CLICK_DEG,
 } from "@/lib/sim/car-setup";
 import { AERO_PACKAGE_QUOTE_KMH, aeroPackageEffect, hasOneAeroPackage } from "@/lib/sim/aero-package";
-import { clampSetupToSheet, setupSheet, type SetupGroup, type SetupParam, type SetupState } from "@/lib/sim/setup-sheet";
+import { clampSetupToSheet, savedTuner, setupSheet, type SetupGroup, type SetupParam, type SetupState } from "@/lib/sim/setup-sheet";
 import {
   buildSharedSetup,
   copyTextToClipboard,
@@ -42,7 +42,7 @@ import { CarPhysicsSwitch } from "./CarPicker";
 import { CarBrowser, CarThumb } from "./CarBrowser";
 import { carBoardTag, CarClassTag, CarQualityBadge, CarSkinPicker, LiveryPicker } from "./menu-content-ui";
 import { currentInputMode, useInputMode } from "./input-mode";
-import { focusables, useMoveHandler } from "./useFocusNav";
+import { focusables, nextAmong, useMoveHandler } from "./useFocusNav";
 import { carTakesPhysicsSwitch } from "@/lib/cars/f1-mod-physics";
 import { TyreBrakeGrid } from "@/components/hud/TyreBrakeWidget";
 import { liveriesForCar } from "@/lib/track-data";
@@ -179,9 +179,11 @@ export const EngineersGarage: React.FC<
   }
 > = (p) => {
   const tx = useTranslations("menu.garage");
+  // V4 drives the car: its brake bias starts from V4's own
+  const onV4 = p.telemetry.liveTuner?.v4Bias !== undefined;
   const sheet = useMemo(
-    () => setupSheet(p.vehicleModel, TYRE_SETUP_LIMITS[p.vehicleModel], p.defaultTyreSetup, p.assistPreset),
-    [p.vehicleModel, p.defaultTyreSetup, p.assistPreset],
+    () => setupSheet(p.vehicleModel, TYRE_SETUP_LIMITS[p.vehicleModel], p.defaultTyreSetup, p.assistPreset, onV4),
+    [p.vehicleModel, p.defaultTyreSetup, p.assistPreset, onV4],
   );
   const [tabId, setTab] = useState(sheet[0].id);
   const group: SetupGroup = sheet.find((g) => g.id === tabId) ?? sheet[0];
@@ -288,6 +290,7 @@ export const EngineersGarage: React.FC<
       compound: p.tireCompound,
       aero: p.aeroPreset,
       tuner: currentTuner,
+      ...(onV4 ? { v4Bias: true } : {}),
     };
     const next = [preset, ...presets.filter((x) => x.id !== preset.id)].slice(0, GARAGE_PRESETS_MAX);
     setPresets(next);
@@ -303,10 +306,11 @@ export const EngineersGarage: React.FC<
       {
         chassis: x.chassis ?? chassis,
         tyre: x.tyre ?? p.tyreSetup,
-        tuner: { ...currentTuner, ...(x.tuner ?? {}) },
+        tuner: { ...currentTuner, ...savedTuner(p.vehicleModel, x.tuner ?? {}, x.v4Bias === true, onV4) },
       },
       TYRE_SETUP_LIMITS[p.vehicleModel],
       p.defaultTyreSetup,
+      onV4,
     );
     p.onChangeChassisSetup?.(loaded.chassis);
     p.onChangeTyreSetup(loaded.tyre);
@@ -343,6 +347,7 @@ export const EngineersGarage: React.FC<
       compound: p.tireCompound,
       aero: p.aeroPreset,
       tuner: currentTuner,
+      onV4,
     });
   /** `copied` is the note once the code is on the clipboard */
   const copyShareCode = async (setup: SharedCarSetup, tag: string, copied: string) => {
@@ -375,6 +380,7 @@ export const EngineersGarage: React.FC<
       currentTuner,
       chassis.fuelDeltaKg,
       p.assistPreset,
+      onV4,
     );
     const rawLabel = (shared.name || `Imported (${carBoardTag(shared.vehicle).label})`).slice(0, 32);
     // Avoid overwriting an existing user preset on name collision when saving an imported setup
@@ -404,6 +410,7 @@ export const EngineersGarage: React.FC<
       compound: resolved.compound,
       aero: resolved.aero,
       tuner: resolved.tuner,
+      ...(onV4 ? { v4Bias: true } : {}),
     };
     const before = snapshot();
     loadPreset(asPreset);
@@ -495,14 +502,15 @@ export const EngineersGarage: React.FC<
 
   const units = useUnits();
   const tabsRef = useRef<HTMLDivElement | null>(null);
-  const pageRef = useRef<HTMLDivElement | null>(null);
   const phone = useSyncExternalStore(subscribePhone, isPhone, () => false);
-  // The page strip may wrap onto a second row: up / down leave the strip (down into the page, up to the car) instead
+  // The page strip may wrap onto a second row: up / down leave the strip (to what is next below or above it) instead
   // of walking into the other row, which would switch the page under the cursor
   useMoveHandler((dir) => {
     const active = document.activeElement;
     if (!active || !tabsRef.current?.contains(active) || (dir !== "up" && dir !== "down")) return false;
-    const target = dir === "down" ? (pageRef.current ? focusables(pageRef.current)[0] : undefined) : browseRef.current;
+    const strip = tabsRef.current;
+    const panel = strip.closest('[data-nav-zone="panel"]') ?? document.body;
+    const target = nextAmong(active as HTMLElement, focusables(panel).filter((el) => !strip.contains(el)), dir, panel);
     if (!target) return false;
     // A segmented row is entered on the option it is set to
     const chosen = target.closest('[role="radiogroup"]')?.querySelector<HTMLElement>('[aria-checked="true"]');
@@ -829,7 +837,7 @@ export const EngineersGarage: React.FC<
                       {carBoardTag(decodedImport.vehicle).label}
                     </span>
                   </div>
-                  <p className="lc-hint m-0">{summarizeSharedSetup(decodedImport)}</p>
+                  <p className="lc-hint m-0">{summarizeSharedSetup(decodedImport, onV4)}</p>
                   {decodedImport.vehicle !== p.vehicleModel ? (
                     <p className="m-0 text-[12px] text-lc-caution">
                       {tx("builtFor", { car: carBoardTag(decodedImport.vehicle).label })}
@@ -967,7 +975,7 @@ export const EngineersGarage: React.FC<
       />
       </div>
 
-      <div ref={pageRef} className={`grid items-start gap-3 ${live ? "xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : ""}`}>
+      <div className={`grid items-start gap-3 ${live ? "xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : ""}`}>
         <Card
           aria-label={group.label}
           action={

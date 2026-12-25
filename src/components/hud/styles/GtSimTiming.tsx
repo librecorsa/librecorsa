@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import type { CarTelemetry } from "@/types/f1";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
 import { Icon } from "@/components/ui/icons/Icon";
@@ -67,7 +68,9 @@ export const TimingPlate: React.FC<{ t: CarTelemetry; deltaS: number | null; lap
           {lapInvalid ? (
             <span className={`${TAG} bg-lc-loss text-lc-chalk`}>
               <Icon name="trackLimits" size="xs" className="size-3" />
-              {w.invalid}
+              {/* Its own span: the out-lap tag reuses this one, and a bare text node beside the icon is one a browser's
+                  page translation swaps, which React then fails to remove (#336) */}
+              <span>{w.invalid}</span>
             </span>
           ) : t.outLap ? (
             <span className={`${TAG} bg-lc-titanium text-lc-fog`}>{w.outLap}</span>
@@ -145,7 +148,7 @@ export const SessionBar: React.FC<{ t: CarTelemetry; weather: WeatherHudState | 
             <span className={LBL}>{w.timeLeft}</span>
           </>
         ) : (
-          <b className={`${VAL} text-[15px]`}>{w.lap(lap)}</b>
+          <b className={`${VAL} text-[15px] ${onFreeRoamMap() ? "uppercase" : ""}`}>{onFreeRoamMap() ? w.outLap : w.lap(lap)}</b>
         )}
       </span>
       {!race && !q ? (

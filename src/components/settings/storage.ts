@@ -24,6 +24,7 @@ export const STORAGE_KEYS: readonly { key: string; holds: string }[] = [
   { key: "bugesera.onboarded", holds: "first-run setup done" },
   { key: "bugesera.rumble", holds: "controller vibration" },
   { key: "bugesera.vehicle", holds: "the car last chosen" },
+  { key: "librecorsa.freeRoamCar", holds: "the car last driven in free roam" },
   { key: "bugesera.track", holds: "the circuit last chosen" },
   { key: "bugesera.tyreSetup.<car>", holds: "tyre setup per car" },
   { key: "bugesera.turn", holds: "own relay server for multiplayer" },
@@ -34,22 +35,29 @@ export const STORAGE_KEYS: readonly { key: string; holds: string }[] = [
   { key: "lc.mfd", holds: "the MFD tab and sheet last open" },
   { key: "lc.mfdPitPlans", holds: "the MFD's pit stop plans" },
   { key: "lc.seatHintCars", holds: "cars whose seat hint has shown" },
+  { key: "librecorsa.musicShuffle", holds: "the music's shuffle: the tracks still to come in each pool" },
   { key: "lc.streamerMode", holds: "streamer mode (room codes hidden)" },
   { key: "lc.boardBest", holds: "best online lap per board" },
   { key: "lc.challengeBest", holds: "best weekly challenge lap" },
   { key: "librecorsa.carSkins", holds: "livery per car" },
   { key: "librecorsa.boardFilters", holds: "online leaderboard filter toggles" },
+  { key: "librecorsa.freeRoamTraffic", holds: "how much traffic free roam has" },
+  { key: "librecorsa.freeRoamDamage", holds: "what hits do to the car in free roam" },
   { key: "librecorsa.f1ModPhysics", holds: "physics model of the ported cars" },
   { key: "librecorsa.raceHistory", holds: "race history" },
   { key: "librecorsa.driverStats", holds: "driver totals: time driven, distance and races" },
   { key: "librecorsa.career", holds: "careers" },
+  { key: "librecorsa.streetBests", holds: "free roam: best speed per speed trap and best time per sprint, per car" },
   { key: "librecorsa.supportPrompt", holds: "the note after a drive: when it last showed and what it named" },
   { key: "librecorsa.signInHintShown", holds: "the lap card's sign-in note has shown" },
   { key: "librecorsa.ai-learn.v1.<circuit>.<class>.<driver>", holds: "what the AI learnt per corner" },
   { key: "librecorsa.simMode", holds: "simulation thread (URL flag)" },
   { key: "librecorsa.lc26Engine", holds: "engine model (URL flag)" },
   { key: "librecorsa.vf26Engine", holds: "older engine model key, read once" },
+  { key: "librecorsa.holidayOff", holds: "the season the holiday decorations were turned off in" },
   { key: "librecorsa.syncState", holds: "when each synced value last changed, and the last account sync" },
+  { key: "librecorsa.discordPresence", holds: "Discord presence turned off in the desktop app" },
+  { key: "librecorsa.discordJoinButton", holds: "the Join button on the Discord profile turned on in the desktop app" },
 ];
 
 /**
@@ -69,7 +77,7 @@ export function resetAllSettings(prev: PlayerSettings): PlayerSettings {
     timeOfDayChosen: prev.timeOfDayChosen,
     liveryId: prev.liveryId,
     customLivery: prev.customLivery,
-    // The detail level the player is looking at stays, so the screen does not change under them
+    // Preserve the legacy detail preference for older clients sharing this save
     ui: { ...d.ui, detail: prev.ui.detail },
   };
 }

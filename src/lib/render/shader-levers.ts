@@ -13,7 +13,7 @@
  *              material with other values, not by a program reset round every draw: ~35 fewer resets a frame in a
  *              rain race, no frame-time gain on the M4 Max (x4); for timing on Windows D3D11
  *   carpbr     the car paint: a pixel too far for rain beads (most of every car beyond a few metres) skips the beads,
- *              rivulets and the air's ripple noise, and one past 45 m (or a paint without flakes) skips the flakes
+ *              rivulets and the air's ripple noise
  *   aniso      OPT-IN (`?lever-aniso=on`): the circuit's textures' anisotropic filtering capped by the quality
  *              (texture-anisotropy.ts): no gain on the M4 Max, a softer distant road on Low; for timing on a weak GPU
  *   floodform  the floodlights on the cars (flood-lights.ts): a block per lamp slot behind the count, not a loop
@@ -27,6 +27,8 @@
  *              every material once they have (WebGL, parallel compile)
  *   firstuse   (perf/webgl-perf-9) the warm-up does its programs' first uses ahead of the probe's and the frame's draws,
  *              each before any draw is queued (a first use waits for the GPU process: behind a draw, for its pipelines)
+ *   fences     Firefox: a program's link is waited for behind a fence, with the page alive (link-fences.ts); off, the
+ *              page stands in each one
  *
  * Look options for the owner (perf/webgl-perf-8), all OPT-IN (`?lever-<name>=on`), each changing the picture a little
  * for frame time on High:
@@ -37,7 +39,7 @@
  *              pipelines are the view's (built once, not twice, on a first visit); its faces come out antialiased
  */
 
-export type ShaderLever = "shadow" | "spot" | "asphalt" | "uniforms" | "carpbr" | "aniso" | "floodform" | "wetform" | "prepass" | "ahead" | "firstuse" | "msaa2" | "flood2" | "floodplayer" | "probe4x";
+export type ShaderLever = "shadow" | "spot" | "asphalt" | "uniforms" | "carpbr" | "aniso" | "floodform" | "wetform" | "prepass" | "ahead" | "firstuse" | "fences" | "msaa2" | "flood2" | "floodplayer" | "probe4x";
 
 const cache = new Map<ShaderLever, boolean>();
 

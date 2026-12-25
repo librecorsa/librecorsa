@@ -84,7 +84,7 @@ export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = 
         <ol ref={listRef} className="m-0 flex list-none flex-col p-0">
           {days.map((entry, index) => (
             <li
-              key={entry.date}
+              key={`${entry.date}-${entry.part ?? 1}`}
               className="grid gap-x-7 gap-y-2 border-t border-lc-line py-4.5 last:border-b sm:grid-cols-[132px_minmax(0,1fr)]"
             >
               <div className="flex items-baseline justify-between gap-3 sm:flex-col sm:items-start sm:justify-start sm:gap-1.5">
@@ -109,7 +109,7 @@ export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = 
                 <h3 className="lc-title m-0 text-[17px] leading-snug text-lc-chalk">{entry.title}</h3>
                 <ul className="m-0 -mb-1.5 list-none p-0">
                   {entry.items.map((item) => (
-                    <li key={item} className="relative pb-1.5 ps-4 text-[14px] leading-relaxed text-lc-fog">
+                    <li key={item} className="relative pb-1.5 ps-4 text-lc-ui leading-relaxed text-lc-fog">
                       <span aria-hidden className="absolute top-[9px] start-0 size-1 rounded-full bg-lc-slate" />
                       {item}
                     </li>

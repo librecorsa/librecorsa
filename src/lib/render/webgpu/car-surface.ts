@@ -11,16 +11,12 @@ import {
   dFdy,
   diffuseColor,
   dot,
-  exp2,
-  ceil,
-  log2,
   faceDirection,
   float,
   floor,
   fract,
   frontFacing,
   fwidth,
-  length,
   materialClearcoat,
   materialMetalness,
   materialRoughness,
@@ -48,21 +44,21 @@ import {
   mod,
 } from "three/tsl";
 import { registerNodePatch } from "../node-patches";
-import { hookStep, perBuild, wrapModel, type LightingModelLike } from "./material-hooks";
+import { hookStep, perBuild } from "./material-hooks";
 import type { F, V3, V4 } from "./world-noise";
 
 /*
- * car-surface.ts on WebGPU: the same dirt, water, paint flake, orange peel and glass Fresnel, from the same values. The car's
- * dirt and ground plane are read per draw from the drawn object (`valuesOf`), so the cars of one model share their
- * material and their build.
+ * car-surface.ts on WebGPU: the same dirt, water, orange peel and glass Fresnel, from the same values. The car's dirt
+ * and ground plane are read per draw from the drawn object (`valuesOf`), so the cars of one model share their material
+ * and their build.
  */
 
 interface SurfaceArgs {
   kind: "body" | "paint" | "glass";
   valuesOf: (object: THREE.Object3D) => { grime: THREE.Vector4; plane: THREE.Vector4 } | null;
   detailOn: () => boolean;
-  /** The drawn material's flake and peel strengths (same-key materials share one build) */
-  paint: (material: THREE.Material) => THREE.Vector2;
+  /** The drawn material's orange peel strength (same-key materials share one build) */
+  peel: (material: THREE.Material) => number;
 }
 
 const ZERO4 = new THREE.Vector4(0, 0, 0, 0);
@@ -115,9 +111,6 @@ interface BuildState {
   wet: F;
   film: F;
   wetH: F;
-  flakeN?: V3;
-  flakeAmt?: F;
-  flakeTint?: V3;
 }
 
 const builds = perBuild<BuildState>();
@@ -233,7 +226,7 @@ registerNodePatch("car-surface", (material, ...args) => {
   const grimeU = (uniform as unknown as UniformFn)(new THREE.Vector4(), "vec4").onObjectUpdate(({ object }) => ((object && a.valuesOf(object)?.grime) ?? ZERO4) as never);
   const planeU = (uniform as unknown as UniformFn)(new THREE.Vector4(0, 1, 0, 0), "vec4").onObjectUpdate(({ object }) => ((object && a.valuesOf(object)?.plane) ?? UP4) as never);
   const scaleU = (uniform as unknown as UniformFn)(1, "float").onObjectUpdate(({ object }) => (object ? _col.setFromMatrixColumn(object.matrixWorld, 0).length() : 1) as never);
-  const paintU = (uniform as unknown as UniformFn)(new THREE.Vector2(), "vec2").onObjectUpdate(({ material }) => a.paint(material as THREE.Material) as never);
+  const peelU = (uniform as unknown as UniformFn)(0, "float").onObjectUpdate(({ material }) => a.peel(material as THREE.Material) as never);
 
   const stateFor = (self: object, builder: THREE.NodeBuilder): BuildState => {
     let s = builds.get(self);
@@ -289,23 +282,6 @@ registerNodePatch("car-surface", (material, ...args) => {
       // Wet: darker where the surface is not metal (the metalness is set in the next step: the material's own here)
       const metal = (self.metalnessNode ? float(self.metalnessNode as F) : materialMetalness) as F;
       diffuseColor.rgb.mulAssign(float(1.0).sub(s.film.mul(0.22).mul(float(1.0).sub(metal))));
-      if (a.kind === "paint") {
-        // Flakes in cells about a pixel across (never under 0.25 mm), fixed to the body
-        const foot = max(max(fwidth(s.objM.x), fwidth(s.objM.y)), fwidth(s.objM.z));
-        const cell = exp2(ceil(log2(max(foot.mul(1.5), 0.00025).div(0.00025)))).mul(0.00025);
-        const r = hash33(floor(s.objM.div(cell)).add(0.5) as unknown as V3).toVar() as unknown as V3;
-        const tilt = hash33(r.mul(91.7) as unknown as V3).sub(0.5).mul(0.5);
-        const paint = paintU as unknown as { x: F; y: F };
-        s.flakeN = normalize(normalView.add(tilt)).toVar() as unknown as V3;
-        s.flakeAmt = paint.x
-          .mul((materialMetalness as unknown as F).mul(0.75).add(0.25))
-          .mul(step(0.6, r.x))
-          .mul(float(1.0).sub(smoothstep(12.0, 45.0, length(positionView))))
-          .mul(float(1.0).sub(s.dirt))
-          .toVar() as unknown as F;
-        const c = diffuseColor.rgb;
-        s.flakeTint = mix(vec3(1.0), c.div(max(max(c.r, max(c.g, c.b)), 1e-3)), 0.5).toVar() as unknown as V3;
-      }
     },
   });
   hookStep(material, "setupVariants", {
@@ -326,8 +302,7 @@ registerNodePatch("car-surface", (material, ...args) => {
           // Orange peel: ~3.5 mm cells, ~12 um relief, gone where a pixel covers more than a cell
           const foot = max(max(fwidth(s.objM.x), fwidth(s.objM.y)), fwidth(s.objM.z));
           const fade = float(1.0).sub(smoothstep(0.25, 0.6, foot.div(0.0035)));
-          const paint = paintU as unknown as { y: F };
-          const peel = valueNoise3(s.objM.div(0.0035) as unknown as V3).mul(1.2e-5).mul(paint.y).mul(fade) as unknown as F;
+          const peel = valueNoise3(s.objM.div(0.0035) as unknown as V3).mul(1.2e-5).mul(peelU as unknown as F).mul(fade) as unknown as F;
           phys.clearcoatNormalNode = perturbNormal(normalView as unknown as V3, peel);
         }
       }
@@ -352,24 +327,5 @@ registerNodePatch("car-surface", (material, ...args) => {
       anisotropyB.assign(select(bad, cross(n, t), anisotropyB));
     },
   });
-  if (a.kind === "paint") {
-    hookStep(material, "setupLightingModel", {
-      after: (self, model) => {
-        const lm = model as LightingModelLike | null;
-        if (!lm || !on()) return model;
-        wrapModel(lm, "direct", (base, input, builder) => {
-          base(input, builder);
-          const s = builds.get(self);
-          if (!s?.flakeN || !s.flakeAmt || !s.flakeTint) return;
-          const l = input.lightDirection as V3;
-          const hv = normalize(l.add(positionViewDirection));
-          const glint = pow(saturate(dot(s.flakeN, hv)), 900.0).mul(5.0).mul(s.flakeAmt);
-          const noL = saturate(dot(normalView, l));
-          (input.reflectedLight.directSpecular as unknown as V3).addAssign((input.lightColor as V3).mul(noL).mul(glint).mul(s.flakeTint));
-        });
-        return lm;
-      },
-    });
-  }
   return a.kind;
 });

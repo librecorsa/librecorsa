@@ -227,7 +227,7 @@
   "le_mans_82": {
     "folder": "le_mans_82",
     "name": "Circuit de la Sarthe 1982",
-    "layout": "Full circuit",
+    "layout": "1982 layout (no Mulsanne chicanes)",
     "country": "France",
     "city": "Le Mans",
     "baseAltitudeM": 66,
@@ -655,6 +655,149 @@
       "short": null,
       "license": "Used with permission",
       "licenseUrl": "https://www.overtake.gg/downloads/sebring-2021.51408/"
+    }
+  },
+  "lusail": {
+    "folder": "losail23",
+    "name": "Lusail International Circuit",
+    "layout": "Grand Prix circuit",
+    "country": "Qatar",
+    "city": "Lusail",
+    "baseAltitudeM": 13,
+    "credit": {
+      "title": "Losail 2023",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/losail-2023.54547/",
+      "short": null,
+      "coAuthors": [
+        "Lucho (LFT)"
+      ],
+      "note": "The mod also credits Lucho from LFT rFactor Tracks.",
+      "license": "Used with the authors' permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/losail-2023.54547/"
+    }
+  },
+  "hokkaido": {
+    "folder": "74_hokkaido",
+    "name": "Hokkaido SpeedWorld",
+    "layout": "Grand Prix circuit",
+    "country": "Japan",
+    "city": "Hokkaido",
+    "baseAltitudeM": 0,
+    "lineMarginM": 0.6,
+    "credit": {
+      "title": "Hokkaido SpeedWorld",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
+    }
+  },
+  "hokkaido_east": {
+    "folder": "74_hokkaido",
+    "name": "Hokkaido SpeedWorld",
+    "layout": "East circuit",
+    "country": "Japan",
+    "city": "Hokkaido",
+    "baseAltitudeM": 0,
+    "credit": {
+      "title": "Hokkaido SpeedWorld",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
+    }
+  },
+  "hokkaido_west": {
+    "folder": "74_hokkaido",
+    "name": "Hokkaido SpeedWorld",
+    "layout": "West circuit",
+    "country": "Japan",
+    "city": "Hokkaido",
+    "baseAltitudeM": 0,
+    "lineMarginM": 0.6,
+    "credit": {
+      "title": "Hokkaido SpeedWorld",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
+    }
+  },
+  "korea": {
+    "folder": "korea23",
+    "name": "Korea International Circuit",
+    "layout": "Grand Prix circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "baseAltitudeM": 2,
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    }
+  },
+  "korea_national": {
+    "folder": "korea23",
+    "name": "Korea International Circuit",
+    "layout": "National circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "baseAltitudeM": 2,
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    }
+  },
+  "korea_short": {
+    "folder": "korea23",
+    "name": "Korea International Circuit",
+    "layout": "Short Grand Prix circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "baseAltitudeM": 2,
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
     }
   }
 }

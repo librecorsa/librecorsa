@@ -352,7 +352,7 @@
   {
     "id": "le_mans_82",
     "name": "Circuit de la Sarthe 1982",
-    "layout": "Full circuit",
+    "layout": "1982 layout (no Mulsanne chicanes)",
     "country": "France",
     "city": "Le Mans",
     "lengthM": 13646.33,
@@ -929,6 +929,221 @@
       "licenseUrl": "https://www.overtake.gg/downloads/daytona.81385/"
     },
     "type": "oval",
+    "quality": "sim"
+  },
+  {
+    "id": "nordschleife",
+    "name": "Nürburgring Nordschleife",
+    "layout": "Full circuit",
+    "country": "Germany",
+    "city": "Nürburg",
+    "lengthM": 20778.37,
+    "turns": 68,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/nordschleife/track_data.json",
+    "credit": {
+      "title": "Nürburgring Nordschleife for LibreCorsa",
+      "author": "Alp Yalay",
+      "url": null,
+      "short": null,
+      "license": "Own work from open survey data",
+      "licenseUrl": null,
+      "note": "Built from scratch by Alp Yalay for LibreCorsa. Terrain, laser points, aerial photos and buildings: © GeoBasis-DE / LVermGeoRP 2025, dl-de/by-2-0, www.lvermgeo.rlp.de [data edited]. Course and corner names: © OpenStreetMap contributors, ODbL. Ground texture grain, leaves and bark: Poly Haven and ambientCG, CC0."
+    },
+    "type": "permanent",
+    "quality": "sim"
+  },
+  {
+    "id": "lusail",
+    "name": "Lusail International Circuit",
+    "layout": "Grand Prix circuit",
+    "country": "Qatar",
+    "city": "Lusail",
+    "lengthM": 5364.09,
+    "turns": 15,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/lusail/track_data.json",
+    "credit": {
+      "title": "Losail 2023",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/losail-2023.54547/",
+      "short": null,
+      "coAuthors": [
+        "Lucho (LFT)"
+      ],
+      "note": "The mod also credits Lucho from LFT rFactor Tracks.",
+      "license": "Used with the authors' permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/losail-2023.54547/"
+    },
+    "quality": "sim",
+    "defaultTimeOfDay": "night"
+  },
+  {
+    "id": "hokkaido",
+    "name": "Hokkaido SpeedWorld",
+    "layout": "Grand Prix circuit",
+    "country": "Japan",
+    "city": "Hokkaido",
+    "lengthM": 5465.75,
+    "turns": 17,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/hokkaido/track_data.json",
+    "credit": {
+      "title": "Hokkaido SpeedWorld",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "hokkaido_east",
+    "name": "Hokkaido SpeedWorld",
+    "layout": "East circuit",
+    "country": "Japan",
+    "city": "Hokkaido",
+    "lengthM": 2905.54,
+    "turns": 7,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/hokkaido_east/track_data.json",
+    "credit": {
+      "title": "Hokkaido SpeedWorld",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "hokkaido_west",
+    "name": "Hokkaido SpeedWorld",
+    "layout": "West circuit",
+    "country": "Japan",
+    "city": "Hokkaido",
+    "lengthM": 2534.77,
+    "turns": 9,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/hokkaido_west/track_data.json",
+    "credit": {
+      "title": "Hokkaido SpeedWorld",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "short": null,
+      "license": "Used with permission",
+      "licenseUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "note": "A fictional circuit designed by Browners055 and built by chilenaoexiste; the permission is chilenaoexiste's and covers chilenaoexiste's work.",
+      "noteInCredits": true
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "korea",
+    "name": "Korea International Circuit",
+    "layout": "Grand Prix circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "lengthM": 5616.7,
+    "turns": 17,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/korea/track_data.json",
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "korea_national",
+    "name": "Korea International Circuit",
+    "layout": "National circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "lengthM": 3075.28,
+    "turns": 10,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/korea_national/track_data.json",
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "korea_short",
+    "name": "Korea International Circuit",
+    "layout": "Short Grand Prix circuit",
+    "country": "South Korea",
+    "city": "Yeongam",
+    "lengthM": 3320.58,
+    "turns": 12,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/korea_short/track_data.json",
+    "credit": {
+      "title": "Korea 2024",
+      "author": "chilenaoexiste",
+      "authorUrl": "https://www.overtake.gg/members/chilenaoexiste.913634/",
+      "url": "https://www.overtake.gg/downloads/korea-2024.61197/",
+      "short": null,
+      "coAuthors": [
+        "macci dESIGN"
+      ],
+      "note": "The mod also credits macci dESIGN.",
+      "license": "Used with the authors' permission",
+      "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
+    },
+    "quality": "sim"
+  },
+  {
+    "id": "carla_town13_slice",
+    "name": "Town13 Downtown",
+    "layout": "City loop",
+    "country": "CARLA",
+    "city": "Town13",
+    "lengthM": 5153,
+    "turns": 14,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/carla_town13_slice/track_data.json",
+    "credit": {
+      "title": "Town13",
+      "author": "CARLA Team (CVC, UAB)",
+      "url": "https://carla.org",
+      "short": null,
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "note": "The downtown of CARLA 1.0's Town13, with CARLA's own cars and people, cut down and changed for the game."
+    },
+    "type": "freeroam",
+    "downloadMb": 150,
     "quality": "sim"
   }
 ]

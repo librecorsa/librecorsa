@@ -1,5 +1,6 @@
 /**
- * Remakes the home page's circuit outlines (src/lib/home/circuit-outlines.json) from each circuit's track data:
+ * Remakes the circuit outlines of the home page and the menu's circuit list (src/lib/home/circuit-outlines.json) from
+ * each circuit's track data:
  * `npm run home-outlines`. Run it after adding a circuit or changing a circuit's line.
  *
  * Most circuits' track data lives in the asset bucket, not in the repository, so the outlines are kept in a file of
@@ -17,7 +18,9 @@ const after: Record<string, LapOutline> = {};
 const kept: string[] = [];
 const missing: string[] = [];
 
-for (const t of trackIndex as { id: string; dataUrl?: string }[]) {
+for (const t of trackIndex as { id: string; dataUrl?: string; type?: string }[]) {
+  // Not on the home page: there is no lap of a free-roam map to draw
+  if (t.type === "freeroam") continue;
   const file = join(process.cwd(), "public", t.dataUrl ?? `/tracks/${t.id}/track_data.json`);
   if (existsSync(file)) after[t.id] = lapOutlineOf(JSON.parse(readFileSync(file, "utf8")) as RawLap);
   else if (before[t.id]) {

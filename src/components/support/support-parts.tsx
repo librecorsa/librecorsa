@@ -236,7 +236,7 @@ export function SupporterCodeBox({ className }: { className?: string }) {
   return (
     <div className={cx("flex flex-col gap-3", className)}>
       <div className="flex flex-wrap items-center gap-2.5 self-start rounded-lc-nub border border-lc-line bg-lc-well/60 px-3 py-2">
-        <span className="lc-body text-[14px] font-semibold text-lc-chalk">Your driver name</span>
+        <span className="lc-body font-semibold text-lc-green">Your driver name</span>
         <Badge tone={{ color: "green" }} variant="soft" size="sm" icon="support">
           Supporter
         </Badge>
@@ -267,17 +267,20 @@ export function SupporterCodeBox({ className }: { className?: string }) {
           </span>
           <Toggle checked={done.credit} onChange={credit} hideState aria-labelledby="supporter-credit" />
         </div>
-      ) : state === "failed" ? (
+      ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <Button size="md" variant="secondary" onClick={ask}>
-            Retry loading code
-          </Button>
-          <LiveRegion as="span" politeness="assertive" className="lc-hint">
-            Couldn’t load a code right now. Try again shortly.
+          {state === "failed" ? (
+            <Button size="md" variant="secondary" onClick={ask}>
+              Retry loading code
+            </Button>
+          ) : (
+            <span className="lc-hint">Loading your code…</span>
+          )}
+          {/* Mounted while loading too: a live region only announces text that changes after it is in the page */}
+          <LiveRegion as="span" politeness="assertive" visuallyHidden={state !== "failed"} className={state === "failed" ? "lc-hint" : undefined}>
+            {state === "failed" ? "Couldn’t load a code right now. Try again shortly." : ""}
           </LiveRegion>
         </div>
-      ) : (
-        <span className="lc-hint">Loading your code…</span>
       )}
       <p className="lc-hint m-0">Forgot to include your code? Email me your driver name and I’ll add the badge manually.</p>
     </div>
@@ -403,7 +406,7 @@ export function SupporterThanks() {
       </p>
       <ul className="m-0 flex max-w-[68ch] list-none flex-wrap gap-x-5 gap-y-1.5 p-0">
         {names.map((n) => (
-          <li key={n} className="lc-body text-[16px] text-lc-chalk">
+          <li key={n} className="lc-body text-[16px] font-semibold text-lc-green">
             {n}
           </li>
         ))}

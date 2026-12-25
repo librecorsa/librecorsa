@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { deliverFile } from "@/lib/desktop/player-files";
 import { useTranslations } from "use-intl/react";
 import { Button, Card, Disclosure, Segmented, Select, SettingRow, TextField, Toggle } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { CURSOR_ROW, cx, MOTION } from "@/components/ui/styles";
+import { Clipped } from "@/components/board/Clipped";
 import { focusOnHover } from "@/components/menu/useFocusNav";
 import { errorLogCopy, errorLogText, type LogEntry } from "@/lib/diagnostics/error-log";
 import {
@@ -17,6 +19,7 @@ import {
   type ReportFacts,
   type ReportRow,
 } from "@/lib/diagnostics/report-details";
+import { presetName, type GraphicsQuality } from "@/lib/render/graphics-preset";
 import { gpuReportLine, liveSessionRenderer, probeRenderer } from "@/lib/render/gpu-health";
 import {
   blockedCreatorMatch,
@@ -62,14 +65,14 @@ export interface FeedbackContext {
 export function feedbackContextOf(
   track: { name: string; layout?: string | null },
   carTitle: string,
-  settings: { device: "keyboard" | "controller" | "wheel"; graphics: { quality: string; renderScale: number } } | undefined
+  settings: { device: "keyboard" | "controller" | "wheel"; graphics: { quality: GraphicsQuality; renderScale: number } } | undefined
 ): FeedbackContext {
   return {
     circuit: `${track.name}${track.layout ? `, ${track.layout}` : ""}`,
     car: carTitle,
     device: settings ? { keyboard: "Keyboard", controller: "Controller", wheel: "Wheel" }[settings.device] : "Unknown",
     graphics: settings
-      ? `${settings.graphics.quality[0].toUpperCase()}${settings.graphics.quality.slice(1)} · render ${Math.round(settings.graphics.renderScale * 100)}%`
+      ? `${presetName(settings.graphics.quality)} · render ${Math.round(settings.graphics.renderScale * 100)}%`
       : "Unknown",
   };
 }
@@ -170,7 +173,7 @@ const FieldSelect: React.FC<{
 
 /** A problem with the request, said in the loss colour on the form itself */
 const Problem: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <p className="m-0 flex items-start gap-2 text-[13px] leading-snug font-medium text-lc-loss">
+  <p className="m-0 flex items-start gap-2 text-lc-ui-sm leading-snug font-medium text-lc-loss">
     <Icon name="error" size="xs" className="mt-0.5" />
     <span>{children}</span>
   </p>
@@ -394,14 +397,20 @@ async function copyPicture(blob: Blob): Promise<boolean> {
   }
 }
 
-/** Saves a picture as a file (a phone, or a browser that won't copy pictures) */
-function savePicture(url: string): void {
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `librecorsa-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+/** Saves a picture as a file (a phone, or a browser that won't copy pictures); the desktop app puts it in Screenshots */
+function savePicture(url: string, blob: Blob): void {
+  const name = `librecorsa-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.png`;
+  deliverFile("screenshots", name, blob, (late) => {
+    // Late (the desktop app refused it), the panel's address may be gone with it: a new one
+    const href = late ? URL.createObjectURL(blob) : url;
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (late) setTimeout(() => URL.revokeObjectURL(href), 10_000);
+  });
 }
 
 /**
@@ -417,13 +426,11 @@ const AddedRow: React.FC<{ label: string; value: string; locked?: boolean; on: b
   const cells = (
     <>
       <span className="text-lc-slate">{label}</span>
-      <span className={cx("line-clamp-2 min-w-0 break-words", on ? "text-lc-fog" : "text-lc-dim line-through")} title={value}>
-        {value}
-      </span>
+      <Clipped text={value} className={cx("line-clamp-2 min-w-0 break-words", on ? "text-lc-fog" : "text-lc-dim line-through")} />
     </>
   );
   const tx = useTranslations("menu.feedback");
-  const grid = "grid grid-cols-[84px_minmax(0,1fr)_16px] items-start gap-x-3 py-1 text-start text-[13px] leading-snug";
+  const grid = "grid grid-cols-[84px_minmax(0,1fr)_16px] items-start gap-x-3 py-1 text-start text-lc-ui-sm leading-snug";
   if (locked)
     // Sent like a ticked line, but it can't be left out: a lock where the others have their tick or dash
     return (
@@ -662,7 +669,7 @@ export const RequestPanel: React.FC<{
     if (!shot) return;
     if (how === "copy" && (await copyPicture(shot.blob))) return setPictureNote("copied");
     if (how === "copy") return setPictureNote("failed");
-    savePicture(shot.url);
+    savePicture(shot.url, shot.blob);
     setPictureNote("saved");
   };
   const pictureNoteText =
@@ -700,6 +707,7 @@ export const RequestPanel: React.FC<{
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-7 text-lc-chalk">
       <div className="flex min-w-0 flex-col gap-4">
         {heading ? <h2 className="lc-h2">{tx("heading")}</h2> : null}
+        {/* ui-allow: text-arbitrary a page lead at the reading size (16 px, DESIGN section 3) */}
         <p className="m-0 text-[16px] leading-snug text-lc-fog">{copy.intro}</p>
         {content ? (
           <p className="lc-body m-0">{tx.rich("contentRules", { em: (chunks) => <span className="text-lc-chalk">{chunks}</span> })}</p>
@@ -724,7 +732,7 @@ export const RequestPanel: React.FC<{
             </ul>
             {logShown ? (
               <Disclosure moreLabel={tx("showLog")} lessLabel={tx("hideLog")}>
-                <pre className="lc-mono m-0 max-h-48 overflow-auto rounded-lc-row bg-lc-well p-2.5 text-[11px] leading-relaxed whitespace-pre-wrap text-lc-fog">
+                <pre className="lc-mono m-0 max-h-48 overflow-auto rounded-lc-row bg-lc-well p-2.5 text-lc-micro leading-relaxed whitespace-pre-wrap text-lc-fog">
                   {errorLogText(LOG_STEPS[0], log)}
                 </pre>
               </Disclosure>
@@ -979,7 +987,7 @@ export const RequestPanel: React.FC<{
               options={permissionOptions(tx)}
             />
             {showPermCaution && !permCheck.ok ? (
-              <p className="m-0 flex items-start gap-2 text-[13px] leading-snug font-medium text-lc-caution">
+              <p className="m-0 flex items-start gap-2 text-lc-ui-sm leading-snug font-medium text-lc-caution">
                 <Icon name="warning" size="xs" className="mt-0.5" />
                 {permCheck.problem === "proof"
                   ? tx("rippedNeedProof")

@@ -13,7 +13,7 @@ import * as THREE from "three";
 /** Lamps the road's shader takes at most (its uniform arrays' size) */
 export const WET_LAMP_SLOTS = 8;
 /** Lamps picked by graphics quality: each costs a highlight on every wet road pixel */
-export const WET_LAMPS_BY_QUALITY = { low: 2, medium: 4, high: 8, ultra: 8 } as const;
+export const WET_LAMPS_BY_QUALITY = { verylow: 2, low: 2, medium: 4, high: 8, ultra: 8 } as const;
 /** Lamps further from the camera than this are not worth a slot (m) */
 const WET_LAMP_REACH_M = 140;
 
@@ -102,7 +102,7 @@ export function pickWetRoadLamps(lamps: readonly WetLamp[], count: number, camer
 /** Beams the road's shader takes at most (its uniform arrays' size) */
 export const WET_BEAM_SLOTS = 4;
 /** Beams picked by graphics quality: Low and Medium keep the plain wet road */
-export const WET_BEAMS_BY_QUALITY = { low: 0, medium: 0, high: 4, ultra: 4 } as const;
+export const WET_BEAMS_BY_QUALITY = { verylow: 0, low: 0, medium: 0, high: 4, ultra: 4 } as const;
 /** Beams further from the camera than this light no pool it sees well enough (m) */
 const WET_BEAM_REACH_M = 120;
 

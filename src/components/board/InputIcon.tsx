@@ -5,6 +5,7 @@
 import React from "react";
 import { useTranslations } from "use-intl/react";
 import { Icon } from "@/components/ui/icons/Icon";
+import { Tooltip } from "@/components/ui/Tooltip";
 import type { IconName } from "@/components/ui/icons/registry";
 import type { LapInput } from "@/lib/sim/lap-types";
 
@@ -20,9 +21,11 @@ export const InputIcon: React.FC<{ input: LapInput | undefined; className?: stri
   if (!input) return null;
   const label = tx("drivenWith", { input });
   return (
-    <span className={`inline-flex shrink-0 ${className}`} title={label}>
-      <Icon name={INPUT_ICONS[input]} size="xs" />
-      <span className="sr-only">{label}</span>
-    </span>
+    <Tooltip content={label} describe={false}>
+      <span className={`inline-flex shrink-0 ${className}`}>
+        <Icon name={INPUT_ICONS[input]} size="xs" />
+        <span className="sr-only">{label}</span>
+      </span>
+    </Tooltip>
   );
 };

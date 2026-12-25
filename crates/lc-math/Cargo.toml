@@ -1,0 +1,24 @@
+[package]
+name = "lc-math"
+description = "Deterministic, bit-exact math for the LibreCorsa physics kernel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["std"]
+# `fushimi` always links std itself; this feature only switches alice-det-math
+# to its hardware sqrt (same bits as the software one).
+std = ["alice-det-math/std"]
+simd = ["alice-det-math/simd"]
+
+[dependencies]
+fushimi.workspace = true
+alice-det-math.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

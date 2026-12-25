@@ -19,6 +19,8 @@
  * - a car that comes back is posed the same frame it is drawn again (visual-fx.ts), never from where it was hidden
  */
 
+import type { GraphicsQuality } from "./graphics-preset";
+
 /** The choices: 0 is every car. "auto" follows the graphics preset (`autoMaxVisibleCars`) */
 export type MaxVisibleCarsChoice = 0 | 20 | 12 | 8 | 4;
 export const MAX_VISIBLE_CARS_CHOICES: readonly MaxVisibleCarsChoice[] = [0, 20, 12, 8, 4];
@@ -35,7 +37,7 @@ export const KEEP_BIAS = 0.8;
 /** Shortest time a car stays drawn or hidden once it changed (s) */
 export const HOLD_S = 0.6;
 
-export type GraphicsPresetName = "low" | "medium" | "high" | "ultra";
+export type GraphicsPresetName = GraphicsQuality;
 
 /**
  * The limit "auto" stands for on a preset (0: every car): High and Ultra draw every car; Medium and Low 12 on a desktop

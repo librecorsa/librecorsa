@@ -74,6 +74,11 @@ export interface CarHeadlightsOptions {
    * rig marked pooled (`car-fx-slots.ts`). Placed, scaled, shown and hidden exactly as the sprites would be.
    */
   pooledFlares?: boolean;
+  /**
+   * The car's drawn length over its model's (V4's longer cars, sim/v4-wheelbase.ts): its lamps, placed here from the
+   * model, sit as much further from the car's origin (its centre of gravity, whose share of the wheelbase stays)
+   */
+  bodyLength?: number;
   /** Optional car extension FX payload to position lamps from explicit headlight/brake entries */
   extFx?: CarExtFx | null;
   /** Optional bodyGroup offset in chassisGroup space when `extFx` is passed via constructor options */
@@ -129,6 +134,35 @@ export const MERGED_SPOT_INTENSITY_MULT = 1.85;
  * the old round cone's, the bonnet's patch dimmer
  */
 export const LOW_BEAM_GAIN = 2.6;
+/**
+ * The most a headlight adds to a surface facing it (the sun at noon gives about 6). The beams fall off with distance
+ * slower than real ones (HEADLIGHT_BEAM_DECAY), which the road needs: it meets them at a grazing angle. A board or a
+ * barrier meets them square on, and 100 m down the road it burned out to a flat white strip. The light eases towards
+ * this level instead: the road's share, well under 1, hardly changes
+ */
+export const BEAM_IRRADIANCE_MAX = 2.4;
+/**
+ * The beams' share of their night strength with the sun well up: in daylight a dipped headlight lights nothing you can
+ * see, but in the rain by day the beams still burned the barriers white
+ */
+const BEAM_DAY_SHARE = 0.16;
+/** Sun elevations (deg) over which the beams fade from their night strength to the day's */
+const BEAM_DAY_DEG: readonly [number, number] = [-2, 10];
+
+/** The beams' strength for the sun's elevation (deg), 1 by night */
+export function beamDaylightShare(sunElevationDeg: number): number {
+  return 1 - (1 - BEAM_DAY_SHARE) * THREE.MathUtils.smoothstep(sunElevationDeg, BEAM_DAY_DEG[0], BEAM_DAY_DEG[1]);
+}
+
+/**
+ * Ultra's shaped headlight with its shadow or without (the automatic quality's `beams` rung). The map is drawn only
+ * while the lamp shines. The shadow's intensity goes to 0, never `castShadow`: that would compile every lit material
+ * again. The light's projection, which the map's draw keeps on the car, is then webgpu/headlight-beam.ts's to move
+ */
+export function drawSpotShadow(spot: THREE.SpotLight, on: boolean): void {
+  spot.shadow.autoUpdate = on && spot.intensity > 0;
+  spot.shadow.intensity = on ? 1 : 0;
+}
 
 /** three's spot term, as WebGL's lights_pars_begin chunk has it */
 const SPOT_TERM = "float spotAttenuation = getSpotAttenuation( spotLight.coneCos, spotLight.penumbraCos, angleCos );";
@@ -183,7 +217,15 @@ export function shapeSpotLightsAsLowBeams(): boolean {
     `if ( spotAttenuation > 0.0 && dot( spotLight.color, spotLight.color ) > 0.0 && ( spotLight.distance <= 0.0 || length( lVector ) < spotLight.distance ) ) {\n\t\t\t${beamTerm}`
   );
   if (THREE.ShaderChunk.lights_fragment_begin.includes(SPOT_DIRECT)) {
-    THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(SPOT_DIRECT, SPOT_DIRECT.replace("RE_Direct(", "if ( directLight.visible ) RE_Direct("));
+    const shoulder = `if ( directLight.visible ) {
+			float lcSpotE = max( directLight.color.r, max( directLight.color.g, directLight.color.b ) ) * saturate( dot( geometryNormal, directLight.direction ) );
+			directLight.color /= 1.0 + lcSpotE * ${(1 / BEAM_IRRADIANCE_MAX).toFixed(4)};
+		}
+		`;
+    THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+      SPOT_DIRECT,
+      SPOT_DIRECT.replace("RE_Direct(", `${shoulder}if ( directLight.visible ) RE_Direct(`)
+    );
   }
   return true;
 }
@@ -220,6 +262,9 @@ export interface HeadlightProfile {
   rearHeightM: number;
   /** Beam and lens colour (hex) */
   color: number;
+  /** `color` is this car's lamps' colour whatever its data's lamp list gives: a GTE car's yellow, which its film gives
+   *  the light and no listed lamp does */
+  ownColor?: boolean;
   /** SpotLight peak intensity per lamp (cd-scaled with decay = 1.4; set under the earlier tone mapper, kept under GT7) */
   intensity: number;
   /** Maximum illumination distance (m) */
@@ -238,6 +283,8 @@ export interface HeadlightProfile {
   rearLamps?: readonly LampPlacement[];
   /** True when lamp coordinates are measured from the car's GLB (skip coarse bounding-box Z clamping) */
   measured?: boolean;
+  /** The lamps stand where this entry has them on the player's car too, not where the middle of its lit meshes is guessed (their colours stay the mod's) */
+  tablePlaces?: boolean;
   /**
    * The parts of the headlight that glow when it is lit, for a model whose lamp texture does not say: its UV islands
    * by a point inside each, and how strongly each glows (lamp-island-mask.ts). Light guides (the DRL) at full, the
@@ -516,22 +563,21 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     ]),
     measured: true,
   },
-  // LC-GT3: the slit headlights at the nose's corners (the middle of each one's two LED bars); at the back the tail
-  // ring's ends and top, and the rain light on the centre line under it (measured from the body
-  // scripts/cars/build_lc_gt3_v2.py builds)
+  // LC-GT3: the slit headlights at the nose's corners (the middle of each one's lens and light bar); at the back the
+  // tail ring's ends and top, and the rain light on the centre line under it [measured on the model]
   "lc-gt3": {
-    halfWidthM: 0.77,
-    heightM: 0.52,
-    frontZM: 1.96,
-    rearHalfWidthM: 0.8,
-    rearHeightM: 0.56,
-    rearZM: -1.91,
+    halfWidthM: 0.76,
+    heightM: 0.475,
+    frontZM: 2.06,
+    rearHalfWidthM: 0.72,
+    rearHeightM: 0.676,
+    rearZM: -2.02,
     flareSizeM: 0.16,
     rearFlareSizeM: 0.14,
     rearLamps: rearPairs([
-      [0.8, 0.56, -1.91, 0.14],
-      [0.45, 0.75, -1.93, 0.12],
-      [0, 0.44, -1.94, 0.1],
+      [0.72, 0.676, -2.02, 0.14],
+      [0.4, 0.77, -2.075, 0.12],
+      [0, 0.46, -2.16, 0.1],
     ]),
     measured: true,
   },
@@ -622,6 +668,46 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     ]),
     measured: true,
   },
+  // From mx5-cup.glb, each on its cover glass: the headlamps (lights.ini LIGHT_0; the daytime strips LIGHT_1 run 15 cm
+  // inboard of them), the round tail lamps, which are also the brake lamps (BRAKE_0), the strips outboard of them
+  // (BRAKE_1) and the high-level brake lamp on the boot lid (BRAKE_2)
+  "mx5-cup": {
+    halfWidthM: 0.61,
+    heightM: 0.56,
+    frontZM: 1.53,
+    rearHalfWidthM: 0.43,
+    rearHeightM: 0.7,
+    rearZM: -1.96,
+    flareSizeM: 0.24,
+    rearFlareSizeM: 0.14,
+    rearLamps: rearPairs([
+      [0.433, 0.7, -1.96, 0.14],
+      [0.59, 0.7, -1.85, 0.1],
+      [0, 0.908, -1.485, 0.08],
+    ]),
+    measured: true,
+    tablePlaces: true,
+  },
+  // From mx5-gt4.glb, each on its cover glass: the headlamps' projectors (lights.ini LIGHT_2; LIGHT_1 and LIGHT_4, 9 cm
+  // outboard of them), the round tail lamps, which are also the brake lamps (BRAKE_1), the strips outboard of them
+  // (BRAKE_0) and the high-level brake lamp behind the roof (BRAKE_3)
+  "mx5-gt4": {
+    halfWidthM: 0.63,
+    heightM: 0.475,
+    frontZM: 1.77,
+    rearHalfWidthM: 0.44,
+    rearHeightM: 0.685,
+    rearZM: -1.96,
+    flareSizeM: 0.24,
+    rearFlareSizeM: 0.14,
+    rearLamps: rearPairs([
+      [0.437, 0.685, -1.96, 0.14],
+      [0.6, 0.67, -1.85, 0.1],
+      [0, 1.077, -0.88, 0.08],
+    ]),
+    measured: true,
+    tablePlaces: true,
+  },
   // From aston-vantage-gte.glb: the outer headlamps (lights.ini LIGHT_0, the inner pair LIGHT_1 runs 12 cm inboard of
   // them, the endurance lamps LIGHT_2 low in the grille), the tail lamps, which are also the brake lamps (BRAKE_0 and
   // BRAKE_1, lit dim while running), and the rain light on the centre line under the diffuser (LIGHT_3)
@@ -656,6 +742,9 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 0.556, -1.98, 0.08],
     ]),
     measured: true,
+    // Yellow, as GTE cars ran and as the model names its lamp covers (EXT_Glass_Yellow): the Vantage GTE data's yellow
+    color: 0xffd931,
+    ownColor: true,
   },
   // From nissan-gtr-gt1.glb: the outer headlamps (lights.ini LIGHT_0; the inner pair, LIGHT_1, sit 8 cm inboard of them)
   // and the tail-light clusters, which are also the brake lamps (LIGHT_2, BRAKE_0)
@@ -750,6 +839,19 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     rearFlareSizeM: 0.22,
     measured: true,
   },
+  // The pop-up lamps (their glass 0.18 m wide, centred 0.54 m out), at the height the lights' own position puts them
+  // when raised; the tail lamps' brake lenses, centred 0.61 m out
+  "lamborghini-diablo-se30-jota": {
+    halfWidthM: 0.54,
+    heightM: 0.54,
+    frontZM: 2.22,
+    rearHalfWidthM: 0.61,
+    rearHeightM: 0.65,
+    rearZM: -1.82,
+    flareSizeM: 0.2,
+    rearFlareSizeM: 0.17,
+    measured: true,
+  },
   "chaparral-2d": {
     halfWidthM: 0.58,
     heightM: 0.50,
@@ -812,6 +914,9 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 0.747, -2.182, 0.08],
     ]),
     measured: true,
+    // White bulbs behind a yellow film: the colour of the mod's own headlamp glow (its extFx light)
+    color: 0xfeff9b,
+    ownColor: true,
   },
   "porsche-934-rsr": {
     halfWidthM: 0.63,
@@ -841,6 +946,16 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0.64, 0.71, -2.18, 0.14],
       [0.64, 0.52, -2.19, 0.12],
     ]),
+  },
+  // No headlights, as the real car has none: only the one rain and brake lamp inside its rear window (the GLB)
+  "legends-car": {
+    frontLamps: false,
+    rearHalfWidthM: 0,
+    rearHeightM: 0.842,
+    rearZM: -0.585,
+    rearFlareSizeM: 0.1,
+    rearLamps: rearPairs([[0, 0.842, -0.585, 0.08]]),
+    measured: true,
   },
 };
 
@@ -1014,6 +1129,37 @@ function expandExtLightPlacements(
   return out;
 }
 
+/** A headlamp sits at the car's front (m ahead of the chassis origin, its middle): further back, what the same switch
+ *  lights is a dash lamp, a wheel display or a side light */
+const HEADLAMP_MIN_Z_M = 1.2;
+
+/** Red, orange or green: a warning or position lamp's colour, never a beam's */
+function isWarningColour([r, g, b]: RGB3): boolean {
+  return (r > 2 * g && r > 2 * b) || (g > 1.5 * r && g > 1.5 * b);
+}
+
+/** The beam's colour: the list's first lamp's, or where that is a warning lamp, a lamp's at the front (white first) */
+function beamColorOf(entries: readonly ExtEmissiveEntry[], atFront: ReadonlySet<ExtEmissiveEntry>): RGB3 | undefined {
+  const first = entries[0]?.color;
+  if (!first || !isWarningColour(first)) return first;
+  const lamps = entries.flatMap((e) => (atFront.has(e) && e.color && !isWarningColour(e.color) ? [e.color] : []));
+  return lamps.find((c) => Math.min(...c) >= 0.8 * Math.max(...c)) ?? lamps[0];
+}
+
+/** A tail or brake lamp's red; an indicator's or a fog lamp's orange is not one */
+function isRed([r, g, b]: RGB3): boolean {
+  return r >= 4 * Math.max(g, b) && r > 0;
+}
+
+/** The tail lamps' colour: the first brake entry's (else the list's first), or where that is not red, the first red one's;
+ *  none: the car's own */
+function tailColorOf(entries: readonly ExtEmissiveEntry[]): RGB3 | undefined {
+  const ordered = [...entries.filter((e) => e.role === "brake"), ...entries.filter((e) => e.role !== "brake")];
+  const first = ordered[0]?.color;
+  if (!first || isRed(first)) return first;
+  return ordered.find((e) => e.color && isRed(e.color))?.color;
+}
+
 function meshMatchesExtEmissive(
   mesh: THREE.Mesh,
   root: THREE.Object3D,
@@ -1022,21 +1168,23 @@ function meshMatchesExtEmissive(
 ): boolean {
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
-    if (e.nodes.length > 0) {
+    if (!e || typeof e !== "object") continue;
+    if (Array.isArray(e.nodes) && e.nodes.length > 0) {
       for (let p: THREE.Object3D | null = mesh; p && p !== root; p = p.parent) {
-        if (!p.name) continue;
+        if (typeof p.name !== "string" || !p.name) continue;
         const pn = p.name.toLowerCase();
         for (let k = 0; k < e.nodes.length; k++) {
-          if (e.nodes[k].toLowerCase() === pn) return true;
+          if (typeof e.nodes[k] === "string" && e.nodes[k].toLowerCase() === pn) return true;
         }
       }
     }
-    if (e.materials.length > 0) {
+    if (Array.isArray(e.materials) && e.materials.length > 0) {
       for (let mIdx = 0; mIdx < mats.length; mIdx++) {
-        const mn = (mats[mIdx]?.name ?? "").toLowerCase();
+        const rawMatName = mats[mIdx]?.name;
+        const mn = typeof rawMatName === "string" ? rawMatName.toLowerCase() : "";
         if (!mn) continue;
         for (let k = 0; k < e.materials.length; k++) {
-          if (e.materials[k].toLowerCase() === mn) return true;
+          if (typeof e.materials[k] === "string" && e.materials[k].toLowerCase() === mn) return true;
         }
       }
     }
@@ -1092,6 +1240,8 @@ export class CarHeadlights {
   /** Every spot is in the host (options.hostAllSpots): `dispose` takes them away */
   private readonly hostsAll: boolean;
   private readonly spotIntensity: number;
+  /** The beams' share of their night strength (setDaylight) */
+  private beamShare = 1;
   private readonly frontFlares: THREE.Object3D[] = [];
   private readonly frontFlareBaseSizes: number[] = [];
   private readonly rearFlares: THREE.Object3D[] = [];
@@ -1132,6 +1282,12 @@ export class CarHeadlights {
     this.group.name = "CarHeadlights";
     this.profile = { ...headlightProfileFor(carId) };
     const p = this.profile;
+    const longer = options?.bodyLength ?? 1;
+    if (longer !== 1) {
+      p.frontZM *= longer;
+      p.rearZM *= longer;
+      p.rearLamps = p.rearLamps?.map((lamp) => ({ ...lamp, z: lamp.z * longer }));
+    }
     this.hasFront = p.frontLamps !== false;
     this.spotCount = options?.lightsOnly || !this.hasFront ? 0 : (options?.spotCount ?? 2);
     const hostAll = options?.hostAllSpots ? (options.spotHost ?? null) : null;
@@ -1297,8 +1453,8 @@ export class CarHeadlights {
     // If emissive roles are present and not already positioned by explicit extFx.lights, trigger a rescan
     // so front/rear lamps can align to the actual emissive meshes in the attached chassisGroup.
     if (
-      extFx.emissives &&
-      extFx.emissives.some((e) => e.role === "front" || e.role === "rear" || e.role === "brake")
+      Array.isArray(extFx.emissives) &&
+      extFx.emissives.some((e) => e?.role === "front" || e?.role === "rear" || e?.role === "brake")
     ) {
       this.scannedChildren = [];
       if (this.scannedRoot) this.scanMaterials();
@@ -1334,7 +1490,7 @@ export class CarHeadlights {
     p.heightM = sumY / lamps.length;
     p.frontZM = sumZ / lamps.length;
     if (countAbsX > 0) p.halfWidthM = sumAbsX / countAbsX;
-    if (opts?.colorHex != null) p.color = opts.colorHex;
+    if (opts?.colorHex != null && !p.ownColor) p.color = opts.colorHex;
     if (opts?.rangeM && opts.rangeM > 0) {
       p.distanceM = THREE.MathUtils.clamp(opts.rangeM, 40, 500);
     }
@@ -1498,22 +1654,26 @@ export class CarHeadlights {
     let bodyMaxZ = -Infinity;
     let bodyMinZ = Infinity;
 
-    const extEmissives = this.extFx?.emissives;
+    const extEmissives = Array.isArray(this.extFx?.emissives) ? this.extFx.emissives : null;
     const extFrontEmissives =
       !this.extFxFrontFromLights && this.hasFront && extEmissives
-        ? extEmissives.filter((e) => e.role === "front")
+        ? extEmissives.filter((e) => e?.role === "front")
         : null;
     const extRearEmissives =
       !this.extFxRearFromLights && extEmissives
-        ? extEmissives.filter((e) => e.role === "brake" || e.role === "rear")
+        ? extEmissives.filter((e) => e?.role === "brake" || e?.role === "rear")
         : null;
     const derivedFrontLamps: LampPlacement[] = [];
+    /** The front emissive entries that lit something at the car's front */
+    const frontAtFront = new Set<ExtEmissiveEntry>();
     const derivedRearLamps: LampPlacement[] = [];
     // The lamp meshes' boxes, and the tinted glass that may cover them (cleared below)
     const lampBoxes: THREE.Box3[] = [];
     const covers: { mat: THREE.MeshStandardMaterial; box: THREE.Box3; name: string }[] = [];
 
-    const lensNames = this.profile.lensMaterials?.map((n) => n.toLowerCase()) ?? null;
+    const lensNames = Array.isArray(this.profile.lensMaterials)
+      ? this.profile.lensMaterials.filter((n): n is string => typeof n === "string").map((n) => n.toLowerCase())
+      : null;
     const isNamedLens = (m: THREE.MeshStandardMaterial, obj: THREE.Object3D): boolean => {
       if (!lensNames) return false;
       const kn5 = (m.userData.kn5 as unknown[] | undefined) ?? [];
@@ -1594,7 +1754,9 @@ export class CarHeadlights {
         // When extFx provides role-tagged front/rear/brake emissives without explicit extFx.lights coordinates,
         // derive lamp flare & beam placements directly from the matching meshes' chassis-space bounding boxes.
         if (hasBox) {
-          if (extFrontEmissives && extFrontEmissives.length > 0 && meshMatchesExtEmissive(obj, root, mats, extFrontEmissives)) {
+          const atFront = (_box.min.z + _box.max.z) * 0.5 > HEADLAMP_MIN_Z_M;
+          if (atFront && extFrontEmissives && extFrontEmissives.length > 0 && meshMatchesExtEmissive(obj, root, mats, extFrontEmissives)) {
+            for (const e of extFrontEmissives) if (meshMatchesExtEmissive(obj, root, mats, [e])) frontAtFront.add(e);
             const cy = (_box.min.y + _box.max.y) * 0.5;
             const cz = _box.max.z;
             if (_box.min.x < -0.15 && _box.max.x > 0.15 && _box.max.x - _box.min.x > 0.45) {
@@ -1715,12 +1877,13 @@ export class CarHeadlights {
     }
 
     if (derivedFrontLamps.length > 0) {
-      const frontColor = extFrontEmissives && extFrontEmissives.length > 0 ? rgb3ToHex(extFrontEmissives[0].color) : null;
-      this.applyFrontPlacements(derivedFrontLamps, { colorHex: frontColor });
+      const frontColor = extFrontEmissives ? rgb3ToHex(beamColorOf(extFrontEmissives, frontAtFront)) : null;
+      const p = this.profile;
+      const own = p.tablePlaces ? [{ x: p.halfWidthM, y: p.heightM, z: p.frontZM }, { x: -p.halfWidthM, y: p.heightM, z: p.frontZM }] : derivedFrontLamps;
+      this.applyFrontPlacements(own, { colorHex: frontColor });
     }
     if (derivedRearLamps.length > 0) {
-      const brakeEntry = extRearEmissives?.find((e) => e.role === "brake") ?? extRearEmissives?.[0];
-      this.applyRearPlacements(derivedRearLamps, rgb3ToHex(brakeEntry?.color));
+      this.applyRearPlacements((this.profile.tablePlaces && this.profile.rearLamps) || derivedRearLamps, extRearEmissives ? rgb3ToHex(tailColorOf(extRearEmissives)) : null);
     }
 
     // For unmeasured fallback profiles only, keep flares outside lamp-height body geometry (ignoring wings/splitters).
@@ -1776,6 +1939,14 @@ export class CarHeadlights {
     }
   }
 
+  /** The beams' strength for the light round them (beamDaylightShare); 1 until it is first set */
+  setDaylight(share: number): void {
+    if (share === this.beamShare) return;
+    this.beamShare = share;
+    if (this.frontLevel === 0) return;
+    for (const s of this.spots) s.intensity = this.spotIntensity * share * (this.frontLevel === 2 ? HIGH_BEAM_GAIN : 1);
+  }
+
   /**
    * Toggle headlights on/off, update rear brake-light brightening (including daytime braking when headlights are off),
    * and gate each front/rear flare sprite against the camera position so front headlight flares never leak into
@@ -1791,7 +1962,7 @@ export class CarHeadlights {
       const high = level === 2;
       for (let i = 0; i < this.spots.length; i++) {
         const s = this.spots[i];
-        s.intensity = level === 0 ? 0 : this.spotIntensity * (high ? HIGH_BEAM_GAIN : 1);
+        s.intensity = level === 0 ? 0 : this.spotIntensity * this.beamShare * (high ? HIGH_BEAM_GAIN : 1);
         s.distance = this.profile.distanceM * (high ? HIGH_BEAM_REACH : 1);
         s.target.position.copy(high ? this.highAims[i] : this.lowAims[i]);
       }
@@ -1977,8 +2148,10 @@ export class CarHeadlights {
       lamp.pos.copy(_wetLampSum).divideScalar(count);
       lamp.color.setRGB(1, 0.07, 0.035).multiplyScalar(strength * Math.min(2, count));
       lamp.radiusM = size * 0.5;
-      lamp.dir = null;
-      lamp.coneCos = -2;
+      // Seen from ahead of the car its tail lamps are behind it: they shine backwards only
+      this.group.updateWorldMatrix(true, false);
+      lamp.dir = (lamp.dir ?? new THREE.Vector3()).set(0, 0, -1).transformDirection(this.group.matrixWorld);
+      lamp.coneCos = -0.2;
       n++;
     }
     return n;

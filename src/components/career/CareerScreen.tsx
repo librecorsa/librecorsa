@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { useFormatter, useTranslations } from "use-intl/react";
+import { useTranslations } from "use-intl/react";
 import {
   chooseSeries,
   driveBlockOf,
@@ -20,7 +20,7 @@ import {
 import type { CareerDisciplineId } from "@/lib/career/ladder";
 import { getTrackInfo } from "@/lib/track-registry";
 import type { CareerScreenProps } from "./career-screen-types";
-import { adjacentTab, Button, cx, IconButton, Tabs } from "@/components/ui";
+import { adjacentTab, Button, cx, IconButton, ScreenTransition, Tabs } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons";
 import { KeyCap, PadGlyph, PromptBar, type Prompt } from "@/components/ui/prompts";
@@ -29,11 +29,14 @@ import { useKeyLayout } from "@/lib/input/use-key-layout";
 import { focusables, tabStops, useFocusNav } from "@/components/menu/useFocusNav";
 import { isMenuNavSuspended } from "@/components/menu/useMenuNav";
 import { useInputMode } from "@/components/menu/input-mode";
-import { CareerHub } from "./CareerHub";
-import { careerHubTabs, type CareerHubTabId } from "./career-view";
+import { CareerHub, StarterModal } from "./CareerHub";
+import { careerHubTabs, type CareerHubTabId, type DisciplineOutline } from "./career-view";
 import { CareerActiveView, type CareerTab } from "./CareerActiveView";
 import { SeasonSummaryModal, UnfinishedRoundDialog } from "./CareerModals";
 import type { SeasonView } from "./CareerSeasonTab";
+import { useLatched } from "./use-latched";
+import { CountedText } from "./career-ui";
+import { liveDefault, useCursorFollowsLayer } from "./layer-focus";
 
 const CAREER_TABS: readonly CareerTab[] = ["season", "ladder", "history"];
 
@@ -63,7 +66,6 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
 }) => {
   useKeyLayout();
   const tx = useTranslations("menu.career");
-  const format = useFormatter();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const panelId = useId();
   const { mode, family } = useInputMode();
@@ -84,6 +86,11 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
   const [hubTab, setHubTab] = useState<CareerHubTabId>(initialView?.hub ?? "careers");
   const hubTabs = useMemo(() => careerHubTabs({ pastCount: save.runs.filter((r) => r.status !== "active").length }), [save.runs]);
   const [revealRunId, setRevealRunId] = useState<string | null>(null);
+  // The discipline whose starting series is being chosen (StarterModal, over the screen)
+  const [picking, setPicking] = useState<DisciplineOutline | null>(null);
+  /** Open for a pick now: the modal's tiles, drawn as they were while it leaves, start one career per opening */
+  const pickOpen = useRef(false);
+  pickOpen.current = picking !== null;
 
   const activeRun = useMemo(
     () => (selectedId ? save.runs.find((r) => r.id === selectedId) ?? null : null),
@@ -123,6 +130,8 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
   // The race just run is the Next race card's race-done state (not a dialog); a season's end is a dialog over the screen
   const raceDone = topSummary?.kind === "race" && activeRun && topSummary.runId === activeRun.id ? topSummary : null;
   const seasonEnd = topSummary?.kind === "season" ? topSummary : null;
+  // Drawn as it was while it leaves
+  const shownSeasonEnd = useLatched(seasonEnd);
   const hasOverlayModal = Boolean(unfinished || seasonEnd);
 
   // Set <html data-career-open> while mounted and restore prior focus on unmount
@@ -131,11 +140,7 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
     const root = document.documentElement;
     root.setAttribute("data-career-open", "");
     requestAnimationFrame(() => {
-      const target =
-        rootRef.current?.querySelector<HTMLElement>('[data-nav-zone="career-main"] [data-nav-default]') ??
-        rootRef.current?.querySelector<HTMLElement>("[data-nav-default]") ??
-        focusables(rootRef.current ?? document.body)[0];
-      target?.focus({ preventScroll: true });
+      liveDefault(rootRef.current, "career-main")?.focus({ preventScroll: true });
     });
     return () => {
       root.removeAttribute("data-career-open");
@@ -146,12 +151,9 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
   const handleBack = useCallback(() => {
     if (activeRun) {
       setSelectedId(null);
+      // The hub comes in while the career leaves: its default, never the leaving copy
       requestAnimationFrame(() => {
-        const target =
-          rootRef.current?.querySelector<HTMLElement>('[data-nav-zone="career-main"] [data-nav-default]') ??
-          rootRef.current?.querySelector<HTMLElement>("[data-nav-default]") ??
-          focusables(rootRef.current ?? document.body)[0];
-        target?.focus({ preventScroll: true });
+        liveDefault(rootRef.current, "career-main")?.focus({ preventScroll: true });
       });
       return;
     }
@@ -190,6 +192,9 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
     refusedAt.current = at;
     onClearDriveRefused?.();
   }, [activeRun?.id, tab, onClearDriveRefused]);
+
+  // A swap the cursor was inside of (a tab, a view, the hub and a career) puts it on the new one's default
+  useCursorFollowsLayer(rootRef, `${activeRun?.id ?? "hub"}:${activeRun ? tab : hubTab}:${seasonView}:${raceDone ? "done" : ""}`, "career-main");
 
   useFocusNav(rootRef, {
     enabled: !hasOverlayModal,
@@ -349,7 +354,9 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
             ) : null}
             <h1
               className={cx(
+                // ui-allow: text-arbitrary a display heading stepped down for a short screen or a long name
                 "lc-h1 m-0 min-w-0 break-words max-sm:text-[30px] short:truncate short:text-[20px] short:leading-none",
+                // ui-allow: text-arbitrary a display heading stepped down for a short screen or a long name
                 heading.length > 16 ? "text-[34px] 2xl:line-clamp-2" : "truncate",
               )}
             >
@@ -357,7 +364,7 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
             </h1>
             {activeRun ? (
               <Badge tone="info" size="md" className="short:h-5 short:px-2">
-                {tx("careerScoreShort", { score: format.number(activeRun.score) })}
+                <CountedText text={(score) => tx("careerScoreShort", { score })} value={activeRun.score} />
               </Badge>
             ) : null}
           </div>
@@ -435,59 +442,65 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
         </header>
 
         <main id={panelId} data-nav-zone="career-main" className="flex min-w-0 flex-1 flex-col">
-          {activeRun ? (
-            <CareerActiveView
-              run={activeRun}
-              tab={tab}
-              view={seasonView}
-              onView={setSeasonView}
-              raceDone={raceDone}
-              onAdvance={closeTopSummary}
-              onRetryRound={onRetryRound ? () => onRetryRound(activeRun.id) : undefined}
-              retryOffer={retryOffer}
-              driveRefused={refused}
-              onKeepRacing={onKeepRacing}
-              content={content}
-              playerName={playerName}
-              playerCode={playerCode}
-              objectivesReveal={revealRunId === activeRun.id}
-              onDismissObjectivesReveal={() => setRevealRunId(null)}
-              onUpdateSeasonSettings={handleUpdateSeasonSettings}
-              onUpdateRaceSettings={handleUpdateRaceSettings}
-              onStartSeason={handleStartSeason}
-              onChooseSeries={handleChooseSeries}
-              onRaceNext={() => onRaceNext(activeRun.id)}
-              onTestDay={() => onTestDay(activeRun.id)}
-              onGoToTab={setTab}
-              onBackToHome={() => setSelectedId(null)}
-            />
-          ) : (
-            <CareerHub
-              tab={hubTab}
-              runs={save.runs}
-              content={content}
-              playerName={playerName}
-              playerCode={playerCode}
-              onOpenRun={handleOpenRun}
-              onStartCareer={handleStartCareer}
-              onDeleteRun={handleDeleteRun}
-              onKeepRacing={onKeepRacing}
-            />
-          )}
+          {/* Into a career it comes in from the end side, back to all careers from the start side */}
+          <ScreenTransition
+            id={activeRun ? `run:${activeRun.id}` : "hub"}
+            direction={activeRun ? "forward" : "back"}
+            className="flex min-w-0 flex-1 flex-col"
+            layerClassName="flex min-w-0 flex-1 flex-col"
+          >
+            {activeRun ? (
+              <CareerActiveView
+                run={activeRun}
+                tab={tab}
+                view={seasonView}
+                onView={setSeasonView}
+                raceDone={raceDone}
+                onAdvance={closeTopSummary}
+                onRetryRound={onRetryRound ? () => onRetryRound(activeRun.id) : undefined}
+                retryOffer={retryOffer}
+                driveRefused={refused}
+                onKeepRacing={onKeepRacing}
+                content={content}
+                playerName={playerName}
+                playerCode={playerCode}
+                objectivesReveal={revealRunId === activeRun.id}
+                onDismissObjectivesReveal={() => setRevealRunId(null)}
+                onUpdateSeasonSettings={handleUpdateSeasonSettings}
+                onUpdateRaceSettings={handleUpdateRaceSettings}
+                onStartSeason={handleStartSeason}
+                onChooseSeries={handleChooseSeries}
+                onRaceNext={() => onRaceNext(activeRun.id)}
+                onTestDay={() => onTestDay(activeRun.id)}
+                onGoToTab={setTab}
+                onBackToHome={() => setSelectedId(null)}
+              />
+            ) : (
+              <CareerHub
+                tab={hubTab}
+                runs={save.runs}
+                content={content}
+                playerName={playerName}
+                playerCode={playerCode}
+                onOpenRun={handleOpenRun}
+                onPickDiscipline={setPicking}
+                onDeleteRun={handleDeleteRun}
+                onKeepRacing={onKeepRacing}
+              />
+            )}
+          </ScreenTransition>
         </main>
 
         <PromptBar prompts={prompts} className="phone:hidden" />
       </div>
 
-      {/* Over-everything modals: unfinished round first, else first queued summary */}
-      {unfinished ? (
-        <UnfinishedRoundDialog
-          mulligansLeft={unfinishedMulligansLeft}
-          onResolve={onResolveUnfinished}
-        />
-      ) : seasonEnd ? (
+      {/* Over-everything modals: unfinished round first, else first queued summary. Mounted for good and opened with
+          `open`, so each leaves with its motion */}
+      <UnfinishedRoundDialog open={Boolean(unfinished)} mulligansLeft={unfinishedMulligansLeft} onResolve={onResolveUnfinished} />
+      {shownSeasonEnd ? (
         <SeasonSummaryModal
-          summary={seasonEnd}
+          open={!unfinished && seasonEnd !== null}
+          summary={shownSeasonEnd}
           run={summaryRun}
           content={content}
           playerName={playerName}
@@ -496,6 +509,19 @@ export const CareerScreen: React.FC<CareerScreenProps> = ({
           onKeepRacing={onKeepRacing}
         />
       ) : null}
+      {/* Above the content, which changes to the new career as this closes */}
+      <StarterModal
+        outline={picking}
+        content={content}
+        onClose={() => setPicking(null)}
+        onStart={(discipline, seriesId) => {
+          // The Overlay is inert as it leaves; this holds even for two presses before it redraws
+          if (!pickOpen.current) return;
+          pickOpen.current = false;
+          setPicking(null);
+          handleStartCareer(discipline, seriesId);
+        }}
+      />
     </div>
   );
 };

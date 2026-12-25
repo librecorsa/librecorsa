@@ -27,6 +27,13 @@ export const SPEED_PATH_MARGIN_M = 50;
 export const MAX_TRACK_PATH_MISMATCH = 0.06;
 export const TRACK_PATH_MARGIN_M = 100;
 /**
+ * Fastest average speed (km/h) of a whole lap, distance driven over time, in any car. Honest board laps average at
+ * most 324 km/h (the LC25 round the Daytona oval) and top out at 366 km/h (the LC25 down the Mulsanne straight) (771
+ * laps, 16 Dec 2026); a lap can't average more than the fastest car's top speed. Made-up laps round a loop of their
+ * own at a steady 400 km/h went on the board on 15 Dec
+ */
+export const MAX_LAP_AVERAGE_KMH = 375;
+/**
  * Sustained acceleration (`sustainedAccelG`): how fast the car gains speed, in g, over a stretch of the lap, read
  * twice: from the recorded speed (median of `ACCEL_MEDIAN_SAMPLES` samples, so one glitched sample can't move it)
  * over `ACCEL_SPEED_WINDOW_S`, and from the positions (distance driven over `ACCEL_POSITION_SPAN_S`, steady against
@@ -53,6 +60,10 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   lc25: 1.9,
   "f12026-car": 1.9,
   "f1-2007": 1.9,
+  // No board laps yet: an F1 car, the LC26's limit
+  "mclaren-mp4-13": 1.9,
+  // No board laps yet: a single-seater, the LC26's limit
+  "fr35-2014": 1.9,
   // No board laps yet: a light car on slicks, ≈ 1 g off the line [est]
   cat04: 1.4,
   "lc-lmdh": 1.9,
@@ -62,6 +73,8 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   "bmw-m6-gt3": 1.2,
   // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv)
   "mx5-gt4": 0.9,
+  // No board laps yet: about 30 % over the 0.43 g it pulls at 54 km/h (measure-ggv)
+  "mx5-cup": 0.6,
   // No board laps yet: about 30 % over the 0.76 g it pulls at 54 km/h (measure-ggv)
   "aston-vantage-gte": 1.0,
   // No board laps yet: about 30 % over the 0.88 g it pulls at 54 km/h (measure-ggv)
@@ -87,10 +100,16 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   "porsche-934-rsr": 1.0,
   // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv), as the Zonda's
   "copa-montana": 0.9,
+  // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv), as the Copa Montana's
+  euronascar: 0.9,
+  // No board laps yet: about 30 % over the 0.66 g it pulls at 54 km/h (measure-ggv)
+  "legends-car": 0.9,
   "chaparral-2d": 0.9,
   "chaparral-2d-67": 1.1,
   liana: 0.6,
   "vw-scirocco-gtx": 0.7,
+  // No board laps yet: about 30 % over the 0.83 g it pulls at 54 and 90 km/h (measure-ggv)
+  "lamborghini-diablo-se30-jota": 1.1,
   // No board laps (a preview kart posts none): about 0.3 g off the clutch, 0–60 km/h in 6.6 s, so the Liana's limit
   ka100: 0.6,
 };
@@ -188,6 +207,8 @@ export function lapPlausibilityProblem(
   if (Math.abs(path - maxS) > MAX_TRACK_PATH_MISMATCH * path + TRACK_PATH_MARGIN_M) {
     return "Distance driven does not match the lap length";
   }
+  const seconds = data[last] - data[0];
+  if (seconds <= 0 || (path / seconds) * 3.6 > MAX_LAP_AVERAGE_KMH) return "The lap is faster than any car can drive it";
   if (opts.vehicle && sustainedAccelG(data) > MAX_SUSTAINED_ACCEL_G[opts.vehicle]) {
     return "The car gains speed faster than it can";
   }

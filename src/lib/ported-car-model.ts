@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { disposeTree } from "@/lib/render/dispose-tree";
 import { placeholderMaterial } from "@/lib/render/placeholder-material";
 import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -16,6 +17,7 @@ import { CABIN_TRIM_KEY, cleanPortedCarMaterial, sharpenCarMaps } from "@/lib/re
 import { liftCabinTrim } from "@/lib/render/cabin-albedo-floor";
 import { hasBrakeDisc, installBrakeGlow, type BrakeGlow } from "@/lib/render/brake-glow";
 import { markPerCarCopy } from "@/lib/render/car-pool-source";
+import { onWheelNode, type AcDigitalItem } from "@/lib/render/ac-digital-items";
 import {
   relativeMatrix,
   updateCorners,
@@ -26,10 +28,11 @@ import {
 } from "@/lib/render/corner-rig";
 import { singlePassTransparency } from "@/lib/render/static-scene";
 import { bodyFloorClearance, type StaticFloor } from "@/lib/render/body-floor";
+import { stretchPortedCar } from "@/lib/render/body-stretch";
 import { disableCarCastShadow } from "@/lib/render/car-shadow-proxy";
 import { installShadowTwin, type ShadowTwin } from "@/lib/render/car-shadow-twin";
 import { moveToDetailLayer, PORTED_OPPONENT_MICRO } from "@/lib/render/layers";
-import { mergeStaticMeshesByMaterial } from "@/lib/render/merge-static-meshes";
+import { freezeShapeKeys, mergeStaticMeshesByMaterial } from "@/lib/render/merge-static-meshes";
 import { createOpponentLodController, type OpponentLodController } from "@/lib/render/car-lod";
 import {
   clearAllProceduralLiveryCaches,
@@ -40,9 +43,23 @@ import {
   type ProceduralLiveryController,
   type ProceduralLiverySurface,
 } from "@/lib/render/ported-procedural-livery";
+import {
+  clearPaintMapPictures,
+  installPaintMap,
+  PAINT_MAP_MATERIALS,
+  type PaintMapController,
+} from "@/lib/render/paint-map-livery";
 import { installPortedDriver, type PortedDriver } from "@/lib/render/ported-driver";
+import { WornTextures, type TextureSource } from "@/lib/render/worn-textures";
 import { createDriverHelmet, type DriverHelmet } from "@/lib/render/driver-helmet";
-import { createDriverFigure, type DriverFigure } from "@/lib/render/driver-figure";
+import { createDriverFigure, governDriverBody, governEmptySeat, type DriverFigure } from "@/lib/render/driver-figure";
+import {
+  captureWheelPoseInFrame,
+  createSharedDriverHands,
+  loadSharedDriverTemplate,
+  type SharedDriverHands,
+} from "@/lib/render/shared-driver-hands";
+import { measureSteerRim } from "@/lib/render/steer-rim-measure";
 import { whenNodePatchesStart } from "@/lib/render/node-patches";
 import type { CarExtFx } from "@/lib/render/car-ext-fx-types";
 import {
@@ -50,6 +67,7 @@ import {
   collectExtFxPreservedMaterials,
   collectExtFxPreservedNodes,
   parseCarExtFx,
+  withoutCoveredScreen,
   withoutProceduralWipers,
 } from "@/lib/render/car-ext-fx";
 import { extNodeNameKeys } from "@/lib/render/car-ext-signals";
@@ -69,6 +87,11 @@ import { extNodeNameKeys } from "@/lib/render/car-ext-signals";
 export interface PortedCarOptions {
   url: string;
   chassis: { wheelbase: number; frontWeightFraction: number; maxRoadWheelDeg: number };
+  /**
+   * The body drawn this many times as long as the model (1 or absent: as it is), for a car whose physics runs a longer
+   * wheelbase than its model has (`chassis` is that car's; render/body-stretch.ts)
+   */
+  bodyLength?: number;
   /** Steering wheel rotation each way at full lock (deg) */
   steerLockDeg: number;
   /**
@@ -121,22 +144,40 @@ interface PortedExtras {
   /** The wheel's shift lights (ported-wheel-dash.ts), handed on to the `STEER` node */
   revLeds?: unknown;
   /** The texts digital_instruments.ini draws (ac-digital-items.ts), handed on to the `STEER` node */
-  digitalItems?: unknown;
+  digitalItems?: AcDigitalItem[];
   /** GLB material name -> the file of a livery that replaces its colour texture */
   skinMaps?: Record<string, string>;
   /** PART_ node -> the livery variants that show it (`CarSkin.variant`, "base" for a livery that names none) */
   partVariants?: Record<string, string[]>;
   /** Car extension effects manifest (scripts/cars/ac_ext_config.py -> render/car-ext-fx.ts) */
   extFx?: CarExtFx;
+  /** Knobs on the wheel that follow the driver's dials */
+  rotaries?: PortedRotary[];
 }
 
-/** Livery textures, loaded once each and shared by every car wearing them */
-const skinTextures = new Map<string, Promise<THREE.Texture | null>>();
+/** A knob under `STEER`: about its own z, `fromDeg` at the dial's lowest value to `toDeg` at its highest */
+interface PortedRotary {
+  node: string;
+  dial: "tcLevel" | "tc2Level" | "tcSlipAngleLevel" | "absLevel" | "engineMap";
+  min: number;
+  max: number;
+  fromDeg: number;
+  toDeg: number;
+}
 
-function loadSkinTexture(url: string, like: THREE.Texture | null): Promise<THREE.Texture | null> {
-  let tex = skinTextures.get(url);
-  if (!tex) {
-    tex = new THREE.TextureLoader()
+/** How fast a knob turns to its new position (rad/s): a step of the dial takes a few hundredths of a second */
+const ROTARY_RAD_PER_S = 10;
+
+/**
+ * Livery textures: those on the cars, and the last ten taken off (a livery is up to ten files, 10 to 80 MB decoded and a
+ * third more on the GPU)
+ */
+const skinTextures = new WornTextures(10);
+
+const skinTexture = (url: string, like: THREE.Texture | null): TextureSource => ({
+  key: url,
+  load: () =>
+    new THREE.TextureLoader()
       .loadAsync(withBasePath(url))
       .then(async (t) => {
         const img = t.image as HTMLImageElement | undefined;
@@ -161,21 +202,14 @@ function loadSkinTexture(url: string, like: THREE.Texture | null): Promise<THREE
       .catch((err) => {
         console.warn(`Livery texture ${url} not loaded, keeping the model's paint`, err);
         return null;
-      });
-    skinTextures.set(url, tex);
-  }
-  return tex;
-}
+      }),
+});
 
 /** Disposes and clears cached skin textures (used by offline batch thumbnail rendering to cap VRAM across dozens of skins) */
 export async function clearSkinTextureCache(): Promise<void> {
   clearAllProceduralLiveryCaches();
-  const entries = [...skinTextures.values()];
-  skinTextures.clear();
-  for (const p of entries) {
-    const tex = await p;
-    tex?.dispose();
-  }
+  clearPaintMapPictures();
+  await skinTextures.clear();
 }
 
 const WHEELS = WHEEL_NODES;
@@ -201,6 +235,20 @@ export const TCAM_CLEAR_OF_AERIALS: Readonly<Record<string, readonly [number, nu
 };
 
 const templates = new Map<string, Promise<THREE.Group | null>>();
+/** The still wipers made for the opponents of each template (stillWiper) */
+const stillGeometries = new WeakMap<THREE.Object3D, Map<string, THREE.BufferGeometry>>();
+
+/**
+ * An opponent's wiper never moves, so a blade that bends by shape keys gets a plain copy in the shape it rests in, and
+ * the wiper becomes one mesh per material: every opponent's is then drawn with the field's instanced pool, not one by one
+ */
+function stillWiper(template: THREE.Object3D, wiper: THREE.Object3D | undefined): void {
+  if (!wiper) return;
+  let made = stillGeometries.get(template);
+  if (!made) stillGeometries.set(template, (made = new Map()));
+  if (freezeShapeKeys(wiper, made) > 0) mergeStaticMeshesByMaterial(wiper, { namePrefix: "WIPER_Still", geometryCache: made });
+}
+
 /** Templates loaded before a WebGPU session started: made again for it (whenNodePatchesStart) */
 const settledTemplates = new Set<string>();
 whenNodePatchesStart(() => {
@@ -220,6 +268,10 @@ export function portedCarRoot(model: THREE.Object3D): THREE.Object3D {
   });
   return root ?? model.getObjectByName("CAR") ?? model;
 }
+
+/** A body's belts where it has them twice: lying in the empty seat, and round the shared driver (LC-GT3: cabin_seat.py) */
+const BELTS_LOOSE = "BELTS_LOOSE";
+const BELTS_WORN = "BELTS_WORN";
 
 /** Named body nodes/materials kept unmerged so headlight, taillight, mirror and dash hooks can find them cleanly */
 const PRESERVED_BODY_NODE_RE = /(?:^|[^a-z])(?:head|light|lamp|tail|brake|stop|rear_?led|mirror|dash|display|screen|glass|lens|beam|bulb|drl|fog)/i;
@@ -396,8 +448,24 @@ function detachUnpaintedInteriorMeshes(body: THREE.Object3D): void {
   });
 }
 
-/** Loads (once) and caches a ported car GLB; the rigs clone it. Exported to pre-warm opponents before a race */
-export function loadTemplate(url: string): Promise<THREE.Group | null> {
+/** A template's place in the caches: one a body length */
+const templateKey = (url: string, length: number) => (length === 1 ? url : `${url}|x${length}`);
+
+/**
+ * Loads (once) and caches a ported car GLB; the rigs clone it. Exported to pre-warm opponents before a race. `length`:
+ * the body's, over the model's (`PortedCarOptions.bodyLength`), made once from the model as it is
+ */
+export function loadTemplate(url: string, length = 1): Promise<THREE.Group | null> {
+  if (length !== 1) {
+    const key = templateKey(url, length);
+    let longer = templates.get(key);
+    if (!longer) {
+      longer = loadTemplate(url).then((template) => template && stretchPortedCar(template, length, portedCarRoot));
+      templates.set(key, longer);
+      void longer.then(() => settledTemplates.add(key));
+    }
+    return longer;
+  }
   let template = templates.get(url);
   if (!template) {
     template = (async () => {
@@ -440,10 +508,16 @@ export function loadTemplate(url: string): Promise<THREE.Group | null> {
         const extras = (car.userData ?? {}) as PortedExtras;
         const variantNodes = new Set(Object.keys(extras.partVariants ?? {}));
         // Shift lights on the body (a dash's) or wheel stay nodes of their own, for the dash to light
-        const ledNodes = new Set(((extras.revLeds as { leds?: { node: string }[] } | undefined)?.leds ?? []).map((l) => l.node));
+        const rawLeds = (extras.revLeds as { leds?: { node?: unknown }[] } | undefined)?.leds;
+        const ledNodes = new Set(
+          Array.isArray(rawLeds)
+            ? rawLeds.map((l) => l?.node).filter((n): n is string => typeof n === "string" && n.length > 0)
+            : [],
+        );
         // The car extension effects' nodes and materials (lamps, displays, needles, wipers...) stay apart on BODY and STEER
         const extFxNodes = collectExtFxPreservedNodes(extras.extFx);
         const extFxMats = collectExtFxPreservedMaterials(extras.extFx);
+        const rotaryNodes = new Set((extras.rotaries ?? []).map((r) => r.node));
         const body = scene.getObjectByName("BODY");
         if (body) {
           if (url.includes("lc-lmdh")) parkLcLmdhWiper(body);
@@ -453,10 +527,10 @@ export function loadTemplate(url: string): Promise<THREE.Group | null> {
             disposeSources: true,
             skip: (obj) => {
               // (the GLB's own name too: three's loader strips reserved characters, as on STEER below)
-              const glbName = (obj.userData?.name as string | undefined) ?? obj.name;
+              const glbName = typeof obj.userData?.name === "string" ? obj.userData.name : obj.name;
               if (obj.name === "STEER" || variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
               if (extFxNodes.has(obj.name) || extFxNodes.has(glbName) || extNodeNameKeys(obj.name).some((k) => extFxNodes.has(k))) return true;
-              if (obj.name.startsWith("PART_")) return true;
+              if (obj.name.startsWith("PART_") || obj.name === BELTS_LOOSE || obj.name === BELTS_WORN) return true;
               if (PRESERVED_BODY_NODE_RE.test(obj.name)) return true;
               const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
               if (m && (PRESERVED_BODY_NODE_RE.test(m.name) || extFxMats.has(m.name))) return true;
@@ -471,9 +545,9 @@ export function loadTemplate(url: string): Promise<THREE.Group | null> {
             disposeSources: true,
             skip: (obj) => {
               // three's loader strips reserved characters ("ren_wheel.008" -> "ren_wheel008") and keeps the GLB's name
-              const glbName = (obj.userData?.name as string | undefined) ?? obj.name;
+              const glbName = typeof obj.userData?.name === "string" ? obj.userData.name : obj.name;
               if (variantNodes.has(obj.name) || variantNodes.has(glbName) || ledNodes.has(obj.name) || ledNodes.has(glbName)) return true;
-              if (extFxNodes.has(obj.name) || extFxNodes.has(glbName)) return true;
+              if (extFxNodes.has(obj.name) || extFxNodes.has(glbName) || rotaryNodes.has(glbName)) return true;
               if (obj.name.startsWith("PART_") || PRESERVED_STEER_NODE_RE.test(obj.name)) return true;
               const m = (obj as THREE.Mesh).isMesh && !Array.isArray((obj as THREE.Mesh).material) ? ((obj as THREE.Mesh).material as THREE.Material) : null;
               if (m && (PRESERVED_STEER_NODE_RE.test(m.name) || extFxMats.has(m.name))) return true;
@@ -494,6 +568,46 @@ export function loadTemplate(url: string): Promise<THREE.Group | null> {
     void template.then(() => settledTemplates.add(url));
   }
   return template;
+}
+
+/** How many rigs wear each body a livery brought (`CarSkin.modelUrl`: a season's team cars under one entry), or load it */
+const liveryBodies = new Map<string, number>();
+/** Those no rig wears any more, the last one taken off last (phones only) */
+const takenOff = new Set<string>();
+
+/**
+ * A rig is done with a livery's own body. On a phone only the last one taken off is kept (going back to it is instant):
+ * F1 2007's eleven are about 80 MB each there, and an iPhone closes a tab somewhere past 1 GB (car-memory.ts)
+ */
+function takeOffLiveryBody(url: string): void {
+  const others = (liveryBodies.get(url) ?? 1) - 1;
+  if (others > 0) {
+    liveryBodies.set(url, others);
+    return;
+  }
+  liveryBodies.delete(url);
+  if (!lightCarMemory()) return;
+  takenOff.delete(url);
+  takenOff.add(url);
+  // (after the car that takes this one's place has asked for its body: that may be the one taken off before)
+  queueMicrotask(() => {
+    for (const body of takenOff) if (liveryBodies.has(body)) takenOff.delete(body);
+    for (const body of takenOff) {
+      if (takenOff.size === 1) break;
+      takenOff.delete(body);
+      dropTemplate(body);
+    }
+  });
+}
+
+/** Forgets a body's template, in every length, and frees what it holds: worn again, it loads again */
+function dropTemplate(url: string): void {
+  for (const [key, template] of templates) {
+    if (key !== url && !key.startsWith(`${url}|x`)) continue;
+    templates.delete(key);
+    settledTemplates.delete(key);
+    void template.then((scene) => scene && disposeTree(scene));
+  }
 }
 
 /**
@@ -545,6 +659,7 @@ export function tyreAxle(tyre: THREE.Mesh, local: THREE.Matrix4): THREE.Vector3 
  * the wheel looks the same at rest and spins true. Done once on the template.
  */
 function alignWheelAxles(scene: THREE.Object3D): void {
+  const replacedGeometries = new Set<THREE.BufferGeometry>();
   for (const name of WHEELS) {
     const wheel = scene.getObjectByName(name);
     if (!wheel) continue;
@@ -565,7 +680,9 @@ function alignWheelAxles(scene: THREE.Object3D): void {
     for (const mesh of meshes) {
       // bake the mesh's own transform relative to the wheel, then turn it onto the axle
       const meshLocal = toWheel.clone().multiply(mesh.matrixWorld);
-      mesh.geometry = mesh.geometry.clone();
+      const prevGeometry = mesh.geometry;
+      mesh.geometry = prevGeometry.clone();
+      replacedGeometries.add(prevGeometry);
       mesh.geometry.applyMatrix4(R.clone().multiply(meshLocal));
       mesh.removeFromParent();
       wheel.add(mesh);
@@ -575,6 +692,16 @@ function alignWheelAxles(scene: THREE.Object3D): void {
     }
     wheel.quaternion.multiply(align.clone().invert());
     wheel.updateMatrixWorld(true);
+  }
+  if (replacedGeometries.size > 0) {
+    const stillUsed = new Set<THREE.BufferGeometry>();
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry) stillUsed.add(mesh.geometry);
+    });
+    for (const geo of replacedGeometries) {
+      if (!stillUsed.has(geo)) geo.dispose();
+    }
   }
 }
 
@@ -603,6 +730,7 @@ function bodyDropOf(
   offset: THREE.Vector3,
   frontAxleZ: number,
   rearAxleZ: number,
+  /** The model's place in the caches (`templateKey`) */
   url: string,
   f: StaticFloor
 ): number {
@@ -680,20 +808,28 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   chassisGroup.add(placeholder);
 
   const { chassis } = options;
+  const bodyLength = options.bodyLength ?? 1;
   const maxRoadWheelRad = chassis.maxRoadWheelDeg * THREE.MathUtils.DEG2RAD;
   const steerLockRad = options.steerLockDeg * THREE.MathUtils.DEG2RAD;
   let cameraAnchors: Lc26ModelInstance["cameraAnchors"] | null = null;
 
   const corners: RigCorner[] = [];
   let steerPivot: THREE.Object3D | null = null;
+  const rotaries: (Omit<PortedRotary, "node"> & { node: THREE.Object3D })[] = [];
   const steerRest = new THREE.Quaternion();
   let opponentLod: OpponentLodController | null = null;
   let lastLod: 0 | 1 = 0;
   // The mod's driver, when the model has one, and an opponent's steering wheel it holds
   let driver: PortedDriver | null = null;
-  // A model without one: the 2026 car's helmet where the driver's eye is, and the figure holding the player's wheel
+  // A model without one: the 2026 car's helmet where the driver's eye is, and the shared skinned F1 2007 hands/arms
+  // (with the procedural figure as an immediate/offline fallback) holding the player's wheel
   let standInHelmet: DriverHelmet | null = null;
   let standInFigure: DriverFigure | null = null;
+  let standInHands: SharedDriverHands | null = null;
+  /** Takes the model's two sets of belts out of the driver's body's rule (governDriverBody) */
+  let releaseBelts: (() => void)[] = [];
+  let lastRimRad = 0;
+  let lastTelemetry: CarTelemetry | null = null;
   let extFxCtrl: CarExtFxController | null = null;
   let opponentWheel: THREE.Object3D | null = null;
   let disposed = false;
@@ -701,8 +837,17 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   let compound: TireCompound = "medium";
   // The livery: this rig's copies of the materials it repaints (with their own textures), and the skin it wears
   const skinSlots: SkinSlot[] = [];
+  /** The livery texture on each slot now */
+  const wornSkins = new Map<SkinSlot, string>();
+  const takeOffSkin = (slot: SkinSlot) => {
+    const url = wornSkins.get(slot);
+    wornSkins.delete(slot);
+    if (url !== undefined) skinTextures.takeOff(url);
+  };
   let proceduralLivery: ProceduralLiveryController | null = null;
+  let paintMap: PaintMapController | null = null;
   let brakeGlow: BrakeGlow | null = null;
+  let shadowTwin: ShadowTwin | null = null;
   let wantShadowTwin = Boolean(options.shadowTwin);
   let buildShadowTwinNow: (() => void) | null = null;
   let skin = options.skin ?? null;
@@ -714,22 +859,30 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     for (const part of parts) part.node.visible = part.variants.includes(variant);
     const pending: Promise<void>[] = [];
     if (wearing?.atlas && proceduralLivery) {
-      pending.push(proceduralLivery.setAtlas(wearing.atlas, wearing.finish).then(() => undefined));
+      pending.push(proceduralLivery.setAtlas(wearing.atlas, wearing.finish, wearing.wingPanel).then(() => undefined));
     } else {
       proceduralLivery?.set(wearing?.procedural ?? null);
     }
+    if (paintMap) pending.push(paintMap.set(wearing?.paint ?? null));
     for (const slot of skinSlots) {
       // No livery, procedural / painted-atlas livery, or one that leaves this file as the model has it
-      if (!wearing || wearing.procedural || wearing.atlas || (wearing.files && !wearing.files.includes(slot.file))) {
+      if (!wearing || wearing.procedural || wearing.atlas || wearing.paint || (wearing.files && !wearing.files.includes(slot.file))) {
         slot.mat.map = slot.own;
         slot.mat.needsUpdate = true;
+        takeOffSkin(slot);
         continue;
       }
+      const url = `${wearing.baseUrl}/${slot.file}`;
       pending.push(
-        loadSkinTexture(`${wearing.baseUrl}/${slot.file}`, slot.own).then((tex) => {
-          if (disposed || skin !== wearing || !tex) return;
+        skinTextures.putOn(skinTexture(url, slot.own)).then((tex) => {
+          if (disposed || skin !== wearing || !tex || !skinSlots.includes(slot)) {
+            skinTextures.takeOff(url);
+            return;
+          }
           slot.mat.map = tex;
           slot.mat.needsUpdate = true;
+          takeOffSkin(slot);
+          wornSkins.set(slot, url);
         })
       );
     }
@@ -743,13 +896,22 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   // car off again when another replaces it
   let bodyLoad = 0;
   let clearBody: (() => void) | null = null;
+  /** The body on the rig, when a livery brought it (`takeOffLiveryBody`) */
+  let liveryBody: string | null = null;
   // Settles once that body is on the car in its livery (or a later pick superseded it)
   const loadBody = (url: string): Promise<void> => {
     const load = ++bodyLoad;
-    return loadTemplate(url).then((template) => {
-      if (!template || disposed || load !== bodyLoad) return;
+    const brought = url !== options.url;
+    if (brought) liveryBodies.set(url, (liveryBodies.get(url) ?? 0) + 1);
+    return loadTemplate(url, bodyLength).then((template) => {
+      if (!template || disposed || load !== bodyLoad) {
+        if (brought) takeOffLiveryBody(url);
+        return;
+      }
       clearBody?.();
       clearBody = null;
+      if (liveryBody !== null) takeOffLiveryBody(liveryBody);
+      liveryBody = brought ? url : null;
       return buildBody(template, url);
     });
   };
@@ -779,7 +941,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     // The body, and everything placed on it, moves on its wheels to put its floor on the physics'; the wheels keep
     // `offset`
     const bodyOffset = offset.clone();
-    bodyOffset.y -= bodyDropOf(model, car, offset, lf[2], lr[2], url, options.floor);
+    bodyOffset.y -= bodyDropOf(model, car, offset, lf[2], lr[2], templateKey(url, bodyLength), options.floor);
     const bodyGroup = new THREE.Group();
     bodyGroup.name = "PORTED_BODY";
     bodyGroup.position.copy(bodyOffset);
@@ -844,12 +1006,14 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         isLeft: i % 2 === 1,
         tyreRadiusM: extras.tyreRadius?.[SIDE[i]] ?? 0.34,
         ownMaterials: !options.opponent,
+        colour: wheel.userData.blurColor as [number, number, number] | undefined,
       });
       corners.push({ steer, spin, isFront: i < 2, isLeft: i % 2 === 1, restY: steer.position.y, tyre, blur });
     });
 
     const body = find("BODY");
     if (body) bodyGroup.add(body);
+    if (options.opponent) stillWiper(template, body?.getObjectByName("WIPER"));
     const steerNode = find("STEER");
     if (steerNode) {
       bodyGroup.add(steerNode);
@@ -859,8 +1023,12 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       } else {
         steerPivot = steerNode;
         steerRest.copy(steerNode.quaternion);
+        for (const rotary of extras.rotaries ?? []) {
+          const node = steerNode.getObjectByName(rotary.node);
+          if (node) rotaries.push({ ...rotary, node });
+        }
         if (extras.revLeds) steerNode.userData.revLeds = extras.revLeds;
-        if (extras.digitalItems) steerNode.userData.digitalItems = extras.digitalItems;
+        if (extras.digitalItems) steerNode.userData.digitalItems = onWheelNode(extras.digitalItems, steerNode);
       }
     }
     // The driver sits on the body (its floor drop with it); the livery's helmet, suit and gloves are among the
@@ -903,7 +1071,9 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         ? { ...parsedExtFx, brakeDiscs: undefined }
         : parsedExtFx;
       // A wiper the windscreen pass sweeps has no second owner turning it
-      const extFxHere = options.ownWiper ? withoutProceduralWipers(extFxDiscs) : extFxDiscs;
+      // Nor does an LCD the car's own readings are written on
+      const extFxWipers = options.ownWiper ? withoutProceduralWipers(extFxDiscs) : extFxDiscs;
+      const extFxHere = withoutCoveredScreen(extFxWipers, extras.digitalItems);
       const eye = extras.cameras?.cockpit?.pos;
       extFxCtrl = new CarExtFxController(root, bodyGroup, model.animations, extFxHere, {
         opponent: !!options.opponent,
@@ -999,6 +1169,15 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         proceduralLivery = installPortedProceduralLivery(procSurfaces, procProfile);
       }
     }
+    // A body with a paint map of its own (the LC-GT3's): this car's copies of its paint, for `paint` liveries
+    const paintSlots = collectSkinSlots(
+      [bodyGroup],
+      Object.fromEntries(Object.keys(PAINT_MAP_MATERIALS).map((name) => [name, name])),
+      new Set(extFxCtrl?.getOwnedMaterials() ?? [])
+    );
+    if (paintSlots.length > 0) {
+      paintMap = installPaintMap(paintSlots.map((s) => s.mat as THREE.MeshPhysicalMaterial), !!options.opponent);
+    }
     const skinned = applySkin();
     // Each corner's own disc material, glowing by its temperature (a livery's slots and the tyres stay as they are)
     brakeGlow = installBrakeGlow(
@@ -1009,7 +1188,6 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     // The player's rigid bodywork in the sun's shadow as one draw per face side; only parts that move (STEER) or swap
     // visibility with liveries (partVariants / PART_*) are skipped. Transparent glass does not cast shadows, so direct
     // sunlight enters closed cockpits naturally through windscreens and side windows.
-    let shadowTwin: ShadowTwin | null = null;
     const installTwin = () => {
       if (!body || shadowTwin || options.opponent) return;
       const variantNodes = new Set(Object.keys(extras.partVariants ?? {}));
@@ -1019,7 +1197,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       const twinStartMs = performance.now();
       shadowTwin = installShadowTwin(body, {
         skip: (obj) =>
-          obj.name === "STEER" || variantNodes.has(obj.name) || obj.name.startsWith("PART_") || extMoving.has(obj.name),
+          obj.name === "STEER" || variantNodes.has(obj.name) || obj.name.startsWith("PART_") || obj.name === BELTS_LOOSE || obj.name === BELTS_WORN || extMoving.has(obj.name),
       });
       if (shadowTwin) {
         const twin = shadowTwin;
@@ -1092,11 +1270,17 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       standInHelmet?.group.removeFromParent();
       standInHelmet?.dispose();
       standInHelmet = null;
+      standInHands?.dispose();
+      standInHands = null;
+      for (const release of releaseBelts) release();
+      releaseBelts = [];
       standInFigure?.dispose();
       standInFigure = null;
       opponentWheel = null;
       proceduralLivery?.dispose();
       proceduralLivery = null;
+      paintMap?.dispose();
+      paintMap = null;
       brakeGlow?.dispose();
       brakeGlow = null;
       shadowTwin?.dispose();
@@ -1108,10 +1292,14 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         c.steer.removeFromParent();
       }
       corners.length = 0;
-      for (const slot of skinSlots) if (slot.ownedBySkin) slot.mat.dispose();
+      for (const slot of skinSlots) {
+        takeOffSkin(slot);
+        if (slot.ownedBySkin) slot.mat.dispose();
+      }
       skinSlots.length = 0;
       parts.length = 0;
       steerPivot = null;
+      rotaries.length = 0;
       bodyGroup.removeFromParent();
     };
 
@@ -1138,6 +1326,11 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
           fovDeg: anchors.cockpit.fovDeg + 3,
         };
     cameraAnchors = options.cameraAnchors?.(cameraFit, anchors) ?? anchors;
+    // Belts round the shared driver show only with it: until it is there, and in an opponent's car, they lie in the seat
+    const beltsWorn = bodyGroup.getObjectByName(BELTS_WORN);
+    const beltsLoose = bodyGroup.getObjectByName(BELTS_LOOSE);
+    if (beltsWorn) beltsWorn.visible = false;
+    for (const belts of [beltsWorn, beltsLoose]) belts?.traverse((o) => (o.castShadow = false));
     // A model without a driver of its own (every port but the F1 2007's) would show an empty seat from outside (#22:
     // replays and Trackside TV): the 2026 car's helmet goes where the driver's eye is (its centre 5.5 cm behind the
     // eye, as on the 2026 car) and, on the player's car, the figure under it holds the steering wheel. Added after the
@@ -1149,20 +1342,46 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       standInHelmet.group.position.set(eye.x, eye.y + 0.005, eye.z - 0.055);
       bodyGroup.add(standInHelmet.group);
       // The shoulder view, straight behind the eye, would be filled by the helmet: it goes over the inboard shoulder
-      // as the 2026 car's does (over the left rim for a central seat)
+      // as the 2026 car's does (over the left rim for a central seat), unless the model places its own
       const inboard = Math.abs(eye.x) > 0.1 ? -Math.sign(eye.x) : 1;
-      cameraAnchors = {
-        ...cameraAnchors,
-        shoulder: {
-          pos: cameraAnchors.cockpit.pos.clone().add(new THREE.Vector3(0.2 * inboard, 0.2, -0.22)),
-          pitchRad: -9 * THREE.MathUtils.DEG2RAD,
-          fovDeg: cameraAnchors.cockpit.fovDeg + 3,
-        },
-      };
+      if (!shoulder) {
+        cameraAnchors = {
+          ...cameraAnchors,
+          shoulder: {
+            pos: cameraAnchors.cockpit.pos.clone().add(new THREE.Vector3(0.2 * inboard, 0.2, -0.22)),
+            pitchRad: -9 * THREE.MathUtils.DEG2RAD,
+            fovDeg: cameraAnchors.cockpit.fovDeg + 3,
+          },
+        };
+      }
       if (options.opponent) disableCarCastShadow(standInHelmet.group);
       else if (steerNode) {
+        const helmetPos = standInHelmet.group.position.clone();
+        const rim = measureSteerRim(steerNode);
+        const wheelPose = captureWheelPoseInFrame(steerNode, bodyGroup);
+        const openCockpit = Math.abs(eye.x) < 0.08 && eye.y < 0.85;
+        const loadGen = bodyLoad;
         standInFigure = createDriverFigure({ helmet: standInHelmet.group.position, wheel: steerNode, frame: bodyGroup });
         bodyGroup.add(standInFigure.group);
+        void loadSharedDriverTemplate().then((sharedTemplate) => {
+          if (!sharedTemplate || disposed || loadGen !== bodyLoad) return;
+          const hands = createSharedDriverHands(sharedTemplate, {
+            helmet: helmetPos,
+            wheel: steerNode,
+            frame: bodyGroup,
+            rim,
+            wheelPose,
+            opponent: false,
+            openCockpit,
+          });
+          bodyGroup.add(hands.group);
+          standInFigure?.dispose();
+          standInFigure = null;
+          standInHands = hands;
+          hands.update(lastRimRad, lastTelemetry, 0);
+          if (beltsWorn) releaseBelts.push(governDriverBody(beltsWorn));
+          if (beltsWorn && beltsLoose) releaseBelts.push(governEmptySeat(beltsLoose));
+        });
       }
     }
     return skinned;
@@ -1184,6 +1403,13 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       steerPivot.quaternion.copy(steerRest);
       steerPivot.rotateZ(t.steering * steerLockRad);
     }
+    for (const { node, dial, min, max, fromDeg, toDeg } of rotaries) {
+      const value = t.liveTuner?.[dial];
+      if (typeof value !== "number") continue;
+      const target = THREE.MathUtils.degToRad(THREE.MathUtils.mapLinear(THREE.MathUtils.clamp(value, min, max), min, max, fromDeg, toDeg));
+      const step = ROTARY_RAD_PER_S * (_dtSeconds ?? 1 / 60);
+      node.rotation.z += THREE.MathUtils.clamp(target - node.rotation.z, -step, step);
+    }
     updateCorners(corners, roadWheel, wheelRotationRad, wheels, t.speedMs);
     brakeGlow?.update(t.brakeTempsC);
     if (options.opponent) {
@@ -1197,9 +1423,14 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       // The stand-in helmet goes where a mod's driver would (past the tyres' flattening reach)
       if (standInHelmet) standInHelmet.group.visible = (wheels?.detail ?? 1) !== 0;
     }
-    driver?.update(t.steering * options.steerLockDeg, t, _dtSeconds ?? 1 / 60);
-    standInFigure?.update(t.steering * steerLockRad, _dtSeconds ?? 1 / 60);
-    extFxCtrl?.update(t, _dtSeconds ?? 1 / 60);
+    const rimRad = t.steering * steerLockRad;
+    lastRimRad = rimRad;
+    lastTelemetry = t;
+    const dt = _dtSeconds ?? 1 / 60;
+    driver?.update(t.steering * options.steerLockDeg, t, dt);
+    if (standInHands) standInHands.update(rimRad, t, dt);
+    else standInFigure?.update(rimRad, dt);
+    extFxCtrl?.update(t, dt);
   };
 
   return {
@@ -1217,7 +1448,9 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         next?.variant === skin?.variant &&
         next?.procedural === skin?.procedural &&
         next?.atlas === skin?.atlas &&
-        next?.finish === skin?.finish
+        next?.paint === skin?.paint &&
+        next?.finish === skin?.finish &&
+        next?.wingPanel === skin?.wingPanel
       ) {
         return Promise.resolve();
       }
@@ -1244,17 +1477,43 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     },
     updateFromTelemetry,
     dispose: () => {
+      if (disposed) return;
       disposed = true;
+      if (liveryBody !== null) takeOffLiveryBody(liveryBody);
+      liveryBody = null;
       extFxCtrl?.dispose();
       extFxCtrl = null;
       opponentLod?.dispose();
+      opponentLod = null;
       driver?.dispose();
+      driver = null;
+      standInHelmet?.dispose();
+      standInHelmet = null;
+      standInHands?.dispose();
+      standInHands = null;
+      for (const release of releaseBelts) release();
+      releaseBelts = [];
+      standInFigure?.dispose();
+      standInFigure = null;
       proceduralLivery?.dispose();
+      proceduralLivery = null;
+      paintMap?.dispose();
+      paintMap = null;
+      brakeGlow?.dispose();
+      brakeGlow = null;
+      shadowTwin?.dispose();
+      shadowTwin = null;
+      buildShadowTwinNow = null;
       for (const c of corners) {
         c.tyre?.dispose();
         if (c.blur) disposeWheelBlur(c.blur);
       }
-      for (const slot of skinSlots) if (slot.ownedBySkin) slot.mat.dispose();
+      corners.length = 0;
+      for (const slot of skinSlots) {
+        takeOffSkin(slot);
+        if (slot.ownedBySkin) slot.mat.dispose();
+      }
+      skinSlots.length = 0;
       root.removeFromParent();
     },
   };

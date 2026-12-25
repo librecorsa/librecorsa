@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl/react";
 import type { CarTelemetry } from "@/types/f1";
 import { HUD_BRAKE, HUD_CAUTION, HUD_INFO, HUD_LBL, HUD_LOSS, HUD_THROTTLE, aidsActive } from "./hud-format";
 import { HotEl, HotHudProvider, useHotLayer } from "./hot-hud";
-import type { HotCtx, HotField } from "./hot-hud-writer";
+import { hotTickSeq, type HotCtx, type HotField } from "./hot-hud-writer";
 
 /** What an aid cuts is a caution on its own bar (ABS on the brake, TC on the throttle); the label under it lights too */
 const ABS_COLOR = HUD_CAUTION;
@@ -39,10 +39,12 @@ export function pedalLayers(t: CarTelemetry) {
 
 /** The layers read once per commit, however many of the bars' leaves ask for them */
 let pedalSeen: CarTelemetry | null = null;
+let pedalTick = -1;
 let pedalCache: ReturnType<typeof pedalLayers> | null = null;
 export function pedalsOf(t: CarTelemetry): ReturnType<typeof pedalLayers> {
-  if (pedalCache === null || t !== pedalSeen) {
+  if (pedalCache === null || t !== pedalSeen || hotTickSeq() !== pedalTick) {
     pedalSeen = t;
+    pedalTick = hotTickSeq();
     pedalCache = pedalLayers(t);
   }
   return pedalCache;

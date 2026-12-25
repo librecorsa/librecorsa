@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { linkFencesOf } from "./link-fences";
 
 /**
  * WebGL shader compiles ahead of the draws, in frame-sized pieces where the browser has no
@@ -26,6 +27,11 @@ import * as THREE from "three";
 export function hasParallelCompile(renderer: THREE.WebGLRenderer): boolean {
   return renderer.extensions.has("KHR_parallel_shader_compile");
 }
+/** ... and it is Firefox's fences that answer for it: the page doesn't wait, but the links go one after another */
+export function linksInTurn(renderer: THREE.WebGLRenderer): boolean {
+  const gl = (renderer as Partial<THREE.WebGLRenderer>).getContext?.();
+  return gl ? linkFencesOf(gl) !== null : false;
+}
 
 export interface SlicedCompileOptions {
   /** Bound for each piece, as the draws bind it (the composer's scene target) */
@@ -36,8 +42,8 @@ export interface SlicedCompileOptions {
   stop?: () => boolean;
   /** After each piece: materials done and the total */
   progress?: (done: number, total: number) => void;
-  /** A subtree this view never draws (the probe hides the player's car): its materials and lights are left out */
-  leaveOut?: THREE.Object3D | null;
+  /** Subtrees this view never draws (the probe hides the player's car): their materials and lights are left out */
+  leaveOut?: THREE.Object3D | readonly THREE.Object3D[] | null;
   /** Only this subtree's materials (a car come in), lit by the whole scene */
   only?: THREE.Object3D | null;
   /**
@@ -50,6 +56,12 @@ export interface SlicedCompileOptions {
    * rendering the showroom), so compiling hundreds of materials never causes a frame hitch.
    */
   sliced?: boolean;
+  /**
+   * With `sliced` and parallel compile: the links under way at once. The browser compiles a few programs at a time, in
+   * the order they came (on Windows each is an HLSL compile of up to a second), so what a frame needs next would wait
+   * behind every link a background compile has started. Read before each material: no limit once nothing else waits
+   */
+  inFlight?: () => number;
 }
 
 type Drawable = THREE.Mesh | THREE.Points | THREE.Line | THREE.Sprite;
@@ -63,6 +75,31 @@ function objectKey(obj: Drawable): string {
   return `${obj.type}|${attrs}|${morphs}|${inst}`;
 }
 
+let dryRuns = 0;
+
+/**
+ * Whether `renderer.render` makes programs instead of drawing right now (compileDrawn and compileShown alike). What
+ * draws itself once and then counts as drawn asks this: nothing was drawn (the clouds' noise, physical-sky.ts)
+ */
+export function inDryRun(): boolean {
+  return dryRuns > 0;
+}
+
+/** Runs `draw` with `render` in the place of `renderer.render`. Every dry run goes through here, so none goes unmarked */
+function dryRun(renderer: THREE.WebGLRenderer, render: (scene: THREE.Object3D, camera: THREE.Camera) => void, draw: () => void): void {
+  const own = Object.prototype.hasOwnProperty.call(renderer, "render");
+  const was = renderer.render;
+  renderer.render = render;
+  dryRuns++;
+  try {
+    draw();
+  } finally {
+    dryRuns--;
+    if (own) renderer.render = was;
+    else delete (renderer as { render?: unknown }).render;
+  }
+}
+
 /**
  * Runs `draw` (a frame through the post chain, say) with every `renderer.render` in it turned into a compile: the
  * programs of everything it would draw, each pass's full-screen materials included, are made and their links started,
@@ -71,15 +108,16 @@ function objectKey(obj: Drawable): string {
  */
 let drawnCompiles = 0;
 
-/** Whether a draw is being turned into a compile right now (compileDrawn): the depth pre-pass stays out of it */
+/**
+ * Whether compileDrawn is at it: the depth pre-pass stays out of that one, whose compile takes a scene's objects on
+ * every layer. (compileShown takes those on the camera's layers only: there the pre-pass's own programs are made)
+ */
 export function compilingDrawn(): boolean {
   return drawnCompiles > 0;
 }
 
 export function compileDrawn(renderer: THREE.WebGLRenderer, draw: () => void): void {
-  const own = Object.prototype.hasOwnProperty.call(renderer, "render");
-  const render = renderer.render;
-  renderer.render = (scene: THREE.Object3D, camera: THREE.Camera) => {
+  const compile = (scene: THREE.Object3D, camera: THREE.Camera) => {
     // The hooks a draw runs first: some set a material's defines there (the physical sky's and its clouds' take the
     // camera's settings and the target's outputs), which pick its program
     // A compile only where a material drawn has no program yet or changed since its last (three's compile works out
@@ -104,12 +142,100 @@ export function compileDrawn(renderer: THREE.WebGLRenderer, draw: () => void): v
   };
   drawnCompiles++;
   try {
-    draw();
+    dryRun(renderer, compile, draw);
   } finally {
     drawnCompiles--;
-    if (own) renderer.render = render;
-    else delete (renderer as { render?: unknown }).render;
   }
+}
+
+/** What `compileShown` found: each program the draw will use, those just made and those already there alike */
+export interface ShownPrograms {
+  programs: Set<LinkingProgram>;
+  /** The materials those are of */
+  materials: Set<THREE.Material>;
+  /** Draws looked at (each material once per kind of object wearing it) */
+  units: number;
+}
+
+/**
+ * As compileDrawn, for exactly what `draw` would draw: what is shown on the camera's layers and nothing else, each
+ * material compiled whether or not it looks changed (its program also follows the lights, the environment and the
+ * target, which no material's version tells). three's own compile takes hidden objects as well, and the showroom's
+ * draw hides the whole circuit: compiled with it, every circuit material got a program for the garage's lights that
+ * nothing ever draws. Returns the programs the draw will use, so they can be waited for (`isReady`). Shadow maps are
+ * drawn by none of this (compileShadowCasters).
+ */
+export function compileShown(renderer: THREE.WebGLRenderer, draw: () => void): ShownPrograms {
+  const found: ShownPrograms = { programs: new Set(), materials: new Set(), units: 0 };
+  const props = renderer.properties as unknown as { get(m: THREE.Material): { currentProgram?: LinkingProgram } };
+  const compile = (scene: THREE.Object3D, camera: THREE.Camera) => {
+    const sceneArg = scene as THREE.Scene;
+    // three's compile notes a material's latest program only: the kinds of object one material is worn by (instanced
+    // or not, with vertex colours or not) go in rounds, a kind each
+    const rounds: Drawable[][] = [];
+    const kinds = new Map<THREE.Material, Set<string>>();
+    scene.traverseVisible((o) => {
+      const obj = o as Drawable;
+      if (!((obj as THREE.Mesh).isMesh || (obj as THREE.Points).isPoints || (obj as THREE.Line).isLine || (obj as THREE.Sprite).isSprite)) return;
+      if (!obj.layers.test(camera.layers)) return;
+      // The hooks a draw runs first: some set what picks the program there (compileDrawn)
+      obj.onBeforeRender(renderer, sceneArg, camera, obj.geometry, obj.material as THREE.Material, null as unknown as THREE.Group);
+      let round = -1;
+      for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (!m || !m.visible) continue;
+        m.onBeforeRender(renderer, sceneArg, camera, obj.geometry, obj, null as unknown as THREE.Group);
+        let seen = kinds.get(m);
+        if (!seen) kinds.set(m, (seen = new Set()));
+        const kind = `${objectKey(obj)}|${obj.receiveShadow}`;
+        if (seen.has(kind)) continue;
+        seen.add(kind);
+        round = Math.max(round, seen.size - 1);
+      }
+      if (round >= 0) (rounds[round] ??= []).push(obj);
+    });
+    for (const objs of rounds) {
+      if (!objs) continue;
+      const some = {
+        traverse: (fn: (o: THREE.Object3D) => void) => {
+          for (const o of objs) fn(o);
+        },
+        // (it holds no lights of its own: `scene` hands them over)
+        traverseVisible: () => {},
+      } as unknown as THREE.Object3D;
+      renderer.compile(some, camera, sceneArg);
+      for (const o of objs) {
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          if (!m) continue;
+          found.materials.add(m);
+          const p = props.get(m).currentProgram;
+          if (p) found.programs.add(p);
+        }
+      }
+      found.units += objs.length;
+    }
+  };
+  dryRun(renderer, compile, draw);
+  return found;
+}
+
+/**
+ * WebGL: keeps the shadow maps' programs to one set for each set of lights. three draws a scene's shadow maps before it
+ * counts that draw's lights, so their programs (whose source has no lights in it) go by the counts of whatever was
+ * drawn or compiled with the scene last: a compile under the circuit's lights, and the garage's next frame linked its
+ * casters' programs again in the middle of the draw, behind every link then queued (1.2 s of a car change). So
+ * compiles leave the scene's own counts alone (they get a stand-in for it, which three keeps apart), and `count`, asked
+ * as a draw under other lights than the last one's begins (scene.onBeforeRender), takes the ones shown now.
+ */
+export function keepSceneLights(renderer: THREE.WebGLRenderer): { count(scene: THREE.Scene, camera: THREE.Camera): void } {
+  const compile = renderer.compile;
+  const nothing = { traverse: () => {}, traverseVisible: () => {} } as unknown as THREE.Object3D;
+  // (a stand-in passed already, compileUnits' own, is no scene of the draws')
+  const drawn = (o: THREE.Object3D | null): o is THREE.Scene => (o as THREE.Scene | null)?.isScene === true && Object.prototype.hasOwnProperty.call(o, "uuid");
+  renderer.compile = (obj, camera, target = null) => {
+    if (target) return compile.call(renderer, obj, camera, drawn(target) ? (Object.create(target) as THREE.Scene) : target);
+    return compile.call(renderer, drawn(obj) ? (Object.create(obj) as THREE.Scene) : obj, camera, null);
+  };
+  return { count: (scene, camera) => void compile.call(renderer, nothing, camera, scene) };
 }
 
 /**
@@ -443,18 +569,18 @@ async function compileUnits(
   sceneless = false
 ): Promise<void> {
   const budgetMs = opts.budgetMs ?? 12;
-  const leaveOut = opts.leaveOut ?? null;
+  const leaveOut: readonly THREE.Object3D[] = opts.leaveOut ? (Array.isArray(opts.leaveOut) ? opts.leaveOut : [opts.leaveOut as THREE.Object3D]) : [];
   const units: Unit[] = [];
   const seen = new Set<string>();
   const left = (o: THREE.Object3D) => {
-    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === leaveOut) return true;
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (leaveOut.includes(p)) return true;
     return false;
   };
   // three's compile takes every object, shown or not (a pool's hidden meshes draw later)
   (opts.only ?? scene).traverse((o) => {
     const obj = o as Drawable;
     if (!((obj as THREE.Mesh).isMesh || (obj as THREE.Points).isPoints || (obj as THREE.Line).isLine || (obj as THREE.Sprite).isSprite)) return;
-    if (leaveOut && left(obj)) return;
+    if (leaveOut.length > 0 && left(obj)) return;
     const mat = obj.material as THREE.Material | THREE.Material[] | undefined;
     for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
       const p = pick(obj, m);
@@ -471,7 +597,7 @@ async function compileUnits(
   // the scene hands them over and inherits the rest (fog, environment) from the real one
   const lights: THREE.Light[] = [];
   scene.traverseVisible((o) => {
-    if ((o as THREE.Light).isLight && o.layers.test(camera.layers) && !(leaveOut && left(o))) lights.push(o as THREE.Light);
+    if ((o as THREE.Light).isLight && o.layers.test(camera.layers) && !(leaveOut.length > 0 && left(o))) lights.push(o as THREE.Light);
   });
   const lightsScene = Object.create(scene) as THREE.Scene;
   lightsScene.traverseVisible = (fn: (o: THREE.Object3D) => void) => {
@@ -520,18 +646,26 @@ async function compileUnits(
       while (i < units.length) {
         if (opts.stop?.()) return;
         const t0 = performance.now();
-        do {
+        // The links under way at once (`inFlight`): a material goes only while there is room for another
+        const room = () => {
+          if (!opts.inFlight) return true;
+          for (const p of programs) if (p.isReady()) programs.delete(p);
+          return programs.size < opts.inFlight();
+        };
+        while (i < units.length && room()) {
           const u = units[i++];
-          if (!current(u)) continue;
-          objs = [u.obj];
-          try {
-            compileNow();
-            const p = props.get(u.material).currentProgram;
-            if (p) programs.add(p);
-          } catch (err) {
-            console.warn("[gpu] a material failed to compile ahead (its first draw will)", err);
+          if (current(u)) {
+            objs = [u.obj];
+            try {
+              compileNow();
+              const p = props.get(u.material).currentProgram;
+              if (p) programs.add(p);
+            } catch (err) {
+              console.warn("[gpu] a material failed to compile ahead (its first draw will)", err);
+            }
           }
-        } while (i < units.length && performance.now() - t0 < budgetMs);
+          if (performance.now() - t0 >= budgetMs) break;
+        }
         opts.progress?.(i, units.length);
         if (i < units.length) await afterPaint();
       }
@@ -611,12 +745,19 @@ export function compileShadowCasters(
     if (!obj.castShadow || !m.visible || (obj as unknown as THREE.Sprite).isSprite) return null;
     const side = m.shadowSide ?? SHADOW_SIDE[m.side];
     const custom = (obj as THREE.Mesh).customDepthMaterial;
-    if (custom) {
-      custom.side = side;
-      return { material: custom, key: `custom|${custom.uuid}|${side}` };
-    }
     const sm = m as THREE.MeshStandardMaterial;
     const alphaTest = sm.alphaToCoverage ? 0.5 : sm.alphaTest;
+    if (custom) {
+      // As the shadow pass dresses it before the draw, and worn by a stand-in: the object itself wears its visible
+      // material, and that is what was compiled here (the tyres' shadow then linked in the frame that drew it first,
+      // behind every link already queued)
+      const own = custom as THREE.MeshDepthMaterial;
+      own.side = side;
+      own.map = sm.map ?? null;
+      own.alphaMap = sm.alphaMap ?? null;
+      own.alphaTest = alphaTest;
+      return { material: own, key: `custom|${own.uuid}|${side}`, standIn: true };
+    }
     const clip = renderer.localClippingEnabled && sm.clipShadows && Array.isArray(sm.clippingPlanes) ? sm.clippingPlanes.length : 0;
     const disp = sm.displacementMap && sm.displacementScale !== 0 ? sm.displacementMap.channel : -1;
     const key = `depth|${side}|${sm.map ? sm.map.channel : -1}|${sm.alphaMap ? sm.alphaMap.channel : -1}|${alphaTest > 0}|${disp}|${clip}|${sm.wireframe}`;

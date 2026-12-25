@@ -21,9 +21,12 @@ export interface DisclosureProps {
 }
 
 /**
- * A "More" / "Less" row that reveals advanced rows inline, above it, the chevron turning as it opens. Opened from
+ * A "More" / "Less" row that reveals its rows directly below it, the chevron turning as it opens. Opened from
  * the keys or a pad, the cursor moves onto the first revealed row. It remembers nothing: it starts closed each time
  * the screen opens.
+ *
+ * Opening snaps the layout (no height animation, so nothing below slides or jitters) and the revealed rows come in one
+ * after another (`.lc-stagger`); the row the cursor lands on shows at once.
  */
 export function Disclosure({ children, moreLabel, lessLabel, count, forceCursor, className }: DisclosureProps) {
   const tx = useTranslations("common.disclosure");
@@ -42,11 +45,6 @@ export function Disclosure({ children, moreLabel, lessLabel, count, forceCursor,
   }, [open]);
   return (
     <div className={cx("flex min-w-0 flex-col gap-1", className)}>
-      {open ? (
-        <div ref={panelRef} id={panelId} className="flex min-w-0 flex-col gap-1">
-          <SettingsDetailProvider value="advanced">{children}</SettingsDetailProvider>
-        </div>
-      ) : null}
       <button
         type="button"
         aria-expanded={open}
@@ -66,13 +64,18 @@ export function Disclosure({ children, moreLabel, lessLabel, count, forceCursor,
       >
         <Icon
           name="expand"
-          className={cx("transition-transform duration-200 ease-lc motion-reduce:transition-none", open ? "rotate-180" : undefined)}
+          className={cx("transition-transform duration-lc-base ease-lc-spring motion-reduce:transition-none", open ? "rotate-180" : undefined)}
         />
-        <span className="text-[14px] font-semibold">
+        <span className="text-lc-ui font-semibold">
           {open ? (lessLabel ?? tx("less")) : (moreLabel ?? tx("more"))}
           {!open && count ? <span className="lc-mono ms-1.5 text-lc-slate">({count})</span> : null}
         </span>
       </button>
+      {open ? (
+        <div ref={panelRef} id={panelId} className="lc-stagger flex min-w-0 flex-col gap-1">
+          <SettingsDetailProvider value="advanced">{children}</SettingsDetailProvider>
+        </div>
+      ) : null}
     </div>
   );
 }

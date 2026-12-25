@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { useTranslations } from "use-intl/react";
 import { Icon } from "@/components/ui/icons/Icon";
-import { HUD_GLASS } from "./hud-format";
+import { notifications, notify } from "@/components/ui/notifications";
 
 const SHOW_MS = 1800;
-const LEAVE_MS = 220;
+/** One message for every change: it changes in place, its time starting again */
+const ID = "drive-mode";
 
 export interface DriveModeToastProps {
   /** The car's drive modes (`LiveTunerState.driveModes`), as its maker named them; none on a car without */
@@ -17,18 +18,32 @@ export interface DriveModeToastProps {
   active: boolean;
 }
 
+/** The mode's name after what it is (a drive mode, an MPS preset, a preset just saved), on the compact line */
+function say(label: string, name: string): void {
+  notify({
+    id: ID,
+    tone: "neutral",
+    icon: <Icon name="ers" size="md" />,
+    title: (
+      <>
+        <span className="font-normal text-lc-fog">{label}</span> {name}
+      </>
+    ),
+    announce: `${label}: ${name}`,
+    duration: SHOW_MS,
+    driving: true,
+  });
+}
+
 /**
  * A hybrid's or an electric car's drive mode, named for a moment when it changes (the drive mode key, a controller's
- * button, the MFD's ERS dial): the HUD's glass pill under the camera's, in a `role="status"` live region so assistive
- * technology announces it too
+ * button, the MFD's ERS dial), and an MPS preset picked or saved: through the notification centre (docs/DESIGN.md §11),
+ * a compact line under the camera's on track, said to screen readers by the centre's live region. Draws nothing itself.
  */
 export function DriveModeToast({ modes, mode, active }: DriveModeToastProps) {
-  const [shown, setShown] = useState<{ label: string; name: string; seq: number } | null>(null);
-  const [leaving, setLeaving] = useState(false);
   // The modes by their names: the telemetry may hand over a new list of the same car's modes each frame
   const car = modes?.join("\n") ?? "";
   const prev = useRef<{ car: string; mode?: number }>({ car, mode });
-  const seq = useRef(0);
   const tx = useTranslations("hud.driveModeToast");
 
   useEffect(() => {
@@ -38,9 +53,7 @@ export function DriveModeToast({ modes, mode, active }: DriveModeToastProps) {
     if (!active || !modes || modes.length < 2 || mode === undefined || before.car !== car || before.mode === mode) return;
     const name = modes[mode];
     if (!name) return;
-    seq.current += 1;
-    setShown({ label: tx("label"), name, seq: seq.current });
-    setLeaving(false);
+    say(tx("label"), name);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `car` stands for `modes`
   }, [car, mode, active]);
 
@@ -49,52 +62,17 @@ export function DriveModeToast({ modes, mode, active }: DriveModeToastProps) {
     const onPreset = (e: Event) => {
       const detail = (e as CustomEvent<{ name?: string; saved?: boolean }>).detail;
       if (!detail?.name) return;
-      seq.current += 1;
-      setShown({
-        label: detail.saved ? tx("presetSaved") : tx("presetLabel"),
-        name: detail.name,
-        seq: seq.current,
-      });
-      setLeaving(false);
+      say(detail.saved ? tx("presetSaved") : tx("presetLabel"), detail.name);
     };
     window.addEventListener("lc:mps-preset", onPreset);
     return () => window.removeEventListener("lc:mps-preset", onPreset);
   }, [active, tx]);
 
+  // Gone at once when leaving the drive for a menu
   useEffect(() => {
-    if (!active && shown) setShown(null);
-  }, [active, shown]);
+    if (!active) notifications.dismiss(ID);
+  }, [active]);
+  useEffect(() => () => notifications.dismiss(ID), []);
 
-  const shownSeq = shown?.seq;
-  useEffect(() => {
-    if (shownSeq === undefined) return;
-    const leave = window.setTimeout(() => setLeaving(true), SHOW_MS - LEAVE_MS);
-    const gone = window.setTimeout(() => setShown(null), SHOW_MS);
-    return () => {
-      window.clearTimeout(leave);
-      window.clearTimeout(gone);
-    };
-  }, [shownSeq]);
-
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      className="pointer-events-none fixed top-[max(8rem,calc(env(safe-area-inset-top)+7rem))] left-1/2 z-30 flex -translate-x-1/2 justify-center short:top-[max(5.5rem,calc(env(safe-area-inset-top)+4.75rem))]"
-    >
-      {shown ? (
-        <div
-          key={shown.seq}
-          className={`${leaving ? "lc-np-out" : "lc-np-in"} flex max-w-[calc(100cqw-2rem)] flex-col items-center gap-0.5 rounded-lc-tile px-4 py-2 text-center shadow-lc-pop ${HUD_GLASS}`}
-        >
-          <span className="lc-mono text-[10px] tracking-[0.08em] text-lc-slate uppercase">{shown.label}</span>
-          <span className="inline-flex items-center gap-2 text-[13px] font-semibold tracking-[0.04em] text-lc-chalk">
-            <Icon name="ers" size="sm" className="text-lc-info" />
-            <span>{shown.name}</span>
-          </span>
-        </div>
-      ) : null}
-    </div>
-  );
+  return null;
 }

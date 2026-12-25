@@ -14,12 +14,13 @@ import {
   circuitModder,
   circuitQualityMeta,
   circuitType,
+  isFreeRoam,
   type CircuitQuality,
   type CircuitType,
   type CircuitVenue,
   type TrackInfo,
 } from "@/lib/track-registry";
-import { SettingRow, Skeleton } from "@/components/ui";
+import { SettingRow, Skeleton, Tooltip } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { cx } from "@/components/ui/styles";
@@ -56,10 +57,12 @@ const CardOutline: React.FC<{ track: TrackInfo }> = ({ track }) => {
   const near = useNearView(ref);
   const map = useCircuitOutline(track, near);
   const tx = useTranslations("menu.circuitBrowser");
+  // Drawn at once when it was already loaded; one that comes in over its skeleton fades up in place
+  const [late] = useState(map === undefined);
   return (
-    <span ref={ref} className="absolute inset-0 flex items-center justify-center p-4 pt-9">
+    <span ref={ref} data-outline="" className="absolute inset-0 flex items-center justify-center p-4 pt-9">
       {map ? (
-        <TrackOutline map={map} thin className="h-full max-w-full" label={tx("outline", { circuit: track.name })} />
+        <TrackOutline map={map} thin className={cx("h-full max-w-full", late && "lc-arrive")} label={tx("outline", { circuit: track.name })} />
       ) : map === undefined ? (
         <Skeleton className={cx("h-3/5 w-3/5", !near && "[animation:none]")} />
       ) : <Icon name="trackCircuit" size="lg" className="text-lc-slate" />}
@@ -70,10 +73,11 @@ const CardOutline: React.FC<{ track: TrackInfo }> = ({ track }) => {
 const DetailOutline: React.FC<{ track: TrackInfo }> = ({ track }) => {
   const map = useCircuitOutline(track, true, true);
   const tx = useTranslations("menu.circuitBrowser");
+  const [late] = useState(map === undefined);
   return (
     <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-lc-tile bg-lc-well p-3">
       {map ? (
-        <TrackOutline map={map} thin className="h-full w-full" label={`${track.name}, ${track.layout}`} />
+        <TrackOutline map={map} thin className={cx("h-full w-full", late && "lc-arrive")} label={`${track.name}, ${track.layout}`} />
       ) : map === null ? (
         <span className="lc-hint">{tx("outlineOffline")}</span>
       ) : (
@@ -99,10 +103,10 @@ const DetailPersonalBests: React.FC<{
           const isCur = vehicleModel != null && entry.vehicle === vehicleModel;
           const rank = entry.legacyPhysics ? undefined : ranks[entry.vehicle];
           return (
-            <div key={entry.vehicle} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[13px]">
+            <div key={entry.vehicle} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-lc-ui-sm">
               <span className={cx("min-w-0 truncate", isCur ? "font-semibold text-lc-chalk" : "text-lc-fog")}>
                 {carBoardTag(entry.vehicle).label}
-                {entry.legacyPhysics ? <span className="ms-1.5 text-[11px] font-normal text-lc-slate">{tx("oldPhysicsTag")}</span> : null}
+                {entry.legacyPhysics ? <span className="ms-1.5 text-lc-micro font-normal text-lc-slate">{tx("oldPhysicsTag")}</span> : null}
               </span>
               <span className="ms-auto inline-flex flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5">
                 <span
@@ -115,13 +119,15 @@ const DetailPersonalBests: React.FC<{
                   {formatLapTime(entry.lapTimeMs)}
                 </span>
                 {rank ? (
-                  <span className="lc-mono whitespace-nowrap text-[12px] text-lc-slate" title={tx("boardRankTitle")}>
-                    {tx.rich("boardRank", {
-                      pos: formatCount(rank.pos),
-                      total: formatCount(rank.total),
-                      b: (chunks) => <span className="font-semibold text-lc-fog">{chunks}</span>,
-                    })}
-                  </span>
+                  <Tooltip content={tx("boardRankTitle")}>
+                    <span className="lc-mono whitespace-nowrap text-lc-caption text-lc-slate">
+                      {tx.rich("boardRank", {
+                        pos: formatCount(rank.pos),
+                        total: formatCount(rank.total),
+                        b: (chunks) => <span className="font-semibold text-lc-fog">{chunks}</span>,
+                      })}
+                    </span>
+                  </Tooltip>
                 ) : null}
               </span>
             </div>
@@ -150,7 +156,7 @@ export const CircuitBrowser: React.FC<{
   /** Switches circuit (reloads the scene); settles when the load fails (on success the menu is replaced) */
   onSelect?: (id: string) => void | Promise<void>;
   library?: LibraryProps;
-  /** The venues to list (default every venue in the registry) */
+  /** The venues to list (default every circuit in the registry, without the free-roam maps) */
   venues?: readonly CircuitVenue[];
 }> = ({ trackId, vehicleModel, modCar = null, driverName, boardVersion, onSelect, library, venues = CIRCUIT_VENUES }) => {
   const units = useUnits();
@@ -293,6 +299,7 @@ export const CircuitBrowser: React.FC<{
       filterGroups={filterGroups}
       sorts={sorts}
       initialSelectedId={activeVenue?.id}
+      isInUse={(v) => v.layouts.some((l) => l.id === trackId)}
       isFavorite={isFavorite}
       onToggleFavorite={
         library
@@ -314,7 +321,7 @@ export const CircuitBrowser: React.FC<{
                 {v.country}, {lengthOf(t, units)}
               </span>
               {pb ? (
-                <span className="mt-0.5 flex items-center gap-1.5 text-[12px]">
+                <span className="mt-0.5 flex items-center gap-1.5 text-lc-caption">
                   <Icon
                     name="lapTimes"
                     label={tx("pbIcon")}
@@ -330,11 +337,11 @@ export const CircuitBrowser: React.FC<{
                     {formatLapTime(pb.lapTimeMs)}
                   </span>
                   {pb.legacyPhysics ? (
-                    <span className="truncate text-[11px] text-lc-slate">
+                    <span className="truncate text-lc-micro text-lc-slate">
                       {pb.forCurrentCar ? tx("oldPhysics") : tx("carOldPhysics", { car: carBoardTag(pb.vehicle).label })}
                     </span>
                   ) : !pb.forCurrentCar ? (
-                    <span className="truncate text-[11px] text-lc-slate">{carBoardTag(pb.vehicle).label}</span>
+                    <span className="truncate text-lc-micro text-lc-slate">{carBoardTag(pb.vehicle).label}</span>
                   ) : null}
                 </span>
               ) : null}
@@ -346,6 +353,11 @@ export const CircuitBrowser: React.FC<{
               {circuitType(t) === "hillclimb" ? (
                 <Badge size="sm" icon="trackHillClimb">
                   {tx("hillClimb")}
+                </Badge>
+              ) : null}
+              {isFreeRoam(t) ? (
+                <Badge size="sm" icon="freeRoam">
+                  {CIRCUIT_TYPE_LABELS.freeroam}
                 </Badge>
               ) : null}
               {v.layouts.length > 1 ? <Badge size="sm">{tx("layouts", { count: v.layouts.length })}</Badge> : null}
@@ -364,7 +376,7 @@ export const CircuitBrowser: React.FC<{
         const circuitPbs = selectDetailPbs(bestLapsByVehicleForCircuit(bestLaps, t.id), vehicleModel);
         return (
           <>
-            <DetailOutline track={t} />
+            <DetailOutline key={t.id} track={t} />
             <div className="flex flex-col gap-1.5">
               <h3 className="lc-h3 m-0 [overflow-wrap:anywhere]">{v.name}</h3>
               <p className="lc-body m-0">
@@ -372,6 +384,8 @@ export const CircuitBrowser: React.FC<{
               </p>
               <p className="lc-hint m-0">
                 {(() => {
+                  // (a free-roam map is driven any way round)
+                  if (isFreeRoam(t)) return lengthOf(t, units);
                   const kind = dirKind(t.direction);
                   const facts = { length: lengthOf(t, units), turns: t.turns, direction: kind ? tx(kind) : t.direction.toLowerCase() };
                   return active && BASE_ALTITUDE_M > 0
@@ -382,7 +396,7 @@ export const CircuitBrowser: React.FC<{
               <span className="mt-1 flex flex-wrap gap-1.5">
                 <TrackQualityBadge track={t} size="sm" />
                 {[...typesOf(v)].map((ty) => (
-                  <Badge key={ty} size="sm" icon={ty === "hillclimb" ? "trackHillClimb" : "trackCircuit"}>
+                  <Badge key={ty} size="sm" icon={ty === "hillclimb" ? "trackHillClimb" : ty === "freeroam" ? "freeRoam" : "trackCircuit"}>
                     {CIRCUIT_TYPE_LABELS[ty]}
                   </Badge>
                 ))}
@@ -405,6 +419,7 @@ export const CircuitBrowser: React.FC<{
             {hill ? (
               <p className="lc-hint m-0">{tx("pointToPoint")}</p>
             ) : null}
+            {isFreeRoam(t) ? <p className="lc-hint m-0">{tx("freeRoamHint")}</p> : null}
             {/* "Circuit by Alp Yalay [Source]", as the pause menu says it, at the pane's foot against the main action
                 when the pane has room */}
             {source ? (

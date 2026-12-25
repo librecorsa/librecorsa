@@ -134,6 +134,50 @@ export function hazardLine(
   return { latM: Math.max(-halfRoadM, Math.min(halfRoadM, lat)), roomM: room };
 }
 
+/** A hazard's stretch of the road's width: its centre's offset and half-width (m, `hazardHalfWidthM`) */
+export interface HazardSpan {
+  latM: number;
+  halfM: number;
+}
+
+/**
+ * `hazardLine` for hazards abreast of one another (two cars stopped side by side, a spun car beside a stranded one):
+ * the widest free stretch of road between them and the edges, the line through it and its width; null when none has
+ * room for the car. One hazard is `hazardLine`'s answer exactly. A car that looked at the nearest hazard alone passed it
+ * on the side with more room, into the one stopped there
+ */
+export function hazardGapLine(spans: readonly HazardSpan[], halfRoadM: number, carWidM: number, lineLatM = 0): { latM: number; roomM: number } | null {
+  if (spans.length === 0) return null;
+  if (spans.length === 1) return hazardLine(spans[0].latM, spans[0].halfM, halfRoadM, carWidM, lineLatM);
+  const sorted = [...spans].sort((a, b) => a.latM - a.halfM - (b.latM - b.halfM));
+  // The free stretches, left to right: `lo`/`hi` the road's edge or a hazard's side (`loEdge`/`hiEdge`: which)
+  let best: { lo: number; hi: number; loEdge: boolean; hiEdge: boolean } | null = null;
+  let from = -halfRoadM;
+  let fromEdge = true;
+  const offer = (lo: number, hi: number, loEdge: boolean, hiEdge: boolean) => {
+    if (hi - lo > (best ? best.hi - best.lo : 0)) best = { lo, hi, loEdge, hiEdge };
+  };
+  for (const s of sorted) {
+    const lo = s.latM - s.halfM;
+    const hi = s.latM + s.halfM;
+    if (lo > from) offer(from, Math.min(lo, halfRoadM), fromEdge, false);
+    if (hi > from) {
+      from = hi;
+      fromEdge = false;
+    }
+  }
+  if (from < halfRoadM) offer(from, halfRoadM, fromEdge, true);
+  const gap = best as { lo: number; hi: number; loEdge: boolean; hiEdge: boolean } | null;
+  if (!gap) return null;
+  const room = gap.hi - gap.lo;
+  if (room < carWidM + 0.3) return null;
+  const clear = 0.5 * carWidM + Math.min(0.8, 0.5 * (room - carWidM));
+  // Clear of a hazard's side by `clear`; at the road's edge as `hazardLine` has it (the car's own line may run there)
+  const lo = gap.loEdge ? gap.lo : gap.lo + clear;
+  const hi = gap.hiEdge ? gap.hi : gap.hi - clear;
+  return { latM: Math.max(lo, Math.min(hi, lineLatM)), roomM: room };
+}
+
 /**
  * Distance covered in `tS` from `vMs` at a steady acceleration `aMs2` (m), stopping at rest rather than reversing: the
  * path check's guess of where a car will be, from what it is doing now
@@ -448,8 +492,8 @@ export interface RacecraftClassStyle {
 }
 
 const PROTOTYPE_IDS = new Set(['lc-lmdh', 'mtr-496r', 'zonda-c12r', 'ligier-jsp4', 'audi-r8-hit', 'oreca-07', 'vanwall-680', 'chaparral-2d', 'chaparral-2d-67']);
-const OPEN_WHEEL_IDS = new Set(['lc26', 'lc25', 'f12026-car', 'f1-2007', 'cat04']);
-const GT_TOURING_IDS = new Set(['amg-gt3', 'lc-gt3', 'bmw-m6-gt3', 'mx5-gt4', 'aston-vantage-gte', 'porsche-911-rsr', 'ferrari-488-gte', 'nissan-gtr-gt1', 'nissan-r33-jgtc', 'nissan-r32-jtcc', 'bmw-m1-procar', 'porsche-934-rsr', 'copa-montana']);
+const OPEN_WHEEL_IDS = new Set(['lc26', 'lc25', 'f12026-car', 'f1-2007', 'mclaren-mp4-13', 'fr35-2014', 'cat04']);
+const GT_TOURING_IDS = new Set(['amg-gt3', 'lc-gt3', 'bmw-m6-gt3', 'mx5-gt4', 'mx5-cup', 'aston-vantage-gte', 'porsche-911-rsr', 'ferrari-488-gte', 'nissan-gtr-gt1', 'nissan-r33-jgtc', 'nissan-r32-jtcc', 'bmw-m1-procar', 'porsche-934-rsr', 'copa-montana', 'legends-car']);
 
 /** Returns class-appropriate racecraft style for a vehicle/class pair */
 export function racecraftStyleFor(classId: string, vehicleId?: string): RacecraftClassStyle {

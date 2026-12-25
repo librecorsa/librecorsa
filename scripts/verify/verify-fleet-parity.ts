@@ -23,6 +23,7 @@ import { F12007_CONFIG } from '../../src/lib/sim/f1-2007/F12007Config';
 import { AMG_GT3_CONFIG } from '../../src/lib/sim/gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from '../../src/lib/sim/gt3/BmwM6Gt3Config';
 import { MX5_GT4_CONFIG } from '../../src/lib/sim/gt3/Mx5Gt4Config';
+import { MX5_CUP_CONFIG } from '../../src/lib/sim/gt3/Mx5CupConfig';
 import { ASTON_VANTAGE_GTE_CONFIG } from '../../src/lib/sim/gt3/AstonVantageGteConfig';
 import { PORSCHE_911_RSR_CONFIG } from '../../src/lib/sim/gt3/Porsche911RsrConfig';
 import { FERRARI_488_GTE_CONFIG } from '../../src/lib/sim/gt3/Ferrari488GteConfig';
@@ -37,11 +38,14 @@ import { VANWALL_680_CONFIG } from '../../src/lib/sim/proto/Vanwall680Config';
 import { BMW_M1_PROCAR_CONFIG } from '../../src/lib/sim/classic/BmwM1ProcarConfig';
 import { PORSCHE_934_RSR_CONFIG } from '../../src/lib/sim/classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from '../../src/lib/sim/stock/CopaMontanaConfig';
+import { EURO_NASCAR_CONFIG } from '../../src/lib/sim/stock/EuroNascarConfig';
+import { LEGENDS_CAR_CONFIG } from '../../src/lib/sim/stock/LegendsCarConfig';
 import { CHAPARRAL_2D_CONFIG, CHAPARRAL_2D_67_CONFIG } from '../../src/lib/sim/classic/Chaparral2dConfig';
 import { NISSAN_R32_CONFIG } from '../../src/lib/sim/classic/NissanR32Config';
 import { NISSAN_R33_CONFIG } from '../../src/lib/sim/classic/NissanR33Config';
 import { SUZUKI_LIANA_CONFIG } from '../../src/lib/sim/road/SuzukiLianaConfig';
 import { VW_SCIROCCO_CONFIG } from '../../src/lib/sim/road/VwSciroccoConfig';
+import { DIABLO_SE30_JOTA_CONFIG } from '../../src/lib/sim/road/DiabloSe30JotaConfig';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
 import { SIM_REALISM_FLAGS } from '../../src/lib/sim/sim-realism';
@@ -81,6 +85,7 @@ const FLEET: readonly FleetEntry[] = [
   { id: 'amg-gt3', cfg: AMG_GT3_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'bmw-m6-gt3', cfg: BMW_M6_GT3_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'mx5-gt4', cfg: MX5_GT4_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
+  { id: 'mx5-cup', cfg: MX5_CUP_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'aston-vantage-gte', cfg: ASTON_VANTAGE_GTE_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'porsche-911-rsr', cfg: PORSCHE_911_RSR_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
   { id: 'ferrari-488-gte', cfg: FERRARI_488_GTE_CONFIG as unknown as CarPhysicsConfig, carClass: 'gt3', assisted: true },
@@ -88,12 +93,15 @@ const FLEET: readonly FleetEntry[] = [
   { id: 'nissan-r32-jtcc', cfg: NISSAN_R32_CONFIG as unknown as CarPhysicsConfig, carClass: 'touring', assisted: true },
   { id: 'nissan-r33-jgtc', cfg: NISSAN_R33_CONFIG as unknown as CarPhysicsConfig, carClass: 'touring', assisted: true },
   { id: 'copa-montana', cfg: COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig, carClass: 'stock', assisted: true },
+  { id: 'euronascar', cfg: EURO_NASCAR_CONFIG as unknown as CarPhysicsConfig, carClass: 'stock', assisted: true },
+  { id: 'legends-car', cfg: LEGENDS_CAR_CONFIG as unknown as CarPhysicsConfig, carClass: 'stock', assisted: false },
   { id: 'bmw-m1-procar', cfg: BMW_M1_PROCAR_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
   { id: 'porsche-934-rsr', cfg: PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
   { id: 'chaparral-2d', cfg: CHAPARRAL_2D_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
   { id: 'chaparral-2d-67', cfg: CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig, carClass: 'classic', assisted: false },
   { id: 'liana', cfg: SUZUKI_LIANA_CONFIG as unknown as CarPhysicsConfig, carClass: 'road', assisted: true },
   { id: 'vw-scirocco-gtx', cfg: VW_SCIROCCO_CONFIG as unknown as CarPhysicsConfig, carClass: 'road', assisted: true },
+  { id: 'lamborghini-diablo-se30-jota', cfg: DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig, carClass: 'road', assisted: false },
 ];
 
 // ---------------------------------------------------------------------------
@@ -306,6 +314,10 @@ check('150 km/h steady-corner ramp peaks in [0.55, 0.98] across all 16 cars with
       const steer = t < 0.5 ? 0 : Math.min(0.55, ((t - 0.5) / 4.0) * 0.55);
       pedal = THREE.MathUtils.clamp(pedal + (car.telemetry.speedKmh < 150 ? 0.04 : -0.04), 0, 1);
       car.step(DT, { throttle: pedal, brake: 0, steer: -steer });
+      // Past 1 rad/s of yaw the car is spinning, not cornering (1.2 g at 150 km/h is 0.28 rad/s): the 1967 Chaparral
+      // spins its rears on the limiter late in the ramp, and the rim's snap in the spin is no steady-corner peak (it
+      // read 0.88 or 1.00 by how the limiter held the engine)
+      if (Math.abs(car.angularVelocity.y) > 1) break;
       if (t >= 0.5) peak = Math.max(peak, Math.abs(car.telemetry.ffbTorqueNorm));
     }
     const ref = e.cfg.chassis.ffbReferenceNm ?? 600;

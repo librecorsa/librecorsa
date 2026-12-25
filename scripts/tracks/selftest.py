@@ -392,6 +392,298 @@ def test_recentre_wide_road():
     assert abs(w_ref[wide_sel].mean() - 24.0) < 0.6, w_ref[wide_sel].mean()
 
 
+def test_erp_texture_warnings():
+    """decode_surface_pil logs a warning with format code and dimensions before returning None."""
+    import extract_erp_track as erp
+
+    # decode_surface_pil logs warning with format code and size before returning None
+    hdr = struct.pack('<7I', 0, 0, 99, 256, 128, 0, 0)
+    data = b'\x00' * 16
+    tbuf = io.BytesIO(hdr + data)
+    frags = [
+        (b'hdr ', 0, len(hdr), 0, 0, len(hdr)),
+        (b'dat ', len(hdr), len(data), 0, 0, len(data)),
+    ]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        im = erp.decode_surface_pil(tbuf, 0, frags)
+    assert im is None
+    msg = out.getvalue()
+    assert 'fmt=99' in msg and '256x128' in msg, msg
+
+
+def _write_synthetic_erp(path, resources):
+    """Write a minimal uncompressed ERPK v3 archive from [(res_id, res_type, [frag_bytes, ...]), ...]."""
+    info = bytearray()
+    res_data = bytearray()
+    info.extend(struct.pack('<II', len(resources), 0))
+    for res_id, res_type, frag_blobs in resources:
+        id_b = res_id.encode('utf-8') + b'\x00'
+        rt_b = res_type.encode('utf-8').ljust(16, b'\x00')[:16]
+        entry = bytearray()
+        entry.extend(struct.pack('<H', len(id_b)))
+        entry.extend(id_b)
+        entry.extend(rt_b)
+        entry.extend(struct.pack('<IB', 0, len(frag_blobs)))
+        for fb in frag_blobs:
+            foff = len(res_data)
+            res_data.extend(fb)
+            entry.extend(struct.pack('<4sQQIBQ', b'temp', foff, len(fb), 0, 0, len(fb)))
+        entry.extend(b'\x00' * 16)  # hash
+        info.extend(struct.pack('<I', len(entry)))
+        info.extend(entry)
+
+    info_off = 48
+    res_off = info_off + len(info)
+    header = b'ERPK' + struct.pack('<IQQQQQ', 3, 0, info_off, len(info), res_off, 0)
+    with open(path, 'wb') as f:
+        f.write(header)
+        f.write(info)
+        f.write(res_data)
+
+
+def test_erp_profile_and_extraction():
+    """Qiddiya defaults apply only to 'qiddiya'; non-Qiddiya tracks use neutral defaults, support --profile
+    overrides, handle missing optional pit splines cleanly, preserve the mod-only prefix filter, and log
+    skipped unsupported texture counts."""
+    import extract_erp_track as erp
+
+    q_prof = erp.load_profile('qiddiya')
+    assert 'v12s_asphalt_d' in q_prof['surfaces']['road']
+    assert 'v12s_roaddark_d' in q_prof['surfaces']['pit_lane']
+    assert q_prof['settings']['name'] == 'Qiddiya Speed Park'
+
+    n_prof = erp.load_profile('monza')
+    assert n_prof['surfaces']['road'] == () and n_prof['surfaces']['pit_lane'] == ()
+    assert n_prof['settings']['name'] == 'Monza'
+    assert n_prof['settings']['country'] == ''
+    assert 'nightLighting' not in n_prof['settings'] and 'turns_override' not in n_prof['settings']
+    assert erp.classify_texture('v12s_asphalt_d.tif', surfaces=n_prof['surfaces']) == 'Scenery'
+
+    # Build a minimal synthetic ERPK v3 archive for a non-Qiddiya track without pit_1
+    spline_blob = (
+        b'TrackSpaceSpline\x00name\x00custom_main\x00'
+        b'position\x000.0, 0.0, 0.0\x00'
+        b'position\x0010.0, 0.0, 0.0\x00'
+        b'position\x0010.0, 0.0, 10.0\x00'
+        b'position\x000.0, 0.0, 10.0\x00'
+    )
+    pos = np.array([[0, 0, 0], [5, 0, 0], [0, 0, 5]], dtype=np.float32).tobytes()
+    ib_hdr = struct.pack('<II', 0, 2) + struct.pack('<I', 3)
+    ib_dat = np.array([0, 1, 2], dtype=np.uint16).tobytes()
+    bad_tex_hdr = struct.pack('<7I', 0, 0, 99, 64, 32, 0, 0)
+    bad_tex_dat = b'\x00' * 16
+
+    resources = [
+        ('eaid://environment_package/tracks/monza/ai/monza_ai_track.trackspacespline', 'TrackSpaceSpline', [spline_blob]),
+        ('eaid://environment_package/tracks/monza/materials/mnz_mat_road.material', 'GfxMaterialRes',
+         [b'eaid://shader/road.shader\x00eaid://environment_package/tracks/monza/textures/monza_asphalt.tif\x00']),
+        ('eaid://environment_package/tracks/monza/materials/base_mat_road.material', 'GfxMaterialRes',
+         [b'eaid://shader/road.shader\x00eaid://environment_package/tracks/monza/textures/base_asphalt.tif\x00']),
+        ('eaid://environment_package/tracks/monza/textures/monza_asphalt.tif.image', 'GfxSurfaceRes',
+         [bad_tex_hdr, bad_tex_dat]),
+        ('eaid://environment_package/tracks/monza/objects/road_chunk.emb', 'GfxMatBindRes',
+         [b'eaid://environment_package/tracks/monza/materials/mnz_mat_road.material\x00']),
+        ('eaid://environment_package/tracks/monza/objects/idf/road_chunk.idf?lod=all&vb=0', 'GfxVertexBuf',
+         [b'\x00' * 16, pos]),
+        ('eaid://environment_package/tracks/monza/objects/idf/road_chunk.idf?lod=all&ib=0', 'GfxIndexBuf',
+         [ib_hdr, ib_dat]),
+        ('eaid://environment_package/tracks/monza/objects/base_chunk.emb', 'GfxMatBindRes',
+         [b'eaid://environment_package/tracks/monza/materials/base_mat_road.material\x00']),
+        ('eaid://environment_package/tracks/monza/objects/idf/base_chunk.idf?lod=all&vb=0', 'GfxVertexBuf',
+         [b'\x00' * 16, pos]),
+        ('eaid://environment_package/tracks/monza/objects/idf/base_chunk.idf?lod=all&ib=0', 'GfxIndexBuf',
+         [ib_hdr, ib_dat]),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        erp_path = os.path.join(tmp, 'monza.erp')
+        prof_path = os.path.join(tmp, 'monza_profile.json')
+        out_glb = os.path.join(tmp, 'monza.glb')
+        out_settings = os.path.join(tmp, 'monza.json')
+        _write_synthetic_erp(erp_path, resources)
+        with open(prof_path, 'w', encoding='utf-8') as pf:
+            json.dump({
+                'mat_prefix': 'mnz_mat_',
+                'splines': {'main': 'custom_main', 'pit': None},
+                'surfaces': {'road': ['monza_asphalt']},
+                'settings': {
+                    'name': 'Autodromo Nazionale Monza',
+                    'country': 'Italy',
+                    'city': 'Monza',
+                },
+            }, pf)
+
+        saved_argv = sys.argv
+        sys.argv = [
+            'extract_erp_track.py',
+            '--erp', erp_path,
+            '--track', 'monza',
+            '--profile', prof_path,
+            '--out-glb', out_glb,
+            '--out-settings', out_settings,
+            '--no-simplify',
+        ]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                erp.main()
+        finally:
+            sys.argv = saved_argv
+
+        log_text = out.getvalue()
+        assert 'fmt=99' in log_text and '64x32' in log_text, log_text
+        assert '1 unsupported skipped' in log_text, log_text
+
+        with open(out_settings, encoding='utf-8') as sf:
+            settings = json.load(sf)
+        assert settings['name'] == 'Autodromo Nazionale Monza', settings
+        assert settings['country'] == 'Italy' and settings['city'] == 'Monza', settings
+        assert 'nightLighting' not in settings and 'turns_override' not in settings, settings
+
+        j, _b = glbio.load(out_glb)
+        mesh_names = {m['name'] for m in j['meshes']}
+        assert 'Road_001_monza_asphalt' in mesh_names, mesh_names
+        assert 'Track_Centreline' in mesh_names, mesh_names
+        assert 'Track_PitLane' not in mesh_names, mesh_names
+        assert not any('base_asphalt' in name for name in mesh_names), mesh_names
+
+
+def _pack_kn5_str(s):
+    b = s.encode('utf-8')
+    return struct.pack('<i', len(b)) + b
+
+
+def _make_minimal_kn5(textures_raw, mat_name='MAT_A', shader='ksPerPixel'):
+    """Build a minimal valid KN5 v6 binary with arbitrary raw texture section bytes, 1 material, and 1 transform node."""
+    buf = bytearray(b'sc6969')
+    buf += struct.pack('<ii', 6, 0)  # version 6 + unknown int
+    buf += textures_raw
+    # 1 material: name, shader, blend=0, alpha_tested=0, int=0, 0 props, 0 maps
+    buf += struct.pack('<i', 1)
+    buf += _pack_kn5_str(mat_name) + _pack_kn5_str(shader)
+    buf += struct.pack('<BBi', 0, 0, 0)
+    buf += struct.pack('<ii', 0, 0)
+    # 1 transform node (kind=1): name, 0 children, active=1, 4x4 identity float32 matrix
+    buf += struct.pack('<i', 1) + _pack_kn5_str('ROOT') + struct.pack('<iB', 0, 1)
+    buf += np.eye(4, dtype=np.float32).tobytes()
+    return bytes(buf)
+
+
+def test_read_kn5_full_empty_texture_record():
+    """read_kn5_full skips a 4-byte zero texture record when followed by a valid texture record or material header."""
+    import port_ac_track as pat
+    from PIL import Image
+
+    png_buf = io.BytesIO()
+    Image.new('RGBA', (2, 2), (10, 20, 30, 255)).save(png_buf, 'PNG')
+    png_bytes = png_buf.getvalue()
+
+    # Case 1: count=2, first entry is 4 zero bytes, second is a valid texture record
+    tex_sec_1 = (
+        struct.pack('<i', 2)
+        + b'\x00\x00\x00\x00'
+        + struct.pack('<i', 1) + _pack_kn5_str('a.png') + struct.pack('<i', len(png_bytes)) + png_bytes
+    )
+    # Case 2: count=1, single entry is 4 zero bytes followed directly by material section
+    tex_sec_2 = struct.pack('<i', 1) + b'\x00\x00\x00\x00'
+
+    with tempfile.TemporaryDirectory() as tmp:
+        p1 = os.path.join(tmp, 'empty_then_tex.kn5')
+        p2 = os.path.join(tmp, 'empty_then_mat.kn5')
+        open(p1, 'wb').write(_make_minimal_kn5(tex_sec_1))
+        open(p2, 'wb').write(_make_minimal_kn5(tex_sec_2))
+
+        t1, m1, n1 = pat.read_kn5_full(p1)
+        assert list(t1.keys()) == ['a.png'] and t1['a.png'] == png_bytes, list(t1.keys())
+        assert len(m1) == 1 and m1[0]['name'] == 'MAT_A' and len(n1) == 1
+
+        t2, m2, n2 = pat.read_kn5_full(p2)
+        assert t2 == {}, t2
+        assert len(m2) == 1 and m2[0]['name'] == 'MAT_A' and len(n2) == 1
+
+
+def _make_dds_header(w, h, pfflags, fourcc=b'\x00\x00\x00\x00', bitcount=0, masks=(0, 0, 0, 0)):
+    hdr = bytearray(128)
+    hdr[0:4] = b'DDS '
+    struct.pack_into('<III', hdr, 4, 124, 0x1007, h)
+    struct.pack_into('<I', hdr, 16, w)
+    struct.pack_into('<II', hdr, 76, 32, pfflags)
+    if isinstance(fourcc, int):
+        struct.pack_into('<I', hdr, 84, fourcc)
+    else:
+        hdr[84:88] = fourcc
+    struct.pack_into('<IIIII', hdr, 88, bitcount, *masks)
+    return bytes(hdr)
+
+
+def test_decode_dds_and_png_fallbacks():
+    """decode_rgba, encode_webp_tex, and mod_texture_webp handle uncompressed RGB DDS, wide float DDS, DX10
+    BGRA/BGRX DDS, and PNGs with corrupt ancillary chunks, while keeping mid-grey fallback for corrupt bytes."""
+    import port_ac_track as pat
+    from PIL import Image
+
+    # 1. Uncompressed A8R8G8B8 DDS (2x2)
+    dds_rgb_hdr = _make_dds_header(2, 2, 0x41, bitcount=32, masks=(0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000))
+    # Pixel in little-endian BGRA byte order for A8R8G8B8: R=200, G=100, B=50, A=128
+    px_argb = struct.pack('<I', (128 << 24) | (200 << 16) | (100 << 8) | 50) * 4
+    im_rgb = pat.decode_rgba(dds_rgb_hdr + px_argb)
+    assert im_rgb.size == (2, 2) and im_rgb.getpixel((0, 0)) == (200, 100, 50, 128), im_rgb.getpixel((0, 0))
+
+    # 2. Wide float DX10 DDS (DXGI format 2: R32G32B32A32_FLOAT)
+    dds_dx10_hdr = _make_dds_header(2, 2, 0x4, fourcc=b'DX10') + struct.pack('<IIIII', 2, 3, 0, 1, 0)
+    px_f32 = np.tile(np.array([1.0, 0.5, 0.0, 0.5], dtype='<f4'), (2, 2, 1)).tobytes()
+    im_wide = pat.decode_rgba(dds_dx10_hdr + px_f32)
+    assert im_wide.size == (2, 2) and im_wide.getpixel((0, 0))[0] == 255 and im_wide.getpixel((0, 0))[2] == 0
+
+    # 3. DX10 BGRA (87) and BGRX (88)
+    dds_bgra = _make_dds_header(2, 2, 0x4, fourcc=b'DX10') + struct.pack('<IIIII', 87, 3, 0, 1, 0) + bytes([10, 20, 30, 40]) * 4
+    im_bgra = pat.decode_rgba(dds_bgra)
+    assert im_bgra.getpixel((0, 0)) == (30, 20, 10, 40), im_bgra.getpixel((0, 0))
+    dds_bgrx = _make_dds_header(2, 2, 0x4, fourcc=b'DX10') + struct.pack('<IIIII', 88, 3, 0, 1, 0) + bytes([10, 20, 30, 40]) * 4
+    im_bgrx = pat.decode_rgba(dds_bgrx)
+    assert im_bgrx.getpixel((0, 0)) == (30, 20, 10, 255), im_bgrx.getpixel((0, 0))
+
+    # 4. PNG with corrupt iCCP chunk (bad zlib/CRC) rejected by Pillow, decoded by _decode_png_bare
+    base_buf = io.BytesIO()
+    Image.new('RGBA', (2, 2), (40, 80, 120, 255)).save(base_buf, 'PNG')
+    raw_png = base_buf.getvalue()
+    # Inject a corrupt iCCP chunk right after IHDR (8 + 25 = 33 bytes)
+    bad_iccp_data = b'bad\x00\x00\x78\x9c\xff\xff\xff\xff'
+    bad_iccp = struct.pack('>I4s', len(bad_iccp_data), b'iCCP') + bad_iccp_data + b'\x00\x00\x00\x00'
+    corrupt_iccp_png = raw_png[:33] + bad_iccp + raw_png[33:]
+    im_bare = pat.decode_rgba(corrupt_iccp_png)
+    assert im_bare.size == (2, 2) and im_bare.getpixel((0, 0)) == (40, 80, 120, 255), im_bare.getpixel((0, 0))
+
+    # 5. encode_webp_tex and mod_texture_webp succeed on fallback inputs
+    for sample in (dds_rgb_hdr + px_argb, dds_dx10_hdr + px_f32, dds_bgra, corrupt_iccp_png):
+        webp, problem = pat.mod_texture_webp(sample, True, 256)
+        assert problem is None and len(webp) > 0, (problem, len(webp))
+
+    # 6. Truly corrupt bytes still fail decode_rgba and produce 4x4 mid-grey WebP in mod_texture_webp
+    raised = False
+    try:
+        pat.decode_rgba(b'definitely-not-an-image')
+    except Exception:
+        raised = True
+    assert raised, 'expected decode_rgba to raise on corrupt bytes'
+    grey_webp, problem = pat.mod_texture_webp(b'definitely-not-an-image', False, 256)
+    assert problem is not None, 'expected problem string for corrupt texture'
+    grey_im = Image.open(io.BytesIO(grey_webp)).convert('RGB')
+    assert grey_im.size == (4, 4) and grey_im.getpixel((0, 0)) == (128, 128, 128), (grey_im.size, grey_im.getpixel((0, 0)))
+
+
+def test_alpha_test_shader_regex():
+    """_is_at_shader matches Kunos and CSP alpha-test shaders and excludes ksWater and ksPerPixelFlat."""
+    import port_ac_track as pat
+
+    for sh in ('ksPerPixelAT', 'ksPerPixelAT_NM', 'stPerPixelAT', 'nePerPixelAT_NM',
+               'ksPerPixelMultiMap_AT', 'ksPerPixelMultiMap_AT_NMDetail'):
+        assert pat._is_at_shader(sh), f'expected alpha-test match for {sh}'
+    for sh in ('ksWater', 'ksPerPixelFlat', 'ksPerPixel', 'ksPerPixelMultiMap', 'smWaterSurface', ''):
+        assert not pat._is_at_shader(sh), f'unexpected alpha-test match for {sh}'
+
+
 def test_ac_mod_entry_ini_and_models():
     """ac_mod_entry reads CP1252 and lowercase-key INIs, resolves case-mismatched models INIs and folder KN5s, and
     keeps transformed-only placements when no untransformed model is listed"""
@@ -557,10 +849,58 @@ def test_optimise_lines_validation_and_no_shell():
             pass
 
 
+def test_physics_patch_path_containment():
+    """port_ac_track.apply_physics_patch only opens relative paths canonically contained inside scripts/tracks/patches/
+    and raises ValueError without leaking host paths for absolute paths, .. traversals, symlinks outside, and bad types"""
+    import port_ac_track as pat
+
+    with tempfile.TemporaryDirectory() as tmp:
+        patches_dir = os.path.join(tmp, 'scripts', 'tracks', 'patches')
+        os.makedirs(patches_dir, exist_ok=True)
+        valid_patch = os.path.join(patches_dir, 'valid.json')
+        with open(valid_patch, 'w', encoding='utf-8') as f:
+            json.dump({'nodes': {}}, f)
+        outside_file = os.path.join(tmp, 'outside.json')
+        with open(outside_file, 'w', encoding='utf-8') as f:
+            json.dump({'nodes': {}}, f)
+        escape_link = os.path.join(patches_dir, 'escape.json')
+        os.symlink(outside_file, escape_link)
+
+        saved_root = pat.ROOT
+        pat.ROOT = tmp
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                pat.apply_physics_patch([], 'scripts/tracks/patches/valid.json')
+
+            bad_inputs = [
+                '/etc/passwd',
+                outside_file,
+                valid_patch,
+                '../outside.json',
+                'scripts/tracks/patches/../../../outside.json',
+                'scripts/tracks/patches/escape.json',
+                'scripts/tracks/patches',
+                '',
+                None,
+                123,
+                ['scripts/tracks/patches/valid.json'],
+            ]
+            for bad in bad_inputs:
+                try:
+                    pat.apply_physics_patch([], bad)
+                    raise AssertionError(f'expected ValueError for {bad!r}')
+                except ValueError as exc:
+                    assert tmp not in str(exc), f'error message leaked host path: {exc!r}'
+        finally:
+            pat.ROOT = saved_root
+
+
 TESTS = [test_route_start_cut, test_wall_lane_oval, test_glb_sparse_accessors, test_turn_names_over_the_start_line,
          test_carry_previous_lines, test_road_profile_height, test_subdivide_twisted_road, test_upsample_rows,
          test_recentre_wide_road, test_ac_mod_entry_ini_and_models, test_ac_mod_entry_zip_aip_lane,
-         test_optimise_lines_validation_and_no_shell]
+         test_optimise_lines_validation_and_no_shell, test_physics_patch_path_containment,
+         test_read_kn5_full_empty_texture_record, test_decode_dds_and_png_fallbacks, test_alpha_test_shader_regex,
+         test_erp_texture_warnings, test_erp_profile_and_extraction]
 
 if __name__ == '__main__':
     failed = 0

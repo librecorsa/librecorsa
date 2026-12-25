@@ -7,7 +7,14 @@
  *   npx tsx scripts/verify/verify-race-client.ts
  *
  * The WebSocket, the clock and the config request are stood in for.
+ *
+ * Dropped connections (`droppedConnections`) run on a virtual clock with the real race server (cloudflare/api/race.ts)
+ * on the other end of the socket: how long a drop the entry survives, what it says when it gives up, and that leaving
+ * between two tries leaves nothing behind.
  */
+import { RaceServer } from '../../cloudflare/api/race';
+import type { Env } from '../../cloudflare/api/types';
+import { FakeSocket, fakeState } from '../lib/fake-cloudflare';
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(70)} ${detail}`);
@@ -71,6 +78,7 @@ async function main() {
   const { encodeState, stateInfoJson, PROTOCOL_VERSION, RACE_SERVER_STATE_SEND_HZ } = await import('../../src/lib/net/wire');
   const { RACE_SCHEDULE_VERSION } = await import('../../src/lib/net/race-schedule');
   const { parseRaceWaiting } = await import('../../src/lib/net/race-results');
+  const { roomSimRevision } = await import('../../src/lib/sim/v4-realism');
   const binary = (p: Record<string, unknown>) => encodeState(p as never, stateInfoJson(p as never));
   type Internals = {
     peers: Map<string, { mapMs: number | null; snapshots: unknown[]; adaptiveDelayMs: number; jitterMs: number }>;
@@ -98,9 +106,9 @@ async function main() {
   await tick();
   const ws = FakeWebSocket.last!;
   check(
-    'the socket goes to the next race, as this car, with a secret, its version, the schedule it follows and that it knows timed races, with its pit crew',
-    /\/api\/races\/next\?peer=peer_\w+&token=[a-f0-9]{36}&v=\d+&sched=\d+&timed=1&pits=1$/.test(ws.url) &&
-      ws.url.endsWith(`&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1`) &&
+    'the socket goes to the next race, as this car, with a secret, its version, the schedule it follows, that it knows timed races with their pit crew, and its physics',
+    /\/api\/races\/next\?peer=peer_\w+&token=[a-f0-9]{36}&v=\d+&sched=\d+&timed=1&pits=1&sim=\d+$/.test(ws.url) &&
+      ws.url.endsWith(`&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1&sim=${roomSimRevision(0, true)}`) &&
       ws.binaryType === 'arraybuffer',
     ws.url.replace(/token=[a-f0-9]*/, 'token=…')
   );
@@ -429,12 +437,421 @@ async function main() {
     check('…and the states said were joining then the error, no stuck spinner', states[states.length - 1] === 'error' && states.includes('joining'));
   }
 
+  await droppedConnections();
+
   if (failures.length > 0) {
     console.error(`\n${failures.length} check(s) failed`);
     process.exit(1);
   }
   console.log('\nAll race client checks passed');
   process.exit(0);
+}
+
+/** Scheduled-race entries whose connection drops, against the real race server, on a clock of this suite's own */
+async function droppedConnections() {
+  const { MultiplayerSyncManager } = await import('../../src/lib/sim/multiplayer-sync');
+  const { raceSlot, RACE_COUNTDOWN_MS, RACE_JOIN_CUTOFF_MS } = await import('../../src/lib/net/race-schedule');
+  const { scheduledRace } = await import('../../src/lib/net/race-rotation');
+  const { raceSeatsOn } = await import('../../src/lib/net/grid-slots');
+  const { MAX_RACERS } = await import('../../cloudflare/api/race');
+
+  const SLOT_S = 900;
+  // Far enough ahead that the config read by the checks above is stale by then
+  const slot = raceSlot(Math.ceil(Date.UTC(2040, 0, 10, 12, 30) / (SLOT_S * 1000)), SLOT_S);
+  const pair = scheduledRace(slot.index, SLOT_S);
+  /** A message's trip, and how long a socket takes to open or to fail (ms) */
+  const TRIP_MS = 50;
+
+  let now = 0;
+  let nextId = 1;
+  type Timer = { id: number; at: number; fn: () => void; every?: number };
+  /** The game's own timers, and the wire's (what is on its way to either end) apart from them */
+  let timers: Timer[] = [];
+  let wire: Timer[] = [];
+  const add = (fn: () => void, ms = 0, every?: number) => {
+    timers.push({ id: nextId, at: now + ms, fn, every });
+    return nextId++;
+  };
+  const clear = (id: number) => {
+    timers = timers.filter((t) => t.id !== id);
+  };
+  const later = (fn: () => void) => void wire.push({ id: nextId++, at: now + TRIP_MS, fn });
+
+  /** 'down': sockets and requests fail; 'hang': a new socket neither opens nor closes */
+  let net: 'up' | 'down' | 'hang' = 'up';
+  let upAt = Infinity;
+  /** The server was deployed again meanwhile: it wants another physics revision than this page's */
+  let newServer = false;
+  let configReads = 0;
+  let state = fakeState();
+  let server = new RaceServer(state, {} as Env, () => now, 'inline');
+
+  /** The server's end of a socket: what it is sent and its close go to the game's end, a trip later */
+  class ServerEnd extends FakeSocket {
+    constructor(private game: GameEnd) {
+      super();
+    }
+    send(message: string | ArrayBuffer): void {
+      super.send(message);
+      later(() => this.game.deliver(message));
+    }
+    close(code?: number): void {
+      if (this.closed !== null) return;
+      super.close(code);
+      later(() => this.game.lose());
+    }
+  }
+
+  let sockets: GameEnd[] = [];
+  class GameEnd {
+    static OPEN = 1;
+    readyState = 0;
+    binaryType = 'blob';
+    onmessage: ((ev: { data: unknown }) => void) | null = null;
+    onclose: (() => void) | null = null;
+    end: ServerEnd | null = null;
+    openedAt = now;
+    welcomedAt: number | null = null;
+    constructor(public url: string) {
+      sockets.push(this);
+      if (net === 'down') later(() => this.lose());
+      else if (net === 'up') later(() => void this.open());
+    }
+    private async open(): Promise<void> {
+      if (this.readyState !== 0) return;
+      this.readyState = 1;
+      this.end = new ServerEnd(this);
+      const q = new URL(this.url).searchParams;
+      await server.connect(this.end, q.get('peer')!, q.get('token')!, slot, q.get('v'), null, q.get('sched'), {}, true, true, newServer ? 'next' : q.get('sim'));
+    }
+    deliver(data: unknown): void {
+      if (this.readyState !== 1) return;
+      if (typeof data === 'string' && data.includes('"t":"welcome"')) this.welcomedAt = now;
+      this.onmessage?.({ data });
+    }
+    /** The connection is gone, as the game's end learns it */
+    lose(): void {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      this.onclose?.();
+    }
+    send(data: string | ArrayBuffer): void {
+      const end = this.end;
+      if (!end || this.readyState !== 1) return;
+      later(() => {
+        if (end.closed !== null) return;
+        if (data === 'ping') state.autoPinged(end, now);
+        else void server.webSocketMessage(end, data);
+      });
+    }
+    close(): void {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      const end = this.end;
+      if (end) later(() => void serverLoses(end));
+    }
+  }
+
+  /** The server sees a socket close: listed until its handler is done, as in the runtime */
+  async function serverLoses(end: ServerEnd): Promise<void> {
+    if (end.closed !== null) return;
+    end.closed = 1006;
+    end.closing = true;
+    await server.webSocketClose(end, 1006);
+    end.closing = false;
+  }
+
+  const flush = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  };
+
+  const real = { setTimeout, clearTimeout, setInterval, clearInterval, dateNow: Date.now, fetch: globalThis.fetch, WebSocket: globalThis.WebSocket };
+  Object.assign(globalThis, {
+    setTimeout: add,
+    clearTimeout: clear,
+    setInterval: (fn: () => void, ms: number) => add(fn, ms, ms),
+    clearInterval: clear,
+    WebSocket: GameEnd,
+    fetch: async (...a: Parameters<typeof fetch>) => {
+      configReads++;
+      if (net !== 'up') throw new Error('offline');
+      return real.fetch(...a);
+    },
+  });
+  Date.now = () => now;
+
+  const car = { driverCode: 'TST', teamColorHex: '#00FF00', pos: [0, 0, 0], quat: [0, 0, 0, 1], linVel: [0, 0, 0], angVel: [0, 0, 0], steerAngle: 0, wheelRPMs: [0, 0, 0, 0], throttle: 0, brake: 0, trackS: 0, speedKmh: 0 };
+
+  /** A player entered in a fresh race: in its lobby ten minutes before, or with the grid made and racing */
+  async function entered(where: 'lobby' | 'race', beforeStartMs = 10 * 60_000) {
+    now = slot.startsMs - (where === 'race' ? RACE_COUNTDOWN_MS + 10_000 : beforeStartMs);
+    timers = [];
+    wire = [];
+    sockets = [];
+    net = 'up';
+    upAt = Infinity;
+    newServer = false;
+    state = fakeState();
+    server = new RaceServer(state, {} as Env, () => now, 'inline');
+    const m = new MultiplayerSyncManager();
+    const seen = { starts: 0, aborts: 0, left: [] as string[] };
+    m.onRaceStart = () => seen.starts++;
+    m.onRaceAbort = () => seen.aborts++;
+    m.onLeft = (l) => seen.left.push(l.why);
+    m.setIdentity({ name: 'Tester', code: 'TST', color: '#00FF00' }, pair.vehicle, pair.trackId);
+    const run = async (ms: number) => {
+      const end = now + ms;
+      while (now < end) {
+        const step = Math.min(end, now + 100);
+        for (;;) {
+          await flush();
+          const next = [...timers, ...wire].filter((t) => t.at <= step).sort((a, b) => a.at - b.at)[0];
+          if (!next) break;
+          now = Math.max(now, next.at);
+          if (next.every) next.at += next.every;
+          else {
+            clear(next.id);
+            wire = wire.filter((t) => t !== next);
+          }
+          next.fn();
+        }
+        now = step;
+        if (now >= upAt) {
+          net = 'up';
+          upAt = Infinity;
+        }
+        if (state.alarmMs !== null && state.alarmMs <= now) {
+          state.alarmMs = null;
+          await server.alarm();
+          await flush();
+        }
+        clock = now;
+        m.update(now, car as never);
+        await flush();
+      }
+    };
+    m.joinScheduledRace();
+    await run(where === 'race' ? 15_000 : 2000);
+    return { m, seen, run };
+  }
+
+  /** The connection drops for `ms`: the socket closes under the game, and the server hears of it */
+  function drop(ms: number, mode: 'down' | 'hang' = 'down') {
+    const ws = sockets[sockets.length - 1];
+    const before = sockets.length;
+    net = mode;
+    upAt = now + ms;
+    const at = now;
+    if (ws.end) void serverLoses(ws.end);
+    // (the server's close is its own: the game's end hears the drop now)
+    wire = [];
+    ws.lose();
+    const seconds = (t: number) => Math.round((t - at) / 10) / 100;
+    return {
+      opened: () => sockets.slice(before).map((s) => seconds(s.openedAt)),
+      back: () => {
+        const s = sockets.slice(before).find((x) => x.welcomedAt !== null);
+        return s ? seconds(s.welcomedAt!) : null;
+      },
+      seconds,
+    };
+  }
+
+  /** Another car in the race, straight on the server */
+  async function otherCar(peer: string, token = 'o'.repeat(16)) {
+    const ws = new FakeSocket();
+    await server.connect(ws, peer, token, slot, String(new URL(sockets[0].url).searchParams.get('v')));
+    if (ws.closed === null) await server.webSocketMessage(ws, JSON.stringify({ ctl: { type: 'hello', name: 'Other', code: 'OTH', color: '#FF0000', vehicle: pair.vehicle }, from: peer }));
+    return ws;
+  }
+
+  const json = (v: unknown) => JSON.stringify(v);
+
+  // How long a drop the entry survives, in the lobby and in the race
+  const TRIES = [0.5, 2.05, 5.1, 10.15];
+  for (const where of ['lobby', 'race'] as const) {
+    for (const [outageS, backS, tries] of [[0.3, 0.6, 1], [1, 2.15, 2], [3, 5.2, 3], [8, 10.25, 4], [12, null, 4], [20, null, 4]] as const) {
+      const { m, seen, run } = await entered(where);
+      let gaveUp: number | null = null;
+      const d = drop(outageS * 1000);
+      m.onRaceStatusChange = (s) => {
+        if (s.state === 'error') gaveUp ??= d.seconds(now);
+      };
+      await run(40_000);
+      const what = `back ${d.back()} s, out ${gaveUp} s, sockets at ${json(d.opened())}, left ${json(seen.left)}`;
+      const spaced = json(d.opened()) === json(TRIES.slice(0, tries));
+      if (backS !== null) {
+        check(
+          `${where}: a ${outageS} s drop: back in the same entry`,
+          d.back() === backS && spaced && m.raceStatus.state === 'joined' && seen.left.length === 0 && seen.aborts === 0 && seen.starts === (where === 'race' ? 1 : 0),
+          what,
+        );
+      } else {
+        check(
+          `${where}: a ${outageS} s drop: out after the four tries, and told why`,
+          d.back() === null && spaced && gaveUp === 10.2 && m.raceStatus.text === 'Lost connection to the race.' && json(seen.left) === '["lost_host"]' && seen.aborts === (where === 'race' ? 1 : 0) && timers.length === 0,
+          what,
+        );
+      }
+      m.leaveScheduledRace();
+    }
+  }
+
+  // Two drops in a row: a welcome starts the count of tries again
+  {
+    const { m, seen, run } = await entered('race');
+    const first = drop(8000);
+    await run(20_000);
+    const second = drop(8000);
+    await run(20_000);
+    check(
+      'two 8 s drops in a row: back both times, four tries each',
+      first.back() === 10.25 && second.back() === 10.25 && json(second.opened()) === json(TRIES) && m.raceStatus.state === 'joined' && seen.left.length === 0,
+      `${first.back()} s, ${second.back()} s, ${json(second.opened())}`,
+    );
+    m.leaveScheduledRace();
+  }
+
+  // Never got in: said at once as before, one socket, no note
+  {
+    const { m, seen, run } = await entered('lobby');
+    m.leaveScheduledRace();
+    await run(1000);
+    net = 'down';
+    const before = sockets.length;
+    m.joinScheduledRace();
+    await run(30_000);
+    check(
+      'an entry that never got in: fails at once as before, no more tries, no note',
+      sockets.length === before + 1 && m.raceStatus.state === 'error' && /reach the race server/.test(m.raceStatus.text) && seen.left.length === 0 && timers.length === 0,
+      `${sockets.length - before} socket(s), ${m.raceStatus.text}`,
+    );
+  }
+
+  // The server refuses the comeback: its word, at once, and no more tries
+  const refused = async (name: string, text: RegExp, left: string, outageS: number, away: () => Promise<unknown>, beforeStartMs?: number) => {
+    const { m, seen, run } = await entered('lobby', beforeStartMs);
+    const d = drop(outageS * 1000);
+    // (the server has let the old socket go before anyone else arrives)
+    await flush();
+    await away();
+    await run(60_000);
+    const tries = TRIES.filter((t) => t <= outageS).length + 1;
+    check(
+      `refused on the way back (${name}): said, no more tries`,
+      d.opened().length === tries && m.raceStatus.state === 'error' && text.test(m.raceStatus.text) && json(seen.left) === json([left]) && timers.length === 0,
+      `${d.opened().length} socket(s), ${m.raceStatus.text} ${json(seen.left)}`,
+    );
+  };
+  await refused('closed', /about to start/, 'lost_host', 3, async () => {}, RACE_JOIN_CUTOFF_MS + 4000);
+  await refused('started', /already started/, 'lost_host', 8, () => otherCar('peer_other'), RACE_COUNTDOWN_MS + 7000);
+  await refused('full', /full/, 'lost_host', 1, async () => {
+    for (let i = 0; i < Math.min(MAX_RACERS, raceSeatsOn(pair.trackId)); i++) await otherCar(`peer_${i}`);
+  });
+  await refused('taken', /another window/, 'lost_host', 1, () => otherCar(new URL(sockets[0].url).searchParams.get('peer')!));
+  await refused('update', /[Rr]eload/, 'version', 1, async () => void (newServer = true));
+
+  // Left, or something else chosen, between two tries: nothing is left to open or to hear
+  for (const [name, leave] of [
+    ['the player leaves', (m: InstanceType<typeof MultiplayerSyncManager>) => m.leaveScheduledRace()],
+    ['a room is hosted', (m: InstanceType<typeof MultiplayerSyncManager>) => m.hostLocal()],
+    ['the page is torn down', (m: InstanceType<typeof MultiplayerSyncManager>) => m.dispose()],
+  ] as const) {
+    const { m, seen, run } = await entered('lobby');
+    const d = drop(8000);
+    await run(1000);
+    leave(m);
+    await run(30_000);
+    check(
+      `between two tries ${name}: no socket, timer or message after`,
+      d.opened().length === 1 && timers.length === 0 && m.raceStatus.state === 'idle' && seen.left.length === 0,
+      `${d.opened().length} socket(s), ${timers.length} timer(s), ${m.raceStatus.state}`,
+    );
+  }
+  {
+    const { m, run } = await entered('lobby');
+    const d = drop(1000);
+    await run(1000);
+    m.joinScheduledRace();
+    await run(30_000);
+    check(
+      'between two tries another race is chosen: only the new entry, for the next race',
+      d.opened().length === 2 && /\/races\/next\?/.test(sockets[sockets.length - 1].url) && m.raceStatus.state === 'joined',
+      `${d.opened().length} socket(s), ${m.raceStatus.state}`,
+    );
+    m.leaveScheduledRace();
+  }
+
+  // The config, read again after ten minutes, unanswered while offline: a failed try, not the end
+  {
+    const { m, seen, run } = await entered('race');
+    await run(11 * 60_000);
+    const reads = configReads;
+    const d = drop(8000);
+    await run(20_000);
+    check(
+      'offline with the switches due to be read again: the tries go on',
+      configReads > reads && d.back() === 10.25 && json(d.opened()) === json(TRIES) && seen.left.length === 0,
+      `${configReads - reads} read(s), back ${d.back()} s`,
+    );
+    m.leaveScheduledRace();
+  }
+
+  // A socket on the way back that hangs: the welcome wait and its one more socket, as on the way in
+  {
+    const { m, seen, run } = await entered('race');
+    const d = drop(60_000, 'hang');
+    await run(1000);
+    const waiting = timers.length;
+    await run(30_000);
+    check(
+      'a comeback that hangs: two sockets 10 s apart, then lost, with no timer left',
+      json(d.opened()) === '[0.5,10.5]' && waiting === 2 && m.raceStatus.text === 'Lost connection to the race.' && json(seen.left) === '["lost_host"]' && timers.length === 0,
+      `${json(d.opened())}, ${waiting} timers while waiting, ${m.raceStatus.text} ${json(seen.left)}`,
+    );
+  }
+  {
+    const { m, seen, run } = await entered('race');
+    const d = drop(5000, 'hang');
+    await run(40_000);
+    check(
+      'a comeback that hangs, the network back before the second socket: back',
+      d.back() === 10.6 && d.opened().length === 2 && m.raceStatus.state === 'joined' && seen.left.length === 0 && timers.length === 1,
+      `back ${d.back()} s, ${timers.length} timer(s)`,
+    );
+    m.leaveScheduledRace();
+  }
+  {
+    const { m, run } = await entered('race');
+    const d = drop(60_000, 'hang');
+    await run(5000);
+    // The one hanging fails after all: the schedule goes on from there
+    net = 'down';
+    sockets[sockets.length - 1].lose();
+    await run(30_000);
+    check(
+      'a hanging comeback that then fails: the next tries as scheduled, then out',
+      json(d.opened()) === '[0.5,6.5,9.55,14.6]' && m.raceStatus.state === 'error' && timers.length === 0,
+      json(d.opened()),
+    );
+  }
+  {
+    const { m, seen, run } = await entered('race');
+    const d = drop(60_000, 'hang');
+    await run(2000);
+    const hanging = sockets[sockets.length - 1];
+    m.leaveScheduledRace();
+    hanging.onmessage?.({ data: JSON.stringify({ t: 'welcome', now, startsMs: now, index: slot.index }) });
+    await run(30_000);
+    check(
+      'left while a comeback hangs: that socket closed, and nothing late is heard',
+      hanging.readyState === 3 && d.opened().length === 1 && m.raceStatus.state === 'idle' && seen.left.length === 0 && timers.length === 0,
+      `${d.opened().length} socket(s), ${m.raceStatus.state}`,
+    );
+  }
+
+  Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout, setInterval: real.setInterval, clearInterval: real.clearInterval, fetch: real.fetch, WebSocket: real.WebSocket });
+  Date.now = real.dateNow;
 }
 
 void main();

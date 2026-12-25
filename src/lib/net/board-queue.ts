@@ -12,13 +12,12 @@
  */
 import type { VehicleModelId } from "@/types/f1";
 import { lapGoesOnBoards, type LapRecording } from "@/lib/sim/lap-types";
-import { WALL_HIT_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { activeChallenges, fitsChallenge } from "./weekly-challenge";
 import {
   BOARD_UNREACHABLE_GAVE_UP,
   boardKeyOf,
   clearBoardMiss,
-  MOD_LAP,
+  offBoardsReason,
   queuedBoardMisses,
   saveBoardBest,
   saveBoardMiss,
@@ -77,7 +76,7 @@ export async function postLap(
 ): Promise<SubmitResult> {
   // A lap with mod content or a hard barrier hit never goes up, and isn't kept as a miss either: a mod car's would sit on
   // its model's board
-  if (!lapGoesOnBoards(rec)) return { ok: false, error: rec.wallHit ? WALL_HIT_OFF_BOARDS : MOD_LAP };
+  if (!lapGoesOnBoards(rec)) return { ok: false, error: offBoardsReason(rec) };
   // Under the name the driver has now: a lap recorded before a rename must not claim the old name back
   const named: LapRecording = { ...rec, driverName: driver.name, driverCode: driver.code };
   const event = challengeOf(named, Date.now(), opts.event);

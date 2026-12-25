@@ -64,8 +64,8 @@ export function notePadInput(padId: string): void {
 export function padFamilyOf(id: string): PadFamily {
   // Chrome names the Xbox pad "Xbox Wireless Controller (… Vendor: 045e …)": check Microsoft first, since
   // "wireless controller" alone also matches Sony's "Wireless Controller" / "DualSense Wireless Controller"
-  if (/045e|xbox|xinput/i.test(id)) return "xbox";
-  if (/054c|playstation|dualsense|dualshock|wireless controller/i.test(id)) return "playstation";
+  if (/045e|xbox|xinput|\bg920\b|046d.*c26[2e]\b/i.test(id)) return "xbox";
+  if (/054c|\bg29\b|046d.*c2(?:4f|66)\b|playstation|dualsense|dualshock|wireless controller/i.test(id)) return "playstation";
   return "generic";
 }
 

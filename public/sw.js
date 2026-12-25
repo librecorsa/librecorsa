@@ -18,11 +18,19 @@
  * The check asks the plain URL, so it gets Cloudflare's edge copy. A re-uploaded file reaches the edge at the next
  * deploy (cloudflare/worker.js), and a player gets it then, like a player without this worker.
  *
+ * On a first visit the page starts its downloads before this worker controls it (on a busy machine all of them), so
+ * nothing of that visit is kept here. The browser's own cache has them: the next visit asks the server with that copy's
+ * ETag, and a 304 moves the copy here instead of downloading it a second time (browserCopy).
+ *
  * Offline, or with no answer within CHECK_TIMEOUT_MS, the kept copy is served. A file the server no longer has (404)
  * is dropped. Files unused for MAX_IDLE_MS are dropped, and once the kept files pass the budget (MAX_BYTES, or
  * QUOTA_SHARE of the site's storage quota if that is smaller) the least recently used go first.
  *
- * scripts/verify/verify-asset-cache.ts runs this file against a stand-in server and cache.
+ * In the desktop app none of those files are kept here: the launcher keeps them on the computer's disk itself
+ * (`launcherKeeps`), and a second copy would only take room.
+ *
+ * scripts/verify/verify-asset-cache.ts runs this file against a stand-in server and cache, verify-launcher-one-copy.ts
+ * the desktop app's part.
  */
 
 /** The kept files, one per URL */
@@ -51,6 +59,13 @@ const MODS = "librecorsa-mods-v1";
 const MODS_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(self.location.hostname);
 /** The shell: one cache per build (`librecorsa-shell-<build>`), the previous build's deleted once the next is whole */
 const SHELL_PREFIX = "librecorsa-shell-";
+/**
+ * The sim's WASM builds and their wasm-bindgen glue (src/lib/sim/transport/wasm-loader.ts), loaded by the sim worker
+ * under cross-origin isolation: kept in the shell for offline play, served from the server whenever it answers
+ */
+const WASM_DIR = "wasm/";
+/** Cross-origin isolation headers a page served from an isolated shell carries (public/_headers `/*`) */
+const COI_PAGE_HEADERS = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
 /** What the build lists for the shell (scripts/site/build-offline-manifest.mjs) */
 const SHELL_MANIFEST = `${self.location.origin}${BASE}offline-manifest.json`;
 /** The record in a shell cache that says every file of its build is in it */
@@ -83,6 +98,33 @@ let keptLimit = MAX_BYTES;
 /** Each URL's record changes, one after another */
 const recordChain = new Map();
 
+/** Whether the desktop app keeps the files, once asked */
+let launcherKeeping = null;
+
+/**
+ * Whether the desktop app serves this page and keeps the site's files on disk itself (`keeps-files` in what
+ * `GET /__launcher` says, crates/lc-desktop). Then what this worker kept of them before is dropped: the pages' shell,
+ * the mods and the player's saves are left alone. Asked once per worker, on this computer only (`MODS_HERE`)
+ */
+function launcherKeeps() {
+  if (!launcherKeeping) {
+    launcherKeeping = fetch(`${self.location.origin}/__launcher`, { cache: "no-store" })
+      .then(async (res) => {
+        const id = await res.json().catch(() => null);
+        if (id?.app !== "librecorsa-launcher" || !id.features?.includes("keeps-files")) return false;
+        const old = (await caches.keys()).filter((n) => n === FILES || n === USED || n.startsWith(LEGACY_PREFIX));
+        await Promise.all(old.map((n) => caches.delete(n)));
+        return true;
+      })
+      .catch(() => {
+        // No answer: asked again at the next file
+        launcherKeeping = null;
+        return false;
+      });
+  }
+  return launcherKeeping;
+}
+
 self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -109,8 +151,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(servePage(req, url));
     return;
   }
-  // Next's scripts and styles never change under the same name: the shell's copy, else the server
-  if (url.pathname.startsWith(`${BASE}_next/static/`)) {
+  // Next's scripts and styles never change under the same name: the shell's copy, else the server. The sim's WASM
+  // (unhashed): the server's, else the shell's (serveWasm)
+  if (url.pathname.startsWith(`${BASE}_next/static/`) || url.pathname.startsWith(BASE + WASM_DIR)) {
     event.respondWith(serveStatic(req));
     return;
   }
@@ -119,7 +162,9 @@ self.addEventListener("fetch", (event) => {
   if (url.search || !(ASSET_PATH.test(url.pathname) || TRANSCODER_PATH.test(url.pathname))) return;
   // The work after the answer (keeping a download, noting a use, the clean-up) is collected while serving it
   const later = [];
-  const answer = serve(event, url.origin + url.pathname, later);
+  const key = url.origin + url.pathname;
+  // Decided here, before serve(), which is what puts a file in this worker's cache
+  const answer = MODS_HERE ? launcherKeeps().then((keeps) => (keeps ? fetch(req) : serve(event, key, later))) : serve(event, key, later);
   event.respondWith(answer);
   const settle = () => Promise.all(later).catch(() => {});
   event.waitUntil(answer.then(settle, settle));
@@ -144,6 +189,19 @@ async function serve(event, key, later) {
   const immutable = IMMUTABLE_ASSET.test(key);
   const files = await caches.open(FILES);
   const kept = await files.match(key);
+  if (!kept) {
+    const copy = await browserCopy(key, immutable);
+    // (no answer to the check: asked again below, as for a file never seen)
+    const now = copy && !immutable ? await check(key, copy).catch(() => null) : null;
+    if (copy && (immutable || now?.status === 304 || (now?.status === 200 && sameVersion(now, copy)))) {
+      discard(now);
+      return keep(later, files, key, copy, false, seen, immutable);
+    }
+    discard(copy);
+    // Replaced on the server since: that answer is the new file
+    if (now?.status === 200 && now.type === "basic") return keep(later, files, key, now, false, seen);
+    discard(now);
+  }
   // Downloaded past the browser's own cache: a copy from there would keep the headers of when it was stored (an older
   // server's, without X-File-Size for the loading bar), and the file would sit on disk twice
   if (!kept || (!immutable && !validator(kept))) return keep(later, files, key, await fetch(event.request, { cache: "no-store" }), !!kept, seen, immutable);
@@ -179,6 +237,21 @@ async function serve(event, key, later) {
   }
   // A new file under the same name
   return keep(later, files, key, res, true, seen);
+}
+
+/**
+ * The browser's own copy of a file not kept here, without asking the network, or null: what a page downloaded before
+ * this worker controlled it. Only one that can be kept; a model must say its size too (the loading bar reads it)
+ */
+async function browserCopy(key, immutable) {
+  try {
+    const res = await fetch(new Request(key, { cache: "only-if-cached", mode: "same-origin", credentials: "same-origin" }));
+    if (keepable(res, immutable) && (!/\.glb$/i.test(key) || declaredSize(res) > 0)) return res;
+    res.body?.cancel().catch(() => {});
+  } catch {
+    // Not in it
+  }
+  return null;
 }
 
 /** Asks the server whether the kept copy is current: a 304 when it is */
@@ -442,13 +515,31 @@ async function shellPage(url) {
     const forms = path === root || path === "/" || path === `${root}/index.html` ? [BASE, `${BASE}index.html`] : [path, `${path}.html`, path.replace(/\.html$/, "")];
     for (const form of forms) {
       const hit = await cache.match(self.location.origin + form, { ignoreVary: true });
-      if (hit) return anonymous(hit);
+      if (!hit) continue;
+      const copy = anonymous(hit);
+      // An isolated shell's page stays isolated offline (SharedArrayBuffer for the sim): the page kept with COEP, or
+      // any page of a shell the sync marked isolated, carries COOP and COEP. A shell from before isolation stays as kept
+      if (hit.headers.get("cross-origin-embedder-policy") || (await shellIsolated(cache))) {
+        for (const [key, value] of Object.entries(COI_PAGE_HEADERS)) copy.headers.set(key, value);
+      }
+      return copy;
     }
   } catch {
     // No Cache Storage to read: no shell
   }
   return null;
 }
+
+/** Whether the sync that made this shell found its pages cross-origin isolated (its completeness record says so) */
+async function shellIsolated(cache) {
+  const mark = await cache.match(`${self.location.origin}/${SHELL_COMPLETE}`);
+  if (!mark) return false;
+  const { isolated } = await mark.json().catch(() => ({ isolated: false }));
+  return isolated === true;
+}
+
+/** Whether a kept script or WASM file can load under an isolated page: COEP for a worker's own script, CORP for the rest */
+const isolationReady = (res) => !!res.headers.get("cross-origin-embedder-policy") && !!res.headers.get("cross-origin-resource-policy");
 
 /** Lets a response nobody will read go, so its connection isn't held open */
 const discard = (res) => void res?.body?.cancel().catch(() => {});
@@ -500,7 +591,41 @@ const anonymous = (res) => {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 };
 
+/** A shell file's kept copy (its address alone, as the sync stored it), or null */
+async function shellCopy(url) {
+  try {
+    const name = await completeShell();
+    if (!name) return null;
+    return (await (await caches.open(name)).match(url.origin + url.pathname, { ignoreSearch: true, ignoreVary: true })) || null;
+  } catch {
+    // No Cache Storage to read: no copy
+    return null;
+  }
+}
+
+/**
+ * The sim's WASM and glue keep their names across builds: always the server's copy (which carries COEP and CORP,
+ * public/_headers), the shell's only when the server can't answer. So a page never runs on the last build's WASM, nor
+ * on a copy kept before isolation, while it is online
+ */
+async function serveWasm(req, url) {
+  try {
+    const res = await fetch(req);
+    if (res.ok) return res;
+    const kept = await shellCopy(url);
+    if (!kept) return res;
+    discard(res);
+    return anonymous(kept);
+  } catch (err) {
+    const kept = await shellCopy(url);
+    if (kept) return anonymous(kept);
+    throw err;
+  }
+}
+
 async function serveStatic(req) {
+  const url = new URL(req.url);
+  if (url.pathname.startsWith(BASE + WASM_DIR)) return serveWasm(req, url);
   const worker = req.destination === "worker" || req.destination === "sharedworker";
   let staleWorkerHit = null;
   try {
@@ -508,11 +633,10 @@ async function serveStatic(req) {
     if (name) {
       // Next may add a query to its script URLs (a deployment id): the file is the same. Looked up by its address
       // alone, as the sync stored it (a header the request carries and a Vary names would miss it)
-      const url = new URL(req.url);
       const hit = await (await caches.open(name)).match(url.origin + url.pathname, { ignoreSearch: true, ignoreVary: true });
       if (hit) {
-        // Under cross-origin isolation (/play), a worker chunk kept from before COEP was enabled would be blocked if
-        // served without COEP; fetch a fresh copy when online and fall back to the kept copy offline.
+        // Under cross-origin isolation, a worker chunk kept from before COEP was enabled would be blocked if served
+        // without COEP; fetch a fresh copy when online and fall back to the kept copy offline.
         if (worker && !hit.headers.get("cross-origin-embedder-policy")) staleWorkerHit = hit;
         else return worker || url.search ? anonymous(hit) : hit;
       }
@@ -571,31 +695,35 @@ async function runSync() {
 async function fillShell(name, current, manifest) {
   const cache = await caches.open(name);
   const previous = current ? await caches.open(current) : null;
-  // Once a page in this shell (such as /play) carries Cross-Origin-Embedder-Policy, reused /_next/static/* chunks
-  // must carry it too so upgrading from a pre-COI shell never carries forward headerless worker chunks.
+  // Once a page in this shell carries Cross-Origin-Embedder-Policy the shell is isolated, and a reused
+  // /_next/static/* chunk must carry COEP and CORP too, so upgrading from a pre-COI shell never carries headerless
+  // worker chunks forward. The pages go first, so the manifest's order can never let a chunk be reused before a page
+  // has said the shell is isolated
+  const code = (file) => file.startsWith("/_next/static/") || file.startsWith(`/${WASM_DIR}`);
+  const listed = manifest.files.filter((file) => typeof file === "string" && file.startsWith("/"));
   let isolatedShell = false;
-  for (const file of manifest.files) {
-    if (typeof file !== "string" || !file.startsWith("/")) continue;
+  for (const file of [...listed.filter((f) => !code(f)), ...listed.filter(code)]) {
     const url = self.location.origin + BASE + file.slice(1);
     const existing = await cache.match(url);
     if (existing) {
-      if (!file.startsWith("/_next/static/") && existing.headers.get("cross-origin-embedder-policy")) isolatedShell = true;
+      if (!code(file) && existing.headers.get("cross-origin-embedder-policy")) isolatedShell = true;
       continue;
     }
-    // Hashed files are the same file under the same name; pages change with every build
+    // Hashed files are the same file under the same name; pages, and the sim's unhashed WASM, change with a build
     const reuse = previous && file.startsWith("/_next/static/") ? await previous.match(url) : null;
-    if (reuse && (!isolatedShell || reuse.headers.get("cross-origin-embedder-policy"))) {
+    if (reuse && (!isolatedShell || isolationReady(reuse))) {
       await cache.put(url, reuse);
       continue;
     }
-    // A script may come from the browser's own cache (the page just loaded it); a page is checked with the server,
-    // and a cached chunk skipped because it lacked COEP bypasses the browser's immutable cache too
+    // A script may come from the browser's own cache (the page just loaded it); a page or WASM file is checked with
+    // the server, and a cached chunk skipped because it lacked COEP bypasses the browser's immutable cache too.
+    // Never a no-cors fetch: an opaque response is never kept (`type` must be "basic")
     const got = await fetch(url, {
       cache: file.startsWith("/_next/static/") ? (reuse ? "reload" : "default") : "no-cache",
       credentials: "same-origin",
     });
     if (!got.ok || got.type !== "basic") throw new Error(`${file}: HTTP ${got.status}`);
-    if (!file.startsWith("/_next/static/") && got.headers.get("cross-origin-embedder-policy")) isolatedShell = true;
+    if (!code(file) && got.headers.get("cross-origin-embedder-policy")) isolatedShell = true;
     // A page the server redirected to can't answer a navigation as it is: kept as a response of its own
     await cache.put(url, got.redirected ? anonymous(got) : got);
   }
@@ -606,7 +734,7 @@ async function fillShell(name, current, manifest) {
     await caches.delete(name);
     throw new Error("the build changed while its shell downloaded");
   }
-  await cache.put(`${self.location.origin}/${SHELL_COMPLETE}`, new Response(JSON.stringify({ at: Date.now() }), { headers: { "Content-Type": "application/json" } }));
+  await cache.put(`${self.location.origin}/${SHELL_COMPLETE}`, new Response(JSON.stringify({ at: Date.now(), isolated: isolatedShell }), { headers: { "Content-Type": "application/json" } }));
   shellName = Promise.resolve(name);
   for (const other of await caches.keys()) {
     if (other.startsWith(SHELL_PREFIX) && other !== name) await caches.delete(other);

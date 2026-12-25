@@ -884,6 +884,67 @@ console.log("Track limits · illegal overtake position hand-back");
   );
 }
 
+console.log("Track limits · illegal overtake ignores pitting, retired, and spun/crawling cars (#564)");
+{
+  // (a) Cutting a corner to pass a normally racing car still triggers illegal overtake
+  {
+    const m = new TrackLimitsMonitor();
+    m.reset("race");
+    drive(m, 0.2, { racePosition: 4, deltaS: 0, competitors: [{ id: "A", position: 3, speedMs: 55 }] });
+    drive(m, 0.5, { offTrack: true, racePosition: 3, deltaS: 0.1, throttle: 0.3, lateralM: 6, competitors: [{ id: "A", position: 4, speedMs: 55 }] });
+    drive(m, 2.0, { racePosition: 3, deltaS: 0.1, competitors: [{ id: "A", position: 4, speedMs: 55 }] });
+    const pend = m.snapshot(clock * 1000).pending;
+    check("passing a racing car off-track still triggers give-back", pend?.giveBackPosition === 4, JSON.stringify(pend));
+    // If that car subsequently pits during the give-back window, the hand-back clears
+    const cleared = drive(m, 0.2, { racePosition: 3, deltaS: 0.1, competitors: [{ id: "A", position: 4, inPit: true, speedMs: 22 }] });
+    check("passed car pitting during give-back window clears the order", cleared.length === 1 && cleared[0].kind === "cleared", JSON.stringify(cleared));
+  }
+
+  // (b) Passing a pitting car while off-track does NOT trigger illegal overtake
+  {
+    const m = new TrackLimitsMonitor();
+    m.reset("race");
+    drive(m, 0.2, { racePosition: 4, deltaS: 0, competitors: [{ id: "PIT", position: 3, speedMs: 45 }] });
+    drive(m, 0.5, { offTrack: true, racePosition: 3, deltaS: 0.1, throttle: 0.3, lateralM: 6, competitors: [{ id: "PIT", position: 4, inPit: true, speedMs: 22 }] });
+    const events = drive(m, 2.0, { racePosition: 3, deltaS: 0.1, competitors: [{ id: "PIT", position: 4, inPit: true, speedMs: 22 }] });
+    const pend = m.snapshot(clock * 1000).pending;
+    check("passing a pitting car off-track does not trigger give-back", events.every((e) => e.reason !== "illegal_overtake") && pend?.giveBackPosition == null, JSON.stringify({ events, pend }));
+  }
+
+  // (c) Passing a retired car while off-track does NOT trigger illegal overtake
+  {
+    const m = new TrackLimitsMonitor();
+    m.reset("race");
+    drive(m, 0.2, { racePosition: 4, deltaS: 0, competitors: [{ id: "DNF", position: 3, speedMs: 40 }] });
+    drive(m, 0.5, { offTrack: true, racePosition: 3, deltaS: 0.1, throttle: 0.3, lateralM: 6, competitors: [{ id: "DNF", position: 4, retired: true, speedMs: 2 }] });
+    const events = drive(m, 2.0, { racePosition: 3, deltaS: 0.1, competitors: [{ id: "DNF", position: 4, retired: true, speedMs: 0 }] });
+    const pend = m.snapshot(clock * 1000).pending;
+    check("passing a retired car off-track does not trigger give-back", events.every((e) => e.reason !== "illegal_overtake") && pend?.giveBackPosition == null, JSON.stringify({ events, pend }));
+  }
+
+  // (d) Passing a slow/crawling or spun (hazard/off-track) car while off-track does NOT trigger illegal overtake
+  {
+    const m = new TrackLimitsMonitor();
+    m.reset("race");
+    drive(m, 0.2, { racePosition: 5, deltaS: 0, competitors: [{ id: "SPIN", position: 3, speedMs: 35 }, { id: "CRAWL", position: 4, speedMs: 30 }] });
+    drive(m, 0.5, { offTrack: true, racePosition: 3, deltaS: 0.1, throttle: 0.3, lateralM: 6, competitors: [{ id: "SPIN", position: 4, hazard: true, speedMs: 18 }, { id: "CRAWL", position: 5, speedMs: 4 }] });
+    const events = drive(m, 2.0, { racePosition: 3, deltaS: 0.1, competitors: [{ id: "SPIN", position: 4, hazard: true, speedMs: 15 }, { id: "CRAWL", position: 5, speedMs: 4 }] });
+    const pend = m.snapshot(clock * 1000).pending;
+    check("passing spun/crawling cars off-track does not trigger give-back", events.every((e) => e.reason !== "illegal_overtake") && pend?.giveBackPosition == null, JSON.stringify({ events, pend }));
+  }
+
+  // (e) Passing one pitting car AND one racing car only requires handing back 1 position (the racing car)
+  {
+    const m = new TrackLimitsMonitor();
+    m.reset("race");
+    drive(m, 0.2, { racePosition: 5, deltaS: 0, competitors: [{ id: "PIT", position: 3, speedMs: 40 }, { id: "RACE", position: 4, speedMs: 55 }] });
+    drive(m, 0.5, { offTrack: true, racePosition: 3, deltaS: 0.1, throttle: 0.3, lateralM: 6, competitors: [{ id: "PIT", position: 4, inPit: true, speedMs: 22 }, { id: "RACE", position: 5, speedMs: 55 }] });
+    drive(m, 2.0, { racePosition: 3, deltaS: 0.1, competitors: [{ id: "PIT", position: 4, inPit: true, speedMs: 22 }, { id: "RACE", position: 5, speedMs: 55 }] });
+    const pend = m.snapshot(clock * 1000).pending;
+    check("passing one pitting + one racing car only owes 1 position back", pend?.giveBackPosition === 4, JSON.stringify(pend));
+  }
+}
+
 console.log("AI race · overtaking-aid rules per car");
 {
   const track = getActiveTrackData(1200);

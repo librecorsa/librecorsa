@@ -1,15 +1,16 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CameraMode } from "@/types/f1";
 import { CAMERA_MODES } from "@/lib/render/camera-modes";
 import { Icon } from "@/components/ui/icons/Icon";
-import { HUD_GLASS } from "./hud-format";
+import { notifications, notify } from "@/components/ui/notifications";
 
 const SHOW_MS = 2200;
 const FREE_SHOW_MS = 4600;
-const LEAVE_MS = 220;
+/** One message for every switch: it changes in place, its time starting again */
+const ID = "camera";
 
 export interface CameraToastProps {
   cameraMode: CameraMode;
@@ -20,74 +21,48 @@ export interface CameraToastProps {
 }
 
 /**
- * Brief Racing Line glass pill announcing camera mode changes on track and in replays,
- * plus flight control hints when entering Free camera. Uses a persistent `role="status"`
- * live region so assistive technology reliably announces each view switch.
+ * The camera's new view for a moment when it changes on track and in replays, and the free camera's flight keys with
+ * it: through the notification centre (docs/DESIGN.md §11), a compact line under the HUD's top centre, said to screen
+ * readers by the centre's live region. Taken back at once when a menu, the seat panel, the podium or the pre-race show
+ * comes up. Draws nothing itself.
  */
 export function CameraToast({ cameraMode, active, freeCameraKey = "F7" }: CameraToastProps) {
-  const [shown, setShown] = useState<{ mode: CameraMode; seq: number } | null>(null);
-  const [leaving, setLeaving] = useState(false);
   const prevMode = useRef<CameraMode>(cameraMode);
-  const seqRef = useRef(0);
   const tx = useTranslations("hud.cameraToast");
 
   useEffect(() => {
     const prev = prevMode.current;
     prevMode.current = cameraMode;
     if (prev === cameraMode || !active) return;
-    seqRef.current += 1;
-    setShown({ mode: cameraMode, seq: seqRef.current });
-    setLeaving(false);
+    const spec = CAMERA_MODES[cameraMode];
+    if (!spec) return;
+    const coarsePointer = window.matchMedia?.("(pointer: coarse)").matches;
+    const freeHint = cameraMode === "free" ? (coarsePointer ? tx("freeHintTouch") : tx("freeHintKeys", { key: freeCameraKey })) : null;
+    notify({
+      id: ID,
+      tone: "neutral",
+      icon: <Icon name="camera" size="md" />,
+      // The flight keys under the view's name: on track the centre's compact line keeps no detail (a gap in the kit)
+      title: freeHint ? (
+        <span className="flex flex-col whitespace-normal">
+          <span>{spec.label}</span>
+          <span className="lc-mono text-[11px] font-normal text-lc-fog">{freeHint}</span>
+        </span>
+      ) : (
+        spec.label
+      ),
+      announce: freeHint ? `${spec.label}. ${freeHint}` : spec.label,
+      duration: cameraMode === "free" ? FREE_SHOW_MS : SHOW_MS,
+      driving: true,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- said for a change of view, in the words of that moment
   }, [cameraMode, active]);
 
-  // Clear immediately when leaving track into a menu
+  // Gone at once when leaving the track for a menu
   useEffect(() => {
-    if (!active && shown) setShown(null);
-  }, [active, shown]);
+    if (!active) notifications.dismiss(ID);
+  }, [active]);
+  useEffect(() => () => notifications.dismiss(ID), []);
 
-  const shownSeq = shown?.seq;
-  const shownMode = shown?.mode;
-  useEffect(() => {
-    if (shownSeq === undefined || !shownMode) return;
-    const duration = shownMode === "free" ? FREE_SHOW_MS : SHOW_MS;
-    const leave = window.setTimeout(() => setLeaving(true), duration - LEAVE_MS);
-    const gone = window.setTimeout(() => setShown(null), duration);
-    return () => {
-      window.clearTimeout(leave);
-      window.clearTimeout(gone);
-    };
-  }, [shownSeq, shownMode]);
-
-  const spec = shown ? CAMERA_MODES[shown.mode] : null;
-  const coarsePointer = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
-  const freeHint =
-    shown?.mode === "free"
-      ? coarsePointer
-        ? tx("freeHintTouch")
-        : tx("freeHintKeys", { key: freeCameraKey })
-      : null;
-
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      className="pointer-events-none fixed top-[max(4.75rem,calc(env(safe-area-inset-top)+3.75rem))] left-1/2 z-30 flex -translate-x-1/2 justify-center short:top-[max(3rem,calc(env(safe-area-inset-top)+2.25rem))]"
-    >
-      {shown && spec ? (
-        <div
-          key={shown.seq}
-          className={`${leaving ? "lc-np-out" : "lc-np-in"} flex max-w-[calc(100cqw-2rem)] flex-col items-center gap-0.5 rounded-lc-tile px-4 py-2 text-center shadow-lc-pop ${HUD_GLASS}`}
-        >
-          <span className="inline-flex items-center gap-2 text-[13px] font-semibold tracking-[0.04em] text-lc-chalk">
-            <Icon name="camera" size="sm" className="text-lc-fog" />
-            <span>{spec.label}</span>
-          </span>
-          {freeHint ? (
-            <span className="lc-mono text-[11px] text-lc-slate">{freeHint}</span>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
+  return null;
 }
