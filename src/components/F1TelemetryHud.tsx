@@ -618,7 +618,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   if (offTrackNote.current === null) offTrackNote.current = new OffTrackNoteHold();
   // (an excursion under review says so at once: the hold only keeps the plain off-track note up)
   const offTrackHeld = (t: CarTelemetry) => {
-    const held = offTrackNote.current!.at(Boolean(t.offTrack), performance.now());
+    const held = offTrackNote.current!.at(Boolean(t.offTrack), performance.now(), t.runId);
     return Boolean(t.offTrack) || (held && !t.trackLimits?.pending);
   };
   const [draftParts, setDraftParts] = useState<HudLayoutParts | null>(null);
