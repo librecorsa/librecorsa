@@ -408,6 +408,8 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     }
     try {
       world = new Ctor();
+      // Nothing on the page reads the digest in the HUD frame, and it hashes every car once per frame
+      world.set_hash_in_hud?.(false);
     } catch (err) {
       throw new RequestError("world", message(err));
     }

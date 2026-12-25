@@ -560,6 +560,11 @@ impl WasmSimWorld {
         self.world.battery_shares().to_vec()
     }
 
+    /// Whether each HUD frame carries the start of the state's digest (`SimWorld::hash_in_hud`): on unless set.
+    pub fn set_hash_in_hud(&mut self, on: bool) {
+        self.world.hash_in_hud = on;
+    }
+
     /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.
     ///
     /// # Errors
