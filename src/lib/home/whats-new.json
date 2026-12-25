@@ -95,7 +95,8 @@
       "On a controller, holding the stick in a turn no longer makes some cars straighten up and turn in again about once a second.",
       "Fixed the tread of the Nissan GT-R GT1's tyres, which showed the sidewall's lettering.",
       "AI races on computers with four processor threads or fewer now have at most 10 cars, which is less work for the processor.",
-      "Restarting a race against AI is quicker, and the page stands still for less time."
+      "Restarting a race against AI is quicker, and the page stands still for less time.",
+      "Lights and a little snow on the home page and the main menu until 7 January. The × beside the greeting turns them off."
     ],
     "commits": 1702,
     "lastSha": "86f377c84a5350921e2e280f246c97ba5c393f3b"
