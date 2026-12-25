@@ -73,6 +73,10 @@
       "hint": "LibreCorsa ücretsiz kalsın, sunucular çalışsın",
       "label": "Bağış yap: LibreCorsa’yı, bu sayfanın üzerinde açılan Buy Me a Coffee bağış formuyla destekle"
     },
+    "discordTile": {
+      "hint": "Yarış bul, yardım al, benimle konuş",
+      "label": "Discord: yarış bul, yardım al ve benimle konuş"
+    },
     "whatsNew": {
       "intro": "Yama notları ve son güncellemeler.",
       "commitLog": "GitHub’da commit günlüğü",
