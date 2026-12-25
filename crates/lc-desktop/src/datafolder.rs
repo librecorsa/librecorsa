@@ -25,6 +25,8 @@ use crate::paths::{self, APP_FOLDER_NAME, DATA_CHOICE_FILE, DataChoice, DataSour
 
 /// The remembered mod package hashes, in the config folder.
 pub const MOD_HASHES_CACHE_FILE: &str = "mod-hashes.json";
+/// What the installed packages were converted from, in the config folder ([`crate::jobs`]).
+pub const IMPORT_RECORDS_FILE: &str = "imports.json";
 /// Sits in a folder data is being moved into: an unfinished move is the launcher's to clear.
 pub const MOVING_MARKER: &str = ".librecorsa-moving";
 /// Names a part while it is copied, before it is checked and renamed into place.
@@ -42,7 +44,7 @@ pub const MOVE_MARGIN: i64 = 256 << 20;
 pub const DATA_PARTS: [&str; 3] = [PART_BROWSER, PART_SITE, PART_TOOLCHAIN];
 /// What the launcher itself keeps in the config folder beside the data: they never move, and don't make that folder
 /// count as holding anything when the data goes back there.
-const LAUNCHER_OWN_FILES: [&str; 10] = [
+const LAUNCHER_OWN_FILES: [&str; 11] = [
     "launcher.log",
     "launcher.log.1",
     "update",
@@ -50,6 +52,7 @@ const LAUNCHER_OWN_FILES: [&str; 10] = [
     DATA_CHOICE_FILE,
     MOVE_LOCK_FILE,
     MOD_HASHES_CACHE_FILE,
+    IMPORT_RECORDS_FILE,
     crate::window::WINDOW_PREFS_FILE,
     crate::ffbprefs::FFB_PREFS_FILE,
     crate::telemetry::TELEMETRY_PREFS_FILE,
@@ -61,6 +64,12 @@ pub const BUSY_MESSAGE: &str = "a conversion or download is already running";
 #[must_use]
 pub fn mod_hashes_cache_path(cfg: &Path) -> PathBuf {
     cfg.join(MOD_HASHES_CACHE_FILE)
+}
+
+/// `<cfg>/imports.json`.
+#[must_use]
+pub fn import_records_path(cfg: &Path) -> PathBuf {
+    cfg.join(IMPORT_RECORDS_FILE)
 }
 
 /// Saves `c` in `cfg` as `data-folder.json`: a new file in the same folder, put in place whole by a rename. An empty
